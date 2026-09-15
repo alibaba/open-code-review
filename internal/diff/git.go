@@ -49,9 +49,10 @@ const (
 
 // Provider retrieves and parse git diffs from a repository.
 type Provider struct {
-	repoDir string
-	mode    Mode
-	runner  *gitcmd.Runner
+	repoDir             string
+	mode                Mode
+	runner              *gitcmd.Runner
+	allowedProviderDirs map[string]struct{}
 
 	// Range mode parameters
 	from, to string // from/to refs for range comparison
@@ -61,6 +62,34 @@ type Provider struct {
 
 	mergeBase     string // cached common ancestor for range mode
 	workspaceBase *InputResolution
+}
+
+// SetAllowedProviderDirectories permits the named built-in directories to
+// reach review selection. It is intentionally opt-in: an empty list preserves
+// the default provider blocklist. Directory names must be exact built-in
+// prefixes (for example "vendor/"); VCS metadata directories remain blocked.
+func (p *Provider) SetAllowedProviderDirectories(dirs []string) error {
+	if len(dirs) == 0 {
+		p.allowedProviderDirs = nil
+		return nil
+	}
+	allowed := make(map[string]struct{}, len(dirs))
+	for _, dir := range dirs {
+		normalized := strings.ToLower(strings.TrimSpace(dir))
+		normalized = strings.TrimPrefix(normalized, "./")
+		if !strings.HasSuffix(normalized, "/") {
+			normalized += "/"
+		}
+		if normalized == ".git/" || normalized == ".svn/" {
+			return fmt.Errorf("provider directory %q cannot be made reviewable", dir)
+		}
+		if !isProviderDirectory(normalized) {
+			return fmt.Errorf("unknown provider directory %q", dir)
+		}
+		allowed[normalized] = struct{}{}
+	}
+	p.allowedProviderDirs = allowed
+	return nil
 }
 
 // DiffSet separates the diffs a review may process from files the provider
@@ -280,7 +309,7 @@ func (p *Provider) GetDiffSet(ctx context.Context) (DiffSet, error) {
 			return DiffSet{}, err
 		}
 	}
-	return partitionDiffs(diffs, patterns), nil
+	return p.partitionDiffs(diffs, patterns), nil
 }
 
 // loadGitignorePatterns reads and parses .gitignore patterns from the repo root.
@@ -302,7 +331,10 @@ func (p *Provider) loadGitignorePatterns() []string {
 // correct under last-match-wins. Treating negations as unmatchable made every
 // file in such a repository look excluded, so a review silently covered nothing.
 func (p *Provider) isPathExcluded(relPath string, gitignorePatterns []string) bool {
-	return isProviderDirExcluded(relPath) || (GitignorePatterns{lines: gitignorePatterns}).Matches(relPath)
+	if p.isProviderDirExcluded(relPath) {
+		return true
+	}
+	return (GitignorePatterns{lines: gitignorePatterns}).Matches(relPath)
 }
 
 func (patterns GitignorePatterns) Matches(relPath string) bool {
@@ -338,6 +370,15 @@ func isProviderDirExcluded(relPath string) bool {
 	return ProviderDirPrefix(relPath) != ""
 }
 
+func (p *Provider) isProviderDirExcluded(relPath string) bool {
+	prefix := ProviderDirPrefix(relPath)
+	if prefix == "" {
+		return false
+	}
+	_, allowed := p.allowedProviderDirs[prefix]
+	return !allowed
+}
+
 // partitionDiffs keeps provider exclusions available for reporting.
 //
 // Both kinds of exclusion go to Excluded. A path that went to neither slice
@@ -348,7 +389,7 @@ func isProviderDirExcluded(relPath string) bool {
 // it passes no patterns, because ignored untracked files are already filtered
 // out there and matching here would drop tracked changes. This only changes
 // where a path goes once that decision has said it is ignored.
-func partitionDiffs(diffs []model.Diff, patterns GitignorePatterns) DiffSet {
+func (p *Provider) partitionDiffs(diffs []model.Diff, patterns GitignorePatterns) DiffSet {
 	result := DiffSet{
 		Included: make([]model.Diff, 0, len(diffs)),
 		Excluded: make([]model.Diff, 0),
@@ -364,7 +405,7 @@ func partitionDiffs(diffs []model.Diff, patterns GitignorePatterns) DiffSet {
 			path = d.OldPath
 		}
 		switch {
-		case isProviderDirExcluded(path):
+		case p.isProviderDirExcluded(path):
 			exclude(d, model.ExcludeProviderDirectory)
 		case patterns.Matches(path):
 			exclude(d, model.ExcludeGitignore)
@@ -643,9 +684,16 @@ func (p *Provider) untrackedFilesList(ctx context.Context) ([]string, error) {
 		if name == "" {
 			continue
 		}
-		if !isProviderDirExcluded(name) {
-			files = append(files, name)
+		// allow_provider_directories is for intentionally tracked changes. Keep
+		// provider directories out of untracked discovery even when explicitly
+		// allowed, otherwise a local dependency tree could become one review.
+		// .gitignore needs no second pass here: git ls-files --exclude-standard
+		// already applied it, including nested .gitignore files and negations,
+		// which loadGitignorePatterns (repo root only) would mis-handle.
+		if isProviderDirExcluded(name) {
+			continue
 		}
+		files = append(files, name)
 	}
 	return files, nil
 }

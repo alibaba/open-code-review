@@ -4,7 +4,10 @@
 package agent
 
 import (
+	"strings"
+
 	allowedext "github.com/alibaba/open-code-review/internal/config/allowlist"
+	"github.com/alibaba/open-code-review/internal/config/rules"
 	"github.com/alibaba/open-code-review/internal/llm"
 	"github.com/alibaba/open-code-review/internal/llmloop"
 	"github.com/alibaba/open-code-review/internal/model"
@@ -94,11 +97,32 @@ func (a *Agent) whyExcluded(d model.Diff) ExcludeReason {
 		return ExcludeExtension
 	}
 
-	if allowedext.IsExcludedPath(path) {
+	// An explicitly allowed provider directory is an intentional opt-in to
+	// review a tracked directory the default exclude patterns would otherwise
+	// drop (main added **/vendor/** and **/node_modules/** to those patterns
+	// after this option was proposed). The allow list is validated against the
+	// built-in provider prefixes, so it cannot admit arbitrary paths.
+	if allowedext.IsExcludedPath(path) && !allowedProviderDirPath(f, path) {
 		return ExcludeDefaultPath
 	}
 
 	return ExcludeNone
+}
+
+// allowedProviderDirPath reports whether path sits under a provider directory
+// the user explicitly allowed. The comparison is prefix-based on the
+// normalized directory name, matching the provider's own allowlist contract.
+func allowedProviderDirPath(f *rules.FileFilter, path string) bool {
+	if f == nil || len(f.AllowProviderDirectories) == 0 {
+		return false
+	}
+	lower := strings.ToLower(strings.TrimPrefix(path, "./"))
+	for _, dir := range f.AllowProviderDirectories {
+		if strings.HasPrefix(lower, strings.ToLower(dir)) {
+			return true
+		}
+	}
+	return false
 }
 
 // selectionCounts is the run-level rollup of one selection pass.
