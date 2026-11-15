@@ -21,6 +21,12 @@ import (
 )
 
 const Issuer = "https://auth.openai.com"
+
+// idTokenClockSkew is the tolerance in seconds for issued-at and not-before
+// claims compared against the local clock; Windows machines with RTC drift
+// commonly miss tighter windows. Expiry is deliberately checked without
+// tolerance.
+const idTokenClockSkew int64 = 5
 const Resource = "https://api.openai.com/v1"
 const DynamicClient = "dynamic_agent_client"
 const Scope = "openid profile email offline_access resource.invoke chatgpt.tokens.use.direct"
