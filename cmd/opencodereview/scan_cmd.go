@@ -84,6 +84,9 @@ var scanCmd = &cobra.Command{
 		if err := validateScanOptions(&scanOpts); err != nil {
 			return err
 		}
+		if cmd.Flags().Changed("path") && len(splitPaths(scanOpts.paths)) == 0 {
+			return errors.New("--path requires at least one file or directory (use --path . to scan the whole repository)")
+		}
 		return executeScanContext(cmd.Context(), scanOpts)
 	},
 }
