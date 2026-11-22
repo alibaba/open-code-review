@@ -15,6 +15,7 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	"unicode/utf8"
 
 	"github.com/alibaba/open-code-review/internal/gitcmd"
 	"github.com/alibaba/open-code-review/internal/pathutil"
@@ -95,6 +96,9 @@ func (fr *FileReader) Read(ctx context.Context, path string) (string, error) {
 	})
 	if err != nil {
 		return "", err
+	}
+	if !utf8.ValidString(content.String()) {
+		return "", fmt.Errorf("file %q contains invalid UTF-8", path)
 	}
 	return content.String(), nil
 }
@@ -252,7 +256,10 @@ func (fr *FileReader) ReadLines(ctx context.Context, path string, startLine, max
 	err := fr.read(ctx, path, func(source io.Reader) error {
 		var err error
 		lines, total, err = scanLines(source, startLine, maxLines)
-		return err
+		if err != nil {
+			return fmt.Errorf("read file %q: %w", path, err)
+		}
+		return nil
 	})
 	if err != nil {
 		return nil, 0, err
@@ -272,6 +279,9 @@ func scanLines(r io.Reader, startLine, maxLines int) ([]string, int, error) {
 	for {
 		line, err := br.ReadString('\n')
 		if len(line) > 0 {
+			if !utf8.ValidString(line) {
+				return nil, 0, fmt.Errorf("invalid UTF-8 on line %d", lineNum+1)
+			}
 			lineNum++
 			lastHadNewline = line[len(line)-1] == '\n'
 			trimmed := strings.TrimSuffix(line, "\n")
