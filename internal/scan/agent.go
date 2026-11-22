@@ -453,6 +453,9 @@ func (a *Agent) selectScanItems(items []model.ScanItem) []scanSelection {
 			item:   it,
 			reason: a.whyExcluded(it),
 		}
+		if decision.reason == model.ExcludeNone && it.InvalidUTF8 {
+			decision.reason = model.ExcludeInvalidUTF8
+		}
 		if decision.reason == model.ExcludeNone && it.Content == "" {
 			decision.reason = model.ExcludeEmpty
 		}
@@ -482,6 +485,10 @@ func (a *Agent) logSelection(decisions []scanSelection) {
 		}
 		if decision.reason == model.ExcludeEmpty {
 			fmt.Fprintf(stdout.Writer(), "[ocr] Skipping %s — empty file\n", decision.item.Path)
+			continue
+		}
+		if decision.reason == model.ExcludeInvalidUTF8 {
+			a.recordWarning(string(decision.reason), decision.item.Path, "Skipped file containing invalid UTF-8.")
 			continue
 		}
 		if decision.item.IsBinary {
