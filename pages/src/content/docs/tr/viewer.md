@@ -30,14 +30,16 @@ Her kartta **Fixed** / **Ignored** / **Clear** düğmeleri bulunur:
 
 ## İki incelemeyi karşılaştırın {#compare}
 
-Önceki çalıştırmayla karşılaştırmak için oturumun yanındaki **Check** düğmesini seçin. Kapsamları aynı tutun. Sonraki çalıştırmada kapsam kaydı yoksa yeniden incelenmemiş bulgular çözülmüş görünebilir.
+Önceki çalıştırmayla karşılaştırmak için oturumun yanındaki **Check** düğmesini seçin. Kapsamları aynı tutun.
+
+Tanınan bir çalıştırma manifesti olmayan tam dosya taramalarında kapsamı, aynı parmak izine sahip bir hata kaydıyla iptal edilmemiş tamamlanan veya yeniden kullanılan kontrol noktaları belirler. Hiç bulgu çıkmasa bile tamamlanan incelemeler ve yeniden kullanılan sonuçlar kapsama girer. Kapsam kaydı olmayan eski ve tamamlanmış oturumlarda eşleşmeyen bulgular Resolved grubuna girer. Kapsam kaydı olmayan tamamlanmamış oturumlarda ise Not reviewed grubuna girer.
 
 | Grup | Anlam |
 |---|---|
 | New | Yalnızca sonraki çalıştırma bildirdi. |
 | Persisting | İki çalıştırma da bildirdi. |
-| Resolved | Yalnızca önceki çalıştırma bildirdi; sonraki çalıştırma o dosyayı inceledi. |
-| Not reviewed | Yalnızca önceki çalıştırma bildirdi; sonraki çalıştırma o dosyayı hiç incelemedi. Yeniden kontrol edilmediği için çözülmüş sayılmaz. |
+| Resolved | Yalnızca önceki çalıştırma bildirdi. Sonraki çalıştırma dosyanın incelemesini tamamladı veya önceki inceleme sonucunu yeniden kullandı. |
+| Not reviewed | Yalnızca önceki çalıştırma bildirdi. Sonraki çalıştırmada dosyanın incelemesi başarısız oldu, yarım kaldı veya dosya kapsam dışındaydı. |
 
 ## Gizlilik {#privacy}
 

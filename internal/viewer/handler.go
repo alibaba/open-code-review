@@ -120,36 +120,12 @@ type comparePageData struct {
 	Buckets []compareBucket
 }
 
-// toLlmComments adapts the viewer's parsed findings to the model type
-// session.Compare consumes. Path, Category and ExistingCode are load-bearing:
-// they are the three inputs to Compare's finding key, so dropping any of them
-// would collapse findings onto the Content fallback and mis-bucket the diff.
-func toLlmComments(comments []*ReviewComment) []model.LlmComment {
-	out := make([]model.LlmComment, 0, len(comments))
-	for _, c := range comments {
-		if c == nil {
-			continue
-		}
-		out = append(out, model.LlmComment{
-			Path:           c.FilePath,
-			Content:        c.Content,
-			SuggestionCode: c.SuggestionCode,
-			ExistingCode:   c.ExistingCode,
-			StartLine:      c.StartLine,
-			EndLine:        c.EndLine,
-			Category:       c.Category,
-			Severity:       c.Severity,
-		})
-	}
-	return out
-}
-
 // modeWarning mirrors the only comparability warning `ocr session compare`
 // emits (cmd/opencodereview/session_cmd.go, runSessionCompare): a differing
 // review mode warns, and the comparison still renders. The dash for an unset
 // mode matches displayMode there and the Mode column in sessions.html.
-func modeWarning(before, after SessionSummary) string {
-	if before.ReviewMode == after.ReviewMode {
+func modeWarning(before, after string) string {
+	if before == after {
 		return ""
 	}
 	dash := func(mode string) string {
@@ -159,7 +135,7 @@ func modeWarning(before, after SessionSummary) string {
 		return mode
 	}
 	return fmt.Sprintf("review modes differ (%s vs %s); the two runs may not have looked at the same files",
-		dash(before.ReviewMode), dash(after.ReviewMode))
+		dash(before), dash(after))
 }
 
 // handleCompare renders the `ocr session compare` result for two sessions of
@@ -174,18 +150,18 @@ func handleCompare(w http.ResponseWriter, r *http.Request, root, repo string) {
 	}
 	// ServeMux never inspects query values, so these ids need the same
 	// rejection newMux gives the path segments: both end up in filepath.Join
-	// inside LoadSession.
+	// when loading the session file.
 	if slices.ContainsFunc([]string{before, after}, unsafeSegment) {
 		http.Error(w, "invalid session id", http.StatusBadRequest)
 		return
 	}
 
-	bv, err := LoadSession(root, repo, before)
+	bv, err := session.LoadComparisonAt(filepath.Join(root, repo, before+".jsonl"), before, "")
 	if err != nil {
 		http.Error(w, fmt.Sprintf("Failed to load session: %v", err), http.StatusNotFound)
 		return
 	}
-	av, err := LoadSession(root, repo, after)
+	av, err := session.LoadComparisonAt(filepath.Join(root, repo, after+".jsonl"), after, "")
 	if err != nil {
 		http.Error(w, fmt.Sprintf("Failed to load session: %v", err), http.StatusNotFound)
 		return
@@ -200,20 +176,14 @@ func handleCompare(w http.ResponseWriter, r *http.Request, root, repo string) {
 	// Same helper as the CLI, for the same reason: the recorded spellings may
 	// differ (`C:\repo` and `C:/repo` are one directory) even though the pair is
 	// comparable.
-	if !session.SameRepoPath(bv.Summary.CWD, av.Summary.CWD) {
+	if !session.SameRepoPath(bv.Summary.RepoDir, av.Summary.RepoDir) {
 		http.Error(w, "sessions belong to different repositories", http.StatusBadRequest)
 		return
 	}
 
-	// Same call shape as the CLI: the after manifest supplies reviewed paths and
-	// old-to-new mappings for renamed files.
-	result := session.Compare(
-		toLlmComments(bv.Comments),
-		toLlmComments(av.Comments),
-		session.ComparisonManifest(av.Summary.RunManifest, av.Summary.Legacy, av.Summary.Running, av.Summary.Aborted),
-	)
+	result := av.CompareWith(bv)
 
-	name := filepath.Base(av.Summary.CWD)
+	name := filepath.Base(av.Summary.RepoDir)
 	if name == "." || name == "" {
 		name = repo
 	}
@@ -221,9 +191,9 @@ func handleCompare(w http.ResponseWriter, r *http.Request, root, repo string) {
 	renderTemplate(w, "compare.html", comparePageData{
 		EncodedRepo: repo,
 		RepoName:    name,
-		Before:      bv.Summary,
-		After:       av.Summary,
-		Warning:     modeWarning(bv.Summary, av.Summary),
+		Before:      SessionSummary{SessionID: before, ReviewMode: bv.Summary.ReviewMode},
+		After:       SessionSummary{SessionID: after, ReviewMode: av.Summary.ReviewMode},
+		Warning:     modeWarning(bv.Summary.ReviewMode, av.Summary.ReviewMode),
 		Buckets: []compareBucket{
 			{Title: "New", Findings: result.New},
 			{Title: "Persisting", Findings: result.Persisting},

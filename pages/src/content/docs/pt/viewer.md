@@ -49,14 +49,16 @@ somente leitura:
 
 ## Compare duas revisões {#compare}
 
-Selecione **Check** ao lado de uma sessão para compará-la à execução anterior. Compare o mesmo escopo. Sem registro de cobertura na segunda execução, achados que não foram revistos podem aparecer como resolvidos.
+Selecione **Check** ao lado de uma sessão para compará-la à execução anterior. Compare o mesmo escopo.
+
+Quando uma varredura de arquivos inteiros não tem um manifesto de execução reconhecido, a cobertura vem dos checkpoints concluídos ou reutilizados que não foram revogados por uma falha com a mesma impressão digital. Revisões concluídas contam mesmo sem achados, assim como os resultados reutilizados. Em sessões antigas concluídas sem dados de cobertura, os achados sem correspondência aparecem em Resolved. Em sessões inacabadas sem esses dados, aparecem em Not reviewed.
 
 | Grupo | Significado |
 |---|---|
 | New | Só a execução mais recente o relatou. |
 | Persisting | As duas execuções o relataram. |
-| Resolved | Só a execução anterior o relatou, e a execução mais recente revisou aquele arquivo. |
-| Not reviewed | Só a execução anterior o relatou, e a execução mais recente nunca olhou aquele arquivo. Ninguém o verificou de novo, então ele não está resolvido. |
+| Resolved | Só a execução anterior o relatou, e a mais recente concluiu a revisão do arquivo ou reutilizou seu resultado anterior. |
+| Not reviewed | Só a execução anterior o relatou, e na mais recente a revisão do arquivo falhou, ficou incompleta ou estava fora do escopo. |
 
 ## Privacidade {#privacy}
 

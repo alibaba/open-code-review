@@ -701,6 +701,43 @@ func useCompareRepo(t *testing.T, repoDir string, asJSON bool) {
 	})
 }
 
+func TestRunSessionCompareScanWithFailedCheckpoint(t *testing.T) {
+	t.Setenv("OCR_HOME", t.TempDir())
+	repoDir := t.TempDir()
+	dir, err := session.SessionsDir(repoDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"before.jsonl", "after.jsonl"} {
+		data, err := os.ReadFile(filepath.Join("..", "..", "internal", "session", "testdata", "compare-retracted", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, name), data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	useCompareRepo(t, repoDir, true)
+	out := captureStdout(t, func() {
+		if err := runSessionCompare("before", "after"); err != nil {
+			t.Fatal(err)
+		}
+	})
+	var got session.CompareResult
+	if err := json.Unmarshal([]byte(out), &got); err != nil {
+		t.Fatal(err)
+	}
+	if len(got.New) != 0 || len(got.Persisting) != 0 || len(got.Resolved) != 0 ||
+		len(got.NotReviewed) != 1 || got.NotReviewed[0].Path != "a.go" ||
+		got.NotReviewed[0].Content != "still present in the failed file" {
+		t.Fatalf("unexpected comparison: %+v", got)
+	}
+}
+
 func TestRunSessionCompare_TextShowsCounts(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	repoDir := t.TempDir()

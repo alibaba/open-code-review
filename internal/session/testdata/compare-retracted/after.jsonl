@@ -1,0 +1,6 @@
+{"type":"session_start","reviewMode":"full_scan","scanPaths":["a.go","b.go"]}
+{"type":"review_item_done","filePath":"a.go","fingerprint":"a","comments":[{"content":"still present in the failed file","existing_code":"x := 1","category":"bug","start_line":7}]}
+{"type":"review_item_failed","filePath":"a.go","fingerprint":"a","error":"model request failed"}
+{"type":"review_item_done","filePath":"a.go","fingerprint":42}
+{"type":"review_item_done","filePath":"b.go","fingerprint":"b"}
+{"type":"session_end","files_reviewed":["a.go","b.go"]}

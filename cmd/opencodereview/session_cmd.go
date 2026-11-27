@@ -409,14 +409,15 @@ func runSessionCompare(beforeID, afterID string) error {
 	if err != nil {
 		return err
 	}
-	beforeSummary, err := session.LoadSummary(resolvedRepo, beforeID)
+	before, err := session.LoadComparison(resolvedRepo, beforeID)
 	if err != nil {
 		return fmt.Errorf("load session %q: %w", beforeID, err)
 	}
-	afterSummary, err := session.LoadSummary(resolvedRepo, afterID)
+	after, err := session.LoadComparison(resolvedRepo, afterID)
 	if err != nil {
 		return fmt.Errorf("load session %q: %w", afterID, err)
 	}
+	beforeSummary, afterSummary := before.Summary, after.Summary
 	// Not an exact string compare: the two sessions may have been recorded from
 	// different spellings of this one directory (`C:\repo` from a resolved path,
 	// `C:/repo` from --repo), and splitting a repository across its own spellings
@@ -430,16 +431,7 @@ func runSessionCompare(beforeID, afterID string) error {
 			displayMode(beforeSummary.ReviewMode), displayMode(afterSummary.ReviewMode))
 	}
 
-	beforeComments, err := session.LoadComments(resolvedRepo, beforeID)
-	if err != nil {
-		return fmt.Errorf("load session %q: %w", beforeID, err)
-	}
-	afterComments, err := session.LoadComments(resolvedRepo, afterID)
-	if err != nil {
-		return fmt.Errorf("load session %q: %w", afterID, err)
-	}
-	result := session.Compare(beforeComments, afterComments,
-		session.ComparisonManifest(afterSummary.RunManifest, afterSummary.Legacy, afterSummary.Running, afterSummary.Aborted))
+	result := after.CompareWith(before)
 
 	if sessionCompareJSON {
 		payload := struct {

@@ -4,6 +4,7 @@
 package session
 
 import (
+	"encoding/json"
 	"sort"
 	"strings"
 
@@ -17,9 +18,94 @@ type CompareResult struct {
 	New        []model.LlmComment `json:"new"`
 	Persisting []model.LlmComment `json:"persisting"`
 	Resolved   []model.LlmComment `json:"resolved"`
-	// NotReviewed holds before-findings whose file the after run never looked
-	// at. They are not resolved: nobody re-checked them.
+	// NotReviewed holds before-findings whose file has no current verdict.
 	NotReviewed []model.LlmComment `json:"not_reviewed"`
+}
+
+// ScanCoverage maps successful checkpoint fingerprints to their normalized paths.
+// A nil map denotes a session without checkpoint coverage.
+type ScanCoverage map[string]string
+
+func (c *ScanCoverage) observeRecord(rec summaryRecord) {
+	switch rec.Type {
+	case "session_start":
+		if rec.ReviewMode != ReviewModeFullScan || *c != nil {
+			return
+		}
+		// The array identifies the format even when it is empty.
+		var paths []*string
+		if json.Unmarshal(rec.ScanPaths, &paths) != nil || paths == nil {
+			return
+		}
+		for _, path := range paths {
+			if path == nil {
+				return
+			}
+		}
+		*c = make(ScanCoverage)
+	case "review_item_done", "review_item_reused", "review_item_failed":
+		if *c == nil || rec.Fingerprint == "" {
+			return
+		}
+		if rec.Type == "review_item_failed" {
+			delete(*c, rec.Fingerprint)
+			return
+		}
+		filePath := rec.FilePath
+		if filePath == "" {
+			filePath = rec.NewPath
+		}
+		path := normalizePath(filePath)
+		if path != "" {
+			(*c)[rec.Fingerprint] = path
+		}
+	}
+}
+
+// ComparisonSession holds findings and coverage replayed from the same session read.
+type ComparisonSession struct {
+	Summary  *Summary
+	comments []model.LlmComment
+	manifest *RunManifest
+	scan     ScanCoverage
+}
+
+func LoadComparison(repoDir, sessionID string) (*ComparisonSession, error) {
+	path, err := SessionFilePath(repoDir, sessionID)
+	if err != nil {
+		return nil, err
+	}
+	return LoadComparisonAt(path, sessionID, repoDir)
+}
+
+// LoadComparisonAt also accepts sessions whose original checkout is unavailable.
+func LoadComparisonAt(path, sessionID, fallbackRepoDir string) (*ComparisonSession, error) {
+	var result ComparisonSession
+	var replay commentReplay
+	var manifestRecorded bool
+	summary, err := readSummary(path, sessionID, fallbackRepoDir, func(rec summaryRecord) {
+		replay.observeRecord(rec)
+		result.scan.observeRecord(rec)
+		if rec.Type == "session_end" {
+			manifestRecorded = len(rec.RunManifest) > 0 && string(rec.RunManifest) != "null"
+		}
+	})
+	if err != nil {
+		return nil, err
+	}
+	result.Summary = summary
+	result.comments = replay.comments()
+	result.manifest = summary.RunManifest
+	if result.manifest == nil && manifestRecorded {
+		result.manifest = &RunManifest{}
+	}
+	return &result, nil
+}
+
+func (after *ComparisonSession) CompareWith(before *ComparisonSession) CompareResult {
+	summary := after.Summary
+	manifest := ComparisonManifest(after.manifest, after.scan, summary.Legacy, summary.Running, summary.Aborted)
+	return Compare(before.comments, after.comments, manifest, after.scan)
 }
 
 // Compare buckets the findings of an earlier run (before) against a later one
@@ -28,13 +114,21 @@ type CompareResult struct {
 // side is longer. Persisting carries the after copy, which has the current line
 // numbers.
 //
-// afterManifest supplies both the paths the after run actually reviewed and
-// any old-to-new path pairs recorded for renamed files. When it is nil - a
-// legacy session that recorded no manifest - every unmatched before-finding is
-// reported as resolved and paths are matched as recorded.
-func Compare(before, after []model.LlmComment, afterManifest *RunManifest) CompareResult {
-	reviewed := ReviewedPaths(afterManifest)
-	renamed := renamedPaths(afterManifest)
+// A recognized after manifest takes precedence over scan checkpoints and also
+// supplies rename mappings. An unrecognized manifest without scan checkpoints
+// leaves coverage empty. Sessions without any coverage record use the legacy fallback.
+func Compare(before, after []model.LlmComment, afterManifest *RunManifest, afterScan ScanCoverage) CompareResult {
+	var reviewed map[string]bool
+	var renamed map[string]string
+	if afterManifest != nil && afterManifest.SchemaVersion == ManifestSchemaVersion {
+		reviewed = ReviewedPaths(afterManifest)
+		renamed = renamedPaths(afterManifest)
+	} else if afterScan != nil || afterManifest != nil {
+		reviewed = make(map[string]bool, len(afterScan))
+		for _, path := range afterScan {
+			reviewed[path] = true
+		}
+	}
 
 	pool := make(map[findingIdentity][]model.LlmComment, len(after))
 	for _, c := range after {
@@ -76,10 +170,9 @@ func Compare(before, after []model.LlmComment, afterManifest *RunManifest) Compa
 }
 
 // ComparisonManifest keeps an unfinished run without a final manifest distinct
-// from a completed legacy run. A legacy flag means that session_end was seen,
-// even when its manifest used a schema this build cannot read.
-func ComparisonManifest(manifest *RunManifest, legacy, running, aborted bool) *RunManifest {
-	if manifest == nil && !legacy && (running || aborted) {
+// from a completed legacy run when there are no scan checkpoints to use.
+func ComparisonManifest(manifest *RunManifest, scan ScanCoverage, legacy, running, aborted bool) *RunManifest {
+	if manifest == nil && scan == nil && !legacy && (running || aborted) {
 		return &RunManifest{}
 	}
 	return manifest
@@ -149,9 +242,8 @@ func sortFindings(findings []model.LlmComment) []model.LlmComment {
 	return findings
 }
 
-// ReviewedPaths returns the paths a run actually decided on, or nil when the run
-// recorded no manifest - nil tells Compare to treat every unmatched
-// before-finding as resolved.
+// ReviewedPaths returns the paths a manifest records as covered, or nil when
+// there is no manifest.
 //
 // Completed and Reused are the only partitions that mean "the LLM's verdict on
 // this file is current": Reused carries a checkpoint forward from a resume
