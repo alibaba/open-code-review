@@ -409,6 +409,7 @@ With no `--path`, the whole repository is scanned.
 | `--exclude <patterns>` | - | - | Comma-separated gitignore-style patterns to skip (e.g., `**/generated/*,*.pb.go`); merged with `rule.json` excludes. |
 | `--output <path>` | `-o` | stdout | Write scan results to a UTF-8 file (`-` means stdout). Lazily created on first write so failed runs leave existing files untouched. Text format automatically strips ANSI color codes. |
 | `--preview` | `-p` | `false` | Enumerate and filter files without calling the LLM. Prints the file list, reviewable/excluded counts, total lines, and per-file exclusion reasons. Honors `--format json`; `--format sarif` is not supported. |
+| `--resume <session-id>` | - | - | Resume a previous scan. Use `ocr session list` to find the session ID and repeat the original `--path` scope. |
 
 ```bash
 ocr scan --preview                              # see what would be scanned
