@@ -279,7 +279,14 @@ func (p *Provider) GetDiffSet(ctx context.Context) (DiffSet, error) {
 	if err != nil {
 		return DiffSet{}, err
 	}
-	return p.partitionDiffs(diffs), nil
+	var patterns GitignorePatterns
+	if p.mode != ModeWorkspace && len(diffs) > 0 {
+		patterns, err = LoadGitignoreAtRef(ctx, p.repoDir, ref, p.runner)
+		if err != nil {
+			return DiffSet{}, err
+		}
+	}
+	return partitionDiffs(diffs, patterns), nil
 }
 
 // loadGitignorePatterns reads and parses .gitignore patterns from the repo root.
@@ -288,7 +295,11 @@ func (p *Provider) loadGitignorePatterns() []string {
 	if err != nil {
 		return nil
 	}
-	var patterns []string
+	return parseGitignorePatterns(data)
+}
+
+func parseGitignorePatterns(data []byte) GitignorePatterns {
+	var patterns GitignorePatterns
 	for line := range strings.SplitSeq(string(data), "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" || strings.HasPrefix(line, "#") {
@@ -309,12 +320,12 @@ func (p *Provider) loadGitignorePatterns() []string {
 // correct under last-match-wins. Treating negations as unmatchable made every
 // file in such a repository look excluded, so a review silently covered nothing.
 func (p *Provider) isPathExcluded(relPath string, gitignorePatterns []string) bool {
-	if isProviderDirExcluded(relPath) {
-		return true
-	}
+	return isProviderDirExcluded(relPath) || GitignorePatterns(gitignorePatterns).Matches(relPath)
+}
 
+func (patterns GitignorePatterns) Matches(relPath string) bool {
 	excluded := false
-	for _, pat := range gitignorePatterns {
+	for _, pat := range patterns {
 		body, negated := strings.CutPrefix(pat, "!")
 		if body == "" {
 			continue
@@ -436,23 +447,18 @@ func matchGitignoreDirectory(relPath, pattern string) bool {
 // partitionDiffs keeps the diffs a review may not process available for
 // reporting while preserving the review input as the Included slice.
 //
-// Both kinds of provider-level exclusion go to Excluded. A .gitignore match
-// used to go nowhere: it was neither reviewed nor reported, so a repository
-// whose .gitignore happened to cover the whole changeset previewed as
-// total_files 0, reviewable 0, excluded 0 — indistinguishable from a commit
-// that changed nothing, which is the one reading that makes an empty review
-// look like a complete one.
+// Both kinds of exclusion go to Excluded. A .gitignore match used to go
+// nowhere: it was neither reviewed nor reported, so a repository whose
+// .gitignore happened to cover the whole changeset previewed as total_files 0,
+// reviewable 0, excluded 0 — indistinguishable from a commit that changed
+// nothing, which is the one reading that makes an empty review look like a
+// complete one.
 //
-// Whether .gitignore applies at all is still honorGitignore's decision: in
-// workspace mode ignored untracked files are filtered out before this, and
-// matching here would drop tracked changes. This only changes where a path
-// goes once that decision has said it is ignored.
-func (p *Provider) partitionDiffs(diffs []model.Diff) DiffSet {
-	var patterns []string
-	honorGitignore := p.mode != ModeWorkspace
-	if honorGitignore {
-		patterns = p.loadGitignorePatterns()
-	}
+// Whether .gitignore applies at all is the caller's decision: in workspace mode
+// it passes no patterns, because ignored untracked files are already filtered
+// out there and matching here would drop tracked changes. This only changes
+// where a path goes once that decision has said it is ignored.
+func partitionDiffs(diffs []model.Diff, patterns GitignorePatterns) DiffSet {
 	result := DiffSet{
 		Included: make([]model.Diff, 0, len(diffs)),
 		Excluded: make([]model.Diff, 0),
@@ -470,7 +476,7 @@ func (p *Provider) partitionDiffs(diffs []model.Diff) DiffSet {
 		switch {
 		case isProviderDirExcluded(path):
 			exclude(d, model.ExcludeProviderDirectory)
-		case honorGitignore && p.isPathExcluded(path, patterns):
+		case patterns.Matches(path):
 			exclude(d, model.ExcludeGitignore)
 		default:
 			result.Included = append(result.Included, d)
@@ -633,7 +639,7 @@ func (p *Provider) commitParents(ctx context.Context, ref string) []string {
 // firstLine returns the first non-empty trimmed line of git output, so a stray
 // trailing newline or an unexpected second line never pollutes a resolved SHA.
 func firstLine(out string) string {
-	for _, line := range strings.Split(out, "\n") {
+	for line := range strings.SplitSeq(out, "\n") {
 		if s := strings.TrimSpace(line); s != "" {
 			return s
 		}
@@ -744,7 +750,7 @@ func (p *Provider) untrackedFilesList(ctx context.Context) ([]string, error) {
 	}
 	patterns := p.loadGitignorePatterns()
 	var files []string
-	for _, name := range strings.Split(strings.TrimRight(out, "\x00"), "\x00") {
+	for name := range strings.SplitSeq(strings.TrimRight(out, "\x00"), "\x00") {
 		if name == "" {
 			continue
 		}
