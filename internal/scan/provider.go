@@ -326,7 +326,10 @@ func (p *Provider) filterByPaths(all []string) ([]string, error) {
 			}
 		}
 		if exact {
-			continue
+			// Git's index can still name a path deleted from the working tree.
+			if _, err := os.Lstat(filepath.Join(p.repoDir, filepath.FromSlash(want))); err == nil {
+				continue
+			}
 		}
 		resolved, err := p.resolveSelector(want)
 		if err != nil {
