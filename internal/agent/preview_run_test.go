@@ -409,25 +409,18 @@ func TestPreviewEmptyEntriesNotNil(t *testing.T) {
 	}
 }
 
-// TestPreviewReportsGitignoredTrackedFile covers issue #1804: a tracked file
-// that the repository's .gitignore matches is excluded from review, and it has
-// to say so. It used to leave both of partitionDiffs' slices, so a repository
-// whose .gitignore covered the whole changeset previewed as total_files 0,
-// reviewable 0, excluded 0 — the same output a commit that changed nothing
-// produces, which is what let an empty review read as a complete one.
+// TestPreviewReportsGitignoredTrackedFile checks that a tracked file the
+// repository's .gitignore matches is reported as excluded. If it were dropped
+// from both of partitionDiffs' slices, a changeset that .gitignore covers
+// entirely would preview as total_files 0, reviewable 0, excluded 0, which is
+// the same output as a commit that changed nothing.
 //
 // The .gitignore here is written AFTER the file is committed, because git
 // applies ignore rules only to untracked paths: the file stays tracked, git
 // diff still emits it, and OCR is the only layer that drops it.
 //
-// Commit mode, not workspace mode, because that is where #1804 was reported
-// ("delegate preview returns zero files for changed Java commit and range").
-// The distinction matters: #1837 argues workspace mode should not apply
-// .gitignore at all, since git never ignores a tracked path and
-// untrackedFilesList already drops ignored untracked ones. That is about which
-// files workspace mode reviews; this test is about a file that is excluded
-// being reported rather than silently dropped, which commit mode states
-// without colliding with it.
+// Commit mode, because workspace mode does not apply .gitignore to tracked
+// changes at all.
 func TestPreviewReportsGitignoredTrackedFile(t *testing.T) {
 	dir := initPreviewRepo(t)
 

@@ -189,9 +189,8 @@ func TestGetDiffSetWalksChangesetOrderAcrossGitignoreDrop(t *testing.T) {
 	runGitTest(t, repo, "config", "commit.gpgsign", "false")
 
 	// skip.log is tracked so git diff still emits it, and .gitignore covers it.
-	// It used to be dropped from both slices; it is now reported as excluded,
-	// so the walk has two adjacent exclusions of different kinds and excludedAt
-	// has to stay right across both.
+	// It is reported as excluded, so the walk has two adjacent exclusions of
+	// different kinds and excludedAt has to stay right across both.
 	all := []string{"a.go", "skip.log", "target/mid.go", "z.go"}
 	want := []string{"a.go", "skip.log", "target/mid.go", "z.go"}
 	write := func(content string) {

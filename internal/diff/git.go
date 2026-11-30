@@ -84,11 +84,6 @@ type DiffSet struct {
 // ForEachInOrder visits Included and Excluded in the original changeset order.
 // providerReason is ExcludeNone for a diff the review may process, and
 // otherwise says which provider-level rule removed it.
-//
-// A gitignored file used to be visited by nothing at all: partitionDiffs
-// appended it to neither slice, so it was absent from the preview's counts and
-// from its file list, and a repository whose .gitignore covered everything
-// changed reported zero files with no reason given.
 func (s DiffSet) ForEachInOrder(visit func(d model.Diff, providerReason model.ExcludeReason)) {
 	next := 0
 	for i, d := range s.Excluded {
@@ -447,12 +442,9 @@ func matchGitignoreDirectory(relPath, pattern string) bool {
 // partitionDiffs keeps the diffs a review may not process available for
 // reporting while preserving the review input as the Included slice.
 //
-// Both kinds of exclusion go to Excluded. A .gitignore match used to go
-// nowhere: it was neither reviewed nor reported, so a repository whose
-// .gitignore happened to cover the whole changeset previewed as total_files 0,
-// reviewable 0, excluded 0 — indistinguishable from a commit that changed
-// nothing, which is the one reading that makes an empty review look like a
-// complete one.
+// Both kinds of exclusion go to Excluded. A path that went to neither slice
+// would be absent from the preview's counts, so a changeset that .gitignore
+// covers entirely would look the same as a commit that changed nothing.
 //
 // Whether .gitignore applies at all is the caller's decision: in workspace mode
 // it passes no patterns, because ignored untracked files are already filtered
