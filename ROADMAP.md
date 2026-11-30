@@ -74,3 +74,6 @@ The following are explicitly out of scope for the foreseeable future:
   coding assistance are not planned.
 - **Self-hosted LLM bundling** — OCR connects to external LLM providers
   but does not bundle or host models itself.
+- **Native support for non-Git version control systems** — `ocr review` uses
+  Git to compare revisions. Native diff review for systems such as Subversion
+  or Mercurial is not planned. `ocr scan` can review files without Git history.
