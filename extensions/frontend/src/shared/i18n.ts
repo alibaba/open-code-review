@@ -305,6 +305,7 @@ const messages: Record<SupportedLocale, Record<string, string>> = {
     "ext.git.yesterday": "dün",
     "ext.git.daysAgo": "{d} gün önce",
     "ext.git.workspaceVsHead": "Çalışma alanı ↔ HEAD",
+    "ext.git.rootCommit": "ilk commit",
     "ext.cli.installOk": "✓ Yükleme tamamlandı",
     "ext.cli.installFail": "✗ Yükleme başarısız (çıkış kodu ",
   },
