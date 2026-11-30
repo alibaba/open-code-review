@@ -248,6 +248,15 @@ class FormatCommentTest(unittest.TestCase):
         self.assertIn("```suggestion:-1+0\nx = 2\ny = 3\n```", body)
         self.assertIn("**Suggestion:**", body)
 
+    def test_suggestion_containing_a_fenced_example(self):
+        replacement = "Example:\n```python\nprint(42)\n```\nKeep this line."
+        body = pr.format_comment(comment(
+            existing_code="old example", suggestion_code=replacement,
+            start_line=5, end_line=6,
+        ))
+        self.assertEqual(body.split("**Suggestion:**\n")[1],
+                         "````suggestion:-1+0\n" + replacement + "\n````")
+
     def test_with_multiline_suggestion_no_start_line(self):
         body = pr.format_comment(comment(content="fix this", existing_code="x = 1\ny = 2", suggestion_code="x = 2\ny = 3", start_line=None, end_line=5))
         self.assertIn("fix this", body)

@@ -279,7 +279,8 @@ def format_comment(comment, comment_id=None):
         span = comment_span(comment)
         suggestion_offset = span["end"] - span["start"] if span is not None and span["multiline"] else 0
         body += "\n\n**Suggestion:**\n"
-        body += "```suggestion:-%d+0\n%s\n```" % (suggestion_offset, suggestion)
+        fence = safe_fence(suggestion)
+        body += f"{fence}suggestion:-{suggestion_offset}+0\n{suggestion}\n{fence}"
     return body
 
 
