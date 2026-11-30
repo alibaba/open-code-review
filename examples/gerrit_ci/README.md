@@ -34,7 +34,7 @@ The bot only needs to read changes and comment on them. In the project's (or `Al
 
 Copy `post_review.py` into your repository (or fetch it in the job) and wire it into your Jenkins job — see the [`Jenkinsfile`](Jenkinsfile) in this directory. Store `GERRIT_HTTP_USER` / `GERRIT_HTTP_PASSWORD` as Jenkins credentials, plus the LLM API token for the review step itself. `ocr` resolves `OCR_LLM_URL` / `OCR_LLM_TOKEN` / `OCR_LLM_MODEL` directly from the environment — no `ocr config set` needed, so the token is never written to disk on a shared agent.
 
-Set the optional `OCR_LANGUAGE` environment variable to choose the review output language, for example `Chinese`.
+The example pins OCR `1.14.0`, which does not read `OCR_LANGUAGE`. To select a language with that version, run `ocr config set language Japanese` before `ocr review`. This saves the language for subsequent reviews that use the same config file. With a CLI version that supports `OCR_LANGUAGE`, leave `language` unset or empty in the file and set the environment variable instead.
 
 ## Configuration Reference
 

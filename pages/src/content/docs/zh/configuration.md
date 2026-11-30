@@ -427,17 +427,23 @@ ocr config set custom_providers.my-gateway.extra_headers "x-session-affinity={oc
 
 ## 配置评审语言
 
-`language` 决定评审评论用哪种语言输出，未设置时默认英文：
+如果只想让本次评审用日语输出，又不想修改配置文件，请确保文件中的 `language` 未设置或为空：
 
 ```bash
-ocr config set language 中文
-ocr config set language English
-OCR_LANGUAGE=Chinese ocr review
+OCR_LANGUAGE=Japanese ocr review
 ```
 
-两种方式配置的是同一个 `language` 设置。GitHub Actions 使用专用输入
-`language: Chinese`；GitLab CI、Bitbucket Pipelines、CodeUp CI、Gerrit CI 和
-GitFlic CI 使用 `OCR_LANGUAGE=Chinese`。
+如果希望后续评审都使用中文，可以改为将语言保存到配置文件：
+
+```bash
+ocr config set language Chinese
+```
+
+配置文件中非空的 `language` 优先于 `OCR_LANGUAGE`。两者都未指定语言时，评审评论默认使用英文。
+
+- GitHub Actions：设置 Action 输入 `language: Japanese`。
+- GitLab CI、Bitbucket Pipelines、CodeUp CI 和 GitFlic CI：设置 CI 变量 `OCR_LANGUAGE=Japanese`。为兼容旧版 CLI，GitLab 示例还会将该值写入配置文件。
+- Gerrit：示例固定使用 OCR `1.14.0`，该版本不读取 `OCR_LANGUAGE`。请在评审前执行 `ocr config set language Japanese`。
 
 ## 另见
 

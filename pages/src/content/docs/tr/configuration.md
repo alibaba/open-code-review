@@ -335,14 +335,23 @@ ocr config set custom_providers.my-gateway.extra_headers "x-session-affinity={oc
 
 ## İnceleme dilini ayarlama {#configuring-the-review-language}
 
-`language`, inceleme yorumlarının dilini belirler. Ayarlanmamışsa varsayılan İngilizcedir:
+Yapılandırma dosyasını değiştirmeden yalnızca bu incelemenin yorumlarını Japonca almak için dosyadaki `language` alanını tanımsız veya boş bırakın:
 
 ```bash
-ocr config set language 中文
-ocr config set language English
+OCR_LANGUAGE=Japanese ocr review
 ```
 
-Türkçe yorumlar için `ocr config set language Türkçe` kullanın.
+Sonraki incelemelerde Türkçe yorum almak istiyorsanız bunun yerine dili dosyaya kaydedin:
+
+```bash
+ocr config set language Türkçe
+```
+
+Dosyadaki `language` değeri boş değilse `OCR_LANGUAGE` değişkeninden önce gelir. İkisi de bir dil belirtmiyorsa yorumlar İngilizce yazılır.
+
+- GitHub Actions: Action girdisini `language: Japanese` olarak ayarlayın.
+- GitLab CI, Bitbucket Pipelines, CodeUp CI ve GitFlic CI: `OCR_LANGUAGE=Japanese` CI değişkenini ayarlayın. GitLab örneği, eski CLI sürümleriyle uyumluluk için bu değeri yapılandırma dosyasına da yazar.
+- Gerrit: örnekte sabitlenen OCR `1.14.0` sürümü `OCR_LANGUAGE` değişkenini okumaz. İncelemeden önce `ocr config set language Japanese` komutunu çalıştırın.
 
 ## Ayrıca bkz. {#see-also}
 
