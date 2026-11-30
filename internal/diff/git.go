@@ -224,7 +224,10 @@ func (p *Provider) GetDiffSet(ctx context.Context) (DiffSet, error) {
 		if base == "" {
 			return DiffSet{}, fmt.Errorf("cannot find merge-base between %s and %s", p.from, p.to)
 		}
-		out, stderr, err := p.runGitSplit(ctx, "-c", "core.quotepath=false", "diff", "--no-ext-diff", "--no-textconv", "--find-renames", "--src-prefix=a/", "--dst-prefix=b/", "--no-color", "-U"+fmt.Sprint(DiffContextLines), "--end-of-options", base, p.to, "--")
+		// --submodule=short keeps a submodule change in its own "diff --git"
+		// section. diff.submodule=log or =diff prints it as a bare line instead,
+		// which the parser would file under the previous file's diff.
+		out, stderr, err := p.runGitSplit(ctx, "-c", "core.quotepath=false", "diff", "--no-ext-diff", "--no-textconv", "--submodule=short", "--find-renames", "--src-prefix=a/", "--dst-prefix=b/", "--no-color", "-U"+fmt.Sprint(DiffContextLines), "--end-of-options", base, p.to, "--")
 		if err != nil {
 			return DiffSet{}, gitFailure("git diff", stderr, err)
 		}
@@ -235,7 +238,9 @@ func (p *Provider) GetDiffSet(ctx context.Context) (DiffSet, error) {
 		// emits a combined diff ("diff --cc"), which ParseDiffText cannot
 		// parse — the commit would silently yield zero reviewable diffs.
 		// Diffs against the first parent instead, in regular unified format.
-		out, stderr, err := p.runGitSplit(ctx, "-c", "core.quotepath=false", "show", "--no-ext-diff", "--no-textconv", "--find-renames", "--src-prefix=a/", "--dst-prefix=b/", "--no-color", "--diff-merges=first-parent", "-U"+fmt.Sprint(DiffContextLines), "--end-of-options", p.commit)
+		// --root: a root commit is diffed against the empty tree only while
+		// log.showRoot is true, and that setting comes from the user's config.
+		out, stderr, err := p.runGitSplit(ctx, "-c", "core.quotepath=false", "show", "--root", "--no-ext-diff", "--no-textconv", "--submodule=short", "--find-renames", "--src-prefix=a/", "--dst-prefix=b/", "--no-color", "--diff-merges=first-parent", "-U"+fmt.Sprint(DiffContextLines), "--end-of-options", p.commit)
 		if err != nil {
 			return DiffSet{}, gitFailure("git show", stderr, err)
 		}
@@ -638,7 +643,7 @@ func (p *Provider) workspaceTrackedDiff(ctx context.Context) (string, string, er
 		}
 		base = strings.TrimSpace(out)
 	}
-	return p.runGitSplit(ctx, "--no-optional-locks", "-c", "core.quotepath=false", "-c", "diff.autoRefreshIndex=false", "diff", "--no-ext-diff", "--no-textconv", "--find-renames", "--src-prefix=a/", "--dst-prefix=b/", "--no-color", "-U"+fmt.Sprint(DiffContextLines), "--end-of-options", base, "--")
+	return p.runGitSplit(ctx, "--no-optional-locks", "-c", "core.quotepath=false", "-c", "diff.autoRefreshIndex=false", "diff", "--no-ext-diff", "--no-textconv", "--submodule=short", "--find-renames", "--src-prefix=a/", "--dst-prefix=b/", "--no-color", "-U"+fmt.Sprint(DiffContextLines), "--end-of-options", base, "--")
 }
 
 // binarySniffWindow is the number of leading bytes inspected when deciding
