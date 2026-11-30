@@ -857,8 +857,26 @@ async function testReviewCoverage() {
   const beforeSelection = ckManifest({
     terminal_state: "failed", run_failure: { classification: "input", reason: "diff resolution failed" },
   });
-  const { github: failed } = await run({ result: { manifest: beforeSelection, comments: [], warnings: [] } });
-  assert.ok(lastSummaryBody(failed).split("<details>")[0].includes("Review failed (input): diff resolution failed"));
+  const recordedMessage = "Review failed (input): could not read HEAD.";
+  const { github: failed } = await run({ result: { manifest: beforeSelection, comments: [], message: recordedMessage } });
+  const visibleFailure = lastSummaryBody(failed).split("<details>")[0];
+  assert.ok(visibleFailure.includes("Review failed (input): diff resolution failed"));
+  assert.ok(!visibleFailure.includes(recordedMessage));
+  const classOnly = ckManifest({ terminal_state: "failed", run_failure: { classification: "input" } });
+  const { github: fallback } = await run({ result: { manifest: classOnly, comments: [], message: recordedMessage } });
+  assert.ok(lastSummaryBody(fallback).split("<details>")[0].split("\n").includes(recordedMessage));
+  for (const [message, shouldShow] of [
+    ["Review failed before a manifest was available.", true],
+    ["Could not read the diff.", true],
+    ["Looks good to me.", false],
+    ["No comments generated. Looks good to me.", false],
+  ]) {
+    const { github } = await run({ result: { status: "failed", comments: [], warnings: [], message } });
+    const visible = lastSummaryBody(github).split("<details>")[0];
+    assert.ok(visible.includes("Failed review"));
+    assert.strictEqual(visible.includes(message), shouldShow);
+    assert.doesNotMatch(visible, /Looks good to me/);
+  }
   const completed = Array.from({ length: 2000 }, (_, i) => ({ path: `reviewed/file-${i}.go` }));
   const manifest = ckManifest({ coverage: { selected: completed, completed, reused: [], failed: [], waived: [] } });
   const { github: complete } = await run({ result: { comments: [], manifest }, opts: ckRunOptions({}) });

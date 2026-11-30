@@ -499,7 +499,7 @@ class PublishTest(unittest.TestCase):
     def test_failure_before_file_selection_keeps_run_diagnostic_visible(self):
         coverage = {key: [] for key in ("selected", "completed", "reused", "failed", "waived")}
         message = "Review failed (input): 0 finding(s); 0 of 0 selected item(s) failed."
-        for failure in ({"classification": "input", "reason": "diff resolution failed"}, None):
+        for failure in ({"classification": "input", "reason": "diff resolution failed"}, {"classification": "input"}, None):
             with self.subTest(failure=failure):
                 manifest = {"terminal_state": "failed", "coverage": coverage, "run_failure": failure}
                 _, rec = run_publish({"status": "failed", "manifest": manifest, "message": message,
@@ -507,10 +507,27 @@ class PublishTest(unittest.TestCase):
                 visible = rec.final_summary_body.split("<details>")[0]
                 self.assertIn("Failed review: 0 of 0 selected files covered", visible)
                 self.assertIn("Review failed (input)", visible)
-                if failure:
+                if failure and failure.get("reason"):
                     self.assertIn("diff resolution failed", visible)
+                    self.assertNotIn(message, visible)
+                else:
+                    self.assertIn(message, visible.splitlines())
                 self.assertNotIn("Not reviewed:", visible)
                 self.assertNotIn("✅", visible)
+
+    def test_failed_report_without_manifest_preserves_diagnostic(self):
+        for message, should_show in (
+            ("Review failed before a manifest was available.", True),
+            ("Could not read the diff.", True),
+            ("Looks good to me.", False),
+            ("No comments generated. Looks good to me.", False),
+        ):
+            with self.subTest(message=message):
+                _, rec = run_publish({"status": "failed", "comments": [], "warnings": [], "message": message})
+                visible = rec.final_summary_body.split("<details>")[0]
+                self.assertIn("Failed review", visible)
+                self.assertEqual(message in visible, should_show)
+                self.assertNotIn("Looks good to me", visible)
 
     def test_incomplete_review_without_coverage(self):
         for status in ("partial", "failed", "completed_with_errors"):

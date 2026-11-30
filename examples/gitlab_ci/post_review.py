@@ -418,13 +418,19 @@ def format_review_coverage(result):
                 coverage_cell(item["path"]), label, " — " + reason if reason else ""))
     if state == "failed":
         failure = manifest.get("run_failure")
+        failure = failure if isinstance(failure, dict) else {}
+        label = "Review failed (%s)" % failure["classification"] if failure.get("classification") else ""
         message = result.get("message")
-        if isinstance(failure, dict) and failure.get("classification"):
-            heading += "\n\nReview failed (%s)" % coverage_cell(failure["classification"])
-            if failure.get("reason"):
-                heading += ": " + coverage_cell(failure["reason"])
-        elif isinstance(message, str) and message.startswith("Review failed ("):
-            heading += "\n\n" + coverage_cell(message)
+        message = message.strip() if isinstance(message, str) else ""
+        all_clear = re.match(r"(?:Review complete:|(?:No comments generated\.\s*)?Looks good to me\.?$)", message, re.I)
+        reason = failure.get("reason")
+        detail = reason.strip() if isinstance(reason, str) else ""
+        if not detail and not all_clear:
+            detail = message
+        if label and not detail.startswith(label):
+            detail = "%s: %s" % (label, detail) if detail else label
+        if detail:
+            heading += "\n\n" + coverage_cell(detail)
     if failed_causes:
         groups = list(failed_causes.items())
         shown = ["%d file%s (%s)" % (n, "" if n == 1 else "s", coverage_cell(cause))

@@ -2545,12 +2545,13 @@ function formatReviewCoverage(result, checkpointRange) {
   }
   if (state === "failed") {
     const failure = manifest.run_failure;
-    if (failure?.classification) {
-      heading += `\n\nReview failed (${coverageCell(failure.classification)})`;
-      if (failure.reason) heading += `: ${coverageCell(failure.reason)}`;
-    } else if (typeof result.message === "string" && result.message.startsWith("Review failed (")) {
-      heading += `\n\n${coverageCell(result.message)}`;
-    }
+    const label = failure?.classification ? `Review failed (${failure.classification})` : "";
+    const message = typeof result.message === "string" ? result.message.trim() : "";
+    const allClear = /^(?:Review complete:|(?:No comments generated\.\s*)?Looks good to me\.?$)/i.test(message);
+    let detail = typeof failure?.reason === "string" ? failure.reason.trim() : "";
+    if (!detail && !allClear) detail = message;
+    if (label && !detail.startsWith(label)) detail = detail ? `${label}: ${detail}` : label;
+    if (detail) heading += `\n\n${coverageCell(detail)}`;
   }
   if (failedCauses.size) {
     const groups = [...failedCauses];
