@@ -371,6 +371,7 @@ ocr s      [flags]   (alias)
 | `--exclude <patterns>` | - | - | 逗号分隔的 gitignore 风格排除模式（如 `**/generated/*,*.pb.go`）；与 `rule.json` 的 excludes 合并。 |
 | `--output <path>` | `-o` | 标准输出 | 将扫描结果写入 UTF-8 文件（`-` 表示标准输出）。首次写入时惰性创建文件，运行失败不会截断已有文件；文本格式自动剥离 ANSI 颜色码。 |
 | `--preview` | `-p` | `false` | 枚举并过滤文件但跳过 LLM。打印文件列表、可评审/排除数量、总行数及每个文件的排除原因。支持 `--format json`；不支持 `--format sarif`。 |
+| `--resume <session-id>` | - | - | 恢复先前的扫描。使用 `ocr session list` 查找会话 ID，并沿用原来的 `--path` 范围。 |
 
 ```bash
 ocr scan --preview                              # 查看会扫描哪些文件
