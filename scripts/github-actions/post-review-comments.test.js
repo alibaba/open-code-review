@@ -716,21 +716,17 @@ async function testZeroFindingSummaryRendersWarnings() {
     );
   }
 
-  // A narrowed range note stays after the warning list, matching the
-  // with-comments summary (formatWarnings, then rangeNote).
+  // A narrowed scope stays visible even without a manifest.
   {
     const { github } = await run({
       result: { comments: [], message: completedMessage, warnings: completedWarnings },
       opts: ckRunOptions({ rangeMode: "checkpoint", rangeFrom: CK_OLD, rangeTo: CK_NEW }),
     });
-    const rangeNote = `\n\n_Reviewed \`${CK_OLD.slice(0, 7)}..${CK_NEW.slice(0, 7)}\` only; earlier commits in this PR were reviewed in a previous run._`;
-    const warningBlock = formatWarnings(completedWarnings);
-    const body = postedBody(github);
-    assert.strictEqual(
-      body,
-      `${SUMMARY_MARKER}\n⚠️ **OpenCodeReview**: ${completedMessage}${warningBlock}${rangeNote}`
-    );
-    assert.ok(body.indexOf(warningBlock) < body.indexOf(rangeNote), "warnings appear before the range note");
+    const [visible, details] = postedBody(github).split("<details>");
+    assert.ok(visible.includes(completedMessage));
+    assert.ok(visible.replace(/<!--[\s\S]*?(?:--!?>|$)/g, "").includes("_Incremental review only._"));
+    assert.ok(visible.includes(formatWarnings(completedWarnings)));
+    assert.ok(details.includes(`**Reviewed commits:** \`${CK_OLD}\` → \`${CK_NEW}\``));
   }
 
   // No warnings: byte-identical to the historical clean summary.
@@ -818,9 +814,170 @@ async function testZeroFindingWarningsDoNotBlockCheckpoint() {
       assert.strictEqual(body.startsWith(`${summary}\n\n`), true, "the advanced summary still renders the warnings");
     } else {
       assert.strictEqual(outputs.checkpoint_after, "", `${terminal} stays ineligible`);
-      assert.strictEqual(body, `${summary}\n\n${CARRY}`, `${terminal} keeps the previous checkpoint and the warnings`);
+      assert.ok(body.endsWith(`${formatWarnings(warnings)}\n\n${CARRY}`));
+      assert.ok(!body.includes(message));
     }
   }
+}
+
+async function testReviewCoverage() {
+  const coverage = {
+    selected: ["a", "b", "c", "d", "e", "f"].map(path => ({ path })),
+    completed: [{ path: "a" }], reused: [{ path: "b" }],
+    failed: [{ path: "c", classification: "budget", reason: "token limit" },
+      { path: "e", classification: "budget", reason: "round limit" }, { path: "f", classification: "timeout" }],
+    waived: [{ path: "d", reason: "empty diff" }], excluded: [{ path: "excluded.go" }],
+  };
+  const findings = [{ path: "a", content: "inline finding", end_line: 1 }, { path: "a", content: "summary finding" }];
+  for (const state of ["partial", "failed"]) {
+    for (const comments of [[], findings]) {
+      const manifest = ckManifest({ terminal_state: state, coverage, input: { resolved_head: CK_NEW, resolved_base: CK_OLD } });
+      const { github, outputs } = await run({ result: { status: "success", warnings: [], manifest, comments },
+        opts: ckRunOptions({ reviewExitCode: state === "failed" ? 17 : 0, resolveOutdated: "true" }) });
+      assert.strictEqual(outputs.checkpoint_after, "");
+      assert.strictEqual(github.issueComments.length, 1);
+      assert.strictEqual(github.updatedComments.length, comments.length ? 1 : 0);
+      const markers = comments.length ? `${SUMMARY_MARKER}\n${buildRunTags().SUMMARY_TAG}` : SUMMARY_MARKER;
+      const title = state === "partial" ? "Partial review" : "Failed review";
+      for (const { body } of [...github.issueComments, ...github.updatedComments]) {
+        assert.ok(body.startsWith(`${markers}\n⚠️ **OpenCodeReview · ${title}: 2 of 6 selected files covered`));
+        assert.ok(body.split("<details>")[0].includes("Not reviewed: 2 files (budget exhausted), 1 file (timeout)."));
+        assert.ok(body.includes(`<code>c</code> | Not reviewed — budget: token limit`));
+        assert.ok(body.includes("Waived — empty diff"));
+        assert.ok(body.includes("Covered by a previous run (result reused)"));
+        assert.ok(body.indexOf("<code>c") < body.indexOf("<code>a"));
+        assert.ok(body.includes(`**Reviewed commits:** \`${CK_OLD}\` → \`${CK_NEW}\``));
+        assert.doesNotMatch(body, /✅|Looks good to me|excluded.go/);
+        if (comments.length) assert.ok(body.includes("summary finding"));
+      }
+      assert.strictEqual(Number(outputs.comments_inline), comments.length ? 1 : 0);
+      if (state === "failed") assert.deepStrictEqual(github.graphqlCalls, []);
+    }
+  }
+  const beforeSelection = ckManifest({
+    terminal_state: "failed", run_failure: { classification: "input", reason: "diff resolution failed" },
+  });
+  const recordedMessage = "Review failed (input): could not read HEAD.";
+  const { github: failed } = await run({ result: { manifest: beforeSelection, comments: [], message: recordedMessage } });
+  const visibleFailure = lastSummaryBody(failed).split("<details>")[0];
+  assert.ok(visibleFailure.includes("Review failed (input): diff resolution failed"));
+  assert.ok(!visibleFailure.includes(recordedMessage));
+  const classOnly = ckManifest({ terminal_state: "failed", run_failure: { classification: "input" } });
+  const { github: fallback } = await run({ result: { manifest: classOnly, comments: [], message: recordedMessage } });
+  assert.ok(lastSummaryBody(fallback).split("<details>")[0].split("\n").includes(recordedMessage));
+  for (const [message, shouldShow] of [
+    ["Review failed before a manifest was available.", true],
+    ["Could not read the diff.", true],
+    ["Looks good to me.", false],
+    ["No comments generated. Looks good to me.", false],
+  ]) {
+    const { github } = await run({ result: { status: "failed", comments: [], warnings: [], message } });
+    const visible = lastSummaryBody(github).split("<details>")[0];
+    assert.ok(visible.includes("Failed review"));
+    assert.strictEqual(visible.includes(message), shouldShow);
+    assert.doesNotMatch(visible, /Looks good to me/);
+  }
+  const completed = Array.from({ length: 2000 }, (_, i) => ({ path: `reviewed/file-${i}.go` }));
+  const manifest = ckManifest({ coverage: { selected: completed, completed, reused: [], failed: [], waived: [] } });
+  const { github: complete } = await run({ result: { comments: [], manifest }, opts: ckRunOptions({}) });
+  const body = lastSummaryBody(complete);
+  assert.match(body, /Complete review: 2000 of 2000 selected files covered/);
+  assert.match(body, /Additional file results omitted/);
+  assert.ok(body.length <= 65536);
+  assert.strictEqual(parseCheckpointMarker(body).head, CK_RESOLVED);
+  for (const status of ["partial", "failed", "completed_with_errors"]) {
+    const coverage = { failed: [null, { path: "unfinished" }], waived: 1 };
+    const { github } = await run({ result: { status, warnings: [], comments: [], manifest: { coverage } } });
+    assert.match(lastSummaryBody(github), /<code>unfinished<\/code> \| Not reviewed/);
+    assert.match(lastSummaryBody(github), /Coverage details unavailable/);
+    assert.doesNotMatch(lastSummaryBody(github), /✅|Looks good to me|0 of 0/);
+  }
+  const { github } = await run({ result: "invalid", stderr: "diagnostic", opts: { reviewExitCode: 17 } });
+  assert.strictEqual(github.issueComments.length, 0);
+}
+
+async function testCoveragePushesAnOtherwisePublishableSummaryOverTheLimit() {
+  const { buildPreReviewSummaryBody, buildSummaryBody, formatSummaryComments, NO_LINE_REASON } =
+    require("./post-review-comments.js");
+  const limit = 65536;
+  const inline = { path: "inline.js", end_line: 1, content: "Keep the inline finding." };
+  const finding = { path: "summary.js", content: `Quoted marker: ${SUMMARY_MARKER}\nKeep the entire finding.` };
+  const reason = "The provider stopped before finishing the review. ".repeat(4).trim();
+  const report = { comments: [inline, finding], warnings: [], status: "failed", message: reason };
+  const prefix = `${SUMMARY_MARKER}\n${buildRunTags().SUMMARY_TAG}\n`;
+  const items = [{ comment: finding, reason: NO_LINE_REASON }];
+  const counts = { total: 2, inline: 1, summary: 1, failed: 0, skipped: 0, warnings: report.warnings };
+  const legacyFinal = () => prefix + buildSummaryBody(counts) + formatSummaryComments(items);
+  finding.content += "x".repeat(limit - legacyFinal().length);
+  assert.strictEqual(legacyFinal().length, limit);
+  const pre = (heading) => prefix + buildPreReviewSummaryBody(2, items, [], report.warnings, heading);
+  assert.ok(pre("").length <= limit);
+  const heading = `⚠️ **OpenCodeReview · Failed review: Coverage details unavailable**\n\n${reason}`;
+  assert.ok(pre(heading).length > limit);
+  assert.ok((prefix + buildSummaryBody({ ...counts, heading }) + formatSummaryComments(items)).length > limit);
+  const { github, outputs } = await run({ result: report });
+  for (const { body } of [...github.issueComments, ...github.updatedComments]) {
+    assert.ok(body.length <= limit, `published ${body.length} characters`);
+  }
+  const first = github.issueComments[0].body;
+  const final = lastSummaryBody(github);
+  for (const body of [first, final]) {
+    assert.match(body.split("<details>")[0], /Failed review/);
+    assert.ok(body.includes(reason));
+  }
+  assert.strictEqual(Number(outputs.comments_inline), 1);
+  assert.ok(github.createReviewCalls[0].comments[0].body.includes(inline.content));
+  assert.strictEqual(github.issueComments.slice(1).filter(note => note.body.includes(finding.content)).length, 1);
+  assert.ok(final.includes("[Continue reading](#issuecomment-1002)"));
+  const user = { id: 7, type: "Bot", login: "github-actions[bot]" };
+  const existingSummary = [{ id: 11, body: final, user }, { id: 12, body: github.issueComments[1].body, user }];
+  const retry = await run({ result: report, githubOpts: { existingSummary } });
+  assert.strictEqual(retry.github.issueComments.length, 0);
+  assert.deepStrictEqual(retry.github.updatedComments.map(note => note.comment_id), [11]);
+  assert.ok(lastSummaryBody(retry.github).includes("[Continue reading](#issuecomment-12)"));
+
+  finding.content = finding.content.slice(0, -1) + "y";
+  const changed = await run({ result: report, githubOpts: { existingSummary } });
+  assert.strictEqual(changed.github.issueComments.length, 1);
+  assert.ok(changed.github.issueComments[0].body.includes(finding.content));
+  assert.ok(lastSummaryBody(changed.github).includes("[Continue reading](#issuecomment-1001)"));
+}
+
+async function testLongFailureDiagnosticRetainsRunAnchorAndCheckpoint() {
+  const repetitions = 40000;
+  const reason = "~~~text\n" + "<😀".repeat(repetitions) + "\n~~~";
+  const report = { comments: [], message: "Failed.", manifest: ckManifest({
+    terminal_state: "failed", run_failure: { reason },
+  }) };
+  const opts = { stickySummary: false };
+  const { github, outputs } = await run({ result: report, opts });
+  const primary = lastSummaryBody(github);
+  assert.match(primary, /Failed review/);
+  assert.ok(primary.indexOf("[Continue reading]") < primary.indexOf("~~~text"));
+  assert.strictEqual(outputs.checkpoint_after, "");
+  assert.ok(github.issueComments[0].body.includes(buildRunTags().SUMMARY_TAG));
+  const user = { id: 7, type: "Bot", login: "github-actions[bot]" };
+  const comments = github.issueComments.map(({ body }, index) => ({ id: 1001 + index, body, user }));
+  let body = primary;
+  let total = 0;
+  for (let i = 0; i < comments.length; i++) {
+    assert.ok(body.length <= 65536);
+    assert.doesNotMatch(body, /[\uD800-\uDFFF]/u);
+    total += (body.match(/&lt;/g) || []).length;
+    const link = body.match(/\[Continue reading\]\(#issuecomment-(\d+)\)/);
+    if (!link) break;
+    assert.ok(link.index < body.indexOf("&lt;"));
+    body = comments.find(note => note.id === Number(link[1])).body;
+  }
+  assert.strictEqual(total, repetitions);
+  // Simulate interruption after the notes were created but before the anchor was updated.
+  const retry = await run({ result: report, opts, githubOpts: { existingSummary: comments } });
+  assert.strictEqual(retry.github.issueComments.length, 0);
+  assert.deepStrictEqual(retry.github.updatedComments.map(note => note.comment_id), [1001]);
+  const sticky = await run({ result: report, opts: ckRunOptions({ checkpointCarry: CARRY }) });
+  assert.ok(lastSummaryBody(sticky.github).includes(CARRY));
+  assert.ok(lastSummaryBody(sticky.github).length <= 65536);
+  assert.strictEqual(sticky.outputs.checkpoint_after, "");
 }
 
 async function testIncrementalSkipsOverlapping() {
@@ -2798,6 +2955,9 @@ async function main() {
   await testZeroFindingSummaryRendersWarnings();
   await testZeroFindingWarningsPreserveSummaryOwnership();
   await testZeroFindingWarningsDoNotBlockCheckpoint();
+  await testReviewCoverage();
+  await testCoveragePushesAnOtherwisePublishableSummaryOverTheLimit();
+  await testLongFailureDiagnosticRetainsRunAnchorAndCheckpoint();
   await testIncrementalSkipsOverlapping();
   await testIncrementalPrefersHighestSeverityOverlap();
   await testIncrementalSkipsSameRunIoUOverlapping();
@@ -5557,61 +5717,22 @@ async function testCheckpointAdvanceRequiresAFingerprint() {
 // forty-commit PR is misleading unless it says so. One visible line, only when
 // the range really was narrowed.
 async function testSummaryShowsNarrowedRangeLabel() {
-  const withRange = async (over, result) => {
-    const gh = makeGithub({});
-    await runPostReviewComments(
-      Object.assign(
-        { github: gh, context, core: { setOutput() {} }, fs: mockFs(JSON.stringify(result), "") },
-        ckRunOptions(over)
-      )
-    );
-    return lastSummaryBody(gh);
-  };
-  const findings = {
-    comments: [{ path: "src/a.js", content: "c1", start_line: 1, end_line: 1 }],
-    manifest: ckManifest(),
-  };
-  const label = `Reviewed \`${CK_OLD.slice(0, 7)}..${CK_NEW.slice(0, 7)}\``;
-
-  const narrowed = await withRange({ rangeMode: "checkpoint", rangeFrom: CK_OLD, rangeTo: CK_NEW }, findings);
-  assert.strictEqual(narrowed.includes(label), true, "a narrowed run must name the range it reviewed");
-  assert.strictEqual(narrowed.includes("reviewed in a previous run"), true);
-  // Visible to a reader: not hidden inside an HTML comment. Scanned with
-  // indexOf, deliberately without a regex — HTML closes a comment on "--!>" as
-  // well as on "-->", and a pattern that knows only the common one silently
-  // reports a body as safe when it is not. An unterminated "<!--" hides
-  // everything after it, so running off the end counts as inside.
-  const insideComment = (text, at) => {
-    let i = 0;
-    while (i <= at) {
-      const open = text.indexOf("<!--", i);
-      if (open === -1 || open > at) return false;
-      const ends = ["-->", "--!>"].map((t) => text.indexOf(t, open + 4)).filter((e) => e !== -1);
-      const close = ends.length === 0 ? text.length : Math.min(...ends);
-      if (at < close) return true;
-      i = close + 1;
+  const opts = { rangeMode: "checkpoint", rangeFrom: CK_OLD, rangeTo: CK_NEW };
+  const manifest = ckManifest({ input: { resolved_base: CK_MB, resolved_head: CK_RESOLVED } });
+  const finding = { path: "src/a.js", content: "c1", start_line: 1, end_line: 1 };
+  for (const comments of [[], [finding]]) {
+    const { github } = await run({ result: { comments, manifest }, opts: ckRunOptions(opts) });
+    for (const { body } of [...github.issueComments, ...github.updatedComments]) {
+      const [visible, details] = body.split("<details>");
+      assert.ok(visible.replace(/<!--[\s\S]*?(?:--!?>|$)/g, "").includes("_Incremental review only._"));
+      assert.ok(!visible.includes(CK_MB));
+      assert.ok(details.includes(`**Reviewed commits:** \`${CK_MB}\` → \`${CK_RESOLVED}\``));
     }
-    return false;
-  };
-  assert.strictEqual(
-    insideComment(narrowed, narrowed.indexOf(label)),
-    false,
-    "the label must be outside the HTML comments"
-  );
-  // Also on the zero-findings path, which is where a narrowed range is most
-  // likely to be mistaken for "the whole PR is clean".
-  const clean = await withRange({ rangeMode: "checkpoint", rangeFrom: CK_OLD, rangeTo: CK_NEW }, {
-    comments: [],
-    manifest: ckManifest(),
-  });
-  assert.strictEqual(clean.includes(label), true);
-
-  const full = await withRange({ rangeMode: "full", rangeFrom: "", rangeTo: CK_NEW }, findings);
-  assert.strictEqual(full.includes("Reviewed `"), false, "a full run must not claim a narrowed range");
-  const empty = await withRange({ rangeMode: "checkpoint", rangeFrom: CK_NEW, rangeTo: CK_NEW }, findings);
-  assert.strictEqual(empty.includes("Reviewed `"), false, "an empty range has nothing to label");
-  const off = await withRange({ checkpointEnabled: false, rangeMode: "checkpoint", rangeFrom: CK_OLD, rangeTo: CK_NEW }, findings);
-  assert.strictEqual(off.includes("Reviewed `"), false, "opt-out runs render today's body");
+  }
+  for (const overrides of [{ rangeMode: "full" }, { rangeFrom: CK_NEW }, { checkpointEnabled: false }]) {
+    const { github } = await run({ result: { comments: [], manifest }, opts: ckRunOptions({ ...opts, ...overrides }) });
+    assert.ok(!lastSummaryBody(github).includes("Incremental review only"));
+  }
 }
 
 // The resolve step only chooses where the review starts; every failure it
