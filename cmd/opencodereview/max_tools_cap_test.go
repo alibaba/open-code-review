@@ -9,10 +9,9 @@ import (
 	"github.com/alibaba/open-code-review/internal/config/template"
 )
 
-// --max-tools is a cap, not a floor (#935). review got this via resolveMaxTools;
-// scan kept an "only raise" override, so a value below the scan template's
-// default was accepted on the command line and then ignored. A cost guard that
-// reports nothing and does nothing is worse than one that refuses the flag.
+// --max-tools is a cap, not a floor, for scan as well as review. A value below
+// the scan template's default must lower the budget: a cost guard that is
+// accepted and then ignored is worse than one that refuses the flag.
 //
 // This goes through loadScanTemplate rather than calling resolveMaxTools
 // directly: the helper was already correct, and what broke was scan not using

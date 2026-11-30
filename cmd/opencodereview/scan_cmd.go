@@ -115,10 +115,9 @@ func executeScan(opts scanOptions) error {
 //
 // scan owns scan_template.json, independent of the diff-review template that
 // loadCommonContext loads, so the CLI overrides have to be applied here too.
-// --max-tools is a cap on the per-file budget, the same as it is for review
-// (#935): it used to only ever raise the template default, so a smaller value
-// was accepted on the command line and then quietly ignored, which is the one
-// outcome a cost guard must not have.
+// --max-tools is a cap on the per-file budget, the same as it is for review:
+// a value below the template default has to lower it, or a cost guard is
+// accepted on the command line and then quietly ignored.
 func loadScanTemplate(maxTools int, batch string) (*template.ScanTemplate, error) {
 	tpl, err := template.LoadScanDefault()
 	if err != nil {
