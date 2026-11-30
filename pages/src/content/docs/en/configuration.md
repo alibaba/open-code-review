@@ -4,8 +4,14 @@ sidebar:
   order: 5
 ---
 
-The config file lives at `~/.opencodereview/config.json`. You have three ways
-to edit it:
+The config file defaults to `~/.opencodereview/config.json`. For CLI deployments on a
+persistent volume, set `OCR_HOME` to its absolute mount path (for example, `/data/ocr`).
+Use the same storage root for `ocr config`, `ocr review`, and `ocr viewer` so the viewer
+can read saved sessions. Custom storage is available through the CLI.
+
+Native commands such as `ocr review`, `ocr scan`, and `ocr viewer` support `OCR_HOME` for mounted storage. The GitHub PR helper requires `OCR_HOME` to be unset or empty. For custom storage, run `ocr review` directly.
+
+You have three ways to edit the config:
 
 - **Interactive TUI** — `ocr config provider` / `ocr config model`, with guided menus.
 - **Command line** — `ocr config set <key> <value>`, ideal for scripts and CI.
@@ -75,6 +81,20 @@ restrictions on `--model`. An override absent from both the built-in list and
 `providers.<name>.models` produces a warning on stderr; the provider validates
 the model when the request is sent. Custom providers retain their existing
 `--model` validation rules.
+
+For `minimax` and `minimax-cn`, new model selections suggest
+`MiniMax-M3.1-Flash` first, followed by `MiniMax-M3`. Existing saved models and
+explicit legacy or custom model IDs remain accepted by OCR. Gateway presets keep their
+own model IDs; a direct MiniMax model ID does not imply gateway availability.
+
+The default MiniMax request omits `thinking` and `reasoning_effort`, allowing
+[MiniMax's API defaults](https://platform.minimax.io/docs/api-reference/text-openai-api)
+to apply. Flash requires adaptive thinking and defaults to `max` effort; explicit
+`extra_body` settings can use `thinking: {"type":"adaptive"}` with
+`reasoning_effort` set to `low`, `medium`, `high`, `xhigh`, or `max`. M3 also
+supports `thinking: {"type":"disabled"}`. Saved `extra_body` settings are
+preserved, so remove any `thinking: {"type":"disabled"}` override when switching
+to Flash.
 
 ## Sign in with ChatGPT preview
 
@@ -175,13 +195,26 @@ Any provider name not in the table above is treated as custom and must
 supply at least `url` and `protocol` (`protocol` is `anthropic`,
 `openai`, `openai-responses`, or `anthropic-bedrock`):
 
+An OpenAI-compatible remote provider that implements Chat Completions uses
+`protocol openai`. Set `url` to its documented API root, commonly ending in
+`/v1`; OCR appends `/chat/completions` when it sends requests. For example, this
+custom alias uses OpenAI's public Chat Completions endpoint:
+
 ```bash
-ocr config set provider                             my-gateway
-ocr config set custom_providers.my-gateway.url      https://gateway.internal.com/v1
-ocr config set custom_providers.my-gateway.protocol openai
-ocr config set custom_providers.my-gateway.model    llama-3-70b
-ocr config set custom_providers.my-gateway.api_key  "$MY_API_KEY"
+ocr config set provider                                      openai-chat-gateway
+ocr config set custom_providers.openai-chat-gateway.url      https://api.openai.com/v1
+ocr config set custom_providers.openai-chat-gateway.protocol openai
+ocr config set custom_providers.openai-chat-gateway.model    gpt-4.1
+ocr config set custom_providers.openai-chat-gateway.api_key  "$OPENAI_API_KEY"
 ```
+
+Use the same fields for any remote OpenAI-compatible service: replace `url`
+with its documented API root and `model` with the exact model catalog ID that it
+accepts. The selected model and endpoint must support native tool calls because
+OCR sends tools through Chat Completions. Custom providers do not infer an
+environment variable for API keys, so set `api_key` explicitly (or configure
+`api_key_cmd`). Selecting a provider with `ocr config set provider <name>` makes
+it the active provider and changes which provider configuration OCR uses.
 
 Use `openai-responses` when a provider or model requires the OpenAI
 Responses API (`/v1/responses`):
