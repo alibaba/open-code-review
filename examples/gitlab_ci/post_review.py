@@ -68,6 +68,7 @@ def log(msg):
 # HTML marker that tags the cross-run summary note so the sticky upsert can
 # find it across runs. Embedded verbatim in the summary body.
 SUMMARY_MARKER = "<!-- ocr-summary -->"
+CONTINUATION_MARKER = "<!-- ocr-summary-part:"
 GITLAB_NOTE_MAX_CHARS = 1_000_000
 
 # Per-run HTML marker embedded alongside SUMMARY_MARKER so the non-sticky
@@ -87,6 +88,10 @@ def wrap_summary_body(content, run_tag, review_info=""):
     markers are always embedded so the same body serves either matching mode.
     """
     body = "%s\n%s\n%s" % (SUMMARY_MARKER, summary_tag_for(run_tag), content)
+    return append_review_info(body, review_info)
+
+
+def append_review_info(body, review_info):
     available = GITLAB_NOTE_MAX_CHARS - len(body)
     if len(review_info) <= available or not review_info:
         return body + review_info
@@ -100,6 +105,65 @@ def wrap_summary_body(content, run_tag, review_info=""):
         if row >= 0:
             return body + review_info[:row] + suffix
     return body + omitted if len(omitted) <= available else body
+
+
+PENDING_CONTINUATION = "\n\n_Posting the remaining review details…_"
+
+
+def continuation_link(note_id):
+    return "\n\n[Continue reading](#note_%s)" % note_id if note_id is not None else ""
+
+
+def with_navigation(page, link):
+    """Put navigation just below the generated heading, before any report Markdown."""
+    if not link:
+        return page
+    heading, separator, content = page.partition("\n\n")
+    return heading + link + separator + content
+
+
+# The note ID arrives after the write. Reserve room for a full-width decimal ID.
+CONTINUATION_LINK_ROOM = len(continuation_link("18446744073709551615"))
+
+
+def page_cut(text, room):
+    """Keep an escaped coverage character together when its diagnostic spans notes."""
+    if len(text) <= room:
+        return len(text)
+    amp = text.rfind("&", max(0, room - 5), room)
+    if amp >= 0 and any(text.startswith(entity, amp) and amp + len(entity) > room
+                        for entity in ("&lt;", "&gt;", "&amp;", "&#124;")):
+        return amp
+    return room
+
+
+def summary_pages(header, sections, run_tag, has_coverage):
+    header = wrap_summary_body(header, run_tag)
+    full = header + "".join(sections)
+    if not has_coverage or len(full) <= GITLAB_NOTE_MAX_CHARS:
+        return [full]
+
+    first_limit = GITLAB_NOTE_MAX_CHARS - CONTINUATION_LINK_ROOM
+    end = page_cut(header, first_limit)
+    pages = [header[:end]]
+    blocks = [section for section in [header[end:], *sections] if section]
+    for index, section in enumerate(blocks):
+        last_block = index == len(blocks) - 1
+        limit = GITLAB_NOTE_MAX_CHARS - (0 if last_block else CONTINUATION_LINK_ROOM)
+        if len(pages) == 1:
+            limit = first_limit
+        if len(pages[-1]) + len(section) <= limit:
+            pages[-1] += section
+            continue
+        # Move a whole finding before considering a cut inside any section.
+        while section:
+            prefix = "%s%s:%d -->\n**OpenCodeReview · Summary continued**\n\n" % (
+                CONTINUATION_MARKER, run_tag, len(pages))
+            room = GITLAB_NOTE_MAX_CHARS - len(prefix)
+            cut = page_cut(section, room if last_block and len(section) <= room else room - CONTINUATION_LINK_ROOM)
+            pages.append(prefix + section[:cut])
+            section = section[cut:]
+    return pages
 
 # Reason attached to comments that have no valid line range and therefore can
 # never be posted as inline comments. Surfaced in the summary so every
@@ -468,8 +532,7 @@ def build_summary_body(total, inline, summary, skipped, routed, failed, warnings
     return body
 
 
-def build_pre_review_summary_body(total, no_line, routed, warnings, heading=""):
-    """Summary body shown in the sticky anchor while inline comments post."""
+def pre_review_header(total, routed, warnings, heading):
     body = finding_count(total, heading)
     if total > 0:
         body += "\n- ⏳ _Posting review comments…_"
@@ -477,19 +540,11 @@ def build_pre_review_summary_body(total, no_line, routed, warnings, heading=""):
             body += "\n- 📋 Routed to summary by policy: %d comment(s)" % len(routed)
     if warnings:
         body += "\n\n⚠️ %d warning(s) occurred during review." % len(warnings)
-    body += format_summary_comments(no_line)
-    body += format_summary_comments(routed)
-    body += format_warnings(warnings)
     return body
 
 
-def format_summary_comments(items):
-    """Render a list of ``{comment, reason}`` as a continuous block."""
-    body = ""
-    for item in items:
-        body += "\n\n---\n\n"
-        body += format_comment_fallback(item["comment"], item.get("reason"))
-    return body
+def summary_finding_sections(items):
+    return ["\n\n---\n\n" + format_comment_fallback(item["comment"], item.get("reason")) for item in items]
 
 
 # --------------------------------------------------------------------------- #
@@ -1203,6 +1258,9 @@ def make_poster(api_base, token, auth_header, config):
 class DryRunPoster:
     """A Poster that prints instead of touching the network."""
 
+    def __init__(self):
+        self.note_id = 0
+
     def _print(self, kind, discussion):
         if "position" in discussion:
             pos = discussion["position"]
@@ -1213,8 +1271,9 @@ class DryRunPoster:
 
     def post_note(self, body):
         self._print("note", {"body": body})
+        self.note_id += 1
         return {"success": True, "rate_limit_remaining": None,
-                "is_rate_limit_exhausted": False, "url": None, "id": None}
+                "is_rate_limit_exhausted": False, "url": None, "id": self.note_id}
 
     def update_note(self, note_id, body):
         print("--- dry-run update_note[%s] ---\n%s\n" % (note_id, body))
@@ -1272,7 +1331,7 @@ def find_summary_note(notes, tag=None):
     needle = tag or SUMMARY_MARKER
     for note in reversed(notes):
         body = note.get("body") or ""
-        if needle in body:
+        if not body.startswith(CONTINUATION_MARKER) and needle in body:
             return note
     return None
 
@@ -1337,6 +1396,38 @@ def finalize_summary(poster, body, sticky, anchor_id, tag=None):
     return upsert_summary(poster, body, sticky, tag=tag)
 
 
+def publish_summary_pages(poster, pages, details, sticky, anchor_id, tag):
+    if len(pages) == 1:
+        return finalize_summary(poster, append_review_info(pages[0], details), sticky, anchor_id, tag)
+    if anchor_id is None:
+        pending = append_review_info(with_navigation(pages[0], PENDING_CONTINUATION), details)
+        anchor_id = ensure_summary_anchor(poster, pending, sticky, tag)
+        if anchor_id is None:
+            raise RuntimeError("Cannot locate the primary review summary for its continuation")
+    notes = poster.list_notes()
+    if notes is None:
+        raise RuntimeError("Cannot check for existing summary continuations")
+    author_id = next(((n.get("author") or {}).get("id") for n in notes if n.get("id") == anchor_id), None)
+    posted = {n["body"]: n["id"] for n in notes
+              if author_id is not None and (n.get("author") or {}).get("id") == author_id
+              and n.get("id") is not None and (n.get("body") or "").startswith(CONTINUATION_MARKER)}
+    # Link backwards so a retry can reuse confirmed notes with identical contents.
+    next_id = None
+    for page in reversed(pages[1:]):
+        body = with_navigation(page, continuation_link(next_id))
+        next_id = posted.get(body)
+        if next_id is None:
+            response = poster.post_note(body)
+            if not response.get("success") or response.get("id") is None:
+                raise RuntimeError("Could not publish a review summary continuation")
+            next_id = response["id"]
+    primary = with_navigation(pages[0], continuation_link(next_id))
+    response = poster.update_note(anchor_id, append_review_info(primary, details))
+    if not response.get("success"):
+        raise RuntimeError("Could not link the review summary to its continuation")
+    return response.get("url")
+
+
 # --------------------------------------------------------------------------- #
 # Transport-agnostic publishing
 # --------------------------------------------------------------------------- #
@@ -1363,15 +1454,17 @@ def publish(result, diff_refs, poster, config, sleep=_sleep):
              "routed": 0, "skipped": 0, "failed": 0, "summary_url": None}
 
     heading, details = format_review_coverage(result)
+    run_tag = config.get("run_tag", "0-0")
+    tag = summary_tag_for(run_tag)
+    warning_section = format_warnings(warnings)
     if not comments:
         if heading:
-            summary = finding_count(0, heading) + format_warnings(warnings)
+            summary = finding_count(0, heading)
         else:
             message = result.get("message", "No comments generated. Looks good to me.")
             summary = "✅ **OpenCodeReview**: %s" % message
-        body = wrap_summary_body(summary, config.get("run_tag", "0-0"), details)
-        stats["summary_url"] = upsert_summary(poster, body, sticky,
-                                             tag=summary_tag_for(config.get("run_tag", "0-0")))
+        pages = summary_pages(summary, [warning_section] if heading else [], run_tag, bool(heading))
+        stats["summary_url"] = publish_summary_pages(poster, pages, details, sticky, None, tag)
         return stats
 
     # Partition: inline / no-line / routed.
@@ -1424,14 +1517,12 @@ def publish(result, diff_refs, poster, config, sleep=_sleep):
     # pre-review body ("⏳ Posting review comments…") is visible while inline
     # comments post. The per-run SUMMARY_TAG lets non-sticky mode reuse this
     # same note at finalize instead of creating a duplicate.
-    run_tag = config.get("run_tag", "0-0")
-    anchor_id = None
-    anchor_body = wrap_summary_body(
-        build_pre_review_summary_body(stats["total"], no_line, routed, warnings, heading),
-        run_tag, details,
-    )
-    anchor_id = ensure_summary_anchor(poster, anchor_body, sticky,
-                                      tag=summary_tag_for(run_tag))
+    sections = summary_finding_sections(no_line + routed)
+    pre_header = pre_review_header(stats["total"], routed, warnings, heading)
+    pre_pages = summary_pages(pre_header, [*sections, warning_section], run_tag, bool(heading))
+    pending = PENDING_CONTINUATION if len(pre_pages) > 1 else ""
+    anchor_body = append_review_info(with_navigation(pre_pages[0], pending), details)
+    anchor_id = ensure_summary_anchor(poster, anchor_body, sticky, tag=tag)
 
     # Post inline discussions.
     diff_cache = {"diff": None, "fetched": False}
@@ -1497,20 +1588,16 @@ def publish(result, diff_refs, poster, config, sleep=_sleep):
     stats["failed"] = len(failed_comments)
 
     # Finalize the summary with the complete body.
-    summary_body = build_summary_body(
+    header = build_summary_body(
         stats["total"], stats["inline"], stats["summary"],
         stats["skipped"], stats["routed"], stats["failed"], warnings, heading,
     )
-    summary_body += format_summary_comments(no_line)
-    summary_body += format_summary_comments(routed)
-    summary_body += format_summary_comments(failed_comments)
+    sections.extend(summary_finding_sections(failed_comments))
     if not inline_items and stats["skipped"] > 0:
-        summary_body += "\n\n---\n\nℹ️ All inline comments overlapped with existing reviews; nothing new was posted."
-    summary_body += format_warnings(warnings)
-    run_tag = config.get("run_tag", "0-0")
-    full_body = wrap_summary_body(summary_body, run_tag, details)
-    stats["summary_url"] = finalize_summary(poster, full_body, sticky, anchor_id,
-                                           tag=summary_tag_for(run_tag))
+        sections.append("\n\n---\n\nℹ️ All inline comments overlapped with existing reviews; nothing new was posted.")
+    sections.append(warning_section)
+    pages = summary_pages(header, sections, run_tag, bool(heading))
+    stats["summary_url"] = publish_summary_pages(poster, pages, details, sticky, anchor_id, tag)
     if not stats["summary_url"]:
         stats["summary_url"] = poster.mr_url()
     return stats

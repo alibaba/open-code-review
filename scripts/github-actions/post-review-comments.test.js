@@ -896,6 +896,90 @@ async function testReviewCoverage() {
   assert.strictEqual(github.issueComments.length, 0);
 }
 
+async function testCoveragePushesAnOtherwisePublishableSummaryOverTheLimit() {
+  const { buildPreReviewSummaryBody, buildSummaryBody, formatSummaryComments, NO_LINE_REASON } =
+    require("./post-review-comments.js");
+  const limit = 65536;
+  const inline = { path: "inline.js", end_line: 1, content: "Keep the inline finding." };
+  const finding = { path: "summary.js", content: `Quoted marker: ${SUMMARY_MARKER}\nKeep the entire finding.` };
+  const reason = "The provider stopped before finishing the review. ".repeat(4).trim();
+  const report = { comments: [inline, finding], warnings: [], status: "failed", message: reason };
+  const prefix = `${SUMMARY_MARKER}\n${buildRunTags().SUMMARY_TAG}\n`;
+  const items = [{ comment: finding, reason: NO_LINE_REASON }];
+  const counts = { total: 2, inline: 1, summary: 1, failed: 0, skipped: 0, warnings: report.warnings };
+  const legacyFinal = () => prefix + buildSummaryBody(counts) + formatSummaryComments(items);
+  finding.content += "x".repeat(limit - legacyFinal().length);
+  assert.strictEqual(legacyFinal().length, limit);
+  const pre = (heading) => prefix + buildPreReviewSummaryBody(2, items, [], report.warnings, heading);
+  assert.ok(pre("").length <= limit);
+  const heading = `⚠️ **OpenCodeReview · Failed review: Coverage details unavailable**\n\n${reason}`;
+  assert.ok(pre(heading).length > limit);
+  assert.ok((prefix + buildSummaryBody({ ...counts, heading }) + formatSummaryComments(items)).length > limit);
+  const { github, outputs } = await run({ result: report });
+  for (const { body } of [...github.issueComments, ...github.updatedComments]) {
+    assert.ok(body.length <= limit, `published ${body.length} characters`);
+  }
+  const first = github.issueComments[0].body;
+  const final = lastSummaryBody(github);
+  for (const body of [first, final]) {
+    assert.match(body.split("<details>")[0], /Failed review/);
+    assert.ok(body.includes(reason));
+  }
+  assert.strictEqual(Number(outputs.comments_inline), 1);
+  assert.ok(github.createReviewCalls[0].comments[0].body.includes(inline.content));
+  assert.strictEqual(github.issueComments.slice(1).filter(note => note.body.includes(finding.content)).length, 1);
+  assert.ok(final.includes("[Continue reading](#issuecomment-1002)"));
+  const user = { id: 7, type: "Bot", login: "github-actions[bot]" };
+  const existingSummary = [{ id: 11, body: final, user }, { id: 12, body: github.issueComments[1].body, user }];
+  const retry = await run({ result: report, githubOpts: { existingSummary } });
+  assert.strictEqual(retry.github.issueComments.length, 0);
+  assert.deepStrictEqual(retry.github.updatedComments.map(note => note.comment_id), [11]);
+  assert.ok(lastSummaryBody(retry.github).includes("[Continue reading](#issuecomment-12)"));
+
+  finding.content = finding.content.slice(0, -1) + "y";
+  const changed = await run({ result: report, githubOpts: { existingSummary } });
+  assert.strictEqual(changed.github.issueComments.length, 1);
+  assert.ok(changed.github.issueComments[0].body.includes(finding.content));
+  assert.ok(lastSummaryBody(changed.github).includes("[Continue reading](#issuecomment-1001)"));
+}
+
+async function testLongFailureDiagnosticRetainsRunAnchorAndCheckpoint() {
+  const repetitions = 40000;
+  const reason = "~~~text\n" + "<😀".repeat(repetitions) + "\n~~~";
+  const report = { comments: [], message: "Failed.", manifest: ckManifest({
+    terminal_state: "failed", run_failure: { reason },
+  }) };
+  const opts = { stickySummary: false };
+  const { github, outputs } = await run({ result: report, opts });
+  const primary = lastSummaryBody(github);
+  assert.match(primary, /Failed review/);
+  assert.ok(primary.indexOf("[Continue reading]") < primary.indexOf("~~~text"));
+  assert.strictEqual(outputs.checkpoint_after, "");
+  assert.ok(github.issueComments[0].body.includes(buildRunTags().SUMMARY_TAG));
+  const user = { id: 7, type: "Bot", login: "github-actions[bot]" };
+  const comments = github.issueComments.map(({ body }, index) => ({ id: 1001 + index, body, user }));
+  let body = primary;
+  let total = 0;
+  for (let i = 0; i < comments.length; i++) {
+    assert.ok(body.length <= 65536);
+    assert.doesNotMatch(body, /[\uD800-\uDFFF]/u);
+    total += (body.match(/&lt;/g) || []).length;
+    const link = body.match(/\[Continue reading\]\(#issuecomment-(\d+)\)/);
+    if (!link) break;
+    assert.ok(link.index < body.indexOf("&lt;"));
+    body = comments.find(note => note.id === Number(link[1])).body;
+  }
+  assert.strictEqual(total, repetitions);
+  // Simulate interruption after the notes were created but before the anchor was updated.
+  const retry = await run({ result: report, opts, githubOpts: { existingSummary: comments } });
+  assert.strictEqual(retry.github.issueComments.length, 0);
+  assert.deepStrictEqual(retry.github.updatedComments.map(note => note.comment_id), [1001]);
+  const sticky = await run({ result: report, opts: ckRunOptions({ checkpointCarry: CARRY }) });
+  assert.ok(lastSummaryBody(sticky.github).includes(CARRY));
+  assert.ok(lastSummaryBody(sticky.github).length <= 65536);
+  assert.strictEqual(sticky.outputs.checkpoint_after, "");
+}
+
 async function testIncrementalSkipsOverlapping() {
   const history = [{ path: "src/a.js", line: 10, start_line: 10, side: "RIGHT", user: { login: "github-actions[bot]" } }];
   const result = {
@@ -2872,6 +2956,8 @@ async function main() {
   await testZeroFindingWarningsPreserveSummaryOwnership();
   await testZeroFindingWarningsDoNotBlockCheckpoint();
   await testReviewCoverage();
+  await testCoveragePushesAnOtherwisePublishableSummaryOverTheLimit();
+  await testLongFailureDiagnosticRetainsRunAnchorAndCheckpoint();
   await testIncrementalSkipsOverlapping();
   await testIncrementalPrefersHighestSeverityOverlap();
   await testIncrementalSkipsSameRunIoUOverlapping();

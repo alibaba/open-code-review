@@ -18,6 +18,8 @@
 const crypto = require("crypto");
 
 const SUMMARY_MARKER = "<!-- ocr-summary -->";
+const CONTINUATION_MARKER = "<!-- ocr-summary-part:";
+const COMMENT_LIMIT = 65536;
 
 // Reason attached to comments that have no valid line range and therefore can
 // never be posted as inline comments. Surfaced in the summary via the same
@@ -353,16 +355,15 @@ async function runPostReviewComments({
     // A clean run is still a complete run: this path advances the checkpoint.
     // Warnings are not an input to that decision.
     const summary = heading ? findingCount(0, heading, scopeNote) : `${icon} **OpenCodeReview**: ${message}${scopeNote}`;
-    const body = appendCheckpoint(
-      `${SUMMARY_MARKER}\n${summary}${warningBlock}`,
-      result.manifest
-    );
     const posted = await postSummary({
       github,
       owner,
       repo,
       prNumber,
-      body,
+      body: `${SUMMARY_MARKER}\n${summary}`,
+      sections: [warningBlock],
+      suffix: appendCheckpoint("", result.manifest),
+      runTag: heading ? RUN_TAG : null,
       details,
       sticky: stickySummary,
       preserveMarker,
@@ -486,6 +487,11 @@ async function runPostReviewComments({
   // without line info — all known upfront); final posting statistics are
   // written in the finalize phase below, once the review has landed.
   const wrapSummary = (content) => `${SUMMARY_MARKER}\n${SUMMARY_TAG}\n${content}`;
+  const findingSections = [...commentsWithoutLine, ...commentsRouted].map(({ comment, reason }) =>
+    "\n\n---\n\n" + formatCommentMarkdown(comment, reason));
+  const warningSection = formatWarnings(warnings);
+  const preHeader = wrapSummary(preReviewHeader(stats.total, commentsRouted, warnings, heading, scopeNote));
+  const prePages = summaryPages(preHeader, [...findingSections, warningSection], 0, heading ? RUN_TAG : null);
   const anchor = await ensureSummaryAnchor({
     github,
     owner,
@@ -495,9 +501,7 @@ async function runPostReviewComments({
     tag: SUMMARY_TAG,
     appSlug,
     resolveSelfLogin: authenticatedLogin,
-    body: appendReviewInfo(wrapSummary(
-      buildPreReviewSummaryBody(stats.total, commentsWithoutLine, commentsRouted, warnings, heading, scopeNote)
-    ), details),
+    body: appendReviewInfo(withNavigation(prePages[0], prePages.length > 1 ? PENDING_CONTINUATION : ""), details),
     log,
   });
 
@@ -564,7 +568,7 @@ async function runPostReviewComments({
   // reason it ended up in the summary (so the reader always knows why it is
   // here). Routed findings render BEFORE the failed block so the order is:
   // counts → no-line summary → routed summary → failed.
-  let summaryBody = buildSummaryBody({
+  const summaryHeader = buildSummaryBody({
     total: stats.total,
     inline: successCount,
     summary: commentsWithoutLine.length,
@@ -575,16 +579,12 @@ async function runPostReviewComments({
     heading,
     scopeNote,
   });
-  summaryBody += formatSummaryComments(commentsWithoutLine);
-  summaryBody += formatSummaryComments(commentsRouted);
   for (const { comment, error } of failedComments) {
-    summaryBody += "\n\n---\n\n";
-    summaryBody += formatCommentMarkdown(comment, error);
+    findingSections.push("\n\n---\n\n" + formatCommentMarkdown(comment, error));
   }
   if (toSend.length === 0 && stats.skipped > 0) {
-    summaryBody += "\n\n---\n\nℹ️ All inline comments overlapped with existing reviews; nothing new was posted.";
+    findingSections.push("\n\n---\n\nℹ️ All inline comments overlapped with existing reviews; nothing new was posted.");
   }
-  summaryBody += formatWarnings(warnings);
 
   // Update the anchored comment directly when its id is known (no extra read);
   // otherwise upsert (find-then-update-or-create), which also covers the case
@@ -601,7 +601,10 @@ async function runPostReviewComments({
     tag: SUMMARY_TAG,
     appSlug,
     resolveSelfLogin: authenticatedLogin,
-    body: wrapSummary(appendCheckpoint(summaryBody, result.manifest)),
+    body: wrapSummary(summaryHeader),
+    sections: [...findingSections, warningSection],
+    suffix: appendCheckpoint("", result.manifest),
+    runTag: heading ? RUN_TAG : null,
     details,
     preserveMarker,
     log,
@@ -1122,46 +1125,49 @@ function setStatsOutputs(out, stats, batchCounters, batchSize) {
 
 // ---- Summary posting (sticky vs new) ----
 
-async function postSummary({
-  github,
-  owner,
-  repo,
-  prNumber,
-  body,
-  details = "",
-  sticky,
-  preserveMarker = false,
-  appSlug = "",
-  resolveSelfLogin = null,
-  log,
-}) {
-  if (sticky) {
-    const existing = await findExistingSummaryComment({
-      github,
-      owner,
-      repo,
-      prNumber,
-      appSlug,
-      resolveSelfLogin,
-      log,
-    });
-    if (existing) {
-      const { data: updated } = await github.rest.issues.updateComment({
-        owner,
-        repo,
-        comment_id: existing.id,
-        body: appendReviewInfo(preserveMarker ? preserveCheckpointMarker(body, existing.body) : body, details),
+async function writeSummaryComment({
+  github, owner, repo, prNumber, body, sections = [], suffix = "", details = "", runTag, preserveMarker,
+  sticky, appSlug, resolveSelfLogin, log,
+}, existing) {
+  if (preserveMarker && existing?.body) {
+    const content = body + sections.join("") + suffix;
+    suffix += preserveCheckpointMarker(content, existing.body).slice(content.length);
+  }
+  const [primary, ...continued] = summaryPages(body, sections, suffix.length, runTag);
+  const create = (content) => github.rest.issues.createComment({ owner, repo, issue_number: prNumber, body: content });
+  let nextId;
+  if (continued.length) {
+    // Pin the status first. Publish all findings before writing a checkpoint
+    // to the primary comment, including on the zero-finding / cold-start path.
+    if (!existing) {
+      existing = await ensureSummaryAnchor({
+        github, owner, repo, prNumber, sticky, tag: `<!-- ocr-summary-run:${runTag} -->`, appSlug, resolveSelfLogin,
+        body: appendReviewInfo(withNavigation(primary, PENDING_CONTINUATION), details), log,
       });
-      return { id: updated.id, url: updated.html_url, updated: true };
+      if (!existing) throw new Error("Cannot locate the primary review summary for its continuation");
+    }
+    const comments = await readAllPages("listIssueComments", (page, per_page) =>
+      github.rest.issues.listComments({ owner, repo, issue_number: prNumber, page, per_page }), log);
+    const authorId = comments.find(comment => comment.id === existing.id)?.user?.id;
+    const posted = new Map(comments.filter(comment => authorId != null && comment.user?.id === authorId
+      && comment.body?.startsWith(CONTINUATION_MARKER)).map(comment => [comment.body, comment.id]));
+    // Link backwards so each note points to a confirmed, immutable successor.
+    // A changed retry publishes only the new chain and leaves prior notes alone.
+    for (const page of continued.reverse()) {
+      const content = withNavigation(page, continuationLink(nextId));
+      nextId = posted.get(content) ?? (await create(content)).data.id;
     }
   }
-  const { data: created } = await github.rest.issues.createComment({
-    owner,
-    repo,
-    issue_number: prNumber,
-    body: appendReviewInfo(body, details),
-  });
-  return { id: created.id, url: created.html_url, updated: false };
+  const finalBody = appendReviewInfo(withNavigation(primary, continuationLink(nextId)) + suffix, details);
+  const { data } = existing
+    ? await github.rest.issues.updateComment({ owner, repo, comment_id: existing.id, body: finalBody })
+    : await create(finalBody);
+  return { id: data.id, url: data.html_url, updated: Boolean(existing) };
+}
+
+async function postSummary(options) {
+  const existing = options.sticky ? await findExistingSummaryComment(options) : null;
+  return writeSummaryComment(options, existing);
 }
 
 async function findExistingSummaryComment({ github, owner, repo, prNumber, appSlug = "", resolveSelfLogin = null, log }) {
@@ -1171,7 +1177,7 @@ async function findExistingSummaryComment({ github, owner, repo, prNumber, appSl
   // Issue comments are returned oldest-first; pick the newest matching.
   for (let i = comments.length - 1; i >= 0; i--) {
     const body = comments[i].body;
-    if (typeof body === "string" && body.includes(SUMMARY_MARKER)) {
+    if (typeof body === "string" && !body.startsWith(CONTINUATION_MARKER) && body.includes(SUMMARY_MARKER)) {
       // The marker is plain Markdown, so anyone can quote it verbatim — a human
       // dispositioning a review, another tool citing one, or a DIFFERENT bot
       // echoing one. postSummary rewrites whatever this returns IN PLACE, so
@@ -1231,6 +1237,7 @@ async function findSummaryIssueComment({
   );
   for (let i = comments.length - 1; i >= 0; i--) {
     const body = comments[i].body || "";
+    if (body.startsWith(CONTINUATION_MARKER)) continue;
     if (sticky ? body.includes(SUMMARY_MARKER) : body.includes(tag)) {
       if (!(await isSummaryAuthorOurs(comments[i], { appSlug, resolveSelfLogin }))) continue;
       return comments[i];
@@ -1290,66 +1297,17 @@ async function ensureSummaryAnchor({
 // known, update it directly (no extra read). Otherwise upsert: find then update
 // or create. Returns { id, url }, or null when the read API is unavailable and
 // the summary cannot be safely written without risking a duplicate.
-async function finalizeSummary({
-  github,
-  owner,
-  repo,
-  prNumber,
-  anchor,
-  body,
-  details = "",
-  sticky,
-  tag,
-  preserveMarker = false,
-  appSlug = "",
-  resolveSelfLogin = null,
-  log,
-}) {
-  const finalBody = (oldBody) => appendReviewInfo(
-    preserveMarker ? preserveCheckpointMarker(body, oldBody) : body, details
-  );
-  if (anchor && anchor.id != null) {
-    const { data: updated } = await github.rest.issues.updateComment({
-      owner,
-      repo,
-      comment_id: anchor.id,
-      body: finalBody(anchor.body),
-    });
-    return { id: updated.id, url: updated.html_url };
-  }
+async function finalizeSummary(options) {
+  const { anchor, log } = options;
+  if (anchor?.id != null) return writeSummaryComment(options, anchor);
   let existing = null;
   try {
-    existing = await findSummaryIssueComment({
-      github,
-      owner,
-      repo,
-      prNumber,
-      sticky,
-      tag,
-      appSlug,
-      resolveSelfLogin,
-      log,
-    });
+    existing = await findSummaryIssueComment(options);
   } catch (e) {
     log(`[summary] cannot check for existing summary at finalize (${e.message}); skipping to avoid duplicate.`);
     return null;
   }
-  if (existing) {
-    const { data: updated } = await github.rest.issues.updateComment({
-      owner,
-      repo,
-      comment_id: existing.id,
-      body: finalBody(existing.body),
-    });
-    return { id: updated.id, url: updated.html_url };
-  }
-  const { data: created } = await github.rest.issues.createComment({
-    owner,
-    repo,
-    issue_number: prNumber,
-    body: appendReviewInfo(body, details),
-  });
-  return { id: created.id, url: created.html_url };
+  return writeSummaryComment(options, existing);
 }
 
 // ---- Incremental helpers ----
@@ -2478,13 +2436,70 @@ function buildSummaryBody({ total, inline, summary, skipped, routed = 0, failed,
 // Keep the findings and idempotency markers when the file table alone would
 // push the comment over GitHub's size limit. Unfinished rows come first.
 function appendReviewInfo(body, details) {
-  const available = 65536 - body.length;
+  const available = COMMENT_LIMIT - body.length;
   if (details.length <= available) return body + details;
   const suffix = "\n\nAdditional file results omitted to fit this comment.\n\n</details>";
   const end = details.lastIndexOf("\n", available - suffix.length);
   return end > details.indexOf("</summary>") + "</summary>".length
     ? body + details.slice(0, end) + suffix
     : body;
+}
+
+const PENDING_CONTINUATION = "\n\n_Posting the remaining review details…_";
+function continuationLink(id) {
+  return id == null ? "" : `\n\n[Continue reading](#issuecomment-${id})`;
+}
+
+function withNavigation(page, link) {
+  if (!link) return page;
+  // Put navigation just below the generated heading, before any report Markdown.
+  const end = page.indexOf("\n\n");
+  return end < 0 ? page + link : page.slice(0, end) + link + page.slice(end);
+}
+
+// Reserve the fragment with a full-width decimal database ID before deciding
+// which page holds a finding. The actual ID arrives after the API write.
+const CONTINUATION_LINK_ROOM = continuationLink("18446744073709551615").length;
+
+// A coverage diagnostic can itself exceed the limit. Never split an escaped
+// character or a surrogate pair between two rendered comments.
+function pageCut(text, room) {
+  if (text.length <= room) return text.length;
+  const amp = text.lastIndexOf("&", room - 1);
+  if (amp >= 0 && room - amp < 6 && ["&amp;", "&lt;", "&gt;", "&#124;"].some(entity =>
+    text.startsWith(entity, amp) && amp + entity.length > room)) return amp;
+  return /[\uD800-\uDBFF]/.test(text.charAt(room - 1)) ? room - 1 : room;
+}
+
+function summaryPages(header, sections, suffixLength, runTag) {
+  const full = header + sections.join("");
+  if (!runTag || full.length + suffixLength <= COMMENT_LIMIT) return [full];
+
+  const markers = `${SUMMARY_MARKER}\n<!-- ocr-summary-run:${runTag} -->\n`;
+  if (!header.startsWith(markers)) header = markers + header.slice(SUMMARY_MARKER.length + 1);
+  const firstLimit = COMMENT_LIMIT - suffixLength - CONTINUATION_LINK_ROOM;
+  const end = pageCut(header, firstLimit);
+  const pages = [header.slice(0, end)];
+  const blocks = [header.slice(end), ...sections].filter(Boolean);
+  for (const [index, block] of blocks.entries()) {
+    let section = block;
+    const last = pages.length - 1;
+    const lastBlock = index === blocks.length - 1;
+    const limit = last === 0 ? firstLimit : COMMENT_LIMIT - (lastBlock ? 0 : CONTINUATION_LINK_ROOM);
+    if (pages[last].length + section.length <= limit) {
+      pages[last] += section;
+      continue;
+    }
+    // Move a whole finding before considering a cut inside any section.
+    while (section.length) {
+      const prefix = `${CONTINUATION_MARKER}${runTag}:${pages.length} -->\n**OpenCodeReview · Summary continued**\n\n`;
+      const room = COMMENT_LIMIT - prefix.length;
+      const cut = pageCut(section, lastBlock && section.length <= room ? room : room - CONTINUATION_LINK_ROOM);
+      pages.push(prefix + section.slice(0, cut));
+      section = section.slice(cut);
+    }
+  }
+  return pages;
 }
 
 function findingCount(total, heading, scopeNote = "") {
@@ -2576,6 +2591,11 @@ function formatReviewCoverage(result, checkpointRange) {
 // made in the partition loop) so they are rendered here too, keeping the
 // pre-review anchor accurate.
 function buildPreReviewSummaryBody(totalCount, summaryComments, routedComments, warnings, heading, scopeNote = "") {
+  return preReviewHeader(totalCount, routedComments, warnings, heading, scopeNote)
+    + formatSummaryComments(summaryComments) + formatSummaryComments(routedComments) + formatWarnings(warnings);
+}
+
+function preReviewHeader(totalCount, routedComments, warnings, heading, scopeNote) {
   let body = findingCount(totalCount, heading, scopeNote);
   if (totalCount > 0) {
     body += `\n- ⏳ _Posting review comments…_`;
@@ -2586,9 +2606,6 @@ function buildPreReviewSummaryBody(totalCount, summaryComments, routedComments, 
   if (warnings.length > 0) {
     body += `\n\n⚠️ ${warnings.length} warning(s) occurred during review.`;
   }
-  body += formatSummaryComments(summaryComments);
-  body += formatSummaryComments(routedComments);
-  body += formatWarnings(warnings);
   return body;
 }
 
@@ -3341,7 +3358,7 @@ async function readCheckpointComment({ github, owner, repo, prNumber, appSlug = 
   const selfLogin = resolveSelfLogin || makeSelfLoginResolver(github, log);
   for (let i = comments.length - 1; i >= 0; i--) {
     const body = comments[i].body || "";
-    if (!body.includes(SUMMARY_MARKER)) continue;
+    if (body.startsWith(CONTINUATION_MARKER) || !body.includes(SUMMARY_MARKER)) continue;
     sawMarker = true;
     if (!(await isSummaryAuthorOurs(comments[i], { appSlug, resolveSelfLogin: selfLogin }))) continue;
 

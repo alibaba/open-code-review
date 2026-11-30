@@ -571,6 +571,68 @@ class PublishTest(unittest.TestCase):
                         if comments:
                             self.assertIn("summary finding", body)
 
+    def test_coverage_pushes_an_otherwise_publishable_summary_over_the_limit(self):
+        limit = pr.GITLAB_NOTE_MAX_CHARS
+        inline = comment(content="Keep the inline finding.")
+        finding = comment(end_line=0, content="Quoted marker: %s\nKeep the entire finding." % pr.SUMMARY_MARKER)
+        reason = ("The provider stopped before finishing the review. " * 4).strip()
+        result = {"comments": [inline, finding], "warnings": [], "status": "failed", "message": reason}
+        with mock.patch.object(pr, "format_review_coverage", return_value=("", "")):
+            _, baseline = run_publish(result)
+            finding["content"] += "x" * (limit - len(baseline.final_summary_body))
+            _, legacy = run_publish(result)
+        self.assertEqual(len(legacy.final_summary_body), limit)
+        self.assertLessEqual(len(legacy.note_calls[0]), limit)
+
+        heading, _ = pr.format_review_coverage(result)
+        added = len(pr.finding_count(2, heading)) - len(pr.finding_count(2, ""))
+        self.assertGreater(len(legacy.note_calls[0]) + added, limit)
+        self.assertGreater(len(legacy.final_summary_body) + added, limit)
+        stats, rec = run_publish(result)
+        for body in rec.note_calls + [body for _, body in rec.update_calls]:
+            self.assertLessEqual(len(body), limit)
+        for body in (rec.note_calls[0], rec.final_summary_body):
+            self.assertIn("Failed review", body.split("<details>")[0])
+            self.assertIn(reason, body)
+        self.assertEqual(stats["inline"], 1)
+        self.assertIn(inline["content"], rec.disc_calls[0]["body"])
+        self.assertEqual(sum(finding["content"] in body for body in rec.note_calls[1:]), 1)
+        self.assertIn("[Continue reading](#note_1002)", rec.final_summary_body)
+        notes = [{"id": 11, "body": rec.final_summary_body, "author": {"id": 7}},
+                 {"id": 12, "body": rec.note_calls[1], "author": {"id": 7}}]
+        _, retry = run_publish(result, poster=Recorder(notes=notes), config=dict(DEFAULT_CONFIG, sticky_summary=True))
+        self.assertEqual(retry.note_calls, [])
+        self.assertEqual([note_id for note_id, _ in retry.update_calls], [11])
+        self.assertIn("[Continue reading](#note_12)", retry.final_summary_body)
+        finding["content"] = finding["content"][:-1] + "y"
+        _, changed = run_publish(result, poster=Recorder(notes=notes))
+        self.assertEqual(len(changed.note_calls), 1)
+        self.assertIn(finding["content"], changed.note_calls[0])
+        self.assertIn("[Continue reading](#note_1001)", changed.final_summary_body)
+
+    def test_overflowing_failure_diagnostic_is_linked_after_delivery(self):
+        repetitions = 510_000
+        result = {"comments": [], "message": "Failed.", "manifest": {"terminal_state": "failed",
+                  "run_failure": {"reason": "~~~text\n" + "<" * repetitions + "\n~~~"}}}
+        _, rec = run_publish(result)
+        self.assertIn("Failed review", rec.final_summary_body)
+        self.assertIn("[Continue reading](#note_1003)", rec.final_summary_body)
+        self.assertLess(rec.final_summary_body.index("[Continue reading]"), rec.final_summary_body.index("~~~text"))
+        self.assertIn("[Continue reading](#note_1002)", rec.note_calls[2])
+        self.assertLess(rec.note_calls[2].index("[Continue reading]"), rec.note_calls[2].index("&lt;"))
+        pages = [rec.final_summary_body, rec.note_calls[2], rec.note_calls[1]]
+        self.assertTrue(all(len(page) <= pr.GITLAB_NOTE_MAX_CHARS for page in pages))
+        self.assertEqual(sum(page.count("&lt;") for page in pages), repetitions)
+
+        rec = Recorder(note_outcomes=[{"success": True, "id": 11}, {"success": False}])
+        with self.assertRaisesRegex(RuntimeError, "publish a review summary continuation"):
+            run_publish(result, poster=rec)
+        self.assertIn(pr.PENDING_CONTINUATION, rec.note_calls[0])
+        self.assertFalse(rec.update_calls)
+        rec = Recorder(update_outcomes=[{"success": False}])
+        with self.assertRaisesRegex(RuntimeError, "link the review summary"):
+            run_publish(result, poster=rec)
+
     def test_large_coverage_table_fits_each_published_note(self):
         failed = [{"path": "unfinished.py", "reason": "token limit"}]
         completed = [{"path": "%s/file-%d.py" % ("directory/" * 10, i)} for i in range(11_999)]
