@@ -883,3 +883,90 @@ func TestBuildGrepArgs_NoIndex(t *testing.T) {
 	assertContains(t, args, "--exclude-standard")
 	assertNotContains(t, args, "--untracked")
 }
+
+// commitFile writes path with content into dir's repo and commits it, so the
+// workspace-mode search sees it as tracked.
+func commitFile(t *testing.T, dir, path, content string) {
+	t.Helper()
+	full := filepath.Join(dir, path)
+	if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(full, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"add", "."}, {"commit", "-m", "add " + path}} {
+		cmd := exec.Command("git", args...)
+		cmd.Dir = dir
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+}
+
+// A model that sends a single path as a string must still get a scoped search;
+// before this was coerced the filter was dropped and the whole repo matched.
+func TestExecute_StringFilePatternsScopesSearch(t *testing.T) {
+	dir := setupTestRepo(t)
+	commitFile(t, dir, "notes.md", "Hello from notes\n")
+	p := NewCodeSearch(&FileReader{RepoDir: dir, Mode: ModeWorkspace})
+	result, err := p.execute(context.Background(), map[string]any{
+		"search_text":   "Hello",
+		"file_patterns": "hello.go",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(result, "hello.go") {
+		t.Errorf("expected hello.go in result, got: %s", result)
+	}
+	if strings.Contains(result, "notes.md") {
+		t.Errorf("string file_patterns was ignored, notes.md matched: %s", result)
+	}
+}
+
+func TestExecute_ArrayFilePatternsScopesSearch(t *testing.T) {
+	dir := setupTestRepo(t)
+	commitFile(t, dir, "notes.md", "Hello from notes\n")
+	p := NewCodeSearch(&FileReader{RepoDir: dir, Mode: ModeWorkspace})
+	result, err := p.execute(context.Background(), map[string]any{
+		"search_text":   "Hello",
+		"file_patterns": []any{"hello.go"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(result, "notes.md") {
+		t.Errorf("array file_patterns should scope the search, got: %s", result)
+	}
+}
+
+func TestExecute_UnsupportedFilePatternsTypeErrors(t *testing.T) {
+	dir := setupTestRepo(t)
+	p := NewCodeSearch(&FileReader{RepoDir: dir, Mode: ModeWorkspace})
+	result, err := p.execute(context.Background(), map[string]any{
+		"search_text":   "Hello",
+		"file_patterns": 42,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(result, "file_patterns must be a string or an array of strings") {
+		t.Errorf("expected a file_patterns error, got: %s", result)
+	}
+}
+
+func TestExecute_StringFilePatternsTraversalRejected(t *testing.T) {
+	dir := setupTestRepo(t)
+	p := NewCodeSearch(&FileReader{RepoDir: dir, Mode: ModeWorkspace})
+	result, err := p.execute(context.Background(), map[string]any{
+		"search_text":   "Hello",
+		"file_patterns": "../outside",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(result, "must not contain ..") {
+		t.Errorf("expected traversal rejection, got: %s", result)
+	}
+}

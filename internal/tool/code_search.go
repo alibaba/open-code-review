@@ -43,9 +43,28 @@ func (p *CodeSearchProvider) execute(ctx context.Context, args map[string]any) (
 	caseSensitive, _ := args["case_sensitive"].(bool)
 	usePerlRegexp, _ := args["use_perl_regexp"].(bool)
 
-	filePatternsIface, _ := args["file_patterns"].([]any)
+	// Models sometimes send a single path as a bare string where the schema
+	// declares an array. Coerce that one form so the search stays scoped, and
+	// reject anything else instead of dropping the filter and silently
+	// searching the whole repository.
+	var filePatterns []any
+	switch v := args["file_patterns"].(type) {
+	case nil:
+	case string:
+		filePatterns = []any{v}
+	case []any:
+		filePatterns = v
+	case []string:
+		filePatterns = make([]any, len(v))
+		for i, s := range v {
+			filePatterns[i] = s
+		}
+	default:
+		return "Error: file_patterns must be a string or an array of strings", nil
+	}
+
 	var patterns []string
-	for _, item := range filePatternsIface {
+	for _, item := range filePatterns {
 		if s, ok := item.(string); ok && s != "" {
 			if hasTraversalPathComponent(s) {
 				return "Error: file_patterns must not contain ..", nil
