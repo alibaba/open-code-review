@@ -4,7 +4,11 @@ sidebar:
   order: 5
 ---
 
-配置文件在 `~/.opencodereview/config.json`，你有三种方式编辑它：
+配置文件默认为 `~/.opencodereview/config.json`。CLI 在持久卷上运行时，可将 `OCR_HOME` 设为挂载点的绝对路径（例如 `/data/ocr`）。让 `ocr config`、`ocr review` 和 `ocr viewer` 使用同一存储目录，viewer 就能读取保存的会话。自定义存储通过 CLI 使用。
+
+`ocr review`、`ocr scan` 和 `ocr viewer` 等原生命令支持通过 `OCR_HOME` 使用挂载存储。GitHub PR 辅助脚本要求 `OCR_HOME` 未设置或为空。需要自定义存储时，请直接运行 `ocr review`。
+
+你有三种方式编辑配置：
 
 - **交互式 TUI** —— `ocr config provider` / `ocr config model`，带引导菜单。
 - **命令行** —— `ocr config set <key> <value>`，适合脚本与 CI。
@@ -72,6 +76,17 @@ ocr config set providers.anthropic.api_key sk-ant-xxxxxxxxxx
 如果指定的模型既不在内置列表中，也不在 `providers.<name>.models` 中，OCR 会向
 stderr 输出警告；发送请求时由 provider 验证模型。自定义 provider 仍遵循原有的
 `--model` 校验规则。
+
+`minimax` 和 `minimax-cn` 的新模型选择优先推荐 `MiniMax-M3.1-Flash`，其次为
+`MiniMax-M3`。OCR 仍接受已保存的模型及显式指定的旧版或自定义模型 ID。
+网关使用各自的模型 ID；MiniMax 直连模型 ID 并不代表网关已支持该模型。
+
+默认请求不设置 `thinking` 和 `reasoning_effort`，由
+[MiniMax API 默认值](https://platform.minimax.io/docs/api-reference/text-openai-api)决定。
+Flash 必须使用自适应思考，默认 effort 为 `max`。在 `extra_body` 中可显式设置
+`thinking: {"type":"adaptive"}`，并将 `reasoning_effort` 设为 `low`、`medium`、
+`high`、`xhigh` 或 `max`。M3 还支持 `thinking: {"type":"disabled"}`。
+已有 `extra_body` 配置会保留，因此切换到 Flash 前应移除禁用思考的设置。
 
 ## ChatGPT 登录预览版
 
@@ -163,13 +178,25 @@ URL 加一个 token，没有地方放区域或 profile，而 bedrock 这两个�
 （`protocol` 取 `anthropic`、`openai`、`openai-responses` 或
 `anthropic-bedrock`）：
 
+实现 Chat Completions 的远程 OpenAI 兼容 provider 使用 `protocol openai`。将
+`url` 设置为服务文档中的 API 根地址，通常以 `/v1` 结尾；OCR 发送请求时会在其后
+追加 `/chat/completions`。例如，下面的自定义别名使用 OpenAI 的公开 Chat Completions
+端点：
+
 ```bash
-ocr config set provider                             my-gateway
-ocr config set custom_providers.my-gateway.url      https://gateway.internal.com/v1
-ocr config set custom_providers.my-gateway.protocol openai
-ocr config set custom_providers.my-gateway.model    llama-3-70b
-ocr config set custom_providers.my-gateway.api_key  "$MY_API_KEY"
+ocr config set provider                                      openai-chat-gateway
+ocr config set custom_providers.openai-chat-gateway.url      https://api.openai.com/v1
+ocr config set custom_providers.openai-chat-gateway.protocol openai
+ocr config set custom_providers.openai-chat-gateway.model    gpt-4.1
+ocr config set custom_providers.openai-chat-gateway.api_key  "$OPENAI_API_KEY"
 ```
+
+其他远程 OpenAI 兼容服务也使用相同字段：将 `url` 换成服务文档中的 API 根地址，
+将 `model` 换成该服务模型目录中的精确 ID。所选模型和端点必须支持原生工具调用，
+因为 OCR 会通过 Chat Completions 发送工具。自定义 provider 不会自动从环境变量获取
+API key，因此请显式设置 `api_key`（或配置 `api_key_cmd`）。使用
+`ocr config set provider <name>` 选择 provider 会改变当前生效的 provider，以及 OCR
+使用的 provider 配置。
 
 当 provider 或模型要求使用 OpenAI Responses API（`/v1/responses`）时，使用
 `openai-responses` 协议：
