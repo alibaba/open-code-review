@@ -333,6 +333,7 @@ ocr s      [flags]   (alias)
 | `--exclude <patterns>` | - | - | Virgülle ayrılmış gitignore biçiminde dışlamalar; ör. `**/generated/*,*.pb.go`. `rule.json` dışlamalarıyla birleşir. |
 | `--output <path>` | `-o` | stdout | UTF-8 dosyaya yazar; `-`, stdout demektir. İlk yazmada oluşturulur, başarısız çalıştırma mevcut dosyaya dokunmaz. Metin çıktısından ANSI renkleri kaldırılır. |
 | `--preview` | `-p` | `false` | LLM çağırmadan dosyaları listeler ve filtreler; incelenebilir/dışlanan sayıları, toplam satırları ve dosya başına nedenleri gösterir. JSON desteklenir; SARIF desteklenmez. |
+| `--resume <session-id>` | - | - | Önceki bir taramayı sürdürür. Oturum kimliğini `ocr session list` ile bulun ve önceki `--path` kapsamını kullanın. |
 
 ```bash
 ocr scan --preview                              # see what would be scanned
@@ -482,7 +483,8 @@ Kuralları incelemek içindir; tek alt komutu vardır:
 ocr rules check [flags] <file-path>
 
 Flags:
-  --repo <path>    Git repository root (default: current dir)
+  --repo <path>    İncelenecek proje dizini (varsayılan: geçerli dizin).
+                   Bir Git çalışma ağacında kurallar çalışma ağacının kökünden yüklenir.
   --rule <path>    Path to a custom rule JSON file
 ```
 

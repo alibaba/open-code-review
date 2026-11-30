@@ -390,6 +390,7 @@ ocr s      [flags]   (alias)
 | `--exclude <patterns>` | - | - | 건너뛸 gitignore 형식 패턴(쉼표 구분). 예: `**/generated/*,*.pb.go`. `rule.json`의 excludes와 합쳐집니다. |
 | `--output <path>` | `-o` | stdout | 스캔 결과를 UTF-8 파일로 씁니다(`-`는 stdout). 첫 쓰기 시점에 파일을 만들므로 실패한 실행은 기존 파일을 건드리지 않습니다. text 형식에서는 ANSI 색 코드를 자동으로 제거합니다. |
 | `--preview` | `-p` | `false` | LLM을 호출하지 않고 파일을 나열하고 필터링합니다. 파일 목록, 리뷰 대상과 제외 대상 개수, 전체 라인 수, 파일별 제외 사유를 출력합니다. `--format json`은 지원하지만 `--format sarif`는 지원하지 않습니다. |
+| `--resume <session-id>` | - | - | 이전 스캔을 재개합니다. `ocr session list`에서 세션 ID를 확인하고 기존 `--path` 범위를 그대로 사용합니다. |
 
 ```bash
 ocr scan --preview                              # 무엇을 스캔할지 확인
@@ -557,7 +558,8 @@ id만으로 충분하므로 어느 디렉터리에서든 실행할 수 있습니
 ocr rules check [flags] <file-path>
 
 Flags:
-  --repo <path>    Git repository root (default: current dir)
+  --repo <path>    검사할 프로젝트 디렉터리(기본값: 현재 디렉터리).
+                   Git 작업 트리 안에서는 작업 트리의 루트에서 규칙을 불러옵니다.
   --rule <path>    Path to a custom rule JSON file
 ```
 
