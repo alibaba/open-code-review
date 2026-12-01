@@ -825,7 +825,12 @@ function testAntigravityManifestContract() {
     assert.match(errors[0].message, /JSON object/);
   }
 
-  for (const change of [{ name: "other" }, { $schema: "other" }, { logo: "/imgs/logo.svg" }]) {
+  for (const change of [
+    { name: "other" },
+    { $schema: "other" },
+    { logo: "/imgs/logo.svg" },
+    { logo: "imgs/logo.svg/" },
+  ]) {
     const errors = checkAntigravityManifest({ ...manifest, ...change }, isFile);
     assert.deepStrictEqual(errors.map((error) => error.file), [file]);
   }

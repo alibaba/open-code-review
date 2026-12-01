@@ -758,10 +758,7 @@ function checkAntigravityManifest(manifest, isFile) {
   }
 
   const logo = "imgs/logo.svg";
-  const bundledLogo =
-    typeof manifest.logo === "string" &&
-    resolveDeclaredPath(file, "plugin-root", manifest.logo) === logo;
-  if (!bundledLogo || !isFile(logo)) {
+  if (manifest.logo !== logo || !isFile(manifest.logo)) {
     errors.push({ file, message: `Antigravity must reference the bundled logo at ${logo}.` });
   }
   for (const name of ["open-code-review", "open-code-review-delegate"]) {
