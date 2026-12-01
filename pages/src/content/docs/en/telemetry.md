@@ -139,7 +139,7 @@ to the current context.
 Each LLM HTTP request carries the current W3C trace context as
 `traceparent` / `tracestate` headers. An OpenTelemetry-aware gateway
 (such as LiteLLM) continues the review's trace instead of rooting a new
-one, so gateway spans sit under the review that caused them.
+one, so gateway spans sit under the `llm.request` span that caused them.
 
 Each span carries useful attributes:
 

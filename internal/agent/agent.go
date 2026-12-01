@@ -1841,9 +1841,8 @@ func (a *Agent) executeGroupPlanPhase(ctx context.Context, g FileGroup, concaten
 	ctx = llm.ContextWithSessionKey(ctx,
 		llm.SessionTaskKey(a.session.SessionID, string(session.PlanTask), gk))
 	startTime := time.Now()
-	reqCtx := llm.WithRequestMeta(ctx, a.newRequestMeta(gk, session.PlanTask, rec.RequestNo))
-
-	_, llmSpan := telemetry.StartLLMSpan(ctx, a.args.Model)
+	llmCtx, llmSpan := telemetry.StartLLMSpan(ctx, a.args.Model)
+	reqCtx := llm.WithRequestMeta(llmCtx, a.newRequestMeta(gk, session.PlanTask, rec.RequestNo))
 	resp, err := a.args.LLMClient.CompletionsWithCtx(reqCtx, llm.ChatRequest{
 		Model:     a.args.Model,
 		Messages:  messages,
@@ -1934,9 +1933,8 @@ func (a *Agent) executeGroupReviewFilter(ctx context.Context, g FileGroup, from 
 	ctx = llm.ContextWithSessionKey(ctx,
 		llm.SessionTaskKey(a.session.SessionID, string(session.ReviewFilterTask), groupKey))
 	startTime := time.Now()
-	reqCtx := llm.WithRequestMeta(ctx, a.newRequestMeta(groupKey, session.ReviewFilterTask, rec.RequestNo))
-
-	_, llmSpan := telemetry.StartLLMSpan(ctx, a.args.Model)
+	llmCtx, llmSpan := telemetry.StartLLMSpan(ctx, a.args.Model)
+	reqCtx := llm.WithRequestMeta(llmCtx, a.newRequestMeta(groupKey, session.ReviewFilterTask, rec.RequestNo))
 	resp, err := a.args.LLMClient.CompletionsWithCtx(reqCtx, llm.ChatRequest{
 		Model:     a.args.Model,
 		Messages:  messages,
