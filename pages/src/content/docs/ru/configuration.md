@@ -509,13 +509,23 @@ ocr config set custom_providers.my-gateway.extra_headers "x-session-affinity={oc
 
 ## Настройка языка ревью
 
-Параметр `language` определяет, на каком языке будут написаны комментарии
-ревью; если он не задан, используется английский:
+Чтобы получить комментарии на японском только для одного ревью, не меняя файл конфигурации, оставьте параметр `language` в файле незаданным или пустым:
 
 ```bash
-ocr config set language 中文
-ocr config set language English
+OCR_LANGUAGE=Japanese ocr review
 ```
+
+Если для последующих ревью нужен русский язык, сохраните его в файле конфигурации:
+
+```bash
+ocr config set language Russian
+```
+
+Непустое значение `language` в файле имеет приоритет над `OCR_LANGUAGE`. Если язык не указан ни там, ни там, комментарии будут на английском.
+
+- GitHub Actions: задайте входной параметр `language: Japanese`.
+- GitLab CI, Bitbucket Pipelines, CodeUp CI и GitFlic CI: задайте переменную CI `OCR_LANGUAGE=Japanese`. Для совместимости со старыми версиями CLI пример для GitLab также записывает её значение в файл конфигурации.
+- Gerrit: в примере закреплена версия OCR `1.14.0`, которая не читает `OCR_LANGUAGE`. Выполните `ocr config set language Japanese` перед ревью.
 
 ## См. также
 

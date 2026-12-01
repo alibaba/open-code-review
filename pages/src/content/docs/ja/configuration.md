@@ -475,13 +475,23 @@ ocr config set custom_providers.my-gateway.extra_headers "x-session-affinity={oc
 
 ## レビュー言語を設定する
 
-`language` はレビューコメントをどの言語で出力するかを決めます。未設定の場合は
-デフォルトで英語になります。
+設定ファイルを変更せず、今回のレビューだけ日本語で出力するには、ファイル内の `language` を未設定または空にして次のように実行します。
 
 ```bash
-ocr config set language 中文
-ocr config set language English
+OCR_LANGUAGE=Japanese ocr review
 ```
+
+今後のレビューでも日本語を使う場合は、代わりに言語を保存します。
+
+```bash
+ocr config set language Japanese
+```
+
+保存した `language` が空でなければ、`OCR_LANGUAGE` より優先されます。どちらにも言語の指定がない場合、レビューコメントは英語になります。
+
+- GitHub Actions：Action の入力に `language: Japanese` を指定します。
+- GitLab CI、Bitbucket Pipelines、CodeUp CI、GitFlic CI：CI 変数に `OCR_LANGUAGE=Japanese` を設定します。GitLab の例では、旧バージョンの CLI との互換性を保つため、この値を設定ファイルにも書き込みます。
+- Gerrit：サンプルが使用する OCR `1.14.0` は `OCR_LANGUAGE` を読み取りません。レビューの前に `ocr config set language Japanese` を実行してください。
 
 ## 関連項目
 

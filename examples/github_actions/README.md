@@ -27,7 +27,10 @@ The core of the demo is a single action step:
     llm_auth_token: ${{ secrets.OCR_LLM_AUTH_TOKEN }}
     llm_model: ${{ vars.OCR_LLM_MODEL }}
     llm_use_anthropic: ${{ vars.OCR_LLM_USE_ANTHROPIC }}
+    language: Japanese
 ```
+
+The `language` input is optional and defaults to `English`. The Action writes it to the OCR config file, so use this input rather than a job-level `OCR_LANGUAGE` variable.
 
 See [`action.yml`](../../action.yml) for the full list of inputs, outputs, security guidance, and the four comment-posting modes (sticky summary + incremental).
 
