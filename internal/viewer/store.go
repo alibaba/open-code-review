@@ -103,6 +103,7 @@ type SessionSummary struct {
 	LLMFailures     int
 	CommentCount    int
 	Aborted         bool
+	Running         bool
 	Legacy          bool
 	TerminalState   string
 	SelectedCount   int
@@ -153,15 +154,18 @@ func ListSessions(root, encodedRepo string) ([]SessionSummary, error) {
 // peekSession reads the first record, all review_item records (for comment
 // count), and the last record of a JSONL file.
 func peekSession(path string) (SessionSummary, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return SessionSummary{}, err
-	}
-	defer f.Close()
-
 	summary := SessionSummary{Aborted: true}
+	var err error
+	summary.Running, summary.Aborted, err = session.ReadWithLiveness(path, func(reader io.Reader) (bool, error) {
+		readErr := peekRecords(reader, &summary)
+		return !summary.Aborted, readErr
+	})
+	return summary, err
+}
+
+func peekRecords(reader io.Reader, summary *SessionSummary) error {
 	var lastLine []byte
-	readErr := readJSONLLines(f, func(line []byte) {
+	readErr := readJSONLLines(reader, func(line []byte) {
 		lastLine = line
 
 		if summary.Timestamp.IsZero() {
@@ -169,7 +173,7 @@ func peekSession(path string) (SessionSummary, error) {
 			if err := json.Unmarshal(line, &rec); err != nil {
 				return
 			}
-			applySessionStart(&summary, rec)
+			applySessionStart(summary, rec)
 			return
 		}
 
@@ -188,11 +192,11 @@ func peekSession(path string) (SessionSummary, error) {
 		var rec map[string]any
 		if err := json.Unmarshal(lastLine, &rec); err == nil {
 			if typ, _ := rec["type"].(string); typ == "session_end" {
-				applySessionEnd(&summary, rec)
+				applySessionEnd(summary, rec)
 			}
 		}
 	}
-	return summary, readErr
+	return readErr
 }
 
 // readJSONLLines visits each physical JSONL record without bufio.Scanner's
@@ -476,13 +480,17 @@ func LoadSession(root, encodedRepo, sessionID string) (*ViewSession, error) {
 		return nil, err
 	}
 	path := filepath.Join(root, encodedRepo, sessionID+".jsonl")
-	f, err := os.Open(path) //nolint:gosec // encodedRepo and sessionID are validated by safeSegment above
+	var vs *ViewSession
+	running, aborted, err := session.ReadWithLiveness(path, func(reader io.Reader) (bool, error) {
+		var readErr error
+		vs, readErr = readSession(reader, sessionID)
+		return !vs.Summary.Aborted, readErr
+	})
 	if err != nil {
-		return nil, fmt.Errorf("open session file: %w", err)
+		return nil, err
 	}
-	defer f.Close()
-
-	return readSession(f, sessionID)
+	vs.Summary.Running, vs.Summary.Aborted = running, aborted
+	return vs, nil
 }
 
 func readSession(reader io.Reader, sessionID string) (*ViewSession, error) {
