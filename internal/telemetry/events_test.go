@@ -39,7 +39,11 @@ func TestToolCallErrorStyle(test *testing.T) {
 
 func setupEnabledTelemetry(t *testing.T) {
 	t.Helper()
-	tp := sdktrace.NewTracerProvider(sdktrace.WithResource(resource.Default()))
+	setupEnabledTelemetryWithTracerProvider(t, sdktrace.NewTracerProvider(sdktrace.WithResource(resource.Default())))
+}
+
+func setupEnabledTelemetryWithTracerProvider(t *testing.T, tp *sdktrace.TracerProvider) {
+	t.Helper()
 	mp := sdkmetric.NewMeterProvider(sdkmetric.WithResource(resource.Default()))
 	otel.SetTracerProvider(tp)
 	otel.SetMeterProvider(mp)

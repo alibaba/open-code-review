@@ -250,19 +250,7 @@ func TestContextWithTraceParentFromEnv_Malformed(t *testing.T) {
 
 func TestStartLLMSpan_SetsGenAIOperationName(t *testing.T) {
 	recorder := tracetest.NewSpanRecorder()
-	tp := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
-	prev := otel.GetTracerProvider()
-	otel.SetTracerProvider(tp)
-	tracerProvider = tp
-	initialized = true
-	shutdownFuncs = []func(context.Context) error{func(context.Context) error { return nil }}
-	t.Cleanup(func() {
-		_ = tp.Shutdown(context.Background())
-		otel.SetTracerProvider(prev)
-		tracerProvider = nil
-		initialized = false
-		shutdownFuncs = nil
-	})
+	setupEnabledTelemetryWithTracerProvider(t, sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder)))
 
 	_, span := StartLLMSpan(context.Background(), "qwen-max")
 	span.End()
