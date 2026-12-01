@@ -496,6 +496,172 @@ class PublishTest(unittest.TestCase):
                          "<!-- ocr-summary -->\n<!-- ocr-summary-run:42-7 -->\n"
                          "✅ **OpenCodeReview**: Looks good to me.")
 
+    def test_failure_before_file_selection_keeps_run_diagnostic_visible(self):
+        coverage = {key: [] for key in ("selected", "completed", "reused", "failed", "waived")}
+        message = "Review failed (input): 0 finding(s); 0 of 0 selected item(s) failed."
+        for failure in ({"classification": "input", "reason": "diff resolution failed"}, {"classification": "input"}, None):
+            with self.subTest(failure=failure):
+                manifest = {"terminal_state": "failed", "coverage": coverage, "run_failure": failure}
+                _, rec = run_publish({"status": "failed", "manifest": manifest, "message": message,
+                                      "warnings": [], "comments": []})
+                visible = rec.final_summary_body.split("<details>")[0]
+                self.assertIn("Failed review: 0 of 0 selected files covered", visible)
+                self.assertIn("Review failed (input)", visible)
+                if failure and failure.get("reason"):
+                    self.assertIn("diff resolution failed", visible)
+                    self.assertNotIn(message, visible)
+                else:
+                    self.assertIn(message, visible.splitlines())
+                self.assertNotIn("Not reviewed:", visible)
+                self.assertNotIn("✅", visible)
+
+    def test_failed_report_without_manifest_preserves_diagnostic(self):
+        for message, should_show in (
+            ("Review failed before a manifest was available.", True),
+            ("Could not read the diff.", True),
+            ("Looks good to me.", False),
+            ("No comments generated. Looks good to me.", False),
+        ):
+            with self.subTest(message=message):
+                _, rec = run_publish({"status": "failed", "comments": [], "warnings": [], "message": message})
+                visible = rec.final_summary_body.split("<details>")[0]
+                self.assertIn("Failed review", visible)
+                self.assertEqual(message in visible, should_show)
+                self.assertNotIn("Looks good to me", visible)
+
+    def test_incomplete_review_without_coverage(self):
+        for status in ("partial", "failed", "completed_with_errors"):
+            with self.subTest(status=status):
+                _, rec = run_publish({"status": status, "warnings": [], "message": "Looks good to me.",
+                                      "manifest": {"coverage": {"failed": [None, {"path": "unfinished"}],
+                                                                "waived": 1}}})
+                self.assertIn("<code>unfinished</code> | Not reviewed", rec.final_summary_body)
+                self.assertIn("Coverage details unavailable", rec.final_summary_body)
+                self.assertNotIn("✅", rec.final_summary_body)
+                self.assertNotIn("Looks good to me", rec.final_summary_body)
+
+    def test_review_coverage_with_and_without_findings(self):
+        coverage = {
+            "selected": [{"path": p} for p in "abcdef"],
+            "completed": [{"path": "a"}], "reused": [{"path": "b"}],
+            "failed": [{"path": "c", "classification": "budget", "reason": "token limit"},
+                       {"path": "e", "classification": "budget", "reason": "round limit"},
+                       {"path": "f", "classification": "timeout"}],
+            "waived": [{"path": "d", "reason": "empty diff"}], "excluded": [{"path": "excluded.py"}],
+        }
+        for state, label in (("partial", "Partial review"), ("failed", "Failed review")):
+            for comments in ([], [comment(), comment(end_line=0, content="summary finding")]):
+                with self.subTest(state=state, findings=len(comments)):
+                    manifest = {"terminal_state": state, "coverage": coverage,
+                                "input": {"resolved_base": "a" * 40, "resolved_head": "b" * 40}}
+                    stats, rec = run_publish({"manifest": manifest, "status": "success",
+                                              "warnings": [], "comments": comments})
+                    self.assertEqual(stats["inline"], 1 if comments else 0)
+                    for body in (rec.note_calls[0], rec.final_summary_body):
+                        self.assertTrue(body.split("-->")[-1].lstrip().startswith(
+                            "⚠️ **OpenCodeReview · %s: 2 of 6 selected files covered" % label))
+                        self.assertIn("Not reviewed: 2 files (budget exhausted), 1 file (timeout).", body.split("<details>")[0])
+                        self.assertIn("<code>c</code> | Not reviewed — budget: token limit", body)
+                        self.assertIn("Waived — empty diff", body)
+                        self.assertIn("Covered by a previous run (result reused)", body)
+                        self.assertLess(body.index("<code>c"), body.index("<code>a"))
+                        self.assertIn("**Reviewed commits:** `aaaaaaa` → `bbbbbbb`", body)
+                        self.assertNotIn("excluded.py", body)
+                        self.assertNotIn("✅", body)
+                        if comments:
+                            self.assertIn("summary finding", body)
+
+    def test_coverage_pushes_an_otherwise_publishable_summary_over_the_limit(self):
+        limit = pr.GITLAB_NOTE_MAX_CHARS
+        inline = comment(content="Keep the inline finding.")
+        finding = comment(end_line=0, content="Quoted marker: %s\nKeep the entire finding." % pr.SUMMARY_MARKER)
+        reason = ("The provider stopped before finishing the review. " * 4).strip()
+        result = {"comments": [inline, finding], "warnings": [], "status": "failed", "message": reason}
+        with mock.patch.object(pr, "format_review_coverage", return_value=("", "")):
+            _, baseline = run_publish(result)
+            finding["content"] += "x" * (limit - len(baseline.final_summary_body))
+            _, legacy = run_publish(result)
+        self.assertEqual(len(legacy.final_summary_body), limit)
+        self.assertLessEqual(len(legacy.note_calls[0]), limit)
+
+        heading, _ = pr.format_review_coverage(result)
+        added = len(pr.finding_count(2, heading)) - len(pr.finding_count(2, ""))
+        self.assertGreater(len(legacy.note_calls[0]) + added, limit)
+        self.assertGreater(len(legacy.final_summary_body) + added, limit)
+        stats, rec = run_publish(result)
+        for body in rec.note_calls + [body for _, body in rec.update_calls]:
+            self.assertLessEqual(len(body), limit)
+        for body in (rec.note_calls[0], rec.final_summary_body):
+            self.assertIn("Failed review", body.split("<details>")[0])
+            self.assertIn(reason, body)
+        self.assertEqual(stats["inline"], 1)
+        self.assertIn(inline["content"], rec.disc_calls[0]["body"])
+        self.assertEqual(sum(finding["content"] in body for body in rec.note_calls[1:]), 1)
+        self.assertIn("[Continue reading](#note_1002)", rec.final_summary_body)
+        notes = [{"id": 11, "body": rec.final_summary_body, "author": {"id": 7}},
+                 {"id": 12, "body": rec.note_calls[1], "author": {"id": 7}}]
+        _, retry = run_publish(result, poster=Recorder(notes=notes), config=dict(DEFAULT_CONFIG, sticky_summary=True))
+        self.assertEqual(retry.note_calls, [])
+        self.assertEqual([note_id for note_id, _ in retry.update_calls], [11])
+        self.assertIn("[Continue reading](#note_12)", retry.final_summary_body)
+        finding["content"] = finding["content"][:-1] + "y"
+        _, changed = run_publish(result, poster=Recorder(notes=notes))
+        self.assertEqual(len(changed.note_calls), 1)
+        self.assertIn(finding["content"], changed.note_calls[0])
+        self.assertIn("[Continue reading](#note_1001)", changed.final_summary_body)
+
+    def test_overflowing_failure_diagnostic_is_linked_after_delivery(self):
+        repetitions = 510_000
+        result = {"comments": [], "message": "Failed.", "manifest": {"terminal_state": "failed",
+                  "run_failure": {"reason": "~~~text\n" + "<" * repetitions + "\n~~~"}}}
+        _, rec = run_publish(result)
+        self.assertIn("Failed review", rec.final_summary_body)
+        self.assertIn("[Continue reading](#note_1003)", rec.final_summary_body)
+        self.assertLess(rec.final_summary_body.index("[Continue reading]"), rec.final_summary_body.index("~~~text"))
+        self.assertIn("[Continue reading](#note_1002)", rec.note_calls[2])
+        self.assertLess(rec.note_calls[2].index("[Continue reading]"), rec.note_calls[2].index("&lt;"))
+        pages = [rec.final_summary_body, rec.note_calls[2], rec.note_calls[1]]
+        self.assertTrue(all(len(page) <= pr.GITLAB_NOTE_MAX_CHARS for page in pages))
+        self.assertEqual(sum(page.count("&lt;") for page in pages), repetitions)
+
+        rec = Recorder(note_outcomes=[{"success": True, "id": 11}, {"success": False}])
+        with self.assertRaisesRegex(RuntimeError, "publish a review summary continuation"):
+            run_publish(result, poster=rec)
+        self.assertIn(pr.PENDING_CONTINUATION, rec.note_calls[0])
+        self.assertFalse(rec.update_calls)
+        rec = Recorder(update_outcomes=[{"success": False}])
+        with self.assertRaisesRegex(RuntimeError, "link the review summary"):
+            run_publish(result, poster=rec)
+
+    def test_large_coverage_table_fits_each_published_note(self):
+        failed = [{"path": "unfinished.py", "reason": "token limit"}]
+        completed = [{"path": "%s/file-%d.py" % ("directory/" * 10, i)} for i in range(11_999)]
+        coverage = {"selected": failed + completed, "failed": failed, "waived": [],
+                    "completed": completed, "reused": []}
+        manifest = {"terminal_state": "partial", "coverage": coverage}
+        for comments in ([], [comment(end_line=0, content="Keep this summary finding.")]):
+            with self.subTest(findings=len(comments)):
+                _, rec = run_publish({"manifest": manifest, "comments": comments})
+                for body in (rec.note_calls[0], rec.final_summary_body):
+                    self.assertLessEqual(len(body), 1_000_000)
+                    self.assertIn(pr.SUMMARY_MARKER, body)
+                    self.assertIn("11999 of 12000 selected files covered", body)
+                    self.assertIn("<code>unfinished.py</code> | Not reviewed — token limit |", body)
+                    self.assertIn("/file-0.py</code> | Reviewed |", body)
+                    self.assertNotIn(completed[-1]["path"], body)
+                    self.assertIn("Additional file results omitted", body)
+                    self.assertTrue(body.endswith("</details>"))
+                    if comments:
+                        self.assertIn("Keep this summary finding.", body)
+
+    def test_complete_review_with_reused_coverage(self):
+        item = {"path": "cached.py"}
+        coverage = {"selected": [item], "completed": [], "reused": [item], "failed": [], "waived": []}
+        _, rec = run_publish({"manifest": {"terminal_state": "complete", "coverage": coverage}})
+        self.assertIn("Complete review: 1 of 1 selected files covered", rec.final_summary_body)
+        self.assertIn("Covered by a previous run (result reused)", rec.final_summary_body)
+        self.assertNotIn("⚠️", rec.final_summary_body)
+
     def test_warnings_in_summary(self):
         stats, rec = run_publish({"comments": [comment()], "warnings": [{"file": "a.py", "message": "skipped"}]})
         self.assertIn("1 warning(s)", rec.final_summary_body)

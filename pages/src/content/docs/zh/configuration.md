@@ -4,7 +4,11 @@ sidebar:
   order: 5
 ---
 
-配置文件在 `~/.opencodereview/config.json`，你有三种方式编辑它：
+配置文件默认为 `~/.opencodereview/config.json`。CLI 在持久卷上运行时，可将 `OCR_HOME` 设为挂载点的绝对路径（例如 `/data/ocr`）。让 `ocr config`、`ocr review` 和 `ocr viewer` 使用同一存储目录，viewer 就能读取保存的会话。自定义存储通过 CLI 使用。
+
+`ocr review`、`ocr scan` 和 `ocr viewer` 等原生命令支持通过 `OCR_HOME` 使用挂载存储。GitHub PR 辅助脚本要求 `OCR_HOME` 未设置或为空。需要自定义存储时，请直接运行 `ocr review`。
+
+你有三种方式编辑配置：
 
 - **交互式 TUI** —— `ocr config provider` / `ocr config model`，带引导菜单。
 - **命令行** —— `ocr config set <key> <value>`，适合脚本与 CI。
@@ -174,13 +178,25 @@ URL 加一个 token，没有地方放区域或 profile，而 bedrock 这两个�
 （`protocol` 取 `anthropic`、`openai`、`openai-responses` 或
 `anthropic-bedrock`）：
 
+实现 Chat Completions 的远程 OpenAI 兼容 provider 使用 `protocol openai`。将
+`url` 设置为服务文档中的 API 根地址，通常以 `/v1` 结尾；OCR 发送请求时会在其后
+追加 `/chat/completions`。例如，下面的自定义别名使用 OpenAI 的公开 Chat Completions
+端点：
+
 ```bash
-ocr config set provider                             my-gateway
-ocr config set custom_providers.my-gateway.url      https://gateway.internal.com/v1
-ocr config set custom_providers.my-gateway.protocol openai
-ocr config set custom_providers.my-gateway.model    llama-3-70b
-ocr config set custom_providers.my-gateway.api_key  "$MY_API_KEY"
+ocr config set provider                                      openai-chat-gateway
+ocr config set custom_providers.openai-chat-gateway.url      https://api.openai.com/v1
+ocr config set custom_providers.openai-chat-gateway.protocol openai
+ocr config set custom_providers.openai-chat-gateway.model    gpt-4.1
+ocr config set custom_providers.openai-chat-gateway.api_key  "$OPENAI_API_KEY"
 ```
+
+其他远程 OpenAI 兼容服务也使用相同字段：将 `url` 换成服务文档中的 API 根地址，
+将 `model` 换成该服务模型目录中的精确 ID。所选模型和端点必须支持原生工具调用，
+因为 OCR 会通过 Chat Completions 发送工具。自定义 provider 不会自动从环境变量获取
+API key，因此请显式设置 `api_key`（或配置 `api_key_cmd`）。使用
+`ocr config set provider <name>` 选择 provider 会改变当前生效的 provider，以及 OCR
+使用的 provider 配置。
 
 当 provider 或模型要求使用 OpenAI Responses API（`/v1/responses`）时，使用
 `openai-responses` 协议：
@@ -415,12 +431,23 @@ ocr config set custom_providers.my-gateway.extra_headers "x-session-affinity={oc
 
 ## 配置评审语言
 
-`language` 决定评审评论用哪种语言输出，未设置时默认英文：
+如果只想让本次评审用日语输出，又不想修改配置文件，请确保文件中的 `language` 未设置或为空：
 
 ```bash
-ocr config set language 中文
-ocr config set language English
+OCR_LANGUAGE=Japanese ocr review
 ```
+
+如果希望后续评审都使用中文，可以改为将语言保存到配置文件：
+
+```bash
+ocr config set language Chinese
+```
+
+配置文件中非空的 `language` 优先于 `OCR_LANGUAGE`。两者都未指定语言时，评审评论默认使用英文。
+
+- GitHub Actions：设置 Action 输入 `language: Japanese`。
+- GitLab CI、Bitbucket Pipelines、CodeUp CI 和 GitFlic CI：设置 CI 变量 `OCR_LANGUAGE=Japanese`。为兼容旧版 CLI，GitLab 示例还会将该值写入配置文件。
+- Gerrit：示例固定使用 OCR `1.14.0`，该版本不读取 `OCR_LANGUAGE`。请在评审前执行 `ocr config set language Japanese`。
 
 ## 另见
 

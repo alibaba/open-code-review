@@ -4,8 +4,11 @@ sidebar:
   order: 5
 ---
 
-Файл конфигурации находится по пути `~/.opencodereview/config.json`. Изменить
-его можно тремя способами:
+По умолчанию файл конфигурации находится в `~/.opencodereview/config.json`. При использовании постоянного тома задайте в `OCR_HOME` абсолютный путь точки монтирования, например `/data/ocr`. Используйте один каталог для `ocr config`, `ocr review` и `ocr viewer`, чтобы просмотрщик мог читать сохранённые сессии. Пользовательский каталог поддерживается в CLI.
+
+Команды CLI, такие как `ocr review`, `ocr scan` и `ocr viewer`, поддерживают `OCR_HOME` для подключённых томов. Помощник для GitHub PR требует, чтобы переменная `OCR_HOME` была не задана или пуста. Для работы с другим каталогом запустите `ocr review` напрямую.
+
+Файл конфигурации можно изменить тремя способами:
 
 - **Интерактивный TUI** — `ocr config provider` / `ocr config model` с пошаговыми меню.
 - **Командная строка** — `ocr config set <key> <value>`, удобно для скриптов и CI.
@@ -196,13 +199,28 @@ Model:  claude-sonnet-5
 (`protocol` может принимать значения `anthropic`, `openai`,
 `openai-responses` или `anthropic-bedrock`):
 
+Удалённый OpenAI-совместимый провайдер с поддержкой Chat Completions использует
+`protocol openai`. В `url` укажите корневой адрес API из документации сервиса,
+обычно с суффиксом `/v1`; при отправке запроса OCR добавляет `/chat/completions`.
+В этом примере пользовательское имя указывает на публичную конечную точку Chat
+Completions OpenAI:
+
 ```bash
-ocr config set provider                             my-gateway
-ocr config set custom_providers.my-gateway.url      https://gateway.internal.com/v1
-ocr config set custom_providers.my-gateway.protocol openai
-ocr config set custom_providers.my-gateway.model    llama-3-70b
-ocr config set custom_providers.my-gateway.api_key  "$MY_API_KEY"
+ocr config set provider                                      openai-chat-gateway
+ocr config set custom_providers.openai-chat-gateway.url      https://api.openai.com/v1
+ocr config set custom_providers.openai-chat-gateway.protocol openai
+ocr config set custom_providers.openai-chat-gateway.model    gpt-4.1
+ocr config set custom_providers.openai-chat-gateway.api_key  "$OPENAI_API_KEY"
 ```
+
+Для любого другого удалённого OpenAI-совместимого сервиса используйте те же поля:
+замените `url` на корневой адрес API из его документации, а `model` — на точный
+идентификатор из каталога моделей сервиса. Выбранные модель и конечная точка должны
+поддерживать встроенные вызовы инструментов, поскольку OCR передаёт инструменты через
+Chat Completions. Пользовательские провайдеры не получают API-ключ из переменной
+окружения автоматически, поэтому явно задайте `api_key` (или настройте `api_key_cmd`).
+Выбор провайдера командой `ocr config set provider <name>` меняет активного провайдера и
+конфигурацию провайдера, которую использует OCR.
 
 Используйте `openai-responses`, если провайдеру или модели требуется OpenAI
 Responses API (`/v1/responses`):
@@ -491,13 +509,23 @@ ocr config set custom_providers.my-gateway.extra_headers "x-session-affinity={oc
 
 ## Настройка языка ревью
 
-Параметр `language` определяет, на каком языке будут написаны комментарии
-ревью; если он не задан, используется английский:
+Чтобы получить комментарии на японском только для одного ревью, не меняя файл конфигурации, оставьте параметр `language` в файле незаданным или пустым:
 
 ```bash
-ocr config set language 中文
-ocr config set language English
+OCR_LANGUAGE=Japanese ocr review
 ```
+
+Если для последующих ревью нужен русский язык, сохраните его в файле конфигурации:
+
+```bash
+ocr config set language Russian
+```
+
+Непустое значение `language` в файле имеет приоритет над `OCR_LANGUAGE`. Если язык не указан ни там, ни там, комментарии будут на английском.
+
+- GitHub Actions: задайте входной параметр `language: Japanese`.
+- GitLab CI, Bitbucket Pipelines, CodeUp CI и GitFlic CI: задайте переменную CI `OCR_LANGUAGE=Japanese`. Для совместимости со старыми версиями CLI пример для GitLab также записывает её значение в файл конфигурации.
+- Gerrit: в примере закреплена версия OCR `1.14.0`, которая не читает `OCR_LANGUAGE`. Выполните `ocr config set language Japanese` перед ревью.
 
 ## См. также
 

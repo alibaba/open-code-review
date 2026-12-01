@@ -4,7 +4,11 @@ sidebar:
   order: 5
 ---
 
-설정 파일은 `~/.opencodereview/config.json`에 있습니다. 편집하는 방법은 세 가지입니다:
+기본 설정 파일은 `~/.opencodereview/config.json`에 있습니다. CLI에서 영구 볼륨을 사용하려면 `OCR_HOME`에 마운트 지점의 절대 경로(예: `/data/ocr`)를 지정하세요. `ocr config`, `ocr review`, `ocr viewer`가 같은 저장 디렉터리를 사용하면 뷰어에서 저장된 세션을 읽을 수 있습니다. 저장 위치 변경은 CLI에서 지원합니다.
+
+`ocr review`, `ocr scan`, `ocr viewer` 등의 기본 CLI 명령은 `OCR_HOME`으로 마운트된 저장소를 사용할 수 있습니다. GitHub PR 도우미를 사용하려면 `OCR_HOME`을 설정하지 않거나 비워 두세요. 사용자 지정 저장소가 필요하면 `ocr review`를 직접 실행하세요.
+
+설정 파일을 편집하는 방법은 세 가지입니다.
 
 - **대화형 TUI** — `ocr config provider` / `ocr config model`. 메뉴가 안내합니다.
 - **커맨드라인** — `ocr config set <key> <value>`. 스크립트와 CI에 적합합니다.
@@ -156,13 +160,25 @@ Bedrock은 `llm.protocol`이나 `OCR_LLM_PROTOCOL`로는 사용할 수 **없습�
 
 위 표에 없는 프로바이더 이름은 커스텀으로 취급하며 최소한 `url`과 `protocol`을 지정해야 합니다(`protocol`은 `anthropic`, `openai`, `openai-responses`, `anthropic-bedrock` 중 하나):
 
+Chat Completions를 구현하는 원격 OpenAI 호환 프로바이더는 `protocol openai`를 사용합니다.
+`url`에는 서비스 문서에 나온 API 루트를 지정하며, 보통 `/v1`로 끝납니다. OCR은 요청을 보낼
+때 `/chat/completions`를 뒤에 추가합니다. 다음 예시는 OpenAI의 공개 Chat Completions
+엔드포인트를 커스텀 이름으로 등록합니다.
+
 ```bash
-ocr config set provider                             my-gateway
-ocr config set custom_providers.my-gateway.url      https://gateway.internal.com/v1
-ocr config set custom_providers.my-gateway.protocol openai
-ocr config set custom_providers.my-gateway.model    llama-3-70b
-ocr config set custom_providers.my-gateway.api_key  "$MY_API_KEY"
+ocr config set provider                                      openai-chat-gateway
+ocr config set custom_providers.openai-chat-gateway.url      https://api.openai.com/v1
+ocr config set custom_providers.openai-chat-gateway.protocol openai
+ocr config set custom_providers.openai-chat-gateway.model    gpt-4.1
+ocr config set custom_providers.openai-chat-gateway.api_key  "$OPENAI_API_KEY"
 ```
+
+다른 원격 OpenAI 호환 서비스도 같은 필드를 사용합니다. `url`은 서비스 문서의 API 루트로,
+`model`은 해당 서비스 모델 카탈로그의 정확한 ID로 바꾸세요. 선택한 모델과 엔드포인트는
+네이티브 도구 호출을 지원해야 합니다. OCR이 Chat Completions를 통해 도구를 보내기
+때문입니다. 커스텀 프로바이더는 API 키를 환경 변수에서 자동으로 가져오지 않으므로
+`api_key`를 명시적으로 설정하거나 `api_key_cmd`를 구성하세요. `ocr config set provider <name>`으로
+프로바이더를 선택하면 활성 프로바이더와 OCR이 사용하는 프로바이더 설정이 바뀝니다.
 
 프로바이더나 모델이 OpenAI Responses API(`/v1/responses`)를 요구하면 `openai-responses`를 사용합니다:
 
@@ -360,12 +376,23 @@ ocr config set custom_providers.my-gateway.extra_headers "x-session-affinity={oc
 
 ## 리뷰 언어 설정 {#configuring-the-review-language}
 
-`language`는 리뷰 코멘트를 어떤 언어로 쓸지 정합니다. 비어 있으면 기본값은 영어입니다:
+설정 파일을 바꾸지 않고 이번 리뷰만 일본어로 받으려면 파일의 `language` 값을 지정하지 않거나 비워 둔 상태에서 다음 명령을 실행하세요.
 
 ```bash
-ocr config set language 中文
-ocr config set language English
+OCR_LANGUAGE=Japanese ocr review
 ```
+
+이후 리뷰에서도 한국어를 사용하려면 대신 언어를 설정 파일에 저장하세요.
+
+```bash
+ocr config set language Korean
+```
+
+저장된 `language` 값이 비어 있지 않으면 `OCR_LANGUAGE`보다 우선합니다. 둘 다 지정하지 않으면 리뷰 댓글은 영어로 작성됩니다.
+
+- GitHub Actions: Action 입력에 `language: Japanese`를 지정하세요.
+- GitLab CI, Bitbucket Pipelines, CodeUp CI, GitFlic CI: CI 변수 `OCR_LANGUAGE=Japanese`를 설정하세요. GitLab 예제는 이전 CLI 버전과의 호환성을 위해 이 값을 설정 파일에도 저장합니다.
+- Gerrit: 예제에서 사용하는 OCR `1.14.0`은 `OCR_LANGUAGE`를 읽지 않습니다. 리뷰 전에 `ocr config set language Japanese`를 실행하세요.
 
 ## 관련 문서 {#see-also}
 
