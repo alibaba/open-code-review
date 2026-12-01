@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -253,11 +254,55 @@ func analysisObservations(body []byte) []behaviortask.Observation {
 	return observations
 }
 
+func assertReviewRawAttempts(test *testing.T, path, sessionID string, wantAttempts int64, retryAnalysis bool) {
+	test.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		test.Fatal(err)
+	}
+	seenAttempts := make(map[int64]bool)
+	seenIDs := make(map[string]bool)
+	firstAnalysisStatuses := make(map[int]int)
+	var reviewMain bool
+	for line := range bytes.Lines(data) {
+		var record llm.RawRecord
+		if err := json.Unmarshal(line, &record); err != nil {
+			test.Fatalf("invalid raw JSONL record: %v", err)
+		}
+		attempt, err := strconv.ParseInt(record.ResponseHeaders["X-Test-Attempt"], 10, 64)
+		if err != nil || attempt < 1 || attempt > wantAttempts || seenAttempts[attempt] {
+			test.Fatalf("unexpected or duplicate server attempt %d: %v", attempt, err)
+		}
+		seenAttempts[attempt] = true
+		if record.SessionID != sessionID || record.RequestID == "" || seenIDs[record.RequestID] {
+			test.Fatalf("invalid raw identity: session=%q request=%q", record.SessionID, record.RequestID)
+		}
+		seenIDs[record.RequestID] = true
+		analysis := bytes.Contains(record.RequestBody, []byte("submit_analysis"))
+		if analysis != (record.TaskType == string(session.AnalysisTask)) {
+			test.Fatalf("analysis=%t, task_type=%q for attempt %d", analysis, record.TaskType, attempt)
+		}
+		if analysis && record.RequestNo == 1 {
+			firstAnalysisStatuses[record.StatusCode]++
+		}
+		if record.TaskType == string(session.MainTask) {
+			reviewMain = true
+		}
+	}
+	if !reviewMain || int64(len(seenAttempts)) != wantAttempts {
+		test.Fatalf("captured %d of %d HTTP attempts, review main=%t", len(seenAttempts), wantAttempts, reviewMain)
+	}
+	if retryAnalysis && (firstAnalysisStatuses[http.StatusServiceUnavailable] != 1 || firstAnalysisStatuses[http.StatusOK] != 1) {
+		test.Fatalf("expected a recovered first analysis request, got statuses %v", firstAnalysisStatuses)
+	}
+}
+
 func TestReviewWithAnalysisHTTP(test *testing.T) {
 	for _, fixture := range []struct {
 		name            string
 		analysis        bool
 		rawLogging      bool
+		retryAnalysis   bool
 		emptyCommit     bool
 		failReview      bool
 		failAnalysis    bool
@@ -273,23 +318,26 @@ func TestReviewWithAnalysisHTTP(test *testing.T) {
 		wantError       bool
 	}{
 		{name: "default", status: "complete"},
+		{name: "review only capture", rawLogging: true, status: "complete"},
 		{name: "saved context limit pages analysis", analysis: true, emptyCommit: true, largeBackground: true, status: "skipped"},
 		{name: "CLI context limit overrides saved limit", analysis: true, emptyCommit: true, largeBackground: true, maxTokensFlag: "160000", status: "skipped"},
 		{name: "unlimited analysis", analysis: true, analysisTokens: 100_001, rawLogging: true, status: "complete"},
 		{name: "analysis partial self-assessment", analysis: true, partial: true, status: "complete"},
-		{name: "analysis failure", analysis: true, failAnalysis: true, status: "complete"},
+		{name: "analysis failure", analysis: true, failAnalysis: true, rawLogging: true, status: "complete"},
 		{name: "output failure", analysis: true, failAnalysis: true, blockOutput: true, wantError: true},
 		{name: "review failure", analysis: true, failReview: true, status: "failed", wantError: true},
 		{name: "both fail", analysis: true, failReview: true, failAnalysis: true, status: "failed", wantError: true},
 		{name: "review dispatch budget", analysis: true, budget: "1", status: "failed", wantError: true},
 		{name: "budget-only partial review with analysis failure", analysis: true, failAnalysis: true, budget: "100000", mainTokens: 95000, status: "partial"},
-		{name: "final analysis submission", analysis: true, analysisBudget: "15", status: "complete"},
+		{name: "final analysis submission", analysis: true, analysisBudget: "15", retryAnalysis: true, rawLogging: true, status: "complete"},
 		{name: "skipped review with limited analysis", analysis: true, emptyCommit: true, analysisBudget: "15", status: "skipped"},
 	} {
 		test.Run(fixture.name, func(test *testing.T) {
 			home := test.TempDir()
 			if fixture.rawLogging {
 				test.Setenv("OCR_RAW_LOGGING", "1")
+			} else {
+				test.Setenv("OCR_RAW_LOGGING", "")
 			}
 			test.Setenv("HOME", home)
 			test.Setenv("USERPROFILE", home)
@@ -306,12 +354,20 @@ func TestReviewWithAnalysisHTTP(test *testing.T) {
 				reviewer.failAll()
 			}
 			var analysisCalls atomic.Int64
+			var attempts atomic.Int64
+			var retried atomic.Bool
 			output := filepath.Join(test.TempDir(), "output.json")
 			server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+				writer.Header().Set("X-Test-Attempt", strconv.FormatInt(attempts.Add(1), 10))
 				body, _ := io.ReadAll(request.Body)
 				if !bytes.Contains(body, []byte("submit_analysis")) {
 					request.Body = io.NopCloser(bytes.NewReader(body))
 					reviewer.ServeHTTP(writer, request)
+					return
+				}
+				if fixture.retryAnalysis && retried.CompareAndSwap(false, true) {
+					writer.Header().Set("Retry-After", "0")
+					http.Error(writer, "please retry", http.StatusServiceUnavailable)
 					return
 				}
 				if analysisCalls.Add(1) == 1 && fixture.largeBackground {
@@ -401,6 +457,20 @@ func TestReviewWithAnalysisHTTP(test *testing.T) {
 			if payload.Status != fixture.status || payload.Message != manifestMessage(payload.Manifest, len(payload.Comments)) {
 				test.Fatalf("output: %s", data)
 			}
+			sessionRepo, err := resolveRepoDir(repo)
+			if err != nil {
+				test.Fatal(err)
+			}
+			sessionsDir, err := session.SessionsDir(sessionRepo)
+			if err != nil {
+				test.Fatal(err)
+			}
+			rawPath := filepath.Join(home, ".opencodereview", "raw", filepath.Base(sessionsDir), payload.SessionID+".jsonl")
+			if fixture.rawLogging {
+				assertReviewRawAttempts(test, rawPath, payload.SessionID, attempts.Load(), fixture.retryAnalysis)
+			} else if _, err := os.Stat(rawPath); !errors.Is(err, os.ErrNotExist) {
+				test.Fatalf("raw capture with logging disabled: %v", err)
+			}
 			if !fixture.analysis {
 				if bytes.Contains(data, []byte(`"analysis_raw":`)) || payload.Analysis != nil || payload.AnalysisMeta != nil || payload.ReviewStatus != "" || payload.SchemaVersion != "" || analysisCalls.Load() != 0 {
 					test.Fatalf("default review changed: %s", data)
@@ -424,10 +494,6 @@ func TestReviewWithAnalysisHTTP(test *testing.T) {
 			if report.SessionID == "" || report.SessionID != payload.SessionID || report.Comparison.Head == report.Comparison.Old {
 				test.Fatalf("identity: %s", data)
 			}
-			sessionRepo, err := resolveRepoDir(repo)
-			if err != nil {
-				test.Fatal(err)
-			}
 			summaries, err := session.ListSessions(sessionRepo)
 			if err != nil || len(summaries) != 1 || summaries[0].Analysis == nil || !summaries[0].Analysis.Enabled || summaries[0].SessionID != report.SessionID || report.ArtifactDir != filepath.Join(strings.TrimSuffix(summaries[0].FilePath, ".jsonl"), "analysis") {
 				test.Fatalf("single report: %+v, %v; artifacts=%s", summaries, err, report.ArtifactDir)
@@ -435,10 +501,13 @@ func TestReviewWithAnalysisHTTP(test *testing.T) {
 			if report.Comparison.Mode != "range" || len(report.Comparison.Head) != 40 {
 				test.Fatalf("immutable identity: %s", data)
 			}
-			if fixture.rawLogging {
-				raw, err := os.ReadFile(filepath.Join(report.ArtifactDir, "raw.jsonl"))
-				if err != nil || !bytes.Contains(raw, []byte(report.SessionID)) {
-					test.Fatalf("missing Analysis raw capture: %v", err)
+			if _, err := os.Stat(filepath.Join(report.ArtifactDir, "raw.jsonl")); !errors.Is(err, os.ErrNotExist) {
+				test.Fatalf("unexpected separate Analysis capture: %v", err)
+			}
+			if fixture.retryAnalysis {
+				retry := report.RetryReport
+				if retry == nil || len(retry.Requests) != 1 || retry.Requests[0].TaskType != string(session.AnalysisTask) || retry.RecoveredRequests != 1 {
+					test.Fatalf("analysis retry report: %+v", retry)
 				}
 			}
 			if payload.Summary.TotalTokens != payload.Summary.InputTokens+payload.Summary.OutputTokens {

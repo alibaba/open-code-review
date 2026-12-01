@@ -206,6 +206,8 @@ ocr review -c abc123
 
 **Conversations**를 펼치면 기록된 Analysis 요청별로 모델 응답, 도구 호출과 그 결과를 확인할 수 있습니다. 이 대화 기록은 HTML 내보내기에 포함되지 않습니다. 보고서의 Markdown, 결과 메타데이터, 근거, 실행 로그는 `~/.opencodereview/sessions/<encoded-repo>/<session-id>/analysis/` 아래에 저장됩니다. 근거와 로그에는 소스 코드가 포함될 수 있습니다. 분석이 끝나지 않았다면 최종 상태가 기록되지 않았을 수 있습니다.
 
+`OCR_RAW_LOGGING=1`을 설정하면 Review와 Analysis의 모든 HTTP 요청 시도가 OCR 저장 디렉터리의 같은 [원시 로그 파일](../telemetry/) `raw/<encoded-repo>/<session-id>.jsonl`에 기록됩니다. 이 파일은 Analysis 실행 로그와 별개입니다.
+
 ### 중단된 리뷰 이어서 하기 {#resuming-interrupted-reviews}
 
 `ocr review`는 실행할 때마다 세션 로그를 `~/.opencodereview/sessions/` 아래에

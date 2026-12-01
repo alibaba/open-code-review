@@ -79,6 +79,9 @@ type ToolFailureDetail struct {
 
 // NewRunner returns a Runner bound to the given dependencies.
 func NewRunner(deps Deps, task Task) *Runner {
+	if task.MainTaskType == "" {
+		task.MainTaskType = session.MainTask
+	}
 	return &Runner{deps: deps, task: task}
 }
 
@@ -297,7 +300,7 @@ func (r *Runner) runMainTask(ctx context.Context, messages []llm.Message, taskKe
 	// provider prompt caches reuse. Scope the affinity key to this subtask's
 	// main-task conversation so every round routes to the same cache node.
 	ctx = llm.ContextWithSessionKey(ctx,
-		llm.SessionTaskKey(r.deps.Session.SessionID, string(session.MainTask), taskKey))
+		llm.SessionTaskKey(r.deps.Session.SessionID, string(r.task.MainTaskType), taskKey))
 
 	toolReqCount := r.task.MaxRounds
 	const maxConsecutiveEmptyRounds = 3
@@ -333,12 +336,12 @@ func (r *Runner) runMainTask(ctx context.Context, messages []llm.Message, taskKe
 		toolReqCount--
 
 		fs := r.deps.Session.GetOrCreateFileSession(taskKey)
-		rec := fs.AppendTaskRecord(session.MainTask, append([]llm.Message(nil), messages...))
+		rec := fs.AppendTaskRecord(r.task.MainTaskType, append([]llm.Message(nil), messages...))
 		startTime := time.Now()
 
 		// Scoped to this round: ctx itself must stay identity-free so each
 		// iteration's meta replaces the previous one instead of nesting.
-		reqCtx := r.RequestContext(ctx, taskKey, session.MainTask, rec.RequestNo)
+		reqCtx := r.RequestContext(ctx, taskKey, rec.Type, rec.RequestNo)
 
 		_, llmSpan := telemetry.StartLLMSpan(ctx, r.deps.Model)
 		request := llm.ChatRequest{
@@ -506,9 +509,9 @@ func (r *Runner) runGraceRound(ctx context.Context, messages []llm.Message, task
 	}
 
 	fs := r.deps.Session.GetOrCreateFileSession(taskKey)
-	rec := fs.AppendTaskRecord(session.MainTask, messages)
+	rec := fs.AppendTaskRecord(r.task.MainTaskType, messages)
 	startTime := time.Now()
-	reqCtx := r.RequestContext(ctx, taskKey, session.MainTask, rec.RequestNo)
+	reqCtx := r.RequestContext(ctx, taskKey, rec.Type, rec.RequestNo)
 
 	_, llmSpan := telemetry.StartLLMSpan(ctx, r.deps.Model)
 	request := llm.ChatRequest{

@@ -197,6 +197,8 @@ ocr review -c abc123
 
 展开 **Conversations** 可逐轮查看已记录的 Analysis 请求、模型回复、工具调用及其结果。HTML 导出不包含这份对话记录。分析报告的 Markdown、结果元数据、证据和执行日志保存在 `~/.opencodereview/sessions/<encoded-repo>/<session-id>/analysis/` 下。证据和日志可能包含源码；未完成的分析可能没有最终状态。
 
+开启 `OCR_RAW_LOGGING=1` 后，评审和分析的每次 HTTP 尝试都写入 OCR 存储目录下同一个[原始日志文件](../telemetry/) `raw/<encoded-repo>/<session-id>.jsonl`，与分析执行日志分开保存。
+
 ### 恢复中断的评审
 
 每次 `ocr review` 都会在 `~/.opencodereview/sessions/` 下保存本地会话日志。
