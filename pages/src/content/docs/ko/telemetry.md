@@ -14,7 +14,7 @@ OCR은 **OpenTelemetry**를 일급으로 지원합니다. 리뷰를 한 번 돌�
 텔레메트리는 **기본적으로 꺼져 있습니다**. 켜면 OCR이 다음을 내보냅니다.
 
 - **스팬** — 파이프라인 수준의 스팬 세 가지(`review.run`, `diff.parse`,
-  `subtask.execute.group.<group-key>`), LLM 요청과 도구 실행을 나타내는
+  `subtask.execute.group`), LLM 요청과 도구 실행을 나타내는
   `llm.request` 및 `tool.execute.<tool-name>` 스팬, 그리고 결정 지점 이벤트마다
   짧게 생겼다 사라지는 `event.*` 스팬입니다.
 - **메트릭** — 리뷰 소요 시간, 리뷰한 파일 수, 생성한 코멘트 수, LLM 요청·토큰·
@@ -111,7 +111,7 @@ review.run
 ├── diff.parse
 ├── event.review.started                   (decision-point event)
 ├── event.grouping.skipped                 (when the change set is below the grouping thresholds)
-├── subtask.execute.group.<group-key1>
+├── subtask.execute.group                  (group.label = <group-key1>)
 │   ├── event.plan.skipped                 (when changes are below both thresholds)
 │   ├── event.plan.failed                  (when plan phase errored)
 │   ├── event.token.threshold.exceeded     (when prompt > 80% of max_tokens)
@@ -119,13 +119,14 @@ review.run
 │   │   ├── llm.request
 │   │   └── tool.execute.<tool-name>
 │   └── event.subtask.error                (when the subtask errored)
-├── subtask.execute.group.<group-key2>
+├── subtask.execute.group                  (group.label = <group-key2>)
 └── …
 ```
 
-`subtask.execute.group.*` 스팬은 파일마다가 아니라 리뷰한 **그룹**마다 하나씩
-나옵니다. 파일은 리뷰 전에 의미 단위로 묶이기 때문입니다. 그룹 키는 그룹의 파일
-경로를 정렬해 쉼표로 이은 것입니다(파일이 하나뿐인 그룹이면 경로 하나).
+`subtask.execute.group` 스팬은 파일마다가 아니라 리뷰한 **그룹**마다 하나씩
+나옵니다. 파일은 리뷰 전에 의미 단위로 묶이기 때문입니다. 스팬 이름이 고정이라
+컬렉터는 모든 그룹을 이름으로 묶습니다. 그룹 키는 `group.label` 속성에 실립니다.
+그룹의 파일 경로를 정렬해 쉼표로 이은 것입니다(파일이 하나뿐인 그룹이면 경로 하나).
 
 메인 리뷰 루프에서는 LLM 요청과 도구 실행을 각각 `llm.request` 및
 `tool.execute.<tool-name>` 스팬으로 기록합니다. 집계된 횟수와 지연 시간도
@@ -138,7 +139,7 @@ review.run
 |---|---|
 | `review.run` | `error`(실행이 실패했을 때 설정됨) |
 | `diff.parse` | `files.changed`, `lines.inserted`, `lines.deleted` |
-| `subtask.execute.group.<group-key>` | `group.label`, `group.file_count`, `lines.changed`, `lines.changed.max_file` |
+| `subtask.execute.group` | `group.label`, `group.file_count`, `lines.changed`, `lines.changed.max_file` |
 | `main.loop` | `group.label`, `round` |
 | `llm.request` | `llm.model`, `llm.duration_ms`, `llm.total_tokens`, `llm.status` |
 | `tool.execute.<tool-name>` | `tool.name`, `tool.duration_ms`, `tool.status` |
@@ -299,7 +300,7 @@ OCR은 **전부** 내보냅니다. 샘플링 설정은 없으며 OTel 샘플링�
 몫입니다. 보통의 리뷰 한 번이면 이 정도가 나옵니다.
 
 - `review.run` 스팬 1개 + `diff.parse` 스팬 1개 + 리뷰한 그룹마다
-  `subtask.execute.group.<group-key>` 스팬 1개(그 아래 `plan.execute` /
+  `subtask.execute.group` 스팬 1개(그 아래 `plan.execute` /
   `main.loop` / `review_filter.execute` 자식 스팬 포함) + 결정 지점 이벤트마다
   짧은 `event.*` 스팬 1개 + `llm.request` 및 `tool.execute.<tool-name>` 스팬.
 - 전체 스팬 수는 파일 수 하나로 정해지지 않고 리뷰 그룹 수, 리뷰 라운드 수,

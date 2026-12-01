@@ -13,7 +13,7 @@ metric 和 event。接入 collector 后，这些数据足以回答“agent 把�
 遥测**默认关闭**。启用后，OCR 导出：
 
 - **Span**——三个流水线级 span（`review.run`、`diff.parse`、
-  `subtask.execute.group.<group-key>`）、LLM 请求 span（`llm.request`）、
+  `subtask.execute.group`）、LLM 请求 span（`llm.request`）、
   工具执行 span（`tool.execute.<tool-name>`）和决策点的短生命周期
   `event.*` span。
 - **Metric**——评审时长、评审文件数、生成评论数、LLM 请求 / token / 延迟、
@@ -79,7 +79,7 @@ review.run
 ├── diff.parse
 ├── event.review.started                   (decision-point event)
 ├── event.grouping.skipped                 (when the change set is below the grouping thresholds)
-├── subtask.execute.group.<group-key1>
+├── subtask.execute.group                  (group.label = <group-key1>)
 │   ├── event.plan.skipped                 (when changes are below both thresholds)
 │   ├── event.plan.failed                  (when plan phase errored)
 │   ├── event.token.threshold.exceeded     (when prompt > 80% of max_tokens)
@@ -87,12 +87,13 @@ review.run
 │   │   ├── llm.request
 │   │   └── tool.execute.<tool-name>
 │   └── event.subtask.error                (when the subtask errored)
-├── subtask.execute.group.<group-key2>
+├── subtask.execute.group                  (group.label = <group-key2>)
 └── …
 ```
 
-每个被评审的**组**发出一个 `subtask.execute.group.*` span，而不是每个文件一个——
-文件在评审前已按语义打包。组的 key 是该组文件路径排序后用逗号连接的结果（组内只有
+每个被评审的**组**发出一个 `subtask.execute.group` span，而不是每个文件一个——
+文件在评审前已按语义打包。span 名固定，因此 collector 会按名称把所有组归到一起；
+组的 key 放在 `group.label` 属性上——该组文件路径排序后用逗号连接的结果（组内只有
 一个文件时就是那一个路径）。
 
 主评审循环中的 LLM 请求和工具执行分别产生 `llm.request` 和 `tool.execute.<tool-name>` span，
@@ -105,7 +106,7 @@ review.run
 |---|---|
 | `review.run` | `error`（运行失败时设置） |
 | `diff.parse` | `files.changed`、`lines.inserted`、`lines.deleted` |
-| `subtask.execute.group.<group-key>` | `group.label`、`group.file_count`、`lines.changed`、`lines.changed.max_file` |
+| `subtask.execute.group` | `group.label`、`group.file_count`、`lines.changed`、`lines.changed.max_file` |
 | `main.loop` | `group.label`、`round` |
 | `llm.request` | `llm.model`、`llm.duration_ms`、`llm.total_tokens`、`llm.status` |
 | `tool.execute.<tool-name>` | `tool.name`、`tool.duration_ms`、`tool.status` |
@@ -257,7 +258,7 @@ OCR 导出**一切**。没有采样配置；OTel 的采样是 collector 的责�
 运行：
 
 - 1 个 `review.run` span + 1 个 `diff.parse` span + 每个被评审组 1 个
-  `subtask.execute.group.<group-key>` span（外加其 `plan.execute` / `main.loop` /
+  `subtask.execute.group` span（外加其 `plan.execute` / `main.loop` /
   `review_filter.execute` 子 span）+ 每个决策点事件 1 个短生命周期的 `event.*` span，
   以及 `llm.request` 和 `tool.execute.<tool-name>` span。
 - span 总数取决于被评审的组、评审轮数、LLM 请求数和工具执行数，而不只取决于文件数。

@@ -10,7 +10,7 @@ OCR yerleşik **OpenTelemetry** desteği sunar. Her inceleme, yapılandırılmı
 
 Telemetri **varsayılan olarak kapalıdır**. Etkinleştirildiğinde OCR şunları dışa aktarır:
 
-- **Span'ler** — üç süreç düzeyi span (`review.run`, `diff.parse`, `subtask.execute.group.<group-key>`), LLM istekleri (`llm.request`), araç yürütmeleri (`tool.execute.<tool-name>`) ve karar noktalarında kısa ömürlü `event.*` span'leri.
+- **Span'ler** — üç süreç düzeyi span (`review.run`, `diff.parse`, `subtask.execute.group`), LLM istekleri (`llm.request`), araç yürütmeleri (`tool.execute.<tool-name>`) ve karar noktalarında kısa ömürlü `event.*` span'leri.
 - **Metrikler** — inceleme süresi, incelenen dosyalar, üretilen yorumlar, LLM istekleri / token'ları / gecikmesi ve araç çağrıları / gecikmesi için toplu sayımlar ve histogramlar.
 - **Olaylar** — `plan.skipped`, `token.threshold.exceeded`, `review.started` gibi span içindeki ayrı olaylar.
 
@@ -96,7 +96,7 @@ review.run
 ├── diff.parse
 ├── event.review.started                   (decision-point event)
 ├── event.grouping.skipped                 (when the change set is below the grouping thresholds)
-├── subtask.execute.group.<group-key1>
+├── subtask.execute.group                  (group.label = <group-key1>)
 │   ├── event.plan.skipped                 (when changes are below both thresholds)
 │   ├── event.plan.failed                  (when plan phase errored)
 │   ├── event.token.threshold.exceeded     (when prompt > 80% of max_tokens)
@@ -104,11 +104,11 @@ review.run
 │   │   ├── llm.request
 │   │   └── tool.execute.<tool-name>
 │   └── event.subtask.error                (when the subtask errored)
-├── subtask.execute.group.<group-key2>
+├── subtask.execute.group                  (group.label = <group-key2>)
 └── …
 ```
 
-`subtask.execute.group.*` span'i dosya başına değil, incelenen **grup** başına üretilir; dosyalar incelemeden önce anlamsal olarak gruplanır. Grup anahtarı, sıralanıp virgülle birleştirilmiş dosya yollarıdır (tek dosyada tek yol).
+`subtask.execute.group` span'i dosya başına değil, incelenen **grup** başına üretilir; dosyalar incelemeden önce anlamsal olarak gruplanır. Span adı sabittir; toplayıcı her grubu ada göre gruplar. Grup anahtarı `group.label` özniteliğinde taşınır: sıralanıp virgülle birleştirilmiş dosya yolları (tek dosyada tek yol).
 
 Ana inceleme döngüsü LLM isteklerini `llm.request`, araç yürütmelerini `tool.execute.<tool-name>` span'leri olarak kaydeder. Toplam sayılar ve gecikmeler metrik olarak da kaydedilir. Karar noktası olayları mevcut bağlama bağlı kısa ömürlü `event.<name>` span'leridir.
 
@@ -118,7 +118,7 @@ Her span yararlı öznitelikler taşır:
 |---|---|
 | `review.run` | `error` (çalıştırma başarısızsa ayarlanır) |
 | `diff.parse` | `files.changed`, `lines.inserted`, `lines.deleted` |
-| `subtask.execute.group.<group-key>` | `group.label`, `group.file_count`, `lines.changed`, `lines.changed.max_file` |
+| `subtask.execute.group` | `group.label`, `group.file_count`, `lines.changed`, `lines.changed.max_file` |
 | `main.loop` | `group.label`, `round` |
 | `llm.request` | `llm.model`, `llm.duration_ms`, `llm.total_tokens`, `llm.status` |
 | `tool.execute.<tool-name>` | `tool.name`, `tool.duration_ms`, `tool.status` |
@@ -261,7 +261,7 @@ Dosyada `telemetry.enabled=false` bırakıp çalıştırma başına `OCR_ENABLE_
 
 OCR **her şeyi** dışa aktarır. Örnekleme ayarı yoktur; OTel örneklemesinden toplayıcınız sorumludur. Tipik bir incelemede:
 
-- 1 `review.run` + 1 `diff.parse` span'i; incelenen grup başına 1 `subtask.execute.group.<group-key>` (ve `plan.execute` / `main.loop` / `review_filter.execute` alt span'leri); karar olayı başına 1 kısa ömürlü `event.*`; ayrıca `llm.request` ve `tool.execute.<tool-name>` span'leri.
+- 1 `review.run` + 1 `diff.parse` span'i; incelenen grup başına 1 `subtask.execute.group` (ve `plan.execute` / `main.loop` / `review_filter.execute` alt span'leri); karar olayı başına 1 kısa ömürlü `event.*`; ayrıca `llm.request` ve `tool.execute.<tool-name>` span'leri.
 - Toplam span sayısı yalnızca dosya sayısına değil; incelenen gruplara, inceleme turlarına, LLM isteklerine ve araç yürütmelerine bağlıdır.
 
 Aktarım **toplu ve asenkrondur**; inceleme döngüsünü engellemez. Toplayıcıya ulaşılamazsa OCR uyarı kaydedip devam eder; inceleme normal çıktısını üretir.

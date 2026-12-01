@@ -13,7 +13,7 @@ metric、event を生成します。collector に接続すれば、これらの�
 テレメトリは**デフォルトで無効**です。有効にすると、OCR は以下をエクスポートします：
 
 - **Span**——3 つのパイプラインレベルの span（`review.run`、`diff.parse`、
-  `subtask.execute.group.<group-key>`）、LLM リクエスト span（`llm.request`）、
+  `subtask.execute.group`）、LLM リクエスト span（`llm.request`）、
   ツール実行 span（`tool.execute.<tool-name>`）、決定ポイントの短命な `event.*` span。
 - **Metric**——レビュー所要時間、レビューされたファイル数、生成されたコメント数、LLM リクエスト / token / レイテンシ、
   ツール呼び出し / レイテンシの集約カウントとヒストグラム。
@@ -78,7 +78,7 @@ review.run
 ├── diff.parse
 ├── event.review.started                   (decision-point event)
 ├── event.grouping.skipped                 (when the change set is below the grouping thresholds)
-├── subtask.execute.group.<group-key1>
+├── subtask.execute.group                  (group.label = <group-key1>)
 │   ├── event.plan.skipped                 (when changes are below both thresholds)
 │   ├── event.plan.failed                  (when plan phase errored)
 │   ├── event.token.threshold.exceeded     (when prompt > 80% of max_tokens)
@@ -86,11 +86,11 @@ review.run
 │   │   ├── llm.request
 │   │   └── tool.execute.<tool-name>
 │   └── event.subtask.error                (when the subtask errored)
-├── subtask.execute.group.<group-key2>
+├── subtask.execute.group                  (group.label = <group-key2>)
 └── …
 ```
 
-`subtask.execute.group.*` span はレビューされた**グループ**ごとに 1 つ発行され、ファイルごとではありません——ファイルはレビュー前に意味的にまとめられます。グループのキーは、そのグループのファイルパスをソートしてカンマで連結したものです（グループが 1 ファイルだけの場合はそのパス 1 つ）。
+`subtask.execute.group` span はレビューされた**グループ**ごとに 1 つ発行され、ファイルごとではありません——ファイルはレビュー前に意味的にまとめられます。span 名は固定なので、collector はすべてのグループを名前でまとめます。グループのキーは `group.label` 属性に載ります——そのグループのファイルパスをソートしてカンマで連結したものです（グループが 1 ファイルだけの場合はそのパス 1 つ）。
 
 メインレビュー ループの LLM リクエストとツール実行は、それぞれ `llm.request` と `tool.execute.<tool-name>` span を生成し、
 集計カウントとレイテンシも metric（下記参照）に記録されます。決定ポイントのイベントは、短命な `event.<name>` span として現在の context にアタッチされます。
@@ -101,7 +101,7 @@ review.run
 |---|---|
 | `review.run` | `error`（実行失敗時に設定） |
 | `diff.parse` | `files.changed`、`lines.inserted`、`lines.deleted` |
-| `subtask.execute.group.<group-key>` | `group.label`、`group.file_count`、`lines.changed`、`lines.changed.max_file` |
+| `subtask.execute.group` | `group.label`、`group.file_count`、`lines.changed`、`lines.changed.max_file` |
 | `main.loop` | `group.label`、`round` |
 | `llm.request` | `llm.model`、`llm.duration_ms`、`llm.total_tokens`、`llm.status` |
 | `tool.execute.<tool-name>` | `tool.name`、`tool.duration_ms`、`tool.status` |
@@ -254,7 +254,7 @@ OCR は**すべて**をエクスポートします。サンプリングの設定
 実行の場合：
 
 - 1 つの `review.run` span + 1 つの `diff.parse` span + レビューされたグループごとに 1 つの
-  `subtask.execute.group.<group-key>` span（およびその子の `plan.execute` /
+  `subtask.execute.group` span（およびその子の `plan.execute` /
   `main.loop` / `review_filter.execute`）+ 各決定ポイントのイベントごとに 1 つの短命な `event.*` span、
   および `llm.request` と `tool.execute.<tool-name>` span。
 - span の総数は、レビュー対象のグループ、レビューラウンド数、LLM リクエスト数、ツール実行数によって変わり、

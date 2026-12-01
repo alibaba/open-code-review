@@ -15,7 +15,7 @@ OCR включает полноценную встроенную поддерж�
 По умолчанию телеметрия **отключена**. После включения OCR экспортирует:
 
 - **Спаны** — три спана уровня конвейера (`review.run`, `diff.parse`,
-  `subtask.execute.group.<group-key>`), спаны `llm.request` и
+  `subtask.execute.group`), спаны `llm.request` и
   `tool.execute.<tool-name>` для запросов LLM и выполнений инструментов, а также
   кратковременный спан `event.*` для каждого события в точке принятия решения.
 - **Метрики** — агрегированные счётчики и гистограммы длительности ревью,
@@ -116,7 +116,7 @@ review.run
 ├── diff.parse
 ├── event.review.started                   (decision-point event)
 ├── event.grouping.skipped                 (when the change set is below the grouping thresholds)
-├── subtask.execute.group.<group-key1>
+├── subtask.execute.group                  (group.label = <group-key1>)
 │   ├── event.plan.skipped                 (when changes are below both thresholds)
 │   ├── event.plan.failed                  (when plan phase errored)
 │   ├── event.token.threshold.exceeded     (when prompt > 80% of max_tokens)
@@ -124,14 +124,16 @@ review.run
 │   │   ├── llm.request
 │   │   └── tool.execute.<tool-name>
 │   └── event.subtask.error                (when the subtask errored)
-├── subtask.execute.group.<group-key2>
+├── subtask.execute.group                  (group.label = <group-key2>)
 └── …
 ```
 
-Один спан `subtask.execute.group.*` создаётся на каждую проверенную **группу**,
-а не на каждый файл: файлы семантически объединяются в группы до ревью. Ключ
-группы — это пути файлов группы, отсортированные и соединённые запятыми (для
-группы из одного файла это просто этот путь).
+Один спан `subtask.execute.group` создаётся на каждую проверенную **группу**,
+а не на каждый файл: файлы семантически объединяются в группы до ревью. Имя
+спана фиксировано, поэтому коллектор группирует все группы по имени; ключ
+группы передаётся в атрибуте `group.label` — это пути файлов группы,
+отсортированные и соединённые запятыми (для группы из одного файла это просто
+этот путь).
 
 В основном цикле ревью запросы к LLM и выполнения инструментов записываются
 соответственно как спаны `llm.request` и `tool.execute.<tool-name>`. Их
@@ -145,7 +147,7 @@ review.run
 |---|---|
 | `review.run` | `error` (устанавливается при сбое запуска) |
 | `diff.parse` | `files.changed`, `lines.inserted`, `lines.deleted` |
-| `subtask.execute.group.<group-key>` | `group.label`, `group.file_count`, `lines.changed`, `lines.changed.max_file` |
+| `subtask.execute.group` | `group.label`, `group.file_count`, `lines.changed`, `lines.changed.max_file` |
 | `main.loop` | `group.label`, `round` |
 | `llm.request` | `llm.model`, `llm.duration_ms`, `llm.total_tokens`, `llm.status` |
 | `tool.execute.<tool-name>` | `tool.name`, `tool.duration_ms`, `tool.status` |
@@ -313,7 +315,7 @@ OCR экспортирует **всё**. Настройка сэмплирова
 ваш коллектор OTel. Обычный запуск ревью создаёт:
 
 - 1 спан `review.run` + 1 спан `diff.parse` + 1 спан
-  `subtask.execute.group.<group-key>` на каждую проверенную группу (плюс его
+  `subtask.execute.group` на каждую проверенную группу (плюс его
   дочерние `plan.execute` / `main.loop` / `review_filter.execute`) +
   1 кратковременный спан `event.*` на каждое событие в точке принятия решения,
   а также спаны `llm.request` и `tool.execute.<tool-name>`.
