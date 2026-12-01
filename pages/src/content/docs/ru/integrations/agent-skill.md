@@ -57,12 +57,14 @@ cp -R /path/to/open-code-review/skills/open-code-review ~/.claude/skills/
 
 ```bash
 agy plugin install https://github.com/alibaba/open-code-review
-agy plugin list --json
 ```
 
-Команда `/open-code-review` использует модель, настроенную в OCR, а `/open-code-review-delegate` — модель текущего сеанса Antigravity.
+Чтобы установить плагин из локальной копии репозитория OCR, выполните в его корне `bash .antigravity-plugin/install-local.sh` (в Windows используйте Git Bash). Скрипт извлекает файлы плагина из `HEAD` и устанавливает их.
 
-Для установки из локального коммита выполните `bash .antigravity-plugin/install-local.sh` в корне репозитория OCR (в Windows используйте Git Bash). Скрипт устанавливает только файлы плагина из `HEAD`.
+Проверьте с помощью `agy plugin list --json`, что оба навыка установлены. Запустите `agy` в каталоге проекта, который хотите проверить. Если в уже открытом сеансе CLI команды ревью не появились, выполните `/skills reload`.
+
+- `/open-code-review` проверяет изменения с помощью модели, настроенной в OCR.
+- `/open-code-review-delegate` использует модель текущего сеанса Antigravity для проверки изменений и подготовки отчёта. В [режиме делегирования](https://open-codereview.ai/docs/delegate) локальная утилита `ocr` выбирает файлы и предоставляет правила ревью.
 
 ## Что делает навык {#what-the-skill-does}
 

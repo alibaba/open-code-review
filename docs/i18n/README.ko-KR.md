@@ -219,7 +219,7 @@ ocr delegate rule src/main.go src/handler.go
   - [Claude Code](../../plugins/open-code-review/README.md#claude-code) — 리뷰 슬래시 명령이 포함된 플러그인 설치
   - [Codex](../../plugins/open-code-review/README.md#codex) — 호출 가능한 리뷰 스킬이 포함된 플러그인 설치
   - [Cursor](../../plugins/open-code-review/README.md#cursor) — 이식 가능한 리뷰 스킬이 포함된 플러그인 설치
-  - [Google Antigravity](../../plugins/open-code-review/README.md#google-antigravity) — OCR에 설정한 모델이나 Antigravity 세션 모델로 코드 리뷰
+  - [Google Antigravity](../../pages/src/content/docs/ko/integrations/agent-skill.md#google-antigravity) — 네이티브 리뷰와 위임 리뷰를 지원하는 플러그인 설치
   - [Kimi Code](../../plugins/open-code-review/README.md#kimi-code) — 리뷰 슬래시 명령과 스킬이 포함된 플러그인 설치
   - [OpenCode](../../plugins/open-code-review/opencode/README.md) — 네이티브 리뷰 도구와 슬래시 명령 설치
   - [QCA Forward](../../plugins/open-code-review/qca/README.md) — QCA 호스트 모델과 게시 가능한 템플릿으로 위임 모드 실행

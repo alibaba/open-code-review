@@ -109,20 +109,23 @@ Install the plugin from the repository with the Antigravity CLI:
 agy plugin install https://github.com/alibaba/open-code-review
 ```
 
-To install a local commit, run the following from the repository root in Bash
-(Git Bash on Windows). The script stages the manifest, skills, logo and license
-from `HEAD` in a temporary directory before installing them.
+To install from a local checkout, run the script below from the OCR repository
+root using Bash (Git Bash on Windows). It extracts the manifest, skills, logo
+and license from `HEAD` into a temporary directory and installs the plugin from there.
 
 ```bash
 bash .antigravity-plugin/install-local.sh
 ```
 
-Run `agy plugin list --json` to see the two installed skills. In an Antigravity
-session, choose the skill for the model you want to use:
+Run `agy plugin list --json` to check that both skills are installed. Start `agy`
+in the project you want to review. If the commands are missing in an existing
+CLI session, run `/skills reload`.
 
 - `/open-code-review` runs the review with the model configured in OCR.
-- `/open-code-review-delegate` uses the Antigravity session's model and only
-  needs the local OCR CLI for file selection and review rules.
+- `/open-code-review-delegate` uses the Antigravity session's model to review
+  changes and report findings. In
+  [delegation mode](https://open-codereview.ai/docs/delegate), the local `ocr`
+  CLI selects files and supplies the review rules.
 
 ## Kimi Code
 

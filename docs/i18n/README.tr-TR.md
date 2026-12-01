@@ -219,7 +219,7 @@ Tüm belgeler **[open-codereview.ai/docs](https://open-codereview.ai/docs)** adr
   - [Claude Code](../../plugins/open-code-review/README.md#claude-code) — inceleme komutları sağlayan eklenti
   - [Codex](../../plugins/open-code-review/README.md#codex) — çağrılabilir inceleme becerileri sağlayan eklenti
   - [Cursor](../../plugins/open-code-review/README.md#cursor) — taşınabilir inceleme becerileri sağlayan eklenti
-  - [Google Antigravity](../../plugins/open-code-review/README.md#google-antigravity) — OCR için yapılandırılan modelle veya Antigravity oturumundaki modelle kod incelemesi
+  - [Google Antigravity](../../pages/src/content/docs/tr/integrations/agent-skill.md#google-antigravity) — yerel OCR modunu ve görev devri modunu destekleyen kod inceleme eklentisi
   - [Kimi Code](../../plugins/open-code-review/README.md#kimi-code) — inceleme komutları ve becerileri sağlayan eklenti
   - [OpenCode](../../plugins/open-code-review/opencode/README.md) — yerel inceleme araçları ve komutları
   - [QCA Forward](../../plugins/open-code-review/qca/README.md) — QCA modeli ve yayıma hazır şablonla görev devri modu

@@ -56,12 +56,14 @@ Both skills require Git 2.41 or later and the `ocr` CLI.
 
 ```bash
 agy plugin install https://github.com/alibaba/open-code-review
-agy plugin list --json
 ```
 
-Use `/open-code-review` with the model configured in OCR, or `/open-code-review-delegate` with the Antigravity session's model.
+To install from a local checkout, run `bash .antigravity-plugin/install-local.sh` from the OCR repository root (Git Bash on Windows). The script extracts the plugin files from `HEAD` and installs them.
 
-To install from a local commit, run `bash .antigravity-plugin/install-local.sh` from the OCR repository root (Git Bash on Windows). It installs only the plugin files from `HEAD`.
+Run `agy plugin list --json` to check that both skills are installed. Start `agy` in the project you want to review. If the commands are missing in an existing CLI session, run `/skills reload`.
+
+- `/open-code-review` runs the review with the model configured in OCR.
+- `/open-code-review-delegate` uses the Antigravity session's model to review changes and report findings. In [delegation mode](https://open-codereview.ai/docs/delegate), the local `ocr` CLI selects files and supplies the review rules.
 
 ## What the skill does
 
