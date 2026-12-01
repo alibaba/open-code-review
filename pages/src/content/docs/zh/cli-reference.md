@@ -193,6 +193,8 @@ ocr review -c abc123
 
 评审单个提交或提交区间时，Review 和 Analysis 都按目标提交（`--commit` 指定的提交或 `--to` 解析出的提交）根目录下的 `.gitignore` 过滤变更清单，不读取当前工作树的规则。被忽略的文件仍可能被 Analysis 作为上下文读取；要禁止读取，请使用 `--exclude`。
 
+在部分克隆中，Analysis 优先读取本地对象。如果本地缺少所需的 blob，且 Git 的按需获取和传输设置允许，Git 会从配置的 promisor 远端获取该对象。Analysis 读取未变更的文件作为上下文时也遵循这一规则。Analysis 不会提示输入凭据，也不会检出文件或拉取完整历史。无需额外设置 OCR 选项。
+
 启用 `--analysis` 后，在 `ocr viewer` 中用同一个会话 ID 即可打开一份报告，在 **Review** 和 **Analysis** 标签页之间切换。**Analysis** 显示执行状态、分析范围内的变更文件数（不是读取过的文件数）、模型的自评和引用的证据。点击正文中的引用编号可查看对应证据；展开 **Evidence** 可浏览已引用和未引用的取证记录。
 
 展开 **Conversations** 可逐轮查看已记录的 Analysis 请求、模型回复、工具调用及其结果。HTML 导出不包含这份对话记录。分析报告的 Markdown、结果元数据、证据和执行日志保存在 `~/.opencodereview/sessions/<encoded-repo>/<session-id>/analysis/` 下。证据和日志可能包含源码；未完成的分析可能没有最终状态。
