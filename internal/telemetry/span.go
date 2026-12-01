@@ -106,9 +106,14 @@ func RecordToolResult(span trace.Span, toolName string, durationMs int64, err er
 }
 
 // StartLLMSpan creates a span for an LLM request with standard attributes.
+// gen_ai.operation.name follows the OpenTelemetry GenAI semantic conventions,
+// so gateway-side spans for the same request line up under one operation.
 func StartLLMSpan(ctx context.Context, model string) (context.Context, trace.Span) {
 	return StartSpan(ctx, "llm.request",
-		trace.WithAttributes(attribute.String("llm.model", model)))
+		trace.WithAttributes(
+			attribute.String("llm.model", model),
+			attribute.String("gen_ai.operation.name", "chat"),
+		))
 }
 
 // RecordLLMResult sets the outcome of an LLM request on the span.

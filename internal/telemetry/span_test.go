@@ -13,6 +13,8 @@ import (
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/propagation"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	"go.opentelemetry.io/otel/trace"
 )
 
@@ -243,5 +245,42 @@ func TestContextWithTraceParentFromEnv_Malformed(t *testing.T) {
 				t.Errorf("expected no valid SpanContext for malformed TRACEPARENT %q", bad)
 			}
 		})
+	}
+}
+
+func TestStartLLMSpan_SetsGenAIOperationName(t *testing.T) {
+	recorder := tracetest.NewSpanRecorder()
+	tp := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
+	prev := otel.GetTracerProvider()
+	otel.SetTracerProvider(tp)
+	tracerProvider = tp
+	initialized = true
+	shutdownFuncs = []func(context.Context) error{func(context.Context) error { return nil }}
+	t.Cleanup(func() {
+		_ = tp.Shutdown(context.Background())
+		otel.SetTracerProvider(prev)
+		tracerProvider = nil
+		initialized = false
+		shutdownFuncs = nil
+	})
+
+	_, span := StartLLMSpan(context.Background(), "qwen-max")
+	span.End()
+
+	ended := recorder.Ended()
+	if len(ended) != 1 {
+		t.Fatalf("ended spans = %d, want 1", len(ended))
+	}
+	attrs := map[attribute.Key]string{}
+	for _, a := range ended[0].Attributes() {
+		if a.Value.Type() == attribute.STRING {
+			attrs[a.Key] = a.Value.AsString()
+		}
+	}
+	if got := attrs["gen_ai.operation.name"]; got != "chat" {
+		t.Errorf("gen_ai.operation.name = %q, want %q", got, "chat")
+	}
+	if got := attrs["llm.model"]; got != "qwen-max" {
+		t.Errorf("llm.model = %q, want %q", got, "qwen-max")
 	}
 }
