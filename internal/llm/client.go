@@ -33,6 +33,8 @@ import (
 	"github.com/openai/openai-go/v3/responses"
 	"github.com/openai/openai-go/v3/shared"
 	tiktoken "github.com/pkoukk/tiktoken-go"
+
+	"github.com/alibaba/open-code-review/internal/telemetry"
 )
 
 var AppVersion = "dev"
@@ -687,6 +689,9 @@ func (c *OpenAIClient) CompletionsWithCtx(ctx context.Context, req ChatRequest) 
 	}
 
 	var opts []openaiopt.RequestOption
+	for k, v := range telemetry.TraceHeaders(ctx) {
+		opts = append(opts, openaiopt.WithHeader(k, v))
+	}
 	for k, v := range expandSessionKeyInHeaders(c.cfg.ExtraHeaders, sessionKey) {
 		opts = append(opts, openaiopt.WithHeader(k, v))
 	}
@@ -1518,6 +1523,9 @@ func (c *AnthropicClient) CompletionsWithCtx(ctx context.Context, req ChatReques
 	}
 
 	var opts []option.RequestOption
+	for k, v := range telemetry.TraceHeaders(ctx) {
+		opts = append(opts, option.WithHeader(k, v))
+	}
 	for k, v := range expandSessionKeyInHeaders(c.cfg.ExtraHeaders, sessionKey) {
 		opts = append(opts, option.WithHeader(k, v))
 	}

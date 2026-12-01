@@ -245,3 +245,43 @@ func TestContextWithTraceParentFromEnv_Malformed(t *testing.T) {
 		})
 	}
 }
+
+// useW3CPropagator installs the propagator telemetry.Init registers, so
+// Inject and Extract behave as they do in production, and restores the
+// previous one afterwards.
+func useW3CPropagator(t *testing.T) {
+	t.Helper()
+	prev := otel.GetTextMapPropagator()
+	otel.SetTextMapPropagator(propagation.NewCompositeTextMapPropagator(
+		propagation.TraceContext{}, propagation.Baggage{}))
+	t.Cleanup(func() { otel.SetTextMapPropagator(prev) })
+}
+
+func TestTraceHeaders(t *testing.T) {
+	setupEnabledTelemetry(t)
+	useW3CPropagator(t)
+
+	ctx, span := StartSpan(context.Background(), "review.run")
+	defer span.End()
+
+	headers := TraceHeaders(ctx)
+	if headers["traceparent"] == "" {
+		t.Fatalf("expected a traceparent header, got %v", headers)
+	}
+	extracted := propagation.TraceContext{}.Extract(context.Background(), propagation.MapCarrier(headers))
+	sc := trace.SpanContextFromContext(extracted)
+	if got, want := sc.TraceID().String(), span.SpanContext().TraceID().String(); got != want {
+		t.Errorf("traceparent TraceID = %q, want %q", got, want)
+	}
+	if got, want := sc.SpanID().String(), span.SpanContext().SpanID().String(); got != want {
+		t.Errorf("traceparent SpanID = %q, want %q", got, want)
+	}
+}
+
+func TestTraceHeaders_NoSpan(t *testing.T) {
+	useW3CPropagator(t)
+
+	if headers := TraceHeaders(context.Background()); len(headers) != 0 {
+		t.Errorf("expected no headers without a span, got %v", headers)
+	}
+}
