@@ -76,6 +76,19 @@ func TestRunner_New(t *testing.T) {
 	}
 }
 
+func TestLiteralPathspecsAreScopedToOutput(t *testing.T) {
+	repo := initRepo(t)
+	t.Setenv("GIT_GLOB_PATHSPECS", "1")
+	runner := New(1)
+	args := []string{"ls-files", "--", "*.txt"}
+	if result, err := runner.OutputWithLiteralPathspecs(t.Context(), repo, args...); err != nil || len(result) != 0 {
+		t.Fatalf("literal lookup = %q, %v; want no match", result, err)
+	}
+	if result, err := runner.Output(t.Context(), repo, args...); err != nil || string(result) != "hello.txt\n" {
+		t.Fatalf("ordinary lookup = %q, %v; want hello.txt", result, err)
+	}
+}
+
 func TestConfigBoolReadsEffectiveRepositoryConfig(t *testing.T) {
 	repo := initRepo(t)
 	runner := New(1)

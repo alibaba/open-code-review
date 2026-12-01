@@ -240,10 +240,10 @@ func (fr *FileReader) lookupTreeEntry(ctx context.Context, runner *gitcmd.Runner
 	for {
 		name, rest, nested := strings.Cut(path, "/")
 		if name == "" || name == "." || name == ".." {
-			_, err := runner.Output(ctx, fr.RepoDir, "ls-tree", "--full-tree", "--end-of-options", tree, "--", ":(top,literal)..")
+			_, err := runner.Output(ctx, fr.RepoDir, "cat-file", "-e", "--", tree+"^{tree}")
 			return "", err
 		}
-		entries, err := runner.Output(ctx, fr.RepoDir, "--literal-pathspecs", "ls-tree", "-z", "--full-tree", "--end-of-options", tree, "--", name)
+		entries, err := runner.OutputWithLiteralPathspecs(ctx, fr.RepoDir, "ls-tree", "-z", "--full-tree", "--end-of-options", tree, name)
 		if err != nil {
 			return "", err
 		}

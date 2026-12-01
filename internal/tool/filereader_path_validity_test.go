@@ -493,6 +493,37 @@ func TestNearestAncestorResolvesLinkBeforeParent(t *testing.T) {
 	}
 }
 
+func TestReadAtRefLiteralTreeLookup(t *testing.T) {
+	dir := setupTestRepo(t)
+	base := getHeadCommit(t, dir)
+	writeTestFile(t, dir, "--", "sibling\n")
+	comparisonGit(t, dir, "add", "--", "--")
+	comparisonGit(t, dir, "commit", "-m", "Add double-dash sibling")
+	head := getHeadCommit(t, dir)
+
+	for _, tc := range []struct{ name, ref, env string }{
+		{"glob environment", base, "GIT_GLOB_PATHSPECS"},
+		{"double-dash sibling", head, ""},
+		{"case-insensitive environment with sibling", head, "GIT_ICASE_PATHSPECS"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if tc.env != "" {
+				t.Setenv(tc.env, "1")
+			}
+			reader := FileReader{RepoDir: dir, Ref: tc.ref, Mode: ModeCommit}
+			lines, _, err := reader.ReadLines(t.Context(), "pkg", 1, 10)
+			if err != nil || !slices.Contains(lines, "util.go") {
+				t.Fatalf("ReadLines(pkg) = %q, %v; want directory containing util.go", lines, err)
+			}
+			for _, missing := range []string{"missing.go", "p*", "PKG"} {
+				if _, err := reader.Read(t.Context(), missing); !errors.Is(err, ErrPathNotFound) {
+					t.Errorf("Read(%q) = %v; want ErrPathNotFound", missing, err)
+				}
+			}
+		})
+	}
+}
+
 func TestReadPrecomposedTreeName(t *testing.T) {
 	if runtime.GOOS != "darwin" {
 		t.Skip("Git precomposes file names on macOS")

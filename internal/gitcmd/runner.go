@@ -39,11 +39,12 @@ var cancelGracePeriod = 5 * time.Second
 // semaphore. All git command invocations should go through a shared Runner
 // instance so that the total system-wide subprocess count stays bounded.
 type Runner struct {
-	sem             chan struct{}
-	localOnly       bool
-	configArgs      []string
-	configuredRepo  string
-	effectiveConfig bool
+	sem              chan struct{}
+	localOnly        bool
+	configArgs       []string
+	configuredRepo   string
+	effectiveConfig  bool
+	literalPathspecs bool
 }
 
 func (r *Runner) ConfigBool(ctx context.Context, repoDir, key string) (bool, error) {
@@ -150,6 +151,10 @@ func (r *Runner) command(ctx context.Context, repoDir string, args ...string) *e
 			key, _, _ := strings.Cut(entry, "=")
 			return strings.EqualFold(key, "GIT_CONFIG")
 		})
+	}
+	if r.literalPathspecs {
+		cmd.Env = append(cmd.Environ(), "GIT_LITERAL_PATHSPECS=1",
+			"GIT_GLOB_PATHSPECS=0", "GIT_NOGLOB_PATHSPECS=0", "GIT_ICASE_PATHSPECS=0")
 	}
 	return cmd
 }
@@ -407,6 +412,12 @@ func (r *Runner) Output(ctx context.Context, repoDir string, args ...string) ([]
 	// that wants the full diagnostic stream uses RunSplit.
 	out, _, err := r.capture(ctx, repoDir, false, &boundedStderr{}, args...)
 	return out, err
+}
+
+func (r *Runner) OutputWithLiteralPathspecs(ctx context.Context, repoDir string, args ...string) ([]byte, error) {
+	view := *r
+	view.literalPathspecs = true
+	return view.Output(ctx, repoDir, args...)
 }
 
 // RunSplit executes a git command and returns stdout and stderr separately.
