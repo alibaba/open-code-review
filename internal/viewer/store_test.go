@@ -399,7 +399,7 @@ func TestPeekAndLoadSessionLiveness(t *testing.T) {
 	repoDir := t.TempDir()
 
 	t.Run("running", func(t *testing.T) {
-		sh := session.New(repoDir, "main", "test-model", session.SessionOptions{})
+		sh := session.New(repoDir, "main", "test-model", session.SessionOptions{AnalysisEnabled: true})
 		// Release the live writer when this subtest returns, before the parent
 		// TempDir cleanup. Finalize would write session_end and clear Running.
 		// Windows cannot delete a session file that still has an open handle.
@@ -422,6 +422,9 @@ func TestPeekAndLoadSessionLiveness(t *testing.T) {
 		}
 		if vs.Summary.Aborted || !vs.Summary.Running {
 			t.Fatalf("live load flags = aborted:%v running:%v", vs.Summary.Aborted, vs.Summary.Running)
+		}
+		if !s.AnalysisEnabled || !vs.Summary.AnalysisEnabled {
+			t.Fatal("analysis metadata missing before first checkpoint")
 		}
 		runtime.KeepAlive(sh)
 	})

@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"github.com/alibaba/open-code-review/internal/ocrhome"
 )
 
 // ErrSessionNotFound reports that no persisted session matched the id.
@@ -59,7 +61,7 @@ func CheckSessionRepo(repoDir, sessionID string) error {
 			ErrSessionUnverifiable, sessionID,
 		)
 	}
-	if !sameRepoPath(recorded, repoDir) {
+	if !SameRepoPath(recorded, repoDir) {
 		return fmt.Errorf("%w: %s was recorded for %s", ErrSessionOtherRepo, sessionID, recorded)
 	}
 	return nil
@@ -87,11 +89,36 @@ func DeleteSession(repoDir, sessionID string) error {
 	if err != nil {
 		return err
 	}
-	if err := os.Remove(path); err != nil {
+	if err := removeReport(path); err != nil {
 		return fmt.Errorf("delete session %q: %w", sessionID, err)
 	}
 	removeSessionLock(path)
 	return nil
+}
+
+func removeReport(path string) error {
+	if _, err := os.Lstat(path); err != nil {
+		return err
+	}
+	directory := strings.TrimSuffix(path, ".jsonl")
+	info, err := os.Lstat(directory)
+	if err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	if info != nil && info.IsDir() {
+		root, err := os.OpenRoot(filepath.Dir(directory))
+		if err != nil {
+			return err
+		}
+		defer root.Close()
+		if err := root.RemoveAll(filepath.Join(filepath.Base(directory), "analysis")); err != nil {
+			return err
+		}
+		if err := os.Remove(directory); err != nil {
+			return err
+		}
+	}
+	return os.Remove(path)
 }
 
 // recordedRepoDir returns the working directory a session recorded, and whether it had one.
@@ -110,8 +137,17 @@ func recordedRepoDir(path string) (string, bool) {
 	return cwd, true
 }
 
-// sameRepoPath reports whether two repository paths name the same directory.
-func sameRepoPath(a, b string) bool {
+// SameRepoPath reports whether two repository paths name the same directory.
+//
+// A session records whichever spelling the caller used: `C:\repo` arrives from a
+// resolved Windows path, `C:/repo` from a `--repo` flag or Git's forward-slash
+// form, and a trailing separator is its own spelling again. An exact string
+// compare therefore splits one repository across two names, which is what made
+// `session compare` refuse two sessions of the repository it was run in. Clean
+// settles separators and dot segments; `os.SameFile` covers the rest — symlinks,
+// bind mounts, and the case-insensitive filesystems where `A-B` and `a-b` are
+// one directory.
+func SameRepoPath(a, b string) bool {
 	ca, cb := filepath.Clean(a), filepath.Clean(b)
 	if ca == cb {
 		return true
@@ -137,11 +173,11 @@ func FindSessionsByID(sessionID string) ([]Location, error) {
 	if err := ValidateSessionID(sessionID); err != nil {
 		return nil, err
 	}
-	home, err := os.UserHomeDir()
+	home, err := ocrhome.Dir()
 	if err != nil {
-		return nil, fmt.Errorf("resolve home dir: %w", err)
+		return nil, fmt.Errorf("resolve OCR home: %w", err)
 	}
-	root := filepath.Join(home, ".opencodereview", sessionSubDir)
+	root := filepath.Join(home, sessionSubDir)
 	entries, err := os.ReadDir(root)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -185,11 +221,11 @@ func FindSessionsByID(sessionID string) ([]Location, error) {
 
 // sessionsRoot returns the directory that holds every repository's sessions.
 func sessionsRoot() (string, error) {
-	home, err := os.UserHomeDir()
+	home, err := ocrhome.Dir()
 	if err != nil {
-		return "", fmt.Errorf("resolve home dir: %w", err)
+		return "", fmt.Errorf("resolve OCR home: %w", err)
 	}
-	return filepath.Join(home, ".opencodereview", sessionSubDir), nil
+	return filepath.Join(home, sessionSubDir), nil
 }
 
 // DeleteSessionAt removes one session file found by FindSessionsByID.
@@ -198,7 +234,7 @@ func DeleteSessionAt(loc Location) error {
 	if err != nil {
 		return err
 	}
-	if err := os.Remove(path); err != nil {
+	if err := removeReport(path); err != nil {
 		if os.IsNotExist(err) {
 			return fmt.Errorf("%w: %s", ErrSessionNotFound, loc.SessionID)
 		}

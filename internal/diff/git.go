@@ -12,10 +12,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"unicode/utf8"
-
-	"github.com/bmatcuk/doublestar/v4"
 
 	"github.com/alibaba/open-code-review/internal/gitcmd"
 	"github.com/alibaba/open-code-review/internal/model"
@@ -270,7 +269,14 @@ func (p *Provider) GetDiffSet(ctx context.Context) (DiffSet, error) {
 	if err != nil {
 		return DiffSet{}, err
 	}
-	return p.partitionDiffs(diffs), nil
+	var patterns GitignorePatterns
+	if p.mode != ModeWorkspace && len(diffs) > 0 {
+		patterns, err = LoadGitignoreAtRef(ctx, p.repoDir, ref, p.runner)
+		if err != nil {
+			return DiffSet{}, err
+		}
+	}
+	return partitionDiffs(diffs, patterns), nil
 }
 
 // loadGitignorePatterns reads and parses .gitignore patterns from the repo root.
@@ -279,15 +285,7 @@ func (p *Provider) loadGitignorePatterns() []string {
 	if err != nil {
 		return nil
 	}
-	var patterns []string
-	for line := range strings.SplitSeq(string(data), "\n") {
-		line = strings.TrimSpace(line)
-		if line == "" || strings.HasPrefix(line, "#") {
-			continue
-		}
-		patterns = append(patterns, line)
-	}
-	return patterns
+	return parseGitignorePatterns(data)
 }
 
 // isPathExcluded returns true when the given relative file path should be skipped
@@ -300,30 +298,33 @@ func (p *Provider) loadGitignorePatterns() []string {
 // correct under last-match-wins. Treating negations as unmatchable made every
 // file in such a repository look excluded, so a review silently covered nothing.
 func (p *Provider) isPathExcluded(relPath string, gitignorePatterns []string) bool {
-	if isProviderDirExcluded(relPath) {
-		return true
+	return isProviderDirExcluded(relPath) || (GitignorePatterns{lines: gitignorePatterns}).Matches(relPath)
+}
+
+func (patterns GitignorePatterns) Matches(relPath string) bool {
+	return patterns.matches(relPath, false)
+}
+
+func (patterns GitignorePatterns) matches(relPath string, directory bool) bool {
+	if len(patterns.lines) == 0 {
+		return false
 	}
-
-	excluded := false
-	for _, pat := range gitignorePatterns {
-		body, negated := strings.CutPrefix(pat, "!")
-		if body == "" {
-			continue
+	for {
+		for _, pattern := range slices.Backward(patterns.lines) {
+			body, negated := strings.CutPrefix(pattern, "!")
+			if matchGitignoreEntry(relPath, body, directory, patterns.ignoreCase) {
+				if !negated {
+					return true
+				}
+				break
+			}
 		}
-
-		// Directory-only patterns (trailing "/") apply to directories, never to
-		// files. Git uses a negated one such as `!*/` to keep descending into
-		// subdirectories, not to re-admit the files inside them — honouring it
-		// here would readmit everything below the root.
-		if negated && strings.HasSuffix(body, "/") {
-			continue
+		lastSlash := strings.LastIndexByte(relPath, '/')
+		if lastSlash < 0 {
+			return false
 		}
-
-		if matchGitignoreBody(relPath, body) {
-			excluded = !negated
-		}
+		relPath, directory = relPath[:lastSlash], true
 	}
-	return excluded
 }
 
 // isProviderDirExcluded reports whether relPath matches the provider's
@@ -333,108 +334,12 @@ func isProviderDirExcluded(relPath string) bool {
 	return ProviderDirPrefix(relPath) != ""
 }
 
-// matchGitignorePattern checks if relPath matches a single .gitignore pattern.
-//
-// Polarity is not this function's concern: a negated pattern reports false, so
-// callers testing one pattern in isolation still read it as "does this exclude
-// the path". Ordered resolution across a whole pattern list, where negations do
-// carry meaning, lives in isPathExcluded.
-func matchGitignorePattern(relPath, pat string) bool {
-	if strings.HasPrefix(pat, "!") {
-		return false
-	}
-	return matchGitignoreBody(relPath, pat)
-}
-
-// matchGitignoreBody reports whether relPath matches a single pattern body —
-// the pattern with any leading "!" already stripped.
-func matchGitignoreBody(relPath, body string) bool {
-	// Directory-only patterns (trailing /)
-	if pattern, ok := strings.CutSuffix(body, "/"); ok {
-		return matchGitignoreDirectory(relPath, pattern)
-	}
-
-	// A leading "/" anchors the pattern to the repository root rather than
-	// making it a path pattern; "/.golangci.yml" addresses the root file.
-	anchored := false
-	if trimmed, ok := strings.CutPrefix(body, "/"); ok {
-		body, anchored = trimmed, true
-	}
-
-	// "**" is not expressible with filepath.Match, so patterns containing it go
-	// through doublestar, which implements gitignore's globstar semantics.
-	if strings.Contains(body, "**") {
-		matched, err := doublestar.Match(body, relPath)
-		return err == nil && matched
-	}
-
-	// Patterns without / match basename — unless anchored, where the pattern
-	// addresses that name at the root only.
-	if !strings.Contains(body, "/") {
-		target := filepath.Base(relPath)
-		if anchored {
-			target = relPath
-		}
-		matched, _ := filepath.Match(body, target)
-		return matched
-	}
-
-	// Patterns with / match against the full relative path
-	if matched, _ := filepath.Match(body, relPath); matched {
-		return true
-	}
-	// Also try matching against suffix of path, but not for anchored patterns:
-	// "/docs/api.md" names one file, not any path ending that way.
-	//
-	// The leading "/" makes the suffix start on a path component: without it
-	// "src/main.go" also matches "othersrc/main.go", because the tail of
-	// "othersrc" completes the pattern.
-	if !anchored && strings.HasSuffix(relPath, "/"+body) {
-		return true
-	}
-
-	return false
-}
-
-func matchGitignoreDirectory(relPath, pattern string) bool {
-	pattern, anchored := strings.CutPrefix(pattern, "/")
-	if pattern == "" {
-		return false
-	}
-
-	lastSlash := strings.LastIndex(relPath, "/")
-	if lastSlash < 0 {
-		return false
-	}
-
-	components := strings.Split(relPath[:lastSlash], "/")
-	// Slash-containing patterns are relative to the .gitignore location;
-	// slashless patterns match a directory name at any depth.
-	matchFullPath := anchored || strings.Contains(pattern, "/")
-	for i, component := range components {
-		candidate := component
-		if matchFullPath {
-			candidate = strings.Join(components[:i+1], "/")
-		}
-		matched, err := doublestar.Match(pattern, candidate)
-		if err == nil && matched {
-			return true
-		}
-	}
-	return false
-}
-
 // partitionDiffs keeps diffs filtered by built-in directory rules available
 // for reporting while preserving the review input as the Included slice.
 //
 // In workspace mode, ignored untracked files are already filtered out.
 // Applying .gitignore here would incorrectly drop tracked changes.
-func (p *Provider) partitionDiffs(diffs []model.Diff) DiffSet {
-	var patterns []string
-	honorGitignore := p.mode != ModeWorkspace
-	if honorGitignore {
-		patterns = p.loadGitignorePatterns()
-	}
+func partitionDiffs(diffs []model.Diff, patterns GitignorePatterns) DiffSet {
 	result := DiffSet{
 		Included: make([]model.Diff, 0, len(diffs)),
 		Excluded: make([]model.Diff, 0),
@@ -447,7 +352,7 @@ func (p *Provider) partitionDiffs(diffs []model.Diff) DiffSet {
 		if isProviderDirExcluded(path) {
 			result.excludedAt = append(result.excludedAt, len(result.Included)+len(result.Excluded))
 			result.Excluded = append(result.Excluded, d)
-		} else if !honorGitignore || !p.isPathExcluded(path, patterns) {
+		} else if !patterns.Matches(path) {
 			result.Included = append(result.Included, d)
 		}
 	}
@@ -608,7 +513,7 @@ func (p *Provider) commitParents(ctx context.Context, ref string) []string {
 // firstLine returns the first non-empty trimmed line of git output, so a stray
 // trailing newline or an unexpected second line never pollutes a resolved SHA.
 func firstLine(out string) string {
-	for _, line := range strings.Split(out, "\n") {
+	for line := range strings.SplitSeq(out, "\n") {
 		if s := strings.TrimSpace(line); s != "" {
 			return s
 		}
@@ -717,13 +622,12 @@ func (p *Provider) untrackedFilesList(ctx context.Context) ([]string, error) {
 	if out == "" {
 		return nil, nil
 	}
-	patterns := p.loadGitignorePatterns()
 	var files []string
-	for _, name := range strings.Split(strings.TrimRight(out, "\x00"), "\x00") {
+	for name := range strings.SplitSeq(strings.TrimRight(out, "\x00"), "\x00") {
 		if name == "" {
 			continue
 		}
-		if !p.isPathExcluded(name, patterns) {
+		if !isProviderDirExcluded(name) {
 			files = append(files, name)
 		}
 	}

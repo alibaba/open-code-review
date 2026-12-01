@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/alibaba/open-code-review/internal/llm"
+	"github.com/alibaba/open-code-review/internal/ocrhome"
 )
 
 // rawSubDir is the subdirectory of ~/.opencodereview that holds the raw LLM
@@ -47,16 +48,24 @@ type RawFileWriter struct {
 // file. Each run — resumed or not — gets a fresh session ID, so it owns a
 // fresh file.
 func NewRawFileWriter(repoDir, sessionID string) (*RawFileWriter, error) {
-	home, err := os.UserHomeDir()
+	home, err := ocrhome.Dir()
 	if err != nil {
-		return nil, fmt.Errorf("resolve home dir: %w", err)
+		return nil, fmt.Errorf("resolve OCR home: %w", err)
 	}
-	dir := filepath.Join(home, ".opencodereview", rawSubDir, encodeRepoPath(repoDir))
+	dir := filepath.Join(home, rawSubDir, encodeRepoPath(repoDir))
 	path := filepath.Join(dir, sessionID+".jsonl")
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		return nil, fmt.Errorf("create raw dir: %w", err)
 	}
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0600)
+	return openRawWriter(path, sessionID, os.O_APPEND)
+}
+
+func NewAnalysisRawWriter(directory, reportID string) (*RawFileWriter, error) {
+	return openRawWriter(filepath.Join(directory, "raw.jsonl"), reportID, os.O_EXCL)
+}
+
+func openRawWriter(path, sessionID string, flags int) (*RawFileWriter, error) {
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|flags, 0600)
 	if err != nil {
 		return nil, fmt.Errorf("open raw file: %w", err)
 	}

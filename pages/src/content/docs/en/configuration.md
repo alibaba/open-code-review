@@ -4,8 +4,14 @@ sidebar:
   order: 5
 ---
 
-The config file lives at `~/.opencodereview/config.json`. You have three ways
-to edit it:
+The config file defaults to `~/.opencodereview/config.json`. For CLI deployments on a
+persistent volume, set `OCR_HOME` to its absolute mount path (for example, `/data/ocr`).
+Use the same storage root for `ocr config`, `ocr review`, and `ocr viewer` so the viewer
+can read saved sessions. Custom storage is available through the CLI.
+
+Native commands such as `ocr review`, `ocr scan`, and `ocr viewer` support `OCR_HOME` for mounted storage. The GitHub PR helper requires `OCR_HOME` to be unset or empty. For custom storage, run `ocr review` directly.
+
+You have three ways to edit the config:
 
 - **Interactive TUI** — `ocr config provider` / `ocr config model`, with guided menus.
 - **Command line** — `ocr config set <key> <value>`, ideal for scripts and CI.
@@ -189,13 +195,26 @@ Any provider name not in the table above is treated as custom and must
 supply at least `url` and `protocol` (`protocol` is `anthropic`,
 `openai`, `openai-responses`, or `anthropic-bedrock`):
 
+An OpenAI-compatible remote provider that implements Chat Completions uses
+`protocol openai`. Set `url` to its documented API root, commonly ending in
+`/v1`; OCR appends `/chat/completions` when it sends requests. For example, this
+custom alias uses OpenAI's public Chat Completions endpoint:
+
 ```bash
-ocr config set provider                             my-gateway
-ocr config set custom_providers.my-gateway.url      https://gateway.internal.com/v1
-ocr config set custom_providers.my-gateway.protocol openai
-ocr config set custom_providers.my-gateway.model    llama-3-70b
-ocr config set custom_providers.my-gateway.api_key  "$MY_API_KEY"
+ocr config set provider                                      openai-chat-gateway
+ocr config set custom_providers.openai-chat-gateway.url      https://api.openai.com/v1
+ocr config set custom_providers.openai-chat-gateway.protocol openai
+ocr config set custom_providers.openai-chat-gateway.model    gpt-4.1
+ocr config set custom_providers.openai-chat-gateway.api_key  "$OPENAI_API_KEY"
 ```
+
+Use the same fields for any remote OpenAI-compatible service: replace `url`
+with its documented API root and `model` with the exact model catalog ID that it
+accepts. The selected model and endpoint must support native tool calls because
+OCR sends tools through Chat Completions. Custom providers do not infer an
+environment variable for API keys, so set `api_key` explicitly (or configure
+`api_key_cmd`). Selecting a provider with `ocr config set provider <name>` makes
+it the active provider and changes which provider configuration OCR uses.
 
 Use `openai-responses` when a provider or model requires the OpenAI
 Responses API (`/v1/responses`):
@@ -464,13 +483,25 @@ ocr config set custom_providers.my-gateway.extra_headers "x-session-affinity={oc
 
 ## Configuring the review language
 
-`language` determines which language review comments are written in;
-it defaults to English when unset:
+To request Japanese for one review without changing the config file, leave
+`language` unset or empty in that file:
 
 ```bash
-ocr config set language 中文
-ocr config set language English
+OCR_LANGUAGE=Japanese ocr review
 ```
+
+Alternatively, save a language for future reviews:
+
+```bash
+ocr config set language Chinese
+```
+
+A non-empty saved `language` takes precedence over `OCR_LANGUAGE`. If neither
+supplies a language, review comments default to English.
+
+- GitHub Actions: set the Action input `language: Japanese`.
+- GitLab CI, Bitbucket Pipelines, CodeUp CI and GitFlic CI: set the CI variable `OCR_LANGUAGE=Japanese`. The GitLab example also writes it to the config file for compatibility with older CLI versions.
+- Gerrit: the example pins OCR `1.14.0`, which does not read `OCR_LANGUAGE`. Use `ocr config set language Japanese` before the review.
 
 ## See Also
 

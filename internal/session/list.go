@@ -13,35 +13,42 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/alibaba/open-code-review/internal/ocrhome"
 )
+
+type AnalysisOptions struct {
+	Enabled bool `json:"enabled"`
+}
 
 // Summary is a compact digest of one persisted session, suitable for
 // listing recent runs.
 type Summary struct {
-	SessionID      string        `json:"session_id"`
-	FilePath       string        `json:"file_path"`
-	RepoDir        string        `json:"repo_dir"`
-	GitBranch      string        `json:"git_branch,omitempty"`
-	Model          string        `json:"model,omitempty"`
-	ReviewMode     string        `json:"review_mode,omitempty"`
-	DiffFrom       string        `json:"diff_from,omitempty"`
-	DiffTo         string        `json:"diff_to,omitempty"`
-	DiffCommit     string        `json:"diff_commit,omitempty"`
-	ResumedFrom    string        `json:"resumed_from,omitempty"`
-	StartTime      time.Time     `json:"start_time"`
-	EndTime        time.Time     `json:"end_time,omitempty"`
-	Duration       time.Duration `json:"duration_ns,omitempty"`
-	SelectedFiles  int           `json:"selected_files"`
-	CompletedFiles int           `json:"completed_files"`
-	FailedFiles    int           `json:"failed_files"`
-	ReusedFiles    int           `json:"reused_files"`
-	WaivedFiles    int           `json:"waived_files"`
-	TotalComments  int           `json:"total_comments"`
-	LLMFailures    int64         `json:"llm_failures"`
-	Aborted        bool          `json:"aborted"`
-	Running        bool          `json:"running"`
-	Legacy         bool          `json:"legacy"`
-	RunManifest    *RunManifest  `json:"run_manifest,omitempty"`
+	Analysis       *AnalysisOptions `json:"analysis,omitempty"`
+	SessionID      string           `json:"session_id"`
+	FilePath       string           `json:"file_path"`
+	RepoDir        string           `json:"repo_dir"`
+	GitBranch      string           `json:"git_branch,omitempty"`
+	Model          string           `json:"model,omitempty"`
+	ReviewMode     string           `json:"review_mode,omitempty"`
+	DiffFrom       string           `json:"diff_from,omitempty"`
+	DiffTo         string           `json:"diff_to,omitempty"`
+	DiffCommit     string           `json:"diff_commit,omitempty"`
+	ResumedFrom    string           `json:"resumed_from,omitempty"`
+	StartTime      time.Time        `json:"start_time"`
+	EndTime        time.Time        `json:"end_time,omitempty"`
+	Duration       time.Duration    `json:"duration_ns,omitempty"`
+	SelectedFiles  int              `json:"selected_files"`
+	CompletedFiles int              `json:"completed_files"`
+	FailedFiles    int              `json:"failed_files"`
+	ReusedFiles    int              `json:"reused_files"`
+	WaivedFiles    int              `json:"waived_files"`
+	TotalComments  int              `json:"total_comments"`
+	LLMFailures    int64            `json:"llm_failures"`
+	Aborted        bool             `json:"aborted"`
+	Running        bool             `json:"running"`
+	Legacy         bool             `json:"legacy"`
+	RunManifest    *RunManifest     `json:"run_manifest,omitempty"`
 
 	// ResumeLineage is present only for a run that resumed another, and records
 	// which run it continued and across which provider and model.
@@ -63,45 +70,46 @@ type ItemDetail struct {
 
 // summaryRecord is a superset of resumeRecord that also carries session_end fields.
 type summaryRecord struct {
-	Type            string          `json:"type"`
-	SessionID       string          `json:"sessionId"`
-	Timestamp       string          `json:"timestamp"`
-	Cwd             string          `json:"cwd"`
-	GitBranch       string          `json:"gitBranch"`
-	Model           string          `json:"model"`
-	ReviewMode      string          `json:"reviewMode"`
-	DiffFrom        string          `json:"diffFrom"`
-	DiffTo          string          `json:"diffTo"`
-	DiffCommit      string          `json:"diffCommit"`
-	ResumedFrom     string          `json:"resumedFrom"`
-	FilePath        string          `json:"filePath"`
-	OldPath         string          `json:"oldPath"`
-	NewPath         string          `json:"newPath"`
-	Fingerprint     string          `json:"fingerprint"`
-	SourceSessionID string          `json:"sourceSessionId"`
-	Error           string          `json:"error"`
-	Comments        json.RawMessage `json:"comments"`
-	FilesReviewed   []string        `json:"files_reviewed"`
-	DurationSeconds float64         `json:"duration_seconds"`
-	LLMFailures     int64           `json:"llm_failures"`
-	RunManifest     *RunManifest    `json:"run_manifest"`
-	SchemaVersion   string          `json:"schema_version"`
-	RunID           string          `json:"run_id"`
-	ParentRunID     string          `json:"parent_run_id"`
-	SourceProvider  string          `json:"source_provider"`
-	SourceModel     string          `json:"source_model"`
-	TargetProvider  string          `json:"target_provider"`
-	TargetModel     string          `json:"target_model"`
+	Analysis        *AnalysisOptions `json:"analysis"`
+	Type            string           `json:"type"`
+	SessionID       string           `json:"sessionId"`
+	Timestamp       string           `json:"timestamp"`
+	Cwd             string           `json:"cwd"`
+	GitBranch       string           `json:"gitBranch"`
+	Model           string           `json:"model"`
+	ReviewMode      string           `json:"reviewMode"`
+	DiffFrom        string           `json:"diffFrom"`
+	DiffTo          string           `json:"diffTo"`
+	DiffCommit      string           `json:"diffCommit"`
+	ResumedFrom     string           `json:"resumedFrom"`
+	FilePath        string           `json:"filePath"`
+	OldPath         string           `json:"oldPath"`
+	NewPath         string           `json:"newPath"`
+	Fingerprint     string           `json:"fingerprint"`
+	SourceSessionID string           `json:"sourceSessionId"`
+	Error           string           `json:"error"`
+	Comments        json.RawMessage  `json:"comments"`
+	FilesReviewed   []string         `json:"files_reviewed"`
+	DurationSeconds float64          `json:"duration_seconds"`
+	LLMFailures     int64            `json:"llm_failures"`
+	RunManifest     *RunManifest     `json:"run_manifest"`
+	SchemaVersion   string           `json:"schema_version"`
+	RunID           string           `json:"run_id"`
+	ParentRunID     string           `json:"parent_run_id"`
+	SourceProvider  string           `json:"source_provider"`
+	SourceModel     string           `json:"source_model"`
+	TargetProvider  string           `json:"target_provider"`
+	TargetModel     string           `json:"target_model"`
 }
 
 // SessionsDir returns the on-disk directory that holds JSONL session files
 // for a given repository. It does not create the directory.
 func SessionsDir(repoDir string) (string, error) {
-	home, err := os.UserHomeDir()
+	home, err := ocrhome.Dir()
 	if err != nil {
-		return "", fmt.Errorf("resolve home dir: %w", err)
+		return "", fmt.Errorf("resolve OCR home: %w", err)
 	}
-	return filepath.Join(home, ".opencodereview", sessionSubDir, encodeRepoPath(repoDir)), nil
+	return filepath.Join(home, sessionSubDir, encodeRepoPath(repoDir)), nil
 }
 
 // ListSessions enumerates all persisted sessions for the given repository
@@ -248,6 +256,7 @@ func applyRecordToSummary(s *Summary, rec summaryRecord) {
 	ts := parseRecordTime(rec.Timestamp)
 	switch rec.Type {
 	case "session_start":
+		s.Analysis = rec.Analysis
 		if rec.SessionID != "" {
 			s.SessionID = rec.SessionID
 		}
