@@ -63,35 +63,39 @@ type Provider struct {
 	workspaceBase *InputResolution
 }
 
-// DiffSet separates the diffs a review may process from files excluded by the
-// provider's built-in directory rules. The latter remain unavailable to a
-// review, but callers such as Preview can account for them.
+// DiffSet separates the diffs a review may process from files the provider
+// resolved away before any review rule ran — its built-in directory rules and
+// the repository's .gitignore. The latter remain unavailable to a review, but
+// callers such as Preview can account for them.
 //
 // excludedAt[i] is Excluded[i]'s index in the changeset order of Included and
 // Excluded combined, so ForEachInOrder can walk the two slices as Git listed
-// them rather than every provider exclusion first.
+// them rather than every provider exclusion first. excludedReason[i] is why
+// Excluded[i] is there, which the two kinds of exclusion need to be told apart
+// in a report.
 type DiffSet struct {
-	Included   []model.Diff
-	Excluded   []model.Diff
-	excludedAt []int
+	Included       []model.Diff
+	Excluded       []model.Diff
+	excludedAt     []int
+	excludedReason []model.ExcludeReason
 }
 
 // ForEachInOrder visits Included and Excluded in the original changeset order.
-// providerExcluded is true for built-in directory exclusions. Files dropped by
-// .gitignore are not visited.
-func (s DiffSet) ForEachInOrder(visit func(d model.Diff, providerExcluded bool)) {
+// providerReason is ExcludeNone for a diff the review may process, and
+// otherwise says which provider-level rule removed it.
+func (s DiffSet) ForEachInOrder(visit func(d model.Diff, providerReason model.ExcludeReason)) {
 	next := 0
 	for i, d := range s.Excluded {
 		// excludedAt[i] is the mixed-stream index, so the number of included
 		// files that precede this exclusion is excludedAt[i]-i.
 		upTo := s.excludedAt[i] - i
 		for ; next < upTo; next++ {
-			visit(s.Included[next], false)
+			visit(s.Included[next], model.ExcludeNone)
 		}
-		visit(d, true)
+		visit(d, s.excludedReason[i])
 	}
 	for ; next < len(s.Included); next++ {
-		visit(s.Included[next], false)
+		visit(s.Included[next], model.ExcludeNone)
 	}
 }
 
@@ -334,25 +338,37 @@ func isProviderDirExcluded(relPath string) bool {
 	return ProviderDirPrefix(relPath) != ""
 }
 
-// partitionDiffs keeps diffs filtered by built-in directory rules available
-// for reporting while preserving the review input as the Included slice.
+// partitionDiffs keeps provider exclusions available for reporting.
 //
-// In workspace mode, ignored untracked files are already filtered out.
-// Applying .gitignore here would incorrectly drop tracked changes.
+// Both kinds of exclusion go to Excluded. A path that went to neither slice
+// would be absent from the preview's counts, so a changeset that .gitignore
+// covers entirely would look the same as a commit that changed nothing.
+//
+// Whether .gitignore applies at all is the caller's decision: in workspace mode
+// it passes no patterns, because ignored untracked files are already filtered
+// out there and matching here would drop tracked changes. This only changes
+// where a path goes once that decision has said it is ignored.
 func partitionDiffs(diffs []model.Diff, patterns GitignorePatterns) DiffSet {
 	result := DiffSet{
 		Included: make([]model.Diff, 0, len(diffs)),
 		Excluded: make([]model.Diff, 0),
+	}
+	exclude := func(d model.Diff, reason model.ExcludeReason) {
+		result.excludedAt = append(result.excludedAt, len(result.Included)+len(result.Excluded))
+		result.excludedReason = append(result.excludedReason, reason)
+		result.Excluded = append(result.Excluded, d)
 	}
 	for _, d := range diffs {
 		path := d.NewPath
 		if path == "/dev/null" {
 			path = d.OldPath
 		}
-		if isProviderDirExcluded(path) {
-			result.excludedAt = append(result.excludedAt, len(result.Included)+len(result.Excluded))
-			result.Excluded = append(result.Excluded, d)
-		} else if !patterns.Matches(path) {
+		switch {
+		case isProviderDirExcluded(path):
+			exclude(d, model.ExcludeProviderDirectory)
+		case patterns.Matches(path):
+			exclude(d, model.ExcludeGitignore)
+		default:
 			result.Included = append(result.Included, d)
 		}
 	}
