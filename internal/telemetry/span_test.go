@@ -182,10 +182,7 @@ const wantExtractedTraceID = "0af7651916cd43dd8448eb211c80319c"
 
 func TestContextWithTraceParentFromEnv_Extracts(t *testing.T) {
 	setupEnabledTelemetry(t)
-	// Init registers TraceContext+Baggage at the global propagator; mirror
-	// that here so Extract works without going through the full Init path.
-	otel.SetTextMapPropagator(propagation.NewCompositeTextMapPropagator(
-		propagation.TraceContext{}, propagation.Baggage{}))
+	useW3CPropagator(t)
 
 	t.Setenv("TRACEPARENT", validTraceParent)
 	ctx := ContextWithTraceParentFromEnv(context.Background())
@@ -218,8 +215,7 @@ func TestContextWithTraceParentFromEnv_AbsentOrDisabled(t *testing.T) {
 
 	// Telemetry enabled but TRACEPARENT unset: ctx unchanged (no upstream parent).
 	setupEnabledTelemetry(t)
-	otel.SetTextMapPropagator(propagation.NewCompositeTextMapPropagator(
-		propagation.TraceContext{}, propagation.Baggage{}))
+	useW3CPropagator(t)
 	t.Setenv("TRACEPARENT", "")
 	ctx = ContextWithTraceParentFromEnv(context.Background())
 	if sc := trace.SpanContextFromContext(ctx); sc.IsValid() {
@@ -229,8 +225,7 @@ func TestContextWithTraceParentFromEnv_AbsentOrDisabled(t *testing.T) {
 
 func TestContextWithTraceParentFromEnv_Malformed(t *testing.T) {
 	setupEnabledTelemetry(t)
-	otel.SetTextMapPropagator(propagation.NewCompositeTextMapPropagator(
-		propagation.TraceContext{}, propagation.Baggage{}))
+	useW3CPropagator(t)
 
 	for _, bad := range []string{
 		"not-a-traceparent",
