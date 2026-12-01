@@ -195,6 +195,8 @@ ocr review -c abc123
 
 **Conversations** を開くと、記録された Analysis の各リクエストについて、モデルの応答、ツール呼び出しとその結果を確認できます。この対話記録は HTML エクスポートには含まれません。レポートの Markdown、結果のメタデータ、根拠、実行ログは `~/.opencodereview/sessions/<encoded-repo>/<session-id>/analysis/` に保存されます。根拠やログにはソースコードが含まれることがあります。分析が完了していない場合、最終状態が記録されていないことがあります。
 
+`OCR_RAW_LOGGING=1` を設定すると、Review と Analysis の HTTP リクエストは、試行ごとに OCR の保存ディレクトリ内の同じ[生ログ](../telemetry/) `raw/<encoded-repo>/<session-id>.jsonl` に記録されます。このファイルは Analysis の実行ログとは別です。
+
 ### 中断したレビューの再開
 
 すべての `ocr review` 実行は、`~/.opencodereview/sessions/` 配下にローカル
