@@ -101,6 +101,8 @@ plugin loading and management details.
 
 ## Google Antigravity
 
+[简体中文安装说明](../../pages/src/content/docs/zh/integrations/agent-skill.md#google-antigravity)
+
 Install the plugin from the repository with the Antigravity CLI:
 
 ```bash
