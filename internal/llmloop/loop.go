@@ -389,11 +389,11 @@ func (r *Runner) runMainTask(ctx context.Context, messages []llm.Message, taskKe
 			if content != "" || native.Payload != nil || reasoning != "" {
 				next = append(next, llm.NewToolCallMessage(content, nil, native, reasoning))
 			}
-			next = append(next, llm.NewTextMessage("user", r.task.EmptyResponseMessage))
 			if nextStop := r.appendMessages(ctx, next, &messages, taskKey, st); nextStop != StopNone {
 				stop = nextStop
 				break
 			}
+			messages = append(messages, llm.NewTextMessage("user", r.task.EmptyResponseMessage))
 			continue
 		}
 

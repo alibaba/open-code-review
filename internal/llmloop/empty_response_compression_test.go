@@ -44,6 +44,11 @@ func TestTaskEmptyResponseContextBudget(t *testing.T) {
 					if !strings.Contains(request.Messages[0].ExtractText(), "Observation remains unverified.") {
 						t.Fatal("compression lost the assistant response")
 					}
+					for _, message := range request.Messages {
+						if strings.Contains(message.ExtractText(), task.EmptyResponseMessage) {
+							t.Error("compression consumed the retry guidance")
+						}
+					}
 					if scenario.compressionErr != nil {
 						return nil, scenario.compressionErr
 					}
@@ -60,6 +65,10 @@ func TestTaskEmptyResponseContextBudget(t *testing.T) {
 				}
 				if !strings.Contains(request.Messages[1].ExtractText(), "<test_summary>Evidence remains unverified.</test_summary>") {
 					t.Error("retry did not retain the compression summary")
+				}
+				last := request.Messages[len(request.Messages)-1]
+				if last.Role != "user" || last.ExtractText() != task.EmptyResponseMessage {
+					t.Error("compressed retry lost its exact guidance")
 				}
 				return testTaskResponse("submit_test_result", `{"value":42}`), nil
 			})
