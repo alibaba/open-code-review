@@ -14,7 +14,7 @@ the data is enough to answer "what did the agent spend time on?",
 Telemetry is **off by default**. Once enabled, OCR exports:
 
 - **Spans** — three pipeline-level spans (`review.run`, `diff.parse`,
-  `subtask.execute.group.<group-key>`), LLM request spans (`llm.request`),
+  `subtask.execute.group`), LLM request spans (`llm.request`),
   tool execution spans (`tool.execute.<tool-name>`), and short-lived
   `event.*` spans at decision points.
 - **Metrics** — aggregated counts and histograms for review duration,
@@ -113,7 +113,7 @@ review.run
 ├── diff.parse
 ├── event.review.started                   (decision-point event)
 ├── event.grouping.skipped                 (when the change set is below the grouping thresholds)
-├── subtask.execute.group.<group-key1>
+├── subtask.execute.group                  (group.label = <group-key1>)
 │   ├── event.plan.skipped                 (when changes are below both thresholds)
 │   ├── event.plan.failed                  (when plan phase errored)
 │   ├── event.token.threshold.exceeded     (when prompt > 80% of max_tokens)
@@ -121,14 +121,15 @@ review.run
 │   │   ├── llm.request
 │   │   └── tool.execute.<tool-name>
 │   └── event.subtask.error                (when the subtask errored)
-├── subtask.execute.group.<group-key2>
+├── subtask.execute.group                  (group.label = <group-key2>)
 └── …
 ```
 
-One `subtask.execute.group.*` span is emitted per reviewed **group**, not
-per file — files are bundled semantically before review. The group key is
-the group's file paths, sorted and comma-joined (a single path when the
-group holds one file).
+One `subtask.execute.group` span is emitted per reviewed **group**, not
+per file — files are bundled semantically before review. The span name is
+fixed, so a collector groups every group by name; the group key rides the
+`group.label` attribute — the group's file paths, sorted and comma-joined
+(a single path when the group holds one file).
 
 The main review loop records LLM requests and tool executions as
 `llm.request` and `tool.execute.<tool-name>` spans, respectively. Their
@@ -142,7 +143,7 @@ Each span carries useful attributes:
 |---|---|
 | `review.run` | `error` (set when the run failed) |
 | `diff.parse` | `files.changed`, `lines.inserted`, `lines.deleted` |
-| `subtask.execute.group.<group-key>` | `group.label`, `group.file_count`, `lines.changed`, `lines.changed.max_file` |
+| `subtask.execute.group` | `group.label`, `group.file_count`, `lines.changed`, `lines.changed.max_file` |
 | `main.loop` | `group.label`, `round` |
 | `llm.request` | `llm.model`, `llm.duration_ms`, `llm.total_tokens`, `llm.status` |
 | `tool.execute.<tool-name>` | `tool.name`, `tool.duration_ms`, `tool.status` |
@@ -309,7 +310,7 @@ sampling is the responsibility of your collector. For a typical review
 run that's:
 
 - 1 `review.run` span + 1 `diff.parse` span + 1
-  `subtask.execute.group.<group-key>` span per reviewed group (plus its
+  `subtask.execute.group` span per reviewed group (plus its
   `plan.execute` / `main.loop` / `review_filter.execute` children) + 1
   short-lived `event.*` span per decision-point event, plus
   `llm.request` and `tool.execute.<tool-name>` spans.
