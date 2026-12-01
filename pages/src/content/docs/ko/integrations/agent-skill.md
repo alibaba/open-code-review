@@ -47,6 +47,21 @@ cp -R /path/to/open-code-review/skills/open-code-review ~/.claude/skills/
 
 이렇게 하면 그 머신의 모든 프로젝트에서 스킬을 쓸 수 있습니다.
 
+### Google Antigravity
+
+두 스킬 모두 Git 2.41 이상과 `ocr` CLI가 필요합니다.
+
+```bash
+agy plugin install https://github.com/alibaba/open-code-review
+```
+
+로컬 저장소에서 설치하려면 OCR 저장소 루트에서 `bash .antigravity-plugin/install-local.sh`를 실행하세요(Windows에서는 Git Bash 사용). 스크립트는 `HEAD`에서 플러그인 파일을 추출해 설치합니다.
+
+`agy plugin list --json`으로 두 스킬이 모두 설치되었는지 확인한 뒤, 리뷰할 프로젝트 디렉터리에서 `agy`를 실행하세요. 이미 열려 있는 CLI 세션에 리뷰 명령이 보이지 않으면 `/skills reload`를 실행하세요.
+
+- `/open-code-review`는 OCR에 설정한 모델로 코드를 리뷰합니다.
+- `/open-code-review-delegate`는 현재 Antigravity 세션의 모델로 변경 사항을 리뷰하고 결과를 보고합니다. [위임 모드](https://open-codereview.ai/docs/delegate)에서는 로컬 `ocr` CLI가 대상 파일을 선택하고 리뷰 규칙을 제공합니다.
+
 ## 스킬이 하는 일 {#what-the-skill-does}
 
 SKILL.md는 프롬프트입니다. 호출한 Agent가 이 파일을 읽고 각 단계를 직접 실행합니다.
