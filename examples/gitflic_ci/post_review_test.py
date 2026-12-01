@@ -223,6 +223,57 @@ class PublishTest(unittest.TestCase):
         self.assertEqual(len(rec.calls), 1)
         self.assertIn("Looks good to me", rec.calls[0]["message"])
 
+    def test_failed_review_without_comments_has_no_check_mark(self):
+        rec = Recorder()
+        pr.publish({"status": "failed", "message": "Looks good to me."}, {}, rec)
+
+        self.assertEqual(len(rec.calls), 1)
+        self.assertNotIn("✅", rec.calls[0]["message"])
+        self.assertIn("Failed review", rec.calls[0]["message"])
+        self.assertNotIn("Looks good to me", rec.calls[0]["message"])
+
+    def test_partial_review_without_comments_has_no_check_mark(self):
+        rec = Recorder()
+        pr.publish({"status": "partial", "message": "2 files not reviewed"}, {}, rec)
+
+        self.assertEqual(len(rec.calls), 1)
+        self.assertNotIn("✅", rec.calls[0]["message"])
+        self.assertIn("Partial review", rec.calls[0]["message"])
+        self.assertIn("2 files not reviewed", rec.calls[0]["message"])
+
+    def test_partial_review_without_message_has_no_check_mark(self):
+        rec = Recorder()
+        pr.publish({"status": "partial"}, {}, rec)
+
+        self.assertEqual(len(rec.calls), 1)
+        self.assertNotIn("✅", rec.calls[0]["message"])
+        self.assertNotIn("Looks good to me", rec.calls[0]["message"])
+        self.assertIn("Partial review", rec.calls[0]["message"])
+
+    def test_failed_review_drops_complete_message(self):
+        rec = Recorder()
+        pr.publish(
+            {"status": "failed",
+             "message": "Review complete: 0 finding(s) across 3 selected item(s)."},
+            {}, rec)
+
+        self.assertEqual(len(rec.calls), 1)
+        self.assertNotIn("Review complete", rec.calls[0]["message"])
+
+    def test_failed_review_keeps_text_after_all_clear_phrase(self):
+        rec = Recorder()
+        pr.publish({"status": "failed", "message": "Looks good to me. provider down"}, {}, rec)
+
+        self.assertEqual(len(rec.calls), 1)
+        self.assertIn("provider down", rec.calls[0]["message"])
+
+    def test_partial_review_keeps_all_clear_message(self):
+        rec = Recorder()
+        pr.publish({"status": "partial", "message": "Looks good to me."}, {}, rec)
+
+        self.assertEqual(len(rec.calls), 1)
+        self.assertIn("Looks good to me", rec.calls[0]["message"])
+
     def test_new_file_anchors_to_new_path(self):
         result = {
             "comments": [{
