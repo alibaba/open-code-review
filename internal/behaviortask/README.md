@@ -103,9 +103,13 @@ provider error or artifact persistence failure.
 - `report.md`: the accepted Markdown exactly as submitted, without generated headings.
 - `observations.jsonl`: append-only, run-local evidence. Persistence failures stop
   the task rather than accepting evidence that cannot be recovered.
-- `trace.jsonl` captures model calls, compression, and tool results. With
-  `OCR_RAW_LOGGING=1`, `raw.jsonl` also captures raw Analysis HTTP attempts.
+- `trace.jsonl` captures model calls, compression, and tool results.
   Background work is joined before session and result finalization.
+
+With `OCR_RAW_LOGGING=1`, Analysis writes HTTP attempts to the same
+`raw/<encoded-repo>/<session-id>.jsonl` file as Review, under the OCR storage
+directory. Analysis main requests use `analysis_task`, including retries and
+the final submission round. Compression keeps `memory_compression_task`.
 
 Run unit tests through `make test PACKAGES='./internal/behaviortask'`.
 Set `OCR_BEHAVIOR_REPLAY` to a verified handoff replay directory to additionally

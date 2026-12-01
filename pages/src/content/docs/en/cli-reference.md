@@ -222,6 +222,10 @@ Its Markdown, result metadata, evidence, and execution trace live under
 `~/.opencodereview/sessions/<encoded-repo>/<session-id>/analysis/`. Evidence and
 logs can contain source text. An unfinished run may have no final status.
 
+With `OCR_RAW_LOGGING=1`, Review and Analysis HTTP attempts share one
+[raw capture](../telemetry/) at `raw/<encoded-repo>/<session-id>.jsonl` under
+the OCR storage directory, separate from the Analysis execution trace.
+
 ### Resuming interrupted reviews
 
 Every `ocr review` run persists a local session log under
