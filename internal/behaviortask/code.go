@@ -26,6 +26,7 @@ import (
 
 var revisionPattern = regexp.MustCompile(`^(?:[0-9a-f]{40}|[0-9a-f]{64})$`)
 var numberedLine = regexp.MustCompile(`^(\d+)\|`)
+var snippetLine = regexp.MustCompile(`^\d+\|\[\d+:\d+\) `)
 
 type codeTools struct {
 	runner     *gitcmd.Runner
@@ -219,6 +220,19 @@ func (code *codeTools) execute(ctx context.Context, name string, args map[string
 	}
 	if observation.Truncated {
 		observation.Continuation = "Narrow the line range or file_patterns and read again."
+	}
+	if name == "code_search" && strings.HasSuffix(content, "\n"+tool.SearchSnippetHint+"\n") {
+		if observation.Truncated {
+			observation.Continuation = "Narrow file_patterns for more results. "
+		}
+		observation.Truncated = true
+		observation.Continuation += "Use file_read with start_byte to expand a snippet."
+	}
+	if _, paged := args["start_byte"]; name == "file_read" && paged && observation.Truncated {
+		observation.Continuation = "Use a smaller start_byte for earlier content on this line."
+		if strings.Contains(content, "\nNEXT_START_BYTE: ") {
+			observation.Continuation = "Use NEXT_START_BYTE for a later page."
+		}
 	}
 	if name == "file_read" || name == "code_search" {
 		filePath, _ := args["file_path"].(string)

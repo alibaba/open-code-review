@@ -653,3 +653,40 @@ func TestExecute_LineCapIsUtf8Safe(t *testing.T) {
 		t.Error("cut line is not valid UTF-8: a multibyte rune was split")
 	}
 }
+
+func TestFileReadPagesKeepAllBytesAcrossUTF8Boundary(t *testing.T) {
+	dir := t.TempDir()
+	line := strings.Repeat("a", fileReadMaxLineBytes-1) + "\u754c" + "tail"
+	writeTestFile(t, dir, "long.txt", line+"\n")
+	read := NewFileRead(&FileReader{RepoDir: dir, Mode: ModeWorkspace})
+	for _, page := range []struct{ start, end int }{{0, fileReadMaxLineBytes - 1}, {fileReadMaxLineBytes - 1, len(line)}} {
+		out, err := read.Execute(t.Context(), map[string]any{"file_path": "long.txt", "start_line": 1.0, "start_byte": float64(page.start)})
+		if err != nil || !strings.Contains(out, fmt.Sprintf("BYTE_RANGE: [%d:%d) of %d\n1|%s\n", page.start, page.end, len(line), line[page.start:page.end])) {
+			t.Fatalf("invalid page: %q, %v", out, err)
+		}
+		if strings.Contains(out, "NEXT_START_BYTE:") != (page.end < len(line)) || (page.end < len(line) && !strings.Contains(out, fmt.Sprintf("NEXT_START_BYTE: %d\n", page.end))) {
+			t.Fatalf("invalid continuation: %q", out)
+		}
+	}
+}
+
+func TestFileReadRejectsInvalidBytePages(t *testing.T) {
+	dir := t.TempDir()
+	writeTestFile(t, dir, "a.txt", "\u754c\n")
+	read := NewFileRead(&FileReader{RepoDir: dir, Mode: ModeWorkspace})
+	for _, args := range []map[string]any{
+		{"start_byte": 0.0},
+		{"start_byte": -1.0, "start_line": 1.0},
+		{"start_byte": 0.5, "start_line": 1.0},
+		{"start_byte": "0", "start_line": 1.0},
+		{"start_byte": 1.0, "start_line": 1.0},
+		{"start_byte": 4.0, "start_line": 1.0},
+		{"start_byte": 0.0, "start_line": 1.0, "end_line": 2.0},
+		{"start_byte": 0.0, "start_line": 3.0},
+	} {
+		args["file_path"] = "a.txt"
+		if _, err := read.Execute(t.Context(), args); err == nil {
+			t.Fatalf("accepted invalid page: %v", args)
+		}
+	}
+}

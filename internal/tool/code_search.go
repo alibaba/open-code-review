@@ -13,6 +13,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 )
 
 const (
@@ -93,7 +95,7 @@ func (p *CodeSearchProvider) buildGrepArgs(searchText string, caseSensitive bool
 		cmdArgs = append(cmdArgs, "-F")
 	}
 
-	cmdArgs = append(cmdArgs, "-n", "--no-color")
+	cmdArgs = append(cmdArgs, "-n", "--no-column", "--no-color")
 	// git grep limits matches per file. Fetch one extra to distinguish an exact
 	// limit from truncated results, then enforce the global limit below.
 	cmdArgs = append(cmdArgs, "--max-count", fmt.Sprintf("%d", gitGrepMaxCount+1))
@@ -253,13 +255,27 @@ func (p *CodeSearchProvider) gitGrep(ctx context.Context, searchText string, cas
 		sb.WriteString(fmt.Sprintf("Note: Showing the first %d matches across %d matching files. Some files are partially shown or omitted entirely. Narrow file_patterns to see the rest.\n", gitGrepMaxCount, len(matchedFiles)))
 	}
 
+	showedSnippet := false
 	for _, path := range fileOrder {
 		matches := fileMatches[path]
 		sb.WriteString(fmt.Sprintf("File: %s\nMatch lines: %d\n", path, len(matches)))
 		for _, m := range matches {
-			sb.WriteString(fmt.Sprintf("%d|%s\n", m.lineNum, m.content))
+			content := m.content
+			if !usePerlRegexp {
+				// FileReader removes the trailing CR before measuring a line.
+				source := strings.TrimSuffix(content, "\r")
+				if snippet := literalSearchSnippet(source, searchText, caseSensitive); len(snippet) < len(source) {
+					content = snippet
+					showedSnippet = true
+				}
+			}
+			sb.WriteString(fmt.Sprintf("%d|%s\n", m.lineNum, content))
 		}
 		sb.WriteString("\n")
+	}
+
+	if showedSnippet {
+		fmt.Fprintln(&sb, SearchSnippetHint)
 	}
 
 	if err != nil && errStr != "" {
@@ -267,6 +283,70 @@ func (p *CodeSearchProvider) gitGrep(ctx context.Context, searchText string, cas
 	}
 
 	return sb.String(), nil
+}
+
+// SearchSnippetHint also identifies partial lines when scoped search rebuilds the result.
+const SearchSnippetHint = "Long lines show byte ranges [start:end), zero-based. To expand, use file_read on the same file, line and side with start_byte."
+
+func literalSearchSnippet(line, query string, caseSensitive bool) string {
+	const contextChars = 120
+	if len(line) < 512 || query == "" || len(query) > contextChars || strings.Contains(query, "\n") || !utf8.ValidString(query) || !utf8.ValidString(line) {
+		return line
+	}
+	text, needle := line, query
+	if !caseSensitive {
+		// Git's non-ASCII case folding depends on the locale. Keep the full
+		// line when folding could change a match or its byte offsets.
+		hasCase := func(r rune) bool {
+			return r >= utf8.RuneSelf && (unicode.IsUpper(r) || unicode.IsLower(r) || unicode.IsTitle(r) || unicode.SimpleFold(r) != r)
+		}
+		if strings.IndexFunc(line, hasCase) >= 0 || strings.IndexFunc(query, hasCase) >= 0 {
+			return line
+		}
+		text, needle = strings.ToLower(line), strings.ToLower(query)
+	}
+
+	var out strings.Builder
+	writeWindow := func(first, last int) {
+		for i := 0; i < contextChars && first > 0; i++ {
+			_, size := utf8.DecodeLastRuneInString(line[:first])
+			first -= size
+		}
+		for i := 0; i < contextChars && last < len(line); i++ {
+			_, size := utf8.DecodeRuneInString(line[last:])
+			last += size
+		}
+		if out.Len() > 0 {
+			out.WriteString(" ... ")
+		}
+		fmt.Fprintf(&out, "[%d:%d) %s", first, last, line[first:last])
+	}
+
+	first := strings.Index(text, needle)
+	if first < 0 {
+		return line
+	}
+	last := first + len(needle)
+	for {
+		next := strings.Index(text[last:], needle)
+		if next < 0 {
+			break
+		}
+		next += last
+		if next-last > 2*contextChars && utf8.RuneCountInString(line[last:next]) > 2*contextChars {
+			writeWindow(first, last)
+			first = next
+		}
+		last = next + len(needle)
+	}
+	if out.Len() == 0 && first <= contextChars && len(line)-last <= contextChars {
+		return line
+	}
+	writeWindow(first, last)
+	if out.Len()+len(SearchSnippetHint)+1 >= len(line) {
+		return line
+	}
+	return out.String()
 }
 
 func trimGitUsage(stderr string, exitCode int) string {

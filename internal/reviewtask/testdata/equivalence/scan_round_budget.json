@@ -406,6 +406,11 @@
                   "description": "The relative path of the file to open.",
                   "type": "string"
                 },
+                "start_byte": {
+                  "description": "Read one page of a single line from this zero-based UTF-8 byte offset. Set start_line, omit end_line, and follow NEXT_START_BYTE for more.",
+                  "minimum": 0,
+                  "type": "integer"
+                },
                 "start_line": {
                   "description": "The start line number to view. Defaults to 1.",
                   "type": "integer"
@@ -640,6 +645,11 @@
                 "file_path": {
                   "description": "The relative path of the file to open.",
                   "type": "string"
+                },
+                "start_byte": {
+                  "description": "Read one page of a single line from this zero-based UTF-8 byte offset. Set start_line, omit end_line, and follow NEXT_START_BYTE for more.",
+                  "minimum": 0,
+                  "type": "integer"
                 },
                 "start_line": {
                   "description": "The start line number to view. Defaults to 1.",
