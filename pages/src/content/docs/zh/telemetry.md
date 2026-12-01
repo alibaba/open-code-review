@@ -99,6 +99,8 @@ review.run
 其聚合计数和延迟也记录在 metric（见下）中。决策点事件作为短生命周期的
 `event.<name>` span 附着到当前 context。
 
+每个 LLM HTTP 请求都会把当前的 W3C trace context 作为 `traceparent` / `tracestate` 请求头发送。支持 OpenTelemetry 的网关（如 LiteLLM）会延续本次评审的 trace 而不是新建一个根，因此网关的 span 挂在触发它们的 `llm.request` span 之下。
+
 每个 span 携带有用属性：
 
 | Span | 关键属性 |

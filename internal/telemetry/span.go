@@ -53,6 +53,16 @@ func TraceIDFromContext(ctx context.Context) string {
 	return sc.TraceID().String()
 }
 
+// TraceHeaders returns the W3C trace context of the span carried by ctx as
+// HTTP request headers (traceparent, plus tracestate when present). The map is
+// empty when ctx carries no valid span, so callers can apply it
+// unconditionally.
+func TraceHeaders(ctx context.Context) map[string]string {
+	carrier := propagation.MapCarrier{}
+	otel.GetTextMapPropagator().Inject(ctx, carrier)
+	return carrier
+}
+
 // EndSpan ends the span and records error status if present.
 func EndSpan(span trace.Span, err error) {
 	if err != nil {

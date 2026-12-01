@@ -95,6 +95,8 @@ review.run
 メインレビュー ループの LLM リクエストとツール実行は、それぞれ `llm.request` と `tool.execute.<tool-name>` span を生成し、
 集計カウントとレイテンシも metric（下記参照）に記録されます。決定ポイントのイベントは、短命な `event.<name>` span として現在の context にアタッチされます。
 
+各 LLM HTTP リクエストは、現在の W3C trace context を `traceparent` / `tracestate` ヘッダーとして送信します。OpenTelemetry 対応のゲートウェイ（LiteLLM など）は新しいトレースをルート化する代わりにレビューのトレースを継続するため、ゲートウェイの span はそれを引き起こした `llm.request` span の下に配置されます。
+
 各 span は有用な属性を保持します：
 
 | Span | 主要な属性 |

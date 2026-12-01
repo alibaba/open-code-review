@@ -336,11 +336,10 @@ func (r *Runner) runMainTask(ctx context.Context, messages []llm.Message, taskKe
 		rec := fs.AppendTaskRecord(session.MainTask, append([]llm.Message(nil), messages...))
 		startTime := time.Now()
 
+		llmCtx, llmSpan := telemetry.StartLLMSpan(ctx, r.deps.Model)
 		// Scoped to this round: ctx itself must stay identity-free so each
 		// iteration's meta replaces the previous one instead of nesting.
-		reqCtx := r.RequestContext(ctx, taskKey, session.MainTask, rec.RequestNo)
-
-		_, llmSpan := telemetry.StartLLMSpan(ctx, r.deps.Model)
+		reqCtx := r.RequestContext(llmCtx, taskKey, session.MainTask, rec.RequestNo)
 		request := llm.ChatRequest{
 			Model:     r.deps.Model,
 			Messages:  messages,
@@ -508,9 +507,9 @@ func (r *Runner) runGraceRound(ctx context.Context, messages []llm.Message, task
 	fs := r.deps.Session.GetOrCreateFileSession(taskKey)
 	rec := fs.AppendTaskRecord(session.MainTask, messages)
 	startTime := time.Now()
-	reqCtx := r.RequestContext(ctx, taskKey, session.MainTask, rec.RequestNo)
 
-	_, llmSpan := telemetry.StartLLMSpan(ctx, r.deps.Model)
+	llmCtx, llmSpan := telemetry.StartLLMSpan(ctx, r.deps.Model)
+	reqCtx := r.RequestContext(llmCtx, taskKey, session.MainTask, rec.RequestNo)
 	request := llm.ChatRequest{
 		Model:     r.deps.Model,
 		Messages:  messages,
