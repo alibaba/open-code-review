@@ -13,13 +13,11 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/alibaba/open-code-review/internal/gitcmd"
 )
 
-// TestReadLines_CommitMode_MissingPathIsStructural covers the ref-backed
-// existence decision: a path that is not in the tree at the reviewed ref is
-// rejected as a structural rejection, and the read is never attempted for it.
 func TestReadLines_CommitMode_MissingPathIsStructural(t *testing.T) {
 	dir := setupTestRepo(t)
 	commit := getHeadCommit(t, dir)
@@ -216,6 +214,42 @@ func TestReadLines_CommitMode_CancelledContextFallsBackToRead(t *testing.T) {
 	}
 }
 
+func TestCancellationDuringMissingPathLookup(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the git shim is a shell script")
+	}
+	dir := t.TempDir()
+	marker := filepath.Join(dir, "lookup")
+	t.Setenv("OCR_TEST_LOOKUP_MARKER", marker)
+	shim := "#!/bin/sh\ncase \" $* \" in *' ls-tree '*) touch \"$OCR_TEST_LOOKUP_MARKER\"; exec sleep 30;; esac\nexit 128\n"
+	if err := os.WriteFile(filepath.Join(dir, "git"), []byte(shim), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	result := make(chan error, 1)
+	go func() {
+		reader := FileReader{RepoDir: dir, Mode: ModeCommit, Ref: "HEAD"}
+		_, err := reader.Read(ctx, "missing")
+		result <- err
+	}()
+	for {
+		if _, err := os.Stat(marker); err == nil {
+			cancel()
+			break
+		}
+		select {
+		case err := <-result:
+			t.Fatalf("lookup did not start: %v", err)
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
+	if err := <-result; !errors.Is(err, context.Canceled) {
+		t.Fatalf("read error = %v, want context.Canceled", err)
+	}
+}
+
 // TestReadLines_Workspace_DanglingSymlinkIsAbsent covers a symlink inside the
 // repository whose target does not exist: its own parent is inside the
 // repository, so the absence is what is reported — the same class as before
@@ -297,7 +331,7 @@ func TestReadLines_CommitMode_UndecidableRefFallsBackToRead(t *testing.T) {
 	if errors.Is(err, ErrPathNotFound) {
 		t.Fatalf("ReadLines(missing.go) error = %v, want the read's own error, not a rejection", err)
 	}
-	if !strings.Contains(err.Error(), "git show") {
+	if !strings.Contains(err.Error(), "git cat-file") {
 		t.Errorf("error = %q, want the read's own error", err)
 	}
 }
@@ -316,7 +350,7 @@ func TestReadLines_CommitMode_NonRepoDirFallsBackToRead(t *testing.T) {
 	if errors.Is(err, ErrPathNotFound) {
 		t.Fatalf("ReadLines(missing.go) error = %v, want the read's own error, not a rejection", err)
 	}
-	if !strings.Contains(err.Error(), "git show") {
+	if !strings.Contains(err.Error(), "git cat-file") {
 		t.Errorf("error = %q, want the read's own error", err)
 	}
 }
@@ -343,7 +377,7 @@ func TestReadLines_CommitMode_DotDotPathIsStructural(t *testing.T) {
 	dir := setupTestRepo(t)
 	commit := getHeadCommit(t, dir)
 
-	for _, path := range []string{"..", "pkg/..", "./.."} {
+	for _, path := range []string{"..", "pkg/..", "./..", "hello.go..", "./hello.go/", "./hello.go/.", "./hello.go/sub/.."} {
 		t.Run(path, func(t *testing.T) {
 			fr := &FileReader{RepoDir: dir, Mode: ModeCommit, Ref: commit}
 			_, _, err := fr.ReadLines(context.Background(), path, 1, 10)
@@ -408,21 +442,102 @@ func TestReadLines_Workspace_OutOfRepoDirSymlinkIsRefused(t *testing.T) {
 	if err := os.Symlink(outsideDir, filepath.Join(repoDir, "link")); err != nil {
 		t.Fatal(err)
 	}
+	writeTestFile(t, outsideDir, "regular", "content")
+	if err := os.Symlink(filepath.Join("..", "outside", "regular", "child"), filepath.Join(repoDir, "unresolved")); err != nil {
+		t.Fatal(err)
+	}
 
 	fr := &FileReader{RepoDir: repoDir, Mode: ModeWorkspace}
-	_, _, err := fr.ReadLines(context.Background(), filepath.Join("link", "missing.txt"), 1, 10)
-	if err == nil {
-		t.Fatal("ReadLines(link/missing.txt) error = nil, want a rejection")
-	}
-	if !strings.Contains(err.Error(), "outside repository") {
-		t.Fatalf("ReadLines(link/missing.txt) error = %v, want outside repository", err)
+	for _, path := range []string{"link/missing.txt", "link/missing/nested/file", "unresolved/file"} {
+		_, _, err := fr.ReadLines(context.Background(), path, 1, 10)
+		if err == nil || errors.Is(err, ErrPathNotFound) || !strings.Contains(err.Error(), "outside repository") {
+			t.Fatalf("ReadLines(%q) error = %v, want outside repository", path, err)
+		}
 	}
 }
 
-// TestFileReader_GitInvocationCount counts the git invocations one read
-// produces, using a shim installed ahead of git on PATH. It is the
-// measurement the plan's cost model is built on, and it is what makes the
-// "the read is not attempted" property observable at the subprocess level.
+func TestWorkspaceMissingComponents(t *testing.T) {
+	dir := t.TempDir()
+	writeTestFile(t, dir, "regular", "content")
+	reader := FileReader{RepoDir: dir, Mode: ModeWorkspace}
+	for _, path := range []string{"regular/child", "regular/nested/file", "missing/nested/file"} {
+		_, err := reader.Read(context.Background(), path)
+		if !errors.Is(err, ErrPathNotFound) || !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("Read(%q) = %v, want structural rejection", path, err)
+		}
+	}
+}
+
+func TestNearestAncestorResolvesLinkBeforeParent(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("symlink privileges vary on Windows")
+	}
+	dir := t.TempDir()
+	base := filepath.Join(dir, "base")
+	if err := os.MkdirAll(filepath.Join(base, "subdir"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(base, "subdir"), filepath.Join(dir, "hop")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("hop/../missing", filepath.Join(dir, "alias")); err != nil {
+		t.Fatal(err)
+	}
+	want, err := filepath.EvalSymlinks(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := nearestResolvedAncestor(filepath.Join(dir, "alias"))
+	if err != nil || got != want {
+		t.Fatalf("nearest ancestor = %q, %v; want %q", got, err, want)
+	}
+}
+
+func TestReadPrecomposedTreeName(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("Git precomposes file names on macOS")
+	}
+	dir := setupTestRepo(t)
+	comparisonGit(t, dir, "config", "core.precomposeUnicode", "true")
+	if err := os.Mkdir(filepath.Join(dir, "caf\u00e9"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeTestFile(t, dir, "caf\u00e9/item", "content")
+	comparisonGit(t, dir, "add", ".")
+	comparisonGit(t, dir, "commit", "-m", "Add directory")
+	path := "cafe\u0301"
+	want, err := exec.Command("git", "-C", dir, "show", "HEAD:"+path, "--").Output()
+	if err != nil {
+		t.Skipf("Git does not compose the directory argument: %v", err)
+	}
+	reader := FileReader{RepoDir: dir, Mode: ModeCommit, Ref: "HEAD"}
+	got, err := reader.Read(context.Background(), path)
+	if err != nil || got != string(want) {
+		t.Fatalf("read directory = %q, %v; want %q", got, err, want)
+	}
+}
+
+func TestUnreadableGitObjectIsNotAMissingPath(t *testing.T) {
+	for _, object := range []string{"HEAD^{tree}", "HEAD:pkg", "HEAD:pkg/util.go"} {
+		t.Run(object, func(t *testing.T) {
+			dir := setupTestRepo(t)
+			output, err := exec.Command("git", "-C", dir, "rev-parse", "--verify", object).Output()
+			if err != nil {
+				t.Fatal(err)
+			}
+			oid := strings.TrimSpace(string(output))
+			if err := os.Rename(filepath.Join(dir, ".git", "objects", oid[:2], oid[2:]), filepath.Join(dir, "unavailable")); err != nil {
+				t.Fatal(err)
+			}
+			reader := FileReader{RepoDir: dir, Mode: ModeCommit, Ref: "HEAD"}
+			_, err = reader.Read(context.Background(), "pkg/util.go")
+			if err == nil || errors.Is(err, ErrPathNotFound) {
+				t.Fatalf("unavailable %s: got %v, want read error", object, err)
+			}
+		})
+	}
+}
+
 func TestFileReader_GitInvocationCount(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the git shim is a shell script")
@@ -444,90 +559,32 @@ func TestFileReader_GitInvocationCount(t *testing.T) {
 	}
 	t.Setenv("PATH", shimDir+string(os.PathListSeparator)+os.Getenv("PATH"))
 
-	readInvocations := func() []string {
-		t.Helper()
-		data, err := os.ReadFile(logPath)
-		if err != nil {
-			if os.IsNotExist(err) {
-				return nil
+	for _, runner := range []*gitcmd.Runner{nil, gitcmd.New(4)} {
+		reader := FileReader{RepoDir: dir, Mode: ModeCommit, Ref: commit, Runner: runner}
+		for _, path := range []string{"hello.go", "missing.go"} {
+			for _, full := range []bool{false, true} {
+				if err := os.WriteFile(logPath, nil, 0o600); err != nil {
+					t.Fatal(err)
+				}
+				var err error
+				if full {
+					_, err = reader.Read(context.Background(), path)
+				} else {
+					_, _, err = reader.ReadLines(context.Background(), path, 1, 10)
+				}
+				log, logErr := os.ReadFile(logPath)
+				if logErr != nil {
+					t.Fatal(logErr)
+				}
+				commands := strings.Split(strings.TrimSuffix(string(log), "\n"), "\n")
+				if path == "hello.go" {
+					if err != nil || len(commands) != 1 || !strings.Contains(commands[0], "cat-file blob") {
+						t.Fatalf("read %q: commands %q, error %v; want a single blob read", path, commands, err)
+					}
+				} else if !errors.Is(err, ErrPathNotFound) || len(commands) != 2 || !strings.Contains(commands[1], "ls-tree") {
+					t.Fatalf("read %q: commands %q, error %v; want confirmed absence", path, commands, err)
+				}
 			}
-			t.Fatal(err)
-		}
-		var lines []string
-		for _, line := range strings.Split(strings.TrimRight(string(data), "\n"), "\n") {
-			if line != "" {
-				lines = append(lines, line)
-			}
-		}
-		return lines
-	}
-
-	// A path that is present: one existence decision and one read.
-	fr := &FileReader{RepoDir: dir, Mode: ModeCommit, Ref: commit}
-	if _, _, err := fr.ReadLines(context.Background(), "hello.go", 1, 10); err != nil {
-		t.Fatalf("ReadLines(hello.go) error = %v, want nil", err)
-	}
-	present := readInvocations()
-	if len(present) != 2 {
-		t.Fatalf("git invocations for a present path = %v, want 2", present)
-	}
-	if !strings.Contains(present[0], "rev-parse") || !strings.Contains(present[0], "hello.go") {
-		t.Errorf("first invocation = %q, want the existence decision", present[0])
-	}
-	if !strings.Contains(present[1], "show") {
-		t.Errorf("second invocation = %q, want the read", present[1])
-	}
-
-	// A path that is absent: the existence decision and the ref check, and
-	// no read at all.
-	if err := os.Remove(logPath); err != nil {
-		t.Fatal(err)
-	}
-	if _, _, err := fr.ReadLines(context.Background(), "missing.go", 1, 10); !errors.Is(err, ErrPathNotFound) {
-		t.Fatalf("ReadLines(missing.go) error = %v, want ErrPathNotFound", err)
-	}
-	absent := readInvocations()
-	if len(absent) != 2 {
-		t.Fatalf("git invocations for an absent path = %v, want 2", absent)
-	}
-	for _, invocation := range absent {
-		if strings.Contains(invocation, "show") {
-			t.Errorf("invocation %q, want no read for an absent path", invocation)
-		}
-	}
-	if !strings.Contains(absent[0], "rev-parse") || !strings.Contains(absent[0], "missing.go") {
-		t.Errorf("first invocation = %q, want the path probe", absent[0])
-	}
-	if !strings.Contains(absent[1], "rev-parse") || !strings.Contains(absent[1], "^{commit}") {
-		t.Errorf("second invocation = %q, want the ref probe", absent[1])
-	}
-
-	// The runner-backed reader — the one production uses — spawns the same
-	// number of git invocations.
-	if err := os.Remove(logPath); err != nil {
-		t.Fatal(err)
-	}
-	runnerReader := &FileReader{RepoDir: dir, Mode: ModeCommit, Ref: commit, Runner: gitcmd.New(4)}
-	if _, _, err := runnerReader.ReadLines(context.Background(), "hello.go", 1, 10); err != nil {
-		t.Fatalf("ReadLines(hello.go) error = %v, want nil", err)
-	}
-	if runnerPresent := readInvocations(); len(runnerPresent) != 2 {
-		t.Fatalf("git invocations for a present path through the runner = %v, want 2", runnerPresent)
-	}
-
-	if err := os.Remove(logPath); err != nil {
-		t.Fatal(err)
-	}
-	if _, _, err := runnerReader.ReadLines(context.Background(), "missing.go", 1, 10); !errors.Is(err, ErrPathNotFound) {
-		t.Fatalf("ReadLines(missing.go) error = %v, want ErrPathNotFound", err)
-	}
-	runnerAbsent := readInvocations()
-	if len(runnerAbsent) != 2 {
-		t.Fatalf("git invocations for an absent path through the runner = %v, want 2", runnerAbsent)
-	}
-	for _, invocation := range runnerAbsent {
-		if strings.Contains(invocation, "show") {
-			t.Errorf("invocation %q, want no read for an absent path", invocation)
 		}
 	}
 }

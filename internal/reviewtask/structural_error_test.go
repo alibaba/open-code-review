@@ -28,6 +28,25 @@ func (p *structuralProvider) Execute(_ context.Context, _ map[string]any) (strin
 	}
 }
 
+func TestEmptyOldSideDoesNotEscalate(t *testing.T) {
+	current := tool.FileReader{Mode: tool.ModeWorkspace}
+	access, err := tool.NewWorkspaceCodeAccess(current, tool.FileReader{Mode: tool.ModeEmpty})
+	if err != nil {
+		t.Fatal(err)
+	}
+	reg := tool.NewRegistry()
+	reg.Register(&tool.FileReadProvider{FileReader: &current, Access: access})
+	reg.Freeze()
+	runner := NewRunner(Deps{Tools: reg, CommentCollector: tool.NewCommentCollector()})
+	call := llm.ToolCall{Function: llm.FunctionCall{Name: "file_read", Arguments: `{"side":"old","file_path":"example.go"}`}}
+	for range 3 {
+		result := runner.executeToolCall(context.Background(), "example.go", call, nil, "")
+		if !strings.HasPrefix(result.Data, "SIDE: old\nSOURCE: empty-tree\n") || !strings.Contains(result.Data, "in the empty tree; reading it again will not help") {
+			t.Fatalf("lost empty-tree rejection: %q", result.Data)
+		}
+	}
+}
+
 // TestExecuteToolCall_StructuralErrorIsNotEscalated covers the contract that
 // a path that is not present at the read target is a structural rejection,
 // not a flaky failure: the ladder must not invite a retry, must not replace

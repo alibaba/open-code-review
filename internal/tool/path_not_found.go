@@ -6,6 +6,7 @@ package tool
 import (
 	"errors"
 	"fmt"
+	"os"
 )
 
 // ErrPathNotFound reports that a read path is not present at the read target:
@@ -61,6 +62,9 @@ func pathNotFoundAtRef(path, ref string) *PathNotFoundError {
 // the working tree. The os.ErrNotExist cause is preserved so that the
 // existing workspace read contract still holds.
 func pathNotFoundInWorkspace(path string, cause error) *PathNotFoundError {
+	if !errors.Is(cause, os.ErrNotExist) {
+		cause = errors.Join(os.ErrNotExist, cause)
+	}
 	return &PathNotFoundError{
 		Path:   path,
 		Target: "in the working tree",

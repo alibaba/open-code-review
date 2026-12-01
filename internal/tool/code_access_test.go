@@ -202,8 +202,8 @@ func TestCodeAccessEmptyAndMissingTrees(test *testing.T) {
 			}
 		})
 	}
-	if _, err := (&FileReader{Mode: ModeEmpty}).Read(context.Background(), "version.txt"); err == nil {
-		test.Fatal("empty-tree Read succeeded")
+	if _, err := (&FileReader{Mode: ModeEmpty}).Read(context.Background(), "version.txt"); !errors.Is(err, ErrPathNotFound) {
+		test.Fatalf("empty-tree Read error = %v, want ErrPathNotFound", err)
 	}
 	for _, pair := range [][2]FileReader{{{}, previous}, {current, {}}, {{Mode: ModeWorkspace, Ref: "HEAD"}, previous}, {current, {Mode: ModeWorkspace, Ref: "HEAD"}}} {
 		if _, err := NewComparisonCodeAccess(pair[0], pair[1]); err == nil {
@@ -313,7 +313,7 @@ func TestWorkspaceCodeAccess(test *testing.T) {
 		args["side"] = "old"
 		got, err := provider.Execute(context.Background(), args)
 		if provider.Tool() == FileRead {
-			if err == nil || !strings.Contains(err.Error(), "SOURCE: empty-tree") {
+			if !errors.Is(err, ErrPathNotFound) || !strings.Contains(err.Error(), "SOURCE: empty-tree") {
 				test.Fatalf("empty old tree was readable: %q %v", got, err)
 			}
 		} else if err != nil || !strings.HasPrefix(got, "SIDE: old\nSOURCE: empty-tree\n") {
