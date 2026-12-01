@@ -11,6 +11,8 @@ import (
 	"io"
 	"strings"
 	"time"
+
+	"github.com/alibaba/open-code-review/internal/telemetry"
 )
 
 // SessionKeyTemplateVar is the placeholder users can embed in extra_headers
@@ -100,6 +102,17 @@ func NewSessionKey() string {
 	b[8] = (b[8] & 0x3f) | 0x80 // variant 1
 	return fmt.Sprintf("%08x-%04x-%04x-%04x-%012x",
 		b[0:4], b[4:6], b[6:8], b[8:10], b[10:])
+}
+
+// requestHeaders returns the headers to send with an LLM request: the
+// propagated trace context first, then the configured headers, so a
+// configured traceparent still wins.
+func requestHeaders(ctx context.Context, extra map[string]string, sessionKey string) map[string]string {
+	headers := telemetry.TraceHeaders(ctx)
+	for k, v := range expandSessionKeyInHeaders(extra, sessionKey) {
+		headers[k] = v
+	}
+	return headers
 }
 
 // expandSessionKeyInHeaders returns a copy of headers with every occurrence
