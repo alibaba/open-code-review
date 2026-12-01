@@ -44,6 +44,7 @@ const {
   agentPluginNameProblem,
   validateAgentPluginManifest,
   checkAgentPluginManifests,
+  checkAntigravityManifest,
   pluginEntries,
   checkMarketplaceRootName,
   listEntries,
@@ -775,6 +776,72 @@ function testRealAgentPluginManifestPinsTheFixedLayout() {
   );
 }
 
+function testAntigravityManifestContract() {
+  const file = ".antigravity-plugin/plugin.json";
+  const root = path.resolve(__dirname, "../..");
+  const manifest = JSON.parse(fs.readFileSync(path.join(root, file), "utf8"));
+  const assets = new Set([
+    "imgs/logo.svg",
+    "skills/open-code-review/SKILL.md",
+    "skills/open-code-review-delegate/SKILL.md",
+  ]);
+  const isFile = (asset) => assets.has(asset);
+  assert.deepStrictEqual(checkAntigravityManifest(manifest, isFile), []);
+
+  const { name, $schema, logo } = manifest;
+  const checkMetadata = (metadata) =>
+    checkAntigravityManifest({ name, $schema, logo, ...metadata }, isFile);
+  for (const metadata of [
+    {},
+    { author: "Alibaba" },
+    { author: { name: "Alibaba", url: "https://github.com/alibaba" } },
+    { keywords: [], suggestedPrompts: [] },
+  ]) {
+    assert.deepStrictEqual(checkMetadata(metadata), []);
+  }
+  for (const [metadata, field] of [
+    [{ displayName: false }, "displayName"],
+    [{ version: 1 }, "version"],
+    [{ description: {} }, "description"],
+    [{ homepage: null }, "homepage"],
+    [{ repository: [] }, "repository"],
+    [{ license: 2 }, "license"],
+    [{ keywords: "git" }, "keywords"],
+    [{ keywords: ["git", 42] }, "keywords"],
+    [{ suggestedPrompts: null }, "suggestedPrompts"],
+    [{ suggestedPrompts: [false] }, "suggestedPrompts"],
+    [{ author: [] }, "author"],
+    [{ author: null }, "author"],
+    [{ author: { name: 42 } }, "author.name"],
+    [{ author: { email: false } }, "author.email"],
+    [{ author: { url: [] } }, "author.url"],
+  ]) {
+    const errors = checkMetadata(metadata);
+    assert.deepStrictEqual(errors.map((error) => error.file), [file], field);
+    assert.ok(errors[0].message.includes(`\`${field}\``), errors[0].message);
+  }
+  for (const invalidRoot of [[], true]) {
+    const errors = checkAntigravityManifest(invalidRoot, isFile);
+    assert.deepStrictEqual(errors.map((error) => error.file), [file]);
+    assert.match(errors[0].message, /JSON object/);
+  }
+
+  for (const change of [
+    { name: "other" },
+    { $schema: "other" },
+    { logo: "/imgs/logo.svg" },
+    { logo: "imgs/logo.svg/" },
+  ]) {
+    const errors = checkAntigravityManifest({ ...manifest, ...change }, isFile);
+    assert.deepStrictEqual(errors.map((error) => error.file), [file]);
+  }
+  for (const missing of assets) {
+    const errors = checkAntigravityManifest(manifest, (asset) => asset !== missing && isFile(asset));
+    assert.strictEqual(errors.length, 1, missing);
+    assert.ok(errors[0].message.includes(missing));
+  }
+}
+
 function testRealAgentPluginManifestDeclaresNameAndSchema() {
   // The registry test above only covers the layout assumption; this reads the
   // shipped manifest so a name that drifts outside the §5.5 grammar, or a
@@ -1144,6 +1211,15 @@ function writeMarketplaceFixture(tmp, rootName) {
     })
   );
   write("plugins/open-code-review/kimi-code/commands/review.md", command);
+  write(
+    ".antigravity-plugin/plugin.json",
+    JSON.stringify({
+      name: "open-code-review",
+      $schema: "https://antigravity.google/schemas/v1/plugin.json",
+      logo: "imgs/logo.svg",
+    })
+  );
+  write("imgs/logo.svg", "<svg />");
   for (const name of ["open-code-review", "open-code-review-delegate"]) {
     write(`plugins/open-code-review/skills/${name}/SKILL.md`, skill(name));
     write(`skills/${name}/SKILL.md`, skill(name));
@@ -1170,6 +1246,17 @@ function testManifestsRunnerCatchesRootManifestNameMismatch() {
     writeMarketplaceFixture(tmp, "open-code-review-codex");
     const { code } = withCapturedStdout(() => runManifestsCheck({ repoRoot: tmp }));
     assert.strictEqual(code, 0);
+  });
+}
+
+function testManifestsCommandRejectsInvalidAntigravityJson() {
+  withTempDir((tmp) => {
+    const file = ".antigravity-plugin/plugin.json";
+    fs.mkdirSync(path.join(tmp, ".antigravity-plugin"));
+    fs.writeFileSync(path.join(tmp, file), "{");
+    const { code, lines } = withCapturedStdout(() => main(["manifests"], { OCR_REPO_ROOT: tmp }));
+    assert.strictEqual(code, 1);
+    assert.ok(lines.some((line) => line.startsWith(`::error file=${file}::`) && line.includes("valid JSON")));
   });
 }
 
@@ -1264,6 +1351,7 @@ function main_() {
   testAgentPluginManifestRejectsLayoutDrift();
   testRealAgentPluginManifestPinsTheFixedLayout();
   testRealAgentPluginManifestDeclaresNameAndSchema();
+  testAntigravityManifestContract();
   testPluginEntriesToleratesMalformedShapes();
   testMarketplaceReadersDoNotThrowOnMalformedInput();
   testMarketplaceRootNameMustMatchEntry();
@@ -1279,6 +1367,7 @@ function main_() {
   testLinksRunnerTripsTheFloorOnAnEmptyTree();
   testManifestsRunnerReportsMissingManifests();
   testManifestsRunnerCatchesRootManifestNameMismatch();
+  testManifestsCommandRejectsInvalidAntigravityJson();
   testAnnotationDataIsEscaped();
   testUnknownModeIsAnError();
   testMainDispatchesEachMode();

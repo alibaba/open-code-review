@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"github.com/alibaba/open-code-review/internal/config/template"
+	"github.com/alibaba/open-code-review/internal/config/toolsconfig"
 	"github.com/alibaba/open-code-review/internal/llm"
 	"github.com/alibaba/open-code-review/internal/session"
 )
@@ -326,10 +327,16 @@ func TestCommandsUseTaskToolBindings(test *testing.T) {
 				if err != nil {
 					test.Fatal(err)
 				}
+				if mode == "review" {
+					base, err = toolsconfig.WithWorkspaceSides(base)
+					if err != nil {
+						test.Fatal(err)
+					}
+				}
 				baseJSON, _ := json.Marshal(base)
 				requestJSON, _ := json.Marshal(definitions)
 				if string(baseJSON) != string(requestJSON) {
-					test.Error("current-only command changed the model-visible tool definitions")
+					test.Error("command used incorrect model-visible tool definitions")
 				}
 			}
 			if toolRequests == 0 {
@@ -347,6 +354,30 @@ func loadTestTemplate(t *testing.T) *template.Template {
 		t.Fatalf("LoadDefault: %v", err)
 	}
 	return tpl
+}
+
+func TestConfiguredLanguage(t *testing.T) {
+	tests := []struct {
+		name   string
+		config *Config
+		env    string
+		want   string
+	}{
+		{name: "config wins", config: &Config{Language: "Chinese"}, env: "English", want: "Chinese"},
+		{name: "environment supplies missing config", config: &Config{}, env: "Chinese", want: "Chinese"},
+		{name: "environment supplies missing file", env: "English", want: "English"},
+		{name: "empty environment preserves default", config: &Config{Language: "Chinese"}, env: "", want: "Chinese"},
+		{name: "unset environment preserves missing config", config: &Config{}, want: ""},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Setenv("OCR_LANGUAGE", test.env)
+			if got := configuredLanguage(test.config); got != test.want {
+				t.Errorf("configuredLanguage() = %q, want %q", got, test.want)
+			}
+		})
+	}
 }
 
 // TestLoadLLMRuntime_Success resolves an endpoint via OCR_LLM_* env vars (no
