@@ -268,6 +268,9 @@ func TestStartLLMSpan_SetsGenAIOperationName(t *testing.T) {
 	if got := attrs["gen_ai.operation.name"]; got != "chat" {
 		t.Errorf("gen_ai.operation.name = %q, want %q", got, "chat")
 	}
+	if got := attrs["gen_ai.request.model"]; got != "qwen-max" {
+		t.Errorf("gen_ai.request.model = %q, want %q", got, "qwen-max")
+	}
 	if got := attrs["llm.model"]; got != "qwen-max" {
 		t.Errorf("llm.model = %q, want %q", got, "qwen-max")
 	}

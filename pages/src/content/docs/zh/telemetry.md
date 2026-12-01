@@ -107,7 +107,7 @@ review.run
 | `diff.parse` | `files.changed`、`lines.inserted`、`lines.deleted` |
 | `subtask.execute.group.<group-key>` | `group.label`、`group.file_count`、`lines.changed`、`lines.changed.max_file` |
 | `main.loop` | `group.label`、`round` |
-| `llm.request` | `llm.model`、`llm.duration_ms`、`llm.total_tokens`、`llm.status` |
+| `llm.request` | `llm.model`、`gen_ai.request.model`、`gen_ai.operation.name` (`chat`)、`llm.duration_ms`、`llm.total_tokens`、`llm.status` |
 | `tool.execute.<tool-name>` | `tool.name`、`tool.duration_ms`、`tool.status` |
 | `event.review.started` | `file.count`、`review.count`、`repo.dir` |
 | `event.review.skipped` | `reason`（`too_large` / `deleted` / `no_supported_files`）、`file.count`、`too_large.count` |

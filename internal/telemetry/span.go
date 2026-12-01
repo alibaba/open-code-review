@@ -112,6 +112,7 @@ func StartLLMSpan(ctx context.Context, model string) (context.Context, trace.Spa
 	return StartSpan(ctx, "llm.request",
 		trace.WithAttributes(
 			attribute.String("llm.model", model),
+			attribute.String("gen_ai.request.model", model),
 			attribute.String("gen_ai.operation.name", "chat"),
 		))
 }
