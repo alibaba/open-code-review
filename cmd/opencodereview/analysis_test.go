@@ -23,7 +23,6 @@ import (
 
 	"github.com/alibaba/open-code-review/internal/agent"
 	"github.com/alibaba/open-code-review/internal/behaviortask"
-	"github.com/alibaba/open-code-review/internal/gitcmd"
 	"github.com/alibaba/open-code-review/internal/llm"
 	"github.com/alibaba/open-code-review/internal/llmloop"
 	"github.com/alibaba/open-code-review/internal/session"
@@ -159,35 +158,21 @@ func TestRejectedArtifactDirectoryIsNotPublished(test *testing.T) {
 	}
 }
 
-func TestAnalysisPartialCloneDoesNotFetchMissingBlobs(test *testing.T) {
-	source := retryTestRepo(test)
+func partialAnalysisCheckout(test *testing.T, source string) string {
+	test.Helper()
+	if err := os.WriteFile(filepath.Join(source, ".gitignore"), []byte("*.ignored\n"), 0600); err != nil {
+		test.Fatal(err)
+	}
+	retryTestGit(test, source, "add", ".gitignore")
+	retryTestGit(test, source, "commit", "-qm", "Add ignore rules")
+	if err := os.WriteFile(filepath.Join(source, "a.go"), []byte("package p\n\nfunc a() int { return 3 }\n"), 0600); err != nil {
+		test.Fatal(err)
+	}
+	retryTestGit(test, source, "commit", "-qam", "Change a")
 	retryTestGit(test, source, "config", "uploadpack.allowFilter", "true")
 	clone := filepath.Join(test.TempDir(), "partial")
 	retryTestGit(test, source, "clone", "--quiet", "--no-local", "--no-checkout", "--filter=blob:none", source, clone)
-	runner := gitcmd.New(1)
-	missing := func() string {
-		output, err := runner.Output(test.Context(), clone, "rev-list", "--objects", "--missing=print", "HEAD")
-		if err != nil {
-			test.Fatal(err)
-		}
-		return string(output)
-	}
-	before := missing()
-	if !strings.Contains(before, "\n?") {
-		test.Fatal("partial clone fixture has no missing objects")
-	}
-	for _, opts := range []reviewOptions{{commit: "HEAD"}, {from: "HEAD~1", to: "HEAD"}} {
-		setup, err := prepareReviewCodeTools(test.Context(), clone, opts, runner, nil)
-		if err != nil {
-			test.Fatal(err)
-		}
-		if _, err := behaviortask.PrepareInput(test.Context(), behaviortask.Input{RepoDir: clone, Mode: reviewModeFromOptions(opts), Resolution: *setup.resolution}); err == nil {
-			test.Fatal("analysis obtained missing blobs")
-		}
-	}
-	if missing() != before {
-		test.Fatal("local operations materialized promisor objects")
-	}
+	return clone
 }
 
 func TestAnalysisCommitComparisonLabel(test *testing.T) {
@@ -307,6 +292,7 @@ func TestReviewWithAnalysisHTTP(test *testing.T) {
 		failReview      bool
 		failAnalysis    bool
 		partial         bool
+		partialClone    bool
 		budget          string
 		analysisBudget  string
 		analysisTokens  int
@@ -318,6 +304,7 @@ func TestReviewWithAnalysisHTTP(test *testing.T) {
 		wantError       bool
 	}{
 		{name: "default", status: "complete"},
+		{name: "partial clone", analysis: true, partialClone: true, status: "complete"},
 		{name: "review only capture", rawLogging: true, status: "complete"},
 		{name: "saved context limit pages analysis", analysis: true, emptyCommit: true, largeBackground: true, status: "skipped"},
 		{name: "CLI context limit overrides saved limit", analysis: true, emptyCommit: true, largeBackground: true, maxTokensFlag: "160000", status: "skipped"},
@@ -343,6 +330,9 @@ func TestReviewWithAnalysisHTTP(test *testing.T) {
 			test.Setenv("USERPROFILE", home)
 			test.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
 			repo := retryTestRepo(test)
+			if fixture.partialClone {
+				repo = partialAnalysisCheckout(test, repo)
+			}
 			if fixture.emptyCommit {
 				retryTestGit(test, repo, "commit", "--allow-empty", "-qm", "Empty change")
 			}
@@ -393,6 +383,9 @@ func TestReviewWithAnalysisHTTP(test *testing.T) {
 				var arguments any = map[string]any{"side": "old", "file_path": "a.go", "start_line": 1, "end_line": 3}
 				if len(observations) == 1 {
 					arguments = map[string]any{"side": "new", "file_path": "a.go", "start_line": 1, "end_line": 3}
+					if fixture.partialClone {
+						arguments = map[string]any{"side": "new", "file_path": "b.go"}
+					}
 					if fixture.analysisBudget != "" {
 						var final struct{ Tools []struct{ Name string } }
 						if err := json.Unmarshal(body, &final); err != nil || len(final.Tools) != 1 || final.Tools[0].Name != "submit_analysis" {
@@ -553,13 +546,17 @@ func TestReviewWithAnalysisHTTP(test *testing.T) {
 }
 
 func TestAnalysisPreservesCommitReview(test *testing.T) {
-	for _, scenario := range []string{"completed", "budget", "provider failure", "git config", "alternate index"} {
+	for _, scenario := range []string{"completed", "budget", "provider failure", "git config", "alternate index", "missing dependency"} {
 		test.Run(scenario, func(test *testing.T) {
 			repo := retryTestRepo(test)
-			if err := os.WriteFile(filepath.Join(repo, "a.go"), []byte("package p\nfunc a() int { return 3 }\n"), 0600); err != nil {
-				test.Fatal(err)
+			if scenario == "missing dependency" {
+				repo = partialAnalysisCheckout(test, repo)
+			} else {
+				if err := os.WriteFile(filepath.Join(repo, "a.go"), []byte("package p\nfunc a() int { return 3 }\n"), 0600); err != nil {
+					test.Fatal(err)
+				}
+				retryTestGit(test, repo, "commit", "-qm", "Change a", "--", "a.go")
 			}
-			retryTestGit(test, repo, "commit", "-qm", "Change a", "--", "a.go")
 			if scenario == "git config" {
 				test.Setenv("GIT_CONFIG_COUNT", "1")
 				test.Setenv("GIT_CONFIG_KEY_0", "core.quotepath")
@@ -594,6 +591,11 @@ func TestAnalysisPreservesCommitReview(test *testing.T) {
 					return
 				}
 				if !bytes.Contains(body, []byte("submit_analysis")) {
+					if scenario == "missing dependency" && bytes.Contains(body, []byte(`"tools"`)) && !bytes.Contains(body, []byte("retained review comment")) {
+						writer.Header().Set("Content-Type", "application/json")
+						_, _ = io.WriteString(writer, `{"id":"msg_comment","type":"message","role":"assistant","model":"claude-test","content":[{"type":"tool_use","id":"comment","name":"code_comment","input":{"comments":[{"content":"retained review comment","existing_code":"func a() int { return 3 }","path":"a.go","category":"bug","severity":"high"}]}}],"stop_reason":"tool_use","usage":{"input_tokens":10,"output_tokens":5}}`)
+						return
+					}
 					if waitForAnalysis.CompareAndSwap(true, false) {
 						close(reviewStarted)
 						waitFor(analysisStarted)
@@ -608,7 +610,7 @@ func TestAnalysisPreservesCommitReview(test *testing.T) {
 					waitFor(reviewStarted)
 				}
 				writer.Header().Set("Content-Type", "application/json")
-				if scenario == "provider failure" {
+				if scenario == "provider failure" || (scenario == "missing dependency" && count > 1) {
 					writer.WriteHeader(http.StatusPaymentRequired)
 					_, _ = io.WriteString(writer, `{"type":"error","error":{"type":"invalid_request_error","message":"fixture"}}`)
 					return
@@ -616,6 +618,9 @@ func TestAnalysisPreservesCommitReview(test *testing.T) {
 				name, args := "submit_analysis", `{"markdown":"The commit changes a.go."}`
 				if scenario == "budget" && count == 1 {
 					name, args = "file_read", `{"file_path":"a.go"}`
+				}
+				if scenario == "missing dependency" {
+					name, args = "file_read", `{"file_path":"b.go"}`
 				}
 				fmt.Fprintf(writer, `{"id":"msg_a","type":"message","role":"assistant","model":"claude-test","content":[{"type":"tool_use","id":"call","name":%q,"input":%s}],"stop_reason":"tool_use","usage":{"input_tokens":10,"output_tokens":5}}`, name, args)
 			}))
@@ -642,6 +647,12 @@ func TestAnalysisPreservesCommitReview(test *testing.T) {
 				return result
 			}
 			plain := run(false)
+			if scenario == "missing dependency" {
+				if len(plain.Comments) != 1 {
+					test.Fatalf("baseline review comments: %+v", plain.Comments)
+				}
+				test.Setenv("GIT_NO_LAZY_FETCH", "1")
+			}
 			if plain.AnalysisMeta != nil || calls.Load() != 0 || plain.Manifest == nil || len(plain.Manifest.Coverage.Selected) != 1 || plain.Manifest.Coverage.Selected[0].Path != "a.go" {
 				test.Fatalf("plain review: %+v", plain)
 			}
@@ -662,6 +673,11 @@ func TestAnalysisPreservesCommitReview(test *testing.T) {
 			switch scenario {
 			case "provider failure":
 				want, cost = "failed", 0
+			case "missing dependency":
+				want, cost = "failed", 15
+				if len(report.ToolFailures) != 1 || report.ToolFailures[0].ToolName != "file_read" || !strings.Contains(report.ToolFailures[0].Error, "fetch_prohibited") {
+					test.Fatalf("missing file-read diagnostic: %+v", report.ToolFailures)
+				}
 			case "budget":
 				want, cost = "partial", 30
 			case "git config", "alternate index":

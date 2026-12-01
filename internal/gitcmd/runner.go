@@ -6,6 +6,7 @@ package gitcmd
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -40,7 +41,7 @@ var cancelGracePeriod = 5 * time.Second
 // instance so that the total system-wide subprocess count stays bounded.
 type Runner struct {
 	sem             chan struct{}
-	localOnly       bool
+	noLazyFetch     bool
 	configArgs      []string
 	configuredRepo  string
 	effectiveConfig bool
@@ -51,16 +52,6 @@ func (r *Runner) ConfigBool(ctx context.Context, repoDir, key string) (bool, err
 	view.effectiveConfig = true
 	setting, err := view.Output(ctx, repoDir, "config", "--type=bool", "--default=false", "--get", key)
 	return strings.TrimSpace(string(setting)) == "true", err
-}
-
-func (r *Runner) LocalOnly() *Runner {
-	if r == nil {
-		r = New(1)
-	}
-	if r.localOnly {
-		return r
-	}
-	return &Runner{sem: r.sem, localOnly: true}
 }
 
 type UnsupportedViewError struct{ variable string }
@@ -75,7 +66,7 @@ func (r *Runner) WithAttributeSource(revision string) *Runner {
 	return &view
 }
 
-func (r *Runner) LocalForRepository(ctx context.Context, repo string) (*Runner, error) {
+func (r *Runner) ForAnalysis(ctx context.Context, repo string) (*Runner, error) {
 	for _, key := range []string{
 		"GIT_DIR", "GIT_COMMON_DIR", "GIT_WORK_TREE", "GIT_IMPLICIT_WORK_TREE", "GIT_INDEX_FILE",
 		"GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE", "GIT_CONFIG", "GIT_CONFIG_PARAMETERS",
@@ -93,10 +84,23 @@ func (r *Runner) LocalForRepository(ctx context.Context, repo string) (*Runner, 
 	if err != nil {
 		return nil, err
 	}
-	if r != nil && r.configuredRepo == absolute {
+	if r == nil {
+		r = New(1)
+	}
+	if r.configuredRepo == absolute {
 		return r, nil
 	}
-	local := &Runner{sem: r.LocalOnly().sem, localOnly: true, configuredRepo: absolute, configArgs: []string{"-c", "core.fsmonitor=false", "-c", "log.showSignature=false"}}
+	local := &Runner{sem: r.sem, configuredRepo: absolute, configArgs: []string{
+		"-c", "core.fsmonitor=false", "-c", "log.showSignature=false", "-c", "core.hooksPath=" + os.DevNull,
+		"-c", "credential.interactive=false", "-c", "maintenance.auto=false",
+	}}
+	if _, set := os.LookupEnv("GIT_NO_LAZY_FETCH"); set {
+		value, err := local.Output(ctx, repo, "--config-env=analysis.noLazyFetch=GIT_NO_LAZY_FETCH", "config", "--type=bool", "--get", "analysis.noLazyFetch")
+		if err != nil {
+			return nil, fmt.Errorf("read GIT_NO_LAZY_FETCH: %w", err)
+		}
+		local.noLazyFetch = strings.TrimSpace(string(value)) == "true"
+	}
 	keys, err := local.Output(ctx, repo, "config", "--null", "--name-only", "--list")
 	if err != nil {
 		return nil, err
@@ -132,11 +136,12 @@ func (r *Runner) command(ctx context.Context, repoDir string, args ...string) *e
 	}
 	cmd := exec.CommandContext(ctx, "git", args...)
 	cmd.Dir = repoDir
-	if r.localOnly {
+	if r.configuredRepo != "" {
 		for _, entry := range cmd.Environ() {
 			key, _, _ := strings.Cut(entry, "=")
 			switch strings.ToUpper(key) {
-			case "GIT_CEILING_DIRECTORIES", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_CONFIG_NOSYSTEM":
+			case "GIT_CEILING_DIRECTORIES", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_CONFIG_NOSYSTEM",
+				"GIT_ALLOW_PROTOCOL", "GIT_PROTOCOL_FROM_USER", "GIT_NO_LAZY_FETCH":
 			default:
 				if strings.HasPrefix(strings.ToUpper(key), "GIT_") {
 					continue
@@ -144,7 +149,10 @@ func (r *Runner) command(ctx context.Context, repoDir string, args ...string) *e
 			}
 			cmd.Env = append(cmd.Env, entry)
 		}
-		cmd.Env = append(cmd.Env, "GIT_NO_LAZY_FETCH=1", "GIT_ALLOW_PROTOCOL=", "GIT_OPTIONAL_LOCKS=0")
+		cmd.Env = append(cmd.Env, "GIT_OPTIONAL_LOCKS=0", "LC_ALL=C", "GIT_TERMINAL_PROMPT=0", "GIT_ASKPASS=", "SSH_ASKPASS_REQUIRE=force", "SSH_ASKPASS=")
+		if r.noLazyFetch {
+			cmd.Env = append(cmd.Env, "GIT_ALLOW_PROTOCOL=")
+		}
 	} else if r.effectiveConfig {
 		cmd.Env = slices.DeleteFunc(cmd.Environ(), func(entry string) bool {
 			key, _, _ := strings.Cut(entry, "=")
@@ -152,6 +160,27 @@ func (r *Runner) command(ctx context.Context, repoDir string, args ...string) *e
 		})
 	}
 	return cmd
+}
+
+var ErrFetchProhibited = errors.New("required Git object unavailable: lazy fetching is prohibited")
+var ErrFetchFailed = errors.New("required Git object unavailable: fetch from the promisor remote failed")
+
+func (r *Runner) objectReadError(stderr []byte, err error) error {
+	var exitErr *exec.ExitError
+	if r.configuredRepo == "" || !errors.As(err, &exitErr) {
+		return nil
+	}
+	promisor := bytes.Contains(stderr, []byte(" from promisor remote"))
+	if r.noLazyFetch && (promisor || bytes.Contains(stderr, []byte(": bad file")) || bytes.Contains(stderr, []byte("fatal: bad object "))) {
+		return ErrFetchProhibited
+	}
+	if promisor {
+		if bytes.Contains(stderr, []byte("' not allowed")) {
+			return ErrFetchProhibited
+		}
+		return ErrFetchFailed
+	}
+	return nil
 }
 
 // New creates a Runner that allows at most maxConcurrent simultaneous git
@@ -405,7 +434,10 @@ func (r *Runner) Output(ctx context.Context, repoDir string, args ...string) ([]
 
 	// Keep Output's stderr retention bounded like exec.Cmd.Output; a caller
 	// that wants the full diagnostic stream uses RunSplit.
-	out, _, err := r.capture(ctx, repoDir, false, &boundedStderr{}, args...)
+	out, stderr, err := r.capture(ctx, repoDir, false, &boundedStderr{}, args...)
+	if failure := r.objectReadError(stderr, err); failure != nil {
+		return nil, failure
+	}
 	return out, err
 }
 
@@ -417,7 +449,10 @@ func (r *Runner) RunSplit(ctx context.Context, repoDir string, args ...string) (
 	defer r.release()
 
 	var stderrBuf bytes.Buffer
-	out, _, err := r.capture(ctx, repoDir, false, &stderrBuf, args...)
+	out, stderr, err := r.capture(ctx, repoDir, false, &stderrBuf, args...)
+	if failure := r.objectReadError(stderr, err); failure != nil {
+		return "", "", failure
+	}
 	return string(out), stderrBuf.String(), err
 }
 
@@ -496,6 +531,9 @@ func (r *Runner) Stream(ctx context.Context, repoDir string, consume func(stdout
 		return consumeErr
 	}
 	if waitErr != nil {
+		if failure := r.objectReadError(stderrBuf.Bytes(), waitErr); failure != nil {
+			return failure
+		}
 		if stderrBuf.Len() > 0 {
 			return fmt.Errorf("%w: %s", waitErr, stderrBuf.String())
 		}

@@ -43,9 +43,15 @@ func initRepo(t *testing.T) string {
 	return dir
 }
 
-func TestLocalOnlySharesSlotsAndDisablesFetching(test *testing.T) {
+func TestAnalysisRunnerSharesSlotsAndRespectsTransportPolicy(test *testing.T) {
+	test.Setenv("GIT_ALLOW_PROTOCOL", "https")
+	test.Setenv("GIT_PROTOCOL_FROM_USER", "0")
+	test.Setenv("GIT_NO_LAZY_FETCH", "off")
 	runner := New(1)
-	local := runner.LocalOnly()
+	local, err := runner.ForAnalysis(test.Context(), initRepo(test))
+	if err != nil {
+		test.Fatal(err)
+	}
 	if err := runner.acquire(test.Context()); err != nil {
 		test.Fatal(err)
 	}
@@ -56,8 +62,10 @@ func TestLocalOnlySharesSlotsAndDisablesFetching(test *testing.T) {
 		test.Fatal("independent Git semaphore")
 	}
 	env := strings.Join(local.command(test.Context(), ".", "status").Env, "\n")
-	if !strings.Contains(env, "GIT_NO_LAZY_FETCH=1") || !strings.Contains(env, "GIT_ALLOW_PROTOCOL=") {
-		test.Fatal("local-only Git command permits network access")
+	for _, setting := range []string{"GIT_ALLOW_PROTOCOL=https", "GIT_PROTOCOL_FROM_USER=0", "GIT_NO_LAZY_FETCH=off", "GIT_TERMINAL_PROMPT=0", "GIT_ASKPASS="} {
+		if !strings.Contains("\n"+env+"\n", "\n"+setting+"\n") {
+			test.Fatalf("missing %s", setting)
+		}
 	}
 }
 
@@ -107,12 +115,12 @@ func TestLocalRepositoryRejectsRedirectsAndDisablesFilters(t *testing.T) {
 		t.Run(key, func(t *testing.T) {
 			t.Setenv(key, other)
 			var view *UnsupportedViewError
-			if _, err := runner.LocalForRepository(t.Context(), repo); !errors.As(err, &view) || view.variable != key {
+			if _, err := runner.ForAnalysis(t.Context(), repo); !errors.As(err, &view) || view.variable != key {
 				t.Fatal(err)
 			}
 		})
 	}
-	local, err := runner.LocalForRepository(t.Context(), repo)
+	local, err := runner.ForAnalysis(t.Context(), repo)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -144,7 +152,7 @@ func TestLocalRepositoryRejectsRedirectsAndDisablesFilters(t *testing.T) {
 	if _, err := local.Output(t.Context(), repo, "hash-object", "hello.txt"); err == nil {
 		t.Fatal("configured content filter silently skipped")
 	}
-	reused, err := local.LocalForRepository(t.Context(), repo)
+	reused, err := local.ForAnalysis(t.Context(), repo)
 	if err != nil || reused != local || reused.sem != runner.sem {
 		t.Fatal("local runner was not shared")
 	}

@@ -5,6 +5,7 @@ package behaviortask
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -13,8 +14,111 @@ import (
 	"testing"
 
 	"github.com/alibaba/open-code-review/internal/diff"
+	"github.com/alibaba/open-code-review/internal/gitcmd"
 	"github.com/alibaba/open-code-review/internal/model"
 )
+
+func TestPartialCloneObjectReads(test *testing.T) {
+	input := fixture(test)
+	source := input.RepoDir
+	historical := git(test, source, "rev-parse", "HEAD~1:deleted.go")
+	if err := os.WriteFile(filepath.Join(source, ".gitignore"), []byte("*.tmp\n"), 0600); err != nil {
+		test.Fatal(err)
+	}
+	git(test, source, "add", ".gitignore")
+	git(test, source, "commit", "-qm", "Add ignore rules")
+	input.Resolution.ResolvedBase = git(test, source, "rev-parse", "HEAD")
+	if err := os.WriteFile(filepath.Join(source, "main.go"), []byte("newest value\n"), 0600); err != nil {
+		test.Fatal(err)
+	}
+	git(test, source, "commit", "-qam", "Change main")
+	input.Resolution.ResolvedHead = git(test, source, "rev-parse", "HEAD")
+	git(test, source, "config", "uploadpack.allowFilter", "true")
+	ignore := git(test, source, "rev-parse", "HEAD:.gitignore")
+	changed := git(test, source, "rev-parse", "HEAD:main.go")
+	previous := git(test, source, "rev-parse", "HEAD~1:main.go")
+	dependency := git(test, source, "rev-parse", "HEAD:renamed.go")
+	excluded := git(test, source, "rev-parse", "HEAD:excluded.go")
+	for _, scenario := range []struct {
+		name    string
+		wantErr error
+		class   string
+	}{
+		{"allowed", nil, ""},
+		{"disabled", gitcmd.ErrFetchProhibited, "fetch_prohibited"},
+		{"transport denied", gitcmd.ErrFetchProhibited, "fetch_prohibited"},
+		{"unreachable remote", gitcmd.ErrFetchFailed, "fetch_failed"},
+	} {
+		test.Run(scenario.name, func(test *testing.T) {
+			clone := filepath.Join(test.TempDir(), "partial")
+			git(test, source, "clone", "-q", "--no-local", "--filter=blob:none", "--no-checkout", source, clone)
+			assertMissing := func(want bool, oids ...string) {
+				test.Helper()
+				objects := strings.Fields(git(test, clone, "rev-list", "--objects", "--missing=print", "HEAD"))
+				for _, oid := range oids {
+					if slices.Contains(objects, "?"+oid) != want {
+						test.Fatalf("object %s: want missing=%t", oid, want)
+					}
+				}
+			}
+			assertMissing(true, ignore, changed, previous, dependency, excluded, historical)
+			if scenario.wantErr != nil {
+				git(test, clone, "cat-file", "blob", previous)
+			}
+			switch scenario.name {
+			case "disabled":
+				test.Setenv("GIT_NO_LAZY_FETCH", "true")
+			case "transport denied":
+				git(test, clone, "config", "protocol.file.allow", "never")
+			case "unreachable remote":
+				git(test, clone, "remote", "set-url", "origin", filepath.Join(clone, "private-remote-marker"))
+			}
+			input := input
+			input.RepoDir = clone
+			prepared, err := PrepareInput(test.Context(), input)
+			if !errors.Is(err, scenario.wantErr) {
+				test.Fatalf("preparation: %v", err)
+			}
+			if err != nil {
+				if summary := FailureSummary(err); summary != "analysis preparation: "+scenario.wantErr.Error() {
+					test.Fatalf("preparation diagnostic: %s", summary)
+				}
+				assertMissing(true, ignore, changed)
+			} else {
+				if len(prepared.Diffs) != 1 || !strings.Contains(prepared.Diffs[0].Diff, "+newest value") {
+					test.Fatalf("missing patch: %+v", prepared.Diffs)
+				}
+				assertMissing(false, ignore, changed, previous)
+			}
+			assertMissing(true, dependency)
+			code, err := prepareCodeTools(test.Context(), prepared)
+			if err != nil {
+				test.Fatal(err)
+			}
+			read := func(side, path string) (Observation, error) {
+				return code.execute(test.Context(), "file_read", map[string]any{"side": side, "file_path": path})
+			}
+			if obs, err := read("old", "main.go"); err != nil || !strings.Contains(obs.ReturnedContent, "new value") {
+				test.Fatalf("already-local blob: %+v, %v", obs, err)
+			}
+			for _, side := range []string{"old", "new"} {
+				if obs, err := read(side, "excluded.go"); err == nil || obs.ErrorClass != "unavailable" {
+					test.Fatalf("excluded file: %+v, %v", obs, err)
+				}
+				obs, err := read(side, "renamed.go")
+				if !errors.Is(err, scenario.wantErr) || obs.ErrorClass != scenario.class || (err == nil && !strings.Contains(obs.ReturnedContent, "consumer")) || (err != nil && strings.Contains(err.Error(), "private-remote-marker")) {
+					test.Fatalf("%s dependency: %+v, %v", side, obs, err)
+				}
+			}
+			assertMissing(scenario.wantErr != nil, dependency)
+			assertMissing(true, excluded, historical)
+			entries, err := os.ReadDir(clone)
+			if err != nil || len(entries) != 1 || entries[0].Name() != ".git" {
+				test.Fatalf("populated worktree: %v, %v", entries, err)
+			}
+		})
+	}
+}
 
 func TestChangeSelectionUsesHeadGitignore(test *testing.T) {
 	repo := test.TempDir()

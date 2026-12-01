@@ -5,6 +5,7 @@ package behaviortask
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io/fs"
 	"maps"
@@ -43,7 +44,7 @@ func prepareCodeTools(ctx context.Context, input Input) (*codeTools, error) {
 		(resolution.BaseIsEmpty && (input.Mode != "commit" || resolution.ResolvedBase != "")) {
 		return nil, fmt.Errorf("behavior requires a resolved commit or range comparison")
 	}
-	gitRunner, err := input.GitRunner.LocalForRepository(ctx, input.RepoDir)
+	gitRunner, err := input.GitRunner.ForAnalysis(ctx, input.RepoDir)
 	if err != nil {
 		return nil, err
 	}
@@ -201,6 +202,14 @@ func (code *codeTools) execute(ctx context.Context, name string, args map[string
 		content, err = provider.Execute(ctx, args)
 	}
 	observation.ReturnedContent = content
+	if errors.Is(err, gitcmd.ErrFetchProhibited) {
+		observation.ErrorClass = "fetch_prohibited"
+		return observation, gitcmd.ErrFetchProhibited
+	}
+	if errors.Is(err, gitcmd.ErrFetchFailed) {
+		observation.ErrorClass = "fetch_failed"
+		return observation, gitcmd.ErrFetchFailed
+	}
 	if err != nil {
 		return observation, err
 	}

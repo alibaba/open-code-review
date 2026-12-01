@@ -211,6 +211,13 @@ in the target commit (`--commit` or the resolved `--to`), not the working tree.
 Analysis uses the same rule for its change list. An ignored file can still be
 read as context; use `--exclude` to prevent Analysis from reading it.
 
+Earlier versions of Analysis never initiated Git fetches. In a partial clone,
+Analysis now reads local objects first and lets Git fetch missing blobs from
+the configured promisor remote as needed, including unchanged files read as
+context. It respects Git's lazy-fetch and transport restrictions, does not
+prompt for credentials, and does not check out files or fetch the full history.
+No additional OCR option is needed; ordinary Review is unchanged.
+
 With `--analysis`, one session ID opens a single report with Review and Analysis
 tabs in `ocr viewer`. The Analysis tab shows the investigation's execution status,
 changed files in scope (not files read), model assessment, and cited evidence.
