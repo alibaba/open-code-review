@@ -112,6 +112,8 @@ review.run
 
 Ana inceleme döngüsü LLM isteklerini `llm.request`, araç yürütmelerini `tool.execute.<tool-name>` span'leri olarak kaydeder. Toplam sayılar ve gecikmeler metrik olarak da kaydedilir. Karar noktası olayları mevcut bağlama bağlı kısa ömürlü `event.<name>` span'leridir.
 
+Her LLM HTTP isteği, geçerli W3C trace context'ini `traceparent` / `tracestate` başlıkları olarak taşır. OpenTelemetry'yi destekleyen bir gateway (örneğin LiteLLM) yeni bir kök oluşturmak yerine incelemenin trace'ini sürdürür; böylece gateway span'leri kendilerini tetikleyen `llm.request` span'inin altında yer alır.
+
 Her span yararlı öznitelikler taşır:
 
 | Span | Temel öznitelikler |

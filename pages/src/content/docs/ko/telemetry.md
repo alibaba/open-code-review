@@ -132,6 +132,8 @@ review.run
 메트릭으로 기록됩니다(아래 참고).
 결정 지점 이벤트는 현재 컨텍스트에 붙은 짧은 `event.<name>` 스팬으로 발생합니다.
 
+모든 LLM HTTP 요청은 현재 W3C trace context를 `traceparent` / `tracestate` 헤더로 전송합니다. OpenTelemetry를 지원하는 게이트웨이(예: LiteLLM)는 새 트레이스를 루팅하는 대신 리뷰의 트레이스를 이어가므로, 게이트웨이 스팬은 이를 발생시킨 `llm.request` 스팬 아래에 위치합니다.
+
 스팬마다 쓸모 있는 속성이 실려 있습니다.
 
 | 스팬 | 주요 속성 |
