@@ -4,7 +4,11 @@ sidebar:
   order: 5
 ---
 
-설정 파일은 `~/.opencodereview/config.json`에 있습니다. 편집하는 방법은 세 가지입니다:
+기본 설정 파일은 `~/.opencodereview/config.json`에 있습니다. CLI에서 영구 볼륨을 사용하려면 `OCR_HOME`에 마운트 지점의 절대 경로(예: `/data/ocr`)를 지정하세요. `ocr config`, `ocr review`, `ocr viewer`가 같은 저장 디렉터리를 사용하면 뷰어에서 저장된 세션을 읽을 수 있습니다. 저장 위치 변경은 CLI에서 지원합니다.
+
+`ocr review`, `ocr scan`, `ocr viewer` 등의 기본 CLI 명령은 `OCR_HOME`으로 마운트된 저장소를 사용할 수 있습니다. GitHub PR 도우미를 사용하려면 `OCR_HOME`을 설정하지 않거나 비워 두세요. 사용자 지정 저장소가 필요하면 `ocr review`를 직접 실행하세요.
+
+설정 파일을 편집하는 방법은 세 가지입니다.
 
 - **대화형 TUI** — `ocr config provider` / `ocr config model`. 메뉴가 안내합니다.
 - **커맨드라인** — `ocr config set <key> <value>`. 스크립트와 CI에 적합합니다.
@@ -372,12 +376,23 @@ ocr config set custom_providers.my-gateway.extra_headers "x-session-affinity={oc
 
 ## 리뷰 언어 설정 {#configuring-the-review-language}
 
-`language`는 리뷰 코멘트를 어떤 언어로 쓸지 정합니다. 비어 있으면 기본값은 영어입니다:
+설정 파일을 바꾸지 않고 이번 리뷰만 일본어로 받으려면 파일의 `language` 값을 지정하지 않거나 비워 둔 상태에서 다음 명령을 실행하세요.
 
 ```bash
-ocr config set language 中文
-ocr config set language English
+OCR_LANGUAGE=Japanese ocr review
 ```
+
+이후 리뷰에서도 한국어를 사용하려면 대신 언어를 설정 파일에 저장하세요.
+
+```bash
+ocr config set language Korean
+```
+
+저장된 `language` 값이 비어 있지 않으면 `OCR_LANGUAGE`보다 우선합니다. 둘 다 지정하지 않으면 리뷰 댓글은 영어로 작성됩니다.
+
+- GitHub Actions: Action 입력에 `language: Japanese`를 지정하세요.
+- GitLab CI, Bitbucket Pipelines, CodeUp CI, GitFlic CI: CI 변수 `OCR_LANGUAGE=Japanese`를 설정하세요. GitLab 예제는 이전 CLI 버전과의 호환성을 위해 이 값을 설정 파일에도 저장합니다.
+- Gerrit: 예제에서 사용하는 OCR `1.14.0`은 `OCR_LANGUAGE`를 읽지 않습니다. 리뷰 전에 `ocr config set language Japanese`를 실행하세요.
 
 ## 관련 문서 {#see-also}
 

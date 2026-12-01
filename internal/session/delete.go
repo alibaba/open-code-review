@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"github.com/alibaba/open-code-review/internal/ocrhome"
 )
 
 // ErrSessionNotFound reports that no persisted session matched the id.
@@ -90,6 +92,7 @@ func DeleteSession(repoDir, sessionID string) error {
 	if err := removeReport(path); err != nil {
 		return fmt.Errorf("delete session %q: %w", sessionID, err)
 	}
+	removeSessionLock(path)
 	return nil
 }
 
@@ -170,11 +173,11 @@ func FindSessionsByID(sessionID string) ([]Location, error) {
 	if err := ValidateSessionID(sessionID); err != nil {
 		return nil, err
 	}
-	home, err := os.UserHomeDir()
+	home, err := ocrhome.Dir()
 	if err != nil {
-		return nil, fmt.Errorf("resolve home dir: %w", err)
+		return nil, fmt.Errorf("resolve OCR home: %w", err)
 	}
-	root := filepath.Join(home, ".opencodereview", sessionSubDir)
+	root := filepath.Join(home, sessionSubDir)
 	entries, err := os.ReadDir(root)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -218,11 +221,11 @@ func FindSessionsByID(sessionID string) ([]Location, error) {
 
 // sessionsRoot returns the directory that holds every repository's sessions.
 func sessionsRoot() (string, error) {
-	home, err := os.UserHomeDir()
+	home, err := ocrhome.Dir()
 	if err != nil {
-		return "", fmt.Errorf("resolve home dir: %w", err)
+		return "", fmt.Errorf("resolve OCR home: %w", err)
 	}
-	return filepath.Join(home, ".opencodereview", sessionSubDir), nil
+	return filepath.Join(home, sessionSubDir), nil
 }
 
 // DeleteSessionAt removes one session file found by FindSessionsByID.
@@ -237,7 +240,15 @@ func DeleteSessionAt(loc Location) error {
 		}
 		return fmt.Errorf("delete session %q: %w", loc.SessionID, err)
 	}
+	removeSessionLock(path)
 	return nil
+}
+
+// removeSessionLock drops the sidecar beside a removed session file. The
+// JSONL removal is the operation that matters: a lock still held by a live
+// process can fail to unlink on Windows, and that must not fail the delete.
+func removeSessionLock(jsonlPath string) {
+	_ = os.Remove(sessionLockPath(jsonlPath))
 }
 
 // resolveLocationPath rebuilds a Location's path from its parts and checks the two agree.
