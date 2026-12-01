@@ -98,6 +98,43 @@ func TestGetCommitMessage_IgnoresGitStderr(t *testing.T) {
 	}
 }
 
+// TestGetCommitMessage_IgnoresLogShowSignature covers a user who sets
+// log.showSignature=true: git log then prints the signature check ("No
+// signature", "Good ... signature") on stdout ahead of the message. The
+// commit carries a hand-made SSH signature, so the check fails, and git
+// prints that failure without needing a signing key.
+func TestGetCommitMessage_IgnoresLogShowSignature(t *testing.T) {
+	dir := initTestGitRepo(t)
+	git := func(stdin string, args ...string) string {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
+		cmd.Stdin = strings.NewReader(stdin)
+		out, err := cmd.Output()
+		if err != nil {
+			t.Fatalf("git %v: %v", args, err)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	tree := git("", "rev-parse", "HEAD^{tree}")
+	commit := git("tree "+tree+"\n"+
+		"author Test <test@test.com> 1700000000 +0000\n"+
+		"committer Test <test@test.com> 1700000000 +0000\n"+
+		"gpgsig -----BEGIN SSH SIGNATURE-----\n"+
+		" U1NIU0lH\n"+
+		" -----END SSH SIGNATURE-----\n"+
+		"\n"+
+		"signed commit\n", "hash-object", "-t", "commit", "-w", "--stdin")
+	git("", "config", "log.showSignature", "true")
+
+	msg, err := getCommitMessage(dir, commit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if msg != "signed commit" {
+		t.Errorf("msg = %q, want %q (signature check mixed into commit message?)", msg, "signed commit")
+	}
+}
+
 func TestResolveRepoDir_ValidGitRepo(t *testing.T) {
 	dir := initTestGitRepo(t)
 	resolved, err := resolveRepoDir(dir)
