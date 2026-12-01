@@ -60,6 +60,8 @@ func TestIsAllowedExt(t *testing.T) {
 		{".JINJA2", true},
 		{".j2", true},
 		{".J2", true},
+		{".tera", true},
+		{".TERA", true},
 		{".pug", true},
 		{".PUG", true},
 		{".ejs", true},
@@ -244,7 +246,7 @@ func TestAllowlistKeepsEveryTestedExtension(t *testing.T) {
 	tested := []string{
 		".go", ".java", ".ts", ".tsx", ".astro", ".py", ".pyi", ".php", ".phtml",
 		".rs", ".r", ".ets", ".json5", ".jsonc", ".kt", ".kts", ".fs", ".fsi", ".fsx",
-		".ftl", ".ftlh", ".ftlx", ".hbs", ".mustache", ".jinja2", ".j2", ".pug", ".graphql",
+		".ftl", ".ftlh", ".ftlx", ".hbs", ".mustache", ".jinja2", ".j2", ".tera", ".pug", ".graphql",
 		".ejs", ".liquid", ".njk",
 		".haml", ".slim", ".erb",
 		".js", ".jsx", ".c", ".h", ".cpp", ".cc", ".cxx", ".hpp", ".hxx", ".cs",
@@ -405,6 +407,11 @@ func TestIsExcludedPath(t *testing.T) {
 		{"pug fixture", "test/fixtures/page.pug", true},
 		{"pug template in tests directory", "tests/templates/page.pug", false},
 		{"pug template in test directory", "test/templates/page.pug", false},
+
+		// Tera has no extension-specific test-path convention either.
+		{"tera fixture", "test/fixtures/page.html.tera", true},
+		{"tera template", "templates/page.html.tera", false},
+		{"tera template in tests directory", "tests/templates/page.tera", false},
 
 		// EJS/Liquid/Nunjucks use the shared fixture and dependency exclusions.
 		{"ejs fixture", "test/fixtures/card.ejs", true},
