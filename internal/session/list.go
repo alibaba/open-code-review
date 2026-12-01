@@ -172,15 +172,8 @@ func LoadDetail(repoDir, sessionID string) (*Summary, []ItemDetail, error) {
 // LoadDetailAt reads a session found by its saved path, even when its original
 // checkout no longer exists or its metadata does not record a repository.
 func LoadDetailAt(path, sessionID, fallbackRepoDir string) (*Summary, []ItemDetail, error) {
-	summary := &Summary{
-		SessionID: sessionID,
-		FilePath:  path,
-		RepoDir:   fallbackRepoDir,
-		Aborted:   true,
-	}
 	var items []ItemDetail
-	err := walkSessionFile(path, func(rec summaryRecord) {
-		applyRecordToSummary(summary, rec)
+	summary, err := readSummary(path, sessionID, fallbackRepoDir, func(rec summaryRecord) {
 		if item, ok := recordToItem(rec); ok {
 			items = append(items, item)
 		}
@@ -188,43 +181,37 @@ func LoadDetailAt(path, sessionID, fallbackRepoDir string) (*Summary, []ItemDeta
 	if err != nil {
 		return nil, nil, err
 	}
-	if summary.SessionID == "" {
-		summary.SessionID = sessionID
-	}
-	applyLiveness(summary)
 	return summary, items, nil
 }
 
 func loadSummaryFromFile(path, sessionID, repoDir string) (*Summary, error) {
+	return readSummary(path, sessionID, repoDir, nil)
+}
+
+func readSummary(path, sessionID, repoDir string, visit func(summaryRecord)) (*Summary, error) {
 	summary := &Summary{
 		SessionID: sessionID,
 		FilePath:  path,
 		RepoDir:   repoDir,
 		Aborted:   true,
 	}
-	if err := walkSessionFile(path, func(rec summaryRecord) {
-		applyRecordToSummary(summary, rec)
-	}); err != nil {
+	var err error
+	summary.Running, summary.Aborted, err = ReadWithLiveness(path, func(reader io.Reader) (bool, error) {
+		readErr := readSessionRecords(reader, path, func(rec summaryRecord) {
+			applyRecordToSummary(summary, rec)
+			if visit != nil {
+				visit(rec)
+			}
+		})
+		return !summary.Aborted, readErr
+	})
+	if err != nil {
 		return nil, err
 	}
 	if summary.SessionID == "" {
 		summary.SessionID = sessionID
 	}
-	applyLiveness(summary)
 	return summary, nil
-}
-
-// applyLiveness marks an unfinished session running when its writer still
-// holds the sidecar lock. session_end has already cleared Aborted, so a
-// finished run is left alone.
-func applyLiveness(s *Summary) {
-	if s == nil || !s.Aborted || s.FilePath == "" {
-		return
-	}
-	if SessionLockHeld(s.FilePath) {
-		s.Aborted = false
-		s.Running = true
-	}
 }
 
 func walkSessionFile(path string, apply func(summaryRecord)) error {
@@ -234,7 +221,11 @@ func walkSessionFile(path string, apply func(summaryRecord)) error {
 	}
 	defer f.Close()
 
-	reader := bufio.NewReader(f)
+	return readSessionRecords(f, path, apply)
+}
+
+func readSessionRecords(source io.Reader, path string, apply func(summaryRecord)) error {
+	reader := bufio.NewReader(source)
 	for {
 		line, readErr := reader.ReadBytes('\n')
 		if len(line) > 0 {

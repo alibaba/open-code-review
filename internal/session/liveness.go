@@ -4,6 +4,8 @@
 package session
 
 import (
+	"fmt"
+	"io"
 	"os"
 	"strings"
 )
@@ -19,25 +21,41 @@ func sessionLockPath(jsonlPath string) string {
 	return jsonlPath + ".lock"
 }
 
-// SessionLockHeld reports whether a live process holds the sidecar lock for
-// the session file at jsonlPath. No lock file means not held, which is also
-// the case for sessions written before locks existed.
-//
-// When the file is free the probe acquires the lock and releases it before
-// returning, so a reader never becomes the holder.
-func SessionLockHeld(jsonlPath string) bool {
-	f, err := os.OpenFile(sessionLockPath(jsonlPath), os.O_RDWR, 0)
+func sessionLockHeld(jsonlPath string) (bool, error) {
+	f, err := os.Open(sessionLockPath(jsonlPath))
+	if os.IsNotExist(err) {
+		return false, nil
+	}
 	if err != nil {
-		return false
+		return false, err
 	}
 	defer f.Close()
 
 	acquired, err := tryLock(f)
-	if err != nil || acquired {
-		if acquired {
-			unlock(f)
-		}
-		return false
+	if err != nil {
+		return false, fmt.Errorf("probe session lock %q: %w", f.Name(), err)
 	}
-	return true
+	if acquired {
+		unlock(f)
+	}
+	return !acquired, nil
+}
+
+// ReadWithLiveness samples the writer before parsing: it may finalize and
+// unlock after the reader reaches EOF. An observed session_end always wins.
+func ReadWithLiveness(path string, read func(io.Reader) (ended bool, err error)) (running, aborted bool, err error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return false, false, fmt.Errorf("open session %q: %w", path, err)
+	}
+	defer file.Close()
+	held, probeErr := sessionLockHeld(path)
+	ended, err := read(file)
+	if err != nil || ended {
+		return false, false, err
+	}
+	if probeErr != nil {
+		return false, false, probeErr
+	}
+	return held, !held, nil
 }

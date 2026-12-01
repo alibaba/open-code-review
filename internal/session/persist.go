@@ -125,23 +125,20 @@ func (jw *jsonlWriter) open() error {
 	}
 
 	filename := filepath.Join(sessionDir, jw.sessionID+".jsonl")
-	if err := jw.openFile(filename, os.O_TRUNC); err != nil {
-		return err
-	}
-
 	lockPath := sessionLockPath(filename)
-	lf, err := os.OpenFile(lockPath, os.O_CREATE|os.O_RDWR, 0600)
+	lf, err := os.OpenFile(lockPath, os.O_CREATE|os.O_EXCL|os.O_RDWR, 0600)
 	if err != nil {
-		jw.file.Close()
-		os.Remove(filename)
 		return fmt.Errorf("open session lock: %w", err)
 	}
 	if err := lockExclusive(lf); err != nil {
 		lf.Close()
-		jw.file.Close()
 		os.Remove(lockPath)
-		os.Remove(filename)
 		return fmt.Errorf("lock session: %w", err)
+	}
+	if err := jw.openFile(filename, os.O_EXCL); err != nil {
+		lf.Close()
+		os.Remove(lockPath)
+		return err
 	}
 
 	jw.lockFile = lf

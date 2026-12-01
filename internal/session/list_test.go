@@ -5,6 +5,7 @@ package session
 
 import (
 	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -368,7 +369,7 @@ func TestSessionLivenessRunningAbortedCompleted(t *testing.T) {
 // reader holding the liveness probe does not make other readers report an
 // inactive session as running. The session is unfinished and its leftover
 // sidecar is unlocked, so no exclusive writer exists. An exclusive writer
-// still makes SessionLockHeld report true.
+// still makes the probe report a live writer.
 func TestOverlappingReadersDoNotMarkInactiveSessionRunning(t *testing.T) {
 	tmpHome := t.TempDir()
 	setTestHome(t, tmpHome)
@@ -409,13 +410,17 @@ func TestOverlappingReadersDoNotMarkInactiveSessionRunning(t *testing.T) {
 		for i := 0; i < readers; i++ {
 			go func(i int) {
 				defer wg.Done()
-				held[i] = SessionLockHeld(summary.FilePath)
+				var probeErr error
+				held[i], probeErr = sessionLockHeld(summary.FilePath)
+				if probeErr != nil {
+					t.Errorf("reader %d: %v", i, probeErr)
+				}
 			}(i)
 		}
 		wg.Wait()
 		for i, running := range held {
 			if running {
-				t.Errorf("reader %d: SessionLockHeld = true, want false for an inactive session", i)
+				t.Errorf("reader %d saw a live writer for an inactive session", i)
 			}
 		}
 	})
@@ -430,8 +435,81 @@ func TestOverlappingReadersDoNotMarkInactiveSessionRunning(t *testing.T) {
 			t.Fatalf("lockExclusive: %v", err)
 		}
 		t.Cleanup(func() { unlock(writer) })
-		if !SessionLockHeld(summary.FilePath) {
-			t.Fatal("SessionLockHeld = false, want true while an exclusive writer holds the sidecar")
+		if held, err := sessionLockHeld(summary.FilePath); err != nil || !held {
+			t.Fatalf("probe with exclusive writer = %v, %v; want true, nil", held, err)
 		}
 	})
+}
+
+func TestReadWithLivenessDuringFinalize(t *testing.T) {
+	setTestHome(t, t.TempDir())
+	for _, when := range []string{"before read", "after EOF"} {
+		t.Run(when, func(t *testing.T) {
+			repoDir := t.TempDir()
+			history := New(repoDir, "main", "model", SessionOptions{})
+			t.Cleanup(func() { CloseWithoutFinalize(history) })
+			path, err := SessionFilePath(repoDir, history.SessionID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			running, aborted, err := ReadWithLiveness(path, func(reader io.Reader) (bool, error) {
+				if when == "before read" {
+					if err := history.Finalize(); err != nil {
+						return false, err
+					}
+				}
+				var ended bool
+				if err := readSessionRecords(reader, path, func(rec summaryRecord) {
+					ended = ended || rec.Type == "session_end"
+				}); err != nil {
+					return false, err
+				}
+				if when == "after EOF" {
+					return ended, history.Finalize()
+				}
+				return ended, nil
+			})
+			if err != nil || aborted || running != (when == "after EOF") {
+				t.Fatalf("running=%v aborted=%v err=%v", running, aborted, err)
+			}
+			fresh, err := LoadSummary(repoDir, history.SessionID)
+			if err != nil || fresh.Running || fresh.Aborted || !fresh.Legacy {
+				t.Fatalf("finalized summary = %+v, %v", fresh, err)
+			}
+		})
+	}
+}
+
+func TestLoadSummaryWithRestrictedLockPermissions(t *testing.T) {
+	if os.Geteuid() == 0 || runtime.GOOS == "windows" {
+		t.Skip("requires unprivileged Unix file permissions")
+	}
+	setTestHome(t, t.TempDir())
+	repoDir := t.TempDir()
+	history := New(repoDir, "main", "model", SessionOptions{})
+	t.Cleanup(func() { CloseWithoutFinalize(history) })
+	path, err := SessionFilePath(repoDir, history.SessionID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(sessionLockPath(path), 0o400); err != nil {
+		t.Fatal(err)
+	}
+	live, err := LoadSummary(repoDir, history.SessionID)
+	if err != nil || !live.Running || live.Aborted {
+		t.Fatalf("read-only lock: summary=%+v err=%v", live, err)
+	}
+	if err := os.Chmod(sessionLockPath(path), 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadSummary(repoDir, history.SessionID); !os.IsPermission(err) {
+		t.Fatalf("unreadable lock: got %v, want permission error", err)
+	}
+	if err := history.Finalize(); err != nil {
+		t.Fatal(err)
+	}
+	terminal, err := LoadSummary(repoDir, history.SessionID)
+	if err != nil || terminal.Running || terminal.Aborted || !terminal.Legacy {
+		t.Fatalf("terminal record with unreadable lock: summary=%+v err=%v", terminal, err)
+	}
 }
