@@ -422,8 +422,9 @@ Match lines: 1
 22|      var req = new ToolRequest();
 ```
 
-When there are no matches, the tool returns the literal string
-`No matches found`.
+When a search runs but finds no matches, `No matches found` is followed by the
+search mode. In literal mode, the second line also explains how to enable regex
+search. If no search ran (for example, on an empty tree), no mode is reported.
 
 ### Pathspec cookbook
 

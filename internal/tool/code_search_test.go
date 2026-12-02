@@ -17,6 +17,8 @@ import (
 	"github.com/alibaba/open-code-review/internal/gitcmd"
 )
 
+const wantLiteralSearchMiss = "No matches found\nSearch mode: literal. If you intended a regex search, set use_perl_regexp: true."
+
 func TestBuildGrepArgs_WorkspaceMode(t *testing.T) {
 	p := NewCodeSearch(&FileReader{RepoDir: "/tmp", Ref: ""})
 	args := p.buildGrepArgs("myFunc", false, false, false, nil)
@@ -160,8 +162,30 @@ func TestGitGrep_WorkspaceMode_NoMatch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if result != "No matches found" {
-		t.Errorf("expected 'No matches found', got: %s", result)
+	if result != wantLiteralSearchMiss {
+		t.Errorf("got %q, want %q", result, wantLiteralSearchMiss)
+	}
+}
+
+func TestCodeSearchProvider_SearchModeFeedback(t *testing.T) {
+	dir := setupTestRepo(t)
+	writeTestFile(t, dir, "footer.txt", "Footer\n")
+	provider := NewCodeSearch(&FileReader{RepoDir: dir, Mode: ModeWorkspace})
+	args := map[string]any{"search_text": "Footer|footer.contact", "file_patterns": []any{"footer.txt"}}
+	if got, err := provider.Execute(t.Context(), args); err != nil || got != wantLiteralSearchMiss {
+		t.Fatalf("default literal search: got %q, %v; want %q", got, err, wantLiteralSearchMiss)
+	}
+	args["use_perl_regexp"] = true
+	if got, err := provider.Execute(t.Context(), args); err != nil || got != "File: footer.txt\nMatch lines: 1\n1|Footer\n\n" {
+		t.Fatalf("explicit regex retry: got %q, %v", got, err)
+	}
+	args["search_text"] = "missing|absent"
+	if got, err := provider.Execute(t.Context(), args); err != nil || got != "No matches found\nSearch mode: regex (use_perl_regexp: true)." {
+		t.Errorf("regex miss: got %q, %v", got, err)
+	}
+	empty := NewCodeSearch(&FileReader{Mode: ModeEmpty})
+	if got, err := empty.Execute(t.Context(), args); err != nil || got != "No matches found" {
+		t.Errorf("empty tree: got %q, %v", got, err)
 	}
 }
 
@@ -236,8 +260,8 @@ func TestGitGrep_ResultLimit(t *testing.T) {
 					// Every hit is in a binary file. The tool must still answer
 					// with its documented no-match string rather than an empty
 					// result, which the tool-use loop reads as a failed call.
-					if got != "No matches found" {
-						t.Errorf("binary-only search = %q, want %q", got, "No matches found")
+					if got != wantLiteralSearchMiss {
+						t.Errorf("binary-only search = %q, want %q", got, wantLiteralSearchMiss)
 					}
 				}
 				if tc.name == "across_files" {
@@ -274,8 +298,8 @@ func TestGitGrep_CommitMode_NoMatch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if result != "No matches found" {
-		t.Errorf("expected 'No matches found', got: %s", result)
+	if result != wantLiteralSearchMiss {
+		t.Errorf("got %q, want %q", result, wantLiteralSearchMiss)
 	}
 }
 
@@ -296,8 +320,8 @@ func TestGitGrep_CommitMode_WithPathspec(t *testing.T) {
 	if err2 != nil {
 		t.Fatal(err2)
 	}
-	if result2 != "No matches found" {
-		t.Errorf("expected 'No matches found' when pathspec excludes match, got: %s", result2)
+	if result2 != wantLiteralSearchMiss {
+		t.Errorf("excluded match: got %q, want %q", result2, wantLiteralSearchMiss)
 	}
 }
 
@@ -333,8 +357,8 @@ func TestGitGrep_CommitMode_WithBadPathspec(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if result != "No matches found" {
-		t.Errorf("expected 'No matches found' with bad pathspec, got: %s", result)
+	if result != wantLiteralSearchMiss {
+		t.Errorf("bad pathspec: got %q, want %q", result, wantLiteralSearchMiss)
 	}
 }
 
@@ -592,8 +616,8 @@ func TestGitGrep_NonGitDirectoryNoMatch(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if out != "No matches found" {
-		t.Errorf("expected 'No matches found', got: %q", out)
+	if out != wantLiteralSearchMiss {
+		t.Errorf("got %q, want %q", out, wantLiteralSearchMiss)
 	}
 }
 
@@ -782,8 +806,8 @@ func TestGitGrep_WithRunner_NoMatch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if result != "No matches found" {
-		t.Errorf("expected 'No matches found', got: %s", result)
+	if result != wantLiteralSearchMiss {
+		t.Errorf("got %q, want %q", result, wantLiteralSearchMiss)
 	}
 }
 

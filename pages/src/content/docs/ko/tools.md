@@ -377,7 +377,7 @@ Match lines: 1
 22|      var req = new ToolRequest();
 ```
 
-일치하는 곳이 없으면 `No matches found`라는 문자열을 그대로 반환합니다.
+검색을 실행했지만 일치하는 결과가 없으면 `No matches found` 다음 줄에 검색 모드가 표시됩니다. 리터럴 모드에서는 정규식 검색을 켜는 방법도 안내합니다. 빈 트리를 대상으로 하는 등 검색을 실행하지 않은 경우에는 모드를 표시하지 않습니다.
 
 ### pathspec 사용 예 {#pathspec-cookbook}
 

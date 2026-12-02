@@ -21,6 +21,7 @@ import (
 	"github.com/alibaba/open-code-review/internal/diff"
 	"github.com/alibaba/open-code-review/internal/gitcmd"
 	"github.com/alibaba/open-code-review/internal/model"
+	"github.com/alibaba/open-code-review/internal/tool"
 )
 
 func TestPartialCloneObjectReads(test *testing.T) {
@@ -148,7 +149,7 @@ func TestAnalysisGrepMissWithTransportNotice(test *testing.T) {
 			test.Fatalf("expected cold=%t for search target", cold)
 		}
 		obs, err := code.execute(test.Context(), "code_search", map[string]any{"search_text": "absent-needle", "file_patterns": []any{"main.go"}})
-		if err != nil || obs.ReturnedContent != "No matches found" || len(obs.Locations) != 0 {
+		if err != nil || obs.ReturnedContent != tool.CodeSearchNoMatches(false) || len(obs.Locations) != 0 {
 			test.Fatalf("cold=%t: %+v, %v", cold, obs, err)
 		}
 	}
