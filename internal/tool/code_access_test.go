@@ -227,6 +227,25 @@ func TestCodeAccessEmptyAndMissingTrees(test *testing.T) {
 	}
 }
 
+func TestFileReadEmptyTreeOldSide(test *testing.T) {
+	access, err := NewComparisonCodeAccess(FileReader{Mode: ModeCommit, Ref: "HEAD"}, FileReader{Mode: ModeEmpty})
+	if err != nil {
+		test.Fatal(err)
+	}
+	provider := FileReadProvider{Access: access}
+	for path, reason := range map[string]string{
+		".":       `"." is a directory; file_read does not support directories.`,
+		"./":      `"./" is a directory; file_read does not support directories.`,
+		"missing": `file "missing" does not exist in the empty tree.`,
+	} {
+		got, err := provider.Execute(test.Context(), map[string]any{"file_path": path, "side": "old"})
+		var pathErr *FileReadPathError
+		if got != "" || !errors.As(err, &pathErr) || err.Error() != "SIDE: old\nSOURCE: empty-tree\n"+reason {
+			test.Errorf("old side %q: got %q, %v", path, got, err)
+		}
+	}
+}
+
 func TestWorkspaceCodeAccess(test *testing.T) {
 	current, previous := comparisonReaders(test)
 	current.Mode, current.Ref = ModeWorkspace, ""

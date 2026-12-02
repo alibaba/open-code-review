@@ -265,7 +265,7 @@ func TestFileReadPathOutcomes(t *testing.T) {
 	for _, mode := range []ReviewMode{ModeWorkspace, ModeCommit, ModeRange} {
 		reader := &FileReader{RepoDir: repo, Mode: mode, Ref: getHeadCommit(t, repo)}
 		provider := NewFileRead(reader)
-		for _, path := range []string{"pkg", "pkg/", ".", "missing/sub", "hello[1].go", "empty"} {
+		for _, path := range []string{"pkg", "pkg/", ".", "missing/sub", "hello[1].go", "empty/sub/file", "empty"} {
 			got, err := provider.Execute(t.Context(), map[string]any{"file_path": path})
 			if path == "empty" {
 				if err != nil || got != "File: empty (Total lines: 0)\nIS_TRUNCATED: false\nLINE_RANGE: 1-0\n" {
@@ -278,7 +278,11 @@ func TestFileReadPathOutcomes(t *testing.T) {
 				t.Fatalf("mode %d path %q: %q, %v", mode, path, got, err)
 			}
 			want := fmt.Sprintf("%q is a directory; file_read does not support directories.", path)
-			if path == "missing/sub" || path == "hello[1].go" {
+			switch path {
+			case "missing/sub", "hello[1].go", "empty/sub/file":
+				if !errors.Is(err, os.ErrNotExist) {
+					t.Errorf("mode %d path %q: %v does not identify a missing path", mode, path, err)
+				}
 				target := "the working tree"
 				if mode != ModeWorkspace {
 					target = "revision " + reader.Ref
@@ -357,10 +361,12 @@ func TestFileReadWorkspaceInspectionErrors(t *testing.T) {
 		}
 	})
 	t.Run("outside", func(t *testing.T) {
-		if err := os.Symlink(t.TempDir(), filepath.Join(repo, "outside")); err != nil {
+		outside := t.TempDir()
+		writeTestFile(t, outside, "file", "")
+		if err := os.Symlink(outside, filepath.Join(repo, "outside")); err != nil {
 			t.Skipf("symlinks not available: %v", err)
 		}
-		for _, path := range []string{"outside", "outside/missing/child"} {
+		for _, path := range []string{"outside", "outside/missing/child", "outside/file/child"} {
 			_, err := provider.Execute(t.Context(), map[string]any{"file_path": path})
 			var pathErr *FileReadPathError
 			if err == nil || !strings.Contains(err.Error(), "outside repository") || errors.As(err, &pathErr) {

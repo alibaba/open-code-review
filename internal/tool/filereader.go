@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/alibaba/open-code-review/internal/gitcmd"
@@ -82,6 +83,10 @@ func directoryReadError(path string) error {
 	return &FileReadPathError{message: fmt.Sprintf("%q is a directory; file_read does not support directories.", path)}
 }
 
+func isGitTreeRoot(path string) bool {
+	return path == "." || path == "./"
+}
+
 func (fr *FileReader) Read(ctx context.Context, path string) (string, error) {
 	var content strings.Builder
 	err := fr.read(ctx, path, func(source io.Reader) error {
@@ -100,6 +105,9 @@ func (fr *FileReader) read(ctx context.Context, path string, consume func(io.Rea
 	}
 	switch fr.Mode {
 	case ModeEmpty:
+		if isGitTreeRoot(path) {
+			return directoryReadError(path)
+		}
 		return missingFile(path, "the empty tree", os.ErrNotExist)
 	case ModeCommit, ModeRange:
 		ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
@@ -139,7 +147,7 @@ func (fr *FileReader) resolveWorkspacePath(path string) (string, error) {
 
 	resolvedPath, err := filepath.EvalSymlinks(fullPath)
 	if err != nil {
-		if os.IsNotExist(err) {
+		if isPathLookupMiss(err) {
 			return "", workspaceMissingError(repoRoot, fullPath, path, err)
 		}
 		return "", fmt.Errorf("resolve file %q: %w", path, err)
@@ -157,10 +165,14 @@ func (fr *FileReader) resolveWorkspacePath(path string) (string, error) {
 	return resolvedPath, nil
 }
 
+func isPathLookupMiss(err error) bool {
+	return errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ENOTDIR)
+}
+
 func workspaceMissingError(root, fullPath, path string, cause error) error {
 	for current := fullPath; ; current = filepath.Dir(current) {
 		_, err := os.Lstat(current)
-		if os.IsNotExist(err) && current != root {
+		if isPathLookupMiss(err) && current != root {
 			continue
 		}
 		if err != nil {
@@ -173,7 +185,7 @@ func workspaceMissingError(root, fullPath, path string, cause error) error {
 		if !pathutil.WithinBase(root, ancestor) {
 			return fmt.Errorf("file path %q is outside repository", path)
 		}
-		return missingFile(path, "the working tree", cause)
+		return missingFile(path, "the working tree", errors.Join(os.ErrNotExist, cause))
 	}
 }
 
@@ -197,7 +209,7 @@ func (fr *FileReader) readGitBlob(ctx context.Context, path string, consume func
 		runner = gitcmd.New(1)
 	}
 	object := fr.Ref + ":" + path
-	root := path == "." || path == "./"
+	root := isGitTreeRoot(path)
 	if root {
 		object = fr.Ref + ":"
 	}
