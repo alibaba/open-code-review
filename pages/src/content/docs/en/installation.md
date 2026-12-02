@@ -114,6 +114,14 @@ On Windows (PowerShell 5.1+), use the PowerShell installer instead:
 irm https://open-codereview.ai/install.ps1 | iex
 ```
 
+To review the installer before running it, save it to a file and open it in Notepad. After reviewing it, run the last command.
+
+```powershell
+irm https://open-codereview.ai/install.ps1 -OutFile install.ps1
+notepad install.ps1
+.\install.ps1
+```
+
 It honours the same `OCR_INSTALL_DIR`, `OCR_VERSION`, and
 `OCR_GITHUB_MIRROR` variables (set via `$env:OCR_INSTALL_DIR` /
 `$env:OCR_VERSION` / `$env:OCR_GITHUB_MIRROR`). The default
