@@ -125,13 +125,22 @@ func TestCodeAccessSides(test *testing.T) {
 	reader.Access = access
 	for _, name := range []string{"removed.txt", "before.txt", "after.txt"} {
 		for _, side := range []string{"old", "new"} {
-			_, err := reader.Execute(context.Background(), map[string]any{"file_path": name, "side": side})
+			got, err := reader.Execute(context.Background(), map[string]any{"file_path": name, "side": side})
 			exists := (side == "new") == (name == "after.txt")
 			if (err == nil) != exists {
 				test.Fatalf("%s/%s: exists=%t, error=%v", side, name, exists, err)
 			}
-			if err != nil && side == "old" && !strings.Contains(err.Error(), previous.Ref) {
-				test.Fatalf("old error lost source: %v", err)
+			if err != nil {
+				ref := current.Ref
+				if side == "old" {
+					ref = previous.Ref
+				}
+				var missing *FileReadPathError
+				if !errors.As(err, &missing) || !strings.Contains(err.Error(), fmt.Sprintf("file %q does not exist in revision %s", name, ref)) {
+					test.Fatalf("%s/%s: wrong missing-path error: %v", side, name, err)
+				}
+			} else if name == "removed.txt" && !strings.Contains(got, "1|removed-marker") {
+				test.Fatalf("old side lost deleted content: %q", got)
 			}
 		}
 	}

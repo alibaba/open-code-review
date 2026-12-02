@@ -238,6 +238,13 @@ find the spot yourself".
 Read a range of lines from a file in its **post-change** form by default.
 Workspace, commit, and range reviews also support the optional [comparison side](#comparison-sides).
 
+`file_read` reads files only. An empty file succeeds with zero lines. A directory
+is an error in every mode; Git revisions no longer return directory listings.
+A missing-path error names the working tree or revision where the path was
+checked. For a deleted file, use `side: "old"` to read its contents before
+deletion. If the target cannot be inspected, the tool reports that error instead
+of claiming the file is missing.
+
 ### Schema
 
 ```json
@@ -458,7 +465,7 @@ Tools execute synchronously inside the agent loop, with two exceptions:
 
 When a tool errors (network failure, malformed args, file not found),
 the result is delivered to the model as a regular tool result with text
-like `"Error: file not found: src/missing.go"`. The model then decides
+like `file "src/missing.go" does not exist in the working tree.` The model then decides
 whether to retry, ask for a different file, or call `task_done`.
 
 If a tool name isn't in the registry, OCR returns the constant
