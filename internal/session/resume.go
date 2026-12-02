@@ -8,13 +8,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"os"
 	"path/filepath"
 	"sort"
 	"strings"
 
 	"github.com/alibaba/open-code-review/internal/model"
-	"github.com/alibaba/open-code-review/internal/ocrhome"
 )
 
 // ResumeState is the replayed, read-only checkpoint index for one prior session.
@@ -80,14 +78,11 @@ type resumeRecord struct {
 
 // SessionFilePath returns the JSONL path for a persisted session.
 func SessionFilePath(repoDir, sessionID string) (string, error) {
-	if sessionID == "" {
-		return "", fmt.Errorf("session id is required")
-	}
-	home, err := ocrhome.Dir()
+	dir, err := SessionsDir(repoDir)
 	if err != nil {
-		return "", fmt.Errorf("resolve OCR home: %w", err)
+		return "", err
 	}
-	return filepath.Join(home, sessionSubDir, encodeRepoPath(repoDir), sessionID+".jsonl"), nil
+	return FindJournalPath(dir, sessionID)
 }
 
 // LoadResumeState replays a previous session JSONL into a fingerprint index. A
@@ -114,7 +109,7 @@ func loadResumeState(repoDir, sessionID string, skipUnparseable bool) (*ResumeSt
 	if err != nil {
 		return nil, err
 	}
-	f, err := os.Open(path)
+	f, err := openJournal(path)
 	if err != nil {
 		return nil, fmt.Errorf("open resume session %q: %w", sessionID, err)
 	}
@@ -128,7 +123,7 @@ func loadResumeState(repoDir, sessionID string, skipUnparseable bool) (*ResumeSt
 	reader := bufio.NewReader(f)
 	for {
 		line, readErr := reader.ReadBytes('\n')
-		if readErr == io.EOF {
+		if readErr == io.EOF || isUnsealedJournal(path, state.Closed, readErr) {
 			// Bytes returned alongside EOF have no trailing newline: they are an
 			// unterminated record from a torn write. Drop and stop without parsing.
 			break

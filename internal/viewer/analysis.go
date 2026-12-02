@@ -19,6 +19,7 @@ import (
 	"github.com/yuin/goldmark/extension"
 
 	"github.com/alibaba/open-code-review/internal/behaviortask"
+	"github.com/alibaba/open-code-review/internal/session"
 )
 
 type analysisPage struct {
@@ -108,14 +109,20 @@ func handleAnalysis(w http.ResponseWriter, r *http.Request, root, repo, id strin
 		http.NotFound(w, r)
 		return
 	}
-	file, err := os.OpenInRoot(root, filepath.Join(repo, id+".jsonl"))
+	path, err := session.FindJournalPath(filepath.Join(root, repo), id)
 	if err != nil {
 		http.NotFound(w, r)
 		return
 	}
-	defer file.Close()
+	file, err := os.OpenInRoot(root, filepath.Join(repo, filepath.Base(path)))
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	input := session.OpenJournal(file)
+	defer input.Close()
 	var start map[string]any
-	if err := json.NewDecoder(file).Decode(&start); err != nil || start["type"] != "session_start" {
+	if err := json.NewDecoder(input).Decode(&start); err != nil || start["type"] != "session_start" {
 		http.NotFound(w, r)
 		return
 	}

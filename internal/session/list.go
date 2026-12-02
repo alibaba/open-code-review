@@ -132,12 +132,9 @@ func ListSessions(repoDir string) ([]Summary, error) {
 		return nil, fmt.Errorf("read sessions dir %q: %w", dir, err)
 	}
 	summaries := make([]Summary, 0, len(entries))
-	for _, entry := range entries {
+	for _, entry := range JournalEntries(dir, entries) {
 		name := entry.Name()
-		if entry.IsDir() || !strings.HasSuffix(name, ".jsonl") {
-			continue
-		}
-		sessionID := strings.TrimSuffix(name, ".jsonl")
+		sessionID := JournalStem(name)
 		summary, err := loadSummaryFromFile(filepath.Join(dir, name), sessionID, repoDir)
 		if err != nil {
 			continue
@@ -215,20 +212,28 @@ func readSummary(path, sessionID, repoDir string, visit func(summaryRecord)) (*S
 }
 
 func walkSessionFile(path string, apply func(summaryRecord)) error {
-	f, err := os.Open(path)
+	f, err := openJournal(path)
 	if err != nil {
 		return fmt.Errorf("open session %q: %w", path, err)
 	}
 	defer f.Close()
 
-	return readSessionRecords(f, path, apply)
+	ended := false
+	err = readSessionRecords(f, path, func(rec summaryRecord) {
+		ended = ended || rec.Type == "session_end"
+		apply(rec)
+	})
+	if isUnsealedJournal(path, ended, err) {
+		return nil
+	}
+	return err
 }
 
 func readSessionRecords(source io.Reader, path string, apply func(summaryRecord)) error {
 	reader := bufio.NewReader(source)
 	for {
 		line, readErr := reader.ReadBytes('\n')
-		if len(line) > 0 {
+		if len(line) > 0 && (readErr == nil || readErr == io.EOF) {
 			var rec summaryRecord
 			if err := json.Unmarshal(line, &rec); err == nil {
 				apply(rec)

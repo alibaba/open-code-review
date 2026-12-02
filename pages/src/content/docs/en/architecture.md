@@ -393,11 +393,13 @@ or MCP for external business context — see [Tools](../tools/#customizing-tools
 
 ## Persistence
 
-Every review is written to disk as JSONL:
+Review sessions are written to disk as plain JSONL by default:
 
 ```
 ~/.opencodereview/sessions/<encoded-repo-path>/<session-id>.jsonl
 ```
+
+With `ocr review --session-encoding gzip`, the same records are written to `<session-id>.jsonl.gz` during the review. The reader verifies each gzip member before reading its records.
 
 The repo path is **not** base64-encoded; `encodeRepoPath` (in
 `internal/session/persist.go`) replaces `/` and `\` with `-` and `:` with

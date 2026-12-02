@@ -54,6 +54,7 @@ func NewCommentWorkerPool(workerCount int) *CommentWorkerPool {
 // Args holds all dependencies and configuration needed to run a review session.
 type Args struct {
 	AnalysisEnabled bool
+	JournalEncoding string
 	// RepoDir is the root of the git repository.
 	RepoDir string
 
@@ -223,6 +224,7 @@ func New(args Args) *Agent {
 		}
 		args.Session = session.New(args.RepoDir, gitBranch, args.Model, session.SessionOptions{
 			AnalysisEnabled: args.AnalysisEnabled,
+			JournalEncoding: args.JournalEncoding,
 			ReviewMode:      mode,
 			DiffFrom:        args.From,
 			DiffTo:          args.To,

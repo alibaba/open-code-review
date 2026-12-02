@@ -465,6 +465,34 @@ func TestPeekAndLoadSessionLiveness(t *testing.T) {
 	})
 }
 
+func TestViewerReadsCompressedJournal(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	repoDir := t.TempDir()
+	history := session.New(repoDir, "main", "test-model", session.SessionOptions{
+		JournalEncoding: session.JournalEncodingGzip,
+	})
+	t.Cleanup(func() { session.CloseWithoutFinalize(history) })
+	path := sessionFilePath(t, repoDir, history.SessionID)
+	root, encoded := splitSessionPath(path)
+	repos, err := DiscoverRepos(root)
+	if err != nil || len(repos) != 1 || repos[0].SessionCount != 1 {
+		t.Fatalf("visible repositories = %+v, err = %v", repos, err)
+	}
+	summaries, err := ListSessions(root, encoded)
+	if err != nil || len(summaries) != 1 || summaries[0].SessionID != history.SessionID || !summaries[0].Running {
+		t.Fatalf("live summaries = %+v, err = %v", summaries, err)
+	}
+	if err := history.Finalize(); err != nil {
+		t.Fatal(err)
+	}
+	report, err := LoadSession(root, encoded, history.SessionID)
+	if err != nil || report.Summary.Running || report.Summary.Aborted || report.Summary.Model != "test-model" {
+		t.Fatalf("final viewer report = %+v, err = %v", report, err)
+	}
+}
+
 func sessionFilePath(t *testing.T, repoDir, sessionID string) string {
 	t.Helper()
 	summary, err := session.LoadSummary(repoDir, sessionID)

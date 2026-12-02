@@ -310,6 +310,8 @@ metadata such as `llm` or `trace_id` may be present.
 ~/.opencodereview/sessions/<path-encoded-repo-path>/<session-id>.jsonl
 ```
 
+Sessions started with `ocr review --session-encoding gzip` use the same path with a `.jsonl.gz` extension.
+
 The repo path is encoded by replacing `/` and `\` with `-` and `:` with
 `_` (e.g. `/Users/foo/my-repo` → `Users-foo-my-repo`). Browse sessions
 with `ocr viewer`. Delete the directory to wipe history; OCR regenerates

@@ -138,6 +138,7 @@ type ToolResultRecord struct {
 // SessionOptions holds optional metadata for a new session.
 type SessionOptions struct {
 	AnalysisEnabled bool
+	JournalEncoding string
 	tracePath       string
 	ReviewMode      string
 	DiffFrom        string

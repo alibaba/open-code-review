@@ -64,14 +64,10 @@ func DiscoverRepos(root string) ([]RepoInfo, error) {
 		if err != nil {
 			continue
 		}
-		for _, se := range subEntries {
-			if strings.HasSuffix(se.Name(), ".jsonl") {
-				info.SessionCount++
-				if fi, err := se.Info(); err == nil {
-					if fi.ModTime().After(info.LastModified) {
-						info.LastModified = fi.ModTime()
-					}
-				}
+		for _, se := range session.JournalEntries(repoDir, subEntries) {
+			info.SessionCount++
+			if fi, err := se.Info(); err == nil && fi.ModTime().After(info.LastModified) {
+				info.LastModified = fi.ModTime()
 			}
 		}
 		if info.SessionCount > 0 {
@@ -123,16 +119,12 @@ func ListSessions(root, encodedRepo string) ([]SessionSummary, error) {
 	}
 
 	var summaries []SessionSummary
-	for _, e := range entries {
-		if !strings.HasSuffix(e.Name(), ".jsonl") {
-			continue
-		}
-		sessionID := strings.TrimSuffix(e.Name(), ".jsonl")
+	for _, e := range session.JournalEntries(repoDir, entries) {
 		s, err := peekSession(filepath.Join(repoDir, e.Name()))
 		if err != nil {
 			continue // skip unreadable files
 		}
-		s.SessionID = sessionID
+		s.SessionID = session.JournalStem(e.Name())
 		summaries = append(summaries, s)
 	}
 
@@ -479,7 +471,10 @@ func LoadSession(root, encodedRepo, sessionID string) (*ViewSession, error) {
 	if err != nil {
 		return nil, err
 	}
-	path := filepath.Join(root, encodedRepo, sessionID+".jsonl")
+	path, err := session.FindJournalPath(filepath.Join(root, encodedRepo), sessionID)
+	if err != nil {
+		return nil, err
+	}
 	var vs *ViewSession
 	running, aborted, err := session.ReadWithLiveness(path, func(reader io.Reader) (bool, error) {
 		var readErr error

@@ -120,6 +120,7 @@ staged + unstaged + untracked changes in the current directory's repo.
 | `--preview` | `-p` | `false` | Run the filter pipeline but skip the LLM. Prints the file list and exclusion reasons. Honors `--format json`; `--format sarif` is not supported (a preview has no completed findings to emit). |
 | `--no-filter` | — | `false` | Keep all review comments and skip the per-subtask `REVIEW_FILTER_TASK` LLM post-processing call. A subtask reviews a single file or a bundle of related files. |
 | `--resume <session-id>` | — | — | Resume from a previous compatible range, commit, or workspace review session. |
+| `--session-encoding <jsonl\|gzip>` | — | `jsonl` | Stream review records to a plain or gzip-compressed JSONL journal. Session commands and resume read both encodings. |
 | `--format <fmt>` | `-f` | `text` | `text` (human-readable), `json` (machine-readable comment array), or `sarif` (SARIF 2.1.0 report for GitHub Code Scanning). |
 | `--output <path>` | `-o` | stdout | Write review results to a UTF-8 file (`-` means stdout). Lazily created on first write so failed runs leave existing files untouched. Text format automatically strips ANSI color codes. |
 | `--audience <who>` | — | `human` | `human` streams progress lines (to stderr when `--format` is `json`/`sarif`, so stdout stays a single parseable document); `agent` suppresses progress entirely and prints only the final summary / JSON. |
@@ -138,6 +139,8 @@ staged + unstaged + untracked changes in the current directory's repo.
 | `--provider <name>` | — | — | Select a configured provider for this run. Names under both `providers` and `custom_providers` are accepted. |
 | `--model <name>` | — | — | Override the resolved LLM model for this run (e.g., `claude-opus-4-6`). |
 | `--max-git-procs <n>` | — | `16` | Maximum number of concurrent Git subprocesses across Review and Analysis combined. |
+
+Use `--session-encoding gzip` to reduce disk use while a long review is running. OCR writes `.jsonl.gz` in independently checked gzip members, sealing each checkpoint as it is saved. Session commands, the viewer, and `--resume` can read verified records before a truncated final member. A checksum mismatch makes the journal unreadable. To remove it, use `ocr session rm <session-id>` without `--repo`. If a session ID has both file formats, OCR lists it once, reads the plain JSONL file, and removes both files when deleting the session.
 
 > Mode flags are mutually exclusive: pass either `--from`/`--to`, or
 > `--commit`, or neither (workspace mode). Mixing them is a hard error.

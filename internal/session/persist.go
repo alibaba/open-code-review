@@ -5,8 +5,10 @@ package session
 
 import (
 	"bufio"
+	"compress/gzip"
 	"crypto/rand"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -23,7 +25,7 @@ import (
 var sessionSubDir = "sessions"
 
 // jsonlWriter streams session records to a JSONL file under
-// $HOME/.opencodereview/sessions/<encoded-repo-path>/<session-id>.jsonl.
+// the repository's sessions directory.
 // It is safe for concurrent use by multiple goroutines.
 type jsonlWriter struct {
 	mu              sync.Mutex
@@ -39,8 +41,10 @@ type jsonlWriter struct {
 	scanPaths       []string
 	resumedFrom     string
 	analysisEnabled bool
+	journalEncoding string
 	file            *os.File
 	lockFile        *os.File
+	compressor      *compressedJournalWriter
 	writer          *bufio.Writer
 	lastUUID        string // tracks chain of records via parentUuid
 }
@@ -60,6 +64,7 @@ func newJSONLWriter(sessionID, repoDir, gitBranch, model string, opts SessionOpt
 		scanPaths:       append([]string(nil), opts.ScanPaths...),
 		resumedFrom:     opts.ResumedFrom,
 		analysisEnabled: opts.AnalysisEnabled,
+		journalEncoding: opts.JournalEncoding,
 	}
 	var err error
 	if opts.tracePath != "" {
@@ -124,7 +129,7 @@ func (jw *jsonlWriter) open() error {
 		return fmt.Errorf("create session dir: %w", err)
 	}
 
-	filename := filepath.Join(sessionDir, jw.sessionID+".jsonl")
+	filename := filepath.Join(sessionDir, jw.sessionID+journalSuffixFor(jw.journalEncoding))
 	lockPath := sessionLockPath(filename)
 	lf, err := os.OpenFile(lockPath, os.O_CREATE|os.O_EXCL|os.O_RDWR, 0600)
 	if err != nil {
@@ -151,8 +156,43 @@ func (jw *jsonlWriter) openFile(filename string, flags int) error {
 		return fmt.Errorf("open session file: %w", err)
 	}
 	jw.file = f
-	jw.writer = bufio.NewWriter(f)
+	if isCompressedJournal(filename) {
+		stream, err := gzip.NewWriterLevel(f, gzip.BestSpeed)
+		if err != nil {
+			return errors.Join(err, f.Close())
+		}
+		jw.compressor = &compressedJournalWriter{file: f, stream: stream}
+		jw.writer = bufio.NewWriter(jw.compressor)
+	} else {
+		jw.writer = bufio.NewWriter(f)
+	}
 	return nil
+}
+
+func (jw *jsonlWriter) flushLocked() error {
+	if jw.writer != nil {
+		if err := jw.writer.Flush(); err != nil {
+			return err
+		}
+	}
+	if jw.compressor != nil {
+		return jw.compressor.finishMember()
+	}
+	return nil
+}
+
+func (jw *jsonlWriter) closeFileLocked() error {
+	var err error
+	if jw.compressor != nil {
+		err = jw.compressor.finishMember()
+		jw.compressor = nil
+	}
+	if jw.file != nil {
+		err = errors.Join(err, jw.file.Close())
+		jw.file = nil
+	}
+	jw.writer = nil
+	return err
 }
 
 func (jw *jsonlWriter) closeLockLocked() {
@@ -163,6 +203,9 @@ func (jw *jsonlWriter) closeLockLocked() {
 }
 
 func (jw *jsonlWriter) writeRecordLocked(rec map[string]any) {
+	if jw.writer == nil {
+		return
+	}
 	data, err := json.Marshal(rec)
 	if err != nil {
 		fmt.Printf("[ocr session] failed to marshal record: %v\n", err)
@@ -216,7 +259,7 @@ func (jw *jsonlWriter) WriteSessionStart(startTime time.Time) string {
 	// Flush now so a reader can see the run, and its metadata, before the
 	// first checkpoint. The buffer would otherwise hold this record through
 	// a long model request.
-	jw.writer.Flush()
+	jw.flushLocked()
 	jw.lastUUID = uuid
 	return uuid
 }
@@ -263,9 +306,7 @@ func (jw *jsonlWriter) writeReviewItemRecord(recordType, filePath, oldPath, newP
 		rec["error"] = errorMsg
 	}
 	jw.writeRecordLocked(rec)
-	if jw.writer != nil {
-		jw.writer.Flush()
-	}
+	jw.flushLocked()
 	jw.lastUUID = uuid
 	return uuid
 }
@@ -406,9 +447,7 @@ func (jw *jsonlWriter) WriteResumeLineage(l *ResumeLineage) string {
 	// of lineage is to survive a run that dies. Left buffered it would only reach
 	// disk when the first item completes, which is exactly the window where a run
 	// is most likely to die instead.
-	if jw.writer != nil {
-		jw.writer.Flush()
-	}
+	jw.flushLocked()
 	jw.lastUUID = uuid
 	return uuid
 }
@@ -451,13 +490,7 @@ func (jw *jsonlWriter) WriteSessionEnd(duration time.Duration, filesReviewed []s
 	// final record is reported rather than swallowed.
 	data, err := json.Marshal(rec)
 	if err != nil {
-		if jw.writer != nil {
-			jw.writer.Flush()
-		}
-		if jw.file != nil {
-			jw.file.Close()
-		}
-		return fmt.Errorf("marshal session_end: %w", err)
+		return errors.Join(fmt.Errorf("marshal session_end: %w", err), jw.flushLocked(), jw.closeFileLocked())
 	}
 
 	var writeErr error
@@ -470,10 +503,8 @@ func (jw *jsonlWriter) WriteSessionEnd(duration time.Duration, filesReviewed []s
 			writeErr = fmt.Errorf("flush session_end: %w", err)
 		}
 	}
-	if jw.file != nil {
-		if err := jw.file.Close(); err != nil && writeErr == nil {
-			writeErr = fmt.Errorf("close session file: %w", err)
-		}
+	if err := jw.closeFileLocked(); err != nil {
+		return errors.Join(writeErr, fmt.Errorf("close session file: %w", err))
 	}
 	return writeErr
 }
@@ -481,11 +512,7 @@ func (jw *jsonlWriter) WriteSessionEnd(duration time.Duration, filesReviewed []s
 func (jw *jsonlWriter) flushAndClose() {
 	jw.mu.Lock()
 	defer jw.mu.Unlock()
-	if jw.writer != nil {
-		jw.writer.Flush()
-	}
-	if jw.file != nil {
-		jw.file.Close()
-	}
+	jw.flushLocked()
+	jw.closeFileLocked()
 	jw.closeLockLocked()
 }

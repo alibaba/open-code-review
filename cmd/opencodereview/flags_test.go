@@ -51,6 +51,14 @@ func TestParseReviewFlagsProviderAndModelOverrides(t *testing.T) {
 	}
 }
 
+func TestParseReviewFlagsSessionEncoding(t *testing.T) {
+	for _, arg := range []string{"--session-encoding=", "--session-encoding=zstd"} {
+		if _, err := parseReviewFlags([]string{arg}); err == nil || !strings.Contains(err.Error(), "must be jsonl or gzip") {
+			t.Errorf("parseReviewFlags(%q) error = %v", arg, err)
+		}
+	}
+}
+
 func TestParseReviewFlagsResume(t *testing.T) {
 	opts, err := parseReviewFlags([]string{"--from", "main", "--to", "feature", "--resume", "session-123"})
 	if err != nil {

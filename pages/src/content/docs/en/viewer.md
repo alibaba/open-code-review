@@ -258,6 +258,8 @@ The viewer reads from:
     └── <session-id>.jsonl
 ```
 
+The viewer also reads `.jsonl.gz` sessions created with `ocr review --session-encoding gzip`.
+
 Each line in the JSONL file is one event:
 
 ```json
