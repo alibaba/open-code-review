@@ -12,6 +12,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/alibaba/open-code-review/internal/ocrhome"
 )
 
 type AnalysisOptions struct {
@@ -43,6 +45,7 @@ type Summary struct {
 	TotalComments  int              `json:"total_comments"`
 	LLMFailures    int64            `json:"llm_failures"`
 	Aborted        bool             `json:"aborted"`
+	Running        bool             `json:"running"`
 	Legacy         bool             `json:"legacy"`
 	RunManifest    *RunManifest     `json:"run_manifest,omitempty"`
 
@@ -101,11 +104,11 @@ type summaryRecord struct {
 // SessionsDir returns the on-disk directory that holds JSONL session files
 // for a given repository. It does not create the directory.
 func SessionsDir(repoDir string) (string, error) {
-	home, err := os.UserHomeDir()
+	home, err := ocrhome.Dir()
 	if err != nil {
-		return "", fmt.Errorf("resolve home dir: %w", err)
+		return "", fmt.Errorf("resolve OCR home: %w", err)
 	}
-	return filepath.Join(home, ".opencodereview", sessionSubDir, encodeRepoPath(repoDir)), nil
+	return filepath.Join(home, sessionSubDir, encodeRepoPath(repoDir)), nil
 }
 
 // ListSessions enumerates all persisted sessions for the given repository
@@ -168,15 +171,8 @@ func LoadDetail(repoDir, sessionID string) (*Summary, []ItemDetail, error) {
 // LoadDetailAt reads a session found by its saved path, even when its original
 // checkout no longer exists or its metadata does not record a repository.
 func LoadDetailAt(path, sessionID, fallbackRepoDir string) (*Summary, []ItemDetail, error) {
-	summary := &Summary{
-		SessionID: sessionID,
-		FilePath:  path,
-		RepoDir:   fallbackRepoDir,
-		Aborted:   true,
-	}
 	var items []ItemDetail
-	err := walkSessionFile(path, func(rec summaryRecord) {
-		applyRecordToSummary(summary, rec)
+	summary, err := readSummary(path, sessionID, fallbackRepoDir, func(rec summaryRecord) {
 		if item, ok := recordToItem(rec); ok {
 			items = append(items, item)
 		}
@@ -184,22 +180,31 @@ func LoadDetailAt(path, sessionID, fallbackRepoDir string) (*Summary, []ItemDeta
 	if err != nil {
 		return nil, nil, err
 	}
-	if summary.SessionID == "" {
-		summary.SessionID = sessionID
-	}
 	return summary, items, nil
 }
 
 func loadSummaryFromFile(path, sessionID, repoDir string) (*Summary, error) {
+	return readSummary(path, sessionID, repoDir, nil)
+}
+
+func readSummary(path, sessionID, repoDir string, visit func(summaryRecord)) (*Summary, error) {
 	summary := &Summary{
 		SessionID: sessionID,
 		FilePath:  path,
 		RepoDir:   repoDir,
 		Aborted:   true,
 	}
-	if err := walkSessionFile(path, func(rec summaryRecord) {
-		applyRecordToSummary(summary, rec)
-	}); err != nil {
+	var err error
+	summary.Running, summary.Aborted, err = ReadWithLiveness(path, func(reader io.Reader) (bool, error) {
+		readErr := readSessionRecords(reader, path, func(rec summaryRecord) {
+			applyRecordToSummary(summary, rec)
+			if visit != nil {
+				visit(rec)
+			}
+		})
+		return !summary.Aborted, readErr
+	})
+	if err != nil {
 		return nil, err
 	}
 	if summary.SessionID == "" {
@@ -215,7 +220,11 @@ func walkSessionFile(path string, apply func(summaryRecord)) error {
 	}
 	defer f.Close()
 
-	reader := newSessionRecordReader(f)
+	return readSessionRecords(f, path, apply)
+}
+
+func readSessionRecords(source io.Reader, path string, apply func(summaryRecord)) error {
+	reader := newSessionRecordReader(source)
 	for {
 		line, readErr := reader.readRecord()
 		if len(line) > 0 {

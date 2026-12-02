@@ -20,7 +20,8 @@ var llmCmd = &cobra.Command{
 	Short: "LLM utility commands",
 	Long:  "LLM utility commands.",
 	Example: `  ocr llm test                   Verify LLM connectivity and configuration
-  ocr llm providers              List available built-in providers`,
+  ocr llm providers              List available built-in providers
+  ocr llm models                 List models for the active ChatGPT account`,
 	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		return cmd.Help()
@@ -75,11 +76,7 @@ func runLLMTestWithConfigPath(configPath string) error {
 	if err != nil {
 		return fmt.Errorf("load test task config: %w", err)
 	}
-	var lang string
-	if appCfg != nil {
-		lang = appCfg.Language
-	}
-	task.ApplyLanguage(lang)
+	task.ApplyLanguage(configuredLanguage(appCfg))
 
 	timeout := 30 * time.Second
 	if task.Timeout > 0 {

@@ -45,6 +45,7 @@ func validateAnalysisOptions(opts reviewOptions) error {
 type analysisRequest struct {
 	input                               behaviortask.Input
 	endpoint                            llm.ResolvedEndpoint
+	rawHolder                           *llm.RawHolder
 	model, provider, language, reviewID string
 	maxTokens                           int
 	budget                              int64
@@ -60,7 +61,7 @@ func analysisInputForReview(cc *commonContext, opts reviewOptions, runtime *llmR
 		input.Contexts = []behaviortask.Context{{ID: "background", Kind: "background", Source: "review background input", Version: "v1", CollectedAt: time.Now().UTC().Format(time.RFC3339), Content: opts.background}}
 	}
 	return analysisRequest{
-		input: input, endpoint: runtime.Endpoint, maxTokens: cc.Template.MaxTokens,
+		input: input, endpoint: runtime.Endpoint, rawHolder: runtime.RawHolder, maxTokens: cc.Template.MaxTokens,
 		model: runtime.Model, provider: runtime.Provider, language: runtime.RuntimeConfig.Language,
 		reviewID: reviewID, budget: int64(opts.analysisMaxTokensBudget), timeout: time.Duration(opts.concurrentTaskTimeout) * time.Minute,
 	}
@@ -72,14 +73,13 @@ type analysisExecution struct {
 	directory  string
 	artifacts  *behaviortask.Artifacts
 	collector  *llm.RetryCollector
-	closeRaw   func()
 	timeout    time.Duration
 	fallback   behaviortask.Result
 }
 
 func newAnalysisExecution(request analysisRequest) *analysisExecution {
 	input := request.input
-	execution := &analysisExecution{closeRaw: func() {}, timeout: request.timeout,
+	execution := &analysisExecution{timeout: request.timeout,
 		fallback: behaviortask.Result{
 			SchemaVersion: behaviortask.SchemaVersion, SubmissionStatus: "not_submitted", StopReason: "preparation", Model: request.model,
 			Comparison: behaviortask.Comparison{Repository: input.RepoDir, Mode: input.Mode,
@@ -141,29 +141,17 @@ func (execution *analysisExecution) prepare(ctx context.Context, request analysi
 	}
 	tpl.MaxTokens = request.maxTokens
 	execution.collector = llm.NewRetryCollector()
-	var raw *llm.RawHolder
-	if llm.RawLoggingEnabled() {
-		raw = llm.NewRawHolder()
-	}
-	client := llm.NewLLMClient(request.endpoint, execution.collector, raw)
+	client := llm.NewLLMClient(request.endpoint, execution.collector, request.rawHolder)
 	execution.runner, err = behaviortask.NewRunner(ctx, behaviortask.Deps{LLMClient: client, Model: request.model, Language: request.language,
 		Template: tpl, Artifacts: execution.artifacts, ReportID: request.reviewID, MaxTokensBudget: request.budget,
 		NewRequestMeta: func(key string, taskType session.TaskType, requestNo int) llm.RequestMeta {
 			return llm.RequestMeta{Provider: request.provider, Model: request.model, FilePath: key, TaskType: string(taskType), RequestNo: requestNo}
 		},
 	}, input)
-	if err != nil {
-		return err
-	}
-	if raw != nil {
-		writer, err := session.NewAnalysisRawWriter(directory, request.reviewID)
-		execution.closeRaw = attachRawWriter(raw, writer, err)
-	}
-	return nil
+	return err
 }
 
 func (execution *analysisExecution) run(ctx context.Context) (behaviortask.Result, error) {
-	defer func() { execution.closeRaw() }()
 	if execution.timeout > 0 {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, execution.timeout)
