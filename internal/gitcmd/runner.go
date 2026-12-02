@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -42,6 +43,7 @@ var cancelGracePeriod = 5 * time.Second
 type Runner struct {
 	sem             chan struct{}
 	noLazyFetch     bool
+	promisor        bool
 	configArgs      []string
 	configuredRepo  string
 	effectiveConfig bool
@@ -107,6 +109,17 @@ func (r *Runner) ForAnalysis(ctx context.Context, repo string) (*Runner, error) 
 	}
 	seen := map[string]bool{}
 	for key := range strings.SplitSeq(string(keys), "\x00") {
+		if local.noLazyFetch && !local.promisor {
+			switch {
+			case key == "extensions.partialclone", strings.HasPrefix(key, "remote.") && strings.HasSuffix(key, ".partialclonefilter"):
+				local.promisor = true
+			case strings.HasPrefix(key, "remote.") && strings.HasSuffix(key, ".promisor"):
+				local.promisor, err = local.ConfigBool(ctx, repo, key)
+				if err != nil {
+					return nil, err
+				}
+			}
+		}
 		index := strings.LastIndexByte(key, '.')
 		if !strings.HasPrefix(key, "filter.") || index <= len("filter.") {
 			continue
@@ -141,7 +154,12 @@ func (r *Runner) command(ctx context.Context, repoDir string, args ...string) *e
 			key, _, _ := strings.Cut(entry, "=")
 			switch strings.ToUpper(key) {
 			case "GIT_CEILING_DIRECTORIES", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_CONFIG_NOSYSTEM",
-				"GIT_ALLOW_PROTOCOL", "GIT_PROTOCOL_FROM_USER", "GIT_NO_LAZY_FETCH":
+				"GIT_ALLOW_PROTOCOL", "GIT_PROTOCOL_FROM_USER", "GIT_NO_LAZY_FETCH",
+				"GIT_SSH", "GIT_SSH_COMMAND", "GIT_SSH_VARIANT", "GIT_PROXY_COMMAND",
+				"GIT_SSL_CAINFO", "GIT_SSL_CAPATH", "GIT_SSL_CERT", "GIT_SSL_KEY", "GIT_SSL_VERSION", "GIT_SSL_CIPHER_LIST",
+				"GIT_SSL_CERT_TYPE", "GIT_SSL_KEY_TYPE", "GIT_SSL_CERT_PASSWORD_PROTECTED",
+				"GIT_PROXY_SSL_CAINFO", "GIT_PROXY_SSL_CERT", "GIT_PROXY_SSL_KEY", "GIT_PROXY_SSL_CERT_PASSWORD_PROTECTED",
+				"GIT_HTTP_PROXY_AUTHMETHOD", "GIT_HTTP_LOW_SPEED_LIMIT", "GIT_HTTP_LOW_SPEED_TIME":
 			default:
 				if strings.HasPrefix(strings.ToUpper(key), "GIT_") {
 					continue
@@ -165,20 +183,34 @@ func (r *Runner) command(ctx context.Context, repoDir string, args ...string) *e
 var ErrFetchProhibited = errors.New("required Git object unavailable: lazy fetching is prohibited")
 var ErrFetchFailed = errors.New("required Git object unavailable: fetch from the promisor remote failed")
 
+const objectIDPattern = `(?:[0-9a-f]{40}|[0-9a-f]{64})`
+
+var (
+	promisorFailure = regexp.MustCompile(`(?m)^fatal: could not fetch ` + objectIDPattern + ` from promisor remote(?: '[^\r\n]*')?\r?$`)
+	transportDenied = regexp.MustCompile(`(?m)^fatal: transport '[^'\r\n]+' not allowed\r?$`)
+	missingObject   = regexp.MustCompile(`(?m)^fatal: (?:git cat-file ` + objectIDPattern + `: bad file|bad object ` + objectIDPattern + `:[^\r\n]+)\r?$`)
+	missingGrepBlob = regexp.MustCompile(`(?m)^error: '[^\r\n]+': unable to read ` + objectIDPattern + `\r?$`)
+)
+
 func (r *Runner) objectReadError(stderr []byte, err error) error {
 	var exitErr *exec.ExitError
-	if r.configuredRepo == "" || !errors.As(err, &exitErr) {
+	if r.configuredRepo == "" || len(stderr) == 0 || (err != nil && !errors.As(err, &exitErr)) {
 		return nil
 	}
-	promisor := bytes.Contains(stderr, []byte(" from promisor remote"))
-	if r.noLazyFetch && (promisor || bytes.Contains(stderr, []byte(": bad file")) || bytes.Contains(stderr, []byte("fatal: bad object "))) {
+	if r.noLazyFetch && r.promisor && missingGrepBlob.Match(stderr) {
 		return ErrFetchProhibited
 	}
-	if promisor {
-		if bytes.Contains(stderr, []byte("' not allowed")) {
+	if err == nil {
+		return nil
+	}
+	if promisorFailure.Match(stderr) {
+		if r.noLazyFetch || transportDenied.Match(stderr) {
 			return ErrFetchProhibited
 		}
 		return ErrFetchFailed
+	}
+	if r.noLazyFetch && r.promisor && missingObject.Match(stderr) {
+		return ErrFetchProhibited
 	}
 	return nil
 }
@@ -205,6 +237,30 @@ func (r *Runner) acquire(ctx context.Context) error {
 }
 
 func (r *Runner) release() { <-r.sem }
+
+func (r *Runner) start(ctx context.Context, cmd *exec.Cmd) (func(), error) {
+	if r.configuredRepo == "" {
+		return func() {}, cmd.Start()
+	}
+	cmd.Cancel = nil
+	killTree, closeTree, err := startAnalysisTree(cmd)
+	if err != nil {
+		return nil, err
+	}
+	done := make(chan struct{})
+	stop := context.AfterFunc(ctx, func() {
+		defer close(done)
+		killTree()
+	})
+	return func() {
+		if !stop() {
+			<-done
+		} else if ctx.Err() != nil {
+			killTree()
+		}
+		closeTree()
+	}, nil
+}
 
 // outputPipe is a pipe pair owned by the Runner instead of by exec.Cmd. Owning
 // both ends lets the Runner decide when the read side stops waiting: os/exec
@@ -368,9 +424,11 @@ func (r *Runner) capture(ctx context.Context, repoDir string, combined bool, std
 		cmd.Stderr = errPipe.w
 	}
 
-	if err := cmd.Start(); err != nil {
+	finish, err := r.start(ctx, cmd)
+	if err != nil {
 		return nil, nil, err
 	}
+	defer finish()
 	// The child holds its own descriptors now; ours would hide EOF otherwise.
 	outPipe.closeWrite()
 	if errPipe != nil {
@@ -487,13 +545,17 @@ func (r *Runner) Stream(ctx context.Context, repoDir string, consume func(stdout
 		errPipe.closeRead()
 	}
 
-	cmd := r.command(ctx, repoDir, args...)
+	commandCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	cmd := r.command(commandCtx, repoDir, args...)
 	cmd.Stdout = outPipe.w
 	cmd.Stderr = errPipe.w
 
-	if err := cmd.Start(); err != nil {
+	finish, err := r.start(commandCtx, cmd)
+	if err != nil {
 		return err
 	}
+	defer finish()
 	outPipe.closeWrite()
 	errPipe.closeWrite()
 
@@ -516,7 +578,7 @@ func (r *Runner) Stream(ctx context.Context, repoDir string, consume func(stdout
 	outPipe.closeRead()
 
 	if consumeErr != nil {
-		_ = cmd.Process.Kill()
+		cancel()
 	}
 	waitErr := cmd.Wait()
 	stderrWG.Wait()

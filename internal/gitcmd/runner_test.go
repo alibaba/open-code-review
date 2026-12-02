@@ -47,6 +47,8 @@ func TestAnalysisRunnerSharesSlotsAndRespectsTransportPolicy(test *testing.T) {
 	test.Setenv("GIT_ALLOW_PROTOCOL", "https")
 	test.Setenv("GIT_PROTOCOL_FROM_USER", "0")
 	test.Setenv("GIT_NO_LAZY_FETCH", "off")
+	test.Setenv("GIT_SSH_COMMAND", "ssh -F fixture.conf")
+	test.Setenv("GIT_SSL_CAINFO", "fixture-ca.pem")
 	runner := New(1)
 	local, err := runner.ForAnalysis(test.Context(), initRepo(test))
 	if err != nil {
@@ -62,10 +64,53 @@ func TestAnalysisRunnerSharesSlotsAndRespectsTransportPolicy(test *testing.T) {
 		test.Fatal("independent Git semaphore")
 	}
 	env := strings.Join(local.command(test.Context(), ".", "status").Env, "\n")
-	for _, setting := range []string{"GIT_ALLOW_PROTOCOL=https", "GIT_PROTOCOL_FROM_USER=0", "GIT_NO_LAZY_FETCH=off", "GIT_TERMINAL_PROMPT=0", "GIT_ASKPASS="} {
+	for _, setting := range []string{"GIT_ALLOW_PROTOCOL=https", "GIT_PROTOCOL_FROM_USER=0", "GIT_NO_LAZY_FETCH=off", "GIT_SSH_COMMAND=ssh -F fixture.conf", "GIT_SSL_CAINFO=fixture-ca.pem", "GIT_TERMINAL_PROMPT=0", "GIT_ASKPASS="} {
 		if !strings.Contains("\n"+env+"\n", "\n"+setting+"\n") {
 			test.Fatalf("missing %s", setting)
 		}
+	}
+}
+
+func TestAnalysisFetchDiagnostics(test *testing.T) {
+	oid := strings.Repeat("a", 40)
+	exit := &exec.ExitError{}
+	for _, fixture := range []struct {
+		diagnostic string
+		partial    bool
+		disabled   bool
+		status     error
+		want       error
+	}{
+		{"fatal: bad object " + oid + ":hello.txt", false, true, exit, nil},
+		{"fatal: bad object " + oid + ":hello.txt", true, true, exit, ErrFetchProhibited},
+		{"fatal: -e option, '( from promisor remote': missing closing parenthesis", true, false, exit, nil},
+		{"fatal: could not fetch " + oid + " from promisor remote", true, false, exit, ErrFetchFailed},
+		{"fatal: transport 'file' not allowed\nfatal: could not fetch " + oid + " from promisor remote", true, false, exit, ErrFetchProhibited},
+		{"error: 'HEAD:cold': unable to read " + oid, true, true, nil, ErrFetchProhibited},
+		{"error: 'HEAD:cold': unable to read " + oid, true, true, context.Canceled, nil},
+	} {
+		runner := Runner{configuredRepo: ".", noLazyFetch: fixture.disabled, promisor: fixture.partial}
+		if got := runner.objectReadError([]byte(fixture.diagnostic), fixture.status); got != fixture.want {
+			test.Errorf("classify %q (partial %t): got %v, want %v", fixture.diagnostic, fixture.partial, got, fixture.want)
+		}
+	}
+}
+
+func TestNoFetchDoesNotMaskMissingLocalObject(test *testing.T) {
+	repo := initRepo(test)
+	test.Setenv("GIT_NO_LAZY_FETCH", "true")
+	runner := New(1)
+	if _, err := runner.Output(test.Context(), repo, "config", "remote.origin.promisor", "false"); err != nil {
+		test.Fatal(err)
+	}
+	local, err := runner.ForAnalysis(test.Context(), repo)
+	if err != nil {
+		test.Fatal(err)
+	}
+	_, err = local.Output(test.Context(), repo, "cat-file", "blob", strings.Repeat("1", 40))
+	var exitErr *exec.ExitError
+	if !errors.As(err, &exitErr) || errors.Is(err, ErrFetchProhibited) {
+		test.Fatalf("expected local Git error, got %v", err)
 	}
 }
 
