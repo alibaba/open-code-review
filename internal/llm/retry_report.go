@@ -134,14 +134,9 @@ type RequestReport struct {
 	Model    string `json:"model"`
 	FilePath string `json:"file_path"`
 	TaskType string `json:"task_type"`
-	// TotalElapsedMS is the wall clock from the first attempt to the last
-	// observed attempt end, backoff included. It answers what the per-attempt
-	// timings cannot: the parent deadline that bounds a run is charged for the
-	// whole request, so a request whose every attempt fits the per-attempt
-	// budget can still consume it, and nothing else in the report measures that.
-	//
-	// A pointer for the same reason the run total is one: a sub-millisecond
-	// request is a measurement, not an absence.
+	// TotalElapsedMS spans the first attempt's start through the client's
+	// return, including backoff and body reads. A pointer preserves a measured
+	// zero for requests shorter than a millisecond.
 	TotalElapsedMS *int64          `json:"total_elapsed_ms,omitempty"`
 	RequestNo      int             `json:"request_no"`
 	Outcome        Outcome         `json:"outcome"`
@@ -161,13 +156,8 @@ type RetryReport struct {
 	RecoveredRequests int `json:"recovered_requests"`
 	FailedRequests    int `json:"failed_requests"`
 	CancelledRequests int `json:"cancelled_requests"`
-	// TotalElapsedMS is the wall clock the listed requests held in total. The
-	// per-attempt budget does not bound a run; the sum across attempts, backoff
-	// included, is the number the group deadline is actually charged.
-	//
-	// A pointer so a streamed-only run reports an explicit 0 instead of omitting
-	// the field: the number the run waited is not less interesting when it is
-	// small, and a missing field would read as "not measured".
+	// TotalElapsedMS sums the elapsed time of listed requests. Concurrent
+	// requests each contribute their full wait, including any overlap.
 	TotalElapsedMS *int64 `json:"total_elapsed_ms,omitempty"`
 	// AttemptTimeoutMS is the per-attempt budget those requests were each
 	// supposed to fit inside, so total_elapsed_ms has a reference point, or 0
@@ -249,14 +239,8 @@ type requestEntry struct {
 	// "Finalize runs exactly once per logical request" is machine-checked
 	// instead of only asserted in prose.
 	violation string
-	// lastAttemptEnd is when the previous attempt of this logical request
-	// finished, and is the only state ObservedBackoffMS needs. It lives here
-	// rather than in the observer because one observer instance serves every
-	// concurrent request: keyed per-request state is exactly what the collector
-	// already is.
-	//
-	// It stays zero until an attempt is actually appended, so a dropped attempt
-	// never becomes the baseline for the next gap.
+	// lastAttemptEnd bounds the gap to the next attempt. After the final
+	// attempt, finalization advances it to the end of the client call.
 	lastAttemptEnd time.Time
 	// requestStart is when the request's wall clock started: the start of the
 	// first attempt. It is a separate field from the attempts because the EOF
@@ -265,8 +249,7 @@ type requestEntry struct {
 	requestStart time.Time
 }
 
-// elapsed returns how long the request has been running, as of the last attempt
-// boundary. An entry with no attempt has been running for no time.
+// elapsed uses the latest observed attempt when no client end was supplied.
 func (e *requestEntry) elapsed() time.Duration {
 	if e.requestStart.IsZero() {
 		return 0
@@ -467,17 +450,6 @@ func addMillis(total *int64, delta int64) *int64 {
 // status code is the stronger fact, and a corrupt body only costs diagnostic
 // richness.
 func (c *RetryCollector) ReviseLastAttempt(m RequestMeta, class ErrorClass, phase FailurePhase) {
-	c.ReviseLastAttemptAt(m, class, phase, time.Time{})
-}
-
-// ReviseLastAttemptAt is ReviseLastAttempt that also reports when the attempt
-// really ended, for a caller that kept reading the body after the headers
-// arrived.
-//
-// A zero endedAt leaves the recorded end untouched, which is what a correction
-// carrying no clock has to do. A non-zero one moves it forward so the request's
-// wall clock covers the body it actually waited for.
-func (c *RetryCollector) ReviseLastAttemptAt(m RequestMeta, class ErrorClass, phase FailurePhase, endedAt time.Time) {
 	if c == nil || !m.valid() || !class.valid() || !phase.valid() {
 		return
 	}
@@ -494,9 +466,6 @@ func (c *RetryCollector) ReviseLastAttemptAt(m RequestMeta, class ErrorClass, ph
 		}
 		return
 	}
-	if endedAt.After(e.lastAttemptEnd) {
-		e.lastAttemptEnd = endedAt
-	}
 	last := &e.attempts[len(e.attempts)-1]
 	if last.Outcome != AttemptSuccess {
 		return
@@ -504,25 +473,6 @@ func (c *RetryCollector) ReviseLastAttemptAt(m RequestMeta, class ErrorClass, ph
 	last.Outcome = AttemptError
 	last.ErrorClass = class
 	last.FailurePhase = phase
-}
-
-// extendLastAttempt moves the request's end forward to endedAt without touching
-// any attempt's classification.
-//
-// A zero or earlier endedAt, a request with no attempt and a finalized request
-// are all no-ops: there is no clock to extend in the first case and nothing left
-// to measure in the others.
-func (c *RetryCollector) extendLastAttempt(m RequestMeta, endedAt time.Time) {
-	if c == nil || !m.valid() || endedAt.IsZero() {
-		return
-	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	e := c.entries[m]
-	if e == nil || e.finalized || !endedAt.After(e.lastAttemptEnd) {
-		return
-	}
-	e.lastAttemptEnd = endedAt
 }
 
 // Finalize decides the request-level outcome for m exactly once.
@@ -551,6 +501,10 @@ func (c *RetryCollector) extendLastAttempt(m RequestMeta, endedAt time.Time) {
 // only at the outermost boundary; a second call is recorded as a violation and
 // surfaces at Freeze.
 func (c *RetryCollector) Finalize(m RequestMeta, reqErr error, parentCancelled bool) {
+	c.finalizeAt(m, reqErr, parentCancelled, time.Time{})
+}
+
+func (c *RetryCollector) finalizeAt(m RequestMeta, reqErr error, parentCancelled bool, endedAt time.Time) {
 	if c == nil || !m.valid() {
 		return
 	}
@@ -567,6 +521,11 @@ func (c *RetryCollector) Finalize(m RequestMeta, reqErr error, parentCancelled b
 			e.violation = "Finalize called more than once"
 		}
 		return
+	}
+	// The observer stops at headers. Body reads and a cancelled SDK backoff
+	// still consume time before the client returns.
+	if endedAt.After(e.lastAttemptEnd) {
+		e.lastAttemptEnd = endedAt
 	}
 	e.finalized = true
 

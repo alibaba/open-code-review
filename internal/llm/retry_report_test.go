@@ -961,107 +961,15 @@ func TestFreezeOmitsAttemptTimeoutWhenUnset(t *testing.T) {
 	}
 }
 
-// The end of a stream is not visible to the observer, which only sees response
-// headers. Both the failure correction and the success extension have to move
-// the clock forward, or every streamed request reports the milliseconds it took
-// to open the stream.
-func TestExtendAndReviseMoveTheRequestEnd(t *testing.T) {
+func TestFinalizeAtKeepsObservedEnd(t *testing.T) {
 	base := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-
-	t.Run("success extension", func(t *testing.T) {
-		c := NewRetryCollector()
-		m := testMeta()
-		c.RecordAttempt(m, okAttempt(), base, base.Add(50*time.Millisecond))
-		c.extendLastAttempt(m, base.Add(3*time.Second))
-		c.Finalize(m, nil, false)
-
-		rep, err := c.Freeze("run-1")
-		if err != nil {
-			t.Fatalf("Freeze: %v", err)
-		}
-		// The attempt stays clean, so nothing is worth listing; the elapsed
-		// total is only published alongside a listed request, which is why this
-		// case asserts on the entry's own clock instead.
-		if rep != nil {
-			t.Fatalf("got a report for a run with nothing to report: %+v", rep)
-		}
-		if got := c.entries[m].elapsed(); got != 3*time.Second {
-			t.Errorf("entry elapsed = %s, want 3s", got)
-		}
-	})
-
-	t.Run("failure correction", func(t *testing.T) {
-		c := NewRetryCollector()
-		m := testMeta()
-		c.RecordAttempt(m, okAttempt(), base, base.Add(50*time.Millisecond))
-		c.ReviseLastAttemptAt(m, ErrorClassProvider, FailurePhaseStream, base.Add(4*time.Second))
-		c.Finalize(m, errors.New("stream broke"), false)
-
-		rep, err := c.Freeze("run-1")
-		if err != nil {
-			t.Fatalf("Freeze: %v", err)
-		}
-		if len(rep.Requests) != 1 {
-			t.Fatalf("got %d listed requests, want 1", len(rep.Requests))
-		}
-		if got := rep.Requests[0].TotalElapsedMS; got == nil || *got != 4000 {
-			t.Errorf("request total_elapsed_ms = %s, want 4000", formatMillisPtr(got))
-		}
-		if got := rep.Requests[0].Attempts[0]; got.ErrorClass != ErrorClassProvider || got.FailurePhase != FailurePhaseStream {
-			t.Errorf("attempt classified as %s/%s, want provider/stream", got.ErrorClass, got.FailurePhase)
-		}
-	})
-
-	t.Run("a correction never shortens the clock", func(t *testing.T) {
-		c := NewRetryCollector()
-		m := testMeta()
-		c.RecordAttempt(m, okAttempt(), base, base.Add(5*time.Second))
-		c.extendLastAttempt(m, base.Add(time.Second))
-		c.Finalize(m, nil, false)
-
-		if got := c.entries[m].elapsed(); got != 5*time.Second {
-			t.Errorf("entry elapsed = %s, want 5s (unchanged)", got)
-		}
-	})
-}
-
-// extendLastAttempt is the success-path clock advance, so its no-op conditions
-// are the ways a late or spurious call could corrupt a report. Each one is
-// checked here rather than left to the happy path that already covers it.
-func TestExtendLastAttemptNoOps(t *testing.T) {
-	base := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-
-	t.Run("zero time", func(t *testing.T) {
-		c := NewRetryCollector()
-		m := testMeta()
-		c.RecordAttempt(m, okAttempt(), base, base.Add(time.Second))
-		c.extendLastAttempt(m, time.Time{})
-		if got := c.entries[m].elapsed(); got != time.Second {
-			t.Errorf("elapsed = %s, want 1s (unchanged)", got)
-		}
-	})
-
-	t.Run("unknown request", func(t *testing.T) {
-		c := NewRetryCollector()
-		// No attempt was ever recorded, so there is no clock to extend.
-		c.extendLastAttempt(testMeta(), base.Add(time.Minute))
-		if len(c.entries) != 0 {
-			t.Errorf("entries = %d, want 0: extending must not invent a request", len(c.entries))
-		}
-	})
-
-	t.Run("finalized request", func(t *testing.T) {
-		c := NewRetryCollector()
-		m := testMeta()
-		c.RecordAttempt(m, okAttempt(), base, base.Add(time.Second))
-		c.Finalize(m, nil, false)
-		// A stream that closes after the request was already decided cannot
-		// retroactively lengthen a report that has been settled.
-		c.extendLastAttempt(m, base.Add(time.Hour))
-		if got := c.entries[m].elapsed(); got != time.Second {
-			t.Errorf("elapsed = %s, want 1s after finalize", got)
-		}
-	})
+	c := NewRetryCollector()
+	m := testMeta()
+	c.RecordAttempt(m, okAttempt(), base, base.Add(5*time.Second))
+	c.finalizeAt(m, nil, false, base.Add(time.Second))
+	if got := c.entries[m].elapsed(); got != 5*time.Second {
+		t.Errorf("elapsed = %s, want 5s", got)
+	}
 }
 
 // A streamed request is the case the observer cannot measure on its own: it sees
