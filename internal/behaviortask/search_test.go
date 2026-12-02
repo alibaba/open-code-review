@@ -175,7 +175,7 @@ func writeSearchBoundaryFile(test *testing.T, repository, name, content string) 
 	}
 }
 
-func assertSearchBoundaryPaths(test *testing.T, code *codeTools, side string, patterns []any, want []string) {
+func assertSearchBoundaryPaths(test *testing.T, code *codeTools, side string, patterns any, want []string) {
 	test.Helper()
 	batches, err := code.searchPaths(test.Context(), map[string]any{"file_patterns": patterns}, side)
 	if err != nil {
@@ -224,6 +224,7 @@ func TestSearchPathsBoundaryIndexConflicts(test *testing.T) {
 					assertSearchBoundaryPaths(test, code, side, []any{name}, []string{name})
 				}
 				assertSearchBoundaryPaths(test, code, side, []any{"directory-to-file/"}, []string{"directory-to-file/child.go"})
+				assertSearchBoundaryPaths(test, code, side, "directory-to-file/", []string{"directory-to-file/child.go"})
 				wantAll := []string{"directory-to-file/child.go", "file-to-directory", "main.go", "removed.go", "renamed.go"}
 				assertSearchBoundaryPaths(test, code, side, nil, wantAll)
 			})

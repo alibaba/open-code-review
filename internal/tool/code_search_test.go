@@ -676,6 +676,38 @@ func TestCodeSearchProvider_Execute_WithFilePatterns(t *testing.T) {
 	}
 }
 
+func TestCodeSearchProvider_Execute_StringFilePatterns(t *testing.T) {
+	dir := setupTestRepo(t)
+	p := NewCodeSearch(&FileReader{RepoDir: dir, Mode: ModeWorkspace})
+
+	var arrayResult string
+	for _, test := range []struct {
+		name     string
+		patterns any
+	}{
+		{name: "array", patterns: []any{"pkg/"}},
+		{name: "string", patterns: "pkg/"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			got, err := p.Execute(context.Background(), map[string]any{
+				"search_text":   "package",
+				"file_patterns": test.patterns,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(got, "util.go") || strings.Contains(got, "hello.go") {
+				t.Errorf("expected only pkg/util.go for %s file_patterns, got: %s", test.name, got)
+			}
+			if test.name == "array" {
+				arrayResult = got
+			} else if got != arrayResult {
+				t.Errorf("string file_patterns result differs from array form:\ngot:  %s\nwant: %s", got, arrayResult)
+			}
+		})
+	}
+}
+
 func TestCodeSearchProvider_Execute_RejectsTraversalPattern(t *testing.T) {
 	dir := setupTestRepo(t)
 	p := NewCodeSearch(&FileReader{RepoDir: dir, Mode: ModeWorkspace})
