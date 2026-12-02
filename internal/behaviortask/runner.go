@@ -292,6 +292,8 @@ func FailureSummary(err error) string {
 		return ErrInitialPromptTooLarge.Error()
 	case errors.As(err, &view):
 		return view.Error()
+	case errors.Is(err, gitcmd.ErrAnalysisGitRead):
+		return "analysis preparation: could not read the Git comparison"
 	case errors.Is(err, ErrArtifactLocation):
 		return ErrArtifactLocation.Error()
 	case errors.Is(err, llm.ErrTokenBudget):
