@@ -311,7 +311,7 @@ review（或 `ocr scan`）来生成报告。
 ### 它做什么
 
 - 在 `merge_requests` 事件上触发（所有 MR 事件——创建、更新、重开）。
-- 在 `node:20` 镜像中运行，安装 OCR，通过 `ocr config set` 配置，再以 MR diff 模式
+- 在 `node:latest` 镜像中运行，安装 OCR，通过 `ocr config set` 配置，再以 MR diff 模式
    运行核心命令。
 - 用内联 Python 脚本解析 JSON 外壳，把每条发现作为 GitLab Discussion（在 diff
   上内联）张贴，用 MR 的 `versions` 端点计算正确的 `base_sha` / `start_sha` /
