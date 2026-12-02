@@ -71,30 +71,29 @@ func TestAnalysisRunnerSharesSlotsAndRespectsTransportPolicy(test *testing.T) {
 	}
 }
 
-func TestAnalysisFetchDiagnostics(test *testing.T) {
-	oid := strings.Repeat("a", 40)
-	exit := &exec.ExitError{}
-	for _, fixture := range []struct {
-		diagnostic string
-		partial    bool
-		disabled   bool
-		status     error
-		want       error
-	}{
-		{"fatal: bad object " + oid + ":hello.txt", false, true, exit, nil},
-		{"fatal: bad object " + oid + ":hello.txt", true, true, exit, ErrFetchProhibited},
-		{"fatal: -e option, '( from promisor remote': missing closing parenthesis", true, false, exit, nil},
-		{"fatal: could not fetch " + oid + " from promisor remote", true, false, exit, ErrFetchFailed},
-		{"fatal: transport 'file' not allowed\nfatal: could not fetch " + oid + " from promisor remote", true, false, exit, ErrFetchProhibited},
-		{"error: 'HEAD:cold': unable to read " + oid, true, true, nil, ErrFetchProhibited},
-		{"error: 'HEAD:cold': unable to read " + oid, false, true, exit, errIncompleteGrep},
-		{"error: 'HEAD:cold': unable to read " + oid + "\nfatal: could not fetch " + oid + " from promisor remote", true, false, exit, ErrFetchFailed},
-		{"error: 'HEAD:cold': unable to read " + oid, true, true, context.Canceled, nil},
-	} {
-		runner := Runner{configuredRepo: ".", noLazyFetch: fixture.disabled, promisor: fixture.partial}
-		if got := runner.objectReadError([]byte(fixture.diagnostic), fixture.status); got != fixture.want {
-			test.Errorf("classify %q (partial %t): got %v, want %v", fixture.diagnostic, fixture.partial, got, fixture.want)
-		}
+func TestAnalysisKeepsGitDiagnosticsOutOfReadResults(test *testing.T) {
+	repo := initRepo(test)
+	runner := New(1)
+	ctx := test.Context()
+	args := []string{"show", "HEAD:missing-fixture-path"}
+	if _, stderr, err := runner.RunSplit(ctx, repo, args...); err == nil || !strings.Contains(stderr, "missing-fixture-path") {
+		test.Fatalf("expected ordinary Git diagnostic: %q, %v", stderr, err)
+	}
+	analysis, err := runner.ForAnalysis(ctx, repo)
+	if err != nil {
+		test.Fatal(err)
+	}
+	if out, err := analysis.Run(ctx, repo, args...); out != "" || err != ErrAnalysisGitRead {
+		test.Errorf("combined read: %q, %v", out, err)
+	}
+	if out, stderr, err := analysis.RunSplit(ctx, repo, args...); out != "" || stderr != "" || err != ErrAnalysisGitRead {
+		test.Errorf("split read: %q, %q, %v", out, stderr, err)
+	}
+	if err := analysis.Stream(ctx, repo, func(stdout io.Reader) error {
+		_, err := io.Copy(io.Discard, stdout)
+		return err
+	}, args...); err != ErrAnalysisGitRead {
+		test.Errorf("stream read: %v", err)
 	}
 }
 
@@ -123,26 +122,8 @@ func TestAnalysisRejectsPartialGrepInFullRepo(test *testing.T) {
 		test.Fatal(err)
 	}
 	stdout, stderr, err = analysis.RunSplit(test.Context(), repo, args...)
-	if !errors.Is(err, errIncompleteGrep) || stdout != "" || stderr != "" {
+	if !errors.Is(err, ErrAnalysisGitRead) || stdout != "" || stderr != "" {
 		test.Fatalf("incomplete search: %q, %q, %v", stdout, stderr, err)
-	}
-}
-
-func TestNoFetchDoesNotMaskMissingLocalObject(test *testing.T) {
-	repo := initRepo(test)
-	test.Setenv("GIT_NO_LAZY_FETCH", "true")
-	runner := New(1)
-	if _, err := runner.Output(test.Context(), repo, "config", "remote.origin.promisor", "false"); err != nil {
-		test.Fatal(err)
-	}
-	local, err := runner.ForAnalysis(test.Context(), repo)
-	if err != nil {
-		test.Fatal(err)
-	}
-	_, err = local.Output(test.Context(), repo, "cat-file", "blob", strings.Repeat("1", 40))
-	var exitErr *exec.ExitError
-	if !errors.As(err, &exitErr) || errors.Is(err, ErrFetchProhibited) {
-		test.Fatalf("expected local Git error, got %v", err)
 	}
 }
 

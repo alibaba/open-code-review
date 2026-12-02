@@ -23,6 +23,7 @@ import (
 
 	"github.com/alibaba/open-code-review/internal/agent"
 	"github.com/alibaba/open-code-review/internal/behaviortask"
+	"github.com/alibaba/open-code-review/internal/gitcmd"
 	"github.com/alibaba/open-code-review/internal/llm"
 	"github.com/alibaba/open-code-review/internal/llmloop"
 	"github.com/alibaba/open-code-review/internal/session"
@@ -610,6 +611,9 @@ func TestAnalysisPreservesCommitReview(test *testing.T) {
 					waitFor(reviewStarted)
 				}
 				writer.Header().Set("Content-Type", "application/json")
+				if scenario == "missing dependency" && count == 2 && !bytes.Contains(body, []byte(gitcmd.ErrAnalysisGitRead.Error())) {
+					test.Error("model did not receive the safe Git read error")
+				}
 				if scenario == "provider failure" || (scenario == "missing dependency" && count > 1) {
 					writer.WriteHeader(http.StatusPaymentRequired)
 					_, _ = io.WriteString(writer, `{"type":"error","error":{"type":"invalid_request_error","message":"fixture"}}`)
@@ -675,8 +679,13 @@ func TestAnalysisPreservesCommitReview(test *testing.T) {
 				want, cost = "failed", 0
 			case "missing dependency":
 				want, cost = "failed", 15
-				if len(report.ToolFailures) != 1 || report.ToolFailures[0].ToolName != "file_read" || !strings.Contains(report.ToolFailures[0].Error, "fetch_prohibited") {
+				if len(report.ToolFailures) != 1 || report.ToolFailures[0].ToolName != "file_read" || !strings.HasSuffix(report.ToolFailures[0].Error, ": tool_error") {
 					test.Fatalf("missing file-read diagnostic: %+v", report.ToolFailures)
+				}
+				data, err := os.ReadFile(filepath.Join(report.ArtifactDir, "observations.jsonl"))
+				var observation behaviortask.Observation
+				if err != nil || json.Unmarshal(data, &observation) != nil || observation.ReturnedContent != "Error: "+gitcmd.ErrAnalysisGitRead.Error() {
+					test.Fatalf("unexpected file-read observation: %q, %v", data, err)
 				}
 			case "budget":
 				want, cost = "partial", 30

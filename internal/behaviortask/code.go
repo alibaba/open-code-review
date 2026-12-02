@@ -201,15 +201,10 @@ func (code *codeTools) execute(ctx context.Context, name string, args map[string
 	} else {
 		content, err = provider.Execute(ctx, args)
 	}
+	if errors.Is(err, gitcmd.ErrAnalysisGitRead) {
+		return observation, gitcmd.ErrAnalysisGitRead
+	}
 	observation.ReturnedContent = content
-	if errors.Is(err, gitcmd.ErrFetchProhibited) {
-		observation.ErrorClass = "fetch_prohibited"
-		return observation, gitcmd.ErrFetchProhibited
-	}
-	if errors.Is(err, gitcmd.ErrFetchFailed) {
-		observation.ErrorClass = "fetch_failed"
-		return observation, gitcmd.ErrFetchFailed
-	}
 	if err != nil {
 		return observation, err
 	}

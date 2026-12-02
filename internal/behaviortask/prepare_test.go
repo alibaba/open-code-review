@@ -44,17 +44,8 @@ func TestPartialCloneObjectReads(test *testing.T) {
 	previous := git(test, source, "rev-parse", "HEAD~1:main.go")
 	dependency := git(test, source, "rev-parse", "HEAD:renamed.go")
 	excluded := git(test, source, "rev-parse", "HEAD:excluded.go")
-	for _, scenario := range []struct {
-		name    string
-		wantErr error
-		class   string
-	}{
-		{"allowed", nil, ""},
-		{"disabled", gitcmd.ErrFetchProhibited, "fetch_prohibited"},
-		{"transport denied", gitcmd.ErrFetchProhibited, "fetch_prohibited"},
-		{"unreachable remote", gitcmd.ErrFetchFailed, "fetch_failed"},
-	} {
-		test.Run(scenario.name, func(test *testing.T) {
+	for _, scenario := range []string{"allowed", "disabled", "disabled with cached ignore", "transport denied", "unreachable remote"} {
+		test.Run(scenario, func(test *testing.T) {
 			clone := filepath.Join(test.TempDir(), "partial")
 			git(test, source, "clone", "-q", "--no-local", "--filter=blob:none", "--no-checkout", source, clone)
 			assertMissing := func(want bool, oids ...string) {
@@ -67,11 +58,16 @@ func TestPartialCloneObjectReads(test *testing.T) {
 				}
 			}
 			assertMissing(true, ignore, changed, previous, dependency, excluded, historical)
-			if scenario.wantErr != nil {
+			var wantErr error
+			if scenario != "allowed" {
+				wantErr = gitcmd.ErrAnalysisGitRead
 				git(test, clone, "cat-file", "blob", previous)
 			}
-			switch scenario.name {
-			case "disabled":
+			if scenario == "disabled with cached ignore" {
+				git(test, clone, "cat-file", "blob", ignore)
+			}
+			switch scenario {
+			case "disabled", "disabled with cached ignore":
 				test.Setenv("GIT_NO_LAZY_FETCH", "true")
 			case "transport denied":
 				git(test, clone, "config", "protocol.file.allow", "never")
@@ -81,14 +77,15 @@ func TestPartialCloneObjectReads(test *testing.T) {
 			input := input
 			input.RepoDir = clone
 			prepared, err := PrepareInput(test.Context(), input)
-			if !errors.Is(err, scenario.wantErr) {
+			if !errors.Is(err, wantErr) {
 				test.Fatalf("preparation: %v", err)
 			}
 			if err != nil {
-				if summary := FailureSummary(err); summary != "analysis preparation: "+scenario.wantErr.Error() {
+				if summary := FailureSummary(err); summary != "analysis preparation: could not read the Git comparison" {
 					test.Fatalf("preparation diagnostic: %s", summary)
 				}
-				assertMissing(true, ignore, changed)
+				assertMissing(scenario != "disabled with cached ignore", ignore)
+				assertMissing(true, changed)
 			} else {
 				if len(prepared.Diffs) != 1 || !strings.Contains(prepared.Diffs[0].Diff, "+newest value") {
 					test.Fatalf("missing patch: %+v", prepared.Diffs)
@@ -106,11 +103,11 @@ func TestPartialCloneObjectReads(test *testing.T) {
 			if obs, err := read("old", "main.go"); err != nil || !strings.Contains(obs.ReturnedContent, "new value") {
 				test.Fatalf("already-local blob: %+v, %v", obs, err)
 			}
-			if scenario.name == "disabled" {
+			if scenario == "disabled" {
 				obs, err := code.execute(test.Context(), "code_search", map[string]any{
 					"side": "old", "search_text": "value", "file_patterns": []any{"main.go", "renamed.go"},
 				})
-				if !errors.Is(err, gitcmd.ErrFetchProhibited) || obs.ErrorClass != "fetch_prohibited" || obs.ReturnedContent != "" {
+				if !errors.Is(err, wantErr) || obs.ReturnedContent != "" {
 					test.Fatalf("partial grep result: %+v, %v", obs, err)
 				}
 			}
@@ -119,11 +116,11 @@ func TestPartialCloneObjectReads(test *testing.T) {
 					test.Fatalf("excluded file: %+v, %v", obs, err)
 				}
 				obs, err := read(side, "renamed.go")
-				if !errors.Is(err, scenario.wantErr) || obs.ErrorClass != scenario.class || (err == nil && !strings.Contains(obs.ReturnedContent, "consumer")) || (err != nil && strings.Contains(err.Error(), "private-remote-marker")) {
+				if !errors.Is(err, wantErr) || (err == nil && !strings.Contains(obs.ReturnedContent, "consumer")) || (err != nil && (obs.ReturnedContent != "" || strings.Contains(err.Error(), "private-remote-marker"))) {
 					test.Fatalf("%s dependency: %+v, %v", side, obs, err)
 				}
 			}
-			assertMissing(scenario.wantErr != nil, dependency)
+			assertMissing(wantErr != nil, dependency)
 			assertMissing(true, excluded, historical)
 			entries, err := os.ReadDir(clone)
 			if err != nil || len(entries) != 1 || entries[0].Name() != ".git" {

@@ -43,7 +43,6 @@ var cancelGracePeriod = 5 * time.Second
 type Runner struct {
 	sem             chan struct{}
 	noLazyFetch     bool
-	promisor        bool
 	configArgs      []string
 	configuredRepo  string
 	effectiveConfig bool
@@ -109,17 +108,6 @@ func (r *Runner) ForAnalysis(ctx context.Context, repo string) (*Runner, error) 
 	}
 	seen := map[string]bool{}
 	for key := range strings.SplitSeq(string(keys), "\x00") {
-		if local.noLazyFetch && !local.promisor {
-			switch {
-			case key == "extensions.partialclone", strings.HasPrefix(key, "remote.") && strings.HasSuffix(key, ".partialclonefilter"):
-				local.promisor = true
-			case strings.HasPrefix(key, "remote.") && strings.HasSuffix(key, ".promisor"):
-				local.promisor, err = local.ConfigBool(ctx, repo, key)
-				if err != nil {
-					return nil, err
-				}
-			}
-		}
 		index := strings.LastIndexByte(key, '.')
 		if !strings.HasPrefix(key, "filter.") || index <= len("filter.") {
 			continue
@@ -180,40 +168,12 @@ func (r *Runner) command(ctx context.Context, repoDir string, args ...string) *e
 	return cmd
 }
 
-var ErrFetchProhibited = errors.New("required Git object unavailable: lazy fetching is prohibited")
-var ErrFetchFailed = errors.New("required Git object unavailable: fetch from the promisor remote failed")
-var errIncompleteGrep = errors.New("git grep could not read all requested objects")
+var ErrAnalysisGitRead = errors.New("Git could not complete the requested read")
+var missingGrepBlob = regexp.MustCompile(`(?m)^error: '[^\r\n]+': unable to read (?:[0-9a-f]{40}|[0-9a-f]{64})\r?$`)
 
-const objectIDPattern = `(?:[0-9a-f]{40}|[0-9a-f]{64})`
-
-var (
-	promisorFailure = regexp.MustCompile(`(?m)^fatal: could not fetch ` + objectIDPattern + ` from promisor remote(?: '[^\r\n]*')?\r?$`)
-	transportDenied = regexp.MustCompile(`(?m)^fatal: transport '[^'\r\n]+' not allowed\r?$`)
-	missingObject   = regexp.MustCompile(`(?m)^fatal: (?:git cat-file ` + objectIDPattern + `: bad file|bad object ` + objectIDPattern + `:[^\r\n]+)\r?$`)
-	missingGrepBlob = regexp.MustCompile(`(?m)^error: '[^\r\n]+': unable to read ` + objectIDPattern + `\r?$`)
-)
-
-func (r *Runner) objectReadError(stderr []byte, err error) error {
+func (r *Runner) analysisExitError(err error) bool {
 	var exitErr *exec.ExitError
-	if r.configuredRepo == "" || len(stderr) == 0 || (err != nil && !errors.As(err, &exitErr)) {
-		return nil
-	}
-	if err != nil && promisorFailure.Match(stderr) {
-		if r.noLazyFetch || transportDenied.Match(stderr) {
-			return ErrFetchProhibited
-		}
-		return ErrFetchFailed
-	}
-	if missingGrepBlob.Match(stderr) {
-		if r.noLazyFetch && r.promisor {
-			return ErrFetchProhibited
-		}
-		return errIncompleteGrep
-	}
-	if err != nil && r.noLazyFetch && r.promisor && missingObject.Match(stderr) {
-		return ErrFetchProhibited
-	}
-	return nil
+	return r.configuredRepo != "" && errors.As(err, &exitErr)
 }
 
 // New creates a Runner that allows at most maxConcurrent simultaneous git
@@ -473,8 +433,12 @@ func (r *Runner) capture(ctx context.Context, repoDir string, combined bool, std
 	return stdoutBuf.Bytes(), stderrBytes, waitErr
 }
 
-// Run executes a git command and returns the combined stdout+stderr output.
+// Run returns combined output for ordinary commands and stdout alone for Analysis.
 func (r *Runner) Run(ctx context.Context, repoDir string, args ...string) (string, error) {
+	if r.configuredRepo != "" {
+		out, err := r.Output(ctx, repoDir, args...)
+		return string(out), err
+	}
 	if err := r.acquire(ctx); err != nil {
 		return "", err
 	}
@@ -493,14 +457,14 @@ func (r *Runner) Output(ctx context.Context, repoDir string, args ...string) ([]
 
 	// Keep Output's stderr retention bounded like exec.Cmd.Output; a caller
 	// that wants the full diagnostic stream uses RunSplit.
-	out, stderr, err := r.capture(ctx, repoDir, false, &boundedStderr{}, args...)
-	if failure := r.objectReadError(stderr, err); failure != nil {
-		return nil, failure
+	out, _, err := r.capture(ctx, repoDir, false, &boundedStderr{}, args...)
+	if r.analysisExitError(err) {
+		return nil, ErrAnalysisGitRead
 	}
 	return out, err
 }
 
-// RunSplit executes a git command and returns stdout and stderr separately.
+// RunSplit returns stdout and stderr separately. Analysis never returns Git stderr.
 func (r *Runner) RunSplit(ctx context.Context, repoDir string, args ...string) (string, string, error) {
 	if err := r.acquire(ctx); err != nil {
 		return "", "", err
@@ -509,10 +473,20 @@ func (r *Runner) RunSplit(ctx context.Context, repoDir string, args ...string) (
 
 	var stderrBuf bytes.Buffer
 	out, stderr, err := r.capture(ctx, repoDir, false, &stderrBuf, args...)
-	if failure := r.objectReadError(stderr, err); failure != nil {
-		return "", "", failure
+	if r.configuredRepo == "" {
+		return string(out), stderrBuf.String(), err
 	}
-	return string(out), stderrBuf.String(), err
+	if err != nil {
+		var exitErr *exec.ExitError
+		if errors.As(err, &exitErr) && (exitErr.ExitCode() != 1 || len(out) != 0 || len(stderr) != 0) {
+			return "", "", ErrAnalysisGitRead
+		}
+		return "", "", err
+	}
+	if missingGrepBlob.Match(stderr) {
+		return "", "", ErrAnalysisGitRead
+	}
+	return string(out), "", nil
 }
 
 // Stream acquires the semaphore, starts a git command, and passes its stdout as
@@ -563,7 +537,11 @@ func (r *Runner) Stream(ctx context.Context, repoDir string, consume func(stdout
 	var stderrBuf bytes.Buffer
 	var stderrWG sync.WaitGroup
 	stderrWG.Go(func() {
-		_, _ = io.Copy(&stderrBuf, errPipe.r)
+		var sink io.Writer = &stderrBuf
+		if r.configuredRepo != "" {
+			sink = io.Discard
+		}
+		_, _ = io.Copy(sink, errPipe.r)
 	})
 
 	// consume runs in its own goroutine so that a read blocked on an inherited
@@ -594,8 +572,8 @@ func (r *Runner) Stream(ctx context.Context, repoDir string, consume func(stdout
 		return consumeErr
 	}
 	if waitErr != nil {
-		if failure := r.objectReadError(stderrBuf.Bytes(), waitErr); failure != nil {
-			return failure
+		if r.analysisExitError(waitErr) {
+			return ErrAnalysisGitRead
 		}
 		if stderrBuf.Len() > 0 {
 			return fmt.Errorf("%w: %s", waitErr, stderrBuf.String())
