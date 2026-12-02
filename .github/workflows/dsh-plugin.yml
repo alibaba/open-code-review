@@ -1,0 +1,133 @@
+name: dsh-plugin
+
+# Guards the DeepSeek Harness bundle under plugins/open-code-review/dsh: it must
+# typecheck, pass its unit tests, pack into a tarball with a complete manifest,
+# and actually load inside a pinned DSH release. Kept out of ci.yml because the
+# install job needs the published DSH CLI and pnpm, which no other job pulls.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "plugins/open-code-review/dsh/**"
+      - ".github/workflows/dsh-plugin.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "plugins/open-code-review/dsh/**"
+      - ".github/workflows/dsh-plugin.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  PACKAGE_DIR: plugins/open-code-review/dsh
+  # The DSH release this bundle declares in engines.dsh. Both the package and
+  # this pin must move together.
+  DSH_VERSION: 0.2.2-rc.5
+
+jobs:
+  build:
+    runs-on: self-hosted
+    timeout-minutes: 10
+    container:
+      # Pinned to the same exact 24.x used by plugin-contract.yml.
+      image: node:24.22.1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Trust workspace
+        run: git config --global --replace-all safe.directory '*'
+
+      - name: Install dependencies
+        working-directory: ${{ env.PACKAGE_DIR }}
+        run: npm ci --no-audit --no-fund
+
+      - name: Typecheck
+        working-directory: ${{ env.PACKAGE_DIR }}
+        run: npm run typecheck
+
+      - name: Unit tests
+        working-directory: ${{ env.PACKAGE_DIR }}
+        run: npm test
+
+      - name: Pack
+        working-directory: ${{ env.PACKAGE_DIR }}
+        run: npm pack --pack-destination "$RUNNER_TEMP"
+
+      # A bundle that ships without its patch, entry points, or README installs
+      # as an inert dependency, so assert the artifact instead of trusting
+      # `files`.
+      - name: Check tarball contents
+        shell: bash
+        run: |
+          export LC_ALL=C
+          tarball=$(find "$RUNNER_TEMP" -maxdepth 1 -name '*.tgz' -print -quit)
+          listing=$(tar -tzf "$tarball")
+          for expected in package/package.json package/cordis.patch.yml package/README.md \
+            package/dist/tool.js package/dist/command.js; do
+            if ! grep -qxF "$expected" <<<"$listing"; then
+              printf 'Missing %s in %s. Actual contents:\n%s\n' "$expected" "$tarball" "$listing" >&2
+              exit 1
+            fi
+          done
+
+  install-smoke:
+    runs-on: self-hosted
+    timeout-minutes: 15
+    container:
+      image: node:24.22.1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Trust workspace
+        run: git config --global --replace-all safe.directory '*'
+
+      - name: Pack the bundle
+        working-directory: ${{ env.PACKAGE_DIR }}
+        run: |
+          npm ci --no-audit --no-fund
+          npm pack --pack-destination "$RUNNER_TEMP"
+
+      # `dsh plugin` forwards to pnpm, which the node image does not ship.
+      - name: Install the pinned DSH CLI and pnpm
+        run: |
+          npm install --global "pnpm@10.32.1" "@deepseek-ai/dsh@${DSH_VERSION}"
+
+      - name: Install the bundle into a throwaway profile
+        shell: bash
+        env:
+          DSH_HOME: ${{ runner.temp }}/dsh-home
+        run: |
+          export LC_ALL=C
+          tarball=$(find "$RUNNER_TEMP" -maxdepth 1 -name '*.tgz' -print -quit)
+          dsh plugin --profile smoke add "$tarball"
+          config=$(dsh --profile smoke --dump-config)
+          for row in \
+            "@alibaba-group/dsh-open-code-review/tool" \
+            "@alibaba-group/dsh-open-code-review/command"; do
+            if ! grep -qF "$row" <<<"$config"; then
+              printf 'The bundle layer did not compose %s. Composed config:\n%s\n' "$row" "$config" >&2
+              exit 1
+            fi
+          done
+
+      # The composed config only proves the layer applied; the entries import
+      # when the profile mounts. A failed row is reported as an activation
+      # warning, so fail on our own rows. The run itself stops at the missing
+      # model credential, which is expected in CI.
+      - name: Load the profile and check both entries activate
+        shell: bash
+        env:
+          DSH_HOME: ${{ runner.temp }}/dsh-home
+        run: |
+          export LC_ALL=C
+          output=$(dsh --profile smoke "activation probe" 2>&1 || true)
+          if grep -q "dsh-open-code-review.*failed to import" <<<"$output"; then
+            printf 'A bundle entry failed to activate:\n%s\n' "$output" >&2
+            exit 1
+          fi
