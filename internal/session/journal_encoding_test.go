@@ -7,11 +7,13 @@ import (
 	"bytes"
 	"compress/gzip"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/alibaba/open-code-review/internal/llm"
 	"github.com/alibaba/open-code-review/internal/model"
@@ -204,5 +206,60 @@ func TestJournalAliasesRepresentOneSession(t *testing.T) {
 		if _, err := os.Stat(file); !os.IsNotExist(err) {
 			t.Errorf("stat %s error = %v, want not found", filepath.Base(file), err)
 		}
+	}
+}
+
+func TestFindJournalPathIgnoresCompressedDirectory(t *testing.T) {
+	dir := t.TempDir()
+	const id = "test-session"
+	plain := filepath.Join(dir, id+".jsonl")
+	if err := os.Mkdir(plain+".gz", 0700); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := FindJournalPath(dir, id); err != nil || got != plain {
+		t.Fatalf("path = %q, err = %v, want fallback %q", got, err, plain)
+	}
+}
+
+func TestGzipJournalWriteReturnsMemberCloseErrorOnRetry(t *testing.T) {
+	file, err := os.CreateTemp(t.TempDir(), "journal-*.jsonl.gz")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = file.Close() })
+	stream, err := gzip.NewWriterLevel(file, gzip.BestSpeed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writer := &compressedJournalWriter{file: file, stream: stream}
+	if n, err := writer.Write(make([]byte, journalMemberBytes-1)); err != nil || n != journalMemberBytes-1 {
+		t.Fatalf("first write = %d, %v", n, err)
+	}
+	if err := file.Close(); err != nil {
+		t.Fatal(err)
+	}
+	n, closeErr := writer.Write([]byte{0})
+	if n != 1 || !errors.Is(closeErr, os.ErrClosed) {
+		t.Fatalf("boundary write = %d, %v, want one byte followed by a close error", n, closeErr)
+	}
+	result := make(chan error, 1)
+	go func() {
+		n, err := writer.Write([]byte{1})
+		if n != 0 || err != closeErr {
+			result <- fmt.Errorf("retry = %d, %w, want 0 and %v", n, err, closeErr)
+			return
+		}
+		result <- nil
+	}()
+	select {
+	case err := <-result:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("retry did not return")
+	}
+	if err := writer.finishMember(); err != closeErr {
+		t.Fatalf("member close retry = %v, want %v", err, closeErr)
 	}
 }

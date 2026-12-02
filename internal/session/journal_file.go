@@ -82,16 +82,15 @@ func FindJournalPath(directory, sessionID string) (string, error) {
 		return "", err
 	}
 	plain := filepath.Join(directory, sessionID+journalSuffix)
-	if info, err := os.Stat(plain); err == nil {
-		if !info.IsDir() {
-			return plain, nil
-		}
-	} else if !os.IsNotExist(err) {
-		return "", err
-	}
 	compressed := filepath.Join(directory, sessionID+gzipJournalSuffix)
-	if _, err := os.Stat(compressed); !os.IsNotExist(err) {
-		return compressed, err
+	for _, path := range []string{plain, compressed} {
+		if info, err := os.Stat(path); err == nil {
+			if !info.IsDir() {
+				return path, nil
+			}
+		} else if !os.IsNotExist(err) {
+			return "", err
+		}
 	}
 	return plain, nil
 }
@@ -161,15 +160,20 @@ type compressedJournalWriter struct {
 	file   *os.File
 	stream *gzip.Writer
 	bytes  int
+	err    error
 }
 
 func (w *compressedJournalWriter) Write(p []byte) (int, error) {
+	if w.err != nil {
+		return 0, w.err
+	}
 	written := 0
 	for len(p) > 0 {
 		n, err := w.stream.Write(p[:min(len(p), journalMemberBytes-w.bytes)])
 		written += n
 		w.bytes += n
 		if err != nil {
+			w.err = err
 			return written, err
 		}
 		p = p[n:]
@@ -183,10 +187,15 @@ func (w *compressedJournalWriter) Write(p []byte) (int, error) {
 }
 
 func (w *compressedJournalWriter) finishMember() error {
+	if w.err != nil {
+		return w.err
+	}
 	if w.bytes == 0 {
 		return nil
 	}
 	if err := w.stream.Close(); err != nil {
+		// An incomplete member cannot be repaired by appending another member.
+		w.err = err
 		return err
 	}
 	w.stream.Reset(w.file)
