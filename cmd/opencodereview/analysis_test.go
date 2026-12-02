@@ -567,6 +567,10 @@ func requireAnalysisFetchAuth(test *testing.T, repo string) func([]byte) {
 	test.Setenv("no_proxy", "127.0.0.1")
 	test.Setenv("GIT_SSL_CAINFO", ca)
 	test.Setenv("GIT_NO_LAZY_FETCH", "0")
+	for _, object := range []string{"HEAD:.gitignore", "HEAD^:a.go", "HEAD:a.go"} {
+		retryTestGit(test, repo, "cat-file", "blob", object)
+	}
+	retryTestGit(test, repo, "config", "http.schannelUseSSLCAInfo", "true")
 	retryTestGit(test, repo, "config", "credential.helper", "")
 	retryTestGit(test, repo, "remote", "set-url", "origin", remote.URL+"/private-fixture.git")
 	return func(data []byte) {
@@ -687,16 +691,16 @@ func TestAnalysisPreservesCommitReview(test *testing.T) {
 				}
 				return result
 			}
+			var checkObservation func([]byte)
+			if scenario == "authentication required" {
+				checkObservation = requireAnalysisFetchAuth(test, repo)
+			}
 			plain := run(false)
 			if missingDependency && len(plain.Comments) != 1 {
 				test.Fatalf("baseline review comments: %+v", plain.Comments)
 			}
-			var checkObservation func([]byte)
-			switch scenario {
-			case "missing dependency":
+			if scenario == "missing dependency" {
 				test.Setenv("GIT_NO_LAZY_FETCH", "1")
-			case "authentication required":
-				checkObservation = requireAnalysisFetchAuth(test, repo)
 			}
 			if plain.AnalysisMeta != nil || calls.Load() != 0 || plain.Manifest == nil || len(plain.Manifest.Coverage.Selected) != 1 || plain.Manifest.Coverage.Selected[0].Path != "a.go" {
 				test.Fatalf("plain review: %+v", plain)
