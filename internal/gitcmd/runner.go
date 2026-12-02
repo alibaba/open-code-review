@@ -182,6 +182,7 @@ func (r *Runner) command(ctx context.Context, repoDir string, args ...string) *e
 
 var ErrFetchProhibited = errors.New("required Git object unavailable: lazy fetching is prohibited")
 var ErrFetchFailed = errors.New("required Git object unavailable: fetch from the promisor remote failed")
+var errIncompleteGrep = errors.New("git grep could not read all requested objects")
 
 const objectIDPattern = `(?:[0-9a-f]{40}|[0-9a-f]{64})`
 
@@ -197,19 +198,19 @@ func (r *Runner) objectReadError(stderr []byte, err error) error {
 	if r.configuredRepo == "" || len(stderr) == 0 || (err != nil && !errors.As(err, &exitErr)) {
 		return nil
 	}
-	if r.noLazyFetch && r.promisor && missingGrepBlob.Match(stderr) {
-		return ErrFetchProhibited
-	}
-	if err == nil {
-		return nil
-	}
-	if promisorFailure.Match(stderr) {
+	if err != nil && promisorFailure.Match(stderr) {
 		if r.noLazyFetch || transportDenied.Match(stderr) {
 			return ErrFetchProhibited
 		}
 		return ErrFetchFailed
 	}
-	if r.noLazyFetch && r.promisor && missingObject.Match(stderr) {
+	if missingGrepBlob.Match(stderr) {
+		if r.noLazyFetch && r.promisor {
+			return ErrFetchProhibited
+		}
+		return errIncompleteGrep
+	}
+	if err != nil && r.noLazyFetch && r.promisor && missingObject.Match(stderr) {
 		return ErrFetchProhibited
 	}
 	return nil

@@ -87,12 +87,44 @@ func TestAnalysisFetchDiagnostics(test *testing.T) {
 		{"fatal: could not fetch " + oid + " from promisor remote", true, false, exit, ErrFetchFailed},
 		{"fatal: transport 'file' not allowed\nfatal: could not fetch " + oid + " from promisor remote", true, false, exit, ErrFetchProhibited},
 		{"error: 'HEAD:cold': unable to read " + oid, true, true, nil, ErrFetchProhibited},
+		{"error: 'HEAD:cold': unable to read " + oid, false, true, exit, errIncompleteGrep},
+		{"error: 'HEAD:cold': unable to read " + oid + "\nfatal: could not fetch " + oid + " from promisor remote", true, false, exit, ErrFetchFailed},
 		{"error: 'HEAD:cold': unable to read " + oid, true, true, context.Canceled, nil},
 	} {
 		runner := Runner{configuredRepo: ".", noLazyFetch: fixture.disabled, promisor: fixture.partial}
 		if got := runner.objectReadError([]byte(fixture.diagnostic), fixture.status); got != fixture.want {
 			test.Errorf("classify %q (partial %t): got %v, want %v", fixture.diagnostic, fixture.partial, got, fixture.want)
 		}
+	}
+}
+
+func TestAnalysisRejectsPartialGrepInFullRepo(test *testing.T) {
+	test.Setenv("GIT_NO_LAZY_FETCH", "false")
+	repo := initRepo(test)
+	runner := New(1)
+	git := func(args ...string) string {
+		test.Helper()
+		out, err := runner.Output(test.Context(), repo, args...)
+		if err != nil {
+			test.Fatalf("git %v: %v", args, err)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	missing := strings.Repeat("1", len(git("rev-parse", "HEAD:hello.txt")))
+	git("update-index", "--add", "--cacheinfo", "100644,"+missing+",unreadable.txt")
+	tree := git("write-tree", "--missing-ok")
+	args := []string{"grep", "-n", "-F", "-e", "hello", tree, "--", "hello.txt", "unreadable.txt"}
+	stdout, stderr, err := runner.RunSplit(test.Context(), repo, args...)
+	if err != nil || !strings.Contains(stdout, "hello.txt:1:hello") || !strings.Contains(stderr, missing) {
+		test.Fatalf("expected a partial Git match: %q, %q, %v", stdout, stderr, err)
+	}
+	analysis, err := runner.ForAnalysis(test.Context(), repo)
+	if err != nil {
+		test.Fatal(err)
+	}
+	stdout, stderr, err = analysis.RunSplit(test.Context(), repo, args...)
+	if !errors.Is(err, errIncompleteGrep) || stdout != "" || stderr != "" {
+		test.Fatalf("incomplete search: %q, %q, %v", stdout, stderr, err)
 	}
 }
 
