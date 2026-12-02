@@ -121,9 +121,41 @@ func TestAnalysisRejectsPartialGrepInFullRepo(test *testing.T) {
 	if err != nil {
 		test.Fatal(err)
 	}
-	stdout, stderr, err = analysis.RunSplit(test.Context(), repo, args...)
+	stdout, stderr, err = analysis.RunGrep(test.Context(), repo, args...)
 	if !errors.Is(err, ErrAnalysisGitRead) || stdout != "" || stderr != "" {
 		test.Fatalf("incomplete search: %q, %q, %v", stdout, stderr, err)
+	}
+}
+
+func TestAnalysisGrepConfirmationDoesNotFetch(test *testing.T) {
+	test.Setenv("GIT_NO_LAZY_FETCH", "false")
+	test.Setenv("GIT_ALLOW_PROTOCOL", "file")
+	ctx := test.Context()
+	source := initRepo(test)
+	clone := filepath.Join(test.TempDir(), "partial")
+	runner := New(1)
+	if _, err := runner.Output(ctx, source, "config", "uploadpack.allowFilter", "true"); err != nil {
+		test.Fatal(err)
+	}
+	if _, err := runner.Output(ctx, source, "clone", "--no-local", "--no-checkout", "--filter=blob:none", source, clone); err != nil {
+		test.Fatal(err)
+	}
+	analysis, err := runner.ForAnalysis(ctx, clone)
+	if err != nil {
+		test.Fatal(err)
+	}
+	args := []string{"grep", "-F", "-e", "absent", "HEAD", "--", "hello.txt"}
+	if err := analysis.confirmGrepMiss(ctx, clone, args...); err != ErrAnalysisGitRead {
+		test.Fatalf("uncached blob reported as a clean miss: %v", err)
+	}
+	missing, err := runner.Output(ctx, clone, "rev-list", "--objects", "--missing=print", "HEAD")
+	if err != nil || !strings.Contains(string(missing), "\n?") {
+		test.Fatalf("confirmation must leave the blob missing: %q, %v", missing, err)
+	}
+	canceled, cancel := context.WithCancel(ctx)
+	cancel()
+	if err := analysis.confirmGrepMiss(canceled, clone, args...); !errors.Is(err, context.Canceled) {
+		test.Fatalf("confirmation lost cancellation: %v", err)
 	}
 }
 

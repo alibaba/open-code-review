@@ -128,7 +128,7 @@ func (p *CodeSearchProvider) runGitGrep(parentCtx context.Context, cmdArgs []str
 	defer cancel()
 
 	if p.FileReader.Runner != nil {
-		stdout, stderr, err := p.FileReader.Runner.RunSplit(ctx, p.FileReader.RepoDir, cmdArgs...)
+		stdout, stderr, err := p.FileReader.Runner.RunGrep(ctx, p.FileReader.RepoDir, cmdArgs...)
 		if ctx.Err() != nil && err != nil {
 			return "", "", ctx.Err()
 		}

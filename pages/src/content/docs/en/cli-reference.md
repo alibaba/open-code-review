@@ -214,8 +214,10 @@ read as context; use `--exclude` to prevent Analysis from reading it.
 In a partial clone, Analysis reads local objects first. If a required blob is
 missing, Git fetches it from the configured promisor remote, subject to Git's
 lazy-fetch and transport restrictions. This also applies when Analysis reads
-unchanged files for context. Analysis does not prompt for credentials, check out
-files, or fetch the full history. No additional OCR option is needed.
+unchanged files for context. Analysis disables Git's own credential prompts.
+If you use a custom SSH command or credential helper, configure it to run
+without prompting. Analysis does not check out files or fetch the full history.
+No additional OCR option is needed.
 
 With `--analysis`, one session ID opens a single report with Review and Analysis
 tabs in `ocr viewer`. The Analysis tab shows the investigation's execution status,

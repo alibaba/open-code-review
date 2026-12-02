@@ -157,7 +157,7 @@ func (r *Runner) command(ctx context.Context, repoDir string, args ...string) *e
 		}
 		cmd.Env = append(cmd.Env, "GIT_OPTIONAL_LOCKS=0", "LC_ALL=C", "GIT_TERMINAL_PROMPT=0", "GIT_ASKPASS=", "SSH_ASKPASS_REQUIRE=force", "SSH_ASKPASS=")
 		if r.noLazyFetch {
-			cmd.Env = append(cmd.Env, "GIT_ALLOW_PROTOCOL=")
+			cmd.Env = append(cmd.Env, "GIT_NO_LAZY_FETCH=1", "GIT_ALLOW_PROTOCOL=")
 		}
 	} else if r.effectiveConfig {
 		cmd.Env = slices.DeleteFunc(cmd.Environ(), func(entry string) bool {
@@ -466,6 +466,14 @@ func (r *Runner) Output(ctx context.Context, repoDir string, args ...string) ([]
 
 // RunSplit returns stdout and stderr separately. Analysis never returns Git stderr.
 func (r *Runner) RunSplit(ctx context.Context, repoDir string, args ...string) (string, string, error) {
+	return r.runSplit(ctx, repoDir, false, args...)
+}
+
+func (r *Runner) RunGrep(ctx context.Context, repoDir string, args ...string) (string, string, error) {
+	return r.runSplit(ctx, repoDir, true, args...)
+}
+
+func (r *Runner) runSplit(ctx context.Context, repoDir string, grep bool, args ...string) (string, string, error) {
 	if err := r.acquire(ctx); err != nil {
 		return "", "", err
 	}
@@ -478,15 +486,38 @@ func (r *Runner) RunSplit(ctx context.Context, repoDir string, args ...string) (
 	}
 	if err != nil {
 		var exitErr *exec.ExitError
-		if errors.As(err, &exitErr) && (exitErr.ExitCode() != 1 || len(out) != 0 || len(stderr) != 0) {
+		if !errors.As(err, &exitErr) {
+			return "", "", err
+		}
+		if exitErr.ExitCode() != 1 || len(out) != 0 {
 			return "", "", ErrAnalysisGitRead
 		}
-		return "", "", err
+		if len(stderr) == 0 {
+			return "", "", err
+		}
+		if grep && !r.noLazyFetch && !missingGrepBlob.Match(stderr) {
+			return "", "", r.confirmGrepMiss(ctx, repoDir, args...)
+		}
+		return "", "", ErrAnalysisGitRead
 	}
 	if missingGrepBlob.Match(stderr) {
 		return "", "", ErrAnalysisGitRead
 	}
 	return string(out), "", nil
+}
+
+func (r *Runner) confirmGrepMiss(ctx context.Context, repoDir string, args ...string) error {
+	offline := *r
+	offline.noLazyFetch = true
+	stdout, stderr, err := offline.capture(ctx, repoDir, false, &boundedStderr{}, args...)
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	var exitErr *exec.ExitError
+	if len(stdout) == 0 && len(stderr) == 0 && errors.As(err, &exitErr) && exitErr.ExitCode() == 1 {
+		return err
+	}
+	return ErrAnalysisGitRead
 }
 
 // Stream acquires the semaphore, starts a git command, and passes its stdout as

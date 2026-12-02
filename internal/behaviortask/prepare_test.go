@@ -130,6 +130,30 @@ func TestPartialCloneObjectReads(test *testing.T) {
 	}
 }
 
+func TestAnalysisGrepMissWithTransportNotice(test *testing.T) {
+	input := fixture(test)
+	source := input.RepoDir
+	blob := git(test, source, "rev-parse", "HEAD:main.go")
+	git(test, source, "config", "uploadpack.allowFilter", "true")
+	input.RepoDir = filepath.Join(test.TempDir(), "partial")
+	git(test, source, "clone", "--quiet", "--no-local", "--no-checkout", "--filter=blob:none", source, input.RepoDir)
+	git(test, input.RepoDir, "config", "remote.origin.uploadpack", "printf 'fixture transport notice\\n' >&2; exec git-upload-pack")
+	code, err := prepareCodeTools(test.Context(), input)
+	if err != nil {
+		test.Fatal(err)
+	}
+	for _, cold := range []bool{true, false} {
+		objects := strings.Fields(git(test, input.RepoDir, "rev-list", "--objects", "--missing=print", "HEAD"))
+		if slices.Contains(objects, "?"+blob) != cold {
+			test.Fatalf("expected cold=%t for search target", cold)
+		}
+		obs, err := code.execute(test.Context(), "code_search", map[string]any{"search_text": "absent-needle", "file_patterns": []any{"main.go"}})
+		if err != nil || obs.ReturnedContent != "No matches found" || len(obs.Locations) != 0 {
+			test.Fatalf("cold=%t: %+v, %v", cold, obs, err)
+		}
+	}
+}
+
 func TestIgnoredRenameLeavesBlobsCold(test *testing.T) {
 	input := fixture(test)
 	source := input.RepoDir
