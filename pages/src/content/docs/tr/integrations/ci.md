@@ -36,7 +36,7 @@ Kaynak iş akışı: [`examples/github_actions/ocr-review.yml`](https://github.c
 
 ### Ne yapar? {#what-it-does}
 
-- `pull_request_target` (`opened`) olayında **ve** gövdesi `/open-code-review` veya `@open-code-review` ile başlayan `issue_comment` olaylarında çalışır. Yorumla talep üzerine yeniden çalıştırılabilir. Fork PR'larında sırların erişilebilir olması için `pull_request` yerine `pull_request_target` kullanılır; OCR yalnızca farkı okur, PR kodunu yürütmez.
+- `pull_request_target` (`opened`, `synchronize`, `reopened`) olaylarında **ve** gövdesi `/open-code-review` veya `@open-code-review` ile başlayan `issue_comment` olaylarında çalışır. Yorumla talep üzerine yeniden çalıştırılabilir. Fork PR'larında sırların erişilebilir olması için `pull_request` yerine [`pull_request_target`](https://docs.github.com/en/actions/reference/security/securely-using-pull_request_target) kullanılır; OCR yalnızca farkı okur, PR kodunu yürütmez.
 - `npm install -g @alibaba-group/open-code-review` ile yükler, `ocr config set` ile yapılandırır ve dal aralığı kipinde inceleme yapar.
 - JSON'u ayrıştırır; GitHub Pull Request Review API ile bulguları satır içi yorum olarak gönderir. Satır bilgisi olmayanları özete ekler. Toplu gönderim başarısızsa tek tek dener ve istatistikleri özet yorumunda gösterir.
 
@@ -49,6 +49,13 @@ mkdir -p .github/workflows
 curl -o .github/workflows/ocr-review.yml \
   https://raw.githubusercontent.com/alibaba/open-code-review/main/examples/github_actions/ocr-review.yml
 ```
+
+[2 Aralık 2026](https://github.blog/changelog/2026-11-02-pull_request_target-blocked-by-default-december-2/) tarihinden itibaren GitHub'da barındırılan herkese açık depolarda `pull_request_target` olayı, geçerli bir Actions olay politikası açıkça izin vermedikçe varsayılan olarak engellenecek. PR oluşturulduğunda, güncellendiğinde veya yeniden açıldığında OCR'ın otomatik olarak çalışmaya devam etmesi gerekiyorsa deponuzda **Settings → Actions → Policies** bölümünü açın ve [iş akışına uygulanan bir politika oluşturun veya güncelleyin](https://docs.github.com/en/actions/how-tos/administer/control-workflow-execution#creating-a-workflow-execution-policy).
+
+- Yeni politika oluştururken **Target workflows** altında **Add target** düğmesine tıklayın ve `.github/workflows/ocr-review.yml` dosyasını belirtin.
+- **Restrict events** altında, otomatik incelemeler için `pull_request_target`, yorumla tetiklenen yeniden incelemeler için `issue_comment` olayına izin verin.
+- **Enforcement status** ayarını **Active** olarak değiştirin ve politikayı kaydedin.
+- Not: Mevcut bir politikayı güncellemeden önce yalnızca `.github/workflows/ocr-review.yml` dosyasını hedeflediğini doğrulayın.
 
 ### Gerekli sırlar {#required-secrets}
 
@@ -72,7 +79,7 @@ Kaynak iş akışı, `uses: alibaba/open-code-review@main` üzerinden yeniden ku
 | Girdi | Varsayılan | Açıklama |
 | --- | --- | --- |
 | `effort` | `''` | `ocr review --effort` için `low`, `medium` veya `high`; harf büyüklüğüne duyarsızdır. Boş değer CLI varsayılanını (kayıtlı değer veya medium) korur. OCR v1.10.0+ gerekir; eski sürümde açık hatayla erken durur. |
-| `max_tokens_budget` | `''` | `ocr review --max-tokens-budget` için toplam girdi+çıktı token sınırı. Boş veya `'0'` sınırsızdır. Her LLM turundan önce denetlenir. Sınırı aşmış alt göreve bulguları göndermesi için son bir tur verilir; yeni görev dağıtılmaz. Bütçeyi aşan ve atlanan dosyalar `failed(budget)` olur. Yalnızca bütçe nedeniyle kısmi kalmış, kullanılabilir kapsamı olan inceleme 0 ile çıkar. Zaman aşımı/sağlayıcı hatası gibi işletim hataları ve bütçe kaynaklı olsa bile tamamen başarısız incelemeler sıfırdan farklı çıkar. CLI mevcut sonuçları üretir. Sıfırdan farklı çıkışta Action ham çıktıyı artifact olarak yükleyebilir, ancak PR yorumu göndermez. |
+| `max_tokens_budget` | `''` | `ocr review --max-tokens-budget` için toplam girdi+çıktı token sınırı. Boş veya `'0'` sınırsızdır. Her LLM turundan önce denetlenir. Sınırı aşmış alt göreve bulguları göndermesi için son bir tur verilir; yeni görev dağıtılmaz. Bütçeyi aşan ve atlanan dosyalar `failed(budget)` olur. Yalnızca bütçe nedeniyle kısmi kalmış, kullanılabilir kapsamı olan inceleme 0 ile çıkar. Zaman aşımı/sağlayıcı hatası gibi işletim hataları ve bütçe kaynaklı olsa bile tamamen başarısız incelemeler sıfırdan farklı çıkar. CLI mevcut sonuçları üretir. Çıkış kodu sıfırdan farklı olsa da Action önce bu çalıştırmanın raporunu yayımlamayı dener, ardından aynı çıkış kodunu döndürür. |
 | `llm_reasoning_effort` | `''` | `reasoning_effort` alanı ayarlanabilen modeller (ör. GLM-5.x, OpenAI akıl yürütme modelleri) için `minimal`, `low`, `medium`, `high`, `max`; harf büyüklüğüne duyarsızdır. `llm_extra_body` üzerinden gövdeye eklenir ve yayımlanmış tüm CLI sürümleriyle çalışır. `llm_extra_body` içindeki açık `reasoning_effort` önceliklidir. Boşsa gönderilmez. Yalnızca OpenAI uyumlu protokollerde kullanılabilir; Anthropic bilinmeyen gövde alanlarını reddettiğinden action bu protokolde erken durur. Anthropic düşünmesini açık `llm_extra_body` alanıyla yönetin. |
 | `stream_progress` | `'false'` | `'true'`, tamamlanana kadar sessiz beklemek yerine canlı `[ocr]` ilerleme satırlarını iş akışı günlüğüne aktarır (insan hedef kitlesi, stderr). Yalnızca görünümü etkiler; artifact ve yorum gönderimi için stderr dosyada da tutulur. |
 
@@ -248,7 +255,7 @@ SARIF makine tarafından okunabilir olduğundan stdout ilerleme satırları bast
 | `Failed to parse OCR output` | `OCR_LLM_URL` veya `OCR_LLM_AUTH_TOKEN` eksik/yanlıştır. *Settings → Secrets and variables → Actions* değerlerini kontrol edin. |
 | Yorumlar yanlış satırlarda | Genellikle inceleme başlangıcıyla gönderim arasında fark değişmiştir. Betik düz issue yorumuna döner; işlem gerekmez. |
 
-> **Not:** `OCR_DEBUG` ortam değişkeni şu anda uygulanmamıştır; `OCR_DEBUG: "1"` etkisizdir. Gelecekte bağlanması olasılığı için burada anılır. Ayrıntı için akışın `/tmp/ocr-result.json` ve `/tmp/ocr-stderr.log` dosyalarına yazdığı ham JSON ve stderr'i inceleyin veya `ocr review` komutunu yerelde çalıştırın.
+> **Not:** `OCR_DEBUG` ortam değişkeni şu anda uygulanmamıştır; `OCR_DEBUG: "1"` etkisizdir. Gelecekte bağlanması olasılığı için burada anılır. Ham raporu ve stderr çıktısını görmek için iş akışının artifact dosyasını indirin veya `ocr review` komutunu yerelde çalıştırın.
 
 ## GitLab CI {#gitlab-ci}
 

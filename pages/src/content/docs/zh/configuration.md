@@ -4,7 +4,11 @@ sidebar:
   order: 5
 ---
 
-配置文件在 `~/.opencodereview/config.json`，你有三种方式编辑它：
+配置文件默认为 `~/.opencodereview/config.json`。CLI 在持久卷上运行时，可将 `OCR_HOME` 设为挂载点的绝对路径（例如 `/data/ocr`）。让 `ocr config`、`ocr review` 和 `ocr viewer` 使用同一存储目录，viewer 就能读取保存的会话。自定义存储通过 CLI 使用。
+
+`ocr review`、`ocr scan` 和 `ocr viewer` 等原生命令支持通过 `OCR_HOME` 使用挂载存储。GitHub PR 辅助脚本要求 `OCR_HOME` 未设置或为空。需要自定义存储时，请直接运行 `ocr review`。
+
+你有三种方式编辑配置：
 
 - **交互式 TUI** —— `ocr config provider` / `ocr config model`，带引导菜单。
 - **命令行** —— `ocr config set <key> <value>`，适合脚本与 CI。
@@ -427,12 +431,23 @@ ocr config set custom_providers.my-gateway.extra_headers "x-session-affinity={oc
 
 ## 配置评审语言
 
-`language` 决定评审评论用哪种语言输出，未设置时默认英文：
+如果只想让本次评审用日语输出，又不想修改配置文件，请确保文件中的 `language` 未设置或为空：
 
 ```bash
-ocr config set language 中文
-ocr config set language English
+OCR_LANGUAGE=Japanese ocr review
 ```
+
+如果希望后续评审都使用中文，可以改为将语言保存到配置文件：
+
+```bash
+ocr config set language Chinese
+```
+
+配置文件中非空的 `language` 优先于 `OCR_LANGUAGE`。两者都未指定语言时，评审评论默认使用英文。
+
+- GitHub Actions：设置 Action 输入 `language: Japanese`。
+- GitLab CI、Bitbucket Pipelines、CodeUp CI 和 GitFlic CI：设置 CI 变量 `OCR_LANGUAGE=Japanese`。为兼容旧版 CLI，GitLab 示例还会将该值写入配置文件。
+- Gerrit：示例固定使用 OCR `1.14.0`，该版本不读取 `OCR_LANGUAGE`。请在评审前执行 `ocr config set language Japanese`。
 
 ## 另见
 

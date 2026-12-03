@@ -2,7 +2,7 @@
 
 OpenCodeReview'a katkıda bulunmak istediğiniz için teşekkür ederiz. İster bir yazım hatasını düzeltin, ister bir hata bildirin, ister yeni bir özellik geliştirin; her katkı değerlidir.
 
-[English](../../CONTRIBUTING.md) | [简体中文版](CONTRIBUTING.zh-CN.md) | [日本語版](CONTRIBUTING.ja-JP.md) | [한국어](CONTRIBUTING.ko-KR.md) | [Русский](CONTRIBUTING.ru-RU.md) | Türkçe
+[English](../../CONTRIBUTING.md) | [简体中文版](CONTRIBUTING.zh-CN.md) | [日本語版](CONTRIBUTING.ja-JP.md) | [한국어](CONTRIBUTING.ko-KR.md) | [Русский](CONTRIBUTING.ru-RU.md) | Türkçe | [Tiếng Việt](CONTRIBUTING.vi-VN.md)
 
 ## Davranış kuralları
 
@@ -213,6 +213,7 @@ Belgeler OpenCodeReview'ın önemli bir parçasıdır. README dosyalarını, kod
 | `docs/i18n/README.ko-KR.md` | Korece çeviri |
 | `docs/i18n/README.ru-RU.md` | Rusça çeviri |
 | `docs/i18n/README.tr-TR.md` | Türkçe çeviri |
+| `docs/i18n/README.fr-FR.md` | Fransızca çeviri |
 | `CONTRIBUTING.md` | Katkı kılavuzu (İngilizce) |
 | `docs/i18n/CONTRIBUTING.zh-CN.md` | Katkı kılavuzu (Çince) |
 | `docs/i18n/CONTRIBUTING.ja-JP.md` | Katkı kılavuzu (Japonca) |
