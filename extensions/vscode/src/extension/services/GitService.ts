@@ -153,12 +153,12 @@ export class GitService {
     try {
       const [diffHeadOut, untrackedOut] = await Promise.all([
         // HEAD does not exist before the first commit; fall back to the index below.
-        runGit(root, ['diff', '--name-status', 'HEAD']).catch(() => ''),
+        runGit(root, ['diff', '--name-status', '--find-renames', 'HEAD']).catch(() => ''),
         runGit(root, ['ls-files', '--others', '--exclude-standard']),
       ]);
       let diffCachedOut = '';
       if (!diffHeadOut.trim()) {
-        diffCachedOut = await runGit(root, ['diff', '--cached', '--name-status']);
+        diffCachedOut = await runGit(root, ['diff', '--cached', '--name-status', '--find-renames']);
       }
       this.cache.workspaceFiles = buildWorkspaceFiles(diffHeadOut, diffCachedOut, untrackedOut);
       this.trace(`refreshWorkspaceFiles: root=${root} files=${this.cache.workspaceFiles.length}`);
@@ -216,7 +216,7 @@ export class GitService {
     }
 
     try {
-      const out = await runGit(root, ['diff', '--name-status', `${resolvedFrom}...${resolvedTo}`]);
+      const out = await runGit(root, ['diff', '--name-status', '--find-renames', `${resolvedFrom}...${resolvedTo}`]);
       const files = parseNameStatus(out);
       this.trace(`getBranchDiff(${resolvedFrom}...${resolvedTo}): files=${files.length}`);
       return files;
@@ -245,6 +245,7 @@ export class GitService {
         'show',
         '--diff-merges=first-parent',
         '--name-status',
+        '--find-renames',
         '--format=',
         '--end-of-options',
         sha,
@@ -322,7 +323,10 @@ export class GitService {
     }
   }
 
-  /** Recover the source path for a file-list diff without depending on review state. */
+  /**
+   * Rename pairing needs both paths; a destination-only pathspec drops its source.
+   * The prepared review may use different refs from this file-list comparison.
+   */
   private async renameSource(root: string, relPath: string, revisions: string[]): Promise<string> {
     try {
       const out = await runGit(root, ['diff', '--name-status', '--find-renames', '--end-of-options', ...revisions, '--']);
@@ -396,7 +400,7 @@ export class GitService {
     let patch = '';
     try {
       const paths = [...new Set([oldPath, relPath])].map((path) => `:(top,literal)${path}`);
-      patch = await runGit(root, ['diff', range, '--', ...paths]);
+      patch = await runGit(root, ['diff', '--find-renames', range, '--', ...paths]);
     } catch (e) {
       this.trace(`presentPatchDiff failed: ${e instanceof Error ? e.message : String(e)}`);
     }

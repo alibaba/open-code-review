@@ -30,7 +30,7 @@ beforeEach(() => {
   git('init', '--quiet');
   git('config', 'user.name', 'OCR Test');
   git('config', 'user.email', 'ocr-test@example.com');
-  git('config', 'diff.renames', 'true');
+  git('config', 'diff.renames', 'false');
   mkdirSync(join(directory, 'src'));
   writeFileSync(join(directory, oldPath), oldContent);
   git('add', '.');
@@ -132,6 +132,13 @@ it('keeps both sides of a modified file on the same path', async () => {
   expect((left as vscode.Uri).fsPath).toBe(join(directory, newPath));
   expect(snapshot(left as vscode.Uri)).toBe(newContent);
   expect(snapshot(right as vscode.Uri)).toBe(changed);
+});
+
+it('retains rename metadata when detection is already enabled in the repository', async () => {
+  git('config', 'diff.renames', 'true');
+  const expected = [{ path: newPath, status: 'renamed', oldPath }];
+  expect(await service.getCommitFiles(head)).toEqual(expected);
+  expect(await service.getBranchDiff(base, head)).toEqual(expected);
 });
 
 it('keeps the rename and its changed lines when falling back to patch text', async () => {
