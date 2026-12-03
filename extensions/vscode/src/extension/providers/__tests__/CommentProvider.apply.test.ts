@@ -189,7 +189,7 @@ it('preserves an edit made after validation when the host rejects the old docume
 });
 
 it('keeps a replacement review pending when an earlier accepted edit finishes saving', async () => {
-  await provider.show([finding(2)], { mode: ReviewMode.Workspace });
+  await provider.show([finding(2, 2, 'fixed();\nextra();')], { mode: ReviewMode.Workspace });
   let entered!: () => void;
   let release!: (saved: boolean) => void;
   const saving = new Promise<void>((resolve) => { entered = resolve; });
@@ -199,12 +199,53 @@ it('keeps a replacement review pending when an earlier accepted edit finishes sa
   await saving;
   const sync = jest.fn();
   provider.onSync(sync);
-  await provider.show([finding(4, 4, 'laterFixed();')], { mode: ReviewMode.Workspace });
+  await provider.show([finding(5, 5, 'laterFixed();')], { mode: ReviewMode.Workspace });
   sync.mockClear();
   release(true);
   await applying;
   expect(sync).not.toHaveBeenCalled();
   await provider.apply(0);
-  expect(readFileSync(doc.path, 'utf8')).toBe('before();\nfixed();\nbetween();\nlaterFixed();\nafter();\n');
+  expect(readFileSync(doc.path, 'utf8')).toBe('before();\nfixed();\nextra();\nbetween();\nlaterFixed();\nafter();\n');
   expect(applyEdit).toHaveBeenCalledTimes(2);
+});
+
+it.each([
+  ['discard', 'discarded'],
+  ['falsePositive', 'falsePositive'],
+] as const)('preserves a %s decision made while an accepted edit is saving', async (action, status) => {
+  await provider.show([finding(2)], { mode: ReviewMode.Workspace });
+  let entered!: () => void;
+  let release!: (saved: boolean) => void;
+  const saving = new Promise<void>((resolve) => { entered = resolve; });
+  const saved = new Promise<boolean>((resolve) => { release = resolve; });
+  jest.spyOn(doc, 'save').mockImplementationOnce(() => { entered(); return saved; });
+  const sync = jest.fn();
+  provider.onSync(sync);
+  const applying = provider.apply(0);
+  await saving;
+  provider[action](0);
+  release(true);
+  await applying;
+  expect(doc.getText()).toBe('before();\nfixed();\nbetween();\nlater();\nafter();\n');
+  expect(sync).toHaveBeenLastCalledWith([{ index: 0, status, jumpable: true }]);
+});
+
+it('aligns another suggestion as soon as an accepted edit changes the document', async () => {
+  await provider.show([
+    finding(2, 2, 'fixed();\nextra();'),
+    finding(4, 4, 'laterFixed();'),
+  ], { mode: ReviewMode.Workspace });
+  let entered!: () => void;
+  let release!: (saved: boolean) => void;
+  const saving = new Promise<void>((resolve) => { entered = resolve; });
+  const saved = new Promise<boolean>((resolve) => { release = resolve; });
+  jest.spyOn(doc, 'save').mockImplementationOnce(() => { entered(); return saved; });
+  const applying = provider.apply(0);
+  await saving;
+  await provider.apply(1);
+  release(true);
+  await applying;
+  expect(readFileSync(doc.path, 'utf8')).toBe('before();\nfixed();\nextra();\nbetween();\nlaterFixed();\nafter();\n');
+  expect(applyEdit).toHaveBeenCalledTimes(2);
+  expect(errors).not.toHaveBeenCalled();
 });

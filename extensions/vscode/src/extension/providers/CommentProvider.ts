@@ -183,12 +183,16 @@ export class CommentProvider {
         ? 'ext.comment.applyFailedLocked' : 'ext.comment.applyFailedStale'));
       return;
     }
+    // The document has changed already. Update this review before saving can
+    // yield to another apply, while keeping a replacement review's state intact.
+    if (this.applyTargets.get(index) === target && this.mounts.get(index) === mount) {
+      this.offsets.record(c.path, originalStart, doc.lineCount - before);
+      this.applyTargets.delete(index);
+      if (this.status.get(index) === 'pending') this.setStatus(index, 'applied');
+    }
     await doc.save();
-    if (this.applyTargets.get(index) !== target || this.mounts.get(index) !== mount) return;
-    this.offsets.record(c.path, originalStart, doc.lineCount - before);
-    this.applyTargets.delete(index);
+    if (this.mounts.get(index) !== mount || this.status.get(index) !== 'applied') return;
     await vscode.window.showTextDocument(doc, { selection: new vscode.Range(start, 0, start, 0), preview: false });
-    if (this.mounts.get(index) === mount) this.setStatus(index, 'applied');
   }
 
   discard(index: number): void { this.setStatus(index, 'discarded'); }
