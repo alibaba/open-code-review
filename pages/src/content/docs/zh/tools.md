@@ -182,6 +182,8 @@ OCR 用一个**动态滑动窗口**在 diff 中查找 `existing_code` 文本。�
 默认读取文件**变更后**形式的一段行。
 workspace、commit 和 range 评审还支持可选的[比较侧](#comparison-sides)。
 
+`file_read` 只读取文件。空文件读取成功，返回零行。所有模式遇到目录都会报错，读取 Git 版本时不再返回目录清单。路径不存在时，错误会指明检查的是工作区还是哪个版本。若文件已删除，可用 `side: "old"` 读取删除前的内容。若无法检查目标，工具会返回实际错误，而不会误报文件不存在。
+
 ### Schema
 
 ```json
@@ -356,7 +358,7 @@ Match lines: 1
 22|      var req = new ToolRequest();
 ```
 
-无匹配时，工具返回字面字符串 `No matches found`。
+搜索未命中时，工具返回 `No matches found`，并在下一行说明本次使用的搜索模式。若使用的是字面量模式，还会提示如何启用正则搜索。若未执行搜索（例如目标是空树），则不显示搜索模式。
 
 ### pathspec 速查
 
@@ -386,7 +388,7 @@ Match lines: 1
 - `task_done` 短路——立即返回，不调用任何 provider。
 
 工具出错时（网络失败、参数格式错误、文件未找到），结果作为常规工具结果交付给模型，
-文本形如 `"Error: file not found: src/missing.go"`。模型再决定是重试、换文件，
+文本形如 `file "src/missing.go" does not exist in the working tree.`。模型再决定是重试、换文件，
 还是调 `task_done`。
 
 若工具名不在注册表中，OCR 返回常量 `tool.NotAvailableMsg` 而不是崩溃，

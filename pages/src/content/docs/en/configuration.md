@@ -4,8 +4,14 @@ sidebar:
   order: 5
 ---
 
-The config file lives at `~/.opencodereview/config.json`. You have three ways
-to edit it:
+The config file defaults to `~/.opencodereview/config.json`. For CLI deployments on a
+persistent volume, set `OCR_HOME` to its absolute mount path (for example, `/data/ocr`).
+Use the same storage root for `ocr config`, `ocr review`, and `ocr viewer` so the viewer
+can read saved sessions. Custom storage is available through the CLI.
+
+Native commands such as `ocr review`, `ocr scan`, and `ocr viewer` support `OCR_HOME` for mounted storage. The GitHub PR helper requires `OCR_HOME` to be unset or empty. For custom storage, run `ocr review` directly.
+
+You have three ways to edit the config:
 
 - **Interactive TUI** — `ocr config provider` / `ocr config model`, with guided menus.
 - **Command line** — `ocr config set <key> <value>`, ideal for scripts and CI.
@@ -485,13 +491,25 @@ ocr config set custom_providers.my-gateway.extra_headers "x-session-affinity={oc
 
 ## Configuring the review language
 
-`language` determines which language review comments are written in;
-it defaults to English when unset:
+To request Japanese for one review without changing the config file, leave
+`language` unset or empty in that file:
 
 ```bash
-ocr config set language 中文
-ocr config set language English
+OCR_LANGUAGE=Japanese ocr review
 ```
+
+Alternatively, save a language for future reviews:
+
+```bash
+ocr config set language Chinese
+```
+
+A non-empty saved `language` takes precedence over `OCR_LANGUAGE`. If neither
+supplies a language, review comments default to English.
+
+- GitHub Actions: set the Action input `language: Japanese`.
+- GitLab CI, Bitbucket Pipelines, CodeUp CI and GitFlic CI: set the CI variable `OCR_LANGUAGE=Japanese`. The GitLab example also writes it to the config file for compatibility with older CLI versions.
+- Gerrit: the example pins OCR `1.14.0`, which does not read `OCR_LANGUAGE`. Use `ocr config set language Japanese` before the review.
 
 ## See Also
 

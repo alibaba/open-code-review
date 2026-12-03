@@ -193,9 +193,15 @@ ocr review -c abc123
 
 评审单个提交或提交区间时，Review 和 Analysis 都按目标提交（`--commit` 指定的提交或 `--to` 解析出的提交）根目录下的 `.gitignore` 过滤变更清单，不读取当前工作树的规则。被忽略的文件仍可能被 Analysis 作为上下文读取；要禁止读取，请使用 `--exclude`。
 
+在部分克隆中，Analysis 优先读取本地对象。如果本地缺少所需的 blob，且 Git 的按需获取和传输设置允许，Git 会从配置的 promisor 远端获取该对象。Analysis 读取未变更的文件作为上下文时也遵循这一规则。Analysis 会禁用 Git 自身的凭据提示。如果使用自定义 SSH 命令或凭据助手，请将其配置为非交互模式。Analysis 不会检出文件或拉取完整历史。无需额外设置 OCR 选项。
+
 启用 `--analysis` 后，在 `ocr viewer` 中用同一个会话 ID 即可打开一份报告，在 **Review** 和 **Analysis** 标签页之间切换。**Analysis** 显示执行状态、分析范围内的变更文件数（不是读取过的文件数）、模型的自评和引用的证据。点击正文中的引用编号可查看对应证据；展开 **Evidence** 可浏览已引用和未引用的取证记录。
 
 展开 **Conversations** 可逐轮查看已记录的 Analysis 请求、模型回复、工具调用及其结果。HTML 导出不包含这份对话记录。分析报告的 Markdown、结果元数据、证据和执行日志保存在 `~/.opencodereview/sessions/<encoded-repo>/<session-id>/analysis/` 下。证据和日志可能包含源码；未完成的分析可能没有最终状态。
+
+OCR 构建版本见 `analysis/result.json` 的 `ocr_version`，或合并报告 JSON 的 `manifest.execution.ocr_version`。`--background` 条目的 `content_hash` 是背景全文的 SHA-256 哈希值。
+
+开启 `OCR_RAW_LOGGING=1` 后，评审和分析的每次 HTTP 尝试都写入 OCR 存储目录下同一个[原始日志文件](../telemetry/) `raw/<encoded-repo>/<session-id>.jsonl`，与分析执行日志分开保存。
 
 ### 恢复中断的评审
 
@@ -365,12 +371,13 @@ ocr s      [flags]   (alias)
 
 ### 参数
 
-| 参数                   | 简写 | 默认     | 说明                                                                                                                                                                                                                                                                                                                           |
-| ---------------------- | ---- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `--path <list>`        | -    | 整个仓库 | 逗号分隔的仓库相对目录或文件（如 `internal/agent`、`internal/llm/client.go`）。选择器按工作树中的实际路径解析：原拼写优先，因此 `src` 不会同时选中同级的 `SRC/`；在不区分大小写的文件系统（Windows、默认 macOS）上，用其他大小写拼写、但文件系统能解析时，仍会选中对应文件；若选择器指向的路径不存在，则报错而不是得到空扫描。 |
-| `--exclude <patterns>` | -    | -        | 逗号分隔的 gitignore 风格排除模式（如 `**/generated/*,*.pb.go`）；与 `rule.json` 的 excludes 合并。                                                                                                                                                                                                                            |
-| `--output <path>`      | `-o` | 标准输出 | 将扫描结果写入 UTF-8 文件（`-` 表示标准输出）。首次写入时惰性创建文件，运行失败不会截断已有文件；文本格式自动剥离 ANSI 颜色码。                                                                                                                                                                                                |
-| `--preview`            | `-p` | `false`  | 枚举并过滤文件但跳过 LLM。打印文件列表、可评审/排除数量、总行数及每个文件的排除原因。支持 `--format json`；不支持 `--format sarif`。                                                                                                                                                                                           |
+| 参数 | 简写 | 默认 | 说明 |
+|---|---|---|---|
+| `--path <list>` | - | 整个仓库 | 逗号分隔的仓库相对目录或文件（如 `internal/agent`、`internal/llm/client.go`）。选择器按工作树中的实际路径解析：原拼写优先，因此 `src` 不会同时选中同级的 `SRC/`；在不区分大小写的文件系统（Windows、默认 macOS）上，用其他大小写拼写、但文件系统能解析时，仍会选中对应文件；若选择器指向的路径不存在，则报错而不是得到空扫描。 |
+| `--exclude <patterns>` | - | - | 逗号分隔的 gitignore 风格排除模式（如 `**/generated/*,*.pb.go`）；与 `rule.json` 的 excludes 合并。 |
+| `--output <path>` | `-o` | 标准输出 | 将扫描结果写入 UTF-8 文件（`-` 表示标准输出）。首次写入时惰性创建文件，运行失败不会截断已有文件；文本格式自动剥离 ANSI 颜色码。 |
+| `--preview` | `-p` | `false` | 枚举并过滤文件但跳过 LLM。打印文件列表、可评审/排除数量、总行数及每个文件的排除原因。支持 `--format json`；不支持 `--format sarif`。 |
+| `--resume <session-id>` | - | - | 恢复先前的扫描。使用 `ocr session list` 查找会话 ID，并沿用原来的 `--path` 范围。 |
 
 ```bash
 ocr scan --preview                              # 查看会扫描哪些文件
@@ -531,7 +538,8 @@ stdin 一律视为「否」**，因此流水线或 CI 任务需要传入 `--yes`
 ocr rules check [flags] <file-path>
 
 Flags:
-  --repo <path>    Git repository root (default: current dir)
+  --repo <path>    要检查的项目目录（默认：当前目录）。
+                   如果该目录位于 Git 工作树中，则从工作树根目录加载规则。
   --rule <path>    Path to a custom rule JSON file
 ```
 
@@ -637,7 +645,7 @@ Model:  <effective model>
 ### `ocr llm providers`
 
 ```text
-ocr llm providers
+ocr llm providers [--json]
 ```
 
 以三列表格列出每个内置 LLM provider：
@@ -652,6 +660,10 @@ Built-in providers:
 
 随后是一条提示，可用 `ocr config provider` 交互式配置，或用
 `ocr config set provider <name>` 非交互式配置。
+
+| Flag | 默认值 | 说明 |
+|---|---|---|
+| `--json` | `false` | 以 JSON 数组输出 provider 元数据和模型目录，而非表格。 |
 
 ## `ocr viewer`
 

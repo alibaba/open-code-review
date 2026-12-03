@@ -4,7 +4,11 @@ sidebar:
   order: 5
 ---
 
-Yapılandırma dosyası `~/.opencodereview/config.json` konumundadır. Üç şekilde düzenleyebilirsiniz:
+Varsayılan yapılandırma dosyası `~/.opencodereview/config.json` konumundadır. CLI’yi kalıcı bir birimle kullanırken `OCR_HOME` değişkenine bağlama noktasının mutlak yolunu (örneğin `/data/ocr`) verin. Görüntüleyicinin kayıtlı oturumları okuyabilmesi için `ocr config`, `ocr review` ve `ocr viewer` ile aynı depolama dizinini kullanın. Özel depolama konumu CLI üzerinden kullanılabilir.
+
+`ocr review`, `ocr scan` ve `ocr viewer` gibi yerel komutlar, bağlı depolama için `OCR_HOME` değişkenini destekler. GitHub PR yardımcısı, `OCR_HOME` değişkeninin ayarlanmamış veya boş olmasını gerektirir. Özel depolama için doğrudan `ocr review` komutunu çalıştırın.
+
+Yapılandırmayı üç şekilde düzenleyebilirsiniz:
 
 - **Etkileşimli terminal arayüzü** — Yönlendirmeli menülerle `ocr config provider` / `ocr config model`.
 - **Komut satırı** — Betikler ve CI için uygun olan `ocr config set <key> <value>`.
@@ -343,14 +347,23 @@ ocr config set custom_providers.my-gateway.extra_headers "x-session-affinity={oc
 
 ## İnceleme dilini ayarlama {#configuring-the-review-language}
 
-`language`, inceleme yorumlarının dilini belirler. Ayarlanmamışsa varsayılan İngilizcedir:
+Yapılandırma dosyasını değiştirmeden yalnızca bu incelemenin yorumlarını Japonca almak için dosyadaki `language` alanını tanımsız veya boş bırakın:
 
 ```bash
-ocr config set language 中文
-ocr config set language English
+OCR_LANGUAGE=Japanese ocr review
 ```
 
-Türkçe yorumlar için `ocr config set language Türkçe` kullanın.
+Sonraki incelemelerde Türkçe yorum almak istiyorsanız bunun yerine dili dosyaya kaydedin:
+
+```bash
+ocr config set language Türkçe
+```
+
+Dosyadaki `language` değeri boş değilse `OCR_LANGUAGE` değişkeninden önce gelir. İkisi de bir dil belirtmiyorsa yorumlar İngilizce yazılır.
+
+- GitHub Actions: Action girdisini `language: Japanese` olarak ayarlayın.
+- GitLab CI, Bitbucket Pipelines, CodeUp CI ve GitFlic CI: `OCR_LANGUAGE=Japanese` CI değişkenini ayarlayın. GitLab örneği, eski CLI sürümleriyle uyumluluk için bu değeri yapılandırma dosyasına da yazar.
+- Gerrit: örnekte sabitlenen OCR `1.14.0` sürümü `OCR_LANGUAGE` değişkenini okumaz. İncelemeden önce `ocr config set language Japanese` komutunu çalıştırın.
 
 ## Ayrıca bkz. {#see-also}
 

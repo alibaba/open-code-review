@@ -104,6 +104,7 @@ func TestSearchProviderBoundaryOutcomes(test *testing.T) {
 		name          string
 		side          string
 		searchText    any
+		usePerlRegexp bool
 		patterns      []any
 		baseIsEmpty   bool
 		providerBody  string
@@ -119,8 +120,8 @@ func TestSearchProviderBoundaryOutcomes(test *testing.T) {
 		{name: "non_string_search", side: "new", searchText: 1, wantBody: "Error: search_text is blank"},
 		{name: "invalid_side", side: "base", searchText: "needle", wantError: "side must be new or old"},
 		{name: "invalid_side_before_blank_search", side: "", wantError: "side must be new or old"},
-		{name: "no_matches", side: "new", searchText: "needle", providerBody: "No matches found", wantBody: "No matches found", wantCalls: 1},
-		{name: "only_unauthorized_matches", side: "old", searchText: "needle", providerBody: "File: excluded.go\nMatch lines: 1\n1|PRIVATE_SENTINEL\n", wantBody: "No matches found", wantCalls: 1},
+		{name: "no_matches", side: "new", searchText: "needle", usePerlRegexp: true, providerBody: tool.CodeSearchNoMatches(true), wantBody: tool.CodeSearchNoMatches(true), wantCalls: 1},
+		{name: "only_unauthorized_matches", side: "old", searchText: "needle", providerBody: "File: excluded.go\nMatch lines: 1\n1|PRIVATE_SENTINEL\n", wantBody: tool.CodeSearchNoMatches(false), wantCalls: 1},
 		{name: "empty_patterns_scope", side: "new", searchText: "needle", patterns: []any{"missing/"}, wantBody: "No matches found"},
 		{name: "empty_old_tree", side: "old", searchText: "needle", baseIsEmpty: true, wantBody: "No matches found"},
 	} {
@@ -135,7 +136,7 @@ func TestSearchProviderBoundaryOutcomes(test *testing.T) {
 				calls++
 				return scenario.providerBody, scenario.providerError
 			})
-			args := map[string]any{"search_text": scenario.searchText, "file_patterns": scenario.patterns, "side": scenario.side}
+			args := map[string]any{"search_text": scenario.searchText, "file_patterns": scenario.patterns, "side": scenario.side, "use_perl_regexp": scenario.usePerlRegexp}
 			content, err := current.search(test.Context(), provider, args, scenario.side)
 			if scenario.wantError != "" {
 				if err == nil || err.Error() != scenario.wantError || content != "" {
@@ -146,7 +147,7 @@ func TestSearchProviderBoundaryOutcomes(test *testing.T) {
 				}
 			} else {
 				want := scenario.wantBody
-				if scenario.side == "old" && want == "No matches found" {
+				if scenario.side == "old" && strings.HasPrefix(want, "No matches found") {
 					if scenario.baseIsEmpty {
 						want = "SIDE: old\nSOURCE: empty-tree\n" + want
 					} else {

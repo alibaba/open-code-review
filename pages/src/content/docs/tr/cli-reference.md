@@ -179,7 +179,13 @@ ocr review -c abc123
 
 Commit ve aralık incelemeleri, hedef commit'in (`--commit` veya `--to` ile belirlenen commit) kök dizinindeki `.gitignore` ile eşleşen değişiklikleri dışarıda bırakır; çalışma ağacındaki dosyayı kullanmaz. Analiz de değişiklik listesini aynı kurala göre oluşturur. Yok sayılan bir dosya yine de bağlam olarak okunabilir; analizin dosyayı okumasını engellemek için `--exclude` kullanın.
 
+Kısmi klonlarda analiz önce yerel nesneleri okur. Gerekli bir blob eksikse ve Git'in isteğe bağlı nesne getirme ve aktarım ayarları buna izin veriyorsa Git bu nesneyi yapılandırılmış promisor uzak deposundan getirir. Bu kural, bağlam için okunan değişmemiş dosyalar için de geçerlidir. Analiz, Git'in kendi kimlik bilgisi istemlerini devre dışı bırakır. Özel bir SSH komutu veya kimlik bilgisi yardımcısı kullanıyorsanız kullanıcıdan girdi istemeden çalışacak şekilde yapılandırın. Analiz dosyaları çalışma ağacına çıkarmaz ve geçmişin tamamını getirmez. Ek bir OCR seçeneği gerekmez.
+
 `--analysis` kullanıldığında `ocr viewer`, aynı oturum kimliğiyle **Review** ve **Analysis** sekmelerini tek bir raporda açar. **Analysis** sekmesinde yürütme durumu, kapsamdaki değişen dosyalar (okunan dosyaların listesi değil), modelin değerlendirmesi ve dayanakları gösterilir. Metindeki numaralı bir kaynağı seçerek ilgili kanıtı okuyabilir, **Evidence** bölümünü açarak atıf yapılan ve yapılmayan tüm gözlemleri görebilirsiniz. **Conversations** bölümünde kaydedilen analiz isteklerini, model yanıtlarını, araç çağrılarını ve sonuçlarını inceleyebilirsiniz. Bu kayıt HTML dışa aktarımına dahil edilmez. Analizin Markdown dosyası, sonuç üst verileri, kanıtları ve yürütme kaydı `~/.opencodereview/sessions/<encoded-repo>/<session-id>/analysis/` altında saklanır. Kanıtlar ve günlükler kaynak kodu içerebilir. Tamamlanmamış bir çalıştırmanın nihai durumu olmayabilir.
+
+OCR derleme sürümü, `analysis/result.json` dosyasındaki `ocr_version` alanında ve birleşik JSON raporundaki `manifest.execution.ocr_version` alanında yer alır. `--background` girdisinin `content_hash` alanı, metnin tamamının SHA-256 özetini içerir.
+
+`OCR_RAW_LOGGING=1` ayarlandığında Review ve Analysis tarafından yapılan her HTTP isteği denemesi, OCR depolama dizinindeki `raw/<encoded-repo>/<session-id>.jsonl` adlı ortak [ham günlük dosyasına](../telemetry/) yazılır. Analysis yürütme kaydı ayrı tutulur.
 
 ### Yarıda kalan incelemeye devam etme {#resuming-interrupted-reviews}
 
@@ -327,12 +333,13 @@ ocr s      [flags]   (alias)
 
 ### Seçenekler {#flags-2}
 
-| Seçenek                | Kısa | Varsayılan | Açıklama                                                                                                                                                                                                                                                                                                                                                                                       |
-| ---------------------- | ---- | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--path <list>`        | -    | Tüm depo   | Depoya göre virgülle ayrılmış dosya/dizinler; ör. `internal/agent`, `internal/llm/client.go`. Çalışma ağacına göre çözümlenir. Tam yazılan yol, yalnızca harf büyüklüğü farklı kardeşinden önceliklidir. Dosya sisteminin farklı harf büyüklüğüyle çözümlediği yol (Windows, varsayılan macOS) yine izlenen dosyaları seçer. Mevcut yola karşılık gelmeyen seçim boş tarama değil hata üretir. |
-| `--exclude <patterns>` | -    | -          | Virgülle ayrılmış gitignore biçiminde dışlamalar; ör. `**/generated/*,*.pb.go`. `rule.json` dışlamalarıyla birleşir.                                                                                                                                                                                                                                                                           |
-| `--output <path>`      | `-o` | stdout     | UTF-8 dosyaya yazar; `-`, stdout demektir. İlk yazmada oluşturulur, başarısız çalıştırma mevcut dosyaya dokunmaz. Metin çıktısından ANSI renkleri kaldırılır.                                                                                                                                                                                                                                  |
-| `--preview`            | `-p` | `false`    | LLM çağırmadan dosyaları listeler ve filtreler; incelenebilir/dışlanan sayıları, toplam satırları ve dosya başına nedenleri gösterir. JSON desteklenir; SARIF desteklenmez.                                                                                                                                                                                                                    |
+| Seçenek | Kısa | Varsayılan | Açıklama |
+| --- | --- | --- | --- |
+| `--path <list>` | - | Tüm depo | Depoya göre virgülle ayrılmış dosya/dizinler; ör. `internal/agent`, `internal/llm/client.go`. Çalışma ağacına göre çözümlenir. Tam yazılan yol, yalnızca harf büyüklüğü farklı kardeşinden önceliklidir. Dosya sisteminin farklı harf büyüklüğüyle çözümlediği yol (Windows, varsayılan macOS) yine izlenen dosyaları seçer. Mevcut yola karşılık gelmeyen seçim boş tarama değil hata üretir. |
+| `--exclude <patterns>` | - | - | Virgülle ayrılmış gitignore biçiminde dışlamalar; ör. `**/generated/*,*.pb.go`. `rule.json` dışlamalarıyla birleşir. |
+| `--output <path>` | `-o` | stdout | UTF-8 dosyaya yazar; `-`, stdout demektir. İlk yazmada oluşturulur, başarısız çalıştırma mevcut dosyaya dokunmaz. Metin çıktısından ANSI renkleri kaldırılır. |
+| `--preview` | `-p` | `false` | LLM çağırmadan dosyaları listeler ve filtreler; incelenebilir/dışlanan sayıları, toplam satırları ve dosya başına nedenleri gösterir. JSON desteklenir; SARIF desteklenmez. |
+| `--resume <session-id>` | - | - | Önceki bir taramayı sürdürür. Oturum kimliğini `ocr session list` ile bulun ve önceki `--path` kapsamını kullanın. |
 
 ```bash
 ocr scan --preview                              # see what would be scanned
@@ -482,7 +489,8 @@ Kuralları incelemek içindir; tek alt komutu vardır:
 ocr rules check [flags] <file-path>
 
 Flags:
-  --repo <path>    Git repository root (default: current dir)
+  --repo <path>    İncelenecek proje dizini (varsayılan: geçerli dizin).
+                   Bir Git çalışma ağacında kurallar çalışma ağacının kökünden yüklenir.
   --rule <path>    Path to a custom rule JSON file
 ```
 
@@ -576,7 +584,7 @@ Sıfırdan farklı çıkış, eksik uç nokta yapılandırması veya istek hatas
 ### `ocr llm providers` {#ocr-llm-providers}
 
 ```text
-ocr llm providers
+ocr llm providers [--json]
 ```
 
 Yerleşik sağlayıcıları üç sütunlu tabloda listeler:
@@ -590,6 +598,10 @@ Built-in providers:
 ```
 
 Ardından etkileşimli `ocr config provider` veya etkileşimsiz `ocr config set provider <name>` ile yapılandırma ipucu gösterilir.
+
+| Seçenek | Varsayılan | Açıklama |
+|---|---|---|
+| `--json` | `false` | Sağlayıcıların üst verilerini ve model listelerini tablo yerine bir JSON dizisi olarak gösterir. |
 
 ## `ocr viewer` {#ocr-viewer}
 

@@ -211,10 +211,6 @@
             "type": "string",
             "enum": [
               "background",
-              "issue",
-              "constraint",
-              "verification",
-              "dependency",
               "observation",
               "inventory"
             ]

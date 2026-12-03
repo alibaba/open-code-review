@@ -202,9 +202,15 @@ ocr review -c abc123
 
 단일 커밋이나 커밋 범위를 리뷰할 때 Review와 Analysis는 모두 대상 커밋(`--commit`으로 지정한 커밋 또는 `--to`가 가리키는 커밋)의 루트에 있는 `.gitignore`를 기준으로 변경 목록을 거릅니다. 현재 작업 트리의 규칙은 사용하지 않습니다. Analysis는 목록에서 제외한 파일도 맥락을 파악하기 위해 읽을 수 있습니다. 읽기까지 막으려면 `--exclude`를 사용하세요.
 
+부분 클론에서는 Analysis가 먼저 로컬 객체를 읽습니다. 필요한 blob이 없으면 Git의 지연 가져오기 및 전송 설정이 허용하는 경우에만 Git이 설정된 promisor 원격 저장소에서 해당 객체를 가져옵니다. 맥락을 파악하려고 변경되지 않은 파일을 읽을 때도 마찬가지입니다. Analysis는 Git 자체의 인증 정보 입력 프롬프트를 비활성화합니다. 사용자 지정 SSH 명령이나 자격 증명 도우미를 사용한다면 입력을 요청하지 않도록 설정하세요. Analysis는 파일을 체크아웃하거나 전체 이력을 가져오지 않습니다. 별도의 OCR 옵션은 필요 없습니다.
+
 `--analysis`를 사용하면 `ocr viewer`에서 하나의 세션 ID로 보고서 하나를 열고 **Review** 탭과 **Analysis** 탭을 전환할 수 있습니다. **Analysis** 탭에는 실행 상태, 분석 범위에 포함된 변경 파일 수(읽은 파일 수가 아님), 모델의 자체 평가, 인용한 근거가 표시됩니다. 본문의 인용 번호를 선택하면 해당 근거를 볼 수 있습니다. **Evidence**를 펼치면 인용 여부에 관계없이 모든 조사 기록을 확인할 수 있습니다.
 
 **Conversations**를 펼치면 기록된 Analysis 요청별로 모델 응답, 도구 호출과 그 결과를 확인할 수 있습니다. 이 대화 기록은 HTML 내보내기에 포함되지 않습니다. 보고서의 Markdown, 결과 메타데이터, 근거, 실행 로그는 `~/.opencodereview/sessions/<encoded-repo>/<session-id>/analysis/` 아래에 저장됩니다. 근거와 로그에는 소스 코드가 포함될 수 있습니다. 분석이 끝나지 않았다면 최종 상태가 기록되지 않았을 수 있습니다.
+
+OCR 빌드 버전은 `analysis/result.json`의 `ocr_version` 또는 통합 보고서 JSON의 `manifest.execution.ocr_version`에서 확인할 수 있습니다. `--background` 항목의 `content_hash`는 입력 텍스트 전체의 SHA-256 해시입니다.
+
+`OCR_RAW_LOGGING=1`을 설정하면 Review와 Analysis의 모든 HTTP 요청 시도가 OCR 저장 디렉터리의 같은 [원시 로그 파일](../telemetry/) `raw/<encoded-repo>/<session-id>.jsonl`에 기록됩니다. 이 파일은 Analysis 실행 로그와 별개입니다.
 
 ### 중단된 리뷰 이어서 하기 {#resuming-interrupted-reviews}
 
@@ -384,12 +390,13 @@ ocr s      [flags]   (alias)
 
 ### 플래그 {#flags}
 
-| 플래그                 | 단축 | 기본값      | 설명                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| ---------------------- | ---- | ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--path <list>`        | -    | 저장소 전체 | 스캔할 저장소 기준 상대 디렉터리나 파일(쉼표 구분). 예: `internal/agent`, `internal/llm/client.go`. 선택자는 작업 트리의 실제 경로로 해석됩니다. 입력한 철자의 일치를 우선하므로 `src`가 같은 위치의 `SRC/`까지 선택하지 않으며, 대소문자를 구분하지 않는 파일 시스템(Windows, 기본 macOS)에서는 파일 시스템이 해석할 수 있는 다른 철자로도 해당 파일을 선택합니다. 존재하지 않는 경로를 지정하면 빈 스캔이 아니라 오류가 됩니다. |
-| `--exclude <patterns>` | -    | -           | 건너뛸 gitignore 형식 패턴(쉼표 구분). 예: `**/generated/*,*.pb.go`. `rule.json`의 excludes와 합쳐집니다.                                                                                                                                                                                                                                                                                                                         |
-| `--output <path>`      | `-o` | stdout      | 스캔 결과를 UTF-8 파일로 씁니다(`-`는 stdout). 첫 쓰기 시점에 파일을 만들므로 실패한 실행은 기존 파일을 건드리지 않습니다. text 형식에서는 ANSI 색 코드를 자동으로 제거합니다.                                                                                                                                                                                                                                                    |
-| `--preview`            | `-p` | `false`     | LLM을 호출하지 않고 파일을 나열하고 필터링합니다. 파일 목록, 리뷰 대상과 제외 대상 개수, 전체 라인 수, 파일별 제외 사유를 출력합니다. `--format json`은 지원하지만 `--format sarif`는 지원하지 않습니다.                                                                                                                                                                                                                          |
+| 플래그 | 단축 | 기본값 | 설명 |
+|---|---|---|---|
+| `--path <list>` | - | 저장소 전체 | 스캔할 저장소 기준 상대 디렉터리나 파일(쉼표 구분). 예: `internal/agent`, `internal/llm/client.go`. 선택자는 작업 트리의 실제 경로로 해석됩니다. 입력한 철자의 일치를 우선하므로 `src`가 같은 위치의 `SRC/`까지 선택하지 않으며, 대소문자를 구분하지 않는 파일 시스템(Windows, 기본 macOS)에서는 파일 시스템이 해석할 수 있는 다른 철자로도 해당 파일을 선택합니다. 존재하지 않는 경로를 지정하면 빈 스캔이 아니라 오류가 됩니다. |
+| `--exclude <patterns>` | - | - | 건너뛸 gitignore 형식 패턴(쉼표 구분). 예: `**/generated/*,*.pb.go`. `rule.json`의 excludes와 합쳐집니다. |
+| `--output <path>` | `-o` | stdout | 스캔 결과를 UTF-8 파일로 씁니다(`-`는 stdout). 첫 쓰기 시점에 파일을 만들므로 실패한 실행은 기존 파일을 건드리지 않습니다. text 형식에서는 ANSI 색 코드를 자동으로 제거합니다. |
+| `--preview` | `-p` | `false` | LLM을 호출하지 않고 파일을 나열하고 필터링합니다. 파일 목록, 리뷰 대상과 제외 대상 개수, 전체 라인 수, 파일별 제외 사유를 출력합니다. `--format json`은 지원하지만 `--format sarif`는 지원하지 않습니다. |
+| `--resume <session-id>` | - | - | 이전 스캔을 재개합니다. `ocr session list`에서 세션 ID를 확인하고 기존 `--path` 범위를 그대로 사용합니다. |
 
 ```bash
 ocr scan --preview                              # 무엇을 스캔할지 확인
@@ -557,7 +564,8 @@ id만으로 충분하므로 어느 디렉터리에서든 실행할 수 있습니
 ocr rules check [flags] <file-path>
 
 Flags:
-  --repo <path>    Git repository root (default: current dir)
+  --repo <path>    검사할 프로젝트 디렉터리(기본값: 현재 디렉터리).
+                   Git 작업 트리 안에서는 작업 트리의 루트에서 규칙을 불러옵니다.
   --rule <path>    Path to a custom rule JSON file
 ```
 
@@ -663,7 +671,7 @@ Model:  <effective model>
 ### `ocr llm providers` {#ocr-llm-providers}
 
 ```text
-ocr llm providers
+ocr llm providers [--json]
 ```
 
 내장 LLM 프로바이더를 세 열짜리 표로 나열합니다:
@@ -678,6 +686,10 @@ Built-in providers:
 
 이어서 `ocr config provider`로 대화형 설정을 하거나 `ocr config set provider <name>`으로
 대화 없이 설정하라는 안내가 따라붙습니다.
+
+| Flag | 기본값 | 설명 |
+|---|---|---|
+| `--json` | `false` | 표 대신 프로바이더 메타데이터와 모델 카탈로그를 JSON 배열로 출력합니다. |
 
 ## `ocr viewer` {#ocr-viewer}
 

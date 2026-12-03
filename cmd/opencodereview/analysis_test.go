@@ -6,7 +6,9 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"io"
@@ -15,6 +17,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -158,35 +161,21 @@ func TestRejectedArtifactDirectoryIsNotPublished(test *testing.T) {
 	}
 }
 
-func TestAnalysisPartialCloneDoesNotFetchMissingBlobs(test *testing.T) {
-	source := retryTestRepo(test)
+func partialAnalysisCheckout(test *testing.T, source string) string {
+	test.Helper()
+	if err := os.WriteFile(filepath.Join(source, ".gitignore"), []byte("*.ignored\n"), 0600); err != nil {
+		test.Fatal(err)
+	}
+	retryTestGit(test, source, "add", ".gitignore")
+	retryTestGit(test, source, "commit", "-qm", "Add ignore rules")
+	if err := os.WriteFile(filepath.Join(source, "a.go"), []byte("package p\n\nfunc a() int { return 3 }\n"), 0600); err != nil {
+		test.Fatal(err)
+	}
+	retryTestGit(test, source, "commit", "-qam", "Change a")
 	retryTestGit(test, source, "config", "uploadpack.allowFilter", "true")
 	clone := filepath.Join(test.TempDir(), "partial")
 	retryTestGit(test, source, "clone", "--quiet", "--no-local", "--no-checkout", "--filter=blob:none", source, clone)
-	runner := gitcmd.New(1)
-	missing := func() string {
-		output, err := runner.Output(test.Context(), clone, "rev-list", "--objects", "--missing=print", "HEAD")
-		if err != nil {
-			test.Fatal(err)
-		}
-		return string(output)
-	}
-	before := missing()
-	if !strings.Contains(before, "\n?") {
-		test.Fatal("partial clone fixture has no missing objects")
-	}
-	for _, opts := range []reviewOptions{{commit: "HEAD"}, {from: "HEAD~1", to: "HEAD"}} {
-		setup, err := prepareReviewCodeTools(test.Context(), clone, opts, runner, nil)
-		if err != nil {
-			test.Fatal(err)
-		}
-		if _, err := behaviortask.PrepareInput(test.Context(), behaviortask.Input{RepoDir: clone, Mode: reviewModeFromOptions(opts), Resolution: *setup.resolution}); err == nil {
-			test.Fatal("analysis obtained missing blobs")
-		}
-	}
-	if missing() != before {
-		test.Fatal("local operations materialized promisor objects")
-	}
+	return clone
 }
 
 func TestAnalysisCommitComparisonLabel(test *testing.T) {
@@ -253,15 +242,60 @@ func analysisObservations(body []byte) []behaviortask.Observation {
 	return observations
 }
 
+func assertReviewRawAttempts(test *testing.T, path, sessionID string, wantAttempts int64, retryAnalysis bool) {
+	test.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		test.Fatal(err)
+	}
+	seenAttempts := make(map[int64]bool)
+	seenIDs := make(map[string]bool)
+	firstAnalysisStatuses := make(map[int]int)
+	var reviewMain bool
+	for line := range bytes.Lines(data) {
+		var record llm.RawRecord
+		if err := json.Unmarshal(line, &record); err != nil {
+			test.Fatalf("invalid raw JSONL record: %v", err)
+		}
+		attempt, err := strconv.ParseInt(record.ResponseHeaders["X-Test-Attempt"], 10, 64)
+		if err != nil || attempt < 1 || attempt > wantAttempts || seenAttempts[attempt] {
+			test.Fatalf("unexpected or duplicate server attempt %d: %v", attempt, err)
+		}
+		seenAttempts[attempt] = true
+		if record.SessionID != sessionID || record.RequestID == "" || seenIDs[record.RequestID] {
+			test.Fatalf("invalid raw identity: session=%q request=%q", record.SessionID, record.RequestID)
+		}
+		seenIDs[record.RequestID] = true
+		analysis := bytes.Contains(record.RequestBody, []byte("submit_analysis"))
+		if analysis != (record.TaskType == string(session.AnalysisTask)) {
+			test.Fatalf("analysis=%t, task_type=%q for attempt %d", analysis, record.TaskType, attempt)
+		}
+		if analysis && record.RequestNo == 1 {
+			firstAnalysisStatuses[record.StatusCode]++
+		}
+		if record.TaskType == string(session.MainTask) {
+			reviewMain = true
+		}
+	}
+	if !reviewMain || int64(len(seenAttempts)) != wantAttempts {
+		test.Fatalf("captured %d of %d HTTP attempts, review main=%t", len(seenAttempts), wantAttempts, reviewMain)
+	}
+	if retryAnalysis && (firstAnalysisStatuses[http.StatusServiceUnavailable] != 1 || firstAnalysisStatuses[http.StatusOK] != 1) {
+		test.Fatalf("expected a recovered first analysis request, got statuses %v", firstAnalysisStatuses)
+	}
+}
+
 func TestReviewWithAnalysisHTTP(test *testing.T) {
 	for _, fixture := range []struct {
 		name            string
 		analysis        bool
 		rawLogging      bool
+		retryAnalysis   bool
 		emptyCommit     bool
 		failReview      bool
 		failAnalysis    bool
 		partial         bool
+		partialClone    bool
 		budget          string
 		analysisBudget  string
 		analysisTokens  int
@@ -273,28 +307,35 @@ func TestReviewWithAnalysisHTTP(test *testing.T) {
 		wantError       bool
 	}{
 		{name: "default", status: "complete"},
+		{name: "partial clone", analysis: true, partialClone: true, status: "complete"},
+		{name: "review only capture", rawLogging: true, status: "complete"},
 		{name: "saved context limit pages analysis", analysis: true, emptyCommit: true, largeBackground: true, status: "skipped"},
 		{name: "CLI context limit overrides saved limit", analysis: true, emptyCommit: true, largeBackground: true, maxTokensFlag: "160000", status: "skipped"},
 		{name: "unlimited analysis", analysis: true, analysisTokens: 100_001, rawLogging: true, status: "complete"},
 		{name: "analysis partial self-assessment", analysis: true, partial: true, status: "complete"},
-		{name: "analysis failure", analysis: true, failAnalysis: true, status: "complete"},
+		{name: "analysis failure", analysis: true, failAnalysis: true, rawLogging: true, status: "complete"},
 		{name: "output failure", analysis: true, failAnalysis: true, blockOutput: true, wantError: true},
 		{name: "review failure", analysis: true, failReview: true, status: "failed", wantError: true},
 		{name: "both fail", analysis: true, failReview: true, failAnalysis: true, status: "failed", wantError: true},
 		{name: "review dispatch budget", analysis: true, budget: "1", status: "failed", wantError: true},
 		{name: "budget-only partial review with analysis failure", analysis: true, failAnalysis: true, budget: "100000", mainTokens: 95000, status: "partial"},
-		{name: "final analysis submission", analysis: true, analysisBudget: "15", status: "complete"},
+		{name: "final analysis submission", analysis: true, analysisBudget: "15", retryAnalysis: true, rawLogging: true, status: "complete"},
 		{name: "skipped review with limited analysis", analysis: true, emptyCommit: true, analysisBudget: "15", status: "skipped"},
 	} {
 		test.Run(fixture.name, func(test *testing.T) {
 			home := test.TempDir()
 			if fixture.rawLogging {
 				test.Setenv("OCR_RAW_LOGGING", "1")
+			} else {
+				test.Setenv("OCR_RAW_LOGGING", "")
 			}
 			test.Setenv("HOME", home)
 			test.Setenv("USERPROFILE", home)
 			test.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
 			repo := retryTestRepo(test)
+			if fixture.partialClone {
+				repo = partialAnalysisCheckout(test, repo)
+			}
 			if fixture.emptyCommit {
 				retryTestGit(test, repo, "commit", "--allow-empty", "-qm", "Empty change")
 			}
@@ -306,12 +347,20 @@ func TestReviewWithAnalysisHTTP(test *testing.T) {
 				reviewer.failAll()
 			}
 			var analysisCalls atomic.Int64
+			var attempts atomic.Int64
+			var retried atomic.Bool
 			output := filepath.Join(test.TempDir(), "output.json")
 			server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+				writer.Header().Set("X-Test-Attempt", strconv.FormatInt(attempts.Add(1), 10))
 				body, _ := io.ReadAll(request.Body)
 				if !bytes.Contains(body, []byte("submit_analysis")) {
 					request.Body = io.NopCloser(bytes.NewReader(body))
 					reviewer.ServeHTTP(writer, request)
+					return
+				}
+				if fixture.retryAnalysis && retried.CompareAndSwap(false, true) {
+					writer.Header().Set("Retry-After", "0")
+					http.Error(writer, "please retry", http.StatusServiceUnavailable)
 					return
 				}
 				if analysisCalls.Add(1) == 1 && fixture.largeBackground {
@@ -337,6 +386,9 @@ func TestReviewWithAnalysisHTTP(test *testing.T) {
 				var arguments any = map[string]any{"side": "old", "file_path": "a.go", "start_line": 1, "end_line": 3}
 				if len(observations) == 1 {
 					arguments = map[string]any{"side": "new", "file_path": "a.go", "start_line": 1, "end_line": 3}
+					if fixture.partialClone {
+						arguments = map[string]any{"side": "new", "file_path": "b.go"}
+					}
 					if fixture.analysisBudget != "" {
 						var final struct{ Tools []struct{ Name string } }
 						if err := json.Unmarshal(body, &final); err != nil || len(final.Tools) != 1 || final.Tools[0].Name != "submit_analysis" {
@@ -401,6 +453,20 @@ func TestReviewWithAnalysisHTTP(test *testing.T) {
 			if payload.Status != fixture.status || payload.Message != manifestMessage(payload.Manifest, len(payload.Comments)) {
 				test.Fatalf("output: %s", data)
 			}
+			sessionRepo, err := resolveRepoDir(repo)
+			if err != nil {
+				test.Fatal(err)
+			}
+			sessionsDir, err := session.SessionsDir(sessionRepo)
+			if err != nil {
+				test.Fatal(err)
+			}
+			rawPath := filepath.Join(home, ".opencodereview", "raw", filepath.Base(sessionsDir), payload.SessionID+".jsonl")
+			if fixture.rawLogging {
+				assertReviewRawAttempts(test, rawPath, payload.SessionID, attempts.Load(), fixture.retryAnalysis)
+			} else if _, err := os.Stat(rawPath); !errors.Is(err, os.ErrNotExist) {
+				test.Fatalf("raw capture with logging disabled: %v", err)
+			}
 			if !fixture.analysis {
 				if bytes.Contains(data, []byte(`"analysis_raw":`)) || payload.Analysis != nil || payload.AnalysisMeta != nil || payload.ReviewStatus != "" || payload.SchemaVersion != "" || analysisCalls.Load() != 0 {
 					test.Fatalf("default review changed: %s", data)
@@ -411,6 +477,12 @@ func TestReviewWithAnalysisHTTP(test *testing.T) {
 				test.Fatalf("missing peer report: %s", data)
 			}
 			report := payload.AnalysisMeta
+			if bytes.Contains(data, []byte(`"template_version":`)) || bytes.Contains(data, []byte(`"tools_version":`)) {
+				test.Fatal("combined output contains retired analysis version fields")
+			}
+			if len(report.ContextIndex) != 1 || report.ContextIndex[0].ID != "background" || report.ContextIndex[0].ContentHash != fmt.Sprintf("%x", sha256.Sum256([]byte(background))) {
+				test.Fatalf("unexpected --background metadata: %+v", report.ContextIndex)
+			}
 			const warning = "[ocr] warning: analysis execution "
 			if (report.Status == "completed" && strings.Contains(stderr, warning)) || (report.Status != "completed" && !strings.Contains(stderr, warning+report.Status)) {
 				test.Fatalf("unexpected warning for %s analysis: %s", report.Status, stderr)
@@ -424,10 +496,6 @@ func TestReviewWithAnalysisHTTP(test *testing.T) {
 			if report.SessionID == "" || report.SessionID != payload.SessionID || report.Comparison.Head == report.Comparison.Old {
 				test.Fatalf("identity: %s", data)
 			}
-			sessionRepo, err := resolveRepoDir(repo)
-			if err != nil {
-				test.Fatal(err)
-			}
 			summaries, err := session.ListSessions(sessionRepo)
 			if err != nil || len(summaries) != 1 || summaries[0].Analysis == nil || !summaries[0].Analysis.Enabled || summaries[0].SessionID != report.SessionID || report.ArtifactDir != filepath.Join(strings.TrimSuffix(summaries[0].FilePath, ".jsonl"), "analysis") {
 				test.Fatalf("single report: %+v, %v; artifacts=%s", summaries, err, report.ArtifactDir)
@@ -435,10 +503,13 @@ func TestReviewWithAnalysisHTTP(test *testing.T) {
 			if report.Comparison.Mode != "range" || len(report.Comparison.Head) != 40 {
 				test.Fatalf("immutable identity: %s", data)
 			}
-			if fixture.rawLogging {
-				raw, err := os.ReadFile(filepath.Join(report.ArtifactDir, "raw.jsonl"))
-				if err != nil || !bytes.Contains(raw, []byte(report.SessionID)) {
-					test.Fatalf("missing Analysis raw capture: %v", err)
+			if _, err := os.Stat(filepath.Join(report.ArtifactDir, "raw.jsonl")); !errors.Is(err, os.ErrNotExist) {
+				test.Fatalf("unexpected separate Analysis capture: %v", err)
+			}
+			if fixture.retryAnalysis {
+				retry := report.RetryReport
+				if retry == nil || len(retry.Requests) != 1 || retry.Requests[0].TaskType != string(session.AnalysisTask) || retry.RecoveredRequests != 1 {
+					test.Fatalf("analysis retry report: %+v", retry)
 				}
 			}
 			if payload.Summary.TotalTokens != payload.Summary.InputTokens+payload.Summary.OutputTokens {
@@ -483,14 +554,58 @@ func TestReviewWithAnalysisHTTP(test *testing.T) {
 	}
 }
 
+func requireAnalysisFetchAuth(test *testing.T, repo string) func([]byte) {
+	test.Helper()
+	var challenges atomic.Int32
+	remote := httptest.NewTLSServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		if request.Header.Get("Authorization") != "" {
+			test.Error("unexpected credentials on the test remote")
+		}
+		challenges.Add(1)
+		writer.Header().Set("WWW-Authenticate", `Basic realm="fixture"`)
+		writer.WriteHeader(http.StatusUnauthorized)
+	}))
+	test.Cleanup(remote.Close)
+	ca := filepath.Join(test.TempDir(), "ca.pem")
+	if err := os.WriteFile(ca, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: remote.Certificate().Raw}), 0600); err != nil {
+		test.Fatal(err)
+	}
+	test.Setenv("NO_PROXY", "127.0.0.1")
+	test.Setenv("no_proxy", "127.0.0.1")
+	test.Setenv("GIT_SSL_CAINFO", ca)
+	test.Setenv("GIT_NO_LAZY_FETCH", "0")
+	for _, object := range []string{"HEAD:.gitignore", "HEAD^:a.go", "HEAD:a.go"} {
+		retryTestGit(test, repo, "cat-file", "blob", object)
+	}
+	retryTestGit(test, repo, "config", "http.schannelUseSSLCAInfo", "true")
+	retryTestGit(test, repo, "config", "credential.helper", "")
+	retryTestGit(test, repo, "remote", "set-url", "origin", remote.URL+"/private-fixture.git")
+	return func(data []byte) {
+		test.Helper()
+		if challenges.Load() == 0 {
+			test.Fatal("file read did not reach the authentication challenge")
+		}
+		for _, marker := range []string{remote.URL, "private-fixture.git", "promisor remote"} {
+			if bytes.Contains(data, []byte(marker)) {
+				test.Fatalf("observation exposed transport diagnostic %q", marker)
+			}
+		}
+	}
+}
+
 func TestAnalysisPreservesCommitReview(test *testing.T) {
-	for _, scenario := range []string{"completed", "budget", "provider failure", "git config", "alternate index"} {
+	for _, scenario := range []string{"completed", "budget", "provider failure", "git config", "alternate index", "missing dependency", "authentication required"} {
 		test.Run(scenario, func(test *testing.T) {
 			repo := retryTestRepo(test)
-			if err := os.WriteFile(filepath.Join(repo, "a.go"), []byte("package p\nfunc a() int { return 3 }\n"), 0600); err != nil {
-				test.Fatal(err)
+			missingDependency := scenario == "missing dependency" || scenario == "authentication required"
+			if missingDependency {
+				repo = partialAnalysisCheckout(test, repo)
+			} else {
+				if err := os.WriteFile(filepath.Join(repo, "a.go"), []byte("package p\nfunc a() int { return 3 }\n"), 0600); err != nil {
+					test.Fatal(err)
+				}
+				retryTestGit(test, repo, "commit", "-qm", "Change a", "--", "a.go")
 			}
-			retryTestGit(test, repo, "commit", "-qm", "Change a", "--", "a.go")
 			if scenario == "git config" {
 				test.Setenv("GIT_CONFIG_COUNT", "1")
 				test.Setenv("GIT_CONFIG_KEY_0", "core.quotepath")
@@ -525,6 +640,11 @@ func TestAnalysisPreservesCommitReview(test *testing.T) {
 					return
 				}
 				if !bytes.Contains(body, []byte("submit_analysis")) {
+					if missingDependency && bytes.Contains(body, []byte(`"tools"`)) && !bytes.Contains(body, []byte("retained review comment")) {
+						writer.Header().Set("Content-Type", "application/json")
+						_, _ = io.WriteString(writer, `{"id":"msg_comment","type":"message","role":"assistant","model":"claude-test","content":[{"type":"tool_use","id":"comment","name":"code_comment","input":{"comments":[{"content":"retained review comment","existing_code":"func a() int { return 3 }","path":"a.go","category":"bug","severity":"high"}]}}],"stop_reason":"tool_use","usage":{"input_tokens":10,"output_tokens":5}}`)
+						return
+					}
 					if waitForAnalysis.CompareAndSwap(true, false) {
 						close(reviewStarted)
 						waitFor(analysisStarted)
@@ -539,7 +659,10 @@ func TestAnalysisPreservesCommitReview(test *testing.T) {
 					waitFor(reviewStarted)
 				}
 				writer.Header().Set("Content-Type", "application/json")
-				if scenario == "provider failure" {
+				if missingDependency && count == 2 && !bytes.Contains(body, []byte(gitcmd.ErrAnalysisGitRead.Error())) {
+					test.Error("model did not receive the safe Git read error")
+				}
+				if scenario == "provider failure" || (missingDependency && count > 1) {
 					writer.WriteHeader(http.StatusPaymentRequired)
 					_, _ = io.WriteString(writer, `{"type":"error","error":{"type":"invalid_request_error","message":"fixture"}}`)
 					return
@@ -547,6 +670,9 @@ func TestAnalysisPreservesCommitReview(test *testing.T) {
 				name, args := "submit_analysis", `{"markdown":"The commit changes a.go."}`
 				if scenario == "budget" && count == 1 {
 					name, args = "file_read", `{"file_path":"a.go"}`
+				}
+				if missingDependency {
+					name, args = "file_read", `{"file_path":"b.go"}`
 				}
 				fmt.Fprintf(writer, `{"id":"msg_a","type":"message","role":"assistant","model":"claude-test","content":[{"type":"tool_use","id":"call","name":%q,"input":%s}],"stop_reason":"tool_use","usage":{"input_tokens":10,"output_tokens":5}}`, name, args)
 			}))
@@ -572,7 +698,17 @@ func TestAnalysisPreservesCommitReview(test *testing.T) {
 				}
 				return result
 			}
+			var checkObservation func([]byte)
+			if scenario == "authentication required" {
+				checkObservation = requireAnalysisFetchAuth(test, repo)
+			}
 			plain := run(false)
+			if missingDependency && len(plain.Comments) != 1 {
+				test.Fatalf("baseline review comments: %+v", plain.Comments)
+			}
+			if scenario == "missing dependency" {
+				test.Setenv("GIT_NO_LAZY_FETCH", "1")
+			}
 			if plain.AnalysisMeta != nil || calls.Load() != 0 || plain.Manifest == nil || len(plain.Manifest.Coverage.Selected) != 1 || plain.Manifest.Coverage.Selected[0].Path != "a.go" {
 				test.Fatalf("plain review: %+v", plain)
 			}
@@ -593,6 +729,19 @@ func TestAnalysisPreservesCommitReview(test *testing.T) {
 			switch scenario {
 			case "provider failure":
 				want, cost = "failed", 0
+			case "missing dependency", "authentication required":
+				want, cost = "failed", 15
+				if len(report.ToolFailures) != 1 || report.ToolFailures[0].ToolName != "file_read" || !strings.HasSuffix(report.ToolFailures[0].Error, ": tool_error") {
+					test.Fatalf("missing file-read diagnostic: %+v", report.ToolFailures)
+				}
+				data, err := os.ReadFile(filepath.Join(report.ArtifactDir, "observations.jsonl"))
+				var observation behaviortask.Observation
+				if err != nil || json.Unmarshal(data, &observation) != nil || observation.ReturnedContent != "Error: "+gitcmd.ErrAnalysisGitRead.Error() {
+					test.Fatalf("unexpected file-read observation: %q, %v", data, err)
+				}
+				if checkObservation != nil {
+					checkObservation(data)
+				}
 			case "budget":
 				want, cost = "partial", 30
 			case "git config", "alternate index":
@@ -608,6 +757,9 @@ func TestAnalysisPreservesCommitReview(test *testing.T) {
 			data, err := os.ReadFile(filepath.Join(report.ArtifactDir, "result.json"))
 			if err != nil || json.Unmarshal(data, &stored) != nil || stored.Status != want || stored.SessionID != combined.SessionID {
 				test.Fatalf("persisted result: %s, %v", data, err)
+			}
+			if stored.OCRVersion == "" || stored.OCRVersion != combined.Manifest.Execution.OCRVersion || bytes.Contains(data, []byte(`"template_version":`)) || bytes.Contains(data, []byte(`"tools_version":`)) {
+				test.Fatalf("persisted version metadata: %s (manifest version %q)", data, combined.Manifest.Execution.OCRVersion)
 			}
 			for _, result := range []*jsonOutput{&plain, &combined} {
 				result.SchemaVersion, result.ReviewStatus, result.SessionID, result.TraceID = "", "", "", ""
