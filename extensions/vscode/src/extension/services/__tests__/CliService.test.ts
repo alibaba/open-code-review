@@ -3,6 +3,7 @@
 
 // src/extension/services/__tests__/CliService.test.ts
 process.env.OCR_SKIP_SHELL_RESOLVE = '1';
+import { spawn } from 'child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
@@ -113,6 +114,59 @@ describe('CliService.runRaw', () => {
       ['-e', 'process.stderr.write("Error: bad api key\\n"); process.exit(1)'],
       '.', () => {},
     )).rejects.toThrow('bad api key');
+  });
+});
+
+describe('CLI output split inside UTF-8 characters', () => {
+  const finding = {
+    path: 'src/caf\u00e9.ts', content: '\u4e2d\u6587 review',
+    suggestion_code: 'return "\ud83d\ude80";', start_line: 2, end_line: 2,
+  };
+
+  async function splitOutput<T>(
+    text: string, stream: 'stdout' | 'stderr', splitAt: number, exitCode: number,
+    run: (cli: CliService) => Promise<T>,
+  ): Promise<T> {
+    const script = [
+      `const bytes = Buffer.from(${JSON.stringify(text)});`,
+      `const output = process.${stream};`,
+      `output.write(bytes.subarray(0, ${splitAt}));`,
+      `process.stdin.once('end', () => { output.end(bytes.subarray(${splitAt})); process.exitCode = ${exitCode}; });`,
+      'process.stdin.resume();',
+    ].join('\n');
+    const child = spawn(process.execPath, ['-e', script]);
+    // The child waits until the parent has read the first piece, so the OS
+    // cannot coalesce both writes into one data event.
+    child[stream].once('data', () => child.stdin.end());
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const spy = jest.spyOn(require('child_process'), 'spawn').mockReturnValue(child);
+    try {
+      return await run(new CliService(process.execPath));
+    } finally {
+      spy.mockRestore();
+      child.kill();
+    }
+  }
+
+  it.each([
+    ['path', '\u00e9', 1], ['content', '\u4e2d', 1], ['suggestion', '\ud83d\ude80', 2],
+  ] as const)('preserves the %s in parsed review results', async (_field, character, offset) => {
+    const text = JSON.stringify({ status: 'success', comments: [finding] });
+    const splitAt = Buffer.from(text).indexOf(Buffer.from(character)) + offset;
+    const result = await splitOutput(text, 'stdout', splitAt, 0,
+      (cli) => cli.review({ mode: ReviewMode.Workspace }, '.', () => {}));
+    expect(result.comments).toEqual([{
+      path: finding.path, content: finding.content, suggestionCode: finding.suggestion_code,
+      existingCode: undefined, startLine: 2, endLine: 2, thinking: undefined,
+    }]);
+  });
+
+  it('preserves a multibyte character in a CLI failure message', async () => {
+    const message = 'Cannot read src/caf\u00e9.ts';
+    const text = `Error: ${message}\n`;
+    const splitAt = Buffer.from(text).indexOf(Buffer.from('\u00e9')) + 1;
+    await expect(splitOutput(text, 'stderr', splitAt, 1,
+      (cli) => cli.runRaw([], '.', () => {}))).rejects.toThrow(message);
   });
 });
 

@@ -143,9 +143,11 @@ export class CliService {
       this.current = proc;
       let stdout = '';
       let stderr = '';
-      proc.stdout.on('data', (d) => { stdout += d.toString(); });
-      proc.stderr.on('data', (d) => {
-        const text = d.toString();
+      // Keep incomplete UTF-8 characters buffered across pipe chunks.
+      proc.stdout.setEncoding('utf8');
+      proc.stderr.setEncoding('utf8');
+      proc.stdout.on('data', (text: string) => { stdout += text; });
+      proc.stderr.on('data', (text: string) => {
         stderr += text;
         for (const line of text.split('\n')) {
           const parsed = parseLogLine(line);
