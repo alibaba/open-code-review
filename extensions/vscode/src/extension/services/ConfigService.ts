@@ -71,7 +71,7 @@ export class ConfigService {
     return this.writeRaw(raw);
   }
 
-  /** Run ocr llm test with an isolated temporary HOME without modifying ~/.opencodereview/config.json. */
+  /** Test an isolated draft without changing the saved configuration. */
   async testWithEntries(entries: ConfigEntry[]): Promise<{ ok: boolean; message?: string }> {
     const draft = applyConfigEntries(this.readRaw(), entries);
     const testHome = mkdtempSync(join(tmpdir(), 'ocr-test-home-'));

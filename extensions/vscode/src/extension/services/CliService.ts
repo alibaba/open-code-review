@@ -4,6 +4,7 @@
 import { t, resolveLocale } from '@shared/i18n';
 import * as vscode from 'vscode';
 import { spawn } from 'child_process';
+import { join } from 'path';
 import { CliResult, CliRunOptions, EnvCheckResult, LogLine } from '@shared/types';
 import { buildReviewArgs, extractCliError, parseCliResult, parseLogLine } from './cliParse';
 import { getShellEnv, resolveBin } from './shellEnv';
@@ -181,18 +182,30 @@ export class CliService {
   }
 
   async testConnection(options?: { home?: string }): Promise<{ ok: boolean; message?: string }> {
-    const envExtra: Record<string, string> = {};
-    if (options?.home) {
-      envExtra.HOME = options.home;
-      if (process.platform === 'win32') envExtra.USERPROFILE = options.home;
-    }
-    const env = Object.keys(envExtra).length > 0 ? envExtra : undefined;
     try {
+      const env = options?.home ? await this.connectionTestEnv(options.home) : undefined;
       await this.runRaw(['llm', 'test'], process.cwd(), () => {}, env);
       return { ok: true };
     } catch (e) {
       return { ok: false, message: e instanceof Error ? e.message : String(e) };
     }
+  }
+
+  private async connectionTestEnv(home: string): Promise<Record<string, string>> {
+    const detected = this.getCachedEnvironment()?.ocr ?? await this.probeCommand(this.cliPath);
+    const version = detected.ok
+      ? /^open-code-review v?(\d+)\.(\d+)\.(\d+)(?:\s|$)/.exec(detected.version ?? '') : null;
+    if (version) {
+      const [major, minor, patch] = version.slice(1).map(Number);
+      if (major > 1 || (major === 1 && (minor > 14 || (minor === 14 && patch >= 5)))) {
+        // Keep credential helpers and AWS profiles in the caller's home while
+        // isolating the unsaved OCR configuration.
+        return { OCR_HOME: join(home, '.opencodereview') };
+      }
+    }
+    // OCR_HOME first shipped in 1.14.5. Older or unidentified CLIs may ignore
+    // it, so preserve the existing HOME isolation to keep testing the draft.
+    return process.platform === 'win32' ? { HOME: home, USERPROFILE: home } : { HOME: home };
   }
 
   cancel(): void {
