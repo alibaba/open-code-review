@@ -20,6 +20,41 @@ import (
 
 func init() { UseTestSessions() }
 
+func TestWriterLocksBeforePublishingSession(t *testing.T) {
+	setTestHome(t, t.TempDir())
+	repoDir := t.TempDir()
+	path, err := SessionFilePath(repoDir, "session-id")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("original"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	lockPath := sessionLockPath(path)
+	if err := os.WriteFile(lockPath, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	writer := &jsonlWriter{repoDir: repoDir, sessionID: "session-id"}
+	if err := writer.open(); err == nil || !strings.Contains(err.Error(), "open session lock") {
+		t.Fatalf("expected lock creation to fail first, got %v", err)
+	}
+	if err := os.Remove(lockPath); err != nil {
+		t.Fatal(err)
+	}
+	if err := writer.open(); err == nil || !strings.Contains(err.Error(), "open session file") {
+		t.Fatalf("expected session publication to fail, got %v", err)
+	}
+	if _, err := os.Stat(lockPath); !os.IsNotExist(err) {
+		t.Fatalf("lock left after failed publication: %v", err)
+	}
+	if data, err := os.ReadFile(path); err != nil || string(data) != "original" {
+		t.Fatalf("existing session changed: data=%q err=%v", data, err)
+	}
+}
+
 func TestEncodeRepoPath(t *testing.T) {
 	tests := []struct {
 		name     string

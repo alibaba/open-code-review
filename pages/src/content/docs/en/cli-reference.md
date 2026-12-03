@@ -211,6 +211,14 @@ in the target commit (`--commit` or the resolved `--to`), not the working tree.
 Analysis uses the same rule for its change list. An ignored file can still be
 read as context; use `--exclude` to prevent Analysis from reading it.
 
+In a partial clone, Analysis reads local objects first. If a required blob is
+missing, Git fetches it from the configured promisor remote, subject to Git's
+lazy-fetch and transport restrictions. This also applies when Analysis reads
+unchanged files for context. Analysis disables Git's own credential prompts.
+If you use a custom SSH command or credential helper, configure it to run
+without prompting. Analysis does not check out files or fetch the full history.
+No additional OCR option is needed.
+
 With `--analysis`, one session ID opens a single report with Review and Analysis
 tabs in `ocr viewer`. The Analysis tab shows the investigation's execution status,
 changed files in scope (not files read), model assessment, and cited evidence.
@@ -221,6 +229,14 @@ response, and tool calls and results. This trace stays out of HTML exports.
 Its Markdown, result metadata, evidence, and execution trace live under
 `~/.opencodereview/sessions/<encoded-repo>/<session-id>/analysis/`. Evidence and
 logs can contain source text. An unfinished run may have no final status.
+
+The OCR build version is `ocr_version` in `analysis/result.json` and
+`manifest.execution.ocr_version` in the combined review JSON. For `--background`,
+`content_hash` is the SHA-256 hash of the full text.
+
+With `OCR_RAW_LOGGING=1`, Review and Analysis HTTP attempts share one
+[raw capture](../telemetry/) at `raw/<encoded-repo>/<session-id>.jsonl` under
+the OCR storage directory, separate from the Analysis execution trace.
 
 ### Resuming interrupted reviews
 
@@ -409,6 +425,7 @@ With no `--path`, the whole repository is scanned.
 | `--exclude <patterns>` | - | - | Comma-separated gitignore-style patterns to skip (e.g., `**/generated/*,*.pb.go`); merged with `rule.json` excludes. |
 | `--output <path>` | `-o` | stdout | Write scan results to a UTF-8 file (`-` means stdout). Lazily created on first write so failed runs leave existing files untouched. Text format automatically strips ANSI color codes. |
 | `--preview` | `-p` | `false` | Enumerate and filter files without calling the LLM. Prints the file list, reviewable/excluded counts, total lines, and per-file exclusion reasons. Honors `--format json`; `--format sarif` is not supported. |
+| `--resume <session-id>` | - | - | Resume a previous scan. Use `ocr session list` to find the session ID and repeat the original `--path` scope. |
 
 ```bash
 ocr scan --preview                              # see what would be scanned
@@ -594,7 +611,8 @@ Rule introspection. There is exactly one subcommand:
 ocr rules check [flags] <file-path>
 
 Flags:
-  --repo <path>    Git repository root (default: current dir)
+  --repo <path>    Project directory to inspect (default: current directory).
+                   Inside a Git worktree, rules are loaded from the worktree root.
   --rule <path>    Path to a custom rule JSON file
 ```
 
@@ -709,7 +727,7 @@ which.
 ### `ocr llm providers`
 
 ```text
-ocr llm providers
+ocr llm providers [--json]
 ```
 
 Lists every built-in LLM provider in a three-column table:
@@ -724,6 +742,10 @@ Built-in providers:
 
 Followed by a hint to configure one interactively with `ocr config
 provider` or non-interactively with `ocr config set provider <name>`.
+
+| Flag | Default | Description |
+|---|---|---|
+| `--json` | `false` | Emit provider metadata and model catalogs as a JSON array instead of the table. |
 
 ## `ocr viewer`
 

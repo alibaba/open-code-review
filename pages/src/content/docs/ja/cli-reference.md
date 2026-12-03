@@ -191,9 +191,15 @@ ocr review -c abc123
 
 単一コミットまたはコミット範囲のレビューでは、Review と Analysis のどちらも、対象コミット（`--commit` で指定したコミット、または `--to` の解決先）のルートにある `.gitignore` に従って変更一覧を絞り込みます。現在の作業ツリーのルールは使いません。Analysis は一覧から除外したファイルでも調査の参考に読み取ることがあります。読み取りも禁止するには `--exclude` を使ってください。
 
+部分クローンでは、Analysis はまずローカルのオブジェクトを読みます。必要な blob がなければ、Git の遅延取得と転送の設定で許可されている場合に限り、Git が設定済みの promisor リモートから取得します。調査の参考に変更のないファイルを読む場合も同様です。Analysis は Git 自体の認証プロンプトを無効にします。独自の SSH コマンドや認証ヘルパーを使う場合は、入力を求めずに動作するよう設定してください。Analysis はファイルのチェックアウトや履歴全体の取得を行いません。OCR の追加オプションは不要です。
+
 `--analysis` を指定すると、`ocr viewer` では 1 つのセッション ID で 1 つのレポートが開き、**Review** と **Analysis** のタブを切り替えられます。**Analysis** タブには、実行状態、対象となった変更ファイルの数（読み取ったファイル数ではありません）、モデルの自己評価、引用した根拠が表示されます。本文の引用番号を選ぶとその根拠を確認できます。**Evidence** を開くと、引用の有無にかかわらずすべての調査記録を参照できます。
 
 **Conversations** を開くと、記録された Analysis の各リクエストについて、モデルの応答、ツール呼び出しとその結果を確認できます。この対話記録は HTML エクスポートには含まれません。レポートの Markdown、結果のメタデータ、根拠、実行ログは `~/.opencodereview/sessions/<encoded-repo>/<session-id>/analysis/` に保存されます。根拠やログにはソースコードが含まれることがあります。分析が完了していない場合、最終状態が記録されていないことがあります。
+
+OCR のビルドバージョンは、`analysis/result.json` の `ocr_version` または統合レポート JSON の `manifest.execution.ocr_version` で確認できます。`--background` の `content_hash` は入力テキスト全体の SHA-256 ハッシュ値です。
+
+`OCR_RAW_LOGGING=1` を設定すると、Review と Analysis の HTTP リクエストは、試行ごとに OCR の保存ディレクトリ内の同じ[生ログ](../telemetry/) `raw/<encoded-repo>/<session-id>.jsonl` に記録されます。このファイルは Analysis の実行ログとは別です。
 
 ### 中断したレビューの再開
 
@@ -372,6 +378,7 @@ ocr s      [flags]   (alias)
 | `--exclude <patterns>` | - | - | 除外する gitignore 形式のパターン（カンマ区切り、例: `**/generated/*,*.pb.go`）。`rule.json` の excludes とマージされます。 |
 | `--output <path>` | `-o` | 標準出力 | スキャン結果を UTF-8 ファイルに書き込みます（`-` は標準出力を表します）。初回書き込み時に遅延作成されるため、実行が失敗しても既存のファイルは変更されません。テキスト形式では ANSI カラーコードが自動的に削除されます。 |
 | `--preview` | `-p` | `false` | LLM を呼び出さずにファイルを列挙・フィルタリングします。ファイルリスト、レビュー対象/除外数、総行数、ファイルごとの除外理由を出力します。`--format json` に対応しています。`--format sarif` はサポートされていません。 |
+| `--resume <session-id>` | - | - | 以前のスキャンを再開します。`ocr session list` でセッション ID を確認し、元の `--path` と同じ範囲を指定します。 |
 
 ```bash
 ocr scan --preview                              # スキャン対象を確認
@@ -543,7 +550,8 @@ CI ジョブで確認を省略するには `--yes`（`-y`）を渡してくだ�
 ocr rules check [flags] <file-path>
 
 Flags:
-  --repo <path>    Git repository root (default: current dir)
+  --repo <path>    確認対象のプロジェクトディレクトリ（既定値: 現在のディレクトリ）。
+                   Git ワークツリー内では、そのルートからルールを読み込みます。
   --rule <path>    Path to a custom rule JSON file
 ```
 
@@ -639,7 +647,7 @@ Model:  <effective model>
 ### `ocr llm providers`
 
 ```text
-ocr llm providers
+ocr llm providers [--json]
 ```
 
 各組み込み LLM プロバイダーを 3 列のテーブルで一覧表示します:
@@ -653,6 +661,10 @@ Built-in providers:
 ```
 
 続いて、`ocr config provider` で対話的に設定するか、`ocr config set provider <name>` で非対話的に設定できる旨のヒントが表示されます。
+
+| Flag | デフォルト | 説明 |
+|---|---|---|
+| `--json` | `false` | テーブルではなく、プロバイダーのメタデータとモデルカタログを JSON 配列として出力します。 |
 
 ## `ocr viewer`
 
