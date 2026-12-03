@@ -64,7 +64,7 @@ sealed class WebviewToHost {
     data object CloseConfigPanel : WebviewToHost()
     data class SetConfig(val key: String, val value: String) : WebviewToHost()
     data class SetConfigBatch(val entries: List<ConfigEntry>) : WebviewToHost()
-    data class TestConnection(val entries: List<ConfigEntry>) : WebviewToHost()
+    data class TestConnection(val entries: List<ConfigEntry>, val requestId: String? = null) : WebviewToHost()
     data class DeleteCustomProvider(val name: String) : WebviewToHost()
     data class ActivateCustomProvider(val name: String) : WebviewToHost()
     data object CheckCli : WebviewToHost()
@@ -203,7 +203,7 @@ fun parseWebviewMessage(raw: String, locale: SupportedLocale): WebviewToHost {
         }
 
         "setConfigBatch" -> WebviewToHost.SetConfigBatch(msg.entries("entries"))
-        "testConnection" -> WebviewToHost.TestConnection(msg.entries("entries"))
+        "testConnection" -> WebviewToHost.TestConnection(msg.entries("entries"), msg.optStr("requestId"))
 
         "deleteCustomProvider" -> {
             val name = msg.optStr("name")

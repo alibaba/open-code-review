@@ -225,6 +225,12 @@ class WebviewMessagesTest {
 
         val test = parse(json.format("testConnection")) as WebviewToHost.TestConnection
         assertEquals(batch.entries, test.entries)
+        assertEquals(null, test.requestId)
+        val identified = parse(
+            """{"type":"testConnection","entries":[{"key":"model","value":"edited"}],"requestId":"panel-2-request-3"}""",
+        ) as WebviewToHost.TestConnection
+        assertEquals("panel-2-request-3", identified.requestId)
+        assertEquals("edited", identified.entries.single().value)
     }
 
     @Test

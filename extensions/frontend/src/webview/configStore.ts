@@ -7,7 +7,7 @@ import { EnvCheckResult, OcrConfig, LogLine } from '../shared/types';
 import { resolveLocale, t, SupportedLocale } from '../shared/i18n';
 
 export type CliStatus = 'unknown' | 'checking' | 'installed' | 'missing';
-export type ConnTest = { status: 'idle' | 'testing' | 'ok' | 'fail'; message?: string };
+export type ConnTest = { status: 'idle' | 'testing' | 'ok' | 'fail'; message?: string; requestId?: string };
 
 export interface ConfigPanelState {
   config: OcrConfig | null;
@@ -40,7 +40,7 @@ export const configPanelInitialState: ConfigPanelState = {
 export type ConfigPanelLocalAction =
   | { type: 'checkingEnv' }
   | { type: 'installingCli' }
-  | { type: 'testingConn' }
+  | { type: 'testingConn'; requestId: string }
   | { type: 'clearConnTest' }
   | { type: 'clearCopyHint' }
   | { type: 'clearErrorHint' };
@@ -59,7 +59,7 @@ export function configPanelReducer(
     case 'installingCli':
       return { ...state, installing: true, installLogs: [] };
     case 'testingConn':
-      return { ...state, connTest: { status: 'testing' } };
+      return { ...state, connTest: { status: 'testing', requestId: msg.requestId } };
     case 'clearConnTest':
       return { ...state, connTest: { status: 'idle' } };
     case 'configPanelInit': {
@@ -73,6 +73,7 @@ export function configPanelReducer(
         envCheck: env,
         cliStatus: env ? envToCliStatus(env) : (skipEnvCheck ? 'installed' : 'unknown'),
         locale: msg.locale,
+        connTest: { status: 'idle' },
       };
     }
     case 'configPanelFocus':
@@ -105,6 +106,7 @@ export function configPanelReducer(
     case 'panelError':
       return { ...state, errorHint: msg.message };
     case 'connectionResult':
+      if (state.connTest.status !== 'testing' || !msg.requestId || msg.requestId !== state.connTest.requestId) return state;
       return { ...state, connTest: { status: msg.ok ? 'ok' : 'fail', message: msg.message } };
     default:
       return state;

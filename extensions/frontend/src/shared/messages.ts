@@ -23,7 +23,7 @@ export type WebviewToHost =
   | { type: 'getConfig' }
   | { type: 'setConfig'; key: string; value: string }
   | { type: 'setConfigBatch'; entries: { key: string; value: string }[] }
-  | { type: 'testConnection'; entries: { key: string; value: string }[] }
+  | { type: 'testConnection'; entries: { key: string; value: string }[]; requestId?: string }
   | { type: 'checkCli' }
   | { type: 'checkEnvironment' }
   | { type: 'installCli' }
@@ -45,7 +45,7 @@ export type ConfigPanelHostToWebview =
   | { type: 'configPanelInit'; config: OcrConfig | null; focus?: ConfigPanelFocus | null; env?: EnvCheckResult | null; skipEnvCheck?: boolean; locale: SupportedLocale }
   | { type: 'configPanelFocus'; focus?: ConfigPanelFocus | null }
   | { type: 'config'; config: OcrConfig | null }
-  | { type: 'connectionResult'; ok: boolean; message?: string }
+  | { type: 'connectionResult'; ok: boolean; message?: string; requestId?: string }
   | { type: 'cliStatus'; installed: boolean }
   | { type: 'environmentResult'; env: EnvCheckResult }
   | { type: 'copyDone' }

@@ -61,11 +61,17 @@ export function ConfigPanelApp() {
         onCheckCli={() => runEnvCheck(dispatch)}
         onCheckEnv={() => runEnvCheck(dispatch)}
         onCopy={(text) => bridge.post({ type: 'copyToClipboard', text })}
-        onTest={(entries) => { dispatch({ type: 'testingConn' }); bridge.post({ type: 'testConnection', entries }); }}
-        onSave={(entries) => bridge.post({ type: 'setConfigBatch', entries })}
+        onTest={(entries) => {
+          // Include a random component so a result from a disposed webview cannot
+          // match a new request after the panel is reopened.
+          const requestId = Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-');
+          dispatch({ type: 'testingConn', requestId });
+          bridge.post({ type: 'testConnection', entries, requestId });
+        }}
+        onSave={(entries) => { clearConnTest(); bridge.post({ type: 'setConfigBatch', entries }); }}
         onClearConnTest={clearConnTest}
-        onDeleteCustomProvider={(name) => bridge.post({ type: 'deleteCustomProvider', name })}
-        onActivateCustomProvider={(name) => bridge.post({ type: 'activateCustomProvider', name })}
+        onDeleteCustomProvider={(name) => { clearConnTest(); bridge.post({ type: 'deleteCustomProvider', name }); }}
+        onActivateCustomProvider={(name) => { clearConnTest(); bridge.post({ type: 'activateCustomProvider', name }); }}
         onClose={() => bridge.post({ type: 'closeConfigPanel' })}
       />
     </div>

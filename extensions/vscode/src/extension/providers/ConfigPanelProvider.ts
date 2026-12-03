@@ -108,7 +108,7 @@ export class ConfigPanelProvider implements vscode.Disposable {
         break;
       case 'testConnection': {
         const r = await this.config.testWithEntries(msg.entries);
-        this.post({ type: 'connectionResult', ok: r.ok, message: r.message });
+        this.post({ type: 'connectionResult', ok: r.ok, message: r.message, requestId: msg.requestId });
         break;
       }
       case 'deleteCustomProvider': {

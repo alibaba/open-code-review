@@ -268,7 +268,7 @@ function ProviderStep({
       <ActiveProviderBanner config={config} />
 
       {tab === 'official' && (
-        <OfficialForm wide={wide} config={config} connTest={connTest} onBack={onBack} onTest={onTest} onSave={onSave} />
+        <OfficialForm wide={wide} config={config} connTest={connTest} onBack={onBack} onTest={onTest} onSave={onSave} onClearConnTest={onClearConnTest} />
       )}
       {tab === 'custom' && customView === 'list' && (
         <CustomProviderManager
@@ -289,6 +289,7 @@ function ProviderStep({
           onBack={onBack}
           onBackToList={() => { onClearConnTest?.(); setCustomView('list'); }}
           onTest={onTest}
+          onClearConnTest={onClearConnTest}
           onSave={(entries) => {
             onSave(entries);
             setCustomView('list');
@@ -326,7 +327,7 @@ function FormItem({
   );
 }
 
-function OfficialForm({ wide, config, connTest, onBack, onTest, onSave }: FormProps) {
+function OfficialForm({ wide, config, connTest, onBack, onTest, onSave, onClearConnTest }: FormProps) {
   const t = useT();
   const initialProvider = config?.provider && PROVIDER_PRESETS.some((p) => p.name === config.provider)
     ? config.provider
@@ -378,6 +379,7 @@ function OfficialForm({ wide, config, connTest, onBack, onTest, onSave }: FormPr
         <Select
           value={providerName}
           onChange={(v) => {
+            onClearConnTest?.();
             setProviderName(v);
             const nextPreset = PROVIDER_PRESETS.find((p) => p.name === v);
             const entry = config?.providers[v];
@@ -395,7 +397,7 @@ function OfficialForm({ wide, config, connTest, onBack, onTest, onSave }: FormPr
       <FormItem label={t('view.config.model')}>
         <Select
           value={modelChoice}
-          onChange={setModelChoice}
+          onChange={(v) => { onClearConnTest?.(); setModelChoice(v); }}
           options={[
             ...modelOptions.map((m) => ({ value: m, label: m })),
             { value: MODEL_CUSTOM, label: t('view.config.customModel') },
@@ -405,7 +407,7 @@ function OfficialForm({ wide, config, connTest, onBack, onTest, onSave }: FormPr
           <input
             class="form-input form-input-mt"
             value={customModel}
-            onInput={(e) => setCustomModel((e.target as HTMLInputElement).value)}
+            onInput={(e) => { onClearConnTest?.(); setCustomModel((e.target as HTMLInputElement).value); }}
             placeholder="model name"
           />
         )}
@@ -418,7 +420,7 @@ function OfficialForm({ wide, config, connTest, onBack, onTest, onSave }: FormPr
         >
           <PasswordInput
             value={apiKey}
-            onInput={(v) => { setApiKey(v); setApiKeyTouched(true); }}
+            onInput={(v) => { onClearConnTest?.(); setApiKey(v); setApiKeyTouched(true); }}
             placeholder={hasStoredKey && !apiKeyTouched ? t('view.config.apiKeySaved') : 'sk-...'}
           />
         </FormItem>
@@ -430,7 +432,7 @@ function OfficialForm({ wide, config, connTest, onBack, onTest, onSave }: FormPr
 }
 
 function CustomForm({
-  wide, config, connTest, selection, onBack, onBackToList, onTest, onSave,
+  wide, config, connTest, selection, onBack, onBackToList, onTest, onSave, onClearConnTest,
 }: FormProps & {
   selection: string;
   onBackToList?: () => void;
@@ -501,14 +503,14 @@ function CustomForm({
           class="form-input"
           value={name}
           disabled={!isCreate}
-          onInput={(e) => setName((e.target as HTMLInputElement).value)}
+          onInput={(e) => { onClearConnTest?.(); setName((e.target as HTMLInputElement).value); }}
           placeholder="my-llm"
         />
       </FormItem>
       <FormItem label={t('view.config.protocol')}>
         <Select
           value={protocol}
-          onChange={(v) => setProtocol(v as 'anthropic' | 'openai')}
+          onChange={(v) => { onClearConnTest?.(); setProtocol(v as 'anthropic' | 'openai'); }}
           options={[
             { value: 'anthropic', label: 'anthropic' },
             { value: 'openai', label: 'openai' },
@@ -516,23 +518,23 @@ function CustomForm({
         />
       </FormItem>
       <FormItem label={t('view.config.baseUrl')} span={2}>
-        <input class="form-input" value={url} onInput={(e) => setUrl((e.target as HTMLInputElement).value)} placeholder="https://api.example.com/v1" />
+        <input class="form-input" value={url} onInput={(e) => { onClearConnTest?.(); setUrl((e.target as HTMLInputElement).value); }} placeholder="https://api.example.com/v1" />
       </FormItem>
       <FormItem label={t('view.config.model')}>
-        <input class="form-input" value={model} onInput={(e) => setModel((e.target as HTMLInputElement).value)} placeholder="model name" />
+        <input class="form-input" value={model} onInput={(e) => { onClearConnTest?.(); setModel((e.target as HTMLInputElement).value); }} placeholder="model name" />
       </FormItem>
       <FormItem label={t('view.config.modelList')} optional>
-        <input class="form-input" value={models} onInput={(e) => setModels((e.target as HTMLInputElement).value)} placeholder={t('view.config.modelListPlaceholder')} />
+        <input class="form-input" value={models} onInput={(e) => { onClearConnTest?.(); setModels((e.target as HTMLInputElement).value); }} placeholder={t('view.config.modelListPlaceholder')} />
       </FormItem>
       <FormItem label={t('view.config.apiKey')} span={2}>
         <PasswordInput
           value={apiKey}
-          onInput={(v) => { setApiKey(v); setApiKeyTouched(true); }}
+          onInput={(v) => { onClearConnTest?.(); setApiKey(v); setApiKeyTouched(true); }}
           placeholder={!isCreate && entry?.apiKey && !apiKeyTouched ? t('view.config.apiKeySaved') : 'sk-...'}
         />
       </FormItem>
       <FormItem label={t('view.config.authHeader')} optional hint={t('view.config.authHeaderHint')}>
-        <Select value={authHeader} placeholder={t('view.config.authHeaderDefault')} onChange={setAuthHeader}
+        <Select value={authHeader} placeholder={t('view.config.authHeaderDefault')} onChange={(v) => { onClearConnTest?.(); setAuthHeader(v); }}
           options={[
             { value: '', label: t('view.config.authHeaderDefault') },
             { value: 'x-api-key', label: 'x-api-key' },
@@ -551,6 +553,7 @@ interface FormProps {
   onBack: () => void;
   onTest: (entries: ConfigEntry[]) => void;
   onSave: (entries: ConfigEntry[]) => void;
+  onClearConnTest?: () => void;
 }
 
 function ConnActions({ wide, connTest, canSave, onBack, onTest, onSave }: {

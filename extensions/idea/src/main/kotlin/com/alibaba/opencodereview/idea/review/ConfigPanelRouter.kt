@@ -87,7 +87,7 @@ class ConfigPanelRouter(
 
             is WebviewToHost.TestConnection -> {
                 val (ok, message) = config.testWithEntries(msg.entries)
-                post(ConfigPanelHostToWebview.ConnectionResult(ok, message))
+                post(ConfigPanelHostToWebview.ConnectionResult(ok, message, msg.requestId))
             }
 
             is WebviewToHost.DeleteCustomProvider -> {

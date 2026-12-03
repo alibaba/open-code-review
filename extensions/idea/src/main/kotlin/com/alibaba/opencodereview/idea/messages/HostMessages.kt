@@ -115,7 +115,7 @@ sealed class ConfigPanelHostToWebview {
 
     @Serializable
     @SerialName("connectionResult")
-    data class ConnectionResult(val ok: Boolean, val message: String? = null) : ConfigPanelHostToWebview()
+    data class ConnectionResult(val ok: Boolean, val message: String? = null, val requestId: String? = null) : ConfigPanelHostToWebview()
 
     /** No longer sent (the CLI check result now travels as `environmentResult`); declared anyway to
      *  keep the message contract complete. */

@@ -200,6 +200,9 @@ class HostMessagesTest {
         val okConn = parse(ConfigPanelHostToWebview.ConnectionResult(true).toJson())
         assertTrue(okConn.containsKey("message"))
         assertTrue(okConn["message"] is JsonNull)
+        val identified = parse(ConfigPanelHostToWebview.ConnectionResult(false, "401", "panel-2-request-3").toJson())
+        assertEquals("panel-2-request-3", identified["requestId"].toString().trim('"'))
+        assertEquals("false", identified["ok"].toString())
 
         assertEquals(
             "environmentResult",
