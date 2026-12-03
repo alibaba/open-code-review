@@ -4,8 +4,11 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"encoding/json"
+	"errors"
+	"io"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -13,15 +16,13 @@ import (
 
 	"github.com/alibaba/open-code-review/internal/config/testconnection"
 	"github.com/alibaba/open-code-review/internal/llm"
+	"github.com/spf13/cobra"
 )
 
 func TestRunLLMProvidersJSON(t *testing.T) {
-	var out, errOut bytes.Buffer
-	if err := runLLMProvidersTo(&out, &errOut, true); err != nil {
+	var out bytes.Buffer
+	if err := runLLMProvidersTo(&out, true); err != nil {
 		t.Fatalf("runLLMProvidersTo: %v", err)
-	}
-	if errOut.Len() != 0 {
-		t.Fatalf("stderr = %q, want empty", errOut.String())
 	}
 
 	var got []llmProviderJSON
@@ -46,8 +47,8 @@ func TestRunLLMProvidersJSON(t *testing.T) {
 }
 
 func TestRunLLMProvidersTable(t *testing.T) {
-	var out, errOut bytes.Buffer
-	if err := runLLMProvidersTo(&out, &errOut, false); err != nil {
+	var out bytes.Buffer
+	if err := runLLMProvidersTo(&out, false); err != nil {
 		t.Fatalf("runLLMProvidersTo: %v", err)
 	}
 	for _, want := range []string{"Built-in providers:", "NAME", "PROTOCOL", "BASE URL", "ocr config provider"} {
@@ -55,8 +56,19 @@ func TestRunLLMProvidersTable(t *testing.T) {
 			t.Errorf("table output missing %q", want)
 		}
 	}
-	if errOut.Len() != 0 {
-		t.Fatalf("stderr = %q, want empty", errOut.String())
+}
+
+func TestLLMProvidersTableFlushError(t *testing.T) {
+	var stderr bytes.Buffer
+	cmd := &cobra.Command{}
+	cmd.SetErr(&stderr)
+	cmd.SetOut(bufio.NewWriterSize(&failingWriter{err: io.ErrClosedPipe}, len("\nBuilt-in providers:\n")))
+	err := llmProvidersCmd.RunE(cmd, nil)
+	if !errors.Is(err, io.ErrClosedPipe) || !strings.Contains(err.Error(), "flush provider table") {
+		t.Errorf("expected a contextual table flush error, got %v", err)
+	}
+	if stderr.Len() != 0 {
+		t.Errorf("subcommand wrote %q to stderr instead of leaving the diagnostic to the CLI", stderr.String())
 	}
 }
 

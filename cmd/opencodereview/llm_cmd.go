@@ -44,7 +44,7 @@ var llmProvidersCmd = &cobra.Command{
 	Short: "List all built-in LLM providers",
 	Args:  cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
-		return runLLMProvidersTo(cmd.OutOrStdout(), cmd.ErrOrStderr(), llmProvidersJSON)
+		return runLLMProvidersTo(cmd.OutOrStdout(), llmProvidersJSON)
 	},
 }
 
@@ -261,7 +261,7 @@ func bedrockContext(client llm.LLMClient) (region, profile string, ok bool) {
 }
 
 func runLLMProviders() {
-	_ = runLLMProvidersTo(os.Stdout, os.Stderr, false)
+	_ = runLLMProvidersTo(os.Stdout, false)
 }
 
 type llmProviderJSON struct {
@@ -272,7 +272,7 @@ type llmProviderJSON struct {
 	Models      []string `json:"models"`
 }
 
-func runLLMProvidersTo(out, errOut io.Writer, jsonOutput bool) error {
+func runLLMProvidersTo(out io.Writer, jsonOutput bool) error {
 	providers := llm.ListProviders()
 	if jsonOutput {
 		items := make([]llmProviderJSON, 0, len(providers))
@@ -300,8 +300,7 @@ func runLLMProvidersTo(out, errOut io.Writer, jsonOutput bool) error {
 		fmt.Fprintf(w, "  %s\t%s\t%s\n", p.Name, p.Protocol, p.BaseURL)
 	}
 	if err := w.Flush(); err != nil {
-		fmt.Fprintf(errOut, "warning: failed to flush output: %v\n", err)
-		return err
+		return fmt.Errorf("flush provider table: %w", err)
 	}
 	fmt.Fprintln(out, "\nUse 'ocr config provider' to configure a provider interactively.")
 	fmt.Fprintln(out, "Use 'ocr config set provider <name>' to switch providers non-interactively.")
