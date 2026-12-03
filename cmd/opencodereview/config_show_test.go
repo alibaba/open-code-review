@@ -30,21 +30,19 @@ func configShowEnv(t *testing.T) string {
 
 func TestConfigShowJSONAndReadOnly(t *testing.T) {
 	home := configShowEnv(t)
-	for _, args := range [][]string{nil, {"--format", "json"}} {
-		cmd := newConfigShowCmd()
-		var stdout bytes.Buffer
-		cmd.SetOut(&stdout)
-		cmd.SetArgs(args)
-		if err := cmd.Execute(); err != nil {
-			t.Fatal(err)
-		}
-		var got llm.EndpointInspection
-		if err := json.Unmarshal(stdout.Bytes(), &got); err != nil {
-			t.Fatal(err)
-		}
-		if got.Source != "none" || got.CredentialStatus != "not_configured" {
-			t.Fatalf("inspection = %+v", got)
-		}
+	cmd := newConfigShowCmd()
+	var stdout bytes.Buffer
+	cmd.SetOut(&stdout)
+	cmd.SetArgs([]string{})
+	if err := cmd.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	var got llm.EndpointInspection
+	if err := json.Unmarshal(stdout.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Source != "none" || got.CredentialStatus != "not_configured" {
+		t.Fatalf("inspection = %+v", got)
 	}
 	if _, err := os.Stat(filepath.Join(home, ".opencodereview")); !os.IsNotExist(err) {
 		t.Fatal("show created configuration directory")
@@ -53,7 +51,7 @@ func TestConfigShowJSONAndReadOnly(t *testing.T) {
 
 func TestConfigShowRejectsUnsupportedArguments(t *testing.T) {
 	configShowEnv(t)
-	for _, args := range [][]string{{"--format", "yaml"}, {"unexpected"}, {"--unknown"}} {
+	for _, args := range [][]string{{"--format", "json"}, {"unexpected"}, {"--unknown"}} {
 		cmd := newConfigShowCmd()
 		var output bytes.Buffer
 		cmd.SetOut(&output)
@@ -62,6 +60,30 @@ func TestConfigShowRejectsUnsupportedArguments(t *testing.T) {
 		if err := cmd.Execute(); err == nil {
 			t.Fatalf("accepted %v", args)
 		}
+	}
+}
+
+func TestConfigShowShellRCModel(t *testing.T) {
+	home := configShowEnv(t)
+	rc := "export ANTHROPIC_BASE_URL=https://fixture.invalid\n" +
+		"export ANTHROPIC_AUTH_TOKEN=fixture-token\n" +
+		"export ANTHROPIC_MODEL=fixture-model EDITOR=fixture-editor\n"
+	if err := os.WriteFile(filepath.Join(home, ".zshrc"), []byte(rc), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cmd := newConfigShowCmd()
+	var stdout bytes.Buffer
+	cmd.SetOut(&stdout)
+	cmd.SetArgs([]string{})
+	if err := cmd.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	var got llm.EndpointInspection
+	if err := json.Unmarshal(stdout.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Model != "" || got.Source != "none" {
+		t.Fatalf("model = %q, source = %q; want an empty model with no source", got.Model, got.Source)
 	}
 }
 
@@ -131,7 +153,7 @@ func TestRunConfigShowIsOffline(t *testing.T) {
 			args []string
 			json bool
 		}{
-			{"show", []string{"--color", "never", "config", "show", "--format", "json"}, true},
+			{"show", []string{"--color", "never", "config", "show"}, true},
 			{"help_flag", []string{"config", "show", "--help"}, false},
 			{"help_command", []string{"help", "config", "show"}, false},
 			{"help_prefix_flag", []string{"--color", "never", "help", "config", "show"}, false},

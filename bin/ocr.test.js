@@ -75,6 +75,7 @@ console.log("ocr launcher signal policy tests passed");
 const { spawn } = require("child_process");
 const path = require("path");
 const fs = require("fs");
+const vm = require("vm");
 const {
   BINARY_FILENAME,
   getPlatformPackageName,
@@ -120,6 +121,61 @@ function createLauncherFixture() {
     nodePath: path.join(root, "node_modules"),
   };
 }
+
+function testUpdatePolicy() {
+  const launcher = path.join(__dirname, "ocr.js");
+  const binary = "native-ocr";
+  const source = fs.readFileSync(launcher, "utf8").replace(/^#![^\n]*\n/, "");
+  const run = vm.compileFunction(source, ["require", "module", "__dirname", "process"]);
+  function noCachedUpdateState() {
+    throw new Error("no cached update state");
+  }
+
+  const cases = [
+    { args: ["config", "show"], updates: false },
+    { args: ["--color", "never", "config", "show"], updates: false },
+    { args: ["config", "show", "--color=never"], updates: false },
+    { args: ["config", "show", "--help=false"], updates: false },
+    { args: ["config", "show", "--help=false=extra"], updates: true },
+    { args: ["config", "show", "--help"], updates: true },
+    { args: ["help", "config", "show"], updates: true },
+    { args: ["config", "set", "show"], updates: true },
+  ];
+  for (const { args, updates } of cases) {
+    const spawned = [];
+    const entry = { exports: {} };
+    function requireForLauncher(name) {
+      switch (name) {
+        case "child_process":
+          return {
+            spawn(file, argv) {
+              spawned.push({ file, argv: [...argv] });
+              return Object.assign(new EventEmitter(), { unref() {} });
+            },
+          };
+        case "fs":
+          return { readFileSync: noCachedUpdateState, statSync: noCachedUpdateState };
+        case "../scripts/platform":
+          return { resolveNativeBinary: () => ({ path: binary }) };
+        default:
+          return require(name);
+      }
+    }
+    requireForLauncher.main = entry;
+    const launcherProcess = Object.assign(new EventEmitter(), {
+      argv: [process.execPath, launcher, ...args],
+      env: {},
+      execPath: process.execPath,
+      platform: process.platform,
+    });
+    run(requireForLauncher, entry, path.dirname(launcher), launcherProcess);
+    const native = { file: binary, argv: args };
+    const updater = { file: process.execPath, argv: [path.join(__dirname, "..", "scripts", "update.js")] };
+    assert.deepStrictEqual(spawned, updates ? [updater, native] : [native], args.join(" "));
+  }
+}
+
+testUpdatePolicy();
 
 function writeTarget(fixture, name, source) {
   const target = path.join(fixture.root, name);

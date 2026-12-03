@@ -70,7 +70,7 @@ ocr review --commit HEAD | gh issue comment 123 --body-file -
 | `ocr review` | `ocr r` | 코드 리뷰를 실행하고 코멘트를 출력합니다. |
 | `ocr scan` | `ocr s` | Git diff 없이 파일 전체를 스캔합니다. |
 | `ocr rules check <file>` | — | 주어진 파일 경로에 어떤 규칙이 적용되는지, 그 규칙이 어디서 왔는지 보여줍니다. |
-| `ocr config show --format json` | — | 민감한 값을 제외한 모델 설정을 오프라인 JSON으로 조회합니다. |
+| `ocr config show` | — | 민감한 값을 제외한 모델 설정을 오프라인 JSON으로 조회합니다. |
 | `ocr config set <key> <value>` | — | 설정값을 `~/.opencodereview/config.json`에 저장합니다. |
 | `ocr config unset custom_providers.<name>` | — | 커스텀 프로바이더를 삭제합니다(활성 상태였다면 `provider`/`model`도 함께 지웁니다). |
 | `ocr config provider` | — | 대화형 프로바이더 설정 TUI입니다. |
@@ -569,7 +569,7 @@ Rule:
 오프라인 설정 조회, `~/.opencodereview/config.json` 저장, 대화형 설정을 지원합니다.
 
 ```text
-ocr config show --format json
+ocr config show
 ocr config set <key> <value>
 ocr config unset <key>                     Clear a saved key
 ocr config provider                        Interactive provider setup
@@ -592,7 +592,7 @@ ocr config model                           Interactive model selection
 
 ### `ocr config show`
 
-`ocr config show --format json`은 민감한 값을 제외한 모델 설정을 오프라인으로 출력합니다. 기본 형식도 JSON입니다. 기존 선택 순서인 OCR 설정 파일, OCR 환경 변수, Claude Code 환경 변수, shell RC의 export 구문을 따릅니다. RC 실행, 설정 쓰기, 자격 증명 명령 실행, OAuth 갱신, 모델 목록 조회 및 원격 측정을 시작하지 않습니다.
+`ocr config show`은 민감한 값을 제외한 모델 설정을 오프라인에서 JSON으로 출력합니다. 기존 선택 순서인 OCR 설정 파일, OCR 환경 변수, Claude Code 환경 변수, shell RC의 export 구문을 따릅니다. RC 실행, 설정 쓰기, 자격 증명 명령 실행, OAuth 갱신, 모델 목록 조회 및 원격 측정을 시작하지 않습니다.
 
 선택한 프로바이더의 설정 항목이 있어야 합니다. 항목이 있으면 자격 증명이나 모델이 없어도 조회할 수 있지만, 항목 자체가 없으면 설정 오류를 반환합니다. 불완전한 기존 `llm` 또는 환경 변수 엔드포인트는 다음 설정 출처로 넘어갑니다.
 

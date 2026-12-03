@@ -23,10 +23,15 @@ func inspectionEnv(t *testing.T) {
 }
 
 func TestInspectEndpointMatchesRuntimeSelection(t *testing.T) {
-	for _, mode := range []string{"provider", "legacy", "OCR environment", "Claude Code environment", "shell rc"} {
+	modes := []string{
+		"provider", "legacy", "OCR environment", "Claude Code environment", "shell rc",
+		"bedrock override without URL", "bedrock override with URL",
+	}
+	for _, mode := range modes {
 		t.Run(mode, func(t *testing.T) {
 			inspectionEnv(t)
 			path := filepath.Join(t.TempDir(), "missing.json")
+			var expectedSource, expectedModel string
 			switch mode {
 			case "provider":
 				path = writeConfig(t, map[string]any{"provider": "anthropic", "providers": map[string]any{"anthropic": map[string]any{"api_key": "fixture-secret", "model": "fixture-model[1m]", "timeout_sec": 18}}})
@@ -49,12 +54,33 @@ func TestInspectEndpointMatchesRuntimeSelection(t *testing.T) {
 				if err := os.WriteFile(filepath.Join(home, ".zshrc"), []byte("export ANTHROPIC_BASE_URL=https://shell.invalid\nexport ANTHROPIC_AUTH_TOKEN=fixture-secret\nexport ANTHROPIC_MODEL=fixture-model[1m]\n"), 0o600); err != nil {
 					t.Fatal(err)
 				}
+			case "bedrock override without URL", "bedrock override with URL":
+				t.Setenv(envOCRLLMURL, "https://env.invalid")
+				t.Setenv(envOCRLLMToken, "env-token")
+				t.Setenv(envOCRLLMModel, "env-model")
+				entry := providerEntryConfig{
+					Protocol: ProtocolOpenAIChatCompletions,
+					APIKey:   "provider-key",
+					Model:    "provider-model",
+				}
+				expectedSource, expectedModel = "OCR environment", "env-model"
+				if mode == "bedrock override with URL" {
+					entry.URL = "https://provider.invalid"
+					expectedSource, expectedModel = "provider:bedrock", entry.Model
+				}
+				path = writeConfig(t, map[string]any{
+					"provider":  "bedrock",
+					"providers": map[string]providerEntryConfig{"bedrock": entry},
+				})
 			}
 			for _, override := range []string{"", "37", "0"} {
 				t.Setenv(envOCRLLMTimeout, override)
 				want, err := ResolveEndpoint(path)
 				if err != nil {
 					t.Fatal(err)
+				}
+				if expectedSource != "" && (want.Source != expectedSource || want.Model != expectedModel) {
+					t.Fatalf("runtime = (%q, %q), want (%q, %q)", want.Source, want.Model, expectedSource, expectedModel)
 				}
 				got, err := InspectEndpoint(path)
 				if err != nil {
@@ -163,12 +189,12 @@ func TestInspectEndpointDoesNotResolveOAuthOrAmbientCredentials(t *testing.T) {
 			t.Fatalf("inspection = %+v", got)
 		}
 	}
-	path := writeConfig(t, map[string]any{"provider": "bedrock", "providers": map[string]any{"bedrock": map[string]any{"model": "fixture-model", "api_key_cmd": "exit 99"}}})
+	path := writeConfig(t, map[string]any{"provider": "bedrock", "providers": map[string]any{"bedrock": map[string]any{"api_key_cmd": "exit 99"}}})
 	got, err := InspectEndpoint(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.CredentialStatus != "ambient_not_resolved" {
+	if got.Source != "provider:bedrock" || got.Model != "" || got.CredentialStatus != "ambient_not_resolved" {
 		t.Fatalf("inspection = %+v", got)
 	}
 }

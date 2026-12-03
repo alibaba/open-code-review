@@ -148,10 +148,11 @@ func ResolveEndpointWithOptions(configPath string, opts ResolveOptions) (Resolve
 		if err != nil {
 			return ResolvedEndpoint{}, fmt.Errorf("resolve %s: %w", strategy.name, err)
 		}
-		// An ambient-auth endpoint is complete without a URL or token: the
-		// transport supplies both. Everything else still needs all three.
 		complete := ep.Model != "" && (ep.AmbientAuth || (ep.URL != "" && ep.Token != ""))
-		if ok && (complete || (opts.inspectOnly && (ep.Provider != "" || ep.credentialStatus == "command_not_executed"))) {
+		// ChatGPT inspection returns metadata before creating the authenticated endpoint.
+		canInspect := opts.inspectOnly && (ep.AmbientAuth || ep.ChatGPTPlan || ep.URL != "") &&
+			(ep.Provider != "" || ep.credentialStatus == "command_not_executed")
+		if ok && (complete || canInspect) {
 			return finalizeResolvedEndpoint(strategy.name, ep, env), nil
 		}
 	}
@@ -803,7 +804,8 @@ func shellRCFiles() []string {
 	return valid
 }
 
-var exportRe = regexp.MustCompile(`^export\s+(ANTHROPIC_\w+)\s*=\s*(?:"([^"]*)"|'([^']*)'|(.+))\s*$`)
+// Only a single literal assignment can be read without interpreting shell syntax.
+var exportRe = regexp.MustCompile(`^export\s+(ANTHROPIC_\w+)\s*=\s*(?:"([^"\\$\x60]*)"|'([^']*)'|([^\s"'\\$\x60;&|<>()]+))(?:\s+#.*)?$`)
 
 var modelSuffixRe = regexp.MustCompile(`\[\d+m\]$`)
 

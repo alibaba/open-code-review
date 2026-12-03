@@ -70,7 +70,7 @@ ocr review --commit HEAD | gh issue comment 123 --body-file -
 |---|---|---|
 | `ocr review` | `ocr r` | Запускает код-ревью и выводит комментарии. |
 | `ocr rules check <file>` | — | Показывает, какое правило применяется к указанному пути файла и откуда оно получено. |
-| `ocr config show --format json` | — | Показать несекретные параметры модели в JSON без сети. |
+| `ocr config show` | — | Показать несекретные параметры модели в JSON без сети. |
 | `ocr config set <key> <value>` | — | Сохраняет значение конфигурации в `~/.opencodereview/config.json`. |
 | `ocr config unset <key>` | — | Сбрасывает сохранённое значение конфигурации (`provider`, `max_tokens`, `effort`, `custom_providers.<name>`, `mcp_servers.<name>`). |
 | `ocr config provider` | — | Интерактивный TUI для настройки провайдера. |
@@ -573,7 +573,7 @@ Rule:
 Поддерживает автономный просмотр, сохранение настроек в `~/.opencodereview/config.json` и интерактивную настройку.
 
 ```text
-ocr config show --format json
+ocr config show
 ocr config set <key> <value>
 ocr config unset <key>                     Clear a saved config value
 ocr config provider                        Interactive provider setup
@@ -600,7 +600,7 @@ ocr config model                           Interactive model selection
 
 ### `ocr config show`
 
-`ocr config show --format json` выводит несекретные параметры модели без сети. JSON также используется по умолчанию. Порядок выбора совпадает с существующим: файл настроек OCR, переменные OCR, переменные Claude Code, затем разбор export в shell RC. Команда не исполняет RC, не изменяет настройки, не запускает команды получения учетных данных, обновление OAuth, запрос списка моделей или телеметрию.
+`ocr config show` выводит несекретные параметры модели в JSON без сети. Порядок выбора совпадает с существующим: файл настроек OCR, переменные OCR, переменные Claude Code, затем разбор export в shell RC. Команда не исполняет RC, не изменяет настройки, не запускает команды получения учетных данных, обновление OAuth, запрос списка моделей или телеметрию.
 
 Для выбранного провайдера должна существовать запись конфигурации. Если запись есть, отсутствие учетных данных или модели не мешает просмотру; отсутствие самой записи считается ошибкой конфигурации. Неполные конечные точки старого блока `llm` или переменных окружения пропускаются в пользу следующих источников.
 
