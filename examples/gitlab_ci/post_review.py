@@ -1123,7 +1123,7 @@ class GitLabPoster:
         all_notes = []
         page = 1
         while page <= self.MAX_PAGES:
-            resp = self._read_with_pacing("/notes?per_page=100&page=%d" % page)
+            resp = self._read_with_pacing("/notes?per_page=100&page=%d&sort=asc&order_by=created_at" % page)
             if not resp.get("success"):
                 return None
             data = resp.get("data") or []
