@@ -18,6 +18,8 @@ export class CommentProvider {
   private controller: vscode.CommentController;
   private threads = new Map<number, vscode.CommentThread>();
   private mounts = new Map<number, MountableCommentAnchor>();
+  // A suggestion may replace only the workspace text shown with its thread.
+  private applyTargets = new Map<number, { range: vscode.Range; text: string }>();
   private jumpable = new Set<number>();
   private jumpBlockReasons = new Map<number, SidebarOnlyReason | 'mount-failed'>();
   private comments: ReviewComment[] = [];
@@ -73,7 +75,14 @@ export class CommentProvider {
       }
 
       try {
-        await vscode.workspace.openTextDocument(anchor.uri);
+        const doc = await vscode.workspace.openTextDocument(anchor.uri);
+        let applyTarget: { range: vscode.Range; text: string } | undefined;
+        if (ctx.mode === ReviewMode.Workspace && this.hasSuggestion(c)
+          && anchor.range.end.line < doc.lineCount) {
+          const range = new vscode.Range(anchor.range.start.line, 0,
+            anchor.range.end.line, doc.lineAt(anchor.range.end.line).text.length);
+          applyTarget = { range, text: doc.getText(range) };
+        }
         const body = this.renderBody(c, i, 'pending', anchor.locateNote);
         const thread = this.controller.createCommentThread(anchor.uri, anchor.range, [{
           body,
@@ -82,10 +91,11 @@ export class CommentProvider {
         }]);
         thread.canReply = false;
         thread.label = `${t(this.locale, 'ext.comment.threadLabel')} (${i + 1} / ${this.comments.length})`;
-        thread.contextValue = this.threadContextValue(c, ctx);
+        thread.contextValue = applyTarget ? 'pending' : 'pendingNoSuggestion';
         thread.collapsibleState = vscode.CommentThreadCollapsibleState.Expanded;
         this.threads.set(i, thread);
         this.mounts.set(i, anchor);
+        if (applyTarget) this.applyTargets.set(i, applyTarget);
         this.jumpable.add(i);
         if (firstShown < 0) firstShown = i;
       } catch {
@@ -110,11 +120,6 @@ export class CommentProvider {
         return uri;
       },
     };
-  }
-
-  private threadContextValue(c: ReviewComment, ctx: ReviewContext): string {
-    if (ctx.mode !== ReviewMode.Workspace) return 'pendingNoSuggestion';
-    return this.hasSuggestion(c) ? 'pending' : 'pendingNoSuggestion';
   }
 
   private hasSuggestion(c: ReviewComment): boolean {
@@ -144,33 +149,46 @@ export class CommentProvider {
       return;
     }
     const c = this.comments[index];
-    if (!c) return;
-    const root = vscode.workspace.workspaceFolders?.[0].uri.fsPath;
-    if (!root) return;
-    const uri = vscode.Uri.file(`${root}/${c.path}`);
+    const mount = this.mounts.get(index);
+    const target = this.applyTargets.get(index);
+    if (!c || !mount || !target || this.status.get(index) !== 'pending') return;
+    const uri = mount.uri;
     const doc = await vscode.workspace.openTextDocument(uri);
+    if (this.applyTargets.get(index) !== target || this.mounts.get(index) !== mount
+      || this.status.get(index) !== 'pending') return;
+    const version = doc.version;
     const before = doc.lineCount;
-    const start = Math.max(0, this.offsets.adjusted(c.path, c.startLine) - 1);
-    const end = Math.min(doc.lineCount - 1, this.offsets.adjusted(c.path, c.endLine) - 1);
-    if (end < start) {
+    // Match the range displayed in the editor, including an anchor relocated
+    // from existingCode. Only our own accepted edits contribute line offsets.
+    const originalStart = target.range.start.line + 1;
+    const start = this.offsets.adjusted(c.path, originalStart) - 1;
+    const end = this.offsets.adjusted(c.path, target.range.end.line + 1) - 1;
+    if (start < 0 || end < start || end >= doc.lineCount) {
       vscode.window.showErrorMessage(t(this.locale, 'ext.comment.applyFailedStale'));
       return;
     }
     const range = new vscode.Range(start, 0, end, doc.lineAt(end).text.length);
-    const hasSuggestion = !!(c.suggestionCode && c.suggestionCode.trim());
+    if (doc.getText(range) !== target.text) {
+      vscode.window.showErrorMessage(t(this.locale, 'ext.comment.applyFailedStale'));
+      return;
+    }
 
+    // Do not await between checking the text and submitting the edit. VS Code
+    // attaches the current document version when applying a WorkspaceEdit.
     const edit = new vscode.WorkspaceEdit();
-    if (hasSuggestion) edit.replace(uri, range, c.suggestionCode!);
-    else edit.delete(uri, range);
+    edit.replace(uri, range, c.suggestionCode!);
     const ok = await vscode.workspace.applyEdit(edit);
     if (!ok) {
-      vscode.window.showErrorMessage(t(this.locale, 'ext.comment.applyFailedLocked'));
+      vscode.window.showErrorMessage(t(this.locale, doc.version === version
+        ? 'ext.comment.applyFailedLocked' : 'ext.comment.applyFailedStale'));
       return;
     }
     await doc.save();
-    this.offsets.record(c.path, c.startLine, doc.lineCount - before);
+    if (this.applyTargets.get(index) !== target || this.mounts.get(index) !== mount) return;
+    this.offsets.record(c.path, originalStart, doc.lineCount - before);
+    this.applyTargets.delete(index);
     await vscode.window.showTextDocument(doc, { selection: new vscode.Range(start, 0, start, 0), preview: false });
-    this.setStatus(index, 'applied');
+    if (this.mounts.get(index) === mount) this.setStatus(index, 'applied');
   }
 
   discard(index: number): void { this.setStatus(index, 'discarded'); }
@@ -315,6 +333,7 @@ export class CommentProvider {
     this.threads.forEach((th) => th.dispose());
     this.threads.clear();
     this.mounts.clear();
+    this.applyTargets.clear();
     this.jumpable.clear();
     this.jumpBlockReasons.clear();
     this.comments = [];
