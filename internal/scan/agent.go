@@ -117,7 +117,7 @@ type Agent struct {
 	resumeInfo       *session.ResumeInfo
 	scanFingerprints map[string]string
 	projectSummary   string      // populated post-run by maybeRunProjectSummary
-	budgetExceeded   atomic.Bool // set when the aggregate token budget stops dispatch or an in-flight task
+	budgetExceeded   atomic.Bool // set when the aggregate token budget stops dispatch, a task, or post-processing
 }
 
 // ProjectSummary returns the markdown project-level summary produced after
@@ -240,10 +240,10 @@ func (a *Agent) ToolCalls() map[string]int64 { return a.runner.ToolCalls() }
 // ToolFailures returns failed registered-tool calls accumulated during scan.
 func (a *Agent) ToolFailures() []llmloop.ToolFailureDetail { return a.runner.ToolFailures() }
 
-// BudgetExceeded reports whether the aggregate token budget gate stopped
-// dispatch before every file was reviewed. Diagnostic only: scan still returns
-// its partial comments and a nil error, and the value reaches output solely as
-// summary.budget_exceeded. Per-file MaxToolRequestTimes exhaustion does NOT set
+// BudgetExceeded reports whether the aggregate token budget stopped dispatch,
+// an in-flight task, or optional post-processing. The value is exposed as
+// summary.budget_exceeded; skipping only post-processing does not invalidate
+// completed file reviews. Per-file MaxToolRequestTimes exhaustion does NOT set
 // it — that is an item-level outcome, not a run-level budget stop.
 func (a *Agent) BudgetExceeded() bool { return a.budgetExceeded.Load() }
 
@@ -906,6 +906,9 @@ func (a *Agent) maybeRunProjectSummary(ctx context.Context, comments []model.Llm
 	if len(comments) == 0 {
 		return
 	}
+	if a.skipPostprocessingForBudget() {
+		return
+	}
 
 	// Distinct file count for header context.
 	fileSet := make(map[string]struct{}, len(comments))
@@ -948,6 +951,24 @@ func (a *Agent) maybeRunProjectSummary(ctx context.Context, comments []model.Llm
 		return
 	}
 	a.projectSummary = body
+}
+
+// Optional post-processing must not start another request after the aggregate
+// budget is spent. Completed file reviews and their checkpoints remain valid.
+func (a *Agent) skipPostprocessingForBudget() bool {
+	if a.args.MaxTokensBudget <= 0 {
+		return false
+	}
+	used := a.runner.TotalTokensUsed()
+	if used <= a.args.MaxTokensBudget {
+		return false
+	}
+	if a.budgetExceeded.CompareAndSwap(false, true) {
+		message := fmt.Sprintf("skipped optional scan post-processing: used %d tokens exceeds budget %d", used, a.args.MaxTokensBudget)
+		a.runner.RecordWarning("token_budget_reached", "", message)
+		fmt.Fprintf(stdout.Writer(), "[ocr] %s\n", message)
+	}
+	return true
 }
 
 // buildSummaryCommentsList renders comments as a compact path-anchored
@@ -996,6 +1017,9 @@ func (a *Agent) maybeRunDedup(ctx context.Context, batchIdx, batchStart int) map
 
 	batchComments := a.args.CommentCollector.Since(batchStart)
 	if len(batchComments) < minN {
+		return nil
+	}
+	if a.skipPostprocessingForBudget() {
 		return nil
 	}
 
