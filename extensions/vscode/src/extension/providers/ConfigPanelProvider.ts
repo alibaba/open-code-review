@@ -119,7 +119,7 @@ export class ConfigPanelProvider implements vscode.Disposable {
           t(locale, 'ext.deleteProviderConfirmBtn'),
         );
         if (confirmed !== t(locale, 'ext.deleteProviderConfirmBtn')) break;
-        this.notifyConfig(this.config.deleteCustomProvider(msg.name));
+        this.notifyConfig(await this.config.deleteCustomProvider(msg.name));
         break;
       }
       case 'activateCustomProvider':

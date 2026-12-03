@@ -11,7 +11,15 @@ import { applyConfigEntries, RawConfig } from './configDraft';
 import { parseConfig, toConfigSetArgs } from './configParse';
 
 export class ConfigService {
+  private writes: Promise<void> = Promise.resolve();
+
   constructor(private cli: CliService) {}
+
+  private enqueueWrite<T>(write: () => T | Promise<T>): Promise<T> {
+    const result = this.writes.then(write);
+    this.writes = result.then(() => {}, () => {});
+    return result;
+  }
 
   private configPath(): string {
     this.cli.requireDefaultStorage();
@@ -57,18 +65,20 @@ export class ConfigService {
     return this.read();
   }
 
-  deleteCustomProvider(name: string): OcrConfig | null {
-    const raw = this.readRaw();
-    if (!raw.custom_providers?.[name]) return this.read();
-    delete raw.custom_providers[name];
-    if (Object.keys(raw.custom_providers).length === 0) {
-      delete raw.custom_providers;
-    }
-    if (raw.provider === name) {
-      delete raw.provider;
-      delete raw.model;
-    }
-    return this.writeRaw(raw);
+  deleteCustomProvider(name: string): Promise<OcrConfig | null> {
+    return this.enqueueWrite(() => {
+      const raw = this.readRaw();
+      if (!raw.custom_providers?.[name]) return this.read();
+      delete raw.custom_providers[name];
+      if (Object.keys(raw.custom_providers).length === 0) {
+        delete raw.custom_providers;
+      }
+      if (raw.provider === name) {
+        delete raw.provider;
+        delete raw.model;
+      }
+      return this.writeRaw(raw);
+    });
   }
 
   /** Run ocr llm test with an isolated temporary HOME without modifying ~/.opencodereview/config.json. */
@@ -87,16 +97,22 @@ export class ConfigService {
   }
 
   async set(key: string, value: string): Promise<OcrConfig | null> {
-    this.cli.requireDefaultStorage();
-    await this.cli.runRaw(toConfigSetArgs(key, value), process.cwd(), () => {});
-    return this.read();
+    return this.enqueueWrite(async () => {
+      this.cli.requireDefaultStorage();
+      await this.cli.runRaw(toConfigSetArgs(key, value), process.cwd(), () => {});
+      return this.read();
+    });
   }
 
   async setMany(entries: { key: string; value: string }[]): Promise<OcrConfig | null> {
-    this.cli.requireDefaultStorage();
-    for (const entry of entries) {
-      await this.cli.runRaw(toConfigSetArgs(entry.key, entry.value), process.cwd(), () => {});
-    }
-    return this.read();
+    // Keep the whole save together: every CLI command reads and rewrites the
+    // same config, and a later delete must not be undone by an in-flight save.
+    return this.enqueueWrite(async () => {
+      this.cli.requireDefaultStorage();
+      for (const entry of entries) {
+        await this.cli.runRaw(toConfigSetArgs(entry.key, entry.value), process.cwd(), () => {});
+      }
+      return this.read();
+    });
   }
 }
