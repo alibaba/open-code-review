@@ -43,40 +43,31 @@ func (p *CodeSearchProvider) execute(ctx context.Context, args map[string]any) (
 	caseSensitive, _ := args["case_sensitive"].(bool)
 	usePerlRegexp, _ := args["use_perl_regexp"].(bool)
 
-	filePatternsIface := normalizeFilePatterns(args["file_patterns"])
-	var patterns []string
-	for _, item := range filePatternsIface {
-		if s, ok := item.(string); ok && s != "" {
-			if hasTraversalPathComponent(s) {
-				return "Error: file_patterns must not contain ..", nil
-			}
-			// Treat backslashes as separators so Windows pathspecs match.
-			patterns = append(patterns, strings.ReplaceAll(s, "\\", "/"))
+	patterns, err := NormalizeFilePatterns(args["file_patterns"])
+	if err != nil {
+		return "Error: " + err.Error(), nil
+	}
+	var pathspec []string
+	for _, s := range patterns {
+		if s == "" {
+			continue
 		}
+		if hasTraversalPathComponent(s) {
+			return "Error: file_patterns must not contain ..", nil
+		}
+		// Treat backslashes as separators so Windows pathspecs match.
+		pathspec = append(pathspec, strings.ReplaceAll(s, "\\", "/"))
 	}
 
 	if strings.TrimSpace(searchText) == "" {
 		return "Error: search_text is blank", nil
 	}
 
-	result, err := p.gitGrep(ctx, searchText, caseSensitive, usePerlRegexp, patterns)
+	result, err := p.gitGrep(ctx, searchText, caseSensitive, usePerlRegexp, pathspec)
 	if err != nil {
 		return "", err
 	}
 	return result, nil
-}
-
-// normalizeFilePatterns accepts both the documented array form and a single
-// string, which models sometimes send instead.
-func normalizeFilePatterns(value any) []any {
-	switch typed := value.(type) {
-	case []any:
-		return typed
-	case string:
-		return []any{typed}
-	default:
-		return nil
-	}
 }
 
 func (p *CodeSearchProvider) buildGrepArgs(searchText string, caseSensitive bool, usePerlRegexp bool, noIndex bool, pathspec []string) []string {

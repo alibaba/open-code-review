@@ -49,19 +49,6 @@ func pathBatches(groups [][]string, pathspec func(string) string) ([][]string, e
 	return batches, nil
 }
 
-// searchFilePatterns accepts both the documented array form and a single
-// string, which models sometimes send instead.
-func searchFilePatterns(value any) []any {
-	switch typed := value.(type) {
-	case []any:
-		return typed
-	case string:
-		return []any{typed}
-	default:
-		return nil
-	}
-}
-
 func (code *codeTools) searchPaths(ctx context.Context, args map[string]any, side string) ([][]string, error) {
 	revision := code.comparison.Head
 	if side == "old" {
@@ -71,10 +58,12 @@ func (code *codeTools) searchPaths(ctx context.Context, args map[string]any, sid
 		revision = code.comparison.Old
 	}
 	command := []string{"--attr-source=" + revision, "ls-files", "-z", "--cached", "--with-tree=" + revision, "--"}
-	patterns := searchFilePatterns(args["file_patterns"])
+	patterns, err := tool.NormalizeFilePatterns(args["file_patterns"])
+	if err != nil {
+		return nil, err
+	}
 	patternBytes := 0
-	for _, raw := range patterns {
-		pattern, _ := raw.(string)
+	for _, pattern := range patterns {
 		pattern = strings.ReplaceAll(pattern, "\\", "/")
 		if slices.Contains(strings.Split(pattern, "/"), "..") {
 			return nil, fmt.Errorf("file_patterns must not contain ..")
