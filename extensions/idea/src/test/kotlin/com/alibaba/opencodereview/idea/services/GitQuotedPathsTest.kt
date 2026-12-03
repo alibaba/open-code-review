@@ -37,6 +37,9 @@ class GitQuotedPathsTest {
 
     private fun verifyGitPaths(mode: String) {
         assumeTrue("Quotes and tabs are not legal Windows filenames", File.separatorChar != '\\')
+        assumeTrue("git is not on PATH", runCatching {
+            ProcessBuilder("git", "--version").redirectErrorStream(true).start().waitFor() == 0
+        }.getOrDefault(false))
         val repo = Files.createTempDirectory("ocr-idea-quoted-paths-").toFile()
         try {
             git(repo, "init", "-q")
