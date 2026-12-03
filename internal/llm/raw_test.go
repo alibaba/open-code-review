@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	oteltrace "go.opentelemetry.io/otel/trace"
@@ -190,34 +191,35 @@ func TestRawMiddleware_DurationCoversBodyRead(t *testing.T) {
 }
 
 // Timestamp must be the attempt start, so that [timestamp, timestamp +
-// duration_ms] reconstructs the attempt interval. The TTFB sleep inside
-// next() is what pins this: taken after next() returns, the timestamp would
-// land in a later RFC 3339 second than the start (the delay exceeds one
-// second) and the assertion below would fail.
+// duration_ms] reconstructs the attempt interval, even within one second.
+// Virtual time pins the subsecond start and a distinct response time without
+// depending on when a real clock crosses a second boundary.
 func TestRawMiddleware_TimestampIsAttemptStart(t *testing.T) {
-	req := rawRequest(t, context.Background(), `{}`, nil)
-	tw := &recordingRawWriter{}
-	holder := NewRawHolder()
-	holder.Set(tw)
-	mw := newRawMiddleware(holder)
+	synctest.Test(t, func(t *testing.T) {
+		time.Sleep(123456789 * time.Nanosecond)
+		req := rawRequest(t, context.Background(), `{}`, nil)
+		tw := &recordingRawWriter{}
+		holder := NewRawHolder()
+		holder.Set(tw)
+		mw := newRawMiddleware(holder)
 
-	const ttfb = 1100 * time.Millisecond
-	if _, err := mw(req, func(*http.Request) (*http.Response, error) {
-		time.Sleep(ttfb)
-		return jsonResponse(`{}`), nil
-	}); err != nil {
-		t.Fatalf("middleware: %v", err)
-	}
-	end := time.Now()
-
-	rec := tw.one(t)
-	ts, err := time.Parse(time.RFC3339, rec.Timestamp)
-	if err != nil {
-		t.Fatalf("timestamp %q not RFC 3339: %v", rec.Timestamp, err)
-	}
-	if !ts.Before(end.Truncate(time.Second)) {
-		t.Errorf("timestamp %v is not before the attempt end %v; want the attempt start", ts, end)
-	}
+		start := time.Now()
+		const ttfb = 100 * time.Millisecond
+		if _, err := mw(req, func(*http.Request) (*http.Response, error) {
+			time.Sleep(ttfb)
+			return jsonResponse(`{}`), nil
+		}); err != nil {
+			t.Fatalf("middleware: %v", err)
+		}
+		rec := tw.one(t)
+		ts, err := time.Parse(time.RFC3339, rec.Timestamp)
+		if err != nil {
+			t.Fatalf("timestamp %q not RFC 3339: %v", rec.Timestamp, err)
+		}
+		if !ts.Equal(start) {
+			t.Errorf("timestamp %v, want exact attempt start %v", ts, start)
+		}
+	})
 }
 
 func TestRawMiddleware_RedactsAuthHeaders(t *testing.T) {

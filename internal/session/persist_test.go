@@ -13,12 +13,83 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
+	"github.com/alibaba/open-code-review/internal/llm"
 	"github.com/alibaba/open-code-review/internal/model"
 )
 
 func init() { UseTestSessions() }
+
+func TestPersistedTimestampsStayWithinSessionTimeline(t *testing.T) {
+	home := t.TempDir()
+	setTestHome(t, home)
+	repoDir := t.TempDir()
+	synctest.Test(t, func(t *testing.T) {
+		time.Sleep(123456789 * time.Nanosecond)
+		start := time.Now()
+		writer, err := newJSONLWriter("precise-events", repoDir, "main", "test-model", SessionOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer writer.flushAndClose()
+		writer.WriteSessionStart(start)
+		want := []time.Time{start}
+		for _, write := range []func(){
+			func() { writer.WriteLLMRequest("file.go", MainTask, 1, nil) },
+			func() {
+				writer.WriteLLMResponse("file.go", MainTask, "done", "", nil, "test-model", TokenUsage{}, time.Millisecond, nil)
+			},
+			func() { writer.WriteLLMError("file.go", MainTask, 2, "failed", time.Millisecond) },
+			func() {
+				writer.WriteToolCall("file.go", MainTask, "file_read", "{}", "content", true, time.Millisecond)
+			},
+			func() { writer.WriteReviewItemDone("file.go", "file.go", "file.go", "fingerprint", nil) },
+			func() { writer.WriteResumeLineage(&ResumeLineage{Type: "resume_lineage"}) },
+		} {
+			time.Sleep(time.Millisecond)
+			write()
+			want = append(want, time.Now())
+		}
+		if err := writer.WriteSessionEnd(time.Since(start), []string{"file.go"}, 1, nil, nil); err != nil {
+			t.Fatal(err)
+		}
+		want = append(want, time.Now())
+		records := readJSONLRecords(t, sessionJSONLPath(t, repoDir, "precise-events"))
+		if len(records) != len(want) {
+			t.Fatalf("got %d records, want %d", len(records), len(want))
+		}
+		for i, record := range records {
+			stamp, _ := record["timestamp"].(string)
+			got, err := time.Parse(time.RFC3339, stamp)
+			if err != nil || !got.Equal(want[i]) {
+				t.Errorf("%s timestamp = %q (%v), want %s", record["type"], stamp, err, want[i].Format(time.RFC3339Nano))
+			}
+		}
+
+		raw, err := NewRawFileWriter(repoDir, "precise-events")
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw.Write(llm.RawRecord{RequestID: "default-timestamp"})
+		const supplied = "2001-01-01T00:00:00.123456789Z"
+		raw.Write(llm.RawRecord{RequestID: "supplied-timestamp", Timestamp: supplied})
+		if err := raw.Close(); err != nil {
+			t.Fatal(err)
+		}
+		rawRecords := readJSONLRecords(t, rawPath(home, repoDir, "precise-events"))
+		if len(rawRecords) != 2 {
+			t.Fatalf("got %d raw records, want 2", len(rawRecords))
+		}
+		if got := rawRecords[0]["timestamp"]; got != time.Now().UTC().Format(time.RFC3339Nano) {
+			t.Errorf("raw default timestamp = %v, want current subsecond time", got)
+		}
+		if got := rawRecords[1]["timestamp"]; got != supplied {
+			t.Errorf("raw supplied timestamp changed to %v", got)
+		}
+	})
+}
 
 func TestWriterLocksBeforePublishingSession(t *testing.T) {
 	setTestHome(t, t.TempDir())

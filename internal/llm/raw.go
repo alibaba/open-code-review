@@ -224,7 +224,7 @@ func newRawMiddleware(holder *RawHolder) retryObserver {
 
 		rec := RawRecord{
 			RequestID:      uuid.NewString(),
-			Timestamp:      startedAt.UTC().Format(time.RFC3339),
+			Timestamp:      startedAt.UTC().Format(time.RFC3339Nano),
 			FilePath:       meta.FilePath,
 			TaskType:       meta.TaskType,
 			RequestNo:      meta.RequestNo,

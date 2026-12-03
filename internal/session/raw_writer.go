@@ -79,7 +79,7 @@ func (w *RawFileWriter) Write(rec llm.RawRecord) {
 	defer w.mu.Unlock()
 	rec.SessionID = w.sessionID
 	if rec.Timestamp == "" {
-		rec.Timestamp = time.Now().UTC().Format(time.RFC3339)
+		rec.Timestamp = time.Now().UTC().Format(time.RFC3339Nano)
 	}
 	w.buf.Reset()
 	if err := w.encoder.Encode(rec); err != nil {
