@@ -7,13 +7,16 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"sync"
+	"time"
+
 	"github.com/alibaba/open-code-review/internal/diff"
 	"github.com/alibaba/open-code-review/internal/llm"
+	"github.com/alibaba/open-code-review/internal/llmloop"
 	"github.com/alibaba/open-code-review/internal/model"
 	"github.com/alibaba/open-code-review/internal/session"
 	"github.com/alibaba/open-code-review/internal/telemetry"
 	"github.com/alibaba/open-code-review/internal/tool"
-	"time"
 )
 
 // executeToolCall dispatches a single tool call from the LLM response and
@@ -56,23 +59,14 @@ func (r *Runner) executeToolCall(ctx context.Context, taskKey string, call llm.T
 		return r.toolFailureResult(taskKey, toolName, tool.NotAvailableMsg)
 	}
 
-	toolCallNumber := r.RecordToolCall(toolName)
-	callStarted := time.Now()
-
-	args, err := parseToolArgs(call.Function.Arguments)
-	if err != nil {
-		errMsg := fmt.Sprintf("Error parsing tool arguments for %s: %v", toolName, err)
-		telemetry.PrintToolCallStarted(toolName, nil)
-		telemetry.PrintToolCallError(toolName, fmt.Errorf("%s", errMsg))
-		r.RecordToolFailure(toolCallNumber, toolName, taskKey, errMsg,
-			rec, call.Function.Arguments, time.Since(callStarted))
-		return r.toolFailureResult(taskKey, toolName, errMsg)
+	prepared := r.prepareProviderCall(call, p)
+	if prepared.err != nil {
+		return r.finishProviderCall(taskKey, rec, &prepared)
 	}
 
-	startTime := time.Now()
-
 	if t == tool.CodeComment {
-		telemetry.PrintToolCallStarted(t.Name(), args)
+		startTime := time.Now()
+		args := prepared.args
 		_, toolSpan := telemetry.StartToolSpan(ctx, t.Name())
 
 		comments, repair, errMsg := tool.ParseCommentsWithPath(args, taskKey)
@@ -92,7 +86,7 @@ func (r *Runner) executeToolCall(ctx context.Context, taskKey string, call llm.T
 			telemetry.RecordToolResult(toolSpan, t.Name(), dur.Milliseconds(), toolErr)
 			toolSpan.End()
 			telemetry.RecordToolCall(ctx, t.Name(), dur, false)
-			r.RecordToolFailure(toolCallNumber, toolName, taskKey, errMsg,
+			r.RecordToolFailure(prepared.number, toolName, taskKey, errMsg,
 				rec, call.Function.Arguments, dur)
 			telemetry.PrintToolCallError(t.Name(), toolErr)
 			return r.toolFailureResult(taskKey, toolName, errMsg)
@@ -199,28 +193,112 @@ func (r *Runner) executeToolCall(ctx context.Context, taskKey string, call llm.T
 		return tool.Of(tool.CommentSucceed)
 	}
 
-	// Synchronous path for all other tools
-	telemetry.PrintToolCallStarted(toolName, args)
-	_, toolSpan := telemetry.StartToolSpan(ctx, toolName)
-	result, err := p.Execute(ctx, args)
-	dur := time.Since(startTime)
-	ok := err == nil
-	telemetry.RecordToolResult(toolSpan, toolName, dur.Milliseconds(), err)
-	toolSpan.End()
-	telemetry.RecordToolCall(ctx, toolName, dur, ok)
+	prepared.execute(ctx)
+	return r.finishProviderCall(taskKey, rec, &prepared)
+}
 
+type providerCall struct {
+	call     llm.ToolCall
+	provider tool.Provider
+	number   int64
+	args     map[string]any
+	result   string
+	err      error
+	duration time.Duration
+}
+
+func (r *Runner) prepareProviderCall(call llm.ToolCall, provider tool.Provider) providerCall {
+	name := call.Function.Name
+	prepared := providerCall{call: call, provider: provider, number: r.RecordToolCall(name)}
+	start := time.Now()
+	args, err := parseToolArgs(call.Function.Arguments)
+	prepared.args = args
+	telemetry.PrintToolCallStarted(name, args)
 	if err != nil {
-		r.RecordToolFailure(toolCallNumber, toolName, taskKey, err.Error(),
-			rec, call.Function.Arguments, dur)
-		telemetry.PrintToolCallError(toolName, err)
-		return r.toolFailureResult(taskKey, toolName, fmt.Sprintf("Error executing tool %s: %v", toolName, err))
+		prepared.err = fmt.Errorf("Error parsing tool arguments for %s: %w", name, err)
+		prepared.duration = time.Since(start)
 	}
-	telemetry.PrintToolCallFinished(toolName, dur)
+	return prepared
+}
+
+func (c *providerCall) execute(ctx context.Context) {
+	name := c.call.Function.Name
+	start := time.Now()
+	_, span := telemetry.StartToolSpan(ctx, name)
+	defer span.End()
+	c.result, c.err = c.provider.Execute(ctx, c.args)
+	c.duration = time.Since(start)
+	telemetry.RecordToolResult(span, name, c.duration.Milliseconds(), c.err)
+	telemetry.RecordToolCall(ctx, name, c.duration, c.err == nil)
+}
+
+func (r *Runner) finishProviderCall(taskKey string, rec *session.TaskRecord, c *providerCall) tool.TaskCheckpoint {
+	name := c.call.Function.Name
+	if c.err != nil {
+		r.RecordToolFailure(c.number, name, taskKey, c.err.Error(), rec, c.call.Function.Arguments, c.duration)
+		telemetry.PrintToolCallError(name, c.err)
+		message := c.err.Error()
+		if c.args != nil {
+			message = fmt.Sprintf("Error executing tool %s: %v", name, c.err)
+		}
+		return r.toolFailureResult(taskKey, name, message)
+	}
+	telemetry.PrintToolCallFinished(name, c.duration)
 	if rec != nil {
-		rec.AddToolResult(toolName, call.Function.Arguments, result)
+		rec.AddToolResult(name, c.call.Function.Arguments, c.result)
 	}
-	r.resetToolFailureStreak(taskKey, toolName)
-	return tool.Of(result)
+	r.resetToolFailureStreak(taskKey, name)
+	return tool.Of(c.result)
+}
+
+func (r *Runner) CanRunInParallel(name string) bool {
+	switch tool.OfName(name) {
+	case tool.FileRead, tool.FileFind, tool.CodeSearch, tool.FileReadDiff:
+		_, registered := r.deps.Tools.Get(name)
+		return registered
+	default:
+		return false
+	}
+}
+
+func (r *Runner) ExecuteParallel(ctx context.Context, taskKey string, calls []llm.ToolCall, rec *session.TaskRecord) ([]llmloop.ToolOutcome, error) {
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	prepared := make([]providerCall, len(calls))
+	var workers sync.WaitGroup
+	for i, call := range calls {
+		provider, _ := r.deps.Tools.Get(call.Function.Name)
+		prepared[i] = r.prepareProviderCall(call, provider)
+		c := &prepared[i]
+		if c.err != nil {
+			continue
+		}
+		if c.err = ctx.Err(); c.err != nil {
+			continue
+		}
+		workers.Go(func() {
+			start := time.Now()
+			defer func() {
+				if p := recover(); p != nil {
+					c.err = fmt.Errorf("panic executing tool %s: %v", c.call.Function.Name, p)
+					c.duration = time.Since(start)
+					cancel(c.err)
+				}
+			}()
+			if c.err = ctx.Err(); c.err == nil {
+				c.execute(ctx)
+			}
+		})
+	}
+	workers.Wait()
+
+	// Session records and consecutive failures follow the model's order even
+	// when a later read or an argument error finishes first.
+	outcomes := make([]llmloop.ToolOutcome, len(calls))
+	for i := range prepared {
+		outcomes[i].Content = r.finishProviderCall(taskKey, rec, &prepared[i]).Data
+	}
+	return outcomes, context.Cause(ctx)
 }
 
 // parseToolArgs unmarshals a tool call's raw JSON arguments, always

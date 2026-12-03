@@ -400,31 +400,26 @@ func (r *Runner) runMainTask(ctx context.Context, messages []llm.Message, taskKe
 		// without a reasoning channel leave it empty.
 		// Reasoning is turn-level, so all tool calls in this turn share it.
 		thinking := resp.ReasoningContent()
-		for _, call := range calls {
-			cp := r.executeTool(ctx, request.Tools, taskKey, call, rec, thinking)
-			if cp.Action == Fail {
-				return false, StopNone, fmt.Errorf("task failed: %s", cp.Content)
-			} else if cp.Action == Complete {
-				results = append(results, ToolCallResult{
-					ToolCallID: call.ID,
-					Name:       call.Function.Name,
-					Result:     cp.Content,
-				})
-				taskCompleted = true
-			} else if cp.Content != "" {
-				results = append(results, ToolCallResult{
-					ToolCallID: call.ID,
-					Name:       call.Function.Name,
-					Result:     cp.Content,
-				})
-				hasValidResult = true
-			} else {
-				results = append(results, ToolCallResult{
-					ToolCallID: call.ID,
-					Name:       call.Function.Name,
-					Result:     "Error: Tool execution returned no result.",
-				})
+		for pending := calls; len(pending) > 0; {
+			outcomes, err := r.executeNextTools(ctx, request.Tools, taskKey, pending, rec, thinking)
+			if err != nil {
+				return false, StopNone, err
 			}
+			for i, outcome := range outcomes {
+				switch {
+				case outcome.Action == Fail:
+					return false, StopNone, fmt.Errorf("task failed: %s", outcome.Content)
+				case outcome.Action == Complete:
+					taskCompleted = true
+				case outcome.Content != "":
+					hasValidResult = true
+				default:
+					outcome.Content = "Error: Tool execution returned no result."
+				}
+				call := pending[i]
+				results = append(results, ToolCallResult{ToolCallID: call.ID, Name: call.Function.Name, Result: outcome.Content})
+			}
+			pending = pending[len(outcomes):]
 		}
 
 		if taskCompleted {
@@ -474,15 +469,45 @@ func (r *Runner) runMainTask(ctx context.Context, messages []llm.Message, taskKe
 	return false, stop, nil
 }
 
-// Check the current request before dispatch so restricted rounds cannot invoke
-// providers or completion actions that were only available in earlier rounds.
-func (r *Runner) executeTool(ctx context.Context, definitions []llm.ToolDef, taskKey string, call llm.ToolCall, rec *session.TaskRecord, thinking string) ToolOutcome {
-	for _, definition := range definitions {
-		if definition.Type == "function" && definition.Function.Name == call.Function.Name {
-			return r.task.ExecuteTool(ctx, taskKey, call, rec, thinking)
+func (r *Runner) executeNextTools(ctx context.Context, definitions []llm.ToolDef, taskKey string, calls []llm.ToolCall, rec *session.TaskRecord, thinking string) ([]ToolOutcome, error) {
+	first := calls[0]
+	if !toolAvailable(definitions, first.Function.Name) {
+		return []ToolOutcome{{Content: tool.NotAvailableMsg}}, nil
+	}
+	if executor := r.task.ParallelTools; executor != nil {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		count := 0
+		for _, call := range calls {
+			name := call.Function.Name
+			if !executor.CanRunInParallel(name) || !toolAvailable(definitions, name) {
+				break
+			}
+			count++
+		}
+		if count > 1 {
+			return executor.ExecuteParallel(ctx, taskKey, calls[:count], rec)
 		}
 	}
+	return []ToolOutcome{r.task.ExecuteTool(ctx, taskKey, first, rec, thinking)}, nil
+}
+
+func (r *Runner) executeTool(ctx context.Context, definitions []llm.ToolDef, taskKey string, call llm.ToolCall, rec *session.TaskRecord, thinking string) ToolOutcome {
+	if toolAvailable(definitions, call.Function.Name) {
+		return r.task.ExecuteTool(ctx, taskKey, call, rec, thinking)
+	}
 	return ToolOutcome{Content: tool.NotAvailableMsg}
+}
+
+// Restricted rounds may expose fewer tools than the registry contains.
+func toolAvailable(definitions []llm.ToolDef, name string) bool {
+	for _, definition := range definitions {
+		if definition.Type == "function" && definition.Function.Name == name {
+			return true
+		}
+	}
+	return false
 }
 
 // tokenBudgetExceeded reports whether the run's aggregate token usage is past

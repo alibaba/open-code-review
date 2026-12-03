@@ -25,6 +25,13 @@ type ToolOutcome struct {
 
 type ToolExecutor func(context.Context, string, llm.ToolCall, *session.TaskRecord, string) ToolOutcome
 
+// ParallelToolExecutor handles consecutive eligible calls and returns one
+// outcome per call in request order. A batch error ends the current task.
+type ParallelToolExecutor interface {
+	CanRunInParallel(name string) bool
+	ExecuteParallel(context.Context, string, []llm.ToolCall, *session.TaskRecord) ([]ToolOutcome, error)
+}
+
 type ToolCallResult struct {
 	ToolCallID string
 	Name       string
@@ -50,6 +57,7 @@ type GracePolicy struct {
 type Task struct {
 	ToolDefs             []llm.ToolDef
 	ExecuteTool          ToolExecutor
+	ParallelTools        ParallelToolExecutor
 	MaxRounds            int
 	MaxContextTokens     int
 	MaxCompletionTokens  int

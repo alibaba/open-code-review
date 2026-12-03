@@ -18,7 +18,7 @@ import (
 	"github.com/alibaba/open-code-review/internal/tool"
 )
 
-func TestExecuteScanRejectsFileReadDiff(t *testing.T) {
+func TestExecuteScanReadsAndRejectsFileReadDiff(t *testing.T) {
 	freshOCRHome(t)
 	var requests atomic.Int64
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -37,19 +37,26 @@ func TestExecuteScanRejectsFileReadDiff(t *testing.T) {
 		response := `{"choices":[{"message":{"role":"assistant","tool_calls":[{"id":"done","type":"function","function":{"name":"task_done","arguments":"{}"}}]},"finish_reason":"tool_calls"}]}`
 		switch requests.Add(1) {
 		case 1:
-			response = `{"choices":[{"message":{"role":"assistant","tool_calls":[{"id":"unexpected-diff","type":"function","function":{"name":"file_read_diff","arguments":"{\"path_array\":[\"main.go\"]}"}}]},"finish_reason":"tool_calls"}]}`
+			response = `{"choices":[{"message":{"role":"assistant","tool_calls":[
+				{"id":"read","type":"function","function":{"name":"file_read","arguments":"{\"file_path\":\"main.go\"}"}},
+				{"id":"find","type":"function","function":{"name":"file_find","arguments":"{\"query_name\":\"main.go\"}"}},
+				{"id":"search","type":"function","function":{"name":"code_search","arguments":"{\"search_text\":\"package main\"}"}},
+				{"id":"unexpected-diff","type":"function","function":{"name":"file_read_diff","arguments":"{\"path_array\":[\"main.go\"]}"}}
+			]},"finish_reason":"tool_calls"}]}`
 		case 2:
-			rejected := false
+			var ids []string
+			wantContent := map[string]string{"read": "package main", "find": "main.go", "search": "package main", "unexpected-diff": tool.NotAvailableMsg}
 			for _, msg := range req.Messages {
-				if msg.Role == "tool" && msg.ToolCallID == "unexpected-diff" {
-					rejected = true
-					if msg.Content != tool.NotAvailableMsg {
-						t.Errorf("unexpected diff result: %v", msg.Content)
-					}
+				if msg.Role != "tool" {
+					continue
+				}
+				ids = append(ids, msg.ToolCallID)
+				if !strings.Contains(msg.ExtractText(), wantContent[msg.ToolCallID]) {
+					t.Errorf("unexpected result for %s: %v", msg.ToolCallID, msg.Content)
 				}
 			}
-			if !rejected {
-				t.Error("scan did not return a result for the unexpected diff call")
+			if !reflect.DeepEqual(ids, []string{"read", "find", "search", "unexpected-diff"}) {
+				t.Errorf("scan tool response IDs = %v", ids)
 			}
 		default:
 			t.Error("unexpected extra LLM request")
