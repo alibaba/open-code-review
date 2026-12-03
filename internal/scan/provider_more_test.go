@@ -75,7 +75,7 @@ func TestProvider_Enumerate_SniffError(t *testing.T) {
 	writeFile(t, repo, "ok.go", []byte("package ok\n"))
 	writeFile(t, repo, "locked.go", []byte("package locked\n"))
 	gitCommit(t, repo, "init")
-	// Make locked.go unreadable so isBinaryFile's os.Open fails.
+	// Make locked.go unreadable so readScanFile's os.Open fails.
 	if err := os.Chmod(filepath.Join(repo, "locked.go"), 0o000); err != nil {
 		t.Fatalf("chmod: %v", err)
 	}
@@ -94,8 +94,8 @@ func TestProvider_Enumerate_SniffError(t *testing.T) {
 	}
 }
 
-// TestIsBinaryFile covers detection plus the open-error branch.
-func TestIsBinaryFile(t *testing.T) {
+// TestReadScanFile covers detection plus the open-error branch.
+func TestReadScanFile(t *testing.T) {
 	dir := t.TempDir()
 	text := filepath.Join(dir, "text.txt")
 	if err := os.WriteFile(text, []byte("hello world\n"), 0o644); err != nil {
@@ -111,25 +111,25 @@ func TestIsBinaryFile(t *testing.T) {
 	}
 
 	t.Run("text is not binary", func(t *testing.T) {
-		b, err := isBinaryFile(text)
-		if err != nil || b {
-			t.Errorf("isBinaryFile(text) = %v, %v; want false, nil", b, err)
+		content, b, err := readScanFile(text, 12, make([]byte, binarySniffWindow))
+		if err != nil || b || string(content) != "hello world\n" {
+			t.Errorf("readScanFile(text) = %q, %v, %v; want text, false, nil", content, b, err)
 		}
 	})
 	t.Run("NUL byte is binary", func(t *testing.T) {
-		b, err := isBinaryFile(bin)
-		if err != nil || !b {
-			t.Errorf("isBinaryFile(bin) = %v, %v; want true, nil", b, err)
+		content, b, err := readScanFile(bin, 3, make([]byte, binarySniffWindow))
+		if err != nil || !b || len(content) != 0 {
+			t.Errorf("readScanFile(bin) = %q, %v, %v; want no content, true, nil", content, b, err)
 		}
 	})
 	t.Run("empty is not binary", func(t *testing.T) {
-		b, err := isBinaryFile(empty)
-		if err != nil || b {
-			t.Errorf("isBinaryFile(empty) = %v, %v; want false, nil", b, err)
+		content, b, err := readScanFile(empty, 0, make([]byte, binarySniffWindow))
+		if err != nil || b || len(content) != 0 {
+			t.Errorf("readScanFile(empty) = %q, %v, %v; want empty, false, nil", content, b, err)
 		}
 	})
 	t.Run("missing file errors", func(t *testing.T) {
-		if _, err := isBinaryFile(filepath.Join(dir, "nope")); err == nil {
+		if _, _, err := readScanFile(filepath.Join(dir, "nope"), 0, make([]byte, binarySniffWindow)); err == nil {
 			t.Error("expected error for missing file")
 		}
 	})
