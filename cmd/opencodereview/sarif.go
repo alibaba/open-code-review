@@ -10,6 +10,7 @@ import (
 	"io"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/alibaba/open-code-review/internal/agent"
 	"github.com/alibaba/open-code-review/internal/model"
@@ -39,6 +40,7 @@ type sarifReport struct {
 
 type sarifRun struct {
 	Tool        sarifTool         `json:"tool"`
+	ColumnKind  string            `json:"columnKind"`
 	Results     []sarifResult     `json:"results"`
 	Invocations []sarifInvocation `json:"invocations,omitempty"`
 }
@@ -85,6 +87,7 @@ type sarifArtifactLocation struct {
 type sarifRegion struct {
 	StartLine int `json:"startLine"`
 	EndLine   int `json:"endLine"`
+	EndColumn int `json:"endColumn,omitempty"`
 }
 
 type sarifFix struct {
@@ -128,7 +131,7 @@ type sarifNotification struct {
 // warnings as tool execution notifications. When comments is empty or nil,
 // results is an empty array (not null), so the document remains structurally
 // valid for SARIF consumers.
-func outputSARIF(comments []model.LlmComment, version string, warnings []agent.AgentWarning, manifest *session.RunManifest, out io.Writer) error {
+func outputSARIF(comments []model.LlmComment, diffs []model.Diff, version string, warnings []agent.AgentWarning, manifest *session.RunManifest, out io.Writer) error {
 	report := sarifReport{
 		Schema:  sarifSchema,
 		Version: sarifVersion,
@@ -141,7 +144,8 @@ func outputSARIF(comments []model.LlmComment, version string, warnings []agent.A
 					Rules:          sarifRules(),
 				},
 			},
-			Results:     sarifResults(comments),
+			ColumnKind:  "unicodeCodePoints",
+			Results:     sarifResults(comments, diffs),
 			Invocations: []sarifInvocation{sarifInvocationFromRun(warnings, manifest, len(comments))},
 		}},
 	}
@@ -192,12 +196,18 @@ func sarifSeverityLevel(severity string) string {
 // SQL injection patterns in the same file), an occurrence index is appended to
 // each duplicate so GitHub Code Scanning tracks them as separate alerts rather
 // than folding them into one.
-func sarifResults(comments []model.LlmComment) []sarifResult {
+func sarifResults(comments []model.LlmComment, diffs []model.Diff) []sarifResult {
 	results := make([]sarifResult, 0, len(comments))
+	contents := make(map[string]string, len(diffs))
+	for _, d := range diffs {
+		if d.NewPath != "" && d.NewPath != "/dev/null" && !d.IsDeleted && !d.IsBinary {
+			contents[d.NewPath] = d.NewFileContent
+		}
+	}
 	// Track occurrence counts per base fingerprint to disambiguate duplicates.
 	seen := make(map[string]int, len(comments))
 	for _, c := range comments {
-		r := sarifResultFromComment(c)
+		r := sarifResultFromComment(c, contents[c.Path])
 		// Disambiguate duplicate fingerprints by appending an occurrence index.
 		baseFP := r.PartialFingerprints[sarifFingerprintKey]
 		count := seen[baseFP]
@@ -225,7 +235,7 @@ func sarifResults(comments []model.LlmComment) []sarifResult {
 // the SARIF schema and cannot be omitted. When the region is invalid (zero
 // or inverted), the suggestion is still conveyed in message.text but no
 // machine-readable fix is emitted.
-func sarifResultFromComment(c model.LlmComment) sarifResult {
+func sarifResultFromComment(c model.LlmComment, source string) sarifResult {
 	category := c.Category
 	if category == "" {
 		category = "other"
@@ -260,10 +270,7 @@ func sarifResultFromComment(c model.LlmComment) sarifResult {
 	// required by the SARIF schema — omitting it invalidates the entire document.
 	if c.SuggestionCode != "" && c.ExistingCode != "" && c.Path != "" && hasRegion {
 		rep := sarifReplacement{
-			DeletedRegion: sarifRegion{
-				StartLine: c.StartLine,
-				EndLine:   c.EndLine,
-			},
+			DeletedRegion:   sarifDeletionRegion(c, source),
 			InsertedContent: &sarifInsertedContent{Text: c.SuggestionCode},
 		}
 		result.Fixes = []sarifFix{{
@@ -275,6 +282,40 @@ func sarifResultFromComment(c model.LlmComment) sarifResult {
 	}
 
 	return result
+}
+
+func sarifDeletionRegion(c model.LlmComment, source string) sarifRegion {
+	region := sarifRegion{StartLine: c.StartLine, EndLine: c.EndLine}
+	// SARIF coordinates exclude an artifact's BOM, so keep the legacy range
+	// for first-line anchors rather than counting the BOM as source text.
+	if c.StartLine == 1 && strings.HasPrefix(source, "\ufeff") {
+		return region
+	}
+	if !strings.HasSuffix(c.ExistingCode, "\n") || strings.Count(c.ExistingCode, "\n") != c.EndLine-c.StartLine+1 {
+		return region
+	}
+	for line := 1; line < c.StartLine; line++ {
+		_, rest, found := strings.Cut(source, "\n")
+		if !found {
+			return region
+		}
+		source = rest
+	}
+	// Location resolution ignores whitespace, so the quoted terminator must
+	// match the reviewed snapshot before extending the replacement's range.
+	if !strings.HasPrefix(source, c.ExistingCode) {
+		return region
+	}
+	if len(source) == len(c.ExistingCode) {
+		// At EOF, SARIF 3.30.2 counts the last line's trailing newline in the
+		// end column instead of referring to a line beyond the artifact.
+		lastLine := c.ExistingCode[strings.LastIndex(c.ExistingCode[:len(c.ExistingCode)-1], "\n")+1:]
+		region.EndColumn = utf8.RuneCountInString(lastLine) + 1
+	} else {
+		region.EndLine++
+		region.EndColumn = 1
+	}
+	return region
 }
 
 // sarifFingerprints builds a stable partialFingerprints entry for a finding.
