@@ -5,7 +5,6 @@ package main
 
 import (
 	"fmt"
-	"os"
 	"strings"
 
 	"github.com/alibaba/open-code-review/internal/config/template"
@@ -54,7 +53,7 @@ const taskTimeoutHelp = "concurrent task budget in minutes, including LLM reques
 func addConcurrencyFlags(cmd *cobra.Command, concurrency, timeout, maxTools, maxGitProcs, maxTokens, maxTokensBudget *int) {
 	cmd.Flags().IntVar(concurrency, "concurrency", 8, "max concurrent subtasks")
 	cmd.Flags().IntVar(timeout, "timeout", 15, taskTimeoutHelp)
-	cmd.Flags().IntVar(maxTools, "max-tools", 0, "max tool call rounds per subtask (0 = template default; min 50)")
+	cmd.Flags().IntVar(maxTools, "max-tools", 0, "max tool call rounds per subtask (0 = template default)")
 	cmd.Flags().IntVar(maxGitProcs, "max-git-procs", 16, "max concurrent git subprocesses")
 	cmd.Flags().IntVar(maxTokens, "max-tokens", 0, "per-group prompt token ceiling (0 = configured or template default)")
 	cmd.Flags().IntVar(maxTokensBudget, "max-tokens-budget", 0, "cap total token usage (input+output) for this review; checked before every LLM round, so a group already over budget gets one final round to submit findings and is reported as failed(budget), and no further groups are dispatched. The CLI emits available results. Budget-only partial reviews with usable coverage exit 0. Operational failures (such as timeouts or provider errors) and fully failed reviews (even for budget alone) exit non-zero (0 = unlimited)")
@@ -145,13 +144,8 @@ func validateReviewOptions(opts *reviewOptions) error {
 	if err := validateAnalysisOptions(*opts); err != nil {
 		return err
 	}
-	const minMaxTools = 50
 	if opts.maxTools < 0 {
 		return fmt.Errorf("--max-tools must be a non-negative integer (0 means use template default)")
-	}
-	if opts.maxTools > 0 && opts.maxTools < minMaxTools {
-		fmt.Fprintf(os.Stderr, "[ocr] --max-tools %d is below minimum %d, using %d\n", opts.maxTools, minMaxTools, minMaxTools)
-		opts.maxTools = minMaxTools
 	}
 	if opts.maxGitProcs < 0 {
 		return fmt.Errorf("--max-git-procs must be a non-negative integer (0 means use default 16)")

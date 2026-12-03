@@ -161,7 +161,7 @@ Model `task_done` çağırmadan 100 (`MAX_TOOL_REQUEST_TIMES`) araç kullanım t
 
 - Model “bitince `task_done` çağır” yönergesini iyi izlemiyordur; daha güçlü model kullanın (ör. Claude Opus).
 - Araç sürekli hata verir, model yeniden dener. Oturum JSONL kaydında tekrarlanan aynı araç sonucunu kontrol edin.
-- Grup gerçekten büyük veya yoğun bağlamlıdır; 100 tur yetmez. `--max-tools <n>` ile artırın (ör. `150`). Çözümlenen pozitif değer sınırı tam belirler; 1–49 değerleri `50`'ye yükseltilir, `0` şablon varsayılanı `100`'ü korur.
+- Grup gerçekten büyük veya yoğun bağlamlıdır; 100 tur yetmez. `--max-tools <n>` ile artırın (ör. `150`). Pozitif değer sınırı doğrudan belirler. `0`, şablon varsayılanı olan `100`'ü kullanır.
 - Model yerel araç çağırmayı desteklemiyordur; [“No tool calls parsed”](#no-tool-calls-parsed-local-models-ollama) bölümüne bakın.
 
 ### Bazı alt ajanlar başarısız; çıkış kodu neden sıfır değil? {#some-sub-agents-fail-why-is-the-exit-code-non-zero}

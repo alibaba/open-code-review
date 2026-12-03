@@ -122,7 +122,7 @@ unstaged + untracked 变更。
 | `--concurrency <n>` | — | `8` | 并行评审的最大子任务数。 |
 | `--timeout <minutes>` | — | `15` | 每个子任务的时间预算，包括 LLM 调用、工具执行和重试等待。`0` 关闭任务期限，但不关闭请求超时。单次请求超时独立设置：`OCR_LLM_TIMEOUT` 或 provider 的 `timeout_sec`，单位秒（默认 `300`）。按 effort 评审轮数线性缩放（如 low/medium/high 分别为 15/30/45 分钟）。 |
 | `--rule <path>` | — | — | 自定义 JSON 评审规则文件路径。覆盖项目级与全局 `rule.json`。 |
-| `--max-tools <n>` | — | 模板默认 | 每个子任务的最大工具调用轮数。`0` 用模板默认（`100`）；1–49 会被上调到 `50`；解析后的正值会精确设置上限。 |
+| `--max-tools <n>` | — | 模板默认 | 每个子任务的最大工具调用轮数。正整数直接设置上限。`0` 使用模板默认值（`100`）。 |
 | `--max-tokens <n>` | — | 配置或模板默认 | Review 和 Analysis 每个子任务的提示词（输入）token 上限；模板默认值为 `200000`。仅在本次运行中覆盖已保存的 `max_tokens` 设置。不改变输出上限，见 `MAX_COMPLETION_TOKENS`。 |
 | `--analysis` | — | 关闭 | 在评审单个提交或提交区间（`--commit` 或 `--from`）时，并行分析行为变化及其影响。仅支持 `text` 和 `json` 输出；评审工作区未提交的变更时请勿使用，也不能与 `--preview` 或 `--resume` 同用。Analysis 最多调查 300 轮，不受 `--max-tools` 限制；预算耗尽时最多再用一轮提交报告，不再调查。Analysis 失败或跳过不改变 Review 的退出状态。 |
 | `--analysis-max-tokens-budget <n>` | — | `0`（无限制） | 为 Analysis 单独设置输入和输出 token 总量的软上限。除 Review 的模型请求外，Analysis 可同时发起一个额外请求。JSON 输出中的 `analysis_meta.usage` 和 `analysis_meta.execution_status` 分别记录用量和执行状态。 |

@@ -82,13 +82,25 @@ func TestParseReviewFlags_NegativeMaxTools(t *testing.T) {
 	}
 }
 
-func TestParseReviewFlags_MaxToolsBelowMin(t *testing.T) {
-	opts, err := parseReviewFlags([]string{"--max-tools", "30"})
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if opts.maxTools != 50 {
-		t.Errorf("maxTools = %d, want 50 (clamped to min)", opts.maxTools)
+func TestParseReviewFlags_MaxToolsPreservesSmallLimits(t *testing.T) {
+	for _, tc := range []struct {
+		arg  string
+		want int
+	}{
+		{"1", 1},
+		{"4", 4},
+		{"49", 49},
+		{"50", 50},
+	} {
+		t.Run(tc.arg, func(t *testing.T) {
+			opts, err := parseReviewFlags([]string{"--max-tools", tc.arg})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := resolveReviewMaxTools(100, opts.maxTools); got != tc.want {
+				t.Errorf("effective max-tools = %d, want %d", got, tc.want)
+			}
+		})
 	}
 }
 

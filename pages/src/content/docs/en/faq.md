@@ -226,8 +226,8 @@ is usually one of:
   session JSONL — if the same tool result repeats, that's why.
 - The group is genuinely large or context-heavy and 100 rounds isn't
   enough. Raise the cap with `--max-tools <n>` (e.g., `--max-tools
-  150`). A resolved positive value sets the limit exactly; values 1–49
-  are clamped up to `50`, and `0` keeps the template default of `100`.
+  150`). A positive value sets the limit exactly. `0` uses the template
+  default of `100`.
 - The model does not support native tool calling at all (common with
   local models) — see
   ["No tool calls parsed" (local models / Ollama)](#no-tool-calls-parsed-local-models-ollama).
