@@ -233,9 +233,24 @@ func checkResponseStatus(resp *responses.Response) error {
 		return &responseStatusError{message: fmt.Sprintf("openai-responses request did not complete: status=%s", resp.Status)}
 	case responses.ResponseStatusQueued, responses.ResponseStatusInProgress:
 		return &responseStatusError{message: fmt.Sprintf("openai-responses returned non-terminal status=%s (background/async mode is not supported)", resp.Status)}
-	default:
-		return nil
 	}
+	// A completed response can still refuse the task. OutputText omits refusal
+	// blocks, so accepting one here would turn it into empty-response retries.
+	for _, item := range resp.Output {
+		if item.Type != "message" {
+			continue
+		}
+		for _, content := range item.Content {
+			if content.Type == "refusal" {
+				message := "openai-responses model refused the request"
+				if reason := limitErrorBodyForLog([]byte(content.Refusal)); reason != "" {
+					message += ": " + reason
+				}
+				return &responseStatusError{message: message}
+			}
+		}
+	}
+	return nil
 }
 
 type responseStreamEventError struct {
