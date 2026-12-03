@@ -217,11 +217,42 @@ type ProjectRule struct {
 	Exclude []string           `json:"exclude,omitempty"`
 }
 
+func (r *ProjectRule) validatePatterns() error {
+	filter := FileFilter{Include: r.Include, Exclude: r.Exclude}
+	if err := filter.Validate(); err != nil {
+		return err
+	}
+	for i, entry := range r.Rules {
+		if !doublestar.ValidatePattern(entry.Path) {
+			return fmt.Errorf("rules[%d].path: invalid glob pattern %q", i, entry.Path)
+		}
+	}
+	return nil
+}
+
 // FileFilter holds the merged user-configured include/exclude glob patterns
 // collected from all rule.json layers (custom, project, global).
 type FileFilter struct {
 	Include []string
 	Exclude []string
+}
+
+// Validate reports malformed patterns before they can silently change file selection.
+func (f *FileFilter) Validate() error {
+	for _, group := range []struct {
+		name     string
+		patterns []string
+	}{
+		{"include", f.Include},
+		{"exclude", f.Exclude},
+	} {
+		for i, pattern := range group.patterns {
+			if !doublestar.ValidatePattern(pattern) {
+				return fmt.Errorf("%s[%d]: invalid glob pattern %q", group.name, i, pattern)
+			}
+		}
+	}
+	return nil
 }
 
 // HasInclude reports whether any include patterns are configured.
@@ -386,6 +417,9 @@ func loadGlobalRule() (*ProjectRule, error) {
 	if err := json.Unmarshal(data, &pr); err != nil {
 		return nil, fmt.Errorf("unmarshal global rule: %w", err)
 	}
+	if err := pr.validatePatterns(); err != nil {
+		return nil, fmt.Errorf("validate global rule %s: %w", path, err)
+	}
 	resolveRuleEntries(pr.Rules, filepath.Dir(path), "")
 	return &pr, nil
 }
@@ -398,6 +432,9 @@ func loadRuleFile(path string) (*ProjectRule, error) {
 	var pr ProjectRule
 	if err := json.Unmarshal(data, &pr); err != nil {
 		return nil, fmt.Errorf("unmarshal rule file %s: %w", path, err)
+	}
+	if err := pr.validatePatterns(); err != nil {
+		return nil, fmt.Errorf("validate rule file %s: %w", path, err)
 	}
 	resolveRuleEntries(pr.Rules, filepath.Dir(path), "")
 	return &pr, nil
@@ -437,6 +474,9 @@ func loadProjectRule(repoDir string) (*ProjectRule, error) {
 	var pr ProjectRule
 	if err := json.Unmarshal(data, &pr); err != nil {
 		return nil, fmt.Errorf("unmarshal project rule: %w", err)
+	}
+	if err := pr.validatePatterns(); err != nil {
+		return nil, fmt.Errorf("validate project rule %s: %w", path, err)
 	}
 	resolveRuleEntries(pr.Rules, repoDir, confineRoot)
 	return &pr, nil

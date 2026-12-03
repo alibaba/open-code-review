@@ -108,7 +108,9 @@ func loadDelegateContext(opts delegateOptions) (*delegateContext, error) {
 	if err != nil {
 		return nil, err
 	}
-	applyCLIExcludes(cc, splitPaths(opts.excludes))
+	if err := applyCLIExcludes(cc, splitPaths(opts.excludes)); err != nil {
+		return nil, err
+	}
 
 	// Security: reject ref-option injection.
 	reviewOpts := reviewOptions{from: opts.from, to: opts.to, commit: opts.commit}
