@@ -393,12 +393,20 @@ envelope instead so callers can distinguish "no changes" from "no findings":
 }
 ```
 
+An empty diff (or a scan that discovers no files) exits successfully. If a
+non-empty diff or scan discovers input but filters out every file, the JSON
+envelope remains `skipped` and the command exits with code `1`. If at least one
+file is selected, unsupported or excluded files do not by themselves change
+the exit status; exit `0` does not mean every input file was reviewed. A path
+omitted by Git during enumeration, such as an explicitly named ignored file,
+still behaves like an empty scan.
+
 ### Exit codes
 
 | Code | Meaning |
 |---|---|
 | `0` | Review completed or was skipped (possibly with zero comments or non-fatal warnings). A partial review caused only by configured budget limits also exits `0`. |
-| `1` | Fatal error, or an operational per-group failure such as a timeout, provider error, or bad configuration. The CLI emits available results before returning the error. |
+| `1` | Fatal error, an operational per-group failure such as a timeout or provider error, bad configuration, or a non-empty input where every discovered file was filtered out. The CLI emits available results before returning the error. |
 
 Warnings are printed inline; in JSON mode they're added to the `warnings`
 array. Inspect `manifest.coverage.failed` for the affected files and their
@@ -416,6 +424,11 @@ ocr s      [flags]   (alias)
 ```
 
 With no `--path`, the whole repository is scanned.
+
+An empty scan exits successfully. If scan enumeration finds files but
+`--exclude` and review rules filter out every one, JSON mode returns a
+`skipped` envelope and `ocr scan` exits with code `1`. If at least one file is
+selected, excluded files do not by themselves change the exit status.
 
 ### Flags
 
