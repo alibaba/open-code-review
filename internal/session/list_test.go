@@ -38,6 +38,70 @@ func TestListSessions_MissingDirReturnsEmptySlice(t *testing.T) {
 	}
 }
 
+func TestListSessions_OrdersStartsWithinOneSecond(t *testing.T) {
+	t.Setenv("OCR_HOME", t.TempDir())
+	repoDir := t.TempDir()
+	second := time.Date(2026, 12, 3, 10, 0, 0, 0, time.UTC)
+	starts := []struct {
+		id string
+		at time.Time
+	}{
+		{"a-older", second.Add(100 * time.Millisecond)},
+		{"z-newer", second.Add(900 * time.Millisecond)},
+		{"whole-second", second.Add(-time.Second)},
+	}
+	for _, start := range starts {
+		writer, err := newJSONLWriter(start.id, repoDir, "main", "test-model", SessionOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		writer.WriteSessionStart(start.at)
+		if err := writer.WriteSessionEnd(time.Millisecond, nil, 0, nil, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := ListSessions(repoDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != len(starts) {
+		t.Fatalf("got %d sessions, want %d", len(got), len(starts))
+	}
+	for i, index := range []int{1, 0, 2} {
+		want := starts[index]
+		if got[i].SessionID != want.id || !got[i].StartTime.Equal(want.at) {
+			t.Errorf("session %d = %s at %s, want %s at %s", i,
+				got[i].SessionID, got[i].StartTime.Format(time.RFC3339Nano), want.id, want.at.Format(time.RFC3339Nano))
+		}
+	}
+}
+
+func TestLoadSummary_PreservesSessionEndPrecision(t *testing.T) {
+	t.Setenv("OCR_HOME", t.TempDir())
+	repoDir := t.TempDir()
+	writer, err := newJSONLWriter("precise-end", repoDir, "main", "test-model", SessionOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	writer.WriteSessionStart(start)
+	if err := writer.WriteSessionEnd(0, nil, 0, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	finished := time.Now()
+	summary, err := LoadSummary(repoDir, "precise-end")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if summary.EndTime.Before(start) || summary.EndTime.After(finished) {
+		t.Errorf("end time %s is outside the write interval [%s, %s]",
+			summary.EndTime.Format(time.RFC3339Nano), start.Format(time.RFC3339Nano), finished.Format(time.RFC3339Nano))
+	}
+	if summary.Duration < 0 {
+		t.Errorf("fallback duration = %s, want a non-negative duration", summary.Duration)
+	}
+}
+
 func TestListSessions_SortsAndAggregates(t *testing.T) {
 	tmpHome := t.TempDir()
 	setTestHome(t, tmpHome)
