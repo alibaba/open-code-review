@@ -292,7 +292,7 @@ Match lines: 1
 22|      var req = new ToolRequest();
 ```
 
-Eşleşme yoksa aynen `No matches found` döndürülür.
+Arama yapılıp eşleşme bulunamadığında `No matches found` satırından sonra arama modu belirtilir. Düz metin aramasında, düzenli ifadelerin nasıl etkinleştirileceği de açıklanır. Arama yapılmadıysa (örneğin boş bir ağaçta) mod gösterilmez.
 
 ### Pathspec örnekleri {#pathspec-cookbook}
 

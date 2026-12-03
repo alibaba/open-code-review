@@ -358,7 +358,7 @@ Match lines: 1
 22|      var req = new ToolRequest();
 ```
 
-无匹配时，工具返回字面字符串 `No matches found`。
+搜索未命中时，工具返回 `No matches found`，并在下一行说明本次使用的搜索模式。若使用的是字面量模式，还会提示如何启用正则搜索。若未执行搜索（例如目标是空树），则不显示搜索模式。
 
 ### pathspec 速查
 
