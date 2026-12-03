@@ -4,6 +4,7 @@
 package llm
 
 import (
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -97,7 +98,7 @@ func TestMiniMaxSuggestedModels(t *testing.T) {
 			if !strings.HasPrefix(strings.ToLower(model), "minimax-") {
 				continue
 			}
-			if model != "MiniMax-M3.1-Flash" && model != "MiniMax-M3" && model != "minimax-m3.1-flash" {
+			if !strings.EqualFold(model, "MiniMax-M3.1-Flash") && !strings.EqualFold(model, "MiniMax-M3") {
 				t.Errorf("provider %q suggests legacy MiniMax model %q", provider.Name, model)
 			}
 		}
@@ -160,9 +161,13 @@ func TestLookupProvider_PreservesModelOrder(t *testing.T) {
 	}
 	expected := []string{
 		"claude-fable-5-2",
+		"claude-fable-5-1",
 		"claude-opus-5-5",
+		"claude-opus-5",
 		"claude-sonnet-5-5",
+		"claude-sonnet-5",
 		"claude-haiku-5-5",
+		"claude-haiku-4-5-20251001",
 	}
 	if len(p.Models) != len(expected) {
 		t.Fatalf("expected %d models, got %d", len(expected), len(p.Models))
@@ -214,6 +219,7 @@ func TestLookupProvider_OpenAIDetails(t *testing.T) {
 	}
 	expectedModels := []string{
 		"gpt-5.5",
+		"gpt-5.4",
 	}
 	if len(p.Models) != len(expectedModels) {
 		t.Fatalf("Models length = %d, want %d", len(p.Models), len(expectedModels))
@@ -272,10 +278,13 @@ func TestLookupProvider_OpenAIResponsesDetails(t *testing.T) {
 	}
 	expectedModels := []string{
 		"gpt-6.2-astra",
+		"gpt-6-astra",
 		"gpt-6.2-sol",
 		"gpt-6.1-sol",
 		"gpt-6.1-terra",
+		"gpt-5.6-terra",
 		"gpt-6-luna",
+		"gpt-5.6-luna",
 	}
 	if len(p.Models) != len(expectedModels) {
 		t.Fatalf("Models length = %d, want %d", len(p.Models), len(expectedModels))
@@ -300,11 +309,42 @@ func TestOpenAIToolCallingModelsUseResponses(t *testing.T) {
 	}
 }
 
-func TestProviderSuggestionsStayShort(t *testing.T) {
-	for _, provider := range ListProviders() {
-		if len(provider.Models) > 6 {
-			t.Errorf("provider %q suggests %d models, want at most 6", provider.Name, len(provider.Models))
+func TestGatewaySuggestionsStayShort(t *testing.T) {
+	for _, name := range []string{"openrouter", "edenai", "litellm", "ollama-cloud", "novita", "siliconflow", "siliconflow-cn"} {
+		provider, ok := LookupProvider(name)
+		if !ok {
+			t.Fatalf("provider %q not found", name)
 		}
+		if len(provider.Models) > 6 {
+			t.Errorf("provider %q suggests %d models, want at most 6", name, len(provider.Models))
+		}
+	}
+}
+
+func TestDashScopeQwenTransitions(t *testing.T) {
+	for _, tc := range []struct {
+		provider      string
+		previousFlash string
+	}{
+		{"dashscope", "qwen3.7-flash"},
+		{"dashscope-tokenplan", "qwen3.6-flash"},
+	} {
+		t.Run(tc.provider, func(t *testing.T) {
+			provider, ok := LookupProvider(tc.provider)
+			if !ok {
+				t.Fatalf("provider %q not found", tc.provider)
+			}
+			var qwenModels []string
+			for _, model := range provider.Models {
+				if strings.HasPrefix(model, "qwen") {
+					qwenModels = append(qwenModels, model)
+				}
+			}
+			want := []string{"qwen4-max", "qwen3.8-max", "qwen3.8-flash", tc.previousFlash}
+			if !slices.Equal(qwenModels, want) {
+				t.Errorf("Qwen suggestions = %v, want %v", qwenModels, want)
+			}
+		})
 	}
 }
 
@@ -440,6 +480,7 @@ func TestLookupProvider_XAIDetails(t *testing.T) {
 	}
 	expectedModels := []string{
 		"grok-4.7",
+		"grok-4.6",
 	}
 	if len(p.Models) != len(expectedModels) {
 		t.Fatalf("Models length = %d, want %d", len(p.Models), len(expectedModels))

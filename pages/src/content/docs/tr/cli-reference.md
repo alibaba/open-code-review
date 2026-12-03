@@ -333,13 +333,13 @@ ocr s      [flags]   (alias)
 
 ### Seçenekler {#flags-2}
 
-| Seçenek | Kısa | Varsayılan | Açıklama |
-| --- | --- | --- | --- |
-| `--path <list>` | - | Tüm depo | Depoya göre virgülle ayrılmış dosya/dizinler; ör. `internal/agent`, `internal/llm/client.go`. Çalışma ağacına göre çözümlenir. Tam yazılan yol, yalnızca harf büyüklüğü farklı kardeşinden önceliklidir. Dosya sisteminin farklı harf büyüklüğüyle çözümlediği yol (Windows, varsayılan macOS) yine izlenen dosyaları seçer. Mevcut yola karşılık gelmeyen seçim boş tarama değil hata üretir. |
-| `--exclude <patterns>` | - | - | Virgülle ayrılmış gitignore biçiminde dışlamalar; ör. `**/generated/*,*.pb.go`. `rule.json` dışlamalarıyla birleşir. |
-| `--output <path>` | `-o` | stdout | UTF-8 dosyaya yazar; `-`, stdout demektir. İlk yazmada oluşturulur, başarısız çalıştırma mevcut dosyaya dokunmaz. Metin çıktısından ANSI renkleri kaldırılır. |
-| `--preview` | `-p` | `false` | LLM çağırmadan dosyaları listeler ve filtreler; incelenebilir/dışlanan sayıları, toplam satırları ve dosya başına nedenleri gösterir. JSON desteklenir; SARIF desteklenmez. |
-| `--resume <session-id>` | - | - | Önceki bir taramayı sürdürür. Oturum kimliğini `ocr session list` ile bulun ve önceki `--path` kapsamını kullanın. |
+| Seçenek                 | Kısa | Varsayılan | Açıklama                                                                                                                                                                                                                                                                                                                                                                                       |
+| ----------------------- | ---- | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--path <list>`         | -    | Tüm depo   | Depoya göre virgülle ayrılmış dosya/dizinler; ör. `internal/agent`, `internal/llm/client.go`. Çalışma ağacına göre çözümlenir. Tam yazılan yol, yalnızca harf büyüklüğü farklı kardeşinden önceliklidir. Dosya sisteminin farklı harf büyüklüğüyle çözümlediği yol (Windows, varsayılan macOS) yine izlenen dosyaları seçer. Mevcut yola karşılık gelmeyen seçim boş tarama değil hata üretir. |
+| `--exclude <patterns>`  | -    | -          | Virgülle ayrılmış gitignore biçiminde dışlamalar; ör. `**/generated/*,*.pb.go`. `rule.json` dışlamalarıyla birleşir.                                                                                                                                                                                                                                                                           |
+| `--output <path>`       | `-o` | stdout     | UTF-8 dosyaya yazar; `-`, stdout demektir. İlk yazmada oluşturulur, başarısız çalıştırma mevcut dosyaya dokunmaz. Metin çıktısından ANSI renkleri kaldırılır.                                                                                                                                                                                                                                  |
+| `--preview`             | `-p` | `false`    | LLM çağırmadan dosyaları listeler ve filtreler; incelenebilir/dışlanan sayıları, toplam satırları ve dosya başına nedenleri gösterir. JSON desteklenir; SARIF desteklenmez.                                                                                                                                                                                                                    |
+| `--resume <session-id>` | -    | -          | Önceki bir taramayı sürdürür. Oturum kimliğini `ocr session list` ile bulun ve önceki `--path` kapsamını kullanın.                                                                                                                                                                                                                                                                             |
 
 ```bash
 ocr scan --preview                              # see what would be scanned
@@ -599,9 +599,9 @@ Built-in providers:
 
 Ardından etkileşimli `ocr config provider` veya etkileşimsiz `ocr config set provider <name>` ile yapılandırma ipucu gösterilir.
 
-| Seçenek | Varsayılan | Açıklama |
-|---|---|---|
-| `--json` | `false` | Sağlayıcıların üst verilerini ve model listelerini tablo yerine bir JSON dizisi olarak gösterir. |
+| Seçenek  | Varsayılan | Açıklama                                                                                         |
+| -------- | ---------- | ------------------------------------------------------------------------------------------------ |
+| `--json` | `false`    | Sağlayıcıların üst verilerini ve model listelerini tablo yerine bir JSON dizisi olarak gösterir. |
 
 ## `ocr viewer` {#ocr-viewer}
 

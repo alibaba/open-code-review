@@ -52,9 +52,13 @@ var registry = []Provider{
 		EnvVar:      "ANTHROPIC_API_KEY",
 		Models: []string{
 			"claude-fable-5-2",
+			"claude-fable-5-1",
 			"claude-opus-5-5",
+			"claude-opus-5",
 			"claude-sonnet-5-5",
+			"claude-sonnet-5",
 			"claude-haiku-5-5",
+			"claude-haiku-4-5-20251001",
 		},
 	},
 	{
@@ -78,9 +82,13 @@ var registry = []Provider{
 			"us.anthropic.claude-opus-5-5",
 			"us.anthropic.claude-sonnet-5-5",
 			"global.anthropic.claude-fable-5-2",
+			"global.anthropic.claude-fable-5-1",
 			"global.anthropic.claude-opus-5-5",
+			"global.anthropic.claude-opus-5",
 			"global.anthropic.claude-sonnet-5-5",
+			"global.anthropic.claude-sonnet-5",
 			"global.anthropic.claude-haiku-5-5",
+			"global.anthropic.claude-haiku-4-5-20251001-v1:0",
 		},
 	},
 	{
@@ -102,6 +110,7 @@ var registry = []Provider{
 		// GPT-6 needs Responses for tool calls at its default reasoning settings.
 		Models: []string{
 			"gpt-5.5",
+			"gpt-5.4",
 		},
 	},
 	{
@@ -112,10 +121,13 @@ var registry = []Provider{
 		EnvVar:      "OPENAI_RESPONSES_API_KEY",
 		Models: []string{
 			"gpt-6.2-astra",
+			"gpt-6-astra",
 			"gpt-6.2-sol",
 			"gpt-6.1-sol",
 			"gpt-6.1-terra",
+			"gpt-5.6-terra",
 			"gpt-6-luna",
+			"gpt-5.6-luna",
 		},
 	},
 	{
@@ -155,8 +167,9 @@ var registry = []Provider{
 		Models: []string{
 			"gemini-4-carbon",
 			"gemini-4-neon",
+			"gemini-3.1-pro-preview",
 			"gemini-4-hydrogen",
-			"gemini-4-argon",
+			"gemini-3.8-flash",
 		},
 	},
 	{
@@ -167,10 +180,14 @@ var registry = []Provider{
 		EnvVar:      "DASHSCOPE_API_KEY",
 		Models: []string{
 			"qwen4-max",
+			"qwen3.8-max",
 			"qwen3.8-flash",
+			"qwen3.7-flash",
 			"deepseek-v4.1-flash",
 			"kimi-k3.1-pro",
+			"kimi-k3",
 			"glm-5.3",
+			"glm-5.2",
 		},
 	},
 	{
@@ -181,10 +198,14 @@ var registry = []Provider{
 		EnvVar:      "DASHSCOPE_TOKENPLAN_KEY",
 		Models: []string{
 			"qwen4-max",
+			"qwen3.8-max",
 			"qwen3.8-flash",
+			"qwen3.6-flash",
 			"deepseek-v4.1-flash-1017",
+			"deepseek-v4-flash-0731",
 			"deepseek-v4-pro-0813",
 			"glm-5.3",
+			"glm-5.2",
 		},
 	},
 	{
@@ -196,10 +217,13 @@ var registry = []Provider{
 		Models: []string{
 			"doubao-seed-evolving",
 			"doubao-seed-2-1-pro-260915",
+			"doubao-seed-2-1-pro-260628",
 			"doubao-seed-2-1-lite-260915",
+			"doubao-seed-2-0-lite-260428",
 			"doubao-seed-2-1-turbo-260628",
 			"kimi-k3-1-pro-261024",
 			"deepseek-v4-1-flash-261017",
+			"deepseek-v4-1-flash-260910",
 		},
 	},
 	{
@@ -221,11 +245,15 @@ var registry = []Provider{
 		EnvVar:      "TENCENT_TOKENHUB_API_KEY",
 		Models: []string{
 			"hy4",
+			"hy3",
 			"hy4-flash",
 			"deepseek/deepseek-flash",
 			"kimi-k3.1-pro",
+			"kimi-k3",
 			"minimax-m3.1-flash",
+			"minimax-m3",
 			"glm-5.3",
+			"glm-5.2",
 		},
 	},
 	{
@@ -236,6 +264,7 @@ var registry = []Provider{
 		EnvVar:      "TENCENT_HUNYUAN_TOKENPLAN_KEY",
 		Models: []string{
 			"hy4",
+			"hy3",
 			"hy4-flash",
 		},
 	},
@@ -283,8 +312,11 @@ var registry = []Provider{
 		EnvVar:      "Z_AI_API_KEY",
 		Models: []string{
 			"glm-5.3",
+			"glm-5.2",
 			"glm-5.3-flash",
+			"glm-4.7-flash",
 			"glm-5.3-flashx",
+			"glm-4.7-flashx",
 		},
 	},
 	{
@@ -344,8 +376,11 @@ var registry = []Provider{
 			"ernie-5.1",
 			"ernie-light-dt-1.0",
 			"deepseek-v4.1-flash-1017",
+			"deepseek-v4-flash-0731",
 			"deepseek-v4-pro-0813",
+			"deepseek-v4-pro",
 			"glm-5.3",
+			"glm-5.2",
 		},
 	},
 	{
@@ -385,6 +420,7 @@ var registry = []Provider{
 		EnvVar:      "XAI_API_KEY",
 		Models: []string{
 			"grok-4.7",
+			"grok-4.6",
 		},
 	},
 	{
