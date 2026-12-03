@@ -131,19 +131,22 @@ export function unquoteGitPath(path: string): string {
   if (!path.startsWith('"') || !path.endsWith('"')) return path;
 
   const bytes: number[] = [];
-  const inner = path.slice(1, -1);
+  // Git mixes literal UTF-8 bytes with escapes when core.quotepath=false.
+  // Decode bytes, not UTF-16 code units, so quoted Unicode paths survive.
+  const inner = Buffer.from(path.slice(1, -1), 'utf8');
   for (let i = 0; i < inner.length; i++) {
-    if (inner[i] !== '\\' || i + 1 >= inner.length) {
-      bytes.push(inner.charCodeAt(i));
+    if (inner[i] !== 0x5c || i + 1 >= inner.length) {
+      bytes.push(inner[i]);
       continue;
     }
-    if (i + 3 < inner.length && /^\d{3}$/.test(inner.slice(i + 1, i + 4))) {
-      bytes.push(parseInt(inner.slice(i + 1, i + 4), 8));
+    const octal = inner.toString('ascii', i + 1, i + 4);
+    if (i + 3 < inner.length && /^[0-7]{3}$/.test(octal)) {
+      bytes.push(parseInt(octal, 8));
       i += 3;
       continue;
     }
     i += 1;
-    const esc = inner[i];
+    const esc = String.fromCharCode(inner[i]);
     if (esc === 'n') bytes.push(0x0a);
     else if (esc === 't') bytes.push(0x09);
     else if (esc === 'r') bytes.push(0x0d);

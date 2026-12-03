@@ -240,3 +240,14 @@ describe('getCommitFiles: git show revision placement', () => {
     expect(parseNameStatus(bad)).toEqual([]);
   });
 });
+
+describe('quoted UTF-8 paths', () => {
+  it.each([
+    ['"na\u00efve\\"file.ts"', 'na\u00efve"file.ts'],
+    ['"\u4e2d\u6587\\tfile.ts"', '\u4e2d\u6587\tfile.ts'],
+    ['"emoji \u{1f600}\\"file.ts"', 'emoji \u{1f600}"file.ts'],
+    ['"na\\303\\257ve\\"file.ts"', 'na\u00efve"file.ts'],
+  ])('decodes literal and escaped UTF-8 bytes in %s', (quoted, expected) => {
+    expect(unquoteGitPath(quoted)).toBe(expected);
+  });
+});

@@ -151,23 +151,26 @@ fun unquoteGitPath(path: String): String {
     if (path.length < 2 || !path.startsWith('"') || !path.endsWith('"')) return path
 
     val bytes = mutableListOf<Byte>()
-    val inner = path.substring(1, path.length - 1)
+    // Git mixes literal UTF-8 bytes with escapes when core.quotepath=false.
+    // Decode bytes, not UTF-16 code units, so quoted Unicode paths survive.
+    val inner = path.substring(1, path.length - 1).toByteArray(Charsets.UTF_8)
     var i = 0
-    while (i < inner.length) {
+    while (i < inner.size) {
         val ch = inner[i]
-        if (ch != '\\' || i + 1 >= inner.length) {
-            bytes += ch.code.toByte()
+        if (ch != 0x5c.toByte() || i + 1 >= inner.size) {
+            bytes += ch
             i++
             continue
         }
         // Octal escape: the digit range is tightened to 0-7 so toInt(8) does not throw on '8'/'9'.
-        if (i + 3 < inner.length && inner.substring(i + 1, i + 4).all { it in '0'..'7' }) {
-            bytes += inner.substring(i + 1, i + 4).toInt(8).toByte()
+        val octal = if (i + 3 < inner.size) String(inner, i + 1, 3, Charsets.US_ASCII) else ""
+        if (octal.length == 3 && octal.all { it in '0'..'7' }) {
+            bytes += octal.toInt(8).toByte()
             i += 4
             continue
         }
         i++
-        when (val esc = inner[i]) {
+        when (val esc = inner[i].toInt().toChar()) {
             'n' -> bytes += 0x0a.toByte()
             't' -> bytes += 0x09.toByte()
             'r' -> bytes += 0x0d.toByte()

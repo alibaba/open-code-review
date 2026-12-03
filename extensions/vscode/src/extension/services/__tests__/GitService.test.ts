@@ -2,7 +2,7 @@
 // Copyright 2026 alibaba/open-code-review Contributors
 
 import { execFile } from 'child_process';
-import { mkdtemp, rm, writeFile } from 'fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'fs/promises';
 import { tmpdir } from 'os';
 import path from 'path';
 import { promisify } from 'util';
@@ -64,5 +64,42 @@ describe('GitService workspace files', () => {
     const files = await new GitService().getCommitFiles(mergeSha);
 
     expect(files).toEqual([{ path: 'feature.ts', status: 'added' }]);
+  });
+
+  // Quotes and tabs are legal filename characters on POSIX, but not Windows.
+  (process.platform === 'win32' ? it.skip : it).each([
+    'untracked', 'workspace', 'commit', 'branch',
+  ])('preserves Unicode in C-quoted paths for %s reviews', async (mode) => {
+    const paths = ['na\u00efve "file".ts', '\u4e2d\u6587\tfile.ts', 'emoji \u{1f600}"file.ts', 'ascii "file".ts'];
+    const git = async (...args: string[]) => (await execFileAsync('git', args, { cwd: repoRoot })).stdout;
+    await git('config', 'user.email', 'test@example.com');
+    await git('config', 'user.name', 'Test User');
+    await git('config', 'commit.gpgsign', 'false');
+    await writeFile(path.join(repoRoot, 'base.ts'), 'export const base = true;\n');
+    if (mode === 'workspace') {
+      for (const name of paths) await writeFile(path.join(repoRoot, name), 'export const value = 1;\n');
+    }
+    await git('add', '.');
+    await git('commit', '-q', '-m', 'base');
+    await git('branch', '-M', 'main');
+    if (mode === 'branch') await git('checkout', '-q', '-b', 'feature');
+    for (const name of paths) await writeFile(path.join(repoRoot, name), 'export const value = 2;\n');
+
+    const service = new GitService();
+    let files;
+    if (mode === 'commit' || mode === 'branch') {
+      await git('add', '.');
+      await git('commit', '-q', '-m', 'change');
+      files = mode === 'commit'
+        ? await service.getCommitFiles((await git('rev-parse', 'HEAD')).trim())
+        : await service.getBranchDiff('main', 'feature');
+    } else {
+      files = (await service.getState(ReviewMode.Workspace)).workspaceFiles;
+    }
+
+    expect(files.map((file) => file.path).sort()).toEqual([...paths].sort());
+    for (const file of files) {
+      expect(await readFile(path.join(repoRoot, file.path), 'utf8')).toBe('export const value = 2;\n');
+    }
   });
 });
