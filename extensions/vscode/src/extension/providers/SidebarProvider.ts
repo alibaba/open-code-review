@@ -98,11 +98,19 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
         });
         break;
       case 'startReview': {
-        this.session = new ReviewSession(this.cli, cwd);
-        await this.session.run(msg.options, {
-          onState: (state, error) => this.post({ type: 'stateChange', state, error }),
-          onLog: (line) => this.post({ type: 'logLine', line }),
+        const session = new ReviewSession(this.cli, cwd);
+        this.session = session;
+        // A cancelled CLI may still be stopping after the user starts again.
+        const isCurrent = () => this.session === session;
+        await session.run(msg.options, {
+          onState: (state, error) => {
+            if (isCurrent()) this.post({ type: 'stateChange', state, error });
+          },
+          onLog: (line) => {
+            if (isCurrent()) this.post({ type: 'logLine', line });
+          },
           onDone: (result) => {
+            if (!isCurrent()) return;
             void (async () => {
               if (result.comments.length) {
                 await this.comments.show(result.comments, {
@@ -112,7 +120,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
                   commit: msg.options.commit,
                 });
               }
-              this.post({ type: 'reviewDone', result });
+              if (isCurrent()) this.post({ type: 'reviewDone', result });
             })();
           },
         });

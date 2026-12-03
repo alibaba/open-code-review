@@ -152,9 +152,12 @@ export class CliService {
           if (parsed) onLog(parsed);
         }
       });
-      proc.on('error', (err) => { this.current = null; reject(err); });
+      proc.on('error', (err) => {
+        if (this.current === proc) this.current = null;
+        reject(err);
+      });
       proc.on('close', (code) => {
-        this.current = null;
+        if (this.current === proc) this.current = null;
         if (code === 0) { resolve(stdout); return; }
         reject(new CliExitError(code, stdout, extractCliError(stderr) || `CLI exited with code ${code}`));
       });
