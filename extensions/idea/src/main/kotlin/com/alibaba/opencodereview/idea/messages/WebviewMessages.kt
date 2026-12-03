@@ -32,12 +32,13 @@ sealed class WebviewToHost {
     // ------------------------------------------------------------ Sidebar
 
     data object Ready : WebviewToHost()
-    data class GetGitState(val mode: ReviewMode) : WebviewToHost()
+    data class GetGitState(val mode: ReviewMode, val requestId: String? = null) : WebviewToHost()
     data class GetModeFiles(
         val mode: ReviewMode,
         val from: String? = null,
         val to: String? = null,
         val commit: String? = null,
+        val requestId: String? = null,
     ) : WebviewToHost()
 
     data class OpenFileDiff(
@@ -161,13 +162,14 @@ fun parseWebviewMessage(raw: String, locale: SupportedLocale): WebviewToHost {
             WebviewToHost.OpenConfigPanel(focus)
         }
 
-        "getGitState" -> WebviewToHost.GetGitState(parseMode(msg.str("mode")))
+        "getGitState" -> WebviewToHost.GetGitState(parseMode(msg.str("mode")), msg.optStr("requestId"))
 
         "getModeFiles" -> WebviewToHost.GetModeFiles(
             mode = parseMode(msg.str("mode")),
             from = msg.optStr("from"),
             to = msg.optStr("to"),
             commit = msg.optStr("commit"),
+            requestId = msg.optStr("requestId"),
         )
 
         "openFileDiff" -> {

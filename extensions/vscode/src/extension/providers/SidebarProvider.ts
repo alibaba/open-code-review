@@ -78,7 +78,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
         break;
       }
       case 'getGitState': {
-        this.post({ type: 'gitState', gitState: await this.git.getState(msg.mode) });
+        this.post({ type: 'gitState', gitState: await this.git.getState(msg.mode), requestId: msg.requestId });
         break;
       }
       case 'getModeFiles': {
@@ -88,7 +88,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
         } else if (msg.mode === ReviewMode.Commit && msg.commit) {
           files = await this.git.getCommitFiles(msg.commit);
         }
-        this.post({ type: 'modeFiles', mode: msg.mode, files });
+        this.post({ type: 'modeFiles', mode: msg.mode, files, requestId: msg.requestId });
         break;
       }
       case 'openFileDiff':

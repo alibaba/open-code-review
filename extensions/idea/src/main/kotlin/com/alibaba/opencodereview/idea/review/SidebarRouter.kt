@@ -62,7 +62,7 @@ class SidebarRouter(
             WebviewToHost.Ready -> background { sendInit() }
 
             is WebviewToHost.GetGitState -> background {
-                post(HostToWebview.GitStateChanged(git.getState(msg.mode)))
+                post(HostToWebview.GitStateChanged(git.getState(msg.mode), msg.requestId))
             }
 
             is WebviewToHost.GetModeFiles -> background { sendModeFiles(msg) }
@@ -156,7 +156,7 @@ class SidebarRouter(
 
             else -> emptyList()
         }
-        post(HostToWebview.ModeFiles(msg.mode, files))
+        post(HostToWebview.ModeFiles(msg.mode, files, msg.requestId))
     }
 
     private fun startReview(msg: WebviewToHost.StartReview) {

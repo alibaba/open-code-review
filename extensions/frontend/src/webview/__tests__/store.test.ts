@@ -34,17 +34,17 @@ describe('reducer', () => {
     expect(s.view).toBe('idle');
   });
 
-  it('init / gitState / modeFiles stop loading; the filesLoading action starts it', () => {
+  it('initialization and a matching gitState response stop loading', () => {
     const init = reducer({ ...initialState, filesLoading: true }, {
       type: 'init', config: null,
       gitState: { branches: [], currentBranch: '', recentCommits: [], workspaceFiles: [] },
     });
     expect(init.filesLoading).toBe(false);
 
-    const started = reducer(init, { type: 'filesLoading' });
+    const started = reducer(init, { type: 'filesLoading', request: { type: 'gitState', id: 'metadata-1', mode: ReviewMode.Workspace } });
     expect(started.filesLoading).toBe(true);
 
-    const loaded = reducer(started, { type: 'gitState', gitState: init.gitState });
+    const loaded = reducer(started, { type: 'gitState', gitState: init.gitState, requestId: 'metadata-1' });
     expect(loaded.filesLoading).toBe(false);
   });
 
@@ -151,9 +151,11 @@ describe('describeActiveProvider', () => {
 });
 
 describe('modeFiles message', () => {
-  it('stores the file list for the mode', () => {
-    const next = reducer(initialState, {
+  it('stores the file list for the matching request', () => {
+    const pending = reducer(initialState, { type: 'filesLoading', request: { type: 'modeFiles', id: 'files-1', mode: ReviewMode.Branch } });
+    const next = reducer(pending, {
       type: 'modeFiles',
+      requestId: 'files-1',
       mode: ReviewMode.Branch,
       files: [{ path: 'src/a.ts', status: 'modified' }],
     });

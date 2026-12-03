@@ -48,6 +48,10 @@ class WebviewMessagesTest {
     @Test
     fun `getGitState parses the mode`() {
         assertEquals(
+            WebviewToHost.GetGitState(ReviewMode.COMMIT, "metadata-2"),
+            parse("""{"type":"getGitState","mode":"commit","requestId":"metadata-2"}"""),
+        )
+        assertEquals(
             WebviewToHost.GetGitState(ReviewMode.BRANCH),
             parse("""{"type":"getGitState","mode":"branch"}"""),
         )
@@ -75,6 +79,11 @@ class WebviewMessagesTest {
             """{"type":"getModeFiles","mode":"branch","from":"main","to":"dev"}""",
         )
         assertEquals(WebviewToHost.GetModeFiles(ReviewMode.BRANCH, "main", "dev", null), msg)
+        val identified = parse(
+            """{"type":"getModeFiles","mode":"commit","commit":"abc123","requestId":"files-3"}""",
+        ) as WebviewToHost.GetModeFiles
+        assertEquals("abc123", identified.commit)
+        assertEquals("files-3", identified.requestId)
     }
 
     @Test

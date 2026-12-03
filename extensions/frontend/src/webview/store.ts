@@ -6,6 +6,7 @@ import { SupportedLocale } from '../shared/i18n';
 import { HostToWebview } from '../shared/messages';
 
 export type AppView = 'idle' | 'running' | 'done' | 'empty' | 'cancelled' | 'failed';
+type FilesRequest = { type: 'gitState' | 'modeFiles'; id: string; mode: ReviewMode };
 
 export interface AppState {
   view: AppView;
@@ -13,6 +14,8 @@ export interface AppState {
   gitState: GitState;
   modeFiles: FileChange[];
   filesLoading: boolean;
+  filesRequest: FilesRequest | null;
+  gitStateRequest: FilesRequest | null;
   logs: LogLine[];
   session: { state: ReviewState; result: CliResult | null; error?: string };
   commentStatus: Record<number, CommentStatus>;
@@ -27,6 +30,8 @@ export const initialState: AppState = {
   gitState: { branches: [], currentBranch: '', recentCommits: [], workspaceFiles: [] },
   modeFiles: [],
   filesLoading: true,
+  filesRequest: null,
+  gitStateRequest: null,
   logs: [],
   session: { state: 'idle', result: null },
   commentStatus: {},
@@ -41,13 +46,16 @@ const STATE_TO_VIEW: Record<ReviewState, AppView> = {
 };
 
 export type LocalAction =
-  | { type: 'filesLoading' }
+  | { type: 'filesLoading'; request: FilesRequest }
   | { type: 'startReview'; mode: ReviewMode };
 
 export function reducer(state: AppState, msg: HostToWebview | LocalAction): AppState {
   switch (msg.type) {
     case 'filesLoading':
-      return { ...state, filesLoading: true };
+      return {
+        ...state, filesLoading: true, filesRequest: msg.request, modeFiles: [],
+        gitStateRequest: msg.request.type === 'gitState' ? msg.request : state.gitStateRequest,
+      };
     case 'startReview':
       return { ...state, reviewMode: msg.mode };
     case 'init':
@@ -57,12 +65,36 @@ export function reducer(state: AppState, msg: HostToWebview | LocalAction): AppS
         gitState: msg.gitState,
         view: 'idle',
         filesLoading: false,
+        filesRequest: null,
+        gitStateRequest: null,
+        modeFiles: [],
         locale: msg.locale,
       };
-    case 'gitState':
-      return { ...state, gitState: msg.gitState, filesLoading: false };
+    case 'gitState': {
+      const request = msg.requestId ? state.gitStateRequest : null;
+      if (msg.requestId && request?.id !== msg.requestId) return state;
+      const mode = request?.mode ?? ReviewMode.Workspace;
+      const completed = state.filesRequest?.type === 'gitState' && state.filesRequest.id === msg.requestId;
+      // A metadata request can finish during its comparison request. Merge only
+      // the data it refreshed; cached fields in its snapshot may be older than
+      // a workspace watcher update. Unidentified watcher messages refresh only
+      // workspace data and never complete a requested file-list load.
+      return {
+        ...state,
+        gitState: {
+          ...state.gitState, currentBranch: msg.gitState.currentBranch,
+          ...(mode === ReviewMode.Branch ? { branches: msg.gitState.branches }
+            : mode === ReviewMode.Commit ? { recentCommits: msg.gitState.recentCommits }
+              : { workspaceFiles: msg.gitState.workspaceFiles }),
+        },
+        gitStateRequest: request ? null : state.gitStateRequest,
+        filesLoading: completed ? false : state.filesLoading,
+        filesRequest: completed ? null : state.filesRequest,
+      };
+    }
     case 'modeFiles':
-      return { ...state, modeFiles: msg.files, filesLoading: false };
+      if (state.filesRequest?.type !== 'modeFiles' || state.filesRequest.id !== msg.requestId) return state;
+      return { ...state, modeFiles: msg.files, filesLoading: false, filesRequest: null };
     case 'config':
       return { ...state, config: msg.config };
     case 'stateChange': {

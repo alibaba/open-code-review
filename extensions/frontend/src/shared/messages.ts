@@ -15,8 +15,8 @@ export type WebviewToHost =
   | { type: 'deleteCustomProvider'; name: string }
   | { type: 'activateCustomProvider'; name: string }
   | { type: 'closeConfigPanel' }
-  | { type: 'getGitState'; mode: ReviewMode }
-  | { type: 'getModeFiles'; mode: ReviewMode; from?: string; to?: string; commit?: string }
+  | { type: 'getGitState'; mode: ReviewMode; requestId?: string }
+  | { type: 'getModeFiles'; mode: ReviewMode; from?: string; to?: string; commit?: string; requestId?: string }
   | { type: 'openFileDiff'; path: string; status: FileChange['status']; mode: ReviewMode; from?: string; to?: string; commit?: string }
   | { type: 'startReview'; options: CliRunOptions }
   | { type: 'cancelReview' }
@@ -33,8 +33,8 @@ export type WebviewToHost =
 
 export type HostToWebview =
   | { type: 'init'; config: OcrConfig | null; gitState: GitState; locale: SupportedLocale }
-  | { type: 'gitState'; gitState: GitState }
-  | { type: 'modeFiles'; mode: ReviewMode; files: FileChange[] }
+  | { type: 'gitState'; gitState: GitState; requestId?: string }
+  | { type: 'modeFiles'; mode: ReviewMode; files: FileChange[]; requestId?: string }
   | { type: 'logLine'; line: LogLine }
   | { type: 'stateChange'; state: ReviewState; error?: string }
   | { type: 'reviewDone'; result: CliResult }

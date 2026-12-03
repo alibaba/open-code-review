@@ -55,11 +55,11 @@ sealed class HostToWebview {
 
     @Serializable
     @SerialName("gitState")
-    data class GitStateChanged(val gitState: GitState) : HostToWebview()
+    data class GitStateChanged(val gitState: GitState, val requestId: String? = null) : HostToWebview()
 
     @Serializable
     @SerialName("modeFiles")
-    data class ModeFiles(val mode: ReviewMode, val files: List<FileChange>) : HostToWebview()
+    data class ModeFiles(val mode: ReviewMode, val files: List<FileChange>, val requestId: String? = null) : HostToWebview()
 
     @Serializable
     @SerialName("logLine")

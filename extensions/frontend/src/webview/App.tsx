@@ -31,13 +31,18 @@ export function App() {
     dispatch({ type: 'startReview', mode: options.mode });
     bridge.post({ type: 'startReview', options });
   };
+  const beginFilesRequest = (type: 'gitState' | 'modeFiles', mode: ReviewMode) => {
+    const requestId = Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-');
+    dispatch({ type: 'filesLoading', request: { type, id: requestId, mode } });
+    return requestId;
+  };
   const onModeChange = (mode: ReviewMode) => {
-    dispatch({ type: 'filesLoading' });
-    bridge.post({ type: 'getGitState', mode });
+    const requestId = beginFilesRequest('gitState', mode);
+    bridge.post({ type: 'getGitState', mode, requestId });
   };
   const requestModeFiles = (mode: ReviewMode, from?: string, to?: string, commit?: string) => {
-    dispatch({ type: 'filesLoading' });
-    bridge.post({ type: 'getModeFiles', mode, from, to, commit });
+    const requestId = beginFilesRequest('modeFiles', mode);
+    bridge.post({ type: 'getModeFiles', mode, from, to, commit, requestId });
   };
   const openFile = (file: FileChange, mode: ReviewMode, from?: string, to?: string, commit?: string) => {
     bridge.post({ type: 'openFileDiff', path: file.path, status: file.status, mode, from, to, commit });

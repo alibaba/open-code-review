@@ -101,6 +101,8 @@ class HostMessagesTest {
         val first = json["files"].toString()
         assertTrue(first.contains("\"renamed\""))
         assertTrue(first.contains("\"src/a.kt\""))
+        val identified = parse(HostToWebview.ModeFiles(ReviewMode.COMMIT, emptyList(), "files-3").toJson())
+        assertEquals("files-3", identified["requestId"].toString().trim('"'))
     }
 
     @Test
@@ -163,6 +165,8 @@ class HostMessagesTest {
         // The Kotlin class is GitStateChanged, but the message contract uses the literal gitState.
         val json = parse(HostToWebview.GitStateChanged(GitState()).toJson())
         assertEquals("gitState", json["type"].toString().trim('"'))
+        val identified = parse(HostToWebview.GitStateChanged(GitState(), "metadata-2").toJson())
+        assertEquals("metadata-2", identified["requestId"].toString().trim('"'))
     }
 
     // ------------------------------------------------------------ Configuration panel
