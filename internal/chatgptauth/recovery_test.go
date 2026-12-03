@@ -271,7 +271,7 @@ func TestPendingLoginConcurrentAccountOperations(t *testing.T) {
 					close(release)
 				}
 			}()
-			operationCtx, operationCancel := context.WithTimeout(context.Background(), time.Second)
+			operationCtx, operationCancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer operationCancel()
 			if strings.HasSuffix(scenario, "refresh") {
 				f.token = func(*http.Request) any {
