@@ -49,6 +49,17 @@ export type LocalAction =
   | { type: 'filesLoading'; request: FilesRequest }
   | { type: 'startReview'; mode: ReviewMode };
 
+function refreshedGitFields(mode: ReviewMode, gitState: GitState): Partial<GitState> {
+  switch (mode) {
+    case ReviewMode.Branch:
+      return { branches: gitState.branches };
+    case ReviewMode.Commit:
+      return { recentCommits: gitState.recentCommits };
+    default:
+      return { workspaceFiles: gitState.workspaceFiles };
+  }
+}
+
 export function reducer(state: AppState, msg: HostToWebview | LocalAction): AppState {
   switch (msg.type) {
     case 'filesLoading':
@@ -83,9 +94,7 @@ export function reducer(state: AppState, msg: HostToWebview | LocalAction): AppS
         ...state,
         gitState: {
           ...state.gitState, currentBranch: msg.gitState.currentBranch,
-          ...(mode === ReviewMode.Branch ? { branches: msg.gitState.branches }
-            : mode === ReviewMode.Commit ? { recentCommits: msg.gitState.recentCommits }
-              : { workspaceFiles: msg.gitState.workspaceFiles }),
+          ...refreshedGitFields(mode, msg.gitState),
         },
         gitStateRequest: request ? null : state.gitStateRequest,
         filesLoading: completed ? false : state.filesLoading,
