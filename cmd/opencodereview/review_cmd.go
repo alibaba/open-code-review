@@ -259,6 +259,7 @@ func executeReviewContext(ctx context.Context, opts reviewOptions) (retErr error
 		SystemRule:            cc.Resolver,
 		FileFilter:            cc.FileFilter,
 		LLMClient:             rt.Client,
+		RetryCollector:        rt.RetryCollector,
 		Tools:                 tools,
 		PlanToolDefs:          planToolDefs,
 		MainToolDefs:          mainToolDefs,
@@ -318,12 +319,10 @@ func executeReviewContext(ctx context.Context, opts reviewOptions) (retErr error
 	}
 	manifest := ag.RunManifest()
 
-	// Freeze the retry report at the same boundary as the manifest: ag.Run has
-	// returned and joined its background work, so every request this run made is
-	// finalized and the report can no longer change. run_id is the session's
-	// in-memory UUID (ag.Session().SessionID) rather than ag.SessionID(), which
-	// returns "" when persistence failed — the report's logical_request_id must
-	// stay stable and unique per run even for an unpersisted session.
+	// The agent already froze an equal snapshot before session_end was written.
+	// Freeze is a deterministic read over the collector, so taking the CLI's own
+	// snapshot here preserves the existing output path without exposing agent
+	// state solely for reuse.
 	retryReport, freezeErr := rt.RetryCollector.Freeze(ag.Session().SessionID)
 	if freezeErr != nil {
 		// A construction error means the collector's invariants were violated, so
@@ -536,13 +535,22 @@ func reviewModeFromOptions(opts reviewOptions) string {
 	return session.ReviewModeWorkspace
 }
 
-// resolveRepoDir resolves the repo dir for `ocr rules check`. It delegates to
-// resolveWorkingDir(requireGit=true) so it anchors at the git top-level just
-// like the review path — keeping rule resolution consistent when run from a
-// monorepo subdirectory (#287).
+// resolveRepoDir resolves the project rule root for `ocr rules check`.
+// A failed Git probe may hide a worktree root, so surface the failure instead
+// of silently loading rules from the requested subdirectory.
 func resolveRepoDir(input string) (string, error) {
-	absPath, _, err := resolveWorkingDir(input, true)
-	return absPath, err
+	absPath, err := absInputDir(input)
+	if err != nil {
+		return "", err
+	}
+	isGit, probeErr := probeGitDir(absPath)
+	if probeErr != nil {
+		return "", probeErr
+	}
+	if !isGit {
+		return absPath, nil
+	}
+	return anchorToGitTopLevel(absPath)
 }
 
 // requireGitRepo validates that the given directory is part of a git repository.

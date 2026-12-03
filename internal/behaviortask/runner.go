@@ -155,7 +155,8 @@ func NewRunner(ctx context.Context, deps Deps, input Input) (*Runner, error) {
 	}
 	runner.budget = newBudget(deps.MaxTokensBudget)
 	runner.loop = llmloop.NewRunner(llmloop.Deps{LLMClient: runner.budget.wrap(deps.LLMClient), Model: deps.Model, Session: runner.history, NewRequestMeta: deps.NewRequestMeta, MaxTokensBudget: deps.MaxTokensBudget, ProgressError: FailureSummary}, llmloop.Task{
-		ToolDefs: definitions, ExecuteTool: runner.executeTool, MaxRounds: deps.Template.MaxToolRequestTimes,
+		MainTaskType: session.AnalysisTask,
+		ToolDefs:     definitions, ExecuteTool: runner.executeTool, MaxRounds: deps.Template.MaxToolRequestTimes,
 		MaxContextTokens: deps.Template.MaxTokens, MaxCompletionTokens: deps.Template.MaxCompletionTokens,
 		EmptyResponseMessage: "Use an available evidence tool or submit_analysis; prose alone does not complete the analysis.",
 		Compression:          llmloop.CompressionPolicy{Messages: compression, SummaryTemplate: "\n\n<previous_behavior_summary>\n{{summary}}\n</previous_behavior_summary>"},
@@ -291,6 +292,8 @@ func FailureSummary(err error) string {
 		return ErrInitialPromptTooLarge.Error()
 	case errors.As(err, &view):
 		return view.Error()
+	case errors.Is(err, gitcmd.ErrAnalysisGitRead):
+		return "analysis preparation: could not read the Git comparison"
 	case errors.Is(err, ErrArtifactLocation):
 		return ErrArtifactLocation.Error()
 	case errors.Is(err, llm.ErrTokenBudget):

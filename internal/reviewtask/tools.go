@@ -6,6 +6,7 @@ package reviewtask
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sync"
 	"time"
@@ -237,6 +238,10 @@ func (r *Runner) finishProviderCall(taskKey string, rec *session.TaskRecord, c *
 	if c.err != nil {
 		r.RecordToolFailure(c.number, name, taskKey, c.err.Error(), rec, c.call.Function.Arguments, c.duration)
 		telemetry.PrintToolCallError(name, c.err)
+		var pathErr *tool.FileReadPathError
+		if name == tool.FileRead.Name() && errors.As(c.err, &pathErr) {
+			return tool.Of(c.err.Error())
+		}
 		message := c.err.Error()
 		if c.args != nil {
 			message = fmt.Sprintf("Error executing tool %s: %v", name, c.err)

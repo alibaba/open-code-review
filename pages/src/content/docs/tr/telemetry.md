@@ -172,7 +172,12 @@ Telemetri, LLM trafiğinin **yapısını** (sayılar, süreler, durumlar) aktar�
 
 LLM'ye gönderilenleri ve yanıtları incelemek için [Oturum görüntüleyicisi](../viewer/)nin okuduğu yerel JSONL kayıtlarını kullanın. Bunlar yalnızca `~/.opencodereview/` altında diskte bulunur, toplayıcıya gönderilmez.
 
-Daha ayrıntılı hata ayıklama için `OCR_RAW_LOGGING=1` ayarlayın. Her LLM çağrısının ham istek ve yanıt gövdeleri `~/.opencodereview/raw/` altında saklanır; oturum kayıtlarından daha ayrıntılıdır. Varsayılan olarak kapalıdır. Akış etkinse yanıt gövdesinin tamamı diğer işlem adımlarına verilmeden önce okunur. Başlıklar gizlenir; istek ve yanıt gövdeleri olduğu gibi kaydedilir.
+`OCR_RAW_LOGGING=1` ayarlandığında LLM'ye gönderilen her HTTP isteği için JSONL dosyasına bir satır yazılır. SDK'nın her yeniden denemesi de ayrı bir satıra yazılır.
+Dosya, OCR depolama dizini (varsayılan: `~/.opencodereview`) altında `raw/<encoded-repo>/<session-id>.jsonl` yolunda bulunur.
+`raw/*/*.jsonl` dosyalarını izleyen bir toplayıcı, `ocr review --analysis` çalıştırıldığında analiz isteklerini de alır.
+`task_type` alanına göre filtreleme yaparken analizin ana istekleri için `analysis_task`, incelemenin ana istekleri için `main_task` değerini kullanın. Bağlam sıkıştırma istekleri her iki durumda da `memory_compression_task` türündedir.
+
+Ham kayıt varsayılan olarak kapalıdır. Akış etkinse yanıt gövdesinin tamamı diğer işlem adımlarına verilmeden önce okunur. Başlıklar gizlenir; istek ve yanıt gövdeleri olduğu gibi kaydedilir.
 
 ## Örnek kurulumlar {#recipes}
 
