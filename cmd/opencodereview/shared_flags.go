@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/alibaba/open-code-review/internal/config/template"
+	"github.com/alibaba/open-code-review/internal/session"
 	"github.com/spf13/cobra"
 )
 
@@ -127,6 +128,11 @@ func normalizeDiffTarget(from, to, commit string) string {
 }
 
 func validateReviewOptions(opts *reviewOptions) error {
+	switch opts.journalEncoding {
+	case session.JournalEncodingJSONL, session.JournalEncodingGzip:
+	default:
+		return fmt.Errorf("--session-encoding must be jsonl or gzip")
+	}
 	opts.to = normalizeDiffTarget(opts.from, opts.to, opts.commit)
 	if err := validateDiffMode(opts.from, opts.to, opts.commit); err != nil {
 		return err
@@ -218,6 +224,8 @@ func registerReviewFlags(cmd *cobra.Command, opts *reviewOptions) {
 	addExcludeFlag(cmd, &opts.excludes)
 	addOutputFlags(cmd, &opts.outputFormat, &opts.audience)
 	addOutputPathFlag(cmd, &opts.outputPath)
+	cmd.Flags().StringVar(&opts.journalEncoding, "session-encoding", session.JournalEncodingJSONL, "review session journal encoding: jsonl or gzip")
+	cmd.RegisterFlagCompletionFunc("session-encoding", completeEnum(session.JournalEncodingJSONL, session.JournalEncodingGzip))
 	addConcurrencyFlags(cmd, &opts.concurrency, &opts.concurrentTaskTimeout, &opts.maxTools, &opts.maxGitProcs, &opts.maxTokens, &opts.maxTokensBudget)
 	addBackgroundFlags(cmd, &opts.background, &opts.backgroundFile)
 	addProviderFlag(cmd, &opts.provider)

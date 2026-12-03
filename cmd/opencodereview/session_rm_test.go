@@ -365,6 +365,22 @@ func TestSessionRm_FindsTheSessionWithoutBeingToldTheRepository(t *testing.T) {
 	}
 }
 
+func TestSessionRm_DeletesUnreadableGzipByID(t *testing.T) {
+	t.Setenv("OCR_HOME", t.TempDir())
+	const id = "corrupt-gzip"
+	path := seedRmSession(t, "", t.TempDir(), id)
+	if err := os.Rename(path, path+".gz"); err != nil {
+		t.Fatal(err)
+	}
+	out, err := runSessionRmForTest(t, "", id, "y\n", false)
+	if err != nil || !strings.Contains(out, "metadata could not be read") {
+		t.Fatalf("delete result = %q, err = %v", out, err)
+	}
+	if _, err := os.Stat(path + ".gz"); !os.IsNotExist(err) {
+		t.Fatalf("corrupt journal remains: %v", err)
+	}
+}
+
 func TestSessionRm_ListsCandidatesRatherThanGuessing(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)

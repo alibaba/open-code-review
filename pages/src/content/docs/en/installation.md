@@ -243,7 +243,7 @@ Existing data is not migrated automatically. To keep it, copy your config and se
 |---|---|
 | `<storage>/config.json` | LLM endpoint, language, telemetry config (managed by `ocr config set`). |
 | `<storage>/rule.json` | Optional global review rules. |
-| `<storage>/sessions/<encoded-repo-path>/<session-id>.jsonl` | Streaming JSONL transcript of every review session, used by `ocr viewer`. |
+| `<storage>/sessions/<encoded-repo-path>/<session-id>.jsonl` or `.jsonl.gz` | Streaming review session journal, used by `ocr viewer`. The `.jsonl.gz` extension is used with `ocr review --session-encoding gzip`. |
 | `~/.opencodereview/{last-update-check,update.lock,update-available}` | NPM wrapper's background update-check state. The wrapper polls for a newer release (every ~18 min by default) and prints an upgrade hint. Disable with `OCR_NO_UPDATE=1`, or tune the interval with `OCR_UPDATE_INTERVAL` (minutes). Not written by the static binary. |
 | `<repo>/.opencodereview/rule.json` | Optional per-project review rules — safe to commit. |
 

@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"strings"
 )
 
 // sessionLockPath is the sidecar the JSONL writer holds open for the life of
@@ -15,10 +14,7 @@ import (
 // crash, so a leftover file does not mean the run is still alive. File
 // modification time is not used: a long model request writes nothing.
 func sessionLockPath(jsonlPath string) string {
-	if strings.HasSuffix(jsonlPath, ".jsonl") {
-		return strings.TrimSuffix(jsonlPath, ".jsonl") + ".lock"
-	}
-	return jsonlPath + ".lock"
+	return JournalStem(jsonlPath) + ".lock"
 }
 
 func sessionLockHeld(jsonlPath string) (bool, error) {
@@ -44,13 +40,16 @@ func sessionLockHeld(jsonlPath string) (bool, error) {
 // ReadWithLiveness samples the writer before parsing: it may finalize and
 // unlock after the reader reaches EOF. An observed session_end always wins.
 func ReadWithLiveness(path string, read func(io.Reader) (ended bool, err error)) (running, aborted bool, err error) {
-	file, err := os.Open(path)
+	file, err := openJournal(path)
 	if err != nil {
 		return false, false, fmt.Errorf("open session %q: %w", path, err)
 	}
 	defer file.Close()
 	held, probeErr := sessionLockHeld(path)
 	ended, err := read(file)
+	if isUnsealedJournal(path, ended, err) {
+		err = nil
+	}
 	if err != nil || ended {
 		return false, false, err
 	}

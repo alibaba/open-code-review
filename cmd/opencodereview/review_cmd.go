@@ -40,6 +40,7 @@ type reviewOptions struct {
 	outputFormat            string
 	audience                string
 	outputPath              string
+	journalEncoding         string
 	background              string
 	backgroundFile          string
 	provider                string
@@ -250,6 +251,7 @@ func executeReviewContext(ctx context.Context, opts reviewOptions) (retErr error
 
 	ag := agent.New(agent.Args{
 		AnalysisEnabled:       opts.analysis,
+		JournalEncoding:       opts.journalEncoding,
 		RepoDir:               cc.RepoDir,
 		From:                  opts.from,
 		To:                    opts.to,

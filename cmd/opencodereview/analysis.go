@@ -115,7 +115,11 @@ func (execution *analysisExecution) prepare(ctx context.Context, request analysi
 		break
 	}
 	reportDir := filepath.Join(parent, request.reviewID)
-	if _, err := os.Stat(reportDir + ".jsonl"); err != nil {
+	path, err := session.FindJournalPath(parent, request.reviewID)
+	if err != nil {
+		return err
+	}
+	if _, err := os.Stat(path); err != nil {
 		return err
 	}
 	if err := os.Mkdir(reportDir, 0700); err != nil {

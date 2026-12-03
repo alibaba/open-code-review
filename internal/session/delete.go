@@ -73,11 +73,7 @@ func sessionPath(repoDir, sessionID string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	path := filepath.Join(dir, sessionID+".jsonl")
-	if filepath.Dir(path) != filepath.Clean(dir) {
-		return "", fmt.Errorf("invalid session id %q: resolves outside the sessions directory", sessionID)
-	}
-	return path, nil
+	return FindJournalPath(dir, sessionID)
 }
 
 // DeleteSession removes one persisted session for a repository.
@@ -89,8 +85,28 @@ func DeleteSession(repoDir, sessionID string) error {
 	if err != nil {
 		return err
 	}
-	if err := removeReport(path); err != nil {
+	if err := removeSessionJournal(path); err != nil {
 		return fmt.Errorf("delete session %q: %w", sessionID, err)
+	}
+	return nil
+}
+
+func removeSessionJournal(path string) error {
+	if err := removeReport(path); err != nil {
+		return err
+	}
+	other := JournalStem(path) + gzipJournalSuffix
+	if isCompressedJournal(path) {
+		other = JournalStem(path) + journalSuffix
+	}
+	if info, err := os.Lstat(other); err == nil {
+		if !info.IsDir() {
+			if err := os.Remove(other); err != nil && !os.IsNotExist(err) {
+				return err
+			}
+		}
+	} else if !os.IsNotExist(err) {
+		return err
 	}
 	removeSessionLock(path)
 	return nil
@@ -100,7 +116,7 @@ func removeReport(path string) error {
 	if _, err := os.Lstat(path); err != nil {
 		return err
 	}
-	directory := strings.TrimSuffix(path, ".jsonl")
+	directory := JournalStem(path)
 	info, err := os.Lstat(directory)
 	if err != nil && !os.IsNotExist(err) {
 		return err
@@ -191,7 +207,10 @@ func FindSessionsByID(sessionID string) ([]Location, error) {
 		if !entry.IsDir() {
 			continue
 		}
-		path := filepath.Join(root, entry.Name(), sessionID+".jsonl")
+		path, err := FindJournalPath(filepath.Join(root, entry.Name()), sessionID)
+		if err != nil {
+			return nil, err
+		}
 		info, statErr := os.Stat(path)
 		if statErr != nil {
 			if os.IsNotExist(statErr) {
@@ -234,13 +253,12 @@ func DeleteSessionAt(loc Location) error {
 	if err != nil {
 		return err
 	}
-	if err := removeReport(path); err != nil {
+	if err := removeSessionJournal(path); err != nil {
 		if os.IsNotExist(err) {
 			return fmt.Errorf("%w: %s", ErrSessionNotFound, loc.SessionID)
 		}
 		return fmt.Errorf("delete session %q: %w", loc.SessionID, err)
 	}
-	removeSessionLock(path)
 	return nil
 }
 
@@ -266,11 +284,12 @@ func resolveLocationPath(loc Location) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	want := filepath.Join(root, loc.EncodedDir, loc.SessionID+".jsonl")
-	if filepath.Clean(loc.Path) != want {
-		return "", fmt.Errorf("%w: %s is not %s", ErrSessionOutsideRoot, loc.Path, want)
+	path := filepath.Clean(loc.Path)
+	want := filepath.Join(root, loc.EncodedDir, loc.SessionID)
+	if id, ok := JournalID(filepath.Base(path)); !ok || id != loc.SessionID || JournalStem(path) != want {
+		return "", fmt.Errorf("%w: %s does not name the journal for %s", ErrSessionOutsideRoot, loc.Path, want)
 	}
-	return want, nil
+	return path, nil
 }
 
 // ListAllSessionIDs returns every saved session id.
@@ -292,20 +311,18 @@ func ListAllSessionIDs() ([]Location, error) {
 		if !entry.IsDir() {
 			continue
 		}
-		files, readErr := os.ReadDir(filepath.Join(root, entry.Name()))
+		directory := filepath.Join(root, entry.Name())
+		files, readErr := os.ReadDir(directory)
 		if readErr != nil {
 			continue
 		}
-		for _, f := range files {
+		for _, f := range JournalEntries(directory, files) {
 			name := f.Name()
-			if f.IsDir() || !strings.HasSuffix(name, ".jsonl") {
-				continue
-			}
-			id := strings.TrimSuffix(name, ".jsonl")
+			id := JournalStem(name)
 			if ValidateSessionID(id) != nil {
 				continue
 			}
-			path := filepath.Join(root, entry.Name(), name)
+			path := filepath.Join(directory, name)
 			repoDir, _ := recordedRepoDir(path)
 			found = append(found, Location{
 				SessionID:  id,

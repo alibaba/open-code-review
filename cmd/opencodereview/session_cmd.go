@@ -565,14 +565,9 @@ func runSessionRmAnywhere(cmd *cobra.Command, sessionID string) error {
 	}
 
 	loc := found[0]
-	summary, summaryErr := session.LoadSummaryAt(loc.Path, sessionID, loc.RepoDir)
-	if summaryErr != nil {
-		return fmt.Errorf("cannot read session %q: %w", sessionID, summaryErr)
-	}
-	readable := summary != nil && !summary.StartTime.IsZero()
-
 	if !sessionRmYes {
-		if readable {
+		summary, err := session.LoadSummaryAt(loc.Path, sessionID, loc.RepoDir)
+		if err == nil && !summary.StartTime.IsZero() {
 			fmt.Fprintf(cmd.OutOrStdout(), "Delete session %s?\n  repo:     %s\n  branch:   %s\n  started:  %s\n  files:    %s\n  comments: %d\n",
 				sessionID, summary.RepoDir, summary.GitBranch, describeStart(*summary), describeFiles(*summary), summary.TotalComments)
 		} else {
@@ -618,7 +613,8 @@ func runSessionRm(cmd *cobra.Command, sessionID string) error {
 	case summaryErr != nil && errors.Is(summaryErr, fs.ErrNotExist):
 		return fmt.Errorf("no session %q for this repository; run 'ocr session list' to see what is saved", sessionID)
 	case summaryErr != nil:
-		return fmt.Errorf("cannot read session %q: %w", sessionID, summaryErr)
+		return fmt.Errorf("cannot read session %q: %w\n\nRun 'ocr session rm %s' without --repo to delete by ID.",
+			sessionID, summaryErr, sessionID)
 	}
 
 	if err := session.CheckSessionRepo(repoDir, sessionID); err != nil {
@@ -662,7 +658,7 @@ func runSessionRm(cmd *cobra.Command, sessionID string) error {
 }
 
 func warnAnalysisDeletion(cmd *cobra.Command, path string) {
-	if _, err := os.Lstat(filepath.Join(strings.TrimSuffix(path, ".jsonl"), "analysis")); err == nil {
+	if _, err := os.Lstat(filepath.Join(session.JournalStem(path), "analysis")); err == nil {
 		fmt.Fprintln(cmd.OutOrStdout(), "  This also deletes the Analysis report, evidence, and logs.")
 	}
 }
@@ -721,7 +717,7 @@ func printSessionDetail(w io.Writer, s *session.Summary, items []session.ItemDet
 	}
 	fmt.Fprintf(w, "  Mode:      %s\n", displayMode(s.ReviewMode))
 	if s.Analysis != nil && s.Analysis.Enabled {
-		fmt.Fprintf(w, "  Analysis:  %s\n", filepath.Join(strings.TrimSuffix(s.FilePath, ".jsonl"), "analysis"))
+		fmt.Fprintf(w, "  Analysis:  %s\n", filepath.Join(session.JournalStem(s.FilePath), "analysis"))
 	}
 	if r := describeRange(*s); r != "" && r != "-" {
 		fmt.Fprintf(w, "  Range:     %s\n", r)
