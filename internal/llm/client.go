@@ -1469,7 +1469,11 @@ func anthropicThinkingBudgetTokens(v any) (int64, bool) {
 	if !ok {
 		return 0, false
 	}
-	switch n := m["budget_tokens"].(type) {
+	return anthropicTokenCount(m["budget_tokens"])
+}
+
+func anthropicTokenCount(value any) (int64, bool) {
+	switch n := value.(type) {
 	case float64:
 		return int64(n), true
 	case json.Number:
@@ -1521,6 +1525,12 @@ func (c *AnthropicClient) CompletionsWithCtx(ctx context.Context, req ChatReques
 	for k, v := range expandSessionKeyInHeaders(c.cfg.ExtraHeaders, sessionKey) {
 		opts = append(opts, option.WithHeader(k, v))
 	}
+	effectiveMaxTokens := params.MaxTokens
+	if override, ok := anthropicTokenCount(c.cfg.ExtraBody["max_tokens"]); ok {
+		// Extra body fields replace SDK parameters on the wire, so the
+		// thinking guard must use the same output limit the provider sees.
+		effectiveMaxTokens = override
+	}
 	for k, v := range expandSessionKeyInBody(c.cfg.ExtraBody, sessionKey) {
 		// Messages.New expects a single JSON body, not SSE. Drop true and
 		// non-boolean stream values to preserve that contract, but forward
@@ -1536,10 +1546,6 @@ func (c *AnthropicClient) CompletionsWithCtx(ctx context.Context, req ChatReques
 		if k == "thinking" {
 			if req.ToolChoice == "required" {
 				continue
-			}
-			effectiveMaxTokens := int64(req.MaxTokens)
-			if effectiveMaxTokens <= 0 {
-				effectiveMaxTokens = defaultAnthropicMaxTokens
 			}
 			if budget, ok := anthropicThinkingBudgetTokens(v); ok && budget >= effectiveMaxTokens {
 				continue
