@@ -185,8 +185,9 @@ func TestProvider_Enumerate_SniffBoundaryPreservesContent(t *testing.T) {
 		{"d_exact.txt", strings.Repeat("x", binarySniffWindow-1) + "\n", false},
 		{"e_long.txt", strings.Repeat("y", binarySniffWindow) + "\nlast\n", false},
 		{"f_binary.bin", strings.Repeat("z", binarySniffWindow-1) + "\x00more bytes", true},
-		{"g_late_nul.txt", strings.Repeat("w", binarySniffWindow) + "\x00\n", false},
-		{"h_empty.txt", "", false},
+		{"g_short_after_binary.txt", "short\n", false},
+		{"h_late_nul.txt", strings.Repeat("w", binarySniffWindow) + "\x00\n", false},
+		{"i_empty.txt", "", false},
 	}
 	for _, fixture := range fixtures {
 		writeFile(t, repo, fixture.name, []byte(fixture.content))

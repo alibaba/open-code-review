@@ -114,8 +114,8 @@ func (p *Provider) Enumerate(ctx context.Context) ([]model.ScanItem, error) {
 	var sniffBuffer [binarySniffWindow]byte
 	for _, rel := range files {
 		// Per-iteration cancellation check: a large repo with thousands of
-		// files may take seconds to walk, and downstream Lstat and file reads
-		// cost syscalls — abort early when ctx is cancelled.
+		// files may take seconds to walk, and downstream Lstat / ReadFile
+		// each cost a syscall — abort early when ctx is cancelled.
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
@@ -139,9 +139,9 @@ func (p *Provider) Enumerate(ctx context.Context) ([]model.ScanItem, error) {
 				rel, info.Size(), p.maxFileSizeBytes)
 			continue
 		}
-		content, binary, err := readScanFile(full, info.Size(), sniffBuffer[:])
+		binary, err := isBinaryFile(full, sniffBuffer[:])
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "[ocr] WARNING: cannot read %s: %v\n", rel, err)
+			fmt.Fprintf(os.Stderr, "[ocr] WARNING: cannot sniff %s: %v\n", rel, err)
 			continue
 		}
 		if binary {
@@ -151,6 +151,11 @@ func (p *Provider) Enumerate(ctx context.Context) ([]model.ScanItem, error) {
 				Path:     rel,
 				IsBinary: true,
 			})
+			continue
+		}
+		content, err := os.ReadFile(full)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "[ocr] WARNING: cannot read %s: %v\n", rel, err)
 			continue
 		}
 		out = append(out, model.ScanItem{
@@ -443,32 +448,18 @@ func countLines(content []byte) int {
 	return n
 }
 
-// readScanFile sniffs and reads through one file handle. The caller supplies
-// a binarySniffWindow-byte buffer and must consume the returned content before
-// reusing it: short text files need no separate byte allocation.
-func readScanFile(path string, size int64, sniff []byte) ([]byte, bool, error) {
+// isBinaryFile reads up to binarySniffWindow bytes from path and reports
+// whether they contain a NUL byte (git's "binary" heuristic). The caller
+// provides a binarySniffWindow-byte buffer that can be reused between files.
+func isBinaryFile(path string, buf []byte) (bool, error) {
 	f, err := os.Open(path)
 	if err != nil {
-		return nil, false, err
+		return false, err
 	}
 	defer f.Close()
-	n, err := io.ReadFull(f, sniff)
+	n, err := io.ReadFull(f, buf)
 	if err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
-		return nil, false, err
+		return false, err
 	}
-	if bytes.IndexByte(sniff[:n], 0) >= 0 {
-		return nil, true, nil
-	}
-	if n < len(sniff) {
-		return sniff[:n], false, nil
-	}
-	var content bytes.Buffer
-	// ReadFrom needs spare capacity to observe EOF without growing the buffer.
-	// A changing file can still grow or shrink after Lstat, as with ReadFile.
-	if size > 0 && size < int64(int(^uint(0)>>1)-bytes.MinRead) {
-		content.Grow(int(size) + bytes.MinRead)
-	}
-	content.Write(sniff[:n])
-	_, err = content.ReadFrom(f)
-	return content.Bytes(), false, err
+	return bytes.IndexByte(buf[:n], 0) >= 0, nil
 }
