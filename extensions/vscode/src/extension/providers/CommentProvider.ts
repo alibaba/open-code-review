@@ -25,6 +25,7 @@ export class CommentProvider {
   private offsets = new LineOffsetTracker();
   private syncListeners: Array<(s: CommentSyncState[]) => void> = [];
   private reviewContext: ReviewContext = { mode: ReviewMode.Workspace };
+  private generation = 0;
 
   private locale: SupportedLocale;
 
@@ -52,6 +53,8 @@ export class CommentProvider {
   /** Display review comments as threads when their locations can be resolved in a Git or workspace snapshot; otherwise show them only in the sidebar. */
   async show(comments: ReviewComment[], ctx: ReviewContext): Promise<void> {
     this.clear();
+    const generation = this.generation;
+    const isCurrent = () => this.generation === generation;
     this.reviewContext = ctx;
     this.comments = comments;
 
@@ -59,14 +62,16 @@ export class CommentProvider {
     if (!root) return;
 
     await this.git.prepareReviewFileStatus(ctx);
+    if (!isCurrent()) return;
     const deps = this.buildAnchorDeps(root, ctx);
 
     let firstShown = -1;
-    for (let i = 0; i < this.comments.length; i++) {
-      const c = this.comments[i];
+    for (let i = 0; i < comments.length; i++) {
+      const c = comments[i];
       this.status.set(i, 'pending');
 
       const anchor = await resolveCommentAnchor(c, ctx, deps);
+      if (!isCurrent()) return;
       if (anchor.kind === 'sidebar') {
         this.jumpBlockReasons.set(i, anchor.reason);
         continue;
@@ -74,6 +79,7 @@ export class CommentProvider {
 
       try {
         await vscode.workspace.openTextDocument(anchor.uri);
+        if (!isCurrent()) return;
         const body = this.renderBody(c, i, 'pending', anchor.locateNote);
         const thread = this.controller.createCommentThread(anchor.uri, anchor.range, [{
           body,
@@ -89,11 +95,13 @@ export class CommentProvider {
         this.jumpable.add(i);
         if (firstShown < 0) firstShown = i;
       } catch {
+        if (!isCurrent()) return;
         this.jumpBlockReasons.set(i, 'mount-failed');
       }
     }
 
     if (firstShown >= 0) await this.jumpTo(firstShown);
+    if (!isCurrent()) return;
     this.emitSync();
   }
 
@@ -199,6 +207,7 @@ export class CommentProvider {
   }
 
   async jumpTo(index: number): Promise<void> {
+    const generation = this.generation;
     const mount = this.mounts.get(index);
     const thread = this.threads.get(index);
     if (!mount || !thread) {
@@ -208,6 +217,7 @@ export class CommentProvider {
 
     if (mount.diff) {
       const opened = await this.openDiffEditor(mount);
+      if (this.generation !== generation) return;
       if (opened) {
         await this.revealInDiffSide(mount.uri, mount.range, mount.side);
       } else {
@@ -216,7 +226,9 @@ export class CommentProvider {
     } else {
       await vscode.window.showTextDocument(mount.uri, { selection: mount.range, preview: false });
     }
-    thread.collapsibleState = vscode.CommentThreadCollapsibleState.Expanded;
+    if (this.generation === generation) {
+      thread.collapsibleState = vscode.CommentThreadCollapsibleState.Expanded;
+    }
   }
 
   private showJumpFailed(index: number): void {
@@ -260,7 +272,9 @@ export class CommentProvider {
     range: vscode.Range,
     side: MountableCommentAnchor['side'],
   ): Promise<void> {
+    const generation = this.generation;
     for (let attempt = 0; attempt < 8; attempt++) {
+      if (this.generation !== generation) return;
       const editor = this.findEditorForUri(uri, side);
       if (editor) {
         editor.selection = new vscode.Selection(range.start, range.end);
@@ -312,6 +326,8 @@ export class CommentProvider {
   }
 
   clear(): void {
+    // Invalidate pending Git/document operations before they can mount again.
+    this.generation++;
     this.threads.forEach((th) => th.dispose());
     this.threads.clear();
     this.mounts.clear();

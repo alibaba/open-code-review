@@ -14,6 +14,7 @@ export class GitService {
   private api: any | null = null;
   private cache: GitState = { branches: [], currentBranch: '', recentCommits: [], workspaceFiles: [] };
   private reviewFileStatus = new Map<string, FileChange['status']>();
+  private reviewStatusGeneration = 0;
 
   constructor(private log?: vscode.OutputChannel) {}
 
@@ -410,12 +411,15 @@ export class GitService {
 
   /** Cache file statuses before a commit or branch review for use when attaching comments. */
   async prepareReviewFileStatus(ctx: ReviewContext): Promise<void> {
+    const generation = ++this.reviewStatusGeneration;
     this.reviewFileStatus.clear();
     if (ctx.mode === ReviewMode.Commit && ctx.commit) {
       const files = await this.getCommitFiles(ctx.commit);
+      if (generation !== this.reviewStatusGeneration) return;
       for (const f of files) this.reviewFileStatus.set(f.path, f.status);
     } else if (ctx.mode === ReviewMode.Branch && ctx.from && ctx.to) {
       const files = await this.getBranchDiff(ctx.from, ctx.to);
+      if (generation !== this.reviewStatusGeneration) return;
       for (const f of files) this.reviewFileStatus.set(f.path, f.status);
     }
   }

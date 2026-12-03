@@ -100,6 +100,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
       case 'startReview': {
         const session = new ReviewSession(this.cli, cwd);
         this.session = session;
+        this.comments.clear();
         // A cancelled CLI may still be stopping after the user starts again.
         const isCurrent = () => this.session === session;
         await session.run(msg.options, {

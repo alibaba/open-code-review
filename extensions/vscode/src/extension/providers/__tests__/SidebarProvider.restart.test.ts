@@ -15,7 +15,7 @@ it('ignores late events from a cancelled review after a new review starts', asyn
     review: jest.fn((_opts, _cwd, log) => new Promise<CliResult>((resolve) => runs.push({ resolve, log }))),
     cancel: jest.fn(),
   };
-  const comments = { onSync: jest.fn(), show: jest.fn() };
+  const comments = { onSync: jest.fn(), show: jest.fn(), clear: jest.fn() };
   const sidebar = new SidebarProvider(
     vscode.Uri.file('/extension'), cli as unknown as CliService,
     {} as ConfigService, {} as GitService, comments as unknown as CommentProvider,
