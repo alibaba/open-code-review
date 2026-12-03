@@ -19,6 +19,9 @@ import (
 // It is a package var (not const) so tests can shrink it.
 var keyCmdTimeout = 60 * time.Second
 
+// Distinguish the helper's own time limit from a caller deadline or cancellation.
+var errKeyCmdTimeout = errors.New("credential command timeout")
+
 // keyCmdWaitDelay bounds how long Wait keeps waiting on the child's stdout pipe
 // after the command's own deadline has passed. Package var (not const) so tests
 // can shrink it, same as keyCmdTimeout.
@@ -88,11 +91,14 @@ func (b *cappedBuffer) Write(p []byte) (int, error) {
 // so those prompts can be answered. Any failure is a hard error, never a silent
 // fallback. The resolved credential is used in memory only and is never written
 // to config or logged.
-func resolveKeyCmd(cmd, label string) (string, error) {
+func resolveKeyCmd(parent context.Context, cmd, label string) (string, error) {
 	if err := validateKeyCmd(cmd, label); err != nil {
 		return "", err
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), keyCmdTimeout)
+	if parent == nil {
+		parent = context.Background()
+	}
+	ctx, cancel := context.WithTimeoutCause(parent, keyCmdTimeout, errKeyCmdTimeout)
 	defer cancel()
 
 	c := newKeyCmd(ctx, cmd)
@@ -119,9 +125,12 @@ func resolveKeyCmd(cmd, label string) (string, error) {
 	// Checked first so a timeout reports as such instead of as the SIGKILL exit
 	// status it produces. (Run has already joined every stdout copier, so the
 	// buffer below is safe to read on all paths.)
-	if ctx.Err() == context.DeadlineExceeded {
+	if context.Cause(ctx) == errKeyCmdTimeout {
 		// Wrap ctx.Err() so callers can errors.Is(err, context.DeadlineExceeded).
 		return "", fmt.Errorf("%s timed out after %s: %w", label, keyCmdTimeout, ctx.Err())
+	}
+	if err := ctx.Err(); err != nil {
+		return "", fmt.Errorf("%s interrupted: %w", label, err)
 	}
 	if out.overflow {
 		return "", fmt.Errorf("%s produced more than 64KiB of output", label)

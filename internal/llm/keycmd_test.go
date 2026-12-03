@@ -6,6 +6,7 @@
 package llm
 
 import (
+	"context"
 	"os"
 	"strings"
 	"testing"
@@ -57,7 +58,7 @@ func TestResolveKeyCmd(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			got, err := resolveKeyCmd(tt.cmd, "api_key_cmd for provider \"x\"")
+			got, err := resolveKeyCmd(context.Background(), tt.cmd, "api_key_cmd for provider \"x\"")
 			if tt.wantErr != "" {
 				if err == nil {
 					t.Fatalf("expected error containing %q, got nil (output %q)", tt.wantErr, got)
@@ -119,7 +120,7 @@ func TestResolveKeyCmd_Timeout(t *testing.T) {
 	keyCmdWaitDelay = 100 * time.Millisecond
 	t.Cleanup(func() { keyCmdTimeout, keyCmdWaitDelay = origTimeout, origDelay })
 
-	_, err := resolveKeyCmd("sleep 5 2>/dev/null", "api_key_cmd for provider \"x\"")
+	_, err := resolveKeyCmd(context.Background(), "sleep 5 2>/dev/null", "api_key_cmd for provider \"x\"")
 	if err == nil {
 		t.Fatal("expected timeout error, got nil")
 	}
@@ -142,7 +143,7 @@ func TestResolveKeyCmd_WaitDelayBoundsOrphanHoldingPipe(t *testing.T) {
 	// the test binary's stderr until EOF, so leaving it attached would stall the
 	// run for the full sleep even though resolveKeyCmd returned immediately.
 	start := time.Now()
-	_, err := resolveKeyCmd("sleep 30 2>/dev/null & printf tok", `api_key_cmd for provider "x"`)
+	_, err := resolveKeyCmd(context.Background(), "sleep 30 2>/dev/null & printf tok", `api_key_cmd for provider "x"`)
 	elapsed := time.Since(start)
 
 	if elapsed > 5*time.Second {
@@ -184,7 +185,7 @@ func TestResolveKeyCmd_StdinWired(t *testing.T) {
 		t.Fatalf("close stdin pipe writer: %v", err)
 	}
 
-	got, err := resolveKeyCmd(`read -r x; printf %s "$x"`, `api_key_cmd for provider "x"`)
+	got, err := resolveKeyCmd(context.Background(), `read -r x; printf %s "$x"`, `api_key_cmd for provider "x"`)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -194,7 +195,7 @@ func TestResolveKeyCmd_StdinWired(t *testing.T) {
 }
 
 func TestResolveKeyCmd_LabelInError(t *testing.T) {
-	_, err := resolveKeyCmd("false", `auth_token_cmd for llm config`)
+	_, err := resolveKeyCmd(context.Background(), "false", `auth_token_cmd for llm config`)
 	if err == nil || !strings.HasPrefix(err.Error(), "auth_token_cmd for llm config") {
 		t.Fatalf("expected label prefix in error, got %v", err)
 	}

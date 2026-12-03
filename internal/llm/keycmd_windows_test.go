@@ -75,7 +75,7 @@ func TestResolveKeyCmd(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			got, err := resolveKeyCmd(tt.cmd, `api_key_cmd for provider "x"`)
+			got, err := resolveKeyCmd(context.Background(), tt.cmd, `api_key_cmd for provider "x"`)
 			if tt.wantErr != "" {
 				if err == nil {
 					t.Fatalf("expected error containing %q, got nil (output %q)", tt.wantErr, got)
@@ -106,7 +106,7 @@ func TestResolveKeyCmd_Timeout(t *testing.T) {
 	// redirected for the same reason the unix twin redirects it: the killed
 	// command's orphan would otherwise hold the test binary's stderr, which
 	// cmd/go reads to EOF, stalling the run past the point resolveKeyCmd returned.
-	_, err := resolveKeyCmd("ping -n 6 127.0.0.1 2>nul", `api_key_cmd for provider "x"`)
+	_, err := resolveKeyCmd(context.Background(), "ping -n 6 127.0.0.1 2>nul", `api_key_cmd for provider "x"`)
 	if err == nil {
 		t.Fatal("expected timeout error, got nil")
 	}
@@ -138,7 +138,7 @@ func TestResolveKeyCmd_StdinWired(t *testing.T) {
 
 	// findstr "^" copies every stdin line to stdout; ^ is passed through verbatim
 	// under /S rather than treated as cmd.exe's escape character.
-	got, err := resolveKeyCmd(`findstr "^"`, `api_key_cmd for provider "x"`)
+	got, err := resolveKeyCmd(context.Background(), `findstr "^"`, `api_key_cmd for provider "x"`)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -148,7 +148,7 @@ func TestResolveKeyCmd_StdinWired(t *testing.T) {
 }
 
 func TestResolveKeyCmd_LabelInError(t *testing.T) {
-	_, err := resolveKeyCmd("exit 1", `auth_token_cmd for llm config`)
+	_, err := resolveKeyCmd(context.Background(), "exit 1", `auth_token_cmd for llm config`)
 	if err == nil || !strings.HasPrefix(err.Error(), "auth_token_cmd for llm config") {
 		t.Fatalf("expected label prefix in error, got %v", err)
 	}

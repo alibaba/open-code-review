@@ -398,7 +398,7 @@ func tryOCRConfig(path string, opts ResolveOptions) (ResolvedEndpoint, bool, err
 		return tryProviderConfig(cfg, opts.Model, opts.Context)
 	}
 
-	return tryLegacyLlmConfig(cfg, opts.Model)
+	return tryLegacyLlmConfig(cfg, opts.Model, opts.Context)
 }
 
 // tryProviderConfig resolves an endpoint from the provider-based configuration.
@@ -603,7 +603,7 @@ func tryProviderConfig(cfg configFile, modelOverride string, callerContext conte
 	// means a real 1Password / Touch ID prompt for a value nothing consumes.
 	// For everyone else a failing command is a hard error.
 	if apiKey == "" && apiKeyCmd != "" && !ambientAuth {
-		resolved, err := resolveKeyCmd(apiKeyCmd, fmt.Sprintf("api_key_cmd for provider %q", cfg.Provider))
+		resolved, err := resolveKeyCmd(callerContext, apiKeyCmd, fmt.Sprintf("api_key_cmd for provider %q", cfg.Provider))
 		if err != nil {
 			return ResolvedEndpoint{}, false, err
 		}
@@ -629,7 +629,7 @@ func tryProviderConfig(cfg configFile, modelOverride string, callerContext conte
 }
 
 // tryLegacyLlmConfig resolves an endpoint from the legacy llm config block.
-func tryLegacyLlmConfig(cfg configFile, modelOverride string) (ResolvedEndpoint, bool, error) {
+func tryLegacyLlmConfig(cfg configFile, modelOverride string, callerContext context.Context) (ResolvedEndpoint, bool, error) {
 	model := cfg.Llm.Model
 	if modelOverride != "" {
 		model = modelOverride
@@ -709,7 +709,7 @@ func tryLegacyLlmConfig(cfg configFile, modelOverride string) (ResolvedEndpoint,
 	// incompleteness check above), so a failing command is a hard error and an
 	// incomplete or invalid block never prompts for a credential.
 	if token == "" {
-		resolved, err := resolveKeyCmd(tokenCmd, "auth_token_cmd for llm config")
+		resolved, err := resolveKeyCmd(callerContext, tokenCmd, "auth_token_cmd for llm config")
 		if err != nil {
 			return ResolvedEndpoint{}, false, err
 		}
