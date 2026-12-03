@@ -582,7 +582,7 @@ Sıfırdan farklı çıkış, eksik uç nokta yapılandırması veya istek hatas
 ### `ocr llm providers` {#ocr-llm-providers}
 
 ```text
-ocr llm providers
+ocr llm providers [--json]
 ```
 
 Yerleşik sağlayıcıları üç sütunlu tabloda listeler:
@@ -596,6 +596,10 @@ Built-in providers:
 ```
 
 Ardından etkileşimli `ocr config provider` veya etkileşimsiz `ocr config set provider <name>` ile yapılandırma ipucu gösterilir.
+
+| Seçenek | Varsayılan | Açıklama |
+|---|---|---|
+| `--json` | `false` | Sağlayıcıların üst verilerini ve model listelerini tablo yerine bir JSON dizisi olarak gösterir. |
 
 ## `ocr viewer` {#ocr-viewer}
 
