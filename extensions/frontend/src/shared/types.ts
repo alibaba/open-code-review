@@ -50,6 +50,7 @@ export interface CliResult {
 
 export interface ProviderEntry {
   apiKey?: string;
+  hasApiKeyCommand?: boolean;
   url?: string;
   protocol?: string;
   model?: string;
@@ -65,6 +66,7 @@ export interface OcrConfig {
   llm: {
     url: string;
     authToken: string;
+    hasAuthTokenCommand?: boolean;
     model: string;
     useAnthropic: boolean;
     authHeader?: string;

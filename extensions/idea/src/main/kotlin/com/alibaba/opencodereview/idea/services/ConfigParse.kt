@@ -35,6 +35,7 @@ private fun parseProviderEntry(raw: JsonElement?): ProviderEntry {
     }
     return ProviderEntry(
         apiKey = obj.strAt("api_key"),
+        hasApiKeyCommand = obj.strAt("api_key_cmd").isNotBlank(),
         url = obj.strAt("url"),
         protocol = obj.strAt("protocol"),
         model = obj.strAt("model"),
@@ -64,6 +65,7 @@ fun parseConfig(raw: String): OcrConfig? {
         llm = LlmConfig(
             url = llm.strAt("url"),
             authToken = llm.strAt("auth_token"),
+            hasAuthTokenCommand = llm.strAt("auth_token_cmd").isNotBlank(),
             model = llm.strAt("model"),
             useAnthropic = !isExplicitFalse(llm?.get("use_anthropic")),
             authHeader = llm.strAt("auth_header"),

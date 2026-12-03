@@ -452,7 +452,7 @@ function CustomForm({
 
   const canSaveCreate = isValidProviderName(name) && url.trim() !== '' && model.trim() !== '' && apiKey.trim() !== '';
   const canSaveEdit = !isCreate && isValidProviderName(name) && url.trim() !== '' && model.trim() !== ''
-    && Boolean(entry?.apiKey || apiKey.trim());
+    && Boolean(entry?.apiKey || entry?.hasApiKeyCommand || apiKey.trim());
   const canSave = isCreate ? canSaveCreate : canSaveEdit;
 
   const buildCreateEntries = () => buildCustomCreateSaveEntries({

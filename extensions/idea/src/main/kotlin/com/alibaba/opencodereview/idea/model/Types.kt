@@ -115,6 +115,7 @@ data class CliResult(
 @Serializable
 data class ProviderEntry(
     val apiKey: String = "",
+    val hasApiKeyCommand: Boolean = false,
     val url: String = "",
     val protocol: String = "",
     val model: String = "",
@@ -126,6 +127,7 @@ data class ProviderEntry(
 data class LlmConfig(
     val url: String = "",
     val authToken: String = "",
+    val hasAuthTokenCommand: Boolean = false,
     val model: String = "",
     val useAnthropic: Boolean = true,
     val authHeader: String = "",

@@ -21,12 +21,12 @@ describe('parseConfig', () => {
       provider: 'anthropic',
       model: '',
       providers: {
-        anthropic: { apiKey: 'k', url: '', protocol: '', model: 'claude-opus-4-6', models: ['claude-opus-4-6'], authHeader: '' },
+        anthropic: { apiKey: 'k', hasApiKeyCommand: false, url: '', protocol: '', model: 'claude-opus-4-6', models: ['claude-opus-4-6'], authHeader: '' },
       },
       customProviders: {
-        'my-llm': { apiKey: 'k2', url: 'https://x', protocol: 'openai', model: 'm', authHeader: '' },
+        'my-llm': { apiKey: 'k2', hasApiKeyCommand: false, url: 'https://x', protocol: 'openai', model: 'm', authHeader: '' },
       },
-      llm: { url: 'u', authToken: 't', model: 'm', useAnthropic: true, authHeader: 'x-api-key' },
+      llm: { url: 'u', authToken: 't', hasAuthTokenCommand: false, model: 'm', useAnthropic: true, authHeader: 'x-api-key' },
       language: 'Chinese',
     });
   });

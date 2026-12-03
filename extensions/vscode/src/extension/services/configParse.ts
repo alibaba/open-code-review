@@ -10,6 +10,7 @@ function parseProviderEntry(raw: Record<string, unknown> | undefined): ProviderE
     : undefined;
   return {
     apiKey: typeof raw.api_key === 'string' ? raw.api_key : '',
+    hasApiKeyCommand: typeof raw.api_key_cmd === 'string' && raw.api_key_cmd.trim() !== '',
     url: typeof raw.url === 'string' ? raw.url : '',
     protocol: typeof raw.protocol === 'string' ? raw.protocol : '',
     model: typeof raw.model === 'string' ? raw.model : '',
@@ -39,6 +40,7 @@ export function parseConfig(raw: string): OcrConfig | null {
     llm: {
       url: llm.url || '',
       authToken: llm.auth_token || '',
+      hasAuthTokenCommand: typeof llm.auth_token_cmd === 'string' && llm.auth_token_cmd.trim() !== '',
       model: llm.model || '',
       useAnthropic: llm.use_anthropic !== false,
       authHeader: llm.auth_header || '',

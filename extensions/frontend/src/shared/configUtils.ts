@@ -68,7 +68,7 @@ export function describeActiveProvider(config: OcrConfig | null): ActiveProvider
     };
   }
 
-  if (config.llm.url && config.llm.model && config.llm.authToken) {
+  if (config.llm.url && config.llm.model && (config.llm.authToken || config.llm.hasAuthTokenCommand)) {
     return {
       kind: 'legacy',
       name: 'legacy',
@@ -92,10 +92,10 @@ export function isConfigReady(config: OcrConfig | null): boolean {
       : config.customProviders[config.provider];
     if (!entry?.model) return false;
     if (preset) return true;
-    return Boolean(entry.url && entry.protocol && entry.apiKey);
+    return Boolean(entry.url && entry.protocol && (entry.apiKey || entry.hasApiKeyCommand));
   }
 
-  return Boolean(config.llm.url && config.llm.model && config.llm.authToken);
+  return Boolean(config.llm.url && config.llm.model && (config.llm.authToken || config.llm.hasAuthTokenCommand));
 }
 
 export function buildOfficialSaveEntries(

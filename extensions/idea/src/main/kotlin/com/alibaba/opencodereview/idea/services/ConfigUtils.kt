@@ -16,8 +16,9 @@ import java.util.Locale
 
 /**
  * Whether the configuration is ready (a review can start directly, with no environment onboarding).
- * With a provider selected: presets need a model, and custom providers also need url/protocol/apiKey.
- * With no provider selected: fall back to the `llm` trio (url/model/authToken).
+ * With a provider selected: presets need a model; custom providers also need url/protocol and credentials.
+ * With no provider selected: fall back to the `llm` url/model and credentials.
+ * A configured credential command satisfies the same requirement as a stored key.
  */
 fun isConfigReady(config: OcrConfig?): Boolean {
     if (config == null) return false
@@ -32,10 +33,11 @@ fun isConfigReady(config: OcrConfig?): Boolean {
             if (preset) config.providers[key] else config.customProviders[key]
         if (entry == null || entry.model.isBlank()) return false
         if (preset) return true
-        return entry.url.isNotBlank() && entry.protocol.isNotBlank() && entry.apiKey.isNotBlank()
+        return entry.url.isNotBlank() && entry.protocol.isNotBlank() &&
+            (entry.apiKey.isNotBlank() || entry.hasApiKeyCommand)
     }
 
     return config.llm.url.isNotBlank() &&
         config.llm.model.isNotBlank() &&
-        config.llm.authToken.isNotBlank()
+        (config.llm.authToken.isNotBlank() || config.llm.hasAuthTokenCommand)
 }
