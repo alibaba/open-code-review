@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 alibaba/open-code-review Contributors
 
-import { CliResult, CommentStatus, FileChange, GitState, LogLine, OcrConfig, ReviewMode, ReviewState } from '../shared/types';
+import { CliResult, CliRunOptions, CommentStatus, FileChange, GitState, LogLine, OcrConfig, ReviewMode, ReviewState } from '../shared/types';
 import { SupportedLocale } from '../shared/i18n';
 import { HostToWebview } from '../shared/messages';
 
@@ -18,6 +18,7 @@ export interface AppState {
   commentStatus: Record<number, CommentStatus>;
   commentJumpable: Record<number, boolean>;
   reviewMode: ReviewMode;
+  reviewOptions: CliRunOptions | null;
   locale: SupportedLocale;
 }
 
@@ -32,6 +33,7 @@ export const initialState: AppState = {
   commentStatus: {},
   commentJumpable: {},
   reviewMode: ReviewMode.Workspace,
+  reviewOptions: null,
   locale: 'en',
 };
 
@@ -42,14 +44,14 @@ const STATE_TO_VIEW: Record<ReviewState, AppView> = {
 
 export type LocalAction =
   | { type: 'filesLoading' }
-  | { type: 'startReview'; mode: ReviewMode };
+  | { type: 'startReview'; options: CliRunOptions };
 
 export function reducer(state: AppState, msg: HostToWebview | LocalAction): AppState {
   switch (msg.type) {
     case 'filesLoading':
       return { ...state, filesLoading: true };
     case 'startReview':
-      return { ...state, reviewMode: msg.mode };
+      return { ...state, reviewMode: msg.options.mode, reviewOptions: { ...msg.options } };
     case 'init':
       return {
         ...state,

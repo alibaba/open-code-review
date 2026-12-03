@@ -28,8 +28,11 @@ export function App() {
   const partialFailure = state.view === 'failed' && !!result?.executionError;
   const configured = isConfigReady(state.config);
   const start = (options: CliRunOptions) => {
-    dispatch({ type: 'startReview', mode: options.mode });
+    dispatch({ type: 'startReview', options });
     bridge.post({ type: 'startReview', options });
+  };
+  const retry = () => {
+    start(state.reviewOptions ?? { mode: ReviewMode.Workspace });
   };
   const onModeChange = (mode: ReviewMode) => {
     dispatch({ type: 'filesLoading' });
@@ -60,7 +63,7 @@ export function App() {
             <div class="result-region">
               {state.view === 'running' && <RunningView logs={state.logs} onCancel={() => bridge.post({ type: 'cancelReview' })} />}
               {state.view === 'failed' && <FailedView error={state.session.error} partial={partialFailure} logs={state.logs}
-                onRetry={() => start({ mode: ReviewMode.Workspace })} />}
+                onRetry={retry} />}
               {(state.view === 'done' || partialFailure) && result && (
                 <DoneView result={result} commentStatus={state.commentStatus}
                   commentJumpable={state.commentJumpable} logs={partialFailure ? [] : state.logs}
