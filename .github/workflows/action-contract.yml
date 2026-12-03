@@ -14,6 +14,7 @@ on:
       - 'bin/ocr.test.js'
       - 'package.json'
       - 'scripts/platform.js'
+      - 'scripts/install*.js'
       - 'scripts/version.js'
       - 'scripts/github-actions/**'
       - 'examples/github_actions/README.md'
@@ -28,6 +29,7 @@ on:
       - 'bin/ocr.test.js'
       - 'package.json'
       - 'scripts/platform.js'
+      - 'scripts/install*.js'
       - 'scripts/version.js'
       - 'scripts/github-actions/**'
       - 'examples/github_actions/README.md'
@@ -66,3 +68,6 @@ jobs:
 
       - name: Test launcher contracts
         run: npm run test:launcher
+
+      - name: Test installer contracts
+        run: npm run test:installer

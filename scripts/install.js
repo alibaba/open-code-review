@@ -102,7 +102,14 @@ function download(url, maxRedirects = 10) {
     https.get(url, (res) => {
       if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
         res.resume();
-        download(res.headers.location, maxRedirects - 1).then(resolve).catch(reject);
+        let redirectedUrl;
+        try {
+          redirectedUrl = new URL(res.headers.location, url).href;
+        } catch (err) {
+          reject(err);
+          return;
+        }
+        download(redirectedUrl, maxRedirects - 1).then(resolve).catch(reject);
         return;
       }
       if (res.statusCode !== 200) {
