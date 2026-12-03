@@ -30,6 +30,13 @@ func NewCodeSearch(fr *FileReader) *CodeSearchProvider { return &CodeSearchProvi
 
 func (p *CodeSearchProvider) Tool() Tool { return CodeSearch }
 
+func CodeSearchNoMatches(usePerlRegexp bool) string {
+	if usePerlRegexp {
+		return "No matches found\nSearch mode: regex (use_perl_regexp: true)."
+	}
+	return "No matches found\nSearch mode: literal. If you intended a regex search, set use_perl_regexp: true."
+}
+
 func (p *CodeSearchProvider) Execute(ctx context.Context, args map[string]any) (string, error) {
 	return p.Access.execute(ctx, args, p.FileReader, func(reader *FileReader) (string, error) {
 		selected := *p
@@ -128,7 +135,7 @@ func (p *CodeSearchProvider) runGitGrep(parentCtx context.Context, cmdArgs []str
 	defer cancel()
 
 	if p.FileReader.Runner != nil {
-		stdout, stderr, err := p.FileReader.Runner.RunSplit(ctx, p.FileReader.RepoDir, cmdArgs...)
+		stdout, stderr, err := p.FileReader.Runner.RunGrep(ctx, p.FileReader.RepoDir, cmdArgs...)
 		if ctx.Err() != nil && err != nil {
 			return "", "", ctx.Err()
 		}
@@ -183,7 +190,7 @@ func (p *CodeSearchProvider) gitGrep(ctx context.Context, searchText string, cas
 				exitCode = exitErr.ExitCode()
 			}
 			if errStr == "" && exitCode == 1 {
-				return "No matches found", nil
+				return CodeSearchNoMatches(usePerlRegexp), nil
 			}
 			trimmedErr := trimGitUsage(errStr, exitCode)
 			if trimmedErr == "" {

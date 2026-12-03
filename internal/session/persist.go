@@ -17,6 +17,7 @@ import (
 
 	"github.com/alibaba/open-code-review/internal/llm"
 	"github.com/alibaba/open-code-review/internal/model"
+	"github.com/alibaba/open-code-review/internal/ocrhome"
 )
 
 var sessionSubDir = "sessions"
@@ -39,6 +40,7 @@ type jsonlWriter struct {
 	resumedFrom     string
 	analysisEnabled bool
 	file            *os.File
+	lockFile        *os.File
 	writer          *bufio.Writer
 	lastUUID        string // tracks chain of records via parentUuid
 }
@@ -112,18 +114,35 @@ func encodeRepoPath(p string) string {
 }
 
 func (jw *jsonlWriter) open() error {
-	home, err := os.UserHomeDir()
+	home, err := ocrhome.Dir()
 	if err != nil {
-		return fmt.Errorf("resolve home dir: %w", err)
+		return fmt.Errorf("resolve OCR home: %w", err)
 	}
 
-	sessionDir := filepath.Join(home, ".opencodereview", sessionSubDir, encodeRepoPath(jw.repoDir))
+	sessionDir := filepath.Join(home, sessionSubDir, encodeRepoPath(jw.repoDir))
 	if err := os.MkdirAll(sessionDir, 0700); err != nil {
 		return fmt.Errorf("create session dir: %w", err)
 	}
 
 	filename := filepath.Join(sessionDir, jw.sessionID+".jsonl")
-	return jw.openFile(filename, os.O_TRUNC)
+	lockPath := sessionLockPath(filename)
+	lf, err := os.OpenFile(lockPath, os.O_CREATE|os.O_EXCL|os.O_RDWR, 0600)
+	if err != nil {
+		return fmt.Errorf("open session lock: %w", err)
+	}
+	if err := lockExclusive(lf); err != nil {
+		lf.Close()
+		os.Remove(lockPath)
+		return fmt.Errorf("lock session: %w", err)
+	}
+	if err := jw.openFile(filename, os.O_EXCL); err != nil {
+		lf.Close()
+		os.Remove(lockPath)
+		return err
+	}
+
+	jw.lockFile = lf
+	return nil
 }
 
 func (jw *jsonlWriter) openFile(filename string, flags int) error {
@@ -131,10 +150,16 @@ func (jw *jsonlWriter) openFile(filename string, flags int) error {
 	if err != nil {
 		return fmt.Errorf("open session file: %w", err)
 	}
-
 	jw.file = f
 	jw.writer = bufio.NewWriter(f)
 	return nil
+}
+
+func (jw *jsonlWriter) closeLockLocked() {
+	if jw.lockFile != nil {
+		_ = jw.lockFile.Close()
+		jw.lockFile = nil
+	}
 }
 
 func (jw *jsonlWriter) writeRecordLocked(rec map[string]any) {
@@ -188,9 +213,10 @@ func (jw *jsonlWriter) WriteSessionStart(startTime time.Time) string {
 	jw.mu.Lock()
 	defer jw.mu.Unlock()
 	jw.writeRecordLocked(rec)
-	if jw.analysisEnabled {
-		jw.writer.Flush()
-	}
+	// Flush now so a reader can see the run, and its metadata, before the
+	// first checkpoint. The buffer would otherwise hold this record through
+	// a long model request.
+	jw.writer.Flush()
 	jw.lastUUID = uuid
 	return uuid
 }
@@ -399,6 +425,10 @@ func (jw *jsonlWriter) WriteSessionEnd(duration time.Duration, filesReviewed []s
 
 	jw.mu.Lock()
 	defer jw.mu.Unlock()
+	// Drop the liveness lock when this function returns. On success
+	// session_end is flushed first, so a reader sees the terminal record.
+	// On failure the session file is already closed and the run is not live.
+	defer jw.closeLockLocked()
 	rec := map[string]any{
 		"uuid":             uuid,
 		"parentUuid":       jw.lastUUID,
@@ -457,4 +487,5 @@ func (jw *jsonlWriter) flushAndClose() {
 	if jw.file != nil {
 		jw.file.Close()
 	}
+	jw.closeLockLocked()
 }
