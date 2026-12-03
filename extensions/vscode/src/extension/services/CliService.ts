@@ -80,9 +80,8 @@ export class CliService {
     }
     const node = await this.probeCommand('node');
     const npm = node.ok ? await this.probeCommand('npm') : { ok: false };
-    const ocr = node.ok && npm.ok
-      ? await this.probeCommand(this.cliPath)
-      : { ok: false };
+    // Release binaries run without Node/npm; those tools are needed only for npm installation.
+    const ocr = await this.probeCommand(this.cliPath);
     const env = { node, npm, ocr };
     this.envCache = { env, at: Date.now() };
     return env;

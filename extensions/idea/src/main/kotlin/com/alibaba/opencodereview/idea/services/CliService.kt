@@ -66,12 +66,12 @@ class CliService(private val cliPath: String = "ocr") {
 
     fun isAvailable(): Boolean = checkEnvironment().ocr.ok
 
-    /** Probes node -> npm -> ocr in order with short-circuiting: once one is unavailable the rest fail immediately, avoiding pointless waits. */
+    /** Probe OCR independently: release binaries do not need the Node/npm installation tools. */
     fun checkEnvironment(force: Boolean = false): EnvCheckResult {
         if (!force) getCachedEnvironment()?.let { return it }
         val node = probeCommand("node")
         val npm = if (node.ok) probeCommand("npm") else EnvToolStatus()
-        val ocr = if (node.ok && npm.ok) probeCommand(cliPath) else EnvToolStatus()
+        val ocr = probeCommand(cliPath)
         val env = EnvCheckResult(node, npm, ocr)
         envCache = env to System.currentTimeMillis()
         return env
