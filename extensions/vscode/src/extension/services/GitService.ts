@@ -6,14 +6,14 @@ import * as vscode from 'vscode';
 import { readFile } from 'fs/promises';
 import { execFile } from 'child_process';
 import { GitState, FileChange, ReviewMode, ReviewContext } from '@shared/types';
-import { buildWorkspaceFiles, branchRefCandidates, parseNameStatus, pickRepoRoot } from './gitMap';
+import { buildWorkspaceFiles, branchRefCandidates, GitFileChange, parseNameStatus, pickRepoRoot } from './gitMap';
 
 const WORKSPACE_REFRESH_DEBOUNCE_MS = 300;
 
 export class GitService {
   private api: any | null = null;
   private cache: GitState = { branches: [], currentBranch: '', recentCommits: [], workspaceFiles: [] };
-  private reviewFileStatus = new Map<string, FileChange['status']>();
+  private reviewFileStatus = new Map<string, GitFileChange>();
 
   constructor(private log?: vscode.OutputChannel) {}
 
@@ -204,7 +204,7 @@ export class GitService {
   }
 
   /** Compare branches using a three-dot diff from the merge base. */
-  async getBranchDiff(from: string, to: string): Promise<FileChange[]> {
+  async getBranchDiff(from: string, to: string): Promise<GitFileChange[]> {
     const root = await this.repoRoot();
     if (!root || !from || !to) return [];
 
@@ -237,7 +237,7 @@ export class GitService {
   }
 
   /** List files changed in a single commit relative to its parent. */
-  async getCommitFiles(sha: string): Promise<FileChange[]> {
+  async getCommitFiles(sha: string): Promise<GitFileChange[]> {
     const root = await this.repoRoot();
     if (!root || !sha) return [];
     try {
@@ -286,7 +286,9 @@ export class GitService {
 
     if (opts.mode === ReviewMode.Workspace) {
       const emptyRef = '';
-      const left = api.toGitUri(fileUri, opts.status === 'added' ? emptyRef : 'HEAD');
+      const oldPath = opts.status === 'renamed'
+        ? await this.renameSource(root, opts.path, ['HEAD']) : opts.path;
+      const left = api.toGitUri(vscode.Uri.file(`${root}/${oldPath}`), opts.status === 'added' ? emptyRef : 'HEAD');
       const right = opts.status === 'deleted' ? api.toGitUri(fileUri, emptyRef) : fileUri;
       const label = t(resolveLocale(vscode.env.language), 'ext.git.workspaceVsHead');
       await this.presentDiff(left, right, `${opts.path} (${label})`);
@@ -300,6 +302,7 @@ export class GitService {
       const rightRef = opts.status === 'deleted' ? null : opts.commit;
       await this.presentRefDiff(api, root, opts.path, opts.status, leftRef, rightRef, `${opts.path} (${label})`, {
         fallbackRange: `${parent}..${opts.commit}`,
+        oldPath: opts.status === 'renamed' ? await this.renameSource(root, opts.path, [parent, opts.commit]) : opts.path,
       });
       return;
     }
@@ -314,7 +317,19 @@ export class GitService {
       const rightRef = opts.status === 'deleted' ? null : resolvedTo;
       await this.presentRefDiff(api, root, opts.path, opts.status, leftRef, rightRef, `${opts.path} (${label})`, {
         fallbackRange: `${resolvedFrom}...${resolvedTo}`,
+        oldPath: opts.status === 'renamed' ? await this.renameSource(root, opts.path, [base, resolvedTo]) : opts.path,
       });
+    }
+  }
+
+  /** Recover the source path for a file-list diff without depending on review state. */
+  private async renameSource(root: string, relPath: string, revisions: string[]): Promise<string> {
+    try {
+      const out = await runGit(root, ['diff', '--name-status', '--find-renames', '--end-of-options', ...revisions, '--']);
+      return parseNameStatus(out).find((file) => file.path === relPath)?.oldPath ?? relPath;
+    } catch (e) {
+      this.trace(`renameSource failed: ${e instanceof Error ? e.message : String(e)}`);
+      return relPath;
     }
   }
 
@@ -327,13 +342,13 @@ export class GitService {
     leftRef: string | null,
     rightRef: string | null,
     title: string,
-    opts: { fallbackRange: string },
+    opts: { fallbackRange: string; oldPath: string },
   ): Promise<void> {
-    const left = await this.resolveDiffSide(api, root, relPath, leftRef, status, 'left');
+    const left = await this.resolveDiffSide(api, root, opts.oldPath, leftRef, status, 'left');
     const right = await this.resolveDiffSide(api, root, relPath, rightRef, status, 'right');
     const opened = await this.presentDiff(left, right, title);
     if (!opened) {
-      await this.presentPatchDiff(root, opts.fallbackRange, relPath, title);
+      await this.presentPatchDiff(root, opts.fallbackRange, relPath, title, opts.oldPath);
     }
   }
 
@@ -376,10 +391,12 @@ export class GitService {
     range: string,
     relPath: string,
     title: string,
+    oldPath: string,
   ): Promise<void> {
     let patch = '';
     try {
-      patch = await runGit(root, ['diff', range, '--', relPath]);
+      const paths = [...new Set([oldPath, relPath])].map((path) => `:(top,literal)${path}`);
+      patch = await runGit(root, ['diff', range, '--', ...paths]);
     } catch (e) {
       this.trace(`presentPatchDiff failed: ${e instanceof Error ? e.message : String(e)}`);
     }
@@ -413,15 +430,15 @@ export class GitService {
     this.reviewFileStatus.clear();
     if (ctx.mode === ReviewMode.Commit && ctx.commit) {
       const files = await this.getCommitFiles(ctx.commit);
-      for (const f of files) this.reviewFileStatus.set(f.path, f.status);
+      for (const f of files) this.reviewFileStatus.set(f.path, f);
     } else if (ctx.mode === ReviewMode.Branch && ctx.from && ctx.to) {
       const files = await this.getBranchDiff(ctx.from, ctx.to);
-      for (const f of files) this.reviewFileStatus.set(f.path, f.status);
+      for (const f of files) this.reviewFileStatus.set(f.path, f);
     }
   }
 
   async getReviewFileStatus(path: string): Promise<FileChange['status'] | null> {
-    return this.reviewFileStatus.get(path) ?? null;
+    return this.reviewFileStatus.get(path)?.status ?? null;
   }
 
   async readFileAtRef(ref: string, relPath: string): Promise<string | null> {
@@ -457,10 +474,13 @@ export class GitService {
     mountSide: 'left' | 'right';
     leftRef: string | null;
     rightRef: string | null;
+    leftPath: string;
   } | null> {
     const api = await this.ensureApi();
     const root = await this.repoRoot();
     if (!api || !root) return null;
+
+    const leftPath = this.reviewFileStatus.get(relPath)?.oldPath ?? relPath;
 
     if (ctx.mode === ReviewMode.Commit && ctx.commit) {
       const parent = `${ctx.commit}^`;
@@ -469,9 +489,9 @@ export class GitService {
       const rightRef = status === 'deleted' ? null : ctx.commit;
       const mountRef = status === 'deleted' ? parent : ctx.commit;
       const mountSide: 'left' | 'right' = status === 'deleted' ? 'left' : 'right';
-      const left = await this.resolveDiffSide(api, root, relPath, leftRef, status, 'left');
+      const left = await this.resolveDiffSide(api, root, leftPath, leftRef, status, 'left');
       const right = await this.resolveDiffSide(api, root, relPath, rightRef, status, 'right');
-      return { left, right, title: `${relPath} (${label})`, mountRef, mountSide, leftRef, rightRef };
+      return { left, right, title: `${relPath} (${label})`, mountRef, mountSide, leftRef, rightRef, leftPath };
     }
 
     if (ctx.mode === ReviewMode.Branch && ctx.from && ctx.to) {
@@ -484,9 +504,9 @@ export class GitService {
       const rightRef = status === 'deleted' ? null : resolvedTo;
       const mountRef = status === 'deleted' ? base : resolvedTo;
       const mountSide: 'left' | 'right' = status === 'deleted' ? 'left' : 'right';
-      const left = await this.resolveDiffSide(api, root, relPath, leftRef, status, 'left');
+      const left = await this.resolveDiffSide(api, root, leftPath, leftRef, status, 'left');
       const right = await this.resolveDiffSide(api, root, relPath, rightRef, status, 'right');
-      return { left, right, title: `${relPath} (${label})`, mountRef, mountSide, leftRef, rightRef };
+      return { left, right, title: `${relPath} (${label})`, mountRef, mountSide, leftRef, rightRef, leftPath };
     }
 
     return null;
