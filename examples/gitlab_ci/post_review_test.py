@@ -205,7 +205,7 @@ class Recorder:
         return {"success": True, "reconciled": False,
                 "rate_limit_remaining": None, "is_rate_limit_exhausted": False}
 
-    def get_mr_diffs(self):
+    def get_mr_diffs(self, diff_refs=None):
         self.diff_calls += 1
         return self._diffs if self._diffs is not None else \
             {"files": {}, "known": set(), "complete": False}

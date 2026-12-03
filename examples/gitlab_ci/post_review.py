@@ -989,9 +989,12 @@ def fetch_diff_refs(api_base, token, auth_header, config, expected_shas=None):
     if not versions:
         return None
     chosen = _pick_version(versions, expected_shas)
-    return {"base_sha": chosen.get("base_commit_sha", ""),
+    refs = {"base_sha": chosen.get("base_commit_sha", ""),
             "start_sha": chosen.get("start_commit_sha", ""),
             "head_sha": chosen.get("head_commit_sha", "")}
+    if chosen.get("id") is not None:
+        refs["version_id"] = chosen["id"]
+    return refs
 
 
 def _pick_version(versions, expected_shas):
@@ -1211,22 +1214,15 @@ class GitLabPoster:
 
     # ---- diff inventory (400 line-resolution fallback) ----
 
-    def get_mr_diffs(self):
-        """Build a diff inventory from ``GET /merge_requests/:iid/diffs``."""
+    def get_mr_diffs(self, diff_refs=None):
+        """Build an inventory from the version used for discussion positions."""
         known = set()
         files = {}
         positions = {}
         complete = True
-        per_page = 100
-        max_pages = 30
-        page = 1
-        while page <= max_pages:
-            resp = self._read_with_pacing("/diffs?per_page=%d&page=%d" % (per_page, page))
-            if not resp.get("success"):
-                complete = False
-                break
-            data = resp.get("data") or []
-            for entry in data:
+
+        def record(entries):
+            for entry in entries:
                 new_path = entry.get("new_path") or entry.get("old_path")
                 if not new_path:
                     continue
@@ -1237,12 +1233,37 @@ class GitLabPoster:
                     if ok:
                         files[new_path] = ranges
                     positions[new_path] = build_new_line_positions(patch)
-            if len(data) < per_page:
-                break
-            page += 1
-        if page > max_pages:
-            complete = False
-            log("[400-fallback] MR changed-file list exceeded %d files; inventory incomplete." % (max_pages * per_page))
+
+        version_id = (diff_refs or {}).get("version_id")
+        if version_id is not None:
+            resp = self._read_with_pacing("/versions/%s" % version_id)
+            version = resp.get("data")
+            if (resp.get("success") and isinstance(version, dict)
+                    and all(version.get(key + "_commit_sha") == diff_refs.get(key + "_sha")
+                            for key in ("base", "start", "head"))
+                    and isinstance(version.get("diffs"), list)):
+                record(version["diffs"])
+                complete = version.get("state") == "collected"
+            else:
+                complete = False
+                log("[400-fallback] Selected MR diff version unavailable; inventory incomplete.")
+        else:
+            per_page = 100
+            max_pages = 30
+            page = 1
+            while page <= max_pages:
+                resp = self._read_with_pacing("/diffs?per_page=%d&page=%d" % (per_page, page))
+                if not resp.get("success"):
+                    complete = False
+                    break
+                data = resp.get("data") or []
+                record(data)
+                if len(data) < per_page:
+                    break
+                page += 1
+            if page > max_pages:
+                complete = False
+                log("[400-fallback] MR changed-file list exceeded %d files; inventory incomplete." % (max_pages * per_page))
         if not known:
             complete = False
             log("[400-fallback] MR diff list came back empty; treating inventory as incomplete.")
@@ -1291,7 +1312,7 @@ class DryRunPoster:
         return {"success": True, "reconciled": False, "rate_limit_remaining": None,
                 "is_rate_limit_exhausted": False}
 
-    def get_mr_diffs(self):
+    def get_mr_diffs(self, diff_refs=None):
         return {"files": {}, "known": set(), "positions": {}, "complete": False}
 
     def mr_url(self):
@@ -1556,7 +1577,7 @@ def publish(result, diff_refs, poster, config, sleep=_sleep):
             # If the diff is unavailable or a boundary cannot be resolved, we
             # omit line_range and let GitLab anchor the single end_line rather
             # than reject a bogus code.
-            diff = get_diff_inventory(poster, diff_cache)
+            diff = get_diff_inventory(poster, diff_cache, diff_refs)
             line_range = build_line_range(diff, path, span)
             if line_range is not None:
                 discussion["position"]["line_range"] = line_range
@@ -1574,7 +1595,7 @@ def publish(result, diff_refs, poster, config, sleep=_sleep):
             reason = resp.get("failed_reason") or "failed to post inline"
             status = resp.get("http_status")
             if status == 400 and is_line_resolution_failure(resp.get("error_body") or ""):
-                diff = get_diff_inventory(poster, diff_cache)
+                diff = get_diff_inventory(poster, diff_cache, diff_refs)
                 classification = classify_comment_against_diff(comment, diff)
                 if classification == "invalid":
                     reason = "out of diff (line could not be resolved)"
@@ -1626,12 +1647,12 @@ def load_incremental_history(poster):
     return history
 
 
-def get_diff_inventory(poster, cache):
+def get_diff_inventory(poster, cache, diff_refs=None):
     """Cached diff inventory for the 400 line-resolution fallback."""
     if cache.get("fetched"):
         return cache.get("diff")
     cache["fetched"] = True
-    cache["diff"] = poster.get_mr_diffs()
+    cache["diff"] = poster.get_mr_diffs(diff_refs)
     return cache["diff"]
 
 
