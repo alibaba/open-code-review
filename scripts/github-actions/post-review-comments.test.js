@@ -1381,6 +1381,25 @@ function testComputeRetryDelayMs() {
     assert.strictEqual(r.source, "retry-after (HTTP-date)");
     assert.ok(r.delayMs > 0 && r.delayMs <= 5000, "HTTP-date retry-after within 5s window");
 
+    // A transient failure can advertise its own recovery window as well.
+    // Retrying a 503 after the default 2s can exhaust retries during an outage.
+    for (const status of [503, 502, 408]) {
+      r = computeRetryDelayMs(makeErr("unavailable", status, { "retry-after": "60" }), 0);
+      assert.strictEqual(r.source, "retry-after", `HTTP ${status} honors Retry-After`);
+      assert.strictEqual(r.delayMs, 60000);
+    }
+    r = computeRetryDelayMs(makeErr("unavailable", 503, { "retry-after": new Date(dateMs).toUTCString() }), 0);
+    assert.strictEqual(r.source, "retry-after (HTTP-date)");
+    assert.ok(r.delayMs > 0 && r.delayMs <= 5000, "503 honors HTTP-date Retry-After");
+    r = computeRetryDelayMs(makeErr("unavailable", 503, { "retry-after": "0" }), 0);
+    assert.strictEqual(r.delayMs, 0, "zero Retry-After does not fall back to jitter");
+    r = computeRetryDelayMs(makeErr("unavailable", 503, { "retry-after": "not-a-date" }), 0);
+    assert.strictEqual(r.source, "transient-backoff", "invalid hints retain the transient fallback");
+    r = computeRetryDelayMs(makeErr("unavailable", 503, { "retry-after": "1000000" }), 0);
+    assert.strictEqual(r.delayMs, 300000, "transient Retry-After respects the configured cap");
+    assert.strictEqual(computeRetryDelayMs(makeErr("forbidden", 403, { "retry-after": "60" }), 0), null,
+      "Retry-After does not make a non-retryable error retryable");
+
     // 429 with primary limit exhausted (remaining=0): wait until reset epoch.
     const reset = Math.floor(Date.now() / 1000) + 10;
     r = computeRetryDelayMs(makeErr("rate", 429, { "x-ratelimit-remaining": "0", "x-ratelimit-reset": String(reset) }), 0);
@@ -1705,9 +1724,9 @@ async function testBatchRateLimitSkipsIdempotencyReads() {
 
 // Fix A + read self-protection: a 5xx batch MAY have landed, so the idempotency
 // read runs — but only AFTER cooling down. The read itself can also hit a
-// rate-limit; withRetry (wrapping readWithPacing) must back off and recover so
+// rate-limit or service outage; withRetry must honor Retry-After and recover so
 // the batch-landing detection still works. Requires OCR_MAX_RETRIES >= 1.
-async function testBatchReadRateLimitRetriedViaWithRetry() {
+async function testBatchReadRetryAfterRetriedViaWithRetry(status) {
   const result = {
     comments: [
       { path: "src/a.js", content: "A", start_line: 1, end_line: 1 },
@@ -1717,7 +1736,7 @@ async function testBatchReadRateLimitRetriedViaWithRetry() {
   };
 
   return withEnv({ OCR_MAX_RETRIES: "1" }, async () => {
-    const { github, outputs } = await run({
+    const { github, core, outputs } = await run({
       result,
       githubOpts: {
         bulkError: "Bad Gateway",
@@ -1725,17 +1744,19 @@ async function testBatchReadRateLimitRetriedViaWithRetry() {
         batchLanded: true,
         echoPosted: true,
         postedCount: 2, // both comments already on the server
-        // The idempotency read (listReviews) itself is rate-limited once, then
+        // The idempotency read (listReviews) itself fails once, then
         // succeeds: withRetry must honor retry-after and recover.
         listReviewsErrorSeq: [
-          { status: 429, message: "rate limited", headers: { "retry-after": "1" } },
+          { status, message: "temporarily unavailable", headers: { "retry-after": "1" } },
         ],
       },
       opts: { stickySummary: true },
     });
 
-    // listReviews: 1st call 429, 2nd call success -> read recovered via retry.
-    assert.strictEqual(github.listReviewsCalls.length, 2, "read retried after its own 429");
+    assert.strictEqual(github.listReviewsCalls.length, 2, `read retried after its own ${status}`);
+    assert.ok(core.logs.some((message) => message.startsWith("[listReviews ") &&
+      message.includes(`HTTP ${status}`) && message.includes("via 'retry-after'")),
+    "the idempotency read uses the server's recovery hint");
     assert.strictEqual(outputs.comments_inline, "2", "both recovered as already-posted");
     assert.strictEqual(outputs.comments_failed, "0");
     assert.strictEqual(github.createReviewCalls.length, 1, "no per-comment retry (all already posted)");
@@ -2983,7 +3004,8 @@ async function main() {
   await testBatchIdempotencyCheckFailureStopsVisibly();
   await testLowQuotaProactiveThrottleDoesNotBreakFlow();
   await testBatchRateLimitSkipsIdempotencyReads();
-  await testBatchReadRateLimitRetriedViaWithRetry();
+  await testBatchReadRetryAfterRetriedViaWithRetry(429);
+  await testBatchReadRetryAfterRetriedViaWithRetry(503);
   // Pure helpers
   testSafeFenceAndFencedBlock();
   testFormatWarnings();

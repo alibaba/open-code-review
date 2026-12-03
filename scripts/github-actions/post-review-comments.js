@@ -1921,21 +1921,21 @@ function computeRetryDelayMs(error, attempt) {
 
   let info = null;
 
-  if (isRateLimit) {
-    // (1) Honor "retry-after" when present (seconds, or an HTTP-date).
-    const retryAfter = header("retry-after");
-    if (retryAfter) {
-      const secs = Number(retryAfter);
-      if (!isNaN(secs) && secs >= 0) {
-        info = { rawMs: secs * 1000, source: "retry-after", detail: `${secs}s (from header)` };
-      } else {
-        const dateMs = Date.parse(retryAfter);
-        if (!isNaN(dateMs)) {
-          info = { rawMs: Math.max(0, dateMs - Date.now()), source: "retry-after (HTTP-date)", detail: retryAfter };
-        }
+  // (1) Honor "retry-after" for any retryable response, including 503.
+  const retryAfter = header("retry-after");
+  if (retryAfter) {
+    const secs = Number(retryAfter);
+    if (!isNaN(secs) && secs >= 0) {
+      info = { rawMs: secs * 1000, source: "retry-after", detail: `${secs}s (from header)` };
+    } else {
+      const dateMs = Date.parse(retryAfter);
+      if (!isNaN(dateMs)) {
+        info = { rawMs: Math.max(0, dateMs - Date.now()), source: "retry-after (HTTP-date)", detail: retryAfter };
       }
     }
+  }
 
+  if (isRateLimit) {
     // (2) Primary limit exhausted (x-ratelimit-remaining=0): wait until reset.
     if (!info) {
       const remaining = header("x-ratelimit-remaining");
@@ -1953,7 +1953,7 @@ function computeRetryDelayMs(error, attempt) {
       const jitter = Math.floor(Math.random() * 1000);
       info = { rawMs: backoff + jitter, source: "exponential-backoff", detail: `base=${base}ms*2^${attempt} (cap ${cap}ms) +${jitter}ms jitter` };
     }
-  } else {
+  } else if (!info) {
     // Transient server error (5xx / 408): back off without the 60s floor.
     const transientBase = 2000;
     const backoff = Math.min(transientBase * Math.pow(2, attempt), cap);
