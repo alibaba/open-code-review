@@ -101,7 +101,6 @@ export const PROVIDER_PRESETS: OcrProviderPreset[] = [
       "qwen3.8-max",
       "qwen3.7-plus",
       "qwen3.8-flash",
-      "qwen3.6-flash",
       "deepseek-v4.1-flash-1017",
       "deepseek-v4-flash-0731",
       "deepseek-v4-pro-0813",
@@ -328,6 +327,25 @@ export const PROVIDER_PRESETS: OcrProviderPreset[] = [
       "google/gemini-4-neon",
       "moonshotai/kimi-k3.1-pro",
       "deepseek/deepseek-v4.1-flash-1017"
+    ]
+  },
+  {
+    "name": "qwen-cloud",
+    "displayName": "QwenCloud Token Plan API",
+    "protocol": "openai",
+    "baseUrl": "https://token-plan.maas.qwencloudapi.com/compatible-mode/v1",
+    "envVar": "QWEN_CLOUD_API_KEY",
+    "models": [
+      "qwen4-max",
+      "qwen3.8-max",
+      "qwen3.8-flash",
+      "qwen3.7-plus",
+      "deepseek-v4.1-flash-1017",
+      "deepseek-v4-pro",
+      "deepseek-v4-pro-0813",
+      "deepseek-v4-flash-0731",
+      "glm-5.3",
+      "glm-5.2"
     ]
   },
   {

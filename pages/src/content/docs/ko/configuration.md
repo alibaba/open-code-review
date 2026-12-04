@@ -53,6 +53,7 @@ ocr config set providers.anthropic.api_key sk-ant-xxxxxxxxxx
 | `gemini`              | openai            | `https://generativelanguage.googleapis.com/v1beta/openai`            | `GEMINI_API_KEY`                 |
 | `dashscope`           | openai            | `https://dashscope.aliyuncs.com/compatible-mode/v1`                  | `DASHSCOPE_API_KEY`              |
 | `dashscope-tokenplan` | openai            | `https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1` | `DASHSCOPE_TOKENPLAN_KEY`        |
+| `qwen-cloud`          | openai            | `https://token-plan.maas.qwencloudapi.com/compatible-mode/v1`        | `QWEN_CLOUD_API_KEY`             |
 | `volcengine`          | openai            | `https://ark.cn-beijing.volces.com/api/v3`                           | `ARK_API_KEY`                    |
 | `deepseek`            | openai            | `https://api.deepseek.com`                                           | `DEEPSEEK_API_KEY`               |
 | `tencent-tokenhub`    | openai            | `https://tokenhub.tencentmaas.com/v1`                                | `TENCENT_TOKENHUB_API_KEY`       |
@@ -69,6 +70,11 @@ ocr config set providers.anthropic.api_key sk-ant-xxxxxxxxxx
 | `siliconflow-cn`      | openai            | `https://api.siliconflow.cn/v1`                                      | `SILICONFLOW_API_KEY`            |
 | `novita`              | openai            | `https://api.novita.ai/openai`                                       | `NOVITA_API_KEY`                 |
 | `xai`                 | openai            | `https://api.x.ai/v1`                                                | `XAI_API_KEY`                    |
+
+베이징 리전에서 Alibaba Cloud Model Studio의 Token Plan을 구독했다면 `dashscope-tokenplan`을,
+싱가포르 리전에서 QwenCloud의 Token Plan을 구독했다면 `qwen-cloud`를 선택하세요.
+두 프리셋 모두 `qwen4-max`를 먼저 추천합니다. `--model`로 직접 지정하면 두 플랜 모두에서
+`qwen3.6-flash`를 계속 사용할 수 있으며, `qwen-cloud`에서는 `qwen3.7-max`도 사용할 수 있습니다.
 
 모델 선택 목록에는 내장 제공자별로 현재 권장 모델 몇 개가 표시됩니다. 도구를 호출하는
 GPT-6 리뷰에는 `openai-responses`를 사용하세요. [OpenAI API 배포 체크리스트](https://developers.openai.com/api/docs/guides/deployment-checklist)

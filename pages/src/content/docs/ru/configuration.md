@@ -60,6 +60,7 @@ ocr config set providers.anthropic.api_key sk-ant-xxxxxxxxxx
 | `gemini`              | openai            | `https://generativelanguage.googleapis.com/v1beta/openai`            | `GEMINI_API_KEY`                      |
 | `dashscope`           | openai            | `https://dashscope.aliyuncs.com/compatible-mode/v1`                  | `DASHSCOPE_API_KEY`                   |
 | `dashscope-tokenplan` | openai            | `https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1` | `DASHSCOPE_TOKENPLAN_KEY`             |
+| `qwen-cloud`          | openai            | `https://token-plan.maas.qwencloudapi.com/compatible-mode/v1`        | `QWEN_CLOUD_API_KEY`                  |
 | `volcengine`          | openai            | `https://ark.cn-beijing.volces.com/api/v3`                           | `ARK_API_KEY`                         |
 | `deepseek`            | openai            | `https://api.deepseek.com`                                           | `DEEPSEEK_API_KEY`                    |
 | `tencent-tokenhub`    | openai            | `https://tokenhub.tencentmaas.com/v1`                                | `TENCENT_TOKENHUB_API_KEY`            |
@@ -76,6 +77,11 @@ ocr config set providers.anthropic.api_key sk-ant-xxxxxxxxxx
 | `siliconflow-cn`      | openai            | `https://api.siliconflow.cn/v1`                                      | `SILICONFLOW_API_KEY`                 |
 | `novita`              | openai            | `https://api.novita.ai/openai`                                       | `NOVITA_API_KEY`                      |
 | `xai`                 | openai            | `https://api.x.ai/v1`                                                | `XAI_API_KEY`                         |
+
+Для подписки Token Plan в Alibaba Cloud Model Studio (Пекин) выберите `dashscope-tokenplan`,
+а для подписки Token Plan в QwenCloud (Сингапур) — `qwen-cloud`.
+В обоих списках рекомендаций первым идёт `qwen4-max`. С помощью `--model` по-прежнему можно
+выбрать `qwen3.6-flash` в обоих планах, а в `qwen-cloud` — также `qwen3.7-max`.
 
 Для каждого встроенного провайдера в списке выбора есть несколько актуальных
 моделей. Для ревью с GPT-6 и вызовом инструментов используйте `openai-responses`.

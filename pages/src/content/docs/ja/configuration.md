@@ -56,6 +56,7 @@ ocr config set providers.anthropic.api_key sk-ant-xxxxxxxxxx
 | `gemini`              | openai            | `https://generativelanguage.googleapis.com/v1beta/openai`            | `GEMINI_API_KEY`                 |
 | `dashscope`           | openai            | `https://dashscope.aliyuncs.com/compatible-mode/v1`                  | `DASHSCOPE_API_KEY`              |
 | `dashscope-tokenplan` | openai            | `https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1` | `DASHSCOPE_TOKENPLAN_KEY`        |
+| `qwen-cloud`          | openai            | `https://token-plan.maas.qwencloudapi.com/compatible-mode/v1`        | `QWEN_CLOUD_API_KEY`             |
 | `volcengine`          | openai            | `https://ark.cn-beijing.volces.com/api/v3`                           | `ARK_API_KEY`                    |
 | `deepseek`            | openai            | `https://api.deepseek.com`                                           | `DEEPSEEK_API_KEY`               |
 | `tencent-tokenhub`    | openai            | `https://tokenhub.tencentmaas.com/v1`                                | `TENCENT_TOKENHUB_API_KEY`       |
@@ -72,6 +73,11 @@ ocr config set providers.anthropic.api_key sk-ant-xxxxxxxxxx
 | `siliconflow-cn`      | openai            | `https://api.siliconflow.cn/v1`                                      | `SILICONFLOW_API_KEY`            |
 | `novita`              | openai            | `https://api.novita.ai/openai`                                       | `NOVITA_API_KEY`                 |
 | `xai`                 | openai            | `https://api.x.ai/v1`                                                | `XAI_API_KEY`                    |
+
+北京リージョンで Alibaba Cloud Model Studio の Token Plan を契約した場合は `dashscope-tokenplan` を、
+シンガポールリージョンで QwenCloud の Token Plan を契約した場合は `qwen-cloud` を選択してください。
+どちらのプリセットでも最初の候補は `qwen4-max` です。`--model` で明示的に指定すれば、
+どちらのプランでも `qwen3.6-flash` を、`qwen-cloud` では `qwen3.7-max` も引き続き使えます。
 
 組み込み provider のモデル選択画面には、現在の推奨モデルが数件表示されます。GPT-6 で
 ツール呼び出しを伴うレビューを行うには、`openai-responses` を選択してください。

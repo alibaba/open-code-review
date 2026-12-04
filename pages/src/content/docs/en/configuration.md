@@ -59,6 +59,7 @@ provider instead uses the ChatGPT credentials created by `ocr auth login`.
 | `gemini`              | openai            | `https://generativelanguage.googleapis.com/v1beta/openai`            | `GEMINI_API_KEY`                      |
 | `dashscope`           | openai            | `https://dashscope.aliyuncs.com/compatible-mode/v1`                  | `DASHSCOPE_API_KEY`                   |
 | `dashscope-tokenplan` | openai            | `https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1` | `DASHSCOPE_TOKENPLAN_KEY`             |
+| `qwen-cloud`          | openai            | `https://token-plan.maas.qwencloudapi.com/compatible-mode/v1`        | `QWEN_CLOUD_API_KEY`                  |
 | `volcengine`          | openai            | `https://ark.cn-beijing.volces.com/api/v3`                           | `ARK_API_KEY`                         |
 | `deepseek`            | openai            | `https://api.deepseek.com`                                           | `DEEPSEEK_API_KEY`                    |
 | `tencent-tokenhub`    | openai            | `https://tokenhub.tencentmaas.com/v1`                                | `TENCENT_TOKENHUB_API_KEY`            |
@@ -75,6 +76,11 @@ provider instead uses the ChatGPT credentials created by `ocr auth login`.
 | `siliconflow-cn`      | openai            | `https://api.siliconflow.cn/v1`                                      | `SILICONFLOW_API_KEY`                 |
 | `novita`              | openai            | `https://api.novita.ai/openai`                                       | `NOVITA_API_KEY`                      |
 | `xai`                 | openai            | `https://api.x.ai/v1`                                                | `XAI_API_KEY`                         |
+
+For an Alibaba Cloud Model Studio Token Plan subscription in Beijing, select
+`dashscope-tokenplan`. For a QwenCloud Token Plan subscription in Singapore, select `qwen-cloud`.
+Both presets suggest `qwen4-max` first. You can still select `qwen3.6-flash` on either plan
+or `qwen3.7-max` on `qwen-cloud` by passing the model ID to `--model`.
 
 The model picker lists a few current choices for each built-in provider. Use
 `openai-responses` for GPT-6 reviews with tool calling.

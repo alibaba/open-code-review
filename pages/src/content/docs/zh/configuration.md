@@ -55,6 +55,7 @@ ocr config set providers.anthropic.api_key sk-ant-xxxxxxxxxx
 | `gemini`              | openai            | `https://generativelanguage.googleapis.com/v1beta/openai`            | `GEMINI_API_KEY`                |
 | `dashscope`           | openai            | `https://dashscope.aliyuncs.com/compatible-mode/v1`                  | `DASHSCOPE_API_KEY`             |
 | `dashscope-tokenplan` | openai            | `https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1` | `DASHSCOPE_TOKENPLAN_KEY`       |
+| `qwen-cloud`          | openai            | `https://token-plan.maas.qwencloudapi.com/compatible-mode/v1`        | `QWEN_CLOUD_API_KEY`            |
 | `volcengine`          | openai            | `https://ark.cn-beijing.volces.com/api/v3`                           | `ARK_API_KEY`                   |
 | `deepseek`            | openai            | `https://api.deepseek.com`                                           | `DEEPSEEK_API_KEY`              |
 | `tencent-tokenhub`    | openai            | `https://tokenhub.tencentmaas.com/v1`                                | `TENCENT_TOKENHUB_API_KEY`      |
@@ -71,6 +72,9 @@ ocr config set providers.anthropic.api_key sk-ant-xxxxxxxxxx
 | `siliconflow-cn`      | openai            | `https://api.siliconflow.cn/v1`                                      | `SILICONFLOW_API_KEY`           |
 | `novita`              | openai            | `https://api.novita.ai/openai`                                       | `NOVITA_API_KEY`                |
 | `xai`                 | openai            | `https://api.x.ai/v1`                                                | `XAI_API_KEY`                   |
+
+在阿里云百炼北京地域开通的 Token Plan 请选择 `dashscope-tokenplan`；在 QwenCloud 新加坡地域开通的 Token Plan 请选择 `qwen-cloud`。
+两个预设都优先推荐 `qwen4-max`。如需继续使用 `qwen3.6-flash`，两个套餐都可以通过 `--model` 指定；在 `qwen-cloud` 上也可以这样指定 `qwen3.7-max`。
 
 模型选择器为每个内置 provider 提供少量当前推荐模型。使用 GPT-6 进行需要工具调用的
 审查时，请选择 `openai-responses`。[OpenAI API 部署清单](https://developers.openai.com/api/docs/guides/deployment-checklist)

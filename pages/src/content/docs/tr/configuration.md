@@ -53,6 +53,7 @@ Aşağıdaki sağlayıcılar, temel URL ve protokol önceden ayarlanmış olarak
 | `gemini`              | openai            | `https://generativelanguage.googleapis.com/v1beta/openai`            | `GEMINI_API_KEY`                |
 | `dashscope`           | openai            | `https://dashscope.aliyuncs.com/compatible-mode/v1`                  | `DASHSCOPE_API_KEY`             |
 | `dashscope-tokenplan` | openai            | `https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1` | `DASHSCOPE_TOKENPLAN_KEY`       |
+| `qwen-cloud`          | openai            | `https://token-plan.maas.qwencloudapi.com/compatible-mode/v1`        | `QWEN_CLOUD_API_KEY`            |
 | `volcengine`          | openai            | `https://ark.cn-beijing.volces.com/api/v3`                           | `ARK_API_KEY`                   |
 | `deepseek`            | openai            | `https://api.deepseek.com`                                           | `DEEPSEEK_API_KEY`              |
 | `tencent-tokenhub`    | openai            | `https://tokenhub.tencentmaas.com/v1`                                | `TENCENT_TOKENHUB_API_KEY`      |
@@ -69,6 +70,11 @@ Aşağıdaki sağlayıcılar, temel URL ve protokol önceden ayarlanmış olarak
 | `siliconflow-cn`      | openai            | `https://api.siliconflow.cn/v1`                                      | `SILICONFLOW_API_KEY`           |
 | `novita`              | openai            | `https://api.novita.ai/openai`                                       | `NOVITA_API_KEY`                |
 | `xai`                 | openai            | `https://api.x.ai/v1`                                                | `XAI_API_KEY`                   |
+
+Pekin bölgesindeki Alibaba Cloud Model Studio Token Plan aboneliğiniz için `dashscope-tokenplan`,
+Singapur bölgesindeki QwenCloud Token Plan aboneliğiniz için `qwen-cloud` seçin.
+Her iki ön ayarda da ilk öneri `qwen4-max` modelidir. `--model` ile her iki planda da
+`qwen3.6-flash` modelini, `qwen-cloud` için ise ayrıca `qwen3.7-max` modelini seçebilirsiniz.
 
 Model seçici her yerleşik sağlayıcı için güncel birkaç seçenek sunar. GPT-6
 ile araç çağrısı içeren incelemelerde `openai-responses` kullanın.
