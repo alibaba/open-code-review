@@ -126,7 +126,9 @@ func executeScanContext(ctx context.Context, opts scanOptions) (retErr error) {
 	if err != nil {
 		return err
 	}
-	applyCLIExcludes(cc, splitPaths(opts.excludes))
+	if err := applyCLIExcludes(cc, splitPaths(opts.excludes)); err != nil {
+		return err
+	}
 
 	// scan owns its own template (scan_template.json) independent from the
 	// diff-review template loaded by loadCommonContext above. Apply --max-tools

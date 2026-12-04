@@ -150,7 +150,9 @@ func executeReviewContext(ctx context.Context, opts reviewOptions) (retErr error
 		return err
 	}
 	cc.Template.MaxToolRequestTimes = resolveReviewMaxTools(cc.Template.MaxToolRequestTimes, opts.maxTools)
-	applyCLIExcludes(cc, splitPaths(opts.excludes))
+	if err := applyCLIExcludes(cc, splitPaths(opts.excludes)); err != nil {
+		return err
+	}
 
 	// Security (#112): reject ref-option injection before any git invocation.
 	if err := validateReviewRefs(cc.RepoDir, opts); err != nil {
