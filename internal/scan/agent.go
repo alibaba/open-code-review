@@ -382,6 +382,7 @@ func (a *Agent) Run(ctx context.Context) ([]model.LlmComment, error) {
 	telemetry.RecordFilesReviewed(ctx, int64(reviewable))
 
 	comments, err := a.dispatchSubtasks(ctx)
+	comments = rules.StampFindings(comments, a.args.SystemRule)
 	if len(comments) > 0 {
 		telemetry.RecordCommentsGenerated(ctx, int64(len(comments)))
 	}

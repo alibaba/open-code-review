@@ -424,6 +424,7 @@ func (a *Agent) Run(ctx context.Context) ([]model.LlmComment, error) {
 
 	// Step 2: Dispatch per-group subtasks concurrently
 	comments, err := a.dispatchSubtasks(ctx)
+	comments = rules.StampFindings(comments, a.args.SystemRule)
 	if len(comments) > 0 {
 		telemetry.RecordCommentsGenerated(ctx, int64(len(comments)))
 	}

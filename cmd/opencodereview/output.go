@@ -32,7 +32,13 @@ func inCommentSeverityOrder[T any](comments []model.LlmComment, findings []T) []
 	levels := [...]string{"low", "medium", "high", "critical"}
 	var buckets [len(levels) + 1][]T
 	for index, comment := range comments {
-		rank := 1 + slices.Index(levels[:], comment.Severity)
+		// Rule-level severity, when present, governs output ordering; the
+		// LLM-reported severity is the fallback.
+		sev := comment.Severity
+		if comment.RuleSeverity != "" {
+			sev = comment.RuleSeverity
+		}
+		rank := 1 + slices.Index(levels[:], sev)
 		buckets[rank] = append(buckets[rank], findings[index])
 	}
 	return slices.Concat(buckets[:]...)
