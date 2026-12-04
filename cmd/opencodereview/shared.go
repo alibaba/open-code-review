@@ -638,23 +638,46 @@ func createOutputTemp(dir string) (*os.File, error) {
 
 // resolveOutputCommitPath preserves os.Create's behavior for an existing
 // symlink: write through the link to its target instead of replacing the link
-// itself during the final rename.
+// itself during the final rename. The final target may not exist yet, but its
+// parent directory must exist so the temporary file can be created beside it.
 func resolveOutputCommitPath(path string) (string, error) {
-	info, err := os.Lstat(path)
-	if err != nil {
-		if os.IsNotExist(err) {
+	originalPath := path
+	for links := 0; ; links++ {
+		parent, name := filepath.Split(path)
+		if parent == "" {
+			parent = "."
+		}
+		// Split does not clean away a symlink followed by .. before the
+		// filesystem has resolved that directory.
+		parent, err := filepath.EvalSymlinks(parent)
+		if err != nil {
+			return "", fmt.Errorf("resolve output directory %s: %w", originalPath, err)
+		}
+		path = filepath.Join(parent, name)
+		info, err := os.Lstat(path)
+		if err != nil {
+			if os.IsNotExist(err) {
+				return path, nil
+			}
+			return "", fmt.Errorf("inspect output path %s: %w", originalPath, err)
+		}
+		if info.Mode()&os.ModeSymlink == 0 {
 			return path, nil
 		}
-		return "", fmt.Errorf("inspect output path %s: %w", path, err)
+		if links >= 255 {
+			return "", fmt.Errorf("resolve output symlink %s: too many links", originalPath)
+		}
+		target, err := os.Readlink(path)
+		if err != nil {
+			return "", fmt.Errorf("resolve output symlink %s: %w", originalPath, err)
+		}
+		path = target
+		if filepath.VolumeName(target) == "" && (len(target) == 0 || !os.IsPathSeparator(target[0])) {
+			// Join would clean a target such as alias/../report.json before
+			// the next iteration can resolve alias through the filesystem.
+			path = parent + string(os.PathSeparator) + target
+		}
 	}
-	if info.Mode()&os.ModeSymlink == 0 {
-		return path, nil
-	}
-	resolved, err := filepath.EvalSymlinks(path)
-	if err != nil {
-		return "", fmt.Errorf("resolve output symlink %s: %w", path, err)
-	}
-	return resolved, nil
 }
 
 func cleanupOutputTemp(file *os.File, path string) error {
