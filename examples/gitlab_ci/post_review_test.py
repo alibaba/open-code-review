@@ -27,6 +27,7 @@ import os
 import socket
 import sys
 import tempfile
+import textwrap
 import time
 import unittest
 import urllib.error
@@ -1934,6 +1935,75 @@ class MainAuthHeaderTest(unittest.TestCase):
             {"GITLAB_API_TOKEN": "glpat-xxxx"},
             raw_input="{not json", poster=Recorder())
         self.assertEqual(rc, 1)
+
+
+class ReadmeWrapperTests(unittest.TestCase):
+    """Execute the optional wrapper embedded in README.md, never a copy."""
+
+    ENV = {
+        "CI_SERVER_URL": "https://gitlab.example",
+        "CI_PROJECT_ID": "123",
+        "CI_MERGE_REQUEST_IID": "7",
+        "GITLAB_API_TOKEN": "test-token",
+        "CI_MERGE_REQUEST_SOURCE_BRANCH_NAME": "feature",
+        "CI_MERGE_REQUEST_TARGET_BRANCH_NAME": "main",
+        "CI_COMMIT_SHA": "abc123",
+    }
+
+    def run_wrapper(self, notes, review_rc=None, post_rc=None):
+        readme = os.path.join(os.path.dirname(os.path.abspath(__file__)), "README.md")
+        with open(readme) as f:
+            text = f.read()
+        marker = "    python3 << 'WRAPPER_SCRIPT'\n"
+        start = text.index(marker) + len(marker)
+        end = text.index("\n    WRAPPER_SCRIPT", start)
+        source = textwrap.dedent(text[start:end])
+        response = mock.Mock()
+        response.read.return_value = json.dumps(notes).encode("utf-8")
+        urlopen_result = mock.MagicMock()
+        urlopen_result.__enter__.return_value = response
+        calls = []
+
+        def fake_run(cmd, **_kwargs):
+            calls.append(cmd)
+            if cmd[0] == "ocr":
+                return mock.Mock(returncode=review_rc, stdout='{"comments": []}', stderr="")
+            return mock.Mock(returncode=post_rc)
+
+        with tempfile.TemporaryDirectory() as work:
+            previous = os.getcwd()
+            try:
+                os.chdir(work)
+                with mock.patch.dict(os.environ, self.ENV, clear=True), \
+                        mock.patch("urllib.request.urlopen", return_value=urlopen_result), \
+                        mock.patch("subprocess.run", side_effect=fake_run):
+                    with self.assertRaises(SystemExit) as raised:
+                        exec(compile(source, readme, "exec"), {"__name__": "__main__"})
+                result_exists = os.path.exists(".ocr/ocr-result.json")
+                stats_exists = os.path.exists(".ocr/ocr-stats.env")
+            finally:
+                os.chdir(previous)
+        return raised.exception.code, calls, result_exists, stats_exists
+
+    def test_review_failure_is_preserved_after_successful_post(self):
+        rc, calls, result_exists, _ = self.run_wrapper([], review_rc=1, post_rc=0)
+        self.assertEqual(rc, 1)
+        self.assertEqual(len(calls), 2)
+        self.assertTrue(result_exists)
+
+    def test_post_failure_is_preserved_after_successful_review(self):
+        rc, calls, _, _ = self.run_wrapper([], review_rc=0, post_rc=1)
+        self.assertEqual(rc, 1)
+        self.assertEqual(len(calls), 2)
+
+    def test_skip_writes_neither_result_nor_dotenv_report(self):
+        rc, calls, result_exists, stats_exists = self.run_wrapper([
+            {"body": "OpenCodeReview summary"},
+        ])
+        self.assertEqual(rc, 0)
+        self.assertEqual(calls, [])
+        self.assertFalse(result_exists)
+        self.assertFalse(stats_exists)
 
 
 if __name__ == "__main__":

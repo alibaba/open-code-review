@@ -244,13 +244,16 @@ script:
 
     # Post only after a review: a skipped run writes no result, and
     # post_review.py fails when the result is missing.
-    sys.exit(subprocess.run([sys.executable, "post_review.py", ".ocr/ocr-result.json"]).returncode)
+    post_rc = subprocess.run([sys.executable, "post_review.py", ".ocr/ocr-result.json"]).returncode
+    sys.exit(result.returncode or post_rc)
     WRAPPER_SCRIPT
 ```
 
 The key logic: the Python wrapper checks for existing OCR comments before running `ocr review`. If found, it exits early with `sys.exit(0)` before consuming any LLM tokens. To re-trigger a review, users can manually delete the previous OCR comments.
 
-The wrapper also runs `post_review.py` itself, only after a review, and exits with its status, so a failed post still fails the job. Do not add a separate posting step after the wrapper: `post_review.py` exits non-zero when the review result is missing, so that step would fail every push to an already-reviewed MR.
+The wrapper also runs `post_review.py` itself, only after a review, and exits with the review's non-zero status or the poster's status when the review passed. A failed post or an OCR failure after a partial review still fails the job. Do not add a separate posting step after the wrapper: `post_review.py` exits non-zero when the review result is missing, so that step would fail every push to an already-reviewed MR.
+
+When the review is skipped, no dotenv report is generated; downstream jobs must not assume the `OCR_COMMENTS_*` variables or `OCR_SUMMARY_URL` are set.
 
 ### Self-hosted GitLab
 
