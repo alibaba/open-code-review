@@ -207,10 +207,14 @@ the local JSONL transcripts that the [Session Viewer](../viewer/)
 reads. Those live entirely on disk under `~/.opencodereview/` and are
 never shipped to the collector.
 
-For deeper debugging, set `OCR_RAW_LOGGING=1` to capture the raw
-request and response bodies of every LLM call in
-`~/.opencodereview/raw/` — more detailed debugging information than
-the session transcripts. Off by default. With streaming enabled, the
+For deeper debugging, set `OCR_RAW_LOGGING=1` to capture one JSONL record per
+LLM HTTP attempt, including SDK retries, in `raw/<encoded-repo>/<session-id>.jsonl`
+under the OCR storage directory (default `~/.opencodereview`). A collector watching
+`raw/*/*.jsonl` also receives Analysis attempts from `ocr review --analysis`.
+Filter `task_type` by `analysis_task` or `main_task` for Analysis or Review main
+requests respectively. Both use `memory_compression_task` for context compression.
+
+Raw capture is off by default. With streaming enabled, the
 capture reads the entire response body before handing it on to the
 rest of the processing. Capture redacts headers but records
 request and response bodies as-is.
