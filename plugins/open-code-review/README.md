@@ -1,9 +1,9 @@
 # Coding agent plugins
 
 Open Code Review ships platform-specific integrations for Claude Code, Codex,
-Cursor, Google Antigravity, Kimi Code, OpenCode, and QCA Forward. Choose your
-platform below instead of adapting installation instructions written for a
-different agent.
+Cursor, Google Antigravity, Kimi Code, OpenCode, Pi, and QCA Forward.
+Choose your platform below instead of adapting installation instructions
+written for a different agent.
 
 All integrations require Git 2.41 or later. Install the `ocr` CLI first:
 
@@ -163,6 +163,30 @@ It provides native tools (`ocr_review`, `ocr_health`, `ocr_delegate_preview`,
 
 See the [OpenCode integration guide](opencode/README.md) for installation,
 configuration, and usage details.
+
+## Pi
+
+Pi loads this integration as a Pi package from
+[`plugins/open-code-review/pi/`](pi/). It registers the two LLM-callable
+tools `ocr_review` and `ocr_delegate`, and the two commands `/ocr-review` and
+`/ocr-review-delegate`.
+
+Install it from a clone of this repository:
+
+```bash
+git clone https://github.com/alibaba/open-code-review
+pi install ./open-code-review/plugins/open-code-review/pi
+```
+
+Start a new Pi session, or restart Pi, to load it.
+
+The `ocr` CLI must be on `PATH`; the extension runs it and never installs it.
+`ocr_review` uses the LLM configured for `ocr`, as described above. Delegation
+mode needs no OCR LLM endpoint at all: `ocr_delegate` returns the files to
+review and their rules, and Pi performs the review with its own model.
+
+See the [Pi package README](pi/README.md) for tool parameters, command syntax,
+and troubleshooting.
 
 ## QCA Forward
 
