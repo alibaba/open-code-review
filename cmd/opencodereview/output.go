@@ -25,6 +25,17 @@ import (
 	"github.com/alibaba/open-code-review/internal/workflow"
 )
 
+// effectiveSeverity returns the severity that governs both presentation and
+// ordering for a comment: the rule-level severity when present, otherwise the
+// LLM-reported severity. Keeping a single source avoids contradictory output
+// where comments are ordered by rule severity but badged by LLM severity.
+func effectiveSeverity(comment model.LlmComment) string {
+	if comment.RuleSeverity != "" {
+		return comment.RuleSeverity
+	}
+	return comment.Severity
+}
+
 func inCommentSeverityOrder[T any](comments []model.LlmComment, findings []T) []T {
 	if len(findings) < 2 {
 		return findings
@@ -32,12 +43,7 @@ func inCommentSeverityOrder[T any](comments []model.LlmComment, findings []T) []
 	levels := [...]string{"low", "medium", "high", "critical"}
 	var buckets [len(levels) + 1][]T
 	for index, comment := range comments {
-		// Rule-level severity, when present, governs output ordering; the
-		// LLM-reported severity is the fallback.
-		sev := comment.Severity
-		if comment.RuleSeverity != "" {
-			sev = comment.RuleSeverity
-		}
+		sev := effectiveSeverity(comment)
 		rank := 1 + slices.Index(levels[:], sev)
 		buckets[rank] = append(buckets[rank], findings[index])
 	}
@@ -150,7 +156,7 @@ func renderComment(comment model.LlmComment, out io.Writer) {
 		lines := wrapByRunes(content, 100)
 		for i, ln := range lines {
 			if i == 0 && badge != "" && strings.HasPrefix(ln, badge) {
-				ln = colorize(severityColor(comment.Severity), badge) + ln[len(badge):]
+				ln = colorize(severityColor(effectiveSeverity(comment)), badge) + ln[len(badge):]
 			}
 			fmt.Fprintf(out, "%s\n", ln)
 		}
@@ -178,7 +184,9 @@ func renderComment(comment model.LlmComment, out io.Writer) {
 // without metadata is unchanged.
 func buildBadge(comment model.LlmComment) string {
 	category := sanitizeTerminal(comment.Category)
-	severity := sanitizeTerminal(comment.Severity)
+	// Badge text must match ordering: rule-level severity wins, LLM severity
+	// is the fallback.
+	severity := sanitizeTerminal(effectiveSeverity(comment))
 	switch {
 	case category != "" && severity != "":
 		return fmt.Sprintf("[%s · %s]", category, severity)
