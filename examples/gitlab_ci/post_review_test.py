@@ -27,6 +27,7 @@ import os
 import socket
 import sys
 import tempfile
+import textwrap
 import time
 import unittest
 import urllib.error
@@ -1715,6 +1716,9 @@ class BuildConfigTest(unittest.TestCase):
 
 
 class StatsGatingTest(unittest.TestCase):
+    def test_zero_stats_marks_summary_unpublished(self):
+        self.assertTrue(pr.ZERO_STATS["summary_failed"])
+
     def test_write_stats_file(self):
         stats = {"total": 5, "inline": 3, "summary": 1, "routed": 0, "skipped": 1,
                  "failed": 0, "summary_url": "https://x/1"}
@@ -1788,7 +1792,7 @@ class MainAuthHeaderTest(unittest.TestCase):
         "CI_MERGE_REQUEST_IID": "2",
     }
 
-    def run_main_with_captured_poster(self, env_overrides, result=None):
+    def run_main_with_captured_poster(self, env_overrides, result=None, poster=None, raw_input=None):
         env = dict(self.BASE_ENV)
         env.update(env_overrides)
         captured = {}
@@ -1801,13 +1805,19 @@ class MainAuthHeaderTest(unittest.TestCase):
 
         import tempfile as tf
         f = tf.NamedTemporaryFile("w", suffix=".json", delete=False)
-        json.dump(result or {"comments": [comment()]}, f)
+        if raw_input is None:
+            json.dump(result or {"comments": [comment()]}, f)
+        else:
+            f.write(raw_input)
         f.close()
         self.addCleanup(os.unlink, f.name)
 
         stats_path = tf.NamedTemporaryFile("w", suffix=".env", delete=False)
         stats_path.close()
         self.addCleanup(os.unlink, stats_path.name)
+        stderr_path = tf.NamedTemporaryFile("w", suffix=".log", delete=False)
+        stderr_path.close()
+        self.addCleanup(os.unlink, stderr_path.name)
 
         # Canned urlopen so the real GitLabPoster never hits the network (the
         # host "gitlab.example" has no DNS and would stall on every read/write).
@@ -1819,12 +1829,14 @@ class MainAuthHeaderTest(unittest.TestCase):
                 return FakeResponse(b"[]")
             return FakeResponse(b'{"id": 1, "web_url": "https://gitlab.example/note/1"}')
 
+        poster_factory = CapturingPoster if poster is None else lambda *a, **kw: poster
         with mock.patch.dict(os.environ, env, clear=True), \
-                mock.patch.object(pr, "make_poster", CapturingPoster), \
+                mock.patch.object(pr, "make_poster", poster_factory), \
                 mock.patch.object(pr, "fetch_diff_refs", lambda *a, **kw: DIFF_REFS), \
                 mock.patch.object(pr.urllib.request, "urlopen", fake_urlopen), \
                 mock.patch.object(pr, "_sleep", lambda _s: None):
-            rc = pr.main([f.name, "--stats-file", stats_path.name])
+            rc = pr.main([f.name, "--stats-file", stats_path.name,
+                          "--stderr-log", stderr_path.name])
         return rc, captured
 
     def test_private_token_when_gitlab_api_token_set(self):
@@ -1876,6 +1888,122 @@ class MainAuthHeaderTest(unittest.TestCase):
             result={"comments": [comment(severity="critical")]},
         )
         self.assertEqual(rc, 1)
+
+    def test_inline_posting_failure_returns_nonzero(self):
+        rec = Recorder(disc_outcomes=[{
+            "success": False, "rate_limit_remaining": None,
+            "is_rate_limit_exhausted": False, "failed_reason": "boom",
+            "http_status": 500, "error_body": "server error",
+        }])
+        rc, captured = self.run_main_with_captured_poster(
+            {"GITLAB_API_TOKEN": "glpat-xxxx"}, poster=rec)
+        self.assertEqual(rc, 1)
+        self.assertIn("Failed to post inline: 1 comment(s)", rec.final_summary_body)
+
+    def test_summary_failure_returns_nonzero(self):
+        rec = Recorder(notes_read_failure=True)
+        rc, captured = self.run_main_with_captured_poster(
+            {"GITLAB_API_TOKEN": "glpat-xxxx"},
+            result={"comments": []}, poster=rec)
+        self.assertEqual(rc, 1)
+
+    def test_summary_update_failure_returns_nonzero_with_stale_url(self):
+        existing = [{"id": 42, "body": "%s\nold" % pr.SUMMARY_MARKER,
+                     "web_url": "https://gitlab.example/note/42"}]
+        rec = Recorder(notes=existing,
+                       update_outcomes=[{"success": False, "url": None}])
+        rc, captured = self.run_main_with_captured_poster(
+            {"GITLAB_API_TOKEN": "glpat-xxxx"},
+            result={"comments": []}, poster=rec)
+        self.assertEqual(rc, 1)
+
+    def test_summary_only_finding_returns_zero(self):
+        rc, captured = self.run_main_with_captured_poster(
+            {"GITLAB_API_TOKEN": "glpat-xxxx"},
+            result={"comments": [comment(end_line=0)]}, poster=Recorder())
+        self.assertEqual(rc, 0)
+
+    def test_summary_success_without_url_returns_zero(self):
+        rec = Recorder(note_outcomes=[{"success": True, "url": None, "id": 1001}])
+        rc, captured = self.run_main_with_captured_poster(
+            {"GITLAB_API_TOKEN": "glpat-xxxx"},
+            result={"comments": []}, poster=rec)
+        self.assertEqual(rc, 0)
+
+    def test_malformed_json_returns_nonzero(self):
+        rc, captured = self.run_main_with_captured_poster(
+            {"GITLAB_API_TOKEN": "glpat-xxxx"},
+            raw_input="{not json", poster=Recorder())
+        self.assertEqual(rc, 1)
+
+
+class ReadmeWrapperTests(unittest.TestCase):
+    """Execute the optional wrapper embedded in README.md, never a copy."""
+
+    ENV = {
+        "CI_SERVER_URL": "https://gitlab.example",
+        "CI_PROJECT_ID": "123",
+        "CI_MERGE_REQUEST_IID": "7",
+        "GITLAB_API_TOKEN": "test-token",
+        "CI_MERGE_REQUEST_SOURCE_BRANCH_NAME": "feature",
+        "CI_MERGE_REQUEST_TARGET_BRANCH_NAME": "main",
+        "CI_COMMIT_SHA": "abc123",
+    }
+
+    def run_wrapper(self, notes, review_rc=None, post_rc=None):
+        readme = os.path.join(os.path.dirname(os.path.abspath(__file__)), "README.md")
+        with open(readme) as f:
+            text = f.read()
+        marker = "    python3 << 'WRAPPER_SCRIPT'\n"
+        start = text.index(marker) + len(marker)
+        end = text.index("\n    WRAPPER_SCRIPT", start)
+        source = textwrap.dedent(text[start:end])
+        response = mock.Mock()
+        response.read.return_value = json.dumps(notes).encode("utf-8")
+        urlopen_result = mock.MagicMock()
+        urlopen_result.__enter__.return_value = response
+        calls = []
+
+        def fake_run(cmd, **_kwargs):
+            calls.append(cmd)
+            if cmd[0] == "ocr":
+                return mock.Mock(returncode=review_rc, stdout='{"comments": []}', stderr="")
+            return mock.Mock(returncode=post_rc)
+
+        with tempfile.TemporaryDirectory() as work:
+            previous = os.getcwd()
+            try:
+                os.chdir(work)
+                with mock.patch.dict(os.environ, self.ENV, clear=True), \
+                        mock.patch("urllib.request.urlopen", return_value=urlopen_result), \
+                        mock.patch("subprocess.run", side_effect=fake_run):
+                    with self.assertRaises(SystemExit) as raised:
+                        exec(compile(source, readme, "exec"), {"__name__": "__main__"})
+                result_exists = os.path.exists(".ocr/ocr-result.json")
+                stats_exists = os.path.exists(".ocr/ocr-stats.env")
+            finally:
+                os.chdir(previous)
+        return raised.exception.code, calls, result_exists, stats_exists
+
+    def test_review_failure_is_preserved_after_successful_post(self):
+        rc, calls, result_exists, _ = self.run_wrapper([], review_rc=1, post_rc=0)
+        self.assertEqual(rc, 1)
+        self.assertEqual(len(calls), 2)
+        self.assertTrue(result_exists)
+
+    def test_post_failure_is_preserved_after_successful_review(self):
+        rc, calls, _, _ = self.run_wrapper([], review_rc=0, post_rc=1)
+        self.assertEqual(rc, 1)
+        self.assertEqual(len(calls), 2)
+
+    def test_skip_writes_neither_result_nor_dotenv_report(self):
+        rc, calls, result_exists, stats_exists = self.run_wrapper([
+            {"body": "OpenCodeReview summary"},
+        ])
+        self.assertEqual(rc, 0)
+        self.assertEqual(calls, [])
+        self.assertFalse(result_exists)
+        self.assertFalse(stats_exists)
 
 
 if __name__ == "__main__":
