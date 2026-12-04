@@ -10,7 +10,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -170,7 +169,7 @@ func TestRunPipelineSpansDoNotParentToDiffParse(t *testing.T) {
 		case name == "review.run":
 			runSpanID = span.SpanContext().SpanID()
 			haveRun = true
-		case strings.HasPrefix(name, "subtask.execute.group."),
+		case name == "subtask.execute.group",
 			name == "main.loop",
 			name == "review_filter.execute",
 			name == "plan.execute":
@@ -184,7 +183,7 @@ func TestRunPipelineSpansDoNotParentToDiffParse(t *testing.T) {
 		t.Fatal("expected a review.run span to be exported")
 	}
 	if len(pipeline) == 0 {
-		t.Fatal("expected review pipeline spans (subtask.execute.group.*, main.loop, ...) to be exported")
+		t.Fatal("expected review pipeline spans (subtask.execute.group, main.loop, ...) to be exported")
 	}
 	// The group subtasks parent directly to the review.run root; main.loop and
 	// review_filter.execute run inside their group's subtask span. Both shapes
@@ -192,7 +191,7 @@ func TestRunPipelineSpansDoNotParentToDiffParse(t *testing.T) {
 	// diff.parse span.
 	rooted := map[string]bool{runSpanID.String(): true}
 	for _, span := range recorder.Ended() {
-		if strings.HasPrefix(span.Name(), "subtask.execute.group.") &&
+		if span.Name() == "subtask.execute.group" &&
 			span.Parent().SpanID() == runSpanID {
 			rooted[span.SpanContext().SpanID().String()] = true
 		}
