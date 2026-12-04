@@ -80,6 +80,7 @@ export const PROVIDER_PRESETS: OcrProviderPreset[] = [
     "models": [
       "qwen4-max",
       "qwen3.8-max",
+      "qwen3.7-plus",
       "qwen3.8-flash",
       "qwen3.7-flash",
       "deepseek-v4.1-flash",
@@ -98,6 +99,7 @@ export const PROVIDER_PRESETS: OcrProviderPreset[] = [
     "models": [
       "qwen4-max",
       "qwen3.8-max",
+      "qwen3.7-plus",
       "qwen3.8-flash",
       "qwen3.6-flash",
       "deepseek-v4.1-flash-1017",
@@ -227,8 +229,9 @@ export const PROVIDER_PRESETS: OcrProviderPreset[] = [
     "baseUrl": "https://api.minimax.io/v1",
     "envVar": "MINIMAX_GLOBAL_API_KEY",
     "models": [
-      "MiniMax-M3.1-Flash",
-      "MiniMax-M3"
+      "MiniMax-M4",
+      "MiniMax-M3",
+      "MiniMax-M3.1-Flash"
     ]
   },
   {
@@ -238,8 +241,9 @@ export const PROVIDER_PRESETS: OcrProviderPreset[] = [
     "baseUrl": "https://api.minimaxi.com/v1",
     "envVar": "MINIMAX_API_KEY",
     "models": [
-      "MiniMax-M3.1-Flash",
-      "MiniMax-M3"
+      "MiniMax-M4",
+      "MiniMax-M3",
+      "MiniMax-M3.1-Flash"
     ]
   },
   {
@@ -408,8 +412,8 @@ export const PROVIDER_PRESETS: OcrProviderPreset[] = [
     "baseUrl": "https://open.bigmodel.cn/api/paas/v4",
     "envVar": "Z_AI_API_KEY",
     "models": [
+      "glm-5.4",
       "glm-5.3",
-      "glm-5.2",
       "glm-5.3-flash",
       "glm-4.7-flash",
       "glm-5.3-flashx",

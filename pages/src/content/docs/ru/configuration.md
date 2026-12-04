@@ -88,17 +88,17 @@ ocr config set providers.anthropic.api_key sk-ant-xxxxxxxxxx
 прежние правила проверки `--model`.
 
 При выборе новой модели для `minimax` и `minimax-cn` первой предлагается
-`MiniMax-M3.1-Flash`, затем `MiniMax-M3`. OCR по-прежнему принимает сохранённые модели
+`MiniMax-M4`, затем `MiniMax-M3` и `MiniMax-M3.1-Flash`. OCR по-прежнему принимает сохранённые модели
 и явно заданные устаревшие или пользовательские идентификаторы. У шлюзов свои
 идентификаторы: наличие модели в прямом API MiniMax не означает её доступность через шлюз.
 
 По умолчанию запрос не содержит `thinking` и `reasoning_effort`, поэтому применяются
 [значения по умолчанию API MiniMax](https://platform.minimax.io/docs/api-reference/text-openai-api).
-Flash требует адаптивного рассуждения; значение effort по умолчанию — `max`.
+M4 и Flash требуют адаптивного рассуждения; значение effort по умолчанию — `max`.
 В `extra_body` можно явно задать `thinking: {"type":"adaptive"}` и `reasoning_effort`
 со значением `low`, `medium`, `high`, `xhigh` или `max`. M3 также поддерживает
 `thinking: {"type":"disabled"}`. Сохранённый `extra_body` не меняется автоматически:
-перед переходом на Flash удалите настройку, отключающую рассуждение.
+перед переходом на M4 или Flash удалите настройку, отключающую рассуждение.
 
 ## Предварительная версия входа через ChatGPT
 

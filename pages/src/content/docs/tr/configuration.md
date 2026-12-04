@@ -76,9 +76,9 @@ ile araç çağrısı içeren incelemelerde `openai-responses` kullanın.
 
 Yerleşik sağlayıcıların model listeleri, `ocr config model` için öneridir; `--model` seçimini sınırlamaz. Hem yerleşik listede hem `providers.<name>.models` içinde bulunmayan bir model seçilirse stderr'e uyarı yazılır; istek gönderildiğinde modeli sağlayıcı doğrular. Özel sağlayıcıların mevcut `--model` doğrulama kuralları değişmez.
 
-`minimax` ve `minimax-cn` için yeni seçimlerde önce `MiniMax-M3.1-Flash`, ardından `MiniMax-M3` önerilir. Kaydedilmiş modeller ve açıkça verilen eski veya özel model kimlikleri kabul edilmeye devam eder. Ağ geçidi ön ayarları kendi kimliklerini korur; doğrudan MiniMax model kimliğinin bulunması, aynı modelin ağ geçidinde kullanılabildiği anlamına gelmez.
+`minimax` ve `minimax-cn` için yeni seçimlerde önce `MiniMax-M4`, ardından `MiniMax-M3` ve `MiniMax-M3.1-Flash` önerilir. Kaydedilmiş modeller ve açıkça verilen eski veya özel model kimlikleri kabul edilmeye devam eder. Ağ geçidi ön ayarları kendi kimliklerini korur; doğrudan MiniMax model kimliğinin bulunması, aynı modelin ağ geçidinde kullanılabildiği anlamına gelmez.
 
-Varsayılan MiniMax isteği, [MiniMax API varsayılanlarının](https://platform.minimax.io/docs/api-reference/text-openai-api) uygulanması için `thinking` ve `reasoning_effort` alanlarını göndermez. Flash, uyarlamalı düşünme gerektirir ve varsayılan çaba düzeyi `max` olur. `extra_body` ile `thinking: {"type":"adaptive"}` ve `low`, `medium`, `high`, `xhigh` veya `max` değerli `reasoning_effort` kullanılabilir. M3 ayrıca `thinking: {"type":"disabled"}` destekler. Kaydedilmiş `extra_body` ayarları korunur; Flash'a geçerken varsa `thinking: {"type":"disabled"}` ayarını kaldırın.
+Varsayılan MiniMax isteği, [MiniMax API varsayılanlarının](https://platform.minimax.io/docs/api-reference/text-openai-api) uygulanması için `thinking` ve `reasoning_effort` alanlarını göndermez. M4 ve Flash, uyarlamalı düşünme gerektirir ve varsayılan çaba düzeyi `max` olur. `extra_body` ile `thinking: {"type":"adaptive"}` ve `low`, `medium`, `high`, `xhigh` veya `max` değerli `reasoning_effort` kullanılabilir. M3 ayrıca `thinking: {"type":"disabled"}` destekler. Kaydedilmiş `extra_body` ayarları korunur; M4 veya Flash'a geçerken varsa `thinking: {"type":"disabled"}` ayarını kaldırın.
 
 ## ChatGPT ile giriş önizlemesi {#sign-in-with-chatgpt-preview}
 

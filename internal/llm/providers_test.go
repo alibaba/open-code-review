@@ -79,8 +79,9 @@ func TestLookupProvider_MiniMaxDetails(t *testing.T) {
 			if !ok {
 				t.Fatalf("LookupProvider(%q) returned false, want true", tt.name)
 			}
-			if len(provider.Models) != 2 || provider.Models[0] != "MiniMax-M3.1-Flash" || provider.Models[1] != "MiniMax-M3" {
-				t.Errorf("LookupProvider(%q).Models = %v, want [MiniMax-M3.1-Flash MiniMax-M3]", tt.name, provider.Models)
+			wantModels := []string{"MiniMax-M4", "MiniMax-M3", "MiniMax-M3.1-Flash"}
+			if !slices.Equal(provider.Models, wantModels) {
+				t.Errorf("LookupProvider(%q).Models = %v, want %v", tt.name, provider.Models, wantModels)
 			}
 			if provider.BaseURL != tt.wantURL {
 				t.Errorf("LookupProvider(%q).BaseURL = %q, want %q", tt.name, provider.BaseURL, tt.wantURL)
@@ -98,7 +99,7 @@ func TestMiniMaxSuggestedModels(t *testing.T) {
 			if !strings.HasPrefix(strings.ToLower(model), "minimax-") {
 				continue
 			}
-			if !strings.EqualFold(model, "MiniMax-M3.1-Flash") && !strings.EqualFold(model, "MiniMax-M3") {
+			if !slices.Contains([]string{"minimax-m4", "minimax-m3", "minimax-m3.1-flash"}, strings.ToLower(model)) {
 				t.Errorf("provider %q suggests legacy MiniMax model %q", provider.Name, model)
 			}
 		}
@@ -323,11 +324,11 @@ func TestGatewaySuggestionsStayShort(t *testing.T) {
 
 func TestDashScopeQwenTransitions(t *testing.T) {
 	for _, tc := range []struct {
-		provider      string
-		previousFlash string
+		provider string
+		want     []string
 	}{
-		{"dashscope", "qwen3.7-flash"},
-		{"dashscope-tokenplan", "qwen3.6-flash"},
+		{"dashscope", []string{"qwen4-max", "qwen3.8-max", "qwen3.7-plus", "qwen3.8-flash", "qwen3.7-flash"}},
+		{"dashscope-tokenplan", []string{"qwen4-max", "qwen3.8-max", "qwen3.7-plus", "qwen3.8-flash", "qwen3.6-flash"}},
 	} {
 		t.Run(tc.provider, func(t *testing.T) {
 			provider, ok := LookupProvider(tc.provider)
@@ -340,11 +341,21 @@ func TestDashScopeQwenTransitions(t *testing.T) {
 					qwenModels = append(qwenModels, model)
 				}
 			}
-			want := []string{"qwen4-max", "qwen3.8-max", "qwen3.8-flash", tc.previousFlash}
-			if !slices.Equal(qwenModels, want) {
-				t.Errorf("Qwen suggestions = %v, want %v", qwenModels, want)
+			if !slices.Equal(qwenModels, tc.want) {
+				t.Errorf("Qwen suggestions = %v, want %v", qwenModels, tc.want)
 			}
 		})
+	}
+}
+
+func TestZAISuggestedModels(t *testing.T) {
+	provider, ok := LookupProvider("z-ai")
+	if !ok {
+		t.Fatal("z-ai provider not found")
+	}
+	want := []string{"glm-5.4", "glm-5.3", "glm-5.3-flash", "glm-4.7-flash", "glm-5.3-flashx", "glm-4.7-flashx"}
+	if !slices.Equal(provider.Models, want) {
+		t.Errorf("z-ai suggestions = %v, want %v", provider.Models, want)
 	}
 }
 

@@ -181,6 +181,7 @@ var registry = []Provider{
 		Models: []string{
 			"qwen4-max",
 			"qwen3.8-max",
+			"qwen3.7-plus",
 			"qwen3.8-flash",
 			"qwen3.7-flash",
 			"deepseek-v4.1-flash",
@@ -199,6 +200,7 @@ var registry = []Provider{
 		Models: []string{
 			"qwen4-max",
 			"qwen3.8-max",
+			"qwen3.7-plus",
 			"qwen3.8-flash",
 			"qwen3.6-flash",
 			"deepseek-v4.1-flash-1017",
@@ -311,8 +313,8 @@ var registry = []Provider{
 		BaseURL:     "https://open.bigmodel.cn/api/paas/v4",
 		EnvVar:      "Z_AI_API_KEY",
 		Models: []string{
+			"glm-5.4",
 			"glm-5.3",
-			"glm-5.2",
 			"glm-5.3-flash",
 			"glm-4.7-flash",
 			"glm-5.3-flashx",
@@ -350,8 +352,9 @@ var registry = []Provider{
 		BaseURL:     "https://api.minimax.io/v1",
 		EnvVar:      "MINIMAX_GLOBAL_API_KEY",
 		Models: []string{
-			"MiniMax-M3.1-Flash",
+			"MiniMax-M4",
 			"MiniMax-M3",
+			"MiniMax-M3.1-Flash",
 		},
 	},
 	{
@@ -361,8 +364,9 @@ var registry = []Provider{
 		BaseURL:     "https://api.minimaxi.com/v1",
 		EnvVar:      "MINIMAX_API_KEY",
 		Models: []string{
-			"MiniMax-M3.1-Flash",
+			"MiniMax-M4",
 			"MiniMax-M3",
+			"MiniMax-M3.1-Flash",
 		},
 	},
 	{
