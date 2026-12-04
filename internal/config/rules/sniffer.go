@@ -27,6 +27,8 @@ type systemLayer interface {
 	Resolve(path string) string
 	resolveDetail(path string) RuleDetail
 	CanonicalConfig() []string
+	ResolveSeverity(path string) string
+	RuleSeverityConfigured() bool
 }
 
 // sniffer decorates the system rule layer to disambiguate the ".m" extension,
@@ -81,6 +83,15 @@ func (s *sniffer) CanonicalConfig() []string {
 	}
 	return fields
 }
+
+// ResolveSeverity forwards the wrapped layer's severity; content sniffing does
+// not change a rule's severity class, only its rule text.
+func (s *sniffer) ResolveSeverity(path string) string {
+	return s.inner.ResolveSeverity(path)
+}
+
+// RuleSeverityConfigured forwards the wrapped layer's severity configuration.
+func (s *sniffer) RuleSeverityConfigured() bool { return s.inner.RuleSeverityConfigured() }
 
 // sniffsAsObjC reports whether path is a ".m" file whose content identifies it
 // as Objective-C. Non-".m" paths never trigger a read.

@@ -18,6 +18,11 @@ type LlmComment struct {
 	// Severity indicates the importance of the finding. One of:
 	// critical, high, medium, low.
 	Severity string `json:"severity,omitempty"`
+	// RuleSeverity is the explicitly configured severity class of the review
+	// rule that produced this finding. One of: high, medium, low. Empty when
+	// no rule_severity_map is configured — in that case this field carries no
+	// information and findings are presented and ordered by Severity alone.
+	RuleSeverity string `json:"rule_severity,omitempty"`
 }
 
 // CodeReviewResult holds raw LLM-generated review suggestion for a code segment.
