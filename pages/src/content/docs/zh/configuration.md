@@ -74,6 +74,7 @@ ocr config set providers.anthropic.api_key sk-ant-xxxxxxxxxx
 | `xai`                 | openai            | `https://api.x.ai/v1`                                                | `XAI_API_KEY`                   |
 
 在阿里云百炼北京地域开通的 Token Plan 请选择 `dashscope-tokenplan`；在 QwenCloud 新加坡地域开通的 Token Plan 请选择 `qwen-cloud`。
+两个预设都优先推荐 `qwen4-max`。如需继续使用 `qwen3.6-flash`，两个套餐都可以通过 `--model` 指定；在 `qwen-cloud` 上也可以这样指定 `qwen3.7-max`。
 
 模型选择器为每个内置 provider 提供少量当前推荐模型。使用 GPT-6 进行需要工具调用的
 审查时，请选择 `openai-responses`。[OpenAI API 部署清单](https://developers.openai.com/api/docs/guides/deployment-checklist)

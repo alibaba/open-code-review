@@ -247,14 +247,15 @@ func TestLookupProvider_QwenCloudDetails(t *testing.T) {
 		t.Errorf("EnvVar = %q, want %q", p.EnvVar, "QWEN_CLOUD_API_KEY")
 	}
 	expectedModels := []string{
+		"qwen4-max",
 		"qwen3.8-max",
 		"qwen3.8-flash",
-		"qwen3.7-max",
 		"qwen3.7-plus",
-		"qwen3.6-flash",
+		"deepseek-v4.1-flash-1017",
 		"deepseek-v4-pro",
 		"deepseek-v4-pro-0813",
 		"deepseek-v4-flash-0731",
+		"glm-5.3",
 		"glm-5.2",
 	}
 	if !slices.Equal(p.Models, expectedModels) {
@@ -358,7 +359,7 @@ func TestDashScopeQwenTransitions(t *testing.T) {
 		want     []string
 	}{
 		{"dashscope", []string{"qwen4-max", "qwen3.8-max", "qwen3.7-plus", "qwen3.8-flash", "qwen3.7-flash"}},
-		{"dashscope-tokenplan", []string{"qwen4-max", "qwen3.8-max", "qwen3.7-plus", "qwen3.8-flash", "qwen3.6-flash"}},
+		{"dashscope-tokenplan", []string{"qwen4-max", "qwen3.8-max", "qwen3.7-plus", "qwen3.8-flash"}},
 	} {
 		t.Run(tc.provider, func(t *testing.T) {
 			provider, ok := LookupProvider(tc.provider)

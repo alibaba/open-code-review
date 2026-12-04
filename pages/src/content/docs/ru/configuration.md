@@ -80,6 +80,8 @@ ocr config set providers.anthropic.api_key sk-ant-xxxxxxxxxx
 
 Для подписки Token Plan в Alibaba Cloud Model Studio (Пекин) выберите `dashscope-tokenplan`,
 а для подписки Token Plan в QwenCloud (Сингапур) — `qwen-cloud`.
+В обоих списках рекомендаций первым идёт `qwen4-max`. С помощью `--model` по-прежнему можно
+выбрать `qwen3.6-flash` в обоих планах, а в `qwen-cloud` — также `qwen3.7-max`.
 
 Для каждого встроенного провайдера в списке выбора есть несколько актуальных
 моделей. Для ревью с GPT-6 и вызовом инструментов используйте `openai-responses`.

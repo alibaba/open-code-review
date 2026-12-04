@@ -79,6 +79,8 @@ provider instead uses the ChatGPT credentials created by `ocr auth login`.
 
 For an Alibaba Cloud Model Studio Token Plan subscription in Beijing, select
 `dashscope-tokenplan`. For a QwenCloud Token Plan subscription in Singapore, select `qwen-cloud`.
+Both presets suggest `qwen4-max` first. You can still select `qwen3.6-flash` on either plan
+or `qwen3.7-max` on `qwen-cloud` by passing the model ID to `--model`.
 
 The model picker lists a few current choices for each built-in provider. Use
 `openai-responses` for GPT-6 reviews with tool calling.

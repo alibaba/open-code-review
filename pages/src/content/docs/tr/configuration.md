@@ -73,6 +73,8 @@ Aşağıdaki sağlayıcılar, temel URL ve protokol önceden ayarlanmış olarak
 
 Pekin bölgesindeki Alibaba Cloud Model Studio Token Plan aboneliğiniz için `dashscope-tokenplan`,
 Singapur bölgesindeki QwenCloud Token Plan aboneliğiniz için `qwen-cloud` seçin.
+Her iki ön ayarda da ilk öneri `qwen4-max` modelidir. `--model` ile her iki planda da
+`qwen3.6-flash` modelini, `qwen-cloud` için ise ayrıca `qwen3.7-max` modelini seçebilirsiniz.
 
 Model seçici her yerleşik sağlayıcı için güncel birkaç seçenek sunar. GPT-6
 ile araç çağrısı içeren incelemelerde `openai-responses` kullanın.

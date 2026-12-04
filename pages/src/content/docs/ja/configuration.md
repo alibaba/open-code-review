@@ -76,6 +76,8 @@ ocr config set providers.anthropic.api_key sk-ant-xxxxxxxxxx
 
 北京リージョンで Alibaba Cloud Model Studio の Token Plan を契約した場合は `dashscope-tokenplan` を、
 シンガポールリージョンで QwenCloud の Token Plan を契約した場合は `qwen-cloud` を選択してください。
+どちらのプリセットでも最初の候補は `qwen4-max` です。`--model` で明示的に指定すれば、
+どちらのプランでも `qwen3.6-flash` を、`qwen-cloud` では `qwen3.7-max` も引き続き使えます。
 
 組み込み provider のモデル選択画面には、現在の推奨モデルが数件表示されます。GPT-6 で
 ツール呼び出しを伴うレビューを行うには、`openai-responses` を選択してください。
