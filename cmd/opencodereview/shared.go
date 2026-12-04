@@ -932,8 +932,12 @@ func emitRunResult(
 	}
 
 	if !machineReadable {
+		reviewed := ag.FilesReviewed()
+		if manifest != nil {
+			reviewed = int64(len(manifest.Coverage.Completed) + len(manifest.Coverage.Reused))
+		}
 		telemetry.PrintTraceSummary(telemetry.TraceSummary{
-			FilesReviewed:     ag.FilesReviewed(),
+			FilesReviewed:     reviewed,
 			CommentsGenerated: int64(len(comments)),
 			InputTokens:       ag.TotalInputTokens(),
 			OutputTokens:      ag.TotalOutputTokens(),

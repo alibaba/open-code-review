@@ -21,6 +21,7 @@ import (
 	"github.com/alibaba/open-code-review/internal/llmloop"
 	"github.com/alibaba/open-code-review/internal/model"
 	"github.com/alibaba/open-code-review/internal/session"
+	"github.com/alibaba/open-code-review/internal/stdout"
 )
 
 type mockResultProvider struct {
@@ -411,6 +412,34 @@ func TestEmitRunResult_JSONWithResumeInfo(t *testing.T) {
 	}
 	if out.Resume == nil || out.Resume.ResumedFrom != "old-session" || out.Resume.ReusedFiles != 1 || out.Resume.RerunFiles != 1 {
 		t.Fatalf("resume = %+v", out.Resume)
+	}
+}
+
+func TestEmitRunResult_TextSummaryCountsReviewedFiles(t *testing.T) {
+	reused := mockManifest(session.StatePartial)
+	reused.Coverage.Reused = reused.Coverage.Completed
+	reused.Coverage.Completed = nil
+	for _, tc := range []struct {
+		name     string
+		manifest *session.RunManifest
+		want     string
+	}{
+		{"legacy", nil, "Summary: 2 file(s) reviewed"},
+		{"partial", mockManifest(session.StatePartial), "Summary: 1 file(s) reviewed"},
+		{"reused", reused, "Summary: 1 file(s) reviewed"},
+		{"failed", mockManifest(session.StateFailed), "Summary: 0 file(s) reviewed"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ag := &mockResultProvider{filesReviewed: 2, manifest: tc.manifest}
+			var output bytes.Buffer
+			defer stdout.Swap(&output)()
+			if err := emitRunResult(t.Context(), ag, nil, time.Now(), "text", "human", nil, nil, &output, nil); err != nil {
+				t.Fatalf("emitRunResult: %v", err)
+			}
+			if !strings.Contains(output.String(), tc.want) {
+				t.Fatalf("summary did not include %q: %s", tc.want, output.String())
+			}
+		})
 	}
 }
 
