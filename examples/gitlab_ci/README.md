@@ -9,7 +9,7 @@ MR Created/Updated → GitLab Pipeline Triggered → OCR Reviews Diff → Discus
 ```
 
 1. When a Merge Request is opened or updated, the pipeline triggers
-2. It installs OCR via npm in a `node:20` Docker image
+2. It installs OCR via npm in a `node:latest` Docker image
 3. Runs `ocr review --from origin/<target> --to <commit_sha> --format json --audience agent` to analyze the diff (uses commit SHA to support fork MRs)
 4. Parses the JSON output and posts inline discussions on the MR using GitLab's Discussions API
 
