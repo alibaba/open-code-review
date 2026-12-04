@@ -6,11 +6,16 @@ package gitcmd
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"regexp"
+	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 )
@@ -36,7 +41,139 @@ var cancelGracePeriod = 5 * time.Second
 // semaphore. All git command invocations should go through a shared Runner
 // instance so that the total system-wide subprocess count stays bounded.
 type Runner struct {
-	sem chan struct{}
+	sem             chan struct{}
+	noLazyFetch     bool
+	configArgs      []string
+	configuredRepo  string
+	effectiveConfig bool
+}
+
+func (r *Runner) ConfigBool(ctx context.Context, repoDir, key string) (bool, error) {
+	view := *r
+	view.effectiveConfig = true
+	setting, err := view.Output(ctx, repoDir, "config", "--type=bool", "--default=false", "--get", key)
+	return strings.TrimSpace(string(setting)) == "true", err
+}
+
+type UnsupportedViewError struct{ variable string }
+
+func (err *UnsupportedViewError) Error() string {
+	return fmt.Sprintf("analysis cannot reproduce the active Git view: %s is set", err.variable)
+}
+
+func (r *Runner) WithAttributeSource(revision string) *Runner {
+	view := *r
+	view.configArgs = append(slices.Clone(r.configArgs), "--attr-source="+revision)
+	return &view
+}
+
+func (r *Runner) ForAnalysis(ctx context.Context, repo string) (*Runner, error) {
+	for _, key := range []string{
+		"GIT_DIR", "GIT_COMMON_DIR", "GIT_WORK_TREE", "GIT_IMPLICIT_WORK_TREE", "GIT_INDEX_FILE",
+		"GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE", "GIT_CONFIG", "GIT_CONFIG_PARAMETERS",
+		"GIT_ATTR_SOURCE", "GIT_ATTR_NOSYSTEM", "GIT_LITERAL_PATHSPECS", "GIT_GLOB_PATHSPECS", "GIT_NOGLOB_PATHSPECS", "GIT_ICASE_PATHSPECS",
+		"GIT_REPLACE_REF_BASE", "GIT_NO_REPLACE_OBJECTS", "GIT_GRAFT_FILE", "GIT_SHALLOW_FILE",
+	} {
+		if _, set := os.LookupEnv(key); set {
+			return nil, &UnsupportedViewError{key}
+		}
+	}
+	if count := os.Getenv("GIT_CONFIG_COUNT"); count != "" && count != "0" {
+		return nil, &UnsupportedViewError{"GIT_CONFIG_COUNT"}
+	}
+	absolute, err := filepath.Abs(repo)
+	if err != nil {
+		return nil, err
+	}
+	if r == nil {
+		r = New(1)
+	}
+	if r.configuredRepo == absolute {
+		return r, nil
+	}
+	local := &Runner{sem: r.sem, configuredRepo: absolute, configArgs: []string{
+		"-c", "core.fsmonitor=false", "-c", "log.showSignature=false", "-c", "core.hooksPath=" + os.DevNull,
+		"-c", "credential.interactive=false", "-c", "maintenance.auto=false",
+	}}
+	if _, set := os.LookupEnv("GIT_NO_LAZY_FETCH"); set {
+		value, err := local.Output(ctx, repo, "--config-env=analysis.noLazyFetch=GIT_NO_LAZY_FETCH", "config", "--type=bool", "--get", "analysis.noLazyFetch")
+		if err != nil {
+			return nil, fmt.Errorf("read GIT_NO_LAZY_FETCH: %w", err)
+		}
+		local.noLazyFetch = strings.TrimSpace(string(value)) == "true"
+	}
+	keys, err := local.Output(ctx, repo, "config", "--null", "--name-only", "--list")
+	if err != nil {
+		return nil, err
+	}
+	seen := map[string]bool{}
+	for key := range strings.SplitSeq(string(keys), "\x00") {
+		index := strings.LastIndexByte(key, '.')
+		if !strings.HasPrefix(key, "filter.") || index <= len("filter.") {
+			continue
+		}
+		driver := key[:index]
+		switch key[index+1:] {
+		case "process", "clean", "smudge":
+		default:
+			continue
+		}
+		if strings.ContainsAny(driver, "=\r\n") {
+			return nil, fmt.Errorf("unsupported Git filter configuration")
+		}
+		if !seen[driver] {
+			seen[driver] = true
+			for _, setting := range []string{".process=", ".clean=", ".smudge=", ".required=true"} {
+				local.configArgs = append(local.configArgs, "-c", driver+setting)
+			}
+		}
+	}
+	return local, nil
+}
+
+func (r *Runner) command(ctx context.Context, repoDir string, args ...string) *exec.Cmd {
+	if len(r.configArgs) > 0 {
+		args = append(append([]string{}, r.configArgs...), args...)
+	}
+	cmd := exec.CommandContext(ctx, "git", args...)
+	cmd.Dir = repoDir
+	if r.configuredRepo != "" {
+		for _, entry := range cmd.Environ() {
+			key, _, _ := strings.Cut(entry, "=")
+			switch strings.ToUpper(key) {
+			case "GIT_CEILING_DIRECTORIES", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_CONFIG_NOSYSTEM",
+				"GIT_ALLOW_PROTOCOL", "GIT_PROTOCOL_FROM_USER", "GIT_NO_LAZY_FETCH",
+				"GIT_SSH", "GIT_SSH_COMMAND", "GIT_SSH_VARIANT", "GIT_PROXY_COMMAND",
+				"GIT_SSL_CAINFO", "GIT_SSL_CAPATH", "GIT_SSL_CERT", "GIT_SSL_KEY", "GIT_SSL_VERSION", "GIT_SSL_CIPHER_LIST",
+				"GIT_SSL_CERT_TYPE", "GIT_SSL_KEY_TYPE", "GIT_SSL_CERT_PASSWORD_PROTECTED",
+				"GIT_PROXY_SSL_CAINFO", "GIT_PROXY_SSL_CERT", "GIT_PROXY_SSL_KEY", "GIT_PROXY_SSL_CERT_PASSWORD_PROTECTED",
+				"GIT_HTTP_PROXY_AUTHMETHOD", "GIT_HTTP_LOW_SPEED_LIMIT", "GIT_HTTP_LOW_SPEED_TIME":
+			default:
+				if strings.HasPrefix(strings.ToUpper(key), "GIT_") {
+					continue
+				}
+			}
+			cmd.Env = append(cmd.Env, entry)
+		}
+		cmd.Env = append(cmd.Env, "GIT_OPTIONAL_LOCKS=0", "LC_ALL=C", "GIT_TERMINAL_PROMPT=0", "GIT_ASKPASS=", "SSH_ASKPASS_REQUIRE=force", "SSH_ASKPASS=")
+		if r.noLazyFetch {
+			cmd.Env = append(cmd.Env, "GIT_NO_LAZY_FETCH=1", "GIT_ALLOW_PROTOCOL=")
+		}
+	} else if r.effectiveConfig {
+		cmd.Env = slices.DeleteFunc(cmd.Environ(), func(entry string) bool {
+			key, _, _ := strings.Cut(entry, "=")
+			return strings.EqualFold(key, "GIT_CONFIG")
+		})
+	}
+	return cmd
+}
+
+var ErrAnalysisGitRead = errors.New("Git could not complete the requested read")
+var missingGrepBlob = regexp.MustCompile(`(?m)^error: '[^\r\n]+': unable to read (?:[0-9a-f]{40}|[0-9a-f]{64})\r?$`)
+
+func (r *Runner) analysisExitError(err error) bool {
+	var exitErr *exec.ExitError
+	return r.configuredRepo != "" && errors.As(err, &exitErr)
 }
 
 // New creates a Runner that allows at most maxConcurrent simultaneous git
@@ -61,6 +198,30 @@ func (r *Runner) acquire(ctx context.Context) error {
 }
 
 func (r *Runner) release() { <-r.sem }
+
+func (r *Runner) start(ctx context.Context, cmd *exec.Cmd) (func(), error) {
+	if r.configuredRepo == "" {
+		return func() {}, cmd.Start()
+	}
+	cmd.Cancel = nil
+	killTree, closeTree, err := startAnalysisTree(cmd)
+	if err != nil {
+		return nil, err
+	}
+	done := make(chan struct{})
+	stop := context.AfterFunc(ctx, func() {
+		defer close(done)
+		killTree()
+	})
+	return func() {
+		if !stop() {
+			<-done
+		} else if ctx.Err() != nil {
+			killTree()
+		}
+		closeTree()
+	}, nil
+}
 
 // outputPipe is a pipe pair owned by the Runner instead of by exec.Cmd. Owning
 // both ends lets the Runner decide when the read side stops waiting: os/exec
@@ -168,10 +329,7 @@ func (b *boundedStderr) Write(p []byte) (int, error) {
 	n := len(p)
 	b.total += n
 	if room := boundedStderrPrefixLimit - len(b.prefix); room > 0 {
-		take := n
-		if take > room {
-			take = room
-		}
+		take := min(n, room)
 		b.prefix = append(b.prefix, p[:take]...)
 		p = p[take:]
 	}
@@ -219,8 +377,7 @@ func (r *Runner) capture(ctx context.Context, repoDir string, combined bool, std
 		}
 	}
 
-	cmd := exec.CommandContext(ctx, "git", args...)
-	cmd.Dir = repoDir
+	cmd := r.command(ctx, repoDir, args...)
 	cmd.Stdout = outPipe.w
 	if combined {
 		cmd.Stderr = outPipe.w
@@ -228,9 +385,11 @@ func (r *Runner) capture(ctx context.Context, repoDir string, combined bool, std
 		cmd.Stderr = errPipe.w
 	}
 
-	if err := cmd.Start(); err != nil {
+	finish, err := r.start(ctx, cmd)
+	if err != nil {
 		return nil, nil, err
 	}
+	defer finish()
 	// The child holds its own descriptors now; ours would hide EOF otherwise.
 	outPipe.closeWrite()
 	if errPipe != nil {
@@ -241,17 +400,13 @@ func (r *Runner) capture(ctx context.Context, repoDir string, combined bool, std
 		stdoutBuf bytes.Buffer
 		wg        sync.WaitGroup
 	)
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
+	wg.Go(func() {
 		_, _ = io.Copy(&stdoutBuf, outPipe.r)
-	}()
+	})
 	if errPipe != nil {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			_, _ = io.Copy(stderrSink, errPipe.r)
-		}()
+		})
 	}
 
 	// Arm the deadline before waiting: either Wait or the copy can be the one
@@ -278,8 +433,12 @@ func (r *Runner) capture(ctx context.Context, repoDir string, combined bool, std
 	return stdoutBuf.Bytes(), stderrBytes, waitErr
 }
 
-// Run executes a git command and returns the combined stdout+stderr output.
+// Run returns combined output for ordinary commands and stdout alone for Analysis.
 func (r *Runner) Run(ctx context.Context, repoDir string, args ...string) (string, error) {
+	if r.configuredRepo != "" {
+		out, err := r.Output(ctx, repoDir, args...)
+		return string(out), err
+	}
 	if err := r.acquire(ctx); err != nil {
 		return "", err
 	}
@@ -299,19 +458,66 @@ func (r *Runner) Output(ctx context.Context, repoDir string, args ...string) ([]
 	// Keep Output's stderr retention bounded like exec.Cmd.Output; a caller
 	// that wants the full diagnostic stream uses RunSplit.
 	out, _, err := r.capture(ctx, repoDir, false, &boundedStderr{}, args...)
+	if r.analysisExitError(err) {
+		return nil, ErrAnalysisGitRead
+	}
 	return out, err
 }
 
-// RunSplit executes a git command and returns stdout and stderr separately.
+// RunSplit returns stdout and stderr separately. Analysis never returns Git stderr.
 func (r *Runner) RunSplit(ctx context.Context, repoDir string, args ...string) (string, string, error) {
+	return r.runSplit(ctx, repoDir, false, args...)
+}
+
+func (r *Runner) RunGrep(ctx context.Context, repoDir string, args ...string) (string, string, error) {
+	return r.runSplit(ctx, repoDir, true, args...)
+}
+
+func (r *Runner) runSplit(ctx context.Context, repoDir string, grep bool, args ...string) (string, string, error) {
 	if err := r.acquire(ctx); err != nil {
 		return "", "", err
 	}
 	defer r.release()
 
 	var stderrBuf bytes.Buffer
-	out, _, err := r.capture(ctx, repoDir, false, &stderrBuf, args...)
-	return string(out), stderrBuf.String(), err
+	out, stderr, err := r.capture(ctx, repoDir, false, &stderrBuf, args...)
+	if r.configuredRepo == "" {
+		return string(out), stderrBuf.String(), err
+	}
+	if err != nil {
+		var exitErr *exec.ExitError
+		if !errors.As(err, &exitErr) {
+			return "", "", err
+		}
+		if exitErr.ExitCode() != 1 || len(out) != 0 {
+			return "", "", ErrAnalysisGitRead
+		}
+		if len(stderr) == 0 {
+			return "", "", err
+		}
+		if grep && !r.noLazyFetch && !missingGrepBlob.Match(stderr) {
+			return "", "", r.confirmGrepMiss(ctx, repoDir, args...)
+		}
+		return "", "", ErrAnalysisGitRead
+	}
+	if missingGrepBlob.Match(stderr) {
+		return "", "", ErrAnalysisGitRead
+	}
+	return string(out), "", nil
+}
+
+func (r *Runner) confirmGrepMiss(ctx context.Context, repoDir string, args ...string) error {
+	offline := *r
+	offline.noLazyFetch = true
+	stdout, stderr, err := offline.capture(ctx, repoDir, false, &boundedStderr{}, args...)
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	var exitErr *exec.ExitError
+	if len(stdout) == 0 && len(stderr) == 0 && errors.As(err, &exitErr) && exitErr.ExitCode() == 1 {
+		return err
+	}
+	return ErrAnalysisGitRead
 }
 
 // Stream acquires the semaphore, starts a git command, and passes its stdout as
@@ -345,24 +551,29 @@ func (r *Runner) Stream(ctx context.Context, repoDir string, consume func(stdout
 		errPipe.closeRead()
 	}
 
-	cmd := exec.CommandContext(ctx, "git", args...)
-	cmd.Dir = repoDir
+	commandCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	cmd := r.command(commandCtx, repoDir, args...)
 	cmd.Stdout = outPipe.w
 	cmd.Stderr = errPipe.w
 
-	if err := cmd.Start(); err != nil {
+	finish, err := r.start(commandCtx, cmd)
+	if err != nil {
 		return err
 	}
+	defer finish()
 	outPipe.closeWrite()
 	errPipe.closeWrite()
 
 	var stderrBuf bytes.Buffer
 	var stderrWG sync.WaitGroup
-	stderrWG.Add(1)
-	go func() {
-		defer stderrWG.Done()
-		_, _ = io.Copy(&stderrBuf, errPipe.r)
-	}()
+	stderrWG.Go(func() {
+		var sink io.Writer = &stderrBuf
+		if r.configuredRepo != "" {
+			sink = io.Discard
+		}
+		_, _ = io.Copy(sink, errPipe.r)
+	})
 
 	// consume runs in its own goroutine so that a read blocked on an inherited
 	// pipe can still be unblocked by the grace timer.
@@ -377,7 +588,7 @@ func (r *Runner) Stream(ctx context.Context, repoDir string, consume func(stdout
 	outPipe.closeRead()
 
 	if consumeErr != nil {
-		_ = cmd.Process.Kill()
+		cancel()
 	}
 	waitErr := cmd.Wait()
 	stderrWG.Wait()
@@ -392,6 +603,9 @@ func (r *Runner) Stream(ctx context.Context, repoDir string, consume func(stdout
 		return consumeErr
 	}
 	if waitErr != nil {
+		if r.analysisExitError(waitErr) {
+			return ErrAnalysisGitRead
+		}
 		if stderrBuf.Len() > 0 {
 			return fmt.Errorf("%w: %s", waitErr, stderrBuf.String())
 		}

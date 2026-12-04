@@ -35,7 +35,7 @@
   <a href="#supported-agents"><img alt="Kimi Code" src="https://img.shields.io/badge/Kimi_Code-supported-blueviolet.svg" /></a>
 </p>
 <p align="center">
-  <a href="../../README.md">English</a> | <a href="README.zh-CN.md">简体中文</a> | <a href="README.ja-JP.md">日本語</a> | 한국어 | <a href="README.ru-RU.md">Русский</a>
+  <a href="../../README.md">English</a> | <a href="README.zh-CN.md">简体中文</a> | <a href="README.ja-JP.md">日本語</a> | 한국어 | <a href="README.ru-RU.md">Русский</a> | <a href="README.tr-TR.md">Türkçe</a> | <a href="README.fr-FR.md">Français</a> | <a href="README.vi-VN.md">Tiếng Việt</a>
 </p>
 
 ---
@@ -102,15 +102,18 @@ agent의 강점은 동적 판단과 동적 context 검색이 중요한 지점에
 
 ## 사용 방법
 
+<a id="supported-platforms"></a>
+
 ### 사전 요구 사항
 
+- **운영 체제:** Windows, macOS 또는 Linux.
 - **Git >= 2.41** — Open Code Review는 diff 생성, 코드 검색, 저장소 작업에 Git을 사용합니다.
 
 <a id="supported-agents"></a>
 
 ### Agent Skills
 
-Claude Code, Codex, Cursor, Kimi Code 등 Agent Skills를 지원하고 로컬 명령을 실행할 수 있는 에이전트에서 사용할 수 있습니다. 두 모드 모두 **Git >= 2.41**과 **`ocr` CLI**가 필요하며, OCR 모델 공급자 설정은 네이티브 모드에만 필요합니다.
+Claude Code, Codex, Cursor, Google Antigravity, Kimi Code 등 Agent Skills를 지원하고 로컬 명령을 실행할 수 있는 에이전트에서 사용할 수 있습니다. 두 모드 모두 **Git >= 2.41**과 **`ocr` CLI**가 필요하며, OCR 모델 공급자 설정은 네이티브 모드에만 필요합니다.
 
 #### 1. 스킬 설치
 
@@ -216,6 +219,7 @@ ocr delegate rule src/main.go src/handler.go
   - [Claude Code](../../plugins/open-code-review/README.md#claude-code) — 리뷰 슬래시 명령이 포함된 플러그인 설치
   - [Codex](../../plugins/open-code-review/README.md#codex) — 호출 가능한 리뷰 스킬이 포함된 플러그인 설치
   - [Cursor](../../plugins/open-code-review/README.md#cursor) — 이식 가능한 리뷰 스킬이 포함된 플러그인 설치
+  - [Google Antigravity](../../pages/src/content/docs/ko/integrations/agent-skill.md#google-antigravity) — 네이티브 리뷰와 위임 리뷰를 지원하는 플러그인 설치
   - [Kimi Code](../../plugins/open-code-review/README.md#kimi-code) — 리뷰 슬래시 명령과 스킬이 포함된 플러그인 설치
   - [OpenCode](../../plugins/open-code-review/opencode/README.md) — 네이티브 리뷰 도구와 슬래시 명령 설치
   - [QCA Forward](../../plugins/open-code-review/qca/README.md) — QCA 호스트 모델과 게시 가능한 템플릿으로 위임 모드 실행

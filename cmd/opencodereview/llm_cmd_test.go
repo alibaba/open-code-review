@@ -4,6 +4,11 @@
 package main
 
 import (
+	"bufio"
+	"bytes"
+	"encoding/json"
+	"errors"
+	"io"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -11,7 +16,61 @@ import (
 
 	"github.com/alibaba/open-code-review/internal/config/testconnection"
 	"github.com/alibaba/open-code-review/internal/llm"
+	"github.com/spf13/cobra"
 )
+
+func TestRunLLMProvidersJSON(t *testing.T) {
+	var out bytes.Buffer
+	if err := runLLMProvidersTo(&out, true); err != nil {
+		t.Fatalf("runLLMProvidersTo: %v", err)
+	}
+
+	var got []llmProviderJSON
+	if err := json.Unmarshal(out.Bytes(), &got); err != nil {
+		t.Fatalf("JSON output: %v\n%s", err, out.String())
+	}
+	providers := llm.ListProviders()
+	if len(got) != len(providers) {
+		t.Fatalf("provider count = %d, want %d", len(got), len(providers))
+	}
+	for i, want := range providers {
+		if got[i].Name != want.Name || got[i].DisplayName != want.DisplayName || got[i].Protocol != want.Protocol || got[i].BaseURL != want.BaseURL {
+			t.Errorf("provider[%d] = %+v, want metadata from %+v", i, got[i], want)
+		}
+		if len(got[i].Models) != len(want.Models) {
+			t.Errorf("provider[%d] models = %d, want %d", i, len(got[i].Models), len(want.Models))
+		}
+	}
+	if strings.Contains(out.String(), "Built-in providers:") {
+		t.Error("JSON output contains the human-readable table header")
+	}
+}
+
+func TestRunLLMProvidersTable(t *testing.T) {
+	var out bytes.Buffer
+	if err := runLLMProvidersTo(&out, false); err != nil {
+		t.Fatalf("runLLMProvidersTo: %v", err)
+	}
+	for _, want := range []string{"Built-in providers:", "NAME", "PROTOCOL", "BASE URL", "ocr config provider"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("table output missing %q", want)
+		}
+	}
+}
+
+func TestLLMProvidersTableFlushError(t *testing.T) {
+	var stderr bytes.Buffer
+	cmd := &cobra.Command{}
+	cmd.SetErr(&stderr)
+	cmd.SetOut(bufio.NewWriterSize(&failingWriter{err: io.ErrClosedPipe}, len("\nBuilt-in providers:\n")))
+	err := llmProvidersCmd.RunE(cmd, nil)
+	if !errors.Is(err, io.ErrClosedPipe) || !strings.Contains(err.Error(), "flush provider table") {
+		t.Errorf("expected a contextual table flush error, got %v", err)
+	}
+	if stderr.Len() != 0 {
+		t.Errorf("subcommand wrote %q to stderr instead of leaving the diagnostic to the CLI", stderr.String())
+	}
+}
 
 func TestLLMTestTimeout(t *testing.T) {
 	tests := []struct {
