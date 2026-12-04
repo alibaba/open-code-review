@@ -28,8 +28,8 @@ type Resolver interface {
 type PathRule struct {
 	Pattern string
 	Rule    string
-	// Severity is this rule's severity class: high, medium, or low
-	// (RuleSeverityDefault when rule_severity_map does not cover it).
+	// Severity is this rule's explicitly configured severity class
+	// (high/medium/low), or "" when rule_severity_map does not cover it.
 	Severity string
 }
 
@@ -37,9 +37,13 @@ type PathRule struct {
 type SystemRule struct {
 	DefaultRule string     `json:"default_rule"`
 	PathRules   []PathRule // ordered; first match wins
-	// defaultSeverity is the severity inherited by rules with no entry in
-	// rule_severity_map. Defaults to RuleSeverityDefault.
+	// defaultSeverity is the severity of the fallback rule when
+	// rule_severity_map carries a "default" key; "" otherwise.
 	defaultSeverity string
+	// severityConfigured is true only when the JSON config explicitly sets a
+	// non-empty rule_severity_map. Until then the rule-level severity feature
+	// has no effect at all.
+	severityConfigured bool
 }
 
 // UnmarshalJSON preserves the key order from JSON's path_rule_map object.
@@ -54,9 +58,10 @@ func (r *SystemRule) UnmarshalJSON(data []byte) error {
 	r.DefaultRule = wrapper.DefaultRule
 
 	// Optional rule-level severities, keyed by path_rule_map pattern (or the
-	// special key "default" for the fallback rule). Unknown or missing values
-	// fall back to RuleSeverityDefault.
-	r.defaultSeverity = RuleSeverityDefault
+	// special key "default" for the fallback rule). Without an explicit
+	// rule_severity_map the feature is inert: severities stay "". Invalid
+	// values also normalize to "".
+	r.defaultSeverity = ""
 	r.PathRules = nil
 	var severityFields struct {
 		RuleSeverityMap map[string]string `json:"rule_severity_map"`
@@ -64,8 +69,11 @@ func (r *SystemRule) UnmarshalJSON(data []byte) error {
 	if err := json.Unmarshal(data, &severityFields); err != nil {
 		return err
 	}
-	if s, ok := severityFields.RuleSeverityMap["default"]; ok {
-		r.defaultSeverity = NormalizeRuleSeverity(s)
+	if len(severityFields.RuleSeverityMap) > 0 {
+		r.severityConfigured = true
+		if s, ok := severityFields.RuleSeverityMap["default"]; ok {
+			r.defaultSeverity = NormalizeRuleSeverity(s)
+		}
 	}
 
 	// Use json.Decoder with UseNumber to preserve order of path_rule_map keys.
@@ -114,10 +122,15 @@ func (r *SystemRule) UnmarshalJSON(data []byte) error {
 
 // ResolveSeverity returns the rule-level severity that applies to a file path
 // (high, medium, or low), following the same first-match-wins resolution as
-// Resolve and falling back to the default rule's severity.
+// Resolve. It returns "" when no rule_severity_map is configured or no rule
+// carries a severity for this path. ResolveDetail and ResolveSeverity agree
+// for the same input: RuleDetail.RuleSeverity == ResolveSeverity(path).
 func (r *SystemRule) ResolveSeverity(path string) string {
 	return r.resolveDetail(path).RuleSeverity
 }
+
+// RuleSeverityConfigured reports whether rule_severity_map was explicitly set.
+func (r *SystemRule) RuleSeverityConfigured() bool { return r.severityConfigured }
 
 //go:embed system_rules.json rule_docs/*
 var rulesFS embed.FS
@@ -162,8 +175,9 @@ type RuleDetail struct {
 	Rule    string // rule text
 	Source  string // "custom" | "project" | "global" | "system"
 	Pattern string // glob pattern that matched, or "default" for fallback — always a plain glob, never annotated
-	// RuleSeverity is the matched rule's severity class (high/medium/low),
-	// or RuleSeverityDefault when the rule carries no explicit severity.
+	// RuleSeverity is the matched rule's explicitly configured severity class
+	// (high/medium/low), or "" when the rule carries no severity. Always
+	// equal to ResolveSeverity(path) for the same input.
 	RuleSeverity string
 	// SniffedAs is "" for a plain path match, or the sniffed language (e.g.
 	// "objc") when content sniffing overrode the path-based rule. Internal
@@ -557,16 +571,25 @@ func (c *composedResolver) ResolveDetail(path string) RuleDetail {
 }
 
 // ResolveSeverity returns the rule-level severity that applies to a file path.
-// User-configured layers (custom/project/global) do not carry severities yet,
-// so a match in one of them yields RuleSeverityDefault; otherwise the system
-// layer's severity (sniff override included) is returned.
+// User-configured layers (custom/project/global) do not carry severities, so a
+// match in one of them yields ""; otherwise the system layer's severity
+// (sniff override included) is returned. It always equals
+// ResolveDetail(path).RuleSeverity.
 func (c *composedResolver) ResolveSeverity(path string) string {
 	for _, layer := range []*ProjectRule{c.custom, c.project, c.global} {
 		if matchProjectRuleEntry(layer, path) != nil {
-			return RuleSeverityDefault
+			return ""
 		}
 	}
-	return NormalizeRuleSeverity(c.system.resolveDetail(path).RuleSeverity)
+	return c.system.resolveDetail(path).RuleSeverity
+}
+
+// RuleSeverityConfigured forwards the system layer's severity configuration.
+func (c *composedResolver) RuleSeverityConfigured() bool {
+	if cs, ok := c.system.(interface{ RuleSeverityConfigured() bool }); ok {
+		return cs.RuleSeverityConfigured()
+	}
+	return false
 }
 
 func (c *composedResolver) matchProjectRuleDetail(pr *ProjectRule, path, source string) *RuleDetail {

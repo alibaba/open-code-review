@@ -25,29 +25,38 @@ import (
 	"github.com/alibaba/open-code-review/internal/workflow"
 )
 
-// effectiveSeverity returns the severity that governs both presentation and
-// ordering for a comment: the rule-level severity when present, otherwise the
-// LLM-reported severity. Keeping a single source avoids contradictory output
-// where comments are ordered by rule severity but badged by LLM severity.
-func effectiveSeverity(comment model.LlmComment) string {
-	if comment.RuleSeverity != "" {
-		return comment.RuleSeverity
-	}
-	return comment.Severity
-}
-
+// inCommentSeverityOrder sorts findings by the LLM-reported severity — the
+// original, unchanged semantics — using the rule-level severity only as a
+// tie-break inside each LLM severity class (stable: equal ranks keep the
+// original order). With no rule severities the output is identical to main.
 func inCommentSeverityOrder[T any](comments []model.LlmComment, findings []T) []T {
 	if len(findings) < 2 {
 		return findings
 	}
 	levels := [...]string{"low", "medium", "high", "critical"}
-	var buckets [len(levels) + 1][]T
+	ruleLevels := [...]string{"low", "medium", "high"}
+	var buckets [len(levels) + 1][]int
 	for index, comment := range comments {
-		sev := effectiveSeverity(comment)
-		rank := 1 + slices.Index(levels[:], sev)
-		buckets[rank] = append(buckets[rank], findings[index])
+		rank := 1 + slices.Index(levels[:], comment.Severity)
+		buckets[rank] = append(buckets[rank], index)
 	}
-	return slices.Concat(buckets[:]...)
+	var out []T
+	for _, bucket := range buckets {
+		// Tie-break: within one LLM severity class, rule severity orders the
+		// findings; findings without a rule severity (rank -1) keep the front
+		// position, and equal ranks keep the original order.
+		var ruleBuckets [len(ruleLevels) + 1][]int
+		for _, index := range bucket {
+			rank := slices.Index(ruleLevels[:], comments[index].RuleSeverity)
+			ruleBuckets[rank+1] = append(ruleBuckets[rank+1], index)
+		}
+		for _, ruleBucket := range ruleBuckets {
+			for _, index := range ruleBucket {
+				out = append(out, findings[index])
+			}
+		}
+	}
+	return out
 }
 
 func outputText(comments []model.LlmComment) {
@@ -156,7 +165,7 @@ func renderComment(comment model.LlmComment, out io.Writer) {
 		lines := wrapByRunes(content, 100)
 		for i, ln := range lines {
 			if i == 0 && badge != "" && strings.HasPrefix(ln, badge) {
-				ln = colorize(severityColor(effectiveSeverity(comment)), badge) + ln[len(badge):]
+				ln = colorize(severityColor(comment.Severity), badge) + ln[len(badge):]
 			}
 			fmt.Fprintf(out, "%s\n", ln)
 		}
@@ -181,12 +190,19 @@ func renderComment(comment model.LlmComment, out io.Writer) {
 
 // buildBadge renders a compact "[category · severity]" tag for a finding. It returns
 // an empty string when neither structured field is present, so text output for findings
-// without metadata is unchanged.
+// without metadata is unchanged. When a rule-level severity is configured for the
+// finding's rule, it is shown alongside the LLM severity — never instead of it:
+// "[category · rule:low · llm:critical]".
 func buildBadge(comment model.LlmComment) string {
 	category := sanitizeTerminal(comment.Category)
-	// Badge text must match ordering: rule-level severity wins, LLM severity
-	// is the fallback.
-	severity := sanitizeTerminal(effectiveSeverity(comment))
+	severity := sanitizeTerminal(comment.Severity)
+	if rule := sanitizeTerminal(comment.RuleSeverity); rule != "" {
+		if severity != "" {
+			severity = fmt.Sprintf("rule:%s · llm:%s", rule, severity)
+		} else {
+			severity = fmt.Sprintf("rule:%s", rule)
+		}
+	}
 	switch {
 	case category != "" && severity != "":
 		return fmt.Sprintf("[%s · %s]", category, severity)

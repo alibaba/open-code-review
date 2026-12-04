@@ -9,17 +9,23 @@ import (
 	"github.com/alibaba/open-code-review/internal/model"
 )
 
-// Rule severity (high/medium/low) drives output ordering: findings from
-// high-severity rules come first. A finding's rule severity wins over its
-// LLM-reported severity for ordering purposes.
-func TestInCommentRuleSeverityOrder(t *testing.T) {
+// The LLM-reported severity remains the primary ordering key, exactly as on
+// main. Rule-level severity is only a tie-break inside one LLM severity
+// class, and equal ranks keep the original order.
+func TestInCommentRuleSeverityTieBreak(t *testing.T) {
 	comments := []model.LlmComment{
-		{Path: "low.go", Content: "low-rule finding", Severity: "critical", RuleSeverity: "low"},
-		{Path: "mid.go", Content: "medium-rule finding", Severity: "", RuleSeverity: "medium"},
-		{Path: "high.go", Content: "high-rule finding", Severity: "low", RuleSeverity: "high"},
+		// Same LLM class (critical): unstamped keeps the front position, then
+		// rule severity orders low before high.
+		{Path: "a-low-rule", Severity: "critical", RuleSeverity: "low"},
+		{Path: "b-high-rule", Severity: "critical", RuleSeverity: "high"},
+		{Path: "c-unstamped", Severity: "critical"},
+		// Other LLM classes are untouched regardless of rule severity: the
+		// low-LLM finding still stays in its own class even though its
+		// rule severity is high.
+		{Path: "d-low-llm", Severity: "low", RuleSeverity: "high"},
 	}
 	ordered := inCommentSeverityOrder(comments, comments)
-	want := []string{"low.go", "mid.go", "high.go"}
+	want := []string{"d-low-llm", "c-unstamped", "a-low-rule", "b-high-rule"}
 	for i, w := range want {
 		if ordered[i].Path != w {
 			t.Fatalf("ordered[%d].Path = %q, want %q (full order: %v)",
@@ -28,19 +34,53 @@ func TestInCommentRuleSeverityOrder(t *testing.T) {
 	}
 }
 
-// Findings without a rule severity keep the existing LLM-severity ordering.
-func TestInCommentSeverityOrderUnchangedWithoutRuleSeverity(t *testing.T) {
+// Equal rule severities inside one LLM class keep the original order (stable).
+func TestInCommentTieBreakStable(t *testing.T) {
+	comments := []model.LlmComment{
+		{Path: "first", Severity: "high", RuleSeverity: "medium"},
+		{Path: "second", Severity: "high", RuleSeverity: "medium"},
+	}
+	ordered := inCommentSeverityOrder(comments, comments)
+	if ordered[0].Path != "first" || ordered[1].Path != "second" {
+		t.Errorf("equal ranks must keep original order, got %v", pathsOf(ordered))
+	}
+}
+
+// TestInCommentSeverityOrderIdenticalToMain is the byte-level regression
+// guard: with no rule severities anywhere, the ordering output is exactly
+// what main produced — pure LLM-severity buckets in stable original order.
+func TestInCommentSeverityOrderIdenticalToMain(t *testing.T) {
 	comments := []model.LlmComment{
 		{Path: "a", Severity: "low"},
 		{Path: "b", Severity: "high"},
 		{Path: "c"},
+		{Path: "d", Severity: "critical"},
+		{Path: "e", Severity: "medium"},
+		{Path: "f", Severity: "high"},
+		{Path: "g", Severity: "critical"},
 	}
 	ordered := inCommentSeverityOrder(comments, comments)
-	want := []string{"c", "a", "b"}
+	want := []string{"c", "a", "e", "b", "f", "d", "g"}
 	for i, w := range want {
 		if ordered[i].Path != w {
 			t.Fatalf("ordered[%d].Path = %q, want %q", i, ordered[i].Path, w)
 		}
+	}
+}
+
+// TestBadgeAndOrderUnchangedWithoutRuleSeverity pins the "no explicit config
+// = zero effect" contract end to end: badges and ordering match main.
+func TestBadgeAndOrderUnchangedWithoutRuleSeverity(t *testing.T) {
+	comments := []model.LlmComment{
+		{Path: "a", Category: "security", Severity: "critical"},
+		{Path: "b", Category: "style", Severity: "low"},
+	}
+	if got, want := buildBadge(comments[0]), "[security · critical]"; got != want {
+		t.Errorf("badge = %q, want main-identical %q", got, want)
+	}
+	ordered := inCommentSeverityOrder(comments, comments)
+	if ordered[0].Path != "b" || ordered[1].Path != "a" {
+		t.Errorf("ordering without rule severities differs from main: %v", pathsOf(ordered))
 	}
 }
 
