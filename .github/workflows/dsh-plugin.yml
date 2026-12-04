@@ -95,39 +95,35 @@ jobs:
 
       # `dsh plugin` forwards to pnpm, which the node image does not ship.
       - name: Install the pinned DSH CLI and pnpm
-        run: |
-          npm install --global "pnpm@10.32.1" "@deepseek-ai/dsh@${DSH_VERSION}"
+        run: npm install --prefix "$RUNNER_TEMP" pnpm@10.32.1 "@deepseek-ai/dsh@${DSH_VERSION}"
 
-      - name: Install the bundle into a throwaway profile
+      - name: Exercise both entries in a fresh DSH session without OCR
+        working-directory: ${{ runner.temp }}
         shell: bash
         env:
           DSH_HOME: ${{ runner.temp }}/dsh-home
+          DSH_TELEMETRY_DISABLED: "1"
         run: |
-          export LC_ALL=C
-          tarball=$(find "$RUNNER_TEMP" -maxdepth 1 -name '*.tgz' -print -quit)
-          dsh plugin --profile smoke add "$tarball"
-          config=$(dsh --profile smoke --dump-config)
-          for row in \
-            "@alibaba-group/dsh-open-code-review/tool" \
-            "@alibaba-group/dsh-open-code-review/command"; do
-            if ! grep -qF "$row" <<<"$config"; then
-              printf 'The bundle layer did not compose %s. Composed config:\n%s\n' "$row" "$config" >&2
-              exit 1
-            fi
-          done
+          export PATH="$RUNNER_TEMP/node_modules/.bin:$PATH"
+          dsh plugin --profile smoke add "$RUNNER_TEMP"/alibaba-group-dsh-open-code-review-*.tgz
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict'
+          import { runProfile } from '@deepseek-ai/dsh/profile-boot'
 
-      # The composed config only proves the layer applied; the entries import
-      # when the profile mounts. A failed row is reported as an activation
-      # warning, so fail on our own rows. The run itself stops at the missing
-      # model credential, which is expected in CI.
-      - name: Load the profile and check both entries activate
-        shell: bash
-        env:
-          DSH_HOME: ${{ runner.temp }}/dsh-home
-        run: |
-          export LC_ALL=C
-          output=$(dsh --profile smoke "activation probe" 2>&1 || true)
-          if grep -q "dsh-open-code-review.*failed to import" <<<"$output"; then
-            printf 'A bundle entry failed to activate:\n%s\n' "$output" >&2
-            exit 1
-          fi
+          const { ctx } = await runProfile({ profile: 'smoke', environment: new Map(), patchFiles: [], args: [] })
+          try {
+            const { agent, dispose } = await ctx.agents.create({
+              sessionId: 'session-' + crypto.randomUUID(),
+              meta: { cwd: process.cwd() },
+            })
+            const signal = AbortSignal.timeout(15000)
+            const health = await ctx.tools.get('ocr_health', agent).execute({}, { agent, signal })
+            assert.equal(health.status, 'unavailable')
+            assert.match(health.detail, /npm install -g/)
+            const { result } = await ctx.commands.execute(agent, '/ocr-health', [], signal)
+            assert.deepEqual(result, { kind: 'error', text: health.detail })
+            await dispose()
+          } finally {
+            await ctx.fiber.dispose()
+          }
+          JS

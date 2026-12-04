@@ -31,10 +31,13 @@ function fakeSubprocess(options = {}) {
       spec.signal.throwIfAborted()
       if (options.spawnError !== undefined) throw options.spawnError
       const done = options.hang === true
-        ? new Promise((_resolve, reject) => {
+        ? new Promise((resolve, reject) => {
+          // A real child keeps Node alive while AbortSignal.timeout alone does not.
+          const timer = setTimeout(() => reject(new Error('Child was never stopped')), 1000)
           spec.signal.addEventListener('abort', () => {
-            reject(new DOMException('The operation was aborted.', 'AbortError'))
-          })
+            clearTimeout(timer)
+            resolve({ exitCode: null, signal: 'SIGTERM' })
+          }, { once: true })
         })
         : Promise.resolve({ exitCode: options.exitCode ?? 0, signal: null })
       return {
@@ -110,7 +113,16 @@ test('reports a timeout instead of hanging', async () => {
   assert.match(health.detail, /did not finish within 20 ms/)
 })
 
-test('propagates the caller cancellation', async () => {
+test('propagates cancellation while the child is running', async () => {
+  const subprocess = fakeSubprocess({ hang: true })
+  const controller = new AbortController()
+  const result = probeOcr({ subprocess, cwd: '/repo', signal: controller.signal })
+  setImmediate(() => controller.abort())
+  await assert.rejects(result, { name: 'AbortError' })
+  assert.equal(subprocess.calls.terminated, true)
+})
+
+test('propagates cancellation before spawn', async () => {
   const subprocess = fakeSubprocess()
   await assert.rejects(
     probeOcr({ subprocess, cwd: '/repo', signal: AbortSignal.abort() }),

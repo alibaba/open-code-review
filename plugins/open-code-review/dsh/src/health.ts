@@ -43,7 +43,7 @@ export async function probeOcr(options: ProbeOptions): Promise<OcrHealth> {
   let executable: string
   try {
     executable = await subprocess.resolveExecutable(command, undefined, signal)
-  } catch (error) {
+  } catch {
     signal.throwIfAborted()
     return {
       status: 'unavailable',
@@ -70,6 +70,7 @@ export async function probeOcr(options: ProbeOptions): Promise<OcrHealth> {
     })
     try {
       const outcome = await handle.done
+      combined.throwIfAborted()
       const stdout = handle.collected.stdout?.readFrom(0).text ?? ''
       const stderr = handle.collected.stderr?.readFrom(0).text ?? ''
       if (outcome.exitCode !== 0) {

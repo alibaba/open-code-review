@@ -79,6 +79,6 @@ npm test        # builds, then runs the node:test suites
 npm pack        # produces the installable tarball
 ```
 
-Tests that touch `ocr` use a fake subprocess provider; no real CLI or model
-call is needed. Installing the packed tarball into a profile is verified
-manually because it requires a running DSH.
+Unit tests use a fake subprocess provider. CI installs the packed bundle into a
+fresh DSH profile and calls both entries without OCR installed. Neither check
+requires a model or API key.
