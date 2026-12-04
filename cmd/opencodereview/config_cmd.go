@@ -4,6 +4,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"net/url"
@@ -584,11 +585,11 @@ func loadOrCreateConfig(path string) (*Config, error) {
 		}
 		return nil, err
 	}
-	var cfg Config
-	if err := json.Unmarshal(data, &cfg); err != nil {
+	cfg, err := decodeAppConfig(data)
+	if err != nil {
 		return nil, fmt.Errorf("parse config: %w", err)
 	}
-	return &cfg, nil
+	return cfg, nil
 }
 
 // LoadAppConfig loads config from path. Returns nil, nil if file does not exist.
@@ -600,9 +601,17 @@ func LoadAppConfig(path string) (*Config, error) {
 		}
 		return nil, fmt.Errorf("read app config %s: %w", path, err)
 	}
-	var cfg Config
-	if err := json.Unmarshal(data, &cfg); err != nil {
+	cfg, err := decodeAppConfig(data)
+	if err != nil {
 		return nil, fmt.Errorf("parse app config: %w", err)
+	}
+	return cfg, nil
+}
+
+func decodeAppConfig(data []byte) (*Config, error) {
+	var cfg Config
+	if err := json.Unmarshal(bytes.TrimPrefix(data, []byte("\xef\xbb\xbf")), &cfg); err != nil {
+		return nil, err
 	}
 	return &cfg, nil
 }
