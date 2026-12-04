@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"sort"
 	"strings"
 	"sync"
@@ -129,13 +130,17 @@ type RequestReport struct {
 	// Provider is required but may be empty: an empty string stably denotes an
 	// unnamed endpoint, so it is not omitempty. This is a deliberate difference
 	// from the display-only jsonLLMIdentity.Provider, which is omitempty.
-	Provider  string          `json:"provider"`
-	Model     string          `json:"model"`
-	FilePath  string          `json:"file_path"`
-	TaskType  string          `json:"task_type"`
-	RequestNo int             `json:"request_no"`
-	Outcome   Outcome         `json:"outcome"`
-	Attempts  []AttemptRecord `json:"attempts"`
+	Provider string `json:"provider"`
+	Model    string `json:"model"`
+	FilePath string `json:"file_path"`
+	TaskType string `json:"task_type"`
+	// TotalElapsedMS spans the first attempt's start through the client's
+	// return, including backoff and body reads. A pointer preserves a measured
+	// zero for requests shorter than a millisecond.
+	TotalElapsedMS *int64          `json:"total_elapsed_ms,omitempty"`
+	RequestNo      int             `json:"request_no"`
+	Outcome        Outcome         `json:"outcome"`
+	Attempts       []AttemptRecord `json:"attempts"`
 }
 
 // RetryReport is the frozen, immutable result both the terminal summary and the
@@ -145,13 +150,20 @@ type RetryReport struct {
 	// TotalRequests counts RequestMeta that produced at least one real HTTP
 	// attempt. A logical request that failed before entering the observer has no
 	// observed fact to report and is excluded.
-	TotalRequests     int             `json:"total_requests"`
-	RetriedRequests   int             `json:"retried_requests"`
-	TotalRetries      int             `json:"total_retries"`
-	RecoveredRequests int             `json:"recovered_requests"`
-	FailedRequests    int             `json:"failed_requests"`
-	CancelledRequests int             `json:"cancelled_requests"`
-	Requests          []RequestReport `json:"requests"`
+	TotalRequests     int `json:"total_requests"`
+	RetriedRequests   int `json:"retried_requests"`
+	TotalRetries      int `json:"total_retries"`
+	RecoveredRequests int `json:"recovered_requests"`
+	FailedRequests    int `json:"failed_requests"`
+	CancelledRequests int `json:"cancelled_requests"`
+	// TotalElapsedMS sums the elapsed time of listed requests. Concurrent
+	// requests each contribute their full wait, including any overlap.
+	TotalElapsedMS *int64 `json:"total_elapsed_ms,omitempty"`
+	// AttemptTimeoutMS is the per-attempt budget those requests were each
+	// supposed to fit inside, so total_elapsed_ms has a reference point, or 0
+	// when the collector was not built with one.
+	AttemptTimeoutMS int64           `json:"attempt_timeout_ms,omitempty"`
+	Requests         []RequestReport `json:"requests"`
 }
 
 // attemptObservation is the provider-agnostic classifier input.
@@ -227,15 +239,22 @@ type requestEntry struct {
 	// "Finalize runs exactly once per logical request" is machine-checked
 	// instead of only asserted in prose.
 	violation string
-	// lastAttemptEnd is when the previous attempt of this logical request
-	// finished, and is the only state ObservedBackoffMS needs. It lives here
-	// rather than in the observer because one observer instance serves every
-	// concurrent request: keyed per-request state is exactly what the collector
-	// already is.
-	//
-	// It stays zero until an attempt is actually appended, so a dropped attempt
-	// never becomes the baseline for the next gap.
+	// lastAttemptEnd bounds the gap to the next attempt. After the final
+	// attempt, finalization advances it to the end of the client call.
 	lastAttemptEnd time.Time
+	// requestStart is when the request's wall clock started: the start of the
+	// first attempt. It is a separate field from the attempts because the EOF
+	// recovery restarts attempt numbering yet stays inside one logical request,
+	// whose wall clock must not restart with it.
+	requestStart time.Time
+}
+
+// elapsed uses the latest observed attempt when no client end was supplied.
+func (e *requestEntry) elapsed() time.Duration {
+	if e.requestStart.IsZero() {
+		return 0
+	}
+	return nonNegativeDuration(e.lastAttemptEnd.Sub(e.requestStart))
 }
 
 func (e *requestEntry) hasErrorAttempt() bool {
@@ -261,11 +280,32 @@ func (e *requestEntry) hasErrorAttempt() bool {
 type RetryCollector struct {
 	mu      sync.Mutex
 	entries map[RequestMeta]*requestEntry
+	// attemptTimeout is the per-attempt budget the clients were built with, or 0
+	// when the collector was not told one. Only the report reads it, and only to
+	// make the wall clock comparable: a total is only alarming next to the budget
+	// it was supposed to fit inside.
+	attemptTimeout time.Duration
 }
 
 // NewRetryCollector returns an empty collector.
 func NewRetryCollector() *RetryCollector {
 	return &RetryCollector{entries: make(map[RequestMeta]*requestEntry)}
+}
+
+// NewRetryCollectorWithAttemptTimeout returns a collector that also reports each
+// request's total wall clock next to the per-attempt budget the clients were
+// built with.
+//
+// The budget lives on the collector rather than on the clients because only the
+// report reads it and the clients' config is gone by Freeze time. A
+// non-positive timeout keeps the collector timing-only, which is what
+// NewRetryCollector builds.
+func NewRetryCollectorWithAttemptTimeout(timeout time.Duration) *RetryCollector {
+	c := NewRetryCollector()
+	if timeout > 0 {
+		c.attemptTimeout = timeout
+	}
+	return c
 }
 
 // RecordAttempt appends one observed HTTP attempt for m.
@@ -351,6 +391,9 @@ func (c *RetryCollector) RecordAttempt(m RequestMeta, a AttemptRecord, startedAt
 	a.Number = len(e.attempts) + 1
 	e.attempts = append(e.attempts, a)
 	e.lastAttemptEnd = endedAt
+	if e.requestStart.IsZero() {
+		e.requestStart = startedAt
+	}
 }
 
 // nonNegativeMillis converts d to milliseconds, flooring at zero.
@@ -364,6 +407,34 @@ func nonNegativeMillis(d time.Duration) int64 {
 		return 0
 	}
 	return d.Milliseconds()
+}
+
+// nonNegativeDuration floors d at zero for the same reason nonNegativeMillis
+// does: hand-built timestamps carry no monotonic reading and can invert.
+func nonNegativeDuration(d time.Duration) time.Duration {
+	if d <= 0 {
+		return 0
+	}
+	return d
+}
+
+// addMillis adds a non-negative per-request duration to a running total.
+//
+// It saturates instead of wrapping. A run cannot realistically wait 292 million
+// years, but an overflow here would turn a long wait into a tiny one, and the
+// whole point of the total is to be believable next to the per-attempt budget.
+func addMillis(total *int64, delta int64) *int64 {
+	if total == nil {
+		sum := delta
+		return &sum
+	}
+	const maxMillis = int64(math.MaxInt64)
+	if delta > 0 && *total > maxMillis-delta {
+		*total = maxMillis
+		return total
+	}
+	*total += delta
+	return total
 }
 
 // ReviseLastAttempt rewrites the last attempt of m as an error.
@@ -430,6 +501,10 @@ func (c *RetryCollector) ReviseLastAttempt(m RequestMeta, class ErrorClass, phas
 // only at the outermost boundary; a second call is recorded as a violation and
 // surfaces at Freeze.
 func (c *RetryCollector) Finalize(m RequestMeta, reqErr error, parentCancelled bool) {
+	c.finalizeAt(m, reqErr, parentCancelled, time.Time{})
+}
+
+func (c *RetryCollector) finalizeAt(m RequestMeta, reqErr error, parentCancelled bool, endedAt time.Time) {
 	if c == nil || !m.valid() {
 		return
 	}
@@ -446,6 +521,11 @@ func (c *RetryCollector) Finalize(m RequestMeta, reqErr error, parentCancelled b
 			e.violation = "Finalize called more than once"
 		}
 		return
+	}
+	// The observer stops at headers. Body reads and a cancelled SDK backoff
+	// still consume time before the client returns.
+	if endedAt.After(e.lastAttemptEnd) {
+		e.lastAttemptEnd = endedAt
 	}
 	e.finalized = true
 
@@ -486,9 +566,13 @@ func (c *RetryCollector) Freeze(runID string) (*RetryReport, error) {
 	defer c.mu.Unlock()
 
 	rep := &RetryReport{
-		SchemaVersion: RetryReportSchemaVersion,
-		TotalRequests: len(c.entries),
+		SchemaVersion:    RetryReportSchemaVersion,
+		TotalRequests:    len(c.entries),
+		AttemptTimeoutMS: nonNegativeMillis(c.attemptTimeout),
 	}
+	// Assigned before the walk so a report with nothing listed still publishes a
+	// 0 rather than omitting the field.
+	rep.TotalElapsedMS = new(int64)
 
 	// Walk in logical_request_id order instead of map order. Both outputs depend
 	// on it: the listed requests need the order anyway, and a construction error
@@ -541,12 +625,15 @@ func (c *RetryCollector) Freeze(runID string) (*RetryReport, error) {
 		if len(e.attempts) == 1 && !e.hasErrorAttempt() && e.outcome == OutcomeSucceeded {
 			continue
 		}
+		elapsed := nonNegativeMillis(e.elapsed())
+		rep.TotalElapsedMS = addMillis(rep.TotalElapsedMS, elapsed)
 		rep.Requests = append(rep.Requests, RequestReport{
 			LogicalRequestID: ref.id,
 			Provider:         meta.Provider,
 			Model:            meta.Model,
 			FilePath:         meta.FilePath,
 			TaskType:         meta.TaskType,
+			TotalElapsedMS:   &elapsed,
 			RequestNo:        meta.RequestNo,
 			Outcome:          e.outcome,
 			Attempts:         append([]AttemptRecord(nil), e.attempts...),

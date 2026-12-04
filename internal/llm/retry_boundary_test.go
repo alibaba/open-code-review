@@ -13,8 +13,10 @@ import (
 	"net/http/httptest"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
+	"github.com/openai/openai-go/v3/option"
 	"github.com/openai/openai-go/v3/packages/ssestream"
 )
 
@@ -370,6 +372,69 @@ func TestBoundaryKeepsHTTPClassOnCorruptErrorBody(t *testing.T) {
 
 	if req := freezeOne(t, c); req.Outcome != OutcomeFailed {
 		t.Errorf("outcome = %s, want failed", req.Outcome)
+	}
+}
+
+func TestBoundaryMeasuresFinalBodyAndBackoff(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		body    string
+		outcome Outcome
+		elapsed time.Duration
+	}{
+		{"recovered after body read", openAIOKBody, OutcomeRecovered, 1250 * time.Millisecond},
+		{"invalid response body", "invalid JSON", OutcomeFailed, 1250 * time.Millisecond},
+		{"cancelled during backoff", "", OutcomeCancelled, 100 * time.Millisecond},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				collector := NewRetryCollector()
+				ctx, cancel := context.WithCancel(metaCtx(testMeta()))
+				defer cancel()
+				client := openAIClient("https://example.invalid", collector, nil)
+				calls := 0
+				transport := resolverRoundTripFunc(func(r *http.Request) (*http.Response, error) {
+					calls++
+					resp := &http.Response{Request: r, Header: make(http.Header), Body: http.NoBody}
+					resp.Header.Set("Content-Type", "application/json")
+					if calls == 1 {
+						resp.StatusCode = http.StatusTooManyRequests
+						resp.Header.Set("Retry-After-Ms", "1000")
+						if tc.outcome == OutcomeCancelled {
+							time.AfterFunc(100*time.Millisecond, cancel)
+						}
+						return resp, nil
+					}
+					reader, writer := io.Pipe()
+					resp.StatusCode, resp.Body = http.StatusOK, reader
+					go func() {
+						time.Sleep(250 * time.Millisecond)
+						_, _ = io.WriteString(writer, tc.body)
+						_ = writer.Close()
+					}()
+					return resp, nil
+				})
+				service := &client.sdk.Chat.Completions
+				service.Options = append(service.Options, option.WithHTTPClient(&http.Client{Transport: transport}))
+
+				_, err := ping(ctx, client)
+				if (err == nil) != (tc.outcome == OutcomeRecovered) {
+					t.Fatalf("unexpected error for %s: %v", tc.outcome, err)
+				}
+				req := freezeOne(t, collector)
+				if req.Outcome != tc.outcome || req.TotalElapsedMS == nil {
+					t.Fatalf("request = %+v", req)
+				}
+				if elapsed := *req.TotalElapsedMS; elapsed != tc.elapsed.Milliseconds() {
+					t.Errorf("total elapsed = %d ms, want %d", elapsed, tc.elapsed.Milliseconds())
+				}
+				for _, attempt := range req.Attempts {
+					if attempt.DurationToHeadersMS != 0 {
+						t.Errorf("duration to headers = %d ms, want 0", attempt.DurationToHeadersMS)
+					}
+				}
+			})
+		})
 	}
 }
 
