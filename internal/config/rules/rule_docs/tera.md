@@ -2,11 +2,11 @@
 
 #### Tera Escaping Boundaries
 - Untrusted values passed through `| safe` without prior context-appropriate sanitization
-- HTML output rendered from a template whose registered name does not end in an autoescaped suffix: Tera enables autoescaping by template name (`.html`, `.htm`, `.xml` by default), so a template registered as `page.html.tera` is not escaped unless the host strips the `.tera` suffix or configures `autoescape_on`
+- HTML output from a template whose file path (or, for a template added without a file, its registered name) does not end in an autoescaped suffix: Tera's defaults are `.html`, `.htm`, and `.xml`, so a file-backed `page.html.tera` is not escaped unless the host adds suffixes such as `.html.tera` to `autoescape_on` (Rocket does)
 - HTML-escaped values inserted into JavaScript, CSS, URL, or event-handler contexts as though HTML escaping protected those grammars
 - `| json_encode | safe` inside a `<script>` element when the encoded data can contain `</script>` or other attacker-controlled markup
 - Interpolated values in unquoted HTML attributes, where escaping alone does not establish an attribute boundary
-- Do not report every `{{ value }}` as unescaped when the template name or host configuration shows autoescaping is on
+- Do not report every `{{ value }}` as unescaped when the template path or host configuration shows autoescaping is on
 
 #### Template Source and Host Functions
 - User-controlled strings rendered as template source through the host application, such as `Tera::one_off` or `render_str`, rather than passed as context data
@@ -16,7 +16,7 @@
 
 #### Undefined Values and Defaults
 - Variables or attributes that may be absent from the context and are rendered without `is defined` or `| default(...)`: Tera fails the whole render on an undefined value, turning a missing field into an error page
-- `| default(...)` expected to replace `null`, empty strings, or other falsy values, although it only applies when the value is not defined
+- `| default(...)` expected to replace empty strings, `false`, or `0`, although it only applies when the value is undefined or `null`
 - Truthiness checks used where valid falsy values such as `0`, `false`, or an empty string must stay distinct from missing data
 
 #### Includes, Imports, Macros, and Inheritance
