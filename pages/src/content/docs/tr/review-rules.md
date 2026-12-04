@@ -253,6 +253,7 @@ Gömülü `system_rules.json` içindeki tüm kalıplar, eşleşme sıraları kor
 | `**/*.{ftl,ftlh,ftlx}`                          | `freemarker.md` — FreeMarker şablonları (SSTI / XSS / null işleme).                                  |
 | `**/*.{hbs,mustache}`                           | `handlebars_mustache.md` — Handlebars ve Mustache şablonları.                                         |
 | `**/*.{jinja2,j2}`                              | `jinja.md` — Jinja şablonları                                                                          |
+| `**/*.tera`                                     | `tera.md` — Tera şablonları                                                                            |
 | `**/*.pug`                          | `pug.md` — Pug şablonları.                                                                             |
 | `**/*.{ejs,liquid,njk}`                         | `ejs_liquid_njk.md` — EJS, Liquid ve Nunjucks şablonları (SSTI / XSS / kaçışlama). |
 | `**/*.{haml,slim}`                              | `haml_slim.md` — HAML ve Slim şablonları (SSTI / XSS / kaçışlama / girinti anlamı). |
