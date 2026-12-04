@@ -34,8 +34,10 @@ class ConfigService(
     private val configFile: File? = null,
 ) {
 
-    private fun configPath(): File =
-        configFile ?: File(File(System.getProperty("user.home"), ".opencodereview"), "config.json")
+    private fun configPath(): File {
+        cli.requireDefaultStorage()
+        return configFile ?: File(File(System.getProperty("user.home"), ".opencodereview"), "config.json")
+    }
 
     /** Reads the file and converts it to the plugin's internal camelCase config; returns null when the file is missing or invalid. */
     fun read(): OcrConfig? {
@@ -192,6 +194,7 @@ class ConfigService(
     /** Writes a single config entry and returns the config after the write. [CliService.runRaw] throws [CliException] when the CLI exits non-zero. */
     @Synchronized
     fun set(key: String, value: String): OcrConfig? {
+        cli.requireDefaultStorage()
         cli.runRaw(toConfigSetArgs(key, value), cwd, {})
         return read()
     }

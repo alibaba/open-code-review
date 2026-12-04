@@ -4,7 +4,11 @@ sidebar:
   order: 5
 ---
 
-Yapılandırma dosyası `~/.opencodereview/config.json` konumundadır. Üç şekilde düzenleyebilirsiniz:
+Varsayılan yapılandırma dosyası `~/.opencodereview/config.json` konumundadır. CLI’yi kalıcı bir birimle kullanırken `OCR_HOME` değişkenine bağlama noktasının mutlak yolunu (örneğin `/data/ocr`) verin. Görüntüleyicinin kayıtlı oturumları okuyabilmesi için `ocr config`, `ocr review` ve `ocr viewer` ile aynı depolama dizinini kullanın. Özel depolama konumu CLI üzerinden kullanılabilir.
+
+`ocr review`, `ocr scan` ve `ocr viewer` gibi yerel komutlar, bağlı depolama için `OCR_HOME` değişkenini destekler. GitHub PR yardımcısı, `OCR_HOME` değişkeninin ayarlanmamış veya boş olmasını gerektirir. Özel depolama için doğrudan `ocr review` komutunu çalıştırın.
+
+Yapılandırmayı üç şekilde düzenleyebilirsiniz:
 
 - **Etkileşimli terminal arayüzü** — Yönlendirmeli menülerle `ocr config provider` / `ocr config model`.
 - **Komut satırı** — Betikler ve CI için uygun olan `ocr config set <key> <value>`.
@@ -30,7 +34,7 @@ Aynı yapılandırmaya `ocr config set` ile yazın:
 
 ```bash
 ocr config set provider                    anthropic
-ocr config set model                       claude-opus-4-6
+ocr config set model                       claude-opus-5-5
 ocr config set providers.anthropic.api_key sk-ant-xxxxxxxxxx
 ```
 
@@ -38,39 +42,43 @@ ocr config set providers.anthropic.api_key sk-ant-xxxxxxxxxx
 
 Aşağıdaki sağlayıcılar, temel URL ve protokol önceden ayarlanmış olarak gelir. Çoğu API anahtarı gerektirir. `providers.<name>.api_key` ayarlanmamışsa ilgili ortam değişkeni kullanılır. `chatgpt` sağlayıcısı ise `ocr auth login` ile oluşturulan ChatGPT kimlik bilgilerini kullanır.
 
-| Ad | Protokol | Temel URL | API anahtarı ortam değişkeni |
-|---|---|---|---|
-| `anthropic` | anthropic | `https://api.anthropic.com` | `ANTHROPIC_API_KEY` |
-| `bedrock` | anthropic-bedrock | `aws_region` değerinden türetilir | — (AWS kimlik bilgisi zinciri) |
-| `chatgpt` | openai-responses | `https://api.openai.com/v1` | uygulanmaz (ChatGPT ile giriş) |
-| `openai` | openai | `https://api.openai.com/v1` | `OPENAI_API_KEY` |
-| `openai-responses` | openai-responses | `https://api.openai.com/v1` | `OPENAI_RESPONSES_API_KEY` |
-| `openrouter` | openai | `https://openrouter.ai/api/v1` | `OPENROUTER_API_KEY` |
-| `gemini` | openai | `https://generativelanguage.googleapis.com/v1beta/openai` | `GEMINI_API_KEY` |
-| `dashscope` | openai | `https://dashscope.aliyuncs.com/compatible-mode/v1` | `DASHSCOPE_API_KEY` |
-| `dashscope-tokenplan` | openai | `https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1` | `DASHSCOPE_TOKENPLAN_KEY` |
-| `volcengine` | openai | `https://ark.cn-beijing.volces.com/api/v3` | `ARK_API_KEY` |
-| `deepseek` | openai | `https://api.deepseek.com` | `DEEPSEEK_API_KEY` |
-| `tencent-tokenhub` | openai | `https://tokenhub.tencentmaas.com/v1` | `TENCENT_TOKENHUB_API_KEY` |
-| `hy-tokenplan` | openai | `https://api.lkeap.cloud.tencent.com/plan/v3` | `TENCENT_HUNYUAN_TOKENPLAN_KEY` |
-| `iflytek` | openai | `https://spark-api-open.xf-yun.com/v1` | `SPARK_API_KEY` |
-| `kimi` | openai | `https://api.moonshot.cn/v1` | `MOONSHOT_API_KEY` |
-| `kimi-global` | openai | `https://api.moonshot.ai/v1` | `MOONSHOT_GLOBAL_API_KEY` |
-| `z-ai` | openai | `https://open.bigmodel.cn/api/paas/v4` | `Z_AI_API_KEY` |
-| `mimo` | openai | `https://api.xiaomimimo.com/v1` | `MIMO_API_KEY` |
-| `minimax` | openai | `https://api.minimax.io/v1` | `MINIMAX_GLOBAL_API_KEY` |
-| `minimax-cn` | openai | `https://api.minimaxi.com/v1` | `MINIMAX_API_KEY` |
-| `baidu-qianfan` | openai | `https://qianfan.baidubce.com/v2` | `QIANFAN_API_KEY` |
-| `siliconflow`  | openai | `https://api.siliconflow.com/v1` | `SILICONFLOW_GLOBAL_API_KEY` |
-| `siliconflow-cn`  | openai | `https://api.siliconflow.cn/v1` | `SILICONFLOW_API_KEY` |
-| `novita` | openai | `https://api.novita.ai/openai` | `NOVITA_API_KEY` |
-| `xai` | openai | `https://api.x.ai/v1` | `XAI_API_KEY` |
+| Ad                    | Protokol          | Temel URL                                                            | API anahtarı ortam değişkeni    |
+| --------------------- | ----------------- | -------------------------------------------------------------------- | ------------------------------- |
+| `anthropic`           | anthropic         | `https://api.anthropic.com`                                          | `ANTHROPIC_API_KEY`             |
+| `bedrock`             | anthropic-bedrock | `aws_region` değerinden türetilir                                    | — (AWS kimlik bilgisi zinciri)  |
+| `chatgpt`             | openai-responses  | `https://api.openai.com/v1`                                          | uygulanmaz (ChatGPT ile giriş)  |
+| `openai`              | openai            | `https://api.openai.com/v1`                                          | `OPENAI_API_KEY`                |
+| `openai-responses`    | openai-responses  | `https://api.openai.com/v1`                                          | `OPENAI_RESPONSES_API_KEY`      |
+| `openrouter`          | openai            | `https://openrouter.ai/api/v1`                                       | `OPENROUTER_API_KEY`            |
+| `gemini`              | openai            | `https://generativelanguage.googleapis.com/v1beta/openai`            | `GEMINI_API_KEY`                |
+| `dashscope`           | openai            | `https://dashscope.aliyuncs.com/compatible-mode/v1`                  | `DASHSCOPE_API_KEY`             |
+| `dashscope-tokenplan` | openai            | `https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1` | `DASHSCOPE_TOKENPLAN_KEY`       |
+| `volcengine`          | openai            | `https://ark.cn-beijing.volces.com/api/v3`                           | `ARK_API_KEY`                   |
+| `deepseek`            | openai            | `https://api.deepseek.com`                                           | `DEEPSEEK_API_KEY`              |
+| `tencent-tokenhub`    | openai            | `https://tokenhub.tencentmaas.com/v1`                                | `TENCENT_TOKENHUB_API_KEY`      |
+| `hy-tokenplan`        | openai            | `https://tokenhub.tencentmaas.com/plan/v3`                           | `TENCENT_HUNYUAN_TOKENPLAN_KEY` |
+| `iflytek`             | openai            | `https://spark-api-open.xf-yun.com/v1`                               | `SPARK_API_KEY`                 |
+| `kimi`                | openai            | `https://api.moonshot.cn/v1`                                         | `MOONSHOT_API_KEY`              |
+| `kimi-global`         | openai            | `https://api.moonshot.ai/v1`                                         | `MOONSHOT_GLOBAL_API_KEY`       |
+| `z-ai`                | openai            | `https://open.bigmodel.cn/api/paas/v4`                               | `Z_AI_API_KEY`                  |
+| `mimo`                | openai            | `https://api.xiaomimimo.com/v1`                                      | `MIMO_API_KEY`                  |
+| `minimax`             | openai            | `https://api.minimax.io/v1`                                          | `MINIMAX_GLOBAL_API_KEY`        |
+| `minimax-cn`          | openai            | `https://api.minimaxi.com/v1`                                        | `MINIMAX_API_KEY`               |
+| `baidu-qianfan`       | openai            | `https://qianfan.baidubce.com/v2`                                    | `QIANFAN_API_KEY`               |
+| `siliconflow`         | openai            | `https://api.siliconflow.com/v1`                                     | `SILICONFLOW_GLOBAL_API_KEY`    |
+| `siliconflow-cn`      | openai            | `https://api.siliconflow.cn/v1`                                      | `SILICONFLOW_API_KEY`           |
+| `novita`              | openai            | `https://api.novita.ai/openai`                                       | `NOVITA_API_KEY`                |
+| `xai`                 | openai            | `https://api.x.ai/v1`                                                | `XAI_API_KEY`                   |
+
+Model seçici her yerleşik sağlayıcı için güncel birkaç seçenek sunar. GPT-6
+ile araç çağrısı içeren incelemelerde `openai-responses` kullanın.
+[OpenAI API dağıtım kontrol listesi](https://developers.openai.com/api/docs/guides/deployment-checklist)
 
 Yerleşik sağlayıcıların model listeleri, `ocr config model` için öneridir; `--model` seçimini sınırlamaz. Hem yerleşik listede hem `providers.<name>.models` içinde bulunmayan bir model seçilirse stderr'e uyarı yazılır; istek gönderildiğinde modeli sağlayıcı doğrular. Özel sağlayıcıların mevcut `--model` doğrulama kuralları değişmez.
 
-`minimax` ve `minimax-cn` için yeni seçimlerde önce `MiniMax-M3.1-Flash`, ardından `MiniMax-M3` önerilir. Kaydedilmiş modeller ve açıkça verilen eski veya özel model kimlikleri kabul edilmeye devam eder. Ağ geçidi ön ayarları kendi kimliklerini korur; doğrudan MiniMax model kimliğinin bulunması, aynı modelin ağ geçidinde kullanılabildiği anlamına gelmez.
+`minimax` ve `minimax-cn` için yeni seçimlerde önce `MiniMax-M4`, ardından `MiniMax-M3` ve `MiniMax-M3.1-Flash` önerilir. Kaydedilmiş modeller ve açıkça verilen eski veya özel model kimlikleri kabul edilmeye devam eder. Ağ geçidi ön ayarları kendi kimliklerini korur; doğrudan MiniMax model kimliğinin bulunması, aynı modelin ağ geçidinde kullanılabildiği anlamına gelmez.
 
-Varsayılan MiniMax isteği, [MiniMax API varsayılanlarının](https://platform.minimax.io/docs/api-reference/text-openai-api) uygulanması için `thinking` ve `reasoning_effort` alanlarını göndermez. Flash, uyarlamalı düşünme gerektirir ve varsayılan çaba düzeyi `max` olur. `extra_body` ile `thinking: {"type":"adaptive"}` ve `low`, `medium`, `high`, `xhigh` veya `max` değerli `reasoning_effort` kullanılabilir. M3 ayrıca `thinking: {"type":"disabled"}` destekler. Kaydedilmiş `extra_body` ayarları korunur; Flash'a geçerken varsa `thinking: {"type":"disabled"}` ayarını kaldırın.
+Varsayılan MiniMax isteği, [MiniMax API varsayılanlarının](https://platform.minimax.io/docs/api-reference/text-openai-api) uygulanması için `thinking` ve `reasoning_effort` alanlarını göndermez. M4 ve Flash, uyarlamalı düşünme gerektirir ve varsayılan çaba düzeyi `max` olur. `extra_body` ile `thinking: {"type":"adaptive"}` ve `low`, `medium`, `high`, `xhigh` veya `max` değerli `reasoning_effort` kullanılabilir. M3 ayrıca `thinking: {"type":"disabled"}` destekler. Kaydedilmiş `extra_body` ayarları korunur; M4 veya Flash'a geçerken varsa `thinking: {"type":"disabled"}` ayarını kaldırın.
 
 ## ChatGPT ile giriş önizlemesi {#sign-in-with-chatgpt-preview}
 
@@ -96,7 +104,7 @@ Her yerleşik sağlayıcının yukarıdaki tabloda gösterilen bir temel URL'si 
 
 ```bash
 ocr config set provider                   litellm
-ocr config set model                      openai/gpt-5.4
+ocr config set model                      openai/gpt-5.5
 ocr config set providers.litellm.api_key  "$LITELLM_API_KEY"
 ocr config set providers.litellm.url      https://gateway.internal:8000/v1
 ```
@@ -109,17 +117,17 @@ Varsayılan `anthropic-bedrock` protokolünde `bedrock`, `anthropic` ile aynı M
 
 ```bash
 ocr config set provider                      bedrock
-ocr config set model                         us.anthropic.claude-sonnet-4-6
+ocr config set model                         us.anthropic.claude-sonnet-5-5
 ocr config set providers.bedrock.aws_region  us-west-2
 ocr config set providers.bedrock.aws_profile example-profile
 ```
 
 OpenAI uyumlu ağ geçidi için `providers.bedrock.protocol` değerini `openai` yaparsanız URL'yi `providers.bedrock.url`, API anahtarını `providers.bedrock.api_key` veya `providers.bedrock.api_key_cmd` ile verin. `ocr config provider` içinde başka model seçmek kayıtlı API anahtarını korur.
 
-| Alan | Anlamı |
-| --- | --- |
-| `providers.bedrock.aws_region` | İsteği karşılayan `bedrock-runtime` sunucusunun bölgesi. Ayarlanmamışsa `AWS_REGION` veya etkin profil kullanılır. |
-| `providers.bedrock.aws_profile` | Kimlik bilgilerini sağlayan adlandırılmış profil. Ayarlanmamışsa `AWS_PROFILE` veya mevcut zincir kullanılır. |
+| Alan                            | Anlamı                                                                                                             |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `providers.bedrock.aws_region`  | İsteği karşılayan `bedrock-runtime` sunucusunun bölgesi. Ayarlanmamışsa `AWS_REGION` veya etkin profil kullanılır. |
+| `providers.bedrock.aws_profile` | Kimlik bilgilerini sağlayan adlandırılmış profil. Ayarlanmamışsa `AWS_PROFILE` veya mevcut zincir kullanılır.      |
 
 İki alan da isteğe bağlıdır. Boş bırakıldığında diğer AWS araçlarında olduğu gibi standart zincir karar verir. Açıkça belirtmek, özellikle varsayılanı farklı CI çalıştırıcılarında, önce `AWS_PROFILE` dışa aktarmadan tekrarlanabilir çalıştırmalar sağlar.
 
@@ -131,7 +139,7 @@ Varsayılan `anthropic-bedrock` protokolünde `ocr llm test`, URL yerine bölge 
 Source: provider:bedrock
 Region: us-east-1
 Profile: example-profile
-Model:  claude-sonnet-5
+Model:  us.anthropic.claude-sonnet-5-5
 ✓ Connection test successful
 ```
 
@@ -161,7 +169,7 @@ Sağlayıcı veya model OpenAI Responses API (`/v1/responses`) gerektiriyorsa `o
 ocr config set provider                                               openai-responses-gateway
 ocr config set custom_providers.openai-responses-gateway.url          https://api.openai.com/v1
 ocr config set custom_providers.openai-responses-gateway.protocol     openai-responses
-ocr config set custom_providers.openai-responses-gateway.model        gpt-5
+ocr config set custom_providers.openai-responses-gateway.model        gpt-6.2-sol
 ocr config set custom_providers.openai-responses-gateway.api_key      "$OPENAI_API_KEY"
 ```
 
@@ -172,7 +180,7 @@ ocr config set provider                                bedrock-eu
 ocr config set custom_providers.bedrock-eu.protocol    anthropic-bedrock
 ocr config set custom_providers.bedrock-eu.aws_region  eu-west-1
 ocr config set custom_providers.bedrock-eu.aws_profile eu-profile
-ocr config set custom_providers.bedrock-eu.model       eu.anthropic.claude-sonnet-4-6
+ocr config set custom_providers.bedrock-eu.model       eu.anthropic.claude-sonnet-5-5
 ```
 
 `url`, API'nin temel adresi veya tam `/responses` uç noktası olabilir; OCR ikisini de normalleştirir.
@@ -207,7 +215,11 @@ Yavaş yerel modeller veya büyük dosyalar 300 saniyeden fazlasını gerektireb
 ```json
 {
   "custom_providers": {
-    "ollama": { "url": "http://127.0.0.1:11434/v1", "protocol": "openai", "timeout_sec": 900 }
+    "ollama": {
+      "url": "http://127.0.0.1:11434/v1",
+      "protocol": "openai",
+      "timeout_sec": 900
+    }
   }
 }
 ```
@@ -335,14 +347,23 @@ ocr config set custom_providers.my-gateway.extra_headers "x-session-affinity={oc
 
 ## İnceleme dilini ayarlama {#configuring-the-review-language}
 
-`language`, inceleme yorumlarının dilini belirler. Ayarlanmamışsa varsayılan İngilizcedir:
+Yapılandırma dosyasını değiştirmeden yalnızca bu incelemenin yorumlarını Japonca almak için dosyadaki `language` alanını tanımsız veya boş bırakın:
 
 ```bash
-ocr config set language 中文
-ocr config set language English
+OCR_LANGUAGE=Japanese ocr review
 ```
 
-Türkçe yorumlar için `ocr config set language Türkçe` kullanın.
+Sonraki incelemelerde Türkçe yorum almak istiyorsanız bunun yerine dili dosyaya kaydedin:
+
+```bash
+ocr config set language Türkçe
+```
+
+Dosyadaki `language` değeri boş değilse `OCR_LANGUAGE` değişkeninden önce gelir. İkisi de bir dil belirtmiyorsa yorumlar İngilizce yazılır.
+
+- GitHub Actions: Action girdisini `language: Japanese` olarak ayarlayın.
+- GitLab CI, Bitbucket Pipelines, CodeUp CI ve GitFlic CI: `OCR_LANGUAGE=Japanese` CI değişkenini ayarlayın. GitLab örneği, eski CLI sürümleriyle uyumluluk için bu değeri yapılandırma dosyasına da yazar.
+- Gerrit: örnekte sabitlenen OCR `1.14.0` sürümü `OCR_LANGUAGE` değişkenini okumaz. İncelemeden önce `ocr config set language Japanese` komutunu çalıştırın.
 
 ## Ayrıca bkz. {#see-also}
 
