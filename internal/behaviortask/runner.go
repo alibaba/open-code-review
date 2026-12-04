@@ -259,7 +259,7 @@ func (runner *Runner) Run(ctx context.Context) (Result, error) {
 	result := Result{SchemaVersion: SchemaVersion, Comparison: runner.code.comparison, Scope: runner.code.scope, Analysis: runner.analysis,
 		SubmissionStatus: runner.submissionStatus, Completed: outcome.Completed, StopReason: outcome.StopReason.String(), Errors: []string{},
 		Warnings: runner.loop.Warnings(), ToolFailures: runner.loop.ToolFailures(), Model: runner.deps.Model,
-		TemplateVersion: runner.deps.Template.Version, ToolsVersion: ToolsVersion, SessionID: runner.history.SessionID, ObservationIDs: ids,
+		SessionID: runner.history.SessionID, ObservationIDs: ids,
 		ContextIndex: contextIndex(runner.contexts), MaxRounds: runner.deps.Template.MaxToolRequestTimes, MaxTokensBudget: runner.deps.MaxTokensBudget,
 		Usage: runner.budget.snapshot()}
 	result.CitedObservationIDs = []string{}

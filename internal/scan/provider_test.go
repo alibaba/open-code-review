@@ -13,6 +13,8 @@ import (
 	"sort"
 	"strings"
 	"testing"
+
+	"github.com/alibaba/open-code-review/internal/model"
 )
 
 func TestCountLines(t *testing.T) {
@@ -166,6 +168,62 @@ func TestProvider_Enumerate_FullRepo(t *testing.T) {
 			if it.Content != "" {
 				t.Errorf("binary item must not store content, got %d bytes", len(it.Content))
 			}
+		}
+	}
+}
+
+func TestProvider_Enumerate_SniffBoundaryPreservesContent(t *testing.T) {
+	repo := initTestRepo(t)
+	fixtures := []struct {
+		name    string
+		content string
+		binary  bool
+	}{
+		{"a_empty.txt", "", false},
+		{"b_short.txt", "first file\n", false},
+		{"c_other.txt", "another file\nlast line", false},
+		{"d_exact.txt", strings.Repeat("x", binarySniffWindow-1) + "\n", false},
+		{"e_long.txt", strings.Repeat("y", binarySniffWindow) + "\nlast\n", false},
+		{"f_binary.bin", strings.Repeat("z", binarySniffWindow-1) + "\x00more bytes", true},
+		{"g_short_after_binary.txt", "short\n", false},
+		{"h_late_nul.txt", strings.Repeat("w", binarySniffWindow) + "\x00\n", false},
+		{"i_empty.txt", "", false},
+	}
+	for _, fixture := range fixtures {
+		writeFile(t, repo, fixture.name, []byte(fixture.content))
+	}
+	gitCommit(t, repo, "sniff boundary fixtures")
+	items, err := NewProvider(repo, nil, nil, 0).Enumerate(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(items) != len(fixtures) {
+		t.Fatalf("got %d items, want %d", len(items), len(fixtures))
+	}
+	byPath := make(map[string]model.ScanItem, len(items))
+	for _, item := range items {
+		byPath[item.Path] = item
+	}
+	for _, fixture := range fixtures {
+		item, ok := byPath[fixture.name]
+		if !ok {
+			t.Errorf("missing %s", fixture.name)
+			continue
+		}
+		want := fixture.content
+		if fixture.binary {
+			want = ""
+		}
+		if item.IsBinary != fixture.binary || item.Content != want {
+			t.Errorf("%s: binary = %v, content length = %d; want binary = %v, exact content length = %d",
+				fixture.name, item.IsBinary, len(item.Content), fixture.binary, len(want))
+		}
+		wantLines := strings.Count(want, "\n")
+		if want != "" && !strings.HasSuffix(want, "\n") {
+			wantLines++
+		}
+		if item.LineCount != wantLines {
+			t.Errorf("%s: line count = %d, want %d", fixture.name, item.LineCount, wantLines)
 		}
 	}
 }
