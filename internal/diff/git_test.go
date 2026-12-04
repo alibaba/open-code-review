@@ -535,6 +535,31 @@ func TestCommitDiffSurvivesExternalDiffTool(t *testing.T) {
 	}
 }
 
+// A root commit has no parent, and `git show` only diffs it against the empty
+// tree while log.showRoot is true. With it set to false in the user's config,
+// the commit's whole content would read as no change at all.
+func TestCommitDiffShowsRootCommitDespiteLogShowRoot(t *testing.T) {
+	repo := t.TempDir()
+	runGitTest(t, repo, "init", "-q")
+	runGitTest(t, repo, "config", "user.email", "test@example.com")
+	runGitTest(t, repo, "config", "user.name", "Test User")
+	runGitTest(t, repo, "config", "commit.gpgsign", "false")
+	runGitTest(t, repo, "config", "log.showRoot", "false")
+	if err := os.WriteFile(filepath.Join(repo, "first.go"), []byte("package first\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runGitTest(t, repo, "add", "first.go")
+	runGitTest(t, repo, "commit", "-q", "-m", "root")
+
+	diffs, err := NewCommitProvider(repo, "HEAD", gitcmd.New(0)).GetDiff(context.Background())
+	if err != nil {
+		t.Fatalf("GetDiff (root commit) returned error: %v", err)
+	}
+	if len(diffs) != 1 || diffs[0].NewPath != "first.go" || !diffs[0].IsNew {
+		t.Fatalf("expected the root commit to add first.go, got %+v", diffs)
+	}
+}
+
 func TestCommitDiffTreatsOptionLikeRefAsRevision(t *testing.T) {
 	repo := initRepoWithChange(t)
 	pagerPath := filepath.Join(repo, "pwn.sh")
@@ -864,5 +889,70 @@ func TestCommitDiffMergeCommitReviewsFirstParentDiff(t *testing.T) {
 	}
 	if d.NewFileContent == "" {
 		t.Error("NewFileContent is empty: content was not read at the merge commit")
+	}
+}
+
+// diff.submodule=log or =diff makes git print a submodule change as a bare
+// "Submodule <path> ..." line with no "diff --git" header of its own. The parser
+// would then file that line under whichever file came before it, so it reached
+// the model as part of another file's diff and the submodule change itself was
+// not listed at all.
+func TestDiffIgnoresUserSubmoduleFormat(t *testing.T) {
+	repo := t.TempDir()
+	runGitTest(t, repo, "init", "-q")
+	runGitTest(t, repo, "config", "user.email", "test@example.com")
+	runGitTest(t, repo, "config", "user.name", "Test User")
+	runGitTest(t, repo, "config", "commit.gpgsign", "false")
+	writeFile := func(content string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(repo, "a.go"), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	gitlink := func(digit string) {
+		t.Helper()
+		runGitTest(t, repo, "update-index", "--add", "--cacheinfo", "160000,"+strings.Repeat(digit, 40)+",sub")
+	}
+	writeFile("package a\n")
+	gitlink("1")
+	runGitTest(t, repo, "add", "a.go")
+	runGitTest(t, repo, "commit", "-q", "-m", "one")
+	writeFile("package a\n\nvar B = 1\n")
+	gitlink("2")
+	runGitTest(t, repo, "add", "a.go")
+	runGitTest(t, repo, "commit", "-q", "-m", "two")
+	writeFile("package a\n\nvar B = 2\n")
+	gitlink("3")
+	runGitTest(t, repo, "config", "diff.submodule", "log")
+
+	for _, tc := range []struct {
+		name     string
+		provider *Provider
+	}{
+		{"commit", NewCommitProvider(repo, "HEAD", gitcmd.New(0))},
+		{"range", NewProvider(repo, "HEAD~1", "HEAD", gitcmd.New(0))},
+		{"workspace", NewWorkspaceProvider(repo, gitcmd.New(0))},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			set, err := tc.provider.GetDiffSet(context.Background())
+			if err != nil {
+				t.Fatalf("GetDiffSet: %v", err)
+			}
+			var paths []string
+			for _, d := range append(set.Included, set.Excluded...) {
+				// The submodule is not checked out, so workspace mode sees it deleted.
+				if d.NewPath == "/dev/null" {
+					paths = append(paths, d.OldPath)
+				} else {
+					paths = append(paths, d.NewPath)
+				}
+				if d.NewPath == "a.go" && strings.Contains(d.Diff, "Submodule sub") {
+					t.Errorf("a.go's diff carries the submodule's change:\n%s", d.Diff)
+				}
+			}
+			if !slices.Contains(paths, "sub") {
+				t.Errorf("the submodule change is not listed: %v", paths)
+			}
+		})
 	}
 }
