@@ -51,9 +51,9 @@ GitHub: https://github.com/alibaba/open-code-review
 Available on every command, and accepted either before or after the subcommand
 (`ocr --color=never review` and `ocr review --color=never` are equivalent).
 
-| Flag | Default | What it does |
-|---|---|---|
-| `--color <auto\|always\|never>` | `auto` | When to emit ANSI color. `auto` colorizes only when stdout is a terminal, so piping or redirecting yields plain text. `always` keeps color through a pipe (useful for `\| less -R`). |
+| Flag                            | Default | What it does                                                                                                                                                                         |
+| ------------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `--color <auto\|always\|never>` | `auto`  | When to emit ANSI color. `auto` colorizes only when stdout is a terminal, so piping or redirecting yields plain text. `always` keeps color through a pipe (useful for `\| less -R`). |
 
 Text output is plain whenever stdout is not a terminal, so it can be piped
 safely:
@@ -66,25 +66,25 @@ ocr review --commit HEAD | gh issue comment 123 --body-file -
 
 ## Command summary
 
-| Command | Alias | What it does |
-|---|---|---|
-| `ocr review` | `ocr r` | Run a code review and emit comments. |
-| `ocr scan` | `ocr s` | Scan complete files without requiring a Git diff. |
-| `ocr rules check <file>` | — | Show which rule applies to a given file path and where it came from. |
-| `ocr config set <key> <value>` | — | Persist a config value to `~/.opencodereview/config.json`. |
-| `ocr config unset custom_providers.<name>` | — | Delete a custom provider (clears active `provider`/`model` if it was active). |
-| `ocr config provider` | — | Interactive provider-setup TUI. |
-| `ocr config model` | — | Interactive model-selection TUI. |
-| `ocr llm test` | — | Send a small chat request to verify the configured endpoint. |
-| `ocr llm providers` | — | List all built-in LLM providers. |
-| `ocr session list` | `ocr sessions list`, `ocr session ls` | List saved review sessions. |
-| `ocr session show <id>` | `ocr sessions show <id>` | Inspect one session and its per-file checkpoints. |
-| `ocr session comments <id>` | `ocr sessions comments <id>` | Print the review comments recorded in one session. |
-| `ocr session compare <before> <after>` | `ocr session diff <before> <after>` | Compare two sessions' findings: new, persisting, resolved, not reviewed. |
-| `ocr session export [id]` | — | Export one session as a self-contained HTML file. |
-| `ocr session rm <id>` | `ocr session delete <id>`, `ocr session remove <id>` | Delete one saved review session. |
-| `ocr viewer` | — | Launch the local web UI for past review sessions (`localhost:5483`). |
-| `ocr version` | — | Print version, commit, platform, build date, and GitHub URL. |
+| Command                                    | Alias                                                | What it does                                                                  |
+| ------------------------------------------ | ---------------------------------------------------- | ----------------------------------------------------------------------------- |
+| `ocr review`                               | `ocr r`                                              | Run a code review and emit comments.                                          |
+| `ocr scan`                                 | `ocr s`                                              | Scan complete files without requiring a Git diff.                             |
+| `ocr rules check <file>`                   | —                                                    | Show which rule applies to a given file path and where it came from.          |
+| `ocr config set <key> <value>`             | —                                                    | Persist a config value to `~/.opencodereview/config.json`.                    |
+| `ocr config unset custom_providers.<name>` | —                                                    | Delete a custom provider (clears active `provider`/`model` if it was active). |
+| `ocr config provider`                      | —                                                    | Interactive provider-setup TUI.                                               |
+| `ocr config model`                         | —                                                    | Interactive model-selection TUI.                                              |
+| `ocr llm test`                             | —                                                    | Send a small chat request to verify the configured endpoint.                  |
+| `ocr llm providers`                        | —                                                    | List all built-in LLM providers.                                              |
+| `ocr session list`                         | `ocr sessions list`, `ocr session ls`                | List saved review sessions.                                                   |
+| `ocr session show <id>`                    | `ocr sessions show <id>`                             | Inspect one session and its per-file checkpoints.                             |
+| `ocr session comments <id>`                | `ocr sessions comments <id>`                         | Print the review comments recorded in one session.                            |
+| `ocr session compare <before> <after>`     | `ocr session diff <before> <after>`                  | Compare two sessions' findings: new, persisting, resolved, not reviewed.      |
+| `ocr session export [id]`                  | —                                                    | Export one session as a self-contained HTML file.                             |
+| `ocr session rm <id>`                      | `ocr session delete <id>`, `ocr session remove <id>` | Delete one saved review session.                                              |
+| `ocr viewer`                               | —                                                    | Launch the local web UI for past review sessions (`localhost:5483`).          |
+| `ocr version`                              | —                                                    | Print version, commit, platform, build date, and GitHub URL.                  |
 
 `ocr` and `ocr -h` print top-level usage. Each subcommand also accepts
 `-h` / `--help`.
@@ -93,7 +93,11 @@ ocr review --commit HEAD | gh issue comment 123 --body-file -
 
 The main command. Resolves a Git diff, groups the changed files
 semantically, dispatches one sub-agent per group, collects review
-comments, and prints them.
+comments, and prints them. Final `review` and `scan` reports list findings
+from least to most severe in text, JSON, and SARIF: `low`, `medium`, `high`,
+then `critical`. Findings whose reported severity is missing or unrecognized
+come before `low`. Ties keep their collection order, which can vary between
+parallel runs.
 
 ### Synopsis
 
@@ -107,37 +111,38 @@ staged + unstaged + untracked changes in the current directory's repo.
 
 ### Flags
 
-| Flag | Short | Default | Description |
-|---|---|---|---|
-| `--repo <path>` | — | current dir | Git repository root. |
-| `--from <ref>` | — | — | Source ref to start the diff from (e.g., `main`). |
-| `--to <ref>` | — | — | Target ref to end the diff at (e.g., `feature-branch`). When set, OCR computes `merge-base(from, to)..to`. |
-| `--commit <sha>` | `-c` | — | Single commit to review (vs its parent). |
-| `--preview` | `-p` | `false` | Run the filter pipeline but skip the LLM. Prints the file list and exclusion reasons. Honors `--format json`; `--format sarif` is not supported (a preview has no completed findings to emit). |
-| `--no-filter` | — | `false` | Keep all review comments and skip the per-subtask `REVIEW_FILTER_TASK` LLM post-processing call. A subtask reviews a single file or a bundle of related files. |
-| `--resume <session-id>` | — | — | Resume from a previous compatible range or commit review session. |
-| `--format <fmt>` | `-f` | `text` | `text` (human-readable), `json` (machine-readable comment array), or `sarif` (SARIF 2.1.0 report for GitHub Code Scanning). |
-| `--output <path>` | `-o` | stdout | Write review results to a UTF-8 file (`-` means stdout). Lazily created on first write so failed runs leave existing files untouched. Text format automatically strips ANSI color codes. |
-| `--audience <who>` | — | `human` | `human` streams progress lines (to stderr when `--format` is `json`/`sarif`, so stdout stays a single parseable document); `agent` suppresses progress entirely and prints only the final summary / JSON. |
-| `--background <text>` | `-b` | — | Optional requirement / business context injected into the plan + main prompts. |
-| `--background-file <path>` | `-B` | — | Path to a Markdown file used as review background. Takes precedence over `--background` when both are set. |
-| `--exclude <patterns>` | — | — | Comma-separated gitignore-style patterns to exclude; merged with the `excludes` section of `rule.json` |
-| `--concurrency <n>` | — | `8` | Maximum number of subtasks reviewed in parallel. |
-| `--timeout <minutes>` | — | `15` | Per-subtask budget, including LLM calls, tools, and retry waits. `0` disables the task deadline, not request timeouts. Independent request timeout: `OCR_LLM_TIMEOUT` or provider `timeout_sec`, in seconds (default `300`). Scaled linearly by the number of effort review rounds (e.g. 15/30/45 min for low/medium/high). |
-| `--effort <level>` | — | `medium` | Review effort preset: `low` (1 review round), `medium` (2 rounds), `high` (3 rounds). More rounds improve recall at proportionally higher cost. Overrides the saved `effort` setting for this run. |
-| `--rule <path>` | — | — | Path to a custom JSON review rule file. Overrides the project-level and global `rule.json`. |
-| `--max-tools <n>` | — | template default | Max tool-call rounds per subtask. `0` uses the template default (`100`); values 1–49 are clamped up to `50`. The flag only ever *raises* the cap — a value below the template default is ignored. |
-| `--max-tokens <n>` | — | config or template default | Prompt (input) token ceiling per subtask; the template default is `200000`. Overrides the saved `max_tokens` setting for this run. Does not change the output cap — see `MAX_COMPLETION_TOKENS`. |
-| `--max-tokens-budget <n>` | — | `0` (unlimited) | Cap total input + output token usage for the review. Checked before every LLM round: a subtask already over budget gets one final round to submit findings and is reported as `failed(budget)`, no further subtasks are dispatched, and partial results are still published. |
-| `--provider <name>` | — | — | Select a configured provider for this run. Names under both `providers` and `custom_providers` are accepted. |
-| `--model <name>` | — | — | Override the resolved LLM model for this run (e.g., `claude-opus-4-6`). |
-| `--max-git-procs <n>` | — | `16` | Maximum number of concurrent git subprocesses. |
-| `--tools <path>` | — | embedded | Path to a custom JSON tool-config file. Overrides the embedded tool definitions. |
+| Flag                               | Short | Default                    | Description                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| ---------------------------------- | ----- | -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--repo <path>`                    | —     | current dir                | Git repository root.                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `--from <ref>`                     | —     | —                          | Source ref to start the diff from (e.g., `main`).                                                                                                                                                                                                                                                                                                                                                                                        |
+| `--to <ref>`                       | —     | —                          | Target ref to end the diff at (e.g., `feature-branch`). When set, OCR computes `merge-base(from, to)..to`. When `--from` is set and `--to` is omitted, it defaults to `HEAD` (committed changes only, like `git diff <from>...HEAD`).                                                                                                                                                                                                    |
+| `--commit <sha>`                   | `-c`  | —                          | Single commit to review (vs its parent).                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `--preview`                        | `-p`  | `false`                    | Run the filter pipeline but skip the LLM. Prints the file list and exclusion reasons. Honors `--format json`; `--format sarif` is not supported (a preview has no completed findings to emit).                                                                                                                                                                                                                                           |
+| `--no-filter`                      | —     | `false`                    | Keep all review comments and skip the per-subtask `REVIEW_FILTER_TASK` LLM post-processing call. A subtask reviews a single file or a bundle of related files.                                                                                                                                                                                                                                                                           |
+| `--resume <session-id>`            | —     | —                          | Resume from a previous compatible range, commit, or workspace review session.                                                                                                                                                                                                                                                                                                                                                            |
+| `--format <fmt>`                   | `-f`  | `text`                     | `text` (human-readable), `json` (machine-readable comment array), or `sarif` (SARIF 2.1.0 report for GitHub Code Scanning).                                                                                                                                                                                                                                                                                                              |
+| `--output <path>`                  | `-o`  | stdout                     | Write review results to a UTF-8 file (`-` means stdout). Lazily created on first write so failed runs leave existing files untouched. Text format automatically strips ANSI color codes.                                                                                                                                                                                                                                                 |
+| `--audience <who>`                 | —     | `human`                    | `human` streams progress lines (to stderr when `--format` is `json`/`sarif`, so stdout stays a single parseable document); `agent` suppresses progress entirely and prints only the final summary / JSON.                                                                                                                                                                                                                                |
+| `--background <text>`              | `-b`  | —                          | Optional requirement / business context injected into the plan + main prompts.                                                                                                                                                                                                                                                                                                                                                           |
+| `--background-file <path>`         | `-B`  | —                          | Path to a Markdown file used as review background. Takes precedence over `--background` when both are set.                                                                                                                                                                                                                                                                                                                               |
+| `--exclude <patterns>`             | —     | —                          | Comma-separated gitignore-style patterns to exclude; merged with the `excludes` section of `rule.json`                                                                                                                                                                                                                                                                                                                                   |
+| `--concurrency <n>`                | —     | `8`                        | Maximum number of subtasks reviewed in parallel.                                                                                                                                                                                                                                                                                                                                                                                         |
+| `--timeout <minutes>`              | —     | `15`                       | Per-subtask budget, including LLM calls, tools, and retry waits. `0` disables the task deadline, not request timeouts. Independent request timeout: `OCR_LLM_TIMEOUT` or provider `timeout_sec`, in seconds (default `300`). Scaled linearly by the number of effort review rounds (e.g. 15/30/45 min for low/medium/high).                                                                                                              |
+| `--effort <level>`                 | —     | `medium`                   | Review effort preset: `low` (1 review round), `medium` (2 rounds), `high` (3 rounds). More rounds improve recall at proportionally higher cost. Overrides the saved `effort` setting for this run.                                                                                                                                                                                                                                       |
+| `--rule <path>`                    | —     | —                          | Path to a custom JSON review rule file. Overrides the project-level and global `rule.json`.                                                                                                                                                                                                                                                                                                                                              |
+| `--max-tools <n>`                  | —     | template default           | Max tool-call rounds per subtask. `0` uses the template default (`100`); values 1–49 are clamped up to `50`. A resolved positive value sets the cap exactly.                                                                                                                                                                                                                                                                             |
+| `--max-tokens <n>`                 | —     | config or template default | Prompt (input) token ceiling per subtask in both Review and Analysis; the template default is `200000`. Overrides the saved `max_tokens` setting for this run. Does not change the output cap — see `MAX_COMPLETION_TOKENS`.                                                                                                                                                                                                             |
+| `--analysis`                       | —     | off                        | Run a separate Behavior/Impact analysis alongside a commit or range review (`--commit` or `--from`, text or JSON only). Omit this flag for workspace reviews of uncommitted changes. Not compatible with preview or resume. Analysis has 300 investigation rounds, independent of `--max-tools`, plus at most one submission-only round if the budget is exhausted. A failed or skipped analysis does not change the Review exit status. |
+| `--analysis-max-tokens-budget <n>` | —     | `0` (unlimited)            | Set a soft limit on total input and output tokens for Analysis only. One additional model request can run concurrently with Review. Inspect `analysis_meta.usage` and `analysis_meta.execution_status` in JSON.                                                                                                                                                                                                                          |
+| `--max-tokens-budget <n>`          | —     | `0` (unlimited)            | Cap total input + output token usage for the review. Checked before every LLM round: a subtask already over budget gets one final round to submit findings and is reported as `failed(budget)`, no further subtasks are dispatched, and the CLI emits available results.                                                                                                                                                                 |
+| `--provider <name>`                | —     | —                          | Select a configured provider for this run. Names under both `providers` and `custom_providers` are accepted.                                                                                                                                                                                                                                                                                                                             |
+| `--model <name>`                   | —     | —                          | Override the resolved LLM model for this run (e.g., `claude-opus-5-5`).                                                                                                                                                                                                                                                                                                                                                                  |
+| `--max-git-procs <n>`              | —     | `16`                       | Maximum number of concurrent Git subprocesses across Review and Analysis combined.                                                                                                                                                                                                                                                                                                                                                       |
 
 > Mode flags are mutually exclusive: pass either `--from`/`--to`, or
 > `--commit`, or neither (workspace mode). Mixing them is a hard error.
-> `--resume` supports only range or commit reviews and cannot be combined
-> with `--preview`.
+> `--resume` works with range, commit, and workspace reviews and cannot be
+> combined with `--preview`.
 
 ### Per-run LLM selection
 
@@ -145,8 +150,8 @@ Both `review` and `scan` accept `--provider` and `--model`. The overrides
 apply only to the current invocation and do not modify saved configuration:
 
 ```bash
-ocr review --provider anthropic --model claude-opus-4-6 --format json
-ocr scan --provider openai --model gpt-5.4 --format json
+ocr review --provider anthropic --model claude-opus-5-5 --format json
+ocr scan --provider openai-responses --model gpt-6.2-sol --format json
 ```
 
 An explicit `--provider` selects a saved entry from `providers` or
@@ -188,7 +193,7 @@ ocr review --from main --to feature-branch
 ```
 
 OCR computes `merge-base(main, feature-branch)..feature-branch` so you only
-see the diff *introduced by* the feature branch — not unrelated changes
+see the diff _introduced by_ the feature branch — not unrelated changes
 that landed on `main` since branching.
 
 #### Commit mode
@@ -201,14 +206,46 @@ ocr review -c abc123
 Reviews the diff produced by `git show abc123` (i.e., the changes that
 single commit introduced).
 
+Commit and range reviews omit changed paths matched by the root `.gitignore`
+in the target commit (`--commit` or the resolved `--to`), not the working tree.
+Analysis uses the same rule for its change list. An ignored file can still be
+read as context; use `--exclude` to prevent Analysis from reading it.
+
+In a partial clone, Analysis reads local objects first. If a required blob is
+missing, Git fetches it from the configured promisor remote, subject to Git's
+lazy-fetch and transport restrictions. This also applies when Analysis reads
+unchanged files for context. Analysis disables Git's own credential prompts.
+If you use a custom SSH command or credential helper, configure it to run
+without prompting. Analysis does not check out files or fetch the full history.
+No additional OCR option is needed.
+
+With `--analysis`, one session ID opens a single report with Review and Analysis
+tabs in `ocr viewer`. The Analysis tab shows the investigation's execution status,
+changed files in scope (not files read), model assessment, and cited evidence.
+Select a numbered reference in the text to read its evidence, or expand
+**Evidence** to browse both cited and uncited observations.
+Expand **Conversations** to inspect each recorded Analysis request, its model
+response, and tool calls and results. This trace stays out of HTML exports.
+Its Markdown, result metadata, evidence, and execution trace live under
+`~/.opencodereview/sessions/<encoded-repo>/<session-id>/analysis/`. Evidence and
+logs can contain source text. An unfinished run may have no final status.
+
+The OCR build version is `ocr_version` in `analysis/result.json` and
+`manifest.execution.ocr_version` in the combined review JSON. For `--background`,
+`content_hash` is the SHA-256 hash of the full text.
+
+With `OCR_RAW_LOGGING=1`, Review and Analysis HTTP attempts share one
+[raw capture](../telemetry/) at `raw/<encoded-repo>/<session-id>.jsonl` under
+the OCR storage directory, separate from the Analysis execution trace.
+
 ### Resuming interrupted reviews
 
 Every `ocr review` run persists a local session log under
 `~/.opencodereview/sessions/`. Successful text output stays focused on review
 results and does not print the session ID; use `ocr session list/show` to find
 saved sessions, or `--format json` to include `session_id` in machine-readable
-output. If a range or commit review is interrupted, list saved sessions and
-resume from one that matches the same review target:
+output. If a review is interrupted, list saved sessions and resume from one that
+matches the same review target:
 
 ```bash
 ocr session list
@@ -216,14 +253,22 @@ ocr session show <session-id>
 ocr session comments <session-id>
 ocr review --from main --to feature-branch --resume <session-id>
 ocr review --commit abc123 --resume <session-id>
+ocr review --resume <session-id>   # workspace (no mode flags)
 ```
 
 Resume is strict by design. Checkpoints are only reused when the resumed run
 would review the same thing the parent did:
 
-- workspace reviews cannot be resumed
+- a workspace review resumes only when the worktree it reviews is unchanged:
+  the base commit and the uncommitted changes must both match. Unlike range or
+  commit reviews there is no commit to pin, so edits made during the resumed
+  run are not guarded. Identity is computed from the selected, parsed diff, not
+  from a byte-for-byte snapshot of the worktree: adding or removing an untracked
+  file's final newline, or an LF/CRLF-only line-ending change, normalizes to the
+  same diff and still resumes; a substantive content edit changes the diff and
+  is rejected
 - the review mode must match: a range session cannot be resumed as a commit one
-- the resolved input must match. Ref *spellings* are not compared — `abc1234`
+- the resolved input must match. Ref _spellings_ are not compared — `abc1234`
   and `abc1234def` name the same commit — but if the same refs now resolve to a
   different diff, or the rules or filters changed the selected file set, the
   whole resume is rejected rather than partially reused
@@ -296,7 +341,7 @@ to discard them at the shell.
   "status": "success",
   "llm": {
     "provider": "anthropic",
-    "model": "claude-opus-4-6"
+    "model": "claude-opus-5-5"
   },
   "summary": {
     "files_reviewed": 9,
@@ -322,16 +367,16 @@ to discard them at the shell.
 
 Top-level fields:
 
-| Field | Notes |
-|---|---|
-| `status` | When the output includes a `manifest` field, its terminal state: `complete`, `partial`, `failed`, or `skipped`. Otherwise: `success`, `completed_with_warnings`, or `completed_with_errors`. `skipped` also covers the no-supported-files case. |
-| `llm` | Resolved LLM identity. The normalized `model` is always present; `provider` is present only for a named configured provider. |
-| `message` | Optional. Human-readable summary, e.g. `"No comments generated. Looks good to me."`. |
-| `summary` | Optional. Run aggregates: `files_reviewed`, `comments`, `total_tokens`, `input_tokens`, `output_tokens`, `cache_read_tokens` (omitempty), `cache_write_tokens` (omitempty), `elapsed`. Omitted for `skipped` runs. |
-| `comments` | Always present, possibly empty. Per-comment fields are the ones in the example above. |
-| `warnings` | Optional. Present when one or more sub-agents failed; each entry describes the affected file and the error. |
-| `session_id` | Optional. Present on persisted review runs; pass this to `ocr review --resume <session-id>` when retrying compatible range or commit reviews. |
-| `resume` | Optional. Present on resumed runs with `resumed_from`, `reused_files`, `rerun_files`, `previous_model`, and `current_model`. |
+| Field        | Notes                                                                                                                                                                                                                                           |
+| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `status`     | When the output includes a `manifest` field, its terminal state: `complete`, `partial`, `failed`, or `skipped`. Otherwise: `success`, `completed_with_warnings`, or `completed_with_errors`. `skipped` also covers the no-supported-files case. |
+| `llm`        | Resolved LLM identity. The normalized `model` is always present; `provider` is present only for a named configured provider.                                                                                                                    |
+| `message`    | Optional. Human-readable summary, e.g. `"No comments generated. Looks good to me."`.                                                                                                                                                            |
+| `summary`    | Optional. Run aggregates: `files_reviewed`, `comments`, `total_tokens`, `input_tokens`, `output_tokens`, `cache_read_tokens` (omitempty), `cache_write_tokens` (omitempty), `elapsed`. Omitted for `skipped` runs.                              |
+| `comments`   | Always present, possibly empty. Per-comment fields are the ones in the example above.                                                                                                                                                           |
+| `warnings`   | Optional. Present when one or more sub-agents failed; each entry describes the affected file and the error.                                                                                                                                     |
+| `session_id` | Optional. Present on persisted review runs; pass this to `ocr review --resume <session-id>` when retrying compatible reviews.                                                                                                                   |
+| `resume`     | Optional. Present on resumed runs with `resumed_from`, `reused_files`, `rerun_files`, `previous_model`, and `current_model`.                                                                                                                    |
 
 When no files were eligible for review, JSON mode emits a `skipped`
 envelope instead so callers can distinguish "no changes" from "no findings":
@@ -342,7 +387,7 @@ envelope instead so callers can distinguish "no changes" from "no findings":
   "message": "No supported files changed.",
   "llm": {
     "provider": "anthropic",
-    "model": "claude-opus-4-6"
+    "model": "claude-opus-5-5"
   },
   "comments": []
 }
@@ -350,14 +395,14 @@ envelope instead so callers can distinguish "no changes" from "no findings":
 
 ### Exit codes
 
-| Code | Meaning |
-|---|---|
-| `0` | Review completed (possibly with zero comments, possibly with non-fatal warnings). |
-| `1` | Fatal error — bad flags, can't resolve LLM endpoint, all per-group sub-agents failed, etc. The error text is printed to stderr. |
+| Code | Meaning                                                                                                                                                               |
+| ---- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `0`  | Review completed or was skipped (possibly with zero comments or non-fatal warnings). A partial review caused only by configured budget limits also exits `0`.         |
+| `1`  | Fatal error, or an operational per-group failure such as a timeout, provider error, or bad configuration. The CLI emits available results before returning the error. |
 
-Non-fatal warnings (a single sub-agent failed, a file exceeded the token
-threshold, etc.) are printed inline; in JSON mode they're added to the
-`warnings` array.
+Warnings are printed inline; in JSON mode they're added to the `warnings`
+array. Inspect `manifest.coverage.failed` for the affected files and their
+failure classifications.
 
 ## `ocr scan`
 
@@ -374,12 +419,13 @@ With no `--path`, the whole repository is scanned.
 
 ### Flags
 
-| Flag | Short | Default | Description |
-|---|---|---|---|
-| `--path <list>` | - | whole repo | Comma-separated repo-relative directories or files to scan (e.g., `internal/agent`, `internal/llm/client.go`). |
-| `--exclude <patterns>` | - | - | Comma-separated gitignore-style patterns to skip (e.g., `**/generated/*,*.pb.go`); merged with `rule.json` excludes. |
-| `--output <path>` | `-o` | stdout | Write scan results to a UTF-8 file (`-` means stdout). Lazily created on first write so failed runs leave existing files untouched. Text format automatically strips ANSI color codes. |
-| `--preview` | `-p` | `false` | Enumerate and filter files without calling the LLM. Prints the file list, reviewable/excluded counts, total lines, and per-file exclusion reasons. Honors `--format json`; `--format sarif` is not supported. |
+| Flag                    | Short | Default    | Description                                                                                                                                                                                                                                                                                                                                                                                                         |
+| ----------------------- | ----- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--path <list>`         | -     | whole repo | Comma-separated repo-relative directories or files to scan (e.g., `internal/agent`, `internal/llm/client.go`). Selectors resolve against the working tree: the spelled path wins over a case-variant sibling, a differently-cased spelling that the filesystem resolves (Windows, default macOS) still selects the tracked files, and a selector that names no existing path is an error rather than an empty scan. |
+| `--exclude <patterns>`  | -     | -          | Comma-separated gitignore-style patterns to skip (e.g., `**/generated/*,*.pb.go`); merged with `rule.json` excludes.                                                                                                                                                                                                                                                                                                |
+| `--output <path>`       | `-o`  | stdout     | Write scan results to a UTF-8 file (`-` means stdout). Lazily created on first write so failed runs leave existing files untouched. Text format automatically strips ANSI color codes.                                                                                                                                                                                                                              |
+| `--preview`             | `-p`  | `false`    | Enumerate and filter files without calling the LLM. Prints the file list, reviewable/excluded counts, total lines, and per-file exclusion reasons. Honors `--format json`; `--format sarif` is not supported.                                                                                                                                                                                                       |
+| `--resume <session-id>` | -     | -          | Resume a previous scan. Use `ocr session list` to find the session ID and repeat the original `--path` scope.                                                                                                                                                                                                                                                                                                       |
 
 ```bash
 ocr scan --preview                              # see what would be scanned
@@ -394,7 +440,7 @@ See `ocr scan -h` for the full flag list.
 
 Lists and inspects local review session logs saved under
 `~/.opencodereview/sessions/`. Use it to find a session ID, inspect
-per-file checkpoint status, and resume interrupted range or commit reviews.
+per-file checkpoint status, and resume interrupted reviews.
 
 ```text
 ocr session <sub-command>
@@ -412,15 +458,37 @@ Sub-commands:
 ocr session list
 ocr session list --limit 50
 ocr session list --json
+ocr session list --branch feat/my-feature --limit 5
+ocr sessions ls --repo /path/to/repo --branch main --json
 ```
 
-| Flag | Default | Description |
-|---|---|---|
-| `--repo <path>` | current dir | Repository whose sessions should be listed. |
-| `--json` | `false` | Emit session summaries as JSON. |
-| `--limit <n>` | `20` | Cap the number of listed sessions. Use `0` for unlimited. |
+| Flag              | Default     | Description                                                                 |
+| ----------------- | ----------- | --------------------------------------------------------------------------- |
+| `--repo <path>`   | current dir | Repository whose sessions should be listed.                                 |
+| `--json`          | `false`     | Emit session summaries as JSON.                                             |
+| `--limit <n>`     | `20`        | Cap the number of listed sessions. Use `0` for unlimited.                   |
+| `--branch <name>` | empty       | Only list sessions whose saved branch name matches exactly, including case. |
+
+Branch filtering runs before `--limit` and preserves newest-first ordering.
+Omitting `--branch` or passing an empty value keeps the unfiltered behavior.
+When filtering, sessions without a recorded branch are excluded; no matches
+produce a branch-specific message in text mode or `[]` in JSON mode.
+
+The filter uses saved session metadata, so a deleted branch remains searchable
+without checking out that branch. The repository directory selected by `--repo`
+must still exist, but it need not remain a Git checkout. Filtering does not change
+the checks required to resume a session.
 
 ### `ocr session show`
+
+Finds the session by id across saved repositories by default. Pass `--repo .`
+to retain the previous current-directory-scoped lookup.
+
+With the default global lookup, a unique id remains inspectable after switching
+worktrees or removing the original checkout. If the id exists under multiple
+repositories, the command lists them and requires `--repo` to select one.
+`--repo` currently requires an existing repository directory, so it cannot select
+an ambiguous session whose original checkout has been removed.
 
 A resumed run also prints the run it continued, and the provider/model
 transition when the resume crossed one.
@@ -428,13 +496,14 @@ transition when the resume crossed one.
 ```bash
 ocr session show <session-id>
 ocr session show --json <session-id>
+ocr session show --repo . <session-id>
 ocr session show --repo /path/to/repo <session-id>
 ```
 
-| Flag | Default | Description |
-|---|---|---|
-| `--repo <path>` | current dir | Repository whose session should be inspected. |
-| `--json` | `false` | Emit session metadata and per-file items as JSON. |
+| Flag            | Default          | Description                                                        |
+| --------------- | ---------------- | ------------------------------------------------------------------ |
+| `--repo <path>` | all repositories | Restrict the session lookup to this existing repository directory. |
+| `--json`        | `false`          | Emit session metadata and per-file items as JSON.                  |
 
 ### `ocr session comments`
 
@@ -449,12 +518,12 @@ ocr session comments --severity high <session-id>
 ocr session comments --severity critical,high --category bug,security <session-id>
 ```
 
-| Flag | Default | Description |
-|---|---|---|
-| `--repo <path>` | current dir | Repository whose session should be inspected. |
-| `--json` | `false` | Emit the comments as a JSON array. |
-| `--severity <list>` | all | Comma-separated severities to include (`critical`, `high`, `medium`, `low`). |
-| `--category <list>` | all | Comma-separated categories to include (e.g. `bug`, `security`). |
+| Flag                | Default     | Description                                                                  |
+| ------------------- | ----------- | ---------------------------------------------------------------------------- |
+| `--repo <path>`     | current dir | Repository whose session should be inspected.                                |
+| `--json`            | `false`     | Emit the comments as a JSON array.                                           |
+| `--severity <list>` | all         | Comma-separated severities to include (`critical`, `high`, `medium`, `low`). |
+| `--category <list>` | all         | Comma-separated categories to include (e.g. `bug`, `security`).              |
 
 ### `ocr session compare`
 
@@ -478,10 +547,10 @@ Both sessions must belong to the same repository; otherwise the command
 fails. Different review modes only print a warning on stderr, so `--json`
 output stays pipeable.
 
-| Flag | Default | Description |
-|---|---|---|
-| `--repo <path>` | current dir | Repository whose sessions should be compared. |
-| `--json` | `false` | Emit the comparison as JSON (`new`, `persisting`, `resolved`, `not_reviewed`). |
+| Flag            | Default     | Description                                                                    |
+| --------------- | ----------- | ------------------------------------------------------------------------------ |
+| `--repo <path>` | current dir | Repository whose sessions should be compared.                                  |
+| `--json`        | `false`     | Emit the comparison as JSON (`new`, `persisting`, `resolved`, `not_reviewed`). |
 
 ### `ocr session export`
 
@@ -495,20 +564,21 @@ ocr session export 20250601-100000-abc123 -o review.html
 ```
 
 With no session id the newest session for the repository is exported. That is
-the default because a *successful* `ocr review` never prints its session id.
+the default because a _successful_ `ocr review` never prints its session id.
 Without `-o` the HTML goes to stdout.
 
 The exported page embeds the reviewed source excerpts the session recorded, so
 treat the file with the same care as the repository itself before publishing it.
 
-| Flag | Default | Description |
-|---|---|---|
-| `--repo <path>` | current dir | Repository whose session should be exported. |
-| `--output <path>`, `-o` | stdout | Write the HTML to a file instead of stdout. |
+| Flag                    | Default     | Description                                  |
+| ----------------------- | ----------- | -------------------------------------------- |
+| `--repo <path>`         | current dir | Repository whose session should be exported. |
+| `--output <path>`, `-o` | stdout      | Write the HTML to a file instead of stdout.  |
 
 ### `ocr session rm`
 
-Deletes one persisted session from `~/.opencodereview/sessions/`.
+Deletes one persisted session from `~/.opencodereview/sessions/`, including its
+attached Analysis report, evidence and logs if present.
 
 ```bash
 ocr session rm 9f2c1b4a-7e35-4d61-b2f0-6c8a41d9e72b
@@ -528,10 +598,10 @@ A session whose metadata cannot be parsed is still deletable; one that cannot be
 read at all is reported instead. With `--repo`, a session that records a
 different repository, or none, is refused: delete it by id alone.
 
-| Flag | Default | Description |
-|---|---|---|
+| Flag            | Default          | Description                                      |
+| --------------- | ---------------- | ------------------------------------------------ |
 | `--repo <path>` | every repository | Only look for the session under this repository. |
-| `--yes`, `-y` | `false` | Skip the confirmation prompt. |
+| `--yes`, `-y`   | `false`          | Skip the confirmation prompt.                    |
 
 ## `ocr rules`
 
@@ -541,7 +611,8 @@ Rule introspection. There is exactly one subcommand:
 ocr rules check [flags] <file-path>
 
 Flags:
-  --repo <path>    Git repository root (default: current dir)
+  --repo <path>    Project directory to inspect (default: current directory).
+                   Inside a Git worktree, rules are loaded from the worktree root.
   --rule <path>    Path to a custom rule JSON file
 ```
 
@@ -596,9 +667,28 @@ ocr config model                           Interactive model selection
 See [Configuration](../configuration/) for the full key reference,
 schemas, and examples.
 
+## `ocr auth`
+
+Sign in with ChatGPT is the default for `ocr auth login`, `status` and `logout`. Explicit `--provider chatgpt` remains supported.
+
+Use the documented Sign in with ChatGPT flow with the `chatgpt` provider. See the [ChatGPT preview guide](../chatgpt-preview/).
+
+```bash
+ocr auth login --provider chatgpt
+ocr auth login --provider chatgpt --no-browser
+ocr auth login --provider chatgpt --enable-plan
+ocr auth login --provider chatgpt --new-account
+ocr auth status --provider chatgpt
+ocr auth select <saved-client-id> --provider chatgpt
+ocr auth logout --provider chatgpt --account <saved-client-id>
+ocr llm models
+```
+
+`ocr auth` accepts `--provider chatgpt` and `--account <client-id>`; `login` also accepts `--no-browser`, `--new-account` and `--enable-plan`. ChatGPT does not support `--device`. `--enable-plan` requests consent for a saved registration and cannot be combined with `--new-account`. The model list is account-specific; an explicit model is accepted even if the list omits it. This provider accepts `extra_body` only for `reasoning`, `text` and `prompt_cache_key`. See the [ChatGPT preview guide](../chatgpt-preview/) for account handling, permissions and restrictions.
+
 ## `ocr llm`
 
-LLM utility commands. Two subcommands:
+LLM utility commands. Three subcommands:
 
 ```text
 ocr llm <sub-command>
@@ -606,6 +696,7 @@ ocr llm <sub-command>
 Sub-commands:
   test         Send a test conversation to the configured LLM model
   providers    List all built-in LLM providers
+  models       List current account-specific ChatGPT models
 ```
 
 ### `ocr llm test`
@@ -634,7 +725,7 @@ which.
 ### `ocr llm providers`
 
 ```text
-ocr llm providers
+ocr llm providers [--json]
 ```
 
 Lists every built-in LLM provider in a three-column table:
@@ -649,6 +740,10 @@ Built-in providers:
 
 Followed by a hint to configure one interactively with `ocr config
 provider` or non-interactively with `ocr config set provider <name>`.
+
+| Flag     | Default | Description                                                                     |
+| -------- | ------- | ------------------------------------------------------------------------------- |
+| `--json` | `false` | Emit provider metadata and model catalogs as a JSON array instead of the table. |
 
 ## `ocr viewer`
 
@@ -686,7 +781,6 @@ ocr -V
 Prints the version stamped at build time, the short Git commit (when
 present), the platform (`<GOOS>/<GOARCH>`), the build date (when present),
 and the GitHub URL (`https://github.com/alibaba/open-code-review`).
-
 
 ## ocr completion
 
@@ -759,7 +853,6 @@ ocr completion powershell > ocr.ps1
 ```
 
 Add a line to your PowerShell profile that dot-sources `ocr.ps1`.
-
 
 ## Tips & gotchas
 

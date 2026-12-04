@@ -1,8 +1,9 @@
 # Coding agent plugins
 
 Open Code Review ships platform-specific integrations for Claude Code, Codex,
-Cursor, Kimi Code, and QCA Forward. Choose your platform below instead of
-adapting installation instructions written for a different agent.
+Cursor, Google Antigravity, Kimi Code, OpenCode, and QCA Forward. Choose your
+platform below instead of adapting installation instructions written for a
+different agent.
 
 All integrations require Git 2.41 or later. Install the `ocr` CLI first:
 
@@ -33,6 +34,24 @@ This installs the `/open-code-review:review` and
 [Claude Code guide](https://open-codereview.ai/docs/claude-code) for manual
 installation, usage, and behavior.
 
+## Copilot CLI
+
+Install the plugin, which adds the two Agent Skills `open-code-review` and
+`open-code-review-delegate`. Mention `/open-code-review` or just describe the
+task; Copilot picks the skill.
+
+```bash
+copilot plugin install alibaba/open-code-review:plugins/open-code-review
+```
+
+Copilot CLI's installer warns that direct installs (repo/path/URL) are
+deprecated in favor of `plugin@marketplace`; once this repository's marketplace
+index points at the plugin root, `copilot plugin install <name>@open-code-review`
+becomes the recommended form.
+Remove it with `copilot plugin uninstall open-code-review`. See the
+[Copilot CLI guide](https://open-codereview.ai/docs/copilot-cli) for usage and
+manual installation.
+
 ## Codex
 
 Add this repository as a Codex marketplace, then start Codex:
@@ -52,6 +71,16 @@ example:
 @Open Code Review review and fix high-confidence issues
 ```
 
+The default review skill runs `ocr review`, which calls the LLM configured for
+`ocr`, not the Codex session. To review with your existing Codex quota and no
+OCR LLM setup, use the delegate skill. It runs `ocr delegate preview` and
+`ocr delegate rule` for file selection and rules, and Codex itself performs the
+review:
+
+```text
+@Open Code Review delegate review my current changes
+```
+
 ## Cursor
 
 This repository includes a Cursor plugin manifest at
@@ -69,6 +98,34 @@ portable OCR review skills from the bundled `skills/` directory.
 
 See the [Cursor plugin documentation](https://cursor.com/docs/plugins) for
 plugin loading and management details.
+
+## Google Antigravity
+
+[简体中文安装说明](../../pages/src/content/docs/zh/integrations/agent-skill.md#google-antigravity)
+
+Install the plugin from the repository with the Antigravity CLI:
+
+```bash
+agy plugin install https://github.com/alibaba/open-code-review
+```
+
+To install from a local checkout, run the script below from the OCR repository
+root using Bash (Git Bash on Windows). It extracts the manifest, skills, logo
+and license from `HEAD` into a temporary directory and installs the plugin from there.
+
+```bash
+bash .antigravity-plugin/install-local.sh
+```
+
+Run `agy plugin list --json` to check that both skills are installed. Start `agy`
+in the project you want to review. If the commands are missing in an existing
+CLI session, run `/skills reload`.
+
+- `/open-code-review` runs the review with the model configured in OCR.
+- `/open-code-review-delegate` uses the Antigravity session's model to review
+  changes and report findings. In
+  [delegation mode](https://open-codereview.ai/docs/delegate), the local `ocr`
+  CLI selects files and supplies the review rules.
 
 ## Kimi Code
 
@@ -94,6 +151,18 @@ installation with `/plugins list`, `/plugins info open-code-review`,
 See the
 [Kimi Code plugin documentation](https://www.kimi.com/code/docs/en/kimi-code-cli/customization/plugins.html)
 for details.
+
+## OpenCode
+
+OpenCode supports both direct review and delegated review using the host model's
+subscription quota via the dual-form plugin (OpenCode 1.x and 2.x).
+
+It provides native tools (`ocr_review`, `ocr_health`, `ocr_delegate_preview`,
+`ocr_delegate_rule`) and slash commands (`/ocr-review`, `/ocr-health`,
+`/ocr-delegate-review`, `/ocr-delegate`).
+
+See the [OpenCode integration guide](opencode/README.md) for installation,
+configuration, and usage details.
 
 ## QCA Forward
 

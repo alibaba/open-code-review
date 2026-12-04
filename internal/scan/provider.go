@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -97,18 +98,20 @@ func NewProvider(repoDir string, paths []string, runner *gitcmd.Runner, maxFileS
 // Enumerate returns one ScanItem per reviewable file. Binaries are emitted
 // with empty Content + IsBinary=true so previews can show them as excluded.
 func (p *Provider) Enumerate(ctx context.Context) ([]model.ScanItem, error) {
-	files, err := p.listFiles(ctx)
+	files, ignored, err := p.listFiles(ctx)
 	if err != nil {
 		return nil, err
 	}
 
 	if len(p.paths) > 0 {
-		files = filterByPaths(files, p.paths)
+		files, err = p.filterByPaths(files)
+		if err != nil {
+			return nil, err
+		}
 	}
 
-	gitignorePatterns := diff.LoadGitignorePatterns(p.repoDir)
-
 	var out []model.ScanItem
+	var sniffBuffer [binarySniffWindow]byte
 	for _, rel := range files {
 		// Per-iteration cancellation check: a large repo with thousands of
 		// files may take seconds to walk, and downstream Lstat / ReadFile
@@ -119,7 +122,7 @@ func (p *Provider) Enumerate(ctx context.Context) ([]model.ScanItem, error) {
 		if rel == "" {
 			continue
 		}
-		if diff.IsPathExcluded(p.repoDir, rel, gitignorePatterns) {
+		if diff.ProviderDirPrefix(rel) != "" || ignored[rel] {
 			continue
 		}
 		full := filepath.Join(p.repoDir, rel)
@@ -136,7 +139,7 @@ func (p *Provider) Enumerate(ctx context.Context) ([]model.ScanItem, error) {
 				rel, info.Size(), p.maxFileSizeBytes)
 			continue
 		}
-		binary, err := isBinaryFile(full)
+		binary, err := isBinaryFile(full, sniffBuffer[:])
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "[ocr] WARNING: cannot sniff %s: %v\n", rel, err)
 			continue
@@ -170,11 +173,12 @@ func (p *Provider) Enumerate(ctx context.Context) ([]model.ScanItem, error) {
 // negation rules). In a non-git directory it falls back to filepath.WalkDir
 // with the simpler in-process gitignore handling (root .gitignore + the
 // internal ExcludedDirs blocklist).
-func (p *Provider) listFiles(ctx context.Context) ([]string, error) {
+func (p *Provider) listFiles(ctx context.Context) ([]string, map[string]bool, error) {
 	if p.isGitRepo(ctx) {
 		return p.listFilesViaGit(ctx)
 	}
-	return p.listFilesViaWalk(ctx)
+	files, err := p.listFilesViaWalk(ctx)
+	return files, nil, err
 }
 
 // isGitRepo reports whether p.repoDir is inside a git working tree.
@@ -183,29 +187,34 @@ func (p *Provider) isGitRepo(ctx context.Context) bool {
 	return cmd.Run() == nil
 }
 
-func (p *Provider) listFilesViaGit(ctx context.Context) ([]string, error) {
+func (p *Provider) listFilesViaGit(ctx context.Context) ([]string, map[string]bool, error) {
 	tracked, err := p.gitLs(ctx, "-z")
 	if err != nil {
-		return nil, fmt.Errorf("git ls-files (tracked): %w", err)
+		return nil, nil, fmt.Errorf("git ls-files (tracked): %w", err)
 	}
 	untracked, err := p.gitLs(ctx, "-z", "--others", "--exclude-standard")
 	if err != nil {
-		return nil, fmt.Errorf("git ls-files (untracked): %w", err)
+		return nil, nil, fmt.Errorf("git ls-files (untracked): %w", err)
 	}
 
-	seen := make(map[string]struct{}, len(tracked)+len(untracked))
+	ignoredPaths, err := p.gitLs(ctx, "-z", "--cached", "--ignored", "--exclude-standard")
+	if err != nil {
+		return nil, nil, fmt.Errorf("git ls-files (ignored tracked): %w", err)
+	}
+	ignored := make(map[string]bool, len(ignoredPaths))
+	for _, name := range ignoredPaths {
+		ignored[name] = true
+	}
+	seen := make(map[string]bool, len(tracked)+len(untracked))
 	all := make([]string, 0, len(tracked)+len(untracked))
 	for _, f := range append(tracked, untracked...) {
-		if f == "" {
+		if seen[f] {
 			continue
 		}
-		if _, ok := seen[f]; ok {
-			continue
-		}
-		seen[f] = struct{}{}
+		seen[f] = true
 		all = append(all, f)
 	}
-	return all, nil
+	return all, ignored, nil
 }
 
 // listFilesViaWalk recursively walks p.repoDir collecting regular files.
@@ -240,7 +249,7 @@ func (p *Provider) listFilesViaWalk(ctx context.Context) ([]string, error) {
 
 		if d.IsDir() {
 			// Skip the whole subtree if the dir itself is excluded.
-			if diff.IsPathExcluded(p.repoDir, rel, gitignorePatterns) {
+			if diff.IsDirectoryExcluded(rel, gitignorePatterns) {
 				return filepath.SkipDir
 			}
 			return nil
@@ -293,19 +302,137 @@ func (p *Provider) gitLs(ctx context.Context, args ...string) ([]string, error) 
 	return files, nil
 }
 
-// filterByPaths keeps only entries whose path equals a user-supplied path
-// (for exact files) or lies under it (for directories).
-func filterByPaths(all []string, paths []string) []string {
-	var out []string
-	for _, f := range all {
-		for _, want := range paths {
-			if f == want || strings.HasPrefix(f, want+"/") {
-				out = append(out, f)
-				break
+// filterByPaths keeps only entries named by a --path selector: the file
+// itself, or everything under it for a directory.
+//
+// The selector's own spelling is tried first, so on a case-sensitive
+// filesystem `--path src` names `src/` alone even when a sibling `SRC/`
+// exists. A selector that names nothing in its own spelling is then resolved
+// against the working tree, which decides what the spelling names: symlinks
+// are followed and, on a case-insensitive filesystem, the answer carries the
+// on-disk case, so `--path SRC` names the tracked `src/` on Windows and
+// macOS. Only the resolved path is matched, and it is matched exactly, so a
+// selector can never widen to a case-variant sibling that the filesystem did
+// not name -- an empty `src/docs/` selects nothing even while `src/DOCS/`
+// holds tracked files.
+//
+// A selector that resolves but matches no enumerated entry (an ignored path,
+// say) stays a clean, empty selection. One the working tree does not resolve
+// is an error -- `--path` names a path, not a search pattern, so a mistyped or
+// wrongly-cased selector must not pass for a clean scan of zero files.
+func (p *Provider) filterByPaths(all []string) ([]string, error) {
+	keep := make([]bool, len(all))
+	for _, want := range p.paths {
+		exact := false
+		for i, f := range all {
+			if pathMatches(f, want) {
+				keep[i] = true
+				exact = true
+			}
+		}
+		if exact {
+			continue
+		}
+		resolved, err := p.resolveSelector(want)
+		if err != nil {
+			if errors.Is(err, fs.ErrNotExist) {
+				return nil, fmt.Errorf("--path %q does not exist in the working tree", want)
+			}
+			return nil, fmt.Errorf("--path %q: %w", want, err)
+		}
+		for i, f := range all {
+			if pathMatches(f, resolved) {
+				keep[i] = true
 			}
 		}
 	}
-	return out
+	var out []string
+	for i, f := range all {
+		if keep[i] {
+			out = append(out, f)
+		}
+	}
+	return out, nil
+}
+
+// resolveSelector returns the repo-relative path the working tree holds at
+// the selector's spelling, or an error wrapping fs.ErrNotExist when nothing
+// is there. The filesystem decides what resolves: symlinks are followed, and
+// a case-insensitive filesystem answers with the on-disk spelling, so `SRC`
+// names `src/` on Windows and macOS while a case-sensitive filesystem keeps
+// the two apart. The result feeds exact matching, never folding, so a
+// resolved selector cannot also drag in a case-variant sibling.
+func (p *Provider) resolveSelector(want string) (string, error) {
+	root, err := filepath.EvalSymlinks(p.repoDir)
+	if err != nil {
+		return "", err
+	}
+	real, err := filepath.EvalSymlinks(filepath.Join(root, filepath.FromSlash(want)))
+	if err != nil {
+		return "", err
+	}
+	rel, err := filepath.Rel(root, real)
+	if err != nil {
+		return "", err
+	}
+	rel = filepath.ToSlash(rel)
+	// A selector can leave the repository through `..` or an absolute path;
+	// nothing tracked can match, and the clean skip stays.
+	if rel == "." || rel == ".." || strings.HasPrefix(rel, "../") {
+		return rel, nil
+	}
+	// EvalSymlinks normalises case on Windows but not on macOS, where the
+	// on-disk spelling of every component still has to come from the
+	// directory listing.
+	resolved := ""
+	for part := range strings.SplitSeq(rel, "/") {
+		name, err := onDiskName(filepath.Join(root, filepath.FromSlash(resolved)), part)
+		if err != nil {
+			return "", err
+		}
+		if resolved == "" {
+			resolved = name
+			continue
+		}
+		resolved += "/" + name
+	}
+	return resolved, nil
+}
+
+// onDiskName returns the name of the directory entry under dir that the
+// filesystem resolves as name, preferring an entry spelled exactly. The
+// listing is consulted because on macOS EvalSymlinks keeps the caller's case
+// even where the filesystem matched a differently-cased entry.
+func onDiskName(dir, name string) (string, error) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return "", err
+	}
+	for _, e := range entries {
+		if e.Name() == name {
+			return name, nil
+		}
+	}
+	info, err := os.Lstat(filepath.Join(dir, name))
+	if err != nil {
+		return "", err
+	}
+	for _, e := range entries {
+		ei, err := e.Info()
+		if err != nil {
+			continue
+		}
+		if os.SameFile(ei, info) {
+			return e.Name(), nil
+		}
+	}
+	return "", fmt.Errorf("%s: no directory entry resolves %q", dir, name)
+}
+
+// pathMatches reports whether f is want itself or lies under it as a
+// directory, so `src` also matches `src/loader.go` but never `srcx.go`.
+func pathMatches(f, want string) bool {
+	return f == want || strings.HasPrefix(f, want+"/")
 }
 
 // countLines returns the number of lines in content. A file without a
@@ -322,14 +449,14 @@ func countLines(content []byte) int {
 }
 
 // isBinaryFile reads up to binarySniffWindow bytes from path and reports
-// whether they contain a NUL byte (git's "binary" heuristic).
-func isBinaryFile(path string) (bool, error) {
+// whether they contain a NUL byte (git's "binary" heuristic). The caller
+// provides a binarySniffWindow-byte buffer that can be reused between files.
+func isBinaryFile(path string, buf []byte) (bool, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return false, err
 	}
 	defer f.Close()
-	buf := make([]byte, binarySniffWindow)
 	n, err := io.ReadFull(f, buf)
 	if err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
 		return false, err

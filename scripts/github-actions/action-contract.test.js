@@ -127,7 +127,21 @@ function parseSteps(text) {
       }
     }
 
-    steps.push({ name: current.name, run, env, index: current.index });
+    let script;
+    const scriptMarker = rawLines.findIndex((line) => /^        script:\s*\|\s*$/.test(line));
+    if (scriptMarker >= 0) {
+      const body = [];
+      for (let index = scriptMarker + 1; index < rawLines.length; index += 1) {
+        const line = rawLines[index];
+        if (line.trim() === "") body.push("");
+        else if (/^          /.test(line)) body.push(line.slice(10));
+        else break;
+      }
+      script = body.join("\n");
+    }
+
+    const condition = rawLines.find((line) => line.startsWith("      if: "));
+    steps.push({ name: current.name, run, script, env, index: current.index, condition: condition?.trim() });
     current = undefined;
   }
 
@@ -215,14 +229,12 @@ function makeFixture() {
   const callsPath = path.join(dir, "calls.jsonl");
   const npmCallsPath = path.join(dir, "npm-calls.jsonl");
   const configPath = path.join(dir, "config.jsonl");
-  const resultPath = path.join(dir, "ocr-result.json");
-  const stderrPath = path.join(dir, "ocr-stderr.log");
 
   const ocrScript = `#!/usr/bin/env node
 const fs = require("fs");
 const args = process.argv.slice(2);
 const env = {};
-for (const name of ["OCR_LLM_TIMEOUT", "OCR_LLM_EXTRA_HEADERS", "REVIEW_TASK_TIMEOUT", "OCR_TIMEOUT"]) {
+for (const name of ["OCR_LLM_TIMEOUT", "OCR_LLM_EXTRA_HEADERS", "REVIEW_TASK_TIMEOUT", "OCR_TIMEOUT", "OCR_NO_UPDATE"]) {
   if (process.env[name] !== undefined) env[name] = process.env[name];
 }
 const record = { args, env };
@@ -241,7 +253,8 @@ if (args[0] === "config" && args[1] === "set") {
   if (output && !output.endsWith("\\n")) process.stdout.write("\\n");
   process.exit(Number(process.env.OCR_FAKE_VERSION_STATUS || 0));
 } else if (args[0] === "review") {
-  process.stdout.write(JSON.stringify({ comments: [], warnings: [] }));
+  process.stdout.write(JSON.stringify({ status: process.env.OCR_FAKE_REVIEW_STATUS || "success", comments: [], warnings: [] }));
+  process.exitCode = Number(process.env.OCR_FAKE_REVIEW_EXIT || 0);
 } else {
   process.stdout.write("ocr " + args.join(" ") + "\\n");
 }
@@ -257,7 +270,7 @@ process.stdout.write("npm " + args.join(" ") + "\\n");
     fs.writeFileSync(file, body, { mode: 0o755 });
   }
 
-  return { dir, bin, callsPath, npmCallsPath, configPath, resultPath, stderrPath };
+  return { dir, bin, callsPath, npmCallsPath, configPath };
 }
 
 function removeFixture(fixture) {
@@ -272,6 +285,7 @@ function runShell(script, env, fixture) {
       OCR_CALLS: fixture.callsPath,
       OCR_NPM_CALLS: fixture.npmCallsPath,
       OCR_CONFIG: fixture.configPath,
+      RUNNER_TEMP: fixture.dir,
       GITHUB_OUTPUT: path.join(fixture.dir, "github-output"),
       GITHUB_ENV: path.join(fixture.dir, "github-env"),
     }, env),
@@ -280,13 +294,8 @@ function runShell(script, env, fixture) {
   return result;
 }
 
-function runStep(step, values, fixture, extraEnv = {}, options = {}) {
-  let script = renderedRun(step, values);
-  if (options.replaceResultPaths) {
-    script = script
-      .replaceAll("/tmp/ocr-result.json", fixture.resultPath)
-      .replaceAll("/tmp/ocr-stderr.log", fixture.stderrPath);
-  }
+function runStep(step, values, fixture, extraEnv = {}) {
+  const script = renderedRun(step, values);
   return runShell(script, Object.assign({}, renderedEnv(step, values), extraEnv), fixture);
 }
 
@@ -657,8 +666,7 @@ function testReviewTimeoutForwardedSeparatelyFromLlmTimeout() {
       run,
       values,
       fixture,
-      { MERGE_BASE: "base-sha", HEAD_SHA: "head-sha", REVIEW_TASK_TIMEOUT: values.review_task_timeout },
-      { replaceResultPaths: true }
+      { MERGE_BASE: "base-sha", HEAD_SHA: "head-sha", REVIEW_TASK_TIMEOUT: values.review_task_timeout }
     );
     assert.strictEqual(result.status, 0, `Run OpenCodeReview shell block failed; ${resultDescription(result)}`);
     const reviewCall = readJsonLines(fixture.callsPath).find((call) => call.args[0] === "review");
@@ -699,8 +707,7 @@ function testDefaultLlmTimeoutExportedSeparatelyFromReviewTimeout() {
       run,
       values,
       fixture,
-      { MERGE_BASE: "base-sha", HEAD_SHA: "head-sha", REVIEW_TASK_TIMEOUT: values.review_task_timeout },
-      { replaceResultPaths: true }
+      { MERGE_BASE: "base-sha", HEAD_SHA: "head-sha", REVIEW_TASK_TIMEOUT: values.review_task_timeout }
     );
     assert.strictEqual(result.status, 0, `Run OpenCodeReview shell block failed; ${resultDescription(result)}`);
     const reviewCall = readJsonLines(fixture.callsPath).find((call) => call.args[0] === "review");
@@ -732,8 +739,7 @@ function testEmptyLlmTimeoutNormalizesBeforeReviewInvocation() {
       run,
       values,
       fixture,
-      { MERGE_BASE: "base-sha", HEAD_SHA: "head-sha", REVIEW_TASK_TIMEOUT: values.review_task_timeout },
-      { replaceResultPaths: true }
+      { MERGE_BASE: "base-sha", HEAD_SHA: "head-sha", REVIEW_TASK_TIMEOUT: values.review_task_timeout }
     );
     assert.strictEqual(result.status, 0, `Run OpenCodeReview shell block failed; ${resultDescription(result)}`);
     const reviewCall = readJsonLines(fixture.callsPath).find((call) => call.args[0] === "review");
@@ -777,8 +783,7 @@ function testReviewTimeoutLeadingZeroIsNormalizedAcrossSteps() {
       run,
       values,
       fixture,
-      { MERGE_BASE: "base-sha", HEAD_SHA: "head-sha", REVIEW_TASK_TIMEOUT: exported.REVIEW_TASK_TIMEOUT },
-      { replaceResultPaths: true }
+      { MERGE_BASE: "base-sha", HEAD_SHA: "head-sha", REVIEW_TASK_TIMEOUT: exported.REVIEW_TASK_TIMEOUT }
     );
     assert.strictEqual(result.status, 0, `Run OpenCodeReview shell block failed; ${resultDescription(result)}`);
     const reviewCall = readJsonLines(fixture.callsPath).find((call) => call.args[0] === "review");
@@ -854,8 +859,7 @@ function testEffortAndBudgetNormalizeAndForwardAcrossSteps() {
         REVIEW_TASK_TIMEOUT: exported.REVIEW_TASK_TIMEOUT,
         EFFORT: exported.EFFORT,
         MAX_TOKENS_BUDGET: exported.MAX_TOKENS_BUDGET,
-      },
-      { replaceResultPaths: true }
+      }
     );
     assert.strictEqual(result.status, 0, `Run OpenCodeReview shell block failed; ${resultDescription(result)}`);
     const reviewCall = readJsonLines(fixture.callsPath).find((call) => call.args[0] === "review");
@@ -906,8 +910,7 @@ function testEmptyEffortAndBudgetOmitTheFlags() {
         REVIEW_TASK_TIMEOUT: "15",
         EFFORT: "",
         MAX_TOKENS_BUDGET: "",
-      },
-      { replaceResultPaths: true }
+      }
     );
     assert.strictEqual(result.status, 0, `Run OpenCodeReview shell block failed; ${resultDescription(result)}`);
     const reviewCall = readJsonLines(fixture.callsPath).find((call) => call.args[0] === "review");
@@ -1059,7 +1062,7 @@ function testRunKeepsAgentAudienceAndLogFileByDefault() {
   assert.ok(run, "action.yml must retain the Run OpenCodeReview step");
   assert.match(
     run.run,
-    /STREAM_PROGRESS:-false\}" = "true" \]; then\s+OCR_STDERR_FIFO="\$\(mktemp -u\)"\s+mkfifo "\$OCR_STDERR_FIFO" \|\| exit 1\s+tee \/tmp\/ocr-stderr\.log < "\$OCR_STDERR_FIFO" >&2 &\s+TEE_PID=\$!\s+ocr review "\$\{ARGS\[@\]\}" > \/tmp\/ocr-result\.json 2> "\$OCR_STDERR_FIFO"\s+OCR_EXIT_CODE=\$\?\s+wait "\$TEE_PID"\s+rm -f "\$OCR_STDERR_FIFO"\s+else\s+ocr review "\$\{ARGS\[@\]\}" > \/tmp\/ocr-result\.json 2>\/tmp\/ocr-stderr\.log/,
+    /STREAM_PROGRESS:-false\}" = "true" \]; then\s+OCR_STDERR_FIFO="\$report_dir\/stderr\.fifo"\s+mkfifo "\$OCR_STDERR_FIFO" \|\| exit 1\s+tee "\$report_dir\/ocr-stderr\.log" < "\$OCR_STDERR_FIFO" >&2 &\s+TEE_PID=\$!\s+ocr review "\$\{ARGS\[@\]\}" > "\$report_dir\/ocr-result\.json" 2> "\$OCR_STDERR_FIFO"\s+OCR_EXIT_CODE=\$\?\s+wait "\$TEE_PID"\s+rm -f "\$OCR_STDERR_FIFO"\s+else\s+ocr review "\$\{ARGS\[@\]\}" > "\$report_dir\/ocr-result\.json" 2>"\$report_dir\/ocr-stderr\.log"/,
     "the live-tee path must be gated on stream_progress, flush the FIFO-fed tee via wait, and the default path must redirect stderr to the log file"
   );
   const fixture = makeFixture();
@@ -1074,8 +1077,7 @@ function testRunKeepsAgentAudienceAndLogFileByDefault() {
       run,
       values,
       fixture,
-      { MERGE_BASE: "base-sha", HEAD_SHA: "head-sha", REVIEW_TASK_TIMEOUT: "15" },
-      { replaceResultPaths: true }
+      { MERGE_BASE: "base-sha", HEAD_SHA: "head-sha", REVIEW_TASK_TIMEOUT: "15" }
     );
     assert.strictEqual(result.status, 0, `Run OpenCodeReview shell block failed; ${resultDescription(result)}`);
     const reviewCall = readJsonLines(fixture.callsPath).find((call) => call.args[0] === "review");
@@ -1083,7 +1085,7 @@ function testRunKeepsAgentAudienceAndLogFileByDefault() {
     const audienceIndex = reviewCall.args.indexOf("--audience");
     assert.ok(audienceIndex >= 0, "the default path must keep --audience agent");
     assert.strictEqual(reviewCall.args[audienceIndex + 1], "agent");
-    assert.ok(fs.existsSync(fixture.stderrPath), "the default path must still capture stderr to the log file");
+    assert.ok(fs.existsSync(path.join(readEnvAssignments(path.join(fixture.dir, "github-output")).report_dir, "ocr-stderr.log")), "the default path must still capture stderr to the log file");
   } finally {
     removeFixture(fixture);
   }
@@ -1104,14 +1106,13 @@ function testRunStreamsProgressWhenOptedIn() {
       run,
       values,
       fixture,
-      { MERGE_BASE: "base-sha", HEAD_SHA: "head-sha", REVIEW_TASK_TIMEOUT: "15", STREAM_PROGRESS: "true" },
-      { replaceResultPaths: true }
+      { MERGE_BASE: "base-sha", HEAD_SHA: "head-sha", REVIEW_TASK_TIMEOUT: "15", STREAM_PROGRESS: "true" }
     );
     assert.strictEqual(result.status, 0, `Run OpenCodeReview shell block failed; ${resultDescription(result)}`);
     const reviewCall = readJsonLines(fixture.callsPath).find((call) => call.args[0] === "review");
     assert.ok(reviewCall, "Run OpenCodeReview must invoke `ocr review`");
     assert.ok(!reviewCall.args.includes("--audience"), "stream_progress=true must drop --audience agent");
-    assert.ok(fs.existsSync(fixture.stderrPath), "the streaming path must still capture stderr to the log file");
+    assert.ok(fs.existsSync(path.join(readEnvAssignments(path.join(fixture.dir, "github-output")).report_dir, "ocr-stderr.log")), "the streaming path must still capture stderr to the log file");
   } finally {
     removeFixture(fixture);
   }
@@ -1625,8 +1626,7 @@ function testRunRetainsExtraHeadersEnvironmentOverride() {
       run,
       values,
       fixture,
-      { MERGE_BASE: "base-sha", HEAD_SHA: "head-sha", REVIEW_TASK_TIMEOUT: values.review_task_timeout },
-      { replaceResultPaths: true }
+      { MERGE_BASE: "base-sha", HEAD_SHA: "head-sha", REVIEW_TASK_TIMEOUT: values.review_task_timeout }
     );
     assert.strictEqual(result.status, 0, `Run OpenCodeReview shell block failed; ${resultDescription(result)}`);
     const reviewCall = readJsonLines(fixture.callsPath).find((call) => call.args[0] === "review");
@@ -1652,8 +1652,7 @@ function testRunFailsClosedWhenValidatedTaskTimeoutIsMissing() {
       run,
       values,
       fixture,
-      { MERGE_BASE: "base-sha", HEAD_SHA: "head-sha", REVIEW_TASK_TIMEOUT: "" },
-      { replaceResultPaths: true }
+      { MERGE_BASE: "base-sha", HEAD_SHA: "head-sha", REVIEW_TASK_TIMEOUT: "" }
     );
     assert.notStrictEqual(result.status, 0, "Run OpenCodeReview must fail when validated timeout state is missing");
     assert.match(
@@ -1907,6 +1906,103 @@ function testRequiredStepTopologyAndEnvironmentContracts() {
   }
 }
 
+// Returns the composite steps whose shell block invokes the `ocr` CLI.
+// Full-line shell comments are dropped first: they mention `ocr` in prose
+// (the Validate inputs step documents an `ocr review` flag), and a comment
+// is not an invocation. `ocr` must also sit in a command position — start of
+// line or after a shell separator — so quoted strings such as the
+// "ocr review exited with code ..." echo never count. The sweep stays
+// fail-closed: a future step that invokes `ocr` without disabling the
+// self-updater breaks this contract without any step-name list to maintain.
+function ocrInvokingSteps() {
+  return STEPS.filter((step) => {
+    if (typeof step.run !== "string") return false;
+    const code = step.run
+      .split(/\r?\n/)
+      .filter((line) => !/^\s*#/.test(line))
+      .join("\n");
+    return /(?:^|[\s;&|(`])ocr\s+\S/.test(code);
+  });
+}
+
+function testActionOcrInvocationsDisableSelfUpdate() {
+  const invokers = ocrInvokingSteps();
+  const names = invokers.map((step) => step.name);
+  for (const expected of ["Install OpenCodeReview", "Configure OCR", "Run OpenCodeReview"]) {
+    assert.ok(
+      names.includes(expected),
+      `${expected} must be detected as an ocr-invoking step; detection must keep up with action.yml`
+    );
+  }
+  const values = inputValues({
+    llm_url: "https://llm.example.invalid/v1",
+    llm_auth_token: "unused-token",
+    llm_model: "contract-model",
+    llm_use_anthropic: "false",
+  });
+  for (const step of invokers) {
+    assert.strictEqual(
+      renderedEnv(step, values).OCR_NO_UPDATE,
+      "1",
+      `step ${step.name} invokes ocr and must disable CLI self-update (env OCR_NO_UPDATE: "1")`
+    );
+  }
+
+  // The same contract observed through the executed shell blocks: the first
+  // `ocr version` in the Install step is what spawns the detached updater,
+  // so every recorded invocation — version, config, review — must observe
+  // OCR_NO_UPDATE=1, not just the later steps.
+  const fixture = makeFixture();
+  try {
+    const install = runStep(
+      installStep(),
+      inputValues({ ocr_version: "1.9.10" }),
+      fixture,
+      { OCR_FAKE_VERSION_OUTPUT: "open-code-review 1.9.10 linux/amd64" }
+    );
+    assert.strictEqual(
+      install.status,
+      0,
+      `Install OpenCodeReview shell block failed; ${resultDescription(install)}`
+    );
+    const configure = runStep(stepNamed("Configure OCR"), values, fixture, {
+      OCR_LLM_TOKEN: values.llm_auth_token,
+    });
+    assert.strictEqual(
+      configure.status,
+      0,
+      `Configure OCR shell block failed; ${resultDescription(configure)}`
+    );
+    const run = runStep(
+      stepNamed("Run OpenCodeReview"),
+      values,
+      fixture,
+      { MERGE_BASE: "base-sha", HEAD_SHA: "head-sha", REVIEW_TASK_TIMEOUT: "15" }
+    );
+    assert.strictEqual(
+      run.status,
+      0,
+      `Run OpenCodeReview shell block failed; ${resultDescription(run)}`
+    );
+    const calls = readJsonLines(fixture.callsPath);
+    for (const subcommand of ["version", "config", "review"]) {
+      assert.ok(
+        calls.some((call) => call.args[0] === subcommand),
+        `the executed steps must exercise \`ocr ${subcommand}\``
+      );
+    }
+    for (const call of calls) {
+      assert.strictEqual(
+        call.env.OCR_NO_UPDATE,
+        "1",
+        `every action-owned ocr invocation must observe OCR_NO_UPDATE=1; \`ocr ${call.args.join(" ")}\` saw ${JSON.stringify(call.env.OCR_NO_UPDATE)}`
+      );
+    }
+  } finally {
+    removeFixture(fixture);
+  }
+}
+
 function testContractsRunInDedicatedWorkflow() {
   assert.match(
     CONTRACT_WORKFLOW_TEXT,
@@ -1957,6 +2053,57 @@ function testExampleReadmeDocumentsTimeoutAndVersionContracts() {
   );
 }
 
+function testPublishBeforePropagatingReviewExit() {
+  const review = stepNamed("Run OpenCodeReview");
+  const post = stepNamed("Post review comments");
+  const fail = stepNamed("Fail job on OCR error");
+  assert.ok(review.index < post.index && post.index < fail.index);
+  assert.strictEqual(post.condition, "if: ${{ !cancelled() && steps.review.outputs.exit_code != '' }}");
+  assert.strictEqual(fail.condition,
+    "if: ${{ !cancelled() && steps.review.outputs.exit_code != '' && steps.review.outputs.exit_code != '0' }}");
+  assert.strictEqual(post.env.OCR_REPORT_DIR, "${{ steps.review.outputs.report_dir }}");
+  assert.match(post.script, /resultPath: path.join\(process.env.OCR_REPORT_DIR, 'ocr-result.json'\)/);
+
+  const fixture = makeFixture();
+  try {
+    const values = inputValues();
+    for (const code of ["0", "17"]) {
+      const run = runStep(review, values, fixture, {
+        REVIEW_TASK_TIMEOUT: "10", OCR_FAKE_REVIEW_EXIT: code, OCR_FAKE_REVIEW_STATUS: "partial",
+      });
+      assert.strictEqual(run.status, 0, resultDescription(run));
+      const outputs = readEnvAssignments(path.join(fixture.dir, "github-output"));
+      assert.strictEqual(outputs.exit_code, code);
+      const report = JSON.parse(fs.readFileSync(path.join(outputs.report_dir, "ocr-result.json"), "utf8"));
+      assert.strictEqual(report.status, "partial");
+      if (code !== "0") {
+        const env = renderedEnv(fail, values, { review: outputs });
+        assert.strictEqual(runShell(renderedRun(fail, values), env, fixture).status, Number(code));
+      }
+    }
+  } finally {
+    removeFixture(fixture);
+  }
+}
+
+function testPostReviewCommentsWiresAppSlug() {
+  const post = stepNamed("Post review comments");
+  assert.ok(post, "action.yml must retain the Post review comments step");
+  assert.strictEqual(
+    post.env.OCR_CHECKPOINT_APP_SLUG,
+    "${{ inputs.github_token == github.token && 'github-actions' || '' }}",
+    "the posting step must expose OCR_CHECKPOINT_APP_SLUG"
+  );
+  assert.ok(post.script, "the posting step must define a github-script body");
+  const call = post.script.match(/runPostReviewComments\(\{[\s\S]*?\n\}\);/);
+  assert.ok(call, "the posting script must call runPostReviewComments");
+  assert.match(
+    call[0],
+    /^\s*appSlug:\s*process\.env\.OCR_CHECKPOINT_APP_SLUG\s*\|\|\s*(['"])\1\s*,?\s*$/m,
+    "the posting call must forward the app slug"
+  );
+}
+
 const TESTS = [
   ["review_task_timeout names and describes the CLI task deadline", testReviewTaskTimeoutInputNameAndScope],
   ["llm_timeout defaults to the CLI's 5-minute timeout", testLlmTimeoutInputDefault],
@@ -1998,6 +2145,7 @@ const TESTS = [
   ["Install OpenCodeReview rejects stream_progress below v1.9.8", testInstallRejectsStreamProgressBelowV198],
   ["contract harness fails closed on unsupported YAML shapes", testContractHarnessFailsClosedOnUnsupportedYamlShapes],
   ["required action steps and env contracts are present", testRequiredStepTopologyAndEnvironmentContracts],
+  ["every action-owned ocr invocation disables CLI self-update", testActionOcrInvocationsDisableSelfUpdate],
   ["GitHub Actions contracts run in a dedicated workflow", testContractsRunInDedicatedWorkflow],
   ["GitHub Actions README documents timeout and version contracts", testExampleReadmeDocumentsTimeoutAndVersionContracts],
   ["pr_number is an optional, documented input", testPrNumberInputIsOptionalAndDocumented],
@@ -2007,6 +2155,8 @@ const TESTS = [
   ["the resolved PR number reaches the fork-safe head fetch", testResolvedPrNumberReachesTheHeadFetch],
   ["both github-script steps read the resolved PR number", testPrNumberWiredIntoBothGithubScriptSteps],
   ["GitHub Actions README documents PR number resolution", testExampleReadmeDocumentsPrNumberResolution],
+  ["Publish the current report before propagating the review exit", testPublishBeforePropagatingReviewExit],
+  ["Post review comments wires the app slug", testPostReviewCommentsWiresAppSlug],
 ];
 
 function main() {

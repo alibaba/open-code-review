@@ -12,10 +12,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"unicode/utf8"
-
-	"github.com/bmatcuk/doublestar/v4"
 
 	"github.com/alibaba/open-code-review/internal/gitcmd"
 	"github.com/alibaba/open-code-review/internal/model"
@@ -37,7 +36,6 @@ var providerDirIgnoreDirs = []string{
 	".cachefile/",
 	"_packages/",
 	"rpm/",
-	"pkgs/",
 }
 
 // Mode defines how the diff is retrieved.
@@ -61,38 +59,43 @@ type Provider struct {
 	// Commit mode parameter
 	commit string // single commit hash/ref
 
-	mergeBase string // cached common ancestor for range mode
+	mergeBase     string // cached common ancestor for range mode
+	workspaceBase *InputResolution
 }
 
-// DiffSet separates the diffs a review may process from files excluded by the
-// provider's built-in directory rules. The latter remain unavailable to a
-// review, but callers such as Preview can account for them.
+// DiffSet separates the diffs a review may process from files the provider
+// resolved away before any review rule ran — its built-in directory rules and
+// the repository's .gitignore. The latter remain unavailable to a review, but
+// callers such as Preview can account for them.
 //
 // excludedAt[i] is Excluded[i]'s index in the changeset order of Included and
 // Excluded combined, so ForEachInOrder can walk the two slices as Git listed
-// them rather than every provider exclusion first.
+// them rather than every provider exclusion first. excludedReason[i] is why
+// Excluded[i] is there, which the two kinds of exclusion need to be told apart
+// in a report.
 type DiffSet struct {
-	Included   []model.Diff
-	Excluded   []model.Diff
-	excludedAt []int
+	Included       []model.Diff
+	Excluded       []model.Diff
+	excludedAt     []int
+	excludedReason []model.ExcludeReason
 }
 
 // ForEachInOrder visits Included and Excluded in the original changeset order.
-// providerExcluded is true for built-in directory exclusions. Files dropped by
-// .gitignore are not visited.
-func (s DiffSet) ForEachInOrder(visit func(d model.Diff, providerExcluded bool)) {
+// providerReason is ExcludeNone for a diff the review may process, and
+// otherwise says which provider-level rule removed it.
+func (s DiffSet) ForEachInOrder(visit func(d model.Diff, providerReason model.ExcludeReason)) {
 	next := 0
 	for i, d := range s.Excluded {
 		// excludedAt[i] is the mixed-stream index, so the number of included
 		// files that precede this exclusion is excludedAt[i]-i.
 		upTo := s.excludedAt[i] - i
 		for ; next < upTo; next++ {
-			visit(s.Included[next], false)
+			visit(s.Included[next], model.ExcludeNone)
 		}
-		visit(d, true)
+		visit(d, s.excludedReason[i])
 	}
 	for ; next < len(s.Included); next++ {
-		visit(s.Included[next], false)
+		visit(s.Included[next], model.ExcludeNone)
 	}
 }
 
@@ -128,14 +131,15 @@ func NewWorkspaceProvider(repoDir string, runner *gitcmd.Runner) *Provider {
 
 // InputResolution carries this run's frozen, immutable commit endpoints, per the
 // run-manifest input-mode matrix. An empty field means "not applicable or not
-// resolvable" — a root commit and a merge commit have no single comparison base,
-// an unborn workspace has no HEAD, and a workspace has no immutable head — and a
+// resolvable" — a root commit and an unborn workspace have an empty old tree,
+// and a workspace has no immutable head — and a
 // caller must never treat an empty value as a real endpoint or fabricate one.
 // ExactRange is populated only when both a unique base and a head resolve.
 type InputResolution struct {
 	ResolvedBase string
 	ResolvedHead string
 	ExactRange   string
+	BaseIsEmpty  bool
 }
 
 // ResolveInput freezes this run's commit endpoints by asking git, following the
@@ -176,9 +180,8 @@ func (p *Provider) ResolveInput(ctx context.Context) InputResolution {
 		}
 		return r
 	case ModeWorkspace:
-		// base = current HEAD if the repository has one; an unborn repository has
-		// no HEAD, so this stays empty rather than fabricating a base.
-		return InputResolution{ResolvedBase: p.resolveCommit(ctx, "HEAD")}
+		resolution, _ := p.ResolveWorkspaceComparison(ctx)
+		return resolution
 	default:
 		return InputResolution{}
 	}
@@ -242,12 +245,6 @@ func (p *Provider) GetDiffSet(ctx context.Context) (DiffSet, error) {
 		combined.WriteString(out)
 
 	case ModeWorkspace:
-		// The stderr returned here is the fallback's (`git diff --staged`), and
-		// that is the one worth surfacing. Reaching the fallback at all means
-		// `git diff HEAD` already failed, and in the case the fallback exists
-		// for — a repository with no commits — it failed with "bad revision
-		// 'HEAD'", which is expected rather than diagnostic. Only the second
-		// failure describes what actually blocked the review.
 		tracked, stderr, err := p.workspaceTrackedDiff(ctx)
 		if err != nil {
 			return DiffSet{}, gitFailure("workspace tracked diff", stderr, err)
@@ -276,7 +273,14 @@ func (p *Provider) GetDiffSet(ctx context.Context) (DiffSet, error) {
 	if err != nil {
 		return DiffSet{}, err
 	}
-	return p.partitionDiffs(diffs), nil
+	var patterns GitignorePatterns
+	if p.mode != ModeWorkspace && len(diffs) > 0 {
+		patterns, err = LoadGitignoreAtRef(ctx, p.repoDir, ref, p.runner)
+		if err != nil {
+			return DiffSet{}, err
+		}
+	}
+	return partitionDiffs(diffs, patterns), nil
 }
 
 // loadGitignorePatterns reads and parses .gitignore patterns from the repo root.
@@ -285,15 +289,7 @@ func (p *Provider) loadGitignorePatterns() []string {
 	if err != nil {
 		return nil
 	}
-	var patterns []string
-	for line := range strings.SplitSeq(string(data), "\n") {
-		line = strings.TrimSpace(line)
-		if line == "" || strings.HasPrefix(line, "#") {
-			continue
-		}
-		patterns = append(patterns, line)
-	}
-	return patterns
+	return parseGitignorePatterns(data)
 }
 
 // isPathExcluded returns true when the given relative file path should be skipped
@@ -306,30 +302,33 @@ func (p *Provider) loadGitignorePatterns() []string {
 // correct under last-match-wins. Treating negations as unmatchable made every
 // file in such a repository look excluded, so a review silently covered nothing.
 func (p *Provider) isPathExcluded(relPath string, gitignorePatterns []string) bool {
-	if isProviderDirExcluded(relPath) {
-		return true
+	return isProviderDirExcluded(relPath) || (GitignorePatterns{lines: gitignorePatterns}).Matches(relPath)
+}
+
+func (patterns GitignorePatterns) Matches(relPath string) bool {
+	return patterns.matches(relPath, false)
+}
+
+func (patterns GitignorePatterns) matches(relPath string, directory bool) bool {
+	if len(patterns.lines) == 0 {
+		return false
 	}
-
-	excluded := false
-	for _, pat := range gitignorePatterns {
-		body, negated := strings.CutPrefix(pat, "!")
-		if body == "" {
-			continue
+	for {
+		for _, pattern := range slices.Backward(patterns.lines) {
+			body, negated := strings.CutPrefix(pattern, "!")
+			if matchGitignoreEntry(relPath, body, directory, patterns.ignoreCase) {
+				if !negated {
+					return true
+				}
+				break
+			}
 		}
-
-		// Directory-only patterns (trailing "/") apply to directories, never to
-		// files. Git uses a negated one such as `!*/` to keep descending into
-		// subdirectories, not to re-admit the files inside them — honouring it
-		// here would readmit everything below the root.
-		if negated && strings.HasSuffix(body, "/") {
-			continue
+		lastSlash := strings.LastIndexByte(relPath, '/')
+		if lastSlash < 0 {
+			return false
 		}
-
-		if matchGitignoreBody(relPath, body) {
-			excluded = !negated
-		}
+		relPath, directory = relPath[:lastSlash], true
 	}
-	return excluded
 }
 
 // isProviderDirExcluded reports whether relPath matches the provider's
@@ -339,114 +338,37 @@ func isProviderDirExcluded(relPath string) bool {
 	return ProviderDirPrefix(relPath) != ""
 }
 
-// matchGitignorePattern checks if relPath matches a single .gitignore pattern.
+// partitionDiffs keeps provider exclusions available for reporting.
 //
-// Polarity is not this function's concern: a negated pattern reports false, so
-// callers testing one pattern in isolation still read it as "does this exclude
-// the path". Ordered resolution across a whole pattern list, where negations do
-// carry meaning, lives in isPathExcluded.
-func matchGitignorePattern(relPath, pat string) bool {
-	if strings.HasPrefix(pat, "!") {
-		return false
-	}
-	return matchGitignoreBody(relPath, pat)
-}
-
-// matchGitignoreBody reports whether relPath matches a single pattern body —
-// the pattern with any leading "!" already stripped.
-func matchGitignoreBody(relPath, body string) bool {
-	// Directory-only patterns (trailing /)
-	if pattern, ok := strings.CutSuffix(body, "/"); ok {
-		return matchGitignoreDirectory(relPath, pattern)
-	}
-
-	// A leading "/" anchors the pattern to the repository root rather than
-	// making it a path pattern; "/.golangci.yml" addresses the root file.
-	anchored := false
-	if trimmed, ok := strings.CutPrefix(body, "/"); ok {
-		body, anchored = trimmed, true
-	}
-
-	// "**" is not expressible with filepath.Match, so patterns containing it go
-	// through doublestar, which implements gitignore's globstar semantics.
-	if strings.Contains(body, "**") {
-		matched, err := doublestar.Match(body, relPath)
-		return err == nil && matched
-	}
-
-	// Patterns without / match basename — unless anchored, where the pattern
-	// addresses that name at the root only.
-	if !strings.Contains(body, "/") {
-		target := filepath.Base(relPath)
-		if anchored {
-			target = relPath
-		}
-		matched, _ := filepath.Match(body, target)
-		return matched
-	}
-
-	// Patterns with / match against the full relative path
-	if matched, _ := filepath.Match(body, relPath); matched {
-		return true
-	}
-	// Also try matching against suffix of path, but not for anchored patterns:
-	// "/docs/api.md" names one file, not any path ending that way.
-	//
-	// The leading "/" makes the suffix start on a path component: without it
-	// "src/main.go" also matches "othersrc/main.go", because the tail of
-	// "othersrc" completes the pattern.
-	if !anchored && strings.HasSuffix(relPath, "/"+body) {
-		return true
-	}
-
-	return false
-}
-
-func matchGitignoreDirectory(relPath, pattern string) bool {
-	pattern, anchored := strings.CutPrefix(pattern, "/")
-	if pattern == "" {
-		return false
-	}
-
-	lastSlash := strings.LastIndex(relPath, "/")
-	if lastSlash < 0 {
-		return false
-	}
-
-	components := strings.Split(relPath[:lastSlash], "/")
-	// Slash-containing patterns are relative to the .gitignore location;
-	// slashless patterns match a directory name at any depth.
-	matchFullPath := anchored || strings.Contains(pattern, "/")
-	for i, component := range components {
-		candidate := component
-		if matchFullPath {
-			candidate = strings.Join(components[:i+1], "/")
-		}
-		matched, err := doublestar.Match(pattern, candidate)
-		if err == nil && matched {
-			return true
-		}
-	}
-	return false
-}
-
-// partitionDiffs keeps diffs filtered by built-in directory rules available
-// for reporting while preserving the review input as the Included slice.
-func (p *Provider) partitionDiffs(diffs []model.Diff) DiffSet {
-	patterns := p.loadGitignorePatterns()
+// Both kinds of exclusion go to Excluded. A path that went to neither slice
+// would be absent from the preview's counts, so a changeset that .gitignore
+// covers entirely would look the same as a commit that changed nothing.
+//
+// Whether .gitignore applies at all is the caller's decision: in workspace mode
+// it passes no patterns, because ignored untracked files are already filtered
+// out there and matching here would drop tracked changes. This only changes
+// where a path goes once that decision has said it is ignored.
+func partitionDiffs(diffs []model.Diff, patterns GitignorePatterns) DiffSet {
 	result := DiffSet{
 		Included: make([]model.Diff, 0, len(diffs)),
 		Excluded: make([]model.Diff, 0),
+	}
+	exclude := func(d model.Diff, reason model.ExcludeReason) {
+		result.excludedAt = append(result.excludedAt, len(result.Included)+len(result.Excluded))
+		result.excludedReason = append(result.excludedReason, reason)
+		result.Excluded = append(result.Excluded, d)
 	}
 	for _, d := range diffs {
 		path := d.NewPath
 		if path == "/dev/null" {
 			path = d.OldPath
 		}
-		if isProviderDirExcluded(path) {
-			result.excludedAt = append(result.excludedAt, len(result.Included)+len(result.Excluded))
-			result.Excluded = append(result.Excluded, d)
-		} else if !p.isPathExcluded(path, patterns) {
+		switch {
+		case isProviderDirExcluded(path):
+			exclude(d, model.ExcludeProviderDirectory)
+		case patterns.Matches(path):
+			exclude(d, model.ExcludeGitignore)
+		default:
 			result.Included = append(result.Included, d)
 		}
 	}
@@ -607,7 +529,7 @@ func (p *Provider) commitParents(ctx context.Context, ref string) []string {
 // firstLine returns the first non-empty trimmed line of git output, so a stray
 // trailing newline or an unexpected second line never pollutes a resolved SHA.
 func firstLine(out string) string {
-	for _, line := range strings.Split(out, "\n") {
+	for line := range strings.SplitSeq(out, "\n") {
 		if s := strings.TrimSpace(line); s != "" {
 			return s
 		}
@@ -619,19 +541,19 @@ func firstLine(out string) string {
 // failure if there was one. Stderr is returned separately so the caller can
 // quote it without risking diff content in the error; see runGitSplit.
 func (p *Provider) workspaceTrackedDiff(ctx context.Context) (string, string, error) {
-	out, _, err := p.runGitSplit(ctx, "-c", "core.quotepath=false", "diff", "--no-ext-diff", "--no-textconv", "--find-renames", "--src-prefix=a/", "--dst-prefix=b/", "--no-color", "-U"+fmt.Sprint(DiffContextLines), "--end-of-options", "HEAD", "--")
-	if err == nil && out != "" {
-		return out, "", nil
+	resolution, err := p.ResolveWorkspaceComparison(ctx)
+	if err != nil {
+		return "", "", err
 	}
-	if ctx.Err() != nil {
-		return "", "", ctx.Err()
+	base := resolution.ResolvedBase
+	if resolution.BaseIsEmpty {
+		out, stderr, err := p.runGitSplit(ctx, "hash-object", "-t", "tree", "--stdin")
+		if err != nil {
+			return "", stderr, err
+		}
+		base = strings.TrimSpace(out)
 	}
-	// Fall back to the staged diff when `git diff HEAD` errored or was empty. This is
-	// not redundant with the call above: in a repository with no commits yet there is no
-	// HEAD, so `git diff HEAD` fails with "bad revision 'HEAD'", but `git diff --staged`
-	// still surfaces staged changes by diffing the index against the empty tree — the only
-	// way to review a workspace before its first commit.
-	return p.runGitSplit(ctx, "-c", "core.quotepath=false", "diff", "--no-ext-diff", "--no-textconv", "--find-renames", "--src-prefix=a/", "--dst-prefix=b/", "--no-color", "-U"+fmt.Sprint(DiffContextLines), "--staged", "--")
+	return p.runGitSplit(ctx, "--no-optional-locks", "-c", "core.quotepath=false", "-c", "diff.autoRefreshIndex=false", "diff", "--no-ext-diff", "--no-textconv", "--find-renames", "--src-prefix=a/", "--dst-prefix=b/", "--no-color", "-U"+fmt.Sprint(DiffContextLines), "--end-of-options", base, "--")
 }
 
 // binarySniffWindow is the number of leading bytes inspected when deciding
@@ -716,13 +638,12 @@ func (p *Provider) untrackedFilesList(ctx context.Context) ([]string, error) {
 	if out == "" {
 		return nil, nil
 	}
-	patterns := p.loadGitignorePatterns()
 	var files []string
-	for _, name := range strings.Split(strings.TrimRight(out, "\x00"), "\x00") {
+	for name := range strings.SplitSeq(strings.TrimRight(out, "\x00"), "\x00") {
 		if name == "" {
 			continue
 		}
-		if !p.isPathExcluded(name, patterns) {
+		if !isProviderDirExcluded(name) {
 			files = append(files, name)
 		}
 	}

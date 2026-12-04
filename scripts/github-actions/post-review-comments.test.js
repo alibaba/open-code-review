@@ -16,7 +16,7 @@
 
 const assert = require("assert");
 const path = require("path");
-const { runPostReviewComments, safeFence, fencedBlock, lineSpan, sameCommentSpan, overlapsHistory, resolveThreshold, DEFAULT_OVERLAP_THRESHOLD, newCommentId, getPostedCommentIds, computeRetryDelayMs, formatWarnings, resolveBatchSize, sortToSendDeterministically, chunkArray, buildRunTags, DEFAULT_BATCH_SIZE, buildBadge, buildBadgeImage, SEVERITY_BADGE_COLOR, sanitizeMetadata, buildPolicy, routeComment, formatComment, formatCommentMarkdown, NO_ROUTING, CATEGORIES, SEVERITIES, SEVERITY_RANK, parseDiffHunkRanges, classifyCommentAgainstDiff, describeCommentLocation, isLineResolutionFailure, getPrDiffHunks, SUMMARY_MARKER, buildCheckpointMarker, parseCheckpointMarker, validateCheckpointPayload, readCheckpointComment, resolveCheckpointRange, isCheckpointAuthorOurs, preserveCheckpointMarker, tailForComment, MAX_COMMENT_STDERR_CHARS } = require(path.join(__dirname, "post-review-comments.js"));
+const { runPostReviewComments, safeFence, fencedBlock, lineSpan, sameCommentSpan, overlapsHistory, resolveThreshold, DEFAULT_OVERLAP_THRESHOLD, newCommentId, getPostedCommentIds, computeRetryDelayMs, formatWarnings, resolveBatchSize, sortToSendDeterministically, chunkArray, buildRunTags, DEFAULT_BATCH_SIZE, buildBadge, buildBadgeImage, SEVERITY_BADGE_COLOR, sanitizeMetadata, buildPolicy, routeComment, formatComment, formatCommentMarkdown, NO_ROUTING, CATEGORIES, SEVERITIES, SEVERITY_RANK, parseDiffHunkRanges, classifyCommentAgainstDiff, describeCommentLocation, isLineResolutionFailure, getPrDiffHunks, SUMMARY_MARKER, buildCheckpointMarker, parseCheckpointMarker, validateCheckpointPayload, readCheckpointComment, resolveCheckpointRange, isCheckpointAuthorOurs, isSummaryAuthorOurs, preserveCheckpointMarker, tailForComment, MAX_COMMENT_STDERR_CHARS } = require(path.join(__dirname, "post-review-comments.js"));
 
 // REVIEW_TAG as the production code builds it for this test's hardcoded run
 // identity (context.runId=undefined -> 0, runAttempt=undefined -> 1). Used as
@@ -218,6 +218,10 @@ function makeGithub(opts = {}) {
         // would let identity logic pass tests it cannot pass in production.
         getAuthenticated: async () => {
           authCalls.push(Date.now());
+          // Opt-in PAT fixture: with a user-to-server token this endpoint
+          // answers, and that login is the only identity the summary gate has
+          // for the User-typed comment such a run posts.
+          if (opts.authenticatedLogin) return { data: { login: opts.authenticatedLogin } };
           throw Object.assign(new Error("Resource not accessible by integration"), { status: 403 });
         },
       },
@@ -626,6 +630,356 @@ async function testNoCommentsStickyUpdate() {
   assert.match(github.updatedComments[0].body, /All clear\./);
 }
 
+// A zero-finding run still has to show result.warnings. This branch used to
+// post result.message under a check mark and return, so the warning list the
+// findings path renders with formatWarnings never reached the summary. With
+// no warnings the summary, including the check mark, stays byte-identical.
+async function testZeroFindingSummaryRendersWarnings() {
+  const limitWarning = {
+    file: "a.go",
+    type: "review_limit_reached",
+    message: "reached the aggregate token budget before finishing; the grace round completed the task",
+  };
+  const completedMessage = "Review complete: 0 finding(s) across 1 selected item(s).";
+  const completedWarnings = [limitWarning];
+  const completedBody = `${SUMMARY_MARKER}\n⚠️ **OpenCodeReview**: ${completedMessage}${formatWarnings(completedWarnings)}`;
+  const completed = {
+    comments: [],
+    message: completedMessage,
+    warnings: completedWarnings,
+    manifest: { terminal_state: "complete", input: { resolved_head: "ab".repeat(20) } },
+  };
+
+  const postedBody = (github) => {
+    if (github.updatedComments.length > 0) return github.updatedComments[github.updatedComments.length - 1].body;
+    return github.issueComments.length > 0 ? github.issueComments[github.issueComments.length - 1].body : null;
+  };
+
+  // New summary on a cold start.
+  {
+    const { github } = await run({ result: completed, opts: { stickySummary: true } });
+    assert.strictEqual(github.issueComments.length, 1, "a cold start creates the summary");
+    assert.strictEqual(github.updatedComments.length, 0, "a cold start does not update a comment");
+    assert.strictEqual(github.issueComments[0].body, completedBody, "new summary renders review_limit_reached");
+    assert.strictEqual(github.issueComments[0].body.includes("✅"), false);
+    assert.strictEqual(
+      github.issueComments[0].body.includes("`a.go` (`review_limit_reached`): reached the aggregate token budget before finishing; the grace round completed the task"),
+      true
+    );
+  }
+
+  // Sticky update of an existing summary.
+  {
+    const existing = [{ id: 7, body: `${SUMMARY_MARKER}\nold good`, user: { login: "github-actions[bot]" } }];
+    const { github } = await run({
+      result: completed,
+      githubOpts: { existingSummary: existing },
+      opts: { stickySummary: true },
+    });
+    assert.strictEqual(github.issueComments.length, 0, "sticky update does not create a second summary");
+    assert.strictEqual(github.updatedComments.length, 1, "sticky update rewrites the existing summary");
+    assert.strictEqual(github.updatedComments[0].body, completedBody, "sticky summary keeps the warnings");
+  }
+
+  // Non-sticky runs also create a fresh summary, and it carries the same warnings.
+  {
+    const { github } = await run({ result: completed, opts: { stickySummary: false } });
+    assert.strictEqual(github.issueComments.length, 1);
+    assert.strictEqual(github.updatedComments.length, 0);
+    assert.strictEqual(github.issueComments[0].body, completedBody);
+  }
+
+  // Missing message: neutral fallback, for both a plain string and a structured
+  // warning that is not review_limit_reached. Neither path may say the review
+  // looks good, and neither warning shape is special-cased.
+  const mixed = [
+    "skipped unscanned generated file",
+    { file: "internal/llm/resolver.go", type: "subtask_error", message: "context deadline exceeded" },
+  ];
+  {
+    const { github } = await run({ result: { comments: [], warnings: mixed } });
+    const body = postedBody(github);
+    assert.strictEqual(
+      body,
+      `${SUMMARY_MARKER}\n⚠️ **OpenCodeReview**: No comments generated. See warnings below.${formatWarnings(mixed)}`
+    );
+    assert.strictEqual(body.includes("Looks good to me"), false);
+  }
+
+  // A supplied message is kept for a string warning too.
+  {
+    const warnings = ["review_limit_reached"];
+    const { github } = await run({ result: { comments: [], message: "Custom qualifier.", warnings } });
+    assert.strictEqual(
+      postedBody(github),
+      `${SUMMARY_MARKER}\n⚠️ **OpenCodeReview**: Custom qualifier.${formatWarnings(warnings)}`
+    );
+  }
+
+  // A narrowed scope stays visible even without a manifest.
+  {
+    const { github } = await run({
+      result: { comments: [], message: completedMessage, warnings: completedWarnings },
+      opts: ckRunOptions({ rangeMode: "checkpoint", rangeFrom: CK_OLD, rangeTo: CK_NEW }),
+    });
+    const [visible, details] = postedBody(github).split("<details>");
+    assert.ok(visible.includes(completedMessage));
+    assert.ok(visible.replace(/<!--[\s\S]*?(?:--!?>|$)/g, "").includes("_Incremental review only._"));
+    assert.ok(visible.includes(formatWarnings(completedWarnings)));
+    assert.ok(details.includes(`**Reviewed commits:** \`${CK_OLD}\` → \`${CK_NEW}\``));
+  }
+
+  // No warnings: byte-identical to the historical clean summary.
+  for (const warnings of [undefined, []]) {
+    const result = { comments: [] };
+    if (warnings) result.warnings = warnings;
+    const { github } = await run({ result });
+    assert.strictEqual(
+      postedBody(github),
+      `${SUMMARY_MARKER}\n✅ **OpenCodeReview**: No comments generated. Looks good to me.`,
+      `warnings=${JSON.stringify(warnings)} must keep the clean summary`
+    );
+  }
+  {
+    const { github } = await run({ result: { comments: [], message: "All clear." } });
+    assert.strictEqual(
+      postedBody(github),
+      `${SUMMARY_MARKER}\n✅ **OpenCodeReview**: All clear.`
+    );
+  }
+}
+
+async function testZeroFindingWarningsPreserveSummaryOwnership() {
+  const warnings = [{ file: "a.go", type: "review_limit_reached", message: "Review limit reached." }];
+  const result = { comments: [], warnings, message: "Review complete." };
+  const expectedBody = `${SUMMARY_MARKER}\n⚠️ **OpenCodeReview**: Review complete.${formatWarnings(warnings)}`;
+  for (const scenario of [
+    {
+      name: "pinned GitHub App",
+      appSlug: "github-actions",
+      owner: { login: "github-actions[bot]", type: "Bot" },
+      other: { login: "other-app[bot]", type: "Bot" },
+    },
+    {
+      name: "personal access token",
+      appSlug: "",
+      authenticatedLogin: "maintainer",
+      owner: { login: "maintainer", type: "User" },
+      other: { login: "reviewer", type: "User" },
+    },
+  ]) {
+    const existingSummary = [
+      { id: 7, body: `${SUMMARY_MARKER}\nold summary`, user: scenario.owner },
+      { id: 8, body: `Quoted summary:\n${SUMMARY_MARKER}`, user: scenario.other },
+    ];
+    const { github } = await run({
+      result,
+      githubOpts: { existingSummary, authenticatedLogin: scenario.authenticatedLogin },
+      opts: { stickySummary: true, appSlug: scenario.appSlug },
+    });
+    assert.deepStrictEqual(github.updatedComments.map((comment) => comment.comment_id), [7], scenario.name);
+    assert.deepStrictEqual(github.issueComments, [], scenario.name);
+    assert.strictEqual(github.updatedComments[0].body, expectedBody, scenario.name);
+    assert.strictEqual(github.authCalls.length, scenario.appSlug ? 0 : 1, scenario.name);
+  }
+}
+
+// Warnings are presentation. They must not change which runs may advance the
+// checkpoint: a complete zero-finding result still advances, and partial or
+// failed results stay ineligible.
+async function testZeroFindingWarningsDoNotBlockCheckpoint() {
+  const warnings = [{
+    file: "a.go",
+    type: "review_limit_reached",
+    message: "reached the aggregate token budget before finishing; the grace round completed the task",
+  }];
+  const message = "Review complete: 0 finding(s) across 1 selected item(s).";
+  const summary = `${SUMMARY_MARKER}\n⚠️ **OpenCodeReview**: ${message}${formatWarnings(warnings)}`;
+
+  for (const terminal of ["complete", "partial", "failed"]) {
+    const { github, outputs } = await run({
+      result: {
+        comments: [],
+        message,
+        warnings,
+        manifest: ckManifest({ terminal_state: terminal }),
+      },
+      opts: ckRunOptions({ checkpointCarry: CARRY }),
+    });
+    const body = lastSummaryBody(github);
+    if (terminal === "complete") {
+      assert.strictEqual(outputs.checkpoint_after, CK_RESOLVED, "warnings do not block a complete run");
+      assert.strictEqual(parseCheckpointMarker(body).head, CK_RESOLVED);
+      assert.strictEqual(body.includes(CARRY), false, "advancing replaces the carried marker");
+      assert.strictEqual(body.startsWith(`${summary}\n\n`), true, "the advanced summary still renders the warnings");
+    } else {
+      assert.strictEqual(outputs.checkpoint_after, "", `${terminal} stays ineligible`);
+      assert.ok(body.endsWith(`${formatWarnings(warnings)}\n\n${CARRY}`));
+      assert.ok(!body.includes(message));
+    }
+  }
+}
+
+async function testReviewCoverage() {
+  const coverage = {
+    selected: ["a", "b", "c", "d", "e", "f"].map(path => ({ path })),
+    completed: [{ path: "a" }], reused: [{ path: "b" }],
+    failed: [{ path: "c", classification: "budget", reason: "token limit" },
+      { path: "e", classification: "budget", reason: "round limit" }, { path: "f", classification: "timeout" }],
+    waived: [{ path: "d", reason: "empty diff" }], excluded: [{ path: "excluded.go" }],
+  };
+  const findings = [{ path: "a", content: "inline finding", end_line: 1 }, { path: "a", content: "summary finding" }];
+  for (const state of ["partial", "failed"]) {
+    for (const comments of [[], findings]) {
+      const manifest = ckManifest({ terminal_state: state, coverage, input: { resolved_head: CK_NEW, resolved_base: CK_OLD } });
+      const { github, outputs } = await run({ result: { status: "success", warnings: [], manifest, comments },
+        opts: ckRunOptions({ reviewExitCode: state === "failed" ? 17 : 0, resolveOutdated: "true" }) });
+      assert.strictEqual(outputs.checkpoint_after, "");
+      assert.strictEqual(github.issueComments.length, 1);
+      assert.strictEqual(github.updatedComments.length, comments.length ? 1 : 0);
+      const markers = comments.length ? `${SUMMARY_MARKER}\n${buildRunTags().SUMMARY_TAG}` : SUMMARY_MARKER;
+      const title = state === "partial" ? "Partial review" : "Failed review";
+      for (const { body } of [...github.issueComments, ...github.updatedComments]) {
+        assert.ok(body.startsWith(`${markers}\n⚠️ **OpenCodeReview · ${title}: 2 of 6 selected files covered`));
+        assert.ok(body.split("<details>")[0].includes("Not reviewed: 2 files (budget exhausted), 1 file (timeout)."));
+        assert.ok(body.includes(`<code>c</code> | Not reviewed — budget: token limit`));
+        assert.ok(body.includes("Waived — empty diff"));
+        assert.ok(body.includes("Covered by a previous run (result reused)"));
+        assert.ok(body.indexOf("<code>c") < body.indexOf("<code>a"));
+        assert.ok(body.includes(`**Reviewed commits:** \`${CK_OLD}\` → \`${CK_NEW}\``));
+        assert.doesNotMatch(body, /✅|Looks good to me|excluded.go/);
+        if (comments.length) assert.ok(body.includes("summary finding"));
+      }
+      assert.strictEqual(Number(outputs.comments_inline), comments.length ? 1 : 0);
+      if (state === "failed") assert.deepStrictEqual(github.graphqlCalls, []);
+    }
+  }
+  const beforeSelection = ckManifest({
+    terminal_state: "failed", run_failure: { classification: "input", reason: "diff resolution failed" },
+  });
+  const recordedMessage = "Review failed (input): could not read HEAD.";
+  const { github: failed } = await run({ result: { manifest: beforeSelection, comments: [], message: recordedMessage } });
+  const visibleFailure = lastSummaryBody(failed).split("<details>")[0];
+  assert.ok(visibleFailure.includes("Review failed (input): diff resolution failed"));
+  assert.ok(!visibleFailure.includes(recordedMessage));
+  const classOnly = ckManifest({ terminal_state: "failed", run_failure: { classification: "input" } });
+  const { github: fallback } = await run({ result: { manifest: classOnly, comments: [], message: recordedMessage } });
+  assert.ok(lastSummaryBody(fallback).split("<details>")[0].split("\n").includes(recordedMessage));
+  for (const [message, shouldShow] of [
+    ["Review failed before a manifest was available.", true],
+    ["Could not read the diff.", true],
+    ["Looks good to me.", false],
+    ["No comments generated. Looks good to me.", false],
+  ]) {
+    const { github } = await run({ result: { status: "failed", comments: [], warnings: [], message } });
+    const visible = lastSummaryBody(github).split("<details>")[0];
+    assert.ok(visible.includes("Failed review"));
+    assert.strictEqual(visible.includes(message), shouldShow);
+    assert.doesNotMatch(visible, /Looks good to me/);
+  }
+  const completed = Array.from({ length: 2000 }, (_, i) => ({ path: `reviewed/file-${i}.go` }));
+  const manifest = ckManifest({ coverage: { selected: completed, completed, reused: [], failed: [], waived: [] } });
+  const { github: complete } = await run({ result: { comments: [], manifest }, opts: ckRunOptions({}) });
+  const body = lastSummaryBody(complete);
+  assert.match(body, /Complete review: 2000 of 2000 selected files covered/);
+  assert.match(body, /Additional file results omitted/);
+  assert.ok(body.length <= 65536);
+  assert.strictEqual(parseCheckpointMarker(body).head, CK_RESOLVED);
+  for (const status of ["partial", "failed", "completed_with_errors"]) {
+    const coverage = { failed: [null, { path: "unfinished" }], waived: 1 };
+    const { github } = await run({ result: { status, warnings: [], comments: [], manifest: { coverage } } });
+    assert.match(lastSummaryBody(github), /<code>unfinished<\/code> \| Not reviewed/);
+    assert.match(lastSummaryBody(github), /Coverage details unavailable/);
+    assert.doesNotMatch(lastSummaryBody(github), /✅|Looks good to me|0 of 0/);
+  }
+  const { github } = await run({ result: "invalid", stderr: "diagnostic", opts: { reviewExitCode: 17 } });
+  assert.strictEqual(github.issueComments.length, 0);
+}
+
+async function testCoveragePushesAnOtherwisePublishableSummaryOverTheLimit() {
+  const { buildPreReviewSummaryBody, buildSummaryBody, formatSummaryComments, NO_LINE_REASON } =
+    require("./post-review-comments.js");
+  const limit = 65536;
+  const inline = { path: "inline.js", end_line: 1, content: "Keep the inline finding." };
+  const finding = { path: "summary.js", content: `Quoted marker: ${SUMMARY_MARKER}\nKeep the entire finding.` };
+  const reason = "The provider stopped before finishing the review. ".repeat(4).trim();
+  const report = { comments: [inline, finding], warnings: [], status: "failed", message: reason };
+  const prefix = `${SUMMARY_MARKER}\n${buildRunTags().SUMMARY_TAG}\n`;
+  const items = [{ comment: finding, reason: NO_LINE_REASON }];
+  const counts = { total: 2, inline: 1, summary: 1, failed: 0, skipped: 0, warnings: report.warnings };
+  const legacyFinal = () => prefix + buildSummaryBody(counts) + formatSummaryComments(items);
+  finding.content += "x".repeat(limit - legacyFinal().length);
+  assert.strictEqual(legacyFinal().length, limit);
+  const pre = (heading) => prefix + buildPreReviewSummaryBody(2, items, [], report.warnings, heading);
+  assert.ok(pre("").length <= limit);
+  const heading = `⚠️ **OpenCodeReview · Failed review: Coverage details unavailable**\n\n${reason}`;
+  assert.ok(pre(heading).length > limit);
+  assert.ok((prefix + buildSummaryBody({ ...counts, heading }) + formatSummaryComments(items)).length > limit);
+  const { github, outputs } = await run({ result: report });
+  for (const { body } of [...github.issueComments, ...github.updatedComments]) {
+    assert.ok(body.length <= limit, `published ${body.length} characters`);
+  }
+  const first = github.issueComments[0].body;
+  const final = lastSummaryBody(github);
+  for (const body of [first, final]) {
+    assert.match(body.split("<details>")[0], /Failed review/);
+    assert.ok(body.includes(reason));
+  }
+  assert.strictEqual(Number(outputs.comments_inline), 1);
+  assert.ok(github.createReviewCalls[0].comments[0].body.includes(inline.content));
+  assert.strictEqual(github.issueComments.slice(1).filter(note => note.body.includes(finding.content)).length, 1);
+  assert.ok(final.includes("[Continue reading](#issuecomment-1002)"));
+  const user = { id: 7, type: "Bot", login: "github-actions[bot]" };
+  const existingSummary = [{ id: 11, body: final, user }, { id: 12, body: github.issueComments[1].body, user }];
+  const retry = await run({ result: report, githubOpts: { existingSummary } });
+  assert.strictEqual(retry.github.issueComments.length, 0);
+  assert.deepStrictEqual(retry.github.updatedComments.map(note => note.comment_id), [11]);
+  assert.ok(lastSummaryBody(retry.github).includes("[Continue reading](#issuecomment-12)"));
+
+  finding.content = finding.content.slice(0, -1) + "y";
+  const changed = await run({ result: report, githubOpts: { existingSummary } });
+  assert.strictEqual(changed.github.issueComments.length, 1);
+  assert.ok(changed.github.issueComments[0].body.includes(finding.content));
+  assert.ok(lastSummaryBody(changed.github).includes("[Continue reading](#issuecomment-1001)"));
+}
+
+async function testLongFailureDiagnosticRetainsRunAnchorAndCheckpoint() {
+  const repetitions = 40000;
+  const reason = "~~~text\n" + "<😀".repeat(repetitions) + "\n~~~";
+  const report = { comments: [], message: "Failed.", manifest: ckManifest({
+    terminal_state: "failed", run_failure: { reason },
+  }) };
+  const opts = { stickySummary: false };
+  const { github, outputs } = await run({ result: report, opts });
+  const primary = lastSummaryBody(github);
+  assert.match(primary, /Failed review/);
+  assert.ok(primary.indexOf("[Continue reading]") < primary.indexOf("~~~text"));
+  assert.strictEqual(outputs.checkpoint_after, "");
+  assert.ok(github.issueComments[0].body.includes(buildRunTags().SUMMARY_TAG));
+  const user = { id: 7, type: "Bot", login: "github-actions[bot]" };
+  const comments = github.issueComments.map(({ body }, index) => ({ id: 1001 + index, body, user }));
+  let body = primary;
+  let total = 0;
+  for (let i = 0; i < comments.length; i++) {
+    assert.ok(body.length <= 65536);
+    assert.doesNotMatch(body, /[\uD800-\uDFFF]/u);
+    total += (body.match(/&lt;/g) || []).length;
+    const link = body.match(/\[Continue reading\]\(#issuecomment-(\d+)\)/);
+    if (!link) break;
+    assert.ok(link.index < body.indexOf("&lt;"));
+    body = comments.find(note => note.id === Number(link[1])).body;
+  }
+  assert.strictEqual(total, repetitions);
+  // Simulate interruption after the notes were created but before the anchor was updated.
+  const retry = await run({ result: report, opts, githubOpts: { existingSummary: comments } });
+  assert.strictEqual(retry.github.issueComments.length, 0);
+  assert.deepStrictEqual(retry.github.updatedComments.map(note => note.comment_id), [1001]);
+  const sticky = await run({ result: report, opts: ckRunOptions({ checkpointCarry: CARRY }) });
+  assert.ok(lastSummaryBody(sticky.github).includes(CARRY));
+  assert.ok(lastSummaryBody(sticky.github).length <= 65536);
+  assert.strictEqual(sticky.outputs.checkpoint_after, "");
+}
+
 async function testIncrementalSkipsOverlapping() {
   const history = [{ path: "src/a.js", line: 10, start_line: 10, side: "RIGHT", user: { login: "github-actions[bot]" } }];
   const result = {
@@ -682,12 +1036,14 @@ async function testIncrementalSkipsSameRunIoUOverlapping() {
   assert.strictEqual(outputs.comments_inline, "2");
 }
 
-async function testIncrementalSkipsSameRunOverlapping() {
+async function testIncrementalPrefersHighestSeverityOverlap() {
   const result = {
     comments: [
-      { path: "src/a.js", content: "first finding", start_line: 10, end_line: 10 },
-      { path: "src/a.js", content: "duplicate finding", start_line: 10, end_line: 10 },
-      { path: "src/b.js", content: "independent finding", start_line: 5, end_line: 5 },
+      { path: "src/a.js", content: "low finding", severity: "low", start_line: 10, end_line: 10 },
+      { path: "src/a.js", content: "first critical finding", severity: "critical", start_line: 10, end_line: 10 },
+      { path: "src/a.js", content: "second critical finding", severity: "critical", start_line: 10, end_line: 10 },
+      { path: "src/b.js", content: "unranked finding", start_line: 5, end_line: 5 },
+      { path: "src/b.js", content: "known low finding", severity: "low", start_line: 5, end_line: 5 },
     ],
     warnings: [],
   };
@@ -705,10 +1061,12 @@ async function testIncrementalSkipsSameRunOverlapping() {
   assert.strictEqual(sent.length, 2, "same-run duplicate should be suppressed");
   assert.strictEqual(sent[0].path, "src/a.js");
   assert.strictEqual(sent[0].line, 10);
+  assert.match(sent[0].body, /first critical finding/);
   assert.strictEqual(sent[1].path, "src/b.js");
   assert.strictEqual(sent[1].line, 5);
+  assert.match(sent[1].body, /known low finding/);
 
-  assert.strictEqual(outputs.comments_skipped, "1");
+  assert.strictEqual(outputs.comments_skipped, "3");
   assert.strictEqual(outputs.comments_inline, "2");
 }
 async function testIncrementalAllOverlapPostsNoReview() {
@@ -2330,6 +2688,262 @@ async function testRoutedFindingsCarryNoIdempotencyId() {
   assert.doesNotMatch(body, /ocr-\d+-\d+-[a-f0-9]+/, "routed summary body carries no idempotency id");
 }
 
+// The sticky summary anchor used to be located by substring alone, so a HUMAN
+// comment that merely quoted the marker was returned as "the existing summary"
+// and its body was overwritten in place. Quoting a marker is a normal thing for
+// a human (or another tool) to do when discussing a prior review, and the
+// destroyed comment was the evidence artifact of a downstream merge gate —
+// silent data loss with no way to tell an overwrite from a comment that never
+// existed. The anchor must therefore be restricted to a comment GitHub
+// attributes to us.
+async function testSummaryAnchorSkipsHumanCommentQuotingTheMarker() {
+  // Bot summary posted first, then the human quotes it (the timeline order the
+  // bug needs: the human's is the NEWEST matching comment).
+  const botSummary = {
+    id: 42,
+    html_url: "http://ex/42",
+    user: { login: "github-actions[bot]", type: "Bot" },
+    performed_via_github_app: { slug: "github-actions" },
+    body: `${SUMMARY_MARKER}\nOpenCodeReview: 2 finding(s).`,
+  };
+  const humanQuotingMarker = {
+    id: 77,
+    html_url: "http://ex/77",
+    user: { login: "human-reviewer", type: "User" },
+    body: `Review-feedback disposition: addressed.\n\nQuoting the earlier review for context:\n${SUMMARY_MARKER}`,
+  };
+  const { github } = await run({
+    result: { comments: [], message: "All clear." },
+    githubOpts: { existingSummary: [botSummary, humanQuotingMarker] },
+    opts: { stickySummary: true },
+  });
+
+  const updatedIds = github.updatedComments.map((c) => c.comment_id);
+  assert.deepStrictEqual(
+    updatedIds,
+    [42],
+    `only the bot's own summary may be rewritten; got ${JSON.stringify(updatedIds)}`
+  );
+  assert.doesNotMatch(github.updatedComments[0].body, /Review-feedback disposition/, "the human comment's text must survive");
+  assert.deepStrictEqual(github.issueComments, [], "no new summary is created");
+}
+
+async function testMalformedResultUpdatesExistingSummaryWithStderr() {
+  const existing = [{
+    id: 42,
+    body: `${SUMMARY_MARKER}\nold summary`,
+    user: { login: "maintainer", type: "User" },
+  }];
+  const { github } = await run({
+    result: "{not json",
+    stderr: "stderr error log",
+    githubOpts: { existingSummary: existing, authenticatedLogin: "maintainer" },
+  });
+  assert.deepStrictEqual(github.updatedComments.map((c) => c.comment_id), [42]);
+  assert.match(github.updatedComments[0].body, /stderr error log/);
+  assert.deepStrictEqual(github.issueComments, []);
+}
+
+async function testCustomAppSummaryWhenAuthenticatedUserIsUnavailable() {
+  const existing = [
+    { id: 43, body: `${SUMMARY_MARKER}\nold summary`, user: { login: "custom-app[bot]", type: "Bot" }, performed_via_github_app: { slug: "custom-app" } },
+    { id: 44, body: `${SUMMARY_MARKER}\nquoted summary`, user: { login: "other-user", type: "User" } },
+  ];
+  const { github } = await run({
+    result: { comments: [], message: "All clear." },
+    githubOpts: { existingSummary: existing },
+  });
+  assert.strictEqual(github.authCalls.length, 1, "the authenticated user lookup fails for an app token");
+  assert.deepStrictEqual(github.updatedComments.map((c) => c.comment_id), [43]);
+  assert.deepStrictEqual(github.issueComments, []);
+}
+
+async function testCustomAppSummaryWithPinnedSlug() {
+  const existing = [{
+    id: 43,
+    body: `${SUMMARY_MARKER}\nold summary`,
+    user: { login: "custom-app[bot]", type: "Bot" },
+    performed_via_github_app: { slug: "custom-app" },
+  }];
+  const { github } = await run({
+    result: { comments: [], message: "All clear." },
+    githubOpts: { existingSummary: existing },
+    opts: { appSlug: "custom-app" },
+  });
+  assert.deepStrictEqual(github.updatedComments.map((c) => c.comment_id), [43]);
+  assert.deepStrictEqual(github.issueComments, []);
+  assert.strictEqual(github.authCalls.length, 0, "a pinned app slug needs no user lookup");
+}
+
+// The other half of the contract: tightening the anchor must not stop the bot
+// from finding its own summary, or every run would post a second summary and
+// the checkpoint marker would stop advancing.
+async function testSummaryAnchorStillFindsTheBotsOwnSummary() {
+  const botSummary = {
+    id: 42,
+    html_url: "http://ex/42",
+    user: { login: "github-actions[bot]", type: "Bot" },
+    performed_via_github_app: { slug: "github-actions" },
+    body: `${SUMMARY_MARKER}\nOpenCodeReview: 2 finding(s).`,
+  };
+  const { github } = await run({
+    result: { comments: [], message: "All clear." },
+    githubOpts: { existingSummary: [botSummary] },
+    opts: { stickySummary: true },
+  });
+
+  assert.strictEqual(github.updatedComments.length, 1, "the bot's own summary is still updated in place");
+  assert.strictEqual(github.updatedComments[0].comment_id, 42);
+  assert.deepStrictEqual(github.issueComments, [], "and no duplicate summary is posted");
+}
+
+// Review follow-up: restricting the anchor to "a writer GitHub attributes to a
+// bot" is still one notch too wide. isCheckpointAuthorOurs with an EMPTY
+// appSlug accepts ANY bot-typed writer, so a different bot or GitHub App that
+// quotes the marker is still selected and rewritten in place — the same data
+// loss, from a machine instead of a human. The summary finders must pin the
+// identity to the app that owns the OCR summary when that identity is known.
+async function testSummaryAnchorSkipsAnotherAppsComment() {
+  // Newest matching comment belongs to a DIFFERENT app; ours is older.
+  const ours = {
+    id: 42,
+    html_url: "http://ex/42",
+    user: { login: "github-actions[bot]", type: "Bot" },
+    performed_via_github_app: { slug: "github-actions" },
+    body: `${SUMMARY_MARKER}\nOpenCodeReview: 2 finding(s).`,
+  };
+  const otherApp = {
+    id: 77,
+    html_url: "http://ex/77",
+    user: { login: "someone-elses-bot[bot]", type: "Bot" },
+    performed_via_github_app: { slug: "some-other-app" },
+    body: `Cited for the record:\n${SUMMARY_MARKER}`,
+  };
+  const { github } = await run({
+    result: { comments: [], message: "All clear." },
+    githubOpts: { existingSummary: [ours, otherApp] },
+    opts: { stickySummary: true, appSlug: "github-actions" },
+  });
+
+  const updatedIds = github.updatedComments.map((c) => c.comment_id);
+  assert.deepStrictEqual(
+    updatedIds,
+    [42],
+    `only this action's own summary may be rewritten; got ${JSON.stringify(updatedIds)}`
+  );
+  assert.doesNotMatch(github.updatedComments[0].body, /Cited for the record/, "the other app's text must survive");
+}
+
+// The other half of the pinning contract, and the reason pinning cannot simply
+// be unconditional: an installation token cannot ask GitHub which app it is
+// (GET /app needs a JWT), so on a caller-supplied token the app identity is
+// genuinely unknown. There the old wider check still holds — but it must be
+// the WIDER check, not a pin that rejects every comment including our own, or
+// every run would post a duplicate summary and the checkpoint would stop
+// advancing.
+async function testSummaryAnchorStillFindsOurSummaryWhenAppIsUnknown() {
+  const botSummary = {
+    id: 42,
+    html_url: "http://ex/42",
+    user: { login: "github-actions[bot]", type: "Bot" },
+    performed_via_github_app: { slug: "github-actions" },
+    body: `${SUMMARY_MARKER}\nOpenCodeReview: 2 finding(s).`,
+  };
+  const { github } = await run({
+    result: { comments: [], message: "All clear." },
+    githubOpts: { existingSummary: [botSummary] },
+    // No appSlug: the caller supplied its own token, so no slug is known.
+    opts: { stickySummary: true },
+  });
+
+  assert.strictEqual(github.updatedComments.length, 1, "an unknown app identity keeps the wider bot check");
+  assert.strictEqual(github.updatedComments[0].comment_id, 42);
+  assert.deepStrictEqual(github.issueComments, [], "and still does not post a duplicate summary");
+}
+
+// A PAT is the one token whose summary GitHub attributes to a HUMAN account, so
+// the bot gate above rejects the run's own summary and every run posts another
+// copy. GET /user answers for that token, and the login it returns is the
+// identity the comment carries, so comparing the two is what recovers the
+// anchor — and only under the marker-leading body, because these finders
+// rewrite in place.
+async function testPatSummaryIsUpdatedInPlace() {
+  const patSummary = {
+    id: 42,
+    html_url: "http://ex/42",
+    user: { login: "maintainer", type: "User" },
+    body: `${SUMMARY_MARKER}\nOpenCodeReview: 2 finding(s).`,
+  };
+  const { github } = await run({
+    result: { comments: [], message: "All clear." },
+    githubOpts: { existingSummary: [patSummary], authenticatedLogin: "maintainer" },
+    opts: { stickySummary: true },
+  });
+
+  assert.deepStrictEqual(
+    github.updatedComments.map((c) => c.comment_id),
+    [42],
+    "a PAT run updates its own summary in place"
+  );
+  assert.deepStrictEqual(github.issueComments, [], "and posts no duplicate");
+}
+
+// The same account discussing a review quotes the summary mid-body. The marker
+// does not lead that body, so it is not the anchor: posting a fresh summary is
+// correct, rewriting the quote is not.
+async function testPatCommentQuotingMarkerMidBodyIsNotTheAnchor() {
+  const quote = {
+    id: 77,
+    html_url: "http://ex/77",
+    user: { login: "maintainer", type: "User" },
+    body: `Following up on the last run:\n\n${SUMMARY_MARKER}\n`,
+  };
+  const { github } = await run({
+    result: { comments: [], message: "All clear." },
+    githubOpts: { existingSummary: [quote], authenticatedLogin: "maintainer" },
+    opts: { stickySummary: true },
+  });
+
+  assert.deepStrictEqual(github.updatedComments, [], "a mid-body quote is never rewritten");
+  assert.strictEqual(github.issueComments.length, 1, "a fresh summary is posted instead");
+}
+
+// The PAT branch must not widen the plant case it was carved out of. It only
+// ever admits the run's own account, and a pinned app slug (an App token, whose
+// comments are never User-typed) admits no User writer at all.
+async function testPatGateAdmitsOnlyTheRunsOwnAccount() {
+  const marker = `${SUMMARY_MARKER}\nsummary`;
+  const selfLogin = "maintainer";
+  const gate = (comment, extra = {}) =>
+    isSummaryAuthorOurs(comment, { resolveSelfLogin: async () => selfLogin, ...extra });
+
+  assert.strictEqual(
+    await gate({ user: { login: "Maintainer", type: "User" }, body: marker }),
+    true,
+    "logins compare case-insensitively, as GitHub compares them"
+  );
+  assert.strictEqual(
+    await gate({ user: { login: "fork-contributor", type: "User" }, body: marker }),
+    false,
+    "another account's leading marker is still a plant"
+  );
+  assert.strictEqual(
+    await gate({ user: { login: selfLogin, type: "User" }, body: `prose\n\n${marker}` }),
+    false,
+    "the marker must lead the body"
+  );
+  assert.strictEqual(
+    await gate({ user: { login: selfLogin, type: "User" }, body: marker }, { appSlug: "github-actions" }),
+    false,
+    "a pinned app identity never admits a User writer"
+  );
+  assert.strictEqual(
+    await gate({ user: { login: selfLogin, type: "User" }, body: marker }, { resolveSelfLogin: null }),
+    false,
+    "without a knowable login the User case stays rejected"
+  );
+}
+
 async function main() {
   await testFailedInlineCommentsAreSummarized();
   await testWarningsListedAfterSummaryComments();
@@ -2338,8 +2952,14 @@ async function main() {
   await testNonStickyCreatesNewCommentOnFallback();
   await testNonStickyFallbackAllSuccessStillPostsSummary();
   await testNoCommentsStickyUpdate();
+  await testZeroFindingSummaryRendersWarnings();
+  await testZeroFindingWarningsPreserveSummaryOwnership();
+  await testZeroFindingWarningsDoNotBlockCheckpoint();
+  await testReviewCoverage();
+  await testCoveragePushesAnOtherwisePublishableSummaryOverTheLimit();
+  await testLongFailureDiagnosticRetainsRunAnchorAndCheckpoint();
   await testIncrementalSkipsOverlapping();
-  await testIncrementalSkipsSameRunOverlapping();
+  await testIncrementalPrefersHighestSeverityOverlap();
   await testIncrementalSkipsSameRunIoUOverlapping();
   await testIncrementalAllOverlapPostsNoReview();
   await testIncrementalMultiLineIoUDefaultThreshold();
@@ -2435,6 +3055,9 @@ async function main() {
   await testCheckpointTwelveReasonsAreDistinct();
   await testCheckpointSingleFieldMutationsFailClosed();
   await testCheckpointAuthorVerificationFailsClosed();
+  await testCheckpointReadsOurSummaryBelowAQuote();
+  await testCheckpointReportsUnverifiedWhenNoMarkerIsOurs();
+  await testCheckpointReadsPatSummary();
   await testCheckpointRejectsDifferentBotIdentity();
   await testCheckpointWidenOnly();
   await testCheckpointSameHeadRerun();
@@ -2511,6 +3134,16 @@ async function main() {
   await testResolveCleanupNeverBreaksOutputs();
   await testResolvePacingUsesSuccessDelay();
   testActionYmlDoesNotPromiseTheIoUThresholdToResolveOutdated();
+  await testSummaryAnchorSkipsHumanCommentQuotingTheMarker();
+  await testMalformedResultUpdatesExistingSummaryWithStderr();
+  await testCustomAppSummaryWhenAuthenticatedUserIsUnavailable();
+  await testCustomAppSummaryWithPinnedSlug();
+  await testSummaryAnchorStillFindsTheBotsOwnSummary();
+  await testSummaryAnchorSkipsAnotherAppsComment();
+  await testSummaryAnchorStillFindsOurSummaryWhenAppIsUnknown();
+  await testPatSummaryIsUpdatedInPlace();
+  await testPatCommentQuotingMarkerMidBodyIsNotTheAnchor();
+  await testPatGateAdmitsOnlyTheRunsOwnAccount();
   console.log("All post-review-comments tests passed.");
 }
 function testParseDiffHunkRanges() {
@@ -3718,6 +4351,65 @@ async function testCheckpointAuthorVerificationFailsClosed() {
   });
   assert.strictEqual(read.reason, "author_unverified");
   assert.strictEqual(read.payload, null);
+}
+
+// Anchoring on "the newest marker-bearing comment, whatever its author" made a
+// single quote disable the checkpoint permanently: the quote became the anchor,
+// the gate rejected it, and the run reported author_unverified even though the
+// valid summary it wrote was still below — a fail-closed verdict for a
+// condition that had already recovered. The reader has to keep looking for the
+// newest marker-bearing comment that IS ours.
+async function testCheckpointReadsOurSummaryBelowAQuote() {
+  const quote = {
+    id: 2,
+    html_url: "http://ex/2",
+    user: { login: "release-manager", type: "User" },
+    body: `Quoting the earlier review for context:\n${SUMMARY_MARKER}\n`,
+  };
+  const github = ckGithub({ comments: [ckComment({ payload: ckPayload() }), quote] });
+
+  const read = await readCheckpointComment({ github, owner: "owner", repo: "repo", prNumber: 123, log: () => {} });
+  assert.strictEqual(read.reason, "ok", "a quote above our summary must not hide it");
+  assert.strictEqual(read.payload.head, CK_OLD);
+
+  const gated = await resolveCheckpointRange(ckArgs({ github }));
+  assert.strictEqual(gated.mode, "checkpoint");
+  assert.strictEqual(gated.from, CK_OLD);
+}
+
+// The other half: with marker-bearing comments that are all somebody else's,
+// the reason stays author_unverified — the reader must not slide from "none of
+// these are ours" to "there is no summary" just because it skipped them.
+async function testCheckpointReportsUnverifiedWhenNoMarkerIsOurs() {
+  const github = ckGithub({
+    comments: [
+      { id: 2, html_url: "http://ex/2", user: { login: "release-manager", type: "User" }, body: `${SUMMARY_MARKER}\nquoted` },
+      { id: 3, html_url: "http://ex/3", user: { login: "fork-contributor", type: "User" }, body: `${SUMMARY_MARKER}\nplanted` },
+    ],
+  });
+  const read = await readCheckpointComment({ github, owner: "owner", repo: "repo", prNumber: 123, log: () => {} });
+  assert.strictEqual(read.reason, "author_unverified");
+  assert.strictEqual(read.payload, null);
+}
+
+// A PAT posts its summary as a User comment, so the read path needs the same
+// identity the write path now uses — otherwise a PAT run narrows nothing, ever:
+// every marker it reads is rejected and every run is a full review.
+async function testCheckpointReadsPatSummary() {
+  const patSummary = {
+    id: 1,
+    html_url: "http://ex/1",
+    user: { login: "maintainer", type: "User" },
+    body: `${SUMMARY_MARKER}\nSummary prose\n\n${buildCheckpointMarker(ckPayload())}`,
+  };
+  const github = ckGithub({ comments: [patSummary], login: "maintainer" });
+
+  const read = await readCheckpointComment({ github, owner: "owner", repo: "repo", prNumber: 123, log: () => {} });
+  assert.strictEqual(read.reason, "ok", "the run's own PAT summary is its checkpoint");
+
+  const gated = await resolveCheckpointRange(ckArgs({ github }));
+  assert.strictEqual(gated.mode, "checkpoint");
+  assert.strictEqual(gated.reason, "ok");
 }
 
 // C9 (continued): a caller that knows which app its token belongs to can pin
@@ -5025,61 +5717,22 @@ async function testCheckpointAdvanceRequiresAFingerprint() {
 // forty-commit PR is misleading unless it says so. One visible line, only when
 // the range really was narrowed.
 async function testSummaryShowsNarrowedRangeLabel() {
-  const withRange = async (over, result) => {
-    const gh = makeGithub({});
-    await runPostReviewComments(
-      Object.assign(
-        { github: gh, context, core: { setOutput() {} }, fs: mockFs(JSON.stringify(result), "") },
-        ckRunOptions(over)
-      )
-    );
-    return lastSummaryBody(gh);
-  };
-  const findings = {
-    comments: [{ path: "src/a.js", content: "c1", start_line: 1, end_line: 1 }],
-    manifest: ckManifest(),
-  };
-  const label = `Reviewed \`${CK_OLD.slice(0, 7)}..${CK_NEW.slice(0, 7)}\``;
-
-  const narrowed = await withRange({ rangeMode: "checkpoint", rangeFrom: CK_OLD, rangeTo: CK_NEW }, findings);
-  assert.strictEqual(narrowed.includes(label), true, "a narrowed run must name the range it reviewed");
-  assert.strictEqual(narrowed.includes("reviewed in a previous run"), true);
-  // Visible to a reader: not hidden inside an HTML comment. Scanned with
-  // indexOf, deliberately without a regex — HTML closes a comment on "--!>" as
-  // well as on "-->", and a pattern that knows only the common one silently
-  // reports a body as safe when it is not. An unterminated "<!--" hides
-  // everything after it, so running off the end counts as inside.
-  const insideComment = (text, at) => {
-    let i = 0;
-    while (i <= at) {
-      const open = text.indexOf("<!--", i);
-      if (open === -1 || open > at) return false;
-      const ends = ["-->", "--!>"].map((t) => text.indexOf(t, open + 4)).filter((e) => e !== -1);
-      const close = ends.length === 0 ? text.length : Math.min(...ends);
-      if (at < close) return true;
-      i = close + 1;
+  const opts = { rangeMode: "checkpoint", rangeFrom: CK_OLD, rangeTo: CK_NEW };
+  const manifest = ckManifest({ input: { resolved_base: CK_MB, resolved_head: CK_RESOLVED } });
+  const finding = { path: "src/a.js", content: "c1", start_line: 1, end_line: 1 };
+  for (const comments of [[], [finding]]) {
+    const { github } = await run({ result: { comments, manifest }, opts: ckRunOptions(opts) });
+    for (const { body } of [...github.issueComments, ...github.updatedComments]) {
+      const [visible, details] = body.split("<details>");
+      assert.ok(visible.replace(/<!--[\s\S]*?(?:--!?>|$)/g, "").includes("_Incremental review only._"));
+      assert.ok(!visible.includes(CK_MB));
+      assert.ok(details.includes(`**Reviewed commits:** \`${CK_MB}\` → \`${CK_RESOLVED}\``));
     }
-    return false;
-  };
-  assert.strictEqual(
-    insideComment(narrowed, narrowed.indexOf(label)),
-    false,
-    "the label must be outside the HTML comments"
-  );
-  // Also on the zero-findings path, which is where a narrowed range is most
-  // likely to be mistaken for "the whole PR is clean".
-  const clean = await withRange({ rangeMode: "checkpoint", rangeFrom: CK_OLD, rangeTo: CK_NEW }, {
-    comments: [],
-    manifest: ckManifest(),
-  });
-  assert.strictEqual(clean.includes(label), true);
-
-  const full = await withRange({ rangeMode: "full", rangeFrom: "", rangeTo: CK_NEW }, findings);
-  assert.strictEqual(full.includes("Reviewed `"), false, "a full run must not claim a narrowed range");
-  const empty = await withRange({ rangeMode: "checkpoint", rangeFrom: CK_NEW, rangeTo: CK_NEW }, findings);
-  assert.strictEqual(empty.includes("Reviewed `"), false, "an empty range has nothing to label");
-  const off = await withRange({ checkpointEnabled: false, rangeMode: "checkpoint", rangeFrom: CK_OLD, rangeTo: CK_NEW }, findings);
-  assert.strictEqual(off.includes("Reviewed `"), false, "opt-out runs render today's body");
+  }
+  for (const overrides of [{ rangeMode: "full" }, { rangeFrom: CK_NEW }, { checkpointEnabled: false }]) {
+    const { github } = await run({ result: { comments: [], manifest }, opts: ckRunOptions({ ...opts, ...overrides }) });
+    assert.ok(!lastSummaryBody(github).includes("Incremental review only"));
+  }
 }
 
 // The resolve step only chooses where the review starts; every failure it

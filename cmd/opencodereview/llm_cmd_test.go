@@ -4,13 +4,94 @@
 package main
 
 import (
+	"bufio"
+	"bytes"
+	"encoding/json"
+	"errors"
+	"io"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/alibaba/open-code-review/internal/config/testconnection"
 	"github.com/alibaba/open-code-review/internal/llm"
+	"github.com/spf13/cobra"
 )
+
+func TestRunLLMProvidersJSON(t *testing.T) {
+	var out bytes.Buffer
+	if err := runLLMProvidersTo(&out, true); err != nil {
+		t.Fatalf("runLLMProvidersTo: %v", err)
+	}
+
+	var got []llmProviderJSON
+	if err := json.Unmarshal(out.Bytes(), &got); err != nil {
+		t.Fatalf("JSON output: %v\n%s", err, out.String())
+	}
+	providers := llm.ListProviders()
+	if len(got) != len(providers) {
+		t.Fatalf("provider count = %d, want %d", len(got), len(providers))
+	}
+	for i, want := range providers {
+		if got[i].Name != want.Name || got[i].DisplayName != want.DisplayName || got[i].Protocol != want.Protocol || got[i].BaseURL != want.BaseURL {
+			t.Errorf("provider[%d] = %+v, want metadata from %+v", i, got[i], want)
+		}
+		if len(got[i].Models) != len(want.Models) {
+			t.Errorf("provider[%d] models = %d, want %d", i, len(got[i].Models), len(want.Models))
+		}
+	}
+	if strings.Contains(out.String(), "Built-in providers:") {
+		t.Error("JSON output contains the human-readable table header")
+	}
+}
+
+func TestRunLLMProvidersTable(t *testing.T) {
+	var out bytes.Buffer
+	if err := runLLMProvidersTo(&out, false); err != nil {
+		t.Fatalf("runLLMProvidersTo: %v", err)
+	}
+	for _, want := range []string{"Built-in providers:", "NAME", "PROTOCOL", "BASE URL", "ocr config provider"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("table output missing %q", want)
+		}
+	}
+}
+
+func TestLLMProvidersTableFlushError(t *testing.T) {
+	var stderr bytes.Buffer
+	cmd := &cobra.Command{}
+	cmd.SetErr(&stderr)
+	cmd.SetOut(bufio.NewWriterSize(&failingWriter{err: io.ErrClosedPipe}, len("\nBuilt-in providers:\n")))
+	err := llmProvidersCmd.RunE(cmd, nil)
+	if !errors.Is(err, io.ErrClosedPipe) || !strings.Contains(err.Error(), "flush provider table") {
+		t.Errorf("expected a contextual table flush error, got %v", err)
+	}
+	if stderr.Len() != 0 {
+		t.Errorf("subcommand wrote %q to stderr instead of leaving the diagnostic to the CLI", stderr.String())
+	}
+}
+
+func TestLLMTestTimeout(t *testing.T) {
+	tests := []struct {
+		name            string
+		taskSeconds     int
+		endpointTimeout time.Duration
+		want            time.Duration
+	}{
+		{name: "keeps thirty second floor", taskSeconds: 5, endpointTimeout: 10 * time.Second, want: 30 * time.Second},
+		{name: "uses task timeout", taskSeconds: 120, endpointTimeout: 0, want: 120 * time.Second},
+		{name: "raises deadline to endpoint timeout", taskSeconds: 120, endpointTimeout: 5 * time.Minute, want: 5 * time.Minute},
+		{name: "does not lower a longer task timeout", taskSeconds: 120, endpointTimeout: time.Minute, want: 120 * time.Second},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := llmTestTimeout(tt.taskSeconds, tt.endpointTimeout); got != tt.want {
+				t.Errorf("llmTestTimeout(%d, %s) = %s, want %s", tt.taskSeconds, tt.endpointTimeout, got, tt.want)
+			}
+		})
+	}
+}
 
 // TestToolRoundTripNote guards the reporting contract for #1357: a provider that
 // never calls the test tool leaves the round trip unproven, and saying so is the
