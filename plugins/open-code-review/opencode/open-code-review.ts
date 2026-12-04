@@ -6,7 +6,6 @@ import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { type Plugin, tool } from "@opencode-ai/plugin"
-import type { Plugin as PluginV2 } from "@opencode/plugin"
 
 // Retry cleanup long enough for transient file locks, such as antivirus scans, to clear.
 const backgroundCleanupMaxRetries = 20
@@ -660,10 +659,6 @@ export const OpenCodeReviewPlugin: Plugin = async ({ client, worktree }) => {
 // The default export at the bottom of this file serves both versions: V2
 // reads `id` + `setup`, V1 reads `server`. All OCR logic above is shared.
 //
-// The V2 API is imported as types only (`import type`), and the definition
-// below is a plain object literal: `Plugin.define` is an identity function,
-// so V1 never needs the `@opencode/plugin` package at runtime.
-//
 // V2 limitations (no equivalent in the V2 tool API): tool execution has no
 // abort signal, so cancellation relies on the overall timeout, and the
 // per-session working directory is resolved from the session location.
@@ -780,7 +775,34 @@ const delegateRuleInputSchema = {
   additionalProperties: false,
 }
 
-async function resolveSessionCwd(ctx: PluginV2.Context, sessionID: string): Promise<string> {
+type V2Delivery = "steer" | "queue"
+type V2Transform<Definition> = (register: (editor: { add(definition: Definition): void }) => void) => Promise<unknown>
+
+interface V2Context {
+  location: { directory: string }
+  session: {
+    get(input: { sessionID: string }): Promise<{ location: { directory: string }; subpath?: string | undefined }>
+    prompt(input: { sessionID: string; text: string; delivery: V2Delivery }): Promise<unknown>
+  }
+  tool: {
+    transform: V2Transform<{
+      name: string
+      description: string
+      input: Record<string, unknown>
+      execute(input: unknown, context: { sessionID: string }): Promise<{ content: string }>
+    }>
+  }
+  command: {
+    list(): Promise<{ data: readonly { name: string }[] }>
+    transform: V2Transform<{
+      name: string
+      description: string
+      execute(input: { sessionID: string; prompt: { text?: string | undefined }; delivery: V2Delivery }): Promise<void>
+    }>
+  }
+}
+
+async function resolveSessionCwd(ctx: V2Context, sessionID: string): Promise<string> {
   try {
     const session = await ctx.session.get({ sessionID })
     const directory = session.location.directory
@@ -791,7 +813,7 @@ async function resolveSessionCwd(ctx: PluginV2.Context, sessionID: string): Prom
   }
 }
 
-async function setupV2(ctx: PluginV2.Context): Promise<void> {
+async function setupV2(ctx: V2Context): Promise<void> {
   await ctx.tool.transform((editor) => {
     editor.add({
       name: "ocr_review",

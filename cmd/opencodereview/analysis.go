@@ -58,7 +58,7 @@ func analysisInputForReview(cc *commonContext, opts reviewOptions, runtime *llmR
 		input.ExcludePatterns = append([]string(nil), cc.FileFilter.Exclude...)
 	}
 	if opts.background != "" {
-		input.Contexts = []behaviortask.Context{{ID: "background", Kind: "background", Source: "review background input", Version: "v1", CollectedAt: time.Now().UTC().Format(time.RFC3339), Content: opts.background}}
+		input.Contexts = []behaviortask.Context{{ID: "background", Kind: "background", Source: "review background input", CollectedAt: time.Now().UTC().Format(time.RFC3339), Content: opts.background}}
 	}
 	return analysisRequest{
 		input: input, endpoint: runtime.Endpoint, rawHolder: runtime.RawHolder, maxTokens: cc.Template.MaxTokens,

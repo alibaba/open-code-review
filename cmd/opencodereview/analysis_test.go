@@ -6,6 +6,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"encoding/pem"
 	"errors"
@@ -476,6 +477,12 @@ func TestReviewWithAnalysisHTTP(test *testing.T) {
 				test.Fatalf("missing peer report: %s", data)
 			}
 			report := payload.AnalysisMeta
+			if bytes.Contains(data, []byte(`"template_version":`)) || bytes.Contains(data, []byte(`"tools_version":`)) {
+				test.Fatal("combined output contains retired analysis version fields")
+			}
+			if len(report.ContextIndex) != 1 || report.ContextIndex[0].ID != "background" || report.ContextIndex[0].ContentHash != fmt.Sprintf("%x", sha256.Sum256([]byte(background))) {
+				test.Fatalf("unexpected --background metadata: %+v", report.ContextIndex)
+			}
 			const warning = "[ocr] warning: analysis execution "
 			if (report.Status == "completed" && strings.Contains(stderr, warning)) || (report.Status != "completed" && !strings.Contains(stderr, warning+report.Status)) {
 				test.Fatalf("unexpected warning for %s analysis: %s", report.Status, stderr)
@@ -750,6 +757,9 @@ func TestAnalysisPreservesCommitReview(test *testing.T) {
 			data, err := os.ReadFile(filepath.Join(report.ArtifactDir, "result.json"))
 			if err != nil || json.Unmarshal(data, &stored) != nil || stored.Status != want || stored.SessionID != combined.SessionID {
 				test.Fatalf("persisted result: %s, %v", data, err)
+			}
+			if stored.OCRVersion == "" || stored.OCRVersion != combined.Manifest.Execution.OCRVersion || bytes.Contains(data, []byte(`"template_version":`)) || bytes.Contains(data, []byte(`"tools_version":`)) {
+				test.Fatalf("persisted version metadata: %s (manifest version %q)", data, combined.Manifest.Execution.OCRVersion)
 			}
 			for _, result := range []*jsonOutput{&plain, &combined} {
 				result.SchemaVersion, result.ReviewStatus, result.SessionID, result.TraceID = "", "", "", ""

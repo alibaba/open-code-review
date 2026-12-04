@@ -66,7 +66,6 @@ func TestBehaviorMainTaskMessageStructure(test *testing.T) {
 
 func TestBehaviorTemplateValidation(test *testing.T) {
 	for _, mutate := range []func(*BehaviorTemplate){
-		func(tpl *BehaviorTemplate) { tpl.Version = "" },
 		func(tpl *BehaviorTemplate) { tpl.MaxTokens = 0 },
 		func(tpl *BehaviorTemplate) { tpl.MaxCompletionTokens = 0 },
 		func(tpl *BehaviorTemplate) { tpl.MaxToolRequestTimes = 0 },
@@ -92,9 +91,6 @@ func TestBehaviorReportFocusSurvivesEveryPhase(test *testing.T) {
 	if err != nil {
 		test.Fatal(err)
 	}
-	if behavior.Version != "ocr.behavior-prompts/v9" {
-		test.Fatalf("unversioned report guidance: %s", behavior.Version)
-	}
 	for _, phase := range []struct {
 		name     string
 		content  string
@@ -119,7 +115,7 @@ func TestBehaviorReportFocusSurvivesEveryPhase(test *testing.T) {
 		})
 	}
 	for _, content := range []string{behavior.MainTask.Messages[0].Content, behavior.MainTask.Messages[1].Content, behavior.FinalRound.Messages[0].Content} {
-		for _, required := range []string{"## for sections and ### for subsections", "standalone bold text", "at least two concrete scenarios", "evidence-supported before/after behavior", "default to a compact before/after table", "Scenario | Before | After", "single change or unverified old behavior"} {
+		for _, required := range []string{"### for sections and #### for subsections", "`### Pre-merge maintainer decisions`", "standalone bold text", "at least two concrete scenarios", "evidence-supported before/after behavior", "default to a compact before/after table", "Scenario | Before | After", "single change or unverified old behavior"} {
 			if !strings.Contains(content, required) {
 				test.Errorf("missing presentation guidance %q", required)
 			}

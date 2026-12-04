@@ -363,9 +363,13 @@ if any("OpenCodeReview" in n.get("body", "") for n in notes):
     print("OCR already reviewed this MR. Skipping to save tokens.")
     sys.exit(0)
 
-# ...otherwise call `ocr review ...` as usual and write the JSON to
-# the file the posting step expects.
+# ...otherwise call `ocr review ...` as usual, write the JSON, then run post_review.py.
+# Exit with the review's non-zero status, or the poster's status when it passed.
 ```
+
+`post_review.py` betiğini incelemeden sonra sarmalayıcının içinden çalıştırın ve şablondaki ayrı gönderim adımını kaldırın. Atlanan bir çalıştırma sonuç yazmaz; `post_review.py` ise sonuç yoksa sıfırdan farklı bir çıkış koduyla sonlanır. Bu yüzden ayrı bir gönderim adımı, zaten incelenmiş bir MR'a yapılan her push'ta işin başarısız olmasına yol açar.
+Sarmalayıcı, inceleme başarısızsa onun çıkış kodunu, başarılıysa gönderim çıkış kodunu döndürmelidir; kısmi sonuçların başarıyla gönderilmesi OCR hatasını gizlememelidir.
+İnceleme atlandığında dotenv raporu üretilmez; sonraki işler `OCR_COMMENTS_*` değişkenlerinin veya `OCR_SUMMARY_URL` değerinin ayarlandığını varsaymamalıdır.
 
 Yeniden incelemeyi zorlamak için önceki OCR notlarını silin. Sonraki akış bunları bulamayacağı için devam eder.
 
