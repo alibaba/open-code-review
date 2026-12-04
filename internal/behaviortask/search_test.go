@@ -176,7 +176,7 @@ func writeSearchBoundaryFile(test *testing.T, repository, name, content string) 
 	}
 }
 
-func assertSearchBoundaryPaths(test *testing.T, code *codeTools, side string, patterns []any, want []string) {
+func assertSearchBoundaryPaths(test *testing.T, code *codeTools, side string, patterns any, want []string) {
 	test.Helper()
 	batches, err := code.searchPaths(test.Context(), map[string]any{"file_patterns": patterns}, side)
 	if err != nil {
@@ -225,6 +225,7 @@ func TestSearchPathsBoundaryIndexConflicts(test *testing.T) {
 					assertSearchBoundaryPaths(test, code, side, []any{name}, []string{name})
 				}
 				assertSearchBoundaryPaths(test, code, side, []any{"directory-to-file/"}, []string{"directory-to-file/child.go"})
+				assertSearchBoundaryPaths(test, code, side, "directory-to-file/", []string{"directory-to-file/child.go"})
 				wantAll := []string{"directory-to-file/child.go", "file-to-directory", "main.go", "removed.go", "renamed.go"}
 				assertSearchBoundaryPaths(test, code, side, nil, wantAll)
 			})
@@ -268,5 +269,35 @@ func TestSearchPathsBoundaryWindowsAndLiteralPatterns(test *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestSearchPathsRejectsIllegalFilePatterns(test *testing.T) {
+	input := fixture(test)
+	code, err := prepareCodeTools(test.Context(), input)
+	if err != nil {
+		test.Fatal(err)
+	}
+	for _, scenario := range []struct {
+		name     string
+		patterns any
+	}{
+		{name: "number", patterns: float64(1)},
+		{name: "object", patterns: map[string]any{"pkg": true}},
+		{name: "bool", patterns: true},
+		{name: "array_with_number", patterns: []any{"*.go", float64(1)}},
+	} {
+		test.Run(scenario.name, func(test *testing.T) {
+			batches, err := code.searchPaths(test.Context(), map[string]any{"file_patterns": scenario.patterns}, "new")
+			if err == nil {
+				test.Fatalf("got batches %v, want named file_patterns error", batches)
+			}
+			if err.Error() != tool.FilePatternsTypeError {
+				test.Fatalf("got error %q, want %q", err, tool.FilePatternsTypeError)
+			}
+			if batches != nil {
+				test.Fatalf("got batches %v, want nil on illegal file_patterns", batches)
+			}
+		})
 	}
 }
