@@ -57,6 +57,38 @@ function installSignalHandlers(child, platform, signalTarget) {
   };
 }
 
+function isConfigShow(args) {
+  const command = [];
+  let help = false;
+
+  // --color is the root persistent flag and can appear around the command.
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    const equals = arg.indexOf("=");
+    const flag = equals === -1 ? arg : arg.slice(0, equals);
+    const value = equals === -1 ? undefined : arg.slice(equals + 1);
+    switch (flag) {
+      case "--color":
+        if (value === undefined && ++i === args.length) return false;
+        break;
+      case "--help":
+      case "-h":
+        if (value === undefined || /^(1|t|T|true|True|TRUE)$/.test(value)) {
+          help = true;
+        } else if (/^(0|f|F|false|False|FALSE)$/.test(value)) {
+          help = false;
+        } else {
+          return false;
+        }
+        break;
+      default:
+        if (arg !== "--" || i !== args.length - 1) command.push(arg);
+    }
+  }
+
+  return !help && command.length === 2 && command[0] === "config" && command[1] === "show";
+}
+
 module.exports = { launcherExitCode, forwardSignal, installSignalHandlers };
 
 if (require.main !== module) {
@@ -86,7 +118,8 @@ try {
   }
 } catch (_) {}
 
-if (!process.env.OCR_NO_UPDATE) {
+const args = process.argv.slice(2);
+if (!process.env.OCR_NO_UPDATE && !isConfigShow(args)) {
   const stateDir = path.join(os.homedir(), ".opencodereview");
   const tsFile = path.join(stateDir, "last-update-check");
   const cooldownMs =
@@ -109,7 +142,7 @@ if (!process.env.OCR_NO_UPDATE) {
   }
 }
 
-const child = spawn(binaryPath, process.argv.slice(2), {
+const child = spawn(binaryPath, args, {
   stdio: "inherit",
   env: process.env,
 });
