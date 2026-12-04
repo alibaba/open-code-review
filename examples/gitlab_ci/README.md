@@ -70,7 +70,7 @@ You need a token with `api` scope to post discussions on MRs. Options:
 When an MR is reviewed, comments appear as:
 
 - **Inline discussions**: Directly on the changed lines in the MR diff view, each prefixed with a `[category · severity]` badge when the LLM provided that metadata
-- **Summary note**: A single note (updated in place across runs by default) summarizing the total number of issues found, with mutually-exclusive counts (inline / summary / routed / skipped / failed) and a detailed warnings list. When matching primary summaries already exist, the newest by creation time is reused; continuation notes are excluded.
+- **Summary note**: A single note (updated in place across runs by default) summarizing the total number of issues found, with mutually-exclusive counts (inline / summary / routed / skipped / failed) and a detailed warnings list. When matching primary summaries exist in the most recent 1,000 notes, the newest by creation time is reused; continuation notes are excluded.
 - **Fallback notes**: Findings that could not be posted inline (no line info, routed by policy, or whose position could not be resolved against the diff) are collected into the summary note, each tagged with the reason it ended up there
 
 ### Inline Discussion Example

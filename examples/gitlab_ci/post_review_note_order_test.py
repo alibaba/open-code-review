@@ -15,7 +15,7 @@ from post_review_test import DEFAULT_CONFIG, FakeResponse, pr
 class NoteOrderTest(unittest.TestCase):
     def test_publication_updates_the_newest_matching_primary_summary(self):
         for sticky in (False, True):
-            for count in (2, 103):
+            for count in (2, 103, 1100):
                 with self.subTest(sticky=sticky, count=count):
                     config = dict(DEFAULT_CONFIG, sticky_summary=sticky)
                     run_tag = config["run_tag"]
@@ -65,7 +65,56 @@ class NoteOrderTest(unittest.TestCase):
                     self.assertIn("latest review", writes[0][2]["body"])
                     self.assertEqual(stats["summary_url"],
                                      "https://gitlab.example/note_%s" % count)
-                    self.assertEqual(pages, [1] if count == 2 else [1, 2])
+                    expected_pages = min(len(notes) // 100 + 1, pr.GitLabPoster.MAX_PAGES)
+                    self.assertEqual(pages, list(range(1, expected_pages + 1)))
+
+    def test_repeated_publication_reuses_a_summary_in_the_newest_page_window(self):
+        for sticky in (False, True):
+            with self.subTest(sticky=sticky):
+                config = dict(DEFAULT_CONFIG, sticky_summary=sticky)
+                created = datetime(2026, 12, 1, tzinfo=timezone.utc)
+                notes = [{"id": index, "body": "discussion",
+                          "created_at": (created + timedelta(seconds=index)).isoformat()}
+                         for index in range(1, 1101)]
+                notes[1049]["body"] = pr.wrap_summary_body("previous result", config["run_tag"])
+                writes, pages = [], []
+
+                def response(req, timeout=None):
+                    url = urllib.parse.urlsplit(req.full_url)
+                    if req.method == "GET":
+                        query = urllib.parse.parse_qs(url.query)
+                        page = int(query.get("page", ["1"])[0])
+                        pages.append(page)
+                        ordered = sorted(notes,
+                                         key=lambda note: note[query.get("order_by", ["created_at"])[0]],
+                                         reverse=query.get("sort", ["desc"]) != ["asc"])
+                        start = (page - 1) * 100
+                        return FakeResponse(json.dumps(ordered[start:start + 100]).encode())
+                    body = json.loads(req.data)["body"]
+                    if req.method == "POST":
+                        note_id = len(notes) + 1
+                        notes.append({"id": note_id, "body": body,
+                                      "created_at": (created + timedelta(seconds=note_id)).isoformat()})
+                    else:
+                        note_id = int(url.path.rsplit("/", 1)[1])
+                        notes[note_id - 1]["body"] = body
+                    writes.append((req.method, url.path))
+                    return FakeResponse(json.dumps({
+                        "id": note_id, "web_url": "https://gitlab.example/note_%s" % note_id,
+                    }).encode())
+
+                with mock.patch.object(pr.urllib.request, "urlopen", response), \
+                        mock.patch.object(pr, "_sleep", lambda _: None):
+                    for message in ("first update", "second update"):
+                        poster = pr.make_poster("https://gitlab.example/mr/1", "test-token",
+                                                "PRIVATE-TOKEN", config)
+                        stats = pr.publish({"comments": [], "message": message},
+                                           None, poster, config, sleep=lambda _: None)
+                        self.assertEqual(stats["summary_url"], "https://gitlab.example/note_1050")
+                self.assertEqual(writes, [("PUT", "/mr/1/notes/1050")] * 2)
+                self.assertEqual(pages, list(range(1, pr.GitLabPoster.MAX_PAGES + 1)) * 2)
+                self.assertEqual(len(notes), 1100)
+                self.assertIn("second update", notes[1049]["body"])
 
     def test_an_empty_history_still_creates_one_summary(self):
         writes = []

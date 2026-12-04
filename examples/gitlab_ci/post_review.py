@@ -1119,11 +1119,11 @@ class GitLabPoster:
                 "rate_limit_remaining": resp.get("rate_limit_remaining")}
 
     def list_notes(self):
-        """Return all MR notes, or None when the read failed."""
+        """Return the newest page window oldest-first, or None on read failure."""
         all_notes = []
         page = 1
         while page <= self.MAX_PAGES:
-            resp = self._read_with_pacing("/notes?per_page=100&page=%d&sort=asc&order_by=created_at" % page)
+            resp = self._read_with_pacing("/notes?per_page=100&page=%d&sort=desc&order_by=created_at" % page)
             if not resp.get("success"):
                 return None
             data = resp.get("data") or []
@@ -1131,6 +1131,7 @@ class GitLabPoster:
             if len(data) < 100:
                 break
             page += 1
+        all_notes.reverse()
         return all_notes
 
     def list_discussions(self):
