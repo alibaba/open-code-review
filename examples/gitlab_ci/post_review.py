@@ -815,7 +815,8 @@ def _get_header(headers, name):
     elif name.lower() in headers:
         val = headers[name.lower()]
     else:
-        return None
+        val = next((value for key, value in headers.items()
+                    if key.lower() == name.lower()), None)
     return str(val).strip() if val is not None else None
 
 
@@ -1118,49 +1119,60 @@ class GitLabPoster:
                 "error_body": resp.get("error_body"),
                 "rate_limit_remaining": resp.get("rate_limit_remaining")}
 
-    def list_notes(self):
-        """Return all MR notes, or None when the read failed."""
-        all_notes = []
+    def _read_collection(self, resource):
+        """Return observed items and whether the bounded history read is complete."""
+        items = []
         page = 1
-        while page <= self.MAX_PAGES:
-            resp = self._read_with_pacing("/notes?per_page=100&page=%d" % page)
+        for _ in range(self.MAX_PAGES):
+            resp = self._read_with_pacing("%s?per_page=100&page=%d" % (resource, page))
             if not resp.get("success"):
-                return None
-            data = resp.get("data") or []
-            all_notes.extend(data)
-            if len(data) < 100:
-                break
-            page += 1
-        return all_notes
+                return items, False
+            data = resp.get("data")
+            if not isinstance(data, list):
+                log("[history] %s did not return a collection; history is incomplete." % resource)
+                return items, False
+            items.extend(data)
+            next_page = _get_header(resp.get("headers") or {}, "X-Next-Page")
+            if next_page is None:
+                if len(data) < 100:
+                    return items, True
+                page += 1
+            elif next_page == "":
+                return items, True
+            else:
+                try:
+                    following = int(next_page)
+                except ValueError:
+                    following = page
+                if following <= page:
+                    log("[history] %s returned an invalid next page; history is incomplete." % resource)
+                    return items, False
+                page = following
+        log("[history] %s reached the %d-page limit; history is incomplete."
+            % (resource, self.MAX_PAGES))
+        return items, False
+
+    def list_notes(self):
+        """Return all MR notes, or None when the read failed or is incomplete."""
+        notes, complete = self._read_collection("/notes")
+        return notes if complete else None
 
     def list_discussions(self):
-        """Return all MR discussions, or None when the read failed."""
-        all_disc = []
-        page = 1
-        while page <= self.MAX_PAGES:
-            resp = self._read_with_pacing("/discussions?per_page=100&page=%d" % page)
-            if not resp.get("success"):
-                return None
-            data = resp.get("data") or []
-            all_disc.extend(data)
-            if len(data) < 100:
-                break
-            page += 1
-        return all_disc
+        """Return all MR discussions, or None when the read failed or is incomplete."""
+        discussions, complete = self._read_collection("/discussions")
+        return discussions if complete else None
 
     # ---- discussions (idempotent) ----
 
     def _is_comment_posted(self, comment_id):
-        """True/False when the read succeeds; None when the read API failed."""
-        discussions = self.list_discussions()
-        if discussions is None:
-            return None
+        """True if observed, False if absent from complete history, otherwise None."""
+        discussions, complete = self._read_collection("/discussions")
         needle = "<!-- %s -->" % comment_id
         for d in discussions:
             for note in (d.get("notes") or []):
                 if needle in (note.get("body") or ""):
                     return True
-        return False
+        return False if complete else None
 
     def post_discussion(self, discussion, comment_id=None):
         """POST a discussion with idempotent reconciliation on ambiguous failures."""
@@ -1185,9 +1197,9 @@ class GitLabPoster:
                     log("Comment %s already posted; treating as success." % comment_id)
                     return self._success_result(last, reconciled=True)
                 if posted is None:
-                    # Read API unavailable — cannot tell. Skip retry to avoid a
+                    # History unavailable or incomplete — cannot tell. Skip retry to avoid a
                     # duplicate; surface as a failure with an explicit reason.
-                    return self._failed_result(last, "idempotency check unavailable (read API failed)")
+                    return self._failed_result(last, "idempotency check unavailable (discussion history is incomplete)")
                 # False → genuinely absent; continue to the retry.
         return self._failed_result(last)
 
