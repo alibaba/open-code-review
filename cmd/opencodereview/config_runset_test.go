@@ -49,6 +49,61 @@ func TestRunConfigSetPersists(t *testing.T) {
 		}
 	})
 
+	echoCases := []struct {
+		name, key, value, want string
+		secrets                []string
+	}{
+		{"mcp env", "mcp_servers.docs.env", `["DOCS_TOKEN=hunter2secret","REGION=eu"]`,
+			`["DOCS_TOKEN=***","REGION=***"]`, []string{"hunter2secret", "eu\""}},
+		{"mcp headers", "mcp_servers.docs.headers", `{"Authorization":"Bearer hunter2secret"}`,
+			"Authorization=***", []string{"hunter2secret"}},
+		{"llm extra headers", "llm.extra_headers", "X-Org=hunter2secret",
+			"X-Org=***", []string{"hunter2secret"}},
+		{"custom provider extra headers", "custom_providers.gw.extra_headers", "X-Org=hunter2secret,X-Team=blue",
+			"X-Org=***,X-Team=***", []string{"hunter2secret", "blue"}},
+		{"extra headers quoted comma", "llm.extra_headers", `X-Key="partA,partB=partC"`,
+			"X-Key=***", []string{"partA", "partB", "partC"}},
+		{"preset provider extra headers", "providers.openai.extra_headers", "X-Org=hunter2secret",
+			"X-Org=***", []string{"hunter2secret"}},
+	}
+	for _, tc := range echoCases {
+		t.Run("echo redacts "+tc.name, func(t *testing.T) {
+			setTestHome(t, t.TempDir())
+			if strings.HasPrefix(tc.key, "custom_providers.gw.") {
+				captureStdout(t, func() {
+					if err := runConfigSet("custom_providers.gw.protocol", "openai"); err != nil {
+						t.Fatalf("seed protocol: %v", err)
+					}
+				})
+			}
+			out := captureStdout(t, func() {
+				if err := runConfigSet(tc.key, tc.value); err != nil {
+					t.Fatalf("runConfigSet: %v", err)
+				}
+			})
+			for _, secret := range tc.secrets {
+				if strings.Contains(out, secret) {
+					t.Errorf("stdout leaks %q: %q", secret, out)
+				}
+			}
+			if !strings.Contains(out, tc.want) {
+				t.Errorf("stdout = %q, want it to contain %q", out, tc.want)
+			}
+		})
+	}
+
+	t.Run("command key stays unmasked", func(t *testing.T) {
+		setTestHome(t, t.TempDir())
+		out := captureStdout(t, func() {
+			if err := runConfigSet("providers.openai.api_key_cmd", "pass show openai"); err != nil {
+				t.Fatalf("runConfigSet: %v", err)
+			}
+		})
+		if !strings.Contains(out, "pass show openai") {
+			t.Errorf("stdout = %q, want the command echoed", out)
+		}
+	})
+
 	t.Run("invalid key returns error", func(t *testing.T) {
 		if err := runConfigSet("no_such_key", "x"); err == nil {
 			t.Error("expected error for unknown config key")

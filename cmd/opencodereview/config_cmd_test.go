@@ -203,6 +203,33 @@ func TestShouldMaskConfigValue(t *testing.T) {
 	}
 }
 
+func TestDisplayConfigValue(t *testing.T) {
+	tests := []struct {
+		name, key, value, want string
+	}{
+		{"api key masked", "providers.x.api_key", "sk-supersecretvalue", "sk-s***alue"},
+		{"api key cmd unmasked", "providers.x.api_key_cmd", "pass show x", "pass show x"},
+		{"mcp env keeps names", "mcp_servers.docs.env", `["A=1","B=two"]`, `["A=***","B=***"]`},
+		{"mcp env invalid json", "mcp_servers.docs.env", "nope", "***"},
+		{"mcp env entry without equals", "mcp_servers.docs.env", `["A"]`, `["***"]`},
+		{"mcp headers json", "mcp_servers.docs.headers", `{"B":"1","A":"2"}`, "A=***,B=***"},
+		{"extra headers pairs", "llm.extra_headers", "B=1, A=2", "A=***,B=***"},
+		{"extra headers quoted comma", "llm.extra_headers", `X-Key="partA,partB=partC"`, "X-Key=***"},
+		{"extra headers json", "llm.extra_headers", `{"A":"2"}`, "A=***"},
+		{"extra headers malformed", "llm.extra_headers", "novalue", "***"},
+		{"dotted mcp name", "mcp_servers.a.b.env", `["K=v"]`, `["K=***"]`},
+		{"mcp args unchanged", "mcp_servers.docs.args", `["--flag"]`, `["--flag"]`},
+		{"plain key unchanged", "language", "zh", "zh"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := displayConfigValue(tt.key, tt.value); got != tt.want {
+				t.Errorf("displayConfigValue(%q, %q) = %q, want %q", tt.key, tt.value, got, tt.want)
+			}
+		})
+	}
+}
+
 func TestSetConfigValueProviderEntryNonPresetWritesCustomProvider(t *testing.T) {
 	cfg := &Config{}
 
