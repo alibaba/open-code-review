@@ -26,10 +26,11 @@ const (
 	// counted and named: without it a gitignored path was appended to neither
 	// the reviewable nor the excluded list, and a preview reported zero files
 	// with nothing to say where they had gone.
-	ExcludeGitignore ExcludeReason = "gitignore"
-	ExcludeDeleted   ExcludeReason = "deleted"
-	ExcludeBinary    ExcludeReason = "binary"
-	ExcludeTooLarge  ExcludeReason = "too_large"
+	ExcludeGitignore   ExcludeReason = "gitignore"
+	ExcludeDeleted     ExcludeReason = "deleted"
+	ExcludeBinary      ExcludeReason = "binary"
+	ExcludeInvalidUTF8 ExcludeReason = "invalid_utf8"
+	ExcludeTooLarge    ExcludeReason = "too_large"
 )
 
 // IsExclusion reports whether r is one of the defined exclusion reasons.
@@ -37,7 +38,7 @@ const (
 func (r ExcludeReason) IsExclusion() bool {
 	switch r {
 	case ExcludeUserRule, ExcludeExtension, ExcludeDefaultPath, ExcludeSecret,
-		ExcludeProviderDirectory, ExcludeGitignore, ExcludeDeleted, ExcludeBinary, ExcludeTooLarge:
+		ExcludeProviderDirectory, ExcludeGitignore, ExcludeDeleted, ExcludeBinary, ExcludeInvalidUTF8, ExcludeTooLarge:
 		return true
 	default:
 		return false
