@@ -22,7 +22,7 @@ the old-side line itself by parsing the same merge-base diff the review ran on
 (`git diff merge-base(from, to)..to`).
 
 Standard library only (json, urllib, subprocess) so it runs on the stock
-node:20 / python image used by the pipeline.
+node:latest / python image used by the pipeline.
 """
 
 import argparse
