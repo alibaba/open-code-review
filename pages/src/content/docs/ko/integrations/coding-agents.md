@@ -11,13 +11,13 @@ Open Code Review(OCR)는 플랫폼별 플러그인과 공용 Agent Skills를 통
 | 코딩 에이전트 | 연동 방식 | 설치 안내 |
 | --- | --- | --- |
 | Claude Code | 슬래시 명령 | [Claude Code 가이드](../claude-code/) |
-| GitHub Copilot CLI | 스킬 | [GitHub Copilot CLI 가이드](../copilot-cli/) |
-| Codex | 스킬 | [Codex 플러그인 안내](https://github.com/alibaba/open-code-review/blob/main/plugins/open-code-review/README.md#codex) |
-| Cursor | 스킬 | [Cursor 플러그인 안내](https://github.com/alibaba/open-code-review/blob/main/plugins/open-code-review/README.md#cursor) |
-| Google Antigravity | 스킬 | [Google Antigravity 설치 안내](../agent-skill/#google-antigravity) |
-| Kimi Code | 슬래시 명령과 스킬 | [Kimi Code 플러그인 안내](https://github.com/alibaba/open-code-review/blob/main/plugins/open-code-review/README.md#kimi-code) |
+| GitHub Copilot CLI | Agent Skills | [GitHub Copilot CLI 가이드](../copilot-cli/) |
+| Codex | Agent Skills | [Codex 플러그인 안내](https://github.com/alibaba/open-code-review/blob/main/plugins/open-code-review/README.md#codex) |
+| Cursor | Agent Skills | [Cursor 플러그인 안내](https://github.com/alibaba/open-code-review/blob/main/plugins/open-code-review/README.md#cursor) |
+| Google Antigravity | Agent Skills | [Google Antigravity 설치 안내](../agent-skill/#google-antigravity) |
+| Kimi Code | 슬래시 명령과 Agent Skills | [Kimi Code 플러그인 안내](https://github.com/alibaba/open-code-review/blob/main/plugins/open-code-review/README.md#kimi-code) |
 | OpenCode | 네이티브 도구 | [OpenCode 연동 가이드](https://github.com/alibaba/open-code-review/blob/main/plugins/open-code-review/opencode/README.md) |
-| QCA Forward | 스킬과 Forward 템플릿 | [QCA Forward 연동 가이드](https://github.com/alibaba/open-code-review/blob/main/plugins/open-code-review/qca/README.md) |
+| QCA Forward | Agent Skill과 Forward 템플릿 | [QCA Forward 연동 가이드](https://github.com/alibaba/open-code-review/blob/main/plugins/open-code-review/qca/README.md) |
 
 ## 리뷰 모드 선택 {#choose-a-review-mode}
 

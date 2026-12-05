@@ -4,20 +4,20 @@ sidebar:
   order: 0
 ---
 
-Open Code Review (OCR) provides coding agent integrations through platform-specific plugins and portable Agent Skills.
+Open Code Review (OCR) integrates with coding agents through platform-specific plugins and portable Agent Skills.
 
 ## Choose your agent
 
 | Agent | Integration | Setup |
 | --- | --- | --- |
 | Claude Code | Slash commands | [Claude Code guide](../claude-code/) |
-| GitHub Copilot CLI | Skills | [Copilot CLI guide](../copilot-cli/) |
-| Codex | Skills | [Codex setup](https://github.com/alibaba/open-code-review/blob/main/plugins/open-code-review/README.md#codex) |
-| Cursor | Skills | [Cursor setup](https://github.com/alibaba/open-code-review/blob/main/plugins/open-code-review/README.md#cursor) |
-| Google Antigravity | Skills | [Antigravity setup](../agent-skill/#google-antigravity) |
-| Kimi Code | Slash commands and skills | [Kimi Code setup](https://github.com/alibaba/open-code-review/blob/main/plugins/open-code-review/README.md#kimi-code) |
+| GitHub Copilot CLI | Agent Skills | [Copilot CLI guide](../copilot-cli/) |
+| Codex | Agent Skills | [Codex setup](https://github.com/alibaba/open-code-review/blob/main/plugins/open-code-review/README.md#codex) |
+| Cursor | Agent Skills | [Cursor setup](https://github.com/alibaba/open-code-review/blob/main/plugins/open-code-review/README.md#cursor) |
+| Google Antigravity | Agent Skills | [Antigravity setup](../agent-skill/#google-antigravity) |
+| Kimi Code | Slash commands and Agent Skills | [Kimi Code setup](https://github.com/alibaba/open-code-review/blob/main/plugins/open-code-review/README.md#kimi-code) |
 | OpenCode | Native tools | [OpenCode guide](https://github.com/alibaba/open-code-review/blob/main/plugins/open-code-review/opencode/README.md) |
-| QCA Forward | Skill and template | [QCA Forward guide](https://github.com/alibaba/open-code-review/blob/main/plugins/open-code-review/qca/README.md) |
+| QCA Forward | Agent Skill and Forward template | [QCA Forward guide](https://github.com/alibaba/open-code-review/blob/main/plugins/open-code-review/qca/README.md) |
 
 ## Choose a review mode
 
@@ -28,4 +28,4 @@ QCA Forward uses delegated review. Every other integration in the table supports
 
 ## Other coding agents
 
-For other agents that support Agent Skills and local command execution, follow the [Agent Skill guide](../agent-skill/).
+For coding agent integrations on other platforms, follow the [Agent Skill guide](../agent-skill/) if your agent can load Agent Skills and run local commands.

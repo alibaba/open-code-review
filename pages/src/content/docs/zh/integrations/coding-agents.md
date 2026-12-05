@@ -17,7 +17,7 @@ Open Code Review（OCR）支持通过平台插件和通用 Agent Skills 实现�
 | Google Antigravity | Agent Skills | [Google Antigravity 安装说明](../agent-skill/#google-antigravity) |
 | Kimi Code | 斜杠命令和 Agent Skills | [Kimi Code 插件说明](https://github.com/alibaba/open-code-review/blob/main/plugins/open-code-review/README.md#kimi-code) |
 | OpenCode | 原生工具 | [OpenCode 集成指南](https://github.com/alibaba/open-code-review/blob/main/plugins/open-code-review/opencode/README.md) |
-| QCA Forward | Skill 和 Forward 模板 | [QCA Forward 集成指南](https://github.com/alibaba/open-code-review/blob/main/plugins/open-code-review/qca/README.md) |
+| QCA Forward | Agent Skill 和 Forward 模板 | [QCA Forward 集成指南](https://github.com/alibaba/open-code-review/blob/main/plugins/open-code-review/qca/README.md) |
 
 ## 选择评审模式 {#choose-a-review-mode}
 

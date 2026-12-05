@@ -11,13 +11,13 @@ Open Code Review（OCR）のコーディングエージェント連携には、�
 | コーディングエージェント | 連携方法 | セットアップ |
 | --- | --- | --- |
 | Claude Code | スラッシュコマンド | [Claude Code ガイド](../claude-code/) |
-| GitHub Copilot CLI | スキル | [GitHub Copilot CLI ガイド](../copilot-cli/) |
-| Codex | スキル | [Codex プラグインの手順](https://github.com/alibaba/open-code-review/blob/main/plugins/open-code-review/README.md#codex) |
-| Cursor | スキル | [Cursor プラグインの手順](https://github.com/alibaba/open-code-review/blob/main/plugins/open-code-review/README.md#cursor) |
-| Google Antigravity | スキル | [Google Antigravity の手順](../agent-skill/#google-antigravity) |
-| Kimi Code | スラッシュコマンドとスキル | [Kimi Code プラグインの手順](https://github.com/alibaba/open-code-review/blob/main/plugins/open-code-review/README.md#kimi-code) |
+| GitHub Copilot CLI | Agent Skills | [GitHub Copilot CLI ガイド](../copilot-cli/) |
+| Codex | Agent Skills | [Codex プラグインの手順](https://github.com/alibaba/open-code-review/blob/main/plugins/open-code-review/README.md#codex) |
+| Cursor | Agent Skills | [Cursor プラグインの手順](https://github.com/alibaba/open-code-review/blob/main/plugins/open-code-review/README.md#cursor) |
+| Google Antigravity | Agent Skills | [Google Antigravity の手順](../agent-skill/#google-antigravity) |
+| Kimi Code | スラッシュコマンドと Agent Skills | [Kimi Code プラグインの手順](https://github.com/alibaba/open-code-review/blob/main/plugins/open-code-review/README.md#kimi-code) |
 | OpenCode | ネイティブツール | [OpenCode 連携ガイド](https://github.com/alibaba/open-code-review/blob/main/plugins/open-code-review/opencode/README.md) |
-| QCA Forward | スキルと Forward テンプレート | [QCA Forward 連携ガイド](https://github.com/alibaba/open-code-review/blob/main/plugins/open-code-review/qca/README.md) |
+| QCA Forward | Agent Skill と Forward テンプレート | [QCA Forward 連携ガイド](https://github.com/alibaba/open-code-review/blob/main/plugins/open-code-review/qca/README.md) |
 
 ## レビューモードを選ぶ {#choose-a-review-mode}
 
