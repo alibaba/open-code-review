@@ -15,9 +15,7 @@ import type { DocSlug, LocalizedDocs } from './types';
 
 const LANGUAGES = ['en', 'zh', 'ja', 'ko', 'ru', 'tr'] as const;
 
-/* The order the previous synchronous search iterated (the historical enDocs
- * key order). Result ordering must stay identical after the lazy-loading
- * split, so it is pinned here. */
+/* Keep search result ordering stable as the directory grows. */
 const EXPECTED_SLUG_ORDER: readonly DocSlug[] = [
   'quickstart',
   'installation',
@@ -31,6 +29,7 @@ const EXPECTED_SLUG_ORDER: readonly DocSlug[] = [
   'mcp',
   'viewer',
   'telemetry',
+  'coding-agents',
   'agent-skill',
   'claude-code',
   'cicd',
@@ -67,6 +66,20 @@ describe('docs directory', () => {
     ) as LocalizedDocs;
     const results = searchDocs('shared-token', { language: 'en', docs });
     expect(results.map(r => r.slug)).toEqual([...EXPECTED_SLUG_ORDER]);
+  });
+
+  it.each(['en', 'vi', 'id'] as const)('loads and searches the English coding agent overview in %s', async language => {
+    const docs = await loadLanguageContent(language);
+    const english = language === 'en' ? undefined : await loadLanguageContent('en');
+    const loaded = { language, docs, english };
+
+    expect(hasTranslation('coding-agents', language)).toBe(language === 'en');
+    expect(getDocContent('coding-agents', loaded)).toContain('QCA Forward');
+    expect(searchDocs('Coding Agent Integrations', loaded)).toContainEqual({
+      slug: 'coding-agents',
+      title: 'Coding Agent Integrations',
+      snippet: expect.stringContaining('coding agent integrations'),
+    });
   });
 
   it('search skips empty entries and matches English fallbacks for partial locales', () => {

@@ -98,6 +98,7 @@ const sidebarTree: SidebarGroup[] = [
         id: 'sb-integrations',
         labelKey: 'docs.sidebar.integrations',
         children: [
+          { id: 'sb-coding-agents', labelKey: 'docs.sidebar.codingAgents', slug: 'coding-agents' },
           { id: 'sb-agent-skill', labelKey: 'docs.sidebar.agentSkill', slug: 'agent-skill' },
           { id: 'sb-claude-code', labelKey: 'docs.sidebar.claudeCode', slug: 'claude-code' },
           { id: 'sb-copilot-cli', labelKey: 'docs.sidebar.copilotCli', slug: 'copilot-cli' },

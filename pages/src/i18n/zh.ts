@@ -298,6 +298,7 @@ export const zh: TranslationKeys = {
   'docs.sidebar.viewer': '会话查看器',
   'docs.sidebar.telemetry': '遥测',
   'docs.sidebar.integrations': '集成',
+  'docs.sidebar.codingAgents': '编程 Agent 集成',
   'docs.sidebar.agentSkill': 'Agent Skill',
   'docs.sidebar.claudeCode': 'Command（Claude Code）',
   'docs.sidebar.delegate': '委托模式',

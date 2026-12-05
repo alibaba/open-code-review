@@ -274,6 +274,7 @@ export const tr: TranslationKeys = {
   "docs.sidebar.viewer": "Oturum görüntüleyicisi",
   "docs.sidebar.telemetry": "Telemetri",
   "docs.sidebar.integrations": "Entegrasyonlar",
+  "docs.sidebar.codingAgents": "Kodlama Ajanı Entegrasyonları",
   "docs.sidebar.agentSkill": "Ajan becerisi",
   "docs.sidebar.claudeCode": "Komut (Claude Code)",
   "docs.sidebar.delegate": "Görev devri modu",

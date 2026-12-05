@@ -298,6 +298,7 @@ export const ja: TranslationKeys = {
   'docs.sidebar.viewer': 'セッションビューア',
   'docs.sidebar.telemetry': 'テレメトリ',
   'docs.sidebar.integrations': '統合',
+  'docs.sidebar.codingAgents': 'コーディングエージェント連携',
   'docs.sidebar.agentSkill': 'Agent Skill',
   'docs.sidebar.claudeCode': 'Command（Claude Code）',
   'docs.sidebar.delegate': 'デリゲーションモード',

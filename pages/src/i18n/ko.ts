@@ -298,6 +298,7 @@ export const ko: TranslationKeys = {
   'docs.sidebar.viewer': '세션 뷰어',
   'docs.sidebar.telemetry': '텔레메트리',
   'docs.sidebar.integrations': '연동',
+  'docs.sidebar.codingAgents': '코딩 에이전트 연동',
   'docs.sidebar.agentSkill': 'Agent Skill',
   'docs.sidebar.claudeCode': 'Command (Claude Code)',
   'docs.sidebar.delegate': '위임 모드',
