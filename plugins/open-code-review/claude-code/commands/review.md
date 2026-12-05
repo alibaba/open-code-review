@@ -20,8 +20,8 @@ ocr review --audience agent --format json [user-args]
   `--background-file` takes precedence over `--background`.
 - Use JSON by default for structured findings and coverage. Honor an explicit
   `--format` (or `-f`) and `--output` (or `-o`). If output may be truncated
-  and the user did not supply `--output`, set it to a temporary path outside
-  the repository.
+  and the user supplied neither `--output` nor `-o`, use a unique output path
+  in an existing temporary directory outside the repository.
 - `--analysis` requires a fresh commit or range review with text or JSON
   output. If the user requests it with an incompatible target, format,
   `--preview`, or `--resume`, explain the restriction.
@@ -37,6 +37,13 @@ ocr review --audience agent --format json [user-args]
 
 Read the full result from stdout or the output file and check stderr and the
 exit status. Review any partial result and report the error or interruption.
+
+If OCR created the file at the temporary path you chose, remove it after
+OCR has exited and you have read everything it wrote, including preview
+or partial output. Preserve files at user-specified output paths. Before
+returning, report the path and reason for any temporary result you keep
+or could not remove.
+
 For `--preview` (or `-p`), report the planned scope and stop after the preview.
 
 ### Verify and Report Findings
