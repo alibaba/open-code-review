@@ -7,6 +7,7 @@ Files in the same group typically:
 - Share the same directory and work together on a single concern
 
 Each file in the list is prefixed with a zero-based index in brackets, e.g. `[0] MODIFIED   path/to/file (+12/-3)`. Refer to files by that integer index, never by path.
+Use function names under `Modified` as grouping hints, since unrelated functions can share a name.
 
 Rules:
 - Every file index must appear in exactly one group.
