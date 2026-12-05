@@ -2,7 +2,7 @@
 description: Run OCR in delegation mode — OCR handles file selection and rules, the host agent performs the actual review.
 ---
 
-Use OpenCodeReview (OCR) to select files and resolve their review rules. Perform the review with the host agent's model.
+Use Open Code Review (OCR) to select files and resolve the applicable review rules. Perform the review with the host agent's model.
 
 ## Workflow
 
@@ -55,7 +55,7 @@ Keep findings tied to the reviewed change and verify them against any relevant c
 - **Medium** for verified issues with a material but limited impact.
 - **Low** for verified issues with a minor impact.
 
-Report supported findings at every severity, including Low. List unresolved findings under **Uncertain** and state what evidence would settle each claim.
+Report supported findings at every severity, including Low. List findings under **Uncertain** when the available evidence is inconclusive and state what additional evidence is needed.
 
 Report material behavior or compatibility changes under **Impact**, including intentional changes. Describe what happens before and after for the affected workflow or caller and cite the supporting location. If a finding already explains the impact, report it there once.
 

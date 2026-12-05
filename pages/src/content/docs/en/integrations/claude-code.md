@@ -6,7 +6,7 @@ sidebar:
 
 Install the bundled command to run OCR reviews inside
 [Claude Code](https://docs.anthropic.com/en/docs/claude-code). The command
-checks OCR's findings and applies safe fixes worth adopting by default.
+verifies OCR's findings and applies safe, appropriate fixes by default.
 
 ## What ships in the repo
 
@@ -91,17 +91,17 @@ You can also pass OCR flags through directly (e.g.
    the flags inferred from your request. You can pass requirement context with
    `--background`. An explicit `--format` takes precedence. The wait budget
    accounts for OCR's configured timeout, review effort, and batch count.
-2. **Check and report findings.** Check every OCR finding against the code
+2. **Verify and report findings.** Verify every OCR finding against the code
    under review and keep its original severity (`critical`, `high`, `medium`,
    or `low`). Report findings under **Reproduced** or **Uncertain** and explain
    the uncertainty. Omit findings only when the evidence contradicts them.
    Include review coverage and any gaps, even when there are no findings.
    If you request `--analysis` for a commit or range review, the command
    presents the Analysis Markdown separately and distinguishes its execution
-   status from the model's declared completion.
-3. **Fix.** By default, apply safe, well-defined fixes worth adopting for
-   reproduced findings when the reviewed code matches the affected code in the
-   working tree and the fix preserves existing edits.
+   status from the completion status reported by the model.
+3. **Fix.** By default, apply safe, well-defined fixes for verified findings
+   that warrant a change. The reviewed code must match the affected code in
+   the working tree, and the fix must preserve existing edits.
    Ask for “review only” or “do not modify files” to skip all edits.
 
 You can edit the local prompt to change the command's defaults. Claude Code

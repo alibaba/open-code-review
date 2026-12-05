@@ -159,11 +159,11 @@ entries (`reviewable_count` in JSON) as the report's `total_files` and include
 ### Step 5: Report
 
 The slash command reports verified findings at every severity from Critical
-through Low.
-It lists unresolved findings separately under **Uncertain** and explains what
-evidence is missing. The report also summarizes preview exclusions and their
-reasons. The command describes material changes to behavior or compatibility,
-including intentional changes, under **Impact**.
+through Low. It lists findings under **Uncertain** when the available evidence
+is inconclusive and explains what additional evidence is needed. The report
+also summarizes preview exclusions and their reasons. Under **Impact**, it
+describes material changes to behavior or compatibility, including intentional
+changes.
 
 The Skill applies fixes only on request and uses these severity guidelines.
 

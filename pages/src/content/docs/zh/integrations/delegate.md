@@ -36,10 +36,10 @@ curl -o .claude/commands/delegate-review.md \
   https://raw.githubusercontent.com/alibaba/open-code-review/main/plugins/open-code-review/claude-code/commands/delegate-review.md
 ```
 
-`/delegate-review` 默认通过 JSON 读取 `ocr delegate preview` 和 `ocr delegate rule`
-的输出，两次调用使用相同的版本参数。可用 `--format text` 选择文本输出。命令会自动
-修复已验证的 High 和 Medium 级发现，前提是修复安全、明确且适用于当前工作区。
-请求“只审查”或“不修改文件”即可跳过所有编辑。
+`/delegate-review` 默认以 JSON 格式获取 `ocr delegate preview` 和 `ocr delegate rule`
+的输出，两次调用使用相同的 Git 修订参数。可用 `--format text` 选择文本输出。
+命令默认对已验证的 High 和 Medium 级问题自动应用安全、明确且适用于当前工作区的修复。
+请求“只审查”或“不修改文件”时，命令不修改工作区中的任何文件。
 
 ### 任意 Agent — Skill
 
@@ -85,7 +85,7 @@ ocr delegate rule [--from <ref> [--to <ref>]] [--commit <hash>] <path1> <path2> 
 
 传入第 1 步中的可审查文件路径。输出按规则内容分组 — 共享相同规则的文件归为一组，避免重复。
 
-在范围或单次提交模式下，`rule` 需要识别语言时会读取目标版本中的文件内容。OCR 从
+在范围或单次提交模式下，`rule` 需要识别语言时会读取目标 Git 修订中的文件内容。OCR 从
 `--rule` 指定的文件以及本地项目和用户设置读取规则配置。
 
 ### 第 3 步：获取 diff
@@ -140,9 +140,9 @@ Git 以退出码 0 结束后，分块读取并审查整个文件，再删除临�
 
 ### 第 5 步：报告
 
-斜杠命令会报告从 Critical 到 Low 各级已验证的发现。尚未验证的发现会单列为
-**Uncertain**，并说明缺少哪些证据。报告也会汇总 preview 排除的文件及原因。
-命令还会在 **Impact** 中说明有实际影响的行为或兼容性变化，包括有意引入的变化。
+斜杠命令会报告从 Critical 到 Low 各级已验证的发现。证据不足以得出结论的发现会单列在
+**Uncertain** 下，并说明还需要哪些证据。报告也会汇总预览时排除的文件及原因。
+命令还会在 **Impact** 中说明影响行为或兼容性的重要变更，包括有意引入的变更。
 
 Skill 仅在收到修复请求时应用修复，并按以下标准报告各严重程度的发现。
 

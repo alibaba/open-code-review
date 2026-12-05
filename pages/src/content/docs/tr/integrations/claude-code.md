@@ -4,7 +4,7 @@ sidebar:
   order: 2
 ---
 
-Birlikte sunulan komutu yüklediğinizde [Claude Code](https://docs.anthropic.com/en/docs/claude-code) içinde OCR ile değişiklikleri inceleyebilirsiniz. Komut, OCR bulgularını doğrular ve güvenli, uygulanmaya değer düzeltmeleri varsayılan olarak uygular.
+Birlikte sunulan komutu yüklediğinizde [Claude Code](https://docs.anthropic.com/en/docs/claude-code) içinde OCR ile değişiklikleri inceleyebilirsiniz. Komut, OCR bulgularını doğrular ve güvenli, uygun düzeltmeleri varsayılan olarak uygular.
 
 ## Depoda neler var? {#what-ships-in-the-repo}
 
@@ -66,7 +66,7 @@ Claude Code'da komutu adıyla çağırın. Eklenti mağazasından yüklediyseniz
 1. **İncelemeyi çalıştırma.** İsteğinize uygun seçeneklerle `ocr review --audience agent --format json` komutunu çalıştırır. Gereksinim bağlamını `--background` ile verebilirsiniz. `--format` açıkça belirtilirse seçilen çıktı biçimi kullanılır. Bekleme süresi OCR'nin zaman aşımı ayarına, inceleme yoğunluğuna ve grup sayısına göre belirlenir.
 2. **Bulguları doğrulama ve raporlama.** OCR'nin her bulgusunu incelenen kodla karşılaştırır ve özgün önem derecesini (`critical`, `high`, `medium`, `low`) korur. Bulguları **Reproduced (yeniden üretildi)** ve **Uncertain (kesinleşmedi)** başlıkları altında raporlar, belirsizliğin nedenini açıklar. Kanıtların aksini gösterdiği bulguları rapora almaz. Bulgu olmasa bile inceleme kapsamını ve incelenemeyen kısımları bildirir.
    Bir commit veya aralık incelemesinde `--analysis` belirtirseniz komut, analiz Markdown'ını ayrı gösterir ve yürütme durumuyla modelin bildirdiği tamamlanma durumunu birbirinden ayırır.
-3. **Düzeltme.** Çalışma ağacındaki ilgili kod incelenen kodla eşleşiyorsa ve mevcut düzenlemeler korunabiliyorsa, doğrulanmış bulgular için güvenli, kapsamı belirli ve uygulanmaya değer düzeltmeleri varsayılan olarak yapar. Tüm düzenlemeleri atlamak için “yalnızca incele” veya “dosyaları değiştirme” diye belirtin.
+3. **Düzeltme.** Komut, doğrulanmış ve düzeltme gerektiren bulgular için güvenli ve kapsamı belirli düzeltmeleri varsayılan olarak uygular. Çalışma ağacındaki ilgili kod incelenen kodla eşleşmeli ve mevcut değişiklikler korunabilmelidir. Tüm düzenlemeleri atlamak için “yalnızca incele” veya “dosyaları değiştirme” diye belirtin.
 
 Komutun varsayılan davranışını değiştirmek için yerel istemi düzenleyin. Claude Code dosyayı her çağrıda yeniden okur.
 
