@@ -294,6 +294,7 @@ export const en = {
   'docs.sidebar.viewer': 'Session Viewer',
   'docs.sidebar.telemetry': 'Telemetry',
   'docs.sidebar.integrations': 'Integrations',
+  'docs.sidebar.codingAgents': 'Coding Agent Integrations',
   'docs.sidebar.agentSkill': 'Agent Skill',
   'docs.sidebar.claudeCode': 'Command (Claude Code)',
   'docs.sidebar.delegate': 'Delegation Mode',

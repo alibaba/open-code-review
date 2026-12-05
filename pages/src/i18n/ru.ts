@@ -296,6 +296,7 @@ export const ru: TranslationKeys = {
   'docs.sidebar.viewer': 'Просмотр сессий',
   'docs.sidebar.telemetry': 'Телеметрия',
   'docs.sidebar.integrations': 'Интеграции',
+  'docs.sidebar.codingAgents': 'Агенты для разработки',
   'docs.sidebar.agentSkill': 'Agent Skill',
   'docs.sidebar.claudeCode': 'Command (Claude Code)',
   'docs.sidebar.delegate': 'Режим делегирования',

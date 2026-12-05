@@ -296,6 +296,7 @@ export const id: TranslationKeys = {
   'docs.sidebar.viewer': 'Penampil Sesi',
   'docs.sidebar.telemetry': 'Telemetri',
   'docs.sidebar.integrations': 'Integrasi',
+  'docs.sidebar.codingAgents': 'Integrasi Agen Pemrograman',
   'docs.sidebar.agentSkill': 'Agent Skill',
   'docs.sidebar.claudeCode': 'Perintah (Claude Code)',
   'docs.sidebar.delegate': 'Mode Delegasi',

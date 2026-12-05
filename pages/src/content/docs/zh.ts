@@ -17,6 +17,7 @@ import zhTools from './zh/tools.md';
 import zhMcp from './zh/mcp.md';
 import zhViewer from './zh/viewer.md';
 import zhTelemetry from './zh/telemetry.md';
+import zhCodingAgents from './zh/integrations/coding-agents.md';
 import zhAgentSkill from './zh/integrations/agent-skill.md';
 import zhClaudeCode from './zh/integrations/claude-code.md';
 import zhCicd from './zh/integrations/ci.md';
@@ -39,6 +40,7 @@ const zhDocs: CompleteLocalizedDocs = {
   'mcp': zhMcp,
   'viewer': zhViewer,
   'telemetry': zhTelemetry,
+  'coding-agents': zhCodingAgents,
   'agent-skill': zhAgentSkill,
   'claude-code': zhClaudeCode,
   'cicd': zhCicd,
