@@ -667,6 +667,12 @@ ocr config model                           Interactive model selection
 See [Configuration](../configuration/) for the full key reference,
 schemas, and examples.
 
+For `providers.<name>.models` and `custom_providers.<name>.models`, pass a
+JSON array of strings (`'["model-a","model-b"]'`) or an unquoted list
+(`'model-a,model-b'` or `'[model-a,model-b]'`). Malformed quoted arrays and
+lists with an opening bracket but no closing bracket are rejected before
+the saved configuration is changed.
+
 ## `ocr auth`
 
 Sign in with ChatGPT is the default for `ocr auth login`, `status` and `logout`. Explicit `--provider chatgpt` remains supported.

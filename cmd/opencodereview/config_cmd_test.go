@@ -1397,6 +1397,37 @@ func TestRunConfigUnset_InvalidKey(t *testing.T) {
 	}
 }
 
+func TestRunConfigSetInvalidModelListPreservesSavedModels(t *testing.T) {
+	const key = "custom_providers.my-gateway.models"
+	for _, value := range []string{`["model-a",]`, `["model-a", 7]`, `[model-a,model-b`} {
+		t.Run(value, func(t *testing.T) {
+			setTestHome(t, t.TempDir())
+			if err := runConfigSet(key, "[original-a,original-b]"); err != nil {
+				t.Fatal(err)
+			}
+			path, err := defaultConfigPath()
+			if err != nil {
+				t.Fatal(err)
+			}
+			before, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if err := runConfigSet(key, value); err == nil || !strings.Contains(err.Error(), "invalid model list for "+key) {
+				t.Errorf("runConfigSet returned %v, want an invalid model list error for %s", err, key)
+			}
+			after, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(after) != string(before) {
+				t.Error("invalid input changed the saved config")
+			}
+		})
+	}
+}
+
 func TestRunConfigSetWarnsWhenActiveProviderShadowsLegacyLLMConfig(t *testing.T) {
 	setTestHome(t, t.TempDir())
 	configPath, err := defaultConfigPath()

@@ -959,11 +959,18 @@ func parseModelListValue(value string) ([]string, error) {
 	}
 
 	if strings.HasPrefix(value, "[") {
+		if !strings.HasSuffix(value, "]") {
+			return nil, fmt.Errorf("bracketed model list must end with ]")
+		}
 		var models []string
-		if err := json.Unmarshal([]byte(value), &models); err == nil {
+		err := json.Unmarshal([]byte(value), &models)
+		if err == nil {
 			return normalizeModelList(models), nil
 		}
-		value = strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(value, "["), "]"))
+		if strings.ContainsRune(value, '"') {
+			return nil, err
+		}
+		value = value[1 : len(value)-1]
 	}
 
 	return normalizeModelList(strings.Split(value, ",")), nil
