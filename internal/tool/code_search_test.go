@@ -19,6 +19,40 @@ import (
 
 const wantLiteralSearchMiss = "No matches found\nSearch mode: literal. If you intended a regex search, set use_perl_regexp: true."
 
+// A model sometimes sends file_patterns as a single string. That used to fail
+// the []any assertion, leave the pathspec empty and search the whole repository
+// while the call still reported success.
+func TestCodeSearchProvider_FilePatternsAsString(t *testing.T) {
+	dir := setupTestRepo(t)
+	commit := getHeadCommit(t, dir)
+	p := NewCodeSearch(&FileReader{RepoDir: dir, Ref: commit, Mode: ModeCommit})
+
+	// "Hello" is only in hello.go, outside pkg/, so restricting the search to
+	// pkg/ has to miss it.
+	result, err := p.execute(context.Background(), map[string]any{
+		"search_text":   "Hello",
+		"file_patterns": "pkg/",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result != wantLiteralSearchMiss {
+		t.Fatalf("string file_patterns was ignored: got %q, want %q", result, wantLiteralSearchMiss)
+	}
+
+	// The array form keeps working.
+	result, err = p.execute(context.Background(), map[string]any{
+		"search_text":   "Util",
+		"file_patterns": []any{"pkg/"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(result, "util.go") {
+		t.Fatalf("array file_patterns was ignored: got %q", result)
+	}
+}
+
 func TestBuildGrepArgs_WorkspaceMode(t *testing.T) {
 	p := NewCodeSearch(&FileReader{RepoDir: "/tmp", Ref: ""})
 	args := p.buildGrepArgs("myFunc", false, false, false, nil)
