@@ -12,7 +12,7 @@ PR created or updated → Bitbucket Pipeline → OCR reviews diff → PR comment
 1. Bitbucket's `pullrequest-push` trigger starts the custom
    `ocr-pr-review` pipeline when a pull request is created or its source branch
    is updated.
-2. The pipeline installs OCR in a `node:20` container and configures the LLM
+2. The pipeline installs OCR in a `node:latest` container and configures the LLM
    from secured repository variables.
 3. OCR compares `origin/$BITBUCKET_PR_DESTINATION_BRANCH` with
    `$BITBUCKET_COMMIT` and writes JSON output.
