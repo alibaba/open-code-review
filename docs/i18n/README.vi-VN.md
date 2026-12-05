@@ -26,13 +26,13 @@
   <a href="https://www.bestpractices.dev/projects/13328"><img alt="OpenSSF Best Practices" src="https://img.shields.io/badge/OpenSSF-Gold-D4AF37?style=flat-square" /></a>
 </p>
 <p align="center">
-  <a href="#supported-platforms"><img alt="Windows" src="https://img.shields.io/badge/Windows-supported-blue.svg" /></a>
-  <a href="#supported-platforms"><img alt="macOS" src="https://img.shields.io/badge/macOS-supported-blue.svg" /></a>
-  <a href="#supported-platforms"><img alt="Linux" src="https://img.shields.io/badge/Linux-supported-blue.svg" /></a>
-  <a href="#supported-agents"><img alt="Claude Code" src="https://img.shields.io/badge/Claude_Code-supported-blueviolet.svg" /></a>
-  <a href="#supported-agents"><img alt="Codex" src="https://img.shields.io/badge/Codex-supported-blueviolet.svg" /></a>
-  <a href="#supported-agents"><img alt="Cursor" src="https://img.shields.io/badge/Cursor-supported-blueviolet.svg" /></a>
-  <a href="#supported-agents"><img alt="Kimi Code" src="https://img.shields.io/badge/Kimi_Code-supported-blueviolet.svg" /></a>
+  <a href="https://open-codereview.ai/docs/installation"><img alt="Windows" src="https://img.shields.io/badge/Windows-supported-blue.svg" /></a>
+  <a href="https://open-codereview.ai/docs/installation"><img alt="macOS" src="https://img.shields.io/badge/macOS-supported-blue.svg" /></a>
+  <a href="https://open-codereview.ai/docs/installation"><img alt="Linux" src="https://img.shields.io/badge/Linux-supported-blue.svg" /></a>
+  <a href="../../plugins/open-code-review/README.md#claude-code"><img alt="Claude Code" src="https://img.shields.io/badge/Claude_Code-supported-blueviolet.svg" /></a>
+  <a href="../../plugins/open-code-review/README.md#codex"><img alt="Codex" src="https://img.shields.io/badge/Codex-supported-blueviolet.svg" /></a>
+  <a href="../../plugins/open-code-review/README.md#cursor"><img alt="Cursor" src="https://img.shields.io/badge/Cursor-supported-blueviolet.svg" /></a>
+  <a href="../../plugins/open-code-review/README.md#kimi-code"><img alt="Kimi Code" src="https://img.shields.io/badge/Kimi_Code-supported-blueviolet.svg" /></a>
 </p>
 <p align="center">
   <a href="../../README.md">English</a> | <a href="README.zh-CN.md">简体中文</a> | <a href="README.ja-JP.md">日本語</a> | <a href="README.ko-KR.md">한국어</a> | <a href="README.ru-RU.md">Русский</a> | <a href="README.tr-TR.md">Türkçe</a> | <a href="README.fr-FR.md">Français</a> | Tiếng Việt
@@ -110,7 +110,7 @@ Thế mạnh của agent được tập trung vào nơi quan trọng nhất — 
 
 ### Agent Skills
 
-Sử dụng các skill trong Claude Code, Codex, Cursor, Google Antigravity, Kimi Code, hoặc một agent khác hỗ trợ Agent Skills và có thể chạy lệnh cục bộ. Cả hai chế độ đều yêu cầu **Git >= 2.41** và **CLI `ocr`**; chỉ chế độ native mới yêu cầu một nhà cung cấp mô hình OCR.
+Sử dụng các skill trong Claude Code, GitHub Copilot CLI, Codex, Cursor, Google Antigravity, Kimi Code, hoặc một agent khác hỗ trợ Agent Skills và có thể chạy lệnh cục bộ. Cả hai chế độ đều yêu cầu **Git >= 2.41** và **CLI `ocr`**; chỉ chế độ native mới yêu cầu một nhà cung cấp mô hình OCR.
 
 #### 1. Cài đặt Skills
 
@@ -214,6 +214,7 @@ Tài liệu đầy đủ có tại **[open-codereview.ai/docs](https://open-code
 - [MCP Server](https://open-codereview.ai/docs/mcp) — mở rộng agent rà soát bằng các công cụ bên ngoài
 - Tích hợp Coding Agent — chọn nền tảng bạn sử dụng
   - [Claude Code](../../plugins/open-code-review/README.md#claude-code) — cài plugin với các lệnh gạch chéo rà soát
+  - [GitHub Copilot CLI](../../plugins/open-code-review/README.md#copilot-cli) — cài plugin với các skill rà soát dùng được trên nhiều agent
   - [Codex](../../plugins/open-code-review/README.md#codex) — cài plugin với các skill rà soát có thể gọi
   - [Cursor](../../plugins/open-code-review/README.md#cursor) — cài plugin với các skill rà soát di động
   - [Google Antigravity](../../plugins/open-code-review/README.md#google-antigravity) — cài plugin hỗ trợ rà soát mã ở chế độ native và chế độ ủy quyền
