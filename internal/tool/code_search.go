@@ -50,16 +50,9 @@ func (p *CodeSearchProvider) execute(ctx context.Context, args map[string]any) (
 	caseSensitive, _ := args["case_sensitive"].(bool)
 	usePerlRegexp, _ := args["use_perl_regexp"].(bool)
 
-	filePatternsIface, _ := args["file_patterns"].([]any)
-	var patterns []string
-	for _, item := range filePatternsIface {
-		if s, ok := item.(string); ok && s != "" {
-			if hasTraversalPathComponent(s) {
-				return "Error: file_patterns must not contain ..", nil
-			}
-			// Treat backslashes as separators so Windows pathspecs match.
-			patterns = append(patterns, strings.ReplaceAll(s, "\\", "/"))
-		}
+	patterns, ok := filePatternsArg(args["file_patterns"])
+	if !ok {
+		return "Error: file_patterns must not contain ..", nil
 	}
 
 	if strings.TrimSpace(searchText) == "" {
@@ -71,6 +64,33 @@ func (p *CodeSearchProvider) execute(ctx context.Context, args map[string]any) (
 		return "", err
 	}
 	return result, nil
+}
+
+// filePatternsArg reads file_patterns as the array the schema declares and as
+// the single string a model sometimes sends instead. The string used to fail
+// the []any assertion and leave the list empty, which made git grep search the
+// whole repository while the call still reported success.
+func filePatternsArg(v any) ([]string, bool) {
+	var raw []any
+	switch v := v.(type) {
+	case string:
+		raw = []any{v}
+	case []any:
+		raw = v
+	}
+	patterns := make([]string, 0, len(raw))
+	for _, item := range raw {
+		s, ok := item.(string)
+		if !ok || s == "" {
+			continue
+		}
+		if hasTraversalPathComponent(s) {
+			return nil, false
+		}
+		// Treat backslashes as separators so Windows pathspecs match.
+		patterns = append(patterns, strings.ReplaceAll(s, "\\", "/"))
+	}
+	return patterns, true
 }
 
 func (p *CodeSearchProvider) buildGrepArgs(searchText string, caseSensitive bool, usePerlRegexp bool, noIndex bool, pathspec []string) []string {
