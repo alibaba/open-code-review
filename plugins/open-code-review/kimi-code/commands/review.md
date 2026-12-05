@@ -1,36 +1,73 @@
 ---
-description: Run OpenCodeReview (OCR) to review code changes and autonomously apply fixes.
+description: Run Open Code Review (OCR) and apply safe fixes for verified findings by default.
 ---
 
-Invoke the professional code review Agent CLI tool OpenCodeReview (OCR) to review current code changes, and let the Agent autonomously decide whether to apply fixes.
+Use OCR's configured model provider to review the selected changes.
 
 ## Workflow
 
-### Step 1: Run Code Review
-
-Run the OCR command:
+### Run Code Review
 
 ```bash
-ocr review --audience agent [user-args]
+ocr review --audience agent --format json [user-args]
 ```
-- Default (no user arguments): reviews staged, unstaged, and untracked changes (workspace mode).
-- If the user provides `--commit` or `-c`: pass through as-is.
-- If the user provides `--from` and `--to`: pass through as-is.
-- (Optional) Provide `--background "requirement context"` to review whether the requirements are correctly implemented.
-- (Optional) Provide `--background-file ./requirements.md` to load the same context from a Markdown file (sanitised and limited to 8000 characters). Takes precedence over `--background` when both are set.
-- Capture full stdout. Set a 5-minute timeout.
-- If the `ocr` command is not found, install it by running `npm i -g @alibaba-group/open-code-review`.
 
-### Step 2: Filter and Evaluate
+- Without revision flags, review staged, unstaged, and untracked changes.
+  Pass through user-supplied CLI options, including `--commit` (or `-c`) and
+  `--from`/`--to`. Treat review-only or no-edits requests as instructions
+  for the host agent.
+- Pass requirement context with `--background` when available. An explicit
+  `--background-file` takes precedence over `--background`.
+- Use JSON by default for structured findings and coverage. Honor an explicit
+  `--format` (or `-f`) and `--output` (or `-o`). If output may be truncated
+  and the user did not supply `--output`, set it to a temporary path outside
+  the repository.
+- Allow for OCR's per-group timeout in minutes (`--timeout`, default 15)
+  multiplied by the effort's review rounds (1 for low, 2 for medium, 3 for
+  high). Use the configured effort unless `--effort` overrides it. The
+  default effort is medium, so a group can take 30 minutes. Budget for all
+  batches at the chosen concurrency and allow time for startup and reporting.
+  If a tool call cannot wait long enough or `--timeout 0` leaves the group
+  budget unlimited, use a background session and wait for the same run.
+- If `ocr` is missing, install it with `npm i -g @alibaba-group/open-code-review`
+  and rerun the command.
 
-For each comment, assess its validity and quality:
+Read the full result from stdout or the output file and check stderr and the
+exit status. Review any partial result and report the error or interruption.
+For `--preview` (or `-p`), report the planned scope and stop after the preview.
 
-- **High**: Obvious bugs, security issues, clear mistakes, or well-founded suggestions with precise fix proposals
-- **Medium**: Reasonable concerns but context-dependent, style/performance suggestions, or fixes that require manual implementation
-- **Low**: Likely false positives, lacking sufficient context, nitpicks, or meaningless suggestions
+### Verify and Report Findings
 
-Silently discard low-confidence comments. Display the remaining comments.
+Check every OCR finding against the reviewed workspace or exact Git revisions,
+regardless of severity. Trace the trigger to the claimed effect. Compare with
+the base when checking a regression. For an ordinary functional bug, use a
+small, safe check when runtime evidence is needed. Keep verification read-only
+in review-only runs and mark findings that require workspace edits to verify as
+**Uncertain**.
 
-### Step 3: Fix
+- Mark a finding **Reproduced** when the check demonstrates the claimed
+  behavior or the source establishes the claimed fact. Include the evidence.
+- Mark a finding **Uncertain** when the available evidence leaves the claim
+  unresolved. Describe what you checked and what would settle it.
+- Mark a finding **Contradicted** only when specific evidence refutes the
+  claim. Omit only these findings from the default report.
 
-Automatically fix issues and suggestions that are worth adopting.
+Report **Reproduced** and **Uncertain** findings separately. Group each by OCR's
+original severity in Critical, High, Medium, Low order. Include verified Low
+findings and give each finding's location, claim, and evidence for its
+classification. If the requested output format omits the original severity,
+retain the finding and say which severity information is unavailable.
+
+Always include **Coverage**, even when there are no findings. Report
+`review_status` when present, otherwise `status`. Use `manifest.coverage` to
+summarize selected, completed, and reused items and explain failed, waived,
+or excluded items. Include any coverage warnings. If coverage fields are
+unavailable, use the CLI summary and state which details are missing.
+
+### Apply Fixes
+
+By default, apply safe, well-defined fixes for Reproduced findings that warrant
+a change when the reviewed code matches the affected code in the current working
+tree of the reviewed repository and the fix preserves existing edits.
+For review-only or no-edits requests, finish after reporting. Verify any changes
+and report what was fixed.

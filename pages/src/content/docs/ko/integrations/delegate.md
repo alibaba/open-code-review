@@ -45,6 +45,12 @@ curl -o .claude/commands/delegate-review.md \
   https://raw.githubusercontent.com/alibaba/open-code-review/main/plugins/open-code-review/claude-code/commands/delegate-review.md
 ```
 
+`/delegate-review` 명령은 기본적으로 `ocr delegate preview`와 `ocr delegate rule`의
+출력을 JSON으로 받으며 두 호출에 같은 리비전 플래그를 사용합니다. 텍스트 출력을
+원하면 `--format text`를 지정하세요. 검증된 High 및 Medium 지적 중 현재 워크스페이스에
+적용할 수 있고 안전하며 수정 방법이 명확한 항목은 자동으로 고칩니다. “리뷰만 해 줘”
+또는 “파일을 수정하지 마”라고 요청하면 파일을 편집하지 않습니다.
+
 ### 모든 Agent — 스킬 {#any-agent-skill}
 
 ```bash
@@ -90,6 +96,10 @@ ocr delegate rule [--from <ref> [--to <ref>]] [--commit <hash>] <path1> <path2> 
 1단계에서 얻은 리뷰 대상 경로를 넘깁니다. 출력은 규칙 내용별로 묶여 나오므로, 같은
 규칙을 쓰는 파일은 한 그룹에 모여 중복이 없습니다.
 
+범위 또는 단일 커밋 모드에서 `rule`은 언어를 판별할 때 대상 리비전의 파일 내용을
+사용합니다. OCR은 `--rule`로 지정한 파일과 로컬 프로젝트 및 사용자 설정에서 규칙
+설정을 읽습니다.
+
 ### 3단계: diff 가져오기 {#step-3-get-diffs}
 
 1단계의 모드와 ref 정보에 맞는 diff 명령을 선택하세요. 리뷰 중 모든 Git 호출에 `git --no-pager`를 사용하세요.
@@ -103,7 +113,7 @@ git --no-pager diff --no-ext-diff --no-textconv --no-color <merge_base>..<to> --
 
 **commit 모드**:
 ```bash
-git --no-pager show --no-ext-diff --no-textconv --no-color <commit> -- "<path>"
+git --no-pager show --no-ext-diff --no-textconv --no-color --diff-merges=first-parent <commit> -- "<path>"
 ```
 
 **workspace 모드**:
@@ -136,11 +146,18 @@ Git이 종료 코드 0으로 끝나면 파일 전체를 나누어 읽고 리뷰�
 2. 대응하는 Rule Group(2단계)을 리뷰 체크리스트로 삼습니다.
 3. 필요한 만큼 맥락을 탐색하며 꼼꼼히 리뷰합니다.
 
-preview의 각 `(path, status)`를 `reviewed` 또는 `skipped`로 기록하고, 건너뛴 항목에는 사유를 적으세요. 보고서에는 `total_files`, `reviewed_files`, `skipped_files`, `coverage_rate`를 포함하세요.
+미리 보기의 리뷰 대상 `(path, status)`를 각각 `reviewed` 또는 `skipped`로 기록하고,
+건너뛴 항목에는 사유를 적으세요. 보고서의 `total_files`에는 리뷰 대상 항목 수
+(JSON의 `reviewable_count`)를 사용하고, `reviewed_files`, `skipped_files`,
+`coverage_rate`도 포함하세요.
 
 ### 5단계: 보고 {#step-5-report}
 
-발견한 문제를 심각도로 분류합니다.
+슬래시 명령은 Low를 포함한 모든 심각도의 검증된 지적을 보고합니다. 판단을 보류한
+지적은 **Uncertain**에 별도로 기록하고 어떤 근거가 부족한지 설명합니다. 미리 보기에서
+제외된 파일과 제외 사유도 요약합니다.
+
+스킬은 요청이 있을 때만 수정하고, 아래 기준에 따라 심각도별로 지적을 보고합니다.
 
 - **Critical/High** — 버그, 보안 이슈, 데이터 유실 위험. 항상 보고합니다.
 - **Medium** — 성능 문제, 오류 처리 누락. 맥락과 함께 보고합니다.
@@ -167,6 +184,7 @@ preview의 각 `(path, status)`를 `reviewed` 또는 `skipped`로 기록하고, 
 | `--exclude <patterns>` | 쉼표로 구분한 제외 패턴 |
 | `-b, --background <text>` | 비즈니스 맥락 |
 | `-B, --background-file <path>` | Markdown 파일에서 읽는 비즈니스 맥락(`-b`보다 우선) |
+| `-f, --format <text\|json>` | OCR v1.9.0부터 지원하는 출력 형식 옵션. CLI를 직접 호출하면 기본값은 `text`입니다. |
 
 ## 다른 연동 방식과 비교 {#comparison-with-other-integration-modes}
 

@@ -4,7 +4,7 @@ sidebar:
   order: 2
 ---
 
-Birlikte sunulan komutu yükleyerek OCR'yi [Claude Code](https://docs.anthropic.com/en/docs/claude-code) içinde uçtan uca çalıştırın: farkı inceleyin, bulguları sınıflandırın ve uygulanmaya değer düzeltmeleri otomatik uygulayın.
+Birlikte sunulan komutu yüklediğinizde [Claude Code](https://docs.anthropic.com/en/docs/claude-code) içinde OCR ile değişiklikleri inceleyebilirsiniz. Komut, OCR bulgularını doğrular ve güvenli, uygulanmaya değer düzeltmeleri varsayılan olarak uygular.
 
 ## Depoda neler var? {#what-ships-in-the-repo}
 
@@ -63,14 +63,12 @@ Claude Code'da komutu adıyla çağırın. Eklenti mağazasından yüklediyseniz
 
 ## Komut ne yapar? {#what-the-command-does}
 
-Komut istemi üç adımdan oluşur:
+1. **İncelemeyi çalıştırma.** İsteğinize uygun seçeneklerle `ocr review --audience agent --format json` komutunu çalıştırır. Gereksinim bağlamını `--background` ile verebilirsiniz. `--format` açıkça belirtilirse seçilen çıktı biçimi kullanılır. Bekleme süresi OCR'nin zaman aşımı ayarına, inceleme yoğunluğuna ve grup sayısına göre belirlenir.
+2. **Bulguları doğrulama ve raporlama.** OCR'nin her bulgusunu incelenen kodla karşılaştırır ve özgün önem derecesini (`critical`, `high`, `medium`, `low`) korur. Bulguları **Reproduced (yeniden üretildi)** ve **Uncertain (kesinleşmedi)** başlıkları altında raporlar, belirsizliğin nedenini açıklar. Kanıtların aksini gösterdiği bulguları rapora almaz. Bulgu olmasa bile inceleme kapsamını ve incelenemeyen kısımları bildirir.
+3. **Düzeltme.** Çalışma ağacındaki ilgili kod incelenen kodla eşleşiyorsa ve mevcut düzenlemeler korunabiliyorsa, doğrulanmış bulgular için güvenli, kapsamı belirli ve uygulanmaya değer düzeltmeleri varsayılan olarak yapar. Tüm düzenlemeleri atlamak için “yalnızca incele” veya “dosyaları değiştirme” diye belirtin.
 
-1. **İncelemeyi çalıştırma.** İsteğinizden çıkarılan seçeneklerle `ocr review --audience agent` çağırır. Gereksinim bağlamı verdiyseniz isteğe bağlı `--background` ekler. Çıktı 5 dakikalık zaman aşımıyla alınır.
-2. **Filtreleme ve değerlendirme.** Her yorumu **High** / **Medium** / **Low** olarak sınıflandırır. Güveni düşük yorumlar (olası yanlış pozitifler, önemsiz ayrıntılar, bağlamı eksik bulgular) sessizce elenir; kalanlar gösterilir.
-3. **Düzeltme.** Uygulanmaya değer High/Medium bulgularını otomatik düzeltir. [Ajan becerisi](../agent-skill/)nden farklı olarak bu komut **varsayılan olarak otomatik düzeltir**; “incele ve düzenle” iş akışı için uygundur, yalnızca farkı göstermek için değil.
-
-Kod değiştirilmeden önce sorulmasını veya değerlendirme ölçütlerinin değiştirilmesini istiyorsanız istemin yerel kopyasını düzenleyin. Claude Code komutları her çağrıda yeniden okur; yeniden başlatma gerekmez.
+Komutun varsayılan davranışını değiştirmek için yerel istemi düzenleyin. Claude Code dosyayı her çağrıda yeniden okur.
 
 ## Ayrıca bakın {#see-also}
 
-- [Ajan becerisi](../agent-skill/) — SDK düzeyindeki eşdeğer; aynı CLI'yi kullanır, varsayılanları farklıdır (düzeltmeden önce sorar).
+- Düzeltmeleri uygulamadan önce izin istenmesini istiyorsanız [Ajan becerisini](../agent-skill/) kullanın.

@@ -4,8 +4,8 @@ sidebar:
   order: 2
 ---
 
-安装打包的命令，使 OCR 在 [Claude Code](https://docs.anthropic.com/en/docs/claude-code)
-内端到端运行——评审 diff、分类发现，并自动应用值得采纳的修复。
+安装打包的命令，即可在 [Claude Code](https://docs.anthropic.com/en/docs/claude-code)
+内使用 OCR 评审代码。命令会核实 OCR 的发现，默认自动应用安全且值得采纳的修复。
 
 ## 仓库里有什么
 
@@ -78,20 +78,19 @@ prompt 解析你的请求并选择正确的 `ocr review` 参数：无参数 → 
 
 ## 命令做什么
 
-命令 prompt 很短——三步：
+1. **运行评审。** 用 `ocr review --audience agent --format json` 及请求中的相应参数
+   运行评审。可通过 `--background` 提供需求背景。显式指定 `--format` 时使用指定的
+   输出格式。等待时间会考虑 OCR 的超时设置、评审强度和批次数。
+2. **核实并报告发现。** 对照评审对象逐条核实 OCR 的发现，保留原有严重程度
+   （`critical`、`high`、`medium`、`low`）。按 **Reproduced（已复现）** 和
+   **Uncertain（未确定）** 分组报告，并说明不确定的原因。只有被证据推翻的发现才省略。
+   即使没有发现问题，也会报告评审覆盖情况和未覆盖的范围。
+3. **修复。** 默认对已验证的发现应用安全、明确且值得采纳的修复，前提是当前工作区中
+   受影响的代码与评审时一致，并且修复能保留已有编辑。请求中说明“只评审”或
+   “不要修改文件”即可跳过所有编辑。
 
-1. **运行评审。** 用从你请求推断的参数调用 `ocr review --audience agent`
-   （描述了需求上下文时加可选 `--background`）。输出在 5 分钟超时内捕获。
-2. **过滤与评估。** 把每条评论分为 **High** / **Medium** / **Low**。低置信
-   （疑似误报、吹毛求疵、缺上下文）评论被静默丢弃；其余展示。
-3. **修复。** 对值得采纳的 High/Medium 项自动应用修复。与
-   [Agent Skill](../agent-skill/) 不同，此命令**默认自动修复**——它是“评审并
-   清理”工作流的合适选择，而非“给我看 diff”工作流。
-
-若你想让命令在修改代码前先询问，或收紧分级标准，编辑你本地的 prompt 副本。Claude
-Code 每次调用都重新读取命令，因此无需重启。
+如需调整命令的默认行为，可编辑本地 prompt。Claude Code 会在每次调用时重新读取该文件。
 
 ## 另见
 
-- [Agent Skill](../agent-skill/)——SDK 级等价物；同一个底层 CLI，不同默认值
-  （修复前先询问）。
+- 如需在修复前先征求许可，可使用 [Agent Skill](../agent-skill/)。

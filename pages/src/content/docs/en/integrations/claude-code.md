@@ -4,10 +4,9 @@ sidebar:
   order: 2
 ---
 
-Install the bundled command so OCR runs end-to-end inside
-[Claude Code](https://docs.anthropic.com/en/docs/claude-code) — review
-the diff, classify findings, and automatically apply fixes for the
-ones worth adopting.
+Install the bundled command to run OCR reviews inside
+[Claude Code](https://docs.anthropic.com/en/docs/claude-code). The command
+checks OCR's findings and applies safe fixes worth adopting by default.
 
 ## What ships in the repo
 
@@ -88,26 +87,24 @@ You can also pass OCR flags through directly (e.g.
 
 ## What the command does
 
-The command prompt is short — three steps:
+1. **Run the review.** Invoke `ocr review --audience agent --format json` with
+   the flags inferred from your request. You can pass requirement context with
+   `--background`. An explicit `--format` takes precedence. The wait budget
+   accounts for OCR's configured timeout, review effort, and batch count.
+2. **Check and report findings.** Check every OCR finding against the code
+   under review and keep its original severity (`critical`, `high`, `medium`,
+   or `low`). Report findings under **Reproduced** or **Uncertain** and explain
+   the uncertainty. Omit findings only when the evidence contradicts them.
+   Include review coverage and any gaps, even when there are no findings.
+3. **Fix.** By default, apply safe, well-defined fixes worth adopting for
+   reproduced findings when the reviewed code matches the affected code in the
+   working tree and the fix preserves existing edits.
+   Ask for “review only” or “do not modify files” to skip all edits.
 
-1. **Run the review.** Invoke `ocr review --audience agent` with the
-   flags inferred from your request (plus an optional `--background`
-   when you've described requirement context). Output is captured with
-   a 5-minute timeout.
-2. **Filter and evaluate.** Classify each comment as **High** /
-   **Medium** / **Low**. Low-confidence comments (likely false
-   positives, nitpicks, lacking context) are dropped silently; the
-   rest are displayed.
-3. **Fix.** Automatically apply fixes for the High/Medium items worth
-   adopting. Unlike the [Agent Skill](../agent-skill/), this command
-   **auto-fixes by default** — it's the right surface for a "review
-   and clean up" workflow, not a "show me a diff" workflow.
-
-If you want the command to ask before touching code, or to tighten the
-triage rubric, edit your local copy of the prompt. Claude Code
-re-reads commands on every invocation, so no restart is needed.
+You can edit the local prompt to change the command's defaults. Claude Code
+rereads the file on each invocation.
 
 ## See Also
 
-- [Agent Skill](../agent-skill/) — the SDK-level equivalent; same
-  underlying CLI, different defaults (asks before fixing).
+- For reviews that require permission before applying fixes, use the
+  [Agent Skill](../agent-skill/).

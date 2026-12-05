@@ -36,6 +36,8 @@ curl -o .claude/commands/delegate-review.md \
   https://raw.githubusercontent.com/alibaba/open-code-review/main/plugins/open-code-review/claude-code/commands/delegate-review.md
 ```
 
+`/delegate-review` komutu varsayılan olarak hem `ocr delegate preview` hem de `ocr delegate rule` çıktısını JSON biçiminde alır. Her iki çağrıda da aynı revizyon seçeneklerini kullanır. Metin çıktısı için `--format text` seçeneğini verin. Geçerli çalışma alanına uygulanabilen doğrulanmış High ve Medium bulgularına yönelik güvenli ve kapsamı belirli düzeltmeleri otomatik olarak uygular. Dosyaları düzenlemeden incelemek için “yalnızca incele” veya “dosyaları değiştirme” diye belirtin.
+
 ### Herhangi bir ajan — Beceri {#any-agent-skill}
 
 ```bash
@@ -80,6 +82,8 @@ ocr delegate rule [--from <ref> [--to <ref>]] [--commit <hash>] <path1> <path2> 
 
 1. adımdaki incelenebilir yolları iletin. Çıktı kural içeriğine göre gruplanır; aynı kurala sahip dosyalar tek grupta gösterilerek tekrar önlenir.
 
+Aralık veya tek commit modunda `rule`, dili belirlemek gerektiğinde hedef revizyondaki dosya içeriğini kullanır. OCR, kural yapılandırmasını `--rule` ile belirtilen dosyadan ve yerel proje ve kullanıcı ayarlarından okur.
+
 ### Adım 3: Farkları alın {#step-3-get-diffs}
 
 1. adımdaki mod ve referanslara göre fark komutunu seçin. İnceleme sırasında her Git çağrısında `git --no-pager` kullanın.
@@ -95,7 +99,7 @@ git --no-pager diff --no-ext-diff --no-textconv --no-color <merge_base>..<to> --
 **Commit modu**:
 
 ```bash
-git --no-pager show --no-ext-diff --no-textconv --no-color <commit> -- "<path>"
+git --no-pager show --no-ext-diff --no-textconv --no-color --diff-merges=first-parent <commit> -- "<path>"
 ```
 
 **Çalışma alanı modu**:
@@ -129,11 +133,13 @@ Git 0 koduyla çıktıktan sonra dosyanın tamamını parçalar hâlinde okuyup 
 2. Eşleşen kural grubunu (2. adım) inceleme kontrol listesi olarak kullanın.
 3. Gerektiğinde bağlamı araştırarak ayrıntılı inceleme yapın.
 
-Önizlemedeki her `(path, status)` çiftini `reviewed` veya `skipped` olarak kaydedin. Atlanan her girdi için neden belirtin; `total_files`, `reviewed_files`, `skipped_files` ve `coverage_rate` değerlerini raporlayın.
+Önizlemedeki incelenebilir her `(path, status)` çiftini `reviewed` veya `skipped` olarak kaydedin. Atlanan her girdinin nedenini belirtin. Rapordaki `total_files` için incelenebilir girdi sayısını (JSON'da `reviewable_count`) kullanın ve `reviewed_files`, `skipped_files` ve `coverage_rate` değerlerini de ekleyin.
 
 ### Adım 5: Raporlayın {#step-5-report}
 
-Bulguları önem derecesine göre sınıflandırın:
+Eğik çizgi komutu, Low dahil her önem derecesindeki doğrulanmış bulguları raporlar. Çözüme kavuşmamış bulguları **Uncertain** başlığı altında ayrı listeler ve hangi kanıtın eksik olduğunu açıklar. Rapor, önizlemede hariç tutulan dosyaları ve nedenlerini de özetler.
+
+Beceri yalnızca istendiğinde düzeltme uygular ve bulguları aşağıdaki önem derecelerine göre raporlar.
 
 - **Critical/High** — hatalar, güvenlik sorunları, veri kaybı riskleri. Her zaman raporlayın.
 - **Medium** — performans sorunları, hata işleme eksikleri. Bağlamıyla raporlayın.
@@ -160,6 +166,7 @@ Her iki alt komut da `--from main` ifadesini `--from main --to HEAD` kısaltmas�
 | `--exclude <patterns>` | Virgülle ayrılmış dışlama desenleri |
 | `-b, --background <text>` | İş bağlamı |
 | `-B, --background-file <path>` | Markdown dosyasından iş bağlamı (`-b` seçeneğine göre önceliklidir) |
+| `-f, --format <text\|json>` | OCR v1.9.0 ve sonrasında kullanılabilen çıktı biçimi seçeneği. CLI doğrudan çağrıldığında varsayılan biçim `text` değeridir. |
 
 ## Diğer entegrasyon modlarıyla karşılaştırma {#comparison-with-other-integration-modes}
 

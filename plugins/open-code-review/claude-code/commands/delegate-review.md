@@ -2,68 +2,62 @@
 description: Run OCR in delegation mode — OCR handles file selection and rules, the host agent performs the actual review.
 ---
 
-Invoke OpenCodeReview (OCR) in delegation mode. OCR determines which files to review and provides review rules; you perform the actual code review using your own capabilities.
+Use OpenCodeReview (OCR) to select files and resolve their review rules. Perform the review with the host agent's model.
 
 ## Workflow
 
-### Step 1: Preview
+### Preview
 
 ```bash
-ocr delegate preview [user-args]
+ocr delegate preview --format json [flags]
 ```
 
-- Default (no user arguments): workspace mode (staged + unstaged + untracked).
-- If the user provides `--commit` or `-c`: pass through as-is.
-- If the user provides `--from` and `--to`: pass through as-is.
-- (Optional) Provide `--background "context"` or `-b "context"` for business context.
-- If `ocr` is not found, install it: `npm i -g @alibaba-group/open-code-review`.
+- With no revision flags, review staged, unstaged, and untracked changes in the workspace.
+- Use `--from <ref> [--to <ref>]` for a committed range from the merge base to the target. When `--to` is omitted, the target defaults to `HEAD`.
+- Use `--commit <ref>` or `-c <ref>` for a single commit. Range and commit flags are mutually exclusive.
+- Preserve any supplied `--repo`, `--rule`, and `--exclude` flags. Use `--background` (`-b`) or `--background-file` (`-B`) for requirement context and consult the returned background during review. The file takes precedence when both are supplied.
 
-This outputs mode/ref metadata and the reviewable file list.
+Use the returned `repository`, mode, and refs for Git and file reads. Create a checklist covering all `reviewable_files` entries, keyed by `(path, status)`. A staged deletion and an untracked recreation can share a path in the preview. Keep the entries distinct and record `excluded_files` separately.
 
-### Step 2: Get Rules
+If `ocr` is missing, install it with `npm install -g @alibaba-group/open-code-review` if the environment permits, then retry. Use JSON by default and honor an explicit `--format text` for both commands. If either subcommand reports `unknown flag: --format`, retry without the flag and use text output for the rest of that review. When using text, read the equivalent mode, refs, file entries, and rule groups and use the selected repository's Git root. Report any failure that prevents obtaining the review scope.
 
-Pass all reviewable file paths to get their review checklists:
+### Resolve rules
 
 ```bash
-ocr delegate rule <path1> <path2> ...
+ocr delegate rule --format json [flags] -- "<path1>" "<path2>"
 ```
 
-### Step 3: Get Diffs and Review
+Pass the same revision, `--repo`, and `--rule` arguments as in the preview, from the same working directory. For example, if `ocr delegate preview --format json --from main` selects `src/app.py`, use `ocr delegate rule --format json --from main -- "src/app.py"`. Pass only the reviewable paths, one argument per distinct path. Match the returned rule groups to the checklist by path. If there are no reviewable entries, proceed to reporting coverage.
 
-Choose the diff command using the mode and refs from Step 1. Use `git --no-pager` for every Git call during the review.
+### Read and review the changes
 
-The diff commands disable external diff programs, text conversion, and color to produce plain patches.
+Run Git commands from the selected repository root. Use `git --no-pager` and pass paths and refs as literal arguments using the host shell's quoting rules.
 
-- Range: `git --no-pager diff --no-ext-diff --no-textconv --no-color <merge_base>..<to> -- "<path>"`
-- Commit: `git --no-pager show --no-ext-diff --no-textconv --no-color <commit> -- "<path>"`
-- Workspace: `git --no-pager diff --no-ext-diff --no-textconv --no-color HEAD -- "<path>"` (or `cat "<path>"` for untracked files)
+- **Range** uses `git --no-pager --literal-pathspecs diff --no-ext-diff --no-textconv --no-color --find-renames --end-of-options <merge_base>..<to> -- "<path>"`
+- **Commit** uses `git --no-pager --literal-pathspecs show --no-ext-diff --no-textconv --no-color --find-renames --diff-merges=first-parent --end-of-options <commit> -- "<path>"`
+- **Tracked workspace files** use `git --no-pager --literal-pathspecs diff --no-ext-diff --no-textconv --no-color --find-renames --end-of-options <base> -- "<path>"`. Use `HEAD` as `<base>`, or the hash from `git --no-pager hash-object -t tree --stdin` with empty input on a branch with no commits.
+- **Untracked workspace files** also appear as `added`. Distinguish them from staged additions with `git --no-pager --literal-pathspecs ls-files -z --others --exclude-standard -- "<path>"`. Read an untracked file directly as entirely new content.
 
-To read context:
+For a `renamed` entry, get its old path by running the same comparison with `--name-status -z` and without the path filter. Include both paths after `--` when retrieving its patch.
 
-```bash
-git --no-pager log --no-color --oneline -- "<path>"
-git --no-pager blame --no-textconv -- "<path>"
-git --no-pager show --no-ext-diff --no-textconv --no-color "<ref>:<path>"
-```
+Read context from the same comparison. Use `git --no-pager show --no-ext-diff --no-textconv --no-color --end-of-options "<ref>:<path>"` for committed content and read the live file for workspace new-side context. Use the old side of a file excluded solely as `deleted` when needed to understand a removed interface. Respect the other exclusions while following evidence.
 
-For large diffs, add `--output="<absolute-diff-file>"` to the command for the selected mode. Choose a unique absolute path outside the repository and create its parent directory. Use the same path in file-reading tool calls:
+For a large patch, add `--output="<absolute-diff-file>"` to the selected Git command, before `--end-of-options`. Use a unique path outside the repository and create its parent directory. After Git exits successfully, review the entire patch in chunks and remove the temporary file. Check unexpectedly empty output against a fresh preview.
 
-```bash
-git --no-pager diff --no-ext-diff --no-textconv --no-color --output="<absolute-diff-file>" <merge_base>..<to> -- "<path>"
-```
+Review every checklist entry against its resolved rule and the relevant context. Review large changes in batches as needed. Mark an entry `reviewed` after checking its full change, or `skipped` with a concrete reason if a diff, file, or rule remains unavailable.
 
-After Git exits with code 0, read and review the entire file in chunks, then remove it. If Git fails or times out, retry or record `skipped` with the error. Check unexpectedly empty output against a fresh preview.
+### Findings and fixes
 
-Then review focusing on: correctness, security, performance, error handling, concurrency, maintainability. Only comment on changed code (+ lines).
+Keep findings tied to the reviewed change and verify them against any relevant callers, tests, or requirements. Give the path, a changed line when available, the trigger, and its consequence. Assign severity after verification.
 
-### Step 4: Report and Fix
+- **High** for serious correctness, security, or data loss issues.
+- **Medium** for verified issues with a material but limited impact.
+- **Low** for verified issues with a minor impact.
 
-Record each previewed `(path, status)` as `reviewed` or `skipped`. Give a reason for every skipped entry, and report `total_files`, `reviewed_files`, `skipped_files`, and `coverage_rate`.
+Report supported findings at every severity, including Low. List unresolved findings under **Uncertain** and state what evidence would settle each claim.
 
-Classify each issue by severity:
+By default, automatically apply safe, well-defined fixes for verified High and Medium findings when the reviewed code matches the affected code in the current workspace and the fix preserves existing edits. For an explicit review-only or no-edits request, use read-only checks and leave the workspace untouched. Treat the request as a host instruction. Report what was fixed and describe any remaining fixes.
 
-- **High**: Obvious bugs, security issues, data loss, or clear mistakes with precise fix proposals
-- **Medium**: Reasonable concerns, performance suggestions, or fixes requiring manual work
-- **Low**: Discard silently (likely false positives, nitpicks, or insufficient context)
+### Coverage
 
-Automatically fix High and Medium issues that are safe and well-defined.
+Identify the delegation mode and target. Reconcile the checklist with the preview. Set the report's `total_files` to the number of reviewable entries (`reviewable_count` in the preview JSON). Report `reviewed_files`, `skipped_files`, and `coverage_rate` (reviewed divided by reviewable, or N/A for an empty checklist). List each skipped `(path, status)` and its reason. Summarize preview exclusions and their reasons separately.

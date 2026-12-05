@@ -36,6 +36,12 @@ curl -o .claude/commands/delegate-review.md \
   https://raw.githubusercontent.com/alibaba/open-code-review/main/plugins/open-code-review/claude-code/commands/delegate-review.md
 ```
 
+`/delegate-review` コマンドはデフォルトで `ocr delegate preview` と `ocr delegate rule`
+の両方から JSON 出力を受け取り、どちらにも同じリビジョンのフラグを渡します。
+`--format text` でテキスト出力に切り替えられます。確認できた High と Medium の指摘に
+対し、現在のワークスペースに適用できる安全で具体的な修正を自動で適用します。
+「レビューのみ」や「ファイルを変更しないで」と依頼すれば、ファイルは編集されません。
+
 ### 任意のエージェント — Skill
 
 ```bash
@@ -80,6 +86,10 @@ ocr delegate rule [--from <ref> [--to <ref>]] [--commit <hash>] <path1> <path2> 
 
 ステップ 1 のレビュー可能パスを渡します。出力はルール内容でグループ化されます — 同じルールを共有するファイルは1つのグループにまとめられ、重複を避けます。
 
+範囲モードまたはコミットモードでは、言語の判定が必要なときに `rule` が対象リビジョン
+のファイル内容を参照します。OCR は `--rule` で指定したファイルとローカルの
+プロジェクト設定、ユーザー設定からルール設定を読み込みます。
+
 ### ステップ 3：diff の取得
 
 ステップ 1 のモードと参照情報に応じて diff コマンドを選びます。レビュー中のすべての Git 呼び出しで `git --no-pager` を使います。
@@ -93,7 +103,7 @@ git --no-pager diff --no-ext-diff --no-textconv --no-color <merge_base>..<to> --
 
 **Commit モード**：
 ```bash
-git --no-pager show --no-ext-diff --no-textconv --no-color <commit> -- "<path>"
+git --no-pager show --no-ext-diff --no-textconv --no-color --diff-merges=first-parent <commit> -- "<path>"
 ```
 
 **Workspace モード**：
@@ -126,11 +136,18 @@ Git が終了コード 0 で終了したら、ファイル全体を分割して�
 2. 対応するルールグループ（ステップ 2）をレビューチェックリストとして参照
 3. コンテキスト探索を必要に応じて行い、徹底的にレビュー
 
-preview の各 `(path, status)` を `reviewed` または `skipped` として記録し、スキップした項目には理由を付けます。レポートには `total_files`、`reviewed_files`、`skipped_files`、`coverage_rate` を含めます。
+preview でレビュー対象となった各 `(path, status)` を `reviewed` または `skipped`
+として記録し、スキップした項目には理由を付けます。レポートの `total_files` には
+レビュー対象の項目数（JSON の `reviewable_count`）を使い、`reviewed_files`、
+`skipped_files`、`coverage_rate` も記載します。
 
 ### ステップ 5：レポート
 
-重要度で分類：
+スラッシュコマンドは、Low を含むすべての重要度で確認できた指摘を報告します。
+判断がつかない指摘は **Uncertain** として別に示し、不足している根拠を説明します。
+preview で除外されたファイルとその理由もまとめます。
+
+Skill は依頼があった場合のみ修正を適用し、以下の基準で重要度ごとに指摘を報告します。
 
 - **Critical/High** — バグ、セキュリティ問題、データ損失リスク。常に報告。
 - **Medium** — パフォーマンスの懸念、エラーハンドリングの欠落。コンテキスト付きで報告。
@@ -157,6 +174,7 @@ preview の各 `(path, status)` を `reviewed` または `skipped` として記�
 | `--exclude <patterns>` | カンマ区切りの除外パターン |
 | `-b, --background <text>` | ビジネスコンテキスト |
 | `-B, --background-file <path>` | Markdown ファイルからビジネスコンテキストを読み込み（`-b` より優先） |
+| `-f, --format <text\|json>` | OCR v1.9.0 以降で指定できる出力形式。CLI を直接実行する場合のデフォルトは `text`。 |
 
 ## 他の統合モードとの比較
 

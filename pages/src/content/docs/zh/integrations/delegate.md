@@ -36,6 +36,11 @@ curl -o .claude/commands/delegate-review.md \
   https://raw.githubusercontent.com/alibaba/open-code-review/main/plugins/open-code-review/claude-code/commands/delegate-review.md
 ```
 
+`/delegate-review` 默认通过 JSON 读取 `ocr delegate preview` 和 `ocr delegate rule`
+的输出，两次调用使用相同的版本参数。可用 `--format text` 选择文本输出。命令会自动
+修复已验证的 High 和 Medium 级发现，前提是修复安全、明确且适用于当前工作区。
+请求“只审查”或“不修改文件”即可跳过所有编辑。
+
 ### 任意 Agent — Skill
 
 ```bash
@@ -80,6 +85,9 @@ ocr delegate rule [--from <ref> [--to <ref>]] [--commit <hash>] <path1> <path2> 
 
 传入第 1 步中的可审查文件路径。输出按规则内容分组 — 共享相同规则的文件归为一组，避免重复。
 
+在范围或单次提交模式下，`rule` 需要识别语言时会读取目标版本中的文件内容。OCR 从
+`--rule` 指定的文件以及本地项目和用户设置读取规则配置。
+
 ### 第 3 步：获取 diff
 
 根据第 1 步的模式和引用信息选择 diff 命令。审查中的所有 Git 调用均使用 `git --no-pager`。
@@ -93,7 +101,7 @@ git --no-pager diff --no-ext-diff --no-textconv --no-color <merge_base>..<to> --
 
 **Commit 模式**：
 ```bash
-git --no-pager show --no-ext-diff --no-textconv --no-color <commit> -- "<path>"
+git --no-pager show --no-ext-diff --no-textconv --no-color --diff-merges=first-parent <commit> -- "<path>"
 ```
 
 **Workspace 模式**：
@@ -126,11 +134,16 @@ Git 以退出码 0 结束后，分块读取并审查整个文件，再删除临�
 2. 参照匹配的规则组（第 2 步）作为审查清单
 3. 进行深入审查，按需探索上下文
 
-将每个 preview 中的 `(path, status)` 标为 `reviewed` 或 `skipped`，为跳过的条目说明原因。报告中包含 `total_files`、`reviewed_files`、`skipped_files` 和 `coverage_rate`。
+将 preview 中每个可审查的 `(path, status)` 标为 `reviewed` 或 `skipped`，为跳过的
+条目说明原因。报告中的 `total_files` 使用可审查条目数（JSON 中的
+`reviewable_count`），并列出 `reviewed_files`、`skipped_files` 和 `coverage_rate`。
 
 ### 第 5 步：报告
 
-按严重程度分类：
+斜杠命令会报告各严重程度下已验证的发现，包括 Low 级发现。尚未验证的发现会单列
+为 **Uncertain**，并说明缺少哪些证据。报告也会汇总 preview 排除的文件及原因。
+
+Skill 仅在收到修复请求时应用修复，并按以下标准报告各严重程度的发现。
 
 - **Critical/High** — Bug、安全问题、数据丢失风险。始终报告。
 - **Medium** — 性能问题、错误处理缺失。附带上下文报告。
@@ -157,6 +170,7 @@ Git 以退出码 0 结束后，分块读取并审查整个文件，再删除临�
 | `--exclude <patterns>` | 逗号分隔的排除模式 |
 | `-b, --background <text>` | 业务上下文 |
 | `-B, --background-file <path>` | 从 Markdown 文件读取业务上下文（优先于 `-b`） |
+| `-f, --format <text\|json>` | 自 OCR v1.9.0 起支持的输出格式参数。直接调用 CLI 时默认使用 `text`。 |
 
 ## 与其他集成方式的对比
 
