@@ -22,6 +22,9 @@ ocr review --audience agent --format json [user-args]
   `--format` (or `-f`) and `--output` (or `-o`). If output may be truncated
   and the user did not supply `--output`, set it to a temporary path outside
   the repository.
+- `--analysis` requires a fresh commit or range review with text or JSON
+  output. If the user requests it with an incompatible target, format,
+  `--preview`, or `--resume`, explain the restriction.
 - Allow for OCR's per-group timeout in minutes (`--timeout`, default 15)
   multiplied by the effort's review rounds (1 for low, 2 for medium, 3 for
   high). Use the configured effort unless `--effort` overrides it. The
@@ -63,6 +66,12 @@ Always include **Coverage**, even when there are no findings. Report
 summarize selected, completed, and reused items and explain failed, waived,
 or excluded items. Include any coverage warnings. If coverage fields are
 unavailable, use the CLI summary and state which details are missing.
+
+When the user requests `--analysis`, present its Markdown separately from
+Review. Distinguish Analysis execution status from the model's declared
+completion when both are available. In JSON, render `analysis` and read
+`analysis_meta.execution_status` and `analysis_meta.declared_completion`.
+Report skipped, failed, or unverified Analysis alongside available Review results.
 
 ### Apply Fixes
 

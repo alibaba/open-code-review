@@ -137,7 +137,7 @@ Git 0 koduyla çıktıktan sonra dosyanın tamamını parçalar hâlinde okuyup 
 
 ### Adım 5: Raporlayın {#step-5-report}
 
-Eğik çizgi komutu, Low dahil her önem derecesindeki doğrulanmış bulguları raporlar. Çözüme kavuşmamış bulguları **Uncertain** başlığı altında ayrı listeler ve hangi kanıtın eksik olduğunu açıklar. Rapor, önizlemede hariç tutulan dosyaları ve nedenlerini de özetler.
+Eğik çizgi komutu, Critical'dan Low'a kadar her önem derecesindeki doğrulanmış bulguları raporlar. Çözüme kavuşmamış bulguları **Uncertain** başlığı altında ayrı listeler ve hangi kanıtın eksik olduğunu açıklar. Rapor, önizlemede hariç tutulan dosyaları ve nedenlerini de özetler. Davranış veya uyumluluk üzerindeki önemli değişiklikler, bilinçli olarak yapılanlar da dâhil, **Impact** başlığı altında raporlanır.
 
 Beceri yalnızca istendiğinde düzeltme uygular ve bulguları aşağıdaki önem derecelerine göre raporlar.
 

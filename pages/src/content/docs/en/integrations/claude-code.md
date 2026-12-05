@@ -96,6 +96,9 @@ You can also pass OCR flags through directly (e.g.
    or `low`). Report findings under **Reproduced** or **Uncertain** and explain
    the uncertainty. Omit findings only when the evidence contradicts them.
    Include review coverage and any gaps, even when there are no findings.
+   If you request `--analysis` for a commit or range review, the command
+   presents the Analysis Markdown separately and distinguishes its execution
+   status from the model's declared completion.
 3. **Fix.** By default, apply safe, well-defined fixes worth adopting for
    reproduced findings when the reviewed code matches the affected code in the
    working tree and the fix preserves existing edits.

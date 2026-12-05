@@ -50,11 +50,14 @@ Review every checklist entry against its resolved rule and the relevant context.
 
 Keep findings tied to the reviewed change and verify them against any relevant callers, tests, or requirements. Give the path, a changed line when available, the trigger, and its consequence. Assign severity after verification.
 
+- **Critical** for issues with catastrophic impact, such as widespread outages or irreversible data loss.
 - **High** for serious correctness, security, or data loss issues.
 - **Medium** for verified issues with a material but limited impact.
 - **Low** for verified issues with a minor impact.
 
 Report supported findings at every severity, including Low. List unresolved findings under **Uncertain** and state what evidence would settle each claim.
+
+Report material behavior or compatibility changes under **Impact**, including intentional changes. Describe what happens before and after for the affected workflow or caller and cite the supporting location. If a finding already explains the impact, report it there once.
 
 By default, automatically apply safe, well-defined fixes for verified High and Medium findings when the reviewed code matches the affected code in the current workspace and the fix preserves existing edits. For an explicit review-only or no-edits request, use read-only checks and leave the workspace untouched. Treat the request as a host instruction. Report what was fixed and describe any remaining fixes.
 
