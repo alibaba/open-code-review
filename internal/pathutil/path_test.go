@@ -164,6 +164,19 @@ func TestWithinBase_CaseInsensitiveVariant(t *testing.T) {
 	if !WithinBase(repo, variant) {
 		t.Fatalf("WithinBase(%q, %q) = false, want true for case variant", repo, variant)
 	}
+	rel, ok := relWithinBase(repo, variant)
+	if !ok || rel != "rules.md" {
+		t.Fatalf("relWithinBase(%q, %q) = (%q, %v), want (%q, true)", repo, variant, rel, ok, "rules.md")
+	}
+
+	f, err := os.Open(variant)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if err := verifyFileWithinBaseRoot(repo, variant, f); err != nil {
+		t.Fatalf("verifyFileWithinBaseRoot(%q, %q) = %v, want nil", repo, variant, err)
+	}
 }
 
 func mustStat(t *testing.T, path string) os.FileInfo {
@@ -262,6 +275,145 @@ func TestVerifyFileWithinBase(t *testing.T) {
 		}
 		if err := VerifyFileWithinBase(repoRoot, insideCanon, f); err == nil {
 			t.Fatal("VerifyFileWithinBase(closed) = nil, want error")
+		}
+	})
+
+	t.Run("in-repo hard link accepted", func(t *testing.T) {
+		hardLink := filepath.Join(repoDir, "hardlink.txt")
+		if err := os.Link(insideFile, hardLink); err != nil {
+			t.Skipf("hard links not supported: %v", err)
+		}
+		linkCanon, err := CanonicalPath(hardLink)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f, err := os.Open(linkCanon)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		if err := VerifyFileWithinBase(repoRoot, linkCanon, f); err != nil {
+			t.Fatalf("VerifyFileWithinBase(hard link) = %v, want nil", err)
+		}
+	})
+}
+
+func TestVerifyFileWithinBaseRoot(t *testing.T) {
+	repoDir := t.TempDir()
+	outsideDir := t.TempDir()
+
+	insideFile := filepath.Join(repoDir, "inside.txt")
+	outsideFile := filepath.Join(outsideDir, "secret.txt")
+	if err := os.WriteFile(insideFile, []byte("inside\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(outsideFile, []byte("secret\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	repoRoot, err := CanonicalPath(repoDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	insideCanon, err := CanonicalPath(insideFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	outsideCanon, err := CanonicalPath(outsideFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Run("inside regular file accepted", func(t *testing.T) {
+		f, err := os.Open(insideCanon)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		if err := verifyFileWithinBaseRoot(repoRoot, insideCanon, f); err != nil {
+			t.Fatalf("verifyFileWithinBaseRoot(inside) = %v, want nil", err)
+		}
+	})
+
+	t.Run("outside handle with inside expectedPath rejected", func(t *testing.T) {
+		f, err := os.Open(outsideCanon)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		if err := verifyFileWithinBaseRoot(repoRoot, insideCanon, f); !errors.Is(err, ErrOutsideBase) {
+			t.Fatalf("verifyFileWithinBaseRoot(outside handle) = %v, want ErrOutsideBase", err)
+		}
+	})
+
+	t.Run("outside expectedPath rejected", func(t *testing.T) {
+		f, err := os.Open(outsideCanon)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		if err := verifyFileWithinBaseRoot(repoRoot, outsideCanon, f); !errors.Is(err, ErrOutsideBase) {
+			t.Fatalf("verifyFileWithinBaseRoot(outside expectedPath) = %v, want ErrOutsideBase", err)
+		}
+	})
+
+	t.Run("nonexistent expectedPath fails closed", func(t *testing.T) {
+		f, err := os.Open(insideCanon)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		missing := filepath.Join(repoRoot, "missing.txt")
+		if err := verifyFileWithinBaseRoot(repoRoot, missing, f); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("verifyFileWithinBaseRoot(missing) = %v, want os.ErrNotExist", err)
+		}
+	})
+
+	t.Run("in-repo hard link accepted", func(t *testing.T) {
+		hardLink := filepath.Join(repoDir, "root-hardlink.txt")
+		if err := os.Link(insideFile, hardLink); err != nil {
+			t.Skipf("hard links not supported: %v", err)
+		}
+		linkCanon, err := CanonicalPath(hardLink)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f, err := os.Open(linkCanon)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		if err := verifyFileWithinBaseRoot(repoRoot, linkCanon, f); err != nil {
+			t.Fatalf("verifyFileWithinBaseRoot(hard link) = %v, want nil", err)
+		}
+	})
+
+	t.Run("intermediate symlink escape rejected", func(t *testing.T) {
+		subLink := filepath.Join(repoDir, "escape-sub")
+		if err := os.Symlink(outsideDir, subLink); err != nil {
+			t.Skipf("symlink not supported: %v", err)
+		}
+		f, err := os.Open(outsideCanon)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		if err := verifyFileWithinBaseRoot(repoRoot, filepath.Join(subLink, "secret.txt"), f); !errors.Is(err, ErrOutsideBase) {
+			t.Fatalf("verifyFileWithinBaseRoot(symlink escape) = %v, want ErrOutsideBase", err)
+		}
+	})
+
+	t.Run("nil and closed handles rejected", func(t *testing.T) {
+		if err := verifyFileWithinBaseRoot(repoRoot, insideCanon, nil); !errors.Is(err, os.ErrInvalid) {
+			t.Fatalf("verifyFileWithinBaseRoot(nil) = %v, want os.ErrInvalid", err)
+		}
+		f, err := os.Open(insideCanon)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = f.Close()
+		if err := verifyFileWithinBaseRoot(repoRoot, insideCanon, f); err == nil {
+			t.Fatal("verifyFileWithinBaseRoot(closed) = nil, want error")
 		}
 	})
 }

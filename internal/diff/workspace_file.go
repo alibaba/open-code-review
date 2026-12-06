@@ -50,6 +50,9 @@ func readWorkspaceFileForDiffWithLimit(repoDir, relPath string, maxSize int64) (
 	if info.IsDir() {
 		return nil, fmt.Errorf("file path %q is a directory", relPath)
 	}
+	if info.Mode()&os.ModeNamedPipe != 0 {
+		return nil, fmt.Errorf("file path %q is a named pipe", relPath)
+	}
 	if info.Mode()&os.ModeSymlink != 0 {
 		target, err := os.Readlink(fullPath)
 		if err != nil {
@@ -87,6 +90,9 @@ func readWorkspaceFileForDiffWithLimit(repoDir, relPath string, maxSize int64) (
 	}
 	if openInfo.IsDir() {
 		return nil, fmt.Errorf("file path %q is a directory", relPath)
+	}
+	if openInfo.Mode()&os.ModeNamedPipe != 0 {
+		return nil, fmt.Errorf("file path %q is a named pipe", relPath)
 	}
 	if maxSize > 0 && openInfo.Size() > maxSize {
 		return nil, errWorkspaceFileTooLarge

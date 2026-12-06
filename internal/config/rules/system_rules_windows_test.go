@@ -12,20 +12,32 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"golang.org/x/sys/windows"
 )
 
 func denyParentACL(t *testing.T, target string) {
 	t.Helper()
-	user := os.Getenv("USERNAME")
-	if user == "" {
-		t.Skip("USERNAME environment variable is not set")
+	var principal string
+	if tokUser, err := windows.GetCurrentProcessToken().GetTokenUser(); err == nil && tokUser != nil && tokUser.User.Sid != nil {
+		principal = "*" + tokUser.User.Sid.String()
+	} else {
+		user := os.Getenv("USERNAME")
+		if user == "" {
+			t.Skip("cannot determine current Windows user principal")
+		}
+		if domain := os.Getenv("USERDOMAIN"); domain != "" {
+			principal = domain + `\` + user
+		} else {
+			principal = user
+		}
 	}
-	cmd := exec.Command("icacls", target, "/deny", user+":(RD,RA)")
+	cmd := exec.Command("icacls", target, "/deny", principal+":(RD,RA)")
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Skipf("icacls deny failed: %v (%s)", err, strings.TrimSpace(string(out)))
 	}
 	t.Cleanup(func() {
-		_ = exec.Command("icacls", target, "/remove:d", user).Run()
+		_ = exec.Command("icacls", target, "/remove:d", principal).Run()
 	})
 }
 

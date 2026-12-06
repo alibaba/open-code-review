@@ -13,27 +13,37 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
+
+	"golang.org/x/sys/windows"
 )
 
-func currentWindowsUser(t *testing.T) string {
+func currentWindowsPrincipal(t *testing.T) string {
 	t.Helper()
+	if tokUser, err := windows.GetCurrentProcessToken().GetTokenUser(); err == nil && tokUser != nil && tokUser.User.Sid != nil {
+		return "*" + tokUser.User.Sid.String()
+	}
 	user := os.Getenv("USERNAME")
 	if user == "" {
-		t.Skip("USERNAME environment variable is not set")
+		t.Skip("cannot determine current Windows user principal")
+	}
+	if domain := os.Getenv("USERDOMAIN"); domain != "" {
+		return domain + `\` + user
 	}
 	return user
 }
 
 func denyACL(t *testing.T, target, perms string) {
 	t.Helper()
-	user := currentWindowsUser(t)
-	cmd := exec.Command("icacls", target, "/deny", user+":"+perms)
+	principal := currentWindowsPrincipal(t)
+	cmd := exec.Command("icacls", target, "/deny", principal+":"+perms)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Skipf("icacls deny %s %s failed: %v (%s)", target, perms, err, strings.TrimSpace(string(out)))
 	}
 	t.Cleanup(func() {
-		_ = exec.Command("icacls", target, "/remove:d", user).Run()
+		_ = exec.Command("icacls", target, "/remove:d", principal).Run()
 	})
 }
 
@@ -344,6 +354,7 @@ func TestNormalizeFinalPath(t *testing.T) {
 		{"UNC uppercase", `\\?\UNC\server\share\dir\file.go`, `\\server\share\dir\file.go`},
 		{"UNC lowercase", `\\?\unc\server\share`, `\\server\share`},
 		{"volume GUID preserved", `\\?\Volume{12345678-1234-1234-1234-1234567890ab}\dir`, `\\?\Volume{12345678-1234-1234-1234-1234567890ab}\dir`},
+		{"drive-relative extended preserved", `\\?\C:relative`, `\\?\C:relative`},
 		{"plain lowercase drive", `d:\work\repo`, `D:\work\repo`},
 		{"plain already upper", `D:\work\repo`, `D:\work\repo`},
 		{"non-drive passthrough", `\relative\path`, `\relative\path`},
@@ -414,13 +425,14 @@ func TestVerifyFileWithinBase_ExternalJunctionAndConcurrentReplacement(t *testin
 	}
 
 	// Concurrent replacement test: toggle a directory junction between inside
-	// and outside while readers validate, open, and verify the handle.
-	// Outside content must never be returned.
+	// and outside while readers open through the toggling path and re-verify
+	// the opened handle. Outside content must never be observed.
 	swapLink := filepath.Join(repoDir, "swap")
 	createJunction(t, swapLink, subDir)
 	targetFile := filepath.Join(swapLink, "data.txt")
 
 	stop := make(chan struct{})
+	var swaps atomic.Int64
 	var wg sync.WaitGroup
 	wg.Add(1)
 	go func() {
@@ -438,33 +450,45 @@ func TestVerifyFileWithinBase_ExternalJunctionAndConcurrentReplacement(t *testin
 			}
 			useOutside = !useOutside
 			_ = os.Remove(swapLink)
-			_ = exec.Command("cmd", "/c", "mklink", "/J", swapLink, dest).Run()
+			if exec.Command("cmd", "/c", "mklink", "/J", swapLink, dest).Run() == nil {
+				swaps.Add(1)
+			}
 		}
 	}()
+	defer func() {
+		close(stop)
+		wg.Wait()
+	}()
 
-	for range 80 {
+	deadline := time.Now().Add(10 * time.Second)
+	var rejectedOutside int
+	for swaps.Load() < 8 && time.Now().Before(deadline) {
 		resolved, err := CanonicalPath(targetFile)
 		if err != nil || !WithinBase(repoRoot, resolved) {
 			continue
 		}
-		opened, err := os.Open(resolved)
+		// Open through targetFile (which traverses swap) so a concurrent flip
+		// between CanonicalPath and os.Open can land on outsideDir.
+		opened, err := os.Open(targetFile)
 		if err != nil {
 			continue
 		}
 		verifyErr := VerifyFileWithinBase(repoRoot, resolved, opened)
 		if verifyErr != nil {
+			if errors.Is(verifyErr, ErrOutsideBase) {
+				rejectedOutside++
+			}
 			opened.Close()
 			continue
 		}
 		data, readErr := io.ReadAll(opened)
 		opened.Close()
 		if readErr == nil && strings.Contains(string(data), "OUTSIDE_SECRET") {
-			close(stop)
-			wg.Wait()
 			t.Fatal("leaked OUTSIDE_SECRET across concurrent junction replacement")
 		}
 	}
-
-	close(stop)
-	wg.Wait()
+	if swaps.Load() == 0 {
+		t.Fatal("background junction swapper performed zero swaps")
+	}
+	t.Logf("completed %d concurrent swaps (%d outside handles caught post-open)", swaps.Load(), rejectedOutside)
 }

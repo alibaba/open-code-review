@@ -382,7 +382,7 @@ func (p *Provider) resolveSelector(want string) (string, error) {
 	if rel == "." || rel == ".." || strings.HasPrefix(rel, "../") {
 		return rel, nil
 	}
-	// EvalSymlinks normalises case on Windows but not on macOS, where the
+	// CanonicalPath normalises case on Windows but not on macOS, where the
 	// on-disk spelling of every component still has to come from the
 	// directory listing.
 	resolved := ""
@@ -402,7 +402,7 @@ func (p *Provider) resolveSelector(want string) (string, error) {
 
 // onDiskName returns the name of the directory entry under dir that the
 // filesystem resolves as name, preferring an entry spelled exactly. The
-// listing is consulted because on macOS EvalSymlinks keeps the caller's case
+// listing is consulted because on macOS CanonicalPath keeps the caller's case
 // even where the filesystem matched a differently-cased entry.
 func onDiskName(dir, name string) (string, error) {
 	entries, err := os.ReadDir(dir)

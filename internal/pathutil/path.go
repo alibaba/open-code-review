@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -24,34 +25,86 @@ func CanonicalPath(path string) (string, error) {
 
 // WithinBase reports whether target is base itself or contained under base.
 func WithinBase(base, target string) bool {
+	_, ok := relWithinBase(base, target)
+	return ok
+}
+
+func relWithinBase(base, target string) (string, bool) {
 	rel, err := filepath.Rel(base, target)
 	if err != nil {
 		rel = ".."
 	}
 	if rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(os.PathSeparator))) {
-		return true
+		return rel, true
 	}
 
-	return sameFileWithinBase(base, target)
+	return sameFileRelWithinBase(base, target)
 }
 
-func sameFileWithinBase(base, target string) bool {
+func sameFileRelWithinBase(base, target string) (string, bool) {
 	if !filepath.IsAbs(base) || !filepath.IsAbs(target) {
-		return false
+		return "", false
 	}
 	baseInfo, err := os.Stat(base)
 	if err != nil {
-		return false
+		return "", false
 	}
+	var parts []string
 	for cur := target; ; {
 		info, err := os.Stat(cur)
 		if err == nil && os.SameFile(baseInfo, info) {
-			return true
+			if len(parts) == 0 {
+				return ".", true
+			}
+			slices.Reverse(parts)
+			return filepath.Join(parts...), true
 		}
 		parent := filepath.Dir(cur)
 		if parent == cur {
-			return false
+			return "", false
 		}
+		parts = append(parts, filepath.Base(cur))
 		cur = parent
 	}
+}
+
+// verifyFileWithinBaseRoot anchors the post-open Lstat inside os.OpenRoot so an
+// intermediate directory symlink swap between CanonicalPath and Lstat cannot
+// resolve outside base.
+func verifyFileWithinBaseRoot(base, expectedPath string, f *os.File) error {
+	if f == nil {
+		return os.ErrInvalid
+	}
+	openInfo, err := f.Stat()
+	if err != nil {
+		return err
+	}
+	canonBase, err := CanonicalPath(base)
+	if err != nil {
+		return err
+	}
+	recheck, err := CanonicalPath(expectedPath)
+	if err != nil {
+		return err
+	}
+	rel, ok := relWithinBase(canonBase, recheck)
+	if !ok {
+		return ErrOutsideBase
+	}
+	root, err := os.OpenRoot(canonBase)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	pathInfo, err := root.Lstat(rel)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) || errors.Is(err, os.ErrPermission) {
+			return err
+		}
+		return ErrOutsideBase
+	}
+	if pathInfo.Mode()&os.ModeSymlink != 0 || !os.SameFile(openInfo, pathInfo) {
+		return ErrOutsideBase
+	}
+	return nil
 }

@@ -15,29 +15,8 @@ func canonicalPath(abs string) (string, error) {
 }
 
 // VerifyFileWithinBase verifies that an already-open file still corresponds to
-// a canonical path inside base, closing the TOCTOU window between path
-// validation and opening.
+// a canonical non-symlink entry inside base, closing the TOCTOU window between
+// path validation and opening. base must be an existing directory.
 func VerifyFileWithinBase(base, expectedPath string, f *os.File) error {
-	if f == nil {
-		return os.ErrInvalid
-	}
-	openInfo, err := f.Stat()
-	if err != nil {
-		return err
-	}
-	recheck, err := CanonicalPath(expectedPath)
-	if err != nil {
-		return err
-	}
-	if !WithinBase(base, recheck) {
-		return ErrOutsideBase
-	}
-	pathInfo, err := os.Lstat(recheck)
-	if err != nil {
-		return err
-	}
-	if !os.SameFile(openInfo, pathInfo) {
-		return ErrOutsideBase
-	}
-	return nil
+	return verifyFileWithinBaseRoot(base, expectedPath, f)
 }

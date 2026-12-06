@@ -18,6 +18,7 @@ const (
 	fileNameNormalized = 0x0
 	volumeNameDOS      = 0x0
 	maxPathRetries     = 8
+	maxFinalPathUTF16  = 1 << 20
 )
 
 // canonicalPath resolves symlinks, junctions, volume aliases, and casing via a
@@ -44,9 +45,13 @@ func canonicalPath(abs string) (string, error) {
 	}
 	defer windows.CloseHandle(h)
 
+	if !isDiskHandle(h) {
+		return "", &os.PathError{Op: "canonicalpath", Path: abs, Err: windows.ERROR_INVALID_FUNCTION}
+	}
+
 	finalPath, err := finalPathFromHandle(h)
 	if err != nil {
-		if (errors.Is(err, windows.ERROR_INVALID_FUNCTION) || errors.Is(err, windows.ERROR_NOT_SUPPORTED)) && isDiskHandle(h) {
+		if errors.Is(err, windows.ERROR_INVALID_FUNCTION) || errors.Is(err, windows.ERROR_NOT_SUPPORTED) {
 			return filepath.EvalSymlinks(abs)
 		}
 		return "", &os.PathError{Op: "canonicalpath", Path: abs, Err: err}
@@ -61,6 +66,7 @@ func isDiskHandle(h windows.Handle) bool {
 
 // VerifyFileWithinBase verifies that an already-open file handle resolves
 // inside base, closing the TOCTOU window between path validation and opening.
+// base must be an existing directory.
 func VerifyFileWithinBase(base, expectedPath string, f *os.File) error {
 	if f == nil {
 		return os.ErrInvalid
@@ -72,13 +78,25 @@ func VerifyFileWithinBase(base, expectedPath string, f *os.File) error {
 	var (
 		actual  string
 		ctrlErr error
+		isDisk  bool
 	)
 	if err := raw.Control(func(fd uintptr) {
-		actual, ctrlErr = finalPathFromHandle(windows.Handle(fd))
+		h := windows.Handle(fd)
+		isDisk = isDiskHandle(h)
+		if !isDisk {
+			return
+		}
+		actual, ctrlErr = finalPathFromHandle(h)
 	}); err != nil {
 		return err
 	}
+	if !isDisk {
+		return &os.PathError{Op: "verify", Path: expectedPath, Err: windows.ERROR_INVALID_FUNCTION}
+	}
 	if ctrlErr != nil {
+		if errors.Is(ctrlErr, windows.ERROR_INVALID_FUNCTION) || errors.Is(ctrlErr, windows.ERROR_NOT_SUPPORTED) {
+			return verifyFileWithinBaseRoot(base, expectedPath, f)
+		}
 		return &os.PathError{Op: "verify", Path: expectedPath, Err: ctrlErr}
 	}
 	if !WithinBase(base, actual) {
@@ -96,6 +114,9 @@ func finalPathFromHandle(h windows.Handle) (string, error) {
 		}
 		if n < uint32(len(buf)) {
 			return normalizeFinalPath(windows.UTF16ToString(buf[:n])), nil
+		}
+		if n >= maxFinalPathUTF16 {
+			return "", windows.ERROR_INSUFFICIENT_BUFFER
 		}
 		buf = make([]uint16, n+1)
 	}
@@ -119,7 +140,7 @@ func normalizeFinalPath(s string) string {
 }
 
 func hasDrivePrefix(s string) bool {
-	if len(s) < 2 || s[1] != ':' {
+	if len(s) < 3 || s[1] != ':' || s[2] != '\\' {
 		return false
 	}
 	c := s[0]

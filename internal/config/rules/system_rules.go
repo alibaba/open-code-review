@@ -640,6 +640,8 @@ func tryReadRuleFile(rule string, repoDir string, confineRoot string) *string {
 	return nil
 }
 
+const maxRuleFileSize = 512 * 1024
+
 // readRuleFileSafe reads and validates a rule file: extension whitelist, 512 KB cap,
 // and symlink resolution. When confineRoot is non-empty, the resolved path must stay
 // inside it. Returns the trimmed content on success.
@@ -650,14 +652,13 @@ func readRuleFileSafe(path string, confineRoot string) (string, error) {
 	}
 
 	if confineRoot != "" && !pathutil.WithinBase(confineRoot, resolved) {
-		return "", fmt.Errorf("rule file path %q escapes repo dir %q", resolved, confineRoot)
+		return "", fmt.Errorf("rule file path %q escapes repo dir %q: %w", resolved, confineRoot, pathutil.ErrOutsideBase)
 	}
 
 	if !allowedRuleExts[strings.ToLower(filepath.Ext(resolved))] {
 		return "", fmt.Errorf("unsupported extension %q, only .md/.txt/.markdown allowed", filepath.Ext(resolved))
 	}
 
-	const maxSize = 512 * 1024
 	f, err := os.Open(resolved)
 	if err != nil {
 		return "", err
@@ -667,7 +668,7 @@ func readRuleFileSafe(path string, confineRoot string) (string, error) {
 	if confineRoot != "" {
 		if err := pathutil.VerifyFileWithinBase(confineRoot, resolved, f); err != nil {
 			if errors.Is(err, pathutil.ErrOutsideBase) {
-				return "", fmt.Errorf("rule file path %q escapes repo dir %q", resolved, confineRoot)
+				return "", fmt.Errorf("rule file path %q escapes repo dir %q: %w", resolved, confineRoot, err)
 			}
 			return "", err
 		}
@@ -677,16 +678,16 @@ func readRuleFileSafe(path string, confineRoot string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if info.Size() > maxSize {
-		return "", fmt.Errorf("file too large (%d bytes, max %d)", info.Size(), maxSize)
+	if info.Size() > maxRuleFileSize {
+		return "", fmt.Errorf("file too large (%d bytes, max %d)", info.Size(), maxRuleFileSize)
 	}
 
-	content, err := io.ReadAll(io.LimitReader(f, maxSize+1))
+	content, err := io.ReadAll(io.LimitReader(f, maxRuleFileSize+1))
 	if err != nil {
 		return "", err
 	}
-	if len(content) > maxSize {
-		return "", fmt.Errorf("file too large (%d bytes, max %d)", len(content), maxSize)
+	if len(content) > maxRuleFileSize {
+		return "", fmt.Errorf("file too large (%d bytes, max %d)", len(content), maxRuleFileSize)
 	}
 
 	return strings.TrimRight(string(content), "\n"), nil
@@ -701,5 +702,19 @@ func readConfinedFile(confineRoot, resolved string) ([]byte, error) {
 	if err := pathutil.VerifyFileWithinBase(confineRoot, resolved, f); err != nil {
 		return nil, err
 	}
-	return io.ReadAll(f)
+	info, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if info.Size() > maxRuleFileSize {
+		return nil, fmt.Errorf("file too large (%d bytes, max %d)", info.Size(), maxRuleFileSize)
+	}
+	content, err := io.ReadAll(io.LimitReader(f, maxRuleFileSize+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(content) > maxRuleFileSize {
+		return nil, fmt.Errorf("file too large (%d bytes, max %d)", len(content), maxRuleFileSize)
+	}
+	return content, nil
 }
