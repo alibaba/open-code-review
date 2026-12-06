@@ -23,6 +23,7 @@ import (
 	"github.com/alibaba/open-code-review/internal/diff"
 	"github.com/alibaba/open-code-review/internal/gitcmd"
 	"github.com/alibaba/open-code-review/internal/model"
+	"github.com/alibaba/open-code-review/internal/pathutil"
 )
 
 // binarySniffWindow is the number of leading bytes inspected to decide
@@ -363,11 +364,11 @@ func (p *Provider) filterByPaths(all []string) ([]string, error) {
 // the two apart. The result feeds exact matching, never folding, so a
 // resolved selector cannot also drag in a case-variant sibling.
 func (p *Provider) resolveSelector(want string) (string, error) {
-	root, err := filepath.EvalSymlinks(p.repoDir)
+	root, err := pathutil.CanonicalPath(p.repoDir)
 	if err != nil {
 		return "", err
 	}
-	real, err := filepath.EvalSymlinks(filepath.Join(root, filepath.FromSlash(want)))
+	real, err := pathutil.CanonicalPath(filepath.Join(root, filepath.FromSlash(want)))
 	if err != nil {
 		return "", err
 	}

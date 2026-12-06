@@ -4,6 +4,7 @@
 package pathutil
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -198,4 +199,69 @@ func TestWithinBase_AdditionalCases(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestVerifyFileWithinBase(t *testing.T) {
+	repoDir := t.TempDir()
+	outsideDir := t.TempDir()
+
+	insideFile := filepath.Join(repoDir, "inside.txt")
+	outsideFile := filepath.Join(outsideDir, "secret.txt")
+	if err := os.WriteFile(insideFile, []byte("inside\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(outsideFile, []byte("secret\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	repoRoot, err := CanonicalPath(repoDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	insideCanon, err := CanonicalPath(insideFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Run("inside handle accepted", func(t *testing.T) {
+		f, err := os.Open(insideCanon)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		if err := VerifyFileWithinBase(repoRoot, insideCanon, f); err != nil {
+			t.Fatalf("VerifyFileWithinBase(inside) = %v, want nil", err)
+		}
+	})
+
+	t.Run("outside handle rejected even with inside expected path", func(t *testing.T) {
+		f, err := os.Open(outsideFile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		err = VerifyFileWithinBase(repoRoot, insideCanon, f)
+		if !errors.Is(err, ErrOutsideBase) {
+			t.Fatalf("VerifyFileWithinBase(outside handle) = %v, want ErrOutsideBase", err)
+		}
+	})
+
+	t.Run("nil file rejected", func(t *testing.T) {
+		if err := VerifyFileWithinBase(repoRoot, insideCanon, nil); err == nil {
+			t.Fatal("VerifyFileWithinBase(nil) = nil, want error")
+		}
+	})
+
+	t.Run("closed file rejected", func(t *testing.T) {
+		f, err := os.Open(insideCanon)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := f.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if err := VerifyFileWithinBase(repoRoot, insideCanon, f); err == nil {
+			t.Fatal("VerifyFileWithinBase(closed) = nil, want error")
+		}
+	})
 }

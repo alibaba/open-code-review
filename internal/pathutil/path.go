@@ -4,10 +4,14 @@
 package pathutil
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 )
+
+// ErrOutsideBase indicates that an opened file handle escaped the confinement base.
+var ErrOutsideBase = errors.New("path escapes base directory")
 
 // CanonicalPath returns an absolute path with symlinks resolved.
 func CanonicalPath(path string) (string, error) {
@@ -15,7 +19,7 @@ func CanonicalPath(path string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return filepath.EvalSymlinks(abs)
+	return canonicalPath(abs)
 }
 
 // WithinBase reports whether target is base itself or contained under base.

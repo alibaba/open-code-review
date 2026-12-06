@@ -6,6 +6,7 @@ package diff
 import (
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 
@@ -34,7 +35,7 @@ func readWorkspaceFileForDiffWithLimit(repoDir, relPath string, maxSize int64) (
 		return nil, fmt.Errorf("file path %q is outside repository", relPath)
 	}
 
-	parent, err := filepath.EvalSymlinks(filepath.Dir(fullPath))
+	parent, err := pathutil.CanonicalPath(filepath.Dir(fullPath))
 	if err != nil {
 		return nil, fmt.Errorf("resolve parent path for %q: %w", relPath, err)
 	}
@@ -60,16 +61,47 @@ func readWorkspaceFileForDiffWithLimit(repoDir, relPath string, maxSize int64) (
 		return nil, errWorkspaceFileTooLarge
 	}
 
-	resolvedPath, err := filepath.EvalSymlinks(fullPath)
+	resolvedPath, err := pathutil.CanonicalPath(fullPath)
 	if err != nil {
 		return nil, fmt.Errorf("resolve file %q: %w", relPath, err)
 	}
 	if !pathutil.WithinBase(repoRoot, resolvedPath) {
 		return nil, fmt.Errorf("file path %q is outside repository", relPath)
 	}
-	content, err := os.ReadFile(resolvedPath)
+	f, err := os.Open(resolvedPath)
 	if err != nil {
 		return nil, fmt.Errorf("read file %q: %w", relPath, err)
+	}
+	defer f.Close()
+
+	if err := pathutil.VerifyFileWithinBase(repoRoot, resolvedPath, f); err != nil {
+		if errors.Is(err, pathutil.ErrOutsideBase) {
+			return nil, fmt.Errorf("file path %q is outside repository", relPath)
+		}
+		return nil, fmt.Errorf("verify file %q: %w", relPath, err)
+	}
+
+	openInfo, err := f.Stat()
+	if err != nil {
+		return nil, fmt.Errorf("stat file %q: %w", relPath, err)
+	}
+	if openInfo.IsDir() {
+		return nil, fmt.Errorf("file path %q is a directory", relPath)
+	}
+	if maxSize > 0 && openInfo.Size() > maxSize {
+		return nil, errWorkspaceFileTooLarge
+	}
+
+	var r io.Reader = f
+	if maxSize > 0 {
+		r = io.LimitReader(f, maxSize+1)
+	}
+	content, err := io.ReadAll(r)
+	if err != nil {
+		return nil, fmt.Errorf("read file %q: %w", relPath, err)
+	}
+	if maxSize > 0 && int64(len(content)) > maxSize {
+		return nil, errWorkspaceFileTooLarge
 	}
 	return content, nil
 }
