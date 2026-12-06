@@ -7,12 +7,16 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/alibaba/open-code-review/internal/gitcmd"
 )
@@ -795,6 +799,53 @@ func TestGitGrep_WithRunner(t *testing.T) {
 	if !strings.Contains(result, "hello.go") {
 		t.Errorf("expected hello.go in result via Runner, got: %s", result)
 	}
+}
+
+func TestCodeSearchQueuedBehindGitCommand(t *testing.T) {
+	dir := setupTestRepo(t)
+	synctest.Test(t, func(t *testing.T) {
+		runner := gitcmd.New(1)
+		provider := NewCodeSearch(&FileReader{RepoDir: dir, Mode: ModeWorkspace, Runner: runner})
+		occupied, release := make(chan struct{}), make(chan struct{})
+		var workers sync.WaitGroup
+		workers.Go(func() {
+			err := runner.Stream(t.Context(), dir, func(out io.Reader) error {
+				_, err := io.Copy(io.Discard, out)
+				close(occupied)
+				<-release
+				return err
+			}, "--version")
+			if err != nil {
+				t.Errorf("holding Git slot: %v", err)
+			}
+		})
+		<-occupied
+		search := func(ctx context.Context) (string, error) {
+			return provider.Execute(ctx, map[string]any{"search_text": "Hello"})
+		}
+		for range 2 {
+			workers.Go(func() {
+				result, err := search(t.Context())
+				if err != nil || !strings.Contains(result, "hello.go") {
+					t.Errorf("queued search returned %q, %v", result, err)
+				}
+			})
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		canceled := make(chan error, 1)
+		go func() {
+			_, err := search(ctx)
+			canceled <- err
+		}()
+		time.Sleep(2 * gitcmd.GrepTimeout)
+		cancel()
+		if err := <-canceled; !errors.Is(err, context.Canceled) {
+			t.Errorf("canceling queued search: %v", err)
+		}
+		close(release)
+		workers.Wait()
+	})
 }
 
 func TestGitGrep_WithRunner_NoMatch(t *testing.T) {
