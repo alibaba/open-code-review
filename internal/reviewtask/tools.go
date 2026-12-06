@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"runtime/debug"
 	"sync"
 	"time"
 
@@ -208,6 +209,16 @@ type providerCall struct {
 	duration time.Duration
 }
 
+type ToolPanicError struct {
+	tool  string
+	value any
+	Stack []byte
+}
+
+func (p *ToolPanicError) Error() string {
+	return fmt.Sprintf("panic executing tool %s: %v", p.tool, p.value)
+}
+
 func (r *Runner) prepareProviderCall(call llm.ToolCall, provider tool.Provider) providerCall {
 	name := call.Function.Name
 	prepared := providerCall{call: call, provider: provider, number: r.RecordToolCall(name)}
@@ -285,7 +296,7 @@ func (r *Runner) ExecuteParallel(ctx context.Context, taskKey string, calls []ll
 			start := time.Now()
 			defer func() {
 				if p := recover(); p != nil {
-					c.err = fmt.Errorf("panic executing tool %s: %v", c.call.Function.Name, p)
+					c.err = &ToolPanicError{tool: c.call.Function.Name, value: p, Stack: debug.Stack()}
 					c.duration = time.Since(start)
 					cancel(c.err)
 				}
@@ -303,7 +314,16 @@ func (r *Runner) ExecuteParallel(ctx context.Context, taskKey string, calls []ll
 	for i := range prepared {
 		outcomes[i].Content = r.finishProviderCall(taskKey, rec, &prepared[i]).Data
 	}
-	return outcomes, context.Cause(ctx)
+	if err := context.Cause(ctx); err != nil {
+		// Parent cancellation may have won the race to set the context cause.
+		for i := range prepared {
+			if p, ok := prepared[i].err.(*ToolPanicError); ok {
+				return outcomes, p
+			}
+		}
+		return outcomes, err
+	}
+	return outcomes, nil
 }
 
 // parseToolArgs unmarshals a tool call's raw JSON arguments, always

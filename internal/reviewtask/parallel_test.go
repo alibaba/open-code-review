@@ -218,8 +218,14 @@ func TestParallelReadsStopSubtask(t *testing.T) {
 				if len(exited) != 2 || len(started) != 2 || len(r.ToolFailures()) != 2 {
 					t.Fatalf("started=%d, exited=%d, failures=%+v", len(started), len(exited), r.ToolFailures())
 				}
-				if mode == "cancel" && !errors.Is(runErr, context.Canceled) || mode == "panic" && (runErr == nil || !strings.Contains(runErr.Error(), "broken reader")) {
+				if mode == "cancel" && !errors.Is(runErr, context.Canceled) {
 					t.Errorf("subtask error = %v", runErr)
+				}
+				if mode == "panic" {
+					p, ok := errors.AsType[*ToolPanicError](runErr)
+					if !ok || !strings.Contains(p.Error(), "broken reader") || !strings.Contains(string(p.Stack), "parallelTestProvider.Execute") {
+						t.Errorf("expected worker panic with provider stack, got %v", runErr)
+					}
 				}
 			})
 		})
