@@ -22,6 +22,8 @@ import (
 
 const defaultMaxConcurrent = 16
 
+const GrepTimeout = 10 * time.Second
+
 // cancelGracePeriod bounds how long the runner keeps waiting for output to drain
 // after cancellation. It is a package var (not const) so tests can shrink it.
 //
@@ -479,6 +481,12 @@ func (r *Runner) runSplit(ctx context.Context, repoDir string, grep bool, args .
 	}
 	defer r.release()
 
+	if grep {
+		// Waiting for another Git command must not consume the search budget.
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, GrepTimeout)
+		defer cancel()
+	}
 	var stderrBuf bytes.Buffer
 	out, stderr, err := r.capture(ctx, repoDir, false, &stderrBuf, args...)
 	if r.configuredRepo == "" {

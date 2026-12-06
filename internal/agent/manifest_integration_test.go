@@ -71,7 +71,7 @@ func newManifestFlowAgent(t *testing.T, diffs []model.Diff, resume *session.Resu
 	return newManifestFlowAgentWithClient(t, diffs, resume, manifestFlowClient{})
 }
 
-func newManifestFlowAgentWithClient(t *testing.T, diffs []model.Diff, resume *session.ResumeState, client llm.LLMClient) *Agent {
+func newManifestFlowAgentWithClient(t *testing.T, diffs []model.Diff, resume *session.ResumeState, client llm.LLMClient, extraTools ...llm.ToolDef) *Agent {
 	t.Helper()
 	setTestHome(t, t.TempDir())
 	repoDir := t.TempDir()
@@ -99,13 +99,13 @@ func newManifestFlowAgentWithClient(t *testing.T, diffs []model.Diff, resume *se
 				Messages: []template.ChatMessage{{Role: "user", Content: "Review {{diffs}}"}},
 			},
 		},
-		MainToolDefs: []llm.ToolDef{{
+		MainToolDefs: append([]llm.ToolDef{{
 			Type: "function",
 			Function: llm.FunctionDef{
 				Name:        "task_done",
 				Description: "finish the review",
 			},
-		}},
+		}}, extraTools...),
 	})
 	a.diffs = diffs
 	a.inputResolution.ResolvedBase = "base-parent"
@@ -394,6 +394,51 @@ func TestManifestFlowAllFailedTimeoutAndPanic(t *testing.T) {
 			}
 			if got := manifest.Coverage.Failed[0].Classification; got != tc.wantClass {
 				t.Fatalf("classification = %q, want %q", got, tc.wantClass)
+			}
+		})
+	}
+}
+
+type panickingSearch struct{}
+
+func (panickingSearch) Tool() tool.Tool { return tool.CodeSearch }
+func (panickingSearch) Execute(context.Context, map[string]any) (string, error) {
+	panic("broken search")
+}
+
+func TestManifestFlowParallelReadPanic(t *testing.T) {
+	for _, round := range []int{1, 2} {
+		t.Run(fmt.Sprintf("round_%d", round), func(t *testing.T) {
+			const path = "file.go"
+			client := &fakeAgentClient{}
+			if round == 2 {
+				client.responses = append(client.responses, codeCommentResponse(path), agentTaskDoneResponse())
+			}
+			search := llm.FunctionCall{Name: "code_search", Arguments: `{"search_text":"needle"}`}
+			client.responses = append(client.responses, &llm.ChatResponse{Choices: []llm.Choice{{
+				Message: llm.ResponseMessage{ToolCalls: []llm.ToolCall{
+					{ID: "first", Type: "function", Function: search},
+					{ID: "second", Type: "function", Function: search},
+				}},
+			}}})
+			a := newManifestFlowAgentWithClient(t, []model.Diff{{OldPath: path, NewPath: path, Diff: "+x", Insertions: 1}}, nil, client,
+				llm.ToolDef{Type: "function", Function: llm.FunctionDef{Name: "code_comment"}},
+				llm.ToolDef{Type: "function", Function: llm.FunctionDef{Name: "code_search"}})
+			a.args.Template.MaxReviewRounds = 2
+			a.args.Tools.Register(&tool.CodeCommentProvider{Collector: a.args.CommentCollector})
+			a.args.Tools.Register(panickingSearch{})
+			comments, err := a.dispatchSubtasks(t.Context())
+			if round == 1 && err == nil {
+				t.Fatal("expected failed dispatch without findings")
+			}
+			if round == 2 && (err != nil || len(comments) != 1) {
+				t.Fatalf("expected the first round's finding, got %v, %v", comments, err)
+			}
+			manifest := finishManifestFlow(t, a)
+			c := manifest.Coverage
+			if manifest.TerminalState != session.StateFailed || len(c.Completed) != 0 || len(c.Failed) != 1 ||
+				c.Failed[0].Path != path || c.Failed[0].Classification != session.FailurePanic {
+				t.Fatalf("unexpected manifest: %+v", manifest)
 			}
 		})
 	}
