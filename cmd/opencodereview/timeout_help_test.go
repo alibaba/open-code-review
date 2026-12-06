@@ -32,6 +32,29 @@ func TestTaskTimeoutHelp(t *testing.T) {
 	}
 }
 
+func TestValidateTaskTimeout(t *testing.T) {
+	validators := map[string]func(int) error{
+		"review": func(timeout int) error {
+			return validateReviewOptions(&reviewOptions{audience: "human", outputFormat: "text", concurrentTaskTimeout: timeout})
+		},
+		"scan": func(timeout int) error {
+			return validateScanOptions(&scanOptions{audience: "human", outputFormat: "text", concurrentTaskTimeout: timeout})
+		},
+	}
+	for name, validate := range validators {
+		t.Run(name, func(t *testing.T) {
+			if err := validate(-1); err == nil || !strings.Contains(err.Error(), "--timeout") {
+				t.Errorf("negative timeout error = %v, want an error mentioning --timeout", err)
+			}
+			for _, timeout := range []int{0, 15} {
+				if err := validate(timeout); err != nil {
+					t.Errorf("timeout %d: %v", timeout, err)
+				}
+			}
+		})
+	}
+}
+
 func TestReviewHelpMentionsFlagConstraints(t *testing.T) {
 	cmd := &cobra.Command{Use: "review"}
 	opts := &reviewOptions{}
