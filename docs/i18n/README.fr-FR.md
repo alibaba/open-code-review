@@ -26,13 +26,13 @@
   <a href="https://www.bestpractices.dev/projects/13328"><img alt="OpenSSF Best Practices" src="https://img.shields.io/badge/OpenSSF-Gold-D4AF37?style=flat-square" /></a>
 </p>
 <p align="center">
-  <a href="https://open-codereview.ai/docs/installation"><img alt="Windows" src="https://img.shields.io/badge/Windows-supported-blue.svg" /></a>
-  <a href="https://open-codereview.ai/docs/installation"><img alt="macOS" src="https://img.shields.io/badge/macOS-supported-blue.svg" /></a>
-  <a href="https://open-codereview.ai/docs/installation"><img alt="Linux" src="https://img.shields.io/badge/Linux-supported-blue.svg" /></a>
-  <a href="../../plugins/open-code-review/README.md#claude-code"><img alt="Claude Code" src="https://img.shields.io/badge/Claude_Code-supported-blueviolet.svg" /></a>
-  <a href="../../plugins/open-code-review/README.md#codex"><img alt="Codex" src="https://img.shields.io/badge/Codex-supported-blueviolet.svg" /></a>
-  <a href="../../plugins/open-code-review/README.md#cursor"><img alt="Cursor" src="https://img.shields.io/badge/Cursor-supported-blueviolet.svg" /></a>
-  <a href="../../plugins/open-code-review/README.md#kimi-code"><img alt="Kimi Code" src="https://img.shields.io/badge/Kimi_Code-supported-blueviolet.svg" /></a>
+  <a href="#supported-platforms"><img alt="Windows" src="https://img.shields.io/badge/Windows-supported-blue.svg" /></a>
+  <a href="#supported-platforms"><img alt="macOS" src="https://img.shields.io/badge/macOS-supported-blue.svg" /></a>
+  <a href="#supported-platforms"><img alt="Linux" src="https://img.shields.io/badge/Linux-supported-blue.svg" /></a>
+  <a href="#supported-agents"><img alt="Claude Code" src="https://img.shields.io/badge/Claude_Code-supported-blueviolet.svg" /></a>
+  <a href="#supported-agents"><img alt="Codex" src="https://img.shields.io/badge/Codex-supported-blueviolet.svg" /></a>
+  <a href="#supported-agents"><img alt="Cursor" src="https://img.shields.io/badge/Cursor-supported-blueviolet.svg" /></a>
+  <a href="#supported-agents"><img alt="Kimi Code" src="https://img.shields.io/badge/Kimi_Code-supported-blueviolet.svg" /></a>
 </p>
 <p align="center">
   <a href="../../README.md">English</a> | <a href="README.zh-CN.md">简体中文</a> | <a href="README.ja-JP.md">日本語</a> | <a href="README.ko-KR.md">한국어</a> | <a href="README.ru-RU.md">Русский</a> | <a href="README.tr-TR.md">Türkçe</a> | <strong>Français</strong> | <a href="README.vi-VN.md">Tiếng Việt</a>
@@ -113,7 +113,7 @@ Les points forts de l'agent sont concentrés là où ils sont les plus important
 
 ### Compétences des agents
 
-Utilisez les compétences de Claude Code, GitHub Copilot CLI, Codex, Cursor, Google Antigravity, Kimi Code ou de tout autre agent prenant en charge les compétences d'agent et capable d'exécuter des commandes locales. Les deux modes nécessitent **Git >= 2.41** et la **`ocr` CLI** ; seul le mode natif nécessite un fournisseur de modèles pour OCR.
+Utilisez les compétences de Claude Code, Codex, Cursor, Google Antigravity, Kimi Code ou de tout autre agent prenant en charge les compétences d'agent et capable d'exécuter des commandes locales. Les deux modes nécessitent **Git >= 2.41** et la **`ocr` CLI** ; seul le mode natif nécessite un fournisseur de modèles pour OCR.
 
 #### 1. Installez les compétences
 
@@ -217,7 +217,6 @@ La documentation complète est disponible à l'adresse **[open-codereview.ai/doc
 - [Serveur MCP](https://open-codereview.ai/docs/mcp) — étendre les fonctionnalités de l'agent de révision à l'aide d'outils externes
 - Intégrations d'agents de codage — choisissez la plateforme que vous utilisez
   - [Claude Code](../../plugins/open-code-review/README.md#claude-code) — installer un plugin proposant des commandes « / » pour la révision
-  - [GitHub Copilot CLI](../../plugins/open-code-review/README.md#copilot-cli) — installer un plugin doté de compétences de révision portables
   - [Codex](../../plugins/open-code-review/README.md#codex) — installer un plugin proposant des fonctionnalités d'évaluation accessibles par appel
   - [Cursor](../../plugins/open-code-review/README.md#cursor) — installer un plugin doté de fonctionnalités de révision portables
   - [Google Antigravity](../../plugins/open-code-review/README.md#google-antigravity) — installer un plugin de révision de code avec un mode natif et un mode de délégation
