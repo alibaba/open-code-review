@@ -142,6 +142,9 @@ func validateReviewOptions(opts *reviewOptions) error {
 		return err
 	}
 	opts.outputFormat = normalizedFormat
+	if opts.concurrentTaskTimeout < 0 {
+		return fmt.Errorf("--timeout must be a non-negative integer (0 means unlimited)")
+	}
 	if err := validateAnalysisOptions(*opts); err != nil {
 		return err
 	}
@@ -179,6 +182,9 @@ func validateScanOptions(opts *scanOptions) error {
 		return err
 	}
 	opts.outputFormat = normalizedFormat
+	if opts.concurrentTaskTimeout < 0 {
+		return fmt.Errorf("--timeout must be a non-negative integer (0 means unlimited)")
+	}
 	if opts.maxTools < 0 {
 		return fmt.Errorf("--max-tools must be a non-negative integer (0 means use template default)")
 	}
