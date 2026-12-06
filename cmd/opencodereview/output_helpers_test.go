@@ -579,6 +579,25 @@ func TestOutputTextWithWarnings_NoCommentsWithSubtaskError(t *testing.T) {
 	}
 }
 
+func TestOutputTextWithWarnings_ShowsLegacyScanFailure(t *testing.T) {
+	warnings := []agent.AgentWarning{{
+		Type: "scan_subtask_error", File: "unreviewed.go", Message: "request timed out",
+	}}
+	var out bytes.Buffer
+	stderr := captureStderr(t, func() {
+		outputTextWithWarnings(nil, warnings, nil, &out)
+	})
+	if !strings.Contains(out.String(), "could not be reviewed") {
+		t.Errorf("expected incomplete-scan notice, got %q", out.String())
+	}
+	if !strings.Contains(stderr, "[scan_subtask_error] unreviewed.go: file review did not complete") {
+		t.Errorf("expected failed-file diagnostic, got %q", stderr)
+	}
+	if strings.Contains(stderr, warnings[0].Message) {
+		t.Errorf("warning exposed raw provider text: %q", stderr)
+	}
+}
+
 // A limit the grace round completed still truncates the review, so the
 // zero-finding output must not read as an unqualified approval.
 func TestOutputTextWithWarnings_NoCommentsWithReviewLimitReached(t *testing.T) {
