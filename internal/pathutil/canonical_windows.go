@@ -99,7 +99,11 @@ func VerifyFileWithinBase(base, expectedPath string, f *os.File) error {
 		}
 		return &os.PathError{Op: "verify", Path: expectedPath, Err: ctrlErr}
 	}
-	if !WithinBase(base, actual) {
+	canonBase, err := CanonicalPath(base)
+	if err != nil {
+		return err
+	}
+	if !WithinBase(canonBase, actual) {
 		return ErrOutsideBase
 	}
 	return nil

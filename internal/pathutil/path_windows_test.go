@@ -492,3 +492,38 @@ func TestVerifyFileWithinBase_ExternalJunctionAndConcurrentReplacement(t *testin
 	}
 	t.Logf("completed %d concurrent swaps (%d outside handles caught post-open)", swaps.Load(), rejectedOutside)
 }
+
+func TestVerifyFileWithinBase_NonCanonicalBase(t *testing.T) {
+	tmp := t.TempDir()
+	repoDir := filepath.Join(tmp, "Repo")
+	if err := os.MkdirAll(repoDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(repoDir, "inside.txt")
+	if err := os.WriteFile(file, []byte("ok\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	juncRepo := filepath.Join(tmp, "repo-junc")
+	createJunction(t, juncRepo, repoDir)
+
+	canonFile, err := CanonicalPath(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.Open(canonFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+
+	// Relative base should canonicalize instead of falsely rejecting a valid file.
+	t.Chdir(tmp)
+	if err := VerifyFileWithinBase("Repo", canonFile, f); err != nil {
+		t.Fatalf("VerifyFileWithinBase(relative base) = %v, want nil", err)
+	}
+
+	// Junction base should canonicalize to the same physical repo root.
+	if err := VerifyFileWithinBase(juncRepo, canonFile, f); err != nil {
+		t.Fatalf("VerifyFileWithinBase(junction base) = %v, want nil", err)
+	}
+}

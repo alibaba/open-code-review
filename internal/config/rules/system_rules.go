@@ -659,35 +659,12 @@ func readRuleFileSafe(path string, confineRoot string) (string, error) {
 		return "", fmt.Errorf("unsupported extension %q, only .md/.txt/.markdown allowed", filepath.Ext(resolved))
 	}
 
-	f, err := os.Open(resolved)
+	content, err := readConfinedFile(confineRoot, resolved)
 	if err != nil {
-		return "", err
-	}
-	defer f.Close()
-
-	if confineRoot != "" {
-		if err := pathutil.VerifyFileWithinBase(confineRoot, resolved, f); err != nil {
-			if errors.Is(err, pathutil.ErrOutsideBase) {
-				return "", fmt.Errorf("rule file path %q escapes repo dir %q: %w", resolved, confineRoot, err)
-			}
-			return "", err
+		if errors.Is(err, pathutil.ErrOutsideBase) {
+			return "", fmt.Errorf("rule file path %q escapes repo dir %q: %w", resolved, confineRoot, err)
 		}
-	}
-
-	info, err := f.Stat()
-	if err != nil {
 		return "", err
-	}
-	if info.Size() > maxRuleFileSize {
-		return "", fmt.Errorf("file too large (%d bytes, max %d)", info.Size(), maxRuleFileSize)
-	}
-
-	content, err := io.ReadAll(io.LimitReader(f, maxRuleFileSize+1))
-	if err != nil {
-		return "", err
-	}
-	if len(content) > maxRuleFileSize {
-		return "", fmt.Errorf("file too large (%d bytes, max %d)", len(content), maxRuleFileSize)
 	}
 
 	return strings.TrimRight(string(content), "\n"), nil
@@ -699,8 +676,10 @@ func readConfinedFile(confineRoot, resolved string) ([]byte, error) {
 		return nil, err
 	}
 	defer f.Close()
-	if err := pathutil.VerifyFileWithinBase(confineRoot, resolved, f); err != nil {
-		return nil, err
+	if confineRoot != "" {
+		if err := pathutil.VerifyFileWithinBase(confineRoot, resolved, f); err != nil {
+			return nil, err
+		}
 	}
 	info, err := f.Stat()
 	if err != nil {

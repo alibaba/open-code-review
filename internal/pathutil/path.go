@@ -5,10 +5,12 @@ package pathutil
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 )
 
 // ErrOutsideBase indicates that an opened file handle escaped the confinement base.
@@ -98,10 +100,11 @@ func verifyFileWithinBaseRoot(base, expectedPath string, f *os.File) error {
 	defer root.Close()
 	pathInfo, err := root.Lstat(rel)
 	if err != nil {
-		if errors.Is(err, os.ErrNotExist) || errors.Is(err, os.ErrPermission) {
+		var errno syscall.Errno
+		if errors.As(err, &errno) {
 			return err
 		}
-		return ErrOutsideBase
+		return fmt.Errorf("%w: %w", ErrOutsideBase, err)
 	}
 	if pathInfo.Mode()&os.ModeSymlink != 0 || !os.SameFile(openInfo, pathInfo) {
 		return ErrOutsideBase
