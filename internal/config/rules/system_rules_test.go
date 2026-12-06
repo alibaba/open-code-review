@@ -5,6 +5,7 @@ package rules
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -1946,6 +1947,8 @@ func TestReadRuleFileSafe_ConfineRejectsOutside(t *testing.T) {
 
 	if _, err := readRuleFileSafe(outside, canonicalRoot(t, root)); err == nil {
 		t.Fatal("expected confinement error for path outside root")
+	} else if !errors.Is(err, pathutil.ErrOutsideBase) {
+		t.Fatalf("expected ErrOutsideBase in error chain, got %v", err)
 	}
 
 	inside := filepath.Join(root, "ok.md")
@@ -1990,6 +1993,27 @@ func TestLoadProjectRule_ConfinesUntrustedReferences(t *testing.T) {
 	}
 	if pr.Rules[0].Rule != "" {
 		t.Errorf("untrusted absolute reference must be cleared, got %q", pr.Rules[0].Rule)
+	}
+}
+
+func TestLoadProjectRule_RejectsOversizedConfig(t *testing.T) {
+	repoDir := t.TempDir()
+	cfgDir := filepath.Join(repoDir, ".opencodereview")
+	if err := os.MkdirAll(cfgDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	oversized := make([]byte, maxRuleFileSize+1024)
+	for i := range oversized {
+		oversized[i] = ' '
+	}
+	if err := os.WriteFile(filepath.Join(cfgDir, "rule.json"), oversized, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := loadProjectRule(repoDir); err == nil {
+		t.Fatal("expected error for oversized project rule.json")
+	} else if !strings.Contains(err.Error(), "file too large") {
+		t.Fatalf("error = %v, want file too large", err)
 	}
 }
 

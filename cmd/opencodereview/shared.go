@@ -26,6 +26,7 @@ import (
 	"github.com/alibaba/open-code-review/internal/llm"
 	"github.com/alibaba/open-code-review/internal/llmloop"
 	"github.com/alibaba/open-code-review/internal/model"
+	"github.com/alibaba/open-code-review/internal/pathutil"
 	"github.com/alibaba/open-code-review/internal/session"
 	"github.com/alibaba/open-code-review/internal/stdout"
 	"github.com/alibaba/open-code-review/internal/telemetry"
@@ -650,7 +651,7 @@ func resolveOutputCommitPath(path string) (string, error) {
 	if info.Mode()&os.ModeSymlink == 0 {
 		return path, nil
 	}
-	resolved, err := filepath.EvalSymlinks(path)
+	resolved, err := pathutil.CanonicalPath(path)
 	if err != nil {
 		return "", fmt.Errorf("resolve output symlink %s: %w", path, err)
 	}
