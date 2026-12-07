@@ -1,9 +1,9 @@
 # Coding agent plugins
 
-Open Code Review ships platform-specific integrations for Claude Code, Codex,
-Cursor, Google Antigravity, Kimi Code, OpenCode, and QCA Forward. Choose your
-platform below instead of adapting installation instructions written for a
-different agent.
+Open Code Review ships platform-specific integrations for Claude Code,
+GitHub Copilot CLI, Codex, Cursor, Google Antigravity, Kimi Code, OpenCode,
+and QCA Forward. Choose your platform below instead of adapting installation
+instructions written for a different agent.
 
 All integrations require Git 2.41 or later. Install the `ocr` CLI first:
 
