@@ -13,6 +13,7 @@ import (
 
 	"github.com/alibaba/open-code-review/internal/config/template"
 	"github.com/alibaba/open-code-review/internal/llm"
+	"github.com/alibaba/open-code-review/internal/llmloop"
 	"github.com/alibaba/open-code-review/internal/model"
 	"github.com/alibaba/open-code-review/internal/session"
 	"github.com/alibaba/open-code-review/internal/stdout"
@@ -105,6 +106,16 @@ func groupDiffs(ctx context.Context, diffs []model.Diff, client llm.LLMClient, m
 
 	groups = enforceGroupTokenBudget(groups, tokenLimit)
 	return groupDiffsResult{groups: groups, usage: usage}
+}
+
+func (a *Agent) groupDiffs(ctx context.Context, diffs []model.Diff) groupDiffsResult {
+	if a.args.SkipLLMGrouping && len(diffs) > 1 {
+		totalChanged, _ := diffsChurn(diffs)
+		return groupDiffsResult{groups: groupWithoutLLM(ctx, diffs, template.GroupingPerFile, a.args.Template, totalChanged, llmloop.PromptTokenLimit(a.args.Template.MaxTokens))}
+	}
+	return groupDiffs(ctx, diffs, a.args.LLMClient, a.args.Model,
+		a.args.Template, llmloop.PromptTokenLimit(a.args.Template.MaxTokens),
+		&groupingSessionOpts{session: a.session, provider: a.args.Provider, model: a.args.Model})
 }
 
 // groupWithoutLLM partitions a below-threshold change set locally, in the shape

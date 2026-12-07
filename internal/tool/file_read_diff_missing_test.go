@@ -6,6 +6,8 @@ package tool
 import (
 	"context"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -41,11 +43,46 @@ func TestFileReadDiffNamesMissingPathAndAvailablePaths(t *testing.T) {
 	if !strings.Contains(got, "diff not found") {
 		t.Errorf("the original reason must survive: %q", got)
 	}
-	// Recovering is the point of the change: the non-empty case must point the
-	// model at the paths that do have diffs and, for a file outside the change
-	// set, at file_read.
-	if !strings.Contains(got, "file_read for a file outside the reviewed set") {
-		t.Errorf("message should tell the model how to reach a file outside the change set: %q", got)
+	// Recovery must stay within the reviewed set because diff mode forbids
+	// repository-wide file reads.
+	if !strings.Contains(got, "Use one of those reviewed paths") {
+		t.Errorf("message should direct the model to a reviewed path: %q", got)
+	}
+	if strings.Contains(got, "file_read") {
+		t.Errorf("message suggests a tool forbidden in diff mode: %q", got)
+	}
+}
+
+func TestFileReadDiffMissingAndUnchangedPathsDoNotReadRepository(t *testing.T) {
+	const (
+		repositorySecret = "repository-only-secret"
+		reviewedSecret   = "reviewed-diff-secret"
+	)
+	unchangedPath := filepath.Join(t.TempDir(), "unchanged.go")
+	if err := os.WriteFile(unchangedPath, []byte(repositorySecret), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	p := NewFileReadDiff(NewDiffMap(map[string]string{
+		"reviewed.go": "diff --git a/reviewed.go b/reviewed.go\n-" + reviewedSecret + "\n",
+	}))
+
+	for _, requestedPath := range []string{"missing.go", unchangedPath} {
+		t.Run(requestedPath, func(t *testing.T) {
+			got, err := p.Execute(context.Background(), map[string]any{
+				"path_array": []any{requestedPath},
+			})
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if !strings.Contains(got, "Use one of those reviewed paths") {
+				t.Fatalf("missing recovery guidance: %q", got)
+			}
+			for _, forbidden := range []string{"file_read", repositorySecret, reviewedSecret} {
+				if strings.Contains(got, forbidden) {
+					t.Fatalf("error contains forbidden tool or repository content %q: %q", forbidden, got)
+				}
+			}
+		})
 	}
 }
 
@@ -149,8 +186,14 @@ func TestFileReadDiffEmptySnapshotClaimsNoMode(t *testing.T) {
 	if !strings.Contains(got, "a.go") {
 		t.Errorf("message should name the path it could not serve: %q", got)
 	}
-	if !strings.Contains(got, "file_read") {
-		t.Errorf("with nothing to point at, file_read is the only recovery the message can offer: %q", got)
+	if !strings.Contains(got, "reviewed input") || !strings.Contains(got, "requested paths") {
+		t.Errorf("message should direct the model to verify the reviewed input and requested paths: %q", got)
+	}
+	if strings.Contains(got, "choose an included path") {
+		t.Errorf("message suggests choosing from an empty set: %q", got)
+	}
+	if strings.Contains(got, "file_read") {
+		t.Errorf("message suggests a tool forbidden in diff mode: %q", got)
 	}
 	for _, unwanted := range []string{"scan", "reviewed set"} {
 		if strings.Contains(got, unwanted) {

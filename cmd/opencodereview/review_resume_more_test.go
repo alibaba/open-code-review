@@ -285,6 +285,20 @@ func TestValidateResumeIdentity(t *testing.T) {
 		}
 	})
 
+	t.Run("disabled planning mismatch is rejected and persists nothing", func(t *testing.T) {
+		before := countSessionFiles(t, repoDir)
+		noPlan := opts
+		noPlan.noPlan = true
+		rt := &llmRuntime{Provider: "anthropic", Model: "claude"}
+		_, err := validateResumeIdentity(context.Background(), cc, noPlan, rt, state)
+		if err == nil || !strings.Contains(err.Error(), "planning mode changed") {
+			t.Fatalf("disabled planning resume error = %v", err)
+		}
+		if after := countSessionFiles(t, repoDir); after != before {
+			t.Errorf("rejection created %d session file(s); it must persist nothing", after-before)
+		}
+	})
+
 	t.Run("nil state is a non-resume run", func(t *testing.T) {
 		rt := &llmRuntime{Provider: "anthropic", Model: "claude"}
 		if _, err := validateResumeIdentity(context.Background(), cc, opts, rt, nil); err != nil {

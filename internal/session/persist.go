@@ -39,6 +39,9 @@ type jsonlWriter struct {
 	scanPaths       []string
 	resumedFrom     string
 	analysisEnabled bool
+	contextMode     string
+	groupingMode    string
+	planningMode    string
 	file            *os.File
 	lockFile        *os.File
 	writer          *bufio.Writer
@@ -60,6 +63,9 @@ func newJSONLWriter(sessionID, repoDir, gitBranch, model string, opts SessionOpt
 		scanPaths:       append([]string(nil), opts.ScanPaths...),
 		resumedFrom:     opts.ResumedFrom,
 		analysisEnabled: opts.AnalysisEnabled,
+		contextMode:     opts.ContextMode,
+		groupingMode:    opts.GroupingMode,
+		planningMode:    opts.PlanningMode,
 	}
 	var err error
 	if opts.tracePath != "" {
@@ -202,6 +208,15 @@ func (jw *jsonlWriter) WriteSessionStart(startTime time.Time) string {
 	}
 	if jw.diffCommit != "" {
 		rec["diffCommit"] = jw.diffCommit
+	}
+	if jw.contextMode != "" && jw.contextMode != ContextModeRepo {
+		rec["contextMode"] = jw.contextMode
+	}
+	if jw.groupingMode != "" && jw.groupingMode != GroupingModeDefault {
+		rec["groupingMode"] = jw.groupingMode
+	}
+	if jw.planningMode != "" && jw.planningMode != PlanningModeDefault {
+		rec["planningMode"] = jw.planningMode
 	}
 	if jw.reviewMode == ReviewModeFullScan {
 		rec["scanPaths"] = append([]string{}, jw.scanPaths...)

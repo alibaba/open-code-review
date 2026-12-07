@@ -146,6 +146,9 @@ type SessionOptions struct {
 	ScanPaths       []string
 	ResumedFrom     string
 	LLMSource       string
+	ContextMode     string
+	GroupingMode    string
+	PlanningMode    string
 
 	// Operation opts this session into a run manifest. When non-empty (e.g.
 	// "review") New creates a ManifestBuilder with this operation and the session
@@ -367,7 +370,7 @@ func (sh *SessionHistory) Finalize() error {
 		retryReport := sh.finalRetryReport
 		duration := sh.EndTime.Sub(sh.StartTime)
 		filesReviewed := make([]string, 0, len(sh.FileSessions))
-		if manifest != nil && manifest.SchemaVersion == ManifestSchemaVersion {
+		if IsManifestCompatible(manifest) {
 			filesReviewed = make([]string, 0, len(manifest.Coverage.Selected))
 			for _, item := range manifest.Coverage.Selected {
 				filesReviewed = append(filesReviewed, item.Path)

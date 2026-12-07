@@ -39,6 +39,8 @@ import (
 	"go.opentelemetry.io/otel/codes"
 )
 
+const diffContextPromptInstruction = "\n\nRepository context is limited to the unified diffs in this prompt and other changed-file diffs available through file_read_diff. Full repository files, search, and MCP tools are unavailable."
+
 // AgentWarning is re-exported from llmloop for backwards compatibility with
 // existing callers (cmd/opencodereview/output.go).
 type AgentWarning = llmloop.AgentWarning
@@ -68,6 +70,9 @@ type Args struct {
 	// When empty, it is derived from From/To/Commit at session creation time.
 	// Full-scan reviews are owned by internal/scan and never reach this Args.
 	ReviewMode string
+
+	// ContextMode selects repository tools or changed-file diffs only.
+	ContextMode string
 
 	// Template loaded from YAML config file.
 	Template template.Template
@@ -158,6 +163,12 @@ type Args struct {
 	// defines one. Set via the --no-filter CLI flag.
 	SkipFilter bool
 
+	// SkipPlan disables the PLAN_TASK pre-pass. Set via the --no-plan CLI flag.
+	SkipPlan bool
+
+	// SkipLLMGrouping selects deterministic one-file-per-group dispatch.
+	SkipLLMGrouping bool
+
 	// RuntimeConfig carries the non-secret, allowlisted runtime settings that
 	// identify how this run was configured, for the manifest's
 	// runtime_config_sha256. It is populated by the cmd layer from the resolved
@@ -209,8 +220,17 @@ type ResumeInfo = session.ResumeInfo
 
 // New creates a new Agent from the given arguments.
 func New(args Args) *Agent {
+	if args.ContextMode == "" {
+		args.ContextMode = session.ContextModeRepo
+	}
 	if args.Tools == nil {
 		args.Tools = tool.NewRegistry()
+	}
+	if args.ContextMode == session.ContextModeDiff {
+		// Direct Agent callers get the same execution boundary as the CLI.
+		args.Tools = diffContextRegistry(args.Tools)
+		args.PlanToolDefs = diffContextToolDefs(args.PlanToolDefs)
+		args.MainToolDefs = diffContextToolDefs(args.MainToolDefs)
 	}
 	if args.CommentCollector == nil {
 		args.CommentCollector = tool.NewCommentCollector()
@@ -230,6 +250,9 @@ func New(args Args) *Agent {
 			ResumedFrom:     resumedFromSession(args.Resume),
 			Operation:       session.OperationReview,
 			LLMSource:       args.EndpointSource,
+			ContextMode:     args.ContextMode,
+			GroupingMode:    session.GroupingModeFor(args.SkipLLMGrouping),
+			PlanningMode:    session.PlanningModeFor(args.SkipPlan),
 		})
 	}
 	a := &Agent{
@@ -257,6 +280,27 @@ func New(args Args) *Agent {
 		MaxTokensBudget: args.MaxTokensBudget,
 	})
 	return a
+}
+
+func diffContextRegistry(registry *tool.Registry) *tool.Registry {
+	restricted := tool.NewRegistry()
+	for _, name := range []string{tool.CodeComment.Name(), tool.FileReadDiff.Name()} {
+		if provider, ok := registry.Get(name); ok {
+			restricted.Register(provider)
+		}
+	}
+	return restricted
+}
+
+func diffContextToolDefs(definitions []llm.ToolDef) []llm.ToolDef {
+	restricted := make([]llm.ToolDef, 0, len(definitions))
+	for _, definition := range definitions {
+		switch definition.Function.Name {
+		case tool.TaskDone.Name(), tool.CodeComment.Name(), tool.FileReadDiff.Name():
+			restricted = append(restricted, definition)
+		}
+	}
+	return restricted
 }
 
 // newRequestMeta builds the retry-report identity for one logical LLM request.
@@ -673,10 +717,8 @@ func (a *Agent) dispatchSubtasks(ctx context.Context) ([]model.LlmComment, error
 		}
 	}
 
-	// Group files semantically via LLM.
-	groupResult := groupDiffs(ctx, nonDeleted, a.args.LLMClient, a.args.Model,
-		a.args.Template, llmloop.PromptTokenLimit(a.args.Template.MaxTokens),
-		&groupingSessionOpts{session: a.session, provider: a.args.Provider, model: a.args.Model})
+	// Group files semantically via LLM unless deterministic grouping was requested.
+	groupResult := a.groupDiffs(ctx, nonDeleted)
 	groups := groupResult.groups
 	a.fileGroups = groups
 	if groupResult.usage != nil {
@@ -973,7 +1015,7 @@ func (a *Agent) initManifest() {
 		b.SetParentRunID(parent)
 	}
 	b.SetInput(a.manifestInput())
-	b.SetExecution(session.ManifestExecution{
+	execution := session.ManifestExecution{
 		OCRVersion:            llm.AppVersion,
 		Provider:              a.args.Provider,
 		Model:                 a.args.Model,
@@ -981,7 +1023,17 @@ func (a *Agent) initManifest() {
 		MaxToolRequestTimes:   a.args.Template.MaxToolRequestTimes,
 		RuleConfigSHA256:      a.ruleConfigSHA256(),
 		RuntimeConfigSHA256:   a.runtimeConfigSHA256(),
-	})
+	}
+	if a.args.ContextMode != session.ContextModeRepo {
+		execution.ContextMode = a.args.ContextMode
+	}
+	if mode := session.GroupingModeFor(a.args.SkipLLMGrouping); mode != session.GroupingModeDefault {
+		execution.GroupingMode = mode
+	}
+	if mode := session.PlanningModeFor(a.args.SkipPlan); mode != session.PlanningModeDefault {
+		execution.PlanningMode = mode
+	}
+	b.SetExecution(execution)
 }
 
 // manifestMode maps the review to the manifest input mode. It derives purely
@@ -1396,6 +1448,9 @@ func (a *Agent) buildMainTaskMessages(rule, changeFiles, diffs, planResult, conf
 			content = stripEmptyConfirmedBlock(content)
 		}
 		content = strings.ReplaceAll(content, "{{confirmed_comments}}", confirmed)
+		if a.args.ContextMode == session.ContextModeDiff && m.Role == "system" {
+			content += diffContextPromptInstruction
+		}
 		messages = append(messages, llm.NewTextMessage(m.Role, content))
 	}
 	return messages
@@ -1480,7 +1535,7 @@ func (a *Agent) executeGroupSubtask(ctx context.Context, g FileGroup) (bool, *su
 	rule := a.resolveGroupSystemRule(g.Diffs)
 
 	// Phase 1: Plan (skip when changes are below threshold)
-	planEnabled := a.args.Template.PlanTask != nil && len(a.args.Template.PlanTask.Messages) > 0
+	planEnabled := !a.args.SkipPlan && a.args.Template.PlanTask != nil && len(a.args.Template.PlanTask.Messages) > 0
 	planRequired := a.args.Template.PlanRequired(len(g.Diffs), totalChanged, maxFileChanged)
 
 	var planResult string
@@ -1832,6 +1887,9 @@ func (a *Agent) executeGroupPlanPhase(ctx context.Context, g FileGroup, concaten
 		content = strings.ReplaceAll(content, "{{diffs}}", concatenatedDiffs)
 		content = strings.ReplaceAll(content, "{{requirement_background}}", a.args.Background)
 		content = strings.ReplaceAll(content, "{{plan_tools}}", formatToolDefs(a.args.PlanToolDefs))
+		if a.args.ContextMode == session.ContextModeDiff && m.Role == "system" {
+			content += diffContextPromptInstruction
+		}
 		messages = append(messages, llm.NewTextMessage(m.Role, content))
 	}
 
@@ -1882,6 +1940,12 @@ func (a *Agent) executeGroupReviewFilter(ctx context.Context, g FileGroup, from 
 
 	ft := a.args.Template.ReviewFilterTask
 	if ft == nil || len(ft.Messages) == 0 {
+		return
+	}
+
+	if a.args.ContextMode == session.ContextModeDiff {
+		// The filter's tool pair is outside diff mode's three-tool allowlist.
+		telemetry.SetAttr(span, "skipped", true)
 		return
 	}
 
