@@ -186,6 +186,10 @@ ocr review --from main --to feature-branch
 
 # 단일 commit
 ocr review --commit abc123
+# Git 통합 diff — 패치로 리뷰 범위를 정하고, --to의 커밋을 코드 참조와 줄 번호의 기준으로 사용
+ocr review --patch-file changes.diff --to abc123
+# 모델을 호출하지 않고 패치 리뷰 범위 미리 보기
+ocr review --patch-file changes.diff --to abc123 --preview
 
 # 중단된 range 또는 단일 commit review 재개
 ocr session list

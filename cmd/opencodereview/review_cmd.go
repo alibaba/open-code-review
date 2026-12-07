@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -17,6 +18,7 @@ import (
 	"github.com/alibaba/open-code-review/internal/agent"
 	"github.com/alibaba/open-code-review/internal/config/toolsconfig"
 	"github.com/alibaba/open-code-review/internal/diff"
+	"github.com/alibaba/open-code-review/internal/gitcmd"
 	"github.com/alibaba/open-code-review/internal/llm"
 	"github.com/alibaba/open-code-review/internal/mcp"
 	"github.com/alibaba/open-code-review/internal/model"
@@ -35,6 +37,8 @@ type reviewOptions struct {
 	from                    string
 	to                      string
 	commit                  string
+	patchFile               string
+	patchInput              *diff.PatchInput
 	resume                  string
 	excludes                string
 	outputFormat            string
@@ -73,6 +77,9 @@ var reviewCmd = &cobra.Command{
 
   # Review the current branch against main (--to defaults to HEAD)
   ocr review --from main
+
+  # Review only the hunks in a Git patch, using this commit for context
+  ocr review --patch-file changes.diff --to abc123
 
   # Review a specific commit
   ocr review --commit abc123
@@ -145,6 +152,24 @@ func executeReviewContext(ctx context.Context, opts reviewOptions) (retErr error
 	}()
 
 	contentRef, _ := tool.ParseReviewMode(opts.from, opts.to, opts.commit).RefValue(opts.to, opts.commit)
+	if opts.patchFile != "" {
+		repo, _, err := resolveWorkingDir(opts.repoDir, true)
+		if err != nil {
+			return err
+		}
+		if strings.HasPrefix(opts.to, "-") {
+			return fmt.Errorf("--to value %q is not a valid git ref", opts.to)
+		}
+		out, err := runGitCmd(repo, "rev-parse", "--verify", "--end-of-options", opts.to+"^{commit}")
+		if err != nil {
+			return fmt.Errorf("--to value %q is not a valid commit ref: %w", opts.to, err)
+		}
+		contentRef = strings.TrimSpace(string(out))
+		opts.patchInput, err = diff.LoadPatchInput(ctx, repo, contentRef, opts.patchFile, gitcmd.New(opts.maxGitProcs))
+		if err != nil {
+			return err
+		}
+	}
 	cc, err := loadCommonContext(opts.repoDir, opts.rulePath, contentRef, 0, opts.maxGitProcs, true)
 	if err != nil {
 		return err
@@ -153,8 +178,10 @@ func executeReviewContext(ctx context.Context, opts reviewOptions) (retErr error
 	applyCLIExcludes(cc, splitPaths(opts.excludes))
 
 	// Security (#112): reject ref-option injection before any git invocation.
-	if err := validateReviewRefs(cc.RepoDir, opts); err != nil {
-		return err
+	if opts.patchInput == nil {
+		if err := validateReviewRefs(cc.RepoDir, opts); err != nil {
+			return err
+		}
 	}
 
 	bg, err := resolveBackground(cc.RepoDir, opts.background, opts.backgroundFile, opts.commit)
@@ -176,6 +203,12 @@ func executeReviewContext(ctx context.Context, opts reviewOptions) (retErr error
 	if err != nil {
 		return fmt.Errorf("MAIN_TASK.tools: %w", err)
 	}
+	if opts.patchInput != nil {
+		mainToolDefs, err = toolsconfig.WithPatchFindings(mainToolDefs)
+		if err != nil {
+			return fmt.Errorf("configure patch finding tool: %w", err)
+		}
+	}
 	var planToolDefs []llm.ToolDef
 	if plan := cc.Template.PlanTask; plan != nil {
 		planToolDefs, err = loadToolDefs(plan.ToolReferences)
@@ -183,13 +216,16 @@ func executeReviewContext(ctx context.Context, opts reviewOptions) (retErr error
 			return fmt.Errorf("PLAN_TASK.tool_references: %w", err)
 		}
 	}
-	rt, err := loadLLMRuntime(cc.Template, llm.ResolveOptions{
-		Provider: opts.provider,
-		Model:    opts.model,
-		Context:  ctx,
-	})
-	if err != nil {
-		return err
+	rt := &llmRuntime{}
+	if opts.patchInput == nil || slices.ContainsFunc(opts.patchInput.Set.Included, func(d model.Diff) bool { return !d.IsDeleted }) {
+		rt, err = loadLLMRuntime(cc.Template, llm.ResolveOptions{
+			Provider: opts.provider,
+			Model:    opts.model,
+			Context:  ctx,
+		})
+		if err != nil {
+			return err
+		}
 	}
 	maxTokens, err := resolveMaxTokens(cc.Template.MaxTokens, rt.AppCfg, opts.maxTokens)
 	if err != nil {
@@ -211,9 +247,9 @@ func executeReviewContext(ctx context.Context, opts reviewOptions) (retErr error
 		return err
 	}
 
-	llmIdentity := &jsonLLMIdentity{
-		Provider: rt.Provider,
-		Model:    rt.Model,
+	var llmIdentity *jsonLLMIdentity
+	if rt.Client != nil {
+		llmIdentity = &jsonLLMIdentity{Provider: rt.Provider, Model: rt.Model}
 	}
 
 	var sealedInput *diff.InputResolution
@@ -274,6 +310,7 @@ func executeReviewContext(ctx context.Context, opts reviewOptions) (retErr error
 		GitRunner:             cc.GitRunner,
 		Resume:                resumeState,
 		SealedInput:           codeTools.resolution,
+		PatchInput:            opts.patchInput,
 		MaxTokensBudget:       int64(opts.maxTokensBudget),
 		SkipFilter:            opts.noFilter,
 		RuntimeConfig:         rt.RuntimeConfig,
@@ -370,6 +407,8 @@ func executeReviewContext(ctx context.Context, opts reviewOptions) (retErr error
 		if id := ag.SessionID(); id != "" {
 			if opts.analysis {
 				fmt.Fprintf(os.Stderr, "[ocr] Review session: %s (--analysis requires a fresh run)\n", id)
+			} else if opts.patchInput != nil {
+				fmt.Fprintf(os.Stderr, "[ocr] Review session: %s (--patch-file requires a fresh run)\n", id)
 			} else {
 				fmt.Fprintf(os.Stderr, "[ocr] Session: %s (retry with: --resume %s)\n", id, id)
 			}
@@ -526,6 +565,9 @@ func fileReadRef(mode tool.ReviewMode, opts reviewOptions, sealed *diff.InputRes
 }
 
 func reviewModeFromOptions(opts reviewOptions) string {
+	if opts.patchFile != "" {
+		return session.InputModePatch
+	}
 	if opts.commit != "" {
 		return session.ReviewModeCommit
 	}
@@ -611,6 +653,7 @@ func runPreviewContext(ctx context.Context, cc *commonContext, opts reviewOption
 		To:         opts.to,
 		Commit:     opts.commit,
 		Template:   tpl,
+		PatchInput: opts.patchInput,
 		FileFilter: cc.FileFilter,
 		GitRunner:  cc.GitRunner,
 	})

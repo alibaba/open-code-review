@@ -183,6 +183,10 @@ ocr review --from main --to feature-branch
 
 # Single commit
 ocr review --commit abc123
+# Bản vá Git (unified diff) xác định phạm vi đánh giá; --to chỉ định commit dùng để lấy ngữ cảnh và số dòng
+ocr review --patch-file changes.diff --to abc123
+# Xem trước phạm vi đánh giá mà không gọi mô hình
+ocr review --patch-file changes.diff --to abc123 --preview
 
 # Resume an interrupted range or commit review
 ocr session list

@@ -127,9 +127,18 @@ func normalizeDiffTarget(from, to, commit string) string {
 }
 
 func validateReviewOptions(opts *reviewOptions) error {
-	opts.to = normalizeDiffTarget(opts.from, opts.to, opts.commit)
-	if err := validateDiffMode(opts.from, opts.to, opts.commit); err != nil {
-		return err
+	if opts.patchFile != "" {
+		if opts.to == "" {
+			return fmt.Errorf("--patch-file requires --to")
+		}
+		if opts.from != "" || opts.commit != "" || opts.resume != "" || opts.analysis {
+			return fmt.Errorf("--patch-file cannot be combined with --from, --commit, --resume, or --analysis")
+		}
+	} else {
+		opts.to = normalizeDiffTarget(opts.from, opts.to, opts.commit)
+		if err := validateDiffMode(opts.from, opts.to, opts.commit); err != nil {
+			return err
+		}
 	}
 	if opts.preview && opts.resume != "" {
 		return fmt.Errorf("--preview and --resume cannot be used together")
@@ -213,6 +222,13 @@ func registerReviewFlags(cmd *cobra.Command, opts *reviewOptions) {
 	addRuleFlag(cmd, &opts.rulePath)
 	addRepoFlag(cmd, &opts.repoDir)
 	addDiffFlags(cmd, &opts.from, &opts.to, &opts.commit)
+	cmd.Flags().StringVar(&opts.patchFile, "patch-file", "", "review the changes in this Git unified diff file; requires --to")
+	cmd.PreRunE = func(cmd *cobra.Command, _ []string) error {
+		if cmd.Flags().Changed("patch-file") && opts.patchFile == "" {
+			return fmt.Errorf("--patch-file requires a filename")
+		}
+		return nil
+	}
 	cmd.Flags().StringVar(&opts.resume, "resume", "", "resume from a previous review session id")
 	cmd.RegisterFlagCompletionFunc("resume", completeSessionIDs)
 	addExcludeFlag(cmd, &opts.excludes)

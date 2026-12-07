@@ -114,10 +114,15 @@ func (a *Agent) preview(ctx context.Context) (*DiffPreview, error) {
 // exclusions. Only Preview needs the excluded payload, so normal review runs do
 // not retain potentially large unified diffs or file contents for them.
 func (a *Agent) loadPreviewDiffs(ctx context.Context) (diff.DiffSet, error) {
-	provider := a.newDiffProvider()
-	set, err := provider.GetDiffSet(ctx)
-	if err != nil {
-		return diff.DiffSet{}, err
+	var set diff.DiffSet
+	if patch := a.args.PatchInput; patch != nil {
+		set = patch.Set
+	} else {
+		var err error
+		set, err = a.newDiffProvider().GetDiffSet(ctx)
+		if err != nil {
+			return diff.DiffSet{}, err
+		}
 	}
 	a.diffs = set.Included
 	for i := range a.diffs {

@@ -28,6 +28,10 @@ type Deps struct {
 	// NewFileContent is the whole file and Diff is empty).
 	DiffLookup func(path string) *model.Diff
 
+	// ResolveFinding replaces the ordinary location fallbacks when the input
+	// requires a verified finding location. A false result is not collected.
+	ResolveFinding func(*model.LlmComment, *model.Diff) bool
+
 	// AllDiffs returns every diff this run reviews, for re-filing a comment
 	// whose ExistingCode belongs to a different file than the one it was filed
 	// against (diff.RelocateAcrossFiles). It is the reviewed set rather than

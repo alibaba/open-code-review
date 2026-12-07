@@ -186,6 +186,10 @@ ocr review --from main --to feature-branch
 
 # 単一コミット
 ocr review --commit abc123
+# Git の統一 diff — パッチでレビュー対象を絞り、--to のコミットをコード参照と行番号の基準にする
+ocr review --patch-file changes.diff --to abc123
+# モデルを呼び出さずにレビュー範囲をプレビュー
+ocr review --patch-file changes.diff --to abc123 --preview
 
 # 中断した範囲または単一 commit レビューを再開
 ocr session list

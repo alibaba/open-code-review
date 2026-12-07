@@ -148,6 +148,7 @@ type Args struct {
 	// froze, instead of resolving From/To/Commit or workspace HEAD again. Admission
 	// and code tools must use the same immutable endpoints as the diff.
 	SealedInput *diff.InputResolution
+	PatchInput  *diff.PatchInput
 
 	// MaxTokensBudget caps the aggregate token usage (input+output) across the
 	// whole run; dispatch stops once the running total + a per-group look-ahead
@@ -240,6 +241,10 @@ func New(args Args) *Agent {
 	// DiffLookup closure captures a so the runner can resolve per-file
 	// model.Diff records lazily (a.diffs is only populated by loadDiffs,
 	// after New returns).
+	var resolveFinding func(*model.LlmComment, *model.Diff) bool
+	if args.PatchInput != nil {
+		resolveFinding = diff.ResolvePatchFinding
+	}
 	a.runner = reviewtask.NewRunner(reviewtask.Deps{
 		LLMClient:         args.LLMClient,
 		Model:             args.Model,
@@ -250,6 +255,7 @@ func New(args Args) *Agent {
 		CommentWorkerPool: args.CommentWorkerPool,
 		Session:           args.Session,
 		DiffLookup:        a.findDiff,
+		ResolveFinding:    resolveFinding,
 		AllDiffs:          a.allDiffs,
 		// Non-nil only here: the same Runner serves scan, whose requests must
 		// stay out of the retry report. See newRequestMeta.
@@ -602,18 +608,17 @@ func (a *Agent) newDiffProvider() *diff.Provider {
 func (a *Agent) loadDiffs(ctx context.Context) error {
 	provider := a.newDiffProvider()
 
-	parsed, err := provider.GetDiff(ctx)
-	if err != nil {
-		return fmt.Errorf("get diffs: %w", err)
+	if patch := a.args.PatchInput; patch != nil {
+		a.diffs = patch.Set.Included
+		a.inputResolution = diff.InputResolution{ResolvedHead: patch.Target}
+	} else {
+		parsed, err := provider.GetDiff(ctx)
+		if err != nil {
+			return fmt.Errorf("get diffs: %w", err)
+		}
+		a.diffs = parsed
+		a.inputResolution = provider.ResolveInput(ctx)
 	}
-
-	a.diffs = parsed
-
-	// Freeze this run's real commit endpoints and repository identity while the
-	// git-backed provider and a live context are in hand; finalizeManifest reads
-	// these (never re-resolving) so the manifest records the input as it was at
-	// dispatch time, even on a later skipped or failed path.
-	a.inputResolution = provider.ResolveInput(ctx)
 	a.repoRemoteIdentity = provider.RemoteIdentity(ctx)
 
 	for i := range a.diffs {
@@ -985,10 +990,12 @@ func (a *Agent) initManifest() {
 }
 
 // manifestMode maps the review to the manifest input mode. It derives purely
-// from From/To/Commit so the value is always one of the three valid input modes
-// and stays stable across a resume chain (independent of an explicit ReviewMode
-// label). It is also the mode component of every item_id.
+// from the input, independent of an explicit ReviewMode label. It is also the
+// mode component of every item_id.
 func (a *Agent) manifestMode() string {
+	if a.args.PatchInput != nil {
+		return session.InputModePatch
+	}
 	return reviewModeString(a.args.From, a.args.To, a.args.Commit)
 }
 
@@ -1003,6 +1010,8 @@ func (a *Agent) manifestInput() session.ManifestInput {
 		in.RequestedHead = a.args.To
 	case session.InputModeCommit:
 		in.RequestedHead = a.args.Commit
+	case session.InputModePatch:
+		in.RequestedHead = a.args.To
 	}
 	return in
 }
@@ -1056,9 +1065,9 @@ func (a *Agent) sourceArtifactSHA256() string {
 	type pair struct{ id, fingerprint string }
 	pairs := make([]pair, 0, len(a.diffs))
 	seen := make(map[string]struct{}, len(a.diffs))
-	workspace := a.reviewMode() == session.ReviewModeWorkspace
+	independentInput := a.manifestMode() == session.InputModeWorkspace || a.manifestMode() == session.InputModePatch
 	for _, d := range a.diffs {
-		if d.IsDeleted && !workspace {
+		if d.IsDeleted && !independentInput {
 			continue
 		}
 		id := a.manifestItemID(d)
@@ -1396,6 +1405,9 @@ func (a *Agent) buildMainTaskMessages(rule, changeFiles, diffs, planResult, conf
 			content = stripEmptyConfirmedBlock(content)
 		}
 		content = strings.ReplaceAll(content, "{{confirmed_comments}}", confirmed)
+		if a.args.PatchInput != nil && m.Role == "system" {
+			content += "\n\nPatch review: Review only supplied changes, not related code found by reading or searching. For a finding caused by a deletion-only hunk, explain the effect of the deletion and quote consecutive removed lines (without diff prefixes) in existing_code. This is the exception to the rule against commenting on deleted code; OCR will place the finding on verified adjacent context, if present."
+		}
 		messages = append(messages, llm.NewTextMessage(m.Role, content))
 	}
 	return messages
@@ -1832,6 +1844,9 @@ func (a *Agent) executeGroupPlanPhase(ctx context.Context, g FileGroup, concaten
 		content = strings.ReplaceAll(content, "{{diffs}}", concatenatedDiffs)
 		content = strings.ReplaceAll(content, "{{requirement_background}}", a.args.Background)
 		content = strings.ReplaceAll(content, "{{plan_tools}}", formatToolDefs(a.args.PlanToolDefs))
+		if a.args.PatchInput != nil && m.Role == "system" {
+			content += "\n\nPatch review: The supplied hunks are the only review targets. Include the effects of deletion-only hunks in the plan."
+		}
 		messages = append(messages, llm.NewTextMessage(m.Role, content))
 	}
 

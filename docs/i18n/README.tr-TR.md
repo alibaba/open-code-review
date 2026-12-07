@@ -186,6 +186,10 @@ ocr review --from main --to feature-branch
 
 # Tek bir commit'i inceleyin
 ocr review --commit abc123
+# Git unified diff — yama inceleme kapsamını, --to ise bağlam ve satır numaraları için kullanılacak commit'i belirler
+ocr review --patch-file changes.diff --to abc123
+# Modeli çağırmadan yamanın inceleme kapsamını önizleyin
+ocr review --patch-file changes.diff --to abc123 --preview
 
 # Yarıda kalan dal aralığı veya commit incelemesine devam edin
 ocr session list

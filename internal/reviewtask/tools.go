@@ -115,6 +115,12 @@ func (r *Runner) executeToolCall(ctx context.Context, taskKey string, call llm.T
 				if r.deps.DiffLookup != nil {
 					d = r.deps.DiffLookup(cm.Path)
 				}
+				if r.deps.ResolveFinding != nil {
+					if r.deps.ResolveFinding(cm, d) {
+						r.deps.CommentCollector.Add(*cm)
+					}
+					continue
+				}
 				// Resolution order: the comment's own file, then a cross-file
 				// search, then the LLM. The cross-file search precedes the LLM
 				// because it needs the Agent's original ExistingCode, which the

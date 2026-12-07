@@ -186,6 +186,10 @@ ocr review --from main --to feature-branch
 
 # Single commit
 ocr review --commit abc123
+# Diff Git unifié : le patch délimite la revue ; --to indique le commit de référence pour le contexte et les numéros de ligne
+ocr review --patch-file changes.diff --to abc123
+# Prévisualiser le périmètre de la revue sans appeler le modèle
+ocr review --patch-file changes.diff --to abc123 --preview
 
 # Resume an interrupted range or commit review
 ocr session list

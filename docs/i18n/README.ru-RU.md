@@ -186,6 +186,10 @@ ocr review --from main --to feature-branch
 
 # Один коммит
 ocr review --commit abc123
+# Унифицированный diff Git — патч задаёт изменения для ревью, а --to — коммит для контекста и номеров строк
+ocr review --patch-file changes.diff --to abc123
+# Предпросмотр области ревью без вызова модели
+ocr review --patch-file changes.diff --to abc123 --preview
 
 # Возобновить прерванное ревью диапазона или одного коммита
 ocr session list

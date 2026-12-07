@@ -20,6 +20,10 @@ type reviewCodeTools struct {
 }
 
 func prepareReviewCodeTools(ctx context.Context, repoDir string, opts reviewOptions, runner *gitcmd.Runner, resolution *diff.InputResolution) (*reviewCodeTools, error) {
+	if patch := opts.patchInput; patch != nil {
+		reader := &tool.FileReader{RepoDir: repoDir, Mode: tool.ModeCommit, Ref: patch.Target, Runner: runner}
+		return &reviewCodeTools{reader: reader}, nil
+	}
 	mode := tool.ParseReviewMode(opts.from, opts.to, opts.commit)
 	if resolution == nil {
 		var err error

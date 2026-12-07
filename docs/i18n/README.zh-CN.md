@@ -186,6 +186,10 @@ ocr review --from main --to feature-branch
 
 # 单个提交
 ocr review --commit abc123
+# Git 统一差异（unified diff）—— 补丁决定评审范围，--to 指定上下文和行号所用的提交
+ocr review --patch-file changes.diff --to abc123
+# 预览补丁的评审范围，不调用模型
+ocr review --patch-file changes.diff --to abc123 --preview
 
 # 恢复中断的区间或单 commit 评审
 ocr session list

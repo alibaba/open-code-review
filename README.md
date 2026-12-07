@@ -186,6 +186,10 @@ ocr review --from main --to feature-branch
 
 # Single commit
 ocr review --commit abc123
+# Git unified diff — the patch selects changes; --to supplies context and line numbers
+ocr review --patch-file changes.diff --to abc123
+# Preview the patch review scope without calling the model
+ocr review --patch-file changes.diff --to abc123 --preview
 
 # Resume an interrupted range or commit review
 ocr session list
