@@ -114,7 +114,7 @@ Open Code Review — это CLI-инструмент для код-ревью н
 
 ### Agent Skills
 
-Навыки работают в Claude Code, Codex, Copilot CLI, Cursor, Kimi Code и других агентах с поддержкой Agent Skills и выполнением локальных команд. Для обоих режимов нужны **Git >= 2.41** и **CLI `ocr`**; провайдер модели в OCR требуется только для нативного режима.
+Навыки работают в Claude Code, Codex, Copilot CLI, Cursor, Google Antigravity, Kimi Code и других агентах с поддержкой Agent Skills и выполнением локальных команд. Для обоих режимов нужны **Git >= 2.41** и **CLI `ocr`**; провайдер модели в OCR требуется только для нативного режима.
 
 #### 1. Установите навыки
 
@@ -221,6 +221,7 @@ ocr delegate rule src/main.go src/handler.go
   - [Codex](../../plugins/open-code-review/README.md#codex) — установка плагина с вызываемыми навыками ревью
   - [Copilot CLI](../../plugins/open-code-review/README.md#copilot-cli) — установка плагина с навыками ревью для нативного режима и режима делегирования
   - [Cursor](../../plugins/open-code-review/README.md#cursor) — установка плагина с переносимыми навыками ревью
+  - [Google Antigravity](../../pages/src/content/docs/ru/integrations/agent-skill.md#google-antigravity) — установка плагина для ревью в нативном режиме и режиме делегирования
   - [Kimi Code](../../plugins/open-code-review/README.md#kimi-code) — установка плагина со slash-командами и навыками ревью
   - [OpenCode](../../plugins/open-code-review/opencode/README.md) — установка нативных инструментов ревью и slash-команд
   - [QCA Forward](../../plugins/open-code-review/qca/README.md) — запуск режима делегирования с хост-моделью QCA и готовым к публикации шаблоном
