@@ -291,6 +291,7 @@ def _load_usage(results_dir: Path, records: list[dict[str, str]], arm: str) -> d
         review = _object(result.get("review"), f"{where}.review")
         usage = _object(review.get("summary"), f"{where}.review.summary")
         input_tokens = _integer(usage.get("input_tokens"), f"{where}.input_tokens")
+        # OCR omits this field when zero; the other token fields are mandatory.
         cache_read = _integer(usage.get("cache_read_tokens", 0), f"{where}.cache_read_tokens")
         output_tokens = _integer(usage.get("output_tokens"), f"{where}.output_tokens")
         total_tokens = _integer(usage.get("total_tokens"), f"{where}.total_tokens")

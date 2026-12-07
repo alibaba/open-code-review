@@ -63,7 +63,6 @@ def main(argv: list[str] | None = None) -> int:
     except OSError as error:
         print(f"OCR wrapper failed: could not execute {command[0]}: {error}", file=sys.stderr)
         return 127
-    return 127
 
 
 if __name__ == "__main__":
