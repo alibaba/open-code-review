@@ -388,6 +388,32 @@ var registry = []Provider{
 		},
 	},
 	{
+		Name:        "stepfun-cn",
+		DisplayName: "StepFun CN API",
+		Protocol:    ProtocolOpenAIChatCompletions,
+		BaseURL:     "https://api.stepfun.com/v1",
+		EnvVar:      "STEPFUN_API_KEY",
+		Models: []string{
+			"step-5",
+			"step-5-preview",
+			"step-3.7-flash",
+			"step-3.5-flash",
+		},
+	},
+	{
+		Name:        "stepfun-global",
+		DisplayName: "StepFun Global API",
+		Protocol:    ProtocolOpenAIChatCompletions,
+		BaseURL:     "https://api.stepfun.ai/v1",
+		EnvVar:      "STEPFUN_GLOBAL_API_KEY",
+		Models: []string{
+			"step-5",
+			"step-5-preview",
+			"step-3.7-flash",
+			"step-3.5-flash",
+		},
+	},
+	{
 		Name:        "baidu-qianfan",
 		DisplayName: "Baidu Qianfan API",
 		Protocol:    ProtocolOpenAIChatCompletions,

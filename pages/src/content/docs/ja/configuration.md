@@ -71,6 +71,8 @@ ocr config set providers.anthropic.api_key sk-ant-xxxxxxxxxx
 | `baidu-qianfan`       | openai            | `https://qianfan.baidubce.com/v2`                                    | `QIANFAN_API_KEY`                |
 | `siliconflow`         | openai            | `https://api.siliconflow.com/v1`                                     | `SILICONFLOW_GLOBAL_API_KEY`     |
 | `siliconflow-cn`      | openai            | `https://api.siliconflow.cn/v1`                                      | `SILICONFLOW_API_KEY`            |
+| `stepfun-cn`          | openai            | `https://api.stepfun.com/v1`                                         | `STEPFUN_API_KEY`                |
+| `stepfun-global`      | openai            | `https://api.stepfun.ai/v1`                                          | `STEPFUN_GLOBAL_API_KEY`         |
 | `novita`              | openai            | `https://api.novita.ai/openai`                                       | `NOVITA_API_KEY`                 |
 | `xai`                 | openai            | `https://api.x.ai/v1`                                                | `XAI_API_KEY`                    |
 

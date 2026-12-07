@@ -93,6 +93,44 @@ func TestLookupProvider_MiniMaxDetails(t *testing.T) {
 	}
 }
 
+func TestLookupProvider_StepFunDetails(t *testing.T) {
+	wantModels := []string{"step-5", "step-5-preview", "step-3.7-flash", "step-3.5-flash"}
+	tests := []struct {
+		name, wantURL, wantEnvVar string
+	}{
+		{
+			name:       "stepfun-cn",
+			wantURL:    "https://api.stepfun.com/v1",
+			wantEnvVar: "STEPFUN_API_KEY",
+		},
+		{
+			name:       "stepfun-global",
+			wantURL:    "https://api.stepfun.ai/v1",
+			wantEnvVar: "STEPFUN_GLOBAL_API_KEY",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			provider, ok := LookupProvider(tt.name)
+			if !ok {
+				t.Fatalf("LookupProvider(%q) returned false, want true", tt.name)
+			}
+			if provider.Protocol != ProtocolOpenAIChatCompletions {
+				t.Errorf("LookupProvider(%q).Protocol = %q, want %q", tt.name, provider.Protocol, ProtocolOpenAIChatCompletions)
+			}
+			if provider.BaseURL != tt.wantURL {
+				t.Errorf("LookupProvider(%q).BaseURL = %q, want %q", tt.name, provider.BaseURL, tt.wantURL)
+			}
+			if provider.EnvVar != tt.wantEnvVar {
+				t.Errorf("LookupProvider(%q).EnvVar = %q, want %q", tt.name, provider.EnvVar, tt.wantEnvVar)
+			}
+			if !slices.Equal(provider.Models, wantModels) {
+				t.Errorf("LookupProvider(%q).Models = %v, want %v", tt.name, provider.Models, wantModels)
+			}
+		})
+	}
+}
+
 func TestMiniMaxSuggestedModels(t *testing.T) {
 	for _, provider := range ListProviders() {
 		for _, model := range provider.Models {
@@ -124,7 +162,7 @@ func TestListProviders_Order(t *testing.T) {
 	if len(providers) < 3 {
 		t.Fatalf("expected at least 3 providers, got %d", len(providers))
 	}
-	expected := []string{"anthropic", "baidu-qianfan", "bedrock", "chatgpt", "dashscope", "dashscope-tokenplan", "deepseek", "edenai", "gemini", "hy-tokenplan", "iflytek", "kimi", "kimi-global", "litellm", "mimo", "minimax", "minimax-cn", "mistral", "novita", "ollama-cloud", "openai", "openai-responses", "openrouter", "qwen-cloud", "siliconflow", "siliconflow-cn", "tencent-tokenhub", "volcengine", "xai", "z-ai", "z-ai-coding"}
+	expected := []string{"anthropic", "baidu-qianfan", "bedrock", "chatgpt", "dashscope", "dashscope-tokenplan", "deepseek", "edenai", "gemini", "hy-tokenplan", "iflytek", "kimi", "kimi-global", "litellm", "mimo", "minimax", "minimax-cn", "mistral", "novita", "ollama-cloud", "openai", "openai-responses", "openrouter", "qwen-cloud", "siliconflow", "siliconflow-cn", "stepfun-cn", "stepfun-global", "tencent-tokenhub", "volcengine", "xai", "z-ai", "z-ai-coding"}
 	if len(providers) != len(expected) {
 		t.Fatalf("expected %d providers, got %d", len(expected), len(providers))
 	}

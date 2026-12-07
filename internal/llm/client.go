@@ -18,6 +18,7 @@ import (
 	"io"
 	"maps"
 	"net/http"
+	"net/url"
 	"os"
 	"strings"
 	"sync"
@@ -596,8 +597,9 @@ func encodingForModel(modelName string) string {
 
 // OpenAIClient sends requests to an OpenAI-compatible chat completion API using the official SDK.
 type OpenAIClient struct {
-	cfg ClientConfig
-	sdk openai.Client
+	cfg       ClientConfig
+	sdk       openai.Client
+	isStepFun bool
 }
 
 // NewOpenAIClient creates a new OpenAI-compatible LLM client.
@@ -616,6 +618,11 @@ func NewOpenAIClient(cfg ClientConfig) *OpenAIClient {
 	}
 
 	sdkBaseURL := strings.TrimSuffix(strings.TrimRight(cfg.URL, "/"), "/chat/completions")
+	isStepFun := false
+	if base, err := url.Parse(sdkBaseURL); err == nil {
+		host := strings.ToLower(base.Hostname())
+		isStepFun = host == "api.stepfun.com" || host == "api.stepfun.ai"
+	}
 
 	opts := []openaiopt.RequestOption{
 		openaiopt.WithAPIKey(cfg.APIKey),
@@ -639,8 +646,9 @@ func NewOpenAIClient(cfg ClientConfig) *OpenAIClient {
 	}
 
 	return &OpenAIClient{
-		cfg: cfg,
-		sdk: openai.NewClient(opts...),
+		cfg:       cfg,
+		sdk:       openai.NewClient(opts...),
+		isStepFun: isStepFun,
 	}
 }
 
@@ -960,8 +968,18 @@ func (c *OpenAIClient) buildOpenAIParams(model string, req ChatRequest) openai.C
 			OfAuto: openai.String(req.ToolChoice),
 		}
 	}
+	if c.isStepFun {
+		// Use the reasoning_content field that OCR preserves across tool calls.
+		params.SetExtraFields(map[string]any{"reasoning_format": "deepseek-style"})
+	}
 	if req.MaxTokens > 0 {
-		params.MaxCompletionTokens = openai.Int(int64(req.MaxTokens))
+		maxTokens := openai.Int(int64(req.MaxTokens))
+		if c.isStepFun {
+			// StepFun reads max_tokens for the output limit.
+			params.MaxTokens = maxTokens
+		} else {
+			params.MaxCompletionTokens = maxTokens
+		}
 	}
 	if req.Temperature != nil {
 		params.Temperature = openai.Float(*req.Temperature)

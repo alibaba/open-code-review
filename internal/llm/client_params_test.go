@@ -4,6 +4,7 @@
 package llm
 
 import (
+	"encoding/json"
 	"testing"
 )
 
@@ -67,6 +68,49 @@ func TestBuildOpenAIParams_Minimal(t *testing.T) {
 	}
 	if params.Temperature.Valid() {
 		t.Error("expected temperature unset")
+	}
+}
+
+func TestBuildOpenAIParams_StepFun(t *testing.T) {
+	stepFunFields := map[string]string{
+		"max_tokens":            "256",
+		"max_completion_tokens": "",
+		"reasoning_format":      "\"deepseek-style\"",
+	}
+	tests := []struct {
+		name, url string
+		fields    map[string]string
+	}{
+		{name: "china", url: "https://api.stepfun.com/v1", fields: stepFunFields},
+		{name: "global", url: "https://api.stepfun.ai/v1/chat/completions", fields: stepFunFields},
+		{
+			name: "openai",
+			url:  "https://api.openai.com/v1",
+			fields: map[string]string{
+				"max_tokens":            "",
+				"max_completion_tokens": "256",
+				"reasoning_format":      "",
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			client := NewOpenAIClient(ClientConfig{URL: tt.url})
+			params := client.buildOpenAIParams("model", ChatRequest{MaxTokens: 256})
+			body, err := json.Marshal(params)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var fields map[string]json.RawMessage
+			if err := json.Unmarshal(body, &fields); err != nil {
+				t.Fatal(err)
+			}
+			for field, want := range tt.fields {
+				if got := string(fields[field]); got != want {
+					t.Errorf("%s = %q, want %q", field, got, want)
+				}
+			}
+		})
 	}
 }
 

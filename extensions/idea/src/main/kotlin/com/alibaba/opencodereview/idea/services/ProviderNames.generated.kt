@@ -33,6 +33,8 @@ internal fun generatedPresetProviderNames(): Set<String> = setOf(
     "qwen-cloud",
     "siliconflow",
     "siliconflow-cn",
+    "stepfun-cn",
+    "stepfun-global",
     "tencent-tokenhub",
     "volcengine",
     "xai",

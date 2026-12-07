@@ -376,6 +376,32 @@ export const PROVIDER_PRESETS: OcrProviderPreset[] = [
     ]
   },
   {
+    "name": "stepfun-cn",
+    "displayName": "StepFun CN API",
+    "protocol": "openai",
+    "baseUrl": "https://api.stepfun.com/v1",
+    "envVar": "STEPFUN_API_KEY",
+    "models": [
+      "step-5",
+      "step-5-preview",
+      "step-3.7-flash",
+      "step-3.5-flash"
+    ]
+  },
+  {
+    "name": "stepfun-global",
+    "displayName": "StepFun Global API",
+    "protocol": "openai",
+    "baseUrl": "https://api.stepfun.ai/v1",
+    "envVar": "STEPFUN_GLOBAL_API_KEY",
+    "models": [
+      "step-5",
+      "step-5-preview",
+      "step-3.7-flash",
+      "step-3.5-flash"
+    ]
+  },
+  {
     "name": "tencent-tokenhub",
     "displayName": "Tencent TokenHub API",
     "protocol": "openai",
