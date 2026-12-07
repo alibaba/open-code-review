@@ -54,6 +54,39 @@ func makeTemplateWithFullScan() template.ScanTemplate {
 	}
 }
 
+func TestRunReleasesSessionAfterSetupFailure(t *testing.T) {
+	t.Setenv("OCR_HOME", t.TempDir())
+	repoDir := initTestRepo(t)
+	writeFile(t, repoDir, "main.go", []byte("package main\n"))
+	gitCommit(t, repoDir, "initial file")
+
+	for _, tc := range []struct {
+		name string
+		args Args
+		want string
+	}{
+		{"missing template", Args{}, "MAIN_TASK is missing"},
+		{"missing selector", Args{Template: makeTemplateWithFullScan(), Paths: []string{"missing.go"}}, "enumerate files:"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			args := tc.args
+			args.RepoDir = repoDir
+			a := NewAgent(args)
+			t.Cleanup(func() { session.CloseWithoutFinalize(a.Session()) })
+			if _, err := a.Run(t.Context()); err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("Run error = %v, want %q", err, tc.want)
+			}
+			summary, err := session.LoadSummary(repoDir, a.SessionID())
+			if err != nil {
+				t.Fatalf("LoadSummary: %v", err)
+			}
+			if summary.Running || !summary.Aborted {
+				t.Errorf("failed scan: Running = %t, Aborted = %t; want false, true", summary.Running, summary.Aborted)
+			}
+		})
+	}
+}
+
 func TestFormatPlanGuidance_FullJSON(t *testing.T) {
 	raw := "```json\n" + `{
   "summary": "this file orchestrates X.",
