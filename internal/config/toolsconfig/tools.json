@@ -146,11 +146,6 @@
           "end_line": {
             "type": "integer",
             "description": "The end line number to view. Defaults to end line of file."
-          },
-          "start_byte": {
-            "type": "integer",
-            "minimum": 0,
-            "description": "Read one page of a single line from this zero-based UTF-8 byte offset. Set start_line, omit end_line, and follow NEXT_START_BYTE for more."
           }
         },
         "required": [

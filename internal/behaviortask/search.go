@@ -109,7 +109,6 @@ func (code *codeTools) search(ctx context.Context, provider tool.Provider, args 
 	var body strings.Builder
 	count := 0
 	truncated := false
-	showedSnippet := false
 	for _, batch := range batches {
 		providerArgs := maps.Clone(args)
 		patterns := make([]any, len(batch))
@@ -121,7 +120,6 @@ func (code *codeTools) search(ctx context.Context, provider tool.Provider, args 
 		if err != nil {
 			return "", err
 		}
-		batchHasSnippets := strings.HasSuffix(content, "\n"+tool.SearchSnippetHint+"\n")
 		filePath := ""
 		var matches []string
 		flush := func() {
@@ -138,9 +136,6 @@ func (code *codeTools) search(ctx context.Context, provider tool.Provider, args 
 			case numberedLine.MatchString(line) && code.allowed[side][filePath]:
 				if count < searchMatchLimit {
 					matches = append(matches, line)
-					if batchHasSnippets && !showedSnippet {
-						showedSnippet = snippetLine.MatchString(line)
-					}
 					count++
 				} else {
 					truncated = true
@@ -156,9 +151,6 @@ func (code *codeTools) search(ctx context.Context, provider tool.Provider, args 
 		if truncated {
 			break
 		}
-	}
-	if showedSnippet {
-		fmt.Fprintln(&body, tool.SearchSnippetHint)
 	}
 	result := body.String()
 	if result == "" {

@@ -255,27 +255,21 @@ func (p *CodeSearchProvider) gitGrep(ctx context.Context, searchText string, cas
 		sb.WriteString(fmt.Sprintf("Note: Showing the first %d matches across %d matching files. Some files are partially shown or omitted entirely. Narrow file_patterns to see the rest.\n", gitGrepMaxCount, len(matchedFiles)))
 	}
 
-	showedSnippet := false
 	for _, path := range fileOrder {
 		matches := fileMatches[path]
 		sb.WriteString(fmt.Sprintf("File: %s\nMatch lines: %d\n", path, len(matches)))
 		for _, m := range matches {
 			content := m.content
 			if !usePerlRegexp {
-				// FileReader removes the trailing CR before measuring a line.
-				source := strings.TrimSuffix(content, "\r")
-				if snippet := literalSearchSnippet(source, searchText, caseSensitive); len(snippet) < len(source) {
-					content = snippet
-					showedSnippet = true
-				}
+				content = literalSearchSnippet(content, searchText, caseSensitive)
 			}
-			sb.WriteString(fmt.Sprintf("%d|%s\n", m.lineNum, content))
+			if len(content) < len(m.content) {
+				fmt.Fprintf(&sb, "%d~|%s\n", m.lineNum, content)
+			} else {
+				fmt.Fprintf(&sb, "%d|%s\n", m.lineNum, content)
+			}
 		}
 		sb.WriteString("\n")
-	}
-
-	if showedSnippet {
-		fmt.Fprintln(&sb, SearchSnippetHint)
 	}
 
 	if err != nil && errStr != "" {
@@ -284,9 +278,6 @@ func (p *CodeSearchProvider) gitGrep(ctx context.Context, searchText string, cas
 
 	return sb.String(), nil
 }
-
-// SearchSnippetHint also identifies partial lines when scoped search rebuilds the result.
-const SearchSnippetHint = "Long lines show byte ranges [start:end), zero-based. To expand, use file_read on the same file, line and side with start_byte."
 
 func literalSearchSnippet(line, query string, caseSensitive bool) string {
 	const contextChars = 120
@@ -319,7 +310,7 @@ func literalSearchSnippet(line, query string, caseSensitive bool) string {
 		if out.Len() > 0 {
 			out.WriteString(" ... ")
 		}
-		fmt.Fprintf(&out, "[%d:%d) %s", first, last, line[first:last])
+		out.WriteString(line[first:last])
 	}
 
 	first := strings.Index(text, needle)
@@ -343,7 +334,7 @@ func literalSearchSnippet(line, query string, caseSensitive bool) string {
 		return line
 	}
 	writeWindow(first, last)
-	if out.Len()+len(SearchSnippetHint)+1 >= len(line) {
+	if out.Len()+1 >= len(line) {
 		return line
 	}
 	return out.String()

@@ -25,8 +25,7 @@ import (
 )
 
 var revisionPattern = regexp.MustCompile(`^(?:[0-9a-f]{40}|[0-9a-f]{64})$`)
-var numberedLine = regexp.MustCompile(`^(\d+)\|`)
-var snippetLine = regexp.MustCompile(`^\d+\|\[\d+:\d+\) `)
+var numberedLine = regexp.MustCompile(`^(\d+)(~?)\|`)
 
 type codeTools struct {
 	runner     *gitcmd.Runner
@@ -221,19 +220,6 @@ func (code *codeTools) execute(ctx context.Context, name string, args map[string
 	if observation.Truncated {
 		observation.Continuation = "Narrow the line range or file_patterns and read again."
 	}
-	if name == "code_search" && strings.HasSuffix(content, "\n"+tool.SearchSnippetHint+"\n") {
-		if observation.Truncated {
-			observation.Continuation = "Narrow file_patterns for more results. "
-		}
-		observation.Truncated = true
-		observation.Continuation += "Use file_read with start_byte to expand a snippet."
-	}
-	if _, paged := args["start_byte"]; name == "file_read" && paged && observation.Truncated {
-		observation.Continuation = "Use a smaller start_byte for earlier content on this line."
-		if strings.Contains(content, "\nNEXT_START_BYTE: ") {
-			observation.Continuation = "Use NEXT_START_BYTE for a later page."
-		}
-	}
 	if name == "file_read" || name == "code_search" {
 		filePath, _ := args["file_path"].(string)
 		for line := range strings.SplitSeq(stripSide(content), "\n") {
@@ -243,6 +229,10 @@ func (code *codeTools) execute(ctx context.Context, name string, args map[string
 			match := numberedLine.FindStringSubmatch(line)
 			if match == nil || !code.allowed[side][filePath] {
 				continue
+			}
+			if name == "code_search" && match[2] == "~" && !observation.Truncated {
+				observation.Truncated = true
+				observation.Continuation = "Search for other text on excerpted lines to inspect its context."
 			}
 			number, _ := strconv.Atoi(match[1])
 			observation.Locations = append(observation.Locations, Location{Side: side, Revision: observation.Revision, Path: filePath, StartLine: number, EndLine: number})

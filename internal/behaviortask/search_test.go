@@ -93,6 +93,32 @@ func TestSearchProviderBoundaryFiltering(test *testing.T) {
 	}
 }
 
+func TestScopedSearchExcerptWithWarning(test *testing.T) {
+	code, err := prepareCodeTools(test.Context(), fixture(test))
+	if err != nil {
+		test.Fatal(err)
+	}
+	for _, tc := range []struct {
+		row       string
+		truncated bool
+	}{
+		{"7~|needle", true},
+		{"7|needle 42~|text", false},
+	} {
+		code.registry = tool.NewRegistry()
+		code.registry.Register(searchBoundaryProvider(func(context.Context, map[string]any) (string, error) {
+			return "File: .env\n1~|secret\nFile: main.go\n" + tc.row + "\nWarning: diagnostic\n", nil
+		}))
+		code.registry.Freeze()
+		found, err := code.execute(test.Context(), "code_search", map[string]any{"search_text": "needle"})
+		want := "File: main.go\nMatch lines: 1\n" + tc.row + "\n\nWarning: diagnostic\n"
+		if err != nil || found.ReturnedContent != want || found.Truncated != tc.truncated || found.ErrorClass != "tool_error" ||
+			len(found.Locations) != 1 || found.Locations[0].StartLine != 7 {
+			test.Fatalf("unexpected scoped result for %q: %+v, %v", tc.row, found, err)
+		}
+	}
+}
+
 func TestSearchProviderBoundaryOutcomes(test *testing.T) {
 	input := fixture(test)
 	code, err := prepareCodeTools(test.Context(), input)

@@ -140,34 +140,3 @@ func TestFrozenRevisionDoesNotReadWorkspace(test *testing.T) {
 		test.Fatal("moving ref accepted")
 	}
 }
-
-func TestScopedSearchPreservesSnippetContinuation(test *testing.T) {
-	input := fixture(test)
-	line := strings.Repeat("a", 3000) + "needle" + strings.Repeat("b", 3000)
-	if err := os.WriteFile(filepath.Join(input.RepoDir, "sample.go"), []byte(line), 0600); err != nil {
-		test.Fatal(err)
-	}
-	git(test, input.RepoDir, "add", "sample.go")
-	git(test, input.RepoDir, "commit", "-qm", "Long search fixture")
-	input.Resolution.ResolvedHead = git(test, input.RepoDir, "rev-parse", "HEAD")
-	prepared, err := PrepareInput(test.Context(), input)
-	if err != nil {
-		test.Fatal(err)
-	}
-	code, err := prepareCodeTools(test.Context(), prepared)
-	if err != nil {
-		test.Fatal(err)
-	}
-	found, err := code.execute(test.Context(), "code_search", map[string]any{"search_text": "needle", "file_patterns": []any{"sample.go"}})
-	if err != nil || !found.Truncated || !strings.Contains(found.Continuation, "start_byte") || !strings.Contains(found.ReturnedContent, "[2880:3126)") || len(found.Locations) != 1 {
-		test.Fatalf("unexpected scoped snippet: %+v, %v", found, err)
-	}
-	page, err := code.execute(test.Context(), "file_read", map[string]any{"file_path": "sample.go", "start_line": 1.0, "start_byte": 2880.0})
-	if err != nil || !page.Truncated || !strings.Contains(page.Continuation, "NEXT_START_BYTE") || !strings.Contains(page.ReturnedContent, line[2880:4928]) || len(page.Locations) != 1 {
-		test.Fatalf("unexpected scoped page: %+v, %v", page, err)
-	}
-	last, err := code.execute(test.Context(), "file_read", map[string]any{"file_path": "sample.go", "start_line": 1.0, "start_byte": 4928.0})
-	if err != nil || !last.Truncated || strings.Contains(last.Continuation, "NEXT_START_BYTE") || !strings.Contains(last.Continuation, "smaller start_byte") {
-		test.Fatalf("unexpected last page: %+v, %v", last, err)
-	}
-}

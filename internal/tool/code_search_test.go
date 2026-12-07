@@ -895,17 +895,10 @@ func TestCodeSearchLongLineWindows(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	first := strings.Index(line, "NEEDLE()") - 120
-	middle := strings.Index(line, "nearby needle()") + len("nearby needle()") + 120
-	second := strings.LastIndex(line, "needle()") - 120
-	end := second + 120 + len("needle()") + 120
-	want := fmt.Sprintf("2|[%d:%d) %s ... [%d:%d) %s", first, middle, line[first:middle], second, end, line[second:end])
-	if !strings.Contains(result, want) || !strings.Contains(result, "1|short needle()\n") || !strings.Contains(result, SearchSnippetHint) {
+	window := strings.Repeat("x", 120)
+	want := "1|short needle()\n2~|" + window + "NEEDLE() nearby needle()" + window + " ... " + window + "needle()" + window + "\n"
+	if !strings.Contains(result, want) {
 		t.Fatalf("unexpected search output: %s", result)
-	}
-	page, err := NewFileRead(reader).Execute(t.Context(), map[string]any{"file_path": "sample.txt", "start_line": 2.0, "start_byte": float64(second)})
-	if err != nil || !strings.Contains(page, "2|"+line[second:]) {
-		t.Fatalf("could not expand second snippet: %q, %v", page, err)
 	}
 }
 
@@ -930,12 +923,12 @@ func TestLiteralSearchSnippetFallbacks(t *testing.T) {
 	const runeText = "\u754c"
 	line := strings.Repeat(runeText, 500) + "word"
 	want := strings.Repeat(runeText, 120) + "word"
-	if got := literalSearchSnippet(line, "word", true); !strings.HasSuffix(got, want) || strings.Count(got, runeText) != 120 {
+	if got := literalSearchSnippet(line, "word", true); got != want {
 		t.Fatalf("incorrect Unicode window: %s", got)
 	}
 }
 
-func TestCodeSearchPreviewAndExpansionOnOldSide(t *testing.T) {
+func TestCodeSearchExcerptOnOldSide(t *testing.T) {
 	dir := setupTestRepo(t)
 	line := strings.Repeat("a", 3000) + "OldToken"
 	writeTestFile(t, dir, "sample.txt", line)
@@ -949,14 +942,9 @@ func TestCodeSearchPreviewAndExpansionOnOldSide(t *testing.T) {
 	}
 	writeTestFile(t, dir, "sample.txt", "new version")
 	search := CodeSearchProvider{FileReader: &live, Access: access}
-	read := FileReadProvider{FileReader: &live, Access: access}
 	result, err := search.Execute(t.Context(), map[string]any{"search_text": "oldtoken", "side": "old"})
-	if err != nil || !strings.Contains(result, "1|[2880:3008)") || !strings.Contains(result, "OldToken") {
+	if err != nil || !strings.Contains(result, "1~|"+strings.Repeat("a", 120)+"OldToken\n") || !strings.HasPrefix(result, "SIDE: old\n") {
 		t.Fatalf("wrong old-side search: %q, %v", result, err)
-	}
-	result, err = read.Execute(t.Context(), map[string]any{"file_path": "sample.txt", "start_line": 1.0, "start_byte": 2880.0, "side": "old"})
-	if err != nil || !strings.Contains(result, "1|"+line[2880:]) || !strings.HasPrefix(result, "SIDE: old\n") {
-		t.Fatalf("wrong old-side page: %q, %v", result, err)
 	}
 	result, err = search.Execute(t.Context(), map[string]any{"search_text": "OldT.ke.", "side": "old", "use_perl_regexp": true})
 	if err != nil || !strings.Contains(result, "1|"+line+"\n") {
@@ -964,18 +952,20 @@ func TestCodeSearchPreviewAndExpansionOnOldSide(t *testing.T) {
 	}
 }
 
-func TestCodeSearchRangesWithCRLFAndGitColumns(t *testing.T) {
+func TestCodeSearchExcerptsWithCRLFAndGitColumns(t *testing.T) {
 	dir := setupTestRepo(t)
 	comparisonGit(t, dir, "config", "grep.column", "true")
-	line := strings.Repeat("x", 3000) + "needle"
-	writeTestFile(t, dir, "long.txt", line+"\r\n")
-	reader := &FileReader{RepoDir: dir, Mode: ModeWorkspace}
-	result, err := NewCodeSearch(reader).Execute(t.Context(), map[string]any{"search_text": "needle"})
-	if err != nil || !strings.Contains(result, "1|[2880:3006) "+line[2880:]+"\n") {
-		t.Fatalf("wrong search range: %q, %v", result, err)
-	}
-	page, err := NewFileRead(reader).Execute(t.Context(), map[string]any{"file_path": "long.txt", "start_line": 1.0, "start_byte": 2880.0})
-	if err != nil || !strings.Contains(page, "BYTE_RANGE: [2880:3006) of 3006\n1|"+line[2880:]+"\n") {
-		t.Fatalf("wrong page: %q, %v", page, err)
+	pad := strings.Repeat("x", 1000)
+	writeTestFile(t, dir, "long.txt", pad+"needle\r\nhit\r"+pad+"hit\r\n")
+	search := NewCodeSearch(&FileReader{RepoDir: dir, Mode: ModeWorkspace})
+	window := strings.Repeat("x", 120)
+	for _, tc := range []struct{ query, want string }{
+		{"needle", "1~|" + window + "needle\r\n"},
+		{"hit\r", "2~|hit\r" + window + " ... " + window + "hit\r\n"},
+	} {
+		result, err := search.Execute(t.Context(), map[string]any{"search_text": tc.query})
+		if err != nil || !strings.Contains(result, tc.want) {
+			t.Fatalf("search for %q: got %q, %v, want row %q", tc.query, result, err, tc.want)
+		}
 	}
 }

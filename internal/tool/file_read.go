@@ -6,7 +6,6 @@ package tool
 import (
 	"context"
 	"fmt"
-	"math"
 	"strings"
 	"unicode/utf8"
 )
@@ -53,28 +52,11 @@ func (p *FileReadProvider) execute(ctx context.Context, args map[string]any) (st
 
 	startLine, hasStart := args["start_line"].(float64)
 	endLine, hasEnd := args["end_line"].(float64)
-	offsetValue, pageRequested := args["start_byte"]
-	var offset float64
-	if pageRequested {
-		var ok bool
-		offset, ok = offsetValue.(float64)
-		if !ok || offset < 0 || math.Trunc(offset) != offset {
-			return "", fmt.Errorf("start_byte must be a non-negative integer")
-		}
-		if !hasStart || startLine < 1 || startLine >= float64(math.MaxInt) || math.Trunc(startLine) != startLine {
-			return "", fmt.Errorf("start_byte requires a positive integer start_line")
-		}
-		if _, supplied := args["end_line"]; supplied && (!hasEnd || endLine != startLine) {
-			return "", fmt.Errorf("start_byte reads one line; omit end_line or use start_line")
-		}
-		endLine = startLine
-	} else {
-		if !hasStart || startLine <= 0 {
-			startLine = 1
-		}
-		if !hasEnd || endLine <= 0 {
-			endLine = 0
-		}
+	if !hasStart || startLine <= 0 {
+		startLine = 1
+	}
+	if !hasEnd || endLine <= 0 {
+		endLine = 0
 	}
 
 	maxLines := fileReadMaxLines
@@ -95,13 +77,6 @@ func (p *FileReadProvider) execute(ctx context.Context, args map[string]any) (st
 
 	if totalLines > 0 && int(startLine)-1 >= totalLines {
 		return "", fmt.Errorf("file %q has only %d lines, requested range %d-%d", filePath, totalLines, int(startLine), int(endLine))
-	}
-
-	if pageRequested {
-		if len(lines) == 0 {
-			return "", fmt.Errorf("file %q has no line %d", filePath, int(startLine))
-		}
-		return fileReadPage(filePath, int(startLine), totalLines, lines[0], offset)
 	}
 
 	effectiveEnd := totalLines
@@ -150,31 +125,6 @@ func (p *FileReadProvider) execute(ctx context.Context, args map[string]any) (st
 	}
 	if fullRange > fileReadMaxLines {
 		sb.WriteString(fmt.Sprintf("\nNote: Results truncated to %d lines. Please narrow your line range.\n", fileReadMaxLines))
-	}
-	return sb.String(), nil
-}
-
-func fileReadPage(path string, lineNum, totalLines int, line string, offset float64) (string, error) {
-	if !utf8.ValidString(line) {
-		return "", fmt.Errorf("byte paging requires a UTF-8 line")
-	}
-	if offset > float64(len(line)) {
-		return "", fmt.Errorf("start_byte exceeds line length (%d bytes)", len(line))
-	}
-	start := int(offset)
-	if start < len(line) && !utf8.RuneStart(line[start]) {
-		return "", fmt.Errorf("start_byte must be at a UTF-8 character boundary")
-	}
-	end := start + min(fileReadMaxLineBytes, len(line)-start)
-	for end < len(line) && end > start && !utf8.RuneStart(line[end]) {
-		end--
-	}
-
-	var sb strings.Builder
-	fmt.Fprintf(&sb, "File: %s (Total lines: %d)\nIS_TRUNCATED: %t\nLINE_RANGE: %d-%d\n", path, totalLines, start > 0 || end < len(line), lineNum, lineNum)
-	fmt.Fprintf(&sb, "BYTE_RANGE: [%d:%d) of %d\n%d|%s\n", start, end, len(line), lineNum, line[start:end])
-	if end < len(line) {
-		fmt.Fprintf(&sb, "NEXT_START_BYTE: %d\n", end)
 	}
 	return sb.String(), nil
 }
