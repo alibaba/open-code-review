@@ -55,6 +55,20 @@ func (r *Runner) ConfigBool(ctx context.Context, repoDir, key string) (bool, err
 	return strings.TrimSpace(string(setting)) == "true", err
 }
 
+// CurrentBranch returns the current Git branch name, or an empty string if it cannot be read.
+func (r *Runner) CurrentBranch(ctx context.Context, repoDir string) string {
+	if r == nil {
+		r = New(1)
+	}
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	out, err := r.Output(ctx, repoDir, "rev-parse", "--abbrev-ref", "HEAD")
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(out))
+}
+
 type UnsupportedViewError struct{ variable string }
 
 func (err *UnsupportedViewError) Error() string {
