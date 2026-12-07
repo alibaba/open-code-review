@@ -160,7 +160,7 @@ func executeReviewContext(ctx context.Context, opts reviewOptions) (retErr error
 		if strings.HasPrefix(opts.to, "-") {
 			return fmt.Errorf("--to value %q is not a valid git ref", opts.to)
 		}
-		out, err := runGitCmd(repo, "rev-parse", "--verify", "--end-of-options", opts.to+"^{commit}")
+		out, err := runGitCmdStdout(repo, "rev-parse", "--verify", "--end-of-options", opts.to+"^{commit}")
 		if err != nil {
 			return fmt.Errorf("--to value %q is not a valid commit ref: %w", opts.to, err)
 		}

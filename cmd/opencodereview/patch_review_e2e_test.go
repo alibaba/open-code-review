@@ -60,6 +60,22 @@ func TestPatchReviewPreviewSelectsOnlySuppliedFile(t *testing.T) {
 	}
 }
 
+func TestPatchReviewPreviewResolvesTargetDespiteGitWarning(t *testing.T) {
+	freshOCRHome(t)
+	repo := initTestGitRepo(t)
+	gitCommitFile(t, repo, "base.go", "package example\n", "base")
+	gitCommitFile(t, repo, "a.go", "package example\n", "add a")
+	patchReviewGit(t, repo, "config", "core.warnAmbiguousRefs", "true")
+	patchReviewGit(t, repo, "branch", "review-target")
+	patchReviewGit(t, repo, "tag", "review-target")
+	patch := writeReviewPatch(t, patchReviewGit(t, repo, "diff", "--no-color", "HEAD~1", "HEAD"))
+
+	preview := previewJSON(t, repo, "--patch-file", patch, "--to", "review-target")
+	if len(preview.Entries) != 1 || preview.Entries[0].Path != "a.go" || !preview.Entries[0].WillReview {
+		t.Fatalf("want a.go eligible for review despite the Git warning, got %+v", preview.Entries)
+	}
+}
+
 type patchToolCall struct {
 	ID   string
 	Name string
