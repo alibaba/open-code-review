@@ -1123,21 +1123,31 @@ function testCodexMarketplaceRequiresAnUnshadowedMatchingManifest() {
       );
     }
     const entry = { name: "ocr-codex", source: { source: "local", path: `./${root}` } };
-    write(marketplace, { plugins: [entry] });
+    const market = { name: "open-code-review", plugins: [entry] };
+    write(marketplace, market);
     write(`${parent}/plugin.json`, { name: "ocr" });
     const matching = { name: entry.name, skills: "./skills/" };
     write(manifest, matching);
     assert.deepStrictEqual(codexErrors(), []);
+    write(marketplace, { ...market, name: "renamed-market" });
+    assert.deepStrictEqual(codexErrors(), [
+      `::error file=${marketplace}::Codex marketplace name must be "open-code-review".`,
+    ]);
+    write(marketplace, market);
     for (const name of ["ocr", entry.name]) {
       write(shadow, { name });
       assert.ok(codexErrors().some((line) => line.includes("shadows")));
     }
     fs.unlinkSync(path.join(tmp, shadow));
+    fs.writeFileSync(path.join(tmp, manifest), "{");
+    const invalidJsonErrors = codexErrors();
+    assert.strictEqual(invalidJsonErrors.length, 1);
+    assert.ok(invalidJsonErrors[0].includes("not valid JSON"));
     write(manifest, { ...matching, name: "ocr" });
     assert.ok(codexErrors().some((line) => line.includes("must match marketplace entry")));
     write(manifest, matching);
     entry.source.path = "./plugins/alternate";
-    write(marketplace, { plugins: [entry] });
+    write(marketplace, market);
     write("plugins/alternate/.codex-plugin/plugin.json", matching);
     assert.ok(codexErrors().some((line) => line.includes("plugins/alternate/.codex-plugin/plugin.json")));
   });

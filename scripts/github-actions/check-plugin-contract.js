@@ -105,6 +105,7 @@ const MARKETPLACES = [
   {
     file: ".agents/plugins/marketplace.json",
     host: "Codex",
+    expectedName: "open-code-review",
     // Codex marketplace entries: `source` is an object; local plugins carry
     // `{ source: "local", path: "<repo-root-relative>" }`.
     readSources: (json) =>
@@ -1015,6 +1016,12 @@ function runManifestsCheck({ repoRoot = process.cwd() } = {}) {
       });
       continue;
     }
+    if (mp.expectedName && json.name !== mp.expectedName) {
+      errors.push({
+        file: mp.file,
+        message: `${mp.host} marketplace name must be "${mp.expectedName}".`,
+      });
+    }
     const sources = mp.readSources(json);
     if (sources.length === 0) {
       errors.push({
@@ -1068,7 +1075,7 @@ function runManifestsCheck({ repoRoot = process.cwd() } = {}) {
           });
         }
         const manifest = readJsonOrNull(repoRoot, manifestFile);
-        if (!src.name || manifest?.name !== src.name) {
+        if (manifest !== null && (!src.name || manifest.name !== src.name)) {
           errors.push({
             file: manifestFile,
             message: `Codex manifest name must match marketplace entry "${src.name}".`,
