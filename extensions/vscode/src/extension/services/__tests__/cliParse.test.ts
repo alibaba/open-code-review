@@ -50,7 +50,16 @@ describe('parseCliResult', () => {
       path: 'src/a.ts', content: 'bug', startLine: 10, endLine: 12,
       suggestionCode: 'fix', existingCode: 'old', thinking: undefined,
     });
-    expect(r.summary?.filesReviewed).toBe(2);
+    expect(r.summary).toEqual({
+      filesReviewed: 2, comments: 1, totalTokens: 100,
+      inputTokens: 80, outputTokens: 20, elapsed: '5s',
+    });
+  });
+
+  it.each([
+    'success', 'complete', 'completed_with_warnings', 'completed_with_errors', 'partial', 'failed', 'skipped',
+  ])('accepts the supported review status %s', (status) => {
+    expect(parseCliResult(JSON.stringify({ status, comments: [] })).status).toBe(status);
   });
 
   it('keeps a partial file-level finding without a line anchor', () => {
@@ -84,6 +93,17 @@ describe('parseCliResult', () => {
   it('keeps actual findings when trailing JSON follows the review result', () => {
     const raw = '{"status":"success","comments":[{"path":"a.ts","content":"A finding"}]}\n{"event":"finished"}';
     expect(parseCliResult(raw).comments[0].content).toBe('A finding');
+  });
+
+  it.each([
+    'done: {status=finished, comments=0}',
+    '[ocr] status=finished comments=0',
+    '{legacy: true}',
+    '[ocr] unfinished diagnostic',
+    '{"event":"finished","details":{"status":"done","comments":0}}',
+  ])('preserves findings with unrelated trailing noise: %s', (noise) => {
+    const result = '{"status":"success","comments":[{"path":"a.ts","content":"A finding"}]}';
+    expect(parseCliResult(`${result}\n${noise}`).comments[0].content).toBe('A finding');
   });
 
   it('does not split results on braces and escapes inside JSON strings', () => {
@@ -123,6 +143,76 @@ describe('parseCliResult', () => {
   it('rejects a trailing incomplete review JSON after a valid result', () => {
     const raw = '{"status":"success","comments":[]}\n{"status":"partial","summary":{"files_reviewed":1}';
     expect(() => parseCliResult(raw)).toThrow();
+  });
+
+  it.each([
+    '{"status": ...}',
+    '{"comments": ...',
+    '{"status":"success","comments":[],}',
+  ])('rejects damaged review-like JSON on either side of a valid result: %s', (damaged) => {
+    const result = '{"status":"success","comments":[]}';
+    expect(() => parseCliResult(`${result}\n${damaged}`)).toThrow('Invalid review JSON');
+    expect(() => parseCliResult(`${damaged}\n${result}`)).toThrow('Invalid review JSON');
+  });
+
+  it.each([
+    '{"status":"success","comments":"broken"}',
+    '{"status":"success"}',
+    '{"status":"future_status","comments":[]}',
+  ])('does not hide an invalid review behind a valid result: %s', (invalid) => {
+    const result = '{"status":"success","comments":[]}';
+    expect(() => parseCliResult(`${result}\n${invalid}`)).toThrow();
+    expect(() => parseCliResult(`${invalid}\n${result}`)).toThrow();
+  });
+
+  it('preserves warnings including Go zero-value strings', () => {
+    const warnings = [
+      { type: 'subtask_error', file: 'a.ts', message: 'Review failed' },
+      { type: '', file: '', message: '' },
+    ];
+    expect(parseCliResult(JSON.stringify({ status: 'partial', comments: [], warnings })).warnings).toEqual(warnings);
+  });
+
+  it('defaults omitted warnings to an empty list', () => {
+    expect(parseCliResult('{"status":"success","comments":[]}').warnings).toEqual([]);
+  });
+
+  it.each(['type', 'file', 'message'])('rejects missing or invalid warning %s fields', (field) => {
+    for (const value of [undefined, null, 42, false, [], {}]) {
+      const warning = { type: 'skip', file: 'a.bin', message: 'binary', [field]: value };
+      const raw = JSON.stringify({ status: 'success', comments: [], warnings: [warning] });
+      expect(() => parseCliResult(raw)).toThrow('Invalid review warnings');
+    }
+  });
+
+  it.each([{}, null, 'warning', 42, []])('rejects invalid warning elements: %j', (warning) => {
+    const raw = JSON.stringify({ status: 'success', comments: [], warnings: [warning] });
+    expect(() => parseCliResult(raw)).toThrow('Invalid review warnings');
+  });
+
+  it('rejects a mixed warning list instead of dropping malformed entries', () => {
+    const warnings = [{ type: 'skip', file: 'a.bin', message: 'binary' }, {}];
+    expect(() => parseCliResult(JSON.stringify({ status: 'success', comments: [], warnings })))
+      .toThrow('Invalid review warnings');
+  });
+
+  it('defaults omitted summary fields like the IDEA client', () => {
+    expect(parseCliResult('{"status":"success","comments":[],"summary":{"files_reviewed":2}}').summary)
+      .toEqual({ filesReviewed: 2, comments: 0, totalTokens: 0, inputTokens: 0, outputTokens: 0, elapsed: '' });
+  });
+
+  it.each(['files_reviewed', 'comments', 'total_tokens', 'input_tokens', 'output_tokens'])(
+    'rejects invalid numeric summary field %s', (field) => {
+      for (const value of ['1', null, 1.5, false]) {
+        const raw = JSON.stringify({ status: 'success', comments: [], summary: { [field]: value } });
+        expect(() => parseCliResult(raw)).toThrow('Invalid review summary');
+      }
+    },
+  );
+
+  it('rejects a non-string elapsed summary field', () => {
+    expect(() => parseCliResult('{"status":"success","comments":[],"summary":{"elapsed":42}}'))
+      .toThrow('Invalid review summary');
   });
 
   it.each([

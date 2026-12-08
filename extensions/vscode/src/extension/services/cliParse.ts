@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 alibaba/open-code-review Contributors
 
-import { CliResult, CliRunOptions, LogLine, ReviewComment, ReviewMode } from '@shared/types';
+import { AgentWarning, CliResult, CliRunOptions, LogLine, ReviewComment, ReviewMode } from '@shared/types';
 
 export function buildReviewArgs(opts: CliRunOptions): string[] {
   const args: string[] = ['review'];
@@ -24,7 +24,34 @@ export function buildReviewArgs(opts: CliRunOptions): string[] {
   return args;
 }
 
-function toComment(raw: any): ReviewComment {
+interface RawComment {
+  path: string;
+  content: string;
+  start_line?: number;
+  end_line?: number;
+  suggestion_code?: string | null;
+  existing_code?: string | null;
+  thinking?: string | null;
+}
+
+interface RawSummary {
+  files_reviewed?: number;
+  comments?: number;
+  total_tokens?: number;
+  input_tokens?: number;
+  output_tokens?: number;
+  elapsed?: string;
+}
+
+interface RawCliResult {
+  status: CliStatus;
+  comments: RawComment[] | null;
+  warnings: AgentWarning[];
+  summary?: RawSummary | null;
+  message?: string;
+}
+
+function toComment(raw: RawComment): ReviewComment {
   return {
     path: raw.path,
     content: raw.content,
@@ -38,9 +65,13 @@ function toComment(raw: any): ReviewComment {
 
 type CliStatus = CliResult['status'];
 
-export const SUPPORTED_REVIEW_STATUSES: ReadonlySet<string> = new Set<CliStatus>([
+export const SUPPORTED_REVIEW_STATUSES: ReadonlySet<CliStatus> = new Set<CliStatus>([
   'success', 'complete', 'completed_with_warnings', 'completed_with_errors', 'partial', 'failed', 'skipped',
 ]);
+
+function isCliStatus(value: unknown): value is CliStatus {
+  return typeof value === 'string' && [...SUPPORTED_REVIEW_STATUSES].some((status) => status === value);
+}
 
 const RESULT_FIELD = /"(?:status|comments)"\s*:/;
 
@@ -91,7 +122,7 @@ function* jsonCandidates(stdout: string): Generator<string> {
   if (start >= 0) yield stdout.slice(start);
 }
 
-function isValidComment(comment: unknown): comment is Record<string, unknown> {
+function isValidComment(comment: unknown): comment is RawComment {
   if (!isRecord(comment)) return false;
   return typeof comment.path === 'string' && comment.path.trim().length > 0 &&
     typeof comment.content === 'string' && comment.content.trim().length > 0 &&
@@ -99,12 +130,12 @@ function isValidComment(comment: unknown): comment is Record<string, unknown> {
     [comment.suggestion_code, comment.existing_code, comment.thinking].every((s) => s == null || typeof s === 'string');
 }
 
-function isValidWarning(warning: unknown): boolean {
+function isValidWarning(warning: unknown): warning is AgentWarning {
   if (!isRecord(warning)) return false;
-  return [warning.type, warning.file, warning.message].every((s) => s === undefined || typeof s === 'string');
+  return typeof warning.type === 'string' && typeof warning.file === 'string' && typeof warning.message === 'string';
 }
 
-function isValidSummary(summary: unknown): summary is Record<string, unknown> {
+function isValidSummary(summary: unknown): summary is RawSummary {
   if (!isRecord(summary)) return false;
   return [
     summary.files_reviewed,
@@ -116,8 +147,8 @@ function isValidSummary(summary: unknown): summary is Record<string, unknown> {
     (summary.elapsed === undefined || typeof summary.elapsed === 'string');
 }
 
-function findCliResult(stdout: string): Record<string, unknown> {
-  let result: Record<string, unknown> | null = null;
+function findCliResult(stdout: string): RawCliResult {
+  let result: RawCliResult | null = null;
   for (const candidate of jsonCandidates(stdout)) {
     let parsed: unknown;
     try {
@@ -128,7 +159,7 @@ function findCliResult(stdout: string): Record<string, unknown> {
     }
     if (!isRecord(parsed)) continue;
     if (!hasOwn(parsed, 'status') && !hasOwn(parsed, 'comments')) continue;
-    if (typeof parsed.status !== 'string' || !SUPPORTED_REVIEW_STATUSES.has(parsed.status)) {
+    if (!isCliStatus(parsed.status)) {
       throw new Error('Missing or unsupported review status in CLI output');
     }
     if (!hasOwn(parsed, 'comments') || (parsed.comments !== null && !Array.isArray(parsed.comments))) {
@@ -147,7 +178,13 @@ function findCliResult(stdout: string): Record<string, unknown> {
       throw new Error('Invalid review summary in CLI output');
     }
     if (result !== null) throw new Error('Multiple review results in CLI output');
-    result = parsed;
+    result = {
+      status: parsed.status,
+      comments: parsed.comments,
+      warnings: parsed.warnings ?? [],
+      summary: parsed.summary,
+      message: parsed.message ?? undefined,
+    };
   }
   if (!result) throw new Error('No valid review result in CLI output');
   return result;
@@ -155,19 +192,19 @@ function findCliResult(stdout: string): Record<string, unknown> {
 
 export function parseCliResult(stdout: string): CliResult {
   const json = findCliResult(stdout);
-  const s = json.summary as Record<string, any> | null | undefined;
+  const s = json.summary;
   return {
-    status: json.status as CliStatus,
-    message: typeof json.message === 'string' ? json.message : undefined,
-    comments: Array.isArray(json.comments) ? json.comments.map(toComment) : [],
-    warnings: Array.isArray(json.warnings) ? json.warnings : [],
+    status: json.status,
+    message: json.message,
+    comments: (json.comments ?? []).map(toComment),
+    warnings: json.warnings,
     summary: s ? {
-      filesReviewed: s.files_reviewed,
-      comments: s.comments,
-      totalTokens: s.total_tokens,
-      inputTokens: s.input_tokens,
-      outputTokens: s.output_tokens,
-      elapsed: s.elapsed,
+      filesReviewed: s.files_reviewed ?? 0,
+      comments: s.comments ?? 0,
+      totalTokens: s.total_tokens ?? 0,
+      inputTokens: s.input_tokens ?? 0,
+      outputTokens: s.output_tokens ?? 0,
+      elapsed: s.elapsed ?? '',
     } : undefined,
   };
 }
