@@ -44,6 +44,7 @@ const {
   agentPluginNameProblem,
   validateAgentPluginManifest,
   checkAgentPluginManifests,
+  checkAntigravityManifest,
   pluginEntries,
   listEntries,
   readFileOrNull,
@@ -393,20 +394,20 @@ function testCommandFrontmatter() {
 // --- declared path resolution ---------------------------------------------
 
 function testResolveDeclaredPath() {
-  const codex = "plugins/open-code-review/.codex-plugin/plugin.json";
+  const codex = "plugins/open-code-review/codex/.codex-plugin/plugin.json";
   // plugin-root = parent of the manifest directory.
   assert.strictEqual(
     resolveDeclaredPath(codex, "plugin-root", "./skills/"),
-    "plugins/open-code-review/skills"
+    "plugins/open-code-review/codex/skills"
   );
   // manifest-dir = the directory holding the manifest.
   assert.strictEqual(
     resolveDeclaredPath(codex, "manifest-dir", "../skills/"),
-    "plugins/open-code-review/skills"
+    "plugins/open-code-review/codex/skills"
   );
   assert.strictEqual(
     resolveDeclaredPath(codex, "manifest-dir", "./skills/"),
-    "plugins/open-code-review/.codex-plugin/skills"
+    "plugins/open-code-review/codex/.codex-plugin/skills"
   );
   assert.strictEqual(
     resolveDeclaredPath(
@@ -430,7 +431,7 @@ const CODEX_SPEC = {
 function testAbsoluteDeclaredPathIsRejected() {
   // path.join would treat "/skills/" as a relative fragment and collapse it
   // onto the expected target, certifying a manifest no host can load.
-  const codex = "plugins/open-code-review/.codex-plugin/plugin.json";
+  const codex = "plugins/open-code-review/codex/.codex-plugin/plugin.json";
   assert.strictEqual(resolveDeclaredPath(codex, "plugin-root", "/skills/"), "/skills");
   const { errors } = checkPluginDeclarations([CODEX_SPEC], () => ({ skills: "/skills/" }));
   assert.strictEqual(errors.length, 1);
@@ -774,6 +775,72 @@ function testRealAgentPluginManifestPinsTheFixedLayout() {
   );
 }
 
+function testAntigravityManifestContract() {
+  const file = ".antigravity-plugin/plugin.json";
+  const root = path.resolve(__dirname, "../..");
+  const manifest = JSON.parse(fs.readFileSync(path.join(root, file), "utf8"));
+  const assets = new Set([
+    "imgs/logo.svg",
+    "skills/open-code-review/SKILL.md",
+    "skills/open-code-review-delegate/SKILL.md",
+  ]);
+  const isFile = (asset) => assets.has(asset);
+  assert.deepStrictEqual(checkAntigravityManifest(manifest, isFile), []);
+
+  const { name, $schema, logo } = manifest;
+  const checkMetadata = (metadata) =>
+    checkAntigravityManifest({ name, $schema, logo, ...metadata }, isFile);
+  for (const metadata of [
+    {},
+    { author: "Alibaba" },
+    { author: { name: "Alibaba", url: "https://github.com/alibaba" } },
+    { keywords: [], suggestedPrompts: [] },
+  ]) {
+    assert.deepStrictEqual(checkMetadata(metadata), []);
+  }
+  for (const [metadata, field] of [
+    [{ displayName: false }, "displayName"],
+    [{ version: 1 }, "version"],
+    [{ description: {} }, "description"],
+    [{ homepage: null }, "homepage"],
+    [{ repository: [] }, "repository"],
+    [{ license: 2 }, "license"],
+    [{ keywords: "git" }, "keywords"],
+    [{ keywords: ["git", 42] }, "keywords"],
+    [{ suggestedPrompts: null }, "suggestedPrompts"],
+    [{ suggestedPrompts: [false] }, "suggestedPrompts"],
+    [{ author: [] }, "author"],
+    [{ author: null }, "author"],
+    [{ author: { name: 42 } }, "author.name"],
+    [{ author: { email: false } }, "author.email"],
+    [{ author: { url: [] } }, "author.url"],
+  ]) {
+    const errors = checkMetadata(metadata);
+    assert.deepStrictEqual(errors.map((error) => error.file), [file], field);
+    assert.ok(errors[0].message.includes(`\`${field}\``), errors[0].message);
+  }
+  for (const invalidRoot of [[], true]) {
+    const errors = checkAntigravityManifest(invalidRoot, isFile);
+    assert.deepStrictEqual(errors.map((error) => error.file), [file]);
+    assert.match(errors[0].message, /JSON object/);
+  }
+
+  for (const change of [
+    { name: "other" },
+    { $schema: "other" },
+    { logo: "/imgs/logo.svg" },
+    { logo: "imgs/logo.svg/" },
+  ]) {
+    const errors = checkAntigravityManifest({ ...manifest, ...change }, isFile);
+    assert.deepStrictEqual(errors.map((error) => error.file), [file]);
+  }
+  for (const missing of assets) {
+    const errors = checkAntigravityManifest(manifest, (asset) => asset !== missing && isFile(asset));
+    assert.strictEqual(errors.length, 1, missing);
+    assert.ok(errors[0].message.includes(missing));
+  }
+}
+
 function testRealAgentPluginManifestDeclaresNameAndSchema() {
   // The registry test above only covers the layout assumption; this reads the
   // shipped manifest so a name that drifts outside the §5.5 grammar, or a
@@ -1027,6 +1094,65 @@ function testManifestsRunnerReportsMissingManifests() {
   });
 }
 
+function testManifestsCommandRejectsInvalidAntigravityJson() {
+  withTempDir((tmp) => {
+    const file = ".antigravity-plugin/plugin.json";
+    fs.mkdirSync(path.join(tmp, ".antigravity-plugin"));
+    fs.writeFileSync(path.join(tmp, file), "{");
+    const { code, lines } = withCapturedStdout(() => main(["manifests"], { OCR_REPO_ROOT: tmp }));
+    assert.strictEqual(code, 1);
+    assert.ok(lines.some((line) => line.startsWith(`::error file=${file}::`) && line.includes("valid JSON")));
+  });
+}
+
+function testCodexMarketplaceRequiresAnUnshadowedMatchingManifest() {
+  withTempDir((tmp) => {
+    const marketplace = ".agents/plugins/marketplace.json";
+    const parent = "plugins/open-code-review";
+    const root = `${parent}/codex`;
+    const manifest = `${root}/.codex-plugin/plugin.json`;
+    const shadow = `${root}/plugin.json`;
+    function write(file, contents) {
+      const target = path.join(tmp, file);
+      fs.mkdirSync(path.dirname(target), { recursive: true });
+      fs.writeFileSync(target, JSON.stringify(contents));
+    }
+    function codexErrors() {
+      return withCapturedStdout(() => runManifestsCheck({ repoRoot: tmp })).lines.filter(
+        (line) => [marketplace, manifest, shadow].some((file) => line.startsWith(`::error file=${file}::`))
+      );
+    }
+    const entry = { name: "ocr-codex", source: { source: "local", path: `./${root}` } };
+    const market = { name: "open-code-review", plugins: [entry] };
+    write(marketplace, market);
+    write(`${parent}/plugin.json`, { name: "ocr" });
+    const matching = { name: entry.name, skills: "./skills/" };
+    write(manifest, matching);
+    assert.deepStrictEqual(codexErrors(), []);
+    write(marketplace, { ...market, name: "renamed-market" });
+    assert.deepStrictEqual(codexErrors(), [
+      `::error file=${marketplace}::Codex marketplace name must be "open-code-review".`,
+    ]);
+    write(marketplace, market);
+    for (const name of ["ocr", entry.name]) {
+      write(shadow, { name });
+      assert.ok(codexErrors().some((line) => line.includes("shadows")));
+    }
+    fs.unlinkSync(path.join(tmp, shadow));
+    fs.writeFileSync(path.join(tmp, manifest), "{");
+    const invalidJsonErrors = codexErrors();
+    assert.strictEqual(invalidJsonErrors.length, 1);
+    assert.ok(invalidJsonErrors[0].includes("not valid JSON"));
+    write(manifest, { ...matching, name: "ocr" });
+    assert.ok(codexErrors().some((line) => line.includes("must match marketplace entry")));
+    write(manifest, matching);
+    entry.source.path = "./plugins/alternate";
+    write(marketplace, market);
+    write("plugins/alternate/.codex-plugin/plugin.json", matching);
+    assert.ok(codexErrors().some((line) => line.includes("plugins/alternate/.codex-plugin/plugin.json")));
+  });
+}
+
 function testAnnotationDataIsEscaped() {
   // GitHub truncates an annotation at an unescaped newline, losing exactly the
   // part worth reading. Manifest values and frontmatter scalars are
@@ -1118,6 +1244,7 @@ function main_() {
   testAgentPluginManifestRejectsLayoutDrift();
   testRealAgentPluginManifestPinsTheFixedLayout();
   testRealAgentPluginManifestDeclaresNameAndSchema();
+  testAntigravityManifestContract();
   testPluginEntriesToleratesMalformedShapes();
   testMarketplaceReadersDoNotThrowOnMalformedInput();
   testListEntriesResolvesSymlinks();
@@ -1130,6 +1257,8 @@ function main_() {
   testLinksRunnerPassesAndReportsCounts();
   testLinksRunnerTripsTheFloorOnAnEmptyTree();
   testManifestsRunnerReportsMissingManifests();
+  testCodexMarketplaceRequiresAnUnshadowedMatchingManifest();
+  testManifestsCommandRejectsInvalidAntigravityJson();
   testAnnotationDataIsEscaped();
   testUnknownModeIsAnError();
   testMainDispatchesEachMode();

@@ -4,7 +4,11 @@ sidebar:
   order: 5
 ---
 
-설정 파일은 `~/.opencodereview/config.json`에 있습니다. 편집하는 방법은 세 가지입니다:
+기본 설정 파일은 `~/.opencodereview/config.json`에 있습니다. CLI에서 영구 볼륨을 사용하려면 `OCR_HOME`에 마운트 지점의 절대 경로(예: `/data/ocr`)를 지정하세요. `ocr config`, `ocr review`, `ocr viewer`가 같은 저장 디렉터리를 사용하면 뷰어에서 저장된 세션을 읽을 수 있습니다. 저장 위치 변경은 CLI에서 지원합니다.
+
+`ocr review`, `ocr scan`, `ocr viewer` 등의 기본 CLI 명령은 `OCR_HOME`으로 마운트된 저장소를 사용할 수 있습니다. GitHub PR 도우미를 사용하려면 `OCR_HOME`을 설정하지 않거나 비워 두세요. 사용자 지정 저장소가 필요하면 `ocr review`를 직접 실행하세요.
+
+설정 파일을 편집하는 방법은 세 가지입니다.
 
 - **대화형 TUI** — `ocr config provider` / `ocr config model`. 메뉴가 안내합니다.
 - **커맨드라인** — `ocr config set <key> <value>`. 스크립트와 CI에 적합합니다.
@@ -30,7 +34,7 @@ ocr config model
 
 ```bash
 ocr config set provider                    anthropic
-ocr config set model                       claude-opus-4-6
+ocr config set model                       claude-opus-5-5
 ocr config set providers.anthropic.api_key sk-ant-xxxxxxxxxx
 ```
 
@@ -38,33 +42,42 @@ ocr config set providers.anthropic.api_key sk-ant-xxxxxxxxxx
 
 다음 프로바이더는 Base URL과 프로토콜이 미리 설정된 채 OCR에 내장되어 있습니다. 대부분은 API 키가 필요하며, `providers.<name>.api_key`가 비어 있으면 OCR은 해당 환경 변수로 대체합니다. `chatgpt`는 대신 `ocr auth login`이 만든 ChatGPT 자격 증명을 사용합니다.
 
-| 이름 | 프로토콜 | Base URL | API 키 환경 변수 |
-|---|---|---|---|
-| `anthropic` | anthropic | `https://api.anthropic.com` | `ANTHROPIC_API_KEY` |
-| `bedrock` | anthropic-bedrock | `aws_region`에서 결정 | — (AWS 자격 증명 체인) |
-| `chatgpt` | openai-responses | `https://api.openai.com/v1` | 해당 없음 (Sign in with ChatGPT) |
-| `openai` | openai | `https://api.openai.com/v1` | `OPENAI_API_KEY` |
-| `openai-responses` | openai-responses | `https://api.openai.com/v1` | `OPENAI_RESPONSES_API_KEY` |
-| `openrouter` | openai | `https://openrouter.ai/api/v1` | `OPENROUTER_API_KEY` |
-| `gemini` | openai | `https://generativelanguage.googleapis.com/v1beta/openai` | `GEMINI_API_KEY` |
-| `dashscope` | openai | `https://dashscope.aliyuncs.com/compatible-mode/v1` | `DASHSCOPE_API_KEY` |
-| `dashscope-tokenplan` | openai | `https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1` | `DASHSCOPE_TOKENPLAN_KEY` |
-| `volcengine` | openai | `https://ark.cn-beijing.volces.com/api/v3` | `ARK_API_KEY` |
-| `deepseek` | openai | `https://api.deepseek.com` | `DEEPSEEK_API_KEY` |
-| `tencent-tokenhub` | openai | `https://tokenhub.tencentmaas.com/v1` | `TENCENT_TOKENHUB_API_KEY` |
-| `hy-tokenplan` | openai | `https://api.lkeap.cloud.tencent.com/plan/v3` | `TENCENT_HUNYUAN_TOKENPLAN_KEY` |
-| `iflytek` | openai | `https://spark-api-open.xf-yun.com/v1` | `SPARK_API_KEY` |
-| `kimi` | openai | `https://api.moonshot.cn/v1` | `MOONSHOT_API_KEY` |
-| `kimi-global` | openai | `https://api.moonshot.ai/v1` | `MOONSHOT_GLOBAL_API_KEY` |
-| `z-ai` | openai | `https://open.bigmodel.cn/api/paas/v4` | `Z_AI_API_KEY` |
-| `mimo` | openai | `https://api.xiaomimimo.com/v1` | `MIMO_API_KEY` |
-| `minimax` | openai | `https://api.minimax.io/v1` | `MINIMAX_GLOBAL_API_KEY` |
-| `minimax-cn` | openai | `https://api.minimaxi.com/v1` | `MINIMAX_API_KEY` |
-| `baidu-qianfan` | openai | `https://qianfan.baidubce.com/v2` | `QIANFAN_API_KEY` |
-| `siliconflow`  | openai | `https://api.siliconflow.com/v1` | `SILICONFLOW_GLOBAL_API_KEY` |
-| `siliconflow-cn`  | openai | `https://api.siliconflow.cn/v1` | `SILICONFLOW_API_KEY` |
-| `novita` | openai | `https://api.novita.ai/openai` | `NOVITA_API_KEY` |
-| `xai` | openai | `https://api.x.ai/v1` | `XAI_API_KEY` |
+| 이름                  | 프로토콜          | Base URL                                                             | API 키 환경 변수                 |
+| --------------------- | ----------------- | -------------------------------------------------------------------- | -------------------------------- |
+| `anthropic`           | anthropic         | `https://api.anthropic.com`                                          | `ANTHROPIC_API_KEY`              |
+| `bedrock`             | anthropic-bedrock | `aws_region`에서 결정                                                | — (AWS 자격 증명 체인)           |
+| `chatgpt`             | openai-responses  | `https://api.openai.com/v1`                                          | 해당 없음 (Sign in with ChatGPT) |
+| `openai`              | openai            | `https://api.openai.com/v1`                                          | `OPENAI_API_KEY`                 |
+| `openai-responses`    | openai-responses  | `https://api.openai.com/v1`                                          | `OPENAI_RESPONSES_API_KEY`       |
+| `openrouter`          | openai            | `https://openrouter.ai/api/v1`                                       | `OPENROUTER_API_KEY`             |
+| `gemini`              | openai            | `https://generativelanguage.googleapis.com/v1beta/openai`            | `GEMINI_API_KEY`                 |
+| `dashscope`           | openai            | `https://dashscope.aliyuncs.com/compatible-mode/v1`                  | `DASHSCOPE_API_KEY`              |
+| `dashscope-tokenplan` | openai            | `https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1` | `DASHSCOPE_TOKENPLAN_KEY`        |
+| `qwen-cloud`          | openai            | `https://token-plan.maas.qwencloudapi.com/compatible-mode/v1`        | `QWEN_CLOUD_API_KEY`             |
+| `volcengine`          | openai            | `https://ark.cn-beijing.volces.com/api/v3`                           | `ARK_API_KEY`                    |
+| `deepseek`            | openai            | `https://api.deepseek.com`                                           | `DEEPSEEK_API_KEY`               |
+| `tencent-tokenhub`    | openai            | `https://tokenhub.tencentmaas.com/v1`                                | `TENCENT_TOKENHUB_API_KEY`       |
+| `hy-tokenplan`        | openai            | `https://tokenhub.tencentmaas.com/plan/v3`                           | `TENCENT_HUNYUAN_TOKENPLAN_KEY`  |
+| `iflytek`             | openai            | `https://spark-api-open.xf-yun.com/v1`                               | `SPARK_API_KEY`                  |
+| `kimi`                | openai            | `https://api.moonshot.cn/v1`                                         | `MOONSHOT_API_KEY`               |
+| `kimi-global`         | openai            | `https://api.moonshot.ai/v1`                                         | `MOONSHOT_GLOBAL_API_KEY`        |
+| `z-ai`                | openai            | `https://open.bigmodel.cn/api/paas/v4`                               | `Z_AI_API_KEY`                   |
+| `mimo`                | openai            | `https://api.xiaomimimo.com/v1`                                      | `MIMO_API_KEY`                   |
+| `minimax`             | openai            | `https://api.minimax.io/v1`                                          | `MINIMAX_GLOBAL_API_KEY`         |
+| `minimax-cn`          | openai            | `https://api.minimaxi.com/v1`                                        | `MINIMAX_API_KEY`                |
+| `baidu-qianfan`       | openai            | `https://qianfan.baidubce.com/v2`                                    | `QIANFAN_API_KEY`                |
+| `siliconflow`         | openai            | `https://api.siliconflow.com/v1`                                     | `SILICONFLOW_GLOBAL_API_KEY`     |
+| `siliconflow-cn`      | openai            | `https://api.siliconflow.cn/v1`                                      | `SILICONFLOW_API_KEY`            |
+| `novita`              | openai            | `https://api.novita.ai/openai`                                       | `NOVITA_API_KEY`                 |
+| `xai`                 | openai            | `https://api.x.ai/v1`                                                | `XAI_API_KEY`                    |
+
+베이징 리전에서 Alibaba Cloud Model Studio의 Token Plan을 구독했다면 `dashscope-tokenplan`을,
+싱가포르 리전에서 QwenCloud의 Token Plan을 구독했다면 `qwen-cloud`를 선택하세요.
+두 프리셋 모두 `qwen4-max`를 먼저 추천합니다. `--model`로 직접 지정하면 두 플랜 모두에서
+`qwen3.6-flash`를 계속 사용할 수 있으며, `qwen-cloud`에서는 `qwen3.7-max`도 사용할 수 있습니다.
+
+모델 선택 목록에는 내장 제공자별로 현재 권장 모델 몇 개가 표시됩니다. 도구를 호출하는
+GPT-6 리뷰에는 `openai-responses`를 사용하세요. [OpenAI API 배포 체크리스트](https://developers.openai.com/api/docs/guides/deployment-checklist)
 
 내장 프로바이더의 모델 목록은 `ocr config model`에서 선택할 때 제안하는 목록이며
 `--model`을 제한하지 않습니다. 지정한 모델이 내장 목록과
@@ -72,17 +85,17 @@ ocr config set providers.anthropic.api_key sk-ant-xxxxxxxxxx
 모델의 유효성은 요청을 보낼 때 프로바이더가 확인합니다. 사용자 정의 프로바이더에는
 기존 `--model` 검증 규칙이 적용됩니다.
 
-`minimax`와 `minimax-cn`의 새 모델 선택에서는 `MiniMax-M3.1-Flash`,
-`MiniMax-M3` 순으로 추천합니다. OCR은 저장된 모델과 명시적으로 지정한 이전 모델 또는
+`minimax`와 `minimax-cn`의 새 모델 선택에서는 `MiniMax-M4`, `MiniMax-M3`,
+`MiniMax-M3.1-Flash` 순으로 추천합니다. OCR은 저장된 모델과 명시적으로 지정한 이전 모델 또는
 사용자 정의 모델 ID를 계속 허용합니다. 게이트웨이는 자체 모델 ID를 사용하므로,
 MiniMax 직접 연결용 ID가 게이트웨이에서도 제공된다는 의미는 아닙니다.
 
 기본 요청은 `thinking`과 `reasoning_effort`를 생략하여
 [MiniMax API 기본값](https://platform.minimax.io/docs/api-reference/text-openai-api)을 사용합니다.
-Flash는 adaptive thinking이 필수이며 effort 기본값은 `max`입니다. `extra_body`에서
+M4와 Flash는 adaptive thinking이 필수이며 effort 기본값은 `max`입니다. `extra_body`에서
 `thinking: {"type":"adaptive"}`와 `low`, `medium`, `high`, `xhigh`, `max` 중 하나의
 `reasoning_effort`를 명시할 수 있습니다. M3는 `thinking: {"type":"disabled"}`도
-지원합니다. 저장된 `extra_body`는 유지되므로 Flash로 전환하기 전에 thinking을
+지원합니다. 저장된 `extra_body`는 유지되므로 M4 또는 Flash로 전환하기 전에 thinking을
 비활성화하는 설정을 제거하세요.
 
 ## ChatGPT 로그인 미리보기
@@ -109,7 +122,7 @@ ocr llm test
 
 ```bash
 ocr config set provider                   litellm
-ocr config set model                      openai/gpt-5.4
+ocr config set model                      openai/gpt-5.5
 ocr config set providers.litellm.api_key  "$LITELLM_API_KEY"
 ocr config set providers.litellm.url      https://gateway.internal:8000/v1
 ```
@@ -122,17 +135,17 @@ ocr config set providers.litellm.url      https://gateway.internal:8000/v1
 
 ```bash
 ocr config set provider                      bedrock
-ocr config set model                         us.anthropic.claude-sonnet-4-6
+ocr config set model                         us.anthropic.claude-sonnet-5-5
 ocr config set providers.bedrock.aws_region  us-west-2
 ocr config set providers.bedrock.aws_profile example-profile
 ```
 
 OpenAI 호환 게이트웨이에 연결하려고 `providers.bedrock.protocol`을 `openai`로 설정했다면, `providers.bedrock.url`에 게이트웨이 URL을 설정하고 `providers.bedrock.api_key` 또는 `providers.bedrock.api_key_cmd`로 게이트웨이의 API 키를 제공하세요. `ocr config provider`에서 모델을 변경해도 저장된 API 키는 유지됩니다.
 
-| 필드 | 의미 |
-|---|---|
-| `providers.bedrock.aws_region` | 요청을 처리할 `bedrock-runtime` 호스트의 리전. 비어 있으면 `AWS_REGION`이나 활성 프로필로 대체합니다. |
-| `providers.bedrock.aws_profile` | 자격 증명을 가져올 명명 프로필. 비어 있으면 `AWS_PROFILE`이나 환경의 자격 증명 체인으로 대체합니다. |
+| 필드                            | 의미                                                                                                  |
+| ------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `providers.bedrock.aws_region`  | 요청을 처리할 `bedrock-runtime` 호스트의 리전. 비어 있으면 `AWS_REGION`이나 활성 프로필로 대체합니다. |
+| `providers.bedrock.aws_profile` | 자격 증명을 가져올 명명 프로필. 비어 있으면 `AWS_PROFILE`이나 환경의 자격 증명 체인으로 대체합니다.   |
 
 두 필드 모두 선택 사항이며, 비워 두면 다른 AWS 도구와 마찬가지로 표준 체인이 결정합니다. 값을 고정해 두면 `AWS_PROFILE`을 먼저 내보내지 않아도 실행을 재현할 수 있는데, 기본 프로필이 다른 CI 러너에서 특히 유용합니다.
 
@@ -144,7 +157,7 @@ OpenAI 호환 게이트웨이에 연결하려고 `providers.bedrock.protocol`을
 Source: provider:bedrock
 Region: us-east-1
 Profile: example-profile
-Model:  claude-sonnet-5
+Model:  us.anthropic.claude-sonnet-5-5
 ✓ Connection test successful
 ```
 
@@ -182,7 +195,7 @@ ocr config set custom_providers.openai-chat-gateway.api_key  "$OPENAI_API_KEY"
 ocr config set provider                                               openai-responses-gateway
 ocr config set custom_providers.openai-responses-gateway.url          https://api.openai.com/v1
 ocr config set custom_providers.openai-responses-gateway.protocol     openai-responses
-ocr config set custom_providers.openai-responses-gateway.model        gpt-5
+ocr config set custom_providers.openai-responses-gateway.model        gpt-6.2-sol
 ocr config set custom_providers.openai-responses-gateway.api_key      "$OPENAI_API_KEY"
 ```
 
@@ -193,7 +206,7 @@ ocr config set provider                                bedrock-eu
 ocr config set custom_providers.bedrock-eu.protocol    anthropic-bedrock
 ocr config set custom_providers.bedrock-eu.aws_region  eu-west-1
 ocr config set custom_providers.bedrock-eu.aws_profile eu-profile
-ocr config set custom_providers.bedrock-eu.model       eu.anthropic.claude-sonnet-4-6
+ocr config set custom_providers.bedrock-eu.model       eu.anthropic.claude-sonnet-5-5
 ```
 
 `url`은 API Base URL이든 전체 `/responses` 엔드포인트든 상관없습니다. OCR이 어느 쪽이든 정규화합니다.
@@ -233,7 +246,11 @@ LLM 요청마다 HTTP 타임아웃이 있으며 기본값은 **300초**입니다
 ```json
 {
   "custom_providers": {
-    "ollama": { "url": "http://127.0.0.1:11434/v1", "protocol": "openai", "timeout_sec": 900 }
+    "ollama": {
+      "url": "http://127.0.0.1:11434/v1",
+      "protocol": "openai",
+      "timeout_sec": 900
+    }
   }
 }
 ```
@@ -372,12 +389,23 @@ ocr config set custom_providers.my-gateway.extra_headers "x-session-affinity={oc
 
 ## 리뷰 언어 설정 {#configuring-the-review-language}
 
-`language`는 리뷰 코멘트를 어떤 언어로 쓸지 정합니다. 비어 있으면 기본값은 영어입니다:
+설정 파일을 바꾸지 않고 이번 리뷰만 일본어로 받으려면 파일의 `language` 값을 지정하지 않거나 비워 둔 상태에서 다음 명령을 실행하세요.
 
 ```bash
-ocr config set language 中文
-ocr config set language English
+OCR_LANGUAGE=Japanese ocr review
 ```
+
+이후 리뷰에서도 한국어를 사용하려면 대신 언어를 설정 파일에 저장하세요.
+
+```bash
+ocr config set language Korean
+```
+
+저장된 `language` 값이 비어 있지 않으면 `OCR_LANGUAGE`보다 우선합니다. 둘 다 지정하지 않으면 리뷰 댓글은 영어로 작성됩니다.
+
+- GitHub Actions: Action 입력에 `language: Japanese`를 지정하세요.
+- GitLab CI, Bitbucket Pipelines, CodeUp CI, GitFlic CI: CI 변수 `OCR_LANGUAGE=Japanese`를 설정하세요. GitLab 예제는 이전 CLI 버전과의 호환성을 위해 이 값을 설정 파일에도 저장합니다.
+- Gerrit: 예제에서 사용하는 OCR `1.14.0`은 `OCR_LANGUAGE`를 읽지 않습니다. 리뷰 전에 `ocr config set language Japanese`를 실행하세요.
 
 ## 관련 문서 {#see-also}
 

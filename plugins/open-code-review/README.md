@@ -1,8 +1,9 @@
 # Coding agent plugins
 
 Open Code Review ships platform-specific integrations for Claude Code, Codex,
-Cursor, Kimi Code, and QCA Forward. Choose your platform below instead of
-adapting installation instructions written for a different agent.
+Cursor, Google Antigravity, Kimi Code, OpenCode, and QCA Forward. Choose your
+platform below instead of adapting installation instructions written for a
+different agent.
 
 All integrations require Git 2.41 or later. Install the `ocr` CLI first:
 
@@ -53,6 +54,12 @@ manual installation.
 
 ## Codex
 
+The marketplace installs the self-contained `codex/` directory, not the parent
+directory whose `plugin.json` belongs to Copilot CLI. Both packages bundle a
+copy of the repository's `skills/` tree so each can be installed on its own.
+Update skills at the repository root and copy them into both packages; CI checks
+that the bundled files match, including the PR review helper.
+
 Add this repository as a Codex marketplace, then start Codex:
 
 ```bash
@@ -98,6 +105,34 @@ portable OCR review skills from the bundled `skills/` directory.
 See the [Cursor plugin documentation](https://cursor.com/docs/plugins) for
 plugin loading and management details.
 
+## Google Antigravity
+
+[简体中文安装说明](../../pages/src/content/docs/zh/integrations/agent-skill.md#google-antigravity)
+
+Install the plugin from the repository with the Antigravity CLI:
+
+```bash
+agy plugin install https://github.com/alibaba/open-code-review
+```
+
+To install from a local checkout, run the script below from the OCR repository
+root using Bash (Git Bash on Windows). It extracts the manifest, skills, logo
+and license from `HEAD` into a temporary directory and installs the plugin from there.
+
+```bash
+bash .antigravity-plugin/install-local.sh
+```
+
+Run `agy plugin list --json` to check that both skills are installed. Start `agy`
+in the project you want to review. If the commands are missing in an existing
+CLI session, run `/skills reload`.
+
+- `/open-code-review` runs the review with the model configured in OCR.
+- `/open-code-review-delegate` uses the Antigravity session's model to review
+  changes and report findings. In
+  [delegation mode](https://open-codereview.ai/docs/delegate), the local `ocr`
+  CLI selects files and supplies the review rules.
+
 ## Kimi Code
 
 This repository is itself a Kimi Code plugin. The manifest lives at the
@@ -122,6 +157,18 @@ installation with `/plugins list`, `/plugins info open-code-review`,
 See the
 [Kimi Code plugin documentation](https://www.kimi.com/code/docs/en/kimi-code-cli/customization/plugins.html)
 for details.
+
+## OpenCode
+
+OpenCode supports both direct review and delegated review using the host model's
+subscription quota via the dual-form plugin (OpenCode 1.x and 2.x).
+
+It provides native tools (`ocr_review`, `ocr_health`, `ocr_delegate_preview`,
+`ocr_delegate_rule`) and slash commands (`/ocr-review`, `/ocr-health`,
+`/ocr-delegate-review`, `/ocr-delegate`).
+
+See the [OpenCode integration guide](opencode/README.md) for installation,
+configuration, and usage details.
 
 ## QCA Forward
 
