@@ -36,26 +36,129 @@ function toComment(raw: any): ReviewComment {
   };
 }
 
-export function parseCliResult(stdout: string): CliResult {
-  const start = stdout.indexOf('{');
-  if (start < 0) throw new Error('no JSON in CLI output');
-  const json = JSON.parse(stdout.slice(start));
-  if (json.status === 'partial') {
-    if (json.message != null && typeof json.message !== 'string') throw new Error('Invalid partial review message');
-    if (json.comments !== null && !Array.isArray(json.comments)) throw new Error('Missing or invalid partial review comments');
-    for (const comment of json.comments ?? []) {
-      if (!comment || typeof comment.path !== 'string' || !comment.path.trim() ||
-          typeof comment.content !== 'string' || !comment.content.trim() ||
-          ![comment.start_line, comment.end_line].every(line => line === undefined || Number.isInteger(line)) ||
-          ![comment.suggestion_code, comment.existing_code, comment.thinking].every(s => s == null || typeof s === 'string')) {
-        throw new Error('Invalid partial review comment');
+type CliStatus = CliResult['status'];
+
+export const SUPPORTED_REVIEW_STATUSES: ReadonlySet<string> = new Set<CliStatus>([
+  'success', 'complete', 'completed_with_warnings', 'completed_with_errors', 'partial', 'failed', 'skipped',
+]);
+
+const RESULT_FIELD = /"(?:status|comments)"\s*:/;
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function hasOwn(obj: Record<string, unknown>, key: string): boolean {
+  return Object.prototype.hasOwnProperty.call(obj, key);
+}
+
+function* jsonCandidates(stdout: string): Generator<string> {
+  let start = -1;
+  let depth = 0;
+  let quoted = false;
+  let escaped = false;
+  for (let i = 0; i < stdout.length; i++) {
+    const ch = stdout[i];
+    if (start < 0) {
+      if (ch !== '{' && ch !== '[') continue;
+      start = i;
+      depth = 1;
+      continue;
+    }
+    if (quoted) {
+      if (escaped) {
+        escaped = false;
+      } else if (ch === '\\') {
+        escaped = true;
+      } else if (ch === '"') {
+        quoted = false;
+      }
+    } else {
+      if (ch === '"') {
+        quoted = true;
+      } else if (ch === '{' || ch === '[') {
+        depth++;
+      } else if (ch === '}' || ch === ']') {
+        depth--;
+      }
+      if (depth === 0) {
+        yield stdout.slice(start, i + 1);
+        start = -1;
       }
     }
   }
-  const s = json.summary;
+  // An incomplete result must not be hidden by an earlier successful-looking value.
+  if (start >= 0) yield stdout.slice(start);
+}
+
+function isValidComment(comment: unknown): comment is Record<string, unknown> {
+  if (!isRecord(comment)) return false;
+  return typeof comment.path === 'string' && comment.path.trim().length > 0 &&
+    typeof comment.content === 'string' && comment.content.trim().length > 0 &&
+    [comment.start_line, comment.end_line].every((line) => line === undefined || Number.isInteger(line)) &&
+    [comment.suggestion_code, comment.existing_code, comment.thinking].every((s) => s == null || typeof s === 'string');
+}
+
+function isValidWarning(warning: unknown): boolean {
+  if (!isRecord(warning)) return false;
+  return [warning.type, warning.file, warning.message].every((s) => s === undefined || typeof s === 'string');
+}
+
+function isValidSummary(summary: unknown): summary is Record<string, unknown> {
+  if (!isRecord(summary)) return false;
+  return [
+    summary.files_reviewed,
+    summary.comments,
+    summary.total_tokens,
+    summary.input_tokens,
+    summary.output_tokens,
+  ].every((n) => n === undefined || Number.isInteger(n)) &&
+    (summary.elapsed === undefined || typeof summary.elapsed === 'string');
+}
+
+function findCliResult(stdout: string): Record<string, unknown> {
+  let result: Record<string, unknown> | null = null;
+  for (const candidate of jsonCandidates(stdout)) {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(candidate);
+    } catch {
+      if (RESULT_FIELD.test(candidate)) throw new Error('Invalid review JSON in CLI output');
+      continue;
+    }
+    if (!isRecord(parsed)) continue;
+    if (!hasOwn(parsed, 'status') && !hasOwn(parsed, 'comments')) continue;
+    if (typeof parsed.status !== 'string' || !SUPPORTED_REVIEW_STATUSES.has(parsed.status)) {
+      throw new Error('Missing or unsupported review status in CLI output');
+    }
+    if (!hasOwn(parsed, 'comments') || (parsed.comments !== null && !Array.isArray(parsed.comments))) {
+      throw new Error('Missing or invalid review comments in CLI output');
+    }
+    if (parsed.message != null && typeof parsed.message !== 'string') {
+      throw new Error('Invalid review message in CLI output');
+    }
+    if (parsed.comments !== null && !parsed.comments.every(isValidComment)) {
+      throw new Error('Invalid review comment in CLI output');
+    }
+    if (parsed.warnings != null && (!Array.isArray(parsed.warnings) || !parsed.warnings.every(isValidWarning))) {
+      throw new Error('Invalid review warnings in CLI output');
+    }
+    if (parsed.summary != null && !isValidSummary(parsed.summary)) {
+      throw new Error('Invalid review summary in CLI output');
+    }
+    if (result !== null) throw new Error('Multiple review results in CLI output');
+    result = parsed;
+  }
+  if (!result) throw new Error('No valid review result in CLI output');
+  return result;
+}
+
+export function parseCliResult(stdout: string): CliResult {
+  const json = findCliResult(stdout);
+  const s = json.summary as Record<string, any> | null | undefined;
   return {
-    status: json.status,
-    message: json.message,
+    status: json.status as CliStatus,
+    message: typeof json.message === 'string' ? json.message : undefined,
     comments: Array.isArray(json.comments) ? json.comments.map(toComment) : [],
     warnings: Array.isArray(json.warnings) ? json.warnings : [],
     summary: s ? {

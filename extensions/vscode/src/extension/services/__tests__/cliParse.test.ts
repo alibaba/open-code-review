@@ -70,6 +70,78 @@ describe('parseCliResult', () => {
     const r = parseCliResult(raw);
     expect(r.status).toBe('success');
   });
+
+  it('finds the real JSON when preceding logs contain braces', () => {
+    const raw = 'config: {legacy: true}\n{"status":"success","comments":[]}\n';
+    expect(parseCliResult(raw).status).toBe('success');
+  });
+
+  it('ignores log noise before and after the JSON result', () => {
+    const raw = 'reviewing 3 files...\n{"status":"skipped","comments":[]}\ndone\n';
+    expect(parseCliResult(raw).status).toBe('skipped');
+  });
+
+  it('keeps actual findings when trailing JSON follows the review result', () => {
+    const raw = '{"status":"success","comments":[{"path":"a.ts","content":"A finding"}]}\n{"event":"finished"}';
+    expect(parseCliResult(raw).comments[0].content).toBe('A finding');
+  });
+
+  it('does not split results on braces and escapes inside JSON strings', () => {
+    const raw = [
+      '{"event":"starting"}',
+      '{"status":"complete","comments":[{"path":"a.ts","content":"Use {x} and \\"quoted\\" text"}]}',
+      '{"event":"finished"}',
+    ].join('\n');
+    expect(parseCliResult(raw).comments[0].content).toBe('Use {x} and "quoted" text');
+  });
+
+  it('treats null comments from Go as an empty list', () => {
+    expect(parseCliResult('{"status":"complete","comments":null}').comments).toEqual([]);
+  });
+
+  it('ignores unknown top-level CLI fields', () => {
+    expect(parseCliResult('{"status":"success","future_field":1,"comments":[]}').status).toBe('success');
+  });
+
+  it.each([
+    '{}',
+    '{"event":"finished"}',
+    '{"status":"success"}',
+  ])('rejects unrelated or incomplete JSON object: %s', (output) => {
+    expect(() => parseCliResult(output)).toThrow();
+  });
+
+  it('rejects a malformed review instead of falling back to a trailing log object', () => {
+    expect(() => parseCliResult('{"status":"success","comments":"broken"}\n{}')).toThrow();
+  });
+
+  it('rejects multiple review results as ambiguous', () => {
+    const result = '{"status":"success","comments":[]}';
+    expect(() => parseCliResult(`${result}\n${result}`)).toThrow();
+  });
+
+  it('rejects a trailing incomplete review JSON after a valid result', () => {
+    const raw = '{"status":"success","comments":[]}\n{"status":"partial","summary":{"files_reviewed":1}';
+    expect(() => parseCliResult(raw)).toThrow();
+  });
+
+  it.each([
+    'nothing here',
+    '{"status":"","comments":[]}',
+    '{"status":"future_status","comments":[]}',
+    '{"status":42,"comments":[]}',
+    '{"status":"success","comments":[{}]}',
+    '{"status":"success","comments":[{"path":"a.ts","content":""}]}',
+    '{"status":"partial","message":123,"comments":[]}',
+    '{"status":"partial","comments":[{"path":"a.ts","content":"bug","start_line":1.5}]}',
+    '{"status":"partial","comments":[{"path":"a.ts","content":"bug","thinking":123}]}',
+    '{"status":"success","comments":[],"warnings":"bad"}',
+    '{"status":"success","comments":[],"summary":"bad"}',
+    '[{"status":"success","comments":[]}]',
+    '{"status":"success","summary":{"files_reviewed":1}',
+  ])('rejects invalid or truncated CLI output: %s', (output) => {
+    expect(() => parseCliResult(output)).toThrow();
+  });
 });
 
 describe('extractCliError', () => {
