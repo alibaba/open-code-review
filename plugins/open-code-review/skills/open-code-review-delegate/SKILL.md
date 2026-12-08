@@ -21,11 +21,6 @@ metadata:
 
 # Open Code Review — Delegation Mode
 
-This Codex plugin skill intentionally mirrors the canonical skill at
-`skills/open-code-review-delegate/SKILL.md`. Keep both files synchronized when
-updating OCR delegation instructions; a symlink is avoided because plugin
-installs may only materialize the plugin subtree.
-
 ## Workflow
 
 ### Step 1: Preview — Determine What to Review
