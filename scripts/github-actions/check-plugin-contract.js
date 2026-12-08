@@ -147,12 +147,12 @@ const PLUGIN_DECLARATIONS = [
     host: "Claude Code",
   },
   {
-    file: "plugins/open-code-review/.codex-plugin/plugin.json",
+    file: "plugins/open-code-review/codex/.codex-plugin/plugin.json",
     field: "skills",
     // Codex's plugin format follows Claude Code's: paths are plugin-root
     // relative, which is why this one reads `./skills/`.
     base: "plugin-root",
-    target: "plugins/open-code-review/skills",
+    target: "plugins/open-code-review/codex/skills",
     kind: "skills",
     host: "Codex",
   },
@@ -226,7 +226,11 @@ const ANTIGRAVITY_MANIFEST = ".antigravity-plugin/plugin.json";
 // Skill trees. Each direct subdirectory must hold a SKILL.md whose frontmatter
 // `name` equals the directory name — `npx skills add --skill <name>` and every
 // skill loader address a skill by that name.
-const SKILL_ROOTS = ["skills", "plugins/open-code-review/skills"];
+const SKILL_ROOTS = [
+  "skills",
+  "plugins/open-code-review/skills",
+  "plugins/open-code-review/codex/skills",
+];
 
 // Command prompt directories. Each `.md` needs a `description` for the host to
 // render it in the slash-command list.
@@ -1040,13 +1044,36 @@ function runManifestsCheck({ repoRoot = process.cwd() } = {}) {
         });
         continue;
       }
-      if (probeKind(repoRoot, `${dir}/${mp.requiredManifest}`) !== "file") {
+      const manifestFile = `${dir}/${mp.requiredManifest}`;
+      if (probeKind(repoRoot, manifestFile) !== "file") {
         errors.push({
           file: mp.file,
           message:
             `${mp.file} entry "${src.name}" points at \`${dir}\`, which has no ` +
             `\`${mp.requiredManifest}\`. ${mp.host} would not recognise it as a plugin.`,
         });
+        continue;
+      }
+      if (mp.host === "Codex") {
+        if (!PLUGIN_DECLARATIONS.some((spec) => spec.host === mp.host && spec.file === manifestFile)) {
+          errors.push({
+            file: mp.file,
+            message: `Codex entry "${src.name}" points to ${manifestFile}, which has no bundled skills declaration.`,
+          });
+        }
+        if (probeKind(repoRoot, `${dir}/plugin.json`) !== null) {
+          errors.push({
+            file: `${dir}/plugin.json`,
+            message: `A root plugin.json shadows ${manifestFile} during Codex installation.`,
+          });
+        }
+        const manifest = readJsonOrNull(repoRoot, manifestFile);
+        if (!src.name || manifest?.name !== src.name) {
+          errors.push({
+            file: manifestFile,
+            message: `Codex manifest name must match marketplace entry "${src.name}".`,
+          });
+        }
       }
     }
   }

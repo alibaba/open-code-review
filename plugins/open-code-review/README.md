@@ -54,6 +54,12 @@ manual installation.
 
 ## Codex
 
+The marketplace installs the self-contained `codex/` directory, not the parent
+directory whose `plugin.json` belongs to Copilot CLI. Both packages bundle a
+copy of the repository's `skills/` tree so each can be installed on its own.
+Update skills at the repository root and copy them into both packages; CI checks
+that the bundled files match, including the PR review helper.
+
 Add this repository as a Codex marketplace, then start Codex:
 
 ```bash
