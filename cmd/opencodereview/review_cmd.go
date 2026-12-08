@@ -225,19 +225,17 @@ func executeReviewContext(ctx context.Context, opts reviewOptions) (retErr error
 	if err != nil {
 		return fmt.Errorf("prepare code tools: %w", err)
 	}
-	if codeTools.access != nil {
-		withSides := toolsconfig.WithComparisonSides
-		if codeTools.reader.Mode == tool.ModeWorkspace {
-			withSides = toolsconfig.WithWorkspaceSides
-		}
-		mainToolDefs, err = withSides(mainToolDefs)
-		if err != nil {
-			return err
-		}
-		planToolDefs, err = withSides(planToolDefs)
-		if err != nil {
-			return err
-		}
+	withSides := toolsconfig.WithComparisonSides
+	if codeTools.reader.Mode == tool.ModeWorkspace {
+		withSides = toolsconfig.WithWorkspaceSides
+	}
+	mainToolDefs, err = withSides(mainToolDefs)
+	if err != nil {
+		return err
+	}
+	planToolDefs, err = withSides(planToolDefs)
+	if err != nil {
+		return err
 	}
 	tools := buildToolRegistryWithCodeAccess(rt.Collector, codeTools.reader, codeTools.access)
 
@@ -507,24 +505,6 @@ func validateResumeIdentity(ctx context.Context, cc *commonContext, opts reviewO
 	return sealed, nil
 }
 
-// fileReadRef picks the ref file_read resolves paths against.
-//
-// A sealed input replaces the ref the user typed with the commit that ref
-// resolved to at admission. The diff under review is pinned to that same commit,
-// so leaving the reader on a moving ref would let the model read one version of a
-// file while reviewing the diff of another. Workspace mode has no ref at all, and
-// keeps none: its content is the working tree, which is what the diff describes.
-func fileReadRef(mode tool.ReviewMode, opts reviewOptions, sealed *diff.InputResolution) string {
-	ref, ok := mode.RefValue(opts.to, opts.commit)
-	if !ok {
-		return ""
-	}
-	if sealed != nil && sealed.ResolvedHead != "" {
-		return sealed.ResolvedHead
-	}
-	return ref
-}
-
 func reviewModeFromOptions(opts reviewOptions) string {
 	if opts.commit != "" {
 		return session.ReviewModeCommit
@@ -708,17 +688,7 @@ func buildToolRegistry(collector *tool.CommentCollector, fr *tool.FileReader) *t
 }
 
 func buildToolRegistryWithCodeAccess(collector *tool.CommentCollector, fr *tool.FileReader, access *tool.CodeAccess) *tool.Registry {
-	reg := tool.NewRegistry()
-	reader := tool.NewFileRead(fr)
-	reader.Access = access
-	finder := tool.NewFileFind(fr)
-	finder.Access = access
-	search := tool.NewCodeSearch(fr)
-	search.Access = access
-	reg.Register(reader)
-	reg.Register(finder)
-	reg.Register(tool.NewFileReadDiff(tool.DiffMap{}))
-	reg.Register(search)
+	reg := tool.NewReadOnlyRegistry(fr, access, tool.DiffMap{})
 	reg.Register(&tool.CodeCommentProvider{Collector: collector})
 	return reg
 }

@@ -630,7 +630,7 @@ func TestFreezeErrorIdentifiesTheRequest(t *testing.T) {
 	c := NewRetryCollector()
 	m := testMeta()
 	m.FilePath = "internal/pay/charge.go"
-	m.TaskType = "review_filter"
+	m.TaskType = "plan_task"
 	m.RequestNo = 7
 	recordUntimed(c, m, okAttempt()) // recorded but never finalized
 
@@ -638,7 +638,7 @@ func TestFreezeErrorIdentifiesTheRequest(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected a construction error")
 	}
-	for _, want := range []string{"not finalized", "file=internal/pay/charge.go", "task=review_filter", "request_no=7"} {
+	for _, want := range []string{"not finalized", "file=internal/pay/charge.go", "task=plan_task", "request_no=7"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Fatalf("error %q does not mention %q", err, want)
 		}

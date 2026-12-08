@@ -54,20 +54,18 @@ func TestCLIReferenceDocumentsSessionExport(t *testing.T) {
 	}
 }
 
-func TestCLIReferenceUsesSubtaskUnit(t *testing.T) {
+func TestCLIReferenceFlagScopes(t *testing.T) {
 	type localePin struct {
-		locale string
-		term   string
+		locale, subtask, verification string
 	}
 	pins := []localePin{
-		{locale: "en", term: "subtask"},
-		{locale: "zh", term: "子任务"},      // allow-non-english: locale subtask term from issue 1273
-		{locale: "ja", term: "サブタスク"},    // allow-non-english: locale subtask term from issue 1273
-		{locale: "ko", term: "서브태스크"},    // allow-non-english: locale subtask term from issue 1273
-		{locale: "ru", term: "подзадач"}, // allow-non-english: locale subtask stem from issue 1273
+		{"en", "subtask", "global verification"},
+		{"zh", "子任务", "全局核验"},                // allow-non-english: localized flag scopes
+		{"ja", "サブタスク", "全体の検証"},             // allow-non-english: localized flag scopes
+		{"ko", "서브태스크", "전체 코멘트 검증"},         // allow-non-english: localized flag scopes
+		{"ru", "подзадач", "общую проверку"}, // allow-non-english: localized flag scopes
 	}
 	flags := []string{
-		"`--no-filter`",
 		"`--concurrency <n>`",
 		"`--timeout <minutes>`",
 		"`--max-tools <n>`",
@@ -89,14 +87,17 @@ func TestCLIReferenceUsesSubtaskUnit(t *testing.T) {
 				t.Fatalf("read %s: %v", path, err)
 			}
 			body := string(raw)
+			if row, ok := findFlagRow(body, "`--no-filter`"); !ok || !strings.Contains(row, pin.verification) {
+				t.Errorf("%s: --no-filter must describe global verification: %s", path, row)
+			}
 			for _, flag := range flags {
 				row, ok := findFlagRow(body, flag)
 				if !ok {
 					t.Errorf("%s: missing flag row %q", path, flag)
 					continue
 				}
-				if !strings.Contains(row, pin.term) {
-					t.Errorf("%s: row %q does not use %q", path, row, pin.term)
+				if !strings.Contains(row, pin.subtask) {
+					t.Errorf("%s: row %q does not use %q", path, row, pin.subtask)
 				}
 				if flag == "`--concurrency <n>`" {
 					for _, leaked := range leakedConcurrencyUnits {

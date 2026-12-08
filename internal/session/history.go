@@ -27,7 +27,7 @@ const (
 	AnalysisTask          TaskType = "analysis_task"
 	MemoryCompressionTask TaskType = "memory_compression_task"
 	ReLocationTask        TaskType = "re_location_task"
-	ReviewFilterTask      TaskType = "review_filter_task"
+	VerifyTask            TaskType = "verify_task"
 	GroupingTask          TaskType = "grouping_task"
 )
 
@@ -302,6 +302,40 @@ func (sh *SessionHistory) RecordReviewItemDone(filePath, oldPath, newPath, finge
 	}
 	if p := sh.persist; p != nil {
 		p.WriteReviewItemDone(filePath, oldPath, newPath, fingerprint, comments)
+	}
+}
+
+type VerificationReport struct {
+	Status     string                 `json:"status"`
+	Reason     string                 `json:"reason,omitempty"`
+	Elapsed    string                 `json:"elapsed"`
+	Input      int                    `json:"input"`
+	Kept       int                    `json:"kept"`
+	Rejected   int                    `json:"rejected"`
+	Duplicates int                    `json:"duplicates"`
+	Tokens     int64                  `json:"tokens"`
+	Decisions  []VerificationDecision `json:"decisions,omitempty"`
+}
+
+type VerificationDecision struct {
+	ID          string              `json:"id"`
+	Fact        string              `json:"fact"`
+	Action      string              `json:"action"`
+	Reason      string              `json:"reason"`
+	DuplicateOf string              `json:"duplicate_of,omitempty"`
+	Comment     VerificationComment `json:"comment"`
+}
+
+type VerificationComment struct {
+	Path      string `json:"path"`
+	Content   string `json:"content"`
+	StartLine int    `json:"start_line,omitempty"`
+	EndLine   int    `json:"end_line,omitempty"`
+}
+
+func (sh *SessionHistory) RecordVerification(report *VerificationReport, comments []model.LlmComment) {
+	if sh.persist != nil {
+		sh.persist.writeVerification(report, comments)
 	}
 }
 

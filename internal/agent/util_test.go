@@ -7,9 +7,27 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/alibaba/open-code-review/internal/config/template"
 	"github.com/alibaba/open-code-review/internal/llm"
 	"github.com/alibaba/open-code-review/internal/session"
 )
+
+func TestMainTaskReportedFindings(t *testing.T) {
+	tpl, err := template.LoadDefault()
+	if err != nil {
+		t.Fatal(err)
+	}
+	review := &Agent{args: Args{Template: *tpl}}
+	for _, reported := range []string{"", "A previously reported finding"} {
+		messages := review.buildMainTaskMessages("", "", "", "", reported)
+		user := messages[len(messages)-1].ExtractText()
+		const heading = "### Previously Reported Findings"
+		if strings.Contains(user, "{{reported_comments}}") || strings.Contains(user, heading) != (reported != "") ||
+			(reported != "" && !strings.Contains(user, heading+"\n"+reported)) {
+			t.Fatalf("unexpected findings section for %q: %s", reported, user)
+		}
+	}
+}
 
 func TestStripEmptyPlanBlock(t *testing.T) {
 	tests := []struct {
@@ -67,59 +85,6 @@ func TestStripEmptyPlanBlock_IntegrationWithReplaceAll(t *testing.T) {
 	}
 	if strings.Contains(final, "Review Plan") {
 		t.Errorf("dangling Review Plan header retained: %q", final)
-	}
-}
-
-func TestStripMarkdownFences(t *testing.T) {
-	tests := []struct {
-		name  string
-		input string
-		want  string
-	}{
-		{
-			name:  "no fences",
-			input: `["c-0","c-2"]`,
-			want:  `["c-0","c-2"]`,
-		},
-		{
-			name:  "json fenced block",
-			input: "```json\n[\"c-0\"]\n```",
-			want:  `["c-0"]`,
-		},
-		{
-			name:  "plain fenced block",
-			input: "```\nhello\n```",
-			want:  "hello",
-		},
-		{
-			name:  "surrounding whitespace",
-			input: "  \n```json\ncontent\n```\n  ",
-			want:  "content",
-		},
-		{
-			name:  "single-line json fence",
-			input: "```json[\"c-0\"]```",
-			want:  `["c-0"]`,
-		},
-		{
-			name:  "empty string",
-			input: "",
-			want:  "",
-		},
-		{
-			name:  "only opening fence no newline",
-			input: "```json{}```",
-			want:  "{}",
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got := stripMarkdownFences(tt.input)
-			if got != tt.want {
-				t.Errorf("stripMarkdownFences() = %q, want %q", got, tt.want)
-			}
-		})
 	}
 }
 

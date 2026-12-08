@@ -1,0 +1,413 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 alibaba/open-code-review Contributors
+
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/alibaba/open-code-review/internal/agent"
+	"github.com/alibaba/open-code-review/internal/session"
+	"github.com/alibaba/open-code-review/internal/verifytask"
+)
+
+func TestReviewGlobalVerification(t *testing.T) {
+	for _, scenario := range []string{"range", "commit", "root", "workspace", "unborn", "workspace drift", "partial", "budget", "disabled", "no candidates", "resume"} {
+		t.Run(scenario, func(t *testing.T) {
+			repo := initTestGitRepo(t)
+			const file = "sample.go"
+			const target = "package sample\nconst answer = 42\n"
+			if scenario != "root" && scenario != "unborn" {
+				commitFile(t, repo, file, "package sample\nconst answer = 0\n", "base")
+			}
+			args := []string{"--repo", repo, "--format", "json", "--effort", "low", "--background", "retain source evidence"}
+			switch scenario {
+			case "workspace", "unborn", "workspace drift", "partial":
+				if err := os.WriteFile(filepath.Join(repo, file), []byte(target), 0600); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(repo, ".env"), []byte("metadata-only-fixture-content\n"), 0600); err != nil {
+					t.Fatal(err)
+				}
+				gitIn(t, repo, "add", "-f", ".env")
+			default:
+				commitFile(t, repo, file, target, "target")
+				if scenario == "range" {
+					args = append(args, "--from", "HEAD~1", "--to", "HEAD")
+				} else {
+					args = append(args, "--commit", "HEAD")
+				}
+				if err := os.WriteFile(filepath.Join(repo, file), []byte("not the committed target"), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if scenario == "disabled" {
+				args = append(args, "--no-filter")
+			}
+			if scenario == "budget" {
+				args = append(args, "--max-tokens-budget", "100000")
+			}
+			var mainCalls, verifyCalls atomic.Int32
+			startFakeLLM(t, http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+				var body struct {
+					Tools    []struct{ Name string }
+					Messages json.RawMessage
+				}
+				if err := json.NewDecoder(request.Body).Decode(&body); err != nil {
+					t.Error(err)
+					return
+				}
+				var names []string
+				for _, def := range body.Tools {
+					names = append(names, def.Name)
+				}
+				name, payload := "task_done", `{"state":"DONE"}`
+				inputTokens := 10
+				switch {
+				case slices.Contains(names, "submit_verdicts"):
+					call := verifyCalls.Add(1)
+					if scenario == "resume" {
+						call = (call-1)%2 + 1
+					}
+					const refuted = `{"id":"c0","fact":"refuted","reason":"sample.go defines answer as 42, not zero"}`
+					const verdicts = `{"verdicts":[` + refuted + `,{"id":"c1","fact":"uncertain","reason":"downstream configuration is unavailable"}]}`
+					switch call {
+					case 1:
+						if scenario == "workspace" || scenario == "unborn" || scenario == "workspace drift" {
+							text := string(body.Messages)
+							if !strings.Contains(text, ".env") || !strings.Contains(text, "excluded_reason") || strings.Contains(text, "metadata-only-fixture-content") {
+								t.Error("Verify must list the excluded workspace path and reason without its contents")
+							}
+						}
+						if !strings.Contains(string(body.Messages), "downstream limit") || !strings.Contains(string(body.Messages), "answer is still zero") || !strings.Contains(string(body.Messages), "retain source evidence") {
+							t.Error("Verify did not receive all candidates and background")
+						}
+						name, payload = "file_read", `{"file_path":"sample.go"}`
+						if scenario == "range" {
+							name, payload = "file_read_diff", `{"path_array":["sample.go"]}`
+						}
+						if scenario == "partial" {
+							name, payload = "submit_verdicts", `{"verdicts":[{"id":"c1","fact":"refuted","reason":"downstream accepts 42"}]}`
+						}
+					case 2:
+						if scenario == "budget" {
+							inputTokens = 100001
+						}
+						if scenario == "partial" {
+							http.Error(writer, `{"type":"error","error":{"type":"invalid_request_error","message":"fixture failure"}}`, http.StatusPaymentRequired)
+							return
+						}
+						if scenario == "range" {
+							if !strings.Contains(string(body.Messages), "-const answer = 0") || !strings.Contains(string(body.Messages), "+const answer = 42") {
+								t.Error("missing reviewed patch")
+							}
+						} else if !strings.Contains(string(body.Messages), "2|const answer = 42") {
+							t.Error("Verify did not read the reviewed side")
+						}
+						if scenario == "workspace drift" {
+							if err := os.WriteFile(filepath.Join(repo, file), []byte(target+"const addedDuringVerify = 1\n"), 0600); err != nil {
+								t.Error(err)
+							}
+						}
+						name, payload = "submit_verdicts", verdicts
+						if scenario == "commit" {
+							name, payload = "file_read", `{"side":"old","file_path":"sample.go"}`
+						}
+					case 3:
+						if scenario != "commit" || !strings.Contains(string(body.Messages), "2|const answer = 0") {
+							t.Error("missing pinned old-side content")
+						}
+						name, payload = "submit_verdicts", verdicts
+					default:
+						t.Errorf("unexpected verify call %d", call)
+						http.Error(writer, "unexpected verify call", http.StatusBadRequest)
+						return
+					}
+				case slices.Contains(names, "code_comment"):
+					if mainCalls.Add(1) == 1 && scenario != "no candidates" {
+						name, payload = "code_comment", `{"comments":[{"path":"sample.go","content":"answer is still zero","existing_code":"const answer = 42","severity":"high"},{"path":"sample.go","content":"answer may exceed the downstream limit","existing_code":"const answer = 42","severity":"medium"}]}`
+					}
+				default:
+					t.Errorf("unexpected tools: %v", names)
+				}
+				writer.Header().Set("Content-Type", "application/json")
+				fmt.Fprintf(writer, `{"id":"msg_v","type":"message","role":"assistant","model":"claude-test","content":[{"type":"tool_use","id":"tool_v","name":%q,"input":%s}],"stop_reason":"tool_use","usage":{"input_tokens":%d,"output_tokens":5}}`, name, payload, inputTokens)
+			}))
+			run := func(extra ...string) jsonOutput {
+				t.Helper()
+				output := filepath.Join(t.TempDir(), "report.json")
+				if err := runReview(append(append(slices.Clone(args), "-o", output), extra...)); err != nil {
+					t.Fatal(err)
+				}
+				data, err := os.ReadFile(output)
+				if err != nil {
+					t.Fatal(err)
+				}
+				var report jsonOutput
+				if err := json.Unmarshal(data, &report); err != nil {
+					t.Fatal(err)
+				}
+				return report
+			}
+			report := run()
+			if scenario == "resume" {
+				before := mainCalls.Load()
+				report = run("--resume", report.SessionID)
+				if before != mainCalls.Load() || verifyCalls.Load() != 4 {
+					t.Fatal("resume must reverify original checkpoints without rerunning Main")
+				}
+			}
+			want := 1
+			wantContent := "answer may exceed the downstream limit"
+			switch scenario {
+			case "no candidates":
+				want = 0
+			case "disabled", "workspace drift":
+				want = 2
+			case "partial":
+				wantContent = "answer is still zero"
+			}
+			if (scenario == "no candidates" || scenario == "disabled") != (verifyCalls.Load() == 0) || len(report.Comments) != want || want == 1 && report.Comments[0].Content != wantContent {
+				t.Fatalf("calls=%d findings=%+v warnings=%+v", verifyCalls.Load(), report.Comments, report.Warnings)
+			}
+			if slices.ContainsFunc(report.Warnings, func(w agent.AgentWarning) bool { return w.Type == "verification_incomplete" }) != (scenario == "workspace drift" || scenario == "partial") {
+				t.Fatalf("unexpected warnings: %+v", report.Warnings)
+			}
+			comments, err := session.LoadComments(repo, report.SessionID)
+			if err != nil || len(comments) != want || want == 1 && comments[0].Content != wantContent {
+				t.Fatalf("published session findings: %+v, %v", comments, err)
+			}
+			verification := report.Verification
+			if verification == nil || verification.Kept != want || verification.Input != verification.Kept+verification.Rejected+verification.Duplicates {
+				t.Fatalf("verification counts: %+v", verification)
+			}
+			elapsed, err := time.ParseDuration(verification.Elapsed)
+			if err != nil || elapsed < 0 || elapsed%time.Second != 0 {
+				t.Fatalf("verification elapsed: %q", verification.Elapsed)
+			}
+			switch scenario {
+			case "disabled", "no candidates":
+				if verification.Status != "skipped" || verification.Reason != strings.ReplaceAll(scenario, " ", "_") || verification.Elapsed != "0s" {
+					t.Fatalf("skipped verification: %+v", verification)
+				}
+			case "partial", "workspace drift":
+				if verification.Status != "partial" || verification.Reason == "" {
+					t.Fatalf("incomplete verification: %+v", verification)
+				}
+				if scenario == "partial" && (len(verification.Decisions) != 1 || verification.Rejected != 1 || verification.Decisions[0].ID != "c1" || verification.Decisions[0].Comment.Content != "answer may exceed the downstream limit" || !strings.Contains(verification.Reason, "402")) {
+					t.Fatalf("partial decision: %+v", verification)
+				}
+			default:
+				if verification.Status != "complete" || verification.Rejected != 1 || len(verification.Decisions) != 2 {
+					t.Fatalf("complete verification: %+v", verification)
+				}
+				rejected, kept := verification.Decisions[0], verification.Decisions[1]
+				if rejected.ID != "c0" || rejected.Fact != "refuted" || rejected.Action != "reject" || rejected.Reason != "sample.go defines answer as 42, not zero" || rejected.Comment != (session.VerificationComment{Path: file, Content: "answer is still zero", StartLine: 2, EndLine: 2}) {
+					t.Fatalf("rejected candidate: %+v", rejected)
+				}
+				if kept.ID != "c1" || kept.Fact != "uncertain" || kept.Action != "keep" || kept.Comment.Content != report.Comments[0].Content {
+					t.Fatalf("kept candidate: %+v", kept)
+				}
+			}
+			if (verification.Status == "skipped" || scenario == "workspace drift") && (verification.Decisions != nil || verification.Input != verification.Kept) {
+				t.Fatalf("unapplied verdicts leaked: %+v", verification)
+			}
+			assertPersistedVerification(t, repo, report)
+		})
+	}
+}
+
+func assertPersistedVerification(t *testing.T, repo string, report jsonOutput) {
+	t.Helper()
+	path, err := session.SessionFilePath(repo, report.SessionID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	count := 0
+	for line := range bytes.Lines(data) {
+		var record struct {
+			Type         string
+			Verification *session.VerificationReport
+		}
+		if err := json.Unmarshal(line, &record); err != nil {
+			t.Fatal(err)
+		}
+		if record.Type == "review_verification" {
+			count++
+			if !reflect.DeepEqual(record.Verification, report.Verification) {
+				t.Fatalf("session verification %+v differs from report %+v", record.Verification, report.Verification)
+			}
+		}
+	}
+	if count != 1 {
+		t.Fatalf("got %d verification records, want one", count)
+	}
+}
+
+func TestReviewResumeAfterOnlyCandidateRejected(t *testing.T) {
+	for _, outcome := range []session.TerminalState{session.StateComplete, session.StateFailed} {
+		t.Run(string(outcome), func(t *testing.T) {
+			repo := initTestGitRepo(t)
+			commitFile(t, repo, "sample.go", "package sample\nconst answer = 0\n", "base")
+			commitFile(t, repo, "sample.go", "package sample\nconst answer = 42\n", "update")
+			var mainCalls atomic.Int32
+			var resumed atomic.Bool
+			startFakeLLM(t, http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+				body, err := io.ReadAll(request.Body)
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				writer.Header().Set("Content-Type", "application/json")
+				name, input := "task_done", `{"state":"DONE"}`
+				switch {
+				case bytes.Contains(body, []byte(`"submit_verdicts"`)):
+					name, input = "submit_verdicts", `{"verdicts":[{"id":"c0","fact":"refuted","reason":"sample.go sets answer to 42"}]}`
+				case mainCalls.Add(1) == 1:
+					name, input = "code_comment", `{"comments":[{"path":"sample.go","content":"answer is still zero","existing_code":"const answer = 42","severity":"medium"}]}`
+				case outcome == session.StateFailed && !resumed.Load():
+					fmt.Fprint(writer, `{"id":"msg","type":"message","role":"assistant","model":"claude-test","content":[{"type":"text","text":"Still investigating"}],"stop_reason":"end_turn","usage":{"input_tokens":10,"output_tokens":5}}`)
+					return
+				}
+				fmt.Fprintf(writer, `{"id":"msg","type":"message","role":"assistant","model":"claude-test","content":[{"type":"tool_use","id":"tool","name":%q,"input":%s}],"stop_reason":"tool_use","usage":{"input_tokens":10,"output_tokens":5}}`, name, input)
+			}))
+			run := func(extra ...string) (jsonOutput, error) {
+				t.Helper()
+				out, _, runErr := runReviewCapturingBoth(t, repo, "json", append([]string{"--effort", "low"}, extra...)...)
+				var report jsonOutput
+				if err := json.Unmarshal([]byte(out), &report); err != nil {
+					t.Fatalf("decode report: %v (run error: %v)", err, runErr)
+				}
+				return report, runErr
+			}
+			parent, err := run()
+			if (err != nil) != (outcome == session.StateFailed) || parent.Manifest == nil || parent.Manifest.TerminalState != outcome || parent.Verification == nil || parent.Verification.Rejected != 1 || len(parent.Comments) != 0 {
+				t.Fatalf("parent: manifest=%+v verification=%+v comments=%+v err=%v", parent.Manifest, parent.Verification, parent.Comments, err)
+			}
+			before := mainCalls.Load()
+			resumed.Store(true)
+			child, err := run("--resume", parent.SessionID)
+			if err != nil || child.Manifest == nil || child.Manifest.TerminalState != session.StateComplete || child.Verification == nil || len(child.Comments) != 0 {
+				t.Fatalf("child: manifest=%+v verification=%+v comments=%+v err=%v", child.Manifest, child.Verification, child.Comments, err)
+			}
+			if outcome == session.StateComplete {
+				if mainCalls.Load() != before || len(child.Manifest.Coverage.Reused) != 1 || child.Verification.Rejected != 1 {
+					t.Fatal("completed review must reuse and reverify even its rejected candidate")
+				}
+			} else if mainCalls.Load() == before || len(child.Manifest.Coverage.Reused) != 0 || child.Verification.Reason != "no_candidates" {
+				t.Fatal("unfinished review must run Main again without importing its candidate")
+			}
+		})
+	}
+}
+
+func TestReviewVerifiesAcrossCompletedGroups(t *testing.T) {
+	repo := retryTestRepo(t)
+	reviewer := newFakeLLM()
+	var emitted sync.Map
+	var verifyCalls atomic.Int32
+	startFakeLLM(t, http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		body, err := io.ReadAll(request.Body)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		writer.Header().Set("Content-Type", "application/json")
+		send := func(name string, input any) {
+			payload, err := json.Marshal(input)
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			fmt.Fprintf(writer, `{"id":"msg","type":"message","role":"assistant","model":"claude-test","content":[{"type":"tool_use","id":"tool","name":%q,"input":%s}],"stop_reason":"tool_use","usage":{"input_tokens":10,"output_tokens":5}}`, name, payload)
+		}
+		switch {
+		case bytes.Contains(body, []byte(`"submit_verdicts"`)):
+			verifyCalls.Add(1)
+			var packet struct {
+				Messages []struct{ Content []struct{ Text string } }
+			}
+			if err := json.Unmarshal(body, &packet); err != nil || len(packet.Messages) == 0 {
+				t.Errorf("opening request: %v", err)
+				return
+			}
+			var section string
+			for _, part := range packet.Messages[len(packet.Messages)-1].Content {
+				if _, text, found := strings.Cut(part.Text, "# Candidate comments\n\n"); found {
+					section = text
+				}
+			}
+			var candidates []struct{ ID, Path string }
+			if err := json.NewDecoder(strings.NewReader(section)).Decode(&candidates); err != nil || len(candidates) != len(markers) {
+				t.Errorf("incomplete global candidate list: %v %v", candidates, err)
+				return
+			}
+			root := ""
+			for _, candidate := range candidates {
+				if candidate.Path == "a.go" {
+					root = candidate.ID
+				}
+			}
+			var verdicts []verifytask.Verdict
+			for _, candidate := range candidates {
+				item := verifytask.Verdict{ID: candidate.ID, Fact: "supported", Reason: "Restoring the return value in a.go addresses the shared root cause."}
+				if item.ID != root {
+					item.DuplicateOf = root
+				}
+				verdicts = append(verdicts, item)
+			}
+			send("submit_verdicts", map[string]any{"verdicts": verdicts})
+			return
+		case bytes.Contains(body, []byte(`"code_comment"`)):
+			path := reviewer.fileOf(body)
+			if _, exists := emitted.LoadOrStore(path, true); !exists {
+				send("code_comment", map[string]any{"comments": []map[string]string{{"path": path, "content": "shared root cause", "existing_code": "return 2", "severity": "medium"}}})
+				return
+			}
+		}
+		request.Body = io.NopCloser(bytes.NewReader(body))
+		reviewer.ServeHTTP(writer, request)
+	}))
+	output := filepath.Join(t.TempDir(), "report.json")
+	if err := runReview([]string{"--repo", repo, "--commit", "HEAD", "--effort", "medium", "--format", "json", "-o", output}); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(output)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var report jsonOutput
+	if err := json.Unmarshal(data, &report); err != nil || verifyCalls.Load() != 1 || len(report.Comments) != 1 || report.Comments[0].Path != "a.go" {
+		t.Fatalf("global verification calls=%d, comments=%+v, err=%v", verifyCalls.Load(), report.Comments, err)
+	}
+	verification := report.Verification
+	if verification == nil || verification.Kept != 1 || verification.Duplicates != len(markers)-1 || len(verification.Decisions) != len(markers) {
+		t.Fatalf("duplicate counts: %+v", verification)
+	}
+	root := slices.IndexFunc(verification.Decisions, func(item session.VerificationDecision) bool { return item.Comment.Path == "a.go" })
+	if root < 0 || verification.Decisions[root].Action != "keep" || verification.Decisions[root].DuplicateOf != "" {
+		t.Fatalf("missing retained representative: %+v", verification.Decisions)
+	}
+	for index, item := range verification.Decisions {
+		if item.Fact != "supported" || item.Comment.Content != "shared root cause" || index != root && (item.Action != "duplicate" || item.DuplicateOf != verification.Decisions[root].ID) {
+			t.Fatalf("duplicate relationship: %+v", item)
+		}
+	}
+}

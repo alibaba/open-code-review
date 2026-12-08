@@ -118,7 +118,7 @@ staged + unstaged + untracked changes in the current directory's repo.
 | `--to <ref>`                       | —     | —                          | Target ref to end the diff at (e.g., `feature-branch`). When set, OCR computes `merge-base(from, to)..to`. When `--from` is set and `--to` is omitted, it defaults to `HEAD` (committed changes only, like `git diff <from>...HEAD`).                                                                                                                                                                                                    |
 | `--commit <sha>`                   | `-c`  | —                          | Single commit to review (vs its parent).                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `--preview`                        | `-p`  | `false`                    | Run the filter pipeline but skip the LLM. Prints the file list and exclusion reasons. Honors `--format json`; `--format sarif` is not supported (a preview has no completed findings to emit).                                                                                                                                                                                                                                           |
-| `--no-filter`                      | —     | `false`                    | Keep all review comments and skip the per-subtask `REVIEW_FILTER_TASK` LLM post-processing call. A subtask reviews a single file or a bundle of related files.                                                                                                                                                                                                                                                                           |
+| `--no-filter` | — | `false` | Keep the comments from every review subtask by skipping global verification and deduplication. |
 | `--resume <session-id>`            | —     | —                          | Resume from a previous compatible range, commit, or workspace review session.                                                                                                                                                                                                                                                                                                                                                            |
 | `--format <fmt>`                   | `-f`  | `text`                     | `text` (human-readable), `json` (machine-readable comment array), or `sarif` (SARIF 2.1.0 report for GitHub Code Scanning).                                                                                                                                                                                                                                                                                                              |
 | `--output <path>`                  | `-o`  | stdout                     | Write review results to a UTF-8 file (`-` means stdout). Lazily created on first write so failed runs leave existing files untouched. Text format automatically strips ANSI color codes.                                                                                                                                                                                                                                                 |
@@ -238,6 +238,20 @@ With `OCR_RAW_LOGGING=1`, Review and Analysis HTTP attempts share one
 [raw capture](../telemetry/) at `raw/<encoded-repo>/<session-id>.jsonl` under
 the OCR storage directory, separate from the Analysis execution trace.
 
+### Comment verification
+
+After all review groups and rounds finish, Review verifies their comments together. It removes claims contradicted by source evidence and keeps one original comment per confirmed duplicate group, even across files. Uncertain claims stay in the report. Verification never rewrites a comment or moves it to another line. `--no-filter` skips this stage; a review with no candidates makes no verification request.
+
+Verify receives the same comparison as Review: pinned commits for a range or single commit (an empty base for a root commit), or the reviewed changes against the working tree. Its opening request contains all candidates, the review background if supplied, and a changed-file list using the same entries as Behavior analysis. Excluded entries can show paths and exclusion reasons, not file contents. Candidate paths come first when the list must be shortened. Verify reads code and patches on demand. If Verify stops early, Review applies valid decisions already received and keeps the remaining candidates. A duplicate is removed only if its representative has a supported, retained verdict. If the workspace changed or cannot be rechecked, no decision is applied.
+
+Session comment exports show the published result. A resumed review verifies the combined candidates again using unfiltered file checkpoints.
+
+In a Review JSON report, `comments` still contains only the published findings. The top-level `verification` records `status`, `elapsed` (rounded to seconds like `summary.elapsed`), token usage (`tokens`), and the `input`, `kept`, `rejected` and `duplicates` counts. `decisions` lists only applied verdicts, in candidate order; `kept` also counts candidates without a verdict. Each identifies the candidate by its run-local `id` and its original `comment` (path, text and known line range). `fact` is the model's assessment (`supported`, `refuted`, `uncertain`); `action` is the applied result (`keep`, `reject`, `duplicate`). Read `reason` for the rationale; `duplicate_of` points directly to the kept candidate's ID, not an index into `comments`.
+
+`complete` means every candidate received a valid verdict. `partial` includes a warning and a `reason`; it can have some applied decisions or none. `skipped` means verification was bypassed (`disabled`, `no_candidates` or `review_incomplete`), with `elapsed: "0s"` and no decisions.
+
+Verify compresses investigation history when the context window fills. Running out of investigation rounds allows one final verdict-only request if token budget remains. Exhausting the cumulative token budget stops new requests, including compression; it does not invalidate verdicts returned by a request already sent.
+
 ### Resuming interrupted reviews
 
 Every `ocr review` run persists a local session log under
@@ -278,9 +292,8 @@ would review the same thing the parent did:
   against. After file dispatch begins, Ctrl-C cancels the review gracefully and
   records one, so completed checkpoints remain resumable. A process killed
   before graceful shutdown and sessions older than run manifests do not have one
-- only files the parent's manifest settled are reused. A checkpoint the manifest
-  does not account for, or one that is unreadable, costs that file its
-  checkpoint and nothing more — it is simply reviewed again
+- if a review group stopped before completing, all its files are reviewed again, even if it reported a candidate. A completed group's files can be reused even if Verify rejected every candidate. A missing or unreadable file checkpoint costs only that file its reuse
+- if the input still matches but the parent used an older, filtered checkpoint format (or an unknown one), resume warns and reviews the files again without importing old comments. A format change is not a source change
 - `--preview` and `--resume` cannot be used together
 
 A rejected resume writes nothing: no session, no manifest, no LLM call.
@@ -374,6 +387,7 @@ Top-level fields:
 | `message`    | Optional. Human-readable summary, e.g. `"No comments generated. Looks good to me."`.                                                                                                                                                            |
 | `summary`    | Optional. Run aggregates: `files_reviewed`, `comments`, `total_tokens`, `input_tokens`, `output_tokens`, `cache_read_tokens` (omitempty), `cache_write_tokens` (omitempty), `elapsed`. Omitted for `skipped` runs.                              |
 | `comments`   | Always present, possibly empty. Per-comment fields are the ones in the example above.                                                                                                                                                           |
+| `verification` | Review only. [Comment verification](#comment-verification) status, elapsed time, counts, and applied decisions with their original comments. |
 | `warnings`   | Optional. Present when one or more sub-agents failed; each entry describes the affected file and the error.                                                                                                                                     |
 | `session_id` | Optional. Present on persisted review runs; pass this to `ocr review --resume <session-id>` when retrying compatible reviews.                                                                                                                   |
 | `resume`     | Optional. Present on resumed runs with `resumed_from`, `reused_files`, `rerun_files`, `previous_model`, and `current_model`.                                                                                                                    |

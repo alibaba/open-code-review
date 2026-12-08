@@ -158,8 +158,6 @@ export const tr: TranslationKeys = {
   "docs.reviewAgentDesc": "Yürütme sürecini göstermeden yalnızca son özeti verir; otomasyon süreçlerine uygundur.",
   "docs.reviewPreviewLabel": "Çalıştırmadan önizleme",
   "docs.reviewPreviewDesc": "İncelenecek dosyaları istatistiklerle (dosya sayısı, değişen satırlar) birlikte listeler. LLM çağrısı yapılmaz, maliyet oluşmaz. Tam incelemeden önce kapsamı kontrol etmek için yararlıdır.",
-  "docs.reviewToggles": "İnceleme aşamasını devre dışı bırakma: --no-filter",
-  "docs.reviewTogglesFilterDesc": "Tüm inceleme yorumlarını korur ve dosya başına yapılan REVIEW_FILTER_TASK LLM son işleme çağrısını atlar.",
   "docs.reviewFlags": "Seçenek başvurusu",
   "docs.reviewFlagCol1": "Seçenek",
   "docs.reviewFlagCol2": "Açıklama",

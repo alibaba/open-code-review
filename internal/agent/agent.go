@@ -35,7 +35,6 @@ import (
 	"github.com/alibaba/open-code-review/internal/telemetry"
 	"github.com/alibaba/open-code-review/internal/tool"
 
-	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
 )
 
@@ -117,10 +116,7 @@ type Args struct {
 	// injected into plan and main_task prompts via {{requirement_background}}.
 	Background string
 
-	// Model is the resolved model name used by every LLM request this run
-	// makes. The template carries no per-phase model override, so plan,
-	// main_task, memory compression, re-location and review filter all send
-	// this value.
+	// Model is shared by all review phases, including verification.
 	Model string
 
 	// Provider is the configured provider name (e.g. "openai", "anthropic", or a
@@ -154,8 +150,7 @@ type Args struct {
 	// would exceed it. 0 = unlimited. Mirrors scan.Args.MaxTokensBudget.
 	MaxTokensBudget int64
 
-	// SkipFilter disables the REVIEW_FILTER_TASK even when the template
-	// defines one. Set via the --no-filter CLI flag.
+	// SkipFilter preserves all candidates without running global verification.
 	SkipFilter bool
 
 	// RuntimeConfig carries the non-secret, allowlisted runtime settings that
@@ -192,6 +187,7 @@ type Agent struct {
 	subtaskFailed   int64 // count of failed subtasks, accessed atomically
 	runner          *reviewtask.Runner
 	resumeInfo      *ResumeInfo
+	verification    *session.VerificationReport
 	budgetExceeded  atomic.Bool // set when a token/tool-call budget gate stopped dispatch
 
 	fileGroups []FileGroup // semantic grouping result, stored for JSON output
@@ -261,11 +257,6 @@ func New(args Args) *Agent {
 
 // newRequestMeta builds the retry-report identity for one logical LLM request.
 //
-// It is the single place provider and model are read for that purpose — the
-// llmloop Runner receives it as Deps.NewRequestMeta, and the two agent-local
-// requests (plan, review filter) call it directly — so the two values cannot
-// drift apart between the five review request types.
-//
 // filePath must be the same string passed to GetOrCreateFileSession and
 // requestNo the RequestNo of the record created there, because those three
 // fields plus taskType are how the report joins against the session JSONL.
@@ -290,8 +281,10 @@ func (a *Agent) Run(ctx context.Context) ([]model.LlmComment, error) {
 
 	// Keep later review work under the incoming parent, not the short-lived parse span.
 	parseCtx, diffSpan := telemetry.StartSpan(ctx, "diff.parse")
-	if err := a.loadDiffs(parseCtx); err != nil {
+	comparison, err := a.loadDiffs(parseCtx)
+	if err != nil {
 		diffSpan.End()
+		a.skipVerification(nil, "review_incomplete")
 		// The builder already exists (agent.New created session + manifest), but
 		// no item was selected yet. Record the run-level input failure at this
 		// trigger point, then finalize and persist so the run still emits a
@@ -362,6 +355,7 @@ func (a *Agent) Run(ctx context.Context) ([]model.LlmComment, error) {
 	}
 
 	if len(a.diffs) == 0 {
+		a.skipVerification(nil, "no_candidates")
 		// no.files.changed keeps firing for the case it always covered, so existing
 		// consumers are unaffected; it stayed silent when the size gate emptied the
 		// set, which is the reading review.skipped adds.
@@ -424,16 +418,23 @@ func (a *Agent) Run(ctx context.Context) ([]model.LlmComment, error) {
 
 	// Step 2: Dispatch per-group subtasks concurrently
 	comments, err := a.dispatchSubtasks(ctx)
+	a.runner.WaitBackground()
+	comments = diff.ResolveLineNumbers(comments, a.diffs)
+	switch {
+	case err != nil || ctx.Err() != nil:
+		a.skipVerification(comments, "review_incomplete")
+	case a.args.SkipFilter || len(comments) == 0:
+		a.skipVerification(comments, "no_candidates")
+	default:
+		comments = a.verifyComments(ctx, comments, comparison)
+		if ctx.Err() != nil {
+			a.recordContextFailure(ctx.Err())
+			err = ctx.Err()
+		}
+	}
 	if len(comments) > 0 {
 		telemetry.RecordCommentsGenerated(ctx, int64(len(comments)))
 	}
-	// Join background memory compression before anything freezes run-level
-	// state. Those jobs are cancelled rather than awaited when a conversation
-	// ends, so their LLM request can still be in flight here; a retry report
-	// frozen at the command boundary would then see an un-finalized request
-	// and be discarded wholesale. Cheap in the normal case — every job has
-	// already been cancelled by now.
-	a.runner.WaitBackground()
 	// Every request is finalized now, so the report can be frozen.
 	a.freezeRetryReport()
 	// Freeze coverage into the immutable manifest before session_end embeds it,
@@ -492,11 +493,6 @@ func (a *Agent) ResumeInfo() *ResumeInfo {
 // FilesReviewed returns the number of dispatchable files included in this review.
 func (a *Agent) FilesReviewed() int64 {
 	return countDispatchable(a.diffs)
-}
-
-// Diffs returns the parsed diffs loaded by the agent.
-func (a *Agent) Diffs() []model.Diff {
-	return a.diffs
 }
 
 // FileGroups returns the semantic grouping result for JSON output.
@@ -599,15 +595,19 @@ func (a *Agent) newDiffProvider() *diff.Provider {
 }
 
 // loadDiffs populates the diff-related fields used by normal review runs.
-func (a *Agent) loadDiffs(ctx context.Context) error {
+func (a *Agent) loadDiffs(ctx context.Context) (diff.DiffSet, error) {
 	provider := a.newDiffProvider()
 
-	parsed, err := provider.GetDiff(ctx)
+	set, err := provider.GetDiffSet(ctx)
 	if err != nil {
-		return fmt.Errorf("get diffs: %w", err)
+		return diff.DiffSet{}, fmt.Errorf("get diffs: %w", err)
 	}
 
-	a.diffs = parsed
+	for index := range set.Excluded {
+		set.Excluded[index].Diff = ""
+		set.Excluded[index].NewFileContent = ""
+	}
+	a.diffs = set.Included
 
 	// Freeze this run's real commit endpoints and repository identity while the
 	// git-backed provider and a live context are in hand; finalizeManifest reads
@@ -622,7 +622,7 @@ func (a *Agent) loadDiffs(ctx context.Context) error {
 		a.totalDeletions += d.Deletions
 	}
 
-	return nil
+	return set, nil
 }
 
 // injectDiffMap builds a read-only DiffMap from parsed diffs and sets it
@@ -792,34 +792,13 @@ dispatchLoop:
 			}
 			if !completed {
 				if stop != nil {
-					// A group that stopped short of task_done may still have produced
-					// usable output for some of its files before the round/token
-					// budget ran out. Classify per file rather than per group so a
-					// file that already has comments lands in Completed instead of
-					// Failed — otherwise a single stuck file drags its whole group
-					// (and, when nothing else was dispatched, the whole run) down to
-					// terminal_state=failed even though real coverage exists.
-					var failedCount int64
 					for _, d := range g.Diffs {
 						fingerprint := reviewItemFingerprint(a.reviewMode(), d)
-						if comments := a.args.CommentCollector.CommentsForPath(d.NewPath); len(comments) > 0 {
-							a.markCompleted(d)
-							a.session.RecordReviewItemDone(d.NewPath, d.OldPath, d.NewPath, fingerprint, comments)
-							continue
-						}
 						a.markFailed(d, stop.class, stop.reason)
-						if stop.checkpoint != "" {
-							a.session.RecordReviewItemFailed(d.NewPath, d.OldPath, d.NewPath, fingerprint, stop.checkpoint)
-						}
-						failedCount++
+						a.session.RecordReviewItemFailed(d.NewPath, d.OldPath, d.NewPath, fingerprint, stop.checkpoint)
 					}
-					// subtaskFailed must count only the files actually marked failed
-					// above, not the whole group — a group can mix Completed and
-					// Failed files, and reportAsError itself is a group-level signal
-					// (any file with comments suppresses it) that must not be assumed
-					// to imply failedCount == len(g.Diffs).
-					if stop.reportAsError && failedCount > 0 {
-						atomic.AddInt64(&a.subtaskFailed, failedCount)
+					if stop.reportAsError {
+						atomic.AddInt64(&a.subtaskFailed, int64(len(g.Diffs)))
 						stopErr := errors.New(stop.checkpoint)
 						fmt.Fprintf(stdout.Writer(), "[ocr] Subtask error for group %q: %v\n", g.Label, stopErr)
 						telemetry.ErrorEvent(groupCtx, "subtask.error", stopErr,
@@ -898,17 +877,20 @@ func (a *Agent) applyResume(diffs []model.Diff) []model.Diff {
 	mode := a.reviewMode()
 	toDispatch := make([]model.Diff, 0, len(diffs))
 	var reused int64
+	var incompatible bool
 	for _, d := range diffs {
 		if d.IsDeleted {
 			toDispatch = append(toDispatch, d)
 			continue
 		}
 		fingerprint := reviewItemFingerprint(mode, d)
-		// ReusableItem, not Item: coverage lives in the parent manifest, so a
-		// checkpoint line the parent's manifest did not settle as completed or
-		// reused is not evidence of anything and its file is reviewed again.
-		item, ok := resume.ReusableItem(fingerprint)
+		item, ok := resume.CompletedReviewItem(fingerprint)
 		if !ok {
+			toDispatch = append(toDispatch, d)
+			continue
+		}
+		if resume.Manifest.Execution.ReviewCheckpointFormat != reviewCheckpointFormat {
+			incompatible = true
 			toDispatch = append(toDispatch, d)
 			continue
 		}
@@ -921,6 +903,9 @@ func (a *Agent) applyResume(diffs []model.Diff) []model.Diff {
 	}
 
 	rerun := countDispatchable(toDispatch)
+	if incompatible {
+		a.recordWarning("resume_checkpoint_format", "", "the parent session uses an incompatible review checkpoint format; reviewing files again without importing its comments")
+	}
 	a.resumeInfo = &ResumeInfo{
 		ResumedFrom:   resume.SessionID,
 		ReusedFiles:   reused,
@@ -949,6 +934,8 @@ func (a *Agent) reviewMode() string {
 	return reviewModeString(a.args.From, a.args.To, a.args.Commit)
 }
 
+const reviewCheckpointFormat = "unfiltered-candidates/v1"
+
 func reviewItemFingerprint(mode string, d model.Diff) string {
 	// The patch splitter can leave extra line endings on the final file in a
 	// multi-file patch. Unified diff content lines always carry a marker, so
@@ -974,13 +961,14 @@ func (a *Agent) initManifest() {
 	}
 	b.SetInput(a.manifestInput())
 	b.SetExecution(session.ManifestExecution{
-		OCRVersion:            llm.AppVersion,
-		Provider:              a.args.Provider,
-		Model:                 a.args.Model,
-		ConfiguredConcurrency: a.args.MaxConcurrency,
-		MaxToolRequestTimes:   a.args.Template.MaxToolRequestTimes,
-		RuleConfigSHA256:      a.ruleConfigSHA256(),
-		RuntimeConfigSHA256:   a.runtimeConfigSHA256(),
+		OCRVersion:             llm.AppVersion,
+		Provider:               a.args.Provider,
+		Model:                  a.args.Model,
+		ConfiguredConcurrency:  a.args.MaxConcurrency,
+		MaxToolRequestTimes:    a.args.Template.MaxToolRequestTimes,
+		RuleConfigSHA256:       a.ruleConfigSHA256(),
+		RuntimeConfigSHA256:    a.runtimeConfigSHA256(),
+		ReviewCheckpointFormat: reviewCheckpointFormat,
 	})
 }
 
@@ -1377,8 +1365,8 @@ func resumedFromSession(resume *session.ResumeState) string {
 
 // buildMainTaskMessages renders the MAIN_TASK messages for one review round.
 // planResult is "" for round 2+ (stripped via stripEmptyPlanBlock).
-// confirmed is "" on round 1 (stripped via stripEmptyConfirmedBlock).
-func (a *Agent) buildMainTaskMessages(rule, changeFiles, diffs, planResult, confirmed string) []llm.Message {
+// reported is "" on round 1 (stripped via stripEmptyReportedBlock).
+func (a *Agent) buildMainTaskMessages(rule, changeFiles, diffs, planResult, reported string) []llm.Message {
 	rawMsgs := a.args.Template.MainTask.Messages
 	messages := make([]llm.Message, 0, len(rawMsgs))
 	for _, m := range rawMsgs {
@@ -1392,10 +1380,10 @@ func (a *Agent) buildMainTaskMessages(rule, changeFiles, diffs, planResult, conf
 			content = stripEmptyPlanBlock(content)
 		}
 		content = strings.ReplaceAll(content, "{{plan_guidance}}", planResult)
-		if confirmed == "" {
-			content = stripEmptyConfirmedBlock(content)
+		if reported == "" {
+			content = stripEmptyReportedBlock(content)
 		}
-		content = strings.ReplaceAll(content, "{{confirmed_comments}}", confirmed)
+		content = strings.ReplaceAll(content, "{{reported_comments}}", reported)
 		messages = append(messages, llm.NewTextMessage(m.Role, content))
 	}
 	return messages
@@ -1423,16 +1411,6 @@ func (a *Agent) checkPromptBudget(ctx context.Context, messages []llm.Message, g
 		reason:     "prompt exceeded the configured token budget",
 		checkpoint: msg,
 	}
-}
-
-// groupHasComments reports whether any file in the group has comments.
-func (a *Agent) groupHasComments(g FileGroup) bool {
-	for _, d := range g.Diffs {
-		if len(a.args.CommentCollector.CommentsForPath(d.NewPath)) > 0 {
-			return true
-		}
-	}
-	return false
 }
 
 // diffsChurn returns the set's aggregate churn and its largest single-file
@@ -1522,7 +1500,7 @@ func (a *Agent) executeGroupSubtask(ctx context.Context, g FileGroup) (bool, *su
 	}
 
 	var (
-		confirmed []model.LlmComment
+		reported  []model.LlmComment
 		lastStop  *subtaskStop
 		completed bool
 	)
@@ -1549,8 +1527,8 @@ func (a *Agent) executeGroupSubtask(ctx context.Context, g FileGroup) (bool, *su
 			roundPlan = ""
 		}
 
-		confirmedText := buildConfirmedCommentsBlock(confirmed)
-		messages := a.buildMainTaskMessages(rule, changeFilesExcludingGroup, concatenatedDiffs, roundPlan, confirmedText)
+		reportedText := buildReportedCommentsBlock(reported)
+		messages := a.buildMainTaskMessages(rule, changeFilesExcludingGroup, concatenatedDiffs, roundPlan, reportedText)
 
 		if stop := a.checkPromptBudget(ctx, messages, groupKey, round); stop != nil {
 			if round == 1 {
@@ -1586,18 +1564,16 @@ func (a *Agent) executeGroupSubtask(ctx context.Context, g FileGroup) (bool, *su
 		if a.args.CommentWorkerPool != nil {
 			a.args.CommentWorkerPool.AwaitKey(groupKey)
 		}
-		a.executeGroupReviewFilter(ctx, g, baseline)
 
-		// Compute newly confirmed comments from this round.
-		var newlyConfirmed []model.LlmComment
+		var newlyReported []model.LlmComment
 		for _, d := range g.Diffs {
 			all := a.args.CommentCollector.CommentsForPath(d.NewPath)
 			if b := baseline[d.NewPath]; len(all) > b {
-				newlyConfirmed = append(newlyConfirmed, all[b:]...)
+				newlyReported = append(newlyReported, all[b:]...)
 			}
 			baseline[d.NewPath] = len(all)
 		}
-		confirmed = append(confirmed, newlyConfirmed...)
+		reported = append(reported, newlyReported...)
 
 		if !mainCompleted {
 			if mainStop == llmloop.StopTokenBudget {
@@ -1614,19 +1590,19 @@ func (a *Agent) executeGroupSubtask(ctx context.Context, g FileGroup) (bool, *su
 				class:         class,
 				reason:        reason,
 				checkpoint:    fmt.Sprintf("main_task did not complete before stopping (round %d/%d)", round, maxRounds),
-				reportAsError: !a.groupHasComments(g),
+				reportAsError: true,
 			}
 			break
 		}
 		completed = true
 
-		if len(newlyConfirmed) == 0 {
+		if len(newlyReported) == 0 {
 			fmt.Fprintf(stdout.Writer(), "[ocr] Round %d/%d added no new findings for group %q; stopping early\n", round, maxRounds, groupKey)
 			break
 		}
 
-		if len(confirmed) >= confirmedCap {
-			fmt.Fprintf(stdout.Writer(), "[ocr] Group %q reached %d confirmed findings; skipping further rounds\n", groupKey, len(confirmed))
+		if len(reported) >= reportedCap {
+			fmt.Fprintf(stdout.Writer(), "[ocr] Group %q reached %d reported findings; skipping further rounds\n", groupKey, len(reported))
 			break
 		}
 	}
@@ -1635,60 +1611,6 @@ func (a *Agent) executeGroupSubtask(ctx context.Context, g FileGroup) (bool, *su
 		return false, lastStop, nil
 	}
 	return completed, nil, nil
-}
-
-// filterTools defines the two mutually exclusive tools for the review filter.
-// The model MUST call exactly one: either report incorrect comments, or approve all.
-var filterTools = []llm.ToolDef{
-	{
-		Type: "function",
-		Function: llm.FunctionDef{
-			Name: "report_incorrect_comments",
-			Description: "Report review comments that this diff proves to be factually wrong: either the code they target is absent from the diff, " +
-				"or one diff line literally contradicts their central claim. For every id listed you must be able to name that line. " +
-				"Do not use this for comments you merely find unconvincing, unverifiable, or low-value, nor for comments about memory safety, " +
-				"concurrency, linkage consistency, unused parameters, or behavioral changes.",
-			// Field order matters and is load-bearing. Go serializes these
-			// properties alphabetically, so "analysis" is emitted before
-			// "comment_ids" and the model reasons before it commits. With the
-			// order reversed it picks ids first and cannot retract them: replaying
-			// recorded sessions showed it writing "this is a protected subject, I
-			// should not remove it" in the later field while the id stayed in the
-			// earlier one. Do not rename these fields into a different relative
-			// order.
-			Parameters: map[string]any{
-				"type": "object",
-				"properties": map[string]any{
-					"analysis": map[string]any{
-						"type": "array",
-						"description": "Work through every candidate comment BEFORE deciding. One entry per candidate: its id, " +
-							"whether its subject hits the protected-subject veto (Step 1) or the value veto (Step 2), " +
-							"the exact diff line that refutes it if any, and your final call. " +
-							"Only ids you conclude here as removable may appear in comment_ids.",
-						"items": map[string]any{"type": "string"},
-					},
-					"comment_ids": map[string]any{
-						"type":        "array",
-						"description": "IDs concluded removable in analysis, e.g. [\"c-0\", \"c-2\"]. Must not be empty.",
-						"items":       map[string]any{"type": "string"},
-					},
-				},
-				"required": []any{"analysis", "comment_ids"},
-			},
-		},
-	},
-	{
-		Type: "function",
-		Function: llm.FunctionDef{
-			Name: "approve_all_comments",
-			Description: "Keep every review comment. Call this whenever no comment clears the removal bar — including when comments look doubtful, " +
-				"cannot be verified from the diff alone, or seem minor. This is the expected outcome for most files.",
-			Parameters: map[string]any{
-				"type":       "object",
-				"properties": map[string]any{},
-			},
-		},
-	},
 }
 
 // buildConcatenatedDiffs formats all diffs in the group as per-file XML elements.
@@ -1868,211 +1790,6 @@ func (a *Agent) executeGroupPlanPhase(ctx context.Context, g FileGroup, concaten
 	a.runner.RecordUsage(resp.Usage)
 	fmt.Fprintf(stdout.Writer(), "[ocr] Plan completed for group %q\n", gk)
 	return resp.Content(), nil
-}
-
-// executeGroupReviewFilter runs the REVIEW_FILTER_TASK for a file group.
-// When from is non-nil, only comments at indices >= from[path] for each path
-// are candidates for filtering (per-round isolation). When from is nil, all
-// comments for the group's paths are filtered (legacy full-group behavior).
-func (a *Agent) executeGroupReviewFilter(ctx context.Context, g FileGroup, from map[string]int) {
-	groupKey := fileGroupKey(g.Diffs)
-	ctx, span := telemetry.StartSpan(ctx, "review_filter.execute")
-	defer span.End()
-	telemetry.SetAttr(span, "group.label", groupKey)
-
-	ft := a.args.Template.ReviewFilterTask
-	if ft == nil || len(ft.Messages) == 0 {
-		return
-	}
-
-	if a.args.SkipFilter {
-		telemetry.SetAttr(span, "skipped", true)
-		fmt.Fprintf(stdout.Writer(), "[ocr] Review filter skipped for group %q (--no-filter)\n", groupKey)
-		return
-	}
-
-	// Collect candidate comments with their true per-path indices.
-	type filterCandidate struct {
-		cm      model.LlmComment
-		pathIdx int
-	}
-	var candidates []filterCandidate
-	for _, d := range g.Diffs {
-		all := a.args.CommentCollector.CommentsForPath(d.NewPath)
-		start := 0
-		if from != nil {
-			start = min(from[d.NewPath], len(all))
-		}
-		for i := start; i < len(all); i++ {
-			candidates = append(candidates, filterCandidate{cm: all[i], pathIdx: i})
-		}
-	}
-	if len(candidates) == 0 {
-		return
-	}
-	telemetry.SetAttr(span, "comments.before", len(candidates))
-
-	// Build the comment list for the filter prompt.
-	candidateComments := make([]model.LlmComment, len(candidates))
-	for i, c := range candidates {
-		candidateComments[i] = c.cm
-	}
-	commentsJSON := buildGroupFilterCommentsJSON(candidateComments)
-	concatenatedDiffs := buildConcatenatedDiffs(g.Diffs)
-
-	messages := make([]llm.Message, 0, len(ft.Messages))
-	for _, m := range ft.Messages {
-		content := m.Content
-		content = strings.ReplaceAll(content, "{{path}}", groupKey)
-		content = strings.ReplaceAll(content, "{{diff}}", concatenatedDiffs)
-		content = strings.ReplaceAll(content, "{{comments}}", commentsJSON)
-		messages = append(messages, llm.NewTextMessage(m.Role, content))
-	}
-
-	fs := a.session.GetOrCreateFileSession(groupKey)
-	rec := fs.AppendTaskRecord(session.ReviewFilterTask, messages)
-	ctx = llm.ContextWithSessionKey(ctx,
-		llm.SessionTaskKey(a.session.SessionID, string(session.ReviewFilterTask), groupKey))
-	startTime := time.Now()
-	reqCtx := llm.WithRequestMeta(ctx, a.newRequestMeta(groupKey, session.ReviewFilterTask, rec.RequestNo))
-
-	_, llmSpan := telemetry.StartLLMSpan(ctx, a.args.Model)
-	resp, err := a.args.LLMClient.CompletionsWithCtx(reqCtx, llm.ChatRequest{
-		Model:     a.args.Model,
-		Messages:  messages,
-		Tools:     filterTools,
-		MaxTokens: a.args.Template.CompletionTokenLimit(),
-	})
-	duration := time.Since(startTime)
-	if err != nil {
-		telemetry.RecordLLMResult(llmSpan, duration, 0, err)
-		llmSpan.End()
-		rec.SetError(err, duration)
-		fmt.Fprintf(stdout.Writer(), "[ocr] Review filter failed for group %q: %v\n", groupKey, err)
-		span.SetStatus(codes.Error, err.Error())
-		span.RecordError(err)
-		return
-	}
-	var totalTokens int64
-	if resp.Usage != nil {
-		totalTokens = resp.Usage.TotalTokens
-	}
-	telemetry.RecordLLMResult(llmSpan, duration, totalTokens, nil)
-	llmSpan.End()
-	rec.SetResponse(resp, duration)
-	a.runner.RecordUsage(resp.Usage)
-
-	indices := parseFilterToolCalls(resp.ToolCalls(), len(candidates))
-	if indices == nil {
-		indices = parseFilterResponse(resp.Content(), len(candidates))
-	}
-	telemetry.SetAttr(span, "comments.filtered", len(indices))
-	if len(indices) == 0 {
-		telemetry.Event(ctx, "review_filter.completed",
-			attribute.String("group.label", groupKey),
-			attribute.Int("total_comments", len(candidates)),
-			attribute.Int("removed", 0))
-		return
-	}
-
-	// Map candidate indices to per-path removals using the true pathIdx.
-	perPath := make(map[string]map[int]struct{})
-	for i, c := range candidates {
-		if _, remove := indices[i]; !remove {
-			continue
-		}
-		if perPath[c.cm.Path] == nil {
-			perPath[c.cm.Path] = make(map[int]struct{})
-		}
-		perPath[c.cm.Path][c.pathIdx] = struct{}{}
-	}
-	var totalRemoved int
-	for path, idxSet := range perPath {
-		a.args.CommentCollector.RemoveByPathAndIndices(path, idxSet)
-		totalRemoved += len(idxSet)
-	}
-	telemetry.Event(ctx, "review_filter.completed",
-		attribute.String("group.label", groupKey),
-		attribute.Int("total_comments", len(candidates)),
-		attribute.Int("removed", totalRemoved))
-	fmt.Fprintf(stdout.Writer(), "[ocr] Review filter removed %d comment(s) for group %q\n", totalRemoved, groupKey)
-}
-
-// buildGroupFilterCommentsJSON serializes comments with path info for group-level filtering.
-func buildGroupFilterCommentsJSON(comments []model.LlmComment) string {
-	type filterComment struct {
-		ID           string `json:"id"`
-		Path         string `json:"path"`
-		Content      string `json:"content"`
-		ExistingCode string `json:"existing_code,omitempty"`
-	}
-	items := make([]filterComment, len(comments))
-	for i, cm := range comments {
-		items[i] = filterComment{
-			ID:           fmt.Sprintf("c-%d", i),
-			Path:         cm.Path,
-			Content:      cm.Content,
-			ExistingCode: cm.ExistingCode,
-		}
-	}
-	data, _ := json.Marshal(items)
-	return string(data)
-}
-
-// parseFilterToolCalls extracts comment indices from the filter tool call response.
-// Returns nil if no matching tool call is found, allowing fallback to text-based parsing.
-// Returns an empty map (non-nil) for approve_all_comments or an empty comment_ids list.
-func parseFilterToolCalls(calls []llm.ToolCall, total int) map[int]struct{} {
-	var indices map[int]struct{}
-	for _, call := range calls {
-		switch call.Function.Name {
-		case "approve_all_comments":
-			if indices == nil {
-				indices = make(map[int]struct{})
-			}
-		case "report_incorrect_comments":
-			var args struct {
-				CommentIDs []string `json:"comment_ids"`
-			}
-			if err := json.Unmarshal([]byte(call.Function.Arguments), &args); err != nil {
-				fmt.Fprintf(stdout.Writer(), "[ocr] Review filter: failed to parse tool call arguments: %v\n", err)
-				continue
-			}
-			if indices == nil {
-				indices = make(map[int]struct{})
-			}
-			for _, id := range args.CommentIDs {
-				var idx int
-				if _, err := fmt.Sscanf(id, "c-%d", &idx); err == nil && idx >= 0 && idx < total {
-					indices[idx] = struct{}{}
-				}
-			}
-		}
-	}
-	return indices
-}
-
-// parseFilterResponse extracts comment indices from the LLM filter response.
-// Returns a set of 0-based indices. Invalid IDs or out-of-range indices are ignored.
-func parseFilterResponse(raw string, total int) map[int]struct{} {
-	raw = llmloop.StripMarkdownFences(raw)
-	var ids []string
-	if err := json.Unmarshal([]byte(raw), &ids); err != nil {
-		preview := raw
-		if len(preview) > 200 {
-			preview = preview[:200] + "..."
-		}
-		fmt.Fprintf(stdout.Writer(), "[ocr] Review filter: failed to parse LLM response: %v, raw: %s\n", err, preview)
-		return nil
-	}
-	indices := make(map[int]struct{})
-	for _, id := range ids {
-		var idx int
-		if _, err := fmt.Sscanf(id, "c-%d", &idx); err == nil && idx >= 0 && idx < total {
-			indices[idx] = struct{}{}
-		}
-	}
-	return indices
 }
 
 // logExclusions reports the files the selection dropped: the static gates

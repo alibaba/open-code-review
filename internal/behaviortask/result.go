@@ -38,15 +38,6 @@ type Comparison struct {
 	BaseIsEmpty bool   `json:"base_is_empty"`
 }
 
-type Change struct {
-	OldPath        string `json:"old_path"`
-	NewPath        string `json:"new_path"`
-	Deleted        bool   `json:"deleted"`
-	Added          bool   `json:"added"`
-	Renamed        bool   `json:"renamed"`
-	ExcludedReason string `json:"excluded_reason,omitempty"`
-}
-
 type Location struct {
 	Side      string `json:"side"`
 	Revision  string `json:"revision"`
@@ -71,7 +62,7 @@ type Usage struct {
 type Result struct {
 	SchemaVersion       string                      `json:"schema_version"`
 	Comparison          Comparison                  `json:"comparison"`
-	Scope               []Change                    `json:"scope"`
+	Scope               []diff.Change               `json:"scope"`
 	Analysis            *Analysis                   `json:"-"`
 	SubmissionStatus    string                      `json:"submission_status"`
 	Completed           bool                        `json:"completed"`

@@ -99,14 +99,13 @@ Unix에서는 `$BROWSER`를 먼저 시도합니다. 콜론으로 구분된 명�
 1. **헤더** — diff 범위, 모델, 브랜치, 전체 토큰, 실행 시간.
 2. **파일 그룹** — 리뷰한 그룹마다 블록이 하나씩 있습니다. 파일은 리뷰 전에
    의미 단위로 묶이므로 한 블록이 연관된 파일 여럿을 아우를 수 있고, 제목은 그
-   그룹의 파일 경로입니다. 각 그룹 안에는 "작업 종류" 레인이 다섯 가지
-   있습니다.
+   그룹의 파일 경로입니다. 그룹별 작업은 **Conversations**, 전체 검증은 **Session Tasks**에 표시됩니다.
 
 | 작업 종류 | 언제 나타나나 |
 |---|---|
 | `plan_task` | plan 단계가 돌았을 때(가장 큰 파일이 `PLAN_MODE_LINE_THRESHOLD` 이상이거나, 파일 2개 이상의 합이 `PLAN_MODE_GROUP_LINE_THRESHOLD` 이상). |
 | `main_task` | 모든 그룹. main 리뷰 루프이며 리뷰 라운드마다 한 번씩 돕니다. |
-| `review_filter_task` | 이 그룹에 대해 리뷰 후 코멘트 필터링 패스가 돌았을 때. |
+| `verify_task` | 모든 그룹이 끝난 뒤 후보 코멘트를 모아 검증한 경우. |
 | `memory_compression_task` | active+compress 구역이 예산의 60% / 80%를 넘었을 때. |
 | `re_location_task` | `code_comment`의 위치를 짚지 못해 재배치 대안이 돌았을 때. |
 

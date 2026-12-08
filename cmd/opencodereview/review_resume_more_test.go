@@ -14,9 +14,7 @@ import (
 
 	"github.com/alibaba/open-code-review/internal/agent"
 	"github.com/alibaba/open-code-review/internal/config/template"
-	"github.com/alibaba/open-code-review/internal/diff"
 	"github.com/alibaba/open-code-review/internal/session"
-	"github.com/alibaba/open-code-review/internal/tool"
 )
 
 // writeRangeResumeSession persists a range-mode session with the given completed
@@ -421,37 +419,4 @@ func TestValidateResumeIdentityWorkspace(t *testing.T) {
 			t.Errorf("rejection created %d session file(s); it must persist nothing", after-before)
 		}
 	})
-}
-
-// TestFileReadRef pins the other half of sealing the input. The diff is pinned to
-// the commit admission resolved, so file_read has to read at that same commit:
-// leaving it on the ref the user typed would let the model read one version of a
-// file while reviewing the diff of another.
-func TestFileReadRef(t *testing.T) {
-	sealed := &diff.InputResolution{ResolvedBase: "aaa", ResolvedHead: "bbb"}
-	cases := []struct {
-		name   string
-		mode   tool.ReviewMode
-		opts   reviewOptions
-		sealed *diff.InputResolution
-		want   string
-	}{
-		{"range without a seal keeps the typed ref", tool.ModeRange,
-			reviewOptions{from: "main", to: "feature"}, nil, "feature"},
-		{"range with a seal reads at the sealed head", tool.ModeRange,
-			reviewOptions{from: "main", to: "feature"}, sealed, "bbb"},
-		{"commit with a seal reads at the sealed head", tool.ModeCommit,
-			reviewOptions{commit: "HEAD"}, sealed, "bbb"},
-		// Workspace content is the working tree, which is exactly what its diff
-		// describes, so there is no ref to pin and none to carry over.
-		{"workspace has no ref even with a seal", tool.ModeWorkspace,
-			reviewOptions{}, sealed, ""},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			if got := fileReadRef(tc.mode, tc.opts, tc.sealed); got != tc.want {
-				t.Errorf("fileReadRef = %q, want %q", got, tc.want)
-			}
-		})
-	}
 }

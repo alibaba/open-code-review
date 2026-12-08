@@ -70,6 +70,32 @@ func initRepoWithChange(t *testing.T) string {
 	return repo
 }
 
+func TestInventoryPathPolicy(t *testing.T) {
+	for _, name := range []string{".env", ".env.production", "nested/.ssh/config", "secret.pem", "key.key", ".netrc", "id_ed25519", ".dockercfg", "nested/_netrc", "id_ecdsa", ".git-credentials", "..", "../x", "a/../b", "/etc/passwd", "x\ny", "a:b", "a\\b", ".git/config", "invalid-\xff"} {
+		if safeInventoryPath(name) {
+			t.Errorf("unsafe path accepted: %q", name)
+		}
+	}
+}
+
+func TestRevisionInventoryUsesLiteralNames(t *testing.T) {
+	repo := initBareRepo(t)
+	for _, name := range []string{"--", "a[1].go", "a1.go"} {
+		if err := os.WriteFile(filepath.Join(repo, name), []byte("test"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	runGitTest(t, repo, "add", ".")
+	runGitTest(t, repo, "commit", "-qm", "Literal paths")
+	paths, err := RevisionInventoryPaths(t.Context(), repo, "HEAD", nil, nil, "--", "a[1].go")
+	if err != nil || len(paths) != 2 || !paths["--"] || !paths["a[1].go"] {
+		t.Fatalf("paths=%v err=%v", paths, err)
+	}
+	if _, err := RevisionInventoryPaths(t.Context(), repo, "missing-revision", nil, nil); err == nil {
+		t.Fatal("missing revision must not produce an empty inventory")
+	}
+}
+
 func TestGetDiffSetRetainsBuiltInDirectoryExclusionsForReporting(t *testing.T) {
 	repo := t.TempDir()
 	runGitTest(t, repo, "init", "-q")

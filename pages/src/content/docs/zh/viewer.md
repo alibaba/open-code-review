@@ -88,13 +88,13 @@ macOS 上是 `open`，Linux 与 BSD 上是 `xdg-open`，Windows 上是 `rundll32
 
 1. **头部**——diff 范围、模型、分支、总 token、运行时长。
 2. **文件分组**——每个被评审的**组**一个块。文件在评审前已按语义打包，因此一个块
-   可能覆盖多个相关文件，其标题是该组的文件路径。每个组内，五条“任务类型”泳道：
+   可能覆盖多个相关文件，其标题是该组的文件路径。分组任务显示在 **Conversations**，全局核验显示在 **Session Tasks**。
 
 | 任务类型 | 何时出现 |
 |---|---|
 | `plan_task` | 运行了 plan 阶段（组内最大文件 ≥ `PLAN_MODE_LINE_THRESHOLD`，或 2 个以上文件合计 ≥ `PLAN_MODE_GROUP_LINE_THRESHOLD`）。 |
 | `main_task` | 每个组。主评审循环——每个评审轮一遍。 |
-| `review_filter_task` | 为该组运行了评审后评论过滤流程。 |
+| `verify_task` | 所有评审组结束后，集中核验候选评论。 |
 | `memory_compression_task` | active+compress 区超过 60 % / 80 % 预算。 |
 | `re_location_task` | 某条 `code_comment` 无法锚定，回退重新定位运行。 |
 

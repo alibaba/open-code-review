@@ -6,11 +6,30 @@ package tool
 import (
 	"context"
 	"fmt"
+	"regexp"
+
+	"github.com/alibaba/open-code-review/internal/diff"
+	"github.com/alibaba/open-code-review/internal/gitcmd"
 )
 
 type CodeAccess struct {
 	newReader FileReader
 	oldReader FileReader
+}
+
+func NewReadOnlyRegistry(current *FileReader, access *CodeAccess, diffs DiffMap) *Registry {
+	registry := NewRegistry()
+	reader := NewFileRead(current)
+	reader.Access = access
+	finder := NewFileFind(current)
+	finder.Access = access
+	search := NewCodeSearch(current)
+	search.Access = access
+	registry.Register(reader)
+	registry.Register(finder)
+	registry.Register(NewFileReadDiff(diffs))
+	registry.Register(search)
+	return registry
 }
 
 func NewComparisonCodeAccess(current, previous FileReader) (*CodeAccess, error) {
@@ -23,14 +42,32 @@ func NewComparisonCodeAccess(current, previous FileReader) (*CodeAccess, error) 
 	return &CodeAccess{newReader: current, oldReader: previous}, nil
 }
 
-func NewWorkspaceCodeAccess(current, previous FileReader) (*CodeAccess, error) {
-	if current.Mode != ModeWorkspace || current.Ref != "" {
-		return nil, fmt.Errorf("workspace code access requires a live working tree")
+var pinnedRevision = regexp.MustCompile(`^(?:[0-9a-f]{40}|[0-9a-f]{64})$`)
+
+func NewResolvedCodeAccess(repoDir string, mode ReviewMode, refs diff.InputResolution, runner *gitcmd.Runner) (*FileReader, *CodeAccess, error) {
+	previous := FileReader{RepoDir: repoDir, Mode: ModeCommit, Ref: refs.ResolvedBase, Runner: runner}
+	if refs.BaseIsEmpty {
+		if refs.ResolvedBase != "" || mode == ModeRange {
+			return nil, nil, fmt.Errorf("invalid empty base for code access")
+		}
+		previous.Mode = ModeEmpty
+	} else if !pinnedRevision.MatchString(refs.ResolvedBase) {
+		return nil, nil, fmt.Errorf("code access requires a pinned base commit or an empty tree")
 	}
-	if (previous.Mode != ModeCommit || previous.Ref == "") && (previous.Mode != ModeEmpty || previous.Ref != "") {
-		return nil, fmt.Errorf("workspace code access requires a pinned base or an empty tree")
+	switch mode {
+	case ModeWorkspace:
+		if refs.ResolvedHead != "" || refs.ExactRange != "" {
+			return nil, nil, fmt.Errorf("workspace code access cannot have a resolved head or range")
+		}
+	case ModeRange, ModeCommit:
+		if !pinnedRevision.MatchString(refs.ResolvedHead) {
+			return nil, nil, fmt.Errorf("code access requires a pinned target commit")
+		}
+	default:
+		return nil, nil, fmt.Errorf("unknown review mode: %d", mode)
 	}
-	return &CodeAccess{newReader: current, oldReader: previous}, nil
+	current := FileReader{RepoDir: repoDir, Mode: mode, Ref: refs.ResolvedHead, Runner: runner}
+	return &current, &CodeAccess{newReader: current, oldReader: previous}, nil
 }
 
 func (access *CodeAccess) execute(ctx context.Context, args map[string]any, current *FileReader, run func(*FileReader) (string, error)) (string, error) {

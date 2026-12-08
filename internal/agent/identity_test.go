@@ -53,7 +53,7 @@ func TestResolveIdentityMatchesRunPath(t *testing.T) {
 	// Replay the review path in Run's order and take the digest
 	// applyInputIdentity would hand the manifest builder.
 	run := &Agent{args: args}
-	if err := run.loadDiffs(context.Background()); err != nil {
+	if _, err := run.loadDiffs(context.Background()); err != nil {
 		t.Fatalf("loadDiffs: %v", err)
 	}
 	raw := run.diffs

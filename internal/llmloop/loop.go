@@ -328,7 +328,7 @@ func (r *Runner) runMainTask(ctx context.Context, messages []llm.Message, taskKe
 		// spend past it, rather than only at subtask dispatch: a conversation
 		// grows with every round and re-sends its whole history, so the one
 		// long group is exactly the spender a between-subtasks gate never sees.
-		if r.tokenBudgetExceeded() {
+		if r.investigationBudgetSpent() {
 			stop = StopTokenBudget
 			break
 		}
@@ -476,7 +476,7 @@ func (r *Runner) runMainTask(ctx context.Context, messages []llm.Message, taskKe
 	case StopMaxRounds:
 		fmt.Fprintf(stdout.Writer(), "[ocr] Max tool requests reached for %s.\n", taskKey)
 	case StopTokenBudget:
-		if _, limited := r.deps.LLMClient.(llm.FinalSubmissionClient); limited {
+		if _, limited := r.deps.LLMClient.(llm.FinalSubmissionClient); limited || r.task.StopAtTokenBudget {
 			fmt.Fprintf(stdout.Writer(), "[ocr] Token budget reached for %s.\n", taskKey)
 		} else {
 			fmt.Fprintf(stdout.Writer(), "[ocr] Token budget exceeded (used %d > budget %d) for %s.\n", r.TotalTokensUsed(), r.deps.MaxTokensBudget, taskKey)
@@ -503,14 +503,16 @@ func (r *Runner) executeTool(ctx context.Context, definitions []llm.ToolDef, tas
 	return ToolOutcome{Content: tool.NotAvailableMsg}
 }
 
-// tokenBudgetExceeded reports whether the run's aggregate token usage is past
-// Deps.MaxTokensBudget. A zero budget never trips.
-func (r *Runner) tokenBudgetExceeded() bool {
+func (r *Runner) investigationBudgetSpent() bool {
 	budget := r.deps.MaxTokensBudget
-	return budget > 0 && r.TotalTokensUsed() > budget
+	used := r.TotalTokensUsed()
+	return budget > 0 && (used > budget || r.task.StopAtTokenBudget && used == budget)
 }
 
 func (r *Runner) runGraceRound(ctx context.Context, messages []llm.Message, taskKey string, sessionID string, started bool, stop MainLoopStop) (bool, MainLoopStop, error) {
+	if r.task.StopAtTokenBudget && (stop == StopTokenBudget || r.investigationBudgetSpent()) {
+		return false, StopTokenBudget, nil
+	}
 	graceDefs := r.task.Grace.Tools
 	if len(graceDefs) == 0 {
 		return false, stop, nil
@@ -538,7 +540,7 @@ func (r *Runner) runGraceRound(ctx context.Context, messages []llm.Message, task
 	}
 	var resp *llm.ChatResponse
 	var err error
-	if client, ok := r.deps.LLMClient.(llm.FinalSubmissionClient); ok && started {
+	if client, ok := r.deps.LLMClient.(llm.FinalSubmissionClient); ok && started && !r.task.StopAtTokenBudget {
 		var budgetReached bool
 		resp, budgetReached, err = client.FinalSubmission(reqCtx, request)
 		if budgetReached {

@@ -111,7 +111,7 @@ unstaged + untracked 变更。
 | `--to <ref>`                       | —    | —               | diff 结束 ref（如 `feature-branch`）。设置后 OCR 计算 `merge-base(from, to)..to`。只传 `--from` 而省略 `--to` 时默认取 `HEAD`（仅评审已提交改动，等价于 `git diff <from>...HEAD`）。                                                                                                                                                |
 | `--commit <sha>`                   | `-c` | —               | 评审单个 commit（相对其父）。                                                                                                                                                                                                                                                                                                       |
 | `--preview`                        | `-p` | `false`         | 运行过滤流水线但跳过 LLM。打印文件列表与排除原因。支持 `--format json`；不支持 `--format sarif`（预览没有已完成的发现可供输出）。                                                                                                                                                                                                   |
-| `--no-filter`                      | —    | `false`         | 保留所有评审评论，并跳过每个子任务的 `REVIEW_FILTER_TASK` LLM 后处理调用。子任务评审单个文件或一组相关文件。                                                                                                                                                                                                                        |
+| `--no-filter` | — | `false` | 跳过全局核验和去重，保留全部评审评论。 |
 | `--resume <session-id>`            | —    | —               | 从之前兼容的区间、单 commit 或工作区评审会话恢复。                                                                                                                                                                                                                                                                                  |
 | `--format <fmt>`                   | `-f` | `text`          | `text`（人类可读）、`json`（机器可读的评论数组）或 `sarif`（用于 GitHub Code Scanning 的 SARIF 2.1.0 报告）。                                                                                                                                                                                                                       |
 | `--output <path>`                  | `-o` | 标准输出        | 将评审结果写入 UTF-8 文件（`-` 表示标准输出）。首次写入时惰性创建文件，运行失败不会截断已有文件；文本格式自动剥离 ANSI 颜色码。                                                                                                                                                                                                     |
@@ -203,6 +203,14 @@ OCR 构建版本见 `analysis/result.json` 的 `ocr_version`，或合并报告 J
 
 开启 `OCR_RAW_LOGGING=1` 后，评审和分析的每次 HTTP 尝试都写入 OCR 存储目录下同一个[原始日志文件](../telemetry/) `raw/<encoded-repo>/<session-id>.jsonl`，与分析执行日志分开保存。
 
+### 评论核验 {#comment-verification}
+
+所有评审组和轮次结束后，Review 会集中核验候选评论。有源码证据反驳的评论会被移除；即使问题出现在不同文件，确认重复后也只保留一条原评论。无法判定的评论会保留。核验不会改写评论或移动其位置。`--no-filter` 跳过这一步；没有候选评论时不会发起核验请求。
+
+Verify 使用与本次评审相同的比较范围：区间和单提交评审使用已固定的提交（根提交与空树比较），工作区评审使用本次评审捕获的改动和当前工作树。首次请求包含全部候选评论、变更路径，以及用户提供的评审背景（如有）；代码和补丁按需读取。如果核验提前停止，Review 会应用已收到的有效裁决，其余评论保留。只有代表评论已被确认且会保留，才移除重复项。如果工作区发生变化或无法复查，则不应用任何裁决。调查轮数用完但仍有 token 预算时，可再请求一次提交裁决；上下文快满时压缩历史，累计预算耗尽则不再发起请求。
+
+从会话导出的评论是最终发布的结果。恢复评审时，Review 从文件检查点读取未过滤的候选评论，合并后重新核验。
+
 ### 恢复中断的评审
 
 每次 `ocr review` 都会在 `~/.opencodereview/sessions/` 下保存本地会话日志。
@@ -235,8 +243,8 @@ ocr review --resume <session-id>   # 工作区（不传模式参数）
 - 父运行必须带有 run manifest，输入正是拿它来校验的。文件派发开始后，Ctrl-C 会
   优雅取消评审并写出 manifest，因此已完成的 checkpoint 仍可恢复；未能优雅关闭的
   进程和早于 run manifest 的老 session 则没有 manifest
-- 只有父 manifest 认领过的文件才会复用。manifest 未认领或已损坏的 checkpoint 只
-  影响它自己那个文件——该文件重新评审一次，其余不受影响
+- 未完成的评审组即使产生过候选评论，恢复时也要重审组内所有文件。已完成的组即使所有候选都被 Verify 驳回，仍可复用。个别文件的检查点缺失或不可读，只重审该文件
+- 如果输入一致，但父会话使用旧的过滤后检查点格式或未知格式，恢复时会提示原因，重新评审文件，不导入旧评论。格式变化不算源码变化
 - `--preview` 和 `--resume` 不能同时使用
 
 被拒绝的恢复不会留下任何产物：不创建 session、不写 manifest、不调用 LLM。

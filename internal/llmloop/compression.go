@@ -99,13 +99,8 @@ func partitionMessages(messages []llm.Message, maxTokens int, summaryTokenReserv
 }
 
 // StripMarkdownFences removes ```json and ``` wrappers some models add
-// around structured outputs. Exposed so callers (e.g. agent's review-filter
-// post-step) that parse LLM JSON output can reuse the same heuristic.
-func StripMarkdownFences(s string) string { return stripMarkdownFences(s) }
-
-// stripMarkdownFences is the package-private workhorse used by the
-// internal compression code paths.
-func stripMarkdownFences(s string) string {
+// around structured outputs.
+func StripMarkdownFences(s string) string {
 	s = strings.TrimSpace(s)
 	if strings.HasPrefix(s, "```") {
 		if nl := strings.IndexByte(s, '\n'); nl >= 0 {
@@ -221,13 +216,21 @@ func compressionSummary(text string) string {
 
 // buildMessageXML serializes msgs into the <message><content> form expected
 // by the MEMORY_COMPRESSION_TASK prompt template.
-func buildMessageXML(msgs []llm.Message) string {
+func buildMessageXML(msgs []llm.Message, includeToolCalls bool) string {
 	var sb strings.Builder
 	for i, m := range msgs {
 		sb.WriteString(fmt.Sprintf("<message id=\"%d\" role=\"%s\">\n", i, m.Role))
 		sb.WriteString("    <content>\n")
 		sb.WriteString(fmt.Sprintf("      %s\n", m.ExtractText()))
 		sb.WriteString("    </content>\n")
+		if includeToolCalls {
+			for _, call := range m.ToolCalls {
+				fmt.Fprintf(&sb, "    <tool_call id=%q name=%q>%s</tool_call>\n", call.ID, call.Function.Name, call.Function.Arguments)
+			}
+			if m.ToolCallID != "" {
+				fmt.Fprintf(&sb, "    <tool_call_id>%s</tool_call_id>\n", m.ToolCallID)
+			}
+		}
 		if m.ReasoningContent != "" {
 			sb.WriteString("    <reasoning>\n")
 			sb.WriteString(fmt.Sprintf("      %s\n", m.ReasoningContent))
@@ -280,7 +283,7 @@ func (r *Runner) runCompression(ctx context.Context, msgs []llm.Message, taskKey
 		return msgs, nil
 	}
 
-	contextXML := buildMessageXML(msgs[part.frozenEnd:part.compressEnd])
+	contextXML := buildMessageXML(msgs[part.frozenEnd:part.compressEnd], r.task.Compression.IncludeToolCalls)
 
 	compressionMsgs := make([]llm.Message, 0, len(r.task.Compression.Messages))
 	for _, m := range r.task.Compression.Messages {
@@ -311,6 +314,9 @@ func (r *Runner) runCompression(ctx context.Context, msgs []llm.Message, taskKey
 	// llm_request line reaches the session JSONL before the response: a run
 	// killed mid-request now leaves an llm_request with no response, which
 	// resume ignores (applyResumeLine has no case for it).
+	if r.task.StopAtTokenBudget && r.investigationBudgetSpent() {
+		return msgs, llm.ErrTokenBudget
+	}
 	fs := r.deps.Session.GetOrCreateFileSession(taskKey)
 	rec := fs.AppendTaskRecord(session.MemoryCompressionTask, compressionMsgs)
 

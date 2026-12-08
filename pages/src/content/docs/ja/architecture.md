@@ -16,7 +16,7 @@ flowchart TD
     D["<b>filter & rules</b><br/><span style='font-size:0.85em'>6-gate filter (selection.go) — drop binaries, secret paths,<br/>excluded paths, unsupported extensions. Pick rule per file.</span>"]
     D2["<b>semantic grouping</b><br/><span style='font-size:0.85em'>One LLM call over file metadata — bundle related<br/>files into groups (max 10 files each)</span>"]
     E["<b>subtask dispatch</b><br/><span style='font-size:0.85em'>For every group in parallel (concurrency=N):<br/>Plan phase (optional) → Main loop × rounds → Comments</span>"]
-    F["<b>output writer</b><br/><span style='font-size:0.85em'>Synchronous line-resolution & review-filter; renders text<br/>or JSON depending on --format / --audience.</span>"]
+    F["<b>global verification and output</b><br/><span style='font-size:0.85em'>Resolve locations, verify the combined candidates,<br/>then render the selected output format.</span>"]
 
     A --> B --> C --> D --> D2 --> E --> F
 ```
@@ -100,7 +100,7 @@ otherwise                                    { skip plan }
 
 main ループは `MAIN_TASK` prompt を組み立て、モデルとツール呼び出しの対話を展開します。完全なツールセットは、plan 段階のツール参照に **`task_done`** と **`code_comment`** を加えたものです。完全な一覧は[ツール](../tools/)を参照してください。
 
-main ループ全体は最大 `MAX_REVIEW_ROUNDS` 回繰り返されます（`--effort` で制御: `low` = 1 ラウンド、`medium` = 2 ラウンド（デフォルト）、`high` = 3 ラウンド）。2 ラウンド目以降は plan の結果を取り除き（それが recall の上限になってしまうのを避けるため）、前のラウンドで確定したコメントを「すでに見つかった指摘」のコンテキストとして渡し、モデルに**新しい**問題を探させます。あるラウンドで新しい指摘が出なかった場合、または確定コメント数が上限に達した場合は、早期に停止します。
+main ループ全体は最大 `MAX_REVIEW_ROUNDS` 回繰り返されます（`--effort` で制御: `low` = 1 ラウンド、`medium` = 2 ラウンド（デフォルト）、`high` = 3 ラウンド）。2 ラウンド目以降は plan の結果を取り除き（それが recall の上限になってしまうのを避けるため）、前のラウンドで報告されたコメントを「すでに見つかった指摘」のコンテキストとして渡し、モデルに**新しい**問題を探させます。あるラウンドで新しい指摘が出なかった場合、または候補コメント数が上限に達した場合は、早期に停止します。
 
 ```
 loop up to MAX_TOOL_REQUEST_TIMES (default 100):
@@ -122,7 +122,7 @@ loop up to MAX_TOOL_REQUEST_TIMES (default 100):
 4. context がキャンセルされた。
 5. `addNextMessage` が false を返した。圧縮してもメッセージバッファを警告しきい値以下に戻せなかった場合です。
 
-いずれの場合でも、収集済みの `code_comment` 呼び出しがレビューコメントになります。
+いずれの場合でも、収集済みの `code_comment` 呼び出しから候補コメントが得られます。
 
 ## メモリ圧縮
 
@@ -165,9 +165,9 @@ compress ゾーンは XML としてレンダリングされ、`MEMORY_COMPRESSIO
 
 1. **行解決**（worker 内）: `existing_code` をスライディングウィンドウアルゴリズムで diff と照合し、正確な `start_line` / `end_line` を計算します。照合に失敗した場合は両方ともデフォルトで `0` になります。行範囲 `0` は「アンカーされていない」コメントの暗黙のシグナルであり、ユーザーが手動で位置を特定する必要があります（格納されるフラグはありません。下流のコンシューマーが `start_line == 0` をチェックします）。
 2. **再配置タスク** *（任意のフォールバック）*: 行解決がより複雑な diff で失敗したとき、OCR は `RE_LOCATION_TASK` prompt を実行し、モデルにスニペットの再アンカーを依頼します。書き換えられた `existing_code` 文字列に有用です。
-3. **レビューフィルター**: main ループの終了後（worker プールが空になったあと）、`REVIEW_FILTER_TASK` の LLM 呼び出しが、収集されたコメントを diff と照合してチェックし、明らかに誤りと証明できるコメントを削除します。ここでのエラーは記録されたうえで無視されます。
-4. **2 回目の行解決**: `Agent.Run` が戻ったあと、トップレベルのコマンドが完全なコメントセットに対して `diff.ResolveLineNumbers` を再実行します（`cmd/opencodereview/review_cmd.go` を参照）。`existing_code` が複数ファイルにまたがる、あるいは再配置ステップで更新されたコメントを捕捉するためです。
-5. **レンダリング**: `--format` に従って text または JSON にレンダリングします。
+3. **候補コメントの行番号を解決する**: すべてのグループと非同期処理が終わった時点で行番号を確定します。ファイルごとのチェックポイントには、再開時に使うフィルター適用前の候補が残ります。
+4. **全体を検証する**: Verify は全候補をまとめて変更内容と照合します。ソースコードが否定する指摘を除き、重複が確認できた場合は元のコメントを 1 件だけ残します。検証が途中で止まっても有効な判定は適用し、未判定の候補は残します。`--no-filter` でこの段階をスキップできます。
+5. **出力する**: テキスト、JSON、SARIF のいずれにも同じ最終コメントを出力します。
 
 ## token 予算ガード
 
@@ -187,7 +187,7 @@ if countMessagesTokens(messages) > tokenLimit {
 
 ## テンプレートとプレースホルダー
 
-`internal/config/template/task_template.json` には**6 つの prompt** が含まれます:
+コメント全体の検証には `internal/config/template/verify_template.json` を使います。次のレビュータスクでは `internal/config/template/task_template.json` を使います。
 
 | Key | 用途 |
 |---|---|
@@ -195,7 +195,6 @@ if countMessagesTokens(messages) > tokenLimit {
 | `PLAN_TASK` | plan 段階。チェックリストを生成します。 |
 | `MAIN_TASK` | main レビューループ。`code_comment` 呼び出しを発行します。 |
 | `MEMORY_COMPRESSION_TASK` | compress ゾーンを要約します。 |
-| `REVIEW_FILTER_TASK` | ループ後に、明らかに誤りと証明できるコメントを削除する処理。 |
 | `RE_LOCATION_TASK` | `existing_code` を照合できないコメントを再アンカーします。 |
 
 各 prompt は `{role, prompt_file}` 参照のリストで、テンプレートディレクトリ内の `.md` ファイルを指します（例: `{"role": "system", "prompt_file": "main_task_system.md"}`）。読み込み時に `resolveConversation` がこれらのファイルをメモリ内の `{role, content}` メッセージに読み込み、その後テンプレートのプレースホルダーがグループごとに解決されます:
@@ -207,13 +206,11 @@ if countMessagesTokens(messages) > tokenLimit {
 | `{{diffs}}` | 現在のグループに含まれる全ファイルの diff。各ファイルが `<file>` 要素に包まれ、全体が `<review_files>` に入ります。 |
 | `{{file_list}}` | （`GROUPING_TASK` のみ）変更ファイルのメタデータ一覧: パス、状態、`+`/`-` 行数。 |
 | `{{plan_guidance}}` | plan 段階の出力。plan がスキップされた場合は削除されます。 |
-| `{{confirmed_comments}}` | 前のラウンドで確定した指摘。1 ラウンド目は空で削除されます。 |
+| `{{reported_comments}}` | 前のラウンドで報告された指摘。1 ラウンド目は空で削除されます。 |
 | `{{plan_tools}}` | plan 段階のツール定義のプレーンテキスト（`formatToolDefs` でレンダリング）。`PLAN_TASK` の system prompt に使用されます。 |
 | `{{requirement_background}}` | `--background` または `--background-file` の有効な内容（ファイルが優先）。 |
 | `{{current_system_date_time}}` | 実行時のローカルタイムスタンプ。形式は `YYYY-MM-DD HH:MM`（秒やタイムゾーンなし）。 |
 | `{{context}}` | （圧縮時のみ）要約対象の XML レンダリング済みメッセージ。 |
-| `{{path}}` | グループのキー（グループ内のファイルパスをカンマ区切りで連結）。`REVIEW_FILTER_TASK` に使用されます。 |
-| `{{comments}}` | 蓄積されたコメント（JSON）。`REVIEW_FILTER_TASK` に使用されます。 |
 
 プレースホルダーの置換は [`agent.go`](https://github.com/alibaba/open-code-review/blob/main/internal/agent/agent.go) にあります。テンプレート自体は CLI では上書きできません。prompt を変更するには、[`task_template.json`](https://github.com/alibaba/open-code-review/blob/main/internal/config/template/task_template.json) を編集して再ビルドする必要があります。組み込みツール定義も実行時には上書きできません。プロジェクトの指針にはレビュールールと背景情報、外部業務コンテキストには MCP を使用してください。[ツール](../tools/#customizing-tools)を参照してください。
 

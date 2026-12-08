@@ -177,12 +177,16 @@ func peekRecords(reader io.Reader, summary *SessionSummary) error {
 			return
 		}
 
-		// Count comments from review_item_done/reused records
-		if len(line) > 0 && (bytes.Contains(line, []byte(`"review_item_done"`)) || bytes.Contains(line, []byte(`"review_item_reused"`))) {
+		if bytes.Contains(line, []byte(`"review_item_done"`)) || bytes.Contains(line, []byte(`"review_item_reused"`)) || bytes.Contains(line, []byte(`"review_verification"`)) {
 			var rec map[string]any
 			if err := json.Unmarshal(line, &rec); err == nil {
 				if comments, ok := rec["comments"].([]any); ok {
-					summary.CommentCount += len(comments)
+					switch rec["type"] {
+					case "review_verification":
+						summary.CommentCount = len(comments)
+					case "review_item_done", "review_item_reused":
+						summary.CommentCount += len(comments)
+					}
 				}
 			}
 		}
@@ -286,6 +290,7 @@ const (
 
 var sessionLevelPaths = map[string]bool{
 	"__grouping__": true,
+	"__verify__":   true,
 }
 
 func isSessionLevelPath(fp string) bool {
@@ -657,10 +662,13 @@ func readSession(reader io.Reader, sessionID string) (*ViewSession, error) {
 				}
 			}
 
-		case "review_item_done", "review_item_reused":
+		case "review_verification", "review_item_done", "review_item_reused":
 			fp, _ := rec["filePath"].(string)
 			recUUID, _ := rec["uuid"].(string)
 			if comments, ok := rec["comments"].([]any); ok {
+				if header.Type == "review_verification" {
+					vs.Comments = nil
+				}
 				for ci, c := range comments {
 					cm, ok := c.(map[string]any)
 					if !ok {

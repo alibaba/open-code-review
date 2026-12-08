@@ -16,7 +16,7 @@ flowchart TD
     D["<b>filtre ve kurallar</b><br/><span style='font-size:0.85em'>6 aşamalı filtre (selection.go) — ikili dosyaları, gizli dosya yollarını,<br/>dışlanan yolları ve desteklenmeyen uzantıları ele. Dosya kuralını seç.</span>"]
     D2["<b>anlamsal gruplama</b><br/><span style='font-size:0.85em'>Dosya üst verileriyle tek LLM çağrısı — ilişkili<br/>dosyaları grupla (grup başına en fazla 10)</span>"]
     E["<b>alt görev dağıtımı</b><br/><span style='font-size:0.85em'>Grupları paralel çalıştır (concurrency=N):<br/>Plan (isteğe bağlı) → Ana döngü × turlar → Yorumlar</span>"]
-    F["<b>çıktı yazıcısı</b><br/><span style='font-size:0.85em'>Senkron satır belirleme ve yorum filtresi;<br/>--format / --audience seçimine göre metin veya JSON.</span>"]
+    F["<b>toplu doğrulama ve çıktı</b><br/><span style='font-size:0.85em'>Satırları belirle, tüm adayları birlikte doğrula,<br/>ardından seçilen biçimde çıktı üret.</span>"]
 
     A --> B --> C --> D --> D2 --> E --> F
 ```
@@ -122,7 +122,7 @@ Döngü beş koşuldan biriyle sona erer:
 4. Bağlam iptal edilir.
 5. Sıkıştırma mesaj tamponunu uyarı eşiğinin altına indiremediği için `addNextMessage` false döndürür.
 
-Her durumda biriken `code_comment` çağrıları inceleme yorumlarına dönüşür.
+Her durumda biriken `code_comment` çağrıları aday yorumlar üretir.
 
 ### İnceleme turları {#review-rounds}
 
@@ -134,7 +134,7 @@ Büyük gruplarda daha fazla bulgu yakalamak için ana döngü grup başına `MA
 | `medium` (varsayılan) | 2 |
 | `high` | 3 |
 
-İlk turdan sonraki her tur, önceki turlarda doğrulanan bulguları `{{confirmed_comments}}` olarak ekleyerek `MAIN_TASK` görevini yeniden çalıştırır. Plan **eklenmez**; belirgin sorunlar bulunduktan sonra plan, incelemenin kapsamını sınırlayabilir. Yeni bulgu çıkmadığında, doğrulanmış yorum sınırına ulaşıldığında veya toplam token bütçesi (`--max-tokens-budget`) tükendiğinde turlar erken sonlanır.
+İlk turdan sonraki her tur, önceki turlarda bildirilen bulguları `{{reported_comments}}` olarak ekleyerek `MAIN_TASK` görevini yeniden çalıştırır. Plan **eklenmez**; belirgin sorunlar bulunduktan sonra plan, incelemenin kapsamını sınırlayabilir. Yeni bulgu çıkmadığında, aday yorum sınırına ulaşıldığında veya toplam token bütçesi (`--max-tokens-budget`) tükendiğinde turlar erken sonlanır.
 
 ## Bellek sıkıştırma {#memory-compression}
 
@@ -178,9 +178,9 @@ Her `code_comment` çağrısı bir veya daha fazla ham yorum üretir. Ana araç 
 
 1. **Satır belirleme** (işçi içinde) — `existing_code`, kayan pencere algoritmasıyla farkta aranır; `start_line` / `end_line` belirlenir. Eşleşme yoksa ikisi de `0` olur. `0`, kullanıcının yerini elle bulması gereken konumlandırılmamış yorumun örtük işaretidir; ayrı bir bayrak saklanmaz, tüketiciler `start_line == 0` kontrolü yapar.
 2. **Yeniden konumlandırma** (isteğe bağlı yedek yol) — Basit olmayan bir farkta satır belirleme başarısızsa `RE_LOCATION_TASK`, modelden parçayı yeniden konumlandırmasını ister. Bu, `existing_code` metni farklı sözcüklerle ifade edildiğinde yararlıdır.
-3. **İnceleme filtresi** — Ana döngü ve işçi havuzu tamamlandıktan sonra `REVIEW_FILTER_TASK`, yorumları farkla karşılaştırır ve yanlış olduğu kanıtlanabilenleri kaldırır. Buradaki hatalar kaydedilir ve yok sayılır.
-4. **İkinci satır belirleme geçişi** — `Agent.Run` döndükten sonra üst düzey komut tüm yorumlarda `diff.ResolveLineNumbers` çalıştırır (`cmd/opencodereview/review_cmd.go`). Birden fazla dosyaya yayılan veya yeniden konumlandırmada güncellenmiş `existing_code` parçaları böylece yakalanır.
-5. **Çıktı oluşturma** — `--format` seçimine göre metin veya JSON üretir.
+3. **Aday yorumların satırlarını belirleme** — Tüm gruplar ve asenkron yorum işçileri tamamlandığında satır konumları belirlenir. Dosya denetim noktaları, incelemeye devam edilebilmesi için filtrelenmemiş adayları saklar.
+4. **Toplu doğrulama** — Verify tüm adayları değişikliklerle karşılaştırır. Kaynak kodun çürüttüğü yorumları eler ve yinelendiği doğrulanan her yorum grubundan bir özgün yorum bırakır. Doğrulama erken durursa geçerli kararları uygular, hakkında karar verilmeyen adayları korur. `--no-filter` bu adımı atlar.
+5. **Çıktı** — Metin, JSON ve SARIF çıktılarında aynı nihai yorumlar yer alır.
 
 ## Token bütçesi korumaları {#token-budget-guards}
 
@@ -200,7 +200,7 @@ Bu kontrol, çok büyük farkları (otomatik üretilmiş kilit dosyaları, binle
 
 ## Şablon ve yer tutucular {#the-template-placeholders}
 
-`internal/config/template/task_template.json` **altı istem** içerir:
+Yorumların topluca doğrulanması için `internal/config/template/verify_template.json` kullanılır. Aşağıdaki inceleme görevleri `internal/config/template/task_template.json` kullanır:
 
 | Anahtar | Amaç |
 | --- | --- |
@@ -208,7 +208,6 @@ Bu kontrol, çok büyük farkları (otomatik üretilmiş kilit dosyaları, binle
 | `PLAN_TASK` | Planlama aşamasında kontrol listesi üretir. |
 | `MAIN_TASK` | Ana inceleme döngüsünde `code_comment` çağrıları üretir. |
 | `MEMORY_COMPRESSION_TASK` | Sıkıştırılacak bölgeyi özetler. |
-| `REVIEW_FILTER_TASK` | Döngü sonrasında yanlışlığı kanıtlanabilen yorumları kaldırır. |
 | `RE_LOCATION_TASK` | `existing_code` eşleştirilemeyen yorumu yeniden konumlandırır. |
 
 Her istem, şablon dizinindeki `.md` dosyalarını gösteren `{role, prompt_file}` başvurularından oluşur (ör. `{"role": "system", "prompt_file": "main_task_system.md"}`). Yüklenirken `resolveConversation`, bu dosyaları bellekte `{role, content}` mesajlarına dönüştürür. Ardından yer tutucular grup bazında çözümlenir:
@@ -219,14 +218,12 @@ Her istem, şablon dizinindeki `.md` dosyalarını gösteren `{role, prompt_file
 | `{{change_files}}` | PR'da bu grubun dışındaki tüm değişen dosyaların durumu ve yolu. |
 | `{{diffs}}` | Dosya başına bir XML öğesiyle grubun farkları. |
 | `{{plan_guidance}}` | Planlama çıktısı; plan atlandığında veya 2. ve sonraki turlarda kaldırılır. |
-| `{{confirmed_comments}}` | Önceki turlarda doğrulanan bulgular; ilk turda boştur. |
+| `{{reported_comments}}` | Önceki turlarda bildirilen bulgular; ilk turda boştur. |
 | `{{plan_tools}}` | `formatToolDefs` tarafından düz metne dönüştürülen planlama araçları; `PLAN_TASK` sistem isteminde kullanılır. |
 | `{{requirement_background}}` | `--background` veya `--background-file` ile sağlanan bağlam; dosya önceliklidir. |
 | `{{current_system_date_time}}` | Çalıştırmanın yerel tarih ve saati; `YYYY-MM-DD HH:MM`, saniye ve saat dilimi olmadan. |
 | `{{file_list}}` | Yalnızca gruplamada: dosya yolu, durum ve `+/-` sayıları. |
 | `{{context}}` | Yalnızca sıkıştırmada: özetlenecek XML mesajları. |
-| `{{path}}` | `REVIEW_FILTER_TASK` için grup anahtarı; sıralı yolların virgülle birleşimi. |
-| `{{comments}}` | `REVIEW_FILTER_TASK` için biriken yorumlar (JSON). |
 
 Yer tutucu değiştirme [`agent.go`](https://github.com/alibaba/open-code-review/blob/main/internal/agent/agent.go) içindedir. Şablon komut satırından değiştirilemez; istemleri değiştirmek için [`task_template.json`](https://github.com/alibaba/open-code-review/blob/main/internal/config/template/task_template.json) düzenlenip yeniden derlenir. Yerleşik araç tanımları da gömülüdür ve çalışma anında değiştirilemez. Proje yönlendirmesi için inceleme kurallarını ve bağlamı, dış iş bağlamı için MCP'yi kullanın; bkz. [Araçlar](../tools/#customizing-tools).
 

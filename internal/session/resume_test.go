@@ -128,7 +128,7 @@ func TestReusableItem_ManifestFailureIsNotReusable(t *testing.T) {
 			},
 		},
 	}
-	if _, ok := s.ReusableItem("fp-failed"); ok {
+	if _, ok := s.CompletedReviewItem("fp-failed"); ok {
 		t.Error("an item the parent manifest settled as failed must be reviewed again")
 	}
 }
@@ -631,7 +631,7 @@ func TestLoadReviewResumeState_CorruptLineDoesNotAbortLoad(t *testing.T) {
 	}
 	// Records on both sides of the bad line survive — replay does not stop at it.
 	for _, fp := range []string{"fp-good", "fp-later"} {
-		if _, ok := state.ReusableItem(fp); !ok {
+		if _, ok := state.CompletedReviewItem(fp); !ok {
 			t.Errorf("%s should still be reusable", fp)
 		}
 	}

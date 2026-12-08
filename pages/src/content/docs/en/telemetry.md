@@ -213,6 +213,7 @@ under the OCR storage directory (default `~/.opencodereview`). A collector watch
 `raw/*/*.jsonl` also receives Analysis attempts from `ocr review --analysis`.
 Filter `task_type` by `analysis_task` or `main_task` for Analysis or Review main
 requests respectively. Both use `memory_compression_task` for context compression.
+Filter by `verify_task` for requests that verify the combined review comments.
 
 Raw capture is off by default. With streaming enabled, the
 capture reads the entire response body before handing it on to the
@@ -314,7 +315,7 @@ run that's:
 
 - 1 `review.run` span + 1 `diff.parse` span + 1
   `subtask.execute.group.<group-key>` span per reviewed group (plus its
-  `plan.execute` / `main.loop` / `review_filter.execute` children) + 1
+  `plan.execute` / `main.loop` children) + 1
   short-lived `event.*` span per decision-point event, plus
   `llm.request` and `tool.execute.<tool-name>` spans.
 - The total span count depends on the reviewed groups, review rounds,

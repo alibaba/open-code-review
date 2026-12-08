@@ -178,8 +178,6 @@ export const id: TranslationKeys = {
   'docs.reviewAgentDesc': 'Hanya menampilkan ringkasan akhir tanpa proses eksekusi, sesuai untuk pipeline otomatisasi.',
   'docs.reviewPreviewLabel': 'Pratinjau Dry Run',
   'docs.reviewPreviewDesc': 'Menampilkan daftar berkas yang akan ditinjau beserta statistiknya (jumlah berkas, baris yang berubah), tanpa pemanggilan LLM dan tanpa biaya. Berguna untuk memeriksa cakupan sebelum peninjauan lengkap.',
-  'docs.reviewToggles': 'Pengaturan Tahap Peninjauan: --no-filter',
-  'docs.reviewTogglesFilterDesc': 'Mempertahankan semua komentar tinjauan dan melewati pemanggilan LLM REVIEW_FILTER_TASK untuk pascapemrosesan setiap berkas.',
   'docs.reviewFlags': 'Referensi Flag',
   'docs.reviewFlagCol1': 'Flag',
   'docs.reviewFlagCol2': 'Deskripsi',

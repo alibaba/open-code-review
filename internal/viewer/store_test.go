@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 
@@ -21,6 +22,44 @@ func writeJSONL(t *testing.T, path string, lines ...string) {
 	}
 	if err := os.WriteFile(path, []byte(content), 0644); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestVerificationSupersedesCheckpointComments(t *testing.T) {
+	for _, final := range []string{`[]`, `[{"path":"keep.go","content":"kept"}]`} {
+		data := strings.Join([]string{
+			`{"type":"session_start","timestamp":"2026-01-01T00:00:00Z"}`,
+			`{"type":"review_item_done","comments":[{"path":"discard.go","content":"rejected"},{"path":"keep.go","content":"kept"}]}`,
+			`{"type":"review_verification","comments":` + final + `}`,
+			`{"type":"session_end"}`,
+		}, "\n")
+		want := 0
+		if final != "[]" {
+			want = 1
+		}
+		var summary SessionSummary
+		if err := peekRecords(strings.NewReader(data), &summary); err != nil || summary.CommentCount != want {
+			t.Fatalf("summary count=%d error=%v", summary.CommentCount, err)
+		}
+		view, err := readSession(strings.NewReader(data), "test")
+		if err != nil || len(view.Comments) != want || want > 0 && view.Comments[0].FilePath != "keep.go" {
+			t.Fatalf("view=%+v error=%v", view, err)
+		}
+	}
+}
+
+func TestLegacyFilterSession(t *testing.T) {
+	for _, tool := range []string{"report_incorrect_comments", "approve_all_comments"} {
+		data := `{"type":"llm_request","filePath":"a.go","taskType":"review_filter_task"}` + "\n" +
+			`{"type":"llm_response","filePath":"a.go","taskType":"review_filter_task","tool_calls":[{"name":"` + tool + `"}]}`
+		view, err := readSession(strings.NewReader(data), "legacy")
+		if err != nil || len(view.Files) != 1 {
+			t.Fatalf("read legacy session: %+v, %v", view, err)
+		}
+		cards := view.Files[0].Tasks["review_filter_task"]
+		if len(cards) != 1 || len(cards[0].ToolCalls) != 1 || cards[0].ToolCalls[0].Name != tool || !cards[0].ToolCalls[0].Ok {
+			t.Fatalf("legacy %s call not recognized: %+v", tool, cards)
+		}
 	}
 }
 

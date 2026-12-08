@@ -265,5 +265,34 @@
         "additionalProperties": false
       }
     }
+  },
+  {
+    "name": "submit_verdicts",
+    "definition": {
+      "name": "submit_verdicts",
+      "description": "Submit or revise evidence-backed verdicts for one or more candidates. Completion is automatic once all IDs and duplicate relationships validate.",
+      "parameters": {
+        "type": "object",
+        "required": ["verdicts"],
+        "additionalProperties": false,
+        "properties": {
+          "verdicts": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "required": ["id", "fact", "reason"],
+              "additionalProperties": false,
+              "properties": {
+                "id": {"type": "string"},
+                "fact": {"type": "string", "enum": ["supported", "refuted", "uncertain"]},
+                "reason": {"type": "string", "description": "Explain how the reviewed code supports or contradicts the claim, or what remains uncertain. For a duplicate, also explain why the same fix resolves both claims."},
+                "duplicate_of": {"type": "string"}
+              }
+            }
+          }
+        }
+      }
+    }
   }
 ]

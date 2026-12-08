@@ -115,6 +115,9 @@ func TestScanBudgetJSON(t *testing.T) {
 			if out.Status != tc.wantStatus {
 				t.Errorf("status = %q, want %q", out.Status, tc.wantStatus)
 			}
+			if strings.Contains(raw, `"verification":`) {
+				t.Error("scan must not report review verification")
+			}
 			if out.Summary == nil {
 				t.Fatal("summary must be present")
 			}

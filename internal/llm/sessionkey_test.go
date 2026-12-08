@@ -82,7 +82,7 @@ func TestSessionTaskKeyProviderSafeLength(t *testing.T) {
 		"main_task",
 		"memory_compression_task",
 		"re_location_task",
-		"review_filter_task",
+		"verify_task",
 	}
 
 	seen := make(map[string]string, len(taskTypes))

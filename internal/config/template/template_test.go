@@ -40,7 +40,6 @@ func TestValidateUnsupportedToolBindings(test *testing.T) {
 					"PLAN_TASK":               tpl.PlanTask,
 					"MEMORY_COMPRESSION_TASK": &tpl.MemoryCompressionTask,
 					"RE_LOCATION_TASK":        tpl.ReLocationTask,
-					"REVIEW_FILTER_TASK":      tpl.ReviewFilterTask,
 					"GROUPING_TASK":           tpl.GroupingTask,
 				}
 				validate = tpl.Validate
@@ -237,9 +236,6 @@ func TestLoadDefault_FieldsPopulated(t *testing.T) {
 	if tpl.ReLocationTask == nil {
 		t.Fatal("ReLocationTask is nil, expected non-nil")
 	}
-	if tpl.ReviewFilterTask == nil {
-		t.Fatal("ReviewFilterTask is nil, expected non-nil")
-	}
 	if tpl.MaxTokens != 200000 {
 		t.Errorf("MaxTokens = %d, want 200000", tpl.MaxTokens)
 	}
@@ -277,7 +273,6 @@ func TestLoadDefault_PlaceholdersPresent(t *testing.T) {
 		{"MainTask user has diffs", tpl.MainTask.Messages[1].Content, "{{diffs}}"},
 		{"PlanTask system has plan_tools", tpl.PlanTask.Messages[0].Content, "{{plan_tools}}"},
 		{"MemoryCompression user has context", tpl.MemoryCompressionTask.Messages[1].Content, "{{context}}"},
-		{"ReviewFilter user has comments", tpl.ReviewFilterTask.Messages[1].Content, "{{comments}}"},
 		{"ReLocation user has diff (single brace)", tpl.ReLocationTask.Messages[1].Content, "{diff}"},
 	}
 

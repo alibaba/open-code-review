@@ -1,0 +1,27 @@
+{
+  "MAIN_TASK": {
+    "tools": ["file_read", "file_read_diff", "file_find", "code_search", "submit_verdicts"],
+    "messages": [
+      {"role": "system", "prompt_file": "verify_system.md"},
+      {"role": "user", "prompt_file": "verify_task.md"}
+    ]
+  },
+  "FINAL_ROUND": {
+    "tools": ["submit_verdicts"],
+    "messages": [{"role": "user", "prompt_file": "verify_final_round.md"}]
+  },
+  "MEMORY_COMPRESSION_TASK": {
+    "messages": [
+      {"role": "system", "prompt_file": "verify_compression_system.md"},
+      {"role": "user", "prompt_file": "memory_compression_task_user.md"}
+    ]
+  },
+  "COMPARISON_NOTES": {
+    "range": "`old` is the resolved merge base of the supplied refs; `new` is the pinned target commit.",
+    "commit": "`old` is the first parent (the empty tree for a root commit); `new` is the pinned reviewed commit.",
+    "workspace": "`old` is the pinned workspace base (the empty tree for an unborn branch). The captured patches include uncommitted changes; `new` code tools read the working tree, not HEAD."
+  },
+  "MAX_TOKENS": 200000,
+  "MAX_COMPLETION_TOKENS": 16384,
+  "MAX_TOOL_REQUEST_TIMES": 100
+}

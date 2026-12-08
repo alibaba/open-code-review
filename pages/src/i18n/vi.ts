@@ -178,8 +178,6 @@ export const vi: TranslationKeys = {
   'docs.reviewAgentDesc': 'Chỉ xuất bản tóm tắt cuối cùng mà không có quá trình thực thi, phù hợp cho các pipeline tự động hóa.',
   'docs.reviewPreviewLabel': 'Xem trước Dry-Run',
   'docs.reviewPreviewDesc': 'Liệt kê các tệp sẽ được rà soát cùng số liệu thống kê (số tệp, số dòng thay đổi) — không gọi LLM, không tốn chi phí. Hữu ích để kiểm tra phạm vi trước một lần rà soát đầy đủ.',
-  'docs.reviewToggles': 'Công tắc giai đoạn rà soát: --no-filter',
-  'docs.reviewTogglesFilterDesc': 'Giữ lại mọi nhận xét rà soát và bỏ qua lệnh gọi hậu xử lý LLM REVIEW_FILTER_TASK cho từng tệp.',
   'docs.reviewFlags': 'Tham chiếu cờ',
   'docs.reviewFlagCol1': 'Cờ',
   'docs.reviewFlagCol2': 'Mô tả',

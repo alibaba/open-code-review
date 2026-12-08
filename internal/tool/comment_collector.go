@@ -90,27 +90,3 @@ func (c *CommentCollector) ReplaceSince(start int, replacements []model.LlmComme
 	}
 	c.comments = append(c.comments[:start:start], replacements...)
 }
-
-// RemoveByPathAndIndices removes comments for a given path whose per-path index
-// (0-based position among all comments with that path) is in the indices set.
-func (c *CommentCollector) RemoveByPathAndIndices(path string, indices map[int]struct{}) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	kept := c.comments[:0]
-	pathIdx := 0
-	for _, cm := range c.comments {
-		if cm.Path == path {
-			if _, remove := indices[pathIdx]; remove {
-				pathIdx++
-				continue
-			}
-			pathIdx++
-		}
-		kept = append(kept, cm)
-	}
-	tail := c.comments[len(kept):]
-	for i := range tail {
-		tail[i] = model.LlmComment{}
-	}
-	c.comments = kept
-}

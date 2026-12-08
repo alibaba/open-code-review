@@ -71,7 +71,7 @@ func TestAgent_Getters(t *testing.T) {
 	if a.FilesReviewed() != 2 {
 		t.Errorf("FilesReviewed() = %d, want 2", a.FilesReviewed())
 	}
-	diffs := a.Diffs()
+	diffs := a.diffs()
 	if len(diffs) != 2 {
 		t.Fatalf("Diffs() len = %d, want 2", len(diffs))
 	}

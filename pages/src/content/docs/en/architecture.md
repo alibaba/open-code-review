@@ -19,7 +19,7 @@ flowchart TD
     D["<b>filter & rules</b><br/><span style='font-size:0.85em'>6-gate filter (selection.go) — drop binaries, secret paths,<br/>excluded paths, unsupported extensions. Pick rule per file.</span>"]
     D2["<b>semantic grouping</b><br/><span style='font-size:0.85em'>One LLM call over file metadata — bundle related<br/>files into groups (max 10 files each)</span>"]
     E["<b>subtask dispatch</b><br/><span style='font-size:0.85em'>For every group in parallel (concurrency=N):<br/>Plan phase (optional) → Main loop × rounds → Comments</span>"]
-    F["<b>output writer</b><br/><span style='font-size:0.85em'>Synchronous line-resolution & review-filter; renders text<br/>or JSON depending on --format / --audience.</span>"]
+    F["<b>global verification and output</b><br/><span style='font-size:0.85em'>Resolve locations, verify the combined candidates,<br/>then render the selected output format.</span>"]
 
     A --> B --> C --> D --> D2 --> E --> F
 ```
@@ -192,7 +192,7 @@ The loop has five exit conditions:
 5. `addNextMessage` returned false — compression couldn't bring the
    message buffer back under the warning threshold.
 
-In all cases collected `code_comment` calls become review comments.
+In all cases collected `code_comment` calls produce candidate comments.
 
 ### Review rounds
 
@@ -207,10 +207,10 @@ group, to improve recall on large groups. The round count is set by the
 | `high` | 3 |
 
 Each round after the first re-runs `MAIN_TASK` with the findings already
-confirmed by earlier rounds injected as `{{confirmed_comments}}`, and
+reported by earlier rounds injected as `{{reported_comments}}`, and
 **without** the plan — a plan tends to act as a coverage ceiling once the
 obvious issues are found. Rounds stop early when a round adds no new
-findings, when the confirmed-comment cap is reached, or when the
+findings, when the candidate comment cap is reached, or when the
 aggregate token budget (`--max-tokens-budget`) is exhausted.
 
 ## Memory compression
@@ -310,16 +310,9 @@ main tool-use loop never blocks on post-processing:
    fails on a non-trivial diff, OCR runs the `RE_LOCATION_TASK` prompt
    asking the model to re-anchor the snippet. Useful for paraphrased
    `existing_code` strings.
-3. **Review filter** — after the main loop finishes (and the worker pool
-   drains), the `REVIEW_FILTER_TASK` LLM call inspects the collected
-   comments against the diff and removes ones that are provably
-   incorrect. Errors here are logged and ignored.
-4. **Second line-resolution pass** — once `Agent.Run` returns, the
-   top-level command re-runs `diff.ResolveLineNumbers` over the full
-   comment set (see `cmd/opencodereview/review_cmd.go`) to catch
-   comments whose `existing_code` spans multiple files or was updated by
-   the re-location step.
-5. **Render** — into text or JSON depending on `--format`.
+3. **Resolve candidate lines** after all groups and asynchronous comment workers finish. File checkpoints retain the unfiltered candidates for resume.
+4. **Verify** once across the combined candidates. The model explains in `reason` how the diff or code supports or contradicts each claim, or why the evidence is inconclusive. The runner checks candidate IDs and duplicate links, not the explanation against individual source lines. It applies valid verdicts even if verification stops early. Refuted claims and duplicates of supported, retained representatives are dropped; uncertain and undecided claims stay. A changed workspace invalidates the entire verification. `--no-filter` bypasses this stage.
+5. **Render** the same published comments as text, JSON or SARIF.
 
 ## Token budget guards
 
@@ -345,7 +338,7 @@ grouping — see `enforceGroupTokenBudget` above.
 
 ## The template & placeholders
 
-`internal/config/template/task_template.json` holds **six prompts**:
+Global comment verification uses `internal/config/template/verify_template.json`. The review tasks listed below use `internal/config/template/task_template.json`:
 
 | Key | Purpose |
 |---|---|
@@ -353,7 +346,6 @@ grouping — see `enforceGroupTokenBudget` above.
 | `PLAN_TASK` | Planning phase — produces a checklist. |
 | `MAIN_TASK` | Main review loop — emits `code_comment` calls. |
 | `MEMORY_COMPRESSION_TASK` | Summarises the compress zone. |
-| `REVIEW_FILTER_TASK` | Post-loop pass that removes provably-incorrect comments. |
 | `RE_LOCATION_TASK` | Re-anchors a comment whose `existing_code` couldn't be matched. |
 
 Each prompt is a list of `{role, prompt_file}` references that point to
@@ -369,14 +361,12 @@ per-group:
 | `{{change_files}}` | Status + path of every changed file in the PR *outside* this group. |
 | `{{diffs}}` | The group's diffs, one XML element per file. |
 | `{{plan_guidance}}` | Output of the plan phase, or removed when plan is skipped or on rounds 2+. |
-| `{{confirmed_comments}}` | Findings confirmed by earlier review rounds (empty on round 1). |
+| `{{reported_comments}}` | Findings reported in earlier review rounds (empty on round 1). |
 | `{{plan_tools}}` | Plan-phase tool definitions as plain text (rendered by `formatToolDefs`), used in the `PLAN_TASK` system prompt. |
 | `{{requirement_background}}` | The effective background from `--background` or `--background-file` (file takes precedence). |
 | `{{current_system_date_time}}` | Local timestamp for the run, formatted `YYYY-MM-DD HH:MM` (no seconds or timezone). |
 | `{{file_list}}` | (grouping only) file metadata — path, status, `+/-` counts. |
 | `{{context}}` | (compression only) the XML-rendered messages to summarise. |
-| `{{path}}` | Group key (comma-joined sorted paths), used in `REVIEW_FILTER_TASK`. |
-| `{{comments}}` | Accumulated comments (JSON), used in `REVIEW_FILTER_TASK`. |
 
 The placeholder substitution lives in
 [`agent.go`](https://github.com/alibaba/open-code-review/blob/main/internal/agent/agent.go).

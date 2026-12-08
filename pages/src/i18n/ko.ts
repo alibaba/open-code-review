@@ -180,8 +180,6 @@ export const ko: TranslationKeys = {
   'docs.reviewAgentDesc': '실행 과정 없이 최종 요약만 출력합니다. 자동화 파이프라인에 적합합니다.',
   'docs.reviewPreviewLabel': 'Dry-Run 미리보기',
   'docs.reviewPreviewDesc': '리뷰 대상 파일 목록과 통계(파일 수, 변경 라인 수)를 보여줍니다. LLM을 호출하지 않으므로 비용이 들지 않습니다. 본격적인 리뷰 전에 범위를 확인할 때 유용합니다.',
-  'docs.reviewToggles': '리뷰 단계 토글: --no-filter',
-  'docs.reviewTogglesFilterDesc': '리뷰 코멘트를 모두 남기고 파일 단위 REVIEW_FILTER_TASK LLM 후처리 호출을 건너뜁니다.',
   'docs.reviewFlags': '플래그 레퍼런스',
   'docs.reviewFlagCol1': '플래그',
   'docs.reviewFlagCol2': '설명',

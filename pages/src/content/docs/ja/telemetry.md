@@ -161,6 +161,7 @@ JSONL トランスクリプトを使用してください。これらは完全�
 保存先は OCR の保存ディレクトリ（デフォルトは `~/.opencodereview`）内の `raw/<encoded-repo>/<session-id>.jsonl` です。
 `raw/*/*.jsonl` を監視するコレクターには、`ocr review --analysis` の Analysis リクエストも届きます。
 `task_type` で絞り込む場合、Analysis のメインリクエストは `analysis_task`、Review のメインリクエストは `main_task` です。コンテキスト圧縮にはどちらも `memory_compression_task` を使用します。
+候補コメントをまとめて検証するリクエストは `verify_task` で絞り込めます。
 
 生ログの記録はデフォルトで無効です。
 ストリーミング出力を有効にすると、キャプチャはレスポンス全体を読み終えてから後続の処理へ渡します。
@@ -258,7 +259,7 @@ OCR は**すべて**をエクスポートします。サンプリングの設定
 
 - 1 つの `review.run` span + 1 つの `diff.parse` span + レビューされたグループごとに 1 つの
   `subtask.execute.group.<group-key>` span（およびその子の `plan.execute` /
-  `main.loop` / `review_filter.execute`）+ 各決定ポイントのイベントごとに 1 つの短命な `event.*` span、
+  `main.loop`）+ 各決定ポイントのイベントごとに 1 つの短命な `event.*` span、
   および `llm.request` と `tool.execute.<tool-name>` span。
 - span の総数は、レビュー対象のグループ、レビューラウンド数、LLM リクエスト数、ツール実行数によって変わり、
   ファイル数だけでは決まりません。
