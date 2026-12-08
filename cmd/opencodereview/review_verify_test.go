@@ -186,7 +186,11 @@ func TestReviewGlobalVerification(t *testing.T) {
 			if slices.ContainsFunc(report.Warnings, func(w agent.AgentWarning) bool { return w.Type == "verification_incomplete" }) != (scenario == "workspace drift" || scenario == "partial") {
 				t.Fatalf("unexpected warnings: %+v", report.Warnings)
 			}
-			comments, err := session.LoadComments(repo, report.SessionID)
+			sessionRepo, err := resolveRepoDir(repo)
+			if err != nil {
+				t.Fatal(err)
+			}
+			comments, err := session.LoadComments(sessionRepo, report.SessionID)
 			if err != nil || len(comments) != want || want == 1 && comments[0].Content != wantContent {
 				t.Fatalf("published session findings: %+v, %v", comments, err)
 			}
@@ -225,7 +229,7 @@ func TestReviewGlobalVerification(t *testing.T) {
 			if (verification.Status == "skipped" || scenario == "workspace drift") && (verification.Decisions != nil || verification.Input != verification.Kept) {
 				t.Fatalf("unapplied verdicts leaked: %+v", verification)
 			}
-			assertPersistedVerification(t, repo, report)
+			assertPersistedVerification(t, sessionRepo, report)
 		})
 	}
 }
