@@ -234,7 +234,7 @@ Dokumentasi lengkap tersedia di **[open-codereview.ai/docs](https://open-coderev
 
 ## Kontribusi
 
-Proyek ini hadir berkat semua orang yang telah berkontribusi. Lihat [CONTRIBUTING.md](../../CONTRIBUTING.md) untuk mengetahui cara menyiapkan lingkungan pengembangan, membaca pedoman penulisan kode, dan mengirim pull request.
+Proyek ini hadir berkat semua orang yang telah berkontribusi. Lihat [panduan kontribusi](CONTRIBUTING.id-ID.md) untuk mengetahui cara menyiapkan lingkungan pengembangan, membaca pedoman penulisan kode, dan mengirim pull request.
 
 <a href="https://github.com/alibaba/open-code-review/graphs/contributors">
   <img src="https://contrib.rocks/image?repo=alibaba/open-code-review" />
