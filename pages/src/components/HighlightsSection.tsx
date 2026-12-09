@@ -5,7 +5,7 @@ import React, { useRef, useEffect, useState } from 'react';
 import { useTranslation } from '../i18n';
 import { useResponsive } from '../hooks/useResponsive';
 import { useNpmDownloads } from '../hooks/useNpmDownloads';
-import { latestEdition, rankedRows, score } from '../content/benchmarks';
+import { score } from '../content/benchmarks/format';
 
 // npm package name, used to fetch real external download counts
 const NPM_PACKAGE = '@alibaba-group/open-code-review';
@@ -101,8 +101,8 @@ const HighlightsSection: React.FC = () => {
     },
     { value: t('highlights.stat4Value'), label: t('highlights.stat4Label'), caption: t('highlights.stat4Caption') },
     {
-      value: score(rankedRows(latestEdition)[0].f1),
-      label: `AACR-Bench ${latestEdition.id}`,
+      value: score(__BENCHMARK_SUMMARY__.bestF1),
+      label: `AACR-Bench ${__BENCHMARK_SUMMARY__.id}`,
       caption: t('benchmark.bestScore'),
       static: true,
     },

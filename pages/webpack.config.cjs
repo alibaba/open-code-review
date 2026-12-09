@@ -1,6 +1,6 @@
 const path = require('path');
-const { readdirSync } = require('node:fs');
 const { DefinePlugin } = require('webpack');
+const { benchmarkRoot, benchmarkEditionIds, readBenchmarkSummary } = require('./benchmark-editions.cjs');
 const { docsRoot, readEnglishDocIdentifiers } = require('./english-doc-identifiers.cjs');
 const HtmlWebpackPlugin = require('html-webpack-plugin');
 const CopyPlugin = require('copy-webpack-plugin');
@@ -100,6 +100,9 @@ module.exports = {
   },
   plugins: [
     new DefinePlugin({
+      __BENCHMARK_SUMMARY__: DefinePlugin.runtimeValue(
+        () => JSON.stringify(readBenchmarkSummary()), { contextDependencies: [benchmarkRoot] }
+      ),
       __ENGLISH_DOC_IDENTIFIERS__: DefinePlugin.runtimeValue(
         () => JSON.stringify(readEnglishDocIdentifiers()), { contextDependencies: [docsRoot] }
       )
@@ -108,9 +111,7 @@ module.exports = {
       template: './index.html',
       inject: 'body'
     }),
-    ...['benchmark', ...readdirSync(path.join(__dirname, 'src/content/benchmarks'))
-      .filter(file => file.endsWith('.json'))
-      .map(file => `benchmark/${path.basename(file, '.json')}`)]
+    ...['benchmark', ...benchmarkEditionIds().map(id => `benchmark/${id}`)]
       .map(route => new HtmlWebpackPlugin({ template: './index.html', filename: `${route}/index.html` })),
     // SPA fallback: serve the app shell for deep links / refreshes on client-side
     // routes (BrowserRouter). GitHub Pages returns this for unknown paths.

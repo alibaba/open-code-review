@@ -2,7 +2,8 @@
 // Copyright 2026 alibaba/open-code-review Contributors
 
 import { expect, it } from 'vitest';
-import { editions, formatDuration, formatTokens, rankedRows } from './index';
+import { editions, latestEdition, rankedRows } from './index';
+import { formatDuration, formatTokens } from './format';
 import v1 from './v1.json';
 import v21 from './v2.1.json';
 
@@ -15,6 +16,10 @@ it('lists every edition file by its version, newest first', () => {
   });
   expect(editions.map(edition => edition.id)).toEqual(ids.sort((left, right) => right.localeCompare(left, 'en', { numeric: true })));
   for (const edition of editions) expect(edition.rows.length).toBeGreaterThan(0);
+});
+
+it('exposes only the latest edition and its highest F1 to the homepage', () => {
+  expect(__BENCHMARK_SUMMARY__).toEqual({ id: latestEdition.id, bestF1: rankedRows(latestEdition)[0].f1 });
 });
 
 it.each(editions)('uses the same edition, result and usage fields in $id', edition => {

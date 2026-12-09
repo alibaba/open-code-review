@@ -3,6 +3,8 @@
 
 /// <reference types="webpack/module" />
 
+declare const __BENCHMARK_SUMMARY__: { readonly id: string; readonly bestF1: number };
+
 declare module '*.svg' {
   const src: string;
   export default src;
