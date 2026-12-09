@@ -298,6 +298,8 @@ This repository uses the settings above on `opened` and `synchronize`. Each push
 
 In `inclusive_iou` mode, the publisher compares each finding with individual OCR-marked comments by the same author on the current right side of the diff, including comments posted before a run was canceled. With a threshold of `0.5`, a comment on lines 10–12 covers 11–13 (two shared lines out of four). It leaves 12–14 available for a new comment (one out of five). Within a run, higher severity wins a match. A push that moves the head stops further publication. If the publisher cannot verify the comment history, including when pagination reaches its cap, it withholds inline comments and explains why in the summary.
 
+If the PR head moves during publication, `publication_stop_reason` is `superseded`. If GitHub cannot confirm the head, the posting step fails with `head_unverified`. In both cases the action stops writing inline comments and summaries, and the outputs retain the counts up to that point.
+
 ### Review only what changed since the last run (checkpoints)
 
 `incremental` filters the comments a run produces; it still reviews the whole `merge-base..head` diff every time. On a long-lived PR that means re-reading the same 40 commits on every push. `checkpoint_range` fixes the other half: a run that reviewed everything it selected records the head it covered in a hidden marker inside its sticky summary comment, and the next run reviews `<that head>..<new head>` instead.

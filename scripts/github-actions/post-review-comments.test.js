@@ -1187,6 +1187,7 @@ async function testInclusiveIoUUsesIndividualCurrentOcrComments() {
   const { github } = await run({ result, opts: inclusivePosting });
   assert.strictEqual(github.createReviewCalls[0].comments.length, 1);
   assert.match(github.createReviewCalls[0].comments[0].body, /urgent/);
+  assert.doesNotMatch(lastSummaryBody(github), /all inline comments overlapped/i);
 
   // A custom token identifies its own comments through its authenticated viewer.
   const history = [{ ...old, user: { node_id: "our-app", login: "ocr-ci[bot]" } }];
@@ -1199,12 +1200,15 @@ async function testInclusiveIoUUsesIndividualCurrentOcrComments() {
 
 async function testIncompleteInlineHistoryIsReported() {
   const result = { comments: makeComments(2) };
-  for (const githubOpts of [{ listReviewCommentsThrow: true }, { history: Array(1001).fill({}) }]) {
-    const { github, outputs } = await run({ result, githubOpts, opts: inclusivePosting });
+  const marked = { path: "a.go", line: 1, side: "RIGHT", body: OURS };
+  for (const githubOpts of [{ listReviewCommentsThrow: true }, { history: Array(1001).fill({}) },
+    { history: [marked], viewerId: null }]) {
+    const { github, outputs } = await run({ result, githubOpts, opts: { ...inclusivePosting, appSlug: "" } });
     assert.strictEqual(github.createReviewCalls.length, 0);
     assert.strictEqual(outputs.comments_skipped, "0", "unknown coverage is not overlap");
     assert.strictEqual(outputs.comments_failed, "2");
     assert.match(lastSummaryBody(github), /withheld.*complete review comment history/);
+    assert.doesNotMatch(lastSummaryBody(github), /all inline comments overlapped/i);
     for (const c of result.comments) assert.ok(lastSummaryBody(github).includes(c.content));
     assert.ok(lastSummaryBody(github).includes(DEFAULT_HEAD_SHA));
   }
@@ -1222,6 +1226,9 @@ async function testSupersededRunsStopPublishing() {
   });
   assert.deepStrictEqual(first.github.ops.map(op => op.type), ["createReview"]);
   assert.strictEqual(first.outputs.comments_inline, "1");
+  assert.strictEqual(first.outputs.batches_attempted, "1");
+  assert.strictEqual(first.outputs.batches_total, "2");
+  assert.strictEqual(first.outputs.publication_stop_reason, "superseded");
   const [accepted] = first.github.createReviewCalls[0].comments;
   const nextContext = { ...context, payload: { pull_request: { head: { sha: nextHead } } } };
   const history = [{ ...accepted, user: existingSummary[0].user, original_commit_id: DEFAULT_HEAD_SHA }];
@@ -1230,6 +1237,7 @@ async function testSupersededRunsStopPublishing() {
   assert.strictEqual(next.github.createReviewCalls[0].commit_id, nextHead);
   assert.deepStrictEqual(next.github.createReviewCalls[0].comments.map(c => c.path), [result.comments[1].path]);
   assert.strictEqual(next.outputs.comments_skipped, "1");
+  assert.strictEqual(next.outputs.publication_stop_reason, "");
   assert.strictEqual(next.github.updatedComments[0].comment_id, 42);
   assert.ok(lastSummaryBody(next.github).includes(nextHead));
 
@@ -1265,6 +1273,57 @@ async function testSupersededRunsStopPublishing() {
     const stale = await run({ result: report, stderr: "review error", opts: inclusivePosting, githubOpts: { headSha: nextHead } });
     assert.deepStrictEqual(stale.github.ops, [], "a superseded run cannot create the first summary either");
   }
+}
+
+async function testUnverifiedHeadKeepsPartialCounts() {
+  const result = { comments: makeComments(2) };
+  const existingSummary = [{ id: 42, body: SUMMARY_MARKER, user: { login: "github-actions[bot]" } }];
+  for (const fallback of [false, true]) {
+    // Stop after one accepted comment, either between batches or while retrying
+    // individual comments from a rejected batch.
+    const github = makeGithub({
+      existingSummary,
+      bulkErrorSpec: fallback ? { message: "Validation failed", status: 422 } : null,
+      getHeadSha(ops) {
+        if (ops.length < (fallback ? 2 : 1)) return DEFAULT_HEAD_SHA;
+        if (fallback) return undefined;
+        throw makeErr("head lookup unavailable", 503);
+      },
+    });
+    const core = mockCore();
+    await assert.rejects(runPostReviewComments({
+      github, core, context, fs: mockFs(JSON.stringify(result), ""),
+      ...inclusivePosting, reviewCommentBatchSize: fallback ? 2 : 1, resolveOutdated: "true",
+    }), /Could not verify the current PR head/);
+    assert.deepStrictEqual(github.ops.map(op => op.type), fallback ? ["createReview", "createReview"] : ["createReview"]);
+    assert.strictEqual(github.graphqlCalls.length, 0, "a stopped run cannot resolve threads");
+    const { outputs } = core;
+    assert.strictEqual(outputs.publication_stop_reason, "head_unverified");
+    assert.strictEqual(outputs.comments_total, "2");
+    assert.strictEqual(outputs.comments_inline, "1");
+    assert.strictEqual(outputs.comments_failed, "0");
+    assert.strictEqual(outputs.batches_attempted, "1");
+    assert.strictEqual(outputs.batches_succeeded, "1");
+    assert.strictEqual(outputs.summary_comment_url, "");
+    assert.strictEqual(outputs.checkpoint_after, "");
+  }
+}
+
+async function testCleanSummaryUsesValidatedManifestHead() {
+  const opts = { ...inclusivePosting, headSha: "" };
+  const manifest = { input: { resolved_head: DEFAULT_HEAD_SHA } };
+  const clean = await run({ result: { comments: [], manifest }, opts });
+  assert.ok(lastSummaryBody(clean.github).includes("No comments generated. Looks good to me."));
+  assert.ok(lastSummaryBody(clean.github).includes(`Reviewed head: \`${DEFAULT_HEAD_SHA}\``));
+
+  const github = makeGithub();
+  const core = mockCore();
+  const invalid = { comments: [], manifest: { input: { resolved_head: "invalid-sha" } } };
+  await assert.rejects(runPostReviewComments({
+    github, core, context, fs: mockFs(JSON.stringify(invalid), ""), ...opts,
+  }), /valid review head SHA/);
+  assert.deepStrictEqual(github.ops, []);
+  assert.strictEqual(core.outputs.publication_stop_reason, "head_unverified");
 }
 
 // ---- Idempotency tests (prevent duplicate review posts on retry) ----
@@ -3092,6 +3151,8 @@ async function main() {
   await testInclusiveIoUUsesIndividualCurrentOcrComments();
   await testIncompleteInlineHistoryIsReported();
   await testSupersededRunsStopPublishing();
+  await testUnverifiedHeadKeepsPartialCounts();
+  await testCleanSummaryUsesValidatedManifestHead();
   // Idempotency
   await testBatchLandedRetriesOnlyMissingComments();
   await testPerComment5xxAlreadyPostedTreatedAsSuccess();

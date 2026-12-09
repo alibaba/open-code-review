@@ -274,6 +274,11 @@ outputs:
   comments_failed:
     description: Number of inline comments that failed to post.
     value: ${{ steps.post.outputs.comments_failed }}
+  publication_stop_reason:
+    description: >-
+      In inclusive_iou mode, 'superseded' when the PR head moved or 'head_unverified'
+      when the publisher could not verify it. Empty otherwise.
+    value: ${{ steps.post.outputs.publication_stop_reason }}
   comments_resolved:
     description: >-
       Number of outdated bot review threads resolved this run. Always 0 unless
@@ -1074,6 +1079,7 @@ runs:
         OCR_RANGE_REASON: ${{ steps.range.outputs.range_reason }}
         OCR_BASE_REF: ${{ env.BASE_REF }}
         OCR_MERGE_BASE: ${{ env.MERGE_BASE }}
+        OCR_HEAD_SHA: ${{ env.HEAD_SHA }}
         # Same expression the Resolve review range step uses, so the summary
         # anchor is pinned to the same app identity the checkpoint reader checks
         # against. Empty for a caller-supplied token, whose app GitHub will not
@@ -1112,7 +1118,7 @@ runs:
             reviewExitCode: Number(process.env.OCR_EXIT_CODE),
             stickySummary: ${{ inputs.sticky_summary == 'true' }},
             incremental: ${{ inputs.incremental == 'true' }},
-            headSha: process.env.HEAD_SHA,
+            headSha: process.env.OCR_HEAD_SHA,
             incrementalOverlapMode: process.env.OCR_INCREMENTAL_OVERLAP_MODE,
             incrementalOverlapThreshold: parseFloat(process.env.OCR_INCREMENTAL_OVERLAP_THRESHOLD),
             reviewCommentBatchSize: parseInt(process.env.OCR_REVIEW_COMMENT_BATCH_SIZE, 10),

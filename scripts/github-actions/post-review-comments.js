@@ -77,6 +77,10 @@ const RESOLVE_MODES = new Map([
   ["report", "report"],
 ]);
 
+function isCommitSha(value) {
+  return typeof value === "string" && /^[0-9a-f]{40}$/.test(value);
+}
+
 async function runPostReviewComments({
   github,
   context,
@@ -166,19 +170,6 @@ async function runPostReviewComments({
     prNumberOverride !== null && prNumberOverride !== undefined ? prNumberOverride : context.issue.number;
 
   const inclusiveIoU = incremental && incrementalOverlapMode === "inclusive_iou";
-  let superseded = false;
-  const canPublish = async () => {
-    if (!inclusiveIoU || superseded) return !superseded;
-    if (!/^[0-9a-f]{40}$/.test(headSha)) throw new Error("Cannot verify publication without the review head SHA");
-    const { data } = await withRetry("getPullRequestHead", () =>
-      github.rest.pulls.get({ owner, repo, pull_number: prNumber }), log);
-    if (!data?.head?.sha) throw new Error("GitHub did not return the current PR head SHA");
-    if (data.head.sha !== headSha) {
-      superseded = true;
-      log(`[publication] PR head moved from ${headSha} to ${data.head.sha}; stopping publication.`);
-    }
-    return !superseded;
-  };
 
   // Per-run idempotency tags. context.runId / context.runAttempt come from
   // @actions/github's Context (parsed from GITHUB_RUN_ID / GITHUB_RUN_ATTEMPT).
@@ -199,6 +190,7 @@ async function runPostReviewComments({
     resolvedPreview: 0,
     summaryUrl: "",
     checkpointAfter: "",
+    publicationStopReason: "",
   };
   let outsideDiffCount = 0;
 
@@ -301,6 +293,7 @@ async function runPostReviewComments({
 
   // Read OCR output.
   let result;
+  let stderr;
   try {
     const raw = fs.readFileSync(resultPath, "utf8");
     result = JSON.parse(raw);
@@ -314,52 +307,79 @@ async function runPostReviewComments({
     }
   } catch (e) {
     log(`Failed to parse OCR output: ${e.message}`);
-    if (reviewExitCode !== 0) {
-      setStatsOutputs(out, stats);
-      return;
-    }
     // stream_progress streams human-audience progress into stderr, so the file
     // can dwarf GitHub's 65536-char comment limit; keep the tail, which is
     // where the error that killed the run was written.
-    const stderr = tailForComment(safeRead(fs, stderrPath).trim());
-    if (stderr) {
-      // No manifest exists on this path (the output could not be parsed), so it
-      // can only ever carry the previous checkpoint forward — never advance it.
-      const body = appendCheckpoint(
-        `${SUMMARY_MARKER}\n⚠️ **OpenCodeReview** encountered an error:\n${fencedBlock(stderr)}`,
-        null
-      );
-      const posted = await postSummary({
-        github,
-        owner,
-        repo,
-        prNumber,
-        body,
-        sticky: stickySummary,
-        canPublish,
-        preserveMarker,
-        appSlug,
-        resolveSelfLogin: authenticatedLogin,
-        log,
-      });
-      stats.summaryUrl = posted?.url || "";
+    stderr = reviewExitCode === 0 ? tailForComment(safeRead(fs, stderrPath).trim()) : "";
+    if (!stderr) {
+      setStatsOutputs(out, stats);
+      return;
     }
-    setStatsOutputs(out, stats);
-    return;
+    result = null;
+  }
+
+  const reportedHead = result?.manifest?.input?.resolved_head;
+  const reviewHead = headSha || reportedHead;
+  stats.total = result?.comments?.length || 0;
+  let headError;
+  const finishPublication = (batchCounters, batchSize) => {
+    setStatsOutputs(out, stats, batchCounters, batchSize);
+    if (headError) throw headError;
+  };
+  if (inclusiveIoU) {
+    if (headSha && reportedHead && headSha !== reportedHead) {
+      headError = new Error("The review manifest head differs from the requested PR head; stopping publication");
+    } else if (!isCommitSha(reviewHead)) {
+      headError = new Error("Cannot verify publication without a valid review head SHA");
+    }
+    if (headError) {
+      stats.publicationStopReason = "head_unverified";
+      return finishPublication();
+    }
+  }
+  const canPublish = async () => {
+    if (!inclusiveIoU) return true;
+    if (stats.publicationStopReason) return false;
+    try {
+      const { data } = await withRetry("getPullRequestHead", () =>
+        github.rest.pulls.get({ owner, repo, pull_number: prNumber }), log);
+      const liveHead = data?.head?.sha;
+      if (!isCommitSha(liveHead)) {
+        throw new Error("GitHub did not return a valid current PR head SHA");
+      }
+      if (liveHead !== reviewHead) {
+        stats.publicationStopReason = "superseded";
+        log(`[publication] PR head moved from ${reviewHead} to ${liveHead}; stopping publication.`);
+        return false;
+      }
+      return true;
+    } catch (e) {
+      // Let an in-flight batch return its partial counts before failing the step.
+      stats.publicationStopReason = "head_unverified";
+      headError = new Error(`Could not verify the current PR head: ${e.message}`, { cause: e });
+      return false;
+    }
+  };
+
+  if (!result) {
+    const body = appendCheckpoint(
+      `${SUMMARY_MARKER}\n⚠️ **OpenCodeReview** encountered an error:\n${fencedBlock(stderr)}`,
+      null
+    );
+    const posted = await postSummary({
+      github, owner, repo, prNumber, body, sticky: stickySummary, canPublish,
+      preserveMarker, appSlug, resolveSelfLogin: authenticatedLogin, log,
+    });
+    stats.summaryUrl = posted?.url || "";
+    return finishPublication();
   }
 
   const comments = result.comments || [];
   const warnings = result.warnings || [];
-  const reportedHead = result.manifest?.input?.resolved_head;
-  if (inclusiveIoU && headSha && reportedHead && headSha !== reportedHead) {
-    throw new Error("The review manifest head differs from the requested PR head; stopping publication");
-  }
-  headSha ||= reportedHead;
   let scopeNote = checkpointRange ? "\n\n_Incremental review only._" : "";
-  if (inclusiveIoU) scopeNote += `\n\nReviewed head: \`${headSha}\``;
+  if (inclusiveIoU) scopeNote += `\n\nReviewed head: \`${reviewHead}\``;
   const { heading, details } = formatReviewCoverage(result, checkpointRange);
-  const summaryRunTag = heading || inclusiveIoU ? RUN_TAG : null;
-  stats.total = comments.length;
+  const summaryRunTag = (heading || inclusiveIoU) ? RUN_TAG : null;
 
   // No comments: post a summary. Warnings, when present, are part of it:
   // a check mark would hide them, and the fallback must not call that clean.
@@ -398,8 +418,7 @@ async function runPostReviewComments({
       log,
     });
     stats.summaryUrl = posted?.url || "";
-    setStatsOutputs(out, stats);
-    return;
+    return finishPublication();
   }
 
   // Resolve the PR head commit sha to attach the review to.
@@ -407,7 +426,7 @@ async function runPostReviewComments({
   if (result.manifest != null) {
     commitSha = result.manifest.input?.resolved_head;
   } else if (context.eventName === "pull_request_target") {
-    commitSha = inclusiveIoU ? headSha : context.payload?.pull_request?.head?.sha;
+    commitSha = inclusiveIoU ? reviewHead : context.payload?.pull_request?.head?.sha;
   } else {
     throw new Error("OCR result manifest input.resolved_head is required to post inline comments for this event");
   }
@@ -416,7 +435,7 @@ async function runPostReviewComments({
       ? "OCR result manifest input.resolved_head is missing; cannot post inline comments"
       : "pull_request_target event payload.pull_request.head.sha is missing; cannot post inline comments");
   }
-  if (typeof commitSha !== "string" || !/^[0-9a-f]{40}$/.test(commitSha)) {
+  if (!isCommitSha(commitSha)) {
     throw new Error(
       "Inline review commit SHA from manifest input.resolved_head or the pull_request_target event snapshot must be a 40-character lowercase string"
     );
@@ -593,6 +612,7 @@ async function runPostReviewComments({
   stats.inline = successCount;
   stats.failed = failedCount;
   stats.routed = commentsRouted.length;
+  if (stats.publicationStopReason) return finishPublication(batchCounters, batchSize);
 
   // ---- Finalize the summary with the complete body ----
   // Now that the review has landed (or failed per-comment), write the final
@@ -659,7 +679,7 @@ async function runPostReviewComments({
   // rather than from `toSend`: a finding we chose not to repeat is still a
   // finding that is live.
   // Error exits publish the available findings but cannot establish that old threads are resolved.
-  if (!superseded && reviewExitCode === 0 && resolveMode !== "off") {
+  if (!stats.publicationStopReason && reviewExitCode === 0 && resolveMode !== "off") {
     const currentSpans = comments.map((c) => ({
       path: c.path,
       start_line: c.start_line,
@@ -695,7 +715,7 @@ async function runPostReviewComments({
     }
   }
 
-  setStatsOutputs(out, stats, batchCounters, batchSize);
+  finishPublication(batchCounters, batchSize);
 }
 
 // Publish a single bounded batch of inline comments via one createReview call,
@@ -1128,6 +1148,7 @@ function setStatsOutputs(out, stats, batchCounters, batchSize) {
   out("comments_skipped", String(stats.skipped));
   out("comments_routed", String(stats.routed));
   out("comments_failed", String(stats.failed));
+  out("publication_stop_reason", stats.publicationStopReason);
   // Emitted on every exit (always "0" when resolve_outdated is off or in
   // 'true' mode respectively) so a consumer workflow can read them
   // unconditionally instead of testing for their existence.
@@ -1489,6 +1510,8 @@ function lineSpan(c) {
   return { start: single, end: single, multiline: false };
 }
 
+// Legacy mode matches identical single lines or two multi-line spans strictly
+// above the threshold. Inclusive IoU compares any two spans at or above it.
 function sameCommentSpan(cur, other, threshold, inclusiveIoU = false) {
   if (!inclusiveIoU) {
     if (cur.multiline !== other.multiline) return false;

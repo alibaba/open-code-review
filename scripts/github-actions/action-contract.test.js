@@ -2108,7 +2108,9 @@ function testFullReviewOnPush() {
   assert.ok(stepNamed("Upload review artifacts").index < post.index, "the full report is uploaded before inline filtering");
   assert.strictEqual(post.env.OCR_INCREMENTAL_OVERLAP_MODE, "${{ inputs.incremental_overlap_mode }}");
   assert.match(post.script, /incrementalOverlapMode: process\.env\.OCR_INCREMENTAL_OVERLAP_MODE/);
-  assert.match(post.script, /headSha: process\.env\.HEAD_SHA/);
+  assert.strictEqual(post.env.OCR_HEAD_SHA, "${{ env.HEAD_SHA }}");
+  assert.match(post.script, /headSha: process\.env\.OCR_HEAD_SHA/);
+  assert.ok(ACTION_TEXT.includes("    value: ${{ steps.post.outputs.publication_stop_reason }}"));
   assert.strictEqual(stepNamed("Resolve review range").condition, "if: inputs.checkpoint_range == 'true'");
 
   const fixture = makeFixture();
