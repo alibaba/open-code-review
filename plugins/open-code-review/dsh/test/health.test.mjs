@@ -5,53 +5,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
 import { parseOcrVersion, probeOcr } from '../dist/health.js'
-
-const REAL_OUTPUT = [
-  'open-code-review 1.14.6 (a1b2c3d) darwin/arm64',
-  'built at: 2026-11-20T08:00:00Z',
-  'https://github.com/alibaba/open-code-review',
-  '',
-].join('\n')
-
-function reader(text) {
-  return { readFrom: () => ({ text, nextOffset: text.length, lossy: false }) }
-}
-
-function fakeSubprocess(options = {}) {
-  const calls = { resolve: [], spawn: [] }
-  return {
-    calls,
-    async resolveExecutable(command, env, signal) {
-      calls.resolve.push({ command, env, signal })
-      if (options.resolveError !== undefined) throw options.resolveError
-      return `/usr/local/bin/${command}`
-    },
-    spawn(spec) {
-      calls.spawn.push(spec)
-      spec.signal.throwIfAborted()
-      if (options.spawnError !== undefined) throw options.spawnError
-      const done = options.hang === true
-        ? new Promise((resolve, reject) => {
-          // A real child keeps Node alive while AbortSignal.timeout alone does not.
-          const timer = setTimeout(() => reject(new Error('Child was never stopped')), 1000)
-          spec.signal.addEventListener('abort', () => {
-            clearTimeout(timer)
-            resolve({ exitCode: null, signal: 'SIGTERM' })
-          }, { once: true })
-        })
-        : Promise.resolve({ exitCode: options.exitCode ?? 0, signal: null })
-      return {
-        collected: {
-          stdout: reader(options.stdout ?? REAL_OUTPUT),
-          stderr: reader(options.stderr ?? ''),
-        },
-        done,
-        terminate() { calls.terminated = true },
-        waitForExit: async () => true,
-      }
-    },
-  }
-}
+import { REAL_VERSION_OUTPUT, fakeSubprocess } from './helpers.mjs'
 
 const baseOptions = {
   cwd: '/repo',
@@ -59,7 +13,7 @@ const baseOptions = {
 }
 
 test('parses the version from real ocr output', () => {
-  assert.equal(parseOcrVersion(REAL_OUTPUT), '1.14.6')
+  assert.equal(parseOcrVersion(REAL_VERSION_OUTPUT), '1.14.6')
 })
 
 test('reports ok with the resolved executable and version', async () => {

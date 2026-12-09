@@ -7,28 +7,7 @@ import { test } from 'node:test'
 import * as commandPlugin from '../dist/command.js'
 import * as toolPlugin from '../dist/tool.js'
 
-const VERSION_OUTPUT = 'open-code-review 1.14.6 darwin/arm64\n'
-
-function reader(text) {
-  return { readFrom: () => ({ text, nextOffset: text.length, lossy: false }) }
-}
-
-function fakeSubprocess(options = {}) {
-  return {
-    async resolveExecutable() {
-      if (options.missing === true) throw new Error('SUBPROCESS_EXECUTABLE_NOT_FOUND')
-      return '/usr/local/bin/ocr'
-    },
-    spawn() {
-      return {
-        collected: { stdout: reader(options.stdout ?? VERSION_OUTPUT), stderr: reader('') },
-        done: Promise.resolve({ exitCode: options.exitCode ?? 0, signal: null }),
-        terminate() {},
-        waitForExit: async () => true,
-      }
-    },
-  }
-}
+import { fakeSubprocess } from './helpers.mjs'
 
 function fakeContext(options = {}) {
   const registered = { tools: [], commands: [] }
@@ -75,7 +54,7 @@ test('ocr_health returns the canonical health value through the tool contract', 
 })
 
 test('ocr_health still reports a missing CLI without throwing', async () => {
-  const { ctx, registered } = fakeContext({ missing: true })
+  const { ctx, registered } = fakeContext({ resolveError: new Error('SUBPROCESS_EXECUTABLE_NOT_FOUND') })
   toolPlugin.apply(ctx)
   const definition = registered.tools[0]
 

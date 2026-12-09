@@ -35,17 +35,15 @@ test('ships the built entry points and the patch', () => {
   assert.ok(manifest.files.includes('cordis.patch.yml'))
 })
 
-test('declares a DSH engine range and the shared runtime peers', () => {
+test('declares a DSH engine range and a dev dependency for every peer', () => {
   assert.match(manifest.engines.dsh, /0\.2\./)
   assert.match(manifest.engines.node, />=24\.9\.0/)
-  for (const peer of [
-    '@deepseek-ai/cordis',
-    '@deepseek-ai/dsh-commands',
-    '@deepseek-ai/dsh-subprocess',
-    '@deepseek-ai/dsh-tools',
-    '@deepseek-ai/dsh-working-directory',
-  ]) {
-    assert.ok(manifest.peerDependencies[peer], `missing peer ${peer}`)
+
+  // Derived from the manifest so a new peer cannot skip its dev copy, which is
+  // what serves the type checker when no host installation provides it.
+  const peers = Object.keys(manifest.peerDependencies)
+  assert.ok(peers.length > 0)
+  for (const peer of peers) {
     assert.ok(manifest.devDependencies[peer], `missing devDependency ${peer}`)
   }
 })
