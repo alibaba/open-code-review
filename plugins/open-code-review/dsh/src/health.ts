@@ -3,6 +3,8 @@
 
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 
+import { describeError } from './describe.js'
+
 export type OcrHealthStatus = 'ok' | 'unavailable' | 'error'
 
 export interface OcrHealth {
@@ -108,7 +110,7 @@ export async function probeOcr(options: ProbeOptions): Promise<OcrHealth> {
       status: 'error',
       executable,
       version: '',
-      detail: `\`${command} --version\` could not run: ${describe(error)}`,
+      detail: `\`${command} --version\` could not run: ${describeError(error)}`,
     }
   }
 }
@@ -116,8 +118,4 @@ export async function probeOcr(options: ProbeOptions): Promise<OcrHealth> {
 function tail(text: string): string {
   const trimmed = text.trim()
   return trimmed.length <= DIAGNOSTIC_TAIL_CHARS ? trimmed : `...${trimmed.slice(-DIAGNOSTIC_TAIL_CHARS)}`
-}
-
-function describe(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
 }

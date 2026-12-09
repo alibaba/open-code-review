@@ -4,6 +4,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-commands'
 import type {} from '@deepseek-ai/dsh-working-directory'
+import { describeError } from './describe.js'
 import { probeOcr } from './health.js'
 
 export const name = 'open-code-review-commands'
@@ -21,14 +22,10 @@ export function apply(ctx: Context): void {
       try {
         cwd = await ctx.workingDirectory.ensure(agent, signal)
       } catch (error) {
-        return { kind: 'error', text: `Could not resolve this session's working directory: ${describe(error)}` }
+        return { kind: 'error', text: `Could not resolve this session's working directory: ${describeError(error)}` }
       }
       const health = await probeOcr({ subprocess: ctx.subprocess, cwd, signal })
       return { kind: health.status === 'ok' ? 'success' : 'error', text: health.detail }
     },
   })
-}
-
-function describe(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
 }
