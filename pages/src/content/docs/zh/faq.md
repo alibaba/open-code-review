@@ -108,6 +108,7 @@ imgs/logo.png           binary    (excluded: unsupported_ext)
 | `gitignore` | 仓库的 `.gitignore` 匹配到了该文件，且 `include` 无法覆盖它。如果需要评审，请删除或收窄该模式。在提交和范围评审中，已跟踪的文件同样会被匹配，因此在添加该规则之前就已提交的文件仍会被排除。工作区模式评审不会对已跟踪文件的改动应用 `.gitignore`。 |
 | `deleted` | 无需处理——没有新内容可评审。 |
 | `too_large` | 仅 diff 本身就超过 `max_tokens` 的 80%。调高 `--max-tokens`（或已保存的 `max_tokens`），或把改动拆成更小的 commit。 |
+| `empty` | 无需处理——`ocr scan` 会跳过没有内容的文件，比如空的 `__init__.py`。 |
 
 ### 我的自定义规则没触发
 

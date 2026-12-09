@@ -119,6 +119,7 @@ Os motivos de exclusão correspondem às etapas do
 | `gitignore` | O `.gitignore` do seu repositório corresponde ao arquivo, e uma regra `include` não consegue substituí-lo. Remova ou restrinja o padrão se o arquivo deve ser revisado. Em revisões de commit e de intervalo, arquivos rastreados também são comparados, então um arquivo commitado antes de a regra ser adicionada continua excluído. Revisões do workspace não aplicam o `.gitignore` a alterações rastreadas. |
 | `deleted` | Nada a fazer: não há conteúdo novo para revisar. |
 | `too_large` | Só o diff já passa de 80% de `max_tokens`. Aumente `--max-tokens` (ou o `max_tokens` salvo) ou divida a alteração em commits menores. |
+| `empty` | Nada a fazer: o `ocr scan` pula arquivos sem conteúdo, como um `__init__.py` vazio. |
 
 ### Minha regra personalizada não está sendo aplicada {#my-custom-rule-isn-t-firing}
 

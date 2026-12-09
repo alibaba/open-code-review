@@ -429,8 +429,8 @@ type scanSelection struct {
 }
 
 // selectScanItems is the single pre-dispatch selection pass shared by Run and
-// Preview. Keep the size check after the normal reviewability rules so an item
-// has one stable exclusion reason and the two paths cannot drift.
+// Preview. Keep the empty and size checks after the normal reviewability rules
+// so an item has one stable exclusion reason and the two paths cannot drift.
 func (a *Agent) selectScanItems(items []model.ScanItem) []scanSelection {
 	limit := llmloop.PromptTokenLimit(a.args.Template.MaxTokens)
 	decisions := make([]scanSelection, 0, len(items))
@@ -438,6 +438,9 @@ func (a *Agent) selectScanItems(items []model.ScanItem) []scanSelection {
 		decision := scanSelection{
 			item:   it,
 			reason: a.whyExcluded(it),
+		}
+		if decision.reason == model.ExcludeNone && it.Content == "" {
+			decision.reason = model.ExcludeEmpty
 		}
 		if decision.reason == model.ExcludeNone && limit > 0 {
 			decision.tokens = llm.CountTokens(it.Content)
@@ -464,6 +467,10 @@ func (a *Agent) logSelection(decisions []scanSelection) {
 	staticSkipped := 0
 	for _, decision := range decisions {
 		if decision.reason == model.ExcludeNone || decision.reason == model.ExcludeTooLarge {
+			continue
+		}
+		if decision.reason == model.ExcludeEmpty {
+			fmt.Fprintf(stdout.Writer(), "[ocr] Skipping %s — empty file\n", decision.item.Path)
 			continue
 		}
 		if decision.item.IsBinary {

@@ -118,6 +118,7 @@ imgs/logo.png           binary    (excluded: unsupported_ext)
 | `gitignore` | 저장소의 `.gitignore`가 이 파일과 일치합니다. `include`로는 덮어쓸 수 없으므로, 검토하려면 패턴을 제거하거나 범위를 좁히세요. 커밋 및 범위 리뷰에서는 추적 중인 파일도 일치하므로 규칙을 추가하기 전에 커밋된 파일도 제외됩니다. 워크스페이스 모드에서는 추적 중인 파일의 변경에 `.gitignore`를 적용하지 않습니다. |
 | `deleted` | 할 일이 없습니다. 리뷰할 새 내용이 없습니다. |
 | `too_large` | diff만으로 `max_tokens`의 80%를 넘습니다. `--max-tokens`(또는 저장된 `max_tokens`)를 올리거나 변경을 더 작은 커밋으로 나누세요. |
+| `empty` | 할 일이 없습니다. `ocr scan`은 빈 `__init__.py`처럼 내용이 없는 파일을 건너뜁니다. |
 
 ### 제가 만든 규칙이 안 걸립니다 {#my-custom-rule-isn-t-firing}
 

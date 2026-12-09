@@ -150,6 +150,63 @@ func TestSelectScanItems_Reviewability(t *testing.T) {
 	}
 }
 
+func TestSelectScanItems_Empty(t *testing.T) {
+	a := NewAgent(Args{
+		Template: makeTemplateWithFullScan(),
+		FileFilter: &rules.FileFilter{
+			Include: []string{"templates/**"},
+			Exclude: []string{"vendor/**"},
+		},
+		Session: session.New(t.TempDir(), "main", "test", session.SessionOptions{
+			ReviewMode: session.ReviewModeFullScan,
+		}),
+	})
+
+	items := []model.ScanItem{
+		{Path: "main.go", Content: "package main\n", LineCount: 1},
+		{Path: "pkg/__init__.py", Content: ""},
+		// Only a file with no bytes at all is skipped; whitespace is content.
+		{Path: "pkg/blank.py", Content: "   \n", LineCount: 1},
+		// An empty file that a more specific rule already excludes keeps
+		// that rule's reason.
+		{Path: ".env", Content: ""},
+		{Path: "logo.png", Content: "", IsBinary: true},
+		{Path: "vendor/empty.go", Content: ""},
+		{Path: "notes.xyz", Content: ""},
+		{Path: "node_modules/x/index.js", Content: ""},
+		// An include glob admits an unsupported extension, but not an empty file.
+		{Path: "templates/empty.xyz", Content: ""},
+		{Path: "templates/mail.xyz", Content: "mail\n", LineCount: 1},
+	}
+	want := map[string]model.ExcludeReason{
+		"main.go":                 model.ExcludeNone,
+		"pkg/__init__.py":         model.ExcludeEmpty,
+		"pkg/blank.py":            model.ExcludeNone,
+		".env":                    model.ExcludeSecret,
+		"logo.png":                model.ExcludeBinary,
+		"vendor/empty.go":         model.ExcludeUserRule,
+		"notes.xyz":               model.ExcludeExtension,
+		"node_modules/x/index.js": model.ExcludeDefaultPath,
+		"templates/empty.xyz":     model.ExcludeEmpty,
+		"templates/mail.xyz":      model.ExcludeNone,
+	}
+	decisions := a.selectScanItems(items)
+	if len(decisions) != len(items) {
+		t.Fatalf("got %d decisions for %d items", len(decisions), len(items))
+	}
+	for _, d := range decisions {
+		if d.reason != want[d.item.Path] {
+			t.Errorf("%s: reason = %q, want %q", d.item.Path, d.reason, want[d.item.Path])
+		}
+	}
+
+	kept := selectedScanItems(decisions)
+	est := estimateCost(kept, a.planEnabledFor, false, false)
+	if est.Files != len(kept) {
+		t.Errorf("estimate counts %d file(s) but %d are selected", est.Files, len(kept))
+	}
+}
+
 // Without its own branch a credential path is reported as "filtered by
 // path/extension rules", which misstates why it was skipped.
 func TestLogSelection_SecretPath(t *testing.T) {
@@ -174,6 +231,34 @@ func TestLogSelection_SecretPath(t *testing.T) {
 	}
 	if strings.Contains(got, "path/extension rules") {
 		t.Errorf("log = %q, want the secret path not reported as a path/extension filter", got)
+	}
+}
+
+func TestLogSelection_EmptyFile(t *testing.T) {
+	a := NewAgent(Args{
+		Template: makeTemplateWithFullScan(),
+		Session: session.New(t.TempDir(), "main", "test", session.SessionOptions{
+			ReviewMode: session.ReviewModeFullScan,
+		}),
+	})
+	decisions := []scanSelection{
+		{item: model.ScanItem{Path: "pkg/__init__.py"}, reason: model.ExcludeEmpty},
+	}
+
+	var buf bytes.Buffer
+	restore := stdout.Swap(&buf)
+	a.logSelection(decisions)
+	restore()
+
+	got := buf.String()
+	if !strings.Contains(got, "pkg/__init__.py — empty file") {
+		t.Errorf("log = %q, want the empty file named as such", got)
+	}
+	if strings.Contains(got, "path/extension rules") {
+		t.Errorf("log = %q, want the empty file not reported as a path/extension filter", got)
+	}
+	if strings.Contains(got, "Filtered ") {
+		t.Errorf("log = %q, want the empty file left out of the filter summary", got)
 	}
 }
 

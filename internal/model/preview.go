@@ -38,6 +38,8 @@ const (
 	ExcludeBinary       ExcludeReason = "binary"
 	ExcludeTooLarge     ExcludeReason = "too_large"
 	ExcludeSnapshotSize ExcludeReason = "snapshot_size_limit"
+	// ExcludeEmpty is a scan file with no content.
+	ExcludeEmpty ExcludeReason = "empty"
 )
 
 func (r ExcludeReason) Description() string {
@@ -61,7 +63,8 @@ func (omitted SnapshotOmissions) ReadError(name string) error {
 func (r ExcludeReason) IsExclusion() bool {
 	switch r {
 	case ExcludeUserRule, ExcludeExtension, ExcludeDefaultPath, ExcludeSecret,
-		ExcludeProviderDirectory, ExcludeGitignore, ExcludeDeleted, ExcludeBinary, ExcludeTooLarge, ExcludeSnapshotSize:
+		ExcludeProviderDirectory, ExcludeGitignore, ExcludeDeleted, ExcludeBinary, ExcludeTooLarge, ExcludeSnapshotSize,
+		ExcludeEmpty:
 		return true
 	default:
 		return false
