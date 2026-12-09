@@ -1,4 +1,5 @@
 const path = require('path');
+const { readdirSync } = require('node:fs');
 const { DefinePlugin } = require('webpack');
 const { docsRoot, readEnglishDocIdentifiers } = require('./english-doc-identifiers.cjs');
 const HtmlWebpackPlugin = require('html-webpack-plugin');
@@ -91,6 +92,7 @@ module.exports = {
     historyApiFallback: {
       index: '/index.html',
       rewrites: [
+        { from: /^\/benchmark\/v\d+(?:\.\d+)*\/?$/, to: '/index.html' },
         { from: /^\/\_p\/\d+\//, to: '/index.html' },
         { from: /\.html$/, to: '/index.html' }
       ]
@@ -106,6 +108,10 @@ module.exports = {
       template: './index.html',
       inject: 'body'
     }),
+    ...['benchmark', ...readdirSync(path.join(__dirname, 'src/content/benchmarks'))
+      .filter(file => file.endsWith('.json'))
+      .map(file => `benchmark/${path.basename(file, '.json')}`)]
+      .map(route => new HtmlWebpackPlugin({ template: './index.html', filename: `${route}/index.html` })),
     // SPA fallback: serve the app shell for deep links / refreshes on client-side
     // routes (BrowserRouter). GitHub Pages returns this for unknown paths.
     new HtmlWebpackPlugin({

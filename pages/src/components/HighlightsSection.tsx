@@ -5,6 +5,7 @@ import React, { useRef, useEffect, useState } from 'react';
 import { useTranslation } from '../i18n';
 import { useResponsive } from '../hooks/useResponsive';
 import { useNpmDownloads } from '../hooks/useNpmDownloads';
+import { latestEdition, rankedRows, score } from '../content/benchmarks';
 
 // npm package name, used to fetch real external download counts
 const NPM_PACKAGE = '@alibaba-group/open-code-review';
@@ -99,7 +100,12 @@ const HighlightsSection: React.FC = () => {
       caption: t('highlights.stat2Caption'),
     },
     { value: t('highlights.stat4Value'), label: t('highlights.stat4Label'), caption: t('highlights.stat4Caption') },
-    { value: t('highlights.stat5Value'), label: t('highlights.stat5Label'), caption: t('highlights.stat5Caption') },
+    {
+      value: score(rankedRows(latestEdition)[0].f1),
+      label: `AACR-Bench ${latestEdition.id}`,
+      caption: t('benchmark.bestScore'),
+      static: true,
+    },
   ];
 
   return (
@@ -142,7 +148,7 @@ const HighlightsSection: React.FC = () => {
                 lineHeight: '48px',
               }}
             >
-              <CountUpValue value={stat.value} isVisible={isVisible} />
+              {stat.static ? stat.value : <CountUpValue value={stat.value} isVisible={isVisible} />}
             </span>
             <div
               style={{

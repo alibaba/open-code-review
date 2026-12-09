@@ -6,6 +6,7 @@ import { TranslationKeys } from './types';
 export const zh: TranslationKeys = {
   // Navbar
   'navbar.features': '核心特性',
+  'navbar.menu': '菜单',
   'navbar.benchmark': '基准测试',
   'navbar.quickstart': '快速开始',
   'navbar.docs': '文档',
@@ -55,9 +56,6 @@ export const zh: TranslationKeys = {
   'highlights.stat4Value': '1/9',
   'highlights.stat4Label': 'TOKEN 成本',
   'highlights.stat4Caption': '对比 Claude Code · 1,000 个 PR',
-  'highlights.stat5Value': '25.10%',
-  'highlights.stat5Label': 'AACR-BENCH',
-  'highlights.stat5Caption': 'SEM.F1 基准得分',
 
   // Use Cases
   'usecases.sectionLabel': '使用场景',
@@ -88,12 +86,16 @@ export const zh: TranslationKeys = {
 
   // Benchmark
   'benchmark.sectionLabel': '公开基准测试',
+  'benchmark.leaderboard': '评测榜单',
+  'benchmark.edition': '评测版本',
+  'benchmark.latest': '最新',
+  'benchmark.bestScore': '最高 F1',
   'benchmark.title': '80+ 位资深工程师交叉验证',
   'benchmark.subtitle': '一个真实世界的 CodeReview 基准测试，从 50 个热门开源仓库中精选，包含 200 个真实 Pull Request，覆盖 10 种编程语言、多样的问题类型和不同规模的变更集。',
-  'benchmark.colRank': '排名',
+  'benchmark.colRank': '排名(F1)',
   'benchmark.colModel': '模型',
   'benchmark.colSource': '来源',
-  'benchmark.colF1': 'F1',
+  'benchmark.allSources': '全部',
   'benchmark.colPrecision': '精确率',
   'benchmark.colRecall': '召回率',
   'benchmark.colAvgTime': '平均耗时',

@@ -1,0 +1,77 @@
+{
+  "id": "v1",
+  "references": 1505,
+  "defaultSource": null,
+  "rows": [
+    {
+      "model": "Claude-4.6-Opus", "provider": "Anthropic", "source": "Open Code Review", "source_version": "v1.3.1",
+      "sourceRank": null, "f1": 25.1, "precision": 33.9, "precisionDetail": "301/889", "recall": 20, "recallDetail": "301/1505",
+      "usage": {"avgSeconds": 83, "avgTokens": 385000, "tokenBreakdown": {"input": 375000, "output": 10000}, "cases": null}
+    },
+    {
+      "model": "Qwen3.8-Max", "provider": "Alibaba", "source": "Open Code Review", "source_version": "v1.8.7",
+      "sourceRank": null, "f1": 23, "precision": 33.9, "precisionDetail": "262/774", "recall": 17.4, "recallDetail": "262/1505",
+      "usage": {"avgSeconds": 314, "avgTokens": 334000, "tokenBreakdown": {"input": 303000, "output": 32000}, "cases": null}
+    },
+    {
+      "model": "GLM-5.2", "provider": "Zhipu AI", "source": "Open Code Review", "source_version": "v1.3.1",
+      "sourceRank": null, "f1": 21.3, "precision": 32.3, "precisionDetail": "239/741", "recall": 15.9, "recallDetail": "239/1505",
+      "usage": {"avgSeconds": 478, "avgTokens": 682000, "tokenBreakdown": {"input": 624000, "output": 58000}, "cases": null}
+    },
+    {
+      "model": "Qwen3.7-Max", "provider": "Alibaba", "source": "Open Code Review", "source_version": "v1.3.1",
+      "sourceRank": null, "f1": 21.2, "precision": 25.2, "precisionDetail": "276/1096", "recall": 18.3, "recallDetail": "276/1505",
+      "usage": {"avgSeconds": 281, "avgTokens": 625000, "tokenBreakdown": {"input": 587000, "output": 38000}, "cases": null}
+    },
+    {
+      "model": "GPT-5.5", "provider": "OpenAI", "source": "Open Code Review", "source_version": "v1.3.1",
+      "sourceRank": null, "f1": 21, "precision": 32.1, "precisionDetail": "234/728", "recall": 15.5, "recallDetail": "234/1505",
+      "usage": {"avgSeconds": 171, "avgTokens": 422000, "tokenBreakdown": {"input": 409000, "output": 13000}, "cases": null}
+    },
+    {
+      "model": "GLM-5.1", "provider": "Zhipu AI", "source": "Open Code Review", "source_version": "v1.3.1",
+      "sourceRank": null, "f1": 20.4, "precision": 28.9, "precisionDetail": "237/820", "recall": 15.7, "recallDetail": "237/1505",
+      "usage": {"avgSeconds": 251, "avgTokens": 743000, "tokenBreakdown": {"input": 707000, "output": 36000}, "cases": null}
+    },
+    {
+      "model": "Claude-4.8-Opus", "provider": "Anthropic", "source": "Open Code Review", "source_version": "v1.3.1",
+      "sourceRank": null, "f1": 17.9, "precision": 37.8, "precisionDetail": "176/465", "recall": 11.7, "recallDetail": "176/1505",
+      "usage": {"avgSeconds": 66, "avgTokens": 352000, "tokenBreakdown": {"input": 342000, "output": 11000}, "cases": null}
+    },
+    {
+      "model": "Deepseek-V4-Pro", "provider": "DeepSeek", "source": "Open Code Review", "source_version": "v1.3.1",
+      "sourceRank": null, "f1": 17.9, "precision": 30.6, "precisionDetail": "191/624", "recall": 12.7, "recallDetail": "191/1505",
+      "usage": {"avgSeconds": 388, "avgTokens": 394000, "tokenBreakdown": {"input": 350000, "output": 44000}, "cases": null}
+    },
+    {
+      "model": "Claude-4.8-Opus", "provider": "Anthropic", "source": "Claude Code", "source_version": "v2.1.169",
+      "sourceRank": null, "f1": 14.13, "precision": 15.93, "precisionDetail": "191/1200", "recall": 12.7, "recallDetail": "191/1505",
+      "usage": {"avgSeconds": 338, "avgTokens": 2062000, "tokenBreakdown": {"input": 2039000, "output": 23000}, "cases": null}
+    },
+    {
+      "model": "Qwen3.7-Max", "provider": "Alibaba", "source": "Claude Code", "source_version": "v2.1.169",
+      "sourceRank": null, "f1": 12.17, "precision": 8.23, "precisionDetail": "351/4260", "recall": 23.37, "recallDetail": "351/1505",
+      "usage": {"avgSeconds": 486, "avgTokens": 5153000, "tokenBreakdown": {"input": 5108000, "output": 44000}, "cases": null}
+    },
+    {
+      "model": "GLM-5.1", "provider": "Zhipu AI", "source": "Claude Code", "source_version": "v2.1.169",
+      "sourceRank": null, "f1": 11.93, "precision": 8.37, "precisionDetail": "313/3742", "recall": 20.8, "recallDetail": "313/1505",
+      "usage": {"avgSeconds": 850, "avgTokens": 4038000, "tokenBreakdown": {"input": 3998000, "output": 39000}, "cases": null}
+    },
+    {
+      "model": "Claude-4.6-Opus", "provider": "Anthropic", "source": "Claude Code", "source_version": "v2.1.169",
+      "sourceRank": null, "f1": 11.57, "precision": 7.23, "precisionDetail": "435/5980", "recall": 28.9, "recallDetail": "435/1505",
+      "usage": {"avgSeconds": 786, "avgTokens": 5664000, "tokenBreakdown": {"input": 5603000, "output": 60000}, "cases": null}
+    },
+    {
+      "model": "Deepseek-V4-Pro", "provider": "DeepSeek", "source": "Claude Code", "source_version": "v2.1.169",
+      "sourceRank": null, "f1": 10.93, "precision": 8.27, "precisionDetail": "243/2945", "recall": 16.13, "recallDetail": "243/1505",
+      "usage": {"avgSeconds": 864, "avgTokens": 5450000, "tokenBreakdown": {"input": 5389000, "output": 60000}, "cases": null}
+    },
+    {
+      "model": "GPT-5.5", "provider": "OpenAI", "source": "Codex", "source_version": "v0.140.0",
+      "sourceRank": null, "f1": 8.36, "precision": 27.82, "precisionDetail": "74/266", "recall": 4.92, "recallDetail": "74/1505",
+      "usage": {"avgSeconds": 178, "avgTokens": 525000, "tokenBreakdown": {"input": 520000, "output": 5000}, "cases": null}
+    }
+  ]
+}

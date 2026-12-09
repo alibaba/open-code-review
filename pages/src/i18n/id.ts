@@ -6,6 +6,7 @@ import type { TranslationKeys } from './types';
 export const id: TranslationKeys = {
   // Navbar
   'navbar.features': 'Fitur',
+  'navbar.menu': 'Menu',
   'navbar.benchmark': 'Benchmark',
   'navbar.quickstart': 'Mulai Cepat',
   'navbar.docs': 'Dokumentasi',
@@ -55,9 +56,6 @@ export const id: TranslationKeys = {
   'highlights.stat4Value': '1/9',
   'highlights.stat4Label': 'BIAYA TOKEN',
   'highlights.stat4Caption': 'Dibandingkan dengan Claude Code · 1.000 PR',
-  'highlights.stat5Value': '25.10%',
-  'highlights.stat5Label': 'AACR-BENCH',
-  'highlights.stat5Caption': 'Skor benchmark SEM.F1',
   'usecases.sectionLabel': 'SKENARIO PENGGUNAAN',
   'usecases.title': 'Untuk Siapa Open Code Review?',
   'usecases.case1Title': 'Pengembang Individu',
@@ -86,14 +84,18 @@ export const id: TranslationKeys = {
 
   // Benchmark
   'benchmark.sectionLabel': 'BENCHMARK TERBUKA',
+  'benchmark.leaderboard': 'Papan peringkat',
+  'benchmark.edition': 'Edisi',
+  'benchmark.latest': 'Terbaru',
+  'benchmark.bestScore': 'F1 tertinggi',
   'benchmark.title': 'Divalidasi Silang oleh Lebih dari 80 Engineer Senior',
   'benchmark.subtitle': 'Benchmark peninjauan kode di dunia nyata yang mengambil sampel dari 50 repositori sumber terbuka populer, terdiri atas 200 pull request nyata, mencakup 10 bahasa pemrograman, beragam jenis masalah, dan berbagai ukuran perubahan kode.',
-  'benchmark.colRank': 'PERINGKAT',
+  'benchmark.colRank': 'PERINGKAT (F1)',
   'benchmark.colModel': 'MODEL',
   'benchmark.colSource': 'SUMBER',
-  'benchmark.colF1': 'F1',
+  'benchmark.allSources': 'Semua',
   'benchmark.colPrecision': 'PRESISI',
-  'benchmark.colRecall': 'RECALL',
+  'benchmark.colRecall': 'SENSITIVITAS',
   'benchmark.colAvgTime': 'RATA-RATA WAKTU',
   'benchmark.colAvgToken': 'RATA-RATA TOKEN',
 

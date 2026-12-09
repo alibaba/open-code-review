@@ -6,6 +6,7 @@ import { TranslationKeys } from './types';
 export const ko: TranslationKeys = {
   // Navbar
   'navbar.features': '기능',
+  'navbar.menu': '메뉴',
   'navbar.benchmark': '벤치마크',
   'navbar.quickstart': '빠른 시작',
   'navbar.docs': '문서',
@@ -55,9 +56,6 @@ export const ko: TranslationKeys = {
   'highlights.stat4Value': '1/9',
   'highlights.stat4Label': '토큰 비용',
   'highlights.stat4Caption': 'Claude Code 대비 · PR 1,000건 기준',
-  'highlights.stat5Value': '25.10%',
-  'highlights.stat5Label': 'AACR-BENCH',
-  'highlights.stat5Caption': 'SEM.F1 벤치마크 점수',
 
   // Use Cases
   'usecases.sectionLabel': '활용 사례',
@@ -88,12 +86,16 @@ export const ko: TranslationKeys = {
 
   // Benchmark
   'benchmark.sectionLabel': '오픈 벤치마크',
+  'benchmark.leaderboard': '순위표',
+  'benchmark.edition': '평가 버전',
+  'benchmark.latest': '최신',
+  'benchmark.bestScore': '최고 F1',
   'benchmark.title': '80명 이상의 시니어 엔지니어가 교차 검증',
   'benchmark.subtitle': '인기 오픈소스 저장소 50곳에서 선별한 실제 Pull Request 200건으로 구성한 실전 코드 리뷰 벤치마크입니다. 10개 프로그래밍 언어와 다양한 이슈 유형, 서로 다른 변경 규모를 포괄합니다.',
-  'benchmark.colRank': '순위',
+  'benchmark.colRank': '순위 (F1)',
   'benchmark.colModel': '모델',
   'benchmark.colSource': '출처',
-  'benchmark.colF1': 'F1',
+  'benchmark.allSources': '전체',
   'benchmark.colPrecision': '정밀도',
   'benchmark.colRecall': '재현율',
   'benchmark.colAvgTime': '평균 시간',
