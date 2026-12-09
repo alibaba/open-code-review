@@ -7,12 +7,16 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/alibaba/open-code-review/internal/gitcmd"
 )
@@ -795,6 +799,61 @@ func TestGitGrep_WithRunner(t *testing.T) {
 	if !strings.Contains(result, "hello.go") {
 		t.Errorf("expected hello.go in result via Runner, got: %s", result)
 	}
+}
+
+func TestReadsQueuedBehindGitCommand(t *testing.T) {
+	dir := setupTestRepo(t)
+	synctest.Test(t, func(t *testing.T) {
+		runner := gitcmd.New(1)
+		workspace := &FileReader{RepoDir: dir, Mode: ModeWorkspace, Runner: runner}
+		revision := &FileReader{RepoDir: dir, Mode: ModeCommit, Ref: "HEAD", Runner: runner}
+		occupied, release := make(chan struct{}), make(chan struct{})
+		var workers sync.WaitGroup
+		workers.Go(func() {
+			err := runner.Stream(t.Context(), dir, func(out io.Reader) error {
+				_, err := io.Copy(io.Discard, out)
+				close(occupied)
+				<-release
+				return err
+			}, "--version")
+			if err != nil {
+				t.Errorf("holding Git slot: %v", err)
+			}
+		})
+		<-occupied
+
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		var canceled sync.WaitGroup
+		for _, tc := range []struct {
+			provider Provider
+			args     map[string]any
+			want     string
+		}{
+			{NewCodeSearch(workspace), map[string]any{"search_text": "Hello"}, "hello.go"},
+			{NewFileFind(workspace), map[string]any{"query_name": "hello.go"}, "hello.go"},
+			{NewFileFind(revision), map[string]any{"query_name": "hello.go"}, "hello.go"},
+			{NewFileRead(revision), map[string]any{"file_path": "hello.go"}, "func Hello()"},
+		} {
+			workers.Go(func() {
+				got, err := tc.provider.Execute(t.Context(), tc.args)
+				if err != nil || !strings.Contains(got, tc.want) {
+					t.Errorf("queued %s returned %q, %v", tc.provider.Tool().Name(), got, err)
+				}
+			})
+			canceled.Go(func() {
+				_, err := tc.provider.Execute(ctx, tc.args)
+				if !errors.Is(err, context.Canceled) {
+					t.Errorf("canceling queued %s: %v", tc.provider.Tool().Name(), err)
+				}
+			})
+		}
+		time.Sleep(time.Minute)
+		cancel()
+		canceled.Wait()
+		close(release)
+		workers.Wait()
+	})
 }
 
 func TestGitGrep_WithRunner_NoMatch(t *testing.T) {

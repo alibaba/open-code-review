@@ -80,7 +80,8 @@ func NewRunner(deps Deps) *Runner {
 		NewRequestMeta:  deps.NewRequestMeta,
 		MaxTokensBudget: deps.MaxTokensBudget,
 	}, llmloop.Task{
-		ToolDefs: deps.MainToolDefs,
+		ToolDefs:      deps.MainToolDefs,
+		ParallelTools: runner,
 		ExecuteTool: func(ctx context.Context, key string, call llm.ToolCall, record *session.TaskRecord, thinking string) llmloop.ToolOutcome {
 			checkpoint := runner.executeToolCall(ctx, key, call, record, thinking)
 			action := llmloop.Continue

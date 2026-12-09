@@ -12,13 +12,11 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
+
+	"github.com/alibaba/open-code-review/internal/gitcmd"
 )
 
-const (
-	gitGrepMaxCount = 100
-	gitGrepTimeout  = 10 * time.Second
-)
+const gitGrepMaxCount = 100
 
 // CodeSearchProvider performs text search across the repository using git grep.
 type CodeSearchProvider struct {
@@ -131,16 +129,12 @@ func hasTraversalPathComponent(pathspec string) bool {
 }
 
 func (p *CodeSearchProvider) runGitGrep(parentCtx context.Context, cmdArgs []string) (string, string, error) {
-	ctx, cancel := context.WithTimeout(parentCtx, gitGrepTimeout)
-	defer cancel()
-
 	if p.FileReader.Runner != nil {
-		stdout, stderr, err := p.FileReader.Runner.RunGrep(ctx, p.FileReader.RepoDir, cmdArgs...)
-		if ctx.Err() != nil && err != nil {
-			return "", "", ctx.Err()
-		}
-		return stdout, stderr, err
+		return p.FileReader.Runner.RunGrep(parentCtx, p.FileReader.RepoDir, cmdArgs...)
 	}
+
+	ctx, cancel := context.WithTimeout(parentCtx, gitcmd.GrepTimeout)
+	defer cancel()
 
 	cmd := exec.CommandContext(ctx, "git", cmdArgs...)
 	cmd.Dir = p.FileReader.RepoDir

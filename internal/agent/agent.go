@@ -759,7 +759,13 @@ dispatchLoop:
 						a.markFailed(d, session.FailurePanic, "subtask panicked during review")
 						a.session.RecordReviewItemFailed(d.NewPath, d.OldPath, d.NewPath, fingerprint, fmt.Sprintf("panic: %v", r))
 					}
-					fmt.Fprintf(stdout.Writer(), "[ocr] Subtask panic for group %q: %v\n%s\n", g.Label, r, debug.Stack())
+					var stack []byte
+					if p, ok := r.(*reviewtask.ToolPanicError); ok {
+						stack = p.Stack
+					} else {
+						stack = debug.Stack()
+					}
+					fmt.Fprintf(stdout.Writer(), "[ocr] Subtask panic for group %q: %v\n%s\n", g.Label, r, stack)
 					telemetry.ErrorEvent(ctx, "subtask.panic", fmt.Errorf("panic: %v", r),
 						telemetry.AnyToAttr("group.label", g.Label))
 					a.recordWarning("subtask_error", g.Label, fmt.Sprintf("panic: %v", r))
@@ -1574,6 +1580,10 @@ func (a *Agent) executeGroupSubtask(ctx context.Context, g FileGroup) (bool, *su
 		}()
 
 		if err != nil {
+			// A parallel tool panic belongs to the group's panic handler in every round.
+			if p, ok := errors.AsType[*reviewtask.ToolPanicError](err); ok {
+				panic(p)
+			}
 			if round == 1 {
 				return false, nil, err
 			}
