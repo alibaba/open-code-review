@@ -118,49 +118,222 @@ function ansiEscapeEnd(stdout: string, index: number): number {
   return -1;
 }
 
-function* jsonCandidates(stdout: string): Generator<string> {
-  let start = -1;
-  let depth = 0;
-  let quoted = false;
-  let escaped = false;
-  for (let i = 0; i < stdout.length; i++) {
-    const ch = stdout[i];
-    if (quoted) {
-      if (escaped) {
-        escaped = false;
-      } else if (ch === '\\') {
-        escaped = true;
-      } else if (ch === '"') {
-        quoted = false;
+type JsonScanResult = {
+  kind: 'complete' | 'truncated' | 'invalid';
+  end: number;
+};
+
+type ContainerFrame =
+  | { kind: 'object'; expect: 'key_or_end' | 'key' | 'colon' | 'value' | 'comma_or_end' }
+  | { kind: 'array'; expect: 'value_or_end' | 'value' | 'comma_or_end' };
+
+function isJsonWhitespace(code: number): boolean {
+  return code === 0x20 || code === 0x09 || code === 0x0a || code === 0x0d;
+}
+
+function skipJsonWhitespace(text: string, index: number): number {
+  let i = index;
+  while (i < text.length && isJsonWhitespace(text.charCodeAt(i))) i++;
+  return i;
+}
+
+function isDigit(code: number): boolean {
+  return code >= 0x30 && code <= 0x39;
+}
+
+function isHexDigit(code: number): boolean {
+  return isDigit(code) || (code >= 0x41 && code <= 0x46) || (code >= 0x61 && code <= 0x66);
+}
+
+function scanJsonString(text: string, start: number): JsonScanResult {
+  let i = start + 1;
+  while (i < text.length) {
+    const code = text.charCodeAt(i);
+    if (code === 0x22) return { kind: 'complete', end: i + 1 };
+    if (code < 0x20) return { kind: 'invalid', end: i };
+    if (code === 0x5c) {
+      i++;
+      if (i >= text.length) return { kind: 'truncated', end: text.length };
+      const esc = text[i];
+      if (esc === 'u') {
+        for (let k = 1; k <= 4; k++) {
+          if (i + k >= text.length) return { kind: 'truncated', end: text.length };
+          if (!isHexDigit(text.charCodeAt(i + k))) return { kind: 'invalid', end: i + k };
+        }
+        i += 5;
+        continue;
       }
-      continue;
+      if (!'"\\/bfnrt'.includes(esc)) return { kind: 'invalid', end: i };
     }
+    i++;
+  }
+  return { kind: 'truncated', end: text.length };
+}
+
+function scanJsonNumber(text: string, start: number): JsonScanResult {
+  let i = start;
+  if (text[i] === '-') {
+    i++;
+    if (i >= text.length) return { kind: 'truncated', end: text.length };
+    if (!isDigit(text.charCodeAt(i))) return { kind: 'invalid', end: i };
+  }
+  if (text[i] === '0') {
+    i++;
+    if (i < text.length && isDigit(text.charCodeAt(i))) return { kind: 'invalid', end: i };
+  } else {
+    while (i < text.length && isDigit(text.charCodeAt(i))) i++;
+  }
+  if (i < text.length && text[i] === '.') {
+    i++;
+    if (i >= text.length) return { kind: 'truncated', end: text.length };
+    if (!isDigit(text.charCodeAt(i))) return { kind: 'invalid', end: i };
+    while (i < text.length && isDigit(text.charCodeAt(i))) i++;
+  }
+  if (i < text.length && (text[i] === 'e' || text[i] === 'E')) {
+    i++;
+    if (i < text.length && (text[i] === '+' || text[i] === '-')) i++;
+    if (i >= text.length) return { kind: 'truncated', end: text.length };
+    if (!isDigit(text.charCodeAt(i))) return { kind: 'invalid', end: i };
+    while (i < text.length && isDigit(text.charCodeAt(i))) i++;
+  }
+  return { kind: 'complete', end: i };
+}
+
+function scanJsonLiteral(text: string, start: number, literal: string): JsonScanResult {
+  for (let k = 0; k < literal.length; k++) {
+    if (start + k >= text.length) return { kind: 'truncated', end: text.length };
+    if (text[start + k] !== literal[k]) return { kind: 'invalid', end: start + k };
+  }
+  return { kind: 'complete', end: start + literal.length };
+}
+
+function scanJsonPrimitive(text: string, start: number): JsonScanResult {
+  const ch = text[start];
+  if (ch === '"') return scanJsonString(text, start);
+  if (ch === '-' || isDigit(text.charCodeAt(start))) return scanJsonNumber(text, start);
+  if (ch === 't') return scanJsonLiteral(text, start, 'true');
+  if (ch === 'f') return scanJsonLiteral(text, start, 'false');
+  if (ch === 'n') return scanJsonLiteral(text, start, 'null');
+  return { kind: 'invalid', end: start };
+}
+
+function scanJsonContainer(text: string, start: number): JsonScanResult {
+  const stack: ContainerFrame[] = [
+    text[start] === '{'
+      ? { kind: 'object', expect: 'key_or_end' }
+      : { kind: 'array', expect: 'value_or_end' },
+  ];
+  let i = start + 1;
+  while (stack.length > 0) {
+    i = skipJsonWhitespace(text, i);
+    if (i >= text.length) return { kind: 'truncated', end: text.length };
+    const frame = stack[stack.length - 1];
+    const ch = text[i];
+    if (frame.kind === 'object') {
+      if (frame.expect === 'key_or_end' && ch === '}') {
+        stack.pop();
+        i++;
+        continue;
+      }
+      if (frame.expect === 'key_or_end' || frame.expect === 'key') {
+        if (ch !== '"') return { kind: 'invalid', end: i };
+        const str = scanJsonString(text, i);
+        if (str.kind !== 'complete') return str;
+        i = str.end;
+        frame.expect = 'colon';
+        continue;
+      }
+      if (frame.expect === 'colon') {
+        if (ch !== ':') return { kind: 'invalid', end: i };
+        i++;
+        frame.expect = 'value';
+        continue;
+      }
+      if (frame.expect === 'comma_or_end') {
+        if (ch === ',') {
+          i++;
+          frame.expect = 'key';
+          continue;
+        }
+        if (ch === '}') {
+          stack.pop();
+          i++;
+          continue;
+        }
+        return { kind: 'invalid', end: i };
+      }
+      // frame.expect === 'value'
+      frame.expect = 'comma_or_end';
+    } else {
+      if (frame.expect === 'value_or_end' && ch === ']') {
+        stack.pop();
+        i++;
+        continue;
+      }
+      if (frame.expect === 'comma_or_end') {
+        if (ch === ',') {
+          i++;
+          frame.expect = 'value';
+          continue;
+        }
+        if (ch === ']') {
+          stack.pop();
+          i++;
+          continue;
+        }
+        return { kind: 'invalid', end: i };
+      }
+      // frame.expect === 'value_or_end' || frame.expect === 'value'
+      frame.expect = 'comma_or_end';
+    }
+    if (ch === '{') {
+      stack.push({ kind: 'object', expect: 'key_or_end' });
+      i++;
+    } else if (ch === '[') {
+      stack.push({ kind: 'array', expect: 'value_or_end' });
+      i++;
+    } else {
+      const prim = scanJsonPrimitive(text, i);
+      if (prim.kind !== 'complete') return prim;
+      i = prim.end;
+    }
+  }
+  return { kind: 'complete', end: i };
+}
+
+function* jsonCandidates(stdout: string): Generator<string> {
+  let i = 0;
+  while (i < stdout.length) {
     // Skip ANSI escape sequences outside JSON strings so their '[' / ']' cannot skew candidate scanning.
     const escapeEnd = ansiEscapeEnd(stdout, i);
     if (escapeEnd >= 0) {
-      i = escapeEnd;
+      i = escapeEnd + 1;
       continue;
     }
-    if (start < 0) {
-      if (ch !== '{' && ch !== '[') continue;
-      start = i;
-      depth = 1;
+    const ch = stdout[i];
+    if (ch !== '{' && ch !== '[') {
+      i++;
       continue;
     }
-    if (ch === '"') {
-      quoted = true;
-    } else if (ch === '{' || ch === '[') {
-      depth++;
-    } else if (ch === '}' || ch === ']') {
-      depth--;
+    const scanned = scanJsonContainer(stdout, i);
+    if (scanned.kind === 'complete') {
+      yield stdout.slice(i, scanned.end);
+      i = scanned.end;
+      continue;
     }
-    if (depth === 0) {
-      yield stdout.slice(start, i + 1);
-      start = -1;
+    if (scanned.kind === 'truncated') {
+      // An incomplete result must not be hidden by an earlier successful-looking value.
+      yield stdout.slice(i);
+      return;
     }
+    // Only surface a syntactically broken fragment as a damaged review candidate when its
+    // valid JSON prefix already contains review fields; otherwise skip the non-JSON prefix.
+    const prefix = stdout.slice(i, scanned.end);
+    if (RESULT_FIELD.test(prefix)) {
+      yield prefix;
+    }
+    i = Math.max(i + 1, scanned.end);
   }
-  // An incomplete result must not be hidden by an earlier successful-looking value.
-  if (start >= 0) yield stdout.slice(start);
 }
 
 function isValidComment(comment: unknown): comment is RawComment {

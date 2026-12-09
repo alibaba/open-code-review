@@ -118,6 +118,66 @@ describe('parseCliResult', () => {
     expect(parseCliResult(raw).status).toBe('success');
   });
 
+  it('preserves review results that follow an unclosed bracketed log prefix', () => {
+    const stdout = '[progress\n{"status":"success","comments":[{"path":"a.ts","content":"A finding"}]}';
+    expect(parseCliResult(stdout).comments[0].content).toBe('A finding');
+  });
+
+  it.each([
+    '[progress: 1/3',
+    '[1/3 reviewing',
+    '[01/02 reviewing',
+    '[-flag',
+    '[1.a',
+    '[1e+x',
+    '[2026-12-09 14:00:00',
+    '[true story',
+    '[1',
+    '["unclosed',
+    '["bad\\u12zz"',
+    '[progress "unclosed {quote',
+    '[nested [unclosed',
+    'config: {legacy: true',
+    'if (ok) {',
+    '{"event":"log","items":[1, 2',
+    '[ocr] [progress',
+    '\x1b[32m[progress\x1b[0m',
+  ])('preserves findings after unclosed non-JSON log prefix: %s', (prefix) => {
+    const result = '{"status":"success","comments":[{"path":"a.ts","content":"A finding"}]}';
+    expect(parseCliResult(`${prefix}\n${result}`).comments[0].content).toBe('A finding');
+  });
+
+  it.each([
+    '[progress',
+    '{legacy: true',
+    '[1/3 done',
+    '[',
+    '{',
+  ])('preserves findings before unclosed trailing non-JSON noise: %s', (noise) => {
+    const result = '{"status":"success","comments":[{"path":"a.ts","content":"A finding"}]}';
+    expect(parseCliResult(`${result}\n${noise}`).comments[0].content).toBe('A finding');
+  });
+
+  it('handles nested structures, numbers, booleans, and JSON escapes inside valid results', () => {
+    const stdout = [
+      '[progress',
+      JSON.stringify({
+        status: 'complete',
+        comments: [{
+          path: 'a.ts',
+          content: 'Handle [progress, {unclosed, "quotes", \\slash, /path, \t\n, \x1b[32m, and \u4e2d\u6587',
+          start_line: 1,
+          end_line: 2,
+        }],
+        meta: { ok: true, skipped: false, empty: null, ratio: -1.5e+2, nested: [{}, [0, 1.25]] },
+      }),
+    ].join('\n');
+    const parsed = parseCliResult(stdout);
+    expect(parsed.status).toBe('complete');
+    expect(parsed.comments[0].content)
+      .toBe('Handle [progress, {unclosed, "quotes", \\slash, /path, \t\n, \x1b[32m, and \u4e2d\u6587');
+  });
+
   it('ignores log noise before and after the JSON result', () => {
     const raw = 'reviewing 3 files...\n{"status":"skipped","comments":[]}\ndone\n';
     expect(parseCliResult(raw).status).toBe('skipped');
@@ -176,6 +236,32 @@ describe('parseCliResult', () => {
   it('rejects a trailing incomplete review JSON after a valid result', () => {
     const raw = '{"status":"success","comments":[]}\n{"status":"partial","summary":{"files_reviewed":1}';
     expect(() => parseCliResult(raw)).toThrow();
+  });
+
+  it.each([
+    '[\n  {"status":"success","comments":[{"path":"a.ts","content":"A finding"}]}\n]',
+    '["meta", {"status":"success","comments":[{"path":"a.ts","content":"A finding"}]}]',
+    '[{"status":"success","comments":[{"path":"a.ts","content":"A finding"}]}',
+    '[{"status":"success","comments":[{"path":"a.ts","content":"A finding"}]}, ]',
+    '[{"status":"success","comments":[{"path":"a.ts","content":"A finding"}]} trailing',
+    '{"outer":{"status":"success","comments":[{"path":"a.ts","content":"A finding"}]}}',
+    '{"outer":{"status":"success","comments":[{"path":"a.ts","content":"A finding"}]}, broken}',
+  ])('still rejects wrapped or nested review JSON: %s', (wrapped) => {
+    expect(() => parseCliResult(wrapped)).toThrow();
+  });
+
+  it.each([
+    '{"status":"partial","summary":{"files_reviewed":1}\n[ocr] done',
+    '{"status":"partial","summary":{"files_reviewed":1}\n{"status":"success","comments":[]}',
+    '{"status":"success","comments":[{"path":"a.ts","content":"\\x1b[32m"}]}',
+    '{"status":"success","comments":[{"path":"a.ts","content":"\\u12',
+  ])('still rejects truncated or syntactically invalid review JSON: %s', (broken) => {
+    expect(() => parseCliResult(broken)).toThrow('Invalid review JSON');
+  });
+
+  it('still rejects multiple review results even after an unclosed log prefix', () => {
+    const result = '{"status":"success","comments":[]}';
+    expect(() => parseCliResult(`[progress\n${result}\n${result}`)).toThrow('Multiple review results');
   });
 
   it.each([
