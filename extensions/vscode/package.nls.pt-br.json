@@ -1,0 +1,11 @@
+{
+  "ocr.activitybar.title": "Open Code Review",
+  "ocr.sidebar.name": "Revisão de código",
+  "ocr.review.start": "OCR: Iniciar revisão de código",
+  "ocr.review.cancel": "OCR: Cancelar revisão",
+  "ocr.config.open": "OCR: Abrir configuração",
+  "ocr.comment.apply": "Aplicar",
+  "ocr.comment.discard": "Descartar",
+  "ocr.comment.falsePositive": "Falso positivo",
+  "ocr.description": "Revisão de código com IA, com a CLI open-code-review"
+}

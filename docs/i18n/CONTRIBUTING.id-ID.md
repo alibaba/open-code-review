@@ -2,7 +2,7 @@
 
 Terima kasih atas minat Anda untuk berkontribusi pada OpenCodeReview! Setiap kontribusi berarti, baik itu memperbaiki salah ketik, melaporkan bug, maupun menerapkan fitur baru.
 
-[English](../../CONTRIBUTING.md) | [简体中文版](CONTRIBUTING.zh-CN.md) | [日本語版](CONTRIBUTING.ja-JP.md) | [한국어](CONTRIBUTING.ko-KR.md) | [Русский](CONTRIBUTING.ru-RU.md) | [Türkçe](CONTRIBUTING.tr-TR.md) | [Tiếng Việt](CONTRIBUTING.vi-VN.md) | Bahasa Indonesia
+[English](../../CONTRIBUTING.md) | [简体中文版](CONTRIBUTING.zh-CN.md) | [日本語版](CONTRIBUTING.ja-JP.md) | [한국어](CONTRIBUTING.ko-KR.md) | [Русский](CONTRIBUTING.ru-RU.md) | [Türkçe](CONTRIBUTING.tr-TR.md) | [Tiếng Việt](CONTRIBUTING.vi-VN.md) | Bahasa Indonesia | [Português (Brasil)](CONTRIBUTING.pt-BR.md)
 
 ## Pedoman Perilaku
 
@@ -222,6 +222,7 @@ Dokumentasi merupakan bagian penting dari OpenCodeReview. Kami menyambut perbaik
 | `docs/i18n/README.fr-FR.md`       | Terjemahan bahasa Prancis              |
 | `docs/i18n/README.vi-VN.md`       | Terjemahan bahasa Vietnam              |
 | `docs/i18n/README.id-ID.md`       | Terjemahan bahasa Indonesia            |
+| `docs/i18n/README.pt-BR.md`       | Terjemahan bahasa Portugis Brasil      |
 | `CONTRIBUTING.md`                | Panduan kontribusi (Inggris)           |
 | `docs/i18n/CONTRIBUTING.zh-CN.md` | Panduan kontribusi (Tionghoa)          |
 | `docs/i18n/CONTRIBUTING.ja-JP.md` | Panduan kontribusi (Jepang)            |
@@ -230,6 +231,7 @@ Dokumentasi merupakan bagian penting dari OpenCodeReview. Kami menyambut perbaik
 | `docs/i18n/CONTRIBUTING.tr-TR.md` | Panduan kontribusi (Turki)             |
 | `docs/i18n/CONTRIBUTING.vi-VN.md` | Panduan kontribusi (Vietnam)           |
 | `docs/i18n/CONTRIBUTING.id-ID.md` | Panduan kontribusi (Indonesia)         |
+| `docs/i18n/CONTRIBUTING.pt-BR.md` | Panduan kontribusi (Portugis Brasil)   |
 
 ## Mengajukan Perubahan
 

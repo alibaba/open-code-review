@@ -69,3 +69,4 @@ do not edit them by hand:
   - docs/i18n/README.fr-FR.md
   - docs/i18n/README.vi-VN.md
   - docs/i18n/README.id-ID.md
+  - docs/i18n/README.pt-BR.md
