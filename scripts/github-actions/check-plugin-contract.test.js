@@ -394,20 +394,20 @@ function testCommandFrontmatter() {
 // --- declared path resolution ---------------------------------------------
 
 function testResolveDeclaredPath() {
-  const codex = "plugins/open-code-review/.codex-plugin/plugin.json";
+  const codex = "plugins/open-code-review/codex/.codex-plugin/plugin.json";
   // plugin-root = parent of the manifest directory.
   assert.strictEqual(
     resolveDeclaredPath(codex, "plugin-root", "./skills/"),
-    "plugins/open-code-review/skills"
+    "plugins/open-code-review/codex/skills"
   );
   // manifest-dir = the directory holding the manifest.
   assert.strictEqual(
     resolveDeclaredPath(codex, "manifest-dir", "../skills/"),
-    "plugins/open-code-review/skills"
+    "plugins/open-code-review/codex/skills"
   );
   assert.strictEqual(
     resolveDeclaredPath(codex, "manifest-dir", "./skills/"),
-    "plugins/open-code-review/.codex-plugin/skills"
+    "plugins/open-code-review/codex/.codex-plugin/skills"
   );
   assert.strictEqual(
     resolveDeclaredPath(
@@ -431,7 +431,7 @@ const CODEX_SPEC = {
 function testAbsoluteDeclaredPathIsRejected() {
   // path.join would treat "/skills/" as a relative fragment and collapse it
   // onto the expected target, certifying a manifest no host can load.
-  const codex = "plugins/open-code-review/.codex-plugin/plugin.json";
+  const codex = "plugins/open-code-review/codex/.codex-plugin/plugin.json";
   assert.strictEqual(resolveDeclaredPath(codex, "plugin-root", "/skills/"), "/skills");
   const { errors } = checkPluginDeclarations([CODEX_SPEC], () => ({ skills: "/skills/" }));
   assert.strictEqual(errors.length, 1);
@@ -1105,6 +1105,54 @@ function testManifestsCommandRejectsInvalidAntigravityJson() {
   });
 }
 
+function testCodexMarketplaceRequiresAnUnshadowedMatchingManifest() {
+  withTempDir((tmp) => {
+    const marketplace = ".agents/plugins/marketplace.json";
+    const parent = "plugins/open-code-review";
+    const root = `${parent}/codex`;
+    const manifest = `${root}/.codex-plugin/plugin.json`;
+    const shadow = `${root}/plugin.json`;
+    function write(file, contents) {
+      const target = path.join(tmp, file);
+      fs.mkdirSync(path.dirname(target), { recursive: true });
+      fs.writeFileSync(target, JSON.stringify(contents));
+    }
+    function codexErrors() {
+      return withCapturedStdout(() => runManifestsCheck({ repoRoot: tmp })).lines.filter(
+        (line) => [marketplace, manifest, shadow].some((file) => line.startsWith(`::error file=${file}::`))
+      );
+    }
+    const entry = { name: "ocr-codex", source: { source: "local", path: `./${root}` } };
+    const market = { name: "open-code-review", plugins: [entry] };
+    write(marketplace, market);
+    write(`${parent}/plugin.json`, { name: "ocr" });
+    const matching = { name: entry.name, skills: "./skills/" };
+    write(manifest, matching);
+    assert.deepStrictEqual(codexErrors(), []);
+    write(marketplace, { ...market, name: "renamed-market" });
+    assert.deepStrictEqual(codexErrors(), [
+      `::error file=${marketplace}::Codex marketplace name must be "open-code-review".`,
+    ]);
+    write(marketplace, market);
+    for (const name of ["ocr", entry.name]) {
+      write(shadow, { name });
+      assert.ok(codexErrors().some((line) => line.includes("shadows")));
+    }
+    fs.unlinkSync(path.join(tmp, shadow));
+    fs.writeFileSync(path.join(tmp, manifest), "{");
+    const invalidJsonErrors = codexErrors();
+    assert.strictEqual(invalidJsonErrors.length, 1);
+    assert.ok(invalidJsonErrors[0].includes("not valid JSON"));
+    write(manifest, { ...matching, name: "ocr" });
+    assert.ok(codexErrors().some((line) => line.includes("must match marketplace entry")));
+    write(manifest, matching);
+    entry.source.path = "./plugins/alternate";
+    write(marketplace, market);
+    write("plugins/alternate/.codex-plugin/plugin.json", matching);
+    assert.ok(codexErrors().some((line) => line.includes("plugins/alternate/.codex-plugin/plugin.json")));
+  });
+}
+
 function testAnnotationDataIsEscaped() {
   // GitHub truncates an annotation at an unescaped newline, losing exactly the
   // part worth reading. Manifest values and frontmatter scalars are
@@ -1209,6 +1257,7 @@ function main_() {
   testLinksRunnerPassesAndReportsCounts();
   testLinksRunnerTripsTheFloorOnAnEmptyTree();
   testManifestsRunnerReportsMissingManifests();
+  testCodexMarketplaceRequiresAnUnshadowedMatchingManifest();
   testManifestsCommandRejectsInvalidAntigravityJson();
   testAnnotationDataIsEscaped();
   testUnknownModeIsAnError();

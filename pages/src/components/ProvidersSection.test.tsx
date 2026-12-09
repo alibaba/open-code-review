@@ -14,6 +14,7 @@ import { ko } from '../i18n/ko';
 import { ru } from '../i18n/ru';
 import { vi } from '../i18n/vi';
 import { id } from '../i18n/id';
+import { pt } from '../i18n/pt';
 import ProvidersSection from './ProvidersSection';
 
 function renderProviders() {
@@ -78,7 +79,7 @@ describe('ProvidersSection', () => {
     expect(screen.getByRole('link')).toHaveFocus();
   });
 
-  it.each(Object.entries({ en, zh, ja, ko, ru, vi, id }))('renders translated copy for %s', (language, translations) => {
+  it.each(Object.entries({ en, zh, ja, ko, ru, vi, id, pt }))('renders translated copy for %s', (language, translations) => {
     localStorage.setItem('ocr-lang', language);
     renderProviders();
 

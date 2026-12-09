@@ -229,7 +229,7 @@ source <(ocr completion bash)
 ocr completion zsh > "${fpath[1]}/_ocr"
 ```
 
-See the [CLI Reference](./cli-reference.md#ocr-completion) for fish,
+See the [CLI Reference](../cli-reference/#ocr-completion) for fish,
 PowerShell, and persistent setup instructions.
 
 

@@ -19,6 +19,7 @@ const LANG_OPTIONS: { value: Language; label: string }[] = [
   { value: 'ru', label: 'Русский' }, // allow-non-english: language options are labelled in their own language
   { value: 'vi', label: 'Tiếng Việt' }, // allow-non-english: language options are labelled in their own language
   { value: 'id', label: 'Bahasa Indonesia' }, // allow-non-english: language options are labelled in their own language
+  { value: 'pt', label: 'Português (Brasil)' }, // allow-non-english: language options are labelled in their own language
 ];
 
 const LANG_BADGE: Record<Language, string> = {
@@ -30,6 +31,7 @@ const LANG_BADGE: Record<Language, string> = {
   tr: 'Tr',
   vi: 'Vi',
   id: 'Id',
+  pt: 'Pt',
 };
 
 // Locales whose badge glyph needs a script-specific face; everything else uses
