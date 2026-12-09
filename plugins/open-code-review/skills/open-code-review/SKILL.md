@@ -22,11 +22,6 @@ metadata:
 
 # Open Code Review
 
-This Codex plugin skill intentionally mirrors the canonical skill at
-`skills/open-code-review/SKILL.md`. Keep both files synchronized when updating
-OCR agent instructions; a symlink is avoided because plugin installs may only
-materialize the plugin subtree.
-
 ## Workflow
 
 ### Step 1: Gather Business Context

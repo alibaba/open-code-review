@@ -19,7 +19,6 @@ import (
 type Context struct {
 	ID              string `json:"id"`
 	Kind            string `json:"kind"`
-	Version         string `json:"version"`
 	CollectedAt     string `json:"collected_at"`
 	Source          string `json:"source"`
 	Revision        string `json:"revision,omitempty"`
@@ -166,15 +165,6 @@ func (store *observationStore) get(id string) (Observation, bool) {
 	return Observation{}, false
 }
 
-func validContextKind(kind string) bool {
-	switch kind {
-	case "background", "issue", "constraint", "verification", "dependency":
-		return true
-	default:
-		return false
-	}
-}
-
 func readPage(content string, cursor, maxBytes int) (string, string, error) {
 	if cursor < 0 || cursor > len(content) || (cursor < len(content) && !utf8.RuneStart(content[cursor])) {
 		return "", "", fmt.Errorf("cursor must be a UTF-8 byte boundary within the content")
@@ -205,13 +195,13 @@ func contextIndex(contexts []Context) []Context {
 func validateContexts(contexts []Context) error {
 	seen := map[string]bool{}
 	for _, captured := range contexts {
-		if !validContextKind(captured.Kind) || strings.TrimSpace(captured.ID) == "" || captured.Source == "" || seen[captured.Kind+":"+captured.ID] {
-			return fmt.Errorf("context requires a supported kind, unique ID, and source")
+		if captured.Kind != "background" || strings.TrimSpace(captured.ID) == "" || captured.Source == "" || seen[captured.ID] {
+			return fmt.Errorf("captured context requires kind background, a unique ID, and a source")
 		}
 		if !utf8.ValidString(captured.Content) {
 			return fmt.Errorf("context must contain UTF-8 text")
 		}
-		seen[captured.Kind+":"+captured.ID] = true
+		seen[captured.ID] = true
 	}
 	return nil
 }

@@ -163,6 +163,9 @@ func (code *codeTools) search(ctx context.Context, provider tool.Provider, args 
 	result := body.String()
 	if result == "" {
 		result = "No matches found"
+		if len(batches) > 0 {
+			result = tool.CodeSearchNoMatches(usePerlRegexp)
+		}
 	}
 	if truncated {
 		result = fmt.Sprintf("Note: Showing the first %d matches. Narrow file_patterns to see the rest.\n", searchMatchLimit) + result

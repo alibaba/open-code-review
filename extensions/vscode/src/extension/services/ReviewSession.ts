@@ -2,20 +2,18 @@
 // Copyright 2026 alibaba/open-code-review Contributors
 
 import { CliResult, CliRunOptions, LogLine, ReviewState } from '@shared/types';
+import { SUPPORTED_REVIEW_STATUSES } from './cliParse';
 import { CliService } from './CliService';
 
 type CliStatus = CliResult['status'];
 
-// Mirrors the IntelliJ plugin's resultToState: only a recognized, non-failing terminal result
-// can report an empty review. A missing or unknown status is treated as a failure.
-const SUPPORTED_STATUSES: ReadonlySet<CliStatus> = new Set<CliStatus>([
-  'success', 'complete', 'completed_with_warnings', 'completed_with_errors', 'partial', 'failed', 'skipped',
-]);
 // Some or all items were not reviewed, so these are never a clean pass.
 const INCOMPLETE_STATUSES: ReadonlySet<CliStatus> = new Set<CliStatus>(['completed_with_errors', 'partial', 'failed']);
 
+// Mirrors the IntelliJ plugin's resultToState: only a recognized, non-failing terminal result
+// can report an empty review. A missing or unknown status is treated as a failure.
 export function resultToState(result: CliResult): ReviewState {
-  if (result.executionError || !SUPPORTED_STATUSES.has(result.status)) return 'failed';
+  if (result.executionError || !SUPPORTED_REVIEW_STATUSES.has(result.status)) return 'failed';
   if (result.comments.length > 0) return 'done';
   if (INCOMPLETE_STATUSES.has(result.status)) return 'failed';
   return 'empty';

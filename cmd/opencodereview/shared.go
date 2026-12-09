@@ -372,10 +372,6 @@ func bindRawWriter(holder *llm.RawHolder, repoDir string, sess *session.SessionH
 		return func() {}
 	}
 	w, err := session.NewRawFileWriter(repoDir, sess.SessionID)
-	return attachRawWriter(holder, w, err)
-}
-
-func attachRawWriter(holder *llm.RawHolder, w *session.RawFileWriter, err error) func() {
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "[ocr] WARNING: raw logging disabled for this run: %v\n", err)
 		return func() {}

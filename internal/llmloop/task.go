@@ -48,6 +48,7 @@ type GracePolicy struct {
 }
 
 type Task struct {
+	MainTaskType         session.TaskType
 	ToolDefs             []llm.ToolDef
 	ExecuteTool          ToolExecutor
 	MaxRounds            int

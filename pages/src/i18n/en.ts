@@ -4,6 +4,7 @@
 export const en = {
   // Navbar
   'navbar.features': 'Features',
+  'navbar.menu': 'Menu',
   'navbar.benchmark': 'Benchmark',
   'navbar.quickstart': 'Quick Start',
   'navbar.docs': 'Docs',
@@ -53,9 +54,6 @@ export const en = {
   'highlights.stat4Value': '1/9',
   'highlights.stat4Label': 'TOKEN COST',
   'highlights.stat4Caption': 'vs. Claude Code · 1,000 PRs',
-  'highlights.stat5Value': '25.10%',
-  'highlights.stat5Label': 'AACR-BENCH',
-  'highlights.stat5Caption': 'SEM.F1 benchmark score',
   'usecases.sectionLabel': 'USE CASES',
   'usecases.title': 'Who Is Open Code Review For?',
   'usecases.case1Title': 'Individual Developers',
@@ -84,12 +82,16 @@ export const en = {
 
   // Benchmark
   'benchmark.sectionLabel': 'OPEN BENCHMARK',
+  'benchmark.leaderboard': 'Leaderboard',
+  'benchmark.edition': 'Edition',
+  'benchmark.latest': 'Latest',
+  'benchmark.bestScore': 'Highest F1',
   'benchmark.title': 'Cross-Validated by 80+ Senior Engineers',
   'benchmark.subtitle': 'A real-world CodeReview benchmark selecting from 50 popular open-source repositories, comprising 200 real PullRequests, covering 10 programming languages, diverse issue types, and varying changeset sizes.',
-  'benchmark.colRank': 'RANK',
+  'benchmark.colRank': 'RANK (F1)',
   'benchmark.colModel': 'MODEL',
   'benchmark.colSource': 'SOURCE',
-  'benchmark.colF1': 'F1',
+  'benchmark.allSources': 'All',
   'benchmark.colPrecision': 'PRECISION',
   'benchmark.colRecall': 'RECALL',
   'benchmark.colAvgTime': 'AVG TIME',

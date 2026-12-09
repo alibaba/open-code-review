@@ -2,7 +2,7 @@
 // Copyright 2026 alibaba/open-code-review Contributors
 
 import React, { Suspense, useEffect } from 'react';
-import { Routes, Route } from 'react-router-dom';
+import { Routes, Route, matchPath } from 'react-router-dom';
 import LandingPage from './components/LandingPage';
 import ErrorBoundary from './components/ErrorBoundary';
 import { useTransitionedLocation } from './hooks/useTransitionedLocation';
@@ -78,16 +78,17 @@ const App: React.FC = () => {
   // the black flash on in-app navigation without losing the intentional
   // dark background on initial load.
   const displayLocation = useTransitionedLocation();
+  const scrollPath = matchPath('/benchmark/:editionId?', displayLocation.pathname) ? '/benchmark' : displayLocation.pathname;
 
   return (
     <>
-      <ScrollToTop pathname={displayLocation.pathname} />
+      <ScrollToTop pathname={scrollPath} />
       <ErrorBoundary reloadOnChunkError fallback={(_error, reset) => <RouteErrorFallback reset={reset} />}>
         <Suspense fallback={<div style={{ minHeight: '100vh', background: '#000000' }} />}>
           <Routes location={displayLocation}>
             <Route path="/" element={<LandingPage><FeaturesPage /></LandingPage>} />
             <Route path="/features" element={<LandingPage><FeaturesRoutePage /></LandingPage>} />
-            <Route path="/benchmark" element={<LandingPage><BenchmarkPage /></LandingPage>} />
+            <Route path="/benchmark/:editionId?" element={<LandingPage><BenchmarkPage /></LandingPage>} />
             <Route path="/quickstart" element={<LandingPage><QuickStartPage /></LandingPage>} />
             <Route path="/docs" element={<DocsPage />} />
             <Route path="/docs/:slug" element={<DocsPage />} />

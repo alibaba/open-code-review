@@ -24,6 +24,7 @@ type TaskType string
 const (
 	PlanTask              TaskType = "plan_task"
 	MainTask              TaskType = "main_task"
+	AnalysisTask          TaskType = "analysis_task"
 	MemoryCompressionTask TaskType = "memory_compression_task"
 	ReLocationTask        TaskType = "re_location_task"
 	ReviewFilterTask      TaskType = "review_filter_task"

@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/alibaba/open-code-review/internal/llm"
+	"github.com/alibaba/open-code-review/internal/session"
 )
 
 func TestCompressionKeepsObservationReplay(test *testing.T) {
@@ -58,5 +59,9 @@ func TestCompressionKeepsObservationReplay(test *testing.T) {
 	result, err := runner.Run(context.Background())
 	if err != nil || !result.Completed || compressions.Load() < 1 || len(result.ObservationIDs) != 1 {
 		test.Fatalf("compression run: %+v, %v; compressions=%d", result, err, compressions.Load())
+	}
+	records := runner.Session().GetOrCreateFileSession(result.Comparison.ID).TaskRecords
+	if len(records[session.AnalysisTask]) != requests || len(records[session.MemoryCompressionTask]) != int(compressions.Load()) {
+		test.Errorf("trace task counts: analysis=%d, compression=%d", len(records[session.AnalysisTask]), len(records[session.MemoryCompressionTask]))
 	}
 }

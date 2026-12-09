@@ -80,22 +80,24 @@ func TestReviewPreviewReincludedDirectory(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	check := func(t *testing.T, args ...string) {
+	source := model.PreviewEntry{Path: "src/a.go", Status: "added", Insertions: 1, WillReview: true}
+	check := func(t *testing.T, want []model.PreviewEntry, args ...string) {
 		t.Helper()
 		preview := previewJSON(t, repo, args...)
-		if len(preview.Entries) != 1 || preview.Entries[0].Path != "src/a.go" || !preview.Entries[0].WillReview {
-			t.Errorf("preview entries = %+v, want only src/a.go for review", preview.Entries)
+		if !slices.Equal(preview.Entries, want) {
+			t.Errorf("preview entries = %+v, want %+v", preview.Entries, want)
 		}
 	}
-	t.Run("untracked", func(t *testing.T) { check(t) })
+	t.Run("untracked", func(t *testing.T) { check(t, []model.PreviewEntry{source}) })
 	gitIn(t, repo, "add", "src/a.go")
 	gitIn(t, repo, "add", "-f", "other/a.go")
 	gitIn(t, repo, "commit", "-qm", "add both files")
 	if err := os.WriteFile(filepath.Join(repo, ".gitignore"), []byte("*\n!*/\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	t.Run("commit", func(t *testing.T) { check(t, "--commit", "HEAD") })
-	t.Run("range", func(t *testing.T) { check(t, "--from", "HEAD~1", "--to", "HEAD") })
+	tracked := []model.PreviewEntry{{Path: "other/a.go", Status: "added", Insertions: 1, ExcludeReason: model.ExcludeGitignore}, source}
+	t.Run("commit", func(t *testing.T) { check(t, tracked, "--commit", "HEAD") })
+	t.Run("range", func(t *testing.T) { check(t, tracked, "--from", "HEAD~1", "--to", "HEAD") })
 }
 
 func TestReviewPreviewNestedGitignore(t *testing.T) {

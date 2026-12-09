@@ -77,7 +77,7 @@ func fixture(test *testing.T) Input {
 	if err != nil {
 		test.Fatal(err)
 	}
-	return Input{RepoDir: repo, Mode: "range", Resolution: diff.InputResolution{ResolvedBase: base, ResolvedHead: head}, Diffs: changes, ExcludePatterns: []string{"excluded.go"}, Contexts: []Context{{ID: "goal", Kind: "background", Source: "user", Version: "1", Content: "Explain the change; {{not_a_template}} is data."}}}
+	return Input{RepoDir: repo, Mode: "range", Resolution: diff.InputResolution{ResolvedBase: base, ResolvedHead: head}, Diffs: changes, ExcludePatterns: []string{"excluded.go"}, Contexts: []Context{{ID: "goal", Kind: "background", Source: "user", Content: "Explain the change; {{not_a_template}} is data."}}}
 }
 
 func newTestRunner(test *testing.T, input Input, client fakeClient, configure func(*Deps)) *Runner {
@@ -203,7 +203,7 @@ func TestBudgetsCancellationAndProviderFailure(test *testing.T) {
 					return nil, context.Canceled
 				}
 				if requests == 1 {
-					return response("context_read", `{"kind":"issue","id":"missing"}`), nil
+					return response("context_read", `{"kind":"background","id":"missing"}`), nil
 				}
 				if len(request.Tools) != 1 || request.Tools[0].Function.Name != "submit_analysis" {
 					test.Fatal("grace advertised investigation tools")
