@@ -76,13 +76,23 @@ jobs:
           export LC_ALL=C
           tarball=$(find "$RUNNER_TEMP" -maxdepth 1 -name '*.tgz' -print -quit)
           listing=$(tar -tzf "$tarball")
-          for expected in package/package.json package/cordis.patch.yml package/README.md \
-            package/dist/tool.js package/dist/command.js package/dist/health.js; do
+          failed=0
+          for expected in package/package.json package/cordis.patch.yml package/README.md; do
             if ! grep -qxF "$expected" <<<"$listing"; then
               printf 'Missing %s in %s. Actual contents:\n%s\n' "$expected" "$tarball" "$listing" >&2
-              exit 1
+              failed=1
             fi
           done
+          # Every module the build emitted must be packed. Reading the built
+          # tree keeps this honest as entry points grow, where a hand-kept list
+          # silently misses a module both entry points import.
+          for module in dist/*.js dist/*.d.ts; do
+            if ! grep -qxF "package/$module" <<<"$listing"; then
+              printf 'Missing %s in %s. Actual contents:\n%s\n' "$module" "$tarball" "$listing" >&2
+              failed=1
+            fi
+          done
+          exit "$failed"
 
   install-smoke:
     runs-on: self-hosted
