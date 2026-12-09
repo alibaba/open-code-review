@@ -38,7 +38,13 @@ function fakeContext(options = {}) {
       tools: { register: (definition) => { registered.tools.push(definition) } },
       commands: { register: (definition) => { registered.commands.push(definition) } },
       subprocess: fakeSubprocess(options),
-      workingDirectory: { ensure: async () => '/repo' },
+      workingDirectory: {
+        ensure: async (_agent, signal) => {
+          signal?.throwIfAborted()
+          if (options.ensureError !== undefined) throw options.ensureError
+          return '/repo'
+        },
+      },
     },
   }
 }
@@ -77,6 +83,28 @@ test('ocr_health still reports a missing CLI without throwing', async () => {
 
   assert.equal(value.status, 'unavailable')
   assert.match(value.detail, /npm install -g/)
+})
+
+test('ocr_health reports an unusable session directory without throwing', async () => {
+  const { ctx, registered } = fakeContext({ ensureError: new Error('ENOENT: directory is gone') })
+  toolPlugin.apply(ctx)
+  const definition = registered.tools[0]
+
+  const value = await definition.execute({}, { agent: {}, signal: new AbortController().signal })
+
+  assert.equal(value.status, 'error')
+  assert.match(value.detail, /working directory: ENOENT/)
+})
+
+test('ocr_health does not disguise cancellation as a health result', async () => {
+  const { ctx, registered } = fakeContext({ ensureError: new Error('ENOENT: directory is gone') })
+  toolPlugin.apply(ctx)
+  const definition = registered.tools[0]
+
+  await assert.rejects(
+    definition.execute({}, { agent: {}, signal: AbortSignal.abort() }),
+    (error) => error.name === 'AbortError',
+  )
 })
 
 test('the command entry declares its services and registers ocr-health', () => {

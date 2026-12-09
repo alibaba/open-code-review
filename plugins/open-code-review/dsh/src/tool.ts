@@ -4,6 +4,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-working-directory'
 import { defineTool } from '@deepseek-ai/dsh-tools'
+import { describeError } from './describe.js'
 import { probeOcr } from './health.js'
 
 export const name = 'open-code-review-tools'
@@ -49,7 +50,19 @@ export function apply(ctx: Context): void {
       if (agent === undefined) {
         throw new Error('ocr_health needs a session: no agent was supplied to the tool call')
       }
-      const cwd = await ctx.workingDirectory.ensure(agent, exec.signal)
+      let cwd: string
+      try {
+        cwd = await ctx.workingDirectory.ensure(agent, exec.signal)
+      } catch (error) {
+        // Cancellation is the caller's decision, not a health finding.
+        exec.signal.throwIfAborted()
+        return {
+          status: 'error',
+          executable: '',
+          version: '',
+          detail: `Could not resolve this session's working directory: ${describeError(error)}`,
+        }
+      }
       return probeOcr({ subprocess: ctx.subprocess, cwd, signal: exec.signal })
     },
   }))
