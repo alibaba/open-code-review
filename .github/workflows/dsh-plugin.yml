@@ -43,6 +43,14 @@ jobs:
       - name: Trust workspace
         run: git config --global --replace-all safe.directory '*'
 
+      - name: Cache npm packages
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.npm
+          key: ${{ runner.os }}-npm-dsh-${{ hashFiles('plugins/open-code-review/dsh/package-lock.json') }}
+          restore-keys: |
+            ${{ runner.os }}-npm-dsh-
+
       - name: Install dependencies
         working-directory: ${{ env.PACKAGE_DIR }}
         run: npm ci --no-audit --no-fund
@@ -69,7 +77,7 @@ jobs:
           tarball=$(find "$RUNNER_TEMP" -maxdepth 1 -name '*.tgz' -print -quit)
           listing=$(tar -tzf "$tarball")
           for expected in package/package.json package/cordis.patch.yml package/README.md \
-            package/dist/tool.js package/dist/command.js; do
+            package/dist/tool.js package/dist/command.js package/dist/health.js; do
             if ! grep -qxF "$expected" <<<"$listing"; then
               printf 'Missing %s in %s. Actual contents:\n%s\n' "$expected" "$tarball" "$listing" >&2
               exit 1
@@ -86,6 +94,14 @@ jobs:
 
       - name: Trust workspace
         run: git config --global --replace-all safe.directory '*'
+
+      - name: Cache npm packages
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.npm
+          key: ${{ runner.os }}-npm-dsh-${{ hashFiles('plugins/open-code-review/dsh/package-lock.json') }}
+          restore-keys: |
+            ${{ runner.os }}-npm-dsh-
 
       - name: Pack the bundle
         working-directory: ${{ env.PACKAGE_DIR }}
