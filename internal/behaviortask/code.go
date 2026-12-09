@@ -25,7 +25,7 @@ import (
 )
 
 var revisionPattern = regexp.MustCompile(`^(?:[0-9a-f]{40}|[0-9a-f]{64})$`)
-var numberedLine = regexp.MustCompile(`^(\d+)(~?)\|`)
+var numberedLine = regexp.MustCompile(`^(\d+)\|`)
 
 type codeTools struct {
 	runner     *gitcmd.Runner
@@ -195,8 +195,9 @@ func (code *codeTools) execute(ctx context.Context, name string, args map[string
 	}
 	var content string
 	var err error
+	var hasExcerpts bool
 	if name == "code_search" {
-		content, err = code.search(ctx, provider, args, side)
+		content, hasExcerpts, err = code.search(ctx, provider, args, side)
 	} else {
 		content, err = provider.Execute(ctx, args)
 	}
@@ -220,9 +221,12 @@ func (code *codeTools) execute(ctx context.Context, name string, args map[string
 	if observation.Truncated {
 		observation.Continuation = "Narrow the line range or file_patterns and read again."
 	}
+	if hasExcerpts {
+		observation.Truncated = true
+		observation.Continuation = strings.TrimSpace(observation.Continuation + " " + tool.SearchExcerptHint)
+	}
 	if name == "file_read" || name == "code_search" {
 		filePath, _ := args["file_path"].(string)
-		hasExcerpts := false
 		for line := range strings.SplitSeq(stripSide(content), "\n") {
 			if name == "code_search" && strings.HasPrefix(line, "File: ") {
 				filePath = strings.TrimPrefix(line, "File: ")
@@ -231,15 +235,8 @@ func (code *codeTools) execute(ctx context.Context, name string, args map[string
 			if match == nil || !code.allowed[side][filePath] {
 				continue
 			}
-			if name == "code_search" && match[2] == "~" {
-				hasExcerpts = true
-			}
 			number, _ := strconv.Atoi(match[1])
 			observation.Locations = append(observation.Locations, Location{Side: side, Revision: observation.Revision, Path: filePath, StartLine: number, EndLine: number})
-		}
-		if hasExcerpts {
-			observation.Truncated = true
-			observation.Continuation = strings.TrimSpace(observation.Continuation + " " + tool.SearchExcerptHint)
 		}
 	}
 	if name == "file_read_diff" {

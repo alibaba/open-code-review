@@ -409,9 +409,9 @@ understands `pathspec` syntax and respects `.gitignore`.
 ### Output
 
 Results are grouped by file. Each group starts with `File: <path>` and
-`Match lines: <n>`, followed by one row per matching line. `line|content`
-is a complete line. For a literal search, `line~|content` is a contiguous
-excerpt around Git's first match. Later matches on that line may be omitted.
+`Match lines: <n>`, followed by one `line|content` row per matching line.
+A note appears only if a literal search shows an excerpt. To see another
+part of a long line, search for text there.
 
 ```
 File: path/to/example.java
@@ -439,18 +439,18 @@ When there are no matches, the tool returns the literal string
 
 ### Limits
 
-- Literal `search_text` is limited to **256 UTF-8 bytes**. Longer literals
-  return an error asking for a shorter query; no search is run.
-- Each literal hit line shows at most **128 bytes before** the first match
-  and **128 bytes after** it; unused space on one side is not transferred.
-  The source excerpt is at most **512 bytes**, excluding the line marker.
-  A case-insensitive match can occupy more bytes than the query: context is
-  reduced first, and a match over 512 bytes is itself excerpted. Valid UTF-8
-  characters are not split. These limits do not apply to PCRE searches.
-- Caps matches at **100 per file** via `git grep --max-count 100`, so
-  total output across many files can exceed 100. When the per-file cap
-  is hit the output is prefixed with `Note: The results have been
-truncated. Only showing first 100 results.`.
+- Literal `search_text` must be a single line of at most **256 UTF-8 bytes**.
+  A line feed (including one in CRLF) or an overlong query is rejected before
+  Git runs. To search for several literals, make a separate call for each.
+- Literal hit lines of **512 bytes or less** are returned in full. On longer
+  lines, the first match gets priority; the remaining bytes are split evenly
+  between the two sides (the suffix gets any odd byte). Unused space on one
+  side is not transferred. A case-insensitive match can itself exceed 512
+  bytes; in that case only its leading portion is shown. The budget excludes
+  the `line|` prefix and does not split valid UTF-8 characters. These limits
+  do not apply to PCRE searches.
+- Returns at most **100 matching lines across all files**. If more lines
+  match, the output starts with a note; narrow `file_patterns` to see more.
 - Empty / whitespace-only `search_text` returns `Error: search_text is
 blank` instead of expanding to every line.
 - Searches the **current working tree** in workspace mode, or the

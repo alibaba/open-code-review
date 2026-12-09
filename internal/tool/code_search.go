@@ -17,12 +17,11 @@ import (
 )
 
 const (
-	gitGrepMaxCount        = 100
-	gitGrepTimeout         = 10 * time.Second
-	maxLiteralQueryBytes   = 256
-	maxContextBytesPerSide = 128
-	maxLiteralRowBytes     = maxLiteralQueryBytes + 2*maxContextBytesPerSide
-	SearchExcerptHint      = "Excerpted lines (N~|) show a window around the first match; text outside the window, including later matches, is omitted. Search for other text on the line to see its context."
+	gitGrepMaxCount      = 100
+	gitGrepTimeout       = 10 * time.Second
+	maxLiteralQueryBytes = 256
+	maxLiteralRowBytes   = 512
+	SearchExcerptHint    = "Matching lines over 512 bytes show only a window around the first match. To see another part of a long line, search for text there."
 )
 
 // CodeSearchProvider performs text search across the repository using git grep.
@@ -77,6 +76,9 @@ func ValidateSearchText(query string, usePerlRegexp bool) string {
 	}
 	if strings.TrimSpace(query) == "" {
 		return "Error: search_text is blank"
+	}
+	if !usePerlRegexp && strings.Contains(query, "\n") {
+		return "Error: literal search_text must be a single line; search for each line separately."
 	}
 	return ""
 }
@@ -232,7 +234,6 @@ func (p *CodeSearchProvider) gitGrep(ctx context.Context, searchText string, cas
 
 	matchCount := 0
 	truncated := false
-	hasExcerpts := false
 	matchedFiles := make(map[string]bool)
 	for _, line := range lines {
 		if line == "" {
@@ -263,9 +264,8 @@ func (p *CodeSearchProvider) gitGrep(ctx context.Context, searchText string, cas
 			if !ok || err != nil || column < 1 || column-1 > len(text) {
 				continue
 			}
-			m.content = literalSearchSnippet(text, searchText, column-1, caseSensitive)
+			m.content = literalSearchSnippet(text, searchText, column-1)
 			m.excerpted = len(m.content) < len(text)
-			hasExcerpts = hasExcerpts || m.excerpted
 		}
 		if !seen[fname] {
 			seen[fname] = true
@@ -280,22 +280,20 @@ func (p *CodeSearchProvider) gitGrep(ctx context.Context, searchText string, cas
 		sb.WriteString(fmt.Sprintf("Note: Showing the first %d matches across %d matching files. Some files are partially shown or omitted entirely. Narrow file_patterns to see the rest.\n", gitGrepMaxCount, len(matchedFiles)))
 	}
 
+	var hintShown bool
 	for _, path := range fileOrder {
 		matches := fileMatches[path]
 		sb.WriteString(fmt.Sprintf("File: %s\nMatch lines: %d\n", path, len(matches)))
 		for _, m := range matches {
-			marker := "|"
-			if m.excerpted {
-				marker = "~|"
+			fmt.Fprintf(&sb, "%d|%s\n", m.lineNum, m.content)
+			if m.excerpted && !hintShown {
+				fmt.Fprintln(&sb, "Note:", SearchExcerptHint)
+				hintShown = true
 			}
-			fmt.Fprintf(&sb, "%d%s%s\n", m.lineNum, marker, m.content)
 		}
 		sb.WriteString("\n")
 	}
 
-	if hasExcerpts {
-		fmt.Fprintln(&sb, "Note:", SearchExcerptHint)
-	}
 	if err != nil && errStr != "" {
 		sb.WriteString(fmt.Sprintf("Warning: %s\n", strings.TrimSpace(errStr)))
 	}
@@ -303,40 +301,23 @@ func (p *CodeSearchProvider) gitGrep(ctx context.Context, searchText string, cas
 	return sb.String(), nil
 }
 
-func literalSearchSnippet(line, query string, first int, caseSensitive bool) string {
-	if len(line) <= maxContextBytesPerSide {
+func literalSearchSnippet(line, query string, first int) string {
+	if len(line) <= maxLiteralRowBytes {
 		return line
 	}
-	width := -1
-	maxWidth := 0
-	for pattern := range strings.SplitSeq(query, "\n") {
-		end := first
-		for range pattern {
-			_, size := utf8.DecodeRuneInString(line[end:])
-			end += size
-		}
-		maxWidth = max(maxWidth, end-first)
-		matched := line[first:end]
-		if matched == pattern || (!caseSensitive && strings.EqualFold(matched, pattern)) {
-			width = max(width, end-first)
-		}
-	}
-	if width < 0 {
-		width = maxWidth
+	width := 0
+	for range query {
+		_, size := utf8.DecodeRuneInString(line[first+width:])
+		width += size
 	}
 	available := max(0, maxLiteralRowBytes-width)
-	left := min(first, maxContextBytesPerSide)
-	right := min(len(line)-first-width, maxContextBytesPerSide)
-	if left+right > available {
-		left = min(left, max(available-right, available/2))
-		right = min(right, available-left)
-	}
-	start := first - left
+	start := max(0, first-available/2)
 	for start < first && !utf8.RuneStart(line[start]) {
 		start++
 	}
-	end := first + min(width+right, maxLiteralRowBytes)
-	for end < len(line) && end > first && !utf8.RuneStart(line[end]) {
+	end := min(len(line), first+min(width, maxLiteralRowBytes)+(available+1)/2)
+	matchEnd := first + width
+	for end < len(line) && end > first && end != matchEnd && !utf8.RuneStart(line[end]) {
 		end--
 	}
 	return line[start:end]
