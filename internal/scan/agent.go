@@ -707,8 +707,14 @@ func (a *Agent) dispatchBatch(ctx context.Context, batchIdx int, batch []model.S
 			continue
 		}
 
-		// Per-file budget look-ahead. Stop before acquiring a slot so we
-		// don't even queue work that would blow the budget.
+		select {
+		case sem <- struct{}{}:
+		case <-ctx.Done():
+			wg.Wait()
+			return dispatched, budgetHit, checkpoints, ctx.Err()
+		}
+
+		// Active files can spend more tokens while this dispatch waits for a slot.
 		if a.args.MaxTokensBudget > 0 {
 			used := a.runner.TotalTokensUsed()
 			projected := used + estimateFileTokens(it, a.planEnabledFor)
@@ -721,15 +727,9 @@ func (a *Agent) dispatchBatch(ctx context.Context, batchIdx int, batch []model.S
 				// budgetHit is per-batch and dies with this call; the field is
 				// the run-level signal emitRunResult reads after Run returns.
 				a.budgetExceeded.Store(true)
+				<-sem
 				break
 			}
-		}
-
-		select {
-		case sem <- struct{}{}:
-		case <-ctx.Done():
-			wg.Wait()
-			return dispatched, budgetHit, checkpoints, ctx.Err()
 		}
 
 		dispatched++
