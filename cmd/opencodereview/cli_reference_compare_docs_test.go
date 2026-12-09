@@ -60,10 +60,11 @@ func TestCLIReferenceFlagScopes(t *testing.T) {
 	}
 	pins := []localePin{
 		{"en", "subtask", "global verification"},
-		{"zh", "子任务", "全局核验"},                // allow-non-english: localized flag scopes
-		{"ja", "サブタスク", "全体の検証"},             // allow-non-english: localized flag scopes
-		{"ko", "서브태스크", "전체 코멘트 검증"},         // allow-non-english: localized flag scopes
-		{"ru", "подзадач", "общую проверку"}, // allow-non-english: localized flag scopes
+		{"zh", "子任务", "全局核验"},                     // allow-non-english: localized flag scopes
+		{"ja", "サブタスク", "全体の検証"},                  // allow-non-english: localized flag scopes
+		{"ko", "서브태스크", "전체 코멘트 검증"},              // allow-non-english: localized flag scopes
+		{"ru", "подзадач", "общую проверку"},      // allow-non-english: localized flag scopes
+		{"pt", "subtarefa", "verificação global"}, // allow-non-english: localized flag scopes
 	}
 	flags := []string{
 		"`--concurrency <n>`",
