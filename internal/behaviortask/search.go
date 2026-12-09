@@ -99,8 +99,9 @@ func (code *codeTools) search(ctx context.Context, provider tool.Provider, args 
 		return "", fmt.Errorf("side must be new or old")
 	}
 	searchText, _ := args["search_text"].(string)
-	if strings.TrimSpace(searchText) == "" {
-		return "Error: search_text is blank", nil
+	usePerlRegexp, _ := args["use_perl_regexp"].(bool)
+	if message := tool.ValidateSearchText(searchText, usePerlRegexp); message != "" {
+		return message, nil
 	}
 	batches, err := code.searchPaths(ctx, args, side)
 	if err != nil {

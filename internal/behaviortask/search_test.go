@@ -100,22 +100,35 @@ func TestScopedSearchExcerptWithWarning(test *testing.T) {
 	}
 	for _, tc := range []struct {
 		row       string
+		limitNote string
 		truncated bool
 	}{
-		{"7~|needle", true},
-		{"7|needle 42~|text", false},
+		{"7~|needle", "", true},
+		{"7|needle 42~|text", "", false},
+		{"7~|needle", "Note: Showing the first 100 matches. Narrow file_patterns to see the rest.\n", true},
 	} {
 		code.registry = tool.NewRegistry()
 		code.registry.Register(searchBoundaryProvider(func(context.Context, map[string]any) (string, error) {
-			return "File: .env\n1~|secret\nFile: main.go\n" + tc.row + "\nWarning: diagnostic\n", nil
+			return tc.limitNote + "File: .env\n1~|secret\nFile: main.go\n" + tc.row + "\nWarning: diagnostic\n", nil
 		}))
 		code.registry.Freeze()
 		found, err := code.execute(test.Context(), "code_search", map[string]any{"search_text": "needle"})
-		want := "File: main.go\nMatch lines: 1\n" + tc.row + "\n\nWarning: diagnostic\n"
+		want := tc.limitNote + "File: main.go\nMatch lines: 1\n" + tc.row + "\n\nWarning: diagnostic\n"
 		if err != nil || found.ReturnedContent != want || found.Truncated != tc.truncated || found.ErrorClass != "tool_error" ||
+			strings.Contains(found.Continuation, tool.SearchExcerptHint) != tc.truncated ||
+			strings.Contains(found.Continuation, "file_patterns") != (tc.limitNote != "") ||
 			len(found.Locations) != 1 || found.Locations[0].StartLine != 7 {
 			test.Fatalf("unexpected scoped result for %q: %+v, %v", tc.row, found, err)
 		}
+	}
+}
+
+func TestScopedLiteralValidationBeforeGit(t *testing.T) {
+	var code codeTools
+	args := map[string]any{"search_text": strings.Repeat("x", 257), "file_patterns": []any{"../invalid"}}
+	content, err := code.search(t.Context(), nil, args, "new")
+	if err != nil || !strings.Contains(content, "exceeds 256 bytes; shorten the query") {
+		t.Fatalf("expected a query-length error before scope enumeration; got %q, %v", content, err)
 	}
 }
 

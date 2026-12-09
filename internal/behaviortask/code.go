@@ -222,6 +222,7 @@ func (code *codeTools) execute(ctx context.Context, name string, args map[string
 	}
 	if name == "file_read" || name == "code_search" {
 		filePath, _ := args["file_path"].(string)
+		hasExcerpts := false
 		for line := range strings.SplitSeq(stripSide(content), "\n") {
 			if name == "code_search" && strings.HasPrefix(line, "File: ") {
 				filePath = strings.TrimPrefix(line, "File: ")
@@ -230,12 +231,15 @@ func (code *codeTools) execute(ctx context.Context, name string, args map[string
 			if match == nil || !code.allowed[side][filePath] {
 				continue
 			}
-			if name == "code_search" && match[2] == "~" && !observation.Truncated {
-				observation.Truncated = true
-				observation.Continuation = "Search for other text on excerpted lines to inspect its context."
+			if name == "code_search" && match[2] == "~" {
+				hasExcerpts = true
 			}
 			number, _ := strconv.Atoi(match[1])
 			observation.Locations = append(observation.Locations, Location{Side: side, Revision: observation.Revision, Path: filePath, StartLine: number, EndLine: number})
+		}
+		if hasExcerpts {
+			observation.Truncated = true
+			observation.Continuation = strings.TrimSpace(observation.Continuation + " " + tool.SearchExcerptHint)
 		}
 	}
 	if name == "file_read_diff" {

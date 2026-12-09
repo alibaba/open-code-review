@@ -409,7 +409,9 @@ understands `pathspec` syntax and respects `.gitignore`.
 ### Output
 
 Results are grouped by file. Each group starts with `File: <path>` and
-`Match lines: <n>`, followed by one `line|content` line per hit:
+`Match lines: <n>`, followed by one row per matching line. `line|content`
+is a complete line. For a literal search, `line~|content` is a contiguous
+excerpt around Git's first match. Later matches on that line may be omitted.
 
 ```
 File: path/to/example.java
@@ -437,6 +439,14 @@ When there are no matches, the tool returns the literal string
 
 ### Limits
 
+- Literal `search_text` is limited to **256 UTF-8 bytes**. Longer literals
+  return an error asking for a shorter query; no search is run.
+- Each literal hit line shows at most **128 bytes before** the first match
+  and **128 bytes after** it; unused space on one side is not transferred.
+  The source excerpt is at most **512 bytes**, excluding the line marker.
+  A case-insensitive match can occupy more bytes than the query: context is
+  reduced first, and a match over 512 bytes is itself excerpted. Valid UTF-8
+  characters are not split. These limits do not apply to PCRE searches.
 - Caps matches at **100 per file** via `git grep --max-count 100`, so
   total output across many files can exceed 100. When the per-file cap
   is hit the output is prefixed with `Note: The results have been

@@ -13,13 +13,16 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode"
 	"unicode/utf8"
 )
 
 const (
-	gitGrepMaxCount = 100
-	gitGrepTimeout  = 10 * time.Second
+	gitGrepMaxCount        = 100
+	gitGrepTimeout         = 10 * time.Second
+	maxLiteralQueryBytes   = 256
+	maxContextBytesPerSide = 128
+	maxLiteralRowBytes     = maxLiteralQueryBytes + 2*maxContextBytesPerSide
+	SearchExcerptHint      = "Excerpted lines (N~|) show a window around the first match; text outside the window, including later matches, is omitted. Search for other text on the line to see its context."
 )
 
 // CodeSearchProvider performs text search across the repository using git grep.
@@ -57,8 +60,8 @@ func (p *CodeSearchProvider) execute(ctx context.Context, args map[string]any) (
 		}
 	}
 
-	if strings.TrimSpace(searchText) == "" {
-		return "Error: search_text is blank", nil
+	if message := ValidateSearchText(searchText, usePerlRegexp); message != "" {
+		return message, nil
 	}
 
 	result, err := p.gitGrep(ctx, searchText, caseSensitive, usePerlRegexp, patterns)
@@ -66,6 +69,16 @@ func (p *CodeSearchProvider) execute(ctx context.Context, args map[string]any) (
 		return "", err
 	}
 	return result, nil
+}
+
+func ValidateSearchText(query string, usePerlRegexp bool) string {
+	if !usePerlRegexp && len(query) > maxLiteralQueryBytes {
+		return fmt.Sprintf("Error: literal search_text exceeds %d bytes; shorten the query and search again.", maxLiteralQueryBytes)
+	}
+	if strings.TrimSpace(query) == "" {
+		return "Error: search_text is blank"
+	}
+	return ""
 }
 
 func (p *CodeSearchProvider) buildGrepArgs(searchText string, caseSensitive bool, usePerlRegexp bool, noIndex bool, pathspec []string) []string {
@@ -90,12 +103,12 @@ func (p *CodeSearchProvider) buildGrepArgs(searchText string, caseSensitive bool
 		cmdArgs = append(cmdArgs, "-i")
 	}
 	if usePerlRegexp {
-		cmdArgs = append(cmdArgs, "-P")
+		cmdArgs = append(cmdArgs, "-P", "--no-column")
 	} else {
-		cmdArgs = append(cmdArgs, "-F")
+		cmdArgs = append(cmdArgs, "-F", "--column")
 	}
 
-	cmdArgs = append(cmdArgs, "-n", "--no-column", "--no-color")
+	cmdArgs = append(cmdArgs, "-n", "--no-color")
 	// git grep limits matches per file. Fetch one extra to distinguish an exact
 	// limit from truncated results, then enforce the global limit below.
 	cmdArgs = append(cmdArgs, "--max-count", fmt.Sprintf("%d", gitGrepMaxCount+1))
@@ -201,8 +214,9 @@ func (p *CodeSearchProvider) gitGrep(ctx context.Context, searchText string, cas
 	lines := strings.Split(strings.TrimRight(outStr, "\n"), "\n")
 
 	type match struct {
-		lineNum int
-		content string
+		lineNum   int
+		content   string
+		excerpted bool
 	}
 	fileMatches := make(map[string][]match)
 	var fileOrder []string
@@ -218,6 +232,7 @@ func (p *CodeSearchProvider) gitGrep(ctx context.Context, searchText string, cas
 
 	matchCount := 0
 	truncated := false
+	hasExcerpts := false
 	matchedFiles := make(map[string]bool)
 	for _, line := range lines {
 		if line == "" {
@@ -242,6 +257,16 @@ func (p *CodeSearchProvider) gitGrep(ctx context.Context, searchText string, cas
 			continue
 		}
 		m := match{lineNum: ln, content: parts[offset+2]}
+		if !usePerlRegexp {
+			columnText, text, ok := strings.Cut(m.content, ":")
+			column, err := strconv.Atoi(columnText)
+			if !ok || err != nil || column < 1 || column-1 > len(text) {
+				continue
+			}
+			m.content = literalSearchSnippet(text, searchText, column-1, caseSensitive)
+			m.excerpted = len(m.content) < len(text)
+			hasExcerpts = hasExcerpts || m.excerpted
+		}
 		if !seen[fname] {
 			seen[fname] = true
 			fileOrder = append(fileOrder, fname)
@@ -259,19 +284,18 @@ func (p *CodeSearchProvider) gitGrep(ctx context.Context, searchText string, cas
 		matches := fileMatches[path]
 		sb.WriteString(fmt.Sprintf("File: %s\nMatch lines: %d\n", path, len(matches)))
 		for _, m := range matches {
-			content := m.content
-			if !usePerlRegexp {
-				content = literalSearchSnippet(content, searchText, caseSensitive)
+			marker := "|"
+			if m.excerpted {
+				marker = "~|"
 			}
-			if len(content) < len(m.content) {
-				fmt.Fprintf(&sb, "%d~|%s\n", m.lineNum, content)
-			} else {
-				fmt.Fprintf(&sb, "%d|%s\n", m.lineNum, content)
-			}
+			fmt.Fprintf(&sb, "%d%s%s\n", m.lineNum, marker, m.content)
 		}
 		sb.WriteString("\n")
 	}
 
+	if hasExcerpts {
+		fmt.Fprintln(&sb, "Note:", SearchExcerptHint)
+	}
 	if err != nil && errStr != "" {
 		sb.WriteString(fmt.Sprintf("Warning: %s\n", strings.TrimSpace(errStr)))
 	}
@@ -279,65 +303,43 @@ func (p *CodeSearchProvider) gitGrep(ctx context.Context, searchText string, cas
 	return sb.String(), nil
 }
 
-func literalSearchSnippet(line, query string, caseSensitive bool) string {
-	const contextChars = 120
-	if len(line) < 512 || query == "" || len(query) > contextChars || strings.Contains(query, "\n") || !utf8.ValidString(query) || !utf8.ValidString(line) {
+func literalSearchSnippet(line, query string, first int, caseSensitive bool) string {
+	if len(line) <= maxContextBytesPerSide {
 		return line
 	}
-	text, needle := line, query
-	if !caseSensitive {
-		// Git's non-ASCII case folding depends on the locale. Keep the full
-		// line when folding could change a match or its byte offsets.
-		hasCase := func(r rune) bool {
-			return r >= utf8.RuneSelf && (unicode.IsUpper(r) || unicode.IsLower(r) || unicode.IsTitle(r) || unicode.SimpleFold(r) != r)
+	width := -1
+	maxWidth := 0
+	for pattern := range strings.SplitSeq(query, "\n") {
+		end := first
+		for range pattern {
+			_, size := utf8.DecodeRuneInString(line[end:])
+			end += size
 		}
-		if strings.IndexFunc(line, hasCase) >= 0 || strings.IndexFunc(query, hasCase) >= 0 {
-			return line
+		maxWidth = max(maxWidth, end-first)
+		matched := line[first:end]
+		if matched == pattern || (!caseSensitive && strings.EqualFold(matched, pattern)) {
+			width = max(width, end-first)
 		}
-		text, needle = strings.ToLower(line), strings.ToLower(query)
 	}
-
-	var out strings.Builder
-	writeWindow := func(first, last int) {
-		for i := 0; i < contextChars && first > 0; i++ {
-			_, size := utf8.DecodeLastRuneInString(line[:first])
-			first -= size
-		}
-		for i := 0; i < contextChars && last < len(line); i++ {
-			_, size := utf8.DecodeRuneInString(line[last:])
-			last += size
-		}
-		if out.Len() > 0 {
-			out.WriteString(" ... ")
-		}
-		out.WriteString(line[first:last])
+	if width < 0 {
+		width = maxWidth
 	}
-
-	first := strings.Index(text, needle)
-	if first < 0 {
-		return line
+	available := max(0, maxLiteralRowBytes-width)
+	left := min(first, maxContextBytesPerSide)
+	right := min(len(line)-first-width, maxContextBytesPerSide)
+	if left+right > available {
+		left = min(left, max(available-right, available/2))
+		right = min(right, available-left)
 	}
-	last := first + len(needle)
-	for {
-		next := strings.Index(text[last:], needle)
-		if next < 0 {
-			break
-		}
-		next += last
-		if next-last > 2*contextChars && utf8.RuneCountInString(line[last:next]) > 2*contextChars {
-			writeWindow(first, last)
-			first = next
-		}
-		last = next + len(needle)
+	start := first - left
+	for start < first && !utf8.RuneStart(line[start]) {
+		start++
 	}
-	if out.Len() == 0 && first <= contextChars && len(line)-last <= contextChars {
-		return line
+	end := first + min(width+right, maxLiteralRowBytes)
+	for end < len(line) && end > first && !utf8.RuneStart(line[end]) {
+		end--
 	}
-	writeWindow(first, last)
-	if out.Len()+1 >= len(line) {
-		return line
-	}
-	return out.String()
+	return line[start:end]
 }
 
 func trimGitUsage(stderr string, exitCode int) string {
