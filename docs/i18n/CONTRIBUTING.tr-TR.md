@@ -2,7 +2,7 @@
 
 OpenCodeReview'a katkıda bulunmak istediğiniz için teşekkür ederiz. İster bir yazım hatasını düzeltin, ister bir hata bildirin, ister yeni bir özellik geliştirin; her katkı değerlidir.
 
-[English](../../CONTRIBUTING.md) | [简体中文版](CONTRIBUTING.zh-CN.md) | [日本語版](CONTRIBUTING.ja-JP.md) | [한국어](CONTRIBUTING.ko-KR.md) | [Русский](CONTRIBUTING.ru-RU.md) | Türkçe | [Tiếng Việt](CONTRIBUTING.vi-VN.md) | [Português (Brasil)](CONTRIBUTING.pt-BR.md)
+[English](../../CONTRIBUTING.md) | [简体中文版](CONTRIBUTING.zh-CN.md) | [日本語版](CONTRIBUTING.ja-JP.md) | [한국어](CONTRIBUTING.ko-KR.md) | [Русский](CONTRIBUTING.ru-RU.md) | Türkçe | [Tiếng Việt](CONTRIBUTING.vi-VN.md) | [Bahasa Indonesia](CONTRIBUTING.id-ID.md) | [Português (Brasil)](CONTRIBUTING.pt-BR.md)
 
 ## Davranış kuralları
 
@@ -214,6 +214,7 @@ Belgeler OpenCodeReview'ın önemli bir parçasıdır. README dosyalarını, kod
 | `docs/i18n/README.ru-RU.md` | Rusça çeviri |
 | `docs/i18n/README.tr-TR.md` | Türkçe çeviri |
 | `docs/i18n/README.fr-FR.md` | Fransızca çeviri |
+| `docs/i18n/README.id-ID.md` | Endonezce çeviri             |
 | `docs/i18n/README.pt-BR.md` | Brezilya Portekizcesi çeviri |
 | `CONTRIBUTING.md` | Katkı kılavuzu (İngilizce) |
 | `docs/i18n/CONTRIBUTING.zh-CN.md` | Katkı kılavuzu (Çince) |
@@ -221,6 +222,7 @@ Belgeler OpenCodeReview'ın önemli bir parçasıdır. README dosyalarını, kod
 | `docs/i18n/CONTRIBUTING.ko-KR.md` | Katkı kılavuzu (Korece) |
 | `docs/i18n/CONTRIBUTING.ru-RU.md` | Katkı kılavuzu (Rusça) |
 | `docs/i18n/CONTRIBUTING.tr-TR.md` | Katkı kılavuzu (Türkçe) |
+| `docs/i18n/CONTRIBUTING.id-ID.md` | Katkı kılavuzu (Endonezce)             |
 | `docs/i18n/CONTRIBUTING.pt-BR.md` | Katkı kılavuzu (Brezilya Portekizcesi) |
 
 ## Değişiklikleri gönderme

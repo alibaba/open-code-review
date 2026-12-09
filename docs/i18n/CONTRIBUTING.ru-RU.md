@@ -2,7 +2,7 @@
 
 Спасибо за интерес к развитию OpenCodeReview! Важен любой вклад — будь то исправленная опечатка, сообщение о баге или новая функциональность.
 
-[English](../../CONTRIBUTING.md) | [简体中文版](CONTRIBUTING.zh-CN.md) | [日本語版](CONTRIBUTING.ja-JP.md) | [한국어](CONTRIBUTING.ko-KR.md) | Русский | [Türkçe](CONTRIBUTING.tr-TR.md) | [Tiếng Việt](CONTRIBUTING.vi-VN.md) | [Português (Brasil)](CONTRIBUTING.pt-BR.md)
+[English](../../CONTRIBUTING.md) | [简体中文版](CONTRIBUTING.zh-CN.md) | [日本語版](CONTRIBUTING.ja-JP.md) | [한국어](CONTRIBUTING.ko-KR.md) | Русский | [Türkçe](CONTRIBUTING.tr-TR.md) | [Tiếng Việt](CONTRIBUTING.vi-VN.md) | [Bahasa Indonesia](CONTRIBUTING.id-ID.md) | [Português (Brasil)](CONTRIBUTING.pt-BR.md)
 
 ## Кодекс поведения
 
@@ -210,6 +210,7 @@ make build
 | `docs/i18n/README.ru-RU.md`       | Русский перевод                            |
 | `docs/i18n/README.tr-TR.md`       | Турецкий перевод                           |
 | `docs/i18n/README.fr-FR.md`       | Французский перевод                        |
+| `docs/i18n/README.id-ID.md`       | Перевод на индонезийский             |
 | `docs/i18n/README.pt-BR.md`       | Перевод на бразильский португальский |
 | `CONTRIBUTING.md`                 | Руководство контрибьютора (английский)     |
 | `docs/i18n/CONTRIBUTING.zh-CN.md` | Руководство контрибьютора (китайский)      |
@@ -217,6 +218,7 @@ make build
 | `docs/i18n/CONTRIBUTING.ko-KR.md` | Руководство контрибьютора (корейский)      |
 | `docs/i18n/CONTRIBUTING.ru-RU.md` | Руководство контрибьютора (русский)        |
 | `docs/i18n/CONTRIBUTING.tr-TR.md` | Руководство контрибьютора (турецкий)       |
+| `docs/i18n/CONTRIBUTING.id-ID.md` | Руководство контрибьютора (индонезийский)             |
 | `docs/i18n/CONTRIBUTING.pt-BR.md` | Руководство контрибьютора (бразильский португальский) |
 
 ## Отправка изменений

@@ -2,7 +2,7 @@
 
 Cảm ơn bạn đã quan tâm đến việc đóng góp cho OpenCodeReview! Mọi đóng góp đều quan trọng — dù là sửa lỗi chính tả, báo cáo lỗi, hay triển khai một tính năng mới.
 
-[English Version](../../CONTRIBUTING.md) | [简体中文版](CONTRIBUTING.zh-CN.md) | [日本語版](CONTRIBUTING.ja-JP.md) | [한국어](CONTRIBUTING.ko-KR.md) | [Русский](CONTRIBUTING.ru-RU.md) | [Türkçe](CONTRIBUTING.tr-TR.md) | [Português (Brasil)](CONTRIBUTING.pt-BR.md)
+[English Version](../../CONTRIBUTING.md) | [简体中文版](CONTRIBUTING.zh-CN.md) | [日本語版](CONTRIBUTING.ja-JP.md) | [한국어](CONTRIBUTING.ko-KR.md) | [Русский](CONTRIBUTING.ru-RU.md) | [Türkçe](CONTRIBUTING.tr-TR.md) | [Bahasa Indonesia](CONTRIBUTING.id-ID.md) | [Português (Brasil)](CONTRIBUTING.pt-BR.md)
 
 ## Quy tắc ứng xử
 
@@ -217,6 +217,7 @@ Tài liệu là một phần quan trọng của OpenCodeReview. Chúng tôi hoan
 | `docs/i18n/README.ko-KR.md`       | Bản dịch tiếng Hàn                   |
 | `docs/i18n/README.ru-RU.md`       | Bản dịch tiếng Nga                   |
 | `docs/i18n/README.vi-VN.md`       | Bản dịch tiếng Việt                  |
+| `docs/i18n/README.id-ID.md`       | Bản dịch tiếng Indonesia           |
 | `docs/i18n/README.pt-BR.md`       | Bản dịch tiếng Bồ Đào Nha (Brasil) |
 | `CONTRIBUTING.md`                 | Hướng dẫn đóng góp (tiếng Anh)       |
 | `docs/i18n/CONTRIBUTING.zh-CN.md` | Hướng dẫn đóng góp (tiếng Trung)     |
@@ -224,6 +225,7 @@ Tài liệu là một phần quan trọng của OpenCodeReview. Chúng tôi hoan
 | `docs/i18n/CONTRIBUTING.ko-KR.md` | Hướng dẫn đóng góp (tiếng Hàn)       |
 | `docs/i18n/CONTRIBUTING.ru-RU.md` | Hướng dẫn đóng góp (tiếng Nga)       |
 | `docs/i18n/CONTRIBUTING.vi-VN.md` | Hướng dẫn đóng góp (tiếng Việt)      |
+| `docs/i18n/CONTRIBUTING.id-ID.md` | Hướng dẫn đóng góp (tiếng Indonesia)          |
 | `docs/i18n/CONTRIBUTING.pt-BR.md` | Hướng dẫn đóng góp (tiếng Bồ Đào Nha, Brasil) |
 
 ## Gửi thay đổi

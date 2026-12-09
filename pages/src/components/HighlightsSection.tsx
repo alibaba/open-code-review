@@ -146,6 +146,7 @@ const HighlightsSection: React.FC = () => {
             </span>
             <div
               style={{
+                width: '100%',
                 display: 'flex',
                 flexDirection: 'column',
                 alignItems: 'center',
@@ -176,7 +177,6 @@ const HighlightsSection: React.FC = () => {
                   textAlign: 'center',
                   lineHeight: '16px',
                   marginTop: 4,
-                  whiteSpace: 'nowrap',
                 }}
               >
                 {stat.caption}

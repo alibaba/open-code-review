@@ -2,7 +2,7 @@
 
 Obrigado pelo seu interesse em contribuir com o OpenCodeReview! Toda contribuição é importante, seja corrigir um erro de digitação, relatar um bug ou implementar uma nova funcionalidade.
 
-[English Version](../../CONTRIBUTING.md) | [简体中文版](CONTRIBUTING.zh-CN.md) | [日本語版](CONTRIBUTING.ja-JP.md) | [한국어](CONTRIBUTING.ko-KR.md) | [Русский](CONTRIBUTING.ru-RU.md) | [Türkçe](CONTRIBUTING.tr-TR.md) | [Tiếng Việt](CONTRIBUTING.vi-VN.md) | Português (Brasil)
+[English Version](../../CONTRIBUTING.md) | [简体中文版](CONTRIBUTING.zh-CN.md) | [日本語版](CONTRIBUTING.ja-JP.md) | [한국어](CONTRIBUTING.ko-KR.md) | [Русский](CONTRIBUTING.ru-RU.md) | [Türkçe](CONTRIBUTING.tr-TR.md) | [Tiếng Việt](CONTRIBUTING.vi-VN.md) | [Bahasa Indonesia](CONTRIBUTING.id-ID.md) | Português (Brasil)
 
 ## Código de conduta
 
@@ -219,6 +219,7 @@ A documentação é uma parte essencial do OpenCodeReview. Recebemos com prazer 
 | `docs/i18n/README.tr-TR.md`       | Tradução para turco                         |
 | `docs/i18n/README.fr-FR.md`       | Tradução para francês                       |
 | `docs/i18n/README.vi-VN.md`       | Tradução para vietnamita                    |
+| `docs/i18n/README.id-ID.md`       | Tradução para indonésio                     |
 | `docs/i18n/README.pt-BR.md`       | Tradução para português do Brasil           |
 | `CONTRIBUTING.md`                 | Guia de contribuição (inglês)               |
 | `docs/i18n/CONTRIBUTING.zh-CN.md` | Guia de contribuição (chinês)               |
@@ -227,6 +228,7 @@ A documentação é uma parte essencial do OpenCodeReview. Recebemos com prazer 
 | `docs/i18n/CONTRIBUTING.ru-RU.md` | Guia de contribuição (russo)                |
 | `docs/i18n/CONTRIBUTING.tr-TR.md` | Guia de contribuição (turco)                |
 | `docs/i18n/CONTRIBUTING.vi-VN.md` | Guia de contribuição (vietnamita)           |
+| `docs/i18n/CONTRIBUTING.id-ID.md` | Guia de contribuição (indonésio)            |
 | `docs/i18n/CONTRIBUTING.pt-BR.md` | Guia de contribuição (português do Brasil)  |
 
 ## Enviando alterações

@@ -2,7 +2,7 @@
 
 OpenCodeReviewへのコントリビューションに興味を持っていただきありがとうございます！タイポの修正、バグ報告、新機能の実装など、あらゆる貢献が重要です。
 
-[English Version](../../CONTRIBUTING.md) | [简体中文版](CONTRIBUTING.zh-CN.md) | [한국어](CONTRIBUTING.ko-KR.md) | [Русский](CONTRIBUTING.ru-RU.md) | [Türkçe](CONTRIBUTING.tr-TR.md) | [Tiếng Việt](CONTRIBUTING.vi-VN.md) | [Português (Brasil)](CONTRIBUTING.pt-BR.md)
+[English Version](../../CONTRIBUTING.md) | [简体中文版](CONTRIBUTING.zh-CN.md) | [한국어](CONTRIBUTING.ko-KR.md) | [Русский](CONTRIBUTING.ru-RU.md) | [Türkçe](CONTRIBUTING.tr-TR.md) | [Tiếng Việt](CONTRIBUTING.vi-VN.md) | [Bahasa Indonesia](CONTRIBUTING.id-ID.md) | [Português (Brasil)](CONTRIBUTING.pt-BR.md)
 
 ## 行動規範
 
@@ -206,10 +206,12 @@ AI を開発に使った場合は、下記のルールに従ってください�
 | `docs/i18n/README.zh-CN.md`       | 中国語訳                                 |
 | `docs/i18n/README.tr-TR.md`       | トルコ語訳                               |
 | `docs/i18n/README.fr-FR.md`       | フランス語訳                             |
+| `docs/i18n/README.id-ID.md`       | インドネシア語訳    |
 | `docs/i18n/README.pt-BR.md`       | ブラジルポルトガル語訳 |
 | `CONTRIBUTING.md`                 | コントリビューションガイド（英語）       |
 | `docs/i18n/CONTRIBUTING.zh-CN.md` | コントリビューションガイド（中国語）     |
 | `docs/i18n/CONTRIBUTING.tr-TR.md` | コントリビューションガイド（トルコ語）   |
+| `docs/i18n/CONTRIBUTING.id-ID.md` | コントリビューションガイド（インドネシア語）    |
 | `docs/i18n/CONTRIBUTING.pt-BR.md` | コントリビューションガイド（ブラジルポルトガル語） |
 
 ## 変更の提出
