@@ -71,6 +71,7 @@ jobs:
       # as an inert dependency, so assert the artifact instead of trusting
       # `files`.
       - name: Check tarball contents
+        working-directory: ${{ env.PACKAGE_DIR }}
         shell: bash
         run: |
           export LC_ALL=C
