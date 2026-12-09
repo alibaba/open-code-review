@@ -2,7 +2,7 @@
 
 Cảm ơn bạn đã quan tâm đến việc đóng góp cho OpenCodeReview! Mọi đóng góp đều quan trọng — dù là sửa lỗi chính tả, báo cáo lỗi, hay triển khai một tính năng mới.
 
-[English Version](../../CONTRIBUTING.md) | [简体中文版](CONTRIBUTING.zh-CN.md) | [日本語版](CONTRIBUTING.ja-JP.md) | [한국어](CONTRIBUTING.ko-KR.md) | [Русский](CONTRIBUTING.ru-RU.md) | [Türkçe](CONTRIBUTING.tr-TR.md)
+[English Version](../../CONTRIBUTING.md) | [简体中文版](CONTRIBUTING.zh-CN.md) | [日本語版](CONTRIBUTING.ja-JP.md) | [한국어](CONTRIBUTING.ko-KR.md) | [Русский](CONTRIBUTING.ru-RU.md) | [Türkçe](CONTRIBUTING.tr-TR.md) | [Bahasa Indonesia](CONTRIBUTING.id-ID.md)
 
 ## Quy tắc ứng xử
 
