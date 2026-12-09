@@ -6,6 +6,7 @@ import type { TranslationKeys } from './types';
 export const ru: TranslationKeys = {
   // Navbar
   'navbar.features': 'Возможности',
+  'navbar.menu': 'Меню',
   'navbar.benchmark': 'Бенчмарк',
   'navbar.quickstart': 'Быстрый старт',
   'navbar.docs': 'Документация',
@@ -55,9 +56,6 @@ export const ru: TranslationKeys = {
   'highlights.stat4Value': '1/9',
   'highlights.stat4Label': 'ОТ РАСХОДА ТОКЕНОВ',
   'highlights.stat4Caption': 'Claude Code · 1 000 PR',
-  'highlights.stat5Value': '25.10%',
-  'highlights.stat5Label': 'SEM.F1',
-  'highlights.stat5Caption': 'результат на AACR-Bench',
   'usecases.sectionLabel': 'СЦЕНАРИИ ИСПОЛЬЗОВАНИЯ',
   'usecases.title': 'Для кого Open Code Review?',
   'usecases.case1Title': 'Индивидуальные разработчики',
@@ -86,14 +84,18 @@ export const ru: TranslationKeys = {
 
   // Benchmark
   'benchmark.sectionLabel': 'ОТКРЫТЫЙ БЕНЧМАРК',
+  'benchmark.leaderboard': 'Таблица результатов',
+  'benchmark.edition': 'Версия',
+  'benchmark.latest': 'Последняя',
+  'benchmark.bestScore': 'Лучший F1',
   'benchmark.title': 'Бенчмарк проверили более 80 ведущих инженеров',
   'benchmark.subtitle': 'В основе бенчмарка лежат 200 реальных пул-реквестов из 50 популярных open-source-проектов. Они охватывают 10 языков программирования, разные категории проблем и изменения разного масштаба.',
-  'benchmark.colRank': 'МЕСТО',
+  'benchmark.colRank': 'МЕСТО (F1)',
   'benchmark.colModel': 'МОДЕЛЬ',
   'benchmark.colSource': 'ИСТОЧНИК',
-  'benchmark.colF1': 'F1',
-  'benchmark.colPrecision': 'PRECISION',
-  'benchmark.colRecall': 'RECALL',
+  'benchmark.allSources': 'Все',
+  'benchmark.colPrecision': 'ТОЧНОСТЬ',
+  'benchmark.colRecall': 'ПОЛНОТА',
   'benchmark.colAvgTime': 'СРЕД. ВРЕМЯ',
   'benchmark.colAvgToken': 'ТОКЕНОВ В СРЕДНЕМ',
 

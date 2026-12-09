@@ -6,6 +6,7 @@ import { TranslationKeys } from './types';
 export const pt: TranslationKeys = {
   // Navbar
   'navbar.features': 'Recursos',
+  'navbar.menu': 'Menu',
   'navbar.benchmark': 'Benchmark',
   'navbar.quickstart': 'Início rápido',
   'navbar.docs': 'Docs',
@@ -55,9 +56,6 @@ export const pt: TranslationKeys = {
   'highlights.stat4Value': '1/9',
   'highlights.stat4Label': 'CUSTO EM TOKENS',
   'highlights.stat4Caption': 'vs. Claude Code · 1.000 PRs',
-  'highlights.stat5Value': '25,10%',
-  'highlights.stat5Label': 'AACR-BENCH',
-  'highlights.stat5Caption': 'Pontuação SEM.F1 no benchmark',
   'usecases.sectionLabel': 'CASOS DE USO',
   'usecases.title': 'Para quem é o Open Code Review?',
   'usecases.case1Title': 'Desenvolvedores individuais',
@@ -86,14 +84,18 @@ export const pt: TranslationKeys = {
 
   // Benchmark
   'benchmark.sectionLabel': 'BENCHMARK ABERTO',
+  'benchmark.leaderboard': 'Classificação',
+  'benchmark.edition': 'Edição',
+  'benchmark.latest': 'Mais recente',
+  'benchmark.bestScore': 'Maior F1',
   'benchmark.title': 'Validação cruzada por mais de 80 engenheiros seniores',
   'benchmark.subtitle': 'Um benchmark de revisão de código do mundo real, com 200 Pull Requests reais selecionados de 50 repositórios open source populares, cobrindo 10 linguagens de programação, diversos tipos de problema e conjuntos de alterações de tamanhos variados.',
-  'benchmark.colRank': 'POSIÇÃO',
+  'benchmark.colRank': 'POSIÇÃO (F1)',
   'benchmark.colModel': 'MODELO',
   'benchmark.colSource': 'FONTE',
-  'benchmark.colF1': 'F1',
+  'benchmark.allSources': 'Todas',
   'benchmark.colPrecision': 'PRECISÃO',
-  'benchmark.colRecall': 'RECALL',
+  'benchmark.colRecall': 'SENSIBILIDADE',
   'benchmark.colAvgTime': 'TEMPO MÉDIO',
   'benchmark.colAvgToken': 'TOKENS MÉDIOS',
 

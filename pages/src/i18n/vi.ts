@@ -6,6 +6,7 @@ import { TranslationKeys } from './types';
 export const vi: TranslationKeys = {
   // Navbar
   'navbar.features': 'Tính năng',
+  'navbar.menu': 'Menu',
   'navbar.benchmark': 'Benchmark',
   'navbar.quickstart': 'Bắt đầu nhanh',
   'navbar.docs': 'Tài liệu',
@@ -55,9 +56,6 @@ export const vi: TranslationKeys = {
   'highlights.stat4Value': '1/9',
   'highlights.stat4Label': 'CHI PHÍ TOKEN',
   'highlights.stat4Caption': 'so với Claude Code · 1.000 PR',
-  'highlights.stat5Value': '25.10%',
-  'highlights.stat5Label': 'AACR-BENCH',
-  'highlights.stat5Caption': 'Điểm benchmark SEM.F1',
   'usecases.sectionLabel': 'TRƯỜNG HỢP SỬ DỤNG',
   'usecases.title': 'Open Code Review dành cho ai?',
   'usecases.case1Title': 'Lập trình viên cá nhân',
@@ -86,14 +84,18 @@ export const vi: TranslationKeys = {
 
   // Benchmark
   'benchmark.sectionLabel': 'BENCHMARK MỞ',
+  'benchmark.leaderboard': 'Bảng xếp hạng',
+  'benchmark.edition': 'Phiên bản',
+  'benchmark.latest': 'Mới nhất',
+  'benchmark.bestScore': 'F1 cao nhất',
   'benchmark.title': 'Được kiểm chứng chéo bởi hơn 80 kỹ sư cấp cao',
   'benchmark.subtitle': 'Một benchmark rà soát mã trong thế giới thực chọn từ 50 kho mã nguồn mở phổ biến, gồm 200 Pull Request thật, bao phủ 10 ngôn ngữ lập trình, đa dạng loại vấn đề và kích thước changeset khác nhau.',
-  'benchmark.colRank': 'HẠNG',
+  'benchmark.colRank': 'HẠNG (F1)',
   'benchmark.colModel': 'MÔ HÌNH',
   'benchmark.colSource': 'NGUỒN',
-  'benchmark.colF1': 'F1',
-  'benchmark.colPrecision': 'PRECISION',
-  'benchmark.colRecall': 'RECALL',
+  'benchmark.allSources': 'Tất cả',
+  'benchmark.colPrecision': 'ĐỘ CHUẨN XÁC',
+  'benchmark.colRecall': 'ĐỘ BAO PHỦ',
   'benchmark.colAvgTime': 'THỜI GIAN TB',
   'benchmark.colAvgToken': 'TOKEN TB',
 

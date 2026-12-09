@@ -6,6 +6,7 @@ import { TranslationKeys } from './types';
 export const ja: TranslationKeys = {
   // Navbar
   'navbar.features': '特徴',
+  'navbar.menu': 'メニュー',
   'navbar.benchmark': 'ベンチマーク',
   'navbar.quickstart': 'クイックスタート',
   'navbar.docs': 'ドキュメント',
@@ -55,9 +56,6 @@ export const ja: TranslationKeys = {
   'highlights.stat4Value': '1/9',
   'highlights.stat4Label': 'トークンコスト',
   'highlights.stat4Caption': 'Claude Code との比較 · 1,000 PR',
-  'highlights.stat5Value': '25.10%',
-  'highlights.stat5Label': 'AACR-BENCH',
-  'highlights.stat5Caption': 'SEM.F1 ベンチマークスコア',
 
   // Use Cases
   'usecases.sectionLabel': 'ユースケース',
@@ -88,12 +86,16 @@ export const ja: TranslationKeys = {
 
   // Benchmark
   'benchmark.sectionLabel': 'オープンベンチマーク',
+  'benchmark.leaderboard': 'ランキング',
+  'benchmark.edition': '評価版',
+  'benchmark.latest': '最新',
+  'benchmark.bestScore': '最高 F1',
   'benchmark.title': '80名以上のシニアエンジニアによるクロスバリデーション',
   'benchmark.subtitle': '50の人気オープンソースリポジトリから選定した200の実PullRequestを含む、10のプログラミング言語、多様な問題タイプ、様々な変更規模をカバーする実世界のCodeReviewベンチマーク。',
-  'benchmark.colRank': 'ランク',
+  'benchmark.colRank': 'ランク (F1)',
   'benchmark.colModel': 'モデル',
   'benchmark.colSource': 'ソース',
-  'benchmark.colF1': 'F1',
+  'benchmark.allSources': 'すべて',
   'benchmark.colPrecision': '適合率',
   'benchmark.colRecall': '再現率',
   'benchmark.colAvgTime': '平均時間',
