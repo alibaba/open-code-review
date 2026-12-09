@@ -213,6 +213,8 @@ dentro do diretório de armazenamento do OCR (padrão `~/.opencodereview`). Um c
 `raw/*/*.jsonl` também recebe as tentativas da Analysis de `ocr review --analysis`.
 Filtre `task_type` por `analysis_task` ou `main_task` para as requisições principais da Analysis ou da Review,
 respectivamente. As duas usam `memory_compression_task` para a compressão de contexto.
+Para encontrar as requisições da verificação global, filtre o JSONL bruto por
+`task_type` igual a `verify_task`. O campo `file_path` vale `__verify__`, não o caminho de um arquivo.
 
 A captura bruta fica desativada por padrão. Com streaming ativado, a
 captura lê o corpo inteiro da resposta antes de repassá-lo ao
@@ -314,7 +316,7 @@ isso significa:
 
 - 1 span `review.run` + 1 span `diff.parse` + 1
   span `subtask.execute.group.<group-key>` por grupo revisado (mais os filhos
-  `plan.execute` / `main.loop` / `review_filter.execute` dele) + 1
+  `plan.execute` (quando há planejamento) e `main.loop`) + 1
   span curto `event.*` por evento de ponto de decisão, além dos spans
   `llm.request` e `tool.execute.<tool-name>`.
 - O total de spans depende dos grupos revisados, das rodadas de revisão,
