@@ -79,6 +79,17 @@ func TestReviewGlobalVerification(t *testing.T) {
 				switch {
 				case slices.Contains(names, "submit_verdicts"):
 					call := verifyCalls.Add(1)
+					if scenario == "range" || scenario == "commit" {
+						if call == 1 {
+							if scenario == "range" {
+								name, payload = "file_read", `{"file_path":"missing.go"}`
+							} else {
+								name, payload = "submit_verdicts", `{"verdicts":[]}`
+							}
+							break
+						}
+						call--
+					}
 					if scenario == "resume" {
 						call = (call-1)%2 + 1
 					}
@@ -163,6 +174,23 @@ func TestReviewGlobalVerification(t *testing.T) {
 				return report
 			}
 			report := run()
+			if scenario == "range" || scenario == "commit" {
+				failedTool, expectedError := "file_read", "missing.go"
+				wantCalls := map[string]int64{"code_comment": 1, "file_read": 1, "file_read_diff": 1, "submit_verdicts": 1}
+				if scenario == "commit" {
+					failedTool, expectedError = "submit_verdicts", "Invalid submission:"
+					wantCalls = map[string]int64{"code_comment": 1, "file_read": 2, "submit_verdicts": 2}
+				}
+				calls := report.ToolCalls
+				if calls == nil || calls.Total != int64(1+verifyCalls.Load()) || !reflect.DeepEqual(calls.ByTool, wantCalls) ||
+					calls.Failure != 1 || !reflect.DeepEqual(calls.FailureByTool, map[string]int64{failedTool: 1}) || len(calls.FailureDetails) != 1 {
+					t.Fatalf("unexpected combined tool calls: %+v", calls)
+				}
+				detail := calls.FailureDetails[0]
+				if detail.ToolCallNumber != 2 || detail.ToolName != failedTool || detail.FilePath != "__verify__" || !strings.Contains(detail.Error, expectedError) {
+					t.Fatalf("unexpected verification failure: %+v", detail)
+				}
+			}
 			if scenario == "resume" {
 				before := mainCalls.Load()
 				report = run("--resume", report.SessionID)
@@ -245,15 +273,23 @@ func assertPersistedVerification(t *testing.T, repo string, report jsonOutput) {
 		t.Fatal(err)
 	}
 	count := 0
+	var toolCalls, toolFailures int64
 	for line := range bytes.Lines(data) {
 		var record struct {
 			Type         string
+			OK           bool
 			Verification *session.VerificationReport
 		}
 		if err := json.Unmarshal(line, &record); err != nil {
 			t.Fatal(err)
 		}
-		if record.Type == "review_verification" {
+		switch record.Type {
+		case "tool_call":
+			toolCalls++
+			if !record.OK {
+				toolFailures++
+			}
+		case "review_verification":
 			count++
 			if !reflect.DeepEqual(record.Verification, report.Verification) {
 				t.Fatalf("session verification %+v differs from report %+v", record.Verification, report.Verification)
@@ -262,6 +298,9 @@ func assertPersistedVerification(t *testing.T, repo string, report jsonOutput) {
 	}
 	if count != 1 {
 		t.Fatalf("got %d verification records, want one", count)
+	}
+	if calls := report.ToolCalls; calls == nil || calls.Total != toolCalls || calls.Failure != toolFailures {
+		t.Fatalf("session has %d calls and %d failures, report has %+v", toolCalls, toolFailures, calls)
 	}
 }
 

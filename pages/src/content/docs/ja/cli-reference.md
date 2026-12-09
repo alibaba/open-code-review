@@ -341,6 +341,7 @@ ocr review --format json | jq .summary   # stdout は単一の JSON ドキュメ
 | `message`    | 任意。人間が読みやすいサマリー（例: `"No comments generated. Looks good to me."`）。                                                                                                                                                               |
 | `summary`    | 任意。実行の集計: `files_reviewed`、`comments`、`total_tokens`、`input_tokens`、`output_tokens`、`cache_read_tokens`（omitempty）、`cache_write_tokens`（omitempty）、`elapsed`。`skipped` の実行時は省略されます。                                |
 | `comments`   | 常に存在しますが、空の場合があります。各コメントのフィールドは上記の例のとおりです。                                                                                                                                                               |
+| `tool_calls` | 各レビューグループと全体検証でのツール呼び出しを合計します。`submit_verdicts` も対象です。再試行が成功しても、それ以前の失敗は合計に含まれます。失敗の詳細には両段階で共通の通し番号が記録され、検証時のタスクキーは `__verify__` です。 |
 | `warnings`   | 任意。1 つ以上のサブエージェントが失敗した場合に存在します。各項目は影響を受けたファイルとエラーを記述します。                                                                                                                                     |
 | `session_id` | 任意。永続化されたレビュー実行に含まれます。互換性のあるレビューを再試行する際に `ocr review --resume <session-id>` へ渡せます。                                                                                                                   |
 | `resume`     | 任意。再開した実行で存在し、`resumed_from`、`reused_files`、`rerun_files`、`previous_model`、`current_model` を含みます。                                                                                                                          |

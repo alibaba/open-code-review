@@ -338,6 +338,7 @@ ocr review --format json | jq .summary   # stdout 是单个 JSON 文档
 | `message`    | 可选。人类可读摘要，如 `"No comments generated. Looks good to me."`。                                                                                                                                    |
 | `summary`    | 可选。运行聚合：`files_reviewed`、`comments`、`total_tokens`、`input_tokens`、`output_tokens`、`cache_read_tokens`（omitempty）、`cache_write_tokens`（omitempty）、`elapsed`。`skipped` 运行时省略。    |
 | `comments`   | 总是存在，可能为空。每条评论的字段如上例。                                                                                                                                                               |
+| `tool_calls` | 工具调用总数包括各评审组和全局核验阶段的调用（含 `submit_verdicts`）。即使重试成功，之前失败的调用也计入总数。两个阶段共用一套调用编号；核验失败记录的任务键为 `__verify__`。 |
 | `warnings`   | 可选。当一个或多个子 agent 失败时存在；每条描述受影响文件与错误。                                                                                                                                        |
 | `session_id` | 可选。持久化的评审运行会包含该字段；重试兼容的评审时可传给 `ocr review --resume <session-id>`。                                                                                                          |
 | `resume`     | 可选。恢复运行时存在，包含 `resumed_from`、`reused_files`、`rerun_files`、`previous_model` 和 `current_model`。                                                                                          |

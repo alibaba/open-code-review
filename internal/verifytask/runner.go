@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"strings"
 	"sync/atomic"
+	"time"
 
 	"github.com/alibaba/open-code-review/internal/config/template"
 	"github.com/alibaba/open-code-review/internal/config/toolsconfig"
@@ -20,6 +21,11 @@ import (
 	"github.com/alibaba/open-code-review/internal/tool"
 )
 
+type ToolRecorder interface {
+	RecordToolCall(name string) int64
+	RecordToolFailure(number int64, name, taskKey, message string, rec *session.TaskRecord, arguments string, duration time.Duration)
+}
+
 type Deps struct {
 	LLMClient        llm.LLMClient
 	Model            string
@@ -28,16 +34,18 @@ type Deps struct {
 	MaxTokensBudget  int64
 	MaxContextTokens int
 	GitRunner        *gitcmd.Runner
+	ToolRecorder     ToolRecorder
 }
 
 type Runner struct {
-	store       *ledger
-	tools       *tool.Registry
-	loop        *llmloop.Runner
-	messages    []llm.Message
-	promptLimit int
-	started     atomic.Bool
-	finished    bool
+	store        *ledger
+	tools        *tool.Registry
+	loop         *llmloop.Runner
+	toolRecorder ToolRecorder
+	messages     []llm.Message
+	promptLimit  int
+	started      atomic.Bool
+	finished     bool
 }
 
 func NewRunner(deps Deps, input Input) (*Runner, error) {
@@ -124,6 +132,10 @@ func newRunner(deps Deps, input Input, tpl *template.VerifyTemplate) (*Runner, e
 		Compression:          llmloop.CompressionPolicy{Messages: compression, SummaryTemplate: "\n\n<verification_summary>\n{{summary}}\n</verification_summary>", IncludeToolCalls: true},
 		Grace:                llmloop.GracePolicy{Tools: finalTools, Messages: final, ReportErrors: true},
 	})
+	runner.toolRecorder = deps.ToolRecorder
+	if runner.toolRecorder == nil {
+		runner.toolRecorder = runner.loop
+	}
 	return runner, nil
 }
 
@@ -214,16 +226,24 @@ func (runner *Runner) Run(ctx context.Context) (map[int]Decision, error) {
 	return runner.store.decisions(), err
 }
 
-func (runner *Runner) executeTool(ctx context.Context, _ string, call llm.ToolCall, rec *session.TaskRecord, _ string) llmloop.ToolOutcome {
-	out := llmloop.ToolOutcome{}
+func (runner *Runner) executeTool(ctx context.Context, taskKey string, call llm.ToolCall, rec *session.TaskRecord, _ string) llmloop.ToolOutcome {
 	if runner.finished {
 		return llmloop.ToolOutcome{Action: llmloop.Complete, Content: "Already completed."}
 	}
-	if call.Function.Name == "submit_verdicts" {
+	name, arguments := call.Function.Name, call.Function.Arguments
+	provider, known := runner.tools.Get(name)
+	if !known && name != "submit_verdicts" {
+		return llmloop.ToolOutcome{Content: tool.NotAvailableMsg}
+	}
+	number := runner.toolRecorder.RecordToolCall(name)
+	started := time.Now()
+	var out llmloop.ToolOutcome
+	var err error
+	if name == "submit_verdicts" {
 		var batch struct {
 			Verdicts []Verdict `json:"verdicts"`
 		}
-		err := json.Unmarshal([]byte(call.Function.Arguments), &batch)
+		err = json.Unmarshal([]byte(arguments), &batch)
 		if err == nil {
 			runner.finished, err = runner.store.submit(batch.Verdicts)
 		}
@@ -236,12 +256,8 @@ func (runner *Runner) executeTool(ctx context.Context, _ string, call llm.ToolCa
 			out.Content = fmt.Sprintf("Accepted; %d/%d IDs submitted.", len(runner.store.verdicts), len(runner.store.candidates))
 		}
 	} else {
-		provider, ok := runner.tools.Get(call.Function.Name)
-		if !ok {
-			return llmloop.ToolOutcome{Content: tool.NotAvailableMsg}
-		}
 		var args map[string]any
-		err := json.Unmarshal([]byte(call.Function.Arguments), &args)
+		err = json.Unmarshal([]byte(arguments), &args)
 		if err == nil {
 			out.Content, err = provider.Execute(ctx, args)
 		}
@@ -249,6 +265,10 @@ func (runner *Runner) executeTool(ctx context.Context, _ string, call llm.ToolCa
 			out.Content = "Error: " + err.Error()
 		}
 	}
-	rec.AddToolResult(call.Function.Name, call.Function.Arguments, out.Content)
+	if err != nil {
+		runner.toolRecorder.RecordToolFailure(number, name, taskKey, out.Content, rec, arguments, time.Since(started))
+	} else {
+		rec.AddToolResult(name, arguments, out.Content)
+	}
 	return out
 }

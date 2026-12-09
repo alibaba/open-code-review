@@ -92,7 +92,8 @@ func (a *Agent) verifyComments(ctx context.Context, candidates []model.LlmCommen
 	fmt.Fprintf(stdout.Writer(), "[ocr] Verifying %d review comment(s) together\n", stats.Input)
 	runner, err := verifytask.NewRunner(verifytask.Deps{
 		LLMClient: a.args.LLMClient, Model: a.args.Model, GitRunner: a.args.GitRunner,
-		Session: a.session, NewRequestMeta: a.newRequestMeta, MaxContextTokens: a.args.Template.MaxTokens, MaxTokensBudget: remaining,
+		ToolRecorder: a.runner,
+		Session:      a.session, NewRequestMeta: a.newRequestMeta, MaxContextTokens: a.args.Template.MaxTokens, MaxTokensBudget: remaining,
 	}, input)
 	if err != nil {
 		return publish(candidates, err)
