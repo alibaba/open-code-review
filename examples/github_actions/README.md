@@ -273,13 +273,14 @@ By default the review runs with the machine-oriented `agent` audience and stays 
 
 ### Control comment posting (sticky summary & incremental)
 
-The action posts a summary issue comment plus inline review comments. Two inputs select the posting mode (combined, they give the four modes referenced above); a third tunes the incremental overlap test:
+The action posts a summary issue comment plus inline review comments. You can configure each independently.
 
 | Input | Default | Description |
 |-------|---------|-------------|
 | `sticky_summary` | `'true'` | Update an existing summary comment in place instead of posting a new one each run. |
 | `incremental` | `'false'` | Only append inline comments whose `(path, line range)` does not overlap an existing bot review comment. History is never deleted (non-destructive). |
-| `incremental_overlap_threshold` | `'0.6'` | IoU threshold `incremental` uses to decide whether a multi-line comment overlaps an existing one. Two single-line comments match on the same line; single- vs multi-line never match. Read only when `incremental` is enabled — `resolve_outdated` treats any shared line as an overlap, with no threshold, because a missed overlap there closes a thread whose finding is still live. |
+| `incremental_overlap_mode` | `'legacy'` | In legacy mode, single lines match at the same line and multi-line ranges match each other above the threshold. With `'inclusive_iou'`, all ranges, including single lines, match at or above the threshold. |
+| `incremental_overlap_threshold` | `'0.6'` | Minimum overlap for incremental posting, measured as shared lines divided by lines in the union of two spans on the same file. The comparison at equality depends on the mode. |
 | `resolve_outdated` | `'false'` | Resolve the action's own outdated inline threads. `'false'` does nothing; `'report'` logs what it would resolve; `'true'` resolves them. See below. |
 
 ```yaml
@@ -287,10 +288,15 @@ The action posts a summary issue comment plus inline review comments. Two inputs
   with:
     sticky_summary: 'true'
     incremental: 'true'
-    incremental_overlap_threshold: '0.75'
+    incremental_overlap_mode: 'inclusive_iou'
+    incremental_overlap_threshold: '0.5'
 ```
 
 > `sticky_summary` and `incremental` must be quoted strings (`'true'`/`'false'`); the action compares them as strings, so an unquoted YAML boolean will not match.
+
+This repository uses the settings above on `opened` and `synchronize`. Each push supersedes the previous run for that PR and reviews the full diff from the target branch's merge base through the event's head SHA (`checkpoint_range: 'false'`). The sticky summary identifies the reviewed head. The uploaded `ocr-result.json` contains every finding, including those omitted inline.
+
+In `inclusive_iou` mode, the publisher compares each finding with individual OCR-marked comments by the same author on the current right side of the diff, including comments posted before a run was canceled. With a threshold of `0.5`, a comment on lines 10–12 covers 11–13 (two shared lines out of four). It leaves 12–14 available for a new comment (one out of five). Within a run, higher severity wins a match. A push that moves the head stops further publication. If the publisher cannot verify the comment history, including when pagination reaches its cap, it withholds inline comments and explains why in the summary.
 
 ### Review only what changed since the last run (checkpoints)
 
@@ -411,7 +417,7 @@ Things worth knowing before you turn this on:
 - **`'true'` requires `contents: write`, and `pull-requests: write` will not do.** GitHub gates `resolveReviewThread` on repository write access rather than on the pull-request scope, and for an Actions token that access comes from Contents. Measured on a scratch PR with three jobs differing only in their `permissions:` block: `pull-requests: write` with `contents: read` returns `FORBIDDEN`, while `contents: write` with only `pull-requests: read` resolves the thread. Without the permission the action logs a warning naming it and continues, so the review itself still posts.
 - **`'report'` cannot tell you whether `'true'` would work.** It issues no mutation, so it never learns whether the token has the permission, and a clean-looking preview can still hit `FORBIDDEN` the moment you switch over. GraphQL's `viewerCanResolve` looks like the answer and is not: in the measurement above it read `false` in all three jobs, including the two whose mutations then succeeded.
 - **A force-push can mark a live finding's thread outdated.** GitHub sets `isOutdated` when the thread's lines are no longer in the diff, and it stays set even after a force-push that lands identical content, so a rebase can outdate a thread whose finding is still real. The current-run overlap check catches this when the model re-reports the finding; if it doesn't, the thread closes while the problem remains. This is the main reason to run `'report'` first.
-- **It only does anything on re-runs.** A thread can only become outdated after a later push, so the feature is exercised only by workflows that review on update (`types: [opened, synchronize, reopened]`, as in the sample workflow above). This repository's own review workflow triggers on `opened` only and never reaches the resolution path — do not read its runs as evidence the feature works for you.
+- **It only does anything on re-runs.** A thread can become outdated after a later push. This repository reviews on `opened` and `synchronize` and leaves automatic thread resolution off (`resolve_outdated: 'false'`).
 - **The run's findings and GitHub's `isOutdated` can be computed against different commits.** Findings are posted against the head the review actually ran on (`resolved_head` in the result manifest), while GitHub recomputes `isOutdated` against the pull request's current head. A push that lands mid-run leaves a window where a thread is outdated relative to code this run never saw. Same class as the force-push case above, and the same mitigation.
 - **Resolving is not deleting.** Resolved threads collapse but stay readable, and anyone can unresolve one.
 

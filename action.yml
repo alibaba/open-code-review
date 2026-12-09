@@ -144,11 +144,20 @@ inputs:
       overlap; ties keep report order. History is never deleted.
     required: false
     default: 'false'
+  incremental_overlap_mode:
+    description: >-
+      With incremental enabled, 'legacy' keeps strict multi-line matching and
+      exact single-line matching. 'inclusive_iou' compares all inclusive line
+      ranges at or above the threshold, using current right-side OCR comments
+      by this publisher. It checks the PR head before publishing and withholds
+      inline comments if their history cannot be verified.
+    required: false
+    default: 'legacy'
   incremental_overlap_threshold:
     description: >-
       IoU (intersection-over-union) threshold used by incremental mode to decide
-      whether a new multi-line comment overlaps an existing one. Two single-line
-      comments match when on the same line; single- vs multi-line never match.
+      whether two comments overlap. In legacy mode multi-line IoU must exceed
+      the threshold; single-line comments match only at the same line.
       Value in (0, 1]. Read only when incremental is true: resolve_outdated
       decides overlap by any shared line, with no threshold, because a missed
       overlap there resolves a thread whose finding is still live.
@@ -446,8 +455,13 @@ runs:
         LLM_REASONING_EFFORT_INPUT: ${{ inputs.llm_reasoning_effort }}
         STREAM_PROGRESS_INPUT: ${{ inputs.stream_progress }}
         RESOLVE_OUTDATED_INPUT: ${{ inputs.resolve_outdated }}
+        INCREMENTAL_OVERLAP_MODE: ${{ inputs.incremental_overlap_mode }}
       shell: bash
       run: |
+        case "$INCREMENTAL_OVERLAP_MODE" in
+          legacy|inclusive_iou) ;;
+          *) echo "::error::incremental_overlap_mode must be legacy or inclusive_iou"; exit 1 ;;
+        esac
         if [[ ! "$REVIEW_TASK_TIMEOUT" =~ ^[0-9]+$ ]]; then
           echo "::error::review_task_timeout must be a base-10 integer from 1 through 120 minutes"
           exit 1
@@ -1045,6 +1059,7 @@ runs:
         OCR_REPORT_DIR: ${{ steps.review.outputs.report_dir }}
         OCR_EXIT_CODE: ${{ steps.review.outputs.exit_code }}
         OCR_INCREMENTAL_OVERLAP_THRESHOLD: ${{ inputs.incremental_overlap_threshold }}
+        OCR_INCREMENTAL_OVERLAP_MODE: ${{ inputs.incremental_overlap_mode }}
         OCR_REVIEW_COMMENT_BATCH_SIZE: ${{ inputs.review_comment_batch_size }}
         OCR_ROUTE_SEVERITY_BELOW: ${{ inputs.route_severity_below }}
         OCR_ROUTE_CATEGORIES: ${{ inputs.route_categories }}
@@ -1097,6 +1112,8 @@ runs:
             reviewExitCode: Number(process.env.OCR_EXIT_CODE),
             stickySummary: ${{ inputs.sticky_summary == 'true' }},
             incremental: ${{ inputs.incremental == 'true' }},
+            headSha: process.env.HEAD_SHA,
+            incrementalOverlapMode: process.env.OCR_INCREMENTAL_OVERLAP_MODE,
             incrementalOverlapThreshold: parseFloat(process.env.OCR_INCREMENTAL_OVERLAP_THRESHOLD),
             reviewCommentBatchSize: parseInt(process.env.OCR_REVIEW_COMMENT_BATCH_SIZE, 10),
             routeSeverityBelow: process.env.OCR_ROUTE_SEVERITY_BELOW,

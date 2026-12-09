@@ -2086,6 +2086,53 @@ function testPublishBeforePropagatingReviewExit() {
   }
 }
 
+function testFullReviewOnPush() {
+  const workflow = fs.readFileSync(path.join(ROOT, ".github/workflows/ocr-review.yml"), "utf8");
+  assert.match(workflow, /^  pull_request_target:\s*\n    types: \[opened, synchronize\]$/m);
+  assert.match(workflow, /^  group: \$\{\{ github\.workflow \}\}-\$\{\{ github\.event\.pull_request\.number \|\| github\.ref \}\}$/m);
+  assert.match(workflow, /^  cancel-in-progress: true$/m);
+  assert.match(workflow, /^          head_sha: \$\{\{ github\.event\.pull_request\.head\.sha \}\}$/m);
+  assert.doesNotMatch(workflow + "\n" + ACTION_TEXT, /^\s+ref:.*(?:pull_request\.head|head_sha|refs\/pull)/im,
+    "the action must not check out the contributor's head");
+  const values = {
+    checkpoint_range: "false", sticky_summary: "true", incremental: "true",
+    incremental_overlap_mode: "inclusive_iou", incremental_overlap_threshold: "0.5",
+    resolve_outdated: "false", upload_artifacts: "true",
+  };
+  for (const [input, value] of Object.entries(values)) {
+    assert.ok(workflow.includes(`\n          ${input}: '${value}'\n`), input);
+  }
+  assert.strictEqual(INPUTS.incremental_overlap_mode.default, "legacy");
+  assert.strictEqual(INPUTS.incremental_overlap_threshold.default, "0.6");
+  const post = stepNamed("Post review comments");
+  assert.ok(stepNamed("Upload review artifacts").index < post.index, "the full report is uploaded before inline filtering");
+  assert.strictEqual(post.env.OCR_INCREMENTAL_OVERLAP_MODE, "${{ inputs.incremental_overlap_mode }}");
+  assert.match(post.script, /incrementalOverlapMode: process\.env\.OCR_INCREMENTAL_OVERLAP_MODE/);
+  assert.match(post.script, /headSha: process\.env\.HEAD_SHA/);
+  assert.strictEqual(stepNamed("Resolve review range").condition, "if: inputs.checkpoint_range == 'true'");
+
+  const fixture = makeFixture();
+  try {
+    const inputs = inputValues(values);
+    const valid = runStep(validationStep(), inputs, fixture);
+    assert.strictEqual(valid.status, 0, resultDescription(valid));
+    const invalid = runStep(validationStep(), { ...inputs, incremental_overlap_mode: "typo" }, fixture);
+    assert.notStrictEqual(invalid.status, 0);
+    assert.match(invalid.stdout, /incremental_overlap_mode/);
+    const base = "0".repeat(40);
+    const heads = ["a", "b", "c"].map(c => c.repeat(40));
+    for (const head of heads) {
+      const review = runStep(stepNamed("Run OpenCodeReview"), inputs, fixture,
+        { MERGE_BASE: base, HEAD_SHA: head, REVIEW_TASK_TIMEOUT: "15" });
+      assert.strictEqual(review.status, 0, resultDescription(review));
+    }
+    const args = readJsonLines(fixture.callsPath).map(call => call.args.slice(0, 5));
+    assert.deepStrictEqual(args, heads.map(head => ["review", "--from", base, "--to", head]));
+  } finally {
+    removeFixture(fixture);
+  }
+}
+
 function testPostReviewCommentsWiresAppSlug() {
   const post = stepNamed("Post review comments");
   assert.ok(post, "action.yml must retain the Post review comments step");
@@ -2157,6 +2204,7 @@ const TESTS = [
   ["GitHub Actions README documents PR number resolution", testExampleReadmeDocumentsPrNumberResolution],
   ["Publish the current report before propagating the review exit", testPublishBeforePropagatingReviewExit],
   ["Post review comments wires the app slug", testPostReviewCommentsWiresAppSlug],
+  ["repository pushes review the full PR with inclusive inline deduplication", testFullReviewOnPush],
 ];
 
 function main() {

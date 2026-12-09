@@ -92,7 +92,9 @@ async function runPostReviewComments({
   reviewExitCode = 0,
   stickySummary = true,
   incremental = false,
+  incrementalOverlapMode = "legacy",
   incrementalOverlapThreshold = DEFAULT_OVERLAP_THRESHOLD,
+  headSha = context.payload?.pull_request?.head?.sha,
   reviewCommentBatchSize = DEFAULT_BATCH_SIZE,
   // Fail-open finding-publication controls (#478). Both optional and empty by
   // default: with neither set, behavior is byte-identical to today (modulo the
@@ -162,6 +164,21 @@ async function runPostReviewComments({
   const repo = context.repo.repo;
   const prNumber =
     prNumberOverride !== null && prNumberOverride !== undefined ? prNumberOverride : context.issue.number;
+
+  const inclusiveIoU = incremental && incrementalOverlapMode === "inclusive_iou";
+  let superseded = false;
+  const canPublish = async () => {
+    if (!inclusiveIoU || superseded) return !superseded;
+    if (!/^[0-9a-f]{40}$/.test(headSha)) throw new Error("Cannot verify publication without the review head SHA");
+    const { data } = await withRetry("getPullRequestHead", () =>
+      github.rest.pulls.get({ owner, repo, pull_number: prNumber }), log);
+    if (!data?.head?.sha) throw new Error("GitHub did not return the current PR head SHA");
+    if (data.head.sha !== headSha) {
+      superseded = true;
+      log(`[publication] PR head moved from ${headSha} to ${data.head.sha}; stopping publication.`);
+    }
+    return !superseded;
+  };
 
   // Per-run idempotency tags. context.runId / context.runAttempt come from
   // @actions/github's Context (parsed from GITHUB_RUN_ID / GITHUB_RUN_ATTEMPT).
@@ -270,7 +287,6 @@ async function runPostReviewComments({
     checkpointEnabled && rangeMode === "checkpoint" && rangeFrom && rangeTo && rangeFrom !== rangeTo
       ? { resolved_base: rangeFrom, resolved_head: rangeTo }
       : null;
-  const scopeNote = checkpointRange ? "\n\n_Incremental review only._" : "";
 
   // A rerun on the same head reviewed an empty range, so this run has nothing
   // to say about the PR — and the sticky summary is rewritten wholesale, so
@@ -320,12 +336,13 @@ async function runPostReviewComments({
         prNumber,
         body,
         sticky: stickySummary,
+        canPublish,
         preserveMarker,
         appSlug,
         resolveSelfLogin: authenticatedLogin,
         log,
       });
-      stats.summaryUrl = posted.url;
+      stats.summaryUrl = posted?.url || "";
     }
     setStatsOutputs(out, stats);
     return;
@@ -333,7 +350,15 @@ async function runPostReviewComments({
 
   const comments = result.comments || [];
   const warnings = result.warnings || [];
+  const reportedHead = result.manifest?.input?.resolved_head;
+  if (inclusiveIoU && headSha && reportedHead && headSha !== reportedHead) {
+    throw new Error("The review manifest head differs from the requested PR head; stopping publication");
+  }
+  headSha ||= reportedHead;
+  let scopeNote = checkpointRange ? "\n\n_Incremental review only._" : "";
+  if (inclusiveIoU) scopeNote += `\n\nReviewed head: \`${headSha}\``;
   const { heading, details } = formatReviewCoverage(result, checkpointRange);
+  const summaryRunTag = heading || inclusiveIoU ? RUN_TAG : null;
   stats.total = comments.length;
 
   // No comments: post a summary. Warnings, when present, are part of it:
@@ -363,15 +388,16 @@ async function runPostReviewComments({
       body: `${SUMMARY_MARKER}\n${summary}`,
       sections: [warningBlock],
       suffix: appendCheckpoint("", result.manifest),
-      runTag: heading ? RUN_TAG : null,
+      runTag: summaryRunTag,
       details,
       sticky: stickySummary,
+      canPublish,
       preserveMarker,
       appSlug,
       resolveSelfLogin: authenticatedLogin,
       log,
     });
-    stats.summaryUrl = posted.url;
+    stats.summaryUrl = posted?.url || "";
     setStatsOutputs(out, stats);
     return;
   }
@@ -381,7 +407,7 @@ async function runPostReviewComments({
   if (result.manifest != null) {
     commitSha = result.manifest.input?.resolved_head;
   } else if (context.eventName === "pull_request_target") {
-    commitSha = context.payload?.pull_request?.head?.sha;
+    commitSha = inclusiveIoU ? headSha : context.payload?.pull_request?.head?.sha;
   } else {
     throw new Error("OCR result manifest input.resolved_head is required to post inline comments for this event");
   }
@@ -448,31 +474,39 @@ async function runPostReviewComments({
   // whose (path, line range) overlaps an existing bot review comment, so we
   // only append comments on lines not yet covered. History is never deleted.
   let toSend = reviewComments;
+  const failedComments = [];
   if (incremental && reviewComments.length > 0) {
-    const existing = await listExistingReviewComments(github, owner, repo, prNumber, log);
-    const botLogin = await authenticatedLogin();
-    const hist = existing.filter((c) => isBotComment(c, botLogin));
-    toSend = reviewComments.filter(
-      ({ reviewComment }) => !overlapsHistory(reviewComment, hist, incrementalOverlapThreshold)
-    );
-    toSend.sort((left, right) =>
-      (SEVERITY_RANK.get(right.comment.severity) ?? 0) - (SEVERITY_RANK.get(left.comment.severity) ?? 0)
-    );
-
-    const deduped = [];
-    const acceptedComments = [];
-    for (const item of toSend) {
-      if (overlapsComments(item.reviewComment, acceptedComments, incrementalOverlapThreshold)) {
-        continue;
+    let covered;
+    try {
+      const existing = await listExistingReviewComments(github, owner, repo, prNumber, log, inclusiveIoU);
+      if (inclusiveIoU) {
+        covered = await currentOcrComments(existing, github, appSlug);
+      } else {
+        const botLogin = await authenticatedLogin();
+        covered = existing.filter((c) => isBotComment(c, botLogin));
       }
-      acceptedComments.push(item.reviewComment);
-      deduped.push(item);
+    } catch (e) {
+      if (!inclusiveIoU) throw e;
+      const reason = "Inline publication withheld because OCR could not verify the complete review comment history.";
+      log(`[incremental] ${reason} ${e.message}`);
+      scopeNote += `\n\n${reason}`;
+      for (const { comment } of reviewComments) failedComments.push({ comment, error: reason });
+      toSend = [];
     }
-
-    toSend = deduped;
-    stats.skipped = reviewComments.length - toSend.length;
-    if (stats.skipped > 0) {
-      log(`[incremental] skipped ${stats.skipped} overlapping comment(s); ${toSend.length} to post.`);
+    if (covered) {
+      // Keep each accepted range separately so several adjacent comments cannot
+      // jointly suppress a finding. Stable sorting preserves report order on ties.
+      toSend = reviewComments.slice().sort((left, right) =>
+        (SEVERITY_RANK.get(right.comment.severity) ?? 0) - (SEVERITY_RANK.get(left.comment.severity) ?? 0)
+      ).filter(({ reviewComment }) => {
+        if (overlapsComments(reviewComment, covered, incrementalOverlapThreshold, inclusiveIoU)) return false;
+        covered.push(reviewComment);
+        return true;
+      });
+      stats.skipped = reviewComments.length - toSend.length;
+      if (stats.skipped > 0) {
+        log(`[incremental] skipped ${stats.skipped} overlapping comment(s); ${toSend.length} to post.`);
+      }
     }
   }
 
@@ -491,7 +525,7 @@ async function runPostReviewComments({
     "\n\n---\n\n" + formatCommentMarkdown(comment, reason));
   const warningSection = formatWarnings(warnings);
   const preHeader = wrapSummary(preReviewHeader(stats.total, commentsRouted, warnings, heading, scopeNote));
-  const prePages = summaryPages(preHeader, [...findingSections, warningSection], 0, heading ? RUN_TAG : null);
+  const prePages = summaryPages(preHeader, [...findingSections, warningSection], 0, summaryRunTag);
   const anchor = await ensureSummaryAnchor({
     github,
     owner,
@@ -499,6 +533,7 @@ async function runPostReviewComments({
     prNumber,
     sticky: stickySummary,
     tag: SUMMARY_TAG,
+    canPublish,
     appSlug,
     resolveSelfLogin: authenticatedLogin,
     body: appendReviewInfo(withNavigation(prePages[0], prePages.length > 1 ? PENDING_CONTINUATION : ""), details),
@@ -507,8 +542,7 @@ async function runPostReviewComments({
 
   // Submit inline comments (the to-send set) as one or more PR reviews.
   let successCount = 0;
-  let failedCount = 0;
-  const failedComments = [];
+  let failedCount = failedComments.length;
 
   // Sort before partitioning so identical reruns produce identical batches
   // (B2/AS4): a partial-success retry reproduces the same partition, which is
@@ -530,6 +564,7 @@ async function runPostReviewComments({
     const diffCache = {};
 
     for (const chunk of batches) {
+      if (!(await canPublish())) break;
       const r = await publishBatch({
         chunk,
         github,
@@ -541,6 +576,7 @@ async function runPostReviewComments({
         REVIEW_TAG,
         log,
         diffCache,
+        canPublish,
       });
       successCount += r.succeeded;
       failedCount += r.failed;
@@ -551,7 +587,7 @@ async function runPostReviewComments({
       if (r.succeeded > 0) batchCounters.succeeded++;
     }
   } else {
-    log("No inline comments to post after filtering (all overlapping or none had line info).");
+    log("No inline comments to post after filtering.");
   }
 
   stats.inline = successCount;
@@ -598,13 +634,14 @@ async function runPostReviewComments({
     prNumber,
     anchor,
     sticky: stickySummary,
+    canPublish,
     tag: SUMMARY_TAG,
     appSlug,
     resolveSelfLogin: authenticatedLogin,
     body: wrapSummary(summaryHeader),
     sections: [...findingSections, warningSection],
     suffix: appendCheckpoint("", result.manifest),
-    runTag: heading ? RUN_TAG : null,
+    runTag: summaryRunTag,
     details,
     preserveMarker,
     log,
@@ -622,7 +659,7 @@ async function runPostReviewComments({
   // rather than from `toSend`: a finding we chose not to repeat is still a
   // finding that is live.
   // Error exits publish the available findings but cannot establish that old threads are resolved.
-  if (reviewExitCode === 0 && resolveMode !== "off") {
+  if (!superseded && reviewExitCode === 0 && resolveMode !== "off") {
     const currentSpans = comments.map((c) => ({
       path: c.path,
       start_line: c.start_line,
@@ -686,6 +723,7 @@ async function publishBatch({
   REVIEW_TAG,
   log,
   diffCache,
+  canPublish,
 }) {
   let succeeded = 0;
   let failed = 0;
@@ -833,6 +871,7 @@ async function publishBatch({
       // lines that our classifier still considers valid.
       const filteredSomething = validItems.length < toRetry.length;
       if (validItems.length > 0 && filteredSomething) {
+        if (!(await canPublish())) return { succeeded, failed, failedComments, reconciled };
         log(`[422-fallback] Attempting secondary filtered batch createReview with ${validItems.length} valid comment(s)...`);
         try {
           const secondaryRes = await github.rest.pulls.createReview({
@@ -897,6 +936,7 @@ async function publishBatch({
     for (const { comment, reviewComment, id } of toRetry) {
       let posted = false;
       for (let attempt = 0; attempt <= MAX_RETRIES && !posted; attempt++) {
+        if (!(await canPublish())) return { succeeded, failed, failedComments, reconciled };
         try {
           const res = await github.rest.pulls.createReview({
             owner,
@@ -1127,7 +1167,7 @@ function setStatsOutputs(out, stats, batchCounters, batchSize) {
 
 async function writeSummaryComment({
   github, owner, repo, prNumber, body, sections = [], suffix = "", details = "", runTag, preserveMarker,
-  sticky, appSlug, resolveSelfLogin, log,
+  sticky, appSlug, resolveSelfLogin, log, canPublish = () => true,
 }, existing) {
   if (preserveMarker && existing?.body) {
     const content = body + sections.join("") + suffix;
@@ -1142,9 +1182,12 @@ async function writeSummaryComment({
     if (!existing) {
       existing = await ensureSummaryAnchor({
         github, owner, repo, prNumber, sticky, tag: `<!-- ocr-summary-run:${runTag} -->`, appSlug, resolveSelfLogin,
-        body: appendReviewInfo(withNavigation(primary, PENDING_CONTINUATION), details), log,
+        body: appendReviewInfo(withNavigation(primary, PENDING_CONTINUATION), details), log, canPublish,
       });
-      if (!existing) throw new Error("Cannot locate the primary review summary for its continuation");
+      if (!existing) {
+        if (!(await canPublish())) return null;
+        throw new Error("Cannot locate the primary review summary for its continuation");
+      }
     }
     const comments = await readAllPages("listIssueComments", (page, per_page) =>
       github.rest.issues.listComments({ owner, repo, issue_number: prNumber, page, per_page }), log);
@@ -1155,10 +1198,15 @@ async function writeSummaryComment({
     // A changed retry publishes only the new chain and leaves prior notes alone.
     for (const page of continued.reverse()) {
       const content = withNavigation(page, continuationLink(nextId));
-      nextId = posted.get(content) ?? (await create(content)).data.id;
+      nextId = posted.get(content);
+      if (nextId == null) {
+        if (!(await canPublish())) return null;
+        nextId = (await create(content)).data.id;
+      }
     }
   }
   const finalBody = appendReviewInfo(withNavigation(primary, continuationLink(nextId)) + suffix, details);
+  if (!(await canPublish())) return null;
   const { data } = existing
     ? await github.rest.issues.updateComment({ owner, repo, comment_id: existing.id, body: finalBody })
     : await create(finalBody);
@@ -1260,6 +1308,7 @@ async function ensureSummaryAnchor({
   tag,
   appSlug = "",
   resolveSelfLogin = null,
+  canPublish = () => true,
   log,
 }) {
   let existing = null;
@@ -1284,6 +1333,7 @@ async function ensureSummaryAnchor({
     // that must survive the rewrite (the checkpoint marker) without a re-read.
     return { id: existing.id, url: existing.html_url, body: existing.body || "" };
   }
+  if (!(await canPublish())) return null;
   const { data: created } = await github.rest.issues.createComment({
     owner,
     repo,
@@ -1322,7 +1372,7 @@ async function getAuthenticatedLogin(github, log) {
   }
 }
 
-async function listExistingReviewComments(github, owner, repo, prNumber, log) {
+async function listExistingReviewComments(github, owner, repo, prNumber, log, requireComplete = false) {
   const all = [];
   let page = 1;
   // Cap pagination so a pathological PR cannot stall the job; 10 pages = 1000.
@@ -1343,19 +1393,45 @@ async function listExistingReviewComments(github, owner, repo, prNumber, log) {
         per_page: 100,
         page,
       });
-      const items = res.data || [];
+      if (!Array.isArray(res.data)) throw new Error("Expected a page of review comments");
+      const items = res.data;
       all.push(...items);
-      if (items.length < 100) break;
+      const links = res.headers?.link;
+      const hasNext = requireComplete && links ? links.includes('rel="next"') : items.length === 100;
+      if (!hasNext) break;
       page++;
     }
   } catch (e) {
+    if (requireComplete) throw e;
     log(`[incremental] listing review comments failed (${e.message}); degrading to no history.`);
     return [];
   }
   if (page > MAX_PAGES) {
+    if (requireComplete) throw new Error(`Review comment history reached the ${MAX_PAGES}-page limit`);
     log(`[incremental] listing review comments reached max page limit (${MAX_PAGES}); results may be incomplete.`);
   }
   return all;
+}
+
+async function currentOcrComments(comments, github, appSlug) {
+  // GitHub maps line/start_line onto the current diff. original_* still point
+  // at the old commit after a thread loses its anchor.
+  const anchored = comments.filter(comment =>
+    comment.side === "RIGHT" && (!comment.start_side || comment.start_side === "RIGHT") &&
+    Number.isInteger(comment.line) && comment.line > 0 &&
+    comment.subject_type !== "file" && !comment.in_reply_to_id &&
+    OCR_INLINE_PREFIX_RE.test(comment.body || "")
+  );
+  if (!anchored.length) return [];
+  if (appSlug) {
+    const login = `${appSlug.toLowerCase()}[bot]`;
+    return anchored.filter(comment => comment.user?.login?.toLowerCase() === login);
+  }
+  // A custom token can post as a user or an App. Its GraphQL viewer ID is the
+  // same identity that REST exposes as user.node_id on a review comment.
+  const { viewer } = await github.graphql("{ viewer { id } }");
+  if (!viewer?.id) throw new Error("Could not identify the OCR comment publisher");
+  return anchored.filter(comment => comment.user?.node_id === viewer.id);
 }
 
 function isBotComment(comment, botLogin) {
@@ -1366,16 +1442,8 @@ function isBotComment(comment, botLogin) {
   return /github-actions\[bot\]$/i.test(login) || (botLogin != null && login === botLogin);
 }
 
-// Incremental overlap test. The current comment is considered a duplicate of
-// an existing bot comment (and thus skipped) when they target the same path
-// and RIGHT side AND one of these holds:
-//   1. both are single-line comments on the same line;
-//   2. both are multi-line comments whose line-range IoU (intersection over
-//      union) exceeds `threshold`.
-// A single-line comment is NEVER considered the same as a multi-line one, so
-// revisiting a line with a finer-grained single-line note is not suppressed by
-// a prior multi-line block (and vice versa).
-function overlapsComments(reviewComment, comments, threshold = DEFAULT_OVERLAP_THRESHOLD) {
+// Both historical and same-run matches use a single comment on the same file.
+function overlapsComments(reviewComment, comments, threshold = DEFAULT_OVERLAP_THRESHOLD, inclusiveIoU = false) {
   const t = resolveThreshold(threshold);
   const path = reviewComment.path;
   const cur = lineSpan(reviewComment);
@@ -1385,7 +1453,7 @@ function overlapsComments(reviewComment, comments, threshold = DEFAULT_OVERLAP_T
     if (comment.side && comment.side !== "RIGHT") continue;
     const other = lineSpan(comment);
     if (!other) continue;
-    if (sameCommentSpan(cur, other, t)) return true;
+    if (sameCommentSpan(cur, other, t, inclusiveIoU)) return true;
   }
   return false;
 }
@@ -1421,17 +1489,16 @@ function lineSpan(c) {
   return { start: single, end: single, multiline: false };
 }
 
-// Same-comment predicate implementing the incremental rules. The IoU
-// comparison is strict (>), so a span that exactly meets the threshold is NOT
-// treated as a duplicate.
-function sameCommentSpan(cur, other, threshold) {
-  if (cur.multiline !== other.multiline) return false;
-  if (!cur.multiline) return cur.start === other.start;
+function sameCommentSpan(cur, other, threshold, inclusiveIoU = false) {
+  if (!inclusiveIoU) {
+    if (cur.multiline !== other.multiline) return false;
+    if (!cur.multiline) return cur.start === other.start;
+  }
   const overlap = Math.min(cur.end, other.end) - Math.max(cur.start, other.start) + 1;
   if (overlap <= 0) return false;
   const union = cur.end - cur.start + 1 + (other.end - other.start + 1) - overlap;
   if (union <= 0) return false;
-  return overlap / union > threshold;
+  return inclusiveIoU ? overlap / union >= threshold : overlap / union > threshold;
 }
 
 function num(v) {
@@ -1440,11 +1507,7 @@ function num(v) {
   return Number.isFinite(n) && n >= 1 ? n : null;
 }
 
-// The one description of OCR's inline-comment marker. Two call sites depend on
-// it — the retry idempotency check (getPostedCommentIds) and the resolve
-// ownership check (threadIsOurs) — and a drift between them would be silent in
-// both directions, so they are built from this single source. Anchored to the
-// HTML comment wrapper so user content or a quoted suggestion cannot forge it.
+// Shared by retry reconciliation, thread resolution, and incremental posting.
 const OCR_COMMENT_ID_SOURCE = String.raw`<!--\s*(ocr-\d+-\d+-[a-f0-9]+)\s*-->`;
 
 // Shared, non-global instance for the presence check. No /g means no lastIndex,
@@ -1452,6 +1515,8 @@ const OCR_COMMENT_ID_SOURCE = String.raw`<!--\s*(ocr-\d+-\d+-[a-f0-9]+)\s*-->`;
 // getPostedCommentIds builds its own /g copy instead, for exactly the reason
 // this one can be shared.
 const OCR_COMMENT_ID_RE = new RegExp(OCR_COMMENT_ID_SOURCE);
+// formatComment puts the marker first. A quote later in the body is not an OCR finding.
+const OCR_INLINE_PREFIX_RE = new RegExp("^" + OCR_COMMENT_ID_SOURCE);
 
 // ---- Outdated thread resolution (#567) ----
 //

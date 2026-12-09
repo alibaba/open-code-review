@@ -169,6 +169,7 @@ function makeGithub(opts = {}) {
   let resolveMutations = 0;
   async function graphql(query, vars) {
     graphqlCalls.push({ query, vars });
+    if (query.includes("viewer { id }")) return { viewer: { id: opts.viewerId } };
     if (/resolveReviewThread/.test(query)) {
       const idx = resolveMutations++;
       if (typeof opts.resolveErrorSpec === "function") {
@@ -228,6 +229,7 @@ function makeGithub(opts = {}) {
       pulls: {
         get: async (params) => {
           getPullCalls.push(params);
+          if (opts.getHeadSha) return { data: { head: { sha: opts.getHeadSha(ops) } } };
           return { data: { head: { sha: opts.headSha || DEFAULT_HEAD_SHA } } };
         },
         createReview: async (params) => {
@@ -379,7 +381,8 @@ function makeGithub(opts = {}) {
             }
             return { data: [...byId.values()] };
           }
-          return { data: opts.history || [] };
+          const start = (params.page - 1) * params.per_page;
+          return { data: (opts.history || []).slice(start, start + params.per_page) };
         },
       },
       issues: {
@@ -1140,6 +1143,128 @@ async function testIncrementalOverlapThresholdPropagated() {
   assert.strictEqual(github.createReviewCalls.length, 0, "no review posted (0.5 > 0.4 now overlaps)");
   assert.strictEqual(outputs.comments_skipped, "1");
   assert.strictEqual(outputs.comments_inline, "0");
+}
+
+const inclusivePosting = {
+  incremental: true, incrementalOverlapMode: "inclusive_iou", incrementalOverlapThreshold: 0.5,
+  appSlug: "github-actions",
+};
+
+async function testInclusiveIoUUsesIndividualCurrentOcrComments() {
+  const author = { login: "github-actions[bot]", type: "Bot" };
+  const old = { path: "a.go", start_line: 10, line: 12, side: "RIGHT", user: author, body: OURS };
+  const cases = [
+    ["half overlap", [old], 11, 13, true],
+    ["identical", [old], 10, 12, true],
+    ["one line out of five", [old], 12, 14, false],
+    ["single vs two lines", [{ ...old, line: 11 }], 10, 10, true],
+    ["two lines vs single", [{ ...old, start_line: null, line: 10 }], 10, 11, true],
+    ["other file", [{ ...old, path: "b.go" }], 10, 12, false],
+    ["separate comments", [10, 11, 12].map(line => ({ ...old, start_line: null, line })), 10, 12, false],
+    ["human", [{ ...old, user: { login: "contributor", type: "User" } }], 10, 12, false],
+    ["other bot", [{ ...old, user: { login: "other-github-actions[bot]", type: "Bot" } }], 10, 12, false],
+    ["same bot, other workflow", [{ ...old, body: "Lint diagnostic" }], 10, 12, false],
+    ["quoted marker", [{ ...old, body: "Earlier review:\n" + OURS }], 10, 12, false],
+    ["summary", [{ ...old, body: SUMMARY_MARKER }], 10, 12, false],
+    ["left side", [{ ...old, side: "LEFT" }], 10, 12, false],
+    ["range starts on left", [{ ...old, start_side: "LEFT" }], 10, 12, false],
+    ["outdated", [{ ...old, line: null, original_line: 12, original_start_line: 10 }], 10, 10, false],
+    ["remapped", [{ ...old, original_line: 30, original_start_line: 28 }], 28, 30, false],
+    ["page two", [...Array(100).fill({ ...old, body: "lint" }), old], 10, 12, true],
+  ];
+  for (const [label, history, start_line, end_line, covered] of cases) {
+    const result = { comments: [{ path: old.path, content: label, start_line, end_line }] };
+    const { github, outputs } = await run({ result, githubOpts: { history }, opts: inclusivePosting });
+    assert.strictEqual(github.createReviewCalls.length, covered ? 0 : 1, label);
+    assert.strictEqual(outputs.comments_skipped, covered ? "1" : "0", label);
+    assert.match(lastSummaryBody(github), new RegExp(DEFAULT_HEAD_SHA), label);
+  }
+
+  const result = { comments: [
+    { path: old.path, start_line: 10, end_line: 10, severity: "low", content: "minor" },
+    { path: old.path, start_line: 10, end_line: 11, severity: "high", content: "urgent" },
+  ] };
+  const { github } = await run({ result, opts: inclusivePosting });
+  assert.strictEqual(github.createReviewCalls[0].comments.length, 1);
+  assert.match(github.createReviewCalls[0].comments[0].body, /urgent/);
+
+  // A custom token identifies its own comments through its authenticated viewer.
+  const history = [{ ...old, user: { node_id: "our-app", login: "ocr-ci[bot]" } }];
+  for (const [viewerId, expected] of [["our-app", 0], ["another-app", 1]]) {
+    const custom = await run({ result: { comments: [result.comments[1]] },
+      githubOpts: { history, viewerId }, opts: { ...inclusivePosting, appSlug: "" } });
+    assert.strictEqual(custom.github.createReviewCalls.length, expected, viewerId);
+  }
+}
+
+async function testIncompleteInlineHistoryIsReported() {
+  const result = { comments: makeComments(2) };
+  for (const githubOpts of [{ listReviewCommentsThrow: true }, { history: Array(1001).fill({}) }]) {
+    const { github, outputs } = await run({ result, githubOpts, opts: inclusivePosting });
+    assert.strictEqual(github.createReviewCalls.length, 0);
+    assert.strictEqual(outputs.comments_skipped, "0", "unknown coverage is not overlap");
+    assert.strictEqual(outputs.comments_failed, "2");
+    assert.match(lastSummaryBody(github), /withheld.*complete review comment history/);
+    for (const c of result.comments) assert.ok(lastSummaryBody(github).includes(c.content));
+    assert.ok(lastSummaryBody(github).includes(DEFAULT_HEAD_SHA));
+  }
+}
+
+async function testSupersededRunsStopPublishing() {
+  const nextHead = "2".repeat(40);
+  const result = { comments: makeComments(2) };
+  const existingSummary = [{ id: 42, body: SUMMARY_MARKER, user: { login: "github-actions[bot]" } }];
+  // One batch lands for A before B arrives. Its accepted comment stays on
+  // GitHub even though A never finalizes its summary or publishes batch two.
+  const first = await run({
+    result, opts: { ...inclusivePosting, reviewCommentBatchSize: 1 },
+    githubOpts: { existingSummary, getHeadSha: ops => ops.length ? nextHead : DEFAULT_HEAD_SHA },
+  });
+  assert.deepStrictEqual(first.github.ops.map(op => op.type), ["createReview"]);
+  assert.strictEqual(first.outputs.comments_inline, "1");
+  const [accepted] = first.github.createReviewCalls[0].comments;
+  const nextContext = { ...context, payload: { pull_request: { head: { sha: nextHead } } } };
+  const history = [{ ...accepted, user: existingSummary[0].user, original_commit_id: DEFAULT_HEAD_SHA }];
+  const next = await run({ result, opts: { ...inclusivePosting, context: nextContext },
+    githubOpts: { existingSummary, headSha: nextHead, history } });
+  assert.strictEqual(next.github.createReviewCalls[0].commit_id, nextHead);
+  assert.deepStrictEqual(next.github.createReviewCalls[0].comments.map(c => c.path), [result.comments[1].path]);
+  assert.strictEqual(next.outputs.comments_skipped, "1");
+  assert.strictEqual(next.github.updatedComments[0].comment_id, 42);
+  assert.ok(lastSummaryBody(next.github).includes(nextHead));
+
+  const finalHead = "3".repeat(40);
+  const [second] = next.github.createReviewCalls[0].comments;
+  const final = await run({
+    result: { comments: result.comments.map(c => ({ ...c, content: "Different finding on the same lines" })) },
+    opts: { ...inclusivePosting, headSha: finalHead },
+    githubOpts: { existingSummary, headSha: finalHead, history: [...history, { ...second, user: existingSummary[0].user }] },
+  });
+  assert.deepStrictEqual(final.github.ops.map(op => op.type), ["updateComment"]);
+  assert.strictEqual(final.github.updatedComments[0].comment_id, 42);
+  assert.strictEqual(final.outputs.comments_total, "2");
+  assert.strictEqual(final.outputs.comments_skipped, "2");
+  assert.ok(lastSummaryBody(final.github).includes(finalHead));
+
+  // The last batch, too, can be superseded before the sticky summary write.
+  const late = await run({ result, opts: inclusivePosting,
+    githubOpts: { existingSummary, getHeadSha: ops => ops.length ? nextHead : DEFAULT_HEAD_SHA } });
+  assert.deepStrictEqual(late.github.ops.map(op => op.type), ["createReview"]);
+  const retry = await run({ result, opts: inclusivePosting, githubOpts: { existingSummary,
+    bulkErrorSpec: { message: "Validation failed", status: 422 },
+    getHeadSha: ops => ops.length ? nextHead : DEFAULT_HEAD_SHA } });
+  assert.deepStrictEqual(retry.github.ops.map(op => op.type), ["createReview"], "no stale per-comment fallback");
+
+  const paged = await run({ result: { comments: [{ path: "a", content: "x".repeat(70000) }] },
+    opts: inclusivePosting, githubOpts: { existingSummary, getHeadSha: ops => ops.length ? nextHead : DEFAULT_HEAD_SHA } });
+  assert.deepStrictEqual(paged.github.ops.map(op => op.type), ["createComment"], "a push after a continuation protects the primary summary");
+
+  const overridden = await run({ result, opts: { ...inclusivePosting, headSha: nextHead }, githubOpts: { headSha: nextHead } });
+  assert.strictEqual(overridden.github.createReviewCalls[0].commit_id, nextHead, "verify and post to the same requested SHA");
+  for (const report of [result, { comments: [] }, "malformed"]) {
+    const stale = await run({ result: report, stderr: "review error", opts: inclusivePosting, githubOpts: { headSha: nextHead } });
+    assert.deepStrictEqual(stale.github.ops, [], "a superseded run cannot create the first summary either");
+  }
 }
 
 // ---- Idempotency tests (prevent duplicate review posts on retry) ----
@@ -2964,6 +3089,9 @@ async function main() {
   await testIncrementalAllOverlapPostsNoReview();
   await testIncrementalMultiLineIoUDefaultThreshold();
   await testIncrementalOverlapThresholdPropagated();
+  await testInclusiveIoUUsesIndividualCurrentOcrComments();
+  await testIncompleteInlineHistoryIsReported();
+  await testSupersededRunsStopPublishing();
   // Idempotency
   await testBatchLandedRetriesOnlyMissingComments();
   await testPerComment5xxAlreadyPostedTreatedAsSuccess();
