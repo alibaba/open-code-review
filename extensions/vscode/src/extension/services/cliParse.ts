@@ -83,6 +83,41 @@ function hasOwn(obj: Record<string, unknown>, key: string): boolean {
   return Object.prototype.hasOwnProperty.call(obj, key);
 }
 
+function ansiEscapeEnd(stdout: string, index: number): number {
+  if (stdout.charCodeAt(index) !== 0x1b || index + 1 >= stdout.length) return -1;
+  const next = stdout[index + 1];
+  // CSI: ESC [ <parameter bytes 0x30-0x3f>* <intermediate bytes 0x20-0x2f>* <final byte 0x40-0x7e>
+  if (next === '[') {
+    let i = index + 2;
+    while (i < stdout.length) {
+      const code = stdout.charCodeAt(i);
+      if (code < 0x30 || code > 0x3f) break;
+      i++;
+    }
+    while (i < stdout.length) {
+      const code = stdout.charCodeAt(i);
+      if (code < 0x20 || code > 0x2f) break;
+      i++;
+    }
+    if (i < stdout.length) {
+      const code = stdout.charCodeAt(i);
+      if (code >= 0x40 && code <= 0x7e) return i;
+    }
+    return i - 1;
+  }
+  // OSC: ESC ] ... (BEL | ESC \)
+  if (next === ']') {
+    for (let i = index + 2; i < stdout.length; i++) {
+      const code = stdout.charCodeAt(i);
+      if (code === 0x07) return i;
+      if (code === 0x1b && stdout[i + 1] === '\\') return i + 1;
+      if (code === 0x0a || code === 0x0d) break;
+    }
+    return index + 1;
+  }
+  return -1;
+}
+
 function* jsonCandidates(stdout: string): Generator<string> {
   let start = -1;
   let depth = 0;
@@ -90,12 +125,6 @@ function* jsonCandidates(stdout: string): Generator<string> {
   let escaped = false;
   for (let i = 0; i < stdout.length; i++) {
     const ch = stdout[i];
-    if (start < 0) {
-      if (ch !== '{' && ch !== '[') continue;
-      start = i;
-      depth = 1;
-      continue;
-    }
     if (quoted) {
       if (escaped) {
         escaped = false;
@@ -104,18 +133,30 @@ function* jsonCandidates(stdout: string): Generator<string> {
       } else if (ch === '"') {
         quoted = false;
       }
-    } else {
-      if (ch === '"') {
-        quoted = true;
-      } else if (ch === '{' || ch === '[') {
-        depth++;
-      } else if (ch === '}' || ch === ']') {
-        depth--;
-      }
-      if (depth === 0) {
-        yield stdout.slice(start, i + 1);
-        start = -1;
-      }
+      continue;
+    }
+    // Skip ANSI escape sequences outside JSON strings so their '[' / ']' cannot skew candidate scanning.
+    const escapeEnd = ansiEscapeEnd(stdout, i);
+    if (escapeEnd >= 0) {
+      i = escapeEnd;
+      continue;
+    }
+    if (start < 0) {
+      if (ch !== '{' && ch !== '[') continue;
+      start = i;
+      depth = 1;
+      continue;
+    }
+    if (ch === '"') {
+      quoted = true;
+    } else if (ch === '{' || ch === '[') {
+      depth++;
+    } else if (ch === '}' || ch === ']') {
+      depth--;
+    }
+    if (depth === 0) {
+      yield stdout.slice(start, i + 1);
+      start = -1;
     }
   }
   // An incomplete result must not be hidden by an earlier successful-looking value.

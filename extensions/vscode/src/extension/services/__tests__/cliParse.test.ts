@@ -80,6 +80,39 @@ describe('parseCliResult', () => {
     expect(r.status).toBe('success');
   });
 
+  it('preserves review results that follow ANSI-colored stdout logs', () => {
+    const stdout = '\x1b[32mreviewing\x1b[0m\n' + JSON.stringify({
+      status: 'success', comments: [{ path: 'a.ts', content: 'A finding' }],
+    }, null, 2);
+    expect(parseCliResult(stdout).comments[0].content).toBe('A finding');
+  });
+
+  it('ignores multiple ANSI CSI and OSC sequences around the JSON result', () => {
+    const stdout = [
+      '\x1b[33m[ocr] A new version (v1.0.0) is available.\x1b[0m',
+      'config: {\x1b[32mlegacy\x1b[0m: true}',
+      '\x1b[?25l\x1b[1;36m\x1b]8;;https://example.com/a[1]{2}\x07docs\x1b]8;;\x07\x1b[0m\x1b[?25h',
+      JSON.stringify({
+        status: 'complete',
+        comments: [{ path: 'a.ts', content: 'Keep \\x1b[32m literal and \x1b[32m escaped' }],
+      }),
+      '\x1b[32mdone\x1b[0m',
+    ].join('\n');
+    const result = parseCliResult(stdout);
+    expect(result.status).toBe('complete');
+    expect(result.comments[0].content).toBe('Keep \\x1b[32m literal and \x1b[32m escaped');
+  });
+
+  it('still rejects multiple or damaged review results when ANSI logs are present', () => {
+    const valid = '{"status":"success","comments":[]}';
+    expect(() => parseCliResult(`\x1b[32mstart\x1b[0m\n${valid}\n\x1b[33mnext\x1b[0m\n${valid}`))
+      .toThrow('Multiple review results');
+    expect(() => parseCliResult(`\x1b[32mstart\x1b[0m\n${valid}\n\x1b[31merr\x1b[0m\n{"status":"partial","summary":{"files_reviewed":1}`))
+      .toThrow('Invalid review JSON');
+    expect(() => parseCliResult('\x1b[32m{"status":"success","comments":"broken"}\x1b[0m'))
+      .toThrow('Missing or invalid review comments');
+  });
+
   it('finds the real JSON when preceding logs contain braces', () => {
     const raw = 'config: {legacy: true}\n{"status":"success","comments":[]}\n';
     expect(parseCliResult(raw).status).toBe('success');
