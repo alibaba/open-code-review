@@ -58,7 +58,7 @@ func TestRun_PromptOverflowRecordsFailure(t *testing.T) {
 				fingerprint := scanItemFingerprint(item)
 				var comments []model.LlmComment
 				if tc.withFinding {
-					comments = []model.LlmComment{{Path: item.Path, Content: "saved finding", StartLine: 1, EndLine: 1}}
+					comments = []model.LlmComment{{Path: item.Path, Content: "saved finding", ExistingCode: "package main"}}
 				}
 				resume = &session.ResumeState{
 					SessionID: "previous-scan",
@@ -97,8 +97,8 @@ func TestRun_PromptOverflowRecordsFailure(t *testing.T) {
 			if calls := atomic.LoadInt64(&client.calls); calls != wantCalls {
 				t.Fatalf("MAIN_TASK calls = %d, want %d", calls, wantCalls)
 			}
-			if tc.withFinding && (len(comments) != 1 || comments[0].Content != "saved finding" || comments[0].Path != "small.go") {
-				t.Fatalf("reused finding lost: %+v", comments)
+			if tc.withFinding && (len(comments) != 1 || comments[0].Content != "saved finding" || comments[0].Path != "small.go" || comments[0].StartLine != 1 || comments[0].EndLine != 1) {
+				t.Fatalf("reused finding missing or unresolved: %+v", comments)
 			}
 			if !tc.withFinding && len(comments) != 0 {
 				t.Fatalf("unexpected findings: %+v", comments)

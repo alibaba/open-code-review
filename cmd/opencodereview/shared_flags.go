@@ -224,7 +224,7 @@ func registerReviewFlags(cmd *cobra.Command, opts *reviewOptions) {
 	addModelFlag(cmd, &opts.model)
 	cmd.Flags().StringVar(&opts.effort, "effort", "", "review effort preset: low | medium | high (\"\" = configured or default medium)")
 	cmd.RegisterFlagCompletionFunc("effort", completeEnum(template.EffortNames()...))
-	cmd.Flags().BoolVar(&opts.noFilter, "no-filter", false, "keep all review comments without LLM post-filtering")
+	cmd.Flags().BoolVar(&opts.noFilter, "no-filter", false, "keep all review comments without global verification or deduplication")
 	cmd.Flags().IntVar(&opts.analysisMaxTokensBudget, "analysis-max-tokens-budget", 0, "cap total input and output tokens for Analysis only (0 = unlimited)")
 	cmd.Flags().BoolVar(&opts.analysis, "analysis", false, "include Behavior, Impact, and maintainer decisions (commit or range only; text/json); incomplete Analysis warns without changing the Review exit status")
 	addPreviewFlag(cmd, &opts.preview)

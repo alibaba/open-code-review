@@ -21,7 +21,6 @@ import (
 	"github.com/alibaba/open-code-review/internal/config/rules"
 	"github.com/alibaba/open-code-review/internal/config/template"
 	"github.com/alibaba/open-code-review/internal/config/toolsconfig"
-	"github.com/alibaba/open-code-review/internal/diff"
 	"github.com/alibaba/open-code-review/internal/gitcmd"
 	"github.com/alibaba/open-code-review/internal/llm"
 	"github.com/alibaba/open-code-review/internal/llmloop"
@@ -841,7 +840,6 @@ func resolveOutputWriter(path, format string) (io.Writer, func() error, error) {
 // internal/scan.Agent expose post-run, so emitRunResult can finalize
 // either without knowing which kind it has.
 type ResultProvider interface {
-	Diffs() []model.Diff
 	FilesReviewed() int64
 	TotalInputTokens() int64
 	TotalOutputTokens() int64
@@ -876,8 +874,13 @@ type resumeInfoProvider interface {
 	ResumeInfo() *agent.ResumeInfo
 }
 
+type reviewDetailsProvider interface {
+	FileGroups() []agent.FileGroupInfo
+	Verification() *session.VerificationReport
+}
+
 // emitRunResult is the post-LLM-run finalization shared by `ocr review` and
-// `ocr scan`: resolves comment line numbers, records telemetry, restores
+// `ocr scan`: records telemetry, restores
 // stdout early for agent-text audiences so the summary is visible, prints
 // the trace summary, and writes the result in the requested format.
 //
@@ -902,7 +905,6 @@ func emitRunResult(
 	retryReport *llm.RetryReport,
 ) error {
 	outputFormat = strings.ToLower(strings.TrimSpace(outputFormat))
-	comments = diff.ResolveLineNumbers(comments, ag.Diffs())
 
 	duration := reviewDuration(ag, startTime)
 	telemetry.RecordReviewDuration(ctx, duration)
@@ -954,14 +956,11 @@ func emitRunResult(
 		if p, ok := ag.(resumeInfoProvider); ok {
 			resumeInfo = p.ResumeInfo()
 		}
-		var groups []agent.FileGroupInfo
-		if p, ok := ag.(interface{ FileGroups() []agent.FileGroupInfo }); ok {
-			groups = p.FileGroups()
-		}
+		review, _ := ag.(reviewDetailsProvider)
 		return outputJSONWithWarnings(comments, ag.Warnings(), ag.FilesReviewed(),
 			ag.TotalInputTokens(), ag.TotalOutputTokens(), ag.TotalTokensUsed(),
 			ag.TotalCacheReadTokens(), ag.TotalCacheWriteTokens(), duration,
-			ag.ProjectSummary(), ag.ToolCalls(), ag.ToolFailures(), traceID, resumeInfo, ag.SessionID(), manifest, ag.BudgetExceeded(), llmIdentity, out, retryReport, groups, analysis)
+			ag.ProjectSummary(), ag.ToolCalls(), ag.ToolFailures(), traceID, resumeInfo, ag.SessionID(), manifest, ag.BudgetExceeded(), llmIdentity, out, retryReport, review, analysis)
 	}
 	outputTextWithWarnings(comments, ag.Warnings(), manifest, out)
 	// Between the comments/warnings block and the project summary: the report is

@@ -18,8 +18,8 @@ flowchart TD
     C["<b>diff provider</b><br/><span style='font-size:0.85em'>git diff / ls-files / show — produce []model.Diff<br/>Modes: Workspace · Commit · Range</span>"]
     D["<b>filter & rules</b><br/><span style='font-size:0.85em'>6-gate filter (selection.go) — drop binaries, secret paths,<br/>excluded paths, unsupported extensions. Pick rule per file.</span>"]
     D2["<b>semantic grouping</b><br/><span style='font-size:0.85em'>One LLM call over file metadata — bundle related<br/>files into groups (max 10 files each)</span>"]
-    E["<b>subtask dispatch</b><br/><span style='font-size:0.85em'>For every group in parallel (concurrency=N):<br/>Plan phase (optional) → Main loop × rounds → Comments</span>"]
-    F["<b>output writer</b><br/><span style='font-size:0.85em'>Synchronous line-resolution & review-filter; renders text<br/>or JSON depending on --format / --audience.</span>"]
+    E["<b>subtask dispatch</b><br/><span style='font-size:0.85em'>For every group in parallel (concurrency=N):<br/>Plan phase (optional) → Main loop × rounds → Candidates</span>"]
+    F["<b>global verification and output</b><br/><span style='font-size:0.85em'>Resolve locations, verify the combined candidates,<br/>then render the selected output format.</span>"]
 
     A --> B --> C --> D --> D2 --> E --> F
 ```
@@ -192,7 +192,7 @@ O loop tem cinco condições de saída:
 5. `addNextMessage` retornou false: a compressão não conseguiu trazer o
    buffer de mensagens de volta para baixo do limite de aviso.
 
-Em todos os casos, as chamadas `code_comment` coletadas viram comentários da revisão.
+Em todos os casos, as chamadas `code_comment` coletadas produzem comentários candidatos.
 
 ### Rodadas de revisão {#review-rounds}
 
@@ -207,10 +207,10 @@ preset de `--effort`:
 | `high` | 3 |
 
 Cada rodada após a primeira roda de novo o `MAIN_TASK` com os apontamentos já
-confirmados pelas rodadas anteriores injetados como `{{confirmed_comments}}`, e
+relatados nas rodadas anteriores em `{{reported_comments}}`, e
 **sem** o planejamento: um plano tende a funcionar como teto de cobertura depois que os
 problemas óbvios são encontrados. As rodadas param antes quando uma rodada não traz apontamentos
-novos, quando o limite de comentários confirmados é atingido ou quando o
+novos, quando o limite de comentários candidatos é atingido ou quando o
 orçamento agregado de tokens (`--max-tokens-budget`) se esgota.
 
 ## Compressão de memória {#memory-compression}
@@ -310,16 +310,9 @@ loop principal de uso de ferramentas nunca fique bloqueado pelo pós-processamen
    falha em um diff não trivial, o OCR roda o prompt `RE_LOCATION_TASK`
    pedindo ao modelo que ancore o trecho de novo. Útil para strings
    `existing_code` parafraseadas.
-3. **Filtro da revisão**: depois que o loop principal termina (e o pool de workers
-   esvazia), a chamada `REVIEW_FILTER_TASK` ao LLM examina os comentários
-   coletados contra o diff e remove os que estão comprovadamente
-   incorretos. Erros aqui são registrados e ignorados.
-4. **Segunda passagem de resolução de linhas**: quando `Agent.Run` retorna, o
-   comando de nível superior roda de novo `diff.ResolveLineNumbers` sobre o conjunto
-   completo de comentários (veja `cmd/opencodereview/review_cmd.go`) para pegar
-   comentários cujo `existing_code` abrange vários arquivos ou foi atualizado pela
-   etapa de relocalização.
-5. **Renderização**: em texto ou JSON, conforme o `--format`.
+3. **Resolução final de linhas**: depois que todos os grupos e workers terminam, o OCR resolve as linhas do conjunto de candidatos. Os checkpoints por arquivo guardam os candidatos sem filtragem para a retomada da revisão.
+4. **Verificação global**: uma única tarefa da sessão (`verify_task`) examina os candidatos de todos os grupos. O modelo confronta cada apontamento com o código ou o diff e retorna o veredito e, em caso de duplicata, o ID do candidato mantido. O OCR valida os IDs dos candidatos e as referências entre duplicatas. Mesmo se a verificação terminar antes do previsto, aplica as decisões válidas: remove apontamentos refutados e duplicatas de um comentário confirmado e mantido. Candidatos incertos ou sem decisão permanecem. Se a árvore de trabalho não corresponder mais ao diff revisado, nenhuma decisão é aplicada. `--no-filter` pula essa etapa.
+5. **Renderização**: os mesmos comentários publicados aparecem em texto, JSON ou SARIF, conforme o `--format`.
 
 ## Salvaguardas do orçamento de tokens {#token-budget-guards}
 
@@ -345,7 +338,7 @@ agrupamento; veja `enforceGroupTokenBudget` acima.
 
 ## O template e os marcadores {#the-template-placeholders}
 
-`internal/config/template/task_template.json` contém **seis prompts**:
+A verificação global usa `internal/config/template/verify_template.json`. As tarefas de revisão abaixo usam `internal/config/template/task_template.json`:
 
 | Chave | Finalidade |
 |---|---|
@@ -353,7 +346,6 @@ agrupamento; veja `enforceGroupTokenBudget` acima.
 | `PLAN_TASK` | Fase de planejamento: produz um checklist. |
 | `MAIN_TASK` | Loop principal da revisão: emite chamadas `code_comment`. |
 | `MEMORY_COMPRESSION_TASK` | Resume a zona comprimida. |
-| `REVIEW_FILTER_TASK` | Etapa após o loop que remove comentários comprovadamente incorretos. |
 | `RE_LOCATION_TASK` | Ancora de novo um comentário cujo `existing_code` não pôde ser encontrado. |
 
 Cada prompt é uma lista de referências `{role, prompt_file}` que apontam para
@@ -369,14 +361,12 @@ por grupo:
 | `{{change_files}}` | Status + caminho de cada arquivo alterado no PR *fora* deste grupo. |
 | `{{diffs}}` | Os diffs do grupo, um elemento XML por arquivo. |
 | `{{plan_guidance}}` | A saída da fase de planejamento, ou removido quando o planejamento é pulado ou nas rodadas 2+. |
-| `{{confirmed_comments}}` | Apontamentos confirmados pelas rodadas de revisão anteriores (vazio na rodada 1). |
+| `{{reported_comments}}` | Apontamentos relatados nas rodadas de revisão anteriores (vazio na rodada 1). |
 | `{{plan_tools}}` | Definições das ferramentas da fase de planejamento como texto simples (renderizadas por `formatToolDefs`), usadas no prompt de sistema do `PLAN_TASK`. |
 | `{{requirement_background}}` | O contexto efetivo vindo de `--background` ou `--background-file` (o arquivo tem prioridade). |
 | `{{current_system_date_time}}` | Horário local da execução, no formato `YYYY-MM-DD HH:MM` (sem segundos nem fuso horário). |
 | `{{file_list}}` | (só no agrupamento) metadados dos arquivos: caminho, status, contagens `+/-`. |
 | `{{context}}` | (só na compressão) as mensagens renderizadas em XML a serem resumidas. |
-| `{{path}}` | Chave do grupo (caminhos ordenados e unidos por vírgula), usada no `REVIEW_FILTER_TASK`. |
-| `{{comments}}` | Comentários acumulados (JSON), usados no `REVIEW_FILTER_TASK`. |
 
 A substituição dos marcadores fica em
 [`agent.go`](https://github.com/alibaba/open-code-review/blob/main/internal/agent/agent.go).

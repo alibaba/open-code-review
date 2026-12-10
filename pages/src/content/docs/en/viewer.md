@@ -107,14 +107,13 @@ The detail page is the interesting one. It shows:
    shared header.
 2. **File group** — one block per reviewed group. Files are grouped
    semantically before review, so a block may cover several related
-   files; its title is the group's file paths. Inside each group, five
-   "task type" lanes:
+   files; its title is the group's file paths. Group tasks appear under **Conversations**; global verification appears under **Session Tasks**.
 
 | Task type | When it appears |
 |---|---|
 | `plan_task` | The plan phase ran (largest file ≥ `PLAN_MODE_LINE_THRESHOLD`, or 2+ files totalling ≥ `PLAN_MODE_GROUP_LINE_THRESHOLD`). |
 | `main_task` | Every group. The main review loop — one pass per review round. |
-| `review_filter_task` | The post-review comment-filtering pass ran for this group. |
+| `verify_task` | After all review groups finish, Verify checks their candidate comments together. |
 | `memory_compression_task` | The active+compress zone exceeded 60 % / 80 % budget. |
 | `re_location_task` | A `code_comment` couldn't be anchored, fallback re-location ran. |
 

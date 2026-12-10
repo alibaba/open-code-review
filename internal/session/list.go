@@ -286,6 +286,8 @@ func applyRecordToSummary(s *Summary, rec summaryRecord) {
 	case "review_item_reused":
 		s.ReusedFiles++
 		s.TotalComments += countCommentsRaw(rec.Comments)
+	case "review_verification":
+		s.TotalComments = countCommentsRaw(rec.Comments)
 	case "review_item_failed":
 		s.FailedFiles++
 	case "session_end":

@@ -19,7 +19,7 @@ flowchart TD
     D["<b>filter & rules</b><br/><span style='font-size:0.85em'>6-gate filter (selection.go) — drop binaries, secret paths,<br/>excluded paths, unsupported extensions. Pick rule per file.</span>"]
     D2["<b>semantic grouping</b><br/><span style='font-size:0.85em'>One LLM call over file metadata — bundle related<br/>files into groups (max 10 files each)</span>"]
     E["<b>subtask dispatch</b><br/><span style='font-size:0.85em'>For every group in parallel (concurrency=N):<br/>Plan phase (optional) → Main loop × rounds → Comments</span>"]
-    F["<b>output writer</b><br/><span style='font-size:0.85em'>Synchronous line-resolution & review-filter; renders text<br/>or JSON depending on --format / --audience.</span>"]
+    F["<b>global verification and output</b><br/><span style='font-size:0.85em'>Resolve locations, verify the combined candidates,<br/>then render the selected output format.</span>"]
 
     A --> B --> C --> D --> D2 --> E --> F
 ```
@@ -182,10 +182,10 @@ otherwise                                    { skip plan }
 Весь основной цикл повторяется не более `MAX_REVIEW_ROUNDS` раз (задаётся
 через `--effort`: `low` = 1 раунд, `medium` = 2 раунда (по умолчанию),
 `high` = 3 раунда). Начиная со второго раунда результат планирования
-отбрасывается (чтобы он не ограничивал полноту находок), а подтверждённые в
+отбрасывается (чтобы он не ограничивал полноту находок), а оставленные в
 предыдущих раундах комментарии передаются как контекст «уже найденного»,
 чтобы модель искала **новые** проблемы. Если в раунде не появилось ни одной
-новой находки или число подтверждённых комментариев достигло предела, цикл
+новой находки или число предложенных комментариев достигло предела, цикл
 останавливается досрочно.
 
 ```
@@ -210,8 +210,7 @@ loop up to MAX_TOOL_REQUEST_TIMES (default 100):
 5. `addNextMessage` вернул `false`: сжатие не смогло вернуть буфер сообщений
    ниже порога предупреждения.
 
-Во всех случаях собранные вызовы `code_comment` становятся комментариями
-ревью.
+Во всех случаях собранные вызовы `code_comment` дают предварительные комментарии.
 
 ## Сжатие памяти
 
@@ -303,16 +302,9 @@ flowchart LR
    — если определить строки в нетривиальном diff не удалось, OCR запускает
    промпт `RE_LOCATION_TASK`, прося модель заново привязать фрагмент. Это
    полезно для перефразированных строк `existing_code`.
-3. **Фильтр ревью** — после завершения основного цикла (и опустошения пула
-   обработчиков) вызов LLM `REVIEW_FILTER_TASK` проверяет собранные комментарии
-   по diff и удаляет доказуемо неверные. Ошибки на этом этапе записываются в
-   журнал и игнорируются.
-4. **Повторное определение строк** — после возврата из `Agent.Run` команда
-   верхнего уровня повторно запускает `diff.ResolveLineNumbers` для полного
-   набора комментариев (см. `cmd/opencodereview/review_cmd.go`), чтобы
-   обработать комментарии, в которых `existing_code` охватывает несколько
-   файлов или был изменён на этапе повторного позиционирования.
-5. **Формирование вывода** — в текст или JSON в зависимости от `--format`.
+3. **Определение строк** — когда все группы и асинхронные обработчики завершили работу, Review определяет строки для предложенных комментариев. В контрольных точках файлов сохраняются исходные комментарии для возобновления ревью.
+4. **Общая проверка** — Verify сверяет все комментарии с изменениями, исключает опровергнутые замечания и оставляет один исходный комментарий из каждой группы подтверждённых дубликатов. Если проверка прервана, допустимые решения всё равно применяются, а комментарии без решения сохраняются. Флаг `--no-filter` пропускает этот этап.
+5. **Вывод** — в текст, JSON и SARIF попадают одни и те же итоговые комментарии.
 
 ## Ограничители бюджета токенов
 
@@ -338,7 +330,7 @@ if countMessagesTokens(messages) > tokenLimit {
 
 ## Шаблон и плейсхолдеры
 
-В `internal/config/template/task_template.json` находятся **шесть промптов**:
+Для общей проверки комментариев используется `internal/config/template/verify_template.json`. Следующие задачи ревью используют `internal/config/template/task_template.json`:
 
 | Ключ | Назначение |
 |---|---|
@@ -346,7 +338,6 @@ if countMessagesTokens(messages) > tokenLimit {
 | `PLAN_TASK` | Этап планирования — создаёт контрольный список. |
 | `MAIN_TASK` | Основной цикл ревью — выполняет вызовы `code_comment`. |
 | `MEMORY_COMPRESSION_TASK` | Создаёт сводку зоны сжатия. |
-| `REVIEW_FILTER_TASK` | Этап после основного цикла, удаляющий доказуемо неверные комментарии. |
 | `RE_LOCATION_TASK` | Повторно привязывает комментарий, для которого не удалось сопоставить `existing_code`. |
 
 Каждый промпт — это список ссылок `{role, prompt_file}` на файлы `.md` в
@@ -362,13 +353,11 @@ if countMessagesTokens(messages) > tokenLimit {
 | `{{diffs}}` | Diff всех файлов текущей группы: каждый файл обёрнут в элемент `<file>`, всё вместе — в `<review_files>`. |
 | `{{file_list}}` | Только для `GROUPING_TASK`: список метаданных изменённых файлов — путь, статус, число строк `+`/`-`. |
 | `{{plan_guidance}}` | Результат этапа планирования; удаляется, если планирование пропущено. |
-| `{{confirmed_comments}}` | Находки, подтверждённые в предыдущих раундах; в первом раунде пусто и удаляется. |
+| `{{reported_comments}}` | Замечания из предыдущих раундов; в первом раунде пусто и удаляется. |
 | `{{plan_tools}}` | Определения инструментов этапа планирования как обычный текст (формируются функцией `formatToolDefs`), используются в системном промпте `PLAN_TASK`. |
 | `{{requirement_background}}` | Эффективное содержимое `--background` или `--background-file` (файл имеет приоритет). |
 | `{{current_system_date_time}}` | Локальная метка времени запуска в формате `YYYY-MM-DD HH:MM` (без секунд и часового пояса). |
 | `{{context}}` | Только при сжатии: сообщения, преобразованные в XML для создания сводки. |
-| `{{path}}` | Ключ группы (пути файлов группы, соединённые запятыми), используемый в `REVIEW_FILTER_TASK`. |
-| `{{comments}}` | Накопленные комментарии (JSON), используемые в `REVIEW_FILTER_TASK`. |
 
 Подстановка плейсхолдеров реализована в
 [`agent.go`](https://github.com/alibaba/open-code-review/blob/main/internal/agent/agent.go).

@@ -8,11 +8,56 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/alibaba/open-code-review/internal/config/rules"
 	"github.com/alibaba/open-code-review/internal/diff"
 )
+
+func TestBehaviorAndVerifyChangeInventory(t *testing.T) {
+	input := fixture(t)
+	if err := os.Mkdir(filepath.Join(input.RepoDir, "vendor"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	for name, content := range map[string]string{".env": "changed\n", "excluded.go": "excluded\n", "vendor/dep.go": "dependency\n", "vendor/ignored.go": "ignored dependency\n", "image.bin": "\x00data", "ignored.go": "ignored\n", ".gitignore": "ignored.go\n"} {
+		if err := os.WriteFile(filepath.Join(input.RepoDir, name), []byte(content), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	git(t, input.RepoDir, "add", "-f", ".")
+	git(t, input.RepoDir, "commit", "-qm", "Include metadata-only changes")
+	input.Resolution.ResolvedHead = git(t, input.RepoDir, "rev-parse", "HEAD")
+	prepared, err := PrepareInput(t.Context(), input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	behavior, err := prepareCodeTools(t.Context(), prepared)
+	if err != nil {
+		t.Fatal(err)
+	}
+	set, err := diff.NewProvider(input.RepoDir, input.Resolution.ResolvedBase, input.Resolution.ResolvedHead, nil).GetDiffSet(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	verify, err := set.ChangeInventory(t.Context(), input.RepoDir, input.Resolution, nil, &rules.FileFilter{Exclude: input.ExcludePatterns})
+	if err != nil || !slices.Equal(verify, behavior.scope) {
+		t.Fatalf("Verify: %+v (%v)\nBehavior: %+v", verify, err, behavior.scope)
+	}
+	var excluded []string
+	for _, entry := range verify {
+		if entry.NewPath == "ignored.go" {
+			t.Fatal("gitignored entry in inventory")
+		}
+		if entry.ExcludedReason != "" {
+			excluded = append(excluded, entry.NewPath)
+		}
+	}
+	if !slices.Equal(excluded, []string{".env", "excluded.go", "image.bin", "vendor/dep.go"}) {
+		t.Fatalf("metadata-only entries: %v", excluded)
+	}
+}
 
 func TestPreparePreservesInventoryAcrossRenameLimit(test *testing.T) {
 	repo := test.TempDir()
@@ -103,9 +148,6 @@ func TestFileFindFallbackUsesAuthorizedNames(test *testing.T) {
 
 func TestInvalidUTF8PathIsMetadataOnly(test *testing.T) {
 	name := "source-" + string([]byte{0xff}) + ".go"
-	if safePath(name) {
-		test.Fatal("invalid UTF-8 is not an addressable evidence path")
-	}
 	input := fixture(test)
 	blob := git(test, input.RepoDir, "rev-parse", "HEAD:main.go")
 	command := exec.Command("git", "mktree", "-z")

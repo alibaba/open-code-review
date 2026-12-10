@@ -138,7 +138,7 @@ func seedParentManifest(t *testing.T, a *Agent, fingerprints ...string) {
 		Operation:     session.OperationReview,
 		Repository:    session.ManifestRepository{IdentitySHA256: id.RepositorySHA256},
 		Input:         session.ManifestInput{Mode: id.Mode, SourceArtifactSHA256: id.SourceArtifactSHA256},
-		Execution:     session.ManifestExecution{RuleConfigSHA256: id.RuleConfigSHA256},
+		Execution:     session.ManifestExecution{RuleConfigSHA256: id.RuleConfigSHA256, ReviewCheckpointFormat: reviewCheckpointFormat},
 		Coverage:      session.Coverage{Selected: items, Completed: items},
 	}
 }
@@ -288,10 +288,10 @@ func TestManifestFlowCancellationPersistsResumableSession(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("cancelled session should remain resumable: %v", err)
 	}
-	if _, ok := state.ReusableItem(reviewItemFingerprint(a.reviewMode(), done)); !ok {
+	if _, ok := state.CompletedReviewItem(reviewItemFingerprint(a.reviewMode(), done)); !ok {
 		t.Fatal("completed item is not reusable after cancellation")
 	}
-	if _, ok := state.ReusableItem(reviewItemFingerprint(a.reviewMode(), blocked)); ok {
+	if _, ok := state.CompletedReviewItem(reviewItemFingerprint(a.reviewMode(), blocked)); ok {
 		t.Fatal("cancelled item must be reviewed again")
 	}
 }
@@ -349,6 +349,9 @@ func TestManifestFlowRunInputFailureIsPersisted(t *testing.T) {
 
 	if _, err := a.Run(context.Background()); err == nil {
 		t.Fatal("invalid review input must fail")
+	}
+	if report := a.Verification(); report == nil || report.Status != "skipped" || report.Reason != "review_incomplete" || report.Elapsed != "0s" || report.Decisions != nil {
+		t.Fatalf("verification on input failure = %+v", report)
 	}
 	manifest := a.RunManifest()
 	if manifest == nil || manifest.TerminalState != session.StateFailed || manifest.RunFailure == nil {
@@ -555,16 +558,8 @@ func (c *groupedBudgetPartialClient) CompletionsWithCtx(_ context.Context, req l
 	}, nil
 }
 
-// A group that never calls task_done before exhausting its round budget must
-// classify coverage per file, not per group: a.go already has a comment from
-// round 1, so it belongs in Completed even though the shared conversation
-// stopped on StopMaxRounds; b.go never got a comment, so it stays Failed. The
-// mixed outcome must read as partial (exit 0), not failed (exit 1) — the
-// bitcoin__bitcoin regression this guards against had exactly one file with
-// output and one without in the same stuck group, and the run reported "2 of 2
-// selected item(s) failed" despite the real comment.
-func TestManifestFlowGroupBudgetStopIsPartialWhenSomeFilesHaveComments(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+func TestManifestFlowUnfinishedGroupReturnsCandidatesWithoutCheckpoints(t *testing.T) {
+	setTestHome(t, t.TempDir())
 	repoDir := t.TempDir()
 	diffs := []model.Diff{
 		{OldPath: "a.go", NewPath: "a.go", Diff: "+a", Insertions: 1},
@@ -617,24 +612,25 @@ func TestManifestFlowGroupBudgetStopIsPartialWhenSomeFilesHaveComments(t *testin
 	a.diffs = diffs
 	a.currentDate = "2026-07-26 12:00"
 
-	if _, err := a.dispatchSubtasks(context.Background()); err != nil {
-		t.Fatalf("a stuck group with partial output must not be a dispatch error: %v", err)
+	comments, err := a.dispatchSubtasks(context.Background())
+	if err != nil || len(comments) != 1 || comments[0].Path != "a.go" {
+		t.Fatalf("dispatch returned %v, %v; want the candidate for Verify", comments, err)
 	}
 	manifest := finishManifestFlow(t, a)
-	if manifest.TerminalState != session.StatePartial {
-		t.Fatalf("terminal = %q, want partial; manifest = %+v", manifest.TerminalState, manifest)
+	if manifest.TerminalState != session.StateFailed || manifest.RunFailure != nil || len(manifest.Coverage.Completed) != 0 || len(manifest.Coverage.Failed) != len(diffs) {
+		t.Fatalf("unfinished group should have no completed files: %+v", manifest)
 	}
-	if manifest.RunFailure != nil {
-		t.Fatalf("run_failure = %+v, want nil for a per-item budget stop", manifest.RunFailure)
+	for _, item := range manifest.Coverage.Failed {
+		if item.Classification != session.FailureBudget {
+			t.Fatalf("%s classification = %q, want budget", item.Path, item.Classification)
+		}
 	}
-	if len(manifest.Coverage.Completed) != 1 || manifest.Coverage.Completed[0].Path != "a.go" {
-		t.Fatalf("completed coverage = %+v, want exactly a.go", manifest.Coverage.Completed)
+	parent, err := session.LoadReviewResumeState(repoDir, a.SessionID())
+	if err != nil {
+		t.Fatal(err)
 	}
-	if len(manifest.Coverage.Failed) != 1 || manifest.Coverage.Failed[0].Path != "b.go" {
-		t.Fatalf("failed coverage = %+v, want exactly b.go", manifest.Coverage.Failed)
-	}
-	if manifest.Coverage.Failed[0].Classification != session.FailureBudget {
-		t.Fatalf("b.go classification = %q, want budget", manifest.Coverage.Failed[0].Classification)
+	if parent.CompletedCount() != 0 {
+		t.Fatalf("unexpected checkpoints: %+v", parent.Items)
 	}
 }
 
@@ -669,6 +665,49 @@ func TestManifestFlowResumeRecordsParentAndReusedItem(t *testing.T) {
 	}
 	if manifest.Input.RequestedFrom != "main" || manifest.Input.RequestedHead != "feature" || manifest.Input.SourceArtifactSHA256 == "" {
 		t.Fatalf("child input identity = %+v", manifest.Input)
+	}
+}
+
+func TestResumeIncompatibleCheckpointsReviewsSameInputAgain(t *testing.T) {
+	const parentDigest = "65bc45c5fd3cd9e3fe93d0aeb86180e21734698c9d8e77b08cb4b49d57c9076d"
+	for _, format := range []string{"", "unknown/v2"} {
+		t.Run("format="+format, func(t *testing.T) {
+			diffs := []model.Diff{
+				{OldPath: "a.go", NewPath: "a.go", Diff: "+a", Insertions: 1},
+				{OldPath: "b.go", NewPath: "b.go", Diff: "+b", Insertions: 1},
+			}
+			resume := &session.ResumeState{SessionID: "parent", Items: map[string]session.ResumeItem{}}
+			a := newManifestFlowAgent(t, diffs, resume)
+			var fingerprints []string
+			for _, file := range diffs {
+				fp := reviewItemFingerprint(a.reviewMode(), file)
+				fingerprints = append(fingerprints, fp)
+				resume.Items[fp] = session.ResumeItem{Fingerprint: fp, Comments: []model.LlmComment{{Path: file.NewPath, Content: "old filtered result"}}}
+			}
+			seedParentManifest(t, a, fingerprints...)
+			resume.Manifest.Execution.ReviewCheckpointFormat = format
+			resume.Manifest.Input.SourceArtifactSHA256 = parentDigest
+			resume.Manifest.Input.ResolvedBase = a.inputResolution.ResolvedBase
+			resume.Manifest.Input.ResolvedHead = a.inputResolution.ResolvedHead
+			if err := resume.ValidateResume(session.ResumeRequest{Identity: a.runIdentity()}); err != nil {
+				t.Fatalf("unchanged input from a pre-Verify manifest must pass admission: %v", err)
+			}
+			comments, err := a.dispatchSubtasks(context.Background())
+			if err != nil || len(comments) != 0 {
+				t.Fatalf("review must not import old comments: %v, %v", comments, err)
+			}
+			manifest := finishManifestFlow(t, a)
+			if manifest.Execution.ReviewCheckpointFormat != reviewCheckpointFormat || len(manifest.Coverage.Reused) != 0 || len(manifest.Coverage.Completed) != len(diffs) {
+				t.Fatalf("expected fresh checkpoints for both files: %+v", manifest)
+			}
+			if warnings := a.Warnings(); len(warnings) != 1 || warnings[0].Type != "resume_checkpoint_format" {
+				t.Fatalf("expected one format warning: %+v", warnings)
+			}
+			a.diffs[0].Diff = "+changed"
+			if err := resume.ValidateResume(session.ResumeRequest{Identity: a.runIdentity()}); err == nil || !strings.Contains(err.Error(), "reviewed input changed") {
+				t.Fatalf("changed input must still fail admission: %v", err)
+			}
+		})
 	}
 }
 

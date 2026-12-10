@@ -437,7 +437,7 @@ func TestDispatchSubtasks_TokenBudgetSkipsNextRoundAfterCompletedRound(t *testin
 		Tools:            reg,
 		MaxConcurrency:   1,
 		MaxTokensBudget:  budget,
-		SkipFilter:       true, // the filter is an LLM call of its own
+		SkipFilter:       true,
 		Template:         tpl,
 		MainToolDefs: []llm.ToolDef{
 			{Type: "function", Function: llm.FunctionDef{Name: "task_done", Description: "done"}},

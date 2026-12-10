@@ -1535,9 +1535,7 @@ func TestAnthropicClient_ExtraBodyStreamFalseForwarded(t *testing.T) {
 // today, see the CompletionsWithCtx comment — is dropped for a request whose
 // ToolChoice is "required". The Anthropic API rejects extended thinking
 // together with a forced tool_choice, and ExtraBody is a client-wide setting
-// forwarded to every request regardless of task, so a provider config that
-// enables thinking for the main review loop (ToolChoice "auto") must not
-// break ReviewFilterTask's forced single-shot tool call. Other requests
+// forwarded to every request regardless of task. Other requests
 // (ToolChoice "auto" or unset) must still get it forwarded.
 func TestAnthropicClient_ExtraBodyThinkingDroppedWithForcedToolChoice(t *testing.T) {
 	var gotBody map[string]any

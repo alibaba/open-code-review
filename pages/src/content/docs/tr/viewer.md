@@ -66,13 +66,13 @@ Her oturumda kimlik (UUID), algılanabildiyse dal adı, inceleme modu, model, do
 ### `/r/{repo}/{sessionID}` — Oturum ayrıntıları {#r-repo-sessionid-session-detail}
 
 1. **Başlık** — çalışma dizinini, dalı, inceleme kipini, fark aralığını veya commit'i ve modeli gösterir. Oturum bir analiz içeriyorsa bu bilgiler **Review** ve **Analysis** sekmelerinin üzerinde kalır. İncelemenin durumu, dosya sayısı ve süresi ortak başlık yerine **Review** sekmesinin üstünde gösterilir.
-2. **Dosya grubu** — incelenen grup başına bir blok. Anlamsal gruplama nedeniyle bir blok ilişkili birkaç dosya içerebilir; başlığı dosya yollarıdır. Her grupta beş görev türü şeridi vardır:
+2. **Dosya grubu** — incelenen grup başına bir blok. Anlamsal gruplama nedeniyle bir blok ilişkili birkaç dosya içerebilir; başlığı dosya yollarıdır. Grup görevleri **Conversations**, toplu doğrulama ise **Session Tasks** bölümünde görünür.
 
 | Görev türü | Ne zaman görünür? |
 |---|---|
 | `plan_task` | Planlama çalıştıysa: en büyük dosya ≥ `PLAN_MODE_LINE_THRESHOLD` veya 2+ dosya toplamı ≥ `PLAN_MODE_GROUP_LINE_THRESHOLD`. |
 | `main_task` | Her grupta; ana inceleme döngüsü, inceleme turu başına bir geçiş. |
-| `review_filter_task` | Grup için inceleme sonrası yorum filtreleme çalıştıysa. |
+| `verify_task` | Tüm inceleme grupları bitince aday yorumlar birlikte doğrulanır. |
 | `memory_compression_task` | active+compress bölgesi %60 / %80 bütçesini aştıysa. |
 | `re_location_task` | `code_comment` konumlandırılamadı ve yedek konumlandırma çalıştıysa. |
 

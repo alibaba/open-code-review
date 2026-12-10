@@ -9,6 +9,22 @@ import (
 	"strings"
 )
 
+func (provider *Provider) ResolveRangeComparison(ctx context.Context) (InputResolution, error) {
+	from := provider.resolveCommit(ctx, provider.from)
+	if from == "" {
+		return InputResolution{}, fmt.Errorf("resolve commit %q", provider.from)
+	}
+	head := provider.resolveCommit(ctx, provider.to)
+	if head == "" {
+		return InputResolution{}, fmt.Errorf("resolve commit %q", provider.to)
+	}
+	base := provider.computeMergeBase(ctx, from, head)
+	if base == "" {
+		return InputResolution{}, fmt.Errorf("resolve merge-base between %q and %q", provider.from, provider.to)
+	}
+	return InputResolution{ResolvedBase: base, ResolvedHead: head, ExactRange: base + ".." + head}, nil
+}
+
 func (provider *Provider) ResolveCommitComparison(ctx context.Context) (InputResolution, error) {
 	head := provider.resolveCommit(ctx, provider.commit)
 	if head == "" {

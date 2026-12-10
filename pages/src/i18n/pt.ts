@@ -159,8 +159,6 @@ export const pt: TranslationKeys = {
   'docs.reviewAgentDesc': 'Mostra apenas o resumo final, sem o processo de execução, ideal para pipelines de automação.',
   'docs.reviewPreviewLabel': 'Prévia (dry-run)',
   'docs.reviewPreviewDesc': 'Lista os arquivos que seriam revisados, com estatísticas (quantidade de arquivos, linhas alteradas), sem chamadas ao LLM e sem custo. Útil para conferir o escopo antes de uma revisão completa.',
-  'docs.reviewToggles': 'Etapa opcional da revisão: --no-filter',
-  'docs.reviewTogglesFilterDesc': 'Mantém todos os comentários de revisão e pula a chamada de pós-processamento REVIEW_FILTER_TASK ao LLM feita para cada arquivo.',
   'docs.reviewFlags': 'Referência de flags',
   'docs.reviewFlagCol1': 'Flag',
   'docs.reviewFlagCol2': 'Descrição',

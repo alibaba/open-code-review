@@ -14,6 +14,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/alibaba/open-code-review/internal/diff"
 	"github.com/alibaba/open-code-review/internal/gitcmd"
 )
 
@@ -249,7 +250,7 @@ func TestFileReadEmptyTreeOldSide(test *testing.T) {
 func TestWorkspaceCodeAccess(test *testing.T) {
 	current, previous := comparisonReaders(test)
 	current.Mode, current.Ref = ModeWorkspace, ""
-	access, err := NewWorkspaceCodeAccess(current, previous)
+	_, access, err := NewResolvedCodeAccess(current.RepoDir, ModeWorkspace, diff.InputResolution{ResolvedBase: previous.Ref}, current.Runner)
 	if err != nil {
 		test.Fatal(err)
 	}
@@ -332,7 +333,7 @@ func TestWorkspaceCodeAccess(test *testing.T) {
 			test.Fatal("new side fell back to the old path")
 		}
 	}
-	empty, err := NewWorkspaceCodeAccess(current, FileReader{Mode: ModeEmpty})
+	_, empty, err := NewResolvedCodeAccess(current.RepoDir, ModeWorkspace, diff.InputResolution{BaseIsEmpty: true}, current.Runner)
 	if err != nil {
 		test.Fatal(err)
 	}
@@ -348,9 +349,9 @@ func TestWorkspaceCodeAccess(test *testing.T) {
 			test.Fatalf("empty old tree source lost: %q %v", got, err)
 		}
 	}
-	for _, pair := range [][2]FileReader{{{Mode: ModeCommit, Ref: "HEAD"}, previous}, {{Mode: ModeWorkspace, Ref: "HEAD"}, previous}, {current, {}}, {current, {Mode: ModeEmpty, Ref: "HEAD"}}, {current, {Mode: ModeCommit}}} {
-		if _, err := NewWorkspaceCodeAccess(pair[0], pair[1]); err == nil {
-			test.Fatalf("invalid workspace readers accepted: %+v", pair)
+	for _, refs := range []diff.InputResolution{{}, {ResolvedBase: previous.Ref, ResolvedHead: previous.Ref}, {ResolvedBase: previous.Ref, ExactRange: "old..new"}, {ResolvedBase: previous.Ref, BaseIsEmpty: true}} {
+		if _, _, err := NewResolvedCodeAccess(current.RepoDir, ModeWorkspace, refs, current.Runner); err == nil {
+			test.Fatalf("invalid workspace resolution accepted: %+v", refs)
 		}
 	}
 }

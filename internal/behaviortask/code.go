@@ -7,17 +7,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io/fs"
 	"maps"
-	"path"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
 
-	"github.com/alibaba/open-code-review/internal/config/allowlist"
 	"github.com/alibaba/open-code-review/internal/config/rules"
 	"github.com/alibaba/open-code-review/internal/diff"
 	"github.com/alibaba/open-code-review/internal/gitcmd"
@@ -34,7 +30,7 @@ type codeTools struct {
 	comparison Comparison
 	allowed    map[string]map[string]bool
 	diffs      map[string]model.Diff
-	scope      []Change
+	scope      []diff.Change
 }
 
 func prepareCodeTools(ctx context.Context, input Input) (*codeTools, error) {
@@ -72,7 +68,8 @@ func prepareCodeTools(ctx context.Context, input Input) (*codeTools, error) {
 		return nil, err
 	}
 	result := &codeTools{runner: gitRunner, registry: tool.NewRegistry(), comparison: comparison,
-		allowed: map[string]map[string]bool{}, diffs: map[string]model.Diff{}, scope: []Change{}}
+		allowed: map[string]map[string]bool{}, diffs: map[string]model.Diff{}, scope: []diff.Change{}}
+	filter := &rules.FileFilter{Exclude: input.ExcludePatterns}
 	for side, reader := range map[string]tool.FileReader{"old": previous, "new": current} {
 		result.allowed[side] = map[string]bool{}
 		if reader.Mode == tool.ModeEmpty {
@@ -81,35 +78,15 @@ func prepareCodeTools(ctx context.Context, input Input) (*codeTools, error) {
 		if _, err := gitRunner.Output(ctx, input.RepoDir, "cat-file", "-e", reader.Ref+"^{commit}"); err != nil {
 			return nil, fmt.Errorf("%s revision is not an available commit: %w", side, err)
 		}
-		data, err := gitRunner.Output(ctx, input.RepoDir, "ls-tree", "-r", "-z", "--full-tree", "--end-of-options", reader.Ref)
+		result.allowed[side], err = diff.RevisionInventoryPaths(ctx, input.RepoDir, reader.Ref, gitRunner, filter)
 		if err != nil {
 			return nil, fmt.Errorf("list %s revision: %w", side, err)
-		}
-		for entry := range strings.SplitSeq(string(data), "\x00") {
-			if entry == "" {
-				continue
-			}
-			metadata, filePath, ok := strings.Cut(entry, "\t")
-			if !ok {
-				return nil, fmt.Errorf("invalid tree entry")
-			}
-			fields := strings.Fields(metadata)
-			if len(fields) != 3 {
-				return nil, fmt.Errorf("invalid tree metadata")
-			}
-			if fields[1] == "blob" && fields[0] != "120000" && safePath(filePath) && diff.ProviderDirPrefix(filePath) == "" && !(&rules.FileFilter{Exclude: input.ExcludePatterns}).IsUserExcluded(filePath) {
-				result.allowed[side][filePath] = true
-			}
 		}
 	}
 	diffMap := map[string]string{}
 	for _, changed := range input.Diffs {
-		entry := Change{OldPath: changed.OldPath, NewPath: changed.NewPath, Deleted: changed.IsDeleted, Added: changed.IsNew, Renamed: changed.IsRenamed}
-		if (!changed.IsNew && !result.allowed["old"][changed.OldPath]) || (!changed.IsDeleted && !result.allowed["new"][changed.NewPath]) {
-			entry.ExcludedReason = "path is outside the authorized code scope"
-		} else if changed.IsBinary {
-			entry.ExcludedReason = "binary diff is unavailable to this task version"
-		} else {
+		entry := diff.DescribeChange(changed, result.allowed["old"][changed.OldPath], result.allowed["new"][changed.NewPath])
+		if entry.ExcludedReason == "" {
 			key := changed.NewPath
 			if changed.IsDeleted {
 				key = changed.OldPath
@@ -127,25 +104,6 @@ func prepareCodeTools(ctx context.Context, input Input) (*codeTools, error) {
 	result.registry.Register(tool.NewFileReadDiff(tool.NewDiffMap(diffMap)))
 	result.registry.Freeze()
 	return result, nil
-}
-
-func safePath(filePath string) bool {
-	lower := strings.ToLower(filePath)
-	if allowedext.IsSecretPath(filePath) || path.Base(lower) == ".git-credentials" || strings.HasSuffix("/"+lower, "/.docker/config.json") {
-		return false
-	}
-	if !fs.ValidPath(filePath) || !filepath.IsLocal(filePath) || filePath == "." || strings.ContainsAny(filePath, "\\:\x00\r\n\t") {
-		return false
-	}
-	for component := range strings.SplitSeq(lower, "/") {
-		if component == ".." || component == ".git" || component == ".ssh" || component == ".aws" || component == ".gnupg" {
-			return false
-		}
-	}
-	base := path.Base(lower)
-	return base != ".env" && !strings.HasPrefix(base, ".env.") && base != ".netrc" && base != ".npmrc" &&
-		base != ".pypirc" && base != "credentials" && !strings.HasPrefix(base, "id_rsa") && !strings.HasPrefix(base, "id_ed25519") &&
-		!strings.HasSuffix(base, ".pem") && !strings.HasSuffix(base, ".key") && !strings.HasSuffix(base, ".p12") && !strings.HasSuffix(base, ".pfx")
 }
 
 func (code *codeTools) execute(ctx context.Context, name string, args map[string]any) (Observation, error) {

@@ -78,6 +78,7 @@ type DiffSet struct {
 	Excluded       []model.Diff
 	excludedAt     []int
 	excludedReason []model.ExcludeReason
+	gitignore      GitignorePatterns
 }
 
 // ForEachInOrder visits Included and Excluded in the original changeset order.
@@ -350,8 +351,9 @@ func isProviderDirExcluded(relPath string) bool {
 // where a path goes once that decision has said it is ignored.
 func partitionDiffs(diffs []model.Diff, patterns GitignorePatterns) DiffSet {
 	result := DiffSet{
-		Included: make([]model.Diff, 0, len(diffs)),
-		Excluded: make([]model.Diff, 0),
+		Included:  make([]model.Diff, 0, len(diffs)),
+		Excluded:  make([]model.Diff, 0),
+		gitignore: patterns,
 	}
 	exclude := func(d model.Diff, reason model.ExcludeReason) {
 		result.excludedAt = append(result.excludedAt, len(result.Included)+len(result.Excluded))

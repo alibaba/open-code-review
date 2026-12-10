@@ -221,6 +221,20 @@ func (jw *jsonlWriter) WriteSessionStart(startTime time.Time) string {
 	return uuid
 }
 
+func (jw *jsonlWriter) writeVerification(report *VerificationReport, comments []model.LlmComment) {
+	jw.mu.Lock()
+	defer jw.mu.Unlock()
+	if comments == nil {
+		comments = []model.LlmComment{}
+	}
+	uuid := generateUUID()
+	jw.writeRecordLocked(map[string]any{
+		"uuid": uuid, "parentUuid": jw.lastUUID, "sessionId": jw.sessionID, "timestamp": time.Now().UTC().Format(time.RFC3339),
+		"type": "review_verification", "verification": report, "comments": comments,
+	})
+	jw.lastUUID = uuid
+}
+
 // WriteReviewItemDone writes a file-level resume checkpoint for a completed diff.
 func (jw *jsonlWriter) WriteReviewItemDone(filePath, oldPath, newPath, fingerprint string, comments []model.LlmComment) string {
 	return jw.writeReviewItemRecord("review_item_done", filePath, oldPath, newPath, fingerprint, "", "", comments)

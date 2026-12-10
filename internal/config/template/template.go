@@ -28,7 +28,6 @@ type Template struct {
 	GroupingBundleLineThreshold int              `json:"GROUPING_BUNDLE_LINE_THRESHOLD"`
 	MaxReviewRounds             int              `json:"MAX_REVIEW_ROUNDS"`
 	ReLocationTask              *LlmConversation `json:"RE_LOCATION_TASK,omitempty"`
-	ReviewFilterTask            *LlmConversation `json:"REVIEW_FILTER_TASK,omitempty"`
 	GroupingTask                *LlmConversation `json:"GROUPING_TASK,omitempty"`
 }
 
@@ -154,7 +153,7 @@ func (t ScanTemplate) CompletionTokenLimit() int {
 	return t.MaxTokens
 }
 
-//go:embed task_template.json behavior_template.json prompts/*
+//go:embed task_template.json behavior_template.json verify_template.json prompts/*
 var templateFS embed.FS
 
 //go:embed scan_template.json
@@ -184,7 +183,6 @@ type templateManifest struct {
 	GroupingBundleLineThreshold int                   `json:"GROUPING_BUNDLE_LINE_THRESHOLD"`
 	MaxReviewRounds             int                   `json:"MAX_REVIEW_ROUNDS"`
 	ReLocationTask              *manifestConversation `json:"RE_LOCATION_TASK,omitempty"`
-	ReviewFilterTask            *manifestConversation `json:"REVIEW_FILTER_TASK,omitempty"`
 	GroupingTask                *manifestConversation `json:"GROUPING_TASK,omitempty"`
 }
 
@@ -246,9 +244,6 @@ func LoadDefault() (*Template, error) {
 		return nil, fmt.Errorf("MEMORY_COMPRESSION_TASK: %w", err)
 	}
 	if tpl.ReLocationTask, err = resolveOptionalConversation(m.ReLocationTask, "RE_LOCATION_TASK"); err != nil {
-		return nil, err
-	}
-	if tpl.ReviewFilterTask, err = resolveOptionalConversation(m.ReviewFilterTask, "REVIEW_FILTER_TASK"); err != nil {
 		return nil, err
 	}
 	if tpl.GroupingTask, err = resolveOptionalConversation(m.GroupingTask, "GROUPING_TASK"); err != nil {
@@ -330,7 +325,6 @@ func (t *Template) Validate() error {
 		"PLAN_TASK":               t.PlanTask,
 		"MEMORY_COMPRESSION_TASK": &t.MemoryCompressionTask,
 		"RE_LOCATION_TASK":        t.ReLocationTask,
-		"REVIEW_FILTER_TASK":      t.ReviewFilterTask,
 		"GROUPING_TASK":           t.GroupingTask,
 	}, "PLAN_TASK")
 }

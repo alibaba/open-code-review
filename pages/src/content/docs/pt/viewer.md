@@ -105,16 +105,18 @@ A página de detalhes é a mais interessante. Ela mostra:
    acima das abas **Review** e **Analysis**. O status da revisão, a quantidade
    de arquivos e a duração aparecem no topo da aba **Review**, e não no
    cabeçalho compartilhado.
-2. **Grupo de arquivos**: um bloco por grupo revisado. Os arquivos são agrupados
+2. **Conversations**: um bloco por grupo revisado. Os arquivos são agrupados
    semanticamente antes da revisão, então um bloco pode cobrir vários arquivos
-   relacionados; o título dele é a lista de caminhos do grupo. Dentro de cada grupo há cinco
-   faixas de "tipo de tarefa":
+   relacionados; o título dele é a lista de caminhos do grupo.
+3. **Session Tasks**: quando a verificação global roda, a faixa `verify_task` aparece aqui,
+   e não em cada grupo. Ela reúne os candidatos de todos os grupos. Com `--no-filter` ou sem
+   candidatos, não há requisições de verificação.
 
 | Tipo de tarefa | Quando aparece |
 |---|---|
 | `plan_task` | A fase de planejamento rodou (maior arquivo ≥ `PLAN_MODE_LINE_THRESHOLD`, ou 2+ arquivos somando ≥ `PLAN_MODE_GROUP_LINE_THRESHOLD`). |
 | `main_task` | Em todos os grupos. O loop principal da revisão: uma passagem por rodada de revisão. |
-| `review_filter_task` | A etapa de filtragem dos comentários após a revisão rodou para este grupo. |
+| `verify_task` | Em **Session Tasks**, quando o modelo verifica os comentários candidatos após o término dos grupos. |
 | `memory_compression_task` | As zonas ativa+comprimida passaram de 60 % / 80 % do orçamento. |
 | `re_location_task` | Um `code_comment` não pôde ser ancorado e a relocalização alternativa rodou. |
 
@@ -233,11 +235,11 @@ número de requisição na transcrição JSONL (o campo `messages`).
 
 ### "Por que este arquivo ficou sem comentários?" {#why-was-this-file-silent}
 
-Um arquivo **sem comentários** só é uma revisão bem-sucedida se o modelo
-chamou `task_done` *deliberadamente*. Se a faixa mostra chamadas de ferramentas, mas nenhum
-`code_comment`, é uma revisão limpa intencional. Se a faixa termina em
-um card de erro, é uma falha disfarçada de silêncio: trate-a como um
-aviso.
+Na faixa `main_task` do grupo, veja se o modelo chamou `task_done` sem emitir
+`code_comment` ou se a rodada terminou com erro. Se houve um `code_comment`, mas o
+comentário não foi publicado, procure a decisão de `submit_verdicts` na faixa
+`verify_task` em **Session Tasks**: a verificação pode ter refutado o apontamento
+ou identificado uma duplicata em outro grupo.
 
 ### "O que a compressão manteve / descartou?" {#what-did-compression-keep-drop}
 
@@ -266,9 +268,10 @@ Cada linha do arquivo JSONL é um evento:
 {"type": "tool_call", "filePath": "src/foo.go", "tool_name": "file_read", "arguments": "{\"file_path\":\"src/foo.go\",\"start_line\":1,\"end_line\":50}", "result": "File: src/foo.go (Total lines: 220)\nIS_TRUNCATED: false\nLINE_RANGE: 1-50\n1|package foo…", "ok": true, "duration_ms": 14}
 ```
 
-`filePath` guarda a **chave do grupo**: um único caminho em um grupo de um arquivo,
+Nas tarefas de grupo, `filePath` guarda a **chave do grupo**: um único caminho em um grupo de um arquivo,
 ou os caminhos do grupo ordenados e unidos por vírgula quando vários arquivos foram
-revisados juntos.
+revisados juntos. Nas requisições de verificação global, os registros `llm_request` têm
+`taskType` igual a `verify_task` e `filePath` igual a `__verify__`.
 
 As linhas só são acrescentadas; um JSONL parcial significa que a sessão foi encerrada
 no meio da execução, e o visualizador mostra o que existe.
@@ -304,7 +307,6 @@ traces exportados.
 
 ## Veja também {#see-also}
 
-- [Arquitetura](../architecture/): o que esses cinco tipos de tarefa
-  fazem de fato por baixo dos panos.
+- [Arquitetura](../architecture/): como a revisão por grupo e a verificação global produzem os comentários publicados.
 - [Ferramentas](../tools/): as chamadas de ferramentas que você vai ver nos cards de
   `main_task`.

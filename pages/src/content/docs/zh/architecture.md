@@ -17,7 +17,7 @@ flowchart TD
     D["<b>filter & rules</b><br/><span style='font-size:0.85em'>6-gate filter (selection.go) — drop binaries, secret paths,<br/>excluded paths, unsupported extensions. Pick rule per file.</span>"]
     D2["<b>semantic grouping</b><br/><span style='font-size:0.85em'>One LLM call over file metadata — bundle related<br/>files into groups (max 10 files each)</span>"]
     E["<b>subtask dispatch</b><br/><span style='font-size:0.85em'>For every group in parallel (concurrency=N):<br/>Plan phase (optional) → Main loop × rounds → Comments</span>"]
-    F["<b>output writer</b><br/><span style='font-size:0.85em'>Synchronous line-resolution & review-filter; renders text<br/>or JSON depending on --format / --audience.</span>"]
+    F["<b>global verification and output</b><br/><span style='font-size:0.85em'>Resolve locations, verify the combined candidates,<br/>then render the selected output format.</span>"]
 
     A --> B --> C --> D --> D2 --> E --> F
 ```
@@ -145,8 +145,8 @@ plan 阶段工具引用基础上加 **`task_done`** 和 **`code_comment`**——
 
 整个 main 循环最多重复 `MAX_REVIEW_ROUNDS` 次（由 `--effort` 控制：
 `low` = 1 轮，`medium` = 2 轮（默认），`high` = 3 轮）。第 2 轮起会剥离
-plan 结果（避免它成为召回上限），并把上一轮已确认的评论作为「已发现」上下文
-回传，让模型去找**新**问题。某一轮没有新增发现，或已确认评论数达到上限时，
+plan 结果（避免它成为召回上限），并把此前轮次报告的评论作为「已发现」上下文
+回传，让模型去找**新**问题。某一轮没有新增发现，或候选评论数达到上限时，
 提前停止。
 
 ```
@@ -169,7 +169,7 @@ loop up to MAX_TOOL_REQUEST_TIMES (default 100):
 4. context 被取消。
 5. `addNextMessage` 返回 false——压缩无法把消息缓冲区压回警告阈值以下。
 
-无论哪种情况，已收集的 `code_comment` 调用都成为评审评论。
+无论哪种情况，已收集的 `code_comment` 调用都产生候选评论。
 
 ## 记忆压缩
 
@@ -239,12 +239,9 @@ compress 区被渲染为 XML，用 `MEMORY_COMPRESSION_TASK` prompt 交给模型
 2. **重新定位任务** *（可选回退）*——当行解析在较复杂的 diff 上失败时，OCR 运行
    `RE_LOCATION_TASK` prompt，请模型重新锚定片段。对改写过的 `existing_code`
    字符串有用。
-3. **评审过滤**——main 循环结束后（worker 池排空），`REVIEW_FILTER_TASK` LLM
-   调用对照 diff 检查收集到的评论，移除可证明为错的评论。此处错误被记录并忽略。
-4. **第二轮行解析**——`Agent.Run` 返回后，顶层命令对完整评论集重跑
-   `diff.ResolveLineNumbers`（见 `cmd/opencodereview/review_cmd.go`），以捕获
-   `existing_code` 跨多文件或被重新定位步骤更新的评论。
-5. **渲染**——按 `--format` 渲染为 text 或 JSON。
+3. **解析候选评论的行号**——等所有评审组和异步评论处理结束后统一解析。文件检查点保留未过滤的候选评论，供恢复评审时使用。
+4. **全局核验**——Verify 对照本次变更的证据核验所有候选评论，移除被证据反驳的评论。每组确认重复的评论只保留一条原评论。核验提前停止时，已收到的有效裁决仍然生效，没有裁决的评论保留；`--no-filter` 跳过此步。
+5. **输出**——文本、JSON 和 SARIF 使用同一组最终评论。
 
 ## token 预算守卫
 
@@ -267,7 +264,7 @@ if countMessagesTokens(messages) > tokenLimit {
 
 ## 模板与占位符
 
-`internal/config/template/task_template.json` 含**六个 prompt**：
+全局评论核验使用 `internal/config/template/verify_template.json`。下列评审任务使用 `internal/config/template/task_template.json`：
 
 | Key | 用途 |
 |---|---|
@@ -275,7 +272,6 @@ if countMessagesTokens(messages) > tokenLimit {
 | `PLAN_TASK` | plan 阶段——产出清单。 |
 | `MAIN_TASK` | main 评审循环——发出 `code_comment` 调用。 |
 | `MEMORY_COMPRESSION_TASK` | 摘要 compress 区。 |
-| `REVIEW_FILTER_TASK` | 循环后移除可证明为错评论的流程。 |
 | `RE_LOCATION_TASK` | 为 `existing_code` 无法匹配的评论重新锚定。 |
 
 每个 prompt 是一个 `{role, prompt_file}` 引用列表，指向模板目录中的 `.md` 文件
@@ -290,13 +286,11 @@ if countMessagesTokens(messages) > tokenLimit {
 | `{{diffs}}` | 当前组内所有文件的 diff，逐个包在 `<file>` 元素中，整体放在 `<review_files>` 里。 |
 | `{{file_list}}` | （仅 `GROUPING_TASK`）变更文件的元数据清单：路径、状态、`+`/`-` 行数。 |
 | `{{plan_guidance}}` | plan 阶段的输出，plan 被跳过时移除。 |
-| `{{confirmed_comments}}` | 前几轮已确认的发现；第 1 轮为空并被移除。 |
+| `{{reported_comments}}` | 前几轮报告的发现；第 1 轮为空并被移除。 |
 | `{{plan_tools}}` | plan 阶段工具定义的纯文本（由 `formatToolDefs` 渲染），用于 `PLAN_TASK` system prompt。 |
 | `{{requirement_background}}` | `--background` 或 `--background-file` 的有效内容（文件优先）。 |
 | `{{current_system_date_time}}` | 运行的本地时间戳，格式 `YYYY-MM-DD HH:MM`（无秒或时区）。 |
 | `{{context}}` | （仅压缩）要摘要的 XML 渲染消息。 |
-| `{{path}}` | 组的 key（组内文件路径，逗号分隔），用于 `REVIEW_FILTER_TASK`。 |
-| `{{comments}}` | 累积的评论（JSON），用于 `REVIEW_FILTER_TASK`。 |
 
 占位符替换位于
 [`agent.go`](https://github.com/alibaba/open-code-review/blob/main/internal/agent/agent.go)。

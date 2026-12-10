@@ -5,7 +5,6 @@ package main
 
 import (
 	"context"
-	"fmt"
 
 	"github.com/alibaba/open-code-review/internal/agent"
 	"github.com/alibaba/open-code-review/internal/diff"
@@ -30,33 +29,9 @@ func prepareReviewCodeTools(ctx context.Context, repoDir string, opts reviewOpti
 			return nil, err
 		}
 	}
-	reader := &tool.FileReader{
-		RepoDir: repoDir, Mode: mode, Ref: fileReadRef(mode, opts, resolution), Runner: runner,
-	}
-	setup := &reviewCodeTools{reader: reader, resolution: resolution}
-	if resolution == nil || (resolution.ResolvedBase == "" && !resolution.BaseIsEmpty) || (resolution.ResolvedBase != "" && resolution.BaseIsEmpty) {
-		return nil, fmt.Errorf("code access requires a resolved base or an empty tree")
-	}
-	previous := *reader
-	previous.Mode = tool.ModeCommit
-	previous.Ref = resolution.ResolvedBase
-	if resolution.BaseIsEmpty {
-		previous.Mode = tool.ModeEmpty
-	}
-	var err error
-	if mode != tool.ModeWorkspace {
-		if resolution.ResolvedHead == "" {
-			return nil, fmt.Errorf("comparison code access requires resolved comparison endpoints")
-		}
-		setup.access, err = tool.NewComparisonCodeAccess(*reader, previous)
-	} else {
-		if resolution.ResolvedHead != "" || resolution.ExactRange != "" {
-			return nil, fmt.Errorf("workspace code access cannot have a resolved head or range")
-		}
-		setup.access, err = tool.NewWorkspaceCodeAccess(*reader, previous)
-	}
+	reader, access, err := tool.NewResolvedCodeAccess(repoDir, mode, *resolution, runner)
 	if err != nil {
 		return nil, err
 	}
-	return setup, nil
+	return &reviewCodeTools{reader: reader, access: access, resolution: resolution}, nil
 }

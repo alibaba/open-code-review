@@ -165,6 +165,7 @@ JSONL 转录。它们完全存在于 `~/.opencodereview/` 下的磁盘上，绝�
 文件位于 OCR 存储目录（默认 `~/.opencodereview`）下的 `raw/<encoded-repo>/<session-id>.jsonl`。
 采集器只需监听 `raw/*/*.jsonl`，也能收到 `ocr review --analysis` 的分析请求。
 按 `task_type` 筛选：`analysis_task` 是分析主请求，`main_task` 是评审主请求；两者的上下文压缩请求均为 `memory_compression_task`。
+要查看集中核验候选评论的请求，按 `verify_task` 筛选。
 
 原始日志默认关闭。
 如果开启流式输出，抓取会先将整个响应体读完再交给后续处理。
@@ -261,8 +262,7 @@ OCR 导出**一切**。没有采样配置；OTel 的采样是 collector 的责�
 运行：
 
 - 1 个 `review.run` span + 1 个 `diff.parse` span + 每个被评审组 1 个
-  `subtask.execute.group.<group-key>` span（外加其 `plan.execute` / `main.loop` /
-  `review_filter.execute` 子 span）+ 每个决策点事件 1 个短生命周期的 `event.*` span，
+  `subtask.execute.group.<group-key>` span（外加其 `plan.execute` / `main.loop` 子 span）+ 每个决策点事件 1 个短生命周期的 `event.*` span，
   以及 `llm.request` 和 `tool.execute.<tool-name>` span。
 - span 总数取决于被评审的组、评审轮数、LLM 请求数和工具执行数，而不只取决于文件数。
 

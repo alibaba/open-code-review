@@ -102,7 +102,7 @@ func TestSealedInputPinsRunToAdmittedCommits(t *testing.T) {
 func runPathIdentity(t *testing.T, args Args) session.RunIdentity {
 	t.Helper()
 	a := &Agent{args: args}
-	if err := a.loadDiffs(context.Background()); err != nil {
+	if _, err := a.loadDiffs(context.Background()); err != nil {
 		t.Fatalf("loadDiffs: %v", err)
 	}
 	a.diffs, _ = summarizeSelection(a.selectFiles(a.diffs))

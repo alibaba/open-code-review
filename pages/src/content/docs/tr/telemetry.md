@@ -176,6 +176,7 @@ LLM'ye gönderilenleri ve yanıtları incelemek için [Oturum görüntüleyicisi
 Dosya, OCR depolama dizini (varsayılan: `~/.opencodereview`) altında `raw/<encoded-repo>/<session-id>.jsonl` yolunda bulunur.
 `raw/*/*.jsonl` dosyalarını izleyen bir toplayıcı, `ocr review --analysis` çalıştırıldığında analiz isteklerini de alır.
 `task_type` alanına göre filtreleme yaparken analizin ana istekleri için `analysis_task`, incelemenin ana istekleri için `main_task` değerini kullanın. Bağlam sıkıştırma istekleri her iki durumda da `memory_compression_task` türündedir.
+Aday yorumların topluca doğrulandığı istekleri görmek için `verify_task` değerini kullanın.
 
 Ham kayıt varsayılan olarak kapalıdır. Akış etkinse yanıt gövdesinin tamamı diğer işlem adımlarına verilmeden önce okunur. Başlıklar gizlenir; istek ve yanıt gövdeleri olduğu gibi kaydedilir.
 
@@ -266,7 +267,7 @@ Dosyada `telemetry.enabled=false` bırakıp çalıştırma başına `OCR_ENABLE_
 
 OCR **her şeyi** dışa aktarır. Örnekleme ayarı yoktur; OTel örneklemesinden toplayıcınız sorumludur. Tipik bir incelemede:
 
-- 1 `review.run` + 1 `diff.parse` span'i; incelenen grup başına 1 `subtask.execute.group.<group-key>` (ve `plan.execute` / `main.loop` / `review_filter.execute` alt span'leri); karar olayı başına 1 kısa ömürlü `event.*`; ayrıca `llm.request` ve `tool.execute.<tool-name>` span'leri.
+- 1 `review.run` + 1 `diff.parse` span'i; incelenen grup başına 1 `subtask.execute.group.<group-key>` (ve `plan.execute` / `main.loop` alt span'leri); karar olayı başına 1 kısa ömürlü `event.*`; ayrıca `llm.request` ve `tool.execute.<tool-name>` span'leri.
 - Toplam span sayısı yalnızca dosya sayısına değil; incelenen gruplara, inceleme turlarına, LLM isteklerine ve araç yürütmelerine bağlıdır.
 
 Aktarım **toplu ve asenkrondur**; inceleme döngüsünü engellemez. Toplayıcıya ulaşılamazsa OCR uyarı kaydedip devam eder; inceleme normal çıktısını üretir.
