@@ -503,7 +503,7 @@ func TestPeekSessionUnknownManifestIsLegacy(t *testing.T) {
 	path := filepath.Join(dir, "future.jsonl")
 	writeJSONL(t, path,
 		`{"type":"session_start","timestamp":"2025-01-01T00:00:00Z"}`,
-		`{"type":"session_end","files_reviewed":["a.go"],"run_manifest":{"schema_version":"ocr.run-manifest/v2","terminal_state":"complete"}}`)
+		`{"type":"session_end","files_reviewed":["a.go"],"run_manifest":{"schema_version":"ocr.run-manifest/v999","terminal_state":"complete"}}`)
 	s, err := peekSession(path)
 	if err != nil {
 		t.Fatal(err)

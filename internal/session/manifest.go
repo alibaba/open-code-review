@@ -19,10 +19,53 @@ import (
 	"github.com/alibaba/open-code-review/internal/model"
 )
 
-// ManifestSchemaVersion identifies the versioned, machine-readable coverage
-// contract emitted for a review (or scan) run. Consumers should gate on this
-// value; unknown future versions must be ignored rather than misread.
-const ManifestSchemaVersion = "ocr.run-manifest/v1"
+// ManifestSchemaVersion is retained byte-for-byte for legacy repo/default
+// runs. ManifestSchemaVersionV2 is mandatory for non-default execution so older
+// binaries reject the manifest instead of ignoring its execution metadata and
+// resuming it with different semantics.
+const (
+	ManifestSchemaVersion   = "ocr.run-manifest/v1"
+	ManifestSchemaVersionV2 = "ocr.run-manifest/v2"
+)
+
+// IsManifestSchemaSupported reports whether this build recognizes the manifest
+// schema version. Execution compatibility additionally depends on the recorded
+// modes; use IsManifestCompatible when admitting a manifest.
+func IsManifestSchemaSupported(version string) bool {
+	return version == ManifestSchemaVersion || version == ManifestSchemaVersionV2
+}
+
+// IsManifestCompatible reports whether this build may interpret the manifest's
+// execution semantics. Early uncommitted builds wrote non-default modes under
+// v1, which older binaries silently ignore. Only legacy/default execution is
+// valid under v1; v2 is valid for both default and non-default execution.
+func IsManifestCompatible(m *RunManifest) bool {
+	if m == nil || !IsManifestSchemaSupported(m.SchemaVersion) {
+		return false
+	}
+	ex := m.Execution
+	switch ex.ContextMode {
+	case "", ContextModeRepo, ContextModeDiff:
+	default:
+		return false
+	}
+	switch ex.GroupingMode {
+	case "", GroupingModeDefault, GroupingModePerFile:
+	default:
+		return false
+	}
+	switch ex.PlanningMode {
+	case "", PlanningModeDefault, PlanningModeDisabled:
+	default:
+		return false
+	}
+	if m.SchemaVersion == ManifestSchemaVersionV2 {
+		return true
+	}
+	return (ex.ContextMode == "" || ex.ContextMode == ContextModeRepo) &&
+		(ex.GroupingMode == "" || ex.GroupingMode == GroupingModeDefault) &&
+		(ex.PlanningMode == "" || ex.PlanningMode == PlanningModeDefault)
+}
 
 // OperationReview is the manifest operation for a diff review run. It is the
 // only operation wired in v1 (scan stays legacy with no manifest).
@@ -37,6 +80,33 @@ const (
 	InputModeCommit    = "commit"
 	InputModeWorkspace = "workspace"
 )
+
+const (
+	ContextModeRepo = "repo"
+	ContextModeDiff = "diff"
+
+	GroupingModeDefault = "default"
+	GroupingModePerFile = "per_file"
+
+	PlanningModeDefault  = "default"
+	PlanningModeDisabled = "disabled"
+)
+
+// GroupingModeFor maps the no-LLM-grouping option to its recorded execution mode.
+func GroupingModeFor(skipLLMGrouping bool) string {
+	if skipLLMGrouping {
+		return GroupingModePerFile
+	}
+	return GroupingModeDefault
+}
+
+// PlanningModeFor maps the no-plan option to its recorded execution mode.
+func PlanningModeFor(skipPlan bool) string {
+	if skipPlan {
+		return PlanningModeDisabled
+	}
+	return PlanningModeDefault
+}
 
 // validInputMode reports whether m is one of the three mandatory input modes.
 func validInputMode(m string) bool {
@@ -283,6 +353,18 @@ type ManifestExecution struct {
 	MaxToolRequestTimes   int    `json:"max_tool_request_times,omitempty"`
 	RuleConfigSHA256      string `json:"rule_config_sha256,omitempty"`
 	RuntimeConfigSHA256   string `json:"runtime_config_sha256,omitempty"`
+	ContextMode           string `json:"context_mode,omitempty"`
+	GroupingMode          string `json:"grouping_mode,omitempty"`
+	PlanningMode          string `json:"planning_mode,omitempty"`
+}
+
+func manifestSchemaForExecution(ex ManifestExecution) string {
+	if (ex.ContextMode != "" && ex.ContextMode != ContextModeRepo) ||
+		(ex.GroupingMode != "" && ex.GroupingMode != GroupingModeDefault) ||
+		(ex.PlanningMode != "" && ex.PlanningMode != PlanningModeDefault) {
+		return ManifestSchemaVersionV2
+	}
+	return ManifestSchemaVersion
 }
 
 // RunManifest is the immutable, versioned coverage snapshot of a single run.
@@ -414,7 +496,8 @@ func (b *ManifestBuilder) SetInput(in ManifestInput) {
 	}
 }
 
-// SetExecution sets the non-secret execution provenance.
+// SetExecution sets the non-secret execution provenance. Explicit default modes
+// are normalized away so repo/default runs keep their legacy v1 JSON bytes.
 func (b *ManifestBuilder) SetExecution(ex ManifestExecution) {
 	if b == nil {
 		return
@@ -422,6 +505,15 @@ func (b *ManifestBuilder) SetExecution(ex ManifestExecution) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if !b.frozen {
+		if ex.ContextMode == ContextModeRepo {
+			ex.ContextMode = ""
+		}
+		if ex.GroupingMode == GroupingModeDefault {
+			ex.GroupingMode = ""
+		}
+		if ex.PlanningMode == PlanningModeDefault {
+			ex.PlanningMode = ""
+		}
 		b.execution = ex
 	}
 }
@@ -794,7 +886,7 @@ func (b *ManifestBuilder) Frozen() bool {
 // while keeping recorded outcomes) and freezes the builder.
 //
 // A validation failure returns a non-nil error and does NOT freeze the builder,
-// so the caller sees a construction failure rather than an invalid v1 manifest.
+// so the caller sees a construction failure rather than an invalid manifest.
 // On success Finalize is idempotent: later calls return the same frozen manifest
 // (as an independent copy) and ignore elapsed. Finalize never infers a stop
 // cause from context state — callers record run_failure at the trigger site.
@@ -862,7 +954,7 @@ func (b *ManifestBuilder) Finalize(elapsed time.Duration) (RunManifest, error) {
 		return RunManifest{}, err
 	}
 	m := RunManifest{
-		SchemaVersion: ManifestSchemaVersion,
+		SchemaVersion: manifestSchemaForExecution(b.execution),
 		RunID:         b.runID,
 		ParentRunID:   b.parentRunID,
 		Operation:     b.operation,

@@ -51,6 +51,29 @@ func TestParseReviewFlagsProviderAndModelOverrides(t *testing.T) {
 	}
 }
 
+func TestParseReviewFlagsContextControls(t *testing.T) {
+	opts, err := parseReviewFlags(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if opts.context != "repo" || opts.noPlan || opts.noLLMGrouping {
+		t.Fatalf("default context controls = %+v", opts)
+	}
+	opts, err = parseReviewFlags([]string{"--context", "diff", "--no-plan", "--no-llm-grouping"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if opts.context != "diff" || !opts.noPlan || !opts.noLLMGrouping {
+		t.Fatalf("parsed context controls = %+v", opts)
+	}
+	if _, err := parseReviewFlags([]string{"--context", "tree"}); err == nil || !strings.Contains(err.Error(), "invalid --context") {
+		t.Fatalf("invalid context error = %v", err)
+	}
+	if _, err := parseReviewFlags([]string{"--context", "diff", "--commit", "abc123", "--analysis"}); err == nil || !strings.Contains(err.Error(), "--analysis cannot be combined with --context diff") {
+		t.Fatalf("diff analysis error = %v", err)
+	}
+}
+
 func TestParseReviewFlagsResume(t *testing.T) {
 	opts, err := parseReviewFlags([]string{"--from", "main", "--to", "feature", "--resume", "session-123"})
 	if err != nil {

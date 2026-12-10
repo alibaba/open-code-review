@@ -150,6 +150,44 @@ func TestValidateResume(t *testing.T) {
 			wantErr: "manifest schema",
 		},
 		{
+			name: "v2 corrupted execution mode is rejected",
+			parent: func(m *RunManifest) {
+				m.SchemaVersion = ManifestSchemaVersionV2
+				m.Execution.ContextMode = "corrupted"
+			},
+			wantErr: "unknown execution mode metadata",
+		},
+		{
+			name: "v2 manifest with default execution is accepted",
+			parent: func(m *RunManifest) {
+				m.SchemaVersion = ManifestSchemaVersionV2
+			},
+		},
+		{
+			name: "v1 diff context is rejected before execution comparison",
+			parent: func(m *RunManifest) {
+				m.Execution.ContextMode = ContextModeDiff
+			},
+			req:     func(r *ResumeRequest) { r.ContextMode = ContextModeDiff },
+			wantErr: "v1 non-default execution",
+		},
+		{
+			name: "v1 per-file grouping is rejected before execution comparison",
+			parent: func(m *RunManifest) {
+				m.Execution.GroupingMode = GroupingModePerFile
+			},
+			req:     func(r *ResumeRequest) { r.GroupingMode = GroupingModePerFile },
+			wantErr: "v1 non-default execution",
+		},
+		{
+			name: "v1 disabled planning is rejected before execution comparison",
+			parent: func(m *RunManifest) {
+				m.Execution.PlanningMode = PlanningModeDisabled
+			},
+			req:     func(r *ResumeRequest) { r.PlanningMode = PlanningModeDisabled },
+			wantErr: "v1 non-default execution",
+		},
+		{
 			name:    "non-review parent is rejected",
 			parent:  func(m *RunManifest) { m.Operation = "scan" },
 			wantErr: "operation",
@@ -163,6 +201,77 @@ func TestValidateResume(t *testing.T) {
 			name:    "changed input mode is rejected",
 			req:     func(r *ResumeRequest) { r.Identity.Mode = InputModeCommit },
 			wantErr: "input mode changed",
+		},
+		{
+			name: "legacy defaults accept explicit repo and default grouping",
+			req: func(r *ResumeRequest) {
+				r.ContextMode = ContextModeRepo
+				r.GroupingMode = GroupingModeDefault
+				r.PlanningMode = PlanningModeDefault
+			},
+		},
+		{
+			name:    "diff context cannot resume a legacy repo parent",
+			req:     func(r *ResumeRequest) { r.ContextMode = ContextModeDiff },
+			wantErr: "context mode changed",
+		},
+		{
+			name: "repo context cannot resume a diff parent",
+			parent: func(m *RunManifest) {
+				m.SchemaVersion = ManifestSchemaVersionV2
+				m.Execution.ContextMode = ContextModeDiff
+			},
+			wantErr: "context mode changed",
+		},
+		{
+			name: "matching diff context is accepted",
+			parent: func(m *RunManifest) {
+				m.SchemaVersion = ManifestSchemaVersionV2
+				m.Execution.ContextMode = ContextModeDiff
+			},
+			req: func(r *ResumeRequest) { r.ContextMode = ContextModeDiff },
+		},
+		{
+			name:    "per-file grouping cannot resume a default parent",
+			req:     func(r *ResumeRequest) { r.GroupingMode = GroupingModePerFile },
+			wantErr: "grouping mode changed",
+		},
+		{
+			name: "default grouping cannot resume a per-file parent",
+			parent: func(m *RunManifest) {
+				m.SchemaVersion = ManifestSchemaVersionV2
+				m.Execution.GroupingMode = GroupingModePerFile
+			},
+			wantErr: "grouping mode changed",
+		},
+		{
+			name: "matching per-file grouping is accepted",
+			parent: func(m *RunManifest) {
+				m.SchemaVersion = ManifestSchemaVersionV2
+				m.Execution.GroupingMode = GroupingModePerFile
+			},
+			req: func(r *ResumeRequest) { r.GroupingMode = GroupingModePerFile },
+		},
+		{
+			name:    "disabled planning cannot resume a default parent",
+			req:     func(r *ResumeRequest) { r.PlanningMode = PlanningModeDisabled },
+			wantErr: "planning mode changed",
+		},
+		{
+			name: "default planning cannot resume a disabled-planning parent",
+			parent: func(m *RunManifest) {
+				m.SchemaVersion = ManifestSchemaVersionV2
+				m.Execution.PlanningMode = PlanningModeDisabled
+			},
+			wantErr: "planning mode changed",
+		},
+		{
+			name: "matching disabled planning is accepted",
+			parent: func(m *RunManifest) {
+				m.SchemaVersion = ManifestSchemaVersionV2
+				m.Execution.PlanningMode = PlanningModeDisabled
+			},
+			req: func(r *ResumeRequest) { r.PlanningMode = PlanningModeDisabled },
 		},
 		{
 			name:    "changed repository identity is rejected",
@@ -245,6 +354,11 @@ func TestValidateResume(t *testing.T) {
 				t.Fatalf("want rejection mentioning %q, got accepted", tc.wantErr)
 			case tc.wantErr != "" && !strings.Contains(err.Error(), tc.wantErr):
 				t.Fatalf("error %q does not mention %q", err, tc.wantErr)
+			}
+			modeMismatch := tc.wantErr == "context mode changed" ||
+				tc.wantErr == "grouping mode changed" || tc.wantErr == "planning mode changed"
+			if modeMismatch && !strings.Contains(err.Error(), resumeModeHint) {
+				t.Fatalf("mode mismatch error %q does not suggest %q", err, resumeModeHint)
 			}
 		})
 	}

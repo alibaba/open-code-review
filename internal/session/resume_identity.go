@@ -31,9 +31,15 @@ type ResumeRequest struct {
 	Model            string
 	ProviderExplicit bool
 	ModelExplicit    bool
+	ContextMode      string
+	GroupingMode     string
+	PlanningMode     string
 }
 
-const resumeHint = "start a new review instead of resuming"
+const (
+	resumeHint     = "start a new review instead of resuming"
+	resumeModeHint = "resume with the same mode flags, or start a new review"
+)
 
 // ValidateResume reports whether req may reuse this parent's checkpoints.
 //
@@ -74,6 +80,38 @@ func (s *ResumeState) ValidateResume(req ResumeRequest) error {
 	}
 
 	m := s.Manifest
+	// Empty execution metadata is the legacy repo/default configuration.
+	parentContext, requestedContext := m.Execution.ContextMode, req.ContextMode
+	if parentContext == "" {
+		parentContext = ContextModeRepo
+	}
+	if requestedContext == "" {
+		requestedContext = ContextModeRepo
+	}
+	if parentContext != requestedContext {
+		return fmt.Errorf("resume rejected: context mode changed from %q to %q; %s", parentContext, requestedContext, resumeModeHint)
+	}
+	parentGrouping, requestedGrouping := m.Execution.GroupingMode, req.GroupingMode
+	if parentGrouping == "" {
+		parentGrouping = GroupingModeDefault
+	}
+	if requestedGrouping == "" {
+		requestedGrouping = GroupingModeDefault
+	}
+	if parentGrouping != requestedGrouping {
+		return fmt.Errorf("resume rejected: grouping mode changed from %q to %q; %s", parentGrouping, requestedGrouping, resumeModeHint)
+	}
+	parentPlanning, requestedPlanning := m.Execution.PlanningMode, req.PlanningMode
+	if parentPlanning == "" {
+		parentPlanning = PlanningModeDefault
+	}
+	if requestedPlanning == "" {
+		requestedPlanning = PlanningModeDefault
+	}
+	if parentPlanning != requestedPlanning {
+		return fmt.Errorf("resume rejected: planning mode changed from %q to %q; %s", parentPlanning, requestedPlanning, resumeModeHint)
+	}
+
 	providerChanged := m.Execution.Provider != req.Provider
 	if providerChanged && !req.ProviderExplicit {
 		return fmt.Errorf("resume rejected: provider changed from %q to %q without being asked for; %s to resume across providers on purpose", m.Execution.Provider, req.Provider, explicitFlagHint("--provider", req.Provider))
@@ -113,8 +151,13 @@ func (s *ResumeState) validateInputIdentity(id RunIdentity) error {
 		// is a session older than run manifests, or a run that failed before
 		// freezing one.
 		return fmt.Errorf("resume session %q closed without a run manifest, so its input identity cannot be verified — it either predates run manifests or failed before recording one; %s", s.SessionID, resumeHint)
-	case m.SchemaVersion != ManifestSchemaVersion:
-		return fmt.Errorf("resume session %q carries manifest schema %q, but this build can only verify %q; %s", s.SessionID, m.SchemaVersion, ManifestSchemaVersion, resumeHint)
+	case !IsManifestSchemaSupported(m.SchemaVersion):
+		return fmt.Errorf("resume session %q carries manifest schema %q, but this build can only verify %q or %q; %s", s.SessionID, m.SchemaVersion, ManifestSchemaVersion, ManifestSchemaVersionV2, resumeHint)
+	case !IsManifestCompatible(m):
+		if m.SchemaVersion == ManifestSchemaVersionV2 {
+			return fmt.Errorf("resume session %q carries unknown execution mode metadata (context_mode=%q, grouping_mode=%q, planning_mode=%q); %s", s.SessionID, m.Execution.ContextMode, m.Execution.GroupingMode, m.Execution.PlanningMode, resumeHint)
+		}
+		return fmt.Errorf("resume session %q carries v1 non-default execution metadata (context_mode=%q, grouping_mode=%q, planning_mode=%q); non-default execution requires manifest schema %q; %s", s.SessionID, m.Execution.ContextMode, m.Execution.GroupingMode, m.Execution.PlanningMode, ManifestSchemaVersionV2, resumeHint)
 	case m.Operation != OperationReview:
 		return fmt.Errorf("resume session %q recorded operation %q, not %q; %s", s.SessionID, m.Operation, OperationReview, resumeHint)
 	case len(m.Coverage.Selected) == 0:

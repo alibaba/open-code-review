@@ -196,6 +196,35 @@ func TestSessionRecordsIncludeLLMSource(t *testing.T) {
 	}
 }
 
+func TestSessionStartPlanningProvenance(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		planningMode string
+		wantRecorded bool
+	}{
+		{name: "legacy default omitted"},
+		{name: "explicit default omitted", planningMode: PlanningModeDefault},
+		{name: "disabled recorded", planningMode: PlanningModeDisabled, wantRecorded: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			setTestHome(t, t.TempDir())
+			repoDir := t.TempDir()
+			history := New(repoDir, "main", "model", SessionOptions{PlanningMode: tc.planningMode})
+			if err := history.Finalize(); err != nil {
+				t.Fatalf("Finalize: %v", err)
+			}
+			records := readJSONLRecords(t, sessionJSONLPath(t, repoDir, history.SessionID))
+			got, exists := records[0]["planningMode"]
+			if exists != tc.wantRecorded {
+				t.Fatalf("planningMode presence = %v, want %v; record=%v", exists, tc.wantRecorded, records[0])
+			}
+			if tc.wantRecorded && got != PlanningModeDisabled {
+				t.Fatalf("planningMode = %v, want %q", got, PlanningModeDisabled)
+			}
+		})
+	}
+}
+
 func sessionJSONLPath(t *testing.T, repoDir, sessionID string) string {
 	t.Helper()
 	home, err := os.UserHomeDir()
@@ -583,5 +612,44 @@ func TestWholeRepoScanPathScopeResumeRoundTrip(t *testing.T) {
 	}
 	if err := state.ValidateScanOptions([]string{"internal/scan"}); err == nil {
 		t.Fatal("expected scoped resume mismatch")
+	}
+}
+
+func TestSessionStartContextProvenance(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		contextMode  string
+		groupingMode string
+		present      bool
+	}{
+		{name: "legacy default remains absent"},
+		{name: "explicit defaults remain absent", contextMode: ContextModeRepo, groupingMode: GroupingModeDefault},
+		{name: "non-default modes are recorded", contextMode: ContextModeDiff, groupingMode: GroupingModePerFile, present: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			repoDir := t.TempDir()
+			sh := New(repoDir, "main", "test-model", SessionOptions{
+				ContextMode: tc.contextMode, GroupingMode: tc.groupingMode,
+			})
+			if err := sh.Finalize(); err != nil {
+				t.Fatal(err)
+			}
+			records := readJSONLRecords(t, sessionJSONLPath(t, repoDir, sh.SessionID))
+			for _, record := range records {
+				if record["type"] != "session_start" {
+					continue
+				}
+				_, hasContext := record["contextMode"]
+				_, hasGrouping := record["groupingMode"]
+				if hasContext != tc.present || hasGrouping != tc.present {
+					t.Fatalf("context provenance presence = %v/%v, want %v: %+v", hasContext, hasGrouping, tc.present, record)
+				}
+				if tc.present && (record["contextMode"] != ContextModeDiff || record["groupingMode"] != GroupingModePerFile) {
+					t.Fatalf("wrong context provenance: %+v", record)
+				}
+				return
+			}
+			t.Fatal("missing session_start")
+		})
 	}
 }

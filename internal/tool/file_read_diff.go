@@ -106,8 +106,8 @@ func (p *FileReadDiffProvider) Execute(_ context.Context, args map[string]any) (
 // that do have diffs lets the model correct the request instead of re-reading
 // the same file under another spelling.
 //
-// Naming file_read_diff here would send the model back to the call that just
-// failed, so the way to reach a file outside the change set is file_read.
+// Recovery guidance stays within the reviewed input: repository-wide reads are
+// not available in every mode that uses this provider.
 func (p *FileReadDiffProvider) notFoundMessage(missing []string) string {
 	var sb strings.Builder
 	sb.WriteString("Error: diff not found for: ")
@@ -118,7 +118,7 @@ func (p *FileReadDiffProvider) notFoundMessage(missing []string) string {
 	if len(available) == 0 {
 		// Nothing to point at. State only what the snapshot says and leave the
 		// mode out of it: the message cannot tell why the snapshot is empty.
-		sb.WriteString("This run has no diffs. Read the file with file_read instead.\n")
+		sb.WriteString("No reviewed file content is available. Verify that the reviewed input and requested paths are correct.\n")
 		return sb.String()
 	}
 
@@ -131,6 +131,6 @@ func (p *FileReadDiffProvider) notFoundMessage(missing []string) string {
 	if rest := len(available) - len(listed); rest > 0 {
 		fmt.Fprintf(&sb, " (and %d more)", rest)
 	}
-	sb.WriteString("\nUse one of those paths, or file_read for a file outside the reviewed set.\n")
+	sb.WriteString("\nUse one of those reviewed paths.\n")
 	return sb.String()
 }

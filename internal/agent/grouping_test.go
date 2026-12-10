@@ -406,6 +406,28 @@ func TestGroupDiffs_SkipLogReportsActualShape(t *testing.T) {
 	}
 }
 
+func TestAgentGroupDiffsSkipsLLMWhenRequested(t *testing.T) {
+	diffs := []model.Diff{{NewPath: "a.go", Insertions: 1}, {NewPath: "b.go", Insertions: 1}}
+	client := &fakeGroupingClient{response: `[{"label":"all","files":[0,1]}]`}
+	reviewer := &Agent{args: Args{
+		SkipLLMGrouping: true,
+		LLMClient:       client,
+		Template:        groupingSkipTemplate(2, 200),
+	}}
+	result := reviewer.groupDiffs(context.Background(), diffs)
+	if client.called {
+		t.Fatal("grouping LLM was called despite deterministic grouping")
+	}
+	if len(result.groups) != 2 {
+		t.Fatalf("groups = %d, want one per file", len(result.groups))
+	}
+	for i, group := range result.groups {
+		if len(group.Diffs) != 1 || group.Label != diffs[i].NewPath {
+			t.Errorf("group %d = %+v, want only %s", i, group, diffs[i].NewPath)
+		}
+	}
+}
+
 func TestGroupDiffs_AtFileThresholdCallsLLM(t *testing.T) {
 	// Exactly at GroupingMinFiles: the LLM decides, and churn is not consulted.
 	diffs := []model.Diff{

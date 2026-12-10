@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/alibaba/open-code-review/internal/config/template"
+	"github.com/alibaba/open-code-review/internal/session"
 	"github.com/spf13/cobra"
 )
 
@@ -127,6 +128,13 @@ func normalizeDiffTarget(from, to, commit string) string {
 }
 
 func validateReviewOptions(opts *reviewOptions) error {
+	switch opts.context {
+	case "":
+		opts.context = session.ContextModeRepo
+	case session.ContextModeRepo, session.ContextModeDiff:
+	default:
+		return fmt.Errorf("invalid --context value %q: must be 'repo' or 'diff'", opts.context)
+	}
 	opts.to = normalizeDiffTarget(opts.from, opts.to, opts.commit)
 	if err := validateDiffMode(opts.from, opts.to, opts.commit); err != nil {
 		return err
@@ -224,7 +232,11 @@ func registerReviewFlags(cmd *cobra.Command, opts *reviewOptions) {
 	addModelFlag(cmd, &opts.model)
 	cmd.Flags().StringVar(&opts.effort, "effort", "", "review effort preset: low | medium | high (\"\" = configured or default medium)")
 	cmd.RegisterFlagCompletionFunc("effort", completeEnum(template.EffortNames()...))
+	cmd.Flags().StringVar(&opts.context, "context", session.ContextModeRepo, "model context: repo (repository tools) or diff (changed-file diffs only)")
+	cmd.RegisterFlagCompletionFunc("context", completeEnum(session.ContextModeRepo, session.ContextModeDiff))
 	cmd.Flags().BoolVar(&opts.noFilter, "no-filter", false, "keep all review comments without LLM post-filtering")
+	cmd.Flags().BoolVar(&opts.noPlan, "no-plan", false, "skip the per-group PLAN_TASK pre-pass")
+	cmd.Flags().BoolVar(&opts.noLLMGrouping, "no-llm-grouping", false, "skip LLM grouping and review one file per group")
 	cmd.Flags().IntVar(&opts.analysisMaxTokensBudget, "analysis-max-tokens-budget", 0, "cap total input and output tokens for Analysis only (0 = unlimited)")
 	cmd.Flags().BoolVar(&opts.analysis, "analysis", false, "include Behavior, Impact, and maintainer decisions (commit or range only; text/json); incomplete Analysis warns without changing the Review exit status")
 	addPreviewFlag(cmd, &opts.preview)

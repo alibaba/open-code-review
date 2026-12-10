@@ -51,7 +51,10 @@ type reviewOptions struct {
 	maxTokens               int
 	maxTokensBudget         int
 	effort                  string
+	context                 string
 	noFilter                bool
+	noPlan                  bool
+	noLLMGrouping           bool
 	preview                 bool
 	analysis                bool
 	analysisMaxTokensBudget int
@@ -241,12 +244,17 @@ func executeReviewContext(ctx context.Context, opts reviewOptions) (retErr error
 	}
 	tools := buildToolRegistryWithCodeAccess(rt.Collector, codeTools.reader, codeTools.access)
 
-	mcpClients := initMCPClients(ctx, rt.AppCfg, tools, cc.RepoDir, Version)
+	var mcpClients []*mcp.Client
+	if opts.context != session.ContextModeDiff {
+		mcpClients = initMCPClients(ctx, rt.AppCfg, tools, cc.RepoDir, Version)
+	}
 	defer closeReviewMCPClients(mcpClients)
 
-	mcpToolDefs := mcp.CollectToolDefs(mcpClients, tools)
-	planToolDefs = append(planToolDefs, mcpToolDefs...)
-	mainToolDefs = append(mainToolDefs, mcpToolDefs...)
+	if opts.context != session.ContextModeDiff {
+		mcpToolDefs := mcp.CollectToolDefs(mcpClients, tools)
+		planToolDefs = append(planToolDefs, mcpToolDefs...)
+		mainToolDefs = append(mainToolDefs, mcpToolDefs...)
+	}
 
 	ag := agent.New(agent.Args{
 		AnalysisEnabled:       opts.analysis,
@@ -255,6 +263,7 @@ func executeReviewContext(ctx context.Context, opts reviewOptions) (retErr error
 		To:                    opts.to,
 		Commit:                opts.commit,
 		ReviewMode:            reviewModeFromOptions(opts),
+		ContextMode:           opts.context,
 		Template:              *cc.Template,
 		SystemRule:            cc.Resolver,
 		FileFilter:            cc.FileFilter,
@@ -276,6 +285,8 @@ func executeReviewContext(ctx context.Context, opts reviewOptions) (retErr error
 		SealedInput:           codeTools.resolution,
 		MaxTokensBudget:       int64(opts.maxTokensBudget),
 		SkipFilter:            opts.noFilter,
+		SkipPlan:              opts.noPlan,
+		SkipLLMGrouping:       opts.noLLMGrouping,
 		RuntimeConfig:         rt.RuntimeConfig,
 	})
 
@@ -501,6 +512,9 @@ func validateResumeIdentity(ctx context.Context, cc *commonContext, opts reviewO
 		Model:            rt.Model,
 		ProviderExplicit: opts.provider != "",
 		ModelExplicit:    opts.model != "",
+		ContextMode:      opts.context,
+		GroupingMode:     session.GroupingModeFor(opts.noLLMGrouping),
+		PlanningMode:     session.PlanningModeFor(opts.noPlan),
 	}); err != nil {
 		return nil, err
 	}
