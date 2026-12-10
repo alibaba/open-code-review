@@ -2,17 +2,17 @@
 // Copyright 2026 alibaba/open-code-review Contributors
 
 import React, { Suspense, useEffect } from 'react';
-import { Routes, Route, matchPath } from 'react-router-dom';
+import { Navigate, Routes, Route, matchPath } from 'react-router-dom';
 import LandingPage from './components/LandingPage';
 import ErrorBoundary from './components/ErrorBoundary';
 import { useTransitionedLocation } from './hooks/useTransitionedLocation';
 import { useTranslation } from './i18n';
+import { QUICK_START_DOC_PATH } from './routes';
 import FeaturesPage from './pages/FeaturesPage';
 import FeaturesRoutePage from './pages/FeaturesRoutePage';
 import NotFoundPage from './pages/NotFoundPage';
 
 const BenchmarkPage = React.lazy(() => import(/* webpackChunkName: "benchmark-page" */ './pages/BenchmarkPage'));
-const QuickStartPage = React.lazy(() => import(/* webpackChunkName: "quickstart-page" */ './pages/QuickStartPage'));
 const DocsPage = React.lazy(() => import(/* webpackChunkName: "docs-page" */ './pages/DocsPage'));
 const BlogPage = React.lazy(() => import(/* webpackChunkName: "blog-page" */ './pages/BlogPage'));
 
@@ -89,7 +89,7 @@ const App: React.FC = () => {
             <Route path="/" element={<LandingPage><FeaturesPage /></LandingPage>} />
             <Route path="/features" element={<LandingPage><FeaturesRoutePage /></LandingPage>} />
             <Route path="/benchmark/:editionId?" element={<LandingPage><BenchmarkPage /></LandingPage>} />
-            <Route path="/quickstart" element={<LandingPage><QuickStartPage /></LandingPage>} />
+            <Route path="/quickstart" element={<Navigate to={QUICK_START_DOC_PATH} replace />} />
             <Route path="/docs" element={<DocsPage />} />
             <Route path="/docs/:slug" element={<DocsPage />} />
             <Route path="/blog" element={<BlogPage />} />

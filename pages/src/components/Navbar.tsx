@@ -2,9 +2,10 @@
 // Copyright 2026 alibaba/open-code-review Contributors
 
 import React, { useState, useRef, useEffect } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { useTranslation } from '../i18n';
 import { useResponsive } from '../hooks/useResponsive';
+import { QUICK_START_DOC_PATH } from '../routes';
 import socialIcon from '../assets/icons/icon-github.svg';
 import brandIcon from '../assets/images/brandicon.svg';
 
@@ -46,7 +47,6 @@ const DEFAULT_LANG_BADGE_FONT = "'PingFang SC', -apple-system, sans-serif";
 const navTabs = [
   { path: '/features', labelKey: 'navbar.features' },
   { path: '/benchmark', labelKey: 'navbar.benchmark' },
-  { path: '/quickstart', labelKey: 'navbar.quickstart' },
   { path: '/docs', labelKey: 'navbar.docs' },
   { path: '/blog', labelKey: 'navbar.blog' },
 ];
@@ -55,7 +55,6 @@ const Navbar: React.FC = () => {
   const { language, setLanguage, t } = useTranslation();
   const { isMobile } = useResponsive();
   const location = useLocation();
-  const navigate = useNavigate();
   const [langOpen, setLangOpen] = useState(false);
   const langRef = useRef<HTMLDivElement>(null);
   const menuRef = useRef<HTMLDetailsElement>(null);
@@ -101,12 +100,9 @@ const Navbar: React.FC = () => {
         }}
       >
         {/* Logo */}
-        <div
-          style={{ display: 'flex', alignItems: 'center', cursor: 'pointer' }}
-          onClick={() => navigate('/')}
-        >
-          <img src={brandIcon} alt="Open Code Review" style={{ height: isMobile ? 20 : 24 }} />
-        </div>
+        <Link to="/" className="flex min-w-0 items-center">
+          <img src={brandIcon} alt="Open Code Review" style={{ height: isMobile ? 20 : 24, objectFit: 'contain' }} />
+        </Link>
 
         {/* Nav Tabs - hidden on mobile */}
         {!isMobile && (
@@ -147,7 +143,7 @@ const Navbar: React.FC = () => {
         )}
 
         {/* Right section */}
-        <div style={{ display: 'flex', justifyContent: 'flex-start', alignItems: 'center', gap: isMobile ? 8 : 16 }}>
+        <div style={{ display: 'flex', flexShrink: 0, alignItems: 'center', gap: isMobile ? 8 : 16 }}>
           {isMobile && (
             <details className="mobile-nav" ref={menuRef} onKeyDown={event => {
               if (event.key === 'Escape' && menuRef.current) {
@@ -240,8 +236,8 @@ const Navbar: React.FC = () => {
           >
             <img src={socialIcon} alt="GitHub" style={{ width: 22, height: 22 }} />
           </a>
-          <button
-            onClick={() => navigate('/quickstart')}
+          <Link
+            to={QUICK_START_DOC_PATH}
             style={{
               height: 32,
               display: 'flex',
@@ -259,7 +255,7 @@ const Navbar: React.FC = () => {
             }}
           >
             {t('navbar.getStarted')}
-          </button>
+          </Link>
         </div>
       </div>
     </nav>

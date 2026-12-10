@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 alibaba/open-code-review Contributors
 
-import { render, screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it, vi } from 'vitest';
 import { LanguageProvider } from '../i18n';
 import { extractHeadings } from '../utils/extractHeadings';
 import MarkdownRenderer from './MarkdownRenderer';
@@ -13,6 +14,33 @@ import MarkdownRenderer from './MarkdownRenderer';
 const H2 = 'Что делает навык'; // allow-non-english: fixture heading that cannot produce an ASCII slug
 const H4 = 'Публикация'; // allow-non-english: fixture heading that cannot produce an ASCII slug
 const CONTENT = `## ${H2} {#what-the-skill-does}\n\n#### ${H4} {#service-account}`;
+
+describe('MarkdownRenderer code copying', () => {
+  it('announces successive keyboard copies and a failure in the same live region', async () => {
+    const user = userEvent.setup();
+    vi.stubGlobal('isSecureContext', true);
+    try {
+      render(<LanguageProvider><MarkdownRenderer content={'```\nocr review\n```'} /></LanguageProvider>);
+      const status = screen.getByRole('status');
+      expect(status).toBeEmptyDOMElement();
+      await user.tab();
+      expect(screen.getByRole('button', { name: 'Copy' })).toHaveFocus();
+      await user.keyboard('{Enter}');
+      expect(await navigator.clipboard.readText()).toBe('ocr review');
+      const firstNotice = within(status).getByText('Copied!');
+      await user.keyboard('{Enter}');
+      expect(firstNotice).not.toBeInTheDocument();
+      expect(status).toHaveTextContent('Copied!');
+      vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValueOnce(new Error('Permission denied'));
+      await user.keyboard('{Enter}');
+      expect(status).toHaveTextContent('Copy failed');
+      expect(screen.getByRole('status')).toBe(status);
+    } finally {
+      vi.restoreAllMocks();
+      vi.unstubAllGlobals();
+    }
+  });
+});
 
 describe('MarkdownRenderer heading IDs', () => {
   it('renders an explicit heading ID without displaying its marker', () => {

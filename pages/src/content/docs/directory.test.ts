@@ -42,6 +42,14 @@ const EXPECTED_SLUG_ORDER: readonly DocSlug[] = [
 ];
 
 describe('docs directory', () => {
+  it.each([...LANGUAGES, 'vi', 'id'] as const)('serves quick start and agent setup for %s', async language => {
+    const docs = await loadLanguageContent(language);
+    const english = isPartialLocale(language) ? await loadLanguageContent('en') : undefined;
+    for (const slug of ['quickstart', 'agent-skill'] as const) {
+      expect(getDocContent(slug, { language, docs, english }).trim()).not.toBe('');
+    }
+  });
+
   it('availability matches the real language bundles', async () => {
     for (const lang of LANGUAGES) {
       const docs = await loadLanguageContent(lang);
