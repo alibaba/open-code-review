@@ -5,6 +5,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useTranslation } from '../i18n';
 import { useResponsive } from '../hooks/useResponsive';
+import { QUICK_START_DOC_PATH } from '../routes';
 import socialIcon from '../assets/icons/icon-github.svg';
 import brandIcon from '../assets/images/brandicon.svg';
 
@@ -101,7 +102,7 @@ const Navbar: React.FC = () => {
       >
         {/* Logo */}
         <div
-          style={{ display: 'flex', alignItems: 'center', minWidth: 0, cursor: 'pointer' }}
+          className="flex min-w-0 cursor-pointer items-center"
           onClick={() => navigate('/')}
         >
           <img src={brandIcon} alt="Open Code Review" style={{ height: isMobile ? 20 : 24, objectFit: 'contain' }} />
@@ -240,7 +241,7 @@ const Navbar: React.FC = () => {
             <img src={socialIcon} alt="GitHub" style={{ width: 22, height: 22 }} />
           </a>
           <Link
-            to="/docs/quickstart"
+            to={QUICK_START_DOC_PATH}
             style={{
               height: 32,
               display: 'flex',

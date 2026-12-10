@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 alibaba/open-code-review Contributors
 
-import React, { Suspense, useCallback, useState, useEffect, useRef } from 'react';
+import React, { Suspense, useState, useEffect, useRef } from 'react';
 import ReactDOM from 'react-dom';
 import { Link } from 'react-router-dom';
 import { useTranslation } from '../i18n';
@@ -146,6 +146,29 @@ const PRIMARY_CHANNELS = INSTALL_CHANNELS.filter((ch) => ch.primary);
 const SECONDARY_CHANNELS = INSTALL_CHANNELS.filter((ch) => !ch.primary);
 const AGENT_INSTALL_COMMAND = 'npx skills add alibaba/open-code-review';
 
+async function copyCommand(text: string): Promise<boolean> {
+  if (navigator.clipboard && window.isSecureContext) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {}
+  }
+
+  const textarea = document.createElement('textarea');
+  textarea.value = text;
+  textarea.style.position = 'fixed';
+  textarea.style.opacity = '0';
+  document.body.appendChild(textarea);
+  try {
+    textarea.select();
+    return document.execCommand('copy');
+  } catch {
+    return false;
+  } finally {
+    textarea.remove();
+  }
+}
+
 function InstallCommand({ command, onCopy }: { command: string; onCopy: (command: string) => void }) {
   const { t } = useTranslation();
   return (
@@ -169,8 +192,7 @@ const HeroSection: React.FC = () => {
   const { t } = useTranslation();
   const { isMobile, isTablet, isDesktop } = useResponsive();
   const twoCol = isDesktop;
-  const [toastVisible, setToastVisible] = useState(false);
-  const [toastMessage, setToastMessage] = useState('');
+  const [toast, setToast] = useState<{ id: number; message: string } | null>(null);
   const [showShaderBackground, setShowShaderBackground] = useState(false);
   const [activeChannelKey, setActiveChannelKey] = useState(INSTALL_CHANNELS[0].key);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -179,45 +201,17 @@ const HeroSection: React.FC = () => {
   const activeChannel = INSTALL_CHANNELS.find((ch) => ch.key === activeChannelKey) ?? INSTALL_CHANNELS[0];
   const activeIsSecondary = !activeChannel.primary;
 
-  const showToast = (message: string) => {
-    setToastMessage(message);
-    setToastVisible(true);
+  const handleCopy = async (text: string) => {
+    const copied = await copyCommand(text);
+    const message = t(copied ? 'hero.copied' : 'hero.copyFailed');
+    setToast(previous => ({ id: (previous?.id ?? 0) + 1, message }));
   };
-
-  const fallbackCopy = (text: string) => {
-    const textarea = document.createElement('textarea');
-    textarea.value = text;
-    textarea.style.position = 'fixed';
-    textarea.style.opacity = '0';
-    document.body.appendChild(textarea);
-    textarea.select();
-    const success = document.execCommand('copy');
-    document.body.removeChild(textarea);
-    if (success) {
-      showToast(t('hero.copied'));
-    } else {
-      showToast(t('hero.copyFailed'));
-    }
-  };
-
-  const handleCopy = useCallback(async (text: string) => {
-    if (navigator.clipboard && window.isSecureContext) {
-      try {
-        await navigator.clipboard.writeText(text);
-        showToast(t('hero.copied'));
-      } catch {
-        fallbackCopy(text);
-      }
-    } else {
-      fallbackCopy(text);
-    }
-  }, [t]);
 
   useEffect(() => {
-    if (!toastVisible) return;
-    const timer = setTimeout(() => setToastVisible(false), 1200);
+    if (!toast) return;
+    const timer = setTimeout(() => setToast(null), 1200);
     return () => clearTimeout(timer);
-  }, [toastVisible]);
+  }, [toast]);
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -600,22 +594,13 @@ const HeroSection: React.FC = () => {
         </div>
       </div>
     </section>
-    {toastVisible && ReactDOM.createPortal(
-      <div role="status" style={{
-        position: 'fixed',
-        top: 88,
-        left: '50%',
-        transform: 'translateX(-50%)',
-        background: 'rgba(255,255,255,0.1)',
-        border: '1px solid rgba(255,255,255,0.2)',
-        color: 'rgba(255,255,255,0.85)',
-        padding: '5px 14px',
-        borderRadius: 6,
-        fontSize: 12,
-        zIndex: 9999,
-        backdropFilter: 'blur(8px)',
-      }}>
-        {toastMessage}
+    {ReactDOM.createPortal(
+      <div role="status" aria-atomic="true" className="pointer-events-none fixed left-1/2 top-[88px] z-[9999] -translate-x-1/2">
+        {toast && (
+          <div key={toast.id} className="rounded-md border border-white/20 bg-white/10 px-3.5 py-[5px] text-xs text-white/85 backdrop-blur-sm">
+            {toast.message}
+          </div>
+        )}
       </div>,
       document.body
     )}

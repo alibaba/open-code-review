@@ -2,7 +2,7 @@
 // Copyright 2026 alibaba/open-code-review Contributors
 
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { LanguageProvider } from '../i18n';
@@ -45,6 +45,36 @@ describe('HeroSection install channels', () => {
       expect(screen.getByRole('status')).toHaveTextContent('Copied!');
     } finally {
       vi.unstubAllGlobals();
+    }
+  });
+
+  it.each(['Copied!', 'Copy failed'])('keeps the second copy result (%s) for its full duration', async expected => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    vi.stubGlobal('isSecureContext', true);
+    try {
+      userEvent.setup();
+      renderHero();
+      const status = screen.getByRole('status');
+      expect(status).toBeEmptyDOMElement();
+
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: /^Copy: npm / })); });
+      const firstMessage = within(status).getByText('Copied!');
+      act(() => { vi.advanceTimersByTime(800); });
+
+      if (expected === 'Copy failed') {
+        vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValueOnce(new Error('Permission denied'));
+      }
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: /^Copy: npx / })); });
+      expect(firstMessage).not.toBeInTheDocument();
+      act(() => { vi.advanceTimersByTime(1199); });
+      expect(within(status).getByText(expected)).toBeVisible();
+      act(() => { vi.advanceTimersByTime(1); });
+      expect(status).toBeEmptyDOMElement();
+      expect(screen.getByRole('status')).toBe(status);
+    } finally {
+      vi.restoreAllMocks();
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
     }
   });
 

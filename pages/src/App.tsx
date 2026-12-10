@@ -7,6 +7,7 @@ import LandingPage from './components/LandingPage';
 import ErrorBoundary from './components/ErrorBoundary';
 import { useTransitionedLocation } from './hooks/useTransitionedLocation';
 import { useTranslation } from './i18n';
+import { QUICK_START_DOC_PATH } from './routes';
 import FeaturesPage from './pages/FeaturesPage';
 import FeaturesRoutePage from './pages/FeaturesRoutePage';
 import NotFoundPage from './pages/NotFoundPage';
@@ -88,7 +89,7 @@ const App: React.FC = () => {
             <Route path="/" element={<LandingPage><FeaturesPage /></LandingPage>} />
             <Route path="/features" element={<LandingPage><FeaturesRoutePage /></LandingPage>} />
             <Route path="/benchmark/:editionId?" element={<LandingPage><BenchmarkPage /></LandingPage>} />
-            <Route path="/quickstart" element={<Navigate to="/docs/quickstart" replace />} />
+            <Route path="/quickstart" element={<Navigate to={QUICK_START_DOC_PATH} replace />} />
             <Route path="/docs" element={<DocsPage />} />
             <Route path="/docs/:slug" element={<DocsPage />} />
             <Route path="/blog" element={<BlogPage />} />
