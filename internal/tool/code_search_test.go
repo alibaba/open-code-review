@@ -926,6 +926,35 @@ func TestCodeSearchLongLineWindows(t *testing.T) {
 	}
 }
 
+func TestRegexSearchLineWindows(t *testing.T) {
+	dir := setupTestRepo(t)
+	writeTestFile(t, dir, "bundle.js", "")
+	comparisonGit(t, dir, "add", "bundle.js")
+	search := NewCodeSearch(&FileReader{RepoDir: dir, Mode: ModeWorkspace})
+	pad := strings.Repeat("x", 4096)
+	short := "1:baseUrl:" + pad[:502]
+	const pattern = `base(Url|Path)`
+	const runeText = "\u754c"
+	multibyte := strings.Repeat(runeText, 100)
+	for _, tc := range []struct{ name, pattern, line, want string }{
+		{"exactly_512", pattern, short, short},
+		{"first_of_two", pattern, pad + "baseUrl" + pad + "basePath", pad[:256] + "baseUrl" + pad[:249]},
+		{"line_start", pattern, "basePath" + pad[:505], "basePath" + pad[:248]},
+		{"wide_match", `x{600}`, "prefix:" + pad, "prefix:" + pad[:256]},
+		{"utf8_edges", pattern, multibyte + "basePath" + multibyte, strings.Repeat(runeText, 85) + "basePath" + strings.Repeat(runeText, 82)},
+		{"zero_width_at_end", `$`, pad, pad[:256]},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			writeTestFile(t, dir, "bundle.js", "\n"+tc.line+"\n")
+			result, err := search.Execute(t.Context(), map[string]any{"search_text": tc.pattern, "use_perl_regexp": true, "file_patterns": []any{"bundle.js"}})
+			want := "2|" + tc.want + "\n"
+			if err != nil || !strings.Contains(result, "\n"+want) || strings.Contains(result, SearchExcerptHint) != (len(tc.line) > 512) {
+				t.Fatalf("search for %q: got %q, %v; want row %q", tc.pattern, result, err, want)
+			}
+		})
+	}
+}
+
 func TestLiteralRowBudget(t *testing.T) {
 	const query = "token"
 	pad := strings.Repeat("x", 600)
@@ -998,8 +1027,8 @@ func TestLiteralByteLimits(t *testing.T) {
 	if err != nil && strings.Contains(err.Error(), "Perl-compatible regular expressions") {
 		t.Skipf("Git has no PCRE support: %v", err)
 	}
-	if err != nil || !strings.Contains(result, "2|"+tooLong+pad[:512]+"\n") {
-		t.Fatal("the literal byte limits should not apply to regex searches", err)
+	if err != nil || !strings.Contains(result, "2|"+query+"\n") {
+		t.Fatalf("257-byte regex should still match and return an excerpt: %q, %v", result, err)
 	}
 }
 
@@ -1012,24 +1041,24 @@ func TestLiteralRuneBoundaries(t *testing.T) {
 		{"\u754c", "\u754c"},
 	} {
 		line := pad + "x" + tc.hit + "y" + pad
-		got := literalSearchSnippet(line, tc.query, len(pad)+1)
+		got := searchSnippet(line, tc.query, len(pad)+1, false)
 		if len(got) > 512 || len(got) < 508 || !utf8.ValidString(got) || !strings.Contains(got, tc.hit) || !strings.Contains(line, got) {
 			t.Errorf("invalid window for %q: %q", tc.query, got)
 		}
 	}
 	wideHit := strings.Repeat("\u212a", 256)
-	got := literalSearchSnippet(pad+wideHit+pad, strings.Repeat("k", 256), len(pad))
+	got := searchSnippet(pad+wideHit+pad, strings.Repeat("k", 256), len(pad), false)
 	if got != wideHit[:510] {
 		t.Fatalf("a folded match larger than 512 bytes must stop at a rune boundary: %q", got)
 	}
-	if got := literalSearchSnippet("hit"+strings.Repeat("\x80", 600), "hit", 0); got != "hit" {
+	if got := searchSnippet("hit"+strings.Repeat("\x80", 600), "hit", 0, false); got != "hit" {
 		t.Fatalf("invalid trailing bytes removed part of the match: %q", got)
 	}
 	query := strings.Repeat("k", 100)
 	hit := strings.Repeat("\u212a", 100)
 	context := strings.Repeat("x", 128)
 	for _, line := range []string{hit + context, context + hit} {
-		if got := literalSearchSnippet(line, query, strings.Index(line, hit)); got != line {
+		if got := searchSnippet(line, query, strings.Index(line, hit), false); got != line {
 			t.Errorf("unnecessarily shortened edge match to %d of %d bytes", len(got), len(line))
 		}
 	}
@@ -1054,8 +1083,8 @@ func TestCodeSearchExcerptOnOldSide(t *testing.T) {
 		t.Fatalf("wrong old-side search: %q, %v", result, err)
 	}
 	result, err = search.Execute(t.Context(), map[string]any{"search_text": "OldT.ke.", "side": "old", "use_perl_regexp": true})
-	if err != nil || !strings.Contains(result, "1|"+line+"\n") {
-		t.Fatalf("regex lost original context: %q, %v", result, err)
+	if err != nil || !strings.HasPrefix(result, "SIDE: old\n") || !strings.Contains(result, "1|"+strings.Repeat("a", 256)+"OldToken\n") || !strings.Contains(result, SearchExcerptHint) {
+		t.Fatalf("wrong old-side regex excerpt: %q, %v", result, err)
 	}
 }
 
