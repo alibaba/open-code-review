@@ -417,7 +417,7 @@ understands `pathspec` syntax and respects `.gitignore`.
 
 Results are grouped by file. Each group starts with `File: <path>` and
 `Match lines: <n>`, followed by one `line|content` row per matching line.
-A note appears only if a literal search shows an excerpt. To see another
+A note appears if a matching line is excerpted. To see another
 part of a long line, search for text there.
 
 ```
@@ -450,13 +450,14 @@ search. If no search ran (for example, on an empty tree), no mode is reported.
 - Literal `search_text` must be a single line of at most **256 UTF-8 bytes**.
   A line feed (including one in CRLF) or an overlong query is rejected before
   Git runs. To search for several literals, make a separate call for each.
-- Literal hit lines of **512 bytes or less** are returned in full. On longer
-  lines, the first match gets priority; the remaining bytes are split evenly
-  between the two sides (the suffix gets any odd byte). Unused space on one
-  side is not transferred. A case-insensitive match can itself exceed 512
-  bytes; in that case only its leading portion is shown. The budget excludes
-  the `line|` prefix and does not split valid UTF-8 characters. These limits
-  do not apply to PCRE searches.
+- Matching lines of **512 bytes or less** are returned in full. For longer
+  lines, the budget excludes the `line|` prefix. Neither mode splits valid
+  UTF-8 characters or transfers unused bytes from one side to the other.
+  - Literal: the first match gets priority. The remaining bytes are split
+    evenly before and after it (the suffix gets any odd byte). If a
+    case-insensitive match itself exceeds 512 bytes, only its start is shown.
+  - Regex: shows up to 256 bytes before the first match and up to 256 bytes
+    starting at the match. The end of a long match may not be visible.
 - Returns at most **100 matching lines across all files**. If more lines
   match, the output starts with a note; narrow `file_patterns` to see more.
 - Empty / whitespace-only `search_text` returns `Error: search_text is
