@@ -52,9 +52,9 @@ Rendez-vous sur le [site officiel](https://open-codereview.ai) pour plus de dét
 
 ## Référence
 
-> Par rapport aux agents polyvalents (Claude Code), Open Code Review atteint des valeurs de **précision** et de **F1** nettement supérieures avec le même modèle sous-jacent, tout en ne consommant que **environ 1/9 des tokens** et en effectuant les évaluations plus rapidement. Notez que son rappel est inférieur à celui des agents polyvalents — un compromis délibéré privilégiant la précision au détriment du bruit.
+> Nous améliorons en continu Open Code Review en nous appuyant sur ses résultats sur le jeu d’évaluation et sur les revues de code que réalisent des dizaines de milliers de développeurs chez Alibaba. Pour que l’outil soit adapté à un usage quotidien à grande échelle, nous cherchons un équilibre entre la qualité des revues, la consommation de tokens et la durée des revues.
 
-Une étude comparative concrète sur la révision de code, élaborée à partir de **50** dépôts open source populaires, de **200** « Pull Requests » réelles et de **10** langages de programmation — validée de manière croisée par plus de 80 ingénieurs seniors (**1 505** tickets annotés servant de référence).
+Nous utilisons [AACR-Bench](https://open-codereview.ai/benchmark) pour évaluer la qualité des revues de code sur de vraies pull requests issues de projets open source dans plusieurs langages de programmation. Le jeu de données rassemble des commentaires de revue rédigés par des développeurs et d’autres générés par plusieurs modèles d’IA. Ces commentaires sont nettoyés quelle que soit leur origine. Des ingénieurs expérimentés vérifient les annotations des défauts de manière croisée.
 
 <a href="https://huggingface.co/datasets/Alibaba-Aone/aacr-bench"><img src="https://huggingface.co/favicon.ico" alt="Hugging Face" width="20" height="20" /> Découvrez le jeu de données AACR-Bench sur Hugging Face</a>.
 
