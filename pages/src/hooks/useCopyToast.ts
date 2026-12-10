@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 alibaba/open-code-review Contributors
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { copyText } from '../utils/copyText';
 
 export interface CopyNotice {
@@ -11,10 +11,15 @@ export interface CopyNotice {
 
 export function useCopyToast() {
   const [toast, setToast] = useState<CopyNotice | null>(null);
+  const latestRequest = useRef(0);
+
+  useLayoutEffect(() => () => { latestRequest.current++; }, []);
 
   const handleCopy = useCallback(async (text: string) => {
-    const copied = await copyText(text);
-    setToast(previous => ({ id: (previous?.id ?? 0) + 1, copied }));
+    const id = ++latestRequest.current;
+    const isCurrent = () => id === latestRequest.current;
+    const copied = await copyText(text, isCurrent);
+    if (isCurrent()) setToast({ id, copied });
   }, []);
 
   useEffect(() => {

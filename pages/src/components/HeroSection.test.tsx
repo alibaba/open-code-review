@@ -9,7 +9,7 @@ import { LanguageProvider } from '../i18n';
 import HeroSection from './HeroSection';
 
 function renderHero() {
-  render(
+  return render(
     <MemoryRouter>
       <LanguageProvider>
         <HeroSection />
@@ -79,6 +79,53 @@ describe('HeroSection install channels', () => {
       vi.restoreAllMocks();
       vi.unstubAllGlobals();
       vi.useRealTimers();
+    }
+  });
+
+  it.each(['Copied!', 'Copy failed'])('keeps the latest click result (%s) when the first copy finishes last', async expected => {
+    const user = userEvent.setup();
+    vi.stubGlobal('isSecureContext', true);
+    try {
+      let finishFirst!: () => void;
+      const write = vi.spyOn(navigator.clipboard, 'writeText').mockImplementationOnce(() =>
+        new Promise<void>((resolve, reject) => {
+          finishFirst = expected === 'Copied!' ? () => reject(new Error('Late failure')) : resolve;
+        }),
+      );
+      if (expected === 'Copied!') write.mockResolvedValueOnce(undefined);
+      else write.mockRejectedValueOnce(new Error('Permission denied'));
+
+      renderHero();
+      await user.click(screen.getByRole('button', { name: /^Copy: npm / }));
+      await user.click(screen.getByRole('button', { name: /^Copy: npx / }));
+      const latestNotice = within(screen.getByRole('status')).getByText(expected);
+      const createElement = vi.spyOn(document, 'createElement');
+      await act(async () => finishFirst());
+      expect(latestNotice).toBeVisible();
+      expect(createElement).not.toHaveBeenCalledWith('textarea');
+    } finally {
+      vi.restoreAllMocks();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('does not start a legacy copy after leaving the page', async () => {
+    const user = userEvent.setup();
+    vi.stubGlobal('isSecureContext', true);
+    try {
+      let deny!: () => void;
+      vi.spyOn(navigator.clipboard, 'writeText').mockImplementationOnce(() => new Promise<void>((_, reject) => {
+        deny = () => reject(new Error('Late denial'));
+      }));
+      const hero = renderHero();
+      await user.click(screen.getByRole('button', { name: /^Copy: npm / }));
+      hero.unmount();
+      const createElement = vi.spyOn(document, 'createElement');
+      await act(async () => deny());
+      expect(createElement).not.toHaveBeenCalledWith('textarea');
+    } finally {
+      vi.restoreAllMocks();
+      vi.unstubAllGlobals();
     }
   });
 
