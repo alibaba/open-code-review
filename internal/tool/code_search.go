@@ -78,11 +78,11 @@ func (p *CodeSearchProvider) execute(ctx context.Context, args map[string]any) (
 }
 
 func ValidateSearchText(query string, usePerlRegexp bool) string {
-	if !usePerlRegexp && len(query) > maxLiteralQueryBytes {
-		return fmt.Sprintf("Error: literal search_text exceeds %d bytes; shorten the query and search again.", maxLiteralQueryBytes)
-	}
 	if strings.TrimSpace(query) == "" {
 		return "Error: search_text is blank"
+	}
+	if !usePerlRegexp && len(query) > maxLiteralQueryBytes {
+		return fmt.Sprintf("Error: literal search_text exceeds %d bytes; shorten the query and search again.", maxLiteralQueryBytes)
 	}
 	if !usePerlRegexp && strings.Contains(query, "\n") {
 		return "Error: literal search_text must be a single line; search for each line separately."

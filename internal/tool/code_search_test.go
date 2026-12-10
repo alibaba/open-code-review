@@ -630,13 +630,12 @@ func TestCodeSearchProvider_Tool(t *testing.T) {
 }
 
 func TestCodeSearchProvider_Execute_BlankSearchText(t *testing.T) {
-	p := NewCodeSearch(&FileReader{RepoDir: "/tmp"})
-	got, err := p.Execute(context.Background(), map[string]any{"search_text": "  "})
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if got != "Error: search_text is blank" {
-		t.Errorf("Execute() = %q, want blank error", got)
+	search := NewCodeSearch(nil)
+	for _, query := range []string{"  ", strings.Repeat(" ", 257)} {
+		got, err := search.Execute(t.Context(), map[string]any{"search_text": query})
+		if err != nil || got != "Error: search_text is blank" {
+			t.Errorf("%d bytes of whitespace: got %q, %v; want blank error", len(query), got, err)
+		}
 	}
 }
 
