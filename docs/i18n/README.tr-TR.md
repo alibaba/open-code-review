@@ -52,9 +52,9 @@ Ayrıntılar için [resmî web sitesini](https://open-codereview.ai) ziyaret edi
 
 ## Karşılaştırmalı değerlendirme
 
-> Open Code Review, aynı temel modeli kullanan genel amaçlı ajanlara (Claude Code) kıyasla belirgin biçimde daha yüksek **kesinlik (Precision)** ve **F1** elde ederken tokenların yalnızca **yaklaşık 1/9'unu** tüketir ve incelemeleri daha hızlı tamamlar. Duyarlılık (Recall) ise daha düşüktür; bu, gereksiz bildirimleri azaltıp kesinliğe öncelik veren bilinçli bir tercihtir.
+> Open Code Review’ı değerlendirme veri kümesindeki performansından ve Alibaba’daki on binlerce geliştiricinin günlük kod inceleme görevlerinden yararlanarak sürekli geliştiriyoruz. Aracı geniş ölçekte günlük kullanıma uygun hâle getirmek için inceleme kalitesi, token tüketimi ve inceleme süresi arasında denge gözetiyoruz.
 
-**50** popüler açık kaynak deposu, **200** gerçek pull request ve **10** programlama dilinden oluşturulan gerçek dünya kod inceleme kıyaslaması; 80'den fazla kıdemli mühendis tarafından çapraz doğrulandı (**1.505** işaretlenmiş gerçek sorun).
+Kod incelemelerinin kalitesini [AACR-Bench](https://open-codereview.ai/benchmark) ile değerlendiriyoruz. Bu kıyaslama, çeşitli programlama dillerinde yazılmış açık kaynak projelerindeki gerçek pull request’leri temel alır. Veri kümesi, geliştiricilerin yazdığı inceleme yorumlarıyla farklı yapay zekâ modellerinin ürettiği yorumları bir araya getirir. Her iki kaynaktan gelen yorumlar temizlenir; kıdemli mühendisler ise hata etiketlerini çapraz kontrolden geçirir.
 
 <a href="https://huggingface.co/datasets/Alibaba-Aone/aacr-bench"><img src="https://huggingface.co/favicon.ico" alt="Hugging Face" width="20" height="20" /> Hugging Face üzerinde AACR-Bench veri kümesini inceleyin</a>.
 

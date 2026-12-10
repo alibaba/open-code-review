@@ -52,9 +52,9 @@ Visite o [site oficial](https://open-codereview.ai) para mais detalhes.
 
 ## Benchmark
 
-> Em comparação com agentes de uso geral (Claude Code), o Open Code Review alcança **Precisão** e **F1** significativamente maiores com o mesmo modelo, consumindo apenas **~1/9 dos tokens** e concluindo as revisões mais rápido. Observe que seu Recall é menor que o dos agentes de uso geral: é uma escolha deliberada que prioriza a precisão em vez do ruído.
+> Aprimoramos continuamente o Open Code Review com base no desempenho da ferramenta no conjunto de avaliação e nas revisões de código que dezenas de milhares de desenvolvedores realizam na Alibaba. Buscamos equilibrar a qualidade das revisões, o consumo de tokens e o tempo de revisão para tornar a ferramenta prática no uso diário em larga escala.
 
-Um benchmark de revisão de código do mundo real construído a partir de **50** repositórios open source populares, **200** Pull Requests reais e **10** linguagens de programação, com validação cruzada feita por mais de 80 engenheiros seniores (**1.505** problemas anotados como referência).
+Usamos o [AACR-Bench](https://open-codereview.ai/benchmark) para avaliar a qualidade da revisão de código em pull requests reais de projetos de código aberto em várias linguagens de programação. O conjunto de dados reúne comentários de revisão escritos por desenvolvedores e comentários gerados por diferentes modelos de IA. Os comentários de ambas as fontes passam por uma etapa de limpeza, e engenheiros seniores fazem a validação cruzada das anotações de defeitos.
 
 <a href="https://huggingface.co/datasets/Alibaba-Aone/aacr-bench"><img src="https://huggingface.co/favicon.ico" alt="Hugging Face" width="20" height="20" /> Explore o conjunto de dados AACR-Bench no Hugging Face</a>.
 
