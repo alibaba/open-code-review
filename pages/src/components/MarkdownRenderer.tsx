@@ -198,7 +198,7 @@ const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({ content }) => {
             backdropFilter: 'blur(8px)',
           }}
         >
-          {t('quickstart.copied')}
+          {t('docs.copied')}
         </div>,
         document.body
       )}

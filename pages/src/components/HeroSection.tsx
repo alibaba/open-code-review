@@ -144,6 +144,26 @@ const INSTALL_CHANNELS: InstallChannel[] = [
 
 const PRIMARY_CHANNELS = INSTALL_CHANNELS.filter((ch) => ch.primary);
 const SECONDARY_CHANNELS = INSTALL_CHANNELS.filter((ch) => !ch.primary);
+const AGENT_INSTALL_COMMAND = 'npx skills add alibaba/open-code-review';
+
+function InstallCommand({ command, onCopy }: { command: string; onCopy: (command: string) => void }) {
+  const { t } = useTranslation();
+  return (
+    <div className="flex min-h-9 w-full items-center gap-2 rounded-lg border border-white/[0.12] bg-black/75 pl-3.5 pr-1">
+      <code className="command-scroll min-w-0 flex-1 overflow-x-auto whitespace-nowrap font-[Menlo,monospace] text-[13px] text-white/85">
+        {command}
+      </code>
+      <button
+        type="button"
+        aria-label={`${t('docs.copy')}: ${command}`}
+        onClick={() => onCopy(command)}
+        className="grid h-8 w-8 shrink-0 place-items-center rounded opacity-70 hover:bg-white/10 hover:opacity-100 focus-visible:opacity-100"
+      >
+        <img src={copyIcon} alt="" width={16} height={16} />
+      </button>
+    </div>
+  );
+}
 
 const HeroSection: React.FC = () => {
   const { t } = useTranslation();
@@ -501,93 +521,13 @@ const HeroSection: React.FC = () => {
                 )}
               </div>
             </div>
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: 8,
-                height: 36,
-                padding: '0 14px',
-                background: 'rgba(0,0,0,0.75)',
-                border: '1px solid rgba(255,255,255,0.12)',
-                borderRadius: 8,
-                width: '100%',
-              }}
-            >
-              <span
-                className="command-scroll"
-                style={{
-                  flex: 1,
-                  minWidth: 0,
-                  fontSize: 13,
-                  fontFamily: 'Menlo, monospace',
-                  color: 'rgba(255,255,255,0.85)',
-                  whiteSpace: 'nowrap',
-                  overflowX: 'auto',
-                  overflowY: 'hidden',
-                }}
-              >
-                {activeChannel.cmd}
-              </span>
-              <img
-                src={copyIcon}
-                alt="Copy"
-                style={{ width: 16, height: 16, cursor: 'pointer', flexShrink: 0, opacity: 0.7 }}
-                onClick={() => handleCopy(activeChannel.cmd)}
-              />
-            </div>
+            <InstallCommand command={activeChannel.cmd} onCopy={handleCopy} />
           </div>
 
-          {/* Buttons */}
-          <div style={{ display: 'flex', gap: 12, marginTop: 4 }}>
-            <a
-              href="#quickstart"
-              style={{
-                height: 40,
-                display: 'flex',
-                justifyContent: 'center',
-                alignItems: 'center',
-                gap: 6,
-                padding: '0 20px',
-                background: '#ffffff',
-                border: 'none',
-                borderRadius: 8,
-                color: '#111',
-                fontSize: 15,
-                fontWeight: 600,
-                textDecoration: 'none',
-                boxShadow: '0 2px 12px rgba(255,255,255,0.15)',
-                transition: 'transform 0.15s, box-shadow 0.15s',
-              }}
-              onMouseEnter={(e) => { e.currentTarget.style.transform = 'scale(1.03)'; e.currentTarget.style.boxShadow = '0 4px 20px rgba(255,255,255,0.25)'; }}
-              onMouseLeave={(e) => { e.currentTarget.style.transform = 'scale(1)'; e.currentTarget.style.boxShadow = '0 2px 12px rgba(255,255,255,0.15)'; }}
-            >
-              {t('hero.quickStart')}
-            </a>
-            <Link
-              to="/docs"
-              style={{
-                height: 40,
-                display: 'flex',
-                justifyContent: 'center',
-                alignItems: 'center',
-                padding: '0 20px',
-                background: 'rgba(255,255,255,0.06)',
-                borderRadius: 8,
-                color: 'rgba(255,255,255,0.9)',
-                fontSize: 15,
-                fontWeight: 500,
-                border: '1px solid rgba(255,255,255,0.18)',
-                textDecoration: 'none',
-                transition: 'background 0.15s, border-color 0.15s',
-              }}
-              onMouseEnter={(e) => { e.currentTarget.style.background = 'rgba(255,255,255,0.12)'; e.currentTarget.style.borderColor = 'rgba(255,255,255,0.3)'; }}
-              onMouseLeave={(e) => { e.currentTarget.style.background = 'rgba(255,255,255,0.06)'; e.currentTarget.style.borderColor = 'rgba(255,255,255,0.18)'; }}
-            >
-              {t('hero.learnMore')}
-            </Link>
-          </div>
+          <section aria-labelledby="hero-connect-agent" className="w-full max-w-[520px]">
+            <h2 id="hero-connect-agent" className="mb-2 text-sm font-semibold text-white">{t('hero.connectAgent')}</h2>
+            <InstallCommand command={AGENT_INSTALL_COMMAND} onCopy={handleCopy} />
+          </section>
         </div>
 
         {/* Terminal */}
@@ -661,7 +601,7 @@ const HeroSection: React.FC = () => {
       </div>
     </section>
     {toastVisible && ReactDOM.createPortal(
-      <div style={{
+      <div role="status" style={{
         position: 'fixed',
         top: 88,
         left: '50%',

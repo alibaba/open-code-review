@@ -8,7 +8,6 @@ export const ja: TranslationKeys = {
   'navbar.features': '特徴',
   'navbar.menu': 'メニュー',
   'navbar.benchmark': 'ベンチマーク',
-  'navbar.quickstart': 'クイックスタート',
   'navbar.docs': 'ドキュメント',
   'navbar.blog': 'ブログ',
   'navbar.getStarted': '始める',
@@ -21,8 +20,7 @@ export const ja: TranslationKeys = {
   // Hero
   'hero.title': 'AIコードレビュー\n数百万の実タスクで検証済み',
   'hero.description': 'Open Code Review は、アリババの実戦検証済みコードレビュー Agent をワークフローに統合します。任意の LLM に接続し、データを完全にプライベートに保ち、開発者が実際に採用するレビューコメントを取得できます。',
-  'hero.quickStart': 'クイックスタート',
-  'hero.learnMore': '詳しく見る',
+  'hero.connectAgent': 'エージェントに追加',
   'hero.terminal': 'ターミナル',
   'hero.copied': 'コピーしました',
   'hero.copyFailed': 'コピー失敗',
@@ -100,27 +98,6 @@ export const ja: TranslationKeys = {
   'benchmark.colRecall': '再現率',
   'benchmark.colAvgTime': '平均時間',
   'benchmark.colAvgToken': '平均トークン',
-
-  // QuickStart
-  'quickstart.sectionLabel': 'クイックスタート',
-  'quickstart.title': '数分で使い始められます',
-  'quickstart.subtitle': '複雑な設定は不要。選択した LLM プロバイダー以外のサードパーティアカウントは必要ありません。',
-  'quickstart.step1Title': 'インストール',
-  'quickstart.step1Desc': 'npm でワンコマンドグローバルインストール。',
-  'quickstart.step1Label1': 'インストール',
-  'quickstart.step1Label2': 'インストール確認',
-  'quickstart.step2Title': '設定',
-  'quickstart.step2Desc': 'LLM プロバイダーを対話的にセットアップ、または手動で設定。',
-  'quickstart.step2Label1': '対話式セットアップ（推奨）',
-  'quickstart.step2Label2': '手動設定（代替）',
-  'quickstart.step2Label3': '設定確認',
-  'quickstart.step3Title': 'レビュー実行',
-  'quickstart.step3Desc': '最初のコードレビューを開始します。',
-  'quickstart.step3Label1': 'レビュー実行',
-  'quickstart.commentReview': '# 現在の変更をレビュー',
-  'quickstart.commentBranch': '# ブランチ間の差分をレビュー',
-  'quickstart.commentCommit': '# 特定のコミットをレビュー',
-  'quickstart.copied': 'コピーしました！',
 
   // Footer
   'footer.brand': 'Open Code Review',
@@ -284,6 +261,7 @@ export const ja: TranslationKeys = {
   'docs.envDesc': 'すでに Claude Code ユーザーで以下の環境変数を設定済みの場合、Open Code Review は自動的に認識します。追加設定は不要です：',
   'docs.envNote': '<code>ocr config</code> を使用してこれらの設定を上書きまたは補完することもできます。',
   'docs.copy': 'コピー',
+  'docs.copied': 'コピーしました！',
 
   // Docs Sidebar
   'docs.sidebar.gettingStarted': '入門ガイド',

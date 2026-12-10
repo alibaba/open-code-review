@@ -6,7 +6,6 @@ export const en = {
   'navbar.features': 'Features',
   'navbar.menu': 'Menu',
   'navbar.benchmark': 'Benchmark',
-  'navbar.quickstart': 'Quick Start',
   'navbar.docs': 'Docs',
   'navbar.blog': 'Blog',
   'navbar.getStarted': 'Get Started',
@@ -19,8 +18,7 @@ export const en = {
   // Hero
   'hero.title': 'AI Code Review\nValidated on Millions of Real-World Tasks',
   'hero.description': 'Open Code Review brings Alibaba\'s battle-tested code review Agent into your workflow. Connect any LLM, keep data fully private, and get review comments developers actually adopt.',
-  'hero.quickStart': 'Quick Start',
-  'hero.learnMore': 'Learn More',
+  'hero.connectAgent': 'Add to your agent',
   'hero.terminal': 'Terminal',
   'hero.copied': 'Copied!',
   'hero.copyFailed': 'Copy failed',
@@ -96,27 +94,6 @@ export const en = {
   'benchmark.colRecall': 'RECALL',
   'benchmark.colAvgTime': 'AVG TIME',
   'benchmark.colAvgToken': 'AVG TOKEN',
-
-  // QuickStart
-  'quickstart.sectionLabel': 'QUICK START',
-  'quickstart.title': 'Up and Running in Minutes',
-  'quickstart.subtitle': 'No complex configuration. No third-party accounts needed beyond your chosen LLM provider.',
-  'quickstart.step1Title': 'Install',
-  'quickstart.step1Desc': 'One-command global install via npm.',
-  'quickstart.step1Label1': 'Install',
-  'quickstart.step1Label2': 'Verify Installation',
-  'quickstart.step2Title': 'Configure',
-  'quickstart.step2Desc': 'Set up your LLM provider interactively, or configure manually.',
-  'quickstart.step2Label1': 'Interactive Setup (Recommended)',
-  'quickstart.step2Label2': 'Manual Config (Alternative)',
-  'quickstart.step2Label3': 'Verify Configuration',
-  'quickstart.step3Title': 'Run Review',
-  'quickstart.step3Desc': 'Start your first code review.',
-  'quickstart.step3Label1': 'Review Commands',
-  'quickstart.commentReview': '# Review current changes',
-  'quickstart.commentBranch': '# Review diff between branches',
-  'quickstart.commentCommit': '# Review a specific commit',
-  'quickstart.copied': 'Copied!',
 
   // Footer
   'footer.brand': 'Open Code Review',
@@ -280,6 +257,7 @@ export const en = {
   'docs.envDesc': 'If you are already a Claude Code user with the following environment variables configured, Open Code Review will recognize them automatically — no extra configuration needed:',
   'docs.envNote': 'You can also use <code>ocr config</code> to override or supplement these settings.',
   'docs.copy': 'Copy',
+  'docs.copied': 'Copied!',
 
   // Docs Sidebar
   'docs.sidebar.gettingStarted': 'Getting Started',

@@ -8,7 +8,6 @@ export const ru: TranslationKeys = {
   'navbar.features': 'Возможности',
   'navbar.menu': 'Меню',
   'navbar.benchmark': 'Бенчмарк',
-  'navbar.quickstart': 'Быстрый старт',
   'navbar.docs': 'Документация',
   'navbar.blog': 'Блог',
   'navbar.getStarted': 'Начать работу',
@@ -21,8 +20,7 @@ export const ru: TranslationKeys = {
   // Hero
   'hero.title': 'Код-ревью с ИИ,\nпроверенное на миллионах реальных задач',
   'hero.description': 'Open Code Review разработали в Alibaba и проверили на реальных проектах компании. Он встраивается в привычный процесс разработки и работает с выбранной вами LLM. Вы сами решаете, куда передаются данные. Замечания агента разработчики действительно учитывают.',
-  'hero.quickStart': 'Быстрый старт',
-  'hero.learnMore': 'Подробнее',
+  'hero.connectAgent': 'Добавить в агент',
   'hero.terminal': 'Терминал',
   'hero.copied': 'Скопировано!',
   'hero.copyFailed': 'Не удалось скопировать',
@@ -98,27 +96,6 @@ export const ru: TranslationKeys = {
   'benchmark.colRecall': 'ПОЛНОТА',
   'benchmark.colAvgTime': 'СРЕД. ВРЕМЯ',
   'benchmark.colAvgToken': 'ТОКЕНОВ В СРЕДНЕМ',
-
-  // QuickStart
-  'quickstart.sectionLabel': 'БЫСТРЫЙ СТАРТ',
-  'quickstart.title': 'Запустите за несколько минут',
-  'quickstart.subtitle': 'Сложная настройка не нужна. Достаточно учётной записи выбранного LLM-провайдера.',
-  'quickstart.step1Title': 'Установка',
-  'quickstart.step1Desc': 'Установите CLI одной командой npm.',
-  'quickstart.step1Label1': 'Установка',
-  'quickstart.step1Label2': 'Проверка установки',
-  'quickstart.step2Title': 'Настройка',
-  'quickstart.step2Desc': 'Настройте LLM-провайдера пошагово или укажите параметры вручную.',
-  'quickstart.step2Label1': 'Интерактивная настройка (рекомендуется)',
-  'quickstart.step2Label2': 'Ручная настройка',
-  'quickstart.step2Label3': 'Проверка настроек',
-  'quickstart.step3Title': 'Запуск ревью',
-  'quickstart.step3Desc': 'Запустите первое код-ревью.',
-  'quickstart.step3Label1': 'Команды ревью',
-  'quickstart.commentReview': '# Ревью текущих изменений',
-  'quickstart.commentBranch': '# Ревью различий между ветками',
-  'quickstart.commentCommit': '# Ревью конкретного коммита',
-  'quickstart.copied': 'Скопировано!',
 
   // Footer
   'footer.brand': 'Open Code Review',
@@ -282,6 +259,7 @@ export const ru: TranslationKeys = {
   'docs.envDesc': 'Если вы используете Claude Code и задали следующие переменные окружения, Open Code Review распознает их автоматически. Дополнительная настройка не нужна:',
   'docs.envNote': 'Вы также можете использовать <code>ocr config</code>, чтобы переопределить или дополнить эти настройки.',
   'docs.copy': 'Копировать',
+  'docs.copied': 'Скопировано!',
 
   // Docs Sidebar
   'docs.sidebar.gettingStarted': 'Начало работы',

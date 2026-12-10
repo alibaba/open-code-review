@@ -8,7 +8,6 @@ export const id: TranslationKeys = {
   'navbar.features': 'Fitur',
   'navbar.menu': 'Menu',
   'navbar.benchmark': 'Benchmark',
-  'navbar.quickstart': 'Mulai Cepat',
   'navbar.docs': 'Dokumentasi',
   'navbar.blog': 'Blog',
   'navbar.getStarted': 'Mulai',
@@ -21,8 +20,7 @@ export const id: TranslationKeys = {
   // Hero
   'hero.title': 'Peninjauan Kode dengan AI\nTeruji pada Jutaan Tugas di Dunia Nyata',
   'hero.description': 'Open Code Review menghadirkan agen peninjau kode Alibaba yang telah teruji ke dalam alur kerja Anda. Hubungkan LLM apa pun, jaga privasi data sepenuhnya, dan dapatkan komentar tinjauan yang benar-benar diterapkan oleh pengembang.',
-  'hero.quickStart': 'Mulai Cepat',
-  'hero.learnMore': 'Pelajari Lebih Lanjut',
+  'hero.connectAgent': 'Tambahkan ke agen Anda',
   'hero.terminal': 'Terminal',
   'hero.copied': 'Disalin!',
   'hero.copyFailed': 'Gagal menyalin',
@@ -98,27 +96,6 @@ export const id: TranslationKeys = {
   'benchmark.colRecall': 'SENSITIVITAS',
   'benchmark.colAvgTime': 'RATA-RATA WAKTU',
   'benchmark.colAvgToken': 'RATA-RATA TOKEN',
-
-  // QuickStart
-  'quickstart.sectionLabel': 'MULAI CEPAT',
-  'quickstart.title': 'Siap Digunakan dalam Hitungan Menit',
-  'quickstart.subtitle': 'Tanpa konfigurasi rumit. Tidak perlu akun pihak ketiga selain akun penyedia LLM pilihan Anda.',
-  'quickstart.step1Title': 'Instalasi',
-  'quickstart.step1Desc': 'Instalasi global melalui npm dengan satu perintah.',
-  'quickstart.step1Label1': 'Instalasi',
-  'quickstart.step1Label2': 'Verifikasi Instalasi',
-  'quickstart.step2Title': 'Konfigurasi',
-  'quickstart.step2Desc': 'Atur penyedia LLM secara interaktif atau lakukan konfigurasi secara manual.',
-  'quickstart.step2Label1': 'Konfigurasi Interaktif (Disarankan)',
-  'quickstart.step2Label2': 'Konfigurasi Manual (Alternatif)',
-  'quickstart.step2Label3': 'Verifikasi Konfigurasi',
-  'quickstart.step3Title': 'Jalankan Peninjauan',
-  'quickstart.step3Desc': 'Mulai peninjauan kode pertama Anda.',
-  'quickstart.step3Label1': 'Perintah Peninjauan',
-  'quickstart.commentReview': '# Tinjau perubahan saat ini',
-  'quickstart.commentBranch': '# Tinjau diff antarbranch',
-  'quickstart.commentCommit': '# Tinjau commit tertentu',
-  'quickstart.copied': 'Disalin!',
 
   // Footer
   'footer.brand': 'Open Code Review',
@@ -282,6 +259,7 @@ export const id: TranslationKeys = {
   'docs.envDesc': 'Jika Anda sudah menggunakan Claude Code dengan variabel lingkungan berikut yang telah dikonfigurasi, Open Code Review akan mengenalinya secara otomatis tanpa memerlukan konfigurasi tambahan:',
   'docs.envNote': 'Anda juga dapat menggunakan <code>ocr config</code> untuk mengganti atau melengkapi pengaturan ini.',
   'docs.copy': 'Salin',
+  'docs.copied': 'Disalin!',
 
   // Docs Sidebar
   'docs.sidebar.gettingStarted': 'Memulai',

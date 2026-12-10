@@ -46,7 +46,6 @@ const DEFAULT_LANG_BADGE_FONT = "'PingFang SC', -apple-system, sans-serif";
 const navTabs = [
   { path: '/features', labelKey: 'navbar.features' },
   { path: '/benchmark', labelKey: 'navbar.benchmark' },
-  { path: '/quickstart', labelKey: 'navbar.quickstart' },
   { path: '/docs', labelKey: 'navbar.docs' },
   { path: '/blog', labelKey: 'navbar.blog' },
 ];
@@ -102,10 +101,10 @@ const Navbar: React.FC = () => {
       >
         {/* Logo */}
         <div
-          style={{ display: 'flex', alignItems: 'center', cursor: 'pointer' }}
+          style={{ display: 'flex', alignItems: 'center', minWidth: 0, cursor: 'pointer' }}
           onClick={() => navigate('/')}
         >
-          <img src={brandIcon} alt="Open Code Review" style={{ height: isMobile ? 20 : 24 }} />
+          <img src={brandIcon} alt="Open Code Review" style={{ height: isMobile ? 20 : 24, objectFit: 'contain' }} />
         </div>
 
         {/* Nav Tabs - hidden on mobile */}
@@ -147,7 +146,7 @@ const Navbar: React.FC = () => {
         )}
 
         {/* Right section */}
-        <div style={{ display: 'flex', justifyContent: 'flex-start', alignItems: 'center', gap: isMobile ? 8 : 16 }}>
+        <div style={{ display: 'flex', flexShrink: 0, alignItems: 'center', gap: isMobile ? 8 : 16 }}>
           {isMobile && (
             <details className="mobile-nav" ref={menuRef} onKeyDown={event => {
               if (event.key === 'Escape' && menuRef.current) {
@@ -240,8 +239,8 @@ const Navbar: React.FC = () => {
           >
             <img src={socialIcon} alt="GitHub" style={{ width: 22, height: 22 }} />
           </a>
-          <button
-            onClick={() => navigate('/quickstart')}
+          <Link
+            to="/docs/quickstart"
             style={{
               height: 32,
               display: 'flex',
@@ -259,7 +258,7 @@ const Navbar: React.FC = () => {
             }}
           >
             {t('navbar.getStarted')}
-          </button>
+          </Link>
         </div>
       </div>
     </nav>

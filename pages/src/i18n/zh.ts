@@ -8,7 +8,6 @@ export const zh: TranslationKeys = {
   'navbar.features': '核心特性',
   'navbar.menu': '菜单',
   'navbar.benchmark': '基准测试',
-  'navbar.quickstart': '快速开始',
   'navbar.docs': '文档',
   'navbar.blog': '博客',
   'navbar.getStarted': '开始使用',
@@ -21,8 +20,7 @@ export const zh: TranslationKeys = {
   // Hero
   'hero.title': 'AI 代码审查\n百万真实任务验证',
   'hero.description': 'Open Code Review 将阿里巴巴经过实战检验的代码审查 Agent 引入您的工作流程。连接任意 LLM，数据完全私有，获得开发者真正采纳的审查意见。',
-  'hero.quickStart': '快速开始',
-  'hero.learnMore': '了解更多',
+  'hero.connectAgent': '接入 Agent',
   'hero.terminal': '终端',
   'hero.copied': '已复制',
   'hero.copyFailed': '复制失败',
@@ -100,27 +98,6 @@ export const zh: TranslationKeys = {
   'benchmark.colRecall': '召回率',
   'benchmark.colAvgTime': '平均耗时',
   'benchmark.colAvgToken': '平均 Token',
-
-  // QuickStart
-  'quickstart.sectionLabel': '快速开始',
-  'quickstart.title': '几分钟即可上手',
-  'quickstart.subtitle': '无需复杂配置，除了您选择的 LLM 提供商外不需要第三方账户。',
-  'quickstart.step1Title': '安装',
-  'quickstart.step1Desc': '通过 npm 一行命令全局安装。',
-  'quickstart.step1Label1': '安装',
-  'quickstart.step1Label2': '验证安装',
-  'quickstart.step2Title': '配置',
-  'quickstart.step2Desc': '交互式设置 LLM 提供商，或手动配置。',
-  'quickstart.step2Label1': '交互式设置（推荐）',
-  'quickstart.step2Label2': '手动配置（备选）',
-  'quickstart.step2Label3': '验证配置',
-  'quickstart.step3Title': '运行审查',
-  'quickstart.step3Desc': '开始你的第一次代码审查。',
-  'quickstart.step3Label1': '运行审查命令',
-  'quickstart.commentReview': '# 审查当前变更',
-  'quickstart.commentBranch': '# 审查分支间的差异',
-  'quickstart.commentCommit': '# 审查特定提交',
-  'quickstart.copied': '已复制！',
 
   // Footer
   'footer.brand': 'Open Code Review',
@@ -284,6 +261,7 @@ export const zh: TranslationKeys = {
   'docs.envDesc': '如果您已经是 Claude Code 用户并配置了以下环境变量，Open Code Review 将自动识别——无需额外配置：',
   'docs.envNote': '您也可以使用 <code>ocr config</code> 覆盖或补充这些设置。',
   'docs.copy': '复制',
+  'docs.copied': '已复制！',
 
   // Docs Sidebar
   'docs.sidebar.gettingStarted': '入门指南',

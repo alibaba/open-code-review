@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 alibaba/open-code-review Contributors
 
-import { describe, it, expect } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { describe, it, expect, vi } from 'vitest';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { LanguageProvider } from '../i18n';
@@ -28,6 +28,24 @@ describe('HeroSection install channels', () => {
     renderHero();
     expect(screen.getByText('npm i -g @alibaba-group/open-code-review')).toBeTruthy();
     expect(panel()).toBeNull();
+  });
+
+  it('shows and copies the agent command independently of the selected CLI channel', async () => {
+    const user = userEvent.setup();
+    const command = 'npx skills add alibaba/open-code-review';
+    vi.stubGlobal('isSecureContext', true);
+    try {
+      renderHero();
+      await user.click(screen.getByRole('button', { name: 'Homebrew' }));
+
+      const agent = within(screen.getByRole('region', { name: 'Add to your agent' }));
+      expect(agent.getByText(command)).toBeVisible();
+      await user.click(agent.getByRole('button', { name: `Copy: ${command}` }));
+      expect(await navigator.clipboard.readText()).toBe(command);
+      expect(screen.getByRole('status')).toHaveTextContent('Copied!');
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('picking an overflow channel swaps the command and closes the panel', async () => {
