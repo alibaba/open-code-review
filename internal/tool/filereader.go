@@ -122,7 +122,7 @@ func (fr *FileReader) read(ctx context.Context, path string, consume func(io.Rea
 }
 
 func (fr *FileReader) readWorkspace(path string, consume func(io.Reader) error) error {
-	fullPath, err := fr.resolveWorkspacePath(path)
+	repoRoot, fullPath, err := fr.resolveWorkspacePath(path)
 	if err != nil {
 		return err
 	}
@@ -131,38 +131,52 @@ func (fr *FileReader) readWorkspace(path string, consume func(io.Reader) error) 
 		return fmt.Errorf("read file %q: %w", path, err)
 	}
 	defer file.Close()
+
+	if err := pathutil.VerifyFileWithinBase(repoRoot, fullPath, file); err != nil {
+		if errors.Is(err, pathutil.ErrOutsideBase) {
+			return fmt.Errorf("file path %q is outside repository", path)
+		}
+		return fmt.Errorf("verify file %q: %w", path, err)
+	}
+	info, err := file.Stat()
+	if err != nil {
+		return fmt.Errorf("stat file %q: %w", path, err)
+	}
+	if err := validateWorkspaceFileMode(path, info.Mode()); err != nil {
+		return err
+	}
 	return consume(file)
 }
 
-func (fr *FileReader) resolveWorkspacePath(path string) (string, error) {
+func (fr *FileReader) resolveWorkspacePath(path string) (string, string, error) {
 	repoRoot, err := pathutil.CanonicalPath(fr.RepoDir)
 	if err != nil {
-		return "", fmt.Errorf("resolve repository path %q: %w", fr.RepoDir, err)
+		return "", "", fmt.Errorf("resolve repository path %q: %w", fr.RepoDir, err)
 	}
 
 	fullPath := filepath.Join(repoRoot, path)
 	if !pathutil.WithinBase(repoRoot, fullPath) {
-		return "", fmt.Errorf("file path %q is outside repository", path)
+		return "", "", fmt.Errorf("file path %q is outside repository", path)
 	}
 
-	resolvedPath, err := filepath.EvalSymlinks(fullPath)
+	resolvedPath, err := pathutil.CanonicalPath(fullPath)
 	if err != nil {
 		if isPathLookupMiss(err) {
-			return "", workspaceMissingError(repoRoot, fullPath, path, err)
+			return "", "", workspaceMissingError(repoRoot, fullPath, path, err)
 		}
-		return "", fmt.Errorf("resolve file %q: %w", path, err)
+		return "", "", fmt.Errorf("resolve file %q: %w", path, err)
 	}
 	if !pathutil.WithinBase(repoRoot, resolvedPath) {
-		return "", fmt.Errorf("file path %q is outside repository", path)
+		return "", "", fmt.Errorf("file path %q is outside repository", path)
 	}
 	info, err := os.Stat(resolvedPath)
 	if err != nil {
-		return "", fmt.Errorf("stat file %q: %w", path, err)
+		return "", "", fmt.Errorf("stat file %q: %w", path, err)
 	}
 	if err := validateWorkspaceFileMode(path, info.Mode()); err != nil {
-		return "", err
+		return "", "", err
 	}
-	return resolvedPath, nil
+	return repoRoot, resolvedPath, nil
 }
 
 func isPathLookupMiss(err error) bool {
@@ -178,7 +192,7 @@ func workspaceMissingError(root, fullPath, path string, cause error) error {
 		if err != nil {
 			return fmt.Errorf("inspect %q: %w", path, err)
 		}
-		ancestor, err := filepath.EvalSymlinks(current)
+		ancestor, err := pathutil.CanonicalPath(current)
 		if err != nil {
 			return fmt.Errorf("resolve %q: %w", path, err)
 		}
