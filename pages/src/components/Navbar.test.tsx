@@ -16,6 +16,10 @@ describe('navbar documentation links', () => {
     const user = userEvent.setup();
     render(<MemoryRouter><LanguageProvider><Navbar /></LanguageProvider></MemoryRouter>);
 
+    const home = screen.getByRole('link', { name: 'Open Code Review' });
+    expect(home).toHaveAttribute('href', '/');
+    await user.tab();
+    expect(home).toHaveFocus();
     expect(screen.getByRole('link', { name: 'Get Started' })).toHaveAttribute('href', '/docs/quickstart');
     if (width === 375) await user.click(screen.getByLabelText('Menu'));
     const docs = screen.getByRole('link', { name: 'Docs' });

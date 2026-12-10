@@ -12,6 +12,10 @@ export const ru: TranslationKeys = {
   'navbar.blog': 'Блог',
   'navbar.getStarted': 'Начать работу',
 
+  'common.copy': 'Копировать',
+  'common.copied': 'Скопировано!',
+  'common.copyFailed': 'Не удалось скопировать',
+
   'providers.title': 'Встроенная поддержка ведущих провайдеров моделей',
   'providers.description': 'Укажите API-ключ, чтобы начать ревью, или подключите приватный сервис моделей, совместимый с основными протоколами.',
   'providers.listLabel': 'Поддерживаемые бренды моделей',
@@ -22,8 +26,6 @@ export const ru: TranslationKeys = {
   'hero.description': 'Open Code Review разработали в Alibaba и проверили на реальных проектах компании. Он встраивается в привычный процесс разработки и работает с выбранной вами LLM. Вы сами решаете, куда передаются данные. Замечания агента разработчики действительно учитывают.',
   'hero.connectAgent': 'Добавить в агент',
   'hero.terminal': 'Терминал',
-  'hero.copied': 'Скопировано!',
-  'hero.copyFailed': 'Не удалось скопировать',
   'hero.installNpm': 'npm',
   'hero.installBrew': 'Homebrew',
   'hero.installMacOS': 'MacOS',
@@ -258,8 +260,6 @@ export const ru: TranslationKeys = {
   'docs.envTitle': 'Интеграция с Claude Code',
   'docs.envDesc': 'Если вы используете Claude Code и задали следующие переменные окружения, Open Code Review распознает их автоматически. Дополнительная настройка не нужна:',
   'docs.envNote': 'Вы также можете использовать <code>ocr config</code>, чтобы переопределить или дополнить эти настройки.',
-  'docs.copy': 'Копировать',
-  'docs.copied': 'Скопировано!',
 
   // Docs Sidebar
   'docs.sidebar.gettingStarted': 'Начало работы',

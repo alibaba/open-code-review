@@ -2,12 +2,13 @@
 // Copyright 2026 alibaba/open-code-review Contributors
 
 import React, { Suspense, useState, useEffect, useRef } from 'react';
-import ReactDOM from 'react-dom';
 import { Link } from 'react-router-dom';
 import { useTranslation } from '../i18n';
 import { useResponsive } from '../hooks/useResponsive';
-import { copyText } from '../utils/copyText';
+import { useCopyToast } from '../hooks/useCopyToast';
+import CopyToast from './CopyToast';
 import ErrorBoundary from './ErrorBoundary';
+import brandIcon from '../assets/images/brandicon.svg';
 import npmIcon from '../assets/icons/npm.svg';
 import brewIcon from '../assets/icons/brew.svg';
 import appleIcon from '../assets/icons/apple.svg';
@@ -147,6 +148,11 @@ const PRIMARY_CHANNELS = INSTALL_CHANNELS.filter((ch) => ch.primary);
 const SECONDARY_CHANNELS = INSTALL_CHANNELS.filter((ch) => !ch.primary);
 const AGENT_INSTALL_COMMAND = 'npx skills add alibaba/open-code-review';
 
+function installControlClass(highlighted: boolean) {
+  const base = 'inline-flex cursor-pointer items-center gap-1.5 border-b-2 px-[9px] py-1.5 text-[13px] leading-normal transition-colors duration-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white';
+  return `${base} ${highlighted ? 'border-white/80 bg-white/10 font-semibold text-white' : 'border-transparent bg-transparent font-medium text-white/[0.45]'}`;
+}
+
 function InstallCommand({ command, onCopy }: { command: string; onCopy: (command: string) => void }) {
   const { t } = useTranslation();
   return (
@@ -156,7 +162,7 @@ function InstallCommand({ command, onCopy }: { command: string; onCopy: (command
       </code>
       <button
         type="button"
-        aria-label={`${t('docs.copy')}: ${command}`}
+        aria-label={`${t('common.copy')}: ${command}`}
         onClick={() => onCopy(command)}
         className="grid h-8 w-8 shrink-0 place-items-center rounded opacity-70 hover:bg-white/10 hover:opacity-100 focus-visible:opacity-100"
       >
@@ -170,7 +176,7 @@ const HeroSection: React.FC = () => {
   const { t } = useTranslation();
   const { isMobile, isTablet, isDesktop } = useResponsive();
   const twoCol = isDesktop;
-  const [toast, setToast] = useState<{ id: number; message: string } | null>(null);
+  const { toast, handleCopy } = useCopyToast();
   const [showShaderBackground, setShowShaderBackground] = useState(false);
   const [activeChannelKey, setActiveChannelKey] = useState(INSTALL_CHANNELS[0].key);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -178,18 +184,6 @@ const HeroSection: React.FC = () => {
 
   const activeChannel = INSTALL_CHANNELS.find((ch) => ch.key === activeChannelKey) ?? INSTALL_CHANNELS[0];
   const activeIsSecondary = !activeChannel.primary;
-
-  const handleCopy = async (text: string) => {
-    const copied = await copyText(text);
-    const message = t(copied ? 'hero.copied' : 'hero.copyFailed');
-    setToast(previous => ({ id: (previous?.id ?? 0) + 1, message }));
-  };
-
-  useEffect(() => {
-    if (!toast) return;
-    const timer = setTimeout(() => setToast(current => current === toast ? null : current), 1200);
-    return () => clearTimeout(timer);
-  }, [toast]);
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -367,24 +361,12 @@ const HeroSection: React.FC = () => {
                     key={ch.key}
                     type="button"
                     onClick={() => { setActiveChannelKey(ch.key); setMenuOpen(false); }}
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: 6,
-                      padding: '6px 9px',
-                      background: isActive ? 'rgba(255,255,255,0.1)' : 'transparent',
-                      border: 'none',
-                      borderBottom: isActive ? '2px solid rgba(255,255,255,0.8)' : '2px solid transparent',
-                      cursor: 'pointer',
-                      transition: 'all 0.2s',
-                    }}
+                    className={installControlClass(isActive)}
                   >
                     {ch.icons.map((icon, i) => (
                       <img key={i} src={icon} alt="" style={{ width: 14, height: 14, flexShrink: 0, opacity: isActive ? 1 : 0.5 }} />
                     ))}
-                    <span style={{ fontSize: 13, fontWeight: isActive ? 600 : 500, color: isActive ? '#fff' : 'rgba(255,255,255,0.45)' }}>
-                      {t(ch.labelKey)}
-                    </span>
+                    {t(ch.labelKey)}
                   </button>
                 );
               })}
@@ -397,24 +379,12 @@ const HeroSection: React.FC = () => {
                   aria-expanded={menuOpen}
                   aria-controls="install-more-panel"
                   onClick={() => setMenuOpen((open) => !open)}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 6,
-                    padding: '6px 9px',
-                    background: activeIsSecondary ? 'rgba(255,255,255,0.1)' : 'transparent',
-                    border: 'none',
-                    borderBottom: activeIsSecondary ? '2px solid rgba(255,255,255,0.8)' : '2px solid transparent',
-                    cursor: 'pointer',
-                    transition: 'all 0.2s',
-                  }}
+                  className={installControlClass(activeIsSecondary)}
                 >
                   {activeIsSecondary && (
                     <img src={activeChannel.icons[0]} alt="" style={{ width: 14, height: 14, flexShrink: 0, opacity: 1 }} />
                   )}
-                  <span style={{ fontSize: 13, fontWeight: activeIsSecondary ? 600 : 500, color: activeIsSecondary ? '#fff' : 'rgba(255,255,255,0.45)' }}>
-                    {activeIsSecondary ? t(activeChannel.labelKey) : t('hero.installMore')}
-                  </span>
+                  {activeIsSecondary ? t(activeChannel.labelKey) : t('hero.installMore')}
                   <img
                     src={chevronDownIcon}
                     alt=""
@@ -497,7 +467,12 @@ const HeroSection: React.FC = () => {
           </div>
 
           <section aria-labelledby="hero-connect-agent" className="w-full max-w-[520px]">
-            <h2 id="hero-connect-agent" className="mb-2 text-sm font-semibold text-white">{t('hero.connectAgent')}</h2>
+            <h2 id="hero-connect-agent" className="mb-2 flex">
+              <Link to="/docs/agent-skill" className={installControlClass(true)}>
+                <img src={brandIcon} alt="" className="h-3.5 w-3.5 shrink-0 object-cover object-left" />
+                {t('hero.connectAgent')}
+              </Link>
+            </h2>
             <InstallCommand command={AGENT_INSTALL_COMMAND} onCopy={handleCopy} />
           </section>
         </div>
@@ -572,16 +547,7 @@ const HeroSection: React.FC = () => {
         </div>
       </div>
     </section>
-    {ReactDOM.createPortal(
-      <div role="status" aria-atomic="true" className="pointer-events-none fixed left-1/2 top-[88px] z-[9999] -translate-x-1/2">
-        {toast && (
-          <div key={toast.id} className="rounded-md border border-white/20 bg-white/10 px-3.5 py-[5px] text-xs text-white/85 backdrop-blur-sm">
-            {toast.message}
-          </div>
-        )}
-      </div>,
-      document.body
-    )}
+    <CopyToast toast={toast} />
     </>
   );
 };

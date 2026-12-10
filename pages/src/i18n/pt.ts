@@ -12,6 +12,10 @@ export const pt: TranslationKeys = {
   'navbar.blog': 'Blog',
   'navbar.getStarted': 'Começar',
 
+  'common.copy': 'Copiar',
+  'common.copied': 'Copiado!',
+  'common.copyFailed': 'Falha ao copiar',
+
   'providers.title': 'Suporte nativo aos principais provedores de modelos',
   'providers.description': 'Adicione sua chave de API para começar a revisar ou conecte um serviço de modelo privado compatível com os protocolos padrão.',
   'providers.listLabel': 'Marcas de modelos suportadas',
@@ -22,8 +26,6 @@ export const pt: TranslationKeys = {
   'hero.description': 'O Open Code Review leva para o seu fluxo de trabalho o agente de revisão de código testado em batalha no Alibaba. Conecte qualquer LLM, mantenha seus dados totalmente privados e receba comentários de revisão que os desenvolvedores realmente adotam.',
   'hero.connectAgent': 'Adicionar ao seu agente',
   'hero.terminal': 'Terminal',
-  'hero.copied': 'Copiado!',
-  'hero.copyFailed': 'Falha ao copiar',
   'hero.installNpm': 'npm',
   'hero.installBrew': 'Homebrew',
   'hero.installMacOS': 'MacOS',
@@ -258,8 +260,6 @@ export const pt: TranslationKeys = {
   'docs.envTitle': 'Integração com o Claude Code',
   'docs.envDesc': 'Se você já usa o Claude Code com as variáveis de ambiente abaixo configuradas, o Open Code Review vai reconhecê-las automaticamente, sem nenhuma configuração extra:',
   'docs.envNote': 'Você também pode usar <code>ocr config</code> para substituir ou complementar essas configurações.',
-  'docs.copy': 'Copiar',
-  'docs.copied': 'Copiado!',
 
   // Docs Sidebar
   'docs.sidebar.gettingStarted': 'Primeiros passos',

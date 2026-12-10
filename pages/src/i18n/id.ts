@@ -12,6 +12,10 @@ export const id: TranslationKeys = {
   'navbar.blog': 'Blog',
   'navbar.getStarted': 'Mulai',
 
+  'common.copy': 'Salin',
+  'common.copied': 'Disalin!',
+  'common.copyFailed': 'Gagal menyalin',
+
   'providers.title': 'Dukungan bawaan untuk penyedia model terkemuka',
   'providers.description': 'Tambahkan kunci API untuk mulai meninjau kode, atau hubungkan layanan model privat yang kompatibel dengan protokol standar.',
   'providers.listLabel': 'Merek model yang didukung',
@@ -22,8 +26,6 @@ export const id: TranslationKeys = {
   'hero.description': 'Open Code Review menghadirkan agen peninjau kode Alibaba yang telah teruji ke dalam alur kerja Anda. Hubungkan LLM apa pun, jaga privasi data sepenuhnya, dan dapatkan komentar tinjauan yang benar-benar diterapkan oleh pengembang.',
   'hero.connectAgent': 'Tambahkan ke agen Anda',
   'hero.terminal': 'Terminal',
-  'hero.copied': 'Disalin!',
-  'hero.copyFailed': 'Gagal menyalin',
   'hero.installNpm': 'npm',
   'hero.installBrew': 'Homebrew',
   'hero.installMacOS': 'MacOS',
@@ -258,8 +260,6 @@ export const id: TranslationKeys = {
   'docs.envTitle': 'Integrasi Claude Code',
   'docs.envDesc': 'Jika Anda sudah menggunakan Claude Code dengan variabel lingkungan berikut yang telah dikonfigurasi, Open Code Review akan mengenalinya secara otomatis tanpa memerlukan konfigurasi tambahan:',
   'docs.envNote': 'Anda juga dapat menggunakan <code>ocr config</code> untuk mengganti atau melengkapi pengaturan ini.',
-  'docs.copy': 'Salin',
-  'docs.copied': 'Disalin!',
 
   // Docs Sidebar
   'docs.sidebar.gettingStarted': 'Memulai',

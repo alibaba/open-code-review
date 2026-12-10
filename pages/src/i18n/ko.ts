@@ -12,6 +12,10 @@ export const ko: TranslationKeys = {
   'navbar.blog': '블로그',
   'navbar.getStarted': '시작하기',
 
+  'common.copy': '복사',
+  'common.copied': '복사되었습니다!',
+  'common.copyFailed': '복사 실패',
+
   'providers.title': '주요 모델 제공업체 기본 지원',
   'providers.description': 'API 키만 설정하면 리뷰를 시작할 수 있습니다. 주요 프로토콜과 호환되는 프라이빗 모델 서비스도 연결할 수 있습니다.',
   'providers.listLabel': '지원하는 모델 브랜드',
@@ -22,8 +26,6 @@ export const ko: TranslationKeys = {
   'hero.description': 'Open Code Review는 Alibaba에서 실전 검증된 코드 리뷰 Agent를 그대로 워크플로에 옮겨 놓습니다. 원하는 LLM을 연결하고, 데이터는 외부로 나가지 않으며, 개발자가 실제로 반영하는 리뷰 코멘트를 받습니다.',
   'hero.connectAgent': '에이전트에 추가',
   'hero.terminal': '터미널',
-  'hero.copied': '복사되었습니다!',
-  'hero.copyFailed': '복사 실패',
   'hero.installNpm': 'npm',
   'hero.installBrew': 'Homebrew',
   'hero.installMacOS': 'MacOS',
@@ -260,8 +262,6 @@ export const ko: TranslationKeys = {
   'docs.envTitle': 'Claude Code 연동',
   'docs.envDesc': '이미 Claude Code를 사용하면서 아래 환경 변수를 설정해 두었다면, Open Code Review가 이를 자동으로 인식하므로 추가 설정이 필요 없습니다:',
   'docs.envNote': '<code>ocr config</code>로 이 설정을 덮어쓰거나 보완할 수도 있습니다.',
-  'docs.copy': '복사',
-  'docs.copied': '복사되었습니다!',
 
   // Docs Sidebar
   'docs.sidebar.gettingStarted': '시작하기',

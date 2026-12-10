@@ -39,6 +39,7 @@ describe('HeroSection install channels', () => {
       await user.click(screen.getByRole('button', { name: 'Homebrew' }));
 
       const agent = within(screen.getByRole('region', { name: 'Add to your agent' }));
+      expect(agent.getByRole('link', { name: 'Add to your agent' })).toHaveAttribute('href', '/docs/agent-skill');
       expect(agent.getByText(command)).toBeVisible();
       await user.click(agent.getByRole('button', { name: `Copy: ${command}` }));
       expect(await navigator.clipboard.readText()).toBe(command);

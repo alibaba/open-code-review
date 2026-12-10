@@ -12,6 +12,10 @@ export const ja: TranslationKeys = {
   'navbar.blog': 'ブログ',
   'navbar.getStarted': '始める',
 
+  'common.copy': 'コピー',
+  'common.copied': 'コピーしました',
+  'common.copyFailed': 'コピー失敗',
+
   'providers.title': '主要モデルプロバイダーに標準対応',
   'providers.description': 'API キーを設定するだけでレビューを開始。主要プロトコルに対応したプライベートモデルサービスにも接続できます。',
   'providers.listLabel': '対応モデルのブランド',
@@ -22,8 +26,6 @@ export const ja: TranslationKeys = {
   'hero.description': 'Open Code Review は、アリババの実戦検証済みコードレビュー Agent をワークフローに統合します。任意の LLM に接続し、データを完全にプライベートに保ち、開発者が実際に採用するレビューコメントを取得できます。',
   'hero.connectAgent': 'エージェントに追加',
   'hero.terminal': 'ターミナル',
-  'hero.copied': 'コピーしました',
-  'hero.copyFailed': 'コピー失敗',
   'hero.installNpm': 'npm',
   'hero.installBrew': 'Homebrew',
   'hero.installMacOS': 'MacOS',
@@ -260,8 +262,6 @@ export const ja: TranslationKeys = {
   'docs.envTitle': 'Claude Code 統合',
   'docs.envDesc': 'すでに Claude Code ユーザーで以下の環境変数を設定済みの場合、Open Code Review は自動的に認識します。追加設定は不要です：',
   'docs.envNote': '<code>ocr config</code> を使用してこれらの設定を上書きまたは補完することもできます。',
-  'docs.copy': 'コピー',
-  'docs.copied': 'コピーしました！',
 
   // Docs Sidebar
   'docs.sidebar.gettingStarted': '入門ガイド',

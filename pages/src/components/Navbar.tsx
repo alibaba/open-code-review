@@ -2,7 +2,7 @@
 // Copyright 2026 alibaba/open-code-review Contributors
 
 import React, { useState, useRef, useEffect } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { useTranslation } from '../i18n';
 import { useResponsive } from '../hooks/useResponsive';
 import { QUICK_START_DOC_PATH } from '../routes';
@@ -55,7 +55,6 @@ const Navbar: React.FC = () => {
   const { language, setLanguage, t } = useTranslation();
   const { isMobile } = useResponsive();
   const location = useLocation();
-  const navigate = useNavigate();
   const [langOpen, setLangOpen] = useState(false);
   const langRef = useRef<HTMLDivElement>(null);
   const menuRef = useRef<HTMLDetailsElement>(null);
@@ -101,12 +100,9 @@ const Navbar: React.FC = () => {
         }}
       >
         {/* Logo */}
-        <div
-          className="flex min-w-0 cursor-pointer items-center"
-          onClick={() => navigate('/')}
-        >
+        <Link to="/" className="flex min-w-0 items-center">
           <img src={brandIcon} alt="Open Code Review" style={{ height: isMobile ? 20 : 24, objectFit: 'contain' }} />
-        </div>
+        </Link>
 
         {/* Nav Tabs - hidden on mobile */}
         {!isMobile && (

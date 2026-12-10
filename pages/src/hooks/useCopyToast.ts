@@ -4,18 +4,24 @@
 import { useCallback, useEffect, useState } from 'react';
 import { copyText } from '../utils/copyText';
 
-export function useCopyToast(duration = 1200) {
-  const [toastVisible, setToastVisible] = useState(false);
+export interface CopyNotice {
+  id: number;
+  copied: boolean;
+}
+
+export function useCopyToast() {
+  const [toast, setToast] = useState<CopyNotice | null>(null);
 
   const handleCopy = useCallback(async (text: string) => {
-    if (await copyText(text)) setToastVisible(true);
+    const copied = await copyText(text);
+    setToast(previous => ({ id: (previous?.id ?? 0) + 1, copied }));
   }, []);
 
   useEffect(() => {
-    if (!toastVisible) return;
-    const timer = setTimeout(() => setToastVisible(false), duration);
+    if (!toast) return;
+    const timer = setTimeout(() => setToast(current => current === toast ? null : current), 1200);
     return () => clearTimeout(timer);
-  }, [toastVisible, duration]);
+  }, [toast]);
 
-  return { toastVisible, handleCopy };
+  return { toast, handleCopy };
 }

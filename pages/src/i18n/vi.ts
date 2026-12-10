@@ -12,6 +12,10 @@ export const vi: TranslationKeys = {
   'navbar.blog': 'Blog',
   'navbar.getStarted': 'Bắt đầu ngay',
 
+  'common.copy': 'Sao chép',
+  'common.copied': 'Đã sao chép!',
+  'common.copyFailed': 'Sao chép thất bại',
+
   'providers.title': 'Hỗ trợ sẵn các nhà cung cấp mô hình hàng đầu',
   'providers.description': 'Thêm API key của bạn để bắt đầu rà soát, hoặc kết nối một dịch vụ mô hình riêng tương thích với các giao thức tiêu chuẩn.',
   'providers.listLabel': 'Các thương hiệu mô hình được hỗ trợ',
@@ -22,8 +26,6 @@ export const vi: TranslationKeys = {
   'hero.description': 'Open Code Review đưa Agent rà soát mã đã qua thử lửa của Alibaba vào quy trình làm việc của bạn. Kết nối bất kỳ LLM nào, giữ dữ liệu hoàn toàn riêng tư, và nhận những nhận xét rà soát mà lập trình viên thực sự áp dụng.',
   'hero.connectAgent': 'Thêm vào agent của bạn',
   'hero.terminal': 'Terminal',
-  'hero.copied': 'Đã sao chép!',
-  'hero.copyFailed': 'Sao chép thất bại',
   'hero.installNpm': 'npm',
   'hero.installBrew': 'Homebrew',
   'hero.installMacOS': 'MacOS',
@@ -258,8 +260,6 @@ export const vi: TranslationKeys = {
   'docs.envTitle': 'Tích hợp Claude Code',
   'docs.envDesc': 'Nếu bạn đã là người dùng Claude Code với các biến môi trường sau đây được cấu hình, Open Code Review sẽ tự động nhận diện chúng — không cần cấu hình thêm:',
   'docs.envNote': 'Bạn cũng có thể dùng <code>ocr config</code> để ghi đè hoặc bổ sung các thiết lập này.',
-  'docs.copy': 'Sao chép',
-  'docs.copied': 'Đã sao chép!',
 
   // Docs Sidebar
   'docs.sidebar.gettingStarted': 'Bắt đầu',

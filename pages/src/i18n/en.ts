@@ -10,6 +10,10 @@ export const en = {
   'navbar.blog': 'Blog',
   'navbar.getStarted': 'Get Started',
 
+  'common.copy': 'Copy',
+  'common.copied': 'Copied!',
+  'common.copyFailed': 'Copy failed',
+
   'providers.title': 'Built-in support for leading model providers',
   'providers.description': 'Add your API key to start reviewing, or connect a private model service compatible with standard protocols.',
   'providers.listLabel': 'Supported model brands',
@@ -20,8 +24,6 @@ export const en = {
   'hero.description': 'Open Code Review brings Alibaba\'s battle-tested code review Agent into your workflow. Connect any LLM, keep data fully private, and get review comments developers actually adopt.',
   'hero.connectAgent': 'Add to your agent',
   'hero.terminal': 'Terminal',
-  'hero.copied': 'Copied!',
-  'hero.copyFailed': 'Copy failed',
   'hero.installNpm': 'npm',
   'hero.installBrew': 'Homebrew',
   'hero.installMacOS': 'MacOS',
@@ -256,8 +258,6 @@ export const en = {
   'docs.envTitle': 'Claude Code Integration',
   'docs.envDesc': 'If you are already a Claude Code user with the following environment variables configured, Open Code Review will recognize them automatically — no extra configuration needed:',
   'docs.envNote': 'You can also use <code>ocr config</code> to override or supplement these settings.',
-  'docs.copy': 'Copy',
-  'docs.copied': 'Copied!',
 
   // Docs Sidebar
   'docs.sidebar.gettingStarted': 'Getting Started',

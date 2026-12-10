@@ -12,6 +12,10 @@ export const zh: TranslationKeys = {
   'navbar.blog': '博客',
   'navbar.getStarted': '开始使用',
 
+  'common.copy': '复制',
+  'common.copied': '已复制',
+  'common.copyFailed': '复制失败',
+
   'providers.title': '内置主流模型服务商',
   'providers.description': '配置 API Key 即可开始审查，也可接入兼容主流协议的私有模型服务。',
   'providers.listLabel': '支持的模型品牌',
@@ -22,8 +26,6 @@ export const zh: TranslationKeys = {
   'hero.description': 'Open Code Review 将阿里巴巴经过实战检验的代码审查 Agent 引入您的工作流程。连接任意 LLM，数据完全私有，获得开发者真正采纳的审查意见。',
   'hero.connectAgent': '接入 Agent',
   'hero.terminal': '终端',
-  'hero.copied': '已复制',
-  'hero.copyFailed': '复制失败',
   'hero.installNpm': 'npm',
   'hero.installBrew': 'Homebrew',
   'hero.installMacOS': 'MacOS',
@@ -260,8 +262,6 @@ export const zh: TranslationKeys = {
   'docs.envTitle': 'Claude Code 集成',
   'docs.envDesc': '如果您已经是 Claude Code 用户并配置了以下环境变量，Open Code Review 将自动识别——无需额外配置：',
   'docs.envNote': '您也可以使用 <code>ocr config</code> 覆盖或补充这些设置。',
-  'docs.copy': '复制',
-  'docs.copied': '已复制！',
 
   // Docs Sidebar
   'docs.sidebar.gettingStarted': '入门指南',
