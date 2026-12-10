@@ -32,6 +32,8 @@ npm install -g @alibaba-group/open-code-review@<version>
 export OCR_NO_UPDATE=1
 ```
 
+此设置会停止后台检查和自动更新，但之前缓存的升级提示仍可能显示。
+
 #### 卸载
 
 ```bash
