@@ -196,8 +196,9 @@ func (code *codeTools) execute(ctx context.Context, name string, args map[string
 	}
 	var content string
 	var err error
+	var hasExcerpts bool
 	if name == "code_search" {
-		content, err = code.search(ctx, provider, args, side)
+		content, hasExcerpts, err = code.search(ctx, provider, args, side)
 	} else {
 		content, err = provider.Execute(ctx, args)
 	}
@@ -223,6 +224,10 @@ func (code *codeTools) execute(ctx context.Context, name string, args map[string
 	}
 	if observation.Truncated {
 		observation.Continuation = "Narrow the line range or file_patterns and read again."
+	}
+	if hasExcerpts {
+		observation.Truncated = true
+		observation.Continuation = strings.TrimSpace(observation.Continuation + " " + tool.SearchExcerptHint)
 	}
 	if name == "file_read" || name == "code_search" {
 		filePath, _ := args["file_path"].(string)

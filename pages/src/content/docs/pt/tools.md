@@ -416,7 +416,9 @@ entende a sintaxe de `pathspec` e respeita o `.gitignore`.
 ### Saída {#output-4}
 
 Os resultados são agrupados por arquivo. Cada grupo começa com `File: <path>` e
-`Match lines: <n>`, seguidos de uma linha `line|content` por ocorrência:
+`Match lines: <n>`. Cada linha com uma ou mais correspondências aparece uma única vez,
+no formato `line|content`. Se a busca literal exibir apenas um trecho de uma linha longa,
+um aviso aparece uma vez nos resultados. Para ver outra parte da linha, busque um texto desse trecho.
 
 ```
 File: path/to/example.java
@@ -445,10 +447,17 @@ por regex. Se nenhuma busca rodou (por exemplo, em uma árvore vazia), nenhum mo
 
 ### Limites {#limits-3}
 
-- Limita as correspondências a **100 por arquivo** via `git grep --max-count 100`, então
-  a saída total em muitos arquivos pode passar de 100. Quando o limite por arquivo
-  é atingido, a saída é prefixada com `Note: The results have been
-truncated. Only showing first 100 results.`.
+- Na busca literal, `search_text` deve ter uma única linha de **até 256 bytes em UTF-8**.
+  Se houver uma quebra de linha (inclusive o LF de um CRLF) ou o limite for excedido, a busca é
+  rejeitada antes de executar o Git. Para buscar várias linhas, faça uma busca para cada uma.
+- Linhas de **até 512 bytes** são exibidas por inteiro. Em linhas mais longas, a primeira
+  correspondência tem prioridade. Os bytes restantes são divididos igualmente entre o texto antes
+  e depois dela. Se sobrar um byte, ele fica com o trecho posterior; a cota não usada de um lado
+  não passa para o outro. Se a própria correspondência ultrapassar 512 bytes numa busca que ignora
+  maiúsculas e minúsculas, só o início dela é exibido. O prefixo `line|` não conta para o limite,
+  e nenhum caractere UTF-8 válido é cortado ao meio. Esses limites em bytes não se aplicam a buscas com PCRE.
+- Uma busca retorna **no máximo 100 linhas com correspondências no total**, somando todos os arquivos.
+  Se houver mais, um aviso aparece no início da saída. Restrinja `file_patterns` para ver outros resultados.
 - Um `search_text` vazio ou só com espaços retorna `Error: search_text is
 blank`, em vez de expandir para todas as linhas.
 - Pesquisa a **working tree atual** no modo workspace, ou a

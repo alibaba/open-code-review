@@ -344,8 +344,8 @@ src/main/java/com/example/internal/UserServiceImpl.java
 
 ### 输出
 
-结果按文件分组。每组以 `File: <path>` 和 `Match lines: <n>` 开头，随后每条命中
-一行 `line|content`：
+结果按文件分组。每组以 `File: <path>` 和 `Match lines: <n>` 开头，每个命中行只展示一次。
+每行都是 `行号|内容`。字面量搜索只有在实际节选时才会额外提示；要看长行的其他位置，请改搜那一处的文本。
 
 ```
 File: path/to/example.java
@@ -372,9 +372,11 @@ Match lines: 1
 
 ### 限制
 
-- 通过 `git grep --max-count 100` 把每文件命中数上限设为 **100**，因此跨多文件的
-  总输出可能超过 100。触及每文件上限时，输出前会加
-  `Note: The results have been truncated. Only showing first 100 results.`。
+- 默认的字面量查询只支持单行，最多 **256 个 UTF-8 字节**；多行请分开搜索。
+  命中行不超过 **512 字节**时原样返回。更长的行优先保留首次命中，剩余额度由前后文平分，
+  奇数时后文多一个字节，两侧不互借。若忽略大小写后的实际命中本身就超过 512 字节，只保留其开头。
+  行号和分隔符不占额度，不会截断有效的 UTF-8 字符。这些字节限制不适用于 PCRE 搜索。
+- 一次搜索跨所有文件合计最多返回 **100 个匹配行**。超过时，结果开头会提示缩小 `file_patterns`。
 - 空 / 仅空白的 `search_text` 返回 `Error: search_text is blank`，而不是展开成
   每一行。
 - 工作区模式搜索**当前工作树**，区间 / commit 模式搜索解析出的目标 ref
