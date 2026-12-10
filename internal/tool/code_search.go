@@ -20,7 +20,7 @@ const (
 	gitGrepMaxCount      = 100
 	gitGrepTimeout       = 10 * time.Second
 	maxLiteralQueryBytes = 256
-	maxLiteralRowBytes   = 512
+	maxSearchRowBytes    = 512
 	SearchExcerptHint    = "Matching lines over 512 bytes show only a window around the first match. To see another part of a long line, search for text there."
 )
 
@@ -112,12 +112,12 @@ func (p *CodeSearchProvider) buildGrepArgs(searchText string, caseSensitive bool
 		cmdArgs = append(cmdArgs, "-i")
 	}
 	if usePerlRegexp {
-		cmdArgs = append(cmdArgs, "-P", "--no-column")
+		cmdArgs = append(cmdArgs, "-P")
 	} else {
-		cmdArgs = append(cmdArgs, "-F", "--column")
+		cmdArgs = append(cmdArgs, "-F")
 	}
 
-	cmdArgs = append(cmdArgs, "-n", "--no-color")
+	cmdArgs = append(cmdArgs, "-n", "--column", "--no-color")
 	// git grep limits matches per file. Fetch one extra to distinguish an exact
 	// limit from truncated results, then enforce the global limit below.
 	cmdArgs = append(cmdArgs, "--max-count", fmt.Sprintf("%d", gitGrepMaxCount+1))
@@ -232,10 +232,10 @@ func (p *CodeSearchProvider) gitGrep(ctx context.Context, searchText string, cas
 	seen := make(map[string]bool)
 
 	hasRef := p.FileReader.Ref != ""
-	splitN := 3
+	splitN := 4
 	offset := 0
 	if hasRef {
-		splitN = 4
+		splitN = 5
 		offset = 1
 	}
 
@@ -264,21 +264,17 @@ func (p *CodeSearchProvider) gitGrep(ctx context.Context, searchText string, cas
 			truncated = true
 			continue
 		}
-		m := match{lineNum: ln, content: parts[offset+2]}
-		if !usePerlRegexp {
-			columnText, text, ok := strings.Cut(m.content, ":")
-			column, err := strconv.Atoi(columnText)
-			if !ok || err != nil || column < 1 || column-1 > len(text) {
-				continue
-			}
-			m.content = literalSearchSnippet(text, searchText, column-1)
-			m.excerpted = len(m.content) < len(text)
+		text := parts[offset+3]
+		column, err := strconv.Atoi(parts[offset+2])
+		if err != nil || column < 1 || column-1 > len(text) {
+			continue
 		}
+		snippet := searchSnippet(text, searchText, column-1, usePerlRegexp)
 		if !seen[fname] {
 			seen[fname] = true
 			fileOrder = append(fileOrder, fname)
 		}
-		fileMatches[fname] = append(fileMatches[fname], m)
+		fileMatches[fname] = append(fileMatches[fname], match{lineNum: ln, content: snippet, excerpted: len(snippet) < len(text)})
 		matchCount++
 	}
 
@@ -308,21 +304,23 @@ func (p *CodeSearchProvider) gitGrep(ctx context.Context, searchText string, cas
 	return sb.String(), nil
 }
 
-func literalSearchSnippet(line, query string, first int) string {
-	if len(line) <= maxLiteralRowBytes {
+func searchSnippet(line, query string, first int, usePerlRegexp bool) string {
+	if len(line) <= maxSearchRowBytes {
 		return line
 	}
 	width := 0
-	for range query {
-		_, size := utf8.DecodeRuneInString(line[first+width:])
-		width += size
+	if !usePerlRegexp {
+		for range query {
+			_, size := utf8.DecodeRuneInString(line[first+width:])
+			width += size
+		}
 	}
-	available := max(0, maxLiteralRowBytes-width)
+	available := max(0, maxSearchRowBytes-width)
 	start := max(0, first-available/2)
 	for start < first && !utf8.RuneStart(line[start]) {
 		start++
 	}
-	end := min(len(line), first+min(width, maxLiteralRowBytes)+(available+1)/2)
+	end := min(len(line), first+min(width, maxSearchRowBytes)+(available+1)/2)
 	matchEnd := first + width
 	for end < len(line) && end > first && end != matchEnd && !utf8.RuneStart(line[end]) {
 		end--
