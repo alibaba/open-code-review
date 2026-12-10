@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/alibaba/open-code-review/internal/model"
+	"github.com/alibaba/open-code-review/internal/ocrhome"
 )
 
 // ResumeState is the replayed, read-only checkpoint index for one prior session.
@@ -82,11 +83,11 @@ func SessionFilePath(repoDir, sessionID string) (string, error) {
 	if sessionID == "" {
 		return "", fmt.Errorf("session id is required")
 	}
-	home, err := os.UserHomeDir()
+	home, err := ocrhome.Dir()
 	if err != nil {
-		return "", fmt.Errorf("resolve home dir: %w", err)
+		return "", fmt.Errorf("resolve OCR home: %w", err)
 	}
-	return filepath.Join(home, ".opencodereview", sessionSubDir, encodeRepoPath(repoDir), sessionID+".jsonl"), nil
+	return filepath.Join(home, sessionSubDir, encodeRepoPath(repoDir), sessionID+".jsonl"), nil
 }
 
 // LoadResumeState replays a previous session JSONL into a fingerprint index. A
@@ -279,8 +280,8 @@ func (s *ResumeState) ValidateOptions(opts SessionOptions) error {
 	if s == nil {
 		return nil
 	}
-	if opts.ReviewMode == "" || opts.ReviewMode == ReviewModeWorkspace {
-		return fmt.Errorf("resume requires --from/--to or --commit; workspace resume is not supported")
+	if opts.ReviewMode == "" {
+		return fmt.Errorf("resume requires a review mode")
 	}
 	if s.ReviewMode == "" {
 		return fmt.Errorf("resume session %q is missing review mode metadata", s.SessionID)
@@ -288,7 +289,9 @@ func (s *ResumeState) ValidateOptions(opts SessionOptions) error {
 	if s.ReviewMode != opts.ReviewMode {
 		return fmt.Errorf("resume session review mode %q does not match current mode %q", s.ReviewMode, opts.ReviewMode)
 	}
-	if opts.ReviewMode != ReviewModeRange && opts.ReviewMode != ReviewModeCommit {
+	switch opts.ReviewMode {
+	case ReviewModeRange, ReviewModeCommit, ReviewModeWorkspace:
+	default:
 		return fmt.Errorf("resume mode %q is not supported", opts.ReviewMode)
 	}
 	return nil

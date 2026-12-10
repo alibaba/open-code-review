@@ -1,4 +1,8 @@
 #!/usr/bin/env python3
+
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 alibaba/open-code-review Contributors
+
 """Tests for post_review.py.
 
 Standard-library unittest only (no pytest, no network, no real time.sleep): run with
@@ -16,12 +20,14 @@ Test seams:
      canned ``HTTPError`` sequences.
 """
 
+import hashlib
 import io
 import json
 import os
 import socket
 import sys
 import tempfile
+import textwrap
 import time
 import unittest
 import urllib.error
@@ -54,6 +60,13 @@ DIFF_REFS = {
     "start_sha": "def456",
     "head_sha": "ghi789",
 }
+
+
+def diff_inventory(path, lines):
+    """Build a diff inventory for ``path`` from ``{new_line: (type, old_line)}``."""
+    positions = {n: {"type": t, "old_line": o} for n, (t, o) in lines.items()}
+    return {"files": {path: []}, "known": {path},
+            "positions": {path: positions}, "complete": True}
 
 DEFAULT_CONFIG = {
     "success_delay": 2.0,
@@ -230,6 +243,24 @@ class FormatCommentTest(unittest.TestCase):
         self.assertIn("```suggestion:-0+0\nx = 2\n```", body)
         self.assertIn("**Suggestion:**", body)
 
+    def test_with_multiline_suggestion(self):
+        body = pr.format_comment(comment(content="fix this", existing_code="x = 1\ny = 2", suggestion_code="x = 2\ny = 3", start_line=5, end_line=6))
+        self.assertIn("fix this", body)
+        self.assertIn("```suggestion:-1+0\nx = 2\ny = 3\n```", body)
+        self.assertIn("**Suggestion:**", body)
+
+    def test_with_multiline_suggestion_no_start_line(self):
+        body = pr.format_comment(comment(content="fix this", existing_code="x = 1\ny = 2", suggestion_code="x = 2\ny = 3", start_line=None, end_line=5))
+        self.assertIn("fix this", body)
+        self.assertIn("```suggestion:-0+0\nx = 2\ny = 3\n```", body)
+        self.assertIn("**Suggestion:**", body)
+
+    def test_with_multiline_suggestion_no_end_line(self):
+        body = pr.format_comment(comment(content="fix this", existing_code="x = 1\ny = 2", suggestion_code="x = 2\ny = 3", start_line=5, end_line=None))
+        self.assertIn("fix this", body)
+        self.assertIn("```suggestion:-0+0\nx = 2\ny = 3\n```", body)
+        self.assertIn("**Suggestion:**", body)
+
     def test_suggestion_without_existing(self):
         body = pr.format_comment(comment(content="fix this", suggestion_code="x = 2"))
         self.assertNotIn("```suggestion", body)
@@ -381,7 +412,13 @@ class SafeFenceTest(unittest.TestCase):
 
 class PublishTest(unittest.TestCase):
     def test_inline_success_and_summary(self):
-        stats, rec = run_publish({"comments": [comment()]})
+        # A multiline span whose boundaries are added lines: line_range is
+        # resolved from the diff and both boundaries use the pure-addition code.
+        diffs = diff_inventory("main.py", {n: ("new", None) for n in range(5, 11)})
+        stats, rec = run_publish(
+            {"comments": [comment(start_line=5, end_line=10)]},
+            poster=Recorder(diffs=diffs),
+        )
         self.assertEqual(stats["inline"], 1)
         self.assertEqual(stats["failed"], 0)
         self.assertEqual(len(rec.disc_calls), 1)
@@ -390,9 +427,44 @@ class PublishTest(unittest.TestCase):
         inline = rec.disc_calls[0]
         self.assertEqual(inline["position"]["new_path"], "main.py")
         self.assertEqual(inline["position"]["new_line"], 10)
+        line_range = inline["position"]["line_range"]
+        expected_path_sha1 = hashlib.sha1(b"main.py").hexdigest()
+        self.assertEqual(line_range["start"]["line_code"], f"{expected_path_sha1}_0_5")
+        self.assertEqual(line_range["start"]["new_line"], 5)
+        self.assertEqual(line_range["start"]["type"], "new")
+        self.assertEqual(line_range["end"]["line_code"], f"{expected_path_sha1}_0_10")
+        self.assertEqual(line_range["end"]["new_line"], 10)
+
         self.assertIn("possible issue", inline["body"])
         self.assertIn("**1** issue(s)", rec.final_summary_body)
         self.assertIn("Successfully posted inline: 1 comment(s)", rec.final_summary_body)
+
+    def test_inline_multiline_context_boundary(self):
+        # The start boundary is an unchanged context line, so its line_code must
+        # carry the real old-file line number (not the pure-addition 0).
+        diffs = diff_inventory("main.py", {5: ("context", 4), 6: ("new", None)})
+        stats, rec = run_publish(
+            {"comments": [comment(start_line=5, end_line=6)]},
+            poster=Recorder(diffs=diffs),
+        )
+        self.assertEqual(stats["inline"], 1)
+        line_range = rec.disc_calls[0]["position"]["line_range"]
+        expected_path_sha1 = hashlib.sha1(b"main.py").hexdigest()
+        self.assertEqual(line_range["start"]["line_code"], f"{expected_path_sha1}_4_5")
+        self.assertEqual(line_range["start"]["type"], None)
+        self.assertEqual(line_range["start"]["old_line"], 4)
+        self.assertEqual(line_range["end"]["line_code"], f"{expected_path_sha1}_0_6")
+        self.assertEqual(line_range["end"]["type"], "new")
+
+    def test_inline_multiline_unresolvable_omits_line_range(self):
+        # With no diff positions for the file, we must not emit a bogus code;
+        # the comment still posts, anchored on the single end_line.
+        stats, rec = run_publish({"comments": [comment(start_line=5, end_line=10)]})
+        self.assertEqual(stats["inline"], 1)
+        self.assertEqual(stats["failed"], 0)
+        inline = rec.disc_calls[0]
+        self.assertEqual(inline["position"]["new_line"], 10)
+        self.assertNotIn("line_range", inline["position"])
 
     def test_fallback_when_diff_refs_none(self):
         stats, rec = run_publish({"comments": [comment()]}, diff_refs=None)
@@ -424,6 +496,172 @@ class PublishTest(unittest.TestCase):
         self.assertEqual(rec.final_summary_body,
                          "<!-- ocr-summary -->\n<!-- ocr-summary-run:42-7 -->\n"
                          "✅ **OpenCodeReview**: Looks good to me.")
+
+    def test_failure_before_file_selection_keeps_run_diagnostic_visible(self):
+        coverage = {key: [] for key in ("selected", "completed", "reused", "failed", "waived")}
+        message = "Review failed (input): 0 finding(s); 0 of 0 selected item(s) failed."
+        for failure in ({"classification": "input", "reason": "diff resolution failed"}, {"classification": "input"}, None):
+            with self.subTest(failure=failure):
+                manifest = {"terminal_state": "failed", "coverage": coverage, "run_failure": failure}
+                _, rec = run_publish({"status": "failed", "manifest": manifest, "message": message,
+                                      "warnings": [], "comments": []})
+                visible = rec.final_summary_body.split("<details>")[0]
+                self.assertIn("Failed review: 0 of 0 selected files covered", visible)
+                self.assertIn("Review failed (input)", visible)
+                if failure and failure.get("reason"):
+                    self.assertIn("diff resolution failed", visible)
+                    self.assertNotIn(message, visible)
+                else:
+                    self.assertIn(message, visible.splitlines())
+                self.assertNotIn("Not reviewed:", visible)
+                self.assertNotIn("✅", visible)
+
+    def test_failed_report_without_manifest_preserves_diagnostic(self):
+        for message, should_show in (
+            ("Review failed before a manifest was available.", True),
+            ("Could not read the diff.", True),
+            ("Looks good to me.", False),
+            ("No comments generated. Looks good to me.", False),
+        ):
+            with self.subTest(message=message):
+                _, rec = run_publish({"status": "failed", "comments": [], "warnings": [], "message": message})
+                visible = rec.final_summary_body.split("<details>")[0]
+                self.assertIn("Failed review", visible)
+                self.assertEqual(message in visible, should_show)
+                self.assertNotIn("Looks good to me", visible)
+
+    def test_incomplete_review_without_coverage(self):
+        for status in ("partial", "failed", "completed_with_errors"):
+            with self.subTest(status=status):
+                _, rec = run_publish({"status": status, "warnings": [], "message": "Looks good to me.",
+                                      "manifest": {"coverage": {"failed": [None, {"path": "unfinished"}],
+                                                                "waived": 1}}})
+                self.assertIn("<code>unfinished</code> | Not reviewed", rec.final_summary_body)
+                self.assertIn("Coverage details unavailable", rec.final_summary_body)
+                self.assertNotIn("✅", rec.final_summary_body)
+                self.assertNotIn("Looks good to me", rec.final_summary_body)
+
+    def test_review_coverage_with_and_without_findings(self):
+        coverage = {
+            "selected": [{"path": p} for p in "abcdef"],
+            "completed": [{"path": "a"}], "reused": [{"path": "b"}],
+            "failed": [{"path": "c", "classification": "budget", "reason": "token limit"},
+                       {"path": "e", "classification": "budget", "reason": "round limit"},
+                       {"path": "f", "classification": "timeout"}],
+            "waived": [{"path": "d", "reason": "empty diff"}], "excluded": [{"path": "excluded.py"}],
+        }
+        for state, label in (("partial", "Partial review"), ("failed", "Failed review")):
+            for comments in ([], [comment(), comment(end_line=0, content="summary finding")]):
+                with self.subTest(state=state, findings=len(comments)):
+                    manifest = {"terminal_state": state, "coverage": coverage,
+                                "input": {"resolved_base": "a" * 40, "resolved_head": "b" * 40}}
+                    stats, rec = run_publish({"manifest": manifest, "status": "success",
+                                              "warnings": [], "comments": comments})
+                    self.assertEqual(stats["inline"], 1 if comments else 0)
+                    for body in (rec.note_calls[0], rec.final_summary_body):
+                        self.assertTrue(body.split("-->")[-1].lstrip().startswith(
+                            "⚠️ **OpenCodeReview · %s: 2 of 6 selected files covered" % label))
+                        self.assertIn("Not reviewed: 2 files (budget exhausted), 1 file (timeout).", body.split("<details>")[0])
+                        self.assertIn("<code>c</code> | Not reviewed — budget: token limit", body)
+                        self.assertIn("Waived — empty diff", body)
+                        self.assertIn("Covered by a previous run (result reused)", body)
+                        self.assertLess(body.index("<code>c"), body.index("<code>a"))
+                        self.assertIn("**Reviewed commits:** `aaaaaaa` → `bbbbbbb`", body)
+                        self.assertNotIn("excluded.py", body)
+                        self.assertNotIn("✅", body)
+                        if comments:
+                            self.assertIn("summary finding", body)
+
+    def test_coverage_pushes_an_otherwise_publishable_summary_over_the_limit(self):
+        limit = pr.GITLAB_NOTE_MAX_CHARS
+        inline = comment(content="Keep the inline finding.")
+        finding = comment(end_line=0, content="Quoted marker: %s\nKeep the entire finding." % pr.SUMMARY_MARKER)
+        reason = ("The provider stopped before finishing the review. " * 4).strip()
+        result = {"comments": [inline, finding], "warnings": [], "status": "failed", "message": reason}
+        with mock.patch.object(pr, "format_review_coverage", return_value=("", "")):
+            _, baseline = run_publish(result)
+            finding["content"] += "x" * (limit - len(baseline.final_summary_body))
+            _, legacy = run_publish(result)
+        self.assertEqual(len(legacy.final_summary_body), limit)
+        self.assertLessEqual(len(legacy.note_calls[0]), limit)
+
+        heading, _ = pr.format_review_coverage(result)
+        added = len(pr.finding_count(2, heading)) - len(pr.finding_count(2, ""))
+        self.assertGreater(len(legacy.note_calls[0]) + added, limit)
+        self.assertGreater(len(legacy.final_summary_body) + added, limit)
+        stats, rec = run_publish(result)
+        for body in rec.note_calls + [body for _, body in rec.update_calls]:
+            self.assertLessEqual(len(body), limit)
+        for body in (rec.note_calls[0], rec.final_summary_body):
+            self.assertIn("Failed review", body.split("<details>")[0])
+            self.assertIn(reason, body)
+        self.assertEqual(stats["inline"], 1)
+        self.assertIn(inline["content"], rec.disc_calls[0]["body"])
+        self.assertEqual(sum(finding["content"] in body for body in rec.note_calls[1:]), 1)
+        self.assertIn("[Continue reading](#note_1002)", rec.final_summary_body)
+        notes = [{"id": 11, "body": rec.final_summary_body, "author": {"id": 7}},
+                 {"id": 12, "body": rec.note_calls[1], "author": {"id": 7}}]
+        _, retry = run_publish(result, poster=Recorder(notes=notes), config=dict(DEFAULT_CONFIG, sticky_summary=True))
+        self.assertEqual(retry.note_calls, [])
+        self.assertEqual([note_id for note_id, _ in retry.update_calls], [11])
+        self.assertIn("[Continue reading](#note_12)", retry.final_summary_body)
+        finding["content"] = finding["content"][:-1] + "y"
+        _, changed = run_publish(result, poster=Recorder(notes=notes))
+        self.assertEqual(len(changed.note_calls), 1)
+        self.assertIn(finding["content"], changed.note_calls[0])
+        self.assertIn("[Continue reading](#note_1001)", changed.final_summary_body)
+
+    def test_overflowing_failure_diagnostic_is_linked_after_delivery(self):
+        repetitions = 510_000
+        result = {"comments": [], "message": "Failed.", "manifest": {"terminal_state": "failed",
+                  "run_failure": {"reason": "~~~text\n" + "<" * repetitions + "\n~~~"}}}
+        _, rec = run_publish(result)
+        self.assertIn("Failed review", rec.final_summary_body)
+        self.assertIn("[Continue reading](#note_1003)", rec.final_summary_body)
+        self.assertLess(rec.final_summary_body.index("[Continue reading]"), rec.final_summary_body.index("~~~text"))
+        self.assertIn("[Continue reading](#note_1002)", rec.note_calls[2])
+        self.assertLess(rec.note_calls[2].index("[Continue reading]"), rec.note_calls[2].index("&lt;"))
+        pages = [rec.final_summary_body, rec.note_calls[2], rec.note_calls[1]]
+        self.assertTrue(all(len(page) <= pr.GITLAB_NOTE_MAX_CHARS for page in pages))
+        self.assertEqual(sum(page.count("&lt;") for page in pages), repetitions)
+
+        rec = Recorder(note_outcomes=[{"success": True, "id": 11}, {"success": False}])
+        with self.assertRaisesRegex(RuntimeError, "publish a review summary continuation"):
+            run_publish(result, poster=rec)
+        self.assertIn(pr.PENDING_CONTINUATION, rec.note_calls[0])
+        self.assertFalse(rec.update_calls)
+        rec = Recorder(update_outcomes=[{"success": False}])
+        with self.assertRaisesRegex(RuntimeError, "link the review summary"):
+            run_publish(result, poster=rec)
+
+    def test_large_coverage_table_fits_each_published_note(self):
+        failed = [{"path": "unfinished.py", "reason": "token limit"}]
+        completed = [{"path": "%s/file-%d.py" % ("directory/" * 10, i)} for i in range(11_999)]
+        coverage = {"selected": failed + completed, "failed": failed, "waived": [],
+                    "completed": completed, "reused": []}
+        manifest = {"terminal_state": "partial", "coverage": coverage}
+        for comments in ([], [comment(end_line=0, content="Keep this summary finding.")]):
+            with self.subTest(findings=len(comments)):
+                _, rec = run_publish({"manifest": manifest, "comments": comments})
+                for body in (rec.note_calls[0], rec.final_summary_body):
+                    self.assertLessEqual(len(body), 1_000_000)
+                    self.assertIn(pr.SUMMARY_MARKER, body)
+                    self.assertIn("11999 of 12000 selected files covered", body)
+                    self.assertIn("<code>unfinished.py</code> | Not reviewed — token limit |", body)
+                    self.assertIn("/file-0.py</code> | Reviewed |", body)
+                    self.assertNotIn(completed[-1]["path"], body)
+                    self.assertIn("Additional file results omitted", body)
+                    self.assertTrue(body.endswith("</details>"))
+                    if comments:
+                        self.assertIn("Keep this summary finding.", body)
+
+    def test_complete_review_with_reused_coverage(self):
+        item = {"path": "cached.py"}
+        coverage = {"selected": [item], "completed": [], "reused": [item], "failed": [], "waived": []}
+        _, rec = run_publish({"manifest": {"terminal_state": "complete", "coverage": coverage}})
+        self.assertIn("Complete review: 1 of 1 selected files covered", rec.final_summary_body)
+        self.assertIn("Covered by a previous run (result reused)", rec.final_summary_body)
+        self.assertNotIn("⚠️", rec.final_summary_body)
 
     def test_warnings_in_summary(self):
         stats, rec = run_publish({"comments": [comment()], "warnings": [{"file": "a.py", "message": "skipped"}]})
@@ -1202,6 +1440,45 @@ class LineResolutionTest(unittest.TestCase):
         self.assertEqual(pr.classify_comment_against_diff(comment(start_line=10, end_line=10), diff), "valid")
 
 
+class LinePositionTest(unittest.TestCase):
+    def test_build_new_line_positions_maps_added_and_context(self):
+        # @@ -1,3 +5,4 @@: new lines 5 (ctx), 6 (added), 7 (ctx); '-' advances
+        # only the old counter and creates no new-file position.
+        patch = "@@ -1,3 +5,4 @@\n ctx\n-gone\n+added\n ctx2\n"
+        positions = pr.build_new_line_positions(patch)
+        self.assertEqual(positions[5], {"type": "context", "old_line": 1})
+        self.assertEqual(positions[6], {"type": "new", "old_line": None})
+        # ctx2 is the old line after the removed one (old counter 2 -> 3).
+        self.assertEqual(positions[7], {"type": "context", "old_line": 3})
+
+    def test_build_new_line_positions_empty(self):
+        self.assertEqual(pr.build_new_line_positions(""), {})
+        self.assertEqual(pr.build_new_line_positions(None), {})
+
+    def test_resolve_boundary_added_line(self):
+        positions = {6: {"type": "new", "old_line": None}}
+        b = pr.resolve_line_range_boundary("sha", 6, positions)
+        self.assertEqual(b, {"line_code": "sha_0_6", "type": "new",
+                             "old_line": None, "new_line": 6})
+
+    def test_resolve_boundary_context_line(self):
+        positions = {5: {"type": "context", "old_line": 4}}
+        b = pr.resolve_line_range_boundary("sha", 5, positions)
+        self.assertEqual(b, {"line_code": "sha_4_5", "type": None,
+                             "old_line": 4, "new_line": 5})
+
+    def test_resolve_boundary_unknown_line(self):
+        self.assertIsNone(pr.resolve_line_range_boundary("sha", 99, {}))
+
+    def test_build_line_range_unresolvable_when_no_positions(self):
+        diff = {"positions": {}}
+        self.assertIsNone(pr.build_line_range(diff, "main.py", {"start": 5, "end": 10}))
+
+    def test_build_line_range_none_when_boundary_missing(self):
+        diff = diff_inventory("main.py", {5: ("new", None)})  # 10 absent
+        self.assertIsNone(pr.build_line_range(diff, "main.py", {"start": 5, "end": 10}))
+
+
 class FallbackPublishTest(unittest.TestCase):
     def test_400_line_failure_classifies_invalid(self):
         config = dict(DEFAULT_CONFIG)
@@ -1439,6 +1716,9 @@ class BuildConfigTest(unittest.TestCase):
 
 
 class StatsGatingTest(unittest.TestCase):
+    def test_zero_stats_marks_summary_unpublished(self):
+        self.assertTrue(pr.ZERO_STATS["summary_failed"])
+
     def test_write_stats_file(self):
         stats = {"total": 5, "inline": 3, "summary": 1, "routed": 0, "skipped": 1,
                  "failed": 0, "summary_url": "https://x/1"}
@@ -1512,7 +1792,7 @@ class MainAuthHeaderTest(unittest.TestCase):
         "CI_MERGE_REQUEST_IID": "2",
     }
 
-    def run_main_with_captured_poster(self, env_overrides, result=None):
+    def run_main_with_captured_poster(self, env_overrides, result=None, poster=None, raw_input=None):
         env = dict(self.BASE_ENV)
         env.update(env_overrides)
         captured = {}
@@ -1525,13 +1805,19 @@ class MainAuthHeaderTest(unittest.TestCase):
 
         import tempfile as tf
         f = tf.NamedTemporaryFile("w", suffix=".json", delete=False)
-        json.dump(result or {"comments": [comment()]}, f)
+        if raw_input is None:
+            json.dump(result or {"comments": [comment()]}, f)
+        else:
+            f.write(raw_input)
         f.close()
         self.addCleanup(os.unlink, f.name)
 
         stats_path = tf.NamedTemporaryFile("w", suffix=".env", delete=False)
         stats_path.close()
         self.addCleanup(os.unlink, stats_path.name)
+        stderr_path = tf.NamedTemporaryFile("w", suffix=".log", delete=False)
+        stderr_path.close()
+        self.addCleanup(os.unlink, stderr_path.name)
 
         # Canned urlopen so the real GitLabPoster never hits the network (the
         # host "gitlab.example" has no DNS and would stall on every read/write).
@@ -1543,12 +1829,14 @@ class MainAuthHeaderTest(unittest.TestCase):
                 return FakeResponse(b"[]")
             return FakeResponse(b'{"id": 1, "web_url": "https://gitlab.example/note/1"}')
 
+        poster_factory = CapturingPoster if poster is None else lambda *a, **kw: poster
         with mock.patch.dict(os.environ, env, clear=True), \
-                mock.patch.object(pr, "make_poster", CapturingPoster), \
+                mock.patch.object(pr, "make_poster", poster_factory), \
                 mock.patch.object(pr, "fetch_diff_refs", lambda *a, **kw: DIFF_REFS), \
                 mock.patch.object(pr.urllib.request, "urlopen", fake_urlopen), \
                 mock.patch.object(pr, "_sleep", lambda _s: None):
-            rc = pr.main([f.name, "--stats-file", stats_path.name])
+            rc = pr.main([f.name, "--stats-file", stats_path.name,
+                          "--stderr-log", stderr_path.name])
         return rc, captured
 
     def test_private_token_when_gitlab_api_token_set(self):
@@ -1600,6 +1888,122 @@ class MainAuthHeaderTest(unittest.TestCase):
             result={"comments": [comment(severity="critical")]},
         )
         self.assertEqual(rc, 1)
+
+    def test_inline_posting_failure_returns_nonzero(self):
+        rec = Recorder(disc_outcomes=[{
+            "success": False, "rate_limit_remaining": None,
+            "is_rate_limit_exhausted": False, "failed_reason": "boom",
+            "http_status": 500, "error_body": "server error",
+        }])
+        rc, captured = self.run_main_with_captured_poster(
+            {"GITLAB_API_TOKEN": "glpat-xxxx"}, poster=rec)
+        self.assertEqual(rc, 1)
+        self.assertIn("Failed to post inline: 1 comment(s)", rec.final_summary_body)
+
+    def test_summary_failure_returns_nonzero(self):
+        rec = Recorder(notes_read_failure=True)
+        rc, captured = self.run_main_with_captured_poster(
+            {"GITLAB_API_TOKEN": "glpat-xxxx"},
+            result={"comments": []}, poster=rec)
+        self.assertEqual(rc, 1)
+
+    def test_summary_update_failure_returns_nonzero_with_stale_url(self):
+        existing = [{"id": 42, "body": "%s\nold" % pr.SUMMARY_MARKER,
+                     "web_url": "https://gitlab.example/note/42"}]
+        rec = Recorder(notes=existing,
+                       update_outcomes=[{"success": False, "url": None}])
+        rc, captured = self.run_main_with_captured_poster(
+            {"GITLAB_API_TOKEN": "glpat-xxxx"},
+            result={"comments": []}, poster=rec)
+        self.assertEqual(rc, 1)
+
+    def test_summary_only_finding_returns_zero(self):
+        rc, captured = self.run_main_with_captured_poster(
+            {"GITLAB_API_TOKEN": "glpat-xxxx"},
+            result={"comments": [comment(end_line=0)]}, poster=Recorder())
+        self.assertEqual(rc, 0)
+
+    def test_summary_success_without_url_returns_zero(self):
+        rec = Recorder(note_outcomes=[{"success": True, "url": None, "id": 1001}])
+        rc, captured = self.run_main_with_captured_poster(
+            {"GITLAB_API_TOKEN": "glpat-xxxx"},
+            result={"comments": []}, poster=rec)
+        self.assertEqual(rc, 0)
+
+    def test_malformed_json_returns_nonzero(self):
+        rc, captured = self.run_main_with_captured_poster(
+            {"GITLAB_API_TOKEN": "glpat-xxxx"},
+            raw_input="{not json", poster=Recorder())
+        self.assertEqual(rc, 1)
+
+
+class ReadmeWrapperTests(unittest.TestCase):
+    """Execute the optional wrapper embedded in README.md, never a copy."""
+
+    ENV = {
+        "CI_SERVER_URL": "https://gitlab.example",
+        "CI_PROJECT_ID": "123",
+        "CI_MERGE_REQUEST_IID": "7",
+        "GITLAB_API_TOKEN": "test-token",
+        "CI_MERGE_REQUEST_SOURCE_BRANCH_NAME": "feature",
+        "CI_MERGE_REQUEST_TARGET_BRANCH_NAME": "main",
+        "CI_COMMIT_SHA": "abc123",
+    }
+
+    def run_wrapper(self, notes, review_rc=None, post_rc=None):
+        readme = os.path.join(os.path.dirname(os.path.abspath(__file__)), "README.md")
+        with open(readme) as f:
+            text = f.read()
+        marker = "    python3 << 'WRAPPER_SCRIPT'\n"
+        start = text.index(marker) + len(marker)
+        end = text.index("\n    WRAPPER_SCRIPT", start)
+        source = textwrap.dedent(text[start:end])
+        response = mock.Mock()
+        response.read.return_value = json.dumps(notes).encode("utf-8")
+        urlopen_result = mock.MagicMock()
+        urlopen_result.__enter__.return_value = response
+        calls = []
+
+        def fake_run(cmd, **_kwargs):
+            calls.append(cmd)
+            if cmd[0] == "ocr":
+                return mock.Mock(returncode=review_rc, stdout='{"comments": []}', stderr="")
+            return mock.Mock(returncode=post_rc)
+
+        with tempfile.TemporaryDirectory() as work:
+            previous = os.getcwd()
+            try:
+                os.chdir(work)
+                with mock.patch.dict(os.environ, self.ENV, clear=True), \
+                        mock.patch("urllib.request.urlopen", return_value=urlopen_result), \
+                        mock.patch("subprocess.run", side_effect=fake_run):
+                    with self.assertRaises(SystemExit) as raised:
+                        exec(compile(source, readme, "exec"), {"__name__": "__main__"})
+                result_exists = os.path.exists(".ocr/ocr-result.json")
+                stats_exists = os.path.exists(".ocr/ocr-stats.env")
+            finally:
+                os.chdir(previous)
+        return raised.exception.code, calls, result_exists, stats_exists
+
+    def test_review_failure_is_preserved_after_successful_post(self):
+        rc, calls, result_exists, _ = self.run_wrapper([], review_rc=1, post_rc=0)
+        self.assertEqual(rc, 1)
+        self.assertEqual(len(calls), 2)
+        self.assertTrue(result_exists)
+
+    def test_post_failure_is_preserved_after_successful_review(self):
+        rc, calls, _, _ = self.run_wrapper([], review_rc=0, post_rc=1)
+        self.assertEqual(rc, 1)
+        self.assertEqual(len(calls), 2)
+
+    def test_skip_writes_neither_result_nor_dotenv_report(self):
+        rc, calls, result_exists, stats_exists = self.run_wrapper([
+            {"body": "OpenCodeReview summary"},
+        ])
+        self.assertEqual(rc, 0)
+        self.assertEqual(calls, [])
+        self.assertFalse(result_exists)
+        self.assertFalse(stats_exists)
 
 
 if __name__ == "__main__":

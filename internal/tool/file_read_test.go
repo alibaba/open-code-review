@@ -8,10 +8,12 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 func writeTestFile(t *testing.T, dir, name, content string) {
@@ -239,8 +241,8 @@ func TestReadLines_Disk_MissingFilePreservesReadError(t *testing.T) {
 	if !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("ReadLines(missing.txt) error = %v, want os.ErrNotExist", err)
 	}
-	if !strings.Contains(err.Error(), `read file "missing.txt"`) || strings.Contains(err.Error(), "resolve file") {
-		t.Fatalf("ReadLines(missing.txt) error = %v, want read file error", err)
+	if want := `file "missing.txt" does not exist in the working tree.`; err.Error() != want {
+		t.Fatalf("ReadLines(missing.txt) error = %v, want %s", err, want)
 	}
 
 	_, err = fr.Read(context.Background(), "missing.txt")
@@ -250,9 +252,128 @@ func TestReadLines_Disk_MissingFilePreservesReadError(t *testing.T) {
 	if !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("Read(missing.txt) error = %v, want os.ErrNotExist", err)
 	}
-	if !strings.Contains(err.Error(), `read file "missing.txt"`) || strings.Contains(err.Error(), "resolve file") {
-		t.Fatalf("Read(missing.txt) error = %v, want read file error", err)
+	if want := `file "missing.txt" does not exist in the working tree.`; err.Error() != want {
+		t.Fatalf("Read(missing.txt) error = %v, want %s", err, want)
 	}
+}
+
+func TestFileReadPathOutcomes(t *testing.T) {
+	repo := setupTestRepo(t)
+	writeTestFile(t, repo, "empty", "")
+	comparisonGit(t, repo, "add", "empty")
+	comparisonGit(t, repo, "commit", "-m", "add empty file")
+	for _, mode := range []ReviewMode{ModeWorkspace, ModeCommit, ModeRange} {
+		reader := &FileReader{RepoDir: repo, Mode: mode, Ref: getHeadCommit(t, repo)}
+		provider := NewFileRead(reader)
+		for _, path := range []string{"pkg", "pkg/", ".", "missing/sub", "hello[1].go", "empty/sub/file", "empty"} {
+			got, err := provider.Execute(t.Context(), map[string]any{"file_path": path})
+			if path == "empty" {
+				if err != nil || got != "File: empty (Total lines: 0)\nIS_TRUNCATED: false\nLINE_RANGE: 1-0\n" {
+					t.Errorf("mode %d empty: %q, %v", mode, got, err)
+				}
+				continue
+			}
+			var pathErr *FileReadPathError
+			if got != "" || !errors.As(err, &pathErr) {
+				t.Fatalf("mode %d path %q: %q, %v", mode, path, got, err)
+			}
+			want := fmt.Sprintf("%q is a directory; file_read does not support directories.", path)
+			switch path {
+			case "missing/sub", "hello[1].go", "empty/sub/file":
+				if !errors.Is(err, os.ErrNotExist) {
+					t.Errorf("mode %d path %q: %v does not identify a missing path", mode, path, err)
+				}
+				target := "the working tree"
+				if mode != ModeWorkspace {
+					target = "revision " + reader.Ref
+				}
+				want = fmt.Sprintf("file %q does not exist in %s.", path, target)
+			}
+			if err.Error() != want {
+				t.Errorf("mode %d: %v, want %s", mode, err, want)
+			}
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		if _, err := provider.Execute(ctx, map[string]any{"file_path": "missing"}); !errors.Is(err, context.Canceled) {
+			t.Errorf("mode %d: cancellation lost: %v", mode, err)
+		}
+	}
+}
+
+func TestFileReadGitSuccessUsesOneCommand(t *testing.T) {
+	repo := setupTestRepo(t)
+	trace := filepath.Join(t.TempDir(), "git-trace")
+	t.Setenv("GIT_TRACE", trace)
+	got, err := NewFileRead(&FileReader{RepoDir: repo, Mode: ModeCommit, Ref: "HEAD"}).Execute(t.Context(), map[string]any{"file_path": "hello.go", "start_line": float64(3), "end_line": float64(3)})
+	if err != nil || got != "File: hello.go (Total lines: 4)\nIS_TRUNCATED: false\nLINE_RANGE: 3-3\n3|func Hello() {}\n" {
+		t.Fatalf("file_read = %q, %v", got, err)
+	}
+	traceData, err := os.ReadFile(trace)
+	if err != nil || strings.Count(string(traceData), "built-in: git ") != 1 {
+		t.Fatalf("expected one git command, trace = %s, error = %v", traceData, err)
+	}
+}
+
+func TestFileReadUninspectableRevision(t *testing.T) {
+	repo := setupTestRepo(t)
+	provider := NewFileRead(&FileReader{RepoDir: repo, Mode: ModeCommit, Ref: "invalid-revision"})
+	check := func(path string) {
+		t.Helper()
+		got, err := provider.Execute(t.Context(), map[string]any{"file_path": path})
+		var exitErr *exec.ExitError
+		var pathErr *FileReadPathError
+		if got != "" || !errors.As(err, &exitErr) || errors.As(err, &pathErr) || !strings.Contains(err.Error(), provider.FileReader.Ref) {
+			t.Fatalf("%s: lost Git error: %q, %v", path, got, err)
+		}
+	}
+	check("missing")
+	provider.FileReader.Ref = "HEAD"
+	for _, path := range []string{"pkg/util.go", "pkg"} {
+		output, err := exec.Command("git", "-C", repo, "rev-parse", "HEAD:"+path).Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		oid := strings.TrimSpace(string(output))
+		if err := os.Remove(filepath.Join(repo, ".git", "objects", oid[:2], oid[2:])); err != nil {
+			t.Fatal(err)
+		}
+		check(path)
+	}
+	check("pkg/missing")
+}
+
+func TestFileReadWorkspaceInspectionErrors(t *testing.T) {
+	repo := t.TempDir()
+	provider := NewFileRead(&FileReader{RepoDir: repo})
+	t.Run("permission", func(t *testing.T) {
+		path := filepath.Join(repo, "private")
+		if err := os.WriteFile(path, nil, 0); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.ReadFile(path); !errors.Is(err, os.ErrPermission) {
+			t.Skip("test account can read a mode-000 file")
+		}
+		_, err := provider.Execute(t.Context(), map[string]any{"file_path": "private"})
+		var pathErr *FileReadPathError
+		if !errors.Is(err, os.ErrPermission) || errors.As(err, &pathErr) {
+			t.Fatalf("permission error lost: %v", err)
+		}
+	})
+	t.Run("outside", func(t *testing.T) {
+		outside := t.TempDir()
+		writeTestFile(t, outside, "file", "")
+		if err := os.Symlink(outside, filepath.Join(repo, "outside")); err != nil {
+			t.Skipf("symlinks not available: %v", err)
+		}
+		for _, path := range []string{"outside", "outside/missing/child", "outside/file/child"} {
+			_, err := provider.Execute(t.Context(), map[string]any{"file_path": path})
+			var pathErr *FileReadPathError
+			if err == nil || !strings.Contains(err.Error(), "outside repository") || errors.As(err, &pathErr) {
+				t.Errorf("%s: boundary error lost: %v", path, err)
+			}
+		}
+	})
 }
 
 func TestReadLines_Disk_RejectsSymlinkOutsideRepo(t *testing.T) {
@@ -468,5 +589,187 @@ func TestExecute_WithEndLine(t *testing.T) {
 	}
 	if strings.Contains(result, "5|e") {
 		t.Error("line 5 should not appear")
+	}
+}
+
+// A minified or generated file can pack its whole content into one line, which
+// the 500-line cap counts as a single line. The tool result must still bound
+// that line's bytes and say so, instead of dropping megabytes into the
+// conversation with IS_TRUNCATED: false.
+func TestExecute_SingleOversizeLineIsCapped(t *testing.T) {
+	dir := t.TempDir()
+	writeTestFile(t, dir, "receipt.json", `{"data":"`+strings.Repeat("a", 170_000)+`"}`)
+
+	fr := &FileReader{RepoDir: dir, Mode: ModeWorkspace}
+	p := NewFileRead(fr)
+
+	result, err := p.Execute(context.Background(), map[string]any{
+		"file_path": "receipt.json",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !strings.Contains(result, "IS_TRUNCATED: true") {
+		t.Error("expected IS_TRUNCATED: true for a byte-capped single line")
+	}
+	if !strings.Contains(result, "[line truncated,") {
+		t.Error("expected an explicit line-truncation marker")
+	}
+	if !strings.Contains(result, "LINE_RANGE: 1-1") {
+		t.Errorf("expected the single line to still be reported, got header: %s", result)
+	}
+	if len(result) > fileReadMaxLineBytes+4096 {
+		t.Errorf("result body = %d bytes, want it bounded near the %d byte per-line cap", len(result), fileReadMaxLineBytes)
+	}
+}
+
+func TestExecute_UnrenderedOversizeLineDoesNotReportLineTruncation(test *testing.T) {
+	dir := test.TempDir()
+	content := strings.Repeat(strings.Repeat("b", fileReadMaxLineBytes)+"\n", 127) +
+		strings.Repeat("b", fileReadMaxLineBytes+1)
+	writeTestFile(test, dir, "bundle.txt", content)
+	provider := NewFileRead(&FileReader{RepoDir: dir, Mode: ModeWorkspace})
+
+	result, err := provider.Execute(context.Background(), map[string]any{
+		"file_path": "bundle.txt",
+	})
+	if err != nil {
+		test.Fatal(err)
+	}
+
+	if !strings.Contains(result, "IS_TRUNCATED: true\n") {
+		test.Error("expected IS_TRUNCATED: true when the result budget excludes a line")
+	}
+	if !strings.Contains(result, "LINE_RANGE: 1-127\n") {
+		test.Error("expected LINE_RANGE to contain only the 127 rendered lines")
+	}
+	if !strings.Contains(result, "\n127|"+strings.Repeat("b", fileReadMaxLineBytes)+"\n") {
+		test.Error("expected the last rendered line to be complete")
+	}
+	if strings.Contains(result, "\n128|") {
+		test.Error("the oversized line must be excluded by the result budget")
+	}
+	if !strings.Contains(result, "Note: Output truncated at") {
+		test.Error("expected a result-budget truncation note")
+	}
+	if strings.Contains(result, "[line truncated,") {
+		test.Error("expected no line-truncation markers in the complete rendered lines")
+	}
+	if strings.Contains(result, "Note: Lines longer than") {
+		test.Error("an unrendered oversized line must not trigger the line-truncation note")
+	}
+}
+
+// The per-line cap alone is not enough: 500 capped lines can still render
+// far more bytes than one request should carry, so the total rendered body
+// needs its own budget with a truthful range and note.
+func TestExecute_TotalResultBytesCapped(t *testing.T) {
+	dir := t.TempDir()
+
+	var sb strings.Builder
+	for i := 1; i <= 400; i++ {
+		sb.WriteString(strings.Repeat("b", 2048))
+		sb.WriteByte('\n')
+	}
+	writeTestFile(t, dir, "bundle.txt", sb.String())
+
+	fr := &FileReader{RepoDir: dir, Mode: ModeWorkspace}
+	p := NewFileRead(fr)
+
+	result, err := p.Execute(context.Background(), map[string]any{
+		"file_path": "bundle.txt",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !strings.Contains(result, "IS_TRUNCATED: true") {
+		t.Error("expected IS_TRUNCATED: true when the total byte budget stops rendering")
+	}
+	if !strings.Contains(result, "Output truncated at") {
+		t.Error("expected a total-size truncation note")
+	}
+	if strings.Contains(result, "LINE_RANGE: 1-400") {
+		t.Error("LINE_RANGE must not claim lines whose bytes were omitted")
+	}
+	if len(result) > fileReadMaxResultBytes+4096 {
+		t.Errorf("result body = %d bytes, want it bounded near the %d byte budget", len(result), fileReadMaxResultBytes)
+	}
+}
+
+// The budget must be counted over the fully formatted lines: the line-number
+// prefix and the trailing newline are body bytes too. Counting only the line
+// content lets the rendered body drift past the cap by the accumulated
+// per-line overhead (~2 KiB here), so this test measures the rendered body
+// exactly. With 499 rendered lines of 525 bytes the content-only accounting
+// reaches 264,362 body bytes against the 262,144-byte budget.
+func TestExecute_ResultBudgetCountsFormattedLine(t *testing.T) {
+	dir := t.TempDir()
+
+	var sb strings.Builder
+	for i := 1; i <= 600; i++ {
+		sb.WriteString(strings.Repeat("b", 525))
+		sb.WriteByte('\n')
+	}
+	writeTestFile(t, dir, "bundle.txt", sb.String())
+
+	fr := &FileReader{RepoDir: dir, Mode: ModeWorkspace}
+	p := NewFileRead(fr)
+
+	result, err := p.Execute(context.Background(), map[string]any{
+		"file_path": "bundle.txt",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !strings.Contains(result, "IS_TRUNCATED: true") {
+		t.Error("expected IS_TRUNCATED: true when the total byte budget stops rendering")
+	}
+	if !strings.Contains(result, "Output truncated at") {
+		t.Error("expected a total-size truncation note")
+	}
+	if strings.Contains(result, "LINE_RANGE: 1-600") {
+		t.Error("LINE_RANGE must not claim lines whose bytes were omitted")
+	}
+
+	// Strip the three header lines and the trailing notes, leaving exactly
+	// the rendered "N|text\n" lines, whose total must not exceed the budget.
+	body := result
+	if i := strings.Index(body, "\nNote:"); i >= 0 {
+		body = body[:i]
+	}
+	for range 3 {
+		body = body[strings.IndexByte(body, '\n')+1:]
+	}
+	if len(body) > fileReadMaxResultBytes {
+		t.Errorf("rendered body = %d bytes, exceeds the %d byte budget: the line-number prefix and newline bytes are not being counted", len(body), fileReadMaxResultBytes)
+	}
+}
+
+// The mid-line cut must land on a UTF-8 rune boundary so the rendered line
+// stays valid UTF-8 instead of ending in a split multibyte sequence.
+func TestExecute_LineCapIsUtf8Safe(t *testing.T) {
+	dir := t.TempDir()
+	writeTestFile(t, dir, "cjk.txt", strings.Repeat("中", 2000)+"\n") // allow-non-english: fixture exercises the UTF-8 rune-boundary cut
+
+	fr := &FileReader{RepoDir: dir, Mode: ModeWorkspace}
+	p := NewFileRead(fr)
+
+	result, err := p.Execute(context.Background(), map[string]any{
+		"file_path": "cjk.txt",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	marker := strings.Index(result, " …[line truncated,")
+	if marker < 0 {
+		t.Fatal("expected a line-truncation marker")
+	}
+	visible := result[strings.Index(result, "1|")+2 : marker]
+	if !utf8.ValidString(visible) {
+		t.Error("cut line is not valid UTF-8: a multibyte rune was split")
 	}
 }

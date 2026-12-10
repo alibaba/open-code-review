@@ -1,4 +1,8 @@
 #!/usr/bin/env python3
+
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 alibaba/open-code-review Contributors
+
 """Post an OpenCodeReview result onto a GitLab merge request.
 
 This is the CI-layer "glue" for GitLab, mirroring examples/gerrit_ci and
@@ -36,6 +40,8 @@ Standard library only (json, urllib) so it runs on any stock python3 image.
 """
 
 import argparse
+import hashlib
+import html
 import json
 import os
 import random
@@ -62,6 +68,8 @@ def log(msg):
 # HTML marker that tags the cross-run summary note so the sticky upsert can
 # find it across runs. Embedded verbatim in the summary body.
 SUMMARY_MARKER = "<!-- ocr-summary -->"
+CONTINUATION_MARKER = "<!-- ocr-summary-part:"
+GITLAB_NOTE_MAX_CHARS = 1_000_000
 
 # Per-run HTML marker embedded alongside SUMMARY_MARKER so the non-sticky
 # summary path can locate THIS run's note (find-by-tag) instead of always
@@ -72,14 +80,90 @@ def summary_tag_for(run_tag):
     return "<!-- ocr-summary-run:%s -->" % run_tag
 
 
-def wrap_summary_body(content, run_tag):
+def wrap_summary_body(content, run_tag, review_info=""):
     """Prefix the summary body with both the cross-run marker and the per-run tag.
 
     Sticky mode finds the note by SUMMARY_MARKER (cross-run reuse); non-sticky
     finds it by the per-run tag (run-internal reuse, run-external new). Both
     markers are always embedded so the same body serves either matching mode.
     """
-    return "%s\n%s\n%s" % (SUMMARY_MARKER, summary_tag_for(run_tag), content)
+    body = "%s\n%s\n%s" % (SUMMARY_MARKER, summary_tag_for(run_tag), content)
+    return append_review_info(body, review_info)
+
+
+def append_review_info(body, review_info):
+    available = GITLAB_NOTE_MAX_CHARS - len(body)
+    if len(review_info) <= available or not review_info:
+        return body + review_info
+
+    # Trim only optional file rows, after reserving space for the complete note.
+    omitted = "\n\nAdditional file results omitted to fit this comment."
+    suffix = omitted + "\n\n</details>"
+    cutoff = available - len(suffix)
+    if cutoff > 0:
+        row = review_info.rfind("\n| <code>", 0, cutoff + len("\n| <code>"))
+        if row >= 0:
+            return body + review_info[:row] + suffix
+    return body + omitted if len(omitted) <= available else body
+
+
+PENDING_CONTINUATION = "\n\n_Posting the remaining review details…_"
+
+
+def continuation_link(note_id):
+    return "\n\n[Continue reading](#note_%s)" % note_id if note_id is not None else ""
+
+
+def with_navigation(page, link):
+    """Put navigation just below the generated heading, before any report Markdown."""
+    if not link:
+        return page
+    heading, separator, content = page.partition("\n\n")
+    return heading + link + separator + content
+
+
+# The note ID arrives after the write. Reserve room for a full-width decimal ID.
+CONTINUATION_LINK_ROOM = len(continuation_link("18446744073709551615"))
+
+
+def page_cut(text, room):
+    """Keep an escaped coverage character together when its diagnostic spans notes."""
+    if len(text) <= room:
+        return len(text)
+    amp = text.rfind("&", max(0, room - 5), room)
+    if amp >= 0 and any(text.startswith(entity, amp) and amp + len(entity) > room
+                        for entity in ("&lt;", "&gt;", "&amp;", "&#124;")):
+        return amp
+    return room
+
+
+def summary_pages(header, sections, run_tag, has_coverage):
+    header = wrap_summary_body(header, run_tag)
+    full = header + "".join(sections)
+    if not has_coverage or len(full) <= GITLAB_NOTE_MAX_CHARS:
+        return [full]
+
+    first_limit = GITLAB_NOTE_MAX_CHARS - CONTINUATION_LINK_ROOM
+    end = page_cut(header, first_limit)
+    pages = [header[:end]]
+    blocks = [section for section in [header[end:], *sections] if section]
+    for index, section in enumerate(blocks):
+        last_block = index == len(blocks) - 1
+        limit = GITLAB_NOTE_MAX_CHARS - (0 if last_block else CONTINUATION_LINK_ROOM)
+        if len(pages) == 1:
+            limit = first_limit
+        if len(pages[-1]) + len(section) <= limit:
+            pages[-1] += section
+            continue
+        # Move a whole finding before considering a cut inside any section.
+        while section:
+            prefix = "%s%s:%d -->\n**OpenCodeReview · Summary continued**\n\n" % (
+                CONTINUATION_MARKER, run_tag, len(pages))
+            room = GITLAB_NOTE_MAX_CHARS - len(prefix)
+            cut = page_cut(section, room if last_block and len(section) <= room else room - CONTINUATION_LINK_ROOM)
+            pages.append(prefix + section[:cut])
+            section = section[cut:]
+    return pages
 
 # Reason attached to comments that have no valid line range and therefore can
 # never be posted as inline comments. Surfaced in the summary so every
@@ -257,8 +341,9 @@ def format_comment(comment, comment_id=None):
     The per-comment id tag (when provided) is prepended as an HTML comment so
     :func:`reconcile_posted_id` can match it back on retry. The category/severity
     badge is then prepended on its own line. The suggestion uses GitLab's
-    ``suggestion:-0+0`` info string (kept at the fixed triple-backtick form so
-    the "Apply suggestion" button keeps working).
+    ``suggestion:-N+0`` info string, where ``N`` is the number of extra lines
+    above the anchor covered by a multiline span (``0`` for a single line), so
+    the "Apply suggestion" button rewrites the whole existing block.
     """
     body = ""
     if comment_id:
@@ -270,8 +355,10 @@ def format_comment(comment, comment_id=None):
     suggestion = comment.get("suggestion_code", "")
     existing = comment.get("existing_code", "")
     if suggestion and existing:
+        span = comment_span(comment)
+        suggestion_offset = span["end"] - span["start"] if span is not None and span["multiline"] else 0
         body += "\n\n**Suggestion:**\n"
-        body += "```suggestion:-0+0\n%s\n```" % suggestion
+        body += "```suggestion:-%d+0\n%s\n```" % (suggestion_offset, suggestion)
     return body
 
 
@@ -346,11 +433,92 @@ def format_warnings(warnings):
     return body
 
 
-def build_summary_body(total, inline, summary, skipped, routed, failed, warnings):
+def coverage_cell(value):
+    return html.escape(str(value), quote=False).replace("|", "&#124;").replace("\r", " ").replace("\n", " ")
+
+
+def format_review_coverage(result):
+    manifest = result.get("manifest") or {}
+    state = manifest.get("terminal_state") or result.get("status")
+    coverage = manifest.get("coverage") or {}
+    if not isinstance(coverage, dict):
+        coverage = {}
+    outcomes = (("failed", "Not reviewed"), ("waived", "Waived"), ("completed", "Reviewed"),
+                ("reused", "Covered by a previous run (result reused)"))
+    known = isinstance(coverage.get("selected"), list) and all(
+        isinstance(coverage.get(key), list) for key, _ in outcomes)
+    incomplete = state in ("partial", "failed", "completed_with_errors")
+    heading = ""
+    if incomplete or (known and state != "skipped"):
+        label = {"partial": "Partial review", "failed": "Failed review",
+                 "completed_with_errors": "Review completed with errors",
+                 "complete": "Complete review", "skipped": "Review skipped"}.get(state, "Review")
+        count = "Coverage details unavailable"
+        if known:
+            count = "%d of %d selected files covered" % (
+                len(coverage["completed"]) + len(coverage["reused"]), len(coverage["selected"]))
+        waived = " · %d waived" % len(coverage["waived"]) if known and coverage["waived"] else ""
+        heading = "%s**OpenCodeReview · %s: %s%s**" % ("⚠️ " if incomplete else "", label, count, waived)
+
+    info = []
+    shas = _extract_expected_shas(result)
+    if shas.get("base") and shas.get("head"):
+        info.append("**Reviewed commits:** `%s` → `%s`" % (shas["base"][:7], shas["head"][:7]))
+    failed_causes = {}
+    rows = []
+    for key, label in outcomes:
+        if not isinstance(coverage.get(key), list):
+            continue
+        for item in coverage[key]:
+            if not isinstance(item, dict) or not item.get("path"):
+                continue
+            if incomplete and key == "failed":
+                cause = str(item.get("classification") or item.get("reason") or "reason not recorded")
+                if cause == "budget":
+                    cause = "budget exhausted"
+                failed_causes[cause] = failed_causes.get(cause, 0) + 1
+            reason = ": ".join(coverage_cell(item[k]) for k in ("classification", "reason") if item.get(k))
+            rows.append("| <code>%s</code> | %s%s |" % (
+                coverage_cell(item["path"]), label, " — " + reason if reason else ""))
+    if state == "failed":
+        failure = manifest.get("run_failure")
+        failure = failure if isinstance(failure, dict) else {}
+        label = "Review failed (%s)" % failure["classification"] if failure.get("classification") else ""
+        message = result.get("message")
+        message = message.strip() if isinstance(message, str) else ""
+        all_clear = re.match(r"(?:Review complete:|(?:No comments generated\.\s*)?Looks good to me\.?$)", message, re.I)
+        reason = failure.get("reason")
+        detail = reason.strip() if isinstance(reason, str) else ""
+        if not detail and not all_clear:
+            detail = message
+        if label and not detail.startswith(label):
+            detail = "%s: %s" % (label, detail) if detail else label
+        if detail:
+            heading += "\n\n" + coverage_cell(detail)
+    if failed_causes:
+        groups = list(failed_causes.items())
+        shown = ["%d file%s (%s)" % (n, "" if n == 1 else "s", coverage_cell(cause))
+                 for cause, n in groups[:3]]
+        if len(groups) > len(shown):
+            shown.append("other causes in Review info")
+        heading += "\n\nNot reviewed: %s." % ", ".join(shown)
+    if rows:
+        info.append("\n".join(["| File | Result |", "| --- | --- |"] + rows))
+    details = "\n\n<details>\n<summary>Review info</summary>\n\n%s\n\n</details>" % "\n\n".join(info) if info else ""
+    return heading, details
+
+
+def finding_count(total, heading):
+    if heading:
+        return "%s\n\n%d finding%s." % (heading, total, "" if total == 1 else "s")
+    return "🔍 **OpenCodeReview** found **%d** issue(s) in this MR." % total
+
+
+def build_summary_body(total, inline, summary, skipped, routed, failed, warnings, heading=""):
     """Merged summary header. Counts are mutually exclusive and sum to total."""
-    body = "🔍 **OpenCodeReview** found **%d** issue(s) in this MR." % total
+    body = finding_count(total, heading)
     if total > 0:
-        body += "\n- ✅ Successfully posted inline: %d comment(s)" % inline
+        body += "\n- Successfully posted inline: %d comment(s)" % inline
         if summary > 0:
             body += "\n- 📝 In summary (no line info): %d comment(s)" % summary
         if routed > 0:
@@ -364,28 +532,19 @@ def build_summary_body(total, inline, summary, skipped, routed, failed, warnings
     return body
 
 
-def build_pre_review_summary_body(total, no_line, routed, warnings):
-    """Summary body shown in the sticky anchor while inline comments post."""
-    body = "🔍 **OpenCodeReview** found **%d** issue(s) in this MR." % total
+def pre_review_header(total, routed, warnings, heading):
+    body = finding_count(total, heading)
     if total > 0:
         body += "\n- ⏳ _Posting review comments…_"
         if routed:
             body += "\n- 📋 Routed to summary by policy: %d comment(s)" % len(routed)
     if warnings:
         body += "\n\n⚠️ %d warning(s) occurred during review." % len(warnings)
-    body += format_summary_comments(no_line)
-    body += format_summary_comments(routed)
-    body += format_warnings(warnings)
     return body
 
 
-def format_summary_comments(items):
-    """Render a list of ``{comment, reason}`` as a continuous block."""
-    body = ""
-    for item in items:
-        body += "\n\n---\n\n"
-        body += format_comment_fallback(item["comment"], item.get("reason"))
-    return body
+def summary_finding_sections(items):
+    return ["\n\n---\n\n" + format_comment_fallback(item["comment"], item.get("reason")) for item in items]
 
 
 # --------------------------------------------------------------------------- #
@@ -529,6 +688,88 @@ def parse_diff_hunk_inventory(patch):
             current["observed"] += 1
     flush()
     return ranges, (saw_hunk and complete)
+
+
+def build_new_line_positions(patch):
+    """Map each new-file line number to its diff position within a patch.
+
+    Returns ``{new_line: {"type": "new"|"context", "old_line": int|None}}``.
+    Added lines are ``"new"`` (no old-file counterpart, so ``old_line`` is
+    ``None``); unchanged context lines carry their real ``old_line``. Removed
+    lines have no new-file position and are omitted. Empty/blank patches yield
+    an empty map. Line classification mirrors :func:`parse_diff_hunk_inventory`
+    (only ``+`` and space-prefixed lines advance the new-file counter).
+    """
+    positions = {}
+    if not patch:
+        return positions
+    hunk_header_re = re.compile(r"^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@")
+    old_ln = new_ln = 0
+    in_hunk = False
+    for line in str(patch).split("\n"):
+        match = hunk_header_re.match(line)
+        if match:
+            old_ln = int(match.group(1))
+            new_ln = int(match.group(2))
+            in_hunk = True
+            continue
+        if not in_hunk or line.startswith("\\"):
+            continue
+        if line.startswith("+"):
+            positions[new_ln] = {"type": "new", "old_line": None}
+            new_ln += 1
+        elif line.startswith("-"):
+            old_ln += 1
+        elif line.startswith(" "):
+            positions[new_ln] = {"type": "context", "old_line": old_ln}
+            old_ln += 1
+            new_ln += 1
+    return positions
+
+
+def resolve_line_range_boundary(path_sha1, new_line, positions):
+    """Build a GitLab ``line_range`` boundary for ``new_line``.
+
+    Returns ``None`` when the line is not a resolvable new-file position, so the
+    caller can decline to attach ``line_range`` rather than emit a code GitLab
+    would reject. Added lines use ``<sha>_0_<new>`` with ``type: "new"``;
+    unchanged context lines use ``<sha>_<old>_<new>`` with their real old line.
+    """
+    entry = positions.get(new_line)
+    if entry is None:
+        return None
+    if entry["type"] == "new":
+        return {
+            "line_code": "%s_0_%d" % (path_sha1, new_line),
+            "type": "new",
+            "old_line": None,
+            "new_line": new_line,
+        }
+    old_line = entry["old_line"]
+    return {
+        "line_code": "%s_%d_%d" % (path_sha1, old_line, new_line),
+        "type": None,
+        "old_line": old_line,
+        "new_line": new_line,
+    }
+
+
+def build_line_range(diff, path, span):
+    """Resolve a multiline ``span`` into a GitLab ``line_range`` from ``diff``.
+
+    Returns ``None`` when the inventory lacks per-line positions for ``path`` or
+    either boundary cannot be resolved, letting the caller fall back to a
+    single-line position instead of posting a code GitLab cannot anchor.
+    """
+    positions = ((diff or {}).get("positions") or {}).get(path)
+    if not positions:
+        return None
+    path_sha1 = hashlib.sha1(path.encode("utf-8")).hexdigest()
+    start = resolve_line_range_boundary(path_sha1, span["start"], positions)
+    end = resolve_line_range_boundary(path_sha1, span["end"], positions)
+    if start is None or end is None:
+        return None
+    return {"start": start, "end": end}
 
 
 def classify_comment_against_diff(comment, diff):
@@ -789,12 +1030,10 @@ def _extract_expected_shas(result):
     """
     manifest_input = (result.get("manifest") or {}).get("input") or {}
     shas = {}
-    head = (manifest_input.get("resolved_head") or "").strip()
-    base = (manifest_input.get("resolved_base") or "").strip()
-    if head:
-        shas["head"] = head
-    if base:
-        shas["base"] = base
+    for key in ("head", "base"):
+        value = manifest_input.get("resolved_" + key)
+        if isinstance(value, str) and value.strip():
+            shas[key] = value.strip()
     return shas
 
 
@@ -976,6 +1215,7 @@ class GitLabPoster:
         """Build a diff inventory from ``GET /merge_requests/:iid/diffs``."""
         known = set()
         files = {}
+        positions = {}
         complete = True
         per_page = 100
         max_pages = 30
@@ -996,6 +1236,7 @@ class GitLabPoster:
                     ranges, ok = parse_diff_hunk_inventory(patch)
                     if ok:
                         files[new_path] = ranges
+                    positions[new_path] = build_new_line_positions(patch)
             if len(data) < per_page:
                 break
             page += 1
@@ -1005,7 +1246,8 @@ class GitLabPoster:
         if not known:
             complete = False
             log("[400-fallback] MR diff list came back empty; treating inventory as incomplete.")
-        return {"files": files, "known": known, "complete": complete}
+        return {"files": files, "known": known, "positions": positions,
+                "complete": complete}
 
 
 def make_poster(api_base, token, auth_header, config):
@@ -1015,6 +1257,9 @@ def make_poster(api_base, token, auth_header, config):
 
 class DryRunPoster:
     """A Poster that prints instead of touching the network."""
+
+    def __init__(self):
+        self.note_id = 0
 
     def _print(self, kind, discussion):
         if "position" in discussion:
@@ -1026,8 +1271,9 @@ class DryRunPoster:
 
     def post_note(self, body):
         self._print("note", {"body": body})
+        self.note_id += 1
         return {"success": True, "rate_limit_remaining": None,
-                "is_rate_limit_exhausted": False, "url": None, "id": None}
+                "is_rate_limit_exhausted": False, "url": None, "id": self.note_id}
 
     def update_note(self, note_id, body):
         print("--- dry-run update_note[%s] ---\n%s\n" % (note_id, body))
@@ -1046,7 +1292,7 @@ class DryRunPoster:
                 "is_rate_limit_exhausted": False}
 
     def get_mr_diffs(self):
-        return {"files": {}, "known": set(), "complete": False}
+        return {"files": {}, "known": set(), "positions": {}, "complete": False}
 
     def mr_url(self):
         return None
@@ -1085,19 +1331,22 @@ def find_summary_note(notes, tag=None):
     needle = tag or SUMMARY_MARKER
     for note in reversed(notes):
         body = note.get("body") or ""
-        if needle in body:
+        if not body.startswith(CONTINUATION_MARKER) and needle in body:
             return note
     return None
 
 
-def upsert_summary(poster, body, sticky, tag=None):
+def upsert_summary(poster, body, sticky, tag=None, outcome=None):
     """Find-or-create/update a summary note.
 
     Sticky matches the cross-run :data:`SUMMARY_MARKER`; non-sticky matches
     this run's ``tag`` (per-run), so retries within a run update the note in
     place rather than creating duplicates. Returns the note URL (best-effort)
     or None when the read API is unavailable and a write would risk duplicating.
+    When supplied, ``outcome['success']`` records whether the write succeeded.
     """
+    if outcome is not None:
+        outcome["success"] = False
     notes = poster.list_notes()
     if notes is None:
         log("[summary] cannot list notes for %s upsert; skipping to avoid duplicate."
@@ -1111,8 +1360,12 @@ def upsert_summary(poster, body, sticky, tag=None):
             log("[summary] failed to update note %s (HTTP %s): %s; stale content may remain."
                 % (existing.get("id"), (resp or {}).get("http_status"),
                    _truncate_error((resp or {}).get("error_body"))))
+        elif outcome is not None:
+            outcome["success"] = True
         return (resp or {}).get("url") or existing.get("web_url")
     resp = poster.post_note(body)
+    if outcome is not None:
+        outcome["success"] = bool((resp or {}).get("success"))
     return (resp or {}).get("url")
 
 
@@ -1138,16 +1391,54 @@ def ensure_summary_anchor(poster, body, sticky, tag=None):
     return (resp or {}).get("id")
 
 
-def finalize_summary(poster, body, sticky, anchor_id, tag=None):
+def finalize_summary(poster, body, sticky, anchor_id, tag=None, outcome=None):
     """Phase 2: write the final summary body to the anchored note (or upsert)."""
     if anchor_id is not None:
         resp = poster.update_note(anchor_id, body)
         if (resp or {}).get("success"):
+            if outcome is not None:
+                outcome["success"] = True
             return (resp or {}).get("url")
         log("[summary] failed to update anchored note %s (HTTP %s): %s; falling back to upsert."
             % (anchor_id, (resp or {}).get("http_status"),
                _truncate_error((resp or {}).get("error_body"))))
-    return upsert_summary(poster, body, sticky, tag=tag)
+    return upsert_summary(poster, body, sticky, tag=tag, outcome=outcome)
+
+
+def publish_summary_pages(poster, pages, details, sticky, anchor_id, tag, outcome=None):
+    if outcome is not None:
+        outcome["success"] = False
+    if len(pages) == 1:
+        return finalize_summary(poster, append_review_info(pages[0], details), sticky, anchor_id, tag, outcome=outcome)
+    if anchor_id is None:
+        pending = append_review_info(with_navigation(pages[0], PENDING_CONTINUATION), details)
+        anchor_id = ensure_summary_anchor(poster, pending, sticky, tag)
+        if anchor_id is None:
+            raise RuntimeError("Cannot locate the primary review summary for its continuation")
+    notes = poster.list_notes()
+    if notes is None:
+        raise RuntimeError("Cannot check for existing summary continuations")
+    author_id = next(((n.get("author") or {}).get("id") for n in notes if n.get("id") == anchor_id), None)
+    posted = {n["body"]: n["id"] for n in notes
+              if author_id is not None and (n.get("author") or {}).get("id") == author_id
+              and n.get("id") is not None and (n.get("body") or "").startswith(CONTINUATION_MARKER)}
+    # Link backwards so a retry can reuse confirmed notes with identical contents.
+    next_id = None
+    for page in reversed(pages[1:]):
+        body = with_navigation(page, continuation_link(next_id))
+        next_id = posted.get(body)
+        if next_id is None:
+            response = poster.post_note(body)
+            if not response.get("success") or response.get("id") is None:
+                raise RuntimeError("Could not publish a review summary continuation")
+            next_id = response["id"]
+    primary = with_navigation(pages[0], continuation_link(next_id))
+    response = poster.update_note(anchor_id, append_review_info(primary, details))
+    if not response.get("success"):
+        raise RuntimeError("Could not link the review summary to its continuation")
+    if outcome is not None:
+        outcome["success"] = True
+    return response.get("url")
 
 
 # --------------------------------------------------------------------------- #
@@ -1160,7 +1451,7 @@ def publish(result, diff_refs, poster, config, sleep=_sleep):
 
     Returns a stats dict with mutually-exclusive counts::
 
-        {total, inline, summary, routed, skipped, failed, summary_url}
+        {total, inline, summary, routed, skipped, failed, summary_url, summary_failed}
     """
     comments = result.get("comments") or []
     warnings = result.get("warnings") or []
@@ -1173,15 +1464,25 @@ def publish(result, diff_refs, poster, config, sleep=_sleep):
     failure_delay = config["failure_delay"]
     rate_limit_threshold = config["rate_limit_threshold"]
     stats = {"total": len(comments), "inline": 0, "summary": 0,
-             "routed": 0, "skipped": 0, "failed": 0, "summary_url": None}
+             "routed": 0, "skipped": 0, "failed": 0, "summary_url": None,
+             "summary_failed": True}
+    summary_outcome = {"success": False}
 
-    # No comments: LGTM summary (sticky-aware).
+    heading, details = format_review_coverage(result)
+    run_tag = config.get("run_tag", "0-0")
+    tag = summary_tag_for(run_tag)
+    warning_section = format_warnings(warnings)
     if not comments:
-        message = result.get("message", "No comments generated. Looks good to me.")
-        body = wrap_summary_body("✅ **OpenCodeReview**: %s" % message,
-                                 config.get("run_tag", "0-0"))
-        stats["summary_url"] = upsert_summary(poster, body, sticky,
-                                             tag=summary_tag_for(config.get("run_tag", "0-0")))
+        if heading:
+            summary = finding_count(0, heading)
+        else:
+            message = result.get("message", "No comments generated. Looks good to me.")
+            summary = "✅ **OpenCodeReview**: %s" % message
+        pages = summary_pages(summary, [warning_section] if heading else [], run_tag, bool(heading))
+        stats["summary_url"] = publish_summary_pages(
+            poster, pages, details, sticky, None, tag, outcome=summary_outcome
+        )
+        stats["summary_failed"] = not summary_outcome["success"]
         return stats
 
     # Partition: inline / no-line / routed.
@@ -1234,14 +1535,12 @@ def publish(result, diff_refs, poster, config, sleep=_sleep):
     # pre-review body ("⏳ Posting review comments…") is visible while inline
     # comments post. The per-run SUMMARY_TAG lets non-sticky mode reuse this
     # same note at finalize instead of creating a duplicate.
-    run_tag = config.get("run_tag", "0-0")
-    anchor_id = None
-    anchor_body = wrap_summary_body(
-        build_pre_review_summary_body(stats["total"], no_line, routed, warnings),
-        run_tag,
-    )
-    anchor_id = ensure_summary_anchor(poster, anchor_body, sticky,
-                                      tag=summary_tag_for(run_tag))
+    sections = summary_finding_sections(no_line + routed)
+    pre_header = pre_review_header(stats["total"], routed, warnings, heading)
+    pre_pages = summary_pages(pre_header, [*sections, warning_section], run_tag, bool(heading))
+    pending = PENDING_CONTINUATION if len(pre_pages) > 1 else ""
+    anchor_body = append_review_info(with_navigation(pre_pages[0], pending), details)
+    anchor_id = ensure_summary_anchor(poster, anchor_body, sticky, tag=tag)
 
     # Post inline discussions.
     diff_cache = {"diff": None, "fetched": False}
@@ -1250,6 +1549,7 @@ def publish(result, diff_refs, poster, config, sleep=_sleep):
         comment = it["comment"]
         path = comment.get("path", "")
         end_line = comment.get("end_line", 0)
+        span = comment_span(comment)
         if not path or not end_line:
             failed_comments.append({"comment": comment, "reason": NO_LINE_REASON})
             continue
@@ -1268,6 +1568,16 @@ def publish(result, diff_refs, poster, config, sleep=_sleep):
                 "head_sha": diff_refs["head_sha"],
             },
         }
+        if span is not None and span["multiline"]:
+            # Resolve the range from the real MR diff: a boundary's line_code
+            # needs the true old-file line unless the line is a pure addition.
+            # If the diff is unavailable or a boundary cannot be resolved, we
+            # omit line_range and let GitLab anchor the single end_line rather
+            # than reject a bogus code.
+            diff = get_diff_inventory(poster, diff_cache)
+            line_range = build_line_range(diff, path, span)
+            if line_range is not None:
+                discussion["position"]["line_range"] = line_range
         resp = poster.post_discussion(discussion, comment_id=it["id"])
         if resp.get("success"):
             stats["inline"] += 1
@@ -1296,20 +1606,19 @@ def publish(result, diff_refs, poster, config, sleep=_sleep):
     stats["failed"] = len(failed_comments)
 
     # Finalize the summary with the complete body.
-    summary_body = build_summary_body(
+    header = build_summary_body(
         stats["total"], stats["inline"], stats["summary"],
-        stats["skipped"], stats["routed"], stats["failed"], warnings,
+        stats["skipped"], stats["routed"], stats["failed"], warnings, heading,
     )
-    summary_body += format_summary_comments(no_line)
-    summary_body += format_summary_comments(routed)
-    summary_body += format_summary_comments(failed_comments)
+    sections.extend(summary_finding_sections(failed_comments))
     if not inline_items and stats["skipped"] > 0:
-        summary_body += "\n\n---\n\nℹ️ All inline comments overlapped with existing reviews; nothing new was posted."
-    summary_body += format_warnings(warnings)
-    run_tag = config.get("run_tag", "0-0")
-    full_body = wrap_summary_body(summary_body, run_tag)
-    stats["summary_url"] = finalize_summary(poster, full_body, sticky, anchor_id,
-                                           tag=summary_tag_for(run_tag))
+        sections.append("\n\n---\n\nℹ️ All inline comments overlapped with existing reviews; nothing new was posted.")
+    sections.append(warning_section)
+    pages = summary_pages(header, sections, run_tag, bool(heading))
+    stats["summary_url"] = publish_summary_pages(
+        poster, pages, details, sticky, anchor_id, tag, outcome=summary_outcome
+    )
+    stats["summary_failed"] = not summary_outcome["success"]
     if not stats["summary_url"]:
         stats["summary_url"] = poster.mr_url()
     return stats
@@ -1371,7 +1680,8 @@ def _parse_bool(value, default=False):
 # artifact is always present for downstream jobs (see .gitlab-ci.yml
 # `reports: dotenv`).
 ZERO_STATS = {"total": 0, "inline": 0, "summary": 0,
-              "routed": 0, "skipped": 0, "failed": 0, "summary_url": None}
+              "routed": 0, "skipped": 0, "failed": 0, "summary_url": None,
+              "summary_failed": True}
 
 
 def build_config(env):
@@ -1504,7 +1814,7 @@ def main(argv=None):
         write_stats_file(args.stats_file, ZERO_STATS)
         if args.dry_run:
             log("(dry-run: skipping error note post)")
-            return 0
+            return 1
         stderr_content = ""
         try:
             with open(args.stderr_log, "r") as f:
@@ -1520,7 +1830,7 @@ def main(argv=None):
             )
             upsert_summary(poster, body, config.get("sticky_summary", True),
                            tag=summary_tag_for(run_tag))
-        return 0
+        return 1
 
     comments = result.get("comments", [])
 
@@ -1536,7 +1846,16 @@ def main(argv=None):
             log("Warning: Could not fetch MR versions. Inline comments will use fallback.")
 
     stats = publish(result, diff_refs, poster, config, sleep=_sleep)
+    summary_failed = not args.dry_run and stats["summary_failed"]
     write_stats_file(args.stats_file, stats)
+
+    if not args.dry_run and stats["failed"]:
+        log("Failing job: %d inline comment(s) could not be posted; see the MR summary for fallback details."
+            % stats["failed"])
+    if summary_failed:
+        log("Failing job: the MR summary note could not be posted or updated.")
+    if not args.dry_run and (stats["failed"] or summary_failed):
+        return 1
 
     if not args.dry_run and check_fail_on_severity(comments, config.get("fail_on_severity", "")):
         log("Failing job: review contains severity at or above '%s'." % config["fail_on_severity"])
