@@ -52,9 +52,9 @@ Kunjungi [situs resmi](https://open-codereview.ai) untuk informasi selengkapnya.
 
 ## Benchmark
 
-> Jika memakai model yang sama dengan agen serbaguna (Claude Code), Open Code Review mencapai **presisi** dan **F1** yang jauh lebih tinggi, hanya memakai **sekitar 1/9 jumlah token**, dan menyelesaikan peninjauan lebih cepat. Recall-nya lebih rendah daripada agen serbaguna karena Open Code Review sengaja mengutamakan presisi untuk mengurangi laporan keliru.
+> Kami terus menyempurnakan Open Code Review berdasarkan kinerjanya pada data evaluasi dan tugas peninjauan kode nyata dari puluhan ribu pengembang di Alibaba. Kami menyeimbangkan kualitas tinjauan, penggunaan token, dan waktu peninjauan agar alat ini praktis digunakan sehari-hari dalam skala besar.
 
-Benchmark peninjauan kode ini menggunakan **50** repositori sumber terbuka populer, **200** pull request nyata, dan **10** bahasa pemrograman. Lebih dari 80 insinyur senior melakukan validasi silang, dengan **1.505** temuan beranotasi sebagai acuan.
+Kami menggunakan [AACR-Bench](https://open-codereview.ai/benchmark) untuk mengevaluasi kualitas peninjauan kode pada pull request nyata dari proyek sumber terbuka dalam berbagai bahasa pemrograman. Set data ini menggabungkan komentar tinjauan yang ditulis oleh pengembang dan yang dihasilkan oleh beberapa model AI. Komentar dari kedua sumber tersebut dibersihkan, dan para insinyur senior melakukan validasi silang terhadap anotasi cacat kode.
 
 <a href="https://huggingface.co/datasets/Alibaba-Aone/aacr-bench"><img src="https://huggingface.co/favicon.ico" alt="Hugging Face" width="20" height="20" /> Jelajahi set data AACR-Bench di Hugging Face</a>.
 

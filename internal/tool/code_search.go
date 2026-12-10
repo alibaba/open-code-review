@@ -13,11 +13,15 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 const (
-	gitGrepMaxCount = 100
-	gitGrepTimeout  = 10 * time.Second
+	gitGrepMaxCount      = 100
+	gitGrepTimeout       = 10 * time.Second
+	maxLiteralQueryBytes = 256
+	maxLiteralRowBytes   = 512
+	SearchExcerptHint    = "Matching lines over 512 bytes show only a window around the first match. To see another part of a long line, search for text there."
 )
 
 // CodeSearchProvider performs text search across the repository using git grep.
@@ -62,8 +66,8 @@ func (p *CodeSearchProvider) execute(ctx context.Context, args map[string]any) (
 		}
 	}
 
-	if strings.TrimSpace(searchText) == "" {
-		return "Error: search_text is blank", nil
+	if message := ValidateSearchText(searchText, usePerlRegexp); message != "" {
+		return message, nil
 	}
 
 	result, err := p.gitGrep(ctx, searchText, caseSensitive, usePerlRegexp, patterns)
@@ -71,6 +75,19 @@ func (p *CodeSearchProvider) execute(ctx context.Context, args map[string]any) (
 		return "", err
 	}
 	return result, nil
+}
+
+func ValidateSearchText(query string, usePerlRegexp bool) string {
+	if strings.TrimSpace(query) == "" {
+		return "Error: search_text is blank"
+	}
+	if !usePerlRegexp && len(query) > maxLiteralQueryBytes {
+		return fmt.Sprintf("Error: literal search_text exceeds %d bytes; shorten the query and search again.", maxLiteralQueryBytes)
+	}
+	if !usePerlRegexp && strings.Contains(query, "\n") {
+		return "Error: literal search_text must be a single line; search for each line separately."
+	}
+	return ""
 }
 
 func (p *CodeSearchProvider) buildGrepArgs(searchText string, caseSensitive bool, usePerlRegexp bool, noIndex bool, pathspec []string) []string {
@@ -95,9 +112,9 @@ func (p *CodeSearchProvider) buildGrepArgs(searchText string, caseSensitive bool
 		cmdArgs = append(cmdArgs, "-i")
 	}
 	if usePerlRegexp {
-		cmdArgs = append(cmdArgs, "-P")
+		cmdArgs = append(cmdArgs, "-P", "--no-column")
 	} else {
-		cmdArgs = append(cmdArgs, "-F")
+		cmdArgs = append(cmdArgs, "-F", "--column")
 	}
 
 	cmdArgs = append(cmdArgs, "-n", "--no-color")
@@ -206,8 +223,9 @@ func (p *CodeSearchProvider) gitGrep(ctx context.Context, searchText string, cas
 	lines := strings.Split(strings.TrimRight(outStr, "\n"), "\n")
 
 	type match struct {
-		lineNum int
-		content string
+		lineNum   int
+		content   string
+		excerpted bool
 	}
 	fileMatches := make(map[string][]match)
 	var fileOrder []string
@@ -247,6 +265,15 @@ func (p *CodeSearchProvider) gitGrep(ctx context.Context, searchText string, cas
 			continue
 		}
 		m := match{lineNum: ln, content: parts[offset+2]}
+		if !usePerlRegexp {
+			columnText, text, ok := strings.Cut(m.content, ":")
+			column, err := strconv.Atoi(columnText)
+			if !ok || err != nil || column < 1 || column-1 > len(text) {
+				continue
+			}
+			m.content = literalSearchSnippet(text, searchText, column-1)
+			m.excerpted = len(m.content) < len(text)
+		}
 		if !seen[fname] {
 			seen[fname] = true
 			fileOrder = append(fileOrder, fname)
@@ -260,11 +287,16 @@ func (p *CodeSearchProvider) gitGrep(ctx context.Context, searchText string, cas
 		sb.WriteString(fmt.Sprintf("Note: Showing the first %d matches across %d matching files. Some files are partially shown or omitted entirely. Narrow file_patterns to see the rest.\n", gitGrepMaxCount, len(matchedFiles)))
 	}
 
+	var hintShown bool
 	for _, path := range fileOrder {
 		matches := fileMatches[path]
 		sb.WriteString(fmt.Sprintf("File: %s\nMatch lines: %d\n", path, len(matches)))
 		for _, m := range matches {
-			sb.WriteString(fmt.Sprintf("%d|%s\n", m.lineNum, m.content))
+			fmt.Fprintf(&sb, "%d|%s\n", m.lineNum, m.content)
+			if m.excerpted && !hintShown {
+				fmt.Fprintln(&sb, "Note:", SearchExcerptHint)
+				hintShown = true
+			}
 		}
 		sb.WriteString("\n")
 	}
@@ -274,6 +306,28 @@ func (p *CodeSearchProvider) gitGrep(ctx context.Context, searchText string, cas
 	}
 
 	return sb.String(), nil
+}
+
+func literalSearchSnippet(line, query string, first int) string {
+	if len(line) <= maxLiteralRowBytes {
+		return line
+	}
+	width := 0
+	for range query {
+		_, size := utf8.DecodeRuneInString(line[first+width:])
+		width += size
+	}
+	available := max(0, maxLiteralRowBytes-width)
+	start := max(0, first-available/2)
+	for start < first && !utf8.RuneStart(line[start]) {
+		start++
+	}
+	end := min(len(line), first+min(width, maxLiteralRowBytes)+(available+1)/2)
+	matchEnd := first + width
+	for end < len(line) && end > first && end != matchEnd && !utf8.RuneStart(line[end]) {
+		end--
+	}
+	return line[start:end]
 }
 
 func trimGitUsage(stderr string, exitCode int) string {

@@ -6,11 +6,15 @@ import { TranslationKeys } from './types';
 export const pt: TranslationKeys = {
   // Navbar
   'navbar.features': 'Recursos',
+  'navbar.menu': 'Menu',
   'navbar.benchmark': 'Benchmark',
-  'navbar.quickstart': 'Início rápido',
   'navbar.docs': 'Docs',
   'navbar.blog': 'Blog',
   'navbar.getStarted': 'Começar',
+
+  'common.copy': 'Copiar',
+  'common.copied': 'Copiado!',
+  'common.copyFailed': 'Falha ao copiar',
 
   'providers.title': 'Suporte nativo aos principais provedores de modelos',
   'providers.description': 'Adicione sua chave de API para começar a revisar ou conecte um serviço de modelo privado compatível com os protocolos padrão.',
@@ -20,11 +24,8 @@ export const pt: TranslationKeys = {
   // Hero
   'hero.title': 'Revisão de código com IA\nvalidada em milhões de tarefas reais',
   'hero.description': 'O Open Code Review leva para o seu fluxo de trabalho o agente de revisão de código testado em batalha no Alibaba. Conecte qualquer LLM, mantenha seus dados totalmente privados e receba comentários de revisão que os desenvolvedores realmente adotam.',
-  'hero.quickStart': 'Início rápido',
-  'hero.learnMore': 'Saiba mais',
+  'hero.connectAgent': 'Adicionar ao seu agente',
   'hero.terminal': 'Terminal',
-  'hero.copied': 'Copiado!',
-  'hero.copyFailed': 'Falha ao copiar',
   'hero.installNpm': 'npm',
   'hero.installBrew': 'Homebrew',
   'hero.installMacOS': 'MacOS',
@@ -55,9 +56,6 @@ export const pt: TranslationKeys = {
   'highlights.stat4Value': '1/9',
   'highlights.stat4Label': 'CUSTO EM TOKENS',
   'highlights.stat4Caption': 'vs. Claude Code · 1.000 PRs',
-  'highlights.stat5Value': '25,10%',
-  'highlights.stat5Label': 'AACR-BENCH',
-  'highlights.stat5Caption': 'Pontuação SEM.F1 no benchmark',
   'usecases.sectionLabel': 'CASOS DE USO',
   'usecases.title': 'Para quem é o Open Code Review?',
   'usecases.case1Title': 'Desenvolvedores individuais',
@@ -86,37 +84,20 @@ export const pt: TranslationKeys = {
 
   // Benchmark
   'benchmark.sectionLabel': 'BENCHMARK ABERTO',
+  'benchmark.leaderboard': 'Classificação',
+  'benchmark.edition': 'Edição',
+  'benchmark.latest': 'Mais recente',
+  'benchmark.bestScore': 'Maior F1',
   'benchmark.title': 'Validação cruzada por mais de 80 engenheiros seniores',
   'benchmark.subtitle': 'Um benchmark de revisão de código do mundo real, com 200 Pull Requests reais selecionados de 50 repositórios open source populares, cobrindo 10 linguagens de programação, diversos tipos de problema e conjuntos de alterações de tamanhos variados.',
-  'benchmark.colRank': 'POSIÇÃO',
+  'benchmark.colRank': 'POSIÇÃO (F1)',
   'benchmark.colModel': 'MODELO',
   'benchmark.colSource': 'FONTE',
-  'benchmark.colF1': 'F1',
+  'benchmark.allSources': 'Todas',
   'benchmark.colPrecision': 'PRECISÃO',
-  'benchmark.colRecall': 'RECALL',
+  'benchmark.colRecall': 'SENSIBILIDADE',
   'benchmark.colAvgTime': 'TEMPO MÉDIO',
   'benchmark.colAvgToken': 'TOKENS MÉDIOS',
-
-  // QuickStart
-  'quickstart.sectionLabel': 'INÍCIO RÁPIDO',
-  'quickstart.title': 'Funcionando em poucos minutos',
-  'quickstart.subtitle': 'Sem configuração complexa. Nenhuma conta de terceiros é necessária além do provedor de LLM que você escolher.',
-  'quickstart.step1Title': 'Instale',
-  'quickstart.step1Desc': 'Instalação global com um único comando via npm.',
-  'quickstart.step1Label1': 'Instalar',
-  'quickstart.step1Label2': 'Verificar a instalação',
-  'quickstart.step2Title': 'Configure',
-  'quickstart.step2Desc': 'Configure seu provedor de LLM de forma interativa ou manualmente.',
-  'quickstart.step2Label1': 'Configuração interativa (recomendada)',
-  'quickstart.step2Label2': 'Configuração manual (alternativa)',
-  'quickstart.step2Label3': 'Verificar a configuração',
-  'quickstart.step3Title': 'Revise',
-  'quickstart.step3Desc': 'Faça sua primeira revisão de código.',
-  'quickstart.step3Label1': 'Comandos de revisão',
-  'quickstart.commentReview': '# Revisar as alterações atuais',
-  'quickstart.commentBranch': '# Revisar o diff entre branches',
-  'quickstart.commentCommit': '# Revisar um commit específico',
-  'quickstart.copied': 'Copiado!',
 
   // Footer
   'footer.brand': 'Open Code Review',
@@ -277,7 +258,6 @@ export const pt: TranslationKeys = {
   'docs.envTitle': 'Integração com o Claude Code',
   'docs.envDesc': 'Se você já usa o Claude Code com as variáveis de ambiente abaixo configuradas, o Open Code Review vai reconhecê-las automaticamente, sem nenhuma configuração extra:',
   'docs.envNote': 'Você também pode usar <code>ocr config</code> para substituir ou complementar essas configurações.',
-  'docs.copy': 'Copiar',
 
   // Docs Sidebar
   'docs.sidebar.gettingStarted': 'Primeiros passos',

@@ -2444,6 +2444,9 @@ function testFormatCommentBadgePlacement() {
   assert.match(withSuggestion, /!\[bug · high\]/);
   assert.match(withSuggestion, /\*\*Suggestion:\*\*/);
   assert.match(withSuggestion, /```suggestion/);
+  const unchanged = { content: "c", existing_code: "same", suggestion_code: "same" };
+  assert.strictEqual(formatComment(unchanged), "c");
+  assert.ok(!formatCommentMarkdown({ path: "a.js", ...unchanged }).includes("Suggested Change"));
 }
 
 // I6: formatCommentMarkdown prepends the badge as a leading line before the

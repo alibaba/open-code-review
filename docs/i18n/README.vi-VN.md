@@ -52,9 +52,9 @@ Truy cập [trang web chính thức](https://open-codereview.ai) để biết th
 
 ## Benchmark
 
-> So với các agent đa năng (Claude Code), Open Code Review đạt **Precision** và **F1** cao hơn đáng kể với cùng một mô hình nền, trong khi chỉ tiêu tốn khoảng **1/9 lượng token** và hoàn thành rà soát nhanh hơn. Lưu ý rằng Recall của nó thấp hơn các agent đa năng — đây là sự đánh đổi có chủ đích, ưu tiên độ chính xác hơn là nhiễu.
+> Chúng tôi liên tục cải tiến Open Code Review dựa trên kết quả của công cụ trên bộ dữ liệu đánh giá và các tác vụ rà soát mã thực tế của hàng chục nghìn lập trình viên tại Alibaba. Chúng tôi cân bằng chất lượng rà soát, lượng token tiêu thụ và thời gian rà soát để công cụ phù hợp với việc sử dụng hằng ngày ở quy mô lớn.
 
-Một benchmark rà soát mã trong thế giới thực được xây dựng từ **50** kho mã nguồn mở phổ biến, **200** Pull Request thật và **10** ngôn ngữ lập trình — được kiểm chứng chéo bởi hơn 80 kỹ sư cấp cao (**1.505** vấn đề ground-truth đã được chú thích).
+Chúng tôi sử dụng [AACR-Bench](https://open-codereview.ai/benchmark) để đánh giá chất lượng rà soát mã trên các pull request thực tế từ những dự án mã nguồn mở dùng nhiều ngôn ngữ lập trình khác nhau. Bộ dữ liệu tập hợp cả nhận xét rà soát do lập trình viên viết và nhận xét do nhiều mô hình AI tạo ra. Nhận xét từ cả hai nguồn đều được làm sạch, còn phần chú thích lỗi được các kỹ sư giàu kinh nghiệm kiểm chứng chéo.
 
 <a href="https://huggingface.co/datasets/Alibaba-Aone/aacr-bench"><img src="https://huggingface.co/favicon.ico" alt="Hugging Face" width="20" height="20" /> Khám phá bộ dữ liệu AACR-Bench trên Hugging Face</a>.
 

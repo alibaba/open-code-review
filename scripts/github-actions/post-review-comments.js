@@ -2361,7 +2361,7 @@ function formatComment(comment, id) {
   const badge = buildBadgeImage(comment);
   if (badge) body += `${badge}\n`;
   body += comment.content || "";
-  if (comment.suggestion_code && comment.existing_code) {
+  if (comment.suggestion_code && comment.existing_code && comment.suggestion_code !== comment.existing_code) {
     body += "\n\n**Suggestion:**\n";
     body += fencedBlock(comment.suggestion_code, "suggestion");
   }
@@ -2386,7 +2386,7 @@ function formatCommentMarkdown(comment, error) {
   }
   md += comment.content || "";
 
-  if (comment.suggestion_code && comment.existing_code) {
+  if (comment.suggestion_code && comment.existing_code && comment.suggestion_code !== comment.existing_code) {
     md += "\n\n<details><summary>💡 Suggested Change</summary>\n\n";
     md += "**Before:**\n" + fencedBlock(comment.existing_code) + "\n\n";
     md += "**After:**\n" + fencedBlock(comment.suggestion_code) + "\n\n";
