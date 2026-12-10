@@ -70,9 +70,10 @@ func (p *FileReadDiffProvider) Execute(_ context.Context, args map[string]any) (
 
 	var sb strings.Builder
 	var missing []string
-	for _, item := range pathArray {
+	for i, item := range pathArray {
 		path, ok := item.(string)
 		if !ok {
+			missing = append(missing, fmt.Sprintf("path_array[%d] (expected string)", i))
 			continue
 		}
 		if d, exists := p.diffMap.Get(path); exists {

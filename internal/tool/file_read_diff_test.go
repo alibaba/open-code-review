@@ -56,6 +56,17 @@ func TestFileReadDiffProvider_Execute(t *testing.T) {
 			wantSub: "==== FILE: b.go ====",
 		},
 		{
+			name:    "mixed valid and invalid paths",
+			args:    map[string]any{"path_array": []any{"a.go", 42}},
+			wantSub: "==== FILE: a.go ====",
+			wantErr: "path_array[1] (expected string)",
+		},
+		{
+			name:    "invalid path only",
+			args:    map[string]any{"path_array": []any{42}},
+			wantErr: "path_array[0] (expected string)",
+		},
+		{
 			name:    "missing path",
 			args:    map[string]any{"path_array": []any{"missing.go"}},
 			wantErr: "Error: diff not found",
