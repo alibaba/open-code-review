@@ -26,7 +26,6 @@ type Comparison struct {
 type Verdict struct {
 	ID          string `json:"id"`
 	Fact        string `json:"fact"`
-	Reason      string `json:"reason"`
 	DuplicateOf string `json:"duplicate_of,omitempty"`
 }
 

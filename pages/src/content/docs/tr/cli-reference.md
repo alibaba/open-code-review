@@ -197,6 +197,8 @@ Verify, incelemeyle aynı karşılaştırmayı kullanır. Aralık veya tek commi
 
 Oturumdan dışa aktarılan yorumlar nihai sonuçtur. İncelemeye devam edildiğinde dosya denetim noktalarındaki filtrelenmemiş adaylar bir araya getirilir ve yeniden doğrulanır.
 
+JSON raporundaki `verification.decisions`, her karar için `fact` ve `action` alanlarını, yinelenen yorumlarda ise ayrıca `duplicate_of` alanını içerir. Kararlarda ayrı bir `reason` alanı yoktur. Doğrulamanın neden atlandığı veya tamamlanamadığı `verification.reason` alanında belirtilir.
+
 ### Yarıda kalan incelemeye devam etme {#resuming-interrupted-reviews}
 
 Her `ocr review`, `~/.opencodereview/sessions/` altında yerel günlük tutar. Başarılı metin çıktısı sonuçlara odaklanır, oturum kimliğini yazdırmaz. Kimliği `ocr session list/show` ile bulun veya `session_id` içeren `--format json` kullanın. Kesinti sonrasında aynı inceleme hedefiyle eşleşen oturuma devam edin:

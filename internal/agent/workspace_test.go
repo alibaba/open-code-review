@@ -36,7 +36,7 @@ func TestWorkspaceVerificationInterruption(t *testing.T) {
 				client := verifyRequestFunc(func(verifyCtx context.Context, _ llm.ChatRequest) (*llm.ChatResponse, error) {
 					calls++
 					if calls == 1 {
-						call := llm.ToolCall{ID: "verdict", Type: "function", Function: llm.FunctionCall{Name: "submit_verdicts", Arguments: `{"verdicts":[{"id":"c1","fact":"refuted","reason":"a.go declares the package"}]}`}}
+						call := llm.ToolCall{ID: "verdict", Type: "function", Function: llm.FunctionCall{Name: "submit_verdicts", Arguments: `{"verdicts":[{"id":"c1","fact":"refuted"}]}`}}
 						return &llm.ChatResponse{Choices: []llm.Choice{{Message: llm.ResponseMessage{ToolCalls: []llm.ToolCall{call}}}}}, nil
 					}
 					if scenario == "review canceled" {

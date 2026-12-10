@@ -222,6 +222,8 @@ Verify는 리뷰와 같은 대상을 비교합니다. 범위 리뷰와 단일 �
 
 세션에서 내보내는 코멘트는 최종 결과입니다. 리뷰를 재개하면 파일별 체크포인트에서 필터링 전 후보를 읽고 한데 모아 다시 검증합니다.
 
+JSON 보고서의 `verification.decisions`에는 각 판정의 `fact`와 `action`이 기록되며, 중복이면 `duplicate_of`도 포함됩니다. 개별 판정에는 `reason`이 없습니다. 검증을 건너뛰었거나 완료하지 못한 이유는 `verification.reason`에 기록됩니다.
+
 ### 중단된 리뷰 이어서 하기 {#resuming-interrupted-reviews}
 
 `ocr review`는 실행할 때마다 세션 로그를 `~/.opencodereview/sessions/` 아래에

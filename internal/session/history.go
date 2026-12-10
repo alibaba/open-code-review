@@ -321,7 +321,6 @@ type VerificationDecision struct {
 	ID          string              `json:"id"`
 	Fact        string              `json:"fact"`
 	Action      string              `json:"action"`
-	Reason      string              `json:"reason"`
 	DuplicateOf string              `json:"duplicate_of,omitempty"`
 	Comment     VerificationComment `json:"comment"`
 }

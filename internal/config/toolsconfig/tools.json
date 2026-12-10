@@ -281,12 +281,11 @@
             "minItems": 1,
             "items": {
               "type": "object",
-              "required": ["id", "fact", "reason"],
+              "required": ["id", "fact"],
               "additionalProperties": false,
               "properties": {
                 "id": {"type": "string"},
                 "fact": {"type": "string", "enum": ["supported", "refuted", "uncertain"]},
-                "reason": {"type": "string", "description": "Explain how the reviewed code supports or contradicts the claim, or what remains uncertain. For a duplicate, also explain why the same fix resolves both claims."},
                 "duplicate_of": {"type": "string"}
               }
             }

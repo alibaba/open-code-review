@@ -311,7 +311,7 @@ main tool-use loop never blocks on post-processing:
    asking the model to re-anchor the snippet. Useful for paraphrased
    `existing_code` strings.
 3. **Resolve candidate lines** after all groups and asynchronous comment workers finish. File checkpoints retain the unfiltered candidates for resume.
-4. **Verify** once across the combined candidates. The model explains in `reason` how the diff or code supports or contradicts each claim, or why the evidence is inconclusive. The runner checks candidate IDs and duplicate links, not the explanation against individual source lines. It applies valid verdicts even if verification stops early. Refuted claims and duplicates of supported, retained representatives are dropped; uncertain and undecided claims stay. A changed workspace invalidates the entire verification. `--no-filter` bypasses this stage.
+4. **Verify** once across the combined candidates. The model checks each claim against the diff or code and returns a fact verdict and, for duplicates, the retained candidate ID. The runner validates candidate IDs and duplicate links. It applies valid verdicts even if verification stops early. Refuted claims and duplicates of supported, retained representatives are dropped; uncertain and undecided claims stay. A changed workspace invalidates the entire verification. `--no-filter` bypasses this stage.
 5. **Render** the same published comments as text, JSON or SARIF.
 
 ## Token budget guards

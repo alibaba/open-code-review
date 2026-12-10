@@ -211,6 +211,8 @@ Verify はレビューと同じ対象を比較します。範囲指定と単一�
 
 セッションからエクスポートされるのは最終結果のコメントです。レビューを再開すると、ファイルごとのチェックポイントに保存された未検証の候補をまとめ、改めて検証します。
 
+JSON レポートの `verification.decisions` には `fact` と `action`、重複の場合は `duplicate_of` が記録されます。個々の判定に `reason` は含まれません。検証全体がスキップされた理由や完了しなかった理由は `verification.reason` で確認できます。
+
 ### 中断したレビューの再開
 
 すべての `ocr review` 実行は、`~/.opencodereview/sessions/` 配下にローカル

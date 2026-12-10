@@ -120,7 +120,7 @@ func (a *Agent) verifyComments(ctx context.Context, candidates []model.LlmCommen
 			continue
 		}
 		stats.Decisions = append(stats.Decisions, session.VerificationDecision{
-			ID: decision.ID, Fact: decision.Fact, Action: decision.Action, Reason: decision.Reason, DuplicateOf: decision.DuplicateOf,
+			ID: decision.ID, Fact: decision.Fact, Action: decision.Action, DuplicateOf: decision.DuplicateOf,
 			Comment: session.VerificationComment{Path: comment.Path, Content: comment.Content, StartLine: comment.StartLine, EndLine: comment.EndLine},
 		})
 		switch decision.Action {

@@ -93,8 +93,8 @@ func TestReviewGlobalVerification(t *testing.T) {
 					if scenario == "resume" {
 						call = (call-1)%2 + 1
 					}
-					const refuted = `{"id":"c0","fact":"refuted","reason":"sample.go defines answer as 42, not zero"}`
-					const verdicts = `{"verdicts":[` + refuted + `,{"id":"c1","fact":"uncertain","reason":"downstream configuration is unavailable"}]}`
+					const refuted = `{"id":"c0","fact":"refuted"}`
+					const verdicts = `{"verdicts":[` + refuted + `,{"id":"c1","fact":"uncertain"}]}`
 					switch call {
 					case 1:
 						if scenario == "workspace" || scenario == "unborn" || scenario == "workspace drift" {
@@ -111,7 +111,7 @@ func TestReviewGlobalVerification(t *testing.T) {
 							name, payload = "file_read_diff", `{"path_array":["sample.go"]}`
 						}
 						if scenario == "partial" {
-							name, payload = "submit_verdicts", `{"verdicts":[{"id":"c1","fact":"refuted","reason":"downstream accepts 42"}]}`
+							name, payload = "submit_verdicts", `{"verdicts":[{"id":"c1","fact":"refuted"}]}`
 						}
 					case 2:
 						if scenario == "budget" {
@@ -247,7 +247,7 @@ func TestReviewGlobalVerification(t *testing.T) {
 					t.Fatalf("complete verification: %+v", verification)
 				}
 				rejected, kept := verification.Decisions[0], verification.Decisions[1]
-				if rejected.ID != "c0" || rejected.Fact != "refuted" || rejected.Action != "reject" || rejected.Reason != "sample.go defines answer as 42, not zero" || rejected.Comment != (session.VerificationComment{Path: file, Content: "answer is still zero", StartLine: 2, EndLine: 2}) {
+				if rejected.ID != "c0" || rejected.Fact != "refuted" || rejected.Action != "reject" || rejected.Comment != (session.VerificationComment{Path: file, Content: "answer is still zero", StartLine: 2, EndLine: 2}) {
 					t.Fatalf("rejected candidate: %+v", rejected)
 				}
 				if kept.ID != "c1" || kept.Fact != "uncertain" || kept.Action != "keep" || kept.Comment.Content != report.Comments[0].Content {
@@ -322,7 +322,7 @@ func TestReviewResumeAfterOnlyCandidateRejected(t *testing.T) {
 				name, input := "task_done", `{"state":"DONE"}`
 				switch {
 				case bytes.Contains(body, []byte(`"submit_verdicts"`)):
-					name, input = "submit_verdicts", `{"verdicts":[{"id":"c0","fact":"refuted","reason":"sample.go sets answer to 42"}]}`
+					name, input = "submit_verdicts", `{"verdicts":[{"id":"c0","fact":"refuted"}]}`
 				case mainCalls.Add(1) == 1:
 					name, input = "code_comment", `{"comments":[{"path":"sample.go","content":"answer is still zero","existing_code":"const answer = 42","severity":"medium"}]}`
 				case outcome == session.StateFailed && !resumed.Load():
@@ -410,7 +410,7 @@ func TestReviewVerifiesAcrossCompletedGroups(t *testing.T) {
 			}
 			var verdicts []verifytask.Verdict
 			for _, candidate := range candidates {
-				item := verifytask.Verdict{ID: candidate.ID, Fact: "supported", Reason: "Restoring the return value in a.go addresses the shared root cause."}
+				item := verifytask.Verdict{ID: candidate.ID, Fact: "supported"}
 				if item.ID != root {
 					item.DuplicateOf = root
 				}

@@ -213,6 +213,8 @@ Verify 使用与本次评审相同的比较范围：区间和单提交评审使�
 
 从会话导出的评论是最终发布的结果。恢复评审时，Review 从文件检查点读取未过滤的候选评论，合并后重新核验。
 
+JSON 报告的 `verification.decisions` 记录每条裁决的 `fact`、`action`，以及重复项的 `duplicate_of`，不包含逐条 `reason`。`verification.reason` 仍说明整次核验为何跳过或未完成。
+
 ### 恢复中断的评审
 
 每次 `ocr review` 都会在 `~/.opencodereview/sessions/` 下保存本地会话日志。

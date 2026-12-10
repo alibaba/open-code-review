@@ -173,7 +173,7 @@ func TestIncompleteVerification(t *testing.T) {
 		if count == 2 {
 			return nil, errors.New("test provider failure")
 		}
-		return &llm.ChatResponse{Choices: []llm.Choice{{Message: llm.ResponseMessage{ToolCalls: []llm.ToolCall{{ID: "submit", Type: "function", Function: llm.FunctionCall{Name: "submit_verdicts", Arguments: `{"verdicts":[{"id":"c0","fact":"uncertain","reason":"external configuration"}]}`}}}}}}}, nil
+		return &llm.ChatResponse{Choices: []llm.Choice{{Message: llm.ResponseMessage{ToolCalls: []llm.ToolCall{{ID: "submit", Type: "function", Function: llm.FunctionCall{Name: "submit_verdicts", Arguments: `{"verdicts":[{"id":"c0","fact":"uncertain"}]}`}}}}}}}, nil
 	})}
 	runner, err := NewRunner(deps, input)
 	if err != nil {
@@ -213,21 +213,21 @@ func TestRunnerUsesVerifyTemplate(t *testing.T) {
 		if req.MaxTokens != 345 || req.Messages[0].ExtractText() != tpl.MainTask.Messages[0].Content {
 			t.Fatalf("unexpected verify request: %+v", req)
 		}
-		args := `{"verdicts":[{"id":"c0","fact":"uncertain","reason":"unknown"}]}`
+		args := `{"verdicts":[{"id":"c0","fact":"uncertain"}]}`
 		switch count {
 		case 1:
 			if len(req.Tools) != 5 || req.Tools[0].Function.Name != "submit_verdicts" || !strings.Contains(req.Messages[1].ExtractText(), `"id":"c0"`) {
 				t.Fatal("main round did not use the configured tools or candidate input")
 			}
 			schema, err := json.Marshal(req.Tools[0].Function.Parameters)
-			if err != nil || strings.Contains(string(schema), `"evidence"`) {
-				t.Fatalf("verdict schema must not request structured citations: %s (%v)", schema, err)
+			if err != nil || strings.Contains(string(schema), `"evidence"`) || strings.Contains(string(schema), `"reason"`) {
+				t.Fatalf("verdict schema must not request citations or explanations: %s (%v)", schema, err)
 			}
 		case 2:
 			if len(req.Tools) != 1 || req.Tools[0].Function.Name != "submit_verdicts" || req.Messages[len(req.Messages)-1].ExtractText() != tpl.FinalRound.Messages[0].Content {
 				t.Fatal("final round did not use the configured instruction and submit-only tool")
 			}
-			args = `{"verdicts":[{"id":"c1","fact":"uncertain","reason":"unknown"}]}`
+			args = `{"verdicts":[{"id":"c1","fact":"uncertain"}]}`
 		default:
 			t.Fatal("exceeded configured rounds")
 		}
@@ -270,14 +270,14 @@ func TestVerifyRoundAndTokenLimits(t *testing.T) {
 				if len(req.Tools) == 0 {
 					compressions++
 					history := req.Messages[1].ExtractText()
-					if !strings.Contains(history, `"id":"c1"`) || !strings.Contains(history, "branch returns early") || !strings.Contains(history, "1/2 IDs submitted") {
+					if !strings.Contains(history, `"id":"c1"`) || !strings.Contains(history, `"fact":"refuted"`) || !strings.Contains(history, "1/2 IDs submitted") {
 						t.Errorf("compression lost the submitted verdict or its acknowledgement")
 					}
 					text := summary
 					return &llm.ChatResponse{Choices: []llm.Choice{{Message: llm.ResponseMessage{Content: &text}}}, Usage: &llm.UsageInfo{PromptTokens: 1}}, nil
 				}
 				calls++
-				args := `{"verdicts":[{"id":"c1","fact":"refuted","reason":"branch returns early"}]}`
+				args := `{"verdicts":[{"id":"c1","fact":"refuted"}]}`
 				var text string
 				if calls == 1 && scenario.largeHistory {
 					text = strings.Repeat("old history ", 3500)
@@ -285,7 +285,7 @@ func TestVerifyRoundAndTokenLimits(t *testing.T) {
 					if len(req.Tools) != 1 || req.Tools[0].Function.Name != "submit_verdicts" || !strings.Contains(req.Messages[1].ExtractText(), summary) || !strings.Contains(req.Messages[1].ExtractText(), `"id":"c0"`) {
 						t.Errorf("expected a submit-only request with the candidates and summary")
 					}
-					args = `{"verdicts":[{"id":"c0","fact":"uncertain","reason":"not enough information"}]}`
+					args = `{"verdicts":[{"id":"c0","fact":"uncertain"}]}`
 				}
 				return &llm.ChatResponse{Choices: []llm.Choice{{Message: llm.ResponseMessage{Content: &text, ToolCalls: []llm.ToolCall{{ID: "submit", Type: "function", Function: llm.FunctionCall{Name: "submit_verdicts", Arguments: args}}}}}}, Usage: &llm.UsageInfo{PromptTokens: 10}}, nil
 			})

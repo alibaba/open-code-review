@@ -6,7 +6,6 @@ package verifytask
 import (
 	"errors"
 	"fmt"
-	"strings"
 )
 
 type ledger struct {
@@ -60,9 +59,6 @@ func (item Verdict) isRepresentative() bool {
 }
 
 func (store *ledger) validate(item Verdict) error {
-	if strings.TrimSpace(item.Reason) == "" {
-		return fmt.Errorf("a reason is required")
-	}
 	switch item.Fact {
 	case "supported", "refuted", "uncertain":
 	default:
