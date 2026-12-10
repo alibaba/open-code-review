@@ -416,7 +416,9 @@ understands `pathspec` syntax and respects `.gitignore`.
 ### Output
 
 Results are grouped by file. Each group starts with `File: <path>` and
-`Match lines: <n>`, followed by one `line|content` line per hit:
+`Match lines: <n>`, followed by one `line|content` row per matching line.
+A note appears if a matching line is excerpted. To see another
+part of a long line, search for text there.
 
 ```
 File: path/to/example.java
@@ -445,10 +447,19 @@ search. If no search ran (for example, on an empty tree), no mode is reported.
 
 ### Limits
 
-- Caps matches at **100 per file** via `git grep --max-count 100`, so
-  total output across many files can exceed 100. When the per-file cap
-  is hit the output is prefixed with `Note: The results have been
-truncated. Only showing first 100 results.`.
+- Literal `search_text` must be a single line of at most **256 UTF-8 bytes**.
+  A line feed (including one in CRLF) or an overlong query is rejected before
+  Git runs. To search for several literals, make a separate call for each.
+- Matching lines of **512 bytes or less** are returned in full. For longer
+  lines, the budget excludes the `line|` prefix. Neither mode splits valid
+  UTF-8 characters or transfers unused bytes from one side to the other.
+  - Literal: the first match gets priority. The remaining bytes are split
+    evenly before and after it (the suffix gets any odd byte). If a
+    case-insensitive match itself exceeds 512 bytes, only its start is shown.
+  - Regex: shows up to 256 bytes before the first match and up to 256 bytes
+    starting at the match. The end of a long match may not be visible.
+- Returns at most **100 matching lines across all files**. If more lines
+  match, the output starts with a note; narrow `file_patterns` to see more.
 - Empty / whitespace-only `search_text` returns `Error: search_text is
 blank` instead of expanding to every line.
 - Searches the **current working tree** in workspace mode, or the

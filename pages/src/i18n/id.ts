@@ -6,11 +6,15 @@ import type { TranslationKeys } from './types';
 export const id: TranslationKeys = {
   // Navbar
   'navbar.features': 'Fitur',
+  'navbar.menu': 'Menu',
   'navbar.benchmark': 'Benchmark',
-  'navbar.quickstart': 'Mulai Cepat',
   'navbar.docs': 'Dokumentasi',
   'navbar.blog': 'Blog',
   'navbar.getStarted': 'Mulai',
+
+  'common.copy': 'Salin',
+  'common.copied': 'Disalin!',
+  'common.copyFailed': 'Gagal menyalin',
 
   'providers.title': 'Dukungan bawaan untuk penyedia model terkemuka',
   'providers.description': 'Tambahkan kunci API untuk mulai meninjau kode, atau hubungkan layanan model privat yang kompatibel dengan protokol standar.',
@@ -20,11 +24,8 @@ export const id: TranslationKeys = {
   // Hero
   'hero.title': 'Peninjauan Kode dengan AI\nTeruji pada Jutaan Tugas di Dunia Nyata',
   'hero.description': 'Open Code Review menghadirkan agen peninjau kode Alibaba yang telah teruji ke dalam alur kerja Anda. Hubungkan LLM apa pun, jaga privasi data sepenuhnya, dan dapatkan komentar tinjauan yang benar-benar diterapkan oleh pengembang.',
-  'hero.quickStart': 'Mulai Cepat',
-  'hero.learnMore': 'Pelajari Lebih Lanjut',
+  'hero.connectAgent': 'Tambahkan ke agen Anda',
   'hero.terminal': 'Terminal',
-  'hero.copied': 'Disalin!',
-  'hero.copyFailed': 'Gagal menyalin',
   'hero.installNpm': 'npm',
   'hero.installBrew': 'Homebrew',
   'hero.installMacOS': 'MacOS',
@@ -55,9 +56,6 @@ export const id: TranslationKeys = {
   'highlights.stat4Value': '1/9',
   'highlights.stat4Label': 'BIAYA TOKEN',
   'highlights.stat4Caption': 'Dibandingkan dengan Claude Code · 1.000 PR',
-  'highlights.stat5Value': '25.10%',
-  'highlights.stat5Label': 'AACR-BENCH',
-  'highlights.stat5Caption': 'Skor benchmark SEM.F1',
   'usecases.sectionLabel': 'SKENARIO PENGGUNAAN',
   'usecases.title': 'Untuk Siapa Open Code Review?',
   'usecases.case1Title': 'Pengembang Individu',
@@ -86,37 +84,20 @@ export const id: TranslationKeys = {
 
   // Benchmark
   'benchmark.sectionLabel': 'BENCHMARK TERBUKA',
+  'benchmark.leaderboard': 'Papan peringkat',
+  'benchmark.edition': 'Edisi',
+  'benchmark.latest': 'Terbaru',
+  'benchmark.bestScore': 'F1 tertinggi',
   'benchmark.title': 'Divalidasi Silang oleh Lebih dari 80 Engineer Senior',
   'benchmark.subtitle': 'Benchmark peninjauan kode di dunia nyata yang mengambil sampel dari 50 repositori sumber terbuka populer, terdiri atas 200 pull request nyata, mencakup 10 bahasa pemrograman, beragam jenis masalah, dan berbagai ukuran perubahan kode.',
-  'benchmark.colRank': 'PERINGKAT',
+  'benchmark.colRank': 'PERINGKAT (F1)',
   'benchmark.colModel': 'MODEL',
   'benchmark.colSource': 'SUMBER',
-  'benchmark.colF1': 'F1',
+  'benchmark.allSources': 'Semua',
   'benchmark.colPrecision': 'PRESISI',
-  'benchmark.colRecall': 'RECALL',
+  'benchmark.colRecall': 'SENSITIVITAS',
   'benchmark.colAvgTime': 'RATA-RATA WAKTU',
   'benchmark.colAvgToken': 'RATA-RATA TOKEN',
-
-  // QuickStart
-  'quickstart.sectionLabel': 'MULAI CEPAT',
-  'quickstart.title': 'Siap Digunakan dalam Hitungan Menit',
-  'quickstart.subtitle': 'Tanpa konfigurasi rumit. Tidak perlu akun pihak ketiga selain akun penyedia LLM pilihan Anda.',
-  'quickstart.step1Title': 'Instalasi',
-  'quickstart.step1Desc': 'Instalasi global melalui npm dengan satu perintah.',
-  'quickstart.step1Label1': 'Instalasi',
-  'quickstart.step1Label2': 'Verifikasi Instalasi',
-  'quickstart.step2Title': 'Konfigurasi',
-  'quickstart.step2Desc': 'Atur penyedia LLM secara interaktif atau lakukan konfigurasi secara manual.',
-  'quickstart.step2Label1': 'Konfigurasi Interaktif (Disarankan)',
-  'quickstart.step2Label2': 'Konfigurasi Manual (Alternatif)',
-  'quickstart.step2Label3': 'Verifikasi Konfigurasi',
-  'quickstart.step3Title': 'Jalankan Peninjauan',
-  'quickstart.step3Desc': 'Mulai peninjauan kode pertama Anda.',
-  'quickstart.step3Label1': 'Perintah Peninjauan',
-  'quickstart.commentReview': '# Tinjau perubahan saat ini',
-  'quickstart.commentBranch': '# Tinjau diff antarbranch',
-  'quickstart.commentCommit': '# Tinjau commit tertentu',
-  'quickstart.copied': 'Disalin!',
 
   // Footer
   'footer.brand': 'Open Code Review',
@@ -279,7 +260,6 @@ export const id: TranslationKeys = {
   'docs.envTitle': 'Integrasi Claude Code',
   'docs.envDesc': 'Jika Anda sudah menggunakan Claude Code dengan variabel lingkungan berikut yang telah dikonfigurasi, Open Code Review akan mengenalinya secara otomatis tanpa memerlukan konfigurasi tambahan:',
   'docs.envNote': 'Anda juga dapat menggunakan <code>ocr config</code> untuk mengganti atau melengkapi pengaturan ini.',
-  'docs.copy': 'Salin',
 
   // Docs Sidebar
   'docs.sidebar.gettingStarted': 'Memulai',

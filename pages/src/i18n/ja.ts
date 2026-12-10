@@ -6,11 +6,15 @@ import { TranslationKeys } from './types';
 export const ja: TranslationKeys = {
   // Navbar
   'navbar.features': '特徴',
+  'navbar.menu': 'メニュー',
   'navbar.benchmark': 'ベンチマーク',
-  'navbar.quickstart': 'クイックスタート',
   'navbar.docs': 'ドキュメント',
   'navbar.blog': 'ブログ',
   'navbar.getStarted': '始める',
+
+  'common.copy': 'コピー',
+  'common.copied': 'コピーしました',
+  'common.copyFailed': 'コピー失敗',
 
   'providers.title': '主要モデルプロバイダーに標準対応',
   'providers.description': 'API キーを設定するだけでレビューを開始。主要プロトコルに対応したプライベートモデルサービスにも接続できます。',
@@ -20,11 +24,8 @@ export const ja: TranslationKeys = {
   // Hero
   'hero.title': 'AIコードレビュー\n数百万の実タスクで検証済み',
   'hero.description': 'Open Code Review は、アリババの実戦検証済みコードレビュー Agent をワークフローに統合します。任意の LLM に接続し、データを完全にプライベートに保ち、開発者が実際に採用するレビューコメントを取得できます。',
-  'hero.quickStart': 'クイックスタート',
-  'hero.learnMore': '詳しく見る',
+  'hero.connectAgent': 'エージェントに追加',
   'hero.terminal': 'ターミナル',
-  'hero.copied': 'コピーしました',
-  'hero.copyFailed': 'コピー失敗',
   'hero.installNpm': 'npm',
   'hero.installBrew': 'Homebrew',
   'hero.installMacOS': 'MacOS',
@@ -55,9 +56,6 @@ export const ja: TranslationKeys = {
   'highlights.stat4Value': '1/9',
   'highlights.stat4Label': 'トークンコスト',
   'highlights.stat4Caption': 'Claude Code との比較 · 1,000 PR',
-  'highlights.stat5Value': '25.10%',
-  'highlights.stat5Label': 'AACR-BENCH',
-  'highlights.stat5Caption': 'SEM.F1 ベンチマークスコア',
 
   // Use Cases
   'usecases.sectionLabel': 'ユースケース',
@@ -88,37 +86,20 @@ export const ja: TranslationKeys = {
 
   // Benchmark
   'benchmark.sectionLabel': 'オープンベンチマーク',
+  'benchmark.leaderboard': 'ランキング',
+  'benchmark.edition': '評価版',
+  'benchmark.latest': '最新',
+  'benchmark.bestScore': '最高 F1',
   'benchmark.title': '80名以上のシニアエンジニアによるクロスバリデーション',
   'benchmark.subtitle': '50の人気オープンソースリポジトリから選定した200の実PullRequestを含む、10のプログラミング言語、多様な問題タイプ、様々な変更規模をカバーする実世界のCodeReviewベンチマーク。',
-  'benchmark.colRank': 'ランク',
+  'benchmark.colRank': 'ランク (F1)',
   'benchmark.colModel': 'モデル',
   'benchmark.colSource': 'ソース',
-  'benchmark.colF1': 'F1',
+  'benchmark.allSources': 'すべて',
   'benchmark.colPrecision': '適合率',
   'benchmark.colRecall': '再現率',
   'benchmark.colAvgTime': '平均時間',
   'benchmark.colAvgToken': '平均トークン',
-
-  // QuickStart
-  'quickstart.sectionLabel': 'クイックスタート',
-  'quickstart.title': '数分で使い始められます',
-  'quickstart.subtitle': '複雑な設定は不要。選択した LLM プロバイダー以外のサードパーティアカウントは必要ありません。',
-  'quickstart.step1Title': 'インストール',
-  'quickstart.step1Desc': 'npm でワンコマンドグローバルインストール。',
-  'quickstart.step1Label1': 'インストール',
-  'quickstart.step1Label2': 'インストール確認',
-  'quickstart.step2Title': '設定',
-  'quickstart.step2Desc': 'LLM プロバイダーを対話的にセットアップ、または手動で設定。',
-  'quickstart.step2Label1': '対話式セットアップ（推奨）',
-  'quickstart.step2Label2': '手動設定（代替）',
-  'quickstart.step2Label3': '設定確認',
-  'quickstart.step3Title': 'レビュー実行',
-  'quickstart.step3Desc': '最初のコードレビューを開始します。',
-  'quickstart.step3Label1': 'レビュー実行',
-  'quickstart.commentReview': '# 現在の変更をレビュー',
-  'quickstart.commentBranch': '# ブランチ間の差分をレビュー',
-  'quickstart.commentCommit': '# 特定のコミットをレビュー',
-  'quickstart.copied': 'コピーしました！',
 
   // Footer
   'footer.brand': 'Open Code Review',
@@ -281,7 +262,6 @@ export const ja: TranslationKeys = {
   'docs.envTitle': 'Claude Code 統合',
   'docs.envDesc': 'すでに Claude Code ユーザーで以下の環境変数を設定済みの場合、Open Code Review は自動的に認識します。追加設定は不要です：',
   'docs.envNote': '<code>ocr config</code> を使用してこれらの設定を上書きまたは補完することもできます。',
-  'docs.copy': 'コピー',
 
   // Docs Sidebar
   'docs.sidebar.gettingStarted': '入門ガイド',

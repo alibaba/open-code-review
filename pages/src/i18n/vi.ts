@@ -6,11 +6,15 @@ import { TranslationKeys } from './types';
 export const vi: TranslationKeys = {
   // Navbar
   'navbar.features': 'Tính năng',
+  'navbar.menu': 'Menu',
   'navbar.benchmark': 'Benchmark',
-  'navbar.quickstart': 'Bắt đầu nhanh',
   'navbar.docs': 'Tài liệu',
   'navbar.blog': 'Blog',
   'navbar.getStarted': 'Bắt đầu ngay',
+
+  'common.copy': 'Sao chép',
+  'common.copied': 'Đã sao chép!',
+  'common.copyFailed': 'Sao chép thất bại',
 
   'providers.title': 'Hỗ trợ sẵn các nhà cung cấp mô hình hàng đầu',
   'providers.description': 'Thêm API key của bạn để bắt đầu rà soát, hoặc kết nối một dịch vụ mô hình riêng tương thích với các giao thức tiêu chuẩn.',
@@ -20,11 +24,8 @@ export const vi: TranslationKeys = {
   // Hero
   'hero.title': 'Rà soát mã bằng AI\nĐã kiểm chứng trên hàng triệu tác vụ thực tế',
   'hero.description': 'Open Code Review đưa Agent rà soát mã đã qua thử lửa của Alibaba vào quy trình làm việc của bạn. Kết nối bất kỳ LLM nào, giữ dữ liệu hoàn toàn riêng tư, và nhận những nhận xét rà soát mà lập trình viên thực sự áp dụng.',
-  'hero.quickStart': 'Bắt đầu nhanh',
-  'hero.learnMore': 'Tìm hiểu thêm',
+  'hero.connectAgent': 'Thêm vào agent của bạn',
   'hero.terminal': 'Terminal',
-  'hero.copied': 'Đã sao chép!',
-  'hero.copyFailed': 'Sao chép thất bại',
   'hero.installNpm': 'npm',
   'hero.installBrew': 'Homebrew',
   'hero.installMacOS': 'MacOS',
@@ -55,9 +56,6 @@ export const vi: TranslationKeys = {
   'highlights.stat4Value': '1/9',
   'highlights.stat4Label': 'CHI PHÍ TOKEN',
   'highlights.stat4Caption': 'so với Claude Code · 1.000 PR',
-  'highlights.stat5Value': '25.10%',
-  'highlights.stat5Label': 'AACR-BENCH',
-  'highlights.stat5Caption': 'Điểm benchmark SEM.F1',
   'usecases.sectionLabel': 'TRƯỜNG HỢP SỬ DỤNG',
   'usecases.title': 'Open Code Review dành cho ai?',
   'usecases.case1Title': 'Lập trình viên cá nhân',
@@ -86,37 +84,20 @@ export const vi: TranslationKeys = {
 
   // Benchmark
   'benchmark.sectionLabel': 'BENCHMARK MỞ',
+  'benchmark.leaderboard': 'Bảng xếp hạng',
+  'benchmark.edition': 'Phiên bản',
+  'benchmark.latest': 'Mới nhất',
+  'benchmark.bestScore': 'F1 cao nhất',
   'benchmark.title': 'Được kiểm chứng chéo bởi hơn 80 kỹ sư cấp cao',
   'benchmark.subtitle': 'Một benchmark rà soát mã trong thế giới thực chọn từ 50 kho mã nguồn mở phổ biến, gồm 200 Pull Request thật, bao phủ 10 ngôn ngữ lập trình, đa dạng loại vấn đề và kích thước changeset khác nhau.',
-  'benchmark.colRank': 'HẠNG',
+  'benchmark.colRank': 'HẠNG (F1)',
   'benchmark.colModel': 'MÔ HÌNH',
   'benchmark.colSource': 'NGUỒN',
-  'benchmark.colF1': 'F1',
-  'benchmark.colPrecision': 'PRECISION',
-  'benchmark.colRecall': 'RECALL',
+  'benchmark.allSources': 'Tất cả',
+  'benchmark.colPrecision': 'ĐỘ CHUẨN XÁC',
+  'benchmark.colRecall': 'ĐỘ BAO PHỦ',
   'benchmark.colAvgTime': 'THỜI GIAN TB',
   'benchmark.colAvgToken': 'TOKEN TB',
-
-  // QuickStart
-  'quickstart.sectionLabel': 'BẮT ĐẦU NHANH',
-  'quickstart.title': 'Hoạt động trong vài phút',
-  'quickstart.subtitle': 'Không cấu hình phức tạp. Không cần tài khoản bên thứ ba ngoài nhà cung cấp LLM bạn chọn.',
-  'quickstart.step1Title': 'Cài đặt',
-  'quickstart.step1Desc': 'Cài đặt toàn cục bằng một lệnh qua npm.',
-  'quickstart.step1Label1': 'Cài đặt',
-  'quickstart.step1Label2': 'Kiểm tra cài đặt',
-  'quickstart.step2Title': 'Cấu hình',
-  'quickstart.step2Desc': 'Thiết lập nhà cung cấp LLM của bạn theo cách tương tác, hoặc cấu hình thủ công.',
-  'quickstart.step2Label1': 'Thiết lập tương tác (Khuyên dùng)',
-  'quickstart.step2Label2': 'Cấu hình thủ công (Thay thế)',
-  'quickstart.step2Label3': 'Kiểm tra cấu hình',
-  'quickstart.step3Title': 'Chạy rà soát',
-  'quickstart.step3Desc': 'Bắt đầu lần rà soát mã đầu tiên của bạn.',
-  'quickstart.step3Label1': 'Các lệnh rà soát',
-  'quickstart.commentReview': '# Rà soát các thay đổi hiện tại',
-  'quickstart.commentBranch': '# Rà soát diff giữa các nhánh',
-  'quickstart.commentCommit': '# Rà soát một commit cụ thể',
-  'quickstart.copied': 'Đã sao chép!',
 
   // Footer
   'footer.brand': 'Open Code Review',
@@ -279,7 +260,6 @@ export const vi: TranslationKeys = {
   'docs.envTitle': 'Tích hợp Claude Code',
   'docs.envDesc': 'Nếu bạn đã là người dùng Claude Code với các biến môi trường sau đây được cấu hình, Open Code Review sẽ tự động nhận diện chúng — không cần cấu hình thêm:',
   'docs.envNote': 'Bạn cũng có thể dùng <code>ocr config</code> để ghi đè hoặc bổ sung các thiết lập này.',
-  'docs.copy': 'Sao chép',
 
   // Docs Sidebar
   'docs.sidebar.gettingStarted': 'Bắt đầu',

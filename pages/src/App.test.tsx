@@ -3,8 +3,8 @@
 
 import React from 'react';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { render, screen, waitFor } from '@testing-library/react';
+import { createMemoryRouter, MemoryRouter, RouterProvider } from 'react-router-dom';
 import App from './App';
 import { LanguageProvider } from './i18n';
 
@@ -40,6 +40,14 @@ describe('App', () => {
 
   afterEach(() => {
     window.localStorage.clear();
+  });
+
+  it('replaces the legacy quick start URL with the documentation URL', async () => {
+    const router = createMemoryRouter([{ path: '*', element: <App /> }], { initialEntries: ['/quickstart'] });
+    render(<LanguageProvider><RouterProvider router={router} /></LanguageProvider>);
+
+    await waitFor(() => expect(router.state.location.pathname).toBe('/docs/quickstart'));
+    expect(router.state.historyAction).toBe('REPLACE');
   });
 
   it('renders the not-found page for an unmatched URL', () => {

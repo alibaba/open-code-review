@@ -13,7 +13,7 @@ import {
 import type { LoadedDocContent } from './index';
 import type { DocSlug, LocalizedDocs } from './types';
 
-const LANGUAGES = ['en', 'zh', 'ja', 'ko', 'ru', 'tr'] as const;
+const LANGUAGES = ['en', 'zh', 'ja', 'ko', 'ru', 'tr', 'pt'] as const;
 
 /* Keep search result ordering stable as the directory grows. */
 const EXPECTED_SLUG_ORDER: readonly DocSlug[] = [
@@ -41,6 +41,14 @@ const EXPECTED_SLUG_ORDER: readonly DocSlug[] = [
 ];
 
 describe('docs directory', () => {
+  it.each([...LANGUAGES, 'vi', 'id'] as const)('serves quick start and agent setup for %s', async language => {
+    const docs = await loadLanguageContent(language);
+    const english = isPartialLocale(language) ? await loadLanguageContent('en') : undefined;
+    for (const slug of ['quickstart', 'agent-skill'] as const) {
+      expect(getDocContent(slug, { language, docs, english }).trim()).not.toBe('');
+    }
+  });
+
   it('availability matches the real language bundles', async () => {
     for (const lang of LANGUAGES) {
       const docs = await loadLanguageContent(lang);

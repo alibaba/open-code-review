@@ -2,9 +2,10 @@
 // Copyright 2026 alibaba/open-code-review Contributors
 
 import React, { useState, useRef, useEffect } from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { useTranslation } from '../i18n';
 import { useResponsive } from '../hooks/useResponsive';
+import { QUICK_START_DOC_PATH } from '../routes';
 import socialIcon from '../assets/icons/icon-github.svg';
 import brandIcon from '../assets/images/brandicon.svg';
 
@@ -19,6 +20,7 @@ const LANG_OPTIONS: { value: Language; label: string }[] = [
   { value: 'ru', label: 'Русский' }, // allow-non-english: language options are labelled in their own language
   { value: 'vi', label: 'Tiếng Việt' }, // allow-non-english: language options are labelled in their own language
   { value: 'id', label: 'Bahasa Indonesia' }, // allow-non-english: language options are labelled in their own language
+  { value: 'pt', label: 'Português (Brasil)' }, // allow-non-english: language options are labelled in their own language
 ];
 
 const LANG_BADGE: Record<Language, string> = {
@@ -30,6 +32,7 @@ const LANG_BADGE: Record<Language, string> = {
   tr: 'Tr',
   vi: 'Vi',
   id: 'Id',
+  pt: 'Pt',
 };
 
 // Locales whose badge glyph needs a script-specific face; everything else uses
@@ -44,7 +47,6 @@ const DEFAULT_LANG_BADGE_FONT = "'PingFang SC', -apple-system, sans-serif";
 const navTabs = [
   { path: '/features', labelKey: 'navbar.features' },
   { path: '/benchmark', labelKey: 'navbar.benchmark' },
-  { path: '/quickstart', labelKey: 'navbar.quickstart' },
   { path: '/docs', labelKey: 'navbar.docs' },
   { path: '/blog', labelKey: 'navbar.blog' },
 ];
@@ -53,13 +55,14 @@ const Navbar: React.FC = () => {
   const { language, setLanguage, t } = useTranslation();
   const { isMobile } = useResponsive();
   const location = useLocation();
-  const navigate = useNavigate();
   const [langOpen, setLangOpen] = useState(false);
   const langRef = useRef<HTMLDivElement>(null);
+  const menuRef = useRef<HTMLDetailsElement>(null);
 
   useEffect(() => {
     const handler = (e: MouseEvent) => {
       if (langRef.current && !langRef.current.contains(e.target as Node)) setLangOpen(false);
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) menuRef.current.open = false;
     };
     document.addEventListener('mousedown', handler);
     return () => document.removeEventListener('mousedown', handler);
@@ -97,12 +100,9 @@ const Navbar: React.FC = () => {
         }}
       >
         {/* Logo */}
-        <div
-          style={{ display: 'flex', alignItems: 'center', cursor: 'pointer' }}
-          onClick={() => navigate('/')}
-        >
-          <img src={brandIcon} alt="Open Code Review" style={{ height: isMobile ? 20 : 24 }} />
-        </div>
+        <Link to="/" className="flex min-w-0 items-center">
+          <img src={brandIcon} alt="Open Code Review" style={{ height: isMobile ? 20 : 24, objectFit: 'contain' }} />
+        </Link>
 
         {/* Nav Tabs - hidden on mobile */}
         {!isMobile && (
@@ -112,9 +112,10 @@ const Navbar: React.FC = () => {
                 ? (currentPath === '/' || currentPath.startsWith('/features'))
                 : currentPath.startsWith(tab.path);
               return (
-                <button
+                <Link
                   key={tab.path}
-                  onClick={() => navigate(tab.path)}
+                  to={tab.path}
+                  aria-current={isActive ? 'page' : undefined}
                   style={{
                     padding: '8px 16px',
                     borderRadius: 8,
@@ -135,14 +136,29 @@ const Navbar: React.FC = () => {
                   >
                     {t(tab.labelKey)}
                   </span>
-                </button>
+                </Link>
               );
             })}
           </div>
         )}
 
         {/* Right section */}
-        <div style={{ display: 'flex', justifyContent: 'flex-start', alignItems: 'center', gap: 16 }}>
+        <div style={{ display: 'flex', flexShrink: 0, alignItems: 'center', gap: isMobile ? 8 : 16 }}>
+          {isMobile && (
+            <details className="mobile-nav" ref={menuRef} onKeyDown={event => {
+              if (event.key === 'Escape' && menuRef.current) {
+                menuRef.current.open = false;
+                menuRef.current.querySelector('summary')?.focus();
+              }
+            }}>
+              <summary aria-label={t('navbar.menu')}>☰</summary>
+              <div>{navTabs.map(tab => (
+                <Link key={tab.path} to={tab.path} onClick={() => { if (menuRef.current) menuRef.current.open = false; }}>
+                  {t(tab.labelKey)}
+                </Link>
+              ))}</div>
+            </details>
+          )}
           {/* Language Switcher */}
           <div ref={langRef} style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
             <button
@@ -218,10 +234,10 @@ const Navbar: React.FC = () => {
             rel="noopener noreferrer"
             style={{ display: 'flex', alignItems: 'center', opacity: 0.6 }}
           >
-            <img src={socialIcon} alt="Social" style={{ width: 22, height: 22 }} />
+            <img src={socialIcon} alt="GitHub" style={{ width: 22, height: 22 }} />
           </a>
-          <button
-            onClick={() => navigate('/quickstart')}
+          <Link
+            to={QUICK_START_DOC_PATH}
             style={{
               height: 32,
               display: 'flex',
@@ -239,7 +255,7 @@ const Navbar: React.FC = () => {
             }}
           >
             {t('navbar.getStarted')}
-          </button>
+          </Link>
         </div>
       </div>
     </nav>
