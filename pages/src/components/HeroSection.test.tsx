@@ -59,12 +59,15 @@ describe('HeroSection install channels', () => {
 
       await act(async () => { fireEvent.click(screen.getByRole('button', { name: /^Copy: npm / })); });
       const firstMessage = within(status).getByText('Copied!');
-      act(() => { vi.advanceTimersByTime(800); });
+      act(() => { vi.advanceTimersByTime(1199); });
 
       if (expected === 'Copy failed') {
         vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValueOnce(new Error('Permission denied'));
       }
-      await act(async () => { fireEvent.click(screen.getByRole('button', { name: /^Copy: npx / })); });
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: /^Copy: npx / }));
+        await vi.advanceTimersByTimeAsync(1);
+      });
       expect(firstMessage).not.toBeInTheDocument();
       act(() => { vi.advanceTimersByTime(1199); });
       expect(within(status).getByText(expected)).toBeVisible();

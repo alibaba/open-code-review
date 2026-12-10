@@ -6,6 +6,7 @@ import ReactDOM from 'react-dom';
 import { Link } from 'react-router-dom';
 import { useTranslation } from '../i18n';
 import { useResponsive } from '../hooks/useResponsive';
+import { copyText } from '../utils/copyText';
 import ErrorBoundary from './ErrorBoundary';
 import npmIcon from '../assets/icons/npm.svg';
 import brewIcon from '../assets/icons/brew.svg';
@@ -146,29 +147,6 @@ const PRIMARY_CHANNELS = INSTALL_CHANNELS.filter((ch) => ch.primary);
 const SECONDARY_CHANNELS = INSTALL_CHANNELS.filter((ch) => !ch.primary);
 const AGENT_INSTALL_COMMAND = 'npx skills add alibaba/open-code-review';
 
-async function copyCommand(text: string): Promise<boolean> {
-  if (navigator.clipboard && window.isSecureContext) {
-    try {
-      await navigator.clipboard.writeText(text);
-      return true;
-    } catch {}
-  }
-
-  const textarea = document.createElement('textarea');
-  textarea.value = text;
-  textarea.style.position = 'fixed';
-  textarea.style.opacity = '0';
-  document.body.appendChild(textarea);
-  try {
-    textarea.select();
-    return document.execCommand('copy');
-  } catch {
-    return false;
-  } finally {
-    textarea.remove();
-  }
-}
-
 function InstallCommand({ command, onCopy }: { command: string; onCopy: (command: string) => void }) {
   const { t } = useTranslation();
   return (
@@ -202,14 +180,14 @@ const HeroSection: React.FC = () => {
   const activeIsSecondary = !activeChannel.primary;
 
   const handleCopy = async (text: string) => {
-    const copied = await copyCommand(text);
+    const copied = await copyText(text);
     const message = t(copied ? 'hero.copied' : 'hero.copyFailed');
     setToast(previous => ({ id: (previous?.id ?? 0) + 1, message }));
   };
 
   useEffect(() => {
     if (!toast) return;
-    const timer = setTimeout(() => setToast(null), 1200);
+    const timer = setTimeout(() => setToast(current => current === toast ? null : current), 1200);
     return () => clearTimeout(timer);
   }, [toast]);
 
