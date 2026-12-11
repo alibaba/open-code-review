@@ -221,6 +221,13 @@ func executeReviewContext(ctx context.Context, opts reviewOptions) (retErr error
 	if err != nil {
 		return fmt.Errorf("prepare code tools: %w", err)
 	}
+	var postBaseBranch string
+	var postBaseBranchErr error
+	if opts.postToPR {
+		// Capture the concrete base branch name alongside the resolved SHAs so
+		// delivery never re-resolves a moving symbolic ref such as HEAD.
+		postBaseBranch, postBaseBranchErr = ghpost.ResolveBaseBranch(cc.RepoDir, opts.from)
+	}
 	if codeTools.access != nil {
 		withSides := toolsconfig.WithComparisonSides
 		if codeTools.reader.Mode == tool.ModeWorkspace {
@@ -338,11 +345,15 @@ func executeReviewContext(ctx context.Context, opts reviewOptions) (retErr error
 
 	var postErr error
 	if opts.postToPR && resultErr == nil && len(comments) > 0 {
-		target, err := githubPostingTargetFromManifest(cc.RepoDir, manifest)
-		if err != nil {
-			postErr = githubPostingError(err)
-		} else if _, err := ghpost.Post(runCtx, target, githubFindings(comments, ag.CommentSides()), ghpost.Options{Token: getGitHubToken(opts.githubToken)}); err != nil {
-			postErr = githubPostingError(err)
+		if postBaseBranchErr != nil {
+			postErr = githubPostingError(fmt.Errorf("resolve GitHub base branch from %q: %w", opts.from, postBaseBranchErr))
+		} else {
+			target, err := githubPostingTargetFromManifest(cc.RepoDir, manifest, postBaseBranch)
+			if err != nil {
+				postErr = githubPostingError(err)
+			} else if _, err := ghpost.Post(runCtx, target, githubFindings(comments, ag.CommentSides()), ghpost.Options{Token: getGitHubToken(opts.githubToken)}); err != nil {
+				postErr = githubPostingError(err)
+			}
 		}
 	}
 	if resultErr != nil {
@@ -501,9 +512,6 @@ func validateResumeIdentity(ctx context.Context, cc *commonContext, opts reviewO
 	if err != nil {
 		return nil, fmt.Errorf("resolve current input identity: %w", err)
 	}
-	if state == nil {
-		return sealed, nil
-	}
 	if err := state.ValidateResume(session.ResumeRequest{
 		Identity:         sealed.Identity,
 		Provider:         rt.Provider,
@@ -516,7 +524,7 @@ func validateResumeIdentity(ctx context.Context, cc *commonContext, opts reviewO
 	return sealed, nil
 }
 
-func githubPostingTargetFromManifest(repoDir string, manifest *session.RunManifest) (ghpost.Target, error) {
+func githubPostingTargetFromManifest(repoDir string, manifest *session.RunManifest, baseBranch string) (ghpost.Target, error) {
 	if manifest == nil {
 		return ghpost.Target{}, fmt.Errorf("run manifest is missing")
 	}
@@ -525,9 +533,13 @@ func githubPostingTargetFromManifest(repoDir string, manifest *session.RunManife
 		input.ExactRange != input.ResolvedBase+".."+input.ResolvedHead {
 		return ghpost.Target{}, fmt.Errorf("run manifest does not contain a complete immutable range; refusing to post")
 	}
+	baseBranch = strings.TrimSpace(baseBranch)
+	if baseBranch == "" {
+		return ghpost.Target{}, fmt.Errorf("resolved GitHub base branch is missing; refusing to post")
+	}
 	return ghpost.Target{
 		RepoDir:      repoDir,
-		BaseRef:      input.RequestedFrom,
+		BaseBranch:   baseBranch,
 		ResolvedBase: input.ResolvedBase,
 		ResolvedHead: input.ResolvedHead,
 	}, nil

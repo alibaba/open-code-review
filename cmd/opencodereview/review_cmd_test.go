@@ -227,17 +227,20 @@ func TestReviewResultErrorUsesManifestTerminalState(t *testing.T) {
 func TestGitHubPostingTargetUsesManifestIdentity(t *testing.T) {
 	manifest := &session.RunManifest{Input: session.ManifestInput{
 		Mode:          session.InputModeRange,
-		RequestedFrom: "origin/main",
+		RequestedFrom: "HEAD",
 		ResolvedBase:  "base-sha",
 		ResolvedHead:  "head-sha",
 		ExactRange:    "base-sha..head-sha",
 	}}
-	target, err := githubPostingTargetFromManifest("/repo", manifest)
+	target, err := githubPostingTargetFromManifest("/repo", manifest, "main")
 	if err != nil {
 		t.Fatalf("githubPostingTargetFromManifest: %v", err)
 	}
-	if target.RepoDir != "/repo" || target.BaseRef != "origin/main" || target.ResolvedBase != "base-sha" || target.ResolvedHead != "head-sha" {
+	if target.RepoDir != "/repo" || target.BaseBranch != "main" || target.ResolvedBase != "base-sha" || target.ResolvedHead != "head-sha" {
 		t.Fatalf("target = %+v", target)
+	}
+	if _, err := githubPostingTargetFromManifest("/repo", manifest, ""); err == nil {
+		t.Fatal("empty base branch was accepted")
 	}
 
 	for name, broken := range map[string]*session.RunManifest{
@@ -245,7 +248,7 @@ func TestGitHubPostingTargetUsesManifestIdentity(t *testing.T) {
 		"workspace":    {Input: session.ManifestInput{Mode: session.InputModeWorkspace}},
 		"missing base": {Input: session.ManifestInput{Mode: session.InputModeRange, RequestedFrom: "main", ResolvedHead: "head"}},
 	} {
-		if _, err := githubPostingTargetFromManifest("/repo", broken); err == nil {
+		if _, err := githubPostingTargetFromManifest("/repo", broken, "main"); err == nil {
 			t.Errorf("%s manifest was accepted", name)
 		}
 	}

@@ -215,10 +215,12 @@ Base tip은 merge-base가 바뀌지 않을 때만 이동할 수 있습니다. �
 
 Token에는 대상 저장소에 접근하고 pull request를 읽고 쓸 권한이 있어야 합니다.
 fine-grained personal access token 또는 GitHub App에는 저장소의 **Pull requests: Read
-and write** 권한을 부여하세요. classic personal access token에는 적절한 `repo` 또는
-`public_repo` scope를 부여하세요. GitHub Actions에서는 `pull-requests: write`를
-설정합니다. 저장소 및 fork 정책에 따라 쓰기 권한이 제한될 수도 있습니다. 이 권한은
-지적을 inline으로 게시할 수 없을 때 사용하는 issue 코멘트에도 적용됩니다.
+and write** 권한을 부여하고, 비공개 저장소에서는 compare-commits의 merge-base 확인을
+위해 **Contents: Read-only** 권한도 함께 부여하세요. classic personal access token에는
+적절한 `repo` 또는 `public_repo` scope를 부여하세요. GitHub Actions에서는
+`pull-requests: write`(비공개 저장소에서는 `contents: read` 포함)를 설정합니다. 저장소 및
+fork 정책에 따라 쓰기 권한이 제한될 수도 있습니다. Pull request 쓰기 권한은 지적을
+inline으로 게시할 수 없을 때 사용하는 issue 코멘트에도 적용됩니다.
 
 GitHub.com에서는 `GITHUB_SERVER_URL`과 `GITHUB_API_URL`을 설정하지 않거나 각각
 `https://github.com`과 `https://api.github.com`을 사용합니다. GitHub Enterprise

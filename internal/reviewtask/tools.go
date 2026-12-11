@@ -169,11 +169,7 @@ func (r *Runner) executeToolCall(ctx context.Context, taskKey string, call llm.T
 						}
 					}
 				}
-				reviewPath := taskKey
-				if r.deps.CommentReviewPath != nil {
-					reviewPath = r.deps.CommentReviewPath(taskKey, *cm)
-				}
-				r.deps.CommentCollector.AddForReviewItem(*cm, side, reviewPath)
+				r.deps.CommentCollector.AddWithSide(*cm, side)
 			}
 		}
 

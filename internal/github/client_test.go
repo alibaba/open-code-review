@@ -6,9 +6,11 @@ package github
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -174,6 +176,8 @@ func TestClientPullRequestOperations(t *testing.T) {
 			t.Errorf("Authorization = %q", got)
 		}
 		switch r.URL.Path {
+		case "/user":
+			writeJSON(t, w, http.StatusOK, map[string]any{"id": 42, "login": "ocr-bot"})
 		case "/repos/acme/widget/pulls":
 			writeJSON(t, w, http.StatusOK, []any{
 				map[string]any{"number": 14, "head": map[string]any{"sha": headSHA}, "base": map[string]any{"ref": "main", "sha": "base-tip"}},
@@ -196,13 +200,13 @@ func TestClientPullRequestOperations(t *testing.T) {
 				writeJSON(t, w, http.StatusCreated, map[string]any{"id": 7, "html_url": "https://example/review/7"})
 				return
 			}
-			writeJSON(t, w, http.StatusOK, []any{map[string]any{"id": 7, "body": "marker", "commit_id": headSHA}})
+			writeJSON(t, w, http.StatusOK, []any{map[string]any{"id": 7, "body": "marker", "commit_id": headSHA, "user": map[string]any{"id": 42, "login": "ocr-bot"}}})
 		case "/repos/acme/widget/issues/14/comments":
 			if r.Method == http.MethodGet {
-				writeJSON(t, w, http.StatusOK, []any{map[string]any{"id": 8, "html_url": "https://example/comment/8", "body": "fallback marker"}})
+				writeJSON(t, w, http.StatusOK, []any{map[string]any{"id": 8, "html_url": "https://example/comment/8", "body": "fallback marker", "user": map[string]any{"id": 42, "login": "ocr-bot"}}})
 				return
 			}
-			writeJSON(t, w, http.StatusCreated, map[string]any{"html_url": "https://example/comment/8"})
+			writeJSON(t, w, http.StatusCreated, map[string]any{"id": 8, "html_url": "https://example/comment/8", "user": map[string]any{"id": 42, "login": "ocr-bot"}})
 		default:
 			http.NotFound(w, r)
 		}
@@ -245,17 +249,153 @@ func TestClientPullRequestOperations(t *testing.T) {
 	if err != nil || response.ID != 7 || postedCommit != headSHA {
 		t.Fatalf("CreateReview = %+v, posted commit %q, %v", response, postedCommit, err)
 	}
+	user, err := client.AuthenticatedUser(ctx)
+	if err != nil || user.ID != 42 || user.Login != "ocr-bot" {
+		t.Fatalf("AuthenticatedUser = %+v, %v", user, err)
+	}
 	reviews, err := client.ListReviews(ctx)
-	if err != nil || len(reviews) != 1 || reviews[0].CommitID != headSHA {
+	if err != nil || len(reviews) != 1 || reviews[0].CommitID != headSHA || reviews[0].User.ID != 42 {
 		t.Fatalf("ListReviews = %+v, %v", reviews, err)
 	}
-	commentURL, err := client.CreateIssueComment(ctx, "fallback")
-	if err != nil || commentURL != "https://example/comment/8" {
-		t.Fatalf("CreateIssueComment = %q, %v", commentURL, err)
+	comment, err := client.CreateIssueComment(ctx, "fallback")
+	if err != nil || comment.HTMLURL != "https://example/comment/8" || comment.User.Login != "ocr-bot" {
+		t.Fatalf("CreateIssueComment = %+v, %v", comment, err)
 	}
 	issueComments, err := client.ListIssueComments(ctx)
-	if err != nil || len(issueComments) != 1 || issueComments[0].Body != "fallback marker" {
+	if err != nil || len(issueComments) != 1 || issueComments[0].Body != "fallback marker" || issueComments[0].User.ID != 42 {
 		t.Fatalf("ListIssueComments = %+v, %v", issueComments, err)
+	}
+}
+
+func TestAuthenticatedUserHandlesIntegrationForbiddenAndMissingIdentity(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		status int
+		body   any
+	}{
+		{name: "integration forbidden", status: http.StatusForbidden, body: map[string]string{"message": "Resource not accessible by integration"}},
+		{name: "empty identity", status: http.StatusOK, body: map[string]any{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path != "/user" {
+					http.NotFound(w, r)
+					return
+				}
+				writeJSON(t, w, tc.status, tc.body)
+			}))
+			t.Cleanup(server.Close)
+			repo, err := testConfiguration(t, server).ResolveRepository("https://github.com/acme/widget.git")
+			if err != nil {
+				t.Fatalf("ResolveRepository: %v", err)
+			}
+			client, err := NewClient("token", repo, 14)
+			if err != nil {
+				t.Fatalf("NewClient: %v", err)
+			}
+			_, err = client.AuthenticatedUser(context.Background())
+			if !errors.Is(err, ErrUserIdentityUnavailable) {
+				t.Fatalf("AuthenticatedUser error = %v, want ErrUserIdentityUnavailable", err)
+			}
+		})
+	}
+}
+
+func TestClientRestrictsRedirectsToConfiguredHTTPSOrigin(t *testing.T) {
+	const token = "secret-redirect-token"
+	var otherOriginHits atomic.Int32
+	otherHTTPS := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		otherOriginHits.Add(1)
+		writeJSON(t, w, http.StatusOK, map[string]any{"number": 14, "state": "open", "head": map[string]any{"sha": "a"}, "base": map[string]any{"ref": "main", "sha": "b"}})
+	}))
+	t.Cleanup(otherHTTPS.Close)
+
+	var plainHTTPHits atomic.Int32
+	plainHTTP := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		plainHTTPHits.Add(1)
+		writeJSON(t, w, http.StatusOK, map[string]any{"number": 14, "state": "open", "head": map[string]any{"sha": "a"}, "base": map[string]any{"ref": "main", "sha": "b"}})
+	}))
+	t.Cleanup(plainHTTP.Close)
+
+	var redirectTarget string
+	var redirectCode int
+	var sameOriginAuth string
+	apiServer := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/repos/acme/widget/pulls/14", "/repos/acme/widget/issues/14/comments":
+			http.Redirect(w, r, redirectTarget, redirectCode)
+		case "/repositories/99/pulls/14":
+			sameOriginAuth = r.Header.Get("Authorization")
+			writeJSON(t, w, http.StatusOK, map[string]any{"number": 14, "state": "open", "head": map[string]any{"sha": "head-sha"}, "base": map[string]any{"ref": "main", "sha": "base-sha"}})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(apiServer.Close)
+
+	cfg, err := newConfiguration(apiServer.URL, apiServer.URL, apiServer.Client(), false)
+	if err != nil {
+		t.Fatalf("newConfiguration: %v", err)
+	}
+	cfg.githubHost = "github.com"
+	repo, err := cfg.ResolveRepository("https://github.com/acme/widget.git")
+	if err != nil {
+		t.Fatalf("ResolveRepository: %v", err)
+	}
+	client, err := NewClient(token, repo, 14)
+	if err != nil {
+		t.Fatalf("NewClient: %v", err)
+	}
+
+	apiParsed, err := url.Parse(apiServer.URL)
+	if err != nil {
+		t.Fatalf("parse apiServer URL: %v", err)
+	}
+
+	t.Run("same HTTPS origin allowed", func(t *testing.T) {
+		redirectTarget = apiServer.URL + "/repositories/99/pulls/14"
+		redirectCode = http.StatusMovedPermanently
+		pull, err := client.GetPRInfo(context.Background())
+		if err != nil || pull.Head.SHA != "head-sha" {
+			t.Fatalf("GetPRInfo = %+v, %v", pull, err)
+		}
+		if sameOriginAuth != "Bearer "+token {
+			t.Fatalf("same-origin redirect Authorization = %q", sameOriginAuth)
+		}
+	})
+
+	for _, tc := range []struct {
+		name      string
+		target    string
+		wantError string
+	}{
+		{name: "different port/origin HTTPS", target: otherHTTPS.URL + "/repos/acme/widget/pulls/14", wantError: "outside configured origin"},
+		{name: "HTTP downgrade", target: plainHTTP.URL + "/repos/acme/widget/pulls/14", wantError: "non-HTTPS"},
+		{name: "different host", target: "https://attacker.example/repos/acme/widget/pulls/14", wantError: "outside configured origin"},
+		{name: "embedded credentials", target: "https://user@" + apiParsed.Host + "/repositories/99/pulls/14", wantError: "embedded credentials"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			redirectTarget = tc.target
+			redirectCode = http.StatusFound
+			if _, err := client.GetPRInfo(context.Background()); err == nil || !strings.Contains(err.Error(), tc.wantError) {
+				t.Fatalf("GetPRInfo error = %v, want %q", err, tc.wantError)
+			}
+		})
+	}
+
+	t.Run("POST method downgrade rejected", func(t *testing.T) {
+		redirectTarget = apiServer.URL + "/repositories/99/pulls/14"
+		redirectCode = http.StatusFound
+		if _, err := client.CreateIssueComment(context.Background(), "hello"); err == nil || !strings.Contains(err.Error(), "changes POST request to GET") {
+			t.Fatalf("CreateIssueComment error = %v, want method-change rejection", err)
+		}
+	})
+
+	if otherOriginHits.Load() != 0 {
+		t.Fatalf("other HTTPS origin received %d request(s), want 0", otherOriginHits.Load())
+	}
+	if plainHTTPHits.Load() != 0 {
+		t.Fatalf("plain HTTP server received %d request(s), want 0", plainHTTPHits.Load())
 	}
 }
 

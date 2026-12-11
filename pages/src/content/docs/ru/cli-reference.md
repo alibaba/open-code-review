@@ -214,10 +214,12 @@ merge-base. Существующие последовательности inline
 
 Token должен иметь доступ к целевому репозиторию и права на чтение и запись pull
 request. Для fine-grained personal access token или GitHub App выдайте право
-**Pull requests: Read and write**; для classic personal access token нужен
-подходящий scope `repo` или `public_repo`. В GitHub Actions задайте
-`pull-requests: write`. Это право также покрывает issue-комментарии, используемые
-для находок без допустимого inline-расположения.
+**Pull requests: Read and write**, а для приватных репозиториев также
+**Contents: Read-only** для проверки merge-base через compare-commits; для
+classic personal access token нужен подходящий scope `repo` или `public_repo`.
+В GitHub Actions задайте `pull-requests: write` (и `contents: read` для
+приватных репозиториев). Право на запись pull request также покрывает
+issue-комментарии, используемые для находок без допустимого inline-расположения.
 
 Для GitHub.com оставьте `GITHUB_SERVER_URL` и `GITHUB_API_URL` незаданными
 (либо используйте `https://github.com` и `https://api.github.com`). Для GitHub

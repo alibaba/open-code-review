@@ -16,6 +16,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/alibaba/open-code-review/internal/github"
 	"github.com/alibaba/open-code-review/internal/model"
 )
 
@@ -33,8 +34,9 @@ func (t rewriteTransport) RoundTrip(request *http.Request) (*http.Response, erro
 }
 
 type postedReview struct {
-	CommitID string `json:"commit_id"`
-	Body     string `json:"body"`
+	CommitID string      `json:"commit_id"`
+	Body     string      `json:"body"`
+	User     github.User `json:"-"`
 	Comments []struct {
 		Path      string `json:"path"`
 		Body      string `json:"body"`
@@ -45,22 +47,37 @@ type postedReview struct {
 	} `json:"comments"`
 }
 
+type storedIssueComment struct {
+	Body string
+	User github.User
+}
+
 type postServerState struct {
 	mu               sync.Mutex
 	headSHA          string
 	baseRef          string
+	extraPRs         []map[string]any
+	authUser         github.User
+	authUserStatus   int
 	baseSHAForCall   func(int) string
 	mergeBaseForCall func(int) string
 	patch            string
 	compareCalls     int
 	prCalls          int
 	reviewPosts      []postedReview
+	existingReviews  []postedReview
 	issueBodies      []string
+	existingComments []storedIssueComment
 	issuePosts       []string
 	failReviewPost   int
 	reviewPostStatus int
 	acceptFailedPost bool
 }
+
+var (
+	defaultPublisherUser = github.User{ID: 42, Login: "ocr-bot"}
+	otherGitHubUser      = github.User{ID: 99, Login: "other-reviewer"}
+)
 
 func newPostServer(t *testing.T, state *postServerState) *httptest.Server {
 	t.Helper()
@@ -74,14 +91,28 @@ func newPostServer(t *testing.T, state *postServerState) *httptest.Server {
 				t.Errorf("encode response: %v", err)
 			}
 		}
+		publisherUser := state.authUser
+		if publisherUser.ID == 0 && publisherUser.Login == "" {
+			publisherUser = defaultPublisherUser
+		}
 		switch {
+		case r.URL.Path == "/user" && r.Method == http.MethodGet:
+			if state.authUserStatus != 0 {
+				write(state.authUserStatus, map[string]string{"message": "Resource not accessible by integration"})
+				return
+			}
+			write(http.StatusOK, map[string]any{"id": publisherUser.ID, "login": publisherUser.Login})
 		case r.URL.Path == "/repos/acme/widget/pulls":
-			write(http.StatusOK, []any{map[string]any{
+			pulls := []any{map[string]any{
 				"number": 14,
 				"state":  "open",
 				"head":   map[string]any{"sha": state.headSHA},
 				"base":   map[string]any{"ref": state.baseRef, "sha": "base-tip"},
-			}})
+			}}
+			for _, extra := range state.extraPRs {
+				pulls = append(pulls, extra)
+			}
+			write(http.StatusOK, pulls)
 		case r.URL.Path == "/repos/acme/widget/pulls/14":
 			state.prCalls++
 			baseSHA := "base-tip"
@@ -104,9 +135,25 @@ func newPostServer(t *testing.T, state *postServerState) *httptest.Server {
 		case r.URL.Path == "/repos/acme/widget/pulls/14/files":
 			write(http.StatusOK, []any{map[string]any{"filename": "main.go", "patch": state.patch}})
 		case r.URL.Path == "/repos/acme/widget/pulls/14/reviews" && r.Method == http.MethodGet:
-			reviews := make([]map[string]any, len(state.reviewPosts))
-			for i, review := range state.reviewPosts {
-				reviews[i] = map[string]any{"id": i + 1, "body": review.Body, "commit_id": state.headSHA}
+			allReviews := make([]postedReview, 0, len(state.existingReviews)+len(state.reviewPosts))
+			allReviews = append(allReviews, state.existingReviews...)
+			allReviews = append(allReviews, state.reviewPosts...)
+			reviews := make([]map[string]any, len(allReviews))
+			for i, review := range allReviews {
+				commitID := review.CommitID
+				if commitID == "" {
+					commitID = state.headSHA
+				}
+				user := review.User
+				if user.ID == 0 && user.Login == "" {
+					user = publisherUser
+				}
+				reviews[i] = map[string]any{
+					"id":        i + 1,
+					"body":      review.Body,
+					"commit_id": commitID,
+					"user":      map[string]any{"id": user.ID, "login": user.Login},
+				}
 			}
 			write(http.StatusOK, reviews)
 		case r.URL.Path == "/repos/acme/widget/pulls/14/reviews" && r.Method == http.MethodPost:
@@ -114,6 +161,7 @@ func newPostServer(t *testing.T, state *postServerState) *httptest.Server {
 			if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
 				t.Errorf("decode review: %v", err)
 			}
+			payload.User = publisherUser
 			if state.failReviewPost > 0 && len(state.reviewPosts)+1 == state.failReviewPost {
 				write(http.StatusUnprocessableEntity, map[string]string{"message": "inline rejected"})
 				return
@@ -126,11 +174,25 @@ func newPostServer(t *testing.T, state *postServerState) *httptest.Server {
 				return
 			}
 			state.reviewPosts = append(state.reviewPosts, payload)
-			write(http.StatusCreated, map[string]any{"id": len(state.reviewPosts), "html_url": "https://example/review"})
+			write(http.StatusCreated, map[string]any{
+				"id":       len(state.reviewPosts),
+				"html_url": "https://example/review",
+				"user":     map[string]any{"id": publisherUser.ID, "login": publisherUser.Login},
+			})
 		case r.URL.Path == "/repos/acme/widget/issues/14/comments" && r.Method == http.MethodGet:
-			comments := make([]map[string]any, len(state.issueBodies))
-			for i, body := range state.issueBodies {
-				comments[i] = map[string]any{"id": i + 1, "body": body, "html_url": fmt.Sprintf("https://example/comment/%d", i+1)}
+			allComments := make([]storedIssueComment, 0, len(state.existingComments)+len(state.issueBodies))
+			allComments = append(allComments, state.existingComments...)
+			for _, body := range state.issueBodies {
+				allComments = append(allComments, storedIssueComment{Body: body, User: publisherUser})
+			}
+			comments := make([]map[string]any, len(allComments))
+			for i, comment := range allComments {
+				comments[i] = map[string]any{
+					"id":       i + 1,
+					"body":     comment.Body,
+					"html_url": fmt.Sprintf("https://example/comment/%d", i+1),
+					"user":     map[string]any{"id": comment.User.ID, "login": comment.User.Login},
+				}
 			}
 			write(http.StatusOK, comments)
 		case r.URL.Path == "/repos/acme/widget/issues/14/comments" && r.Method == http.MethodPost:
@@ -142,7 +204,11 @@ func newPostServer(t *testing.T, state *postServerState) *httptest.Server {
 			}
 			state.issuePosts = append(state.issuePosts, payload.Body)
 			state.issueBodies = append(state.issueBodies, payload.Body)
-			write(http.StatusCreated, map[string]any{"id": len(state.issueBodies), "html_url": "https://example/comment/new"})
+			write(http.StatusCreated, map[string]any{
+				"id":       len(state.issueBodies),
+				"html_url": "https://example/comment/new",
+				"user":     map[string]any{"id": publisherUser.ID, "login": publisherUser.Login},
+			})
 		default:
 			http.NotFound(w, r)
 		}
@@ -190,7 +256,7 @@ func defaultPostState(headSHA string) *postServerState {
 }
 
 func postTarget(repoDir, headSHA string) Target {
-	return Target{RepoDir: repoDir, BaseRef: "master", ResolvedBase: "reviewed-base", ResolvedHead: headSHA}
+	return Target{RepoDir: repoDir, BaseBranch: "master", ResolvedBase: "reviewed-base", ResolvedHead: headSHA}
 }
 
 // The posting fixtures use line 2 for resolved new-side findings and line 1
@@ -438,6 +504,11 @@ func TestPostResumesRemainingFallbackWithoutRetryingInline(t *testing.T) {
 	}
 	canonical := canonicalComments(comments)
 	runID := reviewRunID("acme", "widget", 14, "master", postTarget(repoDir, headSHA), testFindings(canonical))
+	state.existingReviews = []postedReview{{
+		CommitID: headSHA,
+		Body:     postingMarker(runID, "review", 0) + "\nexisting batch 0",
+		User:     defaultPublisherUser,
+	}}
 	state.issueBodies = []string{postingMarker(runID, "fallback-remaining-1", 0) + "\nexisting"}
 	newPostServer(t, state)
 
@@ -604,5 +675,204 @@ func TestPostRefusesFallbackWhileReviewWriteIsUnknown(t *testing.T) {
 	}
 	if len(state.issuePosts) != 0 {
 		t.Fatalf("issue posts = %d, want fail-closed without fallback", len(state.issuePosts))
+	}
+}
+
+func TestResolveBaseBranchResolvesLocalRemoteAndSymbolicRefs(t *testing.T) {
+	repoDir, headSHA := newPostRepo(t)
+	runGit := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-C", repoDir}, args...)...)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+
+	for ref, want := range map[string]string{
+		"HEAD":          "main",
+		"master":        "master",
+		"origin/master": "master",
+	} {
+		got, err := ResolveBaseBranch(repoDir, ref)
+		if err != nil || got != want {
+			t.Fatalf("ResolveBaseBranch(%q) = %q, %v; want %q", ref, got, err, want)
+		}
+	}
+
+	if _, err := ResolveBaseBranch(repoDir, headSHA); err == nil {
+		t.Fatal("raw commit SHA was accepted as a base branch")
+	}
+	runGit("checkout", "--detach", headSHA)
+	if _, err := ResolveBaseBranch(repoDir, "HEAD"); err == nil {
+		t.Fatal("detached HEAD was accepted as a base branch")
+	}
+}
+
+func TestPostUsesCapturedBaseBranchEvenAfterHEADMoves(t *testing.T) {
+	repoDir, headSHA := newPostRepo(t)
+	capturedBase, err := ResolveBaseBranch(repoDir, "HEAD")
+	if err != nil || capturedBase != "main" {
+		t.Fatalf("ResolveBaseBranch(HEAD) = %q, %v; want main", capturedBase, err)
+	}
+	// Move HEAD to a different branch pointing at the same commit before delivery.
+	cmd := exec.Command("git", "-C", repoDir, "checkout", "master")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("git checkout master: %v\n%s", err, out)
+	}
+
+	state := defaultPostState(headSHA)
+	state.baseRef = "main"
+	state.extraPRs = []map[string]any{{
+		"number": 99,
+		"state":  "open",
+		"head":   map[string]any{"sha": headSHA},
+		"base":   map[string]any{"ref": "master", "sha": "base-tip"},
+	}}
+	newPostServer(t, state)
+
+	target := Target{
+		RepoDir:      repoDir,
+		BaseBranch:   capturedBase,
+		ResolvedBase: "reviewed-base",
+		ResolvedHead: headSHA,
+	}
+	result, err := Post(context.Background(), target, testFindings([]model.LlmComment{{Path: "main.go", StartLine: 2, EndLine: 2, Content: "finding"}}), Options{Token: "token"})
+	if err != nil {
+		t.Fatalf("Post: %v", err)
+	}
+	if result.PullRequestNumber != 14 || len(state.reviewPosts) != 1 {
+		t.Fatalf("result = %+v, reviews = %d; want PR #14 with 1 review", result, len(state.reviewPosts))
+	}
+}
+
+func TestPostIgnoresMarkersQuotedByAnotherUser(t *testing.T) {
+	repoDir, headSHA := newPostRepo(t)
+	state := defaultPostState(headSHA)
+	comments := []model.LlmComment{
+		{Path: "main.go", StartLine: 2, EndLine: 2, Content: "inline finding"},
+	}
+	canonical := canonicalComments(comments)
+	runID := reviewRunID("acme", "widget", 14, "master", postTarget(repoDir, headSHA), testFindings(canonical))
+
+	state.existingReviews = []postedReview{
+		{CommitID: headSHA, Body: postingMarker(runID, "review", 0) + "\nspoofed by another user", User: otherGitHubUser},
+		{CommitID: headSHA, Body: "> " + postingMarker(runID, "review", 0) + "\nquoted by publisher", User: defaultPublisherUser},
+	}
+	state.existingComments = []storedIssueComment{
+		{Body: postingMarker(runID, "fallback-0", 0) + "\nspoofed fallback", User: otherGitHubUser},
+	}
+	newPostServer(t, state)
+
+	result, err := Post(context.Background(), postTarget(repoDir, headSHA), testFindings(comments), Options{Token: "token"})
+	if err != nil {
+		t.Fatalf("Post: %v", err)
+	}
+	if result.InlineComments != 1 || len(state.reviewPosts) != 1 || len(state.issuePosts) != 0 {
+		t.Fatalf("result = %+v, review posts = %d, issue posts = %d; want real inline review posted", result, len(state.reviewPosts), len(state.issuePosts))
+	}
+}
+
+func TestPostErrorsWhenExistingBatchPublisherCannotBeConfirmed(t *testing.T) {
+	repoDir, headSHA := newPostRepo(t)
+	comments := []model.LlmComment{{Path: "main.go", StartLine: 2, EndLine: 2, Content: "finding"}}
+	canonical := canonicalComments(comments)
+	runID := reviewRunID("acme", "widget", 14, "master", postTarget(repoDir, headSHA), testFindings(canonical))
+
+	t.Run("unverified inline batch on integration token", func(t *testing.T) {
+		state := defaultPostState(headSHA)
+		state.authUserStatus = http.StatusForbidden
+		state.existingReviews = []postedReview{{
+			CommitID: headSHA,
+			Body:     postingMarker(runID, "review", 0) + "\npreviously posted or spoofed",
+			User:     otherGitHubUser,
+		}}
+		newPostServer(t, state)
+
+		_, err := Post(context.Background(), postTarget(repoDir, headSHA), testFindings(comments), Options{Token: "token"})
+		if err == nil || !strings.Contains(err.Error(), "cannot confirm publisher") {
+			t.Fatalf("Post error = %v, want unconfirmed publisher error", err)
+		}
+		if len(state.reviewPosts) != 0 {
+			t.Fatalf("review posts = %d, want 0", len(state.reviewPosts))
+		}
+	})
+
+	t.Run("unverified fallback batch on integration token", func(t *testing.T) {
+		state := defaultPostState(headSHA)
+		state.authUserStatus = http.StatusForbidden
+		state.existingComments = []storedIssueComment{{
+			Body: postingMarker(runID, "fallback-0", 0) + "\npreviously posted or spoofed",
+			User: otherGitHubUser,
+		}}
+		newPostServer(t, state)
+
+		_, err := Post(context.Background(), postTarget(repoDir, headSHA), testFindings(comments), Options{Token: "token"})
+		if err == nil || !strings.Contains(err.Error(), "cannot confirm publisher") {
+			t.Fatalf("Post error = %v, want unconfirmed publisher error", err)
+		}
+		if len(state.reviewPosts) != 0 || len(state.issuePosts) != 0 {
+			t.Fatalf("posts = (%d reviews, %d issues), want none", len(state.reviewPosts), len(state.issuePosts))
+		}
+	})
+}
+
+func TestPostSucceedsOnFreshPRWhenUserEndpointReturnsForbidden(t *testing.T) {
+	repoDir, headSHA := newPostRepo(t)
+	state := defaultPostState(headSHA)
+	state.authUserStatus = http.StatusForbidden
+	newPostServer(t, state)
+
+	comments := make([]model.LlmComment, 51)
+	for i := range comments {
+		comments[i] = model.LlmComment{Path: "main.go", StartLine: 2, EndLine: 2, Content: fmt.Sprintf("finding-%02d", i)}
+	}
+	result, err := Post(context.Background(), postTarget(repoDir, headSHA), testFindings(comments), Options{Token: "token"})
+	if err != nil {
+		t.Fatalf("Post: %v", err)
+	}
+	if result.InlineComments != 51 || len(state.reviewPosts) != 2 {
+		t.Fatalf("result = %+v, review posts = %d", result, len(state.reviewPosts))
+	}
+}
+
+func TestPostErrorsWhenResumingRemainingFallbackWithoutConfirmedPrecedingBatch(t *testing.T) {
+	repoDir, headSHA := newPostRepo(t)
+	comments := make([]model.LlmComment, 0, 52)
+	comments = append(comments, model.LlmComment{
+		Path: "main.go", StartLine: 1, EndLine: 1, Content: "ambiguous-summary",
+	})
+	for i := 0; i < 51; i++ {
+		comments = append(comments, model.LlmComment{
+			Path: "main.go", StartLine: 2, EndLine: 2, Content: fmt.Sprintf("finding-%02d", i),
+		})
+	}
+	canonical := canonicalComments(comments)
+	runID := reviewRunID("acme", "widget", 14, "master", postTarget(repoDir, headSHA), testFindings(canonical))
+
+	for _, tc := range []struct {
+		name            string
+		existingReviews []postedReview
+	}{
+		{name: "missing preceding inline batch"},
+		{name: "preceding batch authored by another user", existingReviews: []postedReview{{
+			CommitID: headSHA,
+			Body:     postingMarker(runID, "review", 0) + "\nspoofed",
+			User:     otherGitHubUser,
+		}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			state := defaultPostState(headSHA)
+			state.existingReviews = tc.existingReviews
+			state.issueBodies = []string{postingMarker(runID, "fallback-remaining-1", 0) + "\nexisting"}
+			newPostServer(t, state)
+
+			_, err := Post(context.Background(), postTarget(repoDir, headSHA), testFindings(comments), Options{Token: "token"})
+			if err == nil || !strings.Contains(err.Error(), "preceding inline review batch 0 was not confirmed") {
+				t.Fatalf("Post error = %v, want unconfirmed preceding batch error", err)
+			}
+			if len(state.reviewPosts) != 0 || len(state.issuePosts) != 0 {
+				t.Fatalf("posts = (%d reviews, %d issues), want none", len(state.reviewPosts), len(state.issuePosts))
+			}
+		})
 	}
 }

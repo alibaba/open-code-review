@@ -206,9 +206,12 @@ head が一致すること、現在の base tip と head の merge-base が完�
 
 Token には対象リポジトリへのアクセスと pull request の読み書き権限が必要です。
 fine-grained personal access token または GitHub App では **Pull requests: Read and
-write**、classic personal access token では適切な `repo` または `public_repo` scope
-を付与してください。GitHub Actions では `pull-requests: write` を設定します。この権限は
-inline 投稿できない指摘に使う issue コメントにも適用されます。
+write** を付与し、プライベートリポジトリでは compare-commits の merge-base 確認の
+ために **Contents: Read-only** も付与してください。classic personal access token では
+適切な `repo` または `public_repo` scope を付与してください。GitHub Actions では
+`pull-requests: write`（プライベートリポジトリでは加えて `contents: read`）を設定
+します。Pull request 書き込み権限は inline 投稿できない指摘に使う issue コメントにも
+適用されます。
 
 GitHub.com では `GITHUB_SERVER_URL` と `GITHUB_API_URL` を未設定にするか、
 `https://github.com` と `https://api.github.com` を使用します。GitHub Enterprise

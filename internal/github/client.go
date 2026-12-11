@@ -23,7 +23,10 @@ const (
 	maxResultPages = 30
 )
 
-var ErrNoMatchingPullRequest = errors.New("no matching pull request")
+var (
+	ErrNoMatchingPullRequest   = errors.New("no matching pull request")
+	ErrUserIdentityUnavailable = errors.New("authenticated GitHub user identity is unavailable")
+)
 
 type APIError struct {
 	StatusCode int
@@ -38,9 +41,10 @@ func (e *APIError) Error() string {
 // Production configurations are validated from GitHub's environment variables;
 // tests can inject an endpoint and transport explicitly.
 type Configuration struct {
-	githubHost string
-	apiBaseURL string
-	httpClient *http.Client
+	githubHost         string
+	apiBaseURL         string
+	httpClient         *http.Client
+	redirectRestricted bool
 }
 
 // Repository is a parsed GitHub repository bound to its validated API
@@ -117,10 +121,68 @@ func newConfiguration(serverURL, apiURL string, httpClient *http.Client, allowHT
 	}
 
 	return Configuration{
-		githubHost: strings.ToLower(server.Hostname()),
-		apiBaseURL: strings.TrimRight(apiEndpoint.String(), "/"),
-		httpClient: httpClient,
+		githubHost:         strings.ToLower(server.Hostname()),
+		apiBaseURL:         strings.TrimRight(apiEndpoint.String(), "/"),
+		httpClient:         clientWithOriginCheck(httpClient, apiEndpoint, !allowHTTP),
+		redirectRestricted: true,
 	}, nil
+}
+
+func clientWithOriginCheck(base *http.Client, apiEndpoint *url.URL, requireHTTPS bool) *http.Client {
+	cloned := *base
+	priorCheck := base.CheckRedirect
+	cloned.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+		if len(via) >= 10 {
+			return errors.New("stopped after 10 redirects")
+		}
+		if err := validateRedirectTarget(apiEndpoint, req, via, requireHTTPS); err != nil {
+			return err
+		}
+		if priorCheck != nil {
+			return priorCheck(req, via)
+		}
+		return nil
+	}
+	return &cloned
+}
+
+func validateRedirectTarget(apiEndpoint *url.URL, req *http.Request, via []*http.Request, requireHTTPS bool) error {
+	if req == nil || req.URL == nil || req.URL.Scheme == "" || req.URL.Hostname() == "" {
+		return fmt.Errorf("refusing GitHub redirect to invalid URL")
+	}
+	if req.URL.User != nil {
+		return fmt.Errorf("refusing GitHub redirect with embedded credentials")
+	}
+	if requireHTTPS && !strings.EqualFold(req.URL.Scheme, "https") {
+		return fmt.Errorf("refusing GitHub redirect to non-HTTPS URL")
+	}
+	if !sameOrigin(apiEndpoint, req.URL) {
+		return fmt.Errorf("refusing GitHub redirect outside configured origin %s://%s", apiEndpoint.Scheme, apiEndpoint.Host)
+	}
+	if len(via) > 0 && via[0].Method != http.MethodGet && via[0].Method != http.MethodHead && req.Method != via[0].Method {
+		return fmt.Errorf("refusing GitHub redirect that changes %s request to %s", via[0].Method, req.Method)
+	}
+	return nil
+}
+
+func sameOrigin(expected, actual *url.URL) bool {
+	return strings.EqualFold(expected.Scheme, actual.Scheme) &&
+		strings.EqualFold(expected.Hostname(), actual.Hostname()) &&
+		effectivePort(expected) == effectivePort(actual)
+}
+
+func effectivePort(u *url.URL) string {
+	if port := u.Port(); port != "" {
+		return port
+	}
+	switch strings.ToLower(u.Scheme) {
+	case "https":
+		return "443"
+	case "http":
+		return "80"
+	default:
+		return ""
+	}
 }
 
 func parseAbsoluteURL(name, raw string, allowHTTP bool) (*url.URL, error) {
@@ -143,13 +205,21 @@ func NewClient(token string, repository Repository, prNumber int) (*Client, erro
 	if prNumber < 0 {
 		return nil, fmt.Errorf("GitHub pull request number must not be negative")
 	}
+	httpClient := repository.configuration.httpClient
+	if !repository.configuration.redirectRestricted {
+		apiURL, err := url.Parse(repository.configuration.apiBaseURL)
+		if err != nil {
+			return nil, fmt.Errorf("GitHub configuration has an invalid API base URL: %w", err)
+		}
+		httpClient = clientWithOriginCheck(httpClient, apiURL, strings.EqualFold(apiURL.Scheme, "https"))
+	}
 	return &Client{
 		token:      token,
 		repoOwner:  repository.owner,
 		repoName:   repository.name,
 		prNumber:   prNumber,
 		baseURL:    repository.configuration.apiBaseURL,
-		httpClient: repository.configuration.httpClient,
+		httpClient: httpClient,
 	}, nil
 }
 
@@ -194,12 +264,19 @@ type ReviewRequest struct {
 	Comments []Comment `json:"comments,omitempty"`
 }
 
+// User identifies the GitHub account that authored a review or comment.
+type User struct {
+	ID    int64  `json:"id"`
+	Login string `json:"login"`
+}
+
 // ReviewResponse represents the response from creating a review.
 type ReviewResponse struct {
 	ID       int64  `json:"id"`
 	HTMLURL  string `json:"html_url"`
 	Body     string `json:"body"`
 	CommitID string `json:"commit_id"`
+	User     User   `json:"user"`
 }
 
 // IssueComment represents a pull-request issue comment used for write
@@ -208,6 +285,7 @@ type IssueComment struct {
 	ID      int64  `json:"id"`
 	HTMLURL string `json:"html_url"`
 	Body    string `json:"body"`
+	User    User   `json:"user"`
 }
 
 // PullRequest is the PR metadata needed to verify a posting target.
@@ -287,14 +365,33 @@ func (c *Client) ListReviews(ctx context.Context) ([]ReviewResponse, error) {
 	return nil, fmt.Errorf("pull request review list reached the %d-entry pagination limit; cannot prove completeness", pageSize*maxResultPages)
 }
 
+// AuthenticatedUser returns the GitHub account that owns the configured token.
+// Integration tokens such as GitHub Actions GITHUB_TOKEN receive 403 from /user
+// and return ErrUserIdentityUnavailable.
+func (c *Client) AuthenticatedUser(ctx context.Context) (User, error) {
+	var user User
+	err := c.doJSON(ctx, http.MethodGet, c.baseURL+"/user", nil, &user, http.StatusOK)
+	if err != nil {
+		var apiErr *APIError
+		if errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusForbidden {
+			return User{}, fmt.Errorf("%w: %w", ErrUserIdentityUnavailable, err)
+		}
+		return User{}, err
+	}
+	if user.ID == 0 && strings.TrimSpace(user.Login) == "" {
+		return User{}, fmt.Errorf("%w: GitHub user response omitted identity fields", ErrUserIdentityUnavailable)
+	}
+	return user, nil
+}
+
 // CreateIssueComment creates a non-inline comment on the PR.
-func (c *Client) CreateIssueComment(ctx context.Context, body string) (string, error) {
+func (c *Client) CreateIssueComment(ctx context.Context, body string) (*IssueComment, error) {
 	endpoint := fmt.Sprintf("%s/repos/%s/%s/issues/%d/comments", c.baseURL, c.repoOwner, c.repoName, c.prNumber)
 	var response IssueComment
 	if err := c.doJSON(ctx, http.MethodPost, endpoint, map[string]string{"body": body}, &response, http.StatusCreated); err != nil {
-		return "", err
+		return nil, err
 	}
-	return response.HTMLURL, nil
+	return &response, nil
 }
 
 // ListIssueComments returns all issue comments attached to the pull request.

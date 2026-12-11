@@ -223,11 +223,13 @@ and CI cannot mistake the delivery failure for success.
 
 The token must have access to the target repository and permission to read and
 write pull requests. For a fine-grained personal access token or GitHub App,
-grant the repository's **Pull requests: Read and write** permission. For a
-classic personal access token, grant the appropriate `repo` or `public_repo`
-scope. In GitHub Actions, set `pull-requests: write`; repository and fork
-policies can still restrict write access. This permission also covers the issue
-comments used when a finding cannot be posted inline.
+grant the repository's **Pull requests: Read and write** permission, and for
+private repositories also grant **Contents: Read-only** for the compare-commits
+merge-base check. For a classic personal access token, grant the appropriate
+`repo` or `public_repo` scope. In GitHub Actions, set `pull-requests: write`
+(and `contents: read` for private repositories); repository and fork policies
+can still restrict write access. Pull-request write permission also covers the
+issue comments used when a finding cannot be posted inline.
 
 For GitHub.com, leave `GITHUB_SERVER_URL` and `GITHUB_API_URL` unset (or use
 `https://github.com` and `https://api.github.com`). For GitHub Enterprise

@@ -31,7 +31,7 @@ const (
 // Target identifies the exact reviewed input whose findings may be posted.
 type Target struct {
 	RepoDir      string
-	BaseRef      string
+	BaseBranch   string
 	ResolvedBase string
 	ResolvedHead string
 }
@@ -89,6 +89,93 @@ type fallbackSequence struct {
 	includeSummary bool
 }
 
+type publisherIdentity struct {
+	user github.User
+}
+
+func resolvePublisher(ctx context.Context, client *github.Client) (*publisherIdentity, error) {
+	user, err := client.AuthenticatedUser(ctx)
+	if err != nil {
+		if errors.Is(err, github.ErrUserIdentityUnavailable) {
+			return &publisherIdentity{}, nil
+		}
+		return nil, fmt.Errorf("resolve authenticated GitHub publisher: %w", err)
+	}
+	return &publisherIdentity{user: user}, nil
+}
+
+func (p *publisherIdentity) known() bool {
+	return p != nil && (p.user.ID > 0 || strings.TrimSpace(p.user.Login) != "")
+}
+
+func (p *publisherIdentity) observe(user github.User) {
+	if p == nil || p.known() {
+		return
+	}
+	if user.ID > 0 || strings.TrimSpace(user.Login) != "" {
+		p.user = user
+	}
+}
+
+func (p *publisherIdentity) matches(author github.User) (matched bool, confirmed bool) {
+	if !p.known() {
+		return false, false
+	}
+	expectedLogin := strings.TrimSpace(p.user.Login)
+	actualLogin := strings.TrimSpace(author.Login)
+	if author.ID == 0 && actualLogin == "" {
+		return false, false
+	}
+	if p.user.ID > 0 && author.ID > 0 {
+		if p.user.ID != author.ID {
+			return false, true
+		}
+		if expectedLogin != "" && actualLogin != "" && !strings.EqualFold(expectedLogin, actualLogin) {
+			return false, true
+		}
+		return true, true
+	}
+	if expectedLogin != "" && actualLogin != "" {
+		return strings.EqualFold(expectedLogin, actualLogin), true
+	}
+	return false, false
+}
+
+func hasBatchMarker(body, marker string) bool {
+	return body == marker || strings.HasPrefix(body, marker+"\n")
+}
+
+func hasFallbackBatchMarker(body, prefix string) bool {
+	rest, ok := strings.CutPrefix(body, prefix)
+	if !ok {
+		return false
+	}
+	digits := 0
+	for digits < len(rest) && rest[digits] >= '0' && rest[digits] <= '9' {
+		digits++
+	}
+	if digits == 0 {
+		return false
+	}
+	after := rest[digits:]
+	return after == " -->" || strings.HasPrefix(after, " -->\n")
+}
+
+// ResolveBaseBranch resolves a Git ref (including symbolic refs such as HEAD
+// or remote-tracking refs such as origin/main) to its target branch name.
+// Call this when the review starts alongside SHA resolution so delivery never
+// re-resolves a moving symbolic ref.
+func ResolveBaseBranch(repoDir, ref string) (string, error) {
+	if strings.TrimSpace(repoDir) == "" || strings.TrimSpace(ref) == "" {
+		return "", fmt.Errorf("repository directory and base ref are required")
+	}
+	output, err := gitOutput(repoDir, "remote")
+	if err != nil {
+		return "", fmt.Errorf("list git remotes: %w", err)
+	}
+	return resolveBranch(repoDir, ref, strings.Fields(output))
+}
+
 // Post discovers the unique matching pull request, proves its current merge
 // base, and posts deterministic review and summary batches.
 func Post(ctx context.Context, target Target, findings []Finding, options Options) (Result, error) {
@@ -99,14 +186,11 @@ func Post(ctx context.Context, target Target, findings []Finding, options Option
 	if err != nil {
 		return Result{}, err
 	}
-	repositories, remoteNames, err := repositoriesForGitDir(target.RepoDir, configuration)
+	repositories, err := repositoriesForGitDir(target.RepoDir, configuration)
 	if err != nil {
 		return Result{}, err
 	}
-	baseBranch, err := resolveBranch(target.RepoDir, target.BaseRef, remoteNames)
-	if err != nil {
-		return Result{}, fmt.Errorf("resolve GitHub base branch from %q: %w", target.BaseRef, err)
-	}
+	baseBranch := strings.TrimSpace(target.BaseBranch)
 
 	destination, err := discoverTarget(ctx, options.Token, repositories, baseBranch, target.ResolvedHead)
 	if err != nil {
@@ -118,6 +202,10 @@ func Post(ctx context.Context, target Target, findings []Finding, options Option
 	}
 	result := Result{PullRequestNumber: destination.prNumber}
 	if err := verifyTarget(ctx, client, target, baseBranch); err != nil {
+		return result, err
+	}
+	publisher, err := resolvePublisher(ctx, client)
+	if err != nil {
 		return result, err
 	}
 	files, err := client.ListChangedFiles(ctx)
@@ -134,14 +222,14 @@ func Post(ctx context.Context, target Target, findings []Finding, options Option
 	inline, inlineSources, summary := classifyFindings(orderedFindings, inventory)
 	runID := reviewRunID(destination.repository.Owner(), destination.repository.Name(), destination.prNumber, baseBranch, target, orderedFindings)
 
-	if fallback, found, err := existingFallbackSequence(ctx, client, runID, len(inline)); err != nil {
+	if fallback, found, err := existingFallbackSequence(ctx, client, publisher, runID, len(inline)); err != nil {
 		return result, fmt.Errorf("inspect fallback sequence: %w", err)
 	} else if found {
-		return resumeFallback(ctx, client, target, baseBranch, runID, ordered, inlineSources, summary, fallback, result)
+		return resumeFallback(ctx, client, publisher, target, baseBranch, runID, ordered, inlineSources, summary, fallback, result)
 	}
 
 	if len(inline) == 0 {
-		if err := postSummary(ctx, client, target, baseBranch, runID, "summary", ordered, 0, len(summary), summary); err != nil {
+		if err := postSummary(ctx, client, publisher, target, baseBranch, runID, "summary", ordered, 0, len(summary), summary); err != nil {
 			return result, fmt.Errorf("post review summary: %w", err)
 		}
 		result.SummaryComments = len(summary)
@@ -166,7 +254,7 @@ func Post(ctx context.Context, target Target, findings []Finding, options Option
 		}
 		body = marker + "\n" + body
 
-		landed, err := reviewExists(ctx, client, target.ResolvedHead, marker)
+		landed, err := reviewExists(ctx, client, publisher, target.ResolvedHead, marker)
 		if err != nil {
 			return result, fmt.Errorf("check existing inline review batch: %w", err)
 		}
@@ -174,11 +262,14 @@ func Post(ctx context.Context, target Target, findings []Finding, options Option
 			if err := verifyTarget(ctx, client, target, baseBranch); err != nil {
 				return result, err
 			}
-			_, createErr := client.CreateReview(ctx, target.ResolvedHead, github.ReviewRequest{
+			created, createErr := client.CreateReview(ctx, target.ResolvedHead, github.ReviewRequest{
 				Body: body, Event: "COMMENT", Comments: inline[start:end],
 			})
+			if createErr == nil && created != nil {
+				publisher.observe(created.User)
+			}
 			if createErr != nil && writeIsAmbiguous(createErr) {
-				landed, err = pollForReview(ctx, client, target.ResolvedHead, marker)
+				landed, err = pollForReview(ctx, client, publisher, target.ResolvedHead, marker)
 				if err != nil {
 					return result, errors.Join(fmt.Errorf("create inline review: %w", createErr), fmt.Errorf("reconcile ambiguous inline review write: %w", err))
 				}
@@ -192,7 +283,7 @@ func Post(ctx context.Context, target Target, findings []Finding, options Option
 					fallbackFindings = appendSummaryFindings(summary, inlineSources, "inline review could not be created")
 					kind = "fallback-0"
 				}
-				if err := postSummary(ctx, client, target, baseBranch, runID, kind, ordered, start, len(ordered)-start, fallbackFindings); err != nil {
+				if err := postSummary(ctx, client, publisher, target, baseBranch, runID, kind, ordered, start, len(ordered)-start, fallbackFindings); err != nil {
 					return result, errors.Join(fmt.Errorf("create inline review: %w", createErr), fmt.Errorf("post fallback summary: %w", err))
 				}
 				result.InlineComments = start
@@ -203,7 +294,7 @@ func Post(ctx context.Context, target Target, findings []Finding, options Option
 
 		result.InlineComments += end - start
 		if start == 0 {
-			if err := postSummaryBatches(ctx, client, target, baseBranch, summaryBatches, 1); err != nil {
+			if err := postSummaryBatches(ctx, client, publisher, target, baseBranch, summaryBatches, 1); err != nil {
 				return result, fmt.Errorf("post non-inline finding continuations: %w", err)
 			}
 		}
@@ -215,9 +306,9 @@ func Post(ctx context.Context, target Target, findings []Finding, options Option
 }
 
 func validateTarget(target Target) error {
-	if strings.TrimSpace(target.RepoDir) == "" || strings.TrimSpace(target.BaseRef) == "" ||
+	if strings.TrimSpace(target.RepoDir) == "" || strings.TrimSpace(target.BaseBranch) == "" ||
 		strings.TrimSpace(target.ResolvedBase) == "" || strings.TrimSpace(target.ResolvedHead) == "" {
-		return fmt.Errorf("GitHub posting target requires repository, base ref, resolved base, and resolved head")
+		return fmt.Errorf("GitHub posting target requires repository, base branch, resolved base, and resolved head")
 	}
 	return nil
 }
@@ -268,9 +359,14 @@ func appendSummaryFindings(existing []summaryFinding, comments []model.LlmCommen
 	return result
 }
 
-func resumeFallback(ctx context.Context, client *github.Client, target Target, baseBranch, runID string, all, inline []model.LlmComment, summary []summaryFinding, sequence fallbackSequence, result Result) (Result, error) {
-	if sequence.start < 0 || sequence.start > len(inline) {
+func resumeFallback(ctx context.Context, client *github.Client, publisher *publisherIdentity, target Target, baseBranch, runID string, all, inline []model.LlmComment, summary []summaryFinding, sequence fallbackSequence, result Result) (Result, error) {
+	if sequence.start < 0 || sequence.start > len(inline) || sequence.start%reviewBatchSize != 0 {
 		return result, fmt.Errorf("existing fallback sequence has invalid inline offset %d", sequence.start)
+	}
+	if sequence.start > 0 {
+		if err := verifyPrecedingInlineBatches(ctx, client, publisher, target.ResolvedHead, runID, sequence.start/reviewBatchSize, sequence.kind); err != nil {
+			return result, err
+		}
 	}
 	var fallback []summaryFinding
 	if sequence.includeSummary {
@@ -281,11 +377,11 @@ func resumeFallback(ctx context.Context, client *github.Client, target Target, b
 		if err != nil {
 			return result, fmt.Errorf("rebuild review summary: %w", err)
 		}
-		if err := postSummaryBatches(ctx, client, target, baseBranch, summaryBatches, 1); err != nil {
+		if err := postSummaryBatches(ctx, client, publisher, target, baseBranch, summaryBatches, 1); err != nil {
 			return result, fmt.Errorf("resume non-inline finding continuations: %w", err)
 		}
 	}
-	if err := postSummary(ctx, client, target, baseBranch, runID, sequence.kind, all, sequence.start, len(all)-sequence.start, fallback); err != nil {
+	if err := postSummary(ctx, client, publisher, target, baseBranch, runID, sequence.kind, all, sequence.start, len(all)-sequence.start, fallback); err != nil {
 		return result, fmt.Errorf("resume fallback summary: %w", err)
 	}
 	result.InlineComments = sequence.start
@@ -293,7 +389,25 @@ func resumeFallback(ctx context.Context, client *github.Client, target Target, b
 	return result, nil
 }
 
-func existingFallbackSequence(ctx context.Context, client *github.Client, runID string, inlineCount int) (fallbackSequence, bool, error) {
+func verifyPrecedingInlineBatches(ctx context.Context, client *github.Client, publisher *publisherIdentity, commitSHA, runID string, batchCount int, fallbackKind string) error {
+	reviews, err := client.ListReviews(ctx)
+	if err != nil {
+		return fmt.Errorf("verify preceding inline review batches for %q: %w", fallbackKind, err)
+	}
+	for batchIndex := 0; batchIndex < batchCount; batchIndex++ {
+		marker := postingMarker(runID, "review", batchIndex)
+		landed, err := reviewExistsInList(reviews, publisher, commitSHA, marker)
+		if err != nil {
+			return fmt.Errorf("verify preceding inline review batch %d for %q: %w", batchIndex, fallbackKind, err)
+		}
+		if !landed {
+			return fmt.Errorf("cannot resume fallback %q: preceding inline review batch %d was not confirmed from expected publisher", fallbackKind, batchIndex)
+		}
+	}
+	return nil
+}
+
+func existingFallbackSequence(ctx context.Context, client *github.Client, publisher *publisherIdentity, runID string, inlineCount int) (fallbackSequence, bool, error) {
 	comments, err := client.ListIssueComments(ctx)
 	if err != nil {
 		return fallbackSequence{}, false, err
@@ -307,16 +421,32 @@ func existingFallbackSequence(ctx context.Context, client *github.Client, runID 
 		}
 		for _, sequence := range sequences {
 			prefix := fmt.Sprintf("<!-- ocr-review-%s-%s-", runID, sequence.kind)
+			matchedAny := false
+			unconfirmed := false
 			for _, comment := range comments {
-				if !strings.Contains(comment.Body, prefix) {
+				if !hasFallbackBatchMarker(comment.Body, prefix) {
 					continue
 				}
-				if existing != nil && *existing != sequence {
-					return fallbackSequence{}, false, fmt.Errorf("conflicting fallback sequences %q and %q", existing.kind, sequence.kind)
+				matched, confirmed := publisher.matches(comment.User)
+				if matched {
+					matchedAny = true
+					break
 				}
-				candidate := sequence
-				existing = &candidate
+				if !confirmed {
+					unconfirmed = true
+				}
 			}
+			if !matchedAny {
+				if unconfirmed {
+					return fallbackSequence{}, false, fmt.Errorf("cannot confirm publisher of existing fallback sequence %q: expected publisher identity could not be verified", sequence.kind)
+				}
+				continue
+			}
+			if existing != nil && *existing != sequence {
+				return fallbackSequence{}, false, fmt.Errorf("conflicting fallback sequences %q and %q", existing.kind, sequence.kind)
+			}
+			candidate := sequence
+			existing = &candidate
 		}
 	}
 	if existing == nil {
@@ -374,21 +504,21 @@ func verifyTarget(ctx context.Context, client *github.Client, target Target, exp
 	return nil
 }
 
-func repositoriesForGitDir(repoDir string, configuration github.Configuration) ([]repositoryCandidate, []string, error) {
+func repositoriesForGitDir(repoDir string, configuration github.Configuration) ([]repositoryCandidate, error) {
 	output, err := gitOutput(repoDir, "remote")
 	if err != nil {
-		return nil, nil, fmt.Errorf("list git remotes: %w", err)
+		return nil, fmt.Errorf("list git remotes: %w", err)
 	}
 	remotes := strings.Fields(output)
 	if len(remotes) == 0 {
-		return nil, nil, fmt.Errorf("repository has no Git remotes")
+		return nil, fmt.Errorf("repository has no Git remotes")
 	}
 	seen := make(map[string]struct{})
 	repositories := make([]repositoryCandidate, 0, len(remotes))
 	for _, remote := range remotes {
 		remoteURL, err := gitOutput(repoDir, "remote", "get-url", remote)
 		if err != nil {
-			return nil, nil, fmt.Errorf("read URL for git remote %q: %w", remote, err)
+			return nil, fmt.Errorf("read URL for git remote %q: %w", remote, err)
 		}
 		repository, err := configuration.ResolveRepository(remoteURL)
 		if err != nil {
@@ -402,9 +532,9 @@ func repositoriesForGitDir(repoDir string, configuration github.Configuration) (
 		repositories = append(repositories, repositoryCandidate{remote: remote, repository: repository})
 	}
 	if len(repositories) == 0 {
-		return nil, nil, fmt.Errorf("no parseable GitHub repository found in configured remotes")
+		return nil, fmt.Errorf("no parseable GitHub repository found in configured remotes")
 	}
-	return repositories, remotes, nil
+	return repositories, nil
 }
 
 func resolveBranch(repoDir, ref string, remotes []string) (string, error) {
@@ -419,7 +549,11 @@ func resolveBranch(repoDir, ref string, remotes []string) (string, error) {
 	if !ok {
 		return "", fmt.Errorf("ref resolved to %q instead of a local or remote-tracking branch", fullName)
 	}
-	for _, remote := range remotes {
+	sortedRemotes := append([]string(nil), remotes...)
+	sort.Slice(sortedRemotes, func(i, j int) bool {
+		return len(sortedRemotes[i]) > len(sortedRemotes[j])
+	})
+	for _, remote := range sortedRemotes {
 		if branch, ok := strings.CutPrefix(remoteRef, remote+"/"); ok {
 			return branch, nil
 		}
@@ -436,28 +570,54 @@ func gitOutput(repoDir string, args ...string) (string, error) {
 	return strings.TrimSpace(string(output)), nil
 }
 
-func reviewExists(ctx context.Context, client *github.Client, commitSHA, marker string) (bool, error) {
+func reviewExists(ctx context.Context, client *github.Client, publisher *publisherIdentity, commitSHA, marker string) (bool, error) {
 	reviews, err := client.ListReviews(ctx)
 	if err != nil {
 		return false, err
 	}
+	return reviewExistsInList(reviews, publisher, commitSHA, marker)
+}
+
+func reviewExistsInList(reviews []github.ReviewResponse, publisher *publisherIdentity, commitSHA, marker string) (bool, error) {
+	unconfirmed := false
 	for _, review := range reviews {
-		if review.CommitID == commitSHA && strings.Contains(review.Body, marker) {
+		if review.CommitID != commitSHA || !hasBatchMarker(review.Body, marker) {
+			continue
+		}
+		matched, confirmed := publisher.matches(review.User)
+		if matched {
 			return true, nil
 		}
+		if !confirmed {
+			unconfirmed = true
+		}
+	}
+	if unconfirmed {
+		return false, fmt.Errorf("cannot confirm publisher of existing review batch %s: expected publisher identity could not be verified", marker)
 	}
 	return false, nil
 }
 
-func issueCommentExists(ctx context.Context, client *github.Client, marker string) (string, bool, error) {
+func issueCommentExists(ctx context.Context, client *github.Client, publisher *publisherIdentity, marker string) (string, bool, error) {
 	comments, err := client.ListIssueComments(ctx)
 	if err != nil {
 		return "", false, err
 	}
+	unconfirmed := false
 	for _, comment := range comments {
-		if strings.Contains(comment.Body, marker) {
+		if !hasBatchMarker(comment.Body, marker) {
+			continue
+		}
+		matched, confirmed := publisher.matches(comment.User)
+		if matched {
 			return comment.HTMLURL, true, nil
 		}
+		if !confirmed {
+			unconfirmed = true
+		}
+	}
+	if unconfirmed {
+		return "", false, fmt.Errorf("cannot confirm publisher of existing summary batch %s: expected publisher identity could not be verified", marker)
 	}
 	return "", false, nil
 }
@@ -470,9 +630,9 @@ func writeIsAmbiguous(err error) bool {
 	return true
 }
 
-func pollForReview(ctx context.Context, client *github.Client, commitSHA, marker string) (bool, error) {
+func pollForReview(ctx context.Context, client *github.Client, publisher *publisherIdentity, commitSHA, marker string) (bool, error) {
 	for attempt := 0; attempt < reconciliationAttempts; attempt++ {
-		landed, err := reviewExists(ctx, client, commitSHA, marker)
+		landed, err := reviewExists(ctx, client, publisher, commitSHA, marker)
 		if err != nil || landed {
 			return landed, err
 		}
@@ -485,9 +645,9 @@ func pollForReview(ctx context.Context, client *github.Client, commitSHA, marker
 	return false, nil
 }
 
-func pollForIssueComment(ctx context.Context, client *github.Client, marker string) (string, bool, error) {
+func pollForIssueComment(ctx context.Context, client *github.Client, publisher *publisherIdentity, marker string) (string, bool, error) {
 	for attempt := 0; attempt < reconciliationAttempts; attempt++ {
-		url, landed, err := issueCommentExists(ctx, client, marker)
+		url, landed, err := issueCommentExists(ctx, client, publisher, marker)
 		if err != nil || landed {
 			return url, landed, err
 		}
@@ -511,18 +671,18 @@ func waitForReconciliation(ctx context.Context) error {
 	}
 }
 
-func postSummary(ctx context.Context, client *github.Client, target Target, baseBranch, runID, kind string, all []model.LlmComment, inlineCount, summaryCount int, findings []summaryFinding) error {
+func postSummary(ctx context.Context, client *github.Client, publisher *publisherIdentity, target Target, baseBranch, runID, kind string, all []model.LlmComment, inlineCount, summaryCount int, findings []summaryFinding) error {
 	batches, err := buildSummaryBatches(runID, kind, all, inlineCount, summaryCount, findings)
 	if err != nil {
 		return err
 	}
-	return postSummaryBatches(ctx, client, target, baseBranch, batches, 0)
+	return postSummaryBatches(ctx, client, publisher, target, baseBranch, batches, 0)
 }
 
-func postSummaryBatches(ctx context.Context, client *github.Client, target Target, baseBranch string, batches []summaryBatch, start int) error {
+func postSummaryBatches(ctx context.Context, client *github.Client, publisher *publisherIdentity, target Target, baseBranch string, batches []summaryBatch, start int) error {
 	for i := start; i < len(batches); i++ {
 		batch := batches[i]
-		_, landed, err := issueCommentExists(ctx, client, batch.marker)
+		_, landed, err := issueCommentExists(ctx, client, publisher, batch.marker)
 		if err != nil {
 			return fmt.Errorf("check existing summary batch %d: %w", i+1, err)
 		}
@@ -532,14 +692,17 @@ func postSummaryBatches(ctx context.Context, client *github.Client, target Targe
 		if err := verifyTarget(ctx, client, target, baseBranch); err != nil {
 			return err
 		}
-		_, createErr := client.CreateIssueComment(ctx, batch.body)
+		created, createErr := client.CreateIssueComment(ctx, batch.body)
 		if createErr == nil {
+			if created != nil {
+				publisher.observe(created.User)
+			}
 			continue
 		}
 		if !writeIsAmbiguous(createErr) {
 			return fmt.Errorf("create summary batch %d: %w", i+1, createErr)
 		}
-		_, landed, reconcileErr := pollForIssueComment(ctx, client, batch.marker)
+		_, landed, reconcileErr := pollForIssueComment(ctx, client, publisher, batch.marker)
 		if reconcileErr != nil {
 			return errors.Join(fmt.Errorf("create summary batch %d: %w", i+1, createErr), fmt.Errorf("reconcile ambiguous summary write: %w", reconcileErr))
 		}

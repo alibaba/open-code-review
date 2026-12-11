@@ -203,9 +203,10 @@ inline 批次。
 
 Token 必须能够访问目标仓库，并具有读取和写入 pull request 的权限。对 fine-grained
 personal access token 或 GitHub App，请授予仓库的 **Pull requests: Read and write**
-权限；classic personal access token 需要相应的 `repo` 或 `public_repo` scope。
-GitHub Actions 中请设置 `pull-requests: write`。该权限也覆盖无法 inline 发布时使用的
-issue 评论。
+权限；对于私有仓库，还需授予 **Contents: Read-only** 权限以执行 compare-commits 的
+merge-base 检查。classic personal access token 需要相应的 `repo` 或 `public_repo`
+scope。GitHub Actions 中请设置 `pull-requests: write`（私有仓库还需设置
+`contents: read`）。Pull request 写入权限也覆盖无法 inline 发布时使用的 issue 评论。
 
 GitHub.com 应保持 `GITHUB_SERVER_URL` 与 `GITHUB_API_URL` 未设置（或分别使用
 `https://github.com` 与 `https://api.github.com`）。GitHub Enterprise Server 应将
