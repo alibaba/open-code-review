@@ -5,7 +5,7 @@
 # outputs, and implementation details (retry, idempotency, artifact upload, etc.).
 #
 # Triggers:
-#   - PR opened (uses pull_request_target for fork secret access)
+#   - PR opened or updated (uses pull_request_target for fork secret access)
 #
 # Required secrets (mapped to action inputs):
 #   OCR_LLM_URL           - LLM API endpoint (e.g., https://api.openai.com/v1/chat/completions)
@@ -26,7 +26,7 @@ on:
   # available even for PRs from forks. This is safe because OCR only reads
   # the diff and does not execute any code from the PR.
   pull_request_target:
-    types: [opened]
+    types: [opened, synchronize]
 
 permissions:
   contents: read
@@ -59,6 +59,11 @@ jobs:
           llm_use_anthropic: ${{ secrets.OCR_LLM_USE_ANTHROPIC }}
           llm_extra_body: '{"enable_thinking": false}'
           github_token: ${{ secrets.GITHUB_TOKEN }}
+          head_sha: ${{ github.event.pull_request.head.sha }}
+          checkpoint_range: 'false'
           sticky_summary: 'true'
-          incremental: 'false'
+          incremental: 'true'
+          incremental_overlap_mode: 'inclusive_iou'
+          incremental_overlap_threshold: '0.5'
+          resolve_outdated: 'false'
           upload_artifacts: 'true'
