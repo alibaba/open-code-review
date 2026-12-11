@@ -309,8 +309,8 @@ func TestLookupProvider_OpenAIResponsesDetails(t *testing.T) {
 		t.Errorf("AuthHeader = %q, want empty (OpenAI-compatible uses Bearer by default)", p.AuthHeader)
 	}
 	expectedModels := []string{
+		"gpt-6.3-astra",
 		"gpt-6.2-astra",
-		"gpt-6-astra",
 		"gpt-6.2-sol",
 		"gpt-6.1-sol",
 		"gpt-6.1-terra",
