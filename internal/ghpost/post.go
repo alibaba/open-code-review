@@ -161,19 +161,25 @@ func hasFallbackBatchMarker(body, prefix string) bool {
 	return after == " -->" || strings.HasPrefix(after, " -->\n")
 }
 
-// ResolveBaseBranch resolves a Git ref (including symbolic refs such as HEAD
-// or remote-tracking refs such as origin/main) to its target branch name.
-// Call this when the review starts alongside SHA resolution so delivery never
-// re-resolves a moving symbolic ref.
-func ResolveBaseBranch(repoDir, ref string) (string, error) {
+// ResolveBaseRef resolves a Git ref (including symbolic refs such as HEAD or
+// remote-tracking refs such as origin/main) to both its full concrete ref name
+// and its target branch name. Call this before computing comparison SHAs so the
+// range and base branch come from the exact same ref.
+func ResolveBaseRef(repoDir, ref string) (fullRef string, baseBranch string, err error) {
 	if strings.TrimSpace(repoDir) == "" || strings.TrimSpace(ref) == "" {
-		return "", fmt.Errorf("repository directory and base ref are required")
+		return "", "", fmt.Errorf("repository directory and base ref are required")
 	}
 	output, err := gitOutput(repoDir, "remote")
 	if err != nil {
-		return "", fmt.Errorf("list git remotes: %w", err)
+		return "", "", fmt.Errorf("list git remotes: %w", err)
 	}
 	return resolveBranch(repoDir, ref, strings.Fields(output))
+}
+
+// ResolveBaseBranch resolves a Git ref to its target branch name.
+func ResolveBaseBranch(repoDir, ref string) (string, error) {
+	_, branch, err := ResolveBaseRef(repoDir, ref)
+	return branch, err
 }
 
 // Post discovers the unique matching pull request, proves its current merge
@@ -537,28 +543,32 @@ func repositoriesForGitDir(repoDir string, configuration github.Configuration) (
 	return repositories, nil
 }
 
-func resolveBranch(repoDir, ref string, remotes []string) (string, error) {
+func resolveBranch(repoDir, ref string, remotes []string) (string, string, error) {
 	fullName, err := gitOutput(repoDir, "rev-parse", "--symbolic-full-name", "--verify", "--end-of-options", ref)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	if local, ok := strings.CutPrefix(fullName, "refs/heads/"); ok {
-		return local, nil
+		return fullName, local, nil
 	}
 	remoteRef, ok := strings.CutPrefix(fullName, "refs/remotes/")
 	if !ok {
-		return "", fmt.Errorf("ref resolved to %q instead of a local or remote-tracking branch", fullName)
+		return "", "", fmt.Errorf("ref resolved to %q instead of a local or remote-tracking branch", fullName)
 	}
-	sortedRemotes := append([]string(nil), remotes...)
-	sort.Slice(sortedRemotes, func(i, j int) bool {
-		return len(sortedRemotes[i]) > len(sortedRemotes[j])
-	})
-	for _, remote := range sortedRemotes {
-		if branch, ok := strings.CutPrefix(remoteRef, remote+"/"); ok {
-			return branch, nil
+	var matches []string
+	for _, remote := range remotes {
+		if branch, ok := strings.CutPrefix(remoteRef, remote+"/"); ok && branch != "" {
+			matches = append(matches, branch)
 		}
 	}
-	return remoteRef, nil
+	switch len(matches) {
+	case 0:
+		return "", "", fmt.Errorf("remote-tracking ref %q does not match any configured Git remote", fullName)
+	case 1:
+		return fullName, matches[0], nil
+	default:
+		return "", "", fmt.Errorf("remote-tracking ref %q ambiguously matches multiple configured Git remotes", fullName)
+	}
 }
 
 func gitOutput(repoDir string, args ...string) (string, error) {

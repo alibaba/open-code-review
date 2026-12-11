@@ -79,6 +79,7 @@ func TestWorkspaceToolsReachModelAndManifest(test *testing.T) {
 							{ID: "old-search", Type: "function", Function: llm.FunctionCall{Name: "code_search", Arguments: `{"search_text":"Value","side":"old"}`}},
 							{ID: "old-find", Type: "function", Function: llm.FunctionCall{Name: "file_find", Arguments: `{"query_name":"version.go","side":"old"}`}},
 							{ID: "new-read", Type: "function", Function: llm.FunctionCall{Name: "file_read", Arguments: `{"file_path":"version.go"}`}},
+							{ID: "literal-miss", Type: "function", Function: llm.FunctionCall{Name: "code_search", Arguments: `{"search_text":"Value|Missing","file_patterns":["version.go"]}`}},
 						}
 					}
 					message["tool_calls"] = calls
@@ -114,6 +115,10 @@ func TestWorkspaceToolsReachModelAndManifest(test *testing.T) {
 			}
 			if !strings.Contains(seen["new-read"], "Value = 3") {
 				test.Errorf("new tool read staged content: %q", seen["new-read"])
+			}
+			const wantLiteralMiss = "No matches found\nSearch mode: literal. If you intended a regex search, set use_perl_regexp: true."
+			if got := seen["literal-miss"]; got != wantLiteralMiss {
+				test.Errorf("literal search miss sent to model: got %q, want %q", got, wantLiteralMiss)
 			}
 			if !unborn && (!strings.Contains(seen["old-read"], "Value = 1") || !strings.Contains(seen["old-search"], "Value = 1") || !strings.Contains(seen["old-find"], "version.go")) {
 				test.Errorf("old tools did not use HEAD: %v", seen)

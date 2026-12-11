@@ -13,9 +13,12 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/alibaba/open-code-review/internal/gitcmd"
 )
+
+const wantLiteralSearchMiss = "No matches found\nSearch mode: literal. If you intended a regex search, set use_perl_regexp: true."
 
 func TestBuildGrepArgs_WorkspaceMode(t *testing.T) {
 	p := NewCodeSearch(&FileReader{RepoDir: "/tmp", Ref: ""})
@@ -25,7 +28,7 @@ func TestBuildGrepArgs_WorkspaceMode(t *testing.T) {
 	assertContains(t, args, "-i")
 	assertContains(t, args, "--untracked")
 	if idx := slices.Index(args, "--"); idx >= 0 {
-		for i := 0; i < idx; i++ {
+		for i := range idx {
 			if args[i] == "myFunc" && (i == 0 || args[i-1] != "-e") {
 				t.Error("myFunc should only appear as argument to -e, not as positional")
 			}
@@ -160,8 +163,30 @@ func TestGitGrep_WorkspaceMode_NoMatch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if result != "No matches found" {
-		t.Errorf("expected 'No matches found', got: %s", result)
+	if result != wantLiteralSearchMiss {
+		t.Errorf("got %q, want %q", result, wantLiteralSearchMiss)
+	}
+}
+
+func TestCodeSearchProvider_SearchModeFeedback(t *testing.T) {
+	dir := setupTestRepo(t)
+	writeTestFile(t, dir, "footer.txt", "Footer\n")
+	provider := NewCodeSearch(&FileReader{RepoDir: dir, Mode: ModeWorkspace})
+	args := map[string]any{"search_text": "Footer|footer.contact", "file_patterns": []any{"footer.txt"}}
+	if got, err := provider.Execute(t.Context(), args); err != nil || got != wantLiteralSearchMiss {
+		t.Fatalf("default literal search: got %q, %v; want %q", got, err, wantLiteralSearchMiss)
+	}
+	args["use_perl_regexp"] = true
+	if got, err := provider.Execute(t.Context(), args); err != nil || got != "File: footer.txt\nMatch lines: 1\n1|Footer\n\n" {
+		t.Fatalf("explicit regex retry: got %q, %v", got, err)
+	}
+	args["search_text"] = "missing|absent"
+	if got, err := provider.Execute(t.Context(), args); err != nil || got != "No matches found\nSearch mode: regex (use_perl_regexp: true)." {
+		t.Errorf("regex miss: got %q, %v", got, err)
+	}
+	empty := NewCodeSearch(&FileReader{Mode: ModeEmpty})
+	if got, err := empty.Execute(t.Context(), args); err != nil || got != "No matches found" {
+		t.Errorf("empty tree: got %q, %v", got, err)
 	}
 }
 
@@ -232,6 +257,14 @@ func TestGitGrep_ResultLimit(t *testing.T) {
 						t.Errorf("expected note to report %q, got:\n%s", want, got)
 					}
 				}
+				if tc.name == "binary_only" {
+					// Every hit is in a binary file. The tool must still answer
+					// with its documented no-match string rather than an empty
+					// result, which the tool-use loop reads as a failed call.
+					if got != wantLiteralSearchMiss {
+						t.Errorf("binary-only search = %q, want %q", got, wantLiteralSearchMiss)
+					}
+				}
 				if tc.name == "across_files" {
 					if !strings.Contains(got, "File: a.go\nMatch lines: 60\n") || !strings.Contains(got, "File: b.go\nMatch lines: 40\n") {
 						t.Errorf("expected the first 100 matches in file order, got:\n%s", got)
@@ -266,8 +299,8 @@ func TestGitGrep_CommitMode_NoMatch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if result != "No matches found" {
-		t.Errorf("expected 'No matches found', got: %s", result)
+	if result != wantLiteralSearchMiss {
+		t.Errorf("got %q, want %q", result, wantLiteralSearchMiss)
 	}
 }
 
@@ -288,8 +321,8 @@ func TestGitGrep_CommitMode_WithPathspec(t *testing.T) {
 	if err2 != nil {
 		t.Fatal(err2)
 	}
-	if result2 != "No matches found" {
-		t.Errorf("expected 'No matches found' when pathspec excludes match, got: %s", result2)
+	if result2 != wantLiteralSearchMiss {
+		t.Errorf("excluded match: got %q, want %q", result2, wantLiteralSearchMiss)
 	}
 }
 
@@ -325,8 +358,8 @@ func TestGitGrep_CommitMode_WithBadPathspec(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if result != "No matches found" {
-		t.Errorf("expected 'No matches found' with bad pathspec, got: %s", result)
+	if result != wantLiteralSearchMiss {
+		t.Errorf("bad pathspec: got %q, want %q", result, wantLiteralSearchMiss)
 	}
 }
 
@@ -358,7 +391,7 @@ func TestGitGrep_CommitMode_LiteralWithRegexMetaChars(t *testing.T) {
 func TestGitGrep_InvalidRef_ReturnsError(t *testing.T) {
 	dir := setupTestRepo(t)
 	p := NewCodeSearch(&FileReader{RepoDir: dir, Ref: "nonexistent_ref_abc123", Mode: ModeCommit})
-	result, err := p.gitGrep(context.Background(), "Hello", false, false, nil)
+	result, err := p.gitGrep(context.Background(), "Hello", false, true, nil)
 	if err == nil {
 		t.Fatal("expected invalid ref to return an error")
 	}
@@ -368,20 +401,74 @@ func TestGitGrep_InvalidRef_ReturnsError(t *testing.T) {
 	if !strings.Contains(err.Error(), "git grep failed") {
 		t.Errorf("expected git grep failure, got: %v", err)
 	}
+	if strings.Contains(err.Error(), "use_perl_regexp") {
+		t.Errorf("invalid ref got regex advice: %v", err)
+	}
 }
 
 func TestGitGrep_PerlRegexp_InvalidPattern_ReturnsError(t *testing.T) {
+	provider := NewCodeSearch(&FileReader{RepoDir: setupTestRepo(t), Mode: ModeWorkspace})
+	for _, pattern := range []string{"(unclosed", "a[", "*a", `\x{zz}`} {
+		t.Run(pattern, func(t *testing.T) {
+			result, err := provider.gitGrep(t.Context(), pattern, false, true, nil)
+			if result != "" || err == nil || !strings.Contains(err.Error(), "use_perl_regexp=false") {
+				t.Errorf("invalid pattern: result=%q err=%v; want failure with retry guidance", result, err)
+			}
+		})
+	}
+}
+
+func TestIsPerlRegexpCompileError(t *testing.T) {
+	for _, test := range []struct {
+		stderr string
+		want   bool
+	}{
+		{"trace: built-in: git grep -P\nfatal: -e option, 'FS(': missing closing parenthesis", true},
+		{"fatal\u00A0: -e option, 'FS(': missing closing parenthesis", true},
+		{"\u81F4\u547D\u9519\u8BEF\uFF1A-e option, 'FS(': missing closing parenthesis", true},
+		{"fatal: pcre2_compile failed at offset 3: missing closing parenthesis", true},
+		{"fatal: unable to resolve revision: pcre2_compile failed", false},
+		{"fatal: invalid pathspec: -e option", false},
+	} {
+		if got := isPerlRegexpCompileError(test.stderr); got != test.want {
+			t.Errorf("isPerlRegexpCompileError(%q) = %v, want %v", test.stderr, got, test.want)
+		}
+	}
+}
+
+func TestGitGrep_PerlRegexp_InvalidPatternAndRetry(t *testing.T) {
 	dir := setupTestRepo(t)
-	p := NewCodeSearch(&FileReader{RepoDir: dir, Ref: "", Mode: ModeWorkspace})
-	result, err := p.gitGrep(context.Background(), "(unclosed", false, true, nil)
-	if err == nil {
-		t.Fatal("expected invalid perl regexp to return an error")
+	const fixture = "mvp_setImage(withURL: url, imageSize: size)\nFS(_ value)\nfunc FS()\n"
+	if err := os.WriteFile(filepath.Join(dir, "calls.txt"), []byte(fixture), 0644); err != nil {
+		t.Fatal(err)
 	}
-	if result != "" {
-		t.Errorf("expected empty result for invalid perl regexp, got: %s", result)
+	provider := NewCodeSearch(&FileReader{RepoDir: dir, Mode: ModeWorkspace})
+	for _, test := range []struct {
+		invalid, corrected, want string
+	}{
+		{`mvp_setImage(withURL:.*imageSize:`, `mvp_setImage\(withURL:.*imageSize:`, "1|mvp_setImage(withURL: url, imageSize: size)"},
+		{`define FS|FS(_|FS = |func FS`, `define FS|FS\(_|FS = |func FS`, "2|FS(_ value)\n3|func FS()"},
+	} {
+		t.Run(test.invalid, func(t *testing.T) {
+			result, err := provider.gitGrep(t.Context(), test.invalid, false, true, nil)
+			var exitErr *exec.ExitError
+			if result != "" || !errors.As(err, &exitErr) || exitErr.ExitCode() != 128 {
+				t.Fatalf("invalid pattern: result=%q err=%v; want git exit 128", result, err)
+			}
+			for _, want := range []string{test.invalid, `\(`, "use_perl_regexp=false"} {
+				if !strings.Contains(err.Error(), want) {
+					t.Errorf("error %q does not contain %q", err, want)
+				}
+			}
+			result, err = provider.gitGrep(t.Context(), test.corrected, false, true, nil)
+			if err != nil || !strings.Contains(result, test.want) {
+				t.Errorf("corrected pattern: result=%q err=%v; want %q", result, err, test.want)
+			}
+		})
 	}
-	if !strings.Contains(err.Error(), "git grep failed") {
-		t.Errorf("expected git grep failure, got: %v", err)
+	result, err := provider.Execute(t.Context(), map[string]any{"search_text": "FS(_"})
+	if err != nil || !strings.Contains(result, "2|FS(_ value)") {
+		t.Errorf("default literal search: result=%q err=%v", result, err)
 	}
 }
 
@@ -530,8 +617,8 @@ func TestGitGrep_NonGitDirectoryNoMatch(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if out != "No matches found" {
-		t.Errorf("expected 'No matches found', got: %q", out)
+	if out != wantLiteralSearchMiss {
+		t.Errorf("got %q, want %q", out, wantLiteralSearchMiss)
 	}
 }
 
@@ -543,13 +630,12 @@ func TestCodeSearchProvider_Tool(t *testing.T) {
 }
 
 func TestCodeSearchProvider_Execute_BlankSearchText(t *testing.T) {
-	p := NewCodeSearch(&FileReader{RepoDir: "/tmp"})
-	got, err := p.Execute(context.Background(), map[string]any{"search_text": "  "})
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if got != "Error: search_text is blank" {
-		t.Errorf("Execute() = %q, want blank error", got)
+	search := NewCodeSearch(nil)
+	for _, query := range []string{"  ", strings.Repeat(" ", 257)} {
+		got, err := search.Execute(t.Context(), map[string]any{"search_text": query})
+		if err != nil || got != "Error: search_text is blank" {
+			t.Errorf("%d bytes of whitespace: got %q, %v; want blank error", len(query), got, err)
+		}
 	}
 }
 
@@ -720,8 +806,8 @@ func TestGitGrep_WithRunner_NoMatch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if result != "No matches found" {
-		t.Errorf("expected 'No matches found', got: %s", result)
+	if result != wantLiteralSearchMiss {
+		t.Errorf("got %q, want %q", result, wantLiteralSearchMiss)
 	}
 }
 
@@ -820,4 +906,202 @@ func TestBuildGrepArgs_NoIndex(t *testing.T) {
 	assertContains(t, args, "--no-index")
 	assertContains(t, args, "--exclude-standard")
 	assertNotContains(t, args, "--untracked")
+}
+
+func TestCodeSearchLongLineWindows(t *testing.T) {
+	dir := setupTestRepo(t)
+	pad := strings.Repeat("x", 1000)
+	line := pad + "NEEDLE() nearby needle()" + pad + "needle()" + pad
+	writeTestFile(t, dir, "sample.txt", "short needle()\n"+line+"\n")
+	reader := &FileReader{RepoDir: dir, Mode: ModeWorkspace}
+	search := NewCodeSearch(reader)
+	result, err := search.Execute(t.Context(), map[string]any{"search_text": "needle()"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	window := strings.Repeat("x", 252)
+	want := "1|short needle()\n2|" + window + "NEEDLE() nearby needle()" + window[len(" nearby needle()"):] + "\n"
+	if !strings.Contains(result, want) || !strings.Contains(result, SearchExcerptHint) {
+		t.Fatalf("unexpected search output: %s", result)
+	}
+}
+
+func TestRegexSearchLineWindows(t *testing.T) {
+	dir := setupTestRepo(t)
+	writeTestFile(t, dir, "bundle.js", "")
+	comparisonGit(t, dir, "add", "bundle.js")
+	search := NewCodeSearch(&FileReader{RepoDir: dir, Mode: ModeWorkspace})
+	pad := strings.Repeat("x", 4096)
+	short := "1:baseUrl:" + pad[:502]
+	const pattern = `base(Url|Path)`
+	const runeText = "\u754c"
+	multibyte := strings.Repeat(runeText, 100)
+	for _, tc := range []struct{ name, pattern, line, want string }{
+		{"exactly_512", pattern, short, short},
+		{"first_of_two", pattern, pad + "baseUrl" + pad + "basePath", pad[:256] + "baseUrl" + pad[:249]},
+		{"line_start", pattern, "basePath" + pad[:505], "basePath" + pad[:248]},
+		{"wide_match", `x{600}`, "prefix:" + pad, "prefix:" + pad[:256]},
+		{"utf8_edges", pattern, multibyte + "basePath" + multibyte, strings.Repeat(runeText, 85) + "basePath" + strings.Repeat(runeText, 82)},
+		{"zero_width_at_end", `$`, pad, pad[:256]},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			writeTestFile(t, dir, "bundle.js", "\n"+tc.line+"\n")
+			result, err := search.Execute(t.Context(), map[string]any{"search_text": tc.pattern, "use_perl_regexp": true, "file_patterns": []any{"bundle.js"}})
+			want := "2|" + tc.want + "\n"
+			if err != nil || !strings.Contains(result, "\n"+want) || strings.Contains(result, SearchExcerptHint) != (len(tc.line) > 512) {
+				t.Fatalf("search for %q: got %q, %v; want row %q", tc.pattern, result, err, want)
+			}
+		})
+	}
+}
+
+func TestLiteralRowBudget(t *testing.T) {
+	const query = "token"
+	pad := strings.Repeat("x", 600)
+	for _, row := range []struct{ source, want string }{
+		{query + pad[:506], query + pad[:506]},
+		{pad[:507] + query, pad[:507] + query},
+		{query + pad[:507], query + pad[:507]},
+		{query + pad[:508], query + pad[:254]},
+		{pad[:508] + query, pad[:253] + query},
+		{pad[:254] + query + pad[:254], pad[:253] + query + pad[:254]},
+		{strings.Repeat(query+pad, 1000), query + pad[:254]},
+		{pad + "\u00e9" + pad[:252] + "TOKEN", pad[:252] + "TOKEN"},
+	} {
+		dir := t.TempDir()
+		writeTestFile(t, dir, "sample.txt", row.source+"\n")
+		search := NewCodeSearch(&FileReader{RepoDir: dir, Mode: ModeWorkspace})
+		result, err := search.Execute(t.Context(), map[string]any{"search_text": query})
+		if err != nil || !strings.Contains(result, "\n1|"+row.want+"\n") || strings.Contains(result, SearchExcerptHint) != (len(row.source) > 512) {
+			t.Fatalf("search in %d bytes: got %q, %v; want %q", len(row.source), result, err, row.want)
+		}
+	}
+}
+
+func TestLiteralExcerptHintAppearsOnce(t *testing.T) {
+	dir := t.TempDir()
+	long := "hit" + strings.Repeat("x", 510)
+	writeTestFile(t, dir, "many.txt", "hit\n"+long+"\n"+long+"\n")
+	search := NewCodeSearch(&FileReader{RepoDir: dir, Mode: ModeWorkspace})
+	result, err := search.Execute(t.Context(), map[string]any{"search_text": "hit"})
+	snippet := long[:258]
+	want := "File: many.txt\nMatch lines: 3\n1|hit\n2|" + snippet + "\nNote: " + SearchExcerptHint + "\n3|" + snippet + "\n\n"
+	if err != nil || result != want {
+		t.Fatalf("unexpected excerpt notice: %q, %v", result, err)
+	}
+}
+
+func TestLiteralSearchRejectsLineFeedsBeforeGit(t *testing.T) {
+	for _, query := range []string{"a\naK", "a\r\nb", "\na", "a\n"} {
+		result, err := NewCodeSearch(nil).Execute(t.Context(), map[string]any{"search_text": query})
+		if err != nil || result != "Error: literal search_text must be a single line; search for each line separately." {
+			t.Fatalf("literal %q: got %q, %v", query, result, err)
+		}
+	}
+	for _, query := range []string{`a\naK`, "hit\r"} {
+		if message := ValidateSearchText(query, false); message != "" {
+			t.Errorf("single-line literal %q rejected: %s", query, message)
+		}
+	}
+	if message := ValidateSearchText("a\naK", true); message != "" {
+		t.Errorf("literal validation applied to PCRE: %s", message)
+	}
+}
+
+func TestLiteralByteLimits(t *testing.T) {
+	dir := t.TempDir()
+	query := strings.Repeat("\u754c", 85) + "z"
+	tooLong := query + "x"
+	pad := strings.Repeat("a", 1<<20)
+	writeTestFile(t, dir, "bytes.txt", pad+query+pad+"\n"+tooLong+pad[:512]+"\n")
+	search := NewCodeSearch(&FileReader{RepoDir: dir, Mode: ModeWorkspace})
+	result, err := search.Execute(t.Context(), map[string]any{"search_text": query})
+	if err != nil || !strings.Contains(result, "1|"+pad[:128]+query+pad[:128]+"\n") {
+		t.Fatalf("256-byte literal should produce a 512-byte excerpt: %q, %v", result, err)
+	}
+	result, err = NewCodeSearch(nil).Execute(t.Context(), map[string]any{"search_text": tooLong})
+	if err != nil || !strings.Contains(result, "exceeds 256 bytes; shorten the query") {
+		t.Fatalf("257-byte literal should fail before accessing Git: %q, %v", result, err)
+	}
+	result, err = search.Execute(t.Context(), map[string]any{"search_text": tooLong, "use_perl_regexp": true})
+	if err != nil && strings.Contains(err.Error(), "Perl-compatible regular expressions") {
+		t.Skipf("Git has no PCRE support: %v", err)
+	}
+	if err != nil || !strings.Contains(result, "2|"+query+"\n") {
+		t.Fatalf("257-byte regex should still match and return an excerpt: %q, %v", result, err)
+	}
+}
+
+func TestLiteralRuneBoundaries(t *testing.T) {
+	pad := strings.Repeat("\u754c", 100)
+	for _, tc := range []struct{ query, hit string }{
+		{"k", "\u212a"},
+		{"\u212a", "k"},
+		{strings.Repeat("k", 120), strings.Repeat("\u212a", 120)},
+		{"\u754c", "\u754c"},
+	} {
+		line := pad + "x" + tc.hit + "y" + pad
+		got := searchSnippet(line, tc.query, len(pad)+1, false)
+		if len(got) > 512 || len(got) < 508 || !utf8.ValidString(got) || !strings.Contains(got, tc.hit) || !strings.Contains(line, got) {
+			t.Errorf("invalid window for %q: %q", tc.query, got)
+		}
+	}
+	wideHit := strings.Repeat("\u212a", 256)
+	got := searchSnippet(pad+wideHit+pad, strings.Repeat("k", 256), len(pad), false)
+	if got != wideHit[:510] {
+		t.Fatalf("a folded match larger than 512 bytes must stop at a rune boundary: %q", got)
+	}
+	if got := searchSnippet("hit"+strings.Repeat("\x80", 600), "hit", 0, false); got != "hit" {
+		t.Fatalf("invalid trailing bytes removed part of the match: %q", got)
+	}
+	query := strings.Repeat("k", 100)
+	hit := strings.Repeat("\u212a", 100)
+	context := strings.Repeat("x", 128)
+	for _, line := range []string{hit + context, context + hit} {
+		if got := searchSnippet(line, query, strings.Index(line, hit), false); got != line {
+			t.Errorf("unnecessarily shortened edge match to %d of %d bytes", len(got), len(line))
+		}
+	}
+}
+
+func TestCodeSearchExcerptOnOldSide(t *testing.T) {
+	dir := setupTestRepo(t)
+	line := strings.Repeat("a", 3000) + "OldToken"
+	writeTestFile(t, dir, "sample.txt", line)
+	comparisonGit(t, dir, "add", "sample.txt")
+	comparisonGit(t, dir, "commit", "-m", "old fixture")
+	live := FileReader{RepoDir: dir, Mode: ModeWorkspace}
+	old := FileReader{RepoDir: dir, Mode: ModeCommit, Ref: getHeadCommit(t, dir)}
+	access, err := NewWorkspaceCodeAccess(live, old)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeTestFile(t, dir, "sample.txt", "new version")
+	search := CodeSearchProvider{FileReader: &live, Access: access}
+	result, err := search.Execute(t.Context(), map[string]any{"search_text": "oldtoken", "side": "old"})
+	if err != nil || !strings.Contains(result, "1|"+strings.Repeat("a", 252)+"OldToken\n") || !strings.HasPrefix(result, "SIDE: old\n") {
+		t.Fatalf("wrong old-side search: %q, %v", result, err)
+	}
+	result, err = search.Execute(t.Context(), map[string]any{"search_text": "OldT.ke.", "side": "old", "use_perl_regexp": true})
+	if err != nil || !strings.HasPrefix(result, "SIDE: old\n") || !strings.Contains(result, "1|"+strings.Repeat("a", 256)+"OldToken\n") || !strings.Contains(result, SearchExcerptHint) {
+		t.Fatalf("wrong old-side regex excerpt: %q, %v", result, err)
+	}
+}
+
+func TestCodeSearchExcerptsWithCRLFAndGitColumns(t *testing.T) {
+	dir := setupTestRepo(t)
+	comparisonGit(t, dir, "config", "grep.column", "true")
+	pad := strings.Repeat("x", 1000)
+	writeTestFile(t, dir, "long.txt", pad+"needle\r\nhit\r"+pad+"hit\r\n")
+	search := NewCodeSearch(&FileReader{RepoDir: dir, Mode: ModeWorkspace})
+	for _, tc := range []struct{ query, want string }{
+		{"needle", "1|" + pad[:253] + "needle\r\n"},
+		{"needle\r", "1|" + pad[:252] + "needle\r\n"},
+		{"hit\r", "2|hit\r" + pad[:254] + "\n"},
+	} {
+		result, err := search.Execute(t.Context(), map[string]any{"search_text": tc.query})
+		if err != nil || !strings.Contains(result, tc.want) {
+			t.Fatalf("search for %q: got %q, %v, want row %q", tc.query, result, err, tc.want)
+		}
+	}
 }

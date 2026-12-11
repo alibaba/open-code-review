@@ -125,13 +125,22 @@ func TestCodeAccessSides(test *testing.T) {
 	reader.Access = access
 	for _, name := range []string{"removed.txt", "before.txt", "after.txt"} {
 		for _, side := range []string{"old", "new"} {
-			_, err := reader.Execute(context.Background(), map[string]any{"file_path": name, "side": side})
+			got, err := reader.Execute(context.Background(), map[string]any{"file_path": name, "side": side})
 			exists := (side == "new") == (name == "after.txt")
 			if (err == nil) != exists {
 				test.Fatalf("%s/%s: exists=%t, error=%v", side, name, exists, err)
 			}
-			if err != nil && side == "old" && !strings.Contains(err.Error(), previous.Ref) {
-				test.Fatalf("old error lost source: %v", err)
+			if err != nil {
+				ref := current.Ref
+				if side == "old" {
+					ref = previous.Ref
+				}
+				var missing *FileReadPathError
+				if !errors.As(err, &missing) || !strings.Contains(err.Error(), fmt.Sprintf("file %q does not exist in revision %s", name, ref)) {
+					test.Fatalf("%s/%s: wrong missing-path error: %v", side, name, err)
+				}
+			} else if name == "removed.txt" && !strings.Contains(got, "1|removed-marker") {
+				test.Fatalf("old side lost deleted content: %q", got)
 			}
 		}
 	}
@@ -145,11 +154,9 @@ func TestCodeAccessConcurrentSides(test *testing.T) {
 	}
 	providers := comparisonProviders(&current, access)
 	var workers sync.WaitGroup
-	for iteration := 0; iteration < 12; iteration++ {
+	for iteration := range 12 {
 		for _, provider := range providers {
-			workers.Add(1)
-			go func() {
-				defer workers.Done()
+			workers.Go(func() {
 				side := "new"
 				if iteration%2 == 0 {
 					side = "old"
@@ -171,7 +178,7 @@ func TestCodeAccessConcurrentSides(test *testing.T) {
 				if !strings.Contains(got, want) {
 					test.Errorf("%s/%s: %q lacks %q", provider.Tool().Name(), side, got, want)
 				}
-			}()
+			})
 		}
 	}
 	workers.Wait()
@@ -220,6 +227,25 @@ func TestCodeAccessEmptyAndMissingTrees(test *testing.T) {
 	}
 }
 
+func TestFileReadEmptyTreeOldSide(test *testing.T) {
+	access, err := NewComparisonCodeAccess(FileReader{Mode: ModeCommit, Ref: "HEAD"}, FileReader{Mode: ModeEmpty})
+	if err != nil {
+		test.Fatal(err)
+	}
+	provider := FileReadProvider{Access: access}
+	for path, reason := range map[string]string{
+		".":       `"." is a directory; file_read does not support directories.`,
+		"./":      `"./" is a directory; file_read does not support directories.`,
+		"missing": `file "missing" does not exist in the empty tree.`,
+	} {
+		got, err := provider.Execute(test.Context(), map[string]any{"file_path": path, "side": "old"})
+		var pathErr *FileReadPathError
+		if got != "" || !errors.As(err, &pathErr) || err.Error() != "SIDE: old\nSOURCE: empty-tree\n"+reason {
+			test.Errorf("old side %q: got %q, %v", path, got, err)
+		}
+	}
+}
+
 func TestWorkspaceCodeAccess(test *testing.T) {
 	current, previous := comparisonReaders(test)
 	current.Mode, current.Ref = ModeWorkspace, ""
@@ -252,9 +278,7 @@ func TestWorkspaceCodeAccess(test *testing.T) {
 			}
 		}
 		for _, side := range []string{"old", "new"} {
-			workers.Add(1)
-			go func() {
-				defer workers.Done()
+			workers.Go(func() {
 				args := comparisonArgs(provider.Tool().Name())
 				args["side"] = side
 				got, err := provider.Execute(context.Background(), args)
@@ -274,7 +298,7 @@ func TestWorkspaceCodeAccess(test *testing.T) {
 				if err != nil || !strings.Contains(got, want) {
 					test.Errorf("%s/%s: %q %v", provider.Tool().Name(), side, got, err)
 				}
-			}()
+			})
 		}
 	}
 	workers.Wait()

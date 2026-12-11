@@ -6,12 +6,50 @@ package reviewtask
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
 	"github.com/alibaba/open-code-review/internal/llm"
+	"github.com/alibaba/open-code-review/internal/session"
 	"github.com/alibaba/open-code-review/internal/tool"
 )
+
+func TestFileReadPathErrorsRemainVisibleWithoutChangingStreak(t *testing.T) {
+	registry := tool.NewRegistry()
+	registry.Register(tool.NewFileRead(&tool.FileReader{RepoDir: t.TempDir()}))
+	registry.Freeze()
+	runner := NewRunner(Deps{Tools: registry})
+	record := &session.TaskRecord{}
+	call := func(arguments string) tool.TaskCheckpoint {
+		return runner.executeToolCall(t.Context(), "task", llm.ToolCall{
+			Function: llm.FunctionCall{Name: "file_read", Arguments: arguments},
+		}, record, "")
+	}
+	invalid := `{"file_path":"file","start_line":10,"end_line":1}`
+	call(invalid)
+	for path, want := range map[string]string{
+		".":       `"." is a directory; file_read does not support directories.`,
+		"missing": `file "missing" does not exist in the working tree.`,
+	} {
+		for range 3 {
+			result := call(fmt.Sprintf(`{"file_path":%q}`, path))
+			if result.Data != want || result.Failed || result.Completed {
+				t.Fatalf("%s: unexpected checkpoint: %+v", path, result)
+			}
+			entry := record.ToolResults[len(record.ToolResults)-1]
+			if entry.OK || entry.Result != want {
+				t.Fatalf("unexpected session result: %+v", entry)
+			}
+		}
+	}
+	if result := call(invalid); !strings.Contains(result.Data, "second consecutive failure") {
+		t.Errorf("path errors changed the retry allowance: %s", result.Data)
+	}
+	if got := len(runner.ToolFailures()); got != 8 {
+		t.Errorf("recorded %d failures, want 8", got)
+	}
+}
 
 // TestExecuteToolCall_RepeatedFailureBackoff drives the same (taskKey,
 // toolName) pair to failure three times in a row and checks the response

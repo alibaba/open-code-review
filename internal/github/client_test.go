@@ -368,28 +368,41 @@ func TestClientRestrictsRedirectsToConfiguredHTTPSOrigin(t *testing.T) {
 		name      string
 		target    string
 		wantError string
+		forbid    []string
 	}{
-		{name: "different port/origin HTTPS", target: otherHTTPS.URL + "/repos/acme/widget/pulls/14", wantError: "outside configured origin"},
+		{name: "different port/origin HTTPS", target: otherHTTPS.URL + "/repos/acme/widget/pulls/14?sig=secret-query", wantError: "outside configured origin", forbid: []string{"secret-query"}},
 		{name: "HTTP downgrade", target: plainHTTP.URL + "/repos/acme/widget/pulls/14", wantError: "non-HTTPS"},
-		{name: "different host", target: "https://attacker.example/repos/acme/widget/pulls/14", wantError: "outside configured origin"},
-		{name: "embedded credentials", target: "https://user@" + apiParsed.Host + "/repositories/99/pulls/14", wantError: "embedded credentials"},
+		{name: "different host", target: "https://attacker.example/repos/acme/widget/pulls/14?token=secret-query", wantError: "outside configured origin", forbid: []string{"secret-query"}},
+		{name: "embedded credentials", target: "https://user:supersecret@" + apiParsed.Host + "/repositories/99/pulls/14?sig=secret-query", wantError: "embedded credentials", forbid: []string{"supersecret", "secret-query"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			redirectTarget = tc.target
 			redirectCode = http.StatusFound
-			if _, err := client.GetPRInfo(context.Background()); err == nil || !strings.Contains(err.Error(), tc.wantError) {
+			_, err := client.GetPRInfo(context.Background())
+			if err == nil || !strings.Contains(err.Error(), tc.wantError) {
 				t.Fatalf("GetPRInfo error = %v, want %q", err, tc.wantError)
+			}
+			for _, secret := range tc.forbid {
+				if strings.Contains(err.Error(), secret) {
+					t.Fatalf("redirect error leaked %q: %v", secret, err)
+				}
 			}
 		})
 	}
 
-	t.Run("POST method downgrade rejected", func(t *testing.T) {
-		redirectTarget = apiServer.URL + "/repositories/99/pulls/14"
-		redirectCode = http.StatusFound
-		if _, err := client.CreateIssueComment(context.Background(), "hello"); err == nil || !strings.Contains(err.Error(), "changes POST request to GET") {
-			t.Fatalf("CreateIssueComment error = %v, want method-change rejection", err)
-		}
-	})
+	for _, status := range []int{http.StatusFound, http.StatusTemporaryRedirect, http.StatusPermanentRedirect} {
+		t.Run(fmt.Sprintf("POST redirect %d rejected", status), func(t *testing.T) {
+			redirectTarget = apiServer.URL + "/repositories/99/pulls/14?sig=write-secret"
+			redirectCode = status
+			_, err := client.CreateIssueComment(context.Background(), "hello")
+			if err == nil || !strings.Contains(err.Error(), "write request POST") {
+				t.Fatalf("CreateIssueComment error = %v, want write-redirect rejection", err)
+			}
+			if strings.Contains(err.Error(), "write-secret") {
+				t.Fatalf("write redirect error leaked query secret: %v", err)
+			}
+		})
+	}
 
 	if otherOriginHits.Load() != 0 {
 		t.Fatalf("other HTTPS origin received %d request(s), want 0", otherOriginHits.Load())

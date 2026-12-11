@@ -5,6 +5,7 @@ package tool
 
 import (
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -13,6 +14,25 @@ import (
 
 	"github.com/alibaba/open-code-review/internal/gitcmd"
 )
+
+func TestMatchFileNamesAuthorizesOnlyCandidates(t *testing.T) {
+	files := []string{"irrelevant.go", "service.go", "service/main.go"}
+	allow := func(name string) bool {
+		if name == "irrelevant.go" {
+			t.Fatal("authorized a non-match")
+		}
+		return name == "service/main.go"
+	}
+	got, err := MatchFileNames(t.Context(), files, "service", false, 1, allow)
+	if err != nil || len(got) != 1 || got[0] != "service/main.go" {
+		t.Fatalf("%v: %v", got, err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := MatchFileNames(ctx, files, "service", false, 1, allow); !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
+	}
+}
 
 // TestFileFind_NonGitDirectoryFallback verifies file_find works in a plain
 // (non-git) directory by falling back to a filesystem walk instead of
@@ -32,7 +52,9 @@ func TestFileFind_NonGitDirectoryFallback(t *testing.T) {
 	write("server.go", "package main\n")
 	write("internal/handler.go", "package internal\n")
 	write("node_modules/lib/index.js", "x\n") // excluded by blocklist
-	write(".gitignore", "ignored.go\n")
+	write(".gitignore", "*\n!*/\n!*.go\nignored.go\nkeep.go\n!logs/keep.go\n")
+	write("logs/keep.go", "package logs\n")
+	write("sub/logs/keep.go", "package logs\n")
 	write("ignored.go", "package x\n") // excluded by root .gitignore
 
 	p := NewFileFind(&FileReader{RepoDir: dir, Mode: ModeWorkspace})
@@ -47,6 +69,9 @@ func TestFileFind_NonGitDirectoryFallback(t *testing.T) {
 	}
 	if strings.Contains(out, "node_modules") {
 		t.Errorf("node_modules should be excluded, got:\n%s", out)
+	}
+	if !strings.Contains(out, "logs/keep.go") || strings.Contains(out, "sub/logs/keep.go") {
+		t.Errorf("only the root-relative exception should match, got:\n%s", out)
 	}
 	if strings.Contains(out, "ignored.go") {
 		t.Errorf("ignored.go should be excluded by .gitignore, got:\n%s", out)

@@ -128,12 +128,18 @@ func newConfiguration(serverURL, apiURL string, httpClient *http.Client, allowHT
 	}, nil
 }
 
+type redirectPolicyError struct {
+	msg string
+}
+
+func (e *redirectPolicyError) Error() string { return e.msg }
+
 func clientWithOriginCheck(base *http.Client, apiEndpoint *url.URL, requireHTTPS bool) *http.Client {
 	cloned := *base
 	priorCheck := base.CheckRedirect
 	cloned.CheckRedirect = func(req *http.Request, via []*http.Request) error {
 		if len(via) >= 10 {
-			return errors.New("stopped after 10 redirects")
+			return &redirectPolicyError{msg: "stopped after 10 redirects"}
 		}
 		if err := validateRedirectTarget(apiEndpoint, req, via, requireHTTPS); err != nil {
 			return err
@@ -147,20 +153,20 @@ func clientWithOriginCheck(base *http.Client, apiEndpoint *url.URL, requireHTTPS
 }
 
 func validateRedirectTarget(apiEndpoint *url.URL, req *http.Request, via []*http.Request, requireHTTPS bool) error {
+	if len(via) > 0 && via[0].Method != http.MethodGet && via[0].Method != http.MethodHead {
+		return &redirectPolicyError{msg: fmt.Sprintf("refusing GitHub redirect for write request %s", via[0].Method)}
+	}
 	if req == nil || req.URL == nil || req.URL.Scheme == "" || req.URL.Hostname() == "" {
-		return fmt.Errorf("refusing GitHub redirect to invalid URL")
+		return &redirectPolicyError{msg: "refusing GitHub redirect to invalid URL"}
 	}
 	if req.URL.User != nil {
-		return fmt.Errorf("refusing GitHub redirect with embedded credentials")
+		return &redirectPolicyError{msg: "refusing GitHub redirect with embedded credentials"}
 	}
 	if requireHTTPS && !strings.EqualFold(req.URL.Scheme, "https") {
-		return fmt.Errorf("refusing GitHub redirect to non-HTTPS URL")
+		return &redirectPolicyError{msg: "refusing GitHub redirect to non-HTTPS URL"}
 	}
 	if !sameOrigin(apiEndpoint, req.URL) {
-		return fmt.Errorf("refusing GitHub redirect outside configured origin %s://%s", apiEndpoint.Scheme, apiEndpoint.Host)
-	}
-	if len(via) > 0 && via[0].Method != http.MethodGet && via[0].Method != http.MethodHead && req.Method != via[0].Method {
-		return fmt.Errorf("refusing GitHub redirect that changes %s request to %s", via[0].Method, req.Method)
+		return &redirectPolicyError{msg: fmt.Sprintf("refusing GitHub redirect outside configured origin %s://%s", apiEndpoint.Scheme, apiEndpoint.Host)}
 	}
 	return nil
 }
@@ -567,6 +573,10 @@ func (c *Client) doJSON(ctx context.Context, method, endpoint string, requestBod
 
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
+		var redirectErr *redirectPolicyError
+		if errors.As(err, &redirectErr) {
+			return fmt.Errorf("send GitHub request: %w", redirectErr)
+		}
 		return fmt.Errorf("send GitHub request: %w", err)
 	}
 	defer resp.Body.Close()

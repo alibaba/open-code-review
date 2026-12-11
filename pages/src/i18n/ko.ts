@@ -6,11 +6,15 @@ import { TranslationKeys } from './types';
 export const ko: TranslationKeys = {
   // Navbar
   'navbar.features': '기능',
+  'navbar.menu': '메뉴',
   'navbar.benchmark': '벤치마크',
-  'navbar.quickstart': '빠른 시작',
   'navbar.docs': '문서',
   'navbar.blog': '블로그',
   'navbar.getStarted': '시작하기',
+
+  'common.copy': '복사',
+  'common.copied': '복사되었습니다!',
+  'common.copyFailed': '복사 실패',
 
   'providers.title': '주요 모델 제공업체 기본 지원',
   'providers.description': 'API 키만 설정하면 리뷰를 시작할 수 있습니다. 주요 프로토콜과 호환되는 프라이빗 모델 서비스도 연결할 수 있습니다.',
@@ -20,11 +24,8 @@ export const ko: TranslationKeys = {
   // Hero
   'hero.title': 'AI 코드 리뷰\n수백만 건의 실제 작업으로 검증되었습니다',
   'hero.description': 'Open Code Review는 Alibaba에서 실전 검증된 코드 리뷰 Agent를 그대로 워크플로에 옮겨 놓습니다. 원하는 LLM을 연결하고, 데이터는 외부로 나가지 않으며, 개발자가 실제로 반영하는 리뷰 코멘트를 받습니다.',
-  'hero.quickStart': '빠른 시작',
-  'hero.learnMore': '자세히 보기',
+  'hero.connectAgent': '에이전트에 추가',
   'hero.terminal': '터미널',
-  'hero.copied': '복사되었습니다!',
-  'hero.copyFailed': '복사 실패',
   'hero.installNpm': 'npm',
   'hero.installBrew': 'Homebrew',
   'hero.installMacOS': 'MacOS',
@@ -55,9 +56,6 @@ export const ko: TranslationKeys = {
   'highlights.stat4Value': '1/9',
   'highlights.stat4Label': '토큰 비용',
   'highlights.stat4Caption': 'Claude Code 대비 · PR 1,000건 기준',
-  'highlights.stat5Value': '25.10%',
-  'highlights.stat5Label': 'AACR-BENCH',
-  'highlights.stat5Caption': 'SEM.F1 벤치마크 점수',
 
   // Use Cases
   'usecases.sectionLabel': '활용 사례',
@@ -88,37 +86,20 @@ export const ko: TranslationKeys = {
 
   // Benchmark
   'benchmark.sectionLabel': '오픈 벤치마크',
+  'benchmark.leaderboard': '순위표',
+  'benchmark.edition': '평가 버전',
+  'benchmark.latest': '최신',
+  'benchmark.bestScore': '최고 F1',
   'benchmark.title': '80명 이상의 시니어 엔지니어가 교차 검증',
   'benchmark.subtitle': '인기 오픈소스 저장소 50곳에서 선별한 실제 Pull Request 200건으로 구성한 실전 코드 리뷰 벤치마크입니다. 10개 프로그래밍 언어와 다양한 이슈 유형, 서로 다른 변경 규모를 포괄합니다.',
-  'benchmark.colRank': '순위',
+  'benchmark.colRank': '순위 (F1)',
   'benchmark.colModel': '모델',
   'benchmark.colSource': '출처',
-  'benchmark.colF1': 'F1',
+  'benchmark.allSources': '전체',
   'benchmark.colPrecision': '정밀도',
   'benchmark.colRecall': '재현율',
   'benchmark.colAvgTime': '평균 시간',
   'benchmark.colAvgToken': '평균 토큰',
-
-  // QuickStart
-  'quickstart.sectionLabel': '빠른 시작',
-  'quickstart.title': '몇 분이면 바로 시작할 수 있습니다',
-  'quickstart.subtitle': '복잡한 설정이 필요 없습니다. 직접 고른 LLM 프로바이더 외에 별도의 서드파티 계정도 필요하지 않습니다.',
-  'quickstart.step1Title': '설치',
-  'quickstart.step1Desc': 'npm 명령 한 줄로 전역 설치합니다.',
-  'quickstart.step1Label1': '설치',
-  'quickstart.step1Label2': '설치 확인',
-  'quickstart.step2Title': '설정',
-  'quickstart.step2Desc': 'LLM 프로바이더를 대화형으로 설정하거나 수동으로 구성합니다.',
-  'quickstart.step2Label1': '대화형 설정(권장)',
-  'quickstart.step2Label2': '수동 설정(대안)',
-  'quickstart.step2Label3': '설정 확인',
-  'quickstart.step3Title': '리뷰 실행',
-  'quickstart.step3Desc': '첫 코드 리뷰를 시작합니다.',
-  'quickstart.step3Label1': '리뷰 명령어',
-  'quickstart.commentReview': '# 현재 변경 사항 리뷰',
-  'quickstart.commentBranch': '# 브랜치 간 diff 리뷰',
-  'quickstart.commentCommit': '# 특정 커밋 리뷰',
-  'quickstart.copied': '복사되었습니다!',
 
   // Footer
   'footer.brand': 'Open Code Review',
@@ -200,7 +181,7 @@ export const ko: TranslationKeys = {
   'docs.reviewFlag10Desc': '파일당 최대 도구 호출 라운드 수. 템플릿 기본값보다 클 때만 적용됩니다',
   'docs.reviewFlag10Default': '내장',
   'docs.reviewFlag11Desc': '최대 동시 git 서브프로세스 수',
-  'docs.reviewNote': '참고: <code>--from/--to</code>와 <code>--commit</code>은 함께 사용할 수 없습니다. <code>--from</code>을 지정하면 <code>--to</code>도 반드시 지정해야 합니다.',
+  'docs.reviewNote': '참고: <code>--from/--to</code>와 <code>--commit</code>은 함께 사용할 수 없습니다. <code>--from</code>만 지정하면 비교 대상은 <code>HEAD</code>입니다.',
   'docs.scanTitle': 'ocr scan',
   'docs.scanDesc': '<code>ocr scan</code>은 diff가 아니라 파일 전체를 리뷰합니다. Git 히스토리나 의미 있는 diff가 없어도 됩니다. 익숙하지 않은 코드베이스를 감사하거나, 마이그레이션 전에 특정 디렉터리를 훑어보거나, 비교할 대상이 없는 프로젝트를 리뷰할 때 사용하세요.',
   'docs.scanVsTitle': 'ocr scan과 ocr review의 차이',
@@ -281,7 +262,6 @@ export const ko: TranslationKeys = {
   'docs.envTitle': 'Claude Code 연동',
   'docs.envDesc': '이미 Claude Code를 사용하면서 아래 환경 변수를 설정해 두었다면, Open Code Review가 이를 자동으로 인식하므로 추가 설정이 필요 없습니다:',
   'docs.envNote': '<code>ocr config</code>로 이 설정을 덮어쓰거나 보완할 수도 있습니다.',
-  'docs.copy': '복사',
 
   // Docs Sidebar
   'docs.sidebar.gettingStarted': '시작하기',
@@ -291,6 +271,7 @@ export const ko: TranslationKeys = {
   'docs.sidebar.configuration': '설정',
   'docs.sidebar.cliReference': 'CLI 레퍼런스',
   'docs.sidebar.reviewRules': '리뷰 규칙',
+  'docs.sidebar.reviewingRequirements': '요구사항에 따른 리뷰',
   'docs.sidebar.architecture': '아키텍처',
   'docs.sidebar.tools': '도구',
   'docs.sidebar.mcp': 'MCP 서버',

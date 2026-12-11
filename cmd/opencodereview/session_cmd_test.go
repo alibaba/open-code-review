@@ -18,6 +18,14 @@ import (
 	"github.com/spf13/cobra"
 )
 
+func TestSessionListHelpMentionsReviewAndScanResume(t *testing.T) {
+	for _, command := range []string{"ocr review --resume <id>", "ocr scan --resume <id>"} {
+		if !strings.Contains(sessionListCmd.Long, command) {
+			t.Errorf("session list help does not mention %q", command)
+		}
+	}
+}
+
 func TestRunSessionList_TextIncludesSessionID(t *testing.T) {
 	tmpHome := t.TempDir()
 	setTestHome(t, tmpHome)
@@ -556,6 +564,11 @@ func TestSessionDisplayDoesNotInferLegacyComplete(t *testing.T) {
 	}
 	summary.Aborted = true
 	if got := describeStatus(summary); got != "aborted" {
+		t.Fatalf("status = %q", got)
+	}
+	summary.Running = true
+	summary.Aborted = false
+	if got := describeStatus(summary); got != "running" {
 		t.Fatalf("status = %q", got)
 	}
 }

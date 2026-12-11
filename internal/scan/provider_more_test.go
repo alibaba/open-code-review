@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"testing"
 
@@ -110,25 +111,25 @@ func TestIsBinaryFile(t *testing.T) {
 	}
 
 	t.Run("text is not binary", func(t *testing.T) {
-		b, err := isBinaryFile(text)
+		b, err := isBinaryFile(text, make([]byte, binarySniffWindow))
 		if err != nil || b {
 			t.Errorf("isBinaryFile(text) = %v, %v; want false, nil", b, err)
 		}
 	})
 	t.Run("NUL byte is binary", func(t *testing.T) {
-		b, err := isBinaryFile(bin)
+		b, err := isBinaryFile(bin, make([]byte, binarySniffWindow))
 		if err != nil || !b {
 			t.Errorf("isBinaryFile(bin) = %v, %v; want true, nil", b, err)
 		}
 	})
 	t.Run("empty is not binary", func(t *testing.T) {
-		b, err := isBinaryFile(empty)
+		b, err := isBinaryFile(empty, make([]byte, binarySniffWindow))
 		if err != nil || b {
 			t.Errorf("isBinaryFile(empty) = %v, %v; want false, nil", b, err)
 		}
 	})
 	t.Run("missing file errors", func(t *testing.T) {
-		if _, err := isBinaryFile(filepath.Join(dir, "nope")); err == nil {
+		if _, err := isBinaryFile(filepath.Join(dir, "nope"), make([]byte, binarySniffWindow)); err == nil {
 			t.Error("expected error for missing file")
 		}
 	})
@@ -144,10 +145,5 @@ func itemPaths(items []model.ScanItem) []string {
 }
 
 func contains(list []string, want string) bool {
-	for _, s := range list {
-		if s == want {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(list, want)
 }

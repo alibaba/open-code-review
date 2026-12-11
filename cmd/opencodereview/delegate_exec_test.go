@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -198,6 +199,57 @@ func TestExecuteDelegatePreviewJSON(t *testing.T) {
 	}
 	if got.ReviewableFiles == nil || got.ExcludedFiles == nil {
 		t.Fatal("JSON arrays must not be null")
+	}
+}
+
+func TestDelegatePreviewGitignoreAccounting(t *testing.T) {
+	freshOCRHome(t)
+	source := delegatePreviewFileJSON{Path: "src/main/java/example/Example.java", Status: "modified", Insertions: 1, Deletions: 1}
+	testFile := delegatePreviewFileJSON{Path: "src/test/java/example/ExampleTest.java", Status: "added", Insertions: 2}
+	excluded := func(file delegatePreviewFileJSON, reason string) delegatePreviewFileJSON {
+		file.ExcludeReason = reason
+		return file
+	}
+	for _, scenario := range []struct {
+		name, patterns       string
+		reviewable, excluded []delegatePreviewFileJSON
+	}{
+		{"ignored", "/*/\n", nil, []delegatePreviewFileJSON{excluded(source, "gitignore"), excluded(testFile, "gitignore")}},
+		{"reincluded", "/*/\n!/src/\n", []delegatePreviewFileJSON{source}, []delegatePreviewFileJSON{excluded(testFile, "default_path")}},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			repo := initTestGitRepo(t)
+			writeRulesCheckTestFile(t, repo, ".gitignore", scenario.patterns)
+			writeRulesCheckTestFile(t, repo, source.Path, "package example;\nclass Example {}\n")
+			gitIn(t, repo, "add", "-f", ".gitignore", source.Path)
+			gitIn(t, repo, "commit", "-qm", "add source and ignore rules")
+			writeRulesCheckTestFile(t, repo, source.Path, "package example;\nclass Example { int value; }\n")
+			writeRulesCheckTestFile(t, repo, testFile.Path, "package example;\nclass ExampleTest {}\n")
+			gitIn(t, repo, "add", "-f", source.Path, testFile.Path)
+			gitIn(t, repo, "commit", "-qm", "modify source and add test")
+
+			for mode, opts := range map[string]delegateOptions{
+				"commit": {repoDir: repo, format: "json", commit: "HEAD"},
+				"range":  {repoDir: repo, format: "json", from: "HEAD^", to: "HEAD"},
+			} {
+				t.Run(mode, func(t *testing.T) {
+					out := captureDelegateStdout(t, func() {
+						if err := executeDelegatePreview(opts); err != nil {
+							t.Fatal(err)
+						}
+					})
+					var got delegatePreviewJSON
+					if err := json.Unmarshal(out, &got); err != nil {
+						t.Fatal(err)
+					}
+					if got.Mode != mode || got.TotalFiles != 2 || got.TotalInsertions != 3 || got.TotalDeletions != 1 ||
+						got.ReviewableCount != len(scenario.reviewable) || got.ExcludedCount != len(scenario.excluded) ||
+						!slices.Equal(got.ReviewableFiles, scenario.reviewable) || !slices.Equal(got.ExcludedFiles, scenario.excluded) {
+						t.Errorf("preview = %s\nwant reviewable = %+v, excluded = %+v", out, scenario.reviewable, scenario.excluded)
+					}
+				})
+			}
+		})
 	}
 }
 

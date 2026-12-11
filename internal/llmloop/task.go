@@ -42,11 +42,13 @@ type CompressionPolicy struct {
 }
 
 type GracePolicy struct {
-	Messages []llm.Message
-	Tools    []llm.ToolDef
+	Messages     []llm.Message
+	Tools        []llm.ToolDef
+	ReportErrors bool
 }
 
 type Task struct {
+	MainTaskType         session.TaskType
 	ToolDefs             []llm.ToolDef
 	ExecuteTool          ToolExecutor
 	MaxRounds            int

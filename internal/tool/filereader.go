@@ -6,12 +6,14 @@ package tool
 import (
 	"bufio"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/alibaba/open-code-review/internal/gitcmd"
@@ -65,33 +67,71 @@ type FileReader struct {
 	Runner *gitcmd.Runner
 }
 
-// Read returns the full content of a file path (relative to RepoDir),
-// resolved according to the active review mode.
-// - Workspace: reads directly from the filesystem.
-// - Range / Commit: uses `git show <Ref>:<path>` to read at the given ref.
-func (fr *FileReader) Read(ctx context.Context, path string) (string, error) {
-	switch fr.Mode {
-	case ModeEmpty:
-		return "", fmt.Errorf("file %q does not exist in the empty tree", path)
-	case ModeWorkspace:
-		return fr.readFromDisk(path)
-	case ModeRange, ModeCommit:
-		return fr.readFromGitShow(ctx, path)
-	default:
-		return fr.readFromDisk(path)
-	}
+type FileReadPathError struct {
+	message string
+	cause   error
 }
 
-func (fr *FileReader) readFromDisk(path string) (string, error) {
-	fullPath, err := fr.resolveWorkspacePath(path)
+func (err *FileReadPathError) Error() string { return err.message }
+func (err *FileReadPathError) Unwrap() error { return err.cause }
+
+func missingFile(path, target string, cause error) error {
+	return &FileReadPathError{message: fmt.Sprintf("file %q does not exist in %s.", path, target), cause: cause}
+}
+
+func directoryReadError(path string) error {
+	return &FileReadPathError{message: fmt.Sprintf("%q is a directory; file_read does not support directories.", path)}
+}
+
+func isGitTreeRoot(path string) bool {
+	return path == "." || path == "./"
+}
+
+func (fr *FileReader) Read(ctx context.Context, path string) (string, error) {
+	var content strings.Builder
+	err := fr.read(ctx, path, func(source io.Reader) error {
+		_, err := io.Copy(&content, source)
+		return err
+	})
 	if err != nil {
 		return "", err
 	}
-	content, err := os.ReadFile(fullPath)
-	if err != nil {
-		return "", fmt.Errorf("read file %q: %w", path, err)
+	return content.String(), nil
+}
+
+func (fr *FileReader) read(ctx context.Context, path string, consume func(io.Reader) error) error {
+	if err := ctx.Err(); err != nil {
+		return err
 	}
-	return string(content), nil
+	switch fr.Mode {
+	case ModeEmpty:
+		if isGitTreeRoot(path) {
+			return directoryReadError(path)
+		}
+		return missingFile(path, "the empty tree", os.ErrNotExist)
+	case ModeCommit, ModeRange:
+		ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		defer cancel()
+		return fr.readGitBlob(ctx, path, consume)
+	}
+	err := fr.readWorkspace(path, consume)
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	return err
+}
+
+func (fr *FileReader) readWorkspace(path string, consume func(io.Reader) error) error {
+	fullPath, err := fr.resolveWorkspacePath(path)
+	if err != nil {
+		return err
+	}
+	file, err := os.Open(fullPath)
+	if err != nil {
+		return fmt.Errorf("read file %q: %w", path, err)
+	}
+	defer file.Close()
+	return consume(file)
 }
 
 func (fr *FileReader) resolveWorkspacePath(path string) (string, error) {
@@ -107,54 +147,117 @@ func (fr *FileReader) resolveWorkspacePath(path string) (string, error) {
 
 	resolvedPath, err := filepath.EvalSymlinks(fullPath)
 	if err != nil {
-		if os.IsNotExist(err) {
-			return fullPath, nil
+		if isPathLookupMiss(err) {
+			return "", workspaceMissingError(repoRoot, fullPath, path, err)
 		}
 		return "", fmt.Errorf("resolve file %q: %w", path, err)
 	}
 	if !pathutil.WithinBase(repoRoot, resolvedPath) {
 		return "", fmt.Errorf("file path %q is outside repository", path)
 	}
+	info, err := os.Stat(resolvedPath)
+	if err != nil {
+		return "", fmt.Errorf("stat file %q: %w", path, err)
+	}
+	if err := validateWorkspaceFileMode(path, info.Mode()); err != nil {
+		return "", err
+	}
 	return resolvedPath, nil
 }
 
-func (fr *FileReader) readFromGitShow(parentCtx context.Context, path string) (string, error) {
-	ctx, cancel := context.WithTimeout(parentCtx, 30*time.Second)
-	defer cancel()
+func isPathLookupMiss(err error) bool {
+	return errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ENOTDIR)
+}
 
-	args := []string{"-c", "core.quotepath=false", "show", "--end-of-options", fr.Ref + ":" + path}
-	if fr.Runner != nil {
-		output, err := fr.Runner.Output(ctx, fr.RepoDir, args...)
-		if err != nil {
-			return "", fmt.Errorf("git show %s:%s: %w", fr.Ref, path, err)
+func workspaceMissingError(root, fullPath, path string, cause error) error {
+	for current := fullPath; ; current = filepath.Dir(current) {
+		_, err := os.Lstat(current)
+		if isPathLookupMiss(err) && current != root {
+			continue
 		}
-		return string(output), nil
+		if err != nil {
+			return fmt.Errorf("inspect %q: %w", path, err)
+		}
+		ancestor, err := filepath.EvalSymlinks(current)
+		if err != nil {
+			return fmt.Errorf("resolve %q: %w", path, err)
+		}
+		if !pathutil.WithinBase(root, ancestor) {
+			return fmt.Errorf("file path %q is outside repository", path)
+		}
+		return missingFile(path, "the working tree", errors.Join(os.ErrNotExist, cause))
 	}
+}
 
-	cmd := exec.CommandContext(ctx, "git", args...)
-	cmd.Dir = fr.RepoDir
-	output, err := cmd.Output()
-	if err != nil {
-		return "", fmt.Errorf("git show %s:%s: %w", fr.Ref, path, err)
+func validateWorkspaceFileMode(path string, mode os.FileMode) error {
+	if mode.IsDir() {
+		return directoryReadError(path)
 	}
-	return string(output), nil
+	// Opening a FIFO can block before a reader is available to observe cancellation.
+	if mode&os.ModeNamedPipe != 0 {
+		return fmt.Errorf("file %q is a named pipe", path)
+	}
+	return nil
+}
+
+func (fr *FileReader) readGitBlob(ctx context.Context, path string, consume func(io.Reader) error) error {
+	if fr.Ref == "" {
+		return errors.New("file read requires a revision")
+	}
+	runner := fr.Runner
+	if runner == nil {
+		runner = gitcmd.New(1)
+	}
+	object := fr.Ref + ":" + path
+	root := isGitTreeRoot(path)
+	if root {
+		object = fr.Ref + ":"
+	}
+	readErr := runner.Stream(ctx, fr.RepoDir, consume, "cat-file", "blob", "--end-of-options", object)
+	if readErr == nil {
+		return nil
+	}
+	var exitErr *exec.ExitError
+	if !errors.As(readErr, &exitErr) {
+		return fmt.Errorf("read %s: %w", object, readErr)
+	}
+	if !root {
+		kind, diagnostic, err := runner.RunSplit(ctx, fr.RepoDir, "--literal-pathspecs", "ls-tree", "--full-tree", "--format=%(objecttype)", "--end-of-options", fr.Ref, "--", strings.TrimSuffix(path, "/"))
+		if err != nil {
+			return fmt.Errorf("inspect %s: %w: %s", object, err, strings.TrimSpace(diagnostic))
+		}
+		switch kind {
+		case "":
+			return missingFile(path, "revision "+fr.Ref, os.ErrNotExist)
+		case "tree\n":
+		default:
+			return fmt.Errorf("read %s: %w", object, readErr)
+		}
+	}
+	err := runner.Stream(ctx, fr.RepoDir, func(source io.Reader) error {
+		_, err := io.Copy(io.Discard, source)
+		return err
+	}, "cat-file", "tree", "--end-of-options", object)
+	if err != nil {
+		return fmt.Errorf("inspect %s: %w", object, err)
+	}
+	return directoryReadError(path)
 }
 
 // ReadLines returns a window of lines from the file plus the total line count.
 // startLine is 1-based; maxLines is the maximum number of lines to collect.
 func (fr *FileReader) ReadLines(ctx context.Context, path string, startLine, maxLines int) ([]string, int, error) {
-	switch fr.Mode {
-	case ModeEmpty:
-		return nil, 0, fmt.Errorf("file %q does not exist in the empty tree", path)
-	case ModeWorkspace:
-		return fr.readLinesFromDisk(path, startLine, maxLines)
-	case ModeRange, ModeCommit:
-		innerCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
-		defer cancel()
-		return fr.readLinesFromGitShow(innerCtx, path, startLine, maxLines)
-	default:
-		return fr.readLinesFromDisk(path, startLine, maxLines)
+	var lines []string
+	var total int
+	err := fr.read(ctx, path, func(source io.Reader) error {
+		var err error
+		lines, total, err = scanLines(source, startLine, maxLines)
+		return err
+	})
+	if err != nil {
+		return nil, 0, err
 	}
+	return lines, total, nil
 }
 
 // scanLines reads from r line by line, collecting at most maxLines lines
@@ -193,61 +296,4 @@ func scanLines(r io.Reader, startLine, maxLines int) ([]string, int, error) {
 	}
 
 	return collected, lineNum, nil
-}
-
-func (fr *FileReader) readLinesFromDisk(path string, startLine, maxLines int) ([]string, int, error) {
-	fullPath, err := fr.resolveWorkspacePath(path)
-	if err != nil {
-		return nil, 0, err
-	}
-	f, err := os.Open(fullPath)
-	if err != nil {
-		return nil, 0, fmt.Errorf("read file %q: %w", path, err)
-	}
-	defer f.Close()
-
-	return scanLines(f, startLine, maxLines)
-}
-
-func (fr *FileReader) readLinesFromGitShow(ctx context.Context, path string, startLine, maxLines int) ([]string, int, error) {
-	args := []string{"-c", "core.quotepath=false", "show", "--end-of-options", fr.Ref + ":" + path}
-
-	var collected []string
-	var totalLines int
-
-	if fr.Runner != nil {
-		err := fr.Runner.Stream(ctx, fr.RepoDir, func(stdout io.Reader) error {
-			var scanErr error
-			collected, totalLines, scanErr = scanLines(stdout, startLine, maxLines)
-			return scanErr
-		}, args...)
-		if err != nil {
-			return nil, 0, fmt.Errorf("git show %s:%s: %w", fr.Ref, path, err)
-		}
-		return collected, totalLines, nil
-	}
-
-	cmd := exec.CommandContext(ctx, "git", args...)
-	cmd.Dir = fr.RepoDir
-	stdoutPipe, err := cmd.StdoutPipe()
-	if err != nil {
-		return nil, 0, fmt.Errorf("git show %s:%s: %w", fr.Ref, path, err)
-	}
-	if err := cmd.Start(); err != nil {
-		return nil, 0, fmt.Errorf("git show %s:%s: %w", fr.Ref, path, err)
-	}
-
-	collected, totalLines, scanErr := scanLines(stdoutPipe, startLine, maxLines)
-	if scanErr != nil {
-		cmd.Process.Kill()
-	}
-	waitErr := cmd.Wait()
-
-	if scanErr != nil {
-		return nil, 0, fmt.Errorf("git show %s:%s: %w", fr.Ref, path, scanErr)
-	}
-	if waitErr != nil {
-		return nil, 0, fmt.Errorf("git show %s:%s: %w", fr.Ref, path, waitErr)
-	}
-	return collected, totalLines, nil
 }

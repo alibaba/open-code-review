@@ -25,37 +25,40 @@ import (
 	"github.com/alibaba/open-code-review/internal/session"
 	"github.com/alibaba/open-code-review/internal/telemetry"
 	"github.com/alibaba/open-code-review/internal/tool"
+	"github.com/alibaba/open-code-review/internal/workflow"
 	"github.com/spf13/cobra"
 
 	"go.opentelemetry.io/otel/codes"
 )
 
 type reviewOptions struct {
-	rulePath              string
-	repoDir               string
-	from                  string
-	to                    string
-	commit                string
-	resume                string
-	excludes              string
-	outputFormat          string
-	audience              string
-	outputPath            string
-	background            string
-	backgroundFile        string
-	provider              string
-	model                 string
-	concurrency           int
-	concurrentTaskTimeout int
-	maxTools              int
-	maxGitProcs           int
-	maxTokens             int
-	maxTokensBudget       int
-	effort                string
-	noFilter              bool
-	preview               bool
-	githubToken           string
-	postToPR              bool
+	rulePath                string
+	repoDir                 string
+	from                    string
+	to                      string
+	commit                  string
+	resume                  string
+	excludes                string
+	outputFormat            string
+	audience                string
+	outputPath              string
+	background              string
+	backgroundFile          string
+	provider                string
+	model                   string
+	concurrency             int
+	concurrentTaskTimeout   int
+	maxTools                int
+	maxGitProcs             int
+	maxTokens               int
+	maxTokensBudget         int
+	effort                  string
+	noFilter                bool
+	preview                 bool
+	analysis                bool
+	analysisMaxTokensBudget int
+	githubToken             string
+	postToPR                bool
 }
 
 var reviewOpts reviewOptions
@@ -78,6 +81,10 @@ var reviewCmd = &cobra.Command{
   # Review a specific commit
   ocr review --commit abc123
   ocr review -c abc123
+
+  # Review with peer Behavior/Impact and maintainer decision reports
+  ocr review --commit HEAD --analysis
+  ocr review --from master --to dev-ref --analysis --format json
 
   # Resume a previous range review
   ocr review --from master --to dev-ref --resume <session-id>
@@ -200,10 +207,23 @@ func executeReviewContext(ctx context.Context, opts reviewOptions) (retErr error
 	}
 	cc.Template.ApplyEffort(effort)
 
+	var postBaseBranch string
+	var postBaseBranchErr error
+	resolveOpts := opts
+	if opts.postToPR {
+		// Resolve symbolic refs like HEAD to a concrete ref before computing
+		// comparison SHAs so the branch name and SHAs come from the same ref.
+		var fullRef string
+		fullRef, postBaseBranch, postBaseBranchErr = ghpost.ResolveBaseRef(cc.RepoDir, opts.from)
+		if postBaseBranchErr == nil && fullRef != "" {
+			resolveOpts.from = fullRef
+		}
+	}
+
 	// Strictly before agent.New, so a rejected resume persists nothing. The sealed
 	// input it returns pins the run to the very commits this check passed on, so
 	// the decision cannot be undone by a ref moving afterwards.
-	sealed, err := validateResumeIdentity(ctx, cc, opts, rt, resumeState)
+	sealed, err := validateResumeIdentity(ctx, cc, resolveOpts, rt, resumeState)
 	if err != nil {
 		return err
 	}
@@ -217,16 +237,9 @@ func executeReviewContext(ctx context.Context, opts reviewOptions) (retErr error
 		sealedInput = &sealed.Resolution
 	}
 
-	codeTools, err := prepareReviewCodeTools(ctx, cc.RepoDir, opts, cc.GitRunner, sealedInput)
+	codeTools, err := prepareReviewCodeTools(ctx, cc.RepoDir, resolveOpts, cc.GitRunner, sealedInput)
 	if err != nil {
 		return fmt.Errorf("prepare code tools: %w", err)
-	}
-	var postBaseBranch string
-	var postBaseBranchErr error
-	if opts.postToPR {
-		// Capture the concrete base branch name alongside the resolved SHAs so
-		// delivery never re-resolves a moving symbolic ref such as HEAD.
-		postBaseBranch, postBaseBranchErr = ghpost.ResolveBaseBranch(cc.RepoDir, opts.from)
 	}
 	if codeTools.access != nil {
 		withSides := toolsconfig.WithComparisonSides
@@ -252,6 +265,7 @@ func executeReviewContext(ctx context.Context, opts reviewOptions) (retErr error
 	mainToolDefs = append(mainToolDefs, mcpToolDefs...)
 
 	ag := agent.New(agent.Args{
+		AnalysisEnabled:       opts.analysis,
 		RepoDir:               cc.RepoDir,
 		From:                  opts.from,
 		To:                    opts.to,
@@ -261,6 +275,7 @@ func executeReviewContext(ctx context.Context, opts reviewOptions) (retErr error
 		SystemRule:            cc.Resolver,
 		FileFilter:            cc.FileFilter,
 		LLMClient:             rt.Client,
+		RetryCollector:        rt.RetryCollector,
 		Tools:                 tools,
 		PlanToolDefs:          planToolDefs,
 		MainToolDefs:          mainToolDefs,
@@ -303,15 +318,27 @@ func executeReviewContext(ctx context.Context, opts reviewOptions) (retErr error
 	}
 	startTime := time.Now()
 
-	comments, runErr := ag.Run(runCtx)
+	var resultProvider ResultProvider = ag
+	var comments []model.LlmComment
+	var runErr error
+	if opts.analysis {
+		execution := newAnalysisExecution(analysisInputForReview(cc, opts, rt, ag.Session().SessionID, *codeTools.resolution))
+		outcome := workflow.Run(runCtx, ag.Run, execution.run)
+		comments, runErr = outcome.Comments, outcome.ReviewError
+		report := execution.report(outcome.Analysis, outcome.AnalysisError)
+		resultProvider = &combinedResult{Agent: ag, report: report, reviewErr: runErr, reviewElapsed: outcome.ReviewElapsed}
+		if report.Status != "completed" {
+			fmt.Fprintf(os.Stderr, "[ocr] warning: analysis execution %s; see the Analysis diagnostics in the result\n", report.Status)
+		}
+	} else {
+		comments, runErr = ag.Run(runCtx)
+	}
 	manifest := ag.RunManifest()
 
-	// Freeze the retry report at the same boundary as the manifest: ag.Run has
-	// returned and joined its background work, so every request this run made is
-	// finalized and the report can no longer change. run_id is the session's
-	// in-memory UUID (ag.Session().SessionID) rather than ag.SessionID(), which
-	// returns "" when persistence failed — the report's logical_request_id must
-	// stay stable and unique per run even for an unpersisted session.
+	// The agent already froze an equal snapshot before session_end was written.
+	// Freeze is a deterministic read over the collector, so taking the CLI's own
+	// snapshot here preserves the existing output path without exposing agent
+	// state solely for reuse.
 	retryReport, freezeErr := rt.RetryCollector.Freeze(ag.Session().SessionID)
 	if freezeErr != nil {
 		// A construction error means the collector's invariants were violated, so
@@ -322,6 +349,9 @@ func executeReviewContext(ctx context.Context, opts reviewOptions) (retErr error
 	}
 
 	resultErr := reviewResultError(runErr, manifest)
+	if opts.analysis && resultErr == nil {
+		resultErr = ctx.Err()
+	}
 	if resultErr != nil {
 		span.SetStatus(codes.Error, resultErr.Error())
 		span.RecordError(resultErr)
@@ -331,9 +361,9 @@ func executeReviewContext(ctx context.Context, opts reviewOptions) (retErr error
 	// session delivery failed. Emit it first, then return the independent process
 	// error so JSON consumers retain the complete coverage diagnosis.
 	var emitErr error
-	emitted := manifest != nil || runErr == nil
+	emitted := manifest != nil || runErr == nil || opts.analysis
 	if emitted {
-		emitErr = emitRunResult(runCtx, ag, comments, startTime, opts.outputFormat, opts.audience, q, llmIdentity, out, retryReport)
+		emitErr = emitRunResult(runCtx, resultProvider, comments, startTime, opts.outputFormat, opts.audience, q, llmIdentity, out, retryReport)
 		if emitErr != nil {
 			emitErr = fmt.Errorf("emit review result: %w", emitErr)
 		} else {
@@ -366,9 +396,13 @@ func executeReviewContext(ctx context.Context, opts reviewOptions) (retErr error
 		if emitted {
 			failureReport = nil
 		}
-		emitFailureUsage(ag, time.Since(startTime), opts.outputFormat, llmIdentity, failureReport)
+		emitFailureUsage(resultProvider, reviewDuration(resultProvider, startTime), opts.outputFormat, llmIdentity, failureReport)
 		if id := ag.SessionID(); id != "" {
-			fmt.Fprintf(os.Stderr, "[ocr] Session: %s (retry with: --resume %s)\n", id, id)
+			if opts.analysis {
+				fmt.Fprintf(os.Stderr, "[ocr] Review session: %s (--analysis requires a fresh run)\n", id)
+			} else {
+				fmt.Fprintf(os.Stderr, "[ocr] Session: %s (retry with: --resume %s)\n", id, id)
+			}
 		}
 		return errors.Join(resultErr, emitErr, postErr)
 	}
@@ -573,13 +607,22 @@ func reviewModeFromOptions(opts reviewOptions) string {
 	return session.ReviewModeWorkspace
 }
 
-// resolveRepoDir resolves the repo dir for `ocr rules check`. It delegates to
-// resolveWorkingDir(requireGit=true) so it anchors at the git top-level just
-// like the review path — keeping rule resolution consistent when run from a
-// monorepo subdirectory (#287).
+// resolveRepoDir resolves the project rule root for `ocr rules check`.
+// A failed Git probe may hide a worktree root, so surface the failure instead
+// of silently loading rules from the requested subdirectory.
 func resolveRepoDir(input string) (string, error) {
-	absPath, _, err := resolveWorkingDir(input, true)
-	return absPath, err
+	absPath, err := absInputDir(input)
+	if err != nil {
+		return "", err
+	}
+	isGit, probeErr := probeGitDir(absPath)
+	if probeErr != nil {
+		return "", probeErr
+	}
+	if !isGit {
+		return absPath, nil
+	}
+	return anchorToGitTopLevel(absPath)
 }
 
 // requireGitRepo validates that the given directory is part of a git repository.

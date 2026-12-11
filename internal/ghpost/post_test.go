@@ -688,15 +688,31 @@ func TestResolveBaseBranchResolvesLocalRemoteAndSymbolicRefs(t *testing.T) {
 		}
 	}
 
-	for ref, want := range map[string]string{
-		"HEAD":          "main",
-		"master":        "master",
-		"origin/master": "master",
+	for ref, want := range map[string]struct {
+		fullRef string
+		branch  string
+	}{
+		"HEAD":          {fullRef: "refs/heads/main", branch: "main"},
+		"master":        {fullRef: "refs/heads/master", branch: "master"},
+		"origin/master": {fullRef: "refs/remotes/origin/master", branch: "master"},
 	} {
-		got, err := ResolveBaseBranch(repoDir, ref)
-		if err != nil || got != want {
-			t.Fatalf("ResolveBaseBranch(%q) = %q, %v; want %q", ref, got, err, want)
+		gotFull, gotBranch, err := ResolveBaseRef(repoDir, ref)
+		if err != nil || gotFull != want.fullRef || gotBranch != want.branch {
+			t.Fatalf("ResolveBaseRef(%q) = (%q, %q, %v); want (%q, %q)", ref, gotFull, gotBranch, err, want.fullRef, want.branch)
 		}
+	}
+
+	// Overlapping remote names configured directly in git config must fail
+	// closed rather than guessing which remote owns the tracking ref.
+	runGit("remote", "add", "team", "https://github.com/acme/widget.git")
+	runGit("config", "remote.team/upstream.url", "https://github.com/acme/widget.git")
+	runGit("update-ref", "refs/remotes/team/upstream/main", headSHA)
+	if _, _, err := ResolveBaseRef(repoDir, "refs/remotes/team/upstream/main"); err == nil || !strings.Contains(err.Error(), "ambiguously matches") {
+		t.Fatalf("ResolveBaseRef overlapping remotes error = %v, want ambiguity error", err)
+	}
+	runGit("update-ref", "refs/remotes/unconfigured/main", headSHA)
+	if _, _, err := ResolveBaseRef(repoDir, "refs/remotes/unconfigured/main"); err == nil || !strings.Contains(err.Error(), "does not match any configured Git remote") {
+		t.Fatalf("ResolveBaseRef unconfigured remote error = %v, want unconfigured remote error", err)
 	}
 
 	if _, err := ResolveBaseBranch(repoDir, headSHA); err == nil {

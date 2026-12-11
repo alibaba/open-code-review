@@ -9,9 +9,15 @@ It registers:
   return structured JSON findings.
 - `ocr_health` — show the installed OCR version and test its configured LLM
   connection.
+- `ocr_delegate_preview` — determine reviewable files, mode, and ref metadata for
+  delegated review without calling an LLM.
+- `ocr_delegate_rule` — retrieve resolved review rules grouped by content for
+  specified file paths without calling an LLM.
 - `/ocr-review` and `/ocr-health` — convenient prompts that invoke the tools.
+- `/ocr-delegate-review` and `/ocr-delegate` — prompts that drive the 4-step
+  delegated review workflow using OpenCode's current model.
 
-Existing user commands with either name are preserved.
+Existing user commands with any registered name are preserved.
 
 ## Prerequisites
 
@@ -24,13 +30,12 @@ ocr config model
 ocr llm test
 ```
 
-Check your OpenCode version (`opencode --version` vs `opencode2 --version`)
-and install the matching dependencies below. The single plugin file
-(`open-code-review.ts`) serves both versions: V1 reads its `server`
+The single plugin file (`open-code-review.ts`) serves both OpenCode versions:
+V1 reads its `server`
 entrypoint, V2 reads its `id` + `setup` entrypoint
 ([dual plugin form](https://opencode.ai/v2/docs/build/plugins#support-v1)).
-The V2 API is imported as types only, so OpenCode 1.x needs just
-`@opencode-ai/plugin` at runtime, while OpenCode 2.x needs both packages.
+Both versions use `@opencode-ai/plugin`. OpenCode 2.x supplies its plugin
+context directly; no separate `@opencode/plugin` installation is needed.
 
 ## Install globally
 
@@ -41,14 +46,13 @@ curl -fsSL \
   -o ~/.config/opencode/plugins/open-code-review.ts
 ```
 
-Then install the runtime dependencies for your version (otherwise the
+Then install the runtime dependency (otherwise the
 server log shows `Cannot find package ...` and the plugin fails to load):
 
 ```bash
 cd ~/.config/opencode
 npm init -y # skip if package.json already exists
-npm install @opencode-ai/plugin # OpenCode 1.x
-npm install @opencode-ai/plugin @opencode/plugin@beta # OpenCode 2.x
+npm install @opencode-ai/plugin
 ```
 
 Restart OpenCode after installation.
@@ -64,7 +68,7 @@ curl -fsSL \
   -o .opencode/plugins/open-code-review.ts
 ```
 
-Then add the runtime dependencies for your version to the project's
+Then add the runtime dependency to the project's
 `.opencode/package.json` as above. Commit the plugin file if the
 integration should be shared with the project.
 
@@ -91,6 +95,28 @@ an LLM request.
 When the review context is too long to pass inline, write it to a Markdown file
 and set `backgroundFile` to its path; a relative path resolves against the
 repository root. It cannot be combined with `background`.
+
+### Delegated Review (using OpenCode's model)
+
+When you want OpenCode's current model to perform the review reasoning using your
+existing OpenCode subscription quota without configuring an OCR model endpoint:
+
+```text
+/ocr-delegate-review
+/ocr-delegate-review compare main to feature/auth-refresh
+```
+
+Or ask OpenCode naturally:
+
+```text
+Use ocr_delegate_preview and ocr_delegate_rule to review my changes with your own model.
+```
+
+The delegated workflow separates into four distinct steps:
+1. **File selection** (`ocr_delegate_preview`) — OCR discovers changed files and ref metadata.
+2. **Rule review** (`ocr_delegate_rule`) — OCR fetches checklist rules for those files.
+3. **LLM review** — OpenCode's current model inspects diffs and evaluates the code.
+4. **Result summarization** — OpenCode reports structured findings by severity with line references.
 
 ## Behavior and safety
 
