@@ -223,6 +223,7 @@ A documentação completa está em **[open-codereview.ai/docs](https://open-code
   - [Google Antigravity](../../plugins/open-code-review/README.md#google-antigravity): instale um plugin com skills de revisão nativa e delegada
   - [Kimi Code](../../plugins/open-code-review/README.md#kimi-code): instale um plugin com slash commands e skills de revisão
   - [OpenCode](../../plugins/open-code-review/opencode/README.md): instale ferramentas de revisão nativas e slash commands
+  - [Pi](../../plugins/open-code-review/README.md#pi): instale uma extensão com ferramentas de revisão e slash commands
   - [QCA Forward](../../plugins/open-code-review/qca/README.md): execute o modo de delegação com o modelo hospedeiro do QCA e um template pronto para publicar
   - [Agentes compatíveis com Skills](https://open-codereview.ai/docs/agent-skill): instale a skill de agente portável
 - Modos de execução da revisão: depois da integração, escolha qual LLM faz a revisão
