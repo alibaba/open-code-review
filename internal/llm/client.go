@@ -765,6 +765,17 @@ func (c *OpenAIClient) CompletionsWithCtx(ctx context.Context, req ChatRequest) 
 	if err != nil {
 		return nil, withProviderErrorBody(err)
 	}
+	if sdkResp == nil {
+		// A gateway that answers with a JSON null (or an otherwise empty body
+		// the SDK decodes to a nil completion) used to panic in
+		// mapOpenAIResponse. The observer recorded that HTTP 200 as a success,
+		// so correct the last attempt here: on the EOF path the last attempt is
+		// the retry, which is the call that actually returned the unusable body.
+		// Report it as an error so the per-file recovery path can continue
+		// instead of aborting the whole run.
+		reviseAttempt(ctx, c.cfg.retryCollector, ErrorClassProvider, FailurePhaseResponseDecode)
+		return nil, &emptyCompletionError{}
+	}
 
 	return c.mapOpenAIResponse(sdkResp), nil
 }

@@ -2457,3 +2457,98 @@ func TestMessage_EstimatedTokens(t *testing.T) {
 		}
 	})
 }
+
+func TestOpenAIClient_NullRetryResponseReturnsError(t *testing.T) {
+	const responseBody = `{
+		"id":"chatcmpl-empty-retry",
+		"object":"chat.completion",
+		"model":"gpt-retry",
+		"choices":[{"index":0,"message":{"role":"assistant","content":"recovered"},"finish_reason":"stop"}]
+	}`
+
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		request := requests.Add(1)
+		w.Header().Set("Content-Type", "application/json")
+		if request == 1 {
+			w.Header().Set("Content-Length", fmt.Sprint(len(responseBody)))
+			_, _ = fmt.Fprint(w, responseBody[:len(responseBody)/2])
+			return
+		}
+		// The retry succeeds at the HTTP level but carries JSON null.
+		w.WriteHeader(http.StatusOK)
+		_, _ = fmt.Fprint(w, "null")
+	}))
+	defer server.Close()
+
+	c := NewRetryCollector()
+	m := testMeta()
+	client := openAIClient(server.URL, c, nil)
+
+	resp, err := ping(metaCtx(m), client)
+	if resp != nil {
+		t.Fatalf("response = %#v, want nil", resp)
+	}
+	var emptyErr *emptyCompletionError
+	if !errors.As(err, &emptyErr) {
+		t.Fatalf("error = %v (%T), want *emptyCompletionError", err, err)
+	}
+	if got := requests.Load(); got != 2 {
+		t.Fatalf("requests = %d, want 2", got)
+	}
+
+	got := attemptsFor(t, c, m)
+	if len(got) != 2 {
+		t.Fatalf("attempts = %d, want 2", len(got))
+	}
+	if first := got[0]; first.Outcome != AttemptError || first.ErrorClass != ErrorClassNetwork || first.FailurePhase != FailurePhaseResponseDecode {
+		t.Errorf("first attempt = %s/%s/%s, want error/network/response_decode", first.Outcome, first.ErrorClass, first.FailurePhase)
+	}
+	if last := got[1]; last.Outcome != AttemptError || last.ErrorClass != ErrorClassProvider || last.FailurePhase != FailurePhaseResponseDecode {
+		t.Errorf("retry attempt = %s/%s/%s, want error/provider/response_decode", last.Outcome, last.ErrorClass, last.FailurePhase)
+	}
+	if req := freezeOne(t, c); req.Outcome != OutcomeFailed {
+		t.Errorf("outcome = %s, want failed", req.Outcome)
+	}
+}
+
+// A gateway can answer the first call with HTTP 200 and JSON null without any
+// truncated exchange to trigger the EOF path. The observer records that as a
+// success too, so the direct path needs the same correction and typed error.
+func TestOpenAIClient_NullFirstResponseReturnsError(t *testing.T) {
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		_, _ = fmt.Fprint(w, "null")
+	}))
+	defer server.Close()
+
+	c := NewRetryCollector()
+	m := testMeta()
+	client := openAIClient(server.URL, c, nil)
+
+	resp, err := ping(metaCtx(m), client)
+	if resp != nil {
+		t.Fatalf("response = %#v, want nil", resp)
+	}
+	var emptyErr *emptyCompletionError
+	if !errors.As(err, &emptyErr) {
+		t.Fatalf("error = %v (%T), want *emptyCompletionError", err, err)
+	}
+	if got := requests.Load(); got != 1 {
+		t.Fatalf("requests = %d, want 1", got)
+	}
+
+	got := attemptsFor(t, c, m)
+	if len(got) != 1 {
+		t.Fatalf("attempts = %d, want 1", len(got))
+	}
+	if a := got[0]; a.Outcome != AttemptError || a.ErrorClass != ErrorClassProvider || a.FailurePhase != FailurePhaseResponseDecode {
+		t.Errorf("attempt = %s/%s/%s, want error/provider/response_decode", a.Outcome, a.ErrorClass, a.FailurePhase)
+	}
+	if req := freezeOne(t, c); req.Outcome != OutcomeFailed {
+		t.Errorf("outcome = %s, want failed", req.Outcome)
+	}
+}
