@@ -132,7 +132,7 @@ staged + unstaged + untracked changes in the current directory's repo.
 | `--rule <path>`                    | —     | —                          | Path to a custom JSON review rule file. Overrides the project-level and global `rule.json`.                                                                                                                                                                                                                                                                                                                                              |
 | `--max-tools <n>`                  | —     | template default           | Max tool-call rounds per subtask. `0` uses the template default (`100`); values 1–49 are clamped up to `50`. A resolved positive value sets the cap exactly.                                                                                                                                                                                                                                                                             |
 | `--max-tokens <n>`                 | —     | config or template default | Prompt (input) token ceiling per subtask in both Review and Analysis; the template default is `200000`. Overrides the saved `max_tokens` setting for this run. Does not change the output cap — see `MAX_COMPLETION_TOKENS`.                                                                                                                                                                                                             |
-| `--analysis`                       | —     | off                        | Run a separate Behavior/Impact analysis alongside a commit or range review (`--commit` or `--from`, text or JSON only). Omit this flag for workspace reviews of uncommitted changes. Not compatible with preview or resume. Analysis has 300 investigation rounds, independent of `--max-tools`, plus at most one submission-only round if the budget is exhausted. A failed or skipped analysis does not change the Review exit status. |
+| `--analysis`                       | —     | off                        | Run Behavior/Impact analysis alongside a fresh workspace, commit, or range review (text or JSON only). In workspace mode both tasks use one private snapshot; later edits are not included. External MCP tools are not started for a snapshot because their reads cannot be pinned. If capture fails, Review continues on the live workspace and Analysis reports a diagnostic. Not compatible with preview or resume. Analysis has 300 investigation rounds, independent of `--max-tools`, plus at most one submission-only round if the budget is exhausted. A failed or skipped analysis does not change the Review exit status. |
 | `--analysis-max-tokens-budget <n>` | —     | `0` (unlimited)            | Set a soft limit on total input and output tokens for Analysis only. One additional model request can run concurrently with Review. Inspect `analysis_meta.usage` and `analysis_meta.execution_status` in JSON.                                                                                                                                                                                                                          |
 | `--max-tokens-budget <n>`          | —     | `0` (unlimited)            | Cap total input + output token usage for the review. Checked before every LLM round: a subtask already over budget gets one final round to submit findings and is reported as `failed(budget)`, no further subtasks are dispatched, and the CLI emits available results.                                                                                                                                                                 |
 | `--provider <name>`                | —     | —                          | Select a configured provider for this run. Names under both `providers` and `custom_providers` are accepted.                                                                                                                                                                                                                                                                                                                             |
@@ -141,6 +141,10 @@ staged + unstaged + untracked changes in the current directory's repo.
 
 > Mode flags are mutually exclusive: pass either `--from`/`--to`, or
 > `--commit`, or neither (workspace mode). Mixing them is a hard error.
+> Workspace analysis captures tracked files and non-ignored untracked files without changing your index, refs, or object store. Index states that cannot be captured faithfully (such as unresolved merges, skip-worktree entries, or submodules), unsupported Git view overrides, and oversized untracked files fall back to standalone Review with an Analysis diagnostic.
+
+Project rules and the files they reference are read from the same snapshot as the code. If a loaded project rule cannot be reproduced there (for example, its file is Git-ignored), the same fallback applies rather than silently dropping the rule. Global rules and explicit `--rule` inputs are loaded once at startup.
+
 > `--resume` works with range, commit, and workspace reviews and cannot be
 > combined with `--preview`.
 
@@ -261,8 +265,11 @@ would review the same thing the parent did:
 
 - a workspace review resumes only when the worktree it reviews is unchanged:
   the base commit and the uncommitted changes must both match. Unlike range or
-  commit reviews there is no commit to pin, so edits made during the resumed
-  run are not guarded. Identity is computed from the selected, parsed diff, not
+  commit reviews there is no user commit to pin. If the parent's manifest records
+  `input.workspace_snapshot`, plain `--resume` captures a fresh snapshot, checks
+  its selected patches, and reuses that snapshot for Review only. It does not
+  rerun Analysis or fall back to live reads. Other workspace sessions keep using
+  live reads during resume. For these sessions identity is computed from the selected, parsed diff, not
   from a byte-for-byte snapshot of the worktree: adding or removing an untracked
   file's final newline, or an LF/CRLF-only line-ending change, normalizes to the
   same diff and still resumes; a substantive content edit changes the diff and

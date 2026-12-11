@@ -351,6 +351,59 @@ func TestPrepareRejectsWorkspace(test *testing.T) {
 	}
 }
 
+func TestPrepareSnapshotScope(test *testing.T) {
+	input := fixture(test)
+	repo := input.RepoDir
+	if err := os.Mkdir(filepath.Join(repo, "vendor"), 0700); err != nil {
+		test.Fatal(err)
+	}
+	write := func(name, content string) {
+		test.Helper()
+		if err := os.WriteFile(filepath.Join(repo, name), []byte(content), 0600); err != nil {
+			test.Fatal(err)
+		}
+	}
+	write("vendor/lib.go", "before\n")
+	git(test, repo, "add", "vendor/lib.go")
+	git(test, repo, "commit", "-qm", "Track dependency")
+	for _, name := range []string{"vendor/lib.go", "vendor/new.go", ".env", "excluded.go", "main.go"} {
+		write(name, "captured content\n")
+	}
+	write("binary.go", "\x00binary")
+	input.Resolution = diff.NewWorkspaceProvider(repo, nil).ResolveInput(test.Context())
+	snapshot, err := diff.CaptureWorkspace(test.Context(), repo, input.Resolution, nil)
+	if err != nil {
+		test.Fatal(err)
+	}
+	defer snapshot.Close()
+	input.Mode, input.Snapshot = "workspace", snapshot
+	prepared, err := PrepareInput(test.Context(), input)
+	if err != nil {
+		test.Fatal(err)
+	}
+	code, err := prepareCodeTools(test.Context(), prepared)
+	if err != nil {
+		test.Fatal(err)
+	}
+	if len(code.scope) != 6 || len(code.diffs) != 1 || code.diffs["main.go"].Diff == "" {
+		test.Fatalf("incorrect snapshot scope: %+v", code.scope)
+	}
+	for _, change := range prepared.Diffs {
+		if change.NewFileContent != "" || (change.Diff != "") != (change.NewPath == "main.go") {
+			test.Fatalf("unscoped prepared input for %s", change.NewPath)
+		}
+	}
+	reader := tool.RevisionReader(repo, snapshot.Head, snapshot.Runner)
+	if content, err := reader.Read(test.Context(), "vendor/new.go"); err != nil || content != "captured content\n" {
+		test.Fatalf("review dependency read: %q, %v", content, err)
+	}
+	for _, change := range code.scope {
+		if (change.ExcludedReason == "") != (change.NewPath == "main.go") {
+			test.Fatalf("wrong exclusion: %+v", change)
+		}
+	}
+}
+
 func TestPrepareFixedInput(test *testing.T) {
 	input := fixture(test)
 	if err := os.WriteFile(filepath.Join(input.RepoDir, "added.go"), []byte("new source\n"), 0600); err != nil {

@@ -91,7 +91,7 @@ func TestComparisonDefinitionErrors(test *testing.T) {
 		}
 	}
 	definition := llm.FunctionDef{Name: "file_read", RawDefinition: json.RawMessage(`{"name":"file_read","parameters":{"properties":{}}}`)}
-	if _, err := comparisonDefinition(definition, false); err != nil {
+	if _, err := comparisonDefinition(definition, "comparison"); err != nil {
 		test.Fatalf("empty properties: %v", err)
 	}
 }

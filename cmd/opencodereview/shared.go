@@ -39,7 +39,7 @@ import (
 type commonContext struct {
 	Template   *template.Template
 	RepoDir    string
-	Resolver   rules.Resolver
+	Resolver   rules.LoadedResolver
 	FileFilter *rules.FileFilter
 	GitRunner  *gitcmd.Runner
 	// IsGitRepo reports whether RepoDir is inside a git repository. Always

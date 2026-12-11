@@ -63,9 +63,9 @@ skill を `/open-code-review` で明示的に指定するか、タスクを記�
 
 | あなたの発言 | skill が実行する内容 |
 | --- | --- |
-| 「変更をレビューして」 | `ocr review --audience agent`（staged、unstaged、untracked） |
+| 「変更をレビューして」 | `ocr review --audience agent --analysis --format json`（staged、unstaged、untracked） |
 | `42` | `python3 "$SKILL_DIR/scripts/review_pr.py" 42` |
-| 「commit abc123 をレビューして」 | `ocr review --commit abc123` |
+| 「commit abc123 をレビューして」 | `ocr review --audience agent --commit abc123 --analysis --format json` |
 
 skill は独自に設定されたモデルで `ocr` を駆動し、重要度別にグループ化された発見を報告します。`ocr` 用に別の LLM を設定したくない場合は、[デリゲーションモード](../delegate/)をお試しください——ホスト agent（Copilot）がモデルを提供し、`ocr` はファイルの選択とルールの解決のみを行います。
 
