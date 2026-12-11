@@ -57,7 +57,25 @@ function installSignalHandlers(child, platform, signalTarget) {
   };
 }
 
-module.exports = { launcherExitCode, forwardSignal, installSignalHandlers };
+const DEFAULT_UPDATE_INTERVAL_MINUTES = 18;
+const MINUTE_IN_MS = 60 * 1000;
+
+function updateCooldownMs(value) {
+  const input = (value ?? "").trim();
+  const minutes = /^\d+$/.test(input) ? Number(input) : 0;
+  const cooldownMs = minutes * MINUTE_IN_MS;
+  return Number.isSafeInteger(cooldownMs) && cooldownMs > 0
+    ? cooldownMs
+    : DEFAULT_UPDATE_INTERVAL_MINUTES * MINUTE_IN_MS;
+}
+
+module.exports = {
+  DEFAULT_UPDATE_INTERVAL_MINUTES,
+  launcherExitCode,
+  forwardSignal,
+  installSignalHandlers,
+  updateCooldownMs,
+};
 
 if (require.main !== module) {
   // Required as a module (tests); the launcher body below must not run.
@@ -89,8 +107,7 @@ try {
 if (!process.env.OCR_NO_UPDATE) {
   const stateDir = path.join(os.homedir(), ".opencodereview");
   const tsFile = path.join(stateDir, "last-update-check");
-  const cooldownMs =
-    (parseInt(process.env.OCR_UPDATE_INTERVAL, 10) || 18) * 60 * 1000;
+  const cooldownMs = updateCooldownMs(process.env.OCR_UPDATE_INTERVAL);
 
   let shouldCheck = true;
   try {
