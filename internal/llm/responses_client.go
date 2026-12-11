@@ -191,6 +191,11 @@ func (c *OpenAIResponsesClient) CompletionsWithCtx(ctx context.Context, req Chat
 	if err != nil {
 		return nil, withProviderErrorBody(err)
 	}
+	if sdkResp == nil {
+		// Same (nil, nil) decode as the chat-completions client: a null body
+		// maps to a nil response, and checkResponseStatus would dereference it.
+		return nil, errEmptyCompletionResponse
+	}
 
 	if err = checkResponseStatus(sdkResp); err != nil {
 		reviseAttempt(ctx, c.cfg.retryCollector, ErrorClassProvider, FailurePhaseResponseStatus)
