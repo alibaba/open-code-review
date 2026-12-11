@@ -765,6 +765,11 @@ func (c *OpenAIClient) CompletionsWithCtx(ctx context.Context, req ChatRequest) 
 	if err != nil {
 		return nil, withProviderErrorBody(err)
 	}
+	if sdkResp == nil {
+		// A body that decodes to JSON null leaves the SDK with no error and no completion;
+		// mapping it would dereference nil and take down the whole run.
+		return nil, errors.New("openai: the provider returned an empty completion response")
+	}
 
 	return c.mapOpenAIResponse(sdkResp), nil
 }
