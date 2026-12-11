@@ -20,8 +20,5 @@ func UseTestSessions() {
 // removed. Windows cannot delete a file that still has an open handle, and
 // Finalize would mark the session completed.
 func CloseWithoutFinalize(sh *SessionHistory) {
-	if sh == nil || sh.persist == nil {
-		return
-	}
-	sh.persist.flushAndClose()
+	sh.CloseUnfinished()
 }
