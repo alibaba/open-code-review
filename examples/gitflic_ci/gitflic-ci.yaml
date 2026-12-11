@@ -10,7 +10,7 @@
 #   - Commit BOTH this file and post_review.py into your repository (adjust the
 #     `python3 post_review.py` path below if you place the script elsewhere).
 #   - Enable "Merge Request Pipeline" in Project Settings -> CI/CD Settings.
-#   - Use a runner able to run the node:20 image (it ships node, python3 and git),
+#   - Use a runner able to run the node:latest image (it ships node, python3 and git),
 #     or any shell runner with node 20+, python3 and git available.
 #
 # Required CI/CD Variables (Settings -> CI/CD -> Variables):
@@ -32,7 +32,7 @@ stages:
 
 code-review:
   stage: review
-  image: node:20
+  image: node:latest
   script:
     # Run only in merge request pipelines
     - |
