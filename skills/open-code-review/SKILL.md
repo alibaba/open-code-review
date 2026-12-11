@@ -189,7 +189,7 @@ Beyond the common flags above, `ocr review` exposes a few groups of controls. Ru
 - **Don't pass `--audience human`** — it streams progress UI that pollutes output. Always use `--audience agent`.
 - **Comment language follows config** — the `language` config controls review comment language, defaults to `English`, and accepts any language name (for example `English` or `中文`).
 - **Avoid output truncation** — Large review runs produce verbose output. Never pipe command output to `tail` or `head` as it drops review comments from earlier sections. Use `--output <path>` and read it in full.
-- **Resume an interrupted review** — a failed or interrupted range/commit review can be continued with `ocr review --resume <id>` using the same `--from`/`--to` or `--commit` target (the id is printed as `retry with: --resume <id>` on failure, or find it with `ocr session list`). Workspace resume is not supported.
+- **Resume an interrupted review** — use `ocr review --resume <id>` with the same `--from`/`--to` or `--commit` target, or without those mode flags for a workspace review (the id is printed as `retry with: --resume <id>` on failure, or find it with `ocr session list`). The parent must have a compatible run manifest, and the review mode, repository, selected input and rules must match; a workspace resume also requires the same base commit. Workspace input identity is based on the selected, parsed diff, not a byte-for-byte snapshot. Changes made during the resumed workspace run are not guarded, so avoid editing the worktree until it finishes. Provider or model changes must be explicitly requested with `--provider` or `--model`; do not combine `--resume` with `--preview` or `--analysis`.
 
 ## Validation
 
