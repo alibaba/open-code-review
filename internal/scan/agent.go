@@ -135,7 +135,8 @@ func NewAgent(args Args) *Agent {
 		args.CommentCollector = tool.NewCommentCollector()
 	}
 	if args.Session == nil {
-		args.Session = session.New(args.RepoDir, "", args.Model, session.SessionOptions{
+		gitBranch := args.GitRunner.CurrentBranch(context.Background(), args.RepoDir)
+		args.Session = session.New(args.RepoDir, gitBranch, args.Model, session.SessionOptions{
 			ReviewMode:  session.ReviewModeFullScan,
 			ScanPaths:   args.Paths,
 			ResumedFrom: resumedFromSession(args.Resume),

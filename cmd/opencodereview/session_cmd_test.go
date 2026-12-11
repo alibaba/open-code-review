@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/alibaba/open-code-review/internal/model"
+	"github.com/alibaba/open-code-review/internal/scan"
 	"github.com/alibaba/open-code-review/internal/session"
 	"github.com/spf13/cobra"
 )
@@ -201,6 +202,33 @@ func TestRunSessionList_BranchFilterBeforeLimit(t *testing.T) {
 			}
 		}
 	})
+}
+
+func TestRunSessionList_BranchFilterIncludesScanSessions(t *testing.T) {
+	t.Setenv("OCR_HOME", t.TempDir())
+	repoDir := t.TempDir()
+	gitIn(t, repoDir, "init", "-b", "scan-feature")
+	gitIn(t, repoDir, "config", "commit.gpgsign", "false")
+	commitFile(t, repoDir, "main.go", "package main\n", "initial file")
+
+	a := scan.NewAgent(scan.Args{RepoDir: repoDir, Model: "test-model"})
+	if err := a.Session().Finalize(); err != nil {
+		t.Fatalf("finalize scan session: %v", err)
+	}
+	gitIn(t, repoDir, "switch", "-c", "another-branch")
+
+	out := captureStdout(t, func() {
+		if err := runSessionListCompat([]string{"--repo", repoDir, "--branch", "scan-feature", "--json"}); err != nil {
+			t.Fatalf("runSessionList: %v", err)
+		}
+	})
+	var sessions []session.Summary
+	if err := json.Unmarshal([]byte(out), &sessions); err != nil {
+		t.Fatalf("decode sessions: %v (output %q)", err, out)
+	}
+	if len(sessions) != 1 || sessions[0].SessionID != a.SessionID() || sessions[0].GitBranch != "scan-feature" {
+		t.Errorf("branch-filtered sessions = %s, want scan session %s on scan-feature", out, a.SessionID())
+	}
 }
 
 func TestRunSessionList_BranchFilterEmptyMessage(t *testing.T) {
