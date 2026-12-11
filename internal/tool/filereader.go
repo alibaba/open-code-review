@@ -114,14 +114,14 @@ func (fr *FileReader) read(ctx context.Context, path string, consume func(io.Rea
 		defer cancel()
 		return fr.readGitBlob(ctx, path, consume)
 	}
-	err := fr.readWorkspace(path, consume)
+	err := fr.readWorkspace(ctx, path, consume)
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
 	return err
 }
 
-func (fr *FileReader) readWorkspace(path string, consume func(io.Reader) error) error {
+func (fr *FileReader) readWorkspace(ctx context.Context, path string, consume func(io.Reader) error) error {
 	fullPath, err := fr.resolveWorkspacePath(path)
 	if err != nil {
 		return err
@@ -131,7 +131,22 @@ func (fr *FileReader) readWorkspace(path string, consume func(io.Reader) error) 
 		return fmt.Errorf("read file %q: %w", path, err)
 	}
 	defer file.Close()
-	return consume(file)
+	return consume(contextReader{ctx: ctx, reader: file})
+}
+
+// contextReader stops the next read after cancellation, rather than waiting
+// for a full-file copy or a line-count scan to reach EOF. It cannot interrupt
+// an individual read already blocked in the filesystem.
+type contextReader struct {
+	ctx    context.Context
+	reader io.Reader
+}
+
+func (r contextReader) Read(p []byte) (int, error) {
+	if err := r.ctx.Err(); err != nil {
+		return 0, err
+	}
+	return r.reader.Read(p)
 }
 
 func (fr *FileReader) resolveWorkspacePath(path string) (string, error) {
