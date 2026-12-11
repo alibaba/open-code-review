@@ -246,7 +246,7 @@ Her satır bir olaydır: gönderilen istem, LLM yanıtı, araç çağrısı, ara
 
 ## Telemetri {#telemetry}
 
-Telemetri etkinse ajan üç tür işlem akışı span'i üretir: tüm işi kapsayan `review.run`, fark yüklemeyi kapsayan `diff.parse` ve incelenen her grup için `subtask.execute.group.<group-key>`. Ayrıca karar noktalarında kısa ömürlü `event.<name>` span'leri oluşur (`plan.skipped`, `token.threshold.exceeded`, `subtask.error` vb.). Ana döngüde LLM istekleri ve araç çağrıları da span üretir ve metriklere kaydedilir. İstem ve yanıt içeriği telemetriye **asla** eklenmez; `OCR_CONTENT_LOGGING` bayrağı tanımlıdır ancak şu anda etkisizdir. Tam şema için [Telemetri](../telemetry/) belgesine bakın.
+Telemetri etkinse ajan üç tür işlem akışı span'i üretir: tüm işi kapsayan `review.run`, fark yüklemeyi kapsayan `diff.parse` ve incelenen her grup için `subtask.execute.group` (grup anahtarı `group.label` özniteliğinde taşınır). Ayrıca karar noktalarında kısa ömürlü `event.<name>` span'leri oluşur (`plan.skipped`, `token.threshold.exceeded`, `subtask.error` vb.). Ana döngüde LLM istekleri ve araç çağrıları da span üretir ve metriklere kaydedilir. İstem ve yanıt içeriği telemetriye **asla** eklenmez; `OCR_CONTENT_LOGGING` bayrağı tanımlıdır ancak şu anda etkisizdir. Tam şema için [Telemetri](../telemetry/) belgesine bakın.
 
 ## Otomatikleştirilmeyen işlemler {#what-s-not-automated}
 

@@ -1457,7 +1457,7 @@ func diffsChurn(diffs []model.Diff) (total, maxFile int64) {
 // class recorded at its trigger point. A completed review returns (true, nil, nil).
 func (a *Agent) executeGroupSubtask(ctx context.Context, g FileGroup) (bool, *subtaskStop, error) {
 	groupKey := fileGroupKey(g.Diffs)
-	ctx, span := telemetry.StartSpan(ctx, "subtask.execute.group."+groupKey)
+	ctx, span := telemetry.StartSpan(ctx, "subtask.execute.group")
 	defer span.End()
 
 	totalChanged, maxFileChanged := diffsChurn(g.Diffs)
