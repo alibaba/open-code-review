@@ -678,6 +678,72 @@ func TestOpenAIClient_StopsAfterSecondTruncatedResponse(t *testing.T) {
 	}
 }
 
+func TestOpenAIClient_NullBodyAfterTruncationReturnsError(t *testing.T) {
+	// A JSON null body decodes to a nil completion with no error, so the retry recovery
+	// has to report it instead of mapping nil.
+	const truncatedBody = `{
+		"id":"chatcmpl-null",
+		"object":"chat.completion",
+		"model":"gpt-retry",
+		"choices":[{"index":0,"message":{"role":"assistant","content":"recovered"},"finish_reason":"stop"}]
+	}`
+
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if requests.Add(1) == 1 {
+			w.Header().Set("Content-Length", fmt.Sprint(len(truncatedBody)))
+			_, _ = fmt.Fprint(w, truncatedBody[:len(truncatedBody)/2])
+			return
+		}
+		_, _ = fmt.Fprint(w, "null")
+	}))
+	defer server.Close()
+
+	client := NewOpenAIClient(ClientConfig{
+		URL:    server.URL + "/v1",
+		APIKey: "test-key",
+		Model:  "gpt-retry",
+	})
+
+	resp, err := client.CompletionsWithCtx(context.Background(), ChatRequest{
+		Messages: []Message{{Role: "user", Content: "ping"}},
+	})
+	if resp != nil {
+		t.Fatalf("response = %#v, want nil", resp)
+	}
+	if err == nil {
+		t.Fatal("error = nil, want an error for an empty completion")
+	}
+	if got := requests.Load(); got != 2 {
+		t.Fatalf("requests = %d, want 2", got)
+	}
+}
+
+func TestOpenAIClient_NullBodyReturnsError(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = fmt.Fprint(w, "null")
+	}))
+	defer server.Close()
+
+	client := NewOpenAIClient(ClientConfig{
+		URL:    server.URL + "/v1",
+		APIKey: "test-key",
+		Model:  "gpt-retry",
+	})
+
+	resp, err := client.CompletionsWithCtx(context.Background(), ChatRequest{
+		Messages: []Message{{Role: "user", Content: "ping"}},
+	})
+	if resp != nil {
+		t.Fatalf("response = %#v, want nil", resp)
+	}
+	if err == nil {
+		t.Fatal("error = nil, want an error for an empty completion")
+	}
+}
+
 func TestOpenAIClient_DoesNotRetryNonRetryableError(t *testing.T) {
 	var requests atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
