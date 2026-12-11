@@ -30,6 +30,8 @@ Otomatik güncellemeyi kapatmak için `OCR_NO_UPDATE` değişkenine boş olmayan
 export OCR_NO_UPDATE=1
 ```
 
+Bu ayar arka plandaki güncelleme denetimlerini ve otomatik yükseltmeleri kapatır. Önceden önbelleğe alınmış yükseltme bildirimi yine de görünebilir.
+
 #### Kaldırma {#uninstalling}
 
 ```bash
