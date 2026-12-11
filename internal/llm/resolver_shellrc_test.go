@@ -39,7 +39,7 @@ func TestTryShellRC(t *testing.T) {
 	// A complete rc file yields a resolved endpoint.
 	rc := "export ANTHROPIC_BASE_URL=\"https://example.test\"\n" +
 		"export ANTHROPIC_AUTH_TOKEN='tok-123'\n" +
-		"export ANTHROPIC_MODEL=claude-x\n"
+		"export ANTHROPIC_MODEL='claude-x' # model selection\n"
 	if err := os.WriteFile(filepath.Join(home, ".zshrc"), []byte(rc), 0o644); err != nil {
 		t.Fatalf("write .zshrc: %v", err)
 	}
