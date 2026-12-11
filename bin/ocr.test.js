@@ -7,7 +7,12 @@ const assert = require("assert");
 const os = require("os");
 const { EventEmitter } = require("events");
 
-const { launcherExitCode, installSignalHandlers } = require("./ocr");
+const { launcherExitCode, installSignalHandlers, updateCooldownMs } = require("./ocr");
+
+for (const value of [undefined, "", "invalid", "0", "-5"]) {
+  assert.strictEqual(updateCooldownMs(value), 18 * 60 * 1000);
+}
+assert.strictEqual(updateCooldownMs("5"), 5 * 60 * 1000);
 
 // Normal exits pass the child's status through unchanged.
 assert.strictEqual(launcherExitCode({ status: 0 }), 0);

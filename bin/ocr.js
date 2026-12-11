@@ -57,7 +57,12 @@ function installSignalHandlers(child, platform, signalTarget) {
   };
 }
 
-module.exports = { launcherExitCode, forwardSignal, installSignalHandlers };
+function updateCooldownMs(value) {
+  const minutes = parseInt(value, 10);
+  return (Number.isFinite(minutes) && minutes > 0 ? minutes : 18) * 60 * 1000;
+}
+
+module.exports = { launcherExitCode, forwardSignal, installSignalHandlers, updateCooldownMs };
 
 if (require.main !== module) {
   // Required as a module (tests); the launcher body below must not run.
@@ -89,8 +94,7 @@ try {
 if (!process.env.OCR_NO_UPDATE) {
   const stateDir = path.join(os.homedir(), ".opencodereview");
   const tsFile = path.join(stateDir, "last-update-check");
-  const cooldownMs =
-    (parseInt(process.env.OCR_UPDATE_INTERVAL, 10) || 18) * 60 * 1000;
+  const cooldownMs = updateCooldownMs(process.env.OCR_UPDATE_INTERVAL);
 
   let shouldCheck = true;
   try {
