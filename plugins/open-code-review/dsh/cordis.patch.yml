@@ -1,0 +1,5 @@
+- insert:
+    - id: open-code-review-tools
+      name: '@alibaba-group/dsh-open-code-review/tool'
+    - id: open-code-review-commands
+      name: '@alibaba-group/dsh-open-code-review/command'
