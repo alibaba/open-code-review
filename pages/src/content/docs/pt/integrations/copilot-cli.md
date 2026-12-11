@@ -76,9 +76,9 @@ a tarefa: o Copilot escolhe a skill pela descrição dela:
 
 | Você diz | O que a skill executa |
 | --- | --- |
-| "revise minhas alterações" | `ocr review --audience agent` (staged, unstaged, não rastreados) |
+| "revise minhas alterações" | `ocr review --audience agent --analysis --format json` (staged, unstaged, não rastreados) |
 | `42` | `python3 "$SKILL_DIR/scripts/review_pr.py" 42` |
-| "revise o commit abc123" | `ocr review --commit abc123` |
+| "revise o commit abc123" | `ocr review --audience agent --commit abc123 --analysis --format json` |
 
 A skill aciona o `ocr` com o modelo configurado nele e relata os
 apontamentos agrupados por severidade. Se preferir não configurar um

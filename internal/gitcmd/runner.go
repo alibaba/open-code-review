@@ -46,6 +46,7 @@ type Runner struct {
 	configArgs      []string
 	configuredRepo  string
 	effectiveConfig bool
+	snapshotEnv     []string
 }
 
 func (r *Runner) ConfigBool(ctx context.Context, repoDir, key string) (bool, error) {
@@ -65,6 +66,83 @@ func (r *Runner) WithAttributeSource(revision string) *Runner {
 	view := *r
 	view.configArgs = append(slices.Clone(r.configArgs), "--attr-source="+revision)
 	return &view
+}
+
+func (r *Runner) WithoutLazyFetch() *Runner {
+	view := *r
+	view.noLazyFetch = true
+	return &view
+}
+
+func (r *Runner) WithSnapshotStorage(ctx context.Context, directory string) (*Runner, error) {
+	if r == nil || r.configuredRepo == "" || !filepath.IsAbs(directory) {
+		return nil, errors.New("snapshot storage requires an Analysis Git view and a private absolute directory")
+	}
+	objects, err := r.Output(ctx, r.configuredRepo, "rev-parse", "--path-format=absolute", "--git-path", "objects")
+	if err != nil {
+		return nil, err
+	}
+	objectPath := strings.TrimSuffix(string(objects), "\n")
+	if !filepath.IsAbs(objectPath) || strings.ContainsAny(objectPath, "\r\n") {
+		return nil, fmt.Errorf("unsupported Git object directory")
+	}
+	info := filepath.Join(directory, "objects", "info")
+	if err := os.MkdirAll(info, 0700); err != nil {
+		return nil, err
+	}
+	if err := os.WriteFile(filepath.Join(info, "alternates"), []byte(objectPath+"\n"), 0600); err != nil {
+		return nil, err
+	}
+	indexPath := filepath.Join(directory, "index")
+	source, err := r.Output(ctx, r.configuredRepo, "rev-parse", "--path-format=absolute", "--git-path", "index")
+	if err != nil {
+		return nil, err
+	}
+	if err := copySnapshotIndex(strings.TrimSuffix(string(source), "\n"), indexPath); err != nil {
+		return nil, err
+	}
+	view := *r
+	view.noLazyFetch = true
+	view.configArgs = append(slices.Clone(r.configArgs), "-c", "core.splitIndex=false", "-c", "core.untrackedCache=false", "-c", "commit.gpgSign=false")
+	view.snapshotEnv = []string{"GIT_INDEX_FILE=" + indexPath, "GIT_OBJECT_DIRECTORY=" + filepath.Join(directory, "objects"),
+		"GIT_AUTHOR_NAME=OCR", "GIT_AUTHOR_EMAIL=ocr@localhost", "GIT_COMMITTER_NAME=OCR", "GIT_COMMITTER_EMAIL=ocr@localhost"}
+	format, err := r.Output(ctx, r.configuredRepo, "rev-parse", "--show-object-format")
+	if err != nil {
+		return nil, err
+	}
+	probe := filepath.Join(directory, "index-probe.git")
+	if _, err := r.Output(ctx, r.configuredRepo, "init", "--bare", "--template=", "--object-format="+strings.TrimSpace(string(format)), probe); err != nil {
+		return nil, err
+	}
+	shared, err := view.Output(ctx, probe, "--git-dir="+probe, "rev-parse", "--shared-index-path")
+	if err != nil || len(bytes.TrimSpace(shared)) != 0 {
+		return nil, errors.Join(errors.New("cannot isolate the copied Git index from shared indexes"), err)
+	}
+	return &view, nil
+}
+
+func copySnapshotIndex(source, destination string) error {
+	index, err := os.Open(source)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer index.Close()
+	info, err := index.Stat()
+	if err != nil {
+		return err
+	}
+	private, err := os.OpenFile(destination, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if err != nil {
+		return err
+	}
+	_, err = io.Copy(private, index)
+	if err := errors.Join(err, private.Close()); err != nil {
+		return err
+	}
+	return os.Chtimes(destination, info.ModTime(), info.ModTime())
 }
 
 func (r *Runner) ForAnalysis(ctx context.Context, repo string) (*Runner, error) {
@@ -156,6 +234,7 @@ func (r *Runner) command(ctx context.Context, repoDir string, args ...string) *e
 			cmd.Env = append(cmd.Env, entry)
 		}
 		cmd.Env = append(cmd.Env, "GIT_OPTIONAL_LOCKS=0", "LC_ALL=C", "GIT_TERMINAL_PROMPT=0", "GIT_ASKPASS=", "SSH_ASKPASS_REQUIRE=force", "SSH_ASKPASS=")
+		cmd.Env = append(cmd.Env, r.snapshotEnv...)
 		if r.noLazyFetch {
 			cmd.Env = append(cmd.Env, "GIT_NO_LAZY_FETCH=1", "GIT_ALLOW_PROTOCOL=")
 		}
@@ -355,7 +434,7 @@ func (b *boundedStderr) Bytes() []byte {
 // capture runs a git command and returns its stdout and stderr. With combined
 // set, stderr is folded into the same pipe so relative write order is preserved,
 // matching exec.Cmd.CombinedOutput.
-func (r *Runner) capture(ctx context.Context, repoDir string, combined bool, stderrSink stderrCollector, args ...string) ([]byte, []byte, error) {
+func (r *Runner) capture(ctx context.Context, repoDir string, input io.Reader, combined bool, stderrSink stderrCollector, args ...string) ([]byte, []byte, error) {
 	outPipe, err := newOutputPipe()
 	if err != nil {
 		return nil, nil, err
@@ -378,6 +457,7 @@ func (r *Runner) capture(ctx context.Context, repoDir string, combined bool, std
 	}
 
 	cmd := r.command(ctx, repoDir, args...)
+	cmd.Stdin = input
 	cmd.Stdout = outPipe.w
 	if combined {
 		cmd.Stderr = outPipe.w
@@ -444,12 +524,16 @@ func (r *Runner) Run(ctx context.Context, repoDir string, args ...string) (strin
 	}
 	defer r.release()
 
-	out, _, err := r.capture(ctx, repoDir, true, nil, args...)
+	out, _, err := r.capture(ctx, repoDir, nil, true, nil, args...)
 	return string(out), err
 }
 
 // Output executes a git command and returns stdout only.
 func (r *Runner) Output(ctx context.Context, repoDir string, args ...string) ([]byte, error) {
+	return r.OutputWithInput(ctx, repoDir, nil, args...)
+}
+
+func (r *Runner) OutputWithInput(ctx context.Context, repoDir string, input io.Reader, args ...string) ([]byte, error) {
 	if err := r.acquire(ctx); err != nil {
 		return nil, err
 	}
@@ -457,7 +541,7 @@ func (r *Runner) Output(ctx context.Context, repoDir string, args ...string) ([]
 
 	// Keep Output's stderr retention bounded like exec.Cmd.Output; a caller
 	// that wants the full diagnostic stream uses RunSplit.
-	out, _, err := r.capture(ctx, repoDir, false, &boundedStderr{}, args...)
+	out, _, err := r.capture(ctx, repoDir, input, false, &boundedStderr{}, args...)
 	if r.analysisExitError(err) {
 		return nil, ErrAnalysisGitRead
 	}
@@ -480,7 +564,7 @@ func (r *Runner) runSplit(ctx context.Context, repoDir string, grep bool, args .
 	defer r.release()
 
 	var stderrBuf bytes.Buffer
-	out, stderr, err := r.capture(ctx, repoDir, false, &stderrBuf, args...)
+	out, stderr, err := r.capture(ctx, repoDir, nil, false, &stderrBuf, args...)
 	if r.configuredRepo == "" {
 		return string(out), stderrBuf.String(), err
 	}
@@ -507,9 +591,8 @@ func (r *Runner) runSplit(ctx context.Context, repoDir string, grep bool, args .
 }
 
 func (r *Runner) confirmGrepMiss(ctx context.Context, repoDir string, args ...string) error {
-	offline := *r
-	offline.noLazyFetch = true
-	stdout, stderr, err := offline.capture(ctx, repoDir, false, &boundedStderr{}, args...)
+	offline := r.WithoutLazyFetch()
+	stdout, stderr, err := offline.capture(ctx, repoDir, nil, false, &boundedStderr{}, args...)
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}

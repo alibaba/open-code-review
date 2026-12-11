@@ -147,7 +147,8 @@ type Args struct {
 	// SealedInput pins this run to commit endpoints a pre-flight resolve already
 	// froze, instead of resolving From/To/Commit or workspace HEAD again. Admission
 	// and code tools must use the same immutable endpoints as the diff.
-	SealedInput *diff.InputResolution
+	SealedInput       *diff.InputResolution
+	WorkspaceSnapshot *diff.WorkspaceSnapshot
 
 	// MaxTokensBudget caps the aggregate token usage (input+output) across the
 	// whole run; dispatch stops once the running total + a per-group look-ahead
@@ -290,7 +291,18 @@ func (a *Agent) Run(ctx context.Context) ([]model.LlmComment, error) {
 
 	// Keep later review work under the incoming parent, not the short-lived parse span.
 	parseCtx, diffSpan := telemetry.StartSpan(ctx, "diff.parse")
-	if err := a.loadDiffs(parseCtx); err != nil {
+	var decisions []fileDecision
+	var kept []model.Diff
+	var counts selectionCounts
+	err := a.loadDiffs(parseCtx)
+	if err == nil {
+		decisions = a.selectFiles(a.diffs)
+		kept, counts = summarizeSelection(decisions)
+		if snapshot := a.args.WorkspaceSnapshot; snapshot != nil {
+			err = snapshot.LoadSelectedContent(parseCtx, a.args.RepoDir, kept)
+		}
+	}
+	if err != nil {
 		diffSpan.End()
 		// The builder already exists (agent.New created session + manifest), but
 		// no item was selected yet. Record the run-level input failure at this
@@ -320,15 +332,11 @@ func (a *Agent) Run(ctx context.Context) ([]model.LlmComment, error) {
 	telemetry.SetAttr(diffSpan, "lines.deleted", int64(a.totalDeletions))
 	diffSpan.End()
 
-	// Build the read-only DiffMap from ALL parsed diffs (before filtering)
+	// Build the read-only DiffMap from ALL parsed diffs
 	// so the LLM can query diffs of related but filtered-out files.
 	a.injectDiffMap()
 	a.args.Tools.Freeze()
 
-	// Apply the one pre-dispatch selection — the same call `--preview` makes —
-	// so the set reported here is the set registerCoverage seals below.
-	decisions := a.selectFiles(a.diffs)
-	kept, counts := summarizeSelection(decisions)
 	totalChanged := len(a.diffs)
 	reviewCount := counts.Selected
 	fmt.Fprintf(stdout.Writer(), "[ocr] %d file(s) changed, reviewing %d in %s\n", totalChanged, reviewCount, a.args.RepoDir)
@@ -602,12 +610,18 @@ func (a *Agent) newDiffProvider() *diff.Provider {
 func (a *Agent) loadDiffs(ctx context.Context) error {
 	provider := a.newDiffProvider()
 
-	parsed, err := provider.GetDiff(ctx)
-	if err != nil {
-		return fmt.Errorf("get diffs: %w", err)
+	if snapshot := a.args.WorkspaceSnapshot; snapshot != nil {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		a.diffs = snapshot.Diffs()
+	} else {
+		parsed, err := provider.GetDiff(ctx)
+		if err != nil {
+			return fmt.Errorf("get diffs: %w", err)
+		}
+		a.diffs = parsed
 	}
-
-	a.diffs = parsed
 
 	// Freeze this run's real commit endpoints and repository identity while the
 	// git-backed provider and a live context are in hand; finalizeManifest reads
@@ -622,7 +636,7 @@ func (a *Agent) loadDiffs(ctx context.Context) error {
 		a.totalDeletions += d.Deletions
 	}
 
-	return nil
+	return ctx.Err()
 }
 
 // injectDiffMap builds a read-only DiffMap from parsed diffs and sets it
@@ -998,6 +1012,8 @@ func (a *Agent) manifestMode() string {
 func (a *Agent) manifestInput() session.ManifestInput {
 	in := session.ManifestInput{Mode: a.manifestMode()}
 	switch in.Mode {
+	case session.InputModeWorkspace:
+		in.WorkspaceSnapshot = a.args.WorkspaceSnapshot != nil
 	case session.InputModeRange:
 		in.RequestedFrom = a.args.From
 		in.RequestedHead = a.args.To

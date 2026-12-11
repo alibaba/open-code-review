@@ -5,6 +5,7 @@
 package rules
 
 import (
+	"context"
 	"embed"
 	"encoding/json"
 	"fmt"
@@ -22,6 +23,11 @@ import (
 // Resolver resolves a review rule for a file path.
 type Resolver interface {
 	Resolve(path string) string
+}
+
+type LoadedResolver interface {
+	Resolver
+	WithWorkspaceSnapshot(context.Context, string, *gitcmd.Runner) (LoadedResolver, *FileFilter, error)
 }
 
 // PathRule is a single pattern→rule entry preserving declaration order.
@@ -268,7 +274,7 @@ type composedResolver struct {
 	custom  *ProjectRule // highest: --rule flag
 	project *ProjectRule // high: .opencodereview/rule.json
 	global  *ProjectRule // low: ~/.opencodereview/rule.json
-	system  systemLayer  // lowest: embedded default, decorated by sniffer
+	system  *sniffer     // lowest: embedded default, decorated by sniffer
 }
 
 // ResolverOptions carries the optional git context the resolver needs to read
@@ -297,7 +303,7 @@ type ResolverOptions struct {
 // than the composed resolver) keeps user layers outranking the sniff.
 //
 // It also returns a FileFilter with the merged include/exclude patterns from all layers.
-func NewResolver(repoDir, customRulePath string, opts ResolverOptions) (Resolver, *FileFilter, error) {
+func NewResolver(repoDir, customRulePath string, opts ResolverOptions) (LoadedResolver, *FileFilter, error) {
 	sysRule, err := LoadDefault()
 	if err != nil {
 		return nil, nil, err
@@ -647,13 +653,12 @@ func readRuleFileSafe(path string, confineRoot string) (string, error) {
 		return "", fmt.Errorf("unsupported extension %q, only .md/.txt/.markdown allowed", filepath.Ext(resolved))
 	}
 
-	const maxSize = 512 * 1024
 	info, err := os.Stat(resolved)
 	if err != nil {
 		return "", err
 	}
-	if info.Size() > maxSize {
-		return "", fmt.Errorf("file too large (%d bytes, max %d)", info.Size(), maxSize)
+	if info.Size() > maxRuleFileSize {
+		return "", fmt.Errorf("file too large (%d bytes, max %d)", info.Size(), maxRuleFileSize)
 	}
 
 	content, err := os.ReadFile(resolved)

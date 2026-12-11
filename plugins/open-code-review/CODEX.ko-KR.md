@@ -9,7 +9,7 @@
 ```text
 Codex
   └─ Open Code Review plugin
-      └─ ocr review --audience agent
+      └─ ocr review --audience agent --analysis --format json
 ```
 
 ## 사전 준비
@@ -75,22 +75,24 @@ codex
 
 ## 내부적으로 실행되는 명령
 
+새 workspace, commit, 범위 리뷰에서 skill은 기본적으로 `--analysis --format json`을 추가합니다. 워크스페이스에서는 Review와 Analysis가 시작 시점의 같은 스냅샷을 읽습니다. 미리보기, 재개, SARIF 출력 또는 명시적인 분석 생략 요청에는 `--analysis`를 추가하지 않습니다.
+
 현재 workspace 변경사항 검토:
 
 ```bash
-ocr review --audience agent
+ocr review --audience agent --analysis --format json
 ```
 
 특정 commit 검토:
 
 ```bash
-ocr review --audience agent --commit <sha>
+ocr review --audience agent --commit <sha> --analysis --format json
 ```
 
 브랜치 비교:
 
 ```bash
-ocr review --audience agent --from <base-ref> --to <head-ref>
+ocr review --audience agent --from <base-ref> --to <head-ref> --analysis --format json
 ```
 
 미리보기:

@@ -5,6 +5,10 @@ package main
 
 import (
 	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -16,6 +20,59 @@ import (
 	"github.com/alibaba/open-code-review/internal/session"
 	"github.com/alibaba/open-code-review/internal/tool"
 )
+
+func TestSnapshotReadersAndRuleFilter(test *testing.T) {
+	freshOCRHome(test)
+	repo := initResumeRepo(test)
+	commitFile(test, repo, "deleted.go", "before\n", "base")
+	gitIn(test, repo, "rm", "deleted.go")
+	if err := os.Mkdir(filepath.Join(repo, "pkg"), 0700); err != nil {
+		test.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(repo, "pkg", "new.go"), []byte("added\n"), 0600); err != nil {
+		test.Fatal(err)
+	}
+	rule := filepath.Join(test.TempDir(), "rule.json")
+	writeRule := func(pattern string) {
+		test.Helper()
+		if err := os.WriteFile(rule, []byte(`{"exclude":["`+pattern+`"],"rules":[{"path":"*.go","rule":"`+pattern+`"}]}`), 0600); err != nil {
+			test.Fatal(err)
+		}
+	}
+	writeRule("old.go")
+	cc, err := loadCommonContext(repo, rule, "", 0, 1, true)
+	if err != nil {
+		test.Fatal(err)
+	}
+	opts := reviewOptions{rulePath: rule, excludes: "cli.go"}
+	applyCLIExcludes(cc, splitPaths(opts.excludes))
+	setup, err := prepareReviewCodeTools(test.Context(), repo, opts, cc.GitRunner, nil)
+	if err != nil {
+		test.Fatal(err)
+	}
+	if err := os.Remove(rule); err != nil {
+		test.Fatal(err)
+	}
+	if err := setup.captureWorkspace(test.Context(), cc, opts); err != nil {
+		test.Fatal(err)
+	}
+	defer setup.snapshot.Close()
+	input := analysisInputForReview(cc, opts, &llmRuntime{}, "review", *setup.resolution).input
+	if cc.Resolver.Resolve("new.go") != "old.go" || !slices.Equal(input.ExcludePatterns, []string{"old.go", "cli.go"}) {
+		test.Fatalf("rule text and filters differ: %q, %v", cc.Resolver.Resolve("new.go"), input.ExcludePatterns)
+	}
+	provider := &tool.FileReadProvider{Access: setup.access}
+	for _, fixture := range []struct {
+		side, path string
+		missing    bool
+	}{{"new", "deleted.go", true}, {"old", "pkg/new.go", true}, {"new", "pkg", false}} {
+		_, err := provider.Execute(test.Context(), map[string]any{"file_path": fixture.path, "side": fixture.side})
+		var pathErr *tool.FileReadPathError
+		if !errors.As(err, &pathErr) || errors.Is(err, os.ErrNotExist) != fixture.missing || (!fixture.missing && !strings.Contains(err.Error(), "directory")) {
+			test.Errorf("%s/%s: %v", fixture.side, fixture.path, err)
+		}
+	}
+}
 
 func TestPrepareReviewCodeTools(test *testing.T) {
 	repo := initResumeRepo(test)

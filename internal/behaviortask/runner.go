@@ -17,6 +17,7 @@ import (
 
 	"github.com/alibaba/open-code-review/internal/config/template"
 	"github.com/alibaba/open-code-review/internal/config/toolsconfig"
+	"github.com/alibaba/open-code-review/internal/diff"
 	"github.com/alibaba/open-code-review/internal/gitcmd"
 	"github.com/alibaba/open-code-review/internal/llm"
 	"github.com/alibaba/open-code-review/internal/llmloop"
@@ -103,7 +104,11 @@ func NewRunner(ctx context.Context, deps Deps, input Input) (*Runner, error) {
 	if err != nil {
 		return nil, err
 	}
-	definitions, err = toolsconfig.WithComparisonSides(definitions)
+	withSides := toolsconfig.WithComparisonSides
+	if input.Snapshot != nil {
+		withSides = toolsconfig.WithSnapshotSides
+	}
+	definitions, err = withSides(definitions)
 	if err != nil {
 		return nil, err
 	}
@@ -292,6 +297,8 @@ func FailureSummary(err error) string {
 		return ErrInitialPromptTooLarge.Error()
 	case errors.As(err, &view):
 		return view.Error()
+	case errors.Is(err, diff.ErrWorkspaceSnapshot):
+		return diff.ErrWorkspaceSnapshot.Error()
 	case errors.Is(err, gitcmd.ErrAnalysisGitRead):
 		return "analysis preparation: could not read the Git comparison"
 	case errors.Is(err, ErrArtifactLocation):

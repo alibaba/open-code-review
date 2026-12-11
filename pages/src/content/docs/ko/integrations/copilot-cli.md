@@ -74,9 +74,9 @@ Copilot CLI는 프로젝트의 `.agents/skills/`와 `.claude/skills/`도 인식�
 
 | 이렇게 말하면 | 스킬이 실행하는 명령 |
 | --- | --- |
-| "내 변경 사항을 리뷰해 줘" | `ocr review --audience agent` (스테이징된 변경, 스테이징되지 않은 변경, 추적되지 않은 파일) |
+| "내 변경 사항을 리뷰해 줘" | `ocr review --audience agent --analysis --format json` (스테이징된 변경, 스테이징되지 않은 변경, 추적되지 않은 파일) |
 | `42` | `python3 "$SKILL_DIR/scripts/review_pr.py" 42` |
-| "커밋 abc123을 리뷰해 줘" | `ocr review --commit abc123` |
+| "커밋 abc123을 리뷰해 줘" | `ocr review --audience agent --commit abc123 --analysis --format json` |
 
 스킬은 자체 설정된 모델로 `ocr`을 구동하고, 발견 사항을 심각도별로 묶어 보고합니다.
 `ocr`용 LLM을 따로 설정하고 싶지 않다면 [위임 모드](../delegate/)를 사용해 보세요.

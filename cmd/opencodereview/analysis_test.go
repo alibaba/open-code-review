@@ -42,8 +42,8 @@ func TestAnalysisFlags(test *testing.T) {
 		wantTo string
 	}{
 		{[]string{}, true, ""},
-		{[]string{"--analysis"}, false, ""},
-		{[]string{"--analysis", "--analysis-max-tokens-budget", "0"}, false, ""},
+		{[]string{"--analysis"}, true, ""},
+		{[]string{"--analysis", "--analysis-max-tokens-budget", "0"}, true, ""},
 		{[]string{"--analysis-max-tokens-budget", "0"}, true, ""},
 		{[]string{"--analysis", "--analysis-max-tokens-budget", "-1"}, false, ""},
 		{[]string{"--analysis-max-tokens-budget", "-1"}, false, ""},
@@ -68,22 +68,6 @@ func TestAnalysisFlags(test *testing.T) {
 		if len(fixture.args) == 0 && opts.analysisMaxTokensBudget != 0 {
 			test.Fatalf("expected unlimited analysis budget by default, got %d", opts.analysisMaxTokensBudget)
 		}
-	}
-}
-
-func TestWorkspaceAnalysisRejectedBeforeReview(test *testing.T) {
-	output := filepath.Join(test.TempDir(), "review.json")
-	err := runReview([]string{"--analysis", "--repo", filepath.Join(test.TempDir(), "missing"), "--output", output})
-	if err == nil {
-		test.Fatal("workspace analysis unexpectedly succeeded")
-	}
-	for _, hint := range []string{"workspace mode", "omit --analysis", "--commit", "--from"} {
-		if !strings.Contains(err.Error(), hint) {
-			test.Fatalf("missing %q in %v", hint, err)
-		}
-	}
-	if _, err := os.Stat(output); !errors.Is(err, os.ErrNotExist) {
-		test.Fatalf("unexpected output: %v", err)
 	}
 }
 

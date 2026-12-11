@@ -265,6 +265,7 @@ type ManifestRepository struct {
 // copying the parent's.
 type ManifestInput struct {
 	Mode                 string `json:"mode"`
+	WorkspaceSnapshot    bool   `json:"workspace_snapshot,omitempty"`
 	RequestedFrom        string `json:"requested_from,omitempty"`
 	RequestedHead        string `json:"requested_head,omitempty"`
 	ResolvedBase         string `json:"resolved_base,omitempty"`

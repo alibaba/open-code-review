@@ -70,9 +70,9 @@ skill 的描述自动选用：
 
 | 你说 | skill 会运行什么 |
 | --- | --- |
-| "review my changes" | `ocr review --audience agent` (staged, unstaged, untracked) |
+| "review my changes" | `ocr review --audience agent --analysis --format json` (staged, unstaged, untracked) |
 | `42` | `python3 "$SKILL_DIR/scripts/review_pr.py" 42` |
-| "review commit abc123" | `ocr review --commit abc123` |
+| "review commit abc123" | `ocr review --audience agent --commit abc123 --analysis --format json` |
 
 该 skill 用自身配置的模型驱动 `ocr`，并按严重程度分组报告发现。如果你不想为
 `ocr` 单独配置 LLM，可以试试[委托模式](../delegate/)——由宿主 agent（Copilot）

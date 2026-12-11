@@ -218,7 +218,7 @@ func (fr *FileReader) readGitBlob(ctx context.Context, path string, consume func
 		return nil
 	}
 	var exitErr *exec.ExitError
-	if !errors.As(readErr, &exitErr) {
+	if !errors.As(readErr, &exitErr) && !errors.Is(readErr, gitcmd.ErrAnalysisGitRead) {
 		return fmt.Errorf("read %s: %w", object, readErr)
 	}
 	if !root {
