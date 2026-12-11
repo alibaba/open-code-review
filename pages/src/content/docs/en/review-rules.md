@@ -33,6 +33,7 @@ is always _some_ rule resolved.
 {
   "include": ["src/**/*.{ts,tsx}", "src/**/*.go"],
   "exclude": ["**/*.test.ts", "**/generated/**"],
+  "allow_provider_directories": ["vendor/"],
   "rules": [
     {
       "path": "src/api/**/*.go",
@@ -46,7 +47,7 @@ is always _some_ rule resolved.
 }
 ```
 
-Three independent fields:
+Four independent fields:
 
 - `include` — optional. Glob patterns that _bypass_ built-in default
   exclude patterns (test-file exclusions — see below) **and the
@@ -55,6 +56,12 @@ Three independent fields:
   `default_path` checks and may still be reviewed.
 - `exclude` — optional. Glob patterns for files OCR must _not_ review.
   Highest precedence among user-configured filters.
+- `allow_provider_directories` — optional. Exact built-in directory prefixes
+  whose **tracked** changes may proceed to review. This is intended for a
+  personal `--rule` file when a repository intentionally modifies vendored
+  code; the repository default should normally omit it. `vendor/` is one
+  example. Untracked provider-directory files, and VCS metadata directories
+  such as `.git/`, remain unavailable to review.
 - `rules` — array of `{path, rule}` entries, evaluated **in declaration
   order**. The first `path` whose glob matches the file determines the
   prompt OCR sends to the model for that file.
@@ -300,6 +307,25 @@ That list matches by path prefix, so it catches only a directory at the
 is reported as `provider_directory`; `api/vendor/pkg/x.go` does reach it and
 is reported as `default_path`. Only the second can be brought back by an
 `include` rule.
+
+An intentionally tracked directory at the repository root — for example a
+first-party `vendor/` tree — can instead be admitted for one run with a local
+rule file, without changing the repository default:
+
+```json
+{
+  "allow_provider_directories": ["vendor/"]
+}
+```
+
+```sh
+ocr review --rule ~/ocr-rules/vendor-review.json
+```
+
+The directory then proceeds through the normal binary, secret, user-exclude,
+extension, default-path, and size gates; it is not automatically sent to the
+LLM. Only tracked files are admitted, and VCS metadata directories remain
+non-reviewable.
 
 To **review** a file that matches one of these patterns, add
 it to the user `include` list — that overrides the default-path gate (and, for
