@@ -747,7 +747,7 @@ func (a *Agent) dispatchBatch(ctx context.Context, batchIdx int, batch []model.S
 				fileCtx = ctx
 			}
 
-			completedOK, skipReason, err := a.executeSubtask(fileCtx, it)
+			completedOK, skipReason, err := a.executeSubtaskSafe(fileCtx, it)
 			if err != nil {
 				atomic.AddInt64(&a.subtaskFailed, 1)
 				a.session.RecordReviewItemFailed(it.Path, it.Path, it.Path, fingerprint, err.Error())
@@ -774,6 +774,22 @@ func (a *Agent) dispatchBatch(ctx context.Context, batchIdx int, batch []model.S
 
 	wg.Wait()
 	return dispatched, budgetHit, checkpoints, nil
+}
+
+// executeSubtaskSafe runs executeSubtask with panic isolation for the
+// per-file goroutine: a panicking review is converted into that file's error
+// so one bad LLM response cannot abort the whole run — the remaining files in
+// the batch keep going and the panic is recorded through the ordinary
+// subtask-failure path. executeSubtask's own deferred cleanup (telemetry span
+// end, per-file context cancel) still runs during unwinding before the panic
+// is converted.
+func (a *Agent) executeSubtaskSafe(ctx context.Context, it model.ScanItem) (completedOK bool, skipReason string, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			completedOK, skipReason, err = false, "", fmt.Errorf("scan subtask panicked: %v", r)
+		}
+	}()
+	return a.executeSubtask(ctx, it)
 }
 
 // executeSubtask runs the scan pipeline for one file:

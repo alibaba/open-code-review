@@ -765,6 +765,13 @@ func (c *OpenAIClient) CompletionsWithCtx(ctx context.Context, req ChatRequest) 
 	if err != nil {
 		return nil, withProviderErrorBody(err)
 	}
+	if sdkResp == nil {
+		// A 200 body of JSON null decodes cleanly into a nil *ChatCompletion,
+		// so the SDK can hand back (nil, nil) — observed under provider load.
+		// Returning the sentinel here keeps nil away from mapOpenAIResponse,
+		// which would dereference it and panic the whole run.
+		return nil, errEmptyCompletionResponse
+	}
 
 	return c.mapOpenAIResponse(sdkResp), nil
 }
@@ -1551,6 +1558,11 @@ func (c *AnthropicClient) CompletionsWithCtx(ctx context.Context, req ChatReques
 	sdkResp, err := c.sdk.Messages.New(ctx, params, opts...)
 	if err != nil {
 		return nil, c.explainError(model, err)
+	}
+	if sdkResp == nil {
+		// Same (nil, nil) decode as the OpenAI client: a null body maps to a
+		// nil message, and mapAnthropicResponse would panic on it.
+		return nil, errEmptyCompletionResponse
 	}
 
 	return c.mapAnthropicResponse(sdkResp), nil
