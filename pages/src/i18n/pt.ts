@@ -276,6 +276,7 @@ export const pt: TranslationKeys = {
   'docs.sidebar.viewer': 'Visualizador de sessões',
   'docs.sidebar.telemetry': 'Telemetria',
   'docs.sidebar.integrations': 'Integrações',
+  'docs.sidebar.codingAgents': 'Agentes de código',
   'docs.sidebar.agentSkill': 'Agent Skill',
   'docs.sidebar.claudeCode': 'Comando (Claude Code)',
   'docs.sidebar.delegate': 'Modo de delegação',
