@@ -14,7 +14,7 @@ func (provider *Provider) ResolveCommitComparison(ctx context.Context) (InputRes
 	if head == "" {
 		return InputResolution{}, fmt.Errorf("cannot resolve commit %q", provider.commit)
 	}
-	content, err := provider.runGit(ctx, "cat-file", "commit", head)
+	content, _, err := provider.runGitSplit(ctx, "cat-file", "commit", head)
 	if err != nil {
 		return InputResolution{}, fmt.Errorf("read commit %s: %w", head, err)
 	}

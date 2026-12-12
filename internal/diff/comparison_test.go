@@ -47,6 +47,22 @@ func TestResolveCommitComparison(test *testing.T) {
 	}
 }
 
+func TestResolveCommitComparisonIgnoresGitTrace(t *testing.T) {
+	repo := initBareRepo(t)
+	writeCommit(t, repo, "file.go", "package p\n", "root")
+	base := gitOut(t, repo, "rev-parse", "HEAD")
+	writeCommit(t, repo, "file.go", "package p\nconst X = 1\n", "edit")
+	head := gitOut(t, repo, "rev-parse", "HEAD")
+
+	t.Setenv("GIT_TRACE", "1")
+	for _, runner := range []*gitcmd.Runner{nil, gitcmd.New(1)} {
+		got, err := NewCommitProvider(repo, "HEAD", runner).ResolveCommitComparison(t.Context())
+		if err != nil || got.ResolvedHead != head || got.ResolvedBase != base {
+			t.Errorf("comparison with Git tracing (runner=%t) = %+v, %v; want %s..%s", runner != nil, got, err, base, head)
+		}
+	}
+}
+
 func TestResolveCommitComparisonRejectsShallowParent(test *testing.T) {
 	repo := initBareRepo(test)
 	writeCommit(test, repo, "base.txt", "base\n", "root")

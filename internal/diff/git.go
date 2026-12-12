@@ -500,7 +500,7 @@ func isASCIILetter(b byte) bool {
 // ^{commit} peel collapses a tag or tree ref to its commit; --verify --quiet
 // makes an unresolvable ref exit non-zero silently rather than printing an error.
 func (p *Provider) resolveCommit(ctx context.Context, ref string) string {
-	out, err := p.runGit(ctx, "rev-parse", "--verify", "--quiet", "--end-of-options", ref+"^{commit}")
+	out, _, err := p.runGitSplit(ctx, "rev-parse", "--verify", "--quiet", "--end-of-options", ref+"^{commit}")
 	if err != nil {
 		return ""
 	}
@@ -515,7 +515,7 @@ func (p *Provider) resolveCommit(ctx context.Context, ref string) string {
 // looks like an option. An error yields nil so the caller treats it as "no
 // unique base".
 func (p *Provider) commitParents(ctx context.Context, ref string) []string {
-	out, err := p.runGit(ctx, "rev-list", "--parents", "-n", "1", "--end-of-options", ref)
+	out, _, err := p.runGitSplit(ctx, "rev-list", "--parents", "-n", "1", "--end-of-options", ref)
 	if err != nil {
 		return nil
 	}
