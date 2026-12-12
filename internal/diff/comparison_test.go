@@ -5,6 +5,7 @@ package diff
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -60,6 +61,59 @@ func TestResolveCommitComparisonIgnoresGitTrace(t *testing.T) {
 		if err != nil || got.ResolvedHead != head || got.ResolvedBase != base {
 			t.Errorf("comparison with Git tracing (runner=%t) = %+v, %v; want %s..%s", runner != nil, got, err, base, head)
 		}
+	}
+}
+
+func TestResolveCommitRejectsDiagnosticsOnStdout(t *testing.T) {
+	shimGit(t, "echo 'trace: built-in: git rev-parse'\necho "+strings.Repeat("a", 40)+"\n")
+	provider := NewCommitProvider(t.TempDir(), "HEAD", gitcmd.New(1))
+	if got := provider.resolveCommit(t.Context(), "HEAD"); got != "" {
+		t.Fatalf("accepted %q as a commit ID", got)
+	}
+}
+
+func TestResolveCommitComparisonRejectsGraftedRoot(t *testing.T) {
+	repo := initBareRepo(t)
+	writeCommit(t, repo, "file.go", "package p\n", "base")
+	base := gitOut(t, repo, "rev-parse", "HEAD")
+	root := gitOut(t, repo, "commit-tree", "HEAD^{tree}", "-m", "another root")
+
+	// A graft adds a parent to Git's history without changing the commit header.
+	grafts := filepath.Join(t.TempDir(), "grafts")
+	if err := os.WriteFile(grafts, []byte(root+" "+base+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GIT_GRAFT_FILE", grafts)
+	got, err := NewCommitProvider(repo, root, nil).ResolveCommitComparison(t.Context())
+	if err == nil || got.BaseIsEmpty {
+		t.Fatalf("grafted root comparison = %+v, %v; want a parent mismatch", got, err)
+	}
+}
+
+func TestCommitResolutionRejectsInvalidHistory(t *testing.T) {
+	head := strings.Repeat("a", 40)
+	for name, command := range map[string]string{
+		"failed":         "exit 128",
+		"empty":          "exit 0",
+		"different head": "echo " + strings.Repeat("b", 40),
+		"non-hex parent": "echo " + head + " " + strings.Repeat("z", 40),
+		"mixed formats":  "echo " + head + " " + strings.Repeat("b", 64),
+	} {
+		t.Run(name, func(t *testing.T) {
+			shimGit(t, `case "$1" in
+rev-parse) echo `+head+` ;;
+cat-file) echo "tree `+strings.Repeat("c", 40)+`" ;;
+rev-list) `+command+` ;;
+esac`)
+			provider := NewCommitProvider(t.TempDir(), "HEAD", nil)
+			got, err := provider.ResolveCommitComparison(t.Context())
+			if err == nil || got.BaseIsEmpty {
+				t.Fatalf("unverified root comparison = %+v, %v", got, err)
+			}
+			if got := provider.ResolveInput(t.Context()); got != (InputResolution{ResolvedHead: head}) {
+				t.Errorf("expected only the verified head, got %+v", got)
+			}
+		})
 	}
 }
 

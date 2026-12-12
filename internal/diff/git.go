@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -171,8 +172,11 @@ func (p *Provider) ResolveInput(ctx context.Context) InputResolution {
 		return r
 	case ModeCommit:
 		head := p.resolveCommit(ctx, p.commit)
+		if head == "" {
+			return InputResolution{}
+		}
 		r := InputResolution{ResolvedHead: head}
-		if parents := p.commitParents(ctx, p.commit); len(parents) > 0 && head != "" {
+		if parents, err := p.commitParents(ctx, head); err == nil && len(parents) > 0 {
 			// GetDiff renders merge commits against their first parent, so the
 			// manifest must record that same concrete comparison base.
 			r.ResolvedBase = parents[0]
@@ -495,35 +499,38 @@ func isASCIILetter(b byte) bool {
 	return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z')
 }
 
+var commitIDPattern = regexp.MustCompile(`^(?:[0-9a-f]{40}|[0-9a-f]{64})$`)
+
 // resolveCommit returns the immutable commit SHA a ref points at, or "" when the
 // ref does not resolve to a commit (e.g. an unborn HEAD, or a bad ref). The
 // ^{commit} peel collapses a tag or tree ref to its commit; --verify --quiet
 // makes an unresolvable ref exit non-zero silently rather than printing an error.
 func (p *Provider) resolveCommit(ctx context.Context, ref string) string {
 	out, _, err := p.runGitSplit(ctx, "rev-parse", "--verify", "--quiet", "--end-of-options", ref+"^{commit}")
-	if err != nil {
+	id := strings.TrimSpace(out)
+	if err != nil || !commitIDPattern.MatchString(id) {
 		return ""
 	}
-	return firstLine(out)
+	return id
 }
 
-// commitParents returns the parent commit SHAs of ref: zero for a root commit,
-// one for an ordinary commit, and 2+ for a merge. It uses `rev-list --parents -n
-// 1`, whose single line is "<commit> <parent1> <parent2>…" — the leading commit
-// token is dropped, the rest are the parents. `rev-list` (unlike `rev-parse`)
-// does not echo --end-of-options, so the marker stays safe against a ref that
-// looks like an option. An error yields nil so the caller treats it as "no
-// unique base".
-func (p *Provider) commitParents(ctx context.Context, ref string) []string {
-	out, _, err := p.runGitSplit(ctx, "rev-list", "--parents", "-n", "1", "--end-of-options", ref)
+// A root still prints its own ID. Missing or unrelated output cannot confirm
+// that the resolved commit has no visible parents.
+func (p *Provider) commitParents(ctx context.Context, head string) ([]string, error) {
+	out, _, err := p.runGitSplit(ctx, "rev-list", "--parents", "-n", "1", "--end-of-options", head)
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	fields := strings.Fields(firstLine(out))
-	if len(fields) <= 1 {
-		return nil // root commit (only the commit itself, no parents) or empty
+	if len(fields) == 0 || fields[0] != head {
+		return nil, fmt.Errorf("unexpected git rev-list output for %s", head)
 	}
-	return fields[1:]
+	for _, parent := range fields[1:] {
+		if len(parent) != len(head) || !commitIDPattern.MatchString(parent) {
+			return nil, fmt.Errorf("invalid parent ID in git rev-list output for %s", head)
+		}
+	}
+	return fields[1:], nil
 }
 
 // firstLine returns the first non-empty trimmed line of git output, so a stray
