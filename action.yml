@@ -94,13 +94,18 @@ inputs:
   rule:
     description: Path to a custom rules JSON file passed to `ocr review --rule`.
     required: false
-  effort:
+  round_effort:
     description: >-
-      Review effort preset passed to `ocr review --effort`. One of: low,
+      Review round effort preset passed to `ocr review --round-effort`. One of: low,
       medium, high (case-insensitive). Empty keeps the CLI default (the
-      configured value, or medium). Requires OpenCodeReview v1.10.0 or newer.
+      configured value, or medium). Requires OpenCodeReview v2.0.0 or newer.
     required: false
     default: ''
+  effort:
+    description: >-
+      Deprecated and removed in 2.0.0. Use `round_effort` for review rounds or
+      `llm_reasoning_effort` for model reasoning effort. Setting this input fails validation.
+    required: false
   max_tokens_budget:
     description: >-
       Total token cap passed to `ocr review --max-tokens-budget`. Base-10
@@ -441,6 +446,7 @@ runs:
     - name: Validate inputs
       env:
         REVIEW_TASK_TIMEOUT: ${{ inputs.review_task_timeout }}
+        ROUND_EFFORT_INPUT: ${{ inputs.round_effort }}
         EFFORT_INPUT: ${{ inputs.effort }}
         MAX_TOKENS_BUDGET_INPUT: ${{ inputs.max_tokens_budget }}
         LLM_REASONING_EFFORT_INPUT: ${{ inputs.llm_reasoning_effort }}
@@ -467,18 +473,23 @@ runs:
         fi
         echo "REVIEW_TASK_TIMEOUT=$REVIEW_TASK_TIMEOUT_NUMBER" >> "$GITHUB_ENV"
 
+        if [ -n "${EFFORT_INPUT:-}" ]; then
+          echo "::error::The effort input was removed in 2.0.0; use round_effort for review rounds or llm_reasoning_effort for model reasoning effort"
+          exit 1
+        fi
+
         # Empty keeps the CLI default; otherwise one of the named presets.
         # Normalized to lowercase so the Run step appends a value `ocr review
-        # --effort` accepts verbatim.
-        NORMALIZED_EFFORT="$(printf '%s' "$EFFORT_INPUT" | tr '[:upper:]' '[:lower:]')"
-        case "$NORMALIZED_EFFORT" in
+        # --round-effort` accepts verbatim.
+        NORMALIZED_ROUND_EFFORT="$(printf '%s' "$ROUND_EFFORT_INPUT" | tr '[:upper:]' '[:lower:]')"
+        case "$NORMALIZED_ROUND_EFFORT" in
           ""|low|medium|high) ;;
           *)
-            echo "::error::effort must be one of: low, medium, high (got '$EFFORT_INPUT')"
+            echo "::error::round_effort must be one of: low, medium, high (got '$ROUND_EFFORT_INPUT')"
             exit 1
             ;;
         esac
-        echo "EFFORT=$NORMALIZED_EFFORT" >> "$GITHUB_ENV"
+        echo "ROUND_EFFORT=$NORMALIZED_ROUND_EFFORT" >> "$GITHUB_ENV"
 
         # Empty or 0 means unlimited; both normalize to empty so the Run step
         # simply omits the flag.
@@ -573,13 +584,13 @@ runs:
           exit 1
         fi
 
-        # --effort was introduced in v1.10.0; reject an explicit effort input
-        # on older releases instead of letting the CLI fail on an unknown flag.
+        # --round-effort replaces --effort in v2.0.0; reject an explicit round_effort
+        # input on older releases instead of letting the CLI fail on an unknown flag.
         # max_tokens_budget predates the v1.9.6 floor and llm_reasoning_effort
         # rides extra_body, so neither needs a gate.
-        if [ -n "${EFFORT:-}" ] &&
-          (( OCR_VERSION_MAJOR < 1 || (OCR_VERSION_MAJOR == 1 && OCR_VERSION_MINOR < 10) )); then
-          echo "::error::The effort input requires OpenCodeReview v1.10.0 or newer"
+        if [ -n "${ROUND_EFFORT:-}" ] &&
+          (( OCR_VERSION_MAJOR < 2 )); then
+          echo "::error::The round_effort input requires OpenCodeReview v2.0.0 or newer"
           exit 1
         fi
 
@@ -752,11 +763,11 @@ runs:
         # A timeout change shifts which runs finish and which are cut short, so
         # it shifts the partial/complete distribution the checkpoint gates on.
         OCR_FP_LLM_TIMEOUT: ${{ inputs.llm_timeout }}
-        # Effort shifts how many rounds a review runs and the budget caps how
+        # Round effort shifts how many rounds a review runs and the budget caps how
         # much it may spend; both change what a review would say, so both
         # invalidate the checkpoint. Both read the values Validate inputs
         # normalized into the environment, not the raw inputs.
-        OCR_FP_EFFORT: ${{ env.EFFORT }}
+        OCR_FP_ROUND_EFFORT: ${{ env.ROUND_EFFORT }}
         OCR_FP_MAX_TOKENS_BUDGET: ${{ env.MAX_TOKENS_BUDGET }}
         # Extra headers can point the same `llm_model` string at a different
         # backend model or a different provider entirely, so they change what a
@@ -895,7 +906,7 @@ runs:
                 process.env.OCR_FP_LLM_REASONING_EFFORT,
                 process.env.OCR_FP_LLM_AUTH_HEADER,
                 process.env.OCR_FP_LLM_TIMEOUT,
-                process.env.OCR_FP_EFFORT,
+                process.env.OCR_FP_ROUND_EFFORT,
                 process.env.OCR_FP_MAX_TOKENS_BUDGET,
                 extraHeadersDigest,
                 process.env.OCR_FP_RULE,
@@ -1001,7 +1012,7 @@ runs:
         [ -n "$OCR_REVIEW_CONCURRENCY" ] && ARGS+=(--concurrency "$OCR_REVIEW_CONCURRENCY")
         [ -n "$OCR_BACKGROUND" ] && ARGS+=(--background "$OCR_BACKGROUND")
         [ -n "$OCR_RULE" ] && ARGS+=(--rule "$OCR_RULE")
-        [ -n "${EFFORT:-}" ] && ARGS+=(--effort "$EFFORT")
+        [ -n "${ROUND_EFFORT:-}" ] && ARGS+=(--round-effort "$ROUND_EFFORT")
         [ -n "${MAX_TOKENS_BUDGET:-}" ] && ARGS+=(--max-tokens-budget "$MAX_TOKENS_BUDGET")
         report_dir="$(mktemp -d "$RUNNER_TEMP/ocr-review.XXXXXXXX")"
         echo "report_dir=$report_dir" >> "$GITHUB_OUTPUT"

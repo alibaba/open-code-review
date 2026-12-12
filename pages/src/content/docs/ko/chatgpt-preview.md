@@ -26,7 +26,7 @@ OAuth 등록은 OpenID Connect 및 OpenAI 범위를 모두 요청합니다. `ope
 
 모델 목록은 현재 계정에서 볼 수 있는 제안과 표시 이름을 서버 순서로 보여줍니다. 모델을 설정하지 않으면 provider가 목록에서 첫 번째로 표시되는 모델을 선택합니다. 명시적으로 설정한 모델 또는 `--model` slug는 목록에 없어도 그대로 OpenAI에 전송됩니다. 계정에서 모델을 사용할 수 있는지는 OpenAI가 결정합니다. 이 provider에는 컴파일된 모델 제한이나 별칭이 없습니다.
 
-`extra_body`의 reasoning effort는 API 매개변수입니다. 별도의 review `--effort` 플래그는 OpenCodeReview 검토 라운드와 도구 예산을 제어합니다.
+`extra_body`의 reasoning effort는 API 매개변수입니다. 별도의 review `--round-effort` 플래그는 OpenCodeReview 검토 라운드와 도구 예산을 제어합니다.
 
 로그인하면 시스템 브라우저가 열리고 `127.0.0.1`에서만 대기합니다. `--no-browser`는 한 번 사용하는 로컬 URL을 출력합니다. CLI는 저장된 ID 토큰 힌트가 포함된 인증 URL을 출력하지 않습니다. 이 미리보기는 장치 코드 인증을 지원하지 않습니다.
 

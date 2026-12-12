@@ -213,7 +213,7 @@ Ana döngüde LLM çağrıları `llm.request` span'leri ve metrikler üretir. `o
 
 ### İncelemeler neden pahalı? {#why-are-my-reviews-so-expensive}
 
-- Çaba ayarı grup başına tur sayısını belirler: `low` = 1, `medium` (varsayılan) = 2, `high` = 3. Maliyet yaklaşık tur sayısıyla ölçeklenir; ucuz çalıştırma için en büyük etki `--effort low`, en pahalı seçenek `--effort high` olur.
+- Çaba ayarı grup başına tur sayısını belirler: `low` = 1, `medium` (varsayılan) = 2, `high` = 3. Maliyet yaklaşık tur sayısıyla ölçeklenir; ucuz çalıştırma için en büyük etki `--round-effort low`, en pahalı seçenek `--round-effort high` olur.
 - En büyük dosyası ≥ 50 değişen satır olan veya 2+ dosyası toplam ≥ 100 satır değişen gruplar planlanır. Grup başına ek LLM çağrısı gerektiğinden eşikleri **yükseltmek** maliyeti düşürür; düşürmek artırır. Sıfırda davranışları farklıdır: `PLAN_MODE_LINE_THRESHOLD` ≤ 0, *her zaman planla* demektir ve en pahalı ayardır; `PLAN_MODE_GROUP_LINE_THRESHOLD` = 0 grup eşiğini kapatır. Grup eşiği tek tetikleyiciyse plan çağrısı tasarruf edilir. Tetikleme kuralları için yukarıdaki plan aşaması sorusuna bakın.
 - `MAX_TOOL_REQUEST_TIMES = 100` geniş bir bütçedir. Tüm turları kullanan model, 3 turda bitirenden daha uzun konuşma ve fazla token üretir. Güçlü modeller genellikle daha hızlı bitirir. Sınır hatasını aşmak için `--max-tools` artırırsanız grup maliyetinin yaklaşık doğrusal artmasını bekleyin.
 - Bellek sıkıştırma da LLM çağrısıdır; uzun alt görevler inceleme yanında sıkıştırma turlarının maliyetini öder.

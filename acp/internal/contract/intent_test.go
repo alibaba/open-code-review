@@ -5,6 +5,7 @@ package contract
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -56,9 +57,9 @@ func TestBuildReviewArgs(t *testing.T) {
 			name: "workspace review with extra flags",
 			intent: ReviewIntent{
 				Type:  ReviewTypeWorkspace,
-				Extra: []string{"--effort", "high"},
+				Extra: []string{"--round-effort", "high"},
 			},
-			want: []string{"review", "--effort", "high", "--format", "json", "--audience", "human", "--color", "never"},
+			want: []string{"review", "--round-effort", "high", "--format", "json", "--audience", "human", "--color", "never"},
 		},
 		{
 			name: "unknown review type",
@@ -219,10 +220,10 @@ func TestBuildReviewArgsExtraWhitelist(t *testing.T) {
 		extra   []string
 		wantErr bool
 	}{
-		{"effort with valid value", []string{"--effort", "low"}, false},
-		{"effort with invalid value", []string{"--effort", "extreme"}, true},
-		{"effort with inline value", []string{"--effort=medium"}, false},
-		{"effort missing value", []string{"--effort"}, true},
+		{"effort with valid value", []string{"--round-effort", "low"}, false},
+		{"effort with invalid value", []string{"--round-effort", "extreme"}, true},
+		{"effort with inline value", []string{"--round-effort=medium"}, false},
+		{"effort missing value", []string{"--round-effort"}, true},
 		{"boolean no-filter", []string{"--no-filter"}, false},
 		{"boolean no-filter inline", []string{"--no-filter=true"}, false},
 		{"boolean no-filter invalid inline", []string{"--no-filter=maybe"}, true},
@@ -230,16 +231,16 @@ func TestBuildReviewArgsExtraWhitelist(t *testing.T) {
 		{"background-file with value", []string{"--background-file", "spec.md"}, false},
 		// A value that looks like a flag is rejected rather than consumed, so a
 		// typo'd invocation cannot silently swallow the following flag.
-		{"effort value looks like flag", []string{"--effort", "--no-filter"}, true},
-		{"inner flag name as value", []string{"--background", "--effort"}, true},
-		{"effort inline value looks like flag", []string{"--effort=--no-filter"}, true},
+		{"effort value looks like flag", []string{"--round-effort", "--no-filter"}, true},
+		{"inner flag name as value", []string{"--background", "--round-effort"}, true},
+		{"effort inline value looks like flag", []string{"--round-effort=--no-filter"}, true},
 		{"background inline value looks like flag", []string{"--background=--format"}, true},
-		{"bare dash as value", []string{"--effort", "-"}, true},
+		{"bare dash as value", []string{"--round-effort", "-"}, true},
 		// Empty inline values: allowed for flags without an enum, where the OCR
 		// CLI treats "" the same as omitting the flag, and rejected for enum
 		// flags, where "" is simply not a valid value.
 		{"empty inline background", []string{"--background="}, false},
-		{"empty inline effort", []string{"--effort="}, true},
+		{"empty inline effort", []string{"--round-effort="}, true},
 		// Integration flags are fixed by the adapter and must not be overridable.
 		{"output path injection", []string{"--output", "/tmp/leak"}, true},
 		{"format override", []string{"--format", "yaml"}, true},
@@ -273,7 +274,7 @@ func TestBuildReviewArgsExtraWhitelist(t *testing.T) {
 }
 
 // TestBuildScanArgsExtraWhitelist is the scan counterpart. The whitelists
-// differ between commands, so --effort is rejected here and accepted on review.
+// differ between commands, so --round-effort is rejected here and accepted on review.
 func TestBuildScanArgsExtraWhitelist(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -301,7 +302,7 @@ func TestBuildScanArgsExtraWhitelist(t *testing.T) {
 		{"repo override", []string{"--repo", "/etc"}, true},
 		{"rule override", []string{"--rule", "evil.json"}, true},
 		// review-only flags are not registered on scan.
-		{"review-only effort on scan", []string{"--effort", "high"}, true},
+		{"review-only effort on scan", []string{"--round-effort", "high"}, true},
 		{"review-only no-filter on scan", []string{"--no-filter"}, true},
 		{"review-only background-file on scan", []string{"--background-file", "spec.md"}, true},
 		{"stray value", []string{"evil"}, true},
@@ -367,7 +368,7 @@ func TestValidateExtraRejectsInvalidBooleanValues(t *testing.T) {
 }
 
 func TestExtraEnumCaseCompatibility(t *testing.T) {
-	for _, extra := range [][]string{{"--effort", "High"}, {"--effort=MEDIUM"}} {
+	for _, extra := range [][]string{{"--round-effort", "High"}, {"--round-effort=MEDIUM"}} {
 		args, err := BuildReviewArgs(&ReviewIntent{Type: ReviewTypeWorkspace, Extra: extra})
 		if err != nil {
 			t.Errorf("review %q: %v", extra, err)
@@ -399,5 +400,35 @@ func TestScanRejectsWhitespacePaddedPaths(t *testing.T) {
 		if _, err := BuildScanArgs(&ScanIntent{Paths: []string{path}}); err != nil {
 			t.Errorf("path %q rejected: %v", path, err)
 		}
+	}
+}
+
+func TestRemovedEffortFlagRejected(t *testing.T) {
+	for _, extra := range [][]string{{"--effort", "low"}, {"--effort=low"}} {
+		if _, err := BuildReviewArgs(&ReviewIntent{Type: ReviewTypeWorkspace, Extra: extra}); err == nil ||
+			!strings.Contains(err.Error(), "--round-effort") || !strings.Contains(err.Error(), "--model-effort") {
+			t.Fatalf("review extra %v error = %v, want removal message naming replacements", extra, err)
+		}
+		if _, err := BuildScanArgs(&ScanIntent{Extra: extra}); err == nil ||
+			!strings.Contains(err.Error(), "--round-effort") || !strings.Contains(err.Error(), "--model-effort") {
+			t.Fatalf("scan extra %v error = %v, want removal message naming replacements", extra, err)
+		}
+	}
+}
+
+func TestModelEffortForwarding(t *testing.T) {
+	containsPair := func(args []string) bool {
+		for i := 0; i+1 < len(args); i++ {
+			if args[i] == "--model-effort" && args[i+1] == "high" {
+				return true
+			}
+		}
+		return false
+	}
+	if args, err := BuildReviewArgs(&ReviewIntent{Type: ReviewTypeWorkspace, Extra: []string{"--model-effort", "high"}}); err != nil || !containsPair(args) {
+		t.Fatalf("review args = %v, err = %v, want --model-effort high forwarded", args, err)
+	}
+	if args, err := BuildScanArgs(&ScanIntent{Extra: []string{"--model-effort", "high"}}); err != nil || !containsPair(args) {
+		t.Fatalf("scan args = %v, err = %v, want --model-effort high forwarded", args, err)
 	}
 }

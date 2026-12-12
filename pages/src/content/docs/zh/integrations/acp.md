@@ -59,7 +59,7 @@ command -v ocr
 | 需求 | 命令 |
 | --- | --- |
 | 审查暂存、未暂存及未跟踪的变更 | `/review` |
-| 最多进行一轮审查 | `/review --effort low` |
+| 最多进行一轮审查 | `/review --round-effort low` |
 | 审查当前检出的最新提交 | `/review --commit HEAD` |
 | 比较两个已有的引用 | `/review --from main --to HEAD` |
 | 扫描目录 | `/scan --path internal/agent` |
@@ -69,7 +69,7 @@ review 要求工作目录位于 Git仓库中，结果路径以仓库根目录为
 
 scan 以会话工作目录为基准。
 
-`--effort low` 最多执行一轮审查，`medium` 最多两轮，`high` 最多三轮。没有新增问题时，审查可能提前停止。省略该参数时沿用 OCR 的配置。减少轮数可能漏掉问题，请按需权衡速度与质量。
+`--round-effort low` 最多执行一轮审查，`medium` 最多两轮，`high` 最多三轮。没有新增问题时，审查可能提前停止。省略该参数时沿用 OCR 的配置。减少轮数可能漏掉问题，请按需权衡速度与质量。
 
 在支持 ACP 命令提示的客户端中输入 `/`，可以查看可用命令和参数提示，
 
@@ -77,7 +77,7 @@ scan 以会话工作目录为基准。
 不支持或有歧义的链接会被拒绝，不会自动扩大扫描范围。
 
 适配器仅接受约定的 CLI 参数，不支持任意透传：
-- review：`--commit`、`--from`、`--to`、`--effort`、`--no-filter`、 `--background`、`--background-file`。
+- review：`--commit`、`--from`、`--to`、`--round-effort`、`--no-filter`、 `--background`、`--background-file`。
 - scan：`--path`、`--batch`、`--no-plan`、`--no-dedup`、`--no-summary`、 `--background`。
 
 `/review`暂不支持 `--staged`。会话命令也不接受 `--format`、`--audience` 等输出参数，以及 `--repo`、`--model`、 `--provider` 等覆盖参数。审查模型请通过 OCR 本身配置。
@@ -166,7 +166,7 @@ Anthropic 解析请求会显式关闭 Thinking，以支持必需的 `submit_inte
 | slash 命令可用，自然语言不可用 | 单独配置 `OCR_ACP_PARSER_*` 环境变量，检查提供方、模型、密钥和网关地址。 |
 | 自然语言解析超时 | 解析默认限时 15 秒，此时 OCR 尚未启动。根据诊断中的请求阶段、HTTP 状态及提供方响应定位原因；增大 `--turn-timeout` 不会延长解析器自身期限。可重试，或使用 `/review`、`/scan` 绕过解析模型。 |
 | 审查失败或只返回部分结果 | 展开 OCR review/scan 查看诊断，并阅读最终失败信息。检查 OCR 模型配置及提供方可用性。 |
-| 任务耗时太长 | 取消任务、查看进度详情，或设置整轮超时。review 可用 `--effort low` 减少审查轮数。 |
+| 任务耗时太长 | 取消任务、查看进度详情，或设置整轮超时。review 可用 `--round-effort low` 减少审查轮数。 |
 | 重新构建后仍是旧行为 | 检查配置中的二进制路径，并新建 Agent 会话；若仍复用旧进程，重启 Agent 或客户端。 |
 
 连接异常时，查看客户端的 ACP 日志和适配器的 stderr 诊断信息。

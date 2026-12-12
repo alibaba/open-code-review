@@ -65,8 +65,8 @@ var configSetCmd = &cobra.Command{
 var configUnsetCmd = &cobra.Command{
 	Use:     "unset <key>",
 	Short:   "Remove a configuration value",
-	Long:    "Remove a provider, custom_providers.<name>, or mcp_servers.<name>; reset max_tokens or effort.",
-	Example: "  ocr config unset provider\n  ocr config unset max_tokens\n  ocr config unset effort\n  ocr config unset custom_providers.my-provider\n  ocr config unset mcp_servers.github",
+	Long:    "Remove a provider, custom_providers.<name>, or mcp_servers.<name>; reset max_tokens, round_effort, or model_effort.",
+	Example: "  ocr config unset provider\n  ocr config unset max_tokens\n  ocr config unset round_effort\n  ocr config unset model_effort\n  ocr config unset custom_providers.my-provider\n  ocr config unset mcp_servers.github",
 	Args:    exactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		return runConfigUnset(args[0])
@@ -159,12 +159,18 @@ func runConfigUnset(key string) error {
 		return unsetMaxTokens(configPath)
 	}
 	if key == "effort" {
-		return unsetEffort(configPath)
+		return unsetLegacyEffort(configPath)
+	}
+	if key == "round_effort" {
+		return unsetRoundEffort(configPath)
+	}
+	if key == "model_effort" {
+		return unsetModelEffort(configPath)
 	}
 
 	parts := strings.SplitN(key, ".", 2)
 	if len(parts) != 2 || parts[1] == "" {
-		return fmt.Errorf("unset supports provider, max_tokens, effort, custom_providers.<name>, and mcp_servers.<name>")
+		return fmt.Errorf("unset supports provider, max_tokens, round_effort, model_effort, custom_providers.<name>, and mcp_servers.<name>")
 	}
 
 	switch parts[0] {
@@ -173,7 +179,7 @@ func runConfigUnset(key string) error {
 	case "mcp_servers":
 		return unsetMCPServer(configPath, parts[1])
 	default:
-		return fmt.Errorf("unset supports provider, max_tokens, effort, custom_providers.<name>, and mcp_servers.<name>")
+		return fmt.Errorf("unset supports provider, max_tokens, round_effort, model_effort, custom_providers.<name>, and mcp_servers.<name>")
 	}
 }
 
@@ -192,18 +198,64 @@ func unsetMaxTokens(configPath string) error {
 	return nil
 }
 
-func unsetEffort(configPath string) error {
+// unsetLegacyEffort removes the pre-2.0.0 effort key from the raw config
+// file. It cannot go through Config loading, which rejects the legacy key.
+func unsetLegacyEffort(configPath string) error {
+	data, err := os.ReadFile(configPath)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return saveConfig(configPath, &Config{})
+		}
+		return fmt.Errorf("read config: %w", err)
+	}
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return fmt.Errorf("parse config: %w", err)
+	}
+	delete(raw, "effort")
+	out, err := json.MarshalIndent(raw, "", "  ")
+	if err != nil {
+		return err
+	}
+	// Mirror saveConfig: tighten an existing config (it holds credentials)
+	// before writing; WriteFile's 0o600 only applies to a new file.
+	if err := os.Chmod(configPath, 0o600); err != nil && !os.IsNotExist(err) {
+		return fmt.Errorf("chmod config: %w", err)
+	}
+	if err := os.WriteFile(configPath, append(out, '\n'), 0o600); err != nil {
+		return err
+	}
+	fmt.Println("Cleared effort; use round_effort for review rounds or model_effort for model reasoning effort.")
+	return nil
+}
+
+func unsetRoundEffort(configPath string) error {
 	cfg, err := loadOrCreateConfig(configPath)
 	if err != nil {
 		return fmt.Errorf("load config: %w", err)
 	}
 
-	cfg.Effort = ""
+	cfg.RoundEffort = ""
 	if err := saveConfig(configPath, cfg); err != nil {
 		return err
 	}
 
-	fmt.Println("Cleared effort; using the default medium preset.")
+	fmt.Println("Cleared round_effort; using the default medium preset.")
+	return nil
+}
+
+func unsetModelEffort(configPath string) error {
+	cfg, err := loadOrCreateConfig(configPath)
+	if err != nil {
+		return fmt.Errorf("load config: %w", err)
+	}
+
+	cfg.ModelEffort = ""
+	if err := saveConfig(configPath, cfg); err != nil {
+		return err
+	}
+
+	fmt.Println("Cleared model_effort; using the provider default.")
 	return nil
 }
 
@@ -359,7 +411,8 @@ type Config struct {
 	Provider        string                     `json:"provider,omitempty"`
 	Model           string                     `json:"model,omitempty"`
 	MaxTokens       int                        `json:"max_tokens,omitempty"`
-	Effort          string                     `json:"effort,omitempty"`
+	RoundEffort     string                     `json:"round_effort,omitempty"`
+	ModelEffort     string                     `json:"model_effort,omitempty"`
 	Providers       map[string]ProviderEntry   `json:"providers,omitempty"`
 	CustomProviders map[string]ProviderEntry   `json:"custom_providers,omitempty"`
 	Llm             LlmConfig                  `json:"llm,omitempty"`
@@ -465,6 +518,9 @@ func (c *Config) UnmarshalJSON(data []byte) error {
 	unknown, err := collectUnknownJSONFields(data, jsonFieldNames(Config{}))
 	if err != nil {
 		return err
+	}
+	if _, removed := unknown["effort"]; removed {
+		return fmt.Errorf("%w; run `ocr config unset effort` to remove the legacy key", errRemovedEffort)
 	}
 	*c = Config(decoded)
 	c.unknownJSONFields = unknown
@@ -607,6 +663,9 @@ func LoadAppConfig(path string) (*Config, error) {
 	return &cfg, nil
 }
 
+// errRemovedEffort is returned when the pre-2.0.0 effort flag or config key is used.
+var errRemovedEffort = fmt.Errorf("\"effort\" was removed in 2.0.0; use round_effort / --round-effort for review rounds or model_effort / --model-effort for model reasoning effort")
+
 // supportedConfigKeys is the single source of truth for the top-level config
 // keys accepted by setConfigValue. The unknown-key error message is generated
 // from this list so the two cannot drift apart when a new key is added.
@@ -614,7 +673,8 @@ var supportedConfigKeys = []string{
 	"provider",
 	"model",
 	"max_tokens",
-	"effort",
+	"round_effort",
+	"model_effort",
 	"providers.<name>.<field>",
 	"custom_providers.<name>.<field>",
 	"mcp_servers.<name>.<field>",
@@ -701,11 +761,15 @@ func setConfigValue(cfg *Config, key, value string) error {
 		}
 		cfg.MaxTokens = maxTokens
 	case "effort":
+		return errRemovedEffort
+	case "round_effort":
 		e, err := template.ParseEffort(value)
 		if err != nil {
 			return err
 		}
-		cfg.Effort = string(e)
+		cfg.RoundEffort = string(e)
+	case "model_effort":
+		cfg.ModelEffort = normalizeModelEffort(value)
 	case "llm.url", "llm.URL":
 		// Same treatment as providers.<name>.url, so a scheme-less or padded
 		// value is refused here rather than surfacing as an opaque

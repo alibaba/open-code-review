@@ -178,21 +178,16 @@ Beyond the common flags above, `ocr review` exposes a few groups of controls. Ru
 
 **Effort: two knobs**
 
-- **Round effort**: config `effort`, or `--effort` for one run. Values: `low` | `medium` | `high` (default `medium`). Effect: review rounds per group (1/2/3), which multiplies `--timeout`.
-- **Reasoning effort**: model thinking depth per LLM call. No CLI flag or dedicated key yet. How to set it depends on the protocol (next three bullets); accepted values are provider/model-dependent.
-- **OpenAI-compatible providers**: set `extra_body.reasoning_effort`, e.g. `ocr config set custom_providers.<name>.extra_body '{"reasoning_effort":"high"}'` or `providers.<name>.extra_body` for a built-in provider. The set replaces the whole `extra_body` object, so re-include existing keys. With flat `llm.*` config (no named provider), set `llm.extra_body` instead.
-- **Anthropic providers**: do not send `reasoning_effort`; the Anthropic API rejects unknown body fields. Control thinking only through explicit `extra_body` keys, e.g. `{"thinking": {"type": "enabled", "budget_tokens": 10000}}`.
-- **ChatGPT plan provider**: `extra_body` accepts only `reasoning`, `text`, and `prompt_cache_key`. Set reasoning as the `reasoning` object, e.g. `{"reasoning": {"effort": "high"}}`, not flat `reasoning_effort`.
+- **Round effort**: `--round-effort` (or config `round_effort`). Values: `low` | `medium` | `high` (default `medium`). Effect: review rounds per group (1/2/3), which multiplies `--timeout`.
+- **Reasoning effort**: `--model-effort` (or config `model_effort`). Effect: model thinking depth per LLM call. Unset means the provider default. Precedence: flag > explicit provider `extra_body` value > config `model_effort`.
 
 Apply these rules:
 
-- `max` is a reasoning-effort value only, and only where the provider documents it. `ocr config set effort max` and `--effort max` fail: must be one of `low`, `medium`, `high`.
-- Phrase mapping: "1 round effort" means round effort `low`. "AI effort", "thinking", or `max` means reasoning effort on the active provider (config `provider`); values set on inactive providers do nothing. To check current values, read `<OCR_HOME>/config.json` (default `~/.opencodereview/config.json`) directly — there is no `ocr config get`.
-- Permanent config vs one run is the user's call. Ask when unspecified, naming the recommendation (permanent reasoning effort, round effort unchanged).
-- One run, round effort only: `ocr review --effort low` (no config change needed).
-- One run, reasoning effort only: probe in an `OCR_HOME` copy (see Probe first), then run `OCR_HOME=<copy> ocr review ...` and leave the real config unchanged. The GitHub PR helper refuses a set `OCR_HOME`, so for a PR run native `ocr review` directly, as GitHub PR mode describes.
-- Do not use the dotted key `providers.<name>.extra_body.reasoning_effort` (or the `custom_providers.` form): the parser splits at the last dot, so `<name>.extra_body` becomes the provider name and the set fails. Set the whole `extra_body` object instead (above).
-- Probe first: back up the real `config.json`, copy it to a temp `OCR_HOME`, apply the set there, and run `ocr llm test`. A pass proves the provider accepts the value; it does not prove the model honours the depth. Apply to the real config only after the probe passes, then re-read `provider`, `effort`, and the active `extra_body` in `<OCR_HOME>/config.json` (default `~/.opencodereview/config.json`) to confirm.
+- The old `--effort` flag and `effort` config key were removed in 2.0.0 with no alias. Either fails with a message naming `--round-effort`/`round_effort` and `--model-effort`/`model_effort`.
+- Phrase mapping: "1 round effort" means round effort `low`. "AI effort", "thinking", or `max` means reasoning effort on the active provider (config `provider`, or `--provider` for one run); values set on inactive providers do nothing.
+- One run only: round effort needs no config change (`ocr review --round-effort low`); reasoning effort uses `--model-effort` for that run. No `OCR_HOME` copy or `extra_body` editing is needed for either knob.
+- Protocol notes: OpenAI-compatible providers receive `reasoning_effort`; Anthropic providers receive nothing (the value warns once and is ignored — set `thinking` keys in provider `extra_body` instead); the ChatGPT plan provider receives a `reasoning` object. A value a protocol cannot use warns once per run.
+- To check saved values, read `<OCR_HOME>/config.json` (default `~/.opencodereview/config.json`) directly — there is no `ocr config get`. Set them with `ocr config set round_effort <level>` and `ocr config set model_effort <value>`.
 
 **Budget**
 

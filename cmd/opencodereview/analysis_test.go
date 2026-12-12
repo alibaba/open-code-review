@@ -399,7 +399,7 @@ func TestReviewWithAnalysisHTTP(test *testing.T) {
 				}
 				background = "long-background-marker" + strings.Repeat(" background", 18_000)
 			}
-			args := []string{"--repo", repo, "--from", "HEAD~1", "--to", "HEAD", "--format", "json", "--output", output, "--effort", "low", "--no-filter", "--background", background}
+			args := []string{"--repo", repo, "--from", "HEAD~1", "--to", "HEAD", "--format", "json", "--output", output, "--round-effort", "low", "--no-filter", "--background", background}
 			if fixture.maxTokensFlag != "" {
 				args = append(args, "--max-tokens", fixture.maxTokensFlag)
 			}
@@ -662,7 +662,7 @@ func TestAnalysisPreservesCommitReview(test *testing.T) {
 			}))
 			run := func(enabled bool) jsonOutput {
 				output := filepath.Join(test.TempDir(), "review.json")
-				args := []string{"--repo", repo, "--commit", "HEAD", "--output", output, "--format", "json", "--effort", "low", "--concurrency", "1", "--no-filter"}
+				args := []string{"--repo", repo, "--commit", "HEAD", "--output", output, "--format", "json", "--round-effort", "low", "--concurrency", "1", "--no-filter"}
 				if enabled {
 					args = append(args, "--analysis")
 					if scenario == "budget" {

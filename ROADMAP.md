@@ -11,7 +11,7 @@ or [Issues](https://github.com/alibaba/open-code-review/issues).
 
 - **Diff review and full-file scans.** `ocr review` checks Git changes against
   path-specific rules; `ocr scan` reviews whole files without needing a diff.
-  Use `ocr review --effort high` for three review rounds.
+  Use `ocr review --round-effort high` for three review rounds.
 - **Behavior and impact analysis.** For a single commit or a branch range,
   add `--analysis` to get a report alongside the line-level findings. It
   explains what behavior changes, which workflows are affected, and what

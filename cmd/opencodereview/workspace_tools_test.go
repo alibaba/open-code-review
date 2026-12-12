@@ -153,7 +153,7 @@ func TestWorkspaceAnalysisUsesOneSnapshot(test *testing.T) {
 				sendWorkspaceToolCalls(test, writer, calls...)
 			})
 			output := filepath.Join(test.TempDir(), "result.json")
-			if err := runReview([]string{"--repo", repo, "--analysis", "--format", "json", "--output", output, "--effort", "low", "--no-filter"}); err != nil {
+			if err := runReview([]string{"--repo", repo, "--analysis", "--format", "json", "--output", output, "--round-effort", "low", "--no-filter"}); err != nil {
 				test.Fatal(err)
 			}
 			data, err := os.ReadFile(output)
@@ -174,7 +174,7 @@ func TestWorkspaceAnalysisUsesOneSnapshot(test *testing.T) {
 				if err := write("version.go", "package demo\nconst Value = 3\n"); err != nil {
 					test.Fatal(err)
 				}
-				resume := []string{"--repo", repo, "--resume", result.SessionID, "--format", "json", "--output", output, "--effort", "low", "--no-filter"}
+				resume := []string{"--repo", repo, "--resume", result.SessionID, "--format", "json", "--output", output, "--round-effort", "low", "--no-filter"}
 				if err := runReview(resume); err != nil {
 					test.Fatalf("resume unchanged untracked input: %v", err)
 				}
@@ -291,7 +291,7 @@ func TestWorkspaceSnapshotResumeRetriesPendingFile(test *testing.T) {
 	run := func(flags ...string) (jsonOutput, error) {
 		test.Helper()
 		output := filepath.Join(test.TempDir(), "result.json")
-		args := []string{"--repo", repo, "--format", "json", "--output", output, "--effort", "low", "--concurrency", "1", "--no-filter"}
+		args := []string{"--repo", repo, "--format", "json", "--output", output, "--round-effort", "low", "--concurrency", "1", "--no-filter"}
 		runErr := runReview(append(args, flags...))
 		data, err := os.ReadFile(output)
 		if err != nil {

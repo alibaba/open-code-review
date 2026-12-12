@@ -47,7 +47,7 @@ func TestReviewHelpMentionsFlagConstraints(t *testing.T) {
 	if !strings.Contains(cmd.Flags().Lookup("background-file").Usage, "relative paths resolve from the repository root") {
 		t.Error("--background-file help does not explain relative path resolution")
 	}
-	if !strings.Contains(taskTimeoutHelp, "effort's review rounds") {
-		t.Error("--timeout help does not explain review effort scaling")
+	if !strings.Contains(taskTimeoutHelp, "round effort's review rounds") {
+		t.Error("--timeout help does not explain review round effort scaling")
 	}
 }

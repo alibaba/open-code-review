@@ -296,14 +296,14 @@ Komut seçeneği kayıtlı `max_tokens` değerinden önceliklidir. İkisi de yok
 
 ### İnceleme çabası {#review-effort}
 
-`effort`, alt görev başına inceleme turu sayısını belirler: `low` = 1, `medium` (varsayılan) = 2, `high` = 3. Daha fazla tur daha fazla sorun bulabilir; maliyeti de orantılı artırır.
+`round_effort`, alt görev başına inceleme turu sayısını belirler: `low` = 1, `medium` (varsayılan) = 2, `high` = 3. Daha fazla tur daha fazla sorun bulabilir; maliyeti de orantılı artırır.
 
 ```bash
-ocr config set effort high
-ocr config unset effort      # back to the default medium
+ocr config set round_effort high
+ocr config unset round_effort      # back to the default medium
 ```
 
-`--effort low|medium|high`, tek çalıştırmada kayıtlı değeri geçersiz kılar.
+`--round-effort low|medium|high`, tek çalıştırmada kayıtlı değeri geçersiz kılar.
 
 ### Bağlantıyı doğrulama {#verify-connectivity}
 

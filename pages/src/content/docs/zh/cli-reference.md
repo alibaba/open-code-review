@@ -70,7 +70,7 @@ ocr review --commit HEAD | gh issue comment 123 --body-file -
 | `ocr scan`                             | `ocr s`                                              | 无需 Git diff，扫描完整文件。                                                                                   |
 | `ocr rules check <file>`               | —                                                    | 显示某文件路径适用哪条规则及其来源。                                                                            |
 | `ocr config set <key> <value>`         | —                                                    | 将一个配置值持久化到 `~/.opencodereview/config.json`。                                                          |
-| `ocr config unset <key>`               | —                                                    | 清除一个已保存的配置值（`provider`、`max_tokens`、`effort`、`custom_providers.<name>`、`mcp_servers.<name>`）。 |
+| `ocr config unset <key>`               | —                                                    | 清除一个已保存的配置值（`provider`、`max_tokens`、`round_effort`、`model_effort`、`custom_providers.<name>`、`mcp_servers.<name>`）。 |
 | `ocr config provider`                  | —                                                    | 交互式 provider 配置 TUI。                                                                                      |
 | `ocr config model`                     | —                                                    | 交互式 model 选择 TUI。                                                                                         |
 | `ocr llm test`                         | —                                                    | 发送一条简短 chat 请求以验证配置的端点。                                                                        |
@@ -127,7 +127,8 @@ unstaged + untracked 变更。
 | `--analysis`                       | —    | 关闭            | 新评审支持对工作区未提交的变更、单个提交或提交区间并行分析行为变化及其影响。显式启用工作区分析时，Review 和 Analysis 共用启动时捕获的快照，不读取之后的编辑。仅支持 `text` 和 `json`，不支持 SARIF，也不能与 `--preview` 或 `--resume` 同用。Analysis 最多调查 300 轮，不受 `--max-tools` 限制；预算耗尽时最多再用一轮提交报告，不再调查。Analysis 失败或跳过不改变 Review 的退出状态。 |
 | `--analysis-max-tokens-budget <n>` | —    | `0`（无限制）   | 为 Analysis 单独设置输入和输出 token 总量的软上限。除 Review 的模型请求外，Analysis 可同时发起一个额外请求。JSON 输出中的 `analysis_meta.usage` 和 `analysis_meta.execution_status` 分别记录用量和执行状态。                                                                                                                        |
 | `--max-tokens-budget <n>`          | —    | `0`（无限制）   | 限制本次评审的输入 + 输出 token 总量。每次 LLM 轮次前都会检查：已超出预算的子任务会获得最后一轮来提交发现，并记为 `failed(budget)`；不再分发新的子任务，CLI 会输出已有结果。                                                                                                                                                        |
-| `--effort <level>`                 | —    | 配置或 `medium` | 评审投入档位：`low` = 1 轮 main 循环，`medium` = 2 轮（默认），`high` = 3 轮。轮数越多召回越高、耗时与 token 也越多。可用 `ocr config set effort <level>` 持久化。                                                                                                                                                                  |
+| `--round-effort <level>`                 | —    | 配置或 `medium` | 评审投入档位：`low` = 1 轮 main 循环，`medium` = 2 轮（默认），`high` = 3 轮。轮数越多召回越高、耗时与 token 也越多。可用 `ocr config set round_effort <level>` 持久化。                                                                                                                                                                  |
+| `--model-effort <value>` | — | provider default | Model reasoning effort for this run (any non-empty value). Empty uses the saved `model_effort` setting, or the provider default. See [Configuration](../configuration/). |
 | `--provider <name>`                | —    | —               | 为本次运行选择已配置的 provider。支持 `providers` 和 `custom_providers` 中的名称。                                                                                                                                                                                                                                                  |
 | `--model <name>`                   | —    | —               | 为本次运行覆盖已解析出的 LLM model（如 `claude-opus-5-5`）。                                                                                                                                                                                                                                                                        |
 | `--max-git-procs <n>`              | —    | `16`            | Review 和 Analysis 合计可同时运行的 Git 子进程数上限。                                                                                                                                                                                                                                                                              |
@@ -577,11 +578,11 @@ ocr config model                           Interactive model selection
 ```
 
 - **`set`**——非交互式写入单个配置值（如
-  `ocr config set effort high`）。
+  `ocr config set round_effort high`）。
 - **`unset`**——清除一个已保存的配置值。支持 `provider`、`max_tokens`、
-  `effort`、`custom_providers.<name>` 和 `mcp_servers.<name>`。删除当前启用的
+  `round_effort`、`model_effort`、`custom_providers.<name>` 和 `mcp_servers.<name>`。删除当前启用的
   自定义 provider 时，`provider` 和 `model` 一并被清空（运行
-  `ocr config provider` 重新选择）；`ocr config unset effort` 会回到默认的
+  `ocr config provider` 重新选择）；`ocr config unset round_effort` 会回到默认的
   `medium` 档位。
 - **`provider`**——启动交互式 provider 配置 TUI（无额外参数；非交互式请用
   `ocr config set provider <name>`）。

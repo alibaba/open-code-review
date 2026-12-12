@@ -85,6 +85,15 @@ type ResolveOptions struct {
 	Provider string
 	Model    string
 	Context  context.Context
+	// ModelEffort is the resolved model reasoning effort ("" = provider default).
+	ModelEffort string
+	// ModelEffortFromFlag marks ModelEffort as a per-run flag value, which wins
+	// over an explicit extra_body value; a config-sourced value does not.
+	ModelEffortFromFlag bool
+	// ModelEffortFlag is the raw per-run flag value before config resolution.
+	// The cmd layer resolves it against config model_effort in loadLLMRuntime;
+	// direct resolver callers may set ModelEffort/ModelEffortFromFlag instead.
+	ModelEffortFlag string
 }
 
 // ResolveEndpoint resolves an endpoint without per-run overrides.
@@ -104,6 +113,7 @@ func ResolveEndpointWithModelOverride(configPath, modelOverride string) (Resolve
 func ResolveEndpointWithOptions(configPath string, opts ResolveOptions) (ResolvedEndpoint, error) {
 	opts.Provider = strings.TrimSpace(opts.Provider)
 	opts.Model = strings.TrimSpace(opts.Model)
+	opts.ModelEffort = strings.TrimSpace(opts.ModelEffort)
 
 	// The global env overrides are parsed before any strategy runs, even though
 	// they are applied to the endpoint afterwards. Parsing them inside
@@ -115,6 +125,8 @@ func ResolveEndpointWithOptions(configPath string, opts ResolveOptions) (Resolve
 	if err != nil {
 		return ResolvedEndpoint{}, err
 	}
+	env.modelEffort = opts.ModelEffort
+	env.modelEffortFromFlag = opts.ModelEffortFromFlag
 
 	if opts.Provider != "" {
 		ep, ok, err := tryOCRConfig(configPath, opts)
@@ -161,9 +173,11 @@ func ResolveEndpointWithOptions(configPath string, opts ResolveOptions) (Resolve
 // strategy resolves the endpoint. Parsed once, up front — see the call site in
 // ResolveEndpointWithOptions for why the timing matters.
 type envOverrides struct {
-	timeout    time.Duration
-	hasTimeout bool
-	headers    map[string]string
+	timeout             time.Duration
+	hasTimeout          bool
+	headers             map[string]string
+	modelEffort         string
+	modelEffortFromFlag bool
 }
 
 func parseEnvOverrides() (envOverrides, error) {
@@ -201,7 +215,88 @@ func finalizeResolvedEndpoint(source string, ep ResolvedEndpoint, env envOverrid
 			maps.Copy(ep.ExtraHeaders, env.headers)
 		}
 	}
+	ep = applyModelEffort(ep, env)
 	return ep
+}
+
+// applyModelEffort injects the resolved model reasoning effort into a copy of
+// the endpoint's ExtraBody, by protocol. Precedence: a flag value wins over an
+// explicit extra_body value; a config-sourced value does not. Anthropic-family
+// protocols never receive reasoning_effort (the API rejects unknown body
+// fields); they keep whatever thinking keys the user configured. Unsupported
+// protocols warn once per resolution and keep the provider default.
+func applyModelEffort(ep ResolvedEndpoint, env envOverrides) ResolvedEndpoint {
+	if env.modelEffort == "" {
+		return ep
+	}
+	if ep.ChatGPTPlan {
+		body := maps.Clone(ep.ExtraBody)
+		if body == nil {
+			body = map[string]any{}
+		}
+		reasoning, ok := body["reasoning"].(map[string]any)
+		if ok {
+			if _, has := reasoning["effort"]; has && !env.modelEffortFromFlag {
+				ep.ExtraBody = body
+				return ep
+			}
+			next := maps.Clone(reasoning)
+			next["effort"] = env.modelEffort
+			body["reasoning"] = next
+		} else if _, has := body["reasoning"]; has && !env.modelEffortFromFlag {
+			ep.ExtraBody = body
+			return ep
+		} else {
+			body["reasoning"] = map[string]any{"effort": env.modelEffort}
+		}
+		ep.ExtraBody = body
+		return ep
+	}
+	switch ep.Protocol {
+	case ProtocolAnthropic, ProtocolAnthropicBedrock:
+		warnModelEffortUnsupported(env.modelEffort, ep.Protocol)
+		return ep
+	case ProtocolOpenAIResponses:
+		body := maps.Clone(ep.ExtraBody)
+		if body == nil {
+			body = map[string]any{}
+		}
+		reasoning, ok := body["reasoning"].(map[string]any)
+		if ok {
+			if _, has := reasoning["effort"]; has && !env.modelEffortFromFlag {
+				ep.ExtraBody = body
+				return ep
+			}
+			next := maps.Clone(reasoning)
+			next["effort"] = env.modelEffort
+			body["reasoning"] = next
+		} else if _, has := body["reasoning"]; has && !env.modelEffortFromFlag {
+			ep.ExtraBody = body
+			return ep
+		} else {
+			body["reasoning"] = map[string]any{"effort": env.modelEffort}
+		}
+		ep.ExtraBody = body
+		return ep
+	case ProtocolOpenAIChatCompletions:
+		if _, has := ep.ExtraBody["reasoning_effort"]; has && !env.modelEffortFromFlag {
+			return ep
+		}
+		body := maps.Clone(ep.ExtraBody)
+		if body == nil {
+			body = map[string]any{}
+		}
+		body["reasoning_effort"] = env.modelEffort
+		ep.ExtraBody = body
+		return ep
+	default:
+		warnModelEffortUnsupported(env.modelEffort, ep.Protocol)
+		return ep
+	}
+}
+
+func warnModelEffortUnsupported(value, protocol string) {
+	fmt.Fprintf(os.Stderr, "ocr: warning: model effort %q is not supported for protocol %q; ignoring it (set thinking or reasoning via provider extra_body)\n", value, protocol)
 }
 
 // parseTimeoutEnv reads and validates the OCR_LLM_TIMEOUT environment variable.

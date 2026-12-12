@@ -66,7 +66,7 @@ func commandUpdate() acp.SessionUpdate {
 	return acp.SessionUpdate{AvailableCommandsUpdate: &acp.SessionAvailableCommandsUpdate{
 		SessionUpdate: "available_commands_update",
 		AvailableCommands: []acp.AvailableCommand{
-			{Name: "review", Description: "Review current Git changes by default. For a commit use /review --commit <ref>; for a range use /review --from main --to HEAD.", Input: &acp.AvailableCommandInput{Unstructured: &acp.UnstructuredCommandInput{Hint: "[--commit <ref> | --from <ref> --to <ref>] [--effort low|medium|high]"}}},
+			{Name: "review", Description: "Review current Git changes by default. For a commit use /review --commit <ref>; for a range use /review --from main --to HEAD.", Input: &acp.AvailableCommandInput{Unstructured: &acp.UnstructuredCommandInput{Hint: "[--commit <ref> | --from <ref> --to <ref>] [--round-effort low|medium|high]"}}},
 			{Name: "scan", Description: "Scan the session directory, including non-Git files. Select files or directories with /scan --path src or /scan --path a.go,b.go.", Input: &acp.AvailableCommandInput{Unstructured: &acp.UnstructuredCommandInput{Hint: "[--path <relative-path,...>] [--batch none|by-language|by-directory]"}}},
 		},
 	}}

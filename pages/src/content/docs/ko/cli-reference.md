@@ -127,7 +127,8 @@ ocr r      [flags]   (alias)
 | `--exclude <patterns>`             | —    | —                       | 제외할 gitignore 형식 패턴(쉼표 구분). `rule.json`의 `excludes` 항목과 합쳐집니다.                                                                                                                                                                                                                                                                                                                                                                                          |
 | `--concurrency <n>`                | —    | `8`                     | 병렬로 리뷰할 서브태스크의 최대 개수.                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | `--timeout <minutes>`              | —    | `15`                    | LLM 호출, 도구 실행, 재시도 대기를 포함한 서브태스크별 시간 예산. `0`이면 태스크 기한을 비활성화하지만 요청 타임아웃은 끄지 않습니다. 개별 요청 타임아웃은 `OCR_LLM_TIMEOUT` 또는 프로바이더의 `timeout_sec`로 독립적으로 설정하며 초 단위입니다(기본값 `300`). effort의 리뷰 라운드 수에 비례해 선형 확장됩니다(예: low/medium/high에서 15/30/45분).                                                                                                                       |
-| `--effort <level>`                 | —    | `medium`                | 리뷰 강도 프리셋: `low`(라운드 1회), `medium`(2회), `high`(3회). 라운드를 늘리면 놓치는 지적이 줄지만 비용도 그만큼 늘어납니다. 이 실행에 한해 저장된 `effort` 설정을 덮어씁니다.                                                                                                                                                                                                                                                                                           |
+| `--round-effort <level>`                 | —    | `medium`                | 리뷰 강도 프리셋: `low`(라운드 1회), `medium`(2회), `high`(3회). 라운드를 늘리면 놓치는 지적이 줄지만 비용도 그만큼 늘어납니다. 이 실행에 한해 저장된 `round_effort` 설정을 덮어씁니다.                                                                                                                                                                                                                                                                                           |
+| `--model-effort <value>` | — | provider default | Model reasoning effort for this run (any non-empty value). Empty uses the saved `model_effort` setting, or the provider default. See [Configuration](../configuration/). |
 | `--rule <path>`                    | —    | —                       | 커스텀 JSON 리뷰 규칙 파일 경로. 프로젝트 수준과 전역 `rule.json`을 덮어씁니다.                                                                                                                                                                                                                                                                                                                                                                                             |
 | `--max-tools <n>`                  | —    | 템플릿 기본값           | 서브태스크당 최대 도구 호출 라운드 수. `0`이면 템플릿 기본값(`100`)을 쓰고, 1~49는 `50`으로 올려 맞춥니다. 검증된 양수 값은 상한으로 정확히 적용됩니다.                                                                                                                                                                                                                                                                                                                     |
 | `--max-tokens <n>`                 | —    | 설정 또는 템플릿 기본값 | Review와 Analysis 모두에 적용되는 서브태스크당 프롬프트(입력) 토큰 상한입니다. 템플릿 기본값은 `200000`입니다. 이번 실행에 한해 저장된 `max_tokens` 설정을 덮어씁니다. 출력 상한은 바뀌지 않습니다. `MAX_COMPLETION_TOKENS`를 참고하세요.                                                                                                                                                                                                                                   |
@@ -601,11 +602,11 @@ ocr config provider                        Interactive provider setup
 ocr config model                           Interactive model selection
 ```
 
-- **`set`** — 설정값 하나를 대화 없이 기록합니다. `effort`는 `low` / `medium` /
-  `high`를 받아 모든 실행의 기본 리뷰 강도를 정하며, `--effort`가 실행 단위로 이를
+- **`set`** — 설정값 하나를 대화 없이 기록합니다. `round_effort`는 `low` / `medium` /
+  `high`를 받아 모든 실행의 기본 리뷰 강도를 정하며, `--round-effort`가 실행 단위로 이를
   덮어씁니다.
-- **`unset`** — 저장된 키를 지웁니다. `provider`, `max_tokens`, `effort`,
-  `custom_providers.<name>`, `mcp_servers.<name>`을 지원합니다. `effort`를 지우면
+- **`unset`** — 저장된 키를 지웁니다. `provider`, `max_tokens`, `round_effort`, `model_effort`,
+  `custom_providers.<name>`, `mcp_servers.<name>`을 지원합니다. `round_effort`를 지우면
   기본값인 `medium` 프리셋으로 돌아갑니다. 지운 프로바이더가 활성 상태였다면
   `provider`와 `model`도 함께 지워지므로, `ocr config provider`로 새로 고르세요.
 - **`provider`** — 대화형 프로바이더 설정 TUI를 띄웁니다(추가 인자 없음. 대화 없이
@@ -816,8 +817,8 @@ PowerShell 프로필에 `ocr.ps1`을 점으로 불러오는 줄을 추가하세�
 - 리뷰 전에 메타데이터만 보는 저렴한 LLM 호출 한 번으로 파일을 의미 단위 그룹으로
   묶으므로, 서로 관련된 변경(핸들러 + 서비스 + 테스트)을 한 대화에서 함께 리뷰합니다.
   묶기에 실패하면 조용히 파일당 그룹 하나로 되돌아갑니다.
-- 리뷰가 얕게 느껴질 때 가장 저렴한 품질 조절 수단은 `--effort high`입니다. 빠르게
-  훑기만 하면 될 때는 `--effort low`가 기본값 대비 비용을 대략 절반으로 줄여 줍니다.
+- 리뷰가 얕게 느껴질 때 가장 저렴한 품질 조절 수단은 `--round-effort high`입니다. 빠르게
+  훑기만 하면 될 때는 `--round-effort low`가 기본값 대비 비용을 대략 절반으로 줄여 줍니다.
 
 ## 관련 문서 {#see-also}
 

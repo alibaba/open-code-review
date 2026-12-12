@@ -57,7 +57,7 @@ OpenCodeReview konuşmasında şu komutları gönderin:
 | İstek | Komut |
 | --- | --- |
 | Hazırlanmış, hazırlanmamış ve izlenmeyen değişiklikleri incele | `/review` |
-| En fazla bir inceleme turu çalıştır | `/review --effort low` |
+| En fazla bir inceleme turu çalıştır | `/review --round-effort low` |
 | Çalışma kopyasında seçili son commit'i incele | `/review --commit HEAD` |
 | Mevcut iki referansı karşılaştır | `/review --from main --to HEAD` |
 | Bir dizini tara | `/scan --path internal/agent` |
@@ -65,7 +65,7 @@ OpenCodeReview konuşmasında şu komutları gönderin:
 
 İnceleme, çalışma dizininin Git deposu olmasını gerektirir ve sonuç yollarını depo kökünden çözümler. Tarama, oturum çalışma dizinini kök olarak kullanır.
 
-`--effort low` en fazla bir, `medium` iki, `high` üç inceleme turu çalıştırır. Bir tur yeni bulgu üretmezse inceleme erken bitebilir. Seçenek verilmezse OCR'nin yapılandırılmış değeri kullanılır. Daha az tur bazı bulguları kaçırabilir; ihtiyacınıza göre seçin.
+`--round-effort low` en fazla bir, `medium` iki, `high` üç inceleme turu çalıştırır. Bir tur yeni bulgu üretmezse inceleme erken bitebilir. Seçenek verilmezse OCR'nin yapılandırılmış değeri kullanılır. Daha az tur bazı bulguları kaçırabilir; ihtiyacınıza göre seçin.
 
 ACP komut önerilerini destekleyen istemcilerde komut ve seçenekleri görmek için `/` yazın.
 
@@ -73,7 +73,7 @@ ACP komut önerilerini destekleyen istemcilerde komut ve seçenekleri görmek i�
 
 Bağdaştırıcı yalnızca belgelenmiş CLI seçeneklerini kabul eder:
 
-- İnceleme: `--commit`, `--from`, `--to`, `--effort`, `--no-filter`, `--background`, `--background-file`.
+- İnceleme: `--commit`, `--from`, `--to`, `--round-effort`, `--no-filter`, `--background`, `--background-file`.
 - Tarama: `--path`, `--batch`, `--no-plan`, `--no-dedup`, `--no-summary`, `--background`.
 
 `/review`, `--staged` desteklemez. Konuşma komutları `--format` ve `--audience` gibi çıktı seçeneklerini ve `--repo`, `--model`, `--provider` gibi geçersiz kılma seçeneklerini de reddeder. İnceleme modelini OCR üzerinden yapılandırın.
@@ -147,7 +147,7 @@ Kısmi başarısızlık ayrıntıları ve bütçe sınırı bildirimleri korunur
 | Komutlar çalışıyor, doğal dil çalışmıyor | Ayrı `OCR_ACP_PARSER_*` değişkenlerini yapılandırın; sağlayıcı, model, anahtar ve ağ geçidi URL'sini kontrol edin. |
 | Doğal dil ayrıştırma zaman aşımı | Ayrı varsayılan sınır 15 saniyedir; OCR henüz başlamamıştır. Tanılamadaki istek aşaması, HTTP durumu ve sağlayıcı yanıtından nedeni bulun. `--turn-timeout` artırmak ayrıştırıcı sınırını uzatmaz. Yeniden deneyin veya ayrıştırmayı atlamak için `/review`, `/scan` kullanın. |
 | İnceleme başarısız veya kısmi | OCR inceleme/tarama ayrıntılarını genişletip son hata mesajını okuyun. Model yapılandırmasını ve sağlayıcı erişimini kontrol edin. |
-| Görev çok uzun sürüyor | İptal edin, ilerleme ayrıntılarını inceleyin veya tur zaman aşımı ayarlayın. İncelemede `--effort low` tur sayısını azaltır. |
+| Görev çok uzun sürüyor | İptal edin, ilerleme ayrıntılarını inceleyin veya tur zaman aşımı ayarlayın. İncelemede `--round-effort low` tur sayısını azaltır. |
 | Yeniden derleme sonrası eski davranış | İkili dosya yolunu kontrol edip yeni OpenCodeReview konuşması açın. Eski süreci kullanıyorsa ajanı veya istemciyi yeniden başlatın. |
 
 Bağlantı hatalarında istemcinin ACP günlüklerini ve bağdaştırıcının stderr tanılamalarını inceleyin. Paylaşmadan önce anahtarları ve özel kaynak kodunu kaldırın.

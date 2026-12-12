@@ -381,16 +381,16 @@ ocr scan --max-tokens 120000
 
 ### 评审投入档位（effort）
 
-`effort` 决定每个子任务要跑几轮 main 循环：`low` = 1 轮，`medium` = 2 轮（默认），
+`round_effort` 决定每个子任务要跑几轮 main 循环：`low` = 1 轮，`medium` = 2 轮（默认），
 `high` = 3 轮。轮数越多召回越高，耗时与 token 消耗也越多。
 
 ```bash
-ocr config set effort high     # 持久化
-ocr review --effort low        # 仅本次运行
-ocr config unset effort        # 恢复默认的 medium
+ocr config set round_effort high     # 持久化
+ocr review --round-effort low        # 仅本次运行
+ocr config unset round_effort        # 恢复默认的 medium
 ```
 
-优先级为：`--effort` 参数 > 已保存的 `effort` > 默认 `medium`。
+优先级为：`--round-effort` 参数 > 已保存的 `round_effort` > 默认 `medium`。
 
 ### 验证连通性
 

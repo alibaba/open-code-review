@@ -126,9 +126,9 @@ Her durumda biriken `code_comment` çağrıları inceleme yorumlarına dönüş�
 
 ### İnceleme turları {#review-rounds}
 
-Büyük gruplarda daha fazla bulgu yakalamak için ana döngü grup başına `MAX_REVIEW_ROUNDS` kez çalışabilir. Tur sayısını `--effort` ön ayarı belirler:
+Büyük gruplarda daha fazla bulgu yakalamak için ana döngü grup başına `MAX_REVIEW_ROUNDS` kez çalışabilir. Tur sayısını `--round-effort` ön ayarı belirler:
 
-| `--effort` | Tur sayısı |
+| `--round-effort` | Tur sayısı |
 | --- | --- |
 | `low` | 1 |
 | `medium` (varsayılan) | 2 |

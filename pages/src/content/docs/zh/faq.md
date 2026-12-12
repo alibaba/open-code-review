@@ -285,8 +285,8 @@ metrics 体系——见[遥测](../telemetry/)。
   行为不同：`PLAN_MODE_LINE_THRESHOLD` 为 `0` 或负数意味着*恒定规划*，是最贵的设置；
   而 `PLAN_MODE_GROUP_LINE_THRESHOLD` 为 `0` 会关掉分组闸门。只有当该闸门原本会是
   唯一触发条件时，这才会省下一次 plan 调用。触发条件见上文“plan 阶段花了很久而文件很小”。
-- main 循环默认跑 2 轮（`medium` 档）。用 `--effort low` 只跑 1 轮可近似减半评审
-  成本；`--effort high`（3 轮）召回更高但更贵。
+- main 循环默认跑 2 轮（`medium` 档）。用 `--round-effort low` 只跑 1 轮可近似减半评审
+  成本；`--round-effort high`（3 轮）召回更高但更贵。
 - `MAX_TOOL_REQUEST_TIMES = 100` 很宽松。用满轮数的模型会产出比 3 轮就完成的模型
   更长（更多 token）的对话。更强模型倾向于更快完成。反过来，若你为应对 "max tool
   requests reached" 用 `--max-tools` 调高，预期每文件成本大致线性增长。
@@ -295,7 +295,7 @@ metrics 体系——见[遥测](../telemetry/)。
 ### 如何减少 LLM 调用？
 
 - 添加 `include` 列表，使 OCR 不评审你不关心的文件。
-- 用 `--effort low` 把 main 循环降到 1 轮。
+- 用 `--round-effort low` 把 main 循环降到 1 轮。
 - 若你的账户有 burst-mode 计价，调低 `--concurrency`。
 - 传 `--background`——更充分的前期上下文有时能让模型无需 `file_read` /
   `code_search` 往返即可完成。

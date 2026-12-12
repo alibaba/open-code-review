@@ -66,16 +66,34 @@ func resolveMaxTokens(templateDefault int, cfg *Config, cliOverride int) (int, e
 	return cfg.MaxTokens, nil
 }
 
-// resolveEffort applies the standard precedence for the review effort preset:
-// CLI flag > saved app config > EffortDefault.
-func resolveEffort(cfg *Config, cliOverride string) (template.Effort, error) {
+// resolveRoundEffort applies the standard precedence for the review round
+// effort preset: CLI flag > saved app config > EffortDefault.
+func resolveRoundEffort(cfg *Config, cliOverride string) (template.Effort, error) {
 	if cliOverride != "" {
 		return template.ParseEffort(cliOverride)
 	}
-	if cfg != nil && cfg.Effort != "" {
-		return template.ParseEffort(cfg.Effort)
+	if cfg != nil && cfg.RoundEffort != "" {
+		return template.ParseEffort(cfg.RoundEffort)
 	}
 	return template.EffortDefault, nil
+}
+
+func normalizeModelEffort(s string) string {
+	return strings.TrimSpace(s)
+}
+
+// resolveModelEffort applies precedence for model reasoning effort:
+// CLI flag > saved app config > provider default (empty).
+func resolveModelEffort(cfg *Config, cliOverride string) (string, bool) {
+	if v := normalizeModelEffort(cliOverride); v != "" {
+		return v, true
+	}
+	if cfg != nil {
+		if v := normalizeModelEffort(cfg.ModelEffort); v != "" {
+			return v, false
+		}
+	}
+	return "", false
 }
 
 // previewMaxTokens resolves the per-file prompt ceiling the way a real run
@@ -327,6 +345,7 @@ func loadLLMRuntime(tpl *template.Template, resolveOpts llm.ResolveOptions) (*ll
 	if err != nil {
 		return nil, fmt.Errorf("load app config: %w", err)
 	}
+	resolveOpts.ModelEffort, resolveOpts.ModelEffortFromFlag = resolveModelEffort(appCfg, resolveOpts.ModelEffortFlag)
 	// Apply the language directive even when the config file is missing
 	// (upstream #fix: ApplyLanguage with empty lang falls back to default).
 	lang := configuredLanguage(appCfg)

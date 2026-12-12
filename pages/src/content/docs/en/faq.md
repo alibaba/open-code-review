@@ -339,10 +339,10 @@ stack — see [Telemetry](../telemetry/).
 
 Common levers:
 
-- The effort preset controls how many review rounds each group gets:
+- The round effort preset controls how many review rounds each group gets:
   `low` = 1, `medium` (the default) = 2, `high` = 3. Cost scales roughly
-  with the round count, so `--effort low` is the single biggest lever if
-  you want a cheaper run; `--effort high` is the most expensive.
+  with the round count, so `--round-effort low` is the single biggest lever if
+  you want a cheaper run; `--round-effort high` is the most expensive.
 - Plan phase is on for groups whose largest file is ≥ 50 lines, or whose
   2+ files total ≥ 100 lines. It costs an extra LLM call per group, so
   **raising** those thresholds is what makes a run cheaper; lowering

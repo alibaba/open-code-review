@@ -8,8 +8,8 @@ import (
 	"strings"
 )
 
-// Effort selects a review effort preset that controls how much work the
-// review agent performs (e.g., number of review rounds).
+// Effort selects a review round effort preset that controls how many
+// review rounds run.
 type Effort string
 
 const (
@@ -17,7 +17,7 @@ const (
 	EffortMedium Effort = "medium"
 	EffortHigh   Effort = "high"
 
-	// EffortDefault is used when neither --effort nor config "effort" is set.
+	// EffortDefault is used when neither --round-effort nor config "round_effort" is set.
 	EffortDefault = EffortMedium
 )
 
@@ -37,11 +37,11 @@ var effortPresets = map[Effort]EffortPreset{
 	EffortHigh:   {MaxReviewRounds: 3},
 }
 
-// ParseEffort validates a user-supplied effort value.
+// ParseEffort validates a user-supplied round effort value.
 func ParseEffort(s string) (Effort, error) {
 	e := Effort(strings.ToLower(s))
 	if _, ok := effortPresets[e]; !ok {
-		return "", fmt.Errorf("invalid effort %q: must be one of %s", s, strings.Join(EffortNames(), ", "))
+		return "", fmt.Errorf("invalid round effort %q: must be one of %s", s, strings.Join(EffortNames(), ", "))
 	}
 	return e, nil
 }

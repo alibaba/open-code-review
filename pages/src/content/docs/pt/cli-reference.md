@@ -128,7 +128,8 @@ alterações staged + unstaged + não rastreadas do repositório do diretório a
 | `--exclude <patterns>`             | —     | —                               | Padrões no estilo gitignore, separados por vírgula, a excluir; mesclados com a seção `excludes` do `rule.json`                                                                                                                                                                                                                                                                                                                           |
 | `--concurrency <n>`                | —     | `8`                             | Número máximo de subtarefas revisadas em paralelo.                                                                                                                                                                                                                                                                                                                                                                                       |
 | `--timeout <minutes>`              | —     | `15`                            | Orçamento por subtarefa, incluindo chamadas ao LLM, ferramentas e esperas entre novas tentativas. `0` desativa o prazo da tarefa, mas não os timeouts de requisição. Timeout de requisição independente: `OCR_LLM_TIMEOUT` ou `timeout_sec` do provedor, em segundos (padrão `300`). Multiplicado linearmente pelo número de rodadas de revisão do esforço (por exemplo, 15/30/45 min para low/medium/high).                            |
-| `--effort <level>`                 | —     | `medium`                        | Preset de esforço da revisão: `low` (1 rodada de revisão), `medium` (2 rodadas), `high` (3 rodadas). Mais rodadas melhoram a cobertura a um custo proporcionalmente maior. Substitui a configuração `effort` salva nesta execução.                                                                                                                                                                                                      |
+| `--round-effort <level>`                 | —     | `medium`                        | Preset de esforço da revisão: `low` (1 rodada de revisão), `medium` (2 rodadas), `high` (3 rodadas). Mais rodadas melhoram a cobertura a um custo proporcionalmente maior. Substitui a configuração `round_effort` salva nesta execução.                                                                                                                                                                                                      |
+| `--model-effort <value>` | — | provider default | Model reasoning effort for this run (any non-empty value). Empty uses the saved `model_effort` setting, or the provider default. See [Configuration](../configuration/). |
 | `--rule <path>`                    | —     | —                               | Caminho de um arquivo JSON de regras de revisão personalizado. Substitui o `rule.json` do projeto e o global.                                                                                                                                                                                                                                                                                                                            |
 | `--max-tools <n>`                  | —     | padrão do template              | Máximo de rodadas de chamadas de ferramentas por subtarefa. `0` usa o padrão do template (`100`); valores de 1 a 49 são elevados para `50`. Um valor positivo resolvido define o limite exatamente.                                                                                                                                                                                                                                     |
 | `--max-tokens <n>`                 | —     | padrão da config. ou do template | Teto de tokens do prompt (entrada) por subtarefa, tanto na Review quanto na Analysis; o padrão do template é `200000`. Substitui a configuração `max_tokens` salva nesta execução. Não muda o limite de saída; veja `MAX_COMPLETION_TOKENS`.                                                                                                                                                                                            |
@@ -649,12 +650,12 @@ ocr config provider                        Interactive provider setup
 ocr config model                           Interactive model selection
 ```
 
-- **`set`**: grava um único valor de configuração de forma não interativa. `effort`
+- **`set`**: grava um único valor de configuração de forma não interativa. `round_effort`
   aceita `low` / `medium` / `high` e define o esforço de revisão padrão para
-  todas as execuções; `--effort` o substitui em cada invocação.
-- **`unset`**: apaga uma chave salva. São suportadas `provider`, `max_tokens`, `effort`,
+  todas as execuções; `--round-effort` o substitui em cada invocação.
+- **`unset`**: apaga uma chave salva. São suportadas `provider`, `max_tokens`, `round_effort`, `model_effort`,
   `custom_providers.<name>` e `mcp_servers.<name>`.
-  Apagar `effort` restaura o preset padrão `medium`. Se um provedor
+  Apagar `round_effort` restaura o preset padrão `medium`. Se um provedor
   apagado era o ativo, `provider` e `model` são limpos (rode
   `ocr config provider` para escolher outro).
 - **`provider`**: abre a TUI interativa de configuração do provedor (sem argumentos
@@ -877,8 +878,8 @@ Adicione ao seu profile do PowerShell uma linha que carregue `ocr.ps1` com dot-s
   antes da revisão, para que alterações relacionadas (handler + service + teste) sejam
   revisadas em uma única conversa. Falhas no agrupamento recorrem silenciosamente
   a um arquivo por grupo.
-- `--effort high` é a alavanca de qualidade mais barata quando uma revisão parece
-  superficial; `--effort low` corta o custo mais ou menos pela metade em relação ao padrão quando você
+- `--round-effort high` é a alavanca de qualidade mais barata quando uma revisão parece
+  superficial; `--round-effort low` corta o custo mais ou menos pela metade em relação ao padrão quando você
   só quer uma verificação rápida.
 
 ## Veja também {#see-also}

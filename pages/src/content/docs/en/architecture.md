@@ -198,9 +198,9 @@ In all cases collected `code_comment` calls become review comments.
 
 The main loop is not run once but up to `MAX_REVIEW_ROUNDS` times per
 group, to improve recall on large groups. The round count is set by the
-`--effort` preset:
+`--round-effort` preset:
 
-| `--effort` | Rounds |
+| `--round-effort` | Rounds |
 |---|---|
 | `low` | 1 |
 | `medium` (default) | 2 |

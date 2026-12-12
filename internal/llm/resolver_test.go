@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -2935,5 +2936,89 @@ func TestResolveEndpointWithOptions_ConfigRequestTimeout(t *testing.T) {
 	}
 	if ep.Timeout != 60*time.Second {
 		t.Fatalf("ep.Timeout = %v, want config's 60s", ep.Timeout)
+	}
+}
+
+func TestApplyModelEffortOpenAI(t *testing.T) {
+	orig := map[string]any{"reasoning_effort": "low", "foo": "bar"}
+	ep := ResolvedEndpoint{Protocol: ProtocolOpenAIChatCompletions, ExtraBody: orig}
+
+	got := applyModelEffort(ep, envOverrides{modelEffort: "high"})
+	if got.ExtraBody["reasoning_effort"] != "low" {
+		t.Fatalf("config-sourced value overrode explicit extra_body: %v", got.ExtraBody)
+	}
+	got = applyModelEffort(ep, envOverrides{modelEffort: "high", modelEffortFromFlag: true})
+	if got.ExtraBody["reasoning_effort"] != "high" {
+		t.Fatalf("flag value did not override extra_body: %v", got.ExtraBody)
+	}
+	if got.ExtraBody["foo"] != "bar" {
+		t.Fatalf("unrelated extra_body key lost: %v", got.ExtraBody)
+	}
+	if orig["reasoning_effort"] != "low" {
+		t.Fatalf("original ExtraBody map mutated: %v", orig)
+	}
+}
+
+func TestApplyModelEffortChatGPTPlan(t *testing.T) {
+	reasoning := map[string]any{"effort": "low", "summary": "auto"}
+	orig := map[string]any{"reasoning": reasoning}
+	ep := ResolvedEndpoint{Protocol: ProtocolOpenAIResponses, ChatGPTPlan: true, ExtraBody: orig}
+
+	got := applyModelEffort(ep, envOverrides{modelEffort: "high", modelEffortFromFlag: true})
+	gotReasoning, _ := got.ExtraBody["reasoning"].(map[string]any)
+	if gotReasoning["effort"] != "high" || gotReasoning["summary"] != "auto" {
+		t.Fatalf("flag value did not update reasoning object: %v", got.ExtraBody)
+	}
+	got = applyModelEffort(ep, envOverrides{modelEffort: "high"})
+	gotReasoning, _ = got.ExtraBody["reasoning"].(map[string]any)
+	if gotReasoning["effort"] != "low" {
+		t.Fatalf("config-sourced value overrode explicit reasoning object: %v", got.ExtraBody)
+	}
+	if reasoning["effort"] != "low" {
+		t.Fatalf("original reasoning map mutated: %v", reasoning)
+	}
+}
+
+func TestApplyModelEffortResponsesNonPlan(t *testing.T) {
+	reasoning := map[string]any{"effort": "low", "summary": "auto"}
+	orig := map[string]any{"reasoning": reasoning, "foo": "bar"}
+	ep := ResolvedEndpoint{Protocol: ProtocolOpenAIResponses, ExtraBody: orig}
+
+	got := applyModelEffort(ep, envOverrides{modelEffort: "high"})
+	if r, _ := got.ExtraBody["reasoning"].(map[string]any); r["effort"] != "low" {
+		t.Fatalf("config-sourced value overrode explicit reasoning object: %v", got.ExtraBody)
+	}
+	got = applyModelEffort(ep, envOverrides{modelEffort: "high", modelEffortFromFlag: true})
+	r, _ := got.ExtraBody["reasoning"].(map[string]any)
+	if r["effort"] != "high" || r["summary"] != "auto" {
+		t.Fatalf("flag value did not update nested reasoning object: %v", got.ExtraBody)
+	}
+	if _, has := got.ExtraBody["reasoning_effort"]; has {
+		t.Fatalf("non-plan Responses endpoint gained top-level reasoning_effort: %v", got.ExtraBody)
+	}
+	if reasoning["effort"] != "low" {
+		t.Fatalf("original reasoning map mutated: %v", reasoning)
+	}
+}
+
+func TestApplyModelEffortAnthropicWarnsPerCall(t *testing.T) {
+	old := os.Stderr
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.Stderr = w
+	t.Cleanup(func() { os.Stderr = old })
+	for _, protocol := range []string{ProtocolAnthropic, ProtocolAnthropicBedrock} {
+		ep := ResolvedEndpoint{Protocol: protocol, ExtraBody: map[string]any{"thinking": map[string]any{"type": "enabled"}}}
+		got := applyModelEffort(ep, envOverrides{modelEffort: "high", modelEffortFromFlag: true})
+		if _, has := got.ExtraBody["reasoning_effort"]; has {
+			t.Fatalf("%s endpoint gained reasoning_effort: %v", protocol, got.ExtraBody)
+		}
+	}
+	_ = w.Close()
+	out, _ := io.ReadAll(r)
+	if n := strings.Count(string(out), "model effort"); n != 2 {
+		t.Fatalf("warning emitted %d times, want once per call (2); output %q", n, out)
 	}
 }

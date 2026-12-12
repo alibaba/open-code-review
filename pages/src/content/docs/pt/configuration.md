@@ -421,16 +421,16 @@ Restaure o padrão embutido com `ocr config unset max_tokens`.
 
 ### Esforço da revisão {#review-effort}
 
-`effort` define quantas rodadas de revisão cada subtarefa recebe: `low` = 1,
+`round_effort` define quantas rodadas de revisão cada subtarefa recebe: `low` = 1,
 `medium` (o padrão) = 2, `high` = 3. Mais rodadas encontram mais problemas, a um
 custo proporcionalmente maior.
 
 ```bash
-ocr config set effort high
-ocr config unset effort      # back to the default medium
+ocr config set round_effort high
+ocr config unset round_effort      # back to the default medium
 ```
 
-`--effort low|medium|high` substitui o valor salvo em uma única execução.
+`--round-effort low|medium|high` substitui o valor salvo em uma única execução.
 
 ### Verificar a conectividade {#verify-connectivity}
 

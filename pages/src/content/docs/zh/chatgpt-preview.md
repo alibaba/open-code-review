@@ -26,7 +26,7 @@ OAuth 注册请求完整的 OpenID Connect 与 OpenAI 范围：`openid`（身份
 
 模型目录按服务端顺序显示当前账户可见的建议和名称。未设置模型时，provider 选择目录中第一个可见模型。显式设置的模型或 `--model` 参数会原样发送，即使目录中没有该模型；OpenAI 决定当前账户是否可用。OpenCodeReview 不为此 provider 编译固定模型列表或别名。
 
-`extra_body` 中的推理强度是 API 参数。单独的 review `--effort` 参数控制 OpenCodeReview 的审查轮次和工具预算。
+`extra_body` 中的推理强度是 API 参数。单独的 review `--round-effort` 参数控制 OpenCodeReview 的审查轮次和工具预算。
 
 登录会打开系统浏览器，并且只监听 `127.0.0.1`。使用 `--no-browser` 可打印一次性本地 URL。CLI 不会打印包含已保存 ID token 提示的授权 URL。此预览版不支持设备码登录。
 

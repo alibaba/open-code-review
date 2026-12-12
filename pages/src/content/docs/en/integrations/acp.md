@@ -57,7 +57,7 @@ Send the following in an OpenCodeReview conversation:
 | Request | Command |
 | --- | --- |
 | Review staged, unstaged, and untracked changes | `/review` |
-| Run at most one review round | `/review --effort low` |
+| Run at most one review round | `/review --round-effort low` |
 | Review the latest checked-out commit | `/review --commit HEAD` |
 | Compare two existing refs | `/review --from main --to HEAD` |
 | Scan a directory | `/scan --path internal/agent` |
@@ -65,7 +65,7 @@ Send the following in an OpenCodeReview conversation:
 
 Review requires the working directory to be a Git repository and resolves result paths from its root. Scan uses the session working directory as its root.
 
-`--effort low` runs at most one review round, `medium` at most two, and `high` at most three. A review can stop early when a round finds nothing new. Omitting the option uses OCR's configured value. Fewer rounds can miss findings, so choose the tradeoff you need.
+`--round-effort low` runs at most one review round, `medium` at most two, and `high` at most three. A review can stop early when a round finds nothing new. Omitting the option uses OCR's configured value. Fewer rounds can miss findings, so choose the tradeoff you need.
 
 In clients that support ACP command suggestions, type `/` to see available commands and options.
 
@@ -73,7 +73,7 @@ If the client attaches local file links, send them with `/scan` and omit `--path
 
 The adapter accepts only the documented CLI options:
 
-- Review: `--commit`, `--from`, `--to`, `--effort`, `--no-filter`, `--background`, `--background-file`.
+- Review: `--commit`, `--from`, `--to`, `--round-effort`, `--no-filter`, `--background`, `--background-file`.
 - Scan: `--path`, `--batch`, `--no-plan`, `--no-dedup`, `--no-summary`, `--background`.
 
 `/review` does not support `--staged`. Conversation commands also reject output options such as `--format` and `--audience`, and override options such as `--repo`, `--model`, and `--provider`. Configure the review model through OCR itself.
@@ -147,7 +147,7 @@ Use the client's cancel control to stop a request. The adapter cancels the task 
 | Slash commands work but natural language does not | Configure the separate `OCR_ACP_PARSER_*` environment variables and check the provider, model, key, and gateway URL. |
 | Natural-language parsing times out | Parsing has a separate 15-second default limit and OCR has not started yet. Use the diagnostic request phase, HTTP status, and provider response to locate the cause; increasing `--turn-timeout` does not extend the parser limit. Retry or use `/review` and `/scan` to bypass parsing. |
 | Review fails or returns partial results | Expand the OCR review/scan details for diagnostics and read the final failure message. Check OCR model configuration and provider availability. |
-| A task takes too long | Cancel it, inspect progress details, or set a whole-turn timeout. For review, `--effort low` reduces the number of rounds. |
+| A task takes too long | Cancel it, inspect progress details, or set a whole-turn timeout. For review, `--round-effort low` reduces the number of rounds. |
 | Rebuilding still shows old behavior | Check the configured binary path and start a new OpenCodeReview conversation. Restart the Agent or client if it reuses an old process. |
 
 For connection errors, inspect the client's ACP logs and the adapter's stderr diagnostics. Remove keys and private source code before sharing logs.

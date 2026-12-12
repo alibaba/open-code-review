@@ -50,7 +50,10 @@ type reviewOptions struct {
 	maxGitProcs             int
 	maxTokens               int
 	maxTokensBudget         int
-	effort                  string
+	roundEffort             string
+	modelEffort             string
+	removedEffort           string
+	removedEffortChanged    bool
 	noFilter                bool
 	preview                 bool
 	analysis                bool
@@ -185,9 +188,10 @@ func executeReviewContext(ctx context.Context, opts reviewOptions) (retErr error
 		}
 	}
 	rt, err := loadLLMRuntime(cc.Template, llm.ResolveOptions{
-		Provider: opts.provider,
-		Model:    opts.model,
-		Context:  ctx,
+		Provider:        opts.provider,
+		Model:           opts.model,
+		Context:         ctx,
+		ModelEffortFlag: opts.modelEffort,
 	})
 	if err != nil {
 		return err
@@ -198,7 +202,7 @@ func executeReviewContext(ctx context.Context, opts reviewOptions) (retErr error
 	}
 	cc.Template.MaxTokens = maxTokens
 
-	effort, err := resolveEffort(rt.AppCfg, opts.effort)
+	effort, err := resolveRoundEffort(rt.AppCfg, opts.roundEffort)
 	if err != nil {
 		return err
 	}
