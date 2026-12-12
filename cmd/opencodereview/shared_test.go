@@ -48,7 +48,9 @@ func TestResolveMaxTokensPrecedence(t *testing.T) {
 
 func TestApplyCLIExcludes_Empty(t *testing.T) {
 	cc := &commonContext{FileFilter: &rules.FileFilter{Exclude: []string{"a"}}}
-	applyCLIExcludes(cc, nil)
+	if err := applyCLIExcludes(cc, nil); err != nil {
+		t.Fatal(err)
+	}
 	if len(cc.FileFilter.Exclude) != 1 {
 		t.Errorf("expected 1 exclude, got %d", len(cc.FileFilter.Exclude))
 	}
@@ -56,7 +58,9 @@ func TestApplyCLIExcludes_Empty(t *testing.T) {
 
 func TestApplyCLIExcludes_AppendsPatterns(t *testing.T) {
 	cc := &commonContext{FileFilter: &rules.FileFilter{Exclude: []string{"a"}}}
-	applyCLIExcludes(cc, []string{"b", "c"})
+	if err := applyCLIExcludes(cc, []string{"b", "c"}); err != nil {
+		t.Fatal(err)
+	}
 	if len(cc.FileFilter.Exclude) != 3 {
 		t.Errorf("expected 3 excludes, got %d", len(cc.FileFilter.Exclude))
 	}
@@ -64,7 +68,9 @@ func TestApplyCLIExcludes_AppendsPatterns(t *testing.T) {
 
 func TestApplyCLIExcludes_NilFileFilter(t *testing.T) {
 	cc := &commonContext{}
-	applyCLIExcludes(cc, []string{"x"})
+	if err := applyCLIExcludes(cc, []string{"x"}); err != nil {
+		t.Fatal(err)
+	}
 	if cc.FileFilter == nil {
 		t.Fatal("expected FileFilter to be created")
 	}
