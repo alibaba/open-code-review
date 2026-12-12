@@ -97,7 +97,7 @@ func completeModels(cmd *cobra.Command, args []string, toComplete string) ([]str
 	// Custom provider from config.
 	if cfg != nil {
 		if entry, ok := cfg.CustomProviders[providerName]; ok && len(entry.Models) > 0 {
-			return entry.Models, noFileComp
+			return mergeModelLists(entry.Models), noFileComp
 		}
 	}
 
