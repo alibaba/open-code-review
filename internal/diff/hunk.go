@@ -71,8 +71,27 @@ func ParseHunks(rawDiffText string) []Hunk {
 	lines := splitDiffLines(rawDiffText)
 	var hunks []Hunk
 	var current *Hunk
+	var fileHeader string
 
 	for _, line := range lines {
+		if strings.HasPrefix(line, "diff --git ") {
+			if fileHeader == "" && current == nil {
+				fileHeader = line
+				continue
+			}
+			// Type-change diffs repeat the same file's "diff --git" header for
+			// the replacement section; flush the prior hunk and skip its header
+			// preamble instead of truncating the file.
+			if line == fileHeader {
+				if current != nil {
+					hunks = append(hunks, *current)
+					current = nil
+				}
+				continue
+			}
+			break
+		}
+
 		if header, ok := hunkHeader(line); ok {
 			// Flush previous hunk
 			if current != nil {
@@ -89,10 +108,6 @@ func ParseHunks(rawDiffText string) []Hunk {
 		// Skip metadata lines that can appear inside hunks
 		if strings.HasPrefix(line, "\\ No newline at end of file") {
 			continue
-		}
-		// Stop processing if we hit another file's diff header
-		if strings.HasPrefix(line, "diff --git ") {
-			break
 		}
 
 		switch {
