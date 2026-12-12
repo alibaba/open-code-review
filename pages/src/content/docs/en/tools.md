@@ -82,6 +82,7 @@ not evidence of an empty tree.
 Commits at a shallow boundary must be deepened before review, even if their
 parent objects are already available locally, so Git's diff and old-side
 tools agree on the comparison base.
+This also applies to `ocr review --preview` and `ocr delegate preview` with `--commit`.
 
 Workspace reviews freeze only the old side. Their diff and old-side tools use the
 same initial HEAD, even if HEAD moves later. The new side keeps reading the live

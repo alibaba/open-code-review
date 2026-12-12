@@ -50,6 +50,7 @@ Yerleşik araç tanımları OCR ile gelir ve çalışma anında değiştirilemez
 Commit ve aralık incelemelerinde fark ile üç araç da aynı değişmez uçları kullanır. Yol ve satır numaraları seçilen tarafa aittir. Yeniden adlandırılmış dosyada eski tarafta eski yolu kullanın; araçlar adları dönüştürmez veya başka sürüme geçmez. Silinen dosyalar eski tarafta erişilebilir. Kök commit'in eski tarafında dosya yoktur: okumalar eksik dosya bildirir, aramalar ve listelemeler boş döner. Erişilemeyen Git nesneleri ve Git hataları boş ağaç göstergesi değil, hatadır.
 
 Sığ klon sınırındaki commit'ler, ebeveyn nesneleri yerelde bulunsa bile incelemeden önce derinleştirilmelidir; böylece Git farkı ve eski taraf araçları aynı tabanı kullanır.
+Bu gereklilik, `ocr review --preview` ve `ocr delegate preview` komutlarında `--commit` kullanıldığında da geçerlidir.
 
 Çalışma alanı incelemesinde yalnızca eski taraf sabitlenir. HEAD sonradan değişse de fark ve eski taraf araçları başlangıçtaki HEAD'i kullanır. Yeni taraf, seçim kurallarına uyan izlenmeyen dosyalar dahil canlı çalışma ağacını okur; indeks veya değişmez çalışma alanı görüntüsü değildir. Tutarlı yeni taraf bağlamı gerekiyorsa inceleme sırasında dosyaları düzenlemeyin. HEAD'in ebeveyni gerekmediğinden okunabilir HEAD içeren sığ klon desteklenir.
 
