@@ -39,8 +39,8 @@ export const PROVIDER_PRESETS: OcrProviderPreset[] = [
       "deepseek-v4-flash-0731",
       "deepseek-v4-pro-0813",
       "deepseek-v4-pro",
-      "glm-5.3",
-      "glm-5.2"
+      "glm-5.4",
+      "glm-5.3"
     ]
   },
   {
@@ -86,8 +86,8 @@ export const PROVIDER_PRESETS: OcrProviderPreset[] = [
       "deepseek-v4.1-flash",
       "kimi-k3.1-pro",
       "kimi-k3",
-      "glm-5.3",
-      "glm-5.2"
+      "glm-5.4",
+      "glm-5.3"
     ]
   },
   {
@@ -104,8 +104,8 @@ export const PROVIDER_PRESETS: OcrProviderPreset[] = [
       "deepseek-v4.1-flash-1017",
       "deepseek-v4-flash-0731",
       "deepseek-v4-pro-0813",
-      "glm-5.3",
-      "glm-5.2"
+      "glm-5.4",
+      "glm-5.3"
     ]
   },
   {
@@ -155,7 +155,6 @@ export const PROVIDER_PRESETS: OcrProviderPreset[] = [
     "envVar": "TENCENT_HUNYUAN_TOKENPLAN_KEY",
     "models": [
       "hy4",
-      "hy3",
       "hy4-flash"
     ]
   },
@@ -255,6 +254,7 @@ export const PROVIDER_PRESETS: OcrProviderPreset[] = [
       "mistral-large-latest",
       "mistral-small-latest",
       "ministral-14b-latest",
+      "zai-glm-5-4",
       "zai-glm-5-3"
     ]
   },
@@ -344,8 +344,8 @@ export const PROVIDER_PRESETS: OcrProviderPreset[] = [
       "deepseek-v4-pro",
       "deepseek-v4-pro-0813",
       "deepseek-v4-flash-0731",
-      "glm-5.3",
-      "glm-5.2"
+      "glm-5.4",
+      "glm-5.3"
     ]
   },
   {
@@ -383,15 +383,15 @@ export const PROVIDER_PRESETS: OcrProviderPreset[] = [
     "envVar": "TENCENT_TOKENHUB_API_KEY",
     "models": [
       "hy4",
-      "hy3",
       "hy4-flash",
       "deepseek/deepseek-flash",
       "kimi-k3.1-pro",
       "kimi-k3",
-      "minimax-m3.1-flash",
+      "minimax-m4",
       "minimax-m3",
-      "glm-5.3",
-      "glm-5.2"
+      "minimax-m3.1-flash",
+      "glm-5.4",
+      "glm-5.3"
     ]
   },
   {
