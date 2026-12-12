@@ -54,14 +54,15 @@ func Preview(ctx context.Context, args Args) (*DiffPreview, error) {
 }
 
 func (a *Agent) preview(ctx context.Context) (*DiffPreview, error) {
-	if a.args.Commit != "" {
-		// Fails at a shallow boundary instead of diffing against an empty tree,
-		// and pins the inspected commit.
+	if a.args.Commit != "" || (a.args.From != "" && a.args.To != "") {
+		// Fails at a shallow boundary instead of diffing against whatever Git
+		// falls back to, as the real review does. Commit mode also pins the ref
+		// to its resolved SHA for the diff load in this call only.
 		resolution, err := ResolveComparisonInput(ctx, a.args)
 		if err != nil {
 			return nil, fmt.Errorf("resolve comparison: %w", err)
 		}
-		if resolution.ResolvedHead != "" {
+		if a.args.Commit != "" && resolution.ResolvedHead != "" {
 			a.args.Commit = resolution.ResolvedHead
 		}
 	}

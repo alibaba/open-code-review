@@ -490,3 +490,31 @@ func TestPreviewCommitShallowBoundaryFails(t *testing.T) {
 		t.Fatalf("expected comparison error at shallow boundary, got preview with %d files: %+v", preview.TotalFiles, preview.Entries)
 	}
 }
+
+func TestPreviewRangeShallowBoundaryFails(t *testing.T) {
+	src := initPreviewRepo(t)
+	if err := os.WriteFile(filepath.Join(src, "gone.go"), []byte("package gone\n\nconst V = 1\n"), 0o644); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+	cmd := exec.Command("git", "-C", src, "commit", "-qam", "edit")
+	cmd.Env = append(os.Environ(),
+		"GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@t",
+		"GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@t")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("commit: %v: %s", err, out)
+	}
+	parent, err := exec.Command("git", "-C", src, "rev-parse", "HEAD~1").Output()
+	if err != nil {
+		t.Fatalf("rev-parse: %v", err)
+	}
+
+	shallow := filepath.Join(t.TempDir(), "shallow")
+	if out, err := exec.Command("git", "clone", "-q", "--no-local", "--depth=1", src, shallow).CombinedOutput(); err != nil {
+		t.Fatalf("clone: %v: %s", err, out)
+	}
+
+	preview, err := Preview(context.Background(), Args{RepoDir: shallow, From: strings.TrimSpace(string(parent)), To: "HEAD"})
+	if err == nil {
+		t.Fatalf("expected comparison error at shallow boundary, got preview with %d files", preview.TotalFiles)
+	}
+}
