@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -126,11 +127,7 @@ func runConfigSet(key, value string) error {
 		return err
 	}
 
-	displayValue := value
-	if shouldMaskConfigValue(key) {
-		displayValue = maskKey(value)
-	}
-	fmt.Printf("Set %s = %s\n", key, displayValue)
+	fmt.Printf("Set %s = %s\n", key, displayConfigValue(key, value))
 	if warning := legacyLLMShadowWarning(cfg.Provider, key); warning != "" {
 		fmt.Fprint(os.Stderr, warning)
 	}
@@ -144,6 +141,91 @@ func runConfigSet(key, value string) error {
 func shouldMaskConfigValue(key string) bool {
 	normalizedKey := strings.ToLower(strings.ReplaceAll(key, "_", ""))
 	return strings.HasSuffix(normalizedKey, "apikey") || strings.HasSuffix(normalizedKey, "authtoken")
+}
+
+func isMCPServerKey(key, field string) bool {
+	return strings.HasPrefix(key, "mcp_servers.") && strings.HasSuffix(key, "."+field)
+}
+
+func isExtraHeadersKey(key string) bool {
+	return strings.HasSuffix(strings.ToLower(strings.ReplaceAll(key, "_", "")), "extraheaders")
+}
+
+func redactEnvEntries(value string) string {
+	var env []string
+	if err := json.Unmarshal([]byte(value), &env); err != nil {
+		return "***"
+	}
+	out := make([]string, len(env))
+	for i, e := range env {
+		name, _, found := strings.Cut(e, "=")
+		if !found {
+			out[i] = "***"
+			continue
+		}
+		out[i] = name + "=***"
+	}
+	encoded, err := json.Marshal(out)
+	if err != nil {
+		return "***"
+	}
+	return string(encoded)
+}
+
+func splitQuotedCommas(raw string) []string {
+	var parts []string
+	var sb strings.Builder
+	inQuote := false
+	for _, c := range raw {
+		switch {
+		case c == '"':
+			inQuote = !inQuote
+			sb.WriteRune(c)
+		case c == ',' && !inQuote:
+			parts = append(parts, sb.String())
+			sb.Reset()
+		default:
+			sb.WriteRune(c)
+		}
+	}
+	return append(parts, sb.String())
+}
+
+func redactHeaderValues(value string) string {
+	var names []string
+	var asJSON map[string]string
+	if err := json.Unmarshal([]byte(value), &asJSON); err == nil {
+		for name := range asJSON {
+			names = append(names, name)
+		}
+	} else {
+		for _, pair := range splitQuotedCommas(value) {
+			name, _, found := strings.Cut(pair, "=")
+			name = strings.TrimSpace(name)
+			if !found || name == "" {
+				return "***"
+			}
+			names = append(names, name)
+		}
+	}
+	sort.Strings(names)
+	redacted := make([]string, len(names))
+	for i, name := range names {
+		redacted[i] = name + "=***"
+	}
+	return strings.Join(redacted, ",")
+}
+
+func displayConfigValue(key, value string) string {
+	switch {
+	case shouldMaskConfigValue(key):
+		return maskKey(value)
+	case isMCPServerKey(key, "env"):
+		return redactEnvEntries(value)
+	case isMCPServerKey(key, "headers"), isExtraHeadersKey(key):
+		return redactHeaderValues(value)
+	}
+	return value
 }
 
 func runConfigUnset(key string) error {
