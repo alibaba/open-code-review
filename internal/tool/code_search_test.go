@@ -700,6 +700,69 @@ func TestCodeSearchProvider_Execute_WithFilePatterns(t *testing.T) {
 	}
 }
 
+func TestCodeSearchProvider_Execute_StringFilePatterns(t *testing.T) {
+	dir := setupTestRepo(t)
+	p := NewCodeSearch(&FileReader{RepoDir: dir, Mode: ModeWorkspace})
+
+	var arrayResult string
+	for _, test := range []struct {
+		name     string
+		patterns any
+	}{
+		{name: "array", patterns: []any{"pkg/"}},
+		{name: "string", patterns: "pkg/"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			got, err := p.Execute(context.Background(), map[string]any{
+				"search_text":   "package",
+				"file_patterns": test.patterns,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(got, "util.go") || strings.Contains(got, "hello.go") {
+				t.Errorf("expected only pkg/util.go for %s file_patterns, got: %s", test.name, got)
+			}
+			if test.name == "array" {
+				arrayResult = got
+			} else if got != arrayResult {
+				t.Errorf("string file_patterns result differs from array form:\ngot:  %s\nwant: %s", got, arrayResult)
+			}
+		})
+	}
+}
+
+func TestCodeSearchProvider_Execute_RejectsIllegalFilePatterns(t *testing.T) {
+	dir := setupTestRepo(t)
+	p := NewCodeSearch(&FileReader{RepoDir: dir, Mode: ModeWorkspace})
+	want := "Error: " + FilePatternsTypeError
+	for _, test := range []struct {
+		name     string
+		patterns any
+	}{
+		{name: "number", patterns: float64(1)},
+		{name: "object", patterns: map[string]any{"pkg": true}},
+		{name: "bool", patterns: true},
+		{name: "array with number", patterns: []any{"pkg/", float64(1)}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			got, err := p.Execute(context.Background(), map[string]any{
+				"search_text":   "package",
+				"file_patterns": test.patterns,
+			})
+			if err != nil {
+				t.Fatalf("illegal file_patterns should be returned as an Error observation, got %v", err)
+			}
+			if got != want {
+				t.Errorf("got %q, want %q", got, want)
+			}
+			if strings.Contains(got, "hello.go") || strings.Contains(got, "util.go") {
+				t.Errorf("illegal file_patterns searched the whole repo, got: %s", got)
+			}
+		})
+	}
+}
+
 func TestCodeSearchProvider_Execute_RejectsTraversalPattern(t *testing.T) {
 	dir := setupTestRepo(t)
 	p := NewCodeSearch(&FileReader{RepoDir: dir, Mode: ModeWorkspace})

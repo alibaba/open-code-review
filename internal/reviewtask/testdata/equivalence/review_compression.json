@@ -278,11 +278,18 @@
                   "type": "boolean"
                 },
                 "file_patterns": {
-                  "description": "Array of patterns to include/exclude files in the search. Supports Git pathspec syntax for including and excluding files. If omitted, searches the entire codebase.",
-                  "items": {
-                    "type": "string"
-                  },
-                  "type": "array"
+                  "description": "Patterns to include/exclude files in the search. Accepts an array of patterns or a single pattern string. Supports Git pathspec syntax for including and excluding files. If omitted, searches the entire codebase.",
+                  "oneOf": [
+                    {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    {
+                      "type": "string"
+                    }
+                  ]
                 },
                 "search_text": {
                   "description": "The text string or regular expression pattern to search for.",
@@ -508,11 +515,18 @@
                   "type": "boolean"
                 },
                 "file_patterns": {
-                  "description": "Array of patterns to include/exclude files in the search. Supports Git pathspec syntax for including and excluding files. If omitted, searches the entire codebase.",
-                  "items": {
-                    "type": "string"
-                  },
-                  "type": "array"
+                  "description": "Patterns to include/exclude files in the search. Accepts an array of patterns or a single pattern string. Supports Git pathspec syntax for including and excluding files. If omitted, searches the entire codebase.",
+                  "oneOf": [
+                    {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    {
+                      "type": "string"
+                    }
+                  ]
                 },
                 "search_text": {
                   "description": "The text string or regular expression pattern to search for.",
