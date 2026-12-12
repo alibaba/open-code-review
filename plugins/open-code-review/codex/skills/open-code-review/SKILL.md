@@ -7,7 +7,8 @@ description: >
   workspace and committed changes by default. Fixes code only when requested. Use when
   the user wants native mode or has an OCR provider configured. To use the
   host agent's model without separate OCR credentials, choose
-  open-code-review-delegate instead.
+  open-code-review-delegate instead. Also use to set OCR round effort
+  (review rounds) or reasoning effort (model thinking depth).
 license: Apache-2.0
 compatibility: >
   Requires the `ocr` CLI installed (via `npm install -g
@@ -21,6 +22,8 @@ metadata:
 ---
 
 # Open Code Review
+
+"Effort" names two settings — round effort and reasoning effort. Map every "effort" request with **Effort: two knobs** under Advanced Review Options before you act.
 
 ## Workflow
 
@@ -51,7 +54,7 @@ ocr review --audience agent --analysis --format json --background "business cont
 - **Specific commit**: use `--commit` or `-c` to review a single commit against its parent
 - **Branch comparison**: use `--from <ref>` and `--to <ref>` to review diff between two refs
 - **Current branch against a base**: `--from <ref>` defaults the target to `HEAD`, equivalent to `--from <ref> --to HEAD`. This reviews committed changes from the merge-base to HEAD, excluding staged, unstaged, and untracked changes. Omit both refs to review workspace changes.
-- **Timeout**: effective timeout per review group = `--timeout` × review rounds. Default `--timeout 15` with default effort `medium` (2 rounds) gives 30 minutes; `low`/`high` give 15/45 minutes.
+- **Timeout**: effective timeout per review group = `--timeout` × review rounds. Default `--timeout 15` with default round effort `medium` gives 30 minutes; `low`/`high` give 15/45 minutes. Rounds per preset: see **Effort: two knobs** under Advanced Review Options.
 - **Concurrency**: default concurrency is 8 file workers; reduce with `--concurrency <n>` if rate limits are hit
 - **Preview mode**: use `--preview` or `-p` to preview which files will be reviewed without running the LLM
 - **Output file**: use `--output <path>` to write the full result to a file instead of stdout.
@@ -172,6 +175,24 @@ Beyond the common flags above, `ocr review` exposes a few groups of controls. Ru
 **Model**
 
 - `--provider <name>` / `--model <name>` — override the configured provider/model for this run only (for example, to recheck a diff with a different model; the user names the model, `ocr llm providers` lists the built-ins).
+
+**Effort: two knobs**
+
+- **Round effort**: config `effort`, or `--effort` for one run. Values: `low` | `medium` | `high` (default `medium`). Effect: review rounds per group (1/2/3), which multiplies `--timeout`.
+- **Reasoning effort**: model thinking depth per LLM call. No CLI flag or dedicated key yet. How to set it depends on the protocol (next three bullets); accepted values are provider/model-dependent.
+- **OpenAI-compatible providers**: set `extra_body.reasoning_effort`, e.g. `ocr config set custom_providers.<name>.extra_body '{"reasoning_effort":"high"}'` or `providers.<name>.extra_body` for a built-in provider. The set replaces the whole `extra_body` object, so re-include existing keys. With flat `llm.*` config (no named provider), set `llm.extra_body` instead.
+- **Anthropic providers**: do not send `reasoning_effort`; the Anthropic API rejects unknown body fields. Control thinking only through explicit `extra_body` keys, e.g. `{"thinking": {"type": "enabled", "budget_tokens": 10000}}`.
+- **ChatGPT plan provider**: `extra_body` accepts only `reasoning`, `text`, and `prompt_cache_key`. Set reasoning as the `reasoning` object, e.g. `{"reasoning": {"effort": "high"}}`, not flat `reasoning_effort`.
+
+Apply these rules:
+
+- `max` is a reasoning-effort value only, and only where the provider documents it. `ocr config set effort max` and `--effort max` fail: must be one of `low`, `medium`, `high`.
+- Phrase mapping: "1 round effort" means round effort `low`. "AI effort", "thinking", or `max` means reasoning effort on the active provider (config `provider`); values set on inactive providers do nothing. To check current values, read `<OCR_HOME>/config.json` (default `~/.opencodereview/config.json`) directly — there is no `ocr config get`.
+- Permanent config vs one run is the user's call. Ask when unspecified, naming the recommendation (permanent reasoning effort, round effort unchanged).
+- One run, round effort only: `ocr review --effort low` (no config change needed).
+- One run, reasoning effort only: probe in an `OCR_HOME` copy (see Probe first), then run `OCR_HOME=<copy> ocr review ...` and leave the real config unchanged. The GitHub PR helper refuses a set `OCR_HOME`, so for a PR run native `ocr review` directly, as GitHub PR mode describes.
+- Do not use the dotted key `providers.<name>.extra_body.reasoning_effort` (or the `custom_providers.` form): the parser splits at the last dot, so `<name>.extra_body` becomes the provider name and the set fails. Set the whole `extra_body` object instead (above).
+- Probe first: back up the real `config.json`, copy it to a temp `OCR_HOME`, apply the set there, and run `ocr llm test`. A pass proves the provider accepts the value; it does not prove the model honours the depth. Apply to the real config only after the probe passes, then re-read `provider`, `effort`, and the active `extra_body` in `<OCR_HOME>/config.json` (default `~/.opencodereview/config.json`) to confirm.
 
 **Budget**
 
