@@ -42,6 +42,7 @@ Standard library only (json, urllib) so it runs on any stock python3 image.
 import argparse
 import hashlib
 import html
+import http.client
 import json
 import os
 import random
@@ -829,6 +830,24 @@ def _parse_rate_limit_header(headers, name):
         return None
 
 
+_RESPONSE_READ_ERRORS = (http.client.IncompleteRead, ConnectionError, TimeoutError)
+
+
+def _response_read_failure(error, status=None, headers=None):
+    """Keep response-read failures inside the transport's recovery protocol."""
+    headers = headers or {}
+    if status is not None and status >= 400:
+        transient = (500 <= status < 600) or status == 408
+    else:
+        transient = not isinstance(error, TimeoutError)
+    return {"success": False, "data": None, "http_status": status,
+            "headers": headers,
+            "error_body": "response read failed: %s" % type(error).__name__,
+            "is_rate_limit_exhausted": status == 429, "is_transient": transient,
+            "is_network_error": True, "response_read_failed": True,
+            "rate_limit_remaining": _parse_rate_limit_header(headers, "RateLimit-Remaining")}
+
+
 def _api_request_once(api_base, token, auth_header, endpoint, data=None, method="GET"):
     """Single GitLab API attempt. Returns a rich result dict (no retry)."""
     url = "%s%s" % (api_base, endpoint)
@@ -837,24 +856,32 @@ def _api_request_once(api_base, token, auth_header, endpoint, data=None, method=
     req = urllib.request.Request(url, data=body, headers=headers, method=method)
     try:
         with urllib.request.urlopen(req) as resp:
-            raw = resp.read().decode("utf-8", "replace")
+            h = dict(resp.headers) if hasattr(resp, "headers") else {}
+            status = getattr(resp, "status", 200)
+            try:
+                raw = resp.read().decode("utf-8", "replace")
+            except _RESPONSE_READ_ERRORS as error:
+                return _response_read_failure(error, status, h)
             try:
                 resp_data = json.loads(raw) if raw else None
             except ValueError:
                 resp_data = None
-            h = dict(resp.headers) if hasattr(resp, "headers") else {}
             remaining = _parse_rate_limit_header(h, "RateLimit-Remaining")
             limit = _parse_rate_limit_header(h, "RateLimit-Limit")
             if remaining is not None and limit is not None:
                 log("RateLimit: %s/%s remaining for %s" % (remaining, limit, endpoint))
             return {"success": True, "data": resp_data,
-                    "http_status": getattr(resp, "status", 200),
+                    "http_status": status,
                     "headers": h, "error_body": None,
                     "is_rate_limit_exhausted": False, "is_transient": False,
                     "is_network_error": False, "rate_limit_remaining": remaining}
     except urllib.error.HTTPError as e:
-        error_body = e.read().decode("utf-8", "replace")
         h = dict(e.headers) if hasattr(e, "headers") else {}
+        try:
+            error_body = e.read().decode("utf-8", "replace")
+        except _RESPONSE_READ_ERRORS as error:
+            e.close()
+            return _response_read_failure(error, e.code, h)
         is_rate = e.code == 429 or (
             e.code == 403 and any(kw in error_body.lower() for kw in
                                   ["retry later", "rate limit", "too many requests", "abuse"])
@@ -875,6 +902,8 @@ def _api_request_once(api_base, token, auth_header, endpoint, data=None, method=
                 "headers": {}, "error_body": str(e.reason),
                 "is_rate_limit_exhausted": False, "is_transient": True,
                 "is_network_error": True, "rate_limit_remaining": None}
+    except _RESPONSE_READ_ERRORS as error:
+        return _response_read_failure(error)
 
 
 def _compute_retry_delay(resp, attempt, config):
@@ -939,6 +968,10 @@ def _api_request_with_retry(api_base, token, auth_header, config, endpoint,
         last = _api_request_once(api_base, token, auth_header, endpoint, data, method)
         if last["success"]:
             return last
+        if method == "POST" and last.get("response_read_failed") and _maybe_reached_server(last):
+            # Discussion POSTs reconcile in their own loop. A note POST has no
+            # such check here, so an unread response must not create a duplicate.
+            return last
         retryable = last["is_rate_limit_exhausted"] or last["is_transient"]
         if not (retryable and attempt < max_retries):
             return last
@@ -960,7 +993,9 @@ def _maybe_reached_server(resp):
     status = resp.get("http_status")
     if status is None:
         return True
-    return status >= 500 or status == 408
+    return status >= 500 or status == 408 or (
+        resp.get("response_read_failed", False) and 200 <= status < 300
+    )
 
 
 def fetch_diff_refs(api_base, token, auth_header, config, expected_shas=None):
