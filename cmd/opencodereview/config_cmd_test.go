@@ -1619,6 +1619,30 @@ func TestParseModelListValue(t *testing.T) {
 	}
 }
 
+func TestConfigReadersAcceptUTF8BOM(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		load func(string) (*Config, error)
+	}{
+		{"runtime", LoadAppConfig},
+		{"config edit", loadOrCreateConfig},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			configPath := filepath.Join(t.TempDir(), "config.json")
+			if err := os.WriteFile(configPath, []byte("\xef\xbb\xbf"+`{"effort":"low","max_tokens":4096}`), 0600); err != nil {
+				t.Fatal(err)
+			}
+			config, err := tc.load(configPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if config.Effort != "low" || config.MaxTokens != 4096 {
+				t.Fatalf("loaded effort %q and max_tokens %d, want low and 4096", config.Effort, config.MaxTokens)
+			}
+		})
+	}
+}
+
 func TestLoadOrCreateConfig_NewFile(t *testing.T) {
 	cfg, err := loadOrCreateConfig(t.TempDir() + "/nonexistent.json")
 	if err != nil {
