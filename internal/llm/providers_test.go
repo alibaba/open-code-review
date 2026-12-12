@@ -255,8 +255,8 @@ func TestLookupProvider_QwenCloudDetails(t *testing.T) {
 		"deepseek-v4-pro",
 		"deepseek-v4-pro-0813",
 		"deepseek-v4-flash-0731",
+		"glm-5.4",
 		"glm-5.3",
-		"glm-5.2",
 	}
 	if !slices.Equal(p.Models, expectedModels) {
 		t.Errorf("Models = %v, want %v", p.Models, expectedModels)
@@ -309,8 +309,8 @@ func TestLookupProvider_OpenAIResponsesDetails(t *testing.T) {
 		t.Errorf("AuthHeader = %q, want empty (OpenAI-compatible uses Bearer by default)", p.AuthHeader)
 	}
 	expectedModels := []string{
+		"gpt-6.3-astra",
 		"gpt-6.2-astra",
-		"gpt-6-astra",
 		"gpt-6.2-sol",
 		"gpt-6.1-sol",
 		"gpt-6.1-terra",
@@ -353,27 +353,37 @@ func TestGatewaySuggestionsStayShort(t *testing.T) {
 	}
 }
 
-func TestDashScopeQwenTransitions(t *testing.T) {
+func TestProviderModelTransitions(t *testing.T) {
+	glm := []string{"glm-5.4", "glm-5.3"}
+	hunyuan := []string{"hy4", "hy4-flash"}
 	for _, tc := range []struct {
 		provider string
+		prefix   string
 		want     []string
 	}{
-		{"dashscope", []string{"qwen4-max", "qwen3.8-max", "qwen3.7-plus", "qwen3.8-flash", "qwen3.7-flash"}},
-		{"dashscope-tokenplan", []string{"qwen4-max", "qwen3.8-max", "qwen3.7-plus", "qwen3.8-flash"}},
+		{"dashscope", "qwen", []string{"qwen4-max", "qwen3.8-max", "qwen3.7-plus", "qwen3.8-flash", "qwen3.7-flash"}},
+		{"dashscope-tokenplan", "qwen", []string{"qwen4-max", "qwen3.8-max", "qwen3.7-plus", "qwen3.8-flash"}},
+		{"dashscope", "glm", glm},
+		{"dashscope-tokenplan", "glm", glm},
+		{"baidu-qianfan", "glm", glm},
+		{"tencent-tokenhub", "glm", glm},
+		{"tencent-tokenhub", "minimax", []string{"minimax-m4", "minimax-m3", "minimax-m3.1-flash"}},
+		{"tencent-tokenhub", "hy", hunyuan},
+		{"hy-tokenplan", "hy", hunyuan},
 	} {
-		t.Run(tc.provider, func(t *testing.T) {
+		t.Run(tc.provider+"/"+tc.prefix, func(t *testing.T) {
 			provider, ok := LookupProvider(tc.provider)
 			if !ok {
 				t.Fatalf("provider %q not found", tc.provider)
 			}
-			var qwenModels []string
+			var got []string
 			for _, model := range provider.Models {
-				if strings.HasPrefix(model, "qwen") {
-					qwenModels = append(qwenModels, model)
+				if strings.HasPrefix(model, tc.prefix) {
+					got = append(got, model)
 				}
 			}
-			if !slices.Equal(qwenModels, tc.want) {
-				t.Errorf("Qwen suggestions = %v, want %v", qwenModels, tc.want)
+			if !slices.Equal(got, tc.want) {
+				t.Errorf("suggestions = %v, want %v", got, tc.want)
 			}
 		})
 	}
@@ -488,6 +498,7 @@ func TestLookupProvider_MistralDetails(t *testing.T) {
 		"mistral-large-latest",
 		"mistral-small-latest",
 		"ministral-14b-latest",
+		"zai-glm-5-4",
 		"zai-glm-5-3",
 	}
 	if len(p.Models) != len(expectedModels) {

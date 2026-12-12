@@ -79,11 +79,24 @@ ocr config set providers.anthropic.api_key sk-ant-xxxxxxxxxx
 모델 선택 목록에는 내장 제공자별로 현재 권장 모델 몇 개가 표시됩니다. 도구를 호출하는
 GPT-6 리뷰에는 `openai-responses`를 사용하세요. [OpenAI API 배포 체크리스트](https://developers.openai.com/api/docs/guides/deployment-checklist)
 
+`openai-responses`를 이미 설정했다면 다음 명령으로 이번 리뷰에만
+[GPT-6.3 Astra](https://developers.openai.com/api/docs/models/gpt-6.3-astra)를 사용할 수 있습니다.
+
+```bash
+ocr review --provider openai-responses --model gpt-6.3-astra
+```
+
 내장 프로바이더의 모델 목록은 `ocr config model`에서 선택할 때 제안하는 목록이며
 `--model`을 제한하지 않습니다. 지정한 모델이 내장 목록과
 `providers.<name>.models` 모두에 없으면 OCR은 stderr에 경고를 출력합니다.
 모델의 유효성은 요청을 보낼 때 프로바이더가 확인합니다. 사용자 정의 프로바이더에는
 기존 `--model` 검증 규칙이 적용됩니다.
+
+Tencent Cloud는 2026년 12월 30일 00:00(UTC+8)에 [`hy3` 제공을 종료합니다](https://cloud.tencent.com/announce/detail/2602).
+Tencent Cloud는 조건을 충족하는 계정의 `hy3` 요청만 `hy4-flash`로 자동 전환합니다.
+OCR에 저장된 모델 ID는 그대로 유지됩니다. `tencent-tokenhub` 또는 `hy-tokenplan`에서
+아직 `hy3`를 사용 중이라면 제공 종료 전에 해당 제공자를 선택하고 `ocr config model`을
+실행해 `hy4-flash`를 선택하세요.
 
 `minimax`와 `minimax-cn`의 새 모델 선택에서는 `MiniMax-M4`, `MiniMax-M3`,
 `MiniMax-M3.1-Flash` 순으로 추천합니다. OCR은 저장된 모델과 명시적으로 지정한 이전 모델 또는
