@@ -568,8 +568,71 @@ func TestBuildFileMetadataTable(t *testing.T) {
 		"[1] DELETED   b.go (+0/-5)\n" +
 		"[2] RENAMED   c.go (+2/-1)\n" +
 		"[3] MODIFIED   d.go (+3/-4)\n"
-	if got := buildFileList(diffs); got != want {
+	if got := buildFileList(diffs, ""); got != want {
 		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+func TestBuildFileListModifiedMethods(t *testing.T) {
+	diffs := []model.Diff{
+		{
+			NewPath: "OrderService.java", Insertions: 3, Deletions: 1,
+			Diff: "@@ -12 +12 @@ public void createOrder(Order order) {\n" +
+				"-    save(order);\n+    repository.save(order);\n" +
+				"@@ -30,0 +31,2 @@\n+    private long calculateAmount(Order order) {\n" +
+				"+        return AmountUtils.toCent(order.amount);\n",
+		},
+		{
+			NewPath: "service.go", Insertions: 2,
+			Diff: "@@ -12,0 +13 @@ func (s *Service) Pay() {\n+    s.start()\n" +
+				"@@ -40,0 +42 @@ func (s *Service) Pay() {\n+    s.finish()\n",
+		},
+		{
+			NewPath: "client.go", Insertions: 1,
+			Diff: "@@ -8,0 +9 @@\n+    client.Pay()\n",
+		},
+	}
+	want := "[0] MODIFIED   OrderService.java (+3/-1)\n" +
+		"    Modified: createOrder(), calculateAmount()\n" +
+		"[1] MODIFIED   service.go (+2/-0)\n" +
+		"    Modified: Pay()\n" +
+		"[2] MODIFIED   client.go (+1/-0)\n"
+	if got := buildFileList(diffs, ""); got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+func TestModifiedMethods(t *testing.T) {
+	for _, tt := range []struct{ file, patch, want string }{
+		{"service.go", "-func Old() {\n+func New[T any]() {", "Old(), New()"},
+		{"service.py", "+async def fetch(id):", "fetch()"},
+		{"service.kt", "+override fun fetch() {", "fetch()"},
+		{"service.ts", "+export async function fetch() {\n+  if (ok) {\n+  save(): void {", "fetch(), save()"},
+		{"service.java", "+return getUser();\n+new Example();\n+throw error();", ""},
+		{"notes.md", "+func Fake() {}", ""},
+		{"service.go", " func ContextOnly() {}\n+// func Comment() {}", ""},
+		{"service.go", "+func A()\n+func B()\n+func C()\n+func D()\n+func E()\n+func F()", "A(), B(), C(), D(), E()"},
+	} {
+		d := model.Diff{NewPath: tt.file, Diff: "@@ -1 +1 @@\n" + tt.patch}
+		if got := strings.Join(modifiedMethods(d), ", "); got != tt.want {
+			t.Errorf("%s %q: got %q, want %q", tt.file, tt.patch, got, tt.want)
+		}
+	}
+}
+
+func TestGroupingMethodBudgetPreservesAllFiles(t *testing.T) {
+	diffs := make([]model.Diff, 700)
+	for i := range diffs {
+		diffs[i] = model.Diff{NewPath: fmt.Sprintf("%d.go", i), Diff: "@@ -1 +1 @@ func CalculateTotal() {\n+return 1"}
+	}
+	got := buildFileList(diffs, "")
+	const hint = "    Modified: CalculateTotal()\n"
+	n := strings.Count(got, hint)
+	if n == 0 || n == len(diffs) || n*llm.CountTokens(hint) > groupingMethodTokenBudget {
+		t.Fatalf("unexpected number of hints: %d", n)
+	}
+	if strings.Count(got, "] MODIFIED   ") != len(diffs) || !strings.Contains(got, "[699] MODIFIED   699.go") {
+		t.Fatal("method hints displaced file entries")
 	}
 }
 
