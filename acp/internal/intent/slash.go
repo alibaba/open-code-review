@@ -5,13 +5,19 @@ package intent
 
 import (
 	"context"
+	"fmt"
 	"strings"
+	"unicode"
 )
 
 // parseSlash parses a deterministic slash command. It never calls the LLM, so
 // /review and /scan keep working while the parsing LLM is down.
 func (p *Parser) parseSlash(ctx context.Context, text string, st *State) (Result, error) {
-	fields := strings.Fields(text)
+	fields, err := splitSlashWords(text)
+	if err != nil {
+		p.clearPending(st)
+		return RejectResult(err.Error(), "Close the quoted value before sending the command."), nil
+	}
 	cmd := fields[0]
 
 	var action string
@@ -83,10 +89,15 @@ func (p *Parser) parseSlash(ctx context.Context, text string, st *State) (Result
 				p.clearPending(st)
 				return RejectResult("missing value for --path", "Example: /scan --path internal/agent"), nil
 			}
+			before := len(s.paths)
 			for part := range strings.SplitSeq(value, ",") {
 				if part = strings.TrimSpace(part); part != "" {
 					s.paths = append(s.paths, part)
 				}
+			}
+			if len(s.paths) == before {
+				p.clearPending(st)
+				return RejectResult("--path requires at least one non-empty path", "Example: /scan --path internal/agent"), nil
 			}
 			continue
 		}
@@ -117,6 +128,52 @@ func (p *Parser) parseSlash(ctx context.Context, text string, st *State) (Result
 		return p.finalizeReview(ctx, st, s)
 	}
 	return p.finalizeScan(ctx, st, s)
+}
+
+func splitSlashWords(text string) ([]string, error) {
+	var words []string
+	var word strings.Builder
+	var quote rune
+	started := false
+	runes := []rune(text)
+	for i := 0; i < len(runes); i++ {
+		ch := runes[i]
+		if quote != 0 {
+			switch {
+			case ch == quote:
+				quote = 0
+			case quote == '"' && ch == '\\' && i+1 < len(runes) && (runes[i+1] == '"' || runes[i+1] == '\\'):
+				i++
+				word.WriteRune(runes[i])
+			default:
+				word.WriteRune(ch)
+			}
+			continue
+		}
+		if unicode.IsSpace(ch) {
+			if started {
+				words = append(words, word.String())
+				word.Reset()
+				started = false
+			}
+			continue
+		}
+		// Quotes delimit whole values, including --flag="value". Keep
+		// apostrophes inside bare words and unquoted Windows paths literal.
+		if (ch == '\'' || ch == '"') && (word.Len() == 0 || word.String()[word.Len()-1] == '=') {
+			quote = ch
+		} else {
+			word.WriteRune(ch)
+		}
+		started = true
+	}
+	if quote != 0 {
+		return nil, fmt.Errorf("unterminated %c-quoted argument", quote)
+	}
+	if started {
+		words = append(words, word.String())
+	}
+	return words, nil
 }
 
 // canResumeSlash permits only a direct answer to a pending range
@@ -172,7 +229,7 @@ func takeValue(rest []string, i *int, inline string, hasInline bool) (string, bo
 		return "", false
 	}
 	next := rest[*i+1]
-	if strings.HasPrefix(next, "-") {
+	if next == "" || strings.HasPrefix(next, "-") {
 		return "", false
 	}
 	*i++

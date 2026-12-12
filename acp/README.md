@@ -238,6 +238,23 @@ Everything else is rejected, including the integration flags the adapter owns
 `--resume`), the runtime overrides (`--model`, `--provider`),
 `--preview`, and any bare word that is not a flag.
 
+In slash commands, wrap values containing spaces in single or double quotes:
+
+```text
+/review --background "Check transaction retries"
+/review --background-file 'docs/review context.md'
+/scan --path "src/payment service" --background="Check retry safety"
+```
+
+Quotes may start a separate value or follow `=`. Single-quoted values are
+literal; inside double quotes, `\"` represents a quote and `\\` represents a
+backslash. Other backslashes, including unquoted Windows path separators,
+remain literal. Use forward slashes or single quotes for a Windows path ending
+in a backslash. Empty quoted background text stays empty. An unclosed quote
+or an explicit `--path` with no non-empty paths produces guidance without
+starting OCR. Omitting `--path` still scans the root. This only groups arguments:
+variables and command substitutions are passed as text, and no shell is invoked.
+
 ### Result types
 
 `ReviewResult`, `ScanResult`, `Summary`, `Comment` and `Manifest` mirror the
