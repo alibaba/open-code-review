@@ -109,19 +109,20 @@ func RelocateAcrossFiles(cm *model.LlmComment, diffs []model.Diff) (string, bool
 	}
 	var hits []hit
 
+	hasRealPath := cm.Path != "" && cm.Path != "/dev/null"
 	for i := range diffs {
 		d := &diffs[i]
-		if d.NewPath == cm.Path || d.OldPath == cm.Path {
+		if hasRealPath && (d.NewPath == cm.Path || d.OldPath == cm.Path) {
+			continue
+		}
+		path := diffTargetPath(d)
+		if path == "" {
 			continue
 		}
 		probe := *cm
 		probe.StartLine, probe.EndLine = 0, 0
 		if !ResolveComment(&probe, d) {
 			continue
-		}
-		path := d.NewPath
-		if path == "" {
-			path = d.OldPath
 		}
 		hits = append(hits, hit{path: path, start: probe.StartLine, end: probe.EndLine})
 		if len(hits) > 1 {
@@ -137,6 +138,18 @@ func RelocateAcrossFiles(cm *model.LlmComment, diffs []model.Diff) (string, bool
 	cm.StartLine = hits[0].start
 	cm.EndLine = hits[0].end
 	return hits[0].path, true
+}
+
+// diffTargetPath returns the non-sentinel file path for d. Deleted diffs store
+// "/dev/null" in NewPath and keep the removed file's path in OldPath.
+func diffTargetPath(d *model.Diff) string {
+	if d.NewPath != "" && d.NewPath != "/dev/null" {
+		return d.NewPath
+	}
+	if d.OldPath != "" && d.OldPath != "/dev/null" {
+		return d.OldPath
+	}
+	return ""
 }
 
 // indexedLine pairs a normalized line with its absolute file line number.
