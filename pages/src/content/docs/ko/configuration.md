@@ -93,8 +93,9 @@ ocr review --provider openai-responses --model gpt-6.3-astra
 기존 `--model` 검증 규칙이 적용됩니다.
 
 Tencent Cloud는 2026년 12월 30일 00:00(UTC+8)에 [`hy3` 제공을 종료합니다](https://cloud.tencent.com/announce/detail/2602).
-조건을 충족하는 계정만 자동으로 전환됩니다. `tencent-tokenhub` 또는 `hy-tokenplan`에서
-아직 `hy3`를 사용 중이라면 서비스 종료 전에 해당 제공자를 선택하고 `ocr config model`을
+Tencent Cloud는 조건을 충족하는 계정의 `hy3` 요청만 `hy4-flash`로 자동 전환합니다.
+OCR에 저장된 모델 ID는 그대로 유지됩니다. `tencent-tokenhub` 또는 `hy-tokenplan`에서
+아직 `hy3`를 사용 중이라면 제공 종료 전에 해당 제공자를 선택하고 `ocr config model`을
 실행해 `hy4-flash`를 선택하세요.
 
 `minimax`와 `minimax-cn`의 새 모델 선택에서는 `MiniMax-M4`, `MiniMax-M3`,

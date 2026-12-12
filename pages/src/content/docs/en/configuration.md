@@ -100,9 +100,10 @@ the model when the request is sent. Custom providers retain their existing
 `--model` validation rules.
 
 [Tencent Cloud will retire `hy3`](https://cloud.tencent.com/announce/detail/2602)
-on December 30, 2026 at 00:00 (UTC+8). Only eligible accounts will switch
-automatically. If you still use `hy3` with `tencent-tokenhub` or `hy-tokenplan`,
-select that provider, run `ocr config model` and choose `hy4-flash` before then.
+on December 30, 2026 at 00:00 (UTC+8). Tencent will route `hy3` requests to
+`hy4-flash` only for eligible accounts. OCR keeps your saved model ID.
+If you use `hy3` with `tencent-tokenhub` or `hy-tokenplan`, select that provider
+before the deadline, run `ocr config model` and choose `hy4-flash`.
 
 For `minimax` and `minimax-cn`, new model selections suggest
 `MiniMax-M4` first, followed by `MiniMax-M3` and `MiniMax-M3.1-Flash`. Existing saved models and

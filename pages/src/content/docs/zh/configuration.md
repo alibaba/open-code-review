@@ -91,9 +91,10 @@ ocr review --provider openai-responses --model gpt-6.3-astra
 stderr 输出警告；发送请求时由 provider 验证模型。自定义 provider 仍遵循原有的
 `--model` 校验规则。
 
-[腾讯云将于北京时间 2026 年 12 月 30 日 00:00 下线 `hy3`](https://cloud.tencent.com/announce/detail/2602)，
-仅为符合条件的账号自动切换模型。如果你在 `tencent-tokenhub` 或 `hy-tokenplan` 下仍使用
-`hy3`，请在下线前选中对应的 provider，运行 `ocr config model` 并选择 `hy4-flash`。
+[腾讯云将于北京时间 2026 年 12 月 30 日 00:00 下线 `hy3`](https://cloud.tencent.com/announce/detail/2602)。
+仅当账号符合条件时，腾讯云才会将 `hy3` 请求转到 `hy4-flash`。OCR 不会修改本地保存的模型 ID。
+如果你在 `tencent-tokenhub` 或 `hy-tokenplan` 下仍使用 `hy3`，请在下线前选中对应的
+provider，运行 `ocr config model` 并选择 `hy4-flash`。
 
 `minimax` 和 `minimax-cn` 的新模型选择优先推荐 `MiniMax-M4`，其次为
 `MiniMax-M3`、`MiniMax-M3.1-Flash`。OCR 仍接受已保存的模型及显式指定的旧版或自定义模型 ID。

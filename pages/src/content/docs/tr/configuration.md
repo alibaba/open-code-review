@@ -90,9 +90,10 @@ ocr review --provider openai-responses --model gpt-6.3-astra
 Yerleşik sağlayıcıların model listeleri, `ocr config model` için öneridir; `--model` seçimini sınırlamaz. Hem yerleşik listede hem `providers.<name>.models` içinde bulunmayan bir model seçilirse stderr'e uyarı yazılır; istek gönderildiğinde modeli sağlayıcı doğrular. Özel sağlayıcıların mevcut `--model` doğrulama kuralları değişmez.
 
 Tencent Cloud, 30 Aralık 2026 saat 00:00’da (UTC+8) [`hy3` modelini kullanımdan kaldıracak](https://cloud.tencent.com/announce/detail/2602).
-Yalnızca koşulları karşılayan hesaplar otomatik olarak geçiş yapacak.
-`tencent-tokenhub` veya `hy-tokenplan` ile hâlâ `hy3` kullanıyorsanız bu tarihten önce
-ilgili sağlayıcıyı seçin, `ocr config model` komutunu çalıştırın ve `hy4-flash` modelini seçin.
+Tencent Cloud yalnızca koşulları karşılayan hesapların `hy3` isteklerini `hy4-flash`
+modeline yönlendirecek. OCR'da kayıtlı model kimliği değişmez. `tencent-tokenhub`
+veya `hy-tokenplan` ile hâlâ `hy3` kullanıyorsanız bu tarihten önce ilgili sağlayıcıyı
+seçin, `ocr config model` komutunu çalıştırın ve `hy4-flash` modelini seçin.
 
 `minimax` ve `minimax-cn` için yeni seçimlerde önce `MiniMax-M4`, ardından `MiniMax-M3` ve `MiniMax-M3.1-Flash` önerilir. Kaydedilmiş modeller ve açıkça verilen eski veya özel model kimlikleri kabul edilmeye devam eder. Ağ geçidi ön ayarları kendi kimliklerini korur; doğrudan MiniMax model kimliğinin bulunması, aynı modelin ağ geçidinde kullanılabildiği anlamına gelmez.
 

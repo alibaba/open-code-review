@@ -101,8 +101,9 @@ ocr review --provider openai-responses --model gpt-6.3-astra
 прежние правила проверки `--model`.
 
 30 декабря 2026 года в 00:00 (UTC+8) [Tencent Cloud прекратит поддержку `hy3`](https://cloud.tencent.com/announce/detail/2602).
-Автоматический переход доступен только для учётных записей, которые соответствуют
-условиям Tencent Cloud. Если вы всё ещё используете `hy3` с `tencent-tokenhub` или
+Tencent Cloud будет перенаправлять запросы с `hy3` на `hy4-flash` только для
+учётных записей, соответствующих условиям перехода. OCR сохранит прежний
+идентификатор модели. Если вы используете `hy3` с `tencent-tokenhub` или
 `hy-tokenplan`, заранее выберите соответствующего провайдера, выполните
 `ocr config model` и выберите `hy4-flash`.
 
