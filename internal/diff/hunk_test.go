@@ -4,7 +4,10 @@
 package diff
 
 import (
+	"strings"
 	"testing"
+
+	"github.com/alibaba/open-code-review/internal/model"
 )
 
 func TestParseHunks_SingleHunk(t *testing.T) {
@@ -120,4 +123,173 @@ new file mode 100644
 			t.Errorf("expected all lines to be HunkAdded, got %d", l.Type)
 		}
 	}
+}
+
+func TestParseHunks_MergedTypeChange(t *testing.T) {
+	patch := `diff --git a/a.go b/a.go
+deleted file mode 120000
+--- a/a.go
++++ /dev/null
+@@ -1 +0,0 @@
+-target
+\ No newline at end of file
+diff --git a/a.go b/a.go
+new file mode 100644
+--- /dev/null
++++ b/a.go
+@@ -0,0 +1,2 @@
++package main
++func F() {}`
+
+	merged := mergeTypeChanges(ParsePatch(patch))
+	if len(merged) != 1 {
+		t.Fatalf("expected 1 merged diff, got %d", len(merged))
+	}
+
+	hunks := ParseHunks(merged[0].Diff)
+	ranges := HunkRanges(merged[0].Diff)
+	if len(hunks) != 2 || len(hunks) != len(ranges) {
+		t.Fatalf("ParseHunks returned %d hunk(s), HunkRanges returned %d; want 2", len(hunks), len(ranges))
+	}
+
+	del := hunks[0]
+	if del.OldStart != 1 || del.OldCount != 1 || del.NewStart != 0 || del.NewCount != 0 {
+		t.Fatalf("deleted hunk header = %+v, want -1,1 +0,0", del)
+	}
+	if len(del.Lines) != 1 || del.Lines[0] != (HunkLine{Type: HunkDeleted, Content: "target"}) {
+		t.Fatalf("deleted hunk lines = %+v, want single deleted target line", del.Lines)
+	}
+
+	add := hunks[1]
+	if add.OldStart != 0 || add.OldCount != 0 || add.NewStart != 1 || add.NewCount != 2 {
+		t.Fatalf("added hunk header = %+v, want -0,0 +1,2", add)
+	}
+	wantAdded := []HunkLine{
+		{Type: HunkAdded, Content: "package main"},
+		{Type: HunkAdded, Content: "func F() {}"},
+	}
+	if len(add.Lines) != len(wantAdded) || add.Lines[0] != wantAdded[0] || add.Lines[1] != wantAdded[1] {
+		t.Fatalf("added hunk lines = %+v, want %+v", add.Lines, wantAdded)
+	}
+
+	cm := &model.LlmComment{Path: "a.go", ExistingCode: "func F() {}"}
+	if !ResolveComment(cm, &merged[0]) {
+		t.Fatal("expected ResolveComment to match added line in merged type-change diff")
+	}
+	if cm.StartLine != 2 || cm.EndLine != 2 {
+		t.Fatalf("resolved range = %d..%d, want 2..2", cm.StartLine, cm.EndLine)
+	}
+
+	oldCm := &model.LlmComment{Path: "a.go", ExistingCode: "target"}
+	if !ResolveComment(oldCm, &merged[0]) {
+		t.Fatal("expected ResolveComment to match deleted line in merged type-change diff")
+	}
+	if oldCm.StartLine != 1 || oldCm.EndLine != 1 {
+		t.Fatalf("deleted resolved range = %d..%d, want 1..1", oldCm.StartLine, oldCm.EndLine)
+	}
+}
+
+func TestParseHunks_MergedTypeChangeWithEmptyFirstSection(t *testing.T) {
+	raw := `diff --git a/a.go b/a.go
+deleted file mode 100644
+Binary files a/a.go and /dev/null differ
+diff --git a/a.go b/a.go
+new file mode 100644
+--- /dev/null
++++ b/a.go
+@@ -0,0 +1,2 @@
++package main
++func F() {}`
+
+	hunks := ParseHunks(raw)
+	if len(hunks) != 1 {
+		t.Fatalf("expected 1 hunk from second section, got %d", len(hunks))
+	}
+	if len(hunks[0].Lines) != 2 || hunks[0].Lines[1] != (HunkLine{Type: HunkAdded, Content: "func F() {}"}) {
+		t.Fatalf("unexpected lines: %+v", hunks[0].Lines)
+	}
+}
+
+func TestParseHunks_MergedTypeChangeCRLF(t *testing.T) {
+	lf := `diff --git a/a.go b/a.go
+deleted file mode 120000
+--- a/a.go
++++ /dev/null
+@@ -1 +0,0 @@
+-target
+\ No newline at end of file
+diff --git a/a.go b/a.go
+new file mode 100644
+--- /dev/null
++++ b/a.go
+@@ -0,0 +1,2 @@
++package main
++func F() {}`
+	crlf := strings.ReplaceAll(lf, "\n", "\r\n")
+
+	hunks := ParseHunks(crlf)
+	if len(hunks) != 2 {
+		t.Fatalf("expected 2 hunks for CRLF merged type change, got %d", len(hunks))
+	}
+	if hunks[1].Lines[1].Content != "func F() {}" {
+		t.Fatalf("unexpected CRLF line content %q", hunks[1].Lines[1].Content)
+	}
+}
+
+func TestParseHunks_StopsAtDifferentFileHeader(t *testing.T) {
+	t.Run("after first file hunk", func(t *testing.T) {
+		raw := `diff --git a/a.go b/a.go
+--- a/a.go
++++ b/a.go
+@@ -1 +1 @@
+-old
++new
+diff --git a/b.go b/b.go
+--- a/b.go
++++ b/b.go
+@@ -1 +1 @@
+-otherOld
++otherNew`
+
+		hunks := ParseHunks(raw)
+		if len(hunks) != 1 {
+			t.Fatalf("expected 1 hunk, got %d", len(hunks))
+		}
+		if hunks[0].Lines[1].Content != "new" {
+			t.Fatalf("unexpected first file hunk content: %+v", hunks[0].Lines)
+		}
+	})
+
+	t.Run("after header-only first file", func(t *testing.T) {
+		raw := `diff --git a/a.bin b/a.bin
+Binary files a/a.bin and b/a.bin differ
+diff --git a/b.go b/b.go
+--- a/b.go
++++ b/b.go
+@@ -1 +1 @@
+-otherOld
++otherNew`
+
+		hunks := ParseHunks(raw)
+		if len(hunks) != 0 {
+			t.Fatalf("expected 0 hunks for header-only first file, got %d", len(hunks))
+		}
+	})
+
+	t.Run("after bare hunk without file header", func(t *testing.T) {
+		raw := `@@ -1 +1 @@
+-old
++new
+diff --git a/b.go b/b.go
+--- a/b.go
++++ b/b.go
+@@ -1 +1 @@
+-otherOld
++otherNew`
+
+		hunks := ParseHunks(raw)
+		if len(hunks) != 1 {
+			t.Fatalf("expected 1 hunk, got %d", len(hunks))
+		}
+	})
 }
