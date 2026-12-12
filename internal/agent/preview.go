@@ -49,7 +49,20 @@ const (
 // It builds none of the review runtime — no session, manifest, or runner — so
 // previewing cannot open session persistence. Going through New instead would
 // auto-create a session and leave an unfinalized JSONL file under the OCR home.
+//
+// Like ResolveIdentity for a real run, Preview resolves the comparison before
+// loading diffs and seals the endpoints it will read. Commit mode must verify
+// the first parent here: Git renders a shallow boundary commit as a root, so a
+// diff loaded without this resolve would report the whole tree as added. A
+// genuine root commit previews against the empty tree instead.
 func Preview(ctx context.Context, args Args) (*DiffPreview, error) {
+	if args.SealedInput == nil {
+		resolution, err := ResolveComparisonInput(ctx, args)
+		if err != nil {
+			return nil, err
+		}
+		args.SealedInput = resolution
+	}
 	return (&Agent{args: args}).preview(ctx)
 }
 
