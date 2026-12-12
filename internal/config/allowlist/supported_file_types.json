@@ -60,6 +60,7 @@
   ".mustache",
   ".jinja2",
   ".j2",
+  ".tera",
   ".pug",
   ".haml",
   ".slim",

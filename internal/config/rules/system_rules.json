@@ -19,6 +19,7 @@
     "**/*.{ftl,ftlh,ftlx}": "freemarker.md",
     "**/*.{hbs,mustache}": "handlebars_mustache.md",
     "**/*.{jinja2,j2}": "jinja.md",
+    "**/*.tera": "tera.md",
     "**/*.pug": "pug.md",
     "**/*.{ejs,liquid,njk}": "ejs_liquid_njk.md",
     "**/*.{haml,slim}": "haml_slim.md",
