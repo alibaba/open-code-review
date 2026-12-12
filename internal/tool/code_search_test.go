@@ -1070,14 +1070,15 @@ func TestCodeSearchExcerptOnOldSide(t *testing.T) {
 	writeTestFile(t, dir, "sample.txt", line)
 	comparisonGit(t, dir, "add", "sample.txt")
 	comparisonGit(t, dir, "commit", "-m", "old fixture")
-	live := FileReader{RepoDir: dir, Mode: ModeWorkspace}
 	old := FileReader{RepoDir: dir, Mode: ModeCommit, Ref: getHeadCommit(t, dir)}
-	access, err := NewWorkspaceCodeAccess(live, old)
+	writeTestFile(t, dir, "sample.txt", "new version")
+	comparisonGit(t, dir, "commit", "-am", "new fixture")
+	current := FileReader{RepoDir: dir, Mode: ModeCommit, Ref: getHeadCommit(t, dir)}
+	access, err := NewComparisonCodeAccess(current, old)
 	if err != nil {
 		t.Fatal(err)
 	}
-	writeTestFile(t, dir, "sample.txt", "new version")
-	search := CodeSearchProvider{FileReader: &live, Access: access}
+	search := CodeSearchProvider{FileReader: &current, Access: access}
 	result, err := search.Execute(t.Context(), map[string]any{"search_text": "oldtoken", "side": "old"})
 	if err != nil || !strings.Contains(result, "1|"+strings.Repeat("a", 252)+"OldToken\n") || !strings.HasPrefix(result, "SIDE: old\n") {
 		t.Fatalf("wrong old-side search: %q, %v", result, err)

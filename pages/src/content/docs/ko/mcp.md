@@ -4,13 +4,15 @@ sidebar:
   order: 10
 ---
 
-OCR은 **Model Context Protocol(MCP) 클라이언트**로 동작할 수 있습니다. 외부
-MCP 서버를 하나 이상 지정해 두면 그 서버가 제공하는 도구를 리뷰 Agent가 쓸 수
-있게 됩니다. `file_read`나 `code_search` 같은 [내장 도구](../tools/)와 나란히
-놓입니다.
+단일 커밋이나 커밋 범위를 리뷰할 때 OCR은 **Model Context Protocol(MCP) 클라이언트**로 동작할 수 있습니다.
+리뷰 Agent는 설정한 MCP 서버의 도구를 `file_read`, `code_search` 같은 [내장 도구](../tools/)와 함께 쓸 수 있습니다.
+
+기본 명령인 `ocr review`는 작업 공간의 스냅샷을 리뷰합니다. 외부 도구가 같은 스냅샷을 읽는다는 보장이 없으므로 OCR은 로컬 MCP 서버를 시작하거나 `setup`을 실행하지 않으며, 원격 MCP 서버에도 연결하지 않습니다. `ocr scan`도 MCP를 사용하지 않습니다.
+
+MCP가 필요하면 `ocr review --commit HEAD`로 현재 커밋 하나를 리뷰하거나, `ocr review --from main --to HEAD`로 `main`과의 공통 조상부터 `HEAD`까지의 변경 사항을 리뷰하세요. 두 명령 모두 리뷰 대상을 커밋된 변경 사항으로 바꾸므로 아직 커밋하지 않은 변경 사항은 포함되지 않습니다.
 
 MCP는 전용 Agent에 외부 업무 맥락을 추가하지만 내장 도구의 이름이나 정의를
-덮어쓸 수 없습니다. 현재 `ocr review`에만 연결되며 `ocr scan`에는 연결되지 않습니다.
+덮어쓸 수 없습니다.
 벤치마크 결과는 검증한 Agent 구성에 적용되며 임의의 MCP 서버 조합을 보장하지 않습니다.
 
 읽기 전용 맥락 도구와 최소한의 `tools` 허용 목록을 권장합니다. OCR은 MCP 도구의
@@ -68,12 +70,12 @@ ocr config set mcp_servers.search.url https://mcp.example.com/mcp
 ocr config set mcp_servers.search.tools '["search", "fetch"]'
 ```
 
-이 명령들은 연결을 사용자 설정에 저장합니다. 다음 리뷰에서 OCR이 서버에 접속해
-`search`와 `fetch`를 내장 도구와 나란히 Agent에게 넘깁니다. 도구 허용 목록이
+이 명령들은 사용자 설정만 저장하고 서버에는 연결하지 않습니다. 단일 커밋이나 커밋 범위를 리뷰할 때
+서버에 연결되면 Agent가 `search`와 `fetch`를 쓸 수 있습니다. 도구 허용 목록이
 서버가 제공할 수 있는 나머지 도구를 리뷰 바깥에 남겨 둡니다. 이미 설정한 다른
 서버와 리뷰 설정은 그대로입니다.
 
-설정을 마치면 Agent는 리뷰 중에 매번 묻지 않고 이 도구들을 부릅니다. 도구
+연결 후에는 Agent가 리뷰 중에 매번 묻지 않고 이 도구들을 호출할 수 있습니다. 도구
 인자 — 검색어, 요청한 URL, Agent가 함께 실어 보내는 맥락 — 는 내 컴퓨터를 떠나
 그 엔드포인트를 운영하는 쪽에 닿습니다. 사용자 설정이므로 저장소를 가로질러
 적용됩니다. 외부 요청이 허용된 곳에서만 켜고, 요청에 비밀 값이나 비공개 코드,
@@ -125,7 +127,7 @@ MCP 서버가 이미 등록한 도구와 겹치면 OCR은 그 도구를 **건너
 
 ## `setup` 명령 {#the-setup-command}
 
-`setup`은 서버 하위 프로세스가 뜨기 전에 저장소 루트에서 한 번 실행됩니다.
+단일 커밋이나 커밋 범위를 리뷰할 때 OCR은 로컬 서버를 시작하기 전에 저장소 루트에서 `setup`을 한 번 실행합니다.
 필요할 때 서버를 설치하거나 빌드하는 데 쓰세요.
 
 ```json
@@ -140,6 +142,7 @@ MCP 서버가 이미 등록한 도구와 겹치면 OCR은 그 도구를 **건너
 MCP 진단 메시지는 모두 **stderr**로 나가며 `[ocr]` 접두사가 붙습니다. 그래서
 stdout의 `--format json` 출력을 더럽히지 않습니다.
 
+- `MCP tools are unavailable for workspace snapshots` — MCP를 설정했더라도 작업 공간 리뷰에서는 사용하지 않는다는 안내입니다. 연결 오류가 아닙니다.
 - `Running setup for MCP server "x": …` — setup 명령이 실행 중입니다.
 - `failed to start MCP server "x": …` — 하위 프로세스가 30초 초기화 제한 안에
   연결되지 않았거나, `command`가 `PATH`에 없습니다.

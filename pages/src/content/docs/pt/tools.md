@@ -69,10 +69,10 @@ ou listar o lado anterior da mesma comparação:
 | `--from BASE --to HEAD` | Commit head congelado | Merge-base dos extremos congelados, e não a ponta da branch de destino |
 | `--commit COMMIT` | Commit congelado | Primeiro pai, inclusive em merge commits |
 | Commit raiz | Commit congelado | Árvore vazia |
-| Revisão do workspace | Working tree ao vivo | HEAD congelado na inicialização, e não o pai dele |
-| Workspace antes do primeiro commit | Working tree ao vivo | Árvore vazia |
+| Revisão do workspace | Snapshot do workspace | HEAD congelado na inicialização, e não o pai dele |
+| Workspace antes do primeiro commit | Snapshot do workspace | Árvore vazia |
 
-As revisões de commit e de intervalo compartilham esses extremos imutáveis entre o diff e as três ferramentas. Os caminhos e os números
+Em qualquer revisão, o diff e as ferramentas de leitura de código usam os mesmos dois lados imutáveis. Os caminhos e os números
 de linha pertencem ao lado selecionado. Para arquivos renomeados, use o caminho antigo no
 lado antigo; as ferramentas não traduzem nomes nem recorrem a outra versão.
 Arquivos removidos continuam acessíveis no lado antigo. O lado antigo de um commit raiz
@@ -83,12 +83,9 @@ Commits em um limite de clone raso precisam ser aprofundados antes da revisão, 
 objetos pais já estejam disponíveis localmente, para que o diff do Git e as ferramentas do
 lado antigo concordem sobre a base da comparação.
 
-As revisões do workspace congelam apenas o lado antigo. O diff e as ferramentas do lado antigo usam o
-mesmo HEAD inicial, mesmo que o HEAD mude depois. O lado novo continua lendo a working tree
-ao vivo, incluindo arquivos não rastreados, conforme as regras de seleção existentes; ele
-não é um snapshot do index nem um snapshot imutável do workspace. Evite editar arquivos
-durante a revisão quando precisar de um contexto consistente do lado novo. A revisão do workspace
-não precisa do pai do HEAD, então um clone raso com um HEAD legível é suportado.
+Na revisão do workspace, o lado antigo fica fixo no HEAD inicial (ou na árvore vazia antes do primeiro commit). O lado novo é capturado uma única vez e inclui arquivos não rastreados que o Git não ignora. Edições posteriores não alteram o patch, o código lido pelas ferramentas nem as linhas indicadas nos comentários. Não é preciso bloquear nem monitorar arquivos. Se a captura falhar, a revisão é interrompida. Ferramentas MCP externas não são iniciadas porque suas leituras não podem ser limitadas ao snapshot. Um clone raso com HEAD legível é suficiente: o pai do HEAD não é necessário.
+
+Para um arquivo novo omitido por exceder o limite de tamanho, `file_read` no lado novo e `file_read_diff` informam que o arquivo não foi capturado. Ele não aparece em `file_find` nem em `code_search`, mesmo que diminua depois.
 
 A prévia e a revisão usam a mesma lógica de comparação do workspace. Alterações staged seguidas
 de edições unstaged são comparadas usando o conteúdo da working tree. Um diff vazio
@@ -98,8 +95,7 @@ o comportamento anterior de recorrer ao staged. Outras falhas do Git continuam s
 de revisões do workspace reaproveita checkpoints concluídos apenas enquanto o HEAD e a entrada da revisão permanecem
 inalterados: o diff selecionado, incluindo a remoção ou restauração de arquivos
 rastreados, precisa corresponder exatamente ao da execução original. Arquivos concluídos são reaproveitados e
-arquivos inacabados são tentados de novo; o reaproveitamento incremental após edições e a proteção
-contra edições feitas enquanto a revisão roda estão fora do escopo. A comparação é feita sobre
+arquivos inacabados são tentados de novo; não há reaproveitamento incremental após uma edição substancial. A comparação é feita sobre
 o diff selecionado normalizado, então adicionar ou remover a quebra de linha final de um arquivo não rastreado,
 ou uma alteração apenas de final de linha LF/CRLF, ainda permite retomar; uma edição
 substancial, não.
@@ -117,8 +113,8 @@ O catálogo compartilhado `tools.json` continua sendo a origem das definições
 que só conhecem o lado atual e não declara `side`. Na preparação, as revisões de comparação usam
 `WithComparisonSides` para derivar desse catálogo as definições chamáveis e as referências
 de planejamento, acrescentando `side` e atualizando as descrições
-sem modificar as definições base. As revisões do workspace usam `WithWorkspaceSides`
-para descrever o lado antigo congelado e o lado novo ao vivo nas definições chamáveis e
+sem modificar as definições base. As revisões do workspace usam `WithSnapshotSides`
+para identificar o lado antigo como a base fixa e o lado novo como o snapshot nas definições chamáveis e
 nas referências de planejamento.
 
 Retomar uma revisão de commit ou de intervalo usa as ferramentas embutidas atuais e exige
@@ -363,9 +359,7 @@ Encontra arquivos no repositório pelo caminho relativo ao repositório ou por p
 | `query_name`     | sim         | —       | Substring comparada com o **caminho relativo ao repositório** de cada arquivo (aceita os separadores `/` e `\`). |
 | `case_sensitive` | não         | `false` | Defina como `true` para diferenciar maiúsculas de minúsculas.                                                   |
 
-O conjunto de candidatos vem de `git ls-files --cached --others
---exclude-standard` no modo workspace, ou de `git ls-tree -r --name-only
-<ref>` nos modos range / commit. Arquivos sem extensão são ignorados, exceto
+Na revisão, `git ls-tree -r --name-only <ref>` lista os arquivos do lado selecionado. Por padrão, esse lado é o snapshot do workspace ou o commit de destino resolvido. Arquivos sem extensão são ignorados, exceto
 `Makefile`, `Dockerfile`, `LICENSE`, `Vagrantfile`, `Containerfile`,
 `BUILD` e `WORKSPACE`.
 
@@ -458,7 +452,7 @@ por regex. Se nenhuma busca rodou (por exemplo, em uma árvore vazia), nenhum mo
   Se houver mais, um aviso aparece no início da saída. Restrinja `file_patterns` para ver outros resultados.
 - Um `search_text` vazio ou só com espaços retorna `Error: search_text is
 blank`, em vez de expandir para todas as linhas.
-- Pesquisa a **working tree atual** no modo workspace, ou a
+- Por padrão, pesquisa o **snapshot capturado** nas revisões do workspace ou a
   ref de destino resolvida nos modos range / commit (o `FileReader.Ref` é
   passado como argumento posicional para o `git grep`).
 
@@ -493,8 +487,7 @@ argumento de arquivo dela de scripts, jobs de CI e aliases do shell.
 - Para orientações de revisão específicas do projeto, use [regras de revisão](../review-rules/)
   ou `--background` (o `review` também aceita `--background-file`).
 - Para requisitos, bases de conhecimento ou outro contexto de negócio externo,
-  configure [servidores MCP](../mcp/). Hoje o MCP só é conectado no `review`,
-  e não no `scan`, e não pode substituir ferramentas com nomes embutidos.
+  configure [servidores MCP](../mcp/). O MCP está disponível nas revisões de commit e de intervalo, mas não nas revisões do workspace nem no `scan`. Não pode substituir ferramentas com nomes embutidos.
 - Desativar ferramentas embutidas ou mudar as descrições, os esquemas ou a disponibilidade
   por fase delas não tem substituto em tempo de execução. Mudanças no núcleo exigem editar o código-fonte,
   recompilar e validar com os testes e benchmarks adequados.

@@ -124,7 +124,7 @@ unstaged + untracked 变更。
 | `--rule <path>`                    | —    | —               | 自定义 JSON 评审规则文件路径。覆盖项目级与全局 `rule.json`。                                                                                                                                                                                                                                                                        |
 | `--max-tools <n>`                  | —    | 模板默认        | 每个子任务的最大工具调用轮数。`0` 用模板默认（`100`）；1–49 会被上调到 `50`；解析后的正值会精确设置上限。                                                                                                                                                                                                                           |
 | `--max-tokens <n>`                 | —    | 配置或模板默认  | Review 和 Analysis 每个子任务的提示词（输入）token 上限；模板默认值为 `200000`。仅在本次运行中覆盖已保存的 `max_tokens` 设置。不改变输出上限，见 `MAX_COMPLETION_TOKENS`。                                                                                                                                                          |
-| `--analysis`                       | —    | 关闭            | 新评审支持对工作区未提交的变更、单个提交或提交区间并行分析行为变化及其影响。显式启用工作区分析时，Review 和 Analysis 共用启动时捕获的快照，不读取之后的编辑。仅支持 `text` 和 `json`，不支持 SARIF，也不能与 `--preview` 或 `--resume` 同用。Analysis 最多调查 300 轮，不受 `--max-tools` 限制；预算耗尽时最多再用一轮提交报告，不再调查。Analysis 失败或跳过不改变 Review 的退出状态。 |
+| `--analysis`                       | —    | 关闭            | 新评审支持对工作区未提交的变更、单个提交或提交区间并行分析行为变化及其影响。工作区模式下，Review 和 Analysis 共用启动时捕获的快照；若捕获失败，两项任务都不会启动。仅支持 `text` 和 `json`，不支持 SARIF，也不能与 `--preview` 或 `--resume` 同用。Analysis 最多调查 300 轮，不受 `--max-tools` 限制；预算耗尽时最多再用一轮提交报告，不再调查。Analysis 失败或跳过不改变 Review 的退出状态。 |
 | `--analysis-max-tokens-budget <n>` | —    | `0`（无限制）   | 为 Analysis 单独设置输入和输出 token 总量的软上限。除 Review 的模型请求外，Analysis 可同时发起一个额外请求。JSON 输出中的 `analysis_meta.usage` 和 `analysis_meta.execution_status` 分别记录用量和执行状态。                                                                                                                        |
 | `--max-tokens-budget <n>`          | —    | `0`（无限制）   | 限制本次评审的输入 + 输出 token 总量。每次 LLM 轮次前都会检查：已超出预算的子任务会获得最后一轮来提交发现，并记为 `failed(budget)`；不再分发新的子任务，CLI 会输出已有结果。                                                                                                                                                        |
 | `--effort <level>`                 | —    | 配置或 `medium` | 评审投入档位：`low` = 1 轮 main 循环，`medium` = 2 轮（默认），`high` = 3 轮。轮数越多召回越高、耗时与 token 也越多。可用 `ocr config set effort <level>` 持久化。                                                                                                                                                                  |
@@ -134,8 +134,13 @@ unstaged + untracked 变更。
 
 > 模式参数互斥：传 `--from`/`--to`，或 `--commit`，或都不传（工作区模式）。
 > 混用会直接报错。
-> 工作区快照包含已跟踪文件和未被 Git 忽略的未跟踪文件，不修改仓库的索引、引用或对象库。快照模式不启动无法固定读取内容的外部 MCP 工具。新评审若无法可靠捕获快照，Review 改读实时工作区，Analysis 则给出诊断。
+> 每次工作区评审只捕获一次已跟踪文件和未被 Git 忽略的未跟踪文件，不修改索引、引用或对象库。补丁、源码工具和评论行号都基于这份快照；捕获后的编辑留到下次评审。外部 MCP 服务器及其设置命令均不会启动。
+> 只有当路径在基准版本中不存在时，大于 8 MiB 的未跟踪文件才会被自动跳过，无需配置。预览和评审结果都会列出路径，JSON 中的原因是 `snapshot_size_limit`。如果该路径在基准中已存在，或项目规则需要被省略的内容，评审会终止。未解决的合并冲突、子模块、`skip-worktree` 条目、拆分索引和不受支持的 Git 视图覆盖配置仍会导致捕获失败，不会回退到实时读取。
 > `--resume` 支持区间、单 commit 与工作区评审，不能与 `--preview` 同时使用。
+
+工作区 `--preview` 在临时快照上使用与正式评审相同的文件选择规则，结束即释放快照，不创建会话，也不调用模型。
+
+Project rules (including Git-ignored inputs) are validated and frozen as configuration at startup, not added to the code snapshot. An oversized `.gitattributes` stops capture.
 
 ### 单次运行的 LLM 选择
 
@@ -165,14 +170,7 @@ ocr scan --provider openai-responses --model gpt-6.2-sol --format json
 ocr review
 ```
 
-OCR 从两条 git 命令组装工作树变更：
-
-- 通过 `git diff HEAD` 获取已跟踪变更（staged + unstaged 合并对比 `HEAD`；
-  若为空则回退到 `git diff --staged`）
-- 通过 `git ls-files --others --exclude-standard` 获取 untracked 文件，从磁盘
-  读取并作为整文件新增处理
-
-这通常是 commit 前你想要的。如需更小的范围，请选择性暂存。
+OCR 将捕获的工作区与 `HEAD` 比较；首次提交前则与空树比较。快照包含已暂存、未暂存的变更，以及未被 Git 忽略的未跟踪文件。文件暂存后又被修改时，评审的是捕获时的内容；差异为空也不会回退到暂存区。可用 `--preview` 查看哪些文件会被选中。
 
 #### 区间模式
 
@@ -222,11 +220,9 @@ ocr review --resume <session-id>   # 工作区（不传模式参数）
 
 恢复逻辑是严格的。只有当本次运行评审的对象与父运行完全一致时，checkpoint 才会被复用：
 
-- 工作区评审仅在评审对象未变时才能恢复：基准 commit 与未提交变更都必须一致。
-  若父会话的 manifest 记录了 `input.workspace_snapshot`，单独使用 `--resume` 会重新捕获快照，校验选中的补丁后，用这份快照继续 Review；不会重新运行 Analysis，也不会回退到实时读取。
-  其他工作区会话在恢复期间仍读取实时文件。这些会话比较的是选中并解析后的 diff，而不是工作区的逐字节快照：未跟踪文件
-  增加或删除末尾换行、或仅 LF/CRLF 行尾变化，都会归一化为同一 diff，仍可恢复；
-  实质内容修改会改变 diff，恢复会被拒绝
+- 恢复工作区评审时，基准提交与选中的未提交变更都必须与父会话一致。`--resume` 重新捕获一次快照，用它校验选中的补丁，并用同一份快照完成剩余的 Review 任务。不需要保留上次的快照或临时提交 SHA。
+  旧版实时读取会话也可恢复，前提是能验证已记录的输入和检查点；已完成的结果保留原有来源信息。恢复不会启动 Analysis，也不会实时读取源码。
+  校验比较的是选中并解析后的 diff，而不是工作区的每个字节。未跟踪文件仅增删末尾换行或切换 LF/CRLF 时，归一化后的 diff 不变，仍可恢复；实质内容有变则不能恢复。
 - 评审模式必须一致：区间会话不能以单 commit 模式恢复
 - 解析后的输入必须一致。ref 的*写法*不参与比较（`abc1234` 与 `abc1234def`
   指向同一个 commit），但如果相同的 ref 现在解析到不同的 diff，或规则、过滤器

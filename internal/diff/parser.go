@@ -106,10 +106,27 @@ func ParseDiffText(ctx context.Context, diffText string, repoDir string, ref str
 }
 
 func ParsePatch(diffText string) []model.Diff {
-	lines := splitDiffLines(diffText)
+	return parsePatch(diffText, "")
+}
+
+func parsePatch(diffText, trailingLines string) []model.Diff {
 	var diffs []model.Diff
 	var current *model.Diff
 	var buf strings.Builder
+	flush := func() {
+		if current == nil {
+			return
+		}
+		current.OldPath = strings.Clone(current.OldPath)
+		if current.NewPath == current.OldPath {
+			current.NewPath = current.OldPath
+		} else {
+			current.NewPath = strings.Clone(current.NewPath)
+		}
+		current.Diff = strings.TrimSuffix(buf.String(), "\n")
+		diffs = append(diffs, *current)
+		buf.Reset()
+	}
 	// inHunk tracks whether the current line sits inside a "@@" hunk of the
 	// current file's section. Only hunk content lines carry a leading
 	// "+"/"-"/" " marker, so insertion/deletion counting and the binary
@@ -118,14 +135,10 @@ func ParsePatch(diffText string) []model.Diff {
 	// like "++i" renders as "+++i" and still counts as an insertion.
 	inHunk := false
 
-	for _, line := range lines {
+	for raw := range strings.SplitSeq(diffText, "\n") {
+		line := strings.TrimSuffix(raw, "\r")
 		if oldPath, newPath, ok := parseDiffHeaderLine(line); ok {
-			// Flush previous diff
-			if current != nil {
-				current.Diff = strings.TrimSuffix(buf.String(), "\n")
-				diffs = append(diffs, *current)
-				buf.Reset()
-			}
+			flush()
 			current = &model.Diff{
 				OldPath: oldPath,
 				NewPath: newPath,
@@ -180,11 +193,8 @@ func ParsePatch(diffText string) []model.Diff {
 		buf.WriteString("\n")
 	}
 
-	// Flush last diff
-	if current != nil {
-		current.Diff = strings.TrimSuffix(buf.String(), "\n")
-		diffs = append(diffs, *current)
-	}
+	buf.WriteString(trailingLines)
+	flush()
 
 	return diffs
 }

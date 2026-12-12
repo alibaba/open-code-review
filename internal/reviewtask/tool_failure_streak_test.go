@@ -11,13 +11,14 @@ import (
 	"testing"
 
 	"github.com/alibaba/open-code-review/internal/llm"
+	"github.com/alibaba/open-code-review/internal/model"
 	"github.com/alibaba/open-code-review/internal/session"
 	"github.com/alibaba/open-code-review/internal/tool"
 )
 
 func TestFileReadPathErrorsRemainVisibleWithoutChangingStreak(t *testing.T) {
 	registry := tool.NewRegistry()
-	registry.Register(tool.NewFileRead(&tool.FileReader{RepoDir: t.TempDir()}))
+	registry.Register(tool.NewFileRead(&tool.FileReader{RepoDir: t.TempDir(), Omitted: model.SnapshotOmissions{"oversize.go": true}}))
 	registry.Freeze()
 	runner := NewRunner(Deps{Tools: registry})
 	record := &session.TaskRecord{}
@@ -29,8 +30,9 @@ func TestFileReadPathErrorsRemainVisibleWithoutChangingStreak(t *testing.T) {
 	invalid := `{"file_path":"file","start_line":10,"end_line":1}`
 	call(invalid)
 	for path, want := range map[string]string{
-		".":       `"." is a directory; file_read does not support directories.`,
-		"missing": `file "missing" does not exist in the working tree.`,
+		".":           `"." is a directory; file_read does not support directories.`,
+		"missing":     `file "missing" does not exist in the working tree.`,
+		"oversize.go": `"oversize.go" ` + model.ExcludeSnapshotSize.Description(),
 	} {
 		for range 3 {
 			result := call(fmt.Sprintf(`{"file_path":%q}`, path))
@@ -46,8 +48,8 @@ func TestFileReadPathErrorsRemainVisibleWithoutChangingStreak(t *testing.T) {
 	if result := call(invalid); !strings.Contains(result.Data, "second consecutive failure") {
 		t.Errorf("path errors changed the retry allowance: %s", result.Data)
 	}
-	if got := len(runner.ToolFailures()); got != 8 {
-		t.Errorf("recorded %d failures, want 8", got)
+	if got := len(runner.ToolFailures()); got != 11 {
+		t.Errorf("recorded %d failures, want 11", got)
 	}
 }
 

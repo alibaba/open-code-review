@@ -147,7 +147,7 @@ Cada span carrega atributos úteis:
 | `llm.request` | `llm.model`, `llm.duration_ms`, `llm.total_tokens`, `llm.status` |
 | `tool.execute.<tool-name>` | `tool.name`, `tool.duration_ms`, `tool.status` |
 | `event.review.started` | `file.count`, `review.count`, `repo.dir` |
-| `event.review.skipped` | `reason` (`too_large` / `deleted` / `no_supported_files`), `file.count`, `too_large.count` |
+| `event.review.skipped` | `reason` (`snapshot_size_limit` / `too_large` / `deleted` / `no_supported_files`), `file.count`, `too_large.count` / `not_captured.count` |
 | `event.grouping.skipped` | `strategy`, `file.count`, `lines.changed`, `threshold.files`, `threshold.lines` |
 | `event.plan.skipped` | `group.label`, `group.file_count`, `lines.changed`, `lines.changed.max_file`, `threshold`, `threshold.group` |
 | `event.plan.failed` | `group.label`, `message` |
@@ -179,7 +179,7 @@ A lista completa:
 |---|---|
 | `review.started` | Os diffs foram carregados; já se sabe quantos arquivos serão revisados. |
 | `no.files.changed` | O diff resultou em zero arquivos. |
-| `review.skipped` | A seleção não deixou nada para revisar; `reason` é `too_large`, `deleted` ou `no_supported_files`. |
+| `review.skipped` | A seleção não deixou nada para revisar; `reason` é `snapshot_size_limit` / `too_large`, `deleted` ou `no_supported_files`. |
 | `grouping.skipped` | O conjunto de alterações tinha menos de `GROUPING_MIN_FILES` arquivos, então a chamada de agrupamento foi pulada. `strategy` é `bundle_all` (volume de alterações abaixo de `GROUPING_BUNDLE_LINE_THRESHOLD`, todos os arquivos em um grupo) ou `per_file` (igual ou acima dele, um grupo por arquivo). Um conjunto de alterações com um único arquivo é sempre `per_file` (não há o que dividir, sejam quais forem os limites) e aparece só aqui, sem linha no terminal. |
 | `plan.skipped` | Um grupo ficou abaixo dos dois limites de planejamento: o maior arquivo dele alterou menos de `PLAN_MODE_LINE_THRESHOLD` linhas e (em grupos com 2+ arquivos) o total ficou abaixo de `PLAN_MODE_GROUP_LINE_THRESHOLD`. |
 | `plan.failed` | A fase de planejamento deu erro; o loop principal rodou sem plano. |

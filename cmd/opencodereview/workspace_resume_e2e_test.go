@@ -4,14 +4,17 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"maps"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/alibaba/open-code-review/internal/llm"
 	"github.com/alibaba/open-code-review/internal/session"
 )
 
@@ -62,13 +65,28 @@ func writeWorkspaceResumeFile(t *testing.T, dir, name, body string) {
 	}
 }
 
+func makeWorkspaceFileExecutable(t *testing.T, repo, name string) {
+	t.Helper()
+	fileMode, err := runGitCmdStdout(repo, "config", "--type=bool", "--get", "core.filemode")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.TrimSpace(string(fileMode)) == "false" {
+		t.Skip("Git does not track the executable bit on this filesystem")
+	}
+	if err := os.Chmod(filepath.Join(repo, name), 0700); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // workspaceUntrackedFile is an extra untracked file added to the fixture before
 // the parent review. marker must occur only in this file's diff so the fake LLM
 // can attribute its requests, exactly like the package-level markers.
 type workspaceUntrackedFile struct {
-	name   string
-	marker string
-	body   string
+	name    string
+	marker  string
+	body    string
+	symlink bool
 }
 
 // newWorkspaceResumeFixture builds the repo, runs one workspace review in which
@@ -106,7 +124,13 @@ func newWorkspaceResumeFixtureWithUntracked(t *testing.T, deleteTracked bool, un
 	}
 
 	for _, extra := range untracked {
-		writeWorkspaceResumeFile(t, dir, extra.name, extra.body)
+		if extra.symlink {
+			if err := os.Symlink(extra.body, filepath.Join(dir, extra.name)); err != nil {
+				t.Skipf("symlink unavailable: %v", err)
+			}
+		} else {
+			writeWorkspaceResumeFile(t, dir, extra.name, extra.body)
+		}
 	}
 
 	srv := newFakeLLM()
@@ -256,6 +280,65 @@ func TestWorkspaceResumeE2E_UnchangedInputReusesCompletedAndRetriesUnfinished(t 
 	}
 }
 
+func TestResumeHistoricalWorkspaceCheckpoint(t *testing.T) {
+	for _, mode := range []string{"live", "snapshot"} {
+		t.Run(mode, func(t *testing.T) {
+			freshOCRHome(t)
+			repo := t.TempDir()
+			gitIn(t, repo, "init", "-q")
+			repo, err := resolveRepoDir(repo)
+			if err != nil {
+				t.Fatal(err)
+			}
+			writeWorkspaceResumeFile(t, repo, "sample.go", "package sample\nconst Value = 3\n")
+			parent, err := os.ReadFile(filepath.Join("testdata", "workspace-resume-d924178d", mode+".jsonl"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var start struct {
+				ID string `json:"sessionId"`
+			}
+			if err := json.Unmarshal(bytes.SplitN(parent, []byte{'\n'}, 2)[0], &start); err != nil {
+				t.Fatal(err)
+			}
+			path, err := session.SessionFilePath(repo, start.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, parent, 0600); err != nil {
+				t.Fatal(err)
+			}
+			startWorkspaceToolModel(t, func(w http.ResponseWriter, _ llm.ChatRequest) {
+				t.Error("completed checkpoint was not reused")
+				http.Error(w, "unexpected request", 400)
+			})
+			out, _, err := runWorkspaceResumeReview(t, repo, start.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var result jsonOutput
+			if err := json.Unmarshal([]byte(out), &result); err != nil {
+				t.Fatal(err)
+			}
+			if result.Manifest == nil || !result.Manifest.Input.WorkspaceSnapshot || result.Manifest.Input.ResolvedHead != "" || len(result.Manifest.Coverage.Reused) != 1 || result.Manifest.Coverage.Reused[0].Path != "sample.go" {
+				t.Fatalf("historical resume: %s", out)
+			}
+			t.Run("resume the new snapshot", func(t *testing.T) {
+				if _, _, err := runWorkspaceResumeReview(t, repo, result.SessionID); err != nil {
+					t.Fatalf("unchanged child checkpoint not reusable: %v", err)
+				}
+				makeWorkspaceFileExecutable(t, repo, "sample.go")
+				if _, _, err := runWorkspaceResumeReview(t, repo, result.SessionID); err == nil || !strings.Contains(err.Error(), "workspace changed") {
+					t.Fatalf("child checkpoint accepted a different file mode: %v", err)
+				}
+			})
+		})
+	}
+}
+
 func TestWorkspaceResumeE2E_RejectsInputChanges(t *testing.T) {
 	t.Run("edited selected file", func(t *testing.T) {
 		f := newWorkspaceResumeFixture(t, false)
@@ -308,11 +391,8 @@ func TestWorkspaceResumeE2E_RejectsInputChanges(t *testing.T) {
 
 // TestWorkspaceResumeE2E_NormalizedInputBoundary pins the documented contract:
 // workspace resume identity is the selected, parsed/normalized diff, not a
-// byte-for-byte snapshot of the worktree. Untracked files are synthesized into
-// a patch from their content (untrackedFileDiffs), and the parser strips a
-// trailing CR from every diff line, so adding or removing a final newline, or
-// switching between LF and CRLF, normalizes to the same diff and may reuse
-// completed work. A substantive edit still rejects.
+// byte-for-byte snapshot of the worktree. An untracked text file's line endings
+// and final newline are equivalent for resume; its contents and Git mode are not.
 func TestWorkspaceResumeE2E_NormalizedInputBoundary(t *testing.T) {
 	body := workspaceResumeBody("u.go", "MARKER_EPSILON", "untracked")
 	withoutFinalLF := strings.TrimSuffix(body, "\n")
@@ -364,6 +444,23 @@ func TestWorkspaceResumeE2E_NormalizedInputBoundary(t *testing.T) {
 		})
 	})
 
+	t.Run("staging a regular addition without a final newline", func(t *testing.T) {
+		assertResumesAndReuses(t, withoutFinalLF, func(t *testing.T, dir string) { gitIn(t, dir, "add", "u.go") })
+	})
+
+	t.Run("newline changes a symlink target", func(t *testing.T) {
+		const name = "link.go"
+		fixture := newWorkspaceResumeFixtureWithUntracked(t, false, []workspaceUntrackedFile{{name: name, marker: "+target", body: "target", symlink: true}})
+		path := filepath.Join(fixture.dir, name)
+		if err := os.Remove(path); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink("target\n", path); err != nil {
+			t.Fatal(err)
+		}
+		assertWorkspaceResumeRejected(t, fixture, "workspace changed")
+	})
+
 	t.Run("untracked file loses its final newline", func(t *testing.T) {
 		assertResumesAndReuses(t, withFinalLF, func(t *testing.T, dir string) {
 			writeWorkspaceResumeFile(t, dir, "u.go", withoutFinalLF)
@@ -387,6 +484,14 @@ func TestWorkspaceResumeE2E_NormalizedInputBoundary(t *testing.T) {
 			name: "u.go", marker: "MARKER_EPSILON", body: withFinalLF,
 		}})
 		writeWorkspaceResumeFile(t, f.dir, "u.go", workspaceResumeBody("u.go", "MARKER_EPSILON", "edited-after-parent"))
+		assertWorkspaceResumeRejected(t, f, "workspace changed")
+	})
+
+	t.Run("untracked file gains executable bit", func(t *testing.T) {
+		f := newWorkspaceResumeFixtureWithUntracked(t, false, []workspaceUntrackedFile{{
+			name: "u.go", marker: "MARKER_EPSILON", body: withFinalLF,
+		}})
+		makeWorkspaceFileExecutable(t, f.dir, "u.go")
 		assertWorkspaceResumeRejected(t, f, "workspace changed")
 	})
 }

@@ -3,9 +3,16 @@
 
 package model
 
+import (
+	"fmt"
+	"path"
+)
+
 // ExcludeReason describes why a file was excluded from review. Shared by
 // both diff review (internal/agent) and full-file scan (internal/scan).
 type ExcludeReason string
+
+const MaxUntrackedFileBytes = 8 << 20
 
 const (
 	ExcludeNone        ExcludeReason = ""
@@ -26,18 +33,35 @@ const (
 	// counted and named: without it a gitignored path was appended to neither
 	// the reviewable nor the excluded list, and a preview reported zero files
 	// with nothing to say where they had gone.
-	ExcludeGitignore ExcludeReason = "gitignore"
-	ExcludeDeleted   ExcludeReason = "deleted"
-	ExcludeBinary    ExcludeReason = "binary"
-	ExcludeTooLarge  ExcludeReason = "too_large"
+	ExcludeGitignore    ExcludeReason = "gitignore"
+	ExcludeDeleted      ExcludeReason = "deleted"
+	ExcludeBinary       ExcludeReason = "binary"
+	ExcludeTooLarge     ExcludeReason = "too_large"
+	ExcludeSnapshotSize ExcludeReason = "snapshot_size_limit"
 )
+
+func (r ExcludeReason) Description() string {
+	if r == ExcludeSnapshotSize {
+		return fmt.Sprintf("not captured: untracked file exceeds the %d MiB capture limit", MaxUntrackedFileBytes>>20)
+	}
+	return string(r)
+}
+
+type SnapshotOmissions map[string]bool
+
+func (omitted SnapshotOmissions) ReadError(name string) error {
+	if len(omitted) != 0 && omitted[path.Clean(name)] {
+		return fmt.Errorf("%q %s", name, ExcludeSnapshotSize.Description())
+	}
+	return nil
+}
 
 // IsExclusion reports whether r is one of the defined exclusion reasons.
 // ExcludeNone is not: it marks a file that was selected.
 func (r ExcludeReason) IsExclusion() bool {
 	switch r {
 	case ExcludeUserRule, ExcludeExtension, ExcludeDefaultPath, ExcludeSecret,
-		ExcludeProviderDirectory, ExcludeGitignore, ExcludeDeleted, ExcludeBinary, ExcludeTooLarge:
+		ExcludeProviderDirectory, ExcludeGitignore, ExcludeDeleted, ExcludeBinary, ExcludeTooLarge, ExcludeSnapshotSize:
 		return true
 	default:
 		return false

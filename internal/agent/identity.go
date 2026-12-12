@@ -10,6 +10,7 @@ import (
 	"fmt"
 
 	"github.com/alibaba/open-code-review/internal/diff"
+	"github.com/alibaba/open-code-review/internal/model"
 	"github.com/alibaba/open-code-review/internal/session"
 	"github.com/alibaba/open-code-review/internal/stdout"
 )
@@ -27,8 +28,9 @@ type SealedInput struct {
 	Resolution diff.InputResolution
 }
 
-// ResolveIdentity computes the identity a review with these args would record,
-// without creating anything: no session, manifest, runner or LLM call. Resume
+// ResolveIdentity computes the review input identity without creating a session
+// or calling the LLM. For a historical workspace parent it selects and hashes
+// the input that provider saw; the child still records its own format. Resume
 // needs it before it may reuse a checkpoint, and a rejected resume must leave no
 // trace on disk, so the identity has to be available strictly before
 // session.New — which writes session_start the moment it is called.
@@ -46,6 +48,9 @@ func ResolveIdentity(ctx context.Context, args Args) (*SealedInput, error) {
 	defer stdout.Quiet()()
 
 	resolution := args.SealedInput
+	if snapshot := args.WorkspaceSnapshot; snapshot != nil {
+		resolution = &snapshot.Base
+	}
 	if resolution == nil {
 		var err error
 		resolution, err = ResolveComparisonInput(ctx, args)
@@ -59,6 +64,14 @@ func ResolveIdentity(ctx context.Context, args Args) (*SealedInput, error) {
 	if err := a.loadDiffs(ctx); err != nil {
 		return nil, fmt.Errorf("load diffs: %w", err)
 	}
+	if snapshot := args.WorkspaceSnapshot; snapshot != nil {
+		for _, path := range snapshot.UnverifiedParentPaths() {
+			if a.staticExclusion(model.Diff{OldPath: path, NewPath: path, IsNew: true}) == ExcludeNone {
+				return nil, fmt.Errorf("cannot verify historical workspace input: %q exceeds the snapshot capture limit", path)
+			}
+		}
+		a.diffs = snapshot.ParentDiffs(a.diffs)
+	}
 	a.diffs, _ = summarizeSelection(a.selectFiles(a.diffs))
 	if resolution != nil {
 		a.inputResolution = *resolution
@@ -69,7 +82,7 @@ func ResolveIdentity(ctx context.Context, args Args) (*SealedInput, error) {
 // ResolveComparisonInput turns every moving head ref into an immutable commit
 // before loading the diff. Range mode computes its merge-base against frozen
 // endpoints; commit mode verifies the first parent or a genuine empty old tree.
-// Workspace mode freezes HEAD as the base while leaving the working tree live.
+// Workspace mode resolves only the base; the captured new side has no user ref.
 func ResolveComparisonInput(ctx context.Context, args Args) (*diff.InputResolution, error) {
 	switch {
 	case args.Commit != "":

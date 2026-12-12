@@ -44,22 +44,24 @@ Yerleşik araç tanımları OCR ile gelir ve çalışma anında değiştirilemez
 | `--from BASE --to HEAD` | Başlangıçta sabitlenen head commit'i | Sabitlenen uçların ortak atası; hedef dalın en son commit'i değil |
 | `--commit COMMIT` | Sabitlenen commit | Birleştirme commit'leri dahil ilk ebeveyn |
 | Kök commit | Sabitlenen commit | Boş ağaç |
-| Çalışma alanı incelemesi | Canlı çalışma ağacı | Başlangıçta sabitlenen HEAD; ebeveyni değil |
-| İlk commit öncesindeki çalışma alanı | Canlı çalışma ağacı | Boş ağaç |
+| Çalışma alanı incelemesi | Çalışma alanının anlık görüntüsü | Başlangıçta sabitlenen HEAD; ebeveyni değil |
+| İlk commit öncesindeki çalışma alanı | Çalışma alanının anlık görüntüsü | Boş ağaç |
 
-Commit ve aralık incelemelerinde fark ile üç araç da aynı değişmez uçları kullanır. Yol ve satır numaraları seçilen tarafa aittir. Yeniden adlandırılmış dosyada eski tarafta eski yolu kullanın; araçlar adları dönüştürmez veya başka sürüme geçmez. Silinen dosyalar eski tarafta erişilebilir. Kök commit'in eski tarafında dosya yoktur: okumalar eksik dosya bildirir, aramalar ve listelemeler boş döner. Erişilemeyen Git nesneleri ve Git hataları boş ağaç göstergesi değil, hatadır.
+Tüm incelemelerde fark ve kaynak kodu araçları aynı iki sabit sürümü kullanır. Yol ve satır numaraları seçilen tarafa aittir. Yeniden adlandırılmış dosyada eski tarafta eski yolu kullanın; araçlar adları dönüştürmez veya başka sürüme geçmez. Silinen dosyalar eski tarafta erişilebilir. Kök commit'in eski tarafında dosya yoktur: okumalar eksik dosya bildirir, aramalar ve listelemeler boş döner. Erişilemeyen Git nesneleri ve Git hataları boş ağaç göstergesi değil, hatadır.
 
 Sığ klon sınırındaki commit'ler, ebeveyn nesneleri yerelde bulunsa bile incelemeden önce derinleştirilmelidir; böylece Git farkı ve eski taraf araçları aynı tabanı kullanır.
 
-Çalışma alanı incelemesinde yalnızca eski taraf sabitlenir. HEAD sonradan değişse de fark ve eski taraf araçları başlangıçtaki HEAD'i kullanır. Yeni taraf, seçim kurallarına uyan izlenmeyen dosyalar dahil canlı çalışma ağacını okur; indeks veya değişmez çalışma alanı görüntüsü değildir. Tutarlı yeni taraf bağlamı gerekiyorsa inceleme sırasında dosyaları düzenlemeyin. HEAD'in ebeveyni gerekmediğinden okunabilir HEAD içeren sığ klon desteklenir.
+Çalışma alanı incelemesinde eski taraf başlangıçtaki HEAD'e (ilk commit öncesinde boş ağaca) sabitlenir. Yeni tarafın anlık görüntüsü, Git'in yok saymadığı izlenmeyen dosyalar dahil edilerek bir kez alınır. Sonraki düzenlemeler yamaları, araçların okuduğu kodu veya yorumlardaki satır numaralarını etkilemez. Dosyaları kilitlemek ya da izlemek gerekmez. Görüntü alınamazsa inceleme durur. Okudukları sürüm sabitlenemediği için harici MCP araçları başlatılmaz. HEAD'in ebeveyni gerekmediğinden, HEAD'in okunabildiği sığ bir klon yeterlidir.
+
+Boyut sınırı nedeniyle atlanan yeni bir dosya için yeni taraftaki `file_read` ve `file_read_diff`, dosyanın anlık görüntüye alınmadığını bildirir. Dosya daha sonra küçülse bile `file_find` veya `code_search` sonuçlarında görünmez.
 
 Önizleme ve inceleme aynı çalışma alanı karşılaştırmasını kullanır. İndekse eklemeden sonra yapılan düzenlemelerde çalışma ağacındaki içerik karşılaştırılır. Boş farkta indeksteki değişikliklere geri dönülmez. İlk commit'i olmayan depo, eski indeks sürümü yerine boş ağaçla çalışma ağacını karşılaştırır. Bu, önceki indekse geri dönme davranışını düzeltir. Diğer Git hataları hata olarak kalır.
 
-Çalışma alanında devam ettirme, yalnızca HEAD ve inceleme girdisi değişmemişse tamamlanan kontrol noktalarını kullanır. İzlenen dosyaların silinmesi/geri getirilmesi dahil seçilen fark, önceki çalıştırmayla tam eşleşmelidir. Tamamlanan dosyalar yeniden kullanılır, bitmeyenler tekrar denenir. Düzenleme sonrası kısmi yeniden kullanım ve inceleme sırasındaki düzenlemelere karşı koruma kapsam dışıdır. Karşılaştırma normalleştirilmiş fark üzerinden yapılır: izlenmeyen dosyanın son satır sonunu eklemek/kaldırmak veya yalnızca LF/CRLF değiştirmek devam etmeyi engellemez; içerik değişikliği engeller.
+Çalışma alanında devam ettirme, yalnızca HEAD ve inceleme girdisi değişmemişse tamamlanan kontrol noktalarını kullanır. İzlenen dosyaların silinmesi/geri getirilmesi dahil seçilen fark, önceki çalıştırmayla tam eşleşmelidir. Tamamlanan dosyalar yeniden kullanılır, bitmeyenler tekrar denenir. İçeriği değiştiren bir düzenlemeden sonra sonuçlar kısmen yeniden kullanılamaz. Karşılaştırma normalleştirilmiş fark üzerinden yapılır: izlenmeyen dosyanın son satır sonunu eklemek/kaldırmak veya yalnızca LF/CRLF değiştirmek devam etmeyi engellemez; içerik değişikliği engeller.
 
 Eski taraf sonuçları `SIDE: old` ve `REVISION: <commit-sha>` ile; boş ağaçta `SOURCE: empty-tree` ile başlar. Hatalar da kaynaklarını belirtir. Mevcut satır ve eşleşme sınırları iki tarafa da uygulanır. Yalnızca `"new"` ve `"old"` dizeleri geçerlidir; null, boş dize ve rastgele ref değerleri geçersizdir.
 
-Taramalar mevcut tanımlarını, istemlerini ve varsayılan çıktı biçimlerini korur; `side` sunmaz ve verilirse reddeder. Çalışma alanı incelemeleri varsayılan çıktı biçimini koruyarak isteğe bağlı taraf parametresini ekler. Ortak `tools.json` kataloğu yalnızca güncel içeriğe yönelik temel tanımları içerir; `side` tanımlamaz. Kurulumda karşılaştırmalı incelemeler `WithComparisonSides` ile bu katalogdan çağrılabilir tanımlar ve planlama başvuruları türetir, temel tanımları değiştirmeden `side` ve açıklamaları ekler. Çalışma alanı incelemeleri, sabit eski tarafı ve canlı yeni tarafı açıklamak için `WithWorkspaceSides` kullanır.
+Taramalar mevcut tanımlarını, istemlerini ve varsayılan çıktı biçimlerini korur; `side` sunmaz ve verilirse reddeder. Çalışma alanı incelemeleri varsayılan çıktı biçimini koruyarak isteğe bağlı taraf parametresini ekler. Ortak `tools.json` kataloğu yalnızca güncel içeriğe yönelik temel tanımları içerir; `side` tanımlamaz. Kurulumda karşılaştırmalı incelemeler `WithComparisonSides` ile bu katalogdan çağrılabilir tanımlar ve planlama başvuruları türetir, temel tanımları değiştirmeden `side` ve açıklamaları ekler. Çalışma alanı incelemeleri, eski tarafın sabit taban, yeni tarafın ise anlık görüntü olduğunu belirtmek için `WithSnapshotSides` kullanır.
 
 Commit/aralık incelemesine devam etmek, güncel yerleşik araçları kullanır ve seçili yamalar değişmemiş olsa bile aynı çözümlenmiş eski/yeni uçları gerektirir; ağaçların diğer bölümlerindeki bağlam önceki incelemeyi etkilemiş olabilir. Aynı uçlara çözümlenen farklı ref adları geçerlidir. Uçlardan biri değişmişse veya eski oturumda karşılaştırmayı doğrulayacak yeterli bilgi yoksa yeni inceleme başlatın. Tamamlanan dosyalar yeniden kullanılır, bekleyenler güncel araçlarla incelenir. Tüm dosyaları güncel yeteneklerle yeniden kontrol etmek için yeni inceleme başlatın. Çalışma alanında da aynı kural geçerlidir; kimlik commit çifti yerine HEAD ve inceleme girdisidir. İzlenen dosyanın silinmesi/geri getirilmesi dahil her girdi değişikliği yeni inceleme gerektirir.
 
@@ -234,7 +236,7 @@ Depoda göreli yol veya dosya adının bir bölümüne göre dosya bulur; alt di
 | `query_name` | Evet | — | Her dosyanın **depoya göre yolunda** aranan alt dize; `/` ve `\` ayırıcıları kabul edilir. |
 | `case_sensitive` | Hayır | `false` | Büyük/küçük harfe duyarlı eşleştirme için `true`. |
 
-Adaylar çalışma alanı kipinde `git ls-files --cached --others --exclude-standard`, aralık/commit kipinde `git ls-tree -r --name-only <ref>` ile alınır. `Makefile`, `Dockerfile`, `LICENSE`, `Vagrantfile`, `Containerfile`, `BUILD` ve `WORKSPACE` dışındaki uzantısız dosyalar atlanır.
+İncelemede `git ls-tree -r --name-only <ref>` seçilen taraftaki dosyaları listeler. Varsayılan taraf, çalışma alanının anlık görüntüsü veya çözümlenen hedef commit’tir. `Makefile`, `Dockerfile`, `LICENSE`, `Vagrantfile`, `Containerfile`, `BUILD` ve `WORKSPACE` dışındaki uzantısız dosyalar atlanır.
 
 ### Çıktı {#output-3}
 
@@ -312,7 +314,7 @@ Arama yapılıp eşleşme bulunamadığında `No matches found` satırından son
   - Düzenli ifade: İlk eşleşmenin başlangıcından önce en fazla 256 bayt ve bu noktadan itibaren en fazla 256 bayt gösterilir. Uzun bir eşleşmenin sonu gösterilen bölümün dışında kalabilir.
 - Bir arama **tüm dosyalarda toplam en fazla 100 eşleşen satır** döndürür. Daha fazla satır eşleşirse çıktının başında bir uyarı yer alır. Diğer sonuçları görmek için `file_patterns` ile kapsamı daraltın.
 - Boş veya yalnızca boşluk içeren `search_text`, tüm satırlarla eşleşmek yerine `Error: search_text is blank` döndürür.
-- Çalışma alanı kipinde **canlı çalışma ağacını**, aralık/commit kipinde çözümlenmiş hedef ref'i arar (`FileReader.Ref`, `git grep` komutuna konumsal argüman olarak geçilir).
+- Varsayılan olarak çalışma alanı incelemesinde **alınan anlık görüntüyü**, aralık/commit kipinde çözümlenmiş hedef ref'i arar (`FileReader.Ref`, `git grep` komutuna konumsal argüman olarak geçilir).
 
 ## Araç yürütme ve hatalar {#tool-execution-errors}
 
@@ -332,7 +334,7 @@ OCR, çekirdek iş akışı ve yerleşik araçları testler ve kıyaslamalarla b
 **Geçiş:** `--tools`, hem `ocr review` hem `ocr scan` komutundan kaldırılmıştır. Eski çağrılar `unknown flag: --tools` hatası verir. Seçeneği ve dosya argümanını betiklerinizden, CI işlerinden ve kabuk takma adlarından kaldırın.
 
 - Projeye özgü yönlendirme için [inceleme kuralları](../review-rules/) veya `--background` kullanın; `review` ayrıca `--background-file` destekler.
-- Gereksinimler, bilgi tabanları ve diğer dış iş bağlamları için [MCP sunucularını](../mcp/) yapılandırın. MCP şu anda yalnızca `review` içinde bağlıdır; `scan` içinde yoktur ve yerleşik araç adlarının yerini alamaz.
+- Gereksinimler, bilgi tabanları ve diğer dış iş bağlamları için [MCP sunucularını](../mcp/) yapılandırın. MCP yalnızca commit ve aralık incelemelerinde kullanılabilir; çalışma alanı incelemelerinde veya `scan` ile kullanılamaz. Aynı adlı yerleşik araçların yerini alamaz.
 - Yerleşik araçları kapatmanın veya açıklamalarını, şemalarını ya da aşamalara göre kullanılabilirliğini değiştirmenin çalışma anında bir karşılığı yoktur. Çekirdek değişiklikleri kaynak düzenlemesi, yeniden derleme, uygun test ve kıyaslama doğrulaması gerektirir.
 
 `--max-tools`, araç turu bütçesini denetlemeye devam eder. `mcp_servers.<name>.tools`, dış araçları filtreler; kaldırılan seçenekle ilişkili değildir. Eski oturum dosyaları okunabilir, ancak özel araç tanımları kullanan oturuma devam etmek yerine yeni inceleme başlatın.

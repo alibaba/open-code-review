@@ -5,6 +5,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -18,6 +19,7 @@ import (
 
 	"github.com/alibaba/open-code-review/internal/behaviortask"
 	"github.com/alibaba/open-code-review/internal/llm"
+	"github.com/alibaba/open-code-review/internal/model"
 	"github.com/alibaba/open-code-review/internal/session"
 )
 
@@ -53,8 +55,18 @@ func sendWorkspaceToolCalls(test *testing.T, writer http.ResponseWriter, calls .
 	}
 }
 
+func writeOversizedUntracked(t *testing.T, repo, name string) string {
+	t.Helper()
+	writeWorkspaceResumeFile(t, repo, name, "")
+	file := filepath.Join(repo, name)
+	if err := os.Truncate(file, model.MaxUntrackedFileBytes+1); err != nil {
+		t.Fatal(err)
+	}
+	return file
+}
+
 func TestWorkspaceAnalysisUsesOneSnapshot(test *testing.T) {
-	for _, fixture := range []string{"tracked", "unborn", "unsupported-view"} {
+	for _, fixture := range []string{"tracked", "unborn"} {
 		test.Run(fixture, func(test *testing.T) {
 			freshOCRHome(test)
 			repo := test.TempDir()
@@ -88,10 +100,7 @@ func TestWorkspaceAnalysisUsesOneSnapshot(test *testing.T) {
 			if err := write(".env", "DENIED_WORKSPACE_BYTES\n"); err != nil {
 				test.Fatal(err)
 			}
-			fallback := fixture == "unsupported-view"
-			if fallback {
-				test.Setenv("GIT_NO_REPLACE_OBJECTS", "1")
-			}
+			large := writeOversizedUntracked(test, repo, "version-large.go")
 			var mutex sync.Mutex
 			started := map[string]bool{}
 			seen := map[string]string{}
@@ -103,7 +112,7 @@ func TestWorkspaceAnalysisUsesOneSnapshot(test *testing.T) {
 					if def.Function.Name == "submit_analysis" {
 						task = "analysis"
 					}
-					if !fallback && def.Function.Name == "file_read" && !strings.Contains(def.Function.Description, "captured workspace snapshot") {
+					if def.Function.Name == "file_read" && !strings.Contains(def.Function.Description, "captured workspace snapshot") {
 						test.Errorf("incorrect tool source: %s", def.Function.Description)
 					}
 				}
@@ -126,16 +135,19 @@ func TestWorkspaceAnalysisUsesOneSnapshot(test *testing.T) {
 					calls = append(calls, workspaceToolCall(id, name, args))
 				}
 				if !started[task] {
-					if !fallback {
-						if err := write("version.go", "package demo\nconst Value = 4\n"); err != nil {
-							test.Error(err)
-						}
-						if err := write("version-after.go", "package demo\n"); err != nil {
-							test.Error(err)
-						}
+					if err := write("version-large.go", "package demo\nconst Value = 99\n"); err != nil {
+						test.Error(err)
+					}
+					if err := write("version.go", "package demo\nconst Value = 4\n"); err != nil {
+						test.Error(err)
+					}
+					if err := write("version-after.go", "package demo\n"); err != nil {
+						test.Error(err)
 					}
 					started[task] = true
 					call("read", "file_read", `{"file_path":"version.go"}`)
+					call("omitted", "file_read", `{"file_path":"version-large.go"}`)
+					call("omitted-patch", "file_read_diff", `{"path_array":["version-large.go"]}`)
 					call("old", "file_read", `{"file_path":"version.go","side":"old"}`)
 					call("patch", "file_read_diff", `{"path_array":["version.go"]}`)
 					call("search", "code_search", `{"search_text":"Value"}`)
@@ -153,6 +165,16 @@ func TestWorkspaceAnalysisUsesOneSnapshot(test *testing.T) {
 				sendWorkspaceToolCalls(test, writer, calls...)
 			})
 			output := filepath.Join(test.TempDir(), "result.json")
+			if err := runReview([]string{"--repo", repo, "--preview", "--format", "json", "--output", output}); err != nil {
+				test.Fatal(err)
+			}
+			previewData, err := os.ReadFile(output)
+			var preview model.Preview
+			if err != nil || json.Unmarshal(previewData, &preview) != nil || !slices.ContainsFunc(preview.Entries, func(item model.PreviewEntry) bool {
+				return item.Path == "version-large.go" && !item.WillReview && item.ExcludeReason == model.ExcludeSnapshotSize
+			}) {
+				test.Fatalf("preview omitted file: %s, %v", previewData, err)
+			}
 			if err := runReview([]string{"--repo", repo, "--analysis", "--format", "json", "--output", output, "--effort", "low", "--no-filter"}); err != nil {
 				test.Fatal(err)
 			}
@@ -175,6 +197,12 @@ func TestWorkspaceAnalysisUsesOneSnapshot(test *testing.T) {
 					test.Fatal(err)
 				}
 				resume := []string{"--repo", repo, "--resume", result.SessionID, "--format", "json", "--output", output, "--effort", "low", "--no-filter"}
+				if err := runReview(resume); err == nil || !strings.Contains(err.Error(), "workspace changed") {
+					test.Fatalf("newly reviewable file did not invalidate resume: %v", err)
+				}
+				if err := os.Truncate(large, model.MaxUntrackedFileBytes+1); err != nil {
+					test.Fatal(err)
+				}
 				if err := runReview(resume); err != nil {
 					test.Fatalf("resume unchanged untracked input: %v", err)
 				}
@@ -199,14 +227,15 @@ func TestWorkspaceAnalysisUsesOneSnapshot(test *testing.T) {
 			if report == nil || report.Comparison.Mode != "workspace" || result.Manifest == nil || result.Manifest.Input.ResolvedHead != "" || result.ReviewStatus != "complete" {
 				test.Fatalf("incorrect workspace result: %s", data)
 			}
-			if fallback {
-				if started["analysis"] || report.Status != "skipped" || report.Comparison.HeadSource != "" || len(report.Errors) == 0 || !strings.Contains(seen["reviewread"], "Value = 3") {
-					test.Fatalf("invalid fallback: %+v, %v", report, seen)
-				}
-				return
-			}
 			if report.Status != "completed" || report.Comparison.HeadSource != "workspace_snapshot" || report.Comparison.Head == "" {
 				test.Fatalf("missing snapshot: %+v", report)
+			}
+			if !slices.ContainsFunc(result.Manifest.Coverage.Excluded, func(item session.ExcludedItem) bool {
+				return item.Path == "version-large.go" && item.ExcludeReason == model.ExcludeSnapshotSize
+			}) || !slices.ContainsFunc(report.Scope, func(item behaviortask.Change) bool {
+				return item.NewPath == "version-large.go" && item.ExcludedReason == model.ExcludeSnapshotSize.Description()
+			}) {
+				test.Fatalf("omission missing from review or analysis: %s", data)
 			}
 			var text bytes.Buffer
 			outputAnalysisText(&text, &analysisOutput{Report: report, ReviewStatus: result.ReviewStatus})
@@ -214,8 +243,13 @@ func TestWorkspaceAnalysisUsesOneSnapshot(test *testing.T) {
 				test.Fatalf("incorrect source in text output: %s", text.String())
 			}
 			for _, task := range []string{"review", "analysis"} {
-				if found := seen[task+"find"]; !strings.Contains(found, "version.go") || strings.Contains(found, "version-after.go") {
+				if found := seen[task+"find"]; !strings.Contains(found, "version.go") || strings.Contains(found, "version-after.go") || strings.Contains(found, "version-large.go") {
 					test.Errorf("%s/find: %q", task, found)
+				}
+				for _, id := range []string{"omitted", "omitted-patch"} {
+					if content := seen[task+id]; !strings.Contains(content, model.ExcludeSnapshotSize.Description()) || strings.Contains(content, "Value = 99") {
+						test.Errorf("%s/%s: %q", task, id, content)
+					}
 				}
 				for _, id := range []string{"read", "patch", "search"} {
 					content := seen[task+id]
@@ -348,6 +382,279 @@ func TestWorkspaceSnapshotResumeRetriesPendingFile(test *testing.T) {
 	}
 }
 
+func TestWorkspaceCaptureFailureStartsNeitherTask(t *testing.T) {
+	for _, analysis := range []bool{false, true} {
+		t.Run(fmt.Sprint(analysis), func(t *testing.T) {
+			home := freshOCRHome(t)
+			repo := initResumeRepo(t)
+			t.Setenv("GIT_NO_REPLACE_OBJECTS", "1")
+			startWorkspaceToolModel(t, func(w http.ResponseWriter, _ llm.ChatRequest) {
+				t.Error("model contacted after capture failure")
+				http.Error(w, "unexpected request", http.StatusBadRequest)
+			})
+			args := []string{"--repo", repo}
+			if analysis {
+				args = append(args, "--analysis")
+			}
+			if err := runReview(args); err == nil || !strings.Contains(err.Error(), "GIT_NO_REPLACE_OBJECTS") {
+				t.Fatalf("capture error: %v", err)
+			}
+			assertNoSessionStore(t, home)
+		})
+	}
+}
+
+func TestWorkspaceReportsOnlyOversizedAddition(t *testing.T) {
+	freshOCRHome(t)
+	repo := initResumeRepo(t)
+	const name = "artifact-{0}.bin"
+	writeOversizedUntracked(t, repo, name)
+	startWorkspaceToolModel(t, func(w http.ResponseWriter, _ llm.ChatRequest) {
+		t.Error("model contacted for an omitted file")
+		http.Error(w, "unexpected request", http.StatusBadRequest)
+	})
+	for _, mode := range []string{"preview", "text", "json", "sarif"} {
+		t.Run(mode, func(t *testing.T) {
+			output := filepath.Join(t.TempDir(), "result")
+			args := []string{"--repo", repo, "--output", output, "--exclude", name}
+			if mode == "preview" {
+				args = append(args, "--preview")
+			} else {
+				args = append(args, "--format", mode)
+			}
+			if err := runReview(args); err != nil {
+				t.Fatal(err)
+			}
+			data, err := os.ReadFile(output)
+			if err != nil {
+				t.Fatal(err)
+			}
+			switch mode {
+			case "json":
+				var result jsonOutput
+				if err := json.Unmarshal(data, &result); err != nil || result.Status != "skipped" || result.Manifest == nil || len(result.Manifest.Coverage.Excluded) != 1 {
+					t.Fatalf("expected a skipped review: %s, %v", data, err)
+				}
+				item := result.Manifest.Coverage.Excluded[0]
+				if item.Path != name || item.ExcludeReason != model.ExcludeSnapshotSize {
+					t.Fatalf("unexpected exclusion: %+v", item)
+				}
+			case "sarif":
+				var report sarifReport
+				if err := json.Unmarshal(data, &report); err != nil || len(report.Runs) != 1 || len(report.Runs[0].Invocations) != 1 {
+					t.Fatalf("invalid SARIF: %s, %v", data, err)
+				}
+				inv := report.Runs[0].Invocations[0]
+				if !inv.ExecutionSuccessful || !slices.ContainsFunc(inv.ToolExecutionNotifications, func(item sarifNotification) bool {
+					return item.Level == "warning" && strings.Contains(item.Message.Text, "artifact-{{0}}.bin") && strings.Contains(item.Message.Text, model.ExcludeSnapshotSize.Description())
+				}) {
+					t.Fatalf("unexpected omission notification: %+v", inv)
+				}
+			default:
+				if !strings.Contains(string(data), name) || !strings.Contains(string(data), model.ExcludeSnapshotSize.Description()) {
+					t.Fatalf("missing omission: %s", data)
+				}
+			}
+		})
+	}
+}
+
+func TestWorkspaceRequiresOmittedRuleContent(t *testing.T) {
+	home := freshOCRHome(t)
+	repo := initResumeRepo(t)
+	for _, dir := range []string{".opencodereview", "rules"} {
+		if err := os.Mkdir(filepath.Join(repo, dir), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeWorkspaceResumeFile(t, repo, ".opencodereview/rule.json", `{"rules":[{"path":"*.go","rule":"rules/guide.md"}]}`)
+	writeOversizedUntracked(t, repo, "rules/guide.md")
+	startWorkspaceToolModel(t, func(w http.ResponseWriter, _ llm.ChatRequest) {
+		t.Error("model contacted without required project rules")
+		http.Error(w, "unexpected request", http.StatusBadRequest)
+	})
+	err := runReview([]string{"--repo", repo, "--analysis"})
+	if err == nil || !strings.Contains(err.Error(), "rules/guide.md") || !strings.Contains(err.Error(), "file too large") {
+		t.Fatalf("expected a rule capture error, got %v", err)
+	}
+	assertNoSessionStore(t, home)
+}
+
+func TestCanceledStandaloneReviewReleasesCapture(t *testing.T) {
+	freshOCRHome(t)
+	repo := initResumeRepo(t)
+	writeWorkspaceResumeFile(t, repo, "addition.go", "package p\n")
+	storage := t.TempDir()
+	t.Setenv("TMPDIR", storage)
+	t.Setenv("TMP", storage)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	startWorkspaceToolModel(t, func(w http.ResponseWriter, _ llm.ChatRequest) {
+		paths, err := filepath.Glob(filepath.Join(storage, "ocr-workspace-*"))
+		if err != nil || len(paths) != 1 {
+			t.Errorf("expected one active capture: %v, %v", paths, err)
+		}
+		cancel()
+	})
+	opts, err := parseReviewFlags([]string{"--repo", repo, "--effort", "low", "--no-filter"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := executeReviewContext(ctx, opts); err == nil || ctx.Err() == nil {
+		t.Fatalf("canceled run: %v (context %v)", err, ctx.Err())
+	}
+	paths, err := filepath.Glob(filepath.Join(storage, "ocr-workspace-*"))
+	if err != nil || len(paths) != 0 {
+		t.Fatalf("leaked capture: %v, %v", paths, err)
+	}
+}
+
+func TestWorkspaceSelectionAcrossCommands(t *testing.T) {
+	for _, unborn := range []bool{false, true} {
+		t.Run(fmt.Sprint(unborn), func(t *testing.T) {
+			freshOCRHome(t)
+			repo := t.TempDir()
+			gitIn(t, repo, "init", "-q")
+			if !unborn {
+				commitFile(t, repo, "tracked.go", "package p\nconst Value = 1\n", "base")
+			}
+			writeWorkspaceResumeFile(t, repo, "tracked.go", "package p\nconst Value = 2\n")
+			gitIn(t, repo, "add", "tracked.go")
+			writeWorkspaceResumeFile(t, repo, "tracked.go", "package p\nconst Value = 3\n")
+			writeWorkspaceResumeFile(t, repo, "added.go", "package p\n")
+			writeWorkspaceResumeFile(t, repo, ".gitignore", "ignored.go\n")
+			writeWorkspaceResumeFile(t, repo, "ignored.go", "not reviewed\n")
+			storage := t.TempDir()
+			t.Setenv("TMPDIR", storage)
+			t.Setenv("TMP", storage)
+			countSnapshots := func(want int) {
+				t.Helper()
+				paths, err := filepath.Glob(filepath.Join(storage, "ocr-workspace-*"))
+				if err != nil || len(paths) != want {
+					t.Errorf("working snapshots: %v, %v; want %d", paths, err, want)
+				}
+			}
+			startWorkspaceToolModel(t, func(w http.ResponseWriter, r llm.ChatRequest) {
+				countSnapshots(1)
+				for _, def := range r.Tools {
+					if def.Function.Name == "submit_analysis" {
+						sendWorkspaceToolCalls(t, w, workspaceToolCall("done", "submit_analysis", `{"markdown":"Checked the workspace."}`))
+						return
+					}
+				}
+				sendWorkspaceToolCalls(t, w, workspaceToolCall("done", "task_done", `{}`))
+			})
+			output := filepath.Join(t.TempDir(), "result.json")
+			run := func(target any, flags ...string) {
+				t.Helper()
+				args := []string{"--repo", repo, "--format", "json", "--output", output, "--exclude", ".gitignore", "--no-filter", "--effort", "low"}
+				if err := runReview(append(args, flags...)); err != nil {
+					t.Fatal(err)
+				}
+				data, err := os.ReadFile(output)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := json.Unmarshal(data, target); err != nil {
+					t.Fatal(err)
+				}
+			}
+			var preview model.Preview
+			run(&preview, "--preview")
+			countSnapshots(0)
+			var selected []string
+			for _, entry := range preview.Entries {
+				if entry.WillReview {
+					selected = append(selected, entry.Path)
+				}
+			}
+			slices.Sort(selected)
+			if !slices.Equal(selected, []string{"added.go", "tracked.go"}) {
+				t.Fatalf("preview: %v", selected)
+			}
+			var plain, combined jsonOutput
+			run(&plain)
+			countSnapshots(0)
+			run(&combined, "--analysis")
+			countSnapshots(0)
+			if plain.Manifest == nil || combined.Manifest == nil || plain.Manifest.Input != combined.Manifest.Input || !slices.Equal(plain.Manifest.Coverage.Selected, combined.Manifest.Coverage.Selected) {
+				t.Fatal("analysis changed Review input or selection")
+			}
+			var reviewed []string
+			for _, item := range plain.Manifest.Coverage.Selected {
+				reviewed = append(reviewed, item.Path)
+			}
+			slices.Sort(reviewed)
+			if !slices.Equal(reviewed, selected) {
+				t.Fatalf("preview %v; review %v", selected, reviewed)
+			}
+		})
+	}
+}
+
+func TestStandaloneWorkspaceMutation(t *testing.T) {
+	freshOCRHome(t)
+	repo := initResumeRepo(t)
+	commitFile(t, repo, "version.go", "package example\nconst Value = 1\n", "base")
+	path := filepath.Join(repo, "version.go")
+	if err := os.WriteFile(path, []byte("package example\nconst Value = 3\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for run, value := range []string{"const Value = 3", "const Value = 4"} {
+		t.Run(value, func(t *testing.T) {
+			phase := 0
+			startWorkspaceToolModel(t, func(w http.ResponseWriter, body llm.ChatRequest) {
+				phase++
+				switch phase {
+				case 1:
+					if run == 0 {
+						if err := os.WriteFile(path, []byte("package example\n\nconst Value = 4\n"), 0600); err != nil {
+							t.Error(err)
+						}
+						if err := os.WriteFile(filepath.Join(repo, "version-after.dat"), []byte("extra"), 0600); err != nil {
+							t.Error(err)
+						}
+					}
+					sendWorkspaceToolCalls(t, w, workspaceToolCall("read", "file_read", `{"file_path":"version.go"}`), workspaceToolCall("patch", "file_read_diff", `{"path_array":["version.go"]}`), workspaceToolCall("search", "code_search", `{"search_text":"const Value"}`), workspaceToolCall("find", "file_find", `{"query_name":"version"}`))
+				case 2:
+					seen := map[string]string{}
+					for _, message := range body.Messages {
+						if message.Role == "tool" {
+							seen[message.ToolCallID] = message.ExtractText()
+						}
+					}
+					for _, id := range []string{"read", "patch", "search"} {
+						if !strings.Contains(seen[id], value) {
+							t.Errorf("%s: %q, want %q", id, seen[id], value)
+						}
+					}
+					if !strings.Contains(seen["find"], "version.go") || strings.Contains(seen["find"], "version-after.dat") != (run == 1) {
+						t.Errorf("file_find: %s", seen["find"])
+					}
+					sendWorkspaceToolCalls(t, w, workspaceToolCall("comment", "code_comment", fmt.Sprintf(`{"comments":[{"path":"version.go","content":"Check the value.","existing_code":%q}]}`, value)))
+				default:
+					sendWorkspaceToolCalls(t, w, workspaceToolCall("done", "task_done", `{}`))
+				}
+			})
+			output := filepath.Join(t.TempDir(), "result.json")
+			if err := runReview([]string{"--repo", repo, "--format", "json", "--output", output, "--exclude", "version-after.dat", "--no-filter", "--effort", "low"}); err != nil {
+				t.Fatal(err)
+			}
+			data, err := os.ReadFile(output)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var result jsonOutput
+			if err := json.Unmarshal(data, &result); err != nil {
+				t.Fatal(err)
+			}
+			if result.Manifest == nil || !result.Manifest.Input.WorkspaceSnapshot || len(result.Comments) != 1 || result.Comments[0].Path != "version.go" || result.Comments[0].StartLine != 2+run || result.Comments[0].EndLine != 2+run {
+				t.Fatalf("incorrect captured finding: %+v", result.Comments)
+			}
+		})
+	}
+}
+
 func TestWorkspaceToolsReachModelAndManifest(test *testing.T) {
 	for _, unborn := range []bool{false, true} {
 		test.Run(fmt.Sprint(unborn), func(test *testing.T) {
@@ -392,7 +699,7 @@ func TestWorkspaceToolsReachModelAndManifest(test *testing.T) {
 				for _, definition := range body.Tools {
 					switch definition.Function.Name {
 					case "file_read", "code_search", "file_find":
-						if !strings.Contains(definition.Function.Description, "live working tree") || definition.Function.Parameters["properties"].(map[string]any)["side"] == nil {
+						if !strings.Contains(definition.Function.Description, "captured workspace snapshot") || definition.Function.Parameters["properties"].(map[string]any)["side"] == nil {
 							test.Errorf("model received wrong workspace schema: %s", definition.Function.Name)
 						}
 					}

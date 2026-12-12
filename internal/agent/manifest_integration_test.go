@@ -480,12 +480,12 @@ func TestManifestFlowBudgetAndSkipped(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(dir, "large.go"), []byte(strings.Repeat("word ", 500)), 0o644); err != nil {
 			t.Fatalf("write large.go: %v", err)
 		}
-		a := New(Args{
+		a := New(capturedArgs(t, Args{
 			RepoDir:   dir,
 			LLMClient: manifestFlowClient{},
 			Model:     "fake",
 			Template:  template.Template{MaxTokens: 10},
-		})
+		}))
 		comments, err := a.Run(context.Background())
 		if err != nil {
 			t.Fatalf("run: %v", err)
