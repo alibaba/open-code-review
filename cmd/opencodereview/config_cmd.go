@@ -15,6 +15,7 @@ import (
 
 	"github.com/alibaba/open-code-review/internal/config/template"
 	"github.com/alibaba/open-code-review/internal/llm"
+	"github.com/alibaba/open-code-review/internal/llm/pibridge"
 	"github.com/alibaba/open-code-review/internal/ocrhome"
 	"github.com/spf13/cobra"
 )
@@ -654,11 +655,19 @@ func setConfigValue(cfg *Config, key, value string) error {
 			if err := validateProviderName(value); err != nil {
 				return err
 			}
+			if _, _, err := pibridge.ProviderID(value); err != nil {
+				return err
+			}
 		}
 		if cfg.Provider != value {
 			cfg.Model = ""
 		}
 		cfg.Provider = value
+		if isPiProviderSelection(cfg, value) {
+			// Pi providers have no per-provider entry: the model lives at the
+			// top level and credentials in Pi's own store.
+			break
+		}
 		if _, isPreset := llm.LookupProvider(value); isPreset {
 			if cfg.Providers == nil {
 				cfg.Providers = make(map[string]ProviderEntry)
@@ -676,7 +685,9 @@ func setConfigValue(cfg *Config, key, value string) error {
 		}
 	case "model":
 		if cfg.Provider != "" {
-			if _, isPreset := llm.LookupProvider(cfg.Provider); isPreset {
+			if isPiProviderSelection(cfg, cfg.Provider) {
+				cfg.Model = value
+			} else if _, isPreset := llm.LookupProvider(cfg.Provider); isPreset {
 				if cfg.Providers == nil {
 					cfg.Providers = make(map[string]ProviderEntry)
 				}
@@ -1058,6 +1069,18 @@ func isAuxiliaryProviderField(field string) bool {
 	}
 }
 
+// isPiProviderSelection reports whether provider resolves through Pi rather than
+// through the native provider tables. An existing custom_providers entry keeps
+// its original meaning, so a real "pi:..." custom provider is never repointed.
+func isPiProviderSelection(cfg *Config, provider string) bool {
+	id, isPi, err := pibridge.ProviderID(provider)
+	if err != nil || !isPi || id == "" {
+		return false
+	}
+	_, isCustom := cfg.CustomProviders[provider]
+	return !isCustom
+}
+
 func validateProviderName(name string) error {
 	for segment := range strings.SplitSeq(name, ".") {
 		if strings.TrimSpace(segment) == "" {
@@ -1070,6 +1093,13 @@ func validateProviderName(name string) error {
 func setCustomProviderField(cfg *Config, name, field, key, value string) error {
 	if err := validateProviderName(name); err != nil {
 		return fmt.Errorf("%s: %w", key, err)
+	}
+	if _, isPi, err := pibridge.ProviderID(name); err != nil {
+		return fmt.Errorf("%s: %w", key, err)
+	} else if isPi {
+		if _, exists := cfg.CustomProviders[name]; !exists {
+			return fmt.Errorf("provider name %q is reserved for Pi providers; run 'ocr pi providers' to list them", name)
+		}
 	}
 	if _, exists := cfg.CustomProviders[name]; strings.Contains(name, ".") && !exists {
 		return fmt.Errorf("provider %q is not configured for key %q; create or select it first:\n  ocr config set provider %s", name, key, name)

@@ -106,6 +106,55 @@ supports `thinking: {"type":"disabled"}`. Saved `extra_body` settings are
 preserved, so remove any `thinking: {"type":"disabled"}` override when switching
 to M4 or Flash.
 
+### Pi providers (API keys and subscriptions)
+
+OCR can route a run through [Pi](https://pi.dev)'s provider catalog instead of a
+built-in preset. Pi supplies every provider and model it ships, with API keys,
+subscription OAuth, and ambient cloud credentials, so the same provider works
+with whichever authentication method you already use.
+
+Pi is not bundled. Install its pinned SDK once (Node.js >= 22.19.0 and npm
+required), then discover and authenticate providers:
+
+```bash
+ocr pi install
+ocr pi providers                 # every provider the pinned SDK exposes
+ocr pi models anthropic          # chat models for one provider
+ocr pi login anthropic           # subscription sign-in; add --api-key for a key
+ocr pi status anthropic          # credential readiness, as JSON
+```
+
+Select a Pi provider with the `pi:` prefix and any model ID from
+`ocr pi models`:
+
+```bash
+ocr config set provider pi:anthropic
+ocr config set model claude-sonnet-5
+```
+
+For one run only, pass the same selection on the command line:
+
+```bash
+ocr review --provider pi:openai-codex --model gpt-5.4-codex --format json
+```
+
+Pi keeps credentials in its own agent directory (`~/.pi/agent`, or the
+directory named by `PI_CODING_AGENT_DIR`), so an existing Pi login is reused
+rather than copied. The provider's environment variables still work:
+`OPENAI_API_KEY`, for example, is used when no stored key exists. `ocr pi
+logout <provider>` removes one provider without touching the others, and
+`ocr pi login` refreshes an expired OAuth token on the next request.
+
+A `custom_providers` entry named exactly `pi:<provider>` keeps precedence over
+Pi, so an existing configuration is never repointed. To switch that name to Pi,
+remove the custom entry first.
+
+Troubleshooting: `ocr pi status <provider>` reports the credential state and
+exits non-zero when it is not ready. Review errors point at the command that
+fixes them: `ocr pi install` for a missing SDK, `ocr pi login` for credentials,
+and `ocr pi models` for an unknown model. A damaged install directory is
+reported rather than overwritten; remove it and rerun `ocr pi install`.
+
 ## Sign in with ChatGPT preview
 
 This preview adds the `chatgpt` built-in provider for the public Responses API. It has no API-key environment variable. See the [ChatGPT preview guide](../chatgpt-preview/) for sign-in, consent and usage restrictions.

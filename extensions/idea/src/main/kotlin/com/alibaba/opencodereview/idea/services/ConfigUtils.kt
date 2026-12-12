@@ -14,15 +14,32 @@ import java.util.Locale
  * so it must be computable on the host side.
  */
 
+private const val PI_PROVIDER_PREFIX = "pi:"
+
+/**
+ * Returns the Pi provider id for a namespaced selection, or null when the
+ * selection is native or an existing custom provider reusing the name.
+ */
+private fun piProviderId(config: OcrConfig, provider: String): String? {
+    if (!provider.startsWith(PI_PROVIDER_PREFIX)) return null
+    val id = provider.removePrefix(PI_PROVIDER_PREFIX)
+    if (id.isEmpty()) return null
+    if (config.customProviders.containsKey(provider)) return null
+    return id
+}
+
 /**
  * Whether the configuration is ready (a review can start directly, with no environment onboarding).
- * With a provider selected: presets need a model, and custom providers also need url/protocol/apiKey.
- * With no provider selected: fall back to the `llm` trio (url/model/authToken).
+ * With a provider selected: Pi needs a model, presets need a model, and custom providers also need
+ * url/protocol/apiKey. With no provider selected: fall back to the `llm` trio (url/model/authToken).
  */
 fun isConfigReady(config: OcrConfig?): Boolean {
     if (config == null) return false
 
     if (config.provider.isNotBlank()) {
+        // Pi resolves the endpoint and credentials itself; the CLI reports a
+        // missing credential when the review runs, so only the model is checked.
+        if (piProviderId(config, config.provider) != null) return config.model.isNotBlank()
         val preset = isPresetProvider(config.provider)
         // isPresetProvider compares after trim+lowercase(Locale.ROOT), and preset providers are stored under
         // canonically lowercased keys; the preset lookup must therefore use the same normalized key, otherwise

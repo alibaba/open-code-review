@@ -14,6 +14,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/alibaba/open-code-review/internal/llm"
+	"github.com/alibaba/open-code-review/internal/llm/pibridge"
 )
 
 func runConfigProvider() error {
@@ -166,6 +167,15 @@ func applyCustomProviderConfig(configPath string, cfg *Config, result providerTU
 	}
 	if err := validateProviderName(result.provider); err != nil {
 		return err
+	}
+	if _, isPi, err := pibridge.ProviderID(result.provider); err != nil {
+		return err
+	} else if isPi {
+		// Match setCustomProviderField: editing an existing entry keeps its
+		// meaning, while a rename or a new entry cannot claim the namespace.
+		if _, exists := cfg.CustomProviders[result.provider]; !exists {
+			return fmt.Errorf("provider name %q is reserved for Pi providers; run 'ocr pi providers' to list them", result.provider)
+		}
 	}
 	model := result.resolvedModel()
 	if model == "" {
@@ -346,6 +356,10 @@ func runConfigModel() error {
 
 	if cfg.Provider == "" {
 		return fmt.Errorf("no provider configured. Run 'ocr config provider' first")
+	}
+	if isPiProviderSelection(cfg, cfg.Provider) {
+		id, _, _ := pibridge.ProviderID(cfg.Provider)
+		return fmt.Errorf("provider %q is a Pi provider; list its models with 'ocr pi models %s' and select one with 'ocr config set model <id>'", cfg.Provider, id)
 	}
 
 	currentModel := ""

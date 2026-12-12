@@ -1,0 +1,11 @@
+{
+  "name": "ocr-pi-bridge",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Model runtime bridge between open-code-review and the Pi SDK",
+  "dependencies": {
+    "@earendil-works/pi-ai": "1.10.0",
+    "@earendil-works/pi-coding-agent": "1.10.0"
+  }
+}

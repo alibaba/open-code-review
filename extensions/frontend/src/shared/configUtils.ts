@@ -30,7 +30,23 @@ export function detectInitialTab(config: OcrConfig | null): ProviderTab {
   return 'official';
 }
 
-export type ActiveProviderKind = 'official' | 'custom' | 'legacy';
+export type ActiveProviderKind = 'official' | 'custom' | 'legacy' | 'pi';
+
+/** Pi provider selections are namespaced so they never collide with built-in presets. */
+const PI_PROVIDER_PREFIX = 'pi:';
+
+/**
+ * Returns the Pi provider id for a selection that Pi resolves, or null when the
+ * selection is a native provider or an existing custom provider that happens to
+ * share the name.
+ */
+export function piProviderId(config: OcrConfig | null, provider: string): string | null {
+  if (!config || !provider.startsWith(PI_PROVIDER_PREFIX)) return null;
+  const id = provider.slice(PI_PROVIDER_PREFIX.length);
+  if (!id) return null;
+  if (config.customProviders[provider]) return null;
+  return id;
+}
 
 export interface ActiveProviderSummary {
   kind: ActiveProviderKind;
@@ -45,6 +61,17 @@ export function describeActiveProvider(config: OcrConfig | null): ActiveProvider
   if (!config) return null;
 
   if (config.provider) {
+    const piId = piProviderId(config, config.provider);
+    if (piId) {
+      if (!config.model) return null;
+      return {
+        kind: 'pi',
+        name: config.provider,
+        displayName: 'Pi',
+        model: config.model,
+        detail: `ocr pi models ${piId}`,
+      };
+    }
     const preset = lookupPreset(config.provider);
     if (preset) {
       const entry = config.providers[config.provider];
@@ -86,6 +113,9 @@ export function isConfigReady(config: OcrConfig | null): boolean {
   if (!config) return false;
 
   if (config.provider) {
+    // Pi owns the endpoint and credentials; only the model is stored here.
+    // The CLI reports a missing credential when the review runs.
+    if (piProviderId(config, config.provider)) return Boolean(config.model);
     const preset = lookupPreset(config.provider);
     const entry = preset
       ? config.providers[config.provider]

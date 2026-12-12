@@ -14,6 +14,7 @@ import (
 
 	"github.com/alibaba/open-code-review/internal/config/testconnection"
 	"github.com/alibaba/open-code-review/internal/llm"
+	"github.com/alibaba/open-code-review/internal/llm/pibridge"
 	"github.com/spf13/cobra"
 )
 
@@ -153,6 +154,8 @@ func runLLMTestWithConfigPath(configPath string) error {
 		} else {
 			fmt.Printf("Profile: (from the ambient AWS chain)\n")
 		}
+	} else if ep.Protocol == pibridge.Protocol {
+		fmt.Printf("Provider: %s\n", ep.Provider)
 	} else {
 		fmt.Printf("URL:    %s\n", ep.URL)
 	}

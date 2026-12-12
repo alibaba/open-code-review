@@ -24,6 +24,7 @@ import (
 	"github.com/alibaba/open-code-review/internal/diff"
 	"github.com/alibaba/open-code-review/internal/gitcmd"
 	"github.com/alibaba/open-code-review/internal/llm"
+	"github.com/alibaba/open-code-review/internal/llm/pibridge"
 	"github.com/alibaba/open-code-review/internal/llmloop"
 	"github.com/alibaba/open-code-review/internal/model"
 	"github.com/alibaba/open-code-review/internal/session"
@@ -341,7 +342,11 @@ func loadLLMRuntime(tpl *template.Template, resolveOpts llm.ResolveOptions) (*ll
 
 	var rawHolder *llm.RawHolder
 	if llm.RawLoggingEnabled() {
-		rawHolder = llm.NewRawHolder()
+		if ep.Protocol == pibridge.Protocol {
+			fmt.Fprintln(os.Stderr, "[ocr] WARNING: OCR_RAW_LOGGING is on, but the Pi backend makes no HTTP requests for OCR to capture; only the normal session records are written")
+		} else {
+			rawHolder = llm.NewRawHolder()
+		}
 	}
 
 	return &llmRuntime{
@@ -356,7 +361,7 @@ func loadLLMRuntime(tpl *template.Template, resolveOpts llm.ResolveOptions) (*ll
 		AppCfg:         appCfg,
 		RuntimeConfig: agent.RuntimeConfig{
 			Protocol:     ep.Protocol,
-			EndpointHost: sanitizeEndpointHost(ep.URL),
+			EndpointHost: endpointHost(ep),
 			Language:     lang,
 			Timeout:      ep.Timeout,
 		},
@@ -386,6 +391,15 @@ func bindRawWriter(holder *llm.RawHolder, repoDir string, sess *session.SessionH
 			fmt.Fprintf(os.Stderr, "[ocr] WARNING: close raw file: %v\n", err)
 		}
 	}
+}
+
+// endpointHost names the endpoint for telemetry. Pi has no URL, so its
+// provider selection is the stable identity.
+func endpointHost(ep llm.ResolvedEndpoint) string {
+	if host := sanitizeEndpointHost(ep.URL); host != "" {
+		return host
+	}
+	return ep.Provider
 }
 
 // sanitizeEndpointHost extracts the credential-free host[:port] from a full LLM

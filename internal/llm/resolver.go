@@ -16,6 +16,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/alibaba/open-code-review/internal/llm/pibridge"
 )
 
 // ResolvedEndpoint holds the resolved LLM endpoint configuration.
@@ -117,11 +119,22 @@ func ResolveEndpointWithOptions(configPath string, opts ResolveOptions) (Resolve
 	}
 
 	if opts.Provider != "" {
+		piID, isPi, piErr := pibridge.ProviderID(opts.Provider)
+		if piErr != nil {
+			return ResolvedEndpoint{}, piErr
+		}
 		ep, ok, err := tryOCRConfig(configPath, opts)
 		if err != nil {
 			return ResolvedEndpoint{}, fmt.Errorf("resolve OCR config file: %w", err)
 		}
 		if !ok {
+			if isPi {
+				if opts.Model == "" {
+					return ResolvedEndpoint{}, piModelRequiredError(pibridge.ProviderPrefix + piID)
+				}
+				ep = ResolvedEndpoint{Provider: opts.Provider, Protocol: pibridge.Protocol, Model: opts.Model}
+				return finalizeResolvedEndpoint("Pi", ep, env), nil
+			}
 			section := "custom_providers"
 			if _, isPreset := LookupProvider(opts.Provider); isPreset {
 				section = "providers"
@@ -147,8 +160,9 @@ func ResolveEndpointWithOptions(configPath string, opts ResolveOptions) (Resolve
 			return ResolvedEndpoint{}, fmt.Errorf("resolve %s: %w", strategy.name, err)
 		}
 		// An ambient-auth endpoint is complete without a URL or token: the
-		// transport supplies both. Everything else still needs all three.
-		complete := ep.Model != "" && (ep.AmbientAuth || (ep.URL != "" && ep.Token != ""))
+		// transport supplies both. A Pi endpoint supplies them from Pi's own
+		// provider configuration, so it too is complete with only a model.
+		complete := ep.Model != "" && (ep.AmbientAuth || ep.Protocol == pibridge.Protocol || (ep.URL != "" && ep.Token != ""))
 		if ok && complete {
 			return finalizeResolvedEndpoint(strategy.name, ep, env), nil
 		}
@@ -188,14 +202,18 @@ func finalizeResolvedEndpoint(source string, ep ResolvedEndpoint, env envOverrid
 	if ep.Source == "" {
 		ep.Source = source
 	}
-	if !ep.ChatGPTPlan {
+	// Pi model ids are opaque: a trailing "[1m]" is part of the id, not a
+	// terminal escape the OCR shell cleanup failed to remove.
+	if !ep.ChatGPTPlan && ep.Protocol != pibridge.Protocol {
 		ep.Model = stripModelSuffix(ep.Model)
 	}
 	if env.hasTimeout {
 		ep.Timeout = env.timeout
 	}
 	if env.headers != nil {
-		if ep.ExtraHeaders == nil {
+		if ep.Protocol == pibridge.Protocol {
+			fmt.Fprintf(os.Stderr, "[ocr] WARNING: %s is ignored for the Pi backend; configure provider headers in Pi's models.json instead\n", envOCRLLMExtraHeaders)
+		} else if ep.ExtraHeaders == nil {
 			ep.ExtraHeaders = env.headers
 		} else {
 			maps.Copy(ep.ExtraHeaders, env.headers)
@@ -395,10 +413,43 @@ func tryOCRConfig(path string, opts ResolveOptions) (ResolvedEndpoint, bool, err
 		cfg.Provider = opts.Provider
 	}
 	if cfg.Provider != "" {
-		return tryProviderConfig(cfg, opts.Model, opts.Context)
+		return tryConfiguredProvider(cfg, opts.Model, opts.Context)
 	}
 
 	return tryLegacyLlmConfig(cfg, opts.Model)
+}
+
+// tryConfiguredProvider dispatches the configured provider to Pi or to the
+// native HTTP provider table. A custom_providers entry that happens to use a
+// "pi:" name keeps its original meaning, so an existing config is never
+// silently repointed at a different, paid service.
+func tryConfiguredProvider(cfg configFile, modelOverride string, callerContext context.Context) (ResolvedEndpoint, bool, error) {
+	if _, isPi, err := pibridge.ProviderID(cfg.Provider); err != nil {
+		return ResolvedEndpoint{}, false, err
+	} else if isPi {
+		if _, isCustom := cfg.CustomProviders[cfg.Provider]; !isCustom {
+			return tryPiConfig(cfg, modelOverride)
+		}
+	}
+	return tryProviderConfig(cfg, modelOverride, callerContext)
+}
+
+// tryPiConfig resolves a Pi-backed endpoint. Pi owns the base URL, credentials
+// and wire protocol, so neither a URL nor a token is part of this endpoint.
+func tryPiConfig(cfg configFile, modelOverride string) (ResolvedEndpoint, bool, error) {
+	model := cfg.Model
+	if modelOverride != "" {
+		model = modelOverride
+	}
+	if model == "" {
+		return ResolvedEndpoint{}, false, piModelRequiredError(cfg.Provider)
+	}
+	return ResolvedEndpoint{
+		Provider: cfg.Provider,
+		Protocol: pibridge.Protocol,
+		Model:    model,
+		Source:   "Pi",
+	}, true, nil
 }
 
 // tryProviderConfig resolves an endpoint from the provider-based configuration.

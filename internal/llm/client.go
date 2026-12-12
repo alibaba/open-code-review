@@ -33,6 +33,8 @@ import (
 	"github.com/openai/openai-go/v3/responses"
 	"github.com/openai/openai-go/v3/shared"
 	tiktoken "github.com/pkoukk/tiktoken-go"
+
+	"github.com/alibaba/open-code-review/internal/llm/pibridge"
 )
 
 var AppVersion = "dev"
@@ -122,7 +124,7 @@ type Message struct {
 // provider-validated (Anthropic signature, OpenAI encrypted_content) and must
 // never be parsed or reordered outside their originating adapter.
 type NativeTurn struct {
-	// Family: "anthropic-messages", "openai-chat-completions", or "openai-responses".
+	// Family: "anthropic-messages", "openai-chat-completions", "openai-responses", or "pi".
 	// For observability only; safety comes from the Go type assertion on Payload.
 	Family string
 	// Payload: anthropic.MessageParam, []responses.ResponseInputItemUnionParam,
@@ -165,6 +167,8 @@ func (n NativeTurn) EstimatedTokens() int {
 			}
 		}
 		return total
+	case piTurn:
+		return p.ExtraTokens
 	default:
 		return 0
 	}
@@ -496,6 +500,9 @@ func retryCodesMiddleware(codes []int) func(*http.Request, func(*http.Request) (
 // verbatim. Both belong to the run, not to the endpoint, which is why they are
 // parameters rather than fields on ResolvedEndpoint.
 func NewLLMClient(ep ResolvedEndpoint, collector *RetryCollector, raw *RawHolder) LLMClient {
+	if ep.Protocol == pibridge.Protocol {
+		return newPiClient(ep)
+	}
 	cfg := ClientConfig{
 		URL:                   ep.URL,
 		APIKey:                ep.Token,

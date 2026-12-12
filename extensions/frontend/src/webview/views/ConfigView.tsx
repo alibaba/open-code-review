@@ -206,6 +206,8 @@ function ActiveProviderBanner({ config }: { config: OcrConfig | null }) {
     official: t('view.config.officialLabel'),
     custom: t('view.config.customLabel'),
     legacy: t('view.config.legacyLabel'),
+    // "Pi" is a product name and stays untranslated.
+    pi: 'Pi',
   };
   const kindLabel = kindLabelMap[active.kind] ?? t('view.config.legacyLabel');
   const displayName = active.kind === 'legacy' ? t('ext.config.legacyDisplayName') : active.displayName;

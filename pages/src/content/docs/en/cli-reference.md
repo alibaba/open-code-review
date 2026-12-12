@@ -77,6 +77,12 @@ ocr review --commit HEAD | gh issue comment 123 --body-file -
 | `ocr config model`                         | —                                                    | Interactive model-selection TUI.                                              |
 | `ocr llm test`                             | —                                                    | Send a small chat request to verify the configured endpoint.                  |
 | `ocr llm providers`                        | —                                                    | List all built-in LLM providers.                                              |
+| `ocr pi install`                           | —                                                    | Install the pinned Pi SDK (Node.js and npm required).                         |
+| `ocr pi providers`                         | —                                                    | List every provider the installed Pi SDK exposes.                             |
+| `ocr pi models <provider>`                 | —                                                    | List chat models for one Pi provider.                                         |
+| `ocr pi login <provider>`                  | —                                                    | Sign in with OAuth, or save an API key with `--api-key`.                      |
+| `ocr pi logout <provider>`                 | —                                                    | Remove one provider's stored credential.                                      |
+| `ocr pi status <provider>`                 | —                                                    | Report whether a provider's credential is ready.                              |
 | `ocr session list`                         | `ocr sessions list`, `ocr session ls`                | List saved review sessions.                                                   |
 | `ocr session show <id>`                    | `ocr sessions show <id>`                             | Inspect one session and its per-file checkpoints.                             |
 | `ocr session comments <id>`                | `ocr sessions comments <id>`                         | Print the review comments recorded in one session.                            |
@@ -159,7 +165,8 @@ ocr scan --provider openai-responses --model gpt-6.2-sol --format json
 ```
 
 An explicit `--provider` selects a saved entry from `providers` or
-`custom_providers` before normal source resolution. Without `--provider`, OCR
+`custom_providers`, or a Pi provider when it carries the `pi:` prefix, before
+normal source resolution. Without `--provider`, OCR
 preserves the legacy source order: saved configuration, complete `OCR_LLM_*`
 environment configuration, complete Claude Code environment configuration, then
 shell rc files. `--model` overrides the model within whichever source wins; it
@@ -751,6 +758,44 @@ provider` or non-interactively with `ocr config set provider <name>`.
 | Flag     | Default | Description                                                                     |
 | -------- | ------- | ------------------------------------------------------------------------------- |
 | `--json` | `false` | Emit provider metadata and model catalogs as a JSON array instead of the table. |
+
+## `ocr pi`
+
+Routes a run through [Pi](https://pi.dev)'s provider catalog, including
+subscription OAuth. Pi is optional and is not bundled with OCR; install its
+pinned SDK once with Node.js >= 22.19.0 and npm:
+
+```bash
+ocr pi install
+```
+
+```text
+ocr pi install                  Install or repair the pinned Pi SDK
+ocr pi providers [--json]       Every provider the installed SDK exposes
+ocr pi models <provider>        Chat models for one provider
+ocr pi login <provider>         OAuth sign-in (or --api-key for a key)
+ocr pi logout <provider>        Remove one provider's credential
+ocr pi status <provider>        Credential readiness, as JSON
+```
+
+Select a provider with the `pi:` prefix and any model ID from
+`ocr pi models`:
+
+```bash
+ocr config set provider pi:anthropic
+ocr config set model claude-sonnet-5
+```
+
+The same selection works per run with `--provider pi:<provider> --model
+<model>`. Pi reads its own credential store and the provider's environment
+variables, so the same provider can authenticate with an API key or a
+subscription. `ocr pi logout` removes one provider without touching the
+others.
+
+`ocr pi install` verifies the downloaded SDK before using it and reports a
+damaged install directory instead of silently replacing it. Errors from a
+review point at the command that fixes them: `ocr pi install`, `ocr pi login`,
+or `ocr pi models`.
 
 ## `ocr viewer`
 

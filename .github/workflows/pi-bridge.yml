@@ -1,0 +1,83 @@
+name: Pi Bridge
+
+# Covers the optional Pi backend: the Go install/run layer, the adapter, and an
+# end-to-end run against the real pinned Pi SDK (review, scan, and both auth
+# modes). Scoped with paths: so it only runs when Pi integration code or the
+# embedded assets change.
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'internal/llm/**'
+      - 'cmd/opencodereview/**'
+      - '.github/workflows/pi-bridge.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  unit:
+    runs-on: self-hosted
+    timeout-minutes: 10
+    container:
+      image: golang:1.26.12
+      options: --cpus=2
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Trust workspace
+        run: git config --global --replace-all safe.directory '*'
+
+      - name: Install-layer and adapter tests
+        run: |
+          go test ./internal/llm/pibridge/
+          go test ./internal/llm/ -run 'TestPi|TestResolvePi'
+
+  integration:
+    needs: unit
+    runs-on: self-hosted
+    timeout-minutes: 20
+    container:
+      image: golang:1.26.12
+      options: --cpus=2
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Trust workspace
+        run: git config --global --replace-all safe.directory '*'
+
+      - name: Install Node.js
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends curl xz-utils ca-certificates
+          case "$(uname -m)" in
+            x86_64) node_arch=x64; node_sha=c0649af18e6a24f6fe5535a3e86b341dd49a8e71117c8b68bde973ef834f16f2 ;;
+            aarch64|arm64) node_arch=arm64; node_sha=0b2d9f564b6594222a62c82e1df2efe119dd4a4aff29644f4dd325bf360b6bcc ;;
+            *) echo "unsupported architecture: $(uname -m)"; exit 1 ;;
+          esac
+          curl -fsSL -o /tmp/node.tar.xz "https://nodejs.org/dist/v22.19.0/node-v22.19.0-linux-${node_arch}.tar.xz"
+          echo "${node_sha}  /tmp/node.tar.xz" | sha256sum -c -
+          tar -xJf /tmp/node.tar.xz -C /usr/local --strip-components=1
+          node --version
+          npm --version
+
+      - name: Cache npm packages
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          # runner.os is empty inside a self-hosted container job, so the key
+          # must not depend on it.
+          path: ${{ github.workspace }}/.npm-cache
+          key: pi-npm-${{ hashFiles('internal/llm/pibridge/package-lock.json') }}
+          restore-keys: |
+            pi-npm-
+
+      - name: Real SDK integration
+        env:
+          OCR_PI_INTEGRATION: "1"
+          npm_config_cache: ${{ github.workspace }}/.npm-cache
+        run: go test ./cmd/opencodereview -run TestPiIntegration -v -timeout 10m
