@@ -52,12 +52,13 @@ inputs:
     default: '{"thinking": {"type": "disabled"}}'
   llm_reasoning_effort:
     description: >-
-      Reasoning depth for the model (one of: minimal, low, medium, high, max;
-      case-insensitive), merged into the request body as reasoning_effort via
+      Reasoning depth for the model (case-insensitive; provider-native
+      values such as xhigh pass through, with a warning when unrecognized),
+      merged into the request body as reasoning_effort via
       llm.extra_body — no CLI support beyond the published versions is needed.
       OpenAI-compatible protocols only (e.g. GLM-5.x, OpenAI reasoning
       models); the Anthropic API rejects unknown body fields, so the action
-      fails fast when this is set on the Anthropic protocol — steer Anthropic
+      warns and ignores this input on the Anthropic protocol — steer Anthropic
       thinking through an explicit llm_extra_body key instead. Empty
       (default) sends nothing. An explicit reasoning_effort key in
       llm_extra_body wins over this input.
@@ -515,9 +516,12 @@ runs:
         NORMALIZED_LLM_REASONING_EFFORT="$(printf '%s' "$LLM_REASONING_EFFORT_INPUT" | tr '[:upper:]' '[:lower:]')"
         case "$NORMALIZED_LLM_REASONING_EFFORT" in
           ""|minimal|low|medium|high|max) ;;
+          *[!a-z0-9_-]*)
+            echo "::warning::llm_reasoning_effort contains characters other than letters, digits, '-' or '_'; ignoring it instead of passing it through"
+            NORMALIZED_LLM_REASONING_EFFORT=""
+            ;;
           *)
-            echo "::error::llm_reasoning_effort must be one of: minimal, low, medium, high, max (got '$LLM_REASONING_EFFORT_INPUT')"
-            exit 1
+            echo "::warning::llm_reasoning_effort '$LLM_REASONING_EFFORT_INPUT' is not a recognized level; passing it through to the provider"
             ;;
         esac
         echo "LLM_REASONING_EFFORT=$NORMALIZED_LLM_REASONING_EFFORT" >> "$GITHUB_ENV"
@@ -664,12 +668,12 @@ runs:
         # was set, so checkpoints taken before the input existed stay valid.
         echo "OCR_LLM_PROTOCOL_EXPLICIT=${EXPLICIT_PROTOCOL}" >> "$GITHUB_ENV"
         # reasoning_effort is OpenAI-compatible vocabulary; the Anthropic API
-        # rejects unknown body fields, so fail fast instead of breaking every
-        # request. Anthropic thinking control goes through an explicit
+        # rejects unknown body fields, so warn and skip it instead of breaking
+        # every request. Anthropic thinking control goes through an explicit
         # llm_extra_body key instead.
         if [ -n "${LLM_REASONING_EFFORT:-}" ] && [ "$OCR_LLM_PROTOCOL" = "anthropic" ]; then
-          echo "::error::llm_reasoning_effort is supported only with OpenAI-compatible protocols"
-          exit 1
+          echo "::warning::llm_reasoning_effort is not supported for the Anthropic protocol; ignoring it"
+          LLM_REASONING_EFFORT=""
         fi
         ocr config unset provider
         ocr config set llm.auth_token ""
@@ -684,7 +688,7 @@ runs:
         # reasoning_effort rides the existing extra_body merge, so any
         # published CLI version supports it. An explicit reasoning_effort key
         # in llm_extra_body wins over the input — the hand-written body is the
-        # more specific intent. The value was validated and normalized by the
+        # more specific intent. The value was normalized by the
         # Validate inputs step. node (not jq) does the merge: the Actions
         # runtime guarantees node on PATH even inside container jobs, while jq
         # is only preinstalled on GitHub-hosted images. An explicitly empty

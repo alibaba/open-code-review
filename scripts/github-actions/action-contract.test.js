@@ -926,22 +926,57 @@ function testEmptyEffortAndBudgetOmitTheFlags() {
   }
 }
 
-function testValidateInputsRejectsInvalidReasoningEffort() {
+function testValidateInputsWarnsOnUnrecognizedReasoningEffort() {
   const validation = validationStep();
   assert.ok(validation, "action.yml must retain input validation");
-  for (const value of ["extreme", "1", "reasoning"]) {
+  for (const value of ["extreme", "1", "reasoning", "XHIGH"]) {
     const fixture = makeFixture();
     try {
       const result = runStep(validation, inputValues({ llm_reasoning_effort: value }), fixture);
-      assert.notStrictEqual(
+      assert.strictEqual(
         result.status,
         0,
-        `llm_reasoning_effort=${JSON.stringify(value)} should be rejected; ${resultDescription(result)}`
+        `llm_reasoning_effort=${JSON.stringify(value)} should be accepted with a warning; ${resultDescription(result)}`
       );
       assert.match(
         `${result.stdout}\n${result.stderr}`,
-        /llm_reasoning_effort must be one of/,
-        `rejection for llm_reasoning_effort=${JSON.stringify(value)} must name the input; ${resultDescription(result)}`
+        /::warning::llm_reasoning_effort/,
+        `warning for llm_reasoning_effort=${JSON.stringify(value)} must name the input; ${resultDescription(result)}`
+      );
+      const exported = readEnvAssignments(path.join(fixture.dir, "github-env"));
+      assert.strictEqual(
+        exported.LLM_REASONING_EFFORT,
+        value.toLowerCase(),
+        "validation must pass unrecognized llm_reasoning_effort through, normalized to lowercase"
+      );
+    } finally {
+      removeFixture(fixture);
+    }
+  }
+  for (const value of ["low\nOCR_LLM_PROTOCOL=anthropic", " low", "low high"]) {
+    const fixture = makeFixture();
+    try {
+      const result = runStep(validation, inputValues({ llm_reasoning_effort: value }), fixture);
+      assert.strictEqual(
+        result.status,
+        0,
+        `llm_reasoning_effort=${JSON.stringify(value)} should be ignored with a warning; ${resultDescription(result)}`
+      );
+      assert.match(
+        `${result.stdout}\n${result.stderr}`,
+        /::warning::llm_reasoning_effort contains characters other than/,
+        `warning for llm_reasoning_effort=${JSON.stringify(value)} must not echo the raw value; ${resultDescription(result)}`
+      );
+      const exported = readEnvAssignments(path.join(fixture.dir, "github-env"));
+      assert.strictEqual(
+        exported.LLM_REASONING_EFFORT,
+        "",
+        "validation must not export llm_reasoning_effort values outside the token character set"
+      );
+      assert.strictEqual(
+        exported.OCR_LLM_PROTOCOL,
+        undefined,
+        "validation must not let llm_reasoning_effort inject extra assignments into github-env"
       );
     } finally {
       removeFixture(fixture);
@@ -1187,7 +1222,7 @@ function testConfigureMergesReasoningEffortIntoExtraBody() {
   }
 }
 
-function testConfigureRejectsReasoningEffortOnAnthropic() {
+function testConfigureWarnsAndSkipsReasoningEffortOnAnthropic() {
   const configure = stepNamed("Configure OCR");
   assert.ok(configure, "action.yml must retain the Configure OCR step");
   const fixture = makeFixture();
@@ -1199,12 +1234,18 @@ function testConfigureRejectsReasoningEffortOnAnthropic() {
       llm_auth_token: "unused-token",
     });
     const result = runStep(configure, values, fixture, { LLM_REASONING_EFFORT: "low" });
-    assert.notStrictEqual(result.status, 0, "Configure OCR must reject llm_reasoning_effort on the anthropic protocol");
+    assert.strictEqual(result.status, 0, `Configure OCR must not fail on llm_reasoning_effort with the anthropic protocol; ${resultDescription(result)}`);
     assert.match(
       `${result.stdout}\n${result.stderr}`,
-      /::error::llm_reasoning_effort is supported only with OpenAI-compatible protocols/,
-      `the failure must name the llm_reasoning_effort input; ${resultDescription(result)}`
+      /::warning::llm_reasoning_effort is not supported for the Anthropic protocol/,
+      `the warning must name the llm_reasoning_effort input; ${resultDescription(result)}`
     );
+    const configured = configValues(readJsonLines(fixture.configPath));
+    const body =
+      typeof configured["llm.extra_body"] === "string"
+        ? JSON.parse(configured["llm.extra_body"])
+        : configured["llm.extra_body"];
+    assert.strictEqual(body.reasoning_effort, undefined, "Configure OCR must skip reasoning_effort on the anthropic protocol");
   } finally {
     removeFixture(fixture);
   }
@@ -2120,7 +2161,7 @@ const TESTS = [
   ["effort and max_tokens_budget normalize and forward across steps", testEffortAndBudgetNormalizeAndForwardAcrossSteps],
   ["max_tokens_budget=0 normalizes to unlimited", testZeroMaxTokensBudgetNormalizesToUnlimited],
   ["empty effort and max_tokens_budget omit the CLI flags", testEmptyEffortAndBudgetOmitTheFlags],
-  ["llm_reasoning_effort rejects values outside the OpenAI/GLM vocabulary", testValidateInputsRejectsInvalidReasoningEffort],
+  ["llm_reasoning_effort warns on unrecognized values and passes them through", testValidateInputsWarnsOnUnrecognizedReasoningEffort],
   ["stream_progress defaults to false and describes [ocr] progress", testStreamProgressInputDefaultsToFalse],
   ["stream_progress validation accepts true/false case-insensitively", testValidateInputsValidatesStreamProgress],
   ["resolve_outdated validation fails fast on an unknown value", testValidateInputsValidatesResolveOutdated],
@@ -2128,7 +2169,7 @@ const TESTS = [
   ["Run OpenCodeReview streams live progress when opted in", testRunStreamsProgressWhenOptedIn],
   ["llm_extra_body defaults to disabling thinking", testLlmExtraBodyDefaultDisablesThinking],
   ["Configure OCR merges reasoning_effort into extra_body", testConfigureMergesReasoningEffortIntoExtraBody],
-  ["Configure OCR rejects reasoning_effort on the anthropic protocol", testConfigureRejectsReasoningEffortOnAnthropic],
+  ["Configure OCR warns and skips reasoning_effort on the anthropic protocol", testConfigureWarnsAndSkipsReasoningEffortOnAnthropic],
   ["Configure OCR rejects malformed extra_body with an actionable error", testConfigureRejectsMalformedExtraBodyWithActionableError],
   ["Configure OCR rejects a non-object extra_body", testConfigureRejectsNonObjectExtraBody],
   ["Configure OCR builds a complete llm config", testConfigureBuildsCompleteLlmConfig],
