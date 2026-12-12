@@ -284,6 +284,22 @@ func TestProvider_Enumerate_UnknownPathIsAnError(t *testing.T) {
 	}
 }
 
+func TestProvider_Enumerate_DeletedTrackedPathIsAnError(t *testing.T) {
+	repo := pathSelectorRepo(t)
+	for _, selector := range []string{"internal/scan/provider.go", "internal/scan"} {
+		if err := os.Remove(filepath.Join(repo, filepath.FromSlash(selector))); err != nil {
+			t.Fatalf("remove %q: %v", selector, err)
+		}
+		got, err := enumeratePathsErr(t, repo, []string{selector})
+		if err == nil || !strings.Contains(err.Error(), "does not exist in the working tree") {
+			t.Errorf("--path %q enumerated %q with error %v, want a missing path error", selector, got, err)
+		}
+	}
+	if got := enumeratePaths(t, repo, nil); len(got) != 1 || got[0] != "main.go" {
+		t.Errorf("whole-repository scan enumerated %q, want [main.go]", got)
+	}
+}
+
 // TestProvider_Enumerate_CaseVariantSelectorResolvesOnCaseInsensitiveFS is
 // the Windows/macOS repair: `--path SRC` names `src/` because the filesystem
 // resolves the spelling, so the scan selects the tracked spelling instead of
