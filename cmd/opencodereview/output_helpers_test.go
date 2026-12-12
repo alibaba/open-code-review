@@ -397,19 +397,25 @@ func captureStream(t *testing.T, stream **os.File, fn func()) string {
 		t.Fatalf("os.Pipe: %v", err)
 	}
 	*stream = w
+	defer func() { *stream = old }()
 	// Drain while fn runs. Reading only after fn returns caps the capture at
 	// whatever the pipe buffer holds: 64 KiB on Linux, far less on a Windows
 	// anonymous pipe, and a payload past that blocks the writer forever.
 	var buf bytes.Buffer
+	var readErr error
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		_, _ = buf.ReadFrom(r)
+		_, readErr = buf.ReadFrom(r)
 	}()
 	fn()
-	_ = w.Close()
-	*stream = old
+	if err := w.Close(); err != nil {
+		t.Fatalf("close pipe writer: %v", err)
+	}
 	<-done
+	if readErr != nil {
+		t.Fatalf("read pipe: %v", readErr)
+	}
 	_ = r.Close()
 	return buf.String()
 }

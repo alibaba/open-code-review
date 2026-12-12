@@ -6,7 +6,6 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -16,38 +15,6 @@ import (
 
 	"github.com/alibaba/open-code-review/internal/delegate"
 )
-
-func captureDelegateStdout(t *testing.T, fn func()) []byte {
-	t.Helper()
-	orig := os.Stdout
-	r, w, err := os.Pipe()
-	if err != nil {
-		t.Fatalf("create stdout pipe: %v", err)
-	}
-	os.Stdout = w
-	defer func() { os.Stdout = orig }()
-
-	// Drain while fn runs. Reading only after fn returns caps the capture at
-	// whatever the pipe buffer holds: 64 KiB on Linux, far less on a Windows
-	// anonymous pipe, and a payload past that blocks the writer forever.
-	var out []byte
-	var readErr error
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		out, readErr = io.ReadAll(r)
-	}()
-	fn()
-	if err := w.Close(); err != nil {
-		t.Fatalf("close stdout writer: %v", err)
-	}
-	<-done
-	if readErr != nil {
-		t.Fatalf("read stdout: %v", readErr)
-	}
-	_ = r.Close()
-	return out
-}
 
 // gitCommitFile writes a file and commits it, returning after the commit lands.
 func gitCommitFile(t *testing.T, dir, name, content, msg string) {
@@ -182,11 +149,11 @@ func TestExecuteDelegatePreviewJSON(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "app.go"), []byte("package app\n"), 0o644); err != nil {
 		t.Fatalf("write app.go: %v", err)
 	}
-	out := captureDelegateStdout(t, func() {
+	out := []byte(captureStdout(t, func() {
 		if err := executeDelegatePreview(delegateOptions{repoDir: dir, format: "json"}); err != nil {
 			t.Fatalf("executeDelegatePreview(json) error: %v", err)
 		}
-	})
+	}))
 	var got delegatePreviewJSON
 	if err := json.Unmarshal(out, &got); err != nil {
 		t.Fatalf("decode preview JSON: %v\n%s", err, out)
@@ -233,11 +200,11 @@ func TestDelegatePreviewGitignoreAccounting(t *testing.T) {
 				"range":  {repoDir: repo, format: "json", from: "HEAD^", to: "HEAD"},
 			} {
 				t.Run(mode, func(t *testing.T) {
-					out := captureDelegateStdout(t, func() {
+					out := []byte(captureStdout(t, func() {
 						if err := executeDelegatePreview(opts); err != nil {
 							t.Fatal(err)
 						}
-					})
+					}))
 					var got delegatePreviewJSON
 					if err := json.Unmarshal(out, &got); err != nil {
 						t.Fatal(err)
@@ -255,11 +222,11 @@ func TestDelegatePreviewGitignoreAccounting(t *testing.T) {
 
 func TestExecuteDelegateRuleJSON(t *testing.T) {
 	dir := initTestGitRepo(t)
-	out := captureDelegateStdout(t, func() {
+	out := []byte(captureStdout(t, func() {
 		if err := executeDelegateRule(delegateOptions{repoDir: dir, format: "json"}, []string{"README.md"}); err != nil {
 			t.Fatalf("executeDelegateRule(json) error: %v", err)
 		}
-	})
+	}))
 	var got delegateRulesJSON
 	if err := json.Unmarshal(out, &got); err != nil {
 		t.Fatalf("decode rules JSON: %v\n%s", err, out)
