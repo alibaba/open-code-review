@@ -2070,3 +2070,45 @@ func TestUnsetLegacyEffortRepairsConfig(t *testing.T) {
 		t.Fatalf("legacy effort key still present after repair: %s", data)
 	}
 }
+
+func TestUnsetLegacyEffortCaseInsensitiveKey(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.json")
+	if err := os.WriteFile(path, []byte(`{"Effort":"low","model":"m1"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadAppConfig(path); err == nil || !strings.Contains(err.Error(), "ocr config unset effort") {
+		t.Fatalf("LoadAppConfig error = %v, want removal message with repair instruction", err)
+	}
+	if err := unsetLegacyEffort(path); err != nil {
+		t.Fatalf("unsetLegacyEffort: %v", err)
+	}
+	cfg, err := LoadAppConfig(path)
+	if err != nil {
+		t.Fatalf("LoadAppConfig after repair: %v", err)
+	}
+	if cfg.Model != "m1" {
+		t.Fatalf("Model = %q, want preserved m1", cfg.Model)
+	}
+	data, _ := os.ReadFile(path)
+	if strings.Contains(string(data), `"Effort"`) {
+		t.Fatalf("legacy effort key still present after repair: %s", data)
+	}
+	if !strings.Contains(string(data), "\n    \"model\"") {
+		t.Fatalf("config not rewritten with 4-space indent: %s", data)
+	}
+}
+
+func TestUnsetLegacyEffortNoOpLeavesFileUnchanged(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.json")
+	original := []byte(`{"model":"m1"}`)
+	if err := os.WriteFile(path, original, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := unsetLegacyEffort(path); err != nil {
+		t.Fatalf("unsetLegacyEffort: %v", err)
+	}
+	data, _ := os.ReadFile(path)
+	if string(data) != string(original) {
+		t.Fatalf("no-op unset rewrote config: got %q, want unchanged %q", data, original)
+	}
+}

@@ -212,8 +212,17 @@ func unsetLegacyEffort(configPath string) error {
 	if err := json.Unmarshal(data, &raw); err != nil {
 		return fmt.Errorf("parse config: %w", err)
 	}
-	delete(raw, "effort")
-	out, err := json.MarshalIndent(raw, "", "  ")
+	removed := false
+	for key := range raw {
+		if strings.EqualFold(key, "effort") {
+			delete(raw, key)
+			removed = true
+		}
+	}
+	if !removed {
+		return nil
+	}
+	out, err := json.MarshalIndent(raw, "", "    ")
 	if err != nil {
 		return err
 	}
@@ -519,8 +528,10 @@ func (c *Config) UnmarshalJSON(data []byte) error {
 	if err != nil {
 		return err
 	}
-	if _, removed := unknown["effort"]; removed {
-		return fmt.Errorf("%w; run `ocr config unset effort` to remove the legacy key", errRemovedEffort)
+	for key := range unknown {
+		if strings.EqualFold(key, "effort") {
+			return fmt.Errorf("%w; run `ocr config unset effort` to remove the legacy key", errRemovedEffort)
+		}
 	}
 	*c = Config(decoded)
 	c.unknownJSONFields = unknown
