@@ -92,6 +92,14 @@ Windows(PowerShell 5.1 이상)에서는 PowerShell 인스톨러를 사용하세�
 irm https://open-codereview.ai/install.ps1 | iex
 ```
 
+설치 프로그램을 실행하기 전에 확인하려면 파일로 저장한 뒤 메모장에서 엽니다. 내용을 검토한 후 마지막 명령을 실행하세요.
+
+```powershell
+irm https://open-codereview.ai/install.ps1 -OutFile install.ps1
+notepad install.ps1
+.\install.ps1
+```
+
 같은 `OCR_INSTALL_DIR`, `OCR_VERSION`, `OCR_GITHUB_MIRROR` 변수를 인식합니다(`$env:OCR_INSTALL_DIR` / `$env:OCR_VERSION` / `$env:OCR_GITHUB_MIRROR`로 설정). 기본 설치 위치는 `%LOCALAPPDATA%\Programs\ocr`입니다.
 
 ## GitHub Release 바이너리 {#github-release-binary}

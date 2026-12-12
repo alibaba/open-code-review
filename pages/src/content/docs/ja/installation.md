@@ -99,6 +99,14 @@ Windows（PowerShell 5.1+）では、代わりに PowerShell インストーラ�
 irm https://open-codereview.ai/install.ps1 | iex
 ```
 
+実行前にインストーラーを確認するには、ファイルに保存してメモ帳で開きます。内容を確認してから、最後のコマンドを実行してください。
+
+```powershell
+irm https://open-codereview.ai/install.ps1 -OutFile install.ps1
+notepad install.ps1
+.\install.ps1
+```
+
 同じ `OCR_INSTALL_DIR`、`OCR_VERSION`、`OCR_GITHUB_MIRROR` を認識します
 （`$env:OCR_INSTALL_DIR` / `$env:OCR_VERSION` /
 `$env:OCR_GITHUB_MIRROR` で設定）。デフォルトのインストール先は

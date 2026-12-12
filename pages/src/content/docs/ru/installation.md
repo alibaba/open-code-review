@@ -99,6 +99,14 @@ export OCR_VERSION='v1.2.3'
 irm https://open-codereview.ai/install.ps1 | iex
 ```
 
+Чтобы проверить установщик перед запуском, сохраните его в файл и откройте в Блокноте. После проверки выполните последнюю команду.
+
+```powershell
+irm https://open-codereview.ai/install.ps1 -OutFile install.ps1
+notepad install.ps1
+.\install.ps1
+```
+
 Установщик учитывает те же переменные `OCR_INSTALL_DIR`, `OCR_VERSION` и
 `OCR_GITHUB_MIRROR` (через `$env:OCR_INSTALL_DIR` /
 `$env:OCR_VERSION` / `$env:OCR_GITHUB_MIRROR`). По умолчанию файлы
