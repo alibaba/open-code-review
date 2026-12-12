@@ -69,10 +69,10 @@ or enumerate the previous side of the same comparison:
 | `--from BASE --to HEAD` | Frozen head commit | Merge-base of the frozen endpoints, not the target branch tip |
 | `--commit COMMIT` | Frozen commit | First parent, including for merge commits |
 | Root commit | Frozen commit | Empty tree |
-| Workspace review | Live working tree | HEAD frozen at initialization, not its parent |
-| Workspace before the first commit | Live working tree | Empty tree |
+| Workspace review | Captured workspace | HEAD frozen at initialization, not its parent |
+| Workspace before the first commit | Captured workspace | Empty tree |
 
-Commit and range reviews share these immutable endpoints between the diff and all three tools. Paths and line
+Review uses the same immutable old and new sides for its diff and source tools. Paths and line
 numbers belong to the selected side. For renamed files, use the old path on
 the old side; the tools do not translate names or fall back to another version.
 Deleted files remain accessible on the old side. A root commit's old side
@@ -83,12 +83,14 @@ Commits at a shallow boundary must be deepened before review, even if their
 parent objects are already available locally, so Git's diff and old-side
 tools agree on the comparison base.
 
-Workspace reviews freeze only the old side. Their diff and old-side tools use the
-same initial HEAD, even if HEAD moves later. The new side keeps reading the live
-working tree, including untracked files under the existing selection rules; it is
-not an index snapshot or an immutable workspace snapshot. Avoid editing files
-during review when consistent new-side context is required. Workspace review
-does not need HEAD's parent, so a shallow clone with a readable HEAD is supported.
+Workspace reviews freeze HEAD (or the empty tree) and capture the new side once,
+including non-ignored untracked files. Edits made after capture do not affect
+patches, source reads, or the lines reported in comments. No lock or watcher is
+needed. Capture failure stops Review; external MCP tools are not started because
+they cannot be pinned. Workspace review does not need HEAD's parent, so a shallow
+clone with a readable HEAD is supported.
+
+For an oversized untracked addition omitted from the snapshot, `file_read` on the new side and `file_read_diff` report that the file was not captured. `file_find` and `code_search` do not return it, even if the file later shrinks.
 
 Preview and review use the same workspace comparison logic. Staged changes followed
 by unstaged edits are compared using the working-tree content. An empty diff does
@@ -98,8 +100,7 @@ the previous staged fallback behavior. Other Git failures remain errors. Workspa
 resumes reuse completed checkpoints only while HEAD and the review input stay
 unchanged: the selected diff, including the deletion or restoration of tracked
 files, must match the parent run exactly. Completed files are reused and
-unfinished files are retried; incremental reuse after edits and protection
-against edits made while the review runs are out of scope. The comparison is on
+unfinished files are retried; incremental reuse after a substantive edit is not supported. The comparison is on
 the normalized selected diff, so adding or removing an untracked file's final
 newline, or an LF/CRLF-only line-ending change, still resumes; a substantive
 edit does not.
@@ -117,8 +118,8 @@ The shared `tools.json` catalog remains the source of the current-only
 definitions and does not declare `side`. During setup, comparison reviews use
 `WithComparisonSides` to derive their callable definitions and planning
 references from that catalog, adding `side` and updating the descriptions
-without modifying the base definitions. Workspace reviews use `WithWorkspaceSides`
-to describe their frozen old side and live new side in callable definitions and
+without modifying the base definitions. Workspace reviews use `WithSnapshotSides`
+to describe their frozen old side and captured new side in callable definitions and
 planning references.
 
 Resuming a commit or range review uses the current built-in tools and requires
@@ -363,9 +364,8 @@ Find files in the repo by repository-relative path or filename keyword (substrin
 | `query_name`     | yes      | —       | Substring matched against each file's **repository-relative path** (accepting both `/` and `\` path separators). |
 | `case_sensitive` | no       | `false` | Set to `true` for exact-case matching.                                                                           |
 
-The candidate set comes from `git ls-files --cached --others
---exclude-standard` in workspace mode, or `git ls-tree -r --name-only
-<ref>` in range / commit mode. Extensionless files are skipped except
+In a review, `git ls-tree -r --name-only <ref>` lists files on the selected side.
+By default this is the workspace snapshot or the resolved target commit. Extensionless files are skipped except
 for `Makefile`, `Dockerfile`, `LICENSE`, `Vagrantfile`, `Containerfile`,
 `BUILD`, and `WORKSPACE`.
 
@@ -462,7 +462,7 @@ search. If no search ran (for example, on an empty tree), no mode is reported.
   match, the output starts with a note; narrow `file_patterns` to see more.
 - Empty / whitespace-only `search_text` returns `Error: search_text is
 blank` instead of expanding to every line.
-- Searches the **current working tree** in workspace mode, or the
+- By default, searches the **captured snapshot** in workspace reviews, or the
   resolved target ref in range / commit mode (the `FileReader.Ref` is
   passed as a positional argument to `git grep`).
 
@@ -497,8 +497,8 @@ file argument from scripts, CI jobs, and shell aliases.
 - For project-specific review guidance, use [review rules](../review-rules/)
   or `--background` (`review` also supports `--background-file`).
 - For requirements, knowledge bases, or other external business context,
-  configure [MCP servers](../mcp/). MCP is currently connected only in `review`,
-  not `scan`, and cannot replace tools with built-in names.
+  configure [MCP servers](../mcp/). MCP is available for commit and range reviews,
+  not workspace reviews or `scan`, and cannot replace tools with built-in names.
 - Disabling built-in tools or changing their descriptions, schemas, or phase
   availability has no runtime replacement. Core changes require source edits,
   a rebuild, and appropriate tests and benchmark validation.

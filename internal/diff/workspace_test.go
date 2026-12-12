@@ -10,12 +10,15 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	"github.com/alibaba/open-code-review/internal/gitcmd"
+	"github.com/alibaba/open-code-review/internal/model"
 )
 
 func TestSnapshotNetPathChanges(test *testing.T) {
@@ -94,7 +97,7 @@ func TestSnapshotUsesCopiedIndex(test *testing.T) {
 		test.Fatal(err)
 	}
 	runGitTest(test, repo, "add", "new.go")
-	if err := snapshot.capture(test.Context(), repo); err != nil {
+	if err := snapshot.capture(test.Context(), repo, false); err != nil {
 		test.Fatal(err)
 	}
 	changes := snapshot.Diffs()
@@ -112,17 +115,223 @@ func TestSnapshotUntrackedSizeBound(test *testing.T) {
 	if err := copyBounded(io.Discard, large, 4); !errors.Is(err, errWorkspaceFileTooLarge) || large.Len() != 11 {
 		test.Fatalf("over limit: remaining=%d, err=%v", large.Len(), err)
 	}
-	repo := initBareRepo(test)
-	name := filepath.Join(repo, "growing.log")
-	if err := os.WriteFile(name, nil, 0600); err != nil {
-		test.Fatal(err)
+	failing := iotest.DataErrReader(io.MultiReader(strings.NewReader("abcde"), iotest.ErrReader(io.ErrUnexpectedEOF)))
+	if err := copyBounded(io.Discard, failing, 4); !errors.Is(err, io.ErrUnexpectedEOF) {
+		test.Fatalf("size limit masked a read error: %v", err)
 	}
-	if err := os.Truncate(name, maxUntrackedFileSize+1); err != nil {
+	repo := initBareRepo(test)
+	const eightMiB = 8 << 20
+	for name, size := range map[string]int64{"at-limit.bin": eightMiB, "growing.log": eightMiB + 1, "ignored.log": eightMiB + 1} {
+		file := filepath.Join(repo, name)
+		if err := os.WriteFile(file, nil, 0600); err != nil {
+			test.Fatal(err)
+		}
+		if err := os.Truncate(file, size); err != nil {
+			test.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(repo, ".git", "info", "exclude"), []byte("ignored.log\n"), 0600); err != nil {
 		test.Fatal(err)
 	}
 	base := NewWorkspaceProvider(repo, nil).ResolveInput(test.Context())
-	if snapshot, err := CaptureWorkspace(test.Context(), repo, base, nil); snapshot != nil || !errors.Is(err, errWorkspaceFileTooLarge) {
-		test.Fatalf("oversized snapshot: %v, %v", snapshot, err)
+	snapshot, err := CaptureWorkspace(test.Context(), repo, base, nil)
+	if err != nil {
+		test.Fatal(err)
+	}
+	defer snapshot.Close()
+	if !snapshot.Omitted["growing.log"] || len(snapshot.Omitted) != 1 || len(snapshot.Patches()) != 2 {
+		test.Fatalf("missing omission: %v", snapshot.Omitted)
+	}
+	if entries, err := snapshot.Runner.Output(test.Context(), repo, "ls-tree", "-r", "--name-only", snapshot.Head); err != nil || string(entries) != "at-limit.bin\n" {
+		test.Fatalf("expected only the file at the limit in the snapshot: %q, %v", entries, err)
+	}
+}
+
+func TestOversizedUntrackedPathInBaseFailsCapture(t *testing.T) {
+	for _, kind := range []string{"file", "directory", "empty tree"} {
+		t.Run(kind, func(t *testing.T) {
+			repo := initBareRepo(t)
+			name := filepath.Join(repo, "asset")
+			switch kind {
+			case "file":
+				writeCommit(t, repo, "asset", "tracked", "base")
+				runGitTest(t, repo, "rm", "--cached", "asset")
+			case "directory":
+				if err := os.Mkdir(name, 0700); err != nil {
+					t.Fatal(err)
+				}
+				writeCommit(t, repo, "asset/file", "tracked", "base")
+				runGitTest(t, repo, "rm", "-r", "asset")
+			case "empty tree":
+				empty := gitOut(t, repo, "mktree")
+				tree, err := gitcmd.New(1).OutputWithInput(t.Context(), repo, strings.NewReader("040000 tree "+empty+"\tasset\n"), "mktree")
+				if err != nil {
+					t.Fatal(err)
+				}
+				runGitTest(t, repo, "update-ref", "HEAD", gitOut(t, repo, "commit-tree", strings.TrimSpace(string(tree)), "-m", "base"))
+			}
+			if kind != "file" {
+				if err := os.WriteFile(name, nil, 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := os.Truncate(name, model.MaxUntrackedFileBytes+1); err != nil {
+				t.Fatal(err)
+			}
+			base := NewWorkspaceProvider(repo, nil).ResolveInput(t.Context())
+			if snapshot, err := CaptureWorkspace(t.Context(), repo, base, nil); snapshot != nil || !errors.Is(err, errWorkspaceFileTooLarge) {
+				t.Fatalf("base path omitted instead of failing: %v, %v", snapshot, err)
+			}
+		})
+	}
+}
+
+func TestSnapshotSeparatesUntrackedPatchFromResumeIdentity(t *testing.T) {
+	repo := initBareRepo(t)
+	if err := os.WriteFile(filepath.Join(repo, "new.go"), []byte("package p\r\nconst Value = 3"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	provider := NewWorkspaceProvider(repo, nil)
+	live, err := provider.GetDiff(t.Context())
+	if err != nil || len(live) != 1 {
+		t.Fatalf("live changes: %v, %v", live, err)
+	}
+	snapshot, err := CaptureWorkspace(t.Context(), repo, provider.ResolveInput(t.Context()), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer snapshot.Close()
+	changes := snapshot.Diffs()
+	if len(changes) != 1 {
+		t.Fatalf("snapshot changes: %v", changes)
+	}
+	captured := changes[0]
+	if !strings.Contains(captured.Diff, "new file mode ") || !strings.Contains(captured.Diff, `\ No newline at end of file`) || snapshot.Patches()[0].Diff != captured.Diff {
+		t.Fatalf("lost Git evidence: %q", captured.Diff)
+	}
+	if parent, ok := snapshot.ReusableParentDiff(captured); !ok || !captured.WorkspaceRegularAddition || parent != captured {
+		t.Fatal("fresh snapshot did not keep its own identity")
+	}
+	snapshot.UseHistoricalSnapshotParent()
+	if parent, ok := snapshot.ReusableParentDiff(captured); !ok || parent.WorkspaceRegularAddition || parent.Diff != captured.Diff {
+		t.Fatal("old snapshot checkpoint did not retain its Git patch identity")
+	}
+	historical, err := CaptureWorkspaceForLiveParent(t.Context(), repo, snapshot.Base, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer historical.Close()
+	if parent, ok := historical.ReusableParentDiff(captured); !ok || parent.Diff != live[0].Diff {
+		t.Fatal("old live checkpoint did not retain its synthesized patch identity")
+	}
+}
+
+func TestLiveParentKeepsGitHeaderForMultilinePaths(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows does not allow line breaks in file names")
+	}
+	repo := initBareRepo(t)
+	name := "line\nbreak.go"
+	if err := os.WriteFile(filepath.Join(repo, name), []byte("package p\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	base := NewWorkspaceProvider(repo, nil).ResolveInput(t.Context())
+	snapshot, err := CaptureWorkspaceForLiveParent(t.Context(), repo, base, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer snapshot.Close()
+	changes := snapshot.ParentDiffs(snapshot.Diffs())
+	if len(changes) != 1 || changes[0].NewPath != name || !strings.HasPrefix(changes[0].Diff, `diff --git "a/line\nbreak.go"`) {
+		t.Fatalf("ambiguous historical patch header: %+v", changes)
+	}
+}
+
+func TestWorkspaceOversizedAttributesStopCapture(t *testing.T) {
+	for _, name := range []string{".gitattributes", "vendor/nested/.gitattributes"} {
+		t.Run(name, func(t *testing.T) {
+			repo := initBareRepo(t)
+			path := filepath.Join(repo, name)
+			if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, []byte("payload.go -diff\n"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Truncate(path, model.MaxUntrackedFileBytes+1); err != nil {
+				t.Fatal(err)
+			}
+			base := NewWorkspaceProvider(repo, nil).ResolveInput(t.Context())
+			for _, capture := range []func(context.Context, string, InputResolution, *gitcmd.Runner) (*WorkspaceSnapshot, error){CaptureWorkspace, CaptureWorkspacePreview} {
+				if snapshot, err := capture(t.Context(), repo, base, nil); snapshot != nil || !errors.Is(err, errWorkspaceFileTooLarge) || !strings.Contains(err.Error(), name) {
+					t.Fatalf("expected %s to stop capture, got %v", name, err)
+				}
+			}
+		})
+	}
+}
+
+func TestPreviewDoesNotCaptureUntrackedDependencies(t *testing.T) {
+	repo := initBareRepo(t)
+	if err := os.Mkdir(filepath.Join(repo, "node_modules"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"sample.go", "node_modules/asset.js", "node_modules/oversize.js"} {
+		if err := os.WriteFile(filepath.Join(repo, name), []byte("new content\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Truncate(filepath.Join(repo, "node_modules/oversize.js"), model.MaxUntrackedFileBytes+1); err != nil {
+		t.Fatal(err)
+	}
+	base := NewWorkspaceProvider(repo, nil).ResolveInput(t.Context())
+	full, err := CaptureWorkspace(t.Context(), repo, base, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer full.Close()
+	preview, err := CaptureWorkspacePreview(t.Context(), repo, base, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer preview.Close()
+	if !slices.Equal(full.Diffs(), preview.Diffs()) || !preview.Omitted["node_modules/oversize.js"] {
+		t.Fatalf("preview selection differs: %+v, %+v", full.Diffs(), preview.Diffs())
+	}
+	for _, snapshot := range []*WorkspaceSnapshot{full, preview} {
+		entries, err := snapshot.Runner.Output(t.Context(), repo, "ls-tree", snapshot.Head, "--", "node_modules/asset.js")
+		if err != nil || (len(entries) > 0) != (snapshot == full) {
+			t.Fatalf("dependency tree entry %q: %v", entries, err)
+		}
+	}
+}
+
+func TestLiveParentPreservesMultiFilePatchDelimiters(t *testing.T) {
+	repo := initBareRepo(t)
+	writeCommit(t, repo, "tracked.go", "package before\n", "base")
+	for _, name := range []string{"tracked.go", "a.go", "b.go"} {
+		if err := os.WriteFile(filepath.Join(repo, name), []byte("package after\n\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	provider := NewWorkspaceProvider(repo, nil)
+	live, err := provider.GetDiff(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	snapshot, err := CaptureWorkspaceForLiveParent(t.Context(), repo, provider.ResolveInput(t.Context()), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer snapshot.Close()
+	parent := snapshot.ParentDiffs(snapshot.Diffs())
+	if len(live) != 3 || len(parent) != 3 {
+		t.Fatalf("unexpected counts %d and %d", len(live), len(parent))
+	}
+	for index, change := range live {
+		if parent[index].Diff != change.Diff {
+			t.Errorf("%s: got %q, want %q", change.NewPath, parent[index].Diff, change.Diff)
+		}
 	}
 }
 

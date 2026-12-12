@@ -84,7 +84,7 @@ func TestAnalysisSharesReviewGitLimit(test *testing.T) {
 	repo := retryTestRepo(test)
 	cc := analysisTestContext(test, repo)
 	opts := reviewOptions{commit: "HEAD"}
-	setup, err := prepareReviewCodeTools(test.Context(), repo, opts, cc.GitRunner, nil)
+	setup, err := prepareReviewCodeTools(test.Context(), cc, opts, nil)
 	if err != nil {
 		test.Fatal(err)
 	}
@@ -112,7 +112,7 @@ func TestAnalysisUsesResolvedReviewInput(test *testing.T) {
 	repo := retryTestRepo(test)
 	cc := analysisTestContext(test, repo)
 	for _, opts := range []reviewOptions{{repoDir: repo, from: "HEAD~1", to: "HEAD"}, {repoDir: repo, commit: "HEAD"}} {
-		setup, err := prepareReviewCodeTools(test.Context(), repo, opts, nil, nil)
+		setup, err := prepareReviewCodeTools(test.Context(), cc, opts, nil)
 		if err != nil {
 			test.Fatal(err)
 		}
@@ -130,7 +130,7 @@ func TestRejectedArtifactDirectoryIsNotPublished(test *testing.T) {
 	test.Setenv("HOME", repo)
 	test.Setenv("USERPROFILE", repo)
 	opts := reviewOptions{repoDir: repo, commit: "HEAD"}
-	setup, err := prepareReviewCodeTools(test.Context(), repo, opts, nil, nil)
+	setup, err := prepareReviewCodeTools(test.Context(), analysisTestContext(test, repo), opts, nil)
 	if err != nil {
 		test.Fatal(err)
 	}

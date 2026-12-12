@@ -376,10 +376,20 @@ func TestValidateResumeIdentityWorkspace(t *testing.T) {
 	cc := resumeTestContext(repoDir)
 	opts := reviewOptions{}
 
+	capture := func() *reviewCodeTools {
+		resolver := analysisTestContext(t, repoDir)
+		setup, err := prepareReviewCodeTools(t.Context(), resolver, opts, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = setup.snapshot.Close() })
+		return setup
+	}
+	setup := capture()
 	sealed, err := agent.ResolveIdentity(context.Background(), agent.Args{
 		RepoDir:    repoDir,
-		ReviewMode: session.ReviewModeWorkspace,
-		Template:   *cc.Template,
+		ReviewMode: session.ReviewModeWorkspace, WorkspaceSnapshot: setup.snapshot, SealedInput: setup.resolution,
+		Template: *cc.Template,
 	})
 	if err != nil {
 		t.Fatalf("ResolveIdentity: %v", err)
@@ -399,7 +409,7 @@ func TestValidateResumeIdentityWorkspace(t *testing.T) {
 
 	t.Run("unchanged worktree is accepted", func(t *testing.T) {
 		rt := &llmRuntime{Provider: "anthropic", Model: "claude"}
-		if err := validateResumeIdentity(context.Background(), cc, opts, rt, state, nil); err != nil {
+		if err := validateResumeIdentity(context.Background(), cc, opts, rt, state, capture()); err != nil {
 			t.Errorf("want accepted, got: %v", err)
 		}
 	})
@@ -410,7 +420,7 @@ func TestValidateResumeIdentityWorkspace(t *testing.T) {
 			t.Fatalf("write workspace change: %v", err)
 		}
 		rt := &llmRuntime{Provider: "anthropic", Model: "claude"}
-		err := validateResumeIdentity(context.Background(), cc, opts, rt, state, nil)
+		err := validateResumeIdentity(context.Background(), cc, opts, rt, state, capture())
 		if err == nil {
 			t.Fatal("want rejection after the worktree changed")
 		}

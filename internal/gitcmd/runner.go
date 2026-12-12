@@ -59,7 +59,7 @@ func (r *Runner) ConfigBool(ctx context.Context, repoDir, key string) (bool, err
 type UnsupportedViewError struct{ variable string }
 
 func (err *UnsupportedViewError) Error() string {
-	return fmt.Sprintf("analysis cannot reproduce the active Git view: %s is set", err.variable)
+	return fmt.Sprintf("cannot reproduce the active Git view: %s is set", err.variable)
 }
 
 func (r *Runner) WithAttributeSource(revision string) *Runner {

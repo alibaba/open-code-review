@@ -64,50 +64,38 @@ func TestSnapshotFreezesProjectRulesAndExternalLayers(t *testing.T) {
 		projectPath:   `{"exclude":["pinned.go"],"rules":[{"path":"*.go","rule":"rules/go.md"}]}`,
 		"rules/go.md": "  pinned rule  \n",
 	})
-	writeFile(t, dir, projectPath, `{"exclude":["live.go"],"rules":[{"path":"*.go","rule":"live rule"}]}`)
-	writeFile(t, dir, "rules/go.md", "edited rule")
-	initial, _, err := NewResolver(dir, "", ResolverOptions{})
+	initial, filter, err := NewResolver(dir, "", ResolverOptions{StrictProjectRules: true})
 	if err != nil {
 		t.Fatal(err)
 	}
 	writeFile(t, home, "rule.json", "invalid after startup")
-	bound, filter, err := initial.WithWorkspaceSnapshot(t.Context(), head, gitcmd.New(1))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if filter == nil || !filter.IsUserExcluded("pinned.go") || filter.IsUserExcluded("live.go") || bound.Resolve("file.go") != "  pinned rule  " || bound.Resolve("file.txt") != "startup global" || initial.Resolve("file.go") != "live rule" {
+	writeFile(t, dir, projectPath, "invalid after startup")
+	writeFile(t, dir, "rules/go.md", "edited rule")
+	bound := initial.WithWorkspaceSnapshot(head, gitcmd.New(1))
+	if filter == nil || !filter.IsUserExcluded("pinned.go") || bound.Resolve("file.go") != "  pinned rule  " || bound.Resolve("file.txt") != "startup global" {
 		t.Fatalf("snapshot binding mixed rule sources: %+v, %q, %q", filter, bound.Resolve("file.go"), bound.Resolve("file.txt"))
 	}
 }
 
-func TestSnapshotRuleFiles(t *testing.T) {
-	dir, head := initRepo(t, map[string]string{
+func TestStartupRuleReferences(t *testing.T) {
+	dir, _ := initRepo(t, map[string]string{
 		"text/rule.md": "from snapshot", "text/large.md": strings.Repeat("a", maxRuleFileSize+1),
 	})
-	runner := gitcmd.New(1)
-	read := snapshotRules{repo: dir, head: head, runner: runner}
+	root := canonicalRoot(t, dir)
 	for _, name := range []string{"text", "text/large.md", "text/missing.md", "text/rule.md/child"} {
-		if _, err := read.file(t.Context(), name, true); err == nil {
+		if _, err := readRuleReference(name, dir, root); err == nil {
 			t.Errorf("unexpected rule file: %s", name)
 		}
 	}
-	content, err := read.file(t.Context(), filepath.Join(dir, "text", "rule.md"), true)
-	if err != nil || string(content) != "from snapshot" {
+	content, err := readRuleReference(filepath.Join(dir, "text", "rule.md"), dir, root)
+	if err != nil || content != "from snapshot" {
 		t.Fatalf("absolute in-repo rule: %q, %v", content, err)
 	}
 	if err := os.Symlink("../text/rule.md", filepath.Join(dir, "text", "linked.md")); err != nil {
 		t.Skipf("symlink unavailable: %v", err)
 	}
-	if _, err := runner.Output(t.Context(), dir, "add", "text/linked.md"); err != nil {
-		t.Fatal(err)
-	}
-	tree, err := runner.Output(t.Context(), dir, "write-tree")
-	if err != nil {
-		t.Fatal(err)
-	}
-	read.head = strings.TrimSpace(string(tree))
-	content, err = read.file(t.Context(), "text/linked.md", true)
-	if err != nil || string(content) != "from snapshot" {
+	content, err = readRuleReference("text/linked.md", dir, root)
+	if err != nil || content != "from snapshot" {
 		t.Fatalf("relative in-repo rule link: %q, %v", content, err)
 	}
 }

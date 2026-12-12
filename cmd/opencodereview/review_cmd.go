@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/alibaba/open-code-review/internal/agent"
+	"github.com/alibaba/open-code-review/internal/config/rules"
 	"github.com/alibaba/open-code-review/internal/config/toolsconfig"
 	"github.com/alibaba/open-code-review/internal/diff"
 	"github.com/alibaba/open-code-review/internal/llm"
@@ -36,6 +37,7 @@ type reviewOptions struct {
 	to                      string
 	commit                  string
 	resume                  string
+	liveWorkspaceParent     bool
 	excludes                string
 	outputFormat            string
 	audience                string
@@ -63,7 +65,7 @@ var reviewCmd = &cobra.Command{
 	Use:     "review [flags]",
 	Aliases: []string{"r"},
 	Short:   "Start a diff-based code review",
-	Long:    "OpenCodeReview - AI-Powered Code Review CLI\n\nStart a diff-based code review using a configurable LLM.",
+	Long:    "Start a diff-based code review using a configurable LLM. Workspace reviews capture changes once at startup. Later edits are not included; if capture fails, the review does not start.",
 	Args:    cobra.NoArgs,
 	Example: `  # Review staged + unstaged + untracked changes in current workspace
   ocr review
@@ -146,7 +148,7 @@ func executeReviewContext(ctx context.Context, opts reviewOptions) (retErr error
 	}()
 
 	contentRef, _ := tool.ParseReviewMode(opts.from, opts.to, opts.commit).RefValue(opts.to, opts.commit)
-	cc, err := loadCommonContext(opts.repoDir, opts.rulePath, contentRef, 0, opts.maxGitProcs, true)
+	cc, err := loadContextWithRuleOptions(opts.repoDir, opts.rulePath, rules.ResolverOptions{Ref: contentRef, StrictProjectRules: contentRef == ""}, 0, opts.maxGitProcs, true)
 	if err != nil {
 		return err
 	}
@@ -172,6 +174,7 @@ func executeReviewContext(ctx context.Context, opts reviewOptions) (retErr error
 	if err != nil {
 		return err
 	}
+	opts.liveWorkspaceParent = resumeState != nil && resumeState.Manifest != nil && !resumeState.Manifest.Input.WorkspaceSnapshot
 
 	mainToolDefs, err := loadToolDefs(cc.Template.MainTask.Tools)
 	if err != nil {
@@ -209,17 +212,9 @@ func executeReviewContext(ctx context.Context, opts reviewOptions) (retErr error
 		Model:    rt.Model,
 	}
 
-	codeTools, err := prepareReviewCodeTools(ctx, cc.RepoDir, opts, cc.GitRunner, nil)
+	codeTools, err := prepareReviewCodeTools(ctx, cc, opts, nil)
 	if err != nil {
 		return fmt.Errorf("prepare code tools: %w", err)
-	}
-	var snapshotErr error
-	resumeSnapshot := resumeState != nil && resumeState.Manifest != nil && resumeState.Manifest.Input.WorkspaceSnapshot
-	if (opts.analysis || resumeSnapshot) && codeTools.reader.Mode == tool.ModeWorkspace {
-		snapshotErr = codeTools.captureWorkspace(ctx, cc, opts)
-		if snapshotErr != nil && resumeSnapshot {
-			return fmt.Errorf("capture workspace for resume: %w", snapshotErr)
-		}
 	}
 	snapshot := codeTools.snapshot
 	if snapshot != nil {
@@ -228,21 +223,17 @@ func executeReviewContext(ctx context.Context, opts reviewOptions) (retErr error
 	if err := validateResumeIdentity(ctx, cc, opts, rt, resumeState, codeTools); err != nil {
 		return err
 	}
-	if codeTools.access != nil {
-		withSides := toolsconfig.WithComparisonSides
-		if snapshot != nil {
-			withSides = toolsconfig.WithSnapshotSides
-		} else if codeTools.reader.Mode == tool.ModeWorkspace {
-			withSides = toolsconfig.WithWorkspaceSides
-		}
-		mainToolDefs, err = withSides(mainToolDefs)
-		if err != nil {
-			return err
-		}
-		planToolDefs, err = withSides(planToolDefs)
-		if err != nil {
-			return err
-		}
+	withSides := toolsconfig.WithComparisonSides
+	if snapshot != nil {
+		withSides = toolsconfig.WithSnapshotSides
+	}
+	mainToolDefs, err = withSides(mainToolDefs)
+	if err != nil {
+		return err
+	}
+	planToolDefs, err = withSides(planToolDefs)
+	if err != nil {
+		return err
 	}
 	tools := buildToolRegistryWithCodeAccess(rt.Collector, codeTools.reader, codeTools.access)
 
@@ -318,7 +309,7 @@ func executeReviewContext(ctx context.Context, opts reviewOptions) (retErr error
 	var runErr error
 	if opts.analysis {
 		request := analysisInputForReview(cc, opts, rt, ag.Session().SessionID, *codeTools.resolution)
-		request.input.Snapshot, request.snapshotErr = snapshot, snapshotErr
+		request.input.Snapshot = snapshot
 		execution := newAnalysisExecution(request)
 		outcome := workflow.Run(runCtx, ag.Run, execution.run)
 		comments, runErr = outcome.Comments, outcome.ReviewError
@@ -512,6 +503,13 @@ func validateResumeIdentity(ctx context.Context, cc *commonContext, opts reviewO
 	if err != nil {
 		return fmt.Errorf("resolve current input identity: %w", err)
 	}
+	if args.WorkspaceSnapshot != nil && state.Manifest != nil && state.Manifest.Input.WorkspaceSnapshot && state.Manifest.Input.SourceArtifactSHA256 != sealed.Identity.SourceArtifactSHA256 {
+		args.WorkspaceSnapshot.UseHistoricalSnapshotParent()
+		sealed, err = agent.ResolveIdentity(ctx, args)
+		if err != nil {
+			return fmt.Errorf("resolve original workspace patch identity: %w", err)
+		}
+	}
 	return state.ValidateResume(session.ResumeRequest{
 		Identity:         sealed.Identity,
 		Provider:         rt.Provider,
@@ -609,7 +607,7 @@ func validateReviewRefs(repoDir string, opts reviewOptions) error {
 	return nil
 }
 
-func runPreviewContext(ctx context.Context, cc *commonContext, opts reviewOptions, out io.Writer) error {
+func runPreviewContext(ctx context.Context, cc *commonContext, opts reviewOptions, out io.Writer) (retErr error) {
 	maxTokens, err := previewMaxTokens(cc.Template.MaxTokens, opts.maxTokens)
 	if err != nil {
 		return err
@@ -619,14 +617,33 @@ func runPreviewContext(ctx context.Context, cc *commonContext, opts reviewOption
 	tpl := *cc.Template
 	tpl.MaxTokens = maxTokens
 
+	var snapshot *diff.WorkspaceSnapshot
+	if tool.ParseReviewMode(opts.from, opts.to, opts.commit) == tool.ModeWorkspace {
+		base, err := diff.NewWorkspaceProvider(cc.RepoDir, cc.GitRunner).ResolveWorkspaceComparison(ctx)
+		if err != nil {
+			return err
+		}
+		captureCtx := ctx
+		if opts.concurrentTaskTimeout > 0 {
+			var cancel context.CancelFunc
+			captureCtx, cancel = context.WithTimeout(ctx, time.Duration(opts.concurrentTaskTimeout)*time.Minute)
+			defer cancel()
+		}
+		snapshot, err = diff.CaptureWorkspacePreview(captureCtx, cc.RepoDir, base, cc.GitRunner)
+		if err != nil {
+			return err
+		}
+		defer func() { retErr = errors.Join(retErr, snapshot.Close()) }()
+	}
 	preview, err := agent.Preview(ctx, agent.Args{
-		RepoDir:    cc.RepoDir,
-		From:       opts.from,
-		To:         opts.to,
-		Commit:     opts.commit,
-		Template:   tpl,
-		FileFilter: cc.FileFilter,
-		GitRunner:  cc.GitRunner,
+		WorkspaceSnapshot: snapshot,
+		RepoDir:           cc.RepoDir,
+		From:              opts.from,
+		To:                opts.to,
+		Commit:            opts.commit,
+		Template:          tpl,
+		FileFilter:        cc.FileFilter,
+		GitRunner:         cc.GitRunner,
 	})
 	if err != nil {
 		return fmt.Errorf("preview failed: %w", err)

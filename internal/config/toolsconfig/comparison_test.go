@@ -110,7 +110,7 @@ func TestWorkspaceToolDefinitions(test *testing.T) {
 	if err != nil {
 		test.Fatal(err)
 	}
-	workspace, err := WithWorkspaceSides(base)
+	workspace, err := WithSnapshotSides(base)
 	if err != nil {
 		test.Fatal(err)
 	}
@@ -121,7 +121,7 @@ func TestWorkspaceToolDefinitions(test *testing.T) {
 			}
 			continue
 		}
-		if !strings.Contains(definition.Function.Description, "live working tree") || !strings.Contains(definition.Function.Description, "HEAD frozen") || !strings.Contains(definition.Function.Description, "not snapshotted") {
+		if !strings.Contains(definition.Function.Description, "live working tree") || !strings.Contains(definition.Function.Description, "HEAD frozen") || !strings.Contains(definition.Function.Description, "captured workspace snapshot") {
 			test.Fatalf("workspace contract missing: %s", definition.Function.Description)
 		}
 		if !reflect.DeepEqual(definition.Function.Parameters, comparison[index].Function.Parameters) {

@@ -5,10 +5,10 @@
 package rules
 
 import (
-	"context"
 	"embed"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -27,7 +27,7 @@ type Resolver interface {
 
 type LoadedResolver interface {
 	Resolver
-	WithWorkspaceSnapshot(context.Context, string, *gitcmd.Runner) (LoadedResolver, *FileFilter, error)
+	WithWorkspaceSnapshot(string, *gitcmd.Runner) LoadedResolver
 }
 
 // PathRule is a single pattern→rule entry preserving declaration order.
@@ -282,6 +282,7 @@ type composedResolver struct {
 // (currently only ".m": MATLAB vs Objective-C). The zero value is valid and
 // makes content reads fall back to the working tree.
 type ResolverOptions struct {
+	StrictProjectRules bool
 	// Ref is the git ref whose content should be inspected — the review head
 	// (--to) in range mode, or --commit in commit mode. Empty reads the
 	// working tree, which is what `ocr scan` and `ocr rules check` want.
@@ -325,7 +326,7 @@ func NewResolver(repoDir, customRulePath string, opts ResolverOptions) (LoadedRe
 
 	var projectRule *ProjectRule
 	if repoDir != "" {
-		pr, err := loadProjectRule(repoDir)
+		pr, err := loadProjectRule(repoDir, opts.StrictProjectRules)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -414,7 +415,7 @@ func loadRuleFile(path string) (*ProjectRule, error) {
 // the repo-root rule file — which is consistent, since rule entries match against
 // root-relative diff paths. A subproject-local rule.json under the subdirectory is
 // intentionally not consulted; put shared rules at the repo root, or pass --rule.
-func loadProjectRule(repoDir string) (*ProjectRule, error) {
+func loadProjectRule(repoDir string, strict bool) (*ProjectRule, error) {
 	confineRoot, err := pathutil.CanonicalPath(repoDir)
 	if err != nil {
 		return nil, fmt.Errorf("resolve repo dir %s: %w", repoDir, err)
@@ -424,18 +425,26 @@ func loadProjectRule(repoDir string) (*ProjectRule, error) {
 	resolved, err := filepath.EvalSymlinks(path)
 	if err != nil {
 		if os.IsNotExist(err) {
+			if strict {
+				if _, linkErr := os.Lstat(path); linkErr == nil {
+					return nil, fmt.Errorf("resolve project rule %s: %w", path, err)
+				}
+			}
 			return nil, nil
 		}
 		return nil, fmt.Errorf("resolve project rule %s: %w", path, err)
 	}
 	if !pathutil.WithinBase(confineRoot, resolved) {
+		if strict {
+			return nil, fmt.Errorf("project rule file escapes repo dir: %s", path)
+		}
 		fmt.Fprintf(os.Stderr, "[ocr] WARNING: project rule file escapes repo dir: %s\n", path)
 		return nil, nil
 	}
 
-	data, err := os.ReadFile(resolved)
+	data, err := readRuleBytes(resolved, confineRoot, 0)
 	if err != nil {
-		if os.IsNotExist(err) {
+		if !strict && os.IsNotExist(err) {
 			return nil, nil
 		}
 		return nil, fmt.Errorf("read project rule %s: %w", path, err)
@@ -444,7 +453,9 @@ func loadProjectRule(repoDir string) (*ProjectRule, error) {
 	if err := json.Unmarshal(data, &pr); err != nil {
 		return nil, fmt.Errorf("unmarshal project rule: %w", err)
 	}
-	resolveRuleEntries(pr.Rules, repoDir, confineRoot)
+	if err := resolveRuleEntries(pr.Rules, repoDir, confineRoot); strict && err != nil {
+		return nil, err
+	}
 	return &pr, nil
 }
 
@@ -562,6 +573,8 @@ func matchProjectRuleEntry(pr *ProjectRule, path string) *ProjectRuleEntry {
 // allowedRuleExts is the set of file extensions permitted for rule file references.
 var allowedRuleExts = map[string]bool{".md": true, ".txt": true, ".markdown": true}
 
+const maxRuleFileSize = 512 * 1024
+
 // looksLikeFilePath returns true when s is likely a file path (not inline content).
 // Heuristic: multi-line text is always inline; single-line text without spaces
 // ending in .md/.txt/.markdown is treated as a file path. Values containing spaces
@@ -579,61 +592,35 @@ func looksLikeFilePath(s string) bool {
 // resolveRuleEntries reads file references in each rule entry and replaces them with
 // the file content. confineRoot is the canonical repo root for the untrusted project
 // layer (empty for trusted layers, meaning no confinement).
-func resolveRuleEntries(entries []ProjectRuleEntry, repoDir string, confineRoot string) {
+func resolveRuleEntries(entries []ProjectRuleEntry, repoDir string, confineRoot string) error {
+	var firstErr error
 	for i := range entries {
 		e := &entries[i]
 		if strings.TrimSpace(e.Rule) == "" || !looksLikeFilePath(e.Rule) {
 			continue
 		}
-		if content := tryReadRuleFile(e.Rule, repoDir, confineRoot); content != nil {
-			e.Rule = *content
+		if content, err := readRuleReference(e.Rule, repoDir, confineRoot); err == nil {
+			e.Rule = content
 		} else {
+			err = fmt.Errorf("cannot read rule file %q: %w", e.Rule, err)
+			if firstErr == nil {
+				firstErr = err
+			}
+			fmt.Fprintf(os.Stderr, "[ocr] WARNING: %v\n", err)
 			e.Rule = ""
 		}
 	}
+	return firstErr
 }
 
-// tryReadRuleFile reads a rule file reference. Absolute paths are used directly;
-// relative paths resolve against repoDir. When confineRoot is non-empty, the resolved
-// path must stay inside it. Returns nil when the file cannot be read safely.
-func tryReadRuleFile(rule string, repoDir string, confineRoot string) *string {
-	if repoDir == "" {
-		if !filepath.IsAbs(rule) {
-			fmt.Fprintf(os.Stderr, "[ocr] WARNING: cannot resolve relative rule path %q without a repo dir\n", rule)
-			return nil
+func readRuleReference(rule, repoDir, confineRoot string) (string, error) {
+	if !filepath.IsAbs(rule) {
+		if repoDir == "" || !filepath.IsLocal(rule) {
+			return "", fmt.Errorf("relative rule path must be inside its configuration root")
 		}
+		rule = filepath.Join(repoDir, rule)
 	}
-	if filepath.IsAbs(rule) {
-		content, err := readRuleFileSafe(rule, confineRoot)
-		if err == nil {
-			return &content
-		}
-		if os.IsNotExist(err) {
-			fmt.Fprintf(os.Stderr, "[ocr] WARNING: rule file not found: %s\n", rule)
-		} else {
-			fmt.Fprintf(os.Stderr, "[ocr] WARNING: cannot read rule file %s: %v\n", rule, err)
-		}
-		return nil
-	}
-
-	// Relative path: resolve against repoDir, validate no traversal.
-	resolved := filepath.Clean(filepath.Join(repoDir, rule))
-	cleanRepo := filepath.Clean(repoDir)
-	if !strings.HasPrefix(resolved, cleanRepo+string(os.PathSeparator)) {
-		fmt.Fprintf(os.Stderr, "[ocr] WARNING: rule file path escapes repo dir: %s\n", rule)
-		return nil
-	}
-
-	content, err := readRuleFileSafe(resolved, confineRoot)
-	if err == nil {
-		return &content
-	}
-	if os.IsNotExist(err) {
-		fmt.Fprintf(os.Stderr, "[ocr] WARNING: rule file not found: %s\n", rule)
-	} else {
-		fmt.Fprintf(os.Stderr, "[ocr] WARNING: cannot read rule file %s: %v\n", resolved, err)
-	}
-	return nil
+	return readRuleFileSafe(rule, confineRoot)
 }
 
 // readRuleFileSafe reads and validates a rule file: extension whitelist, 512 KB cap,
@@ -653,18 +640,44 @@ func readRuleFileSafe(path string, confineRoot string) (string, error) {
 		return "", fmt.Errorf("unsupported extension %q, only .md/.txt/.markdown allowed", filepath.Ext(resolved))
 	}
 
+	content, err := readRuleBytes(resolved, confineRoot, maxRuleFileSize)
+	return strings.TrimRight(string(content), "\n"), err
+}
+
+func readRuleBytes(resolved, root string, limit int64) ([]byte, error) {
 	info, err := os.Stat(resolved)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
-	if info.Size() > maxRuleFileSize {
-		return "", fmt.Errorf("file too large (%d bytes, max %d)", info.Size(), maxRuleFileSize)
+	if !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("expected a regular rule file")
 	}
-
-	content, err := os.ReadFile(resolved)
-	if err != nil {
-		return "", err
+	if limit > 0 && info.Size() > limit {
+		return nil, fmt.Errorf("file too large (%d bytes, max %d)", info.Size(), limit)
 	}
-
-	return strings.TrimRight(string(content), "\n"), nil
+	var file *os.File
+	if root != "" {
+		name, err := filepath.Rel(root, resolved)
+		if err != nil {
+			return nil, err
+		}
+		file, err = os.OpenInRoot(root, name)
+		if err != nil {
+			return nil, err
+		}
+	} else {
+		file, err = os.Open(resolved)
+		if err != nil {
+			return nil, err
+		}
+	}
+	defer file.Close()
+	if limit == 0 {
+		return io.ReadAll(file)
+	}
+	content, err := io.ReadAll(io.LimitReader(file, limit+1))
+	if int64(len(content)) > limit {
+		return nil, fmt.Errorf("file too large (max %d bytes)", limit)
+	}
+	return content, err
 }

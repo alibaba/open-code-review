@@ -4,13 +4,16 @@ sidebar:
   order: 10
 ---
 
-OCR 可以作为 **Model Context Protocol（MCP）客户端**。你把它指向一个或多个外部
-MCP server，这些 server 暴露的工具就会提供给审查 agent —— 与 `file_read`、
+评审单个提交（`--commit`）或提交区间（`--from`/`--to`）时，OCR 可以作为
+**Model Context Protocol（MCP）客户端**。已配置的 MCP server 提供的工具与 `file_read`、
 `code_search` 等[内置工具](../tools/)并列。
 
+默认的 `ocr review` 评审工作区快照。由于 OCR 无法保证外部工具读取的是这份快照，
+它不会启动本地 MCP server、执行其 `setup` 命令，也不会连接远程 MCP server。
+`ocr scan` 同样不使用 MCP。
+
 MCP 为专用 Agent 扩展外部业务上下文，不能覆盖内置工具的名称或定义。
-目前只有 `ocr review` 接入 MCP，`ocr scan` 尚未接入。Benchmark 结果适用于
-受测 Agent 配置，不代表任意 MCP 服务器组合都经过验证。
+Benchmark 结果适用于受测 Agent 配置，不代表任意 MCP 服务器组合都经过验证。
 
 建议优先使用只读上下文工具，并设置最小化的 `tools` 白名单。OCR 不强制 MCP 工具
 只读；启用前请检查服务器的权限与数据访问范围。
@@ -64,9 +67,9 @@ ocr config set mcp_servers.search.url https://mcp.example.com/mcp
 ocr config set mcp_servers.search.tools '["search", "fetch"]'
 ```
 
-这些命令会把连接保存到你的用户配置中。下一次审查时，OCR 会连接该 server，并把
-`search` 与 `fetch` 与内置工具一并提供给 agent。工具白名单会把 server 可能提供的
-其他工具挡在审查之外。其他已配置的 server 和你的审查设置保持不变。
+这些命令只保存服务器配置，不会立即连接。要使用该 server，请评审单个提交或提交区间，
+例如运行 `ocr review --commit HEAD`。连接成功后，agent 即可使用 `search` 和 `fetch`。
+工具白名单会排除该 server 提供的其他工具。其他已配置的 server 和你的审查设置保持不变。
 
 配置完成后，agent 在审查过程中调用这些工具不会逐次征求同意。工具参数 —— 搜索
 查询、请求的 URL，以及 agent 附带的任何上下文 —— 都会离开你的机器，抵达该端点的
@@ -115,7 +118,8 @@ MCP 工具名与内置工具共享同一个命名空间。如果某个 server �
 
 ## `setup` 命令
 
-`setup` 在 server 子进程启动前、从仓库根目录运行一次。用它来按需安装或构建 server：
+评审单个提交或提交区间时，OCR 会在启动本地 server 前，从仓库根目录运行一次 `setup`。
+可以用它按需安装或构建 server：
 
 ```json
 "setup": "npm install -g @acme/docs-mcp-server"
@@ -129,6 +133,7 @@ MCP 工具名与内置工具共享同一个命名空间。如果某个 server �
 所有 MCP 诊断信息都输出到 **stderr**，以 `[ocr]` 前缀标记，因此绝不会污染 stdout 上
 的 `--format json` 输出：
 
+- `MCP tools are unavailable for workspace snapshots` —— 已配置 MCP 时，工作区评审会提示跳过 MCP，不表示连接失败。
 - `Running setup for MCP server "x": …` —— 正在执行 setup 命令。
 - `failed to start MCP server "x": …` —— 子进程未在 30 秒初始化超时内连接成功，或
   `command` 不在 `PATH` 中。

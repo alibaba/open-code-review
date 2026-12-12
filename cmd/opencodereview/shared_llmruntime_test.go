@@ -328,7 +328,7 @@ func TestCommandsUseTaskToolBindings(test *testing.T) {
 					test.Fatal(err)
 				}
 				if mode == "review" {
-					base, err = toolsconfig.WithWorkspaceSides(base)
+					base, err = toolsconfig.WithSnapshotSides(base)
 					if err != nil {
 						test.Fatal(err)
 					}
