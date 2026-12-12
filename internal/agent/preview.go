@@ -50,6 +50,15 @@ const (
 // previewing cannot open session persistence. Going through New instead would
 // auto-create a session and leave an unfinalized JSONL file under the OCR home.
 func Preview(ctx context.Context, args Args) (*DiffPreview, error) {
+	// At a shallow boundary, git show can present the entire tree as added.
+	// Pin the preview to the commit whose first parent we verified.
+	if args.Commit != "" && args.SealedInput == nil {
+		resolution, err := ResolveComparisonInput(ctx, args)
+		if err != nil {
+			return nil, err
+		}
+		args.SealedInput = resolution
+	}
 	return (&Agent{args: args}).preview(ctx)
 }
 

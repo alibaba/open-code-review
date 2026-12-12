@@ -82,6 +82,7 @@ e não indício de uma árvore vazia.
 Commits em um limite de clone raso precisam ser aprofundados antes da revisão, mesmo que os
 objetos pais já estejam disponíveis localmente, para que o diff do Git e as ferramentas do
 lado antigo concordem sobre a base da comparação.
+Isso também vale para `ocr review --preview` e `ocr delegate preview` com `--commit`.
 
 As revisões do workspace congelam apenas o lado antigo. O diff e as ferramentas do lado antigo usam o
 mesmo HEAD inicial, mesmo que o HEAD mude depois. O lado novo continua lendo a working tree
