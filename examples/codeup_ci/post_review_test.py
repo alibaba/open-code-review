@@ -55,12 +55,40 @@ class RunOcrReviewTests(unittest.TestCase):
             with self.assertRaises(pr.OcrReviewError):
                 pr.run_ocr_review()
 
-    def test_nonzero_exit_raises(self):
+    def test_nonzero_exit_with_empty_stdout_raises(self):
         fake_proc = mock.Mock(returncode=2, stdout="", stderr="boom")
         with mock.patch("subprocess.run", return_value=fake_proc):
             with self.assertRaises(pr.OcrReviewError) as ctx:
                 pr.run_ocr_review()
         self.assertIn("boom", str(ctx.exception))
+
+    def test_nonzero_exit_with_invalid_stdout_raises(self):
+        fake_proc = mock.Mock(returncode=2, stdout="not json", stderr="boom")
+        with mock.patch("subprocess.run", return_value=fake_proc):
+            with self.assertRaises(pr.OcrReviewError) as ctx:
+                pr.run_ocr_review()
+        self.assertIn("boom", str(ctx.exception))
+
+    def test_nonzero_exit_with_invalid_stdout_is_not_incomplete(self):
+        fake_proc = mock.Mock(returncode=2, stdout="not json", stderr="boom")
+        with mock.patch("subprocess.run", return_value=fake_proc):
+            with self.assertRaises(pr.OcrReviewError) as ctx:
+                pr.run_ocr_review()
+        self.assertNotIsInstance(ctx.exception, pr.OcrReviewIncomplete)
+
+    def test_nonzero_exit_with_scalar_json_is_not_incomplete(self):
+        fake_proc = mock.Mock(returncode=2, stdout="42", stderr="boom")
+        with mock.patch("subprocess.run", return_value=fake_proc):
+            with self.assertRaises(pr.OcrReviewError) as ctx:
+                pr.run_ocr_review()
+        self.assertNotIsInstance(ctx.exception, pr.OcrReviewIncomplete)
+
+    def test_nonzero_exit_with_list_json_is_incomplete(self):
+        fake_proc = mock.Mock(returncode=1, stdout='[{"path":"a.py","content":"x"}]', stderr="")
+        with mock.patch("subprocess.run", return_value=fake_proc):
+            with self.assertRaises(pr.OcrReviewIncomplete) as ctx:
+                pr.run_ocr_review()
+        self.assertEqual(ctx.exception.result, [{"path": "a.py", "content": "x"}])
 
     def test_empty_stdout_raises(self):
         fake_proc = mock.Mock(returncode=0, stdout="   ", stderr="")
@@ -135,6 +163,24 @@ class FormatSummaryCommentTests(unittest.TestCase):
 
     def test_unknown_top_level_shape_treated_as_no_comments(self):
         comment = pr.format_summary_comment({"unexpected": "shape"})
+        self.assertIn("No issues found", comment)
+
+
+class PartialReviewSummaryTests(unittest.TestCase):
+    def test_partial_without_comments_is_not_reported_clean(self):
+        comment = pr.format_summary_comment({"status": "partial", "comments": []})
+        self.assertNotIn("\u2705", comment)
+        self.assertNotIn("No issues found", comment)
+        self.assertIn("partial", comment)
+
+    def test_failed_without_comments_is_not_reported_clean(self):
+        comment = pr.format_summary_comment({"status": "failed", "comments": []})
+        self.assertNotIn("\u2705", comment)
+        self.assertNotIn("No issues found", comment)
+        self.assertIn("failed", comment)
+
+    def test_complete_without_comments_is_clean(self):
+        comment = pr.format_summary_comment({"status": "complete", "comments": []})
         self.assertIn("No issues found", comment)
 
 
@@ -248,6 +294,35 @@ class MainEndToEndTests(unittest.TestCase):
     def test_ocr_failure_returns_nonzero_and_skips_post(self):
         with mock.patch.dict("os.environ", self.REQUIRED_ENV, clear=True), \
              mock.patch("post_review.run_ocr_review", side_effect=pr.OcrReviewError("boom")), \
+             mock.patch("post_review.post_global_comment") as post_mock:
+            rc = pr.main([])
+        self.assertEqual(rc, 1)
+        post_mock.assert_not_called()
+
+    def test_nonzero_exit_with_review_json_is_posted_and_returns_nonzero(self):
+        review = {"status": "partial", "comments": [
+            {"path": "a.py", "start_line": 3, "severity": "high", "content": "real finding"}]}
+        fake_proc = mock.Mock(returncode=1, stdout=json.dumps(review), stderr="provider error")
+        with mock.patch.dict("os.environ", self.REQUIRED_ENV, clear=True), \
+             mock.patch("subprocess.run", return_value=fake_proc), \
+             mock.patch("post_review.post_global_comment", return_value=(200, "{}")) as post_mock:
+            rc = pr.main([])
+        self.assertEqual(rc, 1)
+        post_mock.assert_called_once()
+        self.assertIn("real finding", post_mock.call_args.kwargs["content"])
+
+    def test_incomplete_review_post_failure_without_flag_still_returns_nonzero(self):
+        incomplete = pr.OcrReviewIncomplete("x", {"status": "partial", "comments": []})
+        with mock.patch.dict("os.environ", self.REQUIRED_ENV, clear=True), \
+             mock.patch("post_review.run_ocr_review", side_effect=incomplete), \
+             mock.patch("post_review.post_global_comment", side_effect=pr.CodeupApiError("blip")):
+            rc = pr.main([])
+        self.assertEqual(rc, 1)
+
+    def test_nonzero_exit_with_empty_stdout_skips_post(self):
+        fake_proc = mock.Mock(returncode=1, stdout="", stderr="boom")
+        with mock.patch.dict("os.environ", self.REQUIRED_ENV, clear=True), \
+             mock.patch("subprocess.run", return_value=fake_proc), \
              mock.patch("post_review.post_global_comment") as post_mock:
             rc = pr.main([])
         self.assertEqual(rc, 1)
