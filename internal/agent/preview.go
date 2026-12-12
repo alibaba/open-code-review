@@ -54,6 +54,17 @@ func Preview(ctx context.Context, args Args) (*DiffPreview, error) {
 }
 
 func (a *Agent) preview(ctx context.Context) (*DiffPreview, error) {
+	if a.args.Commit != "" {
+		// Fails at a shallow boundary instead of diffing against an empty tree,
+		// and pins the inspected commit.
+		resolution, err := ResolveComparisonInput(ctx, a.args)
+		if err != nil {
+			return nil, fmt.Errorf("resolve comparison: %w", err)
+		}
+		if resolution.ResolvedHead != "" {
+			a.args.Commit = resolution.ResolvedHead
+		}
+	}
 	set, err := a.loadPreviewDiffs(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("load diffs: %w", err)
