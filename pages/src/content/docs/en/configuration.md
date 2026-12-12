@@ -86,11 +86,23 @@ The model picker lists a few current choices for each built-in provider. Use
 `openai-responses` for GPT-6 reviews with tool calling.
 [OpenAI API deployment checklist](https://developers.openai.com/api/docs/guides/deployment-checklist)
 
+If you have already configured `openai-responses`, run this command to use
+[GPT-6.3 Astra](https://developers.openai.com/api/docs/models/gpt-6.3-astra) for a single review.
+
+```bash
+ocr review --provider openai-responses --model gpt-6.3-astra
+```
+
 Built-in providers' model lists are suggestions for `ocr config model`, not
 restrictions on `--model`. An override absent from both the built-in list and
 `providers.<name>.models` produces a warning on stderr; the provider validates
 the model when the request is sent. Custom providers retain their existing
 `--model` validation rules.
+
+[Tencent Cloud will retire `hy3`](https://cloud.tencent.com/announce/detail/2602)
+on December 30, 2026 at 00:00 (UTC+8). Only eligible accounts will switch
+automatically. If you still use `hy3` with `tencent-tokenhub` or `hy-tokenplan`,
+select that provider, run `ocr config model` and choose `hy4-flash` before then.
 
 For `minimax` and `minimax-cn`, new model selections suggest
 `MiniMax-M4` first, followed by `MiniMax-M3` and `MiniMax-M3.1-Flash`. Existing saved models and

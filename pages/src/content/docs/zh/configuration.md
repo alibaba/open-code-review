@@ -79,10 +79,21 @@ ocr config set providers.anthropic.api_key sk-ant-xxxxxxxxxx
 模型选择器为每个内置 provider 提供少量当前推荐模型。使用 GPT-6 进行需要工具调用的
 审查时，请选择 `openai-responses`。[OpenAI API 部署清单](https://developers.openai.com/api/docs/guides/deployment-checklist)
 
+如果已配置 `openai-responses`，可用以下命令让本次审查使用
+[GPT-6.3 Astra](https://developers.openai.com/api/docs/models/gpt-6.3-astra)，不改变已保存的模型。
+
+```bash
+ocr review --provider openai-responses --model gpt-6.3-astra
+```
+
 内置 provider 的模型列表只为 `ocr config model` 提供选择建议，不限制 `--model`。
 如果指定的模型既不在内置列表中，也不在 `providers.<name>.models` 中，OCR 会向
 stderr 输出警告；发送请求时由 provider 验证模型。自定义 provider 仍遵循原有的
 `--model` 校验规则。
+
+[腾讯云将于北京时间 2026 年 12 月 30 日 00:00 下线 `hy3`](https://cloud.tencent.com/announce/detail/2602)，
+仅为符合条件的账号自动切换模型。如果你在 `tencent-tokenhub` 或 `hy-tokenplan` 下仍使用
+`hy3`，请在下线前选中对应的 provider，运行 `ocr config model` 并选择 `hy4-flash`。
 
 `minimax` 和 `minimax-cn` 的新模型选择优先推荐 `MiniMax-M4`，其次为
 `MiniMax-M3`、`MiniMax-M3.1-Flash`。OCR 仍接受已保存的模型及显式指定的旧版或自定义模型 ID。
