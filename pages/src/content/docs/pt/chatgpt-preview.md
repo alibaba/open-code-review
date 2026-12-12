@@ -26,7 +26,7 @@ ocr llm test
 
 O comando de catálogo mostra sugestões e nomes de exibição específicos da conta, na ordem do servidor. Sem um modelo configurado, o provedor seleciona o primeiro modelo visível na lista. Um slug configurado explicitamente ou passado em `--model` é enviado sem alterações à OpenAI, mesmo que não esteja no catálogo. A OpenAI decide se a conta selecionada pode usar esse modelo. O OpenCodeReview não tem restrições de modelo nem aliases embutidos para este provedor.
 
-O esforço de raciocínio em `extra_body` é um parâmetro da API. A flag de revisão `--effort`, que é separada, controla as rodadas de revisão e os orçamentos de ferramentas do OpenCodeReview.
+O esforço de raciocínio em `extra_body` é um parâmetro da API. A flag de revisão `--round-effort`, que é separada, controla as rodadas de revisão e os orçamentos de ferramentas do OpenCodeReview.
 
 O login abre o navegador do sistema e escuta apenas em `127.0.0.1`. Use `--no-browser` para, em vez disso, mostrar uma URL local de uso único. A CLI nunca mostra uma URL de autorização que contenha uma dica de ID token guardada. A autenticação por device code não é suportada nesta prévia.
 

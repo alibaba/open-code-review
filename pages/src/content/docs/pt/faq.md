@@ -341,8 +341,8 @@ As alavancas mais comuns:
 
 - O preset de esforço controla quantas rodadas de revisão cada grupo recebe:
   `low` = 1, `medium` (o padrão) = 2, `high` = 3. O custo cresce mais ou menos
-  com o número de rodadas, então `--effort low` é a maior alavanca individual se
-  você quer uma execução mais barata; `--effort high` é a mais cara.
+  com o número de rodadas, então `--round-effort low` é a maior alavanca individual se
+  você quer uma execução mais barata; `--round-effort high` é a mais cara.
 - A fase de planejamento é ativada para grupos cujo maior arquivo tem ≥ 50 linhas, ou cujos
   2+ arquivos somam ≥ 100 linhas. Ela custa uma chamada extra ao LLM por grupo, então
   **aumentar** esses limites é o que barateia uma execução; reduzi-los

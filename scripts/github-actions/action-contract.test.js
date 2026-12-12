@@ -799,8 +799,9 @@ function testValidateInputsRejectsInvalidEffortAndBudget() {
   const validation = validationStep();
   assert.ok(validation, "action.yml must retain input validation");
   const cases = [
-    [{ effort: "extreme" }, /effort must be one of/],
-    [{ effort: "max" }, /effort must be one of/],
+    [{ round_effort: "extreme" }, /round_effort must be one of/],
+    [{ effort: "low" }, /round_effort for review rounds or llm_reasoning_effort/],
+    [{ round_effort: "max" }, /round_effort must be one of/],
     [{ max_tokens_budget: "-5" }, /max_tokens_budget must be/],
     [{ max_tokens_budget: "10.5" }, /max_tokens_budget must be/],
     [{ max_tokens_budget: "abc" }, /max_tokens_budget must be/],
@@ -833,7 +834,7 @@ function testEffortAndBudgetNormalizeAndForwardAcrossSteps() {
   const fixture = makeFixture();
   try {
     const values = inputValues({
-      effort: "HIGH",
+      round_effort: "HIGH",
       max_tokens_budget: "010000",
       llm_url: "https://llm.example.invalid/v1",
       llm_auth_token: "unused-token",
@@ -843,7 +844,7 @@ function testEffortAndBudgetNormalizeAndForwardAcrossSteps() {
     const validationResult = runStep(validation, values, fixture);
     assert.strictEqual(validationResult.status, 0, `validation failed; ${resultDescription(validationResult)}`);
     const exported = readEnvAssignments(path.join(fixture.dir, "github-env"));
-    assert.strictEqual(exported.EFFORT, "high", "validation must export lowercase effort");
+    assert.strictEqual(exported.ROUND_EFFORT, "high", "validation must export lowercase round_effort");
     assert.strictEqual(
       exported.MAX_TOKENS_BUDGET,
       "10000",
@@ -857,15 +858,15 @@ function testEffortAndBudgetNormalizeAndForwardAcrossSteps() {
         MERGE_BASE: "base-sha",
         HEAD_SHA: "head-sha",
         REVIEW_TASK_TIMEOUT: exported.REVIEW_TASK_TIMEOUT,
-        EFFORT: exported.EFFORT,
+        ROUND_EFFORT: exported.ROUND_EFFORT,
         MAX_TOKENS_BUDGET: exported.MAX_TOKENS_BUDGET,
       }
     );
     assert.strictEqual(result.status, 0, `Run OpenCodeReview shell block failed; ${resultDescription(result)}`);
     const reviewCall = readJsonLines(fixture.callsPath).find((call) => call.args[0] === "review");
     assert.ok(reviewCall, "Run OpenCodeReview must invoke `ocr review`");
-    const effortIndex = reviewCall.args.indexOf("--effort");
-    assert.ok(effortIndex >= 0, "Run OpenCodeReview must forward --effort");
+    const effortIndex = reviewCall.args.indexOf("--round-effort");
+    assert.ok(effortIndex >= 0, "Run OpenCodeReview must forward --round-effort");
     assert.strictEqual(reviewCall.args[effortIndex + 1], "high");
     const budgetIndex = reviewCall.args.indexOf("--max-tokens-budget");
     assert.ok(budgetIndex >= 0, "Run OpenCodeReview must forward --max-tokens-budget");
@@ -908,14 +909,14 @@ function testEmptyEffortAndBudgetOmitTheFlags() {
         MERGE_BASE: "base-sha",
         HEAD_SHA: "head-sha",
         REVIEW_TASK_TIMEOUT: "15",
-        EFFORT: "",
+        ROUND_EFFORT: "",
         MAX_TOKENS_BUDGET: "",
       }
     );
     assert.strictEqual(result.status, 0, `Run OpenCodeReview shell block failed; ${resultDescription(result)}`);
     const reviewCall = readJsonLines(fixture.callsPath).find((call) => call.args[0] === "review");
     assert.ok(reviewCall, "Run OpenCodeReview must invoke `ocr review`");
-    assert.ok(!reviewCall.args.includes("--effort"), "empty effort must omit --effort so the CLI default applies");
+    assert.ok(!reviewCall.args.includes("--round-effort"), "empty round_effort must omit --round-effort so the CLI default applies");
     assert.ok(
       !reviewCall.args.includes("--max-tokens-budget"),
       "empty max_tokens_budget must omit --max-tokens-budget so the CLI default applies"
@@ -925,22 +926,57 @@ function testEmptyEffortAndBudgetOmitTheFlags() {
   }
 }
 
-function testValidateInputsRejectsInvalidReasoningEffort() {
+function testValidateInputsWarnsOnUnrecognizedReasoningEffort() {
   const validation = validationStep();
   assert.ok(validation, "action.yml must retain input validation");
-  for (const value of ["extreme", "1", "reasoning"]) {
+  for (const value of ["extreme", "1", "reasoning", "XHIGH"]) {
     const fixture = makeFixture();
     try {
       const result = runStep(validation, inputValues({ llm_reasoning_effort: value }), fixture);
-      assert.notStrictEqual(
+      assert.strictEqual(
         result.status,
         0,
-        `llm_reasoning_effort=${JSON.stringify(value)} should be rejected; ${resultDescription(result)}`
+        `llm_reasoning_effort=${JSON.stringify(value)} should be accepted with a warning; ${resultDescription(result)}`
       );
       assert.match(
         `${result.stdout}\n${result.stderr}`,
-        /llm_reasoning_effort must be one of/,
-        `rejection for llm_reasoning_effort=${JSON.stringify(value)} must name the input; ${resultDescription(result)}`
+        /::warning::llm_reasoning_effort/,
+        `warning for llm_reasoning_effort=${JSON.stringify(value)} must name the input; ${resultDescription(result)}`
+      );
+      const exported = readEnvAssignments(path.join(fixture.dir, "github-env"));
+      assert.strictEqual(
+        exported.LLM_REASONING_EFFORT,
+        value.toLowerCase(),
+        "validation must pass unrecognized llm_reasoning_effort through, normalized to lowercase"
+      );
+    } finally {
+      removeFixture(fixture);
+    }
+  }
+  for (const value of ["low\nOCR_LLM_PROTOCOL=anthropic", " low", "low high"]) {
+    const fixture = makeFixture();
+    try {
+      const result = runStep(validation, inputValues({ llm_reasoning_effort: value }), fixture);
+      assert.strictEqual(
+        result.status,
+        0,
+        `llm_reasoning_effort=${JSON.stringify(value)} should be ignored with a warning; ${resultDescription(result)}`
+      );
+      assert.match(
+        `${result.stdout}\n${result.stderr}`,
+        /::warning::llm_reasoning_effort contains characters other than/,
+        `warning for llm_reasoning_effort=${JSON.stringify(value)} must not echo the raw value; ${resultDescription(result)}`
+      );
+      const exported = readEnvAssignments(path.join(fixture.dir, "github-env"));
+      assert.strictEqual(
+        exported.LLM_REASONING_EFFORT,
+        "",
+        "validation must not export llm_reasoning_effort values outside the token character set"
+      );
+      assert.strictEqual(
+        exported.OCR_LLM_PROTOCOL,
+        undefined,
+        "validation must not let llm_reasoning_effort inject extra assignments into github-env"
       );
     } finally {
       removeFixture(fixture);
@@ -1186,7 +1222,7 @@ function testConfigureMergesReasoningEffortIntoExtraBody() {
   }
 }
 
-function testConfigureRejectsReasoningEffortOnAnthropic() {
+function testConfigureWarnsAndSkipsReasoningEffortOnAnthropic() {
   const configure = stepNamed("Configure OCR");
   assert.ok(configure, "action.yml must retain the Configure OCR step");
   const fixture = makeFixture();
@@ -1198,12 +1234,18 @@ function testConfigureRejectsReasoningEffortOnAnthropic() {
       llm_auth_token: "unused-token",
     });
     const result = runStep(configure, values, fixture, { LLM_REASONING_EFFORT: "low" });
-    assert.notStrictEqual(result.status, 0, "Configure OCR must reject llm_reasoning_effort on the anthropic protocol");
+    assert.strictEqual(result.status, 0, `Configure OCR must not fail on llm_reasoning_effort with the anthropic protocol; ${resultDescription(result)}`);
     assert.match(
       `${result.stdout}\n${result.stderr}`,
-      /::error::llm_reasoning_effort is supported only with OpenAI-compatible protocols/,
-      `the failure must name the llm_reasoning_effort input; ${resultDescription(result)}`
+      /::warning::llm_reasoning_effort is not supported for the Anthropic protocol/,
+      `the warning must name the llm_reasoning_effort input; ${resultDescription(result)}`
     );
+    const configured = configValues(readJsonLines(fixture.configPath));
+    const body =
+      typeof configured["llm.extra_body"] === "string"
+        ? JSON.parse(configured["llm.extra_body"])
+        : configured["llm.extra_body"];
+    assert.strictEqual(body.reasoning_effort, undefined, "Configure OCR must skip reasoning_effort on the anthropic protocol");
   } finally {
     removeFixture(fixture);
   }
@@ -1724,7 +1766,7 @@ function testInstallRejectsEffortBelowV1100() {
   assert.ok(install, "action.yml must retain the Install OpenCodeReview step");
   const cases = [
     { output: "open-code-review 1.9.10 linux/amd64", effort: "low", valid: false },
-    { output: "open-code-review 1.10.0 linux/amd64", effort: "low", valid: true },
+    { output: "open-code-review 1.10.0 linux/amd64", effort: "low", valid: false },
     { output: "open-code-review v2.0.0 linux/amd64", effort: "high", valid: true },
     { output: "open-code-review 1.9.10 linux/amd64", effort: "", valid: true },
   ];
@@ -1733,7 +1775,7 @@ function testInstallRejectsEffortBelowV1100() {
     try {
       const result = runStep(install, inputValues({ ocr_version: "contract-test" }), fixture, {
         OCR_FAKE_VERSION_OUTPUT: testCase.output,
-        EFFORT: testCase.effort,
+        ROUND_EFFORT: testCase.effort,
       });
       const message = `version ${JSON.stringify(testCase.output)} with effort=${JSON.stringify(testCase.effort)}; ${resultDescription(result)}`;
       if (testCase.valid) {
@@ -1742,7 +1784,7 @@ function testInstallRejectsEffortBelowV1100() {
         assert.notStrictEqual(result.status, 0, `should fail: ${message}`);
         assert.match(
           `${result.stdout}\n${result.stderr}`,
-          /::error::The effort input requires OpenCodeReview v1\.10\.0 or newer/,
+          /::error::The round_effort input requires OpenCodeReview v2\.0\.0 or newer/,
           `the failure must name the effort input and the version floor; ${message}`
         );
       }
@@ -1869,6 +1911,7 @@ function testRequiredStepTopologyAndEnvironmentContracts() {
   const required = {
     "Validate inputs": [
       "REVIEW_TASK_TIMEOUT",
+      "ROUND_EFFORT_INPUT",
       "EFFORT_INPUT",
       "MAX_TOKENS_BUDGET_INPUT",
       "LLM_REASONING_EFFORT_INPUT",
@@ -2118,7 +2161,7 @@ const TESTS = [
   ["effort and max_tokens_budget normalize and forward across steps", testEffortAndBudgetNormalizeAndForwardAcrossSteps],
   ["max_tokens_budget=0 normalizes to unlimited", testZeroMaxTokensBudgetNormalizesToUnlimited],
   ["empty effort and max_tokens_budget omit the CLI flags", testEmptyEffortAndBudgetOmitTheFlags],
-  ["llm_reasoning_effort rejects values outside the OpenAI/GLM vocabulary", testValidateInputsRejectsInvalidReasoningEffort],
+  ["llm_reasoning_effort warns on unrecognized values and passes them through", testValidateInputsWarnsOnUnrecognizedReasoningEffort],
   ["stream_progress defaults to false and describes [ocr] progress", testStreamProgressInputDefaultsToFalse],
   ["stream_progress validation accepts true/false case-insensitively", testValidateInputsValidatesStreamProgress],
   ["resolve_outdated validation fails fast on an unknown value", testValidateInputsValidatesResolveOutdated],
@@ -2126,7 +2169,7 @@ const TESTS = [
   ["Run OpenCodeReview streams live progress when opted in", testRunStreamsProgressWhenOptedIn],
   ["llm_extra_body defaults to disabling thinking", testLlmExtraBodyDefaultDisablesThinking],
   ["Configure OCR merges reasoning_effort into extra_body", testConfigureMergesReasoningEffortIntoExtraBody],
-  ["Configure OCR rejects reasoning_effort on the anthropic protocol", testConfigureRejectsReasoningEffortOnAnthropic],
+  ["Configure OCR warns and skips reasoning_effort on the anthropic protocol", testConfigureWarnsAndSkipsReasoningEffortOnAnthropic],
   ["Configure OCR rejects malformed extra_body with an actionable error", testConfigureRejectsMalformedExtraBodyWithActionableError],
   ["Configure OCR rejects a non-object extra_body", testConfigureRejectsNonObjectExtraBody],
   ["Configure OCR builds a complete llm config", testConfigureBuildsCompleteLlmConfig],

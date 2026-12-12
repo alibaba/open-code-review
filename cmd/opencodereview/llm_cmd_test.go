@@ -9,6 +9,9 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -293,5 +296,39 @@ func TestLLMTestCommand_UsesDefaultConfigPath(t *testing.T) {
 	}
 	if want := filepath.Join(home, ".opencodereview", "config.json"); gotPath != want {
 		t.Fatalf("config path = %q, want %q", gotPath, want)
+	}
+}
+
+func TestLLMTestInjectsConfigModelEffort(t *testing.T) {
+	var body map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"id":"x","object":"chat.completion","model":"test-model","choices":[{"index":0,"message":{"role":"assistant","content":"ocr_selftest ok"},"finish_reason":"stop"}]}`)
+	}))
+	defer srv.Close()
+
+	path := filepath.Join(t.TempDir(), "config.json")
+	cfg := map[string]any{
+		"model_effort": "high",
+		"llm": map[string]any{
+			"url":        srv.URL + "/v1",
+			"auth_token": "test-token",
+			"model":      "test-model",
+			"protocol":   "openai",
+		},
+	}
+	data, err := json.Marshal(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := runLLMTestWithConfigPath(path); err != nil {
+		t.Fatalf("runLLMTestWithConfigPath: %v", err)
+	}
+	if body["reasoning_effort"] != "high" {
+		t.Fatalf("request reasoning_effort = %v, want high; body = %v", body["reasoning_effort"], body)
 	}
 }

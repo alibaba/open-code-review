@@ -1354,7 +1354,7 @@ func TestConfigSetHelpListsKeysAndValueFormats(t *testing.T) {
 }
 
 func TestConfigUnsetHelpListsAllSupportedKeys(t *testing.T) {
-	for _, key := range []string{"provider", "max_tokens", "effort", "custom_providers.<name>", "mcp_servers.<name>"} {
+	for _, key := range []string{"provider", "max_tokens", "round_effort", "model_effort", "custom_providers.<name>", "mcp_servers.<name>"} {
 		if !strings.Contains(configUnsetCmd.Long, key) {
 			t.Errorf("config unset help does not contain %q", key)
 		}
@@ -1369,7 +1369,7 @@ func TestSetConfigValueUnknownKeyMessage(t *testing.T) {
 		t.Fatal("expected error for unknown key")
 	}
 	want := "unknown config key: bogus.key\n" +
-		"Supported keys: provider, model, max_tokens, effort, providers.<name>.<field>, custom_providers.<name>.<field>, mcp_servers.<name>.<field>, llm.url, llm.auth_token, llm.auth_token_cmd, llm.auth_header, llm.model, llm.timeout_sec, llm.protocol, llm.use_anthropic, llm.extra_body, llm.extra_headers, llm.retry_codes, language, telemetry.enabled, telemetry.exporter, telemetry.otlp_endpoint, telemetry.content_logging\n" +
+		"Supported keys: provider, model, max_tokens, round_effort, model_effort, providers.<name>.<field>, custom_providers.<name>.<field>, mcp_servers.<name>.<field>, llm.url, llm.auth_token, llm.auth_token_cmd, llm.auth_header, llm.model, llm.timeout_sec, llm.protocol, llm.use_anthropic, llm.extra_body, llm.extra_headers, llm.retry_codes, language, telemetry.enabled, telemetry.exporter, telemetry.otlp_endpoint, telemetry.content_logging\n" +
 		"Provider fields: api_key, api_key_cmd, url, protocol, model, models, auth_header, timeout_sec, extra_body, extra_headers, retry_codes, aws_region, aws_profile\n" +
 		"Protocol values: anthropic, anthropic-bedrock, openai, openai-responses\n" +
 		"MCP server fields: type, command, args, env, url, headers, tools, setup"
@@ -1975,5 +1975,140 @@ func TestSetConfigValueTimeoutSecondsRejectsInvalidValues(t *testing.T) {
 		if err := setConfigValue(&Config{}, "llm.timeout_sec", value); err == nil {
 			t.Fatalf("setConfigValue() accepted timeout_sec=%q", value)
 		}
+	}
+}
+
+func TestRemovedEffortFlagAndConfigKey(t *testing.T) {
+	if _, err := parseReviewFlags([]string{"--effort", "low"}); err == nil ||
+		!strings.Contains(err.Error(), "was removed") || !strings.Contains(err.Error(), "--round-effort") || !strings.Contains(err.Error(), "--model-effort") {
+		t.Fatalf("parseReviewFlags(--effort) error = %v, want removal message naming replacements", err)
+	}
+	for _, args := range [][]string{{"--effort="}, {"--effort", ""}} {
+		if _, err := parseReviewFlags(args); err == nil || !strings.Contains(err.Error(), "was removed") {
+			t.Fatalf("parseReviewFlags(%v) error = %v, want removal error", args, err)
+		}
+	}
+	if _, err := parseScanFlags([]string{"--effort", "low"}); err == nil || !strings.Contains(err.Error(), "was removed") {
+		t.Fatalf("parseScanFlags(--effort) error = %v, want removal error", err)
+	}
+	if err := setConfigValue(&Config{}, "effort", "low"); err == nil || !strings.Contains(err.Error(), "was removed") {
+		t.Fatalf("setConfigValue(effort) error = %v, want removal error", err)
+	}
+	path := filepath.Join(t.TempDir(), "config.json")
+	if err := os.WriteFile(path, []byte(`{"effort":"low"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadAppConfig(path); err == nil || !strings.Contains(err.Error(), "was removed") {
+		t.Fatalf("LoadAppConfig with effort key error = %v, want removal error", err)
+	}
+}
+
+func TestParseReviewFlagsRoundAndModelEffort(t *testing.T) {
+	opts, err := parseReviewFlags([]string{"--round-effort", "high", "--model-effort", "MAX"})
+	if err != nil {
+		t.Fatalf("parseReviewFlags: %v", err)
+	}
+	if opts.roundEffort != "high" || opts.modelEffort != "MAX" {
+		t.Fatalf("roundEffort=%q modelEffort=%q, want high/MAX", opts.roundEffort, opts.modelEffort)
+	}
+}
+
+func TestResolveModelEffortPrecedence(t *testing.T) {
+	cfg := &Config{ModelEffort: "low"}
+	if v, fromFlag := resolveModelEffort(cfg, " HIGH "); v != "HIGH" || !fromFlag {
+		t.Fatalf("flag: got %q,%v want HIGH,true", v, fromFlag)
+	}
+	if v, fromFlag := resolveModelEffort(cfg, ""); v != "low" || fromFlag {
+		t.Fatalf("config: got %q,%v want low,false", v, fromFlag)
+	}
+	if v, fromFlag := resolveModelEffort(nil, ""); v != "" || fromFlag {
+		t.Fatalf("default: got %q,%v want empty,false", v, fromFlag)
+	}
+}
+
+func TestSetConfigValueRoundAndModelEffort(t *testing.T) {
+	cfg := &Config{}
+	if err := setConfigValue(cfg, "round_effort", "high"); err != nil {
+		t.Fatal(err)
+	}
+	if err := setConfigValue(cfg, "model_effort", " MAX "); err != nil {
+		t.Fatal(err)
+	}
+	if cfg.RoundEffort != "high" || cfg.ModelEffort != "MAX" {
+		t.Fatalf("RoundEffort=%q ModelEffort=%q, want high/MAX", cfg.RoundEffort, cfg.ModelEffort)
+	}
+}
+
+func TestUnsetLegacyEffortRepairsConfig(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.json")
+	if err := os.WriteFile(path, []byte(`{"effort":"low","model":"m1"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(path, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadAppConfig(path); err == nil || !strings.Contains(err.Error(), "ocr config unset effort") {
+		t.Fatalf("LoadAppConfig error = %v, want removal message with repair instruction", err)
+	}
+	if err := unsetLegacyEffort(path); err != nil {
+		t.Fatalf("unsetLegacyEffort: %v", err)
+	}
+	cfg, err := LoadAppConfig(path)
+	if err != nil {
+		t.Fatalf("LoadAppConfig after repair: %v", err)
+	}
+	if cfg.Model != "m1" {
+		t.Fatalf("Model = %q, want preserved m1", cfg.Model)
+	}
+	if info, err := os.Stat(path); err != nil {
+		t.Fatal(err)
+	} else if got := info.Mode().Perm(); got != 0o600 {
+		t.Fatalf("config perm after repair = %o, want 600", got)
+	}
+	data, _ := os.ReadFile(path)
+	if strings.Contains(string(data), `"effort"`) {
+		t.Fatalf("legacy effort key still present after repair: %s", data)
+	}
+}
+
+func TestUnsetLegacyEffortCaseInsensitiveKey(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.json")
+	if err := os.WriteFile(path, []byte(`{"Effort":"low","model":"m1"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadAppConfig(path); err == nil || !strings.Contains(err.Error(), "ocr config unset effort") {
+		t.Fatalf("LoadAppConfig error = %v, want removal message with repair instruction", err)
+	}
+	if err := unsetLegacyEffort(path); err != nil {
+		t.Fatalf("unsetLegacyEffort: %v", err)
+	}
+	cfg, err := LoadAppConfig(path)
+	if err != nil {
+		t.Fatalf("LoadAppConfig after repair: %v", err)
+	}
+	if cfg.Model != "m1" {
+		t.Fatalf("Model = %q, want preserved m1", cfg.Model)
+	}
+	data, _ := os.ReadFile(path)
+	if strings.Contains(string(data), `"Effort"`) {
+		t.Fatalf("legacy effort key still present after repair: %s", data)
+	}
+	if !strings.Contains(string(data), "\n    \"model\"") {
+		t.Fatalf("config not rewritten with 4-space indent: %s", data)
+	}
+}
+
+func TestUnsetLegacyEffortNoOpLeavesFileUnchanged(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.json")
+	original := []byte(`{"model":"m1"}`)
+	if err := os.WriteFile(path, original, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := unsetLegacyEffort(path); err != nil {
+		t.Fatalf("unsetLegacyEffort: %v", err)
+	}
+	data, _ := os.ReadFile(path)
+	if string(data) != string(original) {
+		t.Fatalf("no-op unset rewrote config: got %q, want unchanged %q", data, original)
 	}
 }

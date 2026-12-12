@@ -127,8 +127,9 @@ staged + unstaged + untracked changes in the current directory's repo.
 | `--background-file <path>`         | `-B`  | —                          | Path to a Markdown file used as review background. Takes precedence over `--background` when both are set.                                                                                                                                                                                                                                                                                                                               |
 | `--exclude <patterns>`             | —     | —                          | Comma-separated gitignore-style patterns to exclude; merged with the `excludes` section of `rule.json`                                                                                                                                                                                                                                                                                                                                   |
 | `--concurrency <n>`                | —     | `8`                        | Maximum number of subtasks reviewed in parallel.                                                                                                                                                                                                                                                                                                                                                                                         |
-| `--timeout <minutes>`              | —     | `15`                       | Per-subtask budget, including LLM calls, tools, and retry waits. `0` disables the task deadline, not request timeouts. Independent request timeout: `OCR_LLM_TIMEOUT` or provider `timeout_sec`, in seconds (default `300`). Scaled linearly by the number of effort review rounds (e.g. 15/30/45 min for low/medium/high).                                                                                                              |
-| `--effort <level>`                 | —     | `medium`                   | Review effort preset: `low` (1 review round), `medium` (2 rounds), `high` (3 rounds). More rounds improve recall at proportionally higher cost. Overrides the saved `effort` setting for this run.                                                                                                                                                                                                                                       |
+| `--timeout <minutes>`              | —     | `15`                       | Per-subtask budget, including LLM calls, tools, and retry waits. `0` disables the task deadline, not request timeouts. Independent request timeout: `OCR_LLM_TIMEOUT` or provider `timeout_sec`, in seconds (default `300`). Scaled linearly by the number of rounds from round effort (e.g. 15/30/45 min for low/medium/high).                                                                                                              |
+| `--round-effort <level>`                 | —     | `medium`                   | Review round effort preset: `low` (1 review round), `medium` (2 rounds), `high` (3 rounds). More rounds improve recall at proportionally higher cost. Overrides the saved `round_effort` setting for this run.                                                                                                                                                                                                                                       |
+| `--model-effort <value>` | — | provider default | Model reasoning effort for this run (any non-empty value). Empty uses the saved `model_effort` setting, or the provider default. See [Configuration](../configuration/). |
 | `--rule <path>`                    | —     | —                          | Path to a custom JSON review rule file. Overrides the project-level and global `rule.json`.                                                                                                                                                                                                                                                                                                                                              |
 | `--max-tools <n>`                  | —     | template default           | Max tool-call rounds per subtask. `0` uses the template default (`100`); values 1–49 are clamped up to `50`. A resolved positive value sets the cap exactly.                                                                                                                                                                                                                                                                             |
 | `--max-tokens <n>`                 | —     | config or template default | Prompt (input) token ceiling per subtask in both Review and Analysis; the template default is `200000`. Overrides the saved `max_tokens` setting for this run. Does not change the output cap — see `MAX_COMPLETION_TOKENS`.                                                                                                                                                                                                             |
@@ -656,12 +657,12 @@ ocr config provider                        Interactive provider setup
 ocr config model                           Interactive model selection
 ```
 
-- **`set`** — write a single config value non-interactively. `effort`
+- **`set`** — write a single config value non-interactively. `round_effort`
   accepts `low` / `medium` / `high` and sets the default review effort for
-  every run; `--effort` overrides it per invocation.
-- **`unset`** — clear a saved key. `provider`, `max_tokens`, `effort`,
+  every run; `--round-effort` overrides it per invocation. `model_effort` sets the default model reasoning effort; `--model-effort` overrides it per invocation.
+- **`unset`** — clear a saved key. `provider`, `max_tokens`, `round_effort`, `model_effort`,
   `custom_providers.<name>`, and `mcp_servers.<name>` are supported.
-  Clearing `effort` restores the default `medium` preset. If a deleted
+  Clearing `round_effort` restores the default `medium` preset. If a deleted
   provider was the active one, `provider` and `model` are cleared (run
   `ocr config provider` to pick a new one).
 - **`provider`** — launch the interactive provider-setup TUI (no extra
@@ -884,8 +885,8 @@ Add a line to your PowerShell profile that dot-sources `ocr.ps1`.
   call before review, so related changes (handler + service + test) are
   reviewed in a single conversation. Grouping failures fall back silently
   to one-file-per-group.
-- `--effort high` is the cheapest quality lever when a review feels
-  shallow; `--effort low` roughly halves cost versus the default when you
+- `--round-effort high` is the cheapest quality lever when a review feels
+  shallow; `--round-effort low` roughly halves cost versus the default when you
   just want a fast sanity pass.
 
 ## See Also

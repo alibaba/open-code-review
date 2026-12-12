@@ -276,7 +276,7 @@ Task and request timeouts are independent:
 - `ocr review --timeout` and `ocr scan --timeout` set the concurrent-task
   budget in **minutes** (default **15**; `0` disables the task deadline).
   This budget includes all LLM calls, tool work, and retry waits for the task.
-  Review scales it by the number of effort rounds.
+  Review scales it by the number of rounds from round effort.
 - The per-request HTTP timeout is in **seconds** (default **300**).
   Raising `--timeout` does not change it; disabling the task deadline does
   not disable request timeouts. A shorter remaining task budget always wins.
@@ -419,18 +419,25 @@ model's **output** cap (`MAX_COMPLETION_TOKENS`, `16384` in both templates)
 and of `--max-tokens-budget`, which caps total token use for a whole run.
 Restore the embedded default with `ocr config unset max_tokens`.
 
-### Review effort
+### Review round effort
 
-`effort` sets how many review rounds each subtask gets: `low` = 1,
+`round_effort` sets how many review rounds each subtask gets: `low` = 1,
 `medium` (the default) = 2, `high` = 3. More rounds find more issues at
 proportionally higher cost.
 
 ```bash
-ocr config set effort high
-ocr config unset effort      # back to the default medium
+ocr config set round_effort high
+ocr config unset round_effort      # back to the default medium
 ```
 
-`--effort low|medium|high` overrides the saved value for a single run.
+`model_effort` sets the default model reasoning effort (any non-empty value;
+unset uses the provider default). A per-run `--model-effort` flag overrides it,
+and an explicit provider `extra_body` value overrides the config value. The
+pre-2.0.0 `effort` config key was removed: a config still containing it fails
+to load with a message naming `round_effort` and `model_effort`; run
+`ocr config unset effort` to remove the legacy key.
+
+`--round-effort low|medium|high` overrides the saved value for a single run.
 
 ### Verify connectivity
 

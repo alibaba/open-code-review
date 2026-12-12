@@ -414,17 +414,17 @@ OCR は組み込みのタスクテンプレートのデフォルト値を使用�
 
 ### レビューの労力プリセット（effort）
 
-`effort` は、サブタスクごとに main ループを何ラウンド実行するかを決めます:
+`round_effort` は、サブタスクごとに main ループを何ラウンド実行するかを決めます:
 `low` = 1 ラウンド、`medium` = 2 ラウンド（デフォルト）、`high` = 3 ラウンド。
 ラウンドが多いほど recall は上がりますが、時間とトークン消費も増えます。
 
 ```bash
-ocr config set effort high     # 永続化
-ocr review --effort low        # この実行のみ
-ocr config unset effort        # デフォルトの medium に戻す
+ocr config set round_effort high     # 永続化
+ocr review --round-effort low        # この実行のみ
+ocr config unset round_effort        # デフォルトの medium に戻す
 ```
 
-優先順位は `--effort` フラグ > 保存済みの `effort` > デフォルトの `medium` です。
+優先順位は `--round-effort` フラグ > 保存済みの `round_effort` > デフォルトの `medium` です。
 
 ### 接続性を検証する
 

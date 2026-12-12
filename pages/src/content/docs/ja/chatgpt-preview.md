@@ -26,7 +26,7 @@ OAuth 登録では、OpenID Connect と OpenAI の次の scope をすべて要�
 
 モデル一覧には、現在のアカウントで表示可能な候補と表示名がサーバーの順序で表示されます。モデルを設定していない場合、provider は一覧の最初の表示モデルを選びます。明示的に設定したモデルまたは `--model` の slug は一覧になくてもそのまま OpenAI に送られます。アカウントで利用できるかどうかは OpenAI が判定します。この provider に固定モデル一覧や別名は組み込まれていません。
 
-`extra_body` の推論 effort は API パラメーターです。別の review `--effort` フラグは OpenCodeReview のレビューラウンドとツール予算を制御します。
+`extra_body` の推論 effort は API パラメーターです。別の review `--round-effort` フラグは OpenCodeReview のレビューラウンドとツール予算を制御します。
 
 サインインではシステムブラウザーを開き、`127.0.0.1` のみで待ち受けます。`--no-browser` を指定すると一度限りのローカル URL を表示します。CLI は保存済み ID token hint を含む認証 URL を表示しません。このプレビューではデバイスコード認証をサポートしません。
 

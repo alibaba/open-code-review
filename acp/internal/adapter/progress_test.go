@@ -40,7 +40,7 @@ func TestExecutionDetailsSurviveUpdatesWithoutCommandInChat(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = a.Prompt(context.Background(), acp.PromptRequest{SessionId: s.SessionId, Prompt: []acp.ContentBlock{acp.TextBlock("/review --effort low")}})
+	_, err = a.Prompt(context.Background(), acp.PromptRequest{SessionId: s.SessionId, Prompt: []acp.ContentBlock{acp.TextBlock("/review --round-effort low")}})
 	if err != nil || len(runner.requests) != 1 {
 		t.Fatalf("runner: %v, %v", runner.requests, err)
 	}
@@ -83,7 +83,7 @@ func TestExecutionDetailsSurviveUpdatesWithoutCommandInChat(t *testing.T) {
 		t.Fatal(err)
 	}
 	cwdInJSON := string(encodedCWD[1 : len(encodedCWD)-1])
-	for _, want := range []string{"Command:", "Working directory:", "'/tools/my ocr'", "--effort low", cwdInJSON} {
+	for _, want := range []string{"Command:", "Working directory:", "'/tools/my ocr'", "--round-effort low", cwdInJSON} {
 		if !strings.Contains(initial, want) {
 			t.Fatalf("missing %q in %s", want, initial)
 		}

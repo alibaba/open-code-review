@@ -5,6 +5,7 @@ package intent
 
 import (
 	"context"
+	"strings"
 	"testing"
 )
 
@@ -18,7 +19,7 @@ func TestSlashCommands(t *testing.T) {
 		{"review range", "/review --from main --to feature", []string{"review", "--from", "main", "--to", "feature", "--format", "json", "--audience", "human", "--color", "never"}},
 		{"review range inline", "/review --from=main --to=feature", []string{"review", "--from", "main", "--to", "feature", "--format", "json", "--audience", "human", "--color", "never"}},
 		{"review commit", "/review --commit abc1234", []string{"review", "--commit", "abc1234", "--format", "json", "--audience", "human", "--color", "never"}},
-		{"review effort", "/review --effort high", []string{"review", "--effort", "high", "--format", "json", "--audience", "human", "--color", "never"}},
+		{"review effort", "/review --round-effort high", []string{"review", "--round-effort", "high", "--format", "json", "--audience", "human", "--color", "never"}},
 		{"review bool flag", "/review --no-filter", []string{"review", "--no-filter", "--format", "json", "--audience", "human", "--color", "never"}},
 		{"scan root", "/scan", []string{"scan", "--format", "json", "--audience", "human", "--color", "never"}},
 		{"scan path", "/scan --path internal/agent", []string{"scan", "--path", "internal/agent", "--format", "json", "--audience", "human", "--color", "never"}},
@@ -124,9 +125,11 @@ func TestSlashRejects(t *testing.T) {
 		{"unknown flag", "/review --bogus"},
 		{"missing value", "/review --from"},
 		{"missing path value", "/scan --path"},
-		{"effort on scan", "/scan --effort high"},
+		{"effort on scan", "/scan --round-effort high"},
+		{"removed effort flag", "/review --effort high"},
+		{"removed effort flag on scan", "/scan --effort high"},
 		{"stray word", "/review main"},
-		{"bad enum", "/review --effort ultra"},
+		{"bad enum", "/review --round-effort ultra"},
 		{"build cannot override format", "/review --format yaml"},
 		{"repo flag", "/review --repo /tmp/x"},
 		{"ocr binary flag", "/scan --ocr-binary /tmp/evil"},
@@ -211,6 +214,19 @@ func TestSlashCommitMissingValueHint(t *testing.T) {
 		}
 		if got := requireReject(t, r).Hint; got != "Example: /review --commit HEAD" {
 			t.Fatalf("hint = %q", got)
+		}
+	}
+}
+
+func TestSlashRemovedEffortMessage(t *testing.T) {
+	for _, input := range []string{"/review --effort high", "/scan --effort high", "/review --effort=low"} {
+		r, err := newTestParser(nil, nil).Parse(context.Background(), input, NewState())
+		if err != nil {
+			t.Fatal(err)
+		}
+		reason := requireReject(t, r).Reason
+		if !strings.Contains(reason, "--round-effort") || !strings.Contains(reason, "--model-effort") {
+			t.Fatalf("%q reason = %q, want replacements named", input, reason)
 		}
 	}
 }

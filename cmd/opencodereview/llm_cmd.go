@@ -72,7 +72,8 @@ func runLLMTestWithConfigPath(configPath string) error {
 		return fmt.Errorf("load config: %w", err)
 	}
 
-	ep, err := llm.ResolveEndpoint(configPath)
+	modelEffort, _ := resolveModelEffort(appCfg, "")
+	ep, err := llm.ResolveEndpointWithOptions(configPath, llm.ResolveOptions{ModelEffort: modelEffort})
 	if err != nil {
 		return fmt.Errorf("resolve LLM endpoint: %w", err)
 	}

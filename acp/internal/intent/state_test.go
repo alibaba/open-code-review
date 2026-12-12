@@ -14,7 +14,7 @@ func TestStateLifecycle(t *testing.T) {
 		t.Fatal("new state should have no pending clarification")
 	}
 
-	st.setPending(&Pending{Action: "review", From: "main", Paths: []string{"a"}, Extra: []string{"--effort"}, Missing: []string{"to"}})
+	st.setPending(&Pending{Action: "review", From: "main", Paths: []string{"a"}, Extra: []string{"--round-effort"}, Missing: []string{"to"}})
 	got := st.Pending()
 	if got.Action != "review" || got.From != "main" || len(got.Paths) != 1 || len(got.Missing) != 1 {
 		t.Fatalf("pending = %+v", got)

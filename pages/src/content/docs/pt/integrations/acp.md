@@ -57,7 +57,7 @@ Envie o seguinte em uma conversa do OpenCodeReview:
 | Pedido | Comando |
 | --- | --- |
 | Revisar alterações staged, unstaged e não rastreadas | `/review` |
-| Executar no máximo uma rodada de revisão | `/review --effort low` |
+| Executar no máximo uma rodada de revisão | `/review --round-effort low` |
 | Revisar o último commit em checkout | `/review --commit HEAD` |
 | Comparar duas refs existentes | `/review --from main --to HEAD` |
 | Varrer um diretório | `/scan --path internal/agent` |
@@ -65,7 +65,7 @@ Envie o seguinte em uma conversa do OpenCodeReview:
 
 A revisão exige que o diretório de trabalho seja um repositório Git e resolve os caminhos dos resultados a partir da raiz dele. A varredura usa o diretório de trabalho da sessão como raiz.
 
-`--effort low` executa no máximo uma rodada de revisão, `medium` no máximo duas e `high` no máximo três. Uma revisão pode parar antes quando uma rodada não encontra nada novo. Sem a opção, vale o valor configurado no OCR. Menos rodadas podem deixar apontamentos de fora, então escolha o equilíbrio de que você precisa.
+`--round-effort low` executa no máximo uma rodada de revisão, `medium` no máximo duas e `high` no máximo três. Uma revisão pode parar antes quando uma rodada não encontra nada novo. Sem a opção, vale o valor configurado no OCR. Menos rodadas podem deixar apontamentos de fora, então escolha o equilíbrio de que você precisa.
 
 Em clientes que suportam sugestões de comandos ACP, digite `/` para ver os comandos e opções disponíveis.
 
@@ -73,7 +73,7 @@ Se o cliente anexar links para arquivos locais, envie-os com `/scan` e omita `--
 
 O adaptador aceita apenas as opções documentadas da CLI:
 
-- Revisão: `--commit`, `--from`, `--to`, `--effort`, `--no-filter`, `--background`, `--background-file`.
+- Revisão: `--commit`, `--from`, `--to`, `--round-effort`, `--no-filter`, `--background`, `--background-file`.
 - Varredura: `--path`, `--batch`, `--no-plan`, `--no-dedup`, `--no-summary`, `--background`.
 
 O `/review` não suporta `--staged`. Os comandos da conversa também rejeitam opções de saída, como `--format` e `--audience`, e opções de substituição, como `--repo`, `--model` e `--provider`. Configure o modelo de revisão pelo próprio OCR.
@@ -147,7 +147,7 @@ Use o controle de cancelamento do cliente para interromper um pedido. O adaptado
 | Slash commands funcionam, mas linguagem natural não | Configure as variáveis de ambiente `OCR_ACP_PARSER_*`, que são separadas, e confira o provedor, o modelo, a chave e a URL do gateway. |
 | A interpretação de linguagem natural esgota o tempo | A interpretação tem um limite padrão próprio de 15 segundos e o OCR ainda não começou. Use a fase da requisição no diagnóstico, o status HTTP e a resposta do provedor para encontrar a causa; aumentar `--turn-timeout` não estende o limite da interpretação. Tente de novo ou use `/review` e `/scan` para dispensar a interpretação. |
 | A revisão falha ou retorna resultados parciais | Expanda os detalhes do review/scan do OCR para ver os diagnósticos e leia a mensagem final de falha. Confira a configuração do modelo do OCR e a disponibilidade do provedor. |
-| Uma tarefa demora demais | Cancele-a, inspecione os detalhes do progresso ou defina um tempo limite para o turno inteiro. Na revisão, `--effort low` reduz o número de rodadas. |
+| Uma tarefa demora demais | Cancele-a, inspecione os detalhes do progresso ou defina um tempo limite para o turno inteiro. Na revisão, `--round-effort low` reduz o número de rodadas. |
 | Depois de recompilar, o comportamento antigo continua | Confira o caminho do binário configurado e inicie uma nova conversa do OpenCodeReview. Reinicie o Agent ou o cliente se ele reutilizar um processo antigo. |
 
 Em erros de conexão, inspecione os logs de ACP do cliente e os diagnósticos do adaptador no stderr. Remova chaves e código-fonte privado antes de compartilhar logs.

@@ -5834,7 +5834,7 @@ function testActionFingerprintReadsNormalizedAxes() {
   const block = actionStepBlock("Resolve review range");
   const digest = fingerprintDigestSource();
   for (const [envVar, normalized] of [
-    ["OCR_FP_EFFORT", "EFFORT"],
+    ["OCR_FP_ROUND_EFFORT", "ROUND_EFFORT"],
     ["OCR_FP_MAX_TOKENS_BUDGET", "MAX_TOKENS_BUDGET"],
     ["OCR_FP_LLM_REASONING_EFFORT", "LLM_REASONING_EFFORT"],
   ]) {

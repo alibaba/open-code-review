@@ -190,9 +190,9 @@ loop up to MAX_TOOL_REQUEST_TIMES (default 100):
 
 main 루프는 한 번만 도는 게 아니라 그룹마다 최대 `MAX_REVIEW_ROUNDS`번
 돕니다. 큰 그룹에서 놓치는 지적을 줄이기 위해서입니다. 라운드 수는
-`--effort` 프리셋이 정합니다.
+`--round-effort` 프리셋이 정합니다.
 
-| `--effort` | 라운드 |
+| `--round-effort` | 라운드 |
 |---|---|
 | `low` | 1 |
 | `medium`(기본값) | 2 |

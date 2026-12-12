@@ -47,6 +47,9 @@ type scanOptions struct {
 	provider              string
 	model                 string
 	resume                string
+	modelEffort           string
+	removedEffort         string
+	removedEffortChanged  bool
 }
 
 var scanOpts scanOptions
@@ -174,9 +177,10 @@ func executeScanContext(ctx context.Context, opts scanOptions) (retErr error) {
 		return fmt.Errorf("scan MAIN_TASK.tools: %w", err)
 	}
 	rt, err := loadLLMRuntime(cc.Template, llm.ResolveOptions{
-		Provider: opts.provider,
-		Model:    opts.model,
-		Context:  ctx,
+		Provider:        opts.provider,
+		Model:           opts.model,
+		Context:         ctx,
+		ModelEffortFlag: opts.modelEffort,
 	})
 	if err != nil {
 		return err

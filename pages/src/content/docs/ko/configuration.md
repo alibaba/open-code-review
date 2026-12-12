@@ -332,14 +332,14 @@ ocr scan --max-tokens 400000
 
 ### 리뷰 강도 (effort) {#review-effort}
 
-`effort`는 서브태스크마다 리뷰를 몇 라운드 돌릴지 정합니다. `low` = 1라운드, `medium`(기본값) = 2라운드, `high` = 3라운드입니다. 라운드가 늘어나면 더 많은 문제를 찾지만 비용도 그만큼 늘어납니다.
+`round_effort`는 서브태스크마다 리뷰를 몇 라운드 돌릴지 정합니다. `low` = 1라운드, `medium`(기본값) = 2라운드, `high` = 3라운드입니다. 라운드가 늘어나면 더 많은 문제를 찾지만 비용도 그만큼 늘어납니다.
 
 ```bash
-ocr config set effort high
-ocr config unset effort      # 기본값 medium으로 복귀
+ocr config set round_effort high
+ocr config unset round_effort      # 기본값 medium으로 복귀
 ```
 
-`--effort low|medium|high`는 한 번의 실행에 한해 저장된 값을 재정의합니다.
+`--round-effort low|medium|high`는 한 번의 실행에 한해 저장된 값을 재정의합니다.
 
 ### 연결 검증 {#verify-connectivity}
 

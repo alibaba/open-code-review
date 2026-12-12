@@ -143,7 +143,7 @@ main 循环组装 `MAIN_TASK` prompt，与模型展开工具调用对话。完�
 plan 阶段工具引用基础上加 **`task_done`** 和 **`code_comment`**——
 完整清单见[工具](../tools/)。
 
-整个 main 循环最多重复 `MAX_REVIEW_ROUNDS` 次（由 `--effort` 控制：
+整个 main 循环最多重复 `MAX_REVIEW_ROUNDS` 次（由 `--round-effort` 控制：
 `low` = 1 轮，`medium` = 2 轮（默认），`high` = 3 轮）。第 2 轮起会剥离
 plan 结果（避免它成为召回上限），并把上一轮已确认的评论作为「已发现」上下文
 回传，让模型去找**新**问题。某一轮没有新增发现，或已确认评论数达到上限时，

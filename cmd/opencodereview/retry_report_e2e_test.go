@@ -66,7 +66,7 @@ func TestReviewE2E_LocalBudgetGraceFailureKeepsSuccessfulExit(t *testing.T) {
 		request.Body = io.NopCloser(bytes.NewReader(body))
 		server.ServeHTTP(writer, request)
 	}))
-	out, stderr, err := runReviewCapturingBoth(t, repo, "json", "--effort", "low", "--no-filter", "--concurrency", "1", "--max-tokens-budget", "100000")
+	out, stderr, err := runReviewCapturingBoth(t, repo, "json", "--round-effort", "low", "--no-filter", "--concurrency", "1", "--max-tokens-budget", "100000")
 	if err != nil {
 		t.Fatalf("budget-only partial review must exit successfully: %v\n%s", err, stderr)
 	}

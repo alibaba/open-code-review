@@ -26,7 +26,7 @@ ocr llm test
 
 Katalog komutu hesaba özgü önerileri ve görünen adları sunucu sırasıyla gösterir. Model yapılandırılmamışsa sağlayıcı listede görünür ilk modeli seçer. Yapılandırmada veya `--model` ile açıkça belirtilen model kimliği, katalogda bulunmasa bile değiştirilmeden OpenAI'ye gönderilir. Seçili hesabın o modeli kullanıp kullanamayacağını OpenAI belirler. OpenCodeReview bu sağlayıcı için derlenmiş model kısıtlamaları veya takma adlar içermez.
 
-`extra_body` içindeki akıl yürütme çabası bir API parametresidir. Ayrı `--effort` inceleme seçeneği ise OpenCodeReview'un inceleme turu ve araç bütçelerini belirler.
+`extra_body` içindeki akıl yürütme çabası bir API parametresidir. Ayrı `--round-effort` inceleme seçeneği ise OpenCodeReview'un inceleme turu ve araç bütçelerini belirler.
 
 Giriş, sistem tarayıcısını açar ve yalnızca `127.0.0.1` üzerinde dinler. Bunun yerine tek kullanımlık yerel URL yazdırmak için `--no-browser` kullanın. CLI, saklanmış ID token ipucu içeren bir yetkilendirme URL'sini hiçbir zaman yazdırmaz. Bu önizlemede cihaz koduyla kimlik doğrulama desteklenmez.
 

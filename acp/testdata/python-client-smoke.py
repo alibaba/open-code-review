@@ -33,13 +33,13 @@ def mock_ocr():
         wait_for_cancel()
         return
     scan = "scan" in sys.argv
-    effort = sys.argv[sys.argv.index("--effort") + 1] if "--effort" in sys.argv else "medium"
+    effort = sys.argv[sys.argv.index("--round-effort") + 1] if "--round-effort" in sys.argv else "medium"
     selected = "--path" in sys.argv
     if selected:
         assert sys.argv[sys.argv.index("--path") + 1] == "sample.go"
     print("[ocr] Reviewing selected files\n[ocr] Reading file diff\n[ocr] Review finished",
           file=sys.stderr, flush=True)
-    partial = "--effort" in sys.argv and sys.argv[sys.argv.index("--effort") + 1] == "high"
+    partial = "--round-effort" in sys.argv and sys.argv[sys.argv.index("--round-effort") + 1] == "high"
     result = {
         "status": "success", "message": "Selected resource scanned" if selected else ("Smoke scan" if scan else "Smoke review"),
         "summary": {"files_reviewed": 1, "comments": 1, "total_tokens": 120, "input_tokens": 100, "output_tokens": 20},
@@ -191,7 +191,7 @@ async def smoke():
                 print(f"PASS {command}: execution log line breaks and completion, located finding, severity, suggestion, summary, no thinking")
             client.updates.clear()
             response = await conn.prompt(session_id=session.session_id,
-                                         prompt=[acp.text_block("/review --effort low")])
+                                         prompt=[acp.text_block("/review --round-effort low")])
             assert response.stop_reason == "end_turn"
             assert_execution(client.updates, "completed", ["[ocr] Review finished"])
             finished = [u for u in client.updates if u["sessionUpdate"] == "tool_call_update"][-1]
@@ -206,7 +206,7 @@ async def smoke():
             print("PASS ordinary CLI logs: no findings completes without structured progress")
             client.updates.clear()
             response = await conn.prompt(session_id=session.session_id,
-                                         prompt=[acp.text_block("/review --effort high")])
+                                         prompt=[acp.text_block("/review --round-effort high")])
             assert response.stop_reason == "end_turn"
             assert_execution(client.updates, "completed", ["[ocr] Review finished"])
             finished = [u for u in client.updates if u["sessionUpdate"] == "tool_call_update"][-1]

@@ -63,7 +63,8 @@ type extraFlagSpec struct {
 // reviewExtraFlags is the whitelist for ReviewIntent.Extra. It matches the
 // flags registered by registerReviewFlags in cmd/opencodereview/shared_flags.go.
 var reviewExtraFlags = map[string]extraFlagSpec{
-	"--effort":          {takesValue: true, enum: []string{"low", "medium", "high"}},
+	"--round-effort":    {takesValue: true, enum: []string{"low", "medium", "high"}},
+	"--model-effort":    {takesValue: true},
 	"--no-filter":       {},
 	"--background":      {takesValue: true},
 	"--background-file": {takesValue: true},
@@ -71,14 +72,15 @@ var reviewExtraFlags = map[string]extraFlagSpec{
 
 // scanExtraFlags is the whitelist for ScanIntent.Extra. It matches the flags
 // registered by registerScanFlags in cmd/opencodereview/shared_flags.go.
-// Note that `scan` has no --effort and `review` has no --batch, so a flag
+// Note that `scan` has no --round-effort and `review` has no --batch, so a flag
 // valid on one command is rejected on the other.
 var scanExtraFlags = map[string]extraFlagSpec{
-	"--batch":      {takesValue: true, enum: []string{"none", "by-language", "by-directory"}},
-	"--no-plan":    {},
-	"--no-dedup":   {},
-	"--no-summary": {},
-	"--background": {takesValue: true},
+	"--batch":        {takesValue: true, enum: []string{"none", "by-language", "by-directory"}},
+	"--model-effort": {takesValue: true},
+	"--no-plan":      {},
+	"--no-dedup":     {},
+	"--no-summary":   {},
+	"--background":   {takesValue: true},
 }
 
 // BuildReviewArgs constructs OCR CLI arguments from ReviewIntent.
@@ -174,9 +176,9 @@ func BuildScanArgs(intent *ScanIntent) ([]string, error) {
 // flag's enum. Both "--flag value" and "--flag=value" forms are accepted.
 //
 // A separated value that itself looks like a flag is rejected rather than
-// consumed, so ["--effort", "--no-filter"] reports a missing value instead of
+// consumed, so ["--round-effort", "--no-filter"] reports a missing value instead of
 // silently reading "--no-filter" as the effort. The same applies to an inline
-// value: "--effort=--no-filter" is rejected.
+// value: "--round-effort=--no-filter" is rejected.
 //
 // An empty inline value ("--background=") is accepted for flags without an
 // enum, because the OCR CLI treats it the same as omitting the flag. Enum
@@ -190,6 +192,10 @@ func validateExtra(extra []string, allowed map[string]extraFlagSpec) error {
 		hasInlineValue := false
 		if idx := strings.IndexByte(arg, '='); idx >= 0 {
 			name, value, hasInlineValue = arg[:idx], arg[idx+1:], true
+		}
+
+		if name == "--effort" {
+			return fmt.Errorf("--effort was removed in 2.0.0; use --round-effort for review rounds or --model-effort for model reasoning effort")
 		}
 
 		spec, ok := allowed[name]

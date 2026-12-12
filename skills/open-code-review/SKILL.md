@@ -7,7 +7,8 @@ description: >
   workspace and committed changes by default. Fixes code only when requested. Use when
   the user wants native mode or has an OCR provider configured. To use the
   host agent's model without separate OCR credentials, choose
-  open-code-review-delegate instead.
+  open-code-review-delegate instead. Also use to set OCR round effort
+  (review rounds) or reasoning effort (model thinking depth).
 license: Apache-2.0
 compatibility: >
   Requires the `ocr` CLI installed (via `npm install -g
@@ -21,6 +22,8 @@ metadata:
 ---
 
 # Open Code Review
+
+"Effort" names two settings — round effort and reasoning effort. Map every "effort" request with **Effort: two knobs** under Advanced Review Options before you act.
 
 ## Workflow
 
@@ -51,7 +54,7 @@ ocr review --audience agent --analysis --format json --background "business cont
 - **Specific commit**: use `--commit` or `-c` to review a single commit against its parent
 - **Branch comparison**: use `--from <ref>` and `--to <ref>` to review diff between two refs
 - **Current branch against a base**: `--from <ref>` defaults the target to `HEAD`, equivalent to `--from <ref> --to HEAD`. This reviews committed changes from the merge-base to HEAD, excluding staged, unstaged, and untracked changes. Omit both refs to review workspace changes.
-- **Timeout**: effective timeout per review group = `--timeout` × review rounds. Default `--timeout 15` with default effort `medium` (2 rounds) gives 30 minutes; `low`/`high` give 15/45 minutes.
+- **Timeout**: effective timeout per review group = `--timeout` × review rounds. Default `--timeout 15` with default round effort `medium` gives 30 minutes; `low`/`high` give 15/45 minutes. Rounds per preset: see **Effort: two knobs** under Advanced Review Options.
 - **Concurrency**: default concurrency is 8 file workers; reduce with `--concurrency <n>` if rate limits are hit
 - **Preview mode**: use `--preview` or `-p` to preview which files will be reviewed without running the LLM
 - **Output file**: use `--output <path>` to write the full result to a file instead of stdout.
@@ -172,6 +175,19 @@ Beyond the common flags above, `ocr review` exposes a few groups of controls. Ru
 **Model**
 
 - `--provider <name>` / `--model <name>` — override the configured provider/model for this run only (for example, to recheck a diff with a different model; the user names the model, `ocr llm providers` lists the built-ins).
+
+**Effort: two knobs**
+
+- **Round effort**: `--round-effort` (or config `round_effort`). Values: `low` | `medium` | `high` (default `medium`). Effect: review rounds per group (1/2/3), which multiplies `--timeout`.
+- **Reasoning effort**: `--model-effort` (or config `model_effort`). Effect: model thinking depth per LLM call. Unset means the provider default. Precedence: flag > explicit provider `extra_body` value > config `model_effort`.
+
+Apply these rules:
+
+- The old `--effort` flag and `effort` config key were removed in 2.0.0 with no alias. Either fails with a message naming `--round-effort`/`round_effort` and `--model-effort`/`model_effort`.
+- Phrase mapping: "1 round effort" means round effort `low`. "AI effort", "thinking", or `max` means reasoning effort on the active provider (config `provider`, or `--provider` for one run); values set on inactive providers do nothing.
+- One run only: round effort needs no config change (`ocr review --round-effort low`); reasoning effort uses `--model-effort` for that run. No `OCR_HOME` copy or `extra_body` editing is needed for either knob.
+- Protocol notes: OpenAI-compatible providers receive `reasoning_effort`; Anthropic providers receive nothing (the value warns once and is ignored — set `thinking` keys in provider `extra_body` instead); the ChatGPT plan provider receives a `reasoning` object. A value a protocol cannot use warns once per run.
+- To check saved values, read `<OCR_HOME>/config.json` (default `~/.opencodereview/config.json`) directly — there is no `ocr config get`. Set them with `ocr config set round_effort <level>` and `ocr config set model_effort <value>`.
 
 **Budget**
 

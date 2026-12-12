@@ -96,6 +96,10 @@ func (p *Parser) parseSlash(ctx context.Context, text string, st *State) (Result
 			p.clearPending(st)
 			return RejectResult("--staged is not supported by the OCR CLI",
 				"Use /review for the whole change set (staged, unstaged and untracked)."), nil
+		case name == "--effort":
+			p.clearPending(st)
+			return RejectResult("--effort was removed in 2.0.0; use --round-effort for review rounds or --model-effort for model reasoning effort",
+				"Example: /review --round-effort low or /review --model-effort high"), nil
 		case action == actionReview && name == "--path":
 			p.clearPending(st)
 			return RejectResult("--path belongs to /scan, not /review",
@@ -107,7 +111,7 @@ func (p *Parser) parseSlash(ctx context.Context, text string, st *State) (Result
 		default:
 			// Any other token is forwarded to the contract validator, which
 			// owns the flag whitelist and enum checks. A bare value that
-			// follows a value-taking flag lands here too, so --effort high
+			// follows a value-taking flag lands here too, so --round-effort high
 			// reaches validateExtra as the pair it expects.
 			s.extra = append(s.extra, tok)
 		}

@@ -191,7 +191,7 @@ are not available from this interface.
   execution timer. Missing token breakdowns are omitted rather than invented.
   Markdown, syntax highlighting and link rendering depend on the client version.
 
-For a faster development check, use `/review --effort low` (at most one review round).
+For a faster development check, use `/review --round-effort low` (at most one review round).
 `medium` allows up to two rounds and `high` up to three. A group stops early
 when a round adds no new findings. Omitting the flag preserves OCR's
 configuration, whose fallback is `medium`; the adapter does not lower it.
@@ -225,12 +225,12 @@ per-command whitelist derived from the OCR CLI's own flag registrations:
 
 | Command | Forwardable via `Extra` |
 | --- | --- |
-| `review` | `--effort`, `--no-filter`, `--background`, `--background-file` |
-| `scan` | `--batch`, `--no-plan`, `--no-dedup`, `--no-summary`, `--background` |
+| `review` | `--round-effort`, `--model-effort`, `--no-filter`, `--background`, `--background-file` |
+| `scan` | `--batch`, `--model-effort`, `--no-plan`, `--no-dedup`, `--no-summary`, `--background` |
 
 The lists are asymmetric because the CLI registers different flags on each
-command — `--effort` is rejected on `scan`, `--batch` on `review`. Enum flags
-(`--effort`, `--batch`) also have their values checked, because the CLI
+command — `--round-effort` is rejected on `scan`, `--batch` on `review`. Enum flags
+(`--round-effort`, `--batch`) also have their values checked, because the CLI
 silently falls back to a default for unknown values rather than erroring.
 
 Everything else is rejected, including the integration flags the adapter owns

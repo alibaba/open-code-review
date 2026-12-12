@@ -118,8 +118,8 @@ func TestNaturalIntents(t *testing.T) {
 		},
 		{
 			"review with extra",
-			`{"action":"review","review":{"type":"workspace"},"extra":["--effort","high"]}`,
-			[]string{"review", "--effort", "high", "--format", "json", "--audience", "human", "--color", "never"},
+			`{"action":"review","review":{"type":"workspace"},"extra":["--round-effort","high"]}`,
+			[]string{"review", "--round-effort", "high", "--format", "json", "--audience", "human", "--color", "never"},
 		},
 		{
 			"scan with extra",
@@ -249,12 +249,12 @@ func TestClarificationMergeCompatibilityAndLists(t *testing.T) {
 	}{
 		{name: "new range value wins", previous: Pending{Action: actionReview, ReviewType: reviewRange, From: "old", To: "tip", Extra: []string{"--no-filter"}}, reply: `{"action":"clarify","question":"Confirm?","review":{"type":"range","from":"new"}}`, from: "new", to: "tip", extra: []string{"--no-filter"}},
 		{name: "explicit empty extra clears", previous: Pending{Action: actionReview, ReviewType: reviewRange, From: "main", Extra: []string{"--no-filter"}}, reply: `{"action":"clarify","question":"Head?","review":{"type":"range"},"extra":[]}`, from: "main"},
-		{name: "extra replaces", previous: Pending{Action: actionReview, ReviewType: reviewRange, Extra: []string{"--no-filter"}}, reply: `{"action":"clarify","question":"Refs?","review":{"type":"range"},"extra":["--effort","low"]}`, extra: []string{"--effort", "low"}},
+		{name: "extra replaces", previous: Pending{Action: actionReview, ReviewType: reviewRange, Extra: []string{"--no-filter"}}, reply: `{"action":"clarify","question":"Refs?","review":{"type":"range"},"extra":["--round-effort","low"]}`, extra: []string{"--round-effort", "low"}},
 		{name: "commit preserved", previous: Pending{Action: actionReview, ReviewType: reviewCommit, Commit: "abc"}, reply: `{"action":"clarify","question":"Confirm?","review":{"type":"commit"}}`, commit: "abc"},
 		{name: "commit replaced", previous: Pending{Action: actionReview, ReviewType: reviewCommit, Commit: "abc"}, reply: `{"action":"clarify","question":"Confirm?","review":{"type":"commit","commit":"def"}}`, commit: "def"},
 		{name: "commit to range", previous: Pending{Action: actionReview, ReviewType: reviewCommit, Commit: "abc", Extra: []string{"--no-filter"}}, reply: `{"action":"clarify","question":"Head?","review":{"type":"range","from":"main"}}`, from: "main"},
 		{name: "scan to review", previous: Pending{Action: actionScan, Paths: []string{"a.go"}, Extra: []string{"--no-plan"}}, reply: `{"action":"clarify","question":"Head?","review":{"type":"range","from":"main"}}`, from: "main"},
-		{name: "review to scan", previous: Pending{Action: actionReview, ReviewType: reviewRange, From: "main", Extra: []string{"--effort", "high"}}, reply: `{"action":"clarify","question":"Files?","scan":{}}`},
+		{name: "review to scan", previous: Pending{Action: actionReview, ReviewType: reviewRange, From: "main", Extra: []string{"--round-effort", "high"}}, reply: `{"action":"clarify","question":"Files?","scan":{}}`},
 		{name: "scan omitted lists retained", previous: Pending{Action: actionScan, Paths: []string{"a.go"}, Extra: []string{"--no-plan"}}, reply: `{"action":"clarify","question":"Confirm?","scan":{}}`, paths: []string{"a.go"}, extra: []string{"--no-plan"}},
 		{name: "scan empty lists clear", previous: Pending{Action: actionScan, Paths: []string{"a.go"}, Extra: []string{"--no-plan"}}, reply: `{"action":"clarify","question":"Confirm?","scan":{"paths":[]},"extra":[]}`},
 		{name: "scan lists replace", previous: Pending{Action: actionScan, Paths: []string{"a.go"}, Extra: []string{"--no-plan"}}, reply: `{"action":"clarify","question":"Confirm?","scan":{"paths":["b.go"]},"extra":["--no-summary"]}`, paths: []string{"b.go"}, extra: []string{"--no-summary"}},
@@ -417,7 +417,7 @@ func TestNaturalForbiddenExtra(t *testing.T) {
 		`{"action":"review","review":{"type":"workspace"},"extra":["--format","yaml"]}`,
 		`{"action":"scan","scan":{},"extra":["--ocr-binary","/tmp/evil"]}`,
 		`{"action":"review","review":{"type":"workspace"},"extra":["--repo","/tmp/x"]}`,
-		`{"action":"review","review":{"type":"workspace"},"extra":["--effort","ultra"]}`,
+		`{"action":"review","review":{"type":"workspace"},"extra":["--round-effort","ultra"]}`,
 	}
 	for i, reply := range tests {
 		p := newTestParser(&fakeLLM{call: intentCall(t, reply)}, nil)

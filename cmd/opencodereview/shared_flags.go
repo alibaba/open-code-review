@@ -49,7 +49,7 @@ func addExcludeFlag(cmd *cobra.Command, target *string) {
 	cmd.Flags().StringVar(target, "exclude", "", "comma-separated gitignore-style patterns to exclude; merged with rule.json excludes")
 }
 
-const taskTimeoutHelp = "concurrent task budget in minutes, including LLM requests and retries (0 = unlimited); review multiplies it by the configured effort's review rounds (low/medium/high = 1/2/3), so the default 15 becomes 15/30/45 minutes; independent per-request timeout: OCR_LLM_TIMEOUT or provider timeout_sec in seconds (default 300)"
+const taskTimeoutHelp = "concurrent task budget in minutes, including LLM requests and retries (0 = unlimited); review multiplies it by the configured round effort's review rounds (low/medium/high = 1/2/3), so the default 15 becomes 15/30/45 minutes; independent per-request timeout: OCR_LLM_TIMEOUT or provider timeout_sec in seconds (default 300)"
 
 func addConcurrencyFlags(cmd *cobra.Command, concurrency, timeout, maxTools, maxGitProcs, maxTokens, maxTokensBudget *int) {
 	cmd.Flags().IntVar(concurrency, "concurrency", 8, "max concurrent subtasks")
@@ -162,15 +162,23 @@ func validateReviewOptions(opts *reviewOptions) error {
 	if opts.maxTokensBudget < 0 {
 		return fmt.Errorf("--max-tokens-budget must be a non-negative integer (0 means unlimited)")
 	}
-	if opts.effort != "" {
-		if _, err := template.ParseEffort(opts.effort); err != nil {
-			return fmt.Errorf("--effort: %w", err)
+	if opts.removedEffortChanged {
+		return errRemovedEffort
+	}
+	if opts.roundEffort != "" {
+		if _, err := template.ParseEffort(opts.roundEffort); err != nil {
+			return fmt.Errorf("--round-effort: %w", err)
 		}
 	}
+	opts.modelEffort = normalizeModelEffort(opts.modelEffort)
 	return nil
 }
 
 func validateScanOptions(opts *scanOptions) error {
+	if opts.removedEffortChanged {
+		return errRemovedEffort
+	}
+	opts.modelEffort = normalizeModelEffort(opts.modelEffort)
 	if err := validateAudience(opts.audience); err != nil {
 		return err
 	}
@@ -209,6 +217,29 @@ func validateDelegateOptions(opts *delegateOptions) error {
 }
 
 // registerReviewFlags registers all review command flags on cmd, binding to opts.
+// changedStringValue records whether a flag was set at all, including an
+// explicit empty value, so removed flags can be rejected even for
+// --effort= or --effort "" while keeping the parsed value available.
+type changedStringValue struct {
+	target  *string
+	changed *bool
+}
+
+func (v changedStringValue) String() string {
+	if v.target == nil {
+		return ""
+	}
+	return *v.target
+}
+
+func (v changedStringValue) Set(s string) error {
+	*v.target = s
+	*v.changed = true
+	return nil
+}
+
+func (v changedStringValue) Type() string { return "string" }
+
 func registerReviewFlags(cmd *cobra.Command, opts *reviewOptions) {
 	addRuleFlag(cmd, &opts.rulePath)
 	addRepoFlag(cmd, &opts.repoDir)
@@ -222,8 +253,12 @@ func registerReviewFlags(cmd *cobra.Command, opts *reviewOptions) {
 	addBackgroundFlags(cmd, &opts.background, &opts.backgroundFile)
 	addProviderFlag(cmd, &opts.provider)
 	addModelFlag(cmd, &opts.model)
-	cmd.Flags().StringVar(&opts.effort, "effort", "", "review effort preset: low | medium | high (\"\" = configured or default medium)")
-	cmd.RegisterFlagCompletionFunc("effort", completeEnum(template.EffortNames()...))
+	cmd.Flags().StringVar(&opts.roundEffort, "round-effort", "", "review round effort preset: low | medium | high (\"\" = configured or default medium)")
+	cmd.RegisterFlagCompletionFunc("round-effort", completeEnum(template.EffortNames()...))
+	cmd.Flags().StringVar(&opts.modelEffort, "model-effort", "", "model reasoning effort (\"\" = configured or provider default)")
+	cmd.RegisterFlagCompletionFunc("model-effort", completeEnum("low", "medium", "high", "max"))
+	cmd.Flags().Var(changedStringValue{target: &opts.removedEffort, changed: &opts.removedEffortChanged}, "effort", "removed in 2.0.0: use --round-effort or --model-effort")
+	_ = cmd.Flags().MarkHidden("effort")
 	cmd.Flags().BoolVar(&opts.noFilter, "no-filter", false, "keep all review comments without LLM post-filtering")
 	cmd.Flags().IntVar(&opts.analysisMaxTokensBudget, "analysis-max-tokens-budget", 0, "cap total input and output tokens for Analysis only (0 = unlimited)")
 	cmd.Flags().BoolVar(&opts.analysis, "analysis", false, "include Behavior, Impact, and maintainer decisions (workspace snapshot, commit, or range; text/json); incomplete Analysis warns without changing the Review exit status")
@@ -252,6 +287,10 @@ func registerScanFlags(cmd *cobra.Command, opts *scanOptions) {
 	cmd.Flags().StringVar(&opts.batch, "batch", "", "override BATCH_STRATEGY: none | by-language | by-directory")
 	addProviderFlag(cmd, &opts.provider)
 	addModelFlag(cmd, &opts.model)
+	cmd.Flags().StringVar(&opts.modelEffort, "model-effort", "", "model reasoning effort (\"\" = configured or provider default)")
+	cmd.RegisterFlagCompletionFunc("model-effort", completeEnum("low", "medium", "high", "max"))
+	cmd.Flags().Var(changedStringValue{target: &opts.removedEffort, changed: &opts.removedEffortChanged}, "effort", "removed in 2.0.0: use --round-effort or --model-effort")
+	_ = cmd.Flags().MarkHidden("effort")
 	cmd.Flags().StringVar(&opts.resume, "resume", "", "resume from a previous scan session id")
 	cmd.RegisterFlagCompletionFunc("batch", completeEnum("none", "by-language", "by-directory"))
 }

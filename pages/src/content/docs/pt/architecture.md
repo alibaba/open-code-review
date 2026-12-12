@@ -198,9 +198,9 @@ Em todos os casos, as chamadas `code_comment` coletadas viram comentários da re
 
 O loop principal não roda uma vez só, mas até `MAX_REVIEW_ROUNDS` vezes por
 grupo, para melhorar a cobertura em grupos grandes. O número de rodadas é definido pelo
-preset de `--effort`:
+preset de `--round-effort`:
 
-| `--effort` | Rodadas |
+| `--round-effort` | Rodadas |
 |---|---|
 | `low` | 1 |
 | `medium` (padrão) | 2 |
