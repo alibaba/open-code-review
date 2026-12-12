@@ -194,10 +194,7 @@ func TestDeleteFlow_OfficialDeleteCancel(t *testing.T) {
 				if tui.confirming(m) {
 					t.Error("confirmingDeleteModel should be false after cancel")
 				}
-				got := tui.cfg(m).Providers["dashscope"].Models
-				if len(got) != 2 || got[1] != "my-custom-model" {
-					t.Errorf("Models = %v, want model unchanged", got)
-				}
+				assertModels(t, "Models", tui.cfg(m).Providers["dashscope"].Models, "qwen4-max", "my-custom-model")
 			})
 		}
 	}

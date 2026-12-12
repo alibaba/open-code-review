@@ -911,9 +911,18 @@ func (m *providerTUIModel) beginAPIKeyReplace() {
 	m.apiKeyInput.SetValue("")
 }
 
-// customAPIKeyForSave reports the API key to persist and whether the user edited
+func (m *providerTUIModel) clearCustomProviderInputs() {
+	m.cpNameInput.SetValue("")
+	m.cpURLInput.SetValue("")
+	m.cpAuthInput.SetValue("")
+	m.apiKeyInput.SetValue("")
+	m.apiKeyMasked = false
+	m.apiKeyOriginal = ""
+}
+
+// apiKeyForSave reports the API key to persist and whether the user edited
 // the field (vs left the masked placeholder untouched).
-func (m providerTUIModel) customAPIKeyForSave() (key string, edited bool) {
+func (m providerTUIModel) apiKeyForSave() (key string, edited bool) {
 	if m.apiKeyMasked {
 		return m.apiKeyOriginal, false
 	}
@@ -1069,12 +1078,7 @@ func (m providerTUIModel) updateCustomProviderForm(key string, msg tea.KeyPressM
 			m.editingCustom = false
 			m.editTargetName = ""
 			m.cpNameInput.Blur()
-			m.cpNameInput.SetValue("")
-			m.cpURLInput.SetValue("")
-			m.cpAuthInput.SetValue("")
-			m.apiKeyInput.SetValue("")
-			m.apiKeyMasked = false
-			m.apiKeyOriginal = ""
+			m.clearCustomProviderInputs()
 			m.formError = ""
 			return m, nil
 		}
@@ -1303,12 +1307,7 @@ func (m providerTUIModel) applyCreateCustomProvider() (tea.Model, tea.Cmd) {
 		m.customIdx = idx
 	}
 	m.creatingCustom = false
-	m.cpNameInput.SetValue("")
-	m.cpURLInput.SetValue("")
-	m.cpAuthInput.SetValue("")
-	m.apiKeyInput.SetValue("")
-	m.apiKeyMasked = false
-	m.apiKeyOriginal = ""
+	m.clearCustomProviderInputs()
 	m.formError = ""
 	m.cpStep = cpStepName
 	m.savedInSession = true
@@ -1410,7 +1409,7 @@ func (m *providerTUIModel) applyEditCustomProviderSave() error {
 	entry.URL = r.url
 	entry.Protocol = r.protocol
 	entry.AuthHeader = r.authHeader
-	if key, edited := m.customAPIKeyForSave(); edited {
+	if key, edited := m.apiKeyForSave(); edited {
 		entry.APIKey = key
 	}
 	// Switching an entry to an ambient protocol drops the key it no longer uses,
@@ -1868,11 +1867,7 @@ func (m providerTUIModel) handleEnter() (tea.Model, tea.Cmd) {
 				m.cpStep = cpStepName
 				m.cpProtocolIdx = 0 // default anthropic
 				m.formError = ""
-				m.cpNameInput.SetValue("")
-				m.cpURLInput.SetValue("")
-				m.cpAuthInput.SetValue("")
-				m.apiKeyInput.SetValue("")
-				m.apiKeyMasked = false
+				m.clearCustomProviderInputs()
 				return m, m.cpNameInput.Focus()
 			}
 			cp := m.customProviders[m.customIdx]
@@ -2016,12 +2011,7 @@ func (m providerTUIModel) result() providerTUIResult {
 			model = m.sessionModelPickFor(p.Name)
 		}
 
-		apiKey := ""
-		if m.apiKeyMasked {
-			apiKey = m.apiKeyOriginal
-		} else {
-			apiKey = strings.TrimSpace(m.apiKeyInput.Value())
-		}
+		apiKey, _ := m.apiKeyForSave()
 
 		return providerTUIResult{
 			provider:         p.Name,
@@ -2033,10 +2023,7 @@ func (m providerTUIModel) result() providerTUIResult {
 	case tabCustom:
 		if m.creatingCustom || m.editingCustom {
 			protocol := cpProtocols[m.cpProtocolIdx]
-			apiKey := strings.TrimSpace(m.apiKeyInput.Value())
-			if m.apiKeyMasked {
-				apiKey = m.apiKeyOriginal
-			}
+			apiKey, _ := m.apiKeyForSave()
 			authHeader, _ := llm.NormalizeAuthHeader(m.cpAuthInput.Value())
 			url := m.cpURLInput.Value()
 			// An ambient protocol collects none of these. Clearing them also
@@ -2075,12 +2062,7 @@ func (m providerTUIModel) result() providerTUIResult {
 			if model == "" {
 				model = cp.entry.Model
 			}
-			apiKey := ""
-			if m.apiKeyMasked {
-				apiKey = m.apiKeyOriginal
-			} else {
-				apiKey = strings.TrimSpace(m.apiKeyInput.Value())
-			}
+			apiKey, _ := m.apiKeyForSave()
 			return providerTUIResult{
 				provider:         cp.name,
 				model:            model,

@@ -1947,8 +1947,7 @@ func TestProviderTUIView_ManualForm_WithError(t *testing.T) {
 // The URL error is rendered under the URL input, so the user sees it next to
 // the value to fix instead of below the other fields.
 func TestProviderTUIView_ManualForm_URLErrorUnderField(t *testing.T) {
-	m := newProviderTUI(&Config{}, "")
-	m.activeTab = tabManual
+	m := newProviderTUIOnTab(&Config{}, "", tabManual)
 	m.inManualForm = true
 	m.manualStep = manualStepURL
 	m.manualURLInput.SetValue("api.example.com/v1")

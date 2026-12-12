@@ -538,13 +538,7 @@ func TestProviderTUI_ManualFormRejectsWhitespaceOnlyToken(t *testing.T) {
 }
 
 func TestProviderTUI_SessionModelPickSurvivesOfficialProviderSwitch(t *testing.T) {
-	cfg := &Config{
-		Provider: "deepseek",
-		Model:    "deepseek-v4-flash",
-		Providers: map[string]ProviderEntry{
-			"deepseek": {Model: "deepseek-v4-flash"},
-		},
-	}
+	cfg := activeDeepseekConfig()
 	m := newProviderTUIOnTab(cfg, "", tabOfficial)
 	selectOfficialProvider(t, &m, "baidu-qianfan")
 
@@ -904,12 +898,12 @@ func TestProviderTUI_ReenterEditAfterClearKey_ShowsEmpty(t *testing.T) {
 	}
 }
 
-func TestCustomAPIKeyForSave(t *testing.T) {
+func TestAPIKeyForSave(t *testing.T) {
 	m := providerTUIModel{
 		apiKeyMasked:   true,
 		apiKeyOriginal: "keep-me",
 	}
-	key, edited := m.customAPIKeyForSave()
+	key, edited := m.apiKeyForSave()
 	if edited {
 		t.Fatal("masked key should not count as edited")
 	}
@@ -919,7 +913,7 @@ func TestCustomAPIKeyForSave(t *testing.T) {
 
 	m.apiKeyMasked = false
 	m.apiKeyInput.SetValue("  ")
-	key, edited = m.customAPIKeyForSave()
+	key, edited = m.apiKeyForSave()
 	if !edited {
 		t.Fatal("cleared field should count as edited")
 	}
@@ -1742,13 +1736,7 @@ func TestOfficialAPIKeyEnvSetHint(t *testing.T) {
 
 func TestProviderTUI_ViewAPIKey_EnvSetNoSavedKey(t *testing.T) {
 	t.Setenv("DEEPSEEK_API_KEY", "sk-from-env")
-	cfg := &Config{
-		Provider: "deepseek",
-		Model:    "deepseek-v4-flash",
-		Providers: map[string]ProviderEntry{
-			"deepseek": {Model: "deepseek-v4-flash"},
-		},
-	}
+	cfg := activeDeepseekConfig()
 	m := newProviderTUIOnTab(cfg, "", tabOfficial)
 	selectOfficialProvider(t, &m, "deepseek")
 	m.step = stepAPIKey
@@ -1943,13 +1931,7 @@ func TestProviderTUI_ApiKeyClearSavedKeyReturnsEmpty(t *testing.T) {
 }
 
 func TestProviderTUI_ApiKeyResultTrimSpace(t *testing.T) {
-	cfg := &Config{
-		Provider: "deepseek",
-		Model:    "deepseek-v4-flash",
-		Providers: map[string]ProviderEntry{
-			"deepseek": {Model: "deepseek-v4-flash"},
-		},
-	}
+	cfg := activeDeepseekConfig()
 	m := newProviderTUIOnTab(cfg, "", tabOfficial)
 	selectOfficialProvider(t, &m, "deepseek")
 	m.step = stepAPIKey
@@ -2090,13 +2072,7 @@ func TestProviderTUI_ViewAPIKey_ShowsFormError(t *testing.T) {
 func TestProviderTUI_CancelIncompleteOfficialProviderSwitch_NoPersistedChanges(t *testing.T) {
 	dir := t.TempDir()
 	configPath := filepath.Join(dir, "config.json")
-	cfg := &Config{
-		Provider: "deepseek",
-		Model:    "deepseek-v4-flash",
-		Providers: map[string]ProviderEntry{
-			"deepseek": {Model: "deepseek-v4-flash"},
-		},
-	}
+	cfg := activeDeepseekConfig()
 	m := newProviderTUIOnTab(cfg, configPath, tabOfficial)
 	selectOfficialProvider(t, &m, "baidu-qianfan")
 	m.step = stepModel
@@ -2140,13 +2116,7 @@ func TestProviderTUI_CancelIncompleteOfficialProviderSwitch_NoPersistedChanges(t
 func TestProviderTUI_SameOfficialProviderModelChange_DefersPersistUntilConfirm(t *testing.T) {
 	dir := t.TempDir()
 	configPath := filepath.Join(dir, "config.json")
-	cfg := &Config{
-		Provider: "deepseek",
-		Model:    "deepseek-v4-flash",
-		Providers: map[string]ProviderEntry{
-			"deepseek": {Model: "deepseek-v4-flash"},
-		},
-	}
+	cfg := activeDeepseekConfig()
 	m := newProviderTUIOnTab(cfg, configPath, tabOfficial)
 	m.step = stepModel
 	m.modelIdx = modelIdxForName(t, m, "deepseek-v4-pro")
@@ -2641,13 +2611,7 @@ func TestProviderTUI_ViewAPIKey_ShowsAPIKeyCmdHint(t *testing.T) {
 }
 
 func TestProviderTUI_ViewAPIKey_NoCmdHintWhenUnset(t *testing.T) {
-	cfg := &Config{
-		Provider: "deepseek",
-		Model:    "deepseek-v4-flash",
-		Providers: map[string]ProviderEntry{
-			"deepseek": {Model: "deepseek-v4-flash"},
-		},
-	}
+	cfg := activeDeepseekConfig()
 	m := newProviderTUIOnTab(cfg, "", tabOfficial)
 	selectOfficialProvider(t, &m, "deepseek")
 	m.step = stepAPIKey
