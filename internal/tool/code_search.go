@@ -272,8 +272,15 @@ func (p *CodeSearchProvider) gitGrep(ctx context.Context, searchText string, cas
 		if err != nil || column < 1 || column-1 > len(text) {
 			continue
 		}
-		text = p.Redactor.RedactContent(fname, text)
-		snippet := searchSnippet(text, searchText, column-1, usePerlRegexp)
+		// Redaction can change the byte length before the match, so the column
+		// git grep measured on the original line no longer locates the match in
+		// the redacted text. Redacting the prefix on its own maps the original
+		// offset forward without guessing which occurrence git reported.
+		original := text
+		first := min(column-1, len(original))
+		text = p.Redactor.RedactContent(fname, original)
+		first = min(len(p.Redactor.RedactContent(fname, original[:first])), len(text))
+		snippet := searchSnippet(text, searchText, first, usePerlRegexp)
 		excerpted := len(snippet) < len(text)
 		if !seen[fname] {
 			seen[fname] = true
@@ -313,9 +320,18 @@ func searchSnippet(line, query string, first int, usePerlRegexp bool) string {
 	if len(line) <= maxSearchRowBytes {
 		return line
 	}
+	if first < 0 {
+		first = 0
+	}
+	if first > len(line) {
+		first = len(line)
+	}
 	width := 0
 	if !usePerlRegexp {
 		for range query {
+			if first+width >= len(line) {
+				break
+			}
 			_, size := utf8.DecodeRuneInString(line[first+width:])
 			width += size
 		}

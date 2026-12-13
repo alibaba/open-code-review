@@ -978,6 +978,42 @@ func TestCodeSearchRedactsBeforeWindowing(t *testing.T) {
 	}
 }
 
+func TestCodeSearchRedactionRealignsColumn(t *testing.T) {
+	dir := setupTestRepo(t)
+	secret := "SECRET-" + strings.Repeat("A", 593)
+	line := secret + strings.Repeat("x", 350) + "needle" + strings.Repeat("x", 300)
+	writeTestFile(t, dir, "sample.txt", line+"\n")
+
+	redactor, err := diff.NewRedactor([]diff.RedactRule{{
+		Name:    "secret",
+		Pattern: `SECRET-[A-Z]+`,
+		Path:    "sample.txt",
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	search := NewCodeSearch(&FileReader{RepoDir: dir, Mode: ModeWorkspace})
+	search.Redactor = redactor
+	result, err := search.Execute(t.Context(), map[string]any{"search_text": "needle"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(result, secret) || strings.Contains(result, "SECRET-A") {
+		t.Fatalf("search result leaked the redacted secret: %s", result)
+	}
+	if !strings.Contains(result, "needle") {
+		t.Fatalf("search result lost the match after redaction: %s", result)
+	}
+}
+
+func TestSearchSnippetClampsOffsetPastLineEnd(t *testing.T) {
+	line := strings.Repeat("x", 600)
+	got := searchSnippet(line, "needle", len(line)+50, false)
+	if got == "" || !strings.Contains(line, got) {
+		t.Fatalf("searchSnippet returned %q for an out-of-range offset", got)
+	}
+}
+
 func TestRegexSearchLineWindows(t *testing.T) {
 	dir := setupTestRepo(t)
 	writeTestFile(t, dir, "bundle.js", "")

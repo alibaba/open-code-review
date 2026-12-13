@@ -107,8 +107,24 @@ func PrintTraceSummary(s TraceSummary) {
 		fmt.Fprintf(stdout.Writer(), "[ocr] Summary: %d file(s) reviewed, %d comment(s), ~%d token(s) used%s, %s elapsed\n",
 			s.FilesReviewed, s.CommentsGenerated, s.TotalTokens, redaction, elapsed)
 	}
+	// A file that trips the same rule in several hunks would otherwise repeat
+	// the same line once per hunk and bury the rest of the summary.
+	type dropKey struct{ path, rule string }
+	counts := make(map[dropKey]int, len(s.DroppedHunks))
+	order := make([]dropKey, 0, len(s.DroppedHunks))
 	for _, hunk := range s.DroppedHunks {
-		fmt.Fprintf(stdout.Writer(), "[ocr] drop_hunk: %s (%s)\n", hunk.Path, hunk.Rule)
+		key := dropKey{path: hunk.Path, rule: hunk.Rule}
+		if counts[key] == 0 {
+			order = append(order, key)
+		}
+		counts[key]++
+	}
+	for _, key := range order {
+		if n := counts[key]; n > 1 {
+			fmt.Fprintf(stdout.Writer(), "[ocr] drop_hunk: %s (%s) x%d\n", key.path, key.rule, n)
+		} else {
+			fmt.Fprintf(stdout.Writer(), "[ocr] drop_hunk: %s (%s)\n", key.path, key.rule)
+		}
 	}
 	if s.SessionID != "" {
 		fmt.Fprintf(stdout.Writer(), "[ocr] Session: %s\n", s.SessionID)

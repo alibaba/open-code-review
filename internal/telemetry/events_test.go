@@ -220,6 +220,27 @@ func TestPrintTraceSummary_WithRedaction(t *testing.T) {
 func TestPrintTraceSummary_WithSessionID(t *testing.T) {
 	out := captureStdout(t, func() {
 		PrintTraceSummary(TraceSummary{
+			FilesReviewed: 1,
+			TotalTokens:   100,
+			Duration:      time.Second,
+			DroppedHunks: []DroppedHunk{
+				{Path: "config/app.yml", Rule: "internal-host"},
+				{Path: "config/app.yml", Rule: "internal-host"},
+				{Path: "config/app.yml", Rule: "test-key"},
+			},
+		})
+	})
+	want := "[ocr] Summary: 1 file(s) reviewed, 0 comment(s), ~100 token(s) used, 1s elapsed\n" +
+		"[ocr] drop_hunk: config/app.yml (internal-host) x2\n" +
+		"[ocr] drop_hunk: config/app.yml (test-key)\n"
+	if out != want {
+		t.Errorf("PrintTraceSummary output = %q, want %q", out, want)
+	}
+}
+
+func TestPrintTraceSummary_WithSessionID_SessionLine(t *testing.T) {
+	out := captureStdout(t, func() {
+		PrintTraceSummary(TraceSummary{
 			FilesReviewed: 5, CommentsGenerated: 10,
 			InputTokens: 1000, OutputTokens: 200, TotalTokens: 1200,
 			Duration:  3 * time.Second,
