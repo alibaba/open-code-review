@@ -1130,10 +1130,10 @@ func (a *Agent) ruleConfigSHA256() string {
 		for _, exc := range f.Exclude {
 			fields = append(fields, "exclude", exc)
 		}
-		for _, rule := range f.Redact {
-			fields = append(fields, "redact")
-			fields = append(fields, rule.CanonicalConfig()...)
-		}
+	}
+	for _, rule := range a.args.Redactor.Rules() {
+		fields = append(fields, "redact")
+		fields = append(fields, rule.CanonicalConfig()...)
 	}
 	return hashFields(fields...)
 }

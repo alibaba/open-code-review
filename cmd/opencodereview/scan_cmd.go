@@ -200,7 +200,7 @@ func executeScanContext(ctx context.Context, opts scanOptions) (retErr error) {
 		Mode:    tool.ModeWorkspace,
 		Runner:  cc.GitRunner,
 	}
-	tools := buildToolRegistry(rt.Collector, fileReader)
+	tools := buildToolRegistry(rt.Collector, fileReader, cc.Redactor)
 
 	ag := scan.NewAgent(scan.Args{
 		RepoDir:               cc.RepoDir,
@@ -208,6 +208,7 @@ func executeScanContext(ctx context.Context, opts scanOptions) (retErr error) {
 		Template:              *scanTpl,
 		SystemRule:            cc.Resolver,
 		FileFilter:            cc.FileFilter,
+		Redactor:              cc.Redactor,
 		LLMClient:             rt.Client,
 		Tools:                 tools,
 		MainToolDefs:          scanToolDefs,

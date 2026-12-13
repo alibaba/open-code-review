@@ -244,7 +244,7 @@ func executeReviewContext(ctx context.Context, opts reviewOptions) (retErr error
 			return err
 		}
 	}
-	tools := buildToolRegistryWithCodeAccess(rt.Collector, codeTools.reader, codeTools.access)
+	tools := buildToolRegistryWithCodeAccess(rt.Collector, codeTools.reader, codeTools.access, cc.Redactor)
 
 	var mcpClients []*mcp.Client
 	if snapshot == nil {
@@ -720,18 +720,20 @@ var closeReviewMCPClients = func(clients []*mcp.Client) {
 	}
 }
 
-func buildToolRegistry(collector *tool.CommentCollector, fr *tool.FileReader) *tool.Registry {
-	return buildToolRegistryWithCodeAccess(collector, fr, nil)
+func buildToolRegistry(collector *tool.CommentCollector, fr *tool.FileReader, redactor *diff.Redactor) *tool.Registry {
+	return buildToolRegistryWithCodeAccess(collector, fr, nil, redactor)
 }
 
-func buildToolRegistryWithCodeAccess(collector *tool.CommentCollector, fr *tool.FileReader, access *tool.CodeAccess) *tool.Registry {
+func buildToolRegistryWithCodeAccess(collector *tool.CommentCollector, fr *tool.FileReader, access *tool.CodeAccess, redactor *diff.Redactor) *tool.Registry {
 	reg := tool.NewRegistry()
 	reader := tool.NewFileRead(fr)
 	reader.Access = access
+	reader.Redactor = redactor
 	finder := tool.NewFileFind(fr)
 	finder.Access = access
 	search := tool.NewCodeSearch(fr)
 	search.Access = access
+	search.Redactor = redactor
 	reg.Register(reader)
 	reg.Register(finder)
 	reg.Register(tool.NewFileReadDiff(tool.DiffMap{}))

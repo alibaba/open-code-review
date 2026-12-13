@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/alibaba/open-code-review/internal/diff"
 )
 
 const fileReadMaxLines = 500
@@ -30,6 +32,7 @@ const (
 type FileReadProvider struct {
 	FileReader *FileReader
 	Access     *CodeAccess
+	Redactor   *diff.Redactor
 }
 
 func NewFileRead(fr *FileReader) *FileReadProvider { return &FileReadProvider{FileReader: fr} }
@@ -92,7 +95,7 @@ func (p *FileReadProvider) execute(ctx context.Context, args map[string]any) (st
 	shown, renderedBytes := 0, 0
 	lineTruncated, outputTruncated := false, false
 	for i, line := range lines {
-		text, cut := capFileReadLine(line)
+		text, cut := capFileReadLine(p.Redactor.RedactContent(filePath, line))
 		// Budget the fully formatted line: the line-number prefix and the
 		// trailing newline are body bytes too, so counting only len(text)
 		// would let the rendered body drift past the cap.

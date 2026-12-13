@@ -47,6 +47,7 @@ func (c *composedResolver) WithWorkspaceSnapshot(ctx context.Context, head strin
 		}
 		bound.project = &project
 	}
+	bound.redactRules = buildRedactRules(bound.custom, bound.project, bound.global)
 	return &bound, buildFileFilter(bound.custom, bound.project, bound.global), nil
 }
 

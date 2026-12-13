@@ -14,12 +14,40 @@ import (
 	"strings"
 	"testing"
 	"unicode/utf8"
+
+	"github.com/alibaba/open-code-review/internal/diff"
 )
 
 func writeTestFile(t *testing.T, dir, name, content string) {
 	t.Helper()
 	if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0644); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestFileReadRedactsContent(t *testing.T) {
+	dir := t.TempDir()
+	writeTestFile(t, dir, "config.yml", "before\npassword: secret\nafter")
+	redactor, err := diff.NewRedactor([]diff.RedactRule{{
+		Name:        "password",
+		Pattern:     `(?i)password:\s*\S+`,
+		Replacement: "password: <redacted>",
+	}})
+	if err != nil {
+		t.Fatalf("NewRedactor: %v", err)
+	}
+	provider := NewFileRead(&FileReader{RepoDir: dir, Mode: ModeWorkspace})
+	provider.Redactor = redactor
+
+	got, err := provider.Execute(t.Context(), map[string]any{"file_path": "config.yml"})
+	want := "File: config.yml (Total lines: 3)\n" +
+		"IS_TRUNCATED: false\n" +
+		"LINE_RANGE: 1-3\n" +
+		"1|before\n" +
+		"2|password: <redacted>\n" +
+		"3|after\n"
+	if err != nil || got != want {
+		t.Fatalf("file_read = %q, %v; want %q", got, err, want)
 	}
 }
 

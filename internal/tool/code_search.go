@@ -14,6 +14,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/alibaba/open-code-review/internal/diff"
 )
 
 const (
@@ -28,6 +30,7 @@ const (
 type CodeSearchProvider struct {
 	FileReader *FileReader
 	Access     *CodeAccess
+	Redactor   *diff.Redactor
 }
 
 func NewCodeSearch(fr *FileReader) *CodeSearchProvider { return &CodeSearchProvider{FileReader: fr} }
@@ -270,11 +273,13 @@ func (p *CodeSearchProvider) gitGrep(ctx context.Context, searchText string, cas
 			continue
 		}
 		snippet := searchSnippet(text, searchText, column-1, usePerlRegexp)
+		excerpted := len(snippet) < len(text)
+		snippet = p.Redactor.RedactContent(fname, snippet)
 		if !seen[fname] {
 			seen[fname] = true
 			fileOrder = append(fileOrder, fname)
 		}
-		fileMatches[fname] = append(fileMatches[fname], match{lineNum: ln, content: snippet, excerpted: len(snippet) < len(text)})
+		fileMatches[fname] = append(fileMatches[fname], match{lineNum: ln, content: snippet, excerpted: excerpted})
 		matchCount++
 	}
 

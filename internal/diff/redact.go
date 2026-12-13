@@ -90,7 +90,8 @@ type compiledRedactRule struct {
 // Redactor applies configured content rules to materialized review text.
 // It is immutable after construction; summaries are returned per application.
 type Redactor struct {
-	rules []compiledRedactRule
+	config []RedactRule
+	rules  []compiledRedactRule
 }
 
 type DroppedHunk struct {
@@ -147,7 +148,14 @@ func NewRedactor(config []RedactRule) (*Redactor, error) {
 			dropHunk:    dropHunk,
 		})
 	}
-	return &Redactor{rules: compiled}, nil
+	return &Redactor{config: append([]RedactRule(nil), config...), rules: compiled}, nil
+}
+
+func (redactor *Redactor) Rules() []RedactRule {
+	if redactor == nil {
+		return nil
+	}
+	return redactor.config
 }
 
 func (redactor *Redactor) ApplyDiffs(diffs []model.Diff) RedactionSummary {
@@ -319,5 +327,8 @@ func (redactor *Redactor) maskBody(body string, applicable []compiledRedactRule)
 }
 
 func isDiffContentLine(line string) bool {
+	if strings.HasPrefix(line, "+++") || strings.HasPrefix(line, "---") {
+		return false
+	}
 	return line != "" && (line[0] == '+' || line[0] == '-' || line[0] == ' ')
 }

@@ -14,6 +14,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/alibaba/open-code-review/internal/diff"
 	"github.com/alibaba/open-code-review/internal/model"
 )
 
@@ -75,6 +76,35 @@ func TestNewProvider_NormalizesPaths(t *testing.T) {
 	want := []string{"internal/agent", "cmd", "internal/diff", "a/b"}
 	if !reflect.DeepEqual(p.paths, want) {
 		t.Errorf("paths = %v, want %v", p.paths, want)
+	}
+}
+
+func TestProviderRedactsFileContent(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "config.yml"), []byte("before\npassword: secret\nafter"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	redactor, err := diff.NewRedactor([]diff.RedactRule{{
+		Name:        "password",
+		Pattern:     `(?i)password:\s*\S+`,
+		Replacement: "password: <redacted>",
+	}})
+	if err != nil {
+		t.Fatalf("NewRedactor: %v", err)
+	}
+	provider := NewProvider(dir, nil, nil, 0)
+	provider.SetRedactor(redactor)
+
+	items, err := provider.Enumerate(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "before\npassword: <redacted>\nafter"
+	if len(items) != 1 || items[0].Path != "config.yml" || items[0].Content != want {
+		t.Fatalf("items = %+v, want one config.yml with content %q", items, want)
+	}
+	if items[0].LineCount != 3 {
+		t.Fatalf("line count = %d, want 3", items[0].LineCount)
 	}
 }
 

@@ -89,7 +89,7 @@ func TestPrepareReviewCodeTools(test *testing.T) {
 		if setup.access == nil || setup.resolution.ResolvedHead != head || setup.resolution.ResolvedBase != previous {
 			test.Fatalf("incorrect setup: %+v", setup)
 		}
-		registry := buildToolRegistryWithCodeAccess(nil, setup.reader, setup.access)
+		registry := buildToolRegistryWithCodeAccess(nil, setup.reader, setup.access, nil)
 		provider, _ := registry.Get("file_read")
 		for _, side := range []string{"old", "new"} {
 			got, err := provider.Execute(context.Background(), map[string]any{"file_path": "version.go", "side": side})
@@ -168,7 +168,7 @@ func TestReviewLoopPreservesDiffAndComparisonReads(t *testing.T) {
 		t.Fatal(err)
 	}
 	collector := tool.NewCommentCollector()
-	registry := buildToolRegistryWithCodeAccess(collector, setup.reader, setup.access)
+	registry := buildToolRegistryWithCodeAccess(collector, setup.reader, setup.access, nil)
 	patch, err := runGitCmd(repo, "diff", previous, "HEAD", "--", "version.go")
 	if err != nil {
 		t.Fatal(err)

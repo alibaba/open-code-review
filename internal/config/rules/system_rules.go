@@ -30,6 +30,11 @@ type LoadedResolver interface {
 	WithWorkspaceSnapshot(context.Context, string, *gitcmd.Runner) (LoadedResolver, *FileFilter, error)
 }
 
+// RedactRuleResolver exposes content redaction rules independently of path filtering.
+type RedactRuleResolver interface {
+	RedactRules() []diff.RedactRule
+}
+
 // PathRule is a single pattern→rule entry preserving declaration order.
 type PathRule struct {
 	Pattern string
@@ -224,12 +229,10 @@ type ProjectRule struct {
 	Redact  []diff.RedactRule  `json:"redact,omitempty"`
 }
 
-// FileFilter holds the merged user-configured path patterns and content
-// redaction rules collected from all rule.json layers.
+// FileFilter holds the merged user-configured path patterns.
 type FileFilter struct {
 	Include []string
 	Exclude []string
-	Redact  []diff.RedactRule
 }
 
 // HasInclude reports whether any include patterns are configured.
@@ -267,10 +270,11 @@ func (f *FileFilter) IsUserIncluded(path string) bool {
 
 // composedResolver implements Resolver with layered priority.
 type composedResolver struct {
-	custom  *ProjectRule // highest: --rule flag
-	project *ProjectRule // high: .opencodereview/rule.json
-	global  *ProjectRule // low: ~/.opencodereview/rule.json
-	system  *sniffer     // lowest: embedded default, decorated by sniffer
+	custom      *ProjectRule // highest: --rule flag
+	project     *ProjectRule // high: .opencodereview/rule.json
+	global      *ProjectRule // low: ~/.opencodereview/rule.json
+	system      *sniffer     // lowest: embedded default, decorated by sniffer
+	redactRules []diff.RedactRule
 }
 
 // ResolverOptions carries the optional git context the resolver needs to read
@@ -298,8 +302,9 @@ type ResolverOptions struct {
 // Objective-C when their content says so. Wrapping the *system* layer (rather
 // than the composed resolver) keeps user layers outranking the sniff.
 //
-// It also returns a FileFilter with the merged include/exclude patterns and
-// additive redaction rules from all layers.
+// It also returns a FileFilter with the merged include/exclude patterns.
+// Redaction rules remain additive across layers and are available through the
+// returned resolver's RedactRules method.
 func NewResolver(repoDir, customRulePath string, opts ResolverOptions) (LoadedResolver, *FileFilter, error) {
 	sysRule, err := LoadDefault()
 	if err != nil {
@@ -335,11 +340,11 @@ func NewResolver(repoDir, customRulePath string, opts ResolverOptions) (LoadedRe
 	}
 
 	filter := buildFileFilter(customRule, projectRule, globalRule)
-
 	return &composedResolver{
-		custom:  customRule,
-		project: projectRule,
-		global:  globalRule,
+		custom:      customRule,
+		project:     projectRule,
+		global:      globalRule,
+		redactRules: buildRedactRules(customRule, projectRule, globalRule),
 		system: &sniffer{
 			inner:    sysRule,
 			repoDir:  repoDir,
@@ -350,9 +355,12 @@ func NewResolver(repoDir, customRulePath string, opts ResolverOptions) (LoadedRe
 	}, filter, nil
 }
 
+func (c *composedResolver) RedactRules() []diff.RedactRule {
+	return c.redactRules
+}
+
 // buildFileFilter picks the highest-priority layer that has any include/exclude
-// configured. Redaction rules are additive across every layer because they can
-// only remove content from the model, never admit a file that a filter blocked.
+// configured.
 func buildFileFilter(layers ...*ProjectRule) *FileFilter {
 	filter := &FileFilter{}
 	pathLayerSelected := false
@@ -360,7 +368,6 @@ func buildFileFilter(layers ...*ProjectRule) *FileFilter {
 		if pr == nil {
 			continue
 		}
-		filter.Redact = append(filter.Redact, pr.Redact...)
 		if pathLayerSelected || (len(pr.Include) == 0 && len(pr.Exclude) == 0) {
 			continue
 		}
@@ -372,10 +379,21 @@ func buildFileFilter(layers ...*ProjectRule) *FileFilter {
 		}
 		pathLayerSelected = true
 	}
-	if len(filter.Include) == 0 && len(filter.Exclude) == 0 && len(filter.Redact) == 0 {
+	if len(filter.Include) == 0 && len(filter.Exclude) == 0 {
 		return nil
 	}
 	return filter
+}
+
+func buildRedactRules(layers ...*ProjectRule) []diff.RedactRule {
+	var rules []diff.RedactRule
+	for _, layer := range layers {
+		if layer == nil {
+			continue
+		}
+		rules = append(rules, layer.Redact...)
+	}
+	return rules
 }
 
 func loadGlobalRule() (*ProjectRule, error) {

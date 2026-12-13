@@ -18,6 +18,7 @@ import (
 	allowedext "github.com/alibaba/open-code-review/internal/config/allowlist"
 	"github.com/alibaba/open-code-review/internal/config/rules"
 	"github.com/alibaba/open-code-review/internal/config/template"
+	"github.com/alibaba/open-code-review/internal/diff"
 	"github.com/alibaba/open-code-review/internal/gitcmd"
 	"github.com/alibaba/open-code-review/internal/llm"
 	"github.com/alibaba/open-code-review/internal/llmloop"
@@ -48,6 +49,7 @@ type Args struct {
 	Template              template.ScanTemplate
 	SystemRule            rules.Resolver
 	FileFilter            *rules.FileFilter
+	Redactor              *diff.Redactor
 	LLMClient             llm.LLMClient
 	Tools                 *tool.Registry
 	MainToolDefs          []llm.ToolDef
@@ -330,6 +332,7 @@ func (a *Agent) Run(ctx context.Context) ([]model.LlmComment, error) {
 	// Keep later scan work under the incoming parent, not the short-lived enumeration span.
 	enumerateCtx, scanSpan := telemetry.StartSpan(ctx, "scan.enumerate")
 	provider := NewProvider(a.args.RepoDir, a.args.Paths, a.args.GitRunner, a.args.MaxFileSizeBytes)
+	provider.SetRedactor(a.args.Redactor)
 	items, err := provider.Enumerate(enumerateCtx)
 	if err != nil {
 		scanSpan.End()

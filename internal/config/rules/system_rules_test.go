@@ -813,6 +813,33 @@ func TestFileFilter_CaseInsensitive(t *testing.T) {
 	}
 }
 
+func TestFileFilterPathPatternSemantics(t *testing.T) {
+	f := &FileFilter{
+		Include: []string{"Foo/**", "*.{js,ts}"},
+		Exclude: []string{"Foo/**", "*.{js,ts}"},
+	}
+
+	tests := []struct {
+		path string
+		want bool
+	}{
+		{"foo/bar.go", true},
+		{"app.ts", true},
+		{"app.js", true},
+		{"app.py", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.path, func(t *testing.T) {
+			if got := f.IsUserIncluded(tt.path); got != tt.want {
+				t.Errorf("IsUserIncluded(%q) = %v, want %v", tt.path, got, tt.want)
+			}
+			if got := f.IsUserExcluded(tt.path); got != tt.want {
+				t.Errorf("IsUserExcluded(%q) = %v, want %v", tt.path, got, tt.want)
+			}
+		})
+	}
+}
+
 func TestNewResolver_FileFilterMerged(t *testing.T) {
 	repoDir := t.TempDir()
 	ocrDir := filepath.Join(repoDir, ".opencodereview")
@@ -870,20 +897,25 @@ func TestNewResolver_LoadsAndMergesRedactRules(t *testing.T) {
 		t.Fatalf("write: %v", err)
 	}
 
-	_, filter, err := NewResolver(repoDir, customPath, ResolverOptions{})
+	resolver, filter, err := NewResolver(repoDir, customPath, ResolverOptions{})
 	if err != nil {
 		t.Fatalf("NewResolver: %v", err)
 	}
-	if filter == nil || len(filter.Redact) != 2 {
-		t.Fatalf("filter = %+v, want two merged redaction rules", filter)
+	if filter != nil {
+		t.Fatalf("filter = %+v, want nil for a redact-only configuration", filter)
 	}
-	if filter.Redact[0].Name != "custom-key" || filter.Redact[1].Name != "project-key" {
-		t.Fatalf("redaction rule order = %+v, want custom before project", filter.Redact)
+	redactResolver, ok := resolver.(RedactRuleResolver)
+	if !ok {
+		t.Fatal("resolver does not expose redaction rules")
 	}
-	if !diff.MatchPathPattern(filter.Redact[1].Path, "config/app.yml") {
+	got := redactResolver.RedactRules()
+	if len(got) != 2 || got[0].Name != "custom-key" || got[1].Name != "project-key" {
+		t.Fatalf("redaction rules = %+v, want custom-key before project-key", got)
+	}
+	if !diff.MatchPathPattern(got[1].Path, "config/app.yml") {
 		t.Error("expected redaction path to match config/app.yml")
 	}
-	if diff.MatchPathPattern(filter.Redact[1].Path, "config/app.json") {
+	if diff.MatchPathPattern(got[1].Path, "config/app.json") {
 		t.Error("expected redaction path not to match config/app.json")
 	}
 }

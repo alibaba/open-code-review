@@ -42,7 +42,12 @@ func (setup *reviewCodeTools) captureWorkspace(ctx context.Context, cc *commonCo
 	if err != nil {
 		return errors.Join(err, snapshot.Close())
 	}
+	redactor, err := redactorForResolver(resolver)
+	if err != nil {
+		return errors.Join(err, snapshot.Close())
+	}
 	cc.Resolver, cc.FileFilter = resolver, filter
+	cc.Redactor = redactor
 	applyCLIExcludes(cc, splitPaths(opts.excludes))
 	setup.snapshot = snapshot
 	setup.reader, setup.access = &current, access

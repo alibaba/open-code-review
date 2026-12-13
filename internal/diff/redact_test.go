@@ -144,6 +144,34 @@ func TestRedactorPathFilter(t *testing.T) {
 	}
 }
 
+func TestRedactorKeepsPatchHeaders(t *testing.T) {
+	patch := strings.Join([]string{
+		"--- a/secret-path.yml",
+		"+++ b/secret-path.yml",
+		"@@ -1 +1 @@",
+		"+password: secret",
+		"",
+	}, "\n")
+	redactor, err := NewRedactor([]RedactRule{{Name: "path", Pattern: "secret-path|password: secret"}})
+	if err != nil {
+		t.Fatalf("NewRedactor: %v", err)
+	}
+
+	changes := []model.Diff{{NewPath: "safe.yml", Diff: patch}}
+	summary := redactor.ApplyDiffs(changes)
+
+	if strings.Contains(changes[0].Diff, "password: secret") {
+		t.Fatalf("content match was not redacted: %q", changes[0].Diff)
+	}
+	if !strings.Contains(changes[0].Diff, "--- a/secret-path.yml") ||
+		!strings.Contains(changes[0].Diff, "+++ b/secret-path.yml") {
+		t.Fatalf("patch headers were changed: %q", changes[0].Diff)
+	}
+	if summary.MaskedMatches != 1 {
+		t.Fatalf("summary = %+v, want one content match and no path-header match", summary)
+	}
+}
+
 func TestRedactorRedactsFallbackContentWithoutChangingLineEndings(t *testing.T) {
 	redactor, err := NewRedactor([]RedactRule{{
 		Name:    "aws-key",

@@ -138,12 +138,9 @@ func loadCommonContext(repoDirInput, rulePath, contentRef string, maxTools, maxG
 	if err != nil {
 		return nil, fmt.Errorf("load rules: %w", err)
 	}
-	var redactor *diff.Redactor
-	if fileFilter != nil {
-		redactor, err = diff.NewRedactor(fileFilter.Redact)
-		if err != nil {
-			return nil, fmt.Errorf("load redaction rules: %w", err)
-		}
+	redactor, err := redactorForResolver(resolver)
+	if err != nil {
+		return nil, fmt.Errorf("load redaction rules: %w", err)
 	}
 
 	return &commonContext{
@@ -155,6 +152,17 @@ func loadCommonContext(repoDirInput, rulePath, contentRef string, maxTools, maxG
 		GitRunner:  gitRunner,
 		IsGitRepo:  isGit,
 	}, nil
+}
+
+func redactorForResolver(resolver rules.Resolver) (*diff.Redactor, error) {
+	var config []diff.RedactRule
+	if ruleResolver, ok := resolver.(rules.RedactRuleResolver); ok {
+		config = ruleResolver.RedactRules()
+	}
+	if len(config) == 0 {
+		return nil, nil
+	}
+	return diff.NewRedactor(config)
 }
 
 // resolveWorkingDir returns (absPath, isGitRepo, err). When requireGit is

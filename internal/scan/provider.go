@@ -45,6 +45,7 @@ type Provider struct {
 	repoDir          string
 	paths            []string // empty = whole repo
 	runner           *gitcmd.Runner
+	redactor         *diff.Redactor
 	maxFileSizeBytes int64
 }
 
@@ -93,6 +94,10 @@ func NewProvider(repoDir string, paths []string, runner *gitcmd.Runner, maxFileS
 		runner:           runner,
 		maxFileSizeBytes: maxFileSizeBytes,
 	}
+}
+
+func (p *Provider) SetRedactor(redactor *diff.Redactor) {
+	p.redactor = redactor
 }
 
 // Enumerate returns one ScanItem per reviewable file. Binaries are emitted
@@ -158,11 +163,12 @@ func (p *Provider) Enumerate(ctx context.Context) ([]model.ScanItem, error) {
 			fmt.Fprintf(os.Stderr, "[ocr] WARNING: cannot read %s: %v\n", rel, err)
 			continue
 		}
+		text := p.redactor.RedactContent(rel, string(content))
 		out = append(out, model.ScanItem{
 			Path:      rel,
-			Content:   string(content),
+			Content:   text,
 			IsBinary:  false,
-			LineCount: countLines(content),
+			LineCount: countLines([]byte(text)),
 		})
 	}
 	return out, nil

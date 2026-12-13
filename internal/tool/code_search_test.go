@@ -15,6 +15,7 @@ import (
 	"testing"
 	"unicode/utf8"
 
+	"github.com/alibaba/open-code-review/internal/diff"
 	"github.com/alibaba/open-code-review/internal/gitcmd"
 )
 
@@ -165,6 +166,27 @@ func TestGitGrep_WorkspaceMode_NoMatch(t *testing.T) {
 	}
 	if result != wantLiteralSearchMiss {
 		t.Errorf("got %q, want %q", result, wantLiteralSearchMiss)
+	}
+}
+
+func TestCodeSearchRedactsContent(t *testing.T) {
+	dir := setupTestRepo(t)
+	writeTestFile(t, dir, "secret.txt", "token: needle-secret\n")
+	redactor, err := diff.NewRedactor([]diff.RedactRule{{
+		Name:        "token",
+		Pattern:     "needle-secret",
+		Replacement: "<redacted>",
+	}})
+	if err != nil {
+		t.Fatalf("NewRedactor: %v", err)
+	}
+	provider := NewCodeSearch(&FileReader{RepoDir: dir, Mode: ModeWorkspace})
+	provider.Redactor = redactor
+
+	got, err := provider.Execute(t.Context(), map[string]any{"search_text": "needle"})
+	want := "File: secret.txt\nMatch lines: 1\n1|token: <redacted>\n\n"
+	if err != nil || got != want {
+		t.Fatalf("code_search = %q, %v; want %q", got, err, want)
 	}
 }
 
