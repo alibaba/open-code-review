@@ -2153,6 +2153,297 @@ function testPostReviewCommentsWiresAppSlug() {
   );
 }
 
+// ---------------------------------------------------------------------------
+// llm_provider / aws_region: a built-in provider that authenticates from the
+// job's own credential chain (AWS SigV4 for bedrock), so the workflow stores no
+// LLM secret. The resolver reads the llm block only when no provider is
+// configured, which is what every contract below turns on.
+// ---------------------------------------------------------------------------
+
+function runValidate(overrides = {}, extraEnv = {}) {
+  const step = stepNamed("Validate inputs");
+  assert.ok(step, "action.yml must retain the Validate inputs step");
+  const fixture = makeFixture();
+  try {
+    const result = runStep(step, inputValues(overrides), fixture, extraEnv);
+    return {
+      result,
+      env: readEnvAssignments(path.join(fixture.dir, "github-env")),
+      description: resultDescription(result),
+    };
+  } finally {
+    removeFixture(fixture);
+  }
+}
+
+function testProviderInputsAreOptionalAndDocumented() {
+  const expectations = [
+    ["llm_provider", /bedrock/, /v1\.9\.8/],
+    ["aws_region", /providers\.bedrock\.aws_region/, /AWS_REGION/],
+  ];
+  for (const [name, writes, floor] of expectations) {
+    assert.ok(INPUTS[name], `action.yml must define the ${name} input`);
+    assert.strictEqual(
+      INPUTS[name].default,
+      "",
+      `${name} must default to empty so every current caller keeps the llm block`
+    );
+    const block = ACTION_TEXT.match(
+      new RegExp(`^  ${name}:\\s*$([\\s\\S]*?)(?=^  [A-Za-z0-9_]+:\\s*$|^outputs:|^runs:)`, "m")
+    );
+    assert.ok(block, `action.yml must expose ${name} metadata`);
+    assert.match(block[1], /required:\s*false/, `${name} must stay optional`);
+    assert.match(block[1], writes, `${name} must document what it writes`);
+    assert.match(block[1], floor, `${name} must document what it depends on`);
+  }
+}
+
+function testValidateNormalizesProviderAndRegion() {
+  const provider = runValidate({
+    llm_provider: "BedRock",
+    aws_region: "us-west-2",
+    llm_model: "us.anthropic.claude-opus-5-5",
+  });
+  assert.strictEqual(provider.result.status, 0, `bedrock must validate; ${provider.description}`);
+  assert.strictEqual(provider.env.OCR_LLM_PROVIDER, "bedrock", "the provider must be normalized to lowercase");
+  assert.strictEqual(provider.env.OCR_AWS_REGION, "us-west-2", "the region must reach Configure OCR unchanged");
+
+  const llmBlock = runValidate({
+    llm_url: "https://llm.example.invalid/v1",
+    llm_auth_token: "contract-token",
+    llm_model: "contract-model",
+    llm_use_anthropic: "false",
+  });
+  assert.strictEqual(llmBlock.result.status, 0, `the llm path must keep validating; ${llmBlock.description}`);
+  assert.strictEqual(llmBlock.env.OCR_LLM_PROVIDER, "", "no provider must normalize to an empty value");
+  assert.strictEqual(llmBlock.env.OCR_AWS_REGION, "", "no region must normalize to an empty value");
+
+  // llm_use_anthropic is ignored rather than rejected: its empty value means
+  // "anthropic" on the llm path, and it carries neither an endpoint nor a
+  // secret. A caller migrating to bedrock should not have to delete it.
+  const ignored = runValidate({ llm_provider: "bedrock", llm_model: "contract-model", llm_use_anthropic: "true" });
+  assert.strictEqual(ignored.result.status, 0, `llm_use_anthropic must be ignored; ${ignored.description}`);
+
+  // llm_extra_body's own default is not a conflict, and neither is an
+  // explicitly empty body.
+  for (const overrides of [{}, { llm_extra_body: "" }]) {
+    const body = runValidate(Object.assign({ llm_provider: "bedrock", llm_model: "contract-model" }, overrides));
+    assert.strictEqual(body.result.status, 0, `llm_extra_body ${JSON.stringify(overrides)} must be accepted; ${body.description}`);
+  }
+}
+
+function testValidateRejectsProviderMisuse() {
+  const cases = [
+    ["an unknown provider", { llm_provider: "openai", llm_model: "contract-model" }, /llm_provider must be bedrock/],
+    ["a region without a provider", { aws_region: "us-west-2", llm_model: "contract-model" }, /aws_region requires llm_provider: bedrock/],
+    [
+      "an endpoint left set",
+      { llm_provider: "bedrock", llm_model: "contract-model", llm_url: "https://llm.example.invalid/v1" },
+      /remove llm_url/,
+    ],
+    ["a token left set", { llm_provider: "bedrock", llm_model: "contract-model", llm_auth_token: "contract-token" }, /remove llm_auth_token/],
+    ["a protocol left set", { llm_provider: "bedrock", llm_model: "contract-model", llm_protocol: "anthropic" }, /remove llm_protocol/],
+    ["an auth header left set", { llm_provider: "bedrock", llm_model: "contract-model", llm_auth_header: "x-api-key" }, /remove llm_auth_header/],
+    ["extra headers left set", { llm_provider: "bedrock", llm_model: "contract-model", llm_extra_headers: "X-A=b" }, /remove llm_extra_headers/],
+    ["a reasoning effort left set", { llm_provider: "bedrock", llm_model: "contract-model", llm_reasoning_effort: "low" }, /remove llm_reasoning_effort/],
+    [
+      "a custom extra body left set",
+      { llm_provider: "bedrock", llm_model: "contract-model", llm_extra_body: '{"thinking":{"type":"enabled"}}' },
+      /remove llm_extra_body/,
+    ],
+    ["no model", { llm_provider: "bedrock" }, /llm_model is required with llm_provider: bedrock/],
+  ];
+  for (const [label, overrides, expected] of cases) {
+    const run = runValidate(overrides);
+    assert.notStrictEqual(run.result.status, 0, `${label} must be rejected; ${run.description}`);
+    assert.match(
+      `${run.result.stdout}\n${run.result.stderr}`,
+      expected,
+      `${label} must say what to do about it; ${run.description}`
+    );
+  }
+}
+
+function testProviderValidationTracksExtraBodyDefault() {
+  const validate = stepNamed("Validate inputs");
+  assert.ok(validate, "action.yml must retain the Validate inputs step");
+  const literal = validate.run.match(/LLM_EXTRA_BODY_INPUT" != '([^']*)'/);
+  assert.ok(literal, "Validate inputs must compare llm_extra_body against the input default");
+  assert.strictEqual(
+    literal[1],
+    INPUTS.llm_extra_body.default,
+    "the llm_extra_body value a provider run accepts must match the input default; change both together"
+  );
+}
+
+function testConfigureProviderWritesOnlyProviderConfig() {
+  const configure = stepNamed("Configure OCR");
+  assert.ok(configure, "action.yml must retain the Configure OCR step");
+  const fixture = makeFixture();
+  try {
+    const values = inputValues({
+      llm_model: "us.anthropic.claude-opus-5-5",
+      llm_url: "",
+      llm_auth_token: "",
+      llm_use_anthropic: "",
+    });
+    const result = runStep(configure, values, fixture, {
+      OCR_LLM_PROVIDER: "bedrock",
+      OCR_AWS_REGION: "us-west-2",
+    });
+    assert.strictEqual(result.status, 0, `Configure OCR failed; ${resultDescription(result)}`);
+    const operations = configOperations(fixture);
+    const rendered = operations.map((args) => args.join(" "));
+    assert.ok(rendered.includes("config set provider bedrock"), `the provider must be set; ${JSON.stringify(rendered)}`);
+    assert.ok(
+      rendered.includes("config set providers.bedrock.aws_region us-west-2"),
+      `the region must be written to the provider entry; ${JSON.stringify(rendered)}`
+    );
+    assert.ok(
+      rendered.includes("config set model us.anthropic.claude-opus-5-5"),
+      `the model must become the provider's model; ${JSON.stringify(rendered)}`
+    );
+    assert.ok(rendered.includes("config set language English"), `language still applies; ${JSON.stringify(rendered)}`);
+    assert.ok(
+      !operations.some((args) => args[1] === "unset"),
+      "a provider run must not unset the provider it just set"
+    );
+    assert.ok(
+      !operations.some((args) => String(args[2]).startsWith("llm.")),
+      "a provider run must not write the llm block the resolver ignores"
+    );
+    const providerIndex = operations.findIndex((args) => args[2] === "provider");
+    const modelIndex = operations.findIndex((args) => args[2] === "model");
+    assert.ok(
+      providerIndex >= 0 && providerIndex < modelIndex,
+      "the model must be written after the provider, which is what creates the entry it belongs to"
+    );
+  } finally {
+    removeFixture(fixture);
+  }
+}
+
+function testConfigureProviderOmitsEmptyRegion() {
+  const configure = stepNamed("Configure OCR");
+  assert.ok(configure, "action.yml must retain the Configure OCR step");
+  const fixture = makeFixture();
+  try {
+    const values = inputValues({ llm_model: "us.anthropic.claude-opus-5-5", llm_url: "", llm_auth_token: "" });
+    const result = runStep(configure, values, fixture, { OCR_LLM_PROVIDER: "bedrock", OCR_AWS_REGION: "" });
+    assert.strictEqual(result.status, 0, `Configure OCR failed; ${resultDescription(result)}`);
+    const operations = configOperations(fixture);
+    assert.ok(
+      !operations.some((args) => String(args[2]).startsWith("providers.")),
+      "an empty region must leave the choice to the AWS chain instead of writing an empty value"
+    );
+    assert.ok(
+      operations.some((args) => args[2] === "provider" && args[3] === "bedrock"),
+      "the provider must still be set"
+    );
+  } finally {
+    removeFixture(fixture);
+  }
+}
+
+function testConfigureKeepsLlmBlockWithoutProvider() {
+  const configure = stepNamed("Configure OCR");
+  assert.ok(configure, "action.yml must retain the Configure OCR step");
+  const fixture = makeFixture();
+  try {
+    const values = inputValues({
+      llm_url: "https://llm.example.invalid/v1",
+      llm_model: "contract-model",
+      llm_use_anthropic: "false",
+      llm_auth_token: "contract-token",
+    });
+    const result = runStep(configure, values, fixture, { OCR_LLM_PROVIDER: "" });
+    assert.strictEqual(result.status, 0, `Configure OCR failed; ${resultDescription(result)}`);
+    const operations = configOperations(fixture);
+    assert.ok(
+      operations.some((args) => args[1] === "unset" && args[2] === "provider"),
+      "the llm path must still unset a stale provider"
+    );
+    const configured = configValues(operations);
+    assert.strictEqual(configured["llm.url"], "https://llm.example.invalid/v1");
+    assert.strictEqual(configured["llm.model"], "contract-model");
+    assert.ok(
+      !operations.some((args) => args[2] === "provider" && args[1] === "set"),
+      "an empty provider must not write one"
+    );
+  } finally {
+    removeFixture(fixture);
+  }
+}
+
+function testInstallRejectsProviderBelowV198() {
+  const install = installStep();
+  assert.ok(install, "action.yml must retain the Install OpenCodeReview step");
+  const cases = [
+    { output: "open-code-review 1.9.7 linux/amd64", provider: "bedrock", valid: false },
+    { output: "open-code-review 1.9.8 linux/amd64", provider: "bedrock", valid: true },
+    { output: "open-code-review v1.10.0 linux/amd64", provider: "bedrock", valid: true },
+    { output: "open-code-review 1.9.7 linux/amd64", provider: "", valid: true },
+  ];
+  for (const testCase of cases) {
+    const fixture = makeFixture();
+    try {
+      const result = runStep(install, inputValues({ ocr_version: "contract-test" }), fixture, {
+        OCR_FAKE_VERSION_OUTPUT: testCase.output,
+        OCR_LLM_PROVIDER: testCase.provider,
+      });
+      const message = `version ${JSON.stringify(testCase.output)} with llm_provider=${JSON.stringify(testCase.provider)}; ${resultDescription(result)}`;
+      if (testCase.valid) {
+        assert.strictEqual(result.status, 0, `should pass: ${message}`);
+      } else {
+        assert.notStrictEqual(result.status, 0, `should fail: ${message}`);
+        assert.match(
+          `${result.stdout}\n${result.stderr}`,
+          /::error::The llm_provider input requires OpenCodeReview v1\.9\.8 or newer/,
+          `the failure must name the llm_provider input and the version floor; ${message}`
+        );
+      }
+    } finally {
+      removeFixture(fixture);
+    }
+  }
+}
+
+function testFingerprintCoversProviderAndRegion() {
+  const range = stepNamed("Resolve review range");
+  assert.ok(range, "action.yml must retain the Resolve review range step");
+  assert.strictEqual(range.env.OCR_FP_LLM_PROVIDER, "${{ env.OCR_LLM_PROVIDER }}");
+  assert.strictEqual(range.env.OCR_FP_AWS_REGION, "${{ env.OCR_AWS_REGION }}");
+  assert.ok(range.script, "the resolve step must define a github-script body");
+  assert.match(
+    range.script,
+    /OCR_FP_LLM_PROVIDER[\s\S]{0,120}OCR_FP_AWS_REGION/,
+    "the provider and its region must enter the checkpoint fingerprint"
+  );
+  assert.match(
+    range.script,
+    /process\.env\.OCR_FP_LLM_PROVIDER\s*\?/,
+    "the provider axes must be appended only when a provider is set, so earlier checkpoints stay valid"
+  );
+}
+
+function testExampleReadmeDocumentsBedrockProvider() {
+  assert.match(EXAMPLE_README_TEXT, /llm_provider/, "the GitHub Actions README must document the llm_provider input");
+  assert.match(EXAMPLE_README_TEXT, /aws_region/, "the GitHub Actions README must document the aws_region input");
+  const section = EXAMPLE_README_TEXT.match(/^###[^\n]*[Bb]edrock[\s\S]*?(?=^### |^## )/m);
+  assert.ok(section, "the GitHub Actions README must have a Bedrock section");
+  assert.match(section[0], /v1\.9\.8/, "the Bedrock section must state the version floor");
+  assert.match(
+    section[0],
+    /configure-aws-credentials|id-token: write/,
+    "the Bedrock section must show how the ambient AWS credentials reach the job"
+  );
+  assert.match(
+    section[0],
+    /llm_url|llm_auth_token/,
+    "the Bedrock section must say what to do with the llm inputs it does not use"
+  );
+}
+
 const TESTS = [
   ["review_task_timeout names and describes the CLI task deadline", testReviewTaskTimeoutInputNameAndScope],
   ["llm_timeout defaults to the CLI's 5-minute timeout", testLlmTimeoutInputDefault],
@@ -2207,6 +2498,16 @@ const TESTS = [
   ["Publish the current report before propagating the review exit", testPublishBeforePropagatingReviewExit],
   ["Post review comments wires the app slug", testPostReviewCommentsWiresAppSlug],
   ["repository pushes review the full PR with inclusive inline deduplication", testFullReviewOnPush],
+  ["llm_provider and aws_region are optional, documented inputs", testProviderInputsAreOptionalAndDocumented],
+  ["llm_provider normalizes and aws_region passes through", testValidateNormalizesProviderAndRegion],
+  ["llm_provider refuses inputs the provider would silently ignore", testValidateRejectsProviderMisuse],
+  ["the provider extra_body exception tracks the input default", testProviderValidationTracksExtraBodyDefault],
+  ["a provider run configures only the provider, region, model and language", testConfigureProviderWritesOnlyProviderConfig],
+  ["an empty aws_region leaves the AWS chain alone", testConfigureProviderOmitsEmptyRegion],
+  ["the llm block is unchanged without a provider", testConfigureKeepsLlmBlockWithoutProvider],
+  ["Install OpenCodeReview rejects llm_provider below v1.9.8", testInstallRejectsProviderBelowV198],
+  ["the checkpoint fingerprint covers the provider and its region", testFingerprintCoversProviderAndRegion],
+  ["GitHub Actions README documents the Bedrock provider", testExampleReadmeDocumentsBedrockProvider],
 ];
 
 function main() {
