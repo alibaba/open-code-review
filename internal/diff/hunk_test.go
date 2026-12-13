@@ -293,3 +293,27 @@ diff --git a/b.go b/b.go
 		}
 	})
 }
+
+func TestParseHunks_MergedTypeChangeQuotedAndUnquotedHeaders(t *testing.T) {
+	raw := `diff --git "a/caf\303\251.go" "b/caf\303\251.go"
+deleted file mode 120000
+--- "a/caf\303\251.go"
++++ /dev/null
+@@ -1 +0,0 @@
+-target
+diff --git a/café.go b/café.go
+new file mode 100644
+--- /dev/null
++++ b/café.go
+@@ -0,0 +1,2 @@
++package main
++func F() {}`
+
+	hunks := ParseHunks(raw)
+	if len(hunks) != 2 {
+		t.Fatalf("expected 2 hunks across quoted/unquoted same-file headers, got %d", len(hunks))
+	}
+	if len(hunks[1].Lines) != 2 || hunks[1].Lines[1] != (HunkLine{Type: HunkAdded, Content: "func F() {}"}) {
+		t.Fatalf("unexpected second hunk lines: %+v", hunks[1].Lines)
+	}
+}
