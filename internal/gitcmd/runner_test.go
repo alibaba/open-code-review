@@ -125,6 +125,23 @@ func TestAnalysisRejectsPartialGrepInFullRepo(test *testing.T) {
 	if !errors.Is(err, ErrAnalysisGitRead) || stdout != "" || stderr != "" {
 		test.Fatalf("incomplete search: %q, %q, %v", stdout, stderr, err)
 	}
+	drain := func(stdout io.Reader) error {
+		_, err := io.Copy(io.Discard, stdout)
+		return err
+	}
+	offline := analysis.WithoutLazyFetch()
+	if err := offline.StreamGrep(test.Context(), repo, drain, args...); err != ErrAnalysisGitRead {
+		test.Fatalf("streamed partial match: %v", err)
+	}
+	args[4] = "missing"
+	if err := offline.StreamGrep(test.Context(), repo, drain, args...); err != ErrAnalysisGitRead {
+		test.Fatalf("streamed incomplete miss: %v", err)
+	}
+	err = offline.StreamGrep(test.Context(), repo, drain, args[:len(args)-1]...)
+	var exit *exec.ExitError
+	if !errors.As(err, &exit) || exit.ExitCode() != 1 {
+		test.Fatalf("streamed clean miss: %v", err)
+	}
 }
 
 func TestAnalysisGrepConfirmationDoesNotFetch(test *testing.T) {

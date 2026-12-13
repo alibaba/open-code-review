@@ -57,6 +57,14 @@ func TestSnapshotReadersAndRuleFilter(test *testing.T) {
 		test.Fatal(err)
 	}
 	defer setup.snapshot.Close()
+	if err := os.WriteFile(filepath.Join(repo, "pkg", "new.go"), []byte("edited later\n"), 0600); err != nil {
+		test.Fatal(err)
+	}
+	tree := reviewMemoryTree(cc, opts, setup)
+	data, err := tree.Git.Output(test.Context(), repo, "show", tree.Commit+":pkg/new.go")
+	if err != nil || tree.Workspace || string(data) != "added\n" {
+		test.Fatalf("memory did not use the captured workspace: %q, %v", data, err)
+	}
 	input := analysisInputForReview(cc, opts, &llmRuntime{}, "review", *setup.resolution).input
 	if cc.Resolver.Resolve("new.go") != "old.go" || !slices.Equal(input.ExcludePatterns, []string{"old.go", "cli.go"}) {
 		test.Fatalf("rule text and filters differ: %q, %v", cc.Resolver.Resolve("new.go"), input.ExcludePatterns)

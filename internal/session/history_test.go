@@ -192,6 +192,25 @@ func TestAppendTaskRecord_CopiesNativeAndReasoningContent(t *testing.T) {
 	}
 }
 
+func TestLastResponseNo(t *testing.T) {
+	sh := New("/tmp/repo", "main", "model", SessionOptions{})
+	if sh.LastResponseNo("file.go", MainTask) != 0 || len(sh.FileSessions) != 0 {
+		t.Fatal("checking for a response created a session before dispatch")
+	}
+	fs := sh.GetOrCreateFileSession("file.go")
+	resp := &llm.ChatResponse{Choices: []llm.Choice{{}}}
+	fs.AppendTaskRecord(PlanTask, nil).SetResponse(resp, 0)
+	fs.AppendTaskRecord(MainTask, nil).SetError(errors.New("cancelled"), 0)
+	if got := sh.LastResponseNo("file.go", MainTask); got != 0 {
+		t.Fatalf("failed request or plan counted as a main response: %d", got)
+	}
+	fs.AppendTaskRecord(MainTask, nil).SetResponse(resp, 0)
+	fs.AppendTaskRecord(MainTask, nil)
+	if got := sh.LastResponseNo("file.go", MainTask); got != 2 {
+		t.Fatalf("last answered request = %d, want 2", got)
+	}
+}
+
 func TestSetResponse(t *testing.T) {
 	sh := New("/tmp/repo", "main", "model", SessionOptions{})
 	fs := sh.GetOrCreateFileSession("file.go")

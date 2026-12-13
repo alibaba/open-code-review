@@ -264,6 +264,16 @@ func TestEmitRunResult_JSONManifestMatchesPersistedSessionEnd(t *testing.T) {
 	if err := builder.MarkFailed(b.ItemID, session.FailureProvider, "provider or subtask request failed"); err != nil {
 		t.Fatalf("fail b: %v", err)
 	}
+	decision := session.ReviewDecision{Stage: "review_filter", Outcome: "removed", Group: a.Path, Request: 1,
+		CandidateID: "c-0", Path: a.Path, StartLine: 9, EndLine: 10, ReasonCode: "filter_removed", ReasonSource: "model",
+		Reason: "The quoted lines do not show the claimed change."}
+	if err := builder.AddReviewDecision(decision); err != nil {
+		t.Fatal(err)
+	}
+	history := session.KnowledgeReview{Group: a.Path, Round: 1, Action: "shown", RecordIDs: []string{"one"}, PartialIDs: []string{"one"}}
+	if err := builder.AddKnowledgeReview(history); err != nil {
+		t.Fatal(err)
+	}
 	manifest, err := builder.Finalize(0)
 	if err != nil {
 		t.Fatalf("finalize manifest: %v", err)
@@ -290,8 +300,16 @@ func TestEmitRunResult_JSONManifestMatchesPersistedSessionEnd(t *testing.T) {
 	if err := json.Unmarshal([]byte(got), &cliOut); err != nil {
 		t.Fatalf("unmarshal CLI output: %v", err)
 	}
-	if len(cliOut.Manifest) == 0 {
-		t.Fatal("CLI output carried no manifest")
+	var emitted session.RunManifest
+	if err := json.Unmarshal(cliOut.Manifest, &emitted); err != nil {
+		t.Fatal(err)
+	}
+	if rows := emitted.KnowledgeReviews; len(rows) != 1 || !slices.Equal(rows[0].RecordIDs, history.RecordIDs) ||
+		!slices.Equal(rows[0].PartialIDs, history.PartialIDs) || rows[0].Action != history.Action {
+		t.Fatalf("CLI knowledge history = %+v", rows)
+	}
+	if !slices.Equal(emitted.ReviewDecisions, []session.ReviewDecision{decision}) {
+		t.Fatalf("CLI review decisions = %+v", emitted.ReviewDecisions)
 	}
 
 	path, err := session.SessionFilePath(repoDir, sh.SessionID)

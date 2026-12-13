@@ -22,13 +22,19 @@ import (
 type TaskType string
 
 const (
-	PlanTask              TaskType = "plan_task"
-	MainTask              TaskType = "main_task"
-	AnalysisTask          TaskType = "analysis_task"
-	MemoryCompressionTask TaskType = "memory_compression_task"
-	ReLocationTask        TaskType = "re_location_task"
-	ReviewFilterTask      TaskType = "review_filter_task"
-	GroupingTask          TaskType = "grouping_task"
+	PlanTask               TaskType = "plan_task"
+	MainTask               TaskType = "main_task"
+	AnalysisTask           TaskType = "analysis_task"
+	MemoryCompressionTask  TaskType = "memory_compression_task"
+	ReLocationTask         TaskType = "re_location_task"
+	ReviewFilterTask       TaskType = "review_filter_task"
+	BusinessReviewTask     TaskType = "business_review_task"
+	BusinessRefutationTask TaskType = "business_refutation_task"
+	BusinessOverlapTask    TaskType = "business_overlap_task"
+	BusinessRepairTask     TaskType = "business_repair_task"
+	BusinessEffectTask     TaskType = "business_effect_task"
+	BusinessImportTask     TaskType = "business_import_task"
+	GroupingTask           TaskType = "grouping_task"
 )
 
 const (
@@ -395,6 +401,26 @@ func (sh *SessionHistory) Finalize() error {
 		}
 	})
 	return sh.finalizeErr
+}
+
+// LastResponseNo returns the last successful request number between runs of a
+// task. Reading it before dispatch must not create a file session.
+func (sh *SessionHistory) LastResponseNo(filePath string, task TaskType) int {
+	sh.mu.Lock()
+	fs := sh.FileSessions[filePath]
+	sh.mu.Unlock()
+	if fs == nil {
+		return 0
+	}
+	fs.mu.Lock()
+	defer fs.mu.Unlock()
+	records := fs.TaskRecords[task]
+	for i := len(records) - 1; i >= 0; i-- {
+		if records[i].Response != nil {
+			return records[i].RequestNo
+		}
+	}
+	return 0
 }
 
 // AppendTaskRecord adds a new task record to the file session for the given

@@ -145,6 +145,16 @@ func copySnapshotIndex(source, destination string) error {
 	return os.Chtimes(destination, info.ModTime(), info.ModTime())
 }
 
+// LocalForRepository applies the same Git view as analysis but never fetches
+// missing objects while sampling historical evidence.
+func (r *Runner) LocalForRepository(ctx context.Context, repo string) (*Runner, error) {
+	view, err := r.ForAnalysis(ctx, repo)
+	if err != nil {
+		return nil, err
+	}
+	return view.WithoutLazyFetch(), nil
+}
+
 func (r *Runner) ForAnalysis(ctx context.Context, repo string) (*Runner, error) {
 	for _, key := range []string{
 		"GIT_DIR", "GIT_COMMON_DIR", "GIT_WORK_TREE", "GIT_IMPLICIT_WORK_TREE", "GIT_INDEX_FILE",
@@ -612,6 +622,16 @@ func (r *Runner) confirmGrepMiss(ctx context.Context, repoDir string, args ...st
 // The stdout read end is closed as soon as consume returns, so a descendant that
 // inherited the pipe cannot hold the semaphore past the call.
 func (r *Runner) Stream(ctx context.Context, repoDir string, consume func(stdout io.Reader) error, args ...string) error {
+	return r.stream(ctx, repoDir, consume, false, args...)
+}
+
+// StreamGrep preserves a clean grep miss (exit 1) while keeping Git diagnostics
+// private. Offline searches can report partial results even with exit 0.
+func (r *Runner) StreamGrep(ctx context.Context, repoDir string, consume func(io.Reader) error, args ...string) error {
+	return r.stream(ctx, repoDir, consume, true, args...)
+}
+
+func (r *Runner) stream(ctx context.Context, repoDir string, consume func(io.Reader) error, grep bool, args ...string) error {
 	if err := r.acquire(ctx); err != nil {
 		return err
 	}
@@ -650,12 +670,13 @@ func (r *Runner) Stream(ctx context.Context, repoDir string, consume func(stdout
 
 	var stderrBuf bytes.Buffer
 	var stderrWG sync.WaitGroup
+	var stderrBytes int64
 	stderrWG.Go(func() {
 		var sink io.Writer = &stderrBuf
 		if r.configuredRepo != "" {
 			sink = io.Discard
 		}
-		_, _ = io.Copy(sink, errPipe.r)
+		stderrBytes, _ = io.Copy(sink, errPipe.r)
 	})
 
 	// consume runs in its own goroutine so that a read blocked on an inherited
@@ -684,6 +705,15 @@ func (r *Runner) Stream(ctx context.Context, repoDir string, consume func(stdout
 	}
 	if consumeErr != nil {
 		return consumeErr
+	}
+	if grep && r.configuredRepo != "" {
+		if stderrBytes > 0 {
+			return ErrAnalysisGitRead
+		}
+		var exit *exec.ExitError
+		if errors.As(waitErr, &exit) && exit.ExitCode() == 1 {
+			return waitErr
+		}
 	}
 	if waitErr != nil {
 		if r.analysisExitError(waitErr) {

@@ -17,6 +17,7 @@ import (
 	"github.com/alibaba/open-code-review/internal/agent"
 	"github.com/alibaba/open-code-review/internal/config/toolsconfig"
 	"github.com/alibaba/open-code-review/internal/diff"
+	"github.com/alibaba/open-code-review/internal/knowledge"
 	"github.com/alibaba/open-code-review/internal/llm"
 	"github.com/alibaba/open-code-review/internal/mcp"
 	"github.com/alibaba/open-code-review/internal/model"
@@ -30,6 +31,12 @@ import (
 )
 
 type reviewOptions struct {
+	memoryDB                string
+	reviewID                string
+	memorySync              bool
+	memoryDiscussions       []string
+	memoryAsOf              string
+	memoryTime              time.Time
 	rulePath                string
 	repoDir                 string
 	from                    string
@@ -225,7 +232,17 @@ func executeReviewContext(ctx context.Context, opts reviewOptions) (retErr error
 	if snapshot != nil {
 		defer func() { retErr = errors.Join(retErr, snapshot.Close()) }()
 	}
-	if err := validateResumeIdentity(ctx, cc, opts, rt, resumeState, codeTools); err != nil {
+	discoveryBudget := reviewDiscoveryBudget{limit: opts.maxTokensBudget}
+	if opts.memorySync && resumeState == nil {
+		if err := syncReviewBase(ctx, cc, opts, codeTools, rt, &discoveryBudget); err != nil {
+			return fmt.Errorf("sync review memory: %w", err)
+		}
+	}
+	memories, err := reviewMemory(ctx, cc, opts, codeTools)
+	if err != nil {
+		return fmt.Errorf("load review memory: %w", err)
+	}
+	if err := validateResumeIdentity(ctx, cc, opts, rt, resumeState, codeTools, memories); err != nil {
 		return err
 	}
 	if codeTools.access != nil {
@@ -258,6 +275,11 @@ func executeReviewContext(ctx context.Context, opts reviewOptions) (retErr error
 	planToolDefs = append(planToolDefs, mcpToolDefs...)
 	mainToolDefs = append(mainToolDefs, mcpToolDefs...)
 
+	var memoryTree *knowledge.Tree
+	if len(memories) != 0 {
+		tree := reviewMemoryTree(cc, opts, codeTools)
+		memoryTree = &tree
+	}
 	ag := agent.New(agent.Args{
 		AnalysisEnabled:       opts.analysis,
 		RepoDir:               cc.RepoDir,
@@ -267,6 +289,9 @@ func executeReviewContext(ctx context.Context, opts reviewOptions) (retErr error
 		ReviewMode:            reviewModeFromOptions(opts),
 		Template:              *cc.Template,
 		SystemRule:            cc.Resolver,
+		Knowledge:             memories,
+		KnowledgeTree:         memoryTree,
+		KnowledgeUsage:        &discoveryBudget.usage,
 		FileFilter:            cc.FileFilter,
 		LLMClient:             rt.Client,
 		RetryCollector:        rt.RetryCollector,
@@ -490,11 +515,12 @@ func loadReviewResumeState(repoDir string, opts reviewOptions) (*session.ResumeS
 // command line: both default to the empty string and nothing else can set them,
 // so a provider that changed via config file or environment stays implicit —
 // which is the transition this check exists to reject.
-func validateResumeIdentity(ctx context.Context, cc *commonContext, opts reviewOptions, rt *llmRuntime, state *session.ResumeState, setup *reviewCodeTools) error {
+func validateResumeIdentity(ctx context.Context, cc *commonContext, opts reviewOptions, rt *llmRuntime, state *session.ResumeState, setup *reviewCodeTools, memories knowledge.Snapshot) error {
 	if state == nil {
 		return nil
 	}
 	args := agent.Args{
+		Knowledge:  memories,
 		RepoDir:    cc.RepoDir,
 		From:       opts.from,
 		To:         opts.to,

@@ -26,6 +26,7 @@ import (
 	"github.com/alibaba/open-code-review/internal/config/template"
 	"github.com/alibaba/open-code-review/internal/diff"
 	"github.com/alibaba/open-code-review/internal/gitcmd"
+	"github.com/alibaba/open-code-review/internal/knowledge"
 	"github.com/alibaba/open-code-review/internal/llm"
 	"github.com/alibaba/open-code-review/internal/llmloop"
 	"github.com/alibaba/open-code-review/internal/model"
@@ -53,6 +54,9 @@ func NewCommentWorkerPool(workerCount int) *CommentWorkerPool {
 
 // Args holds all dependencies and configuration needed to run a review session.
 type Args struct {
+	Knowledge       knowledge.Snapshot
+	KnowledgeTree   *knowledge.Tree
+	KnowledgeUsage  *llm.UsageInfo
 	AnalysisEnabled bool
 	// RepoDir is the root of the git repository.
 	RepoDir string
@@ -257,6 +261,7 @@ func New(args Args) *Agent {
 		NewRequestMeta:  a.newRequestMeta,
 		MaxTokensBudget: args.MaxTokensBudget,
 	})
+	a.runner.RecordUsage(args.KnowledgeUsage)
 	return a
 }
 
@@ -1103,6 +1108,12 @@ func (a *Agent) sourceArtifactSHA256() string {
 // digest. Rule order is significant (first match wins) and never sorted.
 func (a *Agent) ruleConfigSHA256() string {
 	var fields []string
+	if identity := a.args.Knowledge.Identity(); identity != "" {
+		fields = append(fields, "review-knowledge-v20", identity)
+		if slices.ContainsFunc(a.args.Knowledge, isReviewReply) {
+			fields = append(fields, "linked-reply-v2")
+		}
+	}
 	if cc, ok := a.args.SystemRule.(interface{ CanonicalConfig() []string }); ok {
 		fields = append(fields, cc.CanonicalConfig()...)
 	}
@@ -1419,8 +1430,7 @@ func (a *Agent) buildMainTaskMessages(rule, changeFiles, diffs, planResult, conf
 
 // checkPromptBudget validates that the rendered messages fit within the token
 // limit. Returns a *subtaskStop when they do not, nil otherwise.
-func (a *Agent) checkPromptBudget(ctx context.Context, messages []llm.Message, groupKey string, round int) *subtaskStop {
-	tokenCount := llmloop.CountMessagesTokens(messages)
+func (a *Agent) checkPromptBudget(ctx context.Context, tokenCount int, groupKey string, round int) *subtaskStop {
 	maxAllowed := a.args.Template.MaxTokens
 	tokenLimit := llmloop.PromptTokenLimit(maxAllowed)
 	if tokenCount <= tokenLimit {
@@ -1538,6 +1548,7 @@ func (a *Agent) executeGroupSubtask(ctx context.Context, g FileGroup) (bool, *su
 	}
 
 	var (
+		history   reviewHistory
 		confirmed []model.LlmComment
 		lastStop  *subtaskStop
 		completed bool
@@ -1567,14 +1578,20 @@ func (a *Agent) executeGroupSubtask(ctx context.Context, g FileGroup) (bool, *su
 
 		confirmedText := buildConfirmedCommentsBlock(confirmed)
 		messages := a.buildMainTaskMessages(rule, changeFilesExcludingGroup, concatenatedDiffs, roundPlan, confirmedText)
+		messages, tokenCount := a.withReviewHistory(messages, g.Diffs, &history)
 
-		if stop := a.checkPromptBudget(ctx, messages, groupKey, round); stop != nil {
+		if stop := a.checkPromptBudget(ctx, tokenCount, groupKey, round); stop != nil {
 			if round == 1 {
 				return false, stop, nil
 			}
 			break
 		}
 
+		trace := len(history.packet.Facts) != 0 || history.packet.Limited
+		var priorResponse int
+		if trace {
+			priorResponse = a.session.LastResponseNo(groupKey, session.MainTask)
+		}
 		mainCompleted, mainStop, err := func() (bool, llmloop.MainLoopStop, error) {
 			ctx, mainSpan := telemetry.StartSpan(ctx, "main.loop")
 			defer mainSpan.End()
@@ -1589,6 +1606,9 @@ func (a *Agent) executeGroupSubtask(ctx context.Context, g FileGroup) (bool, *su
 			return completed, stop, nil
 		}()
 
+		if trace && (mainCompleted || a.session.LastResponseNo(groupKey, session.MainTask) > priorResponse) {
+			a.recordReviewHistory(groupKey, round, history.packet)
+		}
 		if err != nil {
 			if round == 1 {
 				return false, nil, err
@@ -1601,6 +1621,9 @@ func (a *Agent) executeGroupSubtask(ctx context.Context, g FileGroup) (bool, *su
 		// Drain async comment workers before computing deltas.
 		if a.args.CommentWorkerPool != nil {
 			a.args.CommentWorkerPool.AwaitKey(groupKey)
+		}
+		if len(a.args.Knowledge) > 0 && !history.hadDrafts {
+			history.hadDrafts = a.groupHasComments(g)
 		}
 		a.executeGroupReviewFilter(ctx, g, baseline)
 
@@ -1649,6 +1672,20 @@ func (a *Agent) executeGroupSubtask(ctx context.Context, g FileGroup) (bool, *su
 
 	if lastStop != nil {
 		return false, lastStop, nil
+	}
+	if completed {
+		g.business = a.reviewBusinessContext(a.args.Knowledge, g.Diffs)
+		if len(g.business.rules) > 0 {
+			action, reason := history.followUp(g.business)
+			a.recordKnowledgeReview(session.KnowledgeReview{Group: groupKey, Action: action, ReasonCode: reason,
+				PartialIDs: g.business.partialIDs, Limited: g.business.limited}, g.business.rules)
+			if action != "skipped" {
+				a.verifyBusinessFindings(ctx, g, rule, concatenatedDiffs)
+			}
+			a.groupBusinessRepairs(ctx, g)
+		} else if g.business.limited {
+			a.recordKnowledgeReview(session.KnowledgeReview{Group: groupKey, Action: "omitted", ReasonCode: "budget_limited", Limited: true}, nil)
+		}
 	}
 	return completed, nil, nil
 }
@@ -1832,7 +1869,6 @@ func (a *Agent) resolveGroupSystemRule(diffs []model.Diff) string {
 	return sb.String()
 }
 
-// executeGroupPlanPhase runs the plan phase for a file group.
 func (a *Agent) executeGroupPlanPhase(ctx context.Context, g FileGroup, concatenatedDiffs, changeFiles, rule string) (string, error) {
 	ctx, span := telemetry.StartSpan(ctx, "plan.execute")
 	defer span.End()
@@ -1978,7 +2014,8 @@ func (a *Agent) executeGroupReviewFilter(ctx context.Context, g FileGroup, from 
 	rec.SetResponse(resp, duration)
 	a.runner.RecordUsage(resp.Usage)
 
-	indices := parseFilterToolCalls(resp.ToolCalls(), len(candidates))
+	calls := resp.ToolCalls()
+	indices := parseFilterToolCalls(calls, len(candidates))
 	if indices == nil {
 		indices = parseFilterResponse(resp.Content(), len(candidates))
 	}
@@ -2006,6 +2043,20 @@ func (a *Agent) executeGroupReviewFilter(ctx context.Context, g FileGroup, from 
 	for path, idxSet := range perPath {
 		a.args.CommentCollector.RemoveByPathAndIndices(path, idxSet)
 		totalRemoved += len(idxSet)
+	}
+	reasons := filterRemovalReasons(calls)
+	for i := range indices {
+		candidate := candidates[i].cm
+		id := fmt.Sprintf("c-%d", i)
+		why := modelRejection("filter_removed", reasons[id])
+		if why.source == "unavailable" {
+			why.reason = "The filter removed this comment without supplying an attributable per-candidate reason."
+		}
+		a.recordReviewDecision(session.ReviewDecision{
+			Stage: string(session.ReviewFilterTask), Outcome: "removed", Group: groupKey, Request: rec.RequestNo,
+			CandidateID: id, Path: candidate.Path, StartLine: candidate.StartLine, EndLine: candidate.EndLine,
+			ReasonCode: why.code, ReasonSource: why.source, Reason: why.reason,
+		})
 	}
 	telemetry.Event(ctx, "review_filter.completed",
 		attribute.String("group.label", groupKey),

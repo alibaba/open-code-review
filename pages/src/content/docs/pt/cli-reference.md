@@ -18,6 +18,7 @@ Usage:
 Commands:
   review, r    Start a code review
   rules        Inspect and debug review rules
+  memory       Manage versioned repository evidence for review
   config       Manage configuration settings
   llm          LLM utility commands
   viewer       Start the WebUI session viewer
@@ -69,6 +70,7 @@ ocr review --commit HEAD | gh issue comment 123 --body-file -
 | Comando                                    | Alias                                                | O que faz                                                                     |
 | ------------------------------------------ | ---------------------------------------------------- | ----------------------------------------------------------------------------- |
 | `ocr review`                               | `ocr r`                                              | Roda uma revisão de código e emite comentários.                               |
+| `ocr memory`                               | —                                                    | Extrai regras do repositório, consulta fontes e registra decisões de revisão.  |
 | `ocr scan`                                 | `ocr s`                                              | Varre arquivos inteiros sem exigir um diff do Git.                            |
 | `ocr rules check <file>`                   | —                                                    | Mostra qual regra se aplica a um caminho de arquivo e de onde ela veio.       |
 | `ocr config set <key> <value>`             | —                                                    | Salva um valor de configuração em `~/.opencodereview/config.json`.            |
@@ -144,6 +146,8 @@ alterações staged + unstaged + não rastreadas do repositório do diretório a
 > O snapshot inclui os arquivos rastreados e os não rastreados que o Git não ignora, sem alterar o índice, as referências ou o banco de objetos do repositório. Ferramentas MCP externas não são iniciadas porque suas leituras não podem ser limitadas ao snapshot. Se a captura falhar em uma nova revisão, a Review lê o workspace atual e a Analysis informa o motivo.
 > `--resume` funciona com revisões de intervalo, de commit e do workspace e não pode ser
 > combinada com `--preview`.
+
+Use `--memory-db <caminho>` para consultar o banco de conhecimento e `--memory-sync` para atualizá-lo a partir da base antes da revisão. Adicione `--review-id <id>` para aplicar decisões específicas deste PR, MR ou revisão local. Veja [memória de revisão](#ocr-memory).
 
 ### Seleção do LLM por execução {#per-run-llm-selection}
 
@@ -602,6 +606,84 @@ repositório diferente, ou nenhum, é recusada: apague-a só pelo ID.
 | --------------- | ----------------------- | ---------------------------------------------------- |
 | `--repo <path>` | todos os repositórios   | Procura a sessão apenas neste repositório.           |
 | `--yes`, `-y`   | `false`                 | Pula a confirmação.                                  |
+
+## `ocr memory` {#ocr-memory}
+
+Use um banco de dados SQLite confiável fora do diretório do projeto. Defina `DB` com o caminho absoluto do arquivo. Para extrair conhecimento da revisão de base e aplicá-lo a uma mudança localmente ou na CI, rode o comando abaixo.
+
+```bash
+ocr review --from main --to HEAD --memory-db "$DB" --memory-sync
+```
+
+O OCR examina uma amostra de código, configurações, testes próximos, mensagens de commit e versões anteriores dos arquivos na base da comparação. Os caminhos e as linhas alteradas orientam a busca. A implementação proposta é avaliada à luz das evidências encontradas na base.
+
+Adicione `--memory-discussions <url-ou-arquivo>` para importar discussões de revisão. Para um pull request do GitHub ou um merge request do GitLab, autentique-se com `gh` ou `glab` e use a URL de um remoto do repositório. Outros fluxos podem fornecer um array JSON com `id` estável e `body` em cada objeto. Os campos `path`, `revision`, `url`, `created_at`, `updated_at` e `expires_at` são opcionais. Use datas e horas no formato RFC 3339.
+
+Para reaproveitar as respostas a comentários de linha após um novo push no GitHub, rode o comando em um checkout que contenha as duas revisões.
+
+```bash
+ocr review --from main --to HEAD --memory-db "$DB" --memory-sync --memory-discussions "$PR_URL"
+```
+
+O OCR associa cada resposta ao comentário original e registra o commit informado pelo GitHub no envio da revisão. Antes de retirar ou editar um apontamento sobre essas linhas, ele verifica se a explicação continua válida no código atual. Repita a sincronização para importar novas respostas. Para reutilizar as já importadas, use `--memory-db "$DB" --review-id "$PR_URL"`. Informe o ID da revisão ao combinar várias fontes de discussão ou revisar apenas as mudanças desde o push anterior.
+
+Se o OCR localizar a mesma operação em uma função de Go, Python ou JavaScript que mudou, ele poderá reavaliar o problema mesmo sem um novo comentário preliminar. Uma verificação independente compara o código no momento da resposta com a mudança atual. Ela confere se a explicação era válida naquela versão e se a mudança voltou a causar o problema.
+
+Em uma exportação JSON local, informe o mesmo `review_id` e `path` no comentário original e na resposta. Inclua `published_at`, `published_revision` e `updated_at` em ambos. No comentário original, informe `original_revision`, `start_line` e `end_line` do lado direito do diff e o trecho exato em `source_quote`. Na resposta, preencha `reply_to` com o `id` do comentário original. Passe o ID da revisão a `--review-id`. Discussões sem o commit de envio ainda podem servir de fonte para a extração.
+
+Para um comentário sobre o arquivo inteiro, informe `path` e `original_revision`. O OCR verifica essa versão no Git e pode exibir a discussão como parte do histórico do arquivo quando ele mudar.
+
+Para uma função de nível superior em Python, o OCR pode seguir uma importação relativa na revisão de base e localizar uma chamada direta em outro módulo. Ele verifica como o chamador usa o resultado e, se necessário, consulta campos, consumidores ou testes nas duas revisões. Na extração separada, use `--at caminho:linha` para orientar essa busca.
+
+Após um merge com squash, o OCR pode recuperar um comentário do lado direito do diff se a plataforma confirmar o merge e as linhas citadas identificarem um único trecho tanto na versão integrada quanto na selecionada. O registro preserva a revisão original, as linhas de código, o commit e o horário do merge. Essa evidência fica disponível para revisões históricas a partir do merge.
+
+Para manter o banco separadamente, extraia as regras de um commit escolhido e dê aos jobs de revisão acesso somente para leitura.
+
+```bash
+ocr memory sync --ref main --scope src/payments --memory-db "$DB" \
+  --discussions review-notes.json
+ocr memory list --search refund --memory-db "$DB"
+ocr memory feedback "$RULE_ID" --action confirm --reason "Confere com o contrato de liquidação" --memory-db "$DB"
+ocr review --from main --to HEAD --memory-db "$DB"
+```
+
+`sync` usa o modelo configurado. Para substituí-lo nessa execução, use `--provider` e `--model`. Cada regra proposta inclui o escopo, as condições e as linhas que a sustentam. O relatório mostra fontes aceitas, registros rejeitados e limites da amostragem. Use `--path` ou `--at caminho:linha` para priorizar evidências. Para reproduzir uma revisão histórica, informe o mesmo instante em `sync --as-of` e `review --memory-as-of`. Nesse caso, o OCR precisa saber quando cada comentário foi editado pela última vez. Se as entradas permanecerem iguais, a próxima sincronização poderá reutilizar o resultado salvo.
+
+### Restrições explícitas e decisões {#explicit-constraints-and-decisions}
+
+```bash
+ocr memory learn contracts/payment.json --scope src/payments --memory-db "$DB"
+ocr memory decide src/api/charge.go --evidence-lines 18-22 --scope src/payments/charge.go \
+  --review-id PR-43 --finding "Multiplique o valor por 100" \
+  --reason "O valor recebido já está em centavos" --memory-db "$DB"
+ocr memory list --review-id PR-43 --search centavos --memory-db "$DB"
+ocr review --from main --to HEAD --review-id PR-43 --memory-db "$DB"
+ocr memory revoke "$MEMORY_ID" --memory-db "$DB"
+```
+
+Para um JSON Schema com `{"properties":{"unit":{"const":"cents"}}}`, `learn` registra a restrição, o commit, o caminho e a propriedade. Também aceita `enum` com valores escalares diretamente na propriedade. Selecione uma propriedade com `--property` e um commit com `--ref` (padrão `HEAD`). O escopo é o arquivo ou diretório ao qual o esquema se aplica.
+
+Uma decisão pode citar um arquivo do repositório, como o chamador, um teste de regressão ou um contrato. Informe o arquivo revisado como escopo, o ID da revisão, o apontamento e a justificativa. Registre apenas texto que possa ser enviado ao modelo configurado.
+
+### Como a revisão usa o conhecimento {#how-review-uses-knowledge}
+
+`list --ref <commit>` mostra o estado de cada registro. Uma restrição de esquema pode ser verificada (`verified`). Regras extraídas pelo modelo começam como candidatas (`candidate`) e podem passar a vigentes (`current`) após confirmação humana e validação das evidências. Uma justificativa específica de um PR é histórica (`historical`) e precisa ser conferida novamente. O OCR também identifica evidências alteradas ou indisponíveis e regras conflitantes, expiradas, rejeitadas ou substituídas. Em um clone raso, disponibilize os commits citados e seus ancestrais.
+
+Para corrigir uma regra, use `feedback --action reject` ou `feedback --action replace --replacement <id>` com uma justificativa. Para limitar a validade de uma decisão, use `decide --expires-at <RFC3339>`.
+
+Na revisão inicial, o agente recebe o diff junto com as discussões, correções anteriores e regras pertinentes. Ele confere se a correção ainda explica o comportamento atual. Quando a mudança altera uma regra da base, o agente compara o significado anterior com o código atual e segue as chamadas, os testes ou a configuração para verificar o efeito no mesmo cenário.
+
+Uma verificação independente avalia a condição e a consequência de um apontamento antes de retirá-lo, mesmo que ele tenha sido reformulado. Se a evidência for inconclusiva, o comentário original permanece. `--no-filter` preserva os apontamentos originais. Em `ocr review --format json`, o campo `manifest.review_decisions` identifica a etapa, o candidato e o motivo da rejeição. Se o modelo não fornecer uma explicação que possa ser atribuída ao candidato, o registro indica `reason_source: "unavailable"`. Os comentários finais ficam em `comments`.
+
+Em `manifest.knowledge_reviews`, cada rodada numerada lista os registros apresentados ao revisor. `partial_ids` identifica os registros com evidências abreviadas e `budget_limited` indica que o limite do prompt afetou a seleção. A decisão de cada grupo inclui um `reason_code`. Com `would_skip`, o OCR ainda solicita a verificação dentro do orçamento habitual. Com `skipped`, o OCR omite essa verificação.
+
+As decisões anteriores valem apenas para o ID de revisão correspondente. Em Go e Python, um trecho citado pode continuar válido depois de mudar de lugar. Alterar a condição de proteção ou perder a evidência invalida a justificativa anterior. Para uma expressão herdada, o OCR pode conferir os dois lados da substituição de uma linha. Usar apenas o diff exige o mesmo apontamento registrado. Uma reformulação exige evidência atual independente.
+
+Quando uma discussão documenta uma decisão de implantação, o OCR verifica se ela vale para o ponto de entrada modificado. Ele compara o resultado esperado com os resultados anterior e atual para a mesma entrada. Mesmo sem uma regra extraída, uma discussão datada sobre um arquivo pode orientar a busca pela definição ou configuração em uso. O OCR cita a decisão e a implementação ao apontar uma violação. Se o comentário original já descreve a mesma falha nas mesmas linhas, ele é mantido.
+
+O OCR também pode relacionar duas funções no mesmo arquivo ou seguir uma importação local compatível. Ele confere se o valor intermediário de fato afeta o resultado retornado ou armazenado. Se não conseguir identificar as funções sem ambiguidade, registra um aviso e preserva a revisão original.
+
+Uma revogação vale para execuções futuras, inclusive se a mesma afirmação for importada de outro commit. Se a evidência aplicável mudar, a revisão precisa ser reiniciada. O banco separa os registros pela URL normalizada do remoto de origem ou, na ausência de um remoto de rede, pelo diretório comum do Git.
 
 ## `ocr rules` {#ocr-rules}
 
