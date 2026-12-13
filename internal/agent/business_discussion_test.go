@@ -44,27 +44,39 @@ func TestScopedDiscussionConstrainsTheReviewedScenario(t *testing.T) {
 		t.Fatalf("scoped, independently grounded violation: %v %v", add, err)
 	}
 	for _, tc := range []struct {
-		name string
-		edit func(*discussionAssessment)
+		name, code string
+		edit       func(*discussionAssessment)
 	}{
-		{"invented clause", func(a *discussionAssessment) { a.DecisionQuote = "every consignment requires express" }},
-		{"non-specific clause", func(a *discussionAssessment) { a.DecisionQuote = "the" }},
-		{"another decision", func(a *discussionAssessment) { a.Reference = "review-22" }},
-		{"another path", func(a *discussionAssessment) { a.Path = "billing.go" }},
-		{"unsupported entry point", func(a *discussionAssessment) { a.ScopeQuote = "if isPickup(order) {" }},
-		{"discussion as live source", func(a *discussionAssessment) { a.ScopeQuote = terms }},
-		{"no input", func(a *discussionAssessment) { a.Input = "" }},
-		{"same expected and observed", func(a *discussionAssessment) { a.After = a.Expected }},
-		{"inherited behavior", func(a *discussionAssessment) { a.Before = a.After }},
-		{"different existing violation", func(a *discussionAssessment) { a.Before = "on hold" }},
-		{"no located violation", func(a *discussionAssessment) { a.Violation = nil }},
+		{"invented clause", "discussion_quote_unverified", func(a *discussionAssessment) { a.DecisionQuote = "every consignment requires express" }},
+		{"non-specific clause", "discussion_quote_unverified", func(a *discussionAssessment) { a.DecisionQuote = "the" }},
+		{"another decision", "discussion_out_of_scope", func(a *discussionAssessment) { a.Reference = "review-22" }},
+		{"another path", "discussion_out_of_scope", func(a *discussionAssessment) { a.Path = "billing.go" }},
+		{"unsupported entry point", "discussion_scope_unverified", func(a *discussionAssessment) { a.ScopeQuote = "if isPickup(order) {" }},
+		{"discussion as live source", "discussion_scope_unverified", func(a *discussionAssessment) { a.ScopeQuote = terms }},
+		{"no input", "discussion_case_incomplete", func(a *discussionAssessment) { a.Input = "" }},
+		{"same expected and observed", "discussion_regression_unverified", func(a *discussionAssessment) { a.After = a.Expected }},
+		{"inherited behavior", "discussion_regression_unverified", func(a *discussionAssessment) { a.Before = a.After }},
+		{"different existing violation", "discussion_regression_unverified", func(a *discussionAssessment) { a.Before = "on hold" }},
+		{"unknown verdict", "discussion_verdict_invalid", func(a *discussionAssessment) { a.Verdict = "maybe" }},
+		{"no located violation", "", func(a *discussionAssessment) { a.Violation = nil }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			a := assessment
 			tc.edit(&a)
-			add, err := run(t, g, nil, a)
+			group := g
+			var why reviewRejection
+			group.business.report = func(c businessCheck, stage string, r reviewRejection) {
+				if stage != "business_applicability" || c.diagnosticID != "a-0" {
+					t.Fatalf("wrong candidate or stage %s: %+v", stage, c)
+				}
+				why = r
+			}
+			add, err := run(t, group, nil, a)
 			if err == nil || len(add) != 0 {
 				t.Fatalf("unverified branch published: %v %v", add, err)
+			}
+			if why.code != tc.code {
+				t.Fatalf("wrong reason for the rejected proposal: %+v", why)
 			}
 		})
 	}
@@ -95,8 +107,15 @@ func TestScopedDiscussionConstrainsTheReviewedScenario(t *testing.T) {
 	g.business = selectBusinessContext(knowledge.Snapshot{rule}, g.Diffs)
 	uncertain := assessment
 	uncertain.Verdict, uncertain.Reference, uncertain.Violation = "unknown", other.Reference, nil
-	if add, err := run(t, g, nil, assessment, uncertain); err != nil || len(add) != 0 {
-		t.Fatal("an unresolved decision permitted a conditional finding")
+	var rejected reviewRejection
+	g.business.report = func(_ businessCheck, _ string, why reviewRejection) { rejected = why }
+	if add, err := run(t, g, nil, assessment, uncertain); err == nil || len(add) != 0 || rejected.code != "same_claim_unresolved" || rejected.source != "unavailable" {
+		t.Fatalf("the inconclusive assessment of the same claim should block it: %+v, %v, %+v", add, err, rejected)
+	}
+	uncertain.ScopePath, uncertain.ScopeQuote, uncertain.Input = "", "", ""
+	rejected = reviewRejection{}
+	if add, err := run(t, g, nil, assessment, uncertain); err != nil || len(add) != 1 || rejected.code != "" {
+		t.Fatalf("an unlocated assessment of another discussion blocked the valid case: %+v, %v, %+v", add, err, rejected)
 	}
 	independent := assessment
 	independent.ScopePath, independent.ScopeQuote = routingPolicy, routingSource

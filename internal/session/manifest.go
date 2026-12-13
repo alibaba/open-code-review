@@ -4,12 +4,14 @@
 package session
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"path"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -286,22 +288,43 @@ type ManifestExecution struct {
 	RuntimeConfigSHA256   string `json:"runtime_config_sha256,omitempty"`
 }
 
+// ReviewDecision describes a submitted candidate's diagnostic disposition.
+type ReviewDecision struct {
+	Stage        string `json:"stage"`
+	Outcome      string `json:"outcome"`
+	Group        string `json:"group"`
+	Request      int    `json:"request,omitempty"`
+	CandidateID  string `json:"candidate_id"`
+	TargetID     string `json:"target_id,omitempty"`
+	Path         string `json:"path,omitempty"`
+	StartLine    int    `json:"start_line,omitempty"`
+	EndLine      int    `json:"end_line,omitempty"`
+	ProposedLine int    `json:"proposed_line,omitempty"`
+	RecordID     string `json:"record_id,omitempty"`
+	SourceID     string `json:"source_id,omitempty"`
+	Reference    string `json:"reference,omitempty"`
+	ReasonCode   string `json:"reason_code"`
+	ReasonSource string `json:"reason_source"`
+	Reason       string `json:"reason"`
+}
+
 // RunManifest is the immutable, versioned coverage snapshot of a single run.
 // It is produced once, at Finalize, and is the same object serialized to both
 // the CLI JSON and the persisted session, so the two outlets can never compute
 // coverage differently.
 type RunManifest struct {
-	SchemaVersion string             `json:"schema_version"`
-	RunID         string             `json:"run_id"`
-	ParentRunID   string             `json:"parent_run_id,omitempty"`
-	Operation     string             `json:"operation"`
-	TerminalState TerminalState      `json:"terminal_state"`
-	Repository    ManifestRepository `json:"repository"`
-	Input         ManifestInput      `json:"input"`
-	Execution     ManifestExecution  `json:"execution"`
-	Coverage      Coverage           `json:"coverage"`
-	RunFailure    *RunFailure        `json:"run_failure,omitempty"`
-	ElapsedMS     int64              `json:"elapsed_ms"`
+	SchemaVersion   string             `json:"schema_version"`
+	RunID           string             `json:"run_id"`
+	ParentRunID     string             `json:"parent_run_id,omitempty"`
+	Operation       string             `json:"operation"`
+	TerminalState   TerminalState      `json:"terminal_state"`
+	Repository      ManifestRepository `json:"repository"`
+	Input           ManifestInput      `json:"input"`
+	Execution       ManifestExecution  `json:"execution"`
+	Coverage        Coverage           `json:"coverage"`
+	ReviewDecisions []ReviewDecision   `json:"review_decisions,omitempty"`
+	RunFailure      *RunFailure        `json:"run_failure,omitempty"`
+	ElapsedMS       int64              `json:"elapsed_ms"`
 }
 
 // itemState is the internal per-item lifecycle. Every registered item starts as
@@ -359,8 +382,9 @@ type ManifestBuilder struct {
 	input       ManifestInput
 	execution   ManifestExecution
 
-	runFailure     *RunFailure
-	pendingFailure *pendingFailureCause
+	runFailure      *RunFailure
+	pendingFailure  *pendingFailureCause
+	reviewDecisions []ReviewDecision
 
 	sealed bool
 	frozen bool
@@ -746,6 +770,27 @@ func sanitizeReason(s string) string {
 	return s
 }
 
+// AddReviewDecision preserves a candidate disposition independently of file coverage.
+func (b *ManifestBuilder) AddReviewDecision(d ReviewDecision) error {
+	if b == nil {
+		return errNilBuilder
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.frozen {
+		return errFrozen
+	}
+	d.Reason = sanitizeReason(d.Reason)
+	d.CandidateID = sanitizeReason(d.CandidateID)
+	d.RecordID = sanitizeReason(d.RecordID)
+	d.SourceID = sanitizeReason(d.SourceID)
+	d.Reference = sanitizeReason(d.Reference)
+	d.TargetID = sanitizeReason(d.TargetID)
+	d.Path = sanitizeReason(d.Path)
+	b.reviewDecisions = append(b.reviewDecisions, d)
+	return nil
+}
+
 // MarkCompleted records that the item's subtask completed. Whether it produced
 // comments does not affect completion.
 func (b *ManifestBuilder) MarkCompleted(itemID string) error {
@@ -862,18 +907,25 @@ func (b *ManifestBuilder) Finalize(elapsed time.Duration) (RunManifest, error) {
 		}
 		return RunManifest{}, err
 	}
+	slices.SortFunc(b.reviewDecisions, func(a, b ReviewDecision) int {
+		return cmp.Or(cmp.Compare(a.Group, b.Group), cmp.Compare(a.Request, b.Request),
+			cmp.Compare(a.CandidateID, b.CandidateID), cmp.Compare(a.Stage, b.Stage),
+			cmp.Compare(a.Path, b.Path), cmp.Compare(a.StartLine, b.StartLine),
+			cmp.Compare(a.ReasonCode, b.ReasonCode))
+	})
 	m := RunManifest{
-		SchemaVersion: ManifestSchemaVersion,
-		RunID:         b.runID,
-		ParentRunID:   b.parentRunID,
-		Operation:     b.operation,
-		TerminalState: computeTerminal(cov, b.runFailure),
-		Repository:    b.repository,
-		Input:         b.input,
-		Execution:     b.execution,
-		Coverage:      cov,
-		RunFailure:    b.runFailure,
-		ElapsedMS:     elapsed.Milliseconds(),
+		SchemaVersion:   ManifestSchemaVersion,
+		RunID:           b.runID,
+		ParentRunID:     b.parentRunID,
+		Operation:       b.operation,
+		TerminalState:   computeTerminal(cov, b.runFailure),
+		Repository:      b.repository,
+		Input:           b.input,
+		Execution:       b.execution,
+		Coverage:        cov,
+		ReviewDecisions: b.reviewDecisions,
+		RunFailure:      b.runFailure,
+		ElapsedMS:       elapsed.Milliseconds(),
 	}
 	b.frozen = true
 	b.result = &m
@@ -940,6 +992,7 @@ func (b *ManifestBuilder) validateLocked(cov Coverage) error {
 // Slices are always non-nil so JSON renders "[]" rather than null. RunFailure is
 // deep-copied so a caller cannot mutate the builder's stored value.
 func (m RunManifest) cloned() RunManifest {
+	m.ReviewDecisions = slices.Clone(m.ReviewDecisions)
 	m.Coverage.Selected = cloneItems(m.Coverage.Selected)
 	m.Coverage.Completed = cloneItems(m.Coverage.Completed)
 	m.Coverage.Reused = cloneItems(m.Coverage.Reused)

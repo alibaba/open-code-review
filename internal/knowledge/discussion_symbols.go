@@ -11,7 +11,6 @@ import (
 	"go/parser"
 	"go/token"
 	"os"
-	"os/exec"
 	"path"
 	"regexp"
 	"slices"
@@ -108,10 +107,9 @@ func (i *discussionNameIndex) matchingPaths(name string, literal bool) []string 
 	}
 	i.hits[leaf] = nil
 	tree := i.reader.tree
-	args := []string{"--literal-pathspecs", "grep", "--no-textconv", "-I", "-l", "-z", "-F", "-e", leaf, tree.Commit, "--"}
-	raw, clipped, err := tree.discoveryGit(i.reader.ctx, 16<<10, append(args, i.paths...)...)
-	var exit *exec.ExitError
-	if clipped || err != nil && !(errors.As(err, &exit) && exit.ExitCode() == 1) {
+	args := []string{leaf, tree.Commit, "--"}
+	raw, clipped, err := tree.discoveryGrep(i.reader.ctx, 16<<10, append(args, i.paths...)...)
+	if clipped || err != nil {
 		return nil
 	}
 	var hits []string
@@ -646,7 +644,9 @@ func (t Tree) bindDiscussionDefinitions(ctx context.Context, opts DiscoverOption
 		}
 		bindings := discussionBindings{Paths: candidates}
 		origin := r
-		if revision := f.Citations[0].Revision; revision != "" {
+		if f.DiscussionAnchor != nil {
+			origin = r.atRevision(f.DiscussionAnchor.Revision)
+		} else if revision := f.Citations[0].Revision; revision != "" {
 			origin = r.atRevision(revision)
 		}
 		for _, name := range names {
@@ -753,7 +753,7 @@ func witnessOrigin(c Citation) discussionWitnessOrigin {
 func (s Snapshot) discussionWitnessOrigins() map[discussionWitnessOrigin]Fact {
 	origins := map[discussionWitnessOrigin]Fact{}
 	for _, f := range s {
-		if f.contextStatus != StatusDiscussionSource || !slices.ContainsFunc(f.ScopeWitnesses, func(c Citation) bool { return c.Symbol != "" }) {
+		if f.contextStatus != StatusDiscussionSource || f.historyOnly || !slices.ContainsFunc(f.ScopeWitnesses, func(c Citation) bool { return c.Symbol != "" }) {
 			continue
 		}
 		for _, c := range f.Citations {

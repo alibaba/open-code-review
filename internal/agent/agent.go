@@ -1109,9 +1109,11 @@ func (a *Agent) sourceArtifactSHA256() string {
 func (a *Agent) ruleConfigSHA256() string {
 	var fields []string
 	if identity := a.args.Knowledge.Identity(); identity != "" {
-		// A saved single-pass withdrawal has not received the independent
-		// reassessment required by the current review.
-		fields = append(fields, "review-knowledge-v18", identity)
+		// Earlier runs used the knowledge only after the main review.
+		fields = append(fields, "review-knowledge-v19", identity)
+		if slices.ContainsFunc(a.args.Knowledge, isReviewReply) {
+			fields = append(fields, "linked-reply-v2")
+		}
 	}
 	if cc, ok := a.args.SystemRule.(interface{ CanonicalConfig() []string }); ok {
 		fields = append(fields, cc.CanonicalConfig()...)
@@ -1577,6 +1579,7 @@ func (a *Agent) executeGroupSubtask(ctx context.Context, g FileGroup) (bool, *su
 
 		confirmedText := buildConfirmedCommentsBlock(confirmed)
 		messages := a.buildMainTaskMessages(rule, changeFilesExcludingGroup, concatenatedDiffs, roundPlan, confirmedText)
+		messages, _ = a.withReviewHistory(messages, g.Diffs)
 
 		if stop := a.checkPromptBudget(ctx, messages, groupKey, round); stop != nil {
 			if round == 1 {
@@ -1661,9 +1664,11 @@ func (a *Agent) executeGroupSubtask(ctx context.Context, g FileGroup) (bool, *su
 		return false, lastStop, nil
 	}
 	if completed {
+		// A completed main task can leave any of its historical leads unchecked.
 		g.business = a.reviewBusinessContext(a.args.Knowledge, g.Diffs)
 		if len(g.business.rules) > 0 {
 			a.verifyBusinessFindings(ctx, g, rule, concatenatedDiffs)
+			a.groupBusinessRepairs(ctx, g)
 		}
 	}
 	return completed, nil, nil
@@ -1993,7 +1998,8 @@ func (a *Agent) executeGroupReviewFilter(ctx context.Context, g FileGroup, from 
 	rec.SetResponse(resp, duration)
 	a.runner.RecordUsage(resp.Usage)
 
-	indices := parseFilterToolCalls(resp.ToolCalls(), len(candidates))
+	calls := resp.ToolCalls()
+	indices := parseFilterToolCalls(calls, len(candidates))
 	if indices == nil {
 		indices = parseFilterResponse(resp.Content(), len(candidates))
 	}
@@ -2021,6 +2027,20 @@ func (a *Agent) executeGroupReviewFilter(ctx context.Context, g FileGroup, from 
 	for path, idxSet := range perPath {
 		a.args.CommentCollector.RemoveByPathAndIndices(path, idxSet)
 		totalRemoved += len(idxSet)
+	}
+	reasons := filterRemovalReasons(calls)
+	for i := range indices {
+		candidate := candidates[i].cm
+		id := fmt.Sprintf("c-%d", i)
+		why := modelRejection("filter_removed", reasons[id])
+		if why.source == "unavailable" {
+			why.reason = "The filter removed this comment without supplying an attributable per-candidate reason."
+		}
+		a.recordReviewDecision(session.ReviewDecision{
+			Stage: string(session.ReviewFilterTask), Outcome: "removed", Group: groupKey, Request: rec.RequestNo,
+			CandidateID: id, Path: candidate.Path, StartLine: candidate.StartLine, EndLine: candidate.EndLine,
+			ReasonCode: why.code, ReasonSource: why.source, Reason: why.reason,
+		})
 	}
 	telemetry.Event(ctx, "review_filter.completed",
 		attribute.String("group.label", groupKey),

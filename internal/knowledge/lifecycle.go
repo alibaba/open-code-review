@@ -168,6 +168,7 @@ type rechecker struct {
 	moves                 map[[2]string][]string
 	python                map[[2]string]*pythonWitnesses
 	discussionDefinitions map[string]discussionDefinitionFile
+	reviewBase            string
 }
 
 func newRechecker(ctx context.Context, t Tree) *rechecker {
@@ -217,6 +218,11 @@ func (t Tree) CheckReview(ctx context.Context, base string, facts []Fact) ([]Che
 			}
 			if f.Origin != "discovery" && !f.schema() || origin.ancestor(f.Revision) {
 				kept = append(kept, f)
+			} else if f.Category == CategoryDiscussionSource && !t.Workspace && f.Revision == t.Commit {
+				// Legacy imports could bind the original discussion directly to
+				// this proposal. Recheck the exact version for ordinary history.
+				f.historyOnly = true
+				kept = append(kept, f)
 			} else if base != t.Commit && f.schema() && validOID(base) && origin.checkSchema(Checked{Fact: f}).Status == StatusVerified {
 				// An explicit mapping may have been recorded on the proposal.
 				// Admit it only if the same property already held at the base.
@@ -225,11 +231,19 @@ func (t Tree) CheckReview(ctx context.Context, base string, facts []Fact) ([]Che
 		}
 		facts = kept
 	}
-	return t.Check(ctx, facts)
+	return t.check(ctx, facts, base)
 }
 
 func (t Tree) Check(ctx context.Context, facts []Fact) ([]Checked, error) {
+	return t.check(ctx, facts, "")
+}
+
+func (t Tree) check(ctx context.Context, facts []Fact, reviewBase string) ([]Checked, error) {
 	r := newRechecker(ctx, t)
+	r.reviewBase = reviewBase
+	facts = slices.DeleteFunc(slices.Clone(facts), func(f Fact) bool {
+		return slices.ContainsFunc(f.replyFeedback, r.appliesReplyFeedback)
+	})
 	facts = r.joinReviewReplies(facts)
 	editions := r.discussionEditions(facts)
 	positions := make(map[string]int)
@@ -256,6 +270,9 @@ func (t Tree) Check(ctx context.Context, facts []Fact) ([]Checked, error) {
 			f.ID = id
 		}
 		checked := r.observation(editions.withCitedExpiry(f))
+		if !t.Workspace {
+			checked.reviewRevision = t.Commit
+		}
 		if f.Category == CategoryDiscussionSource && !editions.admits(f) {
 			continue
 		}
@@ -355,11 +372,10 @@ func (r *rechecker) observation(f Fact) Checked {
 		if c.Kind != "discussion" || discussionFailure != "" {
 			return
 		}
-		switch {
-		case !r.observedBy(c.ObservedAt):
+		if !r.observedBy(c.ObservedAt) {
 			discussionFailure = "discussion citation is outside the review time"
-		case !r.landingVisible(c):
-			discussionFailure = "original reviewed code no longer matches the landed and current file"
+		} else if known, _ := r.landingStatus(c); !known {
+			discussionFailure = "original review cannot be verified in the accepted history"
 		}
 	})
 	if discussionFailure != "" {

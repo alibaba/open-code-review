@@ -4,6 +4,7 @@
 package agent
 
 import (
+	"encoding/json"
 	"slices"
 	"strings"
 	"testing"
@@ -64,6 +65,16 @@ func TestInlineReviewReplyRechecksTheAffectedPassages(t *testing.T) {
 	publishedPartial := partial
 	publishedPartial.AlsoRefuted = []string{archivedExample}
 	publishedPartial.JoinWord, publishedPartial.JoinForm = "name", "naming"
+	firstWithoutOutcome, confirmationWithoutOutcome := first, readable
+	firstWithoutOutcome.Outcome, confirmationWithoutOutcome.Outcome = "", ""
+	unknownCandidate := firstWithoutOutcome
+	unknownCandidate.Candidate = "c-9"
+	wrongOriginal := firstWithoutOutcome
+	wrongOriginal.PriorClaim = "Release the manifest without a shade."
+	unclearFields := firstWithoutOutcome
+	unclearFields.ReplyQuote = ""
+	explicitKeep := readable
+	explicitKeep.Outcome = "keep"
 	for _, tc := range []struct {
 		name, source, reply string
 		draft               model.LlmComment
@@ -72,6 +83,11 @@ func TestInlineReviewReplyRechecksTheAffectedPassages(t *testing.T) {
 		calls               int
 	}{
 		{"independent useful alternative", current, response, mixed, []businessCheck{first}, []businessCheck{readable, unrelated}, "**Palette:** consider naming the shade in the legend.", 2},
+		{"omitted outcome in both linked checks", current, response, mixed, []businessCheck{firstWithoutOutcome}, []businessCheck{confirmationWithoutOutcome}, "**Palette:** consider naming the shade in the legend.", 2},
+		{"omitted outcome for unknown candidate", current, response, mixed, []businessCheck{unknownCandidate}, nil, mixed.Content, 1},
+		{"omitted outcome and no reply excerpt", current, response, mixed, []businessCheck{unclearFields}, nil, mixed.Content, 1},
+		{"omitted outcome with a mismatched original quotation", current, response, mixed, []businessCheck{wrongOriginal}, nil, mixed.Content, 1},
+		{"explicit keep cannot be normalized to refuted", current, response, mixed, []businessCheck{firstWithoutOutcome}, []businessCheck{explicitKeep}, mixed.Content, 2},
 		{"the remaining suggestion cannot be replaced", current, response, mixed, []businessCheck{first}, []businessCheck{reworded}, mixed.Content, 2},
 		{"two checks cannot expand a partial finding to the whole", current, response, mixed, []businessCheck{first}, []businessCheck{overbroad}, mixed.Content, 2},
 		{"disagreement keeps both clauses", current, response, mixed, []businessCheck{first}, nil, mixed.Content, 2},
@@ -87,10 +103,10 @@ func TestInlineReviewReplyRechecksTheAffectedPassages(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			replies := []string{`{"checks":[]}`, `{"checks":[]}`}
 			if len(tc.first) != 0 {
-				replies[0] = businessReply(t, tc.first...)
+				replies[0] = strings.ReplaceAll(businessReply(t, tc.first...), `"outcome":"",`, "")
 			}
 			if len(tc.second) != 0 {
-				replies[1] = businessReply(t, tc.second...)
+				replies[1] = strings.ReplaceAll(businessReply(t, tc.second...), `"outcome":"",`, "")
 			}
 			client := &fakeAgentClient{responses: []*llm.ChatResponse{
 				{Choices: []llm.Choice{{Message: llm.ResponseMessage{Content: &replies[0]}}}},
@@ -125,8 +141,43 @@ func TestInlineReviewReplyRechecksTheAffectedPassages(t *testing.T) {
 					t.Fatalf("want %+v, got %+v", want, got)
 				}
 			}
+			records := a.session.GetOrCreateFileSession(fileGroupKey(g.Diffs)).TaskRecords
+			main := records[session.BusinessReviewTask][0]
+			evidence := main.RequestMessages[2].ExtractText()
+			const heading = "Linked inline reply evidence for the current findings:\n"
+			var payload []struct {
+				Original string             `json:"original_review_comment"`
+				Reply    string             `json:"linked_reply"`
+				Source   knowledge.Citation `json:"current_source"`
+				Findings []struct {
+					ID   string `json:"candidate"`
+					Text string `json:"finding"`
+				} `json:"current_findings"`
+			}
+			err := json.Unmarshal([]byte(strings.TrimPrefix(evidence, heading)), &payload)
+			if !strings.Contains(main.RequestMessages[0].ExtractText(), "First assess each candidate") || err != nil ||
+				len(payload) != 1 || payload[0].Original != f.Finding || payload[0].Reply != tc.reply ||
+				payload[0].Source.Quote == "" || !strings.Contains(tc.source, payload[0].Source.Quote) ||
+				len(payload[0].Findings) != 2 || payload[0].Findings[0].ID != "c-0" || payload[0].Findings[0].Text != tc.draft.Content {
+				t.Fatalf("invalid linked reply payload %v: %s", err, evidence)
+			}
+			expectedDiagnostic := map[string]string{
+				"acknowledgment has no independent nomination":         "reply_assessment_not_returned",
+				"omitted outcome for unknown candidate":                "reply_outcome_missing",
+				"omitted outcome and no reply excerpt":                 "reply_outcome_missing",
+				"omitted outcome with a mismatched original quotation": "reply_prior_claim_unverified",
+				"explicit keep cannot be normalized to refuted":        "refutation_not_confirmed",
+			}[tc.name]
+			if expectedDiagnostic != "" {
+				diagnostics := decisionTestResult(t, a)
+				if !slices.ContainsFunc(diagnostics, func(d session.ReviewDecision) bool {
+					return d.ReasonCode == expectedDiagnostic && d.RecordID == f.ID
+				}) {
+					t.Fatalf("missing %s in linked review decisions: %+v", expectedDiagnostic, diagnostics)
+				}
+			}
 			if tc.calls == 2 {
-				record := a.session.GetOrCreateFileSession(fileGroupKey(g.Diffs)).TaskRecords[session.BusinessRefutationTask][0]
+				record := records[session.BusinessRefutationTask][0]
 				if !strings.Contains(record.RequestMessages[0].ExtractText(), "mixed finding") ||
 					strings.Contains(record.RequestMessages[0].ExtractText(), "unless you can disprove a complete finding") ||
 					!strings.Contains(g.business.text, sourceQuote) || strings.Contains(record.RequestMessages[1].ExtractText(), first.Reason) ||
@@ -241,7 +292,7 @@ func TestInlineReviewReplyUsesTheActualHunkAndCandidateRange(t *testing.T) {
 	// in-range occurrences, cannot relocate a check to a different operation.
 	duplicate := []changedLine{{number: 2, text: strings.TrimSpace(anchor)}, {number: 3, text: strings.TrimSpace(anchor)}}
 	c.Line = g.business.checkLocation(&c, duplicate)
-	if _, _, ok := g.business.replyAmendment(g.business.rules[0], &c, drafts, g.Diffs); ok {
+	if _, why := g.business.replyAmendment(g.business.rules[0], &c, drafts, g.Diffs); why.code == "" {
 		t.Fatal("explicitly quoted different occurrence reached a withdrawal")
 	}
 	g.business.replies[0].Candidates[0].End = 3

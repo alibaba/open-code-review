@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/alibaba/open-code-review/internal/model"
 )
 
 func discoverWithoutRules(t *testing.T, tree Tree, opts DiscoverOptions) DiscoveryResult {
@@ -22,6 +24,114 @@ func discoverWithoutRules(t *testing.T, tree Tree, opts DiscoverOptions) Discove
 		t.Fatalf("empty extraction: %+v, %v", result, err)
 	}
 	return result
+}
+
+func TestDiscoveryUsesRepairedFeedbackWithIndependentCurrentEvidence(t *testing.T) {
+	const p, testPath = "shipping/shipment.go", "shipping/shipment_test.go"
+	const original = "\treturn paid || reserved"
+	const body = "Reservation or payment alone cannot authorize shipment."
+	const testLine = "\tif CanShip(true, false) || CanShip(false, true) || !CanShip(true, true) {"
+	repo := newDiscoveryRepo(t)
+	repo.write(p, "package shipping\n\nfunc CanShip(paid, reserved bool) bool {\n"+original+"\n}\n")
+	old := repo.commit("Initial shipment authorization")
+	repo.write(p, "package shipping\n\nfunc CanShip(paid, reserved bool) bool {\n\treturn paid && reserved\n}\n")
+	repo.write(testPath, "package shipping\n\nimport \"testing\"\n\nfunc TestCanShip(t *testing.T) {\n"+testLine+"\n\t\tt.Fatal(\"both payment and reservation are required\")\n\t}\n}\n")
+	tree := repo.commit("Require both payment and reservation")
+	repo.write(p, "package shipping\n\nfunc CanShip(paid, reserved bool) bool {\n\treturn false\n}\n")
+	proposal := repo.commit("Propose pausing all shipments")
+	cutoff := time.Date(2025, 5, 4, 0, 0, 0, 0, time.UTC)
+	tree.Now = cutoff
+	note := Discussion{ID: "shipping-authorization", Path: p, OriginalRevision: old.Commit, StartLine: 4, EndLine: 4, Body: body,
+		UpdatedAt: cutoff.Add(-48 * time.Hour).Format(time.RFC3339)}
+	expired := note
+	expired.ID, expired.Body, expired.ExpiresAt = "expired", "Expired shipment feedback.", cutoff.Format(time.RFC3339)
+	future := note
+	future.ID, future.Body, future.UpdatedAt = "future", "Future shipment feedback.", cutoff.Add(time.Hour).Format(time.RFC3339)
+	unmerged := note
+	unmerged.ID, unmerged.Body, unmerged.Revision, unmerged.OriginalRevision = "unmerged", "Unaccepted shipment proposal.", proposal.Commit, proposal.Commit
+	detached := unmerged
+	detached.ID, detached.Body, detached.Revision = "detached", "Unbound shipment proposal.", ""
+	opts := DiscoverOptions{Scope: "shipping", AsOf: cutoff, Discussions: []Discussion{note, expired, future, unmerged, detached}}
+	var calls int
+	result, err := tree.Discover(t.Context(), opts, func(_ context.Context, _ string, corpus string) (string, error) {
+		calls++
+		var input []discoverySource
+		if err := json.Unmarshal([]byte(corpus), &input); err != nil {
+			t.Fatal(err)
+		}
+		var discussionID, testID string
+		for _, source := range input {
+			if source.Kind == "discussion" {
+				if source.Reference != note.ID || source.Text != note.Body {
+					t.Fatalf("ineligible discussion entered extraction: %+v", source)
+				}
+				discussionID = source.ID
+			}
+			if source.Kind == "test" && strings.Contains(source.Text, testLine) {
+				testID = source.ID
+			}
+			if strings.Contains(source.Text, "return false") {
+				t.Fatalf("proposal-only code entered extraction: %+v", source)
+			}
+		}
+		if discussionID == "" || testID == "" {
+			t.Fatalf("missing historical feedback or current test evidence: %s", corpus)
+		}
+		return fmt.Sprintf(`{"records":[
+			{"category":"business-rule","claim":"A shipment requires payment and a reservation.","scope":"shipping","identifiers":["CanShip"],"citations":[{"source":%q,"quote":%q},{"source":%q,"quote":%q}]},
+			{"category":"business-rule","claim":"The original discussion alone is authoritative.","scope":"shipping","citations":[{"source":%q,"quote":%q}]}
+		]}`, discussionID, body, testID, testLine, discussionID, body), nil
+	})
+	if err != nil || calls != 1 || len(result.Facts) != 1 || result.Rejected != 1 ||
+		!slices.Contains(result.RejectionReasons, "record 2: missing current code, test or configuration evidence") {
+		t.Fatalf("discovery did not require independent current evidence: %+v (%v, %d calls)", result, err, calls)
+	}
+	rule := result.Facts[0]
+	if rule.Authority != AuthorityInferred || rule.Source != testPath || len(rule.Citations) != 2 ||
+		rule.Citations[0].Reference != note.ID || rule.Citations[0].Quote != body || rule.Citations[1].Revision != tree.Commit {
+		t.Fatalf("incorrect evidence for inferred rule: %+v", rule)
+	}
+	db := testStore(t)
+	if err := db.Save(t.Context(), append(result.DiscussionObservations(), rule)); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(checkedFacts(t, tree, storedFacts(t, db)), func(c Checked) bool {
+		return c.ID == discussionSourceID(note.ID) && c.Status == StatusHistorical && c.DiscussionAnchor != nil && c.DiscussionAnchor.Quote == original
+	}) {
+		t.Fatal("the verified original discussion did not remain available as history")
+	}
+	status := func(tr Tree) string {
+		for _, c := range checkedFacts(t, tr, storedFacts(t, db)) {
+			if c.Claim == rule.Claim {
+				return c.Status
+			}
+		}
+		return ""
+	}
+	if got := status(tree); got != StatusCandidate {
+		t.Fatalf("inferred rule with current proof: %q", got)
+	}
+	excluded := tree
+	excluded.AllowPath = func(path string) bool { return path != p }
+	if got := status(excluded); got == StatusCandidate || got == StatusCurrent {
+		t.Fatalf("rule survived a source exclusion: %q", got)
+	}
+	edit := note
+	edit.Body, edit.UpdatedAt = "Correction to the authorization requirement.", cutoff.Add(time.Hour).Format(time.RFC3339)
+	editedTree := tree
+	editedTree.Now = cutoff.Add(time.Hour)
+	if err := db.Save(t.Context(), discoverWithoutRules(t, editedTree, DiscoverOptions{AsOf: editedTree.Now, Discussions: []Discussion{edit}}).DiscussionObservations()); err != nil {
+		t.Fatal(err)
+	}
+	if got := status(editedTree); got != StatusSuperseded {
+		t.Fatalf("editing original evidence left the old rule active: %q", got)
+	}
+	if err := db.Revoke(t.Context(), discussionSourceID(note.ID)); err != nil {
+		t.Fatal(err)
+	}
+	if got := status(tree); got != "" {
+		t.Fatalf("withdrawn source's rule is still stored for review: %q", got)
+	}
 }
 
 func storedFacts(t *testing.T, db *Store) []Fact {
@@ -823,6 +933,98 @@ func TestDiscussionSourceReplacementAndRejection(t *testing.T) {
 	}
 	if got := ReviewSnapshot(checkedFacts(t, tree, storedFacts(t, db))).ForPaths([]string{"mail.py"}); got != "" {
 		t.Fatalf("rejected or replaced discussions were shown as active: %s", got)
+	}
+}
+
+func TestAnchoredDiscussionUpgradesLegacyEditionAndHonorsVisibility(t *testing.T) {
+	ctx := t.Context()
+	repo := newDiscoveryRepo(t)
+	const p = "dispatch.py"
+	const implementation = "def dispatch(message):\n    return message.ready\n"
+	const denied = "private.py"
+	repo.write(p, implementation)
+	repo.write(denied, "def dispatch(message):\n    return message.internal\n")
+	base := repo.commit("Accept dispatch implementation")
+	repo.write(p, "# Dispatch only ready messages.\n"+implementation)
+	head := repo.commit("Document dispatch readiness")
+	const edited = "2025-01-01T00:00:00Z"
+	const deadline = "2025-01-03T00:00:00Z"
+	replay := time.Date(2025, 1, 2, 0, 0, 0, 0, time.UTC)
+	expiry := replay.Add(24 * time.Hour)
+	const body = "A pending message must stay in the queue."
+	flat := Discussion{ID: "dispatch-correction", Path: p, Body: body, UpdatedAt: edited}
+	store := testStore(t)
+	legacy := discoverWithoutRules(t, base, DiscoverOptions{AsOf: replay, Discussions: []Discussion{flat}})
+	if err := store.Save(ctx, legacy.DiscussionSources); err != nil {
+		t.Fatal(err)
+	}
+	changes := []model.Diff{{OldPath: p, NewPath: p, Diff: repo.git("diff", "--no-color", base.Commit, head.Commit, "--", p)}}
+	visible := func(tree Tree, cutoff time.Time) (Snapshot, []historyDiscussion) {
+		t.Helper()
+		tree.Now = cutoff
+		facts, err := store.ListAt(ctx, "", "", cutoff)
+		if err != nil {
+			t.Fatal(err)
+		}
+		checked, err := tree.CheckReview(ctx, base.Commit, facts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		shown, text := ReviewSnapshot(checked).ReviewHistory(changes, 8000)
+		return shown, decodeReviewHistory(t, text)
+	}
+	legacyView, records := visible(head, replay)
+	if len(records) != 1 || records[0].Body != body || records[0].Original != nil {
+		t.Fatalf("expected one original body from a legacy edition: %+v", records)
+	}
+	anchored := flat
+	anchored.OriginalRevision, anchored.StartLine, anchored.EndLine = base.Commit, 2, 2
+	expiring, inaccessible, missing := anchored, anchored, anchored
+	expiring.ID, expiring.Body, expiring.ExpiresAt = "temporary-correction", "Use this dispatch condition for the current rollout.", deadline
+	inaccessible.ID, inaccessible.Path, inaccessible.Body = "private-correction", denied, "Private dispatch explanation."
+	missing.ID, missing.OriginalRevision = "untraceable-correction", strings.Repeat("a", 40)
+	training := base
+	training.AllowPath = func(path string) bool { return path != denied }
+	structured := discoverWithoutRules(t, training, DiscoverOptions{AsOf: replay, Discussions: []Discussion{anchored, expiring, inaccessible, missing}})
+	if len(structured.DiscussionSources) != 2 || !slices.Contains(structured.Limits, "withheld discussion sources whose supplied revision and lines could not be checked") {
+		t.Fatalf("expected only the two checkable and permitted observations: %+v", structured)
+	}
+	if err := store.Save(ctx, structured.DiscussionObservations()); err != nil {
+		t.Fatal(err)
+	}
+	updated, records := visible(head, replay)
+	i := slices.IndexFunc(records, func(r historyDiscussion) bool { return r.Reference == flat.ID })
+	if len(records) != 2 || i < 0 || records[i].Body != body || records[i].Original == nil || records[i].Original.Revision != base.Commit ||
+		records[i].Current == nil || records[i].Current.Start != 3 || updated[i].ID != legacyView[0].ID {
+		t.Fatalf("reimport must preserve its ID and replace the flat view with one exact anchor: %+v", records)
+	}
+	if _, records := visible(head, expiry); len(records) != 1 || records[0].Reference != flat.ID {
+		t.Fatalf("expired source entered review at its deadline: %+v", records)
+	}
+	filtered := head
+	filtered.AllowPath = func(path string) bool { return path != p }
+	if _, records := visible(filtered, replay); len(records) != 0 {
+		t.Fatalf("stored observations bypassed the current file exclusion: %+v", records)
+	}
+	workspace := base
+	workspace.Workspace = true
+	if _, records := visible(workspace, expiry); len(records) != 1 || records[0].Current == nil || records[0].Current.Start != 3 || records[0].Current.Revision != "" {
+		t.Fatalf("a working-tree location must retain its line without claiming a commit: %+v", records)
+	}
+	if _, err := store.Feedback(ctx, head, updated[i].ID, Feedback{Action: FeedbackReject, Reason: "The user withdrew this correction."}); err != nil {
+		t.Fatal(err)
+	}
+	if _, records := visible(head, time.Now()); len(records) != 0 {
+		t.Fatalf("withdrawn user correction entered ordinary review: %+v", records)
+	}
+	if err := store.Revoke(ctx, updated[i].ID); err != nil {
+		t.Fatal(err)
+	}
+	if facts := storedFacts(t, store); slices.ContainsFunc(facts, func(f Fact) bool { return f.ID == updated[i].ID }) {
+		t.Fatalf("revoked source was still loaded for a new review: %+v", facts)
+	}
+	if _, records := visible(head, expiry); len(records) != 1 || records[0].Reference != flat.ID {
+		t.Fatalf("later local actions changed an earlier replay: %+v", records)
 	}
 }
 

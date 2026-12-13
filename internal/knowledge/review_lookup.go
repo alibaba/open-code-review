@@ -8,7 +8,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os/exec"
 	"regexp"
 	"slices"
 	"strings"
@@ -35,13 +34,12 @@ func (t Tree) LookupReviewEvidence(ctx context.Context, area, symbol string, nea
 			return t.reviewLookupSamples(area, symbol, data, 4, near...), nil
 		}
 	}
-	args := []string{"--literal-pathspecs", "grep", "--no-textconv", "-I", "-l", "-z", "-F", "-e", symbol}
+	args := []string{symbol}
 	if !t.Workspace {
 		args = append(args, t.Commit)
 	}
-	raw, _, err := t.discoveryGit(ctx, 12<<10, append(args, "--", area)...)
-	var exit *exec.ExitError
-	if err != nil && !(errors.As(err, &exit) && exit.ExitCode() == 1) {
+	raw, _, err := t.discoveryGrep(ctx, 12<<10, append(args, "--", area)...)
+	if err != nil {
 		return nil, fmt.Errorf("search reviewed source: %w", err)
 	}
 	var result []Citation

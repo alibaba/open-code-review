@@ -110,24 +110,23 @@ func TestChangedReplyRechecksTheOldPremiseWithoutAnOrdinaryFinding(t *testing.T)
 			if err != nil {
 				t.Fatal(err)
 			}
-			client := &fakeAgentClient{}
+			client := &fakeAgentClient{responses: []*llm.ChatResponse{agentTaskDoneResponse()}}
 			for _, resp := range []string{businessReply(t, nomination), string(proofJSON), tc.overlap} {
 				client.responses = append(client.responses, &llm.ChatResponse{Choices: []llm.Choice{{Message: llm.ResponseMessage{Content: &resp}}}})
 			}
-			a := New(Args{RepoDir: t.TempDir(), LLMClient: client, Template: template.Template{MaxTokens: 16000}})
+			a := newManifestFlowAgentWithClient(t, []model.Diff{reviewed}, nil, client)
 			ordinary := model.LlmComment{Path: path, StartLine: 3, ExistingCode: operation, Content: tc.draft}
 			if tc.draft != "" {
 				a.args.CommentCollector.Add(ordinary)
 				wantCalls++
 			}
-			g := FileGroup{Diffs: []model.Diff{reviewed}}
-			g.business = a.reviewBusinessContext(knowledge.ReviewSnapshot([]knowledge.Checked{{Fact: fact, Status: knowledge.StatusHistorical}}), g.Diffs)
-			if len(g.business.rules) > 0 {
-				a.verifyBusinessFindings(t.Context(), g, "", reviewed.Diff)
+			a.args.Knowledge = knowledge.ReviewSnapshot([]knowledge.Checked{{Fact: fact, Status: knowledge.StatusHistorical}})
+			if complete, stop, err := a.executeGroupSubtask(t.Context(), FileGroup{Diffs: a.diffs}); !complete || stop != nil || err != nil {
+				t.Fatalf("complete=%v stop=%v err=%v", complete, stop, err)
 			}
 			out := a.args.CommentCollector.CommentsForPath(path)
-			if wantCalls != client.calls {
-				t.Fatalf("wanted %d calls, got %d; comments=%+v", wantCalls, client.calls, out)
+			if wantCalls+1 != client.calls {
+				t.Fatalf("wanted one main request and %d follow-ups, got %d requests; comments=%+v", wantCalls, client.calls, out)
 			}
 			if tc.draft != "" {
 				if len(out) == 0 || out[0] != ordinary {
@@ -145,7 +144,7 @@ func TestChangedReplyRechecksTheOldPremiseWithoutAnOrdinaryFinding(t *testing.T)
 				!strings.Contains(out[0].Content, note) || out[0].Severity != "low" || out[0].Category != "maintainability" {
 				t.Fatalf("reopened a different finding: %+v", out)
 			}
-			record := a.session.GetOrCreateFileSession(fileGroupKey(g.Diffs)).TaskRecords[session.BusinessEffectTask][0]
+			record := a.session.GetOrCreateFileSession(fileGroupKey(a.diffs)).TaskRecords[session.BusinessEffectTask][0]
 			data := record.RequestMessages[1].ExtractText()
 			var supplied struct {
 				Patches map[string]string `json:"patches"`

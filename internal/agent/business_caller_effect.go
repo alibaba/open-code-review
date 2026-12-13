@@ -112,7 +112,8 @@ func (a *Agent) verifyCallerEffects(ctx context.Context, group string, additions
 		instruction += " If a proposal's caller differs between revisions, include base_call_quote and base_use_quote from its specified base lines. Compare the accepted invocation arguments and guards with the head for this input."
 	}
 	messages := []llm.Message{llm.NewTextMessage("system", instruction), llm.NewTextMessage("user", string(input))}
-	var confirmed map[string]bool
+	decisions := map[string]reviewRejection{}
+	var batchFailure reviewRejection
 	if llmloop.CountMessagesTokens(messages) > llmloop.PromptTokenLimit(a.args.Template.MaxTokens) {
 		if len(proposals) > 1 {
 			middle := len(additions) / 2
@@ -121,26 +122,50 @@ func (a *Agent) verifyCallerEffects(ctx context.Context, group string, additions
 			return append(left, right...)
 		}
 		a.recordWarning("business_effect_unverified", group, "caller and callee evidence exceeds the verification budget")
-	} else if reply, ok := a.runBusinessTask(ctx, group, session.BusinessEffectTask, messages); ok {
-		var result struct {
-			Checks []callerEffectResult `json:"checks"`
-		}
-		if err := json.Unmarshal([]byte(stripMarkdownFences(reply)), &result); err != nil || result.Checks == nil {
-			a.recordWarning("business_effect_unverified", group, "caller verification did not return a checks array")
-		} else {
-			confirmed = map[string]bool{}
-			for _, p := range proposals {
-				first := slices.IndexFunc(result.Checks, func(r callerEffectResult) bool { return r.ID == p.ID })
-				if first >= 0 && !slices.ContainsFunc(result.Checks[first+1:], func(r callerEffectResult) bool { return r.ID == p.ID }) {
-					confirmed[p.ID] = result.Checks[first].confirms(p, functions, related)
+		batchFailure = engineRejection("caller_prompt_budget", "The caller and callee evidence exceeded the verification prompt budget.")
+	} else {
+		var reply string
+		reply, batchFailure = a.runBusinessTaskWithRejection(ctx, group, session.BusinessEffectTask, messages)
+		if batchFailure.code == "" {
+			var result struct {
+				Checks []callerEffectResult `json:"checks"`
+			}
+			if err := json.Unmarshal([]byte(stripMarkdownFences(reply)), &result); err != nil || result.Checks == nil {
+				a.recordWarning("business_effect_unverified", group, "caller verification did not return a checks array")
+				batchFailure = engineRejection("caller_response_invalid", "The caller verifier did not return a usable checks array.")
+			} else {
+				for _, p := range proposals {
+					first := slices.IndexFunc(result.Checks, func(r callerEffectResult) bool { return r.ID == p.ID })
+					if first < 0 {
+						continue
+					}
+					if slices.ContainsFunc(result.Checks[first+1:], func(r callerEffectResult) bool { return r.ID == p.ID }) {
+						decisions[p.ID] = engineRejection("caller_confirmation_ambiguous", "The verifier returned more than one caller decision for this candidate.")
+					} else {
+						decisions[p.ID] = result.Checks[first].rejection(p, functions, related)
+					}
 				}
 			}
 		}
 	}
 	var kept []businessAddition
 	for i, addition := range additions {
-		if addition.check.caller == nil || confirmed[strconv.Itoa(i)] {
+		if addition.check.caller == nil {
 			kept = append(kept, addition)
+			continue
+		}
+		why := batchFailure
+		if why.code == "" {
+			var supplied bool
+			why, supplied = decisions[strconv.Itoa(i)]
+			if !supplied {
+				why = unreportedRejection("caller_confirmation_not_returned", "The caller verifier returned no per-candidate decision or reason.")
+			}
+		}
+		if why.code == "" {
+			kept = append(kept, addition)
+		} else {
+			a.recordReviewDecision(addition.check.decision(group, "business_caller_effect", "rejected", why))
 		}
 	}
 	return kept
@@ -165,11 +190,18 @@ type callerEffectResult struct {
 }
 
 func (r callerEffectResult) confirms(p callerEffectProposal, functions, related []knowledge.Citation) bool {
-	if r.Verdict != "confirmed" || !r.Reachable || strings.TrimSpace(r.Input) == "" || p.Trigger != "" && r.Input != p.Trigger ||
+	return r.rejection(p, functions, related).code == ""
+}
+
+func (r callerEffectResult) rejection(p callerEffectProposal, functions, related []knowledge.Citation) reviewRejection {
+	if r.Verdict != "confirmed" {
+		return modelRejection("caller_effect_not_confirmed", r.Reason)
+	}
+	if !r.Reachable || strings.TrimSpace(r.Input) == "" || p.Trigger != "" && r.Input != p.Trigger ||
 		strings.TrimSpace(r.Reachability) == "" || strings.TrimSpace(r.Reason) == "" ||
 		strings.TrimSpace(r.BaseResult) == "" || strings.TrimSpace(r.HeadResult) == "" || r.BaseResult == r.HeadResult ||
 		strings.TrimSpace(r.Before) == "" || r.Before != r.Expected || strings.TrimSpace(r.After) == "" || r.After == r.Expected {
-		return false
+		return engineRejection("caller_regression_unverified", "The verification did not identify a reachable call where the same input succeeds at base and fails at head.")
 	}
 	exits := func(s string) bool {
 		v := strings.TrimSpace(s)
@@ -186,26 +218,32 @@ func (r callerEffectResult) confirms(p callerEffectProposal, functions, related 
 	if !exits(r.BaseQuote) || !q(functions[p.Base.Callee], r.BaseLine, r.BaseQuote) ||
 		!exits(r.HeadQuote) && (strings.TrimSpace(r.HeadQuote) != strings.TrimSpace(p.Changed) || r.HeadLine != 0 && r.HeadLine != p.Line) ||
 		!q(functions[p.Head.Callee], r.HeadLine, r.HeadQuote) {
-		return false
+		return engineRejection("callee_excerpt_unverified", "The base or head outcome excerpt was not found at the claimed location in the callee.")
 	}
 	caller := functions[p.Head.Caller]
 	if !q(caller, p.Head.Call, r.CallQuote) || !q(caller, p.Head.Use, r.UseQuote) || r.OutputLine < 1 ||
 		strings.HasPrefix(strings.TrimSpace(r.OutputQuote), "#") {
-		return false
+		return engineRejection("caller_excerpt_unverified", "The head call, its use of the result, or the reported output location could not be verified.")
 	}
 	if p.Base.Caller != p.Head.Caller {
 		old := functions[p.Base.Caller]
 		if !q(old, p.Base.Call, r.BaseCallQuote) || !q(old, p.Base.Use, r.BaseUseQuote) {
-			return false
+			return engineRejection("base_caller_excerpt_unverified", "The base caller did not contain the claimed call or result use at its specified location.")
 		}
 	}
 	output := func(c knowledge.Citation) bool { return c.Path == r.OutputPath && q(c, r.OutputLine, r.OutputQuote) }
 	if r.OutputPath == caller.Path && caller.StartLine <= r.OutputLine && r.OutputLine <= caller.EndLine {
-		return r.OutputLine >= p.Head.Use && output(caller)
+		if r.OutputLine >= p.Head.Use && output(caller) {
+			return reviewRejection{}
+		}
+		return engineRejection("caller_output_unverified", "The claimed effect was not found after the caller consumed the result.")
 	}
 	callee := functions[p.Head.Callee]
 	if r.OutputPath == callee.Path && callee.StartLine <= r.OutputLine && r.OutputLine <= callee.EndLine {
-		return false
+		return engineRejection("caller_output_missing", "The cited excerpt remained inside the callee and did not show an observable caller effect.")
 	}
-	return slices.ContainsFunc(related, func(c knowledge.Citation) bool { return c.Revision == p.Head.Revision && output(c) })
+	if slices.ContainsFunc(related, func(c knowledge.Citation) bool { return c.Revision == p.Head.Revision && output(c) }) {
+		return reviewRejection{}
+	}
+	return engineRejection("caller_output_unverified", "The reported outcome could not be located in current caller or supplemental code.")
 }

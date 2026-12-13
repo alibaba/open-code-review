@@ -155,6 +155,12 @@ func (r *rechecker) transition(f Fact, base string, archives *reviewArchives) Fa
 			}
 			return
 		}
+		// A deleted witness can locate the change on the left side only.
+		// Never promote its old quote to a current premise.
+		if prior.Origin == "discovery" && c.CurrentPath != "" && c.CurrentStartLine > 0 && c.CurrentEndLine >= c.CurrentStartLine {
+			f.baseLocations = append(f.baseLocations, historyLocation{Path: c.CurrentPath, Revision: base,
+				Start: c.CurrentStartLine, End: c.CurrentEndLine, Side: "left"})
+		}
 		current, _, _ := r.matchCitation(f.Revision, c)
 		p := current.CurrentPath
 		if p == "" {

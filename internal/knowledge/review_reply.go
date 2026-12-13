@@ -54,9 +54,7 @@ type ReviewReplyHunk struct {
 func reviewNotes(opts DiscoverOptions, cutoff time.Time) []Fact {
 	var notes []Fact
 	for _, d := range opts.Discussions {
-		if d.ReviewID == "" || d.PublishedAt == "" || d.UpdatedAt == "" || !validOID(d.PublishedRevision) ||
-			discussionTime(d).After(cutoff) ||
-			discoveryCredential.MatchString(d.ID) || discoveryCredential.MatchString(d.ReviewID) {
+		if !d.hasReviewPublication() || discussionTime(d).After(cutoff) {
 			continue
 		}
 		n := &ReviewReply{ID: d.ID, ReplyTo: d.ReplyTo, PublishedAt: d.PublishedAt, EditedAt: d.UpdatedAt}
@@ -75,6 +73,18 @@ func reviewNotes(opts DiscoverOptions, cutoff time.Time) []Fact {
 		notes = append(notes, f)
 	}
 	return notes
+}
+
+func (d Discussion) hasReviewPublication() bool {
+	return d.ReviewID != "" && d.PublishedAt != "" && d.UpdatedAt != "" && validOID(d.PublishedRevision) &&
+		!discoveryCredential.MatchString(d.ID) && !discoveryCredential.MatchString(d.ReviewID)
+}
+
+func (d Discussion) reviewReplySource() string {
+	if d.ReplyTo != "" && d.hasReviewPublication() {
+		return reviewNoteID(d.ReviewID, d.ID)
+	}
+	return ""
 }
 
 type reviewNoteKey struct{ review, id string }
@@ -279,6 +289,7 @@ func (r *rechecker) checkReviewReply(c Checked) Checked {
 		return c
 	}
 	linked := *n
+	linked.StartLine, linked.EndLine = from.start, from.end
 	linked.SubmittedStartLine, linked.SubmittedEndLine = start, end
 	if len(hunks) != 0 {
 		head := r.tree.Commit

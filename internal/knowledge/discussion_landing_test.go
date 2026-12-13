@@ -334,6 +334,63 @@ func TestSquashedDiscussionOriginalLandedAndCurrentEvidence(t *testing.T) {
 				t.Fatalf("ambiguous proof remained usable: %s", prompt)
 			}
 			repo.git("switch", "--detach", final.Commit)
+			const fixed = "    return shipment.status == \"ready\""
+			repo.write(path, prefix+fixed+"\n")
+			repaired := repo.commit("Repair the dispatch check")
+			repaired.Now = after
+			for _, when := range []struct {
+				name   string
+				merge  string
+				landed bool
+			}{
+				{"repair after merge", landed.Commit, true},
+				{"repair before merge", repaired.Commit, false},
+			} {
+				t.Run(when.name, func(t *testing.T) {
+					mergeID = when.merge
+					notes := load()
+					result, err := repaired.Discover(ctx, DiscoverOptions{AsOf: after, Discussions: notes}, func(_ context.Context, _ string, corpus string) (string, error) {
+						var sources []discoverySource
+						if err := json.Unmarshal([]byte(corpus), &sources); err != nil {
+							t.Fatal(err)
+						}
+						var code, discussion string
+						for _, source := range sources {
+							if source.Kind == "code" && source.Path == path && strings.Contains(source.Text, fixed) {
+								code = source.ID
+							}
+							if source.Kind == "discussion" && source.Reference == notes[0].ID && source.Text == body {
+								discussion = source.ID
+							}
+						}
+						if code == "" || discussion == "" {
+							t.Fatalf("expected original feedback and current evidence: %s", corpus)
+						}
+						return fmt.Sprintf(`{"records":[{"category":"business-rule","claim":%q,"scope":%q,"citations":[{"source":%q,"quote":%q},{"source":%q,"quote":%q}]}]}`, body, path, code, fixed, discussion, body), nil
+					})
+					if err != nil || len(result.Facts) != 1 || len(result.DiscussionSources) != 1 {
+						t.Fatalf("repaired review sources: %+v, %v", result, err)
+					}
+					cite := result.Facts[0].Citations[1]
+					if cite.Landing == nil || cite.Revision != when.merge || (cite.Landing.LandedStart > 0) != when.landed ||
+						!when.landed && cite.Landing.OriginalDigest != Digest([]byte(originalBody)) {
+						t.Fatalf("historical merge proof: %+v", cite.Landing)
+					}
+					db := testStore(t)
+					if err := db.Save(ctx, append(result.DiscussionObservations(), result.Facts...)); err != nil {
+						t.Fatal(err)
+					}
+					var raw, inferred bool
+					for _, checked := range checkedFacts(t, repaired, storedFacts(t, db)) {
+						raw = raw || checked.Category == CategoryDiscussionSource && checked.Status == StatusHistorical
+						inferred = inferred || checked.Category == CategoryBusinessRule && checked.Status == StatusCandidate
+					}
+					if !raw || !inferred {
+						t.Fatalf("historical source or inferred rule lost after save: %t, %t", raw, inferred)
+					}
+				})
+			}
+			repo.git("switch", "--detach", final.Commit)
 		})
 	}
 }

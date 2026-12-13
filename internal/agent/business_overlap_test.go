@@ -16,6 +16,54 @@ import (
 	"github.com/alibaba/open-code-review/internal/session"
 )
 
+func TestBusinessRepairKeepsTheEvidenceAndTheStrongerAnchor(t *testing.T) {
+	g := routingReviewGroup(knowledge.StatusCurrent)
+	g.business.rules[0].Origin = "discovery"
+	const pair = `{"ids":["c-0","c-1"],"cause":"the same unconditional route","fix":"guard the express call"}`
+	const good = `{"repairs":[` + pair + `]}`
+	first := model.LlmComment{Path: routingReviewPath, StartLine: 11, Content: "Standard parcels are billed for express.", Severity: "medium", Category: "bug"}
+	second := first
+	second.Severity, second.Content = "high", "A regular parcel now enters the priority queue."
+	for _, tc := range []struct {
+		name, response       string
+		edit                 func(*model.LlmComment)
+		skip, called, merged bool
+	}{
+		{"one correction", good, nil, false, true, true},
+		{"ambiguous", `{"repairs":[` + pair + `,` + pair + `]}`, nil, false, true, false},
+		{"missing member", strings.Replace(good, "c-0", "c-2", 1), nil, false, true, false},
+		{"no fix", strings.Replace(good, "guard the express call", "", 1), nil, false, true, false},
+		{"malformed", "{}", nil, false, true, false},
+		{"unrelated", `{"repairs":[]}`, nil, false, true, false},
+		{"separate hunk", good, func(c *model.LlmComment) { c.StartLine = 60 }, false, false, false},
+		{"code suggestion", good, func(c *model.LlmComment) { c.SuggestionCode = "keep()" }, false, false, false},
+		{"different category", good, func(c *model.LlmComment) { c.Category = "security" }, false, false, false},
+		{"disabled", good, nil, true, false, false},
+		{"long", good, func(c *model.LlmComment) { c.Content = strings.Repeat("x", 2200) }, false, true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			client := &fakeAgentClient{responses: []*llm.ChatResponse{{Choices: []llm.Choice{{Message: llm.ResponseMessage{Content: &tc.response}}}}}}
+			a := New(Args{RepoDir: t.TempDir(), Template: template.Template{MaxTokens: 10000}, LLMClient: client, SkipFilter: tc.skip})
+			other := second
+			if tc.edit != nil {
+				tc.edit(&other)
+			}
+			want := []model.LlmComment{first, other}
+			for _, c := range want {
+				a.args.CommentCollector.Add(c)
+			}
+			a.groupBusinessRepairs(t.Context(), g)
+			if tc.merged {
+				other.Content += "\n\n" + first.Content
+				want = []model.LlmComment{other}
+			}
+			if got := a.args.CommentCollector.CommentsForPath(first.Path); !slices.Equal(got, want) || (client.calls == 1) != tc.called {
+				t.Fatalf("got %+v with %d calls", got, client.calls)
+			}
+		})
+	}
+}
+
 func TestBusinessOverlapDropsOnlyAnAlreadyDiagnosedAddition(t *testing.T) {
 	g := routingReviewGroup(knowledge.StatusCurrent)
 	group := fileGroupKey(g.Diffs)

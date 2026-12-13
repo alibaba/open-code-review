@@ -297,6 +297,7 @@ func stableFactID(f Fact) (string, error) {
 		if c.live() {
 			c.Revision, c.Quote, c.StartLine, c.EndLine = "", "", 0, 0
 		}
+		c.ReplySource = "" // Link provenance without changing existing rule identities.
 		return c
 	})
 	raw, err := json.Marshal(f)
@@ -519,6 +520,10 @@ func (s *Store) list(ctx context.Context, tx *sql.Tx, review, search, id string,
 	}
 	for i := range result {
 		result[i].Feedback = feedback[result[i].ID]
+	}
+	result, err = s.withReplySourceFeedback(ctx, tx, result, review, cutoff)
+	if err != nil {
+		return nil, err
 	}
 	if s.editionNotices {
 		return s.withEditionNotices(ctx, tx, result)

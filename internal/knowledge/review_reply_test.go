@@ -4,10 +4,15 @@
 package knowledge
 
 import (
+	"context"
+	"encoding/json"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/alibaba/open-code-review/internal/model"
 )
 
 func TestReviewReplyAcrossPushesAndImports(t *testing.T) {
@@ -250,5 +255,156 @@ func TestReviewReplyContextUsesEachSubmissionsCommit(t *testing.T) {
 		return c.ReviewReply != nil && c.ReviewReply.ID == ack.ID && c.ReviewReply.EarlierNotes == ""
 	}) {
 		t.Fatalf("the rejected reply still influenced its neighbor: %+v", checked)
+	}
+	_, packet := ReviewSnapshot(checked).ReviewHistory([]model.Diff{{NewPath: path}}, 8000)
+	if strings.Contains(packet, correction.Body) || !strings.Contains(packet, ack.Body) {
+		t.Fatalf("ordinary review kept a rejected duplicate or hid an independent response: %s", packet)
+	}
+}
+
+func TestReviewReplyWithdrawalRetiresItsSourceAndDependentRules(t *testing.T) {
+	ctx := t.Context()
+	repo := newDiscoveryRepo(t)
+	const p = "queue.py"
+	const selection = "    return item.ready"
+	repo.write(p, "def enqueue(item):\n"+selection+"\n")
+	base := repo.commit("Accept queue readiness check")
+	repo.write(p, "# Callers receive the eligibility result.\ndef enqueue(item):\n"+selection+"\n")
+	head := repo.commit("Describe the accepted result")
+	const review = "https://github.com/example/carrier/pull/7"
+	const laterReview = "https://github.com/example/carrier/pull/8"
+	const created = "2025-08-06T10:00:00Z"
+	const published = "2025-08-06T11:00:00Z"
+	const independentBody = "Different reviewer confirms the queue is bounded."
+	root := Discussion{ID: "start", ReviewID: review, Path: p, URL: review + "#discussion_r6", Body: "The queue might accept pending items.",
+		PublishedAt: created, UpdatedAt: created, PublishedRevision: base.Commit, OriginalRevision: base.Commit, StartLine: 2, EndLine: 2, SourceQuote: selection}
+	reply := Discussion{ID: "7", ReplyTo: root.ID, ReviewID: review, Path: p, URL: review + "#discussion_r7", Body: "The caller validates readiness first.",
+		PublishedAt: published, UpdatedAt: published, PublishedRevision: base.Commit}
+	independent := Discussion{ID: "different-reviewer", Path: p, Body: independentBody, UpdatedAt: published}
+	otherPR := reply
+	otherPR.ReviewID, otherPR.URL, otherPR.Body = laterReview, laterReview+"#discussion_r81", "A separate queue has no readiness requirement."
+	earlier := time.Date(2025, 8, 6, 12, 0, 0, 0, time.UTC)
+	changes := []model.Diff{{OldPath: p, NewPath: p, Diff: repo.git("diff", "--no-color", base.Commit, head.Commit, "--", p)}}
+	manual, err := head.DecideWithCitation(ctx, p, p, "7", "Warn about unused queue capacity.", "The manual note is independent.", 3, 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	manual.ObservedAt = created
+	for _, test := range []struct {
+		name   string
+		legacy bool
+		revoke bool
+	}{{"reject from the legacy database", true, false}, {"withdraw from the legacy database", true, true}, {"withdraw a linked edition", false, true}} {
+		t.Run(test.name, func(t *testing.T) {
+			store := testStore(t)
+			notes := []Discussion{root, reply, independent}
+			result := discoverWithoutRules(t, base, DiscoverOptions{AsOf: earlier, Discussions: notes})
+			observations := result.DiscussionObservations()
+			var source Citation
+			for i := range observations {
+				for j := range observations[i].Citations {
+					c := &observations[i].Citations[j]
+					if c.Reference != reply.ID {
+						continue
+					}
+					if c.ReplySource != reviewNoteID(review, reply.ID) {
+						t.Fatalf("the stored source lost the exact reply identity: %+v", c)
+					}
+					if test.legacy {
+						c.ReplySource = ""
+					}
+					source = *c
+				}
+			}
+			claim := prepareFact(t, base, Fact{Category: CategoryBusinessRule, Authority: AuthorityInferred, Claim: "Only ready items can enter this queue.",
+				Scope: p, Source: p, Citations: []Citation{{Kind: "code", Path: p, StartLine: 2, EndLine: 2}, source}})
+			all := append(observations, claim, manual)
+			if err := store.Save(ctx, all); err != nil {
+				t.Fatal(err)
+			}
+			view := func(at time.Time, id string) (Snapshot, string) {
+				t.Helper()
+				facts, err := store.ListAt(ctx, id, "", at)
+				if err != nil {
+					t.Fatal(err)
+				}
+				tree := head
+				tree.Now = at
+				checked, err := tree.CheckReview(ctx, base.Commit, facts)
+				if err != nil {
+					t.Fatal(err)
+				}
+				snapshot := ReviewSnapshot(checked)
+				_, packet := snapshot.ReviewHistory(changes, 16000)
+				return snapshot, packet
+			}
+			assertView := func(at time.Time, active bool) {
+				t.Helper()
+				snapshot, packet := view(at, review)
+				if strings.Contains(packet, reply.Body) != active || !strings.Contains(packet, independentBody) ||
+					slices.ContainsFunc(snapshot, func(f Fact) bool { return f.ID == all[len(observations)].ID }) != active {
+					t.Fatalf("incorrect review evidence after disposition (active=%t): %s, %+v", active, packet, snapshot)
+				}
+			}
+			assertView(earlier, true)
+			id := reviewNoteID(review, reply.ID)
+			if test.revoke {
+				if err := store.Revoke(ctx, id); err != nil {
+					t.Fatal(err)
+				}
+			} else if _, err := store.Feedback(ctx, head, id, Feedback{Action: FeedbackReject, Reason: "The caller can enqueue pending items."}); err != nil {
+				t.Fatal(err)
+			}
+			head.Now = time.Now().Add(time.Second)
+			assertView(head.Now, false)
+			assertView(earlier, true)
+			if _, packet := view(head.Now, "7"); !strings.Contains(packet, manual.Reason) {
+				t.Fatalf("a manual decision in review 7 was hidden by the reply ID: %s", packet)
+			}
+			resubmitted := reply
+			resubmitted.Body = "The author rephrased the original reply."
+			resubmitted.UpdatedAt = head.Now.Format(time.RFC3339Nano)
+			options := DiscoverOptions{Discussions: []Discussion{resubmitted, independent, otherPR}}
+			if err := store.FilterDiscussionInputs(ctx, head, &options); err != nil || !slices.Equal(options.Discussions, []Discussion{independent, otherPR}) {
+				t.Fatalf("refresh used a withdrawn reply or suppressed another author/review: %+v (%v)", options.Discussions, err)
+			}
+			repeated := discoverWithoutRules(t, base, DiscoverOptions{AsOf: head.Now, Discussions: []Discussion{resubmitted}})
+			if err := store.Save(ctx, repeated.DiscussionObservations()); err != nil {
+				t.Fatal(err)
+			}
+			if _, packet := view(head.Now, review); strings.Contains(packet, resubmitted.Body) {
+				t.Fatalf("rediscovery reintroduced the same withdrawn source: %s", packet)
+			}
+			assertView(head.Now, false)
+			if !test.legacy && test.revoke {
+				t.Run("tracked export stays excluded after its only reply is removed", func(t *testing.T) {
+					const archive = "review-export.json"
+					data, err := json.Marshal([]Discussion{reply})
+					if err != nil {
+						t.Fatal(err)
+					}
+					repo.write(archive, string(data))
+					current := repo.commit("Archive the review discussion")
+					current.Now = head.Now
+					notes, err := LoadDiscussions(ctx, repo.dir, filepath.Join(repo.dir, archive))
+					if err != nil {
+						t.Fatal(err)
+					}
+					options := DiscoverOptions{AsOf: current.Now, Discussions: notes}
+					if err := store.FilterDiscussionInputs(ctx, current, &options); err != nil || len(options.Discussions) != 0 {
+						t.Fatalf("withdrawn reply remained an extraction source: %+v (%v)", options.Discussions, err)
+					}
+					result, err := current.Discover(ctx, options, func(_ context.Context, _, corpus string) (string, error) {
+						if strings.Contains(corpus, archive) || strings.Contains(corpus, reply.Body) {
+							t.Fatalf("the withdrawn reply reentered through its tracked export: %s", corpus)
+						}
+						return `{"records":[]}`, nil
+					})
+					if err != nil || result.SourceKinds["code"] == 0 || result.SourceKinds["discussion"] != 0 {
+						t.Fatalf("discovery should still see committed application code: %+v (%v)", result, err)
+					}
+				})
+			}
+		})
 	}
 }

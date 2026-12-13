@@ -19,6 +19,46 @@ import (
 	"github.com/alibaba/open-code-review/internal/session"
 )
 
+func TestContractFunctionsKeepWholeAdmittedImplementations(t *testing.T) {
+	const source = "package orders\nfunc Send() {\n prepare()\n commit()\n}\nfunc unrelated() {}\n"
+	const delta = "@@ -3,2 +3,2 @@\n- old()\n+ prepare()\n+ commit()\n"
+	msgs := []llm.Message{llm.NewTextMessage("system", "review"), llm.NewTextMessage("user", "evidence")}
+	for _, tc := range []struct {
+		name, path, scope, origin, code string
+		limit                           int
+		want                            bool
+	}{
+		{"full context", "orders/send.go", "orders", "discovery", source, 10000, true},
+		{"outside scope", "other/send.go", "orders", "discovery", source, 10000, false},
+		{"unrelated rule", "orders/send.go", "orders", "manual", source, 10000, false},
+		{"invalid", "orders/send.go", "orders", "discovery", "not source", 10000, false},
+		{"budget", "orders/send.go", "orders", "discovery", source, 10, false},
+		{"absent", "orders/send.go", "orders", "discovery", "", 10000, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a := New(Args{RepoDir: t.TempDir(), Template: template.Template{MaxTokens: tc.limit}})
+			g := FileGroup{Diffs: []model.Diff{{NewPath: tc.path, Diff: delta, NewFileContent: tc.code}}}
+			g.business.rules = knowledge.Snapshot{{Origin: tc.origin, Scope: tc.scope}}
+			got := a.withContractFunctions(msgs, g)
+			if msgs[0].ExtractText() != "review" || msgs[1].ExtractText() != "evidence" {
+				t.Fatal("changed input messages")
+			}
+			if !tc.want {
+				if len(got) != 2 || got[0].ExtractText() != "review" {
+					t.Fatalf("unexpected source: %+v", got)
+				}
+				return
+			}
+			var citations []knowledge.Citation
+			if len(got) != 3 || !strings.Contains(got[0].ExtractText(), "entry point") ||
+				json.Unmarshal([]byte(got[2].ExtractText()), &citations) != nil || len(citations) != 1 ||
+				citations[0].Path != tc.path || citations[0].Quote != "func Send() {\n prepare()\n commit()\n}" {
+				t.Fatalf("unexpected context: %+v", got)
+			}
+		})
+	}
+}
+
 func TestGroundBusinessChecksAtCurrentDiff(t *testing.T) {
 	const path = "orders/draft.json"
 	g, rule := schemaReviewGroup(model.Diff{OldPath: path, NewPath: path, Diff: "@@ -1 +1 @@\n-{\"currency\":\"EUR\"}\n+{\"currency\":\"USD\"}", NewFileContent: `{"currency":"USD"}`})

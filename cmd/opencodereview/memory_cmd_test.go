@@ -116,7 +116,7 @@ func TestMemoryAcrossReviews(t *testing.T) {
 	}
 }
 
-func TestMemoryLateReviewPreservesIndependentFindings(t *testing.T) {
+func TestMemoryReviewPreservesIndependentFindings(t *testing.T) {
 	const (
 		doc       = "queue.json"
 		spec      = "queue-schema.json"
@@ -217,8 +217,8 @@ func TestMemoryLateReviewPreservesIndependentFindings(t *testing.T) {
 					}
 					sendTool("approve_all_comments", map[string]any{})
 				case contains(`"name":"code_comment"`):
-					if contains(rule["unit"]) || contains(rule["channel"]) {
-						t.Error("business evidence reached the ordinary reviewer")
+					if !contains(rule["unit"]) || !contains(rule["channel"]) {
+						t.Error("the ordinary reviewer did not receive both matching schema constraints")
 					}
 					if contains(`"type":"tool_result"`) {
 						sendTool("task_done", map[string]any{"state": "DONE"})

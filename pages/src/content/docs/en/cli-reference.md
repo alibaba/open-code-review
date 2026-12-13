@@ -636,6 +636,8 @@ When OCR can locate the same operation in a Go, Python or JavaScript function, a
 
 For a local JSON export, give the parent and reply the same `review_id` and `path`, with `published_at`, `published_revision` and `updated_at` for each note. Include the parent's `original_revision`, right-side `start_line`, `end_line` and exact `source_quote`. Set the reply's `reply_to` to the parent's `id` and use `--review-id` with that export's review ID. Ordinary discussion exports remain usable as source material when the submission commit is unknown.
 
+For a comment about a file as a whole, supply its `path` and `original_revision`. OCR checks that file in Git and can show the discussion as file-level history when reviewing a change to it.
+
 When a changed line belongs to a top-level Python function, OCR can also follow a relative import from another module in the comparison base to find a direct call. The caller shows how the application uses the result, for example when writing an order. If the caller leaves an effect unclear, review can look up a field, consumer or test in the base and reviewed code. It rechecks the call and its observable result before adding a finding in the changed function. Standalone discovery can use the same caller search with `--at path:line`.
 
 After a squash merge, OCR can recover a right-side inline comment when the hosting service confirms the merge and the quoted lines identify one location in both the landed file and the selected revision. The record keeps the original review revision, source lines, merge revision and merge time. Historical reviews use this evidence from the merge time onward.
@@ -682,7 +684,9 @@ Each review group retrieves records using paths and identifiers from its diff. F
 
 If a code change edits a rule that held at the comparison base, the reviewer sees its previous meaning and the exact source lines still present in the reviewed version. This helps it trace a caller or test that depends on the old behavior. A separate assessment checks a finding's full trigger and effect when a withdrawal is proposed or a previous decision still applies to its file and review ID. Reworded findings receive the same check. An inconclusive assessment keeps the finding.
 
-The agent completes its ordinary review, including code investigation, before checking the diff and provisional findings against the retrieved knowledge. A new business finding must identify the rule, quote the affected code and give current supporting evidence. Withdrawing an existing finding requires a refutation of its specific claim at the same location. An unconfirmed interpretation needs corroboration from another current source. `--no-filter` retains the original findings. If a model request or budget prevents the extra check, the report records a warning and preserves the ordinary review.
+The ordinary review receives relevant discussion text, earlier corrections and applicable rules alongside the diff. The agent can inspect a caller, test or configuration file before reporting a finding. It checks whether a previous correction still explains the current behavior. A change that invalidates the explanation can bring the finding back. Structured rules and proposed withdrawals can receive further checks against the current code. `--no-filter` retains the original findings.
+
+With `ocr review --format json`, inspect `manifest.review_decisions` for rejected candidates. Each entry identifies the stage, candidate and reason. A model decision without an attributable explanation has `reason_source: "unavailable"`. The final comments are in `comments`.
 
 Prior dismissals remain scoped to their review ID. A moved citation can remain applicable in Go and Python. Changing the cited guard or losing its supporting evidence withdraws the old rationale.
 

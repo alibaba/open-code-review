@@ -166,6 +166,82 @@ func TestDiscoveryFilteringFocusAndCutoff(t *testing.T) {
 	}
 }
 
+func TestDiscoveryRetainsSeparateFocusWindows(t *testing.T) {
+	r := newDiscoveryRepo(t)
+	r.write("billing/ledger.go", strings.Repeat("record(entry)\n", 700))
+	tree := r.commit("record entries")
+	wanted := []int{5, 105, 245, 405, 595, 695}
+	opts := DiscoverOptions{FocusLines: map[string][]int{"billing/ledger.go": wanted}}
+	_, err := tree.Discover(t.Context(), opts, func(_ context.Context, instructions, corpus string) (string, error) {
+		var sources []discoverySource
+		if err := json.Unmarshal([]byte(corpus), &sources); err != nil {
+			t.Fatal(err)
+		}
+		var got []int
+		for _, source := range sources {
+			for _, n := range source.FocusLines {
+				if !source.current() || source.Path != "billing/ledger.go" || n < source.StartLine || n > source.StartLine+strings.Count(source.Text, "\n") {
+					t.Fatalf("bad focus %d in %s", n, source.ID)
+				}
+				got = append(got, n)
+			}
+		}
+		if !slices.Equal(got, wanted) || !strings.Contains(instructions, "focus_lines") {
+			t.Fatalf("got focus %v, want %v", got, wanted)
+		}
+		return `{"records":[]}`, nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestDiscoverySharesBudgetAcrossDistantEdits(t *testing.T) {
+	lines := make([]string, 1200)
+	for i := range lines {
+		lines[i] = fmt.Sprintf("if branch%d { registerChange() }", i+1)
+	}
+	focus := []int{1, 91, 239, 402, 551, 552, 704, 834, 983, 1200}
+	sources := discoveryExcerpts([]byte(strings.Join(lines, "\n")), discoverySource{Kind: "code"}, 3200, &DiscoveryResult{}, focus)
+	used := 0
+	seen := make(map[int]bool)
+	for _, part := range sources {
+		used += len(part.Text) + 1
+		for j, text := range strings.Split(part.Text, "\n") {
+			n := part.StartLine + j
+			if seen[n] || text != lines[n-1] {
+				t.Fatalf("overlapping or partial line at %d", n)
+			}
+			seen[n] = true
+		}
+	}
+	if used > 9600 {
+		t.Fatalf("used %d bytes for focused discovery", used)
+	}
+	for _, n := range focus {
+		if !seen[n] {
+			t.Fatalf("lost requested line %d", n)
+		}
+	}
+}
+
+func TestDiscoveryQualifiedMemberNeedsLiteralWitness(t *testing.T) {
+	const line = "func (l Ledger) Reserve() {"
+	sources := map[string]discoverySource{"a": {Kind: "code", Path: "ledger.go", StartLine: 1, Text: line + "\n    l.Flush()"}}
+	rule := discoveryRule{Category: CategoryBusinessRule, Claim: "Ledger offers a reservation operation.",
+		Citations: []discoveryQuote{{Source: "a", Quote: line}}, Identifiers: []string{"Ledger.Reserve", "Reserve"}}
+	f, err := rule.fact("", sources)
+	if err != nil || !slices.Equal(f.Identifiers, []string{"Reserve"}) || f.Authority != AuthorityInferred {
+		t.Fatalf("literal member: %v, %v", f.Identifiers, err)
+	}
+	for _, name := range []string{"Ledger.Flush", "Ledger.Foo", "Ledger.serve", "Ledger.\nReserve"} {
+		rule.Identifiers = []string{name}
+		if _, err := rule.fact("", sources); err == nil {
+			t.Fatalf("accepted unsupported identifier %q", name)
+		}
+	}
+}
+
 func TestDiscoveryExactQuotesAndConventions(t *testing.T) {
 	sources := map[string]discoverySource{
 		"a": {Kind: "code", Path: "logger/a.ts", StartLine: 7, Text: "record(event)\nreturn nil\nrecord(event)"},

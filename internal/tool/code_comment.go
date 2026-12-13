@@ -84,7 +84,13 @@ func (p *CodeCommentProvider) Execute(_ context.Context, args map[string]any) (s
 // schema violation, not a change to the findings: a repair is accepted only when
 // no recovered value looks cut short.
 func ParseCommentsWithPath(args map[string]any, defaultPath string) (comments []model.LlmComment, repair *CommentRepair, errMsg string) {
-	return parseCommentsInner(args, defaultPath)
+	entries, repair, errMsg := ParseCommentEntries(args, defaultPath)
+	for _, entry := range entries {
+		if entry.RejectionCode == "" {
+			comments = append(comments, entry.Comment)
+		}
+	}
+	return comments, repair, errMsg
 }
 
 // ParseComments extracts LlmComment entries from tool call arguments without writing
@@ -94,11 +100,21 @@ func ParseCommentsWithPath(args map[string]any, defaultPath string) (comments []
 // today. A future caller that starts carrying real traffic should switch to
 // ParseCommentsWithPath rather than inherit silent repairs.
 func ParseComments(args map[string]any) ([]model.LlmComment, string) {
-	comments, _, errMsg := parseCommentsInner(args, "")
+	comments, _, errMsg := ParseCommentsWithPath(args, "")
 	return comments, errMsg
 }
 
-func parseCommentsInner(args map[string]any, defaultPath string) ([]model.LlmComment, *CommentRepair, string) {
+// CommentEntry keeps the position of a submitted finding in the tool arguments.
+type CommentEntry struct {
+	Index         int
+	Comment       model.LlmComment
+	RejectionCode string
+	Reason        string
+}
+
+// ParseCommentEntries preserves malformed entries when the original array can
+// still be read. The review can report their disposition without retrying them.
+func ParseCommentEntries(args map[string]any, defaultPath string) ([]CommentEntry, *CommentRepair, string) {
 	var rawComments []any
 	var repair *CommentRepair
 	if arr, ok := args["comments"].([]any); ok && len(arr) > 0 {
@@ -124,10 +140,11 @@ func parseCommentsInner(args map[string]any, defaultPath string) ([]model.LlmCom
 		return nil, nil, fmt.Sprintf("Error: 'comments' array is required. Got args: %s", string(raw))
 	}
 
-	var comments []model.LlmComment
-	for _, raw := range rawComments {
+	entries := make([]CommentEntry, 0, len(rawComments))
+	for index, raw := range rawComments {
 		obj, ok := raw.(map[string]any)
 		if !ok {
+			entries = append(entries, CommentEntry{Index: index, RejectionCode: "comment_entry_not_object", Reason: "The submitted entry was not a comment object."})
 			continue
 		}
 
@@ -158,13 +175,18 @@ func parseCommentsInner(args map[string]any, defaultPath string) ([]model.LlmCom
 			cm.Path = normalizeCommentPath(defaultPath)
 		}
 
-		if cm.Path == "" || cm.Content == "" {
-			continue
+		entry := CommentEntry{Index: index, Comment: cm}
+		switch {
+		case cm.Path == "" && cm.Content == "":
+			entry.RejectionCode, entry.Reason = "comment_required_fields_missing", "The submitted comment had neither a usable path nor a body."
+		case cm.Path == "":
+			entry.RejectionCode, entry.Reason = "comment_path_missing", "The submitted comment had no usable path."
+		case cm.Content == "":
+			entry.RejectionCode, entry.Reason = "comment_body_missing", "The submitted comment had no usable body."
 		}
-
-		comments = append(comments, cm)
+		entries = append(entries, entry)
 	}
-	return comments, repair, ""
+	return entries, repair, ""
 }
 
 func normalizeCommentPath(p string) string {

@@ -567,7 +567,7 @@ ocr memory list --ref HEAD --memory-db ../review.sqlite
 
 `--memory-sync`는 비교 기준 커밋의 코드, 테스트, 설정, 커밋 기록에서 규칙을 추출합니다. `--memory-discussions`에는 GitHub PR이나 GitLab MR 주소 또는 내보낸 JSON 파일을 지정할 수 있습니다. 과거 시점의 리뷰를 재현하려면 `--memory-as-of`에 RFC3339 시각을 지정합니다.
 
-일반 리뷰가 끝나면 변경한 코드와 근거가 되는 구현을 따라가며 실제 업무 결과를 검증합니다. 사람이 내린 판단은 `memory feedback`으로 사유와 함께 기록합니다. 기존 규칙을 대체하려면 `--action replace --replacement <id>`를 사용합니다. 같은 PR의 의견을 철회할 때에도 그 사유가 현재 변경에 적용되는지 다시 확인합니다.
+일반 리뷰는 변경 사항과 함께 관련 토론, 이전에 정정한 내용, 적용 가능한 규칙을 읽고 현재 코드에서 확인합니다. 사람이 내린 판단은 `memory feedback`으로 사유와 함께 기록합니다. 기존 규칙을 대체하려면 `--action replace --replacement <id>`를 사용합니다. 같은 PR의 의견을 철회할 때에도 그 사유가 현재 변경에 적용되는지 다시 확인합니다. JSON 출력의 `manifest.review_decisions`에서 의견이 제외된 단계와 이유를 확인할 수 있습니다.
 
 ## `ocr rules` {#ocr-rules}
 

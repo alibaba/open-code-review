@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"os/exec"
 	"path"
 	"regexp"
 	"slices"
@@ -151,12 +152,30 @@ type discoveryCommit struct {
 var errDiscoveryLimit = errors.New("discovery read limit reached")
 
 func (t Tree) discoveryGit(ctx context.Context, limit int, args ...string) ([]byte, bool, error) {
+	return t.readDiscoveryGit(ctx, limit, false, args...)
+}
+
+func (t Tree) discoveryGrep(ctx context.Context, limit int, args ...string) ([]byte, bool, error) {
+	cmd := []string{"--literal-pathspecs", "grep", "--no-textconv", "-I", "-l", "-z", "-F", "-e"}
+	out, clipped, err := t.readDiscoveryGit(ctx, limit, true, append(cmd, args...)...)
+	var exit *exec.ExitError
+	if len(out) == 0 && errors.As(err, &exit) && exit.ExitCode() == 1 {
+		return nil, false, nil
+	}
+	return out, clipped, err
+}
+
+func (t Tree) readDiscoveryGit(ctx context.Context, limit int, grep bool, args ...string) ([]byte, bool, error) {
 	runner, err := t.Git.LocalForRepository(ctx, t.Repo)
 	if err != nil {
 		return nil, false, err
 	}
 	var out []byte
-	err = runner.Stream(ctx, t.Repo, func(r io.Reader) error {
+	stream := runner.Stream
+	if grep {
+		stream = runner.StreamGrep
+	}
+	err = stream(ctx, t.Repo, func(r io.Reader) error {
 		var err error
 		out, err = io.ReadAll(io.LimitReader(r, int64(limit+1)))
 		if len(out) > limit {
@@ -274,6 +293,23 @@ func (t Tree) discoverySources(ctx context.Context, opts DiscoverOptions, result
 		return nil, err
 	}
 	opts.Discussions = latestDiscussionInputs(discussions, cutoff)
+	opts.Discussions = slices.DeleteFunc(opts.Discussions, func(d Discussion) bool {
+		if !d.hasSourceAnchor() {
+			return false
+		}
+		if d.Revision != "" && !reader.ancestor(d.Revision) {
+			return true
+		}
+		before := reader.atRevision(d.OriginalRevision).file(d.Path)
+		anchor, ok := d.sourceAnchor(before)
+		if !ok {
+			return true
+		}
+		if d.UpdatedAt != "" && reader.ancestor(d.OriginalRevision) {
+			return false
+		}
+		return reader.projectDiscussionAnchor(anchor, before) == nil
+	})
 	if len(result.discussionNotices) != 0 {
 		latest := map[string]time.Time{}
 		for _, edit := range result.discussionNotices {
@@ -416,7 +452,7 @@ func (t Tree) discoverySources(ctx context.Context, opts DiscoverOptions, result
 			result.limit("sampled up to 12 discussion comments")
 			break
 		}
-		s := discoverySource{Kind: "discussion", Path: d.Path, Revision: d.Revision, Reference: d.ID, URL: d.URL, ObservedAt: d.UpdatedAt, ExpiresAt: d.ExpiresAt, Landing: d.landing}
+		s := discoverySource{Kind: "discussion", Path: d.Path, Revision: d.Revision, Reference: d.ID, URL: d.URL, ObservedAt: d.UpdatedAt, ExpiresAt: d.ExpiresAt, Landing: d.landing, replySource: d.reviewReplySource()}
 		excerpts := discoveryExcerpts([]byte(d.Body), s, 1600, result, nil)
 		if len(excerpts) > 0 {
 			comments++
@@ -612,7 +648,19 @@ func discoveryExcerpts(data []byte, source discoverySource, budget int, result *
 		}
 	}
 	slices.SortStableFunc(windows, func(a, b window) int { return b.score - a.score })
-	windows = windows[:min(2, len(windows))]
+	// A decision-dense block must not displace the only example near a
+	// separate edit. Share the same six-window budget across those edits.
+	const maxFocusedWindows = 6
+	if len(windows) > maxFocusedWindows && windows[maxFocusedWindows].score >= 100 {
+		return focusedExcerpts(lines, focus[:min(32, len(focus))], source, maxFocusedWindows*(budget/2))
+	}
+	// A file may contain several distinct edits. Give extra slots only to
+	// windows containing a requested location, never to unrelated code.
+	keep := min(2, len(windows))
+	for keep < min(maxFocusedWindows, len(windows)) && windows[keep].score >= 100 {
+		keep++
+	}
+	windows = windows[:keep]
 	slices.SortFunc(windows, func(a, b window) int { return a.start - b.start })
 	var excerpts []discoverySource
 	for _, w := range windows {
@@ -620,6 +668,52 @@ func discoveryExcerpts(data []byte, source discoverySource, budget int, result *
 		excerpts = append(excerpts, source)
 	}
 	return excerpts
+}
+
+// Reserve complete lines at requested locations before expanding each side
+// in turn. Overlapping neighborhoods are charged once and emitted together.
+func focusedExcerpts(lines []string, focus []int, source discoverySource, remaining int) []discoverySource {
+	selected := make([]bool, len(lines))
+	include := func(i int) {
+		if !selected[i] && len(lines[i])+1 <= remaining {
+			selected[i] = true
+			remaining -= len(lines[i]) + 1
+		}
+	}
+	for radius := 0; radius < 60 && remaining > 0; radius++ {
+		for _, n := range focus {
+			if n < 1 || n > len(lines) {
+				continue
+			}
+			center := n - 1
+			if radius == 0 {
+				include(center)
+				continue
+			}
+			if i := center - radius; i >= 0 && selected[i+1] {
+				include(i)
+			}
+			if i := center + radius; i < len(lines) && selected[i-1] {
+				include(i)
+			}
+		}
+	}
+	var out []discoverySource
+	for i := 0; i < len(lines); {
+		if !selected[i] {
+			i++
+			continue
+		}
+		start := i
+		for i < len(lines) && selected[i] {
+			i++
+		}
+		if text := strings.Join(lines[start:i], "\n"); strings.TrimSpace(text) != "" {
+			source.StartLine, source.Text = start+1, text
+			out = append(out, source)
+		}
+	}
+	return out
 }
 
 // HistoricalDiscussionCutoff returns the selected commit time for an older
@@ -675,12 +769,11 @@ func (t Tree) discoveryDiscussions(ctx context.Context, opts DiscoverOptions, re
 			// An inline draft may have been edited before its review was submitted.
 			d.UpdatedAt = published.UTC().Format(time.RFC3339Nano)
 		}
-		if d.Revision != "" && !r.ancestor(d.Revision) {
-			var landed bool
+		if d.Revision != "" && !r.ancestor(d.Revision) && !d.hasSourceAnchor() {
 			if d.remote != nil && opts.allowed(d.Path) && discoveryKind(d.Path) != "documentation" && !discoveryCredential.MatchString(d.Body) {
-				d, landed = r.landDiscussion(d, cutoff, originals, result)
+				d = r.landDiscussion(d, cutoff, originals, result)
 			}
-			if !landed {
+			if d.landing == nil {
 				result.limit("withheld discussions outside the accepted Git history")
 				continue
 			}
@@ -699,7 +792,7 @@ func (t Tree) discoveryDiscussions(ctx context.Context, opts DiscoverOptions, re
 			result.withholdFilteredEdition(t.Commit, d, opts.discussionFile)
 			continue
 		}
-		if d.Revision != "" && d.Revision != t.Commit && opts.allowed(p) && discoveryKind(p) != "documentation" {
+		if d.Revision != "" && d.Revision != t.Commit && d.landing == nil && !d.hasSourceAnchor() && opts.allowed(p) && discoveryKind(p) != "documentation" {
 			prior, current := r.atRevision(d.Revision).file(p), r.file(p)
 			for _, file := range []checkedFile{prior, current} {
 				if file.err != nil && !errors.Is(file.err, errIneligibleFile) {
@@ -707,9 +800,14 @@ func (t Tree) discoveryDiscussions(ctx context.Context, opts DiscoverOptions, re
 				}
 			}
 			if !sameDiscussionFile(p, prior, current) {
-				result.limit("withheld discussions whose original implementation could not be located")
-				result.withholdFilteredEdition(t.Commit, d, opts.discussionFile)
-				continue
+				if d.remote != nil && d.Path == p {
+					d = r.landDiscussion(d, cutoff, originals, result)
+				}
+				if d.landing == nil {
+					result.limit("withheld discussions whose original implementation could not be located")
+					result.withholdFilteredEdition(t.Commit, d, opts.discussionFile)
+					continue
+				}
 			}
 		}
 		result.recordDiscussionExpiry(t.Commit, d, opts.Scope)

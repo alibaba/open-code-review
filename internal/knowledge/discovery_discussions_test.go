@@ -158,6 +158,78 @@ func TestNormalizedDiscussionThreadExport(t *testing.T) {
 	}
 }
 
+func TestStructuredDiscussionExportRejectsIncompleteAnchors(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "reviews.json")
+	revision := strings.Repeat("a", 40)
+	for _, test := range []struct{ name, fields, want string }{
+		{"end missing", fmt.Sprintf(`"original_revision":%q,"start_line":2`, revision), "invalid original source anchor"},
+		{"start missing", fmt.Sprintf(`"original_revision":%q,"end_line":2`, revision), "invalid original source anchor"},
+		{"revision missing", `"start_line":2,"end_line":2`, "invalid original source anchor"},
+		{"moving ref", `"original_revision":"HEAD","start_line":2,"end_line":2`, "invalid commit ID"},
+		{"noninteger line", fmt.Sprintf(`"original_revision":%q,"start_line":"2","end_line":2`, revision), "expected a JSON array of discussions"},
+		{"provider side field", fmt.Sprintf(`"original_revision":%q,"start_line":2,"end_line":2,"side":"RIGHT"`, revision), "expected a JSON array of discussions"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			raw := `[{"id":"comment","body":"Check the limit.","path":"limits.go",` + test.fields + `}]`
+			if err := os.WriteFile(file, []byte(raw), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := LoadDiscussions(t.Context(), dir, file); err == nil || !strings.Contains(err.Error(), test.want) {
+				t.Fatalf("loading %s: %v, want %q", test.name, err, test.want)
+			}
+		})
+	}
+	if _, err := LoadDiscussions(t.Context(), dir, filepath.Join(dir, "missing.json")); !os.IsNotExist(err) {
+		t.Fatalf("missing export: %v", err)
+	}
+	if _, err := LoadDiscussions(t.Context(), dir, dir); err == nil || !strings.Contains(err.Error(), "regular JSON file") {
+		t.Fatalf("directory as export: %v", err)
+	}
+}
+
+func TestGitHubReviewAnchorRequiresBothEdgesOnTheRight(t *testing.T) {
+	pr, err := parseDiscussionURL("https://github.com/owner/project/pull/42")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const route = "repos/owner/project/pulls/42/comments"
+	const quote = "    return limit + 1"
+	const stamp = "2025-01-01T00:00:00Z"
+	revision := strings.Repeat("a", 40)
+	for _, test := range []struct {
+		name, startSide, side, revision string
+		anchored                        bool
+	}{
+		{"exact right range", "RIGHT", "RIGHT", revision, true},
+		{"removed range", "LEFT", "LEFT", revision, false},
+		{"mixed range", "LEFT", "RIGHT", revision, false},
+		{"missing Git object identifier", "RIGHT", "RIGHT", "", false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			record := githubDiscussionRecord{ID: 12, Body: "The carrier includes its reserve.", Path: "carrier.py", UpdatedAt: stamp,
+				Start: 2, End: 2, StartSide: test.startSide, Side: test.side, Original: test.revision,
+				Hunk: "@@ -2 +2 @@\n-    return limit\n+" + quote}
+			raw, err := json.Marshal(record)
+			if err != nil {
+				t.Fatal(err)
+			}
+			notes, err := pr.githubComments(route, raw, githubDiscussionLoad{})
+			if err != nil || len(notes) != 1 || notes[0].Body != record.Body {
+				t.Fatalf("reading provider comment: %+v (%v)", notes, err)
+			}
+			note := notes[0]
+			if test.anchored {
+				if note.OriginalRevision != revision || note.Revision != revision || !note.position.valid() || note.SourceQuote != quote || note.StartLine != 2 || note.EndLine != 2 {
+					t.Fatalf("right side lost its exact location: %+v", note)
+				}
+			} else if note.OriginalRevision != "" || note.Revision != "" || note.position.valid() || note.SourceQuote != "" || note.StartLine != 0 || note.EndLine != 0 {
+				t.Fatalf("unverifiable range became a right-side anchor: %+v", note)
+			}
+		})
+	}
+}
+
 func TestGitHubDiscussionPaginationAndPermalinks(t *testing.T) {
 	pr, err := parseDiscussionURL("https://github.com/owner/issues/pull/42")
 	if err != nil {

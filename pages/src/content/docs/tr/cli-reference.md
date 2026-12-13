@@ -509,6 +509,8 @@ ocr memory feedback "$RULE_ID" --action confirm --reason "Matches the settlement
 
 ### İncelemede kuralların kullanımı {#how-review-uses-knowledge}
 
+İnceleme sırasında OCR, kod farkıyla birlikte ilgili tartışmaları, önceki düzeltmeleri ve geçerli kuralları okur. Bir bulguyu bildirmeden önce güncel kodu kontrol eder. JSON çıktısındaki `manifest.review_decisions` alanı, elenen bulgunun hangi aşamada ve neden elendiğini gösterir.
+
 Bir değişiklik temel sürümde geçerli olan kuralı etkilediğinde ajan eski davranışı ve yeni sürümde hâlâ bulunan kaynak satırlarını görür. Bu sayede hangi çağrıların veya testlerin eski davranışa bağlı olduğunu inceleyebilir. Bir bulgunun geri çekilmesi önerildiğinde veya aynı incelemede dosya için geçerli bir insan kararı bulunduğunda bağımsız bir değerlendirme bulgunun koşullarını ve sonucunu güncel kanıtla karşılaştırır. Kanıt yetersizse bulgu korunur.
 
 Yinelenen bulgu bir ifadenin bu değişiklikle eklendiğini öne sürüyorsa değerlendirme tek satırlık bir değişikliğin iki tarafını gösterebilir. OCR eski satırı, yeni satırı ve ilgili ifadeyi karşılaştırır. Yalnızca bu kanıta dayanarak bir bulguyu geri çekmek için önceki kararda aynı bulgunun kaydedilmiş olması gerekir. Farklı sözcüklerle ifade edilen bulgular bağımsız ve güncel kaynaklarla değerlendirilebilir.

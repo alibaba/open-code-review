@@ -554,7 +554,7 @@ ocr memory list --ref HEAD --memory-db ../review.sqlite
 
 `--memory-sync` は比較元のコード、テスト、設定、コミット履歴からルールを抽出します。`--memory-discussions` には GitHub PR や GitLab MR の URL、またはエクスポートした JSON を指定できます。過去の時点を再現するには `--memory-as-of` で RFC3339 の日時を指定します。
 
-通常のレビューの後、変更したコードと参照先の実装を使って業務上の結果を確認します。人の判断は `memory feedback` で理由とともに記録できます。古いルールの置き換えには `--action replace --replacement <id>` を使います。同じ PR の指摘を撤回する際も、現在の変更にその判断が当てはまるかを改めて確認します。
+通常のレビューでは、差分と一緒に関連する議論、過去の訂正、適用されるルールを読み、現在の実装で確かめます。人の判断は `memory feedback` で理由とともに記録できます。古いルールの置き換えには `--action replace --replacement <id>` を使います。同じ PR の指摘を撤回する際も、現在の変更にその判断が当てはまるかを改めて確認します。JSON 出力の `manifest.review_decisions` で、指摘が却下された段階と理由を確認できます。
 
 ## `ocr rules`
 

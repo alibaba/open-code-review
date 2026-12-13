@@ -116,7 +116,7 @@ func newMemorySync(open memoryOpener) *cobra.Command {
 			return err
 		}
 		options := knowledge.DiscoverOptions{Scope: scope, Paths: paths, FocusLines: focus, AsOf: cutoff}
-		out, err := syncKnowledge(ctx, store, tree, cc, rt, options, sources, nil)
+		out, err := syncKnowledge(ctx, store, tree, cc, rt, options, sources, "", nil)
 		if err != nil {
 			return err
 		}
@@ -147,7 +147,9 @@ type reviewDiscoveryBudget struct {
 	usage llm.UsageInfo
 }
 
-func syncKnowledge(ctx context.Context, store *knowledge.Store, tree knowledge.Tree, cc *commonContext, rt *llmRuntime, opts knowledge.DiscoverOptions, sources []string, budget *reviewDiscoveryBudget) (memorySyncReport, error) {
+const focusedDiscoveryVersion = "-focused-contracts-v2"
+
+func syncKnowledge(ctx context.Context, store *knowledge.Store, tree knowledge.Tree, cc *commonContext, rt *llmRuntime, opts knowledge.DiscoverOptions, sources []string, reviewHead string, budget *reviewDiscoveryBudget) (memorySyncReport, error) {
 	out := memorySyncReport{Revision: tree.Commit, Provider: rt.Provider, Model: rt.Model}
 	for _, source := range sources {
 		notes, err := knowledge.LoadDiscussions(ctx, tree.Repo, source)
@@ -179,6 +181,13 @@ func syncKnowledge(ctx context.Context, store *knowledge.Store, tree knowledge.T
 	if tree.Now.IsZero() {
 		tree.Now = now
 	}
+	reviewTree := tree
+	if reviewHead != "" {
+		reviewTree.Commit = reviewHead
+	}
+	if err := store.FilterDiscussionInputs(ctx, reviewTree, &opts); err != nil {
+		return out, err
+	}
 	version, nextEdit := "business-discovery-v2", ""
 	if len(opts.Discussions) != 0 {
 		version = "business-discovery-v6"
@@ -204,7 +213,25 @@ func syncKnowledge(ctx context.Context, store *knowledge.Store, tree knowledge.T
 			}
 		}
 	}
+	if slices.ContainsFunc(opts.Discussions, func(d knowledge.Discussion) bool {
+		return d.Path != "" && d.OriginalRevision != "" && d.StartLine > 0
+	}) {
+		version += "-source-anchors"
+	}
+	if slices.ContainsFunc(opts.Discussions, func(d knowledge.Discussion) bool {
+		return d.Path != "" && d.OriginalRevision != "" && d.SourceQuote == "" && d.StartLine == d.EndLine
+	}) {
+		// Earlier imports could omit a file-level or blank-line review
+		// when computing its binding against the accepted tree.
+		version += "-file-revisions"
+	}
+	if len(opts.Discussions) != 0 {
+		version += "-feedback-citations"
+	}
 	focusedCallerVersion := ""
+	if len(opts.FocusLines) > 0 {
+		version += focusedDiscoveryVersion
+	}
 	for p, lines := range opts.FocusLines {
 		if len(lines) != 0 && strings.HasSuffix(p, ".py") {
 			focusedCallerVersion = "python-relative-calls-v4"
@@ -389,7 +416,7 @@ func syncReviewBase(ctx context.Context, cc *commonContext, opts reviewOptions, 
 		}
 	}
 	tree := knowledge.Tree{Repo: cc.RepoDir, Commit: base, Git: runner, Now: opts.memoryTime}
-	report, err := syncKnowledge(ctx, store, tree, cc, rt, knowledge.DiscoverOptions{Paths: paths, FocusLines: focus, AsOf: opts.memoryTime}, opts.memoryDiscussions, budget)
+	report, err := syncKnowledge(ctx, store, tree, cc, rt, knowledge.DiscoverOptions{Paths: paths, FocusLines: focus, AsOf: opts.memoryTime}, opts.memoryDiscussions, head, budget)
 	if err == nil && !report.Cached {
 		fmt.Fprintf(os.Stderr, "[ocr] Memory sync at %.12s: %d sampled sources, %d rules, %d original discussions, %d inline replies, %d rejected, truncated=%t\n", base, report.Sources, report.Facts, report.DiscussionSources, report.ReviewReplies, report.Rejected, report.Truncated)
 	}

@@ -59,9 +59,36 @@ func (r *Runner) executeToolCall(ctx context.Context, taskKey string, call llm.T
 
 	toolCallNumber := r.RecordToolCall(toolName)
 	callStarted := time.Now()
+	recordCommentDecision := func(index int, cm model.LlmComment, outcome, code, reason string) {
+		b := r.deps.Session.Manifest()
+		if b == nil {
+			return
+		}
+		id := call.ID
+		if id == "" {
+			id = fmt.Sprintf("tool-%d", toolCallNumber)
+		}
+		if index >= 0 {
+			id += fmt.Sprintf("/comment-%d", index)
+		}
+		d := session.ReviewDecision{
+			Stage: toolName, Group: taskKey, Outcome: outcome, CandidateID: id,
+			Path: cm.Path, StartLine: cm.StartLine, EndLine: cm.EndLine,
+			ReasonCode: code, Reason: reason, ReasonSource: "engine",
+		}
+		if rec != nil {
+			d.Request = rec.RequestNo
+		}
+		if err := b.AddReviewDecision(d); err != nil {
+			r.RecordWarning("manifest_error", cm.Path, err.Error())
+		}
+	}
 
 	args, err := parseToolArgs(call.Function.Arguments)
 	if err != nil {
+		if t == tool.CodeComment {
+			recordCommentDecision(-1, model.LlmComment{}, "rejected", "comment_arguments_invalid", "The code_comment arguments were unreadable. Individual comments could not be identified.")
+		}
 		errMsg := fmt.Sprintf("Error parsing tool arguments for %s: %v", toolName, err)
 		telemetry.PrintToolCallStarted(toolName, nil)
 		telemetry.PrintToolCallError(toolName, fmt.Errorf("%s", errMsg))
@@ -76,12 +103,23 @@ func (r *Runner) executeToolCall(ctx context.Context, taskKey string, call llm.T
 		telemetry.PrintToolCallStarted(t.Name(), args)
 		_, toolSpan := telemetry.StartToolSpan(ctx, t.Name())
 
-		comments, repair, errMsg := tool.ParseCommentsWithPath(args, taskKey)
+		entries, repair, errMsg := tool.ParseCommentEntries(args, taskKey)
+		var comments []tool.CommentEntry
+		for _, entry := range entries {
+			if entry.RejectionCode == "" {
+				comments = append(comments, entry)
+			} else {
+				recordCommentDecision(entry.Index, entry.Comment, "rejected", entry.RejectionCode, entry.Reason)
+			}
+		}
 		if repair != nil {
 			// The model sees a plain success, so this warning is the only record
 			// that its `comments` violated the array schema — without it the
 			// repair would absorb an unbounded number of them unobserved.
 			r.RecordWarning("comment_args_repaired", taskKey, repair.Message())
+		}
+		if errMsg != "" {
+			recordCommentDecision(-1, model.LlmComment{}, "rejected", "comment_array_unreadable", "The code_comment arguments did not contain a readable, nonempty comments array.")
 		}
 		// Report failure so the model can retry instead of assuming its findings were saved.
 		if errMsg == "" && len(comments) == 0 {
@@ -102,15 +140,15 @@ func (r *Runner) executeToolCall(ctx context.Context, taskKey string, call llm.T
 		// Batched comments share the turn's thinking.
 		if thinking != "" {
 			for i := range comments {
-				if comments[i].Thinking == "" {
-					comments[i].Thinking = thinking
+				if comments[i].Comment.Thinking == "" {
+					comments[i].Comment.Thinking = thinking
 				}
 			}
 		}
 
 		resolveAndCollect := func(rctx context.Context) {
 			for i := range comments {
-				cm := &comments[i]
+				cm := &comments[i].Comment
 				var d *model.Diff
 				if r.deps.DiffLookup != nil {
 					d = r.deps.DiffLookup(cm.Path)
@@ -151,7 +189,8 @@ func (r *Runner) executeToolCall(ctx context.Context, taskKey string, call llm.T
 							rlCtx := llm.ContextWithSessionKey(rctx,
 								llm.SessionTaskKey(r.deps.Session.SessionID, string(session.ReLocationTask), cm.Path))
 							reqCtx := r.RequestContext(rlCtx, cm.Path, session.ReLocationTask, rlRec.RequestNo)
-							_, resp := diff.ReLocateComment(reqCtx, cm, d, r.deps.LLMClient, msgs, r.deps.Model, r.deps.Template.CompletionTokenLimit())
+							ok, resp := diff.ReLocateComment(reqCtx, cm, d, r.deps.LLMClient, msgs, r.deps.Model, r.deps.Template.CompletionTokenLimit())
+							located = ok
 							if resp != nil {
 								rlRec.SetResponse(resp, time.Since(rlStart))
 								r.RecordUsage(resp.Usage)
@@ -160,6 +199,13 @@ func (r *Runner) executeToolCall(ctx context.Context, taskKey string, call llm.T
 							}
 						}
 					}
+				}
+				if !located {
+					code, reason := "comment_excerpt_unlocated", "The existing code excerpt could not be located. The comment remains available without a line."
+					if d == nil {
+						code, reason = "comment_path_unreviewed", "The submitted path had no reviewed diff and the comment could not be refiled. It remains available without a line."
+					}
+					recordCommentDecision(comments[i].Index, *cm, "unlocated", code, reason)
 				}
 				r.deps.CommentCollector.Add(*cm)
 			}

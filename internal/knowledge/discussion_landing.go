@@ -30,6 +30,7 @@ type DiscussionLanding struct {
 	OriginalRevision string `json:"original_revision"`
 	OriginalStart    int    `json:"original_start_line"`
 	OriginalEnd      int    `json:"original_end_line"`
+	OriginalDigest   string `json:"original_file_sha256,omitempty"`
 	Quote            string `json:"source_quote"`
 	MergedAt         string `json:"merged_at"`
 	LandedStart      int    `json:"landed_start_line"`
@@ -235,16 +236,24 @@ func (d Discussion) LandingReceipt(cutoff time.Time) string {
 // uniqueLandingLine accepts a complete line range only when the reviewed
 // expression still has one possible location in this exact file.
 func uniqueLandingLine(data []byte, quote string) int {
+	line, _ := landingLine(data, quote)
+	return line
+}
+
+func landingLine(data []byte, quote string) (line int, ambiguous bool) {
 	if !usableLandingQuote(quote) || len(data) > maxEvidenceBytes || bytes.IndexByte(data, 0) >= 0 {
-		return 0
+		return 0, false
 	}
 	text := "\n" + strings.ReplaceAll(string(data), "\r\n", "\n") + "\n"
 	needle := "\n" + quote + "\n"
 	i := strings.Index(text, needle)
-	if i < 0 || strings.Index(text[i+1:], needle) >= 0 {
-		return 0
+	if i < 0 {
+		return 0, false
 	}
-	return 1 + strings.Count(text[:i], "\n")
+	if strings.Index(text[i+1:], needle) >= 0 {
+		return 0, true
+	}
+	return 1 + strings.Count(text[:i], "\n"), false
 }
 
 func originalLines(data []byte, p discussionPosition) string {
@@ -320,9 +329,9 @@ func (files landingFiles) original(ctx context.Context, d Discussion, result *Di
 	return data
 }
 
-func (r *rechecker) landDiscussion(d Discussion, cutoff time.Time, files landingFiles, result *DiscoveryResult) (Discussion, bool) {
+func (r *rechecker) landDiscussion(d Discussion, cutoff time.Time, files landingFiles, result *DiscoveryResult) Discussion {
 	if d.LandingReceipt(cutoff) == "" || !r.ancestor(d.remote.revision) {
-		return d, false
+		return d
 	}
 	original := r.atRevision(d.position.revision).file(d.Path)
 	data := original.data
@@ -330,29 +339,51 @@ func (r *rechecker) landDiscussion(d Discussion, cutoff time.Time, files landing
 		data = files.original(r.ctx, d, result)
 	}
 	quote := originalLines(data, d.position)
-	if !usableLandingQuote(quote) || d.position.hunkQuote != "" && d.position.hunkQuote != quote {
-		return d, false
+	if !utf8.Valid(data) || bytes.IndexByte(data, 0) >= 0 || !usableLandingQuote(quote) ||
+		d.position.hunkQuote != "" && d.position.hunkQuote != quote {
+		return d
 	}
-	landed := uniqueLandingLine(r.atRevision(d.remote.revision).file(d.Path).data, quote)
-	if landed == 0 || uniqueLandingLine(r.file(d.Path).data, quote) == 0 {
-		return d, false
+	landed, ambiguous := landingLine(r.atRevision(d.remote.revision).file(d.Path).data, quote)
+	if _, currentAmbiguous := landingLine(r.file(d.Path).data, quote); ambiguous || currentAmbiguous {
+		return d
 	}
 	d.Revision = d.remote.revision
 	d.landing = &DiscussionLanding{OriginalRevision: d.position.revision, OriginalStart: d.position.start, OriginalEnd: d.position.end,
 		Quote: quote, MergedAt: d.remote.mergedAt, LandedStart: landed}
-	return d, true
+	if landed == 0 {
+		// A correction can remove the original lines before the PR is merged.
+		d.landing.OriginalDigest = Digest(data)
+	}
+	return d
 }
 
 func (r *rechecker) landingVisible(c Citation) bool {
+	_, visible := r.landingStatus(c)
+	return visible
+}
+
+// A verified merge can establish the history of a review whose implementation changed.
+func (r *rechecker) landingStatus(c Citation) (known, visible bool) {
 	l := c.Landing
 	if l == nil {
-		return true
+		return true, true
 	}
+	pos := discussionPosition{revision: l.OriginalRevision, start: l.OriginalStart, end: l.OriginalEnd}
 	if c.Kind != "discussion" || !validPath(c.Path) || !r.observedBy(l.MergedAt) || !r.ancestor(c.Revision) ||
-		!validOID(l.OriginalRevision) || l.OriginalStart <= 0 || l.OriginalEnd-l.OriginalStart != strings.Count(l.Quote, "\n") ||
-		l.LandedStart <= 0 || !usableLandingQuote(l.Quote) {
-		return false
+		!pos.valid() || l.OriginalEnd-l.OriginalStart != strings.Count(l.Quote, "\n") ||
+		l.LandedStart < 0 || !usableLandingQuote(l.Quote) {
+		return false, false
 	}
-	return uniqueLandingLine(r.atRevision(c.Revision).file(c.Path).data, l.Quote) == l.LandedStart &&
-		uniqueLandingLine(r.file(c.Path).data, l.Quote) > 0
+	landed, ambiguous := landingLine(r.atRevision(c.Revision).file(c.Path).data, l.Quote)
+	if ambiguous || landed != l.LandedStart {
+		return false, false
+	}
+	if l.LandedStart == 0 {
+		original := r.atRevision(l.OriginalRevision).file(c.Path)
+		if !validDigest(l.OriginalDigest) || original.err == nil && (original.digest != l.OriginalDigest || originalLines(original.data, pos) != l.Quote) {
+			return false, false
+		}
+	}
+	current, ambiguous := landingLine(r.file(c.Path).data, l.Quote)
+	return !ambiguous, !ambiguous && l.LandedStart > 0 && current > 0
 }

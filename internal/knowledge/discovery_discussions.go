@@ -49,6 +49,39 @@ type Discussion struct {
 	landing              *DiscussionLanding
 }
 
+func (d Discussion) hasSourceAnchor() bool {
+	if d.remote != nil || d.Path == "" {
+		return false
+	}
+	if d.StartLine == 0 && d.EndLine == 0 && d.SourceQuote == "" {
+		return validOID(d.OriginalRevision)
+	}
+	return (discussionPosition{revision: d.OriginalRevision, start: d.StartLine, end: d.EndLine}).valid()
+}
+
+func (d Discussion) sourceAnchor(file checkedFile) (Citation, bool) {
+	if file.err != nil {
+		return Citation{}, false
+	}
+	if d.StartLine != 0 || d.EndLine != 0 {
+		line, err := file.cite(d.Path, d.OriginalRevision, d.StartLine, d.EndLine)
+		if err == nil {
+			return line, !discoveryCredential.MatchString(line.Quote) && (d.SourceQuote == "" || line.Quote == d.SourceQuote)
+		}
+		lines := strings.Split(strings.TrimSuffix(file.text, "\n"), "\n")
+		if d.StartLine < 1 || d.StartLine != d.EndLine || d.StartLine > len(lines) || strings.TrimSpace(lines[d.StartLine-1]) != "" {
+			return Citation{}, false
+		}
+	}
+	// A file-level review or a comment on a blank separator can still
+	// identify the exact Git blob. It supplies no executable line or rule.
+	if d.SourceQuote != "" || !utf8.Valid(file.data) || strings.IndexByte(file.text, 0) >= 0 || strings.TrimSpace(file.text) == "" {
+		return Citation{}, false
+	}
+	return Citation{Kind: "file", Path: d.Path, Revision: d.OriginalRevision, Digest: file.digest,
+		StartLine: d.StartLine, EndLine: d.EndLine}, true
+}
+
 const maxDiscussionItems = 256
 
 func validDiscussionID(id string) bool {
@@ -310,14 +343,14 @@ func (p discussionPR) checkRemote(ctx context.Context, dir string) error {
 	if err != nil {
 		return err
 	}
-	raw, err := runner.Output(ctx, dir, "config", "--local", "--null", "--get-regexp", `^remote\..*\.url$`)
+	raw, _, err := runner.RunSplit(ctx, dir, "config", "--local", "--null", "--get-regexp", `^remote\..*\.url$`)
 	if err != nil {
 		var exit *exec.ExitError
 		if !errors.As(err, &exit) || exit.ExitCode() != 1 {
 			return fmt.Errorf("read repository remotes: %w", err)
 		}
 	}
-	for record := range strings.SplitSeq(string(raw), "\x00") {
+	for record := range strings.SplitSeq(raw, "\x00") {
 		if _, remote, ok := strings.Cut(record, "\n"); ok && p.matchesRemote(remote) {
 			return nil
 		}

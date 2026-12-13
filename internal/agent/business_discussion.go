@@ -4,6 +4,7 @@
 package agent
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 
@@ -91,6 +92,7 @@ type discussionAssessment struct {
 	Expected      string         `json:"expected"`
 	Before        string         `json:"before"`
 	After         string         `json:"after"`
+	Reason        string         `json:"reason,omitempty"`
 	Violation     *businessCheck `json:"violation,omitempty"`
 	operation     [2]int
 }
@@ -173,9 +175,10 @@ func selectedBusinessWitness(f knowledge.Fact, c businessCheck) bool {
 
 // A deployment decision and the implementation it names may be stored in
 // different records. Keep both identities when assessing an original finding.
-func (b businessContext) scopedRefutation(c businessCheck, nominatedID string, lines []changedLine) (businessCheck, bool) {
+func (b businessContext) scopedRefutation(c businessCheck, nominatedID string, lines []changedLine) (businessCheck, reviewRejection) {
+	rejected := engineRejection("scoped_refutation_authority_missing", "No authenticated selection record supported this proposal to withdraw an existing comment.")
 	if c.ID == "" || c.Reference == "" {
-		return c, false
+		return c, rejected
 	}
 	for _, authority := range b.rules {
 		if nominatedID != "" && authority.ID != nominatedID || !ownsBusinessSelection(authority, c.Reference) {
@@ -192,156 +195,237 @@ func (b businessContext) scopedRefutation(c businessCheck, nominatedID string, l
 			}
 			check.ID, check.SourceID = authority.ID, c.ID
 		}
-		if b.proves(authority, check, lines) {
-			return check, true
+		if why := b.proofRejection(authority, check, lines); why.code == "" {
+			return check, reviewRejection{}
+		} else {
+			rejected = why
 		}
 	}
-	return c, false
+	return c, rejected
+}
+
+// A missing scope on a different discussion is not evidence that it is
+// about this candidate. Located discussions can disagree about the same case.
+func sameDiscussionClaim(a, b discussionAssessment) bool {
+	if left, right := a.operation[0], a.operation[1]; left > 0 && b.operation[0] > 0 &&
+		(right < b.operation[0] || b.operation[1] < left) {
+		return false
+	}
+	if a.Candidate != "" && b.Candidate != "" && a.Candidate != b.Candidate ||
+		a.Observable != "" && b.Observable != "" && !strings.EqualFold(a.Observable, b.Observable) {
+		return false
+	}
+	left, right := strings.TrimSpace(a.Input), strings.TrimSpace(b.Input)
+	if left != "" && right != "" && left != right {
+		return false
+	}
+	sameScope := a.operation[0] > 0 && b.operation[0] > 0 ||
+		a.ScopePath == b.ScopePath && strings.TrimSpace(a.ScopeQuote) == strings.TrimSpace(b.ScopeQuote) && a.ScopeQuote != ""
+	return a.Reference == b.Reference || a.Candidate != "" && a.Candidate == b.Candidate ||
+		left != "" && left == right && sameScope
+}
+
+func (b businessContext) sameInstalledCase(a, other discussionAssessment) bool {
+	if !strings.HasPrefix(other.Reference, "config:") || other.Reference == a.Reference ||
+		a.ScopePath != other.ScopePath || strings.TrimSpace(a.ScopeQuote) != strings.TrimSpace(other.ScopeQuote) {
+		return false
+	}
+	return slices.ContainsFunc(b.rules, func(f knowledge.Fact) bool {
+		return ownsBusinessSelection(f, a.Reference) && ownsBusinessSelection(f, other.Reference)
+	})
 }
 
 func (b businessContext) assessedChecks(checks []businessCheck, rows []discussionAssessment, lines map[string][]changedLine) ([]businessCheck, map[scopedSource][]discussionAssessment, int) {
 	if len(b.discussions) == 0 {
 		return checks, nil, 0
 	}
+	targets := make(map[scopedSource]discussionTarget, len(b.discussions))
+	for _, target := range b.discussions {
+		targets[scopedSource{target.Path, target.Reference}] = target
+	}
 	type addition struct {
 		check       businessCheck
 		application discussionAssessment
 	}
 	var additions []addition
-	limited, unresolved := map[string]bool{}, map[string]bool{}
-	neutral := map[scopedSource]bool{}
+	found := map[scopedSource]bool{}
 	cases := map[scopedSource][]discussionAssessment{}
+	unresolved := map[scopedSource]bool{}
+	var unresolvedRows, comparableRows []discussionAssessment
 	missing := 0
-	for _, target := range b.discussions {
-		key := scopedSource{target.Path, target.Reference}
-		found := false
-		for _, a := range rows {
-			term := strings.TrimSpace(a.DecisionQuote)
-			if a.Path != target.Path || a.Reference != target.Reference || term == "" {
-				continue
+	for index, a := range rows {
+		key := scopedSource{a.Path, a.Reference}
+		target, known := targets[key]
+		var c businessCheck
+		if a.Violation != nil {
+			c = *a.Violation
+			c.Reference, c.diagnosticID = a.Reference, fmt.Sprintf("%sa-%d", b.proposalPrefix, index)
+			c.proposedLine = c.Line
+			c.scopePath, c.scopeQuote = a.ScopePath, a.ScopeQuote
+			if c.Path == "" {
+				c.Path = a.Path
 			}
-			i := slices.IndexFunc(target.sources, func(c knowledge.Citation) bool {
-				if c.Kind == "config" {
-					for line := range strings.SplitSeq(c.Quote, "\n") {
-						if term == strings.TrimSpace(line) && (businessIdentifier.MatchString(term) || strings.ContainsAny(term, "0123456789")) {
-							return true
-						}
-					}
-					return false
-				}
-				return (len(term) >= 12 || term == c.Quote) && strings.Contains(c.Quote, term)
-			})
-			if i < 0 {
-				continue
-			}
-			if a.Verdict == "unknown" {
-				found, unresolved[a.Path] = true, true
-				continue
-			}
-			if target.Conflict {
-				continue
-			}
-			if !b.currentScope(a, lines) {
-				continue
-			}
-			if a.Verdict == "unrelated" || a.Verdict == "reference_only" {
-				found = true
-				neutral[key] = true
-				continue
-			}
-			if strings.TrimSpace(a.Input) == "" || strings.TrimSpace(a.Expected) == "" ||
-				strings.TrimSpace(a.Before) == "" || strings.TrimSpace(a.After) == "" {
-				continue
-			}
-			if len(b.discussions) > 1 {
-				a.operation[0], a.operation[1] = b.discussionOperation(a)
-			}
-			switch a.Verdict {
-			case "satisfied":
-				if strings.TrimSpace(a.Expected) != strings.TrimSpace(a.After) {
-					continue
-				}
-				found, limited[a.Path] = true, true
-			case "violated":
-				if a.Violation == nil || a.Violation.Outcome != "violation" || a.Violation.Path != a.Path ||
-					strings.TrimSpace(a.Before) != strings.TrimSpace(a.Expected) || strings.TrimSpace(a.Expected) == strings.TrimSpace(a.After) {
-					continue
-				}
-				c := *a.Violation
-				c.Reference = target.Reference
-				c.scenario = businessScenario{strings.TrimSpace(a.Input), a.Observable, a.Expected, a.Before, a.After}
-				c.discussion = target.sources[i].URL
-				if c.discussion == "" {
-					c.discussion = target.Reference
-				}
-				additions = append(additions, addition{c, a})
-				found, limited[a.Path] = true, true
-			default:
-				continue
-			}
-			cases[key] = append(cases[key], a)
 		}
-		if !found {
-			unresolved[target.Path] = true
+		reject := func(r reviewRejection) {
+			if a.Violation != nil && b.report != nil {
+				check := c
+				check.Line = b.checkLocation(&check, lines[check.Path])
+				b.reject(check, "business_applicability", r)
+			}
+		}
+		if !known {
+			reject(engineRejection("discussion_out_of_scope", "This file and discussion were not selected together for the review."))
+			continue
+		}
+		term := strings.TrimSpace(a.DecisionQuote)
+		i := slices.IndexFunc(target.sources, func(c knowledge.Citation) bool {
+			if c.Kind == "config" {
+				for line := range strings.SplitSeq(c.Quote, "\n") {
+					if term == strings.TrimSpace(line) && (businessIdentifier.MatchString(term) || strings.ContainsAny(term, "0123456789")) {
+						return true
+					}
+				}
+				return false
+			}
+			return term != "" && (len(term) >= 12 || term == c.Quote) && strings.Contains(c.Quote, term)
+		})
+		if i < 0 {
+			reject(engineRejection("discussion_quote_unverified", "The quoted selection could not be located in this discussion or configuration."))
+			continue
+		}
+		if target.Conflict {
+			reject(engineRejection("discussion_conflict", "The cited discussion is marked as having contradictory evidence."))
+			continue
+		}
+		current := b.currentScope(a, lines)
+		if a.Verdict == "unknown" {
+			found[key] = true
+			if current {
+				a.operation[0], a.operation[1] = b.discussionOperation(a)
+			} else {
+				// Retain the reference but do not use an unverified quote to
+				// equate this unknown with a different discussion.
+				a.ScopeQuote = ""
+			}
+			unresolved[key] = true
+			unresolvedRows = append(unresolvedRows, a)
+			reject(modelRejection("discussion_applicability_unknown", a.Reason))
+			continue
+		}
+		if !current {
+			reject(engineRejection("discussion_scope_unverified", "The cited scope evidence did not connect the discussion to current reviewed code."))
+			continue
+		}
+		if a.Verdict == "unrelated" || a.Verdict == "reference_only" {
+			found[key] = true
+			reject(modelRejection("discussion_did_not_govern_change", a.Reason))
+			continue
+		}
+		if strings.TrimSpace(a.Input) == "" || strings.TrimSpace(a.Expected) == "" ||
+			strings.TrimSpace(a.Before) == "" || strings.TrimSpace(a.After) == "" {
+			reject(engineRejection("discussion_case_incomplete", "The assessment omitted the input or one of the expected, base, and head outcomes."))
+			continue
+		}
+		if len(b.discussions) > 1 {
+			a.operation[0], a.operation[1] = b.discussionOperation(a)
+		}
+		switch a.Verdict {
+		case "satisfied":
+			if strings.TrimSpace(a.Expected) != strings.TrimSpace(a.After) {
+				reject(engineRejection("discussion_outcomes_inconsistent", "The reported head result contradicts the satisfied verdict."))
+				continue
+			}
+			reject(modelRejection("discussion_case_satisfied", a.Reason))
+		case "violated":
+			if a.Violation == nil || c.Outcome != "violation" || a.Violation.Path != a.Path ||
+				strings.TrimSpace(a.Before) != strings.TrimSpace(a.Expected) || strings.TrimSpace(a.Expected) == strings.TrimSpace(a.After) {
+				reject(engineRejection("discussion_regression_unverified", "The proposal did not identify a matching violation that the reviewed change introduced."))
+				continue
+			}
+			c.scenario = businessScenario{strings.TrimSpace(a.Input), a.Observable, a.Expected, a.Before, a.After}
+			c.discussion = target.sources[i].URL
+			if c.discussion == "" {
+				c.discussion = target.Reference
+			}
+			additions = append(additions, addition{c, a})
+		default:
+			reject(engineRejection("discussion_verdict_invalid", "The assessment supplied an unsupported applicability verdict."))
+			continue
+		}
+		cases[key] = append(cases[key], a)
+		comparableRows = append(comparableRows, a)
+		found[key] = true
+	}
+	for key := range targets {
+		if !found[key] {
 			missing++
 		}
 	}
+
 	var result []businessCheck
 	for _, c := range checks {
-		if (limited[c.Path] || unresolved[c.Path]) && !slices.ContainsFunc(b.rules, func(f knowledge.Fact) bool { return f.ID == c.ID && f.CurrentSchema() }) {
-			if unresolved[c.Path] || c.Outcome != "refuted" {
-				missing++
-				continue
+		if c.observedOnHead {
+			result = append(result, c)
+			continue
+		}
+		dependent := slices.ContainsFunc(b.rules, func(f knowledge.Fact) bool {
+			if f.ID != c.ID || f.CurrentSchema() {
+				return false
 			}
+			for key := range targets {
+				if key.path == c.Path && (c.Reference == key.reference || c.Reference == "" && ownsBusinessSelection(f, key.reference)) &&
+					(!found[key] || unresolved[key] || c.Outcome != "refuted" && len(cases[key]) > 0) {
+					return true
+				}
+			}
+			return false
+		})
+		if dependent {
+			b.reject(c, "business_applicability", engineRejection("scoped_assessment_required", "The cited finding depends on a discussion without a verified application for this claim."))
+			missing++
+			continue
 		}
 		result = append(result, c)
 	}
-	consistent := func(a discussionAssessment) bool {
-		if unresolved[a.Path] {
-			return false
-		}
-		for _, t := range b.discussions {
-			key := scopedSource{t.Path, t.Reference}
-			if t.Path != a.Path || neutral[key] && len(cases[key]) == 0 {
+
+	consistent := func(a discussionAssessment) reviewRejection {
+		for _, other := range unresolvedRows {
+			if a.Path != other.Path || !sameDiscussionClaim(a, other) {
 				continue
 			}
-			found, separate := false, len(cases[key]) > 0
-			for _, other := range cases[key] {
-				left, right := a.operation[0], a.operation[1]
-				otherLeft, otherRight := other.operation[0], other.operation[1]
-				if left > 0 && otherLeft > 0 && (right < otherLeft || otherRight < left) {
-					continue
-				}
-				separate = false
-				if strings.TrimSpace(a.Input) != strings.TrimSpace(other.Input) {
-					continue
-				}
-				found = true
-				// Two sources may constrain different outputs of one call.
-				// Opposite outcomes for the same output cannot establish a
-				// defect or authorize removal of an ordinary finding.
-				if (a.Observable == "" || other.Observable == "" || a.Observable == other.Observable) &&
-					(a.Verdict != other.Verdict || a.Expected != other.Expected || a.Before != other.Before || a.After != other.After) {
-					return false
-				}
+			if strings.TrimSpace(other.Reason) != "" {
+				return modelRejection("same_claim_unresolved", other.Reason)
 			}
-			if !found && !separate {
-				return false
+			return unreportedRejection("same_claim_unresolved", "A second assessment of this claim was inconclusive and supplied no reason.")
+		}
+		for _, other := range comparableRows {
+			if a.Path != other.Path {
+				continue
+			}
+			if !sameDiscussionClaim(a, other) {
+				if b.sameInstalledCase(a, other) && a.Input != other.Input {
+					return engineRejection("configured_case_mismatch", "The finding assessed an input outside the located installed configuration.")
+				}
+				continue
+			}
+			if a.Verdict != other.Verdict || a.Expected != other.Expected || a.Before != other.Before || a.After != other.After {
+				return engineRejection("conflicting_case_evidence", "Assessments of the same input and outcome disagree about the applicable behavior.")
 			}
 		}
-		return true
+		return reviewRejection{}
 	}
 	for _, item := range additions {
-		if consistent(item.application) {
+		if rejected := consistent(item.application); rejected.code == "" {
 			result = append(result, item.check)
-		} else if !unresolved[item.check.Path] {
+		} else {
+			b.reject(item.check, "business_applicability", rejected)
 			missing++
 		}
 	}
 	satisfied := map[scopedSource][]discussionAssessment{}
 	for key, group := range cases {
 		for _, row := range group {
-			if row.Verdict == "satisfied" && consistent(row) {
+			if row.Verdict == "satisfied" && consistent(row).code == "" {
 				satisfied[key] = append(satisfied[key], row)
 			}
 		}

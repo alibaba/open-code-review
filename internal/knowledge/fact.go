@@ -59,6 +59,7 @@ type Fact struct {
 	Citations          []Citation          `json:"citations,omitempty"`
 	AcceptedCall       *AcceptedCall       `json:"accepted_call,omitempty"`
 	DiscussionBody     string              `json:"discussion_body,omitempty"`
+	DiscussionAnchor   *Citation           `json:"discussion_anchor,omitempty"`
 	DiscussionBindings *discussionBindings `json:"discussion_bindings,omitempty"`
 	ScopeWitnesses     []Citation          `json:"scope_witnesses,omitempty"`
 	Conditions         []Condition         `json:"conditions,omitempty"`
@@ -72,7 +73,13 @@ type Fact struct {
 	baseClaim        string
 	baseCommit       string
 	baseConditions   []string
+	baseLocations    []historyLocation
 	directAssertion  *DirectCalleeAssertion
+	historyWitness   *Citation
+	historySide      string
+	historyOnly      bool
+	reviewRevision   string
+	replyFeedback    []FeedbackRecord
 	// A discussion notice changes eligibility without contributing evidence.
 	discussionNotice   discussionNoticeKind
 	editionScopeDigest string
@@ -86,6 +93,7 @@ type Citation struct {
 	Path          string             `json:"path,omitempty"`
 	Revision      string             `json:"revision,omitempty"`
 	Reference     string             `json:"reference,omitempty"`
+	ReplySource   string             `json:"review_reply_source,omitempty"`
 	Symbol        string             `json:"symbol,omitempty"`
 	URL           string             `json:"url,omitempty"`
 	ObservedAt    string             `json:"observed_at,omitempty"`

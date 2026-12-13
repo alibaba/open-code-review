@@ -442,6 +442,22 @@ func (s Snapshot) ForReview(paths, identifiers []string, changes []model.Diff) (
 	return selected, selected.reviewText()
 }
 
+// A contract can span a changed producer and consumer. Rank it ahead of
+// single-file leads when both sides still have evidence in this review.
+func (q changeQuery) crossesChangedFiles(f Fact) bool {
+	first := ""
+	for _, c := range f.Citations {
+		if !c.live() || c.CurrentStartLine <= 0 || !q.paths[c.CurrentPath] {
+			continue
+		}
+		if first != "" && c.CurrentPath != first {
+			return true
+		}
+		first = c.CurrentPath
+	}
+	return false
+}
+
 func (s Snapshot) selectForQuery(q changeQuery) Snapshot {
 	origins := s.discussionWitnessOrigins()
 	type ranked struct {
@@ -451,7 +467,7 @@ func (s Snapshot) selectForQuery(q changeQuery) Snapshot {
 	}
 	var relevant []ranked
 	for _, f := range s {
-		if f.Category == CategoryDiscussionSource && f.contextStatus != StatusDiscussionSource {
+		if f.Category == CategoryDiscussionSource && (f.contextStatus != StatusDiscussionSource || f.historyOnly) {
 			continue
 		}
 		score, inScope := q.relevance(f)
@@ -480,6 +496,9 @@ func (s Snapshot) selectForQuery(q changeQuery) Snapshot {
 			if q.identifiers[id] {
 				matches++
 			}
+		}
+		if matches > 0 && inScope && f.discoveredLead() && q.crossesChangedFiles(f) {
+			score += 2
 		}
 		relevant = append(relevant, ranked{f, score, matches, q.matchesLandedCode(f)})
 	}
@@ -595,9 +614,18 @@ func (s Snapshot) Identity() string {
 	if len(s) == 0 {
 		return ""
 	}
-	records := make([]contextRecord, 0, len(s))
+	type identityRecord struct {
+		contextRecord
+		History *historyDiscussion `json:"early_history,omitempty"`
+	}
+	records := make([]identityRecord, 0, len(s))
 	for _, f := range s {
-		records = append(records, f.contextRecord())
+		record := identityRecord{contextRecord: f.contextRecord()}
+		if f.hasReviewHistory() {
+			history := historyRecord(f)
+			record.History = &history
+		}
+		records = append(records, record)
 	}
 	raw, _ := json.Marshal(records)
 	return Digest(raw)

@@ -16,14 +16,16 @@ import (
 	"github.com/alibaba/open-code-review/internal/model"
 )
 
-const linkedReplyPrompt = ` For the listed inline review replies, compare only the named candidates against the original finding, actual reply, and current implementation. A reply can agree, ask a question or defer work. Use only a specific explanation that you can verify on today's code. A question can suggest a factual counterexample; trace it yourself. Check the triggering inputs, guards and actual effect of the proposed change. An earlier author preference has no authority to withdraw a valid finding. Preserve distinct failures on the same line and independently useful alternatives.
-For such a check use outcome "refuted", the linked record id, candidate, path, the current candidate line and its exact reviewed quote. The original and submitted line numbers describe earlier revisions. Give "prior_claim" and "reply_quote" as exact pertinent excerpts of the original comment and this record's own reply. Consider clarifications later in that discussion. In "refuted_text" quote the complete current finding only if all of it is wrong. For a mixed finding, select the exact unsupported clause and its obsolete lead-in or conjunction. Read the entire surviving sentence after deletion. Keep its independent recommendation grammatical: if a surviving word at the join needs inflection or capitalization, give its exact "join_word" and the corrected "join_form". Use "also_refuted" only for other exact passages in the current candidate body repeating the same error. Its published predecessor can contain an additional Markdown example: quote that only as historical evidence. Everything else stays verbatim. Use "disputed_suggestion" only when the current candidate has a separate suggestion_code implementing that wrong edit, copied in full. Give "trigger" and "effect" as distinct verbatim excerpts of refuted_text identifying its condition and consequence, or requested edit and its subject. Quote the current source line(s) that demonstrate the contradiction in source_path and source_quote, and explain why in reason. A source quote can span consecutive lines. Omit an assessment whose premise is uncertain.`
+const linkedReplyPrompt = `First assess each candidate in the linked inline reply evidence. Read the current finding, original review comment, actual reply and current source together. Confirm they address the same issue and consider any clarifications in the thread. Verify the reply's factual reason on the current code, using the input, purpose, or behavior the candidate actually concerns. Apply the same check to recommendations. For an alternative implementation, compare what the proposed change would accept or do with what the current code accepts or does. For a claim about what a test covers, read the operation and assertions in the test. An acknowledgment, preference or uncertain explanation does not establish a refutation.
+If the reply and current code disprove a specific clause or alternative, return a "refuted" check for that passage even when another part of the finding remains useful. An empty "checks" array means none of the linked candidates had a demonstrably incorrect passage. Withdraw a whole finding only when all of it is disproved. In a mixed finding, include the obsolete lead-in or conjunction in the removal and keep the surviving sentence grammatical. Preserve useful alternatives and distinct failure modes.
+For each refuted passage return "id" (the linked reply record), "candidate", "path", "line" and "quote" (an exact reviewed line in its current candidate span), "prior_claim" and "reply_quote" (exact excerpts from the original comment and the linked reply), and "refuted_text" (the exact passage in the current finding). Use distinct exact excerpts of refuted_text for "trigger" and "effect" to identify the condition and consequence, or the requested edit and its object. Cite one or more exact consecutive current source lines in "source_path" and "source_quote" and explain the contradiction in "reason". Group findings that repeat the same disproved claim within this candidate in "also_refuted". Copy the separate current "suggestion_code" into "disputed_suggestion" only if the edit implements the disproved passage. When deletion requires inflection or capitalization of a surviving word, give "join_word" and "join_form". Leave other wording untouched.`
 
 type reviewReplyCandidate struct {
 	ID         string `json:"candidate"`
 	Start      int    `json:"current_start_line"`
 	End        int    `json:"current_end_line"`
 	Suggestion string `json:"suggestion_code,omitempty"`
+	draftIndex int
 }
 
 type reviewReplyTarget struct {
@@ -70,6 +72,57 @@ func (a *Agent) reviewBusinessContext(snapshot knowledge.Snapshot, changes []mod
 	return b
 }
 
+// Keep the concrete current candidate and the authenticated source material
+// together in the review that can actually use this reply.
+func (b businessContext) linkedReplyEvidence(drafts []model.LlmComment, nominated map[int]businessCheck) string {
+	type finding struct {
+		reviewReplyCandidate
+		Text  string `json:"finding"`
+		Quote string `json:"candidate_quote"`
+	}
+	type assessment struct {
+		ID              string             `json:"id"`
+		OriginalComment string             `json:"original_review_comment"`
+		Reply           string             `json:"linked_reply"`
+		ReplyURL        string             `json:"reply_url,omitempty"`
+		Source          knowledge.Citation `json:"current_source"`
+		Findings        []finding          `json:"current_findings"`
+	}
+	var assessments []assessment
+	for _, target := range b.replies {
+		if len(target.Candidates) == 0 {
+			continue
+		}
+		i := slices.IndexFunc(b.rules, func(f knowledge.Fact) bool { return f.ID == target.ID && f.ReviewReply != nil })
+		if i < 0 {
+			continue
+		}
+		f := b.rules[i]
+		row := assessment{ID: f.ID, OriginalComment: f.Finding, Reply: f.Reason, ReplyURL: f.ReviewReply.URL, Source: target.Source}
+		for _, candidate := range target.Candidates {
+			if candidate.draftIndex >= len(drafts) || drafts[candidate.draftIndex].Path != target.Source.Path {
+				continue
+			}
+			if nominated != nil {
+				check, ok := nominated[candidate.draftIndex]
+				if !ok || check.ID != target.ID || check.PriorClaim == "" {
+					continue
+				}
+			}
+			draft := drafts[candidate.draftIndex]
+			row.Findings = append(row.Findings, finding{candidate, draft.Content, draft.ExistingCode})
+		}
+		if len(row.Findings) != 0 {
+			assessments = append(assessments, row)
+		}
+	}
+	if len(assessments) == 0 {
+		return ""
+	}
+	raw, _ := json.Marshal(assessments)
+	return "Linked inline reply evidence for the current findings:\n" + string(raw)
+}
+
 func locateReviewReply(f knowledge.Fact, changes []model.Diff, drafts []model.LlmComment) (reviewReplyTarget, bool) {
 	if f.ReviewReply == nil || f.ContextStatus() != knowledge.StatusHistorical || len(f.Citations) == 0 {
 		return reviewReplyTarget{}, false
@@ -107,7 +160,9 @@ func locateReviewReply(f knowledge.Fact, changes []model.Diff, drafts []model.Ll
 			end = start + strings.Count(strings.TrimSpace(cm.ExistingCode), "\n")
 		}
 		if start > 0 && start <= source.EndLine && source.StartLine <= end {
-			target.Candidates = append(target.Candidates, reviewReplyCandidate{fmt.Sprintf("c-%d", i), max(start, source.StartLine), min(end, source.EndLine), cm.SuggestionCode})
+			target.Candidates = append(target.Candidates, reviewReplyCandidate{
+				ID: fmt.Sprintf("c-%d", i), Start: max(start, source.StartLine), End: min(end, source.EndLine), Suggestion: cm.SuggestionCode, draftIndex: i,
+			})
 		}
 	}
 	if changed := f.ReviewReply.Change; changed != nil && f.Revision != "" && changed.Submitted.Revision == f.Revision {
@@ -227,30 +282,75 @@ func (b businessContext) checkLocation(c *businessCheck, lines []changedLine) in
 	return 0
 }
 
-func (b businessContext) replyAmendment(f knowledge.Fact, c *businessCheck, drafts []model.LlmComment, changes []model.Diff) (int, model.LlmComment, bool) {
+// The linked reply request describes just one operation for prior/reply
+// excerpts and a disputed passage. Some responses omit its redundant enum.
+func (b businessContext) normalizeLinkedReplyOutcome(c *businessCheck) {
+	if c.Outcome != "" || c.Reference != "" || c.SourceID != "" && c.SourceID != c.ID ||
+		strings.TrimSpace(c.PriorClaim) == "" || strings.TrimSpace(c.ReplyQuote) == "" ||
+		strings.TrimSpace(c.RefutedText) == "" || strings.TrimSpace(c.Trigger) == "" ||
+		strings.TrimSpace(c.Effect) == "" || strings.TrimSpace(c.SourceQuote) == "" {
+		return
+	}
+	if b.linkedReplyTarget(*c, false) != nil {
+		c.Outcome = "refuted"
+	}
+}
+
+func (b businessContext) linkedReplyTarget(c businessCheck, requireLine bool) *reviewReplyTarget {
+	for i := range b.replies {
+		t := &b.replies[i]
+		if t.ID == c.ID && t.Source.Path == c.Path && slices.ContainsFunc(t.Candidates, func(candidate reviewReplyCandidate) bool {
+			return candidate.ID == c.Candidate && (!requireLine || candidate.Start <= c.Line && c.Line <= candidate.End)
+		}) {
+			return t
+		}
+	}
+	return nil
+}
+
+func (b businessContext) replyAmendment(f knowledge.Fact, c *businessCheck, drafts []model.LlmComment, changes []model.Diff) (model.LlmComment, reviewRejection) {
+	fail := func(code, reason string) (model.LlmComment, reviewRejection) {
+		return model.LlmComment{}, engineRejection(code, reason)
+	}
+	if c.Outcome == "" {
+		return fail("reply_outcome_missing", "The linked reply check omitted the operation and did not identify an unambiguous refutation.")
+	}
+	if c.Outcome != "refuted" {
+		return fail("reply_outcome_unsupported", "The linked reply check supplied an operation that cannot amend the original comment.")
+	}
+	if c.Reference != "" || c.SourceID != "" && c.SourceID != f.ID {
+		return fail("reply_record_mismatch", "The proposed amendment relied on a different reference from this linked reply.")
+	}
 	i, ok := refutedCandidate(*c, c.Line, drafts)
-	if !ok || c.Outcome != "refuted" || c.Reference != "" || c.SourceID != "" && c.SourceID != f.ID {
-		return 0, model.LlmComment{}, false
+	if !ok {
+		return fail("reply_candidate_mismatch", "The proposed passage was not found in the named original comment at this file and line.")
 	}
-	index := slices.IndexFunc(b.replies, func(t reviewReplyTarget) bool {
-		return t.ID == f.ID && t.Source.Path == c.Path && slices.ContainsFunc(t.Candidates, func(candidate reviewReplyCandidate) bool {
-			return candidate.ID == c.Candidate && candidate.Start <= c.Line && c.Line <= candidate.End
-		})
-	})
-	if index < 0 || !replyExcerpt(f.Finding, c.PriorClaim) || !replyExcerpt(f.Reason, c.ReplyQuote) || !c.bindRefutationScenario(c.RefutedText) {
-		return 0, model.LlmComment{}, false
+	target := b.linkedReplyTarget(*c, true)
+	if target == nil {
+		return fail("reply_candidate_unlinked", "This reply was not linked to the named candidate at the proposed current line.")
 	}
-	source := b.replies[index].Source
-	current := citedBusinessLine([]knowledge.Citation{source}, nil, *c)
+	if !replyExcerpt(f.Finding, c.PriorClaim) {
+		return fail("reply_prior_claim_unverified", "The claimed excerpt was not found in the original published comment.")
+	}
+	if !replyExcerpt(f.Reason, c.ReplyQuote) {
+		return fail("reply_quote_unverified", "The claimed excerpt was not found in this linked reply.")
+	}
+	if !c.bindRefutationScenario(c.RefutedText) {
+		return fail("reply_scenario_unverified", "The trigger and effect did not identify distinct excerpts of the disputed passage.")
+	}
+	current := citedBusinessLine([]knowledge.Citation{target.Source}, nil, *c)
 	if !current && !(c.Inherited != "" && strings.Contains(c.PriorClaim, c.Inherited) &&
 		strings.Contains(c.RefutedText, c.Inherited) && showsInheritedExpression(*c, changes)) {
-		return 0, model.LlmComment{}, false
+		return fail("reply_current_source_unverified", "The proposed counterexample excerpt was not found in the current code for this linked reply.")
 	}
 	if !c.projectReplyPassages(f.Finding, drafts[i]) {
-		return 0, model.LlmComment{}, false
+		return fail("reply_passage_unverified", "An additional disputed passage or suggestion was absent from both the current and original comment.")
 	}
 	amended, ok := c.amendReplyFinding(drafts[i])
-	return i, amended, ok
+	if !ok {
+		return fail("reply_edit_unverified", "The specified passages or word adjustment could not be applied verbatim while preserving the remaining comment.")
+	}
+	return amended, reviewRejection{}
 }
 
 // A published review can contain examples omitted from today's candidate.

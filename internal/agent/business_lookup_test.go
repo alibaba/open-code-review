@@ -317,7 +317,13 @@ func TestMixedRuleGroupRetainsDirectCalleeChecks(t *testing.T) {
 				t.Fatalf("want standard and supplemental assessments, got %d", len(reviews))
 			}
 			first, second := reviews[0].RequestMessages, reviews[1].RequestMessages
-			standard, supplemental := first[len(first)-1].ExtractText(), second[len(second)-1].ExtractText()
+			// Check the whole evidence section, including any enclosing functions
+			// sent after the records. No caller-only claim belongs in either.
+			var standard string
+			for _, message := range first[2:] {
+				standard += "\n" + message.ExtractText()
+			}
+			supplemental := second[len(second)-1].ExtractText()
 			if strings.Contains(first[0].ExtractText(), callerRefutationScenarioPrompt) != (tc.first != nil) ||
 				strings.Contains(second[0].ExtractText(), callerRefutationScenarioPrompt) {
 				t.Error("scenario instructions should only accompany ordinary findings to recheck")

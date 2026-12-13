@@ -129,7 +129,7 @@ func TestMemorySyncHistoricalSchemaRetainsWithdrawal(t *testing.T) {
 				t.Fatal(err)
 			}
 			tree := knowledge.Tree{Repo: repo, Git: cc.GitRunner, Commit: head, Now: stamp}
-			_, err = syncKnowledge(ctx, store, tree, cc, rt, knowledge.DiscoverOptions{}, nil, nil)
+			_, err = syncKnowledge(ctx, store, tree, cc, rt, knowledge.DiscoverOptions{}, nil, "", nil)
 			if closeErr := store.Close(); closeErr != nil {
 				t.Fatal(closeErr)
 			}
@@ -253,7 +253,7 @@ func TestMemorySyncRefreshesOlderDiscussionReceipts(t *testing.T) {
 			_, _ = io.WriteString(w, `{"id":"sync","type":"message","role":"assistant","model":"claude-test","content":[{"type":"text","text":"{\"records\":[]}"}],"stop_reason":"end_turn","usage":{"input_tokens":10,"output_tokens":5}}`)
 			return
 		}
-		if bytes.Contains(body, []byte("An independent code review of this change has finished")) && bytes.Contains(body, []byte(first)) && bytes.Contains(body, []byte(second)) {
+		if bytes.Contains(body, []byte("Prior review evidence for the current changes")) && bytes.Contains(body, []byte(first)) && bytes.Contains(body, []byte(second)) {
 			reviewedBoth.Store(true)
 		}
 		r.Body = io.NopCloser(bytes.NewReader(body))
@@ -402,7 +402,7 @@ func TestMemorySyncRefreshesOlderDiscussionReceipts(t *testing.T) {
 		Options                            knowledge.DiscoverOptions
 		Sources                            []string
 		NextEdit                           string `json:",omitempty"`
-	}{"business-discovery-v6", base, rt.Provider, rt.Model, true, knowledge.DiscoverOptions{Paths: []string{path}, FocusLines: map[string][]int{path: {2}}, Discussions: notes, FileFilter: cc.FileFilter}, []string{archive}, notes[1].UpdatedAt})
+	}{"business-discovery-v6-feedback-citations" + focusedDiscoveryVersion, base, rt.Provider, rt.Model, true, knowledge.DiscoverOptions{Paths: []string{path}, FocusLines: map[string][]int{path: {2}}, Discussions: notes, FileFilter: cc.FileFilter}, []string{archive}, notes[1].UpdatedAt})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -489,8 +489,8 @@ func TestMemorySyncRefreshesOlderDiscussionReceipts(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		v7 := bytes.Replace(v6, []byte("business-discovery-v6"), []byte("business-discovery-v7"), 1)
-		if found, err := upgraded.Scanned(ctx, knowledge.Digest(v7)); err != nil || !found {
+		updated := bytes.Replace(v6, []byte("business-discovery-v6"), []byte("business-discovery-v7-feedback-citations"), 1)
+		if found, err := upgraded.Scanned(ctx, knowledge.Digest(updated)); err != nil || !found {
 			t.Fatalf("upgraded receipt did not match the original inputs: %t, %v", found, err)
 		}
 		if err := upgraded.Close(); err != nil {
@@ -516,6 +516,152 @@ func TestLiveDiscussionReceiptChangesAtVisibilityBoundary(t *testing.T) {
 		nextDiscussionEdit(notes, middle) != last.Format(time.RFC3339Nano) || nextDiscussionEdit(notes, last) != "" {
 		t.Fatal("live receipt changed between scheduled edits or stayed valid across a newly admissible observation")
 	}
+}
+
+func TestMemorySyncAnchoredImportRetriesWhileRetainingTheSource(t *testing.T) {
+	ctx := t.Context()
+	const accepted, added = "carrier.go", "limits.go"
+	const acceptedCode = "package carrier\nfunc capacity() int { return 12 }\n"
+	const addedLine = "func acceptsProposedLimit(count int) bool { return count <= capacity() }"
+	const body = "The carrier can carry exactly its stated capacity."
+	var attempts atomic.Int32
+	var recovered atomic.Bool
+	startFakeLLM(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, err := io.ReadAll(r.Body)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		attempts.Add(1)
+		if !bytes.Contains(raw, []byte("Extract repository knowledge")) || !bytes.Contains(raw, []byte("func capacity()")) ||
+			bytes.Contains(raw, []byte(body)) || bytes.Contains(raw, []byte(addedLine)) {
+			t.Error("accepted discovery was missing its code or contained proposal-only evidence")
+		}
+		text := "An incomplete extraction reply."
+		if recovered.Load() {
+			text = `{"records":[]}`
+		}
+		w.Header().Set("Content-Type", "application/json")
+		if err := json.NewEncoder(w).Encode(map[string]any{
+			"id": "discovery", "type": "message", "role": "assistant", "model": "claude-test", "stop_reason": "end_turn",
+			"content": []map[string]string{{"type": "text", "text": text}},
+			"usage":   map[string]int{"input_tokens": 10, "output_tokens": 5},
+		}); err != nil {
+			t.Error(err)
+		}
+	}))
+	repo := initResumeRepo(t)
+	commitFile(t, repo, accepted, acceptedCode, "Record the accepted carrier capacity")
+	base := revParse(t, repo, "HEAD")
+	commitFile(t, repo, added, "package carrier\n"+addedLine+"\n", "Use the capacity from the new code")
+	head := revParse(t, repo, "HEAD")
+	notes := []knowledge.Discussion{{ID: "carrier-feedback-1", Body: body, Path: added, Revision: head, OriginalRevision: head,
+		StartLine: 2, EndLine: 2, UpdatedAt: "2025-01-01T00:00:00Z"}}
+	cutoff := time.Date(2025, 1, 2, 0, 0, 0, 0, time.UTC)
+	root := t.TempDir()
+	archive := filepath.Join(root, "discussion.json")
+	raw, err := json.Marshal(notes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(archive, raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+	cc, err := loadCommonContext(repo, "", base, 0, 0, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rt, err := loadLLMRuntime(cc.Template, llm.ResolveOptions{Context: ctx})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// An earlier anchored receipt must not suppress the new discovery.
+	prior, err := json.Marshal(struct {
+		Version, Revision, Provider, Model string
+		Live                               bool
+		Options                            knowledge.DiscoverOptions
+		Sources                            []string
+	}{"business-discovery-v6-source-anchors-file-revisions", base, rt.Provider, rt.Model, false,
+		knowledge.DiscoverOptions{Paths: []string{accepted, added}, FocusLines: map[string][]int{}, AsOf: cutoff, Discussions: notes, FileFilter: cc.FileFilter},
+		[]string{archive}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	db := filepath.Join(root, "memory.sqlite")
+	store, err := openMemory(ctx, db, repo, cc.GitRunner, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SaveDiscovery(ctx, knowledge.Digest(prior), nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	memory := func(args ...string) ([]byte, error) {
+		var out bytes.Buffer
+		c := newMemoryCommand()
+		c.SetOut(&out)
+		c.SilenceErrors, c.SilenceUsage = true, true
+		c.SetArgs(append([]string{"--repo", repo, "--memory-db", db}, args...))
+		err := c.ExecuteContext(ctx)
+		return out.Bytes(), err
+	}
+	asOf := cutoff.Format(time.RFC3339)
+	syncArgs := []string{"sync", "--ref", base, "--as-of", asOf, "--discussions", archive, "--path", accepted, "--path", added}
+	if _, err := memory(syncArgs...); err == nil || !strings.Contains(err.Error(), "records array") || attempts.Load() != 2 {
+		t.Fatalf("the old receipt suppressed extraction or malformed output was cached: %v (%d attempts)", err, attempts.Load())
+	}
+	checkSource := func() {
+		t.Helper()
+		raw, err := memory("list", "--ref", head, "--as-of", asOf)
+		var records []knowledge.Checked
+		if err != nil || json.Unmarshal(raw, &records) != nil || len(records) != 1 || records[0].Status != knowledge.StatusDiscussionSource || records[0].DiscussionBody != body ||
+			records[0].Revision != base || records[0].DiscussionAnchor == nil || records[0].DiscussionAnchor.Revision != head || records[0].DiscussionAnchor.Quote != addedLine {
+			t.Fatalf("independently stored source was not recoverable: %s (%v)", raw, err)
+		}
+	}
+	checkSource()
+	recovered.Store(true)
+	for _, cached := range []bool{false, true} {
+		raw, err := memory(syncArgs...)
+		var report memorySyncReport
+		if err != nil || json.Unmarshal(raw, &report) != nil || report.Cached != cached || !cached && report.DiscussionSources != 1 {
+			t.Fatalf("retry/cache transition: %s (%v), cached=%t", raw, err, cached)
+		}
+	}
+	if attempts.Load() != 3 {
+		t.Fatalf("expected two failed parse attempts and one repair, got %d", attempts.Load())
+	}
+	checkSource()
+
+	t.Run("insufficient extraction context does not delay capture", func(t *testing.T) {
+		limited := *cc
+		template := *cc.Template
+		template.MaxTokens = 32
+		limited.Template = &template
+		store, err := openMemory(ctx, filepath.Join(root, "limited.sqlite"), repo, cc.GitRunner, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer store.Close()
+		tree := knowledge.Tree{Repo: repo, Commit: base, Git: cc.GitRunner}
+		options := knowledge.DiscoverOptions{AsOf: cutoff, Paths: []string{accepted, added}}
+		budget := new(reviewDiscoveryBudget)
+		report, err := syncKnowledge(ctx, store, tree, &limited, rt, options, []string{archive}, "", budget)
+		if err != nil || report.Cached || !report.Truncated || report.DiscussionSources != 1 || report.Tokens != 0 || attempts.Load() != 3 ||
+			!strings.Contains(strings.Join(report.Limits, "\n"), "discovery input exceeds the configured context window") {
+			t.Fatalf("bounded discovery lost the source or attempted extraction: %+v (%v)", report, err)
+		}
+		facts, err := store.ListAt(ctx, "", "", cutoff)
+		if err != nil || len(facts) != 1 || facts[0].DiscussionBody != body || facts[0].DiscussionAnchor == nil {
+			t.Fatalf("checking the source after a skipped extraction: %+v (%v)", facts, err)
+		}
+		report, err = syncKnowledge(ctx, store, tree, cc, rt, options, []string{archive}, "", budget)
+		if err != nil || report.Cached || attempts.Load() != 4 || report.DiscussionSources != 1 {
+			t.Fatalf("a larger budget did not retry extraction: %+v (%v)", report, err)
+		}
+	})
 }
 
 func TestStandaloneDiscussionReceiptFollowsCheckout(t *testing.T) {

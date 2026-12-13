@@ -64,6 +64,12 @@ func (v *effectValue) UnmarshalJSON(raw []byte) error {
 // The source quote can span more than one line. An ambiguous location cannot
 // identify which function computed the value used by the reviewer.
 func uniqueBusinessQuoteLine(content, quote string) int {
+	return businessQuoteLine(content, quote, true)
+}
+
+// For ordinary findings, a supporting excerpt need only occur in the
+// reviewed source. The affected line is resolved separately.
+func businessQuoteLine(content, quote string, unique bool) int {
 	lines := strings.Split(strings.ReplaceAll(content, "\r\n", "\n"), "\n")
 	quote = strings.TrimSpace(strings.ReplaceAll(quote, "\r\n", "\n"))
 	if quote == "" {
@@ -77,6 +83,9 @@ func uniqueBusinessQuoteLine(content, quote string) int {
 			strings.TrimSpace(strings.Join(lines[i:i+count], "\n")) != quote {
 			continue
 		}
+		if !unique {
+			return i + 1
+		}
 		if start != 0 {
 			return 0
 		}
@@ -87,7 +96,7 @@ func uniqueBusinessQuoteLine(content, quote string) int {
 
 // Verify an unscoped inference against the complete changed function and the
 // surrounding definition of the cited premise before adding it to the review.
-func (a *Agent) verifyBusinessEffects(ctx context.Context, group string, changes []model.Diff, additions []businessAddition) []model.LlmComment {
+func (a *Agent) verifyBusinessEffects(ctx context.Context, group string, changes []model.Diff, additions []businessAddition) []businessAddition {
 	var routines, declarations []knowledge.Citation
 	var proposals []effectInput
 	patches := map[string]string{}
@@ -114,7 +123,7 @@ func (a *Agent) verifyBusinessEffects(ctx context.Context, group string, changes
 			}
 			continue
 		}
-		if check.discussion != "" || check.assertion == nil && (check.SourcePath != addition.Path || check.SourceQuote == "") {
+		if check.observedOnHead || check.discussion != "" || check.assertion == nil && (check.SourcePath != addition.Path || check.SourceQuote == "") {
 			continue
 		}
 		switch path.Ext(addition.Path) {
@@ -124,6 +133,7 @@ func (a *Agent) verifyBusinessEffects(ctx context.Context, group string, changes
 		}
 		index := slices.IndexFunc(changes, func(d model.Diff) bool { return d.NewPath == addition.Path && d.NewFileContent != "" })
 		if index < 0 {
+			a.recordReviewDecision(check.decision(group, "business_effect", "rejected", engineRejection("effect_source_unavailable", "The reviewed file's complete current source was unavailable for verification.")))
 			pending[i] = ""
 			unlocated++
 			continue
@@ -142,6 +152,7 @@ func (a *Agent) verifyBusinessEffects(ctx context.Context, group string, changes
 			function, premise, declaration = knowledge.ReviewEffectEvidence(change.NewPath, change.NewFileContent, addition.StartLine, line, end)
 		}
 		if function.Quote == "" || check.assertion == nil && premise.Quote == "" {
+			a.recordReviewDecision(check.decision(group, "business_effect", "rejected", engineRejection("effect_source_ambiguous", "The cited premise or the affected function could not be located unambiguously in current source.")))
 			pending[i] = ""
 			unlocated++
 			continue
@@ -170,20 +181,36 @@ func (a *Agent) verifyBusinessEffects(ctx context.Context, group string, changes
 	if unlocated > 0 {
 		a.recordWarning("business_effect_unverified", group, fmt.Sprintf("withheld %d inferred findings without unambiguous source code", unlocated))
 	}
-	var verified map[string]bool
+	var decisions map[string]reviewRejection
+	var batchFailure reviewRejection
 	if len(proposals) != 0 {
-		verified = a.groundedEffects(ctx, group, proposals, routines, declarations, patches)
+		decisions, batchFailure = a.groundedEffects(ctx, group, proposals, routines, declarations, patches)
 	}
-	var result []model.LlmComment
+	var result []businessAddition
 	for i, finding := range additions {
-		if id, needed := pending[i]; !needed || verified[id] {
-			result = append(result, finding.LlmComment)
+		id, needed := pending[i]
+		if !needed {
+			result = append(result, finding)
+		} else if id != "" {
+			why := batchFailure
+			if why.code == "" {
+				var found bool
+				why, found = decisions[id]
+				if !found {
+					why = unreportedRejection("effect_confirmation_not_returned", "The outcome verifier returned no per-candidate decision or reason.")
+				}
+			}
+			if why.code == "" {
+				result = append(result, finding)
+			} else {
+				a.recordReviewDecision(finding.check.decision(group, "business_effect", "rejected", why))
+			}
 		}
 	}
 	return result
 }
 
-func (a *Agent) groundedEffects(ctx context.Context, group string, proposals []effectInput, routines, declarations []knowledge.Citation, patches map[string]string) map[string]bool {
+func (a *Agent) groundedEffects(ctx context.Context, group string, proposals []effectInput, routines, declarations []knowledge.Citation, patches map[string]string) (map[string]reviewRejection, reviewRejection) {
 	input, _ := json.Marshal(struct {
 		Proposals    []effectInput        `json:"proposals"`
 		Functions    []knowledge.Citation `json:"functions"`
@@ -203,11 +230,11 @@ func (a *Agent) groundedEffects(ctx context.Context, group string, proposals []e
 	messages := []llm.Message{llm.NewTextMessage("system", instruction), llm.NewTextMessage("user", string(input))}
 	if llmloop.CountMessagesTokens(messages) > llmloop.PromptTokenLimit(a.args.Template.MaxTokens) {
 		a.recordWarning("business_effect_unverified", group, "current code evidence exceeds the outcome verification budget")
-		return nil
+		return nil, engineRejection("effect_prompt_budget", "The code evidence exceeded the outcome verification prompt budget.")
 	}
-	response, ok := a.runBusinessTask(ctx, group, session.BusinessEffectTask, messages)
-	if !ok {
-		return nil
+	response, requestRejection := a.runBusinessTaskWithRejection(ctx, group, session.BusinessEffectTask, messages)
+	if requestRejection.code != "" {
+		return nil, requestRejection
 	}
 	var result struct {
 		Checks []struct {
@@ -233,53 +260,65 @@ func (a *Agent) groundedEffects(ctx context.Context, group string, proposals []e
 	}
 	if err := json.Unmarshal([]byte(stripMarkdownFences(response)), &result); err != nil || result.Checks == nil {
 		a.recordWarning("business_effect_unverified", group, "outcome verification did not return a checks array")
-		return nil
+		return nil, engineRejection("effect_response_invalid", "The outcome verifier did not return a usable checks array.")
 	}
-	verified, seen := map[string]bool{}, map[string]bool{}
+	decisions := map[string]reviewRejection{}
 	for _, r := range result.Checks {
-		if seen[r.ID] {
-			delete(verified, r.ID)
-			continue
-		}
-		seen[r.ID] = true
-		if r.Verdict != "confirmed" || strings.TrimSpace(r.Input) == "" || strings.TrimSpace(r.Reason) == "" || strings.TrimSpace(r.Output) == "" ||
-			strings.TrimSpace(string(r.Before)) == "" || strings.TrimSpace(string(r.After)) == "" {
-			continue
-		}
 		i := slices.IndexFunc(proposals, func(p effectInput) bool { return p.ID == r.ID })
 		if i < 0 {
 			continue
 		}
+		reject := func(rj reviewRejection) { decisions[r.ID] = rj }
+		if _, seen := decisions[r.ID]; seen {
+			reject(engineRejection("effect_confirmation_ambiguous", "The outcome verifier returned several decisions for this candidate."))
+			continue
+		}
+		if r.Verdict != "confirmed" {
+			reject(modelRejection("effect_not_confirmed", r.Reason))
+			continue
+		}
+		if strings.TrimSpace(r.Input) == "" || strings.TrimSpace(r.Reason) == "" || strings.TrimSpace(r.Output) == "" ||
+			strings.TrimSpace(string(r.Before)) == "" || strings.TrimSpace(string(r.After)) == "" {
+			reject(engineRejection("effect_confirmation_incomplete", "The verifier omitted the input, outcome, rationale, or output excerpt."))
+			continue
+		}
 		history := proposals[i].Reopened
 		if history != nil && (strings.TrimSpace(r.Input) != strings.TrimSpace(history.Input) || !history.provesChange(r.SubmittedQuote, r.CurrentQuote)) {
+			reject(engineRejection("historical_effect_mismatch", "The verifier did not compare the same historical input and the actual code change."))
 			continue
 		}
 		if history != nil && history.Kind == "redundancy" {
 			if strings.TrimSpace(string(r.BeforeWithout)) == "" || r.Before == r.BeforeWithout || r.After != r.AfterWithout ||
 				strings.TrimSpace(r.AllInputs) == "" || r.OutputLine < history.Operation.StartLine || r.OutputLine > history.Operation.EndLine {
+				reject(engineRejection("redundancy_unverified", "The verifier did not establish that removing the code preserves the current outcome for the affected inputs."))
 				continue
 			}
 		} else if r.Before != r.Expected || r.After == r.Expected {
+			reject(engineRejection("regression_unverified", "The verified outcomes fail to show the same input succeeding at base and failing at head."))
 			continue
 		}
 		if assertion := proposals[i].Assertion; assertion != nil {
 			predicate, recognized := assertion.MatchedPredicate(r.AssertionQuote)
 			if r.AssertionBeforePasses == nil || !*r.AssertionBeforePasses || r.AssertionAfterPasses == nil || *r.AssertionAfterPasses ||
 				!recognized || !predicate.Distinguishes(string(r.Before), string(r.After)) {
+				reject(engineRejection("assertion_not_demonstrated", "The cited assertion did not distinguish the reported base and head outcomes."))
 				continue
 			}
 			if selected, ok := assertion.MatchedPredicate(proposals[i].Premise); ok && selected != predicate {
+				reject(engineRejection("assertion_mismatch", "The verifier selected a different assertion from the one cited in the finding."))
 				continue
 			}
 		}
-		for _, k := range proposals[i].Routines {
+		if !slices.ContainsFunc(proposals[i].Routines, func(k int) bool {
 			f := routines[k]
 			lines := strings.Split(f.Quote, "\n")
 			n := r.OutputLine - f.StartLine
-			if r.OutputPath == f.Path && n >= 0 && n < len(lines) && strings.TrimSpace(lines[n]) == strings.TrimSpace(r.Output) {
-				verified[r.ID] = true
-			}
+			return r.OutputPath == f.Path && n >= 0 && n < len(lines) && strings.TrimSpace(lines[n]) == strings.TrimSpace(r.Output)
+		}) {
+			reject(engineRejection("outcome_location_unverified", "The reported output excerpt was not found at its specified line in the reviewed functions."))
+			continue
 		}
+		decisions[r.ID] = reviewRejection{}
 	}
-	return verified
+	return decisions, reviewRejection{}
 }
