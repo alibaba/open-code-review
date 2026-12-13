@@ -16,7 +16,7 @@ func reviewImportChange(caller, entry, patch string) model.Diff {
 }
 
 func TestReviewImportResolvesTheCallAgainstTheReviewedTree(t *testing.T) {
-	repo := newDiscoveryRepo(t)
+	repo := newKnowledgeRepo(t)
 	const caller = "orders/send.py"
 	const source = "orders/labels.py"
 	const entry = "from .labels import display as format_label\n\ndef send(order):\n    return format_label(order)\n"
@@ -48,18 +48,29 @@ func TestReviewImportResolvesTheCallAgainstTheReviewedTree(t *testing.T) {
 
 func TestReviewCallNamesExcludeLiteralTextAndShadowedPythonImports(t *testing.T) {
 	const source = "from .labels import display\n\ndef send(order):\n    return display(order)\n\ndef relay(display):\n    return display()\n\ndef advise():\n    return 'display()' # display()\n"
-	if got := reviewCallNames("orders.py", source, 4); len(got) != 1 || got[0] != "display" {
+	const p = "orders.py"
+	reader := newRechecker(t.Context(), Tree{})
+	reader.files[p] = &checkedFile{citationFile: newCitationFile(p, []byte(source))}
+	if indexed := reader.discussionDefinitionFile(p, false); !indexed.parsed || indexed.python != nil {
+		t.Fatal("definition search retained a syntax tree")
+	}
+	entry := reader.discussionDefinitionFile(p, true)
+	body := Citation{Path: p}
+	if got := reviewImportedCallNames(body, entry, 4); len(got) != 1 || got[0] != "display" {
 		t.Fatalf("actual imported call: %v", got)
 	}
 	for _, line := range []int{7, 10} {
-		if got := reviewCallNames("orders.py", source, line); len(got) != 0 {
+		if got := reviewImportedCallNames(body, entry, line); len(got) != 0 {
 			t.Fatalf("line %d: %v", line, got)
 		}
+	}
+	if imports := reader.discussionImportTargets(p, "display"); len(imports) != 1 || reader.discussionDefinitions[p].python != entry.python {
+		t.Fatal("import resolution did not reuse the caller's syntax tree")
 	}
 }
 
 func TestReviewImportReadsTheAcceptedAndProposedModules(t *testing.T) {
-	repo := newDiscoveryRepo(t)
+	repo := newKnowledgeRepo(t)
 	const caller, module = "orders/ship.py", "orders/labels.py"
 	const entry = "from .labels import display\n\ndef ship(order):\n    return display(order)\n"
 	const old = "def display(order):\n    return order.recipient\n"
@@ -88,7 +99,7 @@ func TestReviewImportReadsTheAcceptedAndProposedModules(t *testing.T) {
 }
 
 func TestReviewImportUsesTheActualBaseCallerBinding(t *testing.T) {
-	repo := newDiscoveryRepo(t)
+	repo := newKnowledgeRepo(t)
 	const caller, legacy, proposed = "orders/ship.py", "orders/legacy.py", "orders/proposed.py"
 	const baseCaller = "from .legacy import print_label as label\n\ndef ship(order):\n    return label(order)\ndef other(order):\n    return unrelated(order)\n"
 	const headCaller = "from .proposed import render as label\n\ndef ship(order):\n    return label(order)\ndef other(order):\n    return unrelated(order)\n"
@@ -170,7 +181,7 @@ func TestReviewImportKeepsTheOldResultBindingInAnUnchangedModule(t *testing.T) {
 		{"new branch without a replacement", legacy, proposed + legacy, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			repo := newDiscoveryRepo(t)
+			repo := newKnowledgeRepo(t)
 			repo.write(module, helpers)
 			repo.write(caller, header+tc.before)
 			base := repo.commit("use the existing recipient label")
@@ -234,7 +245,7 @@ func TestReviewImportResolvesGoAndJavaScriptAliases(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			repo := newDiscoveryRepo(t)
+			repo := newKnowledgeRepo(t)
 			entry := tc.prefix + tc.function + "\n"
 			decoy := "unrelated/" + path.Base(tc.source)
 			repo.write(tc.caller, entry)
@@ -280,7 +291,7 @@ func TestReviewImportResolvesGoAndJavaScriptAliases(t *testing.T) {
 }
 
 func TestReviewImportChecksJavaScriptLocalBindings(t *testing.T) {
-	repo := newDiscoveryRepo(t)
+	repo := newKnowledgeRepo(t)
 	const caller, source = "orders/dispatch.mjs", "orders/policy.mjs"
 	const imports = "import { capacity as available } from './policy.mjs';\n\n"
 	repo.write(source, "export function capacity(order) { return order + 1; }\n")

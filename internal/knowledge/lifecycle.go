@@ -8,12 +8,17 @@ import (
 	"context"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"maps"
+	"os/exec"
 	"path"
 	"slices"
 	"strings"
 	"time"
 	"unicode"
+
+	"github.com/alibaba/open-code-review/internal/diff"
 )
 
 const (
@@ -38,6 +43,11 @@ func validDigest(s string) bool {
 }
 
 func (t Tree) Prepare(ctx context.Context, f Fact) (Fact, error) {
+	return newRechecker(ctx, t).prepare(f)
+}
+
+func (r *rechecker) prepare(f Fact) (Fact, error) {
+	t := r.tree
 	if t.Workspace || !validOID(t.Commit) {
 		return Fact{}, fmt.Errorf("record memory at a committed revision")
 	}
@@ -83,7 +93,6 @@ func (t Tree) Prepare(ctx context.Context, f Fact) (Fact, error) {
 	f.AcceptedCall = nil // Discovery attaches this only after stamping both source citations.
 	f.Citations = slices.Clone(f.Citations)
 	f.Conditions = slices.Clone(f.Conditions)
-	recheck := newRechecker(ctx, t)
 	stamp := func(c Citation) (Citation, error) {
 		if c.Path != "" && !t.permits(c.Path) {
 			return Citation{}, fmt.Errorf("invalid or excluded citation path %q", c.Path)
@@ -92,7 +101,7 @@ func (t Tree) Prepare(ctx context.Context, f Fact) (Fact, error) {
 			c.CurrentPath, c.CurrentStartLine, c.CurrentEndLine = "", 0, 0
 			return c, checkSupplemental(c)
 		}
-		file := recheck.file(c.Path)
+		file := r.file(c.Path)
 		if file.err != nil {
 			return Citation{}, file.err
 		}
@@ -139,7 +148,7 @@ func (t Tree) Prepare(ctx context.Context, f Fact) (Fact, error) {
 		}
 		f.Conditions[i].Citation = &c
 	}
-	return f, ctx.Err()
+	return f, r.ctx.Err()
 }
 
 func scalarLiteral(raw json.RawMessage) bool {
@@ -147,9 +156,15 @@ func scalarLiteral(raw json.RawMessage) bool {
 	return json.Valid(raw) && raw[0] != '[' && raw[0] != '{'
 }
 
+// Analyses are local to the path and revision. Only raw immutable Git
+// bytes can be reused across versions.
 type checkedFile struct {
 	citationFile
-	err error
+	err            error
+	assertions     *schemaAssertions
+	scopeWitnesses []Citation
+	python         *pythonWitnesses
+	parsedPython   bool
 }
 
 type schemaAssertions struct {
@@ -161,12 +176,12 @@ type rechecker struct {
 	ctx                   context.Context
 	tree                  Tree
 	now                   time.Time
-	files                 map[string]checkedFile
-	schemas               map[string]schemaAssertions
+	files                 map[string]*checkedFile
+	blobs                 map[string][]byte
 	reachable             map[string]bool
 	origins               map[string]*rechecker
 	moves                 map[[2]string][]string
-	python                map[[2]string]*pythonWitnesses
+	hunks                 map[[2]string][]diff.Hunk
 	discussionDefinitions map[string]discussionDefinitionFile
 	reviewBase            string
 }
@@ -176,17 +191,45 @@ func newRechecker(ctx context.Context, t Tree) *rechecker {
 	if now.IsZero() {
 		now = time.Now()
 	}
-	return &rechecker{ctx: ctx, tree: t, now: now, files: map[string]checkedFile{}, schemas: map[string]schemaAssertions{}, reachable: map[string]bool{}, moves: map[[2]string][]string{}, python: map[[2]string]*pythonWitnesses{}}
+	return &rechecker{
+		ctx: ctx, tree: t, now: now,
+		files: make(map[string]*checkedFile), blobs: make(map[string][]byte),
+		reachable: make(map[string]bool), moves: make(map[[2]string][]string),
+	}
 }
 
-func (r *rechecker) file(p string) checkedFile {
-	if file, ok := r.files[p]; ok {
+func (r *rechecker) file(p string) *checkedFile {
+	if file := r.files[p]; file != nil {
 		return file
 	}
-	data, err := r.tree.read(r.ctx, p)
-	file := checkedFile{newCitationFile(p, data), err}
+	data, err := r.tree.readFile(r.ctx, p, r.blobs)
+	file := &checkedFile{citationFile: newCitationFile(p, data), err: err}
 	r.files[p] = file
 	return file
+}
+
+// Git returns only the target when it contains every supplied commit.
+// Limit the command line and leave divergent or missing inputs to ancestor.
+func (r *rechecker) confirmAncestors(revisions map[string]bool) {
+	if len(revisions) < 2 || r.tree.Git == nil || !validOID(r.tree.Commit) {
+		return
+	}
+	// Once base is known to precede head, every ancestor of base is
+	// also an ancestor of head. Prove the stronger relation just once.
+	target := r
+	if r.reachable[r.reviewBase] {
+		target = r.atRevision(r.reviewBase)
+	}
+	for batch := range slices.Chunk(slices.Sorted(maps.Keys(revisions)), 32) {
+		args := append([]string{"merge-base", "--independent", target.tree.Commit}, batch...)
+		out, err := r.tree.Git.Output(r.ctx, r.tree.Repo, args...)
+		if err == nil && strings.TrimSpace(string(out)) == target.tree.Commit {
+			for _, revision := range batch {
+				r.reachable[revision] = true
+				target.reachable[revision] = true
+			}
+		}
+	}
 }
 
 func (r *rechecker) ancestor(revision string) bool {
@@ -196,8 +239,15 @@ func (r *rechecker) ancestor(revision string) bool {
 	reachable := false
 	t := r.tree
 	if validOID(revision) && validOID(t.Commit) && t.Git != nil {
-		_, err := t.Git.Output(r.ctx, t.Repo, "merge-base", "--is-ancestor", revision, t.Commit)
+		out, err := t.Git.Output(r.ctx, t.Repo, "merge-base", "--is-ancestor", revision, t.Commit)
 		reachable = err == nil
+		// An explicit negative at head also excludes the revision from its
+		// base. Missing objects, cancellation and Git errors prove nothing.
+		var exit *exec.ExitError
+		if r.reachable[r.reviewBase] && errors.As(err, &exit) && exit.ExitCode() == 1 &&
+			len(out) == 0 && len(exit.Stderr) == 0 && r.ctx.Err() == nil {
+			r.atRevision(r.reviewBase).reachable[revision] = false
+		}
 	}
 	r.reachable[revision] = reachable
 	return reachable
@@ -207,10 +257,13 @@ func (r *rechecker) ancestor(revision string) bool {
 // A shared database can already contain observations mined from the proposal.
 // User-supplied decisions are scoped separately and may refer to an earlier push.
 func (t Tree) CheckReview(ctx context.Context, base string, facts []Fact) ([]Checked, error) {
+	return newRechecker(ctx, t).checkReview(base, facts)
+}
+
+func (r *rechecker) checkReview(base string, facts []Fact) ([]Checked, error) {
+	t := r.tree
 	if base != t.Commit || t.ProposalRepliesOnly {
-		accepted := t
-		accepted.Commit, accepted.Workspace = base, false
-		origin := newRechecker(ctx, accepted)
+		origin := r.atRevision(base)
 		kept := make([]Fact, 0, len(facts))
 		for _, f := range facts {
 			if t.ProposalRepliesOnly && f.ReviewID != "" && (f.ReviewReply == nil || f.ReviewReply.ReplyTo != "" && origin.ancestor(f.Revision)) {
@@ -231,19 +284,18 @@ func (t Tree) CheckReview(ctx context.Context, base string, facts []Fact) ([]Che
 		}
 		facts = kept
 	}
-	return t.check(ctx, facts, base)
+	r.reviewBase = base
+	checked, err := r.check(facts)
+	r.reviewBase = ""
+	return checked, err
 }
 
 func (t Tree) Check(ctx context.Context, facts []Fact) ([]Checked, error) {
-	return t.check(ctx, facts, "")
+	return newRechecker(ctx, t).check(facts)
 }
 
-func (t Tree) check(ctx context.Context, facts []Fact, reviewBase string) ([]Checked, error) {
-	r := newRechecker(ctx, t)
-	r.reviewBase = reviewBase
-	facts = slices.DeleteFunc(slices.Clone(facts), func(f Fact) bool {
-		return slices.ContainsFunc(f.replyFeedback, r.appliesReplyFeedback)
-	})
+func (r *rechecker) check(facts []Fact) ([]Checked, error) {
+	t, ctx := r.tree, r.ctx
 	facts = r.joinReviewReplies(facts)
 	editions := r.discussionEditions(facts)
 	positions := make(map[string]int)
@@ -269,12 +321,12 @@ func (t Tree) check(ctx context.Context, facts []Fact, reviewBase string) ([]Che
 			}
 			f.ID = id
 		}
+		if f.Category == CategoryDiscussionSource && !editions.admits(f) {
+			continue
+		}
 		checked := r.observation(editions.withCitedExpiry(f))
 		if !t.Workspace {
 			checked.reviewRevision = t.Commit
-		}
-		if f.Category == CategoryDiscussionSource && !editions.admits(f) {
-			continue
 		}
 		if f.Category != CategoryDiscussionSource && editions.obsolete(f) {
 			checked.Status, checked.Detail = StatusSuperseded, "cited discussion was edited or withdrawn"
@@ -430,16 +482,18 @@ func (r *rechecker) observedBy(when string) bool {
 	return err == nil && !at.After(r.now)
 }
 
-func (r *rechecker) checkSchema(c Checked) Checked {
-	a, ok := r.schemas[c.Source]
-	if !ok {
-		file := r.file(c.Source)
-		a.err = file.err
-		if a.err == nil {
-			a.values, a.err = Constraints(file.data)
+func (f *checkedFile) schema() *schemaAssertions {
+	if f.assertions == nil {
+		f.assertions = &schemaAssertions{err: f.err}
+		if f.err == nil {
+			f.assertions.values, f.assertions.err = Constraints(f.data)
 		}
-		r.schemas[c.Source] = a
 	}
+	return f.assertions
+}
+
+func (r *rechecker) checkSchema(c Checked) Checked {
+	a := r.file(c.Source).schema()
 	if a.err != nil {
 		c.Detail = a.err.Error()
 		return c
@@ -495,13 +549,10 @@ func (r *rechecker) matchDecisionFile(f Fact, p, expected, label string) (string
 	if file.digest == expected {
 		return "", ""
 	}
-	if file.goDoc != nil {
-		old := r.tree
-		old.Commit, old.Workspace = f.Revision, false
-		data, err := old.read(r.ctx, p)
-		if err == nil && Digest(data) == expected {
-			doc := parseGoEvidence(p, data)
-			if doc != nil && doc.whole == file.goDoc.whole {
+	if doc := file.goDoc(); doc != nil {
+		old := r.atRevision(f.Revision).file(p)
+		if old.err == nil && old.digest == expected {
+			if prior := old.goDoc(); prior != nil && prior.whole == doc.whole {
 				return "", ""
 			}
 		}

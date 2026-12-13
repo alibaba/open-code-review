@@ -168,7 +168,7 @@ func Digest(data []byte) string {
 }
 
 func validPath(p string) bool {
-	return p != "." && fs.ValidPath(p) && filepath.IsLocal(p) && !strings.ContainsAny(p, "\\:*?[]") && !strings.Contains("/"+strings.ToLower(p)+"/", "/.git/") && !strings.ContainsFunc(p, unicode.IsControl) && !allowedext.IsSecretPath(p)
+	return p != "." && fs.ValidPath(p) && filepath.IsLocal(p) && !strings.ContainsAny(p, "\\:*?") && !strings.Contains("/"+strings.ToLower(p)+"/", "/.git/") && !strings.ContainsFunc(p, unicode.IsControl) && !allowedext.IsSecretPath(p)
 }
 
 func validSource(p string) bool { return validPath(p) && strings.EqualFold(path.Ext(p), ".json") }

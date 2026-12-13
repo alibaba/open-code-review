@@ -556,6 +556,8 @@ ocr memory list --ref HEAD --memory-db ../review.sqlite
 
 通常のレビューでは、差分と一緒に関連する議論、過去の訂正、適用されるルールを読み、現在の実装で確かめます。人の判断は `memory feedback` で理由とともに記録できます。古いルールの置き換えには `--action replace --replacement <id>` を使います。同じ PR の指摘を撤回する際も、現在の変更にその判断が当てはまるかを改めて確認します。JSON 出力の `manifest.review_decisions` で、指摘が却下された段階と理由を確認できます。
 
+`manifest.knowledge_reviews` には、各ラウンドでレビューに提示した記録がファイルグループ別に表示されます。`partial_ids` は根拠の一部を省略した記録、`budget_limited` はプロンプト上限の影響を示します。グループごとの再確認の判断には `reason_code` が付きます。`would_skip` では通常の予算内で再確認を依頼し、`skipped` では再確認を省略します。
+
 ## `ocr rules`
 
 ルールの自己確認です。サブコマンドは 1 つだけです:

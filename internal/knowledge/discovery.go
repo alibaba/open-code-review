@@ -5,6 +5,7 @@ package knowledge
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -15,6 +16,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -232,6 +234,7 @@ func (t Tree) Discover(ctx context.Context, opts DiscoverOptions, extract Extrac
 	if err != nil {
 		return result, err
 	}
+	reader := newRechecker(ctx, t)
 	for i, rawRecord := range records {
 		if i == 12 {
 			result.limit("sampled the first 12 model records")
@@ -248,7 +251,7 @@ func (t Tree) Discover(ctx context.Context, opts DiscoverOptions, extract Extrac
 			fact, err = rule.fact(opts.Scope, byID)
 		}
 		if err == nil {
-			fact, err = t.Prepare(ctx, fact)
+			fact, err = reader.prepare(fact)
 			var gitError *exec.ExitError
 			if errors.As(err, &gitError) || errors.Is(err, gitcmd.ErrAnalysisGitRead) {
 				return result, fmt.Errorf("recheck discovery evidence: %w", err)
@@ -372,9 +375,7 @@ func (r discoveryRule) fact(scope string, sources map[string]discoverySource) (F
 		return Fact{}, errors.New("coding convention needs independent examples or corroboration")
 	}
 	f.Source = current[0].Path
-	if f.Scope == "" {
-		f.Scope = f.Source
-	}
+	f.Scope = cmp.Or(f.Scope, f.Source)
 	if !validScope(f.Scope) || !inDiscoveryScope(f.Scope, scope) || !slices.ContainsFunc(current, func(c Citation) bool { return inDiscoveryScope(c.Path, f.Scope) }) {
 		return Fact{}, errors.New("scope is outside the cited current evidence")
 	}
@@ -384,7 +385,7 @@ func (r discoveryRule) fact(scope string, sources map[string]discoverySource) (F
 		if i := strings.LastIndexByte(id, '.'); i > 0 && i+1 < len(id) && len(id) <= 160 &&
 			!strings.ContainsFunc(id, unicode.IsControl) && !discoveryIdentifier(evidence.String(), id) {
 			member := id[i+1:]
-			if reviewCodeIdentifier.FindString(member) == member && slices.ContainsFunc(current, func(c Citation) bool {
+			if codeIdentifier().FindString(member) == member && slices.ContainsFunc(current, func(c Citation) bool {
 				return discoveryIdentifier(c.Quote, member)
 			}) {
 				id = member
@@ -411,6 +412,20 @@ func (r discoveryRule) fact(scope string, sources map[string]discoverySource) (F
 	return f, nil
 }
 
+// Commands without memory should not compile evidence matchers at startup.
+func lazyRegexp(pattern string) func() *regexp.Regexp {
+	return sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(pattern) })
+}
+
+var codeIdentifier = lazyRegexp(`[\p{L}_][\p{L}\p{N}_]*`)
+
+// CodeIdentifiers extracts names in source order with the same limit as FindAllString.
+func CodeIdentifiers(text string, limit int) []string {
+	return codeIdentifier().FindAllString(text, limit)
+}
+
+func HasCodeIdentifier(text string) bool { return codeIdentifier().MatchString(text) }
+
 func discoveryIdentifier(evidence, name string) bool {
 	word := func(r rune) bool { return r == '_' || unicode.IsLetter(r) || unicode.IsDigit(r) }
 	for offset := 0; ; {
@@ -428,7 +443,7 @@ func discoveryIdentifier(evidence, name string) bool {
 	}
 }
 
-var equalityGuard = regexp.MustCompile(`^if\b\s*\(?\s*([a-zA-Z_][a-zA-Z0-9_.]*)\s*={2,3}\s*(.+?)\s*\)?\s*[{:]\s*$`)
+var equalityGuard = lazyRegexp(`^if\b\s*\(?\s*([a-zA-Z_][a-zA-Z0-9_.]*)\s*={2,3}\s*(.+?)\s*\)?\s*[{:]\s*$`)
 
 func matchesEqualityGuard(quote, key string, value json.RawMessage) bool {
 	if key == "" || len(value) == 0 || len(value) > 256 || value[0] == '{' || value[0] == '[' {
@@ -440,7 +455,7 @@ func matchesEqualityGuard(quote, key string, value json.RawMessage) bool {
 		literals = append(literals, "'"+text+"'")
 	}
 	for line := range strings.SplitSeq(quote, "\n") {
-		match := equalityGuard.FindStringSubmatch(strings.TrimSpace(line))
+		match := equalityGuard().FindStringSubmatch(strings.TrimSpace(line))
 		if match != nil && match[1] == key && slices.Contains(literals, match[2]) {
 			return true
 		}

@@ -22,7 +22,7 @@ func TestScopedDiscussionConstrainsTheReviewedScenario(t *testing.T) {
 	rule := g.business.rules[0]
 	rule.Citations = append(rule.Citations, citation)
 	g.business = selectBusinessContext(knowledge.Snapshot{rule}, g.Diffs)
-	if len(g.business.discussions) != 1 || !strings.Contains(g.business.text, citation.Reference) {
+	if len(g.business.discussions) != 1 || !strings.Contains(g.business.text(), citation.Reference) {
 		t.Fatal("dated decision missing from review")
 	}
 	check := businessCheck{ID: rule.ID, Outcome: "violation", Path: routingReviewPath, Quote: dispatchQuote, Line: 11,
@@ -135,7 +135,7 @@ func TestApplicabilityLinksThePolicyAndTheImplementation(t *testing.T) {
 	g.business = selectBusinessContext(append(g.business.rules, archived), g.Diffs)
 	check := businessCheck{ID: raw.ID, SourceID: "express-policy", Outcome: "violation", Path: routingReviewPath, Quote: dispatchQuote, Line: 11,
 		SourcePath: routingPolicy, SourceQuote: routingSource, Severity: "high", Reason: "Standard orders use the wrong queue."}
-	if supportsBusinessCheck(archived, check) || g.business.proves(archived, check, reviewedLines(g.Diffs)[routingReviewPath]) {
+	if supportsBusinessCheck(archived, check) || g.business.proofRejection(archived, check).code == "" {
 		t.Fatal("an unassessed historical observation authorized a violation")
 	}
 	row := discussionAssessment{Path: routingReviewPath, Reference: c.Reference, DecisionQuote: quote,
@@ -223,17 +223,17 @@ func TestTwoNamedEntryPointsCanUseDifferentInputs(t *testing.T) {
 		Violation: &businessCheck{ID: ship.ID, Outcome: "violation", Path: file, Line: 2, Quote: "express()", SourcePath: file, SourceQuote: "func shipOrder() {", Severity: "medium", Reason: "A standard parcel now ships express."}}
 	second := discussionAssessment{Path: file, Reference: "cancellation", DecisionQuote: cancel.Citations[0].Quote, Verdict: "satisfied",
 		ScopePath: file, ScopeQuote: "func cancelOrder() {", Input: "a pending cancellation", Observable: "order status", Expected: "cancelled", Before: "cancelled", After: "cancelled"}
-	results, _, missing := g.business.assessedChecks(nil, []discussionAssessment{first, second}, reviewedLines(g.Diffs))
+	results, _, missing := g.business.assessedChecks(nil, []discussionAssessment{first, second})
 	if missing != 0 || len(results) != 1 {
 		t.Fatalf("separate signed entry points required the same input: %v %d", results, missing)
 	}
 	second.Input, second.Observable = first.Input, first.Observable
-	results, _, missing = g.business.assessedChecks(nil, []discussionAssessment{first, second}, reviewedLines(g.Diffs))
+	results, _, missing = g.business.assessedChecks(nil, []discussionAssessment{first, second})
 	if missing != 0 || len(results) != 1 {
 		t.Fatal("matching input and output names merged two separately located operations")
 	}
 	second.ScopeQuote = first.ScopeQuote
-	results, _, _ = g.business.assessedChecks(nil, []discussionAssessment{first, second}, reviewedLines(g.Diffs))
+	results, _, _ = g.business.assessedChecks(nil, []discussionAssessment{first, second})
 	if len(results) != 0 {
 		t.Fatal("ambiguous or overlapping entry points were treated as disjoint")
 	}
@@ -247,7 +247,7 @@ func TestApplicabilityChecksTheInstalledConfiguration(t *testing.T) {
 	c := knowledge.Citation{Kind: "discussion", Path: routingReviewPath, Reference: "review-4", Quote: "Both queue formats are available.", ObservedAt: "2025-05-10T10:00:00Z"}
 	rule.Citations = append(rule.Citations, c)
 	g.business = selectBusinessContext(knowledge.Snapshot{rule}, g.Diffs)
-	if len(g.business.discussions) != 2 || !strings.Contains(g.business.text, "current_config_lines") {
+	if len(g.business.discussions) != 2 || !strings.Contains(g.business.text(), "current_config_lines") {
 		t.Fatal("the active configuration was lost behind other implementation witnesses")
 	}
 	check := businessCheck{ID: rule.ID, Outcome: "violation", Path: routingReviewPath, Quote: dispatchQuote, Line: 11,
@@ -257,18 +257,18 @@ func TestApplicabilityChecksTheInstalledConfiguration(t *testing.T) {
 	config := row
 	config.Reference, config.DecisionQuote, config.Input = "config:"+file, selection, "standard mode"
 	config.Verdict, config.After, config.Violation = "satisfied", config.Expected, nil
-	result, _, missing := g.business.assessedChecks(nil, []discussionAssessment{row, config}, reviewedLines(g.Diffs))
+	result, _, missing := g.business.assessedChecks(nil, []discussionAssessment{row, config})
 	if missing == 0 || len(result) != 0 {
 		t.Fatal("an unsupported alternative escaped the installed selection")
 	}
 	row.Input = config.Input
-	result, satisfied, missing := g.business.assessedChecks(nil, []discussionAssessment{row, config}, reviewedLines(g.Diffs))
+	result, satisfied, missing := g.business.assessedChecks(nil, []discussionAssessment{row, config})
 	if missing == 0 || len(result) != 0 || len(satisfied) != 0 {
 		t.Fatal("conflicting results for the same installed input authorized an amendment")
 	}
 	row.Verdict, row.Violation = "reference_only", nil
 	config.Verdict, config.After, config.Violation = "violated", "lost", &check
-	result, _, missing = g.business.assessedChecks(nil, []discussionAssessment{row, config}, reviewedLines(g.Diffs))
+	result, _, missing = g.business.assessedChecks(nil, []discussionAssessment{row, config})
 	if missing != 0 || len(result) != 1 {
 		t.Fatal("a capability table blocked a violation for the installed mode")
 	}

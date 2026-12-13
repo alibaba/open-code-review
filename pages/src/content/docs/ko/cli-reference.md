@@ -569,6 +569,8 @@ ocr memory list --ref HEAD --memory-db ../review.sqlite
 
 일반 리뷰는 변경 사항과 함께 관련 토론, 이전에 정정한 내용, 적용 가능한 규칙을 읽고 현재 코드에서 확인합니다. 사람이 내린 판단은 `memory feedback`으로 사유와 함께 기록합니다. 기존 규칙을 대체하려면 `--action replace --replacement <id>`를 사용합니다. 같은 PR의 의견을 철회할 때에도 그 사유가 현재 변경에 적용되는지 다시 확인합니다. JSON 출력의 `manifest.review_decisions`에서 의견이 제외된 단계와 이유를 확인할 수 있습니다.
 
+`manifest.knowledge_reviews`에는 파일 그룹별로 각 리뷰 차수에 제공된 기록이 나옵니다. `partial_ids`는 근거가 일부 생략된 기록을, `budget_limited`는 프롬프트 한도에 도달했음을 나타냅니다. 그룹의 재검토 결정에는 `reason_code`가 포함됩니다. `would_skip`이면 기존 예산 내에서 재검토를 요청하고, `skipped`이면 재검토를 생략합니다.
+
 ## `ocr rules` {#ocr-rules}
 
 규칙을 들여다보는 명령입니다. 하위 명령은 하나뿐입니다:

@@ -4,8 +4,6 @@
 package knowledge
 
 import (
-	"bytes"
-	"encoding/json"
 	"path"
 	"slices"
 	"strings"
@@ -292,8 +290,18 @@ func (s Snapshot) feedbackRuleIdentifiers(changes []model.Diff) map[string]map[s
 // ReviewHistory returns the exact checked facts included in the ordinary review
 // context. Each historical record preserves the complete comment or reply.
 func (s Snapshot) ReviewHistory(changes []model.Diff, maxBytes int) (Snapshot, string) {
-	if maxBytes <= len(reviewHistoryIntro)+2 || len(changes) == 0 {
-		return nil, ""
+	packet := s.HistoryPacket(changes, maxBytes)
+	return packet.Facts, packet.HistoryText()
+}
+
+func (p ReviewPacket) HistoryText() string { return p.text(reviewHistoryIntro) }
+
+func (s Snapshot) HistoryPacket(changes []model.Diff, maxBytes int) ReviewPacket {
+	if len(s) == 0 || len(changes) == 0 {
+		return ReviewPacket{}
+	}
+	if maxBytes <= len(reviewHistoryIntro)+2 {
+		return ReviewPacket{Limited: true}
 	}
 	files := make(map[string]historyChanges)
 	var paths []string
@@ -326,117 +334,106 @@ func (s Snapshot) ReviewHistory(changes []model.Diff, maxBytes int) (Snapshot, s
 			paths = append(paths, p)
 		}
 	}
-	type entry struct {
-		fact  Fact
-		value any
-		rank  int
+	if len(files) == 0 {
+		return ReviewPacket{}
 	}
-	var entries []entry
-	var rules Snapshot
+	type entry struct {
+		fact                Fact
+		rank                int
+		history             *historyDiscussion
+		connection, matched *historyLocation
+	}
+	var entries, rules []*entry
+	query := newChangeQuery(paths, nil)
+	addRule := func(f Fact) {
+		if score, inScope := query.relevance(f); score > 0 && inScope {
+			rules = append(rules, &entry{fact: f, rank: 2})
+		}
+	}
 	feedbackIdentifiers := s.feedbackRuleIdentifiers(changes)
 	origins := s.discussionWitnessOrigins()
 	for _, f := range s {
 		switch {
 		case f.hasReviewHistory():
-			rec := historyRecord(f)
+			var connection *historyLocation
 			if !f.historyOnly {
-				rec.Connection = changedConnection(files, f.ScopeWitnesses, f.reviewRevision, func(c Citation) bool {
+				connection = changedConnection(files, f.ScopeWitnesses, f.reviewRevision, func(c Citation) bool {
 					return c.Symbol != "" && c.Reference != "" && c.Reference == f.discussionRef() && c.CurrentPath != f.Scope
 				})
 			}
-			if _, changed := files[f.Scope]; !changed && rec.Connection == nil {
+			if _, changed := files[f.Scope]; !changed && connection == nil {
 				continue
 			}
+			rec := historyRecord(f)
+			rec.Connection = connection
 			rank := 1
-			if loc := rec.Current; rec.Connection != nil || loc != nil && loc.Path == f.Scope && loc.Start > 0 && files[loc.Path].overlaps(loc) {
+			if loc := rec.Current; connection != nil || loc != nil && loc.Path == f.Scope && loc.Start > 0 && files[loc.Path].overlaps(loc) {
 				rank = 3
 			}
-			entries = append(entries, entry{f, rec, rank})
+			entries = append(entries, &entry{fact: f, rank: rank, history: &rec})
 		case f.CurrentSchema():
-			rules = append(rules, f)
+			addRule(f)
 		case f.contextStatus == StatusCurrent, f.contextStatus == StatusCandidate, f.contextStatus == StatusTransition:
 			f = f.linkDiscussionWitnesses(origins)
 			if connection := f.ruleConnection(files); connection != nil {
 				if f.contextStatus == StatusCurrent && !f.scopeMatches(connection.Path) {
 					f.contextStatus = StatusCandidate
 				}
-				record := struct {
-					contextRecord
-					Connection *historyLocation `json:"verified_connection"`
-				}{f.promptRecord(), connection}
-				entries = append(entries, entry{f, record, 3})
+				entries = append(entries, &entry{fact: f, rank: 3, connection: connection})
 			} else if f.contextStatus == StatusCurrent && f.Authority == AuthorityConfirmed {
-				rules = append(rules, f)
+				addRule(f)
 			} else if f.isFeedbackRule() && slices.ContainsFunc(paths, func(p string) bool {
 				return f.matchesFeedbackRule(p, feedbackIdentifiers[p])
 			}) {
 				// The changed identifier can locate a relevant contract. Verify
 				// that the change actually uses the cited behavior before acting.
 				f.contextStatus = StatusCandidate
-				entries = append(entries, entry{f, f.promptRecord(), 2})
+				entries = append(entries, &entry{fact: f, rank: 2})
 			} else if f.discoveredLead() {
 				if loc, ok := f.discoveryMatch(files, feedbackIdentifiers); ok {
-					rec := struct {
-						contextRecord
-						Matched *historyLocation `json:"matched_location,omitempty"`
-					}{f.promptRecord(), loc}
 					rank := 1
 					if loc != nil {
 						rank = 2
 					}
-					entries = append(entries, entry{f, rec, rank})
+					entries = append(entries, &entry{fact: f, rank: rank, matched: loc})
 				}
 			}
 		}
 	}
-	query := newChangeQuery(paths, nil)
-	for _, f := range rules {
-		if score, inScope := query.relevance(f); score > 0 && inScope {
-			entries = append(entries, entry{f, f.promptRecord(), 2})
-		}
-	}
-	slices.SortStableFunc(entries, func(a, b entry) int {
+	entries = append(entries, rules...)
+	slices.SortStableFunc(entries, func(a, b *entry) int {
 		if a.rank != b.rank {
 			return b.rank - a.rank
 		}
 		return strings.Compare(b.fact.ObservedAt, a.fact.ObservedAt)
 	})
-	var packet bytes.Buffer
-	packet.WriteString(reviewHistoryIntro)
-	packet.WriteByte('[')
-	var shown Snapshot
+	// Each row pays for its preceding '[' or ','. Reserve the closing ']'.
+	packet := ReviewPacket{remaining: maxBytes - len(reviewHistoryIntro) - 1}
 	for _, e := range entries {
-		raw, err := json.Marshal(e.value)
-		if err != nil {
+		if rec := e.history; rec != nil {
+			if !packet.add(e.fact, rec) && len(rec.ChangesSinceReply) > 0 {
+				// Keep the correction when the implementation excerpts would displace it.
+				rec.ChangesSinceReply = nil
+				if packet.add(e.fact, rec) {
+					packet.PartialIDs = append(packet.PartialIDs, e.fact.ID)
+				}
+			}
 			continue
 		}
-		required := len(raw) + 1 // Closing bracket.
-		if len(shown) > 0 {
-			required++ // Separator.
-		}
-		if packet.Len()+required > maxBytes {
-			// Keep the correction when the implementation excerpts would
-			// displace it. Its version and checked location still identify it.
-			discussion, ok := e.value.(historyDiscussion)
-			if !ok || len(discussion.ChangesSinceReply) == 0 {
-				continue
+		record := e.fact.promptRecord()
+		if record.Context == StatusTransition {
+			record.BaseScope = ""
+			if record.BaseCommit == record.Revision {
+				record.BaseCommit = ""
 			}
-			discussion.ChangesSinceReply = nil
-			compact, err := json.Marshal(discussion)
-			if err != nil || packet.Len()+required-len(raw)+len(compact) > maxBytes {
-				continue
-			}
-			raw = compact
 		}
-		if len(shown) > 0 {
-			packet.WriteByte(',')
+		if packet.add(e.fact, struct {
+			contextRecord
+			Connection *historyLocation `json:"verified_connection,omitempty"`
+			Matched    *historyLocation `json:"matched_location,omitempty"`
+		}{record, e.connection, e.matched}) {
+			packet.noteExcerpts(e.fact, record)
 		}
-		packet.Write(raw)
-		shown = append(shown, e.fact)
 	}
-	if len(shown) == 0 {
-		return nil, ""
-	}
-	packet.WriteByte(']')
-	return shown, packet.String()
+	return packet
 }

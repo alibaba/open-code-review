@@ -9,7 +9,7 @@ import (
 )
 
 func TestGenericMethodMoveRequiresAnUnambiguousBuildContext(t *testing.T) {
-	r := newDiscoveryRepo(t)
+	r := newKnowledgeRepo(t)
 	const original = "policy/limits_linux.go"
 	const moved = "policy/capacity_linux.go"
 	const code = `//go:build linux
@@ -63,7 +63,7 @@ func (p *Pair[K, V]) Allows(v V) bool {
 }
 
 func TestRepeatedInitFallsBackToFileContext(t *testing.T) {
-	r := newDiscoveryRepo(t)
+	r := newKnowledgeRepo(t)
 	const raw = "package hooks\n\nfunc init() { register(\"fast\") }\nfunc init() { register(\"slow\") }\n"
 	r.write("hooks.go", raw)
 	base := r.commit("register two package hooks")
@@ -87,7 +87,7 @@ func TestRepeatedInitFallsBackToFileContext(t *testing.T) {
 }
 
 func TestPremisesRequireTraceableSupplementalSources(t *testing.T) {
-	r := newDiscoveryRepo(t)
+	r := newKnowledgeRepo(t)
 	r.write("policy.py", "def ready(count):\n    return count > 0\n")
 	r.write("binary.py", "\x00data")
 	base := r.commit("add the readiness policy")
@@ -100,9 +100,7 @@ func TestPremisesRequireTraceableSupplementalSources(t *testing.T) {
 		}
 	}
 	c, err := base.Cite(t.Context(), "policy.py", 2, 2)
-	if err != nil {
-		t.Fatal(err)
-	}
+	requireNoError(t, err)
 	f := Fact{Category: CategoryBusinessRule, Authority: AuthorityInferred, Source: c.Path, Scope: c.Path,
 		Claim: "A nonempty queue is ready.", Citations: []Citation{c}}
 	note := Citation{Kind: "discussion", Reference: "note-23", Quote: "Process only a nonempty queue.",

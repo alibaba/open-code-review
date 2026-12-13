@@ -22,7 +22,7 @@ import (
 
 func TestSquashedDiscussionOriginalLandedAndCurrentEvidence(t *testing.T) {
 	ctx := t.Context()
-	sourceRepo := newDiscoveryRepo(t)
+	sourceRepo := newKnowledgeRepo(t)
 	sourceRepo.git("branch", "-M", "main")
 	const path = "shipping/queue.py"
 	const prefix = "def eligible(shipment):\n"
@@ -42,7 +42,7 @@ func TestSquashedDiscussionOriginalLandedAndCurrentEvidence(t *testing.T) {
 	final := sourceRepo.commit("move dispatch function down a line")
 	dest := filepath.Join(t.TempDir(), "accepted")
 	sourceRepo.git("clone", "--no-local", "--single-branch", "--branch", "main", sourceRepo.dir, dest)
-	repo := discoveryRepo{t, dest}
+	repo := knowledgeRepo{t, dest}
 	tree := Tree{Repo: dest, Commit: final.Commit, Git: gitcmd.New(1)}
 	if repo.git("rev-list", "--parents", "-n", "1", landed.Commit) != landed.Commit+" "+base.Commit {
 		t.Fatal("fixture did not create a single-parent squash commit")
@@ -62,13 +62,9 @@ func TestSquashedDiscussionOriginalLandedAndCurrentEvidence(t *testing.T) {
 				link = "https://code.example/team/project/-/merge_requests/7"
 			}
 			pr, err := parseDiscussionURL(link)
-			if err != nil {
-				t.Fatal(err)
-			}
+			requireNoError(t, err)
 			repo.git("remote", "set-url", "origin", "https://code.example/team/project.git")
-			if err := pr.checkRemote(ctx, dest); err != nil {
-				t.Fatal(err)
-			}
+			requireNoError(t, pr.checkRemote(ctx, dest))
 			target, mergeID, mergedTime, remoteHead := "team/project", landed.Commit, merged, proposal.Commit
 			status := "merged"
 			originalBody := prefix + line + "\n"
@@ -161,9 +157,7 @@ func TestSquashedDiscussionOriginalLandedAndCurrentEvidence(t *testing.T) {
 				t.Fatalf("landing provenance: %+v %+v", c, c.Landing)
 			}
 			store := testStore(t)
-			if err := store.Save(ctx, append(result.Facts, result.DiscussionObservations()...)); err != nil {
-				t.Fatal(err)
-			}
+			requireNoError(t, store.Save(ctx, append(result.Facts, result.DiscussionObservations()...)))
 			for _, tc := range []struct {
 				at    time.Time
 				count int
@@ -213,9 +207,7 @@ func TestSquashedDiscussionOriginalLandedAndCurrentEvidence(t *testing.T) {
 					t.Fatalf("outside scope: attempted %d reads, cacheable %v", attempts, res.Cacheable())
 				}
 				db := testStore(t)
-				if err := db.SaveDiscovery(ctx, "billing-only", res.DiscussionObservations()); err != nil {
-					t.Fatal(err)
-				}
+				requireNoError(t, db.SaveDiscovery(ctx, "billing-only", res.DiscussionObservations()))
 				if cached, err := db.Scanned(ctx, "billing-only"); err != nil || !cached {
 					t.Fatalf("missing scoped receipt: %v %v", cached, err)
 				}
@@ -226,17 +218,13 @@ func TestSquashedDiscussionOriginalLandedAndCurrentEvidence(t *testing.T) {
 				}
 				old := Discussion{ID: note.ID, Path: "billing/charge.py", Body: "Keep the invoice open.", UpdatedAt: "2025-04-30T00:00:00Z"}
 				scoped.Scope, scoped.Discussions = "billing", []Discussion{old}
-				if err := db.Save(ctx, discoverWithoutRules(t, tree, scoped).DiscussionObservations()); err != nil {
-					t.Fatal(err)
-				}
+				requireNoError(t, db.Save(ctx, discoverWithoutRules(t, tree, scoped).DiscussionObservations()))
 				if len(checkedFacts(t, tree, storedFacts(t, db))) != 1 {
 					t.Fatal("original scoped source is missing")
 				}
 				note.Revision = landed.Commit
 				scoped.Discussions = []Discussion{note}
-				if err := db.Save(ctx, discoverWithoutRules(t, tree, scoped).DiscussionObservations()); err != nil {
-					t.Fatal(err)
-				}
+				requireNoError(t, db.Save(ctx, discoverWithoutRules(t, tree, scoped).DiscussionObservations()))
 				if got := checkedFacts(t, tree, storedFacts(t, db)); len(got) != 0 || attempts != 1 {
 					t.Fatalf("accepted move left %d sources or fetched a file (%d)", len(got), attempts)
 				}
@@ -264,19 +252,13 @@ func TestSquashedDiscussionOriginalLandedAndCurrentEvidence(t *testing.T) {
 						}
 						return `{"records":[]}`, nil
 					})
-					if err != nil {
-						t.Fatal(err)
-					}
+					requireNoError(t, err)
 				}
 				check := func(t *testing.T, copy Fact, conflict bool) {
 					t.Helper()
 					db := testStore(t)
-					if err := db.Save(ctx, []Fact{copy}); err != nil {
-						t.Fatal(err)
-					}
-					if err := db.Save(ctx, append(result.Facts, result.DiscussionObservations()...)); err != nil {
-						t.Fatal(err)
-					}
+					requireNoError(t, db.Save(ctx, []Fact{copy}))
+					requireNoError(t, db.Save(ctx, append(result.Facts, result.DiscussionObservations()...)))
 					var raw, strong, dependent bool
 					for _, c := range checkedFacts(t, tree, storedFacts(t, db)) {
 						if c.Status == StatusDiscussionSource {
@@ -314,9 +296,7 @@ func TestSquashedDiscussionOriginalLandedAndCurrentEvidence(t *testing.T) {
 			without("incorrect immutable blob", tree, after, first)
 			originalBody = prefix + line + "\n"
 			offline, err := json.Marshal(first)
-			if err != nil {
-				t.Fatal(err)
-			}
+			requireNoError(t, err)
 			var imported []Discussion
 			if err = decodeDiscoveryJSON(offline, &imported); err != nil {
 				t.Fatal(err)
@@ -351,9 +331,7 @@ func TestSquashedDiscussionOriginalLandedAndCurrentEvidence(t *testing.T) {
 					notes := load()
 					result, err := repaired.Discover(ctx, DiscoverOptions{AsOf: after, Discussions: notes}, func(_ context.Context, _ string, corpus string) (string, error) {
 						var sources []discoverySource
-						if err := json.Unmarshal([]byte(corpus), &sources); err != nil {
-							t.Fatal(err)
-						}
+						requireNoError(t, json.Unmarshal([]byte(corpus), &sources))
 						var code, discussion string
 						for _, source := range sources {
 							if source.Kind == "code" && source.Path == path && strings.Contains(source.Text, fixed) {
@@ -377,9 +355,7 @@ func TestSquashedDiscussionOriginalLandedAndCurrentEvidence(t *testing.T) {
 						t.Fatalf("historical merge proof: %+v", cite.Landing)
 					}
 					db := testStore(t)
-					if err := db.Save(ctx, append(result.DiscussionObservations(), result.Facts...)); err != nil {
-						t.Fatal(err)
-					}
+					requireNoError(t, db.Save(ctx, append(result.DiscussionObservations(), result.Facts...)))
 					var raw, inferred bool
 					for _, checked := range checkedFacts(t, repaired, storedFacts(t, db)) {
 						raw = raw || checked.Category == CategoryDiscussionSource && checked.Status == StatusHistorical

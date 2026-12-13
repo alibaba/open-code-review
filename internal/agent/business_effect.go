@@ -94,30 +94,86 @@ func businessQuoteLine(content, quote string, unique bool) int {
 	return start
 }
 
+func businessLineMatches(content string, offset int, quote string) bool {
+	for line := range strings.SplitSeq(content, "\n") {
+		if offset == 0 {
+			return strings.TrimSpace(line) == strings.TrimSpace(quote)
+		}
+		offset--
+	}
+	return false
+}
+
+func businessEffectEvidence(path, content string, line int, quote string) (knowledge.Citation, knowledge.Citation, bool) {
+	start := uniqueBusinessQuoteLine(content, quote)
+	if start == 0 {
+		return knowledge.Citation{}, knowledge.Citation{}, false
+	}
+	end := start + strings.Count(strings.TrimSpace(quote), "\n")
+	return knowledge.ReviewEffectEvidence(path, content, line, start, end)
+}
+
+type effectEvidence []knowledge.Citation
+
+func (e *effectEvidence) add(c knowledge.Citation) int {
+	if i := slices.Index(*e, c); i >= 0 {
+		return i
+	}
+	*e = append(*e, c)
+	return len(*e) - 1
+}
+
+type effectResults struct {
+	pending   map[int]string
+	decisions map[string]reviewRejection
+	failure   reviewRejection
+}
+
+func (a *Agent) applyEffectResults(group, stage string, additions []businessAddition, results effectResults, missing reviewRejection) []businessAddition {
+	if len(results.pending) == 0 {
+		return additions
+	}
+	var kept []businessAddition
+	for i, finding := range additions {
+		id, needed := results.pending[i]
+		if !needed {
+			kept = append(kept, finding)
+			continue
+		}
+		if id == "" {
+			continue // Already rejected for missing source before the batch request.
+		}
+		why, supplied := results.decisions[id]
+		if results.failure.code != "" {
+			why = results.failure
+		} else if !supplied {
+			why = missing
+		}
+		if why.code == "" {
+			kept = append(kept, finding)
+		} else {
+			a.recordReviewDecision(finding.check.decision(group, stage, "rejected", why))
+		}
+	}
+	return kept
+}
+
 // Verify an unscoped inference against the complete changed function and the
 // surrounding definition of the cited premise before adding it to the review.
 func (a *Agent) verifyBusinessEffects(ctx context.Context, group string, changes []model.Diff, additions []businessAddition) []businessAddition {
-	var routines, declarations []knowledge.Citation
+	var routines, declarations effectEvidence
 	var proposals []effectInput
 	patches := map[string]string{}
-	pending := map[int]string{}
+	results := effectResults{pending: map[int]string{}}
 	unlocated := 0
-	addEvidence := func(evidence *[]knowledge.Citation, source knowledge.Citation) int {
-		if i := slices.Index(*evidence, source); i >= 0 {
-			return i
-		}
-		i := len(*evidence)
-		*evidence = append(*evidence, source)
-		return i
-	}
 	for i, addition := range additions {
 		check := addition.check
 		if r := check.reopened; r != nil {
 			id := fmt.Sprintf("e-%d", len(proposals))
 			proposals = append(proposals, effectInput{ID: id, Claim: check.Reason, Path: addition.Path,
 				Line: addition.StartLine, Premise: check.SourceQuote, Reopened: r, BaseFunction: &r.submitted,
-				Routines: []int{addEvidence(&routines, r.current)}})
-			pending[i] = id
+				Routines: []int{routines.add(r.current)}})
+			results.pending[i] = id
 			if previous := patches[addition.Path]; !strings.Contains(previous, r.patch) {
 				patches[addition.Path] = strings.TrimSpace(previous + "\n" + r.patch)
 			}
@@ -134,7 +190,7 @@ func (a *Agent) verifyBusinessEffects(ctx context.Context, group string, changes
 		index := slices.IndexFunc(changes, func(d model.Diff) bool { return d.NewPath == addition.Path && d.NewFileContent != "" })
 		if index < 0 {
 			a.recordReviewDecision(check.decision(group, "business_effect", "rejected", engineRejection("effect_source_unavailable", "The reviewed file's complete current source was unavailable for verification.")))
-			pending[i] = ""
+			results.pending[i] = ""
 			unlocated++
 			continue
 		}
@@ -147,13 +203,12 @@ func (a *Agent) verifyBusinessEffects(ctx context.Context, group string, changes
 				before, after = a.args.KnowledgeTree.ReviewDirectCallee(ctx, a.inputResolution.ResolvedBase, *check.assertion, change, addition.StartLine)
 				function = after.Function
 			}
-		} else if line := uniqueBusinessQuoteLine(change.NewFileContent, check.SourceQuote); line != 0 {
-			end := line + strings.Count(strings.TrimSpace(check.SourceQuote), "\n")
-			function, premise, declaration = knowledge.ReviewEffectEvidence(change.NewPath, change.NewFileContent, addition.StartLine, line, end)
+		} else {
+			function, premise, declaration = businessEffectEvidence(change.NewPath, change.NewFileContent, addition.StartLine, check.SourceQuote)
 		}
 		if function.Quote == "" || check.assertion == nil && premise.Quote == "" {
 			a.recordReviewDecision(check.decision(group, "business_effect", "rejected", engineRejection("effect_source_ambiguous", "The cited premise or the affected function could not be located unambiguously in current source.")))
-			pending[i] = ""
+			results.pending[i] = ""
 			unlocated++
 			continue
 		}
@@ -162,12 +217,12 @@ func (a *Agent) verifyBusinessEffects(ctx context.Context, group string, changes
 		}
 		id := fmt.Sprintf("e-%d", len(proposals))
 		p := effectInput{ID: id, Claim: check.Reason, Path: change.NewPath, Line: addition.StartLine, Premise: check.SourceQuote, Assertion: check.assertion}
-		p.Routines = []int{addEvidence(&routines, function)}
+		p.Routines = []int{routines.add(function)}
 		if declaration {
-			index := addEvidence(&declarations, premise)
+			index := declarations.add(premise)
 			p.Declaration = &index
 		} else if premise.Quote != "" {
-			p.Routines = append(p.Routines, addEvidence(&routines, premise))
+			p.Routines = append(p.Routines, routines.add(premise))
 		}
 		if check.assertion != nil {
 			p.BaseFunction = &before.Function
@@ -176,42 +231,20 @@ func (a *Agent) verifyBusinessEffects(ctx context.Context, group string, changes
 			patches[change.NewPath] = change.Diff
 		}
 		proposals = append(proposals, p)
-		pending[i] = id
+		results.pending[i] = id
 	}
 	if unlocated > 0 {
 		a.recordWarning("business_effect_unverified", group, fmt.Sprintf("withheld %d inferred findings without unambiguous source code", unlocated))
 	}
-	var decisions map[string]reviewRejection
-	var batchFailure reviewRejection
 	if len(proposals) != 0 {
-		decisions, batchFailure = a.groundedEffects(ctx, group, proposals, routines, declarations, patches)
+		results.decisions, results.failure = a.groundedEffects(ctx, group, proposals, routines, declarations, patches)
 	}
-	var result []businessAddition
-	for i, finding := range additions {
-		id, needed := pending[i]
-		if !needed {
-			result = append(result, finding)
-		} else if id != "" {
-			why := batchFailure
-			if why.code == "" {
-				var found bool
-				why, found = decisions[id]
-				if !found {
-					why = unreportedRejection("effect_confirmation_not_returned", "The outcome verifier returned no per-candidate decision or reason.")
-				}
-			}
-			if why.code == "" {
-				result = append(result, finding)
-			} else {
-				a.recordReviewDecision(finding.check.decision(group, "business_effect", "rejected", why))
-			}
-		}
-	}
-	return result
+	return a.applyEffectResults(group, "business_effect", additions, results,
+		unreportedRejection("effect_confirmation_not_returned", "The outcome verifier returned no per-candidate decision or reason."))
 }
 
 func (a *Agent) groundedEffects(ctx context.Context, group string, proposals []effectInput, routines, declarations []knowledge.Citation, patches map[string]string) (map[string]reviewRejection, reviewRejection) {
-	input, _ := json.Marshal(struct {
+	input := businessEvidenceJSON(struct {
 		Proposals    []effectInput        `json:"proposals"`
 		Functions    []knowledge.Citation `json:"functions"`
 		Declarations []knowledge.Citation `json:"declarations,omitempty"`
@@ -227,7 +260,7 @@ func (a *Agent) groundedEffects(ctx context.Context, group string, proposals []e
 	if slices.ContainsFunc(proposals, func(p effectInput) bool { return p.Assertion != nil }) {
 		instruction += "\n" + businessAssertionPrompt
 	}
-	messages := []llm.Message{llm.NewTextMessage("system", instruction), llm.NewTextMessage("user", string(input))}
+	messages := []llm.Message{llm.NewTextMessage("system", instruction), llm.NewTextMessage("user", input)}
 	if llmloop.CountMessagesTokens(messages) > llmloop.PromptTokenLimit(a.args.Template.MaxTokens) {
 		a.recordWarning("business_effect_unverified", group, "current code evidence exceeds the outcome verification budget")
 		return nil, engineRejection("effect_prompt_budget", "The code evidence exceeded the outcome verification prompt budget.")
@@ -258,7 +291,7 @@ func (a *Agent) groundedEffects(ctx context.Context, group string, proposals []e
 			AssertionAfterPasses  *bool       `json:"assertion_after_passes"`
 		} `json:"checks"`
 	}
-	if err := json.Unmarshal([]byte(stripMarkdownFences(response)), &result); err != nil || result.Checks == nil {
+	if decodeBusinessReply(response, &result) != nil || result.Checks == nil {
 		a.recordWarning("business_effect_unverified", group, "outcome verification did not return a checks array")
 		return nil, engineRejection("effect_response_invalid", "The outcome verifier did not return a usable checks array.")
 	}
@@ -277,8 +310,7 @@ func (a *Agent) groundedEffects(ctx context.Context, group string, proposals []e
 			reject(modelRejection("effect_not_confirmed", r.Reason))
 			continue
 		}
-		if strings.TrimSpace(r.Input) == "" || strings.TrimSpace(r.Reason) == "" || strings.TrimSpace(r.Output) == "" ||
-			strings.TrimSpace(string(r.Before)) == "" || strings.TrimSpace(string(r.After)) == "" {
+		if missingBusinessFields(r.Input, r.Reason, r.Output, string(r.Before), string(r.After)) {
 			reject(engineRejection("effect_confirmation_incomplete", "The verifier omitted the input, outcome, rationale, or output excerpt."))
 			continue
 		}
@@ -311,9 +343,7 @@ func (a *Agent) groundedEffects(ctx context.Context, group string, proposals []e
 		}
 		if !slices.ContainsFunc(proposals[i].Routines, func(k int) bool {
 			f := routines[k]
-			lines := strings.Split(f.Quote, "\n")
-			n := r.OutputLine - f.StartLine
-			return r.OutputPath == f.Path && n >= 0 && n < len(lines) && strings.TrimSpace(lines[n]) == strings.TrimSpace(r.Output)
+			return r.OutputPath == f.Path && businessLineMatches(f.Quote, r.OutputLine-f.StartLine, r.Output)
 		}) {
 			reject(engineRejection("outcome_location_unverified", "The reported output excerpt was not found at its specified line in the reviewed functions."))
 			continue

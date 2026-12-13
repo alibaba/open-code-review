@@ -578,6 +578,8 @@ ocr review --from main --to HEAD --memory-db "$DB"
 
 运行 `ocr review --format json` 后，可在 `manifest.review_decisions` 查看被否决的候选意见、发生阶段和理由。若模型没有给出能归到该候选的具体解释，记录会注明 `reason_source: "unavailable"`。最终发表的意见在 `comments` 中。
 
+`manifest.knowledge_reviews` 按文件组和轮次列出初审实际看到的知识。`partial_ids` 标出证据有省略的记录，`budget_limited` 表示受提示词预算限制。文件组的复核决定附有 `reason_code`。`would_skip` 表示按新策略可跳过，仍按原预算申请复核。`skipped` 表示已跳过该次复核。
+
 Go 或 Python 中的相关代码移到其他行后，OCR 可以重新定位引用。如果免手续费等例外的触发条件变了，旧评审里的解释就会失效。
 
 如果改动修改了基线提交里成立的规则，Agent 可以看到原来的含义和在当前代码中仍能逐字定位的依据，并检查哪些调用方或测试仍依赖原来的行为。首次核验建议撤回一条意见，或同一评审里仍有适用于该文件的人工决定时，另一次独立核验会检查整条意见的触发条件和后果。意见换了说法也会复核，证据不足时保留。

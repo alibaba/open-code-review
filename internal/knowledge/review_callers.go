@@ -4,6 +4,7 @@
 package knowledge
 
 import (
+	"cmp"
 	"context"
 	"path"
 	"slices"
@@ -88,7 +89,7 @@ func (t Tree) WithDirectCalleeEvidence(ctx context.Context, f Fact, content stri
 	}
 	r := newRechecker(ctx, t)
 	implementation, ok := r.callerTarget(link.CalleePath, link.Callee, 0)
-	if !ok || r.discussionDefinitionFile(link.CalleePath).file.text != strings.ReplaceAll(content, "\r\n", "\n") {
+	if !ok || r.discussionDefinitionFile(link.CalleePath, false).text != strings.ReplaceAll(content, "\r\n", "\n") {
 		return Fact{}, false
 	}
 	var witness Citation
@@ -156,7 +157,7 @@ func (t Tree) ReviewDirectCallee(ctx context.Context, base string, assertion Dir
 }
 
 func (r *rechecker) focusedFunctionSource(target focusedFunction) Citation {
-	return reviewSourceSpan(target.path, strings.Split(r.discussionDefinitionFile(target.path).file.text, "\n"), target.first, target.last)
+	return reviewSourceSpan(target.path, strings.Split(r.discussionDefinitionFile(target.path, false).text, "\n"), target.first, target.last)
 }
 
 func (r *rechecker) directCalleeRevision(target focusedFunction) DirectCalleeRevision {
@@ -164,13 +165,13 @@ func (r *rechecker) directCalleeRevision(target focusedFunction) DirectCalleeRev
 	if revision.Function.Quote == "" {
 		return revision
 	}
-	source := r.discussionDefinitionFile(target.path)
-	module, err := parser2.ParseFile(target.path, source.file.text)
-	if err != nil {
+	source := r.discussionDefinitionFile(target.path, true)
+	module := source.python
+	if module == nil {
 		return revision
 	}
 	root := symbols2.Build(module).Root
-	lines := strings.Split(source.file.text, "\n")
+	lines := strings.Split(source.text, "\n")
 	for _, stmt := range module.Body {
 		id := pythonLiteralAssignmentName(stmt)
 		if id == nil {
@@ -198,13 +199,11 @@ func (r *rechecker) independentPythonWitness(c Citation, implementation focusedF
 	if (c.Kind != "test" && c.Kind != "code") || path.Ext(c.CurrentPath) != ".py" {
 		return nil, false
 	}
-	source := r.discussionDefinitionFile(c.CurrentPath)
-	lines := strings.Split(source.file.text, "\n")
-	if !source.parsed || c.CurrentEndLine > len(lines) || strings.Join(lines[c.CurrentStartLine-1:c.CurrentEndLine], "\n") != c.Quote {
-		return nil, false
-	}
-	module, err := parser2.ParseFile(c.CurrentPath, source.file.text)
-	if err != nil || pythonWildcardImport(module) {
+	source := r.discussionDefinitionFile(c.CurrentPath, true)
+	lines := strings.Split(source.text, "\n")
+	module := source.python
+	if module == nil || c.CurrentEndLine > len(lines) || strings.Join(lines[c.CurrentStartLine-1:c.CurrentEndLine], "\n") != c.Quote ||
+		pythonWildcardImport(module) {
 		return nil, false
 	}
 	root := symbols2.Build(module).Root
@@ -249,7 +248,7 @@ func (r *rechecker) calleePredicates(c Citation, implementation focusedFunction,
 			}
 			var affected *parser2.Call
 			for len(operands) != 0 {
-				call := pythonAssertionCall(operands[0])
+				call := pythonCall(operands[0])
 				operands = operands[1:]
 				if call == nil {
 					continue
@@ -386,14 +385,6 @@ func pythonAssertionSpan(assertion *parser2.Assert, lines []string, start, last 
 	return "", 0
 }
 
-func pythonAssertionCall(expr parser2.Expr) *parser2.Call {
-	if await, ok := expr.(*parser2.Await); ok {
-		expr = await.Value
-	}
-	call, _ := expr.(*parser2.Call)
-	return call
-}
-
 func pythonNoneComparison(test parser2.Expr, call *parser2.Call) noneComparison {
 	compare, ok := test.(*parser2.Compare)
 	if !ok || len(compare.Ops) != 1 || compare.Ops[0] != "Is" && compare.Ops[0] != "IsNot" {
@@ -401,8 +392,8 @@ func pythonNoneComparison(test parser2.Expr, call *parser2.Call) noneComparison 
 	}
 	left, leftConstant := compare.Left.(*parser2.Constant)
 	right, rightConstant := compare.Comparators[0].(*parser2.Constant)
-	if leftConstant && left.Kind == "None" && pythonAssertionCall(compare.Comparators[0]) == call ||
-		rightConstant && right.Kind == "None" && pythonAssertionCall(compare.Left) == call {
+	if leftConstant && left.Kind == "None" && pythonCall(compare.Comparators[0]) == call ||
+		rightConstant && right.Kind == "None" && pythonCall(compare.Left) == call {
 		if compare.Ops[0] == "Is" {
 			return isNone
 		}
@@ -425,19 +416,10 @@ func pythonCitedLiteral(c Citation, stmts []parser2.Stmt, root *symbols2.Scope) 
 }
 
 func pythonLiteralAssignmentName(stmt parser2.Stmt) *parser2.Name {
-	var target, value parser2.Expr
-	switch s := stmt.(type) {
-	case *parser2.Assign:
-		if len(s.Targets) == 1 {
-			target, value = s.Targets[0], s.Value
-		}
-	case *parser2.AnnAssign:
-		target, value = s.Target, s.Value
-	}
+	name, value := pythonAssignment(stmt)
 	if _, literal := value.(*parser2.Constant); !literal {
 		return nil
 	}
-	name, _ := target.(*parser2.Name)
 	return name
 }
 
@@ -454,9 +436,8 @@ func pythonBindingInCallee(root *symbols2.Scope, name string, implementation foc
 }
 
 func (r *rechecker) calleeUsesImportedLiteral(c Citation, name string, implementation focusedFunction) bool {
-	text := r.discussionDefinitionFile(implementation.path).file.text
-	module, err := parser2.ParseFile(implementation.path, text)
-	if err != nil || pythonWildcardImport(module) {
+	module := r.discussionDefinitionFile(implementation.path, true).python
+	if module == nil || pythonWildcardImport(module) {
 		return false
 	}
 	root := symbols2.Build(module).Root
@@ -469,10 +450,7 @@ func (r *rechecker) calleeUsesImportedLiteral(c Citation, name string, implement
 			if alias.Name != name {
 				continue
 			}
-			local := alias.Asname
-			if local == "" {
-				local = name
-			}
+			local := cmp.Or(alias.Asname, name)
 			binding := pythonBindingInCallee(root, local, implementation)
 			if binding == nil || !binding.Has(symbols2.FlagImport) {
 				continue
@@ -489,8 +467,8 @@ func (r *rechecker) calleeUsesImportedLiteral(c Citation, name string, implement
 // Earlier discoveries stamped the caller symbol on their second citation.
 // Recover the callee from the first citation in its immutable source, so old
 // observations retain their existing ID, feedback and discovery receipt.
-func (s Snapshot) restoreAcceptedCalls(ctx context.Context, before Tree, checked []Checked) {
-	if !validOID(before.Commit) || before.Git == nil {
+func (s Snapshot) restoreAcceptedCalls(r *rechecker, checked []Checked) {
+	if !validOID(r.tree.Commit) || r.tree.Git == nil {
 		return
 	}
 	original := map[string]Fact{}
@@ -505,7 +483,6 @@ func (s Snapshot) restoreAcceptedCalls(ctx context.Context, before Tree, checked
 	if len(original) == 0 {
 		return
 	}
-	r := newRechecker(ctx, before)
 	for i := range s {
 		f, ok := original[s[i].ID]
 		if !ok || !r.ancestor(f.Revision) {
@@ -614,8 +591,8 @@ func (t Tree) ReviewCaller(ctx context.Context, base string, f Fact, change mode
 	}
 	t.Git = runner
 	head := newRechecker(ctx, t)
-	file := head.discussionDefinitionFile(link.CalleePath)
-	if !file.parsed || strings.ReplaceAll(change.NewFileContent, "\r\n", "\n") != file.file.text {
+	file := head.discussionDefinitionFile(link.CalleePath, true)
+	if !file.parsed || strings.ReplaceAll(change.NewFileContent, "\r\n", "\n") != file.text {
 		return nil, false
 	}
 	code := &ReviewedCall{Rule: f.Claim}
@@ -656,15 +633,11 @@ func (t Tree) ReviewCaller(ctx context.Context, base string, f Fact, change mode
 }
 
 func (r *rechecker) callerTarget(p, name string, line int) (focusedFunction, bool) {
-	file := r.discussionDefinitionFile(p)
-	if path.Ext(p) != ".py" || !file.parsed {
+	file := r.discussionDefinitionFile(p, true)
+	if file.python == nil || pythonWildcardImport(file.python) {
 		return focusedFunction{}, false
 	}
-	module, err := parser2.ParseFile(p, file.file.text)
-	if err != nil || pythonWildcardImport(module) {
-		return focusedFunction{}, false
-	}
-	root := symbols2.Build(module).Root
+	root := symbols2.Build(file.python).Root
 	for _, d := range file.definitions {
 		if (name == "" || d.name == name) && (line == 0 || d.start <= line && line <= d.end) && r.focusedPythonDefinition(p, d, root) {
 			return focusedFunction{p, d.name, d.start, d.end}, true
@@ -739,10 +712,10 @@ func (r *rechecker) callWitness(link AcceptedCall, target focusedFunction, w cal
 		return CallerRevision{}, false
 	}
 	invocation := chosen.Caller.CallLine
-	file := r.discussionDefinitionFile(link.CallerPath)
-	body := EnclosingReviewFunctions(link.CallerPath, file.file.text, invocation)[0]
-	impl := r.discussionDefinitionFile(target.path)
-	callee := reviewSourceSpan(target.path, strings.Split(impl.file.text, "\n"), target.first, target.last)
+	file := r.discussionDefinitionFile(link.CallerPath, false)
+	body := EnclosingReviewFunctions(link.CallerPath, file.text, invocation)[0]
+	impl := r.discussionDefinitionFile(target.path, false)
+	callee := reviewSourceSpan(target.path, strings.Split(impl.text, "\n"), target.first, target.last)
 	if body.Quote == "" || callee.Quote == "" || destination < body.StartLine || destination > body.EndLine ||
 		w.callOnly && countCallerQuotes(body.Quote, w.quote, 0) != 1 {
 		return CallerRevision{}, false

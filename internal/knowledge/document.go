@@ -5,6 +5,7 @@ package knowledge
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -13,11 +14,23 @@ import (
 	"strings"
 )
 
-// DescribeReviewChanges compares both ends of the review. A rule that stopped
-// applying before the base cannot identify a contract changed by this patch.
-func (s Snapshot) DescribeReviewChanges(ctx context.Context, before, after Tree, checked []Checked) error {
-	s.restoreAcceptedCalls(ctx, before, checked)
-	rechecker := newRechecker(ctx, after)
+// ReviewSnapshot checks both ends of a review with one reader per revision.
+// A rule that expired before the base cannot identify a change in this patch.
+func (t Tree) ReviewSnapshot(ctx context.Context, base string, facts []Fact) (Snapshot, error) {
+	head := newRechecker(ctx, t)
+	checked, err := head.checkReview(base, facts)
+	if err != nil {
+		return nil, err
+	}
+	s := ReviewSnapshot(checked)
+	if err := s.describeReviewChanges(head.atRevision(base), head, checked); err != nil {
+		return nil, err
+	}
+	return s, nil
+}
+
+func (s Snapshot) describeReviewChanges(accepted, current *rechecker, checked []Checked) error {
+	s.restoreAcceptedCalls(accepted, checked)
 	positions := map[string]int{}
 	for i, f := range s {
 		if f.contextStatus == StatusChanged {
@@ -26,10 +39,12 @@ func (s Snapshot) DescribeReviewChanges(ctx context.Context, before, after Tree,
 		// Older decisions bind the whole source file instead of a range.
 		// Give the assessor current, quotable witnesses after its hash check.
 		if f.IsDecision() && f.contextStatus == StatusHistorical && len(f.Citations) == 0 {
-			s[i].Citations = rechecker.decisionExcerpts(f)
+			if file := current.file(f.Source); file.err == nil && file.digest == f.SourceHash {
+				s[i].Citations = file.excerpts(f.Source, f.Revision, 1200)
+			}
 		}
 	}
-	if before.Commit == "" || len(positions) == 0 {
+	if accepted.tree.Commit == "" || len(positions) == 0 {
 		return nil
 	}
 	// Include other observations when resolving conflicts at the base.
@@ -37,11 +52,11 @@ func (s Snapshot) DescribeReviewChanges(ctx context.Context, before, after Tree,
 	for _, c := range checked {
 		facts = append(facts, c.Fact)
 	}
-	base, err := before.Check(ctx, facts)
+	base, err := accepted.check(facts)
 	if err != nil {
 		return err
 	}
-	archives := reviewArchives{base: newRechecker(ctx, before), commitDates: map[string]string{}}
+	archives := reviewArchives{base: accepted, commitDates: map[string]string{}}
 	for _, c := range base {
 		i, changed := positions[c.ID]
 		if !changed {
@@ -49,22 +64,18 @@ func (s Snapshot) DescribeReviewChanges(ctx context.Context, before, after Tree,
 		}
 		if (c.Status == StatusCurrent || c.Status == StatusCandidate) && !c.IsDecision() {
 			c.Fact.AcceptedCall = s[i].AcceptedCall
-			s[i] = rechecker.transition(c.Fact, before.Commit, &archives)
+			s[i] = current.transition(c.Fact, accepted.tree.Commit, &archives)
 			continue
 		}
 		if c.Status != StatusVerified {
 			continue
 		}
-		data, err := after.read(ctx, c.Source)
-		if err != nil {
-			return err
-		}
-		current, err := Constraints(data)
-		if err != nil {
-			return err
+		schema := current.file(c.Source).schema()
+		if schema.err != nil {
+			return schema.err
 		}
 		var constraints []string
-		for _, rule := range current {
+		for _, rule := range schema.values {
 			if rule.Property == c.Property {
 				constraints = append(constraints, rule.Keyword+" "+string(rule.Value))
 			}
@@ -75,7 +86,7 @@ func (s Snapshot) DescribeReviewChanges(ctx context.Context, before, after Tree,
 		}
 		s[i].Claim = fmt.Sprintf("Contract transition within this change for %q. Base %s %s; reviewed version: %s. Check affected consumers and intended migrations.", c.Property, c.Keyword, c.Value, head)
 	}
-	return ctx.Err()
+	return current.ctx.Err()
 }
 
 // Recheck the time and origin of archived citations against the accepted
@@ -106,9 +117,7 @@ func (a *reviewArchives) citation(c Citation) (Citation, bool) {
 		if date == "" || !a.base.observedBy(date) {
 			return Citation{}, false
 		}
-		if c.ObservedAt == "" {
-			c.ObservedAt = date
-		}
+		c.ObservedAt = cmp.Or(c.ObservedAt, date)
 	}
 	if c.ObservedAt == "" || !a.base.observedBy(c.ObservedAt) || !a.base.landingVisible(c) {
 		return Citation{}, false
@@ -117,18 +126,14 @@ func (a *reviewArchives) citation(c Citation) (Citation, bool) {
 	return c, true
 }
 
-func (r *rechecker) decisionExcerpts(f Fact) []Citation {
-	file := r.file(f.Source)
-	if file.err != nil || file.digest != f.SourceHash {
-		return nil
-	}
-	sources := discoveryExcerpts(file.data, discoverySource{Kind: discoveryKind(f.Source), Path: f.Source}, 1200, &DiscoveryResult{}, nil)
+func (file citationFile) excerpts(p, revision string, budget int) []Citation {
+	sources := discoveryExcerpts(file.data, discoverySource{Kind: discoveryKind(p), Path: p}, budget, &DiscoveryResult{}, nil)
 	var citations []Citation
 	for _, s := range sources {
 		end := s.StartLine + strings.Count(s.Text, "\n")
-		c, err := file.cite(f.Source, f.Revision, s.StartLine, end)
+		c, err := file.cite(p, revision, s.StartLine, end)
 		if err == nil {
-			citations = append(citations, c.atCurrent(f.Source, lineAnchor{start: s.StartLine, end: end}))
+			citations = append(citations, c.atCurrent(p, lineAnchor{start: s.StartLine, end: end}))
 		}
 	}
 	return citations
@@ -162,22 +167,16 @@ func (r *rechecker) transition(f Fact, base string, archives *reviewArchives) Fa
 				Start: c.CurrentStartLine, End: c.CurrentEndLine, Side: "left"})
 		}
 		current, _, _ := r.matchCitation(f.Revision, c)
-		p := current.CurrentPath
-		if p == "" {
-			p = c.Path
-		}
+		p := cmp.Or(current.CurrentPath, c.Path)
 		file := r.file(p)
 		if file.err != nil {
 			return
 		}
 		// Recover only a verbatim, unique complete-line witness at the head.
-		content := "\n" + file.text + "\n"
-		witness := "\n" + c.Quote + "\n"
-		pos := strings.Index(content, witness)
-		if c.Quote == "" || pos < 0 || strings.LastIndex(content, witness) != pos {
+		line, _ := uniqueQuoteLine(file.text, c.Quote)
+		if line == 0 {
 			return
 		}
-		line := 1 + strings.Count(content[:pos], "\n")
 		current = c.atCurrent(p, lineAnchor{start: line, end: line + strings.Count(c.Quote, "\n")})
 		for _, included := range f.Citations {
 			if included.CurrentPath == current.CurrentPath && included.Quote == current.Quote {
@@ -200,7 +199,11 @@ func (t Tree) RefreshSchemas(ctx context.Context, facts []Fact, scope string) ([
 			bindings = append(bindings, f)
 		}
 	}
-	checked, err := t.Check(ctx, bindings)
+	if len(bindings) == 0 {
+		return nil, ctx.Err()
+	}
+	r := newRechecker(ctx, t)
+	checked, err := r.check(bindings)
 	if err != nil {
 		return nil, err
 	}
@@ -218,15 +221,7 @@ func (t Tree) RefreshSchemas(ctx context.Context, facts []Fact, scope string) ([
 	}
 	var refreshed []Fact
 	for _, b := range ordered {
-		data, err := t.read(ctx, b.source)
-		if err != nil {
-			return nil, err
-		}
-		constraints, err := Constraints(data)
-		if err != nil {
-			return nil, err
-		}
-		for _, c := range constraints {
+		for _, c := range r.file(b.source).schema().values {
 			if c.Property == b.property {
 				refreshed = append(refreshed, Fact{Source: b.source, Scope: b.scope, Revision: t.Commit, Property: c.Property, Keyword: c.Keyword, Value: c.Value, schemaParents: parents[b]})
 			}

@@ -5,7 +5,6 @@ package agent
 
 import (
 	"context"
-	"encoding/json"
 	"slices"
 	"strconv"
 	"strings"
@@ -13,7 +12,6 @@ import (
 	"github.com/alibaba/open-code-review/internal/knowledge"
 	"github.com/alibaba/open-code-review/internal/llm"
 	"github.com/alibaba/open-code-review/internal/llmloop"
-	"github.com/alibaba/open-code-review/internal/model"
 	"github.com/alibaba/open-code-review/internal/session"
 )
 
@@ -24,11 +22,10 @@ func requiresCallerEffect(f knowledge.Fact, c businessCheck) bool {
 	if c.Outcome != "violation" || c.discussion != "" || link == nil || c.Path == link.CallerPath {
 		return false
 	}
-	inScope := f.Scope == "." || c.Path == f.Scope || strings.HasPrefix(c.Path, f.Scope+"/")
-	return c.SourcePath == link.CallerPath || !inScope
+	return c.SourcePath == link.CallerPath || !inBusinessScope(f.Scope, c.Path)
 }
 
-func (a *Agent) reviewedCallerResolver(ctx context.Context, changes []model.Diff) func(knowledge.Fact, businessCheck) *knowledge.ReviewedCall {
+func (a *Agent) reviewedCallerResolver(ctx context.Context, patch *businessPatch) func(knowledge.Fact, businessCheck) *knowledge.ReviewedCall {
 	type key struct {
 		id, quote string
 		line      int
@@ -44,11 +41,11 @@ func (a *Agent) reviewedCallerResolver(ctx context.Context, changes []model.Diff
 		if proof, known := cache[k]; known {
 			return proof
 		}
-		i := slices.IndexFunc(changes, func(d model.Diff) bool { return d.NewPath == c.Path })
-		if i == -1 {
+		files := patch.files[c.Path]
+		if len(files) == 0 {
 			return nil
 		}
-		proof, _ := a.args.KnowledgeTree.ReviewCaller(ctx, a.inputResolution.ResolvedBase, f, changes[i], c.Line, c.SourceQuote)
+		proof, _ := a.args.KnowledgeTree.ReviewCaller(ctx, a.inputResolution.ResolvedBase, f, patch.changes[files[0]], c.Line, c.SourceQuote)
 		cache[k] = proof
 		return proof
 	}
@@ -81,28 +78,23 @@ type callerEffectProposal struct {
 
 func (a *Agent) verifyCallerEffects(ctx context.Context, group string, additions []businessAddition, related []knowledge.Citation) []businessAddition {
 	var proposals []callerEffectProposal
-	var functions []knowledge.Citation
-	add := func(c knowledge.Citation) int {
-		if i := slices.Index(functions, c); i >= 0 {
-			return i
-		}
-		functions = append(functions, c)
-		return len(functions) - 1
-	}
+	var functions effectEvidence
+	results := effectResults{pending: map[int]string{}}
 	side := func(s knowledge.CallerRevision) callerEffectSide {
-		return callerEffectSide{s.Revision, add(s.Caller), add(s.Callee), s.CallLine, s.ResultLine}
+		return callerEffectSide{s.Revision, functions.add(s.Caller), functions.add(s.Callee), s.CallLine, s.ResultLine}
 	}
 	for i, addition := range additions {
 		c := addition.check
 		if proof := c.caller; proof != nil {
-			proposals = append(proposals, callerEffectProposal{strconv.Itoa(i), proof.Rule, proof.Conditions, c.Reason, c.Trigger,
+			results.pending[i] = strconv.Itoa(i)
+			proposals = append(proposals, callerEffectProposal{results.pending[i], proof.Rule, proof.Conditions, c.Reason, c.Trigger,
 				c.Path, c.Line, c.Quote, c.SourceQuote, side(proof.Base), side(proof.Head)})
 		}
 	}
 	if len(proposals) == 0 {
 		return additions
 	}
-	input, _ := json.Marshal(struct {
+	input := businessEvidenceJSON(struct {
 		Proposals []callerEffectProposal `json:"proposals"`
 		Functions []knowledge.Citation   `json:"functions"`
 		Related   []knowledge.Citation   `json:"supplemental_excerpts,omitempty"`
@@ -111,9 +103,7 @@ func (a *Agent) verifyCallerEffects(ctx context.Context, group string, additions
 	if slices.ContainsFunc(proposals, func(p callerEffectProposal) bool { return p.Base.Caller != p.Head.Caller }) {
 		instruction += " If a proposal's caller differs between revisions, include base_call_quote and base_use_quote from its specified base lines. Compare the accepted invocation arguments and guards with the head for this input."
 	}
-	messages := []llm.Message{llm.NewTextMessage("system", instruction), llm.NewTextMessage("user", string(input))}
-	decisions := map[string]reviewRejection{}
-	var batchFailure reviewRejection
+	messages := []llm.Message{llm.NewTextMessage("system", instruction), llm.NewTextMessage("user", input)}
 	if llmloop.CountMessagesTokens(messages) > llmloop.PromptTokenLimit(a.args.Template.MaxTokens) {
 		if len(proposals) > 1 {
 			middle := len(additions) / 2
@@ -122,53 +112,39 @@ func (a *Agent) verifyCallerEffects(ctx context.Context, group string, additions
 			return append(left, right...)
 		}
 		a.recordWarning("business_effect_unverified", group, "caller and callee evidence exceeds the verification budget")
-		batchFailure = engineRejection("caller_prompt_budget", "The caller and callee evidence exceeded the verification prompt budget.")
+		results.failure = engineRejection("caller_prompt_budget", "The caller and callee evidence exceeded the verification prompt budget.")
 	} else {
-		var reply string
-		reply, batchFailure = a.runBusinessTaskWithRejection(ctx, group, session.BusinessEffectTask, messages)
-		if batchFailure.code == "" {
-			var result struct {
-				Checks []callerEffectResult `json:"checks"`
-			}
-			if err := json.Unmarshal([]byte(stripMarkdownFences(reply)), &result); err != nil || result.Checks == nil {
-				a.recordWarning("business_effect_unverified", group, "caller verification did not return a checks array")
-				batchFailure = engineRejection("caller_response_invalid", "The caller verifier did not return a usable checks array.")
-			} else {
-				for _, p := range proposals {
-					first := slices.IndexFunc(result.Checks, func(r callerEffectResult) bool { return r.ID == p.ID })
-					if first < 0 {
-						continue
-					}
-					if slices.ContainsFunc(result.Checks[first+1:], func(r callerEffectResult) bool { return r.ID == p.ID }) {
-						decisions[p.ID] = engineRejection("caller_confirmation_ambiguous", "The verifier returned more than one caller decision for this candidate.")
-					} else {
-						decisions[p.ID] = result.Checks[first].rejection(p, functions, related)
-					}
-				}
-			}
-		}
+		results.decisions, results.failure = a.groundedCallerEffects(ctx, group, messages, proposals, functions, related)
 	}
-	var kept []businessAddition
-	for i, addition := range additions {
-		if addition.check.caller == nil {
-			kept = append(kept, addition)
+	return a.applyEffectResults(group, "business_caller_effect", additions, results,
+		unreportedRejection("caller_confirmation_not_returned", "The caller verifier returned no per-candidate decision or reason."))
+}
+
+func (a *Agent) groundedCallerEffects(ctx context.Context, group string, messages []llm.Message, proposals []callerEffectProposal, functions, related []knowledge.Citation) (map[string]reviewRejection, reviewRejection) {
+	reply, failure := a.runBusinessTaskWithRejection(ctx, group, session.BusinessEffectTask, messages)
+	if failure.code != "" {
+		return nil, failure
+	}
+	var result struct {
+		Checks []callerEffectResult `json:"checks"`
+	}
+	if decodeBusinessReply(reply, &result) != nil || result.Checks == nil {
+		a.recordWarning("business_effect_unverified", group, "caller verification did not return a checks array")
+		return nil, engineRejection("caller_response_invalid", "The caller verifier did not return a usable checks array.")
+	}
+	decisions := map[string]reviewRejection{}
+	for _, r := range result.Checks {
+		i := slices.IndexFunc(proposals, func(p callerEffectProposal) bool { return p.ID == r.ID })
+		if i < 0 {
 			continue
 		}
-		why := batchFailure
-		if why.code == "" {
-			var supplied bool
-			why, supplied = decisions[strconv.Itoa(i)]
-			if !supplied {
-				why = unreportedRejection("caller_confirmation_not_returned", "The caller verifier returned no per-candidate decision or reason.")
-			}
-		}
-		if why.code == "" {
-			kept = append(kept, addition)
+		if _, seen := decisions[r.ID]; seen {
+			decisions[r.ID] = engineRejection("caller_confirmation_ambiguous", "The verifier returned more than one caller decision for this candidate.")
 		} else {
-			a.recordReviewDecision(addition.check.decision(group, "business_caller_effect", "rejected", why))
+			decisions[r.ID] = r.rejection(proposals[i], functions, related)
 		}
 	}
-	return kept
+	return decisions, reviewRejection{}
 }
 
 type callerEffectResult struct {
@@ -189,18 +165,13 @@ type callerEffectResult struct {
 	OutputQuote                                                       string `json:"output_quote"`
 }
 
-func (r callerEffectResult) confirms(p callerEffectProposal, functions, related []knowledge.Citation) bool {
-	return r.rejection(p, functions, related).code == ""
-}
-
 func (r callerEffectResult) rejection(p callerEffectProposal, functions, related []knowledge.Citation) reviewRejection {
 	if r.Verdict != "confirmed" {
 		return modelRejection("caller_effect_not_confirmed", r.Reason)
 	}
-	if !r.Reachable || strings.TrimSpace(r.Input) == "" || p.Trigger != "" && r.Input != p.Trigger ||
-		strings.TrimSpace(r.Reachability) == "" || strings.TrimSpace(r.Reason) == "" ||
-		strings.TrimSpace(r.BaseResult) == "" || strings.TrimSpace(r.HeadResult) == "" || r.BaseResult == r.HeadResult ||
-		strings.TrimSpace(r.Before) == "" || r.Before != r.Expected || strings.TrimSpace(r.After) == "" || r.After == r.Expected {
+	if !r.Reachable || p.Trigger != "" && r.Input != p.Trigger ||
+		missingBusinessFields(r.Input, r.Reachability, r.Reason, r.BaseResult, r.HeadResult, r.Before, r.After) ||
+		r.BaseResult == r.HeadResult || r.Before != r.Expected || r.After == r.Expected {
 		return engineRejection("caller_regression_unverified", "The verification did not identify a reachable call where the same input succeeds at base and fails at head.")
 	}
 	exits := func(s string) bool {
@@ -211,9 +182,7 @@ func (r callerEffectResult) rejection(p callerEffectProposal, functions, related
 		if line == 0 {
 			return uniqueBusinessQuoteLine(c.Quote, quote) > 0
 		}
-		lines := strings.Split(c.Quote, "\n")
-		n := line - c.StartLine
-		return n >= 0 && n < len(lines) && strings.TrimSpace(quote) != "" && strings.TrimSpace(lines[n]) == strings.TrimSpace(quote)
+		return strings.TrimSpace(quote) != "" && businessLineMatches(c.Quote, line-c.StartLine, quote)
 	}
 	if !exits(r.BaseQuote) || !q(functions[p.Base.Callee], r.BaseLine, r.BaseQuote) ||
 		!exits(r.HeadQuote) && (strings.TrimSpace(r.HeadQuote) != strings.TrimSpace(p.Changed) || r.HeadLine != 0 && r.HeadLine != p.Line) ||

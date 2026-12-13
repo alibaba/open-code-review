@@ -12,7 +12,7 @@ import (
 func TestReviewReplyEdits(t *testing.T) {
 	const path, outside = "pkg/queue.py", "archive/queue.py"
 	const quote = "def ready(item):"
-	repo := newDiscoveryRepo(t)
+	repo := newKnowledgeRepo(t)
 	for _, p := range []string{path, outside} {
 		repo.write(p, quote+"\n    return item.enabled\n")
 	}
@@ -32,22 +32,16 @@ func TestReviewReplyEdits(t *testing.T) {
 		importNotes := func(scope string, notes ...Discussion) {
 			t.Helper()
 			result := discoverWithoutRules(t, tree, DiscoverOptions{Scope: scope, AsOf: cutoff, Discussions: notes})
-			if err := db.Save(ctx, result.DiscussionObservations()); err != nil {
-				t.Fatal(err)
-			}
+			requireNoError(t, db.Save(ctx, result.DiscussionObservations()))
 		}
 		wantReplies := func(at time.Time, want ...string) {
 			t.Helper()
 			facts, err := db.ListAt(ctx, parent.ReviewID, "", at)
-			if err != nil {
-				t.Fatal(err)
-			}
+			requireNoError(t, err)
 			current := tree
 			current.Now = at
 			checked, err := current.CheckReview(ctx, tree.Commit, facts)
-			if err != nil {
-				t.Fatal(err)
-			}
+			requireNoError(t, err)
 			var got []string
 			for _, f := range ReviewSnapshot(checked) {
 				if f.ReviewReply != nil {

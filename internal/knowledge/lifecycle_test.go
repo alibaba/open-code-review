@@ -6,21 +6,12 @@ package knowledge
 import (
 	"database/sql"
 	"encoding/json"
-	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/alibaba/open-code-review/internal/gitcmd"
 )
-
-type lifecycleRepo struct {
-	t *testing.T
-	p string
-}
 
 func TestReharvestRespectsRejectedBusinessClaim(t *testing.T) {
 	a := Fact{ID: "rejected", Category: CategoryDomainConstraint, Source: "router.go", Scope: "submit.go",
@@ -51,19 +42,15 @@ func TestReharvestRespectsRejectedBusinessClaim(t *testing.T) {
 
 func TestReviewDoesNotLearnItsOwnProposedBehavior(t *testing.T) {
 	ctx := t.Context()
-	repo := newLifecycleRepo(t)
+	repo := newKnowledgeRepo(t)
 	repo.write("fee.py", "def fee(order):\n    return 4\n")
 	base := repo.commit("accepted fixed fee")
 	live := func(tree Tree, claim string) Fact {
 		c, err := tree.Cite(ctx, "fee.py", 2, 2)
-		if err != nil {
-			t.Fatal(err)
-		}
+		requireNoError(t, err)
 		f, err := tree.Prepare(ctx, Fact{Origin: "discovery", Category: CategoryBusinessRule, Authority: AuthorityInferred,
 			Claim: claim, Source: "fee.py", Scope: "fee.py", Revision: tree.Commit, Citations: []Citation{c}})
-		if err != nil {
-			t.Fatal(err)
-		}
+		requireNoError(t, err)
 		return f
 	}
 	initial := live(base, "Fee is four.")
@@ -71,13 +58,9 @@ func TestReviewDoesNotLearnItsOwnProposedBehavior(t *testing.T) {
 	proposed := repo.commit("propose another fee")
 	later := live(proposed, "Fee is ten.")
 	db := testStore(t)
-	if err := db.Save(ctx, []Fact{initial, later}); err != nil {
-		t.Fatal(err)
-	}
+	requireNoError(t, db.Save(ctx, []Fact{initial, later}))
 	loaded, err := db.List(ctx, "", "")
-	if err != nil {
-		t.Fatal(err)
-	}
+	requireNoError(t, err)
 	got, err := proposed.CheckReview(ctx, base.Commit, loaded)
 	if err != nil || len(got) != 1 || got[0].Claim != initial.Claim || got[0].Status != StatusChanged {
 		t.Fatalf("proposal became its own business premise: %+v, %v", got, err)
@@ -92,43 +75,10 @@ func TestReviewDoesNotLearnItsOwnProposedBehavior(t *testing.T) {
 	}
 }
 
-func newLifecycleRepo(t *testing.T) lifecycleRepo {
-	r := lifecycleRepo{t, t.TempDir()}
-	r.git("init", "-q")
-	return r
-}
-
-func (r lifecycleRepo) git(args ...string) string {
-	r.t.Helper()
-	flags := []string{"-c", "user.name=Test", "-c", "user.email=test@example.org", "-c", "commit.gpgsign=false", "-c", "core.autocrlf=false"}
-	cmd := exec.CommandContext(r.t.Context(), "git", append(flags, args...)...)
-	cmd.Dir = r.p
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		r.t.Fatalf("git %s: %s (%v)", args, out, err)
-	}
-	return strings.TrimSpace(string(out))
-}
-
-func (r lifecycleRepo) write(p, text string) {
-	r.t.Helper()
-	if err := os.WriteFile(filepath.Join(r.p, p), []byte(text), 0600); err != nil {
-		r.t.Fatal(err)
-	}
-}
-
-func (r lifecycleRepo) commit(message string) Tree {
-	r.git("add", ".")
-	r.git("commit", "-qm", message)
-	return Tree{Repo: r.p, Commit: r.git("rev-parse", "HEAD"), Git: gitcmd.New(1)}
-}
-
 func testStore(t *testing.T) *Store {
 	t.Helper()
 	store, err := Open(t.Context(), filepath.Join(t.TempDir(), "knowledge.db"), "repo", true)
-	if err != nil {
-		t.Fatal(err)
-	}
+	requireNoError(t, err)
 	t.Cleanup(func() { store.Close() })
 	return store
 }
@@ -136,23 +86,19 @@ func testStore(t *testing.T) *Store {
 func prepareFact(t *testing.T, tree Tree, f Fact) Fact {
 	t.Helper()
 	f, err := tree.Prepare(t.Context(), f)
-	if err != nil {
-		t.Fatal(err)
-	}
+	requireNoError(t, err)
 	return f
 }
 
 func checkedFacts(t *testing.T, tree Tree, facts []Fact) []Checked {
 	t.Helper()
 	got, err := tree.Check(t.Context(), facts)
-	if err != nil {
-		t.Fatal(err)
-	}
+	requireNoError(t, err)
 	return got
 }
 
 func TestConfirmedPremiseTracksFormattingMovesAndChangedCaller(t *testing.T) {
-	r := newLifecycleRepo(t)
+	r := newKnowledgeRepo(t)
 	r.write("entry.go", "package payment\n\nfunc validate(amount int) bool {\n\treturn amount > 0\n}\n")
 	r.write("charge.go", "package payment\n\nfunc charge(amount int) int {\n\treturn amount\n}\n")
 	tree := r.commit("initial")
@@ -166,9 +112,7 @@ func TestConfirmedPremiseTracksFormattingMovesAndChangedCaller(t *testing.T) {
 	})
 	s := testStore(t)
 	facts := []Fact{fact}
-	if err := s.Save(ctx, facts); err != nil {
-		t.Fatal(err)
-	}
+	requireNoError(t, s.Save(ctx, facts))
 	if _, err := s.Feedback(ctx, tree, facts[0].ID, Feedback{Action: FeedbackConfirm, Reason: "Checked the call path", Actor: "maintainer"}); err != nil {
 		t.Fatal(err)
 	}
@@ -204,24 +148,18 @@ func TestConfirmedPremiseTracksFormattingMovesAndChangedCaller(t *testing.T) {
 }
 
 func TestDecisionsRemainReviewLocalAndReconcilable(t *testing.T) {
-	r := newLifecycleRepo(t)
+	r := newKnowledgeRepo(t)
 	r.write("charge.go", "package payment\nfunc charge() { println(5) }\n")
 	r.write("entry.go", "package payment\nfunc validate(amount int) bool { return amount > 0 }\n")
 	original := r.commit("initial")
 	ctx := t.Context()
 	one, err := original.Decide(ctx, "entry.go", "charge.go", "PR-3", "Check input validation", "The caller enforces positive values")
-	if err != nil {
-		t.Fatal(err)
-	}
+	requireNoError(t, err)
 	two, err := original.DecideWithCitation(ctx, "entry.go", "charge.go", "PR-3", "check  input validation", "This path accepts negative values", 2, 2)
-	if err != nil {
-		t.Fatal(err)
-	}
+	requireNoError(t, err)
 	s := testStore(t)
 	facts := []Fact{one, two}
-	if err := s.Save(ctx, facts); err != nil {
-		t.Fatal(err)
-	}
+	requireNoError(t, s.Save(ctx, facts))
 	if got, err := s.List(ctx, "PR-4", ""); err != nil || len(got) != 0 {
 		t.Fatalf("decision leaked into another review: %+v, %v", got, err)
 	}
@@ -245,9 +183,7 @@ func TestDecisionsRemainReviewLocalAndReconcilable(t *testing.T) {
 		t.Fatal(err)
 	}
 	stored, err := s.List(ctx, "PR-3", "")
-	if err != nil {
-		t.Fatal(err)
-	}
+	requireNoError(t, err)
 	got = checkedFacts(t, target, stored)
 	if !slices.ContainsFunc(got, func(c Checked) bool { return c.Status == StatusRejected && c.ID == facts[1].ID }) ||
 		!slices.ContainsFunc(got, func(c Checked) bool { return c.Status == StatusHistorical && c.ID == facts[0].ID }) {
@@ -259,7 +195,7 @@ func TestDecisionsRemainReviewLocalAndReconcilable(t *testing.T) {
 }
 
 func TestRuleConflictsRespectConditionalScopeAndReplacements(t *testing.T) {
-	r := newLifecycleRepo(t)
+	r := newKnowledgeRepo(t)
 	r.write("currency.go", "package payment\n\nfunc currency(kind string) string {\n\tif kind == \"refund\" { return \"EUR\" }; return \"USD\"\n}\n")
 	tree := r.commit("currency rules")
 	citation := Citation{Kind: "code", Path: "currency.go", StartLine: 3, EndLine: 5}
@@ -278,9 +214,7 @@ func TestRuleConflictsRespectConditionalScopeAndReplacements(t *testing.T) {
 	refund := rule("currency.go", `"refund"`, `"EUR"`)
 	facts := []Fact{sale, refund}
 	s := testStore(t)
-	if err := s.Save(ctx, facts); err != nil {
-		t.Fatal(err)
-	}
+	requireNoError(t, s.Save(ctx, facts))
 	for _, c := range checkedFacts(t, tree, facts) {
 		if c.Status != StatusCandidate {
 			t.Fatalf("disjoint conditions conflict: %+v", c)
@@ -288,9 +222,7 @@ func TestRuleConflictsRespectConditionalScopeAndReplacements(t *testing.T) {
 	}
 	other := rule("currency.go", `"refund"`, `"USD"`)
 	replacement := []Fact{other}
-	if err := s.Save(ctx, replacement); err != nil {
-		t.Fatal(err)
-	}
+	requireNoError(t, s.Save(ctx, replacement))
 	facts = append(facts, replacement...)
 	got := checkedFacts(t, tree, facts)
 	if got[0].Status != StatusCandidate || got[1].Status != StatusConflict || got[2].Status != StatusConflict {
@@ -305,13 +237,9 @@ func TestRuleConflictsRespectConditionalScopeAndReplacements(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Save(ctx, facts); err != nil {
-		t.Fatal(err)
-	}
+	requireNoError(t, s.Save(ctx, facts))
 	stored, err := s.List(ctx, "", "")
-	if err != nil {
-		t.Fatal(err)
-	}
+	requireNoError(t, err)
 	got = checkedFacts(t, tree, stored)
 	if !slices.ContainsFunc(got, func(c Checked) bool { return c.ID == facts[1].ID && c.Status == StatusSuperseded }) ||
 		!slices.ContainsFunc(got, func(c Checked) bool { return c.ID == facts[2].ID && c.Status == StatusCurrent }) {
@@ -320,7 +248,7 @@ func TestRuleConflictsRespectConditionalScopeAndReplacements(t *testing.T) {
 }
 
 func TestConditionKeysPreserveCase(t *testing.T) {
-	r := newLifecycleRepo(t)
+	r := newKnowledgeRepo(t)
 	r.write("rates.py", `def first(order):
     if order.Mode == "on":
         return 1
@@ -361,7 +289,7 @@ def third(order):
 }
 
 func TestExpiredRuleAndCompactEvidence(t *testing.T) {
-	r := newLifecycleRepo(t)
+	r := newKnowledgeRepo(t)
 	r.write("evidence.md", strings.Repeat("x", 1600)+"\n")
 	r.write("charge.go", "package payment\n\nfunc charge(amount int) int { return amount }\n")
 	tree := r.commit("add evidence")
@@ -389,7 +317,7 @@ func TestExpiredRuleAndCompactEvidence(t *testing.T) {
 }
 
 func TestNonGoPremiseRequiresUnchangedContext(t *testing.T) {
-	r := newLifecycleRepo(t)
+	r := newKnowledgeRepo(t)
 	r.write("dispatch.py", "def dispatch(order):\n    if order.ready:\n        publish(order)\n")
 	base := r.commit("dispatch ready orders")
 	facts := []Fact{prepareFact(t, base, Fact{
@@ -399,9 +327,7 @@ func TestNonGoPremiseRequiresUnchangedContext(t *testing.T) {
 	})}
 	s := testStore(t)
 	ctx := t.Context()
-	if err := s.Save(ctx, facts); err != nil {
-		t.Fatal(err)
-	}
+	requireNoError(t, s.Save(ctx, facts))
 	confirm := Feedback{Action: FeedbackConfirm, Reason: "Checked the current dispatcher"}
 	if _, err := s.Feedback(ctx, base, facts[0].ID, confirm); err != nil {
 		t.Fatal(err)
@@ -409,9 +335,7 @@ func TestNonGoPremiseRequiresUnchangedContext(t *testing.T) {
 	r.write("dispatch.py", "def dispatch(order):\n    if order.ready and not order.suppressed:\n        publish(order)\n")
 	target := r.commit("add suppression")
 	saved, err := s.List(ctx, "", "")
-	if err != nil {
-		t.Fatal(err)
-	}
+	requireNoError(t, err)
 	current := checkedFacts(t, target, saved)
 	if current[0].Status != StatusChanged {
 		t.Fatalf("same selected line after a guard change: %+v", current[0])
@@ -422,7 +346,7 @@ func TestNonGoPremiseRequiresUnchangedContext(t *testing.T) {
 }
 
 func TestReplayWithholdsLaterDecisionsDiscussionsAndFeedback(t *testing.T) {
-	r := newLifecycleRepo(t)
+	r := newKnowledgeRepo(t)
 	r.write("queue.go", "package dispatch\n\nfunc send() {}\n")
 	base := r.commit("add queue")
 	plain := Fact{
@@ -439,21 +363,15 @@ func TestReplayWithholdsLaterDecisionsDiscussionsAndFeedback(t *testing.T) {
 		Quote: note, StartLine: 1, EndLine: 1, ObservedAt: now.Format(time.RFC3339Nano),
 	})
 	decision, err := base.Decide(ctx, "queue.go", "queue.go", "PR-2", "Check dispatch", "The queue is synchronous here")
-	if err != nil {
-		t.Fatal(err)
-	}
+	requireNoError(t, err)
 	facts := []Fact{prepareFact(t, base, plain), prepareFact(t, base, fromDiscussion), decision}
 	s := testStore(t)
-	if err := s.Save(ctx, facts); err != nil {
-		t.Fatal(err)
-	}
+	requireNoError(t, s.Save(ctx, facts))
 	if _, err := s.Feedback(ctx, base, facts[0].ID, Feedback{Action: FeedbackConfirm, Reason: "The evidence agrees"}); err != nil {
 		t.Fatal(err)
 	}
 	stored, err := s.List(ctx, "PR-2", "")
-	if err != nil {
-		t.Fatal(err)
-	}
+	requireNoError(t, err)
 	statuses := func(at time.Time) map[string]string {
 		t.Helper()
 		target := base
@@ -475,16 +393,14 @@ func TestReplayWithholdsLaterDecisionsDiscussionsAndFeedback(t *testing.T) {
 }
 
 func TestSchemaRecheckAccountsForEquivalentLiterals(t *testing.T) {
-	r := newLifecycleRepo(t)
+	r := newKnowledgeRepo(t)
 	r.write("amount.json", `{"properties":{"amount":{"const":1.0}}}`)
 	r.write("related.json", `{"properties":{"amount":{"enum":[1e0,2]}}}`)
 	base := r.commit("add related contracts")
 	load := func(p string) Fact {
 		t.Helper()
 		found, err := base.Learn(t.Context(), p, "src", "amount")
-		if err != nil {
-			t.Fatal(err)
-		}
+		requireNoError(t, err)
 		return found[0]
 	}
 	facts := []Fact{load("amount.json"), load("related.json")}
@@ -497,7 +413,7 @@ func TestSchemaRecheckAccountsForEquivalentLiterals(t *testing.T) {
 }
 
 func TestEquivalentRuleLeadKeepsRicherProvenance(t *testing.T) {
-	r := newLifecycleRepo(t)
+	r := newKnowledgeRepo(t)
 	r.write("queue.go", "package dispatch\n\nfunc retryLimit() int { return 1 }\n")
 	tree := r.commit("add retry limit")
 	cite := Citation{Kind: "code", Path: "queue.go", StartLine: 3, EndLine: 3}
@@ -512,9 +428,7 @@ func TestEquivalentRuleLeadKeepsRicherProvenance(t *testing.T) {
 	conditional.Conditions = []Condition{{Description: "Only for the main queue", Citation: &cite}}
 	facts := []Fact{prepareFact(t, tree, plain), prepareFact(t, tree, richer), prepareFact(t, tree, conditional)}
 	s := testStore(t)
-	if err := s.Save(t.Context(), facts); err != nil {
-		t.Fatal(err)
-	}
+	requireNoError(t, s.Save(t.Context(), facts))
 	got, err := s.List(t.Context(), "", "")
 	if err != nil || len(got) != 3 {
 		t.Fatalf("equivalent lead lost its separate provenance in storage: %+v (%v)", got, err)
@@ -529,9 +443,7 @@ func TestDiscoveryReceiptAndLegacyDatabase(t *testing.T) {
 	ctx := t.Context()
 	name := filepath.Join(t.TempDir(), "legacy.db")
 	db, err := sql.Open("sqlite", name)
-	if err != nil {
-		t.Fatal(err)
-	}
+	requireNoError(t, err)
 	_, err = db.ExecContext(ctx, `CREATE TABLE facts (fact_rowid INTEGER PRIMARY KEY, repo TEXT NOT NULL, id TEXT NOT NULL, review TEXT NOT NULL,
  body TEXT NOT NULL, recorded_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, revoked_at TEXT, UNIQUE(repo,id));
  CREATE TABLE fact_revisions (fact_row INTEGER NOT NULL, revision TEXT NOT NULL, PRIMARY KEY(fact_row,revision));
@@ -542,22 +454,16 @@ func TestDiscoveryReceiptAndLegacyDatabase(t *testing.T) {
 		db.Close()
 		t.Fatal(err)
 	}
-	if err := db.Close(); err != nil {
-		t.Fatal(err)
-	}
+	requireNoError(t, db.Close())
 	read, err := Open(ctx, name, "repo", false)
-	if err != nil {
-		t.Fatal(err)
-	}
+	requireNoError(t, err)
 	got, err := read.List(ctx, "", "")
 	read.Close()
 	if err != nil || len(got) != 1 || got[0].Revision != "old-revision" {
 		t.Fatalf("read pre-migration database: %+v, %v", got, err)
 	}
 	s, err := Open(ctx, name, "repo", true)
-	if err != nil {
-		t.Fatal(err)
-	}
+	requireNoError(t, err)
 	defer s.Close()
 	if err := s.SaveDiscovery(ctx, "scan", []Fact{{Value: json.RawMessage("invalid")}}); err == nil {
 		t.Fatal("invalid scan write succeeded")
@@ -565,12 +471,8 @@ func TestDiscoveryReceiptAndLegacyDatabase(t *testing.T) {
 	if cached, err := s.Scanned(ctx, "scan"); err != nil || cached {
 		t.Fatalf("failed scan left a receipt: %t, %v", cached, err)
 	}
-	if err := s.SaveDiscovery(ctx, "scan", []Fact{{Claim: "First committed scan"}}); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.SaveDiscovery(ctx, "scan", []Fact{{Claim: "Second scan of the same input"}}); err != nil {
-		t.Fatal(err)
-	}
+	requireNoError(t, s.SaveDiscovery(ctx, "scan", []Fact{{Claim: "First committed scan"}}))
+	requireNoError(t, s.SaveDiscovery(ctx, "scan", []Fact{{Claim: "Second scan of the same input"}}))
 	got, err = s.List(ctx, "", "")
 	if err != nil || len(got) != 2 || slices.ContainsFunc(got, func(f Fact) bool { return strings.Contains(f.Claim, "Second") }) {
 		t.Fatalf("scan receipt was not atomic or idempotent: %+v, %v", got, err)

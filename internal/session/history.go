@@ -403,6 +403,26 @@ func (sh *SessionHistory) Finalize() error {
 	return sh.finalizeErr
 }
 
+// LastResponseNo returns the last successful request number between runs of a
+// task. Reading it before dispatch must not create a file session.
+func (sh *SessionHistory) LastResponseNo(filePath string, task TaskType) int {
+	sh.mu.Lock()
+	fs := sh.FileSessions[filePath]
+	sh.mu.Unlock()
+	if fs == nil {
+		return 0
+	}
+	fs.mu.Lock()
+	defer fs.mu.Unlock()
+	records := fs.TaskRecords[task]
+	for i := len(records) - 1; i >= 0; i-- {
+		if records[i].Response != nil {
+			return records[i].RequestNo
+		}
+	}
+	return 0
+}
+
 // AppendTaskRecord adds a new task record to the file session for the given
 // file path and task type. It auto-assigns the RequestNo based on existing records
 // and writes an llm_request record to the JSONL stream.

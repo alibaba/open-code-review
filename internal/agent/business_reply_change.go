@@ -9,7 +9,6 @@ import (
 
 	"github.com/alibaba/open-code-review/internal/diff"
 	"github.com/alibaba/open-code-review/internal/knowledge"
-	"github.com/alibaba/open-code-review/internal/model"
 )
 
 const changedReplyPrompt = ` Separately investigate records with changes_since_reply, even if there are no provisional findings. Compare the original inline claim and the specific reply at its submitted revision with the same operation in today's code. Trace an input for which the reply's factual explanation was correct. Did an actual change in the reviewed patch invalidate it, making the same original issue newly actionable? An acknowledgment, a future plan, different wording or a different defect does not establish this. Check all supported branches before calling an operation redundant. Leave an issue already diagnosed by an ordinary finding alone.
@@ -25,9 +24,9 @@ type reviewedReplyHunk struct {
 
 // Intersect historical differences with the actual base-to-head edits. A
 // comment beside a previously changed statement does not reintroduce it.
-func reviewedReplyChanges(d model.Diff, change *knowledge.ReviewReplyChange) []reviewedReplyHunk {
+func reviewedReplyChanges(path string, hunks []diff.Hunk, change *knowledge.ReviewReplyChange) []reviewedReplyHunk {
 	var relevant []reviewedReplyHunk
-	for _, h := range diff.ParseHunks(d.Diff) {
+	for _, h := range hunks {
 		old, current := h.OldStart, h.NewStart
 		if h.OldCount == 0 {
 			old++
@@ -58,14 +57,14 @@ func reviewedReplyChanges(d model.Diff, change *knowledge.ReviewReplyChange) []r
 				continue
 			}
 			left, right := strings.Join(deleted, "\n"), strings.Join(added, "\n")
-			codeChanged := knowledge.ReviewReplyCodeChanged(d.NewPath, left, right)
+			codeChanged := knowledge.ReviewReplyCodeChanged(path, left, right)
 			for _, historical := range change.Hunks {
 				// A standalone Python statement has no enclosing guard to parse.
 				// Reuse the function-level proof only for this exact pair of edits.
 				if !codeChanged && !(historical.LayoutChanged && left == historical.Submitted.Quote && right == historical.Current.Quote) {
 					continue
 				}
-				if checked, ok := intersectReplyHunk(d.NewPath, historical, start, added, left); ok {
+				if checked, ok := intersectReplyHunk(path, historical, start, added, left); ok {
 					// Keep the reviewed base distinct from the earlier submission.
 					var patch strings.Builder
 					from, to := startOld, start

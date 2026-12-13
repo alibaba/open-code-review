@@ -72,7 +72,7 @@ func TestDiscussionSymbolWitnessUsesCurrentDefinition(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			r := newDiscoveryRepo(t)
+			r := newKnowledgeRepo(t)
 			caller, definition := "delivery/dispatch"+tc.extension, "shared/policy"+tc.extension
 			r.write(caller, tc.entry)
 			r.write(definition, tc.implementation)
@@ -99,7 +99,7 @@ func TestDiscussionSymbolWitnessUsesCurrentDefinition(t *testing.T) {
 }
 
 func TestDiscussionSymbolWitnessRechecksKnownCompetitorsAndDeletion(t *testing.T) {
-	r := newDiscoveryRepo(t)
+	r := newKnowledgeRepo(t)
 	const caller, implementation, competitor = "delivery/dispatch.js", "shared/primary.js", "shared/secondary.js"
 	r.write(caller, "export function dispatch(n) { return n; }\n")
 	r.write(implementation, "export function selectedBatch(n) { return n + 1; }\n")
@@ -125,9 +125,7 @@ func TestDiscussionSymbolWitnessRechecksKnownCompetitorsAndDeletion(t *testing.T
 	if got := witnessesAt(rewritten); len(got) != 0 {
 		t.Fatalf("a removed declaration survived as a comment: %+v", got)
 	}
-	if err := os.Remove(filepath.Join(r.dir, filepath.FromSlash(implementation))); err != nil {
-		t.Fatal(err)
-	}
+	requireNoError(t, os.Remove(filepath.Join(r.dir, filepath.FromSlash(implementation))))
 	r.write("new/surrogate.js", "export function selectedBatch(n) { return n - 8; }\n")
 	deleted := r.commit("remove original and add an unrelated translation")
 	if got := witnessesAt(deleted); len(got) != 0 {
@@ -136,7 +134,7 @@ func TestDiscussionSymbolWitnessRechecksKnownCompetitorsAndDeletion(t *testing.T
 }
 
 func TestDiscussionSymbolWitnessRequiresAcceptedIdentityAndPathPermission(t *testing.T) {
-	r := newDiscoveryRepo(t)
+	r := newKnowledgeRepo(t)
 	const caller, definition, unrelated = "delivery/worker.py", "lib/policy.py", "lib/new_policy.py"
 	r.write(caller, "def dispatch(n):\n    return n\n")
 	r.write(definition, "MAX_QUEUE = 'regional'\n")
@@ -178,7 +176,7 @@ func TestDiscussionSymbolWitnessRequiresAcceptedIdentityAndPathPermission(t *tes
 }
 
 func TestDiscussionSymbolWitnessUpgradesStoredEditionAndLinksExactDerivedSource(t *testing.T) {
-	r := newDiscoveryRepo(t)
+	r := newKnowledgeRepo(t)
 	const caller, impl = "orders/dispatch.go", "rules/selection.go"
 	r.write(caller, "package orders\n\nfunc choose(v int) int { return v }\n")
 	r.write(impl, "package rules\n\nfunc routeSelected(v int) int { return v + 1 }\n")
@@ -189,9 +187,7 @@ func TestDiscussionSymbolWitnessUpgradesStoredEditionAndLinksExactDerivedSource(
 	older.DiscussionBindings = nil
 	db := testStore(t)
 	editions := []Fact{older, latest}
-	if err := db.Save(t.Context(), editions); err != nil {
-		t.Fatal(err)
-	}
+	requireNoError(t, db.Save(t.Context(), editions))
 	if editions[0].ID != editions[1].ID {
 		t.Fatal("a lookup capability changed the stored discussion identity")
 	}
@@ -285,7 +281,7 @@ func TestDiscussionUnquotableSameLineDeclarationsCountAsCompetitors(t *testing.T
 			"export const [label, batch_size] = [0, 3];\n"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			r := newDiscoveryRepo(t)
+			r := newKnowledgeRepo(t)
 			entry, target, peer := "api/entry"+tc.extension, "rules/target"+tc.extension, "rules/alternate"+tc.extension
 			r.write(entry, tc.entry)
 			r.write(target, tc.declaration)
@@ -302,7 +298,7 @@ func TestDiscussionUnquotableSameLineDeclarationsCountAsCompetitors(t *testing.T
 }
 
 func TestDiscussionRejectsSameNameBeyondDiscoverySample(t *testing.T) {
-	r := newDiscoveryRepo(t)
+	r := newKnowledgeRepo(t)
 	const caller, chosen, alternate = "api/dispatch.py", "policy/selected.py", "secondary/alternative.py"
 	r.write(caller, "def dispatch(n):\n    return n\n")
 	r.write(chosen, "def batch_size(n):\n    return n + 1\n")
@@ -333,7 +329,7 @@ func TestDiscussionRejectsSameNameBeyondDiscoverySample(t *testing.T) {
 }
 
 func TestDiscussionRejectsNewSameNameInCommitAndWorkspace(t *testing.T) {
-	r := newDiscoveryRepo(t)
+	r := newKnowledgeRepo(t)
 	const caller, chosen, alternate = "api/dispatch.go", "policy/selected.go", "secondary/new.go"
 	r.write(caller, "package api\n\nfunc dispatch() int { return 1 }\n")
 	r.write(chosen, "package policy\n\nfunc BatchSize() int { return 2 }\n")
@@ -368,7 +364,7 @@ func TestDiscussionRejectsNewSameNameInCommitAndWorkspace(t *testing.T) {
 }
 
 func TestDiscussionNameLookupWithholdsMoreMatchesThanItsBudget(t *testing.T) {
-	r := newDiscoveryRepo(t)
+	r := newKnowledgeRepo(t)
 	const caller, chosen = "api/dispatch.js", "policy/selected.js"
 	r.write(caller, "export function dispatch(n) { return n; }\n")
 	r.write(chosen, "export function queuedSize(n) { return n + 1; }\n")
@@ -400,7 +396,7 @@ func TestDiscussionStaticImportDisambiguatesSameNameAndSurvivesUnrelatedAddition
 			"import * as selected from '../unrelated/other.js';\n\nexport function dispatch(n) { return selected.batchSize(n); }\n"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			r := newDiscoveryRepo(t)
+			r := newKnowledgeRepo(t)
 			if tc.name == "Go" {
 				r.write("go.mod", "module example.test/dispatch\n")
 			}
@@ -432,7 +428,7 @@ func TestDiscussionStaticImportDisambiguatesSameNameAndSurvivesUnrelatedAddition
 }
 
 func TestGoDiscussionImportVerifiesUnsampledPackageSiblings(t *testing.T) {
-	r := newDiscoveryRepo(t)
+	r := newKnowledgeRepo(t)
 	const caller, definition, sibling = "api/dispatch.go", "policy/batch.go", "policy/support.go"
 	const entry = "package api\nimport chosen \"example.test/dispatch/policy\"\nfunc dispatch(n int) int { return chosen.BatchSize(n) }\n"
 	r.write("go.mod", "module example.test/dispatch\n")

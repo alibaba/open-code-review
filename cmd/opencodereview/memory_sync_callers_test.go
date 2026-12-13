@@ -11,7 +11,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -104,15 +103,9 @@ func TestMemorySyncAcceptedPythonCaller(t *testing.T) {
 	}
 	store.Close()
 	for _, want := range []bool{false, true} {
-		var stdout strings.Builder
-		cmd := newMemoryCommand()
-		cmd.SetOut(&stdout)
-		cmd.SetArgs([]string{"--repo", repo, "--memory-db", db, "sync", "--ref", base, "--at", target + ":2"})
+		out := memoryCLI{t, repo, db}.mustRun("sync", "--ref", base, "--at", target+":2")
 		var report memorySyncReport
-		if err := cmd.Execute(); err != nil {
-			t.Fatal(err)
-		}
-		if err := json.Unmarshal([]byte(stdout.String()), &report); err != nil || report.Cached != want {
+		if err := json.Unmarshal(out, &report); err != nil || report.Cached != want {
 			t.Fatalf("focused sync: %+v, %v (wanted cached %t)", report, err, want)
 		}
 	}

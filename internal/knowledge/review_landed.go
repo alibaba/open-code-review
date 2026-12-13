@@ -4,8 +4,8 @@
 package knowledge
 
 import (
+	"cmp"
 	"path"
-	"regexp"
 	"strings"
 
 	"github.com/alecthomas/chroma/v2"
@@ -19,10 +19,7 @@ type reviewField struct {
 	file, owner, name string
 }
 
-var (
-	reviewCodeIdentifier = regexp.MustCompile(`[\p{L}_][\p{L}\p{N}_]*`)
-	reviewReceiverMember = regexp.MustCompile(`\b(self|cls)\.([A-Za-z_]\w*)`)
-)
+var reviewReceiverMember = lazyRegexp(`\b(self|cls)\.([A-Za-z_]\w*)`)
 
 // A subclass override connects two changed files only through a changed read
 // of that exact field in its imported base. Keep any resulting member names
@@ -51,17 +48,8 @@ func reviewLandedIdentifiers(changes []model.Diff, landings map[string]bool) map
 		var module *parser2.Module
 		if len(change.NewFileContent) <= maxDiscussionDefinitionBytes && change.NewFileContent != "" {
 			head = reviewCodeLines(lexer, change.NewFileContent)
-			switch path.Ext(p) {
-			case ".py":
-				if parsed, err := parser2.ParseFile(p, change.NewFileContent); err == nil {
-					module = parsed
-					definitions = parsedPythonDiscussionDefinitions("", change.NewFileContent, module)
-				}
-			case ".go":
-				definitions, _ = goDiscussionDefinitions(p, []byte(change.NewFileContent))
-			case ".js", ".mjs", ".cjs":
-				definitions, _ = javascriptDiscussionDefinitions("", change.NewFileContent)
-			}
+			file := parseDefinitions(p, change.NewFileContent, nil)
+			definitions, module = file.definitions, file.python
 		}
 		scopes := make([]*discussionDefinition, len(head)+1)
 		symbols := map[string]int{}
@@ -120,7 +108,7 @@ func reviewLandedIdentifiers(changes []model.Diff, landings map[string]bool) map
 						if len(names) >= 512 {
 							break
 						}
-						for _, id := range reviewCodeIdentifier.FindAllString(code, 512) {
+						for _, id := range CodeIdentifiers(code, 512) {
 							names[id] = true
 							if len(names) == 512 {
 								break
@@ -183,7 +171,7 @@ func reviewLandingTokens(p, quote string) []string {
 	if lexer == nil {
 		return nil
 	}
-	return discussionSymbolToken.FindAllString(strings.Join(reviewCodeLines(lexer, quote), "\n"), -1)
+	return discussionSymbolToken().FindAllString(strings.Join(reviewCodeLines(lexer, quote), "\n"), -1)
 }
 
 type receiverHunk struct {
@@ -212,7 +200,7 @@ func reviewHunkFieldUses(file string, first int, lines []string, scopes []*discu
 		if !ok || strings.Contains(method, ".") {
 			continue
 		}
-		for _, loc := range reviewReceiverMember.FindAllStringSubmatchIndex(code, -1) {
+		for _, loc := range reviewReceiverMember().FindAllStringSubmatchIndex(code, -1) {
 			if loc[0] > 0 && code[loc[0]-1] == '.' {
 				continue
 			}
@@ -255,10 +243,7 @@ func reviewClassOverrides(p string, module *parser2.Module, definitions []discus
 			mod = path.Join(dir, mod)
 		}
 		for _, alias := range imp.Names {
-			binding := alias.Asname
-			if binding == "" {
-				binding = alias.Name
-			}
+			binding := cmp.Or(alias.Asname, alias.Name)
 			imports[binding] = reviewField{file: mod + ".py", owner: alias.Name}
 		}
 	}

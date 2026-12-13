@@ -19,6 +19,46 @@ import (
 	"github.com/alibaba/open-code-review/internal/session"
 )
 
+type businessTestRepo struct {
+	t   *testing.T
+	dir string
+	git *gitcmd.Runner
+}
+
+func businessRepo(t *testing.T, dir string) businessTestRepo {
+	return businessTestRepo{t, dir, gitcmd.New(1)}
+}
+
+func (r businessTestRepo) output(args ...string) string {
+	r.t.Helper()
+	out, err := r.git.Output(r.t.Context(), r.dir, args...)
+	if err != nil {
+		r.t.Fatalf("git %v: %v", args, err)
+	}
+	return string(out)
+}
+
+func (r businessTestRepo) trimmed(args ...string) string {
+	r.t.Helper()
+	return strings.TrimSpace(r.output(args...))
+}
+
+func (r businessTestRepo) head() knowledge.Tree {
+	r.t.Helper()
+	return knowledge.Tree{Repo: r.dir, Git: r.git, Commit: r.trimmed("rev-parse", "HEAD")}
+}
+
+func (r businessTestRepo) change(base, head knowledge.Tree, path, content string, options ...string) model.Diff {
+	r.t.Helper()
+	args := append([]string{"diff"}, options...)
+	patch := r.output(append(args, base.Commit, head.Commit, "--", path)...)
+	return model.Diff{OldPath: path, NewPath: path, NewFileContent: content, Diff: patch}
+}
+
+func selectBusinessContext(snapshot knowledge.Snapshot, changes []model.Diff) businessContext {
+	return newBusinessPatch(changes).selectRules(snapshot, nil)
+}
+
 func TestContractFunctionsKeepWholeAdmittedImplementations(t *testing.T) {
 	const source = "package orders\nfunc Send() {\n prepare()\n commit()\n}\nfunc unrelated() {}\n"
 	const delta = "@@ -3,2 +3,2 @@\n- old()\n+ prepare()\n+ commit()\n"
@@ -38,7 +78,7 @@ func TestContractFunctionsKeepWholeAdmittedImplementations(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			a := New(Args{RepoDir: t.TempDir(), Template: template.Template{MaxTokens: tc.limit}})
 			g := FileGroup{Diffs: []model.Diff{{NewPath: tc.path, Diff: delta, NewFileContent: tc.code}}}
-			g.business.rules = knowledge.Snapshot{{Origin: tc.origin, Scope: tc.scope}}
+			g.business = businessContext{patch: newBusinessPatch(g.Diffs), rules: knowledge.Snapshot{{Origin: tc.origin, Scope: tc.scope}}}
 			got := a.withContractFunctions(msgs, g)
 			if msgs[0].ExtractText() != "review" || msgs[1].ExtractText() != "evidence" {
 				t.Fatal("changed input messages")
@@ -62,8 +102,8 @@ func TestContractFunctionsKeepWholeAdmittedImplementations(t *testing.T) {
 func TestGroundBusinessChecksAtCurrentDiff(t *testing.T) {
 	const path = "orders/draft.json"
 	g, rule := schemaReviewGroup(model.Diff{OldPath: path, NewPath: path, Diff: "@@ -1 +1 @@\n-{\"currency\":\"EUR\"}\n+{\"currency\":\"USD\"}", NewFileContent: `{"currency":"USD"}`})
-	if !strings.Contains(g.business.text, `"outcome":"violated"`) {
-		t.Fatalf("missing comparison: %s", g.business.text)
+	if !strings.Contains(g.business.text(), `"outcome":"violated"`) {
+		t.Fatalf("missing comparison: %s", g.business.text())
 	}
 	good := businessCheck{ID: rule.ID, Path: path, Outcome: "violation", Quote: g.Diffs[0].NewFileContent,
 		Reason: "New orders use a currency that the order contract rejects.", Severity: "high"}
@@ -147,17 +187,62 @@ func TestBusinessSchemaWitnessMatchesChangedProperty(t *testing.T) {
 	}
 }
 
+func TestBusinessPatchSharesOnlyRequestedFilesWithinGroup(t *testing.T) {
+	g := routingReviewGroup(knowledge.StatusCurrent)
+	g.Diffs = append(g.Diffs, model.Diff{NewPath: "other.go", Diff: "@@ -1 +1 @@\n-old()\n+new()"})
+	a := New(Args{RepoDir: t.TempDir()})
+	g.business = a.reviewBusinessContext(g.business.rules, g.Diffs)
+	p := g.business.patch
+	if _, _, err := groundBusinessChecks("{\"checks\":[]}", g, nil); err != nil || len(p.parsed) != 0 || len(p.reviewed) != 0 {
+		t.Fatalf("empty assessment parsed the diff or failed: %v", err)
+	}
+	check := businessCheck{ID: "express-policy", Path: routingReviewPath, Outcome: "violation", Line: 11, Quote: dispatchQuote,
+		SourcePath: routingPolicy, SourceQuote: routingSource, Severity: "medium", Reason: "Standard orders now enter the express queue."}
+	if got, _, err := groundBusinessChecks(businessReply(t, check), g, nil); err != nil || len(got) != 1 {
+		t.Fatalf("grounded=%v, err=%v", got, err)
+	}
+	if len(p.parsed) != 1 || len(p.reviewed) != 1 || len(p.reviewed[routingReviewPath]) == 0 {
+		t.Fatalf("unexpected parsed files: %+v", p.reviewed)
+	}
+	lines, hunks := p.reviewed[routingReviewPath], p.parsed[0]
+	second := p.selectRules(g.business.rules, nil)
+	if &second.patch.lines(routingReviewPath)[0] != &lines[0] || &second.patch.hunks(0)[0] != &hunks[0] {
+		t.Fatal("selecting another set of rules rebuilt the same patch")
+	}
+	other := a.reviewBusinessContext(g.business.rules, []model.Diff{{NewPath: routingReviewPath, Diff: "@@ -1 +1 @@\n-old()\n+different()"}})
+	if got := other.patch.lines(routingReviewPath); len(got) != 1 || got[0].text != "different()" {
+		t.Fatalf("another group inherited stale evidence for the same path: %+v", got)
+	}
+}
+
+func TestBusinessAmendmentsKeepPerFileIndices(t *testing.T) {
+	a := New(Args{RepoDir: t.TempDir()})
+	first := model.LlmComment{Path: "a.go", Content: "first"}
+	second := model.LlmComment{Path: "a.go", Content: "second"}
+	other := model.LlmComment{Path: "b.go", Content: "other"}
+	for _, cm := range []model.LlmComment{first, other, second} {
+		a.args.CommentCollector.Add(cm)
+	}
+	changes := []model.Diff{{NewPath: "a.go"}, {NewPath: "b.go"}}
+	drafts, offsets := a.businessDrafts(changes)
+	second.Content, other.Content = "updated second", "updated other"
+	a.amendBusinessDrafts(drafts, offsets, map[int]model.LlmComment{0: {}, 1: second, 2: other})
+	if got, _ := a.businessDrafts(changes); !slices.Equal(got, []model.LlmComment{second, other}) {
+		t.Fatalf("a deletion shifted a replacement: %+v", got)
+	}
+}
+
 func TestDeletionWitnessStaysAtTheDeletedBoundary(t *testing.T) {
 	const file = "policy.go"
 	change := model.Diff{NewPath: file, Diff: "@@ -1,5 +1,4 @@\n prepare()\n oldContext()\n-requireApproval()\n persist()\n finish()"}
-	lines := reviewedLines([]model.Diff{change})[file]
+	lines := newBusinessPatch([]model.Diff{change}).lines(file)
 	for _, l := range lines {
 		if l.edited != (l.text == "persist()") {
 			t.Fatalf("unexpected deletion anchor: %+v", l)
 		}
 	}
 	change.Diff = "@@ -1,5 +1,3 @@\n keep()\n-old()\n-old2()\n+new()\n trailing()\n-cleanup()"
-	lines = reviewedLines([]model.Diff{change})[file]
+	lines = newBusinessPatch([]model.Diff{change}).lines(file)
 	if len(lines) != 3 || lines[0].edited || !lines[1].edited || !lines[2].edited {
 		t.Fatalf("mixed replacement and end-of-hunk deletion: %+v", lines)
 	}
@@ -256,10 +341,10 @@ func TestReviewRetrievesLandedDiscussionForChangedField(t *testing.T) {
 			}
 			other := file(processor, tc.other, owner)
 			ctx := selectBusinessContext(snapshot, []model.Diff{file(policy, tc.local, ""), other})
-			if got := strings.Contains(ctx.text, reference); got != tc.want || len(ctx.rules) == 0 || len(ctx.rules) == len(snapshot) {
+			if got := strings.Contains(ctx.text(), reference); got != tc.want || len(ctx.rules) == 0 || len(ctx.rules) == len(snapshot) {
 				t.Fatalf("selected %d sources, landed discussion present=%t, want %t", len(ctx.rules), got, tc.want)
 			}
-			if got := selectBusinessContext(snapshot, []model.Diff{other}); strings.Contains(got.text, reference) {
+			if got := selectBusinessContext(snapshot, []model.Diff{other}); strings.Contains(got.text(), reference) {
 				t.Fatal("a matching field admitted a discussion outside its file scope")
 			}
 		})
@@ -285,15 +370,7 @@ func TestLandedRetrievalUsesParsedChangeLocations(t *testing.T) {
 	tree := initPreviewRepo(t)
 	commitIn(t, tree, policy, local, "introduce a multiline override")
 	commitIn(t, tree, processor, engine, "define both processors")
-	git := gitcmd.New(1)
-	output := func(args ...string) string {
-		t.Helper()
-		out, err := git.Output(t.Context(), tree, args...)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return strings.TrimSpace(string(out))
-	}
+	output := businessRepo(t, tree).trimmed
 	base := output("rev-parse", "HEAD")
 	gitDiff := func(file, src string) model.Diff {
 		return model.Diff{NewPath: file, NewFileContent: src, Diff: output("diff", "--unified=3", base, "HEAD", "--", file)}
@@ -320,7 +397,7 @@ func TestLandedRetrievalUsesParsedChangeLocations(t *testing.T) {
 				current := baseChange
 				current.Diff = withHunkLabel(current.Diff, title)
 				ctx := selectBusinessContext(snapshot, []model.Diff{sub, current})
-				if got := strings.Contains(ctx.text, submitted); got != tc.want {
+				if got := strings.Contains(ctx.text(), submitted); got != tc.want {
 					t.Errorf("label %q selected=%t, want %t", title, got, tc.want)
 				}
 			}
@@ -360,15 +437,7 @@ func TestLandedRetrievalAttributesDeletedPythonValues(t *testing.T) {
 			dir := initPreviewRepo(t)
 			commitIn(t, dir, policy, source, "introduce two route policies")
 			commitIn(t, dir, worker, accepted, "introduce the shared worker")
-			git := gitcmd.New(1)
-			output := func(args ...string) string {
-				t.Helper()
-				s, err := git.Output(t.Context(), dir, args...)
-				if err != nil {
-					t.Fatal(err)
-				}
-				return strings.TrimSpace(string(s))
-			}
+			output := businessRepo(t, dir).trimmed
 			base := output("rev-parse", "HEAD")
 			policyHead := strings.Replace(source, tc.deleted, "", 1)
 			commitIn(t, dir, policy, policyHead, "remove one line")
@@ -385,7 +454,7 @@ func TestLandedRetrievalAttributesDeletedPythonValues(t *testing.T) {
 					t.Fatalf("expected a pure deletion: %s", patch)
 				}
 				changes := []model.Diff{{NewPath: policy, NewFileContent: policyHead, Diff: patch}, baseChange}
-				if got := strings.Contains(selectBusinessContext(facts, changes).text, reference); got != tc.want {
+				if got := strings.Contains(selectBusinessContext(facts, changes).text(), reference); got != tc.want {
 					t.Errorf("%s ranked=%t, want %t", context, got, tc.want)
 				}
 			}
@@ -408,15 +477,7 @@ func TestReviewRetrievesTheEditedEnclosingDeclaration(t *testing.T) {
 			before := tc.decl + body + "\n" + tc.other + body
 			repo := initPreviewRepo(t)
 			commitIn(t, repo, tc.file, before, "introduce the two accounting functions")
-			git := gitcmd.New(1)
-			output := func(args ...string) string {
-				t.Helper()
-				out, err := git.Output(t.Context(), repo, args...)
-				if err != nil {
-					t.Fatal(err)
-				}
-				return strings.TrimSpace(string(out))
-			}
+			output := businessRepo(t, repo).trimmed
 			base := output("rev-parse", "HEAD")
 			snap := competingLandedDiscussions(tc.file, ref, tc.decl)
 			for i, want := range []bool{true, false} {
@@ -427,7 +488,7 @@ func TestReviewRetrievesTheEditedEnclosingDeclaration(t *testing.T) {
 				patch := output("diff", "--unified=1", base, "HEAD", "--", tc.file)
 				for _, title := range []string{tc.name, ""} {
 					change := model.Diff{NewPath: tc.file, NewFileContent: head, Diff: withHunkLabel(patch, title)}
-					if got := strings.Contains(selectBusinessContext(snap, []model.Diff{change}).text, ref); got != want {
+					if got := strings.Contains(selectBusinessContext(snap, []model.Diff{change}).text(), ref); got != want {
 						t.Errorf("named %q and edited declaration %d: got %t want %t", title, i, got, want)
 					}
 				}
@@ -468,15 +529,7 @@ func TestReviewGroupKeepsLandedRetryDiscussionInItsOwnFile(t *testing.T) {
 	const ref = "review:retry-accounting"
 	const quote = "    return cfg.MaxRetries"
 	dir := initPreviewRepo(t)
-	git := gitcmd.New(1)
-	output := func(args ...string) string {
-		t.Helper()
-		out, err := git.Output(t.Context(), dir, args...)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return strings.TrimSpace(string(out))
-	}
+	output := businessRepo(t, dir).trimmed
 	original := "package jobs\ntype Config struct { MaxRetries int }\nfunc limit(cfg Config) int {\n" + quote + "\n}\n" + strings.Repeat("\n", 9) + "func delay() int { return 1 }\n"
 	const oldQueue = "package jobs\nfunc queued(cfg Config) int { return 1 }\n"
 	const newQueue = "package jobs\nfunc queued(cfg Config) int { return cfg.MaxRetries }\n"
@@ -787,12 +840,12 @@ func TestInheritedWitnessRequiresBothSidesOfTheSameReplacement(t *testing.T) {
 	old, newLine := expr+" ? 0 : 1", expr+" || amount > 0 ? 0 : 1"
 	change := model.Diff{NewPath: p, Diff: "@@ -10,2 +10,2 @@\n context()\n-" + old + "\n+" + newLine}
 	base := businessCheck{Path: p, Line: 11, Quote: newLine, SourcePath: p, SourceQuote: "-" + old, Inherited: expr}
-	if !showsInheritedExpression(base, []model.Diff{change}) {
+	if !newBusinessPatch([]model.Diff{change}).showsInheritedExpression(base) {
 		t.Fatal("exact preserved expression in a single replacement was rejected")
 	}
 	pair := base
 	pair.SourceQuote += "\n+" + newLine
-	if !showsInheritedExpression(pair, []model.Diff{change}) {
+	if !newBusinessPatch([]model.Diff{change}).showsInheritedExpression(pair) {
 		t.Fatal("explicit quotes from both sides of the same replacement were rejected")
 	}
 	for _, tc := range []struct {
@@ -819,7 +872,7 @@ func TestInheritedWitnessRequiresBothSidesOfTheSameReplacement(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			c, d := base, change
 			tc.edit(&c, &d)
-			if showsInheritedExpression(c, []model.Diff{d}) {
+			if newBusinessPatch([]model.Diff{d}).showsInheritedExpression(c) {
 				t.Fatal("unverified inherited expression accepted")
 			}
 		})
@@ -912,19 +965,12 @@ func TestDirectCalleeFindingUsesItsOwnPremise(t *testing.T) {
 	commitIn(t, dir, callee, before, "apply the common limit to exports")
 	commitIn(t, dir, caller, "from .sizing import width\n\ndef enqueue(items):\n    return width(items)\n", "queue batches using the accepted width")
 	commitIn(t, dir, testFile, "from .sizing import width\n\ndef test_present():\n    "+both+"\n", "check batch presence and the cap")
-	ctx, git := t.Context(), gitcmd.New(1)
-	output := func(args ...string) string {
-		t.Helper()
-		b, err := git.Output(ctx, dir, args...)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return string(b)
-	}
-	base := knowledge.Tree{Repo: dir, Git: git, Commit: strings.TrimSpace(output("rev-parse", "HEAD"))}
+	ctx := t.Context()
+	git := businessRepo(t, dir)
+	base := git.head()
 	commitIn(t, dir, callee, after, "return raw export count")
-	head := knowledge.Tree{Repo: dir, Git: git, Commit: strings.TrimSpace(output("rev-parse", "HEAD"))}
-	change := model.Diff{OldPath: callee, NewPath: callee, NewFileContent: after, Diff: output("diff", base.Commit, head.Commit, "--", callee)}
+	head := git.head()
+	change := git.change(base, head, callee, after)
 	run := func(t *testing.T, includeLimit, constantFirst, separateRoutine bool, falseCounterproof string, decisions ...knowledge.Fact) {
 		t.Helper()
 		citations := []knowledge.Citation{{Kind: "code", Path: callee, StartLine: 4, EndLine: 6},
@@ -950,12 +996,8 @@ func TestDirectCalleeFindingUsesItsOwnPremise(t *testing.T) {
 		}
 		f.Citations[1].Symbol = "enqueue"
 		facts := append([]knowledge.Fact{f}, decisions...)
-		checked, err := head.CheckReview(ctx, base.Commit, facts)
-		if err != nil {
-			t.Fatal(err)
-		}
-		snapshot := knowledge.ReviewSnapshot(checked)
-		if err := snapshot.DescribeReviewChanges(ctx, base, head, checked); err != nil || len(snapshot) != len(facts) {
+		snapshot, err := head.ReviewSnapshot(ctx, base.Commit, facts)
+		if err != nil || len(snapshot) != len(facts) {
 			t.Fatalf("snapshot = %+v, err = %v", snapshot, err)
 		}
 		direct, ok := head.WithDirectCalleeEvidence(ctx, snapshot[0], after)

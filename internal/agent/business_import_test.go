@@ -9,10 +9,8 @@ import (
 	"testing"
 
 	"github.com/alibaba/open-code-review/internal/config/template"
-	"github.com/alibaba/open-code-review/internal/gitcmd"
 	"github.com/alibaba/open-code-review/internal/knowledge"
 	"github.com/alibaba/open-code-review/internal/llm"
-	"github.com/alibaba/open-code-review/internal/model"
 	"github.com/alibaba/open-code-review/internal/session"
 )
 
@@ -60,22 +58,12 @@ func TestBusinessImportQuotesTheBaseRevision(t *testing.T) {
 	commitIn(t, dir, proposed, newModule, "add another available label")
 	commitIn(t, dir, caller, oldCaller, "select the legacy label")
 	ctx := t.Context()
-	runner := gitcmd.New(1)
-	output := func(args ...string) string {
-		t.Helper()
-		data, err := runner.Output(ctx, dir, args...)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return string(data)
-	}
-	base := strings.TrimSpace(output("rev-parse", "HEAD"))
+	git := businessRepo(t, dir)
+	base := git.head()
 	commitIn(t, dir, caller, newCaller, "select the warehouse label")
-	head := strings.TrimSpace(output("rev-parse", "HEAD"))
-	tree := knowledge.Tree{Repo: dir, Git: runner, Commit: head}
-	patch := output("diff", "--unified=6", base, head, "--", caller)
-	change := model.Diff{OldPath: caller, NewPath: caller, NewFileContent: newCaller, Diff: patch}
-	code, ok := tree.ReviewImport(ctx, base, change, 4, proposed)
+	tree := git.head()
+	change := git.change(base, tree, caller, newCaller, "--unified=6")
+	code, ok := tree.ReviewImport(ctx, base.Commit, change, 4, proposed)
 	if !ok || code.BaseCaller == nil || code.BaseImplementation == nil || code.BaseImplementation.Path != legacy {
 		t.Fatalf("did not resolve the actual legacy binding: %+v", code)
 	}
@@ -104,7 +92,7 @@ func TestBusinessImportQuotesTheBaseRevision(t *testing.T) {
 			reply := string(data)
 			client := &fakeAgentClient{responses: []*llm.ChatResponse{{Choices: []llm.Choice{{Message: llm.ResponseMessage{Content: &reply}}}}}}
 			a := New(Args{RepoDir: dir, LLMClient: client, Template: template.Template{MaxTokens: 16000}})
-			if got := a.traceBusinessImport(t.Context(), "label", q, []string{decision}, patch, code); got != tc.valid || client.calls != 1 {
+			if got := a.traceBusinessImport(t.Context(), "label", q, []string{decision}, change.Diff, code); got != tc.valid || client.calls != 1 {
 				t.Fatalf("verified = %t, want %t, calls = %d", got, tc.valid, client.calls)
 			}
 			request := a.session.GetOrCreateFileSession("label").TaskRecords[session.BusinessImportTask][0].RequestMessages[1].ExtractText()
@@ -132,22 +120,12 @@ func TestBusinessImportRequiresAnAcceptedQuoteWhenTheHelperChangesInTheSameModul
 	commitIn(t, dir, module, helpers, "add both label formatters")
 	commitIn(t, dir, caller, header+oldCall, "select the recipient label")
 	ctx := t.Context()
-	runner := gitcmd.New(1)
-	git := func(args ...string) string {
-		t.Helper()
-		data, err := runner.Output(ctx, dir, args...)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return string(data)
-	}
-	base := strings.TrimSpace(git("rev-parse", "HEAD"))
+	git := businessRepo(t, dir)
+	base := git.head()
 	commitIn(t, dir, caller, header+newCall, "select the warehouse label")
-	head := strings.TrimSpace(git("rev-parse", "HEAD"))
-	tree := knowledge.Tree{Repo: dir, Git: runner, Commit: head}
-	patch := git("diff", base, head, "--", caller)
-	change := model.Diff{OldPath: caller, NewPath: caller, NewFileContent: header + newCall, Diff: patch}
-	code, ok := tree.ReviewImport(ctx, base, change, 4, module)
+	tree := git.head()
+	change := git.change(base, tree, caller, header+newCall)
+	code, ok := tree.ReviewImport(ctx, base.Commit, change, 4, module)
 	if !ok {
 		t.Fatal("did not resolve the imported label")
 	}
@@ -172,7 +150,7 @@ func TestBusinessImportRequiresAnAcceptedQuoteWhenTheHelperChangesInTheSameModul
 			reply := string(data)
 			client := &fakeAgentClient{responses: []*llm.ChatResponse{{Choices: []llm.Choice{{Message: llm.ResponseMessage{Content: &reply}}}}}}
 			a := New(Args{RepoDir: dir, LLMClient: client, Template: template.Template{MaxTokens: 16000}})
-			if got := a.traceBusinessImport(ctx, "label", q, []string{decision}, patch, code); got != tc.valid || client.calls != 1 {
+			if got := a.traceBusinessImport(ctx, "label", q, []string{decision}, change.Diff, code); got != tc.valid || client.calls != 1 {
 				t.Fatalf("verified = %t, want %t, calls = %d", got, tc.valid, client.calls)
 			}
 			request := a.session.GetOrCreateFileSession("label").TaskRecords[session.BusinessImportTask][0].RequestMessages

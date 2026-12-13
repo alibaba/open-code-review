@@ -5,6 +5,7 @@ package knowledge
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"path"
 	"slices"
@@ -54,15 +55,11 @@ func (t Tree) discoveryCallers(ctx context.Context, opts DiscoverOptions, ranked
 			result.limit("sampled up to four focused Python functions for callers")
 			break
 		}
-		file := r.discussionDefinitionFile(b.path)
-		if !file.parsed {
+		file := r.discussionDefinitionFile(b.path, true)
+		if file.python == nil || pythonWildcardImport(file.python) {
 			continue
 		}
-		module, err := parser2.ParseFile(b.path, file.file.text)
-		if err != nil || pythonWildcardImport(module) {
-			continue
-		}
-		root := symbols2.Build(module).Root
+		root := symbols2.Build(file.python).Root
 		for _, d := range file.definitions {
 			if len(targets) == 4 {
 				break
@@ -249,12 +246,9 @@ func (r *rechecker) pythonCallerSources(p string, target focusedFunction, caller
 }
 
 func (r *rechecker) pythonCallerFlows(p string, target focusedFunction, caller string, admitted func(string) bool) []callerFlow {
-	file := r.discussionDefinitionFile(p)
-	if !file.parsed {
-		return nil
-	}
-	module, err := parser2.ParseFile(p, file.file.text)
-	if err != nil || pythonWildcardImport(module) {
+	file := r.discussionDefinitionFile(p, true)
+	module := file.python
+	if module == nil || pythonWildcardImport(module) {
 		return nil
 	}
 	moduleName := strings.TrimSuffix(path.Base(target.path), ".py")
@@ -268,10 +262,7 @@ func (r *rechecker) pythonCallerFlows(p string, target focusedFunction, caller s
 			continue
 		}
 		for _, alias := range imp.Names {
-			local := alias.Asname
-			if local == "" {
-				local = alias.Name
-			}
+			local := cmp.Or(alias.Asname, alias.Name)
 			if alias.Name == target.name {
 				names[local] = true
 			}
@@ -289,7 +280,7 @@ func (r *rechecker) pythonCallerFlows(p string, target focusedFunction, caller s
 		return nil
 	}
 	root := symbols2.Build(module).Root
-	lines := strings.Split(file.file.text, "\n")
+	lines := strings.Split(file.text, "\n")
 	var flows []callerFlow
 	for _, stmt := range module.Body {
 		var name string
@@ -390,33 +381,42 @@ func pythonResultUse(stmt parser2.Stmt, use parser2.Pos) (priority, end int) {
 	return 0, use.Line
 }
 
-func pythonResultCall(stmt parser2.Stmt) (string, *parser2.Name, *parser2.Name) {
-	var expr, target parser2.Expr
+func pythonAssignment(stmt parser2.Stmt) (*parser2.Name, parser2.Expr) {
+	var target, value parser2.Expr
 	switch s := stmt.(type) {
 	case *parser2.Assign:
-		if len(s.Targets) != 1 {
-			return "", nil, nil
+		if len(s.Targets) == 1 {
+			target, value = s.Targets[0], s.Value
 		}
-		expr, target = s.Value, s.Targets[0]
 	case *parser2.AnnAssign:
-		expr, target = s.Value, s.Target
-	case *parser2.Return:
-		expr = s.Value
+		target, value = s.Target, s.Value
 	}
-	name, local := pythonInvokedName(expr)
+	name, _ := target.(*parser2.Name)
+	return name, value
+}
+
+func pythonResultCall(stmt parser2.Stmt) (string, *parser2.Name, *parser2.Name) {
+	value, expr := pythonAssignment(stmt)
+	if ret, ok := stmt.(*parser2.Return); ok {
+		expr = ret.Value
+	}
+	name, local := pythonInvokedName(pythonCall(expr))
 	if local == nil {
 		return "", nil, nil
 	}
-	value, _ := target.(*parser2.Name)
 	return name, local, value
 }
 
-func pythonInvokedName(expr parser2.Expr) (string, *parser2.Name) {
+func pythonCall(expr parser2.Expr) *parser2.Call {
 	if await, ok := expr.(*parser2.Await); ok {
 		expr = await.Value
 	}
-	call, ok := expr.(*parser2.Call)
-	if !ok {
+	call, _ := expr.(*parser2.Call)
+	return call
+}
+
+func pythonInvokedName(call *parser2.Call) (string, *parser2.Name) {
+	if call == nil {
 		return "", nil
 	}
 	switch f := call.Func.(type) {
@@ -456,7 +456,7 @@ func (r *rechecker) importsFocusedFunction(caller, spelling string, target focus
 		}
 		pkg := r.file(init)
 		if pkg.err != nil || len(pkg.data) > maxDiscussionDefinitionBytes || !utf8.Valid(pkg.data) ||
-			bytes.IndexByte(pkg.data, 0) >= 0 || discoveryCredential.Match(pkg.data) {
+			bytes.IndexByte(pkg.data, 0) >= 0 || discoveryCredential().Match(pkg.data) {
 			return false
 		}
 		module, err := parser2.ParseFile(init, pkg.text)

@@ -179,7 +179,7 @@ func (s *Store) FilterDiscussionInputs(ctx context.Context, tree Tree, opts *Dis
 
 func (d Discussion) withdrawalCitation() Citation {
 	return Citation{Kind: "discussion", Path: d.Path, Reference: d.ID, ReplySource: d.reviewReplySource(), URL: d.URL,
-		ObservedAt: discussionTime(d).UTC().Format(time.RFC3339Nano), Digest: Digest([]byte(strings.ReplaceAll(d.Body, "\r\n", "\n")))}
+		ObservedAt: d.AvailableAt().UTC().Format(time.RFC3339Nano), Digest: Digest([]byte(strings.ReplaceAll(d.Body, "\r\n", "\n")))}
 }
 
 func (r *rechecker) appliesReplyFeedback(v FeedbackRecord) bool {

@@ -270,6 +270,10 @@ func TestEmitRunResult_JSONManifestMatchesPersistedSessionEnd(t *testing.T) {
 	if err := builder.AddReviewDecision(decision); err != nil {
 		t.Fatal(err)
 	}
+	history := session.KnowledgeReview{Group: a.Path, Round: 1, Action: "shown", RecordIDs: []string{"one"}, PartialIDs: []string{"one"}}
+	if err := builder.AddKnowledgeReview(history); err != nil {
+		t.Fatal(err)
+	}
 	manifest, err := builder.Finalize(0)
 	if err != nil {
 		t.Fatalf("finalize manifest: %v", err)
@@ -299,6 +303,10 @@ func TestEmitRunResult_JSONManifestMatchesPersistedSessionEnd(t *testing.T) {
 	var emitted session.RunManifest
 	if err := json.Unmarshal(cliOut.Manifest, &emitted); err != nil {
 		t.Fatal(err)
+	}
+	if rows := emitted.KnowledgeReviews; len(rows) != 1 || !slices.Equal(rows[0].RecordIDs, history.RecordIDs) ||
+		!slices.Equal(rows[0].PartialIDs, history.PartialIDs) || rows[0].Action != history.Action {
+		t.Fatalf("CLI knowledge history = %+v", rows)
 	}
 	if !slices.Equal(emitted.ReviewDecisions, []session.ReviewDecision{decision}) {
 		t.Fatalf("CLI review decisions = %+v", emitted.ReviewDecisions)

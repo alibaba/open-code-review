@@ -4,6 +4,7 @@
 package agent
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 	"strings"
@@ -104,12 +105,12 @@ func (a discussionAssessment) identifies(candidate, original string) bool {
 	return a.Candidate == candidate && (len(phrase) >= 8 || phrase == original && phrase != "") && strings.Contains(original, phrase)
 }
 
-func (b businessContext) currentScope(a discussionAssessment, lines map[string][]changedLine) bool {
+func (b businessContext) currentScope(a discussionAssessment) bool {
 	quote := strings.TrimSpace(a.ScopeQuote)
 	if quote == "" || len(quote) > 1200 {
 		return false
 	}
-	if a.ScopePath == a.Path && slices.ContainsFunc(lines[a.Path], func(l changedLine) bool { return l.text == quote }) {
+	if a.ScopePath == a.Path && slices.ContainsFunc(b.patch.lines(a.Path), func(l changedLine) bool { return l.text == quote }) {
 		return true
 	}
 	witness := businessCheck{Reference: a.Reference, Path: a.Path, SourcePath: a.ScopePath, SourceQuote: quote}
@@ -175,7 +176,7 @@ func selectedBusinessWitness(f knowledge.Fact, c businessCheck) bool {
 
 // A deployment decision and the implementation it names may be stored in
 // different records. Keep both identities when assessing an original finding.
-func (b businessContext) scopedRefutation(c businessCheck, nominatedID string, lines []changedLine) (businessCheck, reviewRejection) {
+func (b businessContext) scopedRefutation(c businessCheck, nominatedID string) (businessCheck, reviewRejection) {
 	rejected := engineRejection("scoped_refutation_authority_missing", "No authenticated selection record supported this proposal to withdraw an existing comment.")
 	if c.ID == "" || c.Reference == "" {
 		return c, rejected
@@ -195,7 +196,7 @@ func (b businessContext) scopedRefutation(c businessCheck, nominatedID string, l
 			}
 			check.ID, check.SourceID = authority.ID, c.ID
 		}
-		if why := b.proofRejection(authority, check, lines); why.code == "" {
+		if why := b.proofRejection(authority, check); why.code == "" {
 			return check, reviewRejection{}
 		} else {
 			rejected = why
@@ -235,7 +236,7 @@ func (b businessContext) sameInstalledCase(a, other discussionAssessment) bool {
 	})
 }
 
-func (b businessContext) assessedChecks(checks []businessCheck, rows []discussionAssessment, lines map[string][]changedLine) ([]businessCheck, map[scopedSource][]discussionAssessment, int) {
+func (b businessContext) assessedChecks(checks []businessCheck, rows []discussionAssessment) ([]businessCheck, map[scopedSource][]discussionAssessment, int) {
 	if len(b.discussions) == 0 {
 		return checks, nil, 0
 	}
@@ -262,14 +263,12 @@ func (b businessContext) assessedChecks(checks []businessCheck, rows []discussio
 			c.Reference, c.diagnosticID = a.Reference, fmt.Sprintf("%sa-%d", b.proposalPrefix, index)
 			c.proposedLine = c.Line
 			c.scopePath, c.scopeQuote = a.ScopePath, a.ScopeQuote
-			if c.Path == "" {
-				c.Path = a.Path
-			}
+			c.Path = cmp.Or(c.Path, a.Path)
 		}
 		reject := func(r reviewRejection) {
 			if a.Violation != nil && b.report != nil {
 				check := c
-				check.Line = b.checkLocation(&check, lines[check.Path])
+				check.Line = b.checkLocation(&check, b.patch.lines(check.Path))
 				b.reject(check, "business_applicability", r)
 			}
 		}
@@ -281,7 +280,7 @@ func (b businessContext) assessedChecks(checks []businessCheck, rows []discussio
 		i := slices.IndexFunc(target.sources, func(c knowledge.Citation) bool {
 			if c.Kind == "config" {
 				for line := range strings.SplitSeq(c.Quote, "\n") {
-					if term == strings.TrimSpace(line) && (businessIdentifier.MatchString(term) || strings.ContainsAny(term, "0123456789")) {
+					if term == strings.TrimSpace(line) && (knowledge.HasCodeIdentifier(term) || strings.ContainsAny(term, "0123456789")) {
 						return true
 					}
 				}
@@ -297,7 +296,7 @@ func (b businessContext) assessedChecks(checks []businessCheck, rows []discussio
 			reject(engineRejection("discussion_conflict", "The cited discussion is marked as having contradictory evidence."))
 			continue
 		}
-		current := b.currentScope(a, lines)
+		current := b.currentScope(a)
 		if a.Verdict == "unknown" {
 			found[key] = true
 			if current {
@@ -321,8 +320,7 @@ func (b businessContext) assessedChecks(checks []businessCheck, rows []discussio
 			reject(modelRejection("discussion_did_not_govern_change", a.Reason))
 			continue
 		}
-		if strings.TrimSpace(a.Input) == "" || strings.TrimSpace(a.Expected) == "" ||
-			strings.TrimSpace(a.Before) == "" || strings.TrimSpace(a.After) == "" {
+		if missingBusinessFields(a.Input, a.Expected, a.Before, a.After) {
 			reject(engineRejection("discussion_case_incomplete", "The assessment omitted the input or one of the expected, base, and head outcomes."))
 			continue
 		}
@@ -343,10 +341,7 @@ func (b businessContext) assessedChecks(checks []businessCheck, rows []discussio
 				continue
 			}
 			c.scenario = businessScenario{strings.TrimSpace(a.Input), a.Observable, a.Expected, a.Before, a.After}
-			c.discussion = target.sources[i].URL
-			if c.discussion == "" {
-				c.discussion = target.Reference
-			}
+			c.discussion = cmp.Or(target.sources[i].URL, target.Reference)
 			additions = append(additions, addition{c, a})
 		default:
 			reject(engineRejection("discussion_verdict_invalid", "The assessment supplied an unsupported applicability verdict."))

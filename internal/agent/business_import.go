@@ -5,7 +5,6 @@ package agent
 
 import (
 	"context"
-	"encoding/json"
 	"slices"
 	"strconv"
 	"strings"
@@ -13,7 +12,6 @@ import (
 	"github.com/alibaba/open-code-review/internal/knowledge"
 	"github.com/alibaba/open-code-review/internal/llm"
 	"github.com/alibaba/open-code-review/internal/llmloop"
-	"github.com/alibaba/open-code-review/internal/model"
 	"github.com/alibaba/open-code-review/internal/session"
 )
 
@@ -37,7 +35,7 @@ type importQuestion struct {
 	line         int // Identical changed lines may belong to different callers.
 }
 
-func (a *Agent) businessImportVerifier(ctx context.Context, group string, changes []model.Diff) func(knowledge.Fact, businessCheck) bool {
+func (a *Agent) businessImportVerifier(ctx context.Context, group string, patch *businessPatch) func(knowledge.Fact, businessCheck) bool {
 	cache := map[importQuestion]bool{}
 	return func(rule knowledge.Fact, c businessCheck) bool {
 		caseToCheck := c.scenario
@@ -59,7 +57,7 @@ func (a *Agent) businessImportVerifier(ctx context.Context, group string, change
 			return checked
 		}
 		cache[q] = false
-		index := slices.IndexFunc(changes, func(change model.Diff) bool { return change.NewPath == q.Path && !change.IsDeleted })
+		index := patch.current(q.Path)
 		if index < 0 || c.Line < 1 {
 			return false
 		}
@@ -77,7 +75,7 @@ func (a *Agent) businessImportVerifier(ctx context.Context, group string, change
 		if len(selection) == 0 {
 			return false
 		}
-		change := changes[index]
+		change := patch.changes[index]
 		code, imported := a.args.KnowledgeTree.ReviewImport(ctx, a.inputResolution.ResolvedBase, change, c.Line, q.SourcePath)
 		if !imported || uniqueBusinessQuoteLine(code.Implementation.Quote, q.SourceQuote) == 0 {
 			return false
@@ -94,7 +92,7 @@ func (a *Agent) traceBusinessImport(ctx context.Context, group string, q importQ
 		if trimmed == "" || strings.HasPrefix(trimmed, "#") || strings.HasPrefix(trimmed, "//") || strings.HasPrefix(trimmed, "/*") || strings.HasPrefix(trimmed, "*") {
 			continue
 		}
-		names := businessIdentifier.FindAllString(line, -1)
+		names := knowledge.CodeIdentifiers(line, -1)
 		for _, symbol := range code.Imports {
 			if slices.Contains(names, symbol) {
 				anchors["implementation-"+strconv.Itoa(code.Implementation.StartLine+i)] = trimmed
@@ -105,7 +103,7 @@ func (a *Agent) traceBusinessImport(ctx context.Context, group string, q importQ
 	if len(anchors) == 0 {
 		return false
 	}
-	payload, _ := json.Marshal(struct {
+	payload := businessEvidenceJSON(struct {
 		Proposal       importQuestion               `json:"proposal"`
 		Selection      []string                     `json:"selection"`
 		Patch          string                       `json:"patch"`
@@ -119,7 +117,7 @@ func (a *Agent) traceBusinessImport(ctx context.Context, group string, q importQ
 			instruction += " The accepted binding named by base_called_imports is in implementation, whose file and contents are identical in the base and head."
 		}
 	}
-	messages := []llm.Message{llm.NewTextMessage("system", instruction), llm.NewTextMessage("user", string(payload))}
+	messages := []llm.Message{llm.NewTextMessage("system", instruction), llm.NewTextMessage("user", payload)}
 	if llmloop.CountMessagesTokens(messages) > llmloop.PromptTokenLimit(a.args.Template.MaxTokens) {
 		a.recordWarning("business_import_unverified", group, "imported source exceeds the verification budget")
 		return false
@@ -136,8 +134,8 @@ func (a *Agent) traceBusinessImport(ctx context.Context, group string, q importQ
 		BaseQuote                                          string `json:"base_quote"`
 		Input, Observable, Expected, Before, After, Reason string
 	}
-	if json.Unmarshal([]byte(stripMarkdownFences(response)), &result) != nil || !result.Linked ||
-		strings.TrimSpace(result.Reason) == "" || strings.TrimSpace(result.Selection) == "" ||
+	if decodeBusinessReply(response, &result) != nil || !result.Linked ||
+		missingBusinessFields(result.Reason, result.Selection) ||
 		result.Input != q.Input || result.Observable != q.Observable ||
 		result.Expected != q.Expected || result.Before != q.Before || result.After != q.After {
 		return false
@@ -147,7 +145,7 @@ func (a *Agent) traceBusinessImport(ctx context.Context, group string, q importQ
 	}
 	symbol := code.Imports[result.Via]
 	term := strings.TrimSpace(result.Selection)
-	return symbol != "" && slices.Contains(businessIdentifier.FindAllString(anchors[result.Anchor], -1), symbol) &&
+	return symbol != "" && slices.Contains(knowledge.CodeIdentifiers(anchors[result.Anchor], -1), symbol) &&
 		slices.ContainsFunc(selection, func(s string) bool {
 			return (len(term) >= 12 || term == s) && strings.Contains(s, term)
 		})

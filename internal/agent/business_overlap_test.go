@@ -167,9 +167,13 @@ func TestBusinessOverlapKeepsEveryUncomparedAddition(t *testing.T) {
 			draft := original
 			draft.Path, draft.StartLine, draft.EndLine = tc.scope, tc.line, tc.end
 			drafts := []model.LlmComment{draft}
-			additions := []model.LlmComment{newFinding}
-			got := a.uniqueBusinessAdditions(t.Context(), "log.py", additions, drafts, map[int]bool{0: tc.remove})
-			if !slices.Equal(got, additions) || got[0] != newFinding || drafts[0] != draft || client.calls != tc.wantCalls {
+			additions := []businessAddition{{LlmComment: newFinding}}
+			amendments := map[int]model.LlmComment{}
+			if tc.remove {
+				amendments[0] = model.LlmComment{}
+			}
+			got := a.uniqueBusinessAdditions(t.Context(), "log.py", additions, drafts, amendments)
+			if len(got) != 1 || got[0].LlmComment != newFinding || drafts[0] != draft || client.calls != tc.wantCalls {
 				t.Fatalf("calls=%d additions=%+v drafts=%+v", client.calls, got, drafts)
 			}
 		})
@@ -180,16 +184,24 @@ func TestBusinessOverlapBindsEachProofToItsPair(t *testing.T) {
 	const reply = `{"duplicates":[{"pair":"p-0","existing_trigger":"empty batch","existing_effect":"loses the receipt","additional_trigger":"zero items","additional_effect":"drops the confirmation","reason":"Both confirm the identical missing receipt for empty input."},{"pair":"p-1","existing_trigger":"empty batch","existing_effect":"loses the receipt","additional_trigger":"zero items","additional_effect":"drops the confirmation","reason":"Copied from the other pair."}]}`
 	answer := reply
 	client := &fakeAgentClient{responses: []*llm.ChatResponse{{Choices: []llm.Choice{{Message: llm.ResponseMessage{Content: &answer}}}}}}
-	a := New(Args{RepoDir: t.TempDir(), Template: template.Template{MaxTokens: 10000}, LLMClient: client})
+	a := decisionTestAgent(t, client, template.Template{MaxTokens: 10000})
 	cm := func(body string) model.LlmComment {
 		return model.LlmComment{Path: "queue.py", StartLine: 8, Content: body}
 	}
 	ordinary := []model.LlmComment{cm("This original was withdrawn."), cm("An empty batch loses the receipt.")}
 	unique := cm("For retries the unconditional enqueue can create two shipments.")
-	got := a.uniqueBusinessAdditions(t.Context(), "queue.py", []model.LlmComment{cm("Publishing zero items drops the confirmation."), unique}, ordinary, map[int]bool{0: true})
+	added := []businessAddition{{LlmComment: cm("Publishing zero items drops the confirmation.")}, {LlmComment: unique}}
+	added[0].check = businessCheck{diagnosticID: "b-7", ID: "receipts", Path: "queue.py", Line: 8}
+	added[1].check = businessCheck{diagnosticID: "b-9", ID: "retries", Path: "queue.py", Line: 8}
+	got := a.uniqueBusinessAdditions(t.Context(), "queue.py", added, ordinary, map[int]model.LlmComment{0: {}})
 	rs := a.session.GetOrCreateFileSession("queue.py").TaskRecords[session.BusinessOverlapTask]
-	if len(rs) != 1 || len(got) != 1 || got[0] != unique || strings.Contains(rs[0].RequestMessages[1].ExtractText(), ordinary[0].Content) {
+	if len(rs) != 1 || len(got) != 1 || got[0].LlmComment != unique || strings.Contains(rs[0].RequestMessages[1].ExtractText(), ordinary[0].Content) {
 		t.Fatalf("proof removed another addition or compared a withdrawn original: %+v", got)
+	}
+	decisions := decisionTestResult(t, a)
+	if got[0].check.diagnosticID != "b-9" || len(decisions) != 1 || decisions[0].CandidateID != "b-7" ||
+		decisions[0].RecordID != "receipts" || decisions[0].ReasonCode != "overlap_covered_by_existing" || decisions[0].Outcome != "merged" {
+		t.Fatalf("lost the evidence for a retained or merged finding: %+v, %+v", got, decisions)
 	}
 }
 
@@ -197,10 +209,10 @@ func TestBusinessOverlapKeepsAllFindingsBeyondBriefComparison(t *testing.T) {
 	a := New(Args{RepoDir: t.TempDir(), Template: template.Template{MaxTokens: 10000}, LLMClient: &fakeAgentClient{}})
 	cm := model.LlmComment{Path: "dispatch.py", StartLine: 18, Content: "An empty queue loses its pending receipt."}
 	drafts := slices.Repeat([]model.LlmComment{cm}, 13)
-	added := []model.LlmComment{{Path: cm.Path, StartLine: cm.StartLine, Content: "Closing the empty queue discards the acknowledgement."}}
-	got := a.uniqueBusinessAdditions(t.Context(), cm.Path, added, drafts, nil)
+	added := model.LlmComment{Path: cm.Path, StartLine: cm.StartLine, Content: "Closing the empty queue discards the acknowledgement."}
+	got := a.uniqueBusinessAdditions(t.Context(), cm.Path, []businessAddition{{LlmComment: added}}, drafts, nil)
 	tasks := a.session.GetOrCreateFileSession(cm.Path).TaskRecords
-	if !slices.Equal(got, added) || len(tasks[session.BusinessOverlapTask]) != 0 || len(a.Warnings()) == 0 {
+	if len(got) != 1 || got[0].LlmComment != added || len(tasks[session.BusinessOverlapTask]) != 0 || len(a.Warnings()) == 0 {
 		t.Fatalf("oversized comparison was treated as a confirmed duplicate: %+v", got)
 	}
 }

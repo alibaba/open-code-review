@@ -17,7 +17,7 @@ import (
 
 func TestReviewReplyAcrossPushesAndImports(t *testing.T) {
 	ctx := t.Context()
-	repo := newLifecycleRepo(t)
+	repo := newKnowledgeRepo(t)
 	repo.write("base.py", "DEFAULT = True\n")
 	base := repo.commit("base without the proposed file")
 	const path = "orders.py"
@@ -36,30 +36,22 @@ func TestReviewReplyAcrossPushesAndImports(t *testing.T) {
 	db := testStore(t)
 	asOf := func(at string) time.Time {
 		v, err := time.Parse(time.RFC3339, at)
-		if err != nil {
-			t.Fatal(err)
-		}
+		requireNoError(t, err)
 		return v
 	}
 	end := asOf("2025-08-07T00:00:00Z")
 	save := func(notes ...Discussion) {
 		t.Helper()
 		result := discoverWithoutRules(t, base, DiscoverOptions{AsOf: end, Discussions: notes})
-		if err := db.Save(ctx, result.DiscussionObservations()); err != nil {
-			t.Fatal(err)
-		}
+		requireNoError(t, db.Save(ctx, result.DiscussionObservations()))
 	}
 	read := func(tree Tree, id string, at time.Time) []Checked {
 		t.Helper()
 		facts, err := db.ListAt(ctx, id, "", at)
-		if err != nil {
-			t.Fatal(err)
-		}
+		requireNoError(t, err)
 		tree.Now = at
 		checked, err := tree.CheckReview(ctx, base.Commit, facts)
-		if err != nil {
-			t.Fatal(err)
-		}
+		requireNoError(t, err)
 		return slices.DeleteFunc(checked, func(c Checked) bool { return c.ReviewReply == nil })
 	}
 	save(reply)
@@ -122,9 +114,7 @@ func TestReviewReplyAcrossPushesAndImports(t *testing.T) {
 		t.Fatalf("kept an earlier reply after its text became ineligible: %+v", visible)
 	}
 	all, err := db.ListAt(ctx, root.ReviewID, "", end)
-	if err != nil {
-		t.Fatal(err)
-	}
+	requireNoError(t, err)
 	for _, f := range all {
 		if strings.Contains(f.DiscussionBody, secret) {
 			t.Fatal("stored the text of an ineligible edit")
@@ -134,7 +124,7 @@ func TestReviewReplyAcrossPushesAndImports(t *testing.T) {
 
 func TestReviewReplyContextUsesEachSubmissionsCommit(t *testing.T) {
 	ctx := t.Context()
-	repo := newLifecycleRepo(t)
+	repo := newKnowledgeRepo(t)
 	const path, quote = "queue.go", "func pending() bool { return ready() }"
 	repo.write(path, "package queue\n"+quote+"\n")
 	first := repo.commit("queue ready orders")
@@ -152,23 +142,15 @@ func TestReviewReplyContextUsesEachSubmissionsCommit(t *testing.T) {
 	check := func(at string, notes ...Discussion) []Checked {
 		t.Helper()
 		now, err := time.Parse(time.RFC3339, at)
-		if err != nil {
-			t.Fatal(err)
-		}
+		requireNoError(t, err)
 		second.Now = now
 		db := testStore(t)
 		result := discoverWithoutRules(t, first, DiscoverOptions{AsOf: now, Discussions: notes})
-		if err := db.Save(ctx, result.DiscussionObservations()); err != nil {
-			t.Fatal(err)
-		}
+		requireNoError(t, db.Save(ctx, result.DiscussionObservations()))
 		facts, err := db.ListAt(ctx, "https://github.com/Example/Store/pull/7", "", now)
-		if err != nil {
-			t.Fatal(err)
-		}
+		requireNoError(t, err)
 		got, err := second.CheckReview(ctx, first.Commit, facts)
-		if err != nil {
-			t.Fatal(err)
-		}
+		requireNoError(t, err)
 		return slices.DeleteFunc(got, func(c Checked) bool { return c.ReviewReply == nil })
 	}
 	const end = "2025-08-06T18:00:00Z"
@@ -223,9 +205,7 @@ func TestReviewReplyContextUsesEachSubmissionsCommit(t *testing.T) {
 		t.Fatalf("auto-selected an already accepted historical reply: %+v", imported)
 	}
 	manual, err := second.DecideWithCitation(ctx, path, path, review, "A different finding.", "Locally recorded decision.", 3, 3)
-	if err != nil {
-		t.Fatal(err)
-	}
+	requireNoError(t, err)
 	manual.ObservedAt = correction.PublishedAt
 	if auto, err := second.CheckReview(ctx, first.Commit, []Fact{manual}); err != nil || len(auto) != 0 {
 		t.Fatalf("auto-selected a manual decision for a source PR: %+v, %v", auto, err)
@@ -236,21 +216,15 @@ func TestReviewReplyContextUsesEachSubmissionsCommit(t *testing.T) {
 	}
 	db := testStore(t)
 	result := discoverWithoutRules(t, first, DiscoverOptions{AsOf: second.Now, Discussions: []Discussion{root, correction, ack}})
-	if err := db.Save(ctx, result.DiscussionObservations()); err != nil {
-		t.Fatal(err)
-	}
+	requireNoError(t, db.Save(ctx, result.DiscussionObservations()))
 	if _, err := db.Feedback(ctx, second, reviewNoteID(review, correction.ID), Feedback{Action: FeedbackReject, Reason: "The queue accepts unready orders."}); err != nil {
 		t.Fatal(err)
 	}
 	second.Now = time.Now().Add(time.Second)
 	facts, err := db.ListAt(ctx, review, "", second.Now)
-	if err != nil {
-		t.Fatal(err)
-	}
+	requireNoError(t, err)
 	checked, err := second.Check(ctx, facts)
-	if err != nil {
-		t.Fatal(err)
-	}
+	requireNoError(t, err)
 	if !slices.ContainsFunc(checked, func(c Checked) bool {
 		return c.ReviewReply != nil && c.ReviewReply.ID == ack.ID && c.ReviewReply.EarlierNotes == ""
 	}) {
@@ -264,7 +238,7 @@ func TestReviewReplyContextUsesEachSubmissionsCommit(t *testing.T) {
 
 func TestReviewReplyWithdrawalRetiresItsSourceAndDependentRules(t *testing.T) {
 	ctx := t.Context()
-	repo := newDiscoveryRepo(t)
+	repo := newKnowledgeRepo(t)
 	const p = "queue.py"
 	const selection = "    return item.ready"
 	repo.write(p, "def enqueue(item):\n"+selection+"\n")
@@ -286,9 +260,7 @@ func TestReviewReplyWithdrawalRetiresItsSourceAndDependentRules(t *testing.T) {
 	earlier := time.Date(2025, 8, 6, 12, 0, 0, 0, time.UTC)
 	changes := []model.Diff{{OldPath: p, NewPath: p, Diff: repo.git("diff", "--no-color", base.Commit, head.Commit, "--", p)}}
 	manual, err := head.DecideWithCitation(ctx, p, p, "7", "Warn about unused queue capacity.", "The manual note is independent.", 3, 3)
-	if err != nil {
-		t.Fatal(err)
-	}
+	requireNoError(t, err)
 	manual.ObservedAt = created
 	for _, test := range []struct {
 		name   string
@@ -319,21 +291,15 @@ func TestReviewReplyWithdrawalRetiresItsSourceAndDependentRules(t *testing.T) {
 			claim := prepareFact(t, base, Fact{Category: CategoryBusinessRule, Authority: AuthorityInferred, Claim: "Only ready items can enter this queue.",
 				Scope: p, Source: p, Citations: []Citation{{Kind: "code", Path: p, StartLine: 2, EndLine: 2}, source}})
 			all := append(observations, claim, manual)
-			if err := store.Save(ctx, all); err != nil {
-				t.Fatal(err)
-			}
+			requireNoError(t, store.Save(ctx, all))
 			view := func(at time.Time, id string) (Snapshot, string) {
 				t.Helper()
 				facts, err := store.ListAt(ctx, id, "", at)
-				if err != nil {
-					t.Fatal(err)
-				}
+				requireNoError(t, err)
 				tree := head
 				tree.Now = at
 				checked, err := tree.CheckReview(ctx, base.Commit, facts)
-				if err != nil {
-					t.Fatal(err)
-				}
+				requireNoError(t, err)
 				snapshot := ReviewSnapshot(checked)
 				_, packet := snapshot.ReviewHistory(changes, 16000)
 				return snapshot, packet
@@ -349,9 +315,7 @@ func TestReviewReplyWithdrawalRetiresItsSourceAndDependentRules(t *testing.T) {
 			assertView(earlier, true)
 			id := reviewNoteID(review, reply.ID)
 			if test.revoke {
-				if err := store.Revoke(ctx, id); err != nil {
-					t.Fatal(err)
-				}
+				requireNoError(t, store.Revoke(ctx, id))
 			} else if _, err := store.Feedback(ctx, head, id, Feedback{Action: FeedbackReject, Reason: "The caller can enqueue pending items."}); err != nil {
 				t.Fatal(err)
 			}
@@ -369,9 +333,7 @@ func TestReviewReplyWithdrawalRetiresItsSourceAndDependentRules(t *testing.T) {
 				t.Fatalf("refresh used a withdrawn reply or suppressed another author/review: %+v (%v)", options.Discussions, err)
 			}
 			repeated := discoverWithoutRules(t, base, DiscoverOptions{AsOf: head.Now, Discussions: []Discussion{resubmitted}})
-			if err := store.Save(ctx, repeated.DiscussionObservations()); err != nil {
-				t.Fatal(err)
-			}
+			requireNoError(t, store.Save(ctx, repeated.DiscussionObservations()))
 			if _, packet := view(head.Now, review); strings.Contains(packet, resubmitted.Body) {
 				t.Fatalf("rediscovery reintroduced the same withdrawn source: %s", packet)
 			}
@@ -380,16 +342,12 @@ func TestReviewReplyWithdrawalRetiresItsSourceAndDependentRules(t *testing.T) {
 				t.Run("tracked export stays excluded after its only reply is removed", func(t *testing.T) {
 					const archive = "review-export.json"
 					data, err := json.Marshal([]Discussion{reply})
-					if err != nil {
-						t.Fatal(err)
-					}
+					requireNoError(t, err)
 					repo.write(archive, string(data))
 					current := repo.commit("Archive the review discussion")
 					current.Now = head.Now
 					notes, err := LoadDiscussions(ctx, repo.dir, filepath.Join(repo.dir, archive))
-					if err != nil {
-						t.Fatal(err)
-					}
+					requireNoError(t, err)
 					options := DiscoverOptions{AsOf: current.Now, Discussions: notes}
 					if err := store.FilterDiscussionInputs(ctx, current, &options); err != nil || len(options.Discussions) != 0 {
 						t.Fatalf("withdrawn reply remained an extraction source: %+v (%v)", options.Discussions, err)

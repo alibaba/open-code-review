@@ -8,18 +8,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"regexp"
 	"slices"
 	"strings"
 	"unicode/utf8"
 )
 
-var reviewLookupSymbol = regexp.MustCompile(`^[\p{L}_][\p{L}\p{N}_]*$`)
-
 // LookupReviewEvidence samples literal uses of a symbol in the selected Git
 // view. A missing sample cannot establish that a symbol or behavior is absent.
 func (t Tree) LookupReviewEvidence(ctx context.Context, area, symbol string, near ...int) ([]Citation, error) {
-	if !validScope(area) || len(symbol) > 128 || !reviewLookupSymbol.MatchString(symbol) || t.Git == nil || !t.Workspace && !validOID(t.Commit) {
+	if !validScope(area) || len(symbol) > 128 || symbol == "" || codeIdentifier().FindString(symbol) != symbol || t.Git == nil || !t.Workspace && !validOID(t.Commit) {
 		return nil, errors.New("invalid repository lookup")
 	}
 	runner, err := t.Git.LocalForRepository(ctx, t.Repo)
@@ -69,7 +66,7 @@ func (t Tree) LookupReviewEvidence(ctx context.Context, area, symbol string, nea
 }
 
 func (t Tree) reviewLookupSamples(p, symbol string, data []byte, limit int, near ...int) []Citation {
-	if bytes.IndexByte(data, 0) >= 0 || !utf8.Valid(data) || discoveryCredential.Match(data) {
+	if bytes.IndexByte(data, 0) >= 0 || !utf8.Valid(data) || discoveryCredential().Match(data) {
 		return nil
 	}
 	// A lone CR can make displayed line numbers differ from the reviewed file.

@@ -13,6 +13,7 @@ import (
 	"github.com/alibaba/open-code-review/internal/config/template"
 	"github.com/alibaba/open-code-review/internal/knowledge"
 	"github.com/alibaba/open-code-review/internal/llm"
+	"github.com/alibaba/open-code-review/internal/llmloop"
 	"github.com/alibaba/open-code-review/internal/model"
 	"github.com/alibaba/open-code-review/internal/session"
 	"github.com/alibaba/open-code-review/internal/tool"
@@ -194,8 +195,9 @@ func TestReviewHistoryKeepsTheDiffWhenThePromptIsFull(t *testing.T) {
 	g := routingReviewGroup(knowledge.StatusCurrent)
 	a := &Agent{args: Args{Knowledge: g.business.rules, Template: template.Template{MaxTokens: 64}}}
 	original := []llm.Message{llm.NewTextMessage("user", strings.Repeat("changed line ", 100))}
-	got, shown := a.withReviewHistory(original, g.Diffs)
-	if len(shown) != 0 || len(got) != len(original) || got[0].ExtractText() != original[0].ExtractText() {
+	var history reviewHistory
+	got, tokens := a.withReviewHistory(original, g.Diffs, &history)
+	if tokens != llmloop.CountMessagesTokens(got) || len(history.packet.Facts) != 0 || !history.packet.Limited || len(got) != len(original) || got[0].ExtractText() != original[0].ExtractText() {
 		t.Fatal("memory displaced the review input or was marked as delivered despite being omitted")
 	}
 }
@@ -217,13 +219,190 @@ func TestReviewHistoryPreservesTemplatesAndDistinguishesChangedReplies(t *testin
 			{llm.NewTextMessage("system", "Use project settings.")},
 			{llm.NewTextMessage("system", "Use project settings."), llm.NewTextMessage("user", "Inspect shipping.")},
 		} {
-			got, shown := a.withReviewHistory(original, changes)
-			if len(shown) != 1 || len(got) != 2 || !strings.HasPrefix(got[0].ExtractText(), "Use project settings.") ||
+			var history reviewHistory
+			got, tokens := a.withReviewHistory(original, changes, &history)
+			if tokens != llmloop.CountMessagesTokens(got) || len(history.packet.Facts) != 1 || len(got) != 2 || !strings.HasPrefix(got[0].ExtractText(), "Use project settings.") ||
 				strings.Contains(got[0].ExtractText(), changedHistoryInstruction) != changed || strings.Contains(got[0].ExtractText(), f.Reason) ||
 				got[1].Role != "user" || !strings.Contains(got[1].ExtractText(), f.Reason) ||
 				strings.Contains(got[1].ExtractText(), "changes_since_reply") != changed || original[0].ExtractText() != "Use project settings." {
 				t.Fatalf("wrong role, version, or mutated template: %+v", got)
 			}
+		}
+	}
+}
+
+func TestKnowledgeReviewFollowUp(t *testing.T) {
+	const path = "orders/draft.json"
+	const good = `{"currency":"EUR"}`
+	base := model.Diff{OldPath: path, NewPath: path}
+	schema, _ := schemaReviewGroup(base)
+	satisfied := schema.business.rules
+	decision := knowledge.Fact{ID: "queue", Category: knowledge.CategoryDecision, ReviewID: "review", Source: path, Scope: path,
+		Finding: "The order needs priority routing.", Reason: "Normal routing is supported."}
+	historical := knowledge.ReviewSnapshot([]knowledge.Checked{{Fact: decision, Status: knowledge.StatusHistorical}})
+	lead := knowledge.Fact{ID: "routing", Scope: path, Source: path, Authority: knowledge.AuthorityConfirmed, Claim: "Check the queue."}
+	current := knowledge.ReviewSnapshot([]knowledge.Checked{{Fact: lead, Status: knowledge.StatusCurrent}})
+	for _, tc := range []struct {
+		name, doc, action, reason string
+		records                   knowledge.Snapshot
+		draft                     bool
+	}{
+		{"satisfied property", good, "skipped", "no_applicable_amendment", satisfied, false},
+		{"unlinked decision", good, "skipped", "no_applicable_amendment", historical, false},
+		{"all resolved", good, "skipped", "no_applicable_amendment", slices.Concat(satisfied, historical), false},
+		{"existing draft", good, "review", "drafts", historical, true},
+		{"property missing", `{}`, "review", "unresolved_property", satisfied, false},
+		{"property uncertain", `{"currency":"EUR","currency":"JPY"}`, "review", "unresolved_property", satisfied, false},
+		{"new violation", `{"currency":"JPY"}`, "review", "unresolved_property", satisfied, false},
+		{"mixed with an independent rule", good, "would_skip", "covered_leads", slices.Concat(satisfied, current), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := base
+			d.NewFileContent = tc.doc
+			d.Diff = "@@ -1 +1 @@\n-{\"currency\":\"EUR\",\"label\":\"prev\"}\n+" + tc.doc
+			client := &historyReviewClient{businessJSON: `{"checks":[]}`}
+			a := newHistoryReviewAgent(t, client, d, 0)
+			a.args.Knowledge = tc.records
+			if tc.draft {
+				a.args.CommentCollector.Add(model.LlmComment{Path: path, StartLine: 1, EndLine: 1, Content: "Check routing."})
+			}
+			g := FileGroup{Diffs: a.diffs}
+			if done, stop, err := a.executeGroupSubtask(t.Context(), g); !done || stop != nil || err != nil {
+				t.Fatalf("done=%v, stop=%+v, err=%v", done, stop, err)
+			}
+			if err := a.finalizeManifest(); err != nil {
+				t.Fatal(err)
+			}
+			rows := a.RunManifest().KnowledgeReviews
+			if len(rows) != 2 || rows[0].Action != "shown" || rows[0].Round != 1 || len(rows[0].RecordIDs) != len(tc.records) ||
+				rows[1].Group != path || rows[1].Action != tc.action || rows[1].ReasonCode != tc.reason || len(rows[1].RecordIDs) != len(tc.records) {
+				t.Fatalf("wrong evidence or decision: %+v", rows)
+			}
+			want := 2
+			if tc.action == "skipped" {
+				want = 1
+			}
+			if len(client.seen) != want {
+				t.Fatalf("got %d requests, want %d", len(client.seen), want)
+			}
+			if tc.action != "skipped" {
+				return
+			}
+			g.business = a.reviewBusinessContext(tc.records, g.Diffs)
+			if len(g.business.patch.parsed) != 0 {
+				t.Fatal("rebuilt a previous document for a satisfied property")
+			}
+			for _, f := range g.business.rules {
+				proposal := businessCheck{ID: f.ID, Path: path, Outcome: "violation", Quote: tc.doc, Line: 1, Severity: "medium", Reason: "Invalid currency."}
+				add, amend, _ := groundBusinessChecks(businessReply(t, proposal), g, nil)
+				if len(add) != 0 || len(amend) != 0 {
+					t.Fatalf("a skipped check could have changed the result: %v %v", add, amend)
+				}
+			}
+		})
+	}
+}
+
+func TestReviewHistoryReselectsOnlyWhenBudgetRequiresIt(t *testing.T) {
+	g := routingReviewGroup(knowledge.StatusCurrent)
+	f := g.business.rules[0]
+	f.Authority = knowledge.AuthorityConfirmed
+	a := &Agent{args: Args{Knowledge: knowledge.Snapshot{f}, Template: template.Template{MaxTokens: 100000}}}
+	input := []llm.Message{llm.NewTextMessage("user", "Review this change.")}
+	var h reviewHistory
+	a.withReviewHistory(input, g.Diffs, &h)
+	first := h.packet.Facts
+	if len(first) != 1 {
+		t.Fatalf("missing initial evidence: %+v", first)
+	}
+	a.withReviewHistory(input, g.Diffs, &h)
+	if &h.packet.Facts[0] != &first[0] {
+		t.Fatal("rebuilt the identical history")
+	}
+	a.args.Template.MaxTokens = 64
+	if messages, _ := a.withReviewHistory(input, g.Diffs, &h); len(messages) != 1 || !h.packet.Limited || len(h.packet.Facts) != 0 {
+		t.Fatal("reused evidence after the available space shrank")
+	}
+	a.args.Template.MaxTokens = 100000
+	if messages, _ := a.withReviewHistory(input, g.Diffs, &h); len(messages) != 2 || h.packet.Limited || len(h.packet.Facts) != 1 {
+		t.Fatal("lost evidence after the available space grew")
+	}
+}
+
+func TestReviewHistoryPartialMain(t *testing.T) {
+	g := routingReviewGroup(knowledge.StatusCurrent)
+	g.business.rules[0].Authority = knowledge.AuthorityConfirmed
+	a := newHistoryReviewAgent(t, &fakeAgentClient{}, g.Diffs[0], 0)
+	a.args.Knowledge = g.business.rules
+	done, stop, err := a.executeGroupSubtask(t.Context(), g)
+	if done || stop == nil || err != nil {
+		t.Fatalf("expected an incomplete review, got %v %v %v", done, stop, err)
+	}
+	if err := a.finalizeManifest(); err != nil {
+		t.Fatal(err)
+	}
+	rows := a.RunManifest().KnowledgeReviews
+	if len(rows) != 1 || rows[0].Action != "shown" || !slices.Equal(rows[0].RecordIDs, []string{g.business.rules[0].ID}) {
+		t.Fatalf("wrong history for interrupted review: %+v", rows)
+	}
+
+	a = newHistoryReviewAgent(t, manifestFlowClient{}, g.Diffs[0], 0)
+	a.args.Knowledge = g.business.rules
+	a.args.Knowledge[0].Claim = "Inspect bad.go"
+	if _, _, err := a.executeGroupSubtask(t.Context(), g); err == nil {
+		t.Fatal("expected a rejected first request")
+	}
+	if err := a.finalizeManifest(); err != nil || len(a.RunManifest().KnowledgeReviews) != 0 {
+		t.Fatalf("rejected request counted as shown: %v", err)
+	}
+}
+
+func TestKnowledgeReviewRetainsUnresolvedEvidence(t *testing.T) {
+	rule := routingReviewGroup(knowledge.StatusCurrent).business.rules[0]
+	for _, tc := range []struct {
+		reason string
+		change func(*reviewHistory, *businessContext)
+	}{
+		{"budget_limited", func(h *reviewHistory, b *businessContext) { h.packet.Limited = true }},
+		{"budget_limited", func(h *reviewHistory, b *businessContext) { b.limited = true }},
+		{"not_shown", func(h *reviewHistory, b *businessContext) { h.packet.Facts[0].Revision = "another" }},
+		{"partial_evidence", func(h *reviewHistory, b *businessContext) { h.packet.PartialIDs = []string{rule.ID} }},
+		{"partial_evidence", func(h *reviewHistory, b *businessContext) { b.partialIDs = []string{rule.ID} }},
+		{"linked_reply", func(h *reviewHistory, b *businessContext) { b.replies = []reviewReplyTarget{{ID: rule.ID}} }},
+		{"caller", func(h *reviewHistory, b *businessContext) { b.rules[0].AcceptedCall = &knowledge.AcceptedCall{} }},
+		{"changed_or_unresolved", func(h *reviewHistory, b *businessContext) {
+			b.rules = knowledge.ReviewSnapshot([]knowledge.Checked{{Fact: rule, Status: knowledge.StatusConflict}})
+			h.packet.Facts = b.rules
+		}},
+	} {
+		h := reviewHistory{packet: knowledge.ReviewPacket{Facts: knowledge.Snapshot{rule}}}
+		b := businessContext{rules: knowledge.Snapshot{rule}}
+		tc.change(&h, &b)
+		if action, reason := h.followUp(b); action != "review" || reason != tc.reason {
+			t.Errorf("got %s %s, want review %s", action, reason, tc.reason)
+		}
+	}
+}
+
+func TestKnowledgeReviewSeparatesPromptBudgets(t *testing.T) {
+	change := model.Diff{NewPath: "order.json", Diff: "@@ -1 +1 @@\n-{}\n+{\"currency\":\"EUR\"}", NewFileContent: `{"currency":"EUR"}`}
+	for _, size := range []int{7000, 34000} {
+		client := &historyReviewClient{}
+		a := newHistoryReviewAgent(t, client, change, 0)
+		g, _ := schemaReviewGroup(change)
+		a.args.Knowledge = g.business.rules
+		a.args.Knowledge[0].Value = json.RawMessage(`"` + strings.Repeat("x", size) + `"`)
+		if done, _, err := a.executeGroupSubtask(t.Context(), FileGroup{Diffs: a.diffs}); !done || err != nil || len(client.seen) != 1 {
+			t.Fatalf("unexpected review with oversized evidence: %v %v", done, err)
+		}
+		if err := a.finalizeManifest(); err != nil {
+			t.Fatal(err)
+		}
+		rows := a.RunManifest().KnowledgeReviews
+		fits := size == 7000
+		if len(rows) != 2 || rows[0].Limited == fits || (rows[0].Action == "shown") != fits || (len(rows[0].RecordIDs) == 1) != fits ||
+			rows[1].Action != "omitted" || !rows[1].Limited || len(rows[1].RecordIDs) != 0 {
+			t.Fatalf("size %d: misleading delivery or follow-up: %+v", size, rows)
 		}
 	}
 }

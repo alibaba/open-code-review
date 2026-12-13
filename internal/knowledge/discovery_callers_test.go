@@ -16,7 +16,7 @@ import (
 )
 
 func TestDiscoverAcceptedCallerAndResultUse(t *testing.T) {
-	repo := newDiscoveryRepo(t)
+	repo := newKnowledgeRepo(t)
 	const origin = "app/rules/transform.py"
 	const consumer = "app/output/finalize.py"
 	const direct = "app/output/direct.py"
@@ -52,9 +52,7 @@ func TestDiscoverAcceptedCallerAndResultUse(t *testing.T) {
 			}
 		}
 		var sources []discoverySource
-		if err := json.Unmarshal([]byte(corpus), &sources); err != nil {
-			t.Fatal(err)
-		}
+		requireNoError(t, json.Unmarshal([]byte(corpus), &sources))
 		current := map[string]bool{}
 		var source, call, use, forwarded string
 		for _, s := range sources {
@@ -109,21 +107,13 @@ func TestDiscoverAcceptedCallerAndResultUse(t *testing.T) {
 		t.Fatalf("cited caller location: %+v", fact.Citations)
 	}
 	baseContext, err := base.CheckReview(t.Context(), base.Commit, result.Facts)
-	if err != nil {
-		t.Fatal(err)
-	}
+	requireNoError(t, err)
 	prompt := ReviewSnapshot(baseContext).ForPaths([]string{origin})
 	if !strings.Contains(prompt, "raw.strip()") || !strings.Contains(prompt, "records.create(") || !strings.Contains(prompt, "label=item") {
 		t.Fatalf("native review prompt lost the caller or implementation: %s", prompt)
 	}
-	checked, err := proposal.CheckReview(t.Context(), base.Commit, result.Facts)
-	if err != nil {
-		t.Fatal(err)
-	}
-	headContext := ReviewSnapshot(checked)
-	if err := headContext.DescribeReviewChanges(t.Context(), base, proposal, checked); err != nil {
-		t.Fatal(err)
-	}
+	headContext, err := proposal.ReviewSnapshot(t.Context(), base.Commit, result.Facts)
+	requireNoError(t, err)
 	selected := headContext.SelectForChange([]string{origin}, nil)
 	if len(sink) <= 220 || len(selected) != 1 || !slices.ContainsFunc(selected[0].promptRecord().Citations, func(c Citation) bool {
 		return c.Path == consumer && c.Quote == sink && c.Symbol == "write"
@@ -157,7 +147,7 @@ func TestDiscoverAcceptedCallerAndResultUse(t *testing.T) {
 }
 
 func TestDiscoveryCallerRequiresUnambiguousBinding(t *testing.T) {
-	repo := newDiscoveryRepo(t)
+	repo := newKnowledgeRepo(t)
 	const target = "p/rule.py"
 	const caller = "p/consumer.py"
 	repo.write(target, "def choose():\n    return 1\n")
@@ -209,7 +199,7 @@ func TestReviewCallerRechecksCitedUsesAndTransitions(t *testing.T) {
 		{"same spelling rebound", prefix + "    return value\n", strings.Replace(prefix, ".rules", ".other", 1) + "    return round(value, 2)\n", 5, 0, 0, invocation, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			repo := newDiscoveryRepo(t)
+			repo := newKnowledgeRepo(t)
 			repo.write(impl, accepted)
 			repo.write("other.py", accepted)
 			repo.write(consumer, tc.oldFlow)
@@ -218,19 +208,13 @@ func TestReviewCallerRechecksCitedUsesAndTransitions(t *testing.T) {
 				Category: CategoryBusinessRule, Authority: AuthorityInferred, Claim: "Finish uses the transformed input.",
 				Citations: []Citation{{Kind: "code", Path: impl, StartLine: 2, EndLine: 2},
 					{Kind: "code", Path: consumer, StartLine: tc.citedLine, EndLine: tc.citedLine}}})
-			if err != nil {
-				t.Fatal(err)
-			}
+			requireNoError(t, err)
 			original.Citations[1].Symbol = "finish"
 			repo.write(impl, changed)
 			repo.write(consumer, tc.headFlow)
 			head := repo.commit("change the implementation and its use")
-			checked, err := head.CheckReview(t.Context(), base.Commit, []Fact{original})
-			if err != nil {
-				t.Fatal(err)
-			}
-			records := ReviewSnapshot(checked)
-			if err := records.DescribeReviewChanges(t.Context(), base, head, checked); err != nil || len(records) != 1 || records[0].AcceptedCall == nil {
+			records, err := head.ReviewSnapshot(t.Context(), base.Commit, []Fact{original})
+			if err != nil || len(records) != 1 || records[0].AcceptedCall == nil {
 				t.Fatalf("recover the accepted target from the original citation: %+v, %v", records, err)
 			}
 			code, ok := head.ReviewCaller(t.Context(), base.Commit, records[0], model.Diff{NewPath: impl, NewFileContent: changed}, 2, tc.witness)
@@ -249,7 +233,7 @@ func TestReviewCallerRechecksCitedUsesAndTransitions(t *testing.T) {
 }
 
 func TestDiscoveryMultipleFocusedCallsAndGuard(t *testing.T) {
-	repo := newDiscoveryRepo(t)
+	repo := newKnowledgeRepo(t)
 	const origin = "app/rules.py"
 	const consumer = "app/finish.py"
 	repo.write(origin, "def allowed(value):\n    return value.ready\n\ndef format_value(value):\n    return value.label\n")
@@ -282,7 +266,5 @@ func TestDiscoveryMultipleFocusedCallsAndGuard(t *testing.T) {
 		}
 		return `{"records":[]}`, nil
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	requireNoError(t, err)
 }

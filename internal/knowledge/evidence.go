@@ -45,6 +45,10 @@ func validOID(s string) bool {
 const maxEvidenceBytes = 1 << 20
 
 func (t Tree) read(ctx context.Context, p string) ([]byte, error) {
+	return t.readFile(ctx, p, nil)
+}
+
+func (t Tree) readFile(ctx context.Context, p string, blobs map[string][]byte) ([]byte, error) {
 	if !t.permits(p) {
 		return nil, fmt.Errorf("invalid or excluded evidence path %q", p)
 	}
@@ -97,7 +101,17 @@ func (t Tree) read(ctx context.Context, p string) ([]byte, error) {
 	if err != nil || n < 0 || n > maxEvidenceBytes {
 		return nil, fmt.Errorf("%w: evidence exceeds 1 MiB", errIneligibleFile)
 	}
-	return t.Git.Output(ctx, t.Repo, "cat-file", "blob", fields[2])
+	// Different revisions can share a blob, but each path must pass the
+	// mode, size and exclusion checks in its own tree before reuse.
+	oid := fields[2]
+	if data, ok := blobs[oid]; ok {
+		return data, nil
+	}
+	data, err := t.Git.Output(ctx, t.Repo, "cat-file", "blob", oid)
+	if err == nil && blobs != nil {
+		blobs[oid] = data
+	}
+	return data, err
 }
 
 func (t Tree) permits(p string) bool {
@@ -154,18 +168,19 @@ func (t Tree) DecideWithCitation(ctx context.Context, source, scope, review, fin
 	if len(review) > 200 || len(finding) > 1000 || len(reason) > 1000 {
 		return Fact{}, fmt.Errorf("review ID or decision text is too long")
 	}
-	evidence, err := t.read(ctx, source)
-	if err != nil {
-		return Fact{}, err
+	r := newRechecker(ctx, t)
+	evidence := r.file(source)
+	if evidence.err != nil {
+		return Fact{}, evidence.err
 	}
-	code, err := t.read(ctx, scope)
-	if err != nil {
-		return Fact{}, err
+	code := r.file(scope)
+	if code.err != nil {
+		return Fact{}, code.err
 	}
 	f := Fact{Source: source, Revision: t.Commit, Scope: scope, ReviewID: review, Finding: finding, Reason: reason,
-		SourceHash: Digest(evidence), CodeHash: Digest(code), ObservedAt: time.Now().UTC().Format(time.RFC3339Nano)}
+		SourceHash: evidence.digest, CodeHash: code.digest, ObservedAt: time.Now().UTC().Format(time.RFC3339Nano)}
 	if start != 0 || end != 0 {
-		c, err := newCitationFile(source, evidence).cite(source, t.Commit, start, end)
+		c, err := evidence.cite(source, t.Commit, start, end)
 		if err != nil {
 			return Fact{}, err
 		}

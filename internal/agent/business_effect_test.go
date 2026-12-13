@@ -10,7 +10,6 @@ import (
 	"testing"
 
 	"github.com/alibaba/open-code-review/internal/config/template"
-	"github.com/alibaba/open-code-review/internal/gitcmd"
 	"github.com/alibaba/open-code-review/internal/knowledge"
 	"github.com/alibaba/open-code-review/internal/llm"
 	"github.com/alibaba/open-code-review/internal/model"
@@ -68,19 +67,11 @@ func TestDirectCalleeAssertionMustSupportTheProposedOutcome(t *testing.T) {
 	commitIn(t, dir, caller, consumer, "enqueue the selected batch width")
 	commitIn(t, dir, tests, source, "record separate presence and cap assertions")
 	ctx := t.Context()
-	git := gitcmd.New(1)
-	output := func(args ...string) string {
-		t.Helper()
-		data, err := git.Output(ctx, dir, args...)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return string(data)
-	}
-	base := knowledge.Tree{Repo: dir, Git: git, Commit: strings.TrimSpace(output("rev-parse", "HEAD"))}
+	git := businessRepo(t, dir)
+	base := git.head()
 	commitIn(t, dir, callee, after, "remove the cap from the batch computation")
-	head := knowledge.Tree{Repo: dir, Git: git, Commit: strings.TrimSpace(output("rev-parse", "HEAD"))}
-	change := model.Diff{OldPath: callee, NewPath: callee, NewFileContent: after, Diff: output("diff", base.Commit, head.Commit, "--", callee)}
+	head := git.head()
+	change := git.change(base, head, callee, after)
 	for _, tc := range []struct {
 		name, witness, premise, quote string
 		input, before, after          string
@@ -143,12 +134,8 @@ func TestDirectCalleeAssertionMustSupportTheProposedOutcome(t *testing.T) {
 			}
 			// Restore the caller from the legacy discovery stamp against Git.
 			fact.Citations[1].Symbol = "enqueue"
-			checked, err := head.CheckReview(ctx, base.Commit, []knowledge.Fact{fact})
+			snapshot, err := head.ReviewSnapshot(ctx, base.Commit, []knowledge.Fact{fact})
 			if err != nil {
-				t.Fatal(err)
-			}
-			snapshot := knowledge.ReviewSnapshot(checked)
-			if err := snapshot.DescribeReviewChanges(ctx, base, head, checked); err != nil {
 				t.Fatal(err)
 			}
 			if len(snapshot) != 1 || snapshot[0].AcceptedCall == nil {

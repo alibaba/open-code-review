@@ -109,25 +109,55 @@ func replyFunctionLines(lexer chroma.Lexer, source string) []string {
 	if err != nil {
 		return nil
 	}
+	javascript := lexer.Config().Name == "JavaScript"
+	var previous chroma.Token
+	var lineBreak bool
 	var lines []string
 	for _, line := range chroma.SplitTokensIntoLines(iter.Tokens()) {
 		var code strings.Builder
 		for _, tok := range line {
-			if tok.Type.InCategory(chroma.Comment) || tok.Type == chroma.LiteralStringDoc {
-				continue
-			}
-			value := strings.TrimSuffix(tok.Value, "\n")
+			value := tok.Value
 			if !tok.Type.InSubCategory(chroma.LiteralString) {
 				value = strings.TrimSpace(value)
+			} else if !javascript {
+				value = strings.TrimSuffix(value, "\n")
 			}
-			if value != "" {
-				code.WriteString(value)
-				code.WriteByte(0)
+			if value == "" || tok.Type.InCategory(chroma.Comment) || tok.Type == chroma.LiteralStringDoc {
+				if javascript && strings.ContainsAny(tok.Value, "\r\n\u2028\u2029") {
+					lineBreak = true
+				}
+				continue
 			}
+			if javascript {
+				if lineBreak && javascriptReplyBreak(previous, tok) {
+					code.WriteByte('\n')
+				}
+				if previous.Value == "." {
+					tok.Type = chroma.Name // A property can be named after a keyword.
+				}
+				previous, lineBreak = tok, false
+			}
+			code.WriteString(value)
+			code.WriteByte(0)
 		}
 		lines = append(lines, code.String())
 	}
 	return lines
+}
+
+// JavaScript can insert a semicolon at a line terminator, even one inside
+// a comment. Keep that boundary only where it can split an expression.
+func javascriptReplyBreak(previous, next chroma.Token) bool {
+	if previous.Type.InCategory(chroma.Name) || previous.Value == ")" || previous.Value == "]" {
+		return next.Value == "++" || next.Value == "--"
+	}
+	switch previous.Value {
+	case "return", "throw", "yield", "break", "continue":
+		return next.Value != ";" && next.Value != "}" && next.Value != ":"
+	case "async":
+		return next.Value == "function" || next.Type.InCategory(chroma.Name)
+	}
+	return false
 }
 
 func replyHunkSide(function Citation, code []string, start, count int) (Citation, string, bool) {

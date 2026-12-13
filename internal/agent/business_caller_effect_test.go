@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	"github.com/alibaba/open-code-review/internal/config/template"
-	"github.com/alibaba/open-code-review/internal/gitcmd"
 	"github.com/alibaba/open-code-review/internal/knowledge"
 	"github.com/alibaba/open-code-review/internal/llm"
 	"github.com/alibaba/open-code-review/internal/llmloop"
@@ -28,16 +27,8 @@ func TestAcceptedCallerEffectChecksActualInputAndOutput(t *testing.T) {
 	commitIn(t, dir, caller, flow, "store the calculation result")
 	commitIn(t, dir, unrelated, "def migrate(n):\n    return n\n", "introduce the old migration")
 	ctx := t.Context()
-	git := gitcmd.New(1)
-	output := func(args ...string) string {
-		t.Helper()
-		out, err := git.Output(ctx, dir, args...)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return string(out)
-	}
-	base := knowledge.Tree{Repo: dir, Git: git, Commit: strings.TrimSpace(output("rev-parse", "HEAD"))}
+	git := businessRepo(t, dir)
+	base := git.head()
 	claim := "The writer saves the original non-negative input."
 	f, err := base.Prepare(ctx, knowledge.Fact{Scope: caller, Source: impl, Origin: "discovery", Claim: claim,
 		Category: knowledge.CategoryBusinessRule, Authority: knowledge.AuthorityInferred, Identifiers: []string{"normalize", "write"},
@@ -49,21 +40,16 @@ func TestAcceptedCallerEffectChecksActualInputAndOutput(t *testing.T) {
 	f.Citations[1].Symbol = "write"
 	commitIn(t, dir, impl, after, "change two functions in the same module")
 	commitIn(t, dir, unrelated, migration, "edit the unrelated migration")
-	head := knowledge.Tree{Repo: dir, Git: git, Commit: strings.TrimSpace(output("rev-parse", "HEAD"))}
-	checked, err := head.CheckReview(ctx, base.Commit, []knowledge.Fact{f})
+	head := git.head()
+	snapshot, err := head.ReviewSnapshot(ctx, base.Commit, []knowledge.Fact{f})
 	if err != nil {
-		t.Fatal(err)
-	}
-	snapshot := knowledge.ReviewSnapshot(checked)
-	if err = snapshot.DescribeReviewChanges(ctx, base, head, checked); err != nil {
 		t.Fatal(err)
 	}
 	want := knowledge.AcceptedCall{CallerPath: caller, Caller: "write", CalleePath: impl, Callee: "normalize"}
 	if len(snapshot) != 1 || snapshot[0].AcceptedCall == nil || *snapshot[0].AcceptedCall != want || snapshot[0].ContextStatus() != knowledge.StatusTransition {
 		t.Fatalf("missing accepted relation after the callee changed: %+v", snapshot)
 	}
-	diffs := []model.Diff{{OldPath: impl, NewPath: impl, NewFileContent: after, Diff: output("diff", base.Commit, head.Commit, "--", impl)},
-		{OldPath: unrelated, NewPath: unrelated, NewFileContent: migration, Diff: output("diff", base.Commit, head.Commit, "--", unrelated)}}
+	diffs := []model.Diff{git.change(base, head, impl, after), git.change(base, head, unrelated, migration)}
 	g := FileGroup{Diffs: diffs, business: selectBusinessContext(snapshot, diffs)}
 	intermediate, err := head.Cite(ctx, impl, 1, 3)
 	if err != nil {
@@ -153,11 +139,11 @@ func TestAcceptedCallerEffectChecksActualInputAndOutput(t *testing.T) {
 				old.Quote = strings.Replace(old.Quote, "value = transform(n)", "value = transform(abs(n))", 1)
 				p.Base.Caller = len(evidence.Functions)
 				evidence.Functions = append(evidence.Functions, old)
-				if r.confirms(p, evidence.Functions, nil) {
+				if r.rejection(p, evidence.Functions, nil).code == "" {
 					t.Fatal("a different accepted invocation had no supporting quote")
 				}
 				r.BaseCallQuote, r.BaseUseQuote = "value = transform(abs(n))", "return save(value)"
-				if !r.confirms(p, evidence.Functions, g.business.lookupEvidence) {
+				if r.rejection(p, evidence.Functions, g.business.lookupEvidence).code != "" {
 					t.Fatal("both versions of the invocation and result use were verified")
 				}
 			}

@@ -21,20 +21,16 @@ func TestPythonDeclarationEndAtPhysicalEOF(t *testing.T) {
 
 func TestPythonKeepsUnchangedPremisesAtTheirNewLines(t *testing.T) {
 	ctx := t.Context()
-	r := newLifecycleRepo(t)
+	r := newKnowledgeRepo(t)
 	const p = "prices.py"
 	const original = "TAX = 2\n\nclass Order:\n    def fee(self, mode):\n        if mode == 'pickup':\n            return 0\n        return TAX\n\ndef other_rate():\n    return 4\n"
 	r.write(p, original)
 	base := r.commit("set pickup fee")
 	c, err := base.Cite(ctx, p, 5, 6)
-	if err != nil {
-		t.Fatal(err)
-	}
+	requireNoError(t, err)
 	f := prepareFact(t, base, Fact{Category: CategoryBusinessRule, Authority: AuthorityConfirmed, Source: p, Scope: p, Claim: "Pickup orders have no fee.", Citations: []Citation{c}})
 	decision, err := base.DecideWithCitation(ctx, p, p, "order-41", "Charge for pickup", "The pickup contract waives this fee.", 5, 6)
-	if err != nil {
-		t.Fatal(err)
-	}
+	requireNoError(t, err)
 	for _, tc := range []struct {
 		name, code string
 		current    bool
@@ -93,16 +89,14 @@ func TestPythonMultilineSuiteKeepsLaterCitations(t *testing.T) {
 		"parentheses": "        choices = (\n2,\n3,\n)\n",
 	} {
 		t.Run(name, func(t *testing.T) {
-			r := newLifecycleRepo(t)
+			r := newKnowledgeRepo(t)
 			const p = "pricing.py"
 			original := "class Cart:\n    def fee(self, pickup):\n" + setup + "        if pickup:\n            return 0\n        return 7\n\n    def weight(self):\n        return 4\n"
 			line := strings.Count(original[:strings.Index(original, "            return 0")], "\n") + 1
 			r.write(p, original)
 			base := r.commit("record the pickup fee")
 			citation, err := base.Cite(t.Context(), p, line, line)
-			if err != nil {
-				t.Fatal(err)
-			}
+			requireNoError(t, err)
 			fact := prepareFact(t, base, Fact{Category: CategoryBusinessRule, Authority: AuthorityConfirmed, Source: p, Scope: p, Claim: "Pickup is free.", Citations: []Citation{citation}})
 			moved := "\n" + strings.Replace(original, "return 4", "return 8", 1)
 			r.write(p, moved)
@@ -157,18 +151,14 @@ def fee(pickup):
         return 0
     return 9
 `
-	r := newLifecycleRepo(t)
+	r := newKnowledgeRepo(t)
 	r.write(path, source)
 	base := r.commit("record the banner and pickup rule")
 	ctx := t.Context()
 	comment, err := base.DecideWithCitation(ctx, path, path, "pickup", "Charge for pickup", "The comment records a pickup waiver.", 6, 6)
-	if err != nil {
-		t.Fatal(err)
-	}
+	requireNoError(t, err)
 	literal, err := base.DecideWithCitation(ctx, path, path, "banner", "Change the banner", "The line is literal display text.", 3, 4)
-	if err != nil {
-		t.Fatal(err)
-	}
+	requireNoError(t, err)
 	r.write(path, strings.Replace(source, "if pickup:", "if not pickup:", 1))
 	checked := checkedFacts(t, r.commit("invert the fee condition"), []Fact{comment, literal})
 	if checked[0].Status != StatusChanged || checked[1].Status != StatusHistorical || checked[1].Citations[0].CurrentStartLine != 3 {

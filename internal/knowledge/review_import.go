@@ -45,25 +45,26 @@ func (t Tree) ReviewImport(ctx context.Context, base string, change model.Diff, 
 	}
 	t.Git = runner
 	r := newRechecker(ctx, t)
-	entry := r.discussionDefinitionFile(caller)
-	if !entry.parsed || strings.ReplaceAll(reviewed, "\r\n", "\n") != strings.ReplaceAll(entry.file.text, "\r\n", "\n") {
+	entry := r.discussionDefinitionFile(caller, true)
+	if !entry.parsed || strings.ReplaceAll(reviewed, "\r\n", "\n") != strings.ReplaceAll(entry.text, "\r\n", "\n") {
 		return result, false
 	}
 	body := EnclosingReviewFunctions(caller, reviewed, line)[0]
 	if body.Quote == "" {
 		return result, false
 	}
-	target := r.discussionDefinitionFile(source)
-	if !target.parsed || len(target.file.data) > maxReviewFunctionBytes {
+	target := r.discussionDefinitionFile(source, false)
+	if !target.parsed || len(target.data) > maxReviewFunctionBytes {
 		return result, false
 	}
 	result.Imports = map[string]string{}
 	var currentDefinition string
-	for _, name := range reviewImportedCallNames(body, entry.file.text, line) {
-		if len(r.discussionImportTargets(caller, name)) != 1 {
+	for _, name := range reviewImportedCallNames(body, entry, line) {
+		targets := r.discussionImportTargets(caller, name)
+		if len(targets) != 1 {
 			continue
 		}
-		binding, def, ok := r.scopedDiscussionDefinition([]string{caller, source}, caller, name)
+		binding, def, ok := r.importedDefinition([]string{caller, source}, caller, name, targets[0])
 		if ok && binding.Bound && binding.Path == source {
 			result.Imports[name] = def.name
 			currentDefinition = binding.Key
@@ -73,7 +74,7 @@ func (t Tree) ReviewImport(ctx context.Context, base string, change model.Diff, 
 		return result, false
 	}
 	result.Caller = body
-	result.Implementation = reviewImportedModule(source, target.file.text)
+	result.Implementation = reviewImportedModule(source, target.text)
 	if !r.atRevision(base).readImportBase(&result, entry, change, line, currentDefinition, !t.Workspace && t.Commit == base) {
 		return ImportedReviewCode{}, false
 	}
@@ -85,19 +86,9 @@ func reviewImportedModule(p, content string) Citation {
 	return Citation{Kind: "code", Path: p, StartLine: 1, EndLine: 1 + strings.Count(text, "\n"), Quote: text}
 }
 
-func reviewImportedCallNames(body Citation, file string, line int) []string {
-	switch path.Ext(body.Path) {
-	case ".js", ".mjs", ".cjs":
-		return reviewJavaScriptCalls(body, line)
-	default:
-		return reviewCallNames(body.Path, file, line)
-	}
-}
-
 func reviewCallerIdentity(file discussionDefinitionFile, body Citation) string {
 	for _, d := range file.definitions {
-		if !d.unquotable && d.start == body.StartLine && d.end >= body.EndLine &&
-			(d.kind == "func" || d.kind == "method" || d.kind == "def" || d.kind == "async def" || strings.HasPrefix(d.kind, "function")) {
+		if d.reviewCallable() && d.start == body.StartLine && d.end >= body.EndLine {
 			return d.kind + " " + d.name
 		}
 	}
@@ -112,21 +103,21 @@ func (r *rechecker) readImportBase(result *ImportedReviewCode, head discussionDe
 	if oldPath == "" && !change.IsRenamed {
 		oldPath = change.NewPath
 	}
-	entry := r.discussionDefinitionFile(oldPath)
+	entry := r.discussionDefinitionFile(oldPath, true)
 	if !entry.parsed {
 		return false
 	}
-	oldLines := strings.Split(entry.file.text, "\n")
+	oldLines := strings.Split(entry.text, "\n")
 	oldLine := line
 	var before, after importLineBlock
 	if !sameTree || oldPath != change.NewPath {
 		before, after = oldImportBlocks(change.Diff, line)
-		if !before.matches(oldLines) || !after.matches(strings.Split(head.file.text, "\n")) {
+		if !before.matches(oldLines) || !after.matches(strings.Split(head.text, "\n")) {
 			return false
 		}
 		oldLine = before.start
 	}
-	baseCaller := EnclosingReviewFunctions(oldPath, entry.file.text, oldLine)[0]
+	baseCaller := EnclosingReviewFunctions(oldPath, entry.text, oldLine)[0]
 	if identity := reviewCallerIdentity(entry, baseCaller); baseCaller.Path == "" || identity == "" || identity != reviewCallerIdentity(head, result.Caller) {
 		return false
 	}
@@ -139,7 +130,7 @@ func (r *rechecker) readImportBase(result *ImportedReviewCode, head discussionDe
 	}
 	baseCaller.Revision = r.tree.Commit
 	result.baseCall = strings.TrimSpace(oldLines[oldLine-1])
-	binding, definition, resolved := r.reviewBaseImport(oldPath, reviewImportedCallNames(baseCaller, entry.file.text, oldLine))
+	binding, definition, resolved := r.reviewBaseImport(oldPath, reviewImportedCallNames(baseCaller, entry, oldLine))
 	if !resolved {
 		return false
 	}
@@ -151,12 +142,12 @@ func (r *rechecker) readImportBase(result *ImportedReviewCode, head discussionDe
 		result.BaseCaller = &baseCaller
 		return true
 	}
-	file := r.discussionDefinitionFile(binding.Path)
-	if len(file.file.data) > maxReviewFunctionBytes {
+	file := r.discussionDefinitionFile(binding.Path, false)
+	if len(file.data) > maxReviewFunctionBytes {
 		return false
 	}
-	result.baseDefinition = EnclosingReviewFunctions(binding.Path, file.file.text, definition.start)[0]
-	old := reviewImportedModule(binding.Path, file.file.text)
+	result.baseDefinition = EnclosingReviewFunctions(binding.Path, file.text, definition.start)[0]
+	old := reviewImportedModule(binding.Path, file.text)
 	changedModule := old.Path != result.Implementation.Path || old.Quote != result.Implementation.Quote
 	if changedModule {
 		old.Revision = r.tree.Commit
@@ -180,9 +171,9 @@ func (r *rechecker) reviewBaseImport(caller string, calls []string) (discussionN
 		target := targets[0]
 		paths := target.paths
 		if !target.goPackage {
-			paths = slices.DeleteFunc(slices.Clone(paths), func(p string) bool { return !r.discussionDefinitionFile(p).parsed })
+			paths = slices.DeleteFunc(slices.Clone(paths), func(p string) bool { return !r.discussionDefinitionFile(p, false).parsed })
 		}
-		b, d, ok := r.scopedDiscussionDefinition(paths, caller, name)
+		b, d, ok := r.importedDefinition(paths, caller, name, target)
 		if !ok || !b.Bound || binding.Path != "" && (binding.Path != b.Path || binding.Key != b.Key) {
 			return discussionNamedBinding{}, discussionDefinition{}, false
 		}
@@ -281,28 +272,27 @@ func (b importLineBlock) uniqueReturn(caller Citation) int {
 			return ok && record(line)
 		})
 	default:
-		body, bodyLine := javascriptReviewBody(caller.Quote)
-		depth, _, ok := javascriptNesting(body)
-		if len(body) == 0 || !ok {
+		body, depth, bodyLine := javascriptReviewBody(caller.Quote)
+		if len(body) == 0 {
 			return 0
 		}
 		lines := token.NewFileSet().AddFile(caller.Path, -1, len(body))
 		lines.SetLinesForContent(body)
-		for _, loc := range discussionSymbolToken.FindAllIndex(body, -1) {
+		for _, loc := range discussionSymbolToken().FindAllIndex(body, -1) {
 			if !bytes.Equal(body[loc[0]:loc[1]], []byte("return")) {
 				continue
 			}
 			line := bodyLine + lines.Line(lines.Pos(loc[0])) - 1
 			actual := caller.StartLine + line - 1
 			// A nested JavaScript return may belong to a callback.
-			if actual >= b.start && actual <= end && (depth[loc[0]] != 0 || record(line)) {
+			if actual >= b.start && actual <= end && (depth[loc[0]] != 1 || record(line)) {
 				return 0
 			}
 		}
 	}
 	if found > 0 {
 		text := strings.TrimSpace(b.lines[found-b.start])
-		if site := discussionSymbolToken.FindStringIndex(text); site != nil && site[0] == 0 && text[:site[1]] == "return" {
+		if site := discussionSymbolToken().FindStringIndex(text); site != nil && site[0] == 0 && text[:site[1]] == "return" {
 			return found
 		}
 	}
@@ -441,43 +431,43 @@ func walkPythonReviewStatements(text string, visit func(parser2.Stmt, int) bool)
 }
 
 func javascriptExecutableReviewLine(text string, line int) bool {
-	body, first := javascriptReviewBody(text)
+	body, _, first := javascriptReviewBody(text)
 	lines := bytes.Split(body, []byte{'\n'})
 	relative := line - first
-	return relative >= 0 && relative < len(lines) && slices.ContainsFunc(discussionSymbolToken.FindAll(lines[relative], -1), func(symbol []byte) bool {
+	return relative >= 0 && relative < len(lines) && slices.ContainsFunc(discussionSymbolToken().FindAll(lines[relative], -1), func(symbol []byte) bool {
 		return !bytes.Equal(symbol, []byte{'_'})
 	})
 }
 
-func javascriptReviewBody(text string) ([]byte, int) {
-	code, ok := maskJavaScript(text)
-	if !ok {
-		return nil, 0
+func javascriptReviewBody(text string) ([]byte, []byte, int) {
+	src := parseJavaScript(text)
+	if src == nil {
+		return nil, nil, 0
 	}
-	depth, closes, ok := javascriptNesting(code)
-	if !ok {
-		return nil, 0
-	}
+	code, depth := src.code, src.depth
 	start, kind := 0, "method"
-	if m := javascriptDeclaration.FindSubmatchIndex(code); m != nil && depth[m[2]] == 0 {
+	if m := javascriptDeclaration().FindSubmatchIndex(code); m != nil && depth[m[2]] == 0 {
 		start, kind = m[7], string(code[m[4]:m[5]])
-	} else if m := javascriptMethod.FindSubmatchIndex(code); m != nil {
+	} else if m := javascriptMethod().FindSubmatchIndex(code); m != nil {
 		start = m[1] - 1
 	}
 	if start == 0 {
-		return nil, 0
+		return nil, nil, 0
 	}
-	open, end, ok := javascriptDefinitionEnd(code, depth, closes, start, kind)
-	if !ok || code[open] != '{' {
-		return nil, 0
+	open, end, ok := src.definitionEnd(start, kind)
+	if !ok || code[open] != '{' || depth[open] != 0 {
+		return nil, nil, 0
 	}
-	return code[open+1 : end-1], 1 + bytes.Count(code[:open], []byte{'\n'})
+	return code[open+1 : end-1], depth[open+1 : end-1], 1 + bytes.Count(code[:open], []byte{'\n'})
 }
 
 // Read calls at their physical source location and rule out local shadows.
-func reviewCallNames(p, text string, line int) []string {
+func reviewImportedCallNames(body Citation, entry discussionDefinitionFile, line int) []string {
+	p, text := body.Path, entry.text
 	var found []string
 	switch path.Ext(p) {
+	case ".js", ".mjs", ".cjs":
+		return reviewJavaScriptCalls(body, line)
 	case ".go":
 		fset := token.NewFileSet()
 		file, err := parser.ParseFile(fset, p, text, 0)
@@ -498,17 +488,16 @@ func reviewCallNames(p, text string, line int) []string {
 		})
 		return found
 	}
-	module, err := parser2.ParseFile(p, text)
-	if err != nil {
+	if entry.python == nil {
 		return nil
 	}
-	bindings := symbols2.Build(module).Root
+	bindings := symbols2.Build(entry.python).Root
 	lines := strings.Split(text, "\n")
 	if line < 1 || line > len(lines) {
 		return nil
 	}
 	changed := lines[line-1]
-	for _, loc := range discussionSymbolToken.FindAllStringIndex(changed, -1) {
+	for _, loc := range discussionSymbolToken().FindAllStringIndex(changed, -1) {
 		if !strings.HasPrefix(strings.TrimLeft(changed[loc[1]:], " \t"), "(") {
 			continue
 		}
@@ -524,19 +513,16 @@ func reviewCallNames(p, text string, line int) []string {
 }
 
 func reviewJavaScriptCalls(body Citation, line int) []string {
-	code, ok := maskJavaScript(body.Quote)
-	if !ok || bytes.IndexByte(code, '\\') >= 0 {
+	src := parseJavaScript(body.Quote)
+	if src == nil || bytes.IndexByte(src.code, '\\') >= 0 {
 		return nil
 	}
-	_, closes, ok := javascriptNesting(code)
-	if !ok {
-		return nil
-	}
+	code, closes := src.code, src.closes
 	positions := token.NewFileSet().AddFile("review.js", -1, len(code))
 	positions.SetLinesForContent(code)
 	var calls []string
 	uncertain := map[string]bool{}
-	for _, loc := range discussionSymbolToken.FindAllIndex(code, -1) {
+	for _, loc := range discussionSymbolToken().FindAllIndex(code, -1) {
 		name := string(code[loc[0]:loc[1]])
 		base, _, _ := strings.Cut(name, ".")
 		prefix := bytes.TrimRight(code[:loc[0]], " \t\r\n\v\f")

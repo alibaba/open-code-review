@@ -15,6 +15,7 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 )
@@ -22,10 +23,10 @@ import (
 const maxCitationQuote = 2000
 
 type citationFile struct {
-	data   []byte
-	text   string
-	digest string
-	goDoc  *goEvidence
+	data    []byte
+	text    string
+	digest  string
+	parseGo func() *goEvidence
 }
 
 type lineAnchor struct {
@@ -41,9 +42,17 @@ type goEvidence struct {
 func newCitationFile(p string, data []byte) citationFile {
 	f := citationFile{data: data, text: strings.ReplaceAll(string(data), "\r\n", "\n"), digest: Digest(data)}
 	if strings.HasSuffix(p, ".go") {
-		f.goDoc = parseGoEvidence(p, data)
+		f.parseGo = sync.OnceValue(func() *goEvidence { return parseGoEvidence(p, data) })
 	}
 	return f
+}
+
+// File identity and discussion lookup often need only the original bytes.
+func (f citationFile) goDoc() *goEvidence {
+	if f.parseGo == nil {
+		return nil
+	}
+	return f.parseGo()
 }
 
 func parseGoEvidence(p string, data []byte) *goEvidence {
@@ -81,6 +90,7 @@ func parseGoEvidence(p string, data []byte) *goEvidence {
 		whole:   Digest([]byte(whole + "\x00" + strings.Join(comments, "\x00"))),
 		anchors: make(map[string]lineAnchor),
 	}
+	remaining := f.Comments
 	for _, decl := range f.Decls {
 		name := declarationName(decl)
 		if name == "" {
@@ -95,8 +105,11 @@ func parseGoEvidence(p string, data []byte) *goEvidence {
 			continue
 		}
 		parts := append(slices.Clone(base), parsed)
-		for _, group := range f.Comments {
-			if group.Pos() >= decl.Pos() && group.End() <= decl.End() {
+		// Both declarations and comment groups are in source order.
+		for len(remaining) > 0 && remaining[0].End() <= decl.End() {
+			group := remaining[0]
+			remaining = remaining[1:]
+			if group.Pos() >= decl.Pos() {
 				for _, c := range group.List {
 					parts = append(parts, c.Text)
 				}
@@ -169,10 +182,10 @@ func (f citationFile) cite(p, revision string, start, end int) (Citation, error)
 		return Citation{}, fmt.Errorf("citation must contain between 1 and %d bytes of text", maxCitationQuote)
 	}
 	c := Citation{Kind: discoveryKind(p), Path: p, Revision: revision, StartLine: start, EndLine: end, Quote: quote}
-	if f.goDoc != nil {
+	if doc := f.goDoc(); doc != nil {
 		var nameMatch string
 		var digestMatch string
-		for name, anchor := range f.goDoc.anchors {
+		for name, anchor := range doc.anchors {
 			if anchor.digest != "" && start >= anchor.start && end <= anchor.end {
 				if nameMatch != "" {
 					nameMatch = ""
@@ -192,8 +205,8 @@ func (f citationFile) cite(p, revision string, start, end int) (Citation, error)
 }
 
 func (f citationFile) contextDigest() string {
-	if f.goDoc != nil {
-		return f.goDoc.whole
+	if doc := f.goDoc(); doc != nil {
+		return doc.whole
 	}
 	return f.digest
 }
@@ -239,40 +252,47 @@ func checkSupplemental(c Citation) error {
 
 func (f citationFile) match(c Citation) (lineAnchor, bool) {
 	if c.Anchor != "" {
-		if f.goDoc == nil {
+		doc := f.goDoc()
+		if doc == nil {
 			return lineAnchor{}, false
 		}
-		a, found := f.goDoc.anchors[c.Anchor]
+		a, found := doc.anchors[c.Anchor]
 		return a, found
 	}
 	if c.ContextDigest == "" || c.ContextDigest != f.contextDigest() ||
 		Digest([]byte(c.Quote)) != c.Digest || c.Quote == "" {
 		return lineAnchor{}, false
 	}
-	lines := strings.Split(strings.TrimSuffix(f.text, "\n"), "\n")
 	width := c.EndLine - c.StartLine + 1
-	isMatch := func(first int) bool {
-		return first >= 0 && first+width <= len(lines) && strings.Join(lines[first:first+width], "\n") == c.Quote
-	}
-	if width < 1 || width > len(lines) {
+	if c.EndLine < c.StartLine || width != strings.Count(c.Quote, "\n")+1 {
 		return lineAnchor{}, false
 	}
-	if isMatch(c.StartLine - 1) {
+	text := strings.TrimSuffix(f.text, "\n")
+	lines := strings.Split(text, "\n")
+	if c.StartLine > 0 && c.EndLine <= len(lines) && strings.Join(lines[c.StartLine-1:c.EndLine], "\n") == c.Quote {
 		return lineAnchor{c.StartLine, c.EndLine, c.Digest}, true
 	}
-	match := -1
-	for i := 0; i+width <= len(lines); i++ {
-		if isMatch(i) {
-			if match >= 0 {
-				return lineAnchor{}, false
-			}
-			match = i
-		}
-	}
-	if match >= 0 {
-		return lineAnchor{match + 1, match + width, c.Digest}, true
+	if line, _ := uniqueQuoteLine(text, c.Quote); line > 0 {
+		return lineAnchor{line, line + width - 1, c.Digest}, true
 	}
 	return lineAnchor{}, false
+}
+
+// A moved quote must occupy complete lines and have only one possible location.
+// Check overlapping occurrences too, even when they share a newline.
+func uniqueQuoteLine(text, quote string) (line int, ambiguous bool) {
+	if quote == "" {
+		return 0, false
+	}
+	text, quote = "\n"+text+"\n", "\n"+quote+"\n"
+	first := strings.Index(text, quote)
+	if first < 0 {
+		return 0, false
+	}
+	if strings.Contains(text[first+1:], quote) {
+		return 0, true
+	}
+	return 1 + strings.Count(text[:first], "\n"), false
 }
 
 func (c Citation) atCurrent(p string, a lineAnchor) Citation {

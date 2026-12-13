@@ -32,7 +32,7 @@ class Local(Base):
             return
         self.batch_cursor = pages[-1]
 `
-	repo := newDiscoveryRepo(t)
+	repo := newKnowledgeRepo(t)
 	repo.write(local, localBase)
 	repo.write(driver, driverBase)
 	base := repo.commit("accept cursor tracking")
@@ -42,9 +42,7 @@ class Local(Base):
 		landing: &DiscussionLanding{OriginalRevision: base.Commit, OriginalStart: 7, OriginalEnd: 7, LandedStart: 7, Quote: boundary, MergedAt: merged}}
 	discovered := discoverWithoutRules(t, base, DiscoverOptions{Paths: []string{local}, Discussions: []Discussion{general, landed}})
 	db := testStore(t)
-	if err := db.Save(t.Context(), discovered.DiscussionObservations()); err != nil {
-		t.Fatal(err)
-	}
+	requireNoError(t, db.Save(t.Context(), discovered.DiscussionObservations()))
 	records := storedFacts(t, db)
 	if len(records) != 2 {
 		t.Fatalf("expected both dated discussions, got %+v", records)
@@ -74,15 +72,13 @@ class Local(Base):
 			if len(got) != 2 || got[0].Citations[0].Reference != tc.first.ID {
 				t.Fatalf("unexpected first source for %s: %s\n%s\n%s", tc.name, text, localChange.Diff, driverChange.Diff)
 			}
-			if strings.Index(text, tc.first.Body) < 0 || strings.Index(text, tc.first.Body) >= strings.Index(text, got[1].Citations[0].Quote) {
+			if first := strings.Index(text, tc.first.Body); first < 0 || first >= strings.Index(text, got[1].Citations[0].Quote) {
 				t.Fatalf("the reviewer did not receive the selected sources in order: %s", text)
 			}
 		})
 	}
 	before, err := time.Parse(time.RFC3339, merged)
-	if err != nil {
-		t.Fatal(err)
-	}
+	requireNoError(t, err)
 	head.Now = before.Add(-time.Nanosecond)
 	early := ReviewSnapshot(checkedFacts(t, head, records))
 	if got, text := early.ForReview(paths, names, []model.Diff{localChange, driverChange}); len(got) != 1 || strings.Contains(text, landed.Body) {
@@ -104,7 +100,7 @@ func TestWithDirectCalleeEvidenceKeepsAnIndependentCurrentWitness(t *testing.T) 
 async def width(items):
     return min(len(items), DEFAULT_WIDTH)
 `
-	repo := newDiscoveryRepo(t)
+	repo := newKnowledgeRepo(t)
 	repo.write(callee, content)
 	repo.write(caller, "from .sizing import width\n\nasync def enqueue(items):\n    return await width(items)\n")
 	const testPath = "work/test_sizing.py"

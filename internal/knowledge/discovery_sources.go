@@ -5,6 +5,7 @@ package knowledge
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -12,7 +13,6 @@ import (
 	"maps"
 	"os/exec"
 	"path"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -30,7 +30,7 @@ const (
 )
 
 func (o DiscoverOptions) protected(p string) bool {
-	return !validPath(p) || o.exports[p] || privateDiscoveryPath(p) || discoveryCredential.MatchString(p) ||
+	return !validPath(p) || o.exports[p] || privateDiscoveryPath(p) || discoveryCredential().MatchString(p) ||
 		(o.allowPath != nil && !o.allowPath(p)) || (o.FileFilter != nil && o.FileFilter.IsUserExcluded(p))
 }
 
@@ -323,7 +323,7 @@ func (t Tree) discoverySources(ctx context.Context, opts DiscoverOptions, result
 		}
 		opts.Discussions = slices.DeleteFunc(opts.Discussions, func(d Discussion) bool {
 			when, ok := latest[discussionSourceID(d.ID)]
-			return ok && !discussionTime(d).After(when)
+			return ok && !d.AvailableAt().After(when)
 		})
 	}
 	commits, err := t.discoveryHistory(ctx, opts, result)
@@ -463,13 +463,38 @@ func (t Tree) discoverySources(ctx context.Context, opts DiscoverOptions, result
 }
 
 func rankDiscoveryFiles(blobs []discoveryBlob, files map[string]discoveryBlob, priority []string, explicit int) []discoveryBlob {
-	var ranked, code, config []discoveryBlob
-	seen := map[string]bool{}
+	// An unchanged sibling often holds the policy a changed caller consumes.
+	directories := map[string]int{}
+	companions := map[string]bool{}
+	for _, p := range priority[:explicit] {
+		plain, _ := discoveryTestPath(p)
+		companions[plain] = true
+		for d := path.Dir(p); d != "."; d = path.Dir(d) {
+			directories[d] = strings.Count(d, "/") + 1
+		}
+	}
+	proximity := func(b discoveryBlob) int {
+		if explicit == 0 {
+			return 0
+		}
+		if p, test := discoveryTestPath(b.path); test && companions[p] {
+			return 1 + len(directories)
+		}
+		for d := path.Dir(b.path); d != "."; d = path.Dir(d) {
+			if score := directories[d]; score > 0 {
+				return score
+			}
+		}
+		return 0
+	}
+	ranked := make([]discoveryBlob, 0, len(blobs))
+	var code, config []discoveryBlob
+	scores := make(map[string]int, len(blobs))
 	add := func(b discoveryBlob, preferred bool) {
-		if b.oid == "" || seen[b.path] {
+		if _, seen := scores[b.path]; seen || b.oid == "" {
 			return
 		}
-		seen[b.path] = true
+		scores[b.path] = proximity(b)
 		switch {
 		case preferred:
 			ranked = append(ranked, b)
@@ -485,30 +510,11 @@ func rankDiscoveryFiles(blobs []discoveryBlob, files map[string]discoveryBlob, p
 	for _, b := range blobs {
 		add(b, false)
 	}
-	// An unchanged sibling often holds the policy a changed caller consumes.
-	directories := map[string]int{}
-	companions := map[string]bool{}
-	for _, p := range priority[:explicit] {
-		plain, _ := discoveryTestPath(p)
-		companions[plain] = true
-		for d := path.Dir(p); d != "."; d = path.Dir(d) {
-			directories[d] = strings.Count(d, "/") + 1
-		}
+	if explicit != 0 {
+		nearFirst := func(a, b discoveryBlob) int { return scores[b.path] - scores[a.path] }
+		slices.SortStableFunc(code, nearFirst)
+		slices.SortStableFunc(config, nearFirst)
 	}
-	proximity := func(b discoveryBlob) int {
-		if p, test := discoveryTestPath(b.path); test && companions[p] {
-			return 1 + len(directories)
-		}
-		for d := path.Dir(b.path); d != "."; d = path.Dir(d) {
-			if score := directories[d]; score > 0 {
-				return score
-			}
-		}
-		return 0
-	}
-	nearFirst := func(a, b discoveryBlob) int { return proximity(b) - proximity(a) }
-	slices.SortStableFunc(code, nearFirst)
-	slices.SortStableFunc(config, nearFirst)
 	// Keep configuration represented alongside implementation in larger trees.
 	for len(code)+len(config) > 0 {
 		n := min(3, len(code))
@@ -528,7 +534,7 @@ func (t Tree) discoveryBlobSources(ctx context.Context, b discoveryBlob, s disco
 		return nil, fmt.Errorf("read discovery blob: %w", err)
 	}
 	if len(data) != b.size {
-		return nil, errors.New("Git blob size differs from tree entry")
+		return nil, errors.New("discovery blob size differs from Git tree entry")
 	}
 	return discoveryExcerpts(data, s, budget, result, focus), nil
 }
@@ -594,17 +600,17 @@ func (t Tree) discoveryPastSources(ctx context.Context, opts DiscoverOptions, co
 
 const credentialKey = `(?:api[_-]?key|auth[_-]?token|access[_-]?token|client[_-]?secret|password|passwd)`
 
-var discoveryCredential = regexp.MustCompile(`(?im)-----BEGIN [A-Z ]*PRIVATE KEY-----|\b(?:github_pat_|gh[pousr]_|glpat-|sk-(?:proj-|live_)?)[a-z0-9_-]{16,}|\b(?:AKIA|ASIA)[A-Z0-9]{16}\b|\bbearer[ \t]+[a-z0-9._~+/=-]{12,}|://[^\s/@:]+:[^\s/@]+@|` +
+var discoveryCredential = lazyRegexp(`(?im)-----BEGIN [A-Z ]*PRIVATE KEY-----|\b(?:github_pat_|gh[pousr]_|glpat-|sk-(?:proj-|live_)?)[a-z0-9_-]{16,}|\b(?:AKIA|ASIA)[A-Z0-9]{16}\b|\bbearer[ \t]+[a-z0-9._~+/=-]{12,}|://[^\s/@:]+:[^\s/@]+@|` +
 	credentialKey + `["']?\s*[:=]\s*["'][^"'\s$]{4,}["']|^[ \t]*(?:export[ \t]+)?(?:[a-z0-9_.-]+[_.-])?(?:` + credentialKey + `|token|secret)` +
 	`[ \t]*[:=][ \t]*[a-z0-9_+./:@!?%=-][a-z0-9_+./:@!?%$=-]*[ \t]*(?:[#;][^\r\n]*)?\r?$`)
 
-var decisionLine = regexp.MustCompile(`(?i)\b(if|else|unless|switch|case|when|require|assert|check|constraint|limit|minimum|maximum|enum|default|reject|throw|raise)\b`)
+var decisionLine = lazyRegexp(`(?i)\b(if|else|unless|switch|case|when|require|assert|check|constraint|limit|minimum|maximum|enum|default|reject|throw|raise)\b`)
 
 func discoveryExcerpts(data []byte, source discoverySource, budget int, result *DiscoveryResult, focus []int) []discoverySource {
 	if !utf8.Valid(data) || bytes.IndexByte(data, 0) >= 0 {
 		return nil
 	}
-	if discoveryCredential.Match(data) {
+	if discoveryCredential().Match(data) {
 		result.limit("omitted sources containing credential-shaped text")
 		return nil
 	}
@@ -631,7 +637,7 @@ func discoveryExcerpts(data []byte, source discoverySource, budget int, result *
 		start, used, score := i, 0, 0
 		for i < len(lines) && i-start < 60 && used+len(lines[i])+1 <= budget/2 {
 			used += len(lines[i]) + 1
-			if decisionLine.MatchString(lines[i]) {
+			if decisionLine().MatchString(lines[i]) {
 				score++
 			}
 			i++
@@ -752,7 +758,7 @@ func (t Tree) discoveryDiscussions(ctx context.Context, opts DiscoverOptions, re
 	var eligible []Discussion
 	originals := landingFiles{}
 	for _, d := range opts.Discussions {
-		if discoveryCredential.MatchString(d.ID) || discoveryCredential.MatchString(d.URL) {
+		if discoveryCredential().MatchString(d.ID) || discoveryCredential().MatchString(d.URL) {
 			result.limit("omitted sources containing credential-shaped text")
 			continue
 		}
@@ -760,7 +766,7 @@ func (t Tree) discoveryDiscussions(ctx context.Context, opts DiscoverOptions, re
 			result.limit("withheld discussions without a last-edit timestamp at the historical cutoff")
 			continue
 		}
-		if discussionTime(d).After(cutoff) {
+		if d.AvailableAt().After(cutoff) {
 			result.limit("withheld discussions edited after the cutoff")
 			continue
 		}
@@ -770,7 +776,7 @@ func (t Tree) discoveryDiscussions(ctx context.Context, opts DiscoverOptions, re
 			d.UpdatedAt = published.UTC().Format(time.RFC3339Nano)
 		}
 		if d.Revision != "" && !r.ancestor(d.Revision) && !d.hasSourceAnchor() {
-			if d.remote != nil && opts.allowed(d.Path) && discoveryKind(d.Path) != "documentation" && !discoveryCredential.MatchString(d.Body) {
+			if d.remote != nil && opts.allowed(d.Path) && discoveryKind(d.Path) != "documentation" && !discoveryCredential().MatchString(d.Body) {
 				d = r.landDiscussion(d, cutoff, originals, result)
 			}
 			if d.landing == nil {
@@ -784,17 +790,14 @@ func (t Tree) discoveryDiscussions(ctx context.Context, opts DiscoverOptions, re
 			result.withholdEdition(t.Commit, d, Digest([]byte(opts.Scope)))
 			continue
 		}
-		p := d.Path
-		if p == "" {
-			p = opts.discussionFile
-		}
-		if p != "" && (!opts.allowed(p) || discoveryKind(p) == "documentation") || discoveryCredential.MatchString(d.Body) {
+		p := cmp.Or(d.Path, opts.discussionFile)
+		if p != "" && (!opts.allowed(p) || discoveryKind(p) == "documentation") || discoveryCredential().MatchString(d.Body) {
 			result.withholdFilteredEdition(t.Commit, d, opts.discussionFile)
 			continue
 		}
 		if d.Revision != "" && d.Revision != t.Commit && d.landing == nil && !d.hasSourceAnchor() && opts.allowed(p) && discoveryKind(p) != "documentation" {
 			prior, current := r.atRevision(d.Revision).file(p), r.file(p)
-			for _, file := range []checkedFile{prior, current} {
+			for _, file := range []*checkedFile{prior, current} {
 				if file.err != nil && !errors.Is(file.err, errIneligibleFile) {
 					return nil, time.Time{}, file.err
 				}
@@ -815,7 +818,7 @@ func (t Tree) discoveryDiscussions(ctx context.Context, opts DiscoverOptions, re
 	}
 	// Prefer the latest available correction when a long conversation is sampled.
 	slices.SortStableFunc(eligible, func(a, b Discussion) int {
-		return discussionTime(b).Compare(discussionTime(a))
+		return b.AvailableAt().Compare(a.AvailableAt())
 	})
 	return eligible, cutoff, nil
 }
@@ -825,7 +828,7 @@ func latestDiscussionInputs(eligible []Discussion, cutoff time.Time) []Discussio
 	var active []Discussion
 	for _, d := range eligible {
 		if i, ok := positions[d.ID]; ok {
-			if d.landing != nil && active[i].landing == nil && discussionTime(d).Equal(discussionTime(active[i])) {
+			if d.landing != nil && active[i].landing == nil && d.AvailableAt().Equal(active[i].AvailableAt()) {
 				active[i] = d
 			}
 			continue
@@ -836,7 +839,7 @@ func latestDiscussionInputs(eligible []Discussion, cutoff time.Time) []Discussio
 	conflicts := map[string]bool{}
 	for _, d := range eligible {
 		best := active[positions[d.ID]]
-		if discussionTime(d).Equal(discussionTime(best)) && (d.Body != best.Body || d.Path != best.Path || d.URL != best.URL ||
+		if d.AvailableAt().Equal(best.AvailableAt()) && (d.Body != best.Body || d.Path != best.Path || d.URL != best.URL ||
 			d.ExpiresAt != best.ExpiresAt || !matchesDiscussionOrigin(best.Revision, best.landing.value(), d.Revision, d.landing)) {
 			conflicts[d.ID] = true
 		}
@@ -847,11 +850,9 @@ func latestDiscussionInputs(eligible []Discussion, cutoff time.Time) []Discussio
 	})
 }
 
-func discussionTime(d Discussion) time.Time {
-	stamp := d.UpdatedAt
-	if stamp == "" {
-		stamp = d.CreatedAt
-	}
+// AvailableAt is the last edit (or creation) time, delayed until publication for draft reviews.
+func (d Discussion) AvailableAt() time.Time {
+	stamp := cmp.Or(d.UpdatedAt, d.CreatedAt)
 	when, _ := time.Parse(time.RFC3339, stamp) // validateDiscussions already checked nonempty timestamps.
 	if published, _ := time.Parse(time.RFC3339Nano, d.PublishedAt); published.After(when) {
 		return published

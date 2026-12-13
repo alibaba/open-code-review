@@ -5,6 +5,7 @@ package knowledge
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha1"
 	"crypto/sha256"
@@ -122,13 +123,11 @@ func gitlabDiscussionPosition(revision string, line int, span *gitlabDiscussionR
 
 func usableLandingQuote(quote string) bool {
 	return len(quote) <= 600 && strings.ContainsFunc(quote, unicode.IsLetter) &&
-		utf8.ValidString(quote) && !strings.ContainsRune(quote, 0) && !discoveryCredential.MatchString(quote)
+		utf8.ValidString(quote) && !strings.ContainsRune(quote, 0) && !discoveryCredential().MatchString(quote)
 }
 
 func githubDiscussionPosition(rev string, start, end int, hunk string) (discussionPosition, bool) {
-	if start == 0 {
-		start = end
-	}
+	start = cmp.Or(start, end)
 	p := discussionPosition{revision: rev, start: start, end: end}
 	if !p.valid() || len(hunk) > 64<<10 {
 		return discussionPosition{}, false
@@ -208,10 +207,7 @@ func (p discussionPR) loadMerge(ctx context.Context, api discussionAPI) *discuss
 			record.Project <= 0 || record.Project != record.Target || !strings.EqualFold(record.URL, p.link) {
 			return nil
 		}
-		merge.revision, merge.mergedAt = record.SHA, record.At
-		if merge.revision == "" {
-			merge.revision = record.Squash
-		}
+		merge.revision, merge.mergedAt = cmp.Or(record.SHA, record.Squash), record.At
 	}
 	if _, err := time.Parse(time.RFC3339Nano, merge.mergedAt); err != nil || !validOID(merge.revision) {
 		return nil
@@ -226,7 +222,7 @@ func (d Discussion) LandingReceipt(cutoff time.Time) string {
 		return ""
 	}
 	at, _ := time.Parse(time.RFC3339Nano, d.remote.mergedAt)
-	if at.After(cutoff) || discussionTime(d).After(cutoff) {
+	if at.After(cutoff) || d.AvailableAt().After(cutoff) {
 		return ""
 	}
 	return Digest([]byte(strings.Join([]string{d.ID, d.remote.revision, d.remote.mergedAt, d.position.revision,
@@ -244,16 +240,7 @@ func landingLine(data []byte, quote string) (line int, ambiguous bool) {
 	if !usableLandingQuote(quote) || len(data) > maxEvidenceBytes || bytes.IndexByte(data, 0) >= 0 {
 		return 0, false
 	}
-	text := "\n" + strings.ReplaceAll(string(data), "\r\n", "\n") + "\n"
-	needle := "\n" + quote + "\n"
-	i := strings.Index(text, needle)
-	if i < 0 {
-		return 0, false
-	}
-	if strings.Index(text[i+1:], needle) >= 0 {
-		return 0, true
-	}
-	return 1 + strings.Count(text[:i], "\n"), false
+	return uniqueQuoteLine(strings.ReplaceAll(string(data), "\r\n", "\n"), quote)
 }
 
 func originalLines(data []byte, p discussionPosition) string {

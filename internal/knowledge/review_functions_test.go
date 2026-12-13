@@ -32,6 +32,12 @@ func TestEnclosingReviewFunctionsReturnsExactSpans(t *testing.T) {
 			suffix: "\n\nconst arrow = (x) => x;\n", start: 3, end: 5,
 		},
 		{
+			name: "JavaScript generator after grouped destructuring", path: "pricing.cjs",
+			prefix: "const first = 1, {other} = options;\n",
+			body:   "function * total(amount) {\n  yield amount;\n}",
+			suffix: "\n", start: 2, end: 4,
+		},
+		{
 			name: "JavaScript method", path: "pricing.js",
 			prefix: "class Price {\n",
 			body:   "  total(amount) {\n    return amount + 1;\n  }",
@@ -147,6 +153,8 @@ func TestReviewEffectEvidenceRejectsUnboundOrIncompleteDeclarations(t *testing.T
 		{"Python reassignment", "pricing.py", "ALLOWED = 4\nALLOWED += 1\ndef total():\n    return ALLOWED\n", 4, 1, 1},
 		{"Python global write", "pricing.py", "ALLOWED = 4\ndef total():\n    return ALLOWED\ndef change():\n    global ALLOWED\n    ALLOWED = 0\n", 3, 1, 1},
 		{"Python compound assignment", "pricing.py", "ALLOWED, OTHER = 4, 8\ndef total():\n    return ALLOWED\n", 3, 1, 1},
+		{"Python chained assignment", "pricing.py", "ALLOWED = OTHER = 4\ndef total():\n    return ALLOWED\n", 3, 1, 1},
+		{"Python annotation only", "pricing.py", "ALLOWED: int\ndef total():\n    return ALLOWED\n", 3, 1, 1},
 		{"Python shared line", "pricing.py", "ALLOWED = 4; OTHER = 8\ndef total():\n    return ALLOWED\n", 3, 1, 1},
 		{"Python quote crosses declarations", "pricing.py", "ALLOWED = 4\ndef total():\n    return ALLOWED\n", 3, 1, 2},
 	} {
@@ -165,10 +173,11 @@ func TestJavaScriptRegexMaskPreservesDivisionAndCoordinates(t *testing.T) {
 		"  return other.return / (n + 1) / n++ / n;\r\n}"
 	const source = `const regexp = /[()\/\]]+/gi;` + "\r\n" +
 		"const ratio = {} / 2 / 3;\r\n" + function + "\r\n"
-	masked, ok := maskJavaScript(source)
-	if !ok || len(masked) != len(source) {
-		t.Fatalf("invalid source mask: %q", masked)
+	src := parseJavaScript(source)
+	if src == nil || len(src.code) != len(source) {
+		t.Fatal("invalid source mask")
 	}
+	masked := src.code
 	for _, pattern := range []string{`/[()\/\]]+/gi`, `/[(]/`} {
 		start := strings.Index(source, pattern)
 		if string(masked[start:start+len(pattern)]) != "_"+strings.Repeat(" ", len(pattern)-1) {
@@ -184,14 +193,44 @@ func TestJavaScriptRegexMaskPreservesDivisionAndCoordinates(t *testing.T) {
 	}
 }
 
+func TestJavaScriptImportSyntaxOnDemand(t *testing.T) {
+	const p = "src/use.js"
+	text := "import { apply } from './rules.js';\nfunction use(v) { return apply(v); }\n"
+	r := newRechecker(t.Context(), Tree{})
+	r.files[p] = &checkedFile{citationFile: newCitationFile(p, []byte(text))}
+	if index := r.discussionDefinitionFile(p, false); index.javascript != nil || !index.parsed {
+		t.Fatal("the name index should retain just definition spans")
+	}
+	if imports := r.discussionImportTargets(p, "apply"); len(imports) != 1 || len(imports[0].paths) != 1 || imports[0].paths[0] != "src/rules.js" {
+		t.Fatalf("missing import after name lookup: %+v", imports)
+	}
+	first := r.discussionDefinitionFile(p, true)
+	if first.javascript == nil || r.discussionDefinitionFile(p, true).javascript != first.javascript {
+		t.Fatal("repeated import lookups should share syntax")
+	}
+}
+
+func TestJavaScriptNestingKeepsInnerDeclarationsLocal(t *testing.T) {
+	text := strings.Repeat("{", 256) + "\nfunction nested() {}\n" + strings.Repeat("}", 256) + "\nfunction outer() {}"
+	got := EnclosingReviewFunctions("src/use.js", text, 2, 4)
+	if got[0].Path != "" || got[1].StartLine != 4 {
+		t.Fatalf("nested declaration escaped its block: %+v", got)
+	}
+	for _, invalid := range []string{"]", "([)]", "{ ["} {
+		if parseJavaScript(invalid) != nil {
+			t.Fatalf("accepted unmatched brackets: %s", invalid)
+		}
+	}
+}
+
 func TestJavaScriptRegexMaskRejectsUnterminatedAndAmbiguousLiterals(t *testing.T) {
 	for _, source := range []string{
 		"const re = /[(]/\nconst bad = /[)\n",
 		"const re = /[(]/gg;\n",
 		"if (ok) {} /[)]/.test(value);\n",
 	} {
-		if masked, ok := maskJavaScript(source); ok {
-			t.Fatalf("ambiguous or unfinished regex was accepted: %q", masked)
+		if src := parseJavaScript(source); src != nil {
+			t.Fatalf("ambiguous or unfinished regex was accepted: %q", src.code)
 		}
 	}
 }

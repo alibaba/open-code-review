@@ -4,7 +4,6 @@
 package agent
 
 import (
-	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -40,36 +39,30 @@ type reviewReplyTarget struct {
 func isReviewReply(f knowledge.Fact) bool { return f.Origin == "review-reply" }
 
 func (a *Agent) reviewBusinessContext(snapshot knowledge.Snapshot, changes []model.Diff) businessContext {
-	if !slices.ContainsFunc(snapshot, isReviewReply) {
-		return selectBusinessContext(snapshot, changes)
+	if len(snapshot) == 0 {
+		return businessContext{}
 	}
-	drafts, _ := a.businessDrafts(changes)
-	if a.args.SkipFilter {
-		drafts = nil
+	p := newBusinessPatch(changes)
+	if !slices.ContainsFunc(snapshot, isReviewReply) {
+		return p.selectRules(snapshot, nil)
+	}
+	var drafts []model.LlmComment
+	if !a.args.SkipFilter {
+		drafts, _ = a.businessDrafts(changes)
 	}
 	var relevant knowledge.Snapshot
-	replies := map[string]reviewReplyTarget{}
+	var replies []reviewReplyTarget
 	for _, f := range snapshot {
 		if isReviewReply(f) {
-			target, ok := locateReviewReply(f, changes, drafts)
+			target, ok := p.locateReviewReply(f, drafts)
 			if !ok {
 				continue
 			}
-			replies[f.ID] = target
+			replies = append(replies, target)
 		}
 		relevant = append(relevant, f)
 	}
-	b := selectBusinessContext(relevant, changes)
-	for _, f := range b.rules {
-		if target, ok := replies[f.ID]; ok {
-			b.replies = append(b.replies, target)
-		}
-	}
-	if len(b.replies) != 0 {
-		data, _ := json.Marshal(b.replies)
-		b.text += "\nInline replies, candidate locations and current source for rechecking their reasoning:\n" + string(data)
-	}
-	return b
+	return p.selectRules(relevant, replies)
 }
 
 // Keep the concrete current candidate and the authenticated source material
@@ -119,20 +112,19 @@ func (b businessContext) linkedReplyEvidence(drafts []model.LlmComment, nominate
 	if len(assessments) == 0 {
 		return ""
 	}
-	raw, _ := json.Marshal(assessments)
-	return "Linked inline reply evidence for the current findings:\n" + string(raw)
+	return "Linked inline reply evidence for the current findings:\n" + businessEvidenceJSON(assessments)
 }
 
-func locateReviewReply(f knowledge.Fact, changes []model.Diff, drafts []model.LlmComment) (reviewReplyTarget, bool) {
+func (p *businessPatch) locateReviewReply(f knowledge.Fact, drafts []model.LlmComment) (reviewReplyTarget, bool) {
 	if f.ReviewReply == nil || f.ContextStatus() != knowledge.StatusHistorical || len(f.Citations) == 0 {
 		return reviewReplyTarget{}, false
 	}
 	anchor := f.Citations[0]
-	i := slices.IndexFunc(changes, func(d model.Diff) bool { return !d.IsDeleted && d.NewPath == anchor.CurrentPath })
+	i := p.current(anchor.CurrentPath)
 	if i < 0 {
 		return reviewReplyTarget{}, false
 	}
-	change := changes[i]
+	change := p.changes[i]
 	lines := strings.Split(strings.ReplaceAll(change.NewFileContent, "\r\n", "\n"), "\n")
 	currentSource := func(c knowledge.Citation) (knowledge.Citation, bool) {
 		start, end := c.CurrentStartLine, c.CurrentEndLine
@@ -169,7 +161,7 @@ func locateReviewReply(f knowledge.Fact, changes []model.Diff, drafts []model.Ll
 		head := changed.Current
 		head.CurrentPath, head.CurrentStartLine, head.CurrentEndLine = head.Path, head.StartLine, head.EndLine
 		if _, ok := currentSource(head); ok && head.StartLine <= source.StartLine && source.EndLine <= head.EndLine {
-			target.Hunks = reviewedReplyChanges(change, changed)
+			target.Hunks = reviewedReplyChanges(change.NewPath, p.hunks(i), changed)
 			if len(target.Hunks) > 0 {
 				target.Submitted, target.Source, target.Operation = &changed.Submitted, changed.Current, &source
 			}
@@ -194,7 +186,7 @@ func locateReviewReply(f knowledge.Fact, changes []model.Diff, drafts []model.Ll
 	}
 	// The hunk may show supporting code just beyond the anchor, including a
 	// declaration comment or assertions following a test's first operation.
-	for _, h := range diff.ParseHunks(change.Diff) {
+	for _, h := range p.hunks(i) {
 		if h.NewStart > source.EndLine || h.NewStart+h.NewCount <= source.StartLine {
 			continue
 		}
@@ -286,9 +278,7 @@ func (b businessContext) checkLocation(c *businessCheck, lines []changedLine) in
 // excerpts and a disputed passage. Some responses omit its redundant enum.
 func (b businessContext) normalizeLinkedReplyOutcome(c *businessCheck) {
 	if c.Outcome != "" || c.Reference != "" || c.SourceID != "" && c.SourceID != c.ID ||
-		strings.TrimSpace(c.PriorClaim) == "" || strings.TrimSpace(c.ReplyQuote) == "" ||
-		strings.TrimSpace(c.RefutedText) == "" || strings.TrimSpace(c.Trigger) == "" ||
-		strings.TrimSpace(c.Effect) == "" || strings.TrimSpace(c.SourceQuote) == "" {
+		missingBusinessFields(c.PriorClaim, c.ReplyQuote, c.RefutedText, c.Trigger, c.Effect, c.SourceQuote) {
 		return
 	}
 	if b.linkedReplyTarget(*c, false) != nil {
@@ -308,7 +298,7 @@ func (b businessContext) linkedReplyTarget(c businessCheck, requireLine bool) *r
 	return nil
 }
 
-func (b businessContext) replyAmendment(f knowledge.Fact, c *businessCheck, drafts []model.LlmComment, changes []model.Diff) (model.LlmComment, reviewRejection) {
+func (b businessContext) replyAmendment(f knowledge.Fact, c *businessCheck, drafts []model.LlmComment) (model.LlmComment, reviewRejection) {
 	fail := func(code, reason string) (model.LlmComment, reviewRejection) {
 		return model.LlmComment{}, engineRejection(code, reason)
 	}
@@ -321,7 +311,7 @@ func (b businessContext) replyAmendment(f knowledge.Fact, c *businessCheck, draf
 	if c.Reference != "" || c.SourceID != "" && c.SourceID != f.ID {
 		return fail("reply_record_mismatch", "The proposed amendment relied on a different reference from this linked reply.")
 	}
-	i, ok := refutedCandidate(*c, c.Line, drafts)
+	i, ok := c.refutedCandidate(drafts)
 	if !ok {
 		return fail("reply_candidate_mismatch", "The proposed passage was not found in the named original comment at this file and line.")
 	}
@@ -340,7 +330,7 @@ func (b businessContext) replyAmendment(f knowledge.Fact, c *businessCheck, draf
 	}
 	current := citedBusinessLine([]knowledge.Citation{target.Source}, nil, *c)
 	if !current && !(c.Inherited != "" && strings.Contains(c.PriorClaim, c.Inherited) &&
-		strings.Contains(c.RefutedText, c.Inherited) && showsInheritedExpression(*c, changes)) {
+		strings.Contains(c.RefutedText, c.Inherited) && b.patch.showsInheritedExpression(*c)) {
 		return fail("reply_current_source_unverified", "The proposed counterexample excerpt was not found in the current code for this linked reply.")
 	}
 	if !c.projectReplyPassages(f.Finding, drafts[i]) {
@@ -417,7 +407,7 @@ func (c businessCheck) amendReplyFinding(original model.LlmComment) (model.LlmCo
 		original.SuggestionCode = ""
 	}
 	if original.Content == "" && original.SuggestionCode != "" ||
-		original.Content != "" && !businessIdentifier.MatchString(original.Content) {
+		original.Content != "" && !knowledge.HasCodeIdentifier(original.Content) {
 		return model.LlmComment{}, false
 	}
 	return original, true
@@ -467,8 +457,9 @@ func (c businessCheck) corroboratesReply(first businessCheck) bool {
 	if first.ID != c.ID || first.Candidate != c.Candidate || c.DisputedSuggestion != "" && c.DisputedSuggestion != first.DisputedSuggestion {
 		return false
 	}
+	proposals := first.disputedPassages()
 	for _, part := range c.disputedPassages() {
-		if !slices.ContainsFunc(first.disputedPassages(), func(proposed string) bool { return strings.Contains(proposed, part) }) {
+		if !slices.ContainsFunc(proposals, func(proposed string) bool { return strings.Contains(proposed, part) }) {
 			return false
 		}
 	}

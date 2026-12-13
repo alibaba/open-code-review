@@ -57,18 +57,9 @@ func newMemoryFeedback(open memoryOpener) *cobra.Command {
 	cmd.Flags().StringVar(&replacement, "replacement", "", "ID of the replacement rule")
 	_ = cmd.MarkFlagRequired("action")
 	_ = cmd.MarkFlagRequired("reason")
-	cmd.RunE = func(cmd *cobra.Command, args []string) error {
-		store, tree, err := open(cmd, true)
-		if err != nil {
-			return err
-		}
-		defer store.Close()
-		fact, err := store.Feedback(cmd.Context(), tree, args[0], knowledge.Feedback{Action: action, Reason: reason, ReplacementID: replacement})
-		if err != nil {
-			return err
-		}
-		return json.NewEncoder(cmd.OutOrStdout()).Encode(fact)
-	}
+	cmd.RunE = open.run(true, func(ctx context.Context, store *knowledge.Store, tree knowledge.Tree, args []string) (any, error) {
+		return store.Feedback(ctx, tree, args[0], knowledge.Feedback{Action: action, Reason: reason, ReplacementID: replacement})
+	})
 	return cmd
 }
 
@@ -85,43 +76,33 @@ func newMemorySync(open memoryOpener) *cobra.Command {
 	cmd.Flags().StringArrayVar(&at, "at", nil, "prioritize source around path:line at the selected commit (repeatable)")
 	cmd.Flags().StringVar(&asOf, "as-of", "", "only use discussions known by this RFC3339 timestamp")
 	cmd.Flags().StringArrayVar(&sources, "discussions", nil, "PR/MR URL or local discussion JSON (repeatable)")
-	cmd.RunE = func(cmd *cobra.Command, _ []string) error {
-		ctx := cmd.Context()
-		store, tree, err := open(cmd, true)
-		if err != nil {
-			return err
-		}
-		defer store.Close()
+	cmd.RunE = open.run(true, func(ctx context.Context, store *knowledge.Store, tree knowledge.Tree, _ []string) (any, error) {
 		cc, err := loadCommonContext(tree.Repo, rulePath, tree.Commit, 0, 0, true)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		applyCLIExcludes(cc, splitPaths(excludes))
 		rt, err := loadLLMRuntime(cc.Template, llm.ResolveOptions{Provider: provider, Model: model, Context: ctx})
 		if err != nil {
-			return err
+			return nil, err
 		}
 		focus := map[string][]int{}
 		for _, location := range at {
 			p, line, _ := strings.Cut(location, ":")
 			n, err := strconv.Atoi(line)
 			if p == "" || err != nil || n <= 0 {
-				return fmt.Errorf("--at expects a repository path and positive line number, e.g. src/charge.go:42")
+				return nil, fmt.Errorf("--at expects a repository path and positive line number, e.g. src/charge.go:42")
 			}
 			focus[p] = append(focus[p], n)
 			paths = append(paths, p)
 		}
 		cutoff, err := parseMemoryTime(asOf)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		options := knowledge.DiscoverOptions{Scope: scope, Paths: paths, FocusLines: focus, AsOf: cutoff}
-		out, err := syncKnowledge(ctx, store, tree, cc, rt, options, sources, "", nil)
-		if err != nil {
-			return err
-		}
-		return json.NewEncoder(cmd.OutOrStdout()).Encode(out)
-	}
+		return syncKnowledge(ctx, store, tree, cc, rt, options, sources, "", nil)
+	})
 	return cmd
 }
 
@@ -188,74 +169,15 @@ func syncKnowledge(ctx context.Context, store *knowledge.Store, tree knowledge.T
 	if err := store.FilterDiscussionInputs(ctx, reviewTree, &opts); err != nil {
 		return out, err
 	}
-	version, nextEdit := "business-discovery-v2", ""
 	if len(opts.Discussions) != 0 {
-		version = "business-discovery-v6"
-		if opts.Scope != "" && opts.Scope != "." && slices.ContainsFunc(opts.Discussions, func(d knowledge.Discussion) bool { return d.Path == "" }) {
-			// V6 omitted a retirement notice when a pathless edition was
-			// ineligible at an explicitly selected file.
-			version = "business-discovery-v7"
-		}
 		opts.AsOf = cutoff
-		if opts.AsOf.IsZero() {
-			nextEdit = nextDiscussionEdit(opts.Discussions, now)
-		}
 	}
-	var landings []string
-	for _, d := range opts.Discussions {
-		if key := d.LandingReceipt(tree.Now); key != "" {
-			landings = append(landings, key)
-			if slices.ContainsFunc(opts.Discussions, func(copy knowledge.Discussion) bool {
-				return copy.ID == d.ID && copy.LandingReceipt(tree.Now) == ""
-			}) {
-				// Old mixed-source receipts could withhold the entire edition.
-				version = "business-discovery-v8"
-			}
-		}
-	}
-	if slices.ContainsFunc(opts.Discussions, func(d knowledge.Discussion) bool {
-		return d.Path != "" && d.OriginalRevision != "" && d.StartLine > 0
-	}) {
-		version += "-source-anchors"
-	}
-	if slices.ContainsFunc(opts.Discussions, func(d knowledge.Discussion) bool {
-		return d.Path != "" && d.OriginalRevision != "" && d.SourceQuote == "" && d.StartLine == d.EndLine
-	}) {
-		// Earlier imports could omit a file-level or blank-line review
-		// when computing its binding against the accepted tree.
-		version += "-file-revisions"
-	}
-	if len(opts.Discussions) != 0 {
-		version += "-feedback-citations"
-	}
-	focusedCallerVersion := ""
-	if len(opts.FocusLines) > 0 {
-		version += focusedDiscoveryVersion
-	}
-	for p, lines := range opts.FocusLines {
-		if len(lines) != 0 && strings.HasSuffix(p, ".py") {
-			focusedCallerVersion = "python-relative-calls-v4"
-			break
-		}
-	}
-	keyData, err := json.Marshal(struct {
-		Version, Revision, Provider, Model string
-		Live                               bool
-		Options                            knowledge.DiscoverOptions
-		Sources                            []string
-		NextEdit                           string   `json:",omitempty"`
-		Landings                           []string `json:",omitempty"`
-		FocusedCallerVersion               string   `json:",omitempty"`
-	}{Version: version, Revision: tree.Commit, Provider: rt.Provider, Model: rt.Model, Live: budget != nil, Options: opts, Sources: sources, NextEdit: nextEdit, Landings: landings, FocusedCallerVersion: focusedCallerVersion})
+	receipt := discoveryReceipt{Revision: tree.Commit, Provider: rt.Provider, Model: rt.Model, Live: budget != nil, Options: opts, Sources: sources}
+	key, err := receipt.key(tree.Now)
 	if err != nil {
 		return out, err
 	}
-	key := knowledge.Digest(keyData)
-	previous, err := store.ListAt(ctx, "", "", tree.Now)
-	if err != nil {
-		return out, err
-	}
-	refreshed, err := tree.RefreshSchemas(ctx, previous, opts.Scope)
+	refreshed, err := store.RefreshSchemas(ctx, tree, opts.Scope)
 	if err != nil {
 		return out, err
 	}
@@ -327,19 +249,81 @@ func syncKnowledge(ctx context.Context, store *knowledge.Store, tree knowledge.T
 	return out, store.SaveDiscovery(ctx, key, append(result.Facts, discussionUpdates...))
 }
 
+// Keep field order and version suffixes stable. A different digest can
+// cause a paid extraction even when every input is unchanged.
+type discoveryReceipt struct {
+	Version, Revision, Provider, Model string
+	Live                               bool
+	Options                            knowledge.DiscoverOptions
+	Sources                            []string
+	NextEdit                           string   `json:",omitempty"`
+	Landings                           []string `json:",omitempty"`
+	FocusedCallerVersion               string   `json:",omitempty"`
+}
+
+func (r discoveryReceipt) key(at time.Time) (string, error) {
+	opts := r.Options
+	r.Version = "business-discovery-v2"
+	if len(opts.Discussions) != 0 {
+		r.Version = "business-discovery-v6"
+		if opts.AsOf.IsZero() {
+			r.NextEdit = nextDiscussionEdit(opts.Discussions, at)
+		}
+		landed := make(map[string]bool, len(opts.Discussions))
+		var anchored, fileRevision bool
+		for _, d := range opts.Discussions {
+			// V6 omitted retirements for pathless edits at an explicit scope.
+			if r.Version == "business-discovery-v6" && d.Path == "" && opts.Scope != "" && opts.Scope != "." {
+				r.Version = "business-discovery-v7"
+			}
+			key := d.LandingReceipt(at)
+			if key != "" {
+				r.Landings = append(r.Landings, key)
+			}
+			if prior, seen := landed[d.ID]; seen && prior != (key != "") {
+				// Mixed-source receipts could withhold the entire edition.
+				r.Version = "business-discovery-v8"
+			}
+			landed[d.ID] = key != ""
+			if d.Path != "" && d.OriginalRevision != "" {
+				anchored = anchored || d.StartLine > 0
+				fileRevision = fileRevision || d.SourceQuote == "" && d.StartLine == d.EndLine
+			}
+		}
+		if anchored {
+			r.Version += "-source-anchors"
+		}
+		if fileRevision {
+			r.Version += "-file-revisions"
+		}
+		r.Version += "-feedback-citations"
+	}
+	// Older receipts silently skipped priority files with literal brackets.
+	if slices.ContainsFunc(opts.Paths, func(p string) bool { return strings.ContainsAny(p, "[]") }) {
+		r.Version += "-literal-brackets"
+	}
+	if len(opts.FocusLines) > 0 {
+		r.Version += focusedDiscoveryVersion
+	}
+	for p, lines := range opts.FocusLines {
+		if len(lines) != 0 && strings.HasSuffix(p, ".py") {
+			r.FocusedCallerVersion = "python-relative-calls-v4"
+			break
+		}
+	}
+	data, err := json.Marshal(r)
+	if err != nil {
+		return "", err
+	}
+	return knowledge.Digest(data), nil
+}
+
 // A live receipt stays valid until another supplied edition becomes visible.
 // An explicit replay cutoff already forms part of the receipt.
 func nextDiscussionEdit(discussions []knowledge.Discussion, now time.Time) string {
 	var next time.Time
 	for _, d := range discussions {
-		stamp := d.UpdatedAt
-		if stamp == "" {
-			stamp = d.CreatedAt
-		}
-		at, _ := time.Parse(time.RFC3339Nano, stamp)
-		if pub, _ := time.Parse(time.RFC3339Nano, d.PublishedAt); pub.After(at) {
-			at = pub
-		}
+		at := d.AvailableAt()
 		if at.After(now) && (next.IsZero() || at.Before(next)) {
 			next = at
 		}

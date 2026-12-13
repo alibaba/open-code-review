@@ -4,9 +4,9 @@
 package knowledge
 
 import (
+	"cmp"
 	"errors"
 	"path"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -20,21 +20,19 @@ func (t Tree) directDiscussionSources(r *rechecker, opts DiscoverOptions, notes 
 	var out []Fact
 	for _, d := range notes {
 		key := d.editionKey()
-		if d.UpdatedAt == "" || seen[key] || discoveryCredential.MatchString(d.Body) {
+		if d.UpdatedAt == "" || seen[key] || discoveryCredential().MatchString(d.Body) {
 			continue
 		}
 		seen[key] = true
-		p := d.Path
-		if p == "" {
-			p = opts.discussionFile
-		}
+		p := cmp.Or(d.Path, opts.discussionFile)
 		if !opts.allowed(p) || discoveryKind(p) == "documentation" {
 			continue
 		}
-		var file checkedFile
+		var sourceHash string
 		var anchor *Citation
 		if d.hasSourceAnchor() {
-			file = r.atRevision(d.OriginalRevision).file(p)
+			file := r.atRevision(d.OriginalRevision).file(p)
+			sourceHash = file.digest
 			line, ok := d.sourceAnchor(file)
 			if !ok {
 				result.limit("withheld discussion sources whose supplied revision and lines could not be checked")
@@ -43,15 +41,16 @@ func (t Tree) directDiscussionSources(r *rechecker, opts DiscoverOptions, notes 
 			}
 			anchor = &line
 		} else {
-			file = r.file(p)
+			file := r.file(p)
 			if d.landing != nil && uniqueLandingLine(file.data, d.landing.Quote) == 0 {
 				file = r.atRevision(d.Revision).file(p)
 			}
 			if file.err != nil && !errors.Is(file.err, errIneligibleFile) {
 				return nil, file.err
 			}
+			sourceHash = file.digest
 			if d.landing != nil && file.err != nil && d.landing.OriginalDigest != "" {
-				file.digest = d.landing.OriginalDigest
+				sourceHash = d.landing.OriginalDigest
 			} else if file.err != nil || d.landing == nil && len(discoveryExcerpts(file.data, discoverySource{Kind: discoveryKind(p)}, 1000, result, nil)) == 0 {
 				result.limit("withheld discussion sources without an admissible implementation at the named file")
 				result.withholdFilteredEdition(t.Commit, d, opts.discussionFile)
@@ -79,7 +78,7 @@ func (t Tree) directDiscussionSources(r *rechecker, opts DiscoverOptions, notes 
 			}
 		}
 		f := Fact{Category: CategoryDiscussionSource, Authority: AuthorityHistorical, Origin: "discovery", Revision: t.Commit,
-			Source: p, Scope: p, SourceHash: file.digest, ObservedAt: d.UpdatedAt, ExpiresAt: d.ExpiresAt, DiscussionBody: d.Body, DiscussionAnchor: anchor}
+			Source: p, Scope: p, SourceHash: sourceHash, ObservedAt: d.UpdatedAt, ExpiresAt: d.ExpiresAt, DiscussionBody: d.Body, DiscussionAnchor: anchor}
 		for _, e := range excerpts {
 			c := Citation{Kind: "discussion", Path: d.Path, Revision: d.Revision, Reference: d.ID, URL: d.URL,
 				ObservedAt: d.UpdatedAt, Digest: e.digest, Quote: e.Text, StartLine: e.StartLine, EndLine: e.StartLine + strings.Count(e.Text, "\n"), Landing: d.landing, ReplySource: d.reviewReplySource()}
@@ -155,6 +154,7 @@ func (r *rechecker) atRevision(commit string) *rechecker {
 	tree := r.tree
 	tree.Commit, tree.Workspace = commit, false
 	origin := newRechecker(r.ctx, tree)
+	origin.origins, origin.blobs = r.origins, r.blobs
 	r.origins[commit] = origin
 	return origin
 }
@@ -258,18 +258,16 @@ func (r *rechecker) checkAnchoredDiscussion(c Checked) Checked {
 		return c
 	}
 	c.historyWitness, c.historySide = r.projectDiscussionAnchor(a, before), "right"
+	accepted := r
 	if r.reviewBase != "" {
-		accepted := r.atRevision(r.reviewBase).projectDiscussionAnchor(a, before)
-		if c.historyWitness == nil && accepted != nil {
-			c.historyWitness, c.historySide, c.historyOnly = accepted, "left", true
+		accepted = r.atRevision(r.reviewBase)
+		baseWitness := accepted.projectDiscussionAnchor(a, before)
+		if c.historyWitness == nil && baseWitness != nil {
+			c.historyWitness, c.historySide, c.historyOnly = baseWitness, "left", true
 		}
-		c.historyOnly = c.historyOnly || accepted == nil
+		c.historyOnly = c.historyOnly || baseWitness == nil
 	}
 	if fileOnly && c.historyWitness == nil {
-		accepted := r
-		if r.reviewBase != "" {
-			accepted = r.atRevision(r.reviewBase)
-		}
 		// Once this review's source commit landed, an independently
 		// identifiable file can still carry its file-level discussion.
 		if accepted.ancestor(a.Revision) && sameDiscussionFile(a.Path, before, r.file(a.Path)) {
@@ -282,10 +280,6 @@ func (r *rechecker) checkAnchoredDiscussion(c Checked) Checked {
 	}
 	if c.historyWitness == nil {
 		c.Status, c.Detail = StatusChanged, "discussion's original code could not be located in the reviewed or accepted version"
-		accepted := r
-		if r.reviewBase != "" {
-			accepted = r.atRevision(r.reviewBase)
-		}
 		if accepted.ancestor(a.Revision) {
 			c.Status, c.Detail = StatusHistorical, "verified original discussion in accepted history; its code location is historical"
 		}
@@ -304,7 +298,7 @@ func (r *rechecker) checkAnchoredDiscussion(c Checked) Checked {
 	return c
 }
 
-func (r *rechecker) projectDiscussionAnchor(anchor Citation, before checkedFile) *Citation {
+func (r *rechecker) projectDiscussionAnchor(anchor Citation, before *checkedFile) *Citation {
 	file := r.file(anchor.Path)
 	revision := r.tree.Commit
 	if r.tree.Workspace {
@@ -336,43 +330,40 @@ func (r *rechecker) discussionAtHead(f Fact) Fact {
 	if file.err != nil {
 		return f
 	}
-	excerpts := discoveryExcerpts(file.data, discoverySource{Kind: discoveryKind(f.Scope), Path: f.Scope}, 1000, &DiscoveryResult{}, nil)
-	for _, s := range excerpts {
-		c, err := file.cite(f.Scope, r.tree.Commit, s.StartLine, s.StartLine+strings.Count(s.Text, "\n"))
-		if err == nil {
-			f.ScopeWitnesses = append(f.ScopeWitnesses, c.atCurrent(f.Scope, lineAnchor{start: c.StartLine, end: c.EndLine}))
-		}
+	if file.scopeWitnesses == nil {
+		file.scopeWitnesses = file.excerpts(f.Scope, r.tree.Commit, 1000)
 	}
-	if len(f.ScopeWitnesses) != 0 {
-		f.ScopeWitnesses = append(f.ScopeWitnesses, r.discussionNamedWitnesses(f)...)
+	if len(file.scopeWitnesses) > 0 {
+		f.ScopeWitnesses = slices.Concat(file.scopeWitnesses, r.discussionNamedWitnesses(f))
 	}
 	return f
 }
 
-var discussionDeclaration = regexp.MustCompile(`^(?:(?:export|default|public|pub|async|private|protected|static|abstract|final|internal|sealed|override)\s+)*(?:def|func|function|fn|fun|class|struct|interface|trait|enum|type|const|let|var|val|module)\s+[\pL_$][\pL\pN_$]*`)
-var discussionConfigKey = regexp.MustCompile(`^["']?([\pL_][\pL\pN_.-]*)["']?\s*[:=]`)
+var discussionDeclaration = lazyRegexp(`^(?:(?:export|default|public|pub|async|private|protected|static|abstract|final|internal|sealed|override)\s+)*(?:def|func|function|fn|fun|class|struct|interface|trait|enum|type|const|let|var|val|module)\s+[\pL_$][\pL\pN_$]*`)
+var discussionConfigKey = lazyRegexp(`^["']?([\pL_][\pL\pN_.-]*)["']?\s*[:=]`)
 
 // A shared named entry can establish that this is still the discussed file.
 // Boilerplate, a common return value or a comment cannot establish continuity.
-func sameDiscussionFile(p string, before, after checkedFile) bool {
+func sameDiscussionFile(p string, before, after *checkedFile) bool {
 	if before.err != nil || after.err != nil {
 		return false
 	}
 	if before.digest == after.digest {
 		return true
 	}
-	if before.goDoc != nil && after.goDoc != nil {
-		for name, decl := range before.goDoc.anchors {
-			if decl.digest != "" && after.goDoc.anchors[name].digest != "" {
+	if old, current := before.goDoc(), after.goDoc(); old != nil && current != nil {
+		for name, decl := range old.anchors {
+			if decl.digest != "" && current.anchors[name].digest != "" {
 				return true
 			}
 		}
 		return false
 	}
-	matcher := discussionDeclaration
+	pattern := discussionDeclaration
 	if discoveryKind(p) == "config" {
-		matcher = discussionConfigKey
+		pattern = discussionConfigKey
 	}
+	matcher := pattern()
 	entries := func(text string) map[string]int {
 		names := map[string]int{}
 		for line := range strings.SplitSeq(text, "\n") {
@@ -407,7 +398,8 @@ type discussionEditions struct {
 func (r *rechecker) discussionEditions(facts []Fact) discussionEditions {
 	ed := discussionEditions{latest: map[string]discussionEdition{}, unavailable: map[string]map[string]time.Time{}}
 	latest := ed.latest
-	var accepted []int
+	var candidates []int
+	revisions := make(map[string]bool)
 	for i, f := range facts {
 		if f.discussionNotice != 0 {
 			when, err := time.Parse(time.RFC3339Nano, f.ObservedAt)
@@ -428,19 +420,31 @@ func (r *rechecker) discussionEditions(facts []Fact) discussionEditions {
 			}
 			continue
 		}
-		ref := f.discussionRef()
-		if ref == "" || !r.ancestor(f.Revision) || !r.observedBy(f.ObservedAt) {
+		if f.discussionRef() == "" || !r.observedBy(f.ObservedAt) || !r.ancestor(f.Revision) {
 			continue
 		}
 		c := f.Citations[0]
-		if c.Revision != "" && !r.ancestor(c.Revision) || c.Landing != nil && !r.observedBy(c.Landing.MergedAt) {
+		if c.Landing != nil && !r.observedBy(c.Landing.MergedAt) {
+			continue
+		}
+		if _, known := r.reachable[c.Revision]; !known && validOID(c.Revision) {
+			revisions[c.Revision] = true
+		}
+		candidates = append(candidates, i)
+	}
+	r.confirmAncestors(revisions)
+	accepted := candidates[:0]
+	for _, i := range candidates {
+		f := facts[i]
+		c := f.Citations[0]
+		if c.Revision != "" && !r.ancestor(c.Revision) {
 			continue
 		}
 		when, err := time.Parse(time.RFC3339Nano, f.ObservedAt)
 		if err != nil {
 			continue
 		}
-		id := discussionSourceID(ref)
+		id := discussionSourceID(c.Reference)
 		edition, ok := latest[id]
 		if !ok || when.After(edition.date) || when.Equal(edition.date) && edition.landing.OriginalRevision == "" && c.Landing != nil {
 			edition = discussionEdition{date: when, digest: c.Digest, scope: f.Scope, path: c.Path, expiry: f.ExpiresAt, revision: c.Revision, url: c.URL, landing: c.Landing.value()}

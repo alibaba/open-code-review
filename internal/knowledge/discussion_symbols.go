@@ -5,6 +5,7 @@ package knowledge
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"go/ast"
@@ -12,7 +13,6 @@ import (
 	"go/token"
 	"os"
 	"path"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -192,8 +192,8 @@ func (r *rechecker) discussionChangedPaths(revision string, policy *discussionSe
 }
 
 var (
-	discussionSymbolToken = regexp.MustCompile(discussionSymbolName + `(?:\.` + discussionSymbolName + `)*`)
-	discussionCodeName    = regexp.MustCompile(`[a-z][A-Z]|[A-Za-z0-9]_[A-Za-z0-9]|^[A-Z][A-Z0-9_]{2,}$`)
+	discussionSymbolToken = lazyRegexp(discussionSymbolName + `(?:\.` + discussionSymbolName + `)*`)
+	discussionCodeName    = lazyRegexp(`[a-z][A-Z]|[A-Za-z0-9]_[A-Za-z0-9]|^[A-Z][A-Z0-9_]{2,}$`)
 )
 
 func discussionMentionedSymbols(citations []Citation) []string {
@@ -203,7 +203,7 @@ func discussionMentionedSymbols(citations []Citation) []string {
 			continue
 		}
 		text := strings.TrimSuffix(c.Quote, " [excerpt]")
-		for _, loc := range discussionSymbolToken.FindAllStringIndex(text, -1) {
+		for _, loc := range discussionSymbolToken().FindAllStringIndex(text, -1) {
 			name := text[loc[0]:loc[1]]
 			if len(name) > 160 || slices.Contains(names, name) {
 				continue
@@ -221,7 +221,7 @@ func discussionMentionedSymbols(citations []Citation) []string {
 				continue
 			}
 			quoted := strings.ContainsRune("'\"\x60", rune(before)) && (before == after || after == '(')
-			if quoted || after == '(' || strings.ContainsRune(name, '.') || discussionCodeName.MatchString(name) {
+			if quoted || after == '(' || strings.ContainsRune(name, '.') || discussionCodeName().MatchString(name) {
 				names = append(names, name)
 				if len(names) == maxDiscussionSymbols {
 					return names
@@ -240,6 +240,11 @@ type discussionDefinition struct {
 
 func (d discussionDefinition) key() string { return d.kind + " " + d.namespace + " " + d.name }
 
+func (d discussionDefinition) reviewCallable() bool {
+	return !d.unquotable && (d.kind == "func" || d.kind == "method" || d.kind == "def" ||
+		d.kind == "async def" || strings.HasPrefix(d.kind, "function"))
+}
+
 func (d discussionDefinition) matches(name string) bool {
 	return d.matchesIdentifier(name) || d.literal != "" && name == d.literal
 }
@@ -253,9 +258,15 @@ func (d discussionDefinition) matchesIdentifier(name string) bool {
 }
 
 type discussionDefinitionFile struct {
-	file        checkedFile
+	citationFile
+	sourceDefinitions
+}
+
+type sourceDefinitions struct {
 	definitions []discussionDefinition
 	parsed      bool
+	python      *parser2.Module
+	javascript  *javascriptSource
 }
 
 func discussionDefinitionExt(p string) bool {
@@ -266,14 +277,26 @@ func discussionDefinitionExt(p string) bool {
 	return false
 }
 
-func (r *rechecker) discussionDefinitionFile(p string) discussionDefinitionFile {
+// The name index needs only definition spans. Retain syntax for files
+// whose calls or imports we inspect within this revision.
+func (r *rechecker) discussionDefinitionFile(p string, keepSyntax bool) discussionDefinitionFile {
 	if r.discussionDefinitions == nil {
 		r.discussionDefinitions = map[string]discussionDefinitionFile{}
 	}
-	if f, ok := r.discussionDefinitions[p]; ok {
+	f, cached := r.discussionDefinitions[p]
+	if !cached {
+		f = r.loadDiscussionDefinitionFile(p)
+		if !keepSyntax {
+			f.python, f.javascript = nil, nil
+		}
+	} else if keepSyntax && f.parsed && f.python == nil && f.javascript == nil && path.Ext(p) != ".go" {
+		// A previous index lookup discarded the syntax after extracting names.
+		if !f.readSyntax(p, f.text) {
+			return discussionDefinitionFile{}
+		}
+	} else {
 		return f
 	}
-	f := r.loadDiscussionDefinitionFile(p)
 	r.discussionDefinitions[p] = f
 	return f
 }
@@ -283,23 +306,48 @@ func (r *rechecker) loadDiscussionDefinitionFile(p string) discussionDefinitionF
 		return discussionDefinitionFile{}
 	}
 	f := r.file(p)
-	if f.err != nil || len(f.data) == 0 || !utf8.Valid(f.data) || bytes.IndexByte(f.data, 0) >= 0 || discoveryCredential.Match(f.data) {
+	if f.err != nil || len(f.data) == 0 || !utf8.Valid(f.data) || bytes.IndexByte(f.data, 0) >= 0 || discoveryCredential().Match(f.data) {
 		return discussionDefinitionFile{}
 	}
-	out := discussionDefinitionFile{file: f}
+	out := discussionDefinitionFile{citationFile: f.citationFile}
 	if len(f.data) > maxDiscussionDefinitionBytes {
 		return out
 	}
-	module := strings.TrimSuffix(path.Base(p), path.Ext(p))
-	switch path.Ext(p) {
-	case ".go":
-		out.definitions, out.parsed = goDiscussionDefinitions(p, f.data)
-	case ".py":
-		out.definitions, out.parsed = pythonDiscussionDefinitions(module, f.text)
-	default:
-		out.definitions, out.parsed = javascriptDiscussionDefinitions(module, f.text)
-	}
+	out.sourceDefinitions = parseDefinitions(p, f.text, nil)
 	return out
+}
+
+func (d *sourceDefinitions) readSyntax(p, text string) bool {
+	switch path.Ext(p) {
+	case ".py":
+		m, err := parser2.ParseFile(p, text)
+		if err == nil {
+			d.python = m
+		}
+		return err == nil
+	case ".js", ".mjs", ".cjs":
+		d.javascript = parseJavaScript(text)
+		return d.javascript != nil
+	}
+	return false
+}
+
+// Discovery and review use the same declaration boundaries. Whole-function
+// quotes also have to isolate the declaration on its first and last lines.
+func parseDefinitions(p, text string, reviewLines []string) sourceDefinitions {
+	var d sourceDefinitions
+	if path.Ext(p) == ".go" {
+		d.definitions, d.parsed = goDiscussionDefinitions(p, text, reviewLines)
+	} else if d.readSyntax(p, text) {
+		module := strings.TrimSuffix(path.Base(p), path.Ext(p))
+		if d.python != nil {
+			d.definitions = parsedPythonDiscussionDefinitions(module, text, d.python)
+			d.parsed = true
+		} else {
+			d.definitions, d.parsed = d.javascript.definitions(module, reviewLines != nil)
+		}
+	}
+	return d
 }
 
 func (r *rechecker) findDiscussionDefinition(paths []string, name string, goPackage bool) (discussionNamedBinding, discussionDefinition, bool) {
@@ -310,8 +358,8 @@ func (r *rechecker) findDiscussionDefinition(paths []string, name string, goPack
 		if r.ctx.Err() != nil {
 			return discussionNamedBinding{}, discussionDefinition{}, false
 		}
-		f := r.discussionDefinitionFile(p)
-		if !f.parsed && (goPackage || discoveryIdentifier(f.file.text, leaf)) {
+		f := r.discussionDefinitionFile(p, false)
+		if !f.parsed && (goPackage || discoveryIdentifier(f.text, leaf)) {
 			return discussionNamedBinding{}, discussionDefinition{}, false
 		}
 		for _, d := range f.definitions {
@@ -331,30 +379,33 @@ func (r *rechecker) findDiscussionDefinition(paths []string, name string, goPack
 	return binding, found, binding.Path != ""
 }
 
+func (r *rechecker) importedDefinition(paths []string, scope, name string, target discussionImportTarget) (discussionNamedBinding, discussionDefinition, bool) {
+	search := target.paths
+	if !target.goPackage {
+		search = slices.DeleteFunc(slices.Clone(search), func(p string) bool { return !slices.Contains(paths, p) })
+		if len(search) != 1 || r.alternativeImportPath(target.paths, search[0]) {
+			return discussionNamedBinding{}, discussionDefinition{}, false
+		}
+	}
+	if slices.ContainsFunc(r.discussionDefinitionFile(scope, false).definitions, func(d discussionDefinition) bool { return d.matchesIdentifier(name) }) {
+		return discussionNamedBinding{}, discussionDefinition{}, false
+	}
+	// A Go import names a whole package. Unsampled siblings can establish
+	// uniqueness, but only a definition in the admitted corpus can be cited.
+	binding, d, ok := r.findDiscussionDefinition(search, target.symbol, target.goPackage)
+	if !ok || !slices.Contains(paths, binding.Path) || d.name != target.symbol || target.namespace != "" && d.namespace != target.namespace {
+		return discussionNamedBinding{}, discussionDefinition{}, false
+	}
+	binding.Mention, binding.Bound = name, true
+	return binding, d, true
+}
+
 func (r *rechecker) scopedDiscussionDefinition(paths []string, scope, name string) (discussionNamedBinding, discussionDefinition, bool) {
 	if imports := r.discussionImportTargets(scope, name); len(imports) != 0 {
 		if len(imports) != 1 {
 			return discussionNamedBinding{}, discussionDefinition{}, false
 		}
-		target := imports[0]
-		search := target.paths
-		if !target.goPackage {
-			search = slices.DeleteFunc(slices.Clone(search), func(p string) bool { return !slices.Contains(paths, p) })
-			if len(search) != 1 || r.alternativeImportPath(target.paths, search[0]) {
-				return discussionNamedBinding{}, discussionDefinition{}, false
-			}
-		}
-		if slices.ContainsFunc(r.discussionDefinitionFile(scope).definitions, func(d discussionDefinition) bool { return d.matchesIdentifier(name) }) {
-			return discussionNamedBinding{}, discussionDefinition{}, false
-		}
-		// A Go import names a whole package. Unsampled siblings can establish
-		// uniqueness, but only a definition in the admitted corpus can be cited.
-		binding, d, ok := r.findDiscussionDefinition(search, target.symbol, target.goPackage)
-		if !ok || !slices.Contains(paths, binding.Path) || d.name != target.symbol || target.namespace != "" && d.namespace != target.namespace {
-			return discussionNamedBinding{}, discussionDefinition{}, false
-		}
-		binding.Mention, binding.Bound = name, true
-		return binding, d, true
+		return r.importedDefinition(paths, scope, name, imports[0])
 	}
 	if slices.Contains(paths, scope) {
 		binding, d, ok := r.findDiscussionDefinition([]string{scope}, name, false)
@@ -386,15 +437,15 @@ func importedDiscussionName(name, alias, member string) string {
 	return ""
 }
 
-var javascriptLocalImport = regexp.MustCompile(`(?m)^[ \t]*import[ \t]+(\{[^}]*\}|\*[ \t]+as[ \t]+` +
+var javascriptLocalImport = lazyRegexp(`(?m)^[ \t]*import[ \t]+(\{[^}]*\}|\*[ \t]+as[ \t]+` +
 	discussionSymbolName + `)[ \t\r\n]+from[ \t]+(_)`)
 
 func (r *rechecker) discussionImportTargets(scope, name string) []discussionImportTarget {
-	file := r.discussionDefinitionFile(scope)
+	file := r.discussionDefinitionFile(scope, true)
 	if !file.parsed {
 		return nil
 	}
-	text := file.file.text
+	text := file.text
 	var targets []discussionImportTarget
 	switch path.Ext(scope) {
 	case ".go":
@@ -434,11 +485,7 @@ func (r *rechecker) discussionImportTargets(scope, name string) []discussionImpo
 			targets = append(targets, target)
 		}
 	case ".py":
-		module, err := parser2.ParseFile("evidence.py", text)
-		if err != nil {
-			return nil
-		}
-		for _, stmt := range module.Body {
+		for _, stmt := range file.python.Body {
 			imp, ok := stmt.(*parser2.ImportFrom)
 			if !ok {
 				continue
@@ -450,10 +497,7 @@ func (r *rechecker) discussionImportTargets(scope, name string) []discussionImpo
 				level--
 			}
 			for _, alias := range imp.Names {
-				binding := alias.Asname
-				if binding == "" {
-					binding = alias.Name
-				}
+				binding := cmp.Or(alias.Asname, alias.Name)
 				symbol := importedDiscussionName(name, binding, alias.Name)
 				if symbol == "" {
 					continue
@@ -469,12 +513,8 @@ func (r *rechecker) discussionImportTargets(scope, name string) []discussionImpo
 			}
 		}
 	case ".js", ".mjs", ".cjs":
-		code, ok := maskJavaScript(text)
-		if !ok {
-			return nil
-		}
-		depth, _, _ := javascriptNesting(code)
-		for _, m := range javascriptLocalImport.FindAllSubmatchIndex(code, -1) {
+		code, depth := file.javascript.code, file.javascript.depth
+		for _, m := range javascriptLocalImport().FindAllSubmatchIndex(code, -1) {
 			if depth[m[0]] != 0 {
 				continue
 			}
@@ -519,7 +559,7 @@ func (r *rechecker) discussionGoModule(dir string) (string, string) {
 	for n := 0; n < 16; n++ {
 		file := r.file(path.Join(dir, "go.mod"))
 		if file.err == nil {
-			if !discoveryCredential.Match(file.data) {
+			if !discoveryCredential().Match(file.data) {
 				for line := range strings.SplitSeq(file.text, "\n") {
 					fields := strings.Fields(line)
 					if len(fields) < 2 || fields[0] != "module" {
@@ -728,7 +768,7 @@ func (r *rechecker) discussionNamedWitnesses(f Fact) []Citation {
 		if seen[key] {
 			continue
 		}
-		file := r.discussionDefinitions[current.Path].file
+		file := r.discussionDefinitions[current.Path].citationFile
 		lines := strings.Split(strings.TrimSuffix(file.text, "\n"), "\n")
 		end, size := d.start-1, 0
 		for end < min(d.end, len(lines), d.start+40) && size+len(lines[end])+1 <= 1000 {
@@ -809,7 +849,7 @@ func (r *contextRecord) addDiscussionWitnesses(witnesses []Citation) {
 			if (w.Symbol != "") != named || (named && !visible(w)) || (!named && r.Context != StatusDiscussionSource) {
 				continue
 			}
-			r.ScopeWitnesses = append(r.ScopeWitnesses, compactCitation(w, 1000))
+			r.ScopeWitnesses = append(r.ScopeWitnesses, r.compactCitation(w, 1000))
 			if !r.fitsPrompt() {
 				r.ScopeWitnesses = r.ScopeWitnesses[:len(r.ScopeWitnesses)-1]
 			}
@@ -817,9 +857,9 @@ func (r *contextRecord) addDiscussionWitnesses(witnesses []Citation) {
 	}
 }
 
-func goDiscussionDefinitions(p string, data []byte) ([]discussionDefinition, bool) {
+func goDiscussionDefinitions(p, text string, reviewLines []string) ([]discussionDefinition, bool) {
 	positions := token.NewFileSet()
-	f, err := parser.ParseFile(positions, p, data, parser.SkipObjectResolution)
+	f, err := parser.ParseFile(positions, p, text, parser.SkipObjectResolution)
 	if err != nil {
 		return nil, false
 	}
@@ -833,10 +873,17 @@ func goDiscussionDefinitions(p string, data []byte) ([]discussionDefinition, boo
 	for _, decl := range f.Decls {
 		switch d := decl.(type) {
 		case *ast.FuncDecl:
-			if kind, name, ok := strings.Cut(declarationName(d), " "); ok {
+			if reviewLines != nil {
+				if start, end := goReviewLines(positions, reviewLines, d); d.Body != nil && start != 0 {
+					out = append(out, discussionDefinition{kind: "func", start: start, end: end})
+				}
+			} else if kind, name, ok := strings.Cut(declarationName(d), " "); ok {
 				add(kind, name, "", d, d.Body == nil)
 			}
 		case *ast.GenDecl:
+			if reviewLines != nil {
+				continue
+			}
 			for _, spec := range d.Specs {
 				switch s := spec.(type) {
 				case *ast.TypeSpec:
@@ -874,14 +921,6 @@ func pythonDiscussionAssignmentNames(names []string, target parser2.Expr) []stri
 		names = pythonDiscussionAssignmentNames(names, child)
 	}
 	return names
-}
-
-func pythonDiscussionDefinitions(module, text string) ([]discussionDefinition, bool) {
-	m, err := parser2.ParseFile("evidence.py", text)
-	if err != nil {
-		return nil, false
-	}
-	return parsedPythonDiscussionDefinitions(module, text, m), true
 }
 
 func parsedPythonDiscussionDefinitions(module, text string, m *parser2.Module) []discussionDefinition {
@@ -940,18 +979,31 @@ func parsedPythonDiscussionDefinitions(module, text string, m *parser2.Module) [
 	return out
 }
 
-var javascriptDeclaration = regexp.MustCompile(`(?m)(?:^|[;}])[ \t]*((?:export[ \t]+(?:default[ \t]+)?)?(?:async[ \t]+)?(function(?:[ \t]*\*)?|class|const|let|var)[ \t]+(` + discussionSymbolName + `))`)
-var javascriptMethod = regexp.MustCompile(`(?m)^[ \t]*(?:static[ \t]+)?(?:async[ \t]+)?(` + discussionSymbolName + `)[ \t]*\(`)
-var javascriptAssignmentName = regexp.MustCompile(`^` + discussionSymbolName)
-var javascriptDestructuring = regexp.MustCompile(`(?m)(?:^|[;}])[ \t]*(?:export[ \t]+)?(?:const|let|var)[ \t]+([\[{])`)
+var javascriptDeclaration = lazyRegexp(`(?m)(?:^|[;}])[ \t]*((?:export[ \t]+(?:default[ \t]+)?)?(?:async[ \t]+)?(function(?:[ \t]*\*)?|class|const|let|var)[ \t]+(` + discussionSymbolName + `))`)
+var javascriptMethod = lazyRegexp(`(?m)^[ \t]*(?:static[ \t]+)?(?:async[ \t]+)?(` + discussionSymbolName + `)[ \t]*\(`)
+var javascriptAssignmentName = lazyRegexp(`^` + discussionSymbolName)
+var javascriptDestructuring = lazyRegexp(`(?m)(?:^|[;}])[ \t]*(?:export[ \t]+)?(?:const|let|var)[ \t]+([\[{])`)
 
-// Mask literal and comment text before recognizing static declarations. This
-// intentionally handles only ordinary source, without evaluating modules.
-func maskJavaScript(text string) ([]byte, bool) {
+type javascriptSource struct {
+	text   string
+	code   []byte
+	depth  []byte // Only top level, direct members and deeper nesting are distinguished.
+	closes map[int]int
+}
+
+// Mask literals and comments while matching brackets. Keep original byte
+// offsets, including line breaks, for citations and import paths.
+func parseJavaScript(text string) *javascriptSource {
 	code := []byte(text)
+	src := &javascriptSource{text: text, code: code, depth: make([]byte, len(code)), closes: make(map[int]int)}
+	type bracket struct {
+		at              int
+		control, object bool
+	}
+	var stack []bracket
 	previous, afterControl, afterObject := -1, false, false
-	var controlParens, objectBraces []bool
 	for i := 0; i < len(text); {
+		src.depth[i] = byte(min(len(stack), 2))
 		c := text[i]
 		var end int
 		literal := false
@@ -964,13 +1016,13 @@ func maskJavaScript(text string) ([]byte, bool) {
 		case strings.HasPrefix(text[i:], "/*"):
 			n := strings.Index(text[i+2:], "*/")
 			if n < 0 {
-				return nil, false
+				return nil
 			}
 			end = i + n + 4
 		case c == '/' && (afterControl || javascriptStartsRegexp(code, previous)):
 			end = javascriptRegexpEnd(text, i)
 			if end == 0 {
-				return nil, false
+				return nil
 			}
 			literal = true
 		case c == '\'' || c == '"' || c == '\x60':
@@ -980,7 +1032,7 @@ func maskJavaScript(text string) ([]byte, bool) {
 					continue
 				}
 				if (c == '\x60' && strings.HasPrefix(text[j:], "${")) || (c != '\x60' && text[j] == '\n') {
-					return nil, false
+					return nil
 				}
 				if text[j] == c {
 					end = j + 1
@@ -988,35 +1040,40 @@ func maskJavaScript(text string) ([]byte, bool) {
 				}
 			}
 			if end == 0 {
-				return nil, false
+				return nil
 			}
 			literal = true
 		default:
 			if c == '/' && previous >= 0 && code[previous] == '}' && !afterObject {
 				// A closing brace may end either a statement or an operand.
 				if next := strings.IndexAny(text[i+1:], "/\r\n"); next >= 0 && text[i+1+next] == '/' {
-					return nil, false
+					return nil
 				}
 			}
 			if !strings.ContainsRune(" \t\r\n\v\f", rune(c)) {
 				afterControl, afterObject = false, false
 				switch c {
-				case '(':
-					word := unqualifiedJavaScriptWord(code, previous)
-					control := word == "if" || word == "for" || word == "while" || word == "with" || word == "switch" || word == "catch"
-					controlParens = append(controlParens, control)
-				case ')':
-					if n := len(controlParens); n > 0 {
-						afterControl = controlParens[n-1]
-						controlParens = controlParens[:n-1]
+				case '(', '[', '{':
+					b := bracket{at: i}
+					if c == '(' {
+						switch unqualifiedJavaScriptWord(code, previous) {
+						case "if", "for", "while", "with", "switch", "catch":
+							b.control = true
+						}
 					}
-				case '{':
-					objectBraces = append(objectBraces, previous >= 0 && strings.ContainsRune("=([,?", rune(code[previous])))
-				case '}':
-					if n := len(objectBraces); n > 0 {
-						afterObject = objectBraces[n-1]
-						objectBraces = objectBraces[:n-1]
+					b.object = c == '{' && previous >= 0 && strings.ContainsRune("=([,?", rune(code[previous]))
+					stack = append(stack, b)
+				case ')', ']', '}':
+					if len(stack) == 0 {
+						return nil
 					}
+					b := stack[len(stack)-1]
+					if strings.IndexByte("([{", code[b.at]) != strings.IndexByte(")]}", c) {
+						return nil
+					}
+					stack = stack[:len(stack)-1]
+					src.closes[b.at] = i
+					afterControl, afterObject = b.control, b.object
 				}
 				previous = i
 			}
@@ -1024,6 +1081,7 @@ func maskJavaScript(text string) ([]byte, bool) {
 			continue
 		}
 		for j := i; j < end; j++ {
+			src.depth[j] = src.depth[i]
 			if code[j] != '\n' {
 				code[j] = ' '
 			}
@@ -1034,7 +1092,10 @@ func maskJavaScript(text string) ([]byte, bool) {
 		}
 		i = end
 	}
-	return code, true
+	if len(stack) != 0 {
+		return nil
+	}
+	return src
 }
 
 func javascriptWordByte(c byte) bool {
@@ -1108,26 +1169,6 @@ func javascriptRegexpEnd(text string, start int) int {
 	return 0
 }
 
-func javascriptNesting(code []byte) ([]int, map[int]int, bool) {
-	depth := make([]int, len(code))
-	closes := map[int]int{}
-	var openings []int
-	for i, c := range code {
-		depth[i] = len(openings)
-		if strings.ContainsRune("([{", rune(c)) {
-			openings = append(openings, i)
-		} else if strings.ContainsRune(")]}", rune(c)) {
-			if len(openings) == 0 || strings.IndexByte("([{", code[openings[len(openings)-1]]) != strings.IndexByte(")]}", c) {
-				return nil, nil, false
-			}
-			last := openings[len(openings)-1]
-			openings = openings[:len(openings)-1]
-			closes[last] = i
-		}
-	}
-	return depth, closes, len(openings) == 0
-}
-
 func nextJavaScriptToken(code []byte, at int) int {
 	for at < len(code) && strings.ContainsRune(" \t\r\n", rune(code[at])) {
 		at++
@@ -1135,7 +1176,8 @@ func nextJavaScriptToken(code []byte, at int) int {
 	return at
 }
 
-func javascriptDefinitionEnd(code []byte, depth []int, closes map[int]int, at int, kind string) (int, int, bool) {
+func (src *javascriptSource) definitionEnd(at int, kind string) (int, int, bool) {
+	code, depth, closes := src.code, src.depth, src.closes
 	at = nextJavaScriptToken(code, at)
 	if at >= len(code) {
 		return 0, 0, false
@@ -1163,9 +1205,7 @@ func javascriptDefinitionEnd(code []byte, depth []int, closes map[int]int, at in
 				continue
 			}
 			switch code[i] {
-			case ',':
-				return at, i + 1, i > start
-			case ';':
+			case ',', ';':
 				return at, i + 1, i > start
 			case '\n':
 				prior := strings.TrimSpace(string(code[start:i]))
@@ -1184,52 +1224,55 @@ func javascriptDefinitionEnd(code []byte, depth []int, closes map[int]int, at in
 	return 0, 0, false
 }
 
-func javascriptDiscussionDefinitions(module, text string) ([]discussionDefinition, bool) {
-	code, ok := maskJavaScript(text)
-	if !ok {
-		return nil, false
+func (src *javascriptSource) definitions(module string, functionsOnly bool) ([]discussionDefinition, bool) {
+	text, code, depth, closes := src.text, src.code, src.depth, src.closes
+	positions := token.NewFileSet().AddFile("review.js", -1, len(code))
+	positions.SetLinesForContent(code)
+	line := func(at int) int { return positions.Line(positions.Pos(at)) }
+	sharedLine := func(start, end int) bool {
+		first := bytes.LastIndexByte(code[:start], '\n') + 1
+		rest, _, _ := bytes.Cut(code[end:], []byte{'\n'})
+		return len(bytes.TrimSpace(code[first:start])) != 0 || len(bytes.TrimSpace(rest)) != 0
 	}
-	depth, closes, ok := javascriptNesting(code)
-	if !ok {
-		return nil, false
-	}
-	line := func(at int) int { return 1 + strings.Count(text[:at], "\n") }
 	var out []discussionDefinition
-	for _, match := range javascriptDestructuring.FindAllSubmatchIndex(code, -1) {
-		open := match[2]
-		if depth[open] != 0 {
-			continue
-		}
-		// Grouped patterns can contain aliases and defaults. Their names
-		// can veto a lookup without providing a standalone source witness.
-		for _, possible := range discussionSymbolToken.FindAllString(string(code[open+1:closes[open]]), -1) {
-			out = append(out, discussionDefinition{name: possible, kind: "destructuring", namespace: module,
-				start: line(open), end: line(closes[open]), unquotable: true})
+	if !functionsOnly {
+		for _, match := range javascriptDestructuring().FindAllSubmatchIndex(code, -1) {
+			open := match[2]
+			if depth[open] != 0 {
+				continue
+			}
+			// Grouped patterns can contain aliases and defaults. Their names
+			// can veto a lookup without providing a standalone source witness.
+			for _, possible := range discussionSymbolToken().FindAllString(string(code[open+1:closes[open]]), -1) {
+				out = append(out, discussionDefinition{name: possible, kind: "destructuring", namespace: module,
+					start: line(open), end: line(closes[open]), unquotable: true})
+			}
 		}
 	}
-	for _, m := range javascriptDeclaration.FindAllSubmatchIndex(code, -1) {
+	for _, m := range javascriptDeclaration().FindAllSubmatchIndex(code, -1) {
 		if depth[m[2]] != 0 {
 			continue
 		}
 		kind, name := string(code[m[4]:m[5]]), string(code[m[6]:m[7]])
-		start, end, ok := javascriptDefinitionEnd(code, depth, closes, m[7], kind)
+		if functionsOnly && kind != "class" && !strings.HasPrefix(kind, "function") {
+			continue
+		}
+		start, end, ok := src.definitionEnd(m[7], kind)
 		if !ok {
 			continue
 		}
-		first := bytes.LastIndexByte(code[:m[2]], '\n') + 1
-		rest, _, _ := bytes.Cut(code[end:], []byte{'\n'})
-		sharedLine := len(bytes.TrimSpace(code[first:m[2]])) != 0 || len(bytes.TrimSpace(rest)) != 0
+		shared := sharedLine(m[2], end)
 		if code[start] == '=' {
 			grouped := code[end-1] == ','
 			out = append(out, discussionDefinition{name: name, kind: kind, namespace: module,
-				literal: javascriptLiteralValue(text[start+1 : end]), start: line(m[2]), end: line(end - 1), unquotable: grouped || sharedLine})
+				literal: javascriptLiteralValue(text[start+1 : end]), start: line(m[2]), end: line(end - 1), unquotable: grouped || shared})
 			for grouped {
 				head := nextJavaScriptToken(code, end)
-				id := javascriptAssignmentName.FindIndex(code[head:])
+				id := javascriptAssignmentName().FindIndex(code[head:])
 				if id == nil {
 					return nil, false
 				}
-				start, end, ok = javascriptDefinitionEnd(code, depth, closes, head+id[1], kind)
+				start, end, ok = src.definitionEnd(head+id[1], kind)
 				if !ok {
 					return nil, false
 				}
@@ -1239,16 +1282,16 @@ func javascriptDiscussionDefinitions(module, text string) ([]discussionDefinitio
 			}
 			continue
 		}
-		out = append(out, discussionDefinition{name: name, kind: kind, namespace: module, start: line(m[2]), end: line(end - 1), unquotable: sharedLine})
+		out = append(out, discussionDefinition{name: name, kind: kind, namespace: module, start: line(m[2]), end: line(end - 1), unquotable: shared})
 		if kind != "class" {
 			continue
 		}
-		for _, member := range javascriptMethod.FindAllSubmatchIndex(code[start:end], -1) {
+		for _, member := range javascriptMethod().FindAllSubmatchIndex(code[start:end], -1) {
 			if depth[start+member[0]] != 1 {
 				continue
 			}
-			_, end, ok := javascriptDefinitionEnd(code, depth, closes, start+member[1]-1, "method")
-			if ok {
+			_, end, ok := src.definitionEnd(start+member[1]-1, "method")
+			if ok && (!functionsOnly || !sharedLine(start+member[0], end)) {
 				method := name + "." + string(code[start+member[2]:start+member[3]])
 				out = append(out, discussionDefinition{name: method, kind: "method", namespace: module, start: line(start + member[0]), end: line(end - 1)})
 			}

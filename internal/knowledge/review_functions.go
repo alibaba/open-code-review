@@ -4,7 +4,6 @@
 package knowledge
 
 import (
-	"bytes"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -25,7 +24,7 @@ func EnclosingReviewFunctions(p, content string, lines ...int) []Citation {
 	out := make([]Citation, len(lines))
 	if len(lines) == 0 || !validPath(p) || privateDiscoveryPath(p) || len(content) > maxEvidenceBytes ||
 		!utf8.ValidString(content) || strings.IndexByte(content, 0) >= 0 ||
-		discoveryCredential.MatchString(p) || discoveryCredential.MatchString(content) {
+		discoveryCredential().MatchString(p) || discoveryCredential().MatchString(content) {
 		return out
 	}
 	text := strings.ReplaceAll(content, "\r\n", "\n")
@@ -33,17 +32,9 @@ func EnclosingReviewFunctions(p, content string, lines ...int) []Citation {
 		return out
 	}
 	sourceLines := strings.Split(content, "\n")
-	var definitions []discussionDefinition
-	switch path.Ext(p) {
-	case ".go":
-		definitions = goReviewFunctions(p, text, sourceLines)
-	case ".py":
-		definitions, _ = pythonDiscussionDefinitions("", text)
-	case ".js", ".mjs", ".cjs":
-		definitions = javascriptReviewFunctions(text)
-	}
-	for _, d := range definitions {
-		if d.unquotable || (d.kind != "func" && d.kind != "def" && d.kind != "async def") {
+	file := parseDefinitions(p, text, sourceLines)
+	for _, d := range file.definitions {
+		if !d.reviewCallable() {
 			continue
 		}
 		var citation Citation
@@ -102,25 +93,6 @@ func reviewSourceSpan(p string, lines []string, start, end int) Citation {
 		return Citation{}
 	}
 	return Citation{Kind: discoveryKind(p), Path: p, StartLine: start, EndLine: end, Quote: quote}
-}
-
-func goReviewFunctions(p, content string, lines []string) []discussionDefinition {
-	positions := token.NewFileSet()
-	file, err := parser.ParseFile(positions, p, content, parser.SkipObjectResolution)
-	if err != nil {
-		return nil
-	}
-	var definitions []discussionDefinition
-	for _, node := range file.Decls {
-		function, ok := node.(*ast.FuncDecl)
-		if !ok || function.Body == nil {
-			continue
-		}
-		if start, end := goReviewLines(positions, lines, function); start != 0 {
-			definitions = append(definitions, discussionDefinition{kind: "func", start: start, end: end})
-		}
-	}
-	return definitions
 }
 
 func goReviewLines(positions *token.FileSet, lines []string, node ast.Node) (int, int) {
@@ -184,20 +156,20 @@ func goReviewConstant(p, content string, lines []string, caller, start, end int)
 }
 
 func goReviewIndexedLiteral(expr ast.Expr) bool {
-	seen := map[*ast.Object]bool{}
+	seen := map[*ast.TypeSpec]bool{}
 	for {
 		switch t := ast.Unparen(expr).(type) {
 		case *ast.ArrayType, *ast.MapType:
 			return true
 		case *ast.Ident:
-			if t.Obj == nil || seen[t.Obj] {
+			if t.Obj == nil {
 				return false
 			}
 			spec, ok := t.Obj.Decl.(*ast.TypeSpec)
-			if !ok {
+			if !ok || seen[spec] {
 				return false
 			}
-			seen[t.Obj], expr = true, spec.Type
+			seen[spec], expr = true, spec.Type
 		default:
 			return false
 		}
@@ -210,18 +182,11 @@ func pythonReviewAssignment(p, text string, lines []string, function Citation, s
 		return Citation{}
 	}
 	for i, stmt := range module.Body {
-		var name *parser2.Name
-		switch s := stmt.(type) {
-		case *parser2.Assign:
-			if len(s.Targets) == 1 {
-				name, _ = s.Targets[0].(*parser2.Name)
-			}
-		case *parser2.AnnAssign:
-			if s.Simple && s.Value != nil {
-				name, _ = s.Target.(*parser2.Name)
-			}
+		name, value := pythonAssignment(stmt)
+		if name == nil || value == nil {
+			continue
 		}
-		if name == nil {
+		if annotated, ok := stmt.(*parser2.AnnAssign); ok && !annotated.Simple {
 			continue
 		}
 		first, last := pythonStatementStart(stmt, lines), len(lines)
@@ -266,55 +231,4 @@ func pythonModuleBindingAtUse(root *symbols2.Scope, name string, matchesUse func
 		return module
 	}
 	return nil
-}
-
-func javascriptReviewFunctions(content string) []discussionDefinition {
-	code, ok := maskJavaScript(content)
-	if !ok {
-		return nil
-	}
-	depth, closes, ok := javascriptNesting(code)
-	if !ok {
-		return nil
-	}
-	positions := token.NewFileSet().AddFile("review.js", -1, len(code))
-	positions.SetLinesForContent(code)
-	var definitions []discussionDefinition
-	add := func(start, end int) {
-		before := bytes.LastIndexByte(code[:start], '\n') + 1
-		after, _, _ := bytes.Cut(code[end:], []byte{'\n'})
-		if len(bytes.TrimSpace(code[before:start])) != 0 || len(bytes.TrimSpace(after)) != 0 {
-			return
-		}
-		definitions = append(definitions, discussionDefinition{kind: "func",
-			start: positions.Line(positions.Pos(start)), end: positions.Line(positions.Pos(end - 1))})
-	}
-	for _, declaration := range javascriptDeclaration.FindAllSubmatchIndex(code, -1) {
-		if depth[declaration[2]] != 0 {
-			continue
-		}
-		kind := string(code[declaration[4]:declaration[5]])
-		if kind != "class" && !strings.HasPrefix(kind, "function") {
-			continue
-		}
-		open, end, ok := javascriptDefinitionEnd(code, depth, closes, declaration[7], kind)
-		if !ok {
-			continue
-		}
-		if kind != "class" {
-			add(declaration[2], end)
-			continue
-		}
-		for _, method := range javascriptMethod.FindAllSubmatchIndex(code[open:end], -1) {
-			start := open + method[0]
-			if depth[start] != 1 {
-				continue
-			}
-			_, end, ok := javascriptDefinitionEnd(code, depth, closes, open+method[1]-1, "method")
-			if ok {
-				add(start, end)
-			}
-		}
-	}
-	return definitions
 }

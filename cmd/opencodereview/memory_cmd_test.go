@@ -20,6 +20,31 @@ import (
 	"github.com/alibaba/open-code-review/internal/session"
 )
 
+type memoryCLI struct {
+	t        *testing.T
+	repo, db string
+}
+
+func (m memoryCLI) run(args ...string) ([]byte, error) {
+	m.t.Helper()
+	var out bytes.Buffer
+	cmd := newMemoryCommand()
+	cmd.SetOut(&out)
+	cmd.SetErr(&out)
+	cmd.SetArgs(append([]string{"--repo", m.repo, "--memory-db", m.db}, args...))
+	err := cmd.ExecuteContext(m.t.Context())
+	return out.Bytes(), err
+}
+
+func (m memoryCLI) mustRun(args ...string) []byte {
+	m.t.Helper()
+	out, err := m.run(args...)
+	if err != nil {
+		m.t.Fatalf("memory %v: %v %s", args, err, out)
+	}
+	return out
+}
+
 func TestMemoryAcrossReviews(t *testing.T) {
 	startFakeLLM(t, newFakeLLM())
 	repo := initResumeRepo(t)
@@ -28,18 +53,7 @@ func TestMemoryAcrossReviews(t *testing.T) {
 	commitFile(t, repo, "money.json", schema, "define amount unit")
 	base := revParse(t, repo, "HEAD")
 	commitFile(t, repo, "main.go", "package main\n// MARKER_ALPHA\nfunc main() {}\n", "use amount")
-	run := func(args ...string) []byte {
-		t.Helper()
-		c := newMemoryCommand()
-		var out bytes.Buffer
-		c.SetOut(&out)
-		c.SetErr(&out)
-		c.SetArgs(append([]string{"--memory-db", database, "--repo", repo}, args...))
-		if err := c.Execute(); err != nil {
-			t.Fatalf("%v: %v %s", args, err, out.String())
-		}
-		return out.Bytes()
-	}
+	run := memoryCLI{t, repo, database}.mustRun
 	learn := []string{"learn", "money.json", "--scope", "main.go"}
 	var facts []knowledge.Fact
 	if err := json.Unmarshal(run(learn...), &facts); err != nil || len(facts) != 1 {
@@ -131,16 +145,10 @@ func TestMemoryReviewPreservesIndependentFindings(t *testing.T) {
 	commitFile(t, repo, spec, `{"properties":{"unit":{"const":"minutes"},"channel":{"const":"local"}}}`, "specify queue settings")
 	commitFile(t, repo, doc, "{\n  \"unit\": \"minutes\",\n  \"channel\": \"local\",\n  \"workers\": 1\n}\n", "configure queue")
 	db := filepath.Join(t.TempDir(), "review.db")
-	var learned bytes.Buffer
-	cmd := newMemoryCommand()
-	cmd.SetOut(&learned)
-	cmd.SetArgs([]string{"--repo", repo, "--memory-db", db, "learn", spec, "--scope", doc})
-	if err := cmd.Execute(); err != nil {
-		t.Fatal(err)
-	}
+	learned := memoryCLI{t, repo, db}.mustRun("learn", spec, "--scope", doc)
 	var facts []knowledge.Fact
-	if err := json.Unmarshal(learned.Bytes(), &facts); err != nil || len(facts) != 2 {
-		t.Fatalf("learn queue fields: %s, %v", learned.Bytes(), err)
+	if err := json.Unmarshal(learned, &facts); err != nil || len(facts) != 2 {
+		t.Fatalf("learn queue fields: %s, %v", learned, err)
 	}
 	rule := make(map[string]string)
 	for _, f := range facts {

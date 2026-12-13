@@ -4,6 +4,7 @@
 package knowledge
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -13,7 +14,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -59,14 +59,14 @@ func (d Discussion) hasSourceAnchor() bool {
 	return (discussionPosition{revision: d.OriginalRevision, start: d.StartLine, end: d.EndLine}).valid()
 }
 
-func (d Discussion) sourceAnchor(file checkedFile) (Citation, bool) {
+func (d Discussion) sourceAnchor(file *checkedFile) (Citation, bool) {
 	if file.err != nil {
 		return Citation{}, false
 	}
 	if d.StartLine != 0 || d.EndLine != 0 {
 		line, err := file.cite(d.Path, d.OriginalRevision, d.StartLine, d.EndLine)
 		if err == nil {
-			return line, !discoveryCredential.MatchString(line.Quote) && (d.SourceQuote == "" || line.Quote == d.SourceQuote)
+			return line, !discoveryCredential().MatchString(line.Quote) && (d.SourceQuote == "" || line.Quote == d.SourceQuote)
 		}
 		lines := strings.Split(strings.TrimSuffix(file.text, "\n"), "\n")
 		if d.StartLine < 1 || d.StartLine != d.EndLine || d.StartLine > len(lines) || strings.TrimSpace(lines[d.StartLine-1]) != "" {
@@ -90,7 +90,7 @@ func validDiscussionID(id string) bool {
 
 func validDiscussionReviewID(id string) bool {
 	if !validDiscussionID(id) || len(id) > 200 || id != strings.TrimSpace(id) || !utf8.ValidString(id) ||
-		strings.ContainsAny(id, "\u2028\u2029") || discoveryCredential.MatchString(id) {
+		strings.ContainsAny(id, "\u2028\u2029") || discoveryCredential().MatchString(id) {
 		return false
 	}
 	if strings.Contains(id, "://") {
@@ -145,7 +145,7 @@ func validateDiscussions(items []Discussion) error {
 		if d.ReviewID != "" && !validDiscussionReviewID(d.ReviewID) {
 			return fmt.Errorf("discussion %d needs a stable review ID or canonical pull or merge request URL", i+1)
 		}
-		if d.ReplyTo != "" && (!validDiscussionID(d.ReplyTo) || d.ReplyTo == d.ID || discoveryCredential.MatchString(d.ReplyTo)) {
+		if d.ReplyTo != "" && (!validDiscussionID(d.ReplyTo) || d.ReplyTo == d.ID || discoveryCredential().MatchString(d.ReplyTo)) {
 			return fmt.Errorf("discussion %d has an invalid parent comment ID", i+1)
 		}
 		if d.StartLine != 0 || d.EndLine != 0 || d.SourceQuote != "" {
@@ -264,7 +264,7 @@ type discussionPR struct {
 	cli, host, project, number, link string
 }
 
-var projectPart = regexp.MustCompile(`^[a-zA-Z0-9_.-]+$`)
+var projectPart = lazyRegexp(`^[a-zA-Z0-9_.-]+$`)
 
 func parseDiscussionURL(raw string) (discussionPR, error) {
 	var pr discussionPR
@@ -283,7 +283,7 @@ func parseDiscussionURL(raw string) (discussionPR, error) {
 		return pr, errors.New("expected a GitHub pull URL or GitLab merge request URL")
 	}
 	for _, part := range strings.Split(pr.project, "/") {
-		if !projectPart.MatchString(part) || part == "." || part == ".." {
+		if !projectPart().MatchString(part) || part == "." || part == ".." {
 			return pr, errors.New("invalid project in review URL")
 		}
 	}
@@ -577,9 +577,7 @@ func (p discussionPR) githubComments(route string, record json.RawMessage, g git
 		position, exact := githubDiscussionPosition(c.Original, c.Start, c.End, c.Hunk)
 		if exact && c.UpdatedAt != "" {
 			d.position = position
-			if d.Revision == "" {
-				d.Revision = position.revision
-			}
+			d.Revision = cmp.Or(d.Revision, position.revision)
 		}
 		if c.ReplyTo == 0 && position.valid() {
 			d.OriginalRevision, d.StartLine, d.EndLine, d.SourceQuote = position.revision, position.start, position.end, position.hunkQuote
@@ -620,13 +618,10 @@ func (p discussionPR) comments(route string, record json.RawMessage, github gith
 	var position discussionPosition
 	for _, note := range thread.Notes {
 		if note.Position.Path != "" || note.Position.OldPath != "" {
-			threadPath, revision = note.Position.Path, note.Position.Revision
+			threadPath, revision = cmp.Or(note.Position.Path, note.Position.OldPath), note.Position.Revision
 			position = discussionPosition{}
 			if note.Position.Type == "text" && note.Position.Path != "" {
 				position = gitlabDiscussionPosition(revision, note.Position.NewLine, note.Position.Range)
-			}
-			if threadPath == "" {
-				threadPath = note.Position.OldPath
 			}
 		}
 		if note.System || strings.TrimSpace(note.Body) == "" {

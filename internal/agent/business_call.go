@@ -11,26 +11,31 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/tamnd/gopapy/v2/parser2"
 )
 
-var opensBusinessCall = regexp.MustCompile(`[\p{L}_][\p{L}\p{N}_]*\($`)
+var businessCallPatterns = sync.OnceValues(func() (member, open *regexp.Regexp) {
+	const name = `[\p{L}_][\p{L}\p{N}_]*`
+	return regexp.MustCompile(`(?:\.|->|::)(` + name + `)`), regexp.MustCompile(name + `\($`)
+})
 
 // A changed call may put its arguments on the next lines. Only extend a
 // witness to the end of that same parsed call in one contiguous diff hunk.
 func usesCitedMember(c businessCheck, lines []changedLine) bool {
+	member, open := businessCallPatterns()
 	used := map[string]bool{}
-	for _, m := range businessMember.FindAllStringSubmatch(c.SourceQuote, -1) {
+	for _, m := range member.FindAllStringSubmatch(c.SourceQuote, -1) {
 		used[m[1]] = true
 	}
-	for _, m := range businessMember.FindAllStringSubmatch(c.Quote, -1) {
+	for _, m := range member.FindAllStringSubmatch(c.Quote, -1) {
 		if used[m[1]] {
 			return true
 		}
 	}
 	ext := strings.ToLower(path.Ext(c.Path))
-	if len(used) == 0 || (ext != ".go" && ext != ".py" && ext != ".pyi") || !opensBusinessCall.MatchString(strings.TrimSpace(c.Quote)) {
+	if len(used) == 0 || (ext != ".go" && ext != ".py" && ext != ".pyi") || !open.MatchString(strings.TrimSpace(c.Quote)) {
 		return false
 	}
 	start := slices.IndexFunc(lines, func(l changedLine) bool { return l.number == c.Line })

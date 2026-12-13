@@ -12,7 +12,7 @@ import (
 )
 
 func TestReplyTracksChangesToTheSubmittedExplanation(t *testing.T) {
-	repo := newLifecycleRepo(t)
+	repo := newKnowledgeRepo(t)
 	const file = "labels.py"
 	const call = "    return print_label(unit)"
 	const before = "def label():\n    unit = 'kg'\n" + call + "\n"
@@ -28,17 +28,11 @@ func TestReplyTracksChangesToTheSubmittedExplanation(t *testing.T) {
 		PublishedRevision: submitted.Commit, PublishedAt: "2025-08-06T10:00:00Z", UpdatedAt: "2025-08-06T10:00:00Z"}
 	db := testStore(t)
 	result := discoverWithoutRules(t, submitted, DiscoverOptions{AsOf: current.Now, Discussions: []Discussion{root, reply}})
-	if err := db.Save(t.Context(), result.DiscussionObservations()); err != nil {
-		t.Fatal(err)
-	}
+	requireNoError(t, db.Save(t.Context(), result.DiscussionObservations()))
 	facts, err := db.ListAt(t.Context(), root.ReviewID, "", current.Now)
-	if err != nil {
-		t.Fatal(err)
-	}
+	requireNoError(t, err)
 	got, err := current.CheckReview(t.Context(), submitted.Commit, facts)
-	if err != nil {
-		t.Fatal(err)
-	}
+	requireNoError(t, err)
 	for _, c := range got {
 		if c.ReviewReply == nil {
 			continue
@@ -86,5 +80,66 @@ func TestReplyChangesRequireCurrentExecutableEvidence(t *testing.T) {
 				t.Fatalf("misclassified the scope change: %+v", got.Hunks)
 			}
 		})
+	}
+}
+
+func TestReplyJavaScriptLineTerminators(t *testing.T) {
+	for _, tc := range []struct {
+		file, before, after string
+		want                bool
+	}{
+		{"page.js", "return value;", "return\nvalue;", true},
+		{"page.mjs", "return /* note */ value;", "return /* note\n */ value;", true},
+		{"page.cjs", "return // note\nvalue;", "return value;", true},
+		{"page.js", "return value;", "return\u2028value;", true},
+		{"page.js", "yield value;", "yield\nvalue;", true},
+		{"page.js", "async function f() {}", "async\nfunction f() {}", true},
+		{"page.js", "const f = async x => x;", "const f = async\nx => x;", true},
+		{"page.js", "const f = async x => x;", "const f = async /* note\n*/ x => x;", true},
+		{"page.js", "const f = async(x);", "const f = async\n(x);", false},
+		{"page.js", "return `a\nb`;", "return `a\n\nb`;", true},
+		{"page.js", "iter.return(value);", "iter.return\n(value);", false},
+		{"page.js", "value++\nnext;", "value\n++next;", true},
+		{"page.js", "return value;", "  return /* note */ value; // result", false},
+		{"page.js", "return (value);", "return (\n  value\n);", false},
+		{"page.js", "return\nvalue;", "return // note\n\n  value;", false},
+		{"page.js", "return;", "return\n;", false},
+		{"page.js", "let n = ++i;", "let n =\n++i;", false},
+		{"page.js", "", "// comment only", false},
+	} {
+		if got := ReviewReplyCodeChanged(tc.file, tc.before, tc.after); got != tc.want {
+			t.Errorf("%s: %q -> %q: changed = %v, want %v", tc.file, tc.before, tc.after, got, tc.want)
+		}
+	}
+}
+
+func TestReplyJavaScriptReturnHunk(t *testing.T) {
+	const before = "function label(value) {\n  check(value);\n  log(value);\n  return value;\n}\n"
+	const after = "function label(value) {\n  check(value); // validated\n  log(value);\n  return\n    value;\n}\n"
+	const file, peer = "app/[id]/label.js", "app/i/label.js"
+	repo := newKnowledgeRepo(t)
+	repo.write(file, before)
+	repo.write(peer, before)
+	old := repo.commit("initial routes")
+	repo.write(file, strings.Replace(before, "check(value);", "check(value); // validated", 1))
+	middle := repo.commit("clarify validation")
+	repo.write(file, after)
+	head := repo.commit("split the return")
+	r := newRechecker(t.Context(), head)
+	hunks, err := r.replyHunks(file, old.Commit)
+	requireNoError(t, err)
+	repeated, err := r.replyHunks(file, old.Commit)
+	requireNoError(t, err)
+	recent, err := r.replyHunks(file, middle.Commit)
+	requireNoError(t, err)
+	other, err := r.replyHunks(peer, old.Commit)
+	requireNoError(t, err)
+	if len(hunks) != 2 || len(repeated) != 2 || &hunks[0] != &repeated[0] || len(recent) != 1 || len(other) != 0 {
+		t.Fatalf("unexpected per-revision line maps: %+v, %+v, %+v", hunks, recent, other)
+	}
+	change := changedReplyFunction(file, old.Commit, head.Commit, before, after, 3, 3, hunks)
+	if change == nil || len(change.Hunks) != 1 || change.Hunks[0].Submitted.Quote != "  return value;" ||
+		change.Hunks[0].Current.Quote != "  return\n    value;" {
+		t.Fatalf("expected only the changed return: %+v", change)
 	}
 }

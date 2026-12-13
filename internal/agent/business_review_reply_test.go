@@ -180,7 +180,7 @@ func TestInlineReviewReplyRechecksTheAffectedPassages(t *testing.T) {
 				record := records[session.BusinessRefutationTask][0]
 				if !strings.Contains(record.RequestMessages[0].ExtractText(), "mixed finding") ||
 					strings.Contains(record.RequestMessages[0].ExtractText(), "unless you can disprove a complete finding") ||
-					!strings.Contains(g.business.text, sourceQuote) || strings.Contains(record.RequestMessages[1].ExtractText(), first.Reason) ||
+					!strings.Contains(g.business.text(), sourceQuote) || strings.Contains(record.RequestMessages[1].ExtractText(), first.Reason) ||
 					strings.Contains(record.RequestMessages[1].ExtractText(), "default_shade(parcel)") {
 					t.Fatal("independent review lacks the current guard, presupposes a verdict, or forbids narrowing")
 				}
@@ -232,7 +232,7 @@ func TestInlineReviewReplyTargetsMovedAndInsertedLines(t *testing.T) {
 	records := knowledge.ReviewSnapshot([]knowledge.Checked{{Fact: f, Status: knowledge.StatusHistorical}, {Fact: outside, Status: knowledge.StatusHistorical}})
 	b := a.reviewBusinessContext(records, []model.Diff{change})
 	if len(b.rules) != 1 || len(b.replies) != 1 || !slices.Equal(b.replies[0].Candidates, []reviewReplyCandidate{{ID: "c-0", Start: 5, End: 5}}) ||
-		strings.Contains(b.text, outside.ID) || !strings.Contains(b.text, "# order 42") {
+		strings.Contains(b.text(), outside.ID) || !strings.Contains(b.text(), "# order 42") {
 		t.Fatalf("current reply targets: %+v", b.replies)
 	}
 	c := businessCheck{ID: f.ID, Candidate: "c-0", Path: path, Quote: "# order 42", Line: 5, Outcome: "refuted",
@@ -271,20 +271,20 @@ func TestInlineReviewReplyUsesTheActualHunkAndCandidateRange(t *testing.T) {
 		PriorClaim: earlier, ReplyQuote: f.Reason, RefutedText: earlier, Trigger: "preview", Effect: "accepts a fractional fee",
 		SourcePath: path, SourceQuote: anchor + "\n" + checkFee, Reason: "The preview rounds the fractional input to an integer before the assertion."}
 	_, proposed, err := groundBusinessChecks(businessReply(t, c), g, drafts)
-	if err != nil || len(proposed) != 1 || proposed[0].Line != 2 || !strings.Contains(g.business.text, `"current_start_line":2`) {
+	if err != nil || len(proposed) != 1 || proposed[0].Line != 2 || !strings.Contains(g.business.text(), `"current_start_line":2`) {
 		t.Fatalf("unique current quote and its adjacent witness were lost: %+v, %v", proposed, err)
 	}
 	block := c
 	block.Line, block.Quote = 2, anchor+"\n"+checkFee
-	if l := g.business.checkLocation(&block, reviewedLines(g.Diffs)[path]); l != 0 {
+	if l := g.business.checkLocation(&block, g.business.patch.lines(path)); l != 0 {
 		t.Fatalf("a quote extending beyond the candidate located a finding at %d", l)
 	}
 	g.business.replies[0].Candidates[0].End = 3
-	if l := g.business.checkLocation(&block, reviewedLines(g.Diffs)[path]); l != 2 || block.Quote != strings.TrimSpace(anchor) {
+	if l := g.business.checkLocation(&block, g.business.patch.lines(path)); l != 2 || block.Quote != strings.TrimSpace(anchor) {
 		t.Fatalf("verbatim current multiline candidate: line=%d, quote=%q", l, block.Quote)
 	}
 	block.Quote = anchor + "\n    print(fee)"
-	if l := g.business.checkLocation(&block, reviewedLines(g.Diffs)[path]); l != 0 {
+	if l := g.business.checkLocation(&block, g.business.patch.lines(path)); l != 0 {
 		t.Fatalf("a partly invented block located a finding at %d", l)
 	}
 	g.business.replies[0].Candidates[0].End = 2
@@ -292,7 +292,7 @@ func TestInlineReviewReplyUsesTheActualHunkAndCandidateRange(t *testing.T) {
 	// in-range occurrences, cannot relocate a check to a different operation.
 	duplicate := []changedLine{{number: 2, text: strings.TrimSpace(anchor)}, {number: 3, text: strings.TrimSpace(anchor)}}
 	c.Line = g.business.checkLocation(&c, duplicate)
-	if _, why := g.business.replyAmendment(g.business.rules[0], &c, drafts, g.Diffs); why.code == "" {
+	if _, why := g.business.replyAmendment(g.business.rules[0], &c, drafts); why.code == "" {
 		t.Fatal("explicitly quoted different occurrence reached a withdrawal")
 	}
 	g.business.replies[0].Candidates[0].End = 3

@@ -10,7 +10,7 @@ import (
 )
 
 func TestLookupReviewEvidenceUsesPinnedOrWorkspaceSource(t *testing.T) {
-	r := newDiscoveryRepo(t)
+	r := newKnowledgeRepo(t)
 	const p = "dispatch/record.py"
 	r.write(p, "def persist(parcel):\n    return parcel.weight\n")
 	base := r.commit("store parcel weight")

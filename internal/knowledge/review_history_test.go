@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -15,8 +16,65 @@ import (
 	"github.com/alibaba/open-code-review/internal/model"
 )
 
+func TestReviewPacketsPreserveIndependentRankingAndByteLimits(t *testing.T) {
+	const p = "billing/charge.go"
+	first := Fact{ID: "a", Scope: p, Source: p, Category: CategoryBusinessRule, Authority: AuthorityConfirmed,
+		contextStatus: StatusCurrent, ObservedAt: "2025-01-02T00:00:00Z", Claim: strings.Repeat("<", 400)}
+	small := first
+	small.ID, small.ObservedAt, small.Claim = "c", "2025-01-01T00:00:00Z", "Pay < cap."
+	rows := func(a, b Fact) string {
+		t.Helper()
+		raw, err := json.Marshal([]contextRecord{a.promptRecord(), b.promptRecord()})
+		requireNoError(t, err)
+		return string(raw)
+	}
+	// The evidence budget reserves one more byte than the encoded array.
+	padding := promptEvidenceBytes - 1 - len(rows(first, small))
+	small.Claim += strings.Repeat("<", padding/6) + strings.Repeat("x", padding%6)
+	newest := small
+	newest.ID, newest.ObservedAt, newest.Claim = "b", "2025-01-03T00:00:00Z", small.Claim+"!"
+	s := Snapshot{small, newest, first}
+	changes := []model.Diff{{OldPath: p, NewPath: p}}
+	shown, text := s.ForReview([]string{p}, nil, changes)
+	_, data, ok := strings.Cut(text, "\n")
+	if !ok || data != rows(first, small) || len(shown) != 2 || shown[0].ID != first.ID || shown[1].ID != small.ID {
+		t.Fatal("the larger middle record displaced a later exact fit or changed the delivered evidence")
+	}
+	shown, text = s.ReviewHistory(changes, len(reviewHistoryIntro)+promptEvidenceBytes)
+	if text != reviewHistoryIntro+rows(newest, first) || len(shown) != 2 || shown[0].ID != newest.ID || shown[1].ID != first.ID {
+		t.Fatal("ordinary review did not use its own recency order and exact byte limit")
+	}
+}
+
+func BenchmarkSnapshotReview(b *testing.B) {
+	const p = "billing/charge.go"
+	changes := []model.Diff{{OldPath: p, NewPath: p, Diff: "@@ -1 +1 @@\n-charge(1)\n+charge(2)"}}
+	facts := make(Snapshot, 128)
+	for i := range facts {
+		id := strconv.Itoa(i)
+		facts[i] = Fact{ID: id, Scope: p, Source: p, Category: CategoryBusinessRule, Authority: AuthorityConfirmed,
+			contextStatus: StatusCurrent, Claim: "Charges must be positive.",
+			Citations: []Citation{
+				{Kind: "code", Path: p, CurrentPath: p, Quote: "if amount > 0 {"},
+				{Kind: "discussion", Path: p, Reference: id, ObservedAt: "2025-01-02T03:04:05Z", Quote: "Reject non-positive charges."},
+			}}
+	}
+	for _, n := range []int{8, len(facts)} {
+		b.Run("ForReview/"+strconv.Itoa(n), func(b *testing.B) {
+			for b.Loop() {
+				facts[:n].ForReview([]string{p}, nil, changes)
+			}
+		})
+		b.Run("ReviewHistory/"+strconv.Itoa(n), func(b *testing.B) {
+			for b.Loop() {
+				facts[:n].ReviewHistory(changes, 8000)
+			}
+		})
+	}
+}
+
 func TestReviewHistoryRoutesChangedContractWithoutPromotingDeletedEvidence(t *testing.T) {
-	repo := newDiscoveryRepo(t)
+	repo := newKnowledgeRepo(t)
 	const p = "billing/fees.py"
 	const before = "    return 0 if pickup else 4"
 	const after = "    return 4"
@@ -24,9 +82,7 @@ func TestReviewHistoryRoutesChangedContractWithoutPromotingDeletedEvidence(t *te
 	base := repo.commit("Waive charges for pickup")
 	discovered, err := base.Discover(t.Context(), DiscoverOptions{Paths: []string{p}}, func(_ context.Context, _ string, corpus string) (string, error) {
 		var sources []discoverySource
-		if err := json.Unmarshal([]byte(corpus), &sources); err != nil {
-			t.Fatal(err)
-		}
+		requireNoError(t, json.Unmarshal([]byte(corpus), &sources))
 		for _, s := range sources {
 			if s.Kind == "code" && s.Path == p {
 				raw, err := json.Marshal(map[string]any{"records": []discoveryRule{{
@@ -44,20 +100,22 @@ func TestReviewHistoryRoutesChangedContractWithoutPromotingDeletedEvidence(t *te
 	}
 	repo.write(p, "def fee(pickup):\n"+after+"\n")
 	head := repo.commit("Charge for every delivery")
-	checked, err := head.CheckReview(t.Context(), base.Commit, discovered.Facts)
-	if err != nil {
-		t.Fatal(err)
-	}
-	s := ReviewSnapshot(checked)
-	if err := s.DescribeReviewChanges(t.Context(), base, head, checked); err != nil {
-		t.Fatal(err)
-	}
+	s, err := head.ReviewSnapshot(t.Context(), base.Commit, discovered.Facts)
+	requireNoError(t, err)
 	change := model.Diff{OldPath: p, NewPath: p, Diff: "@@ -2 +2 @@\n-" + before + "\n+" + after}
 	shown, packet := s.ReviewHistory([]model.Diff{change}, 12000)
 	if len(shown) != 1 || shown[0].ContextStatus() != StatusTransition || shown[0].Claim != "" ||
 		len(shown[0].Citations) != 0 || !strings.Contains(packet, `"base_claim":"Pickup has no charge."`) ||
 		!strings.Contains(packet, `"side":"left"`) || strings.Contains(packet, before) {
 		t.Fatalf("base-only rule was lost or promoted: %s (%+v)", packet, s)
+	}
+	if strings.Contains(packet, `"base_commit":`) || strings.Contains(packet, `"base_scope":`) ||
+		!strings.Contains(packet, `"revision":"`+base.Commit+`"`) || !strings.Contains(packet, `"scope":"`+p+`"`) {
+		t.Fatal("a repeated base was duplicated or lost")
+	}
+	s[0].baseCommit = "distinct-accepted-revision"
+	if _, text := s.ReviewHistory([]model.Diff{change}, 12000); !strings.Contains(text, `"base_commit":"distinct-accepted-revision"`) {
+		t.Fatal("lost the distinct accepted revision")
 	}
 	change.Diff = "@@ -20 +20 @@\n-pass\n+return"
 	if _, packet := s.ReviewHistory([]model.Diff{change}, 12000); packet != "" {
@@ -110,7 +168,7 @@ func TestCrossFileDiscoveryPrioritizesTwoLiveWitnesses(t *testing.T) {
 }
 
 func TestReviewHistorySourceForNewFile(t *testing.T) {
-	repo := newDiscoveryRepo(t)
+	repo := newKnowledgeRepo(t)
 	repo.write("jobs/runner.py", "def run(): return True\n")
 	base := repo.commit("Add runner")
 	const p = "jobs/limits.py"
@@ -135,19 +193,11 @@ func TestReviewHistorySourceForNewFile(t *testing.T) {
 	}
 	file := filepath.Join(t.TempDir(), "observations.sqlite")
 	store, err := Open(t.Context(), file, "review-history", true)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := store.Save(t.Context(), result.DiscussionObservations()); err != nil {
-		t.Fatal(err)
-	}
-	if err := store.Close(); err != nil {
-		t.Fatal(err)
-	}
+	requireNoError(t, err)
+	requireNoError(t, store.Save(t.Context(), result.DiscussionObservations()))
+	requireNoError(t, store.Close())
 	store, err = Open(t.Context(), file, "review-history", false)
-	if err != nil {
-		t.Fatal(err)
-	}
+	requireNoError(t, err)
 	defer store.Close()
 	facts := storedFacts(t, store)
 	t.Run("corrupted stored evidence cannot authorize a first-pass note", func(t *testing.T) {
@@ -182,9 +232,7 @@ func TestReviewHistorySourceForNewFile(t *testing.T) {
 		t.Helper()
 		after.Now = cutoff
 		checked, err := after.CheckReview(t.Context(), before.Commit, facts)
-		if err != nil {
-			t.Fatal(err)
-		}
+		requireNoError(t, err)
 		snapshot := ReviewSnapshot(checked)
 		if snapshot.ForPaths([]string{p}) != "" {
 			t.Fatal("proposal-specific or prior-side text entered the established verification path")
@@ -231,9 +279,7 @@ func TestReviewHistorySourceForNewFile(t *testing.T) {
 	target := repo.commit("Document the landed comparison")
 	target.Now = cutoff
 	checked, err := target.CheckReview(t.Context(), sibling.Commit, landed.DiscussionSources)
-	if err != nil {
-		t.Fatal(err)
-	}
+	requireNoError(t, err)
 	_, packet := ReviewSnapshot(checked).ReviewHistory([]model.Diff{{OldPath: p, NewPath: p,
 		Diff: repo.git("diff", "--no-color", sibling.Commit, target.Commit, "--", p)}}, 8000)
 	landedRecords := decodeReviewHistory(t, packet)
@@ -243,7 +289,7 @@ func TestReviewHistorySourceForNewFile(t *testing.T) {
 }
 
 func TestVersionedFileReviewWithoutAnExecutableLine(t *testing.T) {
-	repo := newDiscoveryRepo(t)
+	repo := newKnowledgeRepo(t)
 	repo.write("runner.py", "def run(): return True\n")
 	base := repo.commit("Add runner")
 	const p = "limits.py"
@@ -268,9 +314,7 @@ func TestVersionedFileReviewWithoutAnExecutableLine(t *testing.T) {
 		t.Fatalf("expected two file-level discussions, got %+v, %v", result.DiscussionSources, err)
 	}
 	checked, err := head.CheckReview(t.Context(), base.Commit, result.DiscussionObservations())
-	if err != nil {
-		t.Fatal(err)
-	}
+	requireNoError(t, err)
 	snapshot := ReviewSnapshot(checked)
 	if text := snapshot.ForPaths([]string{p}); text != "" {
 		t.Fatalf("file-level history supplied a binding rule: %s", text)
@@ -291,9 +335,7 @@ func TestVersionedFileReviewWithoutAnExecutableLine(t *testing.T) {
 	later := repo.commit("Handle empty requests")
 	later.Now = head.Now
 	checked, err = later.CheckReview(t.Context(), head.Commit, result.DiscussionSources)
-	if err != nil {
-		t.Fatal(err)
-	}
+	requireNoError(t, err)
 	if shown, _ := ReviewSnapshot(checked).ReviewHistory([]model.Diff{{NewPath: p, OldPath: p}}, 8000); len(shown) != 2 {
 		t.Fatalf("the previously verified file was lost when an accepted line changed: %+v", checked)
 	}
@@ -302,16 +344,14 @@ func TestVersionedFileReviewWithoutAnExecutableLine(t *testing.T) {
 	sibling := repo.commit("Independent proposal")
 	sibling.Now = head.Now
 	checked, err = sibling.CheckReview(t.Context(), base.Commit, result.DiscussionSources)
-	if err != nil {
-		t.Fatal(err)
-	}
+	requireNoError(t, err)
 	if shown, _ := ReviewSnapshot(checked).ReviewHistory([]model.Diff{{NewPath: p}}, 8000); len(shown) > 0 {
 		t.Fatalf("the same filename in an unrelated proposal inherited a review: %+v", shown)
 	}
 }
 
 func TestReviewHistoryLegacyProposalAndCompleteRecords(t *testing.T) {
-	repo := newDiscoveryRepo(t)
+	repo := newKnowledgeRepo(t)
 	repo.write("existing.py", "def existing(): return True\n")
 	base := repo.commit("Add existing implementation")
 	const p = "introduced.py"
@@ -328,9 +368,7 @@ func TestReviewHistoryLegacyProposalAndCompleteRecords(t *testing.T) {
 	}
 	source := result.DiscussionSources[0]
 	checked, err := head.CheckReview(t.Context(), base.Commit, []Fact{source})
-	if err != nil {
-		t.Fatal(err)
-	}
+	requireNoError(t, err)
 	changes := []model.Diff{{NewPath: p, Diff: "@@ -0,0 +1 @@\n+def introduced(): return True"}}
 	snapshot := ReviewSnapshot(checked)
 	if len(snapshot) != 1 || snapshot.ForPaths([]string{p}) != "" {
@@ -382,22 +420,26 @@ func TestReviewHistoryIncludesCompleteLinkedReply(t *testing.T) {
 	hunk := ReviewReplyHunk{Submitted: Citation{Path: p, Revision: rev, StartLine: 3, EndLine: 3, Quote: "old"},
 		Current: Citation{Path: p, Revision: "2222222222222222222222222222222222222222", StartLine: 3, EndLine: 3, Quote: "new"}}
 	reply.ReviewReply.Change = &ReviewReplyChange{Hunks: []ReviewReplyHunk{hunk}}
-	_, updated := (Snapshot{reply}).ReviewHistory(changes, 10000)
-	updatedRecords := decodeReviewHistory(t, updated)
+	full := (Snapshot{reply}).HistoryPacket(changes, 10000)
+	if full.Limited || len(full.PartialIDs) != 0 {
+		t.Fatal("reported a complete correction as partial")
+	}
+	updatedRecords := decodeReviewHistory(t, full.HistoryText())
 	if len(updatedRecords) != 1 || len(updatedRecords[0].ChangesSinceReply) != 1 || updatedRecords[0].ChangesSinceReply[0] != hunk {
 		t.Fatalf("revision-specific code at reply time and review time was lost: %+v", updatedRecords)
 	}
-	_, compact := (Snapshot{reply}).ReviewHistory(changes, len(packet))
-	if compact != packet {
+	compact := (Snapshot{reply}).HistoryPacket(changes, len(packet))
+	if compact.HistoryText() != packet || !compact.Limited || !slices.Equal(compact.PartialIDs, []string{reply.ID}) {
 		t.Fatal("a large change displaced a correction that fit with its original source locations")
 	}
-	if shown, _ := (Snapshot{reply}).ReviewHistory(changes, len(packet)-1); len(shown) != 0 {
+	omitted := (Snapshot{reply}).HistoryPacket(changes, len(packet)-1)
+	if !omitted.Limited || len(omitted.Facts) != 0 || len(omitted.PartialIDs) != 0 || omitted.HistoryText() != "" {
 		t.Fatal("an incomplete original comment was attributed to the reviewer")
 	}
 }
 
 func TestReviewHistoryIncludesManualDecisionOnlyInItsReview(t *testing.T) {
-	repo := newDiscoveryRepo(t)
+	repo := newKnowledgeRepo(t)
 	const p = "limits.py"
 	repo.write(p, "def accepts(count):\n    return count < 12\n")
 	base := repo.commit("Add the original predicate")
@@ -407,9 +449,7 @@ func TestReviewHistoryIncludesManualDecisionOnlyInItsReview(t *testing.T) {
 	const finding = "The upper limit should be exclusive."
 	const reason = "A carrier can load exactly 12 parcels."
 	fact, err := head.DecideWithCitation(t.Context(), p, p, reviewID, finding, reason, 2, 2)
-	if err != nil {
-		t.Fatal(err)
-	}
+	requireNoError(t, err)
 	store := testStore(t)
 	if err = store.Save(t.Context(), []Fact{fact}); err != nil {
 		t.Fatal(err)
@@ -417,13 +457,9 @@ func TestReviewHistoryIncludesManualDecisionOnlyInItsReview(t *testing.T) {
 	view := func(after Tree, review string) []historyDiscussion {
 		t.Helper()
 		facts, err := store.List(t.Context(), review, "")
-		if err != nil {
-			t.Fatal(err)
-		}
+		requireNoError(t, err)
 		checked, err := after.CheckReview(t.Context(), base.Commit, facts)
-		if err != nil {
-			t.Fatal(err)
-		}
+		requireNoError(t, err)
 		_, packet := ReviewSnapshot(checked).ReviewHistory([]model.Diff{{OldPath: p, NewPath: p,
 			Diff: repo.git("diff", "--no-color", base.Commit, after.Commit, "--", p)}}, 8000)
 		return decodeReviewHistory(t, packet)

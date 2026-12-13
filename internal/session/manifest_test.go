@@ -1018,3 +1018,25 @@ func TestClonedLegacyManifestHasNonNilExcluded(t *testing.T) {
 		t.Fatal("excluded is nil after cloning a legacy manifest")
 	}
 }
+
+func TestKnowledgeReviewsPreserveOrderAndFreezeIDs(t *testing.T) {
+	b := newBuilderWith()
+	k := KnowledgeReview{Group: "b", Round: 1, Action: "shown", RecordIDs: []string{"one", "two"}, PartialIDs: []string{"two"}}
+	for _, row := range []KnowledgeReview{k, {Group: "a", Action: "review"}, {Group: "b", Action: "would_skip"}} {
+		if err := b.AddKnowledgeReview(row); err != nil {
+			t.Fatal(err)
+		}
+	}
+	k.RecordIDs[0], k.PartialIDs[0] = "stale", "stale"
+	for range 2 {
+		rows := mustFinalize(t, b).KnowledgeReviews
+		if len(rows) != 3 || rows[0].Group != "a" || rows[1].Round != 1 || rows[1].RecordIDs[0] != "one" ||
+			rows[1].PartialIDs[0] != "two" || rows[2].Action != "would_skip" {
+			t.Fatalf("unexpected knowledge history: %+v", rows)
+		}
+		rows[1].RecordIDs[0], rows[1].PartialIDs[0] = "changed", "changed"
+	}
+	if b.AddKnowledgeReview(k) != errFrozen || (*ManifestBuilder)(nil).AddKnowledgeReview(k) != errNilBuilder {
+		t.Fatal("recorded evidence outside an active manifest")
+	}
+}

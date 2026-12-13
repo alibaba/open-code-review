@@ -13,7 +13,7 @@ import (
 
 func TestHistoricalSchemaInheritsParentWithdrawalIntervals(t *testing.T) {
 	ctx := t.Context()
-	repo := newLifecycleRepo(t)
+	repo := newKnowledgeRepo(t)
 	repo.write("ship.go", "package ship\n")
 	var trees []Tree
 	for _, value := range []int{10, 20, 25, 30} {
@@ -33,16 +33,12 @@ func TestHistoricalSchemaInheritsParentWithdrawalIntervals(t *testing.T) {
 				if err != nil || len(facts) != 1 {
 					t.Fatalf("learn: %+v, %v", facts, err)
 				}
-				if err := db.Save(ctx, facts); err != nil {
-					t.Fatal(err)
-				}
+				requireNoError(t, db.Save(ctx, facts))
 				return facts[0]
 			}
 			withdraw := func(f Fact, at time.Time) {
 				t.Helper()
-				if err := db.Revoke(ctx, f.ID); err != nil {
-					t.Fatal(err)
-				}
+				requireNoError(t, db.Revoke(ctx, f.ID))
 				if _, err := db.db.ExecContext(ctx, "UPDATE facts SET revoked_at=? WHERE id=?", at.Format(time.RFC3339Nano), f.ID); err != nil {
 					t.Fatal(err)
 				}
@@ -57,17 +53,11 @@ func TestHistoricalSchemaInheritsParentWithdrawalIntervals(t *testing.T) {
 			refresh := func(tree Tree, parents int) Fact {
 				t.Helper()
 				tree.Now = before
-				previous, err := db.ListAt(ctx, "", "", before)
-				if err != nil {
-					t.Fatal(err)
-				}
-				rules, err := tree.RefreshSchemas(ctx, previous, "ship.go")
+				rules, err := db.RefreshSchemas(ctx, tree, "ship.go")
 				if err != nil || len(rules) != 1 || len(rules[0].schemaParents) != parents {
 					t.Fatalf("historical refresh expected %d accepted parents: %+v, %v", parents, rules, err)
 				}
-				if err := db.Save(ctx, rules); err != nil {
-					t.Fatal(err)
-				}
+				requireNoError(t, db.Save(ctx, rules))
 				return rules[0]
 			}
 			withdraw(original, oneParentOff)
@@ -97,9 +87,7 @@ func TestHistoricalSchemaInheritsParentWithdrawalIntervals(t *testing.T) {
 				{"last parent directly withdrawn", withdrawnAgain, false}, {"live", time.Time{}, false},
 			} {
 				facts, err := db.ListAt(ctx, "", "", tc.when)
-				if err != nil {
-					t.Fatal(err)
-				}
+				requireNoError(t, err)
 				if got := slices.ContainsFunc(facts, func(f Fact) bool { return f.ID == child.ID }); got != tc.visible {
 					t.Errorf("%s: child visible=%v, want %v", tc.name, got, tc.visible)
 				}
@@ -116,7 +104,7 @@ func TestHistoricalSchemaInheritsParentWithdrawalIntervals(t *testing.T) {
 
 func TestSchemaWithdrawalMigrationRetainsClosedHistory(t *testing.T) {
 	ctx := t.Context()
-	repo := newLifecycleRepo(t)
+	repo := newKnowledgeRepo(t)
 	repo.write("ship.go", "package ship\n")
 	repo.write("terms.json", `{"properties":{"days":{"const":7}}}`)
 	tree := repo.commit("accept dispatch terms")
@@ -124,16 +112,12 @@ func TestSchemaWithdrawalMigrationRetainsClosedHistory(t *testing.T) {
 	open := func(write bool) *Store {
 		t.Helper()
 		s, err := Open(ctx, dbfile, "repo", write)
-		if err != nil {
-			t.Fatal(err)
-		}
+		requireNoError(t, err)
 		return s
 	}
 	db := open(true)
 	facts, err := tree.Learn(ctx, "terms.json", "ship.go", "days")
-	if err != nil {
-		t.Fatal(err)
-	}
+	requireNoError(t, err)
 	if err = db.Save(ctx, facts); err != nil {
 		t.Fatal(err)
 	}
@@ -141,9 +125,7 @@ func TestSchemaWithdrawalMigrationRetainsClosedHistory(t *testing.T) {
 	end := begin.Add(4 * time.Nanosecond)
 	_, err = db.db.ExecContext(ctx, `DROP TABLE schema_parent_additions; DROP TABLE schema_parents;
  INSERT INTO schema_withdrawals SELECT rowid,?,? FROM facts WHERE id=?`, begin.Format(time.RFC3339Nano), end.Format(time.RFC3339Nano), facts[0].ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	requireNoError(t, err)
 	if err = db.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -168,10 +150,8 @@ func TestLegacySchemaReplacementDoesNotBridgeWithdrawal(t *testing.T) {
 	ctx := t.Context()
 	filename := filepath.Join(t.TempDir(), "legacy.db")
 	writer, err := Open(ctx, filename, "repo", true)
-	if err != nil {
-		t.Fatal(err)
-	}
-	repo := newLifecycleRepo(t)
+	requireNoError(t, err)
+	repo := newKnowledgeRepo(t)
 	repo.write("worker.go", "package worker\nconst maxPending = 8\n")
 	tree := repo.commit("bound pending work")
 	root := Fact{Revision: tree.Commit, Source: "policy.json", Scope: "worker.go", Property: "limit", Keyword: "const", Value: []byte("1")}
@@ -180,9 +160,7 @@ func TestLegacySchemaReplacementDoesNotBridgeWithdrawal(t *testing.T) {
 	code := prepareFact(t, tree, Fact{Category: CategoryBusinessRule, Authority: AuthorityInferred, Source: root.Scope, Scope: root.Scope,
 		Claim: "A worker has at most eight pending jobs.", Citations: []Citation{{Kind: "code", Path: root.Scope, StartLine: 2, EndLine: 2}}})
 	facts := []Fact{root, replacement, code}
-	if err := writer.Save(ctx, facts); err != nil {
-		t.Fatal(err)
-	}
+	requireNoError(t, writer.Save(ctx, facts))
 	withdrawn := time.Date(2025, 4, 1, 10, 0, 0, 0, time.UTC)
 	learned := withdrawn.Add(time.Hour)
 	// Legacy stores wrote whole-second timestamps and had no mapping tables.
@@ -190,17 +168,11 @@ func TestLegacySchemaReplacementDoesNotBridgeWithdrawal(t *testing.T) {
  UPDATE facts SET recorded_at=?1;
  UPDATE facts SET recorded_at=?2, revoked_at=?3 WHERE id=?4`,
 		learned.Format(time.DateTime), withdrawn.Add(-time.Hour).Format(time.DateTime), withdrawn.Format(time.DateTime), facts[0].ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := writer.Close(); err != nil {
-		t.Fatal(err)
-	}
+	requireNoError(t, err)
+	requireNoError(t, writer.Close())
 	for _, write := range []bool{false, true} {
 		store, err := Open(ctx, filename, "repo", write)
-		if err != nil {
-			t.Fatal(err)
-		}
+		requireNoError(t, err)
 		if store.schemaParents != write {
 			t.Fatalf("write=%t: unexpected parent table availability", write)
 		}
@@ -215,24 +187,20 @@ func TestLegacySchemaReplacementDoesNotBridgeWithdrawal(t *testing.T) {
 			{time.Time{}, false, true},
 		} {
 			rows, err := store.ListAt(ctx, "", "", tc.at)
-			if err != nil {
-				t.Fatal(err)
-			}
+			requireNoError(t, err)
 			for i, want := range []bool{tc.root, tc.replacement, true} {
 				if got := slices.ContainsFunc(rows, func(f Fact) bool { return f.ID == facts[i].ID }); got != want {
 					t.Errorf("write=%t cutoff=%s %s %s: visible=%t, want %t", write, tc.at, facts[i].Source, facts[i].Value, got, want)
 				}
 			}
 		}
-		if err := store.Close(); err != nil {
-			t.Fatal(err)
-		}
+		requireNoError(t, store.Close())
 	}
 }
 
 func TestExistingSchemaChildGainsAnotherParent(t *testing.T) {
 	ctx := t.Context()
-	repo := newLifecycleRepo(t)
+	repo := newKnowledgeRepo(t)
 	repo.write("consumer.go", "package consumer\n")
 	var revisions []Tree
 	for _, price := range []int{10, 20, 30} {
@@ -256,17 +224,11 @@ func TestExistingSchemaChildGainsAnotherParent(t *testing.T) {
 			}
 			refresh := func() Fact {
 				t.Helper()
-				mappings, err := db.List(ctx, "", "")
-				if err != nil {
-					t.Fatal(err)
-				}
-				facts, err := revisions[2].RefreshSchemas(ctx, mappings, "consumer.go")
+				facts, err := db.RefreshSchemas(ctx, revisions[2], "consumer.go")
 				if err != nil || len(facts) != 1 {
 					t.Fatalf("refresh: %+v, %v", facts, err)
 				}
-				if err := db.Save(ctx, facts); err != nil {
-					t.Fatal(err)
-				}
+				requireNoError(t, db.Save(ctx, facts))
 				return facts[0]
 			}
 			first := learn(revisions[0])
@@ -280,17 +242,13 @@ func TestExistingSchemaChildGainsAnotherParent(t *testing.T) {
 			visible := func(cutoff time.Time, want bool) {
 				t.Helper()
 				facts, err := db.ListAt(ctx, "", "", cutoff)
-				if err != nil {
-					t.Fatal(err)
-				}
+				requireNoError(t, err)
 				if got := slices.ContainsFunc(facts, func(f Fact) bool { return f.ID == child.ID }); got != want {
 					t.Errorf("at %s child visible=%t, want %t", cutoff, got, want)
 				}
 			}
 			initial := time.Now().UTC().Add(-time.Nanosecond)
-			if err := db.Revoke(ctx, first.ID); err != nil {
-				t.Fatal(err)
-			}
+			requireNoError(t, db.Revoke(ctx, first.ID))
 			gap := time.Now().UTC()
 			visible(gap, tc.explicitChild)
 			second := learn(revisions[1])
@@ -312,9 +270,7 @@ func TestExistingSchemaChildGainsAnotherParent(t *testing.T) {
 			visible(gap, tc.explicitChild)
 			visible(afterLearn, true)
 			visible(time.Time{}, true)
-			if err := db.Revoke(ctx, second.ID); err != nil {
-				t.Fatal(err)
-			}
+			requireNoError(t, db.Revoke(ctx, second.ID))
 			visible(time.Time{}, tc.explicitChild)
 			visible(afterLearn, true)
 			if !tc.explicitChild {
@@ -324,9 +280,7 @@ func TestExistingSchemaChildGainsAnotherParent(t *testing.T) {
 				visible(time.Time{}, true)
 				visible(gap, false)
 			}
-			if err := db.Revoke(ctx, child.ID); err != nil {
-				t.Fatal(err)
-			}
+			requireNoError(t, db.Revoke(ctx, child.ID))
 			visible(time.Time{}, false)
 		})
 	}
@@ -336,34 +290,22 @@ func TestSchemaParentsAreReadableBeforeAdditionalParentMigration(t *testing.T) {
 	ctx := t.Context()
 	filename := filepath.Join(t.TempDir(), "previous.db")
 	writer, err := Open(ctx, filename, "repo", true)
-	if err != nil {
-		t.Fatal(err)
-	}
+	requireNoError(t, err)
 	parent := []Fact{{Revision: Digest([]byte("first")), Source: "terms.json", Scope: "billing.go", Property: "limit", Keyword: "const", Value: []byte("1")}}
-	if err := writer.Save(ctx, parent); err != nil {
-		t.Fatal(err)
-	}
+	requireNoError(t, writer.Save(ctx, parent))
 	child := []Fact{{Revision: Digest([]byte("next")), Source: "terms.json", Scope: "billing.go", Property: "limit", Keyword: "const", Value: []byte("2"), schemaParents: []string{parent[0].ID}}}
-	if err := writer.Save(ctx, child); err != nil {
-		t.Fatal(err)
-	}
+	requireNoError(t, writer.Save(ctx, child))
 	if _, err := writer.db.ExecContext(ctx, "DROP TABLE schema_parent_additions"); err != nil {
 		t.Fatal(err)
 	}
-	if err := writer.Close(); err != nil {
-		t.Fatal(err)
-	}
+	requireNoError(t, writer.Close())
 	for _, writable := range []bool{false, true} {
 		store, err := Open(ctx, filename, "repo", writable)
-		if err != nil {
-			t.Fatal(err)
-		}
+		requireNoError(t, err)
 		rows, err := store.List(ctx, "", "")
 		if err != nil || len(rows) != 2 {
 			t.Fatalf("writable=%t: %+v, %v", writable, rows, err)
 		}
-		if err := store.Close(); err != nil {
-			t.Fatal(err)
-		}
+		requireNoError(t, store.Close())
 	}
 }

@@ -33,6 +33,25 @@ func openMemory(ctx context.Context, database, repo string, runner *gitcmd.Runne
 
 type memoryOpener func(*cobra.Command, bool) (*knowledge.Store, knowledge.Tree, error)
 
+type memoryAction func(context.Context, *knowledge.Store, knowledge.Tree, []string) (any, error)
+
+// Each subcommand owns one store for its selected repository and revision.
+// Revoke has no response body. All other successful operations emit JSON.
+func (open memoryOpener) run(write bool, action memoryAction) func(*cobra.Command, []string) error {
+	return func(cmd *cobra.Command, args []string) error {
+		store, tree, err := open(cmd, write)
+		if err != nil {
+			return err
+		}
+		defer store.Close()
+		out, err := action(cmd.Context(), store, tree, args)
+		if err != nil || out == nil {
+			return err
+		}
+		return json.NewEncoder(cmd.OutOrStdout()).Encode(out)
+	}
+}
+
 func newMemoryCommand() *cobra.Command {
 	var database, repoDir, ref string
 	root := &cobra.Command{Use: "memory", Short: "Manage versioned repository evidence for review"}
@@ -40,7 +59,7 @@ func newMemoryCommand() *cobra.Command {
 	root.PersistentFlags().StringVar(&repoDir, "repo", "", "Git repository (default: current directory)")
 	root.PersistentFlags().StringVar(&ref, "ref", "HEAD", "commit at which to read the evidence")
 	_ = root.MarkPersistentFlagRequired("memory-db")
-	open := func(cmd *cobra.Command, write bool) (*knowledge.Store, knowledge.Tree, error) {
+	open := memoryOpener(func(cmd *cobra.Command, write bool) (*knowledge.Store, knowledge.Tree, error) {
 		var tree knowledge.Tree
 		repo, err := resolveRepoDir(repoDir)
 		if err != nil {
@@ -54,7 +73,7 @@ func newMemoryCommand() *cobra.Command {
 		tree = knowledge.Tree{Repo: repo, Commit: strings.TrimSpace(string(oid)), Git: runner}
 		s, err := openMemory(cmd.Context(), database, repo, runner, write)
 		return s, tree, err
-	}
+	})
 	for _, name := range []string{"learn", "decide"} {
 		var scope, prop, review, finding, reason, lines, expires string
 		cmd := &cobra.Command{Use: name + " <schema.json>", Args: exactArgs(1), Short: "Extract direct property const and enum constraints from a committed JSON schema"}
@@ -75,66 +94,50 @@ func newMemoryCommand() *cobra.Command {
 			cmd.Flags().StringVar(&prop, "property", "", "select one named schema property")
 		}
 		_ = cmd.MarkFlagRequired("scope")
-		cmd.RunE = func(cmd *cobra.Command, args []string) error {
-			s, tree, err := open(cmd, true)
-			if err != nil {
-				return err
-			}
-			defer s.Close()
+		cmd.RunE = open.run(true, func(ctx context.Context, s *knowledge.Store, tree knowledge.Tree, args []string) (any, error) {
 			if name == "learn" {
-				learned, err := s.Learn(cmd.Context(), tree, args[0], scope, prop)
-				if err != nil {
-					return err
-				}
-				return json.NewEncoder(cmd.OutOrStdout()).Encode(learned)
+				return s.Learn(ctx, tree, args[0], scope, prop)
 			}
 			start, end, err := parseEvidenceLines(lines)
 			if err != nil {
-				return err
+				return nil, err
 			}
-			fact, err := tree.DecideWithCitation(cmd.Context(), args[0], scope, review, finding, reason, start, end)
+			fact, err := tree.DecideWithCitation(ctx, args[0], scope, review, finding, reason, start, end)
 			if err != nil {
-				return err
+				return nil, err
 			}
 			if expires != "" {
 				until, err := time.Parse(time.RFC3339, expires)
 				if err != nil {
-					return fmt.Errorf("parse --expires-at: %w", err)
+					return nil, fmt.Errorf("parse --expires-at: %w", err)
 				}
 				fact.ExpiresAt = until.UTC().Format(time.RFC3339)
 			}
 			facts := []knowledge.Fact{fact}
-			if err = s.Save(cmd.Context(), facts); err != nil {
-				return err
-			}
-			return json.NewEncoder(cmd.OutOrStdout()).Encode(facts)
-		}
+			return facts, s.Save(ctx, facts)
+		})
 		root.AddCommand(cmd)
 	}
 	var review, search, asOf string
-	list := &cobra.Command{Use: "list", Args: cobra.NoArgs, Short: "Show recorded evidence and its status at the selected commit", RunE: func(cmd *cobra.Command, args []string) error {
-		s, tree, err := open(cmd, false)
-		if err != nil {
-			return err
-		}
-		defer s.Close()
+	list := &cobra.Command{Use: "list", Args: cobra.NoArgs, Short: "Show recorded evidence and its status at the selected commit", RunE: open.run(false, func(ctx context.Context, s *knowledge.Store, tree knowledge.Tree, _ []string) (any, error) {
+		var err error
 		tree.Now, err = parseMemoryTime(asOf)
 		if err != nil {
-			return err
+			return nil, err
 		}
-		facts, err := s.ListAt(cmd.Context(), review, "", tree.Now)
+		facts, err := s.ListAt(ctx, review, "", tree.Now)
 		if err != nil {
-			return err
+			return nil, err
 		}
-		checked, err := tree.Check(cmd.Context(), facts)
+		checked, err := tree.Check(ctx, facts)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		if search != "" {
 			// Compute conflicts before narrowing output to the matching text.
-			matches, err := s.ListAt(cmd.Context(), review, search, tree.Now)
+			matches, err := s.ListAt(ctx, review, search, tree.Now)
 			if err != nil {
-				return err
+				return nil, err
 			}
 			ids := make(map[string]bool, len(matches))
 			for _, f := range matches {
@@ -150,19 +153,14 @@ func newMemoryCommand() *cobra.Command {
 				return !ids[c.ID]
 			})
 		}
-		return json.NewEncoder(cmd.OutOrStdout()).Encode(checked)
-	}}
+		return checked, nil
+	})}
 	list.Flags().StringVar(&review, "review-id", "", "also include decisions from this review")
 	list.Flags().StringVar(&search, "search", "", "literal full-text phrase (at least three characters)")
 	list.Flags().StringVar(&asOf, "as-of", "", "evaluate evidence and feedback at this RFC3339 timestamp")
-	root.AddCommand(list, &cobra.Command{Use: "revoke <id>", Args: exactArgs(1), Short: "Withdraw a memory from future reviews", RunE: func(cmd *cobra.Command, args []string) error {
-		s, _, err := open(cmd, true)
-		if err != nil {
-			return err
-		}
-		defer s.Close()
-		return s.Revoke(cmd.Context(), args[0])
-	}})
+	root.AddCommand(list, &cobra.Command{Use: "revoke <id>", Args: exactArgs(1), Short: "Withdraw a memory from future reviews", RunE: open.run(true, func(ctx context.Context, s *knowledge.Store, _ knowledge.Tree, args []string) (any, error) {
+		return nil, s.Revoke(ctx, args[0])
+	})})
 	root.AddCommand(newMemorySync(open), newMemoryFeedback(open))
 	return root
 }
@@ -193,17 +191,7 @@ func reviewMemory(ctx context.Context, cc *commonContext, opts reviewOptions, co
 			return f.ReviewReply == nil && (cc.FileFilter.IsUserExcluded(f.Scope) || slices.ContainsFunc(f.EvidencePaths(), cc.FileFilter.IsUserExcluded))
 		})
 	}
-	checked, err := tree.CheckReview(ctx, code.resolution.ResolvedBase, facts)
-	if err != nil {
-		return nil, err
-	}
-	snapshot := knowledge.ReviewSnapshot(checked)
-	base := tree
-	base.Commit, base.Workspace = code.resolution.ResolvedBase, false
-	if err := snapshot.DescribeReviewChanges(ctx, base, tree, checked); err != nil {
-		return nil, err
-	}
-	return snapshot, nil
+	return tree.ReviewSnapshot(ctx, code.resolution.ResolvedBase, facts)
 }
 
 func reviewMemoryTree(cc *commonContext, opts reviewOptions, code *reviewCodeTools) knowledge.Tree {

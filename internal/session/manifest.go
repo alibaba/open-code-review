@@ -308,23 +308,42 @@ type ReviewDecision struct {
 	Reason       string `json:"reason"`
 }
 
+// KnowledgeReview records a main round's delivered evidence or a group's
+// follow-up decision. Record IDs do not imply that the model checked a rule.
+type KnowledgeReview struct {
+	Group      string   `json:"group"`
+	Round      int      `json:"round,omitempty"`
+	Action     string   `json:"action"`
+	ReasonCode string   `json:"reason_code,omitempty"`
+	RecordIDs  []string `json:"record_ids,omitempty"`
+	PartialIDs []string `json:"partial_ids,omitempty"`
+	Limited    bool     `json:"budget_limited,omitempty"`
+}
+
+func (k KnowledgeReview) cloned() KnowledgeReview {
+	k.RecordIDs = slices.Clone(k.RecordIDs)
+	k.PartialIDs = slices.Clone(k.PartialIDs)
+	return k
+}
+
 // RunManifest is the immutable, versioned coverage snapshot of a single run.
 // It is produced once, at Finalize, and is the same object serialized to both
 // the CLI JSON and the persisted session, so the two outlets can never compute
 // coverage differently.
 type RunManifest struct {
-	SchemaVersion   string             `json:"schema_version"`
-	RunID           string             `json:"run_id"`
-	ParentRunID     string             `json:"parent_run_id,omitempty"`
-	Operation       string             `json:"operation"`
-	TerminalState   TerminalState      `json:"terminal_state"`
-	Repository      ManifestRepository `json:"repository"`
-	Input           ManifestInput      `json:"input"`
-	Execution       ManifestExecution  `json:"execution"`
-	Coverage        Coverage           `json:"coverage"`
-	ReviewDecisions []ReviewDecision   `json:"review_decisions,omitempty"`
-	RunFailure      *RunFailure        `json:"run_failure,omitempty"`
-	ElapsedMS       int64              `json:"elapsed_ms"`
+	SchemaVersion    string             `json:"schema_version"`
+	RunID            string             `json:"run_id"`
+	ParentRunID      string             `json:"parent_run_id,omitempty"`
+	Operation        string             `json:"operation"`
+	TerminalState    TerminalState      `json:"terminal_state"`
+	Repository       ManifestRepository `json:"repository"`
+	Input            ManifestInput      `json:"input"`
+	Execution        ManifestExecution  `json:"execution"`
+	Coverage         Coverage           `json:"coverage"`
+	KnowledgeReviews []KnowledgeReview  `json:"knowledge_reviews,omitempty"`
+	ReviewDecisions  []ReviewDecision   `json:"review_decisions,omitempty"`
+	RunFailure       *RunFailure        `json:"run_failure,omitempty"`
+	ElapsedMS        int64              `json:"elapsed_ms"`
 }
 
 // itemState is the internal per-item lifecycle. Every registered item starts as
@@ -382,9 +401,10 @@ type ManifestBuilder struct {
 	input       ManifestInput
 	execution   ManifestExecution
 
-	runFailure      *RunFailure
-	pendingFailure  *pendingFailureCause
-	reviewDecisions []ReviewDecision
+	runFailure       *RunFailure
+	pendingFailure   *pendingFailureCause
+	knowledgeReviews []KnowledgeReview
+	reviewDecisions  []ReviewDecision
 
 	sealed bool
 	frozen bool
@@ -770,6 +790,25 @@ func sanitizeReason(s string) string {
 	return s
 }
 
+func (b *ManifestBuilder) AddKnowledgeReview(k KnowledgeReview) error {
+	if b == nil {
+		return errNilBuilder
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.frozen {
+		return errFrozen
+	}
+	k = k.cloned()
+	for _, ids := range [][]string{k.RecordIDs, k.PartialIDs} {
+		for i, id := range ids {
+			ids[i] = sanitizeReason(id)
+		}
+	}
+	b.knowledgeReviews = append(b.knowledgeReviews, k)
+	return nil
+}
+
 // AddReviewDecision preserves a candidate disposition independently of file coverage.
 func (b *ManifestBuilder) AddReviewDecision(d ReviewDecision) error {
 	if b == nil {
@@ -907,6 +946,10 @@ func (b *ManifestBuilder) Finalize(elapsed time.Duration) (RunManifest, error) {
 		}
 		return RunManifest{}, err
 	}
+	// Within each group the numbered rounds precede the follow-up decision.
+	slices.SortStableFunc(b.knowledgeReviews, func(a, b KnowledgeReview) int {
+		return cmp.Compare(a.Group, b.Group)
+	})
 	slices.SortFunc(b.reviewDecisions, func(a, b ReviewDecision) int {
 		return cmp.Or(cmp.Compare(a.Group, b.Group), cmp.Compare(a.Request, b.Request),
 			cmp.Compare(a.CandidateID, b.CandidateID), cmp.Compare(a.Stage, b.Stage),
@@ -914,18 +957,19 @@ func (b *ManifestBuilder) Finalize(elapsed time.Duration) (RunManifest, error) {
 			cmp.Compare(a.ReasonCode, b.ReasonCode))
 	})
 	m := RunManifest{
-		SchemaVersion:   ManifestSchemaVersion,
-		RunID:           b.runID,
-		ParentRunID:     b.parentRunID,
-		Operation:       b.operation,
-		TerminalState:   computeTerminal(cov, b.runFailure),
-		Repository:      b.repository,
-		Input:           b.input,
-		Execution:       b.execution,
-		Coverage:        cov,
-		ReviewDecisions: b.reviewDecisions,
-		RunFailure:      b.runFailure,
-		ElapsedMS:       elapsed.Milliseconds(),
+		SchemaVersion:    ManifestSchemaVersion,
+		RunID:            b.runID,
+		ParentRunID:      b.parentRunID,
+		Operation:        b.operation,
+		TerminalState:    computeTerminal(cov, b.runFailure),
+		Repository:       b.repository,
+		Input:            b.input,
+		Execution:        b.execution,
+		Coverage:         cov,
+		KnowledgeReviews: b.knowledgeReviews,
+		ReviewDecisions:  b.reviewDecisions,
+		RunFailure:       b.runFailure,
+		ElapsedMS:        elapsed.Milliseconds(),
 	}
 	b.frozen = true
 	b.result = &m
@@ -992,6 +1036,10 @@ func (b *ManifestBuilder) validateLocked(cov Coverage) error {
 // Slices are always non-nil so JSON renders "[]" rather than null. RunFailure is
 // deep-copied so a caller cannot mutate the builder's stored value.
 func (m RunManifest) cloned() RunManifest {
+	m.KnowledgeReviews = slices.Clone(m.KnowledgeReviews)
+	for i, review := range m.KnowledgeReviews {
+		m.KnowledgeReviews[i] = review.cloned()
+	}
 	m.ReviewDecisions = slices.Clone(m.ReviewDecisions)
 	m.Coverage.Selected = cloneItems(m.Coverage.Selected)
 	m.Coverage.Completed = cloneItems(m.Coverage.Completed)

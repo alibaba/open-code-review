@@ -11,7 +11,7 @@ import (
 )
 
 func TestArchivedCommitDateRetriesAfterGitFailure(t *testing.T) {
-	repo := newLifecycleRepo(t)
+	repo := newKnowledgeRepo(t)
 	repo.write("terms.py", "def retain(term): return term\n")
 	base := repo.commit("retain the accepted terms")
 	archives := reviewArchives{base: newRechecker(t.Context(), base), commitDates: map[string]string{}}
@@ -58,61 +58,45 @@ func TestCheckBusinessDocument(t *testing.T) {
 }
 
 func TestContractChangeMustOriginateInReviewedRange(t *testing.T) {
-	r := newLifecycleRepo(t)
+	r := newKnowledgeRepo(t)
 	r.write("unit.json", `{"properties":{"unit":{"const":"cents"}}}`)
 	original := r.commit("initial units")
 	facts, err := original.Learn(t.Context(), "unit.json", "order.json", "")
-	if err != nil {
-		t.Fatal(err)
-	}
+	requireNoError(t, err)
 	r.write("unit.json", `{"properties":{"unit":{"enum":["mills","cents"]}}}`)
 	migrated := r.commit("accept additional units")
-	head, err := migrated.Check(t.Context(), facts)
-	if err != nil {
-		t.Fatal(err)
-	}
-	context := ReviewSnapshot(head)
-	if err := context.DescribeReviewChanges(t.Context(), original, migrated, head); err != nil ||
+	context, err := migrated.ReviewSnapshot(t.Context(), original.Commit, facts)
+	if err != nil ||
 		len(context) != 1 || context[0].CurrentSchema() || !strings.Contains(context[0].Claim, "mills") || !strings.Contains(context[0].Claim, "cents") {
 		t.Fatalf("contract migration: %+v, %v", context, err)
 	}
 	r.write("notes.md", "documentation")
 	later := r.commit("unrelated update")
-	context = ReviewSnapshot(head)
-	if err := context.DescribeReviewChanges(t.Context(), migrated, later, head); err != nil || context[0].Claim != "" {
+	context, err = later.ReviewSnapshot(t.Context(), migrated.Commit, facts)
+	if err != nil || len(context) != 1 || context[0].Claim != "" {
 		t.Fatalf("old change attributed to new diff: %+v, %v", context, err)
 	}
 }
 
 func TestReviewTransitionKeepsOnlySurvivingWitnesses(t *testing.T) {
 	ctx := t.Context()
-	r := newLifecycleRepo(t)
+	r := newKnowledgeRepo(t)
 	r.write("fee.py", "def fee(kind):\n    if kind == 'pickup':\n        return 0\n    return 7\n")
 	r.write("test_fee.py", "assert fee('pickup') == 0\n")
 	base := r.commit("pickup orders carry no handling fee")
 	implementation, err := base.Cite(ctx, "fee.py", 2, 3)
-	if err != nil {
-		t.Fatal(err)
-	}
+	requireNoError(t, err)
 	test, err := base.Cite(ctx, "test_fee.py", 1, 1)
-	if err != nil {
-		t.Fatal(err)
-	}
+	requireNoError(t, err)
 	f, err := base.Prepare(ctx, Fact{Category: CategoryBusinessRule, Authority: AuthorityConfirmed, Source: "fee.py", Scope: ".",
 		Claim: "Pickup orders have no handling fee.", Citations: []Citation{implementation, test},
 		Conditions: []Condition{{Description: "The order is collected.", Citation: &implementation}}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	requireNoError(t, err)
 	check := func(before, after Tree) Fact {
 		t.Helper()
-		head, err := after.CheckReview(ctx, before.Commit, []Fact{f})
-		if err != nil || len(head) != 1 {
-			t.Fatalf("check review: %+v, %v", head, err)
-		}
-		s := ReviewSnapshot(head)
-		if err := s.DescribeReviewChanges(ctx, before, after, head); err != nil {
-			t.Fatal(err)
+		s, err := after.ReviewSnapshot(ctx, before.Commit, []Fact{f})
+		if err != nil || len(s) != 1 {
+			t.Fatalf("check review: %+v, %v", s, err)
 		}
 		return s[0]
 	}
@@ -141,7 +125,7 @@ func TestReviewTransitionKeepsOnlySurvivingWitnesses(t *testing.T) {
 
 func TestReviewTransitionSeparatesArchivedApplicabilityFromCurrentProof(t *testing.T) {
 	ctx := t.Context()
-	r := newLifecycleRepo(t)
+	r := newKnowledgeRepo(t)
 	const service = "dispatch.py"
 	const config = "depot.ini"
 	r.write(service, "def route(parcel):\n    return parcel.agreed_route\n")
@@ -149,14 +133,10 @@ func TestReviewTransitionSeparatesArchivedApplicabilityFromCurrentProof(t *testi
 	const historyText = "Use the manifest route for bonded consignments."
 	base := r.commit(historyText)
 	rawDate, err := base.Git.Output(ctx, base.Repo, "show", "-s", "--format=%cI", base.Commit)
-	if err != nil {
-		t.Fatal(err)
-	}
+	requireNoError(t, err)
 	commitDate := strings.TrimSpace(string(rawDate))
 	when, err := time.Parse(time.RFC3339, commitDate)
-	if err != nil {
-		t.Fatal(err)
-	}
+	requireNoError(t, err)
 	base.Now = when.Add(time.Hour)
 	note := strings.Repeat("The depot confirmed the attached manifest schedule. ", 7) +
 		"Only bonded consignments routed through this depot must use the agreed route until the next signed amendment."
@@ -164,13 +144,9 @@ func TestReviewTransitionSeparatesArchivedApplicabilityFromCurrentProof(t *testi
 		Revision: base.Commit, ObservedAt: when.Add(-time.Minute).Format(time.RFC3339), StartLine: 1, EndLine: 1, Quote: note, Digest: Digest([]byte(note))}
 	history := Citation{Kind: "history", Reference: base.Commit, Revision: base.Commit, StartLine: 1, EndLine: 1, Quote: historyText, Digest: Digest([]byte(historyText))}
 	implementation, err := base.Cite(ctx, service, 2, 2)
-	if err != nil {
-		t.Fatal(err)
-	}
+	requireNoError(t, err)
 	lane, err := base.Cite(ctx, config, 1, 1)
-	if err != nil {
-		t.Fatal(err)
-	}
+	requireNoError(t, err)
 	condition := strings.Repeat("Use the bonded route recorded in the manifest. ", 8) + "Only the signed seasonal lane is covered."
 	f := prepareFact(t, base, Fact{Category: CategoryBusinessRule, Authority: AuthorityInferred, Source: service, Scope: service,
 		Claim: "Bonded parcels use the agreed route.", Citations: []Citation{implementation, history, discussion, lane},
@@ -178,14 +154,8 @@ func TestReviewTransitionSeparatesArchivedApplicabilityFromCurrentProof(t *testi
 	read := func(head Tree, fact Fact) (Fact, contextRecord, string) {
 		t.Helper()
 		head.Now = base.Now
-		checked, err := head.CheckReview(ctx, base.Commit, []Fact{fact})
-		if err != nil {
-			t.Fatal(err)
-		}
-		snapshot := ReviewSnapshot(checked)
-		if err := snapshot.DescribeReviewChanges(ctx, base, head, checked); err != nil {
-			t.Fatal(err)
-		}
+		snapshot, err := head.ReviewSnapshot(ctx, base.Commit, []Fact{fact})
+		requireNoError(t, err)
 		raw := snapshot.ForPaths([]string{service})
 		if len(snapshot) == 0 {
 			return Fact{}, contextRecord{}, raw
@@ -280,7 +250,7 @@ func TestReviewDiscussionsStayWithinProjectedBudget(t *testing.T) {
 }
 
 func TestWholeFileDismissalSuppliesRecheckedReviewEvidence(t *testing.T) {
-	r := newLifecycleRepo(t)
+	r := newKnowledgeRepo(t)
 	r.write("policy.py", "def handling_fee(kind):\n    return 0 if kind == 'pickup' else 7\n")
 	r.write("checkout.py", "print(handling_fee(kind))\n")
 	base := r.commit("accept pickup exception")
@@ -290,14 +260,8 @@ func TestWholeFileDismissalSuppliesRecheckedReviewEvidence(t *testing.T) {
 	}
 	view := func(head Tree) Snapshot {
 		t.Helper()
-		checked, err := head.CheckReview(t.Context(), base.Commit, []Fact{f})
-		if err != nil {
-			t.Fatal(err)
-		}
-		s := ReviewSnapshot(checked)
-		if err := s.DescribeReviewChanges(t.Context(), base, head, checked); err != nil {
-			t.Fatal(err)
-		}
+		s, err := head.ReviewSnapshot(t.Context(), base.Commit, []Fact{f})
+		requireNoError(t, err)
 		return s
 	}
 	if s := view(base); len(s) != 1 || len(s[0].Citations) != 1 || !strings.Contains(s[0].Citations[0].Quote, "kind == 'pickup'") {
@@ -310,15 +274,13 @@ func TestWholeFileDismissalSuppliesRecheckedReviewEvidence(t *testing.T) {
 }
 
 func TestProposalSchemaCannotValidateItself(t *testing.T) {
-	r := newLifecycleRepo(t)
+	r := newKnowledgeRepo(t)
 	r.write("policy.json", `{"properties":{"unit":{"const":"cents"},"approved":{"const":true}}}`)
 	base := r.commit("accept cent policy")
 	r.write("policy.json", `{"properties":{"unit":{"const":"mills"},"approved":{"const":true}}}`)
 	proposal := r.commit("propose mills")
 	facts, err := proposal.Learn(t.Context(), "policy.json", "order.json", "")
-	if err != nil {
-		t.Fatal(err)
-	}
+	requireNoError(t, err)
 	checked, err := proposal.CheckReview(t.Context(), base.Commit, facts)
 	if err != nil || len(checked) != 1 || checked[0].Property != "approved" || checked[0].Status != StatusVerified {
 		t.Fatalf("expected only the unchanged accepted assertion: %+v, %v", checked, err)
@@ -326,13 +288,11 @@ func TestProposalSchemaCannotValidateItself(t *testing.T) {
 }
 
 func TestSchemaRefreshKeepsOnlyReachableScopedMappings(t *testing.T) {
-	r := newLifecycleRepo(t)
+	r := newKnowledgeRepo(t)
 	r.write("order.json", `{"properties":{"unit":{"const":"cents"},"region":{"const":"west"}}}`)
 	origin := r.commit("initial contract")
 	facts, err := origin.Learn(t.Context(), "order.json", "sale.json", "unit")
-	if err != nil {
-		t.Fatal(err)
-	}
+	requireNoError(t, err)
 	r.write("order.json", `{"properties":{"unit":{"const":"dollars"},"region":{"const":"east"}}}`)
 	current := r.commit("adopt new contract")
 	bindings := append(append([]Fact{}, facts...), facts...)

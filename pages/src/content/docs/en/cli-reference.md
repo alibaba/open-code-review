@@ -688,6 +688,8 @@ The ordinary review receives relevant discussion text, earlier corrections and a
 
 With `ocr review --format json`, inspect `manifest.review_decisions` for rejected candidates. Each entry identifies the stage, candidate and reason. A model decision without an attributable explanation has `reason_source: "unavailable"`. The final comments are in `comments`.
 
+In `manifest.knowledge_reviews`, each numbered round lists the records shown to the reviewer. `partial_ids` identifies shortened evidence and `budget_limited` flags a prompt limit. The group decision includes a `reason_code`. With `would_skip`, OCR still requests a check under the usual budget. With `skipped`, OCR omits that check.
+
 Prior dismissals remain scoped to their review ID. A moved citation can remain applicable in Go and Python. Changing the cited guard or losing its supporting evidence withdraws the old rationale.
 
 For a repeated finding about an inherited expression, the assessor can cite both sides of a one-line replacement. OCR checks the exact old line, the reported line and the disputed expression. Using only this diff evidence requires the same recorded finding. A reworded finding can be refuted with independently cited current evidence.

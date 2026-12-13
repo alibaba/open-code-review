@@ -7,54 +7,32 @@ import (
 	"context"
 	"encoding/json"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/alibaba/open-code-review/internal/gitcmd"
 )
+
+func requireNoError(t *testing.T, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
+	}
+}
 
 func TestEvidenceAtCommitAndInDirtyWorkspace(t *testing.T) {
 	ctx := t.Context()
-	repo := t.TempDir()
-	git := func(args ...string) string {
-		t.Helper()
-		cmd := exec.Command("git", append([]string{"-c", "user.name=Test", "-c", "user.email=test@example.org", "-c", "commit.gpgsign=false", "-c", "core.autocrlf=false"}, args...)...)
-		cmd.Dir = repo
-		out, err := cmd.CombinedOutput()
-		if err != nil {
-			t.Fatalf("git %s: %s (%v)", args, out, err)
-		}
-		return strings.TrimSpace(string(out))
-	}
-	write := func(name, text string) {
-		t.Helper()
-		if err := os.WriteFile(filepath.Join(repo, name), []byte(text), 0600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	git("init", "-q")
+	repo := newKnowledgeRepo(t)
+	write := repo.write
 	write("contract.json", `{"properties":{"unit":{"const":"cents"}}}`)
 	write("entry.go", "caller validates amount")
 	write("charge.go", "charge amount")
-	git("add", ".")
-	git("commit", "-qm", "first")
-	tree := Tree{Repo: repo, Commit: git("rev-parse", "HEAD"), Git: gitcmd.New(1)}
+	tree := repo.commit("first")
 	facts, err := tree.Learn(ctx, "contract.json", "charge.go", "unit")
-	if err != nil {
-		t.Fatal(err)
-	}
+	requireNoError(t, err)
 	decision, err := tree.Decide(ctx, "entry.go", "charge.go", "MR-2", "add validation", "caller validates the input")
-	if err != nil {
-		t.Fatal(err)
-	}
+	requireNoError(t, err)
 	facts = append(facts, decision)
-	s, err := Open(ctx, filepath.Join(t.TempDir(), "db"), "repo", true)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
+	s := testStore(t)
 	if err = s.Save(ctx, facts); err != nil {
 		t.Fatal(err)
 	}
@@ -80,7 +58,7 @@ func TestEvidenceAtCommitAndInDirtyWorkspace(t *testing.T) {
 	status(tree, "verified", "historical")
 	write("contract.json", "{")
 	status(dirty, "unverified", "changed")
-	if err = os.Remove(filepath.Join(repo, "entry.go")); err != nil {
+	if err = os.Remove(filepath.Join(repo.dir, "entry.go")); err != nil {
 		t.Fatal(err)
 	}
 	status(dirty, "unverified", "unverified")
@@ -92,6 +70,24 @@ func TestEvidenceAtCommitAndInDirtyWorkspace(t *testing.T) {
 	}
 	if _, err = tree.read(ctx, "absent"); err == nil {
 		t.Fatal("accepted missing blob")
+	}
+}
+
+func TestRecheckSharesBlobBytesOnlyAfterPathChecks(t *testing.T) {
+	repo := newKnowledgeRepo(t)
+	repo.write("before.go", "package example\n")
+	base := repo.commit("initial file")
+	repo.write("after.go", "package example\n")
+	repo.write("excluded.go", "package example\n")
+	head := repo.commit("two copies")
+	head.AllowPath = func(p string) bool { return p != "excluded.go" }
+	r := newRechecker(t.Context(), head)
+	before, after := r.atRevision(base.Commit).file("before.go"), r.file("after.go")
+	if before.err != nil || after.err != nil || before == after || len(before.data) == 0 || len(after.data) == 0 || &before.data[0] != &after.data[0] {
+		t.Fatal("expected independent file analyses to reuse one committed blob")
+	}
+	if r.file("excluded.go").err == nil || r.atRevision(base.Commit).file("after.go").err == nil {
+		t.Fatal("a cached blob bypassed the path or revision check")
 	}
 }
 
@@ -129,9 +125,7 @@ func TestSQLiteIsolationAndRollback(t *testing.T) {
 		t.Fatal("read-only open created a database")
 	}
 	s, err := Open(ctx, file, "r", true)
-	if err != nil {
-		t.Fatal(err)
-	}
+	requireNoError(t, err)
 	defer s.Close()
 	facts := []Fact{{Scope: "pkg", Property: "currency", Value: json.RawMessage(`"USD"`)}}
 	if err = s.Save(ctx, facts); err != nil {
@@ -145,9 +139,7 @@ func TestSQLiteIsolationAndRollback(t *testing.T) {
 		t.Fatalf("partial write: %+v %v", got, err)
 	}
 	other, err := Open(ctx, file, "other", false)
-	if err != nil {
-		t.Fatal(err)
-	}
+	requireNoError(t, err)
 	defer other.Close()
 	if got, err := other.List(ctx, "", "currency"); err != nil || len(got) != 0 {
 		t.Fatalf("cross-repo read: %+v %v", got, err)
@@ -164,9 +156,7 @@ func TestWorkspaceRechecksEvidence(t *testing.T) {
 	repo := t.TempDir()
 	const p = "contract.json"
 	data := []byte(`{"properties":{"unit":{"const":"cent"}}}`)
-	if err := os.WriteFile(filepath.Join(repo, p), data, 0600); err != nil {
-		t.Fatal(err)
-	}
+	requireNoError(t, os.WriteFile(filepath.Join(repo, p), data, 0600))
 	tree := Tree{Repo: repo, Workspace: true}
 	got, err := tree.read(t.Context(), p)
 	if err != nil || string(got) != string(data) {

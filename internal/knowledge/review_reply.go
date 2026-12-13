@@ -54,18 +54,18 @@ type ReviewReplyHunk struct {
 func reviewNotes(opts DiscoverOptions, cutoff time.Time) []Fact {
 	var notes []Fact
 	for _, d := range opts.Discussions {
-		if !d.hasReviewPublication() || discussionTime(d).After(cutoff) {
+		if !d.hasReviewPublication() || d.AvailableAt().After(cutoff) {
 			continue
 		}
 		n := &ReviewReply{ID: d.ID, ReplyTo: d.ReplyTo, PublishedAt: d.PublishedAt, EditedAt: d.UpdatedAt}
 		f := Fact{ReviewID: d.ReviewID, Revision: d.PublishedRevision, Category: CategoryDecision, Origin: "review-reply",
-			Authority: AuthorityHistorical, ObservedAt: discussionTime(d).UTC().Format(time.RFC3339Nano), ExpiresAt: d.ExpiresAt, ReviewReply: n}
+			Authority: AuthorityHistorical, ObservedAt: d.AvailableAt().UTC().Format(time.RFC3339Nano), ExpiresAt: d.ExpiresAt, ReviewReply: n}
 		// Withhold the text of an ineligible edition. Its date still retires
 		// the older version of the same note in this PR.
 		if !inDiscoveryScope(d.Path, opts.Scope) {
 			n.OmittedScopeDigest = Digest([]byte(opts.Scope))
-		} else if opts.allowed(d.Path) && discoveryKind(d.Path) != "documentation" && !discoveryCredential.MatchString(d.Body) &&
-			!discoveryCredential.MatchString(d.URL) && !discoveryCredential.MatchString(d.SourceQuote) {
+		} else if opts.allowed(d.Path) && discoveryKind(d.Path) != "documentation" && !discoveryCredential().MatchString(d.Body) &&
+			!discoveryCredential().MatchString(d.URL) && !discoveryCredential().MatchString(d.SourceQuote) {
 			f.Source, f.Scope, f.DiscussionBody = d.Path, d.Path, strings.ReplaceAll(d.Body, "\r\n", "\n")
 			n.URL, n.OriginalRevision, n.StartLine, n.EndLine, n.SourceQuote = d.URL, d.OriginalRevision, d.StartLine, d.EndLine, d.SourceQuote
 			n.ReportedOriginalLine = d.ReportedOriginalLine
@@ -77,7 +77,7 @@ func reviewNotes(opts DiscoverOptions, cutoff time.Time) []Fact {
 
 func (d Discussion) hasReviewPublication() bool {
 	return d.ReviewID != "" && d.PublishedAt != "" && d.UpdatedAt != "" && validOID(d.PublishedRevision) &&
-		!discoveryCredential.MatchString(d.ID) && !discoveryCredential.MatchString(d.ReviewID)
+		!discoveryCredential().MatchString(d.ID) && !discoveryCredential().MatchString(d.ReviewID)
 }
 
 func (d Discussion) reviewReplySource() string {
@@ -118,7 +118,7 @@ func omittedReviewNote(scopes map[string]reviewNoteTime, file string, stamp revi
 // Rebuild the conversation from the latest visible edition of each comment.
 // Root and reply can be imported separately, or refreshed in either order.
 func (r *rechecker) joinReviewReplies(facts []Fact) []Fact {
-	if !slices.ContainsFunc(facts, func(f Fact) bool { return f.ReviewReply != nil }) {
+	if !slices.ContainsFunc(facts, func(f Fact) bool { return f.ReviewReply != nil || len(f.replyFeedback) > 0 }) {
 		return facts
 	}
 	type edition struct {
@@ -130,6 +130,9 @@ func (r *rechecker) joinReviewReplies(facts []Fact) []Fact {
 	omissions := map[reviewNoteKey]map[string]reviewNoteTime{}
 	out := make([]Fact, 0, len(facts))
 	for _, f := range facts {
+		if slices.ContainsFunc(f.replyFeedback, r.appliesReplyFeedback) {
+			continue
+		}
 		n := f.ReviewReply
 		if n == nil {
 			out = append(out, f)
@@ -285,7 +288,7 @@ func (r *rechecker) checkReviewReply(c Checked) Checked {
 		return c
 	}
 	witness, err := current.cite(c.Scope, r.tree.Commit, first, last)
-	if err != nil || discoveryCredential.MatchString(witness.Quote) {
+	if err != nil || discoveryCredential().MatchString(witness.Quote) {
 		return c
 	}
 	linked := *n
@@ -304,20 +307,15 @@ func (r *rechecker) checkReviewReply(c Checked) Checked {
 	return c
 }
 
-func (r *rechecker) projectReplyLines(path, earlier string, start, end int, before, after checkedFile) (int, int, []diff.Hunk, error) {
+func (r *rechecker) projectReplyLines(path, earlier string, start, end int, before, after *checkedFile) (int, int, []diff.Hunk, error) {
 	if before.digest == after.digest {
 		return start, end, nil, nil
 	}
-	args := []string{"--literal-pathspecs", "diff", "--no-ext-diff", "--no-textconv", "--no-renames", "--no-color", "--unified=0", "--inter-hunk-context=0", earlier}
-	if !r.tree.Workspace {
-		args = append(args, r.tree.Commit)
-	}
-	patch, err := r.tree.Git.Output(r.ctx, r.tree.Repo, append(args, "--", path)...)
+	hunks, err := r.replyHunks(path, earlier)
 	if err != nil {
 		return 0, 0, nil, err
 	}
 	first, last := start, end
-	hunks := diff.HunkRanges(string(patch))
 	for _, h := range hunks {
 		if h.OldCount > 0 && h.OldStart <= end && h.OldStart+h.OldCount > start {
 			// The original operation was replaced or removed.
@@ -339,4 +337,25 @@ func (r *rechecker) projectReplyLines(path, earlier string, start, end int, befo
 		return 0, 0, nil, nil
 	}
 	return first, last, hunks, nil
+}
+
+// Every inline note on the same file and revision uses the same line map.
+func (r *rechecker) replyHunks(path, earlier string) ([]diff.Hunk, error) {
+	key := [2]string{earlier, path}
+	if hunks, ok := r.hunks[key]; ok {
+		return hunks, r.ctx.Err()
+	}
+	args := []string{"--literal-pathspecs", "diff", "--no-ext-diff", "--no-textconv", "--no-renames", "--no-color", "--unified=0", "--inter-hunk-context=0", earlier}
+	if !r.tree.Workspace {
+		args = append(args, r.tree.Commit)
+	}
+	patch, err := r.tree.Git.Output(r.ctx, r.tree.Repo, append(args, "--", path)...)
+	if err != nil {
+		return nil, err
+	}
+	if r.hunks == nil {
+		r.hunks = make(map[[2]string][]diff.Hunk)
+	}
+	r.hunks[key] = diff.HunkRanges(string(patch))
+	return r.hunks[key], nil
 }

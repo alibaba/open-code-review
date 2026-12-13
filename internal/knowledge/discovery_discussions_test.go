@@ -35,9 +35,7 @@ func TestMain(m *testing.M) {
 func TestDiscussionCLIReadBoundary(t *testing.T) {
 	t.Setenv("OCR_TEST_DISCUSSION_CLI", "1")
 	cli, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
+	requireNoError(t, err)
 	got, err := runDiscussionAPI(t.Context(), cli, "host.example", "/ok")
 	if err != nil || string(got) != "[]" {
 		t.Fatalf("GET request: %s, %v", got, err)
@@ -51,7 +49,7 @@ func TestDiscussionCLIReadBoundary(t *testing.T) {
 }
 
 func TestDiscussionExportAndRemoteBinding(t *testing.T) {
-	repo := newDiscoveryRepo(t)
+	repo := newKnowledgeRepo(t)
 	repo.write("comments.json", `[{"id":"c1","body":"A recorded decision.","url":"https://example.org/pull/3#c1","updated_at":"2024-01-01T00:00:00Z"}]`)
 	path := filepath.Join(repo.dir, "comments.json")
 	notes, err := LoadDiscussions(t.Context(), repo.dir, path)
@@ -61,6 +59,7 @@ func TestDiscussionExportAndRemoteBinding(t *testing.T) {
 	for _, raw := range []string{
 		`null`, `[{"id":"x","body":"ok","trusted":true}]`, `[{"body":"text"}]`,
 		`[{"id":"c1","body":"a"},{"id":"c1","body":"b"}]`, `[{"id":"c","body":"x","url":"https://login@example.org/"}]`,
+		`[{"id":"c","body":"x","path":"app/*/page.tsx"}]`, `[{"id":"c","body":"x","path":"app/?/page.tsx"}]`,
 		`[{"id":"c","body":"x","path":"../x.go"}]`, `[{"id":"c","body":"x","revision":"HEAD"}]`,
 		`[{"id":"c","body":"a","created_at":"tomorrow"}]`, `[{"id":"c","body":"a","updated_at":"2023-01-01T00:00:00Z","created_at":"2024-01-01T00:00:00Z"}]`,
 	} {
@@ -74,9 +73,7 @@ func TestDiscussionExportAndRemoteBinding(t *testing.T) {
 		t.Fatalf("GitLab URL: %+v %v", pr, err)
 	}
 	repo.git("remote", "add", "upstream", "git@git.example.org:team/sub/project.git")
-	if err := pr.checkRemote(t.Context(), repo.dir); err != nil {
-		t.Fatal(err)
-	}
+	requireNoError(t, pr.checkRemote(t.Context(), repo.dir))
 	for _, other := range []string{"https://git.example.org:8443/team/sub/project.git", "https://git.example.org/team/sub/other", "file:///team/sub/project"} {
 		if pr.matchesRemote(other) {
 			t.Errorf("accepted unrelated remote %s", other)
@@ -92,8 +89,33 @@ func TestDiscussionExportAndRemoteBinding(t *testing.T) {
 	}
 }
 
+func TestDiscussionDiscoveryUsesLiteralRoutePaths(t *testing.T) {
+	repo := newKnowledgeRepo(t)
+	const page = "app/[id]/page.tsx"
+	const code = "export default function Page() { return null; }\n"
+	repo.write(page, code)
+	repo.write("app/i/page.tsx", "export default function Other() { return null; }\n")
+	tree := repo.commit("Add dynamic and static routes")
+	repo.write("comments.json", `[
+		{"id":"route","body":"Check the page ID.","path":"app/[id]/page.tsx"},
+		{"id":"catchall","body":"Check the optional slug.","path":"app/[[...slug]]/page.tsx"}
+	]`)
+	notes, err := LoadDiscussions(t.Context(), repo.dir, filepath.Join(repo.dir, "comments.json"))
+	if err != nil || len(notes) != 2 || notes[0].Path != page || notes[1].Path != "app/[[...slug]]/page.tsx" {
+		t.Fatalf("route discussions: %+v, %v", notes, err)
+	}
+	got, err := tree.read(t.Context(), page)
+	if err != nil || string(got) != code {
+		t.Fatalf("route evidence: %q, %v", got, err)
+	}
+	result := discoverWithoutRules(t, tree, DiscoverOptions{Scope: "app/[id]", Discussions: notes})
+	if result.SourceKinds["code"] != 1 || result.SourceKinds["discussion"] != 1 {
+		t.Fatalf("route scope: %+v", result)
+	}
+}
+
 func TestNormalizedDiscussionThreadExport(t *testing.T) {
-	repo := newDiscoveryRepo(t)
+	repo := newKnowledgeRepo(t)
 	file := filepath.Join(repo.dir, "comments.json")
 	const review = "https://github.com/owner/project/pull/42"
 	const edit = "2024-03-11T09:10:00Z"
@@ -110,9 +132,7 @@ func TestNormalizedDiscussionThreadExport(t *testing.T) {
 		OriginalRevision: revision, StartLine: 7, EndLine: 7, ReportedOriginalLine: 9, SourceQuote: "\trun()"}
 	input := []Discussion{root, reply, legacy, local, opaque, truncated}
 	raw, err := json.Marshal(input)
-	if err != nil {
-		t.Fatal(err)
-	}
+	requireNoError(t, err)
 	repo.write("comments.json", string(raw))
 	notes, err := LoadDiscussions(t.Context(), repo.dir, file)
 	if err != nil || len(notes) != len(input) {
@@ -142,9 +162,7 @@ func TestNormalizedDiscussionThreadExport(t *testing.T) {
 		invalid := reply
 		change(&invalid)
 		data, err := json.Marshal([]Discussion{root, invalid})
-		if err != nil {
-			t.Fatal(err)
-		}
+		requireNoError(t, err)
 		repo.write("comments.json", string(data))
 		if _, err := LoadDiscussions(t.Context(), repo.dir, file); err == nil {
 			t.Errorf("accepted invalid export %s", data)
@@ -172,9 +190,7 @@ func TestStructuredDiscussionExportRejectsIncompleteAnchors(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			raw := `[{"id":"comment","body":"Check the limit.","path":"limits.go",` + test.fields + `}]`
-			if err := os.WriteFile(file, []byte(raw), 0600); err != nil {
-				t.Fatal(err)
-			}
+			requireNoError(t, os.WriteFile(file, []byte(raw), 0600))
 			if _, err := LoadDiscussions(t.Context(), dir, file); err == nil || !strings.Contains(err.Error(), test.want) {
 				t.Fatalf("loading %s: %v, want %q", test.name, err, test.want)
 			}
@@ -190,9 +206,7 @@ func TestStructuredDiscussionExportRejectsIncompleteAnchors(t *testing.T) {
 
 func TestGitHubReviewAnchorRequiresBothEdgesOnTheRight(t *testing.T) {
 	pr, err := parseDiscussionURL("https://github.com/owner/project/pull/42")
-	if err != nil {
-		t.Fatal(err)
-	}
+	requireNoError(t, err)
 	const route = "repos/owner/project/pulls/42/comments"
 	const quote = "    return limit + 1"
 	const stamp = "2025-01-01T00:00:00Z"
@@ -211,9 +225,7 @@ func TestGitHubReviewAnchorRequiresBothEdgesOnTheRight(t *testing.T) {
 				Start: 2, End: 2, StartSide: test.startSide, Side: test.side, Original: test.revision,
 				Hunk: "@@ -2 +2 @@\n-    return limit\n+" + quote}
 			raw, err := json.Marshal(record)
-			if err != nil {
-				t.Fatal(err)
-			}
+			requireNoError(t, err)
 			notes, err := pr.githubComments(route, raw, githubDiscussionLoad{})
 			if err != nil || len(notes) != 1 || notes[0].Body != record.Body {
 				t.Fatalf("reading provider comment: %+v (%v)", notes, err)
@@ -232,9 +244,7 @@ func TestGitHubReviewAnchorRequiresBothEdgesOnTheRight(t *testing.T) {
 
 func TestGitHubDiscussionPaginationAndPermalinks(t *testing.T) {
 	pr, err := parseDiscussionURL("https://github.com/owner/issues/pull/42")
-	if err != nil {
-		t.Fatal(err)
-	}
+	requireNoError(t, err)
 	calls := 0
 	notes, err := pr.load(t.Context(), func(_ context.Context, cli, host, endpoint string) ([]byte, error) {
 		calls++
@@ -267,9 +277,7 @@ func TestGitHubDiscussionPaginationAndPermalinks(t *testing.T) {
 
 func TestGitHubRepliesUseSubmittedReview(t *testing.T) {
 	pr, err := parseDiscussionURL("https://github.com/owner/project/pull/42")
-	if err != nil {
-		t.Fatal(err)
-	}
+	requireNoError(t, err)
 	original, published, mutable := strings.Repeat("a", 40), strings.Repeat("b", 40), strings.Repeat("c", 40)
 	const created = "2024-03-11T10:00:00Z"
 	const edit = "2024-03-11T10:30:00Z"

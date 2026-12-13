@@ -4,6 +4,7 @@
 package knowledge
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"database/sql/driver"
@@ -71,23 +72,25 @@ func Open(ctx context.Context, filename, repo string, write bool) (*Store, error
 		return nil, err
 	}
 	db.SetMaxOpenConns(1)
-	var lifecycle, discussionEdits, editionNotices, schemaWithdrawals, schemaParents, schemaAdditions bool
+	s := &Store{db: db, repo: repo, lifecycle: write, discussionEdits: write, editionNotices: write,
+		schemaWithdrawals: write, schemaParents: write, schemaAdditions: write}
 	if write {
 		err = initialize(ctx, db)
-		lifecycle = err == nil
-		discussionEdits = err == nil
-		editionNotices = err == nil
-		schemaWithdrawals = err == nil
-		schemaParents = err == nil
-		schemaAdditions = err == nil
 	} else {
-		err = db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE name='fact_observations'), EXISTS(SELECT 1 FROM sqlite_schema WHERE name='discussion_edits'), EXISTS(SELECT 1 FROM sqlite_schema WHERE name='discussion_unavailable'), EXISTS(SELECT 1 FROM sqlite_schema WHERE name='schema_withdrawals'), EXISTS(SELECT 1 FROM sqlite_schema WHERE name='schema_parents'), EXISTS(SELECT 1 FROM sqlite_schema WHERE name='schema_parent_additions')").Scan(&lifecycle, &discussionEdits, &editionNotices, &schemaWithdrawals, &schemaParents, &schemaAdditions)
+		err = db.QueryRowContext(ctx, `SELECT
+ EXISTS(SELECT 1 FROM sqlite_schema WHERE name='fact_observations'),
+ EXISTS(SELECT 1 FROM sqlite_schema WHERE name='discussion_edits'),
+ EXISTS(SELECT 1 FROM sqlite_schema WHERE name='discussion_unavailable'),
+ EXISTS(SELECT 1 FROM sqlite_schema WHERE name='schema_withdrawals'),
+ EXISTS(SELECT 1 FROM sqlite_schema WHERE name='schema_parents'),
+ EXISTS(SELECT 1 FROM sqlite_schema WHERE name='schema_parent_additions')`).Scan(
+			&s.lifecycle, &s.discussionEdits, &s.editionNotices, &s.schemaWithdrawals, &s.schemaParents, &s.schemaAdditions)
 	}
 	if err != nil {
 		db.Close()
 		return nil, err
 	}
-	return &Store{db: db, repo: repo, lifecycle: lifecycle, discussionEdits: discussionEdits, editionNotices: editionNotices, schemaWithdrawals: schemaWithdrawals, schemaParents: schemaParents, schemaAdditions: schemaAdditions}, nil
+	return s, nil
 }
 
 func initialize(ctx context.Context, db *sql.DB) error {
@@ -101,6 +104,7 @@ func initialize(ctx context.Context, db *sql.DB) error {
  recorded_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, revoked_at TEXT,
  UNIQUE(repo,id));
  CREATE INDEX IF NOT EXISTS facts_scope ON facts(repo,review,revoked_at);
+ CREATE INDEX IF NOT EXISTS facts_schema ON facts(repo) WHERE json_extract(body,'$.keyword') IN ('const','enum');
  CREATE TABLE IF NOT EXISTS fact_revisions(fact_row INTEGER NOT NULL, revision TEXT NOT NULL,
  PRIMARY KEY(fact_row,revision));
  CREATE VIRTUAL TABLE IF NOT EXISTS fact_search USING fts5(text, tokenize='trigram');
@@ -141,7 +145,12 @@ func (s *Store) SaveDiscovery(ctx context.Context, key string, facts []Fact) err
 	return s.save(ctx, key, facts, nil)
 }
 
-func (s *Store) Save(ctx context.Context, facts []Fact) error { return s.save(ctx, "", facts, nil) }
+func (s *Store) Save(ctx context.Context, facts []Fact) error {
+	if len(facts) == 0 {
+		return ctx.Err()
+	}
+	return s.save(ctx, "", facts, nil)
+}
 
 func (s *Store) Learn(ctx context.Context, tree Tree, source, scope, property string) ([]Checked, error) {
 	facts, err := tree.Learn(ctx, source, scope, property)
@@ -181,7 +190,7 @@ func (s *Store) save(ctx context.Context, key string, facts []Fact, report []Che
 			ids[i] = f.ID
 			continue
 		}
-		f = observationBody(f)
+		f = observationBody(f, false)
 		f.ID, err = stableFactID(f)
 		if err != nil {
 			return err
@@ -252,14 +261,20 @@ func (s *Store) save(ctx context.Context, key string, facts []Fact, report []Che
 	return nil
 }
 
-func observationBody(f Fact) Fact {
-	f.Feedback, f.contextStatus, f.contextConflicts = nil, "", nil
-	f.ScopeWitnesses = nil
-	clear := func(c Citation) Citation {
+// Current locations and feedback are computed at read time. Stable IDs
+// also ignore the position and text of a live witness with the same digest.
+func observationBody(f Fact, forID bool) Fact {
+	f.Feedback, f.contextStatus, f.contextConflicts, f.ScopeWitnesses = nil, "", nil, nil
+	return mapCitations(f, func(c Citation) Citation {
 		c.CurrentPath, c.CurrentStartLine, c.CurrentEndLine = "", 0, 0
+		if forID {
+			c.ReplySource = "" // Preserve IDs recorded before reply linking.
+			if c.live() {
+				c.Revision, c.Quote, c.StartLine, c.EndLine = "", "", 0, 0
+			}
+		}
 		return c
-	}
-	return mapCitations(f, clear)
+	})
 }
 
 func mapCitations(f Fact, project func(Citation) Citation) Fact {
@@ -286,20 +301,13 @@ func stableFactID(f Fact) (string, error) {
 		// edits were imported while the accepted Git tree stayed identical.
 		return discussionSourceID(ref), nil
 	}
-	f = observationBody(f)
+	f = observationBody(f, true)
 	f.ID, f.Revision, f.ObservedAt = "", "", ""
 	f.AcceptedCall = nil // Derived from the accepted citation pair, including in older databases.
 	if f.Origin == "discovery" && slices.ContainsFunc(f.Citations, func(c Citation) bool { return c.Kind == "discussion" }) {
 		// Refreshing an inherited deadline preserves the ID and its feedback.
 		f.ExpiresAt = ""
 	}
-	f = mapCitations(f, func(c Citation) Citation {
-		if c.live() {
-			c.Revision, c.Quote, c.StartLine, c.EndLine = "", "", 0, 0
-		}
-		c.ReplySource = "" // Link provenance without changing existing rule identities.
-		return c
-	})
 	raw, err := json.Marshal(f)
 	if err != nil {
 		return "", err
@@ -348,12 +356,55 @@ func (s *Store) List(ctx context.Context, review, search string) ([]Fact, error)
 
 // ListAt applies local withdrawals as of the requested review time.
 func (s *Store) ListAt(ctx context.Context, review, search string, cutoff time.Time) ([]Fact, error) {
+	return s.query(ctx, factQuery{review: review, search: search, cutoff: cutoff})
+}
+
+// RefreshSchemas only needs explicit mappings and their derived values.
+// Use the normal authorization, withdrawal and feedback rules at tree.Now.
+func (s *Store) RefreshSchemas(ctx context.Context, tree Tree, scope string) ([]Fact, error) {
+	bindings, err := s.query(ctx, factQuery{schemasOnly: true, cutoff: tree.Now})
+	if err != nil {
+		return nil, err
+	}
+	return tree.RefreshSchemas(ctx, bindings, scope)
+}
+
+type factQuery struct {
+	review, search, id string
+	cutoff             time.Time
+	schemasOnly        bool
+}
+
+// Restrict observations and feedback to the same set of memory IDs.
+func (q factQuery) filter() (string, []any) {
+	if q.id != "" {
+		return " AND facts.id=?", []any{q.id}
+	}
+	if q.schemasOnly {
+		return " AND facts.review='' AND json_extract(facts.body,'$.keyword') IN ('const','enum')", nil
+	}
+	if canonical := DiscussionReviewID(q.review); canonical != "" && canonical != q.review {
+		return " AND (facts.review='' OR facts.review=? OR facts.review=?)", []any{q.review, canonical}
+	}
+	return " AND (facts.review='' OR facts.review=?)", []any{q.review}
+}
+
+func (s *Store) query(ctx context.Context, q factQuery) ([]Fact, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, err
 	}
 	defer tx.Rollback()
-	facts, err := s.list(ctx, tx, review, search, "", cutoff)
+	if q.schemasOnly {
+		// Most repositories have no explicit schema mappings. Probe the
+		// partial index before expanding revision and withdrawal history.
+		var exists bool
+		const probe = "SELECT EXISTS(SELECT 1 FROM facts WHERE repo=? AND json_extract(body,'$.keyword') IN ('const','enum'))"
+		if err := tx.QueryRowContext(ctx, probe, s.repo).Scan(&exists); err != nil || !exists {
+			return nil, err
+		}
+	}
+	facts, err := s.list(ctx, tx, q)
 	if err != nil {
 		return nil, err
 	}
@@ -377,7 +428,8 @@ func withdrawnBy(at sql.NullString, cutoff time.Time) bool {
 	return err != nil || !when.After(cutoff)
 }
 
-func (s *Store) list(ctx context.Context, tx *sql.Tx, review, search, id string, cutoff time.Time) ([]Fact, error) {
+func (s *Store) list(ctx context.Context, tx *sql.Tx, q factQuery) ([]Fact, error) {
+	cutoff := q.cutoff
 	body := "facts.body"
 	join := ""
 	if s.lifecycle {
@@ -421,17 +473,10 @@ func (s *Store) list(ctx context.Context, tx *sql.Tx, review, search, id string,
 		}
 		query += " AND NOT EXISTS(SELECT 1 FROM schema_withdrawals w WHERE w.fact_row=facts.rowid AND " + during + ")"
 	}
-	if id != "" {
-		query += " AND id=?"
-		args = append(args, id)
-	} else if canonical := DiscussionReviewID(review); canonical != "" && canonical != review {
-		query += " AND (review='' OR review=? OR review=?)"
-		args = append(args, review, canonical)
-	} else {
-		query += " AND (review='' OR review=?)"
-		args = append(args, review)
-	}
-	if search != "" {
+	filter, params := q.filter()
+	query += filter
+	args = append(args, params...)
+	if search := q.search; search != "" {
 		if utf8.RuneCountInString(search) < 3 {
 			return nil, fmt.Errorf("memory search requires at least three characters")
 		}
@@ -449,8 +494,10 @@ func (s *Store) list(ctx context.Context, tx *sql.Tx, review, search, id string,
 	}
 	defer rows.Close()
 	result := []Fact{}
+	hasDiscussions := false
 	for rows.Next() {
-		var body, revision, recordedAt string
+		var body []byte
+		var revision, recordedAt string
 		var revokedAt sql.NullString
 		var f Fact
 		if err = rows.Scan(&body, &revision, &recordedAt, &revokedAt); err != nil {
@@ -459,7 +506,7 @@ func (s *Store) list(ctx context.Context, tx *sql.Tx, review, search, id string,
 		if withdrawnBy(revokedAt, cutoff) {
 			continue
 		}
-		if err = json.Unmarshal([]byte(body), &f); err != nil {
+		if err = json.Unmarshal(body, &f); err != nil {
 			return nil, fmt.Errorf("decode memory record: %w", err)
 		}
 		if f.hasFutureLanding(cutoff) {
@@ -471,6 +518,7 @@ func (s *Store) list(ctx context.Context, tx *sql.Tx, review, search, id string,
 				f.ObservedAt = at.Format(time.RFC3339)
 			}
 		}
+		hasDiscussions = hasDiscussions || slices.ContainsFunc(f.Citations, func(c Citation) bool { return c.Kind == "discussion" })
 		result = append(result, f)
 	}
 	if err := rows.Err(); err != nil {
@@ -480,6 +528,16 @@ func (s *Store) list(ctx context.Context, tx *sql.Tx, review, search, id string,
 		return nil, err
 	}
 	if len(result) == 0 || !s.lifecycle {
+		return result, nil
+	}
+	feedback, err := s.readFeedback(ctx, tx, q)
+	if err != nil {
+		return nil, err
+	}
+	for i := range result {
+		result[i].Feedback = feedback[result[i].ID]
+	}
+	if !hasDiscussions {
 		return result, nil
 	}
 	if s.discussionEdits {
@@ -514,14 +572,7 @@ func (s *Store) list(ctx context.Context, tx *sql.Tx, review, search, id string,
 			})
 		}
 	}
-	feedback, err := s.readFeedback(ctx, tx, id)
-	if err != nil {
-		return nil, err
-	}
-	for i := range result {
-		result[i].Feedback = feedback[result[i].ID]
-	}
-	result, err = s.withReplySourceFeedback(ctx, tx, result, review, cutoff)
+	result, err = s.withReplySourceFeedback(ctx, tx, result, q.review, cutoff)
 	if err != nil {
 		return nil, err
 	}
@@ -550,16 +601,10 @@ func (s *Store) withEditionNotices(ctx context.Context, tx *sql.Tx, facts []Fact
 			if c.Kind != "discussion" {
 				continue
 			}
-			scope := c.Path
-			if scope == "" {
-				scope = f.Scope
-			}
+			scope := cmp.Or(c.Path, f.Scope)
 			ref := discussionSourceID(c.Reference)
 			include(ref, scope)
-			file := c.Path
-			if file == "" {
-				file = f.Source
-			}
+			file := cmp.Or(c.Path, f.Source)
 			referenced[ref][exactDiscussionScope(file)] = true
 			edition := discussionExpiryID(c)
 			include(edition, scope)
@@ -612,16 +657,11 @@ type FeedbackRecord struct {
 	RecordedAt    string `json:"recorded_at"`
 }
 
-func (s *Store) readFeedback(ctx context.Context, tx *sql.Tx, id string) (map[string][]FeedbackRecord, error) {
+func (s *Store) readFeedback(ctx context.Context, tx *sql.Tx, q factQuery) (map[string][]FeedbackRecord, error) {
 	const selectFeedback = `SELECT facts.id, action, revision, actor, reason, replacement_id, fact_feedback.recorded_at
  FROM fact_feedback JOIN facts ON facts.rowid=fact_feedback.fact_row WHERE facts.repo=?`
-	query := selectFeedback
-	args := []any{s.repo}
-	if id != "" {
-		query += " AND facts.id=?"
-		args = append(args, id)
-	}
-	rows, err := tx.QueryContext(ctx, query+" ORDER BY event_id", args...)
+	filter, params := q.filter()
+	rows, err := tx.QueryContext(ctx, selectFeedback+filter+" ORDER BY event_id", append([]any{s.repo}, params...)...)
 	if err != nil {
 		return nil, err
 	}
@@ -658,9 +698,7 @@ func (s *Store) Feedback(ctx context.Context, tree Tree, id string, input Feedba
 	if reason == "" || len(reason) > 1000 || len(actor) > 160 {
 		return Fact{}, fmt.Errorf("feedback requires a short reason and may include an actor")
 	}
-	if actor == "" {
-		actor = "local"
-	}
+	actor = cmp.Or(actor, "local")
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return Fact{}, err
@@ -668,7 +706,7 @@ func (s *Store) Feedback(ctx context.Context, tree Tree, id string, input Feedba
 	defer tx.Rollback()
 	r := newRechecker(ctx, tree)
 	load := func(id string) (Checked, error) {
-		facts, err := s.list(ctx, tx, "", "", id, tree.Now)
+		facts, err := s.list(ctx, tx, factQuery{id: id, cutoff: tree.Now})
 		if err != nil {
 			return Checked{}, err
 		}
@@ -678,7 +716,7 @@ func (s *Store) Feedback(ctx context.Context, tree Tree, id string, input Feedba
 		}
 		// A reply only has a meaning in the thread that contains its finding.
 		if f := facts[0]; f.ReviewReply != nil && f.ReviewReply.ReplyTo != "" {
-			root, err := s.list(ctx, tx, f.ReviewID, "", reviewNoteID(f.ReviewID, f.ReviewReply.ReplyTo), tree.Now)
+			root, err := s.list(ctx, tx, factQuery{review: f.ReviewID, id: reviewNoteID(f.ReviewID, f.ReviewReply.ReplyTo), cutoff: tree.Now})
 			if err != nil {
 				return Checked{}, err
 			}
@@ -696,14 +734,14 @@ func (s *Store) Feedback(ctx context.Context, tree Tree, id string, input Feedba
 					continue
 				}
 				sources[c.Reference] = true
-				editions, err := s.list(ctx, tx, "", "", discussionSourceID(c.Reference), tree.Now)
+				editions, err := s.list(ctx, tx, factQuery{id: discussionSourceID(c.Reference), cutoff: tree.Now})
 				if err != nil {
 					return Checked{}, err
 				}
 				facts = append(facts, editions...)
 			}
 		}
-		checked, err := tree.Check(ctx, facts)
+		checked, err := r.check(facts)
 		if err != nil {
 			return Checked{}, err
 		}

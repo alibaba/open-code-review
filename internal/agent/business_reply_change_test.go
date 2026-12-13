@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/alibaba/open-code-review/internal/config/template"
+	"github.com/alibaba/open-code-review/internal/diff"
 	"github.com/alibaba/open-code-review/internal/knowledge"
 	"github.com/alibaba/open-code-review/internal/llm"
 	"github.com/alibaba/open-code-review/internal/model"
@@ -236,18 +237,18 @@ func TestChangedReplyIntersectsTheCurrentExecutableEdit(t *testing.T) {
 	current := knowledge.Citation{StartLine: 2, EndLine: 3, Quote: "    rate = abs(quote)\n    # Weekend rate."}
 	change := knowledge.ReviewReplyChange{Current: head, Hunks: []knowledge.ReviewReplyHunk{{Submitted: old, Current: current}}}
 	comments := "@@ -3 +3 @@\n-    # Evening rate.\n+    # Weekend rate.\n@@ -5 +5 @@\n-    emit(rate)\n+    return rate"
-	if got := reviewedReplyChanges(model.Diff{NewPath: path, Diff: comments}, &change); len(got) != 0 {
+	if got := reviewedReplyChanges(path, diff.ParseHunks(comments), &change); len(got) != 0 {
 		t.Fatalf("an old price change was reopened by editing its neighboring comment: %+v", got)
 	}
 	patch := "@@ -2 +2 @@\n-    rate = quote\n+    rate = abs(quote)"
-	got := reviewedReplyChanges(model.Diff{NewPath: path, Diff: patch}, &change)
+	got := reviewedReplyChanges(path, diff.ParseHunks(patch), &change)
 	if len(got) != 1 || got[0].Current.StartLine != 2 || got[0].Current.EndLine != 2 || got[0].Current.Quote != "    rate = abs(quote)" ||
 		strings.Contains(got[0].patch, "Weekend") {
 		t.Fatalf("historical lines outside the actual patch can prove a current edit: %+v", got)
 	}
 	deletion := knowledge.ReviewReplyHunk{Submitted: knowledge.Citation{StartLine: 2, EndLine: 2, Quote: "    rate = quote"}}
 	change.Hunks = []knowledge.ReviewReplyHunk{deletion}
-	got = reviewedReplyChanges(model.Diff{NewPath: path, Diff: "@@ -2 +1,0 @@\n-    rate = quote"}, &change)
+	got = reviewedReplyChanges(path, diff.ParseHunks("@@ -2 +1,0 @@\n-    rate = quote"), &change)
 	if len(got) != 1 || !strings.Contains(got[0].patch, "-    rate = quote") {
 		t.Fatalf("missing removed executable premise: %+v", got)
 	}
@@ -256,12 +257,12 @@ func TestChangedReplyIntersectsTheCurrentExecutableEdit(t *testing.T) {
 		Current:   knowledge.Citation{StartLine: 3, EndLine: 3, Quote: "    audit(order)"}, LayoutChanged: true,
 	}
 	change.Hunks = []knowledge.ReviewReplyHunk{move}
-	actual := model.Diff{NewPath: path, Diff: "@@ -3 +3 @@\n-        audit(order)\n+    audit(order)"}
-	if moved := reviewedReplyChanges(actual, &change); len(moved) != 1 {
+	actual := diff.ParseHunks("@@ -3 +3 @@\n-        audit(order)\n+    audit(order)")
+	if moved := reviewedReplyChanges(path, actual, &change); len(moved) != 1 {
 		t.Fatal("lost the exact edit that moved the operation out of its guard")
 	}
 	change.Hunks[0].LayoutChanged = false
-	if cosmetic := reviewedReplyChanges(actual, &change); len(cosmetic) != 0 {
+	if cosmetic := reviewedReplyChanges(path, actual, &change); len(cosmetic) != 0 {
 		t.Fatal("reopened a formatting change without a function-level change in control flow")
 	}
 }

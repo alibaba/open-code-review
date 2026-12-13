@@ -26,12 +26,75 @@ func discoverWithoutRules(t *testing.T, tree Tree, opts DiscoverOptions) Discove
 	return result
 }
 
+func TestDiscussionEditionsAcrossRevisions(t *testing.T) {
+	repo := newKnowledgeRepo(t)
+	repo.write("code", "one")
+	base := repo.commit("base")
+	repo.write("code", "two")
+	accepted := repo.commit("accepted")
+	repo.write("code", "three")
+	head := repo.commit("head")
+	repo.git("checkout", "-q", "--detach", base.Commit)
+	repo.write("code", "other")
+	sibling := repo.commit("other")
+	t.Run("share only proven history", func(t *testing.T) {
+		r := newRechecker(t.Context(), head)
+		r.reviewBase = accepted.Commit
+		origin := r.atRevision(accepted.Commit)
+		if !r.ancestor(accepted.Commit) {
+			t.Fatal("expected the accepted commit to precede head")
+		}
+		r.confirmAncestors(map[string]bool{base.Commit: true, accepted.Commit: true})
+		if !r.reachable[base.Commit] || !origin.reachable[base.Commit] || r.ancestor(sibling.Commit) {
+			t.Fatal("unexpected shared ancestry")
+		}
+		if reachable, known := origin.reachable[sibling.Commit]; !known || reachable {
+			t.Fatal("a commit outside head cannot be an ancestor of its base")
+		}
+		r.confirmAncestors(map[string]bool{base.Commit: true, head.Commit: true})
+		if !r.ancestor(head.Commit) || origin.ancestor(head.Commit) {
+			t.Fatal("a mixed batch must still distinguish head-only history")
+		}
+		missing := strings.Repeat("e", 40)
+		r.ancestor(missing)
+		if _, known := origin.reachable[missing]; known {
+			t.Fatal("failed Git read treated as an ancestry proof")
+		}
+	})
+	t.Run("divergent base", func(t *testing.T) {
+		r := newRechecker(t.Context(), head)
+		r.reviewBase = sibling.Commit
+		if r.ancestor(sibling.Commit) {
+			t.Fatal("expected divergent history")
+		}
+		r.confirmAncestors(map[string]bool{base.Commit: true, accepted.Commit: true})
+		if !r.reachable[accepted.Commit] || r.atRevision(sibling.Commit).ancestor(accepted.Commit) {
+			t.Fatal("head-only history was shared with a divergent base")
+		}
+	})
+	note := func(revision string) Fact {
+		return Fact{Category: CategoryDiscussionSource, Revision: head.Commit, ObservedAt: "2025-01-01T00:00:00Z",
+			Citations: []Citation{{Kind: "discussion", Reference: revision, Revision: revision}}}
+	}
+	facts := []Fact{note(base.Commit), note(accepted.Commit)}
+	for _, other := range []string{"", sibling.Commit, strings.Repeat("e", 40)} {
+		input := facts
+		if other != "" {
+			input = append(input, note(other))
+		}
+		editions := newRechecker(t.Context(), head).discussionEditions(input)
+		if len(editions.latest) != 2 || !editions.admits(facts[0]) || !editions.admits(facts[1]) {
+			t.Fatalf("accepted history changed with %q: %+v", other, editions.latest)
+		}
+	}
+}
+
 func TestDiscoveryUsesRepairedFeedbackWithIndependentCurrentEvidence(t *testing.T) {
 	const p, testPath = "shipping/shipment.go", "shipping/shipment_test.go"
 	const original = "\treturn paid || reserved"
 	const body = "Reservation or payment alone cannot authorize shipment."
 	const testLine = "\tif CanShip(true, false) || CanShip(false, true) || !CanShip(true, true) {"
-	repo := newDiscoveryRepo(t)
+	repo := newKnowledgeRepo(t)
 	repo.write(p, "package shipping\n\nfunc CanShip(paid, reserved bool) bool {\n"+original+"\n}\n")
 	old := repo.commit("Initial shipment authorization")
 	repo.write(p, "package shipping\n\nfunc CanShip(paid, reserved bool) bool {\n\treturn paid && reserved\n}\n")
@@ -56,9 +119,7 @@ func TestDiscoveryUsesRepairedFeedbackWithIndependentCurrentEvidence(t *testing.
 	result, err := tree.Discover(t.Context(), opts, func(_ context.Context, _ string, corpus string) (string, error) {
 		calls++
 		var input []discoverySource
-		if err := json.Unmarshal([]byte(corpus), &input); err != nil {
-			t.Fatal(err)
-		}
+		requireNoError(t, json.Unmarshal([]byte(corpus), &input))
 		var discussionID, testID string
 		for _, source := range input {
 			if source.Kind == "discussion" {
@@ -92,9 +153,7 @@ func TestDiscoveryUsesRepairedFeedbackWithIndependentCurrentEvidence(t *testing.
 		t.Fatalf("incorrect evidence for inferred rule: %+v", rule)
 	}
 	db := testStore(t)
-	if err := db.Save(t.Context(), append(result.DiscussionObservations(), rule)); err != nil {
-		t.Fatal(err)
-	}
+	requireNoError(t, db.Save(t.Context(), append(result.DiscussionObservations(), rule)))
 	if !slices.ContainsFunc(checkedFacts(t, tree, storedFacts(t, db)), func(c Checked) bool {
 		return c.ID == discussionSourceID(note.ID) && c.Status == StatusHistorical && c.DiscussionAnchor != nil && c.DiscussionAnchor.Quote == original
 	}) {
@@ -120,15 +179,11 @@ func TestDiscoveryUsesRepairedFeedbackWithIndependentCurrentEvidence(t *testing.
 	edit.Body, edit.UpdatedAt = "Correction to the authorization requirement.", cutoff.Add(time.Hour).Format(time.RFC3339)
 	editedTree := tree
 	editedTree.Now = cutoff.Add(time.Hour)
-	if err := db.Save(t.Context(), discoverWithoutRules(t, editedTree, DiscoverOptions{AsOf: editedTree.Now, Discussions: []Discussion{edit}}).DiscussionObservations()); err != nil {
-		t.Fatal(err)
-	}
+	requireNoError(t, db.Save(t.Context(), discoverWithoutRules(t, editedTree, DiscoverOptions{AsOf: editedTree.Now, Discussions: []Discussion{edit}}).DiscussionObservations()))
 	if got := status(editedTree); got != StatusSuperseded {
 		t.Fatalf("editing original evidence left the old rule active: %q", got)
 	}
-	if err := db.Revoke(t.Context(), discussionSourceID(note.ID)); err != nil {
-		t.Fatal(err)
-	}
+	requireNoError(t, db.Revoke(t.Context(), discussionSourceID(note.ID)))
 	if got := status(tree); got != "" {
 		t.Fatalf("withdrawn source's rule is still stored for review: %q", got)
 	}
@@ -137,20 +192,16 @@ func TestDiscoveryUsesRepairedFeedbackWithIndependentCurrentEvidence(t *testing.
 func storedFacts(t *testing.T, db *Store) []Fact {
 	t.Helper()
 	facts, err := db.List(t.Context(), "", "")
-	if err != nil {
-		t.Fatal(err)
-	}
+	requireNoError(t, err)
 	return facts
 }
 
 func TestEmptyStoredDiscussionSourceCitations(t *testing.T) {
-	repo := newLifecycleRepo(t)
+	repo := newKnowledgeRepo(t)
 	repo.write("queue.py", "def dispatch(): return True\n")
 	tree := repo.commit("accept dispatch")
 	db := testStore(t)
-	if err := db.Save(t.Context(), []Fact{{Category: CategoryDiscussionSource, Authority: AuthorityHistorical, Origin: "discovery", Scope: "queue.py", Source: "queue.py", Revision: tree.Commit, ObservedAt: "2025-04-01T12:00:00Z"}}); err != nil {
-		t.Fatal(err)
-	}
+	requireNoError(t, db.Save(t.Context(), []Fact{{Category: CategoryDiscussionSource, Authority: AuthorityHistorical, Origin: "discovery", Scope: "queue.py", Source: "queue.py", Revision: tree.Commit, ObservedAt: "2025-04-01T12:00:00Z"}}))
 	if got := checkedFacts(t, tree, storedFacts(t, db)); len(got) != 0 {
 		t.Fatalf("incomplete discussion source was admitted: %+v", got)
 	}
@@ -158,7 +209,7 @@ func TestEmptyStoredDiscussionSourceCitations(t *testing.T) {
 
 func TestDirectDiscussionSourcesWithoutExtractedRule(t *testing.T) {
 	ctx := t.Context()
-	repo := newDiscoveryRepo(t)
+	repo := newKnowledgeRepo(t)
 	const path = "jobs/dispatch.py"
 	repo.write(path, "def dispatch(event):\n    return event.name\n")
 	repo.write("jobs/worker.py", "def start(): return 1\n")
@@ -187,9 +238,7 @@ func TestDirectDiscussionSourcesWithoutExtractedRule(t *testing.T) {
 	}
 	db := testStore(t)
 	for range 2 {
-		if err := db.Save(ctx, result.DiscussionSources); err != nil {
-			t.Fatal(err)
-		}
+		requireNoError(t, db.Save(ctx, result.DiscussionSources))
 	}
 	facts := storedFacts(t, db)
 	if len(facts) != 2 {
@@ -215,14 +264,8 @@ func TestDirectDiscussionSourcesWithoutExtractedRule(t *testing.T) {
 	}
 	view := func(head Tree) Snapshot {
 		head.Now = cutoff
-		checked, err := head.CheckReview(ctx, base.Commit, facts)
-		if err != nil {
-			t.Fatal(err)
-		}
-		snapshot := ReviewSnapshot(checked)
-		if err := snapshot.DescribeReviewChanges(ctx, base, head, checked); err != nil {
-			t.Fatal(err)
-		}
+		snapshot, err := head.ReviewSnapshot(ctx, base.Commit, facts)
+		requireNoError(t, err)
 		return snapshot
 	}
 	repo.write(path, "def dispatch(event):\n    return event.label\n")
@@ -251,7 +294,7 @@ func TestDirectDiscussionSourcesWithoutExtractedRule(t *testing.T) {
 }
 
 func TestDiscussionImportIsIndependentOfModelSamplingAndOriginalTree(t *testing.T) {
-	repo := newDiscoveryRepo(t)
+	repo := newKnowledgeRepo(t)
 	repo.write("jobs.go", "package jobs\nfunc Previous() int { return 0 }\n")
 	old := repo.commit("former job")
 	repo.write("jobs.go", "package jobs\nfunc Register() int { return 1 }\n")
@@ -277,9 +320,7 @@ func TestDiscussionImportIsIndependentOfModelSamplingAndOriginalTree(t *testing.
 		}
 		return `{"records":[]}`, nil
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	requireNoError(t, err)
 	if result.SourceKinds["discussion"] != discoveryComments || len(result.DiscussionSources) != discoveryComments+2 || !result.Truncated {
 		t.Fatalf("lost supplied input to model sampling, or rebound old/future path: %d sampled, %d retained (%v)", result.SourceKinds["discussion"], len(result.DiscussionSources), result.Limits)
 	}
@@ -302,7 +343,7 @@ func TestDiscussionImportIsIndependentOfModelSamplingAndOriginalTree(t *testing.
 
 func TestDiscussionEditLifecycleAndDerivedFeedback(t *testing.T) {
 	ctx := t.Context()
-	repo := newLifecycleRepo(t)
+	repo := newKnowledgeRepo(t)
 	repo.write("orders.py", "def finalize(order):\n    return order.confirm()\n")
 	tree := repo.commit("confirm order")
 	baseTime := time.Now().UTC().Add(-5 * time.Hour)
@@ -331,12 +372,8 @@ func TestDiscussionEditLifecycleAndDerivedFeedback(t *testing.T) {
 			Citations: []Citation{{Kind: "code", Path: first.Path, StartLine: 2, EndLine: 2}, note.Citations[0]}})
 	}
 	rules := []Fact{rule(firstFact, first.Body), rule(nextFact, next.Body)}
-	if err := db.Save(ctx, raw); err != nil {
-		t.Fatal(err)
-	}
-	if err := db.Save(ctx, rules); err != nil {
-		t.Fatal(err)
-	}
+	requireNoError(t, db.Save(ctx, raw))
+	requireNoError(t, db.Save(ctx, rules))
 	if facts, err := db.List(ctx, "", "Amendment"); err != nil || !slices.ContainsFunc(facts, func(f Fact) bool { return f.discussionRef() == next.ID && f.DiscussionBody == next.Body }) {
 		t.Fatalf("amended source not searchable: %+v %v", facts, err)
 	}
@@ -368,22 +405,16 @@ func TestDiscussionEditLifecycleAndDerivedFeedback(t *testing.T) {
 	if _, err := db.Feedback(ctx, tree, rules[0].ID, Feedback{Action: FeedbackReplace, Reason: "replacement has expired", ReplacementID: rules[1].ID}); err == nil {
 		t.Fatal("replacement used an expired original source")
 	}
-	if err := db.Revoke(ctx, sourceID); err != nil {
-		t.Fatal(err)
-	}
+	requireNoError(t, db.Revoke(ctx, sourceID))
 	at := baseTime.Add(30 * time.Minute)
 	historical, err := db.ListAt(ctx, "", "", at)
-	if err != nil {
-		t.Fatal(err)
-	}
+	requireNoError(t, err)
 	tree.Now = at
 	view := ReviewSnapshot(checkedFacts(t, tree, historical)).ForPaths([]string{first.Path})
 	if !strings.Contains(view, first.Body) || strings.Contains(view, next.Body) || !strings.Contains(view, rules[0].ID) {
 		t.Fatalf("a later withdrawal hid the original source or its then-current rule: %s", view)
 	}
-	if err := db.Save(ctx, raw); err != nil {
-		t.Fatal(err)
-	}
+	requireNoError(t, db.Save(ctx, raw))
 	if got := storedFacts(t, db); len(got) != 1 || got[0].discussionRef() != second.ID {
 		t.Fatalf("resync revived a withdrawn original or its derived rule: %+v", got)
 	}
@@ -406,7 +437,7 @@ func TestDiscussionEditLifecycleAndDerivedFeedback(t *testing.T) {
 
 func TestIneligibleEditedDiscussionRetiresOnlyTheEarlierAcceptedSource(t *testing.T) {
 	ctx := t.Context()
-	repo := newLifecycleRepo(t)
+	repo := newKnowledgeRepo(t)
 	repo.write("orders.py", "def submit(order):\n    return order.price\n")
 	repo.write("removed.py", "def previous(): return 1\n")
 	repo.write("manual.md", "Instructions for shipping.\n")
@@ -422,9 +453,7 @@ func TestIneligibleEditedDiscussionRetiresOnlyTheEarlierAcceptedSource(t *testin
 			rules := []Fact{prepareFact(t, base, Fact{Category: CategoryBusinessRule, Authority: AuthorityInferred, Origin: "discovery",
 				Claim: original.Body, Scope: original.Path, Source: original.Path, Citations: []Citation{
 					{Kind: "code", Path: original.Path, StartLine: 2, EndLine: 2}, old[0].Citations[0]}})}
-			if err := db.Save(ctx, append(old, rules...)); err != nil {
-				t.Fatal(err)
-			}
+			requireNoError(t, db.Save(ctx, append(old, rules...)))
 			edit := original
 			edit.Path, edit.Body, edit.Revision, edit.UpdatedAt = path, "Reassigned to a different integration.", head.Commit, date.Add(time.Hour).Format(time.RFC3339)
 			if path == original.Path {
@@ -435,9 +464,7 @@ func TestIneligibleEditedDiscussionRetiresOnlyTheEarlierAcceptedSource(t *testin
 				t.Helper()
 				result, err := tree.Discover(ctx, o, func(_ context.Context, _, corpus string) (string, error) {
 					var rows []discoverySource
-					if err := json.Unmarshal([]byte(corpus), &rows); err != nil {
-						t.Fatal(err)
-					}
+					requireNoError(t, json.Unmarshal([]byte(corpus), &rows))
 					var comments int
 					for _, row := range rows {
 						if row.Kind == "discussion" {
@@ -452,9 +479,7 @@ func TestIneligibleEditedDiscussionRetiresOnlyTheEarlierAcceptedSource(t *testin
 					}
 					return `{"records":[]}`, nil
 				})
-				if err != nil {
-					t.Fatal(err)
-				}
+				requireNoError(t, err)
 				return result
 			}
 			if result := checkInput(base, options, 1); len(result.discussionNotices) != 0 {
@@ -469,18 +494,14 @@ func TestIneligibleEditedDiscussionRetiresOnlyTheEarlierAcceptedSource(t *testin
 			if len(result.DiscussionSources) != 1 || len(result.discussionNotices) != 1 {
 				t.Fatalf("lost original edition or retained the new body: %+v", result)
 			}
-			if err := db.SaveDiscovery(ctx, "updated", result.DiscussionObservations()); err != nil {
-				t.Fatal(err)
-			}
+			requireNoError(t, db.SaveDiscovery(ctx, "updated", result.DiscussionObservations()))
 			facts := storedFacts(t, db)
 			body, _ := json.Marshal(facts)
 			if strings.Contains(string(body), edit.Body) || path != original.Path && strings.Contains(string(body), path) {
 				t.Fatal("stored the unavailable new body or path")
 			}
 			ruleID, err := stableFactID(rules[0])
-			if err != nil {
-				t.Fatal(err)
-			}
+			requireNoError(t, err)
 			if _, err := db.Feedback(ctx, head, ruleID, Feedback{Action: FeedbackConfirm, Reason: "check the old quotation"}); err == nil {
 				t.Fatal("could confirm an earlier inference after its source moved outside the evidence")
 			}
@@ -494,9 +515,7 @@ func TestIneligibleEditedDiscussionRetiresOnlyTheEarlierAcceptedSource(t *testin
 				tree := head
 				tree.Now = tc.at
 				items, err := tree.CheckReview(ctx, tc.accepted, facts)
-				if err != nil {
-					t.Fatal(err)
-				}
+				requireNoError(t, err)
 				var raw, derived bool
 				for _, c := range items {
 					raw = raw || c.Status == StatusDiscussionSource
@@ -512,7 +531,7 @@ func TestIneligibleEditedDiscussionRetiresOnlyTheEarlierAcceptedSource(t *testin
 
 func TestDiscussionEditionTieWithUnavailableCopy(t *testing.T) {
 	ctx := t.Context()
-	repo := newLifecycleRepo(t)
+	repo := newKnowledgeRepo(t)
 	repo.write("queue.py", "def next_item(queue):\n    return queue.first()\n")
 	base := repo.commit("take first item")
 	stamp := time.Date(2025, 4, 1, 12, 0, 0, 0, time.UTC)
@@ -521,9 +540,7 @@ func TestDiscussionEditionTieWithUnavailableCopy(t *testing.T) {
 	rule := prepareFact(t, base, Fact{Category: CategoryBusinessRule, Authority: AuthorityInferred, Origin: "discovery", Scope: valid.Path,
 		Source: valid.Path, Claim: valid.Body, Citations: []Citation{{Kind: "code", Path: valid.Path, StartLine: 2, EndLine: 2}, raw[0].Citations[0]}})
 	db := testStore(t)
-	if err := db.Save(ctx, append(raw, rule)); err != nil {
-		t.Fatal(err)
-	}
+	requireNoError(t, db.Save(ctx, append(raw, rule)))
 	repo.write("docs.md", "Separate integration.\n")
 	head := repo.commit("import the conflicting discussion exports")
 	moved := valid
@@ -533,9 +550,7 @@ func TestDiscussionEditionTieWithUnavailableCopy(t *testing.T) {
 	if imported.SourceKinds["discussion"] != 0 || len(imported.DiscussionSources) != 1 || len(imported.discussionNotices) != 1 {
 		t.Fatalf("expected an audited tie excluded from extraction: %+v", imported)
 	}
-	if err := db.Save(ctx, imported.DiscussionObservations()); err != nil {
-		t.Fatal(err)
-	}
+	requireNoError(t, db.Save(ctx, imported.DiscussionObservations()))
 	facts := storedFacts(t, db)
 	base.Now, head.Now = stamp, stamp
 	if checked := checkedFacts(t, base, facts); len(ReviewSnapshot(checked)) == 0 {
@@ -550,9 +565,7 @@ func TestDiscussionEditionTieWithUnavailableCopy(t *testing.T) {
 	later := valid
 	head.Now = stamp.Add(time.Hour)
 	later.Body, later.UpdatedAt = "Take the first item after approval.", head.Now.Format(time.RFC3339)
-	if err := db.Save(ctx, discoverWithoutRules(t, head, DiscoverOptions{AsOf: head.Now, Discussions: []Discussion{later}}).DiscussionSources); err != nil {
-		t.Fatal(err)
-	}
+	requireNoError(t, db.Save(ctx, discoverWithoutRules(t, head, DiscoverOptions{AsOf: head.Now, Discussions: []Discussion{later}}).DiscussionSources))
 	got := ReviewSnapshot(checkedFacts(t, head, storedFacts(t, db))).ForPaths([]string{valid.Path})
 	if !strings.Contains(got, later.Body) || strings.Contains(got, valid.Body) {
 		t.Fatalf("a strictly later admissible edition did not resolve the tie: %s", got)
@@ -561,7 +574,7 @@ func TestDiscussionEditionTieWithUnavailableCopy(t *testing.T) {
 
 func TestPathlessEditAtExplicitFileRetiresEarlierDiscussion(t *testing.T) {
 	ctx := t.Context()
-	repo := newDiscoveryRepo(t)
+	repo := newKnowledgeRepo(t)
 	const source = "queue/send.py"
 	repo.write(source, "def send(item):\n    return item.name\n")
 	repo.write("routes.py/handler.py", "def handle(item): return item.name\n")
@@ -577,9 +590,7 @@ func TestPathlessEditAtExplicitFileRetiresEarlierDiscussion(t *testing.T) {
 		}
 		f := prepareFact(t, tree, Fact{Category: CategoryBusinessRule, Authority: AuthorityInferred, Origin: "discovery",
 			Scope: source, Source: source, Claim: old.Body, Citations: []Citation{{Kind: "code", Path: source, StartLine: 2, EndLine: 2}, init.DiscussionSources[0].Citations[0]}})
-		if err := db.Save(ctx, append(init.DiscussionObservations(), f)); err != nil {
-			t.Fatal(err)
-		}
+		requireNoError(t, db.Save(ctx, append(init.DiscussionObservations(), f)))
 		edit := old
 		edit.UpdatedAt = late.Format(time.RFC3339)
 		edit.Body = "Use api_key = 'very-long-secret-test-value-123' during sending."
@@ -595,9 +606,7 @@ func TestPathlessEditAtExplicitFileRetiresEarlierDiscussion(t *testing.T) {
 			result.discussionNotices[0].editionScopeDigest != exactDiscussionScope(source) {
 			t.Fatalf("restricted=%v: expected only a file-scoped edit notice: %+v", restricted, result)
 		}
-		if err := db.Save(ctx, result.DiscussionObservations()); err != nil {
-			t.Fatal(err)
-		}
+		requireNoError(t, db.Save(ctx, result.DiscussionObservations()))
 		if !restricted {
 			opts.Scope = "routes.py"
 			if dir := discoverWithoutRules(t, tree, opts); len(dir.DiscussionObservations()) != 0 {
@@ -616,7 +625,7 @@ func TestPathlessEditAtExplicitFileRetiresEarlierDiscussion(t *testing.T) {
 
 func TestMovedDiscussionRemainsEligibleAtNewScope(t *testing.T) {
 	ctx := t.Context()
-	repo := newDiscoveryRepo(t)
+	repo := newKnowledgeRepo(t)
 	const before, after = "left/send.py", "right/run.py"
 	repo.write(before, "def send(item): return item.key\n")
 	repo.write(after, "def run(item): return item.name\n")
@@ -640,9 +649,7 @@ func TestMovedDiscussionRemainsEligibleAtNewScope(t *testing.T) {
 		if reverse {
 			slices.Reverse(all)
 		}
-		if err := db.Save(ctx, all); err != nil {
-			t.Fatal(err)
-		}
+		requireNoError(t, db.Save(ctx, all))
 		for _, tc := range []struct {
 			at     time.Time
 			active Discussion
@@ -663,7 +670,7 @@ func TestMovedDiscussionRemainsEligibleAtNewScope(t *testing.T) {
 
 func TestDiscussionExpiryForUnscopedDerivedRules(t *testing.T) {
 	ctx := t.Context()
-	repo := newDiscoveryRepo(t)
+	repo := newKnowledgeRepo(t)
 	repo.write("queue/read.py", "def next_item(queue):\n    return queue.first()\n")
 	base := repo.commit("return first queued item")
 	repo.write("other.txt", "unaccepted change\n")
@@ -682,9 +689,7 @@ func TestDiscussionExpiryForUnscopedDerivedRules(t *testing.T) {
 	var rows []discoverySource
 	read := func(body string) {
 		t.Helper()
-		if err := json.Unmarshal([]byte(body), &rows); err != nil {
-			t.Fatal(err)
-		}
+		requireNoError(t, json.Unmarshal([]byte(body), &rows))
 	}
 	result, err := base.Discover(ctx, opts, func(_ context.Context, _, corpus string) (string, error) {
 		read(corpus)
@@ -720,9 +725,7 @@ func TestDiscussionExpiryForUnscopedDerivedRules(t *testing.T) {
 	db := testStore(t)
 	legacy := slices.Clone(result.Facts)
 	legacy[0].ExpiresAt = ""
-	if err := db.Save(ctx, legacy); err != nil {
-		t.Fatal(err)
-	}
+	requireNoError(t, db.Save(ctx, legacy))
 	amended := recent
 	amended.UpdatedAt, amended.ExpiresAt = stamp(2), stamp(3)
 	for _, tc := range []struct {
@@ -730,9 +733,7 @@ func TestDiscussionExpiryForUnscopedDerivedRules(t *testing.T) {
 		note Discussion
 	}{{base, amended}, {proposal, recent}} {
 		notes := discoverWithoutRules(t, tc.tree, DiscoverOptions{AsOf: now.Add(3 * time.Hour), Discussions: []Discussion{tc.note}})
-		if err := db.Save(ctx, notes.DiscussionObservations()); err != nil {
-			t.Fatal(err)
-		}
+		requireNoError(t, db.Save(ctx, notes.DiscussionObservations()))
 	}
 	proposal.Now = now.Add(3 * time.Hour)
 	migrated, err := proposal.CheckReview(ctx, base.Commit, storedFacts(t, db))
@@ -745,9 +746,7 @@ func TestDiscussionExpiryForUnscopedDerivedRules(t *testing.T) {
 		}
 	}
 	saved := append(result.Facts, result.DiscussionObservations()...)
-	if err := db.Save(ctx, saved); err != nil {
-		t.Fatal(err)
-	}
+	requireNoError(t, db.Save(ctx, saved))
 	if saved[0].ID != legacy[0].ID {
 		t.Fatal("learning the original edition's deadline changed the old rule's ID")
 	}
@@ -782,13 +781,11 @@ func TestDiscussionExpiryForUnscopedDerivedRules(t *testing.T) {
 		}
 		return `{"records":[]}`, nil
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	requireNoError(t, err)
 }
 
 func TestDiscussionConflictingEditionsAtSamplingBoundary(t *testing.T) {
-	repo := newLifecycleRepo(t)
+	repo := newKnowledgeRepo(t)
 	repo.write("rules.go", "package rules\nfunc Apply(n int) int { return n }\n")
 	base := repo.commit("accept rule")
 	repo.write("rules.go", "package rules\nfunc Apply(n int) int { return n+1 }\n")
@@ -809,9 +806,7 @@ func TestDiscussionConflictingEditionsAtSamplingBoundary(t *testing.T) {
 	notes = append(notes, wrongBranch, prior)
 	result, err := base.Discover(t.Context(), DiscoverOptions{Discussions: notes, AsOf: start.Add(5 * time.Hour)}, func(_ context.Context, _, corpus string) (string, error) {
 		var rows []discoverySource
-		if err := json.Unmarshal([]byte(corpus), &rows); err != nil {
-			t.Fatal(err)
-		}
+		requireNoError(t, json.Unmarshal([]byte(corpus), &rows))
 		included := false
 		for _, row := range rows {
 			if row.Kind != "discussion" {
@@ -837,7 +832,7 @@ func TestDiscussionConflictingEditionsAtSamplingBoundary(t *testing.T) {
 }
 
 func TestDiscussionSelectionCoversEveryQuoteAndScopeWitness(t *testing.T) {
-	repo := newLifecycleRepo(t)
+	repo := newKnowledgeRepo(t)
 	const path = "dispatch.py"
 	repo.write(path, "def route(message):\n    return message.queue\n")
 	tree := repo.commit("route messages")
@@ -883,7 +878,7 @@ func TestDiscussionSelectionCoversEveryQuoteAndScopeWitness(t *testing.T) {
 
 func TestDiscussionSourceReplacementAndRejection(t *testing.T) {
 	ctx := t.Context()
-	repo := newLifecycleRepo(t)
+	repo := newKnowledgeRepo(t)
 	repo.write("mail.py", "def send(message):\n    return message.address\n")
 	repo.write("receipt.py", "def receipt(message):\n    return message.id\n")
 	tree := repo.commit("deliver mail")
@@ -894,15 +889,11 @@ func TestDiscussionSourceReplacementAndRejection(t *testing.T) {
 	otherFile.ID, otherFile.Path = "receipt-note", "receipt.py"
 	raw := discoverWithoutRules(t, tree, DiscoverOptions{Discussions: []Discussion{original, replacement, otherFile}}).DiscussionSources
 	db := testStore(t)
-	if err := db.Save(ctx, raw); err != nil {
-		t.Fatal(err)
-	}
+	requireNoError(t, db.Save(ctx, raw))
 	f := prepareFact(t, tree, Fact{Category: CategoryBusinessRule, Authority: AuthorityInferred, Claim: original.Body, Source: "mail.py", Scope: "mail.py",
 		Citations: []Citation{{Kind: "code", Path: "mail.py", StartLine: 2, EndLine: 2}, raw[0].Citations[0]}})
 	derived := []Fact{f}
-	if err := db.Save(ctx, derived); err != nil {
-		t.Fatal(err)
-	}
+	requireNoError(t, db.Save(ctx, derived))
 	origID, replacementID := discussionSourceID(original.ID), discussionSourceID(replacement.ID)
 	for _, feedback := range []Feedback{
 		{Action: FeedbackReplace, ReplacementID: replacementID},
@@ -938,7 +929,7 @@ func TestDiscussionSourceReplacementAndRejection(t *testing.T) {
 
 func TestAnchoredDiscussionUpgradesLegacyEditionAndHonorsVisibility(t *testing.T) {
 	ctx := t.Context()
-	repo := newDiscoveryRepo(t)
+	repo := newKnowledgeRepo(t)
 	const p = "dispatch.py"
 	const implementation = "def dispatch(message):\n    return message.ready\n"
 	const denied = "private.py"
@@ -955,21 +946,15 @@ func TestAnchoredDiscussionUpgradesLegacyEditionAndHonorsVisibility(t *testing.T
 	flat := Discussion{ID: "dispatch-correction", Path: p, Body: body, UpdatedAt: edited}
 	store := testStore(t)
 	legacy := discoverWithoutRules(t, base, DiscoverOptions{AsOf: replay, Discussions: []Discussion{flat}})
-	if err := store.Save(ctx, legacy.DiscussionSources); err != nil {
-		t.Fatal(err)
-	}
+	requireNoError(t, store.Save(ctx, legacy.DiscussionSources))
 	changes := []model.Diff{{OldPath: p, NewPath: p, Diff: repo.git("diff", "--no-color", base.Commit, head.Commit, "--", p)}}
 	visible := func(tree Tree, cutoff time.Time) (Snapshot, []historyDiscussion) {
 		t.Helper()
 		tree.Now = cutoff
 		facts, err := store.ListAt(ctx, "", "", cutoff)
-		if err != nil {
-			t.Fatal(err)
-		}
+		requireNoError(t, err)
 		checked, err := tree.CheckReview(ctx, base.Commit, facts)
-		if err != nil {
-			t.Fatal(err)
-		}
+		requireNoError(t, err)
 		shown, text := ReviewSnapshot(checked).ReviewHistory(changes, 8000)
 		return shown, decodeReviewHistory(t, text)
 	}
@@ -989,9 +974,7 @@ func TestAnchoredDiscussionUpgradesLegacyEditionAndHonorsVisibility(t *testing.T
 	if len(structured.DiscussionSources) != 2 || !slices.Contains(structured.Limits, "withheld discussion sources whose supplied revision and lines could not be checked") {
 		t.Fatalf("expected only the two checkable and permitted observations: %+v", structured)
 	}
-	if err := store.Save(ctx, structured.DiscussionObservations()); err != nil {
-		t.Fatal(err)
-	}
+	requireNoError(t, store.Save(ctx, structured.DiscussionObservations()))
 	updated, records := visible(head, replay)
 	i := slices.IndexFunc(records, func(r historyDiscussion) bool { return r.Reference == flat.ID })
 	if len(records) != 2 || i < 0 || records[i].Body != body || records[i].Original == nil || records[i].Original.Revision != base.Commit ||
@@ -1017,9 +1000,7 @@ func TestAnchoredDiscussionUpgradesLegacyEditionAndHonorsVisibility(t *testing.T
 	if _, records := visible(head, time.Now()); len(records) != 0 {
 		t.Fatalf("withdrawn user correction entered ordinary review: %+v", records)
 	}
-	if err := store.Revoke(ctx, updated[i].ID); err != nil {
-		t.Fatal(err)
-	}
+	requireNoError(t, store.Revoke(ctx, updated[i].ID))
 	if facts := storedFacts(t, store); slices.ContainsFunc(facts, func(f Fact) bool { return f.ID == updated[i].ID }) {
 		t.Fatalf("revoked source was still loaded for a new review: %+v", facts)
 	}
@@ -1030,7 +1011,7 @@ func TestAnchoredDiscussionUpgradesLegacyEditionAndHonorsVisibility(t *testing.T
 
 func TestUneditedDiscussionCannotRebindToReplacementDuringResync(t *testing.T) {
 	ctx := t.Context()
-	repo := newLifecycleRepo(t)
+	repo := newKnowledgeRepo(t)
 	repo.write("engine.py", "def route(message):\n    return None\n")
 	repo.write("options.yaml", "run_mode: scheduled\n")
 	base := repo.commit("accept routing")
@@ -1043,17 +1024,13 @@ func TestUneditedDiscussionCannotRebindToReplacementDuringResync(t *testing.T) {
 		if len(items) != 1 {
 			t.Fatalf("expected one supplied note at import, got %+v", items)
 		}
-		if err := db.Save(ctx, items); err != nil {
-			t.Fatal(err)
-		}
+		requireNoError(t, db.Save(ctx, items))
 		return items[0]
 	}
 	original := record(base)
 	claim := prepareFact(t, base, Fact{Category: CategoryBusinessRule, Authority: AuthorityInferred, Claim: "Dispatch uses the scheduled route.", Scope: "engine.py", Source: "options.yaml",
 		Citations: []Citation{{Kind: "config", Path: "options.yaml", StartLine: 1, EndLine: 1}, original.Citations[0]}})
-	if err := db.Save(ctx, []Fact{claim}); err != nil {
-		t.Fatal(err)
-	}
+	requireNoError(t, db.Save(ctx, []Fact{claim}))
 	repo.write("engine.py", "def invoice(amount):\n    return None\n")
 	replaced := repo.commit("reuse filename in a different subsystem")
 	record(replaced)

@@ -6,15 +6,12 @@ package knowledge
 import (
 	"context"
 	"reflect"
-	"regexp"
 	"slices"
 	"sort"
 	"strings"
 
 	"github.com/tamnd/gopapy/v2/parser2"
 )
-
-var pythonName = regexp.MustCompile(`[\p{L}_][\p{L}\p{N}_]*`)
 
 type pythonDeclaration struct {
 	name       string
@@ -112,7 +109,7 @@ func pythonWitnessesFor(ctx context.Context, data []byte) *pythonWitnesses {
 	}
 	lines := strings.Split(src, "\n")
 	uses := map[string]int{}
-	for _, word := range pythonName.FindAllString(src, -1) {
+	for _, word := range CodeIdentifiers(src, -1) {
 		uses[word]++
 	}
 	dynamic := uses["globals"]+uses["locals"]+uses["getattr"]+uses["vars"]+uses["__dict__"]+uses["eval"]+uses["exec"] != 0
@@ -171,41 +168,26 @@ func pythonWitnessesFor(ctx context.Context, data []byte) *pythonWitnesses {
 	return out
 }
 
-func (r *rechecker) pythonFile(revision, path string, current *checkedFile) *pythonWitnesses {
-	key := [2]string{revision, path}
-	if parsed, ok := r.python[key]; ok {
-		return parsed
+func (f *checkedFile) pythonFile(ctx context.Context) *pythonWitnesses {
+	if !f.parsedPython && f.err == nil {
+		f.python = pythonWitnessesFor(ctx, f.data)
+		f.parsedPython = true
 	}
-	var data []byte
-	if current != nil {
-		data = current.data
-	} else {
-		recorded := r.tree
-		recorded.Commit, recorded.Workspace = revision, false
-		var err error
-		data, err = recorded.read(r.ctx, path)
-		if err != nil {
-			r.python[key] = nil
-			return nil
-		}
-	}
-	parsed := pythonWitnessesFor(r.ctx, data)
-	r.python[key] = parsed
-	return parsed
+	return f.python
 }
 
 // Existing Python records carry the original whole-file digest and the
 // quoted lines. Recover precise positions from that immutable observation.
-func (r *rechecker) relocatedPython(c Citation, current checkedFile) (lineAnchor, bool) {
+func (r *rechecker) relocatedPython(c Citation, current *checkedFile) (lineAnchor, bool) {
 	if c.Anchor != "" || !strings.HasSuffix(c.Path, ".py") || c.StartLine < 1 ||
 		c.EndLine < c.StartLine || c.Quote == "" || Digest([]byte(c.Quote)) != c.Digest {
 		return lineAnchor{}, false
 	}
-	before := r.pythonFile(c.Revision, c.Path, nil)
+	before := r.atRevision(c.Revision).file(c.Path).pythonFile(r.ctx)
 	if before == nil || before.fileDigest != c.ContextDigest {
 		return lineAnchor{}, false
 	}
-	after := r.pythonFile("", c.Path, &current)
+	after := current.pythonFile(r.ctx)
 	if after == nil || before.shared != after.shared {
 		return lineAnchor{}, false
 	}
@@ -223,18 +205,11 @@ func (r *rechecker) relocatedPython(c Citation, current checkedFile) (lineAnchor
 		if start >= now.start && end <= now.end && strings.Join(lines[start-1:end], "\n") == c.Quote {
 			return lineAnchor{start, end, c.Digest}, true
 		}
-		width := c.EndLine - c.StartLine + 1
-		matched := 0
-		for n := now.start; n+width-1 <= now.end; n++ {
-			if strings.Join(lines[n-1:n-1+width], "\n") == c.Quote {
-				if matched != 0 {
-					return lineAnchor{}, false
-				}
-				matched = n
+		if c.EndLine-c.StartLine == strings.Count(c.Quote, "\n") {
+			if line, _ := uniqueQuoteLine(strings.Join(lines[now.start-1:now.end], "\n"), c.Quote); line > 0 {
+				first := now.start + line - 1
+				return lineAnchor{first, first + c.EndLine - c.StartLine, c.Digest}, true
 			}
-		}
-		if matched != 0 {
-			return lineAnchor{matched, matched + width - 1, c.Digest}, true
 		}
 	}
 	return lineAnchor{}, false

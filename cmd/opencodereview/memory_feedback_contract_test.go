@@ -4,7 +4,6 @@
 package main
 
 import (
-	"bytes"
 	"encoding/json"
 	"net/http"
 	"os"
@@ -130,17 +129,10 @@ func TestMemorySyncCarriesHistoricalFeedbackIntoLaterReview(t *testing.T) {
 	if err := os.WriteFile(archive, raw, 0600); err != nil {
 		t.Fatal(err)
 	}
-	var out bytes.Buffer
-	cmd := newMemoryCommand()
-	cmd.SetOut(&out)
-	cmd.SetArgs([]string{"--repo", repo, "--memory-db", database, "sync", "--ref", training,
-		"--as-of", trainingDate, "--scope", "billing", "--discussions", archive})
-	if err := cmd.ExecuteContext(ctx); err != nil {
-		t.Fatal(err)
-	}
+	out := memoryCLI{t, repo, database}.mustRun("sync", "--ref", training, "--as-of", trainingDate, "--scope", "billing", "--discussions", archive)
 	var report memorySyncReport
-	if err := json.Unmarshal(out.Bytes(), &report); err != nil || report.Facts != 1 || report.DiscussionSources != 1 {
-		t.Fatalf("sync must retain the historical comment and derive one supported rule: %s (%v)", out.String(), err)
+	if err := json.Unmarshal(out, &report); err != nil || report.Facts != 1 || report.DiscussionSources != 1 {
+		t.Fatalf("sync must retain the historical comment and derive one supported rule: %s (%v)", out, err)
 	}
 
 	t.Setenv("GIT_AUTHOR_DATE", "2025-01-05T12:00:00Z")

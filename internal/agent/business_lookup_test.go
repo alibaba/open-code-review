@@ -124,16 +124,8 @@ func TestMixedRuleGroupRetainsDirectCalleeChecks(t *testing.T) {
 	commitIn(t, dir, tests, spec, "exercise the normalization directly")
 	commitIn(t, dir, callerTest, callerSpec, "distinguish invoice output from the direct quote")
 	ctx := t.Context()
-	git := gitcmd.New(1)
-	output := func(args ...string) string {
-		t.Helper()
-		data, err := git.Output(ctx, dir, args...)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return string(data)
-	}
-	base := knowledge.Tree{Repo: dir, Git: git, Commit: strings.TrimSpace(output("rev-parse", "HEAD"))}
+	git := businessRepo(t, dir)
+	base := git.head()
 	discovered, err := base.Discover(ctx, knowledge.DiscoverOptions{FocusLines: map[string][]int{callee: {1, 6, 11}}}, func(_ context.Context, _, corpus string) (string, error) {
 		var sources []struct {
 			ID, Path, Text string
@@ -181,7 +173,8 @@ func TestMixedRuleGroupRetainsDirectCalleeChecks(t *testing.T) {
 	}
 	after := strings.Replace(before, oldReturn, newReturn, 1)
 	commitIn(t, dir, callee, after, "increment a directly returned amount")
-	head := knowledge.Tree{Repo: dir, Git: git, Commit: strings.TrimSpace(output("rev-parse", "HEAD"))}
+	head := git.head()
+	// Checking assigns IDs before the snapshot hides claims on changed rules.
 	checked, err := head.CheckReview(ctx, base.Commit, discovered.Facts)
 	if err != nil {
 		t.Fatal(err)
@@ -190,8 +183,8 @@ func TestMixedRuleGroupRetainsDirectCalleeChecks(t *testing.T) {
 	for _, f := range checked {
 		ids[f.Claim] = f.ID
 	}
-	snapshot := knowledge.ReviewSnapshot(checked)
-	if err := snapshot.DescribeReviewChanges(ctx, base, head, checked); err != nil {
+	snapshot, err := head.ReviewSnapshot(ctx, base.Commit, discovered.Facts)
+	if err != nil {
 		t.Fatal(err)
 	}
 	byID := map[string]knowledge.Fact{}
@@ -208,7 +201,7 @@ func TestMixedRuleGroupRetainsDirectCalleeChecks(t *testing.T) {
 			t.Fatalf("the independent policy source was not rechecked at the head: %+v", f)
 		}
 	}
-	change := model.Diff{NewPath: callee, OldPath: callee, NewFileContent: after, Diff: output("diff", base.Commit, head.Commit, "--", callee)}
+	change := git.change(base, head, callee, after)
 	if len(ids) != 10 || len(snapshot) != 10 {
 		t.Fatalf("bad mixed-rule fixture: %+v", snapshot)
 	}
@@ -246,7 +239,7 @@ func TestMixedRuleGroupRetainsDirectCalleeChecks(t *testing.T) {
 	missingTrigger.Trigger = ""
 	unresolved := refute
 	unresolved.counterproof = true
-	if selectBusinessContext(snapshot, []model.Diff{change}).proves(byID[refute.ID], unresolved, nil) {
+	if selectBusinessContext(snapshot, []model.Diff{change}).proofRejection(byID[refute.ID], unresolved).code == "" {
 		t.Fatal("an inferred caller rule withdrew a finding without resolving its external policy")
 	}
 	effect, err := json.Marshal(map[string]any{"checks": []map[string]any{{

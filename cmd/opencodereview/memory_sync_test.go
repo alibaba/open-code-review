@@ -67,15 +67,9 @@ func TestMemorySearchUsesTheDiscussionEditionAtTheReviewTime(t *testing.T) {
 		{late, "pending", ""}, {late, "immediately", notes[1].Body}, {late, source, notes[1].Body},
 		{early, "M\u00d6GLICH", ""}, {late, "M\u00d6GLICH", notes[1].Body},
 	} {
-		c := newMemoryCommand()
-		var out bytes.Buffer
-		c.SetOut(&out)
-		c.SetArgs([]string{"--repo", repo, "--memory-db", db, "list", "--as-of", tc.at, "--search", tc.search})
-		if err := c.Execute(); err != nil {
-			t.Fatal(err)
-		}
+		out := memoryCLI{t, repo, db}.mustRun("list", "--as-of", tc.at, "--search", tc.search)
 		var records []knowledge.Checked
-		if err := json.Unmarshal(out.Bytes(), &records); err != nil {
+		if err := json.Unmarshal(out, &records); err != nil {
 			t.Fatal(err)
 		}
 		if tc.body == "" && len(records) != 0 || tc.body != "" && (len(records) != 1 || records[0].DiscussionBody != tc.body) {
@@ -98,17 +92,7 @@ func TestMemorySyncHistoricalSchemaRetainsWithdrawal(t *testing.T) {
 	head := revParse(t, repo, "HEAD")
 	for _, treeClock := range []bool{false, true} {
 		db := filepath.Join(t.TempDir(), "withdrawal.db")
-		memory := func(args ...string) []byte {
-			t.Helper()
-			var out bytes.Buffer
-			cmd := newMemoryCommand()
-			cmd.SetOut(&out)
-			cmd.SetArgs(append([]string{"--repo", repo, "--memory-db", db}, args...))
-			if err := cmd.Execute(); err != nil {
-				t.Fatalf("%v: %v", args, err)
-			}
-			return out.Bytes()
-		}
+		memory := memoryCLI{t, repo, db}.mustRun
 		var old []knowledge.Fact
 		if err := json.Unmarshal(memory("learn", "policy.json", "--scope", "delivery.go", "--ref", base), &old); err != nil || len(old) != 1 {
 			t.Fatalf("learn returned %v: %v", old, err)
@@ -181,17 +165,7 @@ func TestMemoryLearnReportsAnUnclassifiedLegacyWithdrawal(t *testing.T) {
 	commitFile(t, repo, "policy.json", `{"properties":{"mode":{"const":"send"},"window":{"const":30}}}`, "establish dispatch constraints")
 	commitFile(t, repo, "ship.go", "package ship\n", "add dispatch")
 	db := filepath.Join(t.TempDir(), "legacy.db")
-	call := func(args ...string) []byte {
-		t.Helper()
-		cmd := newMemoryCommand()
-		var out bytes.Buffer
-		cmd.SetOut(&out)
-		cmd.SetArgs(append([]string{"--repo", repo, "--memory-db", db}, args...))
-		if err := cmd.Execute(); err != nil {
-			t.Fatal(err)
-		}
-		return out.Bytes()
-	}
+	call := memoryCLI{t, repo, db}.mustRun
 	var initial []knowledge.Fact
 	if err := json.Unmarshal(call("learn", "policy.json", "--scope", "ship.go"), &initial); err != nil || len(initial) != 2 {
 		t.Fatalf("ordinary four-column insert: %v %+v", err, initial)
@@ -344,15 +318,7 @@ func TestMemorySyncRefreshesOlderDiscussionReceipts(t *testing.T) {
 		t.Fatal(err)
 	}
 	memory := func(db string, args ...string) []byte {
-		t.Helper()
-		var out bytes.Buffer
-		c := newMemoryCommand()
-		c.SetOut(&out)
-		c.SetArgs(append([]string{"--repo", repo, "--memory-db", db}, args...))
-		if err := c.Execute(); err != nil {
-			t.Fatal(err)
-		}
-		return out.Bytes()
+		return memoryCLI{t, repo, db}.mustRun(args...)
 	}
 	args := []string{"sync", "--ref", base, "--path", path, "--discussions", archive, "--as-of", cutoff.Format(time.RFC3339)}
 	var before []knowledge.Checked
@@ -508,6 +474,20 @@ func TestMemorySyncRefreshesOlderDiscussionReceipts(t *testing.T) {
 	})
 }
 
+func TestDiscoveryReceiptRefreshesOnlyBracketPaths(t *testing.T) {
+	for _, p := range []string{"app/i/page.tsx", "app/[id]/page.tsx", "app/[[...slug]]/page.tsx"} {
+		receipt := discoveryReceipt{Version: "business-discovery-v2", Options: knowledge.DiscoverOptions{Paths: []string{p}}}
+		previous, err := json.Marshal(receipt)
+		if err != nil {
+			t.Fatal(err)
+		}
+		key, err := receipt.key(time.Time{})
+		if err != nil || (key != knowledge.Digest(previous)) != strings.Contains(p, "[") {
+			t.Fatalf("unexpected receipt change for %s: %v", p, err)
+		}
+	}
+}
+
 func TestLiveDiscussionReceiptChangesAtVisibilityBoundary(t *testing.T) {
 	at := time.Date(2025, 5, 1, 0, 0, 0, 0, time.UTC)
 	middle, last := at.Add(time.Hour), at.Add(2*time.Hour)
@@ -598,15 +578,7 @@ func TestMemorySyncAnchoredImportRetriesWhileRetainingTheSource(t *testing.T) {
 	if err := store.Close(); err != nil {
 		t.Fatal(err)
 	}
-	memory := func(args ...string) ([]byte, error) {
-		var out bytes.Buffer
-		c := newMemoryCommand()
-		c.SetOut(&out)
-		c.SilenceErrors, c.SilenceUsage = true, true
-		c.SetArgs(append([]string{"--repo", repo, "--memory-db", db}, args...))
-		err := c.ExecuteContext(ctx)
-		return out.Bytes(), err
-	}
+	memory := memoryCLI{t, repo, db}.run
 	asOf := cutoff.Format(time.RFC3339)
 	syncArgs := []string{"sync", "--ref", base, "--as-of", asOf, "--discussions", archive, "--path", accepted, "--path", added}
 	if _, err := memory(syncArgs...); err == nil || !strings.Contains(err.Error(), "records array") || attempts.Load() != 2 {
@@ -682,15 +654,9 @@ func TestStandaloneDiscussionReceiptFollowsCheckout(t *testing.T) {
 	}
 	sync := func() memorySyncReport {
 		t.Helper()
-		c := newMemoryCommand()
-		var out bytes.Buffer
-		c.SetOut(&out)
-		c.SetArgs([]string{"--repo", repo, "--memory-db", filepath.Join(dir, "db"), "sync", "--ref", base, "--discussions", archive})
-		if err := c.Execute(); err != nil {
-			t.Fatal(err)
-		}
+		out := memoryCLI{t, repo, filepath.Join(dir, "db")}.mustRun("sync", "--ref", base, "--discussions", archive)
 		var report memorySyncReport
-		if err := json.Unmarshal(out.Bytes(), &report); err != nil {
+		if err := json.Unmarshal(out, &report); err != nil {
 			t.Fatal(err)
 		}
 		return report
@@ -734,17 +700,7 @@ func TestMemorySyncRefreshAndReviewBase(t *testing.T) {
 	commitFile(t, repo, "pay.go", "package pay\nfunc units(cents int) int { "+accepted+" }\n", "establish payment units")
 	commitFile(t, repo, "billing.json", `{"properties":{"unit":{"const":"cents"}}}`, "define the contract")
 	db := filepath.Join(t.TempDir(), "memory.db")
-	memory := func(args ...string) []byte {
-		t.Helper()
-		var b bytes.Buffer
-		c := newMemoryCommand()
-		c.SetOut(&b)
-		c.SetArgs(append([]string{"--repo", repo, "--memory-db", db}, args...))
-		if err := c.Execute(); err != nil {
-			t.Fatalf("%v: %v", args, err)
-		}
-		return b.Bytes()
-	}
+	memory := memoryCLI{t, repo, db}.mustRun
 	memory("learn", "billing.json", "--scope", "pay.go")
 	commitFile(t, repo, "billing.json", `{"properties":{"unit":{"const":"mills"}}}`, "accept a different unit")
 	base := revParse(t, repo, "HEAD")
@@ -799,17 +755,7 @@ func TestMemorySyncPersistsTheDateOfAnUnavailableEdit(t *testing.T) {
 	commitFile(t, repo, "report.go", "package queue\nfunc Count() int { return 2 }\n", "add reports")
 	dir := t.TempDir()
 	db, archive := filepath.Join(dir, "knowledge.db"), filepath.Join(dir, "notes.json")
-	call := func(args ...string) []byte {
-		t.Helper()
-		var out bytes.Buffer
-		cmd := newMemoryCommand()
-		cmd.SetOut(&out)
-		cmd.SetArgs(append([]string{"--repo", repo, "--memory-db", db}, args...))
-		if err := cmd.Execute(); err != nil {
-			t.Fatal(err)
-		}
-		return out.Bytes()
-	}
+	call := memoryCLI{t, repo, db}.mustRun
 	first := knowledge.Discussion{ID: "note-5", Path: "queue.go", Body: "The queue is FIFO.", UpdatedAt: "2025-02-01T01:00:00Z"}
 	edit := first
 	edit.Path, edit.Body, edit.UpdatedAt = "missing.py", "New external-only policy.", "2025-03-01T01:00:00Z"
@@ -868,15 +814,7 @@ func TestMemoryFeedbackAndTimeLimitedDecisionCommands(t *testing.T) {
 	commitFile(t, repo, "money.json", `{"properties":{"unit":{"const":"cents"}}}`, "define units")
 	commitFile(t, repo, "pay.go", "package pay\nfunc process(cents int) int { return cents }\n", "process cents")
 	db := filepath.Join(t.TempDir(), "rules.db")
-	call := func(args ...string) ([]byte, error) {
-		c := newMemoryCommand()
-		var out bytes.Buffer
-		c.SetOut(&out)
-		c.SetErr(&out)
-		c.SetArgs(append([]string{"--repo", repo, "--memory-db", db}, args...))
-		err := c.Execute()
-		return out.Bytes(), err
-	}
+	call := memoryCLI{t, repo, db}.run
 	out, err := call("learn", "money.json", "--scope", "pay.go")
 	var facts []knowledge.Fact
 	if err != nil || json.Unmarshal(out, &facts) != nil || len(facts) != 1 {

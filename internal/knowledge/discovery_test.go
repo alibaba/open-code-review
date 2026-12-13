@@ -19,21 +19,21 @@ import (
 	"github.com/alibaba/open-code-review/internal/gitcmd"
 )
 
-type discoveryRepo struct {
+type knowledgeRepo struct {
 	*testing.T
 	dir string
 }
 
-func newDiscoveryRepo(t *testing.T) discoveryRepo {
+func newKnowledgeRepo(t *testing.T) knowledgeRepo {
 	t.Helper()
-	r := discoveryRepo{t, t.TempDir()}
+	r := knowledgeRepo{t, t.TempDir()}
 	r.git("init", "-q")
 	return r
 }
 
-func (r discoveryRepo) git(args ...string) string {
+func (r knowledgeRepo) git(args ...string) string {
 	r.Helper()
-	cmd := exec.Command("git", append([]string{"-c", "user.name=Test", "-c", "user.email=test@example.org", "-c", "commit.gpgsign=false", "-c", "core.autocrlf=false"}, args...)...)
+	cmd := exec.CommandContext(r.Context(), "git", append([]string{"-c", "user.name=Test", "-c", "user.email=test@example.org", "-c", "commit.gpgsign=false", "-c", "core.autocrlf=false"}, args...)...)
 	cmd.Dir = r.dir
 	out, err := cmd.CombinedOutput()
 	if err != nil {
@@ -42,7 +42,7 @@ func (r discoveryRepo) git(args ...string) string {
 	return strings.TrimSpace(string(out))
 }
 
-func (r discoveryRepo) write(p, body string) {
+func (r knowledgeRepo) write(p, body string) {
 	r.Helper()
 	p = filepath.Join(r.dir, filepath.FromSlash(p))
 	if err := os.MkdirAll(filepath.Dir(p), 0700); err != nil {
@@ -53,7 +53,7 @@ func (r discoveryRepo) write(p, body string) {
 	}
 }
 
-func (r discoveryRepo) commit(message string) Tree {
+func (r knowledgeRepo) commit(message string) Tree {
 	r.Helper()
 	r.git("add", ".")
 	r.git("commit", "-qm", message)
@@ -61,7 +61,7 @@ func (r discoveryRepo) commit(message string) Tree {
 }
 
 func TestDiscoverCommittedBehaviorAndReviewRationale(t *testing.T) {
-	repo := newDiscoveryRepo(t)
+	repo := newKnowledgeRepo(t)
 	const implementation = "package dispatch\n\nfunc Dispatch(held bool, size, limit int) bool {\n\tif held {\n\t\treturn false\n\t}\n\treturn size <= limit\n}\n"
 	repo.write("dispatch/check.go", implementation)
 	repo.write("dispatch/limits.yaml", "maximum: 8\n")
@@ -79,9 +79,7 @@ func TestDiscoverCommittedBehaviorAndReviewRationale(t *testing.T) {
 			t.Fatal("working copy or repository instructions leaked into trusted input")
 		}
 		var sources []discoverySource
-		if err := json.Unmarshal([]byte(corpus), &sources); err != nil {
-			t.Fatal(err)
-		}
+		requireNoError(t, json.Unmarshal([]byte(corpus), &sources))
 		pick := func(kind, p, quote string) discoveryQuote {
 			t.Helper()
 			i := slices.IndexFunc(sources, func(s discoverySource) bool { return s.Kind == kind && s.Path == p && strings.Contains(s.Text, quote) })
@@ -124,8 +122,40 @@ func TestDiscoverCommittedBehaviorAndReviewRationale(t *testing.T) {
 	}
 }
 
+func TestRankDiscoveryFilesKeepsPriorityAndStableTies(t *testing.T) {
+	paths := []string{"other.go", "src/c.go", "config.json", "src/a.go", "src/a_test.go", "src/b.go", "src/local.json"}
+	files := map[string]discoveryBlob{}
+	var blobs []discoveryBlob
+	for _, p := range paths {
+		files[p] = discoveryBlob{path: p, oid: "blob"}
+		blobs = append(blobs, files[p])
+	}
+	check := func(priority []string, explicit int, want []string) {
+		t.Helper()
+		var got []string
+		for _, b := range rankDiscoveryFiles(blobs, files, priority, explicit) {
+			got = append(got, b.path)
+		}
+		if !slices.Equal(got, want) {
+			t.Fatalf("ranked %v, want %v", got, want)
+		}
+	}
+	check([]string{"src/a.go", "src/b.go"}, 1, []string{"src/a.go", "src/a_test.go", "src/b.go", "src/c.go", "src/local.json", "other.go", "config.json"})
+	check(nil, 0, []string{"other.go", "src/c.go", "src/a.go", "config.json", "src/a_test.go", "src/b.go", "src/local.json"})
+}
+
+func BenchmarkRankDiscoveryFiles(b *testing.B) {
+	blobs := make([]discoveryBlob, 2000)
+	for i := range blobs {
+		blobs[i] = discoveryBlob{path: fmt.Sprintf("src/pkg%d/rule%d.go", i%20, i), oid: "blob"}
+	}
+	for b.Loop() {
+		rankDiscoveryFiles(blobs, nil, []string{"src/pkg2/target.go"}, 1)
+	}
+}
+
 func TestDiscoveryFilteringFocusAndCutoff(t *testing.T) {
-	repo := newDiscoveryRepo(t)
+	repo := newKnowledgeRepo(t)
 	for i := 0; i < 20; i++ {
 		repo.write(fmt.Sprintf("aa/other%02d.go", i), "package aa\n")
 	}
@@ -167,16 +197,14 @@ func TestDiscoveryFilteringFocusAndCutoff(t *testing.T) {
 }
 
 func TestDiscoveryRetainsSeparateFocusWindows(t *testing.T) {
-	r := newDiscoveryRepo(t)
+	r := newKnowledgeRepo(t)
 	r.write("billing/ledger.go", strings.Repeat("record(entry)\n", 700))
 	tree := r.commit("record entries")
 	wanted := []int{5, 105, 245, 405, 595, 695}
 	opts := DiscoverOptions{FocusLines: map[string][]int{"billing/ledger.go": wanted}}
 	_, err := tree.Discover(t.Context(), opts, func(_ context.Context, instructions, corpus string) (string, error) {
 		var sources []discoverySource
-		if err := json.Unmarshal([]byte(corpus), &sources); err != nil {
-			t.Fatal(err)
-		}
+		requireNoError(t, json.Unmarshal([]byte(corpus), &sources))
 		var got []int
 		for _, source := range sources {
 			for _, n := range source.FocusLines {
@@ -191,9 +219,7 @@ func TestDiscoveryRetainsSeparateFocusWindows(t *testing.T) {
 		}
 		return `{"records":[]}`, nil
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	requireNoError(t, err)
 }
 
 func TestDiscoverySharesBudgetAcrossDistantEdits(t *testing.T) {
@@ -271,7 +297,7 @@ func TestDiscoveryExactQuotesAndConventions(t *testing.T) {
 }
 
 func TestDiscoveryRejectsMalformedAndMissingInputs(t *testing.T) {
-	r := newDiscoveryRepo(t)
+	r := newKnowledgeRepo(t)
 	r.write("a.py", "def check(x): return x > 2")
 	tree := r.commit("implement threshold")
 	extract := func(context.Context, string, string) (string, error) { return "plain text", nil }
@@ -332,14 +358,12 @@ func TestDiscoveryRetriesMalformedEnvelopeOnce(t *testing.T) {
 }
 
 func TestTrackedDiscussionExportIsOnlyHistoricalInput(t *testing.T) {
-	r := newDiscoveryRepo(t)
+	r := newKnowledgeRepo(t)
 	r.write("src.py", "def ship(): pass")
 	r.write("comments.json", `[{"id":"one","updated_at":"2025-05-01T10:00:00Z","body":"FUTURE_COMMENT_BODY"}]`)
 	tree := r.commit("store the review export")
 	notes, err := LoadDiscussions(t.Context(), r.dir, filepath.Join(r.dir, "comments.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	requireNoError(t, err)
 	result, err := tree.Discover(t.Context(), DiscoverOptions{AsOf: time.Date(2024, 2, 1, 0, 0, 0, 0, time.UTC), Discussions: notes},
 		func(_ context.Context, _, corpus string) (string, error) {
 			if strings.Contains(corpus, "FUTURE_COMMENT_BODY") || strings.Contains(corpus, "comments.json") {
@@ -366,7 +390,7 @@ func TestDiscoveryStructuredEquality(t *testing.T) {
 }
 
 func TestDiscoveryRefreshUsesCurrentConfiguration(t *testing.T) {
-	r := newDiscoveryRepo(t)
+	r := newKnowledgeRepo(t)
 	extract := func(_ context.Context, _, corpus string) (string, error) {
 		var sources []discoverySource
 		if err := json.Unmarshal([]byte(corpus), &sources); err != nil {
@@ -405,7 +429,7 @@ func TestDiscoveryRefreshUsesCurrentConfiguration(t *testing.T) {
 }
 
 func TestHistoricalDiscoveryDefaultsToCommitTimeAndRecentNotes(t *testing.T) {
-	r := newDiscoveryRepo(t)
+	r := newKnowledgeRepo(t)
 	t.Setenv("GIT_AUTHOR_DATE", "2024-03-15T12:00:00Z")
 	t.Setenv("GIT_COMMITTER_DATE", "2024-03-15T12:00:00Z")
 	r.write("policy.py", "def ready(n): return n >= 3\n")
@@ -420,9 +444,7 @@ func TestHistoricalDiscoveryDefaultsToCommitTimeAndRecentNotes(t *testing.T) {
 	}
 	result, err := earlier.Discover(t.Context(), DiscoverOptions{Discussions: notes}, func(_ context.Context, _, corpus string) (string, error) {
 		var sources []discoverySource
-		if err := json.Unmarshal([]byte(corpus), &sources); err != nil {
-			t.Fatal(err)
-		}
+		requireNoError(t, json.Unmarshal([]byte(corpus), &sources))
 		var seen []string
 		for _, s := range sources {
 			if s.Kind == "discussion" {
@@ -443,7 +465,7 @@ func TestHistoricalDiscoveryDefaultsToCommitTimeAndRecentNotes(t *testing.T) {
 }
 
 func TestDiscoverySamplesOnlyReviewableText(t *testing.T) {
-	r := newDiscoveryRepo(t)
+	r := newKnowledgeRepo(t)
 	for path, body := range map[string]string{
 		"Makefile": "build:\n\tcompile\n", "plan.policy": "ready = true\n", "notes.md": "# Shipping convention\n",
 		"logic_test.go": "package policy\nfunc assertMinimum() {}\n",
@@ -473,7 +495,7 @@ func TestDiscoverySamplesOnlyReviewableText(t *testing.T) {
 }
 
 func TestDiscoveryUsesCompanionTestsForBusinessBoundaries(t *testing.T) {
-	r := newDiscoveryRepo(t)
+	r := newKnowledgeRepo(t)
 	const implementation = "package queue\nfunc accepts(size int) bool { return size <= 8 }\n"
 	const tests = "package queue\nimport \"testing\"\nfunc TestLimit(t *testing.T) {\n\tif accepts(9) { t.Fatal(\"nine exceeds the limit\") }\n}\n"
 	r.write("pkg/queue.go", implementation)
@@ -493,9 +515,7 @@ func TestDiscoveryUsesCompanionTestsForBusinessBoundaries(t *testing.T) {
 			t.Fatal("included an explicitly excluded, generated or fixture test")
 		}
 		var sources []discoverySource
-		if err := json.Unmarshal([]byte(corpus), &sources); err != nil {
-			t.Fatal(err)
-		}
+		requireNoError(t, json.Unmarshal([]byte(corpus), &sources))
 		var primary, test discoveryQuote
 		for _, s := range sources {
 			switch {
@@ -565,7 +585,7 @@ func TestDiscoveryWithholdsUnquotedLiteralCredentials(t *testing.T) {
 }
 
 func TestLiveDiscussionSamplingIncludesRecentUneditedSummaries(t *testing.T) {
-	r := newDiscoveryRepo(t)
+	r := newKnowledgeRepo(t)
 	r.write("config.toml", "capacity = 7\n")
 	tree := r.commit("set capacity")
 	var notes []Discussion
@@ -579,13 +599,11 @@ func TestLiveDiscussionSamplingIncludesRecentUneditedSummaries(t *testing.T) {
 		}
 		return `{"records":[]}`, nil
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	requireNoError(t, err)
 }
 
 func TestLiveDiscoveryUsesTheSyncClock(t *testing.T) {
-	r := newDiscoveryRepo(t)
+	r := newKnowledgeRepo(t)
 	r.write("queue.py", "def next_item(queue):\n    return queue.first()\n")
 	tree := r.commit("preserve queue order")
 	earlier := time.Date(2025, 4, 2, 12, 0, 0, 0, time.UTC)
@@ -602,8 +620,6 @@ func TestLiveDiscoveryUsesTheSyncClock(t *testing.T) {
 			}
 			return `{"records":[]}`, nil
 		})
-		if err != nil {
-			t.Fatal(err)
-		}
+		requireNoError(t, err)
 	}
 }
