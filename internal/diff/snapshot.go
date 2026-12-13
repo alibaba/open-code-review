@@ -22,14 +22,20 @@ import (
 var ErrWorkspaceSnapshot = errors.New("could not capture the workspace snapshot")
 
 type WorkspaceSnapshot struct {
-	Base      InputResolution
-	Head      string
-	Runner    *gitcmd.Runner
-	diffs     DiffSet
-	directory string
+	Base             InputResolution
+	Head             string
+	Runner           *gitcmd.Runner
+	redactor         *Redactor
+	redactionSummary RedactionSummary
+	diffs            DiffSet
+	directory        string
 }
 
 func (snapshot *WorkspaceSnapshot) Diffs() []model.Diff { return slices.Clone(snapshot.diffs.Included) }
+
+func (snapshot *WorkspaceSnapshot) RedactionSummary() RedactionSummary {
+	return snapshot.redactionSummary
+}
 
 func (snapshot *WorkspaceSnapshot) Patches() []model.Diff {
 	var changes []model.Diff
@@ -42,6 +48,10 @@ func (snapshot *WorkspaceSnapshot) Patches() []model.Diff {
 func (snapshot *WorkspaceSnapshot) Close() error { return os.RemoveAll(snapshot.directory) }
 
 func CaptureWorkspace(ctx context.Context, repo string, base InputResolution, runner *gitcmd.Runner) (*WorkspaceSnapshot, error) {
+	return CaptureWorkspaceWithRedactor(ctx, repo, base, runner, nil)
+}
+
+func CaptureWorkspaceWithRedactor(ctx context.Context, repo string, base InputResolution, runner *gitcmd.Runner, redactor *Redactor) (*WorkspaceSnapshot, error) {
 	if _, err := NewWorkspaceProviderWithBase(repo, base, runner).ResolveWorkspaceComparison(ctx); err != nil {
 		return nil, err
 	}
@@ -65,7 +75,7 @@ func CaptureWorkspace(ctx context.Context, repo string, base InputResolution, ru
 	if err != nil {
 		return nil, err
 	}
-	snapshot := &WorkspaceSnapshot{Base: base, directory: directory}
+	snapshot := &WorkspaceSnapshot{Base: base, redactor: redactor, directory: directory}
 	snapshot.Runner, err = reader.WithSnapshotStorage(ctx, directory)
 	if err == nil {
 		err = snapshot.capture(ctx, repo)
@@ -289,6 +299,7 @@ func (snapshot *WorkspaceSnapshot) loadDiffs(ctx context.Context, repo, base, tr
 		}
 		changes = append(changes, added...)
 	}
+	snapshot.redactionSummary = snapshot.redactor.ApplyDiffs(changes)
 	snapshot.diffs = partitionDiffs(append(changes, excluded...), GitignorePatterns{})
 	for index := range snapshot.diffs.Excluded {
 		snapshot.diffs.Excluded[index].Diff = ""
@@ -316,7 +327,7 @@ func (snapshot *WorkspaceSnapshot) LoadSelectedContent(ctx context.Context, repo
 		if err != nil {
 			return err
 		}
-		change.NewFileContent = content.String()
+		change.NewFileContent = snapshot.redactor.RedactContent(change.NewPath, content.String())
 	}
 	return ctx.Err()
 }

@@ -61,6 +61,9 @@ type Provider struct {
 
 	mergeBase     string // cached common ancestor for range mode
 	workspaceBase *InputResolution
+
+	redactor         *Redactor
+	redactionSummary RedactionSummary
 }
 
 // DiffSet separates the diffs a review may process from files the provider
@@ -273,6 +276,7 @@ func (p *Provider) GetDiffSet(ctx context.Context) (DiffSet, error) {
 	if err != nil {
 		return DiffSet{}, err
 	}
+	p.redactionSummary = p.redactor.ApplyDiffs(diffs)
 	var patterns GitignorePatterns
 	if p.mode != ModeWorkspace && len(diffs) > 0 {
 		patterns, err = LoadGitignoreAtRef(ctx, p.repoDir, ref, p.runner)
@@ -281,6 +285,14 @@ func (p *Provider) GetDiffSet(ctx context.Context) (DiffSet, error) {
 		}
 	}
 	return partitionDiffs(diffs, patterns), nil
+}
+
+func (p *Provider) RedactionSummary() RedactionSummary {
+	return p.redactionSummary
+}
+
+func (p *Provider) SetRedactor(redactor *Redactor) {
+	p.redactor = redactor
 }
 
 // loadGitignorePatterns reads and parses .gitignore patterns from the repo root.

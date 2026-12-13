@@ -79,6 +79,9 @@ type Args struct {
 	// When nil, only the default extension and path filters apply.
 	FileFilter *rules.FileFilter
 
+	// Redactor holds compiled user-configured content redaction rules.
+	Redactor *diff.Redactor
+
 	// LLM client for model inference.
 	LLMClient llm.LLMClient
 
@@ -203,6 +206,7 @@ type Agent struct {
 	// and consumed by finalizeManifest to fill the manifest input/repository.
 	inputResolution    diff.InputResolution
 	repoRemoteIdentity string
+	redactionSummary   diff.RedactionSummary
 }
 
 // ResumeInfo summarizes file-level reuse for a resumed review.
@@ -593,17 +597,21 @@ func (a *Agent) newDiffProvider() *diff.Provider {
 		}
 	}
 
+	var provider *diff.Provider
 	switch {
 	case commit != "":
-		return diff.NewCommitProvider(a.args.RepoDir, commit, a.args.GitRunner)
+		provider = diff.NewCommitProvider(a.args.RepoDir, commit, a.args.GitRunner)
 	case from != "" && to != "":
-		return diff.NewProvider(a.args.RepoDir, from, to, a.args.GitRunner)
+		provider = diff.NewProvider(a.args.RepoDir, from, to, a.args.GitRunner)
 	default:
 		if a.args.SealedInput != nil {
-			return diff.NewWorkspaceProviderWithBase(a.args.RepoDir, *a.args.SealedInput, a.args.GitRunner)
+			provider = diff.NewWorkspaceProviderWithBase(a.args.RepoDir, *a.args.SealedInput, a.args.GitRunner)
+		} else {
+			provider = diff.NewWorkspaceProvider(a.args.RepoDir, a.args.GitRunner)
 		}
-		return diff.NewWorkspaceProvider(a.args.RepoDir, a.args.GitRunner)
 	}
+	provider.SetRedactor(a.args.Redactor)
+	return provider
 }
 
 // loadDiffs populates the diff-related fields used by normal review runs.
@@ -615,12 +623,14 @@ func (a *Agent) loadDiffs(ctx context.Context) error {
 			return err
 		}
 		a.diffs = snapshot.Diffs()
+		a.redactionSummary = snapshot.RedactionSummary()
 	} else {
 		parsed, err := provider.GetDiff(ctx)
 		if err != nil {
 			return fmt.Errorf("get diffs: %w", err)
 		}
 		a.diffs = parsed
+		a.redactionSummary = provider.RedactionSummary()
 	}
 
 	// Freeze this run's real commit endpoints and repository identity while the
@@ -637,6 +647,13 @@ func (a *Agent) loadDiffs(ctx context.Context) error {
 	}
 
 	return ctx.Err()
+}
+
+func (a *Agent) RedactionSummary() diff.RedactionSummary {
+	if a == nil {
+		return diff.RedactionSummary{}
+	}
+	return a.redactionSummary
 }
 
 // injectDiffMap builds a read-only DiffMap from parsed diffs and sets it
@@ -1112,6 +1129,10 @@ func (a *Agent) ruleConfigSHA256() string {
 		}
 		for _, exc := range f.Exclude {
 			fields = append(fields, "exclude", exc)
+		}
+		for _, rule := range f.Redact {
+			fields = append(fields, "redact")
+			fields = append(fields, rule.CanonicalConfig()...)
 		}
 	}
 	return hashFields(fields...)

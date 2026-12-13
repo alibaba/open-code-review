@@ -13,11 +13,11 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/alibaba/open-code-review/internal/ocrhome"
-	"github.com/bmatcuk/doublestar/v4"
-
+	"github.com/alibaba/open-code-review/internal/diff"
 	"github.com/alibaba/open-code-review/internal/gitcmd"
+	"github.com/alibaba/open-code-review/internal/ocrhome"
 	"github.com/alibaba/open-code-review/internal/pathutil"
+	"github.com/bmatcuk/doublestar/v4"
 )
 
 // Resolver resolves a review rule for a file path.
@@ -221,13 +221,15 @@ type ProjectRule struct {
 	Rules   []ProjectRuleEntry `json:"rules"`
 	Include []string           `json:"include,omitempty"`
 	Exclude []string           `json:"exclude,omitempty"`
+	Redact  []diff.RedactRule  `json:"redact,omitempty"`
 }
 
-// FileFilter holds the merged user-configured include/exclude glob patterns
-// collected from all rule.json layers (custom, project, global).
+// FileFilter holds the merged user-configured path patterns and content
+// redaction rules collected from all rule.json layers.
 type FileFilter struct {
 	Include []string
 	Exclude []string
+	Redact  []diff.RedactRule
 }
 
 // HasInclude reports whether any include patterns are configured.
@@ -240,11 +242,8 @@ func (f *FileFilter) HasInclude() bool {
 func (f *FileFilter) IsUserExcluded(path string) bool {
 	lowerPath := strings.ToLower(path)
 	for _, pattern := range f.Exclude {
-		expanded := expandBraces(pattern)
-		for _, p := range expanded {
-			if matched, _ := doublestar.Match(strings.ToLower(p), lowerPath); matched {
-				return true
-			}
+		if diff.MatchPathPattern(pattern, lowerPath) {
+			return true
 		}
 	}
 	return false
@@ -259,11 +258,8 @@ func (f *FileFilter) IsUserIncluded(path string) bool {
 	}
 	lowerPath := strings.ToLower(path)
 	for _, pattern := range f.Include {
-		expanded := expandBraces(pattern)
-		for _, p := range expanded {
-			if matched, _ := doublestar.Match(strings.ToLower(p), lowerPath); matched {
-				return true
-			}
+		if diff.MatchPathPattern(pattern, lowerPath) {
+			return true
 		}
 	}
 	return false
@@ -302,7 +298,8 @@ type ResolverOptions struct {
 // Objective-C when their content says so. Wrapping the *system* layer (rather
 // than the composed resolver) keeps user layers outranking the sniff.
 //
-// It also returns a FileFilter with the merged include/exclude patterns from all layers.
+// It also returns a FileFilter with the merged include/exclude patterns and
+// additive redaction rules from all layers.
 func NewResolver(repoDir, customRulePath string, opts ResolverOptions) (LoadedResolver, *FileFilter, error) {
 	sysRule, err := LoadDefault()
 	if err != nil {
@@ -354,25 +351,31 @@ func NewResolver(repoDir, customRulePath string, opts ResolverOptions) (LoadedRe
 }
 
 // buildFileFilter picks the highest-priority layer that has any include/exclude
-// configured. Priority order: custom (--rule) > project > global.
+// configured. Redaction rules are additive across every layer because they can
+// only remove content from the model, never admit a file that a filter blocked.
 func buildFileFilter(layers ...*ProjectRule) *FileFilter {
+	filter := &FileFilter{}
+	pathLayerSelected := false
 	for _, pr := range layers {
 		if pr == nil {
 			continue
 		}
-		if len(pr.Include) == 0 && len(pr.Exclude) == 0 {
+		filter.Redact = append(filter.Redact, pr.Redact...)
+		if pathLayerSelected || (len(pr.Include) == 0 && len(pr.Exclude) == 0) {
 			continue
 		}
-		f := &FileFilter{}
 		for _, p := range pr.Include {
-			f.Include = append(f.Include, strings.ToLower(p))
+			filter.Include = append(filter.Include, strings.ToLower(p))
 		}
 		for _, p := range pr.Exclude {
-			f.Exclude = append(f.Exclude, strings.ToLower(p))
+			filter.Exclude = append(filter.Exclude, strings.ToLower(p))
 		}
-		return f
+		pathLayerSelected = true
 	}
-	return nil
+	if len(filter.Include) == 0 && len(filter.Exclude) == 0 && len(filter.Redact) == 0 {
+		return nil
+	}
+	return filter
 }
 
 func loadGlobalRule() (*ProjectRule, error) {

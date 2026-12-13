@@ -13,6 +13,7 @@ import (
 	"github.com/bmatcuk/doublestar/v4"
 
 	allowedext "github.com/alibaba/open-code-review/internal/config/allowlist"
+	"github.com/alibaba/open-code-review/internal/diff"
 	"github.com/alibaba/open-code-review/internal/pathutil"
 )
 
@@ -848,6 +849,42 @@ func TestNewResolver_FileFilterNilWhenEmpty(t *testing.T) {
 	}
 	if filter != nil {
 		t.Errorf("expected nil FileFilter when no include/exclude configured, got %+v", filter)
+	}
+}
+
+func TestNewResolver_LoadsAndMergesRedactRules(t *testing.T) {
+	repoDir := t.TempDir()
+	ocrDir := filepath.Join(repoDir, ".opencodereview")
+	if err := os.MkdirAll(ocrDir, 0o755); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+	projectJSON := `{"rules":[],"redact":[{"name":"project-key","path":"**/*.yml","pattern":"AKIA[0-9A-Z]{16}"}]}`
+	if err := os.WriteFile(filepath.Join(ocrDir, "rule.json"), []byte(projectJSON), 0o644); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+
+	customDir := t.TempDir()
+	customJSON := `{"rules":[],"redact":[{"name":"custom-key","pattern":"(?i)password:\\s*\\S+"}]}`
+	customPath := filepath.Join(customDir, "custom.json")
+	if err := os.WriteFile(customPath, []byte(customJSON), 0o644); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+
+	_, filter, err := NewResolver(repoDir, customPath, ResolverOptions{})
+	if err != nil {
+		t.Fatalf("NewResolver: %v", err)
+	}
+	if filter == nil || len(filter.Redact) != 2 {
+		t.Fatalf("filter = %+v, want two merged redaction rules", filter)
+	}
+	if filter.Redact[0].Name != "custom-key" || filter.Redact[1].Name != "project-key" {
+		t.Fatalf("redaction rule order = %+v, want custom before project", filter.Redact)
+	}
+	if !diff.MatchPathPattern(filter.Redact[1].Path, "config/app.yml") {
+		t.Error("expected redaction path to match config/app.yml")
+	}
+	if diff.MatchPathPattern(filter.Redact[1].Path, "config/app.json") {
+		t.Error("expected redaction path not to match config/app.json")
 	}
 }
 

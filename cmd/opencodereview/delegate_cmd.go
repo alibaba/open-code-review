@@ -137,6 +137,7 @@ func (dc *delegateContext) preview(ctx context.Context) (*agent.DiffPreview, err
 		To:         dc.opts.to,
 		Commit:     dc.opts.commit,
 		FileFilter: dc.cc.FileFilter,
+		Redactor:   dc.cc.Redactor,
 		GitRunner:  dc.cc.GitRunner,
 	})
 }

@@ -268,6 +268,7 @@ func executeReviewContext(ctx context.Context, opts reviewOptions) (retErr error
 		Template:              *cc.Template,
 		SystemRule:            cc.Resolver,
 		FileFilter:            cc.FileFilter,
+		Redactor:              cc.Redactor,
 		LLMClient:             rt.Client,
 		RetryCollector:        rt.RetryCollector,
 		Tools:                 tools,
@@ -503,6 +504,7 @@ func validateResumeIdentity(ctx context.Context, cc *commonContext, opts reviewO
 		Template:   *cc.Template,
 		SystemRule: cc.Resolver,
 		FileFilter: cc.FileFilter,
+		Redactor:   cc.Redactor,
 		GitRunner:  cc.GitRunner,
 	}
 	if setup != nil {
@@ -626,6 +628,7 @@ func runPreviewContext(ctx context.Context, cc *commonContext, opts reviewOption
 		Commit:     opts.commit,
 		Template:   tpl,
 		FileFilter: cc.FileFilter,
+		Redactor:   cc.Redactor,
 		GitRunner:  cc.GitRunner,
 	})
 	if err != nil {

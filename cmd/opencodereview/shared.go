@@ -41,6 +41,7 @@ type commonContext struct {
 	RepoDir    string
 	Resolver   rules.LoadedResolver
 	FileFilter *rules.FileFilter
+	Redactor   *diff.Redactor
 	GitRunner  *gitcmd.Runner
 	// IsGitRepo reports whether RepoDir is inside a git repository. Always
 	// true when requireGit was set; may be false when scan accepts non-git
@@ -137,12 +138,20 @@ func loadCommonContext(repoDirInput, rulePath, contentRef string, maxTools, maxG
 	if err != nil {
 		return nil, fmt.Errorf("load rules: %w", err)
 	}
+	var redactor *diff.Redactor
+	if fileFilter != nil {
+		redactor, err = diff.NewRedactor(fileFilter.Redact)
+		if err != nil {
+			return nil, fmt.Errorf("load redaction rules: %w", err)
+		}
+	}
 
 	return &commonContext{
 		Template:   tpl,
 		RepoDir:    repoDir,
 		Resolver:   resolver,
 		FileFilter: fileFilter,
+		Redactor:   redactor,
 		GitRunner:  gitRunner,
 		IsGitRepo:  isGit,
 	}, nil
@@ -932,7 +941,7 @@ func emitRunResult(
 	}
 
 	if !machineReadable {
-		telemetry.PrintTraceSummary(telemetry.TraceSummary{
+		traceSummary := telemetry.TraceSummary{
 			FilesReviewed:     ag.FilesReviewed(),
 			CommentsGenerated: int64(len(comments)),
 			InputTokens:       ag.TotalInputTokens(),
@@ -942,7 +951,21 @@ func emitRunResult(
 			CacheWriteTokens:  ag.TotalCacheWriteTokens(),
 			Duration:          duration,
 			SessionID:         ag.SessionID(),
-		})
+		}
+		if provider, ok := ag.(interface {
+			RedactionSummary() diff.RedactionSummary
+		}); ok {
+			summary := provider.RedactionSummary()
+			traceSummary.MaskedMatches = summary.MaskedMatches
+			traceSummary.MaskedFiles = summary.MaskedFiles
+			for _, hunk := range summary.DroppedHunks {
+				traceSummary.DroppedHunks = append(traceSummary.DroppedHunks, telemetry.DroppedHunk{
+					Path: hunk.Path,
+					Rule: hunk.Rule,
+				})
+			}
+		}
+		telemetry.PrintTraceSummary(traceSummary)
 	}
 
 	if outputFormat == "sarif" {

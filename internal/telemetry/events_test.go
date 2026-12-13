@@ -192,6 +192,31 @@ func TestPrintTraceSummary_NoTokenDetails(t *testing.T) {
 	}
 }
 
+func TestPrintTraceSummary_WithRedaction(t *testing.T) {
+	redaction := TraceSummary{
+		MaskedMatches: 2,
+		MaskedFiles:   1,
+		DroppedHunks: []DroppedHunk{
+			{Path: "config/app.yml", Rule: "internal-host"},
+		},
+	}
+	out := captureStdout(t, func() {
+		PrintTraceSummary(TraceSummary{
+			FilesReviewed: 1,
+			TotalTokens:   100,
+			Duration:      time.Second,
+			MaskedMatches: redaction.MaskedMatches,
+			MaskedFiles:   redaction.MaskedFiles,
+			DroppedHunks:  redaction.DroppedHunks,
+		})
+	})
+	want := "[ocr] Summary: 1 file(s) reviewed, 0 comment(s), ~100 token(s) used, masked: 2 matches in 1 files, 1s elapsed\n" +
+		"[ocr] drop_hunk: config/app.yml (internal-host)\n"
+	if out != want {
+		t.Errorf("PrintTraceSummary output = %q, want %q", out, want)
+	}
+}
+
 func TestPrintTraceSummary_WithSessionID(t *testing.T) {
 	out := captureStdout(t, func() {
 		PrintTraceSummary(TraceSummary{

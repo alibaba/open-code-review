@@ -28,7 +28,7 @@ func (setup *reviewCodeTools) captureWorkspace(ctx context.Context, cc *commonCo
 		ctx, cancel = context.WithTimeout(ctx, time.Duration(opts.concurrentTaskTimeout)*time.Minute)
 		defer cancel()
 	}
-	snapshot, err := diff.CaptureWorkspace(ctx, cc.RepoDir, *setup.resolution, cc.GitRunner)
+	snapshot, err := diff.CaptureWorkspaceWithRedactor(ctx, cc.RepoDir, *setup.resolution, cc.GitRunner, cc.Redactor)
 	if err != nil {
 		return err
 	}
