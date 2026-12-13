@@ -948,6 +948,36 @@ func TestCodeSearchLongLineWindows(t *testing.T) {
 	}
 }
 
+func TestCodeSearchRedactsBeforeWindowing(t *testing.T) {
+	dir := setupTestRepo(t)
+	prefix := strings.Repeat("x", 100)
+	fill := strings.Repeat("x", 243)
+	secret := "SECRET-ABCDEFGHIJKLMNO"
+	line := prefix + "needle" + fill + secret + strings.Repeat("x", 300)
+	writeTestFile(t, dir, "sample.txt", line+"\n")
+
+	redactor, err := diff.NewRedactor([]diff.RedactRule{{
+		Name:    "secret",
+		Pattern: `SECRET-[A-Z]+`,
+		Path:    "sample.txt",
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	search := NewCodeSearch(&FileReader{RepoDir: dir, Mode: ModeWorkspace})
+	search.Redactor = redactor
+	result, err := search.Execute(t.Context(), map[string]any{"search_text": "needle"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(result, secret) || strings.Contains(result, "SECRET-ABCDEF") {
+		t.Fatalf("search result leaked a secret across the excerpt boundary: %s", result)
+	}
+	if !strings.Contains(result, "<redacted>") {
+		t.Fatalf("search result did not include the redacted boundary match: %s", result)
+	}
+}
+
 func TestRegexSearchLineWindows(t *testing.T) {
 	dir := setupTestRepo(t)
 	writeTestFile(t, dir, "bundle.js", "")

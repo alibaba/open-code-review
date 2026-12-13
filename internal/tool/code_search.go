@@ -272,9 +272,9 @@ func (p *CodeSearchProvider) gitGrep(ctx context.Context, searchText string, cas
 		if err != nil || column < 1 || column-1 > len(text) {
 			continue
 		}
+		text = p.Redactor.RedactContent(fname, text)
 		snippet := searchSnippet(text, searchText, column-1, usePerlRegexp)
 		excerpted := len(snippet) < len(text)
-		snippet = p.Redactor.RedactContent(fname, snippet)
 		if !seen[fname] {
 			seen[fname] = true
 			fileOrder = append(fileOrder, fname)

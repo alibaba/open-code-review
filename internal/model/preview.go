@@ -30,6 +30,9 @@ const (
 	ExcludeDeleted   ExcludeReason = "deleted"
 	ExcludeBinary    ExcludeReason = "binary"
 	ExcludeTooLarge  ExcludeReason = "too_large"
+	// ExcludeRedaction marks a file whose every hunk was removed by a redact
+	// rule. The file remains visible in previews but cannot become reviewable.
+	ExcludeRedaction ExcludeReason = "redaction"
 )
 
 // IsExclusion reports whether r is one of the defined exclusion reasons.
@@ -37,7 +40,8 @@ const (
 func (r ExcludeReason) IsExclusion() bool {
 	switch r {
 	case ExcludeUserRule, ExcludeExtension, ExcludeDefaultPath, ExcludeSecret,
-		ExcludeProviderDirectory, ExcludeGitignore, ExcludeDeleted, ExcludeBinary, ExcludeTooLarge:
+		ExcludeProviderDirectory, ExcludeGitignore, ExcludeDeleted, ExcludeBinary, ExcludeTooLarge,
+		ExcludeRedaction:
 		return true
 	default:
 		return false

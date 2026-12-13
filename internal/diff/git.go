@@ -284,7 +284,7 @@ func (p *Provider) GetDiffSet(ctx context.Context) (DiffSet, error) {
 			return DiffSet{}, err
 		}
 	}
-	return partitionDiffs(diffs, patterns), nil
+	return partitionDiffs(diffs, patterns, p.redactionSummary), nil
 }
 
 func (p *Provider) RedactionSummary() RedactionSummary {
@@ -350,7 +350,8 @@ func isProviderDirExcluded(relPath string) bool {
 	return ProviderDirPrefix(relPath) != ""
 }
 
-// partitionDiffs keeps provider exclusions available for reporting.
+// partitionDiffs keeps provider, gitignore, and redaction exclusions available
+// for reporting.
 //
 // Both kinds of exclusion go to Excluded. A path that went to neither slice
 // would be absent from the preview's counts, so a changeset that .gitignore
@@ -360,10 +361,14 @@ func isProviderDirExcluded(relPath string) bool {
 // it passes no patterns, because ignored untracked files are already filtered
 // out there and matching here would drop tracked changes. This only changes
 // where a path goes once that decision has said it is ignored.
-func partitionDiffs(diffs []model.Diff, patterns GitignorePatterns) DiffSet {
+func partitionDiffs(diffs []model.Diff, patterns GitignorePatterns, summary RedactionSummary) DiffSet {
 	result := DiffSet{
 		Included: make([]model.Diff, 0, len(diffs)),
 		Excluded: make([]model.Diff, 0),
+	}
+	droppedFiles := make(map[string]struct{}, len(summary.DroppedFiles))
+	for _, path := range summary.DroppedFiles {
+		droppedFiles[path] = struct{}{}
 	}
 	exclude := func(d model.Diff, reason model.ExcludeReason) {
 		result.excludedAt = append(result.excludedAt, len(result.Included)+len(result.Excluded))
@@ -380,10 +385,49 @@ func partitionDiffs(diffs []model.Diff, patterns GitignorePatterns) DiffSet {
 			exclude(d, model.ExcludeProviderDirectory)
 		case patterns.Matches(path):
 			exclude(d, model.ExcludeGitignore)
+		case d.Diff == "" && isDroppedPath(path, droppedFiles):
+			exclude(d, model.ExcludeRedaction)
 		default:
 			result.Included = append(result.Included, d)
 		}
 	}
+	return result
+}
+
+func isDroppedPath(path string, droppedFiles map[string]struct{}) bool {
+	_, ok := droppedFiles[path]
+	return ok
+}
+
+func repartitionDroppedFiles(set DiffSet, summary RedactionSummary) DiffSet {
+	if len(summary.DroppedFiles) == 0 {
+		return set
+	}
+	droppedFiles := make(map[string]struct{}, len(summary.DroppedFiles))
+	for _, path := range summary.DroppedFiles {
+		droppedFiles[path] = struct{}{}
+	}
+
+	result := DiffSet{
+		Included: make([]model.Diff, 0, len(set.Included)),
+		Excluded: make([]model.Diff, 0, len(set.Excluded)+len(droppedFiles)),
+	}
+	set.ForEachInOrder(func(d model.Diff, reason model.ExcludeReason) {
+		path := d.NewPath
+		if path == "/dev/null" {
+			path = d.OldPath
+		}
+		if reason == model.ExcludeNone && d.Diff == "" && isDroppedPath(path, droppedFiles) {
+			reason = model.ExcludeRedaction
+		}
+		if reason == model.ExcludeNone {
+			result.Included = append(result.Included, d)
+			return
+		}
+		result.excludedAt = append(result.excludedAt, len(result.Included)+len(result.Excluded))
+		result.excludedReason = append(result.excludedReason, reason)
+		result.Excluded = append(result.Excluded, d)
+	})
 	return result
 }
 

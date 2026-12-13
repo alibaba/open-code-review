@@ -28,7 +28,7 @@ func (setup *reviewCodeTools) captureWorkspace(ctx context.Context, cc *commonCo
 		ctx, cancel = context.WithTimeout(ctx, time.Duration(opts.concurrentTaskTimeout)*time.Minute)
 		defer cancel()
 	}
-	snapshot, err := diff.CaptureWorkspaceWithRedactor(ctx, cc.RepoDir, *setup.resolution, cc.GitRunner, cc.Redactor)
+	snapshot, err := diff.CaptureWorkspace(ctx, cc.RepoDir, *setup.resolution, cc.GitRunner)
 	if err != nil {
 		return err
 	}
@@ -46,6 +46,7 @@ func (setup *reviewCodeTools) captureWorkspace(ctx context.Context, cc *commonCo
 	if err != nil {
 		return errors.Join(err, snapshot.Close())
 	}
+	snapshot.SetRedactor(redactor)
 	cc.Resolver, cc.FileFilter = resolver, filter
 	cc.Redactor = redactor
 	applyCLIExcludes(cc, splitPaths(opts.excludes))

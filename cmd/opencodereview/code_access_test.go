@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/alibaba/open-code-review/internal/config/rules"
 	"github.com/alibaba/open-code-review/internal/config/toolsconfig"
 	"github.com/alibaba/open-code-review/internal/diff"
 	"github.com/alibaba/open-code-review/internal/gitcmd"
@@ -72,6 +73,73 @@ func TestSnapshotReadersAndRuleFilter(test *testing.T) {
 			test.Errorf("%s/%s: %v", fixture.side, fixture.path, err)
 		}
 	}
+}
+
+func TestSnapshotCaptureUsesSnapshotRedactRules(test *testing.T) {
+	repo := initResumeRepo(test)
+	commitFile(test, repo, "sample.txt", "safe\n", "base")
+	if err := os.WriteFile(filepath.Join(repo, "sample.txt"), []byte("working-secret\nsnapshot-secret\n"), 0600); err != nil {
+		test.Fatal(err)
+	}
+	working, err := diff.NewRedactor([]diff.RedactRule{{
+		Name:    "working-key",
+		Pattern: `working-secret`,
+	}})
+	if err != nil {
+		test.Fatal(err)
+	}
+	cc := &commonContext{
+		RepoDir:   repo,
+		Resolver:  &snapshotRedactResolver{},
+		Redactor:  working,
+		GitRunner: gitcmd.New(1),
+	}
+	opts := reviewOptions{}
+	setup, err := prepareReviewCodeTools(test.Context(), repo, opts, cc.GitRunner, nil)
+	if err != nil {
+		test.Fatal(err)
+	}
+	if err := setup.captureWorkspace(test.Context(), cc, opts); err != nil {
+		test.Fatal(err)
+	}
+	defer setup.snapshot.Close()
+
+	if rules := cc.Redactor.Rules(); len(rules) != 1 || rules[0].Name != "snapshot-key" {
+		test.Fatalf("snapshot redactor rules = %+v, want snapshot-key", rules)
+	}
+	var sample string
+	for _, change := range setup.snapshot.Patches() {
+		if change.NewPath == "sample.txt" {
+			sample = change.Diff
+		}
+	}
+	if sample == "" || strings.Contains(sample, "snapshot-secret") || !strings.Contains(sample, "<redacted>") {
+		test.Fatalf("snapshot sample diff = %q, want snapshot-secret redacted", sample)
+	}
+	if !strings.Contains(sample, "working-secret") {
+		test.Fatalf("snapshot sample diff = %q, want the working-tree-only secret left alone", sample)
+	}
+}
+
+type snapshotRedactResolver struct {
+	snapshot bool
+}
+
+func (resolver *snapshotRedactResolver) Resolve(string) string {
+	return "working rule"
+}
+
+func (resolver *snapshotRedactResolver) WithWorkspaceSnapshot(
+	context.Context, string, *gitcmd.Runner,
+) (rules.LoadedResolver, *rules.FileFilter, error) {
+	return &snapshotRedactResolver{snapshot: true}, nil, nil
+}
+
+func (resolver *snapshotRedactResolver) RedactRules() []diff.RedactRule {
+	if resolver.snapshot {
+		return []diff.RedactRule{{Name: "snapshot-key", Pattern: `snapshot-secret`}}
+	}
+	return []diff.RedactRule{{Name: "working-key", Pattern: `working-secret`}}
 }
 
 func TestPrepareReviewCodeTools(test *testing.T) {

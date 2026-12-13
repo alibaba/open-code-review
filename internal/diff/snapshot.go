@@ -37,6 +37,12 @@ func (snapshot *WorkspaceSnapshot) RedactionSummary() RedactionSummary {
 	return snapshot.redactionSummary
 }
 
+func (snapshot *WorkspaceSnapshot) SetRedactor(redactor *Redactor) {
+	snapshot.redactor = redactor
+	snapshot.redactionSummary = redactor.ApplyDiffs(snapshot.diffs.Included)
+	snapshot.diffs = repartitionDroppedFiles(snapshot.diffs, snapshot.redactionSummary)
+}
+
 func (snapshot *WorkspaceSnapshot) Patches() []model.Diff {
 	var changes []model.Diff
 	snapshot.diffs.ForEachInOrder(func(change model.Diff, _ model.ExcludeReason) {
@@ -300,7 +306,7 @@ func (snapshot *WorkspaceSnapshot) loadDiffs(ctx context.Context, repo, base, tr
 		changes = append(changes, added...)
 	}
 	snapshot.redactionSummary = snapshot.redactor.ApplyDiffs(changes)
-	snapshot.diffs = partitionDiffs(append(changes, excluded...), GitignorePatterns{})
+	snapshot.diffs = partitionDiffs(append(changes, excluded...), GitignorePatterns{}, snapshot.redactionSummary)
 	for index := range snapshot.diffs.Excluded {
 		snapshot.diffs.Excluded[index].Diff = ""
 	}
