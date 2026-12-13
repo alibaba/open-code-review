@@ -157,9 +157,12 @@ OCR は OTel meter を通じて数値 metric を記録します——カウン�
 LLM に送信された、または LLM から返された内容を検査する必要がある場合は、[セッションビューア](../viewer/)が読み取るローカルの
 JSONL トランスクリプトを使用してください。これらは完全に `~/.opencodereview/` 配下のディスク上に存在し、決して collector に送られません。
 
-より詳細なデバッグが必要な場合は `OCR_RAW_LOGGING=1` を設定すると、すべての
-LLM 呼び出しの生のリクエストとレスポンスが `~/.opencodereview/raw/`
-に記録され、セッションのトランスクリプトより詳細なデバッグ情報が得られます。デフォルトは無効です。
+`OCR_RAW_LOGGING=1` を設定すると、LLM への HTTP リクエストは、SDK による再試行も含めて試行ごとに JSONL に 1 行ずつ記録されます。
+保存先は OCR の保存ディレクトリ（デフォルトは `~/.opencodereview`）内の `raw/<encoded-repo>/<session-id>.jsonl` です。
+`raw/*/*.jsonl` を監視するコレクターには、`ocr review --analysis` の Analysis リクエストも届きます。
+`task_type` で絞り込む場合、Analysis のメインリクエストは `analysis_task`、Review のメインリクエストは `main_task` です。コンテキスト圧縮にはどちらも `memory_compression_task` を使用します。
+
+生ログの記録はデフォルトで無効です。
 ストリーミング出力を有効にすると、キャプチャはレスポンス全体を読み終えてから後続の処理へ渡します。
 キャプチャはヘッダを秘匿しますが、リクエストとレスポンスの本文はそのまま記録します。
 

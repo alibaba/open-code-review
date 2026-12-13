@@ -86,6 +86,7 @@ Dışlama nedenleri [dosya filtresindeki](../review-rules/#how-files-are-filtere
 | `unsupported_ext` | İzin listesi kontrolünü aşmak için uzantıyı `include` listesine ekleyin. |
 | `default_path` | Yerleşik test dosyası dışlamasını aşmak için dosyayı `include` listesine ekleyin. |
 | `provider_directory` | İşlem gerekmez; `vendor/`, `node_modules/` gibi dizinler include ile bile incelenmez. |
+| `gitignore` | Deponun `.gitignore` dosyası bu dosyayla eşleşiyor ve bir `include` kuralı bunu geçersiz kılamaz. Dosyanın incelenmesi gerekiyorsa kalıbı kaldırın veya daraltın. Commit ve aralık incelemelerinde izlenen dosyalar da eşleşir, bu yüzden kural eklenmeden önce commit edilmiş bir dosya yine dışlanır. Çalışma alanı modunda izlenen dosyalardaki değişikliklere `.gitignore` uygulanmaz. |
 | `deleted` | İncelenecek yeni içerik yoktur. |
 | `too_large` | Fark tek başına `max_tokens` değerinin %80'ini aşar. `--max-tokens` veya kayıtlı `max_tokens` değerini artırın ya da değişikliği küçük commit'lere bölün. |
 

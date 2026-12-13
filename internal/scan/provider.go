@@ -98,7 +98,7 @@ func NewProvider(repoDir string, paths []string, runner *gitcmd.Runner, maxFileS
 // Enumerate returns one ScanItem per reviewable file. Binaries are emitted
 // with empty Content + IsBinary=true so previews can show them as excluded.
 func (p *Provider) Enumerate(ctx context.Context) ([]model.ScanItem, error) {
-	files, err := p.listFiles(ctx)
+	files, ignored, err := p.listFiles(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -110,9 +110,8 @@ func (p *Provider) Enumerate(ctx context.Context) ([]model.ScanItem, error) {
 		}
 	}
 
-	gitignorePatterns := diff.LoadGitignorePatterns(p.repoDir)
-
 	var out []model.ScanItem
+	var sniffBuffer [binarySniffWindow]byte
 	for _, rel := range files {
 		// Per-iteration cancellation check: a large repo with thousands of
 		// files may take seconds to walk, and downstream Lstat / ReadFile
@@ -123,7 +122,7 @@ func (p *Provider) Enumerate(ctx context.Context) ([]model.ScanItem, error) {
 		if rel == "" {
 			continue
 		}
-		if diff.IsPathExcluded(p.repoDir, rel, gitignorePatterns) {
+		if diff.ProviderDirPrefix(rel) != "" || ignored[rel] {
 			continue
 		}
 		full := filepath.Join(p.repoDir, rel)
@@ -140,7 +139,7 @@ func (p *Provider) Enumerate(ctx context.Context) ([]model.ScanItem, error) {
 				rel, info.Size(), p.maxFileSizeBytes)
 			continue
 		}
-		binary, err := isBinaryFile(full)
+		binary, err := isBinaryFile(full, sniffBuffer[:])
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "[ocr] WARNING: cannot sniff %s: %v\n", rel, err)
 			continue
@@ -174,11 +173,12 @@ func (p *Provider) Enumerate(ctx context.Context) ([]model.ScanItem, error) {
 // negation rules). In a non-git directory it falls back to filepath.WalkDir
 // with the simpler in-process gitignore handling (root .gitignore + the
 // internal ExcludedDirs blocklist).
-func (p *Provider) listFiles(ctx context.Context) ([]string, error) {
+func (p *Provider) listFiles(ctx context.Context) ([]string, map[string]bool, error) {
 	if p.isGitRepo(ctx) {
 		return p.listFilesViaGit(ctx)
 	}
-	return p.listFilesViaWalk(ctx)
+	files, err := p.listFilesViaWalk(ctx)
+	return files, nil, err
 }
 
 // isGitRepo reports whether p.repoDir is inside a git working tree.
@@ -187,29 +187,34 @@ func (p *Provider) isGitRepo(ctx context.Context) bool {
 	return cmd.Run() == nil
 }
 
-func (p *Provider) listFilesViaGit(ctx context.Context) ([]string, error) {
+func (p *Provider) listFilesViaGit(ctx context.Context) ([]string, map[string]bool, error) {
 	tracked, err := p.gitLs(ctx, "-z")
 	if err != nil {
-		return nil, fmt.Errorf("git ls-files (tracked): %w", err)
+		return nil, nil, fmt.Errorf("git ls-files (tracked): %w", err)
 	}
 	untracked, err := p.gitLs(ctx, "-z", "--others", "--exclude-standard")
 	if err != nil {
-		return nil, fmt.Errorf("git ls-files (untracked): %w", err)
+		return nil, nil, fmt.Errorf("git ls-files (untracked): %w", err)
 	}
 
-	seen := make(map[string]struct{}, len(tracked)+len(untracked))
+	ignoredPaths, err := p.gitLs(ctx, "-z", "--cached", "--ignored", "--exclude-standard")
+	if err != nil {
+		return nil, nil, fmt.Errorf("git ls-files (ignored tracked): %w", err)
+	}
+	ignored := make(map[string]bool, len(ignoredPaths))
+	for _, name := range ignoredPaths {
+		ignored[name] = true
+	}
+	seen := make(map[string]bool, len(tracked)+len(untracked))
 	all := make([]string, 0, len(tracked)+len(untracked))
 	for _, f := range append(tracked, untracked...) {
-		if f == "" {
+		if seen[f] {
 			continue
 		}
-		if _, ok := seen[f]; ok {
-			continue
-		}
-		seen[f] = struct{}{}
+		seen[f] = true
 		all = append(all, f)
 	}
-	return all, nil
+	return all, ignored, nil
 }
 
 // listFilesViaWalk recursively walks p.repoDir collecting regular files.
@@ -244,7 +249,7 @@ func (p *Provider) listFilesViaWalk(ctx context.Context) ([]string, error) {
 
 		if d.IsDir() {
 			// Skip the whole subtree if the dir itself is excluded.
-			if diff.IsPathExcluded(p.repoDir, rel, gitignorePatterns) {
+			if diff.IsDirectoryExcluded(rel, gitignorePatterns) {
 				return filepath.SkipDir
 			}
 			return nil
@@ -444,14 +449,14 @@ func countLines(content []byte) int {
 }
 
 // isBinaryFile reads up to binarySniffWindow bytes from path and reports
-// whether they contain a NUL byte (git's "binary" heuristic).
-func isBinaryFile(path string) (bool, error) {
+// whether they contain a NUL byte (git's "binary" heuristic). The caller
+// provides a binarySniffWindow-byte buffer that can be reused between files.
+func isBinaryFile(path string, buf []byte) (bool, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return false, err
 	}
 	defer f.Close()
-	buf := make([]byte, binarySniffWindow)
 	n, err := io.ReadFull(f, buf)
 	if err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
 		return false, err

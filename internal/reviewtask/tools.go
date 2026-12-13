@@ -6,6 +6,7 @@ package reviewtask
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"github.com/alibaba/open-code-review/internal/diff"
 	"github.com/alibaba/open-code-review/internal/llm"
@@ -213,6 +214,10 @@ func (r *Runner) executeToolCall(ctx context.Context, taskKey string, call llm.T
 		r.RecordToolFailure(toolCallNumber, toolName, taskKey, err.Error(),
 			rec, call.Function.Arguments, dur)
 		telemetry.PrintToolCallError(toolName, err)
+		var pathErr *tool.FileReadPathError
+		if t == tool.FileRead && errors.As(err, &pathErr) {
+			return tool.Of(err.Error())
+		}
 		return r.toolFailureResult(taskKey, toolName, fmt.Sprintf("Error executing tool %s: %v", toolName, err))
 	}
 	telemetry.PrintToolCallFinished(toolName, dur)

@@ -86,6 +86,7 @@ var reviewCmd = &cobra.Command{
   ocr review -c abc123
 
   # Review with peer Behavior/Impact and maintainer decision reports
+  ocr review --analysis
   ocr review --commit HEAD --analysis
   ocr review --from master --to dev-ref --analysis --format json
 
@@ -210,11 +211,26 @@ func executeReviewContext(ctx context.Context, opts reviewOptions) (retErr error
 	}
 	cc.Template.ApplyEffort(effort)
 
-	// Use the same resolved input and evidence for resume admission and execution.
-	// A ref moving between them must not change the admitted review.
+	llmIdentity := &jsonLLMIdentity{
+		Provider: rt.Provider,
+		Model:    rt.Model,
+	}
+
 	codeTools, err := prepareReviewCodeTools(ctx, cc.RepoDir, opts, cc.GitRunner, nil)
 	if err != nil {
 		return fmt.Errorf("prepare code tools: %w", err)
+	}
+	var snapshotErr error
+	resumeSnapshot := resumeState != nil && resumeState.Manifest != nil && resumeState.Manifest.Input.WorkspaceSnapshot
+	if (opts.analysis || resumeSnapshot) && codeTools.reader.Mode == tool.ModeWorkspace {
+		snapshotErr = codeTools.captureWorkspace(ctx, cc, opts)
+		if snapshotErr != nil && resumeSnapshot {
+			return fmt.Errorf("capture workspace for resume: %w", snapshotErr)
+		}
+	}
+	snapshot := codeTools.snapshot
+	if snapshot != nil {
+		defer func() { retErr = errors.Join(retErr, snapshot.Close()) }()
 	}
 	discoveryBudget := reviewDiscoveryBudget{limit: opts.maxTokensBudget}
 	if opts.memorySync && resumeState == nil {
@@ -226,19 +242,14 @@ func executeReviewContext(ctx context.Context, opts reviewOptions) (retErr error
 	if err != nil {
 		return fmt.Errorf("load review memory: %w", err)
 	}
-	_, err = validateResumeIdentity(ctx, cc, opts, rt, resumeState, codeTools.resolution, memories)
-	if err != nil {
+	if err := validateResumeIdentity(ctx, cc, opts, rt, resumeState, codeTools, memories); err != nil {
 		return err
 	}
-
-	llmIdentity := &jsonLLMIdentity{
-		Provider: rt.Provider,
-		Model:    rt.Model,
-	}
-
 	if codeTools.access != nil {
 		withSides := toolsconfig.WithComparisonSides
-		if codeTools.reader.Mode == tool.ModeWorkspace {
+		if snapshot != nil {
+			withSides = toolsconfig.WithSnapshotSides
+		} else if codeTools.reader.Mode == tool.ModeWorkspace {
 			withSides = toolsconfig.WithWorkspaceSides
 		}
 		mainToolDefs, err = withSides(mainToolDefs)
@@ -252,7 +263,12 @@ func executeReviewContext(ctx context.Context, opts reviewOptions) (retErr error
 	}
 	tools := buildToolRegistryWithCodeAccess(rt.Collector, codeTools.reader, codeTools.access)
 
-	mcpClients := initMCPClients(ctx, rt.AppCfg, tools, cc.RepoDir, Version)
+	var mcpClients []*mcp.Client
+	if snapshot == nil {
+		mcpClients = initMCPClients(ctx, rt.AppCfg, tools, cc.RepoDir, Version)
+	} else if rt.AppCfg != nil && len(rt.AppCfg.MCPServers) != 0 {
+		fmt.Fprintln(os.Stderr, "[ocr] MCP tools are unavailable for workspace snapshots: their reads cannot be pinned to the captured revision.")
+	}
 	defer closeReviewMCPClients(mcpClients)
 
 	mcpToolDefs := mcp.CollectToolDefs(mcpClients, tools)
@@ -293,6 +309,7 @@ func executeReviewContext(ctx context.Context, opts reviewOptions) (retErr error
 		GitRunner:             cc.GitRunner,
 		Resume:                resumeState,
 		SealedInput:           codeTools.resolution,
+		WorkspaceSnapshot:     snapshot,
 		MaxTokensBudget:       int64(opts.maxTokensBudget),
 		SkipFilter:            opts.noFilter,
 		RuntimeConfig:         rt.RuntimeConfig,
@@ -325,7 +342,9 @@ func executeReviewContext(ctx context.Context, opts reviewOptions) (retErr error
 	var comments []model.LlmComment
 	var runErr error
 	if opts.analysis {
-		execution := newAnalysisExecution(analysisInputForReview(cc, opts, rt, ag.Session().SessionID, *codeTools.resolution))
+		request := analysisInputForReview(cc, opts, rt, ag.Session().SessionID, *codeTools.resolution)
+		request.input.Snapshot, request.snapshotErr = snapshot, snapshotErr
+		execution := newAnalysisExecution(request)
 		outcome := workflow.Run(runCtx, ag.Run, execution.run)
 		comments, runErr = outcome.Comments, outcome.ReviewError
 		report := execution.report(outcome.Analysis, outcome.AnalysisError)
@@ -496,36 +515,36 @@ func loadReviewResumeState(repoDir string, opts reviewOptions) (*session.ResumeS
 // command line: both default to the empty string and nothing else can set them,
 // so a provider that changed via config file or environment stays implicit —
 // which is the transition this check exists to reject.
-func validateResumeIdentity(ctx context.Context, cc *commonContext, opts reviewOptions, rt *llmRuntime, state *session.ResumeState, resolution *diff.InputResolution, memories knowledge.Snapshot) (*agent.SealedInput, error) {
+func validateResumeIdentity(ctx context.Context, cc *commonContext, opts reviewOptions, rt *llmRuntime, state *session.ResumeState, setup *reviewCodeTools, memories knowledge.Snapshot) error {
 	if state == nil {
-		return nil, nil
+		return nil
 	}
-	sealed, err := agent.ResolveIdentity(ctx, agent.Args{
-		SealedInput: resolution,
-		Knowledge:   memories,
-		RepoDir:     cc.RepoDir,
-		From:        opts.from,
-		To:          opts.to,
-		Commit:      opts.commit,
-		ReviewMode:  reviewModeFromOptions(opts),
-		Template:    *cc.Template,
-		SystemRule:  cc.Resolver,
-		FileFilter:  cc.FileFilter,
-		GitRunner:   cc.GitRunner,
-	})
+	args := agent.Args{
+		Knowledge:  memories,
+		RepoDir:    cc.RepoDir,
+		From:       opts.from,
+		To:         opts.to,
+		Commit:     opts.commit,
+		ReviewMode: reviewModeFromOptions(opts),
+		Template:   *cc.Template,
+		SystemRule: cc.Resolver,
+		FileFilter: cc.FileFilter,
+		GitRunner:  cc.GitRunner,
+	}
+	if setup != nil {
+		args.SealedInput, args.WorkspaceSnapshot = setup.resolution, setup.snapshot
+	}
+	sealed, err := agent.ResolveIdentity(ctx, args)
 	if err != nil {
-		return nil, fmt.Errorf("resolve current input identity: %w", err)
+		return fmt.Errorf("resolve current input identity: %w", err)
 	}
-	if err := state.ValidateResume(session.ResumeRequest{
+	return state.ValidateResume(session.ResumeRequest{
 		Identity:         sealed.Identity,
 		Provider:         rt.Provider,
 		Model:            rt.Model,
 		ProviderExplicit: opts.provider != "",
 		ModelExplicit:    opts.model != "",
-	}); err != nil {
-		return nil, err
-	}
-	return sealed, nil
+	})
 }
 
 // fileReadRef picks the ref file_read resolves paths against.
@@ -556,13 +575,22 @@ func reviewModeFromOptions(opts reviewOptions) string {
 	return session.ReviewModeWorkspace
 }
 
-// resolveRepoDir resolves the repo dir for `ocr rules check`. It delegates to
-// resolveWorkingDir(requireGit=true) so it anchors at the git top-level just
-// like the review path — keeping rule resolution consistent when run from a
-// monorepo subdirectory (#287).
+// resolveRepoDir resolves the project rule root for `ocr rules check`.
+// A failed Git probe may hide a worktree root, so surface the failure instead
+// of silently loading rules from the requested subdirectory.
 func resolveRepoDir(input string) (string, error) {
-	absPath, _, err := resolveWorkingDir(input, true)
-	return absPath, err
+	absPath, err := absInputDir(input)
+	if err != nil {
+		return "", err
+	}
+	isGit, probeErr := probeGitDir(absPath)
+	if probeErr != nil {
+		return "", probeErr
+	}
+	if !isGit {
+		return absPath, nil
+	}
+	return anchorToGitTopLevel(absPath)
 }
 
 // requireGitRepo validates that the given directory is part of a git repository.

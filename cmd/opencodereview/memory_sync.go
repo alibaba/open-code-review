@@ -334,12 +334,16 @@ func syncReviewBase(ctx context.Context, cc *commonContext, opts reviewOptions, 
 		return nil
 	}
 	base := code.resolution.ResolvedBase
-	runner, err := cc.GitRunner.LocalForRepository(ctx, cc.RepoDir)
+	view, head := cc.GitRunner, code.resolution.ResolvedHead
+	if code.snapshot != nil {
+		view, head = code.snapshot.Runner, code.snapshot.Head
+	}
+	runner, err := view.LocalForRepository(ctx, cc.RepoDir)
 	if err != nil {
 		return err
 	}
 	refs := []string{base}
-	if head := code.resolution.ResolvedHead; head != "" {
+	if head != "" {
 		refs = append(refs, head)
 	}
 	args := append([]string{"diff", "--no-ext-diff", "--no-textconv", "--no-renames", "--name-only", "-z"}, refs...)
@@ -347,7 +351,7 @@ func syncReviewBase(ctx context.Context, cc *commonContext, opts reviewOptions, 
 	if err != nil {
 		return err
 	}
-	if code.resolution.ResolvedHead == "" {
+	if head == "" {
 		untracked, err := runner.Output(ctx, cc.RepoDir, "ls-files", "--others", "--exclude-standard", "-z")
 		if err != nil {
 			return err

@@ -208,7 +208,9 @@ func reviewMemory(ctx context.Context, cc *commonContext, opts reviewOptions, co
 
 func reviewMemoryTree(cc *commonContext, opts reviewOptions, code *reviewCodeTools) knowledge.Tree {
 	tree := knowledge.Tree{Repo: cc.RepoDir, Git: cc.GitRunner, Commit: code.resolution.ResolvedHead, Workspace: code.reader.Mode == tool.ModeWorkspace, Now: opts.memoryTime}
-	if tree.Workspace {
+	if code.snapshot != nil {
+		tree.Commit, tree.Git = code.snapshot.Head, code.snapshot.Runner
+	} else if tree.Workspace {
 		tree.Commit = code.resolution.ResolvedBase
 	}
 	if cc.FileFilter != nil {

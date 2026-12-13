@@ -25,6 +25,12 @@ func outputAnalysisText(writer io.Writer, output *analysisOutput) {
 	report := output.Report
 	fmt.Fprintln(writer, "\n──────── Analysis Report ────────")
 	oldSource, newSource := shortAnalysisRevision(report.Comparison.Old), shortAnalysisRevision(report.Comparison.Head)
+	if report.Comparison.Mode == "workspace" {
+		newSource = "workspace (snapshot unavailable)"
+		if report.Comparison.HeadSource == "workspace_snapshot" {
+			newSource = "workspace snapshot " + shortAnalysisRevision(report.Comparison.Head)
+		}
+	}
 	if report.Comparison.BaseIsEmpty {
 		oldSource = "empty tree"
 	}

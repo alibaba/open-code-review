@@ -5,6 +5,7 @@ package agent
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,7 +13,25 @@ import (
 
 	"github.com/alibaba/open-code-review/internal/config/rules"
 	"github.com/alibaba/open-code-review/internal/config/template"
+	"github.com/alibaba/open-code-review/internal/diff"
+	"github.com/alibaba/open-code-review/internal/session"
 )
+
+func TestCanceledEmptyWorkspaceSnapshot(t *testing.T) {
+	repo := initPreviewRepo(t)
+	base := diff.NewWorkspaceProvider(repo, nil).ResolveInput(t.Context())
+	snapshot, err := diff.CaptureWorkspace(t.Context(), repo, base, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer snapshot.Close()
+	review := New(Args{RepoDir: repo, WorkspaceSnapshot: snapshot, SealedInput: &base})
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := review.Run(ctx); !errors.Is(err, context.Canceled) || review.RunManifest().TerminalState != session.StateFailed {
+		t.Fatalf("canceled snapshot returned %v, state %s", err, review.RunManifest().TerminalState)
+	}
+}
 
 // initIdentityRepo builds a workspace with two reviewable files, one the
 // extension rules drop, and one large enough for the token filter to drop.

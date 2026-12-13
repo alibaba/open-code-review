@@ -238,6 +238,13 @@ find the spot yourself".
 Read a range of lines from a file in its **post-change** form by default.
 Workspace, commit, and range reviews also support the optional [comparison side](#comparison-sides).
 
+`file_read` reads files only. An empty file succeeds with zero lines. A directory
+is an error in every mode; Git revisions no longer return directory listings.
+A missing-path error names the working tree or revision where the path was
+checked. For a deleted file, use `side: "old"` to read its contents before
+deletion. If the target cannot be inspected, the tool reports that error instead
+of claiming the file is missing.
+
 ### Schema
 
 ```json
@@ -409,7 +416,9 @@ understands `pathspec` syntax and respects `.gitignore`.
 ### Output
 
 Results are grouped by file. Each group starts with `File: <path>` and
-`Match lines: <n>`, followed by one `line|content` line per hit:
+`Match lines: <n>`, followed by one `line|content` row per matching line.
+A note appears if a matching line is excerpted. To see another
+part of a long line, search for text there.
 
 ```
 File: path/to/example.java
@@ -422,8 +431,9 @@ Match lines: 1
 22|      var req = new ToolRequest();
 ```
 
-When there are no matches, the tool returns the literal string
-`No matches found`.
+When a search runs but finds no matches, `No matches found` is followed by the
+search mode. In literal mode, the second line also explains how to enable regex
+search. If no search ran (for example, on an empty tree), no mode is reported.
 
 ### Pathspec cookbook
 
@@ -437,10 +447,19 @@ When there are no matches, the tool returns the literal string
 
 ### Limits
 
-- Caps matches at **100 per file** via `git grep --max-count 100`, so
-  total output across many files can exceed 100. When the per-file cap
-  is hit the output is prefixed with `Note: The results have been
-truncated. Only showing first 100 results.`.
+- Literal `search_text` must be a single line of at most **256 UTF-8 bytes**.
+  A line feed (including one in CRLF) or an overlong query is rejected before
+  Git runs. To search for several literals, make a separate call for each.
+- Matching lines of **512 bytes or less** are returned in full. For longer
+  lines, the budget excludes the `line|` prefix. Neither mode splits valid
+  UTF-8 characters or transfers unused bytes from one side to the other.
+  - Literal: the first match gets priority. The remaining bytes are split
+    evenly before and after it (the suffix gets any odd byte). If a
+    case-insensitive match itself exceeds 512 bytes, only its start is shown.
+  - Regex: shows up to 256 bytes before the first match and up to 256 bytes
+    starting at the match. The end of a long match may not be visible.
+- Returns at most **100 matching lines across all files**. If more lines
+  match, the output starts with a note; narrow `file_patterns` to see more.
 - Empty / whitespace-only `search_text` returns `Error: search_text is
 blank` instead of expanding to every line.
 - Searches the **current working tree** in workspace mode, or the
@@ -458,7 +477,7 @@ Tools execute synchronously inside the agent loop, with two exceptions:
 
 When a tool errors (network failure, malformed args, file not found),
 the result is delivered to the model as a regular tool result with text
-like `"Error: file not found: src/missing.go"`. The model then decides
+like `file "src/missing.go" does not exist in the working tree.` The model then decides
 whether to retry, ask for a different file, or call `task_done`.
 
 If a tool name isn't in the registry, OCR returns the constant

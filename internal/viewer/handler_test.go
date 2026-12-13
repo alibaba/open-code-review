@@ -115,7 +115,7 @@ func TestCombinedReportViews(t *testing.T) {
 	}
 	write("result.json", `{"execution_status":"skipped","errors":["Unsupported comparison"],"session_id":"review-id"}`)
 	get(tab, 200, "Unsupported comparison", `id="evidence-index"`)
-	write("result.json", `{"comparison":{"id":"comparison"},"session_id":"review-id","execution_status":"completed","submission_status":"accepted","scope":[{}, {}, {"excluded_reason":"binary"}],"usage":{"total_tokens":100},"observation_ids":["obs-000001","obs-000002","obs-000003"],"cited_observation_ids":["obs-000003","obs-000001"]}`)
+	write("result.json", `{"template_version":"ocr.behavior-prompts/v10","tools_version":"ocr.behavior-tools/v2","context_index":[{"kind":"background","id":"background","version":"v1"}],"comparison":{"id":"comparison"},"session_id":"review-id","execution_status":"completed","submission_status":"accepted","scope":[{}, {}, {"excluded_reason":"binary"}],"usage":{"total_tokens":100},"observation_ids":["obs-000001","obs-000002","obs-000003"],"cited_observation_ids":["obs-000003","obs-000001"]}`)
 	get(tab, 200, "accepted report file is missing", "panic")
 	write("report.md", "## Report body\n\nSee [[obs-000003]] and [[obs-000001]].\n\n![external image](https://assets.example.org/unrequested.png)")
 	write("observations.jsonl", `{"observation_id":"obs-000001","tool_name":"file_read","locations":[{"side":"head","path":"main.go","start_line":2,"end_line":8}],"truncated":true,"returned_content":"evidence text"}`)

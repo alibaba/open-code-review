@@ -135,6 +135,8 @@ Eşleştirme **boşluklara duyarsızdır**: satır uçları kırpılır ve fark�
 
 Varsayılan olarak dosyanın **değişiklik sonrası** biçiminden bir satır aralığı okur. Çalışma alanı, commit ve aralık incelemeleri isteğe bağlı [karşılaştırma tarafını](#comparison-sides) da destekler.
 
+`file_read` yalnızca dosyaları okur. Boş dosya başarıyla okunur ve sıfır satır döner. Dizinler tüm kiplerde hataya yol açar; Git revizyonlarında artık dizin içeriği listelenmez. Yol bulunamadığında hata iletisi, aramanın yapıldığı çalışma ağacını veya Git revizyonunu belirtir. Silinen bir dosyanın önceki içeriğini okumak için `side: "old"` kullanın. Hedef denetlenemiyorsa araç, dosyanın bulunmadığını söylemek yerine asıl hatayı bildirir.
+
 ### Şema {#schema-2}
 
 ```json
@@ -277,7 +279,7 @@ Depoda tam metin araması yapar. `git grep` kullandığı için `pathspec` sözd
 
 ### Çıktı {#output-4}
 
-Sonuçlar dosyaya göre gruplanır. Her grup `File: <path>` ve `Match lines: <n>` ile başlar; her eşleşme `line|content` biçiminde yazılır:
+Sonuçlar dosyaya göre gruplanır. Her grup `File: <path>` ve `Match lines: <n>` ile başlar; eşleşme içeren her satır `line|content` biçiminde bir kez yazılır. Uzun bir satırın yalnızca bir bölümü gösterildiğinde sonuçlarda bir kez uyarı verilir. Aynı satırın başka bir bölümünü görmek için o bölümdeki metni arayın.
 
 ```
 File: path/to/example.java
@@ -290,7 +292,7 @@ Match lines: 1
 22|      var req = new ToolRequest();
 ```
 
-Eşleşme yoksa aynen `No matches found` döndürülür.
+Arama yapılıp eşleşme bulunamadığında `No matches found` satırından sonra arama modu belirtilir. Düz metin aramasında, düzenli ifadelerin nasıl etkinleştirileceği de açıklanır. Arama yapılmadıysa (örneğin boş bir ağaçta) mod gösterilmez.
 
 ### Pathspec örnekleri {#pathspec-cookbook}
 
@@ -304,7 +306,11 @@ Eşleşme yoksa aynen `No matches found` döndürülür.
 
 ### Sınırlar {#limits-3}
 
-- `git grep --max-count 100` ile **dosya başına 100** eşleşme sınırı vardır; birçok dosyanın toplam çıktısı 100'ü aşabilir. Sınıra ulaşıldığında başa `Note: The results have been truncated. Only showing first 100 results.` eklenir.
+- Düz metin aramasında `search_text` tek satır olmalı ve **UTF-8 ile kodlandığında 256 baytı** geçmemelidir. Sorgu satır sonu (CRLF içindeki LF dahil) içeriyorsa veya sınırı aşıyorsa Git çalıştırılmadan hata döndürülür. Birden çok satırı aramak için her birini ayrı ayrı arayın. Bu 256 baytlık sınır PCRE desenleri için geçerli değildir.
+- Her iki arama türünde de **512 bayt veya daha kısa** eşleşen satırlar olduğu gibi döndürülür. Daha uzun satırlarda `line|` öneki sınıra dahil değildir. Geçerli UTF-8 karakterleri bölünmez ve bir tarafta kullanılmayan pay diğerine aktarılmaz.
+  - Düz metin: İlk eşleşmeye öncelik verilir. Kalan baytlar eşleşmenin öncesi ve sonrası arasında eşit bölünür; sayı tekse sonraki bölüme bir bayt fazla ayrılır. Büyük/küçük harfe duyarsız aramada eşleşmenin kendisi 512 baytı aşarsa yalnızca başlangıcı gösterilir.
+  - Düzenli ifade: İlk eşleşmenin başlangıcından önce en fazla 256 bayt ve bu noktadan itibaren en fazla 256 bayt gösterilir. Uzun bir eşleşmenin sonu gösterilen bölümün dışında kalabilir.
+- Bir arama **tüm dosyalarda toplam en fazla 100 eşleşen satır** döndürür. Daha fazla satır eşleşirse çıktının başında bir uyarı yer alır. Diğer sonuçları görmek için `file_patterns` ile kapsamı daraltın.
 - Boş veya yalnızca boşluk içeren `search_text`, tüm satırlarla eşleşmek yerine `Error: search_text is blank` döndürür.
 - Çalışma alanı kipinde **canlı çalışma ağacını**, aralık/commit kipinde çözümlenmiş hedef ref'i arar (`FileReader.Ref`, `git grep` komutuna konumsal argüman olarak geçilir).
 
@@ -315,7 +321,7 @@ Eşleşme yoksa aynen `No matches found` döndürülür.
 - `code_comment`, satır belirleme ve değerlendirme nedeniyle döngüyü bekletmemek için **CommentWorkerPool** havuzuna gönderilir.
 - `task_done`, sağlayıcı çağırmadan hemen döner.
 
-Ağ hatası, geçersiz argüman veya bulunamayan dosya gibi hatalar modele normal araç sonucu olarak iletilir; örneğin `"Error: file not found: src/missing.go"`. Model tekrar denemeye, başka dosya istemeye veya `task_done` çağırmaya karar verir.
+Ağ hatası, geçersiz argüman veya bulunamayan dosya gibi hatalar modele normal araç sonucu olarak iletilir; örneğin `file "src/missing.go" does not exist in the working tree.` Model tekrar denemeye, başka dosya istemeye veya `task_done` çağırmaya karar verir.
 
 Araç adı kayıtlı değilse OCR çökmek yerine `tool.NotAvailableMsg` sabitini döndürür; bilinmeyen çağrı modele kullanılamayan araç olarak bildirilir.
 

@@ -151,8 +151,12 @@ type discoveryCommit struct {
 var errDiscoveryLimit = errors.New("discovery read limit reached")
 
 func (t Tree) discoveryGit(ctx context.Context, limit int, args ...string) ([]byte, bool, error) {
+	runner, err := t.Git.LocalForRepository(ctx, t.Repo)
+	if err != nil {
+		return nil, false, err
+	}
 	var out []byte
-	err := t.Git.Stream(ctx, t.Repo, func(r io.Reader) error {
+	err = runner.Stream(ctx, t.Repo, func(r io.Reader) error {
 		var err error
 		out, err = io.ReadAll(io.LimitReader(r, int64(limit+1)))
 		if len(out) > limit {

@@ -5,7 +5,9 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"time"
 
 	"github.com/alibaba/open-code-review/internal/agent"
 	"github.com/alibaba/open-code-review/internal/diff"
@@ -17,6 +19,34 @@ type reviewCodeTools struct {
 	reader     *tool.FileReader
 	access     *tool.CodeAccess
 	resolution *diff.InputResolution
+	snapshot   *diff.WorkspaceSnapshot
+}
+
+func (setup *reviewCodeTools) captureWorkspace(ctx context.Context, cc *commonContext, opts reviewOptions) error {
+	if opts.concurrentTaskTimeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, time.Duration(opts.concurrentTaskTimeout)*time.Minute)
+		defer cancel()
+	}
+	snapshot, err := diff.CaptureWorkspace(ctx, cc.RepoDir, *setup.resolution, cc.GitRunner)
+	if err != nil {
+		return err
+	}
+	current := tool.RevisionReader(setup.reader.RepoDir, snapshot.Head, snapshot.Runner)
+	previous := tool.RevisionReader(setup.reader.RepoDir, snapshot.Base.ResolvedBase, snapshot.Runner)
+	access, err := tool.NewComparisonCodeAccess(current, previous)
+	if err != nil {
+		return errors.Join(err, snapshot.Close())
+	}
+	resolver, filter, err := cc.Resolver.WithWorkspaceSnapshot(ctx, snapshot.Head, snapshot.Runner)
+	if err != nil {
+		return errors.Join(err, snapshot.Close())
+	}
+	cc.Resolver, cc.FileFilter = resolver, filter
+	applyCLIExcludes(cc, splitPaths(opts.excludes))
+	setup.snapshot = snapshot
+	setup.reader, setup.access = &current, access
+	return nil
 }
 
 func prepareReviewCodeTools(ctx context.Context, repoDir string, opts reviewOptions, runner *gitcmd.Runner, resolution *diff.InputResolution) (*reviewCodeTools, error) {

@@ -6,7 +6,16 @@ package tool
 import (
 	"context"
 	"fmt"
+
+	"github.com/alibaba/open-code-review/internal/gitcmd"
 )
+
+func RevisionReader(repo, revision string, runner *gitcmd.Runner) FileReader {
+	if revision == "" {
+		return FileReader{RepoDir: repo, Mode: ModeEmpty, Runner: runner}
+	}
+	return FileReader{RepoDir: repo, Mode: ModeCommit, Ref: revision, Runner: runner.WithAttributeSource(revision)}
+}
 
 type CodeAccess struct {
 	newReader FileReader

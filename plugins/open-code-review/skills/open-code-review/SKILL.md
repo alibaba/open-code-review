@@ -4,7 +4,7 @@ description: >
   Review workspace changes, PRs, commits, or branch comparisons with OCR's
   native review pipeline and independently configured model provider.
   Produces line-level findings and explains the behavior and impact of
-  committed changes by default. Fixes code only when requested. Use when
+  workspace and committed changes by default. Fixes code only when requested. Use when
   the user wants native mode or has an OCR provider configured. To use the
   host agent's model without separate OCR credentials, choose
   open-code-review-delegate instead.
@@ -22,11 +22,6 @@ metadata:
 
 # Open Code Review
 
-This Codex plugin skill intentionally mirrors the canonical skill at
-`skills/open-code-review/SKILL.md`. Keep both files synchronized when updating
-OCR agent instructions; a symlink is avoided because plugin installs may only
-materialize the plugin subtree.
-
 ## Workflow
 
 ### Step 1: Gather Business Context
@@ -37,14 +32,16 @@ Analyze the review target (commits, branch, or changes) to extract concise busin
 
 **GitHub PR mode:** A bare positive number (e.g. `42`) selects a PR in the GitHub CLI's default repository for this checkout, which can be upstream of a fork. The `pr` prefix is optional. For a PR number or GitHub PR URL, run `python3 "$SKILL_DIR/scripts/review_pr.py" <id-or-url>` once, resolving `SKILL_DIR` from this installed skill. Forward an explicit `--repo OWNER/REPO` or `--background`. Read the printed `run.json` and its result file; report the resolved PR URL, reviewed revisions, freshness, and artifact path with Step 3. On failure report the failed step, not a fallback branch review. Only PR mode needs Python 3 and authenticated `gh`.
 
+The GitHub PR helper requires `OCR_HOME` to be unset or empty. For custom or mounted storage, run the native `ocr review` command directly.
+
 PR mode uses built-in and user review rules, not rules from the PR. It stops if MCP servers are configured or the PR changes Git filtering metadata; do not bypass a policy stop.
 
 **Otherwise run `ocr review` directly.** Do not probe with `command -v ocr` or `ocr --version` first; that adds an unnecessary tool call on the normal path.
 
-For a workspace review, omit revision flags and `--analysis`. **Pass business context via `--background`** when available:
+For a fresh workspace, commit, or range review, run Review and Analysis together by default. Use `--format json` unless the caller requests another format. For workspace changes, omit revision flags; add `--commit` or `--from` only for committed changes. Pass business context via `--background` when available:
 
 ```bash
-ocr review --audience agent --background "business context here"
+ocr review --audience agent --analysis --format json --background "business context here"
 ```
 
 **Argument handling:**
@@ -63,7 +60,8 @@ ocr review --audience agent --background "business context here"
 
 | User says | Command to run |
 |-----------|---------------|
-| "review my changes" / "review the working copy" | `ocr review --audience agent -b "context"` |
+| "review my changes" / "review the working copy" | `ocr review --audience agent -b "context" --analysis --format json` |
+| "review my changes, skip behavior analysis" | `ocr review --audience agent -b "context" --format json` |
 | "review feature branch" | `ocr review --audience agent -b "context" --from <base> --to <branch> --analysis --format json` |
 | "review the current branch against main" | `ocr review --audience agent -b "context" --from main --analysis --format json` |
 | "review commit abc123" | `ocr review --audience agent -b "context" --commit abc123 --analysis --format json` |
@@ -71,9 +69,9 @@ ocr review --audience agent --background "business context here"
 
 **Behavior and impact analysis:**
 
-For a fresh commit or range review (`--commit` or `--from`), run Review and Analysis together with `--analysis` by default. Use JSON unless the caller requests another format. Preserve the caller's repository, revisions, background, and output path.
+Omit `--analysis` for `--preview`, `--resume`, or `--format sarif`, and when the user explicitly asks to skip analysis. An explicit `--format text` still supports Analysis. If the caller explicitly requests an incompatible combination, explain the conflict instead of changing their target or format. Preserve their repository, revisions, background, and output path.
 
-Omit `--analysis` for workspace reviews, `--preview`, `--resume`, or `--format sarif`, and when the user explicitly asks to skip analysis. If the user explicitly requests analysis in an unsupported mode, explain the conflict rather than changing the target or format.
+In workspace mode, Review and Analysis read the same snapshot taken at startup, not later edits. External MCP tools are not started for snapshot reads. If the CLI cannot capture the snapshot on a fresh run, it continues Review on the live workspace and reports an Analysis diagnostic. Report that result; do not launch a second review.
 
 **Output mode:**
 
@@ -169,7 +167,7 @@ Beyond the common flags above, `ocr review` exposes a few groups of controls. Ru
 
 **Output**
 
-- `--format text|json|sarif` — `text` (default) for humans; `json` for machine-readable findings; `sarif` for code-scanning integrations such as GitHub Code Scanning.
+- `--format text|json|sarif` — `text` is the CLI default; this skill uses `json` by default. Use `sarif` for code-scanning integrations such as GitHub Code Scanning, without Analysis.
 
 **Model**
 
@@ -192,7 +190,7 @@ Beyond the common flags above, `ocr review` exposes a few groups of controls. Ru
 - **Don't pass `--audience human`** — it streams progress UI that pollutes output. Always use `--audience agent`.
 - **Comment language follows config** — the `language` config controls review comment language, defaults to `English`, and accepts any language name (for example `English` or `中文`).
 - **Avoid output truncation** — Large review runs produce verbose output. Never pipe command output to `tail` or `head` as it drops review comments from earlier sections. Use `--output <path>` and read it in full.
-- **Resume an interrupted review** — a failed or interrupted range/commit review can be continued with `ocr review --resume <id>` using the same `--from`/`--to` or `--commit` target (the id is printed as `retry with: --resume <id>` on failure, or find it with `ocr session list`). Workspace resume is not supported.
+- **Resume an interrupted review** — use `ocr review --resume <id>` without `--analysis`. Keep the original revision flags for a commit or range; omit them for a workspace. A workspace resume requires the same base and selected changes. If the parent used a snapshot, resume captures and validates a new one for Review only; it does not rerun Analysis or fall back to live reads. Find the session ID with `ocr session list`.
 
 ## Validation
 
@@ -200,10 +198,11 @@ Check the exit code, output, and stderr for failures or coverage gaps. The exit 
 
 ## Troubleshooting
 
-**CLI missing or flag not recognized**
+**CLI missing or too old**
 
 - If `ocr` is not found, install the latest CLI with `npm i -g @alibaba-group/open-code-review@latest`.
 - If OCR reports `unknown flag` for an option this skill uses, offer to upgrade with the same command and wait for approval. For a user-supplied option, check the spelling and subcommand first. Do not silently drop the flag.
+- If OCR reports `--analysis is not available in workspace mode`, the installed CLI predates workspace analysis. Offer to upgrade and wait for approval; do not drop `--analysis` or switch to `--commit HEAD`.
 - After installation or an approved upgrade succeeds, rerun the original command once. If it still fails, report the error rather than retrying or changing the request.
 
 **`ocr review` fails with LLM connection error**

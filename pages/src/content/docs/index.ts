@@ -32,6 +32,7 @@ const DOC_SLUG_ORDER: readonly DocSlug[] = [
   'mcp',
   'viewer',
   'telemetry',
+  'coding-agents',
   'agent-skill',
   'claude-code',
   'cicd',
@@ -52,8 +53,10 @@ const availableTranslations: Record<Language, readonly DocSlug[]> = {
   ko: DOC_SLUG_ORDER,
   ru: DOC_SLUG_ORDER,
   tr: DOC_SLUG_ORDER,
-  // Vietnamese ships UI copy only, so every doc page falls back to English.
+  pt: DOC_SLUG_ORDER,
+  // These locales ship UI copy only, so every doc page falls back to English.
   vi: [],
+  id: [],
 };
 
 export function hasTranslation(slug: DocSlug, language: Language): boolean {
@@ -74,6 +77,8 @@ const languageLoaders: Record<Language, () => Promise<{ default: LocalizedDocs }
   ru: () => import('./ru'),
   tr: () => import('./tr'),
   vi: () => import('./vi'),
+  id: () => import('./id'),
+  pt: () => import('./pt'),
 };
 
 /* Successful loads stay cached for the session; concurrent callers share the

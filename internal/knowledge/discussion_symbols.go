@@ -73,7 +73,6 @@ func (r *rechecker) indexDiscussionNames(opts DiscoverOptions, tests bool) *disc
 	}
 	var result DiscoveryResult
 	tree := r.tree
-	tree.Git = tree.Git.LocalOnly()
 	blobs, err := tree.discoveryTree(r.ctx, tree.Commit, scopes, opts, &result)
 	if err != nil || result.Truncated || len(blobs) > maxDiscussionIndexFiles {
 		return nil
@@ -109,7 +108,6 @@ func (i *discussionNameIndex) matchingPaths(name string, literal bool) []string 
 	}
 	i.hits[leaf] = nil
 	tree := i.reader.tree
-	tree.Git = tree.Git.LocalOnly()
 	args := []string{"--literal-pathspecs", "grep", "--no-textconv", "-I", "-l", "-z", "-F", "-e", leaf, tree.Commit, "--"}
 	raw, clipped, err := tree.discoveryGit(i.reader.ctx, 16<<10, append(args, i.paths...)...)
 	var exit *exec.ExitError
@@ -144,7 +142,6 @@ func (r *rechecker) discussionChangedPaths(revision string, policy *discussionSe
 	if !validOID(revision) || !validOID(tree.Commit) {
 		return nil, false
 	}
-	tree.Git = tree.Git.LocalOnly()
 	opts := DiscoverOptions{Scope: policy.Scope, FileFilter: &rules.FileFilter{Exclude: policy.Excludes}, allowPath: tree.AllowPath}
 	args := []string{"--literal-pathspecs", "diff", "--name-status", "-z", "--no-ext-diff", "--no-textconv", "--no-renames", "--diff-filter=AMT", revision}
 	if !tree.Workspace {
@@ -551,7 +548,6 @@ func (r *rechecker) discussionGoModule(dir string) (string, string) {
 
 func (r *rechecker) discussionGoPackagePaths(dir string) []string {
 	tree := r.tree
-	tree.Git = tree.Git.LocalOnly()
 	args := []string{"--literal-pathspecs", "ls-tree", "--name-only", "-z", tree.Commit, "--"}
 	if tree.Workspace {
 		// Ignored Go files can still supply declarations in a working package.
@@ -598,7 +594,6 @@ func (r *rechecker) alternativeImportPath(paths []string, selected string) bool 
 		return false
 	}
 	tree := r.tree
-	tree.Git = tree.Git.LocalOnly()
 	args := []string{"--literal-pathspecs", "ls-tree", "-lz", tree.Commit, "--"}
 	raw, clipped, err := tree.discoveryGit(r.ctx, 8<<10, append(args, other...)...)
 	return err != nil || clipped || len(raw) != 0
