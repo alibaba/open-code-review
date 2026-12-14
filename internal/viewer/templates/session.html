@@ -209,6 +209,29 @@
 </div>
 {{end}}
 
+{{if .Session.FailedFiles}}
+<details class="file-accordion section-accordion" open id="failed-files">
+    <summary class="file-accordion-header">
+        <span class="chevron" aria-hidden="true">{{icon "chevron-right"}}</span>
+        <span class="section-title">Failed Files</span>
+        <span class="file-count-badge">{{countLabel (len .Session.FailedFiles) "file" "files"}}</span>
+    </summary>
+    <div class="file-accordion-body">
+        <ul class="file-list" data-pagination-source data-pagination-page-size="20">
+        {{range .Session.FailedFiles}}
+            <li class="failed-file-item" data-pagination-item>
+                <span class="file-list-icon" aria-hidden="true">{{icon "file"}}</span>
+                <span class="failed-file-path">{{.FilePath}}</span>
+                {{if .Error}}<span class="failed-file-error" title="{{.Error}}">{{.Error | truncate 200}}</span>{{end}}
+            </li>
+        {{end}}
+        </ul>
+        {{template "pager" (dict "prefix" "failed-files" "label" "Failed file pages")}}
+        <p class="failed-file-hint">Re-run the failed files with <code>{{resumeCommand .Session.Summary.ReviewMode}} --resume {{.Session.Summary.SessionID}}</code>.</p>
+    </div>
+</details>
+{{end}}
+
 {{if .Session.Summary.FilesReviewed}}
 <details class="file-accordion section-accordion">
     <summary class="file-accordion-header">

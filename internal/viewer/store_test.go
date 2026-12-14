@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 
@@ -510,5 +511,61 @@ func TestPeekSessionUnknownManifestIsLegacy(t *testing.T) {
 	}
 	if !s.Legacy || s.RunManifest != nil || s.FileCount != 1 {
 		t.Fatalf("future schema summary = %+v", s)
+	}
+}
+
+func TestReadSessionFailedFiles(t *testing.T) {
+	lines := []string{
+		`{"type":"session_start","timestamp":"2025-06-10T08:00:00Z","cwd":"/x","reviewMode":"commit"}`,
+		`{"type":"review_item_failed","timestamp":"2025-06-10T08:01:00Z","filePath":"a.go","newPath":"a.go","fingerprint":"fp-a","error":"quota exceeded"}`,
+		`{"type":"review_item_failed","timestamp":"2025-06-10T08:02:00Z","filePath":"b.go","newPath":"b.go","fingerprint":"fp-b","error":"timeout"}`,
+		// a.go was retried and succeeded: its failure is superseded.
+		`{"type":"review_item_done","timestamp":"2025-06-10T08:03:00Z","filePath":"a.go","fingerprint":"fp-a","comments":[]}`,
+		// b.go was retried and failed again: one entry, latest error wins.
+		`{"type":"review_item_failed","timestamp":"2025-06-10T08:04:00Z","filePath":"b.go","newPath":"b.go","fingerprint":"fp-b","error":"timeout after 3 retries"}`,
+		// c.go succeeded first and failed later: the failure retracts the checkpoint.
+		`{"type":"review_item_done","timestamp":"2025-06-10T08:05:00Z","filePath":"c.go","fingerprint":"fp-c","comments":[]}`,
+		`{"type":"review_item_failed","timestamp":"2025-06-10T08:06:00Z","filePath":"c.go","newPath":"c.go","fingerprint":"fp-c","error":"context cancelled"}`,
+		// A record without a fingerprint cannot be superseded; it stays listed.
+		`{"type":"review_item_failed","timestamp":"2025-06-10T08:07:00Z","filePath":"legacy.go","error":"legacy failure"}`,
+		`{"type":"session_end","duration_seconds":10,"llm_failures":3}`,
+	}
+	vs, err := readSession(strings.NewReader(strings.Join(lines, "\n")+"\n"), "sess1")
+	if err != nil {
+		t.Fatalf("readSession: %v", err)
+	}
+	if len(vs.FailedFiles) != 3 {
+		t.Fatalf("FailedFiles = %+v, want 3 entries", vs.FailedFiles)
+	}
+	want := []struct {
+		path, fingerprint, errMsg string
+	}{
+		{"b.go", "fp-b", "timeout after 3 retries"},
+		{"c.go", "fp-c", "context cancelled"},
+		{"legacy.go", "", "legacy failure"},
+	}
+	for i, w := range want {
+		got := vs.FailedFiles[i]
+		if got.FilePath != w.path || got.Fingerprint != w.fingerprint || got.Error != w.errMsg {
+			t.Errorf("FailedFiles[%d] = {%s %s %q}, want {%s %s %q}", i, got.FilePath, got.Fingerprint, got.Error, w.path, w.fingerprint, w.errMsg)
+		}
+	}
+	if vs.FailedFiles[0].Timestamp.IsZero() {
+		t.Error("FailedFiles[0] timestamp not parsed")
+	}
+}
+
+func TestReadSessionNoFailedFiles(t *testing.T) {
+	lines := []string{
+		`{"type":"session_start","timestamp":"2025-06-10T08:00:00Z","cwd":"/x","reviewMode":"commit"}`,
+		`{"type":"review_item_done","timestamp":"2025-06-10T08:01:00Z","filePath":"a.go","fingerprint":"fp-a","comments":[]}`,
+		`{"type":"session_end","duration_seconds":10,"llm_failures":0}`,
+	}
+	vs, err := readSession(strings.NewReader(strings.Join(lines, "\n")+"\n"), "sess1")
+	if err != nil {
+		t.Fatalf("readSession: %v", err)
+	}
+	if len(vs.FailedFiles) != 0 {
+		t.Fatalf("FailedFiles = %+v, want none", vs.FailedFiles)
 	}
 }

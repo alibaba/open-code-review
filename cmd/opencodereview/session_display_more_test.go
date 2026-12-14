@@ -4,6 +4,8 @@
 package main
 
 import (
+	"os"
+	"strings"
 	"testing"
 
 	"github.com/alibaba/open-code-review/internal/session"
@@ -95,5 +97,61 @@ func TestCompleteEnum(t *testing.T) {
 	}
 	if directive == 0 {
 		t.Error("expected a non-zero shell completion directive")
+	}
+}
+
+func TestPrintSessionDetailFailedFiles(t *testing.T) {
+	summary := &session.Summary{
+		SessionID:   "sess1",
+		ReviewMode:  session.ReviewModeCommit,
+		DiffCommit:  "abc1234",
+		FailedFiles: 1,
+	}
+	items := []session.ItemDetail{
+		{Type: "done", FilePath: "ok.go", Comments: 2},
+		{Type: "failed", FilePath: "bad.go", Error: "provider error:\nrate limited, retry later"},
+	}
+	got := captureStdout(t, func() { printSessionDetail(os.Stdout, summary, items) })
+	for _, want := range []string{
+		"Failed files:",
+		"bad.go",
+		"error: provider error: rate limited, retry later",
+		"Re-run: ocr review --resume sess1",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("session show output missing %q\ngot:\n%s", want, got)
+		}
+	}
+}
+
+func TestPrintSessionDetailFailedFilesScanMode(t *testing.T) {
+	summary := &session.Summary{
+		SessionID:  "sess2",
+		ReviewMode: session.ReviewModeFullScan,
+	}
+	items := []session.ItemDetail{
+		{Type: "failed", FilePath: "big.go", Error: "context deadline exceeded"},
+	}
+	got := captureStdout(t, func() { printSessionDetail(os.Stdout, summary, items) })
+	if !strings.Contains(got, "Re-run: ocr scan --resume sess2") {
+		t.Errorf("scan session hint wrong, got:\n%s", got)
+	}
+}
+
+func TestPrintSessionDetailNoFailedFilesSection(t *testing.T) {
+	summary := &session.Summary{SessionID: "sess3", ReviewMode: session.ReviewModeCommit, DiffCommit: "abc"}
+	items := []session.ItemDetail{{Type: "done", FilePath: "ok.go"}}
+	got := captureStdout(t, func() { printSessionDetail(os.Stdout, summary, items) })
+	if strings.Contains(got, "Failed files:") {
+		t.Errorf("healthy session printed a Failed files section:\n%s", got)
+	}
+}
+
+func TestSingleLine(t *testing.T) {
+	if got := singleLine("a\n b\t\tc\n\nd"); got != "a b c d" {
+		t.Errorf("singleLine = %q", got)
+	}
+	if got := singleLine("already flat"); got != "already flat" {
+		t.Errorf("singleLine = %q", got)
 	}
 }

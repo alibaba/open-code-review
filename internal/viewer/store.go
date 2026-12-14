@@ -246,6 +246,19 @@ type ViewSession struct {
 	Files        []*FileGroup     // ordered by file path
 	SessionTasks []*FileGroup     // session-level tasks (grouping, etc.) separated from file-level
 	Comments     []*ReviewComment // review findings from review_item_done/reused records
+	FailedFiles  []*FailedFile    // files whose review failed, in first-failure order
+}
+
+// FailedFile is one file whose review failed, built from a review_item_failed
+// record. A later review_item_done/reused for the same fingerprint supersedes
+// the failure, mirroring the resume index: a failure there retracts the
+// file's checkpoint and a success restores it, so the final list is the set of
+// files a resumed run would have to review again.
+type FailedFile struct {
+	FilePath    string
+	Fingerprint string
+	Error       string
+	Timestamp   time.Time
 }
 
 // TokenUsageSummary aggregates token counts across the session.
@@ -498,6 +511,8 @@ func readSession(reader io.Reader, sessionID string) (*ViewSession, error) {
 	vs.Summary.Aborted = true
 	fileIndex := make(map[string]*FileGroup)
 	markOccurrences := make(map[string]int)
+	var failedFiles []*FailedFile
+	failedIndex := make(map[string]*FailedFile)
 
 	readErr := readJSONLLines(reader, func(line []byte) {
 		var header struct {
@@ -658,6 +673,19 @@ func readSession(reader io.Reader, sessionID string) (*ViewSession, error) {
 			}
 
 		case "review_item_done", "review_item_reused":
+			// A success after a failure for the same fingerprint supersedes it:
+			// the file is no longer among the ones a resumed run must redo.
+			if fpKey, ok := rec["fingerprint"].(string); ok && fpKey != "" {
+				if entry, ok := failedIndex[fpKey]; ok {
+					delete(failedIndex, fpKey)
+					for i, ff := range failedFiles {
+						if ff == entry {
+							failedFiles = append(failedFiles[:i], failedFiles[i+1:]...)
+							break
+						}
+					}
+				}
+			}
 			fp, _ := rec["filePath"].(string)
 			recUUID, _ := rec["uuid"].(string)
 			if comments, ok := rec["comments"].([]any); ok {
@@ -694,6 +722,33 @@ func readSession(reader io.Reader, sessionID string) (*ViewSession, error) {
 					rc.MarkID = commentMarkID(recUUID, ci, rc, markOccurrences)
 					vs.Comments = append(vs.Comments, rc)
 				}
+			}
+
+		case "review_item_failed":
+			filePath, _ := rec["filePath"].(string)
+			if filePath == "" {
+				filePath, _ = rec["newPath"].(string)
+			}
+			fingerprint, _ := rec["fingerprint"].(string)
+			errMsg, _ := rec["error"].(string)
+			var ts time.Time
+			if s, ok := rec["timestamp"].(string); ok && s != "" {
+				ts, _ = time.Parse(time.RFC3339, s)
+			}
+			entry := &FailedFile{FilePath: filePath, Fingerprint: fingerprint, Error: errMsg, Timestamp: ts}
+			if fingerprint != "" {
+				// A retry of the same file replaces its entry: one line per
+				// file, carrying the latest attempt's error.
+				if prev, ok := failedIndex[fingerprint]; ok {
+					*prev = *entry
+				} else {
+					failedIndex[fingerprint] = entry
+					failedFiles = append(failedFiles, entry)
+				}
+			} else {
+				// No fingerprint to match a later done/reused against, so the
+				// failure stays listed as recorded.
+				failedFiles = append(failedFiles, entry)
 			}
 
 		case "session_end":
@@ -744,6 +799,7 @@ func readSession(reader io.Reader, sessionID string) (*ViewSession, error) {
 
 	vs.Summary.SessionID = sessionID
 	vs.Summary.CommentCount = len(vs.Comments)
+	vs.FailedFiles = failedFiles
 	return vs, readErr
 }
 

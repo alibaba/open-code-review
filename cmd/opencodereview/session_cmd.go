@@ -775,6 +775,39 @@ func printSessionDetail(w io.Writer, s *session.Summary, items []session.ItemDet
 		fmt.Fprintf(tw, "  %s\t%s\t%d\t%s\n", it.Type, it.FilePath, it.Comments, note)
 	}
 	tw.Flush()
+
+	// The Files table truncates error notes, so a failed review is hard to
+	// diagnose from it alone. List the failed files with their full error and
+	// the command that re-reviews them.
+	failed := failedItems(items)
+	if len(failed) > 0 {
+		fmt.Fprintln(w)
+		fmt.Fprintln(w, "Failed files:")
+		for _, it := range failed {
+			fmt.Fprintf(w, "  %s\n", it.FilePath)
+			if it.Error != "" {
+				fmt.Fprintf(w, "    error: %s\n", singleLine(it.Error))
+			}
+		}
+		fmt.Fprintf(w, "  Re-run: %s --resume %s\n", session.ResumeCommandName(s.ReviewMode), s.SessionID)
+	}
+}
+
+// failedItems returns the item records whose review failed, in recorded order.
+func failedItems(items []session.ItemDetail) []session.ItemDetail {
+	var failed []session.ItemDetail
+	for _, it := range items {
+		if it.Type == "failed" {
+			failed = append(failed, it)
+		}
+	}
+	return failed
+}
+
+// singleLine flattens an error message onto one line so it reads as a list
+// entry rather than a block.
+func singleLine(s string) string {
+	return strings.Join(strings.Fields(s), " ")
 }
 
 // describeTarget renders a provider/model pair for the transition line. Either
