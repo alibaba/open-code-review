@@ -271,6 +271,60 @@ func TestWorkspaceOversizedAttributesStopCapture(t *testing.T) {
 	}
 }
 
+func TestSnapshotSkipsUntrackedNestedRepositories(t *testing.T) {
+	repo := initBareRepo(t)
+	writeCommit(t, repo, "tracked.go", "package p\n", "base")
+	for _, dir := range []string{"nested", "vendor/lib"} {
+		runGitTest(t, repo, "init", "-q", dir)
+		if err := os.WriteFile(filepath.Join(repo, dir, "inner.go"), []byte("package inner\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(repo, "added.go"), []byte("package p\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	base := NewWorkspaceProvider(repo, nil).ResolveInput(t.Context())
+	for _, preview := range []bool{false, true} {
+		snapshot, err := captureWorkspace(t.Context(), repo, base, nil, nil, preview)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer snapshot.Close()
+		entries, err := snapshot.Runner.Output(t.Context(), repo, "ls-tree", "-r", "--name-only", snapshot.Head)
+		if err != nil || string(entries) != "added.go\ntracked.go\n" {
+			t.Fatalf("snapshot contents: %q, %v", entries, err)
+		}
+		if patches := snapshot.Patches(); len(patches) != 1 || patches[0].NewPath != "added.go" || len(snapshot.Omitted) != 0 {
+			t.Fatalf("unexpected snapshot inventory: %+v, omissions: %v", patches, snapshot.Omitted)
+		}
+	}
+}
+
+func TestSnapshotRejectsNestedRepositoryReplacingBasePath(t *testing.T) {
+	for _, kind := range []string{"file", "directory"} {
+		t.Run(kind, func(t *testing.T) {
+			repo := initBareRepo(t)
+			name := "nested"
+			if kind == "directory" {
+				if err := os.Mkdir(filepath.Join(repo, name), 0700); err != nil {
+					t.Fatal(err)
+				}
+				name += "/tracked.go"
+			}
+			writeCommit(t, repo, name, "tracked\n", "base")
+			runGitTest(t, repo, "rm", "-r", "nested")
+			runGitTest(t, repo, "init", "-q", "nested")
+			base := NewWorkspaceProvider(repo, nil).ResolveInput(t.Context())
+			for _, preview := range []bool{false, true} {
+				snapshot, err := captureWorkspace(t.Context(), repo, base, nil, nil, preview)
+				if snapshot != nil || !errors.Is(err, ErrWorkspaceSnapshot) || !strings.Contains(err.Error(), `nested repository replaces a base path: "nested"`) {
+					t.Fatalf("preview=%v: expected a base path conflict, got %v", preview, err)
+				}
+			}
+		})
+	}
+}
+
 func TestPreviewDoesNotCaptureUntrackedDependencies(t *testing.T) {
 	repo := initBareRepo(t)
 	if err := os.Mkdir(filepath.Join(repo, "node_modules"), 0700); err != nil {
@@ -309,6 +363,7 @@ func TestPreviewDoesNotCaptureUntrackedDependencies(t *testing.T) {
 func TestLiveParentPreservesMultiFilePatchDelimiters(t *testing.T) {
 	repo := initBareRepo(t)
 	writeCommit(t, repo, "tracked.go", "package before\n", "base")
+	runGitTest(t, repo, "init", "-q", "another-repo")
 	for _, name := range []string{"tracked.go", "a.go", "b.go"} {
 		if err := os.WriteFile(filepath.Join(repo, name), []byte("package after\n\n"), 0600); err != nil {
 			t.Fatal(err)

@@ -257,6 +257,7 @@ func (snapshot *WorkspaceSnapshot) captureAdditions(ctx context.Context, repo, b
 	}
 	defer root.Close()
 	var excluded []model.Diff
+	nestedRepos := make(map[string]bool)
 	for name := range strings.SplitSeq(string(untracked), "\x00") {
 		if name == "" {
 			continue
@@ -264,7 +265,8 @@ func (snapshot *WorkspaceSnapshot) captureAdditions(ctx context.Context, repo, b
 		if err := ctx.Err(); err != nil {
 			return "", "", nil, err
 		}
-		path := filepath.FromSlash(name)
+		entry, nested := strings.CutSuffix(name, "/")
+		path := filepath.FromSlash(entry)
 		if !filepath.IsLocal(path) {
 			return "", "", nil, fmt.Errorf("invalid untracked workspace path %q", name)
 		}
@@ -272,8 +274,20 @@ func (snapshot *WorkspaceSnapshot) captureAdditions(ctx context.Context, repo, b
 		if err != nil {
 			return "", "", nil, err
 		}
+		if nested {
+			if !info.IsDir() {
+				return "", "", nil, fmt.Errorf("nested repository changed during capture: %q", entry)
+			}
+			if basePaths[entry] {
+				return "", "", nil, fmt.Errorf("nested repository replaces a base path: %q", entry)
+			}
+			nestedRepos[entry] = true
+			continue
+		}
 		attributes := filepath.Base(path) == ".gitattributes"
 		switch {
+		case !info.Mode().IsRegular() && info.Mode()&os.ModeSymlink == 0:
+			err = errors.New("unsupported untracked workspace entry")
 		case info.Mode().IsRegular() && info.Size() > model.MaxUntrackedFileBytes:
 			err = errWorkspaceFileTooLarge
 		case preview && !basePaths[name] && !attributes && isProviderDirExcluded(name):
@@ -303,12 +317,15 @@ func (snapshot *WorkspaceSnapshot) captureAdditions(ctx context.Context, repo, b
 		paths.WriteString(name)
 		paths.WriteByte(0)
 	}
-	if len(snapshot.Omitted) > 0 && !snapshot.Base.BaseIsEmpty {
+	if (len(snapshot.Omitted) > 0 || len(nestedRepos) > 0) && !snapshot.Base.BaseIsEmpty {
 		dirs, err := runner.Output(ctx, repo, "ls-tree", "-rdz", "--name-only", "--end-of-options", base)
 		if err != nil {
 			return "", "", nil, err
 		}
 		for dir := range bytes.SplitSeq(dirs, []byte{0}) {
+			if nestedRepos[string(dir)] {
+				return "", "", nil, fmt.Errorf("nested repository replaces a base path: %q", dir)
+			}
 			if snapshot.Omitted[string(dir)] {
 				return "", "", nil, fmt.Errorf("capture untracked file %q: %w", dir, errWorkspaceFileTooLarge)
 			}
@@ -346,9 +363,6 @@ func stageUntracked(root, destination *os.Root, directories map[string]bool, pat
 			return err
 		}
 		return destination.Symlink(link, path)
-	}
-	if !info.Mode().IsRegular() {
-		return fmt.Errorf("unsupported untracked workspace entry")
 	}
 	file, err := openUntrackedFile(root, path, info)
 	if err != nil {
@@ -413,7 +427,7 @@ func (snapshot *WorkspaceSnapshot) loadLiveParent(ctx context.Context, repo, bas
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if name == "" || isProviderDirExcluded(name) {
+		if name == "" || strings.HasSuffix(name, "/") || isProviderDirExcluded(name) {
 			continue
 		}
 		if last := len(changes) - 1; last >= 0 {

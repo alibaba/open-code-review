@@ -142,13 +142,16 @@ alterações staged + unstaged + não rastreadas do repositório do diretório a
 > As flags de modo são mutuamente exclusivas: passe `--from`/`--to`, ou
 > `--commit`, ou nenhuma delas (modo workspace). Misturá-las é um erro fatal.
 > A cada revisão do workspace, o OCR captura uma única vez os arquivos rastreados e os não rastreados que o Git não ignora, sem alterar o índice, as referências ou o banco de objetos. O patch, as ferramentas de leitura de código e os números de linha dos comentários usam o mesmo snapshot. Edições posteriores ficam para a próxima revisão. Nenhum servidor MCP externo é iniciado e nenhum comando de configuração desses servidores é executado.
-> Um arquivo não rastreado maior que 8 MiB é omitido automaticamente somente se o caminho não existia na base. A prévia e o resultado da revisão mostram o caminho (`snapshot_size_limit` no JSON). Se o caminho já existia na base ou uma regra do projeto precisa do conteúdo omitido, a revisão é interrompida. Conflitos de merge não resolvidos, submódulos, entradas `skip-worktree`, um índice dividido e substituições não suportadas da visão do Git continuam impedindo a captura. O comando não passa a ler a árvore de trabalho.
+> Um arquivo não rastreado maior que 8 MiB só é omitido se o caminho não existia na base. A prévia e o resultado da revisão mostram o caminho (`snapshot_size_limit` no JSON). Se o caminho já existia na base ou se o arquivo que excede o limite é um `.gitattributes` em qualquer nível, a captura é interrompida: omitir atributos do Git pode afetar a revisão de outros arquivos. Conflitos de merge não resolvidos, submódulos, entradas `skip-worktree`, um índice dividido e substituições não suportadas da visão do Git continuam impedindo a captura. O comando não passa a ler a árvore de trabalho.
+
+As revisões do workspace, inclusive com `--preview` e `--resume`, ignoram repositórios Git aninhados não rastreados. As ferramentas de leitura de código não têm acesso aos arquivos desses repositórios. Se um repositório aninhado substituir um arquivo ou diretório da revisão base, a captura é interrompida. Submódulos rastreados continuam sem suporte.
+
+No workspace, `--preview` aplica os mesmos critérios de seleção da revisão a um snapshot temporário. Não copia arquivos comuns novos em diretórios de dependências excluídos, como `node_modules/`. Não cria uma sessão nem chama o modelo.
+
+No início da revisão do workspace, o OCR carrega as regras do projeto e valida suas referências independentemente do snapshot do código. As entradas das regras ignoradas pelo Git continuam valendo, mas não ficam disponíveis como código-fonte. Referências inválidas interrompem a revisão. Após a resolução das referências, o texto das regras e os filtros permanecem fixos durante a execução e entram no cálculo do hash da configuração das regras. As regras globais e as especificadas com `--rule` também são carregadas uma única vez no início.
+
 > `--resume` funciona com revisões de intervalo, de commit e do workspace e não pode ser
 > combinada com `--preview`.
-
-No workspace, `--preview` aplica os mesmos critérios de seleção da revisão a um snapshot temporário. Ao terminar, libera o snapshot sem criar uma sessão nem chamar o modelo.
-
-Project rules (including Git-ignored inputs) are validated and frozen as configuration at startup, not added to the code snapshot. An oversized `.gitattributes` stops capture.
 
 ### Seleção do LLM por execução {#per-run-llm-selection}
 
@@ -258,8 +261,8 @@ A retomada é rigorosa de propósito. Os checkpoints só são reaproveitados qua
 revisaria a mesma coisa que a original:
 
 - Para retomar uma revisão do workspace, o commit base e as alterações não commitadas selecionadas devem coincidir com os da sessão original. `--resume` captura um novo snapshot uma única vez, valida os patches selecionados e usa esse mesmo snapshot nas tarefas restantes da Review. Não é necessário guardar o snapshot anterior nem o SHA do commit temporário.
-  Sessões antigas que liam a árvore de trabalho diretamente podem ser retomadas se for possível verificar as entradas registradas e os checkpoints. Os resultados concluídos mantêm sua origem. A retomada não inicia a Analysis nem lê o código diretamente da árvore de trabalho.
-  A comparação usa o diff selecionado e interpretado, não uma cópia byte a byte da árvore de trabalho. Adicionar ou remover a quebra de linha final de um arquivo não rastreado ou apenas trocar LF/CRLF produz o mesmo diff normalizado e permite retomar; uma edição substancial impede a retomada.
+  Sessões antigas que liam a árvore de trabalho diretamente podem ser retomadas se for possível verificar as entradas registradas. Se a versão anterior puder ter selecionado um arquivo omitido agora, a retomada é recusada. Se os atributos do Git alterarem as linhas adicionadas em relação a um checkpoint verificado da sessão antiga, o arquivo será revisado novamente. A retomada não inicia a Analysis nem lê o código diretamente da árvore de trabalho.
+  A comparação usa o diff selecionado e interpretado, não uma cópia byte a byte da árvore de trabalho. Adicionar um novo arquivo de texto comum ao índice ou alterar sua quebra de linha final não muda o diff normalizado. Trocar apenas os finais de linha LF/CRLF no texto também permite retomar. Já uma quebra de linha no destino de um link simbólico é significativa. Uma edição substancial impede a retomada.
 - o modo de revisão precisa coincidir: uma sessão de intervalo não pode ser retomada como uma de commit
 - a entrada resolvida precisa coincidir. A _grafia_ das refs não é comparada (`abc1234`
   e `abc1234def` indicam o mesmo commit), mas se as mesmas refs agora resolvem para um

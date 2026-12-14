@@ -524,6 +524,8 @@ func TestWorkspaceSelectionAcrossCommands(t *testing.T) {
 			writeWorkspaceResumeFile(t, repo, "added.go", "package p\n")
 			writeWorkspaceResumeFile(t, repo, ".gitignore", "ignored.go\n")
 			writeWorkspaceResumeFile(t, repo, "ignored.go", "not reviewed\n")
+			gitIn(t, repo, "init", "-q", "nested")
+			writeWorkspaceResumeFile(t, repo, "nested/inner.go", "package inner\n")
 			storage := t.TempDir()
 			t.Setenv("TMPDIR", storage)
 			t.Setenv("TMP", storage)
@@ -575,6 +577,7 @@ func TestWorkspaceSelectionAcrossCommands(t *testing.T) {
 			var plain, combined jsonOutput
 			run(&plain)
 			countSnapshots(0)
+			writeWorkspaceResumeFile(t, repo, "nested/inner.go", "package changed\n")
 			run(&combined, "--analysis")
 			countSnapshots(0)
 			if plain.Manifest == nil || combined.Manifest == nil || plain.Manifest.Input != combined.Manifest.Input || !slices.Equal(plain.Manifest.Coverage.Selected, combined.Manifest.Coverage.Selected) {

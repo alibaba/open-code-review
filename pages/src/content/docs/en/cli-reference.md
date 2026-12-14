@@ -144,6 +144,8 @@ staged + unstaged + untracked changes in the current directory's repo.
 > Every workspace review captures tracked files and non-ignored untracked files once, without changing your index, refs, or object store. The patch, source tools, and comment line numbers use that capture; subsequent edits belong to the next review. No external MCP server or setup command is started.
 > An untracked file larger than 8 MiB is omitted only if its path is new relative to the base. Preview and Review list the path (`snapshot_size_limit` in JSON). If the path existed in the base or is a `.gitattributes` file at any depth, capture stops: omitting attributes could change how other files are reviewed. Unresolved merges, submodules, skip-worktree or split indexes, and unsupported Git view overrides still prevent capture. There is no live-read fallback.
 
+Workspace reviews, including `--preview` and `--resume`, skip untracked nested Git repositories. Their files are not available to source tools. Capture stops if a nested repository replaces a file or directory in the base revision. Tracked submodules remain unsupported.
+
 Workspace `--preview` uses the same selection on a short-lived capture, without copying ordinary new files under excluded dependency directories such as `node_modules/`. It creates no session and contacts no model.
 
 Workspace reviews load project rules and validate their references at startup, independently of the code snapshot. Git-ignored rule inputs still apply but are not exposed as code. Invalid references stop the review. The resolved rule text and filters are frozen for the run and included in the rule configuration digest. Global rules and explicit `--rule` inputs are also loaded once at startup.
