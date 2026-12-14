@@ -7,7 +7,6 @@ import (
 	"context"
 	"fmt"
 	"io/fs"
-	"os"
 	"path"
 	"path/filepath"
 	"strings"
@@ -62,7 +61,7 @@ func safeInventoryPath(filePath string) bool {
 		!strings.HasSuffix(base, ".pem") && !strings.HasSuffix(base, ".key") && !strings.HasSuffix(base, ".p12") && !strings.HasSuffix(base, ".pfx")
 }
 
-func inventoryPathAllowed(name string, filter *rules.FileFilter) bool {
+func InventoryPathAllowed(name string, filter *rules.FileFilter) bool {
 	return safeInventoryPath(name) && ProviderDirPrefix(name) == "" && (filter == nil || !filter.IsUserExcluded(name))
 }
 
@@ -88,14 +87,23 @@ func RevisionInventoryPaths(ctx context.Context, repo, revision string, runner *
 		if !ok || len(fields) != 3 {
 			return nil, fmt.Errorf("invalid tree entry")
 		}
-		if fields[1] == "blob" && fields[0] != "120000" && inventoryPathAllowed(name, filter) {
+		if fields[1] == "blob" && fields[0] != "120000" && InventoryPathAllowed(name, filter) {
 			allowed[name] = true
 		}
 	}
 	return allowed, nil
 }
 
-func (set DiffSet) ChangeInventory(ctx context.Context, repo string, refs InputResolution, runner *gitcmd.Runner, filter *rules.FileFilter) ([]Change, error) {
+func (set DiffSet) ChangeInventory(ctx context.Context, repo string, refs InputResolution, runner *gitcmd.Runner, filter *rules.FileFilter, snapshot *WorkspaceSnapshot) ([]Change, error) {
+	if snapshot != nil {
+		if snapshot.Base != refs || snapshot.Runner == nil {
+			return nil, fmt.Errorf("workspace comparison does not match the captured input")
+		}
+		refs.ResolvedHead, runner = snapshot.Head, snapshot.Runner
+	}
+	if refs.ResolvedHead == "" {
+		return nil, fmt.Errorf("change inventory requires a pinned target")
+	}
 	paths := set.inventoryPathspecs()
 	oldPaths, err := RevisionInventoryPaths(ctx, repo, refs.ResolvedBase, runner, filter, paths...)
 	if err != nil {
@@ -114,13 +122,17 @@ func (set DiffSet) ChangeInventory(ctx context.Context, repo string, refs InputR
 		if reason == model.ExcludeGitignore || reason == model.ExcludeProviderDirectory && set.gitignore.Matches(name) {
 			return
 		}
-		newAllowed := newPaths[changed.NewPath]
-		if refs.ResolvedHead == "" && !changed.IsDeleted && inventoryPathAllowed(changed.NewPath, filter) {
-			info, err := os.Lstat(filepath.Join(repo, changed.NewPath))
-			newAllowed = err == nil && info.Mode().IsRegular()
+		entry := DescribeChange(changed, oldPaths[changed.OldPath], newPaths[changed.NewPath])
+		if snapshot != nil && snapshot.Omitted[name] && InventoryPathAllowed(name, filter) {
+			entry.ExcludedReason = model.ExcludeSnapshotSize.Description()
 		}
-		changes = append(changes, DescribeChange(changed, oldPaths[changed.OldPath], newAllowed))
+		changes = append(changes, entry)
 	})
+	if snapshot != nil {
+		for _, changed := range snapshot.excludedUntracked {
+			changes = append(changes, DescribeChange(changed, false, false))
+		}
+	}
 	return changes, ctx.Err()
 }
 

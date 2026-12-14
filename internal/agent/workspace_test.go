@@ -29,6 +29,7 @@ func TestWorkspaceVerificationInterruption(t *testing.T) {
 			if err := os.WriteFile(filepath.Join(repo, "a.go"), []byte("package example\n"), 0600); err != nil {
 				t.Fatal(err)
 			}
+			args := capturedArgs(t, Args{RepoDir: repo, Model: "test", ConcurrentTaskTimeout: 1})
 			synctest.Test(t, func(t *testing.T) {
 				ctx, cancel := context.WithCancel(t.Context())
 				defer cancel()
@@ -45,7 +46,8 @@ func TestWorkspaceVerificationInterruption(t *testing.T) {
 					<-verifyCtx.Done()
 					return nil, verifyCtx.Err()
 				})
-				agent := New(Args{RepoDir: repo, Model: "test", LLMClient: client, ConcurrentTaskTimeout: 1})
+				args.LLMClient = client
+				agent := New(args)
 				defer agent.Session().Finalize()
 				changes, err := agent.loadDiffs(ctx)
 				if err != nil {
@@ -82,12 +84,12 @@ func TestWorkspacePreviewAndReviewShareBaseline(test *testing.T) {
 	if err := os.WriteFile(filepath.Join(repo, "version.go"), []byte("package example\nconst Value = 3\n"), 0o644); err != nil {
 		test.Fatal(err)
 	}
-	previewAgent := &Agent{args: args}
+	previewAgent := &Agent{args: capturedArgs(test, args)}
 	preview, err := previewAgent.preview(context.Background())
 	if err != nil {
 		test.Fatal(err)
 	}
-	reviewAgent := &Agent{args: args}
+	reviewAgent := &Agent{args: capturedArgs(test, args)}
 	if _, err := reviewAgent.loadDiffs(context.Background()); err != nil {
 		test.Fatal(err)
 	}
@@ -108,6 +110,7 @@ func TestWorkspacePreviewAndReviewShareBaseline(test *testing.T) {
 	if err != nil || preview.TotalFiles != 0 {
 		test.Fatalf("preview fell back to staged changes: %+v %v", preview, err)
 	}
+	reviewAgent.args = capturedArgs(test, args)
 	if _, err := reviewAgent.loadDiffs(context.Background()); err != nil || len(reviewAgent.diffs) != 0 {
 		test.Fatalf("review fell back to staged changes: %+v %v", reviewAgent.diffs, err)
 	}
@@ -137,7 +140,7 @@ func TestWorkspacePreviewAndReviewDoNotUseIndex(test *testing.T) {
 			if err != nil || preview.TotalFiles != 0 {
 				test.Fatalf("preview fell back to staged content: %+v %v", preview, err)
 			}
-			review := &Agent{args: args}
+			review := &Agent{args: capturedArgs(test, args)}
 			if _, err := review.loadDiffs(context.Background()); err != nil || len(review.diffs) != 0 {
 				test.Fatalf("review fell back to staged content: %+v %v", review.diffs, err)
 			}

@@ -32,6 +32,7 @@ const DOC_SLUG_ORDER: readonly DocSlug[] = [
   'mcp',
   'viewer',
   'telemetry',
+  'coding-agents',
   'agent-skill',
   'claude-code',
   'cicd',

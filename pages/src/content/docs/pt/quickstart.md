@@ -96,5 +96,5 @@ ocr review --format json --audience agent > review.json
 - [Configuração](../configuration/): todas as variáveis de ambiente, chaves de configuração e provedores nativos.
 - [Referência da CLI](../cli-reference/): todos os subcomandos, flags e modos de saída.
 - [Regras de revisão](../review-rules/): personalize o que é revisado.
-- [Integrações](../integrations/agent-skill/): incorpore o OCR no Claude Code, em uma Agent skill ou no CI.
+- [Integrações](../integrations/coding-agents/) — configure o OCR no seu agente de código ou use o [guia de CI/CD](../integrations/ci/).
 - [FAQ](../faq/): erros conhecidos e como resolvê-los.

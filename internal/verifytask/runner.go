@@ -94,7 +94,7 @@ func newRunner(deps Deps, input Input, tpl *template.VerifyTemplate) (*Runner, e
 	}
 	withSides := toolsconfig.WithComparisonSides
 	if comparison.Mode == tool.ModeWorkspace {
-		withSides = toolsconfig.WithWorkspaceSides
+		withSides = toolsconfig.WithSnapshotSides
 	}
 	definitions, err = withSides(definitions)
 	if err != nil {
@@ -147,8 +147,8 @@ func openingMessages(task template.LlmConversation, comparison Comparison, backg
 	if comparison.Resolution.BaseIsEmpty {
 		old = "empty tree"
 	}
-	if comparison.Mode == tool.ModeWorkspace {
-		newSide = "working tree"
+	if comparison.Snapshot != nil {
+		newSide = comparison.Snapshot.Head
 	}
 	var replacements []string
 	for key, value := range map[string]any{

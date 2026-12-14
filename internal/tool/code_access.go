@@ -12,6 +12,13 @@ import (
 	"github.com/alibaba/open-code-review/internal/gitcmd"
 )
 
+func RevisionReader(repo, revision string, runner *gitcmd.Runner) FileReader {
+	if revision == "" {
+		return FileReader{RepoDir: repo, Mode: ModeEmpty, Runner: runner}
+	}
+	return FileReader{RepoDir: repo, Mode: ModeCommit, Ref: revision, Runner: runner.WithAttributeSource(revision)}
+}
+
 type CodeAccess struct {
 	newReader FileReader
 	oldReader FileReader
@@ -27,7 +34,11 @@ func NewReadOnlyRegistry(current *FileReader, access *CodeAccess, diffs DiffMap)
 	search.Access = access
 	registry.Register(reader)
 	registry.Register(finder)
-	registry.Register(NewFileReadDiff(diffs))
+	patches := NewFileReadDiff(diffs)
+	if current != nil {
+		patches.Omitted = current.Omitted
+	}
+	registry.Register(patches)
 	registry.Register(search)
 	return registry
 }
@@ -44,7 +55,7 @@ func NewComparisonCodeAccess(current, previous FileReader) (*CodeAccess, error) 
 
 var pinnedRevision = regexp.MustCompile(`^(?:[0-9a-f]{40}|[0-9a-f]{64})$`)
 
-func NewResolvedCodeAccess(repoDir string, mode ReviewMode, refs diff.InputResolution, runner *gitcmd.Runner) (*FileReader, *CodeAccess, error) {
+func NewResolvedCodeAccess(repoDir string, mode ReviewMode, refs diff.InputResolution, runner *gitcmd.Runner, snapshot *diff.WorkspaceSnapshot) (*FileReader, *CodeAccess, error) {
 	previous := FileReader{RepoDir: repoDir, Mode: ModeCommit, Ref: refs.ResolvedBase, Runner: runner}
 	if refs.BaseIsEmpty {
 		if refs.ResolvedBase != "" || mode == ModeRange {
@@ -54,20 +65,25 @@ func NewResolvedCodeAccess(repoDir string, mode ReviewMode, refs diff.InputResol
 	} else if !pinnedRevision.MatchString(refs.ResolvedBase) {
 		return nil, nil, fmt.Errorf("code access requires a pinned base commit or an empty tree")
 	}
+	var current FileReader
 	switch mode {
 	case ModeWorkspace:
-		if refs.ResolvedHead != "" || refs.ExactRange != "" {
-			return nil, nil, fmt.Errorf("workspace code access cannot have a resolved head or range")
+		if refs.ResolvedHead != "" || refs.ExactRange != "" || snapshot == nil || snapshot.Base != refs || snapshot.Runner == nil || !pinnedRevision.MatchString(snapshot.Head) {
+			return nil, nil, fmt.Errorf("workspace code access requires a matching captured snapshot")
 		}
+		current = RevisionReader(repoDir, snapshot.Head, snapshot.Runner)
+		current.Omitted = snapshot.Omitted
+		previous = RevisionReader(repoDir, refs.ResolvedBase, snapshot.Runner)
 	case ModeRange, ModeCommit:
-		if !pinnedRevision.MatchString(refs.ResolvedHead) {
+		if snapshot != nil || !pinnedRevision.MatchString(refs.ResolvedHead) {
 			return nil, nil, fmt.Errorf("code access requires a pinned target commit")
 		}
+		current = FileReader{RepoDir: repoDir, Mode: mode, Ref: refs.ResolvedHead, Runner: runner}
 	default:
 		return nil, nil, fmt.Errorf("unknown review mode: %d", mode)
 	}
-	current := FileReader{RepoDir: repoDir, Mode: mode, Ref: refs.ResolvedHead, Runner: runner}
-	return &current, &CodeAccess{newReader: current, oldReader: previous}, nil
+	access, err := NewComparisonCodeAccess(current, previous)
+	return &current, access, err
 }
 
 func (access *CodeAccess) execute(ctx context.Context, args map[string]any, current *FileReader, run func(*FileReader) (string, error)) (string, error) {

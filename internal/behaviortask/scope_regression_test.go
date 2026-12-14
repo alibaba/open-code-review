@@ -41,7 +41,7 @@ func TestBehaviorAndVerifyChangeInventory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	verify, err := set.ChangeInventory(t.Context(), input.RepoDir, input.Resolution, nil, &rules.FileFilter{Exclude: input.ExcludePatterns})
+	verify, err := set.ChangeInventory(t.Context(), input.RepoDir, input.Resolution, nil, &rules.FileFilter{Exclude: input.ExcludePatterns}, input.Snapshot)
 	if err != nil || !slices.Equal(verify, behavior.scope) {
 		t.Fatalf("Verify: %+v (%v)\nBehavior: %+v", verify, err, behavior.scope)
 	}

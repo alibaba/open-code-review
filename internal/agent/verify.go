@@ -6,7 +6,6 @@ package agent
 import (
 	"context"
 	"fmt"
-	"slices"
 	"time"
 
 	"github.com/alibaba/open-code-review/internal/diff"
@@ -66,28 +65,13 @@ func (a *Agent) verifyComments(ctx context.Context, candidates []model.LlmCommen
 		refs = *a.args.SealedInput
 	}
 	mode := tool.ParseReviewMode(a.args.From, a.args.To, a.args.Commit)
-	checkWorkspace := func(ctx context.Context) error {
-		if mode != tool.ModeWorkspace {
-			return nil
-		}
-		current, err := diff.NewWorkspaceProviderWithBase(a.args.RepoDir, refs, a.args.GitRunner).GetDiff(ctx)
-		if err != nil {
-			return fmt.Errorf("could not recheck the reviewed working tree")
-		}
-		if !slices.Equal(current, changes.Included) {
-			return fmt.Errorf("working tree no longer matches the reviewed changes")
-		}
-		return nil
-	}
-	if err := checkWorkspace(verifyCtx); err != nil {
-		return publish(candidates, err)
-	}
-	inventory, err := changes.ChangeInventory(verifyCtx, a.args.RepoDir, refs, a.args.GitRunner, a.args.FileFilter)
+	snapshot := a.args.WorkspaceSnapshot
+	inventory, err := changes.ChangeInventory(verifyCtx, a.args.RepoDir, refs, a.args.GitRunner, a.args.FileFilter, snapshot)
 	if err != nil {
 		return publish(candidates, fmt.Errorf("could not prepare the verification change inventory"))
 	}
 	input := verifytask.Input{RepoDir: a.args.RepoDir, Comments: candidates, Background: a.args.Background,
-		Comparison: verifytask.Comparison{Mode: mode, Resolution: refs, Diffs: changes.Included, Inventory: inventory},
+		Comparison: verifytask.Comparison{Mode: mode, Resolution: refs, Snapshot: snapshot, Diffs: changes.Included, Inventory: inventory},
 	}
 	fmt.Fprintf(stdout.Writer(), "[ocr] Verifying %d review comment(s) together\n", stats.Input)
 	runner, err := verifytask.NewRunner(verifytask.Deps{
@@ -104,9 +88,6 @@ func (a *Agent) verifyComments(ctx context.Context, candidates []model.LlmCommen
 	stats.Tokens = usage.TotalTokens
 	if len(decisions) == 0 {
 		return publish(candidates, runErr)
-	}
-	if err := checkWorkspace(ctx); err != nil {
-		return publish(candidates, err)
 	}
 	if err := ctx.Err(); err != nil {
 		return publish(candidates, err)

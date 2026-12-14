@@ -106,6 +106,11 @@ func TestReviewGlobalVerification(t *testing.T) {
 						if !strings.Contains(string(body.Messages), "downstream limit") || !strings.Contains(string(body.Messages), "answer is still zero") || !strings.Contains(string(body.Messages), "retain source evidence") {
 							t.Error("Verify did not receive all candidates and background")
 						}
+						if scenario == "workspace drift" {
+							if err := os.WriteFile(filepath.Join(repo, file), []byte("package example\nconst answer = 0\n"), 0600); err != nil {
+								t.Error(err)
+							}
+						}
 						name, payload = "file_read", `{"file_path":"sample.go"}`
 						if scenario == "range" {
 							name, payload = "file_read_diff", `{"path_array":["sample.go"]}`
@@ -127,11 +132,6 @@ func TestReviewGlobalVerification(t *testing.T) {
 							}
 						} else if !strings.Contains(string(body.Messages), "2|const answer = 42") {
 							t.Error("Verify did not read the reviewed side")
-						}
-						if scenario == "workspace drift" {
-							if err := os.WriteFile(filepath.Join(repo, file), []byte(target+"const addedDuringVerify = 1\n"), 0600); err != nil {
-								t.Error(err)
-							}
 						}
 						name, payload = "submit_verdicts", verdicts
 						if scenario == "commit" {
@@ -203,7 +203,7 @@ func TestReviewGlobalVerification(t *testing.T) {
 			switch scenario {
 			case "no candidates":
 				want = 0
-			case "disabled", "workspace drift":
+			case "disabled":
 				want = 2
 			case "partial":
 				wantContent = "answer is still zero"
@@ -211,7 +211,7 @@ func TestReviewGlobalVerification(t *testing.T) {
 			if (scenario == "no candidates" || scenario == "disabled") != (verifyCalls.Load() == 0) || len(report.Comments) != want || want == 1 && report.Comments[0].Content != wantContent {
 				t.Fatalf("calls=%d findings=%+v warnings=%+v", verifyCalls.Load(), report.Comments, report.Warnings)
 			}
-			if slices.ContainsFunc(report.Warnings, func(w agent.AgentWarning) bool { return w.Type == "verification_incomplete" }) != (scenario == "workspace drift" || scenario == "partial") {
+			if slices.ContainsFunc(report.Warnings, func(w agent.AgentWarning) bool { return w.Type == "verification_incomplete" }) != (scenario == "partial") {
 				t.Fatalf("unexpected warnings: %+v", report.Warnings)
 			}
 			sessionRepo, err := resolveRepoDir(repo)
@@ -235,11 +235,11 @@ func TestReviewGlobalVerification(t *testing.T) {
 				if verification.Status != "skipped" || verification.Reason != strings.ReplaceAll(scenario, " ", "_") || verification.Elapsed != "0s" {
 					t.Fatalf("skipped verification: %+v", verification)
 				}
-			case "partial", "workspace drift":
+			case "partial":
 				if verification.Status != "partial" || verification.Reason == "" {
 					t.Fatalf("incomplete verification: %+v", verification)
 				}
-				if scenario == "partial" && (len(verification.Decisions) != 1 || verification.Rejected != 1 || verification.Decisions[0].ID != "c1" || verification.Decisions[0].Comment.Content != "answer may exceed the downstream limit" || !strings.Contains(verification.Reason, "402")) {
+				if len(verification.Decisions) != 1 || verification.Rejected != 1 || verification.Decisions[0].ID != "c1" || verification.Decisions[0].Comment.Content != "answer may exceed the downstream limit" || !strings.Contains(verification.Reason, "402") {
 					t.Fatalf("partial decision: %+v", verification)
 				}
 			default:
@@ -254,7 +254,7 @@ func TestReviewGlobalVerification(t *testing.T) {
 					t.Fatalf("kept candidate: %+v", kept)
 				}
 			}
-			if (verification.Status == "skipped" || scenario == "workspace drift") && (verification.Decisions != nil || verification.Input != verification.Kept) {
+			if verification.Status == "skipped" && (verification.Decisions != nil || verification.Input != verification.Kept) {
 				t.Fatalf("unapplied verdicts leaked: %+v", verification)
 			}
 			assertPersistedVerification(t, sessionRepo, report)

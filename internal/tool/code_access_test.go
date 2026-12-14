@@ -249,13 +249,18 @@ func TestFileReadEmptyTreeOldSide(test *testing.T) {
 
 func TestWorkspaceCodeAccess(test *testing.T) {
 	current, previous := comparisonReaders(test)
-	current.Mode, current.Ref = ModeWorkspace, ""
-	_, access, err := NewResolvedCodeAccess(current.RepoDir, ModeWorkspace, diff.InputResolution{ResolvedBase: previous.Ref}, current.Runner)
+	writeTestFile(test, current.RepoDir, "untracked.txt", "untracked-marker\n")
+	snapshot, err := diff.CaptureWorkspace(test.Context(), current.RepoDir, diff.InputResolution{ResolvedBase: previous.Ref}, current.Runner)
 	if err != nil {
 		test.Fatal(err)
 	}
-	providers := comparisonProviders(&current, access)
-	baseline := comparisonProviders(&current, nil)
+	defer snapshot.Close()
+	reader, access, err := NewResolvedCodeAccess(current.RepoDir, ModeWorkspace, snapshot.Base, current.Runner, snapshot)
+	if err != nil {
+		test.Fatal(err)
+	}
+	providers := comparisonProviders(reader, access)
+	baseline := comparisonProviders(reader, nil)
 	var workers sync.WaitGroup
 	for index, provider := range providers {
 		args := comparisonArgs(provider.Tool().Name())
@@ -305,10 +310,9 @@ func TestWorkspaceCodeAccess(test *testing.T) {
 	workers.Wait()
 	writeTestFile(test, current.RepoDir, "version.txt", "later-marker\n")
 	got, err := providers[0].Execute(context.Background(), map[string]any{"file_path": "version.txt"})
-	if err != nil || !strings.Contains(got, "later-marker") {
-		test.Fatalf("new side stopped reading live content: %q %v", got, err)
+	if err != nil || !strings.Contains(got, "workspace-marker") {
+		test.Fatalf("new side did not use the captured content: %q %v", got, err)
 	}
-	writeTestFile(test, current.RepoDir, "untracked.txt", "untracked-marker\n")
 	for _, provider := range providers {
 		args := map[string]any{"file_path": "untracked.txt", "search_text": "untracked-marker", "query_name": "untracked.txt"}
 		got, err := provider.Execute(context.Background(), args)
@@ -333,7 +337,12 @@ func TestWorkspaceCodeAccess(test *testing.T) {
 			test.Fatal("new side fell back to the old path")
 		}
 	}
-	_, empty, err := NewResolvedCodeAccess(current.RepoDir, ModeWorkspace, diff.InputResolution{BaseIsEmpty: true}, current.Runner)
+	unborn, err := diff.CaptureWorkspace(test.Context(), current.RepoDir, diff.InputResolution{BaseIsEmpty: true}, current.Runner)
+	if err != nil {
+		test.Fatal(err)
+	}
+	defer unborn.Close()
+	_, empty, err := NewResolvedCodeAccess(current.RepoDir, ModeWorkspace, unborn.Base, current.Runner, unborn)
 	if err != nil {
 		test.Fatal(err)
 	}
@@ -349,8 +358,8 @@ func TestWorkspaceCodeAccess(test *testing.T) {
 			test.Fatalf("empty old tree source lost: %q %v", got, err)
 		}
 	}
-	for _, refs := range []diff.InputResolution{{}, {ResolvedBase: previous.Ref, ResolvedHead: previous.Ref}, {ResolvedBase: previous.Ref, ExactRange: "old..new"}, {ResolvedBase: previous.Ref, BaseIsEmpty: true}} {
-		if _, _, err := NewResolvedCodeAccess(current.RepoDir, ModeWorkspace, refs, current.Runner); err == nil {
+	for _, refs := range []diff.InputResolution{{}, {ResolvedBase: current.Ref}, {ResolvedBase: previous.Ref, ResolvedHead: previous.Ref}, {ResolvedBase: previous.Ref, ExactRange: "old..new"}, {ResolvedBase: previous.Ref, BaseIsEmpty: true}} {
+		if _, _, err := NewResolvedCodeAccess(current.RepoDir, ModeWorkspace, refs, current.Runner, snapshot); err == nil {
 			test.Fatalf("invalid workspace resolution accepted: %+v", refs)
 		}
 	}

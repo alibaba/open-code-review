@@ -352,7 +352,7 @@ func TestPreviewMatchesRunSelectedCoverage(t *testing.T) {
 		}
 	}
 
-	a := New(args)
+	a := New(capturedArgs(t, args))
 	if _, err := a.Run(context.Background()); err != nil {
 		t.Fatalf("Run error: %v", err)
 	}

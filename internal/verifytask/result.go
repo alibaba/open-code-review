@@ -19,6 +19,7 @@ type Input struct {
 type Comparison struct {
 	Mode       tool.ReviewMode
 	Resolution diff.InputResolution
+	Snapshot   *diff.WorkspaceSnapshot
 	Diffs      []model.Diff
 	Inventory  []diff.Change
 }

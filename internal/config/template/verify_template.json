@@ -19,7 +19,7 @@
   "COMPARISON_NOTES": {
     "range": "`old` is the resolved merge base of the supplied refs; `new` is the pinned target commit.",
     "commit": "`old` is the first parent (the empty tree for a root commit); `new` is the pinned reviewed commit.",
-    "workspace": "`old` is the pinned workspace base (the empty tree for an unborn branch). The captured patches include uncommitted changes; `new` code tools read the working tree, not HEAD."
+    "workspace": "`old` is the pinned workspace base (the empty tree for an unborn branch). `new` is the private snapshot of uncommitted changes captured for review, not the live working tree or HEAD."
   },
   "MAX_TOKENS": 200000,
   "MAX_COMPLETION_TOKENS": 16384,

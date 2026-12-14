@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/alibaba/open-code-review/internal/diff"
+	"github.com/alibaba/open-code-review/internal/gitcmd"
 	"github.com/alibaba/open-code-review/internal/model"
 	"github.com/alibaba/open-code-review/internal/tool"
 )
@@ -26,7 +27,7 @@ func TestVerifyRequiresPreparedComparison(t *testing.T) {
 		{"root commit", tool.ModeCommit, "", head, true, true},
 		{"workspace", tool.ModeWorkspace, base, "", false, true},
 		{"unborn", tool.ModeWorkspace, "", "", true, true},
-		{"missing snapshot", tool.ModeWorkspace, "", "", false, false},
+		{"missing snapshot", tool.ModeWorkspace, base, "", false, false},
 		{"unknown mode", tool.ModeEmpty, base, head, false, false},
 		{"moving base", tool.ModeRange, "main", head, false, false},
 		{"missing head", tool.ModeCommit, base, "", false, false},
@@ -37,6 +38,9 @@ func TestVerifyRequiresPreparedComparison(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			comparison := Comparison{Mode: test.mode, Resolution: diff.InputResolution{ResolvedBase: test.base, ResolvedHead: test.head, BaseIsEmpty: test.empty}}
+			if test.mode == tool.ModeWorkspace && test.name != "missing snapshot" {
+				comparison.Snapshot = &diff.WorkspaceSnapshot{Base: comparison.Resolution, Head: head, Runner: gitcmd.New(1)}
+			}
 			if _, err := prepareCodeTools(t.TempDir(), comparison, nil); (err == nil) != test.valid {
 				t.Fatalf("valid=%t, err=%v", test.valid, err)
 			}

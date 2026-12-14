@@ -143,7 +143,8 @@ type Args struct {
 	// SealedInput pins this run to commit endpoints a pre-flight resolve already
 	// froze, instead of resolving From/To/Commit or workspace HEAD again. Admission
 	// and code tools must use the same immutable endpoints as the diff.
-	SealedInput *diff.InputResolution
+	SealedInput       *diff.InputResolution
+	WorkspaceSnapshot *diff.WorkspaceSnapshot
 
 	// MaxTokensBudget caps the aggregate token usage (input+output) across the
 	// whole run; dispatch stops once the running total + a per-group look-ahead
@@ -281,7 +282,17 @@ func (a *Agent) Run(ctx context.Context) ([]model.LlmComment, error) {
 
 	// Keep later review work under the incoming parent, not the short-lived parse span.
 	parseCtx, diffSpan := telemetry.StartSpan(ctx, "diff.parse")
+	var decisions []fileDecision
+	var kept []model.Diff
+	var counts selectionCounts
 	comparison, err := a.loadDiffs(parseCtx)
+	if err == nil {
+		decisions = a.selectFiles(a.diffs)
+		kept, counts = summarizeSelection(decisions)
+		if snapshot := a.args.WorkspaceSnapshot; snapshot != nil {
+			err = snapshot.LoadSelectedContent(parseCtx, a.args.RepoDir, kept)
+		}
+	}
 	if err != nil {
 		diffSpan.End()
 		a.skipVerification(nil, "review_incomplete")
@@ -313,15 +324,11 @@ func (a *Agent) Run(ctx context.Context) ([]model.LlmComment, error) {
 	telemetry.SetAttr(diffSpan, "lines.deleted", int64(a.totalDeletions))
 	diffSpan.End()
 
-	// Build the read-only DiffMap from ALL parsed diffs (before filtering)
+	// Build the read-only DiffMap from ALL parsed diffs
 	// so the LLM can query diffs of related but filtered-out files.
 	a.injectDiffMap()
 	a.args.Tools.Freeze()
 
-	// Apply the one pre-dispatch selection — the same call `--preview` makes —
-	// so the set reported here is the set registerCoverage seals below.
-	decisions := a.selectFiles(a.diffs)
-	kept, counts := summarizeSelection(decisions)
 	totalChanged := len(a.diffs)
 	reviewCount := counts.Selected
 	fmt.Fprintf(stdout.Writer(), "[ocr] %d file(s) changed, reviewing %d in %s\n", totalChanged, reviewCount, a.args.RepoDir)
@@ -345,13 +352,16 @@ func (a *Agent) Run(ctx context.Context) ([]model.LlmComment, error) {
 		switch {
 		case counts.TooLarge > 0:
 			skipReason = "too_large"
+		case counts.NotCaptured > 0:
+			skipReason = string(model.ExcludeSnapshotSize)
 		case len(kept) > 0:
 			skipReason = "deleted"
 		}
 		telemetry.Event(ctx, "review.skipped",
 			telemetry.AnyToAttr("reason", skipReason),
 			telemetry.AnyToAttr("file.count", totalChanged),
-			telemetry.AnyToAttr("too_large.count", counts.TooLarge))
+			telemetry.AnyToAttr("too_large.count", counts.TooLarge),
+			telemetry.AnyToAttr("not_captured.count", counts.NotCaptured))
 	}
 
 	if len(a.diffs) == 0 {
@@ -359,7 +369,9 @@ func (a *Agent) Run(ctx context.Context) ([]model.LlmComment, error) {
 		// no.files.changed keeps firing for the case it always covered, so existing
 		// consumers are unaffected; it stayed silent when the size gate emptied the
 		// set, which is the reading review.skipped adds.
-		if counts.TooLarge > 0 {
+		if counts.NotCaptured > 0 {
+			fmt.Fprintf(stdout.Writer(), "[ocr] Workspace snapshot omitted %d oversized untracked file(s); no files selected for review.\n", counts.NotCaptured)
+		} else if counts.TooLarge > 0 {
 			fmt.Fprintf(stdout.Writer(), "[ocr] %d file(s) exceeded the token size limit; nothing left to review. Skipping review.\n", counts.TooLarge)
 		} else {
 			fmt.Fprintln(stdout.Writer(), "[ocr] No supported files changed. Skipping review.")
@@ -570,7 +582,7 @@ func (a *Agent) newDiffProvider() *diff.Provider {
 	// the sealed base already is that merge-base and merge-base(base, head) is base
 	// whenever base is an ancestor of head; commit mode keeps its first-parent
 	// comparison, which is derived from the commit rather than from its spelling.
-	// Workspace mode seals only its base and keeps reading the live working tree.
+	// Workspace mode has no user-authored new revision.
 	from, to, commit := a.args.From, a.args.To, a.args.Commit
 	if s := a.args.SealedInput; s != nil && s.ResolvedHead != "" {
 		switch {
@@ -598,14 +610,26 @@ func (a *Agent) newDiffProvider() *diff.Provider {
 func (a *Agent) loadDiffs(ctx context.Context) (diff.DiffSet, error) {
 	provider := a.newDiffProvider()
 
-	set, err := provider.GetDiffSet(ctx)
-	if err != nil {
-		return diff.DiffSet{}, fmt.Errorf("get diffs: %w", err)
-	}
-
-	for index := range set.Excluded {
-		set.Excluded[index].Diff = ""
-		set.Excluded[index].NewFileContent = ""
+	var set diff.DiffSet
+	if snapshot := a.args.WorkspaceSnapshot; snapshot != nil {
+		if err := ctx.Err(); err != nil {
+			return diff.DiffSet{}, err
+		}
+		set = snapshot.PreviewDiffs()
+		a.inputResolution = snapshot.Base
+	} else if a.manifestMode() == session.InputModeWorkspace {
+		return diff.DiffSet{}, errors.New("workspace review requires a captured snapshot")
+	} else {
+		var err error
+		set, err = provider.GetDiffSet(ctx)
+		if err != nil {
+			return diff.DiffSet{}, fmt.Errorf("get diffs: %w", err)
+		}
+		for index := range set.Excluded {
+			set.Excluded[index].Diff = ""
+			set.Excluded[index].NewFileContent = ""
+		}
+		a.inputResolution = provider.ResolveInput(ctx)
 	}
 	a.diffs = set.Included
 
@@ -613,7 +637,6 @@ func (a *Agent) loadDiffs(ctx context.Context) (diff.DiffSet, error) {
 	// git-backed provider and a live context are in hand; finalizeManifest reads
 	// these (never re-resolving) so the manifest records the input as it was at
 	// dispatch time, even on a later skipped or failed path.
-	a.inputResolution = provider.ResolveInput(ctx)
 	a.repoRemoteIdentity = provider.RemoteIdentity(ctx)
 
 	for i := range a.diffs {
@@ -622,22 +645,30 @@ func (a *Agent) loadDiffs(ctx context.Context) (diff.DiffSet, error) {
 		a.totalDeletions += d.Deletions
 	}
 
-	return set, nil
+	return set, ctx.Err()
 }
 
 // injectDiffMap builds a read-only DiffMap from parsed diffs and sets it
 // on the FileReadDiffProvider. Must be called after loadDiffs and before
 // any concurrent access to the registry.
 func (a *Agent) injectDiffMap() {
+	var omitted model.SnapshotOmissions
+	if snapshot := a.args.WorkspaceSnapshot; snapshot != nil {
+		omitted = snapshot.Omitted
+	}
 	m := make(map[string]string, len(a.diffs))
 	for i := range a.diffs {
 		d := &a.diffs[i]
+		if omitted[d.NewPath] {
+			continue
+		}
 		m[effectivePath(*d)] = d.Diff
 	}
 	dm := tool.NewDiffMap(m)
 	if p, ok := a.args.Tools.Get(tool.FileReadDiff.Name()); ok {
 		if frd, ok := p.(*tool.FileReadDiffProvider); ok {
 			frd.SetDiffMap(dm)
+			frd.Omitted = omitted
 		}
 	}
 }
@@ -883,9 +914,9 @@ func (a *Agent) applyResume(diffs []model.Diff) []model.Diff {
 			toDispatch = append(toDispatch, d)
 			continue
 		}
-		fingerprint := reviewItemFingerprint(mode, d)
-		item, ok := resume.CompletedReviewItem(fingerprint)
-		if !ok {
+		parent, equivalent := a.args.WorkspaceSnapshot.ReusableParentDiff(d)
+		item, ok := resume.CompletedReviewItem(reviewItemFingerprint(mode, parent))
+		if !equivalent || !ok {
 			toDispatch = append(toDispatch, d)
 			continue
 		}
@@ -897,7 +928,7 @@ func (a *Agent) applyResume(diffs []model.Diff) []model.Diff {
 		for _, cm := range item.Comments {
 			a.args.CommentCollector.Add(cm)
 		}
-		a.session.RecordReviewItemReused(effectivePath(d), d.OldPath, d.NewPath, fingerprint, resume.SessionID, item.Comments)
+		a.session.RecordReviewItemReused(effectivePath(d), d.OldPath, d.NewPath, reviewItemFingerprint(mode, d), resume.SessionID, item.Comments)
 		a.markReused(d)
 		reused++
 	}
@@ -941,6 +972,9 @@ func reviewItemFingerprint(mode string, d model.Diff) string {
 	// multi-file patch. Unified diff content lines always carry a marker, so
 	// trimming CR/LF here removes only that position-dependent delimiter.
 	diffText := strings.TrimRight(d.Diff, "\r\n")
+	if d.WorkspaceRegularAddition {
+		diffText = strings.TrimSuffix(diffText, "\n\\ No newline at end of file")
+	}
 	sum := sha256.Sum256([]byte(mode + "\x00" + d.OldPath + "\x00" + d.NewPath + "\x00" + diffText))
 	return fmt.Sprintf("%x", sum)
 }
@@ -986,6 +1020,8 @@ func (a *Agent) manifestMode() string {
 func (a *Agent) manifestInput() session.ManifestInput {
 	in := session.ManifestInput{Mode: a.manifestMode()}
 	switch in.Mode {
+	case session.InputModeWorkspace:
+		in.WorkspaceSnapshot = a.args.WorkspaceSnapshot != nil
 	case session.InputModeRange:
 		in.RequestedFrom = a.args.From
 		in.RequestedHead = a.args.To
