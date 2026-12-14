@@ -12,8 +12,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/alibaba/open-code-review/internal/codescope"
 	"github.com/alibaba/open-code-review/internal/config/rules"
 	"github.com/alibaba/open-code-review/internal/diff"
+	"github.com/alibaba/open-code-review/internal/tool"
 )
 
 func TestBehaviorAndVerifyChangeInventory(t *testing.T) {
@@ -41,9 +43,13 @@ func TestBehaviorAndVerifyChangeInventory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	verify, err := set.ChangeInventory(t.Context(), input.RepoDir, input.Resolution, nil, &rules.FileFilter{Exclude: input.ExcludePatterns}, input.Snapshot)
-	if err != nil || !slices.Equal(verify, behavior.scope) {
-		t.Fatalf("Verify: %+v (%v)\nBehavior: %+v", verify, err, behavior.scope)
+	paths, err := codescope.New(t.Context(), codescope.Input{RepoDir: input.RepoDir, Mode: tool.ModeRange, Resolution: input.Resolution, Filter: &rules.FileFilter{Exclude: input.ExcludePatterns}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	verify := set.ChangeInventory(input.Snapshot, paths.Describe)
+	if !slices.Equal(verify, behavior.scope) {
+		t.Fatalf("Verify: %+v\nBehavior: %+v", verify, behavior.scope)
 	}
 	var excluded []string
 	for _, entry := range verify {
@@ -138,14 +144,6 @@ func TestFileFindPreservesWhitespacePaths(test *testing.T) {
 	}
 }
 
-func TestFileFindFallbackUsesAuthorizedNames(test *testing.T) {
-	code := &codeTools{allowed: map[string]map[string]bool{"new": {"service/main.go": true, "service.go": false}}}
-	observation, err := code.execute(test.Context(), "file_find", map[string]any{"query_name": "service"})
-	if err != nil || observation.ReturnedContent != "service/main.go" || observation.Truncated {
-		test.Fatalf("find: %+v %v", observation, err)
-	}
-}
-
 func TestInvalidUTF8PathIsMetadataOnly(test *testing.T) {
 	name := "source-" + string([]byte{0xff}) + ".go"
 	input := fixture(test)
@@ -166,7 +164,7 @@ func TestInvalidUTF8PathIsMetadataOnly(test *testing.T) {
 	if err != nil {
 		test.Fatal(err)
 	}
-	if code.allowed["new"][name] {
+	if code.Allows("new", name) {
 		test.Fatal("invalid name is in tool scope")
 	}
 	for _, change := range code.scope {

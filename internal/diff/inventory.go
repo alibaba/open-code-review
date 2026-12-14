@@ -94,25 +94,7 @@ func RevisionInventoryPaths(ctx context.Context, repo, revision string, runner *
 	return allowed, nil
 }
 
-func (set DiffSet) ChangeInventory(ctx context.Context, repo string, refs InputResolution, runner *gitcmd.Runner, filter *rules.FileFilter, snapshot *WorkspaceSnapshot) ([]Change, error) {
-	if snapshot != nil {
-		if snapshot.Base != refs || snapshot.Runner == nil {
-			return nil, fmt.Errorf("workspace comparison does not match the captured input")
-		}
-		refs.ResolvedHead, runner = snapshot.Head, snapshot.Runner
-	}
-	if refs.ResolvedHead == "" {
-		return nil, fmt.Errorf("change inventory requires a pinned target")
-	}
-	paths := set.inventoryPathspecs()
-	oldPaths, err := RevisionInventoryPaths(ctx, repo, refs.ResolvedBase, runner, filter, paths...)
-	if err != nil {
-		return nil, err
-	}
-	newPaths, err := RevisionInventoryPaths(ctx, repo, refs.ResolvedHead, runner, filter, paths...)
-	if err != nil {
-		return nil, err
-	}
+func (set DiffSet) ChangeInventory(snapshot *WorkspaceSnapshot, describe func(model.Diff) Change) []Change {
 	changes := make([]Change, 0, len(set.Included))
 	set.ForEachInOrder(func(changed model.Diff, reason model.ExcludeReason) {
 		name := changed.NewPath
@@ -122,35 +104,12 @@ func (set DiffSet) ChangeInventory(ctx context.Context, repo string, refs InputR
 		if reason == model.ExcludeGitignore || reason == model.ExcludeProviderDirectory && set.gitignore.Matches(name) {
 			return
 		}
-		entry := DescribeChange(changed, oldPaths[changed.OldPath], newPaths[changed.NewPath])
-		if snapshot != nil && snapshot.Omitted[name] && InventoryPathAllowed(name, filter) {
-			entry.ExcludedReason = model.ExcludeSnapshotSize.Description()
-		}
-		changes = append(changes, entry)
+		changes = append(changes, describe(changed))
 	})
 	if snapshot != nil {
 		for _, changed := range snapshot.excludedUntracked {
 			changes = append(changes, DescribeChange(changed, false, false))
 		}
 	}
-	return changes, ctx.Err()
-}
-
-func (set DiffSet) inventoryPathspecs() []string {
-	const maxPathspecBytes = 16 * 1024
-	var paths []string
-	bytes := 0
-	for _, changed := range set.Included {
-		for _, name := range []string{changed.OldPath, changed.NewPath} {
-			if name == "" || name == "/dev/null" || len(paths) > 0 && name == paths[len(paths)-1] {
-				continue
-			}
-			bytes += len(name) + 1
-			if bytes > maxPathspecBytes {
-				return nil
-			}
-			paths = append(paths, name)
-		}
-	}
-	return paths
+	return changes
 }

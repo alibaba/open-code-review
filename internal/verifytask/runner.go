@@ -12,9 +12,9 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/alibaba/open-code-review/internal/codescope"
 	"github.com/alibaba/open-code-review/internal/config/template"
 	"github.com/alibaba/open-code-review/internal/config/toolsconfig"
-	"github.com/alibaba/open-code-review/internal/gitcmd"
 	"github.com/alibaba/open-code-review/internal/llm"
 	"github.com/alibaba/open-code-review/internal/llmloop"
 	"github.com/alibaba/open-code-review/internal/session"
@@ -33,13 +33,12 @@ type Deps struct {
 	NewRequestMeta   func(string, session.TaskType, int) llm.RequestMeta
 	MaxTokensBudget  int64
 	MaxContextTokens int
-	GitRunner        *gitcmd.Runner
 	ToolRecorder     ToolRecorder
 }
 
 type Runner struct {
 	store        *ledger
-	tools        *tool.Registry
+	tools        *codescope.Tools
 	loop         *llmloop.Runner
 	toolRecorder ToolRecorder
 	messages     []llm.Message
@@ -57,17 +56,10 @@ func NewRunner(deps Deps, input Input) (*Runner, error) {
 }
 
 func newRunner(deps Deps, input Input, tpl *template.VerifyTemplate) (*Runner, error) {
-	if input.RepoDir == "" {
-		return nil, fmt.Errorf("verify requires a repository")
-	}
 	comparison := input.Comparison
 	candidates, err := newCandidates(input.Comments)
 	if err != nil {
 		return nil, err
-	}
-	git := deps.GitRunner
-	if git == nil {
-		git = gitcmd.New(1)
 	}
 	contextLimit := tpl.MaxTokens
 	if deps.MaxContextTokens > 0 {
@@ -79,11 +71,10 @@ func newRunner(deps Deps, input Input, tpl *template.VerifyTemplate) (*Runner, e
 	if deps.LLMClient == nil || deps.Model == "" || deps.Session == nil {
 		return nil, fmt.Errorf("verify requires the review client, model and session")
 	}
-	registry, err := prepareCodeTools(input.RepoDir, comparison, git)
-	if err != nil {
-		return nil, err
+	if comparison.tools == nil {
+		return nil, fmt.Errorf("verify requires a prepared comparison")
 	}
-	runner := &Runner{tools: registry, store: newLedger(candidates)}
+	runner := &Runner{tools: comparison.tools, store: newLedger(candidates)}
 	catalog, err := toolsconfig.LoadDefault()
 	if err != nil {
 		return nil, err
@@ -231,8 +222,7 @@ func (runner *Runner) executeTool(ctx context.Context, taskKey string, call llm.
 		return llmloop.ToolOutcome{Action: llmloop.Complete, Content: "Already completed."}
 	}
 	name, arguments := call.Function.Name, call.Function.Arguments
-	provider, known := runner.tools.Get(name)
-	if !known && name != "submit_verdicts" {
+	if name != "submit_verdicts" && !runner.tools.Supports(name) {
 		return llmloop.ToolOutcome{Content: tool.NotAvailableMsg}
 	}
 	number := runner.toolRecorder.RecordToolCall(name)
@@ -259,7 +249,15 @@ func (runner *Runner) executeTool(ctx context.Context, taskKey string, call llm.
 		var args map[string]any
 		err = json.Unmarshal([]byte(arguments), &args)
 		if err == nil {
-			out.Content, err = provider.Execute(ctx, args)
+			var result codescope.Result
+			result, err = runner.tools.Execute(ctx, name, args)
+			out.Content = result.Content
+			if result.HasExcerpts {
+				out.Content += "\nNote: " + tool.SearchExcerptHint
+			}
+			if result.Truncated {
+				out.Content += "\nNote: Showing the first 100 files. Narrow query_name to see more."
+			}
 		}
 		if err != nil {
 			out.Content = "Error: " + err.Error()

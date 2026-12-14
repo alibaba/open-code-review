@@ -9,9 +9,10 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
+
+	"github.com/alibaba/open-code-review/internal/codescope"
 )
 
 func TestSearchDeniedPathsNeverReturned(test *testing.T) {
@@ -105,25 +106,6 @@ func TestLargeDeniedInventory(test *testing.T) {
 	}
 }
 
-func TestLiteralPathBatches(test *testing.T) {
-	groups := [][]string{{"first.go"}, {"old.go", "new.go"}, {strings.Repeat("x", scopedPathBytes-40)}}
-	batches, err := literalPathBatches(groups)
-	if err != nil || len(batches) != 2 || !slices.Equal(batches[0], []string{":(top,literal)first.go", ":(top,literal)old.go", ":(top,literal)new.go"}) {
-		test.Fatalf("path batches: %+v %v", batches, err)
-	}
-	for _, batch := range batches {
-		if len(strings.Join(batch, "\x00"))+1 > scopedPathBytes {
-			test.Fatal("oversized path batch")
-		}
-	}
-	if _, err := literalPathBatches([][]string{{strings.Repeat("x", scopedPathBytes)}}); err == nil {
-		test.Fatal("oversized group accepted")
-	}
-	if batches, err := literalPathBatches(nil); err != nil || len(batches) != 0 {
-		test.Fatalf("empty scope broadened: %+v %v", batches, err)
-	}
-}
-
 func TestScopedSearchBatchesAndPatterns(test *testing.T) {
 	input := fixture(test)
 	paths := make([]string, 480)
@@ -165,7 +147,7 @@ func TestScopedSearchBatchesAndPatterns(test *testing.T) {
 			test.Fatalf("patterns %v: matches=%d truncated=%t error=%v", fixture.patterns, len(observation.Locations), observation.Truncated, err)
 		}
 	}
-	for _, patterns := range [][]any{{"../escape"}, {strings.Repeat("x", scopedPathBytes+1)}, {":(invalid-magic)"}} {
+	for _, patterns := range [][]any{{"../escape"}, {strings.Repeat("x", codescope.PathBytes+1)}, {":(invalid-magic)"}} {
 		if _, err := code.execute(test.Context(), "code_search", map[string]any{"search_text": "needle", "file_patterns": patterns}); err == nil {
 			test.Fatalf("invalid patterns accepted: %v", patterns)
 		}

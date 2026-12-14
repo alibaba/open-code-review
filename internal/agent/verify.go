@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/alibaba/open-code-review/internal/codescope"
 	"github.com/alibaba/open-code-review/internal/diff"
 	"github.com/alibaba/open-code-review/internal/model"
 	"github.com/alibaba/open-code-review/internal/session"
@@ -65,17 +66,19 @@ func (a *Agent) verifyComments(ctx context.Context, candidates []model.LlmCommen
 		refs = *a.args.SealedInput
 	}
 	mode := tool.ParseReviewMode(a.args.From, a.args.To, a.args.Commit)
-	snapshot := a.args.WorkspaceSnapshot
-	inventory, err := changes.ChangeInventory(verifyCtx, a.args.RepoDir, refs, a.args.GitRunner, a.args.FileFilter, snapshot)
+	comparison, err := verifytask.PrepareComparison(verifyCtx, codescope.Input{
+		RepoDir: a.args.RepoDir, Mode: mode, Resolution: refs,
+		Snapshot: a.args.WorkspaceSnapshot, GitRunner: a.args.GitRunner, Filter: a.args.FileFilter,
+	}, changes)
 	if err != nil {
 		return publish(candidates, fmt.Errorf("could not prepare the verification change inventory"))
 	}
-	input := verifytask.Input{RepoDir: a.args.RepoDir, Comments: candidates, Background: a.args.Background,
-		Comparison: verifytask.Comparison{Mode: mode, Resolution: refs, Snapshot: snapshot, Diffs: changes.Included, Inventory: inventory},
+	input := verifytask.Input{Comments: candidates, Background: a.args.Background,
+		Comparison: comparison,
 	}
 	fmt.Fprintf(stdout.Writer(), "[ocr] Verifying %d review comment(s) together\n", stats.Input)
 	runner, err := verifytask.NewRunner(verifytask.Deps{
-		LLMClient: a.args.LLMClient, Model: a.args.Model, GitRunner: a.args.GitRunner,
+		LLMClient: a.args.LLMClient, Model: a.args.Model,
 		ToolRecorder: a.runner,
 		Session:      a.session, NewRequestMeta: a.newRequestMeta, MaxContextTokens: a.args.Template.MaxTokens, MaxTokensBudget: remaining,
 	}, input)

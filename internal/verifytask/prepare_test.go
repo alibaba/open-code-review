@@ -41,7 +41,7 @@ func TestVerifyRequiresPreparedComparison(t *testing.T) {
 			if test.mode == tool.ModeWorkspace && test.name != "missing snapshot" {
 				comparison.Snapshot = &diff.WorkspaceSnapshot{Base: comparison.Resolution, Head: head, Runner: gitcmd.New(1)}
 			}
-			if _, err := prepareCodeTools(t.TempDir(), comparison, nil); (err == nil) != test.valid {
+			if err := tool.ValidateComparison(comparison.Mode, comparison.Resolution, comparison.Snapshot); (err == nil) != test.valid {
 				t.Fatalf("valid=%t, err=%v", test.valid, err)
 			}
 		})

@@ -209,8 +209,13 @@ single commit introduced).
 
 Commit and range reviews omit changed paths matched by the root `.gitignore`
 in the target commit (`--commit` or the resolved `--to`), not the working tree.
-Analysis uses the same rule for its change list. An ignored file can still be
-read as context; use `--exclude` to prevent Analysis from reading it.
+Verify and Analysis use the same rule for their change lists. An ignored file
+can still be read as context. In all review modes, `--exclude` and `rule.json`
+exclusions prevent Verify and Analysis tools from reading matching files or
+patches, searching their contents, or finding them by name on either side of
+the comparison. The change list can still show paths and exclusion reasons.
+For a rename, a match on either path hides the whole patch. A path that does
+not match remains readable as context on its own side of the comparison.
 
 In a partial clone, Analysis reads local objects first. If a required blob is
 missing, Git fetches it from the configured promisor remote, subject to Git's

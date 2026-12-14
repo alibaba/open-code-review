@@ -4,27 +4,23 @@
 package verifytask
 
 import (
-	"github.com/alibaba/open-code-review/internal/gitcmd"
-	"github.com/alibaba/open-code-review/internal/tool"
+	"context"
+
+	"github.com/alibaba/open-code-review/internal/codescope"
+	"github.com/alibaba/open-code-review/internal/diff"
 )
 
-func prepareCodeTools(repo string, comparison Comparison, git *gitcmd.Runner) (*tool.Registry, error) {
-	target, access, err := tool.NewResolvedCodeAccess(repo, comparison.Mode, comparison.Resolution, git, comparison.Snapshot)
+func PrepareComparison(ctx context.Context, input codescope.Input, changes diff.DiffSet) (Comparison, error) {
+	paths, err := codescope.New(ctx, input)
 	if err != nil {
-		return nil, err
+		return Comparison{}, err
 	}
-	paths := make(map[string]string, len(comparison.Diffs))
-	for _, change := range comparison.Diffs {
-		if target.Omitted[change.NewPath] {
-			continue
-		}
-		path := change.NewPath
-		if change.IsDeleted {
-			path = change.OldPath
-		}
-		paths[path] = change.Diff
+	tools, err := paths.Tools(changes.Included)
+	if err != nil {
+		return Comparison{}, err
 	}
-	registry := tool.NewReadOnlyRegistry(target, access, tool.NewDiffMap(paths))
-	registry.Freeze()
-	return registry, nil
+	return Comparison{
+		Mode: input.Mode, Resolution: input.Resolution, Snapshot: input.Snapshot,
+		tools: tools, Inventory: changes.ChangeInventory(input.Snapshot, paths.Describe),
+	}, ctx.Err()
 }

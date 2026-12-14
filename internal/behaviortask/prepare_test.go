@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alibaba/open-code-review/internal/codescope"
 	"github.com/alibaba/open-code-review/internal/config/rules"
 	"github.com/alibaba/open-code-review/internal/diff"
 	"github.com/alibaba/open-code-review/internal/gitcmd"
@@ -334,12 +335,12 @@ func TestExactPathspecsRespectArgumentBudget(test *testing.T) {
 	for index := range 1000 {
 		groups = append(groups, []string{fmt.Sprintf("parent/sibling-[%d]", index)})
 	}
-	batches, err := pathBatches(groups, exactFilePathspec)
+	batches, err := codescope.PathBatches(groups, exactFilePathspec)
 	if err != nil || len(batches) < 2 {
 		test.Fatalf("batches=%d err=%v", len(batches), err)
 	}
 	for _, args := range batches {
-		if len(strings.Join(args, "\x00"))+1 > scopedPathBytes {
+		if len(strings.Join(args, "\x00"))+1 > codescope.PathBytes {
 			test.Fatal("oversized Git argument list")
 		}
 	}
@@ -390,16 +391,20 @@ func TestPrepareSnapshotScope(test *testing.T) {
 	if err != nil {
 		test.Fatal(err)
 	}
-	if len(code.scope) != 7 || len(code.diffs) != 1 || code.diffs["main.go"].Diff == "" {
+	if len(code.scope) != 7 || len(code.Diffs) != 1 || code.Diffs["main.go"].Diff == "" {
 		test.Fatalf("incorrect snapshot scope: %+v", code.scope)
 	}
 	if err := os.Remove(filepath.Join(repo, "main.go")); err != nil {
 		test.Fatal(err)
 	}
 	filter := &rules.FileFilter{Exclude: input.ExcludePatterns}
-	verify, err := snapshot.PreviewDiffs().ChangeInventory(test.Context(), repo, input.Resolution, nil, filter, snapshot)
-	if err != nil || !slices.Equal(verify, code.scope) {
-		test.Fatalf("Verify: %+v (%v)\nBehavior: %+v", verify, err, code.scope)
+	paths, err := codescope.New(test.Context(), codescope.Input{RepoDir: repo, Mode: tool.ModeWorkspace, Resolution: input.Resolution, Filter: filter, Snapshot: snapshot})
+	if err != nil {
+		test.Fatal(err)
+	}
+	verify := snapshot.PreviewDiffs().ChangeInventory(snapshot, paths.Describe)
+	if !slices.Equal(verify, code.scope) {
+		test.Fatalf("Verify: %+v\nBehavior: %+v", verify, code.scope)
 	}
 	for _, change := range prepared.Diffs {
 		if change.NewFileContent != "" || (change.Diff != "") != (change.NewPath == "main.go") {
@@ -439,8 +444,8 @@ func TestPrepareFixedInput(test *testing.T) {
 	if err != nil {
 		test.Fatal(err)
 	}
-	if len(prepared.Diffs) != 5 || len(code.diffs) != 4 {
-		test.Fatalf("changes=%+v visible=%d", prepared.Diffs, len(code.diffs))
+	if len(prepared.Diffs) != 5 || len(code.Diffs) != 4 {
+		test.Fatalf("changes=%+v visible=%d", prepared.Diffs, len(code.Diffs))
 	}
 	for _, changed := range prepared.Diffs {
 		if changed.NewFileContent != "" {
@@ -453,8 +458,8 @@ func TestPrepareFixedInput(test *testing.T) {
 			test.Fatalf("missing diff: %+v", changed)
 		}
 	}
-	if !code.diffs["added.go"].IsNew || !code.diffs["deleted.go"].IsDeleted || !code.diffs["renamed.go"].IsRenamed {
-		test.Fatalf("change kinds: %+v", code.diffs)
+	if !code.Diffs["added.go"].IsNew || !code.Diffs["deleted.go"].IsDeleted || !code.Diffs["renamed.go"].IsRenamed {
+		test.Fatalf("change kinds: %+v", code.Diffs)
 	}
 	input.Resolution.ResolvedHead = strings.Repeat("f", 40)
 	if _, err := PrepareInput(test.Context(), input); err == nil {

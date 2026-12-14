@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/alibaba/open-code-review/internal/codescope"
 	"github.com/alibaba/open-code-review/internal/config/template"
 	"github.com/alibaba/open-code-review/internal/diff"
 	"github.com/alibaba/open-code-review/internal/llm"
@@ -36,13 +37,13 @@ func readSection[Value any](t *testing.T, text, heading string) Value {
 
 func TestVerifyOpeningRequest(t *testing.T) {
 	input := verifyInput(t)
-	input.Comparison.Diffs = []model.Diff{
+	diffs := []model.Diff{
 		{IsNew: true, NewPath: "add.go", Diff: "+added-not-in-opening"},
 		{IsDeleted: true, OldPath: "delete.go", Diff: "-deleted-not-in-opening"},
 		{OldPath: "modify.go", NewPath: "modify.go", NewFileContent: "modified-not-in-opening"},
 		{IsRenamed: true, OldPath: "old.go", NewPath: "new.go"},
 	}
-	for _, changed := range input.Comparison.Diffs {
+	for _, changed := range diffs {
 		input.Comparison.Inventory = append(input.Comparison.Inventory, diff.DescribeChange(changed, true, true))
 	}
 	input.Comparison.Inventory = append(input.Comparison.Inventory, diff.DescribeChange(model.Diff{IsNew: true, NewPath: ".env"}, false, false))
@@ -147,7 +148,7 @@ func (client replayClient) CompletionsWithCtx(_ context.Context, request llm.Cha
 func verifyInput(t *testing.T) Input {
 	t.Helper()
 	return Input{
-		RepoDir: t.TempDir(), Comparison: Comparison{Mode: tool.ModeRange, Resolution: diff.InputResolution{
+		Comparison: Comparison{Mode: tool.ModeRange, tools: &codescope.Tools{}, Resolution: diff.InputResolution{
 			ResolvedBase: strings.Repeat("a", 40), ResolvedHead: strings.Repeat("b", 40),
 		}}, Comments: []model.LlmComment{{Path: "a", Content: "A"}, {Path: "b", Content: "B"}},
 	}

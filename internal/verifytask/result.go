@@ -4,13 +4,13 @@
 package verifytask
 
 import (
+	"github.com/alibaba/open-code-review/internal/codescope"
 	"github.com/alibaba/open-code-review/internal/diff"
 	"github.com/alibaba/open-code-review/internal/model"
 	"github.com/alibaba/open-code-review/internal/tool"
 )
 
 type Input struct {
-	RepoDir    string
 	Comparison Comparison
 	Background string
 	Comments   []model.LlmComment
@@ -20,7 +20,7 @@ type Comparison struct {
 	Mode       tool.ReviewMode
 	Resolution diff.InputResolution
 	Snapshot   *diff.WorkspaceSnapshot
-	Diffs      []model.Diff
+	tools      *codescope.Tools
 	Inventory  []diff.Change
 }
 

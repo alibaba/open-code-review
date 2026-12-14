@@ -24,6 +24,75 @@ import (
 	"github.com/alibaba/open-code-review/internal/verifytask"
 )
 
+func TestVerifyRespectsExcludedPaths(t *testing.T) {
+	for _, mode := range []string{"workspace", "commit", "range"} {
+		t.Run(mode, func(t *testing.T) {
+			repo := initTestGitRepo(t)
+			if err := os.MkdirAll(filepath.Join(repo, "src/sensitive"), 0700); err != nil {
+				t.Fatal(err)
+			}
+			const private = "src/sensitive/config.go"
+			commitFile(t, repo, private, "package config\nconst marker = PRIVATE_OLD\n", "Base")
+			for path, content := range map[string]string{
+				private:     "package config\nconst marker = PRIVATE_NEW\n",
+				"sample.go": "package sample\nconst marker = 42\n",
+			} {
+				if err := os.WriteFile(filepath.Join(repo, path), []byte(content), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			gitIn(t, repo, "add", ".")
+			args := []string{"--repo", repo, "--effort", "low", "--exclude", "**/sensitive/**", "--format", "json", "-o", filepath.Join(t.TempDir(), "result.json")}
+			if mode != "workspace" {
+				gitIn(t, repo, "commit", "-qm", "Change both files")
+				if mode == "commit" {
+					args = append(args, "--commit", "HEAD")
+				} else {
+					args = append(args, "--from", "HEAD~1", "--to", "HEAD")
+				}
+			}
+			steps := []struct{ want, tool, args string }{
+				{"excluded_reason", "file_read_diff", `{"path_array":["sample.go","src/sensitive/config.go"]}`},
+				{"+const marker = 42", "file_read", `{"file_path":"src/sensitive/config.go"}`},
+				{"unavailable in the authorized new scope", "file_read", `{"file_path":"src/sensitive/config.go","side":"old"}`},
+				{"unavailable in the authorized old scope", "file_find", `{"query_name":"config.go"}`},
+				{"No authorized files", "code_search", `{"search_text":"marker"}`},
+				{"2|const marker = 42", "submit_verdicts", `{"verdicts":[{"id":"c0","fact":"supported"}]}`},
+			}
+			var reviewed atomic.Bool
+			var calls atomic.Int32
+			startFakeLLM(t, http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+				var packet struct {
+					Tools    []struct{ Name string }
+					Messages []json.RawMessage
+				}
+				if err := json.NewDecoder(request.Body).Decode(&packet); err != nil || len(packet.Messages) == 0 {
+					t.Errorf("unexpected request: %v", err)
+					return
+				}
+				name, payload := "task_done", `{"state":"DONE"}`
+				if slices.ContainsFunc(packet.Tools, func(def struct{ Name string }) bool { return def.Name == "submit_verdicts" }) {
+					index := int(calls.Add(1)) - 1
+					last := string(packet.Messages[len(packet.Messages)-1])
+					if index >= len(steps) || !strings.Contains(last, steps[index].want) || strings.Contains(last, "PRIVATE_") || index == 0 && !strings.Contains(last, private) {
+						t.Errorf("unexpected Verify input at step %d: %s", index, last)
+						http.Error(writer, "unexpected Verify input", http.StatusBadRequest)
+						return
+					}
+					name, payload = steps[index].tool, steps[index].args
+				} else if !reviewed.Swap(true) {
+					name, payload = "code_comment", `{"comments":[{"path":"sample.go","content":"Check marker","existing_code":"const marker = 42","severity":"high"}]}`
+				}
+				writer.Header().Set("Content-Type", "application/json")
+				fmt.Fprintf(writer, `{"id":"msg","type":"message","role":"assistant","model":"claude-test","content":[{"type":"tool_use","id":"tool","name":%q,"input":%s}],"stop_reason":"tool_use","usage":{"input_tokens":10,"output_tokens":5}}`, name, payload)
+			}))
+			if err := runReview(args); err != nil || int(calls.Load()) != len(steps) {
+				t.Fatalf("Verify calls=%d, err=%v", calls.Load(), err)
+			}
+		})
+	}
+}
+
 func TestReviewGlobalVerification(t *testing.T) {
 	for _, scenario := range []string{"range", "commit", "root", "workspace", "unborn", "workspace drift", "partial", "budget", "disabled", "no candidates", "resume"} {
 		t.Run(scenario, func(t *testing.T) {
@@ -175,7 +244,7 @@ func TestReviewGlobalVerification(t *testing.T) {
 			}
 			report := run()
 			if scenario == "range" || scenario == "commit" {
-				failedTool, expectedError := "file_read", "missing.go"
+				failedTool, expectedError := "file_read", "unavailable in the authorized new scope"
 				wantCalls := map[string]int64{"code_comment": 1, "file_read": 1, "file_read_diff": 1, "submit_verdicts": 1}
 				if scenario == "commit" {
 					failedTool, expectedError = "submit_verdicts", "Invalid submission:"
