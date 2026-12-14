@@ -680,31 +680,27 @@ func TestCodeSearchProvider_Execute_StringFilePatterns(t *testing.T) {
 	dir := setupTestRepo(t)
 	p := NewCodeSearch(&FileReader{RepoDir: dir, Mode: ModeWorkspace})
 
-	var arrayResult string
-	for _, test := range []struct {
-		name     string
-		patterns any
-	}{
-		{name: "array", patterns: []any{"pkg/"}},
-		{name: "string", patterns: "pkg/"},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			got, err := p.Execute(context.Background(), map[string]any{
-				"search_text":   "package",
-				"file_patterns": test.patterns,
-			})
-			if err != nil {
-				t.Fatal(err)
-			}
-			if !strings.Contains(got, "util.go") || strings.Contains(got, "hello.go") {
-				t.Errorf("expected only pkg/util.go for %s file_patterns, got: %s", test.name, got)
-			}
-			if test.name == "array" {
-				arrayResult = got
-			} else if got != arrayResult {
-				t.Errorf("string file_patterns result differs from array form:\ngot:  %s\nwant: %s", got, arrayResult)
-			}
+	search := func(patterns any) string {
+		t.Helper()
+		got, err := p.Execute(context.Background(), map[string]any{
+			"search_text":   "package",
+			"file_patterns": patterns,
 		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(got, "util.go") || strings.Contains(got, "hello.go") {
+			t.Errorf("expected only pkg/util.go for file_patterns %v, got: %s", patterns, got)
+		}
+		return got
+	}
+
+	// Compare both forms in one test so each subtest is independently
+	// runnable (-run 'TestCodeSearchProvider_Execute_StringFilePatterns').
+	arrayResult := search([]any{"pkg/"})
+	stringResult := search("pkg/")
+	if stringResult != arrayResult {
+		t.Errorf("string file_patterns result differs from array form:\ngot:  %s\nwant: %s", stringResult, arrayResult)
 	}
 }
 

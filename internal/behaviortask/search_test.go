@@ -5,7 +5,9 @@ package behaviortask
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -298,5 +300,56 @@ func TestSearchPathsRejectsIllegalFilePatterns(test *testing.T) {
 				test.Fatalf("got batches %v, want nil on illegal file_patterns", batches)
 			}
 		})
+	}
+}
+
+// TestDispatchCodeSearchStringFilePatternsContract exercises the schema
+// contract at the Runner.dispatch entry point, using the actual code_search
+// tool definition from toolsconfig (oneOf: array | string). The helper tests
+// above call searchPaths directly, so they would still pass if the schema
+// reverted to array-only and dispatch rejected string patterns before the
+// search ran.
+func TestDispatchCodeSearchStringFilePatternsContract(test *testing.T) {
+	input := fixture(test)
+	input.Diffs = nil
+	runner := newTestRunner(test, input, nil, nil)
+
+	search := func(patterns string) string {
+		test.Helper()
+		outcome, err := runner.dispatch(context.Background(), "code_search", fmt.Sprintf(`{"search_text":"old value","side":"old","file_patterns":%s}`, patterns))
+		if err != nil {
+			test.Fatalf("dispatch rejected file_patterns %s: %v", patterns, err)
+		}
+		var observation Observation
+		if err := json.Unmarshal([]byte(outcome.Content), &observation); err != nil {
+			test.Fatal(err)
+		}
+		return observation.ReturnedContent
+	}
+
+	// Both documented forms must pass schema validation at the entry point
+	// and produce identical in-scope results: matches inside main.go stay,
+	// the same text in consumer.go outside the scope is excluded.
+	arrayContent := search(`["main.go"]`)
+	stringContent := search(`"main.go"`)
+	if arrayContent != stringContent {
+		test.Fatalf("string and array file_patterns diverged:\narray:  %s\nstring: %s", arrayContent, stringContent)
+	}
+	if !strings.Contains(arrayContent, "old value") {
+		test.Fatalf("expected in-scope match, got: %s", arrayContent)
+	}
+	if strings.Contains(arrayContent, "consumer") {
+		test.Fatalf("file_patterns must exclude matches outside the scope, got: %s", arrayContent)
+	}
+
+	// Illegal shapes must fail schema validation before any search runs.
+	for _, args := range []string{
+		`{"search_text":"old value","side":"old","file_patterns":["main.go",1]}`,
+		`{"search_text":"old value","side":"old","file_patterns":1}`,
+		`{"search_text":"old value","side":"old","file_patterns":{"main.go":true}}`,
+	} {
+		if _, err := runner.dispatch(context.Background(), "code_search", args); err == nil {
+			test.Fatalf("dispatch accepted illegal file_patterns %s", args)
+		}
 	}
 }
