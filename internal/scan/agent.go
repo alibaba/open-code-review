@@ -1204,14 +1204,19 @@ func (a *Agent) renderMessages(it model.ScanItem, rule, planGuidance string) []l
 	rawMsgs := a.args.Template.MainTask.Messages
 	messages := make([]llm.Message, 0, len(rawMsgs))
 	for _, m := range rawMsgs {
-		content := m.Content
-		content = strings.ReplaceAll(content, "{{plan_guidance}}", planGuidance)
-		content = strings.ReplaceAll(content, "{{current_system_date_time}}", a.currentDate)
-		content = strings.ReplaceAll(content, "{{current_file_path}}", it.Path)
-		content = strings.ReplaceAll(content, "{{system_rule}}", rule)
-		content = strings.ReplaceAll(content, "{{change_files}}", changeFilesScanLiteral)
-		content = strings.ReplaceAll(content, "{{file_content}}", it.Content)
-		content = strings.ReplaceAll(content, "{{requirement_background}}", a.args.Background)
+		// Expand in one pass: strings.NewReplacer never rescans inserted
+		// values, so a literal placeholder inside the scanned file body, the
+		// background, or the plan guidance survives verbatim instead of being
+		// expanded as a template variable.
+		content := strings.NewReplacer(
+			"{{plan_guidance}}", planGuidance,
+			"{{current_system_date_time}}", a.currentDate,
+			"{{current_file_path}}", it.Path,
+			"{{system_rule}}", rule,
+			"{{change_files}}", changeFilesScanLiteral,
+			"{{file_content}}", it.Content,
+			"{{requirement_background}}", a.args.Background,
+		).Replace(m.Content)
 		messages = append(messages, llm.NewTextMessage(m.Role, content))
 	}
 	return messages

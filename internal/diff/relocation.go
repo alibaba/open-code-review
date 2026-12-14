@@ -32,10 +32,15 @@ func BuildReLocationMessages(cm *model.LlmComment, d *model.Diff, task *template
 
 	messages := make([]llm.Message, 0, len(task.Messages))
 	for _, m := range task.Messages {
-		content := m.Content
-		content = strings.ReplaceAll(content, "{diff}", d.Diff)
-		content = strings.ReplaceAll(content, "{existing_code}", cm.ExistingCode)
-		content = strings.ReplaceAll(content, "{suggestion_content}", cm.Content)
+		// Expand in one pass: strings.NewReplacer never rescans inserted
+		// values, so a literal placeholder inside the diff, the code snippet,
+		// or the comment survives verbatim instead of being expanded as a
+		// template variable.
+		content := strings.NewReplacer(
+			"{diff}", d.Diff,
+			"{existing_code}", cm.ExistingCode,
+			"{suggestion_content}", cm.Content,
+		).Replace(m.Content)
 		messages = append(messages, llm.NewTextMessage(m.Role, content))
 	}
 	return messages
