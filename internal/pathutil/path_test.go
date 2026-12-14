@@ -216,7 +216,11 @@ func TestPatternBackslashIssue(t *testing.T) {
 		{name: "leading separator before a wildcard", pattern: `**\*.log`, want: true},
 		{name: "escaped star cannot name a file on windows", pattern: `src\*`, want: true},
 		{name: "escaped question mark cannot name a file on windows", pattern: `src\?one.go`, want: true},
-		{name: "backslash before slash", pattern: `src\/gen`, want: true},
+		{name: "escaped slash", pattern: `src\/gen`, want: false},
+		{name: "escaped hyphen in class", pattern: `src/[a\-z].go`, want: false},
+		{name: "escaped closing bracket inside class", pattern: `src/[\]\-].go`, want: false},
+		{name: "escaped opening bracket outside class", pattern: `src/\[dir\*.go`, want: true},
+		{name: "separator after class", pattern: `src/[a\-z]\*.go`, want: true},
 		{name: "dangling backslash", pattern: `src\`, want: true},
 		{name: "mixed with legitimate escapes", pattern: `src\gen\[x\]\*.go`, want: true},
 		{name: "slash separators", pattern: "src/gen/*", want: false},
@@ -255,6 +259,9 @@ func TestWarnPatternBackslashes(t *testing.T) {
 	}
 	if n := strings.Count(got, "[ocr] WARNING:"); n != 3 {
 		t.Errorf("expected exactly 3 warning lines, got %d: %q", n, got)
+	}
+	if !strings.Contains(got, "If you intended a path separator, use '/' instead.") {
+		t.Errorf("expected conditional separator advice, got %q", got)
 	}
 	if strings.ContainsRune(got, '\x1b') || strings.Count(got, "\n") != 3 {
 		t.Errorf("warning contains raw terminal controls or extra lines: %q", got)

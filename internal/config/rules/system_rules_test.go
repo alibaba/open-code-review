@@ -2348,6 +2348,20 @@ func TestBuildFileFilter_NoSeparatorWarningOffWindows(t *testing.T) {
 	}
 }
 
+func TestBuildFileFilter_ValidEscapesStaySilent(t *testing.T) {
+	var buf bytes.Buffer
+	filter := buildFileFilterFor(&buf, "windows", &ProjectRule{
+		Include: []string{`src\/gen/*.go`},
+		Exclude: []string{`src/[a\-z].go`},
+	})
+	if buf.Len() != 0 {
+		t.Errorf("valid escapes should not trigger warnings, got %q", buf.String())
+	}
+	if filter == nil || !filter.IsUserIncluded("src/gen/main.go") || !filter.IsUserExcluded("src/-.go") {
+		t.Error("expected escaped slash and character class to retain their matching semantics")
+	}
+}
+
 func TestBuildFileFilter_WarnsOnlySelectedLayer(t *testing.T) {
 	var buf bytes.Buffer
 	// The clean custom layer is selected, so the dirty project layer patterns
@@ -2357,7 +2371,7 @@ func TestBuildFileFilter_WarnsOnlySelectedLayer(t *testing.T) {
 		&ProjectRule{Exclude: []string{"src/generated/**"}},
 		&ProjectRule{Exclude: []string{`src\gen\*`}},
 	)
-	if strings.Contains(buf.String(), `src\gen\*`) {
+	if buf.Len() != 0 {
 		t.Errorf("inert layer should not be warned, got %q", buf.String())
 	}
 }
