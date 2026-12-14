@@ -200,9 +200,12 @@ LLM에 무엇을 보내고 무엇을 받았는지 들여다봐야 한다면
 [세션 뷰어](../viewer/)가 읽는 로컬 JSONL 기록을 쓰세요. 이 기록은 전부
 `~/.opencodereview/` 아래 디스크에만 있고 컬렉터로는 결코 보내지 않습니다.
 
-더 깊은 디버깅이 필요하면 `OCR_RAW_LOGGING=1`을 설정하세요. 모든 LLM 호출의
-원시 요청과 응답이 `~/.opencodereview/raw/`에 기록되어 세션 기록보다 더 자세한
-디버깅 정보를 제공합니다. 기본값은 꺼짐입니다.
+`OCR_RAW_LOGGING=1`을 설정하면 LLM에 HTTP 요청을 보낼 때마다 JSONL에 한 줄씩 기록됩니다. SDK의 재시도도 각각 한 줄로 기록됩니다.
+파일은 OCR 저장 디렉터리(기본값 `~/.opencodereview`) 아래의 `raw/<encoded-repo>/<session-id>.jsonl`에 저장됩니다.
+`raw/*/*.jsonl`을 수집하면 `ocr review --analysis`가 보낸 분석 요청도 함께 수집됩니다.
+`task_type`으로 필터링할 때 분석의 주 요청은 `analysis_task`, 리뷰의 주 요청은 `main_task`입니다. 문맥 압축 요청은 두 경우 모두 `memory_compression_task`입니다.
+
+원시 로그 기록은 기본적으로 꺼져 있습니다.
 스트리밍 출력을 켜면 캡처가 응답 본문을 모두 읽은 뒤에 나머지 처리로 넘깁니다.
 캡처는 헤더를 마스킹하지만 요청과 응답 본문은 그대로 기록합니다.
 

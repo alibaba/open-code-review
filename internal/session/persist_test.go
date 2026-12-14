@@ -20,6 +20,41 @@ import (
 
 func init() { UseTestSessions() }
 
+func TestWriterLocksBeforePublishingSession(t *testing.T) {
+	setTestHome(t, t.TempDir())
+	repoDir := t.TempDir()
+	path, err := SessionFilePath(repoDir, "session-id")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("original"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	lockPath := sessionLockPath(path)
+	if err := os.WriteFile(lockPath, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	writer := &jsonlWriter{repoDir: repoDir, sessionID: "session-id"}
+	if err := writer.open(); err == nil || !strings.Contains(err.Error(), "open session lock") {
+		t.Fatalf("expected lock creation to fail first, got %v", err)
+	}
+	if err := os.Remove(lockPath); err != nil {
+		t.Fatal(err)
+	}
+	if err := writer.open(); err == nil || !strings.Contains(err.Error(), "open session file") {
+		t.Fatalf("expected session publication to fail, got %v", err)
+	}
+	if _, err := os.Stat(lockPath); !os.IsNotExist(err) {
+		t.Fatalf("lock left after failed publication: %v", err)
+	}
+	if data, err := os.ReadFile(path); err != nil || string(data) != "original" {
+		t.Fatalf("existing session changed: data=%q err=%v", data, err)
+	}
+}
+
 func TestEncodeRepoPath(t *testing.T) {
 	tests := []struct {
 		name     string
@@ -128,6 +163,37 @@ func readJSONLRecords(t *testing.T, path string) []map[string]any {
 		records = append(records, rec)
 	}
 	return records
+}
+
+func TestSessionRecordsIncludeLLMSource(t *testing.T) {
+	repoDir := t.TempDir()
+	sh := New(repoDir, "main", "test-model", SessionOptions{
+		ReviewMode: ReviewModeWorkspace,
+		LLMSource:  "Claude Code environment",
+	})
+	fs := sh.GetOrCreateFileSession("foo.go")
+	fs.AppendTaskRecord(MainTask, nil).SetError(fmt.Errorf("boom"), time.Second)
+	if err := sh.Finalize(); err != nil {
+		t.Fatalf("Finalize: %v", err)
+	}
+
+	records := readJSONLRecords(t, sessionJSONLPath(t, repoDir, sh.SessionID))
+	found := map[string]bool{}
+	for _, record := range records {
+		typeName, _ := record["type"].(string)
+		if typeName != "session_start" && typeName != "llm_error" {
+			continue
+		}
+		found[typeName] = true
+		if got := record["llmSource"]; got != "Claude Code environment" {
+			t.Errorf("%s llmSource = %v, want Claude Code environment", typeName, got)
+		}
+	}
+	for _, typeName := range []string{"session_start", "llm_error"} {
+		if !found[typeName] {
+			t.Errorf("missing %s record", typeName)
+		}
+	}
 }
 
 func sessionJSONLPath(t *testing.T, repoDir, sessionID string) string {
@@ -356,7 +422,7 @@ func TestSessionEndIncludesFailures(t *testing.T) {
 	sh := New(repoDir, "main", "test-model", SessionOptions{ReviewMode: ReviewModeWorkspace})
 
 	fs := sh.GetOrCreateFileSession("bar.go")
-	for i := 0; i < 3; i++ {
+	for i := range 3 {
 		rec := &TaskRecord{Type: MainTask, RequestNo: i + 1, fileSession: fs}
 		rec.SetError(fmt.Errorf("error %d", i), time.Second)
 	}

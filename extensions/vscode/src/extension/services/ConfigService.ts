@@ -14,6 +14,7 @@ export class ConfigService {
   constructor(private cli: CliService) {}
 
   private configPath(): string {
+    this.cli.requireDefaultStorage();
     return join(homedir(), '.opencodereview', 'config.json');
   }
 
@@ -79,18 +80,20 @@ export class ConfigService {
     mkdirSync(configDir, { recursive: true, mode: 0o700 });
     writeFileSync(configPath, JSON.stringify(draft, null, 2), { encoding: 'utf8', mode: 0o600 });
     try {
-      return await this.cli.testConnection({ home: testHome, configPath });
+      return await this.cli.testConnection({ home: testHome });
     } finally {
       if (existsSync(testHome)) rmSync(testHome, { recursive: true, force: true });
     }
   }
 
   async set(key: string, value: string): Promise<OcrConfig | null> {
+    this.cli.requireDefaultStorage();
     await this.cli.runRaw(toConfigSetArgs(key, value), process.cwd(), () => {});
     return this.read();
   }
 
   async setMany(entries: { key: string; value: string }[]): Promise<OcrConfig | null> {
+    this.cli.requireDefaultStorage();
     for (const entry of entries) {
       await this.cli.runRaw(toConfigSetArgs(entry.key, entry.value), process.cwd(), () => {});
     }
