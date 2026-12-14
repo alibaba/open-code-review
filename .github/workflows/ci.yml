@@ -174,7 +174,7 @@ jobs:
       # and races are OS-independent, so the Linux job above already covers them.
       # This job is here for the OS-specific behavior instead. No coverage gate
       # either -- the //go:build !windows test files legitimately drop the total
-      # below the 80% the Linux job enforces.
+      # below the Linux job's coverage threshold.
       - name: Test
         run: go test -count=1 ./...
 

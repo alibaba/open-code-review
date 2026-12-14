@@ -3,16 +3,9 @@
 
 //go:build manual_e2e
 
-// Manual end-to-end verification harness for #368 P5. It is excluded from the
-// default build: run it explicitly with
+// Manual diagnostic for inspecting retry reports from both output paths:
 //
-//	go test -tags manual_e2e -run TestManualE2ERetryReport -v ./cmd/opencodereview/
-//
-// The harness mirrors executeReview's wiring (loadCommonContext →
-// loadLLMRuntime → agent.New → ag.Run → RunManifest → Freeze) against a fake
-// Anthropic server so the chain "real SDK retry → observer → boundary
-// Finalize → Collector → Freeze → both output exits" can be inspected BEFORE
-// any P5 production code exists.
+//	GOFLAGS='-tags=manual_e2e -run=TestManualE2ERetryReport' make test PACKAGES=./cmd/opencodereview
 package main
 
 import (
