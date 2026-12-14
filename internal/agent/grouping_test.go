@@ -269,24 +269,34 @@ func TestGroupDiffs_LLMError_Fallback(t *testing.T) {
 }
 
 func TestGroupDiffs_LLMSuccess(t *testing.T) {
-	diffs := []model.Diff{{NewPath: "a.go"}, {NewPath: "b.go"}, {NewPath: "c.go"}}
+	tpl, err := template.LoadDefault()
+	if err != nil {
+		t.Fatal(err)
+	}
+	diffs := []model.Diff{
+		{NewPath: "api/order.proto"},
+		{NewPath: "api/session.proto"},
+		{NewPath: "client/order.go"},
+		{NewPath: "tests/order_test.go"},
+	}
 	client := &fakeGroupingClient{
-		response: `[{"label":"ab","files":[0,1]},{"label":"c","files":[2]}]`,
+		response: `[{"label":"order","files":[0,2,3]},{"label":"session","files":[1]}]`,
 	}
-	tpl := template.Template{
-		GroupingTask: &template.LlmConversation{
-			Messages: []template.ChatMessage{{Role: "user", Content: "{{file_list}}"}},
-		},
+	result := groupDiffs(context.Background(), diffs, client, "fake", *tpl, 0, nil)
+	messages := client.gotReq.Messages
+	if len(messages) != 2 || messages[0].Role != "system" || messages[1].Role != "user" {
+		t.Fatalf("unexpected grouping messages: %+v", messages)
 	}
-	result := groupDiffs(context.Background(), diffs, client, "fake", tpl, 0, nil)
+	if !strings.Contains(messages[1].ExtractText(), buildFileList(diffs)) {
+		t.Fatal("grouping prompt is missing the indexed change list")
+	}
 	if len(result.groups) != 2 {
 		t.Fatalf("got %d groups, want 2", len(result.groups))
 	}
-	if result.groups[0].Label != "ab" {
-		t.Errorf("group 0 label = %q, want %q", result.groups[0].Label, "ab")
-	}
-	if len(result.groups[0].Diffs) != 2 {
-		t.Errorf("group 0 has %d diffs, want 2", len(result.groups[0].Diffs))
+	order := result.groups[0]
+	if order.Label != "order" || len(order.Diffs) != 3 || order.Diffs[0].NewPath != "api/order.proto" ||
+		order.Diffs[1].NewPath != "client/order.go" || order.Diffs[2].NewPath != "tests/order_test.go" {
+		t.Errorf("unexpected cross-directory group: %+v", order)
 	}
 }
 
