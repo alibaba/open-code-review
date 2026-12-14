@@ -27,8 +27,12 @@ func (comparison Comparison) modeName() string {
 }
 
 type candidate struct {
-	ID string `json:"id"`
-	model.LlmComment
+	ID           string `json:"id"`
+	Path         string `json:"path"`
+	Content      string `json:"content"`
+	ExistingCode string `json:"existing_code,omitempty"`
+	StartLine    int    `json:"start_line"`
+	EndLine      int    `json:"end_line"`
 }
 
 func newCandidates(comments []model.LlmComment) ([]candidate, error) {
@@ -37,8 +41,10 @@ func newCandidates(comments []model.LlmComment) ([]candidate, error) {
 		if comment.Path == "" || strings.TrimSpace(comment.Content) == "" {
 			return nil, fmt.Errorf("comments[%d] requires path and content", index)
 		}
-		comment.Thinking = ""
-		candidates[index] = candidate{ID: fmt.Sprintf("c%d", index), LlmComment: comment}
+		candidates[index] = candidate{
+			ID: fmt.Sprintf("c%d", index), Path: comment.Path, Content: comment.Content,
+			ExistingCode: comment.ExistingCode, StartLine: comment.StartLine, EndLine: comment.EndLine,
+		}
 	}
 	return candidates, nil
 }

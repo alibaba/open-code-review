@@ -48,7 +48,11 @@ func TestVerifyOpeningRequest(t *testing.T) {
 	}
 	input.Comparison.Inventory = append(input.Comparison.Inventory, diff.DescribeChange(model.Diff{IsNew: true, NewPath: ".env"}, false, false))
 	input.Background = "    The literal {{candidates}} is part of the requirement.\n"
-	input.Comments = []model.LlmComment{{Path: "old.go", Content: "First claim"}, {Path: "caller.go", Content: "Check {{comparison_manifest}}", Thinking: "prior-review-reasoning"}}
+	first := model.LlmComment{
+		Path: "old.go", Content: "First claim", ExistingCode: "call()", StartLine: 12, EndLine: 14,
+		SuggestionCode: "otherCall()", Category: "bug", Severity: "high", Thinking: "prior-review-reasoning",
+	}
+	input.Comments = []model.LlmComment{first, {Path: "caller.go", Content: "Check {{comparison_manifest}}"}}
 	stop := errors.New("captured opening request")
 	calls := 0
 	runner, err := NewRunner(Deps{Session: verifySession(t), Model: "replay", LLMClient: replayClient(func(request llm.ChatRequest) (*llm.ChatResponse, error) {
@@ -72,8 +76,12 @@ func TestVerifyOpeningRequest(t *testing.T) {
 		if got := readSection[string](t, user, "Review background"); got != input.Background {
 			t.Errorf("wrong background or recursive template expansion: %+v", got)
 		}
-		items := readSection[[]candidate](t, user, "Candidate comments")
-		if len(items) != 2 || items[0].ID != "c0" || items[1].ID != "c1" || items[0].Content != input.Comments[0].Content || items[1].Content != input.Comments[1].Content {
+		items := readSection[[]map[string]any](t, user, "Candidate comments")
+		want := []map[string]any{
+			{"id": "c0", "path": first.Path, "content": first.Content, "existing_code": first.ExistingCode, "start_line": 12.0, "end_line": 14.0},
+			{"id": "c1", "path": "caller.go", "content": input.Comments[1].Content, "start_line": 0.0, "end_line": 0.0},
+		}
+		if !reflect.DeepEqual(items, want) {
 			t.Errorf("wrong candidates: %+v", items)
 		}
 		inventory := readSection[changeInventory](t, user, "Changed files")
@@ -93,6 +101,9 @@ func TestVerifyOpeningRequest(t *testing.T) {
 	if _, err := runner.Run(t.Context()); err == nil || strings.Contains(err.Error(), stop.Error()) || calls != 1 {
 		t.Fatalf("capture: calls=%d err=%v", calls, err)
 	}
+	if input.Comments[0] != first {
+		t.Fatal("verification modified the original review comment")
+	}
 }
 
 func TestVerifyOpeningInventoryLimits(t *testing.T) {
@@ -107,7 +118,7 @@ func TestVerifyOpeningInventoryLimits(t *testing.T) {
 	last := diff.Change{Renamed: true, OldPath: "old.go", NewPath: "new.go"}
 	changes[len(changes)-1] = last
 	for _, anchor := range []string{last.OldPath, last.NewPath} {
-		items := []candidate{{ID: "c0", LlmComment: model.LlmComment{Path: anchor, Content: "Entire claim"}}}
+		items := []candidate{{ID: "c0", Path: anchor, Content: "Entire claim"}}
 		render := func(limit int) ([]llm.Message, changeInventory) {
 			t.Helper()
 			messages, err := openingMessages(tpl.MainTask, Comparison{Inventory: changes}, " \t\n", items, limit)
