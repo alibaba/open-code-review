@@ -20,15 +20,15 @@
 - Truthiness checks used where valid falsy values such as `0`, `false`, or an empty string must stay distinct from missing data
 
 #### Includes, Imports, Macros, and Inheritance
-- Macros depending on template context variables: Tera macros only see their own arguments
+- Macros reading variables the caller assigned with `{% set %}`: a macro sees only its own arguments and the context supplied by the host application, not the calling template's local assignments
 - Macro calls with misspelled keyword arguments or missing arguments that have no default
 - Calls to macros in the same file without the `self::` namespace, or imported macro files used without `{% import ... as name %}`
-- `{% extends %}` that is not the first tag in the template, or content outside `{% block %}` in a child template that is expected to render
+- `{% extends %}` preceded by anything other than comments and `{% import %}` tags, or content outside `{% block %}` in a child template that is expected to render
 - Child templates overriding a block but omitting `{{ super() }}` when the parent block contains required structure or security metadata
 - `{% include %}` exposing sensitive context, since included templates receive the including template's context
 
 #### Scope and Output Correctness
-- `{% set %}` inside a loop or block expected to change a variable outside it; Tera scopes such assignments locally, and `{% set_global %}` is required
+- `{% set %}` inside a `for` loop expected to change a variable outside the loop; Tera scopes such assignments to the loop, and `{% set_global %}` is required. A `{% set %}` inside a plain `{% block %}` does change the outer variable
 - Loop metadata such as `loop.index` (1-based) and `loop.index0` mixed in the same identifier or pagination calculation
 - Whitespace-control markers (`{%-`, `-%}`, `{{-`, `-}}`) that join tokens, lines, attributes, or generated source unexpectedly
 - Conditions that emit only one half of a required delimiter, tag, quote, or structured-output field
