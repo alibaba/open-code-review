@@ -356,16 +356,11 @@ func NewResolver(repoDir, customRulePath string, opts ResolverOptions) (LoadedRe
 }
 
 // buildFileFilter picks the highest-priority layer that has any include/exclude
-// configured. Priority order: custom (--rule) > project > global. Patterns in
-// the selected layer that use Windows backslash separators are warned about
-// on Windows (#1463); matching behavior is unchanged.
+// configured. Priority order: custom (--rule) > project > global.
 func buildFileFilter(layers ...*ProjectRule) *FileFilter {
 	return buildFileFilterFor(os.Stderr, runtime.GOOS, layers...)
 }
 
-// buildFileFilterFor is buildFileFilter with the warning destination and GOOS
-// injectable so tests can assert the Windows separator warnings from #1463
-// on any platform.
 func buildFileFilterFor(w io.Writer, goos string, layers ...*ProjectRule) *FileFilter {
 	for _, pr := range layers {
 		if pr == nil {

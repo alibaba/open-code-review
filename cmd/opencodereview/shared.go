@@ -410,16 +410,11 @@ func sanitizeEndpointHost(rawURL string) string {
 
 // applyCLIExcludes appends user-supplied --exclude patterns (already split
 // into a []string) onto cc.FileFilter.Exclude. Creates the FileFilter if
-// none was returned by rule.json layers. Idempotent on empty input. On
-// Windows, patterns whose backslash separators doublestar would read as
-// escapes are warned about (#1463); matching behavior is unchanged.
+// none was returned by rule.json layers. Idempotent on empty input.
 func applyCLIExcludes(cc *commonContext, patterns []string) {
 	applyCLIExcludesFor(os.Stderr, runtime.GOOS, cc, patterns)
 }
 
-// applyCLIExcludesFor is applyCLIExcludes with the warning destination and
-// GOOS injectable so tests can assert the Windows separator warnings from
-// #1463 on any platform.
 func applyCLIExcludesFor(w io.Writer, goos string, cc *commonContext, patterns []string) {
 	if len(patterns) == 0 {
 		return

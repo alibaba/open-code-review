@@ -814,13 +814,7 @@ func TestFileFilter_CaseInsensitive(t *testing.T) {
 	}
 }
 
-// TestFileFilter_WindowsSeparatorPatternNeverMatches documents the silent
-// failure behind #1463: a pattern typed with Windows backslash separators
-// never matches the slash-separated paths git reports, because doublestar
-// reads '\' as an escape. The fix for #1463 only adds a load-time warning;
-// this matching behavior is deliberately unchanged, and this test pins it so
-// that any future semantic change (for example converting separators) has to
-// confront it consciously.
+// Rewriting backslashes as path separators would break intentional glob escapes.
 func TestFileFilter_WindowsSeparatorPatternNeverMatches(t *testing.T) {
 	broken := &FileFilter{Exclude: []string{`src\gen\*`}}
 	if broken.IsUserExcluded("src/gen/file.go") {
