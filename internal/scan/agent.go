@@ -858,15 +858,15 @@ func (a *Agent) maybeRunPlan(ctx context.Context, it model.ScanItem, rule string
 	}
 	pt := a.args.Template.PlanTask
 
-	// Render plan messages.
+	replacer := strings.NewReplacer(
+		"{{current_system_date_time}}", a.currentDate,
+		"{{current_file_path}}", it.Path,
+		"{{system_rule}}", rule,
+		"{{file_content}}", it.Content,
+	)
 	messages := make([]llm.Message, 0, len(pt.Messages))
 	for _, m := range pt.Messages {
-		content := m.Content
-		content = strings.ReplaceAll(content, "{{current_system_date_time}}", a.currentDate)
-		content = strings.ReplaceAll(content, "{{current_file_path}}", it.Path)
-		content = strings.ReplaceAll(content, "{{system_rule}}", rule)
-		content = strings.ReplaceAll(content, "{{file_content}}", it.Content)
-		messages = append(messages, llm.NewTextMessage(m.Role, content))
+		messages = append(messages, llm.NewTextMessage(m.Role, replacer.Replace(m.Content)))
 	}
 
 	fs := a.session.GetOrCreateFileSession(it.Path)
@@ -912,15 +912,14 @@ func (a *Agent) maybeRunProjectSummary(ctx context.Context, comments []model.Llm
 	for _, c := range comments {
 		fileSet[c.Path] = struct{}{}
 	}
-	payload := buildSummaryCommentsList(comments)
-
+	replacer := strings.NewReplacer(
+		"{{comment_count}}", fmt.Sprintf("%d", len(comments)),
+		"{{file_count}}", fmt.Sprintf("%d", len(fileSet)),
+		"{{all_comments}}", buildSummaryCommentsList(comments),
+	)
 	messages := make([]llm.Message, 0, len(pt.Messages))
 	for _, m := range pt.Messages {
-		content := m.Content
-		content = strings.ReplaceAll(content, "{{comment_count}}", fmt.Sprintf("%d", len(comments)))
-		content = strings.ReplaceAll(content, "{{file_count}}", fmt.Sprintf("%d", len(fileSet)))
-		content = strings.ReplaceAll(content, "{{all_comments}}", payload)
-		messages = append(messages, llm.NewTextMessage(m.Role, content))
+		messages = append(messages, llm.NewTextMessage(m.Role, replacer.Replace(m.Content)))
 	}
 
 	const pathKey = "__scan_project_summary__"
