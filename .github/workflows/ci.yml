@@ -151,11 +151,8 @@ jobs:
           disable_search: true
           fail_ci_if_error: true
 
-  # Runs the suite natively on Windows, which the cross-compile job below cannot
-  # do: it only proves the windows arms of the build-tag splits compile. GitHub
-  # does not support `container:` on Windows runners
-  # (actions/runner#904), so this job installs Go directly instead of reusing the
-  # golang:1.26.12 image the other jobs share.
+  # Cross-compilation cannot run Windows tests, and Windows runners require
+  # a native Go installation because they do not support job containers.
   windows:
     runs-on: windows-latest
     timeout-minutes: 20

@@ -63,9 +63,6 @@ const SEVERITY_RANK = new Map(
   SEVERITIES.map((s, i) => [s, SEVERITIES.length - i])
 ); // critical=4, high=3, medium=2, low=1
 
-// Sentinel policy object: "do not route anything". Returned by buildPolicy on
-// any parse problem so the partition loop falls open to today's behavior (I1).
-// Equivalently produced by an empty policy (no threshold, no categories).
 const NO_ROUTING = Object.freeze({ routeBySeverity: false, routeByCategory: false });
 
 // The documented resolve_outdated values. A Map, not an object literal: an
@@ -94,19 +91,11 @@ async function runPostReviewComments({
   incremental = false,
   incrementalOverlapThreshold = DEFAULT_OVERLAP_THRESHOLD,
   reviewCommentBatchSize = DEFAULT_BATCH_SIZE,
-  // Fail-open finding-publication controls (#478). Both optional and empty by
-  // default: with neither set, behavior is byte-identical to today (modulo the
-  // additive badge prefix on rendered comments). buildPolicy parses them once
-  // before the partition loop and degrades to NO_ROUTING on any malformed value
-  // (fail-open for the policy itself, upholding I1).
+  // Malformed routing options must not hide findings from inline review.
   routeSeverityBelow = "",
   routeCategories = "",
-  // Cross-push checkpoints (#476). Off by default: with checkpointEnabled
-  // false and an empty carry, every emitted body is byte-identical to today's.
-  // checkpointCarry is the raw marker string the resolve step read from the
-  // existing summary; it is re-emitted verbatim on any run that does not
-  // advance, because the summary body is rewritten wholesale and would
-  // otherwise erase the checkpoint.
+  // Replacing the summary erases its marker unless we carry it forward
+  // verbatim on runs that cannot advance the checkpoint.
   checkpointEnabled = false,
   checkpointCarry = "",
   checkpointBaseRef = "",
@@ -119,10 +108,7 @@ async function runPostReviewComments({
   rangeMode = "",
   rangeFrom = "",
   rangeTo = "",
-  // Outdated-thread resolution (#567). Opt-in, string-valued exactly like
-  // routeSeverityBelow: 'true' resolves, 'report' only logs what it would
-  // resolve, anything else (including the default) is a hard no-op that issues
-  // zero GraphQL calls.
+  // Only 'true' and 'report' may issue GraphQL calls; 'report' is read-only.
   resolveOutdated = "",
   // The GitHub App slug that owns this action's summary comment, when known
   // (the default GITHUB_TOKEN is always "github-actions"). Pins the summary
@@ -201,26 +187,9 @@ async function runPostReviewComments({
     else log(msg);
   }
 
-  // ---- Checkpoint write path (#476) ----
-  //
-  // The checkpoint may only move forward past a run that published everything
-  // it found: terminal_state "complete", no blocking posting failures, and a
-  // real 40-hex resolved head. Proven out-of-diff findings are published in the
-  // summary and do not block advancement. Other failures re-emit the marker
-  // this run started with, so an unrelated failure never silently resets the PR
-  // to full reviews, and never silently skips a range that was not reviewed.
-  //
-  // The fourth condition — the summary was actually published — is enforced in
-  // two places: structurally, because the marker lives INSIDE the summary body
-  // (a summary that never lands carries no checkpoint), and explicitly on the
-  // checkpoint_after output in setStatsOutputs.
-  //
-  // NOTE on terminal_state: per computeTerminal (internal/session/manifest.go:941)
-  // "complete" means nothing in the SELECTED set failed. Items the run waived or
-  // excluded before selection are inside that guarantee, so "complete" is
-  // completeness relative to what the run chose to review — the strongest signal
-  // the manifest offers, and the reason the checkpoint tracks the run's own
-  // resolved_head rather than the runner's HEAD_SHA.
+  // "complete" covers only the selected files at the manifest's resolved_head,
+  // not necessarily the runner's HEAD_SHA. Keep the old marker on publication
+  // failure; proven out-of-diff findings count as published via the summary.
   const buildAdvanceMarker = (manifest) => {
     stats.checkpointAfter = "";
     if (!checkpointEnabled || !stickySummary || reviewExitCode !== 0) return null;
@@ -283,7 +252,6 @@ async function runPostReviewComments({
     return;
   }
 
-  // Read OCR output.
   let result;
   try {
     const raw = fs.readFileSync(resultPath, "utf8");
@@ -404,11 +372,8 @@ async function runPostReviewComments({
   // duplicate. Random (not content-derived) so two distinct comments that
   // share path/line/content still get different IDs.
   //
-  // Routing is a placement decision in this loop, not a post-hoc filter: a
-  // finding the policy routes to summary is pushed to commentsRouted (mirroring
-  // commentsWithoutLine) instead of reviewComments. Routed findings therefore
-  // never enter reviewComments -> never enter toSend/toRetry -> never reach a
-  // createReview call (I4: no double-post surface on retry).
+  // Route before queuing inline comments so retries cannot duplicate a
+  // finding already included in the summary.
   const policy = buildPolicy({ severityThreshold: routeSeverityBelow, categories: routeCategories });
   const reviewComments = [];
   const commentsWithoutLine = [];
@@ -510,9 +475,7 @@ async function runPostReviewComments({
   let failedCount = 0;
   const failedComments = [];
 
-  // Sort before partitioning so identical reruns produce identical batches
-  // (B2/AS4): a partial-success retry reproduces the same partition, which is
-  // what makes per-batch reconciliation against already-posted fence IDs work.
+  // Reconciliation after partial success depends on stable batch boundaries.
   const batchSize = resolveBatchSize(reviewCommentBatchSize);
   const sorted = sortToSendDeterministically(toSend);
   const batches = chunkArray(sorted, batchSize);
@@ -611,17 +574,9 @@ async function runPostReviewComments({
   });
   if (finalized) stats.summaryUrl = finalized.url;
 
-  // ---- Resolve our own outdated threads (#567) ----
-  // Reachable only from here: both earlier exits (unparseable output, zero
-  // findings) return before this point on purpose. The gate is therefore
-  // positional and exact — "this run parsed >= 1 finding AND completed the
-  // posting loop". Findings that never went out as inline comments (suppressed
-  // by incremental dedupe, routed to the summary, or failed to post) still
-  // count towards the gate AND still veto resolution of a thread on their own
-  // lines, which is why currentSpans is built from the raw parsed findings
-  // rather than from `toSend`: a finding we chose not to repeat is still a
-  // finding that is live.
-  // Error exits publish the available findings but cannot establish that old threads are resolved.
+  // Only a successful run with parsed findings can establish that threads are
+  // stale. Use all findings, not just toSend: even an unposted finding keeps
+  // a thread on the same lines open.
   if (reviewExitCode === 0 && resolveMode !== "off") {
     const currentSpans = comments.map((c) => ({
       path: c.path,
@@ -661,20 +616,8 @@ async function runPostReviewComments({
   setStatsOutputs(out, stats, batchCounters, batchSize);
 }
 
-// Publish a single bounded batch of inline comments via one createReview call,
-// then reconcile + per-comment-retry on failure. This is the per-batch body of
-// the previous all-in-one publish block, factored out so it can run once per
-// chunk. The reconciliation/idempotency logic is unchanged: the only behavioral
-// difference is that it operates on `chunk` (a slice of the sorted toSend) and
-// returns its counts/failed-list so the caller can accumulate them across
-// batches (B3/B4/B5/B6).
-//
-// Returns { succeeded, failed, failedComments, reconciled }.
-//   - succeeded: comments in this batch that ended up on the server (posted by
-//     the batch call, or reconciled-already-posted, or per-comment retry).
-//   - failed: comments that could not be posted AND could not be reconciled.
-//   - reconciled: true if the batch call failed and at least one of this
-//     batch's comments was proven already-posted (idempotency read succeeded).
+// A failed batch request can still publish comments. Count verified posts
+// as successes and mark the batch reconciled if at least one is confirmed.
 async function publishBatch({
   chunk,
   github,
@@ -753,27 +696,10 @@ async function publishBatch({
     }
     const batchStatus = primary.status;
 
-    // ---- HTTP 422 line-resolution fallback -------------------------------
-    // GitHub rejects a whole createReview batch when ANY inline comment points
-    // at a line outside the PR diff. Rather than degrading straight to N
-    // separate per-comment reviews (N timeline entries — the churn issue #624
-    // is about), drop the comments we can PROVE are unresolvable and re-send
-    // the survivors as one review.
-    //
-    // Two guards keep this from making things worse:
-    //   * isLineResolutionFailure() — a 422 from this endpoint means
-    //     "Validation failed, OR the endpoint has been spammed". Only a
-    //     confirmed line/diff validation error activates the fallback; an
-    //     unrecognized 422 (including spam/abuse detection) falls straight
-    //     through to the per-comment loop, which has its own retry discipline.
-    //     Re-sending a batch into a spam-throttled endpoint would deepen the
-    //     incident rather than fix it.
-    //   * classifyCommentAgainstDiff() distinguishes malformed locations from
-    //     locations proven outside the diff. Only the latter can advance a
-    //     checkpoint. "unknown" (incomplete file list, omitted patch data,
-    //     LEFT-side comment, no line info) keeps
-    //     the pre-existing per-comment behavior instead of silently voiding a
-    //     comment that might well post.
+    // One invalid line rejects the entire batch. Retry valid lines together
+    // to avoid a timeline entry per comment, but only for confirmed line
+    // errors: 422 can also mean spam throttling. Unknown locations still
+    // need individual retries; only proven out-of-diff findings are safe to skip.
     if (batchStatus === 422 && toRetry.length > 0 && isLineResolutionFailure(e)) {
       log(`[422-fallback] Batch createReview rejected by line/diff validation (HTTP 422). Filtering unresolvable comments against PR diff hunks...`);
       let diff = null;
@@ -1035,24 +961,13 @@ function buildRunTags(runId, runAttempt) {
   };
 }
 
-// Resolve the configured batch size. A batch size is a positive integer (N>=1):
-// 0, negatives, NaN, and non-numeric strings all fall back to the default.
-// Mirrors the parseNonNegInt discipline but with a lower bound of 1, since a
-// zero-size batch would be nonsensical (B1).
 function resolveBatchSize(raw) {
   const n = parseInt(raw, 10);
   return Number.isFinite(n) && n >= 1 ? n : DEFAULT_BATCH_SIZE;
 }
 
-// Deterministically order the toSend set before partitioning so identical
-// inputs produce identical batches across reruns (B2/AS4). Returns a NEW array
-// (does not mutate the caller's array). Sort key: path → start_line → end_line
-// → original array index. The explicit original-index tiebreak guarantees
-// stable ordering even for same-file same-line findings, on engines where
-// Array.prototype.sort stability would otherwise be incidental. Severity/
-// category ordering is intentionally absent — comment objects carry no such
-// fields (verified at the call site), and adding them is a cross-cutting schema
-// change explicitly out of scope (sibling issue #478).
+// Break location ties by original index so reruns produce identical batches
+// even on engines without a stable sort.
 function sortToSendDeterministically(items) {
   return items
     .map((item, origIndex) => ({ item, origIndex }))
@@ -1070,10 +985,6 @@ function sortToSendDeterministically(items) {
     .map(({ item }) => item);
 }
 
-// Partition a sorted array into contiguous slices of at most `size` items
-// (B1/AS2/AS3). Contiguity + sorted input ⇒ deterministic partition: the last
-// slice is the remainder (length === size when items.length is a multiple of
-// size, otherwise items.length mod size).
 function chunkArray(items, size) {
   const chunks = [];
   for (let i = 0; i < items.length; i += size) {
@@ -1094,15 +1005,9 @@ function setStatsOutputs(out, stats, batchCounters, batchSize) {
   out("comments_resolved", String(stats.resolved));
   out("comments_resolved_preview", String(stats.resolvedPreview));
   out("summary_comment_url", stats.summaryUrl || "");
-  // The head this run's checkpoint advanced to, or "" when it did not advance
-  // (#476). Gated on summaryUrl because the marker lives inside the summary
-  // comment: a summary that never published carries no checkpoint, so claiming
-  // one on the output would lie to the caller.
+  // The marker lives in the summary, so an unpublished summary cannot advance it.
   out("checkpoint_after", stats.summaryUrl && stats.checkpointAfter ? stats.checkpointAfter : "");
-  // Per-batch telemetry (B7). These are additional outputs; the five above are
-  // unchanged so existing consumers of comments_* / summary_comment_url are
-  // unaffected. batch_summary is a single JSON string so a fleet dashboard can
-  // read one value instead of correlating multiple scalars.
+  // Dashboards can consume batch_summary without correlating individual outputs.
   if (batchCounters) {
     out("batches_total", String(batchCounters.total));
     out("batches_attempted", String(batchCounters.attempted));
@@ -1453,15 +1358,8 @@ const OCR_COMMENT_ID_SOURCE = String.raw`<!--\s*(ocr-\d+-\d+-[a-f0-9]+)\s*-->`;
 // this one can be shared.
 const OCR_COMMENT_ID_RE = new RegExp(OCR_COMMENT_ID_SOURCE);
 
-// ---- Outdated thread resolution (#567) ----
-//
-// Deterministic, zero-LLM cleanup of the bot's OWN stale inline threads. The
-// "is this finding still relevant?" judgement is never ours: GitHub computes
-// `isOutdated` server-side (the thread's original lines no longer exist in the
-// current diff) and we only ever act on threads it has already marked that way.
-// Everything else in the predicate is a veto — a human reply, an already
-// resolved thread, or a finding from THIS run still sitting on the same lines
-// all keep the thread open.
+// Only GitHub can mark a thread outdated. Human replies and overlapping
+// findings can veto resolution of the bot's threads, never trigger it.
 
 const REVIEW_THREADS_QUERY = `
 query($owner: String!, $repo: String!, $number: Int!, $cursor: String) {
@@ -2163,26 +2061,7 @@ function newCommentId(runTag) {
   return `ocr-${runTag}-${crypto.randomBytes(8).toString("hex")}`;
 }
 
-// ---- Badge + publication policy helpers (#478) ----
-//
-// These are pure functions (no I/O, no side effects) so they can be unit-tested
-// directly. buildBadge byte-matches the CLI's cmd/opencodereview/output.go
-// buildBadge degeneration so review output is consistent across surfaces (I6).
-// buildPolicy/routeComment implement fail-open finding-publication routing
-// (I1, I4): a finding never matches the policy on unknown/malformed metadata,
-// and routing is a placement decision (findings route OUT of the inline write
-// path), so a routed finding can never be double-posted on retry.
-
-// Strip C0/C1 control characters from a metadata value. The CLI's
-// sanitizeTerminal (cmd/opencodereview/output.go:197-206) strips control chars
-// but PRESERVES \t and \n (harmless in a terminal). This Action sanitizer is
-// intentionally STRICTER: it strips ALL control chars including \t and \n,
-// because a newline/tab in a category or severity would break the comment
-// body's layout (the badge renders in Markdown in a browser). This is a
-// deliberate, documented divergence from strict OC1 byte-parity: clean enum
-// values (the overwhelmingly common case) render identically across surfaces,
-// and the divergence only manifests for malformed model output, in a SAFER
-// direction (the Action cannot have its layout broken by a control char).
+// Unlike terminal output, a Markdown badge cannot tolerate tabs or newlines.
 function sanitizeMetadata(value) {
   return String(value == null ? "" : value).replace(/[\x00-\x1f\x7f-\x9f]/g, "");
 }
@@ -2204,19 +2083,12 @@ function buildBadge(comment) {
   return "";
 }
 
-// Shields.io color per severity, following the reviewer-suggested scale in
-// #882 (low -> green, medium -> orange, high -> red). "critical" is not in
-// that three-level scale; it extends it one step hotter (darkred, a standard
-// CSS color name shields.io accepts). Keys match SEVERITIES.
 const SEVERITY_BADGE_COLOR = Object.freeze({
   critical: "darkred",
   high: "red",
   medium: "orange",
   low: "green",
 });
-// Fallback color when severity is missing or not a known enum member. The
-// reviewer's guidance was to render these rather than fall back to plain text,
-// with any color acceptable; blue reads as informational.
 const CATEGORY_BADGE_COLOR = "blue";
 
 // Escape a value for a shields.io static-badge path segment ("-" separates
@@ -2239,25 +2111,7 @@ function escapeMarkdownAlt(value) {
     .replace(/\]/g, "\\]");
 }
 
-// Build the category/severity badge as a single shields.io static badge
-// (#882) for surfaces that render Markdown (GitHub review/summary comments),
-// in the format img.shields.io/badge/<label>-<color>. flat is shields.io's
-// default style, so the URL carries no style parameter. The image's alt text
-// is the plain-text badge content from buildBadge (with Markdown-special
-// characters escaped), so screen readers and image-load failures degrade to
-// the previous text form.
-//
-//   both fields -> ![category · severity](…/badge/category-severity-<color>)
-//   one field   -> ![field](…/badge/field-<color>)
-//   neither     -> "" (no badge line)
-//
-// The color comes from the severity when known, otherwise the fixed category
-// color — no lookup can ever yield "undefined". Values are sanitized (control
-// chars stripped) and URL-escaped before interpolation, so rendering an
-// unrecognized value is safe: it is only ever the same text already shown in
-// the plain-text badge. This is a deliberate divergence from strict CLI
-// byte-parity (I6): the CLI keeps the plain-text badge (a terminal cannot
-// render images); the alt text preserves the shared form across surfaces.
+// Reuse the CLI badge as alt text for screen readers and failed image loads.
 function buildBadgeImage(comment) {
   const text = buildBadge(comment);
   if (text === "") return "";
@@ -2271,24 +2125,8 @@ function buildBadgeImage(comment) {
   return `![${alt}](https://img.shields.io/badge/${label}-${color})`;
 }
 
-// Parse the publication policy from the raw opt-in inputs. Returns a normalized
-// policy object, or the NO_ROUTING sentinel when no routing is requested or any
-// value is malformed (fail-open for the policy itself, upholding I1).
-//
-//   severityThreshold: a severity name (case-insensitive) at-or-below which
-//     findings route. An unknown/empty value disables severity routing.
-//   categories: a comma-separated category list (case-insensitive). Unknown
-//     category tokens are dropped; an empty list (or all-unknown) disables
-//     category routing.
-//
-// The returned object has two booleans so routeComment can short-circuit
-// without re-parsing, plus the normalized values it needs to decide:
-//   {
-//     routeBySeverity: bool,
-//     severityRank: number,           // rank of the threshold; -1 when disabled
-//     routeByCategory: bool,
-//     categories: Set<string>,        // lowercase enum members; empty when disabled
-//   }
+// Ignore unknown options independently so a typo cannot broaden routing
+// or disable a valid rule on the other field.
 function buildPolicy({ severityThreshold, categories } = {}) {
   let routeBySeverity = false;
   let severityRank = -1;
@@ -2298,8 +2136,6 @@ function buildPolicy({ severityThreshold, categories } = {}) {
       routeBySeverity = true;
       severityRank = SEVERITY_RANK.get(norm);
     }
-    // Any other value (empty, unknown, garbage) leaves routeBySeverity=false
-    // (fail-open for the policy: unknown threshold -> no routing).
   }
 
   let routeByCategory = false;
@@ -2311,9 +2147,6 @@ function buildPolicy({ severityThreshold, categories } = {}) {
       .filter((t) => t.length > 0);
     for (const t of tokens) {
       if (CATEGORIES.includes(t)) categorySet.add(t);
-      // Unknown category tokens are silently dropped (fail-open: an unknown
-      // category in the policy never matches a finding's category, so including
-      // it would be a no-op anyway; dropping keeps the set clean).
     }
     if (categorySet.size > 0) routeByCategory = true;
   }
@@ -2322,13 +2155,7 @@ function buildPolicy({ severityThreshold, categories } = {}) {
   return { routeBySeverity, severityRank, routeByCategory, categories: categorySet };
 }
 
-// Decide whether a comment routes to the summary per the policy. Returns
-// { routed: true, reason } or { routed: false }. A finding matches when its
-// severity is at-or-below the threshold (when severity routing is on) OR its
-// category is in the category list (when category routing is on). Unknown or
-// malformed metadata on the finding NEVER matches (I1): an empty/unknown
-// category or severity has no rank and no enum membership, so it falls through
-// to the normal inline path (visible), never dropped.
+// Require a known value for each match: missing metadata must not count as low severity.
 function routeComment(comment, policy) {
   if (!policy || (!policy.routeBySeverity && !policy.routeByCategory)) {
     return { routed: false };
@@ -2347,7 +2174,7 @@ function routeComment(comment, policy) {
   return { routed: false };
 }
 
-// ---- Formatting helpers (ported verbatim) ----
+// ---- Formatting helpers ----
 
 // Assemble the visible comment body. When `id` is provided (inline comments),
 // the per-comment ID tag is prepended as an HTML comment (invisible when
@@ -3114,26 +2941,12 @@ async function getPrDiffHunks({ github, owner, repo, prNumber, commitSha, log, c
   return diff;
 }
 
-// ---- Cross-push checkpoints (#476) ----
+// Cross-push checkpoints narrow the range only when the previous review's
+// coverage is verifiable. Any uncertainty requires a full review.
 //
-// Opt-in. A run that provably reviewed everything it selected records the head
-// it covered in a hidden marker inside its sticky summary comment; the next run
-// may then review only <checkpoint head>..<new head> instead of
-// <merge-base>..<new head>, so a 40-commit PR is not re-reviewed from scratch
-// on every push.
-//
-// The whole design is fail-closed: resolveCheckpointRange runs an ordered gate
-// and ANY doubt — feature off, summary missing, marker unreadable, base moved,
-// config changed, ancestry unprovable — returns mode "full", which reviews the
-// same range the action reviews today. The narrowed range is only ever taken
-// when every condition holds.
-//
-// TRUST BOUNDARY: the marker is read only from a comment authored by this run's
-// own authenticated identity. That proves who POSTED the comment, not that its
-// body is unmodified — anyone with write permission on the repository can edit
-// a bot comment. So the boundary this buys is "write-permission holders are
-// trusted"; a fork contributor (no write permission) cannot plant or alter a
-// marker, which is the case that matters for pull_request_target.
+// Checking the summary author prevents fork contributors from planting a
+// marker under pull_request_target. It does not detect edits by repository
+// writers, who are trusted to modify bot comments.
 
 const CHECKPOINT_VERSION = 1;
 // Marker shape: an HTML comment (invisible in the rendered summary) carrying a
