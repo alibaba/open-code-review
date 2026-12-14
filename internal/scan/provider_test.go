@@ -237,7 +237,7 @@ func TestProvider_Enumerate_NonGitDirectory(t *testing.T) {
 	writeFile(t, repo, "logs/keep.log", []byte("keep\n"))
 	writeFile(t, repo, "sub/logs/keep.log", []byte("ignore\n"))
 	writeFile(t, repo, "ignored.txt", []byte("should be excluded by root .gitignore\n"))
-	writeFile(t, repo, "node_modules/lib/foo.js", []byte("module.exports = 1;\n")) // should be skipped via ExcludedDirs
+	writeFile(t, repo, "node_modules/lib/foo.js", []byte("module.exports = 1;\n"))
 
 	got, err := NewProvider(repo, nil, nil, 0).Enumerate(context.Background())
 	if err != nil {
@@ -252,7 +252,7 @@ func TestProvider_Enumerate_NonGitDirectory(t *testing.T) {
 
 	want := []string{".gitignore", "logs/keep.log", "main.go", "pkg/util.go"}
 	if !reflect.DeepEqual(paths, want) {
-		t.Errorf("paths = %v, want %v (ignored.txt must be filtered by .gitignore, node_modules/* by ExcludedDirs)", paths, want)
+		t.Errorf("paths = %v, want %v (ignored.txt must be filtered by .gitignore, node_modules/* by default)", paths, want)
 	}
 }
 

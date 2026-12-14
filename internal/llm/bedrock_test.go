@@ -66,7 +66,7 @@ func TestBedrockProviderIsRegistered(t *testing.T) {
 // TestResolveBedrockWithoutAPIKey is the regression test for the two gates that
 // rejected a correct Bedrock config: the api_key requirement in
 // tryProviderConfig, and the URL-and-Token completeness check in
-// ResolveEndpointWithModelOverride. Either one turns a valid setup into
+// ResolveEndpointWithOptions. Either one turns a valid setup into
 // "no valid LLM endpoint configured", which reads as "you forgot to configure
 // anything".
 func TestResolveBedrockWithoutAPIKey(t *testing.T) {
@@ -308,9 +308,9 @@ func TestBedrockModelOverrideIsNotGatedByThePresetList(t *testing.T) {
 		"arn:aws:bedrock:us-west-2:123456789012:application-inference-profile/abc123",
 		"us.anthropic.claude-haiku-4-5", // a real ID the preset list does not carry
 	} {
-		ep, err := ResolveEndpointWithModelOverride(path, model)
+		ep, err := ResolveEndpointWithOptions(path, ResolveOptions{Model: model})
 		if err != nil {
-			t.Errorf("ResolveEndpointWithModelOverride(%q) = %v, want it accepted", model, err)
+			t.Errorf("ResolveEndpointWithOptions with model %q = %v, want it accepted", model, err)
 			continue
 		}
 		if ep.Model != model {
@@ -333,7 +333,7 @@ func TestCustomBedrockModelListDoesNotGateOverride(t *testing.T) {
 	var ep ResolvedEndpoint
 	var err error
 	stderr := captureStderr(t, func() {
-		ep, err = ResolveEndpointWithModelOverride(path, "account-specific-model")
+		ep, err = ResolveEndpointWithOptions(path, ResolveOptions{Model: "account-specific-model"})
 	})
 	if err != nil || ep.Model != "account-specific-model" || stderr != "" {
 		t.Errorf("endpoint = %+v, error = %v, stderr = %q", ep, err, stderr)
@@ -350,7 +350,7 @@ func TestModelOverrideWarnsForKeyBasedProviders(t *testing.T) {
 	var ep ResolvedEndpoint
 	var err error
 	stderr := captureStderr(t, func() {
-		ep, err = ResolveEndpointWithModelOverride(path, "claude-sonnet-5-typo")
+		ep, err = ResolveEndpointWithOptions(path, ResolveOptions{Model: "claude-sonnet-5-typo"})
 	})
 	if err != nil || ep.Model != "claude-sonnet-5-typo" || !strings.Contains(stderr, `model "claude-sonnet-5-typo" is not in the suggested models`) {
 		t.Errorf("endpoint = %+v, error = %v, stderr = %q", ep, err, stderr)

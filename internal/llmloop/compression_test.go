@@ -236,6 +236,16 @@ func TestStripMarkdownFences(t *testing.T) {
 			want:  "{}",
 		},
 		{
+			name:  "empty input",
+			input: "",
+			want:  "",
+		},
+		{
+			name:  "json array with surrounding newlines",
+			input: "  \n```json\n[\"c-0\"]\n```\n  ",
+			want:  `["c-0"]`,
+		},
+		{
 			name:  "single-line json fence",
 			input: "```json{}```",
 			want:  "{}",

@@ -123,15 +123,6 @@ func TestLLMHelpIncludesModels(t *testing.T) {
 	}
 }
 
-func TestRunLLMProviders(t *testing.T) {
-	got := captureStdout(t, func() {
-		runLLMProviders()
-	})
-	if !strings.Contains(got, "Built-in providers") {
-		t.Errorf("expected provider listing, got %q", got)
-	}
-}
-
 func TestRootCmd_Help(t *testing.T) {
 	got := captureStdout(t, func() {
 		rootCmd.SetArgs([]string{"--help"})

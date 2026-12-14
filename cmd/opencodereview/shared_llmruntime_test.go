@@ -299,7 +299,7 @@ func TestCommandsUseTaskToolBindings(test *testing.T) {
 				if err != nil {
 					test.Fatal(err)
 				}
-				runError = executeScan(options)
+				runError = executeScanContext(test.Context(), options)
 			}
 			if runError != nil {
 				test.Fatal(runError)

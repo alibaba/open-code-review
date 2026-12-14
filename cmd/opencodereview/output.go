@@ -38,16 +38,6 @@ func inCommentSeverityOrder[T any](comments []model.LlmComment, findings []T) []
 	return slices.Concat(buckets[:]...)
 }
 
-func outputText(comments []model.LlmComment) {
-	if len(comments) == 0 {
-		fmt.Println("No comments generated. Looks good to me.")
-		return
-	}
-	for _, c := range comments {
-		renderComment(c, os.Stdout)
-	}
-}
-
 func hasSubtaskErrors(warnings []agent.AgentWarning) bool {
 	for _, w := range warnings {
 		if isSubtaskErrorType(w.Type) {
@@ -388,20 +378,6 @@ type jsonOutput struct {
 	// them here, and sits last with omitempty so a first-try-success run emits
 	// byte-identical JSON to before #368.
 	RetryReport *llm.RetryReport `json:"retry_report,omitempty"`
-}
-
-func outputJSON(comments []model.LlmComment) error {
-	out := jsonOutput{
-		Status:    "success",
-		ToolCalls: newJSONToolCalls(nil, nil),
-		Comments:  comments,
-	}
-	if len(comments) == 0 {
-		out.Message = "No comments generated. Looks good to me."
-	}
-	enc := json.NewEncoder(os.Stdout)
-	enc.SetIndent("", "  ")
-	return enc.Encode(out)
 }
 
 func outputJSONWithWarnings(comments []model.LlmComment, warnings []agent.AgentWarning,

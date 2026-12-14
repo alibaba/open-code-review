@@ -11,14 +11,14 @@ import { CliService } from '../CliService';
 import { ConfigService } from '../ConfigService';
 import { ReviewSession } from '../ReviewSession';
 
-describe('CliService.isAvailable', () => {
+describe('CliService.checkEnvironment', () => {
   it('returns true for the available node command', async () => {
     const svc = new CliService('node');
-    expect(await svc.isAvailable()).toBe(true);
+    expect((await svc.checkEnvironment()).ocr.ok).toBe(true);
   });
   it('returns false for a missing command', async () => {
     const svc = new CliService('definitely-not-a-real-binary-xyz');
-    expect(await svc.isAvailable()).toBe(false);
+    expect((await svc.checkEnvironment()).ocr.ok).toBe(false);
   });
 });
 

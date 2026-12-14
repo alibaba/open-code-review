@@ -212,8 +212,7 @@ func (a *Agent) ResumeInfo() *session.ResumeInfo {
 func (a *Agent) FilesReviewed() int64 { return int64(len(a.items)) }
 
 // Diffs returns the scanned items adapted to model.Diff form so callers
-// (e.g. cmd/opencodereview's outputJSON / ResolveLineNumbers) can treat
-// both review and scan results uniformly.
+// can treat both review and scan results uniformly.
 func (a *Agent) Diffs() []model.Diff {
 	out := make([]model.Diff, len(a.items))
 	for i := range a.items {
@@ -1065,15 +1064,7 @@ func buildDedupCommentsJSON(comments []model.LlmComment) string {
 	return string(data)
 }
 
-// applyDedupGroups parses the DEDUP_TASK output and returns the deduped
-// comment slice. Returns (nil, false) when the response is malformed OR
-// when the groups don't cover every input id exactly once (safety: we
-// refuse to silently drop comments we can't account for).
-func applyDedupGroups(rawJSON string, originals []model.LlmComment) ([]model.LlmComment, bool) {
-	comments, _, ok := applyDedupGroupsWithCheckpoints(rawJSON, originals)
-	return comments, ok
-}
-
+// Reject incomplete or overlapping groups rather than silently dropping findings.
 func applyDedupGroupsWithCheckpoints(
 	rawJSON string,
 	originals []model.LlmComment,

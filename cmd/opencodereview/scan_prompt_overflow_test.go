@@ -41,7 +41,7 @@ func TestExecuteScanPromptOverflowCannotReportClean(t *testing.T) {
 				t.Fatal(err)
 			}
 			var scanErr error
-			output := captureStdout(t, func() { scanErr = executeScan(opts) })
+			output := captureStdout(t, func() { scanErr = executeScanContext(t.Context(), opts) })
 			t.Logf("scan error: %v; output: %s", scanErr, output)
 			if scanErr == nil || !strings.Contains(scanErr.Error(), "all 1 file scan(s) failed") {
 				t.Errorf("scan error = %v, want complete scan failure", scanErr)

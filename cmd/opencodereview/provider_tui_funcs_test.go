@@ -726,6 +726,21 @@ func TestCustomProviderEntry_Fallback(t *testing.T) {
 	}
 }
 
+func newModelTUI(provider llm.Provider, currentModel string) modelTUIModel {
+	registryModels := provider.Models
+	preset, isPreset := llm.LookupProvider(provider.Name)
+	if isPreset {
+		registryModels = preset.Models
+	}
+	return newModelTUIConfig(modelTUIConfig{
+		Provider:       provider,
+		CurrentModel:   currentModel,
+		ProviderName:   provider.Name,
+		RegistryModels: registryModels,
+		IsCustom:       !isPreset,
+	})
+}
+
 func TestNewModelTUI(t *testing.T) {
 	p := llm.ListProviders()
 	if len(p) == 0 {

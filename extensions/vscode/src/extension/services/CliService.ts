@@ -49,11 +49,6 @@ export class CliService {
     return this.envCache.env;
   }
 
-  async isAvailable(): Promise<boolean> {
-    const env = await this.checkEnvironment();
-    return env.ocr.ok;
-  }
-
   private probeCommand(bin: string): Promise<{ ok: boolean; version?: string }> {
     return new Promise((resolve) => {
       // shell: true is safe here because args are hardcoded ['--version'] — no user input.

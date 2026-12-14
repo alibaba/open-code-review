@@ -101,11 +101,7 @@ func partitionMessages(messages []llm.Message, maxTokens int, summaryTokenReserv
 // StripMarkdownFences removes ```json and ``` wrappers some models add
 // around structured outputs. Exposed so callers (e.g. agent's review-filter
 // post-step) that parse LLM JSON output can reuse the same heuristic.
-func StripMarkdownFences(s string) string { return stripMarkdownFences(s) }
-
-// stripMarkdownFences is the package-private workhorse used by the
-// internal compression code paths.
-func stripMarkdownFences(s string) string {
+func StripMarkdownFences(s string) string {
 	s = strings.TrimSpace(s)
 	if strings.HasPrefix(s, "```") {
 		if nl := strings.IndexByte(s, '\n'); nl >= 0 {

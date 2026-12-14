@@ -337,21 +337,6 @@ func TestResolveRepoDir_EmptyUsesWd(t *testing.T) {
 	}
 }
 
-func TestRequireGitRepo_Valid(t *testing.T) {
-	dir := initTestGitRepo(t)
-	if err := requireGitRepo(dir); err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-}
-
-func TestRequireGitRepo_Invalid(t *testing.T) {
-	dir := t.TempDir()
-	err := requireGitRepo(dir)
-	if err == nil {
-		t.Fatal("expected error for non-git dir")
-	}
-}
-
 func TestValidateReviewRefs_ValidCommit(t *testing.T) {
 	dir := initTestGitRepo(t)
 	err := validateReviewRefs(dir, reviewOptions{commit: "HEAD"})

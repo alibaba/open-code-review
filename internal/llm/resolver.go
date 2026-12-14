@@ -92,12 +92,6 @@ func ResolveEndpoint(configPath string) (ResolvedEndpoint, error) {
 	return ResolveEndpointWithOptions(configPath, ResolveOptions{})
 }
 
-// ResolveEndpointWithModelOverride is a compatibility wrapper around
-// ResolveEndpointWithOptions for callers that only override the model.
-func ResolveEndpointWithModelOverride(configPath, modelOverride string) (ResolvedEndpoint, error) {
-	return ResolveEndpointWithOptions(configPath, ResolveOptions{Model: modelOverride})
-}
-
 // ResolveEndpointWithOptions resolves an endpoint by first honoring an explicit
 // provider selection. Otherwise it processes config, environment, then shell RC
 // strategies in priority order, finalizing the first complete endpoint.
@@ -239,10 +233,6 @@ func ValidateTimeoutSec(sec int) (time.Duration, error) {
 		return 0, fmt.Errorf("timeout_sec %d overflows time.Duration (max %d)", sec, maxSec)
 	}
 	return time.Duration(sec) * time.Second, nil
-}
-
-func validateTimeoutSec(sec int) (time.Duration, error) {
-	return ValidateTimeoutSec(sec)
 }
 
 // errBedrockNotConfigurable explains why the two url+token strategies reject the
@@ -638,8 +628,7 @@ func tryLegacyLlmConfig(cfg configFile, modelOverride string) (ResolvedEndpoint,
 	// includes the case where neither auth_token nor auth_token_cmd is set — and,
 	// critically, an incomplete block (e.g. missing url) never runs auth_token_cmd.
 	// "Incomplete" is judged after modelOverride is applied above, so a block
-	// missing only `model` is complete under --model and does run the command;
-	// that is the documented contract of ResolveEndpointWithModelOverride.
+	// missing only `model` is complete under --model and does run the command.
 	// Whitespace-only auth_token is treated as unset, same as api_key above, so it
 	// cannot shadow a working auth_token_cmd; same rule for the command itself.
 	token := cfg.Llm.AuthToken

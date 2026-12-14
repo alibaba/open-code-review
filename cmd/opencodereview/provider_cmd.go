@@ -66,25 +66,6 @@ func printWizardCancelled(savedInSession bool, changesDescription string) {
 	fmt.Println("Cancelled.")
 }
 
-func applyProviderDeletions(configPath string, cfg *Config, names []string) (bool, error) {
-	clearedActive := false
-	for _, name := range names {
-		wasActive, err := deleteCustomProvider(cfg, name)
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "[ocr] skip delete %q: %v\n", name, err)
-			continue
-		}
-		if wasActive {
-			clearedActive = true
-		}
-		fmt.Printf("Deleted custom provider %q.\n", name)
-	}
-	if err := saveConfig(configPath, cfg); err != nil {
-		return false, err
-	}
-	return clearedActive, nil
-}
-
 func removeModels(existing, toRemove []string) []string {
 	removeSet := make(map[string]struct{}, len(toRemove))
 	for _, m := range toRemove {

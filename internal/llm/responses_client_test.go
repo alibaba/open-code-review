@@ -807,6 +807,16 @@ func TestOpenAIResponsesClient_NonSuccessStatusReturnsError(t *testing.T) {
 	}
 }
 
+func accumulateResponseStream(events []responses.ResponseStreamEventUnion) (*responses.Response, error) {
+	var accumulator responseStreamAccumulator
+	for _, event := range events {
+		if err := accumulator.add(event); err != nil {
+			return nil, err
+		}
+	}
+	return accumulator.response()
+}
+
 func TestAccumulateResponseStream(t *testing.T) {
 	t.Run("sorts output items and preserves terminal raw JSON", func(t *testing.T) {
 		events := responseStreamEvents(t,

@@ -244,62 +244,29 @@ func TestStatusBadge(t *testing.T) {
 	}
 }
 
-func TestOutputJSON(t *testing.T) {
-	// Redirect stdout to capture output
-	old := os.Stdout
-	r, w, _ := os.Pipe()
-	os.Stdout = w
-
-	comments := []model.LlmComment{
-		{Path: "a.go", Content: "fix bug", StartLine: 1, EndLine: 5},
-	}
-	err := outputJSON(comments)
-
-	_ = w.Close()
-	os.Stdout = old
-
-	if err != nil {
-		t.Fatalf("outputJSON error: %v", err)
-	}
-
-	var buf bytes.Buffer
-	_, _ = buf.ReadFrom(r)
-
-	var out jsonOutput
-	if err := json.Unmarshal(buf.Bytes(), &out); err != nil {
-		t.Fatalf("unmarshal output: %v", err)
-	}
-	if out.Status != "success" {
-		t.Errorf("status = %q, want success", out.Status)
-	}
-	if len(out.Comments) != 1 {
-		t.Errorf("expected 1 comment, got %d", len(out.Comments))
-	}
-}
-
-func TestOutputJSON_NoComments(t *testing.T) {
-	old := os.Stdout
-	r, w, _ := os.Pipe()
-	os.Stdout = w
-
-	err := outputJSON(nil)
-
-	_ = w.Close()
-	os.Stdout = old
-
-	if err != nil {
-		t.Fatalf("outputJSON error: %v", err)
-	}
-
-	var buf bytes.Buffer
-	_, _ = buf.ReadFrom(r)
-
-	var out jsonOutput
-	if err := json.Unmarshal(buf.Bytes(), &out); err != nil {
-		t.Fatalf("unmarshal: %v", err)
-	}
-	if out.Message == "" {
-		t.Error("expected non-empty message when no comments")
+func TestOutputJSONWithoutWarnings(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		comments []model.LlmComment
+		message  string
+	}{
+		{"finding", []model.LlmComment{{Path: "a.go", Content: "fix bug", StartLine: 1, EndLine: 5}}, ""},
+		{"clean", nil, "No comments generated. Looks good to me."},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var buf bytes.Buffer
+			err := outputJSONWithWarnings(tc.comments, nil, 1, 0, 0, 0, 0, 0, 0, "", nil, nil, "", nil, "", nil, false, nil, &buf, nil, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var out jsonOutput
+			if err := json.Unmarshal(buf.Bytes(), &out); err != nil {
+				t.Fatal(err)
+			}
+			if out.Status != "success" || out.Message != tc.message || len(out.Comments) != len(tc.comments) {
+				t.Errorf("unexpected output: %s", buf.String())
+			}
+		})
 	}
 }
 
@@ -536,9 +503,9 @@ func captureStderr(t *testing.T, fn func()) string {
 }
 
 func TestOutputText_NoComments(t *testing.T) {
-	got := captureStdout(t, func() {
-		outputText(nil)
-	})
+	var buf bytes.Buffer
+	outputTextWithWarnings(nil, nil, nil, &buf)
+	got := buf.String()
 	if !strings.Contains(got, "Looks good to me") {
 		t.Errorf("expected 'Looks good to me', got %q", got)
 	}
@@ -548,9 +515,9 @@ func TestOutputText_WithComments(t *testing.T) {
 	comments := []model.LlmComment{
 		{Path: "main.go", StartLine: 10, EndLine: 15, Content: "potential nil dereference"},
 	}
-	got := captureStdout(t, func() {
-		outputText(comments)
-	})
+	var buf bytes.Buffer
+	outputTextWithWarnings(comments, nil, nil, &buf)
+	got := buf.String()
 	if !strings.Contains(got, "main.go") {
 		t.Errorf("expected path in output, got %q", got)
 	}

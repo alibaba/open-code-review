@@ -15,39 +15,6 @@ export function mapStatusCode(code: string): FileChange['status'] {
   }
 }
 
-/**
- * Parse `git status --porcelain` output.
- * Each line is XY<space>path: X is the index status, Y is the working tree status, and '??' means untracked.
- * Rename lines have the form `R  old -> new`; use the new path.
- */
-export function parsePorcelain(output: string): FileChange[] {
-  const files: FileChange[] = [];
-  const seen = new Set<string>();
-  for (const rawLine of output.split('\n')) {
-    if (!rawLine.trim()) continue;
-    const x = rawLine[0];
-    const y = rawLine[1];
-    let path = rawLine.slice(3);
-    let code: string;
-    if (x === '?' && y === '?') {
-      code = '?';
-    } else if (x === 'R' || y === 'R') {
-      code = 'R';
-      const arrow = path.indexOf(' -> ');
-      if (arrow >= 0) path = path.slice(arrow + 4);
-    } else {
-      // Prefer the index status, otherwise use the working tree status.
-      const c = x !== ' ' && x !== '?' ? x : y;
-      code = c;
-    }
-    path = unquoteGitPath(path);
-    if (seen.has(path)) continue;
-    seen.add(path);
-    files.push({ path, status: mapStatusCode(code) });
-  }
-  return files;
-}
-
 /** Parse untracked paths from `git ls-files --others --exclude-standard` output. */
 export function parseUntrackedList(output: string): string[] {
   return output.split('\n').map((line) => unquoteGitPath(line.trim())).filter(Boolean);

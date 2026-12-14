@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"os"
 	"text/tabwriter"
 	"time"
 
@@ -258,10 +257,6 @@ func bedrockContext(client llm.LLMClient) (region, profile string, ok bool) {
 		return "", "", false
 	}
 	return c.BedrockContext()
-}
-
-func runLLMProviders() {
-	_ = runLLMProvidersTo(os.Stdout, false)
 }
 
 type llmProviderJSON struct {

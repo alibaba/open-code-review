@@ -398,19 +398,6 @@ func (a *responseStreamAccumulator) response() (*responses.Response, error) {
 	return &full, nil
 }
 
-// accumulateResponseStream rebuilds a complete response from output-item done
-// events and the terminal response envelope, including streams whose terminal
-// output array is empty after emitting complete output items.
-func accumulateResponseStream(events []responses.ResponseStreamEventUnion) (*responses.Response, error) {
-	var accumulator responseStreamAccumulator
-	for _, event := range events {
-		if err := accumulator.add(event); err != nil {
-			return nil, err
-		}
-	}
-	return accumulator.response()
-}
-
 // buildResponsesParams converts the shared ChatRequest into Responses API
 // parameters. Mapping notes:
 //

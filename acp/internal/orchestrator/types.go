@@ -117,7 +117,6 @@ const (
 	ErrorDecode         ErrorKind = "decode"
 	ErrorResult         ErrorKind = "result"
 	ErrorCleanup        ErrorKind = "cleanup"
-	ErrorPlatform       ErrorKind = "platform_unsupported"
 )
 
 // Error describes a local orchestration failure.

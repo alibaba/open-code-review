@@ -978,21 +978,11 @@ func TestRunMainTask_GraceRoundSkippedWhenContextCancelled(t *testing.T) {
 		{Type: "function", Function: llm.FunctionDef{Name: "code_comment"}},
 		{Type: "function", Function: llm.FunctionDef{Name: "task_done"}},
 	}
-	runner := NewRunner(deps)
-
 	ctx, cancel := context.WithCancel(context.Background())
-	// Cancel after the main loop exits but before grace round runs.
-	// We simulate this by using a client that cancels ctx after the first call.
-	origClient := client
-	client.responses = []*llm.ChatResponse{
-		fileReadToolCallResponse("call_1", `{"path":"main.go"}`),
-	}
-	_ = origClient
-
-	// Use a wrapper that cancels after first call
+	defer cancel()
 	cancelClient := &cancelAfterNClient{inner: client, cancelAt: 1, cancel: cancel}
 	deps.LLMClient = cancelClient
-	runner = NewRunner(deps)
+	runner := NewRunner(deps)
 
 	msgs := []llm.Message{llm.NewTextMessage("user", "review")}
 	_, stop, _ := runner.RunMainTask(ctx, msgs, "main.go")

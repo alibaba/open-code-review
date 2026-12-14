@@ -10,7 +10,6 @@ import {
   branchRefCandidates,
   mapStatusCode,
   mergeWorkspaceFiles,
-  parsePorcelain,
   parseNameStatus,
   parseUntrackedList,
   pickRepoRoot,
@@ -26,42 +25,6 @@ describe('mapStatusCode', () => {
     expect(mapStatusCode('R')).toBe('renamed');
     expect(mapStatusCode('?')).toBe('added'); // Treat untracked files as added.
     expect(mapStatusCode('X')).toBe('modified'); // Fall back for unknown codes.
-  });
-});
-
-describe('parsePorcelain', () => {
-  it('parses different file statuses', () => {
-    const out = [
-      'M  src/a.ts',
-      ' M src/b.ts',
-      'A  src/c.ts',
-      '?? src/d.ts',
-      'D  src/e.ts',
-    ].join('\n');
-    expect(parsePorcelain(out)).toEqual([
-      { path: 'src/a.ts', status: 'modified' },
-      { path: 'src/b.ts', status: 'modified' },
-      { path: 'src/c.ts', status: 'added' },
-      { path: 'src/d.ts', status: 'added' },
-      { path: 'src/e.ts', status: 'deleted' },
-    ]);
-  });
-
-  it('uses the new path for renames', () => {
-    expect(parsePorcelain('R  old/x.ts -> new/x.ts')).toEqual([
-      { path: 'new/x.ts', status: 'renamed' },
-    ]);
-  });
-
-  it('deduplicates paths with both staged and working tree changes', () => {
-    expect(parsePorcelain('MM src/a.ts')).toEqual([
-      { path: 'src/a.ts', status: 'modified' },
-    ]);
-  });
-
-  it('returns an empty array for empty output', () => {
-    expect(parsePorcelain('')).toEqual([]);
-    expect(parsePorcelain('\n  \n')).toEqual([]);
   });
 });
 
@@ -82,6 +45,12 @@ describe('parseNameStatus', () => {
   it('uses the new path from an R<score> old new rename line', () => {
     expect(parseNameStatus('R100\told/x.ts\tnew/x.ts')).toEqual([
       { path: 'new/x.ts', status: 'renamed' },
+    ]);
+  });
+
+  it('preserves spaces and arrows in quoted rename destinations', () => {
+    expect(parseNameStatus('R100\told.ts\t"new -> name.ts"')).toEqual([
+      { path: 'new -> name.ts', status: 'renamed' },
     ]);
   });
 

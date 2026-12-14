@@ -63,7 +63,10 @@ func TestStartSpan_Disabled(t *testing.T) {
 	if newCtx != ctx {
 		t.Error("expected same context when disabled")
 	}
-	_ = span
+	if span == nil || span.IsRecording() {
+		t.Fatal("expected a non-recording span when disabled")
+	}
+	span.End()
 }
 
 func TestStartSpan_WithOptions(t *testing.T) {
@@ -74,18 +77,6 @@ func TestStartSpan_WithOptions(t *testing.T) {
 	if !span.SpanContext().IsValid() {
 		t.Error("expected valid span")
 	}
-}
-
-func TestEndSpan_NoError(t *testing.T) {
-	setupEnabledTelemetry(t)
-	_, span := StartSpan(context.Background(), "test.span")
-	EndSpan(span, nil)
-}
-
-func TestEndSpan_WithError(t *testing.T) {
-	setupEnabledTelemetry(t)
-	_, span := StartSpan(context.Background(), "test.span")
-	EndSpan(span, errors.New("something went wrong"))
 }
 
 func TestStartToolSpan_Enabled(t *testing.T) {

@@ -93,8 +93,8 @@ func TestExecuteScanRejectsFileReadDiff(t *testing.T) {
 		t.Fatal(err)
 	}
 	output := captureStdout(t, func() {
-		if err := executeScan(opts); err != nil {
-			t.Errorf("executeScan: %v", err)
+		if err := executeScanContext(t.Context(), opts); err != nil {
+			t.Errorf("executeScanContext: %v", err)
 		}
 	})
 	if got := requests.Load(); got != 2 {

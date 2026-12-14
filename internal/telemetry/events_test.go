@@ -128,18 +128,6 @@ func TestErrorEvent_Disabled(t *testing.T) {
 	ErrorEvent(context.Background(), "test.error", errors.New("fail"))
 }
 
-func TestPhaseEvent_Success(t *testing.T) {
-	setupEnabledTelemetry(t)
-	ctx := context.Background()
-	PhaseEvent(ctx, "scan", "main.go", 500*time.Millisecond, nil)
-}
-
-func TestPhaseEvent_WithError(t *testing.T) {
-	setupEnabledTelemetry(t)
-	ctx := context.Background()
-	PhaseEvent(ctx, "scan", "main.go", 500*time.Millisecond, errors.New("parse error"))
-}
-
 func captureStdout(t *testing.T, fn func()) string {
 	t.Helper()
 	var buf bytes.Buffer

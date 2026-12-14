@@ -2707,25 +2707,6 @@ type modelTUIModel struct {
 	savedInSession bool
 }
 
-// newModelTUI builds a model-only TUI for tests. It has no config path or existing
-// config, so add/delete/persist operations are unavailable — use newModelTUIConfig
-// in production (ocr config model). IsCustom follows whether the provider is a preset.
-func newModelTUI(provider llm.Provider, currentModel string) modelTUIModel {
-	registryModels := append([]string(nil), provider.Models...)
-	isCustom := true
-	if preset, ok := llm.LookupProvider(provider.Name); ok {
-		isCustom = false
-		registryModels = append([]string(nil), preset.Models...)
-	}
-	return newModelTUIConfig(modelTUIConfig{
-		Provider:       provider,
-		CurrentModel:   currentModel,
-		ProviderName:   provider.Name,
-		RegistryModels: registryModels,
-		IsCustom:       isCustom,
-	})
-}
-
 func newModelTUIConfig(cfg modelTUIConfig) modelTUIModel {
 	mi := textinput.New()
 	mi.Placeholder = "model name(s), comma-separated"

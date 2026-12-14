@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"sort"
 	"strings"
 	"time"
@@ -563,19 +562,6 @@ func resolveRepoDir(input string) (string, error) {
 		return absPath, nil
 	}
 	return anchorToGitTopLevel(absPath)
-}
-
-// requireGitRepo validates that the given directory is part of a git repository.
-func requireGitRepo(dir string) error {
-	repoDir, err := filepath.Abs(dir)
-	if err != nil {
-		return fmt.Errorf("resolve path: %w", err)
-	}
-	out, err := runGitCmd(repoDir, "rev-parse", "--git-dir")
-	if err != nil || len(out) == 0 {
-		return fmt.Errorf("%s is not a git repository, code review requires a valid git repository", repoDir)
-	}
-	return nil
 }
 
 // validateReviewRefs rejects ref-option injection (#112): any --from/--to/

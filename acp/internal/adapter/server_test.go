@@ -6,7 +6,6 @@ package adapter
 import (
 	"context"
 	"fmt"
-	"os"
 	"path/filepath"
 	"testing"
 
@@ -55,7 +54,6 @@ func TestAgentSessionAndPrompt(t *testing.T) {
 	if _, err := a.NewSession(context.Background(), acp.NewSessionRequest{Cwd: "relative", McpServers: []acp.McpServer{}}); err == nil {
 		t.Fatal("expected absolute cwd validation")
 	}
-	_ = os.ErrNotExist
 }
 
 func TestAgentLifecycleMethods(t *testing.T) {
@@ -130,18 +128,22 @@ func TestPromptErrorsAndCancel(t *testing.T) {
 	if _, err := a.NewSession(context.Background(), acp.NewSessionRequest{Cwd: filepath.Join(d, "missing"), McpServers: []acp.McpServer{}}); err == nil {
 		t.Fatal("expected invalid cwd")
 	}
-	_ = os.ErrNotExist
 }
 
-func TestPromptScanAndTimeout(t *testing.T) {
+func TestPromptScanAndCancelledReview(t *testing.T) {
 	a := NewAgent("ocr", fakeRunner{})
 	d := testGitDir(t)
-	s, _ := a.NewSession(context.Background(), acp.NewSessionRequest{Cwd: d, McpServers: []acp.McpServer{}})
+	s, err := a.NewSession(context.Background(), acp.NewSessionRequest{Cwd: d, McpServers: []acp.McpServer{}})
+	if err != nil {
+		t.Fatal(err)
+	}
 	if _, err := a.Prompt(context.Background(), acp.PromptRequest{SessionId: s.SessionId, Prompt: []acp.ContentBlock{acp.TextBlock("/scan")}}); err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, err := a.Prompt(ctx, acp.PromptRequest{SessionId: s.SessionId, Prompt: []acp.ContentBlock{acp.TextBlock("/review")}}); err == nil { /* parser may reject before cancellation */
+	response, err := a.Prompt(ctx, acp.PromptRequest{SessionId: s.SessionId, Prompt: []acp.ContentBlock{acp.TextBlock("/review")}})
+	if err != nil || response.StopReason != acp.StopReasonCancelled {
+		t.Fatalf("cancelled review: stop=%s, err=%v", response.StopReason, err)
 	}
 }

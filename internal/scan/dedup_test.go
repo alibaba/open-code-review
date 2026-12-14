@@ -27,7 +27,7 @@ func TestApplyDedupGroups_MergeAndKeep(t *testing.T) {
 	    {"members": ["c-2"]}
 	  ]
 	}`
-	got, ok := applyDedupGroups(raw, originals)
+	got, _, ok := applyDedupGroupsWithCheckpoints(raw, originals)
 	if !ok {
 		t.Fatal("expected ok=true")
 	}
@@ -52,7 +52,7 @@ func TestApplyDedupGroups_KeepCanonicalContentWhenNoMergedContent(t *testing.T) 
 	}
 	// Multi-member but no merged_content → keep members[0]'s original content
 	raw := `{"groups": [{"members": ["c-0", "c-1"]}]}`
-	got, ok := applyDedupGroups(raw, originals)
+	got, _, ok := applyDedupGroupsWithCheckpoints(raw, originals)
 	if !ok || len(got) != 1 {
 		t.Fatalf("unexpected: ok=%v len=%d", ok, len(got))
 	}
@@ -74,7 +74,7 @@ func TestApplyDedupGroups_RejectsBadShapes(t *testing.T) {
 	}
 	for name, raw := range cases {
 		t.Run(name, func(t *testing.T) {
-			if _, ok := applyDedupGroups(raw, originals); ok {
+			if _, _, ok := applyDedupGroupsWithCheckpoints(raw, originals); ok {
 				t.Errorf("expected ok=false for %s, raw=%q", name, raw)
 			}
 		})
@@ -84,7 +84,7 @@ func TestApplyDedupGroups_RejectsBadShapes(t *testing.T) {
 func TestApplyDedupGroups_AcceptsMarkdownFences(t *testing.T) {
 	originals := []model.LlmComment{cmt("a.go", "x"), cmt("b.go", "y")}
 	raw := "```json\n" + `{"groups":[{"members":["c-0","c-1"],"merged_content":"merged"}]}` + "\n```"
-	got, ok := applyDedupGroups(raw, originals)
+	got, _, ok := applyDedupGroupsWithCheckpoints(raw, originals)
 	if !ok || len(got) != 1 || got[0].Content != "merged" {
 		t.Errorf("expected merged single comment, ok=%v got=%+v", ok, got)
 	}

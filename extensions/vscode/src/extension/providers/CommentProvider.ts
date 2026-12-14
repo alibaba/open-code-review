@@ -28,10 +28,7 @@ export class CommentProvider {
 
   private locale: SupportedLocale;
 
-  constructor(
-    private extensionUri: vscode.Uri,
-    private git: GitService,
-  ) {
+  constructor(private git: GitService) {
     this.locale = resolveLocale(vscode.env.language);
     this.controller = vscode.comments.createCommentController(COMMENT_CONTROLLER_ID, t(this.locale, 'ext.commentController'));
   }

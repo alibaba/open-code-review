@@ -48,20 +48,6 @@ func ErrorEvent(ctx context.Context, name string, err error, extraAttrs ...attri
 	span.End()
 }
 
-// PhaseEvent records a review phase completion with duration and optional error.
-func PhaseEvent(ctx context.Context, phase string, filePath string, dur time.Duration, err error) {
-	attrs := []attribute.KeyValue{
-		attribute.String("phase", phase),
-		attribute.String("file.path", filePath),
-		attribute.Int64("duration_ms", dur.Milliseconds()),
-	}
-	if err != nil {
-		ErrorEvent(ctx, "phase.completed", err, attrs...)
-	} else {
-		Event(ctx, "phase.completed", attrs...)
-	}
-}
-
 // FormatDuration returns a human-readable duration string for console output.
 func FormatDuration(dur time.Duration) string {
 	return dur.Round(time.Millisecond).String()

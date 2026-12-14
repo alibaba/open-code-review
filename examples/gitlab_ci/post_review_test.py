@@ -28,7 +28,6 @@ import socket
 import sys
 import tempfile
 import textwrap
-import time
 import unittest
 import urllib.error
 from unittest import mock

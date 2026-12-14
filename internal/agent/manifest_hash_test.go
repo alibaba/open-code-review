@@ -42,7 +42,8 @@ func TestRuleConfigSHA256(t *testing.T) {
 	}
 	a := New(Args{SystemRule: base})
 
-	if a.ruleConfigSHA256() != a.ruleConfigSHA256() {
+	baseline := a.ruleConfigSHA256()
+	if baseline != a.ruleConfigSHA256() {
 		t.Fatal("ruleConfigSHA256 is not deterministic")
 	}
 
@@ -51,7 +52,7 @@ func TestRuleConfigSHA256(t *testing.T) {
 		DefaultRule: "different",
 		PathRules:   base.PathRules,
 	}})
-	if a.ruleConfigSHA256() == changed.ruleConfigSHA256() {
+	if baseline == changed.ruleConfigSHA256() {
 		t.Error("changing the default rule did not change rule_config_sha256")
 	}
 
@@ -73,7 +74,7 @@ func TestRuleConfigSHA256(t *testing.T) {
 		SystemRule: base,
 		FileFilter: &rules.FileFilter{Include: []string{"*.go"}, Exclude: []string{"vendor/**"}},
 	})
-	if a.ruleConfigSHA256() == withFilter.ruleConfigSHA256() {
+	if baseline == withFilter.ruleConfigSHA256() {
 		t.Error("adding a file filter did not change rule_config_sha256")
 	}
 }
@@ -162,7 +163,8 @@ func TestRuntimeConfigSHA256(t *testing.T) {
 		},
 	}
 	a := New(baseArgs)
-	if a.runtimeConfigSHA256() != a.runtimeConfigSHA256() {
+	baseline := a.runtimeConfigSHA256()
+	if baseline != a.runtimeConfigSHA256() {
 		t.Fatal("runtimeConfigSHA256 is not deterministic")
 	}
 
@@ -185,7 +187,7 @@ func TestRuntimeConfigSHA256(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			mutated := baseArgs // RuntimeConfig has no pointers/slices: a value copy is a full copy.
 			tc.mutate(&mutated)
-			if New(mutated).runtimeConfigSHA256() == a.runtimeConfigSHA256() {
+			if New(mutated).runtimeConfigSHA256() == baseline {
 				t.Errorf("changing %s did not change runtime_config_sha256", tc.name)
 			}
 		})

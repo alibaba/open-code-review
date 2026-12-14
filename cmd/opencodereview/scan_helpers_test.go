@@ -101,13 +101,13 @@ func TestRunScanPreviewAppliesMaxTokens(t *testing.T) {
 	}
 
 	out := captureStdout(t, func() {
-		if err := executeScan(scanOptions{
+		if err := executeScanContext(t.Context(), scanOptions{
 			repoDir:      dir,
 			paths:        "large.go",
 			outputFormat: "json",
 			preview:      true,
 		}); err != nil {
-			t.Errorf("executeScan error: %v", err)
+			t.Errorf("executeScanContext error: %v", err)
 		}
 	})
 
