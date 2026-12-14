@@ -16,6 +16,7 @@ import (
 
 	"github.com/alibaba/open-code-review/internal/config/template"
 	"github.com/alibaba/open-code-review/internal/llm"
+	"github.com/alibaba/open-code-review/internal/model"
 	"github.com/alibaba/open-code-review/internal/session"
 	"github.com/alibaba/open-code-review/internal/telemetry"
 
@@ -105,6 +106,35 @@ func TestRecordingTelemetryIgnoresOTLPEnvironment(t *testing.T) {
 	if count := requests.Load(); count != 0 {
 		t.Fatalf("expected no OTLP requests, got %d", count)
 	}
+}
+
+func TestSkippedTelemetrySeparatesSnapshotAndTokenLimits(t *testing.T) {
+	recorder := setupRecordingTelemetry(t)
+	repo := initPreviewRepo(t)
+	path := filepath.Join(repo, "oversize.go")
+	if err := os.WriteFile(path, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Truncate(path, model.MaxUntrackedFileBytes+1); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := New(capturedArgs(t, Args{RepoDir: repo})).Run(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	for _, span := range recorder.Ended() {
+		if span.Name() != "event.review.skipped" {
+			continue
+		}
+		values := map[string]string{}
+		for _, attr := range span.Attributes() {
+			values[string(attr.Key)] = attr.Value.Emit()
+		}
+		if values["reason"] != string(model.ExcludeSnapshotSize) || values["too_large.count"] != "0" || values["not_captured.count"] != "1" {
+			t.Fatalf("unexpected skip attributes: %v", values)
+		}
+		return
+	}
+	t.Fatal("missing review.skipped event")
 }
 
 // TestRunPipelineSpansDoNotParentToDiffParse guards the trace hierarchy fix for

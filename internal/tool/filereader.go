@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/alibaba/open-code-review/internal/gitcmd"
+	"github.com/alibaba/open-code-review/internal/model"
 	"github.com/alibaba/open-code-review/internal/pathutil"
 )
 
@@ -63,8 +64,9 @@ type FileReader struct {
 	Mode    ReviewMode
 	// Ref is the git ref to use for ModeRange (--to) or ModeCommit (--commit).
 	// Empty for ModeWorkspace.
-	Ref    string
-	Runner *gitcmd.Runner
+	Ref     string
+	Runner  *gitcmd.Runner
+	Omitted model.SnapshotOmissions
 }
 
 type FileReadPathError struct {
@@ -102,6 +104,9 @@ func (fr *FileReader) Read(ctx context.Context, path string) (string, error) {
 func (fr *FileReader) read(ctx context.Context, path string, consume func(io.Reader) error) error {
 	if err := ctx.Err(); err != nil {
 		return err
+	}
+	if err := fr.Omitted.ReadError(path); err != nil {
+		return &FileReadPathError{message: err.Error(), cause: err}
 	}
 	switch fr.Mode {
 	case ModeEmpty:

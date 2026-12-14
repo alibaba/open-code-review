@@ -33,6 +33,7 @@ type codeTools struct {
 	registry   *tool.Registry
 	comparison Comparison
 	allowed    map[string]map[string]bool
+	omitted    model.SnapshotOmissions
 	diffs      map[string]model.Diff
 	scope      []Change
 }
@@ -78,6 +79,14 @@ func prepareCodeTools(ctx context.Context, input Input) (*codeTools, error) {
 	}
 	result := &codeTools{runner: gitRunner, registry: tool.NewRegistry(), comparison: comparison,
 		allowed: map[string]map[string]bool{}, diffs: map[string]model.Diff{}, scope: []Change{}}
+	filter := &rules.FileFilter{Exclude: input.ExcludePatterns}
+	authorized := func(name string) bool {
+		return safePath(name) && diff.ProviderDirPrefix(name) == "" && !filter.IsUserExcluded(name)
+	}
+	if input.Snapshot != nil && len(input.Snapshot.Omitted) != 0 {
+		result.omitted = maps.Clone(input.Snapshot.Omitted)
+		maps.DeleteFunc(result.omitted, func(name string, _ bool) bool { return !authorized(name) })
+	}
 	for side, reader := range map[string]tool.FileReader{"old": previous, "new": current} {
 		result.allowed[side] = map[string]bool{}
 		if reader.Mode == tool.ModeEmpty {
@@ -102,7 +111,7 @@ func prepareCodeTools(ctx context.Context, input Input) (*codeTools, error) {
 			if len(fields) != 3 {
 				return nil, fmt.Errorf("invalid tree metadata")
 			}
-			if fields[1] == "blob" && fields[0] != "120000" && safePath(filePath) && diff.ProviderDirPrefix(filePath) == "" && !(&rules.FileFilter{Exclude: input.ExcludePatterns}).IsUserExcluded(filePath) {
+			if fields[1] == "blob" && fields[0] != "120000" && authorized(filePath) {
 				result.allowed[side][filePath] = true
 			}
 		}
@@ -113,7 +122,9 @@ func prepareCodeTools(ctx context.Context, input Input) (*codeTools, error) {
 			changed.NewPath = changed.OldPath
 		}
 		entry := Change{OldPath: changed.OldPath, NewPath: changed.NewPath, Deleted: changed.IsDeleted, Added: changed.IsNew, Renamed: changed.IsRenamed}
-		if !result.allowsChange(changed) {
+		if result.omitted[changed.NewPath] {
+			entry.ExcludedReason = model.ExcludeSnapshotSize.Description()
+		} else if !result.allowsChange(changed) {
 			entry.ExcludedReason = "path is outside the authorized code scope"
 		} else if changed.IsBinary {
 			entry.ExcludedReason = "binary diff is unavailable to this task version"
@@ -132,7 +143,9 @@ func prepareCodeTools(ctx context.Context, input Input) (*codeTools, error) {
 	}
 	result.registry.Register(&tool.FileReadProvider{Access: access})
 	result.registry.Register(&tool.CodeSearchProvider{Access: access})
-	result.registry.Register(tool.NewFileReadDiff(tool.NewDiffMap(diffMap)))
+	patches := tool.NewFileReadDiff(tool.NewDiffMap(diffMap))
+	patches.Omitted = result.omitted
+	result.registry.Register(patches)
 	result.registry.Freeze()
 	return result, nil
 }
@@ -177,6 +190,11 @@ func (code *codeTools) execute(ctx context.Context, name string, args map[string
 		filePath, _ := args["file_path"].(string)
 		if !code.allowed[side][filePath] {
 			observation.ErrorClass = "unavailable"
+			if side == "new" {
+				if err := code.omitted.ReadError(filePath); err != nil {
+					return observation, err
+				}
+			}
 			return observation, fmt.Errorf("file is unavailable in the authorized %s scope", side)
 		}
 	}
