@@ -1,4 +1,4 @@
-> Favor precision over recall: only raise an issue when you are confident it is a real defect, and stay silent when the host application's Tera configuration, registered template names, or data trust boundary is not visible.
+> Favor precision over recall: only report issues you are confident are real defects. If a finding depends on the host application’s Tera configuration, registered template names, or data trust boundary, report it only when the relevant information is available.
 
 #### Tera Escaping Boundaries
 - Untrusted values passed through `| safe` without prior context-appropriate sanitization
