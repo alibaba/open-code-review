@@ -456,6 +456,57 @@ class PublishTest(unittest.TestCase):
         self.assertEqual(line_range["end"]["line_code"], f"{expected_path_sha1}_0_6")
         self.assertEqual(line_range["end"]["type"], "new")
 
+    def test_inline_multiline_context_end_sends_old_line(self):
+        # Two insertions land between unchanged endpoints, so old L453 shows up
+        # as new L455. The span keeps its original L452-L455 extent and the
+        # anchor must carry the end boundary's old coordinate (old_line=453)
+        # next to new_line=455; the suggestion still covers the same four
+        # lines (suggestion:-3+0 anchored at L455).
+        diffs = diff_inventory("main.py", {
+            452: ("context", 452), 453: ("new", None), 454: ("new", None),
+            455: ("context", 453),
+        })
+        c = comment(start_line=452, end_line=455,
+                    suggestion_code="fixed line", existing_code="old line")
+        stats, rec = run_publish({"comments": [c]}, poster=Recorder(diffs=diffs))
+        self.assertEqual(stats["inline"], 1)
+        self.assertEqual(stats["failed"], 0)
+        inline = rec.disc_calls[0]
+        position = inline["position"]
+        self.assertEqual(position["old_line"], 453)
+        self.assertEqual(position["new_line"], 455)
+        expected_path_sha1 = hashlib.sha1(b"main.py").hexdigest()
+        line_range = position["line_range"]
+        self.assertEqual(line_range["start"]["line_code"], f"{expected_path_sha1}_452_452")
+        self.assertEqual(line_range["start"]["type"], None)
+        self.assertEqual(line_range["end"]["line_code"], f"{expected_path_sha1}_453_455")
+        self.assertEqual(line_range["end"]["type"], None)
+        self.assertEqual(line_range["end"]["old_line"], 453)
+        self.assertIn("```suggestion:-3+0", inline["body"])
+
+    def test_inline_multiline_added_end_line_omits_top_level_old_line(self):
+        # The end boundary is an added line: it resolves from new_line alone,
+        # so the top-level position carries no old_line.
+        diffs = diff_inventory("main.py", {
+            452: ("context", 452), 453: ("new", None), 454: ("new", None),
+            455: ("new", None),
+        })
+        stats, rec = run_publish(
+            {"comments": [comment(start_line=452, end_line=455)]},
+            poster=Recorder(diffs=diffs),
+        )
+        self.assertEqual(stats["inline"], 1)
+        self.assertEqual(stats["failed"], 0)
+        inline = rec.disc_calls[0]
+        self.assertNotIn("old_line", inline["position"])
+        expected_path_sha1 = hashlib.sha1(b"main.py").hexdigest()
+        line_range = inline["position"]["line_range"]
+        self.assertEqual(line_range["start"]["line_code"], f"{expected_path_sha1}_452_452")
+        self.assertEqual(line_range["start"]["type"], None)
+        self.assertEqual(line_range["end"]["line_code"], f"{expected_path_sha1}_0_455")
+        self.assertEqual(line_range["end"]["type"], "new")
+        self.assertEqual(inline["position"]["new_line"], 455)
+
     def test_inline_multiline_unresolvable_omits_line_range(self):
         # With no diff positions for the file, we must not emit a bogus code;
         # the comment still posts, anchored on the single end_line.

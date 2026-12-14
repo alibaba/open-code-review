@@ -1578,6 +1578,13 @@ def publish(result, diff_refs, poster, config, sleep=_sleep):
             line_range = build_line_range(diff, path, span)
             if line_range is not None:
                 discussion["position"]["line_range"] = line_range
+                # GitLab's line lookup resolves an unchanged end line by its
+                # old-file coordinate, so the anchor needs the top-level
+                # old_line alongside new_line. An added end line has no old
+                # coordinate and resolves from new_line alone, so old_line is
+                # left out there.
+                if line_range["end"]["old_line"] is not None:
+                    discussion["position"]["old_line"] = line_range["end"]["old_line"]
         resp = poster.post_discussion(discussion, comment_id=it["id"])
         if resp.get("success"):
             stats["inline"] += 1
