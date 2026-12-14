@@ -290,15 +290,15 @@
           "type": "function",
           "function": {
             "name": "code_comment",
-            "description": "When you discover that a code change could introduce code issue, please use this tool to report the issue. The tool will pinpoint your feedback to the precise code line (or block) in the current file by inserting a code comment.\n\n**Core Mechanism:**\nThis tool uses a dynamic sliding window algorithm to match corresponding consecutive lines in diff text based on your provided 'existing_code' parameter. Therefore, you must ensure the provided 'existing_code' actually exists in the diff text with exactly matching format. It should contain one or several consecutive lines of code most relevant to your comment.",
+            "description": "Report findings for the files under review. Each finding is located using its path and existing_code.",
             "parameters": {
               "properties": {
                 "comments": {
-                  "description": "A list of comments. Each item should contain 'content' and 'existing_code'.",
+                  "description": "One entry per independently actionable issue, even when multiple issues affect the same lines.",
                   "items": {
                     "properties": {
                       "category": {
-                        "description": "The category the issue belongs to.",
+                        "description": "Choose the primary issue type: bug for incorrect behavior, security for a security weakness, performance for resource or latency problems, maintainability for code structure or clarity, test for test defects or coverage gaps, style for formatting or conventions, documentation for inaccurate or missing docs, or other if none fit.",
                         "enum": [
                           "bug",
                           "security",
@@ -312,19 +312,19 @@
                         "type": "string"
                       },
                       "content": {
-                        "description": "Comment content, typically a brief description of code issues and corresponding suggestions.",
+                        "description": "For a defect, explain what triggers it, what happens, and why it matters. For a checklist violation, identify the rule and the concrete mismatch. Be concise. Suggest a fix when helpful. Avoid generic advice and praise.",
                         "type": "string"
                       },
                       "existing_code": {
-                        "description": "Code snippet used to locate comment position. Only return newly added code lines, should not include deleted code or unchanged code lines. Maintain consistent style with diff code for IDE recognition and mounting in current file.",
+                        "description": "Copy the shortest contiguous block of source lines that locates the issue in this file. Preserve indentation. For a diff, use only relevant added lines and omit the leading diff marker. For a full-file scan, copy directly from the supplied file content.",
                         "type": "string"
                       },
                       "path": {
-                        "description": "The relative file path this comment applies to.",
+                        "description": "Copy the exact repository-relative path from the file tag's path attribute in a diff or from current_file_path in a full-file scan. Never target a file used only for context.",
                         "type": "string"
                       },
                       "severity": {
-                        "description": "The severity of the issue.",
+                        "description": "Rate impact, not confidence.\n- critical: catastrophic consequences such as widespread irreversible data loss\n- high: major failures of a core workflow or security boundary\n- medium: bounded functional or operational impact\n- low: minor issues or improvements",
                         "enum": [
                           "critical",
                           "high",
@@ -525,15 +525,15 @@
           "type": "function",
           "function": {
             "name": "code_comment",
-            "description": "When you discover that a code change could introduce code issue, please use this tool to report the issue. The tool will pinpoint your feedback to the precise code line (or block) in the current file by inserting a code comment.\n\n**Core Mechanism:**\nThis tool uses a dynamic sliding window algorithm to match corresponding consecutive lines in diff text based on your provided 'existing_code' parameter. Therefore, you must ensure the provided 'existing_code' actually exists in the diff text with exactly matching format. It should contain one or several consecutive lines of code most relevant to your comment.",
+            "description": "Report findings for the files under review. Each finding is located using its path and existing_code.",
             "parameters": {
               "properties": {
                 "comments": {
-                  "description": "A list of comments. Each item should contain 'content' and 'existing_code'.",
+                  "description": "One entry per independently actionable issue, even when multiple issues affect the same lines.",
                   "items": {
                     "properties": {
                       "category": {
-                        "description": "The category the issue belongs to.",
+                        "description": "Choose the primary issue type: bug for incorrect behavior, security for a security weakness, performance for resource or latency problems, maintainability for code structure or clarity, test for test defects or coverage gaps, style for formatting or conventions, documentation for inaccurate or missing docs, or other if none fit.",
                         "enum": [
                           "bug",
                           "security",
@@ -547,19 +547,19 @@
                         "type": "string"
                       },
                       "content": {
-                        "description": "Comment content, typically a brief description of code issues and corresponding suggestions.",
+                        "description": "For a defect, explain what triggers it, what happens, and why it matters. For a checklist violation, identify the rule and the concrete mismatch. Be concise. Suggest a fix when helpful. Avoid generic advice and praise.",
                         "type": "string"
                       },
                       "existing_code": {
-                        "description": "Code snippet used to locate comment position. Only return newly added code lines, should not include deleted code or unchanged code lines. Maintain consistent style with diff code for IDE recognition and mounting in current file.",
+                        "description": "Copy the shortest contiguous block of source lines that locates the issue in this file. Preserve indentation. For a diff, use only relevant added lines and omit the leading diff marker. For a full-file scan, copy directly from the supplied file content.",
                         "type": "string"
                       },
                       "path": {
-                        "description": "The relative file path this comment applies to.",
+                        "description": "Copy the exact repository-relative path from the file tag's path attribute in a diff or from current_file_path in a full-file scan. Never target a file used only for context.",
                         "type": "string"
                       },
                       "severity": {
-                        "description": "The severity of the issue.",
+                        "description": "Rate impact, not confidence.\n- critical: catastrophic consequences such as widespread irreversible data loss\n- high: major failures of a core workflow or security boundary\n- medium: bounded functional or operational impact\n- low: minor issues or improvements",
                         "enum": [
                           "critical",
                           "high",
@@ -783,15 +783,15 @@
           "type": "function",
           "function": {
             "name": "code_comment",
-            "description": "When you discover that a code change could introduce code issue, please use this tool to report the issue. The tool will pinpoint your feedback to the precise code line (or block) in the current file by inserting a code comment.\n\n**Core Mechanism:**\nThis tool uses a dynamic sliding window algorithm to match corresponding consecutive lines in diff text based on your provided 'existing_code' parameter. Therefore, you must ensure the provided 'existing_code' actually exists in the diff text with exactly matching format. It should contain one or several consecutive lines of code most relevant to your comment.",
+            "description": "Report findings for the files under review. Each finding is located using its path and existing_code.",
             "parameters": {
               "properties": {
                 "comments": {
-                  "description": "A list of comments. Each item should contain 'content' and 'existing_code'.",
+                  "description": "One entry per independently actionable issue, even when multiple issues affect the same lines.",
                   "items": {
                     "properties": {
                       "category": {
-                        "description": "The category the issue belongs to.",
+                        "description": "Choose the primary issue type: bug for incorrect behavior, security for a security weakness, performance for resource or latency problems, maintainability for code structure or clarity, test for test defects or coverage gaps, style for formatting or conventions, documentation for inaccurate or missing docs, or other if none fit.",
                         "enum": [
                           "bug",
                           "security",
@@ -805,19 +805,19 @@
                         "type": "string"
                       },
                       "content": {
-                        "description": "Comment content, typically a brief description of code issues and corresponding suggestions.",
+                        "description": "For a defect, explain what triggers it, what happens, and why it matters. For a checklist violation, identify the rule and the concrete mismatch. Be concise. Suggest a fix when helpful. Avoid generic advice and praise.",
                         "type": "string"
                       },
                       "existing_code": {
-                        "description": "Code snippet used to locate comment position. Only return newly added code lines, should not include deleted code or unchanged code lines. Maintain consistent style with diff code for IDE recognition and mounting in current file.",
+                        "description": "Copy the shortest contiguous block of source lines that locates the issue in this file. Preserve indentation. For a diff, use only relevant added lines and omit the leading diff marker. For a full-file scan, copy directly from the supplied file content.",
                         "type": "string"
                       },
                       "path": {
-                        "description": "The relative file path this comment applies to.",
+                        "description": "Copy the exact repository-relative path from the file tag's path attribute in a diff or from current_file_path in a full-file scan. Never target a file used only for context.",
                         "type": "string"
                       },
                       "severity": {
-                        "description": "The severity of the issue.",
+                        "description": "Rate impact, not confidence.\n- critical: catastrophic consequences such as widespread irreversible data loss\n- high: major failures of a core workflow or security boundary\n- medium: bounded functional or operational impact\n- low: minor issues or improvements",
                         "enum": [
                           "critical",
                           "high",
