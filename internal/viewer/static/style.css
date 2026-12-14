@@ -638,7 +638,11 @@ h3 {
 .failed-file-item .failed-file-error {
     color: var(--badge-error-fg);
     font-size: 0.75rem;
-    overflow-wrap: anywhere;
+    flex: 1;
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 .failed-file-hint {
     margin: 0.6rem 0 0;

@@ -757,29 +757,32 @@ func printSessionDetail(w io.Writer, s *session.Summary, items []session.ItemDet
 		fmt.Fprintf(w, "  LLM err:   %d\n", s.LLMFailures)
 	}
 
-	if len(items) == 0 {
-		return
-	}
-	fmt.Fprintln(w)
-	fmt.Fprintln(w, "Files:")
-	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(tw, "  TYPE\tFILE\tCOMMENTS\tNOTE")
-	for _, it := range items {
-		note := ""
-		switch it.Type {
-		case "reused":
-			note = "from " + shortSessionID(it.SourceSessionID)
-		case "failed":
-			note = truncate(it.Error, 60)
+	if len(items) > 0 {
+		fmt.Fprintln(w)
+		fmt.Fprintln(w, "Files:")
+		tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
+		fmt.Fprintln(tw, "  TYPE\tFILE\tCOMMENTS\tNOTE")
+		for _, it := range items {
+			note := ""
+			switch it.Type {
+			case "reused":
+				note = "from " + shortSessionID(it.SourceSessionID)
+			case "failed":
+				note = truncate(it.Error, 60)
+			}
+			fmt.Fprintf(tw, "  %s\t%s\t%d\t%s\n", it.Type, it.FilePath, it.Comments, note)
 		}
-		fmt.Fprintf(tw, "  %s\t%s\t%d\t%s\n", it.Type, it.FilePath, it.Comments, note)
+		tw.Flush()
 	}
-	tw.Flush()
 
 	// The Files table truncates error notes, so a failed review is hard to
 	// diagnose from it alone. List the failed files with their full error and
-	// the command that re-reviews them.
-	failed := failedItems(items)
+	// the command that re-reviews them. Like the viewer's Failed Files
+	// section, the block defers to manifest coverage when a v1 manifest is
+	// present: its Finalize sweep and checkpoint-less failures never appear in
+	// the record stream, so record replay alone would contradict the Coverage
+	// line above.
+	failed := failedFilesForDisplay(s, items)
 	if len(failed) > 0 {
 		fmt.Fprintln(w)
 		fmt.Fprintln(w, "Failed files:")
@@ -802,6 +805,58 @@ func failedItems(items []session.ItemDetail) []session.ItemDetail {
 		}
 	}
 	return failed
+}
+
+// failedFilesForDisplay picks the failed-file block's source of truth. A
+// session with a v1 run manifest defers to manifest coverage, attaching error
+// text and timestamps from the replayed failed records by fingerprint (or
+// path); the manifest's own redacted reason stands in for failures it
+// recorded without a checkpoint record. Legacy and scan sessions have no
+// manifest, so their list is the failed item records. Mirrors the viewer's
+// resolveFailedFiles in internal/viewer/store.go.
+func failedFilesForDisplay(s *session.Summary, items []session.ItemDetail) []session.ItemDetail {
+	if s.RunManifest == nil {
+		return failedItems(items)
+	}
+	manifestFailed := s.RunManifest.Coverage.Failed
+	if len(manifestFailed) == 0 {
+		return nil
+	}
+	latestByFP := make(map[string]session.ItemDetail)
+	latestByPath := make(map[string]session.ItemDetail)
+	for _, it := range items {
+		if it.Type != "failed" {
+			continue
+		}
+		if it.Fingerprint != "" {
+			latestByFP[it.Fingerprint] = it
+		}
+		latestByPath[it.FilePath] = it
+	}
+	out := make([]session.ItemDetail, 0, len(manifestFailed))
+	for _, item := range manifestFailed {
+		path := item.Path
+		if path == "" {
+			path = item.OldPath
+		}
+		entry := session.ItemDetail{Type: "failed", FilePath: path, Fingerprint: item.Fingerprint, Error: item.Reason}
+		var rec session.ItemDetail
+		found := false
+		if item.Fingerprint != "" {
+			rec, found = latestByFP[item.Fingerprint]
+		}
+		if !found {
+			rec, found = latestByPath[path]
+		}
+		if found {
+			if rec.Error != "" {
+				entry.Error = rec.Error
+			}
+			entry.Timestamp = rec.Timestamp
+		}
+		out = append(out, entry)
+	}
+	return out
 }
 
 // singleLine flattens an error message onto one line so it reads as a list
