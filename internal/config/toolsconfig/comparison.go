@@ -16,10 +16,6 @@ func WithComparisonSides(definitions []llm.ToolDef) ([]llm.ToolDef, error) {
 	return withCodeAccessSides(definitions, "comparison")
 }
 
-func WithWorkspaceSides(definitions []llm.ToolDef) ([]llm.ToolDef, error) {
-	return withCodeAccessSides(definitions, "workspace")
-}
-
 func WithSnapshotSides(definitions []llm.ToolDef) ([]llm.ToolDef, error) {
 	return withCodeAccessSides(definitions, "snapshot")
 }
@@ -75,8 +71,6 @@ func comparisonDefinition(function llm.FunctionDef, source string) (llm.Function
 		"This tool searches in the selected side of the current comparison.")
 	if source == "snapshot" {
 		description += "\n\nOmit side or use side=new for the captured workspace snapshot, not the live working tree or the index. Use side=old for HEAD frozen at admission, or the empty tree before the first commit. Use the path on the selected side for renames."
-	} else if source == "workspace" {
-		description += "\n\nOmit side or use side=new for the live working tree, not the index. The working tree is not snapshotted and may change during review. Use side=old for HEAD frozen when this review started, not HEAD's parent. Before the first commit, the old side is an empty tree. For renamed files, use the path on the selected side; paths are not automatically translated. An empty old tree contains no files."
 	} else {
 		description += "\n\nOmit side or use side=new for the reviewed new version. Use side=old for the frozen comparison base, not the current target branch tip. For renamed files, use the path on the selected side; paths are not automatically translated. An empty old tree contains no files."
 	}

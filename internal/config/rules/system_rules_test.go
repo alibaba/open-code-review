@@ -2010,7 +2010,7 @@ func TestLoadProjectRule_ConfinesUntrustedReferences(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	pr, err := loadProjectRule(repoDir)
+	pr, err := loadProjectRule(repoDir, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2035,7 +2035,7 @@ func TestLoadProjectRule_RejectsSymlinkedDir(t *testing.T) {
 		t.Skipf("cannot create symlink: %v", err)
 	}
 
-	pr, err := loadProjectRule(repoDir)
+	pr, err := loadProjectRule(repoDir, false)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -2060,7 +2060,7 @@ func TestLoadProjectRule_RejectsSymlinkedRuleFile(t *testing.T) {
 		t.Skipf("cannot create symlink: %v", err)
 	}
 
-	pr, err := loadProjectRule(repoDir)
+	pr, err := loadProjectRule(repoDir, false)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}

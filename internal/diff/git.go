@@ -574,6 +574,26 @@ func untrackedBinaryDiff(path string) string {
 	return fmt.Sprintf("diff --git a/%s b/%s\nnew file mode 100644\nBinary files /dev/null and b/%s differ\n", path, path, path)
 }
 
+func untrackedFilePatch(path string, content []byte) string {
+	if looksBinary(content) {
+		return untrackedBinaryDiff(path)
+	}
+	lineCount := bytes.Count(content, []byte{'\n'})
+	if len(content) > 0 && content[len(content)-1] != '\n' {
+		lineCount++
+	}
+	var patch strings.Builder
+	fmt.Fprintf(&patch, "diff --git a/%s b/%s\n--- /dev/null\n+++ b/%s\n@@ -0,0 +1,%d @@\n", path, path, path, lineCount)
+	for len(content) > 0 {
+		var line []byte
+		line, content, _ = bytes.Cut(content, []byte{'\n'})
+		patch.WriteByte('+')
+		patch.Write(line)
+		patch.WriteByte('\n')
+	}
+	return patch.String()
+}
+
 func (p *Provider) untrackedFileDiffs(ctx context.Context) ([]string, error) {
 	files, err := p.untrackedFilesList(ctx)
 	if err != nil {
@@ -582,7 +602,7 @@ func (p *Provider) untrackedFileDiffs(ctx context.Context) ([]string, error) {
 
 	var results []string
 	for _, f := range files {
-		content, rerr := readWorkspaceFileForDiffWithLimit(p.repoDir, f, maxUntrackedFileSize)
+		content, rerr := readWorkspaceFileForDiffWithLimit(p.repoDir, f, model.MaxUntrackedFileBytes)
 		if errors.Is(rerr, errWorkspaceFileTooLarge) {
 			results = append(results, untrackedBinaryDiff(f))
 			continue
@@ -591,35 +611,7 @@ func (p *Provider) untrackedFileDiffs(ctx context.Context) ([]string, error) {
 			continue
 		}
 
-		if looksBinary(content) {
-			// Emit git's own binary marker so the parser flags the file and
-			// the selection layer excludes it, matching the tracked path where
-			// `git diff` itself reports "Binary files ... differ".
-			results = append(results, untrackedBinaryDiff(f))
-			continue
-		}
-
-		lineCount := bytes.Count(content, []byte{'\n'})
-		if len(content) > 0 && content[len(content)-1] != '\n' {
-			lineCount++
-		}
-
-		var sb strings.Builder
-		sb.WriteString(fmt.Sprintf("diff --git a/%s b/%s\n", f, f))
-		sb.WriteString("--- /dev/null\n")
-		sb.WriteString(fmt.Sprintf("+++ b/%s\n", f))
-		sb.WriteString(fmt.Sprintf("@@ -0,0 +1,%d @@\n", lineCount))
-
-		lines := bytes.Split(content, []byte{'\n'})
-		if len(lines) > 0 && len(lines[len(lines)-1]) == 0 {
-			lines = lines[:len(lines)-1]
-		}
-		for _, line := range lines {
-			sb.WriteByte('+')
-			sb.Write(line)
-			sb.WriteByte('\n')
-		}
-		results = append(results, sb.String())
+		results = append(results, untrackedFilePatch(f, content))
 	}
 	return results, nil
 }
