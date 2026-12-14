@@ -214,6 +214,31 @@ func (c *planRequestCaptureClient) CompletionsWithCtx(_ context.Context, req llm
 	return c.response, nil
 }
 
+func TestGroupPlanPreservesDiffLiterals(test *testing.T) {
+	group := FileGroup{Label: "a.go", Diffs: []model.Diff{{
+		NewPath: "a.go",
+		Diff:    `+const text = "{{requirement_background}}|{{plan_tools}}"`,
+	}}}
+	diffs := buildConcatenatedDiffs(group.Diffs)
+	client := &planRequestCaptureClient{response: &llm.ChatResponse{}}
+	reviewer := New(Args{
+		LLMClient:  client,
+		Session:    session.New(test.TempDir(), "main", "test", session.SessionOptions{ReviewMode: "diff"}),
+		Background: "context",
+		Template: template.Template{
+			PlanTask: &template.LlmConversation{
+				Messages: []template.ChatMessage{{Role: "user", Content: "{{diffs}}\n{{requirement_background}}"}},
+			},
+		},
+	})
+	if _, err := reviewer.executeGroupPlanPhase(test.Context(), group, diffs, "", ""); err != nil {
+		test.Fatal(err)
+	}
+	if got, want := client.request.Messages[0].ExtractText(), diffs+"\ncontext"; got != want {
+		test.Errorf("plan message = %q, want %q", got, want)
+	}
+}
+
 func TestExecuteGroupPlanPhase(t *testing.T) {
 	tmpDir := t.TempDir()
 	sess := session.New(tmpDir, "main", "test", session.SessionOptions{ReviewMode: "diff"})
