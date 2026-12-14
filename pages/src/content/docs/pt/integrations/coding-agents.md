@@ -16,6 +16,7 @@ O Open Code Review (OCR) se integra a agentes de código por meio de plugins esp
 | Cursor | Agent Skills | [Instalação no Cursor](https://github.com/alibaba/open-code-review/blob/main/plugins/open-code-review/README.md#cursor) |
 | Google Antigravity | Agent Skills | [Instalação no Antigravity](../agent-skill/#google-antigravity) |
 | Kimi Code | Comandos de barra e Agent Skills | [Instalação no Kimi Code](https://github.com/alibaba/open-code-review/blob/main/plugins/open-code-review/README.md#kimi-code) |
+| MiniMax Code | Agent Skills | [Instalação no MiniMax Code](https://github.com/alibaba/open-code-review/blob/main/plugins/open-code-review/README.md#minimax-code) |
 | OpenCode | Ferramentas nativas | [Guia do OpenCode](https://github.com/alibaba/open-code-review/blob/main/plugins/open-code-review/opencode/README.md) |
 | QCA Forward | Agent Skill e template do Forward | [Guia do QCA Forward](https://github.com/alibaba/open-code-review/blob/main/plugins/open-code-review/qca/README.md) |
 

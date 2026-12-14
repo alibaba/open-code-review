@@ -222,6 +222,7 @@ Tüm belgeler **[open-codereview.ai/docs](https://open-codereview.ai/docs)** adr
   - [Cursor](../../plugins/open-code-review/README.md#cursor) — taşınabilir inceleme becerileri sağlayan eklenti
   - [Google Antigravity](../../pages/src/content/docs/tr/integrations/agent-skill.md#google-antigravity) — yerel OCR modunu ve görev devri modunu destekleyen kod inceleme eklentisi
   - [Kimi Code](../../plugins/open-code-review/README.md#kimi-code) — inceleme komutları ve becerileri sağlayan eklenti
+  - [MiniMax Code](../../plugins/open-code-review/README.md#minimax-code) — inceleme becerilerini MiniMax Code'a kurma
   - [OpenCode](../../plugins/open-code-review/opencode/README.md) — yerel inceleme araçları ve komutları
   - [QCA Forward](../../plugins/open-code-review/qca/README.md) — QCA modeli ve yayıma hazır şablonla görev devri modu
   - [Beceri uyumlu ajanlar](https://open-codereview.ai/docs/agent-skill) — taşınabilir ajan becerisini kurma

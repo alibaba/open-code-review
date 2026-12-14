@@ -16,6 +16,7 @@ Open Code Review（OCR）のコーディングエージェント連携には、�
 | Cursor | Agent Skills | [Cursor プラグインの手順](https://github.com/alibaba/open-code-review/blob/main/plugins/open-code-review/README.md#cursor) |
 | Google Antigravity | Agent Skills | [Google Antigravity の手順](../agent-skill/#google-antigravity) |
 | Kimi Code | スラッシュコマンドと Agent Skills | [Kimi Code プラグインの手順](https://github.com/alibaba/open-code-review/blob/main/plugins/open-code-review/README.md#kimi-code) |
+| MiniMax Code | Agent Skills | [MiniMax Code の手順](https://github.com/alibaba/open-code-review/blob/main/plugins/open-code-review/README.md#minimax-code) |
 | OpenCode | ネイティブツール | [OpenCode 連携ガイド](https://github.com/alibaba/open-code-review/blob/main/plugins/open-code-review/opencode/README.md) |
 | QCA Forward | Agent Skill と Forward テンプレート | [QCA Forward 連携ガイド](https://github.com/alibaba/open-code-review/blob/main/plugins/open-code-review/qca/README.md) |
 

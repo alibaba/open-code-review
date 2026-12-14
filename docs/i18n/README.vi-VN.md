@@ -222,6 +222,7 @@ Tài liệu đầy đủ có tại **[open-codereview.ai/docs](https://open-code
   - [Cursor](../../plugins/open-code-review/README.md#cursor) — cài plugin với các skill rà soát di động
   - [Google Antigravity](../../plugins/open-code-review/README.md#google-antigravity) — cài plugin hỗ trợ rà soát mã ở chế độ native và chế độ ủy quyền
   - [Kimi Code](../../plugins/open-code-review/README.md#kimi-code) — cài plugin với các lệnh gạch chéo và skill rà soát
+  - [MiniMax Code](../../plugins/open-code-review/README.md#minimax-code) — cài các skill rà soát vào MiniMax Code
   - [OpenCode](../../plugins/open-code-review/opencode/README.md) — cài công cụ rà soát native và các lệnh gạch chéo
   - [QCA Forward](../../plugins/open-code-review/qca/README.md) — chạy chế độ ủy quyền với mô hình chủ QCA và mẫu sẵn sàng để xuất bản
   - [Skill-compatible agents](https://open-codereview.ai/docs/agent-skill) — cài agent skill di động
