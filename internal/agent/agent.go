@@ -360,20 +360,25 @@ func (a *Agent) Run(ctx context.Context) ([]model.LlmComment, error) {
 		switch {
 		case counts.TooLarge > 0:
 			skipReason = "too_large"
+		case counts.NotCaptured > 0:
+			skipReason = string(model.ExcludeSnapshotSize)
 		case len(kept) > 0:
 			skipReason = "deleted"
 		}
 		telemetry.Event(ctx, "review.skipped",
 			telemetry.AnyToAttr("reason", skipReason),
 			telemetry.AnyToAttr("file.count", totalChanged),
-			telemetry.AnyToAttr("too_large.count", counts.TooLarge))
+			telemetry.AnyToAttr("too_large.count", counts.TooLarge),
+			telemetry.AnyToAttr("not_captured.count", counts.NotCaptured))
 	}
 
 	if len(a.diffs) == 0 {
 		// no.files.changed keeps firing for the case it always covered, so existing
 		// consumers are unaffected; it stayed silent when the size gate emptied the
 		// set, which is the reading review.skipped adds.
-		if counts.TooLarge > 0 {
+		if counts.NotCaptured > 0 {
+			fmt.Fprintf(stdout.Writer(), "[ocr] Workspace snapshot omitted %d oversized untracked file(s); no files selected for review.\n", counts.NotCaptured)
+		} else if counts.TooLarge > 0 {
 			fmt.Fprintf(stdout.Writer(), "[ocr] %d file(s) exceeded the token size limit; nothing left to review. Skipping review.\n", counts.TooLarge)
 		} else {
 			fmt.Fprintln(stdout.Writer(), "[ocr] No supported files changed. Skipping review.")
@@ -582,7 +587,7 @@ func (a *Agent) newDiffProvider() *diff.Provider {
 	// the sealed base already is that merge-base and merge-base(base, head) is base
 	// whenever base is an ancestor of head; commit mode keeps its first-parent
 	// comparison, which is derived from the commit rather than from its spelling.
-	// Workspace mode seals only its base and keeps reading the live working tree.
+	// Workspace mode has no user-authored new revision.
 	from, to, commit := a.args.From, a.args.To, a.args.Commit
 	if s := a.args.SealedInput; s != nil && s.ResolvedHead != "" {
 		switch {
@@ -615,19 +620,22 @@ func (a *Agent) loadDiffs(ctx context.Context) error {
 			return err
 		}
 		a.diffs = snapshot.Diffs()
+		a.inputResolution = snapshot.Base
+	} else if a.manifestMode() == session.InputModeWorkspace {
+		return errors.New("workspace review requires a captured snapshot")
 	} else {
 		parsed, err := provider.GetDiff(ctx)
 		if err != nil {
 			return fmt.Errorf("get diffs: %w", err)
 		}
 		a.diffs = parsed
+		a.inputResolution = provider.ResolveInput(ctx)
 	}
 
 	// Freeze this run's real commit endpoints and repository identity while the
 	// git-backed provider and a live context are in hand; finalizeManifest reads
 	// these (never re-resolving) so the manifest records the input as it was at
 	// dispatch time, even on a later skipped or failed path.
-	a.inputResolution = provider.ResolveInput(ctx)
 	a.repoRemoteIdentity = provider.RemoteIdentity(ctx)
 
 	for i := range a.diffs {
@@ -643,15 +651,23 @@ func (a *Agent) loadDiffs(ctx context.Context) error {
 // on the FileReadDiffProvider. Must be called after loadDiffs and before
 // any concurrent access to the registry.
 func (a *Agent) injectDiffMap() {
+	var omitted model.SnapshotOmissions
+	if snapshot := a.args.WorkspaceSnapshot; snapshot != nil {
+		omitted = snapshot.Omitted
+	}
 	m := make(map[string]string, len(a.diffs))
 	for i := range a.diffs {
 		d := &a.diffs[i]
+		if omitted[d.NewPath] {
+			continue
+		}
 		m[effectivePath(*d)] = d.Diff
 	}
 	dm := tool.NewDiffMap(m)
 	if p, ok := a.args.Tools.Get(tool.FileReadDiff.Name()); ok {
 		if frd, ok := p.(*tool.FileReadDiffProvider); ok {
 			frd.SetDiffMap(dm)
+			frd.Omitted = omitted
 		}
 	}
 }
@@ -917,19 +933,19 @@ func (a *Agent) applyResume(diffs []model.Diff) []model.Diff {
 			toDispatch = append(toDispatch, d)
 			continue
 		}
-		fingerprint := reviewItemFingerprint(mode, d)
 		// ReusableItem, not Item: coverage lives in the parent manifest, so a
 		// checkpoint line the parent's manifest did not settle as completed or
 		// reused is not evidence of anything and its file is reviewed again.
-		item, ok := resume.ReusableItem(fingerprint)
-		if !ok {
+		parent, equivalent := a.args.WorkspaceSnapshot.ReusableParentDiff(d)
+		item, ok := resume.ReusableItem(reviewItemFingerprint(mode, parent))
+		if !equivalent || !ok {
 			toDispatch = append(toDispatch, d)
 			continue
 		}
 		for _, cm := range item.Comments {
 			a.args.CommentCollector.Add(cm)
 		}
-		a.session.RecordReviewItemReused(effectivePath(d), d.OldPath, d.NewPath, fingerprint, resume.SessionID, item.Comments)
+		a.session.RecordReviewItemReused(effectivePath(d), d.OldPath, d.NewPath, reviewItemFingerprint(mode, d), resume.SessionID, item.Comments)
 		a.markReused(d)
 		reused++
 	}
@@ -968,6 +984,9 @@ func reviewItemFingerprint(mode string, d model.Diff) string {
 	// multi-file patch. Unified diff content lines always carry a marker, so
 	// trimming CR/LF here removes only that position-dependent delimiter.
 	diffText := strings.TrimRight(d.Diff, "\r\n")
+	if d.WorkspaceRegularAddition {
+		diffText = strings.TrimSuffix(diffText, "\n\\ No newline at end of file")
+	}
 	sum := sha256.Sum256([]byte(mode + "\x00" + d.OldPath + "\x00" + d.NewPath + "\x00" + diffText))
 	return fmt.Sprintf("%x", sum)
 }

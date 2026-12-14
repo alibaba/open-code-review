@@ -12,9 +12,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/alibaba/open-code-review/internal/agent"
+	"github.com/alibaba/open-code-review/internal/config/rules"
 	"github.com/alibaba/open-code-review/internal/config/toolsconfig"
 	"github.com/alibaba/open-code-review/internal/diff"
-	"github.com/alibaba/open-code-review/internal/gitcmd"
 	"github.com/alibaba/open-code-review/internal/llm"
 	"github.com/alibaba/open-code-review/internal/reviewtask"
 	"github.com/alibaba/open-code-review/internal/session"
@@ -46,14 +47,11 @@ func TestSnapshotReadersAndRuleFilter(test *testing.T) {
 	}
 	opts := reviewOptions{rulePath: rule, excludes: "cli.go"}
 	applyCLIExcludes(cc, splitPaths(opts.excludes))
-	setup, err := prepareReviewCodeTools(test.Context(), repo, opts, cc.GitRunner, nil)
-	if err != nil {
-		test.Fatal(err)
-	}
 	if err := os.Remove(rule); err != nil {
 		test.Fatal(err)
 	}
-	if err := setup.captureWorkspace(test.Context(), cc, opts); err != nil {
+	setup, err := prepareReviewCodeTools(test.Context(), cc, opts, nil)
+	if err != nil {
 		test.Fatal(err)
 	}
 	defer setup.snapshot.Close()
@@ -80,9 +78,9 @@ func TestPrepareReviewCodeTools(test *testing.T) {
 	previous := revParse(test, repo, "HEAD")
 	commitFile(test, repo, "version.go", "package example\nconst Value = 2\n", "new")
 	head := revParse(test, repo, "HEAD")
-	runner := gitcmd.New(2)
+	cc := analysisTestContext(test, repo)
 	for _, opts := range []reviewOptions{{from: previous, to: "HEAD"}, {commit: "HEAD"}} {
-		setup, err := prepareReviewCodeTools(context.Background(), repo, opts, runner, nil)
+		setup, err := prepareReviewCodeTools(context.Background(), cc, opts, nil)
 		if err != nil {
 			test.Fatal(err)
 		}
@@ -103,7 +101,7 @@ func TestPrepareReviewCodeTools(test *testing.T) {
 		}
 	}
 	opts := reviewOptions{commit: "HEAD"}
-	setup, err := prepareReviewCodeTools(context.Background(), repo, opts, runner, nil)
+	setup, err := prepareReviewCodeTools(context.Background(), cc, opts, nil)
 	if err != nil {
 		test.Fatal(err)
 	}
@@ -113,7 +111,7 @@ func TestPrepareReviewCodeTools(test *testing.T) {
 		test.Fatalf("new side moved with HEAD: %q %v", got, err)
 	}
 	for _, resumedOpts := range []reviewOptions{opts, {from: previous, to: "HEAD"}} {
-		resumed, err := prepareReviewCodeTools(context.Background(), repo, resumedOpts, runner, setup.resolution)
+		resumed, err := prepareReviewCodeTools(context.Background(), cc, resumedOpts, setup.resolution)
 		if err != nil {
 			test.Fatal(err)
 		}
@@ -121,14 +119,72 @@ func TestPrepareReviewCodeTools(test *testing.T) {
 			test.Fatalf("resume lost comparison access or snapshot: %+v", resumed)
 		}
 	}
-	workspace, err := prepareReviewCodeTools(context.Background(), repo, reviewOptions{}, runner, nil)
-	if err != nil || workspace.access == nil || workspace.reader.Mode != tool.ModeWorkspace || workspace.reader.Ref != "" {
+	workspace, err := prepareReviewCodeTools(context.Background(), cc, reviewOptions{}, nil)
+	if err != nil || workspace.access == nil || workspace.snapshot == nil || workspace.reader.Ref != workspace.snapshot.Head {
 		test.Fatalf("workspace changed: %+v %v", workspace, err)
 	}
+	defer workspace.snapshot.Close()
 	root := revParse(test, repo, "HEAD~4")
-	empty, err := prepareReviewCodeTools(context.Background(), repo, reviewOptions{commit: root}, runner, nil)
+	empty, err := prepareReviewCodeTools(context.Background(), cc, reviewOptions{commit: root}, nil)
 	if err != nil || !empty.resolution.BaseIsEmpty || empty.access == nil {
 		test.Fatalf("root comparison: %+v %v", empty, err)
+	}
+}
+
+func TestWorkspaceFreezesIgnoredRuleInputs(t *testing.T) {
+	for _, trackedConfig := range []bool{false, true} {
+		t.Run(map[bool]string{true: "tracked config", false: "ignored config"}[trackedConfig], func(t *testing.T) {
+			freshOCRHome(t)
+			repo := initResumeRepo(t)
+			const config = ".opencodereview/rule.json"
+			if err := os.Mkdir(filepath.Join(repo, ".opencodereview"), 0700); err != nil {
+				t.Fatal(err)
+			}
+			writeWorkspaceResumeFile(t, repo, config, `{"exclude":["skip.go"],"rules":[{"path":"*.go","rule":"policy.md"}]}`)
+			if trackedConfig {
+				gitIn(t, repo, "add", config)
+				gitIn(t, repo, "commit", "-qm", "add rules")
+			}
+			writeWorkspaceResumeFile(t, repo, ".git/info/exclude", config+"\npolicy.md\n")
+			writeWorkspaceResumeFile(t, repo, "policy.md", "First policy\n")
+			writeWorkspaceResumeFile(t, repo, "sample.go", "package sample\n")
+			load := func() *commonContext {
+				cc, err := loadContextWithRuleOptions(repo, "", rules.ResolverOptions{StrictProjectRules: true}, 0, 1, true)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return cc
+			}
+			frozen := load()
+			writeWorkspaceResumeFile(t, repo, "policy.md", "Second policy\n")
+			identity := func(cc *commonContext, want string) session.RunIdentity {
+				setup, err := prepareReviewCodeTools(t.Context(), cc, reviewOptions{}, nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer setup.snapshot.Close()
+				if cc.Resolver.Resolve("sample.go") != want || !cc.FileFilter.IsUserExcluded("skip.go") {
+					t.Fatal("unexpected frozen rules")
+				}
+				if _, err := setup.reader.Read(t.Context(), "policy.md"); !errors.Is(err, os.ErrNotExist) {
+					t.Fatalf("ignored reference exposed as code: %v", err)
+				}
+				if !trackedConfig {
+					if _, err := setup.reader.Read(t.Context(), config); !errors.Is(err, os.ErrNotExist) {
+						t.Fatalf("ignored config exposed as code: %v", err)
+					}
+				}
+				sealed, err := agent.ResolveIdentity(t.Context(), agent.Args{RepoDir: repo, WorkspaceSnapshot: setup.snapshot, SystemRule: cc.Resolver, FileFilter: cc.FileFilter})
+				if err != nil {
+					t.Fatal(err)
+				}
+				return sealed.Identity
+			}
+			before, after := identity(frozen, "First policy"), identity(load(), "Second policy")
+			if before.SourceArtifactSHA256 != after.SourceArtifactSHA256 || before.RuleConfigSHA256 == after.RuleConfigSHA256 {
+				t.Fatal("ignored rule edit must change only the config identity")
+			}
+		})
 	}
 }
 
@@ -146,7 +202,7 @@ func TestPrepareReviewCodeToolsErrors(test *testing.T) {
 		{resolution: &diff.InputResolution{ResolvedBase: "HEAD", ResolvedHead: "HEAD"}},
 		{resolution: &diff.InputResolution{ResolvedBase: "HEAD", ExactRange: "HEAD..HEAD"}},
 	} {
-		if _, err := prepareReviewCodeTools(context.Background(), repo, scenario.opts, nil, scenario.resolution); err == nil {
+		if _, err := prepareReviewCodeTools(context.Background(), &commonContext{RepoDir: repo}, scenario.opts, scenario.resolution); err == nil {
 			test.Fatalf("accepted invalid setup: %+v", scenario)
 		}
 	}
@@ -163,7 +219,7 @@ func TestReviewLoopPreservesDiffAndComparisonReads(t *testing.T) {
 	commitFile(t, repo, "version.go", "package example\nconst Value = 1\n", "old")
 	previous := revParse(t, repo, "HEAD")
 	commitFile(t, repo, "version.go", "package example\nconst Value = 2\n", "new")
-	setup, err := prepareReviewCodeTools(context.Background(), repo, reviewOptions{from: previous, to: "HEAD"}, gitcmd.New(2), nil)
+	setup, err := prepareReviewCodeTools(context.Background(), analysisTestContext(t, repo), reviewOptions{from: previous, to: "HEAD"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

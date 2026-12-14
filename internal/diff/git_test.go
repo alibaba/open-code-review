@@ -423,7 +423,7 @@ func TestWorkspaceDiffSkipsOversizedUntrackedFile(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create large file: %v", err)
 	}
-	if err := file.Truncate(maxUntrackedFileSize + 1); err != nil {
+	if err := file.Truncate(model.MaxUntrackedFileBytes + 1); err != nil {
 		file.Close()
 		t.Fatalf("truncate large file: %v", err)
 	}
