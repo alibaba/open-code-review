@@ -409,6 +409,38 @@ func TestPreviewEmptyEntriesNotNil(t *testing.T) {
 	}
 }
 
+func TestPreviewCommitRequiresVisibleParent(t *testing.T) {
+	repo := initPreviewRepo(t)
+	gitIn(t, repo, "tag", "root")
+	commitIn(t, repo, "gone.go", "package gone\nconst Value = 1\n", "edit")
+	shallow := t.TempDir()
+	gitIn(t, repo, "-c", "protocol.file.allow=always", "clone", "--no-local", "--depth=1", "--no-tags", ".", shallow)
+
+	args := Args{RepoDir: shallow, Commit: "HEAD"}
+	checkBoundary := func() {
+		t.Helper()
+		preview, err := Preview(t.Context(), args)
+		if err == nil || !strings.Contains(err.Error(), "parent") || preview != nil {
+			t.Errorf("shallow commit preview = %+v, %v; want a parent error and no preview", preview, err)
+		}
+	}
+	checkBoundary()
+
+	// Fetching the parent object alone leaves HEAD at the shallow boundary.
+	gitIn(t, shallow, "-c", "protocol.file.allow=always", "fetch", "--depth=1", "origin", "tag", "root")
+	checkBoundary()
+	root, err := Preview(t.Context(), Args{RepoDir: shallow, Commit: "root"})
+	if err != nil || root == nil || root.TotalFiles != 2 || root.TotalInsertions != 2 {
+		t.Fatalf("root commit preview = %+v, %v", root, err)
+	}
+
+	gitIn(t, shallow, "-c", "protocol.file.allow=always", "fetch", "--unshallow", "origin")
+	preview, err := Preview(t.Context(), args)
+	if err != nil || preview == nil || len(preview.Entries) != 1 || preview.Entries[0].Path != "gone.go" || preview.Entries[0].Status != "modified" {
+		t.Fatalf("deepened commit preview = %+v, %v", preview, err)
+	}
+}
+
 // TestPreviewReportsGitignoredTrackedFile checks that a tracked file the
 // repository's .gitignore matches is reported as excluded. If it were dropped
 // from both of partitionDiffs' slices, a changeset that .gitignore covers
