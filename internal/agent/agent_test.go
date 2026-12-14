@@ -47,6 +47,49 @@ func TestComparisonPlanningReferences(test *testing.T) {
 	}
 }
 
+func TestMainTaskRoundContext(test *testing.T) {
+	tpl, err := template.LoadDefault()
+	if err != nil {
+		test.Fatal(err)
+	}
+	reviewer := &Agent{args: Args{Template: *tpl}}
+	const diff = `+return "{{reported_comments}} {{plan_guidance}} {{requirement_background}}"`
+	const plan = "Investigation priorities\n1. [high] Check the error contract"
+	const finding = "The caller treats a failed write as success."
+	previous := []model.LlmComment{{Path: "writer.go", Content: finding, ExistingCode: "return nil"}}
+	for _, round := range []struct {
+		name     string
+		plan     string
+		previous []model.LlmComment
+	}{
+		{name: "first without a plan"},
+		{name: "first with a plan", plan: plan},
+		{name: "follow-up", previous: previous},
+	} {
+		test.Run(round.name, func(test *testing.T) {
+			messages := reviewer.buildMainTaskMessages("", "", diff, round.plan, buildReportedCommentsBlock(round.previous))
+			if len(messages) != 2 || messages[0].Role != "system" || messages[1].Role != "user" {
+				test.Fatalf("unexpected main task messages: %+v", messages)
+			}
+			body := messages[1].ExtractText()
+			before, after, found := strings.Cut(body, diff)
+			if !found || strings.Contains(before+after, "{{") || strings.Contains(body, "Previously Confirmed Findings") {
+				test.Fatalf("unexpected rendered review: %s", body)
+			}
+			for _, section := range []string{"### Review Plan", plan} {
+				if strings.Contains(body, section) != (round.plan != "") {
+					test.Errorf("unexpected plan context: %s", body)
+				}
+			}
+			for _, section := range []string{"### Previously Reported Findings", "<reported_findings>", "writer.go", finding, "</reported_findings>"} {
+				if strings.Contains(body, section) != (len(round.previous) > 0) {
+					test.Errorf("unexpected prior findings: %s", body)
+				}
+			}
+		})
+	}
+}
+
 type fakeAgentClient struct {
 	responses []*llm.ChatResponse
 	calls     int

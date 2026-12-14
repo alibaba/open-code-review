@@ -1412,26 +1412,28 @@ func resumedFromSession(resume *session.ResumeState) string {
 
 // buildMainTaskMessages renders the MAIN_TASK messages for one review round.
 // planResult is "" for round 2+ (stripped via stripEmptyPlanBlock).
-// confirmed is "" on round 1 (stripped via stripEmptyConfirmedBlock).
-func (a *Agent) buildMainTaskMessages(rule, changeFiles, diffs, planResult, confirmed string) []llm.Message {
+// reported is "" on round 1 (stripped via stripEmptyReportedBlock).
+func (a *Agent) buildMainTaskMessages(rule, changeFiles, diffs, planResult, reported string) []llm.Message {
 	rawMsgs := a.args.Template.MainTask.Messages
 	messages := make([]llm.Message, 0, len(rawMsgs))
+	render := strings.NewReplacer(
+		"{{current_system_date_time}}", a.currentDate,
+		"{{system_rule}}", rule,
+		"{{change_files}}", changeFiles,
+		"{{diffs}}", diffs,
+		"{{requirement_background}}", a.args.Background,
+		"{{plan_guidance}}", planResult,
+		"{{reported_comments}}", reported,
+	)
 	for _, m := range rawMsgs {
 		content := m.Content
-		content = strings.ReplaceAll(content, "{{current_system_date_time}}", a.currentDate)
-		content = strings.ReplaceAll(content, "{{system_rule}}", rule)
-		content = strings.ReplaceAll(content, "{{change_files}}", changeFiles)
-		content = strings.ReplaceAll(content, "{{diffs}}", diffs)
-		content = strings.ReplaceAll(content, "{{requirement_background}}", a.args.Background)
 		if planResult == "" {
 			content = stripEmptyPlanBlock(content)
 		}
-		content = strings.ReplaceAll(content, "{{plan_guidance}}", planResult)
-		if confirmed == "" {
-			content = stripEmptyConfirmedBlock(content)
+		if reported == "" {
+			content = stripEmptyReportedBlock(content)
 		}
-		content = strings.ReplaceAll(content, "{{confirmed_comments}}", confirmed)
-		messages = append(messages, llm.NewTextMessage(m.Role, content))
+		messages = append(messages, llm.NewTextMessage(m.Role, render.Replace(content)))
 	}
 	return messages
 }
@@ -1557,7 +1559,7 @@ func (a *Agent) executeGroupSubtask(ctx context.Context, g FileGroup) (bool, *su
 	}
 
 	var (
-		confirmed []model.LlmComment
+		reported  []model.LlmComment
 		lastStop  *subtaskStop
 		completed bool
 	)
@@ -1584,8 +1586,8 @@ func (a *Agent) executeGroupSubtask(ctx context.Context, g FileGroup) (bool, *su
 			roundPlan = ""
 		}
 
-		confirmedText := buildConfirmedCommentsBlock(confirmed)
-		messages := a.buildMainTaskMessages(rule, changeFilesExcludingGroup, concatenatedDiffs, roundPlan, confirmedText)
+		reportedText := buildReportedCommentsBlock(reported)
+		messages := a.buildMainTaskMessages(rule, changeFilesExcludingGroup, concatenatedDiffs, roundPlan, reportedText)
 
 		if stop := a.checkPromptBudget(ctx, messages, groupKey, round); stop != nil {
 			if round == 1 {
@@ -1623,16 +1625,15 @@ func (a *Agent) executeGroupSubtask(ctx context.Context, g FileGroup) (bool, *su
 		}
 		a.executeGroupReviewFilter(ctx, g, baseline)
 
-		// Compute newly confirmed comments from this round.
-		var newlyConfirmed []model.LlmComment
+		var newlyReported []model.LlmComment
 		for _, d := range g.Diffs {
 			all := a.args.CommentCollector.CommentsForPath(d.NewPath)
 			if b := baseline[d.NewPath]; len(all) > b {
-				newlyConfirmed = append(newlyConfirmed, all[b:]...)
+				newlyReported = append(newlyReported, all[b:]...)
 			}
 			baseline[d.NewPath] = len(all)
 		}
-		confirmed = append(confirmed, newlyConfirmed...)
+		reported = append(reported, newlyReported...)
 
 		if !mainCompleted {
 			if mainStop == llmloop.StopTokenBudget {
@@ -1655,13 +1656,13 @@ func (a *Agent) executeGroupSubtask(ctx context.Context, g FileGroup) (bool, *su
 		}
 		completed = true
 
-		if len(newlyConfirmed) == 0 {
+		if len(newlyReported) == 0 {
 			fmt.Fprintf(stdout.Writer(), "[ocr] Round %d/%d added no new findings for group %q; stopping early\n", round, maxRounds, groupKey)
 			break
 		}
 
-		if len(confirmed) >= confirmedCap {
-			fmt.Fprintf(stdout.Writer(), "[ocr] Group %q reached %d confirmed findings; skipping further rounds\n", groupKey, len(confirmed))
+		if len(reported) >= reportedCap {
+			fmt.Fprintf(stdout.Writer(), "[ocr] Group %q reached %d reported findings; skipping further rounds\n", groupKey, len(reported))
 			break
 		}
 	}

@@ -30,53 +30,52 @@ func stripEmptyPlanBlock(content string) string {
 	return planBlockPattern.ReplaceAllString(content, "")
 }
 
-// confirmedBlockPattern matches the "Previously Confirmed Findings" section:
-// a header line containing "Confirmed Findings", the {{confirmed_comments}}
-// placeholder on its own line, and one trailing blank line.
-var confirmedBlockPattern = regexp.MustCompile(
-	`(?m)^### [^\n]*Confirmed Findings[^\n]*\n\{\{confirmed_comments\}\}\n\n?`)
+var reportedBlockPattern = regexp.MustCompile(
+	`(?m)^### Previously Reported Findings\n\{\{reported_comments\}\}\n\n?`)
 
-// stripEmptyConfirmedBlock removes the confirmed-findings wrapper when no
-// round has produced confirmed comments yet (round 1). Must run before
-// ReplaceAll of {{confirmed_comments}}.
-func stripEmptyConfirmedBlock(content string) string {
-	return confirmedBlockPattern.ReplaceAllString(content, "")
+func stripEmptyReportedBlock(content string) string {
+	return reportedBlockPattern.ReplaceAllString(content, "")
 }
 
 const (
-	confirmedMaxExistingCode = 200
-	confirmedMaxContent      = 300
-	confirmedCap             = 30
+	reportedMaxExistingCode = 200
+	reportedMaxContent      = 300
+	reportedCap             = 30
 )
 
-// buildConfirmedCommentsBlock renders confirmed findings from prior rounds into
+// buildReportedCommentsBlock renders reported findings from prior rounds into
 // a compact text block for injection into the next round's prompt. Returns ""
-// for an empty slice, which triggers stripEmptyConfirmedBlock.
-func buildConfirmedCommentsBlock(comments []model.LlmComment) string {
+// for an empty slice, which triggers stripEmptyReportedBlock.
+func buildReportedCommentsBlock(comments []model.LlmComment) string {
 	if len(comments) == 0 {
 		return ""
 	}
 	var sb strings.Builder
-	sb.WriteString("The following issues were already identified and confirmed in a prior review pass. " +
+	sb.WriteString("The following findings were already reported in a prior review pass. " +
 		"Do not repeat them. " +
+		"Do not assume their conclusions are complete or that related code is correct. " +
+		"Distinct problems may affect the same file, function, or snippet.\n\n" +
+		"Take a fresh look at interactions with callers and consumers, boundary inputs, error recovery, " +
+		"state transitions, or compatibility with previous behavior. Follow the risks relevant to this " +
+		"change rather than mechanically checking every category. " +
 		"Continue reviewing all files in <review_files> and report any other real issues you find.\n\n")
-	sb.WriteString("<confirmed_findings>\n")
+	sb.WriteString("<reported_findings>\n")
 	for i, cm := range comments {
 		sb.WriteString(fmt.Sprintf("%d. %s\n", i+1, cm.Path))
 		if cm.ExistingCode != "" {
 			code := flattenOneLine(cm.ExistingCode)
-			if runes := []rune(code); len(runes) > confirmedMaxExistingCode {
-				code = string(runes[:confirmedMaxExistingCode]) + "..."
+			if runes := []rune(code); len(runes) > reportedMaxExistingCode {
+				code = string(runes[:reportedMaxExistingCode]) + "..."
 			}
 			sb.WriteString(fmt.Sprintf("   code: %s\n", code))
 		}
 		content := flattenOneLine(cm.Content)
-		if runes := []rune(content); len(runes) > confirmedMaxContent {
-			content = string(runes[:confirmedMaxContent]) + "..."
+		if runes := []rune(content); len(runes) > reportedMaxContent {
+			content = string(runes[:reportedMaxContent]) + "..."
 		}
 		sb.WriteString(fmt.Sprintf("   issue: %s\n", content))
 	}
-	sb.WriteString("</confirmed_findings>")
+	sb.WriteString("</reported_findings>")
 	return sb.String()
 }
 
