@@ -66,6 +66,14 @@ class OcrReviewError(RuntimeError):
     """Raised when the ocr CLI fails to run or produce usable output."""
 
 
+class OcrReviewIncomplete(OcrReviewError):
+    """Raised when `ocr review` exits non-zero but still wrote a review result."""
+
+    def __init__(self, message: str, result):
+        super().__init__(message)
+        self.result = result
+
+
 class CodeupApiError(RuntimeError):
     """Raised when the CodeUp OpenAPI call fails."""
 
@@ -90,13 +98,21 @@ def run_ocr_review(from_ref: str | None = None, to_ref: str | None = None,
     except subprocess.TimeoutExpired as exc:
         raise OcrReviewError(f"`ocr review` timed out after {timeout}s.") from exc
 
+    stdout = proc.stdout.strip()
+
     if proc.returncode != 0:
-        raise OcrReviewError(
+        message = (
             f"`ocr review` exited with code {proc.returncode}.\n"
             f"stderr:\n{proc.stderr.strip()}"
         )
+        try:
+            partial = json.loads(stdout) if stdout else None
+        except json.JSONDecodeError:
+            partial = None
+        if isinstance(partial, (dict, list)):
+            raise OcrReviewIncomplete(message, partial)
+        raise OcrReviewError(message)
 
-    stdout = proc.stdout.strip()
     if not stdout:
         raise OcrReviewError("`ocr review` produced no output on stdout.")
 
@@ -131,6 +147,13 @@ def format_summary_comment(review_result, max_items: int = 50) -> str:
     comments = _get_comments(review_result)
 
     if not comments:
+        state = review_result.get("status") if isinstance(review_result, dict) else None
+        if state in ("partial", "failed"):
+            label = "partial" if state == "partial" else "failed"
+            return (
+                f"**Open Code Review**: the review was {label}; "
+                "no issues were reported, but not every file was reviewed. \u26A0\uFE0F"
+            )
         return "**Open Code Review**: No issues found. \u2705"
 
     def sort_key(c):
@@ -265,10 +288,15 @@ def main(argv=None) -> int:
     args = parse_args(argv)
     extra_args = shlex.split(args.extra_args) if args.extra_args else None
 
+    exit_code = 0
     try:
         review_result = run_ocr_review(
             from_ref=args.from_ref, to_ref=args.to_ref, extra_args=extra_args
         )
+    except OcrReviewIncomplete as exc:
+        print(f"::error:: {exc}", file=sys.stderr)
+        review_result = exc.result
+        exit_code = 1
     except OcrReviewError as exc:
         print(f"::error:: {exc}", file=sys.stderr)
         return 1
@@ -298,9 +326,9 @@ def main(argv=None) -> int:
         print(f"Posted review comment to CodeUp (HTTP {status}).")
     except CodeupApiError as exc:
         print(f"::error:: {exc}", file=sys.stderr)
-        return 1 if args.fail_on_post_error else 0
+        return 1 if args.fail_on_post_error else exit_code
 
-    return 0
+    return exit_code
 
 
 if __name__ == "__main__":
