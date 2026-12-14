@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/alibaba/open-code-review/internal/config/template"
 	"github.com/alibaba/open-code-review/internal/llm"
 	"github.com/alibaba/open-code-review/internal/session"
 )
@@ -52,21 +53,29 @@ func TestStripEmptyPlanBlock(t *testing.T) {
 	}
 }
 
-func TestStripEmptyPlanBlock_IntegrationWithReplaceAll(t *testing.T) {
-	template := "header\n### Review Plan\n{{plan_guidance}}\n\ntail"
-
-	stripped := stripEmptyPlanBlock(template)
-	final := strings.ReplaceAll(stripped, "{{plan_guidance}}", "")
-
-	want := "header\ntail"
-	if final != want {
-		t.Errorf("stripEmptyPlanBlock integration:\n  got:  %q\n  want: %q", final, want)
-	}
-	if strings.Contains(final, "{{plan_guidance}}") {
-		t.Errorf("literal {{plan_guidance}} leaked: %q", final)
-	}
-	if strings.Contains(final, "Review Plan") {
-		t.Errorf("dangling Review Plan header retained: %q", final)
+func TestBuildMainTaskMessagesPreservesLiterals(test *testing.T) {
+	const sections = "### Review Plan\n{{plan_guidance}}\n\n### Previously Reported Findings\n{{reported_comments}}\n\n"
+	const diff = `+const text = "{{requirement_background}}|{{plan_guidance}}|{{reported_comments}}"`
+	const background = "literal {{plan_guidance}}\n" + sections
+	reviewer := &Agent{args: Args{Background: background}}
+	reviewer.args.Template.MainTask.Messages = []template.ChatMessage{{
+		Role:    "user",
+		Content: "{{diffs}}\n{{requirement_background}}\n" + sections + "{{diffs}}",
+	}}
+	for _, scenario := range []struct {
+		name, plan, reported, wantSections string
+	}{
+		{"empty", "", "", ""},
+		{"first round", "check changes", "", "### Review Plan\ncheck changes\n\n"},
+		{"later round", "", "already reported", "### Previously Reported Findings\nalready reported\n\n"},
+	} {
+		test.Run(scenario.name, func(test *testing.T) {
+			messages := reviewer.buildMainTaskMessages("", "", diff, scenario.plan, scenario.reported)
+			want := diff + "\n" + background + "\n" + scenario.wantSections + diff
+			if got := messages[0].ExtractText(); got != want {
+				test.Errorf("main message = %q, want %q", got, want)
+			}
+		})
 	}
 }
 

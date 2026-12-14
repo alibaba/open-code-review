@@ -82,6 +82,7 @@ e não indício de uma árvore vazia.
 Commits em um limite de clone raso precisam ser aprofundados antes da revisão, mesmo que os
 objetos pais já estejam disponíveis localmente, para que o diff do Git e as ferramentas do
 lado antigo concordem sobre a base da comparação.
+Isso também vale para `ocr review --preview` e `ocr delegate preview` com `--commit`.
 
 Na revisão do workspace, o lado antigo fica fixo no HEAD inicial (ou na árvore vazia antes do primeiro commit). O lado novo é capturado uma única vez e inclui arquivos não rastreados que o Git não ignora. Edições posteriores não alteram o patch, o código lido pelas ferramentas nem as linhas indicadas nos comentários. Não é preciso bloquear nem monitorar arquivos. Se a captura falhar, a revisão é interrompida. Ferramentas MCP externas não são iniciadas porque suas leituras não podem ser limitadas ao snapshot. Um clone raso com HEAD legível é suficiente: o pai do HEAD não é necessário.
 
