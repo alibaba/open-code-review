@@ -110,6 +110,9 @@ class GitService(private val project: Project) {
         state
     }
 
+    /** The result of the last [getState], triggering no git calls. */
+    fun cachedState(): GitState = cache
+
     private fun refreshCurrentBranch(root: File): String {
         val branch = runGitOrNull(root, "rev-parse", "--abbrev-ref", "HEAD")?.trim().orEmpty()
         // On a detached HEAD, --abbrev-ref returns "HEAD"; falling back to the short hash is more meaningful.
@@ -224,6 +227,14 @@ class GitService(private val project: Project) {
         if (!inRepo) return null
         if (!file.isFile) return null
         return runCatching { file.readText() }.getOrNull()
+    }
+
+    /** Whether a path exists at a given ref. Uses `cat-file -e`, reading no content. */
+    fun pathExistsAtRef(ref: String, relPath: String): Boolean {
+        val root = repoRoot() ?: return false
+        val safe = safeRef(ref) ?: return false
+        // cat-file -e prints nothing and exits 0 on success, so "null = failure" must be distinguished from "empty string = success".
+        return runGitOrNull(root, "cat-file", "-e", "$safe:$relPath") != null
     }
 
     /**

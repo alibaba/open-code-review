@@ -180,9 +180,7 @@ type RuntimeConfig struct {
 	Timeout      time.Duration // per-request timeout (0 means client default)
 }
 
-// Agent orchestrates the AI-powered code review. LLM tool-use loop / memory
-// compression / token aggregation now live in internal/llmloop.Runner; this
-// struct holds the diff-side state and orchestrates per-group subtasks.
+// Agent coordinates diff-based review groups and delegates tool use to llmloop.Runner.
 type Agent struct {
 	args            Args
 	diffs           []model.Diff // parsed diffs
@@ -332,8 +330,7 @@ func (a *Agent) Run(ctx context.Context) ([]model.LlmComment, error) {
 	telemetry.SetAttr(diffSpan, "lines.deleted", int64(a.totalDeletions))
 	diffSpan.End()
 
-	// Build the read-only DiffMap from ALL parsed diffs
-	// so the LLM can query diffs of related but filtered-out files.
+	// Filtered files may still provide context for related changes.
 	a.injectDiffMap()
 	a.args.Tools.Freeze()
 
@@ -435,7 +432,6 @@ func (a *Agent) Run(ctx context.Context) ([]model.LlmComment, error) {
 	a.session.RecordResumeLineage(session.NewResumeLineage(
 		a.args.Resume, a.session.SessionID, a.args.Provider, a.args.Model))
 
-	// Step 2: Dispatch per-group subtasks concurrently
 	comments, err := a.dispatchSubtasks(ctx)
 	if len(comments) > 0 {
 		telemetry.RecordCommentsGenerated(ctx, int64(len(comments)))
@@ -695,7 +691,6 @@ func (a *Agent) dispatchSubtasks(ctx context.Context) ([]model.LlmComment, error
 
 	toDispatch := a.applyResume(a.diffs)
 
-	// Filter out deleted files before grouping.
 	var nonDeleted []model.Diff
 	for _, d := range toDispatch {
 		if !d.IsDeleted {
@@ -703,7 +698,6 @@ func (a *Agent) dispatchSubtasks(ctx context.Context) ([]model.LlmComment, error
 		}
 	}
 
-	// Group files semantically via LLM.
 	groupResult := groupDiffs(ctx, nonDeleted, a.args.LLMClient, a.args.Model,
 		a.args.Template, llmloop.PromptTokenLimit(a.args.Template.MaxTokens),
 		&groupingSessionOpts{session: a.session, provider: a.args.Provider, model: a.args.Model})
@@ -1507,16 +1501,10 @@ func (a *Agent) executeGroupSubtask(ctx context.Context, g FileGroup) (bool, *su
 		return false, nil, ctx.Err()
 	}
 
-	// Build concatenated diffs as per-file XML elements
 	concatenatedDiffs := buildConcatenatedDiffs(g.Diffs)
-
-	// Build change-files list excluding all group members
 	changeFilesExcludingGroup := a.buildChangeFilesExceptGroup(g.Diffs)
-
-	// Merge system rules for all files in the group
 	rule := a.resolveGroupSystemRule(g.Diffs)
 
-	// Phase 1: Plan (skip when changes are below threshold)
 	planEnabled := a.args.Template.PlanTask != nil && len(a.args.Template.PlanTask.Messages) > 0
 	planRequired := a.args.Template.PlanRequired(len(g.Diffs), totalChanged, maxFileChanged)
 
@@ -1545,7 +1533,6 @@ func (a *Agent) executeGroupSubtask(ctx context.Context, g FileGroup) (bool, *su
 			telemetry.AnyToAttr("threshold.group", a.args.Template.PlanModeGroupLineThreshold))
 	}
 
-	// Phase 2: Main task loop (multi-round)
 	if len(a.args.Template.MainTask.Messages) == 0 {
 		return false, nil, errMainTaskEmpty
 	}
@@ -1950,7 +1937,6 @@ func (a *Agent) executeGroupReviewFilter(ctx context.Context, g FileGroup, from 
 	}
 	telemetry.SetAttr(span, "comments.before", len(candidates))
 
-	// Build the comment list for the filter prompt.
 	candidateComments := make([]model.LlmComment, len(candidates))
 	for i, c := range candidates {
 		candidateComments[i] = c.cm

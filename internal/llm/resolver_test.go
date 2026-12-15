@@ -744,7 +744,7 @@ func TestResolveEndpointWithModelOverride_CustomProviderWithoutConfiguredModel(t
 		t.Fatalf("write config: %v", err)
 	}
 
-	ep, err := ResolveEndpointWithOptions(cfgPath, ResolveOptions{Model: "llama-3-8b"})
+	ep, err := ResolveEndpointWithModelOverride(cfgPath, "llama-3-8b")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -1144,7 +1144,7 @@ func TestResolveEndpointWithModelOverride_ValidModelInPresetList(t *testing.T) {
 		t.Fatalf("write config: %v", err)
 	}
 
-	ep, err := ResolveEndpointWithOptions(cfgPath, ResolveOptions{Model: "claude-opus-4-8"})
+	ep, err := ResolveEndpointWithModelOverride(cfgPath, "claude-opus-4-8")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -1171,7 +1171,7 @@ func TestResolveEndpointWithModelOverride_UnlistedPresetModelWarns(t *testing.T)
 	var ep ResolvedEndpoint
 	var err error
 	stderr := captureStderr(t, func() {
-		ep, err = ResolveEndpointWithOptions(cfgPath, ResolveOptions{Model: "claude-opsu-4-6"})
+		ep, err = ResolveEndpointWithModelOverride(cfgPath, "claude-opsu-4-6")
 	})
 	if err != nil || ep.Model != "claude-opsu-4-6" {
 		t.Fatalf("endpoint = %+v, error = %v", ep, err)
@@ -1198,7 +1198,7 @@ func TestResolveEndpointWithModelOverride_UnlistedModelStillRunsAPIKeyCmd(t *tes
 
 	var err error
 	stderr := captureStderr(t, func() {
-		_, err = ResolveEndpointWithOptions(cfgPath, ResolveOptions{Model: "claude-opsu-4-6"})
+		_, err = ResolveEndpointWithModelOverride(cfgPath, "claude-opsu-4-6")
 	})
 	if err == nil || !strings.Contains(err.Error(), "api_key_cmd") {
 		t.Fatalf("error = %v, want api_key_cmd failure", err)
@@ -1301,7 +1301,7 @@ func TestResolveEndpointWithModelOverride_ValidModelInCustomProviderList(t *test
 		t.Fatalf("write config: %v", err)
 	}
 
-	ep, err := ResolveEndpointWithOptions(cfgPath, ResolveOptions{Model: "llama-3-8b"})
+	ep, err := ResolveEndpointWithModelOverride(cfgPath, "llama-3-8b")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -1330,7 +1330,7 @@ func TestResolveEndpointWithModelOverride_InvalidModelInCustomProviderList(t *te
 		t.Fatalf("write config: %v", err)
 	}
 
-	_, err := ResolveEndpointWithOptions(cfgPath, ResolveOptions{Model: "gpt-4"})
+	_, err := ResolveEndpointWithModelOverride(cfgPath, "gpt-4")
 	if err == nil {
 		t.Fatal("expected error for invalid model override in custom provider")
 	}
@@ -1359,7 +1359,7 @@ func TestResolveEndpointWithModelOverride_NoValidationWhenNoModelList(t *testing
 		t.Fatalf("write config: %v", err)
 	}
 
-	ep, err := ResolveEndpointWithOptions(cfgPath, ResolveOptions{Model: "any-model-name"})
+	ep, err := ResolveEndpointWithModelOverride(cfgPath, "any-model-name")
 	if err != nil {
 		t.Fatalf("unexpected error when no model list exists: %v", err)
 	}
@@ -1432,7 +1432,7 @@ func TestResolveEndpointWithModelOverride_AllBuiltInProvidersAcceptUnlistedModel
 			var ep ResolvedEndpoint
 			var err error
 			stderr := captureStderr(t, func() {
-				ep, err = ResolveEndpointWithOptions(path, ResolveOptions{Model: model})
+				ep, err = ResolveEndpointWithModelOverride(path, model)
 			})
 			if err != nil || ep.Model != model || ep.Provider != provider.Name {
 				t.Fatalf("endpoint = %+v, error = %v", ep, err)
@@ -1488,7 +1488,7 @@ func TestResolveEndpointWithModelOverride_MergesPresetAndEntryModels(t *testing.
 	var ep1 ResolvedEndpoint
 	var err error
 	stderr := captureStderr(t, func() {
-		ep1, err = ResolveEndpointWithOptions(cfgPath, ResolveOptions{Model: "claude-opus-5-5"})
+		ep1, err = ResolveEndpointWithModelOverride(cfgPath, "claude-opus-5-5")
 	})
 	if err != nil {
 		t.Fatalf("unexpected error for preset model: %v", err)
@@ -1499,7 +1499,7 @@ func TestResolveEndpointWithModelOverride_MergesPresetAndEntryModels(t *testing.
 
 	var ep2 ResolvedEndpoint
 	stderr = captureStderr(t, func() {
-		ep2, err = ResolveEndpointWithOptions(cfgPath, ResolveOptions{Model: "custom-model-1"})
+		ep2, err = ResolveEndpointWithModelOverride(cfgPath, "custom-model-1")
 	})
 	if err != nil {
 		t.Fatalf("unexpected error for entry model: %v", err)
@@ -1510,7 +1510,7 @@ func TestResolveEndpointWithModelOverride_MergesPresetAndEntryModels(t *testing.
 
 	var ep3 ResolvedEndpoint
 	stderr = captureStderr(t, func() {
-		ep3, err = ResolveEndpointWithOptions(cfgPath, ResolveOptions{Model: "unknown-model"})
+		ep3, err = ResolveEndpointWithModelOverride(cfgPath, "unknown-model")
 	})
 	if err != nil || ep3.Model != "unknown-model" || !strings.Contains(stderr, `model "unknown-model" is not in the suggested models`) {
 		t.Fatalf("endpoint = %+v, error = %v, stderr = %q", ep3, err, stderr)
@@ -1541,7 +1541,7 @@ func TestResolveEndpointWithModelOverride_LegacyConfigNoValidation(t *testing.T)
 	}
 
 	// Legacy config has no model list, so any override should be accepted.
-	ep, err := ResolveEndpointWithOptions(cfgPath, ResolveOptions{Model: "any-override-model"})
+	ep, err := ResolveEndpointWithModelOverride(cfgPath, "any-override-model")
 	if err != nil {
 		t.Fatalf("unexpected error for legacy config override: %v", err)
 	}
@@ -2741,12 +2741,7 @@ func TestResolveEndpoint_RedundantRetryCodesFiltered(t *testing.T) {
 	}
 }
 
-// Issue #1395: an environment generated with CRLF line endings (a .env file, a
-// Windows shell wrapper, a CI variable) can carry a trailing "\r". Endpoint
-// values used to reach url.Parse and the auth header verbatim, so a single
-// stray CR failed every file of a review with an opaque
-// "net/url: invalid control character in URL" that named neither the
-// environment nor the variable. Every subtest here fails on the pre-fix code.
+// CRLF environment files can leave a trailing carriage return in a URL or auth header.
 func TestResolveEndpoint_EnvValuesAreTrimmed(t *testing.T) {
 	const cr = "\r"
 

@@ -53,6 +53,15 @@ func TraceIDFromContext(ctx context.Context) string {
 	return sc.TraceID().String()
 }
 
+// EndSpan ends the span and records error status if present.
+func EndSpan(span trace.Span, err error) {
+	if err != nil {
+		span.SetStatus(codes.Error, err.Error())
+		span.RecordError(err)
+	}
+	span.End()
+}
+
 // SetAttr sets a single attribute on a span.
 func SetAttr(span trace.Span, key string, value interface{}) {
 	if span == nil {

@@ -496,17 +496,14 @@ func (a *Agent) whyExcluded(it model.ScanItem) model.ExcludeReason {
 		return model.ExcludeBinary
 	}
 	path := it.Path
-	// Ahead of both user rules, matching internal/agent: no include glob can
-	// admit a credential path, and no user exclude can reclassify it. See #1240.
+	// User rules must neither admit nor reclassify credential paths.
 	if allowedext.IsSecretPath(path) {
 		return model.ExcludeSecret
 	}
 	if a.args.FileFilter != nil && a.args.FileFilter.IsUserExcluded(path) {
 		return model.ExcludeUserRule
 	}
-	// User-include is checked before the extension allowlist (matching the
-	// preview/diff path in internal/agent) so an explicit include glob can
-	// admit otherwise-unsupported extensions (e.g. .ftl). See #371.
+	// As in review, an explicit include can admit unsupported extensions.
 	if a.args.FileFilter != nil && a.args.FileFilter.HasInclude() && a.args.FileFilter.IsUserIncluded(path) {
 		return model.ExcludeNone
 	}
@@ -532,11 +529,8 @@ func extFromPath(path string) string {
 	return strings.ToLower(basename[dot:])
 }
 
-// dispatchSubtasks groups items into batches per the configured strategy,
-// then processes batches sequentially while running files within each
-// batch concurrently up to MaxConcurrency. Sequential batches enable
-// future per-batch hooks (e.g. Phase 6 dedup) and improve LLM prompt-cache
-// hit rate by keeping same-language files adjacent in time.
+// Run batches sequentially to keep similar prompts close together for cache
+// reuse. Files within each batch can still run concurrently.
 func (a *Agent) dispatchSubtasks(ctx context.Context) ([]model.LlmComment, error) {
 	startTime := time.Now()
 	defer func() {

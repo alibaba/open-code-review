@@ -121,10 +121,8 @@ func runLLMTestWithConfigPath(configPath string) error {
 		return fmt.Errorf("llm request failed: %w", err)
 	}
 
-	// A single request never exercises the turn that follows a tool call, which
-	// is where providers with their own tool-call metadata reject the
-	// conversation (#1357). Replay the turn so the test covers it, answering
-	// every call the model made rather than only the self-test one.
+	// Some providers validate tool metadata only on the next turn. Replay
+	// every call so a missing reply cannot cause a spurious rejection.
 	var toolCalled bool
 	if task.Tool != nil {
 		if findTestToolCall(resp, task.Tool.Name) != nil {
@@ -233,10 +231,7 @@ func toolResultMessages(resp *llm.ChatResponse, spec *testconnection.ToolSpec) [
 	return out
 }
 
-// toolRoundTripNote reports what the round trip proved. A provider that never
-// calls the tool leaves it unproven, and saying so is the point: a bare success
-// line is what let an endpoint that rejects every post-tool-call request look
-// healthy here while failing every review (#1357).
+// A successful request without a tool call says nothing about replay support.
 func toolRoundTripNote(offered, called bool) string {
 	switch {
 	case !offered:

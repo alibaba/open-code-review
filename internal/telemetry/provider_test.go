@@ -10,7 +10,6 @@ import (
 )
 
 func TestIsEnabled_NotInitialized(t *testing.T) {
-	// Reset global state
 	initialized = false
 	shutdownFuncs = nil
 
@@ -43,6 +42,32 @@ func TestIsEnabled_WithShutdowns(t *testing.T) {
 
 	if !IsEnabled() {
 		t.Error("expected IsEnabled()=true when shutdown funcs registered")
+	}
+}
+
+func TestContentLogging_Disabled(t *testing.T) {
+	initialized = false
+	shutdownFuncs = nil
+
+	if ContentLogging() {
+		t.Error("expected ContentLogging()=false when telemetry disabled")
+	}
+}
+
+func TestContentLogging_EnabledWithEnv(t *testing.T) {
+	setupEnabledTelemetry(t)
+	t.Setenv("OCR_CONTENT_LOGGING", "1")
+	if !ContentLogging() {
+		t.Error("expected ContentLogging()=true when enabled and env var set")
+	}
+}
+
+func TestContentLogging_EnabledWithoutEnv(t *testing.T) {
+	setupEnabledTelemetry(t)
+	t.Setenv("OCR_CONTENT_LOGGING", "")
+	_ = os.Unsetenv("OCR_CONTENT_LOGGING")
+	if ContentLogging() {
+		t.Error("expected ContentLogging()=false when enabled but env var not set")
 	}
 }
 

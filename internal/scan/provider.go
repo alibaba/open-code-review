@@ -172,7 +172,7 @@ func (p *Provider) Enumerate(ctx context.Context) ([]model.ScanItem, error) {
 // `git ls-files` for full .gitignore semantics (nested + global excludes +
 // negation rules). In a non-git directory it falls back to filepath.WalkDir
 // with the simpler in-process gitignore handling (root .gitignore + the
-// default directory exclusions).
+// internal ExcludedDirs blocklist).
 func (p *Provider) listFiles(ctx context.Context) ([]string, map[string]bool, error) {
 	if p.isGitRepo(ctx) {
 		return p.listFilesViaGit(ctx)
@@ -219,7 +219,7 @@ func (p *Provider) listFilesViaGit(ctx context.Context) ([]string, map[string]bo
 
 // listFilesViaWalk recursively walks p.repoDir collecting regular files.
 // Honors:
-//   - the default directory exclusions (.git, node_modules, vendor, ...)
+//   - the internal ExcludedDirs blocklist (.git, node_modules, vendor, ...)
 //   - the root .gitignore (simplified semantics; nested .gitignore is NOT
 //     supported in this mode)
 //

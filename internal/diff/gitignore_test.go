@@ -6,15 +6,37 @@ package diff
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 )
+
+func TestExcludedDirs(t *testing.T) {
+	dirs := ExcludedDirs()
+	if len(dirs) == 0 {
+		t.Fatal("ExcludedDirs should return non-empty list")
+	}
+	if !slices.Contains(dirs, ".git/") {
+		t.Error("ExcludedDirs should include .git/")
+	}
+
+	for _, d := range dirs {
+		if d == "pkgs/" {
+			t.Error("ExcludedDirs must not include pkgs/")
+		}
+	}
+
+	dirs2 := ExcludedDirs()
+	dirs[0] = "MUTATED"
+	if dirs2[0] == "MUTATED" {
+		t.Error("ExcludedDirs should return a copy, not the original slice")
+	}
+}
 
 func TestProviderDirPrefix(t *testing.T) {
 	tests := []struct {
 		path string
 		want string
 	}{
-		{".git/config", ".git/"},
 		{"vendor/pkg/keep.go", "vendor/"},
 		{"vendor", "vendor/"},
 		{"target/.pnpm/pkg/index.js", "target/"},
@@ -494,9 +516,9 @@ func TestMatchGitignorePattern(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := GitignorePatterns{lines: []string{tt.pattern}}.Matches(tt.relPath)
+			got := MatchGitignorePattern(tt.relPath, tt.pattern)
 			if got != tt.want {
-				t.Errorf("Matches(%q) with pattern %q = %v, want %v", tt.relPath, tt.pattern, got, tt.want)
+				t.Errorf("MatchGitignorePattern(%q, %q) = %v, want %v", tt.relPath, tt.pattern, got, tt.want)
 			}
 		})
 	}

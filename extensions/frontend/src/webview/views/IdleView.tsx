@@ -18,10 +18,11 @@ interface Props {
   onOpenFile: (file: FileChange, mode: ReviewMode, from?: string, to?: string, commit?: string) => void;
   onStart: (options: CliRunOptions) => void;
   onOpenConfig: () => void;
+  onOpenCustomProviders: () => void;
   running?: boolean;
 }
 
-export function IdleView({ gitState, modeFiles, filesLoading, configured, onModeChange, onRequestModeFiles, onOpenFile, onStart, onOpenConfig, running }: Props) {
+export function IdleView({ gitState, modeFiles, filesLoading, configured, onModeChange, onRequestModeFiles, onOpenFile, onStart, onOpenConfig, onOpenCustomProviders, running }: Props) {
   const [mode, setMode] = useState<ReviewMode>(ReviewMode.Workspace);
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
@@ -41,21 +42,18 @@ export function IdleView({ gitState, modeFiles, filesLoading, configured, onMode
 
   const switchMode = (m: ReviewMode) => { setMode(m); onModeChange(m); };
 
-  // Fetch the diff file list once both branch endpoints are selected
   useEffect(() => {
     if (mode === ReviewMode.Branch && from && to) onRequestModeFiles(ReviewMode.Branch, from, to);
   }, [mode, from, to]);
 
-  // Fetch the file list of a commit once it is selected
   useEffect(() => {
     if (mode === ReviewMode.Commit && commit) onRequestModeFiles(ReviewMode.Commit, undefined, undefined, commit);
   }, [mode, commit]);
 
   const files = mode === ReviewMode.Workspace ? gitState.workspaceFiles : modeFiles;
-  // Show loading only when a request was actually fired: branch needs both endpoints, commit needs a selected commit.
+  // An incomplete selection cannot have a pending request of its own.
   const willRequest = mode === ReviewMode.Workspace || (mode === ReviewMode.Branch && !!from && !!to) || (mode === ReviewMode.Commit && !!commit);
   const loading = filesLoading && willRequest;
-  // Preconditions for starting a review: the per-tab selection is complete, files are pending review, and nothing is loading/reviewing.
   const selectionReady =
     mode === ReviewMode.Workspace || (mode === ReviewMode.Branch && !!from && !!to) || (mode === ReviewMode.Commit && !!commit);
   const canReview = configured && !running && !loading && selectionReady && files.length > 0;

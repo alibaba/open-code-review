@@ -50,6 +50,15 @@ func LoadGitignoreAtRef(ctx context.Context, repoDir, ref string, runner *gitcmd
 	return GitignorePatterns{}, nil
 }
 
+// ExcludedDirs is the list of directory prefixes that scanners and diff
+// providers should always skip. Exposed so internal/scan and other consumers
+// can reuse the same blocklist.
+func ExcludedDirs() []string {
+	out := make([]string, len(providerDirIgnoreDirs))
+	copy(out, providerDirIgnoreDirs)
+	return out
+}
+
 // ProviderDirPrefix returns the blocklist prefix that excludes relPath,
 // including the trailing slash (for example "vendor/"), or "" if none match.
 func ProviderDirPrefix(relPath string) string {
@@ -71,7 +80,7 @@ func LoadGitignorePatterns(repoDir string) []string {
 
 // IsPathExcluded returns true when relPath matches any of the supplied
 // gitignore-style patterns or any default excluded directory prefix
-// (see ProviderDirPrefix).
+// (see ExcludedDirs).
 func IsPathExcluded(repoDir, relPath string, patterns []string) bool {
 	stub := &Provider{repoDir: repoDir}
 	return stub.isPathExcluded(relPath, patterns)
@@ -80,4 +89,12 @@ func IsPathExcluded(repoDir, relPath string, patterns []string) bool {
 // IsDirectoryExcluded reports whether a walker can prune this directory.
 func IsDirectoryExcluded(relPath string, patterns []string) bool {
 	return isProviderDirExcluded(relPath) || (GitignorePatterns{lines: patterns}).matches(relPath, true)
+}
+
+// MatchGitignorePattern reports whether relPath matches a single
+// gitignore-style pattern, using the simplified semantics that diff.Provider
+// already implements (basename match, prefix match, directory-only suffix).
+// Useful when callers want to test a single pattern in isolation.
+func MatchGitignorePattern(relPath, pat string) bool {
+	return GitignorePatterns{lines: []string{pat}}.Matches(relPath)
 }

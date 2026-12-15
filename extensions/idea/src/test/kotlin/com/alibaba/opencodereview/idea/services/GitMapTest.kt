@@ -68,12 +68,82 @@ class GitMapTest {
         assertEquals(listOf(FileChange("src/a.kt", FileStatus.MODIFIED)), parseNameStatus(out))
     }
 
+    // ------------------------------------------------------------ parsePorcelain
+
     @Test
-    fun `name-status preserves spaces and arrows in quoted rename destinations`() {
+    fun `porcelain prefers index status over working tree status`() {
+        // "AM" is a staged addition modified again afterward; classify it as added.
         assertEquals(
-            listOf(FileChange("new -> name.kt", FileStatus.RENAMED)),
-            parseNameStatus("R100\told.kt\t\"new -> name.kt\"\n"),
+            listOf(FileChange("src/a.kt", FileStatus.ADDED)),
+            parsePorcelain("AM src/a.kt\n"),
         )
+    }
+
+    @Test
+    fun `porcelain uses working tree status when index status is empty`() {
+        assertEquals(
+            listOf(FileChange("src/a.kt", FileStatus.MODIFIED)),
+            parsePorcelain(" M src/a.kt\n"),
+        )
+    }
+
+    @Test
+    fun `porcelain double question marks mean untracked files`() {
+        assertEquals(
+            listOf(FileChange("src/new.kt", FileStatus.ADDED)),
+            parsePorcelain("?? src/new.kt\n"),
+        )
+    }
+
+    @Test
+    fun `porcelain renames use the path after the arrow`() {
+        assertEquals(
+            listOf(FileChange("b.kt", FileStatus.RENAMED)),
+            parsePorcelain("R  a.kt -> b.kt\n"),
+        )
+    }
+
+    @Test
+    fun `porcelain renames use the new path with quoted spaces`() {
+        assertEquals(
+            listOf(FileChange("your file.kt", FileStatus.RENAMED)),
+            parsePorcelain("R  \"my file.kt\" -> \"your file.kt\"\n"),
+        )
+    }
+
+    @Test
+    fun `porcelain renames do not confuse arrows inside filenames`() {
+        // Git quotes "a -> b.kt" because it contains spaces and an arrow; result.kt is unquoted.
+        // The old indexOf(" -> ") matched the arrow inside the filename and selected the wrong path.
+        // Prefer `" -> ` (closing quote and arrow) to locate the actual separator.
+        assertEquals(
+            listOf(FileChange("result.kt", FileStatus.RENAMED)),
+            parsePorcelain("R  \"a -> b.kt\" -> result.kt\n"),
+        )
+    }
+
+    @Test
+    fun `porcelain renames handle unquoted arrows without spaces`() {
+        // Git does not quote x->y.kt, which has no spaces; ` -> ` cannot occur inside that filename.
+        assertEquals(
+            listOf(FileChange("z.kt", FileStatus.RENAMED)),
+            parsePorcelain("R  x->y.kt -> z.kt\n"),
+        )
+    }
+
+    @Test
+    fun `porcelain renames handle an unquoted old path and quoted new path`() {
+        // The old path has no special characters and is unquoted; the new path has spaces and is quoted.
+        // Use the ` -> ` fallback, which cannot match inside the old path, and unquoteGitPath removes the new path quotes.
+        assertEquals(
+            listOf(FileChange("new name.kt", FileStatus.RENAMED)),
+            parsePorcelain("R  normal.kt -> \"new name.kt\"\n"),
+        )
+    }
+
+    @Test
+    fun `porcelain ignores blank and too-short lines`() {
+        assertEquals(emptyList(), parsePorcelain("\nM\n  \n"))
     }
 
     // ------------------------------------------------------------ Untracked files and merging

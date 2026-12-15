@@ -1167,6 +1167,16 @@ p {
 }
 
 /* ── Empty State ── */
+.empty-state {
+    text-align: center;
+    padding: 4rem 2rem;
+    color: var(--text-muted);
+}
+.empty-state-icon {
+    font-size: 2.5rem;
+    margin-bottom: 1rem;
+    opacity: 0.5;
+}
 .empty-state-text {
     font-size: 0.95rem;
 }
@@ -1408,10 +1418,8 @@ p {
     background: none;
 }
 
-/* Line-number gutter for the Existing Code block — issue #1172.
-   The newlines between rows exist so the raw markup stays readable; the rows
-   are block-level, so white-space is reset on the <pre> to keep those newlines
-   from rendering as blank lines, and pre-wrap moves onto the code text alone. */
+/* Preserve whitespace only inside code rows so markup newlines between
+   blocks do not render as blank lines. */
 .code-panel pre.code-numbered {
     white-space: normal;
 }
@@ -1435,9 +1443,7 @@ p {
     word-break: break-word;
 }
 
-/* Offset Suggested Change code to align vertically with Existing Code when
-   line numbers are present — issue #1313.
-   0.75rem is the default pre padding-left; 2.5em is line-no min-width; 0.7rem is gap. */
+/* Align suggestions with numbered code: pre padding + gutter width + gap. */
 .code-panel pre.code-gutter-offset {
     padding-left: calc(0.75rem + 2.5em + 0.7rem);
 }
@@ -1486,9 +1492,6 @@ p {
 }
 
 /* ── Session Compare ── */
-/* Scoped to .compare-page: the shared comment-card/code-panel classes are
-   styled above, and everything below only applies to compare.html so the
-   session-detail screens (#1326/#1327) can restyle independently. */
 .compare-bucket {
     background: var(--surface);
     border: 1px solid var(--border);
@@ -1514,10 +1517,6 @@ p {
     flex-shrink: 0;
     background: var(--bucket-tone, var(--text-faint));
 }
-/* Outcome tones are derived from the shared token set (#1320), so light and
-   dark come for free: new findings read as high-severity orange, persisting
-   as medium-severity amber, resolved as the accent green used for Check, and
-   not reviewed as neutral text. */
 .bucket-new { --bucket-tone: var(--severity-high-fg); --bucket-tone-fg: var(--severity-high-fg); }
 .bucket-persisting { --bucket-tone: var(--severity-medium-fg); --bucket-tone-fg: var(--severity-medium-fg); }
 .bucket-resolved { --bucket-tone: var(--accent); --bucket-tone-fg: var(--link); }
@@ -1658,10 +1657,7 @@ nav.breadcrumb a:focus-visible {
     }
 }
 
-/* Comment marks (fixed / ignored) — issue #825.
-   State lives in the browser (localStorage); these are presentation only.
-   Chips follow the filled-badge pattern used by the .cat-* / severity
-   badges above: a background + color pair, with a dark-mode override. */
+/* Fixed and ignored marks are local to the browser, not the session. */
 .comments-toolbar {
     margin-bottom: 1rem;
 }

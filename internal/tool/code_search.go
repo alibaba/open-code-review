@@ -253,14 +253,12 @@ func (p *CodeSearchProvider) gitGrep(ctx context.Context, searchText string, cas
 		fname := parts[offset]
 		ln, parseErr := strconv.Atoi(parts[offset+1])
 		if parseErr != nil {
-			// Skip lines whose line-number field is not numeric.
 			continue
 		}
 		// Count every file with a text match, including those beyond the render
 		// budget, so the truncation note can report the true matched-file count.
 		matchedFiles[fname] = true
 		if matchCount >= gitGrepMaxCount {
-			// Keep scanning to finish counting matched files, but render no more.
 			truncated = true
 			continue
 		}

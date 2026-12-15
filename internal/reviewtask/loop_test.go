@@ -500,10 +500,7 @@ func (p *argsCapturingProvider) Execute(_ context.Context, args map[string]any) 
 }
 
 func TestExecuteToolCall_ArgumentsEdgeCases(t *testing.T) {
-	// Regression for #382: some OpenAI-compatible gateways emit
-	// "arguments": null; json.Unmarshal("null", &m) leaves m nil, and the
-	// code_comment path override then panicked with "assignment to entry
-	// in nil map".
+	// The code_comment path override needs a writable map even for null arguments.
 	tests := []struct {
 		name           string
 		toolName       string

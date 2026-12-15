@@ -146,9 +146,7 @@ func TestResolveRepoDir_ValidGitRepo(t *testing.T) {
 	}
 }
 
-// TestResolveRepoDir_NotGitRepo covers #1704: rules check resolves rules from
-// file content in the working tree (the resolver gets no ref), so a non-git
-// directory must resolve to itself instead of failing like the review path.
+// Rules check reads local files without a ref, so it also works outside Git.
 func TestResolveRepoDir_NotGitRepo(t *testing.T) {
 	dir := t.TempDir()
 	resolved, err := resolveRepoDir(dir)
@@ -168,10 +166,7 @@ func TestResolveRepoDir_NotGitRepo(t *testing.T) {
 	}
 }
 
-// TestResolveRepoDir_MonorepoSubdirAnchors pins the git-repo half of the
-// behavior: inside a git repo, `ocr rules check` still anchors at the git
-// top-level so project rules (.opencodereview/rule.json) resolve the same way
-// as the review path when run from a monorepo subdirectory (#287).
+// Rules check and review must find the same project rules from any subdirectory.
 func TestResolveRepoDir_MonorepoSubdirAnchors(t *testing.T) {
 	root := initTestGitRepo(t)
 	sub := filepath.Join(root, "subproject1", "src")

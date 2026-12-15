@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -19,6 +20,7 @@ import (
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/resource"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
 	"github.com/alibaba/open-code-review/internal/stdout"
 	"github.com/charmbracelet/x/ansi"
@@ -39,7 +41,8 @@ func TestToolCallErrorStyle(test *testing.T) {
 
 func setupEnabledTelemetry(t *testing.T) {
 	t.Helper()
-	tp := sdktrace.NewTracerProvider(sdktrace.WithResource(resource.Default()))
+	oldTracer, oldMeter := otel.GetTracerProvider(), otel.GetMeterProvider()
+	tp := sdktrace.NewTracerProvider(sdktrace.WithResource(resource.Default()), sdktrace.WithSampler(sdktrace.AlwaysSample()))
 	mp := sdkmetric.NewMeterProvider(sdkmetric.WithResource(resource.Default()))
 	otel.SetTracerProvider(tp)
 	otel.SetMeterProvider(mp)
@@ -52,6 +55,8 @@ func setupEnabledTelemetry(t *testing.T) {
 	}
 	initMetricsOnce = false
 	t.Cleanup(func() {
+		otel.SetTracerProvider(oldTracer)
+		otel.SetMeterProvider(oldMeter)
 		_ = tp.Shutdown(context.Background())
 		_ = mp.Shutdown(context.Background())
 		tracerProvider = nil
@@ -68,6 +73,7 @@ func captureStderr(t *testing.T, fn func()) string {
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer r.Close()
 	oldStderr := os.Stderr
 	os.Stderr = w
 	defer func() { os.Stderr = oldStderr }()
@@ -82,15 +88,28 @@ func captureStderr(t *testing.T, fn func()) string {
 
 func TestEvent_Enabled(t *testing.T) {
 	setupEnabledTelemetry(t)
-	ctx := context.Background()
-	Event(ctx, "test.event", attribute.String("key", "value"))
+	recorder := tracetest.NewSpanRecorder()
+	tracerProvider.RegisterSpanProcessor(recorder)
+	want := attribute.String("key", "value")
+	Event(t.Context(), "test.event", want)
+	spans := recorder.Ended()
+	if len(spans) != 1 {
+		t.Fatalf("got %d ended spans, want 1", len(spans))
+	}
+	if spans[0].Name() != "event.test.event" || !slices.Contains(spans[0].Attributes(), want) {
+		t.Errorf("unexpected event: %q %v", spans[0].Name(), spans[0].Attributes())
+	}
 }
 
 func TestEvent_Disabled(t *testing.T) {
+	setupEnabledTelemetry(t)
+	recorder := tracetest.NewSpanRecorder()
+	tracerProvider.RegisterSpanProcessor(recorder)
 	initialized = false
-	shutdownFuncs = nil
-	defer func() { initialized = false }()
-	Event(context.Background(), "test.event")
+	Event(t.Context(), "test.event")
+	if len(recorder.Started()) != 0 {
+		t.Error("disabled telemetry started a span")
+	}
 }
 
 func TestEvent_NilCtx(t *testing.T) {
@@ -126,6 +145,18 @@ func TestErrorEvent_Disabled(t *testing.T) {
 	shutdownFuncs = nil
 	defer func() { initialized = false }()
 	ErrorEvent(context.Background(), "test.error", errors.New("fail"))
+}
+
+func TestPhaseEvent_Success(t *testing.T) {
+	setupEnabledTelemetry(t)
+	ctx := context.Background()
+	PhaseEvent(ctx, "scan", "main.go", 500*time.Millisecond, nil)
+}
+
+func TestPhaseEvent_WithError(t *testing.T) {
+	setupEnabledTelemetry(t)
+	ctx := context.Background()
+	PhaseEvent(ctx, "scan", "main.go", 500*time.Millisecond, errors.New("parse error"))
 }
 
 func captureStdout(t *testing.T, fn func()) string {
@@ -213,15 +244,24 @@ func TestPrintTraceSummary_WithoutSessionID(t *testing.T) {
 }
 
 func TestPrintToolCallStarted_WithArgs(t *testing.T) {
-	PrintToolCallStarted("file_read", map[string]any{"path": "main.go"})
+	out := captureStdout(t, func() { PrintToolCallStarted("file_read", map[string]any{"path": "main.go"}) })
+	if out != "[ocr]   ▶ file_read \"main.go\"\n" {
+		t.Errorf("unexpected start output: %q", out)
+	}
 }
 
 func TestPrintToolCallStarted_NoArgs(t *testing.T) {
-	PrintToolCallStarted("list_files", nil)
+	out := captureStdout(t, func() { PrintToolCallStarted("list_files", nil) })
+	if out != "[ocr]   ▶ list_files\n" {
+		t.Errorf("unexpected start output: %q", out)
+	}
 }
 
 func TestPrintToolCallFinished(t *testing.T) {
-	PrintToolCallFinished("file_read", 123*time.Millisecond)
+	out := captureStdout(t, func() { PrintToolCallFinished("file_read", 123*time.Millisecond) })
+	if out != "[ocr]   ✔ file_read (123ms)\n" {
+		t.Errorf("unexpected finish output: %q", out)
+	}
 }
 
 func TestPrintToolCallError(t *testing.T) {

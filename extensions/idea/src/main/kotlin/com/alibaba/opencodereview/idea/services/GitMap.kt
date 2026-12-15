@@ -19,6 +19,48 @@ fun mapStatusCode(code: Char): FileStatus = when (code) {
     else -> FileStatus.MODIFIED // C (copied) / T (typechange) / U (unmerged) and the like all degrade to MODIFIED, see GitMapTest
 }
 
+/**
+ * Parses `git status --porcelain` output.
+ * Each line is XY<space>path, where X is the staged status, Y the worktree status, and `??` means untracked.
+ * A rename line looks like `R  old -> new`; take new.
+ */
+fun parsePorcelain(output: String): List<FileChange> {
+    val files = mutableListOf<FileChange>()
+    val seen = mutableSetOf<String>()
+    for (rawLine in output.lineSequence()) {
+        if (rawLine.isBlank() || rawLine.length <= 3) continue
+        val x = rawLine[0]
+        val y = rawLine[1]
+        var path = rawLine.substring(3)
+        val code: Char
+        if (x == '?' && y == '?') {
+            code = '?'
+        } else if (x == 'R' || y == 'R' || x == 'C' || y == 'C') {
+            // Both renames (R) and copies (C) use the `old -> new` format; take new.
+            code = if (x == 'R' || y == 'R') 'R' else 'C'
+            // Quoted form (the old path contains spaces or other special characters, so git quoted it): the
+            // separator is `" -> ` (closing quote + arrow).
+            // Do not search for `" -> "` (one quote more) -- the new path may be unquoted (no special characters),
+            // so the new path cannot be required to carry quotes either.
+            val quotedSep = path.indexOf("\" -> ")
+            if (quotedSep >= 0) {
+                path = path.substring(quotedSep + 5) // skip `" -> ` (5 characters), keeping the new path
+            } else {
+                // Unquoted form: the file name has no spaces, so ` -> ` cannot appear inside it and a plain search is safe.
+                val arrow = path.indexOf(" -> ")
+                if (arrow >= 0) path = path.substring(arrow + 4)
+            }
+        } else {
+            // Staged status takes priority; fall back to the worktree status when there is none
+            code = if (x != ' ' && x != '?') x else y
+        }
+        path = unquoteGitPath(path)
+        if (!seen.add(path)) continue
+        files += FileChange(path, mapStatusCode(code))
+    }
+    return files
+}
+
 /** Parses the untracked path list produced by `git ls-files --others --exclude-standard`. */
 fun parseUntrackedList(output: String): List<String> =
     output.lineSequence().map { unquoteGitPath(it.trim()) }.filter(String::isNotEmpty).toList()

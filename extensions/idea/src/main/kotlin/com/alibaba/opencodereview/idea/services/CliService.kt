@@ -64,6 +64,8 @@ class CliService(private val cliPath: String = "ocr") {
         if (!home.isNullOrEmpty()) throw CustomStorageException()
     }
 
+    fun isAvailable(): Boolean = checkEnvironment().ocr.ok
+
     /** Probes node -> npm -> ocr in order with short-circuiting: once one is unavailable the rest fail immediately, avoiding pointless waits. */
     fun checkEnvironment(force: Boolean = false): EnvCheckResult {
         if (!force) getCachedEnvironment()?.let { return it }
