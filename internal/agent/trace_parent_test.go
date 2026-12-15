@@ -71,11 +71,7 @@ func setupRecordingTelemetry(t *testing.T) *tracetest.SpanRecorder {
 	prevProp := otel.GetTextMapPropagator()
 	tp := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
 	otel.SetTracerProvider(tp)
-	// Full global-state restore (#1713 review): shutting down the providers
-	// Init registered flushes and releases exporter resources, and every
-	// global Init replaced goes back to its pre-test value. Shutdown re-arms
-	// Init, so a later test in the same process initializes fresh providers
-	// instead of inheriting a no-op.
+	// Release exporters and restore global providers for later tests.
 	t.Cleanup(func() {
 		_ = telemetry.Shutdown(context.Background())
 		otel.SetTracerProvider(prevTP)
@@ -137,9 +133,6 @@ func TestSkippedTelemetrySeparatesSnapshotAndTokenLimits(t *testing.T) {
 	t.Fatal("missing review.skipped event")
 }
 
-// TestRunPipelineSpansDoNotParentToDiffParse guards the trace hierarchy fix for
-// #1710: after diff.parse ends, the review pipeline (group subtasks, main loop)
-// must not parent to the already-ended parse span.
 func TestRunPipelineSpansDoNotParentToDiffParse(t *testing.T) {
 	recorder := setupRecordingTelemetry(t)
 	repoDir := initTraceParentRepo(t)
@@ -178,8 +171,7 @@ func TestRunPipelineSpansDoNotParentToDiffParse(t *testing.T) {
 	})
 	a.currentDate = "2026-07-26 12:00"
 
-	// The review command wraps the agent in a review.run root span; mirror
-	// that here so the expected hierarchy can be asserted (#1713 review).
+	// Mirror the review command's root span.
 	runCtx, runSpan := telemetry.StartSpan(context.Background(), "review.run")
 	if _, err := a.Run(runCtx); err != nil {
 		t.Fatalf("Run: %v", err)

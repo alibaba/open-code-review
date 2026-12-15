@@ -64,9 +64,8 @@ func (r *SystemRule) UnmarshalJSON(data []byte) error {
 		return nil
 	}
 
-	// Parse ordered keys using a streaming decoder.
+	// Decoding into a map would lose rule order.
 	dec := json.NewDecoder(strings.NewReader(string(mapData)))
-	// Read opening '{'
 	t, err := dec.Token()
 	if err != nil {
 		return fmt.Errorf("expected '{' in path_rule_map: %w", err)
@@ -75,7 +74,6 @@ func (r *SystemRule) UnmarshalJSON(data []byte) error {
 		return fmt.Errorf("expected '{' in path_rule_map, got %v", t)
 	}
 	for dec.More() {
-		// Read key
 		keyTok, err := dec.Token()
 		if err != nil {
 			return fmt.Errorf("read path_rule_map key: %w", err)
@@ -84,7 +82,6 @@ func (r *SystemRule) UnmarshalJSON(data []byte) error {
 		if !ok {
 			return fmt.Errorf("expected string key in path_rule_map, got %T", keyTok)
 		}
-		// Read value
 		var value string
 		if err := dec.Decode(&value); err != nil {
 			return fmt.Errorf("read path_rule_map value for %q: %w", key, err)
@@ -417,11 +414,8 @@ func loadRuleFile(path string) (*ProjectRule, error) {
 	return &pr, nil
 }
 
-// loadProjectRule reads <repoDir>/.opencodereview/rule.json. Since #287 anchored
-// RepoDir at the git top-level, `ocr review` from a monorepo subdirectory loads
-// the repo-root rule file — which is consistent, since rule entries match against
-// root-relative diff paths. A subproject-local rule.json under the subdirectory is
-// intentionally not consulted; put shared rules at the repo root, or pass --rule.
+// Diff paths are root-relative, so review uses the repository's rules even
+// from a subdirectory. Subproject rules require an explicit --rule.
 func loadProjectRule(repoDir string, strict bool) (*ProjectRule, error) {
 	confineRoot, err := pathutil.CanonicalPath(repoDir)
 	if err != nil {

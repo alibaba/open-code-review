@@ -75,10 +75,6 @@ func TestApplyCLIExcludes_NilFileFilter(t *testing.T) {
 	}
 }
 
-// TestNewQuietHandle_Routing pins where [ocr] progress lines go for each
-// (format, audience) pair. The machine-readable + human rows are the fix for
-// #928: those runs used to discard progress entirely, leaving the user staring
-// at a silent terminal until the document appeared.
 func TestNewQuietHandle_Routing(t *testing.T) {
 	tests := []struct {
 		name       string
@@ -188,11 +184,6 @@ func TestResolveWorkingDir_NonExistent(t *testing.T) {
 	}
 }
 
-// TestResolveWorkingDir_MonorepoSubdir reproduces #287: running `ocr review`
-// from a subdirectory of a git repo must anchor RepoDir at the git top-level
-// (git reports diff / `git show HEAD:<path>` paths relative to the repo root),
-// while `ocr scan` (requireGit=false) must keep the subdirectory so its walk
-// stays scoped.
 func TestResolveWorkingDir_MonorepoSubdir(t *testing.T) {
 	root := t.TempDir()
 	git := func(args ...string) {
@@ -253,11 +244,6 @@ func TestResolveWorkingDir_MonorepoSubdir(t *testing.T) {
 	}
 }
 
-// TestResolveWorkingDir_BareRepoFailsLoudly guards the #287 fix: a bare repo has
-// no work tree, so `git rev-parse --git-dir` succeeds (isGit=true) but
-// `--show-toplevel` fails. The review path (requireGit=true) must return an
-// error rather than silently reusing the input dir, which would reproduce the
-// original root-relative-path bug.
 func TestResolveWorkingDir_BareRepoFailsLoudly(t *testing.T) {
 	bare := t.TempDir()
 	cmd := exec.Command("git", "init", "--bare", bare)

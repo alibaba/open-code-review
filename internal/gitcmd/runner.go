@@ -22,19 +22,9 @@ import (
 
 const defaultMaxConcurrent = 16
 
-// cancelGracePeriod bounds how long the runner keeps waiting for output to drain
-// after cancellation. It is a package var (not const) so tests can shrink it.
-//
-// exec.CommandContext SIGKILLs only the process it started. A hook, alias or
-// helper that git spawns — or a grandchild of one — can inherit the stdout pipe
-// and outlive that kill. The runner owns both ends of its pipes (see
-// outputPipe), so on cancellation it stops waiting after this period by closing
-// the read end, which unblocks the copy and releases the semaphore slot.
-//
-// This is deliberately not exec.Cmd.WaitDelay: WaitDelay also starts when a
-// command exits normally, so a descendant still flushing just after a
-// successful exit would turn the call into exec.ErrWaitDelay with truncated
-// output (#1909 review).
+// cancelGracePeriod limits draining after cancellation: Git descendants can
+// outlive the command and keep its pipes open, holding a semaphore slot.
+// exec.Cmd.WaitDelay would also truncate late output after a successful exit.
 var cancelGracePeriod = 5 * time.Second
 
 // Runner limits the number of concurrent git subprocesses via an internal

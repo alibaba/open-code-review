@@ -148,8 +148,7 @@ function makeGithub(opts = {}) {
     return out;
   }
 
-  // Count of batch createReview calls issued so far (body === REVIEW_TAG), so a
-  // per-batch-index error spec can target e.g. "fail batch #2 but not #1".
+  // Individual retries must not shift the batch index used for fault injection.
   function batchCallCount() {
     let n = 0;
     for (const call of createReviewCalls) {
@@ -158,10 +157,7 @@ function makeGithub(opts = {}) {
     return n;
   }
 
-  // GraphQL surface for outdated-thread resolution (#567). Records every call
-  // so a test can assert the default-off path issues literally none. Queries
-  // return opts.threads (single page unless opts.threadPages is given);
-  // mutations consult opts.resolveErrorSpec(index) for injected failures.
+  // Record queries as well as mutations: disabled resolution must make no calls.
   const graphqlCalls = [];
   // Every GET /user attempt, so a test can prove the shared lookup is memoized
   // rather than re-requested per caller.
@@ -246,9 +242,6 @@ function makeGithub(opts = {}) {
           const isBatch = (params.body || "") === REVIEW_TAG;
           if (isBatch) {
             const batchIdx = batchCallCount() - 1;
-            // Per-batch error spec takes precedence (lets a test fail batch #2
-            // but not #1); then the legacy bulkError/bulkErrorSpec apply to all
-            // batches uniformly.
             if (typeof opts.batchErrorSpec === "function") {
               const spec = opts.batchErrorSpec(batchIdx);
               if (spec) throw makeErr(spec.message, spec.status, spec.headers, spec.data);
@@ -593,7 +586,6 @@ async function testNonStickyFallbackAllSuccessStillPostsSummary() {
     opts: { stickySummary: false },
   });
 
-  // batch (call #1, failed) + one per-comment retry (call #2, succeeded).
   assert.strictEqual(github.createReviewCalls.length, 2, "batch + per-comment fallback");
   assert.strictEqual(github.issueComments.length, 1, "summary anchor posted as issue comment");
   assert.strictEqual(github.updatedComments.length, 1, "anchor finalized with the success stats");
@@ -1358,8 +1350,6 @@ async function testBatchLandedRetriesOnlyMissingComments() {
     opts: { stickySummary: true },
   });
 
-  // batch (call #1) + only the 1 missing comment retried (call #2). NOT 3
-  // per-comment calls -> no duplicates.
   assert.strictEqual(github.createReviewCalls.length, 2, "batch + only the missing comment retried");
   assert.strictEqual(github.createReviewCalls[1].comments.length, 1, "exactly one comment retried");
   assert.strictEqual(github.createReviewCalls[1].comments[0].path, "src/c.js", "the missing comment is retried");
@@ -1386,8 +1376,6 @@ async function testPerComment5xxAlreadyPostedTreatedAsSuccess() {
     opts: { stickySummary: true },
   });
 
-  // batch (call #1) + one per-comment attempt (call #2) that 5xx'd. The
-  // idempotency check finds the comment already posted -> no retry.
   assert.strictEqual(github.createReviewCalls.length, 2, "no retry after already-posted detection");
   assert.strictEqual(outputs.comments_inline, "1", "already-posted counted as success");
   assert.strictEqual(outputs.comments_failed, "0");
@@ -1412,8 +1400,6 @@ async function testPerComment5xxIdempotencyUnavailableSkipsRetry() {
     opts: { stickySummary: true },
   });
 
-  // batch (call #1) + one per-comment attempt (call #2). No retry despite 5xx
-  // (unknown -> skip to avoid duplicate).
   assert.strictEqual(github.createReviewCalls.length, 2, "no retry when idempotency check is unavailable");
   assert.strictEqual(outputs.comments_failed, "1", "recorded as failed, not retried");
   // The uncertainty is surfaced in the finalized summary.
@@ -1615,11 +1601,7 @@ function testComputeRetryDelayMs() {
 // the idempotency check after a 5xx/network error. The mock's perCommentError
 // (comment-keyed, attempt-aware) + landedKeys/echoPosted drive these.
 
-// P0-1: batch rate-limit (429) triggers the per-comment fallback, where SOME
-// comments succeed and SOME fail with 422 (invalid content, e.g. line gone).
-// Verifies success/failed counts split correctly and ONLY the failed comment
-// is surfaced in the summary (successful inline comments are not duplicated
-// into the summary).
+// Only failed comments belong in the summary after partial inline success.
 async function testBatchRateLimitWithPartialInvalidContent() {
   const result = {
     comments: [
@@ -1662,9 +1644,6 @@ async function testBatchRateLimitWithPartialInvalidContent() {
   assert.doesNotMatch(body, /valid C/, "successful comment not duplicated into summary");
 }
 
-// P0-2: per-comment rate-limit with retries. One comment recovers after a
-// retry (429 then success); another stays rate-limited until retries are
-// exhausted. Requires OCR_MAX_RETRIES >= 1 (overridden locally).
 async function testPerCommentRateLimitRetryThenSuccessAndExhausted() {
   const result = {
     comments: [
@@ -1698,10 +1677,6 @@ async function testPerCommentRateLimitRetryThenSuccessAndExhausted() {
   });
 }
 
-// P0-3: batch 5xx but the batch LANDED on the server. The batch-level
-// idempotency check finds some comments already posted; the MISSING ones are
-// retried per-comment, where one fails with 422 (invalid content). Verifies
-// batch-level dedup and per-comment failure compose without double-counting.
 async function testBatchLandedWithPerCommentPartialInvalid() {
   const result = {
     comments: [
@@ -1736,10 +1711,6 @@ async function testBatchLandedWithPerCommentPartialInvalid() {
   assert.strictEqual(outputs.comments_failed, "1", "c invalid content");
 }
 
-// P0-4: the full four-state mix under a landed batch. Combines batch-level
-// landing with per-comment: success, 422-invalid, 5xx-landed (recovered via
-// idempotency), and 5xx-NOT-landed (failed). This is the most entangled
-// intersection of all three scenarios.
 async function testBatchLandedWithPerCommentMixedStates() {
   const result = {
     comments: [
@@ -1779,9 +1750,7 @@ async function testBatchLandedWithPerCommentMixedStates() {
   assert.strictEqual(outputs.comments_failed, "2", "c(422) + e(5xx not landed) fail");
 }
 
-// P1: a network-layer error (no HTTP status) is treated as "maybe reached the
-// server", so the idempotency check runs. A comment that landed is recovered;
-// one that did not is recorded as failed (no blind retry that would duplicate).
+// A missing HTTP status does not prove the write failed.
 async function testNetworkErrorLandedRecoveredAndNotLandedFailed() {
   const result = {
     comments: [
@@ -1809,9 +1778,7 @@ async function testNetworkErrorLandedRecoveredAndNotLandedFailed() {
   assert.strictEqual(outputs.comments_failed, "1", "b not landed -> failed, no blind retry");
 }
 
-// P1: the batch-level review lookup itself throws. Because the failed write may
-// have landed, retrying all comments would duplicate them. Finalize visibly
-// instead: no retry, each unverified item accounted as failed.
+// Retrying an unverified batch could duplicate every comment.
 async function testBatchIdempotencyCheckFailureStopsVisibly() {
   const result = {
     comments: [
@@ -1841,9 +1808,7 @@ async function testBatchIdempotencyCheckFailureStopsVisibly() {
   assert.strictEqual(github.updatedComments[0].body.includes("B"), true);
 }
 
-// P1 (smoke): low remaining quota on a per-comment success triggers the
-// proactive throttle branch. We cannot spy on the internal sleep, so this
-// only verifies the branch executes without breaking the flow or counts.
+// Check the counts, not the duration of the internal throttle delay.
 async function testLowQuotaProactiveThrottleDoesNotBreakFlow() {
   return withEnv({ OCR_LOW_REMAINING_THRESHOLD: "3" }, async () => {
     const result = { comments: [{ path: "src/a.js", content: "A", start_line: 1, end_line: 1 }], warnings: [] };
@@ -2047,7 +2012,7 @@ function testOverlapsHistory() {
   assert.strictEqual(overlapsHistory({ path: "a.js", line: 11, start_line: 9, side: "RIGHT" }, ml, "garbage"), false);
 }
 
-// ---- Batching tests (issue #479) ----
+// ---- Batching ----
 
 // Build N synthetic inline-commentable comments with deterministic, distinct
 // (path, line) identities so partitioning/sorting is observable. Line numbers
@@ -2079,8 +2044,6 @@ function testResolveBatchSize() {
   assert.strictEqual(resolveBatchSize("20"), 20);
 }
 
-// Pure-helper: chunkArray partitions into contiguous slices; the last slice is
-// the remainder (B1/AS2/AS3).
 function testChunkArray() {
   assert.deepStrictEqual(chunkArray([], 5), []);
   assert.deepStrictEqual(chunkArray([1], 5), [[1]]);
@@ -2088,13 +2051,10 @@ function testChunkArray() {
   assert.deepStrictEqual(chunkArray([1, 2, 3, 4], 2), [[1, 2], [3, 4]]);
   // Remainder: last slice is the leftover.
   assert.deepStrictEqual(chunkArray([1, 2, 3, 4, 5], 2), [[1, 2], [3, 4], [5]]);
-  // 71 @ 20 -> [20,20,20,11] (the canonical acceptance scenario AS3).
   const chunks = chunkArray(makeComments(71).map((_, i) => i), 20);
   assert.deepStrictEqual(chunks.map((c) => c.length), [20, 20, 20, 11]);
 }
 
-// Pure-helper: sortToSendDeterministically is stable and does not mutate the
-// input (B2/AS4).
 function testSortToSendDeterministically() {
   const items = [
     { comment: { path: "b.js", start_line: 5, end_line: 5 } },
@@ -2119,9 +2079,6 @@ function testSortToSendDeterministically() {
   assert.strictEqual(JSON.stringify(sorted2), JSON.stringify(sorted), "deterministic across runs");
 }
 
-// AS1/AS2/AS3/AS4: 71 comments @ N=20 -> exactly 4 batch createReview calls
-// with comment counts [20,20,20,11]; all comment bodies present; deterministic
-// across two runs.
 async function testBatchPartitioningDeterministic() {
   const result = { comments: makeComments(71), warnings: [] };
   const run1 = await run({ result, opts: { reviewCommentBatchSize: 20 } });
@@ -2135,9 +2092,7 @@ async function testBatchPartitioningDeterministic() {
   // Every comment body (with its fence) appears exactly once across batches.
   const allBodies = batchCalls.flatMap((c) => c.comments.map((rc) => rc.body));
   assert.strictEqual(allBodies.length, 71, "all 71 comments present");
-  // AS4: a second run produces byte-identical batch composition (the random
-  // fence IDs differ, but the partition — which path/line ends up in which
-  // batch — is identical).
+  // Compare locations because random fence IDs differ across runs.
   const run2 = await run({ result, opts: { reviewCommentBatchSize: 20 } });
   const batchCalls2 = run2.github.createReviewCalls.filter((c) => (c.body || "") === REVIEW_TAG);
   const paths1 = batchCalls.flatMap((c) => c.comments.map((rc) => rc.path));
@@ -2150,7 +2105,6 @@ async function testBatchPartitioningDeterministic() {
   assert.strictEqual(run1.outputs.comments_inline, "71");
 }
 
-// AS2 edge: N=1 -> one createReview call per comment, each carrying exactly 1.
 async function testBatchSizeOnePerComment() {
   const result = { comments: makeComments(3), warnings: [] };
   const { github, outputs } = await run({ result, opts: { reviewCommentBatchSize: 1 } });
@@ -2163,8 +2117,6 @@ async function testBatchSizeOnePerComment() {
   assert.strictEqual(outputs.comments_inline, "3");
 }
 
-// AS2 edge: N >= toSend.length -> a single batch (no regression vs the previous
-// all-in-one behavior).
 async function testBatchSizeLargerThanToSend() {
   const result = { comments: makeComments(3), warnings: [] };
   const { github, outputs } = await run({ result, opts: { reviewCommentBatchSize: 100 } });
@@ -2175,24 +2127,16 @@ async function testBatchSizeLargerThanToSend() {
   assert.strictEqual(outputs.comments_inline, "3");
 }
 
-// AS5: 2 batches; batch #2 throws 5xx but landed on the server. Only batch #2's
-// missing comments are retried; batch #1's comments are untouched (no
-// double-post). Requires the per-batch error spec.
 async function testBatchPartialSuccessReconcilesPerBatch() {
   const result = { comments: makeComments(4), warnings: [] };
   const { github, core, outputs } = await run({
     result,
     githubOpts: {
-      // Fail ONLY batch #2 (index 1) with a 5xx; batch #1 (index 0) succeeds.
       batchErrorSpec: (batchIdx) =>
         batchIdx === 1 ? { status: 502, message: "Bad Gateway" } : null,
-      // Batch #2's review landed despite the 5xx.
       batchLanded: true,
-      // getPostedCommentIds returns a GLOBAL set across all reviews. Batch #1
-      // succeeded, so its 2 comments (c0,c1) are genuinely on the server; 1 of
-      // batch #2's (c2) also landed. batchPostedComments() scans ALL batch calls
-      // in order [c0,c1,c2,c3], so postedCount=3 echoes [c0,c1,c2] -> batch #2's
-      // chunk [c2,c3] filters to toRetry=[c3] (only the missing one).
+      // Posted IDs span all batches: three include the first pair and only
+      // the first comment of the failed pair.
       echoPosted: true,
       postedCount: 3,
     },
@@ -2200,20 +2144,15 @@ async function testBatchPartialSuccessReconcilesPerBatch() {
   });
   const batchCalls = github.createReviewCalls.filter((c) => (c.body || "") === REVIEW_TAG);
   assert.strictEqual(batchCalls.length, 2, "two batches issued");
-  // Batch #1 (call 0) succeeded wholesale; batch #2 (call 1) failed.
-  // Per-comment fallback calls carry body === "".
   const perCommentCalls = github.createReviewCalls.filter((c) => (c.body || "") !== REVIEW_TAG);
-  // Only batch #2's missing comment (c3) is retried (not batch #1's, not c2).
   assert.strictEqual(perCommentCalls.length, 1, "only batch #2's missing comment retried");
   assert.strictEqual(perCommentCalls[0].comments.length, 1);
-  // The retried comment belongs to batch #2 (c3), never batch #1 (c0/c1).
   const batch1Paths = new Set(batchCalls[0].comments.map((rc) => rc.path));
   assert.strictEqual(
     batch1Paths.has(perCommentCalls[0].comments[0].path),
     false,
     "retried comment is not from batch #1"
   );
-  // All 4 end up posted (3 batch-landed + 1 retried), none failed.
   assert.strictEqual(outputs.comments_inline, "4");
   assert.strictEqual(outputs.comments_failed, "0");
   assert.strictEqual(outputs.batches_total, "2");
@@ -2224,19 +2163,13 @@ async function testBatchPartialSuccessReconcilesPerBatch() {
   );
 }
 
-// B4: 71 comments, one batch partially fails irrecoverably ->
-// comments_inline + comments_failed == 71 (exhaustive, mutually exclusive);
-// batches_total == 4.
 async function testBatchCountsExhaustive() {
   const result = { comments: makeComments(71), warnings: [] };
   const { outputs } = await run({
     result,
     githubOpts: {
-      // Fail batch #4 (index 3, the 11-comment remainder) with a 5xx.
       batchErrorSpec: (batchIdx) =>
         batchIdx === 3 ? { status: 502, message: "Bad Gateway" } : null,
-      // Batch #4 did NOT land, and its per-comment retries all fail with a
-      // non-retryable 422 (line unresolvable) -> recorded as failed.
       batchLanded: false,
       perCommentError: () => ({ status: 422, message: "Line could not be resolved" }),
     },
@@ -2251,17 +2184,12 @@ async function testBatchCountsExhaustive() {
   assert.strictEqual(failed, 11);
 }
 
-// B6 (multi-batch): the idempotency read API is unavailable mid-sequence. The
-// affected batch's comments are recorded as failed (NOT reposted, avoiding
-// duplicates) and earlier/later batches are undisturbed. This is required
-// because the existing single-batch testPerComment5xxIdempotencyUnavailableSkipsRetry
-// does not exercise B6 across batch boundaries.
+// An unavailable reconciliation read must not affect earlier batches.
 async function testBatchReconcileUnavailableStopsVisibly() {
   const result = { comments: makeComments(4), warnings: [] };
   const { github, outputs } = await run({
     result,
     githubOpts: {
-      // Fail batch #2 (index 1) with a 5xx (may have reached the server).
       batchErrorSpec: (batchIdx) =>
         batchIdx === 1 ? { status: 502, message: "Bad Gateway" } : null,
       // The read API (listReviewComments) is unavailable -> the per-comment
@@ -2274,13 +2202,8 @@ async function testBatchReconcileUnavailableStopsVisibly() {
   });
   const batchCalls = github.createReviewCalls.filter((c) => (c.body || "") === REVIEW_TAG);
   assert.strictEqual(batchCalls.length, 2, "two batches issued");
-  // Batch #1 (indices 0,1) succeeded; batch #2 (indices 2,3) failed and could
-  // not be reconciled -> its comments are recorded as failed, not retried.
   const perCommentCalls = github.createReviewCalls.filter((c) => (c.body || "") !== REVIEW_TAG);
-  // Each of batch #2's 2 comments is attempted once via the per-comment
-  // fallback, but the unavailable idempotency read returns null -> the retry
-  // is skipped (break) and the comment recorded as failed. Exactly 2 attempts,
-  // no blind retries that would duplicate.
+  // Allow one fallback attempt per comment, but no blind retries.
   assert.strictEqual(
     perCommentCalls.length,
     2,
@@ -2291,8 +2214,6 @@ async function testBatchReconcileUnavailableStopsVisibly() {
   assert.strictEqual(outputs.batches_total, "2");
 }
 
-// A2: invalid batch sizes fall back to the default (50), producing a single
-// batch for test-sized input.
 async function testBatchSizeInvalidFallsBackToDefault() {
   for (const bad of [0, -5, "garbage"]) {
     const result = { comments: makeComments(3), warnings: [] };
@@ -2327,12 +2248,8 @@ async function testBatchTelemetryOutputs() {
   assert.strictEqual(summary.failed, 0);
 }
 
-// ---- Badge + publication policy tests (#478) ----
-//
-// I6: buildBadge byte-matches the CLI's buildBadge degeneration
-// (cmd/opencodereview/output.go:98-114). Each degeneration branch is pinned,
-// plus control-char sanitization so a model-emitted newline cannot break the
-// comment body layout.
+// Keep text badges consistent with the CLI without letting model-provided
+// newlines break the comment layout.
 function testBuildBadgeMatchesCliDegeneration() {
   // both present -> "[category · severity]" with a middot (U+00B7)
   assert.strictEqual(buildBadge({ category: "bug", severity: "high" }), "[bug · high]");
@@ -2370,13 +2287,6 @@ function testBuildBadgeMatchesCliDegeneration() {
   assert.strictEqual(buildBadge({ category: "\n\r\t", severity: "\n" }), "");
 }
 
-// #882: buildBadgeImage renders category+severity metadata as a single
-// shields.io static badge in the reviewer-suggested format
-// img.shields.io/badge/<category>-<severity>-<color> (color keyed off
-// severity: low green, medium orange, high red, critical darkred), whose alt
-// text is the exact plain-text badge content. Any non-empty metadata renders a
-// badge — a single field gets a single segment, and an unknown severity falls
-// back to the fixed category color rather than yielding "undefined".
 function testBuildBadgeImage() {
   // both known -> single combined badge, severity picks the color
   assert.strictEqual(
@@ -2482,9 +2392,6 @@ function testSanitizeMetadataStripsControlChars() {
   assert.strictEqual(sanitizeMetadata(42), "42");
 }
 
-// I1: buildPolicy fails open on any malformed input — a bad policy never routes
-// a finding, so no finding is ever silently dropped because the policy itself
-// was broken. The NO_ROUTING sentinel is returned for every non-routing case.
 function testBuildPolicyFailsOpenOnMalformed() {
   // empty / null inputs -> no routing
   assert.strictEqual(buildPolicy({}), NO_ROUTING);
@@ -2518,9 +2425,6 @@ function testBuildPolicyFailsOpenOnMalformed() {
   assert.strictEqual(buildPolicy({ severityThreshold: "   " }), NO_ROUTING);
 }
 
-// I1: routeComment never routes a finding with unknown/malformed metadata — it
-// falls through to the normal inline path (visible), never dropped. Boundary
-// inclusivity ("at-or-below") is pinned so the threshold value itself routes.
 function testRouteCommentUnknownMetadataNeverRouted() {
   const policy = buildPolicy({ severityThreshold: "medium", categories: "style,documentation" });
   // severity routing: medium threshold routes medium AND low (inclusive-at-or-below)
@@ -2602,9 +2506,7 @@ async function testFindingMatchingBothConditionsRoutesOnce() {
   assert.strictEqual(outputs.comments_inline, "0");
 }
 
-// I6 / additive behavior: formatComment prepends the badge AFTER the id HTML
-// comment, so the idempotency regex (unanchored) still matches and the badge
-// is the first VISIBLE line. No badge when category/severity are absent.
+// Keep the retry marker detectable while making the badge the first visible line.
 function testFormatCommentBadgePlacement() {
   // with id and badge: id HTML comment stays first, badge on the next line
   const withBadge = formatComment({ content: "body", category: "bug", severity: "high" }, "ocr-1-1-abcd");
@@ -2633,8 +2535,6 @@ function testFormatCommentBadgePlacement() {
   assert.ok(!formatCommentMarkdown({ path: "a.js", ...unchanged }).includes("Suggested Change"));
 }
 
-// I6: formatCommentMarkdown prepends the badge as a leading line before the
-// path heading (PLAN_VALIDATION Risk A confirmed placement).
 function testFormatCommentMarkdownBadgePlacement() {
   const md = formatCommentMarkdown({ path: "a.js", content: "body", category: "bug", severity: "high" });
   // badge image is the first line, before the heading
@@ -2647,9 +2547,6 @@ function testFormatCommentMarkdownBadgePlacement() {
   assert.ok(!noBadge.includes("·"));
 }
 
-// I3: with no routing input set, placement is identical to today (modulo the
-// additive badge prefix, which is "" for findings without metadata). Exercises
-// the full runPostReviewComments path with default empty policy.
 async function testNoRoutingInputPreservesBehavior() {
   const result = {
     comments: [
@@ -2672,8 +2569,6 @@ async function testNoRoutingInputPreservesBehavior() {
   assert.strictEqual(outputs.comments_total, "2");
 }
 
-// I2 + OC4: severity routing moves at-or-below findings to the summary and
-// counts reconcile to the total.
 async function testRouteSeverityBelowRoutesToSummary() {
   const result = {
     comments: [
@@ -2694,7 +2589,6 @@ async function testRouteSeverityBelowRoutesToSummary() {
   const sent = github.createReviewCalls[0].comments;
   assert.strictEqual(sent.length, 1, "only critical inline finding posted");
   assert.strictEqual(sent[0].path, "src/critical.js");
-  // counts reconcile (I2): inline + routed + summary == total (skipped=failed=0)
   assert.strictEqual(outputs.comments_total, "3");
   assert.strictEqual(outputs.comments_inline, "1");
   assert.strictEqual(outputs.comments_routed, "1");
@@ -2739,8 +2633,6 @@ async function testRouteCategoriesRoutesToSummary() {
   assert.match(body, /doc finding/);
 }
 
-// I4: routed findings never enter the createReview write path, so they cannot
-// be double-posted on retry. Verified by inspecting createReviewCalls bodies.
 async function testRoutedFindingsNeverCallCreateReview() {
   const result = {
     comments: [
@@ -2774,8 +2666,6 @@ async function testRoutedFindingsNeverCallCreateReview() {
   assert.ok(github.createReviewCalls.length >= 2, "batch then per-comment retry ran");
 }
 
-// I2: accounting reconciles across mixed inputs —
-// inline + summary + skipped + failed + routed == total.
 async function testAccountingReconcilesToTotal() {
   const history = [{ path: "src/overlap.js", line: 5, start_line: 5, side: "RIGHT", user: { login: "github-actions[bot]" } }];
   const result = {
@@ -2825,9 +2715,6 @@ async function testAccountingReconcilesToTotal() {
   assert.strictEqual(failed, 1, "fail.js failed to post");
 }
 
-// I1 / fail-open for the policy itself: malformed routing inputs degrade to
-// no-routing, so the Action behaves exactly like today (no finding dropped
-// because the policy string was garbage).
 async function testMalformedRoutingPolicyFailsOpen() {
   const result = {
     comments: [
@@ -2853,9 +2740,7 @@ async function testMalformedRoutingPolicyFailsOpen() {
   assert.strictEqual(o2.comments_inline, "2");
 }
 
-// I4: routed findings carry no id (formatComment called without an id arg),
-// so even a hypothetical leak into a write path could not match the
-// idempotency regex. Defense-in-depth check on the routed item shape.
+// Summary-only findings must not match the inline idempotency regex.
 async function testRoutedFindingsCarryNoIdempotencyId() {
   const result = {
     comments: [
@@ -3184,11 +3069,9 @@ async function main() {
   testResolveThreshold();
   testOverlapsHistory();
   testNewCommentIdFormat();
-  // Batching (issue #479) — pure helpers
   testResolveBatchSize();
   testChunkArray();
   testSortToSendDeterministically();
-  // Batching (issue #479) — integration via mock
   await testBatchPartitioningDeterministic();
   await testBatchSizeOnePerComment();
   await testBatchSizeLargerThanToSend();
@@ -3197,7 +3080,6 @@ async function main() {
   await testBatchReconcileUnavailableStopsVisibly();
   await testBatchSizeInvalidFallsBackToDefault();
   await testBatchTelemetryOutputs();
-  // Badge + publication policy (#478)
   testBuildBadgeMatchesCliDegeneration();
   testBuildBadgeImage();
   testSeverityBadgeColorCoversSeverities();
@@ -3241,7 +3123,6 @@ async function main() {
   await testDiffFetchFailureDegradesToPerComment();
   await testAllCommentsFilteredOutAccounting();
   await testCrossHunkRangeIsFilteredOut();
-  // Cross-push checkpoints (#476) — read path
   testCheckpointMarkerRoundTrip();
   testValidateCheckpointPayload();
   await testCheckpointTwelveReasonsAreDistinct();
@@ -3254,7 +3135,6 @@ async function main() {
   await testCheckpointWidenOnly();
   await testCheckpointSameHeadRerun();
   await testCheckpointResolveShape();
-  // Cross-push checkpoints (#476) — write path
   await testCheckpointAdvanceGateTable();
   await testCheckpointAdvancesAcrossOutOfDiffBatches();
   await testCheckpointMalformedRangesRemainBlocking();
@@ -3270,7 +3150,6 @@ async function main() {
   await testCheckpointResolverUsesPreReadComment();
   await testCheckpointOptOutLeavesBodyUnchanged();
   await testCheckpointWriteThenReadRoundTrip();
-  // Cross-push checkpoints (#476) — defect repairs
   await testCheckpointAuthorSurvivesUnavailableGetUser();
   testCheckpointBotTypeAloneEstablishesAuthorship();
   await testCheckpointRejectsUserToServerAppComment();
@@ -3297,9 +3176,7 @@ async function main() {
   await testActionResolveStepDeclaresItsRefInputs();
   await testCheckpointMarkerMatchingIsStateless();
   testTailForCommentKeepsTheTail();
-  // Optional pr_number (#1150)
   await testPrNumberOverrideAddressesEveryCall();
-  // Outdated thread resolution (#567)
   testShouldResolveThreadTable();
   await testShouldResolveThreadPartialCommentView();
   await testResolveOutdatedThreadsCapsAndSequences();
@@ -3311,7 +3188,6 @@ async function main() {
   await testResolveOutdatedResolvesAfterASuccessfulRun();
   await testResolveOutdatedReportModePreviewsOnly();
   await testResolveOutdatedForbiddenDoesNotFailTheRun();
-  // Audit fixes on top of #567
   testResolveIdentityComesFromTheRootAuthor();
   testResolveIdentityIsReadOffTheRootNode();
   testResolveVetoUsesPlainIntersection();
@@ -3742,9 +3618,6 @@ async function testHttp422SecondaryFilteredBatchFallback() {
     out: {},
   });
 
-  // Call #0: initial batch (body === REVIEW_TAG, 2 comments) -> threw 422.
-  // Call #1: secondary filtered batch (1 surviving comment) -> succeeded.
-  // No per-comment calls: the whole point of the fallback.
   assert.strictEqual(gh.createReviewCalls.length, 2, "Expected 2 createReview calls (initial batch + secondary filtered batch)");
   const secondaryCall = gh.createReviewCalls[1];
   assert.strictEqual(secondaryCall.comments.length, 1, "Secondary batch should contain only 1 valid comment");
@@ -3845,9 +3718,6 @@ async function testHttp422SecondarySuccessStillPostsUnknownComments() {
     out: {},
   });
 
-  // Call #0: primary batch (3 comments) -> 422.
-  // Call #1: secondary filtered batch (the 1 valid comment) -> succeeded.
-  // Call #2: per-comment fallback for the unknown comment.
   assert.strictEqual(gh.createReviewCalls.length, 3);
   assert.strictEqual(gh.createReviewCalls[1].comments.length, 1, "only the provably valid comment may be re-batched");
   assert.strictEqual(gh.createReviewCalls[1].comments[0].path, "src/valid.js");
@@ -4057,8 +3927,6 @@ async function testHttp422SecondaryFailureReconcilesPerCommentNotWholesale() {
     out: {},
   });
 
-  // Call #0: initial batch -> 422. Call #1: secondary batch -> 502 (partly
-  // landed). Call #2: per-comment retry of ONLY the comment that never landed.
   assert.strictEqual(gh.createReviewCalls.length, 3, "the un-posted comment must be retried individually");
   assert.strictEqual(gh.createReviewCalls[2].body, "", "the retry must be a per-comment review, not another batch");
   assert.strictEqual(gh.createReviewCalls[2].comments.length, 1, "only the missing comment may be re-sent");
@@ -4321,7 +4189,7 @@ async function testCrossHunkRangeIsFilteredOut() {
 }
 
 // ---------------------------------------------------------------------------
-// Cross-push checkpoints (#476) — read path
+// Cross-push checkpoints: range selection
 // ---------------------------------------------------------------------------
 
 const CK_OLD = "1a".repeat(20);
@@ -4729,7 +4597,7 @@ function testValidateCheckpointPayload() {
 }
 
 // ---------------------------------------------------------------------------
-// Cross-push checkpoints (#476) — write path (advance / carry-forward)
+// Cross-push checkpoints: advancement and carry-forward
 // ---------------------------------------------------------------------------
 
 const CK_RESOLVED = "5e".repeat(20);
@@ -4882,8 +4750,7 @@ async function testCheckpointMalformedRangesRemainBlocking() {
   }
 }
 
-// #1521: out-of-diff findings must not prevent either the first checkpoint or
-// later advances, even across multiple batches. A real failure still blocks.
+// Out-of-diff findings go in the summary and must not block a checkpoint.
 async function testCheckpointAdvancesAcrossOutOfDiffBatches() {
   for (const carry of ["", CARRY]) {
     for (const apiFailure of [false, true]) {
@@ -5364,7 +5231,7 @@ async function testCheckpointWriteThenReadRoundTrip() {
 }
 
 // ---------------------------------------------------------------------------
-// Cross-push checkpoints (#476) — defect repairs
+// Cross-push checkpoints: action integration
 // ---------------------------------------------------------------------------
 
 const REPO_ROOT = path.join(__dirname, "..", "..");
@@ -6346,7 +6213,7 @@ async function testActionResolveStepDeclaresItsRefInputs() {
 }
 
 // ---------------------------------------------------------------------------
-// Optional pr_number (#1150)
+// Optional pr_number
 // ---------------------------------------------------------------------------
 
 // Everything this module writes is addressed by one number. On a workflow_run
@@ -6466,7 +6333,7 @@ function testTailForCommentKeepsTheTail() {
   assert.ok(out.length <= MAX_COMMENT_STDERR_CHARS + 200, "the result stays far below GitHub's comment limit");
 }
 
-// ---- Outdated thread resolution (#567) ----
+// ---- Outdated thread resolution ----
 
 // Exported separately from the big destructure above so the pre-existing import
 // line stays untouched.
@@ -6813,7 +6680,7 @@ async function testResolveOutdatedThreadsDryRun() {
   assert.match(resolveLogLines(core)[0], /mode=report .*skipped=already_resolved:1,not_outdated:1/);
 }
 
-// ---- Outdated thread resolution: wiring into a full run (#567) ----
+// ---- Outdated thread resolution in a full run ----
 
 const TWO_FINDINGS = {
   comments: [
@@ -6946,7 +6813,7 @@ async function testResolveOutdatedForbiddenDoesNotFailTheRun() {
   assert.match(core.warnings[0], /contents: write/);
 }
 
-// ---- Audit fixes on top of #567 ----
+// ---- Thread identity and resolution vetoes ----
 
 const { getAuthenticatedLogin } = require(path.join(__dirname, "post-review-comments.js"));
 

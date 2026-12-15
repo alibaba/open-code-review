@@ -36,14 +36,11 @@ func TestTruncateText(t *testing.T) {
 	}
 }
 
-// TestTruncateTextAlwaysValidUTF8 guards the viewer's truncate template
-// function against splitting multibyte runes (issue #1853): a byte-level cut
-// inside a CJK/Cyrillic/emoji path used to emit invalid UTF-8 that browsers
-// rendered as U+FFFD.
+// Browsers render a split rune as U+FFFD.
 func TestTruncateTextAlwaysValidUTF8(t *testing.T) {
 	inputs := []string{
 		"你好世界", // allow-non-english: UTF-8 truncation regression fixture
-		"src/组件/用户资料/资料管理器.java", // allow-non-english: multibyte file path from issue #1853
+		"src/组件/用户资料/资料管理器.java", // allow-non-english: multibyte file path
 		"привет/мир/файл.go",     // allow-non-english: UTF-8 truncation regression fixture
 		"🚀🚀🚀🚀🚀",
 		"mixed/ascii/混批/path.go", // allow-non-english: UTF-8 truncation regression fixture
