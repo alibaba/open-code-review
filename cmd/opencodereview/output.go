@@ -383,10 +383,7 @@ type jsonOutput struct {
 	Resume         *agent.ResumeInfo     `json:"resume,omitempty"`
 	SessionID      string                `json:"session_id,omitempty"`
 	Manifest       *session.RunManifest  `json:"manifest,omitempty"`
-	// RetryReport is the frozen LLM retry report (ocr.llm-retry-report/v1).
-	// Reuses llm.RetryReport's own field/tag definitions rather than mirroring
-	// them here, and sits last with omitempty so a first-try-success run emits
-	// byte-identical JSON to before #368.
+	// Omit the report to keep JSON byte-identical for runs without retries.
 	RetryReport *llm.RetryReport `json:"retry_report,omitempty"`
 }
 

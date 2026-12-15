@@ -954,9 +954,7 @@ func TestSetMCPServerValue_ExistingServer(t *testing.T) {
 
 func TestSetMCPServerValue_DottedServerName(t *testing.T) {
 	cfg := &Config{}
-	// The last dot separates the field, so a dotted server name is
-	// addressable the way dotted provider names are (#1661), and stays
-	// deletable through `config unset mcp_servers.<name>`.
+	// Only the last dot separates the field; earlier dots belong to the server name.
 	if err := setMCPServerValue(cfg, "mcp_servers.github.v2.type", "stdio"); err != nil {
 		t.Fatalf("setMCPServerValue dotted name: %v", err)
 	}

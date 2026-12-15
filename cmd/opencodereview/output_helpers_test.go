@@ -750,9 +750,7 @@ func TestOutputPreviewText_WithExcludedFiles(t *testing.T) {
 	}
 }
 
-// TestOutputPreviewText_ExcludedPathDoesNotWidenWillReview pins issue #1236:
-// a long excluded path must not pad the Will review rows, or the counts are
-// pushed off a normal-width terminal.
+// Padding to the longest excluded path can push counts off the terminal.
 func TestOutputPreviewText_ExcludedPathDoesNotWidenWillReview(t *testing.T) {
 	setColor(t, false)
 	reviewable := agent.DiffPreviewEntry{Path: "demo_real.go", Status: "added", Insertions: 3, WillReview: true}
@@ -786,10 +784,7 @@ func TestOutputPreviewText_ExcludedPathDoesNotWidenWillReview(t *testing.T) {
 	}
 }
 
-// TestOutputPreviewText_AggregatesProviderDirectories pins issue #1236: a
-// vendored tree can hold thousands of files nobody can act on, so the terminal
-// collapses them into one line naming the matched directories. Other exclude
-// reasons still print per row.
+// A vendored tree can otherwise bury actionable exclusions under thousands of rows.
 func TestOutputPreviewText_AggregatesProviderDirectories(t *testing.T) {
 	setColor(t, false)
 	longVendored := "target/.pnpm/@scope+some-package@1.2.3/packages/some-package/esm/internal/index.js"

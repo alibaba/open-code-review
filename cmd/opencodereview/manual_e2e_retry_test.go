@@ -3,7 +3,7 @@
 
 //go:build manual_e2e
 
-// Manual diagnostic for inspecting retry reports from both output paths:
+// To inspect SDK retries and both output paths against a fake Anthropic server:
 //
 //	GOFLAGS='-tags=manual_e2e -run=TestManualE2ERetryReport' make test PACKAGES=./cmd/opencodereview
 package main
@@ -32,8 +32,6 @@ type manualResult struct {
 	attempts  map[string]int
 }
 
-// runManualReview mirrors executeReview's wiring up to the point P5 will hook
-// into, and returns everything the P5 output layer will read.
 func runManualReview(t *testing.T, srv *fakeLLM) manualResult {
 	t.Helper()
 

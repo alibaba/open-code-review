@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -26,6 +27,7 @@ import (
 	"github.com/alibaba/open-code-review/internal/llm"
 	"github.com/alibaba/open-code-review/internal/llmloop"
 	"github.com/alibaba/open-code-review/internal/model"
+	"github.com/alibaba/open-code-review/internal/pathutil"
 	"github.com/alibaba/open-code-review/internal/session"
 	"github.com/alibaba/open-code-review/internal/stdout"
 	"github.com/alibaba/open-code-review/internal/telemetry"
@@ -177,9 +179,7 @@ func resolveWorkingDir(input string, requireGit bool) (string, bool, error) {
 	if !isGit && requireGit {
 		return "", false, fmt.Errorf("%s is not a git repository", absPath)
 	}
-	// #287: anchor the review path at the git top level. requireGit is true
-	// only for the review path; scan (requireGit=false) keeps the CWD so its
-	// `git ls-files` walk stays scoped to the subdirectory.
+	// Scan keeps the working directory so `git ls-files` stays scoped to it.
 	if isGit && requireGit {
 		top, topErr := anchorToGitTopLevel(absPath)
 		if topErr != nil {
@@ -190,17 +190,10 @@ func resolveWorkingDir(input string, requireGit bool) (string, bool, error) {
 	return absPath, isGit, nil
 }
 
-// anchorToGitTopLevel returns the top-level directory of the git work tree
-// containing absPath. #287: git reports diff and `git show HEAD:<path>` paths
-// relative to the repository root, not the current directory, so callers that
-// resolve such root-relative paths must anchor at the top level even when run
-// from a monorepo subdirectory.
+// Git diff and `git show HEAD:<path>` use root-relative paths even in subdirectories.
 func anchorToGitTopLevel(absPath string) (string, error) {
-	// runGitCmdStdout captures stdout only so git stderr notices can't
-	// pollute the resolved path. --show-toplevel fails (or is empty) when
-	// there is no work tree — e.g. a bare repo, where --git-dir succeeds so
-	// callers see isGit=true. Fail loudly there instead of silently reusing
-	// the input dir, which would reproduce the #287 root-relative-path bug.
+	// Bare repositories pass --git-dir but have no work tree. Never fall
+	// back to the input directory or include stderr notices in the path.
 	top, topErr := runGitCmdStdout(absPath, "rev-parse", "--show-toplevel")
 	t := strings.TrimSpace(string(top))
 	if topErr != nil || t == "" {
@@ -410,9 +403,14 @@ func sanitizeEndpointHost(rawURL string) string {
 // into a []string) onto cc.FileFilter.Exclude. Creates the FileFilter if
 // none was returned by rule.json layers. Idempotent on empty input.
 func applyCLIExcludes(cc *commonContext, patterns []string) {
+	applyCLIExcludesFor(os.Stderr, runtime.GOOS, cc, patterns)
+}
+
+func applyCLIExcludesFor(w io.Writer, goos string, cc *commonContext, patterns []string) {
 	if len(patterns) == 0 {
 		return
 	}
+	pathutil.WarnPatternBackslashes(w, goos, "--exclude", patterns)
 	if cc.FileFilter == nil {
 		cc.FileFilter = &rules.FileFilter{}
 	}

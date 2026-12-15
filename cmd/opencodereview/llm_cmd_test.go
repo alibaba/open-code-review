@@ -95,9 +95,6 @@ func TestLLMTestTimeout(t *testing.T) {
 	}
 }
 
-// TestToolRoundTripNote guards the reporting contract for #1357: a provider that
-// never calls the test tool leaves the round trip unproven, and saying so is the
-// whole point — a plain success line is what let a broken provider look healthy.
 func TestToolRoundTripNote(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -238,11 +235,6 @@ func TestToolResultMessages_NoCalls(t *testing.T) {
 	}
 }
 
-// TestSecondTurnPairsEveryToolCall is the regression test for the review on
-// #1394: the second request replays the whole assistant turn, so every tool
-// call in it must be answered exactly once. An unanswered call makes a working
-// provider reject the request, which is indistinguishable from the provider
-// rejection this command exists to detect.
 func TestSecondTurnPairsEveryToolCall(t *testing.T) {
 	type probeRequest struct {
 		Messages []struct {

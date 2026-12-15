@@ -27,8 +27,6 @@ func sampleComment() model.LlmComment {
 	}
 }
 
-// TestRenderComment_NoColorIsPlain is the regression test for issue #682:
-// piping review output must not emit ANSI escape sequences.
 func TestRenderComment_NoColorIsPlain(t *testing.T) {
 	setColor(t, false)
 	out := captureStdout(t, func() { renderComment(sampleComment(), os.Stdout) })

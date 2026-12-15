@@ -637,7 +637,6 @@ var supportedConfigKeys = []string{
 }
 
 func setConfigValue(cfg *Config, key, value string) error {
-	// Handle providers.<name>.<field> paths.
 	if strings.HasPrefix(key, "providers.") {
 		return setProviderValue(cfg, key, value)
 	}

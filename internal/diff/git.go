@@ -705,15 +705,9 @@ func (p *Provider) runGitSplit(ctx context.Context, args ...string) (string, str
 // common one.
 const gitDiagLimit = 2000
 
-// gitFailure builds an error that carries git's own message.
-//
-// Every diff-producing caller used to drop git's output on the floor, so a
-// failure surfaced as a bare "git show failed: exit status 129" — true, and
-// useless. Diagnosing one then meant asking the reporter to re-run the command
-// by hand to see what git actually said (#972). The exit status alone cannot
-// distinguish an unsupported option from a bad revision or a permission error.
-//
-// Callers pass stderr, never runGit's combined output; see runGitSplit for why.
+// gitFailure includes stderr because the exit status alone cannot distinguish
+// a bad revision from an unsupported option or a permission error. Never pass
+// combined output (see runGitSplit).
 func gitFailure(op, stderr string, err error) error {
 	diag := strings.TrimSpace(stderr)
 	if diag == "" {
@@ -723,10 +717,7 @@ func gitFailure(op, stderr string, err error) error {
 		// Keep the tail: die() exits the process, so the fatal git ends on is
 		// the last thing it writes, behind any warnings that preceded it.
 		diag = diag[len(diag)-gitDiagLimit:]
-		// Cutting by bytes can land mid-rune. Git speaks the user's locale,
-		// so this is not hypothetical — #972 came from a Japanese-language
-		// Windows install. Drop the partial leading rune rather than emit
-		// invalid UTF-8.
+		// The byte limit can split a rune in localized Git diagnostics.
 		for len(diag) > 0 && !utf8.RuneStart(diag[0]) {
 			diag = diag[1:]
 		}

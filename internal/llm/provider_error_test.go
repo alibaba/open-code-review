@@ -17,10 +17,6 @@ import (
 	openai "github.com/openai/openai-go/v3"
 )
 
-// These tests cover issue #1042. The SDK extracts an error payload with the
-// gjson path "error", which does not match when a provider array-wraps its
-// error document, so the body is dropped and only the status line survives.
-
 func newErrorFixtureClient(t *testing.T, status int, body string) *OpenAIClient {
 	t.Helper()
 
