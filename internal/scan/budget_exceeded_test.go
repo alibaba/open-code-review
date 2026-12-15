@@ -12,17 +12,7 @@ import (
 	"github.com/alibaba/open-code-review/internal/tool"
 )
 
-// TestBudgetExceededFlag pins BudgetExceeded() to the actual state of the
-// token budget gate. Before this it was hard-coded false, so a budget stop
-// never reached summary.budget_exceeded in `ocr scan --format json` (#771).
-//
-// Both cases run the same 50K-tokens-per-file fake through dispatchSubtasks;
-// only MaxTokensBudget differs. MaxConcurrency=1 serializes dispatch so the
-// gate trips deterministically.
-//
-// The zero-value case is not repeated here: TestScanGettersOnEmptyAgent in
-// getters_test.go already asserts BudgetExceeded()==false on &Agent{}, and
-// that assertion stops being vacuous now that the getter reads a field.
+// Serial dispatch makes the budget cutoff deterministic.
 func TestBudgetExceededFlag(t *testing.T) {
 	cases := []struct {
 		name   string

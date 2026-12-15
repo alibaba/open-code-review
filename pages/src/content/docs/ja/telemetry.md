@@ -106,7 +106,7 @@ review.run
 | `llm.request` | `llm.model`、`llm.duration_ms`、`llm.total_tokens`、`llm.status` |
 | `tool.execute.<tool-name>` | `tool.name`、`tool.duration_ms`、`tool.status` |
 | `event.review.started` | `file.count`、`review.count`、`repo.dir` |
-| `event.review.skipped` | `reason`（`too_large` / `unchanged` / `deleted` / `no_supported_files`）、`file.count`、`too_large.count` |
+| `event.review.skipped` | `reason`（`too_large` / `snapshot_size_limit` / `unchanged` / `deleted` / `no_supported_files`）、`file.count`、`too_large.count`（トークン数の上限超過）、`not_captured.count`（ワークスペースのスナップショット取得時のサイズ上限超過） |
 | `event.grouping.skipped` | `strategy`、`file.count`、`lines.changed`、`threshold.files`、`threshold.lines` |
 | `event.plan.skipped` | `group.label`、`group.file_count`、`lines.changed`、`lines.changed.max_file`、`threshold`、`threshold.group` |
 | `event.plan.failed` | `group.label`、`message` |
@@ -136,7 +136,7 @@ OCR は OTel meter を通じて数値 metric を記録します——カウン�
 |---|---|
 | `review.started` | diff がロードされた。何ファイルをレビューするか判明している。 |
 | `no.files.changed` | diff の解析で 0 ファイルとなった。 |
-| `review.skipped` | 選択の結果、レビュー対象が残らなかった。`reason` は `too_large`、`unchanged`、`deleted`、`no_supported_files` のいずれか。 |
+| `review.skipped` | 選択の結果、レビュー対象が残らなかった。トークン数とスナップショットのサイズの両方で上限超過が発生した場合、`reason` では `too_large` が優先される。件数は別々に集計される。 選択の結果、レビュー対象が残らなかった。`reason` は `too_large`、`unchanged`、`deleted`、`no_supported_files` のいずれか。 |
 | `grouping.skipped` | 変更セットのファイル数が `GROUPING_MIN_FILES` を下回ったため、グルーピング呼び出しをスキップした。`strategy` は `bundle_all`（変更行数が `GROUPING_BUNDLE_LINE_THRESHOLD` 未満で、全ファイルを 1 グループに）または `per_file`（しきい値以上で、ファイルごとに 1 グループ）。単一ファイルの変更セットは常に `per_file`——しきい値の値に関わらず分割するものが無い——であり、ここでのみ報告され、ターミナルには出力されない。 |
 | `plan.skipped` | あるグループが 2 つの plan しきい値の両方を下回った: グループ内で最大のファイルの変更行数が `PLAN_MODE_LINE_THRESHOLD` 未満で、かつ（2 ファイル以上のグループでは）合計が `PLAN_MODE_GROUP_LINE_THRESHOLD` 未満。 |
 | `plan.failed` | plan フェーズでエラー。main ループは plan なしで実行される。 |
@@ -157,9 +157,12 @@ OCR は OTel meter を通じて数値 metric を記録します——カウン�
 LLM に送信された、または LLM から返された内容を検査する必要がある場合は、[セッションビューア](../viewer/)が読み取るローカルの
 JSONL トランスクリプトを使用してください。これらは完全に `~/.opencodereview/` 配下のディスク上に存在し、決して collector に送られません。
 
-より詳細なデバッグが必要な場合は `OCR_RAW_LOGGING=1` を設定すると、すべての
-LLM 呼び出しの生のリクエストとレスポンスが `~/.opencodereview/raw/`
-に記録され、セッションのトランスクリプトより詳細なデバッグ情報が得られます。デフォルトは無効です。
+`OCR_RAW_LOGGING=1` を設定すると、LLM への HTTP リクエストは、SDK による再試行も含めて試行ごとに JSONL に 1 行ずつ記録されます。
+保存先は OCR の保存ディレクトリ（デフォルトは `~/.opencodereview`）内の `raw/<encoded-repo>/<session-id>.jsonl` です。
+`raw/*/*.jsonl` を監視するコレクターには、`ocr review --analysis` の Analysis リクエストも届きます。
+`task_type` で絞り込む場合、Analysis のメインリクエストは `analysis_task`、Review のメインリクエストは `main_task` です。コンテキスト圧縮にはどちらも `memory_compression_task` を使用します。
+
+生ログの記録はデフォルトで無効です。
 ストリーミング出力を有効にすると、キャプチャはレスポンス全体を読み終えてから後続の処理へ渡します。
 キャプチャはヘッダを秘匿しますが、リクエストとレスポンスの本文はそのまま記録します。
 

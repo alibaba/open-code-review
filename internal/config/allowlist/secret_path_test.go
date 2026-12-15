@@ -75,8 +75,7 @@ func TestIsSecretPath(t *testing.T) {
 		{"makefile", "Makefile", false},
 		{"nested dockerfile", "build/Dockerfile", false},
 
-		// Files that merely carry the .env extension are outside this list;
-		// the extension allowlist governs them, unchanged by #1240.
+		// A .env suffix alone is governed by the extension allowlist.
 		{"env extension file", "prod.env", false},
 		{"env extension nested", "config/staging.env", false},
 

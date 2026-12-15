@@ -20,6 +20,16 @@ func PrepareInput(ctx context.Context, input Input) (Input, error) {
 	if err != nil {
 		return input, err
 	}
+	if input.Snapshot != nil {
+		input.Diffs = input.Snapshot.Patches()
+		for index := range input.Diffs {
+			change := &input.Diffs[index]
+			if !code.allowsChange(*change) || change.IsBinary {
+				change.Diff = ""
+			}
+		}
+		return input, ctx.Err()
+	}
 	runner := code.runner
 	baseArgs := []string{"--no-optional-locks", "-c", "core.quotepath=false", "--attr-source=" + input.Resolution.ResolvedHead}
 	if input.Resolution.BaseIsEmpty {
@@ -45,16 +55,16 @@ func PrepareInput(ctx context.Context, input Input) (Input, error) {
 	if err != nil {
 		return input, err
 	}
-	if code.allowSimilarityCheck(changes) {
-		changes, err = readInventory("--find-renames")
-		if err != nil {
-			return input, err
-		}
-	}
 	if len(changes) > 0 {
 		patterns, err := diff.LoadGitignoreAtRef(ctx, input.RepoDir, input.Resolution.ResolvedHead, runner)
 		if err != nil {
 			return input, err
+		}
+		if code.allowSimilarityCheck(changes, patterns) {
+			changes, err = readInventory("--find-renames")
+			if err != nil {
+				return input, err
+			}
 		}
 		changes = slices.DeleteFunc(changes, func(change model.Diff) bool { return patterns.Matches(change.NewPath) })
 	}
@@ -62,7 +72,7 @@ func PrepareInput(ctx context.Context, input Input) (Input, error) {
 	var pathGroups [][]string
 	var renameGroups [][]string
 	for index, changed := range changes {
-		if (!changed.IsNew && !code.allowed["old"][changed.OldPath]) || (!changed.IsDeleted && !code.allowed["new"][changed.NewPath]) {
+		if !code.allowsChange(changed) {
 			excluded[index] = true
 			continue
 		}
@@ -130,8 +140,8 @@ func PrepareInput(ctx context.Context, input Input) (Input, error) {
 	return input, ctx.Err()
 }
 
-func (code *codeTools) allowSimilarityCheck(changes []model.Diff) bool {
-	var additions, deletions bool
+func (code *codeTools) allowSimilarityCheck(changes []model.Diff, patterns diff.GitignorePatterns) bool {
+	var additions, deletions, visibleCandidate bool
 	for _, changed := range changes {
 		switch {
 		case changed.IsNew:
@@ -144,9 +154,12 @@ func (code *codeTools) allowSimilarityCheck(changes []model.Diff) bool {
 				return false
 			}
 			deletions = true
+		default:
+			continue
 		}
+		visibleCandidate = visibleCandidate || !patterns.Matches(changed.NewPath)
 	}
-	return additions && deletions
+	return additions && deletions && visibleCandidate
 }
 
 func exactFilePathspec(name string) string {

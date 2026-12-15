@@ -27,6 +27,7 @@ const (
 	ExcludeDefaultPath       = model.ExcludeDefaultPath
 	ExcludeSecret            = model.ExcludeSecret
 	ExcludeProviderDirectory = model.ExcludeProviderDirectory
+	ExcludeGitignore         = model.ExcludeGitignore
 	ExcludeDeleted           = model.ExcludeDeleted
 	ExcludeBinary            = model.ExcludeBinary
 	ExcludeTooLarge          = model.ExcludeTooLarge
@@ -50,6 +51,15 @@ const (
 // previewing cannot open session persistence. Going through New instead would
 // auto-create a session and leave an unfinalized JSONL file under the OCR home.
 func Preview(ctx context.Context, args Args) (*DiffPreview, error) {
+	// At a shallow boundary, git show can present the entire tree as added.
+	// Pin the preview to the commit whose first parent we verified.
+	if args.Commit != "" && args.SealedInput == nil {
+		resolution, err := ResolveComparisonInput(ctx, args)
+		if err != nil {
+			return nil, err
+		}
+		args.SealedInput = resolution
+	}
 	return (&Agent{args: args}).preview(ctx)
 }
 
@@ -67,15 +77,16 @@ func (a *Agent) preview(ctx context.Context) (*DiffPreview, error) {
 		Entries: make([]DiffPreviewEntry, 0, len(a.diffs)+len(set.Excluded)),
 	}
 
-	// Provider directory exclusions happen before the per-file gates, so
-	// selectFiles cannot report them. Preview lists them as well, so its file
-	// and line totals match the tracked Git changeset without implying that
-	// include rules can make them reviewable. ForEachInOrder keeps them in
-	// changeset order instead of listing them first.
+	// Provider directory and .gitignore exclusions happen before the per-file
+	// gates, so selectFiles cannot report them. Preview lists them as well, so
+	// its file and line totals match the tracked Git changeset without implying
+	// that include rules can make them reviewable. ForEachInOrder keeps them in
+	// changeset order instead of listing them first, and names which of the two
+	// removed each one rather than reporting both as the directory rule.
 	decisions := a.selectFiles(a.diffs)
 	next := 0
-	set.ForEachInOrder(func(d model.Diff, providerExcluded bool) {
-		if providerExcluded {
+	set.ForEachInOrder(func(d model.Diff, providerReason model.ExcludeReason) {
+		if providerReason != model.ExcludeNone {
 			result.TotalInsertions += d.Insertions
 			result.TotalDeletions += d.Deletions
 			result.ExcludedCount++
@@ -84,7 +95,7 @@ func (a *Agent) preview(ctx context.Context) (*DiffPreview, error) {
 				Insertions:    d.Insertions,
 				Deletions:     d.Deletions,
 				Status:        diffStatus(d),
-				ExcludeReason: ExcludeProviderDirectory,
+				ExcludeReason: providerReason,
 			})
 			return
 		}
@@ -113,8 +124,16 @@ func (a *Agent) preview(ctx context.Context) (*DiffPreview, error) {
 // exclusions. Only Preview needs the excluded payload, so normal review runs do
 // not retain potentially large unified diffs or file contents for them.
 func (a *Agent) loadPreviewDiffs(ctx context.Context) (diff.DiffSet, error) {
-	provider := a.newDiffProvider()
-	set, err := provider.GetDiffSet(ctx)
+	var set diff.DiffSet
+	var err error
+	if snapshot := a.args.WorkspaceSnapshot; snapshot != nil {
+		if err := ctx.Err(); err != nil {
+			return diff.DiffSet{}, err
+		}
+		set, err = snapshot.PreviewDiffs(), ctx.Err()
+	} else {
+		set, err = a.newDiffProvider().GetDiffSet(ctx)
+	}
 	if err != nil {
 		return diff.DiffSet{}, err
 	}

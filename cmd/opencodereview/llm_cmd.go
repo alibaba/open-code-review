@@ -5,7 +5,9 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"text/tabwriter"
 	"time"
@@ -41,14 +43,17 @@ var llmProvidersCmd = &cobra.Command{
 	Use:   "providers",
 	Short: "List all built-in LLM providers",
 	Args:  cobra.NoArgs,
-	Run: func(cmd *cobra.Command, args []string) {
-		runLLMProviders()
+	RunE: func(cmd *cobra.Command, args []string) error {
+		return runLLMProvidersTo(cmd.OutOrStdout(), llmProvidersJSON)
 	},
 }
+
+var llmProvidersJSON bool
 
 func init() {
 	llmCmd.AddCommand(llmTestCmd)
 	llmCmd.AddCommand(llmProvidersCmd)
+	llmProvidersCmd.Flags().BoolVar(&llmProvidersJSON, "json", false, "Output provider data as JSON")
 }
 
 var runLLMTestPath = runLLMTestWithConfigPath
@@ -76,11 +81,7 @@ func runLLMTestWithConfigPath(configPath string) error {
 	if err != nil {
 		return fmt.Errorf("load test task config: %w", err)
 	}
-	var lang string
-	if appCfg != nil {
-		lang = appCfg.Language
-	}
-	task.ApplyLanguage(lang)
+	task.ApplyLanguage(configuredLanguage(appCfg))
 
 	timeout := 30 * time.Second
 	if task.Timeout > 0 {
@@ -121,10 +122,8 @@ func runLLMTestWithConfigPath(configPath string) error {
 		return fmt.Errorf("llm request failed: %w", err)
 	}
 
-	// A single request never exercises the turn that follows a tool call, which
-	// is where providers with their own tool-call metadata reject the
-	// conversation (#1357). Replay the turn so the test covers it, answering
-	// every call the model made rather than only the self-test one.
+	// Some providers validate tool metadata only on the next turn. Replay
+	// every call so a missing reply cannot cause a spurious rejection.
 	var toolCalled bool
 	if task.Tool != nil {
 		if findTestToolCall(resp, task.Tool.Name) != nil {
@@ -233,10 +232,7 @@ func toolResultMessages(resp *llm.ChatResponse, spec *testconnection.ToolSpec) [
 	return out
 }
 
-// toolRoundTripNote reports what the round trip proved. A provider that never
-// calls the tool leaves it unproven, and saying so is the point: a bare success
-// line is what let an endpoint that rejects every post-tool-call request look
-// healthy here while failing every review (#1357).
+// A successful request without a tool call says nothing about replay support.
 func toolRoundTripNote(offered, called bool) string {
 	switch {
 	case !offered:
@@ -260,17 +256,48 @@ func bedrockContext(client llm.LLMClient) (region, profile string, ok bool) {
 }
 
 func runLLMProviders() {
+	_ = runLLMProvidersTo(os.Stdout, false)
+}
+
+type llmProviderJSON struct {
+	Name        string   `json:"name"`
+	DisplayName string   `json:"displayName"`
+	Protocol    string   `json:"protocol"`
+	BaseURL     string   `json:"baseUrl"`
+	Models      []string `json:"models"`
+}
+
+func runLLMProvidersTo(out io.Writer, jsonOutput bool) error {
 	providers := llm.ListProviders()
-	fmt.Println("\nBuilt-in providers:")
-	w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
+	if jsonOutput {
+		items := make([]llmProviderJSON, 0, len(providers))
+		for _, p := range providers {
+			models := append([]string(nil), p.Models...)
+			if models == nil {
+				models = []string{}
+			}
+			items = append(items, llmProviderJSON{
+				Name:        p.Name,
+				DisplayName: p.DisplayName,
+				Protocol:    p.Protocol,
+				BaseURL:     p.BaseURL,
+				Models:      models,
+			})
+		}
+		return json.NewEncoder(out).Encode(items)
+	}
+
+	fmt.Fprintln(out, "\nBuilt-in providers:")
+	w := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
 	fmt.Fprintf(w, "  NAME\tPROTOCOL\tBASE URL\n")
 	fmt.Fprintf(w, "  ----\t--------\t--------\n")
 	for _, p := range providers {
 		fmt.Fprintf(w, "  %s\t%s\t%s\n", p.Name, p.Protocol, p.BaseURL)
 	}
 	if err := w.Flush(); err != nil {
-		fmt.Fprintf(os.Stderr, "warning: failed to flush output: %v\n", err)
+		return fmt.Errorf("flush provider table: %w", err)
 	}
-	fmt.Println("\nUse 'ocr config provider' to configure a provider interactively.")
-	fmt.Println("Use 'ocr config set provider <name>' to switch providers non-interactively.")
+	fmt.Fprintln(out, "\nUse 'ocr config provider' to configure a provider interactively.")
+	fmt.Fprintln(out, "Use 'ocr config set provider <name>' to switch providers non-interactively.")
+	return nil
 }

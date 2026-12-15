@@ -308,6 +308,7 @@ diff 中没有任何 hunk 的文件（纯重命名、仅修改权限模式或新
 | `**/*.{ftl,ftlh,ftlx}`                          | `freemarker.md`——FreeMarker 模板（SSTI / XSS / null 处理）。          |
 | `**/*.{hbs,mustache}`                           | `handlebars_mustache.md`——Handlebars 与 Mustache 模板。               |
 | `**/*.{jinja2,j2}`                              | `jinja.md`——Jinja 模板                                                |
+| `**/*.tera`                                     | `tera.md`——Tera 模板                                                  |
 | `**/*.pug`                          | `pug.md`——Pug 模板。                                                 |
 | `**/*.{ejs,liquid,njk}`                         | `ejs_liquid_njk.md`——EJS、Liquid 与 Nunjucks 模板（SSTI / XSS / 转义）。 |
 | `**/*.{haml,slim}`                              | `haml_slim.md`——HAML 与 Slim 模板（SSTI / XSS / 转义 / 缩进语义）。 |

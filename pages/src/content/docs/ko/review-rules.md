@@ -322,6 +322,7 @@ diff에 hunk가 하나도 없는 파일(이름 변경만, 모드 변경만, 빈 
 | `**/*.{ftl,ftlh,ftlx}`                          | `freemarker.md` — FreeMarker 템플릿(SSTI / XSS / null 처리).                     |
 | `**/*.{hbs,mustache}`                           | `handlebars_mustache.md` — Handlebars 및 Mustache 템플릿.                        |
 | `**/*.{jinja2,j2}`                              | `jinja.md` — Jinja 템플릿.                                                       |
+| `**/*.tera`                                     | `tera.md` — Tera 템플릿.                                                         |
 | `**/*.pug`                          | `pug.md` — Pug 템플릿.                                                              |
 | `**/*.{ejs,liquid,njk}`                         | `ejs_liquid_njk.md` — EJS, Liquid, Nunjucks 템플릿(SSTI / XSS / 이스케이프). |
 | `**/*.{haml,slim}`                              | `haml_slim.md` — HAML 및 Slim 템플릿(SSTI / XSS / 이스케이프 / 들여쓰기 의미론). |

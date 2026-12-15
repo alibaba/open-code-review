@@ -18,7 +18,6 @@ func ResolveLineNumbers(comments []model.LlmComment, diffs []model.Diff) []model
 		return comments
 	}
 
-	// Build lookup: newPath -> *Diff
 	diffByPath := make(map[string]*model.Diff, len(diffs))
 	for i := range diffs {
 		d := &diffs[i]
@@ -46,12 +45,10 @@ func ResolveLineNumbers(comments []model.LlmComment, diffs []model.Diff) []model
 			continue
 		}
 
-		// Primary: try matching from deleted/context lines in diff hunks
 		if resolveFromHunk(d, cm) {
 			continue
 		}
 
-		// Fallback: scan the new file content for consecutive matches
 		resolveFromFileContent(d, cm)
 	}
 
@@ -73,31 +70,10 @@ func ResolveComment(cm *model.LlmComment, d *model.Diff) bool {
 	return resolveFromFileContent(d, cm)
 }
 
-// RelocateAcrossFiles handles the comment whose ExistingCode belongs to a
-// different file than the one it was filed against.
-//
-// The reviewing Agent reads related files through file_read_diff, so it can
-// describe code from a file other than the one under review and still file the
-// comment against the file under review — typically a declaration/implementation
-// split, where the comment lands on the header and its code lives in the source
-// file. ResolveComment then fails, and the LLM re-location that follows is given
-// only the wrong file's diff and a prompt that demands a code block back, so it
-// answers with whatever token in that diff looks closest. That overwrites the
-// one piece of evidence pointing at the real code, and the comment ends up
-// looking located while pointing at an unrelated line.
-//
-// So this runs first, and without a model: ExistingCode is a verbatim excerpt,
-// which makes finding its true home plain string matching over the diffs that
-// are already in memory. On a unique hit the comment is re-filed — Path,
-// StartLine and EndLine all move together — and it returns that path.
-//
-// Zero hits and multiple hits both decline, leaving cm untouched: the same
-// boilerplate can legitimately appear in several files, and guessing between
-// them would trade one wrong location for another. Callers should treat a
-// false return as "still unlocated" rather than as an error.
-//
-// cm.Path is skipped because its own file has already been tried, and probing
-// happens on a copy so a failed candidate cannot leave line numbers behind.
+// RelocateAcrossFiles moves a comment and its line range only when exactly
+// one other file matches ExistingCode. Missing or ambiguous matches leave cm
+// untouched. Try this after resolving cm.Path but before asking the model to
+// relocate: a guess based on the wrong file can overwrite the original excerpt.
 func RelocateAcrossFiles(cm *model.LlmComment, diffs []model.Diff) (string, bool) {
 	if cm == nil || cm.ExistingCode == "" || len(diffs) == 0 {
 		return "", false

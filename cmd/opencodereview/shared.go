@@ -11,7 +11,9 @@ import (
 	"io"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -25,6 +27,7 @@ import (
 	"github.com/alibaba/open-code-review/internal/llm"
 	"github.com/alibaba/open-code-review/internal/llmloop"
 	"github.com/alibaba/open-code-review/internal/model"
+	"github.com/alibaba/open-code-review/internal/pathutil"
 	"github.com/alibaba/open-code-review/internal/session"
 	"github.com/alibaba/open-code-review/internal/stdout"
 	"github.com/alibaba/open-code-review/internal/telemetry"
@@ -38,7 +41,7 @@ import (
 type commonContext struct {
 	Template   *template.Template
 	RepoDir    string
-	Resolver   rules.Resolver
+	Resolver   rules.LoadedResolver
 	FileFilter *rules.FileFilter
 	GitRunner  *gitcmd.Runner
 	// IsGitRepo reports whether RepoDir is inside a git repository. Always
@@ -109,6 +112,10 @@ func previewMaxTokens(templateDefault, cliOverride int) (int, error) {
 // tool.ParseReviewMode(from, to, commit).RefValue(to, commit). Pass "" to
 // read the working tree, which is what scan wants.
 func loadCommonContext(repoDirInput, rulePath, contentRef string, maxTools, maxGitProcs int, requireGit bool) (*commonContext, error) {
+	return loadContextWithRuleOptions(repoDirInput, rulePath, rules.ResolverOptions{Ref: contentRef}, maxTools, maxGitProcs, requireGit)
+}
+
+func loadContextWithRuleOptions(repoDirInput, rulePath string, ruleOpts rules.ResolverOptions, maxTools, maxGitProcs int, requireGit bool) (*commonContext, error) {
 	tpl, err := template.LoadDefault()
 	if err != nil {
 		return nil, fmt.Errorf("load default template: %w", err)
@@ -129,10 +136,8 @@ func loadCommonContext(repoDirInput, rulePath, contentRef string, maxTools, maxG
 	// through this limiter.
 	gitRunner := gitcmd.New(maxGitProcs)
 
-	resolver, fileFilter, err := rules.NewResolver(repoDir, rulePath, rules.ResolverOptions{
-		Ref:    contentRef,
-		Runner: gitRunner,
-	})
+	ruleOpts.Runner = gitRunner
+	resolver, fileFilter, err := rules.NewResolver(repoDir, rulePath, ruleOpts)
 	if err != nil {
 		return nil, fmt.Errorf("load rules: %w", err)
 	}
@@ -151,45 +156,111 @@ func loadCommonContext(repoDirInput, rulePath, contentRef string, maxTools, maxG
 // true, returns an error if the directory is not a git repo. When false,
 // returns IsGitRepo=false instead of erroring (scan path uses this).
 func resolveWorkingDir(input string, requireGit bool) (string, bool, error) {
+	absPath, err := absInputDir(input)
+	if err != nil {
+		return "", false, err
+	}
+	isGit, probeErr := probeGitDir(absPath)
+	if probeErr != nil {
+		// A failed probe is not "no repository": the directory may sit
+		// inside a repository git refuses to read. Review cannot work
+		// without git either way, so it gets the real reason instead of
+		// the misleading "is not a git repository".
+		if requireGit {
+			return "", false, probeErr
+		}
+		// Scan and session keep their old tolerance: once the probe reports
+		// no usable repository they never run git themselves, so an
+		// unusable git degrades them to their non-git mode. `ocr rules
+		// check` resolves the probe itself (resolveRepoDir) so it can fail
+		// loudly instead of silently changing the rule root.
+	}
+
+	if !isGit && requireGit {
+		return "", false, fmt.Errorf("%s is not a git repository", absPath)
+	}
+	// Scan keeps the working directory so `git ls-files` stays scoped to it.
+	if isGit && requireGit {
+		top, topErr := anchorToGitTopLevel(absPath)
+		if topErr != nil {
+			return "", false, topErr
+		}
+		absPath = top
+	}
+	return absPath, isGit, nil
+}
+
+// Git diff and `git show HEAD:<path>` use root-relative paths even in subdirectories.
+func anchorToGitTopLevel(absPath string) (string, error) {
+	// Bare repositories pass --git-dir but have no work tree. Never fall
+	// back to the input directory or include stderr notices in the path.
+	top, topErr := runGitCmdStdout(absPath, "rev-parse", "--show-toplevel")
+	t := strings.TrimSpace(string(top))
+	if topErr != nil || t == "" {
+		return "", fmt.Errorf("%s is a git repository without a work tree (bare repo?); cannot resolve its top level", absPath)
+	}
+	return t, nil
+}
+
+// absInputDir resolves a --repo flag value (empty means the current working
+// directory) to an absolute path and checks that it exists on disk.
+func absInputDir(input string) (string, error) {
 	if input == "" {
 		wd, err := os.Getwd()
 		if err != nil {
-			return "", false, fmt.Errorf("get working directory: %w", err)
+			return "", fmt.Errorf("get working directory: %w", err)
 		}
 		input = wd
 	}
 	absPath, err := filepath.Abs(input)
 	if err != nil {
-		return "", false, fmt.Errorf("resolve absolute path: %w", err)
+		return "", fmt.Errorf("resolve absolute path: %w", err)
 	}
 	if _, statErr := os.Stat(absPath); statErr != nil {
-		return "", false, fmt.Errorf("stat %s: %w", absPath, statErr)
+		return "", fmt.Errorf("stat %s: %w", absPath, statErr)
 	}
-	out, err := runGitCmd(absPath, "rev-parse", "--git-dir")
-	isGit := err == nil && len(out) > 0
-	if !isGit && requireGit {
-		return "", false, fmt.Errorf("%s is not a git repository", absPath)
+	return absPath, nil
+}
+
+// probeGitDir reports whether git sees a repository at or above absPath. A
+// failed probe is a different answer from "no repository": git may instead be
+// refusing to read one that is there (dubious ownership, an unsafe repository,
+// a broken .git, a missing git binary), which probeGitDir reports as an error
+// so callers that derive meaning from "not a repository" can surface the
+// refusal instead of silently downgrading.
+func probeGitDir(absPath string) (bool, error) {
+	cmd := exec.Command("git", "-C", absPath, "rev-parse", "--git-dir")
+	// Discovery failures are classified by Git's English diagnostics.
+	cmd.Env = append(cmd.Environ(), "LC_ALL=C")
+	out, err := cmd.CombinedOutput()
+	if isNoGitRepoProbe(out, err) {
+		return false, nil
 	}
-	// #287: git reports diff and `git show HEAD:<path>` paths relative to the
-	// repository root, not the current directory. When `ocr review` runs from a
-	// subdirectory of a monorepo, anchor RepoDir at the git top-level so those
-	// root-relative paths resolve for both disk reads and git-show reads.
-	// requireGit is true only for the review path; scan (requireGit=false) keeps
-	// the CWD so its `git ls-files` walk stays scoped to the subdirectory.
-	if isGit && requireGit {
-		// runGitCmdStdout captures stdout only so git stderr notices can't
-		// pollute the resolved path. --show-toplevel fails (or is empty) when
-		// there is no work tree — e.g. a bare repo, where --git-dir succeeds so
-		// isGit is true. Fail loudly there instead of silently reusing the
-		// subdir, which would reproduce the #287 root-relative-path bug.
-		top, topErr := runGitCmdStdout(absPath, "rev-parse", "--show-toplevel")
-		t := strings.TrimSpace(string(top))
-		if topErr != nil || t == "" {
-			return "", false, fmt.Errorf("%s is a git repository without a work tree (bare repo?); cannot resolve its top level for review", absPath)
+	if err != nil {
+		reason := strings.TrimSpace(string(out))
+		if reason == "" {
+			reason = err.Error()
 		}
-		absPath = t
+		return false, fmt.Errorf("cannot determine whether %s is inside a git repository: %s", absPath, reason)
 	}
-	return absPath, isGit, nil
+	return len(out) > 0, nil
+}
+
+// Git uses exit 128 for both discovery misses and repository access errors.
+func isNoGitRepoProbe(out []byte, err error) bool {
+	var exitErr *exec.ExitError
+	if !errors.As(err, &exitErr) || exitErr.ExitCode() != 128 {
+		return false
+	}
+	for line := range strings.SplitSeq(string(out), "\n") {
+		line = strings.TrimSuffix(line, "\r")
+		if !strings.HasPrefix(line, "fatal: ") {
+			continue
+		}
+		return line == "fatal: not a git repository (or any of the parent directories): .git" ||
+			strings.HasPrefix(line, "fatal: not a git repository (or any parent up to mount point ")
+	}
+	return false
 }
 
 // llmRuntime bundles the LLM-side state both subcommands need once they've
@@ -223,6 +294,13 @@ type llmRuntime struct {
 	RuntimeConfig agent.RuntimeConfig
 }
 
+func configuredLanguage(cfg *Config) string {
+	if cfg != nil && cfg.Language != "" {
+		return cfg.Language
+	}
+	return strings.TrimSpace(os.Getenv("OCR_LANGUAGE"))
+}
+
 // newRetryCollector builds the per-run retry collector. It is a variable so a
 // test can hand back a collector whose invariants are already violated, which is
 // the only way to exercise the Freeze construction-error branch from the
@@ -246,10 +324,7 @@ func loadLLMRuntime(tpl *template.Template, resolveOpts llm.ResolveOptions) (*ll
 	}
 	// Apply the language directive even when the config file is missing
 	// (upstream #fix: ApplyLanguage with empty lang falls back to default).
-	var lang string
-	if appCfg != nil {
-		lang = appCfg.Language
-	}
+	lang := configuredLanguage(appCfg)
 	tpl.ApplyLanguage(lang)
 
 	ep, err := llm.ResolveEndpointWithOptions(cfgPath, resolveOpts)
@@ -292,10 +367,6 @@ func bindRawWriter(holder *llm.RawHolder, repoDir string, sess *session.SessionH
 		return func() {}
 	}
 	w, err := session.NewRawFileWriter(repoDir, sess.SessionID)
-	return attachRawWriter(holder, w, err)
-}
-
-func attachRawWriter(holder *llm.RawHolder, w *session.RawFileWriter, err error) func() {
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "[ocr] WARNING: raw logging disabled for this run: %v\n", err)
 		return func() {}
@@ -332,9 +403,14 @@ func sanitizeEndpointHost(rawURL string) string {
 // into a []string) onto cc.FileFilter.Exclude. Creates the FileFilter if
 // none was returned by rule.json layers. Idempotent on empty input.
 func applyCLIExcludes(cc *commonContext, patterns []string) {
+	applyCLIExcludesFor(os.Stderr, runtime.GOOS, cc, patterns)
+}
+
+func applyCLIExcludesFor(w io.Writer, goos string, cc *commonContext, patterns []string) {
 	if len(patterns) == 0 {
 		return
 	}
+	pathutil.WarnPatternBackslashes(w, goos, "--exclude", patterns)
 	if cc.FileFilter == nil {
 		cc.FileFilter = &rules.FileFilter{}
 	}

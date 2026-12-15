@@ -93,14 +93,19 @@ func TestExcludeReasonConstants(t *testing.T) {
 		ExcludeDefaultPath:       "default_path",
 		ExcludeSecret:            "secret_exclude",
 		ExcludeProviderDirectory: "provider_directory",
+		ExcludeGitignore:         "gitignore",
 		ExcludeDeleted:           "deleted",
 		ExcludeBinary:            "binary",
 		ExcludeTooLarge:          "too_large",
+		ExcludeSnapshotSize:      "snapshot_size_limit",
 		ExcludeUnchanged:         "unchanged",
 	}
 	for k, v := range constants {
 		if string(k) != v {
 			t.Errorf("ExcludeReason constant mismatch: got %q, want %q", string(k), v)
+		}
+		if k.IsExclusion() != (k != ExcludeNone) {
+			t.Errorf("unexpected exclusion classification for %q", k)
 		}
 	}
 }
