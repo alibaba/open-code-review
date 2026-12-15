@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -282,6 +283,31 @@ func TestWorkspaceResumeE2E_UnchangedInputReusesCompletedAndRetriesUnfinished(t 
 	}
 }
 
+func withCurrentWorkspaceRules(t *testing.T, repo string, checkpoint []byte) []byte {
+	t.Helper()
+	cc, err := loadCommonContext(repo, "", "", 0, 1, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	setup, err := prepareReviewCodeTools(t.Context(), cc, reviewOptions{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer setup.snapshot.Close()
+	sealed, err := agent.ResolveIdentity(t.Context(), agent.Args{
+		RepoDir: repo, WorkspaceSnapshot: setup.snapshot, GitRunner: cc.GitRunner,
+		Template: *cc.Template, SystemRule: cc.Resolver, FileFilter: cc.FileFilter,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ruleDigest := regexp.MustCompile(`"rule_config_sha256":"[0-9a-f]{64}"`)
+	if len(ruleDigest.FindAllIndex(checkpoint, 2)) != 1 {
+		t.Fatal("expected exactly one rule digest in historical checkpoint")
+	}
+	return ruleDigest.ReplaceAllLiteral(checkpoint, []byte(`"rule_config_sha256":"`+sealed.Identity.RuleConfigSHA256+`"`))
+}
+
 func TestResumeHistoricalWorkspaceCheckpoint(t *testing.T) {
 	for _, mode := range []string{"live", "snapshot"} {
 		t.Run(mode, func(t *testing.T) {
@@ -297,6 +323,7 @@ func TestResumeHistoricalWorkspaceCheckpoint(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			parent = withCurrentWorkspaceRules(t, repo, parent)
 			var start struct {
 				ID string `json:"sessionId"`
 			}

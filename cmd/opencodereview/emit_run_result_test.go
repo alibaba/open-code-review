@@ -628,11 +628,6 @@ func TestEmitRunResult_JSONIncludesSessionID(t *testing.T) {
 	}
 }
 
-// --- retry report at the emit boundary (#368 P5) ---
-// These cases pin how a frozen retry report reaches the two run exits,
-// emitRunResult and emitFailureUsage. The report's own rendering is covered by
-// retry_report_output_test.go; retryReportFixture lives there too.
-
 func TestEmitRunResult_JSONCarriesRetryReport(t *testing.T) {
 	ag := &mockResultProvider{filesReviewed: 2, manifest: mockManifest(session.StateComplete)}
 	rep := retryReportFixture()
@@ -656,7 +651,6 @@ func TestEmitRunResult_JSONCarriesRetryReport(t *testing.T) {
 	}
 }
 
-// A run with nothing to report must emit exactly the pre-#368 JSON shape.
 func TestEmitRunResult_JSONOmitsRetryReportWhenNil(t *testing.T) {
 	ag := &mockResultProvider{filesReviewed: 2, manifest: mockManifest(session.StateComplete)}
 	got := captureStdout(t, func() {

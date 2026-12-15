@@ -15,17 +15,8 @@ import (
 	"github.com/alibaba/open-code-review/internal/gitcmd"
 )
 
-// TestProvider_Enumerate_PreservesWhitespaceInTrackedPaths covers issue #1493.
-//
-// `git ls-files -z` exists so that a pathname needs no escaping: every byte
-// between two NULs is the name. Trimming those records treats leading and
-// trailing spaces as record formatting, which they are not. The file then
-// drops out of the scan silently — the trimmed name does not exist, Lstat
-// fails with a warning, and the loop moves on — so a full scan reports success
-// while having reviewed fewer files than the repository holds.
-//
-// Both ends are checked because a trailing space is the easier one to lose: it
-// survives `filepath.Clean`, and is invisible in any log line that follows.
+// Every byte between NULs in `git ls-files -z` belongs to the path.
+// Trimming either end can make Lstat miss a tracked file.
 func TestProvider_Enumerate_PreservesWhitespaceInTrackedPaths(t *testing.T) {
 	requireWhitespaceFilenames(t)
 

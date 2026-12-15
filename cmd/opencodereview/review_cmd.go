@@ -155,7 +155,7 @@ func executeReviewContext(ctx context.Context, opts reviewOptions) (retErr error
 	cc.Template.MaxToolRequestTimes = resolveReviewMaxTools(cc.Template.MaxToolRequestTimes, opts.maxTools)
 	applyCLIExcludes(cc, splitPaths(opts.excludes))
 
-	// Security (#112): reject ref-option injection before any git invocation.
+	// Reject option injection before the first Git invocation.
 	if err := validateReviewRefs(cc.RepoDir, opts); err != nil {
 		return err
 	}
@@ -560,8 +560,6 @@ func requireGitRepo(dir string) error {
 	return nil
 }
 
-// validateReviewRefs rejects ref-option injection (#112): any --from/--to/
-// --commit value must be a real commit ref and must not start with '-'.
 func validateReviewRefs(repoDir string, opts reviewOptions) error {
 	refs := []struct {
 		flag string

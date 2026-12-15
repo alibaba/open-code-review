@@ -233,9 +233,7 @@ func TestHandleCompare(t *testing.T) {
 			},
 		},
 		{
-			// The CLI renders a suggested patch as a diff (renderComment ->
-			// buildDiffLines); dropping it here would leave the page showing
-			// prose only, which is not the parity #1104 asked for.
+			// Keep suggested diffs visible alongside prose, as in the CLI.
 			name:  "a suggested patch renders, not just the prose",
 			query: "before=s1&after=s2", status: http.StatusOK,
 			contains: []string{

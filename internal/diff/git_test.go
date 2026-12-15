@@ -476,17 +476,8 @@ func TestWorkspaceDiffSkipsOversizedUntrackedFile(t *testing.T) {
 	}
 }
 
-// TestWorkspaceDiffSurvivesExternalDiffTool guards against issue #82: when a
-// user has configured an external diff tool (GIT_EXTERNAL_DIFF or
-// diff.external), git diff/show emit the tool's output instead of unified diff
-// text, which the parser cannot read -> 0 diffs -> a silent "No files changed".
-// Passing --no-ext-diff (and --no-textconv) to every git diff/show call site
-// makes the provider immune to the user's diff configuration.
-//
-// RED (before fix): the workspace diff call sites omit --no-ext-diff, so the
-// garbage script's output is returned and len(diffs) == 0 -> this test FAILS.
-// GREEN (after fix): --no-ext-diff bypasses the env var, the unified diff is
-// produced and parsed, len(diffs) > 0 -> this test PASSES.
+// An external tool can replace unified diff text with output the parser
+// silently treats as an empty changeset.
 func TestWorkspaceDiffSurvivesExternalDiffTool(t *testing.T) {
 	repo := initRepoWithChange(t)
 	garbage := writeGarbageExternalDiff(t)
@@ -735,12 +726,8 @@ func TestWorkspaceTrackedFileChangedToSymlinkDoesNotReadExternalTarget(t *testin
 	}
 }
 
-// TestRangeDiffDetectsRename guards against issue #99: when a file is renamed
-// on the target branch, `ocr review --from master --to BRANCH` must recognize
-// the rename and read content at the NEW path. Before the fix the rename could
-// surface as delete(old)+add(new) (e.g. diff.renames=false) and the parser's
-// broken /dev/null detection sent the deleted half into `git show ref:oldpath`
-// -> "WARNING: cannot read file ... exit status 128".
+// The old path no longer exists at the target ref, even when the user's
+// diff.renames setting would split the rename into a deletion and addition.
 func TestRangeDiffDetectsRename(t *testing.T) {
 	repo := initRepoWithChange(t)
 
