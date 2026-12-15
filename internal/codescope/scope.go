@@ -34,14 +34,57 @@ type Input struct {
 	Filter     *rules.FileFilter
 }
 
+type cacheKey struct{}
+
+type scopeCache struct {
+	gate     chan struct{}
+	input    Input
+	excludes []string
+	scope    *Scope
+}
+
+func WithCache(ctx context.Context) context.Context {
+	return context.WithValue(ctx, cacheKey{}, &scopeCache{gate: make(chan struct{}, 1)})
+}
+
 func New(ctx context.Context, input Input) (*Scope, error) {
-	repo, refs, filter := input.RepoDir, input.Resolution, input.Filter
-	if repo == "" {
+	if input.RepoDir == "" {
 		return nil, fmt.Errorf("code scope requires a repository")
 	}
-	if err := tool.ValidateComparison(input.Mode, refs, input.Snapshot); err != nil {
+	if err := tool.ValidateComparison(input.Mode, input.Resolution, input.Snapshot); err != nil {
 		return nil, err
 	}
+	cache, _ := ctx.Value(cacheKey{}).(*scopeCache)
+	if cache == nil {
+		return buildScope(ctx, input)
+	}
+	select {
+	case cache.gate <- struct{}{}:
+		defer func() { <-cache.gate }()
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	key := input
+	key.Filter = nil
+	var excludes []string
+	if input.Filter != nil {
+		excludes = input.Filter.Exclude
+	}
+	if cache.scope != nil && cache.input == key && slices.Equal(cache.excludes, excludes) {
+		return cache.scope, nil
+	}
+	scope, err := buildScope(ctx, input)
+	if err == nil {
+		cache.input, cache.excludes, cache.scope = key, slices.Clone(excludes), scope
+	}
+	return scope, err
+}
+
+func buildScope(ctx context.Context, input Input) (*Scope, error) {
+	repo, refs, filter := input.RepoDir, input.Resolution, input.Filter
 	scope := &Scope{repo: repo, old: refs.ResolvedBase, head: refs.ResolvedHead, allowed: map[string]map[string]bool{}}
 	if snapshot := input.Snapshot; snapshot != nil {
 		scope.head, scope.runner = snapshot.Head, snapshot.Runner

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/alibaba/open-code-review/internal/agent"
+	"github.com/alibaba/open-code-review/internal/codescope"
 	"github.com/alibaba/open-code-review/internal/config/rules"
 	"github.com/alibaba/open-code-review/internal/config/toolsconfig"
 	"github.com/alibaba/open-code-review/internal/diff"
@@ -311,7 +312,7 @@ func executeReviewContext(ctx context.Context, opts reviewOptions) (retErr error
 		request := analysisInputForReview(cc, opts, rt, ag.Session().SessionID, *codeTools.resolution)
 		request.input.Snapshot = snapshot
 		execution := newAnalysisExecution(request)
-		outcome := workflow.Run(runCtx, ag.Run, execution.run)
+		outcome := workflow.Run(codescope.WithCache(runCtx), ag.Run, execution.run)
 		comments, runErr = outcome.Comments, outcome.ReviewError
 		report := execution.report(outcome.Analysis, outcome.AnalysisError)
 		resultProvider = &combinedResult{Agent: ag, report: report, reviewErr: runErr, reviewElapsed: outcome.ReviewElapsed}

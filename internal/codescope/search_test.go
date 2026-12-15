@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/alibaba/open-code-review/internal/config/rules"
@@ -312,6 +313,87 @@ func fixture(test *testing.T) *Scope {
 		test.Fatal(err)
 	}
 	return scope
+}
+
+func TestConcurrentScopeReuse(test *testing.T) {
+	base := fixture(test)
+	refs := diff.InputResolution{ResolvedBase: base.old}
+	input := Input{RepoDir: base.repo, Mode: tool.ModeWorkspace, Resolution: refs,
+		Snapshot: &diff.WorkspaceSnapshot{Base: refs, Head: base.head, Runner: base.GitRunner()}}
+	ctx := WithCache(test.Context())
+	var workers sync.WaitGroup
+	var scopes [3]*Scope
+	for index := range scopes {
+		workers.Go(func() {
+			request := input
+			request.Filter = &rules.FileFilter{Exclude: []string{"excluded.go"}}
+			if index == 0 {
+				request.Filter.Include = []string{"main.go"}
+			}
+			scope, err := New(ctx, request)
+			if err != nil {
+				test.Error(err)
+			}
+			scopes[index] = scope
+		})
+	}
+	workers.Wait()
+	shared := scopes[0]
+	if shared == nil || scopes[1] != shared || scopes[2] != shared || shared.Allows("new", "excluded.go") {
+		test.Fatal("expected one shared, restricted path inventory")
+	}
+	input.Filter = &rules.FileFilter{Exclude: []string{"excluded.go"}}
+	other, err := New(WithCache(test.Context()), input)
+	if err != nil || other == shared {
+		test.Fatalf("separate runs must not share scopes: %v", err)
+	}
+	otherSnapshot := *input.Snapshot
+	otherSnapshot.Head = base.old
+	input.Snapshot = &otherSnapshot
+	other, err = New(ctx, input)
+	if err != nil || other.Allows("new", "renamed.go") || !other.Allows("new", "consumer.go") {
+		test.Fatalf("wrong inventory after switching snapshots: %v", err)
+	}
+}
+
+func TestScopeCacheBoundaries(test *testing.T) {
+	base := fixture(test)
+	input := Input{RepoDir: base.repo, Mode: tool.ModeRange, Resolution: diff.InputResolution{ResolvedBase: base.old, ResolvedHead: base.head},
+		Filter: &rules.FileFilter{Exclude: []string{"excluded.go"}}}
+	ctx := WithCache(test.Context())
+	test.Run("failed preparation is not cached", func(test *testing.T) {
+		test.Setenv("GIT_CONFIG_COUNT", "1")
+		if _, err := New(ctx, input); err == nil {
+			test.Fatal("expected unsupported Git configuration to fail scope preparation")
+		}
+	})
+	first, err := New(ctx, input)
+	if err != nil {
+		test.Fatal(err)
+	}
+	canceled, cancel := context.WithCancel(ctx)
+	cancel()
+	if _, err := New(canceled, input); !errors.Is(err, context.Canceled) {
+		test.Fatalf("canceled lookup: %v", err)
+	}
+	input.Filter.Exclude[0] = "main.go"
+	second, err := New(ctx, input)
+	if err != nil || second.Allows("new", "main.go") || !second.Allows("old", "excluded.go") || !first.Allows("new", "main.go") {
+		test.Fatalf("exclusion change reused or modified the original scope: %v", err)
+	}
+	input.Resolution.ResolvedBase = base.head
+	third, err := New(ctx, input)
+	if err != nil || !third.Allows("old", "renamed.go") {
+		test.Fatalf("changed base did not refresh the old inventory: %v", err)
+	}
+	input.Mode = tool.ModeCommit
+	if _, err := New(ctx, input); err == nil {
+		test.Fatal("range cache bypassed commit parent validation")
+	}
+	input.Mode = tool.ModeRange
+	if scope, err := New(ctx, input); err != nil || scope != third {
+		test.Fatalf("failed lookup displaced the valid scope: %v", err)
+	}
 }
 
 func TestScopeRequiresMatchingComparison(test *testing.T) {

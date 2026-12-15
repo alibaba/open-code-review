@@ -113,6 +113,9 @@ func TestWorkspaceAnalysisUsesOneSnapshot(test *testing.T) {
 					if def.Function.Name == "submit_analysis" {
 						task = "analysis"
 					}
+					if def.Function.Name == "submit_verdicts" {
+						task = "verify"
+					}
 					if def.Function.Name == "file_read" && !strings.Contains(def.Function.Description, "captured workspace snapshot") {
 						test.Errorf("incorrect tool source: %s", def.Function.Description)
 					}
@@ -153,13 +156,18 @@ func TestWorkspaceAnalysisUsesOneSnapshot(test *testing.T) {
 					call("patch", "file_read_diff", `{"path_array":["version.go"]}`)
 					call("search", "code_search", `{"search_text":"Value"}`)
 					call("find", "file_find", `{"query_name":"version"}`)
-					if task == "analysis" {
+					if task == "review" && fixture == "tracked" {
+						call("candidate", "code_comment", `{"comments":[{"path":"version.go","content":"Check the value","existing_code":"const Value = 3","severity":"high"}]}`)
+					}
+					if task != "review" {
 						call("denied", "file_read", `{"file_path":".env"}`)
 						call("denied-patch", "file_read_diff", `{"path_array":[".env"]}`)
 						call("denied-search", "code_search", `{"search_text":"DENIED_WORKSPACE_BYTES"}`)
 					}
 				} else if task == "analysis" {
 					call("done", "submit_analysis", `{"markdown":"Checked the workspace fixture."}`)
+				} else if task == "verify" {
+					call("done", "submit_verdicts", `{"verdicts":[{"id":"c0","fact":"supported"}]}`)
 				} else {
 					call("done", "task_done", `{}`)
 				}
@@ -176,7 +184,11 @@ func TestWorkspaceAnalysisUsesOneSnapshot(test *testing.T) {
 			}) {
 				test.Fatalf("preview omitted file: %s, %v", previewData, err)
 			}
-			if err := runReview([]string{"--repo", repo, "--analysis", "--format", "json", "--output", output, "--effort", "low", "--no-filter"}); err != nil {
+			args := []string{"--repo", repo, "--analysis", "--format", "json", "--output", output, "--effort", "low"}
+			if fixture == "unborn" {
+				args = append(args, "--no-filter")
+			}
+			if err := runReview(args); err != nil {
 				test.Fatal(err)
 			}
 			data, err := os.ReadFile(output)
@@ -243,7 +255,14 @@ func TestWorkspaceAnalysisUsesOneSnapshot(test *testing.T) {
 			if !strings.Contains(text.String(), " -> workspace snapshot ") {
 				test.Fatalf("incorrect source in text output: %s", text.String())
 			}
-			for _, task := range []string{"review", "analysis"} {
+			tasks := []string{"review", "analysis"}
+			if fixture == "tracked" {
+				tasks = append(tasks, "verify")
+				if result.Verification == nil || result.Verification.Status != "complete" || result.Verification.Kept != 1 {
+					test.Fatalf("unexpected verification: %+v", result.Verification)
+				}
+			}
+			for _, task := range tasks {
 				if found := seen[task+"find"]; !strings.Contains(found, "version.go") || strings.Contains(found, "version-after.go") || strings.Contains(found, "version-large.go") {
 					test.Errorf("%s/find: %q", task, found)
 				}
@@ -261,10 +280,12 @@ func TestWorkspaceAnalysisUsesOneSnapshot(test *testing.T) {
 				if fixture == "tracked" && (!strings.Contains(seen[task+"old"], "Value = 1") || !strings.Contains(seen[task+"patch"], "-const Value = 1")) {
 					test.Errorf("wrong old side for %s: %v", task, seen)
 				}
-			}
-			for _, id := range []string{"denied", "denied-patch", "denied-search"} {
-				if content := seen["analysis"+id]; content == "" || strings.Contains(content, "DENIED_WORKSPACE_BYTES") {
-					test.Errorf("unauthorized tool %s: %q", id, content)
+				if task != "review" {
+					for _, id := range []string{"denied", "denied-patch", "denied-search"} {
+						if content := seen[task+id]; content == "" || strings.Contains(content, "DENIED_WORKSPACE_BYTES") {
+							test.Errorf("unauthorized tool %s/%s: %q", task, id, content)
+						}
+					}
 				}
 			}
 		})
