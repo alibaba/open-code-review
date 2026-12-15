@@ -34,7 +34,7 @@ const realReviewJSON = `{
     "cache_read_tokens": 14592,
     "elapsed": "7s"
   },
-  "tool_calls": {"total": 1, "by_tool": {"code_comment": 1}},
+  "tool_calls": {"total": 1, "by_tool": {"code_comment": 1}, "failure": 0, "failure_by_tool": {}, "failure_details": []},
   "comments": [
     {
       "path": "main.go",
@@ -55,7 +55,14 @@ const realReviewJSON = `{
     "run_id": "843e2022",
     "operation": "review",
     "terminal_state": "complete",
-    "coverage": {"selected": [{"path": "main.go"}], "completed": [{"path": "main.go"}], "failed": []},
+    "repository": {},
+    "input": {"mode": "workspace"},
+    "execution": {"model": "deepseek-flash"},
+    "coverage": {
+      "selected": [{"item_id": "item-1", "path": "main.go"}],
+      "completed": [{"item_id": "item-1", "path": "main.go"}],
+      "reused": [], "failed": [], "waived": [], "excluded": []
+    },
     "elapsed_ms": 7232
   },
   "retry_report": {"schema_version": "ocr.llm-retry-report/v1"}
@@ -93,7 +100,13 @@ func TestRealOCRReviewShapeDecodes(t *testing.T) {
 	}
 }
 
-const realScanJSON = `{"status":"success","message":"Scan complete.","summary":{"files_reviewed":2,"comments":0,"elapsed":"1s"},"comments":null}`
+const realScanJSON = `{
+  "status": "success",
+  "message": "No comments generated. Looks good to me.",
+  "summary": {"files_reviewed": 2, "comments": 0, "total_tokens": 300, "input_tokens": 280, "output_tokens": 20, "elapsed": "1s"},
+  "tool_calls": {"total": 0, "by_tool": {}, "failure": 0, "failure_by_tool": {}, "failure_details": []},
+  "comments": null
+}`
 
 func TestRealOCRScanShapeDecodes(t *testing.T) {
 	var result contract.ScanResult
@@ -121,13 +134,14 @@ func TestRealOCRBinaryScanMultiplePaths(t *testing.T) {
 	}
 
 	root := t.TempDir()
-	for _, dir := range []string{"a", "b"} {
+	for _, dir := range []string{"a", "b", "excluded"} {
 		if err := os.MkdirAll(filepath.Join(root, dir), 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}
 	writeFile(t, filepath.Join(root, "a", "one.go"), "package a\n\nfunc A() {}\n")
 	writeFile(t, filepath.Join(root, "b", "two.go"), "package b\n\nfunc B() {}\n")
+	writeFile(t, filepath.Join(root, "excluded", "three.go"), "package excluded\n\nfunc C() {}\n")
 
 	args, err := contract.BuildScanArgs(&contract.ScanIntent{Paths: []string{"a", "b"}})
 	if err != nil {
@@ -156,10 +170,10 @@ func TestRealOCRBinaryScanMultiplePaths(t *testing.T) {
 
 	seen := map[string]bool{}
 	for _, f := range preview.Files {
-		seen[f.Path] = true
+		seen[f.Path] = f.WillReview
 	}
-	if !seen["a/one.go"] || !seen["b/two.go"] {
-		t.Errorf("preview files = %v, want both a/one.go and b/two.go (repeated --path would drop one)", seen)
+	if len(preview.Files) != 2 || !seen["a/one.go"] || !seen["b/two.go"] {
+		t.Errorf("preview files = %v, want only a/one.go and b/two.go selected", preview.Files)
 	}
 }
 

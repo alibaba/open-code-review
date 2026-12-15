@@ -116,6 +116,20 @@ func TestFileFind_BlankQuery(t *testing.T) {
 
 func setupFileFindRepo(t *testing.T) string {
 	t.Helper()
+	localVars, err := exec.Command("git", "rev-parse", "--local-env-vars").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range strings.Fields(string(localVars)) {
+		if _, set := os.LookupEnv(key); set {
+			t.Setenv(key, "")
+			if err := os.Unsetenv(key); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	dir := t.TempDir()
 	run := func(args ...string) {
 		t.Helper()
@@ -126,8 +140,6 @@ func setupFileFindRepo(t *testing.T) string {
 		}
 	}
 	run("git", "init")
-	run("git", "config", "user.email", "test@test.com")
-	run("git", "config", "user.name", "Test")
 
 	write := func(rel, content string) {
 		full := filepath.Join(dir, rel)
@@ -150,7 +162,7 @@ func setupFileFindRepo(t *testing.T) string {
 	write("data_binary", "binary\n")
 
 	run("git", "add", ".")
-	run("git", "commit", "-m", "init")
+	run("git", "-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "maintenance.auto=false", "commit", "-m", "init")
 	return dir
 }
 

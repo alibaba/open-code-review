@@ -5,7 +5,7 @@
 
 // To inspect SDK retries and both output paths against a fake Anthropic server:
 //
-//	go test -tags manual_e2e -run TestManualE2ERetryReport -v ./cmd/opencodereview/
+//	GOFLAGS='-tags=manual_e2e -run=TestManualE2ERetryReport' make test PACKAGES=./cmd/opencodereview
 package main
 
 import (
