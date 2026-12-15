@@ -339,6 +339,7 @@ relativa de correspondência:
 | `**/*.{ftl,ftlh,ftlx}`                          | `freemarker.md`: templates FreeMarker (SSTI / XSS / tratamento de nulos).                             |
 | `**/*.{hbs,mustache}`                           | `handlebars_mustache.md`: templates Handlebars e Mustache.                                            |
 | `**/*.{jinja2,j2}`                              | `jinja.md`: templates Jinja                                                                           |
+| `**/*.tera`                                     | `tera.md`: templates Tera                                                                             |
 | `**/*.pug`                          | `pug.md`: templates Pug.                                                                              |
 | `**/*.{ejs,liquid,njk}`                         | `ejs_liquid_njk.md`: templates EJS, Liquid e Nunjucks (SSTI / XSS / escape). |
 | `**/*.{haml,slim}`                              | `haml_slim.md`: templates HAML e Slim (SSTI / XSS / escape / semântica de indentação). |
