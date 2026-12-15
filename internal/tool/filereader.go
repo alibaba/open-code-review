@@ -5,7 +5,6 @@ package tool
 
 import (
 	"bufio"
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -17,6 +16,7 @@ import (
 	"runtime"
 	"sort"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -128,15 +128,15 @@ func (fr *FileReader) read(ctx context.Context, rawPath string, consume func(io.
 		defer cancel()
 		return fr.readGitBlob(ctx, rawPath, consume)
 	}
-	resolvedRel, err := fr.readWorkspace(rawPath, consume)
+	resolvedRel, err := fr.readWorkspace(ctx, rawPath, consume)
 	if ctx.Err() != nil {
 		return "", ctx.Err()
 	}
 	return resolvedRel, err
 }
 
-func (fr *FileReader) readWorkspace(rawPath string, consume func(io.Reader) error) (string, error) {
-	fullPath, resolvedRel, err := fr.resolveWorkspacePath(rawPath)
+func (fr *FileReader) readWorkspace(ctx context.Context, rawPath string, consume func(io.Reader) error) (string, error) {
+	fullPath, resolvedRel, err := fr.resolveWorkspacePath(ctx, rawPath)
 	if err != nil {
 		return "", err
 	}
@@ -194,7 +194,7 @@ func normalizePath(p string) string {
 	return cleanRepoPath(strings.ReplaceAll(p, "\\", "/"))
 }
 
-func (fr *FileReader) resolveWorkspacePath(rawPath string) (string, string, error) {
+func (fr *FileReader) resolveWorkspacePath(ctx context.Context, rawPath string) (string, string, error) {
 	if isGitTreeRoot(rawPath) {
 		return "", "", directoryReadError(rawPath)
 	}
@@ -228,6 +228,9 @@ func (fr *FileReader) resolveWorkspacePath(rawPath string) (string, string, erro
 
 	// Only fall back to Windows-style separator normalization when the query
 	// contains backslashes on POSIX (where winNorm differs from cleanRel).
+	if !strings.Contains(rawPath, "\\") {
+		return "", "", workspaceMissingError(repoRoot, primaryFull, rawPath, err)
+	}
 	winNorm := normalizePath(rawPath)
 	if winNorm == cleanRel {
 		return "", "", workspaceMissingError(repoRoot, primaryFull, rawPath, err)
@@ -241,7 +244,10 @@ func (fr *FileReader) resolveWorkspacePath(rawPath string) (string, string, erro
 		return "", "", fmt.Errorf("file path %q is outside repository", rawPath)
 	}
 
-	matches := findWorkspaceNormalizedMatches(repoRoot, winNorm)
+	matches, walkErr := findWorkspaceNormalizedMatches(ctx, repoRoot, winNorm)
+	if walkErr != nil {
+		return "", "", walkErr
+	}
 	switch len(matches) {
 	case 0:
 		resolvedWin, winErr := filepath.EvalSymlinks(winFull)
@@ -330,17 +336,96 @@ func validateWorkspaceFileMode(path string, mode os.FileMode) error {
 	return nil
 }
 
-func findWorkspaceNormalizedMatches(repoRoot, winNorm string) []string {
-	var matches []string
-	visited := map[string]struct{}{repoRoot: {}}
+const (
+	// Bounds for workspace Windows-separator fallback walks so model-supplied
+	// paths with deep segments or large directories cannot stall past deadlines.
+	maxWorkspaceFallbackDepth   = 64
+	maxWorkspaceFallbackEntries = 10000
 
-	var walkDir func(curDiskDir, relDir string)
-	walkDir = func(curDiskDir, relDir string) {
+	// Bounds for cached git tree alias indexes used during backslash fallback.
+	maxGitTreeCacheEntries    = 16
+	maxGitFallbackTreeEntries = 100000
+)
+
+var errGitTreeFallbackLimit = errors.New("git tree entry limit reached")
+
+type gitTreeAliasKey struct {
+	repoRoot string
+	treeOID  string
+}
+
+type gitTreeAliasIndex struct {
+	// aliases maps normalizePath(entry) -> exact git tree paths whose raw
+	// spelling differs from their normalized form (e.g. literal backslashes).
+	aliases map[string][]string
+}
+
+type gitTreeAliasCache struct {
+	mu      sync.Mutex
+	entries map[gitTreeAliasKey]*gitTreeAliasIndex
+	order   []gitTreeAliasKey
+}
+
+var sharedGitTreeAliases = &gitTreeAliasCache{
+	entries: make(map[gitTreeAliasKey]*gitTreeAliasIndex),
+}
+
+func (c *gitTreeAliasCache) get(key gitTreeAliasKey) (*gitTreeAliasIndex, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	idx, ok := c.entries[key]
+	return idx, ok
+}
+
+func (c *gitTreeAliasCache) put(key gitTreeAliasKey, idx *gitTreeAliasIndex) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if _, exists := c.entries[key]; exists {
+		return
+	}
+	if len(c.order) >= maxGitTreeCacheEntries {
+		evict := c.order[0]
+		c.order = c.order[1:]
+		delete(c.entries, evict)
+	}
+	c.entries[key] = idx
+	c.order = append(c.order, key)
+}
+
+func findWorkspaceNormalizedMatches(ctx context.Context, repoRoot, winNorm string) ([]string, error) {
+	var matches []string
+	var walkErr error
+	visited := map[string]struct{}{repoRoot: {}}
+	visitedEntries := 0
+
+	var walkDir func(curDiskDir, relDir string, depth int)
+	walkDir = func(curDiskDir, relDir string, depth int) {
+		if walkErr != nil {
+			return
+		}
+		if err := ctx.Err(); err != nil {
+			walkErr = err
+			return
+		}
+		if depth > maxWorkspaceFallbackDepth || visitedEntries >= maxWorkspaceFallbackEntries {
+			return
+		}
 		entries, err := os.ReadDir(curDiskDir)
 		if err != nil {
 			return
 		}
 		for _, entry := range entries {
+			if walkErr != nil {
+				return
+			}
+			if err := ctx.Err(); err != nil {
+				walkErr = err
+				return
+			}
+			visitedEntries++
+			if visitedEntries > maxWorkspaceFallbackEntries {
+				return
+			}
 			name := entry.Name()
 			if relDir == "" && name == ".git" {
 				continue
@@ -359,7 +444,7 @@ func findWorkspaceNormalizedMatches(repoRoot, winNorm string) []string {
 					if symErr == nil && pathutil.WithinBase(repoRoot, resolved) {
 						if _, seen := visited[resolved]; !seen {
 							visited[resolved] = struct{}{}
-							walkDir(entryDiskPath, entryRel)
+							walkDir(entryDiskPath, entryRel, depth+1)
 						}
 					}
 				}
@@ -373,7 +458,7 @@ func findWorkspaceNormalizedMatches(repoRoot, winNorm string) []string {
 						if pathutil.WithinBase(repoRoot, resolved) && canDescend {
 							if _, seen := visited[resolved]; !seen {
 								visited[resolved] = struct{}{}
-								walkDir(resolved, entryRel)
+								walkDir(resolved, entryRel, depth+1)
 							}
 						}
 						continue
@@ -387,36 +472,84 @@ func findWorkspaceNormalizedMatches(repoRoot, winNorm string) []string {
 		}
 	}
 
-	walkDir(repoRoot, "")
-	return matches
+	walkDir(repoRoot, "", 0)
+	if walkErr != nil {
+		return nil, walkErr
+	}
+	return matches, nil
 }
 
-func (fr *FileReader) listGitTreePaths(ctx context.Context) ([]string, error) {
-	args := []string{"-c", "core.quotepath=false", "ls-tree", "-r", "-z", "--name-only", "--end-of-options", fr.Ref}
-	var out []byte
-	var err error
-	if fr.Runner != nil {
-		out, err = fr.Runner.Output(ctx, fr.RepoDir, args...)
-	} else {
-		cmd := exec.CommandContext(ctx, "git", args...)
-		cmd.Dir = fr.RepoDir
-		out, err = cmd.Output()
-	}
+func (fr *FileReader) gitTreeAliasIndex(ctx context.Context, runner *gitcmd.Runner) (string, *gitTreeAliasIndex, error) {
+	out, err := runner.Output(ctx, fr.RepoDir, "rev-parse", "--verify", "--end-of-options", fr.Ref+"^{tree}")
 	if err != nil {
-		return nil, err
+		return "", nil, err
 	}
-	records := bytes.Split(out, []byte{0})
-	paths := make([]string, 0, len(records))
-	for _, rec := range records {
-		if len(rec) > 0 {
-			paths = append(paths, string(rec))
+	treeOID := strings.TrimSpace(string(out))
+	if treeOID == "" {
+		return "", nil, errors.New("empty git tree oid")
+	}
+
+	repoKey := fr.RepoDir
+	if canon, canonErr := pathutil.CanonicalPath(fr.RepoDir); canonErr == nil {
+		repoKey = canon
+	}
+	cacheKey := gitTreeAliasKey{repoRoot: repoKey, treeOID: treeOID}
+	if cached, ok := sharedGitTreeAliases.get(cacheKey); ok {
+		return treeOID, cached, nil
+	}
+
+	idx := &gitTreeAliasIndex{}
+	entryCount := 0
+	streamErr := runner.Stream(ctx, fr.RepoDir, func(r io.Reader) error {
+		br := bufio.NewReader(r)
+		for {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			rec, err := br.ReadString(0)
+			if len(rec) > 0 {
+				entry := strings.TrimSuffix(rec, "\x00")
+				if entry != "" {
+					entryCount++
+					if entryCount > maxGitFallbackTreeEntries {
+						return errGitTreeFallbackLimit
+					}
+					if strings.Contains(entry, "\\") {
+						if norm := normalizePath(entry); norm != "" && norm != entry {
+							if idx.aliases == nil {
+								idx.aliases = make(map[string][]string)
+							}
+							idx.aliases[norm] = append(idx.aliases[norm], entry)
+						}
+					}
+				}
+			}
+			if err != nil {
+				if errors.Is(err, io.EOF) {
+					return nil
+				}
+				return err
+			}
 		}
+	}, "-c", "core.quotepath=false", "ls-tree", "-r", "-z", "--name-only", "--end-of-options", treeOID)
+	if errors.Is(streamErr, errGitTreeFallbackLimit) {
+		idx.aliases = nil
+	} else if streamErr != nil {
+		return "", nil, streamErr
 	}
-	return paths, nil
+	if ctx.Err() != nil {
+		return "", nil, ctx.Err()
+	}
+
+	sharedGitTreeAliases.put(cacheKey, idx)
+	return treeOID, idx, nil
 }
 
-func (fr *FileReader) resolveGitFallbackPath(ctx context.Context, rawPath, cleanRel string) (string, bool, error) {
-	if ctx.Err() != nil {
+func (fr *FileReader) resolveGitFallbackPath(ctx context.Context, runner *gitcmd.Runner, rawPath, cleanRel string) (string, bool, error) {
+	if err := ctx.Err(); err != nil {
+		return "", false, err
+	}
+	if !strings.Contains(rawPath, "\\") {
 		return "", false, nil
 	}
 	winNorm := normalizePath(rawPath)
@@ -430,17 +563,24 @@ func (fr *FileReader) resolveGitFallbackPath(ctx context.Context, rawPath, clean
 		return "", false, fmt.Errorf("file path %q is outside repository", rawPath)
 	}
 
-	treePaths, err := fr.listGitTreePaths(ctx)
+	treeOID, idx, err := fr.gitTreeAliasIndex(ctx, runner)
 	if err != nil {
+		if ctx.Err() != nil {
+			return "", false, ctx.Err()
+		}
 		return "", false, nil
 	}
 
 	var matches []string
-	for _, entry := range treePaths {
-		if normalizePath(entry) == winNorm {
-			matches = append(matches, entry)
-		}
+	if aliases := idx.aliases[winNorm]; len(aliases) > 0 {
+		matches = append(matches, aliases...)
 	}
+	if kind, _, kindErr := runner.RunSplit(ctx, fr.RepoDir, "--literal-pathspecs", "ls-tree", "--full-tree", "--format=%(objecttype)", "--end-of-options", treeOID, "--", winNorm); kindErr == nil && kind == "blob\n" {
+		matches = append(matches, winNorm)
+	} else if ctx.Err() != nil {
+		return "", false, ctx.Err()
+	}
+
 	switch len(matches) {
 	case 0:
 		return "", false, nil
@@ -501,7 +641,7 @@ func (fr *FileReader) readGitBlob(ctx context.Context, rawPath string, consume f
 	}
 	switch kind {
 	case "":
-		target, resolved, fallbackErr := fr.resolveGitFallbackPath(ctx, rawPath, cleanRel)
+		target, resolved, fallbackErr := fr.resolveGitFallbackPath(ctx, runner, rawPath, cleanRel)
 		if fallbackErr != nil {
 			return "", fallbackErr
 		}

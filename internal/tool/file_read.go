@@ -46,7 +46,7 @@ func (p *FileReadProvider) Execute(ctx context.Context, args map[string]any) (st
 
 func (p *FileReadProvider) execute(ctx context.Context, args map[string]any) (string, error) {
 	rawPath, _ := args["file_path"].(string)
-	if !isGitTreeRoot(rawPath) && cleanNativeRepoPath(rawPath) == "" {
+	if rawPath == "" {
 		return "Error: file_path is required", nil
 	}
 

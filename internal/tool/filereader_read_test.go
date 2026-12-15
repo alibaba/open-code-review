@@ -5,6 +5,7 @@ package tool
 
 import (
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -469,5 +470,53 @@ func TestFileReader_POSIXLiteralBackslashOnlyNotSubstituted(t *testing.T) {
 		if lines, _, err := fr.ReadLines(context.Background(), "pkg/util.go", 1, 10); err == nil {
 			t.Errorf("ReadLines(pkg/util.go) = %v, want error instead of substituting literal backslash file", lines)
 		}
+	}
+}
+
+func TestFindWorkspaceNormalizedMatches_RespectsContextCancel(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "pkg"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeTestFile(t, dir, "pkg/util.go", "package pkg\n")
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	_, err := findWorkspaceNormalizedMatches(ctx, dir, "pkg/util.go")
+	if !errors.Is(err, context.Canceled) {
+		t.Errorf("findWorkspaceNormalizedMatches(canceled) err = %v, want context.Canceled", err)
+	}
+}
+
+func TestFileReader_GitTreeAliasCacheReuse(t *testing.T) {
+	dir := t.TempDir()
+	git := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir = dir
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	git("init")
+	git("config", "user.email", "t@t.co")
+	git("config", "user.name", "t")
+	if err := os.MkdirAll(filepath.Join(dir, "pkg"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeTestFile(t, dir, "pkg/util.go", "package pkg\n")
+	git("add", ".")
+	git("commit", "-m", "init")
+	commit := getHeadCommit(t, dir)
+
+	fr := &FileReader{RepoDir: dir, Mode: ModeCommit, Ref: commit}
+	if _, err := fr.Read(context.Background(), `pkg\util.go`); err != nil {
+		t.Fatalf("first Read(pkg\\util.go) failed: %v", err)
+	}
+	// Repeat fallback read on the same commit; should reuse the cached tree alias index.
+	got, err := fr.Read(context.Background(), `.\pkg\util.go`)
+	if err != nil || !strings.Contains(got, "package pkg") {
+		t.Fatalf("second Read(.\\pkg\\util.go) = (%q, %v), want package pkg", got, err)
 	}
 }

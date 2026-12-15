@@ -82,15 +82,17 @@ func (d DiffMap) resolve(path string) (canonical string, diff string, candidates
 		}
 	}
 
-	// Only use Windows-style normalization as a fallback when backslashes
-	// on POSIX make the normalized form differ from the native-cleaned path.
-	nk := normalizePath(path)
-	if nk != "" && nk != pk {
-		if matches := d.byNorm[nk]; len(matches) == 1 {
-			k := matches[0]
-			return k, d.m[k], nil, diffFound
-		} else if len(matches) > 1 {
-			return "", "", append([]string(nil), matches...), diffAmbiguous
+	// Only use Windows-style normalization as a fallback when the query
+	// contains backslashes on POSIX (where normalizePath differs from cleanNativeRepoPath).
+	if strings.Contains(path, "\\") {
+		nk := normalizePath(path)
+		if nk != "" && nk != pk {
+			if matches := d.byNorm[nk]; len(matches) == 1 {
+				k := matches[0]
+				return k, d.m[k], nil, diffFound
+			} else if len(matches) > 1 {
+				return "", "", append([]string(nil), matches...), diffAmbiguous
+			}
 		}
 	}
 

@@ -862,3 +862,28 @@ func TestExecute_LineCapIsUtf8Safe(t *testing.T) {
 		t.Error("cut line is not valid UTF-8: a multibyte rune was split")
 	}
 }
+
+func TestExecute_NonEmptyInvalidPathsUseReaderErrors(t *testing.T) {
+	dir := t.TempDir()
+	fr := &FileReader{RepoDir: dir, Mode: ModeWorkspace}
+	p := NewFileRead(fr)
+
+	for _, tc := range []struct {
+		path    string
+		wantSub string
+	}{
+		{path: "/", wantSub: "empty or invalid"},
+		{path: "./x/../", wantSub: "empty or invalid"},
+		{path: "..", wantSub: "outside repository"},
+	} {
+		t.Run(tc.path, func(t *testing.T) {
+			got, err := p.Execute(context.Background(), map[string]any{"file_path": tc.path})
+			if err == nil {
+				t.Fatalf("Execute(%q) returned (%q, nil), want error containing %q", tc.path, got, tc.wantSub)
+			}
+			if !strings.Contains(err.Error(), tc.wantSub) {
+				t.Errorf("Execute(%q) error = %v, want substring %q", tc.path, err, tc.wantSub)
+			}
+		})
+	}
+}
