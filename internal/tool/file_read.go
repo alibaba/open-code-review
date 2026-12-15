@@ -5,7 +5,6 @@ package tool
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"strings"
 	"unicode/utf8"
@@ -47,7 +46,7 @@ func (p *FileReadProvider) Execute(ctx context.Context, args map[string]any) (st
 
 func (p *FileReadProvider) execute(ctx context.Context, args map[string]any) (string, error) {
 	rawPath, _ := args["file_path"].(string)
-	if cleanNativeRepoPath(rawPath) == "" {
+	if !isGitTreeRoot(rawPath) && cleanNativeRepoPath(rawPath) == "" {
 		return "Error: file_path is required", nil
 	}
 
@@ -73,11 +72,7 @@ func (p *FileReadProvider) execute(ctx context.Context, args map[string]any) (st
 
 	resolvedPath, lines, totalLines, err := p.FileReader.readLinesResolved(ctx, rawPath, int(startLine), maxLines)
 	if err != nil {
-		var ambErr *ambiguousPathError
-		if errors.As(err, &ambErr) {
-			return "", err
-		}
-		return "", fmt.Errorf("file %q not found: %w", rawPath, err)
+		return "", err
 	}
 
 	if totalLines > 0 && int(startLine)-1 >= totalLines {

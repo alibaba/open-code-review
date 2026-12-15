@@ -76,9 +76,9 @@ the task — Copilot picks the skill from its description:
 
 | You say | What the skill runs |
 | --- | --- |
-| "review my changes" | `ocr review --audience agent` (staged, unstaged, untracked) |
+| "review my changes" | `ocr review --audience agent --analysis --format json` (staged, unstaged, untracked) |
 | `42` | `python3 "$SKILL_DIR/scripts/review_pr.py" 42` |
-| "review commit abc123" | `ocr review --commit abc123` |
+| "review commit abc123" | `ocr review --audience agent --commit abc123 --analysis --format json` |
 
 The skill drives `ocr` with its own configured model and reports
 findings grouped by severity. If you would rather not configure a

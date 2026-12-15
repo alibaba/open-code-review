@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+
+	"github.com/alibaba/open-code-review/internal/model"
 )
 
 // diffNotFoundMaxListed bounds how many available paths the not-found message
@@ -115,6 +117,7 @@ func (d DiffMap) Paths() []string {
 // FileReadDiffProvider retrieves diff content by file path from an already-parsed diff set.
 type FileReadDiffProvider struct {
 	diffMap DiffMap
+	Omitted model.SnapshotOmissions
 }
 
 func NewFileReadDiff(dm DiffMap) *FileReadDiffProvider {
@@ -146,6 +149,16 @@ func (p *FileReadDiffProvider) Execute(_ context.Context, args map[string]any) (
 		rawPath, ok := item.(string)
 		if !ok {
 			continue
+		}
+		if err := p.Omitted.ReadError(rawPath); err != nil {
+			fmt.Fprintf(&sb, "Error: %s\n", err)
+			continue
+		}
+		if norm := normalizePath(rawPath); norm != "" && norm != rawPath {
+			if err := p.Omitted.ReadError(norm); err != nil {
+				fmt.Fprintf(&sb, "Error: %s\n", err)
+				continue
+			}
 		}
 		canonical, d, candidates, status := p.diffMap.resolve(rawPath)
 		switch status {

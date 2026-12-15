@@ -60,6 +60,8 @@ func TestIsAllowedExt(t *testing.T) {
 		{".JINJA2", true},
 		{".j2", true},
 		{".J2", true},
+		{".tera", true},
+		{".TERA", true},
 		{".pug", true},
 		{".PUG", true},
 		{".ejs", true},
@@ -244,7 +246,7 @@ func TestAllowlistKeepsEveryTestedExtension(t *testing.T) {
 	tested := []string{
 		".go", ".java", ".ts", ".tsx", ".astro", ".py", ".pyi", ".php", ".phtml",
 		".rs", ".r", ".ets", ".json5", ".jsonc", ".kt", ".kts", ".fs", ".fsi", ".fsx",
-		".ftl", ".ftlh", ".ftlx", ".hbs", ".mustache", ".jinja2", ".j2", ".pug", ".graphql",
+		".ftl", ".ftlh", ".ftlx", ".hbs", ".mustache", ".jinja2", ".j2", ".tera", ".pug", ".graphql",
 		".ejs", ".liquid", ".njk",
 		".haml", ".slim", ".erb",
 		".js", ".jsx", ".c", ".h", ".cpp", ".cc", ".cxx", ".hpp", ".hxx", ".cs",
@@ -350,6 +352,38 @@ func TestIsExcludedPath(t *testing.T) {
 		{"rust benches prefix not excluded", "src/benches_util.rs", false},
 		{"rust benchmark module not excluded", "src/benchmark.rs", false},
 
+		// C/C++ test and benchmark files: GoogleTest and Chromium suffixes
+		// (_test, _unittest), Google Benchmark (_benchmark), and the test/,
+		// tests/ and unittests/ trees that CTest, Catch2 and LLVM projects use.
+		{"cpp gtest suffix", "absl/strings/str_cat_test.cc", true},
+		{"cpp gtest suffix cpp", "src/parser_test.cpp", true},
+		{"cpp tests suffix", "src/parser_tests.cxx", true},
+		{"cpp chromium unittest suffix", "base/strings/string_util_unittest.cc", true},
+		{"cpp google benchmark suffix", "absl/strings/str_cat_benchmark.cc", true},
+		{"c test suffix", "lib/list_test.c", true},
+		{"c test directory", "test/test_list.c", true},
+		{"cpp tests directory", "tests/catch_main.cpp", true},
+		{"cpp nested tests directory header", "libfoo/tests/unit/helpers.hpp", true},
+		{"c test directory header", "test/support/fake_clock.h", true},
+		{"cpp llvm unittests directory", "llvm/unittests/ADT/APIntTest.cpp", true},
+		{"cpp benchmarks directory", "benchmarks/bm_parser.cc", true},
+		{"c bench directory", "bench/throughput.c", true},
+		{"cpp non-test", "src/parser.cc", false},
+		{"c non-test", "src/list.c", false},
+		{"c header non-test", "include/list.h", false},
+		{"cpp contest not excluded", "src/contest.cc", false},
+		{"cpp latest not excluded", "src/latest.cpp", false},
+		{"c test_support header not excluded", "include/test_support.h", false},
+		{"cpp test_support source not excluded", "src/test_support.cc", false},
+		{"cpp unittest prefix not excluded", "src/unittest_main.cc", false},
+		{"cpp benchmark library source not excluded", "src/benchmark.cc", false},
+		{"cpp testing directory not excluded", "src/testing/harness.cc", false},
+		{"cpp contest directory not excluded", "src/contest/parser.cc", false},
+		{"cpp benchmarking directory not excluded", "src/benchmarking/runner.cpp", false},
+		// The directory patterns are extension-scoped so CUDA/HIP kernels kept
+		// under tests/ stay reviewable (see the CUDA cases below).
+		{"cuda kernel in tests not caught by cpp pattern", "tests/kernels/attention.cu", false},
+
 		// Prisma schemas have no conventional default test-file exclusion.
 		{"prisma schema", "prisma/schema.prisma", false},
 
@@ -373,6 +407,11 @@ func TestIsExcludedPath(t *testing.T) {
 		{"pug fixture", "test/fixtures/page.pug", true},
 		{"pug template in tests directory", "tests/templates/page.pug", false},
 		{"pug template in test directory", "test/templates/page.pug", false},
+
+		// Tera has no extension-specific test-path convention either.
+		{"tera fixture", "test/fixtures/page.html.tera", true},
+		{"tera template", "templates/page.html.tera", false},
+		{"tera template in tests directory", "tests/templates/page.tera", false},
 
 		// EJS/Liquid/Nunjucks use the shared fixture and dependency exclusions.
 		{"ejs fixture", "test/fixtures/card.ejs", true},
@@ -506,11 +545,7 @@ func TestIsExcludedPath(t *testing.T) {
 		{"move build pattern does not catch java", "build/classes/com/example/Foo.java", false},
 		{"move build pattern does not catch go", "build/main.go", false},
 
-		// Jsonnet vendored dependencies (written by `jb install`, wiped by `rm -rf vendor`).
-		// This used to be extension-scoped to keep vendored Go and PHP sources reviewable.
-		// #1494 reversed that on purpose: vendor/ is a dependency directory whatever the
-		// language inside it, and those two cases below now expect exclusion. The narrow
-		// **/vendor/**/*.{jsonnet,libsonnet} pattern is gone, superseded by **/vendor/**.
+		// Vendor directories contain dependencies regardless of language.
 		{"jsonnet vendor root", "vendor/github.com/grafana/jsonnet-libs/ksonnet-util/kausal.libsonnet", true},
 		{"jsonnet vendor nested dir", "jsonnet/vendor/foo/main.jsonnet", true},
 		{"jsonnet non-vendor lib", "lib/config.libsonnet", false},
@@ -626,12 +661,8 @@ func TestIsExcludedPath(t *testing.T) {
 		{"hdl tb without underscore not excluded", "rtl/tbench.v", false},
 		{"hdl tb substring mid-name not excluded", "rtl/outbound.v", false},
 
-		// Dependency directories and build output (#1494). Files inside these
-		// carry ordinary .js/.ts/.json/.css extensions, so the extension gate
-		// passes them through and only a path pattern stops them. The real case
-		// that prompted this: extensions/frontend/node_modules was committed
-		// once, and from then on git diff stopped consulting .gitignore for it,
-		// so a single review picked up 389 files.
+		// Tracked dependencies and build output bypass .gitignore and often
+		// have reviewable extensions, so the path alone must exclude them.
 		{"node_modules at root", "node_modules/left-pad/index.js", true},
 		{"node_modules nested in a workspace", "extensions/frontend/node_modules/@babel/core/lib/index.js", true},
 		{"node_modules nested at depth", "a/b/c/d/node_modules/pkg/dist/index.js", true},
@@ -691,8 +722,7 @@ func TestIsExcludedPath(t *testing.T) {
 		{"node_modules in a filename", "src/node_modules_helper.ts", false},
 		{"min in a filename is not minified", "src/minified.ts", false},
 		{"lockfile lookalike", "src/package-lock-utils.ts", false},
-		// #1494 leaves these two out on purpose: plenty of projects keep
-		// hand-written sources in them, including this repository's bin/ocr.js.
+		// These directories can hold hand-written sources such as bin/ocr.js.
 		{"bin is reviewed", "bin/ocr.js", false},
 		{"build is reviewed", "build/index.js", false},
 
