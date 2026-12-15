@@ -11,6 +11,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/alibaba/open-code-review/internal/ocrhome"
@@ -354,6 +355,10 @@ func NewResolver(repoDir, customRulePath string, opts ResolverOptions) (LoadedRe
 // buildFileFilter picks the highest-priority layer that has any include/exclude
 // configured. Priority order: custom (--rule) > project > global.
 func buildFileFilter(layers ...*ProjectRule) *FileFilter {
+	return buildFileFilterFor(os.Stderr, runtime.GOOS, layers...)
+}
+
+func buildFileFilterFor(w io.Writer, goos string, layers ...*ProjectRule) *FileFilter {
 	for _, pr := range layers {
 		if pr == nil {
 			continue
@@ -361,6 +366,8 @@ func buildFileFilter(layers ...*ProjectRule) *FileFilter {
 		if len(pr.Include) == 0 && len(pr.Exclude) == 0 {
 			continue
 		}
+		pathutil.WarnPatternBackslashes(w, goos, `rule.json "include"`, pr.Include)
+		pathutil.WarnPatternBackslashes(w, goos, `rule.json "exclude"`, pr.Exclude)
 		f := &FileFilter{}
 		for _, p := range pr.Include {
 			f.Include = append(f.Include, strings.ToLower(p))
