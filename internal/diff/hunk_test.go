@@ -294,19 +294,19 @@ diff --git a/b.go b/b.go
 }
 
 func TestParseHunks_MergedTypeChangeQuotedAndUnquotedHeaders(t *testing.T) {
-	raw := `diff --git "a/caf\303\251.go" "b/caf\303\251.go"
-deleted file mode 120000
---- "a/caf\303\251.go"
-+++ /dev/null
-@@ -1 +0,0 @@
--target
-diff --git a/café.go b/café.go
-new file mode 100644
---- /dev/null
-+++ b/café.go
-@@ -0,0 +1,2 @@
-+package main
-+func F() {}`
+	raw := "diff --git \"a/caf\\303\\251.go\" \"b/caf\\303\\251.go\"\n" +
+		"deleted file mode 120000\n" +
+		"--- \"a/caf\\303\\251.go\"\n" +
+		"+++ /dev/null\n" +
+		"@@ -1 +0,0 @@\n" +
+		"-target\n" +
+		"diff --git a/caf\xc3\xa9.go b/caf\xc3\xa9.go\n" +
+		"new file mode 100644\n" +
+		"--- /dev/null\n" +
+		"+++ b/caf\xc3\xa9.go\n" +
+		"@@ -0,0 +1,2 @@\n" +
+		"+package main\n" +
+		"+func F() {}"
 
 	hunks := ParseHunks(raw)
 	if len(hunks) != 2 {
