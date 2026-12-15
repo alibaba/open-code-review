@@ -71,7 +71,9 @@ ocr review --audience agent --analysis --format json --background "business cont
 
 Omit `--analysis` for `--preview`, `--resume`, or `--format sarif`, and when the user explicitly asks to skip analysis. An explicit `--format text` still supports Analysis. If the caller explicitly requests an incompatible combination, explain the conflict instead of changing their target or format. Preserve their repository, revisions, background, and output path.
 
-In workspace mode, Review and Analysis read the same snapshot taken at startup, not later edits. External MCP tools are not started for snapshot reads. If the CLI cannot capture the snapshot on a fresh run, it continues Review on the live workspace and reports an Analysis diagnostic. Report that result; do not launch a second review.
+Workspace Review always uses a snapshot taken at startup; `--analysis` adds a task reading the same capture. Later edits are not included. External MCP tools are not started. If capture fails, report the error: neither task runs, and there is no live-read fallback.
+
+Report files excluded with `snapshot_size_limit` as not captured, not missing or reviewed. An oversized untracked `.gitattributes` stops capture rather than changing how Git interprets other files. Project rules and their validated references are frozen separately at startup; Git-ignored rule inputs are not reviewable code.
 
 **Output mode:**
 
@@ -190,7 +192,7 @@ Beyond the common flags above, `ocr review` exposes a few groups of controls. Ru
 - **Don't pass `--audience human`** — it streams progress UI that pollutes output. Always use `--audience agent`.
 - **Comment language follows config** — the `language` config controls review comment language, defaults to `English`, and accepts any language name (for example `English` or `中文`).
 - **Avoid output truncation** — Large review runs produce verbose output. Never pipe command output to `tail` or `head` as it drops review comments from earlier sections. Use `--output <path>` and read it in full.
-- **Resume an interrupted review** — use `ocr review --resume <id>` without `--analysis`. Keep the original revision flags for a commit or range; omit them for a workspace. A workspace resume requires the same base and selected changes. If the parent used a snapshot, resume captures and validates a new one for Review only; it does not rerun Analysis or fall back to live reads. Find the session ID with `ocr session list`.
+- **Resume an interrupted review** — use `ocr review --resume <id>` without `--analysis`. Keep the original revision flags for a commit or range; omit them for a workspace. A workspace resume requires the same base and selected changes. Resume captures a new snapshot and verifies the parent input before reusing checkpoints, including for older live sessions. It does not rerun Analysis or fall back to live reads. Find the session ID with `ocr session list`.
 
 ## Validation
 

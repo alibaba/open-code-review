@@ -1605,7 +1605,6 @@ def publish(result, diff_refs, poster, config, sleep=_sleep):
     log("Successfully posted %d/%d inline comments." % (stats["inline"], len(comments)))
     stats["failed"] = len(failed_comments)
 
-    # Finalize the summary with the complete body.
     header = build_summary_body(
         stats["total"], stats["inline"], stats["summary"],
         stats["skipped"], stats["routed"], stats["failed"], warnings, heading,
@@ -1778,7 +1777,6 @@ def main(argv=None):
     args = parse_args(sys.argv[1:] if argv is None else argv)
     env = os.environ
 
-    # Resolve CI environment.
     gitlab_url = env.get("CI_SERVER_URL", "https://gitlab.com")
     project_id = env.get("CI_PROJECT_ID", "")
     mr_iid = env.get("CI_MERGE_REQUEST_IID", "")
@@ -1806,7 +1804,6 @@ def main(argv=None):
 
     config = build_config(env)
 
-    # Read OCR result.
     try:
         result = load_review_result(args.input)
     except (FileNotFoundError, json.JSONDecodeError) as e:

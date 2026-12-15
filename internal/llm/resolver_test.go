@@ -2741,12 +2741,7 @@ func TestResolveEndpoint_RedundantRetryCodesFiltered(t *testing.T) {
 	}
 }
 
-// Issue #1395: an environment generated with CRLF line endings (a .env file, a
-// Windows shell wrapper, a CI variable) can carry a trailing "\r". Endpoint
-// values used to reach url.Parse and the auth header verbatim, so a single
-// stray CR failed every file of a review with an opaque
-// "net/url: invalid control character in URL" that named neither the
-// environment nor the variable. Every subtest here fails on the pre-fix code.
+// CRLF environment files can leave a trailing carriage return in a URL or auth header.
 func TestResolveEndpoint_EnvValuesAreTrimmed(t *testing.T) {
 	const cr = "\r"
 

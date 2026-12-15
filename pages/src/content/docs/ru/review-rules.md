@@ -337,6 +337,7 @@ OCR использует [`bmatcuk/doublestar/v4`](https://pkg.go.dev/github.com
 | `**/*.{ftl,ftlh,ftlx}`                          | `freemarker.md` — шаблоны FreeMarker (SSTI / XSS / обработка null).                              |
 | `**/*.{hbs,mustache}`                           | `handlebars_mustache.md` — шаблоны Handlebars и Mustache.                                        |
 | `**/*.{jinja2,j2}`                              | `jinja.md` — шаблоны Jinja                                                                       |
+| `**/*.tera`                                     | `tera.md` — шаблоны Tera                                                                         |
 | `**/*.pug`                          | `pug.md` — шаблоны Pug.                                                                          |
 | `**/*.{ejs,liquid,njk}`                         | `ejs_liquid_njk.md` — шаблоны EJS, Liquid и Nunjucks (SSTI / XSS / экранирование). |
 | `**/*.{haml,slim}`                              | `haml_slim.md` — шаблоны HAML и Slim (SSTI / XSS / экранирование / семантика отступов). |

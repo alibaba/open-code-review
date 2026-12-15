@@ -123,16 +123,10 @@ function stripFrontmatter(md: string): string {
   return md;
 }
 
-/**
- * Get the markdown content for a doc slug from the loaded language content.
- */
 export function getDocContent(slug: DocSlug, loaded: LoadedDocContent): string {
   return stripFrontmatter(rawFor(slug, loaded));
 }
 
-/**
- * Get the title from frontmatter
- */
 export function getDocTitle(slug: DocSlug, loaded: LoadedDocContent): string {
   const raw = rawFor(slug, loaded);
   if (raw.startsWith('---')) {
@@ -183,7 +177,6 @@ export function searchDocs(query: string, loaded: LoadedDocContent): DocSearchRe
     const content = isTurkish ? body.normalize() : body;
     const idx = isTurkish ? foldTurkishDocument(content).search(turkishPattern) : content.toLowerCase().indexOf(lowerQuery);
     if (idx !== -1) {
-      // Extract snippet around match
       const start = Math.max(0, idx - 30);
       const end = Math.min(content.length, idx + query.length + 60);
       let snippet = content.slice(start, end).replace(/[#*_`[\]()]/g, '').replace(/\n/g, ' ').trim();

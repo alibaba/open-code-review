@@ -36,7 +36,6 @@ func TestParseHunks_SingleHunk(t *testing.T) {
 		t.Fatalf("expected 4 lines, got %d", len(h.Lines))
 	}
 
-	// Check line types in order
 	expected := []HunkLineType{HunkContext, HunkDeleted, HunkAdded, HunkContext}
 	for i, lt := range expected {
 		if h.Lines[i].Type != lt {

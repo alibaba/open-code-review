@@ -40,7 +40,6 @@ func validateAnalysisOptions(opts reviewOptions) error {
 }
 
 type analysisRequest struct {
-	snapshotErr                         error
 	input                               behaviortask.Input
 	endpoint                            llm.ResolvedEndpoint
 	rawHolder                           *llm.RawHolder
@@ -127,9 +126,6 @@ func (execution *analysisExecution) prepare(ctx context.Context, request analysi
 	execution.fallback.SessionID = request.reviewID
 	if err := execution.artifacts.Save(execution.fallback, "started"); err != nil {
 		return err
-	}
-	if request.snapshotErr != nil {
-		return errors.Join(diff.ErrWorkspaceSnapshot, request.snapshotErr)
 	}
 	input, err = behaviortask.PrepareInput(ctx, input)
 	if err != nil {

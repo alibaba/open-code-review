@@ -233,21 +233,8 @@ func TestOTLPSignalURL(t *testing.T) {
 	}
 }
 
-// TestInitOTLPHTTPProviders_HonoursBasePath is the regression test for the bug this
-// exporter had: WithEndpoint takes a bare host:port, so a base path in
-// OTEL_EXPORTER_OTLP_ENDPOINT was discarded and every span went to /v1/traces at the
-// root of the host. Backends addressed through a path prefix therefore answered 404
-// and no telemetry arrived, with nothing in the exporter to say why.
-//
-// The assertion is on the request path the collector actually receives, because that is
-// the thing that was wrong — a unit test of the URL helper alone would not have caught
-// it, since the helper did not exist and the discarding happened in the exporter option.
-//
-// It also covers the TLS decision that moved into WithEndpointURL. httptest.NewServer
-// speaks plaintext and its URL carries an http:// scheme, so the request only arrives if
-// Insecure was resolved to true from that scheme — which is what the explicit
-// WithInsecure call used to do. A regression there shows up here as a timeout rather
-// than as a wrong path.
+// Assert at the collector: a host-only exporter option can discard the path
+// after URL parsing. The plaintext server also checks that http:// disables TLS.
 func TestInitOTLPHTTPProviders_HonoursBasePath(t *testing.T) {
 	const basePath = "/api/public/otel"
 

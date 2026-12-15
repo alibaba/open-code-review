@@ -30,16 +30,9 @@ func (d fileDecision) retained() bool {
 	return d.Reason == ExcludeNone || d.Reason == ExcludeDeleted
 }
 
-// selectFiles is the review's one deterministic pre-dispatch selection: for
-// every changed file it applies the static path/extension gates, the deletion
-// check and the per-file diff-size ceiling, returning one decision per input
-// diff in input order.
-//
-// It is pure — no output, no mutation, no git or LLM access — so `--preview`
-// and the real run consume the same answer instead of each deriving their own,
-// which is what let the two drift (#782). Everything that cannot be known
-// before dispatch stays out: aggregate budget exhaustion, resume reuse and
-// provider failures are execution outcomes, not selection.
+// selectFiles returns one decision per diff in input order. Keep selection
+// pure so preview and review agree before dispatch. Budget exhaustion,
+// resume reuse and provider failures are execution outcomes.
 func (a *Agent) selectFiles(diffs []model.Diff) []fileDecision {
 	limit := llmloop.PromptTokenLimit(a.args.Template.MaxTokens)
 	decisions := make([]fileDecision, 0, len(diffs))
@@ -68,6 +61,13 @@ func (a *Agent) selectFiles(diffs []model.Diff) []fileDecision {
 // survives all of them. It answers only what the path and the diff header say;
 // the size gate lives in selectFiles because it needs the resolved token limit.
 func (a *Agent) whyExcluded(d model.Diff) ExcludeReason {
+	if snapshot := a.args.WorkspaceSnapshot; snapshot != nil && snapshot.Omitted[d.NewPath] {
+		return model.ExcludeSnapshotSize
+	}
+	return a.staticExclusion(d)
+}
+
+func (a *Agent) staticExclusion(d model.Diff) ExcludeReason {
 	if d.IsBinary {
 		return ExcludeBinary
 	}
@@ -103,8 +103,9 @@ func (a *Agent) whyExcluded(d model.Diff) ExcludeReason {
 
 // selectionCounts is the run-level rollup of one selection pass.
 type selectionCounts struct {
-	Selected int // files that enter the selected set
-	TooLarge int // files dropped by the per-file diff-size ceiling
+	Selected    int // files that enter the selected set
+	TooLarge    int // files dropped by the per-file diff-size ceiling
+	NotCaptured int
 }
 
 // summarizeSelection returns the diffs the run keeps working with, plus the
@@ -121,6 +122,8 @@ func summarizeSelection(decisions []fileDecision) ([]model.Diff, selectionCounts
 			counts.Selected++
 		case dec.Reason == ExcludeTooLarge:
 			counts.TooLarge++
+		case dec.Reason == model.ExcludeSnapshotSize:
+			counts.NotCaptured++
 		}
 	}
 	return kept, counts

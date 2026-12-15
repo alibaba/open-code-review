@@ -1,17 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 alibaba/open-code-review Contributors
 
-// This file guards the contract against drift from the real OCR CLI.
-//
-// TestRealOCRReviewShapeDecodes and TestRealOCRScanShapeDecodes are
-// deterministic fixtures taken from the phase 1 CLI Contract. They run
-// everywhere and fail if the DTO stops matching the documented real output
-// shape, including the summary object and the content/start_line fields.
-//
-// TestRealOCRBinaryScanMultiplePaths is opt-in: set OCR_BINARY to a real ocr
-// binary (for example ../dist/opencodereview) to run it. It exercises the
-// adapter's own argv against the real CLI, which is how the --path
-// comma-joining rule is verified end to end.
+// Set OCR_BINARY to a real CLI (e.g. ../dist/opencodereview) to verify
+// comma-joined --path arguments end to end alongside the decoding fixtures.
 package contract_test
 
 import (
