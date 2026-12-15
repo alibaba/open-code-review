@@ -32,9 +32,6 @@ func validateAnalysisOptions(opts reviewOptions) error {
 	if opts.resume != "" || opts.preview {
 		return fmt.Errorf("--analysis cannot be combined with --resume or --preview")
 	}
-	if reviewModeFromOptions(opts) == session.ReviewModeWorkspace {
-		return fmt.Errorf("--analysis is not available in workspace mode; omit --analysis to review uncommitted changes, or use --commit <sha> or --from <base> [--to <head>] to analyze committed changes")
-	}
 	format := strings.ToLower(strings.TrimSpace(opts.outputFormat))
 	if format != "text" && format != "json" {
 		return fmt.Errorf("--analysis supports only --format text or json")
@@ -58,7 +55,7 @@ func analysisInputForReview(cc *commonContext, opts reviewOptions, runtime *llmR
 		input.ExcludePatterns = append([]string(nil), cc.FileFilter.Exclude...)
 	}
 	if opts.background != "" {
-		input.Contexts = []behaviortask.Context{{ID: "background", Kind: "background", Source: "review background input", Version: "v1", CollectedAt: time.Now().UTC().Format(time.RFC3339), Content: opts.background}}
+		input.Contexts = []behaviortask.Context{{ID: "background", Kind: "background", Source: "review background input", CollectedAt: time.Now().UTC().Format(time.RFC3339), Content: opts.background}}
 	}
 	return analysisRequest{
 		input: input, endpoint: runtime.Endpoint, rawHolder: runtime.RawHolder, maxTokens: cc.Template.MaxTokens,
@@ -82,8 +79,7 @@ func newAnalysisExecution(request analysisRequest) *analysisExecution {
 	execution := &analysisExecution{timeout: request.timeout,
 		fallback: behaviortask.Result{
 			SchemaVersion: behaviortask.SchemaVersion, SubmissionStatus: "not_submitted", StopReason: "preparation", Model: request.model,
-			Comparison: behaviortask.Comparison{Repository: input.RepoDir, Mode: input.Mode,
-				Old: input.Resolution.ResolvedBase, Head: input.Resolution.ResolvedHead, BaseIsEmpty: input.Resolution.BaseIsEmpty},
+			Comparison: input.Comparison(),
 		},
 	}
 	execution.initialize = func(ctx context.Context) error {

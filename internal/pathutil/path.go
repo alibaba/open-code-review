@@ -4,6 +4,8 @@
 package pathutil
 
 import (
+	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -49,5 +51,45 @@ func sameFileWithinBase(base, target string) bool {
 			return false
 		}
 		cur = parent
+	}
+}
+
+// Outside character classes, escaped '*' and '?' are likely Windows path
+// separators before wildcards: neither character is legal in a Windows name.
+const plausibleEscapes = `[]{}\!,/`
+
+func patternBackslashIssue(pattern string) bool {
+	inClass, escaped := false, false
+	for _, char := range pattern {
+		if escaped {
+			if !inClass && !strings.ContainsRune(plausibleEscapes, char) {
+				return true
+			}
+			escaped = false
+			continue
+		}
+		switch char {
+		case '\\':
+			escaped = true
+		case '[':
+			inClass = true
+		case ']':
+			inClass = false
+		}
+	}
+	return escaped
+}
+
+// WarnPatternBackslashes flags likely Windows separators without rewriting
+// patterns, since a backslash may be an intentional glob escape.
+func WarnPatternBackslashes(w io.Writer, goos, origin string, patterns []string) {
+	if goos != "windows" {
+		return
+	}
+	for _, pattern := range patterns {
+		if !patternBackslashIssue(pattern) {
+			continue
+		}
+		fmt.Fprintf(w, "[ocr] WARNING: %s pattern %q contains backslashes. Glob patterns treat '\\' as an escape. If you intended a path separator, use '/' instead.\n", origin, pattern)
 	}
 }

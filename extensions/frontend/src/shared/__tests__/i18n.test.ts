@@ -18,3 +18,19 @@ describe('Turkish display locale', () => {
     expect(resolveLocale('unsupported')).toBe('en');
   });
 });
+
+describe('Brazilian Portuguese display locale', () => {
+  test.each(['pt', 'pt-br', 'pt-BR', 'PT-BR'])('resolves %s and renders Brazilian Portuguese UI', raw => {
+    const locale = resolveLocale(raw);
+    expect(locale).toBe('pt-br');
+    expect(toHtmlLang(locale)).toBe('pt-BR');
+    expect(t(locale, 'ext.comment.applyWorkspaceOnly')).not.toBe(t('en', 'ext.comment.applyWorkspaceOnly'));
+  });
+
+  test('preserves interpolation parameters', () => {
+    expect(t('pt-br', 'ext.deleteProviderConfirm')).toContain('{name}');
+    expect(t('pt-br', 'ext.comment.jumpLineUnresolved')).toContain('{path}');
+    expect(t('pt-br', 'ext.git.hoursAgo')).toContain('{h}');
+    expect(t('pt-br', 'ext.git.daysAgo')).toContain('{d}');
+  });
+});

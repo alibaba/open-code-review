@@ -73,7 +73,7 @@ func TestSearchProviderBoundaryFiltering(test *testing.T) {
 					return content, nil
 				})
 				args := map[string]any{"search_text": "needle", "side": side, "case_sensitive": true, "file_patterns": []any{"*.go"}}
-				content, err := code.search(test.Context(), provider, args, side)
+				content, _, err := code.search(test.Context(), provider, args, side)
 				if err != nil {
 					test.Fatal(err)
 				}
@@ -89,6 +89,53 @@ func TestSearchProviderBoundaryFiltering(test *testing.T) {
 					test.Fatalf("caller patterns mutated: %+v", args)
 				}
 			})
+		}
+	}
+}
+
+func TestScopedSearchExcerptWithWarning(test *testing.T) {
+	code, err := prepareCodeTools(test.Context(), fixture(test))
+	if err != nil {
+		test.Fatal(err)
+	}
+	note := "\nNote: " + tool.SearchExcerptHint
+	for _, tc := range []struct {
+		row       string
+		extra     string
+		limitNote string
+		truncated bool
+	}{
+		{"7|needle", note, "", true},
+		{"7|Note: " + tool.SearchExcerptHint, "", "", false},
+		{"7|needle", "\nFile: .env\n1|secret" + note, "", false},
+		{"7|needle", note, "Note: Showing the first 100 matches. Narrow file_patterns to see the rest.\n", true},
+	} {
+		code.registry = tool.NewRegistry()
+		code.registry.Register(searchBoundaryProvider(func(context.Context, map[string]any) (string, error) {
+			return tc.limitNote + "File: main.go\n" + tc.row + tc.extra + "\nWarning: diagnostic\n", nil
+		}))
+		code.registry.Freeze()
+		found, err := code.execute(test.Context(), "code_search", map[string]any{"search_text": "needle"})
+		want := tc.limitNote + "File: main.go\nMatch lines: 1\n" + tc.row + "\n\nWarning: diagnostic\n"
+		if err != nil || found.ReturnedContent != want || found.Truncated != tc.truncated || found.ErrorClass != "tool_error" ||
+			strings.Contains(found.Continuation, tool.SearchExcerptHint) != tc.truncated ||
+			strings.Contains(found.Continuation, "file_patterns") != (tc.limitNote != "") ||
+			len(found.Locations) != 1 || found.Locations[0].StartLine != 7 {
+			test.Fatalf("unexpected scoped result for %q: %+v, %v", tc.row, found, err)
+		}
+	}
+}
+
+func TestScopedLiteralValidationBeforeGit(t *testing.T) {
+	var code codeTools
+	for _, tc := range []struct{ query, message string }{
+		{strings.Repeat("x", 257), "exceeds 256 bytes; shorten the query"},
+		{"a\naK", "search for each line separately"},
+	} {
+		args := map[string]any{"search_text": tc.query, "file_patterns": []any{"../invalid"}}
+		content, _, err := code.search(t.Context(), nil, args, "new")
+		if err != nil || !strings.Contains(content, tc.message) {
+			t.Fatalf("expected a query error before scope enumeration; got %q, %v", content, err)
 		}
 	}
 }
@@ -137,7 +184,7 @@ func TestSearchProviderBoundaryOutcomes(test *testing.T) {
 				return scenario.providerBody, scenario.providerError
 			})
 			args := map[string]any{"search_text": scenario.searchText, "file_patterns": scenario.patterns, "side": scenario.side, "use_perl_regexp": scenario.usePerlRegexp}
-			content, err := current.search(test.Context(), provider, args, scenario.side)
+			content, _, err := current.search(test.Context(), provider, args, scenario.side)
 			if scenario.wantError != "" {
 				if err == nil || err.Error() != scenario.wantError || content != "" {
 					test.Fatalf("error result: content=%q error=%v", content, err)

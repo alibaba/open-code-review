@@ -58,12 +58,7 @@ func setupRecordingTelemetry(t *testing.T) *tracetest.SpanRecorder {
 	prevProp := otel.GetTextMapPropagator()
 	tp := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
 	otel.SetTracerProvider(tp)
-	// Full global-state restore (#1713 review): shutting down the providers
-	// Init registered flushes and releases exporter resources, and every
-	// global Init replaced goes back to its pre-test value. `initialized`
-	// stays true, which only makes later Init calls no-ops — these tests swap
-	// the tracer provider themselves, and nothing else in the package relies
-	// on Init re-registering.
+	// Release exporters and restore global providers for later tests.
 	t.Cleanup(func() {
 		_ = telemetry.Shutdown(context.Background())
 		otel.SetTracerProvider(prevTP)
@@ -96,9 +91,6 @@ func TestRecordingTelemetryIgnoresOTLPEnvironment(t *testing.T) {
 	}
 }
 
-// TestScanSubtaskSpansDoNotParentToEnumerate guards the trace hierarchy fix for
-// #1710 on the scan side: after scan.enumerate ends, scan.subtask.* spans and
-// post-enumeration events must not parent to the already-ended enumeration span.
 func TestScanSubtaskSpansDoNotParentToEnumerate(t *testing.T) {
 	recorder := setupRecordingTelemetry(t)
 	repo := initTestRepo(t)
@@ -157,10 +149,6 @@ func TestScanSubtaskSpansDoNotParentToEnumerate(t *testing.T) {
 	}
 }
 
-// TestScanSubtaskSpansParentToRunRoot extends the #1710 guard with the
-// affirmative half: under a scan.run root (the span the scan command creates),
-// scan.subtask.* spans must parent to that root — not merely avoid the ended
-// scan.enumerate span (#1713 review).
 func TestScanSubtaskSpansParentToRunRoot(t *testing.T) {
 	recorder := setupRecordingTelemetry(t)
 	repo := initTestRepo(t)
@@ -223,10 +211,6 @@ func TestScanSubtaskSpansParentToRunRoot(t *testing.T) {
 	}
 }
 
-// TestScanNoFilesEventParentsToIncomingContext covers the empty-scan path
-// (#1713 review): with nothing reviewable, the event.scan.no.files event must
-// still fire, and it must parent to the incoming context — not to the already
-// ended scan.enumerate span.
 func TestScanNoFilesEventParentsToIncomingContext(t *testing.T) {
 	recorder := setupRecordingTelemetry(t)
 	repo := initTestRepo(t)

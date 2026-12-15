@@ -147,7 +147,8 @@ type Args struct {
 	// SealedInput pins this run to commit endpoints a pre-flight resolve already
 	// froze, instead of resolving From/To/Commit or workspace HEAD again. Admission
 	// and code tools must use the same immutable endpoints as the diff.
-	SealedInput *diff.InputResolution
+	SealedInput       *diff.InputResolution
+	WorkspaceSnapshot *diff.WorkspaceSnapshot
 
 	// MaxTokensBudget caps the aggregate token usage (input+output) across the
 	// whole run; dispatch stops once the running total + a per-group look-ahead
@@ -179,9 +180,7 @@ type RuntimeConfig struct {
 	Timeout      time.Duration // per-request timeout (0 means client default)
 }
 
-// Agent orchestrates the AI-powered code review. LLM tool-use loop / memory
-// compression / token aggregation now live in internal/llmloop.Runner; this
-// struct holds the diff-side state and orchestrates per-group subtasks.
+// Agent coordinates diff-based review groups and delegates tool use to llmloop.Runner.
 type Agent struct {
 	args            Args
 	diffs           []model.Diff // parsed diffs
@@ -290,7 +289,18 @@ func (a *Agent) Run(ctx context.Context) ([]model.LlmComment, error) {
 
 	// Keep later review work under the incoming parent, not the short-lived parse span.
 	parseCtx, diffSpan := telemetry.StartSpan(ctx, "diff.parse")
-	if err := a.loadDiffs(parseCtx); err != nil {
+	var decisions []fileDecision
+	var kept []model.Diff
+	var counts selectionCounts
+	err := a.loadDiffs(parseCtx)
+	if err == nil {
+		decisions = a.selectFiles(a.diffs)
+		kept, counts = summarizeSelection(decisions)
+		if snapshot := a.args.WorkspaceSnapshot; snapshot != nil {
+			err = snapshot.LoadSelectedContent(parseCtx, a.args.RepoDir, kept)
+		}
+	}
+	if err != nil {
 		diffSpan.End()
 		// The builder already exists (agent.New created session + manifest), but
 		// no item was selected yet. Record the run-level input failure at this
@@ -320,15 +330,10 @@ func (a *Agent) Run(ctx context.Context) ([]model.LlmComment, error) {
 	telemetry.SetAttr(diffSpan, "lines.deleted", int64(a.totalDeletions))
 	diffSpan.End()
 
-	// Build the read-only DiffMap from ALL parsed diffs (before filtering)
-	// so the LLM can query diffs of related but filtered-out files.
+	// Filtered files may still provide context for related changes.
 	a.injectDiffMap()
 	a.args.Tools.Freeze()
 
-	// Apply the one pre-dispatch selection — the same call `--preview` makes —
-	// so the set reported here is the set registerCoverage seals below.
-	decisions := a.selectFiles(a.diffs)
-	kept, counts := summarizeSelection(decisions)
 	totalChanged := len(a.diffs)
 	reviewCount := counts.Selected
 	fmt.Fprintf(stdout.Writer(), "[ocr] %d file(s) changed, reviewing %d in %s\n", totalChanged, reviewCount, a.args.RepoDir)
@@ -352,20 +357,25 @@ func (a *Agent) Run(ctx context.Context) ([]model.LlmComment, error) {
 		switch {
 		case counts.TooLarge > 0:
 			skipReason = "too_large"
+		case counts.NotCaptured > 0:
+			skipReason = string(model.ExcludeSnapshotSize)
 		case len(kept) > 0:
 			skipReason = "deleted"
 		}
 		telemetry.Event(ctx, "review.skipped",
 			telemetry.AnyToAttr("reason", skipReason),
 			telemetry.AnyToAttr("file.count", totalChanged),
-			telemetry.AnyToAttr("too_large.count", counts.TooLarge))
+			telemetry.AnyToAttr("too_large.count", counts.TooLarge),
+			telemetry.AnyToAttr("not_captured.count", counts.NotCaptured))
 	}
 
 	if len(a.diffs) == 0 {
 		// no.files.changed keeps firing for the case it always covered, so existing
 		// consumers are unaffected; it stayed silent when the size gate emptied the
 		// set, which is the reading review.skipped adds.
-		if counts.TooLarge > 0 {
+		if counts.NotCaptured > 0 {
+			fmt.Fprintf(stdout.Writer(), "[ocr] Workspace snapshot omitted %d oversized untracked file(s); no files selected for review.\n", counts.NotCaptured)
+		} else if counts.TooLarge > 0 {
 			fmt.Fprintf(stdout.Writer(), "[ocr] %d file(s) exceeded the token size limit; nothing left to review. Skipping review.\n", counts.TooLarge)
 		} else {
 			fmt.Fprintln(stdout.Writer(), "[ocr] No supported files changed. Skipping review.")
@@ -422,7 +432,6 @@ func (a *Agent) Run(ctx context.Context) ([]model.LlmComment, error) {
 	a.session.RecordResumeLineage(session.NewResumeLineage(
 		a.args.Resume, a.session.SessionID, a.args.Provider, a.args.Model))
 
-	// Step 2: Dispatch per-group subtasks concurrently
 	comments, err := a.dispatchSubtasks(ctx)
 	if len(comments) > 0 {
 		telemetry.RecordCommentsGenerated(ctx, int64(len(comments)))
@@ -574,7 +583,7 @@ func (a *Agent) newDiffProvider() *diff.Provider {
 	// the sealed base already is that merge-base and merge-base(base, head) is base
 	// whenever base is an ancestor of head; commit mode keeps its first-parent
 	// comparison, which is derived from the commit rather than from its spelling.
-	// Workspace mode seals only its base and keeps reading the live working tree.
+	// Workspace mode has no user-authored new revision.
 	from, to, commit := a.args.From, a.args.To, a.args.Commit
 	if s := a.args.SealedInput; s != nil && s.ResolvedHead != "" {
 		switch {
@@ -602,18 +611,27 @@ func (a *Agent) newDiffProvider() *diff.Provider {
 func (a *Agent) loadDiffs(ctx context.Context) error {
 	provider := a.newDiffProvider()
 
-	parsed, err := provider.GetDiff(ctx)
-	if err != nil {
-		return fmt.Errorf("get diffs: %w", err)
+	if snapshot := a.args.WorkspaceSnapshot; snapshot != nil {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		a.diffs = snapshot.Diffs()
+		a.inputResolution = snapshot.Base
+	} else if a.manifestMode() == session.InputModeWorkspace {
+		return errors.New("workspace review requires a captured snapshot")
+	} else {
+		parsed, err := provider.GetDiff(ctx)
+		if err != nil {
+			return fmt.Errorf("get diffs: %w", err)
+		}
+		a.diffs = parsed
+		a.inputResolution = provider.ResolveInput(ctx)
 	}
-
-	a.diffs = parsed
 
 	// Freeze this run's real commit endpoints and repository identity while the
 	// git-backed provider and a live context are in hand; finalizeManifest reads
 	// these (never re-resolving) so the manifest records the input as it was at
 	// dispatch time, even on a later skipped or failed path.
-	a.inputResolution = provider.ResolveInput(ctx)
 	a.repoRemoteIdentity = provider.RemoteIdentity(ctx)
 
 	for i := range a.diffs {
@@ -622,22 +640,30 @@ func (a *Agent) loadDiffs(ctx context.Context) error {
 		a.totalDeletions += d.Deletions
 	}
 
-	return nil
+	return ctx.Err()
 }
 
 // injectDiffMap builds a read-only DiffMap from parsed diffs and sets it
 // on the FileReadDiffProvider. Must be called after loadDiffs and before
 // any concurrent access to the registry.
 func (a *Agent) injectDiffMap() {
+	var omitted model.SnapshotOmissions
+	if snapshot := a.args.WorkspaceSnapshot; snapshot != nil {
+		omitted = snapshot.Omitted
+	}
 	m := make(map[string]string, len(a.diffs))
 	for i := range a.diffs {
 		d := &a.diffs[i]
+		if omitted[d.NewPath] {
+			continue
+		}
 		m[effectivePath(*d)] = d.Diff
 	}
 	dm := tool.NewDiffMap(m)
 	if p, ok := a.args.Tools.Get(tool.FileReadDiff.Name()); ok {
 		if frd, ok := p.(*tool.FileReadDiffProvider); ok {
 			frd.SetDiffMap(dm)
+			frd.Omitted = omitted
 		}
 	}
 }
@@ -665,7 +691,6 @@ func (a *Agent) dispatchSubtasks(ctx context.Context) ([]model.LlmComment, error
 
 	toDispatch := a.applyResume(a.diffs)
 
-	// Filter out deleted files before grouping.
 	var nonDeleted []model.Diff
 	for _, d := range toDispatch {
 		if !d.IsDeleted {
@@ -673,7 +698,6 @@ func (a *Agent) dispatchSubtasks(ctx context.Context) ([]model.LlmComment, error
 		}
 	}
 
-	// Group files semantically via LLM.
 	groupResult := groupDiffs(ctx, nonDeleted, a.args.LLMClient, a.args.Model,
 		a.args.Template, llmloop.PromptTokenLimit(a.args.Template.MaxTokens),
 		&groupingSessionOpts{session: a.session, provider: a.args.Provider, model: a.args.Model})
@@ -909,19 +933,19 @@ func (a *Agent) applyResume(diffs []model.Diff) []model.Diff {
 			toDispatch = append(toDispatch, d)
 			continue
 		}
-		fingerprint := reviewItemFingerprint(mode, d)
 		// ReusableItem, not Item: coverage lives in the parent manifest, so a
 		// checkpoint line the parent's manifest did not settle as completed or
 		// reused is not evidence of anything and its file is reviewed again.
-		item, ok := resume.ReusableItem(fingerprint)
-		if !ok {
+		parent, equivalent := a.args.WorkspaceSnapshot.ReusableParentDiff(d)
+		item, ok := resume.ReusableItem(reviewItemFingerprint(mode, parent))
+		if !equivalent || !ok {
 			toDispatch = append(toDispatch, d)
 			continue
 		}
 		for _, cm := range item.Comments {
 			a.args.CommentCollector.Add(cm)
 		}
-		a.session.RecordReviewItemReused(effectivePath(d), d.OldPath, d.NewPath, fingerprint, resume.SessionID, item.Comments)
+		a.session.RecordReviewItemReused(effectivePath(d), d.OldPath, d.NewPath, reviewItemFingerprint(mode, d), resume.SessionID, item.Comments)
 		a.markReused(d)
 		reused++
 	}
@@ -960,6 +984,9 @@ func reviewItemFingerprint(mode string, d model.Diff) string {
 	// multi-file patch. Unified diff content lines always carry a marker, so
 	// trimming CR/LF here removes only that position-dependent delimiter.
 	diffText := strings.TrimRight(d.Diff, "\r\n")
+	if d.WorkspaceRegularAddition {
+		diffText = strings.TrimSuffix(diffText, "\n\\ No newline at end of file")
+	}
 	sum := sha256.Sum256([]byte(mode + "\x00" + d.OldPath + "\x00" + d.NewPath + "\x00" + diffText))
 	return fmt.Sprintf("%x", sum)
 }
@@ -1004,6 +1031,8 @@ func (a *Agent) manifestMode() string {
 func (a *Agent) manifestInput() session.ManifestInput {
 	in := session.ManifestInput{Mode: a.manifestMode()}
 	switch in.Mode {
+	case session.InputModeWorkspace:
+		in.WorkspaceSnapshot = a.args.WorkspaceSnapshot != nil
 	case session.InputModeRange:
 		in.RequestedFrom = a.args.From
 		in.RequestedHead = a.args.To
@@ -1386,23 +1415,25 @@ func resumedFromSession(resume *session.ResumeState) string {
 // confirmed is "" on round 1 (stripped via stripEmptyConfirmedBlock).
 func (a *Agent) buildMainTaskMessages(rule, changeFiles, diffs, planResult, confirmed string) []llm.Message {
 	rawMsgs := a.args.Template.MainTask.Messages
+	replacer := strings.NewReplacer(
+		"{{current_system_date_time}}", a.currentDate,
+		"{{system_rule}}", rule,
+		"{{change_files}}", changeFiles,
+		"{{diffs}}", diffs,
+		"{{requirement_background}}", a.args.Background,
+		"{{plan_guidance}}", planResult,
+		"{{confirmed_comments}}", confirmed,
+	)
 	messages := make([]llm.Message, 0, len(rawMsgs))
 	for _, m := range rawMsgs {
 		content := m.Content
-		content = strings.ReplaceAll(content, "{{current_system_date_time}}", a.currentDate)
-		content = strings.ReplaceAll(content, "{{system_rule}}", rule)
-		content = strings.ReplaceAll(content, "{{change_files}}", changeFiles)
-		content = strings.ReplaceAll(content, "{{diffs}}", diffs)
-		content = strings.ReplaceAll(content, "{{requirement_background}}", a.args.Background)
 		if planResult == "" {
 			content = stripEmptyPlanBlock(content)
 		}
-		content = strings.ReplaceAll(content, "{{plan_guidance}}", planResult)
 		if confirmed == "" {
 			content = stripEmptyConfirmedBlock(content)
 		}
-		content = strings.ReplaceAll(content, "{{confirmed_comments}}", confirmed)
-		messages = append(messages, llm.NewTextMessage(m.Role, content))
+		messages = append(messages, llm.NewTextMessage(m.Role, replacer.Replace(content)))
 	}
 	return messages
 }
@@ -1476,16 +1507,10 @@ func (a *Agent) executeGroupSubtask(ctx context.Context, g FileGroup) (bool, *su
 		return false, nil, ctx.Err()
 	}
 
-	// Build concatenated diffs as per-file XML elements
 	concatenatedDiffs := buildConcatenatedDiffs(g.Diffs)
-
-	// Build change-files list excluding all group members
 	changeFilesExcludingGroup := a.buildChangeFilesExceptGroup(g.Diffs)
-
-	// Merge system rules for all files in the group
 	rule := a.resolveGroupSystemRule(g.Diffs)
 
-	// Phase 1: Plan (skip when changes are below threshold)
 	planEnabled := a.args.Template.PlanTask != nil && len(a.args.Template.PlanTask.Messages) > 0
 	planRequired := a.args.Template.PlanRequired(len(g.Diffs), totalChanged, maxFileChanged)
 
@@ -1514,7 +1539,6 @@ func (a *Agent) executeGroupSubtask(ctx context.Context, g FileGroup) (bool, *su
 			telemetry.AnyToAttr("threshold.group", a.args.Template.PlanModeGroupLineThreshold))
 	}
 
-	// Phase 2: Main task loop (multi-round)
 	if len(a.args.Template.MainTask.Messages) == 0 {
 		return false, nil, errMainTaskEmpty
 	}
@@ -1833,16 +1857,17 @@ func (a *Agent) executeGroupPlanPhase(ctx context.Context, g FileGroup, concaten
 	telemetry.SetAttr(span, "group.label", g.Label)
 
 	pt := a.args.Template.PlanTask
+	replacer := strings.NewReplacer(
+		"{{current_system_date_time}}", a.currentDate,
+		"{{system_rule}}", rule,
+		"{{change_files}}", changeFiles,
+		"{{diffs}}", concatenatedDiffs,
+		"{{requirement_background}}", a.args.Background,
+		"{{plan_tools}}", formatToolDefs(a.args.PlanToolDefs),
+	)
 	messages := make([]llm.Message, 0, len(pt.Messages))
 	for _, m := range pt.Messages {
-		content := m.Content
-		content = strings.ReplaceAll(content, "{{current_system_date_time}}", a.currentDate)
-		content = strings.ReplaceAll(content, "{{system_rule}}", rule)
-		content = strings.ReplaceAll(content, "{{change_files}}", changeFiles)
-		content = strings.ReplaceAll(content, "{{diffs}}", concatenatedDiffs)
-		content = strings.ReplaceAll(content, "{{requirement_background}}", a.args.Background)
-		content = strings.ReplaceAll(content, "{{plan_tools}}", formatToolDefs(a.args.PlanToolDefs))
-		messages = append(messages, llm.NewTextMessage(m.Role, content))
+		messages = append(messages, llm.NewTextMessage(m.Role, replacer.Replace(m.Content)))
 	}
 
 	gk := fileGroupKey(g.Diffs)
@@ -1922,21 +1947,18 @@ func (a *Agent) executeGroupReviewFilter(ctx context.Context, g FileGroup, from 
 	}
 	telemetry.SetAttr(span, "comments.before", len(candidates))
 
-	// Build the comment list for the filter prompt.
 	candidateComments := make([]model.LlmComment, len(candidates))
 	for i, c := range candidates {
 		candidateComments[i] = c.cm
 	}
-	commentsJSON := buildGroupFilterCommentsJSON(candidateComments)
-	concatenatedDiffs := buildConcatenatedDiffs(g.Diffs)
-
+	replacer := strings.NewReplacer(
+		"{{path}}", groupKey,
+		"{{diff}}", buildConcatenatedDiffs(g.Diffs),
+		"{{comments}}", buildGroupFilterCommentsJSON(candidateComments),
+	)
 	messages := make([]llm.Message, 0, len(ft.Messages))
 	for _, m := range ft.Messages {
-		content := m.Content
-		content = strings.ReplaceAll(content, "{{path}}", groupKey)
-		content = strings.ReplaceAll(content, "{{diff}}", concatenatedDiffs)
-		content = strings.ReplaceAll(content, "{{comments}}", commentsJSON)
-		messages = append(messages, llm.NewTextMessage(m.Role, content))
+		messages = append(messages, llm.NewTextMessage(m.Role, replacer.Replace(m.Content)))
 	}
 
 	fs := a.session.GetOrCreateFileSession(groupKey)

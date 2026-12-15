@@ -1,9 +1,9 @@
 # Coding agent plugins
 
-Open Code Review ships platform-specific integrations for Claude Code, Codex,
-Cursor, Google Antigravity, Kimi Code, OpenCode, and QCA Forward. Choose your
-platform below instead of adapting installation instructions written for a
-different agent.
+Open Code Review ships platform-specific integrations for Claude Code,
+GitHub Copilot CLI, Codex, Cursor, Google Antigravity, Kimi Code, OpenCode,
+and QCA Forward. Choose your platform below instead of adapting installation
+instructions written for a different agent.
 
 All integrations require Git 2.41 or later. Install the `ocr` CLI first:
 
@@ -53,6 +53,12 @@ Remove it with `copilot plugin uninstall open-code-review`. See the
 manual installation.
 
 ## Codex
+
+The marketplace installs the self-contained `codex/` directory, not the parent
+directory whose `plugin.json` belongs to Copilot CLI. Both packages bundle a
+copy of the repository's `skills/` tree so each can be installed on its own.
+Update skills at the repository root and copy them into both packages; CI checks
+that the bundled files match, including the PR review helper.
 
 Add this repository as a Codex marketplace, then start Codex:
 
