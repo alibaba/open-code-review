@@ -54,7 +54,10 @@ const availableTranslations: Record<Language, readonly DocSlug[]> = {
   ru: DOC_SLUG_ORDER,
   tr: DOC_SLUG_ORDER,
   pt: DOC_SLUG_ORDER,
-  id: ['quickstart', 'installation', 'configuration', 'chatgpt-preview', 'cli-reference', 'contributing'],
+  id: [
+    'quickstart', 'installation', 'configuration', 'chatgpt-preview', 'cli-reference',
+    'review-rules', 'reviewing-requirements', 'architecture', 'tools', 'viewer', 'telemetry', 'contributing',
+  ],
   // Vietnamese ships UI copy only, so every doc page falls back to English.
   vi: [],
 };
