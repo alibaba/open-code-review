@@ -7,9 +7,11 @@ import { tmpdir } from 'os';
 import path from 'path';
 import { promisify } from 'util';
 import * as vscode from 'vscode';
+import { COMMANDS, SIDEBAR_VIEW_ID } from '@shared/constants';
 import { HostToWebview, WebviewToHost } from '@shared/messages';
 import { FileChange, ReviewMode } from '@shared/types';
 import { initialState, reducer } from '../../../../../frontend/src/webview/store';
+import { activate, deactivate } from '../../extension';
 import { GitService } from '../../services/GitService';
 import { CommentProvider } from '../CommentProvider';
 import { SidebarProvider } from '../SidebarProvider';
@@ -69,6 +71,29 @@ describe('workspace selection', () => {
     } as any);
     return { handle, cli, comments, posts, watch };
   }
+
+  it('registers the sidebar and keeps its configuration panel connected after activation', async () => {
+    const register = jest.spyOn(vscode.window, 'registerWebviewViewProvider');
+    const commands = jest.spyOn(vscode.commands, 'registerCommand');
+    const panels = jest.spyOn(vscode.window, 'createWebviewPanel');
+    try {
+      activate({ extensionUri: first.uri, subscriptions: [] } as unknown as vscode.ExtensionContext);
+      expect(register).toHaveBeenCalledWith(SIDEBAR_VIEW_ID, expect.any(SidebarProvider), expect.anything());
+      const open = commands.mock.calls.find(([id]) => id === COMMANDS.configOpen)?.[1];
+      expect(open).toBeDefined();
+      open!();
+      const panel = panels.mock.results[0].value as vscode.WebviewPanel;
+      const post = jest.spyOn(panel.webview, 'postMessage');
+      const copy = jest.spyOn(vscode.env.clipboard, 'writeText');
+      const receive = jest.mocked(panel.webview.onDidReceiveMessage).mock.calls[0][0];
+      receive({ type: 'copyToClipboard', text: 'project config' });
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(copy).toHaveBeenCalledWith('project config');
+      expect(post).toHaveBeenCalledWith({ type: 'copyDone' });
+    } finally {
+      deactivate();
+    }
+  });
 
   it('runs the CLI from the selected Git root when the workspace is a subdirectory', async () => {
     const nested = { ...second, uri: vscode.Uri.file(path.join(second.uri.fsPath, 'src')) };
@@ -151,6 +176,7 @@ describe('workspace selection', () => {
     const running = handle({ type: 'startReview', options: { mode: ReviewMode.Workspace } });
     await started.promise;
     await handle({ type: 'cancelReview' });
+    expect(cli.cancel).toHaveBeenCalledTimes(1);
     await handle({ type: 'selectWorkspace' });
     cli.review.mock.calls[0][2]({ level: 'info', text: 'late log' });
     pending.resolve(result);
@@ -174,6 +200,7 @@ describe('workspace selection', () => {
     const running = handle({ type: 'startReview', options: { mode: ReviewMode.Workspace } });
     await opening.promise;
     await handle({ type: 'cancelReview' });
+    expect(cli.cancel).not.toHaveBeenCalled();
     await handle({ type: 'selectWorkspace' });
     pending.resolve({} as vscode.TextDocument);
     await running;
@@ -194,6 +221,7 @@ describe('workspace selection', () => {
     await expect(handle({ type: 'startReview', options: { mode: ReviewMode.Workspace } })).resolves.toBeUndefined();
 
     expect(posts).toContainEqual({ type: 'reviewDone', result: reviewed });
+    expect(posts.reduce(reducer, initialState).view).toBe('done');
     expect(posts).toContainEqual({
       type: 'logLine', line: { level: 'warn', text: '[ocr] Unable to display inline comments: Editor is unavailable' },
     });
@@ -220,6 +248,9 @@ describe('workspace selection', () => {
     expect(state.view).toBe('done');
     expect(state.session.result).toEqual(reviewed);
     expect(state.commentJumpable[0]).toBe(false);
+    const edit = jest.spyOn(vscode.workspace, 'applyEdit');
+    await comments.apply(0);
+    expect(edit).not.toHaveBeenCalled();
     comments.dispose();
   });
 
@@ -338,9 +369,22 @@ describe('workspace selection', () => {
     const comments = new CommentProvider();
     const sync = jest.fn();
     comments.onSync(sync);
-    await comments.show([suggestion], { mode: ReviewMode.Commit, commit: 'HEAD' }, git);
-    expect(sync).toHaveBeenCalledWith([{ index: 0, status: 'pending', jumpable: true }]);
-    comments.dispose();
+    const uri = vscode.Uri.file(path.join(cwd, suggestion.path));
+    const editor = { document: { uri }, revealRange: jest.fn() };
+    const input = new vscode.TabInputTextDiff(vscode.Uri.file('parent'), uri);
+    const active = jest.replaceProperty(vscode.window.tabGroups.activeTabGroup, 'activeTab', { input } as vscode.Tab);
+    const visible = jest.replaceProperty(vscode.window, 'visibleTextEditors', []);
+    try {
+      await comments.show([suggestion], { mode: ReviewMode.Commit, commit: 'HEAD' }, git);
+      expect(sync).toHaveBeenCalledWith([{ index: 0, status: 'pending', jumpable: true }]);
+      visible.replaceValue([editor as unknown as vscode.TextEditor]);
+      await comments.jumpTo(0);
+      expect(editor.revealRange).toHaveBeenCalledWith(expect.any(vscode.Range), vscode.TextEditorRevealType.InCenter);
+    } finally {
+      active.restore();
+      visible.restore();
+      comments.dispose();
+    }
   });
 
   it('mounts and applies comments in the reviewed repository after selection changes', async () => {
@@ -349,8 +393,14 @@ describe('workspace selection', () => {
       lineCount: 2, lineAt: () => ({ text: 'second project' }), save: async () => true,
     } as any);
     const apply = jest.spyOn(vscode.workspace, 'applyEdit').mockResolvedValue(true);
+    const controller = vscode.comments.createCommentController('test', 'Test');
+    const createThread = jest.spyOn(controller, 'createCommentThread');
+    jest.spyOn(vscode.comments, 'createCommentController').mockReturnValue(controller);
     const comments = new CommentProvider();
     await comments.show([suggestion], { mode: ReviewMode.Workspace }, secondGit);
+    const thread = createThread.mock.results[0].value as vscode.CommentThread;
+    const dispose = jest.spyOn(thread, 'dispose');
+    expect(thread.collapsibleState).toBe(vscode.CommentThreadCollapsibleState.Expanded);
     (vscode.workspace as any).workspaceFolders = [first];
 
     await comments.apply(0);
@@ -359,6 +409,9 @@ describe('workspace selection', () => {
       `${second.uri.fsPath}/shared.ts`, `${second.uri.fsPath}/shared.ts`,
     ]);
     expect(apply).toHaveBeenCalledTimes(1);
+    expect(thread.contextValue).toBe('applied');
+    expect(thread.collapsibleState).toBe(vscode.CommentThreadCollapsibleState.Collapsed);
     comments.dispose();
+    expect(dispose).toHaveBeenCalledTimes(1);
   });
 });
