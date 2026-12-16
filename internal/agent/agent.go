@@ -891,10 +891,34 @@ dispatchLoop:
 		if comments := a.args.CommentCollector.Comments(); len(comments) > 0 {
 			return comments, nil
 		}
-		return nil, fmt.Errorf("all %d file review(s) failed — check your LLM configuration and API key", dispatched)
+		return nil, fmt.Errorf("all %d file review(s) failed — %s", dispatched, a.allFailedHint())
 	}
 
 	return a.args.CommentCollector.Comments(), nil
+}
+
+// allFailedHint says what to check after every file review failed. When each
+// failed LLM request ended on HTTP 429 the provider is the cause, not the
+// configuration, so the hint names it. Freeze is a repeatable read, and when it
+// cannot build a report yet the generic hint is kept.
+func (a *Agent) allFailedHint() string {
+	const generic = "check your LLM configuration and API key"
+	if a.args.RetryCollector == nil {
+		return generic
+	}
+	report, err := a.args.RetryCollector.Freeze(a.session.SessionID)
+	if err != nil || report == nil || report.FailedRequests == 0 {
+		return generic
+	}
+	for _, request := range report.Requests {
+		if request.Outcome != llm.OutcomeFailed {
+			continue
+		}
+		if last := request.Attempts[len(request.Attempts)-1]; last.ErrorClass != llm.ErrorClassRateLimited {
+			return generic
+		}
+	}
+	return "the LLM provider rate-limited every failed request (HTTP 429); check its rate limits and quota, or retry with a lower --concurrency"
 }
 
 func (a *Agent) recordContextFailure(err error) {
