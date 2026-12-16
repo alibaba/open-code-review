@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 alibaba/open-code-review Contributors
 
+/* The Indonesian docs bundle loads on demand via loadLanguageContent in index.ts.
+ * Keep availableTranslations.id in sync with these keys so pages and search
+ * fall back to English for the remaining articles. id.test.ts checks both lists. */
+
 import type { LocalizedDocs } from './types';
 
 import idQuickstart from './id/quickstart.md';
