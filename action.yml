@@ -53,8 +53,11 @@ inputs:
       llm_extra_headers and llm_reasoning_effort must be empty and
       llm_extra_body must be empty or its default — the resolver reads the
       llm block only when no provider is configured, so a value left set
-      would be stored and silently not apply. llm_model stays required.
-      Requires OpenCodeReview v1.9.8 or newer.
+      would be stored and silently not apply. llm_model stays required. One
+      llm input still applies to a provider run: llm_timeout, which the
+      resolver applies as a global request-timeout override after whichever
+      strategy resolves, provider included. Requires OpenCodeReview v1.9.8 or
+      newer.
     required: false
     default: ''
   aws_region:
@@ -484,6 +487,7 @@ runs:
         echo "Reviewing ${HEAD_SHA} from merge-base ${MERGE_BASE} (base origin/${BASE_REF})"
 
     - name: Validate inputs
+      id: validate
       env:
         REVIEW_TASK_TIMEOUT: ${{ inputs.review_task_timeout }}
         EFFORT_INPUT: ${{ inputs.effort }}
@@ -655,8 +659,14 @@ runs:
             exit 1
           fi
         fi
-        echo "OCR_LLM_PROVIDER=$NORMALIZED_LLM_PROVIDER" >> "$GITHUB_ENV"
-        echo "OCR_AWS_REGION=$NORMALIZED_AWS_REGION" >> "$GITHUB_ENV"
+        # Step outputs, not $GITHUB_ENV: a job-env value outlives this step,
+        # and a second use of the action in the same job with llm_provider
+        # unset could not reliably clear it (an empty `KEY=` assignment does
+        # not shadow a value a previous step exported within the same run).
+        # Step outputs are recomputed on every use of the action, so the
+        # provider of one run can never leak into another.
+        echo "provider=$NORMALIZED_LLM_PROVIDER" >> "$GITHUB_OUTPUT"
+        echo "aws_region=$NORMALIZED_AWS_REGION" >> "$GITHUB_OUTPUT"
 
     - name: Install OpenCodeReview
       shell: bash
@@ -714,8 +724,10 @@ runs:
         # The bedrock provider (native SigV4 auth) shipped in v1.9.8 (#705); on
         # an older release `ocr config set provider bedrock` fails with an
         # unknown-provider error that reads like a typo rather than a version
-        # floor. Same gate shape as the two inputs above.
-        if [ -n "${OCR_LLM_PROVIDER:-}" ] &&
+        # floor. Same gate shape as the two inputs above. Read from the
+        # Validate step output: step-scoped, so a second use of the action in
+        # the same job cannot inherit the first one's provider.
+        if [ -n "${{ steps.validate.outputs.provider }}" ] &&
           (( OCR_VERSION_MAJOR < 1 || (OCR_VERSION_MAJOR == 1 && OCR_VERSION_MINOR < 9) ||
              (OCR_VERSION_MAJOR == 1 && OCR_VERSION_MINOR == 9 && OCR_VERSION_PATCH < 8) )); then
           echo "::error::The llm_provider input requires OpenCodeReview v1.9.8 or newer"
@@ -747,13 +759,22 @@ runs:
         # A built-in provider that authenticates from the job's own credential
         # chain. The resolver reads the llm block only when no provider is
         # configured, so nothing under llm.* is written here — Validate inputs
-        # already refused the inputs that would have been dead config. The
+        # already refused the inputs that would have been dead config. The one
+        # exception is llm_timeout: the resolver applies OCR_LLM_TIMEOUT as a
+        # global request-timeout override after whichever strategy resolves,
+        # provider included, so llm_timeout keeps working on this path. The
         # provider preset carries the base URL, the protocol and the credential
-        # chain; the model belongs to the provider's own entry.
-        if [ -n "${OCR_LLM_PROVIDER:-}" ]; then
-          ocr config set provider "$OCR_LLM_PROVIDER"
-          if [ -n "${OCR_AWS_REGION:-}" ]; then
-            ocr config set "providers.${OCR_LLM_PROVIDER}.aws_region" "$OCR_AWS_REGION"
+        # chain; the model belongs to the provider's own entry. Read from the
+        # Validate step output: step-scoped, so a second use of the action in
+        # the same job cannot inherit the first one's provider.
+        if [ -n "${{ steps.validate.outputs.provider }}" ]; then
+          # `ocr config set provider` clears cfg.Model when the name changes
+          # (config_cmd.go: `if cfg.Provider != value { cfg.Model = "" }`), so
+          # provider must be set BEFORE model — reversed, the model below
+          # would land on the previously active provider's entry.
+          ocr config set provider "${{ steps.validate.outputs.provider }}"
+          if [ -n "${{ steps.validate.outputs.aws_region }}" ]; then
+            ocr config set "providers.${{ steps.validate.outputs.provider }}.aws_region" "${{ steps.validate.outputs.aws_region }}"
           fi
           # After provider: `ocr config set model` writes the active provider's
           # entry, which is where a provider run reads its model from.
@@ -892,10 +913,12 @@ runs:
         # A provider switch points the same llm_model string at a different
         # backend, and a different region can route to a different model
         # version, so both invalidate the checkpoint. Normalized by Validate
-        # inputs, and appended by the script only when a provider is set, so
+        # inputs and read from its step output — step-scoped, so a second use
+        # of the action in the same job cannot inherit the first one's
+        # provider. Appended by the script only when a provider is set, so
         # checkpoints taken before this input existed stay valid.
-        OCR_FP_LLM_PROVIDER: ${{ env.OCR_LLM_PROVIDER }}
-        OCR_FP_AWS_REGION: ${{ env.OCR_AWS_REGION }}
+        OCR_FP_LLM_PROVIDER: ${{ steps.validate.outputs.provider }}
+        OCR_FP_AWS_REGION: ${{ steps.validate.outputs.aws_region }}
         OCR_FP_LANGUAGE: ${{ inputs.language }}
         OCR_FP_LLM_EXTRA_BODY: ${{ inputs.llm_extra_body }}
         # Normalized by Validate inputs, so spellings that mean the same thing
