@@ -97,7 +97,7 @@ stderr への警告のみで、致命的にはなりません。いずれの場�
 |---|---|
 | `plan_task` | plan フェーズが実行された（グループ内で最大のファイルが ≥ `PLAN_MODE_LINE_THRESHOLD`、または 2 ファイル以上で合計 ≥ `PLAN_MODE_GROUP_LINE_THRESHOLD`）。 |
 | `main_task` | すべてのグループ。メインのレビューループ——レビューラウンドごとに 1 パス。 |
-| `verify_task` | 全グループの終了後、候補コメントをまとめて検証した場合。 |
+| `verify_task` | 全グループの終了後に[コメントの検証](../cli-reference/#comment-verification)を実行した場合のみ表示されます。 |
 | `memory_compression_task` | active+compress 領域が予算の 60 % / 80 % を超えた。 |
 | `re_location_task` | ある `code_comment` がアンカーできず、フォールバックの再位置特定が実行された。 |
 

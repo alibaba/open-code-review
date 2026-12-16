@@ -19,7 +19,7 @@ flowchart TD
     D["<b>filter & rules</b><br/><span style='font-size:0.85em'>6-gate filter (selection.go) — drop binaries, secret paths,<br/>excluded paths, unsupported extensions. Pick rule per file.</span>"]
     D2["<b>semantic grouping</b><br/><span style='font-size:0.85em'>One LLM call over file metadata — bundle related<br/>files into groups (max 10 files each)</span>"]
     E["<b>subtask dispatch</b><br/><span style='font-size:0.85em'>For every group in parallel (concurrency=N):<br/>Plan phase (optional) → Main loop × rounds → Candidates</span>"]
-    F["<b>global verification and output</b><br/><span style='font-size:0.85em'>Resolve locations, verify the combined candidates,<br/>then render the selected output format.</span>"]
+    F["<b>global verification and output</b><br/><span style='font-size:0.85em'>Resolve locations, verify candidates if needed,<br/>then render the selected output format.</span>"]
 
     A --> B --> C --> D --> D2 --> E --> F
 ```
@@ -207,7 +207,7 @@ preset de `--effort`:
 | `high` | 3 |
 
 Cada rodada após a primeira roda de novo o `MAIN_TASK` com os apontamentos já
-relatados nas rodadas anteriores em `{{reported_comments}}`, e
+relatados nas rodadas anteriores em `{{confirmed_comments}}`, e
 **sem** o planejamento: um plano tende a funcionar como teto de cobertura depois que os
 problemas óbvios são encontrados. As rodadas param antes quando uma rodada não traz apontamentos
 novos, quando o limite de comentários candidatos é atingido ou quando o
@@ -311,7 +311,7 @@ loop principal de uso de ferramentas nunca fique bloqueado pelo pós-processamen
    pedindo ao modelo que ancore o trecho de novo. Útil para strings
    `existing_code` parafraseadas.
 3. **Resolução final de linhas**: depois que todos os grupos e workers terminam, o OCR resolve as linhas do conjunto de candidatos. Os checkpoints por arquivo guardam os candidatos sem filtragem para a retomada da revisão.
-4. **Verificação global**: uma única tarefa da sessão (`verify_task`) examina os candidatos de todos os grupos. O modelo confronta cada apontamento com o código ou o diff e retorna o veredito e, em caso de duplicata, o ID do candidato mantido. O OCR valida os IDs dos candidatos e as referências entre duplicatas. Mesmo se a verificação terminar antes do previsto, aplica as decisões válidas: remove apontamentos refutados e duplicatas de um comentário confirmado e mantido. Candidatos incertos ou sem decisão permanecem. No modo workspace, o Verify usa o mesmo snapshot da Review. `--no-filter` pula essa etapa.
+4. **Verificação global**: a menos que [a verificação seja pulada](../cli-reference/#comment-verification), uma única tarefa da sessão (`verify_task`) reúne os candidatos de todos os grupos. O modelo prioriza possíveis erros e duplicatas, consultando o código ou o diff só quando isso pode mudar a decisão. Retorna um veredito por candidato e, em caso de duplicata, o ID do candidato mantido. O OCR valida os IDs e as referências entre duplicatas. Mesmo se a verificação terminar antes do previsto, aplica as decisões válidas: remove apontamentos refutados e duplicatas de um comentário confirmado e mantido. Candidatos não investigados, incertos ou sem decisão permanecem. No modo workspace, o Verify usa o mesmo snapshot da Review.
 5. **Renderização**: os mesmos comentários publicados aparecem em texto, JSON ou SARIF, conforme o `--format`.
 
 ## Salvaguardas do orçamento de tokens {#token-budget-guards}
@@ -361,7 +361,7 @@ por grupo:
 | `{{change_files}}` | Status + caminho de cada arquivo alterado no PR *fora* deste grupo. |
 | `{{diffs}}` | Os diffs do grupo, um elemento XML por arquivo. |
 | `{{plan_guidance}}` | A saída da fase de planejamento, ou removido quando o planejamento é pulado ou nas rodadas 2+. |
-| `{{reported_comments}}` | Apontamentos relatados nas rodadas de revisão anteriores (vazio na rodada 1). |
+| `{{confirmed_comments}}` | Apontamentos relatados nas rodadas de revisão anteriores (vazio na rodada 1). |
 | `{{plan_tools}}` | Definições das ferramentas da fase de planejamento como texto simples (renderizadas por `formatToolDefs`), usadas no prompt de sistema do `PLAN_TASK`. |
 | `{{requirement_background}}` | O contexto efetivo vindo de `--background` ou `--background-file` (o arquivo tem prioridade). |
 | `{{current_system_date_time}}` | Horário local da execução, no formato `YYYY-MM-DD HH:MM` (sem segundos nem fuso horário). |

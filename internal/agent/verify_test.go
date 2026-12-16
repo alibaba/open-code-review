@@ -16,21 +16,23 @@ func TestShouldSkipSparseVerification(test *testing.T) {
 		paths      []string
 		wantSkip   bool
 	}{
-		{"below threshold despite deleted and excluded files", 99, []string{"a.go"}, false},
-		{"single candidate", 100, []string{"a.go"}, true},
-		{"five candidates in one group", 100, []string{"a.go", "b.go", "a.go", "a.go", "b.go"}, true},
-		{"six candidates in one file", 101, []string{"a.go", "a.go", "a.go", "a.go", "a.go", "a.go"}, false},
-		{"one group and unknown", 100, []string{"a.go", "unknown.go", "b.go"}, true},
-		{"only unknown paths", 100, []string{"unknown.go", "other.go"}, true},
-		{"two groups with the same label", 100, []string{"a.go", "c.go"}, false},
-		{"two groups and unknown", 100, []string{"unknown.go", "b.go", "c.go"}, false},
-		{"renamed file uses new path", 100, []string{"old.go", "c.go"}, true},
+		{"single candidate below threshold", 1, []string{"a.go"}, true},
+		{"single unknown candidate below threshold", 1, []string{"unknown.go"}, true},
+		{"99 lines despite deleted and excluded files", 49, []string{"a.go", "b.go"}, false},
+		{"two candidates at 100 lines", 50, []string{"a.go", "b.go"}, true},
+		{"five candidates in one group", 50, []string{"a.go", "b.go", "a.go", "a.go", "b.go"}, true},
+		{"six candidates in one file", 51, []string{"a.go", "a.go", "a.go", "a.go", "a.go", "a.go"}, false},
+		{"one group and unknown", 50, []string{"a.go", "unknown.go", "b.go"}, true},
+		{"only unknown paths", 50, []string{"unknown.go", "other.go"}, true},
+		{"two groups with the same label", 50, []string{"a.go", "c.go"}, false},
+		{"two groups and unknown", 50, []string{"unknown.go", "b.go", "c.go"}, false},
+		{"renamed file uses new path", 50, []string{"old.go", "c.go"}, true},
 	} {
 		test.Run(scenario.name, func(test *testing.T) {
 			reviewer := &Agent{}
 			files := []model.Diff{
 				{NewPath: "a.go", Insertions: scenario.insertions},
-				{NewPath: "b.go", Deletions: 99},
+				{NewPath: "b.go", Deletions: 49},
 				{OldPath: "old.go", NewPath: "c.go", IsRenamed: true, Insertions: 1},
 				{OldPath: "deleted.go", IsDeleted: true, Deletions: 500},
 				{NewPath: ".env", Insertions: 500},

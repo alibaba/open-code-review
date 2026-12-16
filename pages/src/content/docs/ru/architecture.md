@@ -19,7 +19,7 @@ flowchart TD
     D["<b>filter & rules</b><br/><span style='font-size:0.85em'>6-gate filter (selection.go) — drop binaries, secret paths,<br/>excluded paths, unsupported extensions. Pick rule per file.</span>"]
     D2["<b>semantic grouping</b><br/><span style='font-size:0.85em'>One LLM call over file metadata — bundle related<br/>files into groups (max 10 files each)</span>"]
     E["<b>subtask dispatch</b><br/><span style='font-size:0.85em'>For every group in parallel (concurrency=N):<br/>Plan phase (optional) → Main loop × rounds → Comments</span>"]
-    F["<b>global verification and output</b><br/><span style='font-size:0.85em'>Resolve locations, verify the combined candidates,<br/>then render the selected output format.</span>"]
+    F["<b>global verification and output</b><br/><span style='font-size:0.85em'>Resolve locations, verify candidates if needed,<br/>then render the selected output format.</span>"]
 
     A --> B --> C --> D --> D2 --> E --> F
 ```
@@ -303,7 +303,7 @@ flowchart LR
    промпт `RE_LOCATION_TASK`, прося модель заново привязать фрагмент. Это
    полезно для перефразированных строк `existing_code`.
 3. **Определение строк** — когда все группы и асинхронные обработчики завершили работу, Review определяет строки для предложенных комментариев. В контрольных точках файлов сохраняются исходные комментарии для возобновления ревью.
-4. **Общая проверка** — Verify сверяет все комментарии с изменениями, исключает опровергнутые замечания и оставляет один исходный комментарий из каждой группы подтверждённых дубликатов. Если проверка прервана, допустимые решения всё равно применяются, а комментарии без решения сохраняются. Флаг `--no-filter` пропускает этот этап.
+4. **Общая проверка** — если не выполнены [условия пропуска](../cli-reference/#comment-verification), Verify собирает замечания всех групп и в первую очередь ищет возможные ошибки и дубликаты. Модель обращается к коду или diff, только если это может повлиять на решение. Она исключает опровергнутые замечания и оставляет один исходный комментарий из каждой группы подтверждённых дубликатов. Даже при прерывании проверки допустимые решения применяются, а неисследованные, спорные и оставшиеся без решения замечания сохраняются.
 5. **Вывод** — в текст, JSON и SARIF попадают одни и те же итоговые комментарии.
 
 ## Ограничители бюджета токенов
@@ -353,7 +353,7 @@ if countMessagesTokens(messages) > tokenLimit {
 | `{{diffs}}` | Diff всех файлов текущей группы: каждый файл обёрнут в элемент `<file>`, всё вместе — в `<review_files>`. |
 | `{{file_list}}` | Только для `GROUPING_TASK`: список метаданных изменённых файлов — путь, статус, число строк `+`/`-`. |
 | `{{plan_guidance}}` | Результат этапа планирования; удаляется, если планирование пропущено. |
-| `{{reported_comments}}` | Замечания из предыдущих раундов; в первом раунде пусто и удаляется. |
+| `{{confirmed_comments}}` | Замечания из предыдущих раундов; в первом раунде пусто и удаляется. |
 | `{{plan_tools}}` | Определения инструментов этапа планирования как обычный текст (формируются функцией `formatToolDefs`), используются в системном промпте `PLAN_TASK`. |
 | `{{requirement_background}}` | Эффективное содержимое `--background` или `--background-file` (файл имеет приоритет). |
 | `{{current_system_date_time}}` | Локальная метка времени запуска в формате `YYYY-MM-DD HH:MM` (без секунд и часового пояса). |

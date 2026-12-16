@@ -57,7 +57,7 @@ func TestVerifyRespectsExcludedPaths(t *testing.T) {
 				{"unavailable in the authorized new scope", "file_read", `{"file_path":"src/sensitive/config.go","side":"old"}`},
 				{"unavailable in the authorized old scope", "file_find", `{"query_name":"config.go"}`},
 				{"No authorized files", "code_search", `{"search_text":"marker"}`},
-				{"2|const marker = 42", "submit_verdicts", `{"verdicts":[{"id":"c0","fact":"supported"}]}`},
+				{"2|const marker = 42", "submit_verdicts", `{"verdicts":[{"id":"c0","fact":"supported"},{"id":"c1","fact":"supported"}]}`},
 			}
 			var reviewed atomic.Bool
 			var calls atomic.Int32
@@ -81,7 +81,7 @@ func TestVerifyRespectsExcludedPaths(t *testing.T) {
 					}
 					name, payload = steps[index].tool, steps[index].args
 				} else if !reviewed.Swap(true) {
-					name, payload = "code_comment", `{"comments":[{"path":"sample.go","content":"Check marker","existing_code":"const marker = 42","severity":"high"}]}`
+					name, payload = "code_comment", `{"comments":[{"path":"sample.go","content":"Check marker","existing_code":"const marker = 42","severity":"high"},{"path":"sample.go","content":"Check marker type","existing_code":"const marker = 42","severity":"medium"}]}`
 				}
 				writer.Header().Set("Content-Type", "application/json")
 				fmt.Fprintf(writer, `{"id":"msg","type":"message","role":"assistant","model":"claude-test","content":[{"type":"tool_use","id":"tool","name":%q,"input":%s}],"stop_reason":"tool_use","usage":{"input_tokens":10,"output_tokens":5}}`, name, payload)
@@ -94,14 +94,20 @@ func TestVerifyRespectsExcludedPaths(t *testing.T) {
 }
 
 func TestReviewGlobalVerification(t *testing.T) {
-	for _, scenario := range []string{"range", "commit", "root", "workspace", "unborn", "workspace drift", "partial", "budget", "disabled", "no candidates", "resume", "sparse findings"} {
+	for _, scenario := range []string{"range", "commit", "root", "workspace", "unborn", "workspace drift", "partial", "budget", "disabled", "no candidates", "resume", "single candidate", "sparse findings"} {
 		t.Run(scenario, func(t *testing.T) {
 			repo := initTestGitRepo(t)
 			const file = "sample.go"
 			target := "package sample\nconst answer = 42\n"
-			wantSkipped := scenario == "sparse findings" || scenario == "disabled" || scenario == "no candidates"
-			if wantSkipped {
-				target += strings.Repeat("var _ = answer\n", 198)
+			wantReason := map[string]string{
+				"disabled":         "disabled",
+				"no candidates":    "no_candidates",
+				"single candidate": "sparse_findings",
+				"sparse findings":  "sparse_findings",
+			}[scenario]
+			wantSkipped := wantReason != ""
+			if wantSkipped && scenario != "single candidate" {
+				target += strings.Repeat("var _ = answer\n", 98)
 			}
 			if scenario != "root" && scenario != "unborn" {
 				commitFile(t, repo, file, "package sample\nconst answer = 0\n", "base")
@@ -227,6 +233,9 @@ func TestReviewGlobalVerification(t *testing.T) {
 				case slices.Contains(names, "code_comment"):
 					if mainCalls.Add(1) == 1 && scenario != "no candidates" {
 						name, payload = "code_comment", `{"comments":[{"path":"sample.go","content":"answer is still zero","existing_code":"const answer = 42","severity":"high"},{"path":"sample.go","content":"answer may exceed the downstream limit","existing_code":"const answer = 42","severity":"medium"}]}`
+						if scenario == "single candidate" {
+							payload = `{"comments":[{"path":"sample.go","content":"answer may exceed the downstream limit","existing_code":"const answer = 42","severity":"medium"}]}`
+						}
 					}
 				default:
 					t.Errorf("unexpected tools: %v", names)
@@ -306,12 +315,12 @@ func TestReviewGlobalVerification(t *testing.T) {
 			if err != nil || elapsed < 0 || elapsed%time.Second != 0 {
 				t.Fatalf("verification elapsed: %q", verification.Elapsed)
 			}
-			switch scenario {
-			case "disabled", "no candidates", "sparse findings":
-				if verification.Status != "skipped" || verification.Reason != strings.ReplaceAll(scenario, " ", "_") || verification.Elapsed != "0s" || verification.Tokens != 0 {
+			switch {
+			case wantSkipped:
+				if verification.Status != "skipped" || verification.Reason != wantReason || verification.Elapsed != "0s" || verification.Tokens != 0 {
 					t.Fatalf("skipped verification: %+v", verification)
 				}
-			case "partial":
+			case scenario == "partial":
 				if verification.Status != "partial" || verification.Reason == "" {
 					t.Fatalf("incomplete verification: %+v", verification)
 				}
@@ -391,7 +400,7 @@ func assertPersistedVerification(t *testing.T, repo string, report jsonOutput) {
 	}
 }
 
-func TestReviewResumeAfterOnlyCandidateRejected(t *testing.T) {
+func TestReviewResumeAfterAllCandidatesRejected(t *testing.T) {
 	for _, outcome := range []session.TerminalState{session.StateComplete, session.StateFailed} {
 		t.Run(string(outcome), func(t *testing.T) {
 			repo := initTestGitRepo(t)
@@ -409,9 +418,9 @@ func TestReviewResumeAfterOnlyCandidateRejected(t *testing.T) {
 				name, input := "task_done", `{"state":"DONE"}`
 				switch {
 				case bytes.Contains(body, []byte(`"submit_verdicts"`)):
-					name, input = "submit_verdicts", `{"verdicts":[{"id":"c0","fact":"refuted"}]}`
+					name, input = "submit_verdicts", `{"verdicts":[{"id":"c0","fact":"refuted"},{"id":"c1","fact":"refuted"}]}`
 				case mainCalls.Add(1) == 1:
-					name, input = "code_comment", `{"comments":[{"path":"sample.go","content":"answer is still zero","existing_code":"const answer = 42","severity":"medium"}]}`
+					name, input = "code_comment", `{"comments":[{"path":"sample.go","content":"answer is still zero","existing_code":"const answer = 42","severity":"medium"},{"path":"sample.go","content":"answer is negative","existing_code":"const answer = 42","severity":"high"}]}`
 				case outcome == session.StateFailed && !resumed.Load():
 					fmt.Fprint(writer, `{"id":"msg","type":"message","role":"assistant","model":"claude-test","content":[{"type":"text","text":"Still investigating"}],"stop_reason":"end_turn","usage":{"input_tokens":10,"output_tokens":5}}`)
 					return
@@ -428,7 +437,7 @@ func TestReviewResumeAfterOnlyCandidateRejected(t *testing.T) {
 				return report, runErr
 			}
 			parent, err := run()
-			if (err != nil) != (outcome == session.StateFailed) || parent.Manifest == nil || parent.Manifest.TerminalState != outcome || parent.Verification == nil || parent.Verification.Rejected != 1 || len(parent.Comments) != 0 {
+			if (err != nil) != (outcome == session.StateFailed) || parent.Manifest == nil || parent.Manifest.TerminalState != outcome || parent.Verification == nil || parent.Verification.Rejected != 2 || len(parent.Comments) != 0 {
 				t.Fatalf("parent: manifest=%+v verification=%+v comments=%+v err=%v", parent.Manifest, parent.Verification, parent.Comments, err)
 			}
 			before := mainCalls.Load()
@@ -438,11 +447,11 @@ func TestReviewResumeAfterOnlyCandidateRejected(t *testing.T) {
 				t.Fatalf("child: manifest=%+v verification=%+v comments=%+v err=%v", child.Manifest, child.Verification, child.Comments, err)
 			}
 			if outcome == session.StateComplete {
-				if mainCalls.Load() != before || len(child.Manifest.Coverage.Reused) != 1 || child.Verification.Rejected != 1 {
-					t.Fatal("completed review must reuse and reverify even its rejected candidate")
+				if mainCalls.Load() != before || len(child.Manifest.Coverage.Reused) != 1 || child.Verification.Rejected != 2 {
+					t.Fatal("completed review must reuse and reverify even its rejected candidates")
 				}
 			} else if mainCalls.Load() == before || len(child.Manifest.Coverage.Reused) != 0 || child.Verification.Reason != "no_candidates" {
-				t.Fatal("unfinished review must run Main again without importing its candidate")
+				t.Fatal("unfinished review must run Main again without importing its candidates")
 			}
 		})
 	}

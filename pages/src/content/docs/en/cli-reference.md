@@ -248,10 +248,10 @@ the OCR storage directory, separate from the Analysis execution trace.
 
 After all review groups and rounds finish, Review decides whether to verify their comments together. `--no-filter` disables verification, and a review with no candidates makes no verification request.
 
-Review also skips verification and keeps all candidates when **all three** conditions hold:
+Review always keeps a single candidate without verification. For multiple candidates, Review skips verification and keeps them all when **all three** conditions hold:
 
-- There are 1 to 5 candidates.
-- Files selected for review have at least 200 changed lines in total (insertions plus deletions, excluding whole-file deletions and filtered files).
+- There are 2 to 5 candidates.
+- Files selected for review have at least 100 changed lines in total (insertions plus deletions, excluding whole-file deletions and filtered files).
 - Candidate paths match at most one current review group. Unmatched paths do not count as a group. Two matching groups trigger verification even if other paths are unmatched.
 
 When Verify runs, it looks for likely errors and duplicates first. It reads additional code only to resolve specific doubts or potential duplicates. It removes claims contradicted by source evidence and keeps one original comment per confirmed duplicate group, even across files. Unchecked or inconclusive claims stay in the report as `uncertain`. Verification never rewrites a comment or moves it to another line.
@@ -262,7 +262,7 @@ Session comment exports show the published result. A resumed review applies the 
 
 In a Review JSON report, `comments` still contains only the published findings. The top-level `verification` records `status`, `elapsed` (rounded to seconds like `summary.elapsed`), token usage (`tokens`), and the `input`, `kept`, `rejected` and `duplicates` counts. `decisions` lists only applied verdicts, in candidate order; `kept` also counts candidates without a verdict. Each identifies the candidate by its run-local `id` and its original `comment` (path, text and known line range). `fact` is the model's assessment (`supported`, `refuted`, `uncertain`); `action` is the applied result (`keep`, `reject`, `duplicate`). Decisions do not include a written rationale. `duplicate_of` points directly to the kept candidate's ID, not an index into `comments`.
 
-`complete` means every candidate received a valid verdict. `partial` includes a warning and a `reason`; it can have some applied decisions or none. `skipped` means verification was bypassed (`disabled`, `no_candidates`, `review_incomplete` or `sparse_findings` for the three conditions above), with `elapsed: "0s"` and no decisions.
+`complete` means every candidate received a valid verdict. `partial` includes a warning and a `reason`; it can have some applied decisions or none. `skipped` means verification was bypassed (`disabled`, `no_candidates`, `review_incomplete` or `sparse_findings`), with `elapsed: "0s"` and no decisions. `sparse_findings` covers both a single candidate and multiple candidates meeting the three conditions above.
 
 Verify compresses investigation history when the context window fills. Running out of investigation rounds allows one final verdict-only request if token budget remains. Exhausting the cumulative token budget stops new requests, including compression; it does not invalidate verdicts returned by a request already sent.
 

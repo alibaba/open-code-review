@@ -157,7 +157,7 @@ func TestWorkspaceAnalysisUsesOneSnapshot(test *testing.T) {
 					call("search", "code_search", `{"search_text":"Value"}`)
 					call("find", "file_find", `{"query_name":"version"}`)
 					if task == "review" && fixture == "tracked" {
-						call("candidate", "code_comment", `{"comments":[{"path":"version.go","content":"Check the value","existing_code":"const Value = 3","severity":"high"}]}`)
+						call("candidate", "code_comment", `{"comments":[{"path":"version.go","content":"Check the value","existing_code":"const Value = 3","severity":"high"},{"path":"version.go","content":"Check the type","existing_code":"const Value = 3","severity":"medium"}]}`)
 					}
 					if task != "review" {
 						call("denied", "file_read", `{"file_path":".env"}`)
@@ -167,7 +167,7 @@ func TestWorkspaceAnalysisUsesOneSnapshot(test *testing.T) {
 				} else if task == "analysis" {
 					call("done", "submit_analysis", `{"markdown":"Checked the workspace fixture."}`)
 				} else if task == "verify" {
-					call("done", "submit_verdicts", `{"verdicts":[{"id":"c0","fact":"supported"}]}`)
+					call("done", "submit_verdicts", `{"verdicts":[{"id":"c0","fact":"supported"},{"id":"c1","fact":"supported"}]}`)
 				} else {
 					call("done", "task_done", `{}`)
 				}
@@ -258,7 +258,7 @@ func TestWorkspaceAnalysisUsesOneSnapshot(test *testing.T) {
 			tasks := []string{"review", "analysis"}
 			if fixture == "tracked" {
 				tasks = append(tasks, "verify")
-				if result.Verification == nil || result.Verification.Status != "complete" || result.Verification.Kept != 1 {
+				if result.Verification == nil || result.Verification.Status != "complete" || result.Verification.Kept != 2 {
 					test.Fatalf("unexpected verification: %+v", result.Verification)
 				}
 			}

@@ -109,14 +109,14 @@ A página de detalhes é a mais interessante. Ela mostra:
    semanticamente antes da revisão, então um bloco pode cobrir vários arquivos
    relacionados; o título dele é a lista de caminhos do grupo.
 3. **Session Tasks**: quando a verificação global roda, a faixa `verify_task` aparece aqui,
-   e não em cada grupo. Ela reúne os candidatos de todos os grupos. Com `--no-filter` ou sem
-   candidatos, não há requisições de verificação.
+   e não em cada grupo. Ela reúne os candidatos de todos os grupos. Se a verificação
+   for pulada, não há requisições nessa etapa.
 
 | Tipo de tarefa | Quando aparece |
 |---|---|
 | `plan_task` | A fase de planejamento rodou (maior arquivo ≥ `PLAN_MODE_LINE_THRESHOLD`, ou 2+ arquivos somando ≥ `PLAN_MODE_GROUP_LINE_THRESHOLD`). |
 | `main_task` | Em todos os grupos. O loop principal da revisão: uma passagem por rodada de revisão. |
-| `verify_task` | Em **Session Tasks**, quando o modelo verifica os comentários candidatos após o término dos grupos. |
+| `verify_task` | Em **Session Tasks**, somente quando a [verificação de comentários](../cli-reference/#comment-verification) é executada após o término dos grupos. |
 | `memory_compression_task` | As zonas ativa+comprimida passaram de 60 % / 80 % do orçamento. |
 | `re_location_task` | Um `code_comment` não pôde ser ancorado e a relocalização alternativa rodou. |
 

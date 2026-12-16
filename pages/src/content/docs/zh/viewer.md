@@ -94,7 +94,7 @@ macOS 上是 `open`，Linux 与 BSD 上是 `xdg-open`，Windows 上是 `rundll32
 |---|---|
 | `plan_task` | 运行了 plan 阶段（组内最大文件 ≥ `PLAN_MODE_LINE_THRESHOLD`，或 2 个以上文件合计 ≥ `PLAN_MODE_GROUP_LINE_THRESHOLD`）。 |
 | `main_task` | 每个组。主评审循环——每个评审轮一遍。 |
-| `verify_task` | 所有评审组结束后，集中核验候选评论。 |
+| `verify_task` | 所有评审组结束后，仅在执行[评论核验](../cli-reference/#comment-verification)时出现。 |
 | `memory_compression_task` | active+compress 区超过 60 % / 80 % 预算。 |
 | `re_location_task` | 某条 `code_comment` 无法锚定，回退重新定位运行。 |
 

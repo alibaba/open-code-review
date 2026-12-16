@@ -17,7 +17,7 @@ flowchart TD
     D["<b>filter & rules</b><br/><span style='font-size:0.85em'>6-gate filter (selection.go) — drop binaries, secret paths,<br/>excluded paths, unsupported extensions. Pick rule per file.</span>"]
     D2["<b>semantic grouping</b><br/><span style='font-size:0.85em'>One LLM call over file metadata — bundle related<br/>files into groups (max 10 files each)</span>"]
     E["<b>subtask dispatch</b><br/><span style='font-size:0.85em'>For every group in parallel (concurrency=N):<br/>Plan phase (optional) → Main loop × rounds → Comments</span>"]
-    F["<b>global verification and output</b><br/><span style='font-size:0.85em'>Resolve locations, verify the combined candidates,<br/>then render the selected output format.</span>"]
+    F["<b>global verification and output</b><br/><span style='font-size:0.85em'>Resolve locations, verify candidates if needed,<br/>then render the selected output format.</span>"]
 
     A --> B --> C --> D --> D2 --> E --> F
 ```
@@ -240,7 +240,7 @@ compress 区被渲染为 XML，用 `MEMORY_COMPRESSION_TASK` prompt 交给模型
    `RE_LOCATION_TASK` prompt，请模型重新锚定片段。对改写过的 `existing_code`
    字符串有用。
 3. **解析候选评论的行号**——等所有评审组和异步评论处理结束后统一解析。文件检查点保留未过滤的候选评论，供恢复评审时使用。
-4. **全局核验**——Verify 对照本次变更的证据核验所有候选评论，移除被证据反驳的评论。每组确认重复的评论只保留一条原评论。核验提前停止时，已收到的有效裁决仍然生效，没有裁决的评论保留；`--no-filter` 跳过此步。
+4. **全局核验**——除非符合[跳过条件](../cli-reference/#comment-verification)，Verify 会汇总各组候选评论，优先排查可能的错误和重复，只在补充证据可能改变判断时读取代码或差异。它会移除被证据反驳的评论，每组确认重复的评论只保留一条原评论。即使核验提前停止，有效裁决仍会生效；未调查、无法判定或尚未裁决的候选均保留。
 5. **输出**——文本、JSON 和 SARIF 使用同一组最终评论。
 
 ## token 预算守卫
@@ -286,7 +286,7 @@ if countMessagesTokens(messages) > tokenLimit {
 | `{{diffs}}` | 当前组内所有文件的 diff，逐个包在 `<file>` 元素中，整体放在 `<review_files>` 里。 |
 | `{{file_list}}` | （仅 `GROUPING_TASK`）变更文件的元数据清单：路径、状态、`+`/`-` 行数。 |
 | `{{plan_guidance}}` | plan 阶段的输出，plan 被跳过时移除。 |
-| `{{reported_comments}}` | 前几轮报告的发现；第 1 轮为空并被移除。 |
+| `{{confirmed_comments}}` | 前几轮报告的发现；第 1 轮为空并被移除。 |
 | `{{plan_tools}}` | plan 阶段工具定义的纯文本（由 `formatToolDefs` 渲染），用于 `PLAN_TASK` system prompt。 |
 | `{{requirement_background}}` | `--background` 或 `--background-file` 的有效内容（文件优先）。 |
 | `{{current_system_date_time}}` | 运行的本地时间戳，格式 `YYYY-MM-DD HH:MM`（无秒或时区）。 |

@@ -16,7 +16,7 @@ flowchart TD
     D["<b>filter & rules</b><br/><span style='font-size:0.85em'>6-gate filter (selection.go) — drop binaries, secret paths,<br/>excluded paths, unsupported extensions. Pick rule per file.</span>"]
     D2["<b>semantic grouping</b><br/><span style='font-size:0.85em'>One LLM call over file metadata — bundle related<br/>files into groups (max 10 files each)</span>"]
     E["<b>subtask dispatch</b><br/><span style='font-size:0.85em'>For every group in parallel (concurrency=N):<br/>Plan phase (optional) → Main loop × rounds → Comments</span>"]
-    F["<b>global verification and output</b><br/><span style='font-size:0.85em'>Resolve locations, verify the combined candidates,<br/>then render the selected output format.</span>"]
+    F["<b>global verification and output</b><br/><span style='font-size:0.85em'>Resolve locations, verify candidates if needed,<br/>then render the selected output format.</span>"]
 
     A --> B --> C --> D --> D2 --> E --> F
 ```
@@ -166,7 +166,7 @@ compress ゾーンは XML としてレンダリングされ、`MEMORY_COMPRESSIO
 1. **行解決**（worker 内）: `existing_code` をスライディングウィンドウアルゴリズムで diff と照合し、正確な `start_line` / `end_line` を計算します。照合に失敗した場合は両方ともデフォルトで `0` になります。行範囲 `0` は「アンカーされていない」コメントの暗黙のシグナルであり、ユーザーが手動で位置を特定する必要があります（格納されるフラグはありません。下流のコンシューマーが `start_line == 0` をチェックします）。
 2. **再配置タスク** *（任意のフォールバック）*: 行解決がより複雑な diff で失敗したとき、OCR は `RE_LOCATION_TASK` prompt を実行し、モデルにスニペットの再アンカーを依頼します。書き換えられた `existing_code` 文字列に有用です。
 3. **候補コメントの行番号を解決する**: すべてのグループと非同期処理が終わった時点で行番号を確定します。ファイルごとのチェックポイントには、再開時に使うフィルター適用前の候補が残ります。
-4. **全体を検証する**: Verify は全候補をまとめて変更内容と照合します。ソースコードが否定する指摘を除き、重複が確認できた場合は元のコメントを 1 件だけ残します。検証が途中で止まっても有効な判定は適用し、未判定の候補は残します。`--no-filter` でこの段階をスキップできます。
+4. **全体を検証する**: [スキップ条件](../cli-reference/#comment-verification)に該当しない場合、Verify は各グループの候補をまとめ、誤りや重複の可能性を優先して調べます。判定が変わり得る場合だけコードや差分を読みます。ソースコードが否定する指摘を除き、重複が確認できた場合は元のコメントを 1 件だけ残します。途中で止まっても有効な判定は適用し、未調査、判断が難しい、または未判定の候補は残します。
 5. **出力する**: テキスト、JSON、SARIF のいずれにも同じ最終コメントを出力します。
 
 ## token 予算ガード
@@ -206,7 +206,7 @@ if countMessagesTokens(messages) > tokenLimit {
 | `{{diffs}}` | 現在のグループに含まれる全ファイルの diff。各ファイルが `<file>` 要素に包まれ、全体が `<review_files>` に入ります。 |
 | `{{file_list}}` | （`GROUPING_TASK` のみ）変更ファイルのメタデータ一覧: パス、状態、`+`/`-` 行数。 |
 | `{{plan_guidance}}` | plan 段階の出力。plan がスキップされた場合は削除されます。 |
-| `{{reported_comments}}` | 前のラウンドで報告された指摘。1 ラウンド目は空で削除されます。 |
+| `{{confirmed_comments}}` | 前のラウンドで報告された指摘。1 ラウンド目は空で削除されます。 |
 | `{{plan_tools}}` | plan 段階のツール定義のプレーンテキスト（`formatToolDefs` でレンダリング）。`PLAN_TASK` の system prompt に使用されます。 |
 | `{{requirement_background}}` | `--background` または `--background-file` の有効な内容（ファイルが優先）。 |
 | `{{current_system_date_time}}` | 実行時のローカルタイムスタンプ。形式は `YYYY-MM-DD HH:MM`（秒やタイムゾーンなし）。 |

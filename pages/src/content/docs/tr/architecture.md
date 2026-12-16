@@ -16,7 +16,7 @@ flowchart TD
     D["<b>filtre ve kurallar</b><br/><span style='font-size:0.85em'>6 aşamalı filtre (selection.go) — ikili dosyaları, gizli dosya yollarını,<br/>dışlanan yolları ve desteklenmeyen uzantıları ele. Dosya kuralını seç.</span>"]
     D2["<b>anlamsal gruplama</b><br/><span style='font-size:0.85em'>Dosya üst verileriyle tek LLM çağrısı — ilişkili<br/>dosyaları grupla (grup başına en fazla 10)</span>"]
     E["<b>alt görev dağıtımı</b><br/><span style='font-size:0.85em'>Grupları paralel çalıştır (concurrency=N):<br/>Plan (isteğe bağlı) → Ana döngü × turlar → Yorumlar</span>"]
-    F["<b>toplu doğrulama ve çıktı</b><br/><span style='font-size:0.85em'>Satırları belirle, tüm adayları birlikte doğrula,<br/>ardından seçilen biçimde çıktı üret.</span>"]
+    F["<b>toplu doğrulama ve çıktı</b><br/><span style='font-size:0.85em'>Satırları belirle, gerekirse adayları doğrula,<br/>ardından seçilen biçimde çıktı üret.</span>"]
 
     A --> B --> C --> D --> D2 --> E --> F
 ```
@@ -134,7 +134,7 @@ Büyük gruplarda daha fazla bulgu yakalamak için ana döngü grup başına `MA
 | `medium` (varsayılan) | 2 |
 | `high` | 3 |
 
-İlk turdan sonraki her tur, önceki turlarda bildirilen bulguları `{{reported_comments}}` olarak ekleyerek `MAIN_TASK` görevini yeniden çalıştırır. Plan **eklenmez**; belirgin sorunlar bulunduktan sonra plan, incelemenin kapsamını sınırlayabilir. Yeni bulgu çıkmadığında, aday yorum sınırına ulaşıldığında veya toplam token bütçesi (`--max-tokens-budget`) tükendiğinde turlar erken sonlanır.
+İlk turdan sonraki her tur, önceki turlarda bildirilen bulguları `{{confirmed_comments}}` olarak ekleyerek `MAIN_TASK` görevini yeniden çalıştırır. Plan **eklenmez**; belirgin sorunlar bulunduktan sonra plan, incelemenin kapsamını sınırlayabilir. Yeni bulgu çıkmadığında, aday yorum sınırına ulaşıldığında veya toplam token bütçesi (`--max-tokens-budget`) tükendiğinde turlar erken sonlanır.
 
 ## Bellek sıkıştırma {#memory-compression}
 
@@ -179,7 +179,7 @@ Her `code_comment` çağrısı bir veya daha fazla ham yorum üretir. Ana araç 
 1. **Satır belirleme** (işçi içinde) — `existing_code`, kayan pencere algoritmasıyla farkta aranır; `start_line` / `end_line` belirlenir. Eşleşme yoksa ikisi de `0` olur. `0`, kullanıcının yerini elle bulması gereken konumlandırılmamış yorumun örtük işaretidir; ayrı bir bayrak saklanmaz, tüketiciler `start_line == 0` kontrolü yapar.
 2. **Yeniden konumlandırma** (isteğe bağlı yedek yol) — Basit olmayan bir farkta satır belirleme başarısızsa `RE_LOCATION_TASK`, modelden parçayı yeniden konumlandırmasını ister. Bu, `existing_code` metni farklı sözcüklerle ifade edildiğinde yararlıdır.
 3. **Aday yorumların satırlarını belirleme** — Tüm gruplar ve asenkron yorum işçileri tamamlandığında satır konumları belirlenir. Dosya denetim noktaları, incelemeye devam edilebilmesi için filtrelenmemiş adayları saklar.
-4. **Toplu doğrulama** — Verify tüm adayları değişikliklerle karşılaştırır. Kaynak kodun çürüttüğü yorumları eler ve yinelendiği doğrulanan her yorum grubundan bir özgün yorum bırakır. Doğrulama erken durursa geçerli kararları uygular, hakkında karar verilmeyen adayları korur. `--no-filter` bu adımı atlar.
+4. **Toplu doğrulama** — [Atlama koşulları](../cli-reference/#comment-verification) sağlanmıyorsa Verify tüm grupların adaylarını toplar ve önce olası hataları ve yinelenen yorumları arar. Yalnızca kararı etkileyebilecekse kodu veya diff’i inceler. Kaynak kodun çürüttüğü yorumları eler ve yinelendiği doğrulanan her yorum grubundan bir özgün yorum bırakır. Doğrulama erken durursa geçerli kararları uygular; araştırılmamış, belirsiz veya karara bağlanmamış adayları korur.
 5. **Çıktı** — Metin, JSON ve SARIF çıktılarında aynı nihai yorumlar yer alır.
 
 ## Token bütçesi korumaları {#token-budget-guards}
@@ -218,7 +218,7 @@ Her istem, şablon dizinindeki `.md` dosyalarını gösteren `{role, prompt_file
 | `{{change_files}}` | PR'da bu grubun dışındaki tüm değişen dosyaların durumu ve yolu. |
 | `{{diffs}}` | Dosya başına bir XML öğesiyle grubun farkları. |
 | `{{plan_guidance}}` | Planlama çıktısı; plan atlandığında veya 2. ve sonraki turlarda kaldırılır. |
-| `{{reported_comments}}` | Önceki turlarda bildirilen bulgular; ilk turda boştur. |
+| `{{confirmed_comments}}` | Önceki turlarda bildirilen bulgular; ilk turda boştur. |
 | `{{plan_tools}}` | `formatToolDefs` tarafından düz metne dönüştürülen planlama araçları; `PLAN_TASK` sistem isteminde kullanılır. |
 | `{{requirement_background}}` | `--background` veya `--background-file` ile sağlanan bağlam; dosya önceliklidir. |
 | `{{current_system_date_time}}` | Çalıştırmanın yerel tarih ve saati; `YYYY-MM-DD HH:MM`, saniye ve saat dilimi olmadan. |

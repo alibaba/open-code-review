@@ -113,7 +113,7 @@ The detail page is the interesting one. It shows:
 |---|---|
 | `plan_task` | The plan phase ran (largest file ≥ `PLAN_MODE_LINE_THRESHOLD`, or 2+ files totalling ≥ `PLAN_MODE_GROUP_LINE_THRESHOLD`). |
 | `main_task` | Every group. The main review loop — one pass per review round. |
-| `verify_task` | After all review groups finish, Verify checks their candidate comments together. |
+| `verify_task` | After all review groups finish, this task appears only if [comment verification](../cli-reference/#comment-verification) runs. |
 | `memory_compression_task` | The active+compress zone exceeded 60 % / 80 % budget. |
 | `re_location_task` | A `code_comment` couldn't be anchored, fallback re-location ran. |
 

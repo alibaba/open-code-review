@@ -194,13 +194,23 @@ OCR derleme sürümü, `analysis/result.json` dosyasındaki `ocr_version` alanı
 
 ### Yorumların doğrulanması {#comment-verification}
 
-Tüm inceleme grupları ve turları tamamlanınca Review, aday yorumları birlikte doğrular. Kaynak kodun çürüttüğü yorumları eler. Farklı dosyalarda bile aynı sorunu bildirdiği doğrulanan yorumlardan yalnızca biri kalır. Kesin bir sonuca varılamayan yorumlar korunur. Yorumların metni veya satır konumu değiştirilmez. `--no-filter` bu adımı atlar; aday yoksa doğrulama isteği gönderilmez.
+Tüm inceleme grupları ve turları tamamlanınca Review, aday yorumları bir araya getirerek doğrulama gerekip gerekmediğine karar verir. `--no-filter` doğrulamayı devre dışı bırakır. Aday yoksa doğrulama isteği gönderilmez. Tek aday varsa değişen satır sayısına bakılmaksızın doğrulama yapılmadan olduğu gibi korunur.
+
+Birden fazla aday varsa **şu üç koşulun tümü sağlandığında** doğrulama atlanır ve tüm adaylar korunur:
+
+- 2 ila 5 aday vardır.
+- İnceleme için seçilen dosyalarda toplam en az 100 satır değişmiştir. Eklenen ve silinen satırlar toplanır; tamamen silinen veya filtreyle dışlanan dosyalar sayılmaz.
+- Adayların dosya yolları mevcut incelemede en fazla bir grupla eşleşir. Eşleşmeyen yollar grup sayısına katılmaz. İki grupla eşleşme varsa diğer yolların grubu bilinmese de doğrulama yapılır.
+
+Verify önce olası hataları ve yinelenen yorumları arar, yalnızca somut bir şüphe varsa ek kod okur. Kaynak kodun çürüttüğü yorumları eler. Farklı dosyalarda bile aynı sorunu bildirdiği doğrulanan yorumlardan yalnızca biri kalır. Araştırılmayan veya kesin bir sonuca varılamayan yorumlar `uncertain` olarak korunur. Yorumların metni veya satır konumu değiştirilmez.
 
 Verify, incelemeyle aynı karşılaştırmayı kullanır. Aralık veya tek commit incelenirken sabitlenmiş commit'ler kullanılır; kök commit boş ağaçla karşılaştırılır. Çalışma alanında inceleme başında alınan aynı anlık görüntü kullanılır; sonraki düzenlemeler dikkate alınmaz. İlk istek tüm adayları, değişen yolların listesini ve verilmişse inceleme bağlamını içerir. Kod ve yamalar gerektiğinde okunur. Doğrulama erken durursa Review alınan geçerli kararları uygular ve kalan adayları korur. Yinelenen bir yorum ancak temsilci yorum doğrulanmışsa ve sonuçta kalacaksa kaldırılır. Araştırma turları bittiğinde token bütçesi kalmışsa yalnızca karar bildirmek için son bir istek gönderilebilir. Bağlam dolarken geçmiş sıkıştırılır; toplam token bütçesi tükendiğinde yeni istek gönderilmez.
 
-Oturumdan dışa aktarılan yorumlar nihai sonuçtur. İncelemeye devam edildiğinde dosya denetim noktalarındaki filtrelenmemiş adaylar bir araya getirilir ve yeniden doğrulanır.
+Oturumdan dışa aktarılan yorumlar nihai sonuçtur. İncelemeye devam edildiğinde dosya denetim noktalarındaki filtrelenmemiş adaylar yeni adaylarla birleştirilir ve aynı atlama kuralları uygulanır. Yeniden kullanılan dosyaların değişen satırları toplama katılır, ancak bu dosyalar yeniden gruplandırılmaz. Doğrulama atlanırsa daha önce reddedilen bir yorum yeniden görünebilir.
 
-JSON raporundaki `verification.decisions`, her karar için `fact` ve `action` alanlarını, yinelenen yorumlarda ise ayrıca `duplicate_of` alanını içerir. Kararlarda ayrı bir `reason` alanı yoktur. Doğrulamanın neden atlandığı veya tamamlanamadığı `verification.reason` alanında belirtilir.
+JSON raporunda `comments` yalnızca yayımlanan yorumları içerir. `verification` alanında `status`, saniyeye yuvarlanan `elapsed`, `tokens` ve `input`, `kept`, `rejected`, `duplicates` sayıları bulunur. `decisions` yalnızca uygulanan kararları aday sırasıyla listeler. `kept` henüz karar verilmemiş adayları da sayar. Her kararda çalıştırmaya özgü `id`, özgün `comment`, değerlendirme `fact` (`supported`, `refuted`, `uncertain`) ve sonuç `action` (`keep`, `reject`, `duplicate`) yer alır; ayrı bir gerekçe yoktur. `duplicate_of`, `comments` içindeki bir dizini değil, korunan adayın kimliğini gösterir.
+
+`complete`, her aday için geçerli bir karar alındığını belirtir. `partial` durumunda hiçbir karar uygulanmamış olsa bile uyarı ve `reason` bulunur. `skipped` durumunda `elapsed: "0s"` olur ve karar bulunmaz. Atlama nedeni `verification.reason` alanında `disabled`, `no_candidates`, `review_incomplete` veya `sparse_findings` olarak belirtilir. Hem tek aday için hem de yukarıdaki üç koşulu sağlayan birden fazla aday için `sparse_findings` kullanılır.
 
 ### Yarıda kalan incelemeye devam etme {#resuming-interrupted-reviews}
 
@@ -311,6 +321,7 @@ ocr review --format json | jq .summary   # stdout is a single JSON document
 | `message`    | İsteğe bağlı, okunabilir özet; ör. `"No comments generated. Looks good to me."`.                                                                                                                                               |
 | `summary`    | İsteğe bağlı toplamlar: `files_reviewed`, `comments`, `total_tokens`, `input_tokens`, `output_tokens`, `cache_read_tokens` (boşsa atlanır), `cache_write_tokens` (boşsa atlanır), `elapsed`. `skipped` çalıştırmalarda yoktur. |
 | `comments`   | Her zaman vardır; boş olabilir. Yorum alanları yukarıdaki örnektedir.                                                                                                                                                          |
+| `verification` | Yalnızca Review. [Yorum doğrulama](#comment-verification) durumu, süresi, sayıları ve özgün yorumlarla birlikte uygulanan kararlar. |
 | `tool_calls` | Toplam çağrı sayısına hem inceleme gruplarının hem de genel doğrulama aşamasının araç çağrıları (`submit_verdicts` dahil) girer. Yeniden deneme başarılı olsa bile önceki başarısız çağrı da sayılır. Hata ayrıntılarındaki çağrı numaraları her iki aşama için ortak bir sıra izler; doğrulama aşamasının görev anahtarı `__verify__` değeridir. |
 | `warnings`   | Alt ajan hatalarında bulunur; etkilenen dosya ve hatayı açıklar.                                                                                                                                                               |
 | `session_id` | Kalıcı kaydedilen incelemelerde bulunur; uyumlu incelemeye devam etmek için `ocr review --resume <session-id>` komutuna verin.                                                                                                 |

@@ -19,12 +19,15 @@ import (
 
 const (
 	sparseReviewMaxCandidates   = 5
-	sparseReviewMinChangedLines = 200
+	sparseReviewMinChangedLines = 100
 )
 
 func (a *Agent) Verification() *session.VerificationReport { return a.verification }
 
 func (a *Agent) shouldSkipSparseVerification(candidates []model.LlmComment) bool {
+	if len(candidates) == 1 {
+		return true
+	}
 	if len(candidates) > sparseReviewMaxCandidates {
 		return false
 	}

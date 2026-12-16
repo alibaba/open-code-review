@@ -207,7 +207,7 @@ group, to improve recall on large groups. The round count is set by the
 | `high` | 3 |
 
 Each round after the first re-runs `MAIN_TASK` with the findings already
-reported by earlier rounds injected as `{{reported_comments}}`, and
+reported by earlier rounds injected as `{{confirmed_comments}}`, and
 **without** the plan — a plan tends to act as a coverage ceiling once the
 obvious issues are found. Rounds stop early when a round adds no new
 findings, when the candidate comment cap is reached, or when the
@@ -361,7 +361,7 @@ per-group:
 | `{{change_files}}` | Status + path of every changed file in the PR *outside* this group. |
 | `{{diffs}}` | The group's diffs, one XML element per file. |
 | `{{plan_guidance}}` | Output of the plan phase, or removed when plan is skipped or on rounds 2+. |
-| `{{reported_comments}}` | Findings reported in earlier review rounds (empty on round 1). |
+| `{{confirmed_comments}}` | Findings reported in earlier review rounds (empty on round 1). |
 | `{{plan_tools}}` | Plan-phase tool definitions as plain text (rendered by `formatToolDefs`), used in the `PLAN_TASK` system prompt. |
 | `{{requirement_background}}` | The effective background from `--background` or `--background-file` (file takes precedence). |
 | `{{current_system_date_time}}` | Local timestamp for the run, formatted `YYYY-MM-DD HH:MM` (no seconds or timezone). |

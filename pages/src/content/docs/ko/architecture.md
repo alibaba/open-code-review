@@ -18,7 +18,7 @@ flowchart TD
     D["<b>filter & rules</b><br/><span style='font-size:0.85em'>6-gate filter (selection.go) — drop binaries, secret paths,<br/>excluded paths, unsupported extensions. Pick rule per file.</span>"]
     D2["<b>semantic grouping</b><br/><span style='font-size:0.85em'>One LLM call over file metadata — bundle related<br/>files into groups (max 10 files each)</span>"]
     E["<b>subtask dispatch</b><br/><span style='font-size:0.85em'>For every group in parallel (concurrency=N):<br/>Plan phase (optional) → Main loop × rounds → Comments</span>"]
-    F["<b>global verification and output</b><br/><span style='font-size:0.85em'>Resolve locations, verify the combined candidates,<br/>then render the selected output format.</span>"]
+    F["<b>global verification and output</b><br/><span style='font-size:0.85em'>Resolve locations, verify candidates if needed,<br/>then render the selected output format.</span>"]
 
     A --> B --> C --> D --> D2 --> E --> F
 ```
@@ -199,7 +199,7 @@ main 루프는 한 번만 도는 게 아니라 그룹마다 최대 `MAX_REVIEW_R
 | `high` | 3 |
 
 두 번째 라운드부터는 앞선 라운드에서 이미 보고한 지적을
-`{{reported_comments}}`로 넣어 `MAIN_TASK`를 다시 돌리되, plan은
+`{{confirmed_comments}}`로 넣어 `MAIN_TASK`를 다시 돌리되, plan은
 **빼고** 돌립니다. 뻔한 문제를 한 번 훑고 나면 plan이 오히려 커버리지 천장
 노릇을 하기 쉽기 때문입니다. 라운드는 새로 나온 지적이 없거나,
 후보 코멘트 상한에 닿았거나, 누적 토큰 예산(`--max-tokens-budget`)이 바닥나면
@@ -293,7 +293,7 @@ main 도구 호출 루프가 후처리 때문에 멈춰 서는 일이 없습니�
    조각을 다시 짚어 달라고 요청합니다. `existing_code`가 원문 그대로가 아니라
    조금 바꿔 쓰인 경우에 쓸모가 있습니다.
 3. **후보 코멘트의 줄 번호 결정** — 모든 리뷰 그룹과 비동기 코멘트 처리가 끝나면 줄 번호를 확정합니다. 재개할 때 사용할 수 있도록 파일별 체크포인트에는 필터링 전 후보를 남깁니다.
-4. **전체 검증** — Verify는 모든 후보를 모아 변경 내용과 대조합니다. 근거와 모순되는 지적은 제외하고 중복이 확인된 코멘트는 원본 하나만 남깁니다. 검증이 도중에 중단되어도 유효한 판정은 적용하며 판정되지 않은 후보는 유지합니다. `--no-filter`로 이 단계를 건너뛸 수 있습니다.
+4. **전체 검증** — [건너뛰기 조건](../cli-reference/#comment-verification)에 해당하지 않으면 Verify는 각 그룹의 후보를 모아 오류나 중복 가능성을 먼저 살핍니다. 판정이 달라질 수 있을 때만 코드나 diff를 확인합니다. 근거와 모순되는 지적은 제외하고 중복이 확인된 코멘트는 원본 하나만 남깁니다. 도중에 중단되어도 유효한 판정은 적용하고, 조사하지 않았거나 불확실하거나 판정이 없는 후보는 유지합니다.
 5. **출력** — 텍스트, JSON, SARIF 모두 같은 최종 코멘트를 출력합니다.
 
 ## 토큰 예산 방어선 {#token-budget-guards}
@@ -341,7 +341,7 @@ OCR은 이 검사로 괴물 같은 diff(자동 생성된 lock 파일, 수천 줄
 | `{{change_files}}` | 이 그룹 *바깥*에 있는 PR의 변경 파일 전체의 상태와 경로. |
 | `{{diffs}}` | 그룹의 diff. 파일 하나당 XML 요소 하나. |
 | `{{plan_guidance}}` | plan 단계의 출력. plan을 건너뛰었거나 2라운드 이후면 제거됩니다. |
-| `{{reported_comments}}` | 앞선 리뷰 라운드에서 보고한 지적(1라운드에서는 비어 있음). |
+| `{{confirmed_comments}}` | 앞선 리뷰 라운드에서 보고한 지적(1라운드에서는 비어 있음). |
 | `{{plan_tools}}` | plan 단계 도구 정의를 평문으로 렌더링한 것(`formatToolDefs`). `PLAN_TASK` 시스템 프롬프트에 쓰입니다. |
 | `{{requirement_background}}` | `--background` 또는 `--background-file`로 정해진 실제 배경(파일 쪽이 우선). |
 | `{{current_system_date_time}}` | 실행 시각의 로컬 타임스탬프. `YYYY-MM-DD HH:MM` 형식(초·시간대 없음). |

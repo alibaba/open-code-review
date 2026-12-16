@@ -105,7 +105,7 @@ Unix에서는 `$BROWSER`를 먼저 시도합니다. 콜론으로 구분된 명�
 |---|---|
 | `plan_task` | plan 단계가 돌았을 때(가장 큰 파일이 `PLAN_MODE_LINE_THRESHOLD` 이상이거나, 파일 2개 이상의 합이 `PLAN_MODE_GROUP_LINE_THRESHOLD` 이상). |
 | `main_task` | 모든 그룹. main 리뷰 루프이며 리뷰 라운드마다 한 번씩 돕니다. |
-| `verify_task` | 모든 그룹이 끝난 뒤 후보 코멘트를 모아 검증한 경우. |
+| `verify_task` | 모든 그룹이 끝난 뒤 [코멘트 검증](../cli-reference/#comment-verification)을 실행한 경우에만 표시됩니다. |
 | `memory_compression_task` | active+compress 구역이 예산의 60% / 80%를 넘었을 때. |
 | `re_location_task` | `code_comment`의 위치를 짚지 못해 재배치 대안이 돌았을 때. |
 

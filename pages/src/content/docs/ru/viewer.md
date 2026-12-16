@@ -111,7 +111,7 @@ Viewer ready: http://localhost:5483 (browser not opened: no DISPLAY or WAYLAND_D
 |---|---|
 | `plan_task` | Выполнялся этап планирования (самый большой файл ≥ `PLAN_MODE_LINE_THRESHOLD` либо 2+ файла суммарно ≥ `PLAN_MODE_GROUP_LINE_THRESHOLD`). |
 | `main_task` | Для каждой группы. Основной цикл ревью — по одному проходу на раунд ревью. |
-| `verify_task` | После завершения всех групп проверяются собранные комментарии. |
+| `verify_task` | После завершения всех групп, только если выполняется [проверка комментариев](../cli-reference/#comment-verification). |
 | `memory_compression_task` | Зона active+compress превысила 60 % / 80 % бюджета. |
 | `re_location_task` | Не удалось привязать `code_comment`, поэтому выполнялся резервный поиск позиции. |
 

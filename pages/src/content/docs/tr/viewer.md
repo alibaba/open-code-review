@@ -72,7 +72,7 @@ Her oturumda kimlik (UUID), algılanabildiyse dal adı, inceleme modu, model, do
 |---|---|
 | `plan_task` | Planlama çalıştıysa: en büyük dosya ≥ `PLAN_MODE_LINE_THRESHOLD` veya 2+ dosya toplamı ≥ `PLAN_MODE_GROUP_LINE_THRESHOLD`. |
 | `main_task` | Her grupta; ana inceleme döngüsü, inceleme turu başına bir geçiş. |
-| `verify_task` | Tüm inceleme grupları bitince aday yorumlar birlikte doğrulanır. |
+| `verify_task` | Tüm inceleme grupları tamamlandıktan sonra yalnızca [yorum doğrulaması](../cli-reference/#comment-verification) çalışırsa görünür. |
 | `memory_compression_task` | active+compress bölgesi %60 / %80 bütçesini aştıysa. |
 | `re_location_task` | `code_comment` konumlandırılamadı ve yedek konumlandırma çalıştıysa. |
 
