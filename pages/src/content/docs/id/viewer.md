@@ -148,7 +148,7 @@ Buka komentar di keluaran terminal, cari kelompok yang memuat berkas itu di pena
 
 ### “Mengapa tidak ada komentar untuk berkas ini?” {#why-was-this-file-silent}
 
-Berkas **tanpa komentar** hanya berarti peninjauan berhasil jika model *sengaja* memanggil `task_done`. Jika jalur menampilkan pemanggilan alat tanpa `code_comment`, peninjauan selesai dan tidak menghasilkan temuan. Jika jalur berakhir dengan kartu error, artinya peninjauan gagal tanpa menghasilkan komentar. Laporkan sebagai peringatan.
+Berkas **tanpa komentar** hanya berarti peninjauan berhasil jika model *sengaja* memanggil `task_done`. Jika model memanggil `task_done` dan jalur tugas tidak memuat `code_comment`, peninjauan selesai tanpa temuan. Jika jalur berakhir dengan kartu error, artinya peninjauan gagal tanpa menghasilkan komentar. Laporkan sebagai peringatan.
 
 ### “Apa yang dipertahankan atau dibuang saat kompresi?” {#what-did-compression-keep-drop}
 

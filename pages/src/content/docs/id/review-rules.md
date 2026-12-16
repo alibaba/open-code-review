@@ -99,7 +99,7 @@ Penggabungan aturan mengikuti ketentuan berikut:
 
 Bidang ini dibaca dari ketiga lapisan pengguna, yaitu `--rule`, berkas `.opencodereview/rule.json` milik proyek, dan `~/.opencodereview/rule.json`. Urutan prioritas tetap berlaku. Entri pertama yang cocok dipilih, dan jika ada kecocokan pada sebuah lapisan, lapisan di bawahnya tidak diperiksa.
 
-Penggabungan hanya mencakup lapisan **sistem**. Jika dua entri pengguna sama-sama cocok dengan satu berkas, OCR tetap menggunakan entri pertama. `merge_system_rule` tidak menggabungkan kedua entri pengguna tersebut.
+`merge_system_rule` menggabungkan aturan pengguna pertama yang cocok dengan aturan sistem yang berlaku untuk berkas tersebut. Jika dua entri pengguna sama-sama cocok dengan satu berkas, OCR tetap menggunakan entri pertama. `merge_system_rule` tidak menggabungkan kedua entri pengguna tersebut.
 
 ### Fitur glob {#glob-features}
 
