@@ -152,9 +152,11 @@ describe('GitService workspace files', () => {
       isActive: true, exports: { getAPI: () => api },
     } as any);
     const git = new GitService();
+    const lookups = jest.spyOn(git, 'getRepositoryRoot');
     const watch = git.watchWorkspaceChanges(jest.fn());
     await ready;
-    await opened();
+    await Promise.all(Array.from({ length: 12 }, () => opened()));
+    expect(lookups.mock.calls.length).toBeLessThanOrEqual(3);
     expect(attached).toHaveBeenCalledTimes(1);
     expect(dispose).not.toHaveBeenCalled();
     watch.dispose();

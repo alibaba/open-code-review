@@ -17,7 +17,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
   private activeReview?: { session?: ReviewSession };
   private openConfigPanel?: (focus?: ConfigPanelFocus) => void;
   private gitWatchDisposable?: vscode.Disposable;
-  private selection = 0;
+  private workspacePickGeneration = 0;
 
   constructor(
     private extensionUri: vscode.Uri,
@@ -45,6 +45,8 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
 
     this.watchWorkspace();
     view.onDidDispose(() => {
+      if (this.view !== view) return;
+      this.workspacePickGeneration++;
       this.gitWatchDisposable?.dispose();
       this.gitWatchDisposable = undefined;
       this.view = undefined;
@@ -85,14 +87,14 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
       }
       case 'selectWorkspace': {
         if (this.activeReview) break;
-        const selection = ++this.selection;
+        const selection = ++this.workspacePickGeneration;
         const folder = await vscode.window.showWorkspaceFolderPick({
           placeHolder: t(resolveLocale(vscode.env.language), 'ext.selectWorkspace'),
         });
-        if (!folder || selection !== this.selection || folder.uri.fsPath === git.workspaceFolder?.uri.fsPath) break;
+        if (!folder || selection !== this.workspacePickGeneration || folder.uri.fsPath === git.workspaceFolder?.uri.fsPath) break;
         const selected = git.forWorkspace(folder);
         const gitState = await selected.getState(ReviewMode.Workspace);
-        if (selection !== this.selection) break;
+        if (selection !== this.workspacePickGeneration) break;
         this.git = selected;
         this.comments.clear();
         this.watchWorkspace();
@@ -117,16 +119,18 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
         if (git === this.git) this.post({ type: 'modeFiles', mode: msg.mode, files });
         break;
       }
-      case 'openFileDiff':
+      case 'openFileDiff': {
+        const view = this.view;
         await git.openDiff({
           path: msg.path, status: msg.status, mode: msg.mode,
           from: msg.from, to: msg.to, commit: msg.commit,
-        });
+        }, () => git === this.git && view === this.view);
         break;
+      }
       case 'startReview': {
         if (this.activeReview) break;
         // A pending folder pick must not switch the project underneath this review.
-        this.selection++;
+        this.workspacePickGeneration++;
         const review: { session?: ReviewSession } = {};
         this.activeReview = review;
         const current = () => this.activeReview === review;

@@ -60,6 +60,7 @@ describe('workspace selection', () => {
     const watch = jest.spyOn(GitService.prototype, 'watchWorkspaceChanges')
       .mockImplementation(() => ({ dispose: jest.fn() }));
     let handle!: (message: WebviewToHost) => Promise<void>;
+    let close!: () => void;
     const provider = new SidebarProvider(first.uri, cli as any, { read: () => null } as any, git, (commentProvider ?? comments) as any);
     provider.resolveWebviewView({
       webview: {
@@ -67,9 +68,9 @@ describe('workspace selection', () => {
         onDidReceiveMessage: (callback: typeof handle) => { handle = callback; },
         postMessage: (message: HostToWebview) => { posts.push(message); },
       },
-      onDidDispose: () => {},
+      onDidDispose: (listener: () => void) => { close = listener; },
     } as any);
-    return { handle, cli, comments, posts, watch };
+    return { handle, cli, comments, posts, watch, close };
   }
 
   it('registers the sidebar and keeps its configuration panel connected after activation', async () => {
@@ -125,6 +126,63 @@ describe('workspace selection', () => {
     expect(comments.clear).toHaveBeenCalled();
     expect(watch.mock.results[0].value.dispose).toHaveBeenCalled();
     expect(watch).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not attach a watcher if the sidebar closes during a folder pick', async () => {
+    const { handle, close, watch, posts } = sidebar();
+    const pick = deferred<vscode.WorkspaceFolder>();
+    jest.mocked(vscode.window.showWorkspaceFolderPick).mockReturnValueOnce(pick.promise);
+    const switching = handle({ type: 'selectWorkspace' });
+    close();
+    pick.resolve(second);
+    await switching;
+    expect(watch).toHaveBeenCalledTimes(1);
+    expect(watch.mock.results[0].value.dispose).toHaveBeenCalledTimes(1);
+    expect(posts).toEqual([]);
+  });
+
+  it('does not open a pending file diff over the newly selected project', async () => {
+    const git = new GitService();
+    const { handle } = sidebar(git);
+    const started = deferred<void>();
+    const root = deferred<string>();
+    jest.spyOn(git, 'getRepositoryRoot').mockImplementationOnce(() => {
+      started.resolve();
+      return root.promise;
+    });
+    jest.spyOn(vscode.extensions, 'getExtension').mockReturnValue({
+      isActive: true, exports: { getAPI: () => ({ toGitUri: (uri: vscode.Uri) => uri }) },
+    } as any);
+    const open = jest.spyOn(vscode.commands, 'executeCommand');
+    const loading = handle({ type: 'openFileDiff', path: 'shared.ts', status: 'modified', mode: ReviewMode.Workspace });
+    await started.promise;
+    await handle({ type: 'selectWorkspace' });
+    root.resolve(first.uri.fsPath);
+    await loading;
+    expect(open).not.toHaveBeenCalled();
+  });
+
+  it('does not replace a failed native diff with an old patch after switching folders', async () => {
+    const { handle } = sidebar();
+    jest.spyOn(vscode.extensions, 'getExtension').mockReturnValue({
+      isActive: true, exports: { getAPI: () => ({ toGitUri: (uri: vscode.Uri) => uri }) },
+    } as any);
+    const started = deferred<void>();
+    const fallback = deferred<void>();
+    jest.spyOn(vscode.commands, 'executeCommand').mockImplementationOnce(async () => {
+      started.resolve();
+      await fallback.promise;
+      throw new Error('Diff editor unavailable');
+    });
+    const reveal = jest.spyOn(vscode.window, 'showTextDocument');
+    const loading = handle({
+      type: 'openFileDiff', path: 'shared.ts', status: 'modified', mode: ReviewMode.Commit, commit: 'HEAD',
+    });
+    await started.promise;
+    await handle({ type: 'selectWorkspace' });
+    fallback.resolve();
+    await loading;
+    expect(reveal).not.toHaveBeenCalled();
   });
 
   it('respects the last choice when the user reselects the original folder while another loads', async () => {
@@ -209,6 +267,42 @@ describe('workspace selection', () => {
     expect(posts.map((msg) => msg.type)).toEqual(['stateChange', 'stateChange', 'workspaceChanged']);
     expect(posts[1]).toMatchObject({ state: 'cancelled' });
     expect(posts.reduce(reducer, initialState).gitState.workspaceFolder?.path).toBe(second.uri.fsPath);
+    comments.dispose();
+  });
+
+  it('keeps the new thread when a partially mounted review returns after cancellation', async () => {
+    const git = new GitService();
+    const controller = vscode.comments.createCommentController('test', 'Test');
+    const create = jest.spyOn(controller, 'createCommentThread');
+    jest.spyOn(vscode.comments, 'createCommentController').mockReturnValue(controller);
+    const comments = new CommentProvider();
+    const { handle, cli, posts } = sidebar(git, comments);
+    const opening = deferred<void>();
+    const pending = deferred<vscode.TextDocument>();
+    const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(path.join(first.uri.fsPath, 'shared.ts')));
+    jest.spyOn(vscode.workspace, 'openTextDocument').mockResolvedValueOnce(doc).mockImplementationOnce(() => {
+      opening.resolve();
+      return pending.promise;
+    });
+    cli.review.mockResolvedValueOnce({ ...result, comments: [suggestion, suggestion] })
+      .mockResolvedValueOnce({ ...result, comments: [{ ...suggestion, content: 'New review' }] });
+    const start = () => handle({ type: 'startReview', options: { mode: ReviewMode.Workspace } });
+    const old = start();
+    await opening.promise;
+    const dispose = jest.spyOn(create.mock.results[0].value as vscode.CommentThread, 'dispose');
+    await handle({ type: 'cancelReview' });
+    expect(dispose).toHaveBeenCalledTimes(1);
+    await handle({ type: 'selectWorkspace' });
+    await start();
+    const count = posts.length;
+    pending.resolve(doc);
+    await old;
+    expect(posts).toHaveLength(count);
+    expect(create).toHaveBeenCalledTimes(2);
+    expect(comments.indexOfThread(create.mock.results[1].value)).toBe(0);
+    const state = posts.reduce(reducer, initialState);
+    expect(state.session.result?.comments.map(c => c.content)).toEqual(['New review']);
+    expect(state.commentJumpable).toEqual({ 0: true });
     comments.dispose();
   });
 

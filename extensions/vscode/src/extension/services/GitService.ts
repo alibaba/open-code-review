@@ -73,7 +73,7 @@ export class GitService {
     const preferred = pickRepoRoot(repos.map((r) => r.rootUri.fsPath), this.workspaceFolder?.uri.fsPath);
     const matches = async (repo: GitRepository) => {
       const root = await realpath(repo.rootUri.fsPath).catch(() => null);
-      return root && relative(root, gitRoot) === '' ? repo : null;
+      return root !== null && relative(root, gitRoot) === '';
     };
 
     // A symlink can make a parent look like the best lexical match. Only Git's
@@ -81,7 +81,8 @@ export class GitService {
     const candidate = repos.find((r) => r.rootUri.fsPath === preferred);
     if (candidate && await matches(candidate)) return candidate;
     const others = repos.filter((r) => r !== candidate);
-    return (await Promise.all(others.map(matches))).find(Boolean) ?? null;
+    const matched = await Promise.all(others.map(matches));
+    return others.find((_, index) => matched[index]) ?? null;
   }
 
   /** Git discovers repositories asynchronously and may find unrelated folders first. */
@@ -103,9 +104,16 @@ export class GitService {
         clearTimeout(timer);
         resolve(repo);
       };
+      let checking = false;
       const checkForRepo = async () => {
-        const repo = await this.selectRepo(api, root);
-        if (repo && api.repositories.includes(repo)) finish(repo);
+        if (checking || done) return;
+        checking = true;
+        try {
+          const repo = await this.selectRepo(api, root);
+          if (repo && api.repositories.includes(repo)) finish(repo);
+        } finally {
+          checking = false;
+        }
       };
       const disposable = api.onDidOpenRepository?.(checkForRepo);
       const poll = setInterval(checkForRepo, 200);
@@ -161,15 +169,28 @@ export class GitService {
     void this.ensureApi().then((api) => {
       if (!api || cancelled) return;
       let attached: GitRepository | null = null;
-      let revision = 0;
+      let attaching = false;
+      let pending = false;
       const attach = async () => {
-        const requested = ++revision;
-        const root = await this.canonicalRoot();
-        const repo = root ? await this.selectRepo(api, root) : null;
-        if (cancelled || requested !== revision || repo === attached) return;
-        attached = repo;
-        repoDisposable?.dispose();
-        repoDisposable = repo?.state?.onDidChange?.(scheduleRefresh);
+        // Repository discovery emits bursts of events. Recheck once with the latest list.
+        if (attaching) {
+          pending = true;
+          return;
+        }
+        attaching = true;
+        try {
+          do {
+            pending = false;
+            const root = await this.canonicalRoot();
+            const repo = root ? await this.selectRepo(api, root) : null;
+            if (cancelled || pending || repo === attached) continue;
+            attached = repo;
+            repoDisposable?.dispose();
+            repoDisposable = repo?.state?.onDidChange?.(scheduleRefresh);
+          } while (pending && !cancelled);
+        } finally {
+          attaching = false;
+        }
       };
       if (api.onDidOpenRepository) cleanups.push(api.onDidOpenRepository(attach));
       if (api.onDidCloseRepository) cleanups.push(api.onDidCloseRepository(attach));
@@ -304,10 +325,10 @@ export class GitService {
   async openDiff(opts: {
     path: string; status: FileChange['status'];
     mode: ReviewMode; from?: string; to?: string; commit?: string;
-  }): Promise<void> {
+  }, isCurrent: () => boolean = () => true): Promise<void> {
     const api = await this.ensureApi();
     const root = await this.getRepositoryRoot();
-    if (!api || !root) return;
+    if (!api || !root || !isCurrent()) return;
 
     const fileUri = vscode.Uri.file(`${root}/${opts.path}`);
 
@@ -333,7 +354,7 @@ export class GitService {
       const leftRef = opts.status === 'added' ? null : parent;
       const rightRef = opts.status === 'deleted' ? null : opts.commit;
       await this.presentRefDiff(api, root, opts.path, opts.status, leftRef, rightRef, `${opts.path} (${label})`, {
-        fallbackRange: `${parent}..${opts.commit}`,
+        fallbackRange: `${parent}..${opts.commit}`, isCurrent,
       });
       return;
     }
@@ -347,7 +368,7 @@ export class GitService {
       const leftRef = opts.status === 'added' ? null : base;
       const rightRef = opts.status === 'deleted' ? null : resolvedTo;
       await this.presentRefDiff(api, root, opts.path, opts.status, leftRef, rightRef, `${opts.path} (${label})`, {
-        fallbackRange: `${resolvedFrom}...${resolvedTo}`,
+        fallbackRange: `${resolvedFrom}...${resolvedTo}`, isCurrent,
       });
     }
   }
@@ -361,13 +382,14 @@ export class GitService {
     leftRef: string | null,
     rightRef: string | null,
     title: string,
-    opts: { fallbackRange: string },
+    opts: { fallbackRange: string; isCurrent: () => boolean },
   ): Promise<void> {
     const left = await this.resolveDiffSide(api, root, relPath, leftRef, status, 'left');
     const right = await this.resolveDiffSide(api, root, relPath, rightRef, status, 'right');
+    if (!opts.isCurrent()) return;
     const opened = await this.presentDiff(left, right, title);
-    if (!opened) {
-      await this.presentPatchDiff(root, opts.fallbackRange, relPath, title);
+    if (!opened && opts.isCurrent()) {
+      await this.presentPatchDiff(root, opts.fallbackRange, relPath, title, opts.isCurrent);
     }
   }
 
@@ -410,6 +432,7 @@ export class GitService {
     range: string,
     relPath: string,
     title: string,
+    isCurrent: () => boolean,
   ): Promise<void> {
     let patch = '';
     try {
@@ -417,11 +440,12 @@ export class GitService {
     } catch (e) {
       this.trace(`presentPatchDiff failed: ${e instanceof Error ? e.message : String(e)}`);
     }
+    if (!isCurrent()) return;
     const doc = await vscode.workspace.openTextDocument({
       content: patch || `# ${title}\n\n(no changes)`,
       language: 'diff',
     });
-    await vscode.window.showTextDocument(doc, { preview: true });
+    if (isCurrent()) await vscode.window.showTextDocument(doc, { preview: true });
   }
 
   private async pathExistsAtRef(root: string, ref: string, relPath: string): Promise<boolean> {
