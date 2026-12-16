@@ -433,6 +433,8 @@ func (a *Agent) Run(ctx context.Context) ([]model.LlmComment, error) {
 		a.skipVerification(comments, "review_incomplete")
 	case a.args.SkipFilter || len(comments) == 0:
 		a.skipVerification(comments, "no_candidates")
+	case a.shouldSkipSparseVerification(comments):
+		a.skipVerification(comments, "sparse_findings")
 	default:
 		comments = a.verifyComments(ctx, comments, comparison)
 		if ctx.Err() != nil {

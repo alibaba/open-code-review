@@ -94,11 +94,15 @@ func TestVerifyRespectsExcludedPaths(t *testing.T) {
 }
 
 func TestReviewGlobalVerification(t *testing.T) {
-	for _, scenario := range []string{"range", "commit", "root", "workspace", "unborn", "workspace drift", "partial", "budget", "disabled", "no candidates", "resume"} {
+	for _, scenario := range []string{"range", "commit", "root", "workspace", "unborn", "workspace drift", "partial", "budget", "disabled", "no candidates", "resume", "sparse findings"} {
 		t.Run(scenario, func(t *testing.T) {
 			repo := initTestGitRepo(t)
 			const file = "sample.go"
-			const target = "package sample\nconst answer = 42\n"
+			target := "package sample\nconst answer = 42\n"
+			wantSkipped := scenario == "sparse findings" || scenario == "disabled" || scenario == "no candidates"
+			if wantSkipped {
+				target += strings.Repeat("var _ = answer\n", 198)
+			}
 			if scenario != "root" && scenario != "unborn" {
 				commitFile(t, repo, file, "package sample\nconst answer = 0\n", "base")
 			}
@@ -145,7 +149,11 @@ func TestReviewGlobalVerification(t *testing.T) {
 				}
 				name, payload := "task_done", `{"state":"DONE"}`
 				inputTokens := 10
+				writer.Header().Set("Content-Type", "application/json")
 				switch {
+				case len(names) == 0 && wantSkipped:
+					io.WriteString(writer, `{"id":"plan","type":"message","role":"assistant","model":"claude-test","content":[{"type":"text","text":"Check answer."}],"stop_reason":"end_turn","usage":{"input_tokens":10,"output_tokens":5}}`)
+					return
 				case slices.Contains(names, "submit_verdicts"):
 					call := verifyCalls.Add(1)
 					if scenario == "range" || scenario == "commit" {
@@ -223,7 +231,6 @@ func TestReviewGlobalVerification(t *testing.T) {
 				default:
 					t.Errorf("unexpected tools: %v", names)
 				}
-				writer.Header().Set("Content-Type", "application/json")
 				fmt.Fprintf(writer, `{"id":"msg_v","type":"message","role":"assistant","model":"claude-test","content":[{"type":"tool_use","id":"tool_v","name":%q,"input":%s}],"stop_reason":"tool_use","usage":{"input_tokens":%d,"output_tokens":5}}`, name, payload, inputTokens)
 			}))
 			run := func(extra ...string) jsonOutput {
@@ -272,12 +279,12 @@ func TestReviewGlobalVerification(t *testing.T) {
 			switch scenario {
 			case "no candidates":
 				want = 0
-			case "disabled":
+			case "disabled", "sparse findings":
 				want = 2
 			case "partial":
 				wantContent = "answer is still zero"
 			}
-			if (scenario == "no candidates" || scenario == "disabled") != (verifyCalls.Load() == 0) || len(report.Comments) != want || want == 1 && report.Comments[0].Content != wantContent {
+			if wantSkipped != (verifyCalls.Load() == 0) || len(report.Comments) != want || want == 1 && report.Comments[0].Content != wantContent {
 				t.Fatalf("calls=%d findings=%+v warnings=%+v", verifyCalls.Load(), report.Comments, report.Warnings)
 			}
 			if slices.ContainsFunc(report.Warnings, func(w agent.AgentWarning) bool { return w.Type == "verification_incomplete" }) != (scenario == "partial") {
@@ -300,8 +307,8 @@ func TestReviewGlobalVerification(t *testing.T) {
 				t.Fatalf("verification elapsed: %q", verification.Elapsed)
 			}
 			switch scenario {
-			case "disabled", "no candidates":
-				if verification.Status != "skipped" || verification.Reason != strings.ReplaceAll(scenario, " ", "_") || verification.Elapsed != "0s" {
+			case "disabled", "no candidates", "sparse findings":
+				if verification.Status != "skipped" || verification.Reason != strings.ReplaceAll(scenario, " ", "_") || verification.Elapsed != "0s" || verification.Tokens != 0 {
 					t.Fatalf("skipped verification: %+v", verification)
 				}
 			case "partial":
@@ -327,6 +334,17 @@ func TestReviewGlobalVerification(t *testing.T) {
 				t.Fatalf("unapplied verdicts leaked: %+v", verification)
 			}
 			assertPersistedVerification(t, sessionRepo, report)
+			if scenario == "sparse findings" {
+				if comments[0].Content != "answer is still zero" || comments[1].Content != wantContent || !slices.Equal(inCommentSeverityOrder(comments, comments), report.Comments) {
+					t.Fatalf("sparse verification changed candidates: report=%+v session=%+v", report.Comments, comments)
+				}
+				before := mainCalls.Load()
+				resumed := run("--resume", report.SessionID)
+				if mainCalls.Load() != before || verifyCalls.Load() != 0 || !reflect.DeepEqual(resumed.Comments, report.Comments) || !reflect.DeepEqual(resumed.Verification, verification) {
+					t.Fatalf("unexpected sparse resume: %+v", resumed)
+				}
+				assertPersistedVerification(t, sessionRepo, resumed)
+			}
 		})
 	}
 }
@@ -432,6 +450,15 @@ func TestReviewResumeAfterOnlyCandidateRejected(t *testing.T) {
 
 func TestReviewVerifiesAcrossCompletedGroups(t *testing.T) {
 	repo := retryTestRepo(t)
+	file := filepath.Join(repo, "a.go")
+	source, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, append(source, bytes.Repeat([]byte("var _ = a\n"), 200)...), 0600); err != nil {
+		t.Fatal(err)
+	}
+	retryTestGit(t, repo, "commit", "-qam", "expand change", "--amend")
 	reviewer := newFakeLLM()
 	var emitted sync.Map
 	var verifyCalls atomic.Int32

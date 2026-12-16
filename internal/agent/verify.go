@@ -17,7 +17,46 @@ import (
 	"github.com/alibaba/open-code-review/internal/verifytask"
 )
 
+const (
+	sparseReviewMaxCandidates   = 5
+	sparseReviewMinChangedLines = 200
+)
+
 func (a *Agent) Verification() *session.VerificationReport { return a.verification }
+
+func (a *Agent) shouldSkipSparseVerification(candidates []model.LlmComment) bool {
+	if len(candidates) > sparseReviewMaxCandidates {
+		return false
+	}
+	var changedLines int64
+	for _, file := range a.diffs {
+		if !file.IsDeleted {
+			changedLines += file.Insertions + file.Deletions
+		}
+	}
+	if changedLines < sparseReviewMinChangedLines {
+		return false
+	}
+
+	paths := make(map[string]bool, len(candidates))
+	for _, candidate := range candidates {
+		paths[candidate.Path] = true
+	}
+	matchedGroup := false
+	for _, group := range a.fileGroups {
+		for _, file := range group.Diffs {
+			if !paths[file.NewPath] {
+				continue
+			}
+			if matchedGroup {
+				return false
+			}
+			matchedGroup = true
+			break
+		}
+	}
+	return true
+}
 
 func (a *Agent) recordVerification(report *session.VerificationReport, comments []model.LlmComment) {
 	a.verification = report

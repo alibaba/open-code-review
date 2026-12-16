@@ -20,4 +20,4 @@ Use this inventory for navigation, not as evidence. An `excluded_reason` explain
 
 # Task
 
-Verify every candidate ID against the comparison. Compare related claims across files and submit your verdicts with `submit_verdicts`.
+Look for likely errors and duplicates across files. Fetch additional evidence only to resolve a specific doubt or potential duplicate. Submit a verdict for every candidate ID with `submit_verdicts`, using `uncertain` for unchecked or inconclusive claims.

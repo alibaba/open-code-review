@@ -19,7 +19,7 @@ flowchart TD
     D["<b>filter & rules</b><br/><span style='font-size:0.85em'>6-gate filter (selection.go) — drop binaries, secret paths,<br/>excluded paths, unsupported extensions. Pick rule per file.</span>"]
     D2["<b>semantic grouping</b><br/><span style='font-size:0.85em'>One LLM call over file metadata — bundle related<br/>files into groups (max 10 files each)</span>"]
     E["<b>subtask dispatch</b><br/><span style='font-size:0.85em'>For every group in parallel (concurrency=N):<br/>Plan phase (optional) → Main loop × rounds → Comments</span>"]
-    F["<b>global verification and output</b><br/><span style='font-size:0.85em'>Resolve locations, verify the combined candidates,<br/>then render the selected output format.</span>"]
+    F["<b>global verification and output</b><br/><span style='font-size:0.85em'>Resolve locations, verify candidates if needed,<br/>then render the selected output format.</span>"]
 
     A --> B --> C --> D --> D2 --> E --> F
 ```
@@ -311,7 +311,7 @@ main tool-use loop never blocks on post-processing:
    asking the model to re-anchor the snippet. Useful for paraphrased
    `existing_code` strings.
 3. **Resolve candidate lines** after all groups and asynchronous comment workers finish. File checkpoints retain the unfiltered candidates for resume.
-4. **Verify** once across the combined candidates. The model checks each claim against the diff or code and returns a fact verdict and, for duplicates, the retained candidate ID. The runner validates candidate IDs and duplicate links. It applies valid verdicts even if verification stops early. Refuted claims and duplicates of supported, retained representatives are dropped; uncertain and undecided claims stay. In workspace mode, Verify reads the same snapshot as Review. `--no-filter` bypasses this stage.
+4. **Verify** the combined candidates unless [verification is skipped](../cli-reference/#comment-verification). The model looks for likely errors and duplicates across groups, consulting the diff or code only when it could change a decision. It returns a fact verdict for each candidate and, for duplicates, the retained candidate ID. The runner validates candidate IDs and duplicate links. It applies valid verdicts even if verification stops early. Refuted claims and duplicates of supported, retained representatives are dropped; unchecked, uncertain and undecided claims stay. In workspace mode, Verify reads the same snapshot as Review.
 5. **Render** the same published comments as text, JSON or SARIF.
 
 ## Token budget guards
