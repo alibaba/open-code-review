@@ -1397,8 +1397,8 @@ func resumedFromSession(resume *session.ResumeState) string {
 
 // buildMainTaskMessages renders the MAIN_TASK messages for one review round.
 // planResult is "" for round 2+ (stripped via stripEmptyPlanBlock).
-// reported is "" on round 1 (stripped via stripEmptyReportedBlock).
-func (a *Agent) buildMainTaskMessages(rule, changeFiles, diffs, planResult, reported string) []llm.Message {
+// confirmed is "" on round 1 (stripped via stripEmptyConfirmedBlock).
+func (a *Agent) buildMainTaskMessages(rule, changeFiles, diffs, planResult, confirmed string) []llm.Message {
 	rawMsgs := a.args.Template.MainTask.Messages
 	replacer := strings.NewReplacer(
 		"{{current_system_date_time}}", a.currentDate,
@@ -1407,7 +1407,7 @@ func (a *Agent) buildMainTaskMessages(rule, changeFiles, diffs, planResult, repo
 		"{{diffs}}", diffs,
 		"{{requirement_background}}", a.args.Background,
 		"{{plan_guidance}}", planResult,
-		"{{reported_comments}}", reported,
+		"{{confirmed_comments}}", confirmed,
 	)
 	messages := make([]llm.Message, 0, len(rawMsgs))
 	for _, m := range rawMsgs {
@@ -1415,8 +1415,8 @@ func (a *Agent) buildMainTaskMessages(rule, changeFiles, diffs, planResult, repo
 		if planResult == "" {
 			content = stripEmptyPlanBlock(content)
 		}
-		if reported == "" {
-			content = stripEmptyReportedBlock(content)
+		if confirmed == "" {
+			content = stripEmptyConfirmedBlock(content)
 		}
 		messages = append(messages, llm.NewTextMessage(m.Role, replacer.Replace(content)))
 	}
@@ -1554,8 +1554,8 @@ func (a *Agent) executeGroupSubtask(ctx context.Context, g FileGroup) (bool, *su
 			roundPlan = ""
 		}
 
-		reportedText := buildReportedCommentsBlock(reported)
-		messages := a.buildMainTaskMessages(rule, changeFilesExcludingGroup, concatenatedDiffs, roundPlan, reportedText)
+		confirmedText := buildConfirmedCommentsBlock(reported)
+		messages := a.buildMainTaskMessages(rule, changeFilesExcludingGroup, concatenatedDiffs, roundPlan, confirmedText)
 
 		if stop := a.checkPromptBudget(ctx, messages, groupKey, round); stop != nil {
 			if round == 1 {
@@ -1628,7 +1628,7 @@ func (a *Agent) executeGroupSubtask(ctx context.Context, g FileGroup) (bool, *su
 			break
 		}
 
-		if len(reported) >= reportedCap {
+		if len(reported) >= confirmedCap {
 			fmt.Fprintf(stdout.Writer(), "[ocr] Group %q reached %d reported findings; skipping further rounds\n", groupKey, len(reported))
 			break
 		}
