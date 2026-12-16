@@ -330,10 +330,7 @@ type GroupingFileRef struct {
 
 // GroupingGroupView is one semantic group as shown in the viewer: the model's
 // label plus its files resolved back to paths. It represents the grouping LLM
-// call's *proposed* partition — the record this card holds. The final partition
-// the reviewer actually used can differ, because enforceMaxFilesPerGroup and
-// enforceGroupTokenBudget may re-split it afterwards; that is not part of this
-// record (it surfaces only in the CLI `--format json` "groups" field).
+// call's *proposed* partition — the record this card holds.
 type GroupingGroupView struct {
 	Label string
 	Files []GroupingFileRef
@@ -395,12 +392,7 @@ type groupingResponseView struct {
 	Files []int  `json:"files"`
 }
 
-// parseGroupingGroups parses the grouping LLM response into label + integer
-// indices. It mirrors parseGroupingResponse's one-shot Unmarshal and
-// markdown-fence stripping. ok is false when the content is not the index-shaped
-// JSON — a parse failure, or (notably) a session recorded before the index
-// switch whose "files" held path strings; the caller then keeps showing the raw
-// response, which for those older sessions is already the readable path form.
+// parseGroupingGroups reads historical sessions recorded before tool submission.
 func parseGroupingGroups(content string) (groups []groupingResponseView, ok bool) {
 	content = strings.TrimSpace(content)
 	if strings.HasPrefix(content, "```") {
@@ -426,8 +418,20 @@ func groupingView(card *TaskCard) []GroupingGroupView {
 	if card == nil {
 		return nil
 	}
-	groups, ok := parseGroupingGroups(card.ResponseContent)
-	if !ok {
+	var groups []groupingResponseView
+	switch {
+	case len(card.ToolCalls) == 0:
+		groups, _ = parseGroupingGroups(card.ResponseContent)
+	case len(card.ToolCalls) == 1 && card.ToolCalls[0].Name == "submit_review_groups":
+		var submission struct {
+			Groups []groupingResponseView `json:"groups"`
+		}
+		if json.Unmarshal([]byte(card.ToolCalls[0].Arguments), &submission) != nil {
+			return nil
+		}
+		groups = submission.Groups
+	}
+	if len(groups) == 0 {
 		return nil
 	}
 	index := buildGroupingIndex(card.RequestMessages)
@@ -596,6 +600,8 @@ func readSession(reader io.Reader, sessionID string) (*ViewSession, error) {
 							info := ToolCallInfo{Name: name, Arguments: args}
 							if name == "task_done" {
 								info.Ok = taskDoneSucceeded(args)
+							} else if card.TaskType == GroupingTask && name == "submit_review_groups" {
+								info.Ok = true
 							} else if name == "report_incorrect_comments" || name == "approve_all_comments" {
 								info.Ok = true
 							}

@@ -129,10 +129,9 @@ var markers = map[string]string{
 // matching here. assertGroupingRecognized is what turns that into a failure.
 const groupingSystemPrompt = "file grouping assistant"
 
-// groupingReply is one element of the JSON array GROUPING_TASK must return.
 type groupingReply struct {
-	Label string   `json:"label"`
-	Files []string `json:"files"`
+	Label string `json:"label"`
+	Files []int  `json:"files"`
 }
 
 func (f *fakeLLM) fileOf(body []byte) string {
@@ -162,22 +161,16 @@ func (f *fakeLLM) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		f.mu.Unlock()
 		w.Header().Set("Content-Type", "application/json")
 		groups := make([]groupingReply, 0, len(f.markers))
-		for _, name := range f.markers {
-			groups = append(groups, groupingReply{Label: name, Files: []string{name}})
+		for index := range len(f.markers) {
+			groups = append(groups, groupingReply{Label: fmt.Sprintf("file %d", index), Files: []int{index}})
 		}
-		// The grouping answer is JSON that has to survive being carried inside a
-		// JSON string, so let the encoder do both levels of quoting.
-		inner, err := json.Marshal(groups)
-		if err != nil {
-			panic(err)
-		}
-		text, err := json.Marshal(string(inner))
+		data, err := json.Marshal(groups)
 		if err != nil {
 			panic(err)
 		}
 		_, _ = fmt.Fprintf(w, `{"id":"msg_group","type":"message","role":"assistant","model":"claude-test",
-			"content":[{"type":"text","text":%s}],
-			"stop_reason":"end_turn","usage":{"input_tokens":10,"output_tokens":5}}`, text)
+			"content":[{"type":"tool_use","id":"tu_group","name":"submit_review_groups","input":{"groups":%s}}],
+			"stop_reason":"tool_use","usage":{"input_tokens":10,"output_tokens":5}}`, data)
 		return
 	}
 

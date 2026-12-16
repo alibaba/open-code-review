@@ -1,0 +1,120 @@
+//go:build cgo
+
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 alibaba/open-code-review Contributors
+
+package groupsyntax
+
+import (
+	"slices"
+	"unsafe"
+
+	kotlin "github.com/tree-sitter-grammars/tree-sitter-kotlin/bindings/go"
+	sitter "github.com/tree-sitter/go-tree-sitter"
+	csharp "github.com/tree-sitter/tree-sitter-c-sharp/bindings/go"
+	clang "github.com/tree-sitter/tree-sitter-c/bindings/go"
+	cpp "github.com/tree-sitter/tree-sitter-cpp/bindings/go"
+	golang "github.com/tree-sitter/tree-sitter-go/bindings/go"
+	java "github.com/tree-sitter/tree-sitter-java/bindings/go"
+	javascript "github.com/tree-sitter/tree-sitter-javascript/bindings/go"
+	php "github.com/tree-sitter/tree-sitter-php/bindings/go"
+	python "github.com/tree-sitter/tree-sitter-python/bindings/go"
+	ruby "github.com/tree-sitter/tree-sitter-ruby/bindings/go"
+	rust "github.com/tree-sitter/tree-sitter-rust/bindings/go"
+	typescript "github.com/tree-sitter/tree-sitter-typescript/bindings/go"
+)
+
+var grammars = map[string]func() unsafe.Pointer{
+	".go": golang.Language, ".java": java.Language, ".js": javascript.Language,
+	".ts": typescript.LanguageTypescript, ".tsx": typescript.LanguageTSX,
+	".py": python.Language, ".c": clang.Language, ".cpp": cpp.Language,
+	".cs": csharp.Language, ".kt": kotlin.Language, ".rs": rust.Language,
+	".php": php.LanguagePHP, ".rb": ruby.Language,
+}
+
+func init() {
+	parse = parseNative
+}
+
+func parseNative(item input) Facts {
+	facts := Facts{ID: item.ID}
+	grammar := grammars[item.Language]
+	if grammar == nil {
+		return facts
+	}
+	parser := sitter.NewParser()
+	defer parser.Close()
+	if parser.SetLanguage(sitter.NewLanguage(grammar())) != nil {
+		return facts
+	}
+	tree := parser.Parse(item.Source, nil)
+	if tree == nil {
+		return facts
+	}
+	defer tree.Close()
+	root := tree.RootNode()
+	if root.HasError() {
+		return facts
+	}
+	facts.Clean = true
+	var walk func(*sitter.Node, int)
+	walk = func(node *sitter.Node, depth int) {
+		if depth > 256 {
+			facts.Clean = false
+			return
+		}
+		first, starts := slices.BinarySearch(item.Rows, int(node.StartPosition().Row))
+		end := node.EndPosition()
+		if first == len(item.Rows) || item.Rows[first] > int(end.Row) || (item.Rows[first] == int(end.Row) && end.Column == 0) {
+			return
+		}
+		switch node.Kind() {
+		case "function_declaration", "method_declaration", "function_definition", "function_item", "method_definition", "method", "arrow_function", "constructor_declaration":
+			facts.Functions++
+			name := node.ChildByFieldName("name")
+			if decl := node.ChildByFieldName("declarator"); name == nil && decl != nil {
+				name = decl.ChildByFieldName("declarator")
+			}
+			if name == nil && item.Language == ".kt" {
+				name = node.NamedChild(0)
+			}
+			addName(&facts.Definitions, name, item.Source)
+		case "const_spec":
+			if starts && item.Language == ".go" && node.Parent().Parent().Kind() == "source_file" {
+				for index, count := uint(0), node.NamedChildCount(); index < count; index++ {
+					if node.FieldNameForNamedChild(uint32(index)) == "name" {
+						addName(&facts.Definitions, node.NamedChild(index), item.Source)
+					}
+				}
+			}
+		case "type_spec", "class_declaration", "class_definition", "interface_declaration", "type_alias_declaration", "struct_item", "trait_item", "class", "struct_specifier":
+			if starts {
+				facts.Contracts++
+				addName(&facts.Definitions, node.ChildByFieldName("name"), item.Source)
+			}
+		case "if_statement", "if_expression", "for_statement", "while_statement", "switch_case", "expression_case", "match_arm", "conditional_expression", "if", "for", "while":
+			if starts {
+				facts.Branches++
+			}
+		case "identifier", "type_identifier", "field_identifier", "property_identifier", "constant", "name":
+			addName(&facts.References, node, item.Source)
+		}
+		for index, count := uint(0), node.NamedChildCount(); index < count; index++ {
+			walk(node.NamedChild(index), depth+1)
+		}
+	}
+	walk(root, 0)
+	return facts
+}
+
+func addName(names *[]string, node *sitter.Node, source []byte) {
+	if node == nil || len(*names) >= maxNames || node.NamedChildCount() != 0 {
+		return
+	}
+	if size := node.EndByte() - node.StartByte(); size >= 4 && size <= 64 {
+		name := node.Utf8Text(source)
+		if !slices.Contains(*names, name) {
+			*names = append(*names, name)
+		}
+	}
+}

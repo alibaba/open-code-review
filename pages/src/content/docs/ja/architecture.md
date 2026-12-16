@@ -14,7 +14,7 @@ flowchart TD
     B["<b>bootstrap</b><br/><span style='font-size:0.85em'>Resolve LLM endpoint (config → env → rc files)<br/>Load template, tool registry, system rules</span>"]
     C["<b>diff provider</b><br/><span style='font-size:0.85em'>git diff / ls-files / show — produce []model.Diff<br/>Modes: Workspace · Commit · Range</span>"]
     D["<b>filter & rules</b><br/><span style='font-size:0.85em'>6-gate filter (selection.go) — drop binaries, secret paths,<br/>excluded paths, unsupported extensions. Pick rule per file.</span>"]
-    D2["<b>semantic grouping</b><br/><span style='font-size:0.85em'>One LLM call over file metadata — bundle related<br/>files into groups (max 10 files each)</span>"]
+    D2["<b>セマンティックなファイルグルーピング</b><br/><span style='font-size:0.85em'>ローカルで分類、または変更の手がかりを添えて LLM に 1 回依頼<br/>各グループは最大 10 ファイル</span>"]
     E["<b>subtask dispatch</b><br/><span style='font-size:0.85em'>For every group in parallel (concurrency=N):<br/>Plan phase (optional) → Main loop × rounds → Comments</span>"]
     F["<b>output writer</b><br/><span style='font-size:0.85em'>Synchronous line-resolution & review-filter; renders text<br/>or JSON depending on --format / --audience.</span>"]
 
@@ -66,13 +66,11 @@ default_path    — matched a built-in test-file exclude pattern
 
 ## セマンティックなファイルグルーピング
 
-フィルタリングのあと、OCR はまず `GROUPING_TASK` の LLM 呼び出しを 1 回行います（`internal/agent/grouping.go`）。モデルに送るのは**ファイルのメタデータ**（パス、状態、`+`/`-` 行数）だけで、diff の内容は含みません。そのうえで、意味的に関連するファイルを 1 つのグループにまとめ、一緒にレビューできるようにします。典型的に同じグループになるのは、同一モジュール / 機能に属するファイル、生産者と消費者の関係（インターフェースと実装）、同じリソースの i18n / 設定バリアント、そして同じディレクトリで同じ目的のために協働しているファイルです。
+`groupDiffs` は 1 ファイルなら直接レビューに回します。2 ファイル以上では、実装とテスト、ヘッダーと実装、明示的なファイル参照などの関係をローカルで調べます。CGO ビルドでは短時間だけ起動する別プロセスで、既存のスナップショットを Tree-sitter で解析できます。未対応言語、解析失敗、スナップショットがない場合、CGO なしのビルドではパスと diff を使います。
 
-制約とフォールバック:
+既定では 2～3 ファイルはローカルで分類します。追加・削除の合計が 200 行以上でも強い関連を優先し、200 行未満なら未確定のファイルもまとめようとします。4 ファイル以上で判断が必要な場合だけ、`GROUPING_TASK` が候補の番号、パス、状態、行数、利用可能なヒントを最大 1 回送ります。パッチ本文は送りません。モデルは `submit_review_groups` を 1 回呼び出し、各グループの短い `label` と 0 始まりの `files` を提出します。失敗時や確定済みのグループと矛盾する場合はローカル案を維持し、応答本文の JSON は解析しません。
 
-- 各ファイルはちょうど 1 つのグループに属します。1 グループの上限は `maxFilesPerGroup = 10` ファイルです。
-- グループ内の diff の合計 token が上限を超える場合、そのグループは単一ファイルのグループに分割されます（`enforceGroupTokenBudget`）。
-- グルーピング呼び出しが失敗した場合、空の応答が返った場合、あるいはファイルが 1 つしかない場合は、**ファイルごとに 1 グループ**のディスパッチにフォールバックします。
+各ファイルは 1 グループだけに属します。`reviewPlan.fits` は最大 10 ファイルと推定プロンプト予算を確認します。強い関連を優先し、変更行数、変更箇所、構文情報から負荷の目安を算出します。CLI の JSON には最終結果が表示されます。
 
 ## グループごとのサブタスク: plan + main
 
@@ -183,7 +181,7 @@ if countMessagesTokens(messages) > tokenLimit {
 
 これにより、巨大な diff（自動生成された lock ファイル、数千行に触れるリファクタリング）がリクエストを消費する前にそれらを食い止めます。スキップされたグループは致命的でない警告として stdout に報告され、JSON の `warnings` 配列に追加されます。
 
-2 つ目のチェックは `selectFiles` の中で実行されます: diff が単独で `MAX_TOKENS` の 80% を超える場合、グルーピングとディスパッチが行われる前にフィルタリングで除去され、`too_large` として報告されます。3 つ目のガードはグルーピングの内部で実行されます——上記の `enforceGroupTokenBudget` を参照してください。
+2 つ目のチェックは `selectFiles` の中で実行されます: diff が単独で `MAX_TOKENS` の 80% を超える場合、グルーピングとディスパッチが行われる前にフィルタリングで除去され、`too_large` として報告されます。3 つ目のガードはグルーピングの内部で実行されます——上記の `reviewPlan.fits` を参照してください。
 
 ## テンプレートとプレースホルダー
 
@@ -205,7 +203,7 @@ if countMessagesTokens(messages) > tokenLimit {
 | `{{system_rule}}` | 4 層チェーンから解決されたルール本文。 |
 | `{{change_files}}` | 今回の変更のうち、**現在のグループに含まれない**他のファイルの状態 + パス。 |
 | `{{diffs}}` | 現在のグループに含まれる全ファイルの diff。各ファイルが `<file>` 要素に包まれ、全体が `<review_files>` に入ります。 |
-| `{{file_list}}` | （`GROUPING_TASK` のみ）変更ファイルのメタデータ一覧: パス、状態、`+`/`-` 行数。 |
+| `{{file_list}}` | グループ分け専用。番号付きのパス、状態、`+/-` 行数、必要に応じて共通の識別子の数。 |
 | `{{plan_guidance}}` | plan 段階の出力。plan がスキップされた場合は削除されます。 |
 | `{{confirmed_comments}}` | 前のラウンドで確定した指摘。1 ラウンド目は空で削除されます。 |
 | `{{plan_tools}}` | plan 段階のツール定義のプレーンテキスト（`formatToolDefs` でレンダリング）。`PLAN_TASK` の system prompt に使用されます。 |

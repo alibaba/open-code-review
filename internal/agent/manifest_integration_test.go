@@ -505,8 +505,8 @@ func TestManifestFlowBudgetAndSkipped(t *testing.T) {
 }
 
 // groupedBudgetPartialClient plays two roles for one grouped-review round trip:
-// the grouping call (no Tools on the request) always merges every file into one
-// group, and the main-task call (Tools present) files a comment for the first
+// the grouping call always merges every file into one
+// group, and the main-task call files a comment for the first
 // round then keeps returning an unregistered tool name — a valid, non-empty
 // result that is neither task_done nor an empty round — until the round budget
 // is exhausted by the caller's MaxToolRequestTimes.
@@ -515,10 +515,10 @@ type groupedBudgetPartialClient struct {
 }
 
 func (c *groupedBudgetPartialClient) CompletionsWithCtx(_ context.Context, req llm.ChatRequest) (*llm.ChatResponse, error) {
-	if len(req.Tools) == 0 {
-		content := `[{"label":"pair","files":[0,1]}]`
+	if len(req.Tools) == 1 && req.Tools[0].Function.Name == groupingToolName {
+		calls := groupingCalls(`{"groups":[{"label":"pair","files":[0,1]}]}`)
 		return &llm.ChatResponse{
-			Choices: []llm.Choice{{Message: llm.ResponseMessage{Content: &content}}},
+			Choices: []llm.Choice{{Message: llm.ResponseMessage{ToolCalls: calls}}},
 			Model:   "fake",
 		}, nil
 	}

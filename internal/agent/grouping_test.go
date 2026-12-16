@@ -17,14 +17,22 @@ import (
 	"github.com/alibaba/open-code-review/internal/config/template"
 	"github.com/alibaba/open-code-review/internal/llm"
 	"github.com/alibaba/open-code-review/internal/model"
+	"github.com/alibaba/open-code-review/internal/session"
 	"github.com/alibaba/open-code-review/internal/stdout"
 )
 
 type fakeGroupingClient struct {
-	response string
-	err      error
-	gotReq   llm.ChatRequest
-	called   bool
+	text      string
+	toolCalls []llm.ToolCall
+	err       error
+	gotReq    llm.ChatRequest
+	called    bool
+}
+
+func groupingCalls(arguments string) []llm.ToolCall {
+	return []llm.ToolCall{{ID: "submit", Type: "function", Function: llm.FunctionCall{
+		Name: "submit_review_groups", Arguments: arguments,
+	}}}
 }
 
 func (f *fakeGroupingClient) CompletionsWithCtx(_ context.Context, req llm.ChatRequest) (*llm.ChatResponse, error) {
@@ -33,10 +41,9 @@ func (f *fakeGroupingClient) CompletionsWithCtx(_ context.Context, req llm.ChatR
 	if f.err != nil {
 		return nil, f.err
 	}
-	content := f.response
 	return &llm.ChatResponse{
 		Choices: []llm.Choice{{
-			Message: llm.ResponseMessage{Role: "assistant", Content: &content},
+			Message: llm.ResponseMessage{Role: "assistant", Content: &f.text, ToolCalls: f.toolCalls},
 		}},
 		Model: "fake",
 		Usage: &llm.UsageInfo{TotalTokens: 100},
@@ -63,37 +70,50 @@ func TestParseGroupingResponse_Valid(t *testing.T) {
 		{NewPath: "internal/auth/handler_test.go"},
 		{NewPath: "docs/README.md"},
 	}
-	content := `[
+	calls := groupingCalls(`{"groups":[
 		{"label": "auth handler", "files": [0, 1]},
 		{"label": "docs", "files": [2]}
-	]`
-	groups, err := parseGroupingResponse(content, diffs)
+	]}`)
+	groups, err := parseGroupingResponse(calls, diffs)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(groups) != 2 {
 		t.Fatalf("got %d groups, want 2", len(groups))
 	}
-	if len(groups[0].Diffs) != 2 {
-		t.Errorf("group 0 has %d diffs, want 2", len(groups[0].Diffs))
+	if len(groups[0].Indices) != 2 {
+		t.Errorf("group 0 has %d diffs, want 2", len(groups[0].Indices))
 	}
 	if groups[0].Label != "auth handler" {
 		t.Errorf("group 0 label = %q", groups[0].Label)
 	}
 }
 
-func TestParseGroupingResponse_MarkdownFenced(t *testing.T) {
-	diffs := []model.Diff{
-		{NewPath: "a.go"},
-		{NewPath: "b.go"},
-	}
-	content := "```json\n" + `[{"label":"all","files":[0,1]}]` + "\n```"
-	groups, err := parseGroupingResponse(content, diffs)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(groups) != 1 {
-		t.Fatalf("got %d groups, want 1", len(groups))
+func TestGroupDiffs_RequiresSingleSubmission(t *testing.T) {
+	diffs := []model.Diff{{NewPath: "a.go"}, {NewPath: "b.go"}}
+	const text = `[{"label":"all","files":[0,1]}]`
+	valid := groupingCalls(`{"groups":` + text + `}`)
+	for name, calls := range map[string][]llm.ToolCall{
+		"text only":    nil,
+		"wrong tool":   {{Function: llm.FunctionCall{Name: "task_done", Arguments: valid[0].Function.Arguments}}},
+		"multiple":     {valid[0], valid[0]},
+		"bare array":   groupingCalls(text),
+		"empty groups": groupingCalls(`{"groups":[]}`),
+		"no label":     groupingCalls(`{"groups":[{"files":[0,1]}]}`),
+		"no files":     groupingCalls(`{"groups":[{"label":"all"}]}`),
+		"null index":   groupingCalls(`{"groups":[{"label":"all","files":[null,1]}]}`),
+	} {
+		t.Run(name, func(t *testing.T) {
+			client := &fakeGroupingClient{text: text, toolCalls: calls}
+			history := session.New(t.TempDir(), "", "fake", session.SessionOptions{})
+			result := groupDiffs(t.Context(), diffs, client, "fake", groupingSkipTemplate(0, 0), 0, &groupingSessionOpts{session: history})
+			if len(result.groups) != 2 || result.groups[0].Label != "a.go" || result.groups[1].Label != "b.go" {
+				t.Fatalf("expected per-file fallback, got %+v", result.groups)
+			}
+			if result.usage == nil || result.usage.TotalTokens != 100 || history.LLMFailures() != 1 {
+				t.Fatalf("usage = %+v, failures = %d", result.usage, history.LLMFailures())
+			}
+		})
 	}
 }
 
@@ -101,8 +121,8 @@ func TestParseGroupingResponse_DuplicateFile(t *testing.T) {
 	diffs := []model.Diff{
 		{NewPath: "a.go"},
 	}
-	content := `[{"label":"g1","files":[0]},{"label":"g2","files":[0]}]`
-	groups, err := parseGroupingResponse(content, diffs)
+	calls := groupingCalls(`{"groups":[{"label":"g1","files":[0]},{"label":"g2","files":[0]}]}`)
+	groups, err := parseGroupingResponse(calls, diffs)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,7 +130,7 @@ func TestParseGroupingResponse_DuplicateFile(t *testing.T) {
 	if len(groups) != 1 {
 		t.Fatalf("got %d groups, want 1 (duplicate skipped)", len(groups))
 	}
-	if len(groups[0].Diffs) != 1 || groups[0].Diffs[0].NewPath != "a.go" {
+	if len(groups[0].Indices) != 1 || groups[0].Indices[0] != 0 {
 		t.Errorf("unexpected group content: %+v", groups[0])
 	}
 }
@@ -120,8 +140,8 @@ func TestParseGroupingResponse_MissingFile(t *testing.T) {
 		{NewPath: "a.go"},
 		{NewPath: "b.go"},
 	}
-	content := `[{"label":"g1","files":[0]}]`
-	groups, err := parseGroupingResponse(content, diffs)
+	calls := groupingCalls(`{"groups":[{"label":"g1","files":[0]}]}`)
+	groups, err := parseGroupingResponse(calls, diffs)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -129,8 +149,8 @@ func TestParseGroupingResponse_MissingFile(t *testing.T) {
 	if len(groups) != 2 {
 		t.Fatalf("got %d groups, want 2 (one from LLM + one fallback)", len(groups))
 	}
-	if groups[1].Diffs[0].NewPath != "b.go" {
-		t.Errorf("uncovered file group: got %q, want b.go", groups[1].Diffs[0].NewPath)
+	if groups[1].Indices[0] != 1 {
+		t.Errorf("uncovered file group: got %d, want 1", groups[1].Indices[0])
 	}
 }
 
@@ -138,8 +158,8 @@ func TestParseGroupingResponse_UnknownFile(t *testing.T) {
 	diffs := []model.Diff{
 		{NewPath: "a.go"},
 	}
-	content := `[{"label":"g1","files":[0,99]}]`
-	groups, err := parseGroupingResponse(content, diffs)
+	calls := groupingCalls(`{"groups":[{"label":"g1","files":[0,99]}]}`)
+	groups, err := parseGroupingResponse(calls, diffs)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -147,14 +167,14 @@ func TestParseGroupingResponse_UnknownFile(t *testing.T) {
 	if len(groups) != 1 {
 		t.Fatalf("got %d groups, want 1", len(groups))
 	}
-	if len(groups[0].Diffs) != 1 || groups[0].Diffs[0].NewPath != "a.go" {
+	if len(groups[0].Indices) != 1 || groups[0].Indices[0] != 0 {
 		t.Errorf("unexpected group: %+v", groups[0])
 	}
 }
 
 func TestParseGroupingResponse_InvalidJSON(t *testing.T) {
 	diffs := []model.Diff{{NewPath: "a.go"}}
-	_, err := parseGroupingResponse("not json", diffs)
+	_, err := parseGroupingResponse(groupingCalls("not json"), diffs)
 	if err == nil {
 		t.Fatal("expected error for invalid JSON")
 	}
@@ -166,8 +186,8 @@ func TestParseGroupingResponse_Truncated(t *testing.T) {
 	// falls back to per-file dispatch — the same behavior the path-based version
 	// had. Indices make this case far rarer (smaller output), but not special.
 	diffs := []model.Diff{{NewPath: "a.go"}, {NewPath: "b.go"}}
-	content := `[{"label":"g1","files":[0,1]},{"label":"g2","fil`
-	if _, err := parseGroupingResponse(content, diffs); err == nil {
+	calls := groupingCalls(`{"groups":[{"label":"g1","files":[0,1]},{"label":"g2","fil`)
+	if _, err := parseGroupingResponse(calls, diffs); err == nil {
 		t.Fatal("expected an error for a truncated response")
 	}
 }
@@ -176,7 +196,7 @@ func TestEnforceGroupTokenBudget_NoSplit(t *testing.T) {
 	groups := []FileGroup{
 		{Label: "small", Diffs: []model.Diff{{NewPath: "a.go", Diff: "short"}}},
 	}
-	result := enforceGroupTokenBudget(groups, 10000)
+	result := groupDiffs(t.Context(), groups[0].Diffs, nil, "", groupingSkipTemplate(4, 200), 10000, nil).groups
 	if len(result) != 1 {
 		t.Fatalf("got %d groups, want 1", len(result))
 	}
@@ -193,7 +213,7 @@ func TestEnforceGroupTokenBudget_Split(t *testing.T) {
 			{NewPath: "b.go", Diff: string(largeDiff)},
 		}},
 	}
-	result := enforceGroupTokenBudget(groups, 100)
+	result := groupDiffs(t.Context(), groups[0].Diffs, nil, "", groupingSkipTemplate(4, 200), 100, nil).groups
 	if len(result) != 2 {
 		t.Fatalf("got %d groups, want 2 (split)", len(result))
 	}
@@ -203,7 +223,7 @@ func TestEnforceMaxFilesPerGroup_NoSplit(t *testing.T) {
 	groups := []FileGroup{
 		{Label: "small", Diffs: []model.Diff{{NewPath: "a.go"}, {NewPath: "b.go"}}},
 	}
-	result := enforceMaxFilesPerGroup(groups)
+	result := groupDiffs(t.Context(), groups[0].Diffs, nil, "", groupingSkipTemplate(26, 200), 0, nil).groups
 	if len(result) != 1 {
 		t.Fatalf("got %d groups, want 1", len(result))
 	}
@@ -215,7 +235,7 @@ func TestEnforceMaxFilesPerGroup_Split(t *testing.T) {
 		diffs[i] = model.Diff{NewPath: "file" + string(rune('a'+i)) + ".go"}
 	}
 	groups := []FileGroup{{Label: "big", Diffs: diffs}}
-	result := enforceMaxFilesPerGroup(groups)
+	result := groupDiffs(t.Context(), groups[0].Diffs, nil, "", groupingSkipTemplate(26, 200), 0, nil).groups
 	if len(result) != 3 {
 		t.Fatalf("got %d groups, want 3 (25 files / 10 max = 3 chunks)", len(result))
 	}
@@ -271,7 +291,8 @@ func TestGroupDiffs_LLMError_Fallback(t *testing.T) {
 func TestGroupDiffs_LLMSuccess(t *testing.T) {
 	diffs := []model.Diff{{NewPath: "a.go"}, {NewPath: "b.go"}, {NewPath: "c.go"}}
 	client := &fakeGroupingClient{
-		response: `[{"label":"ab","files":[0,1]},{"label":"c","files":[2]}]`,
+		text:      `[{"label":"ignore","files":[0,1,2]}]`,
+		toolCalls: groupingCalls(`{"groups":[{"label":"ab","files":[0,1]},{"label":"c","files":[2]}]}`),
 	}
 	tpl := template.Template{
 		GroupingTask: &template.LlmConversation{
@@ -279,6 +300,10 @@ func TestGroupDiffs_LLMSuccess(t *testing.T) {
 		},
 	}
 	result := groupDiffs(context.Background(), diffs, client, "fake", tpl, 0, nil)
+	req := client.gotReq
+	if req.ToolChoice != "" || len(req.Tools) != 1 || req.Tools[0].Function.Name != "submit_review_groups" {
+		t.Fatalf("unexpected grouping tools: %+v, choice: %q", req.Tools, req.ToolChoice)
+	}
 	if len(result.groups) != 2 {
 		t.Fatalf("got %d groups, want 2", len(result.groups))
 	}
@@ -309,7 +334,7 @@ func TestGroupDiffs_SmallLowChurnBundles(t *testing.T) {
 		{NewPath: "b.go", Insertions: 8, Deletions: 2, Diff: "diff b"},
 		{NewPath: "c.go", Insertions: 4, Deletions: 1, Diff: "diff c"},
 	}
-	client := &fakeGroupingClient{response: `[{"label":"x","files":["a.go"]}]`}
+	client := &fakeGroupingClient{}
 	result := groupDiffs(context.Background(), diffs, client, "fake", groupingSkipTemplate(4, 200), 0, nil)
 	if client.called {
 		t.Error("grouping LLM was called for a below-threshold change set")
@@ -336,7 +361,7 @@ func TestGroupDiffs_SmallHighChurnPerFile(t *testing.T) {
 		{NewPath: "b.go", Insertions: 40, Deletions: 20, Diff: "diff b"},
 		{NewPath: "c.go", Insertions: 10, Deletions: 5, Diff: "diff c"},
 	}
-	client := &fakeGroupingClient{response: `[{"label":"x","files":["a.go"]}]`}
+	client := &fakeGroupingClient{}
 	result := groupDiffs(context.Background(), diffs, client, "fake", groupingSkipTemplate(4, 200), 0, nil)
 	if client.called {
 		t.Error("grouping LLM was called for a below-threshold change set")
@@ -358,7 +383,7 @@ func TestGroupDiffs_BundleTokenBudgetSplit(t *testing.T) {
 		{NewPath: "a.go", Insertions: 3, Deletions: 1, Diff: "some diff content for a"},
 		{NewPath: "b.go", Insertions: 2, Deletions: 1, Diff: "some diff content for b"},
 	}
-	client := &fakeGroupingClient{response: `[{"label":"x","files":["a.go"]}]`}
+	client := &fakeGroupingClient{}
 	result := groupDiffs(context.Background(), diffs, client, "fake", groupingSkipTemplate(4, 200), 1, nil)
 	if client.called {
 		t.Error("grouping LLM was called for a below-threshold change set")
@@ -415,7 +440,7 @@ func TestGroupDiffs_AtFileThresholdCallsLLM(t *testing.T) {
 		{NewPath: "d.go", Insertions: 1},
 	}
 	client := &fakeGroupingClient{
-		response: `[{"label":"ab","files":[0,1]},{"label":"cd","files":[2,3]}]`,
+		toolCalls: groupingCalls(`{"groups":[{"label":"ab","files":[0,1]},{"label":"cd","files":[2,3]}]}`),
 	}
 	result := groupDiffs(context.Background(), diffs, client, "fake", groupingSkipTemplate(4, 200), 0, nil)
 	if !client.called {
@@ -433,7 +458,7 @@ func TestGroupDiffs_BundleDisabledFallsToPerFile(t *testing.T) {
 		{NewPath: "a.go", Insertions: 1, Diff: "diff a"},
 		{NewPath: "b.go", Insertions: 1, Diff: "diff b"},
 	}
-	client := &fakeGroupingClient{response: `[{"label":"x","files":["a.go"]}]`}
+	client := &fakeGroupingClient{}
 	result := groupDiffs(context.Background(), diffs, client, "fake", groupingSkipTemplate(4, 0), 0, nil)
 	if client.called {
 		t.Error("grouping LLM was called for a below-threshold change set")
@@ -449,7 +474,7 @@ func TestGroupDiffs_SingleFileSkipsQuietly(t *testing.T) {
 	// partition. The group keeps the file path as its label, not
 	// smallChangeSetLabel — this path must not fall through to the bundle shape.
 	diffs := []model.Diff{{NewPath: "a.go", Insertions: 3, Deletions: 1, Diff: "diff a"}}
-	client := &fakeGroupingClient{response: `[{"label":"x","files":["a.go"]}]`}
+	client := &fakeGroupingClient{}
 
 	var buf bytes.Buffer
 	restore := stdout.Swap(&buf)
@@ -475,7 +500,7 @@ func TestGroupDiffs_SingleFileSkipsWithGroupingDisabled(t *testing.T) {
 	// unconditional single-file short-circuit stops a pointless grouping call for
 	// one file. Guards the ordering of that check against GroupingPlan.
 	diffs := []model.Diff{{NewPath: "a.go", Insertions: 3, Diff: "diff a"}}
-	client := &fakeGroupingClient{response: `[{"label":"x","files":["a.go"]}]`}
+	client := &fakeGroupingClient{}
 	result := groupDiffs(context.Background(), diffs, client, "fake", groupingSkipTemplate(0, 200), 0, nil)
 	if client.called {
 		t.Error("grouping LLM was called for a single file with GroupingMinFiles disabled")
@@ -493,7 +518,7 @@ func TestGroupDiffs_BundleSplitByMaxFilesPerGroup(t *testing.T) {
 	for i := range diffs {
 		diffs[i] = model.Diff{NewPath: fmt.Sprintf("f%d.go", i), Insertions: 1, Diff: "d"}
 	}
-	client := &fakeGroupingClient{response: `[{"label":"x","files":["f0.go"]}]`}
+	client := &fakeGroupingClient{}
 
 	var buf bytes.Buffer
 	restore := stdout.Swap(&buf)
@@ -513,11 +538,11 @@ func TestGroupDiffs_BundleSplitByMaxFilesPerGroup(t *testing.T) {
 
 func TestCallGroupingLLM_EmptyResponse(t *testing.T) {
 	diffs := []model.Diff{{NewPath: "a.go"}}
-	client := &fakeGroupingClient{response: ""}
+	client := &fakeGroupingClient{}
 	task := &template.LlmConversation{
 		Messages: []template.ChatMessage{{Role: "user", Content: "{{file_list}}"}},
 	}
-	_, _, err := callGroupingLLM(context.Background(), diffs, client, "fake", task, 4096, nil)
+	_, _, err := callGroupingLLM(context.Background(), diffs, client, "fake", template.Template{GroupingTask: task, MaxTokens: 4096}, 0, nil, groupingHints{})
 	if err == nil {
 		t.Fatal("expected error for empty response")
 	}
@@ -535,16 +560,16 @@ func TestCallGroupingLLM_UsesTemplateMaxTokens(t *testing.T) {
 		Messages: []template.ChatMessage{{Role: "user", Content: "{{file_list}}"}},
 	}
 
-	client := &fakeGroupingClient{response: `[{"label":"a","files":[0]}]`}
-	if _, _, err := callGroupingLLM(context.Background(), diffs, client, "fake", task, 32000, nil); err != nil {
+	client := &fakeGroupingClient{toolCalls: groupingCalls(`{"groups":[{"label":"a","files":[0]}]}`)}
+	if _, _, err := callGroupingLLM(context.Background(), diffs, client, "fake", template.Template{GroupingTask: task, MaxCompletionTokens: 32000}, 0, nil, groupingHints{}); err != nil {
 		t.Fatalf("callGroupingLLM: %v", err)
 	}
 	if client.gotReq.MaxTokens != 32000 {
 		t.Errorf("MaxTokens = %d, want 32000 (the template's own limit)", client.gotReq.MaxTokens)
 	}
 
-	client = &fakeGroupingClient{response: `[{"label":"a","files":[0]}]`}
-	if _, _, err := callGroupingLLM(context.Background(), diffs, client, "fake", task, 0, nil); err != nil {
+	client = &fakeGroupingClient{toolCalls: groupingCalls(`{"groups":[{"label":"a","files":[0]}]}`)}
+	if _, _, err := callGroupingLLM(context.Background(), diffs, client, "fake", template.Template{GroupingTask: task}, 0, nil, groupingHints{}); err != nil {
 		t.Fatalf("callGroupingLLM: %v", err)
 	}
 	if client.gotReq.MaxTokens != 4096 {

@@ -13,4 +13,4 @@ Rules:
 - A group may contain 1 file if it is unrelated to others.
 - Maximum 10 files per group.
 - The "files" field of each group is an array of the integer indices shown in brackets.
-- Output ONLY a JSON array, no other text.
+- Call `submit_review_groups` exactly once with the complete partition. Do not output text.

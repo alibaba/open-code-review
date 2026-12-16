@@ -1,0 +1,215 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 alibaba/open-code-review Contributors
+
+package agent
+
+import (
+	"cmp"
+	"context"
+	"math"
+	"path"
+	"regexp"
+	"slices"
+	"strings"
+
+	"github.com/alibaba/open-code-review/internal/diff"
+	"github.com/alibaba/open-code-review/internal/groupsyntax"
+	"github.com/alibaba/open-code-review/internal/model"
+)
+
+const (
+	strongAffinity = 80
+	syntaxAffinity = 90
+)
+
+type filePair struct{ left, right int }
+
+func pair(left, right int) filePair {
+	return filePair{min(left, right), max(left, right)}
+}
+
+type affinityEdge struct {
+	filePair
+	score    int
+	anchored bool
+}
+
+type fileProfile struct {
+	stem, ext, dir     string
+	test, header, docs bool
+	work, tokens       int
+}
+
+var testSuffix = regexp.MustCompile(`(?:[._-](?:test|spec)|Test)$`)
+var quotedFile = regexp.MustCompile(`["']([a-zA-Z0-9_./-]{2,240}\.[a-zA-Z0-9]{1,10})["']`)
+
+func profile(file model.Diff, facts groupsyntax.Facts) fileProfile {
+	base := path.Base(file.NewPath)
+	ext := path.Ext(base)
+	stem := strings.TrimSuffix(base, ext)
+	trimmed := strings.TrimPrefix(strings.TrimPrefix(testSuffix.ReplaceAllString(stem, ""), "test_"), "test-")
+	info := fileProfile{stem: trimmed, ext: ext, dir: path.Dir(file.NewPath), test: trimmed != stem}
+	switch ext {
+	case ".h", ".hpp", ".hh":
+		info.header = true
+	case ".md", ".rst", ".adoc":
+		info.docs = true
+	}
+	lines := float64(max(int64(0), file.Insertions+file.Deletions))
+	hunks := 1
+	if len(file.Diff) <= maxEvidenceFileBytes {
+		hunks = len(diff.HunkRanges(file.Diff))
+	}
+	if facts.Clean {
+		structure := 4*facts.Functions + 2*facts.Branches + 8*facts.Contracts
+		weight := 3.0
+		if file.IsNew {
+			weight = 2
+		}
+		info.work = int(math.Ceil(math.Sqrt(lines))) + 2*hunks + min(structure, int(math.Ceil(weight*math.Sqrt(float64(structure)))))
+	} else {
+		info.work = int(math.Ceil(2*math.Sqrt(lines))) + 4*hunks
+	}
+	if info.docs || info.test {
+		info.work = (info.work*3 + 3) / 4
+	}
+	return info
+}
+
+func affinityGraph(ctx context.Context, files []model.Diff, profiles []fileProfile, facts map[int]groupsyntax.Facts) []affinityEdge {
+	if len(files) > maxEvidenceFiles {
+		return nil
+	}
+	byStem := make(map[string][]int)
+	paths := make(map[string]int)
+	definitions := make(map[string]int)
+	references := make(map[string]int)
+	indexUnique := func(index map[string]int, key string, id int) {
+		if previous, ok := index[key]; ok && previous != id {
+			index[key] = -1
+		} else {
+			index[key] = id
+		}
+	}
+	for id, file := range files {
+		stem := profiles[id].stem
+		byStem[stem] = append(byStem[stem], id)
+		indexUnique(paths, file.NewPath, id)
+		indexUnique(paths, path.Base(file.NewPath), id)
+		for _, name := range facts[id].Definitions {
+			indexUnique(definitions, name, id)
+		}
+		for _, name := range facts[id].References {
+			references[name]++
+		}
+	}
+	scores := make(map[filePair]int)
+	anchors := make(map[filePair]bool)
+	shared := make(map[filePair]int)
+	for _, occurrences := range namePostings(ctx, files) {
+		if len(occurrences) > maxEvidenceFanout {
+			continue
+		}
+		for offset, left := range occurrences {
+			for _, right := range occurrences[offset+1:] {
+				if left.side != addedSide|removedSide || right.side != addedSide|removedSide {
+					shared[pair(left.index, right.index)]++
+				}
+			}
+		}
+	}
+	for key, count := range shared {
+		if count >= 2 {
+			scores[key] = 55
+		}
+	}
+	remaining := maxEvidenceBytes
+	for id, file := range files {
+		if ctx.Err() != nil {
+			return nil
+		}
+		info := profiles[id]
+		if matches := byStem[info.stem]; len(matches) <= maxEvidenceFanout && info.stem != "" {
+			for _, other := range matches {
+				if other <= id {
+					continue
+				}
+				peer := profiles[other]
+				key := pair(id, other)
+				switch {
+				case info.ext == peer.ext && info.test != peer.test:
+					if info.dir == peer.dir || (len(matches) == 2 && shared[key] > 0) {
+						scores[key] = max(scores[key], 85)
+						anchors[key] = true
+					} else {
+						scores[key] = max(scores[key], 45)
+					}
+				case info.dir == peer.dir && info.header != peer.header:
+					if slices.Contains([]string{".c", ".cpp", ".cc", ".cxx"}, info.ext) || slices.Contains([]string{".c", ".cpp", ".cc", ".cxx"}, peer.ext) {
+						scores[key] = max(scores[key], 85)
+						anchors[key] = true
+					}
+				}
+			}
+		}
+		for _, name := range facts[id].References {
+			other, found := definitions[name]
+			if !found || other < 0 || other == id || references[name] > maxEvidenceFanout {
+				continue
+			}
+			key := pair(id, other)
+			peer := profiles[other]
+			score := 60
+			if info.ext == peer.ext && len(name) >= 6 && (peer.stem == name || (info.dir == peer.dir && shared[key] >= 2)) {
+				score = syntaxAffinity
+			}
+			scores[key] = max(scores[key], score)
+		}
+		if file.IsBinary || file.IsDeleted || len(file.Diff) > maxEvidenceFileBytes || len(file.Diff) > remaining {
+			continue
+		}
+		remaining -= len(file.Diff)
+		for _, hunk := range diff.ParseHunks(file.Diff) {
+			for _, line := range hunk.Lines {
+				if line.Type != diff.HunkAdded || len(line.Content) > 4096 {
+					continue
+				}
+				code := strings.TrimSpace(line.Content)
+				if strings.HasPrefix(code, "//") || strings.HasPrefix(code, "# ") || strings.HasPrefix(code, "*") {
+					continue
+				}
+				for _, match := range quotedFile.FindAllStringSubmatch(code, 8) {
+					name := match[1]
+					if strings.HasPrefix(name, ".") {
+						name = path.Join(info.dir, name)
+					}
+					other, ok := paths[name]
+					if !ok && (info.ext == ".ts" || info.ext == ".tsx") && strings.HasSuffix(name, ".js") && strings.HasPrefix(match[1], ".") {
+						other, ok = paths[strings.TrimSuffix(name, ".js")+".ts"]
+						ok = ok && shared[pair(id, other)] != 0
+					}
+					if ok && other >= 0 && other != id {
+						key := pair(id, other)
+						scores[key] = max(scores[key], strongAffinity)
+						anchors[key] = true
+					}
+				}
+			}
+		}
+	}
+	edges := make([]affinityEdge, 0, len(scores))
+	for key, score := range scores {
+		edges = append(edges, affinityEdge{key, score, anchors[key]})
+	}
+	distance := func(edge affinityEdge) int {
+		if profiles[edge.left].dir == profiles[edge.right].dir {
+			return 0
+		}
+		return 1
+	}
+	slices.SortFunc(edges, func(left, right affinityEdge) int {
+		return cmp.Or(right.score-left.score, distance(left)-distance(right),
+			shared[right.filePair]-shared[left.filePair], left.left-right.left, left.right-right.right)
+	})
+	return edges
+}
