@@ -3,6 +3,20 @@
 
 import type { LocalizedDocs } from './types';
 
-const idDocs: LocalizedDocs = {};
+import idQuickstart from './id/quickstart.md';
+import idInstallation from './id/installation.md';
+import idConfiguration from './id/configuration.md';
+import idChatGPTPreview from './id/chatgpt-preview.md';
+import idCliReference from './id/cli-reference.md';
+import idContributing from './id/contributing.md';
+
+const idDocs: LocalizedDocs = {
+  'quickstart': idQuickstart,
+  'installation': idInstallation,
+  'configuration': idConfiguration,
+  'chatgpt-preview': idChatGPTPreview,
+  'cli-reference': idCliReference,
+  'contributing': idContributing,
+};
 
 export default idDocs;
