@@ -27,7 +27,7 @@ function createMockProcess() {
     signalCode: null as NodeJS.Signals | null,
     stdout: new PassThrough(),
     stderr: new PassThrough(),
-    kill: jest.fn<(signal?: NodeJS.Signals | number) => boolean>(),
+    kill: jest.fn<boolean, [signal?: NodeJS.Signals | number]>(),
   });
   proc.kill.mockImplementation((signal) => {
     proc.killed = true;
@@ -38,6 +38,24 @@ function createMockProcess() {
 }
 
 describe('CliService.cancel', () => {
+  it('can still cancel the next review after the previous process exits late', async () => {
+    jest.useFakeTimers();
+    const old = createMockProcess();
+    const next = createMockProcess();
+    mockedSpawn.mockReturnValueOnce(old as unknown as ReturnType<typeof spawn>)
+      .mockReturnValueOnce(next as unknown as ReturnType<typeof spawn>);
+    const cli = new CliService('node');
+    const first = cli.runRaw([], '.', () => {});
+    cli.cancel();
+    const second = cli.runRaw([], '.', () => {});
+    old.emit('close', 0);
+    await first;
+    cli.cancel();
+    next.emit('close', 0);
+    await second;
+    expect(next.kill).toHaveBeenCalledWith('SIGTERM');
+  });
+
   beforeEach(() => {
     // POSIX cases use Linux; Windows cases override this explicitly.
     setPlatform('linux');

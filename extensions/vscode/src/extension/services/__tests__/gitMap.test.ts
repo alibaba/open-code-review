@@ -204,9 +204,14 @@ describe('pickRepoRoot', () => {
     expect(pickRepoRoot([], ws)).toBeNull();
   });
 
-  it('falls back to the first candidate when the workspace path is missing', () => {
+  it('does not bind an empty workspace to the first repository', () => {
     const roots = ['/a/repo', '/b/repo'];
-    expect(pickRepoRoot(roots, undefined)).toBe('/a/repo');
+    expect(pickRepoRoot(roots, undefined)).toBeNull();
+  });
+
+  it('matches Windows drive casing and separators without folding POSIX paths', () => {
+    expect(pickRepoRoot(['C:\\Repo'], 'c:/repo')).toBe('C:\\Repo');
+    expect(pickRepoRoot(['/Repo'], '/repo')).toBeNull();
   });
 
   it('selects a Windows repository containing the workspace subdirectory', () => {

@@ -16,6 +16,7 @@ export type WebviewToHost =
   | { type: 'activateCustomProvider'; name: string }
   | { type: 'closeConfigPanel' }
   | { type: 'getGitState'; mode: ReviewMode }
+  // VS Code opens the folder picker. Cancelling it leaves the current selection intact.
   | { type: 'selectWorkspace' }
   | { type: 'getModeFiles'; mode: ReviewMode; from?: string; to?: string; commit?: string }
   | { type: 'openFileDiff'; path: string; status: FileChange['status']; mode: ReviewMode; from?: string; to?: string; commit?: string }
@@ -34,8 +35,9 @@ export type WebviewToHost =
 
 export type HostToWebview =
   | { type: 'init'; config: OcrConfig | null; gitState: GitState; locale: SupportedLocale }
+  // Refreshes preserve the current review. A folder change resets all project-specific state.
   | { type: 'gitState'; gitState: GitState }
-  | { type: 'workspaceChanged'; gitState: GitState }
+  | { type: 'workspaceChanged'; gitState: GitState & { workspaceFolder: NonNullable<GitState['workspaceFolder']> } }
   | { type: 'modeFiles'; mode: ReviewMode; files: FileChange[] }
   | { type: 'logLine'; line: LogLine }
   | { type: 'stateChange'; state: ReviewState; error?: string }

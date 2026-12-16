@@ -22,7 +22,7 @@ export function resultToState(result: CliResult): ReviewState {
 export interface SessionCallbacks {
   onState: (state: ReviewState, error?: string) => void;
   onLog: (line: LogLine) => void;
-  onDone: (result: CliResult) => void;
+  onDone: (result: CliResult) => void | Promise<void>;
 }
 
 export class ReviewSession {
@@ -43,8 +43,8 @@ export class ReviewSession {
       const error = state === 'failed'
         ? result.executionError || result.message || `Review did not complete successfully (status: ${result.status || 'missing'})`
         : undefined;
+      await cb.onDone(result);
       cb.onState(state, error);
-      cb.onDone(result);
     } catch (e) {
       if (this.cancelled) {
         cb.onState('cancelled');
@@ -56,9 +56,8 @@ export class ReviewSession {
     }
   }
 
-  cancel(cb: Pick<SessionCallbacks, 'onState'>): void {
+  cancel(): void {
     this.cancelled = true;
     this.cli.cancel();
-    cb.onState('cancelled');
   }
 }

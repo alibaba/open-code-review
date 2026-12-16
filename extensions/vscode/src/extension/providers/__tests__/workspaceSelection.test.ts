@@ -8,7 +8,7 @@ import path from 'path';
 import { promisify } from 'util';
 import * as vscode from 'vscode';
 import { HostToWebview, WebviewToHost } from '@shared/messages';
-import { ReviewMode } from '@shared/types';
+import { FileChange, ReviewMode } from '@shared/types';
 import { initialState, reducer } from '../../../../../frontend/src/webview/store';
 import { GitService } from '../../services/GitService';
 import { CommentProvider } from '../CommentProvider';
@@ -16,6 +16,9 @@ import { SidebarProvider } from '../SidebarProvider';
 
 const execFileAsync = promisify(execFile);
 const result = { status: 'success', comments: [], warnings: [] };
+const suggestion = {
+  path: 'shared.ts', content: 'Use the corrected value.', suggestionCode: 'corrected', startLine: 1, endLine: 1,
+};
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -99,9 +102,27 @@ describe('workspace selection', () => {
     expect(watch).toHaveBeenCalledTimes(2);
   });
 
+  it('respects the last choice when the user reselects the original folder while another loads', async () => {
+    const git = new GitService();
+    const selected = git.forWorkspace(second);
+    const state = await selected.getState(ReviewMode.Workspace);
+    const pending = deferred<typeof state>();
+    const loading = deferred<void>();
+    jest.spyOn(git, 'forWorkspace').mockReturnValue(selected);
+    jest.spyOn(selected, 'getState').mockImplementation(() => { loading.resolve(); return pending.promise; });
+    const { handle, posts } = sidebar(git);
+    const switching = handle({ type: 'selectWorkspace' });
+    await loading.promise;
+    jest.mocked(vscode.window.showWorkspaceFolderPick).mockResolvedValueOnce(first);
+    await handle({ type: 'selectWorkspace' });
+    pending.resolve(state);
+    await switching;
+    expect(posts).toEqual([]);
+  });
+
   it('keeps the selected project through review completion and comment mounting', async () => {
     const git = new GitService(undefined, second);
-    const { handle, cli, comments } = sidebar(git);
+    const { handle, cli, comments, posts } = sidebar(git);
     const review = deferred<any>();
     const mounting = deferred<void>();
     cli.review.mockReturnValue(review.promise);
@@ -116,8 +137,52 @@ describe('workspace selection', () => {
     await handle({ type: 'selectWorkspace' });
     expect(vscode.window.showWorkspaceFolderPick).not.toHaveBeenCalled();
     expect(comments.show.mock.calls[0][2]).toBe(git);
+    expect(posts.reduce(reducer, initialState).view).toBe('running');
     mounting.resolve();
     await running;
+    expect(posts.reduce(reducer, initialState).view).toBe('done');
+  });
+
+  it('ignores late CLI output after cancellation and a workspace switch', async () => {
+    const { handle, cli, posts } = sidebar();
+    const started = deferred<void>();
+    const pending = deferred<typeof result>();
+    cli.review.mockImplementation(() => { started.resolve(); return pending.promise; });
+    const running = handle({ type: 'startReview', options: { mode: ReviewMode.Workspace } });
+    await started.promise;
+    await handle({ type: 'cancelReview' });
+    await handle({ type: 'selectWorkspace' });
+    cli.review.mock.calls[0][2]({ level: 'info', text: 'late log' });
+    pending.resolve(result);
+    await running;
+    expect(posts.map((msg) => msg.type)).toEqual(['stateChange', 'stateChange', 'workspaceChanged']);
+    expect(posts[1]).toMatchObject({ state: 'cancelled' });
+  });
+
+  it('drops pending comment mounts and results when the review is cancelled', async () => {
+    const git = new GitService();
+    const comments = new CommentProvider();
+    const { handle, cli, posts } = sidebar(git, comments);
+    cli.review.mockResolvedValue({ ...result, comments: [suggestion] });
+    const opening = deferred<void>();
+    const pending = deferred<vscode.TextDocument>();
+    jest.spyOn(vscode.workspace, 'openTextDocument').mockImplementationOnce(() => {
+      opening.resolve();
+      return pending.promise;
+    });
+    const reveal = jest.spyOn(vscode.window, 'showTextDocument');
+    const running = handle({ type: 'startReview', options: { mode: ReviewMode.Workspace } });
+    await opening.promise;
+    await handle({ type: 'cancelReview' });
+    await handle({ type: 'selectWorkspace' });
+    pending.resolve({} as vscode.TextDocument);
+    await running;
+
+    expect(reveal).not.toHaveBeenCalled();
+    expect(posts.map((msg) => msg.type)).toEqual(['stateChange', 'stateChange', 'workspaceChanged']);
+    expect(posts[1]).toMatchObject({ state: 'cancelled' });
+    expect(posts.reduce(reducer, initialState).gitState.workspaceFolder?.path).toBe(second.uri.fsPath);
+    comments.dispose();
   });
 
   it('keeps review results available when inline comment mounting fails', async () => {
@@ -138,7 +203,7 @@ describe('workspace selection', () => {
 
   it('keeps results visible without jump links when the repository disappears during review', async () => {
     const git = new GitService(undefined, second);
-    const comments = new CommentProvider(first.uri, git);
+    const comments = new CommentProvider();
     const { handle, cli, posts } = sidebar(git, comments);
     const reviewed = { ...result, comments: [{ path: 'shared.ts', content: 'Review finding', startLine: 1, endLine: 1 }] };
     cli.review.mockImplementation(async () => {
@@ -187,17 +252,105 @@ describe('workspace selection', () => {
     expect(posts).toContainEqual(expect.objectContaining({ type: 'stateChange', state: 'failed' }));
   });
 
+  it('ignores actions from a cleared review, including an edit waiting for its document', async () => {
+    const git = new GitService();
+    const comments = new CommentProvider();
+    const { handle } = sidebar(git, comments);
+    await comments.show([suggestion], { mode: ReviewMode.Workspace }, git);
+    const document = await vscode.workspace.openTextDocument(vscode.Uri.file(path.join(first.uri.fsPath, 'shared.ts')));
+    const pending = deferred<vscode.TextDocument>();
+    const open = jest.spyOn(vscode.workspace, 'openTextDocument').mockReturnValueOnce(pending.promise);
+    const edit = jest.spyOn(vscode.workspace, 'applyEdit');
+    const reveal = jest.spyOn(vscode.window, 'showTextDocument');
+    const applying = comments.apply(0);
+    await handle({ type: 'selectWorkspace' });
+    await comments.apply(0);
+    await comments.jumpTo(0);
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(reveal).not.toHaveBeenCalled();
+
+    pending.resolve({ ...document, save: async () => true });
+    await applying;
+    expect(edit).not.toHaveBeenCalled();
+    comments.dispose();
+  });
+
+  it('does not publish an old edit status to the next review after a save', async () => {
+    const git = new GitService();
+    const comments = new CommentProvider();
+    const { handle, posts } = sidebar(git, comments);
+    const saving = deferred<void>();
+    const saved = deferred<boolean>();
+    await comments.show([suggestion], { mode: ReviewMode.Workspace }, git);
+    const document = await vscode.workspace.openTextDocument(vscode.Uri.file(path.join(first.uri.fsPath, 'shared.ts')));
+    jest.spyOn(vscode.workspace, 'openTextDocument').mockResolvedValueOnce({
+      ...document,
+      save: () => { saving.resolve(); return saved.promise; },
+    });
+    const applying = comments.apply(0);
+    await saving.promise;
+    await handle({ type: 'selectWorkspace' });
+    await comments.show([suggestion], { mode: ReviewMode.Workspace }, git.forWorkspace(second));
+    saved.resolve(true);
+    await applying;
+    expect(posts.reduce(reducer, initialState).commentStatus[0]).toBe('pending');
+    comments.dispose();
+  });
+
+  it('isolates file statuses when a cancelled commit lookup finishes during a new review', async () => {
+    const git = new GitService();
+    const comments = new CommentProvider();
+    const started = deferred<void>();
+    const lookup = deferred<FileChange[]>();
+    jest.spyOn(git, 'getCommitFiles').mockImplementationOnce(() => {
+      started.resolve();
+      return lookup.promise;
+    }).mockResolvedValue([{ path: suggestion.path, status: 'modified' }]);
+    const old = comments.show([suggestion], { mode: ReviewMode.Commit, commit: 'HEAD^' }, git);
+    await started.promise;
+    comments.clear();
+    const reading = deferred<void>();
+    const diff = deferred<null>();
+    const sides = jest.spyOn(git, 'buildCommentDiffUris').mockImplementationOnce(() => {
+      reading.resolve();
+      return diff.promise;
+    }).mockResolvedValue(null);
+    const current = comments.show([suggestion, suggestion], { mode: ReviewMode.Commit, commit: 'HEAD' }, git);
+    await reading.promise;
+    lookup.resolve([{ path: suggestion.path, status: 'deleted' }]);
+    await old;
+    diff.resolve(null);
+    await current;
+    expect(sides.mock.calls.map(([, status]) => status)).toEqual(['modified', 'modified']);
+    comments.dispose();
+  });
+
+  it('syncs a commit comment when the diff opens before its editor is visible', async () => {
+    const git = new GitService();
+    const cwd = first.uri.fsPath;
+    await execFileAsync('git', ['add', 'shared.ts'], { cwd });
+    await execFileAsync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.org', 'commit', '-qm', 'init'], { cwd });
+    await writeFile(path.join(cwd, 'shared.ts'), 'changed\n');
+    await execFileAsync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.org', 'commit', '-qam', 'edit'], { cwd });
+    jest.spyOn(vscode.extensions, 'getExtension').mockReturnValue({
+      isActive: true, exports: { getAPI: () => ({ toGitUri: (uri: vscode.Uri) => uri }) },
+    } as any);
+    const comments = new CommentProvider();
+    const sync = jest.fn();
+    comments.onSync(sync);
+    await comments.show([suggestion], { mode: ReviewMode.Commit, commit: 'HEAD' }, git);
+    expect(sync).toHaveBeenCalledWith([{ index: 0, status: 'pending', jumpable: true }]);
+    comments.dispose();
+  });
+
   it('mounts and applies comments in the reviewed repository after selection changes', async () => {
-    const firstGit = new GitService();
     const secondGit = new GitService(undefined, second);
     const open = jest.spyOn(vscode.workspace, 'openTextDocument').mockResolvedValue({
       lineCount: 2, lineAt: () => ({ text: 'second project' }), save: async () => true,
     } as any);
     const apply = jest.spyOn(vscode.workspace, 'applyEdit').mockResolvedValue(true);
-    const comments = new CommentProvider(first.uri, firstGit);
-    await comments.show([{
-      path: 'shared.ts', content: 'Use the corrected value.', suggestionCode: 'corrected', startLine: 1, endLine: 1,
-    }], { mode: ReviewMode.Workspace }, secondGit);
+    const comments = new CommentProvider();
+    await comments.show([suggestion], { mode: ReviewMode.Workspace }, secondGit);
     (vscode.workspace as any).workspaceFolders = [first];
 
     await comments.apply(0);

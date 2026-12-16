@@ -71,7 +71,7 @@ export function IdleView({ gitState, modeFiles, filesLoading, configured, onMode
   return (
     <div class="setup">
       {gitState.workspaceFolder && (
-        <button type="button" class="mode-param-input" disabled={running || filesLoading}
+        <button type="button" class="btn-default project-picker" disabled={running}
           title={gitState.workspaceFolder.path} onClick={onSelectWorkspace}>
           {t('view.idle.project')}: {gitState.workspaceFolder.name}
         </button>

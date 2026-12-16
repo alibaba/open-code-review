@@ -47,6 +47,7 @@ export function App() {
     <I18nContext.Provider value={resolveLocale(state.locale)}>
       <div class="ocr-root">
         <div class="action-region">
+          {/* Reset the mode, refs and prompt together when the selected folder changes. */}
           <IdleView key={state.gitState.workspaceFolder?.path} gitState={state.gitState} modeFiles={state.modeFiles} filesLoading={state.filesLoading}
             onSelectWorkspace={() => bridge.post({ type: 'selectWorkspace' })}
             configured={configured} onModeChange={onModeChange} onRequestModeFiles={requestModeFiles}

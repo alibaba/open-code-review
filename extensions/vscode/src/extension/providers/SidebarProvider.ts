@@ -14,10 +14,10 @@ import { CommentProvider } from './CommentProvider';
 
 export class SidebarProvider implements vscode.WebviewViewProvider {
   private view?: vscode.WebviewView;
-  private session?: ReviewSession;
+  private activeReview?: { session?: ReviewSession };
   private openConfigPanel?: (focus?: ConfigPanelFocus) => void;
   private gitWatchDisposable?: vscode.Disposable;
-  private reviewRunning = false;
+  private selection = 0;
 
   constructor(
     private extensionUri: vscode.Uri,
@@ -84,18 +84,22 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
         break;
       }
       case 'selectWorkspace': {
-        if (this.reviewRunning) break;
+        if (this.activeReview) break;
+        const selection = ++this.selection;
         const folder = await vscode.window.showWorkspaceFolderPick({
           placeHolder: t(resolveLocale(vscode.env.language), 'ext.selectWorkspace'),
         });
-        if (!folder || this.reviewRunning || folder.uri.fsPath === this.git.workspaceFolder?.uri.fsPath) break;
-        const selected = this.git.forWorkspace(folder);
+        if (!folder || selection !== this.selection || folder.uri.fsPath === git.workspaceFolder?.uri.fsPath) break;
+        const selected = git.forWorkspace(folder);
         const gitState = await selected.getState(ReviewMode.Workspace);
-        if (this.reviewRunning || git !== this.git) break;
+        if (selection !== this.selection) break;
         this.git = selected;
         this.comments.clear();
         this.watchWorkspace();
-        this.post({ type: 'workspaceChanged', gitState });
+        this.post({
+          type: 'workspaceChanged',
+          gitState: { ...gitState, workspaceFolder: { name: folder.name, path: folder.uri.fsPath } },
+        });
         break;
       }
       case 'getGitState': {
@@ -120,50 +124,53 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
         });
         break;
       case 'startReview': {
-        if (this.reviewRunning) break;
-        this.reviewRunning = true;
+        if (this.activeReview) break;
+        // A pending folder pick must not switch the project underneath this review.
+        this.selection++;
+        const review: { session?: ReviewSession } = {};
+        this.activeReview = review;
+        const current = () => this.activeReview === review;
+        const post = (message: HostToWebview) => { if (current()) this.post(message); };
         try {
           const cwd = await git.getRepositoryRoot();
+          if (!current()) break;
           if (!cwd) {
-            this.post({ type: 'stateChange', state: 'failed', error: t(resolveLocale(vscode.env.language), 'ext.noRepository') });
+            post({ type: 'stateChange', state: 'failed', error: t(resolveLocale(vscode.env.language), 'ext.noRepository') });
             break;
           }
           this.comments.clear();
-          this.session = new ReviewSession(this.cli, cwd);
-          let completion = Promise.resolve();
-          await this.session.run(msg.options, {
-            onState: (state, error) => this.post({ type: 'stateChange', state, error }),
-            onLog: (line) => this.post({ type: 'logLine', line }),
-            onDone: (result) => {
-              completion = (async () => {
-                try {
-                  if (result.comments.length) {
-                    await this.comments.show(result.comments, {
-                      mode: msg.options.mode,
-                      from: msg.options.from,
-                      to: msg.options.to,
-                      commit: msg.options.commit,
-                    }, git);
-                  }
-                } catch (e) {
-                  this.post({
-                    type: 'logLine',
-                    line: { level: 'warn', text: `[ocr] Unable to display inline comments: ${e instanceof Error ? e.message : String(e)}` },
-                  });
-                }
-                this.post({ type: 'reviewDone', result });
-              })();
+          review.session = new ReviewSession(this.cli, cwd);
+          await review.session.run(msg.options, {
+            onState: (state, error) => post({ type: 'stateChange', state, error }),
+            onLog: (line) => post({ type: 'logLine', line }),
+            onDone: async (result) => {
+              if (!current()) return;
+              review.session = undefined;
+              try {
+                if (result.comments.length) await this.comments.show(result.comments, msg.options, git);
+              } catch (e) {
+                post({
+                  type: 'logLine',
+                  line: { level: 'warn', text: `[ocr] Unable to display inline comments: ${e instanceof Error ? e.message : String(e)}` },
+                });
+              }
+              post({ type: 'reviewDone', result });
             },
           });
-          await completion;
         } finally {
-          this.reviewRunning = false;
+          if (current()) this.activeReview = undefined;
         }
         break;
       }
-      case 'cancelReview':
-        this.session?.cancel({ onState: (state) => this.post({ type: 'stateChange', state }) });
+      case 'cancelReview': {
+        const review = this.activeReview;
+        if (!review) break;
+        this.activeReview = undefined;
+        review.session?.cancel();
+        this.comments.clear();
+        this.post({ type: 'stateChange', state: 'cancelled' });
         break;
+      }
       case 'openConfigPanel':
         this.openConfigPanel?.(msg.focus);
         break;

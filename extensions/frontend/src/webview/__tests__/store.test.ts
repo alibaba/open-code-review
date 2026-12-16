@@ -87,6 +87,25 @@ describe('reducer', () => {
     expect(s.logs).toHaveLength(1);
   });
 
+  it('keeps jump restrictions for this review only, even when comment indices repeat', () => {
+    const comment = { path: 'a.ts', content: 'Finding', startLine: 1, endLine: 1 };
+    const first = reducer(initialState, { type: 'stateChange', state: 'running' });
+    const synced = reducer(first, {
+      type: 'commentSync', comments: [{ index: 0, status: 'pending', jumpable: false }],
+    });
+    const done = reducer(synced, {
+      type: 'reviewDone', result: { status: 'success', comments: [comment], warnings: [] },
+    });
+    expect(done.commentJumpable[0]).toBe(false);
+
+    const finished = reducer(done, { type: 'stateChange', state: 'done' });
+    const next = reducer(finished, { type: 'stateChange', state: 'running' });
+    const result = reducer(next, {
+      type: 'reviewDone', result: { status: 'success', comments: [{ ...comment, path: 'b.ts' }], warnings: [] },
+    });
+    expect(result.commentJumpable[0]).toBe(true);
+  });
+
   it('reviewDone stores the result', () => {
     const s = reducer(initialState, {
       type: 'reviewDone',

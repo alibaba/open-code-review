@@ -110,22 +110,72 @@ describe('GitService workspace files', () => {
     expect(await pending).toMatchObject({ currentBranch: 'selected-main', branches: ['selected-feature'] });
   });
 
-  it('does not display parent repository refs before a nested repository is discovered', async () => {
+  it('matches a symlinked folder even when a different parent matches its raw path', async () => {
+    const nested = path.join(repoRoot, 'nested');
+    const alias = path.join(repoRoot, 'alias');
+    await mkdir(nested);
+    await execFileAsync('git', ['init', '-q'], { cwd: nested });
+    await symlink(nested, alias, 'junction');
+    const repositories = [
+      { rootUri: vscode.Uri.file(repoRoot), state: { HEAD: { name: 'parent' } } },
+      { rootUri: vscode.Uri.file(nested), state: { HEAD: { name: 'child' } } },
+    ];
+    jest.spyOn(vscode.extensions, 'getExtension').mockReturnValue({
+      isActive: true, exports: { getAPI: () => ({ repositories }) },
+    } as any);
+    const git = new GitService(undefined, { name: 'alias', index: 0, uri: vscode.Uri.file(alias) });
+    expect((await git.getState(ReviewMode.Branch)).currentBranch).toBe('child');
+  });
+
+  it('ignores incomplete Git descriptors and accepts an alias reported by the Git API', async () => {
+    const alias = path.join(repoRoot, 'alias');
+    await symlink(repoRoot, alias, 'junction');
+    const repositories = [{}, { rootUri: vscode.Uri.file(alias), state: { HEAD: { name: 'main' } } }];
+    jest.spyOn(vscode.extensions, 'getExtension').mockReturnValue({
+      isActive: true, exports: { getAPI: () => ({ repositories }) },
+    } as any);
+    expect((await new GitService().getState(ReviewMode.Branch)).currentBranch).toBe('main');
+  });
+
+  it('watches the selected repository once and releases it on disposal', async () => {
+    const dispose = jest.fn();
+    let subscribed!: () => void;
+    const ready = new Promise<void>((resolve) => { subscribed = resolve; });
+    const attached = jest.fn(() => { subscribed(); return { dispose }; });
+    const selected = { rootUri: vscode.Uri.file(repoRoot), state: { onDidChange: attached } };
+    let opened: () => Promise<void> = async () => {};
+    const api = {
+      repositories: [selected],
+      onDidOpenRepository: (fn: () => Promise<void>) => { opened = fn; return { dispose: jest.fn() }; },
+    };
+    jest.spyOn(vscode.extensions, 'getExtension').mockReturnValue({
+      isActive: true, exports: { getAPI: () => api },
+    } as any);
+    const git = new GitService();
+    const watch = git.watchWorkspaceChanges(jest.fn());
+    await ready;
+    await opened();
+    expect(attached).toHaveBeenCalledTimes(1);
+    expect(dispose).not.toHaveBeenCalled();
+    watch.dispose();
+    expect(dispose).toHaveBeenCalledTimes(1);
+  });
+
+  it('polls past a parent repository until the nested repository appears without an event', async () => {
     const secondRoot = path.join(repoRoot, 'second');
     await mkdir(secondRoot);
     await execFileAsync('git', ['init', '-q'], { cwd: secondRoot });
+    const parent = { rootUri: vscode.Uri.file(repoRoot), state: { HEAD: { name: 'parent-main' } } };
+    const child = { rootUri: vscode.Uri.file(secondRoot), state: { HEAD: { name: 'child-main' } } };
+    const repositories = jest.fn().mockReturnValueOnce([parent]).mockReturnValue([parent, child]);
     jest.spyOn(vscode.extensions, 'getExtension').mockReturnValue({
       isActive: true,
-      exports: { getAPI: () => ({ repositories: [{
-        rootUri: vscode.Uri.file(repoRoot),
-        state: { HEAD: { name: 'parent-main' } },
-        getBranches: async () => [{ name: 'parent-feature' }],
-      }] }) },
+      exports: { getAPI: () => ({ get repositories() { return repositories(); } }) },
     } as any);
 
     const git = new GitService(undefined, { name: 'second', index: 1, uri: vscode.Uri.file(secondRoot) });
 
-    expect(await git.getState(ReviewMode.Branch)).toMatchObject({ currentBranch: '', branches: [] });
+    expect(await git.getState(ReviewMode.Branch)).toMatchObject({ currentBranch: 'child-main' });
   });
 
   it('clears cached files but keeps the selected folder when the repository disappears', async () => {

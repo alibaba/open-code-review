@@ -88,8 +88,7 @@ export function buildWorkspaceFiles(diffHeadOut: string, diffCachedOut: string, 
  * Priority: exact workspace root match > deepest workspace ancestor. Reject unrelated repositories.
  */
 export function pickRepoRoot(roots: string[], workspacePath?: string): string | null {
-  if (roots.length === 0) return null;
-  if (!workspacePath) return roots[0];
+  if (!workspacePath || roots.length === 0) return null;
 
   const candidates = roots.map((root) => {
     const isWindowsPath = [root, workspacePath].some((p) => /^[a-z]:[\\/]/i.test(p) || p.includes('\\'));
