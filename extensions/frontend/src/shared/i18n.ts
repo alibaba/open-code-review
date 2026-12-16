@@ -34,6 +34,9 @@ const messages: Record<SupportedLocale, Record<string, string>> = {
     'view.idle.customPrompt': 'Custom review prompt (optional)',
     'view.idle.manageCustom': 'Manage custom providers',
     'view.idle.modelConfig': 'Model config',
+    'view.idle.project': 'Project',
+    'ext.selectWorkspace': 'Choose the workspace folder to review',
+    'ext.noRepository': 'The selected workspace folder is not in a Git repository.',
 
     // ── RunningView ──
     'view.running.reviewLog': 'Review log',
@@ -194,6 +197,9 @@ const messages: Record<SupportedLocale, Record<string, string>> = {
     "view.idle.customPrompt": "Özel inceleme istemi (isteğe bağlı)",
     "view.idle.manageCustom": "Özel sağlayıcıları yönet",
     "view.idle.modelConfig": "Model ayarları",
+    "view.idle.project": "Proje",
+    "ext.selectWorkspace": "İncelenecek çalışma alanı klasörünü seçin",
+    "ext.noRepository": "Seçilen çalışma alanı klasörü bir Git deposunda değil.",
     "view.running.reviewLog": "İnceleme günlüğü",
     "view.running.cancel": "İptal",
     "view.done.comments": "yorum",
@@ -327,6 +333,9 @@ const messages: Record<SupportedLocale, Record<string, string>> = {
     'view.idle.customPrompt': 'Prompt de revisão personalizado (opcional)',
     'view.idle.manageCustom': 'Gerenciar provedores personalizados',
     'view.idle.modelConfig': 'Configuração do modelo',
+    'view.idle.project': 'Projeto',
+    'ext.selectWorkspace': 'Escolha a pasta do espaço de trabalho para revisar',
+    'ext.noRepository': 'A pasta selecionada do espaço de trabalho não está em um repositório Git.',
 
     // ── RunningView ──
     'view.running.reviewLog': 'Log da revisão',
@@ -487,6 +496,9 @@ const messages: Record<SupportedLocale, Record<string, string>> = {
     'view.idle.customPrompt': '自定义审查提示词（可选）',
     'view.idle.manageCustom': '管理自定义 Provider',
     'view.idle.modelConfig': '模型配置',
+    'view.idle.project': '项目',
+    'ext.selectWorkspace': '选择要审查的工作区文件夹',
+    'ext.noRepository': '所选工作区文件夹不在 Git 仓库中。',
 
     'view.running.reviewLog': '审查日志',
     'view.running.cancel': '取消',
@@ -634,6 +646,9 @@ const messages: Record<SupportedLocale, Record<string, string>> = {
     'view.idle.customPrompt': 'カスタムレビュープロンプト（任意）',
     'view.idle.manageCustom': 'カスタムプロバイダーを管理',
     'view.idle.modelConfig': 'モデル設定',
+    'view.idle.project': 'プロジェクト',
+    'ext.selectWorkspace': 'レビューするワークスペースフォルダーを選択してください',
+    'ext.noRepository': '選択したワークスペースフォルダーは Git リポジトリ内にありません。',
 
     // ── RunningView ──
     'view.running.reviewLog': 'レビューログ',
@@ -795,6 +810,9 @@ const messages: Record<SupportedLocale, Record<string, string>> = {
     'view.idle.customPrompt': '사용자 지정 검토 프롬프트(선택)',
     'view.idle.manageCustom': '사용자 지정 프로바이더 관리',
     'view.idle.modelConfig': '모델 설정',
+    'view.idle.project': '프로젝트',
+    'ext.selectWorkspace': '검토할 워크스페이스 폴더를 선택하세요',
+    'ext.noRepository': '선택한 워크스페이스 폴더가 Git 저장소에 속해 있지 않습니다.',
 
     // ── RunningView ──
     'view.running.reviewLog': '검토 로그',
@@ -956,6 +974,9 @@ const messages: Record<SupportedLocale, Record<string, string>> = {
     'view.idle.customPrompt': 'Свой промпт для проверки (необязательно)',
     'view.idle.manageCustom': 'Управление своими провайдерами',
     'view.idle.modelConfig': 'Настройка модели',
+    'view.idle.project': 'Проект',
+    'ext.selectWorkspace': 'Выберите папку рабочей области для проверки',
+    'ext.noRepository': 'Выбранная папка рабочей области не входит в репозиторий Git.',
 
     // ── RunningView ──
     'view.running.reviewLog': 'Журнал проверки',

@@ -195,9 +195,9 @@ describe('pickRepoRoot', () => {
     expect(pickRepoRoot(roots, ws)).toBe(parent);
   });
 
-  it('falls back to the first candidate when none match', () => {
+  it('does not select an unrelated repository', () => {
     const roots = ['/some/other/repo', '/another/repo'];
-    expect(pickRepoRoot(roots, ws)).toBe('/some/other/repo');
+    expect(pickRepoRoot(roots, ws)).toBeNull();
   });
 
   it('returns null when there are no candidates', () => {

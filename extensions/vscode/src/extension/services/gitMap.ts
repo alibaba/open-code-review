@@ -85,7 +85,7 @@ export function buildWorkspaceFiles(diffHeadOut: string, diffCachedOut: string, 
 /**
  * Choose the candidate repository root that matches the workspace.
  * The VS Code Git extension scans nested repositories asynchronously, so choosing [0] may select a child repository.
- * Priority: exact workspace root match > deepest workspace ancestor > first candidate.
+ * Priority: exact workspace root match > deepest workspace ancestor. Reject unrelated repositories.
  */
 export function pickRepoRoot(roots: string[], workspacePath?: string): string | null {
   if (roots.length === 0) return null;
@@ -107,7 +107,7 @@ export function pickRepoRoot(roots: string[], workspacePath?: string): string | 
       candidate.relative.length < deepest.relative.length ? candidate : deepest).root;
   }
 
-  return roots[0];
+  return null;
 }
 
 /** Build candidate branch references for rev-parse validation. */

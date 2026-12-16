@@ -3,8 +3,9 @@
 
 import { t, resolveLocale } from '@shared/i18n';
 import * as vscode from 'vscode';
-import { readFile } from 'fs/promises';
+import { readFile, realpath } from 'fs/promises';
 import { execFile } from 'child_process';
+import { relative } from 'path';
 import { GitState, FileChange, ReviewMode, ReviewContext } from '@shared/types';
 import { buildWorkspaceFiles, branchRefCandidates, parseNameStatus, pickRepoRoot } from './gitMap';
 
@@ -15,7 +16,24 @@ export class GitService {
   private cache: GitState = { branches: [], currentBranch: '', recentCommits: [], workspaceFiles: [] };
   private reviewFileStatus = new Map<string, FileChange['status']>();
 
-  constructor(private log?: vscode.OutputChannel) {}
+  constructor(
+    private log?: vscode.OutputChannel,
+    readonly workspaceFolder = vscode.workspace.workspaceFolders?.[0],
+  ) {}
+
+  forWorkspace(folder: vscode.WorkspaceFolder): GitService {
+    return new GitService(this.log, folder);
+  }
+
+  private snapshot(): GitState {
+    return {
+      ...this.cache,
+      workspaceFolder: this.workspaceFolder && {
+        name: this.workspaceFolder.name,
+        path: this.workspaceFolder.uri.fsPath,
+      },
+    };
+  }
 
   private trace(msg: string): void {
     this.log?.appendLine(`[git] ${msg}`);
@@ -38,16 +56,17 @@ export class GitService {
   private selectRepo(api: any): any | null {
     const repos: any[] = api.repositories;
     if (!repos || repos.length === 0) return null;
-    const ws = vscode.workspace.workspaceFolders?.[0].uri.fsPath;
+    const ws = this.workspaceFolder?.uri.fsPath;
     const root = pickRepoRoot(repos.map((r) => r.rootUri?.fsPath ?? ''), ws);
-    return repos.find((r) => (r.rootUri?.fsPath ?? '') === root) ?? repos[0];
+    return repos.find((r) => (r.rootUri?.fsPath ?? '') === root) ?? null;
   }
 
-  /** Wait for at least one repository (the Git extension scans asynchronously and may initially return none). */
+  /** Git discovers repositories asynchronously and may find unrelated folders first. */
   private async waitForRepo(timeoutMs = 5000): Promise<any | null> {
     const api = await this.ensureApi();
     if (!api) return null;
-    if (api.repositories.length > 0) return this.selectRepo(api);
+    const selected = this.selectRepo(api);
+    if (selected) return selected;
 
     return new Promise((resolve) => {
       let done = false;
@@ -59,26 +78,37 @@ export class GitService {
         clearTimeout(timer);
         resolve(repo);
       };
-      const disposable = api.onDidOpenRepository?.(() => finish(this.selectRepo(api)));
-      const poll = setInterval(() => {
-        if (api.repositories.length > 0) finish(this.selectRepo(api));
-      }, 200);
+      const checkForRepo = () => {
+        const repo = this.selectRepo(api);
+        if (repo) finish(repo);
+      };
+      const disposable = api.onDidOpenRepository?.(checkForRepo);
+      const poll = setInterval(checkForRepo, 200);
       const timer = setTimeout(() => finish(this.selectRepo(api)), timeoutMs);
     });
   }
 
   async getState(mode: ReviewMode): Promise<GitState> {
-    const empty: GitState = { branches: [], currentBranch: '', recentCommits: [], workspaceFiles: [] };
-
     if (mode === ReviewMode.Workspace) {
       await this.refreshWorkspaceFiles();
-      return { ...this.cache };
+      return this.snapshot();
     }
 
-    const repo = await this.waitForRepo();
+    let repo = await this.waitForRepo();
+    if (repo) {
+      const root = await this.getRepositoryRoot();
+      // Git and VS Code can spell the same root differently. Still reject a parent
+      // repository discovered before the selected nested repository.
+      const [gitRoot, apiRoot] = await Promise.all([
+        root && realpath(root).catch(() => null),
+        realpath(repo.rootUri.fsPath).catch(() => null),
+      ]);
+      if (!gitRoot || !apiRoot || relative(apiRoot, gitRoot) !== '') repo = null;
+    }
     if (!repo) {
       this.trace(`getState(${mode}): no repo`);
-      return empty;
+      this.cache = { branches: [], currentBranch: '', recentCommits: [], workspaceFiles: [] };
+      return this.snapshot();
     }
 
     try {
@@ -91,7 +121,7 @@ export class GitService {
       await this.refreshRecentCommits(repo);
     }
 
-    return { ...this.cache };
+    return this.snapshot();
   }
 
   /**
@@ -109,7 +139,7 @@ export class GitService {
       debounceTimer = setTimeout(() => {
         debounceTimer = undefined;
         void this.refreshWorkspaceFiles().then(() => {
-          if (!cancelled) onUpdate({ ...this.cache });
+          if (!cancelled) onUpdate(this.snapshot());
         });
       }, WORKSPACE_REFRESH_DEBOUNCE_MS);
     };
@@ -123,7 +153,8 @@ export class GitService {
       if (!api || cancelled) return;
 
       const repo = await this.waitForRepo();
-      if (!cancelled && repo) attachRepo(repo);
+      if (cancelled) return;
+      if (repo) attachRepo(repo);
 
       if (api.onDidOpenRepository) {
         cleanups.push(api.onDidOpenRepository(() => {
@@ -144,7 +175,7 @@ export class GitService {
 
   /** In workspace mode, refresh only changed files without waiting for the Git extension or fetching branches and history. */
   private async refreshWorkspaceFiles(): Promise<void> {
-    const root = await this.repoRootFast();
+    const root = await this.getRepositoryRoot();
     if (!root) {
       this.cache.workspaceFiles = [];
       return;
@@ -169,8 +200,8 @@ export class GitService {
   }
 
   /** Resolve the repository root with git rev-parse without waiting for VS Code Git extension initialization. */
-  private async repoRootFast(): Promise<string | null> {
-    const ws = vscode.workspace.workspaceFolders?.[0].uri.fsPath;
+  async getRepositoryRoot(): Promise<string | null> {
+    const ws = this.workspaceFolder?.uri.fsPath;
     if (!ws) return null;
     try {
       const out = await runGit(ws, ['rev-parse', '--show-toplevel']);
@@ -205,7 +236,7 @@ export class GitService {
 
   /** Compare branches using a three-dot diff from the merge base. */
   async getBranchDiff(from: string, to: string): Promise<FileChange[]> {
-    const root = await this.repoRoot();
+    const root = await this.getRepositoryRoot();
     if (!root || !from || !to) return [];
 
     const resolvedFrom = await this.resolveGitRef(root, from);
@@ -238,7 +269,7 @@ export class GitService {
 
   /** List files changed in a single commit relative to its parent. */
   async getCommitFiles(sha: string): Promise<FileChange[]> {
-    const root = await this.repoRoot();
+    const root = await this.getRepositoryRoot();
     if (!root || !sha) return [];
     try {
       const out = await runGit(root, [
@@ -258,21 +289,13 @@ export class GitService {
     }
   }
 
-  private async repoRoot(): Promise<string | null> {
-    const repo = await this.waitForRepo();
-    if (!repo) return this.repoRootFast();
-    return repo.rootUri?.fsPath
-      ?? vscode.workspace.workspaceFolders?.[0].uri.fsPath
-      ?? process.cwd();
-  }
-
   /** Open a review file in the native VS Code diff view. Each of the three modes determines its left and right sides. */
   async openDiff(opts: {
     path: string; status: FileChange['status'];
     mode: ReviewMode; from?: string; to?: string; commit?: string;
   }): Promise<void> {
     const api = await this.ensureApi();
-    const root = await this.repoRoot();
+    const root = await this.getRepositoryRoot();
     if (!api || !root) return;
 
     const fileUri = vscode.Uri.file(`${root}/${opts.path}`);
@@ -425,7 +448,7 @@ export class GitService {
   }
 
   async readFileAtRef(ref: string, relPath: string): Promise<string | null> {
-    const root = await this.repoRoot();
+    const root = await this.getRepositoryRoot();
     if (!root) return null;
     try {
       return await runGit(root, ['show', `${ref}:${relPath}`]);
@@ -435,7 +458,7 @@ export class GitService {
   }
 
   async readWorkspaceFile(relPath: string): Promise<string | null> {
-    const root = await this.repoRoot();
+    const root = await this.getRepositoryRoot();
     if (!root) return null;
     try {
       return await readFile(`${root}/${relPath}`, 'utf8');
@@ -459,7 +482,7 @@ export class GitService {
     rightRef: string | null;
   } | null> {
     const api = await this.ensureApi();
-    const root = await this.repoRoot();
+    const root = await this.getRepositoryRoot();
     if (!api || !root) return null;
 
     if (ctx.mode === ReviewMode.Commit && ctx.commit) {
@@ -494,7 +517,7 @@ export class GitService {
 
   async createGitFileUri(relPath: string, ref: string): Promise<vscode.Uri | null> {
     const api = await this.ensureApi();
-    const root = await this.repoRoot();
+    const root = await this.getRepositoryRoot();
     if (!api || !root) return null;
     return api.toGitUri(vscode.Uri.file(`${root}/${relPath}`), ref);
   }
