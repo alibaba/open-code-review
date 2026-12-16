@@ -49,8 +49,11 @@ func newThinkingTestRunner(t *testing.T, client llm.LLMClient) (*Runner, *tool.C
 		Template:         template.Template{MaxToolRequestTimes: 5, MaxTokens: 1000000},
 		Tools:            reg,
 		CommentCollector: collector,
-		MainToolDefs:     []llm.ToolDef{{Type: "function", Function: llm.FunctionDef{Name: tool.CodeComment.Name()}}},
-		Session:          session.New(t.TempDir(), "main", "test-model", session.SessionOptions{ReviewMode: "diff"}),
+		MainToolDefs: []llm.ToolDef{
+			{Type: "function", Function: llm.FunctionDef{Name: tool.CodeComment.Name()}},
+			{Type: "function", Function: llm.FunctionDef{Name: tool.TaskDone.Name()}},
+		},
+		Session: session.New(t.TempDir(), "main", "test-model", session.SessionOptions{ReviewMode: "diff"}),
 	})
 	return r, collector
 }
@@ -121,13 +124,8 @@ func TestRunMainTask_NoFallbackToContent(t *testing.T) {
 	}
 }
 
-// TestRunMainTask_DoesNotDuplicateReasoningIntoVisibleContent is a regression
-// test found in review of the #805 fix: ChatResponse.Content() falls back to
-// ReasoningContent when there's no visible text — the common shape for an
-// openai-chat-completions tool-calling turn (content: null, reasoning_content
-// set). If the loop built history from Content() instead of VisibleContent(),
-// that same reasoning text would land in both the ordinary content field and
-// the reasoning_content native payload on replay, doubling it on the wire.
+// Content() falls back to reasoning on textless tool turns. Using it for
+// history would replay the reasoning both as visible text and native metadata.
 func TestRunMainTask_DoesNotDuplicateReasoningIntoVisibleContent(t *testing.T) {
 	emptyContent := ""
 	reasoning := "private reasoning that must not be duplicated"

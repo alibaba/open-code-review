@@ -3,12 +3,9 @@
 
 // Package intent turns one user prompt into a structured OCR invocation.
 //
-// It reports three outcomes: a runnable review/scan intent, a clarification
-// question, or a rejection. Slash commands are parsed deterministically; every
-// other input goes to an LLM through a single constrained tool call. The LLM
-// only proposes intent fields. A deterministic layer then builds the final argv
-// with the phase 3 contract package, so no prompt text can reach adapter-owned
-// flags such as --format or the OCR binary path.
+// Slash commands bypass the LLM. For other prompts the model proposes only
+// intent fields; the contract package builds argv so prompts cannot override
+// adapter-owned flags or the OCR binary path.
 package intent
 
 import "github.com/alibaba/open-code-review/acp/internal/contract"

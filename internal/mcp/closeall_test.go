@@ -36,15 +36,8 @@ func pinProductionTerminateDuration(t *testing.T) {
 	t.Cleanup(func() { subprocessTerminateDuration = old })
 }
 
-// TestCloseAll_UnresponsiveServersStayWithinBudget covers the issue #1141
-// acceptance criterion: total MCP shutdown stays well inside 3s no matter how
-// unresponsive the configured servers are. The hanging children ignore
-// SIGTERM, so each one exercises the full stdin-close -> SIGTERM -> SIGKILL
-// escalation of the SDK before Close returns.
-//
-// The test pins the production TerminateDuration: a SIGKILLed child dies
-// immediately even under the race detector, so the measured wall time is
-// deterministic in both build modes.
+// SIGKILL bypasses race-detector exit delays, so hanging children can use
+// the production termination timeout in both build modes.
 func TestCloseAll_UnresponsiveServersStayWithinBudget(t *testing.T) {
 	pinProductionTerminateDuration(t)
 

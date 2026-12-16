@@ -97,10 +97,14 @@ func newTestDeps(client llm.LLMClient) Deps {
 	reg := tool.NewRegistry()
 	reg.Register(&fakeFileReadProvider{result: "package main\n"})
 	return Deps{
-		LLMClient:        client,
-		Model:            "fake",
-		Template:         template.Template{MaxTokens: 100000, MaxToolRequestTimes: 10},
-		Tools:            reg,
+		LLMClient: client,
+		Model:     "fake",
+		Template:  template.Template{MaxTokens: 100000, MaxToolRequestTimes: 10},
+		Tools:     reg,
+		MainToolDefs: []llm.ToolDef{
+			{Type: "function", Function: llm.FunctionDef{Name: "file_read"}},
+			{Type: "function", Function: llm.FunctionDef{Name: "task_done"}},
+		},
 		CommentCollector: tool.NewCommentCollector(),
 		Session:          session.New("/tmp/test-repo", "main", "fake", session.SessionOptions{}),
 	}
@@ -427,8 +431,8 @@ func TestRunMainTask_UncompressibleContextStopsWithCompression(t *testing.T) {
 	if stop != StopCompression {
 		t.Fatalf("stop = %v, want StopCompression", stop)
 	}
-	if client.calls != 2 {
-		t.Fatalf("LLM calls = %d, want one main call and one compression call", client.calls)
+	if client.calls != 1 {
+		t.Fatalf("LLM calls = %d, want one main call without an unusable compression request", client.calls)
 	}
 }
 
@@ -496,10 +500,7 @@ func (p *argsCapturingProvider) Execute(_ context.Context, args map[string]any) 
 }
 
 func TestExecuteToolCall_ArgumentsEdgeCases(t *testing.T) {
-	// Regression for #382: some OpenAI-compatible gateways emit
-	// "arguments": null; json.Unmarshal("null", &m) leaves m nil, and the
-	// code_comment path override then panicked with "assignment to entry
-	// in nil map".
+	// The code_comment path override needs a writable map even for null arguments.
 	tests := []struct {
 		name           string
 		toolName       string
@@ -1032,6 +1033,7 @@ func TestRunMainTask_GraceRoundNotTriggeredOnEmptyRoundsStop(t *testing.T) {
 		Tools:            reg,
 		CommentCollector: tool.NewCommentCollector(),
 		MainToolDefs: []llm.ToolDef{
+			{Type: "function", Function: llm.FunctionDef{Name: "file_read"}},
 			{Type: "function", Function: llm.FunctionDef{Name: "code_comment"}},
 			{Type: "function", Function: llm.FunctionDef{Name: "task_done"}},
 		},

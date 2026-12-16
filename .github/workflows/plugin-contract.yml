@@ -24,6 +24,11 @@ on:
   push:
     branches: [main]
     paths:
+      - ".gitattributes"
+      - ".antigravity-plugin/**"
+      - "imgs/.gitattributes"
+      - "imgs/logo.svg"
+      - "LICENSE"
       - ".claude-plugin/**"
       - ".agents/**"
       - ".kimi-plugin/**"
@@ -38,6 +43,11 @@ on:
   pull_request:
     branches: [main]
     paths:
+      - ".gitattributes"
+      - ".antigravity-plugin/**"
+      - "imgs/.gitattributes"
+      - "imgs/logo.svg"
+      - "LICENSE"
       - ".claude-plugin/**"
       - ".agents/**"
       - ".kimi-plugin/**"
@@ -66,7 +76,7 @@ jobs:
       # by translation-sync.yml (avoids the mutable node:24 tag).
       image: node:24.22.1
     steps:
-      # The checks read the working tree only — no git history needed.
+      # A shallow checkout contains the HEAD tree and blobs used by the packaging check.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Trust workspace
@@ -84,3 +94,42 @@ jobs:
       # every skill/command must carry loadable frontmatter.
       - name: Check plugin manifest contract
         run: node scripts/github-actions/check-plugin-contract.js manifests
+
+      - name: Check bundled skills match the standalone skills
+        run: |
+          git diff --no-index --exit-code -- skills plugins/open-code-review/skills
+          git diff --no-index --exit-code -- skills plugins/open-code-review/codex/skills
+
+      - name: Check local Antigravity install contents
+        shell: bash
+        run: |
+          export LC_ALL=C
+          marker=$(mktemp --suffix=.pyc skills/open-code-review/scripts/untracked-XXXXXX)
+          contents=$(mktemp)
+          expected=$(mktemp)
+          trap 'git restore -- LICENSE; rm -f -- "$marker" "$contents" "$expected"' EXIT
+          # A local install must use the committed license even when the checkout is dirty.
+          printf '\nUncommitted packaging test marker.\n' >> LICENSE
+          export contents
+          agy() (
+            [[ $# == 3 && $1 == plugin && $2 == install ]] || return 1
+            cd -P -- "$3" || return 1
+            local asset
+            for asset in skills/{open-code-review,open-code-review-delegate}/SKILL.md imgs/logo.svg; do
+              if [[ ! -f $asset || ! -r $asset || $(realpath -e -- "$asset") != "$PWD/"* ]]; then
+                printf 'Expected %s to resolve to a readable file inside the plugin package.\n' "$asset" >&2
+                return 1
+              fi
+            done
+            git -C "$GITHUB_WORKSPACE" cat-file blob HEAD:LICENSE | cmp - LICENSE || return 1
+            find . ! -type d -printf '%P\0' | sort -z > "$contents"
+          )
+          export -f agy
+          bash .antigravity-plugin/install-local.sh
+          git ls-tree -r -z --name-only HEAD -- .antigravity-plugin/plugin.json skills imgs/logo.svg LICENSE |
+            sort -z > "$expected"
+          if ! cmp -s "$expected" "$contents"; then
+            comm -z -23 "$expected" "$contents" | xargs -0 -r printf 'Missing plugin file: %q\n'
+            comm -z -13 "$expected" "$contents" | xargs -0 -r printf 'Unexpected plugin file: %q\n'
+            exit 1
+          fi

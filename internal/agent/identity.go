@@ -10,6 +10,7 @@ import (
 	"fmt"
 
 	"github.com/alibaba/open-code-review/internal/diff"
+	"github.com/alibaba/open-code-review/internal/model"
 	"github.com/alibaba/open-code-review/internal/session"
 	"github.com/alibaba/open-code-review/internal/stdout"
 )
@@ -27,8 +28,9 @@ type SealedInput struct {
 	Resolution diff.InputResolution
 }
 
-// ResolveIdentity computes the identity a review with these args would record,
-// without creating anything: no session, manifest, runner or LLM call. Resume
+// ResolveIdentity computes the review input identity without creating a session
+// or calling the LLM. For a historical workspace parent it selects and hashes
+// the input that provider saw; the child still records its own format. Resume
 // needs it before it may reuse a checkpoint, and a rejected resume must leave no
 // trace on disk, so the identity has to be available strictly before
 // session.New — which writes session_start the moment it is called.
@@ -45,11 +47,16 @@ type SealedInput struct {
 func ResolveIdentity(ctx context.Context, args Args) (*SealedInput, error) {
 	defer stdout.Quiet()()
 
-	resolution, err := resolveInputBeforeDiff(ctx, args)
-	if err != nil {
-		return nil, err
+	resolution := args.SealedInput
+	if snapshot := args.WorkspaceSnapshot; snapshot != nil {
+		resolution = &snapshot.Base
 	}
-	if resolution != nil {
+	if resolution == nil {
+		var err error
+		resolution, err = ResolveComparisonInput(ctx, args)
+		if err != nil {
+			return nil, err
+		}
 		args.SealedInput = resolution
 	}
 
@@ -57,21 +64,33 @@ func ResolveIdentity(ctx context.Context, args Args) (*SealedInput, error) {
 	if err := a.loadDiffs(ctx); err != nil {
 		return nil, fmt.Errorf("load diffs: %w", err)
 	}
+	if snapshot := args.WorkspaceSnapshot; snapshot != nil {
+		for _, path := range snapshot.UnverifiedParentPaths() {
+			if a.staticExclusion(model.Diff{OldPath: path, NewPath: path, IsNew: true}) == ExcludeNone {
+				return nil, fmt.Errorf("cannot verify historical workspace input: %q exceeds the snapshot capture limit", path)
+			}
+		}
+		a.diffs = snapshot.ParentDiffs(a.diffs)
+	}
 	a.diffs, _ = summarizeSelection(a.selectFiles(a.diffs))
+	if resolution != nil {
+		a.inputResolution = *resolution
+	}
 	return &SealedInput{Identity: a.runIdentity(), Resolution: a.inputResolution}, nil
 }
 
-// resolveInputBeforeDiff turns every moving head ref into an immutable commit
-// before the diff used for admission is loaded. Range mode then computes its
-// merge-base against that frozen head; commit mode needs only the frozen head.
-func resolveInputBeforeDiff(ctx context.Context, args Args) (*diff.InputResolution, error) {
+// ResolveComparisonInput turns every moving head ref into an immutable commit
+// before loading the diff. Range mode computes its merge-base against frozen
+// endpoints; commit mode verifies the first parent or a genuine empty old tree.
+// Workspace mode resolves only the base; the captured new side has no user ref.
+func ResolveComparisonInput(ctx context.Context, args Args) (*diff.InputResolution, error) {
 	switch {
 	case args.Commit != "":
-		head, err := resolveCommitHead(ctx, args, args.Commit)
+		resolution, err := diff.NewCommitProvider(args.RepoDir, args.Commit, args.GitRunner).ResolveCommitComparison(ctx)
 		if err != nil {
 			return nil, err
 		}
-		return &diff.InputResolution{ResolvedHead: head}, nil
+		return &resolution, nil
 	case args.From != "" && args.To != "":
 		from, err := resolveCommitHead(ctx, args, args.From)
 		if err != nil {
@@ -87,7 +106,11 @@ func resolveInputBeforeDiff(ctx context.Context, args Args) (*diff.InputResoluti
 		}
 		return &resolved, nil
 	default:
-		return nil, nil
+		resolution, err := diff.NewWorkspaceProvider(args.RepoDir, args.GitRunner).ResolveWorkspaceComparison(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return &resolution, nil
 	}
 }
 
@@ -108,6 +131,8 @@ func resolveCommitHead(ctx context.Context, args Args, ref string) (string, erro
 func (a *Agent) runIdentity() session.RunIdentity {
 	id := session.RunIdentity{
 		Mode:                 a.manifestMode(),
+		ResolvedBase:         a.inputResolution.ResolvedBase,
+		ResolvedHead:         a.inputResolution.ResolvedHead,
 		SourceArtifactSHA256: a.sourceArtifactSHA256(),
 		RuleConfigSHA256:     a.ruleConfigSHA256(),
 	}
