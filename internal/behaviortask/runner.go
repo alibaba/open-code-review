@@ -17,6 +17,7 @@ import (
 
 	"github.com/alibaba/open-code-review/internal/config/template"
 	"github.com/alibaba/open-code-review/internal/config/toolsconfig"
+	"github.com/alibaba/open-code-review/internal/diff"
 	"github.com/alibaba/open-code-review/internal/gitcmd"
 	"github.com/alibaba/open-code-review/internal/llm"
 	"github.com/alibaba/open-code-review/internal/llmloop"
@@ -103,7 +104,11 @@ func NewRunner(ctx context.Context, deps Deps, input Input) (*Runner, error) {
 	if err != nil {
 		return nil, err
 	}
-	definitions, err = toolsconfig.WithComparisonSides(definitions)
+	withSides := toolsconfig.WithComparisonSides
+	if input.Snapshot != nil {
+		withSides = toolsconfig.WithSnapshotSides
+	}
+	definitions, err = withSides(definitions)
 	if err != nil {
 		return nil, err
 	}
@@ -155,7 +160,8 @@ func NewRunner(ctx context.Context, deps Deps, input Input) (*Runner, error) {
 	}
 	runner.budget = newBudget(deps.MaxTokensBudget)
 	runner.loop = llmloop.NewRunner(llmloop.Deps{LLMClient: runner.budget.wrap(deps.LLMClient), Model: deps.Model, Session: runner.history, NewRequestMeta: deps.NewRequestMeta, MaxTokensBudget: deps.MaxTokensBudget, ProgressError: FailureSummary}, llmloop.Task{
-		ToolDefs: definitions, ExecuteTool: runner.executeTool, MaxRounds: deps.Template.MaxToolRequestTimes,
+		MainTaskType: session.AnalysisTask,
+		ToolDefs:     definitions, ExecuteTool: runner.executeTool, MaxRounds: deps.Template.MaxToolRequestTimes,
 		MaxContextTokens: deps.Template.MaxTokens, MaxCompletionTokens: deps.Template.MaxCompletionTokens,
 		EmptyResponseMessage: "Use an available evidence tool or submit_analysis; prose alone does not complete the analysis.",
 		Compression:          llmloop.CompressionPolicy{Messages: compression, SummaryTemplate: "\n\n<previous_behavior_summary>\n{{summary}}\n</previous_behavior_summary>"},
@@ -258,7 +264,7 @@ func (runner *Runner) Run(ctx context.Context) (Result, error) {
 	result := Result{SchemaVersion: SchemaVersion, Comparison: runner.code.comparison, Scope: runner.code.scope, Analysis: runner.analysis,
 		SubmissionStatus: runner.submissionStatus, Completed: outcome.Completed, StopReason: outcome.StopReason.String(), Errors: []string{},
 		Warnings: runner.loop.Warnings(), ToolFailures: runner.loop.ToolFailures(), Model: runner.deps.Model,
-		TemplateVersion: runner.deps.Template.Version, ToolsVersion: ToolsVersion, SessionID: runner.history.SessionID, ObservationIDs: ids,
+		SessionID: runner.history.SessionID, ObservationIDs: ids,
 		ContextIndex: contextIndex(runner.contexts), MaxRounds: runner.deps.Template.MaxToolRequestTimes, MaxTokensBudget: runner.deps.MaxTokensBudget,
 		Usage: runner.budget.snapshot()}
 	result.CitedObservationIDs = []string{}
@@ -291,6 +297,10 @@ func FailureSummary(err error) string {
 		return ErrInitialPromptTooLarge.Error()
 	case errors.As(err, &view):
 		return view.Error()
+	case errors.Is(err, diff.ErrWorkspaceSnapshot):
+		return diff.ErrWorkspaceSnapshot.Error()
+	case errors.Is(err, gitcmd.ErrAnalysisGitRead):
+		return "analysis preparation: could not read the Git comparison"
 	case errors.Is(err, ErrArtifactLocation):
 		return ErrArtifactLocation.Error()
 	case errors.Is(err, llm.ErrTokenBudget):
@@ -360,6 +370,9 @@ func (runner *Runner) dispatch(ctx context.Context, name, raw string) (llmloop.T
 		if _, exists := schema.Schema().Properties[key]; !exists {
 			return llmloop.ToolOutcome{}, fmt.Errorf("unknown tool argument %q", key)
 		}
+	}
+	if pattern, ok := args["file_patterns"].(string); name == "code_search" && ok {
+		args["file_patterns"] = []any{pattern}
 	}
 	if err := schema.Validate(args); err != nil {
 		return llmloop.ToolOutcome{}, err

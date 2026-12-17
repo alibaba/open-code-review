@@ -26,8 +26,6 @@ type Report struct {
 	ToolFailures        []llmloop.ToolFailureDetail `json:"tool_failures"`
 	Usage               behaviortask.Usage          `json:"usage"`
 	Model               string                      `json:"model"`
-	TemplateVersion     string                      `json:"template_version"`
-	ToolsVersion        string                      `json:"tools_version"`
 	SessionID           string                      `json:"session_id"`
 	ArtifactDir         string                      `json:"artifact_dir"`
 	ObservationIDs      []string                    `json:"observation_ids"`
@@ -40,7 +38,7 @@ func NewReport(result behaviortask.Result, runErr error, directory string) *Repo
 	report := &Report{SchemaVersion: "ocr.review-analysis/v2", Status: result.ExecutionStatus(runErr), DeclaredCompletion: "unknown",
 		Comparison: result.Comparison, Scope: result.Scope, Completed: result.Completed, StopReason: result.StopReason, SubmissionStatus: result.SubmissionStatus,
 		Errors: []string{}, Warnings: result.Warnings, ToolFailures: result.ToolFailures, Usage: result.Usage, Model: result.Model,
-		TemplateVersion: result.TemplateVersion, ToolsVersion: result.ToolsVersion, SessionID: result.SessionID, ArtifactDir: directory, ObservationIDs: result.ObservationIDs,
+		SessionID: result.SessionID, ArtifactDir: directory, ObservationIDs: result.ObservationIDs,
 		CitedObservationIDs: append([]string{}, result.CitedObservationIDs...), ContextIndex: result.ContextIndex}
 	if runErr != nil || len(result.Errors) != 0 {
 		summary := behaviortask.FailureSummary(runErr)

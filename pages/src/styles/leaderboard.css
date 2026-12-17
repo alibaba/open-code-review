@@ -1,0 +1,93 @@
+/*
+SPDX-License-Identifier: Apache-2.0
+Copyright 2026 alibaba/open-code-review Contributors
+*/
+
+.leaderboard {
+  --green: #2bde5e;
+  --line: rgba(255, 255, 255, .16);
+  width: min(1200px, calc(100% - 80px));
+  min-height: calc(100svh - 160px);
+  margin-inline: auto;
+  padding-block: 152px 80px;
+}
+.leaderboard-heading { display: grid; justify-items: center; gap: 12px; margin-bottom: 48px; text-align: center; }
+.leaderboard-eyebrow { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 8px; color: var(--green); font-size: 16px; font-weight: 500; letter-spacing: .48px; }
+.leaderboard-eyebrow span { opacity: .5; }
+.leaderboard-eyebrow a { display: inline-flex; align-items: center; gap: 4px; }
+.leaderboard-eyebrow a:hover { text-decoration: underline; text-underline-offset: 4px; }
+.leaderboard-heading h1 { max-width: 758px; font-size: 36px; line-height: 48px; font-weight: 500; letter-spacing: .96px; text-wrap: balance; }
+.leaderboard-heading p { max-width: 646px; color: #999; line-height: 24px; }
+.leaderboard :focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
+
+.leaderboard-editions { display: flex; width: fit-content; flex-wrap: wrap; gap: 4px; margin-bottom: 16px; padding: 3px; border: 1px solid var(--line); border-radius: 8px; }
+.leaderboard-editions a { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-width: 56px; padding: 8px 14px; border-radius: 5px; color: #aaa; font-size: 14px; line-height: 20px; }
+.leaderboard-editions a:hover { color: white; }
+.leaderboard-editions a[aria-current] { color: white; background: #262626; font-weight: 500; }
+.leaderboard-editions small { color: var(--green); font-size: 11px; }
+
+.leaderboard-scroll { overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; }
+.leaderboard table { width: 100%; min-width: 900px; table-layout: fixed; border-collapse: collapse; font-size: 14px; line-height: 20px; font-variant-numeric: tabular-nums; text-align: left; }
+.leaderboard-col-rank, .leaderboard-col-f1 { width: 8%; }
+.leaderboard-col-model { width: 20%; }
+.leaderboard-col-source { width: 19%; }
+.leaderboard-col-time { width: 11%; }
+.leaderboard th, .leaderboard td { padding: 10px 12px; vertical-align: middle; }
+.leaderboard th:first-child, .leaderboard td:first-child { padding-left: 20px; }
+.leaderboard thead th { height: 44px; padding-block: 0; color: #999; font-size: 12px; font-weight: 500; letter-spacing: .5px; }
+.leaderboard-source-filter { position: relative; display: flex; align-items: center; gap: 6px; min-height: 44px; }
+.leaderboard-source-filter select {
+  appearance: none; flex: 1; min-width: 0; min-height: 28px; padding: 3px 24px 3px 8px;
+  border: 1px solid var(--line); border-radius: 5px; background: #1a1a1a; color: #eee; color-scheme: dark;
+  font: inherit; letter-spacing: normal; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer;
+}
+.leaderboard-source-filter::after {
+  content: ''; position: absolute; right: 10px; width: 6px; height: 6px; pointer-events: none;
+  border: solid #aaa; border-width: 0 1.5px 1.5px 0; transform: translateY(-2px) rotate(45deg);
+}
+.leaderboard-source-filter select:hover { background: #262626; border-color: #555; }
+
+@media (pointer: fine) {
+  @supports (appearance: base-select) {
+    .leaderboard-source-filter select, .leaderboard-source-filter select::picker(select) { appearance: base-select; }
+    .leaderboard-source-filter select::picker-icon { display: none; }
+    .leaderboard-source-filter:has(select:open)::after { transform: translateY(2px) rotate(225deg); }
+    .leaderboard-source-filter select::picker(select) {
+      width: max-content; min-width: anchor-size(width); max-width: calc(100vw - 16px); margin-block: 4px; padding: 4px;
+      border: 1px solid var(--line); border-radius: 8px; background: #1a1a1a; color: #eee;
+      box-shadow: 0 8px 24px rgb(0 0 0 / 35%); font: inherit; text-align: start;
+    }
+    .leaderboard-source-filter optgroup { color: #aaa; font-size: 11px; }
+    .leaderboard-source-filter option { gap: 8px; padding: 7px 12px; border-radius: 5px; color: #ddd; font-size: 13px; cursor: pointer; }
+    .leaderboard-source-filter option:hover, .leaderboard-source-filter option:focus-visible { background: #303030; }
+    .leaderboard-source-filter option:checked { background: #262626; color: var(--green); }
+    .leaderboard-source-filter option:focus-visible { outline-offset: -2px; }
+  }
+}
+.leaderboard thead button { display: inline-flex; max-width: 100%; min-height: 44px; align-items: center; gap: 4px; }
+.leaderboard thead th:not([aria-sort]) img { opacity: .6; }
+.leaderboard thead th[aria-sort='ascending'] img { transform: rotate(180deg); }
+.leaderboard thead th[aria-sort], .leaderboard-active-score { color: var(--green); }
+.leaderboard-active-score { font-weight: 600; white-space: nowrap; }
+.leaderboard tbody tr { height: 60px; border-top: 1px solid var(--line); }
+.leaderboard tbody tr[data-rank='1'] { background: rgba(43, 222, 94, .25); }
+.leaderboard tbody tr[data-rank='2'] { background: rgba(43, 222, 94, .18); }
+.leaderboard tbody tr[data-rank='3'] { background: rgba(43, 222, 94, .10); }
+.leaderboard tbody th { font-weight: 500; }
+.leaderboard tbody small { display: block; color: #a3a3a3; font-size: 12px; line-height: 18px; font-weight: 400; }
+.leaderboard-rank { color: #ccc; }
+.leaderboard-rank [aria-hidden] { font-size: 18px; }
+.leaderboard-tool { display: flex; gap: 5px; align-items: flex-start; color: #ccc; font-size: 13px; }
+.leaderboard-trophy { display: inline; margin-left: 4px; vertical-align: text-bottom; }
+
+@media (max-width: 767px) {
+  .leaderboard { width: calc(100% - 40px); padding-block: 116px 60px; }
+  .leaderboard-heading { margin-bottom: 32px; }
+  .leaderboard-editions a { min-height: 44px; }
+  .leaderboard table { min-width: 760px; }
+  .leaderboard-col-model { width: 21%; }
+  .leaderboard-col-source { width: 18%; }
+  .leaderboard th, .leaderboard td { padding-inline: 4px; overflow-wrap: anywhere; }
+  .leaderboard th:first-child, .leaderboard td:first-child { padding-left: 6px; }
+  .leaderboard-tool img { display: none; }
+}

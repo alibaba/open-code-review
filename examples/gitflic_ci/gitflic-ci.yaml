@@ -34,17 +34,14 @@ code-review:
   stage: review
   image: node:20
   script:
-    # Run only in merge request pipelines
     - |
       if [ -z "$CI_MERGE_REQUEST_LOCAL_ID" ]; then
         echo "Not a merge request pipeline, skipping review."
         exit 0
       fi
 
-    # Install OpenCodeReview
     - npm install -g @alibaba-group/open-code-review
 
-    # Configure OCR
     - |
       ocr config set llm.url $OCR_LLM_URL
       ocr config set llm.auth_token $OCR_LLM_AUTH_TOKEN
@@ -58,7 +55,7 @@ code-review:
     - git fetch --unshallow 2>/dev/null || true
     - git fetch origin "$CI_MERGE_REQUEST_TARGET_BRANCH_NAME"
 
-    # Run OCR review (CI_COMMIT_SHA as head supports forked MRs as well).
+    # CI_COMMIT_SHA also identifies the head of a forked merge request.
     # A non-zero exit means the review failed or left items unreviewed. Keep
     # the code so the posting step can still publish what was produced and
     # then fail the job (mirrors the GitLab example and the GitHub Action).

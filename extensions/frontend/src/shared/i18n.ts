@@ -11,8 +11,9 @@
  * - `ko-kr` — Korean (matches VS Code `ko` / `ko-KR`)
  * - `tr-tr` — Turkish (matches VS Code `tr` / `tr-TR`)
  * - `ru-ru` — Russian (matches VS Code `ru` / `ru-RU`)
+ * - `pt-br` — Brazilian Portuguese (matches VS Code `pt-br` / `pt-BR` / `pt`)
  */
-export type SupportedLocale = 'en' | 'zh-cn' | 'ja-jp' | 'ko-kr' | 'ru-ru' | 'tr-tr';
+export type SupportedLocale = 'en' | 'zh-cn' | 'ja-jp' | 'ko-kr' | 'ru-ru' | 'tr-tr' | 'pt-br';
 
 const messages: Record<SupportedLocale, Record<string, string>> = {
   en: {
@@ -306,6 +307,167 @@ const messages: Record<SupportedLocale, Record<string, string>> = {
     "ext.git.workspaceVsHead": "Çalışma alanı ↔ HEAD",
     "ext.cli.installOk": "✓ Yükleme tamamlandı",
     "ext.cli.installFail": "✗ Yükleme başarısız (çıkış kodu ",
+  },
+
+  'pt-br': {
+    // ── IdleView ──
+    'view.idle.configFirst': 'Configure o modelo primeiro',
+    'view.idle.reviewing': 'Revisando…',
+    'view.idle.selectBranch': 'Selecione a branch de comparação',
+    'view.idle.selectCommit': 'Selecione um commit',
+    'view.idle.noFiles': 'Nenhum arquivo para revisar',
+    'view.idle.reviewAll': 'Revisar todas as alterações',
+    'view.idle.workspace': 'Workspace',
+    'view.idle.branch': 'Comparar branches',
+    'view.idle.commit': 'Commit único',
+    'view.idle.baseRef': 'Ref base',
+    'view.idle.targetRef': 'Ref de destino',
+    'view.idle.chooseBranch': 'Escolha a branch',
+    'view.idle.commitHistory': 'Histórico de commits',
+    'view.idle.customPrompt': 'Prompt de revisão personalizado (opcional)',
+    'view.idle.manageCustom': 'Gerenciar provedores personalizados',
+    'view.idle.modelConfig': 'Configuração do modelo',
+
+    // ── RunningView ──
+    'view.running.reviewLog': 'Log da revisão',
+    'view.running.cancel': 'Cancelar',
+
+    // ── DoneView ──
+    'view.done.comments': 'comentários',
+    'view.done.files': 'arquivos',
+    'view.done.processLog': 'Log do processo',
+
+    // ── EmptyView ──
+    'view.empty.noIssues': 'Nenhum problema encontrado · Aprovado',
+    'view.empty.processLog': 'Log do processo',
+
+    // ── CancelledView ──
+    'view.cancelled.title': 'Revisão cancelada',
+
+    // ── FailedView ──
+    'view.failed.title': 'A revisão falhou.',
+    'view.failed.checkConfig': 'Verifique a configuração do modelo e tente novamente.',
+    'view.failed.checkApiKey': 'Verifique a chave de API e a conexão de rede.',
+    'view.failed.retry': 'Tentar novamente',
+    'view.failed.processLog': 'Log do processo',
+
+    // ── ConfigView ──
+    'view.config.title': 'Configuração do modelo',
+    'view.config.desc': 'Conecte um provedor de LLM para começar a revisar código',
+    'view.config.close': 'Fechar',
+    'view.config.step1': 'Preparação do ambiente',
+    'view.config.step2': 'Configuração do provedor',
+    'view.config.checking': 'Verificando o ocr…',
+    'view.config.notInstalled': 'ocr não instalado',
+    'view.config.official': 'Provedor oficial',
+    'view.config.custom': 'Provedor personalizado',
+    'view.config.currentUse': 'Em uso',
+    'view.config.notConfigured': 'Nenhum provedor configurado',
+    'view.config.officialLabel': 'Oficial',
+    'view.config.customLabel': 'Personalizado',
+    'view.config.legacyLabel': 'Legado',
+    'view.config.model': 'Modelo',
+    'view.config.customModel': 'Informe um modelo personalizado…',
+    'view.config.apiKey': 'Chave de API',
+    'view.config.apiKeyEnvHint': 'Também pode ser definida por variável de ambiente',
+    'view.config.apiKeySaved': 'Salva (deixe em branco para manter)',
+    'view.config.testing': 'Testando a conexão…',
+    'view.config.testOk': '✓ Conectado',
+    'view.config.testFail': '✗ Falha na conexão',
+    'view.config.previous': 'Anterior',
+    'view.config.testFailDetail': '✗ Falha na conexão: {message}',
+    'view.config.test': 'Testar conexão',
+    'view.config.save': 'Salvar',
+    'view.config.continueProvider': 'Continuar para a configuração do provedor',
+    'view.config.providerName': 'Nome do provedor',
+    'view.config.protocol': 'Protocolo',
+    'view.config.baseUrl': 'URL base',
+    'view.config.modelList': 'Lista de modelos',
+    'view.config.modelListPlaceholder': 'Separados por vírgula, ex.: model-a, model-b',
+    'view.config.authHeader': 'Cabeçalho de autenticação',
+    'view.config.authHeaderHint': 'x-api-key ou authorization opcional para o protocolo Anthropic',
+    'view.config.authHeaderDefault': 'Padrão (Authorization)',
+    'view.config.backToList': '← Voltar à lista',
+    'view.config.optional': '(opcional)',
+    'view.config.ocrVersionTooltip': 'Versão da CLI do Open Code Review',
+
+    // ── EnvSetupGuide ──
+    'view.env.installing': 'Instalando a CLI ocr…',
+    'view.env.checking': 'Verificando, aguarde…',
+    'view.env.ready': 'O ambiente está pronto. Continue para a configuração do provedor.',
+    'view.env.stepLead': 'Conclua cada etapa na ordem. Avance para a próxima quando a anterior passar.',
+    'view.env.nodeHint': 'Node.js não encontrado. Acesse nodejs.org para instalar a versão LTS e reinicie o VS Code.',
+    'view.env.npmHint': 'npm não encontrado. O npm normalmente vem junto com o Node.js; verifique a sua instalação do Node.',
+    'view.env.ocrHint': 'Instale o open-code-review globalmente no seu terminal ou clique em "Instalar com um clique" abaixo.',
+    'view.env.oneClickInstall': 'Instalar com um clique',
+    'view.env.redetect': 'Verificar novamente',
+    'view.env.checkingStatus': 'Verificando',
+    'view.env.readyStatus': 'Pronto',
+    'view.env.notReady': 'Não está pronto',
+    'view.env.pass': 'OK',
+    'view.env.fail': 'Falhou',
+    'view.env.waitPrev': 'Aguardando a etapa anterior',
+    'view.env.copy': 'Copiar',
+    'view.env.copiedToast': 'Copiado ✓',
+
+    // ── CustomProviderManager ──
+    'cmp.custom.title': 'Provedores personalizados',
+    'cmp.custom.desc': 'Gerencie gateways de LLM auto-hospedados e endpoints compatíveis. Troque o modelo de revisão ativo.',
+    'cmp.custom.add': 'Adicionar',
+    'cmp.custom.empty': 'Nenhum provedor personalizado',
+    'cmp.custom.addFirst': 'Adicionar provedor personalizado',
+    'cmp.custom.currentUse': 'Em uso',
+    'cmp.custom.model': 'Modelo',
+    'cmp.custom.edit': 'Editar',
+    'cmp.custom.setCurrent': 'Usar este',
+    'cmp.custom.delete': 'Excluir',
+
+    // ── FileList ──
+    'cmp.fileList.pending': 'Arquivos pendentes',
+    'cmp.fileList.noChanges': 'Nenhum arquivo alterado',
+    'cmp.fileList.viewDiff': 'Clique para ver o diff',
+
+    // ── LogViewer ──
+    'cmp.log.waiting': 'Aguardando saída',
+
+    // ── CommentCard ──
+    'cmp.comment.view': 'Ver',
+    'cmp.comment.discard': 'Descartar',
+
+    // ── PasswordInput ──
+    'cmp.password.hideSecret': 'Ocultar segredo',
+    'cmp.password.showSecret': 'Mostrar segredo',
+
+    // ── Select ──
+    'cmp.select.placeholder': 'Selecione',
+
+    // ── Extension ──
+    'ext.commentController': 'Open Code Review',
+    'ext.configPanelTitle': 'Configuração do modelo',
+    'ext.config.legacyDisplayName': 'Endpoint de LLM legado',
+    'ext.comment.threadLabel': 'Revisão de código',
+    'ext.comment.pending': '⏳ [Pendente]',
+    'ext.comment.noSuggestion': '_💡 Sem sugestão de código; trate manualmente_',
+    'ext.comment.applyFailedStale': 'Falha ao aplicar: a localização do código está desatualizada; atualize e tente novamente.',
+    'ext.comment.applyFailedLocked': 'Falha ao aplicar: não é possível modificar o arquivo; verifique se ele é somente leitura ou está bloqueado.',
+    'ext.comment.statusApplied': '✅ [Aplicado]',
+    'ext.comment.statusDiscarded': '✅ [Descartado]',
+    'ext.comment.statusFalsePositive': '✅ [Falso positivo]',
+    'ext.comment.jumpFailed': 'Não foi possível localizar ',
+    'ext.comment.jumpNotAFile': ': não é um arquivo que possa ser aberto.',
+    'ext.comment.jumpLineUnresolved': 'Não foi possível ir para {path}: o número da linha não pôde ser determinado.',
+    'ext.comment.jumpFileMissing': 'Não foi possível ir para {path}: arquivo não encontrado no snapshot da revisão.',
+    'ext.comment.applyWorkspaceOnly': 'Aplicar só está disponível no modo de revisão Workspace.',
+    'ext.deleteProviderConfirm': 'Excluir o provedor personalizado "{name}"?',
+    'ext.deleteProviderConfirmBtn': 'Excluir',
+    'ext.git.justNow': 'agora mesmo',
+    'ext.git.hoursAgo': 'há {h} horas',
+    'ext.git.hourAgo': 'há 1 hora',
+    'ext.git.yesterday': 'ontem',
+    'ext.git.daysAgo': 'há {d} dias',
+    'ext.git.workspaceVsHead': 'Workspace ↔ HEAD',
+    'ext.cli.installOk': '✓ Instalação concluída',
+    'ext.cli.installFail': '✗ Falha na instalação (código de saída ',
   },
 
   'zh-cn': {
@@ -945,7 +1107,7 @@ export function t(locale: SupportedLocale, key: string): string {
 /**
  * Resolve a VS Code locale string to a {@link SupportedLocale}.
  * VS Code reports the display language either as a plain language code
- * (`ja`, `ko`, `ru`, `tr`) or as a language/region pair (`zh-cn`), so both spellings
+ * (`ja`, `ko`, `ru`, `tr`, `pt`) or as a language/region pair (`zh-cn`, `pt-br`), so both spellings
  * map to the same translation. Matching is case-insensitive; variants without
  * a translation, such as `zh-tw` / `zh-hk`, fall back to English until their
  * translations are added.
@@ -966,6 +1128,9 @@ export function resolveLocale(raw: string): SupportedLocale {
     case 'ru':
     case 'ru-ru':
       return 'ru-ru';
+    case 'pt':
+    case 'pt-br':
+      return 'pt-br';
     default:
       return 'en';
   }

@@ -135,7 +135,6 @@ child.on("error", (err) => {
   settle({ error: err });
 });
 
-// Wait for child to exit and propagate its exit status
 child.on("close", (code, signal) => {
   settle({ status: code, signal: signal });
 });

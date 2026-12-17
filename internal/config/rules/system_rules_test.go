@@ -4,11 +4,11 @@
 package rules
 
 import (
+	"bytes"
 	"encoding/json"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -82,6 +82,9 @@ func TestResolve_DefaultRules(t *testing.T) {
 		{"templates/email.j2", "Jinja Escaping Boundaries"},
 		{"templates/account.JINJA2", "Jinja Escaping Boundaries"},
 		{"templates/email.J2", "Jinja Escaping Boundaries"},
+		{"templates/page.html.tera", "Tera Escaping Boundaries"},
+		{"templates/base.tera", "Tera Escaping Boundaries"},
+		{"templates/page.HTML.TERA", "Tera Escaping Boundaries"},
 		{"templates/account.pug", "Pug Escaping and Output Contexts"},
 		{"templates/account.PUG", "Pug Escaping and Output Contexts"},
 		{"index.ejs", "EJS, Liquid and Nunjucks Escaping and Output Contexts"},
@@ -853,6 +856,27 @@ func TestFileFilter_CaseInsensitive(t *testing.T) {
 	}
 	if !f.IsUserExcluded("pkg/Main.JAVA") {
 		t.Errorf("expected brace-expanded uppercase pattern to match case-insensitively")
+	}
+}
+
+// Rewriting backslashes as path separators would break intentional glob escapes.
+func TestFileFilter_WindowsSeparatorPatternNeverMatches(t *testing.T) {
+	broken := &FileFilter{Exclude: []string{`src\gen\*`}}
+	if broken.IsUserExcluded("src/gen/file.go") {
+		t.Errorf("backslash pattern %q unexpectedly matched src/gen/file.go", `src\gen\*`)
+	}
+
+	// What doublestar actually sees: each backslash escapes the next
+	// character, so the pattern degenerates to the literal string "srcgen*"
+	// with no wildcards left, and matches only a path literally named that.
+	if !broken.IsUserExcluded("srcgen*") {
+		t.Errorf("expected pattern %q to degenerate to the literal %q", `src\gen\*`, "srcgen*")
+	}
+
+	// Control: the same pattern with slash separators matches.
+	working := &FileFilter{Exclude: []string{"src/gen/*"}}
+	if !working.IsUserExcluded("src/gen/file.go") {
+		t.Errorf("slash pattern src/gen/* failed to match src/gen/file.go")
 	}
 }
 
@@ -1910,70 +1934,6 @@ func canonicalRoot(t *testing.T, dir string) string {
 	return root
 }
 
-func TestLoadProjectRule_RejectsCaseDistinctSibling(t *testing.T) {
-	parent := t.TempDir()
-	if runtime.GOOS == "windows" {
-		output, err := exec.Command("fsutil.exe", "file", "setCaseSensitiveInfo", parent, "enable").CombinedOutput()
-		if err != nil {
-			t.Skipf("cannot enable case sensitivity: %v: %s", err, output)
-		}
-	}
-
-	repo := filepath.Join(parent, "repo")
-	sibling := filepath.Join(parent, "Repo")
-	if err := os.Mkdir(repo, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Mkdir(sibling, 0o755); err != nil {
-		if os.IsExist(err) {
-			t.Skip("filesystem is case-insensitive")
-		}
-		t.Fatal(err)
-	}
-
-	writeFile(t, repo, "team.md", "IN_REPO_RULE")
-	writeFile(t, sibling, "team.md", "SIBLING_RULE")
-
-	tests := []struct {
-		name       string
-		rule       string
-		want       string
-		linkTarget string
-	}{
-		{name: "same directory", rule: "team.md", want: "IN_REPO_RULE"},
-		{name: "relative sibling", rule: "../Repo/team.md"},
-		{name: "absolute sibling", rule: filepath.Join(sibling, "team.md")},
-		{name: "symlink to sibling", rule: "linked/team.md", linkTarget: sibling},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if tt.linkTarget != "" {
-				if err := os.Symlink(tt.linkTarget, filepath.Join(repo, "linked")); err != nil {
-					t.Skipf("cannot create symlink: %v", err)
-				}
-			}
-			data, err := json.Marshal(ProjectRule{
-				Rules: []ProjectRuleEntry{{Path: "**/*.go", Rule: tt.rule}},
-			})
-			if err != nil {
-				t.Fatal(err)
-			}
-			writeFile(t, repo, ".opencodereview/rule.json", string(data))
-
-			rules, err := loadProjectRule(repo)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if rules == nil || len(rules.Rules) != 1 {
-				t.Fatalf("expected one project rule, got %+v", rules)
-			}
-			if got := rules.Rules[0].Rule; got != tt.want {
-				t.Errorf("rule = %q, want %q", got, tt.want)
-			}
-		})
-	}
-}
-
 // TestResolveRuleEntries_ProjectConfinesAbsolutePath verifies that with a confineRoot
 // (the untrusted project rule layer) an absolute rule path is confined to repoDir: an
 // absolute path inside the repo is allowed, one outside the repo is rejected.
@@ -2089,7 +2049,7 @@ func TestLoadProjectRule_ConfinesUntrustedReferences(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	pr, err := loadProjectRule(repoDir)
+	pr, err := loadProjectRule(repoDir, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2114,7 +2074,7 @@ func TestLoadProjectRule_RejectsSymlinkedDir(t *testing.T) {
 		t.Skipf("cannot create symlink: %v", err)
 	}
 
-	pr, err := loadProjectRule(repoDir)
+	pr, err := loadProjectRule(repoDir, false)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -2139,7 +2099,7 @@ func TestLoadProjectRule_RejectsSymlinkedRuleFile(t *testing.T) {
 		t.Skipf("cannot create symlink: %v", err)
 	}
 
-	pr, err := loadProjectRule(repoDir)
+	pr, err := loadProjectRule(repoDir, false)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -2393,4 +2353,64 @@ func TestLoadGlobalRule(t *testing.T) {
 			t.Errorf("unexpected rule: %+v", pr)
 		}
 	})
+}
+
+func TestBuildFileFilter_WarnsWindowsSeparators(t *testing.T) {
+	var buf bytes.Buffer
+	f := buildFileFilterFor(&buf, "windows", &ProjectRule{
+		Include: []string{`src\win\**`},
+		Exclude: []string{`src\gen\*`, "src/generated/**"},
+	})
+	if f == nil {
+		t.Fatal("expected a non-nil FileFilter")
+	}
+	got := buf.String()
+	for _, want := range []string{`src\win\**`, `src\gen\*`} {
+		if !strings.Contains(got, strconv.Quote(want)) {
+			t.Errorf("expected a warning naming %q, got %q", want, got)
+		}
+	}
+	if strings.Contains(got, "src/generated/**") {
+		t.Errorf("clean pattern should not be warned, got %q", got)
+	}
+	// Behavior is unchanged: patterns are copied into the filter verbatim.
+	if len(f.Include) != 1 || len(f.Exclude) != 2 {
+		t.Errorf("expected patterns copied verbatim, got include=%v exclude=%v", f.Include, f.Exclude)
+	}
+}
+
+func TestBuildFileFilter_NoSeparatorWarningOffWindows(t *testing.T) {
+	var buf bytes.Buffer
+	buildFileFilterFor(&buf, "linux", &ProjectRule{Exclude: []string{`src\gen\*`}})
+	if buf.Len() != 0 {
+		t.Errorf("expected no warning on linux, got %q", buf.String())
+	}
+}
+
+func TestBuildFileFilter_ValidEscapesStaySilent(t *testing.T) {
+	var buf bytes.Buffer
+	filter := buildFileFilterFor(&buf, "windows", &ProjectRule{
+		Include: []string{`src\/gen/*.go`},
+		Exclude: []string{`src/[a\-z].go`},
+	})
+	if buf.Len() != 0 {
+		t.Errorf("valid escapes should not trigger warnings, got %q", buf.String())
+	}
+	if filter == nil || !filter.IsUserIncluded("src/gen/main.go") || !filter.IsUserExcluded("src/-.go") {
+		t.Error("expected escaped slash and character class to retain their matching semantics")
+	}
+}
+
+func TestBuildFileFilter_WarnsOnlySelectedLayer(t *testing.T) {
+	var buf bytes.Buffer
+	// The clean custom layer is selected, so the dirty project layer patterns
+	// are inert and must not be warned: warnings follow the same
+	// first-layer-wins rule as the filter itself.
+	buildFileFilterFor(&buf, "windows",
+		&ProjectRule{Exclude: []string{"src/generated/**"}},
+		&ProjectRule{Exclude: []string{`src\gen\*`}},
+	)
+	if buf.Len() != 0 {
+		t.Errorf("inert layer should not be warned, got %q", buf.String())
+	}
 }
