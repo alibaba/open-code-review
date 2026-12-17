@@ -23,24 +23,6 @@ const (
 
 type groupingHints []string
 
-var hintName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,63}$`)
-
-// Generic names can contribute to overlap counts but cannot establish a move.
-func usefulSymbol(name string) bool {
-	if len(name) < 4 || !hintName.MatchString(name) {
-		return false
-	}
-	switch strings.ToLower(name) {
-	case "func", "function", "class", "interface", "struct", "return", "switch", "case", "else", "catch", "while",
-		"type", "const", "import", "export", "public", "private", "static", "self", "this", "null", "none", "true", "false",
-		"string", "object", "list", "array", "optional", "error", "context", "diff", "template", "request", "response",
-		"result", "value", "name", "data", "args", "init", "main", "test", "apply", "groups", "candidates", "content",
-		"builder", "writestring", "containsfunc", "contains", "mustcompile", "sort":
-		return false
-	}
-	return true
-}
-
 func (h *groupingHints) add(format string, args ...any) {
 	if len(*h) < maxEvidenceRows {
 		*h = append(*h, "- "+fmt.Sprintf(format, args...))
@@ -79,10 +61,10 @@ func (a *groupingAnalysis) hints(facts map[int]groupsyntax.Facts) groupingHints 
 	// Prefer specific edits over generic overlaps. A symbol already named
 	// in a relationship does not need another definition or lexical hint.
 	var shared []string
-	for _, row := range a.shared {
+	for _, row := range sharedChanges(a.postings) {
 		var names []string
 		for _, name := range row.names {
-			if used[name] || !usefulSymbol(name) || !codeName(row.files, name, facts, eligible) {
+			if used[name] || !codeName(row.files, name, facts, eligible) {
 				continue
 			}
 			names = append(names, name)
@@ -147,9 +129,6 @@ func (h *groupingHints) addRelationships(edges []affinityEdge, used map[string]b
 			}
 			var refs []string
 			for _, name := range names {
-				if !usefulSymbol(name) {
-					continue
-				}
 				if len(refs) < maxPairSymbols && !slices.Contains(refs, name) {
 					refs = append(refs, name)
 					used[name] = true

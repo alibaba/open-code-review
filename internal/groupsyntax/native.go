@@ -65,6 +65,24 @@ func parseNative(item input) Facts {
 		return facts
 	}
 	facts.Clean = true
+	addName := func(names *[]string, node *sitter.Node) {
+		if node.NamedChildCount() != 0 {
+			return
+		}
+		if size := node.EndByte() - node.StartByte(); size < 4 || size > 64 {
+			return
+		}
+		name := node.Utf8Text(item.Source)
+		if slices.Contains(*names, name) {
+			return
+		}
+		// A partial list cannot be used to rule out lexical evidence.
+		if len(*names) == maxNames {
+			facts.Clean = false
+			return
+		}
+		*names = append(*names, name)
+	}
 	// A declaration name is not a use. Other occurrences of the same name
 	// (for example a recursive call) must remain visible.
 	declarations := make(map[uintptr]bool)
@@ -74,7 +92,7 @@ func parseNative(item input) Facts {
 		}
 		declarations[name.Id()] = true
 		if visible {
-			addName(&facts.Definitions, name, item.Source)
+			addName(&facts.Definitions, name)
 		}
 	}
 	var walk func(*sitter.Node, int)
@@ -98,7 +116,7 @@ func parseNative(item input) Facts {
 					declare(name, value != nil && value.Kind() == "arrow_function" && (scope == "program" || scope == "export_statement"))
 				}
 			}
-		case "function_declaration", "method_declaration", "function_definition", "function_item", "method_definition", "method", "constructor_declaration":
+		case "function_declaration", "generator_function_declaration", "method_declaration", "function_definition", "function_item", "method_definition", "method", "constructor_declaration":
 			name := node.ChildByFieldName("name")
 			if name == nil && (item.Language == ".c" || item.Language == ".cpp") {
 				name = node.ChildByFieldName("declarator")
@@ -114,10 +132,18 @@ func parseNative(item input) Facts {
 				name = node.NamedChild(0)
 			}
 			declare(name, true)
+		case "short_var_declaration":
+			if left := node.ChildByFieldName("left"); item.Language == ".go" && left != nil {
+				for i, count := uint(0), left.NamedChildCount(); i < count; i++ {
+					if name := left.NamedChild(i); name.Kind() == "identifier" {
+						declare(name, false)
+					}
+				}
+			}
 		case "const_spec", "var_spec":
 			if item.Language == ".go" {
 				visible := starts && packageSpec(node)
-				for index, count := uint(0), node.NamedChildCount(); index < count; index++ {
+				for index, count := uint(0), node.NamedChildCount(); facts.Clean && index < count; index++ {
 					if node.FieldNameForNamedChild(uint32(index)) == "name" {
 						declare(node.NamedChild(index), visible)
 					}
@@ -129,27 +155,18 @@ func parseNative(item input) Facts {
 			}
 			local := item.Language == ".go" && (node.Kind() == "type_spec" || node.Kind() == "type_alias") && !packageSpec(node)
 			declare(node.ChildByFieldName("name"), starts && !local)
-		case "identifier", "type_identifier", "field_identifier", "property_identifier", "constant", "name":
+		case "identifier", "type_identifier", "field_identifier", "property_identifier", "shorthand_property_identifier", "constant", "name":
 			if !declarations[node.Id()] {
-				addName(&facts.References, node, item.Source)
+				addName(&facts.References, node)
 			}
 		}
-		for index, count := uint(0), node.NamedChildCount(); index < count; index++ {
+		for index, count := uint(0), node.NamedChildCount(); facts.Clean && index < count; index++ {
 			walk(node.NamedChild(index), depth+1)
 		}
 	}
 	walk(root, 0)
+	if !facts.Clean {
+		return Facts{ID: item.ID}
+	}
 	return facts
-}
-
-func addName(names *[]string, node *sitter.Node, source []byte) {
-	if node == nil || len(*names) >= maxNames || node.NamedChildCount() != 0 {
-		return
-	}
-	if size := node.EndByte() - node.StartByte(); size >= 4 && size <= 64 {
-		name := node.Utf8Text(source)
-		if !slices.Contains(*names, name) {
-			*names = append(*names, name)
-		}
-	}
 }

@@ -23,7 +23,7 @@ type groupingAnalysis struct {
 	files      []model.Diff
 	profiles   []fileProfile
 	edges      []affinityEdge
-	shared     []sharedChange
+	postings   map[string][]nameOccurrence
 	limit      int
 	promptFits func([]model.Diff) bool
 }
@@ -40,9 +40,8 @@ func analyzeGrouping(ctx context.Context, files []model.Diff, limit int, facts m
 		}
 		a.profiles = append(a.profiles, info)
 	}
-	postings := namePostings(ctx, files)
-	a.edges = affinityGraph(ctx, files, a.profiles, facts, postings)
-	a.shared = sharedChanges(postings)
+	a.postings = namePostings(ctx, files)
+	a.edges = affinityGraph(ctx, files, a.profiles, facts, a.postings)
 	return a
 }
 
@@ -112,20 +111,12 @@ func (a *groupingAnalysis) localGroups(tpl template.Template, churn int64) ([]in
 		// A direct pair is unambiguous. A chain of strong links may span several tasks.
 		return groups, strategy == template.GroupingBundleAll || small || n == 2
 	}
-	// Only a single source and destination can establish a move locally.
-	move := n == 2 && slices.ContainsFunc(a.shared, func(row sharedChange) bool {
-		return row.moveCount >= 2
-	})
-	if strategy == template.GroupingBundleAll || ((small || move) && a.bundleFits()) {
+	if strategy == template.GroupingBundleAll || (small && a.bundleFits()) {
 		ids := make([]int, n)
 		for i := range ids {
 			ids[i] = i
 		}
-		label := smallChangeSetLabel
-		if move {
-			label = "related changes"
-		}
-		return []indexGroup{{label, ids}}, true
+		return []indexGroup{{smallChangeSetLabel, ids}}, true
 	}
 	// Asking for a partition is pointless if even the cheapest pair cannot fit.
 	if a.limit > 0 {

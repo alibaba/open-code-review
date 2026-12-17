@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/alibaba/open-code-review/internal/config/template"
+	"github.com/alibaba/open-code-review/internal/groupsyntax"
 	"github.com/alibaba/open-code-review/internal/model"
 )
 
@@ -33,10 +34,7 @@ func TestChangedNames(test *testing.T) {
 		"old_api": removedSide, "newAPI": addedSide, "SharedName": addedSide | removedSide,
 		"removed": removedSide, "result": addedSide,
 	}
-	got := map[string]changeSide{}
-	for name, change := range changedNames(patch) {
-		got[name] = change.side
-	}
+	got := changedNames(patch)
 	if !reflect.DeepEqual(got, want) {
 		test.Fatalf("changed names: %v, want %v", got, want)
 	}
@@ -156,12 +154,12 @@ func TestGroupingNameLimitUpdatesSides(t *testing.T) {
 	}
 	fmt.Fprintf(&patch, "+OverflowName\n+Name0\n+Name%d", maxEvidenceNames-1)
 	names := changedNames(patch.String())
-	if len(names) != maxEvidenceNames || names["OverflowName"].side != 0 || names["Name0"].side != addedSide|removedSide || names[fmt.Sprintf("Name%d", maxEvidenceNames-1)].side != addedSide|removedSide {
+	if len(names) != maxEvidenceNames || names["OverflowName"] != 0 || names["Name0"] != addedSide|removedSide || names[fmt.Sprintf("Name%d", maxEvidenceNames-1)] != addedSide|removedSide {
 		t.Fatal("the name cap lost changes to previously indexed names")
 	}
 }
 
-func TestGroupingMoveRequiresCode(t *testing.T) {
+func TestGroupingTextAloneCannotEstablishMove(t *testing.T) {
 	for _, tc := range []struct {
 		name, ext, source string
 		mixed             bool
@@ -189,5 +187,39 @@ func TestGroupingMoveRequiresCode(t *testing.T) {
 				t.Fatal("weak textual evidence resolved the entire partition")
 			}
 		})
+	}
+}
+
+func TestGroupingDocstringMove(t *testing.T) {
+	files := []model.Diff{
+		{NewPath: "old.py", Diff: "@@ -20 +19,0 @@\n-BuildClient(DefaultOptions)"},
+		{NewPath: "new.py", Diff: "@@ -19,0 +20 @@\n+BuildClient(DefaultOptions)"},
+	}
+	for _, facts := range []map[int]groupsyntax.Facts{nil, {1: {Clean: true}}} {
+		a := analyzeGrouping(t.Context(), files, 0, facts)
+		if groups, certain := a.localGroups(groupingSkipTemplate(2, 200), 200); certain || len(groups) != 2 {
+			t.Fatal("a possible move inside a string decided the partition")
+		}
+		hints := strings.Join(a.hints(facts), "\n")
+		if strings.Contains(hints, "Possible migration") != (facts == nil) {
+			t.Fatalf("unexpected hints: %q", hints)
+		}
+	}
+}
+
+func TestGroupingTruncatedSyntaxUsesDiff(t *testing.T) {
+	var calls strings.Builder
+	for i := range 128 {
+		fmt.Fprintf(&calls, "Call%d();", i)
+	}
+	source := "package demo\nfunc Run() {" + calls.String() + "BuildClient() }"
+	files := []model.Diff{
+		{NewPath: "reader.go", NewFileContent: source, Diff: "@@ -0,0 +1,2 @@\n+" + strings.ReplaceAll(source, "\n", "\n+")},
+		{NewPath: "client.go", NewFileContent: "package demo\nfunc BuildClient() {}", Diff: "@@ -0,0 +1,2 @@\n+package demo\n+func BuildClient() {}"},
+	}
+	facts := groupsyntax.Extract(t.Context(), files)
+	hints := analyzeGrouping(t.Context(), files, 0, facts).hints(facts)
+	if !strings.Contains(strings.Join(hints, "\n"), "[0, 1] Added: BuildClient") {
+		t.Fatalf("lost a shared name to incomplete syntax: %v", hints)
 	}
 }

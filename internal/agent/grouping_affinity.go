@@ -17,6 +17,7 @@ import (
 )
 
 const (
+	weakAffinity   = 45
 	strongAffinity = 80
 	syntaxAffinity = 90
 )
@@ -41,10 +42,21 @@ type fileProfile struct {
 	tokens                   int
 }
 
-var testSuffix = regexp.MustCompile(`(?:[._-](?:test|spec)|Test)$`)
-var quotedFile = regexp.MustCompile(`["']([a-zA-Z0-9_./-]{1,240}\.[a-zA-Z0-9]{1,10})["']`)
+var (
+	testSuffix    = regexp.MustCompile(`(?:[._-](?:test|spec)|Test)$`)
+	quotedFile    = regexp.MustCompile(`["']([a-zA-Z0-9_./-]{1,240}\.[a-zA-Z0-9]{1,10})["']`)
+	quotedInclude = regexp.MustCompile(`^#\s*include\s*"`)
+	staticImport  = regexp.MustCompile(`^(?:import\s*|(?:import|export)\b[^;"'/]*\bfrom\s*)$`)
+	moduleCall    = regexp.MustCompile(`^(?:(?:const|let|var)\s+[\w${}, ]+\s*=\s*)?(?:await\s+)?(?:import|require)\s*\(\s*$`)
+)
 
-var quotedInclude = regexp.MustCompile(`^#\s*include\s*"`)
+func moduleReference(ext, prefix, suffix string) bool {
+	switch ext {
+	case ".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts":
+		return staticImport.MatchString(prefix) || (moduleCall.MatchString(prefix) && strings.HasPrefix(strings.TrimSpace(suffix), ")"))
+	}
+	return false
+}
 
 func profile(name string) fileProfile {
 	base := path.Base(name)
@@ -83,7 +95,9 @@ func affinityGraph(ctx context.Context, files []model.Diff, profiles []fileProfi
 		indexUnique(paths, file.NewPath, id)
 		indexUnique(basenames, path.Base(file.NewPath), id)
 		for _, name := range facts[id].Definitions {
-			indexUnique(definitions, name, id)
+			if usefulSymbol(name) {
+				indexUnique(definitions, name, id)
+			}
 		}
 	}
 	for id := range files {
@@ -121,6 +135,36 @@ func affinityGraph(ctx context.Context, files []model.Diff, profiles []fileProfi
 			record(key.left, key.right, 55, "")
 		}
 	}
+	resolvePath := func(id int, name string, include, module bool) (int, int) {
+		info := profiles[id]
+		relative := strings.HasPrefix(name, "./") || strings.HasPrefix(name, "../")
+		if include || relative {
+			local := path.Join(info.dir, name)
+			if other, ok := paths[local]; ok {
+				if include || module {
+					return other, strongAffinity
+				}
+				return other, weakAffinity
+			}
+			if module && (info.ext == ".ts" || info.ext == ".tsx") && strings.HasSuffix(local, ".js") {
+				if other, ok := paths[strings.TrimSuffix(local, ".js")+".ts"]; ok && shared[pair(id, other)] > 0 {
+					return other, strongAffinity
+				}
+			}
+			if relative {
+				return -1, 0
+			}
+		}
+		// A unique match among changed files need not be the runtime target.
+		lookup := paths
+		if !strings.Contains(name, "/") {
+			lookup = basenames
+		}
+		if other, ok := lookup[name]; ok {
+			return other, weakAffinity
+		}
+		return -1, 0
+	}
 	remaining := maxEvidenceBytes
 	for id, file := range files {
 		if ctx.Err() != nil {
@@ -139,7 +183,7 @@ func affinityGraph(ctx context.Context, files []model.Diff, profiles []fileProfi
 					if info.dir == peer.dir || (len(matches) == 2 && shared[key] > 0) {
 						record(id, other, 85, "forms a test/source pair with")
 					} else {
-						record(id, other, 45, "may form a test/source pair with")
+						record(id, other, weakAffinity, "may form a test/source pair with")
 					}
 				case info.dir == peer.dir && info.stem == peer.stem && info.header != peer.header:
 					if slices.Contains([]string{".c", ".cpp", ".cc", ".cxx"}, info.ext) || slices.Contains([]string{".c", ".cpp", ".cc", ".cxx"}, peer.ext) {
@@ -156,7 +200,8 @@ func affinityGraph(ctx context.Context, files []model.Diff, profiles []fileProfi
 			key := pair(id, other)
 			peer := profiles[other]
 			score := 60
-			if info.ext == peer.ext && len(name) >= 6 && (peer.stem == name || (info.dir == peer.dir && shared[key] >= 2)) {
+			// A simple name does not identify a package or module.
+			if info.dir == peer.dir && info.ext == peer.ext && len(name) >= 6 && shared[key] >= 2 {
 				score = syntaxAffinity
 			}
 			record(other, id, score, "")
@@ -184,30 +229,17 @@ func affinityGraph(ctx context.Context, files []model.Diff, profiles []fileProfi
 				if strings.HasPrefix(code, "//") || (!include && strings.HasPrefix(code, "# ")) || strings.HasPrefix(code, "*") {
 					continue
 				}
-				for pos, match := range quotedFile.FindAllStringSubmatch(code, 8) {
-					if include && pos > 0 {
+				for _, match := range quotedFile.FindAllStringSubmatchIndex(code, 8) {
+					if include && match[0] != strings.IndexByte(code, '"') {
 						break
 					}
-					name := match[1]
-					relative := strings.HasPrefix(name, "./") || strings.HasPrefix(name, "../")
-					lookup := paths
-					if relative {
-						name = path.Join(info.dir, name)
-					} else if !strings.Contains(name, "/") {
-						lookup = basenames
+					if code[match[0]] != code[match[1]-1] {
+						continue
 					}
-					other, ok := lookup[name]
-					if include && !relative {
-						if local, found := paths[path.Join(info.dir, name)]; found {
-							other, ok = local, true
-						}
-					}
-					if !ok && relative && (info.ext == ".ts" || info.ext == ".tsx") && strings.HasSuffix(name, ".js") {
-						other, ok = paths[strings.TrimSuffix(name, ".js")+".ts"]
-						ok = ok && shared[pair(id, other)] != 0
-					}
-					if ok && other >= 0 && other != id {
-						record(id, other, strongAffinity, "mentions a file matching")
+					module := moduleReference(info.ext, code[:match[0]], code[match[1]:])
+					other, score := resolvePath(id, code[match[2]:match[3]], include, module)
+					if other >= 0 && other != id {
+						record(id, other, score, "mentions a file matching")
 					}
 				}
 			}

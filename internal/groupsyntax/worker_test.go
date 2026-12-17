@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"os"
 	"slices"
@@ -125,6 +126,15 @@ func TestNativeDeclarationRoles(t *testing.T) {
 		name, lang, source, symbol string
 		defined, referenced        bool
 	}{
+		{"Go short binding", ".go", "package demo\nfunc run() { handler := newHandler() }", "handler", false, false},
+		{"Go multiple bindings", ".go", "package demo\nfunc run() { value, handler := newHandler() }", "handler", false, false},
+		{"Go binding with same-name call", ".go", "package demo\nfunc run() { handler := handler() }", "handler", false, true},
+		{"JS shorthand", ".js", "const opts = { buildClient };", "buildClient", false, true},
+		{"TS shorthand", ".ts", "const opts = { buildClient };", "buildClient", false, true},
+		{"TS explicit value", ".ts", "const opts = { client: buildClient };", "buildClient", false, true},
+		{"JS destructuring", ".js", "const { buildClient } = opts;", "buildClient", false, false},
+		{"JS generator", ".js", "export function* streamItems() { yield 1 }", "streamItems", true, false},
+		{"TS generator", ".ts", "export function* streamItems() { yield 1 }", "streamItems", true, false},
 		{"declaration only", ".go", "package example\nfunc BuildBuffer() {}", "BuildBuffer", true, false},
 		{"recursive call", ".go", "package example\nfunc BuildBuffer() { BuildBuffer() }", "BuildBuffer", true, true},
 		{"package type", ".go", "package example\ntype Payload struct{}", "Payload", true, false},
@@ -154,6 +164,33 @@ func TestNativeDeclarationRoles(t *testing.T) {
 			got := parse(input{Source: []byte(tc.source + "\n"), Language: tc.lang, Rows: []int{strings.Count(tc.source, "\n")}})
 			if !got.Clean || slices.Contains(got.Definitions, tc.symbol) != tc.defined || slices.Contains(got.References, tc.symbol) != tc.referenced {
 				t.Fatalf("wrong role for %s: %+v", tc.symbol, got)
+			}
+		})
+	}
+}
+
+func TestNativeNameLimit(t *testing.T) {
+	if !enabled {
+		t.Skip("native parser not built")
+	}
+	var calls, declarations strings.Builder
+	for i := range maxNames {
+		fmt.Fprintf(&calls, "Call%d();", i)
+		fmt.Fprintf(&declarations, "func Name%d() {};", i)
+	}
+	for _, tc := range []struct {
+		name, body string
+		clean      bool
+	}{
+		{"full", "func Run() {" + calls.String() + "}", true},
+		{"duplicate and short names", "func Run() {" + calls.String() + "Call0(); f() }", true},
+		{"reference overflow", "func Run() {" + calls.String() + "BuildClient() }", false},
+		{"definition overflow", declarations.String() + "func BuildClient() {}", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := parse(input{Language: ".go", Source: []byte("package demo\n" + tc.body + "\n"), Rows: []int{1}})
+			if got.Clean != tc.clean || (tc.clean && len(got.References) != maxNames) {
+				t.Fatalf("clean=%t definitions=%d references=%d", got.Clean, len(got.Definitions), len(got.References))
 			}
 		})
 	}

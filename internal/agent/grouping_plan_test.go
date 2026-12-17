@@ -22,7 +22,7 @@ func TestLocalAffinity(test *testing.T) {
 	}{
 		{"test above churn threshold", []model.Diff{{NewPath: "auth.go", Insertions: 250}, {NewPath: "auth_test.go", Insertions: 60}, {NewPath: "log.yml"}}, []string{"auth.go,auth_test.go", "log.yml"}},
 		{"header and source", []model.Diff{{NewPath: "api.cc", Insertions: 250}, {NewPath: "api.h"}}, []string{"api.cc,api.h"}},
-		{"registration", []model.Diff{{NewPath: "modules/nodes.py", Insertions: 9000}, {NewPath: "registry.py", Diff: "@@ -0,0 +1 @@\n+  \"nodes.py\","}}, []string{"modules/nodes.py,registry.py"}},
+		{"registration", []model.Diff{{NewPath: "modules/nodes.py", Insertions: 9000}, {NewPath: "registry.py", Diff: "@@ -0,0 +1 @@\n+  \"nodes.py\","}}, []string{"modules/nodes.py", "registry.py"}},
 		{"duplicate basename", []model.Diff{{NewPath: "one/api.py", Insertions: 250}, {NewPath: "two/api.py"}, {NewPath: "registry.py", Diff: "@@ -0,0 +1 @@\n+  \"api.py\","}}, []string{"one/api.py", "two/api.py", "registry.py"}},
 		{"separate documentation", []model.Diff{{NewPath: "docs/install.md", Insertions: 10}, {NewPath: "server/auth.go", Insertions: 3}}, []string{"docs/install.md", "server/auth.go"}},
 		{"cross-directory test", []model.Diff{{NewPath: "lib/repl.js", Diff: "@@ -0,0 +1 @@\n+export function start() {}", NewFileContent: "export function start() {}"}, {NewPath: "test/parallel/test-repl.js", Diff: "@@ -0,0 +1 @@\n+start()", NewFileContent: "start()"}}, []string{"lib/repl.js,test/parallel/test-repl.js"}},
@@ -181,9 +181,13 @@ func TestGroupingCoordinatedMove(t *testing.T) {
 	files[0].Deletions = 250
 	client := &fakeGroupingClient{}
 	pair := []model.Diff{files[0], files[2]}
-	if result := groupDiffs(t.Context(), pair, client, "fake", tpl, 10000, nil); client.called || len(result.groups) != 1 {
-		t.Fatal("missed a direct move above the line threshold")
+	if result := groupDiffs(t.Context(), pair, client, "fake", tpl, 10000, nil); !client.called || len(result.groups) != 2 {
+		t.Fatal("a possible move alone must not merge files")
 	}
+	if !strings.Contains(client.gotReq.Messages[0].ExtractText(), "[0 -> 1] Possible migration: RunTask, TaskState") {
+		t.Fatal("missing migration hint")
+	}
+	client = &fakeGroupingClient{}
 	result := groupDiffs(t.Context(), files, client, "fake", tpl, 10000, nil)
 	if !client.called || !hasAllGroupingFiles(client.gotReq.Messages[0].ExtractText(), files) {
 		t.Fatal("a multi-source move needs the complete file list")
@@ -211,11 +215,15 @@ func TestGroupingProposalValidation(t *testing.T) {
 }
 
 func TestGroupingSyntaxRegistration(t *testing.T) {
-	files := []model.Diff{{NewPath: "Extension.java", Insertions: 90}, {NewPath: "FirstFunction.java", Insertions: 100}, {NewPath: "SecondFunction.java", Insertions: 100}}
+	files := []model.Diff{
+		{NewPath: "Extension.java", Insertions: 90, Diff: "@@ -0,0 +1 @@\n+Register(FirstFunction.class, SecondFunction.class, ConfigKey);"},
+		{NewPath: "FirstFunction.java", Insertions: 100, Diff: "@@ -0,0 +1 @@\n+class FirstFunction implements ConfigKey {}"},
+		{NewPath: "SecondFunction.java", Insertions: 100, Diff: "@@ -0,0 +1 @@\n+class SecondFunction implements ConfigKey {}"},
+	}
 	facts := map[int]groupsyntax.Facts{
-		0: {Clean: true, References: []string{"FirstFunction", "SecondFunction"}},
-		1: {Clean: true, Definitions: []string{"FirstFunction"}},
-		2: {Clean: true, Definitions: []string{"SecondFunction"}},
+		0: {Clean: true, References: []string{"FirstFunction", "SecondFunction", "ConfigKey"}},
+		1: {Clean: true, Definitions: []string{"FirstFunction"}, References: []string{"ConfigKey"}},
+		2: {Clean: true, Definitions: []string{"SecondFunction"}, References: []string{"ConfigKey"}},
 	}
 	tpl := groupingSkipTemplate(2, 200)
 	a := analyzeGrouping(t.Context(), files, 0, facts)
@@ -253,7 +261,6 @@ func TestGroupingExactFileReferences(t *testing.T) {
 		{"exact relative", "./foo.ts", []string{"lib/foo.ts", "foo.ts"}, 2},
 		{"unmatched JS fallback", "./foo.js", []string{"lib/foo.ts"}, -1},
 		{"exact JS fallback", "./foo.js", []string{"lib/foo.ts", "foo.ts"}, 2},
-		{"unique bare name", "foo.ts", []string{"lib/foo.ts"}, 1},
 		{"ambiguous bare name", "foo.ts", []string{"lib/foo.ts", "foo.ts"}, -1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -272,6 +279,16 @@ func TestGroupingExactFileReferences(t *testing.T) {
 				t.Fatalf("unexpected links: %+v", a.edges)
 			}
 		})
+	}
+}
+
+func TestGroupingModuleReferences(t *testing.T) {
+	for _, code := range []string{`import "./foo.js";`, `export { x } from './foo.js';`, `const x = require('./foo.js');`, `await import("./foo.js");`} {
+		files := []model.Diff{{NewPath: "src/main.js", Diff: "@@ -0,0 +1 @@\n+" + code}, {NewPath: "src/foo.js"}}
+		groups, certain := analyzeGrouping(t.Context(), files, 0, nil).localGroups(groupingSkipTemplate(2, 200), 200)
+		if !certain || len(groups) != 1 {
+			t.Errorf("missed relative import %s", code)
+		}
 	}
 }
 
@@ -313,8 +330,6 @@ func TestGroupingQuotedIncludes(t *testing.T) {
 		{"main.c", `#include "a.h"`, []string{"a.h"}, 1},
 		{"src/main.c", `#include "detail/util.h"`, []string{"detail/util.h", "src/detail/util.h"}, 2},
 		{"src/main.cpp", `# include "util.h"`, []string{"util.h", "src/util.h"}, 2},
-		{"src/main.cpp", `#include "detail/util.h"`, []string{"detail/util.h"}, 1},
-		{"src/main.cpp", `auto name = "detail/util.h";`, []string{"detail/util.h", "src/detail/util.h"}, 1},
 	} {
 		files := []model.Diff{{NewPath: tc.file, Diff: "@@ -0,0 +1 @@\n+" + tc.code}}
 		for _, path := range tc.targets {
@@ -324,5 +339,54 @@ func TestGroupingQuotedIncludes(t *testing.T) {
 		if len(edges) != 1 || edges[0].filePair != pair(0, tc.want) || edges[0].score != strongAffinity {
 			t.Errorf("%s: unexpected links: %+v", tc.code, edges)
 		}
+	}
+}
+
+func TestGroupingFileMentionsAreHints(t *testing.T) {
+	for _, tc := range []struct{ file, code, target string }{
+		{"a/reader.go", `os.ReadFile("config.json")`, "b/config.json"},
+		{"a/reader.go", `os.ReadFile("./config.json")`, "a/config.json"},
+		{"src/main.cpp", `auto name = "detail/util.h";`, "detail/util.h"},
+		{"src/main.cpp", `#include "detail/util.h"`, "detail/util.h"},
+		{"src/main.cpp", `#include "util.h"`, "lib/util.h"},
+		{"main.ts", `import { ChangedApi } from "foo.ts";`, "lib/foo.ts"},
+		{"main.ts", `const path = "./foo.ts";`, "foo.ts"},
+		{"main.ts", `const path = require("./foo.ts" + suffix);`, "foo.ts"},
+		{"main.ts", `import "./other.ts"; const path = "./foo.ts";`, "foo.ts"},
+	} {
+		t.Run(tc.code, func(t *testing.T) {
+			files := []model.Diff{{NewPath: tc.file, Insertions: 200, Diff: "@@ -0,0 +1 @@\n+" + tc.code}, {NewPath: tc.target}}
+			client := &fakeGroupingClient{}
+			got := groupDiffs(t.Context(), files, client, "fake", groupingSkipTemplate(2, 200), 10000, nil)
+			if !client.called || len(got.groups) != 2 || !strings.Contains(client.gotReq.Messages[0].ExtractText(), "[0] mentions a file matching [1]") {
+				t.Fatalf("a file mention should inform the model, not merge files: %+v", got.groups)
+			}
+		})
+	}
+}
+
+func TestGroupingSymbolEvidence(t *testing.T) {
+	for _, tc := range []struct {
+		name, dir, symbol, extra string
+		strong, hint             bool
+	}{
+		{"generic name", "b", "Request", "", false, false},
+		{"generic with overlap", "a", "Request", "ExtraName", false, false},
+		{"different directories", "b", "BuildClient", "ExtraName", false, true},
+		{"matching stem alone", "a", "BuildClient", "", false, true},
+		{"generic overlap", "a", "BuildClient", "Request", false, true},
+		{"corroborated", "a", "BuildClient", "ExtraName", true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			patch := "@@ -0,0 +1 @@\n+" + tc.symbol + " " + tc.extra
+			files := []model.Diff{{NewPath: "a/" + tc.symbol + ".java", Diff: patch}, {NewPath: tc.dir + "/Client.java", Diff: patch}}
+			facts := map[int]groupsyntax.Facts{0: {Clean: true, Definitions: []string{tc.symbol}}, 1: {Clean: true, References: []string{tc.symbol}}}
+			a := analyzeGrouping(t.Context(), files, 10000, facts)
+			groups, certain := a.localGroups(groupingSkipTemplate(2, 200), 200)
+			hints := strings.Join(a.hints(facts), "\n")
+			if certain != tc.strong || (len(groups) == 1) != tc.strong || strings.Contains(hints, "possibly references [0]: "+tc.symbol) != tc.hint {
+				t.Fatalf("unexpected evidence: groups=%v certain=%t hints=%s", groups, certain, hints)
+			}
+		})
 	}
 }

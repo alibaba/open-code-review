@@ -6,7 +6,6 @@ package agent
 import (
 	"context"
 	"fmt"
-	"path"
 	"regexp"
 	"slices"
 	"strings"
@@ -31,51 +30,38 @@ const (
 	removedSide
 )
 
-type nameChange struct {
-	side changeSide
-	code bool
-}
-
 type nameOccurrence struct {
 	index int
-	nameChange
+	side  changeSide
 }
 
 type sharedChange struct {
-	pattern   string
-	files     []nameOccurrence
-	names     []string
-	moveCount int
+	pattern string
+	files   []nameOccurrence
+	names   []string
 }
 
-var (
-	changedName = regexp.MustCompile(`\b[A-Za-z_][A-Za-z0-9_]{3,63}\b`)
-	importLine  = regexp.MustCompile(`^(?:import|from|use|using|require)\b`)
-)
+var changedName = regexp.MustCompile(`\b[A-Za-z_][A-Za-z0-9_]{3,63}\b`)
+var symbolName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,63}$`)
 
-// A partial import list can be indistinguishable from a list of names.
-// Only count affirmative code evidence when deciding a move locally.
-func migrationLine(code string) bool {
-	return !importLine.MatchString(code) && strings.ContainsAny(code, "(=;:{")
-}
-
-func ambiguousMoveHunk(hunk diff.Hunk) bool {
-	for _, line := range hunk.Lines {
-		text := strings.TrimSpace(line.Content)
-		if len(text) > 4096 || multilineDelimiter.MatchString(text) || strings.Count(text, "`")%2 != 0 {
-			return true
-		}
-		if importLine.MatchString(text) && (strings.Count(text, "{") > strings.Count(text, "}") || strings.Count(text, "(") > strings.Count(text, ")") || strings.HasSuffix(text, "\\")) {
-			return true
-		}
+func usefulSymbol(name string) bool {
+	if len(name) < 4 || !symbolName.MatchString(name) {
+		return false
 	}
-	return false
+	switch strings.ToLower(name) {
+	case "func", "function", "class", "interface", "struct", "return", "switch", "case", "else", "catch", "while",
+		"type", "const", "import", "export", "public", "private", "static", "self", "this", "null", "none", "true", "false",
+		"string", "object", "list", "array", "optional", "error", "context", "diff", "template", "request", "response",
+		"result", "value", "name", "data", "args", "init", "main", "test", "apply", "groups", "candidates", "content",
+		"builder", "writestring", "containsfunc", "contains", "mustcompile", "sort":
+		return false
+	}
+	return true
 }
 
-func changedNames(patch string) map[string]nameChange {
-	names := make(map[string]nameChange)
+func changedNames(patch string) map[string]changeSide {
+	names := make(map[string]changeSide)
 	for _, hunk := range diff.ParseHunks(patch) {
-		allowMove := !ambiguousMoveHunk(hunk)
 		for _, line := range hunk.Lines {
 			if line.Type == diff.HunkContext || len(line.Content) > 4096 {
 				continue
@@ -91,7 +77,6 @@ func changedNames(patch string) map[string]nameChange {
 			if end := strings.IndexAny(code, "\"'`#/"); end >= 0 {
 				code = code[:end]
 			}
-			moveCode := allowMove && migrationLine(code)
 			for _, span := range changedName.FindAllStringIndex(code, -1) {
 				name := code[span[0]:span[1]]
 				switch name {
@@ -102,13 +87,9 @@ func changedNames(patch string) map[string]nameChange {
 				if !strings.ContainsAny(name, "_ABCDEFGHIJKLMNOPQRSTUVWXYZ") && !strings.HasPrefix(tail, "(") {
 					continue
 				}
-				change, known := names[name]
-				if !known && len(names) >= maxEvidenceNames {
-					continue
+				if len(names) < maxEvidenceNames || names[name] != 0 {
+					names[name] |= side
 				}
-				change.side |= side
-				change.code = change.code || moveCode
-				names[name] = change
 			}
 		}
 	}
@@ -132,11 +113,9 @@ func namePostings(ctx context.Context, diffs []model.Diff) map[string][]nameOccu
 		if remaining < 0 {
 			return nil
 		}
-		source := commentPrefix(strings.ToLower(path.Ext(file.NewPath))) != ""
-		for name, change := range changedNames(file.Diff) {
-			if len(postings[name]) <= maxEvidenceFanout {
-				change.code = change.code && source
-				postings[name] = append(postings[name], nameOccurrence{index, change})
+		for name, side := range changedNames(file.Diff) {
+			if usefulSymbol(name) && len(postings[name]) <= maxEvidenceFanout {
+				postings[name] = append(postings[name], nameOccurrence{index, side})
 			}
 		}
 	}
@@ -149,14 +128,7 @@ func sharedChanges(postings map[string][]nameOccurrence) []sharedChange {
 		if len(files) < 2 || len(files) > maxEvidenceFanout {
 			continue
 		}
-		var added, removed bool
-		canMove := true
-		for _, file := range files {
-			added = added || file.side == addedSide
-			removed = removed || file.side == removedSide
-			canMove = canMove && file.code && file.side != (addedSide|removedSide)
-		}
-		if !added && !removed {
+		if !slices.ContainsFunc(files, func(f nameOccurrence) bool { return f.side != addedSide|removedSide }) {
 			continue
 		}
 		key := changePattern(files)
@@ -164,10 +136,6 @@ func sharedChanges(postings map[string][]nameOccurrence) []sharedChange {
 		row.pattern = key
 		row.files = files
 		row.names = append(row.names, name)
-		// Imports and mixed-side occurrences can support a hint, not a local decision.
-		if added && removed && canMove && usefulSymbol(name) {
-			row.moveCount++
-		}
 		patterns[key] = row
 	}
 	rows := make([]sharedChange, 0, len(patterns))
