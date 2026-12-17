@@ -400,6 +400,17 @@ Os avisos são mostrados na própria saída; no modo JSON, são adicionados ao a
 `warnings`. Inspecione `manifest.coverage.failed` para ver os arquivos afetados e as
 classificações das falhas.
 
+**Verificações automáticas.** `complete` indica a cobertura dos arquivos. Mesmo
+que uma chamada a `code_comment` seja rejeitada, a revisão pode terminar com
+código `0` e `status: complete`. Uma chamada posterior bem-sucedida pode relatar
+outros problemas, mesmo na mesma tarefa. Isso não comprova que os comentários
+rejeitados foram reenviados.
+
+Se o CI exige cobertura total e nenhum envio de comentário rejeitado, verifique
+se `status` é `complete` e se `tool_calls.failure_by_tool.code_comment` é zero
+ou a chave está ausente. Consulte `tool_calls.failure_details` para ver cada
+falha. Essa política não bloqueia a revisão apenas por uma falha em `code_search`.
+
 ## `ocr scan` {#ocr-scan}
 
 Revisão de arquivos inteiros sem um diff do Git. O conteúdo atual de cada arquivo é lido
