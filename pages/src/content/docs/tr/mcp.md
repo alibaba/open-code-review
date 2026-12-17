@@ -4,9 +4,13 @@ sidebar:
   order: 10
 ---
 
-OCR bir **Model Context Protocol (MCP) istemcisi** olarak çalışabilir. Bir veya daha fazla haricî MCP sunucusu tanımladığınızda bu sunucuların sunduğu araçlar, `file_read` ve `code_search` gibi [yerleşik araçların](../tools/) yanında inceleme ajanına açılır.
+OCR, tek bir commit veya bir commit aralığı incelenirken **Model Context Protocol (MCP) istemcisi** olarak çalışabilir. İnceleme ajanı, yapılandırılmış MCP sunucularının araçlarını `file_read` ve `code_search` gibi [yerleşik araçlarla](../tools/) birlikte kullanabilir.
 
-MCP, özel inceleme ajanını haricî iş bağlamıyla genişletir; yerleşik araç adlarını veya tanımlarını değiştiremez. Şu anda `ocr review` içinde bağlıdır, `ocr scan` içinde değildir. Karşılaştırma sonuçları sınanan ajan yapılandırması için geçerlidir; her MCP sunucusu birleşimi için geçerli değildir.
+`ocr review` varsayılan olarak çalışma alanının anlık görüntüsünü inceler. OCR, haricî araçların aynı görüntüyü okuyacağını garanti edemediği için yerel MCP sunucularını başlatmaz, `setup` komutlarını çalıştırmaz ve uzak MCP sunucularına bağlanmaz. `ocr scan` de MCP kullanmaz.
+
+MCP gerekiyorsa yalnızca `HEAD` commit'ini incelemek için `ocr review --commit HEAD` komutunu kullanın. `main` ile `HEAD`'in ortak atasından `HEAD`'e kadar olan değişiklikleri incelemek için `ocr review --from main --to HEAD` komutunu kullanın. Her iki komut da inceleme hedefini değiştirir: henüz commit edilmemiş değişiklikler incelemeye dahil edilmez.
+
+MCP, özel inceleme ajanını haricî iş bağlamıyla genişletir; yerleşik araç adlarını veya tanımlarını değiştiremez. Karşılaştırma sonuçları sınanan ajan yapılandırması için geçerlidir; her MCP sunucusu birleşimi için geçerli değildir.
 
 Salt okunur bağlam araçlarını ve dar bir `tools` izin listesini tercih edin. OCR, MCP araçlarını salt okunur davranmaya zorlamaz; etkinleştirmeden önce her sunucunun izinlerini ve veri erişimini inceleyin.
 
@@ -55,9 +59,9 @@ ocr config set mcp_servers.search.url https://mcp.example.com/mcp
 ocr config set mcp_servers.search.tools '["search", "fetch"]'
 ```
 
-Komutlar bağlantıyı kullanıcı yapılandırmasına kaydeder. Sonraki incelemede OCR bağlanır ve `search` ile `fetch` araçlarını yerleşik araçlarla birlikte ajana sunar. İzin listesi, sunucunun sunabileceği diğer araçları incelemenin dışında tutar. Diğer sunucular ve inceleme ayarlarınız değişmez.
+Bu komutlar yalnızca sunucu ayarlarını kaydeder; sunucuya bağlanmaz. OCR, bir commit veya commit aralığını incelerken sunucuya bağlandığında `search` ve `fetch` araçları ajanın kullanımına açılır. İzin listesi, sunucunun sunabileceği diğer araçları incelemenin dışında tutar. Diğer sunucular ve inceleme ayarlarınız değişmez.
 
-Yapılandırmadan sonra ajan bu araçları her çağrı öncesinde sormadan kullanabilir. Araç argümanları (arama sorguları, istenen URL'ler ve ajanın eklediği bağlam) makinenizden çıkarak uç noktanın işletmecisine ulaşır. Kullanıcı yapılandırması olduğu için tüm depolarda geçerlidir. Yalnızca dış isteklere izin verilen yerlerde etkinleştirin; isteklere gizli bilgi, özel kod veya kurum içi URL eklemeyin. Üçüncü taraf hizmete bağlanmadan önce işletmecinin gizlilik politikasını ve koşullarını inceleyin.
+Bağlantı kurulduktan sonra ajan bu araçları her çağrı öncesinde sormadan kullanabilir. Araç argümanları (arama sorguları, istenen URL'ler ve ajanın eklediği bağlam) makinenizden çıkarak uç noktanın işletmecisine ulaşır. Kullanıcı yapılandırması olduğu için tüm depolarda geçerlidir. Yalnızca dış isteklere izin verilen yerlerde etkinleştirin; isteklere gizli bilgi, özel kod veya kurum içi URL eklemeyin. Üçüncü taraf hizmete bağlanmadan önce işletmecinin gizlilik politikasını ve koşullarını inceleyin.
 
 #### MCP sunucusu kaldırma {#removing-an-mcp-server}
 
@@ -92,7 +96,7 @@ MCP araçları yerleşik araçlarla aynı ad alanını kullanır. Bir araç adı
 
 ## `setup` komutu {#the-setup-command}
 
-`setup`, sunucu alt süreci başlamadan önce depo kökünde bir kez çalışır. Sunucuyu gerektiğinde yüklemek veya derlemek için kullanın:
+OCR, bir commit veya commit aralığını incelerken yerel sunucuyu başlatmadan önce depo kökünde `setup` komutunu bir kez çalıştırır. Sunucuyu gerektiğinde yüklemek veya derlemek için kullanın:
 
 ```json
 "setup": "npm install -g @acme/docs-mcp-server"
@@ -104,6 +108,7 @@ MCP araçları yerleşik araçlarla aynı ad alanını kullanır. Bir araç adı
 
 Tüm MCP tanılama iletileri `[ocr]` önekiyle **stderr** üzerine yazılır; stdout üzerindeki `--format json` çıktısını bozmaz:
 
+- `MCP tools are unavailable for workspace snapshots` — MCP yapılandırılmış olsa da çalışma alanı incelemesinde kullanılmaz. Bu bir bağlantı hatası değildir.
 - `Running setup for MCP server "x": …` — kurulum komutu çalışıyor.
 - `failed to start MCP server "x": …` — alt süreç 30 saniyelik başlangıç zaman aşımında bağlanamadı veya `command`, `PATH` üzerinde değil.
 - `remote MCP server "x" has no URL configured, skipping` — `type`, `remote` ancak `url` ayarlanmamış; `type` olmadan `url` ayarlamanın tersi durumdur.

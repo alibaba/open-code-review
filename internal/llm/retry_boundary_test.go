@@ -733,10 +733,6 @@ func TestBoundaryHelpersAreInertWithoutCollectorOrMeta(t *testing.T) {
 }
 
 func TestHTTPClientWithHeaderTimeout(t *testing.T) {
-	// #1161: openai-go and anthropic-sdk-go both hardcode a 10-minute
-	// ResponseHeaderTimeout, so a long timeout_sec is ignored on a slow endpoint.
-	// httpClientWithHeaderTimeout must set it to the configured timeout plus the
-	// margin on a cloned transport.
 	const timeout = 42 * time.Second
 	want := timeout + responseHeaderTimeoutMargin
 	c := httpClientWithHeaderTimeout(timeout)
@@ -772,10 +768,6 @@ func TestHTTPClientWithHeaderTimeout(t *testing.T) {
 }
 
 func TestConstructorsInstallHeaderTimeoutClient(t *testing.T) {
-	// Round one shipped without wiring NewAnthropicClient and the suite stayed green
-	// because the helper was only tested in isolation. Assert each constructor
-	// actually installs the header-timeout client with its configured timeout, so
-	// deleting a WithHTTPClient line fails here instead of reaching review (#1161).
 	orig := httpClientWithHeaderTimeout
 	defer func() { httpClientWithHeaderTimeout = orig }()
 

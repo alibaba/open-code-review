@@ -21,14 +21,24 @@ Existing user commands with any registered name are preserved.
 
 ## Prerequisites
 
-Install and configure OpenCodeReview first:
+Both review modes require Git 2.41 or later and the `ocr` CLI. Install the CLI
+with npm.
 
 ```bash
 npm install -g @alibaba-group/open-code-review
+```
+
+Configure the provider and model for OCR-managed reviews, then test the
+connection.
+
+```bash
 ocr config provider
 ocr config model
 ocr llm test
 ```
+
+Delegated reviews use the model configured in OpenCode and require no separate
+OCR LLM provider or API key.
 
 The single plugin file (`open-code-review.ts`) serves both OpenCode versions:
 V1 reads its `server`

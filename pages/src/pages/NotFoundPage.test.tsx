@@ -15,9 +15,10 @@ import { ru } from '../i18n/ru';
 import { tr } from '../i18n/tr';
 import { vi } from '../i18n/vi';
 import { id } from '../i18n/id';
+import { pt } from '../i18n/pt';
 import type { Language, TranslationKeys } from '../i18n/types';
 
-const translations: Record<Language, TranslationKeys> = { en, zh, ja, ko, ru, tr, vi, id };
+const translations: Record<Language, TranslationKeys> = { en, zh, ja, ko, ru, tr, vi, id, pt };
 
 function installLocalStorageMock() {
   let store: Record<string, string> = {};

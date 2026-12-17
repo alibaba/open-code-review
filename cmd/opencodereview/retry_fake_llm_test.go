@@ -25,10 +25,7 @@ import (
 // timestamps, so derived durations stay deterministic.
 var retryTestFixedTime = time.Date(2026, 8, 7, 12, 0, 0, 0, time.UTC)
 
-// Shared fake-LLM fixture for the #368 retry-report tests. Used by both the
-// automated end-to-end tests and the tag-gated manual harness
-// (manual_e2e_retry_test.go), so the two cannot drift apart in what they
-// consider a retryable server.
+// Share retry behavior between the automated tests and the manual harness.
 
 // fakeLLM serves the Anthropic messages API. Per reviewed file it can inject a
 // 429 (which the SDK must retry on its own) or a permanent 402 (which it must

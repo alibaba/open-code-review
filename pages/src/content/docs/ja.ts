@@ -17,6 +17,7 @@ import jaTools from './ja/tools.md';
 import jaMcp from './ja/mcp.md';
 import jaViewer from './ja/viewer.md';
 import jaTelemetry from './ja/telemetry.md';
+import jaCodingAgents from './ja/integrations/coding-agents.md';
 import jaAgentSkill from './ja/integrations/agent-skill.md';
 import jaClaudeCode from './ja/integrations/claude-code.md';
 import jaCicd from './ja/integrations/ci.md';
@@ -39,6 +40,7 @@ const jaDocs: CompleteLocalizedDocs = {
   'mcp': jaMcp,
   'viewer': jaViewer,
   'telemetry': jaTelemetry,
+  'coding-agents': jaCodingAgents,
   'agent-skill': jaAgentSkill,
   'claude-code': jaClaudeCode,
   'cicd': jaCicd,
