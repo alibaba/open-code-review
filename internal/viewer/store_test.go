@@ -30,7 +30,7 @@ func TestBuildGroupingIndex(t *testing.T) {
 	// across every status, plus a path with a space to prove the "(+N/-M)" anchor.
 	content := "Group the following changed files:\n\n" +
 		"[0] ADDED   internal/auth/handler.go (+10/-0)\n" +
-		"[1] MODIFIED   internal/auth/handler_test.go (+5/-2)\n" +
+		"[1] MODIFIED   internal/auth/handler_test.go (+5/-2) work=15\n" +
 		"[2] RENAMED   cmd/app/main.go (+2/-1)\n" +
 		"[3] DELETED   docs/old notes.md (+0/-7)\n\n" +
 		"Respond with a JSON array"

@@ -229,12 +229,8 @@ func retryTestGit(t *testing.T, dir string, args ...string) {
 // retryTestRepo builds a repo with one reviewable commit range (HEAD~1..HEAD),
 // each file carrying its own marker in the second commit only.
 //
-// The file set is `markers`, which holds enough files to reach
-// GROUPING_MIN_FILES. That matters: below it, grouping is decided locally and a
-// low-churn change set is bundled into a single group — one request covering
-// every file, which would collapse the per-request accounting these tests exist
-// to check. At or above it the grouping call runs, and the fake answers it with
-// one group per file.
+// The four unrelated files avoid the small-change fast path. The fake can
+// then submit one group per file to exercise per-request accounting.
 func retryTestRepo(t *testing.T) string {
 	t.Helper()
 	names := make([]string, 0, len(markers))

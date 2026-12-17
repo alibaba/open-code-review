@@ -1,7 +1,7 @@
 # Semantic grouping V2 for `ocr review`
 
-**Status:** The development CLI uses local affinity grouping, workload-aware packing
-and at most one candidate-only submission. Native builds use a Tree-sitter worker.
+**Status:** The development CLI resolves clear partitions locally. Otherwise it
+requests one complete partition with optional evidence and workload hints. Native builds use a Tree-sitter worker.
 The release matrix, native safety qualification and live quality comparison are pending.
 
 **Decision:** Use the official Go binding for native Tree-sitter in a short-lived worker.
@@ -33,58 +33,99 @@ Compare with the saved B-tool and pre-P1 (A) builds. Use fresh sessions with the
 same provider, model, settings, rules and input range. Never use resume to compare
 planners. Record any other differences between builds and the production baseline.
 
-Every multi-file change gets a local plan. Matching implementation/test pairs,
-header/source pairs, unique quoted file references and corroborated declaration
-references can form fixed clusters. A score of 80 or higher is strong. The planner
-considers stronger edges first, breaking ties by shared directory, shared changed
-identifier count, then input indices. A directory match alone never creates an edge.
-Only uncertain
-candidates are numbered in the grouping request. Stable input indices are restored
-before dispatch. Below `GROUPING_MIN_FILES` (four by default) no model is called.
-`GROUPING_BUNDLE_LINE_THRESHOLD` (200 by default) is a strict upper bound for
-bundling unresolved small changes, not a reason to break confirmed clusters.
+Local analysis looks for matching tests and implementations, headers and sources,
+unique quoted file references, and changed definitions with possible uses. Scores
+rank edges for local grouping and hard-limit repair, not for vetoing model output.
+A directory match alone never creates an edge. Strong links (80 or higher) form the
+fallback partition, with unlinked files kept separate.
+
+`GROUPING_MIN_FILES` is the minimum eligible file count, not a requirement to call
+the model. It defaults to two. One file always bypasses extraction and grouping.
+An explicit higher minimum keeps smaller sets local: below the configured line
+threshold try one bundle, otherwise use the strong-link fallback. A non-positive
+line threshold disables the small-change shortcut.
+
+For eligible inputs, choose locally only when the whole partition is clear:
+
+- Bundle a compact two- or three-file change below `GROUPING_BUNDLE_LINE_THRESHOLD`
+  (strictly fewer than 200 added and deleted lines by default), a connected strong
+  component, or a coordinated move with at least two names following the same
+  addition/removal pattern across all files. Check estimated work and hard limits.
+- Separate self-contained test/source or header/source pairs in distinct top-level
+  directories with no competing links. A separate documentation change and code
+  change in different roots can also stay separate. Missing edges alone do not
+  establish independence.
+- If no pair fits the prompt budget, skip the request. An oversized singleton is
+  still subject to the final review budget check.
+
+Otherwise send **every** eligible file with its original zero-based index. This
+includes files already paired locally, so the model can combine or separate pairs.
+The request does not include patches. It can include **actual symbol names and
+configuration keys** as untrusted data. The viewer accepts both the original
+numbered list and lines ending in `work=N`. If even the full metadata and tool
+schema do not fit, use the fallback rather than truncating the candidate list.
 
 The syntax contribution starts at `S = 4*functions + 2*branches + 8*typeDeclarations`.
 Use `ceil(sqrt(churn)) + 2*hunks + min(S, ceil(weight*sqrt(S)))`, with weight 2
 for additions and 3 for edits. A new file exposes its entire syntax tree, so repeated
 structures would otherwise dominate the score. Without syntax the estimate stays
 `ceil(2*sqrt(churn)) + 4*hunks`. Tests and documentation receive a 25% discount.
-The target is 100. An edge can absorb up to `floor(score/2)` extra work, without
-accumulating allowances from earlier merges. An oversized single file may take one strongly linked
-companion of at most 15 units. Neither exception overrides the ten-file cap or
-the estimated diff budget with a 2,000-token prompt reserve. These heuristics
-are not calibrated predictions of review cost.
+The target of 100 is a local confidence check and a guide for the model, not a
+post-submission limit. After index repair, preserve model membership. Only the
+10-file cap and estimated diff budget with a 2,000-token prompt reserve can split
+a group. Prefer stronger links **within that group** when a split is unavoidable.
+Order files and dispatched groups by their original indices.
 
-When two local clusters cannot merge but a competing strong syntax pair could fit
-on its own, OCR can ask the model to choose a different cut. The prompt gives local
-indices, strong links and approximate work. Pairs anchored by explicit file references,
-matching tests or headers remain fixed. The greedy partition survives a failed request;
-valid proposals are checked against the same limits. Optional syntax hints and shared
-identifier counts can be dropped independently to fit the prompt. Fixed constraints
-are never dropped to make a request fit.
+## Change evidence in the grouping prompt
 
-The prompt counts distinct identifier-like tokens shared by changed hunk lines.
-It emits counts and indices, not source, spelling, or paths beyond the legacy list.
-For example, `2: +0 -3 ~5` means that two names occur on added lines in file 0,
-removed lines in file 3 and both in file 5. This is not a resolved dependency or
-proof of a rename. The lexical filter favors mixed-case names, underscores and
-call-like spellings. It may miss plain lowercase fields, non-ASCII identifiers and
-tokens after quotes or slash characters. Multiline strings and comments can create
-false matches. Names present on both sides in every participating file are suppressed.
+Keep the numeric graph and addition/removal counts local. For the model, describe
+specific file relationships instead. For example:
 
-The extractor skips lines over 4 KiB and patches over 256 KiB. It considers at most
-512 distinct names per file and ignores names spanning more than eight files. It
-keeps up to 24 patterns by descending count, then smaller fanout and stable pattern
-order. It uses the original prompt when no pattern remains, the change exceeds 256
-files or 4 MiB of eligible patch data, or the enriched request exceeds the existing
-prompt budget. None of these limits affect which files are reviewed.
+```text
+[0] MODIFIED   gateway.go (+8/-2) work=15
+[1] MODIFIED   payments.go (+17/-4) work=22
+[2] MODIFIED   settings.json (+1/-1) work=7
+
+Suggested workload: 100 units per group (soft guideline).
+
+## Change evidence
+
+- [0] possibly references [1]: SubmitPayment
+- [0 -> 1] Possible migration: PaymentOptions
+- [2] Changed config keys: PAYMENT_MODE
+```
+
+An arrow indicates a name on removed lines of one file and added lines of
+another, not a proven move. Added and removed labels refer to occurrences in
+changed lines, not necessarily new or deleted declarations. Definition hints
+come from changed syntax scopes. Name matching is not symbol resolution.
+Avoid repeating these matches as shared identifiers or standalone definitions.
+Keep declaration names even without a matching caller when space permits.
+
+The lexical index skips lines over 4 KiB and patches over 256 KiB. It considers
+at most 512 names per file, skips names spanning more than eight files, and
+omits shared patterns above 256 files or 4 MiB of eligible patches. Prefer short
+ASCII identifiers (up to 64 characters) and filter generic names. Use only
+key-shaped prefixes on JSON lines and simple top-level YAML lines, not their
+values. Recognize changes consisting of line comments in supported languages.
+Skip ambiguous block delimiters for lexical hints. Diff-only evidence is
+heuristic: hunk context may not contain the start of a multi-line construct.
+
+Limit a named relationship to three symbols, file summaries to five names and
+the entire evidence list to 24 rows. Budget at most 800 estimated input tokens
+above the plain numbered list, including work estimates. Preserve direct links
+ahead of work estimates and drop trailing rows whole. Neither presentation
+filtering nor token trimming changes local routing or selected files. The
+session can contain the rendered prompt; replay diagnostics log row counts,
+not the identifier strings.
 
 The grouping request offers only `submit_review_groups` and leaves `tool_choice`
 unset. The prompt asks for one call with the complete partition, for example
 `{"groups":[{"label":"auth","files":[0,1]}]}`. The arguments are the final answer:
 there is no tool execution loop or follow-up request. Text is never parsed as a
 partition. Missing, multiple, wrong or malformed submissions preserve the local
-plan, as does splitting a fixed cluster. Valid submissions use index repair and group limits.
+partition. Discard duplicate and out-of-range indices and recover missing files
+as singletons. A valid proposal may override local pairs.
 The viewer can display archived text responses without using them for dispatch.
 
 For offline replay, set `OCR_GROUPING_REPLAY` to an absolute path to a private JSONL
@@ -103,8 +144,10 @@ GOFLAGS='-run=^TestGroupingReplay$' make test PACKAGES=./internal/agent
 
 By default the fake client submits one group containing every index, exercising the
 actual post-processing limits. An optional `proposal` array of `{label, files}` objects
-can replay a prior partition as a tool submission, but only when the numbered candidate
-list still matches the complete ordered fixture. The test checks call eligibility,
+can replay a prior partition as a tool submission on the model path. Use only
+submissions indexed against the complete ordered fixture; never reuse indices from
+an older subset request without mapping them back to the original paths.
+The test checks call eligibility,
 exact coverage, ordering, merged token budgets and deterministic messages. Each
 `metrics` record reports individual and group work, diff-only estimates, indices with
 syntax evidence, singleton count, retained and total strong edges, and cut cost (sum
@@ -183,12 +226,12 @@ platform must not silently disappear from the release matrix.
    kinds on edges; syntax is not symbol resolution. Do not treat type-only imports as
    runtime calls or merge a whole component through a weak bridge.
 3. **Hybrid decision.** Merge high-confidence pairs in descending score order with
-   deterministic tie-breaks. Retain the local partition as a fallback. Present only
-   ambiguous candidates and compact, bounded evidence to the existing grouping LLM.
+   deterministic tie-breaks. Retain the local partition as a fallback. When uncertain,
+   present all selected files and compact, bounded evidence to the grouping LLM.
    Treat identifiers as untrusted data, not instructions. No full source, raw comments
    or literals in the additional evidence. Omit evidence when the template does not
-   support the new input. Validate IDs,
-   preserve fixed clusters and count usage even on invalid replies. At most one call;
+   support the new input. Validate IDs and count usage even on invalid replies.
+   At most one call;
    if the request does not fit or the response fails, use the local result.
 4. **Complexity-aware partition.** Start with changed lines, hunks, distinct touched
    symbols, changed branches and public contract changes. Missing AST features are

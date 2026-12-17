@@ -95,9 +95,9 @@ per-file 过滤，并由 `default_path` 排除：`vendor/pkg/x.go` 报告为
 
 `groupDiffs` 直接分发单个文件。入选文件有两个或更多时，先在本地识别实现与测试、头文件与实现、显式文件引用等关联。启用 CGO 的构建可通过短生命周期的独立进程，用 Tree-sitter 分析已有文件快照。缺少快照、语言不支持、解析失败或未启用 CGO 时，仍可使用路径和 diff 线索。
 
-默认情况下，2–3 个文件只在本地分组。即使增删合计达到 200 行，强关联文件仍可同组；低于 200 行时，OCR 也会尝试合并尚未确定归属的文件。入选文件达到 4 个且仍需判断时，`GROUPING_TASK` 最多发送一次请求，列出候选文件的编号、路径、状态、增删行数和可用的关联提示，不发送原始补丁。模型调用一次 `submit_review_groups`，为每组提交简短的 `label` 和从零开始的 `files` 编号数组。请求失败、提交无效或与已确定的分组冲突时，OCR 保留本地方案，不从回复正文解析 JSON。
+分组明确时，OCR 在本地处理。2–3 个文件且增删合计不足 200 行时通常合并评审。若关联不明确或工作量较大，`GROUPING_TASK` 最多发送一次请求，提供完整的文件编号列表和可选的关联、工作量提示，不发送补丁正文。
 
-每个文件恰好归属一组。`reviewPlan.fits` 在合并前检查每组最多 10 个文件和预估提示词预算。强关联优先，变更行数、变更块和可用的语法信息共同决定审查工作量的软限制。CLI JSON 显示最终分组，可能与模型建议不同。
+模型调用一次 `submit_review_groups`，提交失败则使用本地方案。每个文件恰好归属一组。`groupingAnalysis.validate` 仅在超过每组 10 个文件或预估提示词预算时拆分模型提案，不会仅因工作量估算而拆分。
 
 ## 每组子任务：plan + main
 
@@ -256,7 +256,7 @@ if countMessagesTokens(messages) > tokenLimit {
 
 第二个检查在 `selectFiles` 中运行：若 diff 单独超过 `MAX_TOKENS` 的 80 %，
 它在分组与分发发生之前就被过滤掉，并报告为 `too_large`。第三道守卫在分组内部
-运行——见上文的 `reviewPlan.fits`。
+运行——见上文的 `groupingAnalysis.validate`。
 
 ## 模板与占位符
 
@@ -281,7 +281,7 @@ if countMessagesTokens(messages) > tokenLimit {
 | `{{system_rule}}` | 从四层链解析出的规则正文。 |
 | `{{change_files}}` | 本次变更中**不属于当前组**的其他文件的状态 + 路径。 |
 | `{{diffs}}` | 当前组内所有文件的 diff，逐个包在 `<file>` 元素中，整体放在 `<review_files>` 里。 |
-| `{{file_list}}` | 仅用于分组：带编号的路径、状态、`+/-` 行数，以及可选的共享标识符计数。 |
+| `{{file_list}}` | 带编号的路径、状态和 `+/-` 行数。可选提示包括工作量估算、文件关系、符号名和配置键名，不包含配置值。 |
 | `{{plan_guidance}}` | plan 阶段的输出，plan 被跳过时移除。 |
 | `{{confirmed_comments}}` | 前几轮已确认的发现；第 1 轮为空并被移除。 |
 | `{{plan_tools}}` | plan 阶段工具定义的纯文本（由 `formatToolDefs` 渲染），用于 `PLAN_TASK` system prompt。 |

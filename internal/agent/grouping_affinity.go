@@ -30,8 +30,10 @@ func pair(left, right int) filePair {
 
 type affinityEdge struct {
 	filePair
-	score    int
-	anchored bool
+	score   int
+	reason  string
+	reverse bool
+	uses    [2][]string
 }
 
 type fileProfile struct {
@@ -76,7 +78,7 @@ func profile(file model.Diff, facts groupsyntax.Facts) fileProfile {
 	return info
 }
 
-func affinityGraph(ctx context.Context, files []model.Diff, profiles []fileProfile, facts map[int]groupsyntax.Facts) []affinityEdge {
+func affinityGraph(ctx context.Context, files []model.Diff, profiles []fileProfile, facts map[int]groupsyntax.Facts, postings map[string][]nameOccurrence) []affinityEdge {
 	if len(files) > maxEvidenceFiles {
 		return nil
 	}
@@ -103,10 +105,18 @@ func affinityGraph(ctx context.Context, files []model.Diff, profiles []fileProfi
 			references[name]++
 		}
 	}
-	scores := make(map[filePair]int)
-	anchors := make(map[filePair]bool)
+	links := make(map[filePair]affinityEdge)
+	record := func(from, to, score int, reason string) {
+		key := pair(from, to)
+		edge := links[key]
+		if reason != "" && (edge.reason == "" || score > edge.score) {
+			edge.reason, edge.reverse = reason, from != key.left
+		}
+		edge.filePair, edge.score = key, max(score, edge.score)
+		links[key] = edge
+	}
 	shared := make(map[filePair]int)
-	for _, occurrences := range namePostings(ctx, files) {
+	for _, occurrences := range postings {
 		if len(occurrences) > maxEvidenceFanout {
 			continue
 		}
@@ -120,7 +130,7 @@ func affinityGraph(ctx context.Context, files []model.Diff, profiles []fileProfi
 	}
 	for key, count := range shared {
 		if count >= 2 {
-			scores[key] = 55
+			record(key.left, key.right, 55, "")
 		}
 	}
 	remaining := maxEvidenceBytes
@@ -139,15 +149,13 @@ func affinityGraph(ctx context.Context, files []model.Diff, profiles []fileProfi
 				switch {
 				case info.ext == peer.ext && info.test != peer.test:
 					if info.dir == peer.dir || (len(matches) == 2 && shared[key] > 0) {
-						scores[key] = max(scores[key], 85)
-						anchors[key] = true
+						record(id, other, 85, "forms a test/source pair with")
 					} else {
-						scores[key] = max(scores[key], 45)
+						record(id, other, 45, "may form a test/source pair with")
 					}
 				case info.dir == peer.dir && info.header != peer.header:
 					if slices.Contains([]string{".c", ".cpp", ".cc", ".cxx"}, info.ext) || slices.Contains([]string{".c", ".cpp", ".cc", ".cxx"}, peer.ext) {
-						scores[key] = max(scores[key], 85)
-						anchors[key] = true
+						record(id, other, 85, "forms a header/source pair with")
 					}
 				}
 			}
@@ -163,7 +171,15 @@ func affinityGraph(ctx context.Context, files []model.Diff, profiles []fileProfi
 			if info.ext == peer.ext && len(name) >= 6 && (peer.stem == name || (info.dir == peer.dir && shared[key] >= 2)) {
 				score = syntaxAffinity
 			}
-			scores[key] = max(scores[key], score)
+			record(other, id, score, "")
+			edge := links[key]
+			// Keep both directions even when a stronger edge wins the routing score.
+			caller := 0
+			if id == key.right {
+				caller = 1
+			}
+			edge.uses[caller] = append(edge.uses[caller], name)
+			links[key] = edge
 		}
 		if file.IsBinary || file.IsDeleted || len(file.Diff) > maxEvidenceFileBytes || len(file.Diff) > remaining {
 			continue
@@ -189,17 +205,15 @@ func affinityGraph(ctx context.Context, files []model.Diff, profiles []fileProfi
 						ok = ok && shared[pair(id, other)] != 0
 					}
 					if ok && other >= 0 && other != id {
-						key := pair(id, other)
-						scores[key] = max(scores[key], strongAffinity)
-						anchors[key] = true
+						record(id, other, strongAffinity, "mentions a file matching")
 					}
 				}
 			}
 		}
 	}
-	edges := make([]affinityEdge, 0, len(scores))
-	for key, score := range scores {
-		edges = append(edges, affinityEdge{key, score, anchors[key]})
+	edges := make([]affinityEdge, 0, len(links))
+	for _, edge := range links {
+		edges = append(edges, edge)
 	}
 	distance := func(edge affinityEdge) int {
 		if profiles[edge.left].dir == profiles[edge.right].dir {

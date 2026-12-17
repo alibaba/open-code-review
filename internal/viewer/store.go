@@ -340,9 +340,9 @@ type GroupingGroupView struct {
 // emits into the grouping request, e.g. "[0] MODIFIED   internal/x.go (+12/-3)".
 // It couples the viewer to buildFileList's "[%d] " prefix + formatDiffEntry's
 // "STATUS   path (+N/-M)" shape (internal/agent/grouping.go, agent/agent.go);
-// TestBuildGroupingIndex guards that coupling. The trailing "(+N/-M)" anchors
+// TestBuildGroupingIndex guards that coupling. The counts and optional work estimate anchor
 // the path capture so a path with spaces still resolves.
-var groupingFileListRe = regexp.MustCompile(`(?m)^\[(\d+)\]\s+\S+\s+(.+?)\s+\(\+\d+/-\d+\)\s*$`)
+var groupingFileListRe = regexp.MustCompile(`(?m)^\[(\d+)\][ \t]+\S+[ \t]+(.+?)[ \t]+\(\+\d+/-\d+\)(?: work=\d+)?[ \t]*\r?$`)
 
 // buildGroupingIndex scans the grouping request messages for the numbered file
 // list and returns an index→path map. reqMessages is the raw JSONL value

@@ -23,8 +23,6 @@ const (
 	maxEvidenceRows      = 24
 )
 
-const evidenceHeader = "\nShared identifier counts (hints, not groups). File N: +N added lines, -N removed lines, ~N both.\n"
-
 type changeSide uint8
 
 const (
@@ -39,8 +37,11 @@ type nameOccurrence struct {
 
 type sharedChange struct {
 	pattern string
+	files   []nameOccurrence
+	names   []string
 	fanout  int
 	count   int
+	moved   bool
 }
 
 var changedName = regexp.MustCompile(`\b[A-Za-z_][A-Za-z0-9_]{3,63}\b`)
@@ -109,21 +110,27 @@ func namePostings(ctx context.Context, diffs []model.Diff) map[string][]nameOccu
 	return postings
 }
 
-func sharedChanges(ctx context.Context, diffs []model.Diff) []sharedChange {
+func sharedChanges(postings map[string][]nameOccurrence) []sharedChange {
 	patterns := make(map[string]sharedChange)
-	for _, files := range namePostings(ctx, diffs) {
+	for name, files := range postings {
 		if len(files) < 2 || len(files) > maxEvidenceFanout {
 			continue
 		}
-		if !slices.ContainsFunc(files, func(file nameOccurrence) bool {
-			return file.side == addedSide || file.side == removedSide
-		}) {
+		var added, removed bool
+		for _, file := range files {
+			added = added || file.side == addedSide
+			removed = removed || file.side == removedSide
+		}
+		if !added && !removed {
 			continue
 		}
 		key := changePattern(files)
 		row := patterns[key]
 		row.pattern = key
+		row.files = files
+		row.names = append(row.names, name)
 		row.fanout = len(files)
+		row.moved = added && removed
 		row.count++
 		patterns[key] = row
 	}
@@ -140,7 +147,11 @@ func sharedChanges(ctx context.Context, diffs []model.Diff) []sharedChange {
 		}
 		return strings.Compare(left.pattern, right.pattern)
 	})
-	return rows[:min(len(rows), maxEvidenceRows)]
+	rows = rows[:min(len(rows), maxEvidenceRows)]
+	for _, row := range rows {
+		slices.Sort(row.names)
+	}
+	return rows
 }
 
 func changePattern(files []nameOccurrence) string {
@@ -149,17 +160,4 @@ func changePattern(files []nameOccurrence) string {
 		fmt.Fprintf(&pattern, " %c%d", " +-~"[file.side], file.index)
 	}
 	return pattern.String()
-}
-
-func groupingEvidence(ctx context.Context, diffs []model.Diff) string {
-	rows := sharedChanges(ctx, diffs)
-	if len(rows) == 0 {
-		return ""
-	}
-	var hints strings.Builder
-	hints.WriteString(evidenceHeader)
-	for _, row := range rows {
-		fmt.Fprintf(&hints, "%d:%s\n", row.count, row.pattern)
-	}
-	return hints.String()
 }

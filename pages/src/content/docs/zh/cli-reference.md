@@ -781,7 +781,7 @@ ocr completion powershell > ocr.ps1
 - 当一个文件组既没有单个文件的变更行数达到 `PLAN_MODE_LINE_THRESHOLD`（`50`），
   合计变更行数也没达到 `PLAN_MODE_GROUP_LINE_THRESHOLD`（`100`，仅对多文件组
   生效）时，plan 阶段会被**自动跳过**。
-- 默认情况下，`ocr review` 对不超过 3 个文件的变更只在本地分组。文件更多时，只有归属不明确才可能请求模型调用一次 `submit_review_groups`。缺失或无效的提交不影响本地方案。
+- `ocr review` 在本地处理明确的分组，否则可请求模型针对全部入选文件调用一次 `submit_review_groups`。提交失败时使用本地方案。
 
 ## 另见
 

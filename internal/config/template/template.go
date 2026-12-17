@@ -81,14 +81,14 @@ func (t Template) PlanRequired(fileCount int, totalChanged, maxFileChanged int64
 	return false
 }
 
-// GroupingStrategy is how a change set gets partitioned into review groups.
+// GroupingStrategy describes model eligibility or the final local dispatch shape.
 type GroupingStrategy int
 
 const (
 	GroupingViaLLM GroupingStrategy = iota
-	// GroupingBundleAll puts every file in one group, with no LLM call.
+	// GroupingBundleAll allows bundling unresolved files locally.
 	GroupingBundleAll
-	// GroupingPerFile gives every file its own group, with no LLM call.
+	// GroupingPerFile leaves unresolved files separate.
 	GroupingPerFile
 	GroupingLocal
 )

@@ -106,9 +106,9 @@ o algoritmo completo.
 
 `groupDiffs` envia um único arquivo diretamente para revisão. Com dois ou mais arquivos, procura localmente relações entre implementação e testes, cabeçalhos e código, além de referências explícitas a arquivos. Compilações com CGO podem analisar snapshots disponíveis com Tree-sitter em um processo de curta duração. Sem CGO, sem snapshot, em linguagens não suportadas ou em caso de falha, o OCR usa os caminhos e o diff.
 
-Por padrão, dois ou três arquivos são agrupados localmente. Vínculos fortes podem manter arquivos juntos mesmo com 200 ou mais linhas adicionadas e removidas. Abaixo disso, o OCR também tenta agrupar arquivos ainda sem destino. Com pelo menos quatro arquivos e decisões pendentes, `GROUPING_TASK` pode enviar uma única solicitação com números, caminhos, estados, contagens de linhas e pistas dos candidatos, sem o texto do patch. O modelo envia um `label` curto e índices `files` a partir de zero por grupo em uma chamada a `submit_review_groups`. Em caso de falha ou conflito com um grupo fixo, o plano local é mantido. O OCR não interpreta JSON do texto da resposta.
+O OCR resolve agrupamentos claros localmente. Dois ou três arquivos com menos de 200 linhas alteradas costumam ficar juntos. Em casos ambíguos ou trabalhosos, `GROUPING_TASK` pode enviar uma solicitação com a lista numerada completa e pistas opcionais de relação e esforço, sem os patches.
 
-Cada arquivo pertence a um único grupo. `reviewPlan.fits` verifica o limite de 10 arquivos e o orçamento estimado do prompt. Vínculos fortes têm prioridade, e o alvo de carga considera linhas alteradas, blocos e dados sintáticos disponíveis. O JSON da CLI mostra os grupos finais.
+O modelo chama `submit_review_groups` uma vez. Em caso de falha, vale a divisão local. Cada arquivo pertence a um único grupo. `groupingAnalysis.validate` só divide uma proposta se ela ultrapassar dez arquivos ou o orçamento estimado do prompt, nunca apenas pelo esforço previsto.
 
 ## Subtarefa por grupo: planejamento + principal {#per-group-subtask-plan-main}
 
@@ -324,7 +324,7 @@ que mexem em milhares de linhas) antes que custem uma requisição. O grupo pula
 Uma segunda verificação roda no `selectFiles`: se só o diff passa de
 80 % de `MAX_TOKENS`, ele é filtrado antes mesmo do agrupamento e do despacho,
 e informado como `too_large`. Uma terceira salvaguarda roda dentro do
-agrupamento; veja `reviewPlan.fits` acima.
+agrupamento; veja `groupingAnalysis.validate` acima.
 
 ## O template e os marcadores {#the-template-placeholders}
 
@@ -356,7 +356,7 @@ por grupo:
 | `{{plan_tools}}` | Definições das ferramentas da fase de planejamento como texto simples (renderizadas por `formatToolDefs`), usadas no prompt de sistema do `PLAN_TASK`. |
 | `{{requirement_background}}` | O contexto efetivo vindo de `--background` ou `--background-file` (o arquivo tem prioridade). |
 | `{{current_system_date_time}}` | Horário local da execução, no formato `YYYY-MM-DD HH:MM` (sem segundos nem fuso horário). |
-| `{{file_list}}` | Só no agrupamento: caminhos numerados, status, contagens `+/-` e, quando disponíveis, contagens de identificadores em comum. |
+| `{{file_list}}` | Caminhos numerados, status e contagens `+/-`. As pistas opcionais incluem esforço estimado, relações, nomes de símbolos e chaves de configuração, sem os valores. |
 | `{{context}}` | (só na compressão) as mensagens renderizadas em XML a serem resumidas. |
 | `{{path}}` | Chave do grupo (caminhos ordenados e unidos por vírgula), usada no `REVIEW_FILTER_TASK`. |
 | `{{comments}}` | Comentários acumulados (JSON), usados no `REVIEW_FILTER_TASK`. |

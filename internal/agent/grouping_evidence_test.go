@@ -59,52 +59,48 @@ func evidenceDiffs() []model.Diff {
 }
 
 func TestGroupingEvidence(test *testing.T) {
-	diffs := evidenceDiffs()
+	rows := sharedChanges(namePostings(test.Context(), evidenceDiffs()))
+	if len(rows) != 3 || rows[0].count != 2 || rows[0].pattern != " +0 +2" || rows[1].pattern != " -0 -2" || rows[2].pattern != " ~0 ~2 -3" {
+		test.Fatalf("unexpected internal patterns: %+v", rows)
+	}
 	unchanged := model.Diff{Diff: "@@ -1 +1 @@\n-OldAPI(1)\n+OldAPI(2)"}
-	if got := groupingEvidence(test.Context(), []model.Diff{unchanged, unchanged}); got != "" {
-		test.Fatalf("unchanged name generated evidence: %q", got)
+	if len(sharedChanges(namePostings(test.Context(), []model.Diff{unchanged, unchanged}))) != 0 {
+		test.Fatal("unchanged name generated evidence")
 	}
-	want := evidenceHeader + "2: +0 +2\n1: -0 -2\n1: ~0 ~2 -3\n"
-	for range 10 {
-		if got := groupingEvidence(test.Context(), diffs); got != want {
-			test.Fatalf("evidence: %q, want %q", got, want)
-		}
-	}
-	for _, exclude := range []model.Diff{
-		{IsBinary: true, Diff: diffs[0].Diff},
-		{IsDeleted: true, Diff: diffs[0].Diff},
-		{Diff: diffs[0].Diff + strings.Repeat(" ", maxEvidenceFileBytes)},
-		{NewFileContent: diffs[0].Diff},
-	} {
-		if got := groupingEvidence(test.Context(), []model.Diff{diffs[0], exclude}); got != "" {
-			test.Fatalf("unexpected evidence: %q", got)
+	file := evidenceDiffs()[0]
+	for _, exclude := range []model.Diff{{IsBinary: true, Diff: file.Diff}, {IsDeleted: true, Diff: file.Diff}, {Diff: file.Diff + strings.Repeat(" ", maxEvidenceFileBytes)}, {NewFileContent: file.Diff}} {
+		if len(sharedChanges(namePostings(test.Context(), []model.Diff{file, exclude}))) != 0 {
+			test.Fatal("excluded file generated evidence")
 		}
 	}
 }
 
 func TestGroupingEvidenceLimits(test *testing.T) {
+	changes := func(diffs []model.Diff) []sharedChange {
+		return sharedChanges(namePostings(test.Context(), diffs))
+	}
 	diffs := make([]model.Diff, maxEvidenceFiles+1)
 	for index := range diffs {
 		diffs[index].Diff = fmt.Sprintf("@@ -1 +1 @@\n+CommonName Name%d", index/2)
 	}
-	if got := sharedChanges(test.Context(), diffs); len(got) != 0 {
+	if got := changes(diffs); len(got) != 0 {
 		test.Fatal("oversized file list was processed")
 	}
-	rows := sharedChanges(test.Context(), diffs[:maxEvidenceFiles])
+	rows := changes(diffs[:maxEvidenceFiles])
 	if len(rows) != maxEvidenceRows || rows[0].pattern != " +0 +1" || rows[0].count != 1 {
 		test.Fatalf("unexpected capped rows: %v", rows)
 	}
 	for index := range maxEvidenceFanout + 1 {
 		diffs[index].Diff = "@@ -1 +1 @@\n+CommonName"
 	}
-	if got := sharedChanges(test.Context(), diffs[:maxEvidenceFanout+1]); len(got) != 0 {
+	if got := changes(diffs[:maxEvidenceFanout+1]); len(got) != 0 {
 		test.Fatal("high-fanout name was truncated into an apparent match")
 	}
 	large := strings.Repeat("a", maxEvidenceFileBytes)
 	for index := range maxEvidenceBytes / maxEvidenceFileBytes {
 		diffs[index+2].Diff = large
 	}
-	if got := sharedChanges(test.Context(), diffs[:maxEvidenceFiles]); len(got) != 0 {
+	if got := changes(diffs[:maxEvidenceFiles]); len(got) != 0 {
 		test.Fatal("partial results were used after exceeding the byte limit")
 	}
 }
@@ -128,10 +124,9 @@ func TestGroupingEvidenceDefault(test *testing.T) {
 	if !strings.Contains(messages[1].ExtractText(), groupingToolName) || !strings.Contains(messages[0].ExtractText(), groupingToolName) {
 		test.Fatal("missing grouping tool instruction")
 	}
-	for _, limit := range []int{0, countMessagesTokens(messages), groupingPromptTokens(messages) - 1} {
-		if got := groupingMessages(test.Context(), diffs, *tpl, limit, groupingHints{}); !reflect.DeepEqual(got, legacy) {
-			test.Fatalf("budget fallback changed the prompt at %d", limit)
-		}
+	hints := analyzeGrouping(test.Context(), diffs, 10000, nil).hints(nil)
+	if got := groupingMessages(diffs, *tpl, groupingPromptTokens(legacy), hints); !reflect.DeepEqual(got, legacy) {
+		test.Fatal("optional evidence displaced the file list")
 	}
 	client = &fakeGroupingClient{}
 	groupDiffs(test.Context(), diffs[:3], client, "fake", *tpl, 10000, nil)
@@ -144,7 +139,7 @@ func TestGroupingEvidenceDefault(test *testing.T) {
 	if client.called {
 		test.Fatal("canceled grouping reached the provider")
 	}
-	if got := groupingMessages(test.Context(), diffs[:2], *tpl, 10000, groupingHints{}); strings.Contains(got[1].ExtractText(), evidenceHeader) {
+	if got := groupingMessages(diffs[:2], *tpl, 10000, analyzeGrouping(test.Context(), diffs[:2], 10000, nil).hints(nil)); strings.Contains(got[1].ExtractText(), evidenceHeader) {
 		test.Fatal("unrelated changes generated evidence")
 	}
 }

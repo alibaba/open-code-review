@@ -68,9 +68,9 @@ Token harcamadan tüm filtre sonucunu görmek için `ocr review --preview` çal�
 
 `groupDiffs` tek dosyayı doğrudan incelemeye gönderir. Birden fazla dosya varsa uygulama ile testler, başlıklar ile kaynak kod ve açık dosya başvuruları arasındaki ilişkileri yerel olarak arar. CGO derlemeleri, mevcut anlık görüntüleri kısa ömürlü ayrı bir süreçte Tree-sitter ile inceleyebilir. CGO kapalıysa, görüntü yoksa, dil desteklenmiyorsa veya ayrıştırma başarısız olursa yollar ve diff kullanılır.
 
-Varsayılan olarak 2–3 dosya yerel olarak gruplanır. Eklenen ve silinen satırların toplamı 200 veya daha fazla olsa bile güçlü bağlar korunabilir. 200 satırın altında kalan dosyalar da birlikte gruplandırılmaya çalışılır. En az 4 dosya varsa ve belirsizlik sürüyorsa `GROUPING_TASK` aday numaralarını, yolları, durumları, satır sayılarını ve ipuçlarını en fazla bir istekte gönderir. Yamanın metni gönderilmez. Model, `submit_review_groups` aracını bir kez çağırarak her grup için kısa bir `label` ve sıfırdan başlayan `files` dizisini gönderir. Hata veya sabit grupla çelişki durumunda yerel plan korunur. Yanıt metnindeki JSON ayrıştırılmaz.
+OCR belirgin grupları yerel olarak oluşturur. Toplamda 200 satırdan az değişen 2–3 dosya genellikle birlikte incelenir. İlişkiler belirsizse veya iş yükü fazlaysa `GROUPING_TASK` tüm numaralı dosyaları ve isteğe bağlı ilişki ve iş yükü ipuçlarını tek istekte gönderebilir. Yama metni gönderilmez.
 
-Her dosya yalnızca bir gruba aittir. `reviewPlan.fits` en fazla 10 dosya sınırını ve tahmini istem bütçesini denetler. Güçlü bağlara öncelik verilir; iş yükü hedefi değişen satırlara, bloklara ve mevcut sözdizimi bilgisine bağlıdır. CLI JSON çıktısı son grupları gösterir.
+Model `submit_review_groups` aracını bir kez çağırır. Hata olursa yerel gruplar kullanılır. Her dosya yalnızca bir gruba aittir. `groupingAnalysis.validate` öneriyi yalnızca 10 dosya sınırı veya tahmini istem bütçesi aşılırsa böler; iş yükü tahmini tek başına yeterli değildir.
 
 ## Grup başına alt görev: planlama ve ana döngü {#per-group-subtask-plan-main}
 
@@ -190,7 +190,7 @@ if countMessagesTokens(messages) > tokenLimit {
 
 Bu kontrol, çok büyük farkları (otomatik üretilmiş kilit dosyaları, binlerce satırlık yeniden düzenlemeler) istek maliyeti oluşmadan yakalar. Atlanan grup stdout üzerinde işlemi durdurmayan uyarı olarak bildirilir ve JSON `warnings` dizisine eklenir.
 
-İkinci kontrol `selectFiles` içinde çalışır: farkın kendisi `MAX_TOKENS` değerinin %80'ini aşarsa gruplama ve görev dağıtımından önce `too_large` olarak dışlanır. Üçüncü koruma gruplama içindedir; yukarıdaki `reviewPlan.fits` açıklamasına bakın.
+İkinci kontrol `selectFiles` içinde çalışır: farkın kendisi `MAX_TOKENS` değerinin %80'ini aşarsa gruplama ve görev dağıtımından önce `too_large` olarak dışlanır. Üçüncü koruma gruplama içindedir; yukarıdaki `groupingAnalysis.validate` açıklamasına bakın.
 
 ## Şablon ve yer tutucular {#the-template-placeholders}
 
@@ -217,7 +217,7 @@ Her istem, şablon dizinindeki `.md` dosyalarını gösteren `{role, prompt_file
 | `{{plan_tools}}` | `formatToolDefs` tarafından düz metne dönüştürülen planlama araçları; `PLAN_TASK` sistem isteminde kullanılır. |
 | `{{requirement_background}}` | `--background` veya `--background-file` ile sağlanan bağlam; dosya önceliklidir. |
 | `{{current_system_date_time}}` | Çalıştırmanın yerel tarih ve saati; `YYYY-MM-DD HH:MM`, saniye ve saat dilimi olmadan. |
-| `{{file_list}}` | Yalnızca gruplamada: numaralı yollar, durum, `+/-` satır sayıları ve varsa ortak tanımlayıcı sayıları. |
+| `{{file_list}}` | Numaralı yollar, durum ve `+/-` satır sayıları. İsteğe bağlı ipuçları tahmini iş yükünü, dosya ilişkilerini, sembol adlarını ve yapılandırma anahtarlarını içerir, değerlerini içermez. |
 | `{{context}}` | Yalnızca sıkıştırmada: özetlenecek XML mesajları. |
 | `{{path}}` | `REVIEW_FILTER_TASK` için grup anahtarı; sıralı yolların virgülle birleşimi. |
 | `{{comments}}` | `REVIEW_FILTER_TASK` için biriken yorumlar (JSON). |

@@ -432,7 +432,7 @@ func TestGroupDiffs_SkipLogReportsActualShape(t *testing.T) {
 }
 
 func TestGroupDiffs_AtFileThresholdCallsLLM(t *testing.T) {
-	// Exactly at GroupingMinFiles: the LLM decides, and churn is not consulted.
+	// The four files have no evidence for a complete local partition.
 	diffs := []model.Diff{
 		{NewPath: "a.go", Insertions: 1},
 		{NewPath: "b.go", Insertions: 1},
@@ -511,9 +511,7 @@ func TestGroupDiffs_SingleFileSkipsWithGroupingDisabled(t *testing.T) {
 }
 
 func TestGroupDiffs_BundleSplitByMaxFilesPerGroup(t *testing.T) {
-	// GroupingMinFiles raised past maxFilesPerGroup, which is the case the bundle's
-	// enforceMaxFilesPerGroup call exists to guard: the bundle is chopped into
-	// 10-file chunks, so the shape is neither one group nor one per file.
+	// A custom local-only threshold can exceed the hard per-group limit.
 	diffs := make([]model.Diff, 12)
 	for i := range diffs {
 		diffs[i] = model.Diff{NewPath: fmt.Sprintf("f%d.go", i), Insertions: 1, Diff: "d"}
@@ -593,7 +591,7 @@ func TestBuildFileMetadataTable(t *testing.T) {
 		"[1] DELETED   b.go (+0/-5)\n" +
 		"[2] RENAMED   c.go (+2/-1)\n" +
 		"[3] MODIFIED   d.go (+3/-4)\n"
-	if got := buildFileList(diffs); got != want {
+	if got := buildFileList(diffs, nil); got != want {
 		t.Errorf("got %q, want %q", got, want)
 	}
 }

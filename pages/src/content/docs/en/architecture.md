@@ -106,9 +106,9 @@ the full algorithm.
 
 [`groupDiffs`](https://github.com/alibaba/open-code-review/blob/main/internal/agent/grouping.go) dispatches a single file directly. For two or more files it first looks for related changes, such as matching source and test files, headers and implementations, and explicit file references. CGO builds can run Tree-sitter in a short-lived process on available file snapshots. Missing snapshots, unsupported languages, parser errors and builds without CGO use path and diff evidence instead.
 
-By default, two or three files stay local. Strong pairs can stay together even at 200 or more added and deleted lines. Below 200 lines OCR also tries to bundle unresolved files. With four or more files, only unresolved choices may trigger one `GROUPING_TASK` request. It lists numbered candidates, status, line counts and optional hints, not the raw patches. The model submits a short `label` and zero-based `files` per group in one `submit_review_groups` call. OCR keeps its local plan on failure or a conflict with a fixed group. It never parses JSON from response text.
+OCR groups clear changes locally. Two or three files with fewer than 200 changed lines usually stay together. If the partition is ambiguous or heavy, `GROUPING_TASK` can send the full numbered file list and optional relationship and workload hints once, without patches.
 
-Each input belongs to exactly one group. `reviewPlan.fits` checks the ten-file cap and estimated prompt budget before merging. Strong links get priority, with a soft workload target based on churn, hunks and available syntax. The CLI JSON lists the final groups, which can differ from the model proposal.
+The model calls `submit_review_groups` once. Failure keeps the local groups. Each file belongs to exactly one group. `groupingAnalysis.validate` splits proposals only to respect the ten-file cap or estimated prompt budget, never solely because of estimated work.
 
 ## Per-group subtask: plan + main
 
@@ -324,7 +324,7 @@ group is reported as a non-fatal warning in stdout and added to the JSON
 A second check runs in `selectFiles`: if the diff alone exceeds
 80 % of `MAX_TOKENS` it's filtered out before grouping and dispatch even
 happen, and reported as `too_large`. A third guard runs inside
-grouping — see `reviewPlan.fits` above.
+grouping — see `groupingAnalysis.validate` above.
 
 ## The template & placeholders
 
@@ -356,7 +356,7 @@ per-group:
 | `{{plan_tools}}` | Plan-phase tool definitions as plain text (rendered by `formatToolDefs`), used in the `PLAN_TASK` system prompt. |
 | `{{requirement_background}}` | The effective background from `--background` or `--background-file` (file takes precedence). |
 | `{{current_system_date_time}}` | Local timestamp for the run, formatted `YYYY-MM-DD HH:MM` (no seconds or timezone). |
-| `{{file_list}}` | Grouping only: numbered paths, status, `+/-` counts and optional shared-identifier counts. |
+| `{{file_list}}` | Numbered paths, status and `+/-` counts. Optional hints include work estimates, relationships, symbol names and configuration keys, not configuration values. |
 | `{{context}}` | (compression only) the XML-rendered messages to summarise. |
 | `{{path}}` | Group key (comma-joined sorted paths), used in `REVIEW_FILTER_TASK`. |
 | `{{comments}}` | Accumulated comments (JSON), used in `REVIEW_FILTER_TASK`. |

@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -114,37 +115,34 @@ func groupDiffs(ctx context.Context, diffs []model.Diff, client llm.LLMClient, m
 		ctx = context.Background()
 	}
 	totalChanged, _ := diffsChurn(diffs)
-	strategy := tpl.GroupingPlan(len(diffs), totalChanged)
 	facts := groupsyntax.Extract(ctx, diffs)
 	if ctx.Err() != nil {
 		return groupDiffsResult{groups: toSingleFileGroups(diffs)}
 	}
-	plan := newReviewPlan(ctx, diffs, tokenLimit, facts)
-	if plan == nil || ctx.Err() != nil {
+	analysis := analyzeGrouping(ctx, diffs, tokenLimit, facts)
+	if analysis == nil || ctx.Err() != nil {
 		return groupDiffsResult{groups: toSingleFileGroups(diffs)}
 	}
-	if strategy == template.GroupingBundleAll {
-		plan.bundleUnknown()
-	}
-	var ids []int
-	if strategy == template.GroupingViaLLM && tpl.GroupingTask != nil && len(tpl.GroupingTask.Messages) > 0 {
-		ids = plan.candidates()
+	local, certain := analysis.localGroups(tpl, totalChanged)
+	ask := !certain && client != nil && tpl.GroupingTask != nil && len(tpl.GroupingTask.Messages) > 0
+	candidates := 0
+	if ask {
+		candidates = len(diffs)
 	}
 	telemetry.Event(ctx, "grouping.planned",
 		telemetry.AnyToAttr("syntax.files", len(facts)),
-		telemetry.AnyToAttr("affinity.edges", len(plan.edges)),
-		telemetry.AnyToAttr("candidate.files", len(ids)))
-	if len(ids) > 1 {
-		candidates, hints := plan.request(ids)
-		groups, usage, err := callGroupingLLM(ctx, candidates, client, modelName, tpl, tokenLimit, sessOpts, hints)
+		telemetry.AnyToAttr("affinity.edges", len(analysis.edges)),
+		telemetry.AnyToAttr("candidate.files", candidates))
+	if ask {
+		groups, usage, err := callGroupingLLM(ctx, diffs, client, modelName, tpl, tokenLimit, sessOpts, analysis.hints(facts))
 		if err != nil {
 			fmt.Fprintf(stdout.Writer(), "[ocr] LLM grouping failed (%v), keeping local groups\n", err)
-		} else if !plan.apply(ids, groups) {
-			fmt.Fprintln(stdout.Writer(), "[ocr] LLM split a fixed cluster, keeping local groups")
+			groups = local
 		}
-		return groupDiffsResult{groups: plan.groups(), usage: usage}
+		return groupDiffsResult{groups: analysis.validate(groups), usage: usage}
 	}
-	groups := plan.groups()
+	groups := analysis.validate(local)
+	var strategy template.GroupingStrategy
 	var shape string
 	switch {
 	case len(groups) == 1:
@@ -195,7 +193,10 @@ func callGroupingLLM(ctx context.Context, diffs []model.Diff, client llm.LLMClie
 		}
 	}()
 
-	messages := groupingMessages(ctx, diffs, tpl, tokenLimit, hints)
+	messages := groupingMessages(diffs, tpl, tokenLimit, hints)
+	if messages == nil {
+		return nil, nil, fmt.Errorf("grouping prompt has no user file list")
+	}
 	if tokenLimit > 0 && groupingPromptTokens(messages) > tokenLimit {
 		return nil, nil, fmt.Errorf("grouping request exceeds prompt budget")
 	}
@@ -257,39 +258,53 @@ func groupingPromptTokens(messages []llm.Message) int {
 	return countMessagesTokens(messages) + llm.CountTokens(string(tools))
 }
 
-func groupingMessages(ctx context.Context, diffs []model.Diff, tpl template.Template, tokenLimit int, hints groupingHints) []llm.Message {
-	fileList := buildFileList(diffs) + hints.fixed
-	messages := make([]llm.Message, 0, len(tpl.GroupingTask.Messages))
-	userIndex := -1
-	for index, message := range tpl.GroupingTask.Messages {
-		if message.Role == "user" && strings.Contains(message.Content, "{{file_list}}") {
-			userIndex = index
+func groupingMessages(diffs []model.Diff, tpl template.Template, tokenLimit int, hints groupingHints) []llm.Message {
+	plain := buildFileList(diffs, nil)
+	var base []llm.Message
+	user := -1
+	for i, msg := range tpl.GroupingTask.Messages {
+		if msg.Role == "user" && strings.Contains(msg.Content, "{{file_list}}") {
+			user = i
 		}
-		content := strings.ReplaceAll(message.Content, "{{file_list}}", fileList)
-		messages = append(messages, llm.NewTextMessage(message.Role, content))
+		base = append(base, llm.NewTextMessage(msg.Role, strings.ReplaceAll(msg.Content, "{{file_list}}", plain)))
 	}
-	if userIndex < 0 {
+	if user < 0 {
+		return nil
+	}
+	if len(hints.profiles) == 0 {
+		return base
+	}
+	cost := groupingPromptTokens(base)
+	budget := cost + maxHintTokens
+	if tokenLimit > 0 {
+		budget = min(budget, tokenLimit)
+	}
+	if cost >= budget {
+		return base
+	}
+
+	// Prefer relationships over work estimates. Fit whole rows without
+	// changing the mandatory list or copying identifiers to the system role.
+	list := plain
+	render := func(n int) []llm.Message {
+		text := list
+		if n > 0 {
+			text += evidenceHeader + strings.Join(hints.rows[:n], "\n")
+		}
+		messages := slices.Clone(base)
+		content := strings.ReplaceAll(tpl.GroupingTask.Messages[user].Content, "{{file_list}}", text)
+		messages[user] = llm.NewTextMessage("user", content)
 		return messages
 	}
-	user := tpl.GroupingTask.Messages[userIndex]
-	appendHint := func(hint string) {
-		if hint == "" {
-			return
-		}
-		original := messages[userIndex]
-		content := strings.ReplaceAll(user.Content, "{{file_list}}", fileList+hint)
-		messages[userIndex] = llm.NewTextMessage(user.Role, content)
-		if tokenLimit > 0 && groupingPromptTokens(messages) > tokenLimit {
-			messages[userIndex] = original
-			return
-		}
-		fileList += hint
+	list = buildFileList(diffs, hints.profiles) + fmt.Sprintf("\nSuggested workload: %d units per group (soft guideline).\n", targetWork)
+	if groupingPromptTokens(render(hints.relationships)) > budget {
+		list = plain
 	}
-	appendHint(hints.optional)
-	if tokenLimit > 0 {
-		appendHint(groupingEvidence(ctx, diffs))
+	if all := render(len(hints.rows)); groupingPromptTokens(all) <= budget {
+		return all
 	}
-	return messages
+	count := sort.Search(len(hints.rows), func(i int) bool { return groupingPromptTokens(render(i+1)) > budget })
+	return render(count)
 }
 
 // buildFileList renders the change set for the grouping prompt, one file per
@@ -298,10 +313,14 @@ func groupingMessages(ctx context.Context, diffs []model.Diff, tpl template.Temp
 // parseGroupingResponse, so the two must agree on ordering — both walk diffs in
 // slice order. formatDiffEntry is left untouched because it is shared with the
 // other-changed-files block, which has no index to show.
-func buildFileList(diffs []model.Diff) string {
+func buildFileList(diffs []model.Diff, profiles []fileProfile) string {
 	var sb strings.Builder
 	for i, d := range diffs {
-		fmt.Fprintf(&sb, "[%d] %s\n", i, formatDiffEntry(d))
+		fmt.Fprintf(&sb, "[%d] %s", i, formatDiffEntry(d))
+		if len(profiles) == len(diffs) {
+			fmt.Fprintf(&sb, " work=%d", profiles[i].work)
+		}
+		sb.WriteByte('\n')
 	}
 	return sb.String()
 }

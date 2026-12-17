@@ -5,6 +5,7 @@ package agent
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"os"
 	"reflect"
@@ -65,8 +66,20 @@ func TestGroupingReplay(test *testing.T) {
 	}
 }
 
+func hasAllGroupingFiles(prompt string, files []model.Diff) bool {
+	for index, file := range files {
+		row := fmt.Sprintf("[%d] %s", index, formatDiffEntry(file))
+		_, rest, ok := strings.Cut(prompt, row)
+		if !ok {
+			return false
+		}
+		prompt = rest
+	}
+	return true
+}
+
 func metadataOnlyMessages(diffs []model.Diff, tpl template.Template) []llm.Message {
-	fileList := buildFileList(diffs)
+	fileList := buildFileList(diffs, nil)
 	var messages []llm.Message
 	for _, message := range tpl.GroupingTask.Messages {
 		content := strings.ReplaceAll(message.Content, "{{file_list}}", fileList)
@@ -104,8 +117,11 @@ func replayGrouping(test *testing.T, fixture groupingFixture, tpl template.Templ
 	if candidate.called && !eligible {
 		test.Fatalf("%s: unexpected grouping call", fixture.CaseID)
 	}
-	if fixture.Proposal != nil && (!candidate.called || !strings.Contains(candidate.gotReq.Messages[1].ExtractText(), buildFileList(diffs))) {
-		test.Fatalf("%s: cannot replay a proposal against a different candidate list", fixture.CaseID)
+	if fixture.Proposal != nil && !candidate.called {
+		test.Fatalf("%s: cannot replay a proposal on the local path", fixture.CaseID)
+	}
+	if candidate.called && !hasAllGroupingFiles(candidate.gotReq.Messages[1].ExtractText(), diffs) {
+		test.Fatalf("%s: grouping request omitted or reordered files", fixture.CaseID)
 	}
 	var partition [][]int
 	var covered []int
@@ -135,7 +151,7 @@ func replayGrouping(test *testing.T, fixture groupingFixture, tpl template.Templ
 		}
 	}
 	logGroupingMetrics(test, fixture.CaseID, diffs, partition, limit)
-	var hints string
+	var hintRows int
 	var metadataTokens, candidateTokens int
 	if candidate.called {
 		metadataTokens = groupingPromptTokens(metadataOnlyMessages(diffs, tpl))
@@ -143,11 +159,18 @@ func replayGrouping(test *testing.T, fixture groupingFixture, tpl template.Templ
 		if len(candidate.gotReq.Tools) != 1 || candidate.gotReq.Tools[0].Function.Name != groupingToolName || candidateTokens > limit {
 			test.Fatalf("%s: missing tool or rejected submission", fixture.CaseID)
 		}
+		if candidateTokens > metadataTokens+maxHintTokens {
+			test.Fatalf("%s: grouping hints over budget", fixture.CaseID)
+		}
 		if result.usage == nil {
 			test.Fatalf("%s: missing response or unstable prompt", fixture.CaseID)
 		}
 		if _, suffix, ok := strings.Cut(candidate.gotReq.Messages[1].ExtractText(), evidenceHeader); ok {
-			hints, _, _ = strings.Cut(suffix, "\n\n")
+			hints, _, _ := strings.Cut(suffix, "\n\n")
+			hintRows = strings.Count("\n"+hints, "\n- ")
+			if hintRows > maxEvidenceRows {
+				test.Fatalf("%s: too many evidence rows", fixture.CaseID)
+			}
 		}
 	}
 	second := &fakeGroupingClient{toolCalls: groupingCalls(string(response))}
@@ -155,13 +178,13 @@ func replayGrouping(test *testing.T, fixture groupingFixture, tpl template.Templ
 	if !reflect.DeepEqual(result.groups, repeated.groups) || !reflect.DeepEqual(candidate.gotReq, second.gotReq) {
 		test.Fatalf("%s: unstable partition or request", fixture.CaseID)
 	}
-	test.Logf("replay %s files=%d called=%t metadata=%d candidate=%d groups=%v hints=%q", fixture.CaseID, len(diffs), candidate.called,
-		metadataTokens, candidateTokens, partition, hints)
+	test.Logf("replay %s files=%d called=%t metadata=%d candidate=%d groups=%v hintRows=%d", fixture.CaseID, len(diffs), candidate.called,
+		metadataTokens, candidateTokens, partition, hintRows)
 }
 
 func logGroupingMetrics(test *testing.T, caseID string, diffs []model.Diff, partition [][]int, limit int) {
 	facts := groupsyntax.Extract(test.Context(), diffs)
-	plan := newReviewPlan(test.Context(), diffs, limit, facts)
+	plan := analyzeGrouping(test.Context(), diffs, limit, facts)
 	metrics := struct {
 		Case                                  string
 		Work, DiffWork, GroupWork, Native     []int
