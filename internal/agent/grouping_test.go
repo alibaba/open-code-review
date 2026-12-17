@@ -117,6 +117,16 @@ func TestGroupDiffs_RequiresSingleSubmission(t *testing.T) {
 	}
 }
 
+func TestGroupingAllInvalidIndicesFallback(t *testing.T) {
+	files := []model.Diff{{NewPath: "api.go"}, {NewPath: "api_test.go"}, {NewPath: "b.go"}, {NewPath: "c.go"}}
+	client := &fakeGroupingClient{toolCalls: groupingCalls(`{"groups":[{"label":"bad","files":[4,-1]}]}`)}
+	history := session.New(t.TempDir(), "", "fake", session.SessionOptions{})
+	result := groupDiffs(t.Context(), files, client, "fake", groupingSkipTemplate(4, 200), 10000, &groupingSessionOpts{session: history})
+	if !client.called || len(result.groups) != 3 || fileGroupKey(result.groups[0].Diffs) != "api.go,api_test.go" || result.usage == nil || history.LLMFailures() != 1 {
+		t.Fatalf("groups=%v usage=%v failures=%d", result.groups, result.usage, history.LLMFailures())
+	}
+}
+
 func TestParseGroupingResponse_DuplicateFile(t *testing.T) {
 	diffs := []model.Diff{
 		{NewPath: "a.go"},

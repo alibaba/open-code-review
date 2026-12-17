@@ -57,6 +57,18 @@ func parseNative(item input) Facts {
 		return facts
 	}
 	facts.Clean = true
+	// A declaration name is not a use. Other occurrences of the same name
+	// (for example a recursive call) must remain visible.
+	declarations := make(map[uintptr]bool)
+	declare := func(name *sitter.Node, visible bool) {
+		if name == nil {
+			return
+		}
+		declarations[name.Id()] = true
+		if visible {
+			addName(&facts.Definitions, name, item.Source)
+		}
+	}
 	var walk func(*sitter.Node, int)
 	walk = func(node *sitter.Node, depth int) {
 		if depth > 256 {
@@ -72,32 +84,42 @@ func parseNative(item input) Facts {
 		case "function_declaration", "method_declaration", "function_definition", "function_item", "method_definition", "method", "arrow_function", "constructor_declaration":
 			facts.Functions++
 			name := node.ChildByFieldName("name")
-			if decl := node.ChildByFieldName("declarator"); name == nil && decl != nil {
-				name = decl.ChildByFieldName("declarator")
+			if name == nil && (item.Language == ".c" || item.Language == ".cpp") {
+				name = node.ChildByFieldName("declarator")
+				for name != nil && name.NamedChildCount() != 0 {
+					name = name.ChildByFieldName("declarator")
+				}
 			}
 			if name == nil && item.Language == ".kt" {
 				name = node.NamedChild(0)
 			}
-			addName(&facts.Definitions, name, item.Source)
+			declare(name, true)
 		case "const_spec":
-			if starts && item.Language == ".go" && node.Parent().Parent().Kind() == "source_file" {
+			if item.Language == ".go" {
+				visible := starts && node.Parent().Parent().Kind() == "source_file"
 				for index, count := uint(0), node.NamedChildCount(); index < count; index++ {
 					if node.FieldNameForNamedChild(uint32(index)) == "name" {
-						addName(&facts.Definitions, node.NamedChild(index), item.Source)
+						declare(node.NamedChild(index), visible)
 					}
 				}
 			}
 		case "type_spec", "class_declaration", "class_definition", "interface_declaration", "type_alias_declaration", "struct_item", "trait_item", "class", "struct_specifier":
+			if node.Kind() == "struct_specifier" && node.ChildByFieldName("body") == nil {
+				break
+			}
 			if starts {
 				facts.Contracts++
-				addName(&facts.Definitions, node.ChildByFieldName("name"), item.Source)
 			}
+			local := item.Language == ".go" && node.Kind() == "type_spec" && node.Parent().Parent().Kind() != "source_file"
+			declare(node.ChildByFieldName("name"), starts && !local)
 		case "if_statement", "if_expression", "for_statement", "while_statement", "switch_case", "expression_case", "match_arm", "conditional_expression", "if", "for", "while":
 			if starts {
 				facts.Branches++
 			}
 		case "identifier", "type_identifier", "field_identifier", "property_identifier", "constant", "name":
-			addName(&facts.References, node, item.Source)
+			if !declarations[node.Id()] {
+				addName(&facts.References, node, item.Source)
+			}
 		}
 		for index, count := uint(0), node.NamedChildCount(); index < count; index++ {
 			walk(node.NamedChild(index), depth+1)

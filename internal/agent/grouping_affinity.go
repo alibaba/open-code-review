@@ -37,9 +37,9 @@ type affinityEdge struct {
 }
 
 type fileProfile struct {
-	stem, ext, dir     string
-	test, header, docs bool
-	work, tokens       int
+	stem, pairStem, ext, dir string
+	test, header, docs       bool
+	work, tokens             int
 }
 
 var testSuffix = regexp.MustCompile(`(?:[._-](?:test|spec)|Test)$`)
@@ -50,7 +50,7 @@ func profile(file model.Diff, facts groupsyntax.Facts) fileProfile {
 	ext := path.Ext(base)
 	stem := strings.TrimSuffix(base, ext)
 	trimmed := strings.TrimPrefix(strings.TrimPrefix(testSuffix.ReplaceAllString(stem, ""), "test_"), "test-")
-	info := fileProfile{stem: trimmed, ext: ext, dir: path.Dir(file.NewPath), test: trimmed != stem}
+	info := fileProfile{stem: stem, pairStem: trimmed, ext: ext, dir: path.Dir(file.NewPath), test: trimmed != stem}
 	switch ext {
 	case ".h", ".hpp", ".hh":
 		info.header = true
@@ -84,6 +84,7 @@ func affinityGraph(ctx context.Context, files []model.Diff, profiles []fileProfi
 	}
 	byStem := make(map[string][]int)
 	paths := make(map[string]int)
+	basenames := make(map[string]int)
 	definitions := make(map[string]int)
 	references := make(map[string]int)
 	indexUnique := func(index map[string]int, key string, id int) {
@@ -94,15 +95,19 @@ func affinityGraph(ctx context.Context, files []model.Diff, profiles []fileProfi
 		}
 	}
 	for id, file := range files {
-		stem := profiles[id].stem
+		stem := profiles[id].pairStem
 		byStem[stem] = append(byStem[stem], id)
 		indexUnique(paths, file.NewPath, id)
-		indexUnique(paths, path.Base(file.NewPath), id)
+		indexUnique(basenames, path.Base(file.NewPath), id)
 		for _, name := range facts[id].Definitions {
 			indexUnique(definitions, name, id)
 		}
+	}
+	for id := range files {
 		for _, name := range facts[id].References {
-			references[name]++
+			if def, ok := definitions[name]; ok && def >= 0 && def != id {
+				references[name]++
+			}
 		}
 	}
 	links := make(map[filePair]affinityEdge)
@@ -139,7 +144,7 @@ func affinityGraph(ctx context.Context, files []model.Diff, profiles []fileProfi
 			return nil
 		}
 		info := profiles[id]
-		if matches := byStem[info.stem]; len(matches) <= maxEvidenceFanout && info.stem != "" {
+		if matches := byStem[info.pairStem]; len(matches) <= maxEvidenceFanout && info.pairStem != "" {
 			for _, other := range matches {
 				if other <= id {
 					continue
@@ -153,7 +158,7 @@ func affinityGraph(ctx context.Context, files []model.Diff, profiles []fileProfi
 					} else {
 						record(id, other, 45, "may form a test/source pair with")
 					}
-				case info.dir == peer.dir && info.header != peer.header:
+				case info.dir == peer.dir && info.stem == peer.stem && info.header != peer.header:
 					if slices.Contains([]string{".c", ".cpp", ".cc", ".cxx"}, info.ext) || slices.Contains([]string{".c", ".cpp", ".cc", ".cxx"}, peer.ext) {
 						record(id, other, 85, "forms a header/source pair with")
 					}
@@ -196,11 +201,15 @@ func affinityGraph(ctx context.Context, files []model.Diff, profiles []fileProfi
 				}
 				for _, match := range quotedFile.FindAllStringSubmatch(code, 8) {
 					name := match[1]
-					if strings.HasPrefix(name, ".") {
+					relative := strings.HasPrefix(name, "./") || strings.HasPrefix(name, "../")
+					lookup := paths
+					if relative {
 						name = path.Join(info.dir, name)
+					} else if !strings.Contains(name, "/") {
+						lookup = basenames
 					}
-					other, ok := paths[name]
-					if !ok && (info.ext == ".ts" || info.ext == ".tsx") && strings.HasSuffix(name, ".js") && strings.HasPrefix(match[1], ".") {
+					other, ok := lookup[name]
+					if !ok && relative && (info.ext == ".ts" || info.ext == ".tsx") && strings.HasSuffix(name, ".js") {
 						other, ok = paths[strings.TrimSuffix(name, ".js")+".ts"]
 						ok = ok && shared[pair(id, other)] != 0
 					}

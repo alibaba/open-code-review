@@ -6,6 +6,7 @@ package agent
 import (
 	"context"
 	"fmt"
+	"path"
 	"regexp"
 	"slices"
 	"strings"
@@ -30,24 +31,32 @@ const (
 	removedSide
 )
 
+type nameChange struct {
+	side changeSide
+	code bool
+}
+
 type nameOccurrence struct {
 	index int
-	side  changeSide
+	nameChange
 }
 
 type sharedChange struct {
-	pattern string
-	files   []nameOccurrence
-	names   []string
-	fanout  int
-	count   int
-	moved   bool
+	pattern   string
+	files     []nameOccurrence
+	names     []string
+	fanout    int
+	count     int
+	moveCount int
 }
 
-var changedName = regexp.MustCompile(`\b[A-Za-z_][A-Za-z0-9_]{3,63}\b`)
+var (
+	changedName = regexp.MustCompile(`\b[A-Za-z_][A-Za-z0-9_]{3,63}\b`)
+	importLine  = regexp.MustCompile(`^(?:import|from|use|using|require)\b`)
+)
 
-func changedNames(patch string) map[string]changeSide {
-	names := make(map[string]changeSide)
+func changedNames(patch string) map[string]nameChange {
+	names := make(map[string]nameChange)
 	for _, hunk := range diff.ParseHunks(patch) {
 		for _, line := range hunk.Lines {
 			if line.Type == diff.HunkContext || len(line.Content) > 4096 {
@@ -64,6 +73,7 @@ func changedNames(patch string) map[string]changeSide {
 			if end := strings.IndexAny(code, "\"'`#/"); end >= 0 {
 				code = code[:end]
 			}
+			outsideImport := !importLine.MatchString(code)
 			for _, span := range changedName.FindAllStringIndex(code, -1) {
 				name := code[span[0]:span[1]]
 				switch name {
@@ -74,10 +84,13 @@ func changedNames(patch string) map[string]changeSide {
 				if !strings.ContainsAny(name, "_ABCDEFGHIJKLMNOPQRSTUVWXYZ") && !strings.HasPrefix(tail, "(") {
 					continue
 				}
-				names[name] |= side
-				if len(names) >= maxEvidenceNames {
-					return names
+				change, known := names[name]
+				if !known && len(names) >= maxEvidenceNames {
+					continue
 				}
+				change.side |= side
+				change.code = change.code || outsideImport
+				names[name] = change
 			}
 		}
 	}
@@ -101,9 +114,11 @@ func namePostings(ctx context.Context, diffs []model.Diff) map[string][]nameOccu
 		if remaining < 0 {
 			return nil
 		}
-		for name, side := range changedNames(file.Diff) {
+		source := commentPrefix(strings.ToLower(path.Ext(file.NewPath))) != ""
+		for name, change := range changedNames(file.Diff) {
 			if len(postings[name]) <= maxEvidenceFanout {
-				postings[name] = append(postings[name], nameOccurrence{index, side})
+				change.code = change.code && source
+				postings[name] = append(postings[name], nameOccurrence{index, change})
 			}
 		}
 	}
@@ -117,9 +132,11 @@ func sharedChanges(postings map[string][]nameOccurrence) []sharedChange {
 			continue
 		}
 		var added, removed bool
+		canMove := true
 		for _, file := range files {
 			added = added || file.side == addedSide
 			removed = removed || file.side == removedSide
+			canMove = canMove && file.code && file.side != (addedSide|removedSide)
 		}
 		if !added && !removed {
 			continue
@@ -130,7 +147,10 @@ func sharedChanges(postings map[string][]nameOccurrence) []sharedChange {
 		row.files = files
 		row.names = append(row.names, name)
 		row.fanout = len(files)
-		row.moved = added && removed
+		// Imports and mixed-side occurrences can support a hint, not a local decision.
+		if added && removed && canMove && usefulSymbol(name) {
+			row.moveCount++
+		}
 		row.count++
 		patterns[key] = row
 	}

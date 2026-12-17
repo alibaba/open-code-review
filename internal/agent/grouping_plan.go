@@ -116,7 +116,7 @@ func (a *groupingAnalysis) localGroups(tpl template.Template, churn int64) ([]in
 	// Multiple names moving between the same sets of files corroborate a
 	// single change. A common import or a shared directory is not enough.
 	move := slices.ContainsFunc(a.shared, func(row sharedChange) bool {
-		return row.moved && row.fanout == len(a.files) && row.count >= 2
+		return row.fanout == len(a.files) && row.moveCount >= 2
 	})
 	if strategy == template.GroupingBundleAll || ((small || move) && fits && work <= targetWork) {
 		ids := make([]int, len(a.files))
@@ -175,7 +175,7 @@ func (a *groupingAnalysis) independent(p partition, groups []indexGroup) bool {
 			return false
 		}
 		second := a.profiles[g.Indices[1]]
-		if first.work+second.work > targetWork || first.dir != second.dir || first.stem != second.stem || (first.test == second.test && first.header == second.header) {
+		if first.work+second.work > targetWork || first.dir != second.dir || first.pairStem != second.pairStem || (first.test == second.test && first.header == second.header) {
 			return false
 		}
 	}

@@ -49,8 +49,10 @@ For eligible inputs, choose locally only when the whole partition is clear:
 
 - Bundle a compact two- or three-file change below `GROUPING_BUNDLE_LINE_THRESHOLD`
   (strictly fewer than 200 added and deleted lines by default), a connected strong
-  component, or a coordinated move with at least two names following the same
-  addition/removal pattern across all files. Check estimated work and hard limits.
+  component, or a coordinated move. A move needs two distinctive names with the
+  same one-way addition/removal pattern across every file. Import-only names,
+  prose and mixed-side occurrences cannot establish a move. Check estimated
+  work and hard limits.
 - Separate self-contained test/source or header/source pairs in distinct top-level
   directories with no competing links. A separate documentation change and code
   change in different roots can also stay separate. Missing edges alone do not
@@ -102,8 +104,8 @@ come from changed syntax scopes. Name matching is not symbol resolution.
 Avoid repeating these matches as shared identifiers or standalone definitions.
 Keep declaration names even without a matching caller when space permits.
 
-The lexical index skips lines over 4 KiB and patches over 256 KiB. It considers
-at most 512 names per file, skips names spanning more than eight files, and
+The lexical index skips lines over 4 KiB and patches over 256 KiB. It tracks
+both sides for the first 512 names per file, skips names spanning more than eight files, and
 omits shared patterns above 256 files or 4 MiB of eligible patches. Prefer short
 ASCII identifiers (up to 64 characters) and filter generic names. Use only
 key-shaped prefixes on JSON lines and simple top-level YAML lines, not their
@@ -124,8 +126,9 @@ unset. The prompt asks for one call with the complete partition, for example
 `{"groups":[{"label":"auth","files":[0,1]}]}`. The arguments are the final answer:
 there is no tool execution loop or follow-up request. Text is never parsed as a
 partition. Missing, multiple, wrong or malformed submissions preserve the local
-partition. Discard duplicate and out-of-range indices and recover missing files
-as singletons. A valid proposal may override local pairs.
+partition. If no index is valid, fall back as well. Otherwise discard duplicate
+and out-of-range indices and recover missing files as singletons. A valid
+proposal may override local pairs.
 The viewer can display archived text responses without using them for dispatch.
 
 For offline replay, set `OCR_GROUPING_REPLAY` to an absolute path to a private JSONL

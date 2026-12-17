@@ -97,6 +97,12 @@ func TestGroupingChangeSummary(t *testing.T) {
 		{".py", "+# note", "Comment-only change"},
 		{".go", "-return 1\n+// note", ""},
 		{".go", "+//go:generate something", ""},
+		{".go", "+// #cgo LDFLAGS: -lm", ""},
+		{".go", "+// +build linux", ""},
+		{".ts", "+/// <reference path=\"./types.d.ts\" />", ""},
+		{".tsx", "+// @ts-nocheck", ""},
+		{".js", "-// @ts-check\n+// ordinary comment", ""},
+		{".ts", "+// ordinary comment", "Comment-only change"},
 		{".py", "+#!/usr/bin/python", ""},
 		{".go", "+  ", ""},
 		{".go", "+//" + strings.Repeat("a", 4097), ""},
@@ -149,12 +155,13 @@ func TestGroupingRelationshipPriority(t *testing.T) {
 	facts := map[int]groupsyntax.Facts{0: {Clean: true, Definitions: names}, 1: {Clean: true, References: names}}
 	a := analyzeGrouping(t.Context(), files, 0, facts)
 	h := a.hints(facts)
-	if len(h.rows) != 2 || !strings.Contains(h.rows[0], "test/source") || h.rows[1] != "- [1] possibly references [0]: FirstSymbol, SecondSymbol, ThirdSymbol" {
+	if len(h.rows) != 3 || !strings.Contains(h.rows[0], "test/source") || h.rows[1] != "- [1] possibly references [0]: FirstSymbol, SecondSymbol, ThirdSymbol" || h.rows[2] != "- [0] Changed definitions: FourthSymbol" {
 		t.Fatalf("lost pair, direction or cap: %v", h.rows)
 	}
 	tpl := groupingSkipTemplate(2, 0)
+	// Leave enough room for the two relationship rows, but not the definition.
 	withoutWork := metadataOnlyMessages(files, tpl)
-	withoutWork[0].Content = buildFileList(files, nil) + evidenceHeader + strings.Join(h.rows, "\n")
+	withoutWork[0].Content = buildFileList(files, nil) + evidenceHeader + strings.Join(h.rows[:2], "\n")
 	got := groupingMessages(files, tpl, groupingPromptTokens(withoutWork), h)
 	if got[0].ExtractText() != withoutWork[0].ExtractText() {
 		t.Errorf("lost a relationship to fit work estimates: %v", got)

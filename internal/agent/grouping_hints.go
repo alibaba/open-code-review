@@ -29,7 +29,7 @@ type groupingHints struct {
 
 var hintName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,63}$`)
 
-// Keep prompt noise filtering separate from the index used for local routing.
+// Generic names can contribute to overlap counts but cannot establish a move.
 func usefulSymbol(name string) bool {
 	if len(name) < 4 || !hintName.MatchString(name) {
 		return false
@@ -155,9 +155,9 @@ func (h *groupingHints) addRelationships(edges []affinityEdge, used map[string]b
 				if !usefulSymbol(name) {
 					continue
 				}
-				used[name] = true
 				if len(refs) < maxPairSymbols && !slices.Contains(refs, name) {
 					refs = append(refs, name)
+					used[name] = true
 				}
 			}
 			if len(refs) > 0 {
@@ -228,6 +228,22 @@ var (
 	yamlKey            = regexp.MustCompile(`^([a-zA-Z_][a-zA-Z0-9_]{0,63})\s*:`)
 )
 
+func commentDirective(text, ext string) bool {
+	if strings.HasPrefix(text, "#!") {
+		return true
+	}
+	switch ext {
+	case ".go":
+		body := strings.TrimSpace(strings.TrimPrefix(text, "//"))
+		return strings.HasPrefix(text, "//go:") || strings.HasPrefix(text, "//line ") || strings.HasPrefix(text, "//export ") ||
+			strings.HasPrefix(body, "#cgo") || strings.HasPrefix(body, "+build")
+	case ".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs":
+		body := strings.TrimSpace(strings.TrimLeft(text, "/"))
+		return strings.HasPrefix(body, "@ts-") || (strings.HasPrefix(text, "///") && strings.HasPrefix(body, "<"))
+	}
+	return false
+}
+
 func changeSummary(patch, ext string) (string, symbolSource) {
 	var key *regexp.Regexp
 	switch ext {
@@ -264,7 +280,7 @@ func changeSummary(patch, ext string) (string, symbolSource) {
 			if text == "" {
 				continue
 			}
-			if strings.HasPrefix(text, prefix) && !strings.HasPrefix(text, "//go:") && !strings.HasPrefix(text, "#!") {
+			if strings.HasPrefix(text, prefix) && !commentDirective(text, ext) {
 				comments = true
 			} else {
 				other = true

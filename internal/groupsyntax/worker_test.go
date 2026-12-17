@@ -116,3 +116,32 @@ func TestWorkerValidation(test *testing.T) {
 		test.Fatalf("worker round trip: %v %s", err, output.String())
 	}
 }
+
+func TestNativeDeclarationRoles(t *testing.T) {
+	if !enabled {
+		t.Skip("native parser not built")
+	}
+	for _, tc := range []struct {
+		name, lang, source, symbol string
+		defined, referenced        bool
+		contracts                  int
+	}{
+		{"declaration only", ".go", "package example\nfunc BuildBuffer() {}", "BuildBuffer", true, false, 0},
+		{"recursive call", ".go", "package example\nfunc BuildBuffer() { BuildBuffer() }", "BuildBuffer", true, true, 0},
+		{"package type", ".go", "package example\ntype Payload struct{}", "Payload", true, false, 1},
+		{"local type", ".go", "package example\nfunc work() { type Payload struct{} }", "Payload", false, false, 1},
+		{"package constant", ".go", "package example\nconst InitialMode = 1", "InitialMode", true, false, 0},
+		{"C struct use", ".c", "struct Widget *ptr;", "Widget", false, true, 0},
+		{"C++ struct use", ".cpp", "struct Widget *ptr;", "Widget", false, true, 0},
+		{"C struct body", ".c", "struct Widget { int count; };", "Widget", true, false, 1},
+		{"C pointer return", ".c", "char *BuildBuffer(void) { return 0; }", "BuildBuffer", true, false, 0},
+		{"C++ nested pointers", ".cpp", "char **BuildBuffer() { return nullptr; }", "BuildBuffer", true, false, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := parse(input{Source: []byte(tc.source + "\n"), Language: tc.lang, Rows: []int{strings.Count(tc.source, "\n")}})
+			if !got.Clean || slices.Contains(got.Definitions, tc.symbol) != tc.defined || slices.Contains(got.References, tc.symbol) != tc.referenced || got.Contracts != tc.contracts {
+				t.Fatalf("wrong role for %s: %+v", tc.symbol, got)
+			}
+		})
+	}
+}

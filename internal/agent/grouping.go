@@ -369,6 +369,10 @@ func parseGroupingResponse(calls []llm.ToolCall, diffs []model.Diff) ([]indexGro
 		}
 	}
 
+	if len(groups) == 0 {
+		return nil, fmt.Errorf("%s returned no valid file indices", groupingToolName)
+	}
+
 	// Files not covered by any group get their own single-file group
 	for i, d := range diffs {
 		if !seen[i] {

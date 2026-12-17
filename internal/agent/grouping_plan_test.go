@@ -225,3 +225,64 @@ func TestGroupingOverflowStaysInsideProposal(t *testing.T) {
 		t.Fatalf("bad hard split: %+v", groups)
 	}
 }
+
+func TestGroupingExactFileReferences(t *testing.T) {
+	for _, tc := range []struct {
+		name, ref string
+		targets   []string
+		want      int
+	}{
+		{"unmatched relative", "./foo.ts", []string{"lib/foo.ts"}, -1},
+		{"exact relative", "./foo.ts", []string{"lib/foo.ts", "foo.ts"}, 2},
+		{"unmatched JS fallback", "./foo.js", []string{"lib/foo.ts"}, -1},
+		{"exact JS fallback", "./foo.js", []string{"lib/foo.ts", "foo.ts"}, 2},
+		{"unique bare name", "foo.ts", []string{"lib/foo.ts"}, 1},
+		{"ambiguous bare name", "foo.ts", []string{"lib/foo.ts", "foo.ts"}, -1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			files := []model.Diff{{NewPath: "main.ts", Diff: "@@ -0,0 +1 @@\n+import { ChangedApi } from \"" + tc.ref + "\";"}}
+			for _, target := range tc.targets {
+				files = append(files, model.Diff{NewPath: target, Diff: "@@ -0,0 +1 @@\n+export function ChangedApi() {}"})
+			}
+			a := analyzeGrouping(t.Context(), files, 0, nil)
+			if tc.want < 0 {
+				if len(a.edges) != 0 {
+					t.Fatalf("unexpected links: %+v", a.edges)
+				}
+				return
+			}
+			if len(a.edges) != 1 || a.edges[0].filePair != pair(0, tc.want) || a.edges[0].score != strongAffinity {
+				t.Fatalf("unexpected links: %+v", a.edges)
+			}
+		})
+	}
+}
+
+func TestGroupingHeaderStem(t *testing.T) {
+	files := []model.Diff{{NewPath: "foo.h"}, {NewPath: "foo.cpp"}, {NewPath: "foo_test.h"}, {NewPath: "foo_test.cpp"}}
+	a := analyzeGrouping(t.Context(), files, 0, nil)
+	got := map[filePair]bool{}
+	for _, e := range a.edges {
+		got[e.filePair] = true
+	}
+	want := map[filePair]bool{pair(0, 1): true, pair(2, 3): true, pair(0, 2): true, pair(1, 3): true}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("unexpected header or test pairs: %v", got)
+	}
+}
+
+func TestGroupingExternalFanout(t *testing.T) {
+	files := []model.Diff{{NewPath: "BuildBuffer.go"}}
+	facts := map[int]groupsyntax.Facts{0: {Clean: true, Definitions: []string{"BuildBuffer"}, References: []string{"BuildBuffer"}}}
+	for i := 1; i <= maxEvidenceFanout+1; i++ {
+		files = append(files, model.Diff{NewPath: string(rune('a'+i)) + ".go"})
+		facts[i] = groupsyntax.Facts{Clean: true, References: []string{"BuildBuffer"}}
+		if i < maxEvidenceFanout {
+			continue
+		}
+		got := analyzeGrouping(t.Context(), files, 0, facts).edges
+		if i == maxEvidenceFanout && len(got) != i || i > maxEvidenceFanout && len(got) != 0 {
+			t.Fatalf("%d external callers: %d links", i, len(got))
+		}
+	}
+}
