@@ -13,7 +13,7 @@ import {
 import type { LoadedDocContent } from './index';
 import type { DocSlug, LocalizedDocs } from './types';
 
-const LANGUAGES = ['en', 'zh', 'ja', 'ko', 'ru', 'tr', 'pt'] as const;
+const LANGUAGES = ['en', 'zh', 'ja', 'ko', 'ru', 'tr', 'pt', 'id'] as const;
 
 /* Keep search result ordering stable as the directory grows. */
 const EXPECTED_SLUG_ORDER: readonly DocSlug[] = [
@@ -41,7 +41,7 @@ const EXPECTED_SLUG_ORDER: readonly DocSlug[] = [
 ];
 
 describe('docs directory', () => {
-  it.each([...LANGUAGES, 'vi', 'id'] as const)('serves quick start and agent setup for %s', async language => {
+  it.each([...LANGUAGES, 'vi'] as const)('serves quick start and agent setup for %s', async language => {
     const docs = await loadLanguageContent(language);
     const english = isPartialLocale(language) ? await loadLanguageContent('en') : undefined;
     for (const slug of ['quickstart', 'agent-skill'] as const) {
@@ -76,7 +76,7 @@ describe('docs directory', () => {
     expect(results.map(r => r.slug)).toEqual([...EXPECTED_SLUG_ORDER]);
   });
 
-  it.each(['en', 'vi', 'id'] as const)('loads and searches the English coding agent overview in %s', async language => {
+  it.each(['en', 'vi'] as const)('loads and searches the English coding agent overview in %s', async language => {
     const docs = await loadLanguageContent(language);
     const english = language === 'en' ? undefined : await loadLanguageContent('en');
     const loaded = { language, docs, english };
