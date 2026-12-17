@@ -316,3 +316,43 @@ func TestParseHunks_MergedTypeChangeQuotedAndUnquotedHeaders(t *testing.T) {
 		t.Fatalf("unexpected second hunk lines: %+v", hunks[1].Lines)
 	}
 }
+
+func TestResolveComment_MergedTypeChangePrefersNewSideWithNewFileContent(t *testing.T) {
+	patch := `diff --git a/paths.txt b/paths.txt
+deleted file mode 120000
+--- a/paths.txt
++++ /dev/null
+@@ -1 +0,0 @@
+-vendor/list.txt
+\ No newline at end of file
+diff --git a/paths.txt b/paths.txt
+new file mode 100644
+--- /dev/null
++++ b/paths.txt
+@@ -0,0 +1,3 @@
++# paths
++src/util.go
++vendor/list.txt`
+
+	merged := mergeTypeChanges(ParsePatch(patch))
+	if len(merged) != 1 {
+		t.Fatalf("expected 1 merged diff, got %d", len(merged))
+	}
+	merged[0].NewFileContent = "# paths\nsrc/util.go\nvendor/list.txt\n"
+
+	cm := &model.LlmComment{Path: "paths.txt", ExistingCode: "vendor/list.txt"}
+	if !ResolveComment(cm, &merged[0]) {
+		t.Fatal("expected ResolveComment to resolve repeated old symlink target in replacement file")
+	}
+	if cm.StartLine != 3 || cm.EndLine != 3 {
+		t.Fatalf("resolved range = %d..%d, want 3..3", cm.StartLine, cm.EndLine)
+	}
+
+	other := &model.LlmComment{Path: "paths.txt", ExistingCode: "src/util.go"}
+	if !ResolveComment(other, &merged[0]) {
+		t.Fatal("expected ResolveComment to resolve non-overlapping replacement line")
+	}
+	if other.StartLine != 2 || other.EndLine != 2 {
+		t.Fatalf("non-overlapping resolved range = %d..%d, want 2..2", other.StartLine, other.EndLine)
+	}
+}
