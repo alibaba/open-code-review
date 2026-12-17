@@ -19,10 +19,7 @@ import (
 	"github.com/alibaba/open-code-review/internal/session"
 )
 
-// End-to-end coverage of the #368 P5 wiring: a real review run against the fake
-// Anthropic server, driven through runReview so review_cmd.go's own Freeze /
-// publish decisions are the thing under test rather than a re-implementation of
-// them.
+// Exercise runReview's own decisions about when to freeze and publish the report.
 
 // runReviewCapturingBoth runs a review and returns (stdout, stderr, error).
 // Both streams are needed because the report has two possible exits and the

@@ -19,10 +19,7 @@ type TestTask struct {
 type LlmConversation struct {
 	Timeout  int           `json:"timeout"`
 	Messages []ChatMessage `json:"messages"`
-	// Tool is offered to the model so the test exercises a tool-call round
-	// trip. A single request cannot detect providers that reject the turn
-	// after a tool call, which is how #1357 passed the test but failed every
-	// review.
+	// Some providers reject only the turn after a tool call.
 	Tool *ToolSpec `json:"tool,omitempty"`
 }
 

@@ -10,7 +10,6 @@ import (
 )
 
 func TestIsEnabled_NotInitialized(t *testing.T) {
-	// Reset global state
 	initialized = false
 	shutdownFuncs = nil
 

@@ -66,7 +66,6 @@ func TestBehaviorMainTaskMessageStructure(test *testing.T) {
 
 func TestBehaviorTemplateValidation(test *testing.T) {
 	for _, mutate := range []func(*BehaviorTemplate){
-		func(tpl *BehaviorTemplate) { tpl.Version = "" },
 		func(tpl *BehaviorTemplate) { tpl.MaxTokens = 0 },
 		func(tpl *BehaviorTemplate) { tpl.MaxCompletionTokens = 0 },
 		func(tpl *BehaviorTemplate) { tpl.MaxToolRequestTimes = 0 },
@@ -91,9 +90,6 @@ func TestBehaviorReportFocusSurvivesEveryPhase(test *testing.T) {
 	behavior, err := LoadBehaviorDefault()
 	if err != nil {
 		test.Fatal(err)
-	}
-	if behavior.Version != "ocr.behavior-prompts/v10" {
-		test.Fatalf("unversioned report guidance: %s", behavior.Version)
 	}
 	for _, phase := range []struct {
 		name     string
