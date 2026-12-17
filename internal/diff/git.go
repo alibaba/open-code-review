@@ -242,7 +242,7 @@ func (p *Provider) GetDiffSet(ctx context.Context) (DiffSet, error) {
 		// emits a combined diff ("diff --cc"), which ParseDiffText cannot
 		// parse — the commit would silently yield zero reviewable diffs.
 		// Diffs against the first parent instead, in regular unified format.
-		out, stderr, err := p.runGitSplit(ctx, "-c", "core.quotepath=false", "show", "--no-ext-diff", "--no-textconv", "--find-renames", "--src-prefix=a/", "--dst-prefix=b/", "--no-color", "--diff-merges=first-parent", "-U"+fmt.Sprint(DiffContextLines), "--end-of-options", p.commit)
+		out, stderr, err := p.runGitSplit(ctx, "-c", "core.quotepath=false", "show", "--format=", "--no-ext-diff", "--no-textconv", "--find-renames", "--src-prefix=a/", "--dst-prefix=b/", "--no-color", "--diff-merges=first-parent", "-U"+fmt.Sprint(DiffContextLines), "--end-of-options", p.commit)
 		if err != nil {
 			return DiffSet{}, gitFailure("git show", stderr, err)
 		}
