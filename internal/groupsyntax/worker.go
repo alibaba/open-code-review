@@ -40,9 +40,6 @@ type Facts struct {
 	Clean       bool
 	Definitions []string
 	References  []string
-	Functions   int
-	Branches    int
-	Contracts   int
 }
 
 var parse func(input) Facts
@@ -149,8 +146,7 @@ func validate(batch []input, data []byte) map[int]Facts {
 	}
 	result := make(map[int]Facts)
 	for index, facts := range reply {
-		if facts.ID != batch[index].ID || len(facts.Definitions) > maxNames || len(facts.References) > maxNames ||
-			min(facts.Functions, facts.Branches, facts.Contracts) < 0 || max(facts.Functions, facts.Branches, facts.Contracts) > maxSource {
+		if facts.ID != batch[index].ID || len(facts.Definitions) > maxNames || len(facts.References) > maxNames {
 			return nil
 		}
 		for _, names := range [][]string{facts.Definitions, facts.References} {

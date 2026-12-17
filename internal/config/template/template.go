@@ -112,6 +112,8 @@ func (s GroupingStrategy) String() string {
 	}
 }
 
+// GroupingPlan applies configuration thresholds only. GroupingViaLLM permits
+// a request when the agent cannot resolve the partition locally.
 func (t Template) GroupingPlan(fileCount int, totalChanged int64) GroupingStrategy {
 	if t.GroupingMinFiles <= 0 || fileCount >= t.GroupingMinFiles {
 		return GroupingViaLLM

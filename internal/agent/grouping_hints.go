@@ -21,11 +21,7 @@ const (
 	maxFileSymbols = 5
 )
 
-type groupingHints struct {
-	profiles      []fileProfile
-	rows          []string
-	relationships int
-}
+type groupingHints []string
 
 var hintName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,63}$`)
 
@@ -46,20 +42,19 @@ func usefulSymbol(name string) bool {
 }
 
 func (h *groupingHints) add(format string, args ...any) {
-	if len(h.rows) < maxEvidenceRows {
-		h.rows = append(h.rows, "- "+fmt.Sprintf(format, args...))
+	if len(*h) < maxEvidenceRows {
+		*h = append(*h, "- "+fmt.Sprintf(format, args...))
 	}
 }
 
 func (a *groupingAnalysis) hints(facts map[int]groupsyntax.Facts) groupingHints {
 	if len(a.files) > maxEvidenceFiles {
-		return groupingHints{}
+		return nil
 	}
-	h := groupingHints{profiles: a.profiles}
+	var h groupingHints
 	used := make(map[string]bool)
 	h.addRelationships(a.edges, used)
-	h.relationships = len(h.rows)
-	if len(h.rows) == maxEvidenceRows {
+	if len(h) == maxEvidenceRows {
 		return h
 	}
 
@@ -132,7 +127,7 @@ func (a *groupingAnalysis) hints(facts map[int]groupsyntax.Facts) groupingHints 
 
 func (h *groupingHints) addRelationships(edges []affinityEdge, used map[string]bool) {
 	for _, e := range edges {
-		if len(h.rows) == maxEvidenceRows {
+		if len(*h) == maxEvidenceRows {
 			return
 		}
 		if e.reason != "" {

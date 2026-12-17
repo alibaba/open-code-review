@@ -98,8 +98,7 @@ func parseNative(item input) Facts {
 					declare(name, value != nil && value.Kind() == "arrow_function" && (scope == "program" || scope == "export_statement"))
 				}
 			}
-		case "function_declaration", "method_declaration", "function_definition", "function_item", "method_definition", "method", "arrow_function", "constructor_declaration":
-			facts.Functions++
+		case "function_declaration", "method_declaration", "function_definition", "function_item", "method_definition", "method", "constructor_declaration":
 			name := node.ChildByFieldName("name")
 			if name == nil && (item.Language == ".c" || item.Language == ".cpp") {
 				name = node.ChildByFieldName("declarator")
@@ -128,15 +127,8 @@ func parseNative(item input) Facts {
 			if (node.Kind() == "struct_specifier" || node.Kind() == "class_specifier") && node.ChildByFieldName("body") == nil {
 				break
 			}
-			if starts {
-				facts.Contracts++
-			}
 			local := item.Language == ".go" && (node.Kind() == "type_spec" || node.Kind() == "type_alias") && !packageSpec(node)
 			declare(node.ChildByFieldName("name"), starts && !local)
-		case "if_statement", "if_expression", "for_statement", "while_statement", "switch_case", "expression_case", "match_arm", "conditional_expression", "if", "for", "while":
-			if starts {
-				facts.Branches++
-			}
 		case "identifier", "type_identifier", "field_identifier", "property_identifier", "constant", "name":
 			if !declarations[node.Id()] {
 				addName(&facts.References, node, item.Source)

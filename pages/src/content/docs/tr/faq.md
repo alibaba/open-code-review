@@ -217,7 +217,7 @@ Ana döngüde LLM çağrıları `llm.request` span'leri ve metrikler üretir. `o
 - En büyük dosyası ≥ 50 değişen satır olan veya 2+ dosyası toplam ≥ 100 satır değişen gruplar planlanır. Grup başına ek LLM çağrısı gerektiğinden eşikleri **yükseltmek** maliyeti düşürür; düşürmek artırır. Sıfırda davranışları farklıdır: `PLAN_MODE_LINE_THRESHOLD` ≤ 0, *her zaman planla* demektir ve en pahalı ayardır; `PLAN_MODE_GROUP_LINE_THRESHOLD` = 0 grup eşiğini kapatır. Grup eşiği tek tetikleyiciyse plan çağrısı tasarruf edilir. Tetikleme kuralları için yukarıdaki plan aşaması sorusuna bakın.
 - `MAX_TOOL_REQUEST_TIMES = 100` geniş bir bütçedir. Tüm turları kullanan model, 3 turda bitirenden daha uzun konuşma ve fazla token üretir. Güçlü modeller genellikle daha hızlı bitirir. Sınır hatasını aşmak için `--max-tools` artırırsanız grup maliyetinin yaklaşık doğrusal artmasını bekleyin.
 - Bellek sıkıştırma da LLM çağrısıdır; uzun alt görevler inceleme yanında sıkıştırma turlarının maliyetini öder.
-- Birden fazla dosyada ilişkiler belirsizse veya iş yükü fazlaysa paralel inceleme öncesinde bir gruplama isteği gönderilebilir. `submit_review_groups` argümanları kısa olsa bile akıl yürütme uzun sürebilir. Oturum görüntüleyicisinde süreyi ve çıktı token sayısını kontrol edin.
+- Birden fazla dosyada ilişkiler belirsizse paralel inceleme öncesinde bir gruplama isteği gönderilebilir. `submit_review_groups` argümanları kısa olsa bile akıl yürütme uzun sürebilir. Oturum görüntüleyicisinde süreyi ve çıktı token sayısını kontrol edin.
 
 ### LLM çağrılarını nasıl azaltırım? {#how-do-i-reduce-llm-calls}
 

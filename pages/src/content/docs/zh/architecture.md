@@ -95,9 +95,9 @@ per-file 过滤，并由 `default_path` 排除：`vendor/pkg/x.go` 报告为
 
 `groupDiffs` 直接分发单个文件。入选文件有两个或更多时，先在本地识别实现与测试、头文件与实现、显式文件引用等关联。启用 CGO 的构建可通过短生命周期的独立进程，用 Tree-sitter 分析已有文件快照。缺少快照、语言不支持、解析失败或未启用 CGO 时，仍可使用路径和 diff 线索。
 
-分组明确时，OCR 在本地处理。2–3 个文件且增删合计不足 200 行时通常合并评审。若关联不明确或工作量较大，`GROUPING_TASK` 最多发送一次请求，提供完整的文件编号列表和可选的关联、工作量提示，不发送补丁正文。
+OCR 在本地处理明确的分组。2–3 个文件且增删合计不足 200 行时通常合并评审。两个强关联文件即使超过该阈值也可合组，但多个文件形成依赖链并不代表它们应当全部合组。分组不明确时，`GROUPING_TASK` 最多发送一次请求，提供完整的文件编号列表和可选的变更线索，不发送补丁正文。
 
-模型调用一次 `submit_review_groups`，提交失败则使用本地方案。每个文件恰好归属一组。`groupingAnalysis.validate` 仅在超过每组 10 个文件或预估提示词预算时拆分模型提案，不会仅因工作量估算而拆分。
+模型调用一次 `submit_review_groups`，提交失败则使用本地方案。每个文件恰好归属一组。`groupingAnalysis.validate` 仅在超过每组 10 个文件或预估提示词预算时拆分模型提案。
 
 ## 每组子任务：plan + main
 
@@ -281,7 +281,7 @@ if countMessagesTokens(messages) > tokenLimit {
 | `{{system_rule}}` | 从四层链解析出的规则正文。 |
 | `{{change_files}}` | 本次变更中**不属于当前组**的其他文件的状态 + 路径。 |
 | `{{diffs}}` | 当前组内所有文件的 diff，逐个包在 `<file>` 元素中，整体放在 `<review_files>` 里。 |
-| `{{file_list}}` | 带编号的路径、状态和 `+/-` 行数。可选提示包括工作量估算、文件关系、符号名和配置键名，不包含配置值。 |
+| `{{file_list}}` | 带编号的路径、状态和 `+/-` 行数。可选提示包括文件关系、符号名和配置键名，不包含配置值。 |
 | `{{plan_guidance}}` | plan 阶段的输出，plan 被跳过时移除。 |
 | `{{confirmed_comments}}` | 前几轮已确认的发现；第 1 轮为空并被移除。 |
 | `{{plan_tools}}` | plan 阶段工具定义的纯文本（由 `formatToolDefs` 渲染），用于 `PLAN_TASK` system prompt。 |

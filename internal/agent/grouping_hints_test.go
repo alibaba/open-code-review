@@ -5,7 +5,7 @@ package agent
 
 import (
 	"fmt"
-	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -27,7 +27,7 @@ func TestGroupingNamedEvidence(t *testing.T) {
 	a := analyzeGrouping(t.Context(), files, 10000, facts)
 	h := a.hints(facts)
 	prompt := groupingMessages(files, groupingSkipTemplate(2, 200), 10000, h)[0].ExtractText()
-	for _, want := range []string{"[0] possibly references [1]: FetchItems", "[1] possibly references [0]: RunClient", "[0, 1] Removed: OldClient", "[0, 1] Added: SharedOption", "[2 -> 3] Possible migration: MovedPolicy", "[3 -> 2] Possible migration: OtherPolicy", "[1] Changed definitions: ServerConfig", "(+1/-1) work="} {
+	for _, want := range []string{"[0] possibly references [1]: FetchItems", "[1] possibly references [0]: RunClient", "[0, 1] Removed: OldClient", "[0, 1] Added: SharedOption", "[2 -> 3] Possible migration: MovedPolicy", "[3 -> 2] Possible migration: OtherPolicy", "[1] Changed definitions: ServerConfig", "(+1/-1)\n"} {
 		if !strings.Contains(prompt, want) {
 			t.Errorf("missing %q in %s", want, prompt)
 		}
@@ -42,7 +42,7 @@ func TestGroupingNamedEvidence(t *testing.T) {
 			t.Errorf("unexpected %s in %s", bad, prompt)
 		}
 	}
-	if got := a.hints(facts); !reflect.DeepEqual(h, got) {
+	if got := a.hints(facts); !slices.Equal(h, got) {
 		t.Fatal("rendering mutated the input evidence")
 	}
 }
@@ -52,8 +52,8 @@ func TestGroupingLexicalEvidence(t *testing.T) {
 	for range 10 {
 		h := analyzeGrouping(t.Context(), files, 0, nil).hints(nil)
 		want := []string{"- [0, 2] Added: ExtraName, NewAPI", "- [0, 2] Removed: OldAPI", "- [0, 2, 3] Shared: SharedName"}
-		if !reflect.DeepEqual(h.rows, want) {
-			t.Fatalf("unstable or ambiguous lexical hints: %v", h.rows)
+		if !slices.Equal(h, want) {
+			t.Fatalf("unstable or ambiguous lexical hints: %v", h)
 		}
 	}
 }
@@ -67,16 +67,16 @@ func TestGroupingHintDataBoundaries(t *testing.T) {
 		{NewPath: "c.go", Diff: "@@ -0,0 +1 @@\n+func SharedHandler() { log(\"PrivateValue\") } // NewNote"},
 	}
 	facts := map[int]groupsyntax.Facts{3: {Clean: true, Definitions: []string{"Context", "Template", "Diff", "func", "Unsafe\n[0]", strings.Repeat("A", 65), "A.B", "$foo", "4bad", "SafeFunction"}}}
-	rows := analyzeGrouping(t.Context(), files, 0, facts).hints(facts).rows
+	rows := analyzeGrouping(t.Context(), files, 0, facts).hints(facts)
 	want := []string{"- [0] Changed config keys: MAX_FILES", "- [1] Changed config keys: enabled, script", "- [2] Comment-only change", "- [3] Changed definitions: SafeFunction"}
-	if !reflect.DeepEqual(rows, want) {
+	if !slices.Equal(rows, want) {
 		t.Fatalf("unexpected content: %v", rows)
 	}
 	for _, body := range []string{"/*\n+PrivateValue\n+*/", "var text = `\n+PrivateValue\n+`", "// CommentName", "func() { return Context }"} {
 		file := model.Diff{NewPath: "a.go", Diff: "@@ -0,0 +1 @@\n+" + body}
 		h := analyzeGrouping(t.Context(), []model.Diff{file, file}, 0, nil).hints(nil)
-		if strings.Contains(strings.Join(h.rows, "\n"), "[0, 1]") {
-			t.Errorf("not a code relationship: %v", h.rows)
+		if strings.Contains(strings.Join(h, "\n"), "[0, 1]") {
+			t.Errorf("not a code relationship: %v", h)
 		}
 	}
 }
@@ -86,8 +86,8 @@ func TestGroupingSingleLineLiteral(t *testing.T) {
 	peer := file
 	peer.NewPath = "b.go"
 	h := analyzeGrouping(t.Context(), []model.Diff{file, peer}, 0, nil).hints(nil)
-	if len(h.rows) != 2 || !strings.Contains(h.rows[0], "CurrentHandler") || !strings.Contains(h.rows[1], "PreviousHandler") {
-		t.Fatalf("lost evidence around a literal: %v", h.rows)
+	if len(h) != 2 || !strings.Contains(h[0], "CurrentHandler") || !strings.Contains(h[1], "PreviousHandler") {
+		t.Fatalf("lost evidence around a literal: %v", h)
 	}
 }
 
@@ -135,8 +135,8 @@ func TestGroupingHintBudget(t *testing.T) {
 	}
 	tpl := groupingSkipTemplate(2, 200)
 	h := analyzeGrouping(t.Context(), files, 0, facts).hints(facts)
-	if len(h.rows) != maxEvidenceRows || strings.Count(h.rows[0], "Symbol") != maxFileSymbols {
-		t.Fatalf("uncapped hints: %v", h.rows)
+	if len(h) != maxEvidenceRows || strings.Count(h[0], "Symbol") != maxFileSymbols {
+		t.Fatalf("uncapped hints: %v", h)
 	}
 	base := groupingPromptTokens(metadataOnlyMessages(files, tpl))
 	for _, extra := range []int{0, 50, 200, 500, maxHintTokens, 3000} {
@@ -145,11 +145,11 @@ func TestGroupingHintBudget(t *testing.T) {
 		if cost := groupingPromptTokens(got); cost > base+min(extra, maxHintTokens) || !hasAllGroupingFiles(prompt, files) {
 			t.Fatalf("budget=%d cost=%d missing files or over budget", base+extra, cost)
 		}
-		if extra >= maxHintTokens && !strings.Contains(prompt, h.rows[0]) {
+		if extra >= maxHintTokens && !strings.Contains(prompt, h[0]) {
 			t.Fatal("lost all evidence on truncation")
 		}
 	}
-	if h := analyzeGrouping(t.Context(), make([]model.Diff, maxEvidenceFiles+1), 0, nil).hints(nil); len(h.rows) > 0 || len(h.profiles) > 0 {
+	if h := analyzeGrouping(t.Context(), make([]model.Diff, maxEvidenceFiles+1), 0, nil).hints(nil); len(h) > 0 {
 		t.Fatal("unbounded enrichment")
 	}
 }
@@ -160,16 +160,16 @@ func TestGroupingRelationshipPriority(t *testing.T) {
 	facts := map[int]groupsyntax.Facts{0: {Clean: true, Definitions: names}, 1: {Clean: true, References: names}}
 	a := analyzeGrouping(t.Context(), files, 0, facts)
 	h := a.hints(facts)
-	if len(h.rows) != 3 || !strings.Contains(h.rows[0], "test/source") || h.rows[1] != "- [1] possibly references [0]: FirstSymbol, SecondSymbol, ThirdSymbol" || h.rows[2] != "- [0] Changed definitions: FourthSymbol" {
-		t.Fatalf("lost pair, direction or cap: %v", h.rows)
+	if len(h) != 3 || !strings.Contains(h[0], "test/source") || h[1] != "- [1] possibly references [0]: FirstSymbol, SecondSymbol, ThirdSymbol" || h[2] != "- [0] Changed definitions: FourthSymbol" {
+		t.Fatalf("lost pair, direction or cap: %v", h)
 	}
 	tpl := groupingSkipTemplate(2, 0)
 	// Leave enough room for the two relationship rows, but not the definition.
-	withoutWork := metadataOnlyMessages(files, tpl)
-	withoutWork[0].Content = buildFileList(files, nil) + evidenceHeader + strings.Join(h.rows[:2], "\n")
-	got := groupingMessages(files, tpl, groupingPromptTokens(withoutWork), h)
-	if got[0].ExtractText() != withoutWork[0].ExtractText() {
-		t.Errorf("lost a relationship to fit work estimates: %v", got)
+	relationships := metadataOnlyMessages(files, tpl)
+	relationships[0].Content = buildFileList(files) + evidenceHeader + strings.Join(h[:2], "\n")
+	got := groupingMessages(files, tpl, groupingPromptTokens(relationships), h)
+	if got[0].ExtractText() != relationships[0].ExtractText() {
+		t.Errorf("lost a relationship to fit lower priority evidence: %v", got)
 	}
 }
 

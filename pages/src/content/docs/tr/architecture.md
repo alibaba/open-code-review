@@ -68,9 +68,9 @@ Token harcamadan tüm filtre sonucunu görmek için `ocr review --preview` çal�
 
 `groupDiffs` tek dosyayı doğrudan incelemeye gönderir. Birden fazla dosya varsa uygulama ile testler, başlıklar ile kaynak kod ve açık dosya başvuruları arasındaki ilişkileri yerel olarak arar. CGO derlemeleri, mevcut anlık görüntüleri kısa ömürlü ayrı bir süreçte Tree-sitter ile inceleyebilir. CGO kapalıysa, görüntü yoksa, dil desteklenmiyorsa veya ayrıştırma başarısız olursa yollar ve diff kullanılır.
 
-OCR belirgin grupları yerel olarak oluşturur. Toplamda 200 satırdan az değişen 2–3 dosya genellikle birlikte incelenir. İlişkiler belirsizse veya iş yükü fazlaysa `GROUPING_TASK` tüm numaralı dosyaları ve isteğe bağlı ilişki ve iş yükü ipuçlarını tek istekte gönderebilir. Yama metni gönderilmez.
+OCR belirgin grupları yerel olarak oluşturur. Toplamda 200 satırdan az değişen 2–3 dosya genellikle birlikte incelenir. Güçlü bir bağı olan iki dosya bu eşiğin üzerinde de birlikte kalabilir, ancak bir bağımlılık zinciri tek başına tüm dosyaları birleştirmek için yeterli değildir. Gruplama belirsizse `GROUPING_TASK` numaralı dosya listesinin tamamını ve isteğe bağlı değişiklik ipuçlarını tek istekte gönderebilir. Yama metni gönderilmez.
 
-Model `submit_review_groups` aracını bir kez çağırır. Hata olursa yerel gruplar kullanılır. Her dosya yalnızca bir gruba aittir. `groupingAnalysis.validate` öneriyi yalnızca 10 dosya sınırı veya tahmini istem bütçesi aşılırsa böler; iş yükü tahmini tek başına yeterli değildir.
+Model `submit_review_groups` aracını bir kez çağırır. Hata olursa yerel gruplar kullanılır. Her dosya yalnızca bir gruba aittir. `groupingAnalysis.validate` öneriyi yalnızca 10 dosya sınırı veya tahmini istem bütçesi aşılırsa böler.
 
 ## Grup başına alt görev: planlama ve ana döngü {#per-group-subtask-plan-main}
 
@@ -217,7 +217,7 @@ Her istem, şablon dizinindeki `.md` dosyalarını gösteren `{role, prompt_file
 | `{{plan_tools}}` | `formatToolDefs` tarafından düz metne dönüştürülen planlama araçları; `PLAN_TASK` sistem isteminde kullanılır. |
 | `{{requirement_background}}` | `--background` veya `--background-file` ile sağlanan bağlam; dosya önceliklidir. |
 | `{{current_system_date_time}}` | Çalıştırmanın yerel tarih ve saati; `YYYY-MM-DD HH:MM`, saniye ve saat dilimi olmadan. |
-| `{{file_list}}` | Numaralı yollar, durum ve `+/-` satır sayıları. İsteğe bağlı ipuçları tahmini iş yükünü, dosya ilişkilerini, sembol adlarını ve yapılandırma anahtarlarını içerir, değerlerini içermez. |
+| `{{file_list}}` | Numaralı yollar, durum ve `+/-` satır sayıları. İsteğe bağlı ipuçları dosya ilişkilerini, sembol adlarını ve yapılandırma anahtarlarını içerir, değerlerini içermez. |
 | `{{context}}` | Yalnızca sıkıştırmada: özetlenecek XML mesajları. |
 | `{{path}}` | `REVIEW_FILTER_TASK` için grup anahtarı; sıralı yolların virgülle birleşimi. |
 | `{{comments}}` | `REVIEW_FILTER_TASK` için biriken yorumlar (JSON). |

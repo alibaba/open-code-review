@@ -42,24 +42,14 @@ func TestLocalAffinity(test *testing.T) {
 	}
 }
 
-func TestGroupingWorkload(test *testing.T) {
+func TestGroupingTestNames(t *testing.T) {
 	for _, name := range []string{"test-parser.js", "test_parser.py", "ParserTest.java", "parser_test.go", "parser.spec.ts"} {
-		info := profile(model.Diff{NewPath: name, Insertions: 100}, groupsyntax.Facts{Clean: true, Functions: 10, Branches: 5})
-		if !info.test || info.work != 24 {
-			test.Fatalf("unexpected test workload for %s: %+v", name, info)
+		if !profile(name).test {
+			t.Errorf("missed test file %s", name)
 		}
 	}
-	if info := profile(model.Diff{NewPath: "latest.go", Insertions: 100}, groupsyntax.Facts{}); info.test || info.work != 20 {
-		test.Fatalf("unexpected fallback: %+v", info)
-	}
-	file := model.Diff{NewPath: "planner.go", Insertions: 260, Diff: "@@ -0,0 +1,260 @@", IsNew: true}
-	facts := groupsyntax.Facts{Clean: true, Functions: 9, Branches: 52, Contracts: 3}
-	if work := profile(file, facts).work; work != 45 {
-		test.Fatalf("unexpected new file work: %d", work)
-	}
-	file.IsNew = false
-	if work := profile(file, facts).work; work != 58 {
-		test.Fatalf("unexpected modified file work: %d", work)
+	if profile("latest.go").test {
+		t.Fatal("mistook latest.go for a test")
 	}
 }
 
@@ -84,7 +74,7 @@ func TestGroupingFullProposal(t *testing.T) {
 				t.Fatalf("called=%t groups=%v", client.called, got)
 			}
 			prompt := client.gotReq.Messages[0].ExtractText()
-			if !hasAllGroupingFiles(prompt, files) || !strings.Contains(prompt, "test/source") || !strings.Contains(prompt, " work=") || strings.Contains(prompt, "Keep together") {
+			if !hasAllGroupingFiles(prompt, files) || !strings.Contains(prompt, "test/source") || strings.Contains(prompt, "Keep together") {
 				t.Fatalf("unexpected prompt: %s", prompt)
 			}
 		})
@@ -104,13 +94,12 @@ func TestGroupingAdaptiveDefault(t *testing.T) {
 	}{
 		{"small unknown", []model.Diff{{NewPath: "a.go", Insertions: 199}, {NewPath: "b.go"}}, false, 1},
 		{"ambiguous at threshold", []model.Diff{{NewPath: "a.go", Insertions: 200}, {NewPath: "b.go"}}, true, 2},
-		{"connected above threshold", []model.Diff{{NewPath: "a.go", Insertions: 250}, {NewPath: "a_test.go"}}, false, 1},
+		{"direct reference above threshold", []model.Diff{{NewPath: "main.c", Insertions: 250, Diff: "@@ -0,0 +1 @@\n+#include \"client.h\""}, {NewPath: "client.h"}}, false, 1},
 		{"incomplete pair", []model.Diff{{NewPath: "a.go", Insertions: 250}, {NewPath: "a_test.go"}, {NewPath: "caller.go"}}, true, 2},
-		{"overload risk", []model.Diff{{NewPath: "a.go", Insertions: 3000}, {NewPath: "a_test.go"}}, true, 1},
+		{"large direct pair", []model.Diff{{NewPath: "a.go", Insertions: 3000}, {NewPath: "a_test.go"}}, false, 1},
 		{"pairs in one module", []model.Diff{{NewPath: "a.go"}, {NewPath: "a_test.go"}, {NewPath: "b.go"}, {NewPath: "b_test.go"}}, true, 2},
-		{"independent pairs", []model.Diff{{NewPath: "lib/a.go"}, {NewPath: "lib/a_test.go"}, {NewPath: "cli/b.cc"}, {NewPath: "cli/b.h"}}, false, 2},
+		{"independent pairs", []model.Diff{{NewPath: "lib/a.go", Insertions: 3000}, {NewPath: "lib/a_test.go"}, {NewPath: "cli/b.cc"}, {NewPath: "cli/b.h"}}, false, 2},
 		{"cross module evidence", []model.Diff{{NewPath: "lib/a.go", Diff: "@@ -0,0 +1 @@\n+SharedAPI(OtherAPI)"}, {NewPath: "lib/a_test.go"}, {NewPath: "cli/b.cc", Diff: "@@ -0,0 +1 @@\n+SharedAPI(OtherAPI)"}, {NewPath: "cli/b.h"}}, true, 2},
-		{"one complete feature", []model.Diff{{NewPath: "lib/a.go", Diff: "@@ -0,0 +1 @@\n+\"./b.go\""}, {NewPath: "lib/a_test.go"}, {NewPath: "lib/b.go"}, {NewPath: "lib/b_test.go"}}, false, 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			client := &fakeGroupingClient{}
@@ -122,14 +111,38 @@ func TestGroupingAdaptiveDefault(t *testing.T) {
 	}
 }
 
+func TestGroupingLinkedPairs(t *testing.T) {
+	files := []model.Diff{
+		{NewPath: "lib/view.cpp", Diff: "@@ -0,0 +1 @@\n+#include \"util.h\"", Insertions: 1},
+		{NewPath: "lib/view.h"},
+		{NewPath: "lib/util.cpp"},
+		{NewPath: "lib/util.h"},
+	}
+	tpl := groupingSkipTemplate(2, 200)
+	client := &fakeGroupingClient{toolCalls: groupingCalls(`{"groups":[{"label":"a","files":[0,1]},{"label":"b","files":[2,3]}]}`)}
+	got := groupDiffs(t.Context(), files, client, "fake", tpl, 10000, nil).groups
+	if !client.called || !hasAllGroupingFiles(client.gotReq.Messages[0].ExtractText(), files) {
+		t.Fatal("linked pairs must be considered together by the model")
+	}
+	if len(got) != 2 || !reflect.DeepEqual(got[0].Diffs, files[:2]) || !reflect.DeepEqual(got[1].Diffs, files[2:]) {
+		t.Fatalf("a cross-pair link overrode the submitted groups: %+v", got)
+	}
+	client = &fakeGroupingClient{}
+	got = groupDiffs(t.Context(), files, client, "fake", tpl, 10000, nil).groups
+	if !client.called || len(got) != 1 || !reflect.DeepEqual(got[0].Diffs, files) {
+		t.Fatalf("lost the local fallback: %+v", got)
+	}
+}
+
 func TestGroupingHints(t *testing.T) {
 	files := []model.Diff{{NewPath: "caller.go"}, {NewPath: "service.go"}, {NewPath: "service_test.go"}}
-	facts := map[int]groupsyntax.Facts{0: {Clean: true, References: []string{"ChangedHandler"}}, 1: {Clean: true, Functions: 2, Branches: 1, Definitions: []string{"ChangedHandler"}}}
+	facts := map[int]groupsyntax.Facts{0: {Clean: true, References: []string{"ChangedHandler"}}, 1: {Clean: true, Definitions: []string{"ChangedHandler"}}}
 	a := analyzeGrouping(t.Context(), files, 0, facts)
 	hints := a.hints(facts)
 	tpl := groupingSkipTemplate(2, 0)
 	prompt := groupingMessages(files, tpl, 0, hints)[0].ExtractText()
-	if !strings.Contains(prompt, "[0] possibly references [1]: ChangedHandler") || !strings.Contains(prompt, "work=") || strings.Contains(prompt, "2/1/0") {
+	want := buildFileList(files) + evidenceHeader + "- [1] forms a test/source pair with [2]\n- [0] possibly references [1]: ChangedHandler"
+	if prompt != want {
 		t.Fatalf("unexpected prompt: %s", prompt)
 	}
 	base := metadataOnlyMessages(files, tpl)
@@ -148,7 +161,7 @@ func TestGroupingHardLimitsOnly(t *testing.T) {
 	tpl := groupingSkipTemplate(4, 200)
 	got := groupDiffs(t.Context(), files, client, "fake", tpl, 10000, nil).groups
 	if !client.called || len(got) != 1 || got[0].Label != "all" || !reflect.DeepEqual(got[0].Diffs, files) {
-		t.Fatalf("work vetoed proposal: %v", got)
+		t.Fatalf("unexpected split of a large proposal: %v", got)
 	}
 	limit := promptOverheadTokens + 2*llm.CountTokens(patch)
 	got = groupDiffs(t.Context(), files, client, "fake", tpl, limit, nil).groups
@@ -165,14 +178,18 @@ func TestGroupingCoordinatedMove(t *testing.T) {
 		{NewPath: "new.h", Diff: "@@ -0,0 +1 @@\n+RunTask(TaskState)"},
 	}
 	tpl := groupingSkipTemplate(2, 200)
+	files[0].Deletions = 250
 	client := &fakeGroupingClient{}
-	if result := groupDiffs(t.Context(), files, client, "fake", tpl, 10000, nil); client.called || len(result.groups) != 1 {
-		t.Fatal("missed a complete move")
+	pair := []model.Diff{files[0], files[2]}
+	if result := groupDiffs(t.Context(), pair, client, "fake", tpl, 10000, nil); client.called || len(result.groups) != 1 {
+		t.Fatal("missed a direct move above the line threshold")
 	}
-	files = append(files, model.Diff{NewPath: "elsewhere.go"})
-	groupDiffs(t.Context(), files, client, "fake", tpl, 10000, nil)
+	result := groupDiffs(t.Context(), files, client, "fake", tpl, 10000, nil)
 	if !client.called || !hasAllGroupingFiles(client.gotReq.Messages[0].ExtractText(), files) {
-		t.Fatal("a partial move hid an unresolved file")
+		t.Fatal("a multi-source move needs the complete file list")
+	}
+	if len(result.groups) != 2 || fileGroupKey(result.groups[0].Diffs) != "old.cc,old.h" || fileGroupKey(result.groups[1].Diffs) != "new.cc,new.h" {
+		t.Fatalf("lost header pairs on fallback: %+v", result.groups)
 	}
 }
 
@@ -202,8 +219,8 @@ func TestGroupingSyntaxRegistration(t *testing.T) {
 	}
 	tpl := groupingSkipTemplate(2, 200)
 	a := analyzeGrouping(t.Context(), files, 0, facts)
-	if groups, ok := a.localGroups(tpl, 290); !ok || len(groups) != 1 {
-		t.Fatalf("unexpected registration groups: %+v", groups)
+	if groups, ok := a.localGroups(tpl, 290); ok || len(groups) != 1 {
+		t.Fatalf("a multi-file dependency should only be a fallback: %+v", groups)
 	}
 	files = append(files, model.Diff{NewPath: "unknown.json"})
 	a = analyzeGrouping(t.Context(), files, 0, facts)

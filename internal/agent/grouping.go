@@ -55,7 +55,7 @@ var groupingTools = []llm.ToolDef{{
 
 const smallChangeSetLabel = "small change set"
 
-// FileGroup is a set of semantically related diffs to be reviewed in one LLM call.
+// FileGroup is a set of semantically related diffs reviewed by one agent.
 type FileGroup struct {
 	Label string
 	Diffs []model.Diff
@@ -95,16 +95,7 @@ type groupingSessionOpts struct {
 
 func groupDiffs(ctx context.Context, diffs []model.Diff, client llm.LLMClient, modelName string, tpl template.Template, tokenLimit int, sessOpts *groupingSessionOpts) groupDiffsResult {
 	if len(diffs) <= 1 {
-		// Nothing to partition, whatever the thresholds say. This short-circuit is
-		// unconditional and must stay ahead of GroupingPlan, which returns
-		// GroupingViaLLM once GroupingMinFiles is 0 — that would send a grouping
-		// call for a single file. Keeping it here also keeps the group's label as
-		// the file path rather than smallChangeSetLabel.
-		//
-		// The skip is still reported: someone counting skipped groupings must not
-		// have to know about a hidden path. Telemetry only, though — it is
-		// aggregated and has to be complete, whereas a reader of the terminal does
-		// not need telling that one file needs no partition.
+		// Report single files for telemetry without a terminal message.
 		if len(diffs) == 1 {
 			totalChanged, _ := diffsChurn(diffs)
 			emitGroupingSkipped(ctx, template.GroupingPerFile, len(diffs), totalChanged, tpl)
@@ -166,14 +157,6 @@ func groupDiffs(ctx context.Context, diffs []model.Diff, client llm.LLMClient, m
 	return groupDiffsResult{groups: groups}
 }
 
-// emitGroupingSkipped records a partition that was decided without an LLM round
-// trip. Both skip paths report through here so their attribute sets cannot drift
-// apart.
-//
-// The count rides on file.count, not group.file_count: the event fires before any
-// FileGroup exists, so it describes the change set the way review.started does,
-// rather than the group-scoped spans that pair group.file_count with a
-// group.label there is none of here.
 func emitGroupingSkipped(ctx context.Context, strategy template.GroupingStrategy, fileCount int, totalChanged int64, tpl template.Template) {
 	telemetry.Event(ctx, "grouping.skipped",
 		telemetry.AnyToAttr("strategy", strategy.String()),
@@ -263,7 +246,7 @@ func groupingPromptTokens(messages []llm.Message) int {
 }
 
 func groupingMessages(diffs []model.Diff, tpl template.Template, tokenLimit int, hints groupingHints) []llm.Message {
-	plain := buildFileList(diffs, nil)
+	plain := buildFileList(diffs)
 	var base []llm.Message
 	user := -1
 	for i, msg := range tpl.GroupingTask.Messages {
@@ -275,7 +258,7 @@ func groupingMessages(diffs []model.Diff, tpl template.Template, tokenLimit int,
 	if user < 0 {
 		return nil
 	}
-	if len(hints.profiles) == 0 {
+	if len(hints) == 0 {
 		return base
 	}
 	cost := groupingPromptTokens(base)
@@ -287,27 +270,21 @@ func groupingMessages(diffs []model.Diff, tpl template.Template, tokenLimit int,
 		return base
 	}
 
-	// Prefer relationships over work estimates. Fit whole rows without
-	// changing the mandatory list or copying identifiers to the system role.
-	list := plain
+	// Keep the full list and append only complete evidence rows to the user message.
 	render := func(n int) []llm.Message {
-		text := list
-		if n > 0 {
-			text += evidenceHeader + strings.Join(hints.rows[:n], "\n")
+		if n == 0 {
+			return base
 		}
+		text := plain + evidenceHeader + strings.Join(hints[:n], "\n")
 		messages := slices.Clone(base)
 		content := strings.ReplaceAll(tpl.GroupingTask.Messages[user].Content, "{{file_list}}", text)
 		messages[user] = llm.NewTextMessage("user", content)
 		return messages
 	}
-	list = buildFileList(diffs, hints.profiles) + fmt.Sprintf("\nSuggested workload: %d units per group (soft guideline).\n", targetWork)
-	if groupingPromptTokens(render(hints.relationships)) > budget {
-		list = plain
-	}
-	if all := render(len(hints.rows)); groupingPromptTokens(all) <= budget {
+	if all := render(len(hints)); groupingPromptTokens(all) <= budget {
 		return all
 	}
-	count := sort.Search(len(hints.rows), func(i int) bool { return groupingPromptTokens(render(i+1)) > budget })
+	count := sort.Search(len(hints), func(i int) bool { return groupingPromptTokens(render(i+1)) > budget })
 	return render(count)
 }
 
@@ -317,14 +294,10 @@ func groupingMessages(diffs []model.Diff, tpl template.Template, tokenLimit int,
 // parseGroupingResponse, so the two must agree on ordering — both walk diffs in
 // slice order. formatDiffEntry is left untouched because it is shared with the
 // other-changed-files block, which has no index to show.
-func buildFileList(diffs []model.Diff, profiles []fileProfile) string {
+func buildFileList(diffs []model.Diff) string {
 	var sb strings.Builder
 	for i, d := range diffs {
-		fmt.Fprintf(&sb, "[%d] %s", i, formatDiffEntry(d))
-		if len(profiles) == len(diffs) {
-			fmt.Fprintf(&sb, " work=%d", profiles[i].work)
-		}
-		sb.WriteByte('\n')
+		fmt.Fprintf(&sb, "[%d] %s\n", i, formatDiffEntry(d))
 	}
 	return sb.String()
 }

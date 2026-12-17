@@ -6,7 +6,6 @@ package agent
 import (
 	"cmp"
 	"context"
-	"math"
 	"path"
 	"regexp"
 	"slices"
@@ -39,7 +38,7 @@ type affinityEdge struct {
 type fileProfile struct {
 	stem, pairStem, ext, dir string
 	test, header, docs       bool
-	work, tokens             int
+	tokens                   int
 }
 
 var testSuffix = regexp.MustCompile(`(?:[._-](?:test|spec)|Test)$`)
@@ -47,35 +46,17 @@ var quotedFile = regexp.MustCompile(`["']([a-zA-Z0-9_./-]{1,240}\.[a-zA-Z0-9]{1,
 
 var quotedInclude = regexp.MustCompile(`^#\s*include\s*"`)
 
-func profile(file model.Diff, facts groupsyntax.Facts) fileProfile {
-	base := path.Base(file.NewPath)
+func profile(name string) fileProfile {
+	base := path.Base(name)
 	ext := path.Ext(base)
 	stem := strings.TrimSuffix(base, ext)
 	trimmed := strings.TrimPrefix(strings.TrimPrefix(testSuffix.ReplaceAllString(stem, ""), "test_"), "test-")
-	info := fileProfile{stem: stem, pairStem: trimmed, ext: ext, dir: path.Dir(file.NewPath), test: trimmed != stem}
+	info := fileProfile{stem: stem, pairStem: trimmed, ext: ext, dir: path.Dir(name), test: trimmed != stem}
 	switch ext {
 	case ".h", ".hpp", ".hh":
 		info.header = true
 	case ".md", ".rst", ".adoc":
 		info.docs = true
-	}
-	lines := float64(max(int64(0), file.Insertions+file.Deletions))
-	hunks := 1
-	if len(file.Diff) <= maxEvidenceFileBytes {
-		hunks = len(diff.HunkRanges(file.Diff))
-	}
-	if facts.Clean {
-		structure := 4*facts.Functions + 2*facts.Branches + 8*facts.Contracts
-		weight := 3.0
-		if file.IsNew {
-			weight = 2
-		}
-		info.work = int(math.Ceil(math.Sqrt(lines))) + 2*hunks + min(structure, int(math.Ceil(weight*math.Sqrt(float64(structure)))))
-	} else {
-		info.work = int(math.Ceil(2*math.Sqrt(lines))) + 4*hunks
-	}
-	if info.docs || info.test {
-		info.work = (info.work*3 + 3) / 4
 	}
 	return info
 }

@@ -14,8 +14,6 @@ import (
 	"github.com/alibaba/open-code-review/internal/model"
 )
 
-const targetWork = 100
-
 type indexGroup struct {
 	Label   string
 	Indices []int
@@ -32,11 +30,11 @@ type groupingAnalysis struct {
 
 func analyzeGrouping(ctx context.Context, files []model.Diff, limit int, facts map[int]groupsyntax.Facts) *groupingAnalysis {
 	a := &groupingAnalysis{files: files, limit: limit}
-	for id, file := range files {
+	for _, file := range files {
 		if ctx.Err() != nil {
 			return nil
 		}
-		info := profile(file, facts[id])
+		info := profile(file.NewPath)
 		if limit > 0 {
 			info.tokens = llm.CountTokens(file.Diff)
 		}
@@ -86,7 +84,8 @@ func (p partition) join(i, j, limit int, fits func([]int) bool) {
 
 // The same local partition is the fallback if a semantic decision fails.
 func (a *groupingAnalysis) localGroups(tpl template.Template, churn int64) ([]indexGroup, bool) {
-	strategy := tpl.GroupingPlan(len(a.files), churn)
+	n := len(a.files)
+	strategy := tpl.GroupingPlan(n, churn)
 	p := a.singletons()
 	for _, edge := range a.edges {
 		if edge.score < strongAffinity {
@@ -108,23 +107,17 @@ func (a *groupingAnalysis) localGroups(tpl template.Template, churn int64) ([]in
 	if strategy == template.GroupingPerFile || a.independent(p, groups) {
 		return groups, true
 	}
-	work, tokens := 0, 0
-	for _, info := range a.profiles {
-		work += info.work
-		tokens += info.tokens
-	}
+	small := n <= 3 && tpl.GroupingMinFiles > 0 && churn < int64(tpl.GroupingBundleLineThreshold)
 	if len(groups) == 1 {
-		return groups, strategy == template.GroupingBundleAll || work <= targetWork
+		// A direct pair is unambiguous. A chain of strong links may span several tasks.
+		return groups, strategy == template.GroupingBundleAll || small || n == 2
 	}
-	small := len(a.files) <= 3 && tpl.GroupingMinFiles > 0 && churn < int64(tpl.GroupingBundleLineThreshold)
-	fits := fitsGroup(len(a.files), tokens, a.limit)
-	// Multiple names moving between the same sets of files corroborate a
-	// single change. A common import or a shared directory is not enough.
-	move := slices.ContainsFunc(a.shared, func(row sharedChange) bool {
-		return row.fanout == len(a.files) && row.moveCount >= 2
+	// Only a single source and destination can establish a move locally.
+	move := n == 2 && slices.ContainsFunc(a.shared, func(row sharedChange) bool {
+		return row.moveCount >= 2
 	})
-	if strategy == template.GroupingBundleAll || ((small || move) && fits && work <= targetWork) {
-		ids := make([]int, len(a.files))
+	if strategy == template.GroupingBundleAll || ((small || move) && a.bundleFits()) {
+		ids := make([]int, n)
 		for i := range ids {
 			ids[i] = i
 		}
@@ -149,6 +142,14 @@ func (a *groupingAnalysis) localGroups(tpl template.Template, churn int64) ([]in
 		}
 	}
 	return groups, false
+}
+
+func (a *groupingAnalysis) bundleFits() bool {
+	var tokens int
+	for _, info := range a.profiles {
+		tokens += info.tokens
+	}
+	return fitsGroup(len(a.files), tokens, a.limit)
 }
 
 // A complete pair is not necessarily a complete review. Require separate roots
@@ -180,7 +181,7 @@ func (a *groupingAnalysis) independent(p partition, groups []indexGroup) bool {
 			return false
 		}
 		second := a.profiles[g.Indices[1]]
-		if first.work+second.work > targetWork || first.dir != second.dir || first.pairStem != second.pairStem || (first.test == second.test && first.header == second.header) {
+		if first.dir != second.dir || first.pairStem != second.pairStem || (first.test == second.test && first.header == second.header) {
 			return false
 		}
 	}

@@ -79,7 +79,7 @@ func hasAllGroupingFiles(prompt string, files []model.Diff) bool {
 }
 
 func metadataOnlyMessages(diffs []model.Diff, tpl template.Template) []llm.Message {
-	fileList := buildFileList(diffs, nil)
+	fileList := buildFileList(diffs)
 	var messages []llm.Message
 	for _, message := range tpl.GroupingTask.Messages {
 		content := strings.ReplaceAll(message.Content, "{{file_list}}", fileList)
@@ -187,12 +187,10 @@ func logGroupingMetrics(test *testing.T, caseID string, diffs []model.Diff, part
 	plan := analyzeGrouping(test.Context(), diffs, limit, facts)
 	metrics := struct {
 		Case                                  string
-		Work, DiffWork, GroupWork, Native     []int
+		Native                                []int
 		Strong, Retained, CutCost, Singletons int
 	}{Case: caseID}
-	for id, file := range diffs {
-		metrics.Work = append(metrics.Work, plan.profiles[id].work)
-		metrics.DiffWork = append(metrics.DiffWork, profile(file, groupsyntax.Facts{}).work)
+	for id := range diffs {
 		if facts[id].Clean {
 			metrics.Native = append(metrics.Native, id)
 		}
@@ -202,16 +200,14 @@ func logGroupingMetrics(test *testing.T, caseID string, diffs []model.Diff, part
 		if len(members) == 1 {
 			metrics.Singletons++
 		}
-		var work, tokens int
+		var tokens int
 		for _, id := range members {
 			owners[id] = index
-			work += metrics.Work[id]
 			tokens += llm.CountTokens(diffs[id].Diff)
 		}
 		if len(members) > 1 && limit > 0 && tokens+promptOverheadTokens > limit {
 			test.Fatalf("%s: merged over token limit", caseID)
 		}
-		metrics.GroupWork = append(metrics.GroupWork, work)
 	}
 	for _, edge := range plan.edges {
 		cut := owners[edge.left] != owners[edge.right]

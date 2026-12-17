@@ -68,9 +68,9 @@ Jalankan `ocr review --preview` untuk melihat seluruh hasil penyaringan tanpa me
 
 `groupDiffs` langsung mengirim satu berkas untuk ditinjau. Untuk beberapa berkas, OCR mencari hubungan seperti pasangan implementasi dan pengujian, header dan kode sumber, serta referensi berkas. Build dengan CGO dapat memakai Tree-sitter dalam proses terpisah untuk menganalisis snapshot yang tersedia. Jika analisis tidak tersedia, OCR memakai path dan diff.
 
-OCR mengelompokkan perubahan yang jelas secara lokal. Jika hubungan antarberkas belum jelas atau beban kerja tinggi, `GROUPING_TASK` dapat mengirim satu permintaan berisi daftar lengkap berkas bernomor dan petunjuk opsional, tanpa isi patch. Model memanggil `submit_review_groups` sekali. Jika gagal, OCR menggunakan hasil pengelompokan lokal.
+OCR mengelompokkan perubahan yang jelas secara lokal. Dua atau tiga berkas dengan total perubahan kurang dari 200 baris biasanya ditinjau bersama. Dua berkas yang berkaitan erat dapat tetap digabung di atas ambang itu, tetapi rantai dependensi saja tidak cukup untuk menggabungkan semua berkas. Jika pengelompokan belum jelas, `GROUPING_TASK` dapat mengirim satu permintaan berisi daftar lengkap berkas bernomor dan petunjuk perubahan opsional, tanpa isi patch. Model memanggil `submit_review_groups` sekali. Jika gagal, OCR menggunakan hasil pengelompokan lokal.
 
-Setiap berkas masuk tepat satu kelompok. `groupingAnalysis.validate` memecah kelompok hanya jika jumlah berkas melebihi 10 atau prompt melampaui anggaran token. Perkiraan beban kerja saja tidak memaksa pemisahan. Keluaran JSON CLI menunjukkan kelompok akhir.
+Setiap berkas masuk tepat satu kelompok. `groupingAnalysis.validate` memecah kelompok hanya jika jumlah berkas melebihi 10 atau prompt melampaui anggaran token. Keluaran JSON CLI menunjukkan kelompok akhir.
 
 ## Subtugas per kelompok — perencanaan dan peninjauan utama {#per-group-subtask-plan-main}
 
@@ -217,7 +217,7 @@ Setiap prompt berupa daftar referensi `{role, prompt_file}` yang menunjuk ke ber
 | `{{plan_tools}}` | Definisi alat tahap perencanaan sebagai teks biasa (dibuat oleh `formatToolDefs`), digunakan dalam prompt sistem `PLAN_TASK`. |
 | `{{requirement_background}}` | Konteks yang berlaku dari `--background` atau `--background-file` (berkas didahulukan). |
 | `{{current_system_date_time}}` | Waktu lokal saat eksekusi, berformat `YYYY-MM-DD HH:MM` (tanpa detik atau zona waktu). |
-| `{{file_list}}` | Path bernomor, status, jumlah baris `+/-`, serta petunjuk opsional tentang beban kerja, hubungan, nama simbol dan kunci konfigurasi tanpa nilainya. |
+| `{{file_list}}` | Path bernomor, status, jumlah baris `+/-`, serta petunjuk opsional tentang hubungan, nama simbol dan kunci konfigurasi tanpa nilainya. |
 | `{{context}}` | Khusus kompresi: pesan dalam XML yang perlu dirangkum. |
 | `{{path}}` | Kunci kelompok (path yang diurutkan dan dipisahkan dengan koma), dipakai oleh `REVIEW_FILTER_TASK`. |
 | `{{comments}}` | Kumpulan komentar (JSON), dipakai oleh `REVIEW_FILTER_TASK`. |

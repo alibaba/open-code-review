@@ -360,7 +360,7 @@ As alavancas mais comuns:
   requests reached", espere que o custo por grupo cresça de forma mais ou menos linear.
 - A compressão de memória também é uma chamada ao LLM. Subtarefas longas pagam pelas
   rodadas de compressão além das rodadas de revisão.
-- Mudanças ambíguas ou trabalhosas em vários arquivos podem gerar uma solicitação de agrupamento antes da revisão paralela. Mesmo com argumentos curtos em `submit_review_groups`, o raciocínio pode demorar. Confira a duração e os tokens de saída no visualizador de sessões.
+- Mudanças ambíguas em vários arquivos podem gerar uma solicitação de agrupamento antes da revisão paralela. Mesmo com argumentos curtos em `submit_review_groups`, o raciocínio pode demorar. Confira a duração e os tokens de saída no visualizador de sessões.
 
 ### Como reduzo as chamadas ao LLM? {#how-do-i-reduce-llm-calls}
 

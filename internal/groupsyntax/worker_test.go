@@ -49,7 +49,7 @@ func TestNativeWorker(test *testing.T) {
 		if !slices.Contains(result[id].Definitions, "ProbeName") {
 			test.Errorf("%s: missing declaration: %+v", file.NewPath, result[id])
 		}
-		if file.NewPath == "demo.go" && (result[id].Branches != 1 || result[id].Functions != 1 || !slices.Contains(result[id].References, "CallMe")) {
+		if file.NewPath == "demo.go" && !slices.Contains(result[id].References, "CallMe") {
 			test.Errorf("missing changed scope: %+v", result[id])
 		}
 	}
@@ -87,7 +87,7 @@ func TestChangedConstant(test *testing.T) {
 		NewFileContent: "package demo\nconst (\nExistingMode = iota\nLocalMode\n)\nconst ReadMode, WriteMode = 4, 5\nfunc run() { const PrivateMode = 0 }\n",
 	}
 	got := Extract(test.Context(), []model.Diff{file, {NewPath: "other.go"}})
-	if !slices.Equal(got[0].Definitions, []string{"LocalMode", "ReadMode", "WriteMode"}) || got[0].Contracts != 0 {
+	if !slices.Equal(got[0].Definitions, []string{"LocalMode", "ReadMode", "WriteMode"}) {
 		test.Fatalf("unexpected changed constant: %+v", got)
 	}
 }
@@ -96,7 +96,7 @@ func TestWorkerValidation(test *testing.T) {
 	batch := []input{{ID: 0}, {ID: 2}}
 	for _, reply := range []string{
 		`{`, `[]`, `[{"ID":0},{"ID":0}]`, `[{"ID":2},{"ID":0}]`,
-		`[{"ID":0},{"ID":2,"Branches":-1}]`, `[{"ID":0},{"ID":2,"References":["x"]}]`,
+		`[{"ID":0},{"ID":2,"Definitions":[""]}]`, `[{"ID":0},{"ID":2,"References":["x"]}]`,
 	} {
 		if validate(batch, []byte(reply)) != nil {
 			test.Errorf("accepted %s", reply)
@@ -124,36 +124,35 @@ func TestNativeDeclarationRoles(t *testing.T) {
 	for _, tc := range []struct {
 		name, lang, source, symbol string
 		defined, referenced        bool
-		contracts                  int
 	}{
-		{"declaration only", ".go", "package example\nfunc BuildBuffer() {}", "BuildBuffer", true, false, 0},
-		{"recursive call", ".go", "package example\nfunc BuildBuffer() { BuildBuffer() }", "BuildBuffer", true, true, 0},
-		{"package type", ".go", "package example\ntype Payload struct{}", "Payload", true, false, 1},
-		{"local type", ".go", "package example\nfunc work() { type Payload struct{} }", "Payload", false, false, 1},
-		{"package constant", ".go", "package example\nconst InitialMode = 1", "InitialMode", true, false, 0},
-		{"C struct use", ".c", "struct Widget *ptr;", "Widget", false, true, 0},
-		{"C++ struct use", ".cpp", "struct Widget *ptr;", "Widget", false, true, 0},
-		{"C struct body", ".c", "struct Widget { int count; };", "Widget", true, false, 1},
-		{"C pointer return", ".c", "char *BuildBuffer(void) { return 0; }", "BuildBuffer", true, false, 0},
-		{"JS arrow binding", ".js", "export const loadConfig = () => 42;", "loadConfig", true, false, 0},
-		{"TS arrow recursive", ".ts", "export const loadConfig = () => loadConfig();", "loadConfig", true, true, 0},
-		{"TS arrow body", ".ts", "export const loadConfig = () =>\n  readConfig();", "loadConfig", true, false, 0},
-		{"JS local binding", ".js", "function run() { const loadConfig = () => 42; }", "loadConfig", false, false, 0},
-		{"JS ordinary variable", ".js", "const settings = readConfig();", "settings", false, false, 0},
-		{"Go alias", ".go", "package example\ntype ClientConfig = upstream.Config", "ClientConfig", true, false, 1},
-		{"Go local alias", ".go", "package example\nfunc work() { type ClientConfig = upstream.Config }", "ClientConfig", false, false, 1},
-		{"Go package variable", ".go", "package example\nvar ErrInvalidConfig = errors.New(\"bad\")", "ErrInvalidConfig", true, false, 0},
-		{"Go grouped variable", ".go", "package example\nvar (\n  ErrInvalidConfig = errors.New(\"bad\"); )", "ErrInvalidConfig", true, false, 0},
-		{"Go local variable", ".go", "package example\nfunc work() { var localValue = 1 }", "localValue", false, false, 0},
-		{"C++ qualified method", ".cpp", "void Widget::BuildBuffer() {}", "BuildBuffer", true, false, 0},
-		{"C++ qualified body", ".cpp", "void app::Widget::BuildBuffer() {\n  ClearData(); }", "BuildBuffer", true, false, 0},
-		{"C++ class", ".cpp", "class Widget { int count; };", "Widget", true, false, 1},
-		{"C++ forward declaration", ".cpp", "class Widget;", "Widget", false, true, 0},
-		{"C++ nested pointers", ".cpp", "char **BuildBuffer() { return nullptr; }", "BuildBuffer", true, false, 0},
+		{"declaration only", ".go", "package example\nfunc BuildBuffer() {}", "BuildBuffer", true, false},
+		{"recursive call", ".go", "package example\nfunc BuildBuffer() { BuildBuffer() }", "BuildBuffer", true, true},
+		{"package type", ".go", "package example\ntype Payload struct{}", "Payload", true, false},
+		{"local type", ".go", "package example\nfunc work() { type Payload struct{} }", "Payload", false, false},
+		{"package constant", ".go", "package example\nconst InitialMode = 1", "InitialMode", true, false},
+		{"C struct use", ".c", "struct Widget *ptr;", "Widget", false, true},
+		{"C++ struct use", ".cpp", "struct Widget *ptr;", "Widget", false, true},
+		{"C struct body", ".c", "struct Widget { int count; };", "Widget", true, false},
+		{"C pointer return", ".c", "char *BuildBuffer(void) { return 0; }", "BuildBuffer", true, false},
+		{"JS arrow binding", ".js", "export const loadConfig = () => 42;", "loadConfig", true, false},
+		{"TS arrow recursive", ".ts", "export const loadConfig = () => loadConfig();", "loadConfig", true, true},
+		{"TS arrow body", ".ts", "export const loadConfig = () =>\n  readConfig();", "loadConfig", true, false},
+		{"JS local binding", ".js", "function run() { const loadConfig = () => 42; }", "loadConfig", false, false},
+		{"JS ordinary variable", ".js", "const settings = readConfig();", "settings", false, false},
+		{"Go alias", ".go", "package example\ntype ClientConfig = upstream.Config", "ClientConfig", true, false},
+		{"Go local alias", ".go", "package example\nfunc work() { type ClientConfig = upstream.Config }", "ClientConfig", false, false},
+		{"Go package variable", ".go", "package example\nvar ErrInvalidConfig = errors.New(\"bad\")", "ErrInvalidConfig", true, false},
+		{"Go grouped variable", ".go", "package example\nvar (\n  ErrInvalidConfig = errors.New(\"bad\"); )", "ErrInvalidConfig", true, false},
+		{"Go local variable", ".go", "package example\nfunc work() { var localValue = 1 }", "localValue", false, false},
+		{"C++ qualified method", ".cpp", "void Widget::BuildBuffer() {}", "BuildBuffer", true, false},
+		{"C++ qualified body", ".cpp", "void app::Widget::BuildBuffer() {\n  ClearData(); }", "BuildBuffer", true, false},
+		{"C++ class", ".cpp", "class Widget { int count; };", "Widget", true, false},
+		{"C++ forward declaration", ".cpp", "class Widget;", "Widget", false, true},
+		{"C++ nested pointers", ".cpp", "char **BuildBuffer() { return nullptr; }", "BuildBuffer", true, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got := parse(input{Source: []byte(tc.source + "\n"), Language: tc.lang, Rows: []int{strings.Count(tc.source, "\n")}})
-			if !got.Clean || slices.Contains(got.Definitions, tc.symbol) != tc.defined || slices.Contains(got.References, tc.symbol) != tc.referenced || got.Contracts != tc.contracts {
+			if !got.Clean || slices.Contains(got.Definitions, tc.symbol) != tc.defined || slices.Contains(got.References, tc.symbol) != tc.referenced {
 				t.Fatalf("wrong role for %s: %+v", tc.symbol, got)
 			}
 		})

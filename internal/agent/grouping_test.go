@@ -601,7 +601,7 @@ func TestBuildFileMetadataTable(t *testing.T) {
 		"[1] DELETED   b.go (+0/-5)\n" +
 		"[2] RENAMED   c.go (+2/-1)\n" +
 		"[3] MODIFIED   d.go (+3/-4)\n"
-	if got := buildFileList(diffs, nil); got != want {
+	if got := buildFileList(diffs); got != want {
 		t.Errorf("got %q, want %q", got, want)
 	}
 }

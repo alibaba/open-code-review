@@ -45,8 +45,6 @@ type sharedChange struct {
 	pattern   string
 	files     []nameOccurrence
 	names     []string
-	fanout    int
-	count     int
 	moveCount int
 }
 
@@ -166,12 +164,10 @@ func sharedChanges(postings map[string][]nameOccurrence) []sharedChange {
 		row.pattern = key
 		row.files = files
 		row.names = append(row.names, name)
-		row.fanout = len(files)
 		// Imports and mixed-side occurrences can support a hint, not a local decision.
 		if added && removed && canMove && usefulSymbol(name) {
 			row.moveCount++
 		}
-		row.count++
 		patterns[key] = row
 	}
 	rows := make([]sharedChange, 0, len(patterns))
@@ -179,11 +175,11 @@ func sharedChanges(postings map[string][]nameOccurrence) []sharedChange {
 		rows = append(rows, row)
 	}
 	slices.SortFunc(rows, func(left, right sharedChange) int {
-		if left.count != right.count {
-			return right.count - left.count
+		if len(left.names) != len(right.names) {
+			return len(right.names) - len(left.names)
 		}
-		if left.fanout != right.fanout {
-			return left.fanout - right.fanout
+		if len(left.files) != len(right.files) {
+			return len(left.files) - len(right.files)
 		}
 		return strings.Compare(left.pattern, right.pattern)
 	})

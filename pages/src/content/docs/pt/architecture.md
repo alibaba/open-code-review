@@ -106,9 +106,9 @@ o algoritmo completo.
 
 `groupDiffs` envia um único arquivo diretamente para revisão. Com dois ou mais arquivos, procura localmente relações entre implementação e testes, cabeçalhos e código, além de referências explícitas a arquivos. Compilações com CGO podem analisar snapshots disponíveis com Tree-sitter em um processo de curta duração. Sem CGO, sem snapshot, em linguagens não suportadas ou em caso de falha, o OCR usa os caminhos e o diff.
 
-O OCR resolve agrupamentos claros localmente. Dois ou três arquivos com menos de 200 linhas alteradas costumam ficar juntos. Em casos ambíguos ou trabalhosos, `GROUPING_TASK` pode enviar uma solicitação com a lista numerada completa e pistas opcionais de relação e esforço, sem os patches.
+O OCR resolve agrupamentos claros localmente. Dois ou três arquivos com menos de 200 linhas alteradas costumam ficar juntos. Um par com forte ligação pode ficar junto acima desse limite, mas uma cadeia de dependências não basta para reunir todos os arquivos. Em casos ambíguos, `GROUPING_TASK` pode enviar uma solicitação com a lista numerada completa e pistas opcionais sobre as alterações, sem os patches.
 
-O modelo chama `submit_review_groups` uma vez. Em caso de falha, vale a divisão local. Cada arquivo pertence a um único grupo. `groupingAnalysis.validate` só divide uma proposta se ela ultrapassar dez arquivos ou o orçamento estimado do prompt, nunca apenas pelo esforço previsto.
+O modelo chama `submit_review_groups` uma vez. Em caso de falha, vale a divisão local. Cada arquivo pertence a um único grupo. `groupingAnalysis.validate` só divide uma proposta se ela ultrapassar dez arquivos ou o orçamento estimado do prompt.
 
 ## Subtarefa por grupo: planejamento + principal {#per-group-subtask-plan-main}
 
@@ -356,7 +356,7 @@ por grupo:
 | `{{plan_tools}}` | Definições das ferramentas da fase de planejamento como texto simples (renderizadas por `formatToolDefs`), usadas no prompt de sistema do `PLAN_TASK`. |
 | `{{requirement_background}}` | O contexto efetivo vindo de `--background` ou `--background-file` (o arquivo tem prioridade). |
 | `{{current_system_date_time}}` | Horário local da execução, no formato `YYYY-MM-DD HH:MM` (sem segundos nem fuso horário). |
-| `{{file_list}}` | Caminhos numerados, status e contagens `+/-`. As pistas opcionais incluem esforço estimado, relações, nomes de símbolos e chaves de configuração, sem os valores. |
+| `{{file_list}}` | Caminhos numerados, status e contagens `+/-`. As pistas opcionais incluem relações, nomes de símbolos e chaves de configuração, sem os valores. |
 | `{{context}}` | (só na compressão) as mensagens renderizadas em XML a serem resumidas. |
 | `{{path}}` | Chave do grupo (caminhos ordenados e unidos por vírgula), usada no `REVIEW_FILTER_TASK`. |
 | `{{comments}}` | Comentários acumulados (JSON), usados no `REVIEW_FILTER_TASK`. |

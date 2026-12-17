@@ -64,7 +64,7 @@ func evidenceDiffs() []model.Diff {
 
 func TestGroupingEvidence(test *testing.T) {
 	rows := sharedChanges(namePostings(test.Context(), evidenceDiffs()))
-	if len(rows) != 3 || rows[0].count != 2 || rows[0].pattern != " +0 +2" || rows[1].pattern != " -0 -2" || rows[2].pattern != " ~0 ~2 -3" {
+	if len(rows) != 3 || len(rows[0].names) != 2 || rows[0].pattern != " +0 +2" || rows[1].pattern != " -0 -2" || rows[2].pattern != " ~0 ~2 -3" {
 		test.Fatalf("unexpected internal patterns: %+v", rows)
 	}
 	unchanged := model.Diff{Diff: "@@ -1 +1 @@\n-OldAPI(1)\n+OldAPI(2)"}
@@ -91,7 +91,7 @@ func TestGroupingEvidenceLimits(test *testing.T) {
 		test.Fatal("oversized file list was processed")
 	}
 	rows := changes(diffs[:maxEvidenceFiles])
-	if len(rows) != maxEvidenceRows || rows[0].pattern != " +0 +1" || rows[0].count != 1 {
+	if len(rows) != maxEvidenceRows || rows[0].pattern != " +0 +1" || len(rows[0].names) != 1 {
 		test.Fatalf("unexpected capped rows: %v", rows)
 	}
 	for index := range maxEvidenceFanout + 1 {

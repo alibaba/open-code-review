@@ -106,9 +106,9 @@ the full algorithm.
 
 [`groupDiffs`](https://github.com/alibaba/open-code-review/blob/main/internal/agent/grouping.go) dispatches a single file directly. For two or more files it first looks for related changes, such as matching source and test files, headers and implementations, and explicit file references. CGO builds can run Tree-sitter in a short-lived process on available file snapshots. Missing snapshots, unsupported languages, parser errors and builds without CGO use path and diff evidence instead.
 
-OCR groups clear changes locally. Two or three files with fewer than 200 changed lines usually stay together. If the partition is ambiguous or heavy, `GROUPING_TASK` can send the full numbered file list and optional relationship and workload hints once, without patches.
+OCR groups clear changes locally. Two or three files with fewer than 200 changed lines usually stay together. A strongly linked pair can stay together above that threshold, but a chain of dependencies alone does not determine the partition. If the grouping is ambiguous, `GROUPING_TASK` can send the complete numbered file list and optional change evidence once, without patches.
 
-The model calls `submit_review_groups` once. Failure keeps the local groups. Each file belongs to exactly one group. `groupingAnalysis.validate` splits proposals only to respect the ten-file cap or estimated prompt budget, never solely because of estimated work.
+The model calls `submit_review_groups` once. Failure keeps the local groups. Each file belongs to exactly one group. `groupingAnalysis.validate` splits proposals only to respect the ten-file cap or estimated prompt budget.
 
 ## Per-group subtask: plan + main
 
@@ -356,7 +356,7 @@ per-group:
 | `{{plan_tools}}` | Plan-phase tool definitions as plain text (rendered by `formatToolDefs`), used in the `PLAN_TASK` system prompt. |
 | `{{requirement_background}}` | The effective background from `--background` or `--background-file` (file takes precedence). |
 | `{{current_system_date_time}}` | Local timestamp for the run, formatted `YYYY-MM-DD HH:MM` (no seconds or timezone). |
-| `{{file_list}}` | Numbered paths, status and `+/-` counts. Optional hints include work estimates, relationships, symbol names and configuration keys, not configuration values. |
+| `{{file_list}}` | Numbered paths, status and `+/-` counts. Optional hints include relationships, symbol names and configuration keys, not configuration values. |
 | `{{context}}` | (compression only) the XML-rendered messages to summarise. |
 | `{{path}}` | Group key (comma-joined sorted paths), used in `REVIEW_FILTER_TASK`. |
 | `{{comments}}` | Accumulated comments (JSON), used in `REVIEW_FILTER_TASK`. |

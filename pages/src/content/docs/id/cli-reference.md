@@ -972,7 +972,7 @@ teknik dot-sourcing.
 - `ocr review` mengelompokkan berkas secara lokal jika pembagiannya jelas.
   Jika tidak, OCR dapat meminta model memanggil `submit_review_groups` sekali
   untuk seluruh daftar berkas terpilih, dengan petunjuk opsional tentang
-  hubungan dan beban kerja. Jika permintaan gagal atau jawaban tidak valid,
+  hubungan antarberkas. Jika permintaan gagal atau jawaban tidak valid,
   OCR menggunakan hasil pengelompokan lokal.
 - `--effort high` adalah cara paling hemat untuk meningkatkan kualitas jika
   peninjauan terasa kurang mendalam. `--effort low` mengurangi biaya kira-kira
