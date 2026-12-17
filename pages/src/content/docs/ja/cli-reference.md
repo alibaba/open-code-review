@@ -380,6 +380,10 @@ ocr review --format json | jq .summary   # stdout は単一の JSON ドキュメ
 
 警告はインラインで出力され、JSON モードでは `warnings` 配列に追加されます。影響を受けたファイルと失敗分類は `manifest.coverage.failed` で確認できます。
 
+**自動チェック。** `complete` はファイルのカバレッジを示します。`code_comment` の送信が拒否されても、レビューは `status: complete`、終了コード `0` で終わることがあります。同じタスク内でも、後で送信に成功したのは別の指摘かもしれません。拒否された指摘が再送された証拠にはなりません。
+
+CI で完全なカバレッジとコメント送信の拒否がないことを求める場合は、`status` が `complete` であり、かつ `tool_calls.failure_by_tool.code_comment` がゼロまたはキーが存在しないことを確認してください。個々の失敗は `tool_calls.failure_details` で確認できます。この条件では、`code_search` の失敗だけでレビューが不合格になることはありません。
+
 ## `ocr scan`
 
 Git diff を必要としないファイル全体のレビュー。作業ツリーから各ファイルの現在の内容を読み込み、LLM に送信します。馴染みのないコードベースや、意味のある diff がないディレクトリの監査に便利です。

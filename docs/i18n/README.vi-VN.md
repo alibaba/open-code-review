@@ -49,7 +49,7 @@ Nó đọc Git diff, gửi các tệp đã thay đổi tới một LLM có thể
 
 Truy cập [trang web chính thức](https://open-codereview.ai) để biết thêm chi tiết.
 
-![Highlights](../../imgs/highlights-en.png)
+![Highlights](../../imgs/highlights-vi.png)
 
 ## Benchmark
 

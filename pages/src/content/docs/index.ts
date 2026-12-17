@@ -54,9 +54,12 @@ const availableTranslations: Record<Language, readonly DocSlug[]> = {
   ru: DOC_SLUG_ORDER,
   tr: DOC_SLUG_ORDER,
   pt: DOC_SLUG_ORDER,
-  // These locales ship UI copy only, so every doc page falls back to English.
+  id: [
+    'quickstart', 'installation', 'configuration', 'chatgpt-preview', 'cli-reference',
+    'review-rules', 'reviewing-requirements', 'architecture', 'tools', 'viewer', 'telemetry', 'contributing',
+  ],
+  // Vietnamese ships UI copy only, so every doc page falls back to English.
   vi: [],
-  id: [],
 };
 
 export function hasTranslation(slug: DocSlug, language: Language): boolean {

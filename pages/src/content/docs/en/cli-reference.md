@@ -435,6 +435,16 @@ Warnings are printed inline; in JSON mode they're added to the `warnings`
 array. Inspect `manifest.coverage.failed` for the affected files and their
 failure classifications.
 
+**Automated checks.** `complete` describes file coverage. A review can still
+exit `0` with `status: complete` after a rejected `code_comment` call. A later
+successful call may submit different findings, even in the same task. It cannot
+prove that the rejected findings were resubmitted.
+
+If your CI requires full coverage and no rejected comment submissions, require
+`status` to be `complete` and check that `tool_calls.failure_by_tool.code_comment`
+is zero or absent. Inspect `tool_calls.failure_details` for individual failures.
+This policy does not block a review solely because a `code_search` call failed.
+
 ## `ocr scan`
 
 Full-file review without a Git diff. Each file's current content is read

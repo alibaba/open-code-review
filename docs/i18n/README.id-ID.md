@@ -49,7 +49,7 @@ Open Code Review membaca diff Git, mengirim berkas yang berubah ke model bahasa 
 
 Kunjungi [situs resmi](https://open-codereview.ai) untuk informasi selengkapnya.
 
-![Fitur utama](../../imgs/highlights-en.png)
+![Fitur utama](../../imgs/highlights-id.png)
 
 ## Benchmark
 

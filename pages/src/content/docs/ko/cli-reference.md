@@ -395,6 +395,16 @@ ocr review --format json | jq .summary   # stdout은 JSON 문서 하나입니다
 경고는 실행 중에 출력되며 JSON 모드에서는 `warnings` 배열에 추가됩니다.
 실패한 파일과 실패 유형은 `manifest.coverage.failed`에서 확인할 수 있습니다.
 
+**자동 검사.** `complete`는 파일 검토 범위를 나타냅니다. `code_comment` 호출이
+거부되어도 리뷰는 `status: complete`와 종료 코드 `0`으로 끝날 수 있습니다.
+같은 작업에서도 이후에 성공한 호출이 다른 문제를 보고했을 수 있으므로 앞서
+거부된 의견을 다시 제출했다는 증거가 되지는 않습니다.
+
+CI에서 전체 파일 검토와 댓글 제출 거부 0건을 요구한다면 `status`가 `complete`이고
+`tool_calls.failure_by_tool.code_comment` 값이 0이거나 해당 키가 없는지 확인하세요.
+개별 실패 내역은 `tool_calls.failure_details`에서 확인할 수 있습니다. 이 정책에서는
+`code_search` 호출이 실패했다는 이유만으로 리뷰를 차단하지 않습니다.
+
 ## `ocr scan` {#ocr-scan}
 
 Git diff 없이 파일 전체를 리뷰합니다. 각 파일의 현재 내용을 작업 트리에서 읽어 LLM에

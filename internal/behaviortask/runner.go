@@ -23,6 +23,7 @@ import (
 	"github.com/alibaba/open-code-review/internal/llmloop"
 	"github.com/alibaba/open-code-review/internal/pathutil"
 	"github.com/alibaba/open-code-review/internal/session"
+	"github.com/alibaba/open-code-review/internal/tool"
 	"github.com/google/jsonschema-go/jsonschema"
 )
 
@@ -373,6 +374,18 @@ func (runner *Runner) dispatch(ctx context.Context, name, raw string) (llmloop.T
 	}
 	if pattern, ok := args["file_patterns"].(string); name == "code_search" && ok {
 		args["file_patterns"] = []any{pattern}
+	}
+	if name == "file_read" {
+		for _, field := range []string{"start_line", "end_line"} {
+			if args[field] == nil {
+				continue
+			}
+			line, err := tool.ParseFileReadLine(field, args[field])
+			if err != nil {
+				return llmloop.ToolOutcome{}, err
+			}
+			args[field] = line
+		}
 	}
 	if err := schema.Validate(args); err != nil {
 		return llmloop.ToolOutcome{}, err
