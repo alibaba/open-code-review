@@ -49,7 +49,7 @@ Git farklarını okur, değişen dosyaları araç kullanabilen bir ajan aracıl�
 
 Ayrıntılar için [resmî web sitesini](https://open-codereview.ai) ziyaret edin.
 
-![Öne çıkanlar](../../imgs/highlights-en.png)
+![Öne çıkanlar](../../imgs/highlights-tr.png)
 
 ## Karşılaştırmalı değerlendirme
 

@@ -49,7 +49,7 @@ Il analyse les modifications entre les commits (Git diffs), envoie les fichiers 
 
 Rendez-vous sur le [site officiel](https://open-codereview.ai) pour plus de détails.
 
-![Highlights](../../imgs/highlights-en.png)
+![Highlights](../../imgs/highlights-fr.png)
 
 ## Référence
 
