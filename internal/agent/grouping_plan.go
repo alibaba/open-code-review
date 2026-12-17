@@ -22,11 +22,12 @@ type indexGroup struct {
 }
 
 type groupingAnalysis struct {
-	files    []model.Diff
-	profiles []fileProfile
-	edges    []affinityEdge
-	shared   []sharedChange
-	limit    int
+	files      []model.Diff
+	profiles   []fileProfile
+	edges      []affinityEdge
+	shared     []sharedChange
+	limit      int
+	promptFits func([]model.Diff) bool
 }
 
 func analyzeGrouping(ctx context.Context, files []model.Diff, limit int, facts map[int]groupsyntax.Facts) *groupingAnalysis {
@@ -66,13 +67,17 @@ func fitsGroup(count, tokens, limit int) bool {
 	return count <= maxFilesPerGroup && (limit <= 0 || tokens+promptOverheadTokens <= limit)
 }
 
-func (p partition) join(i, j, limit int) {
+func (p partition) join(i, j, limit int, fits func([]int) bool) {
 	x, y := p[i], p[j]
 	if x == y || !fitsGroup(len(x.ids)+len(y.ids), x.tokens+y.tokens, limit) {
 		return
 	}
-	x.ids = append(x.ids, y.ids...)
-	slices.Sort(x.ids)
+	ids := slices.Concat(x.ids, y.ids)
+	slices.Sort(ids)
+	if fits != nil && !fits(ids) {
+		return
+	}
+	x.ids = ids
 	x.tokens += y.tokens
 	for _, id := range y.ids {
 		p[id] = x
@@ -87,7 +92,7 @@ func (a *groupingAnalysis) localGroups(tpl template.Template, churn int64) ([]in
 		if edge.score < strongAffinity {
 			break
 		}
-		p.join(edge.left, edge.right, a.limit)
+		p.join(edge.left, edge.right, a.limit, nil)
 	}
 	var groups []indexGroup
 	for id, group := range p {
@@ -182,6 +187,17 @@ func (a *groupingAnalysis) independent(p partition, groups []indexGroup) bool {
 	return true
 }
 
+func (a *groupingAnalysis) renderFits(ids []int) bool {
+	if a.promptFits == nil {
+		return true
+	}
+	files := make([]model.Diff, len(ids))
+	for i, id := range ids {
+		files[i] = a.files[id]
+	}
+	return a.promptFits(files)
+}
+
 // A valid model partition is authoritative. Only hard limits can subdivide it;
 // never use an edge to reunite files from different proposals.
 func (a *groupingAnalysis) validate(groups []indexGroup) []FileGroup {
@@ -199,7 +215,7 @@ func (a *groupingAnalysis) validate(groups []indexGroup) []FileGroup {
 		}
 		slices.Sort(group.Indices)
 		parts := [][]int{group.Indices}
-		if len(group.Indices) > 1 && !fitsGroup(len(group.Indices), tokens, a.limit) {
+		if len(group.Indices) > 1 && (!fitsGroup(len(group.Indices), tokens, a.limit) || !a.renderFits(group.Indices)) {
 			if scratch == nil {
 				scratch = make(partition, len(a.files))
 			}
@@ -231,7 +247,7 @@ func (a *groupingAnalysis) split(ids []int, p partition) [][]int {
 	}
 	for _, edge := range a.edges {
 		if p[edge.left] != nil && p[edge.right] != nil {
-			p.join(edge.left, edge.right, a.limit)
+			p.join(edge.left, edge.right, a.limit, a.renderFits)
 		}
 	}
 	last := -1
@@ -240,7 +256,7 @@ func (a *groupingAnalysis) split(ids []int, p partition) [][]int {
 			continue
 		}
 		if last >= 0 {
-			p.join(last, id, a.limit)
+			p.join(last, id, a.limit, a.renderFits)
 		}
 		last = id
 	}

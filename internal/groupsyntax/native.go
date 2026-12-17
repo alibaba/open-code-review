@@ -36,6 +36,14 @@ func init() {
 	parse = parseNative
 }
 
+func packageSpec(node *sitter.Node) bool {
+	decl := node.Parent()
+	if decl.Kind() == "var_spec_list" {
+		decl = decl.Parent()
+	}
+	return decl.Parent().Kind() == "source_file"
+}
+
 func parseNative(item input) Facts {
 	facts := Facts{ID: item.ID}
 	grammar := grammars[item.Language]
@@ -81,36 +89,49 @@ func parseNative(item input) Facts {
 			return
 		}
 		switch node.Kind() {
+		case "variable_declarator":
+			if item.Language == ".js" || item.Language == ".ts" || item.Language == ".tsx" {
+				// The binding precedes its initializer in the traversal.
+				name, value := node.ChildByFieldName("name"), node.ChildByFieldName("value")
+				if name != nil && name.Kind() == "identifier" {
+					scope := node.Parent().Parent().Kind()
+					declare(name, value != nil && value.Kind() == "arrow_function" && (scope == "program" || scope == "export_statement"))
+				}
+			}
 		case "function_declaration", "method_declaration", "function_definition", "function_item", "method_definition", "method", "arrow_function", "constructor_declaration":
 			facts.Functions++
 			name := node.ChildByFieldName("name")
 			if name == nil && (item.Language == ".c" || item.Language == ".cpp") {
 				name = node.ChildByFieldName("declarator")
 				for name != nil && name.NamedChildCount() != 0 {
-					name = name.ChildByFieldName("declarator")
+					if name.Kind() == "qualified_identifier" {
+						name = name.ChildByFieldName("name")
+					} else {
+						name = name.ChildByFieldName("declarator")
+					}
 				}
 			}
 			if name == nil && item.Language == ".kt" {
 				name = node.NamedChild(0)
 			}
 			declare(name, true)
-		case "const_spec":
+		case "const_spec", "var_spec":
 			if item.Language == ".go" {
-				visible := starts && node.Parent().Parent().Kind() == "source_file"
+				visible := starts && packageSpec(node)
 				for index, count := uint(0), node.NamedChildCount(); index < count; index++ {
 					if node.FieldNameForNamedChild(uint32(index)) == "name" {
 						declare(node.NamedChild(index), visible)
 					}
 				}
 			}
-		case "type_spec", "class_declaration", "class_definition", "interface_declaration", "type_alias_declaration", "struct_item", "trait_item", "class", "struct_specifier":
-			if node.Kind() == "struct_specifier" && node.ChildByFieldName("body") == nil {
+		case "type_spec", "type_alias", "class_declaration", "class_definition", "interface_declaration", "type_alias_declaration", "struct_item", "trait_item", "class", "struct_specifier", "class_specifier":
+			if (node.Kind() == "struct_specifier" || node.Kind() == "class_specifier") && node.ChildByFieldName("body") == nil {
 				break
 			}
 			if starts {
 				facts.Contracts++
 			}
-			local := item.Language == ".go" && node.Kind() == "type_spec" && node.Parent().Parent().Kind() != "source_file"
+			local := item.Language == ".go" && (node.Kind() == "type_spec" || node.Kind() == "type_alias") && !packageSpec(node)
 			declare(node.ChildByFieldName("name"), starts && !local)
 		case "if_statement", "if_expression", "for_statement", "while_statement", "switch_case", "expression_case", "match_arm", "conditional_expression", "if", "for", "while":
 			if starts {

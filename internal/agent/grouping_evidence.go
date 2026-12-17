@@ -55,9 +55,29 @@ var (
 	importLine  = regexp.MustCompile(`^(?:import|from|use|using|require)\b`)
 )
 
+// A partial import list can be indistinguishable from a list of names.
+// Only count affirmative code evidence when deciding a move locally.
+func migrationLine(code string) bool {
+	return !importLine.MatchString(code) && strings.ContainsAny(code, "(=;:{")
+}
+
+func ambiguousMoveHunk(hunk diff.Hunk) bool {
+	for _, line := range hunk.Lines {
+		text := strings.TrimSpace(line.Content)
+		if len(text) > 4096 || multilineDelimiter.MatchString(text) || strings.Count(text, "`")%2 != 0 {
+			return true
+		}
+		if importLine.MatchString(text) && (strings.Count(text, "{") > strings.Count(text, "}") || strings.Count(text, "(") > strings.Count(text, ")") || strings.HasSuffix(text, "\\")) {
+			return true
+		}
+	}
+	return false
+}
+
 func changedNames(patch string) map[string]nameChange {
 	names := make(map[string]nameChange)
 	for _, hunk := range diff.ParseHunks(patch) {
+		allowMove := !ambiguousMoveHunk(hunk)
 		for _, line := range hunk.Lines {
 			if line.Type == diff.HunkContext || len(line.Content) > 4096 {
 				continue
@@ -73,7 +93,7 @@ func changedNames(patch string) map[string]nameChange {
 			if end := strings.IndexAny(code, "\"'`#/"); end >= 0 {
 				code = code[:end]
 			}
-			outsideImport := !importLine.MatchString(code)
+			moveCode := allowMove && migrationLine(code)
 			for _, span := range changedName.FindAllStringIndex(code, -1) {
 				name := code[span[0]:span[1]]
 				switch name {
@@ -89,7 +109,7 @@ func changedNames(patch string) map[string]nameChange {
 					continue
 				}
 				change.side |= side
-				change.code = change.code || outsideImport
+				change.code = change.code || moveCode
 				names[name] = change
 			}
 		}

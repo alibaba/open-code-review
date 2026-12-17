@@ -5,9 +5,11 @@ package agent
 
 import (
 	"context"
+	"strings"
 	"sync/atomic"
 	"testing"
 
+	"github.com/alibaba/open-code-review/internal/config/rules"
 	"github.com/alibaba/open-code-review/internal/config/template"
 	"github.com/alibaba/open-code-review/internal/llm"
 	"github.com/alibaba/open-code-review/internal/model"
@@ -469,5 +471,98 @@ func TestDispatchSubtasks_TokenBudgetSkipsNextRoundAfterCompletedRound(t *testin
 	manifest := a.RunManifest()
 	if manifest == nil || len(manifest.Coverage.Completed) != 1 || len(manifest.Coverage.Failed) != 0 {
 		t.Fatalf("coverage = %+v, want the group completed", manifest)
+	}
+}
+
+func TestDispatchRenderedGroupBudget(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		main, plan string
+		wantGroups int
+	}{
+		{"merged rules", "{{system_rule}} {{diffs}}", "", 2},
+		{"plan input", "{{diffs}}", "{{system_rule}} {{diffs}}", 2},
+		{"fits", "{{diffs}}", "", 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			files := makeBudgetDiffs(2)
+			for i := range files {
+				files[i].Diff = strings.Repeat(" line", 1000)
+			}
+			spy := &promptSpy{}
+			a := newManifestFlowAgentWithClient(t, files, nil, spy)
+			a.args.Template.GroupingMinFiles = 4
+			a.args.Template.GroupingBundleLineThreshold = 200
+			a.args.Template.MaxTokens = 6000
+			a.args.Template.MainTask.Messages[0].Content = tc.main
+			if tc.plan != "" {
+				a.args.Template.PlanTask = &template.LlmConversation{Messages: []template.ChatMessage{{Role: "user", Content: tc.plan}}}
+			}
+			a.args.SystemRule = &rules.SystemRule{PathRules: []rules.PathRule{
+				{Pattern: "f0.go", Rule: strings.Repeat(" alpha", 1600)},
+				{Pattern: "f1.go", Rule: strings.Repeat(" beta", 1600)},
+			}}
+			if _, err := a.dispatchSubtasks(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			m := finishManifestFlow(t, a)
+			if len(m.Coverage.Completed) != 2 || len(a.FileGroups()) != tc.wantGroups {
+				t.Fatalf("coverage=%+v groups=%+v", m.Coverage, a.FileGroups())
+			}
+			for _, prompt := range spy.prompts {
+				if llm.CountTokens(prompt) > 4800 {
+					t.Fatal("sent an oversized prompt")
+				}
+			}
+		})
+	}
+}
+
+func TestDispatchOversizedPlanGuidance(t *testing.T) {
+	plan := strings.Repeat(" guidance", 5000)
+	client := &fakeAgentClient{responses: []*llm.ChatResponse{{Choices: []llm.Choice{{Message: llm.ResponseMessage{Content: &plan}}}}, agentTaskDoneResponse()}}
+	a := newManifestFlowAgentWithClient(t, makeBudgetDiffs(2), nil, client)
+	a.args.Template.MaxTokens = 5000
+	a.args.Template.GroupingMinFiles = 4
+	a.args.Template.GroupingBundleLineThreshold = 200
+	a.args.Template.MainTask.Messages[0].Content = "{{diffs}} {{plan_guidance}}"
+	a.args.Template.PlanTask = &template.LlmConversation{Messages: []template.ChatMessage{{Role: "user", Content: "Plan {{diffs}}"}}}
+	if _, err := a.dispatchSubtasks(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if warnings := a.Warnings(); len(warnings) != 1 || warnings[0].Type != "plan_omitted" {
+		t.Fatalf("unexpected warnings: %+v", warnings)
+	}
+	if m := finishManifestFlow(t, a); len(m.Coverage.Completed) != 2 || len(a.FileGroups()) != 1 || client.calls != 2 {
+		t.Fatalf("calls=%d groups=%+v coverage=%+v", client.calls, a.FileGroups(), m.Coverage)
+	}
+}
+
+func TestRenderedSplitKeepsRelatedPairs(t *testing.T) {
+	files := []model.Diff{{NewPath: "a.go"}, {NewPath: "b.go"}, {NewPath: "a_test.go"}, {NewPath: "b_test.go"}}
+	analysis := analyzeGrouping(t.Context(), files, 10000, nil)
+	analysis.promptFits = func(group []model.Diff) bool { return len(group) <= 2 }
+	groups := analysis.validate([]indexGroup{{"all", []int{0, 1, 2, 3}}})
+	if len(groups) != 2 || fileGroupKey(groups[0].Diffs) != "a.go,a_test.go" || fileGroupKey(groups[1].Diffs) != "b.go,b_test.go" {
+		t.Fatalf("split lost a pair: %v", groups)
+	}
+}
+
+func TestDispatchRenderedBudgetIncludesBackgroundAndOtherFiles(t *testing.T) {
+	files := makeBudgetDiffs(3)
+	files[0].Diff = strings.Repeat(" code", 1000)
+	files[1].Diff = files[0].Diff
+	files[2].NewPath = strings.Repeat("abc/", 350) + "other.go"
+	files[2].OldPath = files[2].NewPath
+	a := newManifestFlowAgentWithClient(t, files, nil, &promptSpy{})
+	a.args.Template.MaxTokens = 6000
+	a.args.Template.MainTask.Messages[0].Content = "{{requirement_background}} {{diffs}} {{change_files}}"
+	a.args.Background = strings.Repeat(" context", 2300)
+	if a.groupPromptFits(files[:2]) || !a.groupPromptFits(files[:1]) {
+		t.Fatal("expected only the smaller group to fit")
+	}
+	a.args.Background = ""
+	if !a.groupPromptFits(files[:2]) {
+		t.Fatal("expected the group to fit without background")
 	}
 }

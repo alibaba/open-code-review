@@ -43,7 +43,9 @@ type fileProfile struct {
 }
 
 var testSuffix = regexp.MustCompile(`(?:[._-](?:test|spec)|Test)$`)
-var quotedFile = regexp.MustCompile(`["']([a-zA-Z0-9_./-]{2,240}\.[a-zA-Z0-9]{1,10})["']`)
+var quotedFile = regexp.MustCompile(`["']([a-zA-Z0-9_./-]{1,240}\.[a-zA-Z0-9]{1,10})["']`)
+
+var quotedInclude = regexp.MustCompile(`^#\s*include\s*"`)
 
 func profile(file model.Diff, facts groupsyntax.Facts) fileProfile {
 	base := path.Base(file.NewPath)
@@ -190,16 +192,21 @@ func affinityGraph(ctx context.Context, files []model.Diff, profiles []fileProfi
 			continue
 		}
 		remaining -= len(file.Diff)
+		cpp := info.header || info.ext == ".c" || info.ext == ".cpp" || info.ext == ".cc" || info.ext == ".cxx" || info.ext == ".hxx"
 		for _, hunk := range diff.ParseHunks(file.Diff) {
 			for _, line := range hunk.Lines {
 				if line.Type != diff.HunkAdded || len(line.Content) > 4096 {
 					continue
 				}
 				code := strings.TrimSpace(line.Content)
-				if strings.HasPrefix(code, "//") || strings.HasPrefix(code, "# ") || strings.HasPrefix(code, "*") {
+				include := cpp && quotedInclude.MatchString(code)
+				if strings.HasPrefix(code, "//") || (!include && strings.HasPrefix(code, "# ")) || strings.HasPrefix(code, "*") {
 					continue
 				}
-				for _, match := range quotedFile.FindAllStringSubmatch(code, 8) {
+				for pos, match := range quotedFile.FindAllStringSubmatch(code, 8) {
+					if include && pos > 0 {
+						break
+					}
 					name := match[1]
 					relative := strings.HasPrefix(name, "./") || strings.HasPrefix(name, "../")
 					lookup := paths
@@ -209,6 +216,11 @@ func affinityGraph(ctx context.Context, files []model.Diff, profiles []fileProfi
 						lookup = basenames
 					}
 					other, ok := lookup[name]
+					if include && !relative {
+						if local, found := paths[path.Join(info.dir, name)]; found {
+							other, ok = local, true
+						}
+					}
 					if !ok && relative && (info.ext == ".ts" || info.ext == ".tsx") && strings.HasSuffix(name, ".js") {
 						other, ok = paths[strings.TrimSuffix(name, ".js")+".ts"]
 						ok = ok && shared[pair(id, other)] != 0

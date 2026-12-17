@@ -286,3 +286,26 @@ func TestGroupingExternalFanout(t *testing.T) {
 		}
 	}
 }
+
+func TestGroupingQuotedIncludes(t *testing.T) {
+	for _, tc := range []struct {
+		file, code string
+		targets    []string
+		want       int
+	}{
+		{"main.c", `#include "a.h"`, []string{"a.h"}, 1},
+		{"src/main.c", `#include "detail/util.h"`, []string{"detail/util.h", "src/detail/util.h"}, 2},
+		{"src/main.cpp", `# include "util.h"`, []string{"util.h", "src/util.h"}, 2},
+		{"src/main.cpp", `#include "detail/util.h"`, []string{"detail/util.h"}, 1},
+		{"src/main.cpp", `auto name = "detail/util.h";`, []string{"detail/util.h", "src/detail/util.h"}, 1},
+	} {
+		files := []model.Diff{{NewPath: tc.file, Diff: "@@ -0,0 +1 @@\n+" + tc.code}}
+		for _, path := range tc.targets {
+			files = append(files, model.Diff{NewPath: path})
+		}
+		edges := analyzeGrouping(t.Context(), files, 0, nil).edges
+		if len(edges) != 1 || edges[0].filePair != pair(0, tc.want) || edges[0].score != strongAffinity {
+			t.Errorf("%s: unexpected links: %+v", tc.code, edges)
+		}
+	}
+}

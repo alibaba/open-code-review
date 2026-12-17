@@ -83,13 +83,14 @@ type groupDiffsResult struct {
 	usage  *llm.UsageInfo
 }
 
-// groupingSessionOpts carries optional session-recording context.
+// groupingSessionOpts connects grouping to the active review session.
 // When non-nil, callGroupingLLM writes an LLM request/response record into the
 // session history so the grouping call is visible in retry reports and viewers.
 type groupingSessionOpts struct {
-	session  *session.SessionHistory
-	provider string
-	model    string
+	promptFits func([]model.Diff) bool
+	session    *session.SessionHistory
+	provider   string
+	model      string
 }
 
 func groupDiffs(ctx context.Context, diffs []model.Diff, client llm.LLMClient, modelName string, tpl template.Template, tokenLimit int, sessOpts *groupingSessionOpts) groupDiffsResult {
@@ -124,6 +125,9 @@ func groupDiffs(ctx context.Context, diffs []model.Diff, client llm.LLMClient, m
 		return groupDiffsResult{groups: toSingleFileGroups(diffs)}
 	}
 	local, certain := analysis.localGroups(tpl, totalChanged)
+	if sessOpts != nil && tokenLimit > 0 {
+		analysis.promptFits = sessOpts.promptFits
+	}
 	ask := !certain && client != nil && tpl.GroupingTask != nil && len(tpl.GroupingTask.Messages) > 0
 	candidates := 0
 	if ask {

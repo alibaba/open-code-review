@@ -166,6 +166,10 @@ func TestGroupingMoveRequiresCode(t *testing.T) {
 		name, ext, source string
 		mixed             bool
 	}{
+		{"multiline import", ".ts", "import {\n  FooClient,\n  BarClient,\n} from 'module'", false},
+		{"partial import list", ".ts", "  FooClient,\n  BarClient,", false},
+		{"block comment", ".go", "/*\nFooClient BarClient\n*/", false},
+		{"block comment with call", ".go", "/*\nFooClient(BarClient)\n*/", false},
 		{"import only", ".py", "from common_utils import HelperClass", false},
 		{"one non-import symbol", ".py", "from common_utils import HelperClass\nRunTask()", false},
 		{"mixed directions", ".go", "RunTask(TaskState)", true},

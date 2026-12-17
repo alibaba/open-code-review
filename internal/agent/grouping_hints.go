@@ -225,6 +225,7 @@ var (
 	// Diff-only matching cannot establish the lexical state inside a block.
 	multilineDelimiter = regexp.MustCompile(`/\*|\*/|"""|\x27{3}`)
 	jsonKey            = regexp.MustCompile(`^\s*\{?\s*"([a-zA-Z_][a-zA-Z0-9_]{0,63})"\s*:`)
+	encodingDirective  = regexp.MustCompile(`(?i)\b(?:coding|encoding)\s*[:=]|\bfrozen_string_literal\s*:`)
 	yamlKey            = regexp.MustCompile(`^([a-zA-Z_][a-zA-Z0-9_]{0,63})\s*:`)
 )
 
@@ -233,6 +234,8 @@ func commentDirective(text, ext string) bool {
 		return true
 	}
 	switch ext {
+	case ".py", ".pyi", ".rb":
+		return encodingDirective.MatchString(text)
 	case ".go":
 		body := strings.TrimSpace(strings.TrimPrefix(text, "//"))
 		return strings.HasPrefix(text, "//go:") || strings.HasPrefix(text, "//line ") || strings.HasPrefix(text, "//export ") ||
@@ -259,7 +262,15 @@ func changeSummary(patch, ext string) (string, symbolSource) {
 	code := symbolSource{code: prefix != "", lexical: prefix != ""}
 	var keys []string
 	comments, other := false, false
+	// A gap can hide the start of a multiline literal on either side.
+	oldNext, newNext := 1, 1
+	continuous := true
 	for _, hunk := range diff.ParseHunks(patch) {
+		if max(1, hunk.OldStart) != oldNext || max(1, hunk.NewStart) != newNext {
+			continuous = false
+		}
+		oldNext = max(1, hunk.OldStart) + hunk.OldCount
+		newNext = max(1, hunk.NewStart) + hunk.NewCount
 		for _, line := range hunk.Lines {
 			if len(line.Content) > 4096 {
 				return "", symbolSource{code: code.code}
@@ -287,7 +298,7 @@ func changeSummary(patch, ext string) (string, symbolSource) {
 			}
 		}
 	}
-	if comments && !other && code.lexical {
+	if continuous && comments && !other && code.lexical {
 		return "Comment-only change", symbolSource{}
 	}
 	if len(keys) > 0 {

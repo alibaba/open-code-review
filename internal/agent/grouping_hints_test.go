@@ -104,6 +104,11 @@ func TestGroupingChangeSummary(t *testing.T) {
 		{".js", "-// @ts-check\n+// ordinary comment", ""},
 		{".ts", "+// ordinary comment", "Comment-only change"},
 		{".py", "+#!/usr/bin/python", ""},
+		{".py", "+# -*- coding: utf-8 -*-", ""},
+		{".pyi", "+# coding=latin-1", ""},
+		{".rb", "-# frozen_string_literal: false\n+# frozen_string_literal: true", ""},
+		{".rb", "+# encoding: utf-8", ""},
+		{".rb", "+# ordinary comment", "Comment-only change"},
 		{".go", "+  ", ""},
 		{".go", "+//" + strings.Repeat("a", 4097), ""},
 		{".json", "+{\"validKey\": \"PrivateName\"}", "Changed config keys: validKey"},
@@ -165,5 +170,17 @@ func TestGroupingRelationshipPriority(t *testing.T) {
 	got := groupingMessages(files, tpl, groupingPromptTokens(withoutWork), h)
 	if got[0].ExtractText() != withoutWork[0].ExtractText() {
 		t.Errorf("lost a relationship to fit work estimates: %v", got)
+	}
+}
+
+func TestGroupingCommentPrefixWithoutLexicalContext(t *testing.T) {
+	for _, patch := range []string{
+		"@@ -19 +19 @@\n-//old.example/path\n+//new.example/path",
+		"@@ -1 +1 @@\n-// Before\n+// After\n@@ -20 +20 @@\n-// old\n+// new",
+	} {
+		summary, source := changeSummary(patch, ".go")
+		if summary == "Comment-only change" || !source.code {
+			t.Fatalf("lost code evidence for unknown context: %q %+v", summary, source)
+		}
 	}
 }
