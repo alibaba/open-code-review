@@ -298,9 +298,11 @@ OCR selalu mempertahankan satu kandidat tanpa verifikasi. Jika ada beberapa kand
 
 Verify memeriksa kemungkinan kesalahan dan duplikat terlebih dahulu. Alat ini hanya membaca kode tambahan jika perlu memastikan suatu temuan atau membandingkan kemungkinan duplikat. Verify menghapus klaim yang bertentangan dengan bukti dalam kode dan mempertahankan satu komentar asli untuk setiap kelompok duplikat, termasuk duplikat lintas berkas. Klaim yang belum diperiksa atau belum dapat dipastikan tetap ada dalam laporan sebagai `uncertain`. Verify tidak mengubah teks atau posisi komentar.
 
-Verify menggunakan perbandingan yang sama dengan Peninjauan: commit yang telah ditetapkan untuk mode rentang atau commit (dengan basis kosong untuk commit pertama), atau snapshot ruang kerja saat peninjauan dimulai. Perubahan setelah itu tidak memengaruhi snapshot. Permintaan awal memuat semua kandidat, latar belakang jika diberikan, dan daftar perubahan yang sama dengan Analisis perilaku. Untuk berkas yang dikecualikan, daftar hanya dapat menampilkan path dan alasan pengecualian, bukan isinya. Jika daftar perlu dipangkas, path kandidat diprioritaskan. Verify membaca kode dan patch sesuai kebutuhan.
+Verify menggunakan perbandingan yang sama dengan Peninjauan: commit yang telah ditetapkan untuk mode rentang atau commit (dengan basis kosong untuk commit pertama), atau snapshot ruang kerja saat peninjauan dimulai. Perubahan setelah itu tidak memengaruhi snapshot. Permintaan awal memuat semua kandidat, latar belakang jika diberikan, dan daftar berkas yang berubah. Untuk berkas yang dikecualikan, daftar hanya dapat menampilkan path dan alasan pengecualian, bukan isinya. Jika daftar perlu dipangkas, path kandidat diprioritaskan.
 
-Jika Verify berhenti lebih awal, OCR menerapkan keputusan valid yang sudah diterima dan mempertahankan kandidat lainnya. Duplikat hanya dihapus jika komentar yang mewakilinya berstatus `supported` dan dipertahankan.
+Verify dan Analisis perilaku membandingkan versi yang sama dan mengikuti aturan akses berkas yang sama, tetapi daftar berkas yang berubah bisa berbeda. Untuk satu commit atau rentang commit, Verify menggunakan hasil deteksi perubahan nama oleh Git saat Peninjauan. Jika ada path yang ditambahkan atau dihapus di luar cakupan yang diizinkan, Analisis hanya mendeteksi perubahan nama berkas yang isinya tetap sama agar tidak membaca berkas yang dikecualikan. Akibatnya, perubahan nama yang disertai penyuntingan bisa tercatat sebagai penghapusan dan penambahan, meskipun path yang dikecualikan tidak terkait dengan perubahan nama itu.
+
+Verify membaca kode dan patch sesuai kebutuhan. Jika Verify berhenti lebih awal, OCR menerapkan keputusan valid yang sudah diterima dan mempertahankan kandidat lainnya. Duplikat hanya dihapus jika komentar yang mewakilinya berstatus `supported` dan dipertahankan.
 
 Ekspor komentar sesi menampilkan hasil akhir. Saat sesi dilanjutkan, OCR menerapkan aturan yang sama pada gabungan kandidat dari checkpoint berkas yang belum disaring dan berkas yang baru ditinjau. Perubahan pada berkas yang digunakan kembali tetap dihitung, tetapi berkas itu tidak dikelompokkan ulang. Kandidat yang sebelumnya ditolak bisa muncul kembali jika verifikasi dilewati.
 
@@ -368,8 +370,11 @@ dengan sesi induknya.
   manifes, sehingga checkpoint yang lengkap masih dapat dilanjutkan.
   Proses yang dihentikan paksa sebelum penutupan tertib dan sesi yang
   lebih lama dari fitur manifes tidak memilikinya.
-- Jika suatu kelompok berhenti sebelum selesai, semua berkasnya ditinjau
-  ulang meskipun kelompok itu sudah melaporkan kandidat. Berkas kelompok
+- Jika suatu kelompok berhenti sebelum putaran pertama selesai, semua berkasnya ditinjau
+  ulang meskipun kelompok itu sudah melaporkan kandidat. Jika putaran berikutnya
+  terhenti karena batas panggilan alat, batas token, atau kesalahan penyedia,
+  checkpoint hanya menyimpan kandidat dari putaran yang sudah selesai.
+  Kandidat dari putaran yang terhenti masih bisa muncul dalam laporan saat ini. Berkas kelompok
   yang selesai dapat digunakan kembali meskipun Verify menolak semua
   kandidatnya. Jika checkpoint hilang atau tidak terbaca, hanya berkas
   tersebut yang perlu ditinjau ulang.

@@ -16,7 +16,32 @@ import (
 	"github.com/alibaba/open-code-review/internal/config/rules"
 	"github.com/alibaba/open-code-review/internal/diff"
 	"github.com/alibaba/open-code-review/internal/tool"
+	"github.com/alibaba/open-code-review/internal/verifytask"
 )
+
+func rangeInventories(t *testing.T, input Input) (verify, analysis []diff.Change) {
+	t.Helper()
+	prepared, err := PrepareInput(t.Context(), input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	behavior, err := prepareCodeTools(t.Context(), prepared)
+	if err != nil {
+		t.Fatal(err)
+	}
+	set, err := diff.NewProvider(input.RepoDir, input.Resolution.ResolvedBase, input.Resolution.ResolvedHead, nil).GetDiffSet(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	comparison, err := verifytask.PrepareComparison(t.Context(), codescope.Input{
+		RepoDir: input.RepoDir, Mode: tool.ModeRange, Resolution: input.Resolution,
+		Filter: &rules.FileFilter{Exclude: input.ExcludePatterns},
+	}, set)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return comparison.Inventory, behavior.scope
+}
 
 func TestBehaviorAndVerifyChangeInventory(t *testing.T) {
 	input := fixture(t)
@@ -31,25 +56,9 @@ func TestBehaviorAndVerifyChangeInventory(t *testing.T) {
 	git(t, input.RepoDir, "add", "-f", ".")
 	git(t, input.RepoDir, "commit", "-qm", "Include metadata-only changes")
 	input.Resolution.ResolvedHead = git(t, input.RepoDir, "rev-parse", "HEAD")
-	prepared, err := PrepareInput(t.Context(), input)
-	if err != nil {
-		t.Fatal(err)
-	}
-	behavior, err := prepareCodeTools(t.Context(), prepared)
-	if err != nil {
-		t.Fatal(err)
-	}
-	set, err := diff.NewProvider(input.RepoDir, input.Resolution.ResolvedBase, input.Resolution.ResolvedHead, nil).GetDiffSet(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	paths, err := codescope.New(t.Context(), codescope.Input{RepoDir: input.RepoDir, Mode: tool.ModeRange, Resolution: input.Resolution, Filter: &rules.FileFilter{Exclude: input.ExcludePatterns}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	verify := set.ChangeInventory(input.Snapshot, paths.Describe)
-	if !slices.Equal(verify, behavior.scope) {
-		t.Fatalf("Verify: %+v\nBehavior: %+v", verify, behavior.scope)
+	verify, analysis := rangeInventories(t, input)
+	if !slices.Equal(verify, analysis) {
+		t.Fatalf("Verify: %+v\nAnalysis: %+v", verify, analysis)
 	}
 	var excluded []string
 	for _, entry := range verify {
@@ -62,6 +71,46 @@ func TestBehaviorAndVerifyChangeInventory(t *testing.T) {
 	}
 	if !slices.Equal(excluded, []string{".env", "excluded.go", "image.bin", "vendor/dep.go"}) {
 		t.Fatalf("metadata-only entries: %v", excluded)
+	}
+}
+
+func TestRangeInventoriesWithEditedRenameAndExcludedAddition(t *testing.T) {
+	repo := t.TempDir()
+	git(t, repo, "init", "-q")
+	content := strings.Repeat("unchanged line\n", 30)
+	if err := os.WriteFile(filepath.Join(repo, "old.go"), []byte(content), 0600); err != nil {
+		t.Fatal(err)
+	}
+	git(t, repo, "add", ".")
+	git(t, repo, "commit", "-qm", "Before rename")
+	base := git(t, repo, "rev-parse", "HEAD")
+	git(t, repo, "mv", "old.go", "new.go")
+	for name, data := range map[string]string{"new.go": content + "edited line\n", "extra.go": "unrelated addition\n"} {
+		if err := os.WriteFile(filepath.Join(repo, name), []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	git(t, repo, "add", ".")
+	git(t, repo, "commit", "-qm", "Edit and rename alongside an addition")
+	head := git(t, repo, "rev-parse", "HEAD")
+	input := Input{RepoDir: repo, Mode: "range", Resolution: diff.InputResolution{ResolvedBase: base, ResolvedHead: head}}
+	added := diff.Change{OldPath: "extra.go", NewPath: "extra.go", Added: true}
+	renamed := diff.Change{OldPath: "old.go", NewPath: "new.go", Renamed: true}
+	verify, analysis := rangeInventories(t, input)
+	if !slices.Equal(verify, []diff.Change{added, renamed}) || !slices.Equal(verify, analysis) {
+		t.Fatalf("without exclusions: Verify: %+v\nAnalysis: %+v", verify, analysis)
+	}
+
+	input.ExcludePatterns = []string{"extra.go"}
+	verify, analysis = rangeInventories(t, input)
+	added.ExcludedReason = "path is outside the authorized code scope"
+	wantAnalysis := []diff.Change{
+		added,
+		{OldPath: "new.go", NewPath: "new.go", Added: true},
+		{OldPath: "old.go", NewPath: "old.go", Deleted: true},
+	}
+	if !slices.Equal(verify, []diff.Change{added, renamed}) || !slices.Equal(analysis, wantAnalysis) {
+		t.Fatalf("with exclusion: Verify: %+v\nAnalysis: %+v", verify, analysis)
 	}
 }
 

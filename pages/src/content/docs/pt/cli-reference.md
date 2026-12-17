@@ -251,7 +251,11 @@ Quando há vários candidatos, a Review pula a verificação e mantém todos se 
 
 O Verify prioriza possíveis erros e duplicatas. Só consulta código adicional para esclarecer dúvidas concretas ou confirmar duplicatas. Remove os comentários que o código-fonte contradiz e mantém um comentário original por grupo de duplicatas confirmadas, mesmo entre arquivos diferentes. Candidatos não investigados ou inconclusivos são mantidos como `uncertain`. A verificação não reescreve o texto nem altera as linhas a que ele se refere.
 
-O Verify usa a mesma comparação da Review: commits fixos para um intervalo ou um único commit (com uma árvore vazia como base para o commit raiz), ou o mesmo snapshot capturado no início da revisão no modo workspace, sem incluir edições posteriores. A primeira requisição inclui todos os candidatos, o contexto da revisão (se fornecido) e a mesma lista de alterações usada pela Analysis. Nessa lista, as entradas excluídas mostram o caminho e o motivo da exclusão, não o conteúdo do arquivo. Se for preciso encurtar a lista, os caminhos dos candidatos têm prioridade. O Verify lê o código e os patches conforme necessário. Se a verificação terminar antes do previsto, a Review aplica as decisões válidas já recebidas e mantém os candidatos restantes. Uma duplicata só é removida se o comentário que a representa tiver sido confirmado e for mantido.
+O Verify usa a mesma comparação da Review: commits fixos para um intervalo ou um único commit (com uma árvore vazia como base para o commit raiz), ou o mesmo snapshot capturado no início da revisão no modo workspace, sem incluir edições posteriores. A primeira requisição inclui todos os candidatos, o contexto da revisão (se fornecido) e uma lista de arquivos alterados. Nessa lista, as entradas excluídas podem mostrar o caminho e o motivo da exclusão, não o conteúdo do arquivo. Se for preciso encurtar a lista, os caminhos dos candidatos têm prioridade.
+
+O Verify e a Analysis comparam as mesmas versões e seguem as mesmas regras de acesso aos arquivos, mas as listas de arquivos alterados podem ser diferentes. Para um commit ou intervalo, o Verify usa as renomeações que o Git detectou na Review. Se algum caminho adicionado ou excluído estiver fora do escopo autorizado, a Analysis só identifica renomeações sem alteração de conteúdo para evitar a leitura de arquivos fora do escopo. Assim, uma renomeação com edições pode aparecer como uma remoção e uma adição, mesmo que o caminho fora do escopo não tenha relação com a renomeação.
+
+O Verify lê o código e os patches conforme necessário. Se a verificação terminar antes do previsto, a Review aplica as decisões válidas já recebidas e mantém os candidatos restantes. Uma duplicata só é removida se o comentário que a representa tiver sido confirmado e for mantido.
 
 A exportação de comentários da sessão mostra o resultado publicado. Ao retomar a revisão, a Review aplica as mesmas regras aos candidatos não filtrados dos checkpoints por arquivo em conjunto com os novos candidatos. As linhas alteradas dos arquivos reutilizados entram na soma, mas esses arquivos não são agrupados novamente. Se a verificação for pulada, até um comentário rejeitado anteriormente pode reaparecer.
 
@@ -296,9 +300,7 @@ revisaria a mesma coisa que a original:
   verificada. Depois que o despacho dos arquivos começa, Ctrl-C cancela a revisão de forma graciosa e
   registra um manifesto, para que os checkpoints concluídos continuem retomáveis. Um processo encerrado à força
   antes do desligamento gracioso e sessões mais antigas que os manifestos de execução não têm um
-- só são reaproveitados os arquivos que o manifesto da execução original concluiu. Um checkpoint que o manifesto
-  não registra, ou que não pode ser lido, faz aquele arquivo perder o
-  checkpoint e nada mais: ele simplesmente é revisado de novo
+- se um grupo parar antes de concluir a primeira rodada, todos os seus arquivos serão revisados de novo, mesmo que o grupo já tenha apresentado candidatos. Se uma rodada posterior for interrompida por um limite de chamadas de ferramentas ou de tokens ou por um erro do provedor, o checkpoint só guarda os candidatos das rodadas concluídas. Os candidatos da rodada interrompida ainda podem aparecer no relatório atual. Os arquivos de um grupo concluído podem ser reaproveitados mesmo que o Verify rejeite todos os candidatos. Se um checkpoint estiver ausente ou ilegível, só o arquivo correspondente será revisado de novo
 - `--preview` e `--resume` não podem ser usadas juntas
 
 Uma retomada rejeitada não grava nada: nenhuma sessão, nenhum manifesto, nenhuma chamada ao LLM.
