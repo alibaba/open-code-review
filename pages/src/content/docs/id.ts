@@ -2,8 +2,8 @@
 // Copyright 2026 alibaba/open-code-review Contributors
 
 /* Indonesian docs content bundle — loaded on demand via loadLanguageContent in
- * index.ts. Keep availableTranslations.id in sync with these keys so pages and
- * search fall back to English for missing articles. i18n/id.test.ts checks both. */
+ * index.ts. CompleteLocalizedDocs requires every slug. i18n/id.test.ts and
+ * content/docs/directory.test.ts check that the availability registry agrees. */
 
 import type { CompleteLocalizedDocs } from './types';
 

@@ -31,6 +31,8 @@ const README_FILES = [
 // Docs live under pages/src/content/docs/<locale>/**. English is authored under
 // en/; every locale in DOCS_LOCALES mirrors the exact same relative sub-paths.
 const DOCS_EN_PREFIX = "pages/src/content/docs/en/";
+// Include locales with complete translations in pages/src/content/docs/index.ts.
+// Vietnamese ships UI copy only, so its articles fall back to English.
 const DOCS_LOCALES = ["zh", "ja", "ru", "ko", "tr", "pt", "id"];
 
 // ---------------------------------------------------------------------------
