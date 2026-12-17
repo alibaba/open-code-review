@@ -49,7 +49,7 @@ Ele lê diffs do Git, envia os arquivos alterados para um LLM configurável por 
 
 Visite o [site oficial](https://open-codereview.ai) para mais detalhes.
 
-![Highlights](../../imgs/highlights-en.png)
+![Highlights](../../imgs/highlights-pt.png)
 
 ## Benchmark
 
