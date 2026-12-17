@@ -327,6 +327,17 @@ ocr review --format json | jq .summary   # stdout is a single JSON document
 
 Uyarılar metin içinde gösterilir; JSON'da `warnings` dizisine eklenir. Etkilenen dosyalar ve hata sınıfları için `manifest.coverage.failed` alanını inceleyin.
 
+**Otomatik kontroller.** `complete` dosya kapsamını belirtir. Bir `code_comment`
+çağrısı reddedilse bile inceleme `0` çıkış kodu ve `status: complete` ile
+sonlanabilir. Aynı görevde bile sonraki başarılı çağrı farklı bulgular
+göndermiş olabilir. Bu, reddedilen bulguların yeniden gönderildiğini kanıtlamaz.
+
+CI tam kapsam gerektiriyor ve reddedilen yorum gönderimlerine izin vermiyorsa
+`status` değerinin `complete` olduğunu ve `tool_calls.failure_by_tool.code_comment`
+anahtarının bulunmadığını veya değerinin sıfır olduğunu doğrulayın. Her hatanın
+ayrıntıları için `tool_calls.failure_details` alanına bakın. Bu politika yalnızca
+bir `code_search` çağrısı başarısız oldu diye incelemeyi engellemez.
+
 ## `ocr scan` {#ocr-scan}
 
 Git farkı olmadan tam dosya incelemesi yapar. Her dosyanın çalışma ağacındaki güncel içeriği LLM'e gönderilir. Tanımadığınız kod tabanını veya anlamlı farkı olmayan dizini denetlemek için kullanışlıdır.

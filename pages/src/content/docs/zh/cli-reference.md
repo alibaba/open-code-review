@@ -357,6 +357,15 @@ ocr review --format json | jq .summary   # stdout 是单个 JSON 文档
 警告会内联打印；JSON 模式下会加入 `warnings` 数组。可查看
 `manifest.coverage.failed` 了解受影响文件及其失败分类。
 
+**自动化检查。** `complete` 表示文件覆盖情况。即使 `code_comment` 提交被拒绝，
+评审仍可能返回 `status: complete` 和退出码 `0`。即便在同一任务中，后续成功提交的
+也可能是其他问题，不能据此证明之前被拒绝的评审意见已补交。
+
+如果 CI 要求完整覆盖且不允许评论提交失败，请同时检查 `status` 为 `complete`，
+且 `tool_calls.failure_by_tool.code_comment` 为零或该键不存在。可通过
+`tool_calls.failure_details` 查看每次失败的详情。按此策略，单次 `code_search`
+失败本身不会阻止评审通过。
+
 ## `ocr scan`
 
 无需 Git diff 的全文件扫描。直接从工作树读取每个文件的当前内容交给

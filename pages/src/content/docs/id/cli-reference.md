@@ -469,6 +469,18 @@ Peringatan dicetak bersama keluaran. Dalam mode JSON, peringatan
 ditambahkan ke array `warnings`. Periksa `manifest.coverage.failed`
 untuk mengetahui berkas terdampak dan klasifikasi kegagalannya.
 
+**Pemeriksaan otomatis.** `complete` menunjukkan cakupan berkas. Meskipun
+panggilan `code_comment` ditolak, peninjauan tetap bisa berakhir dengan kode
+keluar `0` dan `status: complete`. Panggilan berikutnya yang berhasil bisa
+mengirim temuan lain, bahkan dalam tugas yang sama. Keberhasilan itu tidak
+membuktikan bahwa temuan yang ditolak sudah dikirim ulang.
+
+Jika CI mensyaratkan cakupan penuh dan tidak boleh ada pengiriman komentar
+yang ditolak, pastikan `status` bernilai `complete` dan nilai
+`tool_calls.failure_by_tool.code_comment` nol atau kunci tersebut tidak ada.
+Lihat `tool_calls.failure_details` untuk rincian setiap kegagalan. Dengan
+kebijakan ini, kegagalan `code_search` saja tidak menghalangi peninjauan lolos.
+
 ## `ocr scan`
 
 Meninjau isi berkas secara utuh tanpa diff Git. Isi terkini setiap berkas
