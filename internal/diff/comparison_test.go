@@ -5,6 +5,7 @@ package diff
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -41,10 +42,22 @@ func TestResolveCommitComparison(test *testing.T) {
 			test.Fatalf("resolved missing commit %s", ref)
 		}
 	}
-	cancelled, cancel := context.WithCancel(context.Background())
+}
+
+func TestComparisonPreservesContextErrors(test *testing.T) {
+	repo := initBareRepo(test)
+	writeCommit(test, repo, "base.txt", "base\n", "root")
+	canceled, cancel := context.WithCancel(test.Context())
 	cancel()
-	if _, err := NewCommitProvider(repo, "HEAD", nil).ResolveCommitComparison(cancelled); err == nil {
-		test.Fatal("cancelled comparison succeeded")
+	expired, stop := context.WithTimeout(test.Context(), 0)
+	defer stop()
+	for _, ctx := range []context.Context{canceled, expired} {
+		if _, err := NewProvider(repo, "HEAD", "HEAD", nil).ResolveRangeComparison(ctx); !errors.Is(err, ctx.Err()) {
+			test.Errorf("range error = %v, want %v", err, ctx.Err())
+		}
+		if _, err := NewCommitProvider(repo, "HEAD", nil).ResolveCommitComparison(ctx); !errors.Is(err, ctx.Err()) {
+			test.Errorf("commit error = %v, want %v", err, ctx.Err())
+		}
 	}
 }
 

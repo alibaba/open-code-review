@@ -6,6 +6,7 @@ package verifytask
 import (
 	"errors"
 	"fmt"
+	"maps"
 )
 
 type ledger struct {
@@ -30,6 +31,7 @@ func (store *ledger) submit(items []Verdict) (bool, error) {
 	for _, item := range items {
 		counts[item.ID]++
 	}
+	proposed := maps.Clone(store.verdicts)
 	var problems []error
 	for _, item := range items {
 		if !store.known[item.ID] || counts[item.ID] != 1 {
@@ -40,17 +42,18 @@ func (store *ledger) submit(items []Verdict) (bool, error) {
 			problems = append(problems, fmt.Errorf("%s: %w", item.ID, err))
 			continue
 		}
-		store.verdicts[item.ID] = item
+		proposed[item.ID] = item
 	}
 	for _, candidate := range store.candidates {
-		item := store.verdicts[candidate.ID]
-		if target, ok := store.verdicts[item.DuplicateOf]; ok && !target.isRepresentative() {
+		item := proposed[candidate.ID]
+		if target, ok := proposed[item.DuplicateOf]; ok && !target.isRepresentative() {
 			problems = append(problems, fmt.Errorf("revise %s: %s must be a supported, retained representative", item.ID, target.ID))
 		}
 	}
 	if err := errors.Join(problems...); err != nil {
 		return false, err
 	}
+	store.verdicts = proposed
 	return len(store.verdicts) == len(store.candidates), nil
 }
 

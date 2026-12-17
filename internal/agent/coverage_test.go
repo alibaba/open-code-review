@@ -414,7 +414,7 @@ func TestExecuteSubtask_EmptyMainTask(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected error for empty main_task messages")
 	}
-	if completed {
+	if completed != nil {
 		t.Fatal("empty main_task should not complete review")
 	}
 	if stop != nil {
@@ -450,7 +450,7 @@ func TestExecuteSubtask_TokenThresholdExceeded(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if completed {
+	if completed != nil {
 		t.Fatal("token-threshold skip should not complete review")
 	}
 	if stop == nil {
@@ -534,7 +534,7 @@ func TestExecuteSubtask_WithPlanPhase(t *testing.T) {
 	if err != nil {
 		t.Fatalf("executeGroupSubtask: %v", err)
 	}
-	if !completed {
+	if completed == nil {
 		t.Fatal("expected completed review")
 	}
 	if stop != nil {
@@ -564,7 +564,7 @@ func TestExecuteSubtask_ContextCancelled(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected error for cancelled context")
 	}
-	if completed {
+	if completed != nil {
 		t.Fatal("cancelled context should not complete review")
 	}
 	if stop != nil {

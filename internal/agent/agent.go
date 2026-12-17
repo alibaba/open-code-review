@@ -428,20 +428,7 @@ func (a *Agent) Run(ctx context.Context) ([]model.LlmComment, error) {
 	comments, err := a.dispatchSubtasks(ctx)
 	a.runner.WaitBackground()
 	comments = diff.ResolveLineNumbers(comments, a.diffs)
-	switch {
-	case err != nil || ctx.Err() != nil:
-		a.skipVerification(comments, "review_incomplete")
-	case a.args.SkipFilter || len(comments) == 0:
-		a.skipVerification(comments, "no_candidates")
-	case a.shouldSkipSparseVerification(comments):
-		a.skipVerification(comments, "sparse_findings")
-	default:
-		comments = a.verifyComments(ctx, comments, comparison)
-		if ctx.Err() != nil {
-			a.recordContextFailure(ctx.Err())
-			err = ctx.Err()
-		}
-	}
+	comments, err = a.finishVerification(ctx, comments, comparison, err)
 	if len(comments) > 0 {
 		telemetry.RecordCommentsGenerated(ctx, int64(len(comments)))
 	}
@@ -802,7 +789,7 @@ dispatchLoop:
 				groupCtx = ctx
 			}
 
-			completed, stop, err := a.executeGroupSubtask(groupCtx, g)
+			checkpoints, stop, err := a.executeGroupSubtask(groupCtx, g)
 			if err != nil {
 				atomic.AddInt64(&a.subtaskFailed, int64(len(g.Diffs)))
 				class, reason := classifyItemError(err)
@@ -817,29 +804,26 @@ dispatchLoop:
 				a.recordWarning("subtask_error", g.Label, err.Error())
 				return
 			}
-			if !completed {
-				if stop != nil {
-					for _, d := range g.Diffs {
-						fingerprint := reviewItemFingerprint(a.reviewMode(), d)
-						a.markFailed(d, stop.class, stop.reason)
-						a.session.RecordReviewItemFailed(d.NewPath, d.OldPath, d.NewPath, fingerprint, stop.checkpoint)
-					}
-					if stop.reportAsError {
-						atomic.AddInt64(&a.subtaskFailed, int64(len(g.Diffs)))
-						stopErr := errors.New(stop.checkpoint)
-						fmt.Fprintf(stdout.Writer(), "[ocr] Subtask error for group %q: %v\n", g.Label, stopErr)
-						telemetry.ErrorEvent(groupCtx, "subtask.error", stopErr,
-							telemetry.AnyToAttr("group.label", g.Label))
-						a.recordWarning("subtask_error", g.Label, stopErr.Error())
-					}
+			if stop != nil {
+				for _, d := range g.Diffs {
+					fingerprint := reviewItemFingerprint(a.reviewMode(), d)
+					a.markFailed(d, stop.class, stop.reason)
+					a.session.RecordReviewItemFailed(d.NewPath, d.OldPath, d.NewPath, fingerprint, stop.checkpoint)
+				}
+				if stop.reportAsError {
+					atomic.AddInt64(&a.subtaskFailed, int64(len(g.Diffs)))
+					stopErr := errors.New(stop.checkpoint)
+					fmt.Fprintf(stdout.Writer(), "[ocr] Subtask error for group %q: %v\n", g.Label, stopErr)
+					telemetry.ErrorEvent(groupCtx, "subtask.error", stopErr,
+						telemetry.AnyToAttr("group.label", g.Label))
+					a.recordWarning("subtask_error", g.Label, stopErr.Error())
 				}
 				return
 			}
 			for _, d := range g.Diffs {
 				fingerprint := reviewItemFingerprint(a.reviewMode(), d)
-				comments := a.args.CommentCollector.CommentsForPath(d.NewPath)
 				a.markCompleted(d)
-				a.session.RecordReviewItemDone(d.NewPath, d.OldPath, d.NewPath, fingerprint, comments)
+				a.session.RecordReviewItemDone(d.NewPath, d.OldPath, d.NewPath, fingerprint, checkpoints[d.NewPath])
 			}
 		}(group)
 	}
@@ -1462,12 +1446,7 @@ func diffsChurn(diffs []model.Diff) (total, maxFile int64) {
 	return total, maxFile
 }
 
-// executeGroupSubtask performs the Plan Phase + Main Loop for a file group. It
-// returns (completed, stop, err): a hard Go error (err) for provider/config/ctx
-// failures the caller classifies via classifyItemError, or a structured *stop
-// for a non-error early exit (token budget, main-loop stop) carrying the manifest
-// class recorded at its trigger point. A completed review returns (true, nil, nil).
-func (a *Agent) executeGroupSubtask(ctx context.Context, g FileGroup) (bool, *subtaskStop, error) {
+func (a *Agent) executeGroupSubtask(ctx context.Context, g FileGroup) (map[string][]model.LlmComment, *subtaskStop, error) {
 	groupKey := fileGroupKey(g.Diffs)
 	ctx, span := telemetry.StartSpan(ctx, "subtask.execute.group."+groupKey)
 	defer span.End()
@@ -1479,7 +1458,7 @@ func (a *Agent) executeGroupSubtask(ctx context.Context, g FileGroup) (bool, *su
 	telemetry.SetAttr(span, "lines.changed.max_file", maxFileChanged)
 
 	if ctx.Err() != nil {
-		return false, nil, ctx.Err()
+		return nil, nil, ctx.Err()
 	}
 
 	concatenatedDiffs := buildConcatenatedDiffs(g.Diffs)
@@ -1515,26 +1494,22 @@ func (a *Agent) executeGroupSubtask(ctx context.Context, g FileGroup) (bool, *su
 	}
 
 	if len(a.args.Template.MainTask.Messages) == 0 {
-		return false, nil, errMainTaskEmpty
+		return nil, nil, errMainTaskEmpty
 	}
 
 	maxRounds := a.args.Template.ReviewRounds()
 
 	// Per-path baselines for concurrency-safe round-delta computation.
-	baseline := make(map[string]int, len(g.Diffs))
+	checkpoints := make(map[string][]model.LlmComment, len(g.Diffs))
 	for _, d := range g.Diffs {
-		baseline[d.NewPath] = len(a.args.CommentCollector.CommentsForPath(d.NewPath))
+		checkpoints[d.NewPath] = a.args.CommentCollector.CommentsForPath(d.NewPath)
 	}
 
-	var (
-		reported  []model.LlmComment
-		lastStop  *subtaskStop
-		completed bool
-	)
+	var reported []model.LlmComment
 
 	for round := 1; round <= maxRounds; round++ {
 		if ctx.Err() != nil {
-			return false, nil, ctx.Err()
+			return nil, nil, ctx.Err()
 		}
 
 		if round > 1 && a.args.MaxTokensBudget > 0 && (a.budgetExceeded.Load() || a.runner.TotalTokensUsed() > a.args.MaxTokensBudget) {
@@ -1559,7 +1534,7 @@ func (a *Agent) executeGroupSubtask(ctx context.Context, g FileGroup) (bool, *su
 
 		if stop := a.checkPromptBudget(ctx, messages, groupKey, round); stop != nil {
 			if round == 1 {
-				return false, stop, nil
+				return nil, stop, nil
 			}
 			break
 		}
@@ -1580,50 +1555,42 @@ func (a *Agent) executeGroupSubtask(ctx context.Context, g FileGroup) (bool, *su
 
 		if err != nil {
 			if round == 1 {
-				return false, nil, err
+				return nil, nil, err
 			}
 			a.recordWarning("review_round_failed", groupKey, fmt.Sprintf("round %d: %v", round, err))
 			fmt.Fprintf(stdout.Writer(), "[ocr] Round %d failed for group %q: %v (keeping earlier findings)\n", round, groupKey, err)
 			break
 		}
 
-		// Drain async comment workers before computing deltas.
-		if a.args.CommentWorkerPool != nil {
-			a.args.CommentWorkerPool.AwaitKey(groupKey)
-		}
-
-		var newlyReported []model.LlmComment
-		for _, d := range g.Diffs {
-			all := a.args.CommentCollector.CommentsForPath(d.NewPath)
-			if b := baseline[d.NewPath]; len(all) > b {
-				newlyReported = append(newlyReported, all[b:]...)
-			}
-			baseline[d.NewPath] = len(all)
-		}
-		reported = append(reported, newlyReported...)
-
 		if !mainCompleted {
-			if mainStop == llmloop.StopTokenBudget {
-				// The runner stopped this conversation on the aggregate budget. Surface
-				// it the same way the dispatch gate does, so BudgetExceeded() and the
-				// warning list agree with the item's failed(budget) classification.
-				if a.budgetExceeded.CompareAndSwap(false, true) {
-					a.recordWarning("token_budget_reached", g.Diffs[0].NewPath,
-						fmt.Sprintf("stopped group %q mid-review: used %d tokens exceeds budget %d", groupKey, a.runner.TotalTokensUsed(), a.args.MaxTokensBudget))
-				}
+			if mainStop == llmloop.StopTokenBudget && a.budgetExceeded.CompareAndSwap(false, true) {
+				a.recordWarning("token_budget_reached", g.Diffs[0].NewPath,
+					fmt.Sprintf("stopped group %q mid-review: used %d tokens exceeds budget %d", groupKey, a.runner.TotalTokensUsed(), a.args.MaxTokensBudget))
 			}
 			class, reason := classifyMainLoopStop(mainStop)
-			lastStop = &subtaskStop{
+			if round > 1 {
+				a.recordWarning("review_round_failed", groupKey, fmt.Sprintf("round %d: %s", round, reason))
+				break
+			}
+			return nil, &subtaskStop{
 				class:         class,
 				reason:        reason,
 				checkpoint:    fmt.Sprintf("main_task did not complete before stopping (round %d/%d)", round, maxRounds),
 				reportAsError: true,
-			}
-			break
+			}, nil
 		}
-		completed = true
 
-		if len(newlyReported) == 0 {
+		// Drain async comment workers before computing deltas.
+		if a.args.CommentWorkerPool != nil {
+			a.args.CommentWorkerPool.AwaitKey(groupKey)
+		}
+		previousCount := len(reported)
+		for _, file := range g.Diffs {
+			all := a.args.CommentCollector.CommentsForPath(file.NewPath)
+			reported = append(reported, all[len(checkpoints[file.NewPath]):]...)
+			checkpoints[file.NewPath] = all
+		}
+		if len(reported) == previousCount {
 			fmt.Fprintf(stdout.Writer(), "[ocr] Round %d/%d added no new findings for group %q; stopping early\n", round, maxRounds, groupKey)
 			break
 		}
@@ -1634,10 +1601,7 @@ func (a *Agent) executeGroupSubtask(ctx context.Context, g FileGroup) (bool, *su
 		}
 	}
 
-	if lastStop != nil {
-		return false, lastStop, nil
-	}
-	return completed, nil, nil
+	return checkpoints, nil, nil
 }
 
 // buildConcatenatedDiffs formats all diffs in the group as per-file XML elements.

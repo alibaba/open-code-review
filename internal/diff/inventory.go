@@ -88,7 +88,7 @@ func RevisionInventoryPaths(ctx context.Context, repo, revision string, runner *
 			return nil, fmt.Errorf("invalid tree entry")
 		}
 		if fields[1] == "blob" && fields[0] != "120000" && InventoryPathAllowed(name, filter) {
-			allowed[name] = true
+			allowed[strings.Clone(name)] = true
 		}
 	}
 	return allowed, nil

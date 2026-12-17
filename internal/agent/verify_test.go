@@ -4,10 +4,32 @@
 package agent
 
 import (
+	"context"
+	"errors"
 	"testing"
 
+	"github.com/alibaba/open-code-review/internal/diff"
 	"github.com/alibaba/open-code-review/internal/model"
+	"github.com/alibaba/open-code-review/internal/session"
 )
+
+func TestCancellationBetweenDispatchAndVerification(test *testing.T) {
+	reviewer := newManifestFlowAgent(test, makeBudgetDiffs(1), nil)
+	ctx, cancel := context.WithCancel(test.Context())
+	comments, err := reviewer.dispatchSubtasks(ctx)
+	cancel()
+	if err != nil {
+		test.Fatal(err)
+	}
+	_, err = reviewer.finishVerification(ctx, comments, diff.DiffSet{}, nil)
+	manifest := finishManifestFlow(test, reviewer)
+	if !errors.Is(err, context.Canceled) || reviewer.Verification().Reason != "review_incomplete" {
+		test.Fatalf("err=%v verification=%+v", err, reviewer.Verification())
+	}
+	if manifest.RunFailure == nil || manifest.RunFailure.Classification != session.RunFailureCancelled || len(manifest.Coverage.Completed) != 1 {
+		test.Fatalf("expected cancellation with completed coverage: %+v", manifest)
+	}
+}
 
 func TestShouldSkipSparseVerification(test *testing.T) {
 	for _, scenario := range []struct {

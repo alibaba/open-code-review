@@ -83,6 +83,27 @@ func TestListSessions_SortsAndAggregates(t *testing.T) {
 	}
 }
 
+func TestLoadDetailCountsPublishedComments(test *testing.T) {
+	setTestHome(test, test.TempDir())
+	repo := test.TempDir()
+	history := New(repo, "main", "test-model", SessionOptions{ReviewMode: ReviewModeCommit})
+	history.RecordReviewItemDone("a.go", "a.go", "a.go", "fp-a", []model.LlmComment{{Path: "a.go"}, {Path: "a.go"}})
+	history.RecordReviewItemReused("b.go", "old.go", "b.go", "fp-b", "prior", []model.LlmComment{{Path: "b.go"}, {Path: "b.go"}})
+	history.RecordReviewItemFailed("c.go", "c.go", "c.go", "fp-c", "interrupted")
+	published := []model.LlmComment{{Path: "b.go", Content: "kept"}, {Path: "c.go", Content: "partial"}}
+	history.RecordVerification(&VerificationReport{Status: "complete", Input: 5, Kept: 2, Rejected: 3}, published)
+	if err := history.Finalize(); err != nil {
+		test.Fatal(err)
+	}
+	summary, items, err := LoadDetail(repo, history.SessionID)
+	if err != nil || len(items) != 3 || summary.TotalComments != len(published) {
+		test.Fatalf("summary=%+v items=%v err=%v", summary, items, err)
+	}
+	if items[0].Comments != 0 || items[1].Comments != 1 || items[2].Comments != 1 {
+		test.Fatalf("published=%v items=%v", published, items)
+	}
+}
+
 func TestLoadDetail_ReturnsItems(t *testing.T) {
 	tmpHome := t.TempDir()
 	setTestHome(t, tmpHome)

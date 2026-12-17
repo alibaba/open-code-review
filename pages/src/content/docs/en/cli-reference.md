@@ -308,7 +308,7 @@ would review the same thing the parent did:
   against. After file dispatch begins, Ctrl-C cancels the review gracefully and
   records one, so completed checkpoints remain resumable. A process killed
   before graceful shutdown and sessions older than run manifests do not have one
-- if a review group stopped before completing, all its files are reviewed again, even if it reported a candidate. A completed group's files can be reused even if Verify rejected every candidate. A missing or unreadable file checkpoint costs only that file its reuse
+- if a group stopped before completing its first round, all its files are reviewed again, even if it reported a candidate. If a later round hits a tool or token limit or a provider error, the checkpoint retains only candidates through the last completed round. Candidates from the interrupted round can still appear in the current report. A completed group's files can be reused even if Verify rejected every candidate. A missing or unreadable file checkpoint costs only that file its reuse
 - if the input still matches but the parent used an older, filtered checkpoint format (or an unknown one), resume warns and reviews the files again without importing old comments. A format change is not a source change
 - `--preview` and `--resume` cannot be used together
 

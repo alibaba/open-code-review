@@ -24,6 +24,24 @@ const (
 
 func (a *Agent) Verification() *session.VerificationReport { return a.verification }
 
+func (a *Agent) finishVerification(ctx context.Context, comments []model.LlmComment, comparison diff.DiffSet, reviewErr error) ([]model.LlmComment, error) {
+	switch {
+	case reviewErr != nil || ctx.Err() != nil:
+		a.skipVerification(comments, "review_incomplete")
+	case a.args.SkipFilter || len(comments) == 0:
+		a.skipVerification(comments, "no_candidates")
+	case a.shouldSkipSparseVerification(comments):
+		a.skipVerification(comments, "sparse_findings")
+	default:
+		comments = a.verifyComments(ctx, comments, comparison)
+	}
+	if ctxErr := ctx.Err(); reviewErr == nil && ctxErr != nil {
+		a.recordContextFailure(ctxErr)
+		reviewErr = ctxErr
+	}
+	return comments, reviewErr
+}
+
 func (a *Agent) shouldSkipSparseVerification(candidates []model.LlmComment) bool {
 	if len(candidates) == 1 {
 		return true

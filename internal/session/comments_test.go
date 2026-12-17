@@ -23,8 +23,15 @@ func TestVerificationCanPublishNoCommentsWithoutErasingCheckpoints(t *testing.T)
 		t.Fatalf("published comments=%v, error=%v", comments, err)
 	}
 	summary, items, err := LoadDetail(repo, history.SessionID)
-	if err != nil || summary.TotalComments != 0 || len(items) != 1 || items[0].Comments != 1 {
-		t.Fatalf("summary=%+v checkpoints=%+v error=%v", summary, items, err)
+	if err != nil || summary.TotalComments != 0 || len(items) != 1 || items[0].Comments != 0 {
+		t.Fatalf("summary=%+v items=%+v error=%v", summary, items, err)
+	}
+	state, err := LoadReviewResumeState(repo, history.SessionID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if item, ok := state.Item("candidate"); !ok || len(item.Comments) != 1 || item.Comments[0].Content != "incorrect" {
+		t.Fatalf("missing rejected candidate in checkpoint: %+v", item)
 	}
 }
 

@@ -5,6 +5,29 @@ package verifytask
 
 import "testing"
 
+func TestInvalidRevisionPreservesPartialDecisions(test *testing.T) {
+	store := newLedger([]candidate{{ID: "c0"}, {ID: "c1"}, {ID: "c2"}})
+	initial := []Verdict{{ID: "c0", Fact: "supported"}, {ID: "c1", Fact: "supported", DuplicateOf: "c0"}}
+	if done, err := store.submit(initial); err != nil || done {
+		test.Fatalf("initial submission: done=%v err=%v", done, err)
+	}
+	for _, batch := range [][]Verdict{
+		{{ID: "c0", Fact: "refuted"}},
+		{{ID: "c2", Fact: "refuted"}, {ID: "unknown", Fact: "supported"}},
+	} {
+		if done, err := store.submit(batch); err == nil || done {
+			test.Fatalf("accepted invalid batch: %+v", batch)
+		}
+		decisions := store.decisions()
+		if len(decisions) != 2 || decisions[0].Action != "keep" || decisions[1].Action != "duplicate" || decisions[1].DuplicateOf != "c0" {
+			test.Fatalf("failed submission changed decisions: %+v", decisions)
+		}
+	}
+	if done, err := store.submit([]Verdict{{ID: "c0", Fact: "refuted"}, {ID: "c1", Fact: "supported"}, {ID: "c2", Fact: "uncertain"}}); err != nil || !done {
+		test.Fatalf("valid revision: done=%v err=%v", done, err)
+	}
+}
+
 func TestValidateSubmissions(t *testing.T) {
 	store := newLedger([]candidate{{ID: "c0"}, {ID: "c1"}, {ID: "c2"}})
 	valid := Verdict{ID: "c0", Fact: "supported"}

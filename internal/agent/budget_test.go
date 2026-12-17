@@ -5,6 +5,8 @@ package agent
 
 import (
 	"context"
+	"errors"
+	"slices"
 	"sync/atomic"
 	"testing"
 
@@ -469,5 +471,70 @@ func TestDispatchSubtasks_TokenBudgetSkipsNextRoundAfterCompletedRound(t *testin
 	manifest := a.RunManifest()
 	if manifest == nil || len(manifest.Coverage.Completed) != 1 || len(manifest.Coverage.Failed) != 0 {
 		t.Fatalf("coverage = %+v, want the group completed", manifest)
+	}
+}
+
+func TestInterruptedExtraRoundPreservesCheckpoint(test *testing.T) {
+	for _, scenario := range []string{"tool limit", "token budget", "provider error"} {
+		test.Run(scenario, func(test *testing.T) {
+			setTestHome(test, test.TempDir())
+			repo := test.TempDir()
+			files := makeBudgetDiffs(1)
+			budget := estimateDiffFileTokens(files[0]) * 4
+			path := files[0].NewPath
+			first := &fakeCommentAndDoneClient{path: path, perCallTokens: 1}
+			calls := 0
+			client := verifyRequestFunc(func(ctx context.Context, request llm.ChatRequest) (*llm.ChatResponse, error) {
+				calls++
+				switch calls {
+				case 1:
+					return first.CompletionsWithCtx(ctx, request)
+				case 2:
+					response := codeCommentResponse(path)
+					if scenario == "token budget" {
+						response.Usage = &llm.UsageInfo{PromptTokens: budget, TotalTokens: budget}
+					}
+					return response, nil
+				default:
+					if scenario == "provider error" {
+						return nil, errors.New("provider failed")
+					}
+					return (&fakeAgentClient{}).CompletionsWithCtx(ctx, request)
+				}
+			})
+			collector := tool.NewCommentCollector()
+			registry := tool.NewRegistry()
+			registry.Register(&tool.CodeCommentProvider{Collector: collector})
+			tpl := budgetAgentTestTemplate()
+			tpl.MaxReviewRounds = 2
+			tpl.MaxToolRequestTimes = 2
+			reviewer := New(Args{
+				RepoDir: repo, From: "main", To: "feature", LLMClient: client, Model: "fake",
+				Template: tpl, Tools: registry, CommentCollector: collector, MaxTokensBudget: budget,
+				MainToolDefs: []llm.ToolDef{
+					{Type: "function", Function: llm.FunctionDef{Name: "task_done"}},
+					{Type: "function", Function: llm.FunctionDef{Name: "code_comment"}},
+				},
+			})
+			reviewer.diffs = files
+			comments, err := reviewer.dispatchSubtasks(test.Context())
+			manifest := finishManifestFlow(test, reviewer)
+			if err != nil || len(comments) != 2 || manifest.TerminalState != session.StateComplete {
+				test.Fatalf("comments=%v state=%s err=%v", comments, manifest.TerminalState, err)
+			}
+			if reviewer.BudgetExceeded() != (scenario == "token budget") || !slices.ContainsFunc(reviewer.Warnings(), func(warning AgentWarning) bool {
+				return warning.Type == "review_round_failed"
+			}) {
+				test.Fatalf("budget exceeded=%v warnings=%v", reviewer.BudgetExceeded(), reviewer.Warnings())
+			}
+			parent, err := session.LoadReviewResumeState(repo, reviewer.SessionID())
+			if err != nil {
+				test.Fatal(err)
+			}
+			item, ok := parent.CompletedReviewItem(reviewItemFingerprint(reviewer.reviewMode(), files[0]))
+			if !ok || len(item.Comments) != 1 || item.Comments[0] != comments[0] {
+				test.Fatalf("expected only the first round in the checkpoint: %+v", item)
+			}
+		})
 	}
 }

@@ -4,6 +4,7 @@
 package diff
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"strings"
@@ -12,15 +13,15 @@ import (
 func (provider *Provider) ResolveRangeComparison(ctx context.Context) (InputResolution, error) {
 	from := provider.resolveCommit(ctx, provider.from)
 	if from == "" {
-		return InputResolution{}, fmt.Errorf("resolve commit %q", provider.from)
+		return InputResolution{}, cmp.Or(ctx.Err(), fmt.Errorf("resolve commit %q", provider.from))
 	}
 	head := provider.resolveCommit(ctx, provider.to)
 	if head == "" {
-		return InputResolution{}, fmt.Errorf("resolve commit %q", provider.to)
+		return InputResolution{}, cmp.Or(ctx.Err(), fmt.Errorf("resolve commit %q", provider.to))
 	}
 	base := provider.computeMergeBase(ctx, from, head)
 	if base == "" {
-		return InputResolution{}, fmt.Errorf("resolve merge-base between %q and %q", provider.from, provider.to)
+		return InputResolution{}, cmp.Or(ctx.Err(), fmt.Errorf("resolve merge-base between %q and %q", provider.from, provider.to))
 	}
 	return InputResolution{ResolvedBase: base, ResolvedHead: head, ExactRange: base + ".." + head}, nil
 }
@@ -28,7 +29,7 @@ func (provider *Provider) ResolveRangeComparison(ctx context.Context) (InputReso
 func (provider *Provider) ResolveCommitComparison(ctx context.Context) (InputResolution, error) {
 	head := provider.resolveCommit(ctx, provider.commit)
 	if head == "" {
-		return InputResolution{}, fmt.Errorf("cannot resolve commit %q", provider.commit)
+		return InputResolution{}, cmp.Or(ctx.Err(), fmt.Errorf("cannot resolve commit %q", provider.commit))
 	}
 	content, _, err := provider.runGitSplit(ctx, "cat-file", "commit", head)
 	if err != nil {
@@ -42,7 +43,7 @@ func (provider *Provider) ResolveCommitComparison(ctx context.Context) (InputRes
 		if id, ok := strings.CutPrefix(line, "parent "); ok {
 			parent = id
 			if parent == "" || provider.resolveCommit(ctx, parent) != parent {
-				return InputResolution{}, fmt.Errorf("comparison parent %s is unavailable", parent)
+				return InputResolution{}, cmp.Or(ctx.Err(), fmt.Errorf("comparison parent %s is unavailable", parent))
 			}
 			break
 		}
