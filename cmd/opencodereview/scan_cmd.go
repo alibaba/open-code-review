@@ -46,6 +46,7 @@ type scanOptions struct {
 	maxTokensBudget       int
 	provider              string
 	model                 string
+	extraBody             string
 	resume                string
 }
 
@@ -173,10 +174,15 @@ func executeScanContext(ctx context.Context, opts scanOptions) (retErr error) {
 	if err != nil {
 		return fmt.Errorf("scan MAIN_TASK.tools: %w", err)
 	}
+	extraBody, err := parseExtraBodyFlag(opts.extraBody)
+	if err != nil {
+		return err
+	}
 	rt, err := loadLLMRuntime(cc.Template, llm.ResolveOptions{
-		Provider: opts.provider,
-		Model:    opts.model,
-		Context:  ctx,
+		Provider:  opts.provider,
+		Model:     opts.model,
+		ExtraBody: extraBody,
+		Context:   ctx,
 	})
 	if err != nil {
 		return err

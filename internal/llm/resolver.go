@@ -82,9 +82,10 @@ const (
 
 // ResolveOptions controls per-run endpoint resolution overrides.
 type ResolveOptions struct {
-	Provider string
-	Model    string
-	Context  context.Context
+	Provider  string
+	Model     string
+	ExtraBody map[string]any
+	Context   context.Context
 }
 
 // ResolveEndpoint resolves an endpoint without per-run overrides.
@@ -128,7 +129,7 @@ func ResolveEndpointWithOptions(configPath string, opts ResolveOptions) (Resolve
 			}
 			return ResolvedEndpoint{}, fmt.Errorf("resolve OCR config file: provider %q is not configured in %s section because the config file does not exist", opts.Provider, section)
 		}
-		return finalizeResolvedEndpoint("OCR config file", ep, env), nil
+		return finalizeResolvedEndpoint("OCR config file", ep, env, opts.ExtraBody)
 	}
 
 	strategies := []struct {
@@ -150,7 +151,7 @@ func ResolveEndpointWithOptions(configPath string, opts ResolveOptions) (Resolve
 		// transport supplies both. Everything else still needs all three.
 		complete := ep.Model != "" && (ep.AmbientAuth || (ep.URL != "" && ep.Token != ""))
 		if ok && complete {
-			return finalizeResolvedEndpoint(strategy.name, ep, env), nil
+			return finalizeResolvedEndpoint(strategy.name, ep, env, opts.ExtraBody)
 		}
 	}
 
@@ -183,8 +184,8 @@ func parseEnvOverrides() (envOverrides, error) {
 }
 
 // finalizeResolvedEndpoint stamps the source label, strips the model suffix and
-// applies the global env overrides, which win over config-file values.
-func finalizeResolvedEndpoint(source string, ep ResolvedEndpoint, env envOverrides) ResolvedEndpoint {
+// applies the global env and per-run overrides, which win over config-file values.
+func finalizeResolvedEndpoint(source string, ep ResolvedEndpoint, env envOverrides, extraBody map[string]any) (ResolvedEndpoint, error) {
 	if ep.Source == "" {
 		ep.Source = source
 	}
@@ -201,7 +202,18 @@ func finalizeResolvedEndpoint(source string, ep ResolvedEndpoint, env envOverrid
 			maps.Copy(ep.ExtraHeaders, env.headers)
 		}
 	}
-	return ep
+	if len(extraBody) > 0 {
+		merged := make(map[string]any, len(ep.ExtraBody)+len(extraBody))
+		maps.Copy(merged, ep.ExtraBody)
+		maps.Copy(merged, extraBody)
+		if ep.ChatGPTPlan {
+			if err := validateChatGPTBody(merged); err != nil {
+				return ResolvedEndpoint{}, err
+			}
+		}
+		ep.ExtraBody = merged
+	}
+	return ep, nil
 }
 
 // parseTimeoutEnv reads and validates the OCR_LLM_TIMEOUT environment variable.
@@ -883,6 +895,22 @@ var reservedHeaders = map[string]bool{
 	"x-api-key":     true,
 	"content-type":  true,
 	"user-agent":    true,
+}
+
+// ParseExtraBody parses a JSON object string for per-run extra_body overrides.
+// Empty input returns nil, nil; non-object JSON (including null) is rejected.
+func ParseExtraBody(raw string) (map[string]any, error) {
+	if raw == "" {
+		return nil, nil
+	}
+	var body map[string]any
+	if err := json.Unmarshal([]byte(raw), &body); err != nil {
+		return nil, fmt.Errorf("invalid extra_body JSON: %w", err)
+	}
+	if body == nil {
+		return nil, fmt.Errorf("extra_body must be a JSON object")
+	}
+	return body, nil
 }
 
 // ParseExtraHeaders parses a string of comma-separated key=value pairs into a dictionary.

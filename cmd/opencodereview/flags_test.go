@@ -456,3 +456,47 @@ func TestScanMaxToolsFlagUsageUsesSubtask(t *testing.T) {
 		}
 	}
 }
+
+func TestExtraBodyFlagRegisteredAndValidated(t *testing.T) {
+	var reviewOpts reviewOptions
+	reviewCmd := &cobra.Command{Use: "review"}
+	registerReviewFlags(reviewCmd, &reviewOpts)
+	reviewFlag := reviewCmd.Flags().Lookup("extra-body")
+	if reviewFlag == nil {
+		t.Fatal("review --extra-body flag missing")
+	}
+	if !strings.Contains(reviewFlag.Usage, `{"reasoning_effort":"high"}`) {
+		t.Errorf("review --extra-body usage %q missing example", reviewFlag.Usage)
+	}
+
+	var scanOpts scanOptions
+	scanCmd := &cobra.Command{Use: "scan"}
+	registerScanFlags(scanCmd, &scanOpts)
+	scanFlag := scanCmd.Flags().Lookup("extra-body")
+	if scanFlag == nil {
+		t.Fatal("scan --extra-body flag missing")
+	}
+	if !strings.Contains(scanFlag.Usage, `{"reasoning_effort":"high"}`) {
+		t.Errorf("scan --extra-body usage %q missing example", scanFlag.Usage)
+	}
+
+	validReview := reviewOptions{outputFormat: "text", audience: "human", extraBody: `{"reasoning_effort":"high"}`}
+	if err := validateReviewOptions(&validReview); err != nil {
+		t.Errorf("validateReviewOptions valid extra-body failed: %v", err)
+	}
+	validScan := scanOptions{outputFormat: "text", audience: "human", extraBody: `{"reasoning_effort":"high"}`}
+	if err := validateScanOptions(&validScan); err != nil {
+		t.Errorf("validateScanOptions valid extra-body failed: %v", err)
+	}
+
+	for _, bad := range []string{"{bad", "null", "[]", "123"} {
+		badReview := reviewOptions{outputFormat: "text", audience: "human", extraBody: bad}
+		if err := validateReviewOptions(&badReview); err == nil {
+			t.Errorf("validateReviewOptions(%q) succeeded, want error", bad)
+		}
+		badScan := scanOptions{outputFormat: "text", audience: "human", extraBody: bad}
+		if err := validateScanOptions(&badScan); err == nil {
+			t.Errorf("validateScanOptions(%q) succeeded, want error", bad)
+		}
+	}
+}
