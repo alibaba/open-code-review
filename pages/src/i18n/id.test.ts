@@ -14,7 +14,8 @@ import { id } from './id';
 const placeholders = (text: string) => text.match(/\{[^{}]+\}/g)?.sort() ?? [];
 const docsRoot = join(dirname(fileURLToPath(import.meta.url)), '..', 'content', 'docs');
 const localizedSlugs: readonly DocSlug[] = [
-  'quickstart', 'installation', 'configuration', 'chatgpt-preview', 'cli-reference', 'contributing',
+  'quickstart', 'installation', 'configuration', 'chatgpt-preview', 'cli-reference',
+  'review-rules', 'reviewing-requirements', 'architecture', 'tools', 'viewer', 'telemetry', 'contributing',
 ];
 const localizedFiles = localizedSlugs.map(slug => slug + '.md').sort();
 const frontmatter = /^---\r?\n[\s\S]*?\r?\n---\r?\n/;
@@ -61,6 +62,12 @@ describe('Indonesian localization', () => {
       title: id['docs.sidebar.quickstart'],
       snippet: expect.stringContaining(query),
     });
+    expect(searchDocs('kriteria penerimaan', localized)).toContainEqual(
+      expect.objectContaining({
+        slug: 'reviewing-requirements',
+        title: id['docs.sidebar.reviewingRequirements'],
+      }),
+    );
 
     expect(searchDocs('Coding Agent Integrations', localized)).toContainEqual(
       expect.objectContaining({ slug: 'coding-agents', title: 'Coding Agent Integrations' }),
