@@ -33,20 +33,33 @@ type codeTools struct {
 	registry   *tool.Registry
 	comparison Comparison
 	allowed    map[string]map[string]bool
+	omitted    model.SnapshotOmissions
 	diffs      map[string]model.Diff
 	scope      []Change
 }
 
 func prepareCodeTools(ctx context.Context, input Input) (*codeTools, error) {
 	resolution := input.Resolution
-	if (input.Mode != "range" && input.Mode != "commit") || !revisionPattern.MatchString(resolution.ResolvedHead) ||
-		(!resolution.BaseIsEmpty && !revisionPattern.MatchString(resolution.ResolvedBase)) ||
-		(resolution.BaseIsEmpty && (input.Mode != "commit" || resolution.ResolvedBase != "")) {
-		return nil, fmt.Errorf("behavior requires a resolved commit or range comparison")
+	comparison := input.Comparison()
+	var gitRunner *gitcmd.Runner
+	if snapshot := input.Snapshot; snapshot != nil {
+		if input.Mode != "workspace" || snapshot.Base != resolution || snapshot.Runner == nil {
+			return nil, fmt.Errorf("workspace comparison does not match the captured input")
+		}
+		gitRunner = snapshot.Runner
+	} else {
+		if input.Mode != "commit" && input.Mode != "range" {
+			return nil, fmt.Errorf("behavior requires a workspace snapshot or resolved commit or range comparison")
+		}
+		var err error
+		gitRunner, err = input.GitRunner.ForAnalysis(ctx, input.RepoDir)
+		if err != nil {
+			return nil, err
+		}
 	}
-	gitRunner, err := input.GitRunner.ForAnalysis(ctx, input.RepoDir)
-	if err != nil {
-		return nil, err
+	if !revisionPattern.MatchString(comparison.Head) || (!resolution.BaseIsEmpty && !revisionPattern.MatchString(resolution.ResolvedBase)) ||
+		(resolution.BaseIsEmpty && (input.Mode == "range" || resolution.ResolvedBase != "")) {
+		return nil, fmt.Errorf("behavior requires resolved comparison endpoints")
 	}
 	if input.Mode == "commit" {
 		actual, err := diff.NewCommitProvider(input.RepoDir, resolution.ResolvedHead, gitRunner).ResolveCommitComparison(ctx)
@@ -57,22 +70,23 @@ func prepareCodeTools(ctx context.Context, input Input) (*codeTools, error) {
 			return nil, fmt.Errorf("commit comparison does not match the resolved parent or empty tree")
 		}
 	}
-	comparison := Comparison{Repository: input.RepoDir, Mode: input.Mode, Old: resolution.ResolvedBase,
-		Head: resolution.ResolvedHead, BaseIsEmpty: resolution.BaseIsEmpty}
 	comparison.ID = contentHash(fmt.Sprintf("%s\x00%s\x00%s\x00%s\x00%t", comparison.Repository, comparison.Mode, comparison.Old, comparison.Head, comparison.BaseIsEmpty))
-	current := tool.FileReader{RepoDir: input.RepoDir, Mode: tool.ModeCommit, Ref: comparison.Head, Runner: gitRunner.WithAttributeSource(comparison.Head)}
-	previous := tool.FileReader{RepoDir: input.RepoDir, Mode: tool.ModeEmpty, Runner: gitRunner}
-	if !comparison.BaseIsEmpty {
-		previous.Mode = tool.ModeCommit
-		previous.Ref = comparison.Old
-		previous.Runner = gitRunner.WithAttributeSource(comparison.Old)
-	}
+	current := tool.RevisionReader(input.RepoDir, comparison.Head, gitRunner)
+	previous := tool.RevisionReader(input.RepoDir, comparison.Old, gitRunner)
 	access, err := tool.NewComparisonCodeAccess(current, previous)
 	if err != nil {
 		return nil, err
 	}
 	result := &codeTools{runner: gitRunner, registry: tool.NewRegistry(), comparison: comparison,
 		allowed: map[string]map[string]bool{}, diffs: map[string]model.Diff{}, scope: []Change{}}
+	filter := &rules.FileFilter{Exclude: input.ExcludePatterns}
+	authorized := func(name string) bool {
+		return safePath(name) && diff.ProviderDirPrefix(name) == "" && !filter.IsUserExcluded(name)
+	}
+	if input.Snapshot != nil && len(input.Snapshot.Omitted) != 0 {
+		result.omitted = maps.Clone(input.Snapshot.Omitted)
+		maps.DeleteFunc(result.omitted, func(name string, _ bool) bool { return !authorized(name) })
+	}
 	for side, reader := range map[string]tool.FileReader{"old": previous, "new": current} {
 		result.allowed[side] = map[string]bool{}
 		if reader.Mode == tool.ModeEmpty {
@@ -97,15 +111,20 @@ func prepareCodeTools(ctx context.Context, input Input) (*codeTools, error) {
 			if len(fields) != 3 {
 				return nil, fmt.Errorf("invalid tree metadata")
 			}
-			if fields[1] == "blob" && fields[0] != "120000" && safePath(filePath) && diff.ProviderDirPrefix(filePath) == "" && !(&rules.FileFilter{Exclude: input.ExcludePatterns}).IsUserExcluded(filePath) {
+			if fields[1] == "blob" && fields[0] != "120000" && authorized(filePath) {
 				result.allowed[side][filePath] = true
 			}
 		}
 	}
 	diffMap := map[string]string{}
 	for _, changed := range input.Diffs {
+		if changed.IsDeleted {
+			changed.NewPath = changed.OldPath
+		}
 		entry := Change{OldPath: changed.OldPath, NewPath: changed.NewPath, Deleted: changed.IsDeleted, Added: changed.IsNew, Renamed: changed.IsRenamed}
-		if (!changed.IsNew && !result.allowed["old"][changed.OldPath]) || (!changed.IsDeleted && !result.allowed["new"][changed.NewPath]) {
+		if result.omitted[changed.NewPath] {
+			entry.ExcludedReason = model.ExcludeSnapshotSize.Description()
+		} else if !result.allowsChange(changed) {
 			entry.ExcludedReason = "path is outside the authorized code scope"
 		} else if changed.IsBinary {
 			entry.ExcludedReason = "binary diff is unavailable to this task version"
@@ -124,9 +143,15 @@ func prepareCodeTools(ctx context.Context, input Input) (*codeTools, error) {
 	}
 	result.registry.Register(&tool.FileReadProvider{Access: access})
 	result.registry.Register(&tool.CodeSearchProvider{Access: access})
-	result.registry.Register(tool.NewFileReadDiff(tool.NewDiffMap(diffMap)))
+	patches := tool.NewFileReadDiff(tool.NewDiffMap(diffMap))
+	patches.Omitted = result.omitted
+	result.registry.Register(patches)
 	result.registry.Freeze()
 	return result, nil
+}
+
+func (code *codeTools) allowsChange(change model.Diff) bool {
+	return (change.IsNew || code.allowed["old"][change.OldPath]) && (change.IsDeleted || code.allowed["new"][change.NewPath])
 }
 
 func safePath(filePath string) bool {
@@ -165,6 +190,11 @@ func (code *codeTools) execute(ctx context.Context, name string, args map[string
 		filePath, _ := args["file_path"].(string)
 		if !code.allowed[side][filePath] {
 			observation.ErrorClass = "unavailable"
+			if side == "new" {
+				if err := code.omitted.ReadError(filePath); err != nil {
+					return observation, err
+				}
+			}
 			return observation, fmt.Errorf("file is unavailable in the authorized %s scope", side)
 		}
 	}
@@ -196,8 +226,9 @@ func (code *codeTools) execute(ctx context.Context, name string, args map[string
 	}
 	var content string
 	var err error
+	var hasExcerpts bool
 	if name == "code_search" {
-		content, err = code.search(ctx, provider, args, side)
+		content, hasExcerpts, err = code.search(ctx, provider, args, side)
 	} else {
 		content, err = provider.Execute(ctx, args)
 	}
@@ -223,6 +254,10 @@ func (code *codeTools) execute(ctx context.Context, name string, args map[string
 	}
 	if observation.Truncated {
 		observation.Continuation = "Narrow the line range or file_patterns and read again."
+	}
+	if hasExcerpts {
+		observation.Truncated = true
+		observation.Continuation = strings.TrimSpace(observation.Continuation + " " + tool.SearchExcerptHint)
 	}
 	if name == "file_read" || name == "code_search" {
 		filePath, _ := args["file_path"].(string)

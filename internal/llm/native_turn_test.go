@@ -13,12 +13,6 @@ import (
 	"github.com/openai/openai-go/v3/responses"
 )
 
-// These tests are the deterministic, no-live-model reproductions for issue
-// #805: a response that carries provider reasoning must still carry it, byte
-// for byte, in the assistant history message built for the *next* request.
-// Each test exercises the real mapXXXResponse -> NewToolCallMessage ->
-// buildXXXParams path, not a hand-rolled approximation of it.
-
 func unmarshalChatCompletionBody(t *testing.T, body string) *openai.ChatCompletion {
 	t.Helper()
 	var r openai.ChatCompletion
@@ -72,11 +66,8 @@ func TestOpenAIChatCompletions_ReplaysReasoningContentAcrossTurns(t *testing.T) 
 	}
 }
 
-// TestOpenAIChatCompletions_ReplaysReasoningContentWithEmptyVisibleContent
-// guards the specific regression called out in issue #805: when visible
-// content is empty, Content() falls back to returning the reasoning text as
-// ordinary content, which must not be mistaken for the native replay payload
-// being intact — Native must still carry the real reasoning_content field.
+// Content() falls back to reasoning text, so it cannot prove that the
+// native reasoning_content field survived replay.
 func TestOpenAIChatCompletions_ReplaysReasoningContentWithEmptyVisibleContent(t *testing.T) {
 	client := NewOpenAIClient(ClientConfig{URL: "https://api.openai.com/v1"})
 	body := `{
@@ -264,9 +255,7 @@ func TestNativeTurn_CrossProviderFallback(t *testing.T) {
 		}
 	})
 
-	// Same-typed but structurally empty payloads must also fall back —
-	// found in review of the #805 fix: our own adapters never produce these,
-	// but Payload is exported, so a defensive guard belongs at the consumer.
+	// External callers can supply empty payloads that our adapters never emit.
 	t.Run("anthropic builder falls back when native Content is empty", func(t *testing.T) {
 		c := &AnthropicClient{}
 		msg := NewToolCallMessage("plain text", toolCalls, NativeTurn{Family: "anthropic-messages", Payload: anthropic.MessageParam{}}, "")

@@ -33,4 +33,4 @@
 
 ## Related Issues
 
-<!-- Link related issues below. Use "closes #123" to auto-close on merge. -->
+<!-- Use "Closes #<issue-number>" to close an issue on merge. -->

@@ -385,10 +385,7 @@ func (r *Runner) runMainTask(ctx context.Context, messages []llm.Message, taskKe
 		calls := resp.ToolCalls()
 
 		if len(calls) == 0 {
-			// A reply with content but no tool call is just as empty as a round
-			// whose tool calls produced no usable result, so it has to feed the
-			// same guard. Without this the loop retries until the per-group
-			// deadline. See issue #2010.
+			// Text alone makes no progress; otherwise retries can run until the deadline.
 			consecutiveEmptyRounds++
 			if consecutiveEmptyRounds >= maxConsecutiveEmptyRounds {
 				fmt.Fprintf(stdout.Writer(), "[ocr] Too many empty retries for %s, stopping.\n", taskKey)
@@ -644,9 +641,7 @@ func (r *Runner) appendMessages(ctx context.Context, next []llm.Message, message
 		}
 	}
 
-	// Trigger async compression only after all appends for this update, so
-	// a job is never started and then immediately cancelled by the same
-	// call (#384), and never started when investigation has stopped.
+	// Wait for all appends so this update cannot cancel its own new job.
 	if finalCount > softLimit {
 		r.triggerAsyncCompression(ctx, st, *messages, taskKey)
 	}

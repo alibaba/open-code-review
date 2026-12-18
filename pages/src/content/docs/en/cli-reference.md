@@ -132,7 +132,7 @@ staged + unstaged + untracked changes in the current directory's repo.
 | `--rule <path>`                    | —     | —                          | Path to a custom JSON review rule file. Overrides the project-level and global `rule.json`.                                                                                                                                                                                                                                                                                                                                              |
 | `--max-tools <n>`                  | —     | template default           | Max tool-call rounds per subtask. `0` uses the template default (`100`); values 1–49 are clamped up to `50`. A resolved positive value sets the cap exactly.                                                                                                                                                                                                                                                                             |
 | `--max-tokens <n>`                 | —     | config or template default | Prompt (input) token ceiling per subtask in both Review and Analysis; the template default is `200000`. Overrides the saved `max_tokens` setting for this run. Does not change the output cap — see `MAX_COMPLETION_TOKENS`.                                                                                                                                                                                                             |
-| `--analysis`                       | —     | off                        | Run a separate Behavior/Impact analysis alongside a commit or range review (`--commit` or `--from`, text or JSON only). Omit this flag for workspace reviews of uncommitted changes. Not compatible with preview or resume. Analysis has 300 investigation rounds, independent of `--max-tools`, plus at most one submission-only round if the budget is exhausted. A failed or skipped analysis does not change the Review exit status. |
+| `--analysis`                       | —     | off                        | Run Behavior/Impact analysis alongside a fresh workspace, commit, or range review (text or JSON only). In workspace mode both tasks use one private snapshot; later edits are not included. External MCP tools are not started for a snapshot because their reads cannot be pinned. If capture fails, neither task starts. Not compatible with preview or resume. Analysis has 300 investigation rounds, independent of `--max-tools`, plus at most one submission-only round if the budget is exhausted. A failed or skipped analysis does not change the Review exit status. |
 | `--analysis-max-tokens-budget <n>` | —     | `0` (unlimited)            | Set a soft limit on total input and output tokens for Analysis only. One additional model request can run concurrently with Review. Inspect `analysis_meta.usage` and `analysis_meta.execution_status` in JSON.                                                                                                                                                                                                                          |
 | `--max-tokens-budget <n>`          | —     | `0` (unlimited)            | Cap total input + output token usage for the review. Checked before every LLM round: a subtask already over budget gets one final round to submit findings and is reported as `failed(budget)`, no further subtasks are dispatched, and the CLI emits available results.                                                                                                                                                                 |
 | `--provider <name>`                | —     | —                          | Select a configured provider for this run. Names under both `providers` and `custom_providers` are accepted.                                                                                                                                                                                                                                                                                                                             |
@@ -141,6 +141,15 @@ staged + unstaged + untracked changes in the current directory's repo.
 
 > Mode flags are mutually exclusive: pass either `--from`/`--to`, or
 > `--commit`, or neither (workspace mode). Mixing them is a hard error.
+> Every workspace review captures tracked files and non-ignored untracked files once, without changing your index, refs, or object store. The patch, source tools, and comment line numbers use that capture; subsequent edits belong to the next review. No external MCP server or setup command is started.
+> An untracked file larger than 8 MiB is omitted only if its path is new relative to the base. Preview and Review list the path (`snapshot_size_limit` in JSON). If the path existed in the base or is a `.gitattributes` file at any depth, capture stops: omitting attributes could change how other files are reviewed. Unresolved merges, submodules, skip-worktree or split indexes, and unsupported Git view overrides still prevent capture. There is no live-read fallback.
+
+Workspace reviews, including `--preview` and `--resume`, skip untracked nested Git repositories. Their files are not available to source tools. Capture stops if a nested repository replaces a file or directory in the base revision. Tracked submodules remain unsupported.
+
+Workspace `--preview` uses the same selection on a short-lived capture, without copying ordinary new files under excluded dependency directories such as `node_modules/`. It creates no session and contacts no model.
+
+Workspace reviews load project rules and validate their references at startup, independently of the code snapshot. Git-ignored rule inputs still apply but are not exposed as code. Invalid references stop the review. The resolved rule text and filters are frozen for the run and included in the rule configuration digest. Global rules and explicit `--rule` inputs are also loaded once at startup.
+
 > `--resume` works with range, commit, and workspace reviews and cannot be
 > combined with `--preview`.
 
@@ -176,15 +185,7 @@ provider. Custom providers retain their existing `--model` validation rules.
 ocr review
 ```
 
-OCR assembles the working-tree changes from two git commands:
-
-- tracked changes via `git diff HEAD` (staged + unstaged combined against
-  `HEAD`; if that comes back empty, OCR falls back to `git diff --staged`)
-- untracked files via `git ls-files --others --exclude-standard`, read
-  from disk and treated as full-file additions
-
-This is what you usually want pre-commit. Stage selectively if you want
-narrower scope.
+OCR compares the captured workspace with `HEAD` (or the empty tree before the first commit). The snapshot includes staged and unstaged changes and non-ignored untracked files. If you stage a file and then edit it, the content at capture time is what gets reviewed. An empty diff does not fall back to the index. Use `--preview` to see which files would be selected.
 
 #### Range mode
 
@@ -261,10 +262,12 @@ would review the same thing the parent did:
 
 - a workspace review resumes only when the worktree it reviews is unchanged:
   the base commit and the uncommitted changes must both match. Unlike range or
-  commit reviews there is no commit to pin, so edits made during the resumed
-  run are not guarded. Identity is computed from the selected, parsed diff, not
-  from a byte-for-byte snapshot of the worktree: adding or removing an untracked
-  file's final newline, or an LF/CRLF-only line-ending change, normalizes to the
+  commit reviews there is no user commit to pin. Plain `--resume` captures once, verifies the selected patches, and uses that
+  same capture for the remaining Review tasks. No previous snapshot or temporary
+  commit SHA is needed. An older live session can resume when its recorded
+  input can be verified. If an omitted file might have been selected by the old provider, resume is rejected. If Git attributes change the added lines relative to a verified live checkpoint, that file is reviewed again. Resume never starts Analysis or reads live source files. Identity
+  is computed from the selected, parsed diff, not
+  from a byte-for-byte snapshot of the worktree: staging a new regular text file or changing its final newline does not alter its identity. A newline in a symlink target is significant. An LF/CRLF-only change in text normalizes to the
   same diff and still resumes; a substantive content edit changes the diff and
   is rejected
 - the review mode must match: a range session cannot be resumed as a commit one
@@ -403,6 +406,16 @@ envelope instead so callers can distinguish "no changes" from "no findings":
 Warnings are printed inline; in JSON mode they're added to the `warnings`
 array. Inspect `manifest.coverage.failed` for the affected files and their
 failure classifications.
+
+**Automated checks.** `complete` describes file coverage. A review can still
+exit `0` with `status: complete` after a rejected `code_comment` call. A later
+successful call may submit different findings, even in the same task. It cannot
+prove that the rejected findings were resubmitted.
+
+If your CI requires full coverage and no rejected comment submissions, require
+`status` to be `complete` and check that `tool_calls.failure_by_tool.code_comment`
+is zero or absent. Inspect `tool_calls.failure_details` for individual failures.
+This policy does not block a review solely because a `code_search` call failed.
 
 ## `ocr scan`
 

@@ -7,12 +7,14 @@ package rules
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/alibaba/open-code-review/internal/pathutil"
 	"golang.org/x/sys/windows"
 )
 
@@ -80,7 +82,7 @@ func TestLoadProjectRule_RestrictedParentAndJunctionConfinement(t *testing.T) {
 
 	denyParentACL(t, parent)
 
-	pr, err := loadProjectRule(repoDir)
+	pr, err := loadProjectRule(repoDir, false)
 	if err != nil {
 		t.Fatalf("loadProjectRule failed under restricted parent: %v", err)
 	}
@@ -92,5 +94,9 @@ func TestLoadProjectRule_RestrictedParentAndJunctionConfinement(t *testing.T) {
 	}
 	if pr.Rules[1].Rule != "" {
 		t.Errorf("external junction rule must be blocked, got %q", pr.Rules[1].Rule)
+	}
+
+	if _, err := loadProjectRule(repoDir, true); !errors.Is(err, pathutil.ErrOutsideBase) {
+		t.Errorf("strict loadProjectRule error = %v, want ErrOutsideBase", err)
 	}
 }
