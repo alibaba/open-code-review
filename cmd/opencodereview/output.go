@@ -19,9 +19,24 @@ import (
 	"github.com/alibaba/open-code-review/internal/llm"
 	"github.com/alibaba/open-code-review/internal/llmloop"
 	"github.com/alibaba/open-code-review/internal/model"
+	"github.com/alibaba/open-code-review/internal/reviewtask"
 	"github.com/alibaba/open-code-review/internal/session"
 	"github.com/alibaba/open-code-review/internal/suggestdiff"
+	"github.com/alibaba/open-code-review/internal/workflow"
 )
+
+func inCommentSeverityOrder[T any](comments []model.LlmComment, findings []T) []T {
+	if len(findings) < 2 {
+		return findings
+	}
+	levels := [...]string{"low", "medium", "high", "critical"}
+	var buckets [len(levels) + 1][]T
+	for index, comment := range comments {
+		rank := 1 + slices.Index(levels[:], comment.Severity)
+		buckets[rank] = append(buckets[rank], findings[index])
+	}
+	return slices.Concat(buckets[:]...)
+}
 
 func outputText(comments []model.LlmComment) {
 	if len(comments) == 0 {
@@ -75,16 +90,31 @@ func isSubtaskErrorType(warningType string) bool {
 // as a clean review when a limit truncated it.
 func hasReviewLimitWarning(warnings []agent.AgentWarning) bool {
 	for _, w := range warnings {
-		if w.Type == llmloop.WarningReviewLimitReached {
+		if w.Type == reviewtask.WarningReviewLimitReached {
 			return true
 		}
 	}
 	return false
 }
 
+func snapshotOmissionMessages(manifest *session.RunManifest) []string {
+	var messages []string
+	if manifest != nil {
+		for _, item := range manifest.Coverage.Excluded {
+			if item.ExcludeReason == model.ExcludeSnapshotSize {
+				messages = append(messages, fmt.Sprintf("%q %s", item.Path, item.ExcludeReason.Description()))
+			}
+		}
+	}
+	return messages
+}
+
 func outputTextWithWarnings(comments []model.LlmComment, warnings []agent.AgentWarning, manifest *session.RunManifest, out io.Writer) {
 	if manifest != nil {
 		fmt.Fprintln(out, manifestMessage(manifest, len(comments)))
+		for _, message := range snapshotOmissionMessages(manifest) {
+			fmt.Fprintln(out, sanitizeTerminal(message))
+		}
 		for _, c := range comments {
 			renderComment(c, out)
 		}
@@ -205,7 +235,7 @@ func wrapByRunes(text string, maxW int) []string {
 		return nil
 	}
 	var result []string
-	for _, para := range strings.Split(text, "\n") {
+	for para := range strings.SplitSeq(text, "\n") {
 		result = append(result, wrapSingleRuneLine(para, maxW)...)
 	}
 	return result
@@ -335,6 +365,11 @@ type jsonLLMIdentity struct {
 }
 
 type jsonOutput struct {
+	SchemaVersion  string                `json:"schema_version,omitempty"`
+	ReviewStatus   string                `json:"review_status,omitempty"`
+	Analysis       *string               `json:"analysis,omitempty"`
+	AnalysisRaw    *string               `json:"analysis_raw,omitempty"`
+	AnalysisMeta   *workflow.Report      `json:"analysis_meta,omitempty"`
 	Status         string                `json:"status"`
 	LLM            *jsonLLMIdentity      `json:"llm,omitempty"`
 	TraceID        string                `json:"trace_id,omitempty"`
@@ -348,10 +383,7 @@ type jsonOutput struct {
 	Resume         *agent.ResumeInfo     `json:"resume,omitempty"`
 	SessionID      string                `json:"session_id,omitempty"`
 	Manifest       *session.RunManifest  `json:"manifest,omitempty"`
-	// RetryReport is the frozen LLM retry report (ocr.llm-retry-report/v1).
-	// Reuses llm.RetryReport's own field/tag definitions rather than mirroring
-	// them here, and sits last with omitempty so a first-try-success run emits
-	// byte-identical JSON to before #368.
+	// Omit the report to keep JSON byte-identical for runs without retries.
 	RetryReport *llm.RetryReport `json:"retry_report,omitempty"`
 }
 
@@ -374,7 +406,7 @@ func outputJSONWithWarnings(comments []model.LlmComment, warnings []agent.AgentW
 	duration time.Duration, projectSummary string, toolCalls map[string]int64, toolFailures []llmloop.ToolFailureDetail,
 	traceID string, resumeInfo *agent.ResumeInfo, sessionID string,
 	manifest *session.RunManifest, budgetExceeded bool, llmIdentity *jsonLLMIdentity, out io.Writer,
-	retryReport *llm.RetryReport, groups []agent.FileGroupInfo) error {
+	retryReport *llm.RetryReport, groups []agent.FileGroupInfo, analysis ...*analysisOutput) error {
 	publishedWarnings := warningsForOutput(warnings, manifest)
 	payload := jsonOutput{
 		Status:   "success",
@@ -429,6 +461,19 @@ func outputJSONWithWarnings(comments []model.LlmComment, warnings []agent.AgentW
 	// and the budget reason stays observable through three deterministic outlets:
 	// summary.budget_exceeded, the token_budget_reached warning, and
 	// coverage.failed[].classification == "budget".
+	if len(analysis) > 0 && analysis[0] != nil {
+		combined := analysis[0]
+		display := analysisMarkdownForDisplay(combined.Report.Markdown)
+		payload.SchemaVersion = "ocr.review-with-analysis/v2"
+		payload.Analysis = &display
+		payload.AnalysisRaw = &combined.Report.Markdown
+		payload.AnalysisMeta = combined.Report
+		payload.ReviewStatus = combined.ReviewStatus
+		if manifest == nil && combined.ReviewStatus == string(session.StateFailed) {
+			payload.Status = combined.ReviewStatus
+			payload.Message = "Review failed before a manifest was available."
+		}
+	}
 	enc := json.NewEncoder(out)
 	enc.SetIndent("", "  ")
 	return enc.Encode(payload)
@@ -805,7 +850,7 @@ func outputPreviewText(p *agent.DiffPreview, out io.Writer) {
 			}
 			fmt.Fprintf(out, "  %s  "+pathFmt+" %s\n",
 				statusBadge(e.Status), sanitizeTerminal(e.Path),
-				colorf("\033[2m", "(%s)", sanitizeTerminal(string(e.ExcludeReason))))
+				colorf("\033[2m", "(%s)", sanitizeTerminal(e.ExcludeReason.Description())))
 		}
 		if providerCount > 0 {
 			slices.Sort(providerDirs)

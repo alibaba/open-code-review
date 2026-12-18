@@ -34,13 +34,7 @@ func TestResolveLineNumbers_SingleLineHunkMatch(t *testing.T) {
 	if cm.StartLine == 0 || cm.EndLine == 0 {
 		t.Errorf("expected non-zero line numbers, got StartLine=%d EndLine=%d", cm.StartLine, cm.EndLine)
 	}
-	// The existing code is at old-file line 11.
-	// Diff: @@ -10,7 → context "ctx := r.Context()" is old line 10, offset becomes 1.
-	// Then deleted line "log.Print..." matches → OldStart(10) + offset-before-match...
-	// Actually offset increments AFTER each FROM-side check, so it's still 0 when we hit line 0 (context).
-	// After context line, offset=1. Deleted line at index 1 tries match with offset=1 → startLine=11.
-	// Wait — need to trace carefully: ctx line is HunkContext, offset++ makes it 1 before next iteration.
-	// So deleted line sees offset=1, startLine = 10+1 = 11 ✓
+	// One context line precedes the deletion at old-file offset 1.
 	if cm.StartLine != 11 || cm.EndLine != 11 {
 		t.Errorf("expected 11..11, got %d..%d", cm.StartLine, cm.EndLine)
 	}
@@ -745,6 +739,109 @@ func TestResolveFromHunk_NewSideAcrossDeletedLines(t *testing.T) {
 	// new-side: a:=1(5), b:=2(6), }(7) — deleted line skipped, consecutive
 	if cm.StartLine != 5 || cm.EndLine != 6 {
 		t.Errorf("new-side across deleted: expected 5..6, got %d..%d", cm.StartLine, cm.EndLine)
+	}
+}
+
+func TestResolveFromHunk_BlankLineRetry(t *testing.T) {
+	tests := []struct {
+		name           string
+		diff           string
+		newFileContent string
+		existingCode   string
+		wantStart      int
+		wantEnd        int
+	}{
+		{
+			name: "added block across blank line",
+			diff: `diff --git a/m.go b/m.go
+--- a/m.go
++++ b/m.go
+@@ -5,1 +5,7 @@
+ }
++
++func b() {
++	x := 1
++
++	return x
++}`,
+			newFileContent: "func a() {\n\tx := 1\n\n\treturn x\n}\n\nfunc b() {\n\tx := 1\n\n\treturn x\n}\n",
+			existingCode:   "\tx := 1\n\n\treturn x\n}",
+			wantStart:      8,
+			wantEnd:        11,
+		},
+		{
+			name: "new side before old side",
+			diff: `diff --git a/m.go b/m.go
+--- a/m.go
++++ b/m.go
+@@ -1,4 +1,2 @@
+ func p() {
+-	X := New()
+-	return X
+ }
+@@ -9,1 +7,6 @@
+ }
++func q() {
++	X := New()
++
++	return X
++}`,
+			existingCode: "\tX := New()\n\n\treturn X",
+			wantStart:    9,
+			wantEnd:      11,
+		},
+		{
+			name: "old side not retried",
+			diff: `diff --git a/m.go b/m.go
+--- a/m.go
++++ b/m.go
+@@ -1,5 +1,2 @@
+ func f() {
+-	a := 1
+-
+-	b := 2
+ }`,
+			newFileContent: "func f() {\n}\n",
+			existingCode:   "\ta := 1\n\n\tb := 2",
+			wantStart:      0,
+			wantEnd:        0,
+		},
+		{
+			name: "exact match before retry",
+			diff: `diff --git a/m.go b/m.go
+--- a/m.go
++++ b/m.go
+@@ -1,1 +1,4 @@
+ func a() {
++	x := 1
++
++	y := 2
+@@ -5,1 +8,3 @@
+ func b() {
++	x := 1
++	y := 2`,
+			newFileContent: "func a() {\n\tx := 1\n\n\ty := 2\n}\n\n// mid\nfunc b() {\n\tx := 1\n\ty := 2\n}\n",
+			existingCode:   "\tx := 1\n\ty := 2",
+			wantStart:      9,
+			wantEnd:        10,
+		},
+		{
+			name:         "snippet without blank lines across context and repeated blank lines",
+			diff:         "@@ -1,2 +1,7 @@\n func a() {\n+\tx := 1\n \n+\t// y\n+\n+\n+\tz := 3",
+			existingCode: "\tx := 1\n\t// y\n\tz := 3",
+			wantStart:    2,
+			wantEnd:      7,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			diffs := []model.Diff{{NewPath: "m.go", Diff: tt.diff, NewFileContent: tt.newFileContent}}
+			cm := ResolveLineNumbers([]model.LlmComment{{Path: "m.go", ExistingCode: tt.existingCode}}, diffs)[0]
+			if cm.StartLine != tt.wantStart || cm.EndLine != tt.wantEnd {
+				t.Errorf("expected %d..%d, got %d..%d", tt.wantStart, tt.wantEnd, cm.StartLine, cm.EndLine)
+			}
+		})
 	}
 }
 

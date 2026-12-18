@@ -10,8 +10,7 @@ import (
 	"strings"
 )
 
-// RepoContext validates refs against the target repository. Phase 5 supplies the
-// real repository root; phase 4 only needs the seam so tests stay offline.
+// RepoContext validates refs against the target repository.
 type RepoContext interface {
 	// ResolveCommit reports whether ref resolves to a commit in the target repo.
 	ResolveCommit(ctx context.Context, ref string) error

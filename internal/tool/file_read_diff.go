@@ -6,8 +6,11 @@ package tool
 import (
 	"context"
 	"fmt"
+	"maps"
 	"sort"
 	"strings"
+
+	"github.com/alibaba/open-code-review/internal/model"
 )
 
 const (
@@ -35,9 +38,7 @@ type DiffMap struct {
 // NewDiffMap creates a frozen, read-only DiffMap from a plain map.
 func NewDiffMap(m map[string]string) DiffMap {
 	cp := make(map[string]string, len(m))
-	for k, v := range m {
-		cp[k] = v
-	}
+	maps.Copy(cp, m)
 	return DiffMap{m: cp}
 }
 
@@ -61,6 +62,7 @@ func (d DiffMap) Paths() []string {
 // FileReadDiffProvider retrieves diff content by file path from an already-parsed diff set.
 type FileReadDiffProvider struct {
 	diffMap DiffMap
+	Omitted model.SnapshotOmissions
 }
 
 func NewFileReadDiff(dm DiffMap) *FileReadDiffProvider {
@@ -74,10 +76,13 @@ func (p *FileReadDiffProvider) SetDiffMap(dm DiffMap) {
 
 func (p *FileReadDiffProvider) Tool() Tool { return FileReadDiff }
 
-// diffBlock records where one file's slice starts in the assembled output.
+// diffBlock records where one file's slice starts and ends in the assembled
+// output. Omission errors can sit between blocks, so the end is tracked
+// explicitly instead of being inferred from the next block.
 type diffBlock struct {
 	header    string
 	startLine int
+	lineCount int
 }
 
 // Execute returns the diff for the requested paths, bounded per call.
@@ -160,7 +165,10 @@ func (p *FileReadDiffProvider) Execute(_ context.Context, args map[string]any) (
 			for blockIdx+1 < len(blocks) && lineIdx >= blocks[blockIdx+1].startLine {
 				blockIdx++
 			}
-			if emitted == 0 && lineIdx > blocks[blockIdx].startLine {
+			if emitted == 0 && blockIdx < len(blocks) &&
+				lineIdx >= blocks[blockIdx].startLine &&
+				lineIdx < blocks[blockIdx].startLine+blocks[blockIdx].lineCount &&
+				lineIdx > blocks[blockIdx].startLine {
 				sb.WriteString(blocks[blockIdx].header)
 				sb.WriteByte('\n')
 			}
@@ -208,6 +216,11 @@ func (p *FileReadDiffProvider) assemble(pathArray []any) (string, []diffBlock, [
 		if !ok {
 			continue
 		}
+		if err := p.Omitted.ReadError(path); err != nil {
+			fmt.Fprintf(&sb, "Error: %s\n", err)
+			line++
+			continue
+		}
 		diff, exists := p.diffMap.Get(path)
 		if !exists {
 			missing = append(missing, path)
@@ -215,9 +228,10 @@ func (p *FileReadDiffProvider) assemble(pathArray []any) (string, []diffBlock, [
 		}
 		header := "==== FILE: " + path + " ===="
 		text := header + "\n" + diff + "\n"
-		blocks = append(blocks, diffBlock{header: header, startLine: line})
+		lines := strings.Count(text, "\n")
+		blocks = append(blocks, diffBlock{header: header, startLine: line, lineCount: lines})
 		sb.WriteString(text)
-		line += strings.Count(text, "\n")
+		line += lines
 	}
 	return sb.String(), blocks, missing
 }

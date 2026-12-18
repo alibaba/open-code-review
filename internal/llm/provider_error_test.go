@@ -17,10 +17,6 @@ import (
 	openai "github.com/openai/openai-go/v3"
 )
 
-// These tests cover issue #1042. The SDK extracts an error payload with the
-// gjson path "error", which does not match when a provider array-wraps its
-// error document, so the body is dropped and only the status line survives.
-
 func newErrorFixtureClient(t *testing.T, status int, body string) *OpenAIClient {
 	t.Helper()
 
@@ -206,7 +202,7 @@ func TestWithProviderErrorBody_IsIdempotent(t *testing.T) {
 	if once != 1 {
 		t.Fatalf("first enrichment produced %d copies, want 1", once)
 	}
-	for i := 0; i < 3; i++ {
+	for i := range 3 {
 		err = withProviderErrorBody(err)
 		if got := strings.Count(err.Error(), "only once please"); got != 1 {
 			t.Fatalf("after %d further enrichments the payload appears %d times, want 1", i+1, got)

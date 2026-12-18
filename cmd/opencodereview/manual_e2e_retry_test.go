@@ -3,16 +3,9 @@
 
 //go:build manual_e2e
 
-// Manual end-to-end verification harness for #368 P5. It is excluded from the
-// default build: run it explicitly with
+// To inspect SDK retries and both output paths against a fake Anthropic server:
 //
-//	go test -tags manual_e2e -run TestManualE2ERetryReport -v ./cmd/opencodereview/
-//
-// The harness mirrors executeReview's wiring (loadCommonContext →
-// loadLLMRuntime → agent.New → ag.Run → RunManifest → Freeze) against a fake
-// Anthropic server so the chain "real SDK retry → observer → boundary
-// Finalize → Collector → Freeze → both output exits" can be inspected BEFORE
-// any P5 production code exists.
+//	GOFLAGS='-tags=manual_e2e -run=TestManualE2ERetryReport' make test PACKAGES=./cmd/opencodereview
 package main
 
 import (
@@ -39,8 +32,6 @@ type manualResult struct {
 	attempts  map[string]int
 }
 
-// runManualReview mirrors executeReview's wiring up to the point P5 will hook
-// into, and returns everything the P5 output layer will read.
 func runManualReview(t *testing.T, srv *fakeLLM) manualResult {
 	t.Helper()
 
@@ -51,7 +42,7 @@ func runManualReview(t *testing.T, srv *fakeLLM) manualResult {
 	if err != nil {
 		t.Fatalf("loadCommonContext: %v", err)
 	}
-	rt, err := loadLLMRuntime(cc.Template, "", llm.ResolveOptions{})
+	rt, err := loadLLMRuntime(cc.Template, llm.ResolveOptions{})
 	if err != nil {
 		t.Fatalf("loadLLMRuntime: %v", err)
 	}
@@ -62,6 +53,14 @@ func runManualReview(t *testing.T, srv *fakeLLM) manualResult {
 	mode := tool.ParseReviewMode("HEAD~1", "HEAD", "")
 	fileReader := &tool.FileReader{RepoDir: cc.RepoDir, Mode: mode, Ref: "HEAD", Runner: cc.GitRunner}
 	tools := buildToolRegistry(rt.Collector, fileReader)
+	mainToolDefs, err := loadToolDefs(cc.Template.MainTask.Tools)
+	if err != nil {
+		t.Fatal(err)
+	}
+	planToolDefs, err := loadToolDefs(cc.Template.PlanTask.ToolReferences)
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	ag := agent.New(agent.Args{
 		RepoDir:               cc.RepoDir,
@@ -73,8 +72,8 @@ func runManualReview(t *testing.T, srv *fakeLLM) manualResult {
 		FileFilter:            cc.FileFilter,
 		LLMClient:             rt.Client,
 		Tools:                 tools,
-		PlanToolDefs:          rt.PlanToolDefs,
-		MainToolDefs:          rt.MainToolDefs,
+		PlanToolDefs:          planToolDefs,
+		MainToolDefs:          mainToolDefs,
 		CommentCollector:      rt.Collector,
 		CommentWorkerPool:     agent.NewCommentWorkerPool(2),
 		MaxConcurrency:        2,
