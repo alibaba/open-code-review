@@ -48,6 +48,16 @@ This outputs:
 | Current branch against main | `ocr delegate preview --from main` |
 | Single commit | `ocr delegate preview -c abc123` |
 
+**GitHub PR:** `ocr delegate` does not accept a PR number or URL directly. With an authenticated `gh`, fetch the base and head commits and use range mode:
+
+```bash
+gh api repos/<owner>/<repo>/pulls/<number> --jq '.base.sha, .head.sha'
+git fetch --no-tags --no-write-fetch-head https://github.com/<owner>/<repo>.git <base-sha> refs/pull/<number>/head
+ocr delegate preview --format json --from <base-sha> --to <head-sha>
+```
+
+Pass the same `--from <base-sha> --to <head-sha>` flags to `ocr delegate rule` in Step 2. If any command fails, report the failed step instead of falling back to workspace mode or a local branch.
+
 ### Step 2: Get Rules for Files
 
 ```bash
