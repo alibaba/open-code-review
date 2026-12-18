@@ -731,6 +731,14 @@ func (a *Agent) dispatchBatch(ctx context.Context, batchIdx int, batch []model.S
 		go func(it model.ScanItem, fingerprint string) {
 			defer wg.Done()
 			defer func() { <-sem }()
+			defer func() {
+				if r := recover(); r != nil {
+					atomic.AddInt64(&a.subtaskFailed, 1)
+					panicErr := fmt.Errorf("subtask panic: %v", r)
+					a.session.RecordReviewItemFailed(it.Path, it.Path, it.Path, fingerprint, panicErr.Error())
+					fmt.Fprintf(stdout.Writer(), "[ocr] Scan subtask panic for %s (batch #%d): %v\n", it.Path, batchIdx, r)
+				}
+			}()
 
 			var fileCtx context.Context
 			var cancel context.CancelFunc

@@ -757,6 +757,9 @@ func (c *OpenAIClient) CompletionsWithCtx(ctx context.Context, req ChatRequest) 
 	if err != nil {
 		return nil, withProviderErrorBody(err)
 	}
+	if sdkResp == nil {
+		return nil, errors.New("empty response from OpenAI-compatible provider")
+	}
 
 	return c.mapOpenAIResponse(sdkResp), nil
 }
@@ -1078,6 +1081,9 @@ func normalizeExtraContent(ec json.RawMessage) json.RawMessage {
 
 // mapOpenAIResponse converts the SDK response into ChatResponse.
 func (c *OpenAIClient) mapOpenAIResponse(sdkResp *openai.ChatCompletion) *ChatResponse {
+	if sdkResp == nil {
+		return nil
+	}
 	rawJSON := sdkResp.RawJSON()
 
 	usage := resolveUsage([]byte(rawJSON))
