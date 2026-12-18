@@ -902,7 +902,8 @@ func emitRunResult(
 	retryReport *llm.RetryReport,
 ) error {
 	outputFormat = strings.ToLower(strings.TrimSpace(outputFormat))
-	comments = diff.ResolveLineNumbers(comments, ag.Diffs())
+	diffs := ag.Diffs()
+	comments = diff.ResolveLineNumbers(comments, diffs)
 
 	duration := reviewDuration(ag, startTime)
 	telemetry.RecordReviewDuration(ctx, duration)
@@ -922,7 +923,7 @@ func emitRunResult(
 		if outputFormat == "json" {
 			return outputJSONNoFiles(traceID, llmIdentity, out)
 		}
-		return outputSARIF(nil, Version, ag.Warnings(), manifest, out)
+		return outputSARIF(nil, diffs, Version, ag.Warnings(), manifest, out)
 	}
 
 	// Agent-text audiences need stdout back before PrintTraceSummary so the
@@ -946,7 +947,7 @@ func emitRunResult(
 	}
 
 	if outputFormat == "sarif" {
-		return outputSARIF(comments, Version, ag.Warnings(), manifest, out)
+		return outputSARIF(comments, diffs, Version, ag.Warnings(), manifest, out)
 	}
 	comments = inCommentSeverityOrder(comments, comments)
 	if outputFormat == "json" {
