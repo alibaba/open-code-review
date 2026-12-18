@@ -96,16 +96,9 @@ func mockManifest(state session.TerminalState) *session.RunManifest {
 func TestEmitRunResult_JSONNoFiles(t *testing.T) {
 	ag := &mockResultProvider{filesReviewed: 0}
 	identity := &jsonLLMIdentity{Provider: "anthropic", Model: "claude-opus-4-6"}
-	got := captureStdout(t, func() {
-		err := emitRunResult(context.Background(), ag, nil, time.Now(), "json", "developer", nil, identity, os.Stdout, nil)
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
+	out, _ := captureJSONOutput(t, func() error {
+		return emitRunResult(context.Background(), ag, nil, time.Now(), "json", "developer", nil, identity, os.Stdout, nil)
 	})
-	var out jsonOutput
-	if err := json.Unmarshal([]byte(got), &out); err != nil {
-		t.Fatalf("unmarshal: %v", err)
-	}
 	if out.Status != "skipped" {
 		t.Errorf("status = %q, want skipped", out.Status)
 	}
@@ -147,15 +140,9 @@ func TestEmitRunResult_JSONIncludesToolFailureArguments(t *testing.T) {
 func TestEmitRunResult_JSONLLMIdentityNamedProvider(t *testing.T) {
 	ag := &mockResultProvider{filesReviewed: 1}
 	identity := &jsonLLMIdentity{Provider: "anthropic", Model: "claude-opus-4-6"}
-	got := captureStdout(t, func() {
-		if err := emitRunResult(context.Background(), ag, nil, time.Now(), "json", "developer", nil, identity, os.Stdout, nil); err != nil {
-			t.Fatalf("emitRunResult: %v", err)
-		}
+	out, _ := captureJSONOutput(t, func() error {
+		return emitRunResult(context.Background(), ag, nil, time.Now(), "json", "developer", nil, identity, os.Stdout, nil)
 	})
-	var out jsonOutput
-	if err := json.Unmarshal([]byte(got), &out); err != nil {
-		t.Fatalf("unmarshal: %v", err)
-	}
 	if out.LLM == nil || out.LLM.Provider != "anthropic" || out.LLM.Model != "claude-opus-4-6" {
 		t.Fatalf("llm = %+v", out.LLM)
 	}
@@ -164,15 +151,9 @@ func TestEmitRunResult_JSONLLMIdentityNamedProvider(t *testing.T) {
 func TestEmitRunResult_JSONLLMIdentityOmitsUnknownProvider(t *testing.T) {
 	ag := &mockResultProvider{filesReviewed: 1}
 	identity := &jsonLLMIdentity{Model: "gpt-5-codex"}
-	got := captureStdout(t, func() {
-		if err := emitRunResult(context.Background(), ag, nil, time.Now(), "json", "developer", nil, identity, os.Stdout, nil); err != nil {
-			t.Fatalf("emitRunResult: %v", err)
-		}
+	out, got := captureJSONOutput(t, func() error {
+		return emitRunResult(context.Background(), ag, nil, time.Now(), "json", "developer", nil, identity, os.Stdout, nil)
 	})
-	var out jsonOutput
-	if err := json.Unmarshal([]byte(got), &out); err != nil {
-		t.Fatalf("unmarshal: %v", err)
-	}
 	if out.LLM == nil || out.LLM.Model != "gpt-5-codex" || out.LLM.Provider != "" {
 		t.Fatalf("llm = %+v", out.LLM)
 	}
@@ -191,15 +172,9 @@ func TestEmitRunResult_JSONUsesManifestTerminalState(t *testing.T) {
 			{Type: "info", File: "a.go", Message: "retry used"},
 		},
 	}
-	got := captureStdout(t, func() {
-		if err := emitRunResult(context.Background(), ag, nil, time.Now(), "json", "developer", nil, nil, os.Stdout, nil); err != nil {
-			t.Fatalf("emitRunResult: %v", err)
-		}
+	out, got := captureJSONOutput(t, func() error {
+		return emitRunResult(context.Background(), ag, nil, time.Now(), "json", "developer", nil, nil, os.Stdout, nil)
 	})
-	var out jsonOutput
-	if err := json.Unmarshal([]byte(got), &out); err != nil {
-		t.Fatalf("unmarshal: %v", err)
-	}
 	if out.Status != string(session.StatePartial) {
 		t.Fatalf("status = %q, want partial", out.Status)
 	}
@@ -219,15 +194,9 @@ func TestEmitRunResult_JSONUsesManifestTerminalState(t *testing.T) {
 
 func TestEmitRunResult_JSONSkippedIncludesManifest(t *testing.T) {
 	ag := &mockResultProvider{manifest: mockManifest(session.StateSkipped)}
-	got := captureStdout(t, func() {
-		if err := emitRunResult(context.Background(), ag, nil, time.Now(), "json", "developer", nil, nil, os.Stdout, nil); err != nil {
-			t.Fatalf("emitRunResult: %v", err)
-		}
+	out, _ := captureJSONOutput(t, func() error {
+		return emitRunResult(context.Background(), ag, nil, time.Now(), "json", "developer", nil, nil, os.Stdout, nil)
 	})
-	var out jsonOutput
-	if err := json.Unmarshal([]byte(got), &out); err != nil {
-		t.Fatalf("unmarshal: %v", err)
-	}
 	if out.Status != string(session.StateSkipped) || out.Manifest == nil {
 		t.Fatalf("output = %+v", out)
 	}
@@ -337,16 +306,9 @@ func TestEmitRunResult_JSONWithComments(t *testing.T) {
 		toolCalls:     map[string]int64{"file_read": 2},
 	}
 	comments := []model.LlmComment{{Path: "main.go", Content: "fix", StartLine: 1, EndLine: 2}}
-	got := captureStdout(t, func() {
-		err := emitRunResult(context.Background(), ag, comments, time.Now(), "json", "developer", nil, nil, os.Stdout, nil)
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
+	out, _ := captureJSONOutput(t, func() error {
+		return emitRunResult(context.Background(), ag, comments, time.Now(), "json", "developer", nil, nil, os.Stdout, nil)
 	})
-	var out jsonOutput
-	if err := json.Unmarshal([]byte(got), &out); err != nil {
-		t.Fatalf("unmarshal: %v", err)
-	}
 	if len(out.Comments) != 1 {
 		t.Errorf("expected 1 comment, got %d", len(out.Comments))
 	}
@@ -399,16 +361,9 @@ func TestEmitRunResult_JSONWithResumeInfo(t *testing.T) {
 			CurrentModel:  "openai-model",
 		},
 	}
-	got := captureStdout(t, func() {
-		err := emitRunResult(context.Background(), ag, nil, time.Now(), "json", "developer", nil, nil, os.Stdout, nil)
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
+	out, _ := captureJSONOutput(t, func() error {
+		return emitRunResult(context.Background(), ag, nil, time.Now(), "json", "developer", nil, nil, os.Stdout, nil)
 	})
-	var out jsonOutput
-	if err := json.Unmarshal([]byte(got), &out); err != nil {
-		t.Fatalf("unmarshal: %v", err)
-	}
 	if out.Resume == nil || out.Resume.ResumedFrom != "old-session" || out.Resume.ReusedFiles != 1 || out.Resume.RerunFiles != 1 {
 		t.Fatalf("resume = %+v", out.Resume)
 	}
@@ -531,16 +486,9 @@ func TestEmitRunResult_AgentJSONDoesNotRestore(t *testing.T) {
 		totalTokens:   15,
 	}
 	q := newQuietHandle("json", "agent")
-	got := captureStdout(t, func() {
-		err := emitRunResult(context.Background(), ag, nil, time.Now(), "json", "agent", q, nil, os.Stdout, nil)
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
+	captureJSONOutput(t, func() error {
+		return emitRunResult(context.Background(), ag, nil, time.Now(), "json", "agent", q, nil, os.Stdout, nil)
 	})
-	var out jsonOutput
-	if err := json.Unmarshal([]byte(got), &out); err != nil {
-		t.Fatalf("unmarshal: %v", err)
-	}
 	q.Restore()
 }
 
@@ -570,16 +518,9 @@ func TestEmitRunResult_JSONTraceIDFromContext(t *testing.T) {
 		outputTokens:  5,
 		totalTokens:   15,
 	}
-	got := captureStdout(t, func() {
-		err := emitRunResult(ctx, ag, nil, time.Now(), "json", "developer", nil, nil, os.Stdout, nil)
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
+	out, _ := captureJSONOutput(t, func() error {
+		return emitRunResult(ctx, ag, nil, time.Now(), "json", "developer", nil, nil, os.Stdout, nil)
 	})
-	var out jsonOutput
-	if err := json.Unmarshal([]byte(got), &out); err != nil {
-		t.Fatalf("unmarshal: %v", err)
-	}
 	if out.TraceID != wantTraceID {
 		t.Errorf("trace_id = %q, want %q", out.TraceID, wantTraceID)
 	}
@@ -595,16 +536,9 @@ func TestEmitRunResult_JSONNoFilesTraceID(t *testing.T) {
 	defer span.End()
 
 	ag := &mockResultProvider{filesReviewed: 0}
-	got := captureStdout(t, func() {
-		err := emitRunResult(ctx, ag, nil, time.Now(), "json", "developer", nil, nil, os.Stdout, nil)
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
+	out, _ := captureJSONOutput(t, func() error {
+		return emitRunResult(ctx, ag, nil, time.Now(), "json", "developer", nil, nil, os.Stdout, nil)
 	})
-	var out jsonOutput
-	if err := json.Unmarshal([]byte(got), &out); err != nil {
-		t.Fatalf("unmarshal: %v", err)
-	}
 	if out.Status != "skipped" {
 		t.Errorf("status = %q, want skipped", out.Status)
 	}
@@ -615,16 +549,9 @@ func TestEmitRunResult_JSONNoFilesTraceID(t *testing.T) {
 
 func TestEmitRunResult_JSONIncludesSessionID(t *testing.T) {
 	ag := &mockResultProvider{filesReviewed: 1, sessionID: "session-99"}
-	got := captureStdout(t, func() {
-		err := emitRunResult(context.Background(), ag, nil, time.Now(), "json", "developer", nil, nil, os.Stdout, nil)
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
+	out, _ := captureJSONOutput(t, func() error {
+		return emitRunResult(context.Background(), ag, nil, time.Now(), "json", "developer", nil, nil, os.Stdout, nil)
 	})
-	var out jsonOutput
-	if err := json.Unmarshal([]byte(got), &out); err != nil {
-		t.Fatalf("unmarshal: %v", err)
-	}
 	if out.SessionID != "session-99" {
 		t.Errorf("session_id = %q, want session-99", out.SessionID)
 	}
@@ -633,15 +560,9 @@ func TestEmitRunResult_JSONIncludesSessionID(t *testing.T) {
 func TestEmitRunResult_JSONCarriesRetryReport(t *testing.T) {
 	ag := &mockResultProvider{filesReviewed: 2, manifest: mockManifest(session.StateComplete)}
 	rep := retryReportFixture()
-	got := captureStdout(t, func() {
-		if err := emitRunResult(context.Background(), ag, nil, time.Now(), "json", "developer", nil, nil, os.Stdout, rep); err != nil {
-			t.Fatalf("emitRunResult: %v", err)
-		}
+	out, got := captureJSONOutput(t, func() error {
+		return emitRunResult(context.Background(), ag, nil, time.Now(), "json", "developer", nil, nil, os.Stdout, rep)
 	})
-	var out jsonOutput
-	if err := json.Unmarshal([]byte(got), &out); err != nil {
-		t.Fatalf("unmarshal: %v", err)
-	}
 	if out.RetryReport == nil {
 		t.Fatalf("retry_report missing from JSON output: %s", got)
 	}
