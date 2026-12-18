@@ -129,7 +129,11 @@ func ResolveEndpointWithOptions(configPath string, opts ResolveOptions) (Resolve
 			}
 			return ResolvedEndpoint{}, fmt.Errorf("resolve OCR config file: provider %q is not configured in %s section because the config file does not exist", opts.Provider, section)
 		}
-		return finalizeResolvedEndpoint("OCR config file", ep, env, opts.ExtraBody)
+		ep, err = finalizeResolvedEndpoint("OCR config file", ep, env, opts.ExtraBody)
+		if err != nil {
+			return ResolvedEndpoint{}, fmt.Errorf("resolve OCR config file: %w", err)
+		}
+		return ep, nil
 	}
 
 	strategies := []struct {
@@ -151,7 +155,11 @@ func ResolveEndpointWithOptions(configPath string, opts ResolveOptions) (Resolve
 		// transport supplies both. Everything else still needs all three.
 		complete := ep.Model != "" && (ep.AmbientAuth || (ep.URL != "" && ep.Token != ""))
 		if ok && complete {
-			return finalizeResolvedEndpoint(strategy.name, ep, env, opts.ExtraBody)
+			ep, err = finalizeResolvedEndpoint(strategy.name, ep, env, opts.ExtraBody)
+			if err != nil {
+				return ResolvedEndpoint{}, fmt.Errorf("resolve %s: %w", strategy.name, err)
+			}
+			return ep, nil
 		}
 	}
 
