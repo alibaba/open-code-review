@@ -16,6 +16,7 @@ import (
 
 	"github.com/alibaba/open-code-review/internal/config/template"
 	"github.com/alibaba/open-code-review/internal/llm"
+	"github.com/alibaba/open-code-review/internal/session"
 )
 
 func initPreviewRepo(t *testing.T) string {
@@ -81,9 +82,7 @@ func TestPreview(t *testing.T) {
 	}
 }
 
-// TestPreviewShowsProviderExcludedVendorDiff pins issue #1197: a tracked file
-// under vendor/ is intentionally not reviewable, but Preview must still show
-// it so its totals and exclusion reasons agree with the Git diff.
+// Tracked vendor files count toward Git diff totals even when excluded from review.
 func TestPreviewShowsProviderExcludedVendorDiff(t *testing.T) {
 	dir := initPreviewRepo(t)
 
@@ -126,10 +125,7 @@ func TestPreviewShowsProviderExcludedVendorDiff(t *testing.T) {
 	}
 }
 
-// TestPreviewOmitsUntrackedProviderDirFile pins the tracked-only scope of
-// issue #1235: an untracked file under a provider directory is dropped before a
-// diff exists for it, so preview neither lists nor counts it. The run skips it
-// too, so the preview still describes what a review covers.
+// Untracked files in these directories are dropped before a diff exists.
 func TestPreviewOmitsUntrackedProviderDirFile(t *testing.T) {
 	dir := initPreviewRepo(t)
 
@@ -160,9 +156,7 @@ func TestPreviewOmitsUntrackedProviderDirFile(t *testing.T) {
 	}
 }
 
-// TestPreviewKeepsChangesetOrder pins issue #1236: provider-directory entries
-// sit where Git lists them rather than ahead of every other file, so the
-// preview and --format json's files array read against `git diff --name-only`.
+// Preview order should match `git diff --name-only` even for excluded files.
 func TestPreviewKeepsChangesetOrder(t *testing.T) {
 	dir := initPreviewRepo(t)
 	paths := []string{"a.go", "target/mid.go", "z.go"}
@@ -284,11 +278,8 @@ func TestPreviewMarksOversizedDiffTooLarge(t *testing.T) {
 	}
 }
 
-// TestPreviewMatchesRunSelectedCoverage is the property #782 asked for:
-// preview's will_review set must equal the set a fresh, non-resumed,
-// unbudgeted run registers as selected coverage. The changeset deliberately
-// mixes every outcome — reviewable, extension-filtered, deleted, and oversized
-// — so a gate applied on only one of the two paths breaks the comparison.
+// Mix selection outcomes to expose any filter applied only in preview or
+// only in a fresh run. Budget and resume decisions happen after selection.
 func TestPreviewMatchesRunSelectedCoverage(t *testing.T) {
 	dir := initPreviewRepo(t)
 
@@ -351,7 +342,7 @@ func TestPreviewMatchesRunSelectedCoverage(t *testing.T) {
 		}
 	}
 
-	a := New(args)
+	a := New(capturedArgs(t, args))
 	if _, err := a.Run(context.Background()); err != nil {
 		t.Fatalf("Run error: %v", err)
 	}
@@ -368,6 +359,24 @@ func TestPreviewMatchesRunSelectedCoverage(t *testing.T) {
 	slices.Sort(selected)
 	if !slices.Equal(previewed, selected) {
 		t.Errorf("preview will_review = %v but the run selected %v", previewed, selected)
+	}
+
+	// The files preview reported as excluded reach the manifest with the same
+	// reason, and they leave the selected-set outcome alone.
+	excluded := make(map[string]ExcludeReason, len(manifest.Coverage.Excluded))
+	for _, item := range manifest.Coverage.Excluded {
+		excluded[item.Path] = item.ExcludeReason
+	}
+	if len(excluded) != 3 {
+		t.Errorf("run excluded = %v, want notes.md, gone.go and huge.go", excluded)
+	}
+	for path, got := range excluded {
+		if want := byPath[path].ExcludeReason; got != want {
+			t.Errorf("%s: run exclude_reason = %q, preview = %q", path, got, want)
+		}
+	}
+	if manifest.TerminalState != session.StateComplete {
+		t.Errorf("terminal_state = %q, want complete with only excluded files left out", manifest.TerminalState)
 	}
 }
 
@@ -387,5 +396,95 @@ func TestPreviewEmptyEntriesNotNil(t *testing.T) {
 	}
 	if preview.Entries == nil {
 		t.Error("Entries is nil; JSON output would emit \"files\":null")
+	}
+}
+
+func TestPreviewCommitRequiresVisibleParent(t *testing.T) {
+	repo := initPreviewRepo(t)
+	gitIn(t, repo, "tag", "root")
+	commitIn(t, repo, "gone.go", "package gone\nconst Value = 1\n", "edit")
+	shallow := t.TempDir()
+	gitIn(t, repo, "-c", "protocol.file.allow=always", "clone", "--no-local", "--depth=1", "--no-tags", ".", shallow)
+
+	args := Args{RepoDir: shallow, Commit: "HEAD"}
+	checkBoundary := func() {
+		t.Helper()
+		preview, err := Preview(t.Context(), args)
+		if err == nil || !strings.Contains(err.Error(), "parent") || preview != nil {
+			t.Errorf("shallow commit preview = %+v, %v; want a parent error and no preview", preview, err)
+		}
+	}
+	checkBoundary()
+
+	// Fetching the parent object alone leaves HEAD at the shallow boundary.
+	gitIn(t, shallow, "-c", "protocol.file.allow=always", "fetch", "--depth=1", "origin", "tag", "root")
+	checkBoundary()
+	root, err := Preview(t.Context(), Args{RepoDir: shallow, Commit: "root"})
+	if err != nil || root == nil || root.TotalFiles != 2 || root.TotalInsertions != 2 {
+		t.Fatalf("root commit preview = %+v, %v", root, err)
+	}
+
+	gitIn(t, shallow, "-c", "protocol.file.allow=always", "fetch", "--unshallow", "origin")
+	preview, err := Preview(t.Context(), args)
+	if err != nil || preview == nil || len(preview.Entries) != 1 || preview.Entries[0].Path != "gone.go" || preview.Entries[0].Status != "modified" {
+		t.Fatalf("deepened commit preview = %+v, %v", preview, err)
+	}
+}
+
+// TestPreviewReportsGitignoredTrackedFile checks that a tracked file the
+// repository's .gitignore matches is reported as excluded. If it were dropped
+// from both of partitionDiffs' slices, a changeset that .gitignore covers
+// entirely would preview as total_files 0, reviewable 0, excluded 0, which is
+// the same output as a commit that changed nothing.
+//
+// The .gitignore here is written AFTER the file is committed, because git
+// applies ignore rules only to untracked paths: the file stays tracked, git
+// diff still emits it, and OCR is the only layer that drops it.
+//
+// Commit mode, because workspace mode does not apply .gitignore to tracked
+// changes at all.
+func TestPreviewReportsGitignoredTrackedFile(t *testing.T) {
+	dir := initPreviewRepo(t)
+
+	path := filepath.Join(dir, "generated.go")
+	if err := os.WriteFile(path, []byte("package main\n\nconst Gen = 1\n"), 0o644); err != nil {
+		t.Fatalf("write generated file: %v", err)
+	}
+	run := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v: %s", args, err, out)
+		}
+	}
+	run("add", "generated.go")
+	run("commit", "-m", "add tracked generated file")
+	if err := os.WriteFile(filepath.Join(dir, ".gitignore"), []byte("generated.go\n"), 0o644); err != nil {
+		t.Fatalf("write .gitignore: %v", err)
+	}
+	run("add", ".gitignore")
+	run("commit", "-m", "ignore it after the fact")
+	if err := os.WriteFile(path, []byte("package main\n\nconst Gen = 2\n"), 0o644); err != nil {
+		t.Fatalf("modify generated file: %v", err)
+	}
+	run("add", "-u")
+	run("commit", "-m", "edit the tracked generated file")
+
+	preview, err := Preview(context.Background(), Args{RepoDir: dir, Commit: "HEAD"})
+	if err != nil {
+		t.Fatalf("Preview error: %v", err)
+	}
+	if preview.TotalFiles != 1 {
+		t.Fatalf("total_files = %d, want 1; the file git reports as changed must be accounted for; entries = %+v", preview.TotalFiles, preview.Entries)
+	}
+	if preview.ExcludedCount != 1 || preview.ReviewableCount != 0 {
+		t.Fatalf("counts = excluded:%d reviewable:%d, want excluded:1 reviewable:0", preview.ExcludedCount, preview.ReviewableCount)
+	}
+	if len(preview.Entries) != 1 {
+		t.Fatalf("entries = %d, want 1", len(preview.Entries))
+	}
+	entry := preview.Entries[0]
+	if entry.Path != "generated.go" || entry.WillReview || entry.ExcludeReason != ExcludeGitignore {
+		t.Errorf("entry = %+v, want generated.go excluded as gitignore", entry)
 	}
 }

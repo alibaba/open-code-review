@@ -12,6 +12,7 @@ import (
 
 	"github.com/alibaba/open-code-review/internal/config/rules"
 	"github.com/alibaba/open-code-review/internal/config/template"
+	"github.com/alibaba/open-code-review/internal/config/toolsconfig"
 	"github.com/alibaba/open-code-review/internal/llm"
 	"github.com/alibaba/open-code-review/internal/llmloop"
 	"github.com/alibaba/open-code-review/internal/model"
@@ -254,18 +255,61 @@ func TestExecuteReviewFilter_NoComments(t *testing.T) {
 }
 
 type filterRequestCaptureClient struct {
-	request llm.ChatRequest
-	calls   int
+	response *llm.ChatResponse
+	request  llm.ChatRequest
+	calls    int
 }
 
 func (c *filterRequestCaptureClient) CompletionsWithCtx(_ context.Context, req llm.ChatRequest) (*llm.ChatResponse, error) {
 	c.request = req
 	c.calls++
+	if c.response != nil {
+		return c.response, nil
+	}
 	content := "I approve all comments."
 	return &llm.ChatResponse{
 		Choices: []llm.Choice{{Message: llm.ResponseMessage{Content: &content}}},
 		Model:   "fake",
 	}, nil
+}
+
+func TestGroupPlanAndFilterPreserveDiffLiterals(test *testing.T) {
+	group := FileGroup{Label: "a.go", Diffs: []model.Diff{{
+		NewPath: "a.go",
+		Diff:    `+const text = "{{requirement_background}}|{{plan_tools}}|{{comments}}"`,
+	}}}
+	diffs := buildConcatenatedDiffs(group.Diffs)
+	comment := model.LlmComment{Path: "a.go", Content: "review note"}
+	collector := tool.NewCommentCollector()
+	collector.Add(comment)
+	client := &filterRequestCaptureClient{}
+	reviewer := New(Args{
+		LLMClient:        client,
+		Session:          session.New(test.TempDir(), "main", "test", session.SessionOptions{ReviewMode: "diff"}),
+		CommentCollector: collector,
+		Background:       "context",
+		Template: template.Template{
+			PlanTask: &template.LlmConversation{
+				Messages: []template.ChatMessage{{Role: "user", Content: "{{diffs}}\n{{requirement_background}}"}},
+			},
+			ReviewFilterTask: &template.LlmConversation{
+				Messages: []template.ChatMessage{{Role: "user", Content: "{{diff}}\n{{comments}}"}},
+			},
+		},
+	})
+	if _, err := reviewer.executeGroupPlanPhase(context.Background(), group, diffs, "", ""); err != nil {
+		test.Fatal(err)
+	}
+	if got, want := client.request.Messages[0].ExtractText(), diffs+"\ncontext"; got != want {
+		test.Errorf("plan message = %q, want %q", got, want)
+	}
+	approved := "[]"
+	client.response = &llm.ChatResponse{Choices: []llm.Choice{{Message: llm.ResponseMessage{Content: &approved}}}}
+	reviewer.executeGroupReviewFilter(context.Background(), group, nil)
+	want := diffs + "\n" + buildGroupFilterCommentsJSON([]model.LlmComment{comment})
+	if got := client.request.Messages[0].ExtractText(); got != want {
+		test.Errorf("filter message = %q, want %q", got, want)
+	}
 }
 
 func TestExecuteReviewFilter_OmitsToolChoiceAndFailsOpenWithoutToolCall(t *testing.T) {
@@ -636,6 +680,73 @@ func TestExecuteGroupPlanPhase(t *testing.T) {
 	// retry report and the resume checkpoint join on the same string.
 	if recs := sess.GetOrCreateFileSession("helper.go,main.go").TaskRecords[session.PlanTask]; len(recs) != 1 {
 		t.Errorf("group file session holds %d plan records, want 1", len(recs))
+	}
+}
+
+type planReferenceProvider struct{ calls int }
+
+func (p *planReferenceProvider) Tool() tool.Tool { return tool.FileRead }
+func (p *planReferenceProvider) Execute(context.Context, map[string]any) (string, error) {
+	p.calls++
+	return "unexpected read", nil
+}
+
+func TestPlanToolReferencesRemainReferenceOnly(test *testing.T) {
+	tpl, err := template.LoadDefault()
+	if err != nil {
+		test.Fatal(err)
+	}
+	entries, err := toolsconfig.LoadDefault()
+	if err != nil {
+		test.Fatal(err)
+	}
+	references, err := toolsconfig.Resolve(entries, tpl.PlanTask.ToolReferences)
+	if err != nil {
+		test.Fatal(err)
+	}
+	response := agentTaskDoneResponse()
+	response.Choices[0].Message.ToolCalls[0].Function.Name = "file_read"
+	client := &filterRequestCaptureClient{response: response}
+	provider := &planReferenceProvider{}
+	registry := tool.NewRegistry()
+	registry.Register(provider)
+	tpl.MaxToolRequestTimes = 1
+	reviewer := New(Args{
+		Template:     *tpl,
+		Tools:        registry,
+		PlanToolDefs: references,
+		LLMClient:    client,
+		Model:        "test-model",
+		Session:      session.New(test.TempDir(), "main", "test-model", session.SessionOptions{}),
+	})
+	group := FileGroup{Label: "sample", Diffs: []model.Diff{{NewPath: "sample.go", Diff: "+package sample"}}}
+	if _, err := reviewer.executeGroupPlanPhase(context.Background(), group, "+package sample", "", ""); err != nil {
+		test.Fatal(err)
+	}
+	if client.calls != 1 || len(client.request.Tools) != 0 {
+		test.Fatalf("plan must remain a single request without callable tools: %+v", client.request)
+	}
+	content := client.request.Messages[0].ExtractText()
+	if !strings.Contains(content, formatToolDefs(references)) || strings.Contains(content, "{{plan_tools}}") {
+		test.Fatal("plan tool references were not rendered into the system prompt")
+	}
+	for _, name := range []string{"code_search", "file_read", "file_read_diff", "file_find"} {
+		if !strings.Contains(content, "- **"+name+"**:") {
+			test.Errorf("missing plan reference %s", name)
+		}
+	}
+	for _, name := range []string{"task_done", "code_comment"} {
+		if strings.Contains(content, "- **"+name+"**:") {
+			test.Errorf("unexpected plan reference %s", name)
+		}
+	}
+
+	if provider.calls != 0 {
+		test.Fatal("plan executed a reference-only tool")
+	}
+	completed, _, err := reviewer.runner.RunMainTask(context.Background(), []llm.Message{llm.NewTextMessage("user", "review")}, "sample.go")
+	if err != nil || completed || provider.calls != 0 {
+		test.Fatalf("tool references granted main execution: completed=%v, calls=%d, err=%v", completed, provider.calls, err)
 	}
 }
 

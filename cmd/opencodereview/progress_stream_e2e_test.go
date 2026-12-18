@@ -9,10 +9,7 @@ import (
 	"testing"
 )
 
-// End-to-end coverage of #928: `--audience human --format json` used to run
-// completely silent because the json format discarded stdout outright, ignoring
-// the audience. Progress now goes to stderr so the human sees the run live
-// while stdout stays a single parseable document.
+// Human progress must remain visible without contaminating JSON on stdout.
 
 // runReviewWithAudience drives a full review through runReview and returns
 // (stdout, stderr, error) so both halves of the contract can be asserted at
@@ -76,5 +73,21 @@ func TestReviewE2E_JSONAgentStaysSilent(t *testing.T) {
 	var doc map[string]any
 	if err := json.Unmarshal([]byte(out), &doc); err != nil {
 		t.Fatalf("stdout must be parseable JSON, got error %v for:\n%s", err, out)
+	}
+}
+
+func TestReviewE2E_JSONForcedColorOnlyStylesProgress(test *testing.T) {
+	setColorFlags(test, colorModeAlways)
+	repoDir := retryTestRepo(test)
+	startFakeLLM(test, newFakeLLM())
+	output, progress, err := runReviewWithAudience(test, repoDir, "json", "human")
+	if err != nil {
+		test.Fatalf("review: %v\n%s", err, progress)
+	}
+	if !strings.Contains(progress, "\x1b[2m[ocr]\x1b[0m") {
+		test.Fatalf("progress prefix not styled: %q", progress)
+	}
+	if !json.Valid([]byte(output)) || strings.Contains(output, "\x1b") || strings.Contains(output, "[ocr]") {
+		test.Fatalf("JSON was styled or mixed with progress: %q", output)
 	}
 }

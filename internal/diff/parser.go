@@ -96,10 +96,37 @@ func splitSamePathHeader(rest string) (oldPath string, newPath string, ok bool) 
 // runner, if non-nil, is used to execute git subprocesses through a
 // shared concurrency limiter.
 func ParseDiffText(ctx context.Context, diffText string, repoDir string, ref string, runner *gitcmd.Runner) ([]model.Diff, error) {
-	lines := splitDiffLines(diffText)
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
+	diffs := ParsePatch(diffText)
+	for index := range diffs {
+		finalizeDiff(ctx, &diffs[index], repoDir, ref, runner)
+	}
+	return diffs, nil
+}
+
+func ParsePatch(diffText string) []model.Diff {
+	return parsePatch(diffText, "")
+}
+
+func parsePatch(diffText, trailingLines string) []model.Diff {
 	var diffs []model.Diff
 	var current *model.Diff
 	var buf strings.Builder
+	flush := func() {
+		if current == nil {
+			return
+		}
+		current.OldPath = strings.Clone(current.OldPath)
+		if current.NewPath == current.OldPath {
+			current.NewPath = current.OldPath
+		} else {
+			current.NewPath = strings.Clone(current.NewPath)
+		}
+		current.Diff = strings.TrimSuffix(buf.String(), "\n")
+		diffs = append(diffs, *current)
+		buf.Reset()
+	}
 	// inHunk tracks whether the current line sits inside a "@@" hunk of the
 	// current file's section. Only hunk content lines carry a leading
 	// "+"/"-"/" " marker, so insertion/deletion counting and the binary
@@ -108,18 +135,10 @@ func ParseDiffText(ctx context.Context, diffText string, repoDir string, ref str
 	// like "++i" renders as "+++i" and still counts as an insertion.
 	inHunk := false
 
-	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
-	defer cancel()
-
-	for _, line := range lines {
+	for raw := range strings.SplitSeq(diffText, "\n") {
+		line := strings.TrimSuffix(raw, "\r")
 		if oldPath, newPath, ok := parseDiffHeaderLine(line); ok {
-			// Flush previous diff
-			if current != nil {
-				current.Diff = strings.TrimSuffix(buf.String(), "\n")
-				finalizeDiff(ctx, current, repoDir, ref, runner)
-				diffs = append(diffs, *current)
-				buf.Reset()
-			}
+			flush()
 			current = &model.Diff{
 				OldPath: oldPath,
 				NewPath: newPath,
@@ -174,14 +193,10 @@ func ParseDiffText(ctx context.Context, diffText string, repoDir string, ref str
 		buf.WriteString("\n")
 	}
 
-	// Flush last diff
-	if current != nil {
-		current.Diff = strings.TrimSuffix(buf.String(), "\n")
-		finalizeDiff(ctx, current, repoDir, ref, runner)
-		diffs = append(diffs, *current)
-	}
+	buf.WriteString(trailingLines)
+	flush()
 
-	return diffs, nil
+	return diffs
 }
 
 // finalizeDiff reads the new file content. When ref is non-empty it uses

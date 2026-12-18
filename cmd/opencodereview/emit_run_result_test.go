@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -354,6 +355,39 @@ func TestEmitRunResult_JSONWithComments(t *testing.T) {
 	}
 }
 
+func TestEmitRunResult_CommentSeverityOrder(t *testing.T) {
+	input := []model.LlmComment{
+		{Severity: "", Content: "missing-finding"},
+		{Severity: "high", Content: "first-high-finding"},
+		{Severity: "low", Content: "low-finding"},
+		{Severity: "other", Content: "unknown-finding"},
+		{Severity: "medium", Content: "medium-finding"},
+		{Severity: "critical", Content: "critical-finding"},
+		{Severity: "high", Content: "second-high-finding"},
+	}
+	want := []string{"missing-finding", "unknown-finding", "low-finding", "medium-finding", "first-high-finding", "second-high-finding", "critical-finding"}
+	for _, format := range []string{"text", "json", "sarif"} {
+		t.Run(format, func(t *testing.T) {
+			comments := slices.Clone(input)
+			var out bytes.Buffer
+			if err := emitRunResult(t.Context(), &mockResultProvider{}, comments, time.Now(), format, "developer", nil, nil, &out, nil); err != nil {
+				t.Fatal(err)
+			}
+			rest := out.String()
+			for _, finding := range want {
+				var found bool
+				_, rest, found = strings.Cut(rest, finding)
+				if !found {
+					t.Fatalf("missing or out-of-order finding %q in %s", finding, out.String())
+				}
+			}
+			if !slices.Equal(input, comments) {
+				t.Fatal("rendering changed the input comments")
+			}
+		})
+	}
+}
+
 func TestEmitRunResult_JSONWithResumeInfo(t *testing.T) {
 	ag := &mockResultProvider{
 		filesReviewed: 2,
@@ -596,11 +630,6 @@ func TestEmitRunResult_JSONIncludesSessionID(t *testing.T) {
 	}
 }
 
-// --- retry report at the emit boundary (#368 P5) ---
-// These cases pin how a frozen retry report reaches the two run exits,
-// emitRunResult and emitFailureUsage. The report's own rendering is covered by
-// retry_report_output_test.go; retryReportFixture lives there too.
-
 func TestEmitRunResult_JSONCarriesRetryReport(t *testing.T) {
 	ag := &mockResultProvider{filesReviewed: 2, manifest: mockManifest(session.StateComplete)}
 	rep := retryReportFixture()
@@ -624,7 +653,6 @@ func TestEmitRunResult_JSONCarriesRetryReport(t *testing.T) {
 	}
 }
 
-// A run with nothing to report must emit exactly the pre-#368 JSON shape.
 func TestEmitRunResult_JSONOmitsRetryReportWhenNil(t *testing.T) {
 	ag := &mockResultProvider{filesReviewed: 2, manifest: mockManifest(session.StateComplete)}
 	got := captureStdout(t, func() {

@@ -4,9 +4,11 @@
 package rules
 
 import (
+	"bytes"
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -80,6 +82,9 @@ func TestResolve_DefaultRules(t *testing.T) {
 		{"templates/email.j2", "Jinja Escaping Boundaries"},
 		{"templates/account.JINJA2", "Jinja Escaping Boundaries"},
 		{"templates/email.J2", "Jinja Escaping Boundaries"},
+		{"templates/page.html.tera", "Tera Escaping Boundaries"},
+		{"templates/base.tera", "Tera Escaping Boundaries"},
+		{"templates/page.HTML.TERA", "Tera Escaping Boundaries"},
 		{"templates/account.pug", "Pug Escaping and Output Contexts"},
 		{"templates/account.PUG", "Pug Escaping and Output Contexts"},
 		{"index.ejs", "EJS, Liquid and Nunjucks Escaping and Output Contexts"},
@@ -135,6 +140,13 @@ func TestResolve_DefaultRules(t *testing.T) {
 		{"src/app/main.pyi", "Mutable Default Arguments"},
 		{"notebook.ipynb", "Mutable Default Arguments"},
 		{"src/notebooks/data.ipynb", "Mutable Default Arguments"},
+		{"app/models/user.rb", "Nil, False, and Absent Values"},
+		{"lib/tasks/cleanup.rake", "Nil, False, and Absent Values"},
+		{"mygem.gemspec", "Nil, False, and Absent Values"},
+		{"Gemfile", "Nil, False, and Absent Values"},
+		{"Rakefile", "Nil, False, and Absent Values"},
+		{"lib/Rakefile", "Nil, False, and Absent Values"},
+		{"app/views/users/show.html.erb", "ERB Escaping and Output Contexts"},
 		{"public/index.php", "PHP Review Principles"},
 		{"templates/account/profile.phtml", "Web and Template Security Boundaries"},
 		{"locale/zh_CN/LC_MESSAGES/messages.po", "Placeholder Mismatch"},
@@ -206,6 +218,9 @@ func TestResolve_DefaultRules(t *testing.T) {
 		{"src/amm.vy", "Reentrancy and `@nonreentrant`"},
 		{"policies/authz.rego", "Default Posture"},
 		{"policies/authz.REGO", "Default Posture"},
+		{"kernels/softmax.cu", "CUDA and HIP Kernel Review Principles"},
+		{"src/attention.cuh", "CUDA and HIP Kernel Review Principles"},
+		{"kernels/hip_softmax.hip", "CUDA and HIP Kernel Review Principles"},
 		{"scripts/deploy.ps1", "PowerShell Review Principles"},
 		{"modules/Build/Build.psm1", "PowerShell Review Principles"},
 		{"modules/Build/Build.psd1", "PowerShell Review Principles"},
@@ -213,6 +228,14 @@ func TestResolve_DefaultRules(t *testing.T) {
 		{"src/myapp/views.cljs", "Laziness, Sequences, and Resource Scope"},
 		{"src/myapp/shared.cljc", "Laziness, Sequences, and Resource Scope"},
 		{"deps.edn", "EDN Data, Configuration, and Untrusted Input"},
+		{"db/migrate/20260101_add_users.sql", "Destructive and Irreversible Migrations"},
+		{"sql/reports/monthly.sql", "Destructive and Irreversible Migrations"},
+		{"sources/pool.move", "Ability Grants"},
+		{"contracts/amm/sources/router.move", "Ability Grants"},
+		{"Move.toml", "Move Package Manifest"},
+		{"contracts/amm/Move.toml", "Move Package Manifest"},
+		{"config/prod.dhall", "Integrity Hashes"},
+		{"schemas/package.dhall", "Integrity Hashes"},
 	}
 
 	for _, tt := range tests {
@@ -467,6 +490,48 @@ func TestNewResolver_CustomRuleOverridesDefault(t *testing.T) {
 	}
 }
 
+func TestNewResolver_CustomRuleFileReference(t *testing.T) {
+	setTestHome(t, t.TempDir())
+	workDir := t.TempDir()
+	repoDir := t.TempDir()
+	t.Chdir(workDir)
+
+	const customConfig = `{"rules":[{"path":"main.go","rule":"team.md"}]}`
+	writeFile(t, workDir, "rules.json", customConfig)
+	writeFile(t, workDir, "team.md", "CUSTOM_TEAM_RULE")
+	writeFile(t, workDir, "profile/rules.json", customConfig)
+	writeFile(t, workDir, "profile/team.md", "PROFILE_TEAM_RULE")
+	writeFile(t, workDir, "missing.json", `{"rules":[{"path":"main.go","rule":"missing.md"}]}`)
+	writeFile(t, repoDir, "team.md", "REPO_TEAM_RULE")
+	writeFile(t, repoDir, ".opencodereview/rule.json", `{"rules":[{"path":"main.go","rule":"PROJECT_RULE"}]}`)
+
+	tests := []struct {
+		name       string
+		configPath string
+		wantRule   string
+		wantSource string
+	}{
+		{"relative", "rules.json", "CUSTOM_TEAM_RULE", "custom"},
+		{"dot relative", "./rules.json", "CUSTOM_TEAM_RULE", "custom"},
+		{"nested relative", "profile/rules.json", "PROFILE_TEAM_RULE", "custom"},
+		{"absolute", filepath.Join(workDir, "rules.json"), "CUSTOM_TEAM_RULE", "custom"},
+		{"missing reference", "missing.json", "PROJECT_RULE", "project"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			resolver, _, err := NewResolver(repoDir, tt.configPath, ResolverOptions{})
+			if err != nil {
+				t.Fatalf("NewResolver: %v", err)
+			}
+			detail := resolver.(DetailResolver).ResolveDetail("main.go")
+			if detail.Rule != tt.wantRule || detail.Source != tt.wantSource {
+				t.Errorf("ResolveDetail rule = %q, source = %q; want rule %q, source %q",
+					detail.Rule, detail.Source, tt.wantRule, tt.wantSource)
+			}
+		})
+	}
+}
+
 func TestNewResolver_EmptyRuleSkippedAndFallsBack(t *testing.T) {
 	setTestHome(t, t.TempDir())
 
@@ -595,12 +660,10 @@ func TestNewResolver_ProjectRuleMergesSystemRule(t *testing.T) {
 	wantUserRule := "project-go-rule"
 
 	got := resolver.Resolve("main.go")
-	systemIdx := strings.Index(got, wantSystemRule)
-	if systemIdx < 0 {
+	if !strings.Contains(got, wantSystemRule) {
 		t.Fatalf("expected merged system rule, got %q", truncate(got, 120))
 	}
-	userIdx := strings.Index(got, wantUserRule)
-	if userIdx < 0 {
+	if !strings.Contains(got, wantUserRule) {
 		t.Fatalf("expected merged project rule, got %q", truncate(got, 120))
 	}
 }
@@ -796,6 +859,27 @@ func TestFileFilter_CaseInsensitive(t *testing.T) {
 	}
 }
 
+// Rewriting backslashes as path separators would break intentional glob escapes.
+func TestFileFilter_WindowsSeparatorPatternNeverMatches(t *testing.T) {
+	broken := &FileFilter{Exclude: []string{`src\gen\*`}}
+	if broken.IsUserExcluded("src/gen/file.go") {
+		t.Errorf("backslash pattern %q unexpectedly matched src/gen/file.go", `src\gen\*`)
+	}
+
+	// What doublestar actually sees: each backslash escapes the next
+	// character, so the pattern degenerates to the literal string "srcgen*"
+	// with no wildcards left, and matches only a path literally named that.
+	if !broken.IsUserExcluded("srcgen*") {
+		t.Errorf("expected pattern %q to degenerate to the literal %q", `src\gen\*`, "srcgen*")
+	}
+
+	// Control: the same pattern with slash separators matches.
+	working := &FileFilter{Exclude: []string{"src/gen/*"}}
+	if !working.IsUserExcluded("src/gen/file.go") {
+		t.Errorf("slash pattern src/gen/* failed to match src/gen/file.go")
+	}
+}
+
 func TestNewResolver_FileFilterMerged(t *testing.T) {
 	repoDir := t.TempDir()
 	ocrDir := filepath.Join(repoDir, ".opencodereview")
@@ -974,6 +1058,44 @@ func TestResolveDetail_SystemPowerShellPatternMatch(t *testing.T) {
 	}
 }
 
+func TestResolveDetail_SystemSQLPatternMatch(t *testing.T) {
+	setTestHome(t, t.TempDir())
+	resolver, _, err := NewResolver(t.TempDir(), "", ResolverOptions{})
+	if err != nil {
+		t.Fatalf("NewResolver: %v", err)
+	}
+	dr := resolver.(DetailResolver)
+
+	for _, path := range []string{
+		"db/migrate/20260101_add_users.sql",
+		"sql/reports/monthly.sql",
+		"SQL/REPORTS/MONTHLY.SQL",
+	} {
+		t.Run(path, func(t *testing.T) {
+			if !allowedext.IsAllowedExt(filepath.Ext(path)) || allowedext.IsExcludedPath(path) {
+				t.Fatalf("SQL file %q must remain reviewable", path)
+			}
+			detail := dr.ResolveDetail(path)
+			if detail.Source != "system" {
+				t.Errorf("expected source 'system', got %q", detail.Source)
+			}
+			if detail.Pattern != "**/*.sql" {
+				t.Errorf("expected pattern '**/*.sql', got %q", detail.Pattern)
+			}
+			for _, required := range []string{
+				"Destructive and Irreversible Migrations",
+				"Locking and Online-Migration Hazards",
+				"NULL Semantics",
+				"sqlfluff",
+			} {
+				if !strings.Contains(detail.Rule, required) {
+					t.Errorf("expected SQL rule to contain %q", required)
+				}
+			}
+		})
+	}
+}
+
 func TestResolveDetail_SystemPrismaPatternMatch(t *testing.T) {
 	setTestHome(t, t.TempDir())
 	resolver, _, err := NewResolver(t.TempDir(), "", ResolverOptions{})
@@ -1092,6 +1214,83 @@ func TestResolveDetail_SystemPHPPatternMatch(t *testing.T) {
 	}
 }
 
+func TestResolveDetail_SystemMoveTomlPatternPrecedesMove(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	resolver, _, err := NewResolver(t.TempDir(), "", ResolverOptions{})
+	if err != nil {
+		t.Fatalf("NewResolver: %v", err)
+	}
+	dr := resolver.(DetailResolver)
+
+	for _, path := range []string{"Move.toml", "packages/library/Move.toml", "PACKAGES/APP/MOVE.TOML"} {
+		t.Run(path, func(t *testing.T) {
+			detail := dr.ResolveDetail(path)
+			if detail.Source != "system" {
+				t.Errorf("expected source 'system', got %q", detail.Source)
+			}
+			if detail.Pattern != "**/Move.toml" {
+				t.Errorf("expected pattern '**/Move.toml', got %q", detail.Pattern)
+			}
+			for _, required := range []string{
+				"Move Package Manifest Hygiene",
+				"`Move.lock`",
+			} {
+				if !strings.Contains(detail.Rule, required) {
+					t.Errorf("expected rule to contain %q for %s", required, path)
+				}
+			}
+		})
+	}
+}
+
+func TestResolveDetail_SystemMoveRulesDialectAndEnvironmentScope(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	resolver, _, err := NewResolver(t.TempDir(), "", ResolverOptions{})
+	if err != nil {
+		t.Fatalf("NewResolver: %v", err)
+	}
+	dr := resolver.(DetailResolver)
+
+	manifest := dr.ResolveDetail("Move.toml").Rule
+	source := dr.ResolveDetail("sources/pool.move").Rule
+
+	tests := []struct {
+		name    string
+		rule    string
+		want    []string
+		notWant []string
+	}{
+		{
+			name: "manifest does not flag valid per-environment overrides",
+			rule: manifest,
+			want: []string{
+				"Do not flag a replacement `rev`, `published-at` or `original-id` for differing from the default dependency or from another environment",
+				"Flag only a mismatch inside one environment",
+			},
+			notWant: []string{"whose `rev` does not match the corresponding `[dependencies]` entry"},
+		},
+		{
+			name: "source rule scopes dialect advice",
+			rule: source,
+			want: []string{"(Sui, Move 2024)", "(Aptos and legacy editions)", "Sui: "},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			for _, w := range tt.want {
+				if !strings.Contains(tt.rule, w) {
+					t.Errorf("rule missing %q", w)
+				}
+			}
+			for _, nw := range tt.notWant {
+				if strings.Contains(tt.rule, nw) {
+					t.Errorf("rule still contains %q", nw)
+				}
+			}
+		})
+	}
+}
+
 func TestResolveDetail_SystemComposerPatternPrecedesJSON(t *testing.T) {
 	setTestHome(t, t.TempDir())
 	resolver, _, err := NewResolver(t.TempDir(), "", ResolverOptions{})
@@ -1116,6 +1315,49 @@ func TestResolveDetail_SystemComposerPatternPrecedesJSON(t *testing.T) {
 			} {
 				if !strings.Contains(detail.Rule, required) {
 					t.Errorf("expected Composer rule to contain %q", required)
+				}
+			}
+		})
+	}
+}
+
+func TestResolveDetail_SystemCUDAHIPPatternMatch(t *testing.T) {
+	setTestHome(t, t.TempDir())
+	resolver, _, err := NewResolver(t.TempDir(), "", ResolverOptions{})
+	if err != nil {
+		t.Fatalf("NewResolver: %v", err)
+	}
+	dr := resolver.(DetailResolver)
+
+	// CUDA and HIP share one rule doc, mapped by two patterns, the way
+	// ocaml.md serves both {ml,mli} and {re,rei}. The reported Pattern must
+	// stay the one that actually matched.
+	tests := []struct {
+		path        string
+		wantPattern string
+	}{
+		{"kernels/softmax.cu", "**/*.{cu,cuh}"},
+		{"src/kernels/attention.cuh", "**/*.{cu,cuh}"},
+		{"KERNELS/SOFTMAX.CU", "**/*.{cu,cuh}"},
+		{"kernels/hip_softmax.hip", "**/*.hip"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.path, func(t *testing.T) {
+			detail := dr.ResolveDetail(tt.path)
+			if detail.Source != "system" {
+				t.Errorf("expected source 'system', got %q", detail.Source)
+			}
+			if detail.Pattern != tt.wantPattern {
+				t.Errorf("expected pattern %q, got %q", tt.wantPattern, detail.Pattern)
+			}
+			for _, required := range []string{
+				"CUDA and HIP Kernel Review Principles",
+				"__syncthreads",
+				"cudaGetLastError",
+				"__syncwarp",
+			} {
+				if !strings.Contains(detail.Rule, required) {
+					t.Errorf("expected CUDA/HIP rule to contain %q", required)
 				}
 			}
 		})
@@ -1807,7 +2049,7 @@ func TestLoadProjectRule_ConfinesUntrustedReferences(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	pr, err := loadProjectRule(repoDir)
+	pr, err := loadProjectRule(repoDir, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1832,7 +2074,7 @@ func TestLoadProjectRule_RejectsSymlinkedDir(t *testing.T) {
 		t.Skipf("cannot create symlink: %v", err)
 	}
 
-	pr, err := loadProjectRule(repoDir)
+	pr, err := loadProjectRule(repoDir, false)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -1857,7 +2099,7 @@ func TestLoadProjectRule_RejectsSymlinkedRuleFile(t *testing.T) {
 		t.Skipf("cannot create symlink: %v", err)
 	}
 
-	pr, err := loadProjectRule(repoDir)
+	pr, err := loadProjectRule(repoDir, false)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -2111,4 +2353,64 @@ func TestLoadGlobalRule(t *testing.T) {
 			t.Errorf("unexpected rule: %+v", pr)
 		}
 	})
+}
+
+func TestBuildFileFilter_WarnsWindowsSeparators(t *testing.T) {
+	var buf bytes.Buffer
+	f := buildFileFilterFor(&buf, "windows", &ProjectRule{
+		Include: []string{`src\win\**`},
+		Exclude: []string{`src\gen\*`, "src/generated/**"},
+	})
+	if f == nil {
+		t.Fatal("expected a non-nil FileFilter")
+	}
+	got := buf.String()
+	for _, want := range []string{`src\win\**`, `src\gen\*`} {
+		if !strings.Contains(got, strconv.Quote(want)) {
+			t.Errorf("expected a warning naming %q, got %q", want, got)
+		}
+	}
+	if strings.Contains(got, "src/generated/**") {
+		t.Errorf("clean pattern should not be warned, got %q", got)
+	}
+	// Behavior is unchanged: patterns are copied into the filter verbatim.
+	if len(f.Include) != 1 || len(f.Exclude) != 2 {
+		t.Errorf("expected patterns copied verbatim, got include=%v exclude=%v", f.Include, f.Exclude)
+	}
+}
+
+func TestBuildFileFilter_NoSeparatorWarningOffWindows(t *testing.T) {
+	var buf bytes.Buffer
+	buildFileFilterFor(&buf, "linux", &ProjectRule{Exclude: []string{`src\gen\*`}})
+	if buf.Len() != 0 {
+		t.Errorf("expected no warning on linux, got %q", buf.String())
+	}
+}
+
+func TestBuildFileFilter_ValidEscapesStaySilent(t *testing.T) {
+	var buf bytes.Buffer
+	filter := buildFileFilterFor(&buf, "windows", &ProjectRule{
+		Include: []string{`src\/gen/*.go`},
+		Exclude: []string{`src/[a\-z].go`},
+	})
+	if buf.Len() != 0 {
+		t.Errorf("valid escapes should not trigger warnings, got %q", buf.String())
+	}
+	if filter == nil || !filter.IsUserIncluded("src/gen/main.go") || !filter.IsUserExcluded("src/-.go") {
+		t.Error("expected escaped slash and character class to retain their matching semantics")
+	}
+}
+
+func TestBuildFileFilter_WarnsOnlySelectedLayer(t *testing.T) {
+	var buf bytes.Buffer
+	// The clean custom layer is selected, so the dirty project layer patterns
+	// are inert and must not be warned: warnings follow the same
+	// first-layer-wins rule as the filter itself.
+	buildFileFilterFor(&buf, "windows",
+		&ProjectRule{Exclude: []string{"src/generated/**"}},
+		&ProjectRule{Exclude: []string{`src\gen\*`}},
+	)
+	if buf.Len() != 0 {
+		t.Errorf("inert layer should not be warned, got %q", buf.String())
+	}
 }
