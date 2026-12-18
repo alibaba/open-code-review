@@ -264,7 +264,7 @@ Kaynak akış: [`examples/gitlab_ci/.gitlab-ci.yml`](https://github.com/alibaba/
 ### Ne yapar? {#what-it-does-2}
 
 - `merge_requests` olaylarında; oluşturma, güncelleme ve yeniden açmada çalışır.
-- `node:20` imajında OCR'ı yükler, `ocr config set` ile yapılandırır ve MR fark kipinde çalıştırır.
+- `node:latest` imajında OCR'ı yükler, `ocr config set` ile yapılandırır ve MR fark kipinde çalıştırır.
 - Gömülü Python betiğiyle JSON'u ayrıştırır, bulguları fark üzerinde GitLab Discussion olarak gönderir. Doğru konum için MR'ın `versions` uç noktasından `base_sha` / `start_sha` / `head_sha` alır. Satır içine gönderilemeyenler normal MR notu olur; sonunda özet eklenir.
 
 ### Kurulum {#install-2}

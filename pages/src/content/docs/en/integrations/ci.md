@@ -347,7 +347,7 @@ The upstream pipeline lives at
 
 - Triggers on `merge_requests` events (all MR events — creation,
   updates, reopen).
-- Runs in a `node:20` image, installs OCR, configures it via
+- Runs in a `node:latest` image, installs OCR, configures it via
   `ocr config set`, then runs the core command in MR diff mode.
 - Parses the JSON envelope with an inlined Python script and posts
   each finding as a GitLab Discussion (inline on the diff), using

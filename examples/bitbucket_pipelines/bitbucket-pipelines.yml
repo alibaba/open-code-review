@@ -17,7 +17,7 @@
 # Optional repository variables:
 #   OCR_LLM_USE_ANTHROPIC    "true" for Anthropic, "false" otherwise
 
-image: node:20
+image: node:latest
 
 # OCR compares the destination branch with the source commit through their
 # merge base. A full clone avoids failures on long-lived branches.

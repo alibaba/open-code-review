@@ -330,7 +330,7 @@ SARIF는 기계가 읽는 형식이므로 OCR은 stdout에 진행 상황을 출�
 ### 무엇을 하나 {#what-it-does}
 
 - `merge_requests` 이벤트에서 트리거합니다(생성·수정·재오픈 등 모든 MR 이벤트).
-- `node:20` 이미지에서 실행하며, OCR을 설치하고 `ocr config set`으로 설정한 뒤 MR
+- `node:latest` 이미지에서 실행하며, OCR을 설치하고 `ocr config set`으로 설정한 뒤 MR
   diff 모드로 핵심 명령을 실행합니다.
 - 인라인 Python 스크립트로 JSON 응답을 파싱해 각 지적을 GitLab 디스커션(diff 위
   인라인)으로 게시합니다. 위치를 정확히 잡기 위해 MR의 `versions` 엔드포인트로

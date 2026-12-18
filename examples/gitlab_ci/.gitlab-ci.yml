@@ -77,7 +77,7 @@ code-review:
   stage: review
   interruptible: true
   resource_group: mr-review-$CI_MERGE_REQUEST_IID
-  image: node:20
+  image: node:latest
   only:
     - merge_requests
   variables:
