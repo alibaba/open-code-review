@@ -97,6 +97,14 @@ export OCR_VERSION='v1.2.3'
 irm https://open-codereview.ai/install.ps1 | iex
 ```
 
+如果想在运行前检查安装脚本，请先将其保存到文件并用记事本打开。检查完毕后，再执行最后一条命令。
+
+```powershell
+irm https://open-codereview.ai/install.ps1 -OutFile install.ps1
+notepad install.ps1
+.\install.ps1
+```
+
 它同样识别 `OCR_INSTALL_DIR`、`OCR_VERSION` 与 `OCR_GITHUB_MIRROR`
 （通过 `$env:OCR_INSTALL_DIR` / `$env:OCR_VERSION` /
 `$env:OCR_GITHUB_MIRROR` 设置）。默认安装位置为 `%LOCALAPPDATA%\Programs\ocr`。

@@ -92,6 +92,14 @@ Windows'ta (PowerShell 5.1+) PowerShell yükleyicisini kullanın:
 irm https://open-codereview.ai/install.ps1 | iex
 ```
 
+Kurulum betiğini çalıştırmadan önce incelemek için dosyaya kaydedip Not Defteri’nde açın. İnceledikten sonra son komutu çalıştırın.
+
+```powershell
+irm https://open-codereview.ai/install.ps1 -OutFile install.ps1
+notepad install.ps1
+.\install.ps1
+```
+
 Aynı `OCR_INSTALL_DIR`, `OCR_VERSION` ve `OCR_GITHUB_MIRROR` değişkenlerini destekler (`$env:OCR_INSTALL_DIR` / `$env:OCR_VERSION` / `$env:OCR_GITHUB_MIRROR` ile ayarlanır). Varsayılan yükleme konumu `%LOCALAPPDATA%\Programs\ocr` dizinidir.
 
 ## GitHub Release ikili dosyası {#github-release-binary}
