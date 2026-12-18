@@ -412,8 +412,8 @@ files directly — there's no database, just append-only logs. See
 
 When telemetry is enabled the agent emits three pipeline-level spans
 (`review.run` wrapping the whole job, `diff.parse` wrapping diff
-loading, and one `subtask.execute.group.<group-key>` per reviewed
-group) plus a
+loading, and one `subtask.execute.group` per reviewed group, with the
+group key on the `group.label` attribute) plus a
 short-lived `event.<name>` span at each decision point (`plan.skipped`,
 `token.threshold.exceeded`, `subtask.error`, …). In the main review loop,
 LLM requests and tool calls emit spans and are also recorded in metrics. Prompt and

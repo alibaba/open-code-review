@@ -407,7 +407,7 @@ if countMessagesTokens(messages) > tokenLimit {
 
 Когда телеметрия включена, агент создаёт три вида span на уровне конвейера:
 `review.run` охватывает всю задачу, `diff.parse` — загрузку diff, а для каждой
-проверяемой группы создаётся `subtask.execute.group.<group-key>`. Кроме того, в каждой
+проверяемой группы создаётся `subtask.execute.group` (ключ группы передаётся в атрибуте `group.label`). Кроме того, в каждой
 точке принятия решения создаётся кратковременный span `event.<name>`
 (`plan.skipped`, `token.threshold.exceeded`, `subtask.error` и т. д.). В основном цикле ревью
 обращения к LLM и вызовы инструментов создают спаны, а связанные с ними измерения

@@ -391,7 +391,7 @@ OCR은 이 검사로 괴물 같은 diff(자동 생성된 lock 파일, 수천 줄
 
 텔레메트리를 켜면 Agent는 파이프라인 수준의 스팬 세 종류를 내보냅니다. 작업
 전체를 감싸는 `review.run`, diff 로딩을 감싸는 `diff.parse`, 그리고 리뷰한
-그룹마다 하나씩 생기는 `subtask.execute.group.<group-key>`입니다. 여기에 결정
+그룹마다 하나씩 생기는 `subtask.execute.group`(그룹 키는 `group.label` 속성에 실립니다)입니다. 여기에 결정
 지점마다 짧게 생겼다 사라지는 `event.<name>` 스팬(`plan.skipped`,
 `token.threshold.exceeded`, `subtask.error` 등)이 더해집니다. LLM 요청과 도구
 호출은 메인 리뷰 루프에서 스팬을 생성하며, 관련 측정값도 메트릭에 기록됩니다. 프롬프트와 응답 내용은
