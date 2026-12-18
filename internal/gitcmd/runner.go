@@ -22,6 +22,8 @@ import (
 
 const defaultMaxConcurrent = 16
 
+const GrepTimeout = 10 * time.Second
+
 // cancelGracePeriod limits draining after cancellation: Git descendants can
 // outlive the command and keep its pipes open, holding a semaphore slot.
 // exec.Cmd.WaitDelay would also truncate late output after a successful exit.
@@ -267,6 +269,21 @@ func (r *Runner) acquire(ctx context.Context) error {
 }
 
 func (r *Runner) release() { <-r.sem }
+
+// Slot reserves one Git process for a sequence of synchronous commands.
+// Run one command at a time and release the slot when the sequence finishes.
+type Slot struct {
+	runner *Runner
+}
+
+func (r *Runner) AcquireSlot(ctx context.Context) (*Slot, error) {
+	if err := r.acquire(ctx); err != nil {
+		return nil, err
+	}
+	return &Slot{runner: r}, nil
+}
+
+func (s *Slot) Release() { s.runner.release() }
 
 func (r *Runner) start(ctx context.Context, cmd *exec.Cmd) (func(), error) {
 	if r.configuredRepo == "" {
@@ -524,11 +541,20 @@ func (r *Runner) Output(ctx context.Context, repoDir string, args ...string) ([]
 }
 
 func (r *Runner) OutputWithInput(ctx context.Context, repoDir string, input io.Reader, args ...string) ([]byte, error) {
-	if err := r.acquire(ctx); err != nil {
+	slot, err := r.AcquireSlot(ctx)
+	if err != nil {
 		return nil, err
 	}
-	defer r.release()
+	defer slot.Release()
+	return slot.outputWithInput(ctx, repoDir, input, args...)
+}
 
+func (s *Slot) Output(ctx context.Context, repoDir string, args ...string) ([]byte, error) {
+	return s.outputWithInput(ctx, repoDir, nil, args...)
+}
+
+func (s *Slot) outputWithInput(ctx context.Context, repoDir string, input io.Reader, args ...string) ([]byte, error) {
+	r := s.runner
 	// Keep Output's stderr retention bounded like exec.Cmd.Output; a caller
 	// that wants the full diagnostic stream uses RunSplit.
 	out, _, err := r.capture(ctx, repoDir, input, false, &boundedStderr{}, args...)
@@ -540,19 +566,30 @@ func (r *Runner) OutputWithInput(ctx context.Context, repoDir string, input io.R
 
 // RunSplit returns stdout and stderr separately. Analysis never returns Git stderr.
 func (r *Runner) RunSplit(ctx context.Context, repoDir string, args ...string) (string, string, error) {
-	return r.runSplit(ctx, repoDir, false, args...)
+	slot, err := r.AcquireSlot(ctx)
+	if err != nil {
+		return "", "", err
+	}
+	defer slot.Release()
+	return slot.RunSplit(ctx, repoDir, args...)
+}
+
+func (s *Slot) RunSplit(ctx context.Context, repoDir string, args ...string) (string, string, error) {
+	return s.runner.runSplit(ctx, repoDir, false, args...)
 }
 
 func (r *Runner) RunGrep(ctx context.Context, repoDir string, args ...string) (string, string, error) {
-	return r.runSplit(ctx, repoDir, true, args...)
-}
-
-func (r *Runner) runSplit(ctx context.Context, repoDir string, grep bool, args ...string) (string, string, error) {
 	if err := r.acquire(ctx); err != nil {
 		return "", "", err
 	}
 	defer r.release()
 
+	ctx, cancel := context.WithTimeout(ctx, GrepTimeout)
+	defer cancel()
+	return r.runSplit(ctx, repoDir, true, args...)
+}
+
+func (r *Runner) runSplit(ctx context.Context, repoDir string, grep bool, args ...string) (string, string, error) {
 	var stderrBuf bytes.Buffer
 	out, stderr, err := r.capture(ctx, repoDir, nil, false, &stderrBuf, args...)
 	if r.configuredRepo == "" {
@@ -602,11 +639,16 @@ func (r *Runner) confirmGrepMiss(ctx context.Context, repoDir string, args ...st
 // The stdout read end is closed as soon as consume returns, so a descendant that
 // inherited the pipe cannot hold the semaphore past the call.
 func (r *Runner) Stream(ctx context.Context, repoDir string, consume func(stdout io.Reader) error, args ...string) error {
-	if err := r.acquire(ctx); err != nil {
+	slot, err := r.AcquireSlot(ctx)
+	if err != nil {
 		return err
 	}
-	defer r.release()
+	defer slot.Release()
+	return slot.Stream(ctx, repoDir, consume, args...)
+}
 
+func (s *Slot) Stream(ctx context.Context, repoDir string, consume func(stdout io.Reader) error, args ...string) error {
+	r := s.runner
 	outPipe, err := newOutputPipe()
 	if err != nil {
 		return err

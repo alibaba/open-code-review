@@ -69,6 +69,14 @@ type FileReader struct {
 	Omitted model.SnapshotOmissions
 }
 
+func (fr *FileReader) acquireGitSlot(ctx context.Context) (*gitcmd.Slot, error) {
+	runner := fr.Runner
+	if runner == nil {
+		runner = gitcmd.New(1)
+	}
+	return runner.AcquireSlot(ctx)
+}
+
 type FileReadPathError struct {
 	message string
 	cause   error
@@ -115,8 +123,6 @@ func (fr *FileReader) read(ctx context.Context, path string, consume func(io.Rea
 		}
 		return missingFile(path, "the empty tree", os.ErrNotExist)
 	case ModeCommit, ModeRange:
-		ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-		defer cancel()
 		return fr.readGitBlob(ctx, path, consume)
 	}
 	err := fr.readWorkspace(path, consume)
@@ -209,16 +215,20 @@ func (fr *FileReader) readGitBlob(ctx context.Context, path string, consume func
 	if fr.Ref == "" {
 		return errors.New("file read requires a revision")
 	}
-	runner := fr.Runner
-	if runner == nil {
-		runner = gitcmd.New(1)
+	slot, err := fr.acquireGitSlot(ctx)
+	if err != nil {
+		return err
 	}
+	defer slot.Release()
+	// The blob read and any diagnostic probes share one execution budget.
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
 	object := fr.Ref + ":" + path
 	root := isGitTreeRoot(path)
 	if root {
 		object = fr.Ref + ":"
 	}
-	readErr := runner.Stream(ctx, fr.RepoDir, consume, "cat-file", "blob", "--end-of-options", object)
+	readErr := slot.Stream(ctx, fr.RepoDir, consume, "cat-file", "blob", "--end-of-options", object)
 	if readErr == nil {
 		return nil
 	}
@@ -227,7 +237,7 @@ func (fr *FileReader) readGitBlob(ctx context.Context, path string, consume func
 		return fmt.Errorf("read %s: %w", object, readErr)
 	}
 	if !root {
-		kind, diagnostic, err := runner.RunSplit(ctx, fr.RepoDir, "--literal-pathspecs", "ls-tree", "--full-tree", "--format=%(objecttype)", "--end-of-options", fr.Ref, "--", strings.TrimSuffix(path, "/"))
+		kind, diagnostic, err := slot.RunSplit(ctx, fr.RepoDir, "--literal-pathspecs", "ls-tree", "--full-tree", "--format=%(objecttype)", "--end-of-options", fr.Ref, "--", strings.TrimSuffix(path, "/"))
 		if err != nil {
 			return fmt.Errorf("inspect %s: %w: %s", object, err, strings.TrimSpace(diagnostic))
 		}
@@ -239,7 +249,7 @@ func (fr *FileReader) readGitBlob(ctx context.Context, path string, consume func
 			return fmt.Errorf("read %s: %w", object, readErr)
 		}
 	}
-	err := runner.Stream(ctx, fr.RepoDir, func(source io.Reader) error {
+	err = slot.Stream(ctx, fr.RepoDir, func(source io.Reader) error {
 		_, err := io.Copy(io.Discard, source)
 		return err
 	}, "cat-file", "tree", "--end-of-options", object)
