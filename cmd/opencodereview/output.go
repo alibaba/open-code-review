@@ -365,24 +365,25 @@ type jsonLLMIdentity struct {
 }
 
 type jsonOutput struct {
-	SchemaVersion  string                `json:"schema_version,omitempty"`
-	ReviewStatus   string                `json:"review_status,omitempty"`
-	Analysis       *string               `json:"analysis,omitempty"`
-	AnalysisRaw    *string               `json:"analysis_raw,omitempty"`
-	AnalysisMeta   *workflow.Report      `json:"analysis_meta,omitempty"`
-	Status         string                `json:"status"`
-	LLM            *jsonLLMIdentity      `json:"llm,omitempty"`
-	TraceID        string                `json:"trace_id,omitempty"`
-	Message        string                `json:"message,omitempty"`
-	Summary        *jsonSummary          `json:"summary,omitempty"`
-	ToolCalls      *jsonToolCalls        `json:"tool_calls"`
-	Comments       []model.LlmComment    `json:"comments"`
-	Groups         []agent.FileGroupInfo `json:"groups,omitempty"`
-	Warnings       []agent.AgentWarning  `json:"warnings,omitempty"`
-	ProjectSummary string                `json:"project_summary,omitempty"`
-	Resume         *agent.ResumeInfo     `json:"resume,omitempty"`
-	SessionID      string                `json:"session_id,omitempty"`
-	Manifest       *session.RunManifest  `json:"manifest,omitempty"`
+	SchemaVersion  string                      `json:"schema_version,omitempty"`
+	ReviewStatus   string                      `json:"review_status,omitempty"`
+	Analysis       *string                     `json:"analysis,omitempty"`
+	AnalysisRaw    *string                     `json:"analysis_raw,omitempty"`
+	AnalysisMeta   *workflow.Report            `json:"analysis_meta,omitempty"`
+	Status         string                      `json:"status"`
+	LLM            *jsonLLMIdentity            `json:"llm,omitempty"`
+	TraceID        string                      `json:"trace_id,omitempty"`
+	Message        string                      `json:"message,omitempty"`
+	Summary        *jsonSummary                `json:"summary,omitempty"`
+	ToolCalls      *jsonToolCalls              `json:"tool_calls"`
+	Comments       []model.LlmComment          `json:"comments"`
+	Verification   *session.VerificationReport `json:"verification,omitempty"`
+	Groups         []agent.FileGroupInfo       `json:"groups,omitempty"`
+	Warnings       []agent.AgentWarning        `json:"warnings,omitempty"`
+	ProjectSummary string                      `json:"project_summary,omitempty"`
+	Resume         *agent.ResumeInfo           `json:"resume,omitempty"`
+	SessionID      string                      `json:"session_id,omitempty"`
+	Manifest       *session.RunManifest        `json:"manifest,omitempty"`
 	// Omit the report to keep JSON byte-identical for runs without retries.
 	RetryReport *llm.RetryReport `json:"retry_report,omitempty"`
 }
@@ -406,7 +407,7 @@ func outputJSONWithWarnings(comments []model.LlmComment, warnings []agent.AgentW
 	duration time.Duration, projectSummary string, toolCalls map[string]int64, toolFailures []llmloop.ToolFailureDetail,
 	traceID string, resumeInfo *agent.ResumeInfo, sessionID string,
 	manifest *session.RunManifest, budgetExceeded bool, llmIdentity *jsonLLMIdentity, out io.Writer,
-	retryReport *llm.RetryReport, groups []agent.FileGroupInfo, analysis ...*analysisOutput) error {
+	retryReport *llm.RetryReport, review reviewDetailsProvider, analysis ...*analysisOutput) error {
 	publishedWarnings := warningsForOutput(warnings, manifest)
 	payload := jsonOutput{
 		Status:   "success",
@@ -424,12 +425,15 @@ func outputJSONWithWarnings(comments []model.LlmComment, warnings []agent.AgentW
 			Elapsed:          duration.Round(time.Second).String(),
 			BudgetExceeded:   budgetExceeded,
 		},
-		Groups:         groups,
 		ProjectSummary: projectSummary,
 		Resume:         resumeInfo,
 		SessionID:      sessionID,
 		Manifest:       manifest,
 		RetryReport:    retryReport,
+	}
+	if review != nil {
+		payload.Groups = review.FileGroups()
+		payload.Verification = review.Verification()
 	}
 	payload.ToolCalls = newJSONToolCalls(toolCalls, toolFailures)
 	if manifest != nil {
@@ -489,7 +493,7 @@ var retryStages = []struct {
 	{session.MainTask, "Core review"},
 	{session.MemoryCompressionTask, "Context compaction"},
 	{session.ReLocationTask, "Comment re-location"},
-	{session.ReviewFilterTask, "Comment filtering"},
+	{session.VerifyTask, "Comment verification"},
 	{session.GroupingTask, "File grouping"},
 }
 

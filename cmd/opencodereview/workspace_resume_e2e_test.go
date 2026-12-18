@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -340,8 +341,7 @@ func TestResumeHistoricalWorkspaceCheckpoint(t *testing.T) {
 				t.Fatal(err)
 			}
 			startWorkspaceToolModel(t, func(w http.ResponseWriter, _ llm.ChatRequest) {
-				t.Error("completed checkpoint was not reused")
-				http.Error(w, "unexpected request", 400)
+				sendWorkspaceToolCalls(t, w, workspaceToolCall("done", "task_done", `{"state":"DONE"}`))
 			})
 			out, _, err := runWorkspaceResumeReview(t, repo, start.ID)
 			if err != nil {
@@ -351,12 +351,23 @@ func TestResumeHistoricalWorkspaceCheckpoint(t *testing.T) {
 			if err := json.Unmarshal([]byte(out), &result); err != nil {
 				t.Fatal(err)
 			}
-			if result.Manifest == nil || !result.Manifest.Input.WorkspaceSnapshot || result.Manifest.Input.ResolvedHead != "" || len(result.Manifest.Coverage.Reused) != 1 || result.Manifest.Coverage.Reused[0].Path != "sample.go" {
+			if result.Manifest == nil || !result.Manifest.Input.WorkspaceSnapshot || result.Manifest.Input.ResolvedHead != "" ||
+				len(result.Manifest.Coverage.Reused) != 0 || len(result.Manifest.Coverage.Completed) != 1 || result.Manifest.Coverage.Completed[0].Path != "sample.go" ||
+				!slices.ContainsFunc(result.Warnings, func(warning agent.AgentWarning) bool { return warning.Type == "resume_checkpoint_format" }) {
 				t.Fatalf("historical resume: %s", out)
 			}
 			t.Run("resume the new snapshot", func(t *testing.T) {
-				if _, _, err := runWorkspaceResumeReview(t, repo, result.SessionID); err != nil {
+				startWorkspaceToolModel(t, func(w http.ResponseWriter, _ llm.ChatRequest) {
+					t.Error("completed checkpoint was not reused")
+					http.Error(w, "unexpected request", 400)
+				})
+				out, _, err := runWorkspaceResumeReview(t, repo, result.SessionID)
+				if err != nil {
 					t.Fatalf("unchanged child checkpoint not reusable: %v", err)
+				}
+				var child jsonOutput
+				if err := json.Unmarshal([]byte(out), &child); err != nil || child.Manifest == nil || len(child.Manifest.Coverage.Reused) != 1 || child.Manifest.Coverage.Reused[0].Path != "sample.go" {
+					t.Fatalf("snapshot reuse: %s", out)
 				}
 				makeWorkspaceFileExecutable(t, repo, "sample.go")
 				if _, _, err := runWorkspaceResumeReview(t, repo, result.SessionID); err == nil || !strings.Contains(err.Error(), "workspace changed") {

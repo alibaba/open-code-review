@@ -1,27 +1,31 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 alibaba/open-code-review Contributors
 
-package behaviortask
+package codescope
 
 import (
 	"context"
 	"fmt"
 	"maps"
+	"regexp"
 	"slices"
 	"sort"
 	"strings"
 
+	"github.com/alibaba/open-code-review/internal/diff"
 	"github.com/alibaba/open-code-review/internal/tool"
 )
 
-const scopedPathBytes = 16 * 1024
+var numberedLine = regexp.MustCompile(`^(\d+)\|`)
+
+const PathBytes = 16 * 1024
 const searchMatchLimit = 100
 
 func literalPathBatches(groups [][]string) ([][]string, error) {
-	return pathBatches(groups, func(name string) string { return ":(top,literal)" + name })
+	return PathBatches(groups, func(name string) string { return ":(top,literal)" + name })
 }
 
-func pathBatches(groups [][]string, pathspec func(string) string) ([][]string, error) {
+func PathBatches(groups [][]string, pathspec func(string) string) ([][]string, error) {
 	var batches [][]string
 	var batch []string
 	batchBytes := 0
@@ -33,10 +37,10 @@ func pathBatches(groups [][]string, pathspec func(string) string) ([][]string, e
 			patterns = append(patterns, pattern)
 			groupBytes += len(pattern) + 1
 		}
-		if groupBytes > scopedPathBytes {
-			return nil, fmt.Errorf("analysis path group exceeds the safe Git argument limit")
+		if groupBytes > PathBytes {
+			return nil, fmt.Errorf("path group exceeds the safe Git argument limit")
 		}
-		if batchBytes+groupBytes > scopedPathBytes {
+		if batchBytes+groupBytes > PathBytes {
 			batches = append(batches, batch)
 			batch, batchBytes = nil, 0
 		}
@@ -49,13 +53,13 @@ func pathBatches(groups [][]string, pathspec func(string) string) ([][]string, e
 	return batches, nil
 }
 
-func (code *codeTools) searchPaths(ctx context.Context, args map[string]any, side string) ([][]string, error) {
-	revision := code.comparison.Head
+func (code *Scope) SearchPaths(ctx context.Context, args map[string]any, side string) ([][]string, error) {
+	revision := code.head
 	if side == "old" {
-		if code.comparison.BaseIsEmpty {
+		if code.old == "" {
 			return nil, nil
 		}
-		revision = code.comparison.Old
+		revision = code.old
 	}
 	command := []string{"--attr-source=" + revision, "ls-files", "-z", "--cached", "--with-tree=" + revision, "--"}
 	patterns, err := tool.NormalizeFilePatterns(args["file_patterns"])
@@ -73,10 +77,10 @@ func (code *codeTools) searchPaths(ctx context.Context, args map[string]any, sid
 			command = append(command, pattern)
 		}
 	}
-	if patternBytes > scopedPathBytes {
+	if patternBytes > PathBytes {
 		return nil, fmt.Errorf("file_patterns exceed the safe Git argument limit; narrow the search")
 	}
-	data, err := code.runner.Output(ctx, code.comparison.Repository, command...)
+	data, err := code.runner.Output(ctx, code.repo, command...)
 	if err != nil {
 		return nil, fmt.Errorf("list search scope: %w", err)
 	}
@@ -96,7 +100,7 @@ func (code *codeTools) searchPaths(ctx context.Context, args map[string]any, sid
 	return literalPathBatches(groups)
 }
 
-func (code *codeTools) search(ctx context.Context, provider tool.Provider, args map[string]any, side string) (string, bool, error) {
+func (code *Scope) search(ctx context.Context, provider tool.Provider, args map[string]any, side string) (string, bool, error) {
 	if side != "old" && side != "new" {
 		return "", false, fmt.Errorf("side must be new or old")
 	}
@@ -105,7 +109,7 @@ func (code *codeTools) search(ctx context.Context, provider tool.Provider, args 
 	if message := tool.ValidateSearchText(searchText, usePerlRegexp); message != "" {
 		return message, false, nil
 	}
-	batches, err := code.searchPaths(ctx, args, side)
+	batches, err := code.SearchPaths(ctx, args, side)
 	if err != nil {
 		return "", false, err
 	}
@@ -133,7 +137,7 @@ func (code *codeTools) search(ctx context.Context, provider tool.Provider, args 
 			}
 		}
 		lastRowReturned := false
-		for line := range strings.SplitSeq(stripSide(content), "\n") {
+		for line := range strings.SplitSeq(StripSide(content), "\n") {
 			if line == "Note: "+tool.SearchExcerptHint && lastRowReturned {
 				hasExcerpts = true
 			}
@@ -141,7 +145,7 @@ func (code *codeTools) search(ctx context.Context, provider tool.Provider, args 
 			switch {
 			case strings.HasPrefix(line, "File: "):
 				flush()
-				filePath = strings.TrimPrefix(line, "File: ")
+				filePath = diff.UnquotePath(strings.TrimPrefix(line, "File: "))
 			case numberedLine.MatchString(line) && code.allowed[side][filePath]:
 				if count < searchMatchLimit {
 					matches = append(matches, line)
@@ -172,12 +176,25 @@ func (code *codeTools) search(ctx context.Context, provider tool.Provider, args 
 	if truncated {
 		result = fmt.Sprintf("Note: Showing the first %d matches. Narrow file_patterns to see the rest.\n", searchMatchLimit) + result
 	}
-	if side == "old" {
-		prefix := "SIDE: old\nREVISION: " + code.comparison.Old + "\n"
-		if code.comparison.BaseIsEmpty {
-			prefix = "SIDE: old\nSOURCE: empty-tree\n"
-		}
-		result = prefix + result
+	return code.sidePrefix(side) + result, hasExcerpts, nil
+}
+
+func (code *Scope) sidePrefix(side string) string {
+	if side != "old" {
+		return ""
 	}
-	return result, hasExcerpts, nil
+	if code.old == "" {
+		return "SIDE: old\nSOURCE: empty-tree\n"
+	}
+	return "SIDE: old\nREVISION: " + code.old + "\n"
+}
+
+func StripSide(content string) string {
+	if strings.HasPrefix(content, "SIDE: old\n") {
+		parts := strings.SplitN(content, "\n", 3)
+		if len(parts) == 3 {
+			return parts[2]
+		}
+	}
+	return content
 }

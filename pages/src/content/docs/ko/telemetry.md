@@ -204,6 +204,7 @@ LLM에 무엇을 보내고 무엇을 받았는지 들여다봐야 한다면
 파일은 OCR 저장 디렉터리(기본값 `~/.opencodereview`) 아래의 `raw/<encoded-repo>/<session-id>.jsonl`에 저장됩니다.
 `raw/*/*.jsonl`을 수집하면 `ocr review --analysis`가 보낸 분석 요청도 함께 수집됩니다.
 `task_type`으로 필터링할 때 분석의 주 요청은 `analysis_task`, 리뷰의 주 요청은 `main_task`입니다. 문맥 압축 요청은 두 경우 모두 `memory_compression_task`입니다.
+후보 코멘트를 한데 모아 검증하는 요청은 `verify_task`로 찾을 수 있습니다.
 
 원시 로그 기록은 기본적으로 꺼져 있습니다.
 스트리밍 출력을 켜면 캡처가 응답 본문을 모두 읽은 뒤에 나머지 처리로 넘깁니다.
@@ -303,7 +304,7 @@ OCR은 **전부** 내보냅니다. 샘플링 설정은 없으며 OTel 샘플링�
 
 - `review.run` 스팬 1개 + `diff.parse` 스팬 1개 + 리뷰한 그룹마다
   `subtask.execute.group.<group-key>` 스팬 1개(그 아래 `plan.execute` /
-  `main.loop` / `review_filter.execute` 자식 스팬 포함) + 결정 지점 이벤트마다
+  `main.loop` 자식 스팬 포함) + 결정 지점 이벤트마다
   짧은 `event.*` 스팬 1개 + `llm.request` 및 `tool.execute.<tool-name>` 스팬.
 - 전체 스팬 수는 파일 수 하나로 정해지지 않고 리뷰 그룹 수, 리뷰 라운드 수,
   LLM 요청 수, 도구 실행 수에 따라 달라집니다.

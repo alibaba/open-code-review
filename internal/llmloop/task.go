@@ -37,8 +37,9 @@ type MessageTemplate struct {
 }
 
 type CompressionPolicy struct {
-	Messages        []MessageTemplate
-	SummaryTemplate string
+	Messages         []MessageTemplate
+	SummaryTemplate  string
+	IncludeToolCalls bool
 }
 
 type GracePolicy struct {
@@ -54,6 +55,7 @@ type Task struct {
 	MaxRounds            int
 	MaxContextTokens     int
 	MaxCompletionTokens  int
+	StopAtTokenBudget    bool
 	EmptyResponseMessage string
 	Compression          CompressionPolicy
 	Grace                GracePolicy

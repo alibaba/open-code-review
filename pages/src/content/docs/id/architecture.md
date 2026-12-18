@@ -16,7 +16,7 @@ flowchart TD
     D["<b>filter & rules</b><br/><span style='font-size:0.85em'>6-gate filter (selection.go) — drop binaries, secret paths,<br/>excluded paths, unsupported extensions. Pick rule per file.</span>"]
     D2["<b>semantic grouping</b><br/><span style='font-size:0.85em'>One LLM call over file metadata — bundle related<br/>files into groups (max 10 files each)</span>"]
     E["<b>subtask dispatch</b><br/><span style='font-size:0.85em'>For every group in parallel (concurrency=N):<br/>Plan phase (optional) → Main loop × rounds → Comments</span>"]
-    F["<b>output writer</b><br/><span style='font-size:0.85em'>Synchronous line-resolution & review-filter; renders text<br/>or JSON depending on --format / --audience.</span>"]
+    F["<b>global verification and output</b><br/><span style='font-size:0.85em'>Resolve locations, verify candidates if needed,<br/>then render the selected output format.</span>"]
 
     A --> B --> C --> D --> D2 --> E --> F
 ```
@@ -122,7 +122,7 @@ Loop berhenti jika salah satu dari lima kondisi berikut terpenuhi:
 4. Konteks dibatalkan.
 5. `addNextMessage` mengembalikan false karena kompresi tidak berhasil menurunkan ukuran buffer pesan hingga di bawah ambang peringatan.
 
-Apa pun alasan loop berakhir, hasil pemanggilan `code_comment` yang terkumpul menjadi komentar tinjauan.
+Apa pun alasan loop berakhir, hasil pemanggilan `code_comment` yang terkumpul menjadi kandidat komentar.
 
 ### Putaran peninjauan {#review-rounds}
 
@@ -134,7 +134,7 @@ Untuk memperbesar cakupan temuan pada kelompok besar, loop utama dapat dijalanka
 | `medium` (default) | 2 |
 | `high` | 3 |
 
-Pada setiap putaran setelah putaran pertama, OCR menjalankan kembali `MAIN_TASK` dengan menyisipkan temuan yang telah dikonfirmasi melalui `{{confirmed_comments}}`. Putaran lanjutan berjalan **tanpa** rencana karena rencana cenderung membatasi cakupan setelah masalah yang paling jelas ditemukan. Peninjauan berhenti lebih awal jika satu putaran tidak menambah temuan, batas komentar yang dikonfirmasi tercapai, atau anggaran token total (`--max-tokens-budget`) habis.
+Pada setiap putaran setelah putaran pertama, OCR menjalankan kembali `MAIN_TASK` dengan menyisipkan temuan yang dilaporkan pada putaran sebelumnya melalui `{{confirmed_comments}}`. Putaran lanjutan berjalan **tanpa** rencana karena rencana cenderung membatasi cakupan setelah masalah yang paling jelas ditemukan. Peninjauan berhenti lebih awal jika satu putaran tidak menambah temuan, batas jumlah kandidat komentar tercapai, atau anggaran token total (`--max-tokens-budget`) habis.
 
 ## Kompresi memori {#memory-compression}
 
@@ -178,9 +178,9 @@ Setiap pemanggilan alat `code_comment` menghasilkan satu atau beberapa komentar 
 
 1. **Menentukan nomor baris** (oleh worker) — `existing_code` dicocokkan dengan diff menggunakan algoritme jendela geser untuk menentukan `start_line` dan `end_line` secara akurat. Jika pencocokan gagal, kedua nilai menjadi `0`. Rentang baris `0` menandakan komentar yang belum tertaut ke baris, sehingga pengguna harus menentukan lokasinya secara manual. Tidak ada flag yang disimpan. Komponen yang memakai hasil ini memeriksa `start_line == 0`.
 2. **Penentuan ulang lokasi** *(cadangan opsional)* — jika penentuan baris gagal pada diff yang cukup kompleks, OCR mengirim prompt `RE_LOCATION_TASK` agar model menemukan kembali lokasi cuplikan. Ini berguna jika teks `existing_code` sudah diparafrasakan.
-3. **Menyaring hasil tinjauan** — setelah loop utama selesai dan semua worker menyelesaikan tugasnya, pemanggilan LLM untuk `REVIEW_FILTER_TASK` membandingkan komentar dengan diff dan menghapus komentar yang terbukti keliru. Kesalahan pada tahap ini dicatat, lalu proses dilanjutkan.
-4. **Memeriksa kembali nomor baris** — setelah `Agent.Run` selesai, perintah tingkat atas menjalankan ulang `diff.ResolveLineNumbers` untuk semua komentar (lihat `cmd/opencodereview/review_cmd.go`). Tujuannya mencakup komentar dengan `existing_code` yang melintasi beberapa berkas atau diubah pada tahap penentuan ulang lokasi.
-5. **Menyajikan hasil** — komentar disajikan sebagai teks atau JSON sesuai nilai `--format`.
+3. **Menentukan nomor baris kandidat** setelah semua kelompok dan worker komentar asinkron selesai. Checkpoint berkas menyimpan kandidat sebelum penyaringan agar sesi dapat dilanjutkan.
+4. **Memverifikasi kandidat** dari semua kelompok kecuali jika [verifikasi dilewati](../cli-reference/#comment-verification). Model mencari kemungkinan kesalahan dan duplikat lintas kelompok. Model hanya membaca diff atau kode jika hasilnya dapat mengubah keputusan. Untuk setiap kandidat, model menilai kebenaran klaim dan, jika ada duplikat, menunjuk ID kandidat yang dipertahankan. Runner memvalidasi ID dan hubungan antarduplikat, lalu menerapkan keputusan valid meskipun verifikasi berhenti lebih awal. OCR menghapus klaim yang terbantahkan dan duplikat yang diwakili oleh kandidat yang didukung bukti dan dipertahankan. Klaim yang belum diperiksa, belum pasti, atau belum mendapat keputusan tetap disertakan. Dalam mode ruang kerja, Verify membaca snapshot yang sama dengan Peninjauan.
+5. **Menyajikan hasil** — komentar akhir yang sama disajikan sebagai teks, JSON, atau SARIF.
 
 ## Pemeriksaan anggaran token {#token-budget-guards}
 
@@ -200,7 +200,7 @@ Pemeriksaan kedua berjalan di `selectFiles`. Jika diff saja melampaui 80% dari `
 
 ## Templat dan placeholder {#the-template-placeholders}
 
-`internal/config/template/task_template.json` berisi **enam prompt**:
+Verifikasi komentar global menggunakan `internal/config/template/verify_template.json`. Tugas peninjauan berikut menggunakan `internal/config/template/task_template.json`:
 
 | Kunci | Kegunaan |
 |---|---|
@@ -208,7 +208,6 @@ Pemeriksaan kedua berjalan di `selectFiles`. Jika diff saja melampaui 80% dari `
 | `PLAN_TASK` | Menghasilkan daftar periksa pada tahap perencanaan. |
 | `MAIN_TASK` | Menjalankan loop peninjauan utama yang memanggil `code_comment`. |
 | `MEMORY_COMPRESSION_TASK` | Merangkum zona kompresi. |
-| `REVIEW_FILTER_TASK` | Menghapus komentar yang terbukti keliru setelah loop selesai. |
 | `RE_LOCATION_TASK` | Menentukan ulang lokasi komentar jika `existing_code` tidak bisa dicocokkan. |
 
 Setiap prompt berupa daftar referensi `{role, prompt_file}` yang menunjuk ke berkas `.md` dalam direktori templat, misalnya `{"role": "system", "prompt_file": "main_task_system.md"}`. Saat memuat templat, `resolveConversation` membaca berkas tersebut sebagai pesan `{role, content}` di memori. Placeholder pada templat kemudian diisi untuk setiap kelompok:
@@ -219,14 +218,12 @@ Setiap prompt berupa daftar referensi `{role, prompt_file}` yang menunjuk ke ber
 | `{{change_files}}` | Status dan path setiap berkas yang berubah dalam pull request *di luar* kelompok ini. |
 | `{{diffs}}` | Diff dalam kelompok, satu elemen XML per berkas. |
 | `{{plan_guidance}}` | Keluaran tahap perencanaan. Placeholder dihapus jika perencanaan dilewati atau pada putaran ke-2 dan seterusnya. |
-| `{{confirmed_comments}}` | Temuan yang telah dikonfirmasi pada putaran sebelumnya (kosong pada putaran pertama). |
+| `{{confirmed_comments}}` | Temuan yang dilaporkan pada putaran sebelumnya (kosong pada putaran pertama). |
 | `{{plan_tools}}` | Definisi alat tahap perencanaan sebagai teks biasa (dibuat oleh `formatToolDefs`), digunakan dalam prompt sistem `PLAN_TASK`. |
 | `{{requirement_background}}` | Konteks yang berlaku dari `--background` atau `--background-file` (berkas didahulukan). |
 | `{{current_system_date_time}}` | Waktu lokal saat eksekusi, berformat `YYYY-MM-DD HH:MM` (tanpa detik atau zona waktu). |
 | `{{file_list}}` | Khusus pengelompokan: metadata berkas yang mencakup path, status, dan jumlah `+/-`. |
 | `{{context}}` | Khusus kompresi: pesan dalam XML yang perlu dirangkum. |
-| `{{path}}` | Kunci kelompok (path yang diurutkan dan dipisahkan dengan koma), dipakai oleh `REVIEW_FILTER_TASK`. |
-| `{{comments}}` | Kumpulan komentar (JSON), dipakai oleh `REVIEW_FILTER_TASK`. |
 
 Penggantian placeholder dilakukan di [`agent.go`](https://github.com/alibaba/open-code-review/blob/main/internal/agent/agent.go). Anda tidak dapat mengganti templat melalui CLI. Untuk mengubah prompt, sunting [`task_template.json`](https://github.com/alibaba/open-code-review/blob/main/internal/config/template/task_template.json) dan buat ulang binarinya. Definisi alat bawaan juga tertanam dan tidak bisa diganti saat aplikasi berjalan. Gunakan aturan peninjauan dan konteks tambahan untuk memberikan panduan proyek, atau MCP untuk konteks bisnis eksternal. Lihat [Alat](../tools/#customizing-tools).
 

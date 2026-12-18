@@ -178,6 +178,8 @@ Untuk memeriksa data yang dikirim ke atau diterima dari LLM, gunakan transkrip J
 
 Untuk debugging lebih mendalam, tetapkan `OCR_RAW_LOGGING=1` untuk merekam satu entri JSONL per percobaan HTTP ke LLM, termasuk percobaan ulang SDK, di `raw/<encoded-repo>/<session-id>.jsonl` dalam direktori penyimpanan OCR (default `~/.opencodereview`). Kolektor yang memantau `raw/*/*.jsonl` juga menerima percobaan Analysis dari `ocr review --analysis`. Filter `task_type` berdasarkan `analysis_task` untuk permintaan utama Analysis atau `main_task` untuk permintaan utama Review. Keduanya menggunakan `memory_compression_task` untuk kompresi konteks.
 
+Gunakan `verify_task` untuk memilih permintaan yang memverifikasi gabungan komentar dari semua kelompok peninjauan.
+
 Perekaman mentah nonaktif secara default. Saat streaming aktif, perekaman membaca seluruh isi respons sebelum meneruskannya ke tahap pemrosesan berikutnya. Perekaman menyamarkan header dan menyimpan isi permintaan serta respons sebagaimana aslinya.
 
 ## Contoh penggunaan {#recipes}
@@ -267,7 +269,7 @@ Dengan demikian, Anda dapat membiarkan `telemetry.enabled=false` dalam konfigura
 
 OCR mengekspor **semua data**. Pengambilan sampel tidak dapat dikonfigurasi di OCR. Jika perlu, atur pengambilan sampel OTel pada kolektor Anda. Pada peninjauan biasa, OCR menghasilkan:
 
-- 1 span `review.run`, 1 span `diff.parse`, dan 1 span `subtask.execute.group.<group-key>` per kelompok yang ditinjau (beserta span turunannya, yaitu `plan.execute` / `main.loop` / `review_filter.execute`), ditambah 1 span `event.*` berdurasi singkat per peristiwa pada titik pengambilan keputusan, serta span `llm.request` dan `tool.execute.<tool-name>`.
+- 1 span `review.run`, 1 span `diff.parse`, dan 1 span `subtask.execute.group.<group-key>` per kelompok yang ditinjau (beserta span turunannya, yaitu `plan.execute` / `main.loop`), ditambah 1 span `event.*` berdurasi singkat per peristiwa pada titik pengambilan keputusan, serta span `llm.request` dan `tool.execute.<tool-name>`.
 - Jumlah span keseluruhan bergantung pada jumlah kelompok yang ditinjau, putaran peninjauan, permintaan LLM, dan eksekusi alat. Jumlah berkas saja tidak cukup untuk menentukannya.
 
 Ekspor berjalan **secara asinkron dalam batch**, sehingga telemetri tidak memblokir loop peninjauan. Jika kolektor tidak dapat dijangkau, OCR mencatat peringatan dan tetap menghasilkan keluaran peninjauan seperti biasa.

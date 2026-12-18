@@ -168,15 +168,15 @@ func parsePatch(diffText, trailingLines string) []model.Diff {
 		case strings.HasPrefix(line, "rename from "):
 			// Authoritative old path for renames; more reliable than the
 			// "diff --git" header when paths contain spaces.
-			current.OldPath = unquoteRenamePath(strings.TrimPrefix(line, "rename from "))
+			current.OldPath = UnquotePath(strings.TrimPrefix(line, "rename from "))
 			current.IsRenamed = true
 		case strings.HasPrefix(line, "rename to "):
-			current.NewPath = unquoteRenamePath(strings.TrimPrefix(line, "rename to "))
+			current.NewPath = UnquotePath(strings.TrimPrefix(line, "rename to "))
 			current.IsRenamed = true
 		case !inHunk && strings.HasPrefix(line, "copy from "):
-			current.OldPath = unquoteRenamePath(strings.TrimPrefix(line, "copy from "))
+			current.OldPath = UnquotePath(strings.TrimPrefix(line, "copy from "))
 		case !inHunk && strings.HasPrefix(line, "copy to "):
-			current.NewPath = unquoteRenamePath(strings.TrimPrefix(line, "copy to "))
+			current.NewPath = UnquotePath(strings.TrimPrefix(line, "copy to "))
 		// git emits "--- /dev/null" / "+++ /dev/null" without a/ b/ prefixes.
 		// Guarded by inHunk: inside a hunk the same strings can be content
 		// (e.g. an added line "++ /dev/null").

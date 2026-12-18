@@ -7,6 +7,7 @@ import (
 	"errors"
 
 	"github.com/alibaba/open-code-review/internal/behaviortask"
+	"github.com/alibaba/open-code-review/internal/diff"
 	"github.com/alibaba/open-code-review/internal/llm"
 	"github.com/alibaba/open-code-review/internal/llmloop"
 )
@@ -16,7 +17,7 @@ type Report struct {
 	Status              string                      `json:"execution_status"`
 	Markdown            string                      `json:"-"`
 	Comparison          behaviortask.Comparison     `json:"comparison"`
-	Scope               []behaviortask.Change       `json:"scope"`
+	Scope               []diff.Change               `json:"scope"`
 	Completed           bool                        `json:"submission_accepted"`
 	DeclaredCompletion  string                      `json:"declared_completion"`
 	StopReason          string                      `json:"stop_reason"`

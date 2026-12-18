@@ -10,6 +10,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/alibaba/open-code-review/internal/codescope"
 	"github.com/alibaba/open-code-review/internal/diff"
 	"github.com/alibaba/open-code-review/internal/model"
 )
@@ -30,7 +31,7 @@ func PrepareInput(ctx context.Context, input Input) (Input, error) {
 		}
 		return input, ctx.Err()
 	}
-	runner := code.runner
+	runner := code.GitRunner()
 	baseArgs := []string{"--no-optional-locks", "-c", "core.quotepath=false", "--attr-source=" + input.Resolution.ResolvedHead}
 	if input.Resolution.BaseIsEmpty {
 		baseArgs = append(baseArgs, "show", "--format=", "--root", "--diff-merges=first-parent")
@@ -82,7 +83,7 @@ func PrepareInput(ctx context.Context, input Input) (Input, error) {
 			pathGroups = append(pathGroups, []string{changed.OldPath})
 		}
 	}
-	batches, err := pathBatches(pathGroups, exactFilePathspec)
+	batches, err := codescope.PathBatches(pathGroups, exactFilePathspec)
 	if err != nil {
 		return input, err
 	}
@@ -112,7 +113,7 @@ func PrepareInput(ctx context.Context, input Input) (Input, error) {
 		}
 	}
 	for _, paths := range renameGroups {
-		batches, err := pathBatches([][]string{paths}, exactFilePathspec)
+		batches, err := codescope.PathBatches([][]string{paths}, exactFilePathspec)
 		if err != nil {
 			return input, err
 		}
@@ -145,12 +146,12 @@ func (code *codeTools) allowSimilarityCheck(changes []model.Diff, patterns diff.
 	for _, changed := range changes {
 		switch {
 		case changed.IsNew:
-			if !code.allowed["new"][changed.NewPath] {
+			if !code.Allows("new", changed.NewPath) {
 				return false
 			}
 			additions = true
 		case changed.IsDeleted:
-			if !code.allowed["old"][changed.OldPath] {
+			if !code.Allows("old", changed.OldPath) {
 				return false
 			}
 			deletions = true

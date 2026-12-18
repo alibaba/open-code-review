@@ -87,25 +87,6 @@ func flattenOneLine(s string) string {
 	return strings.TrimSpace(s)
 }
 
-// stripMarkdownFences removes ```json and ``` wrappers that some models
-// add around structured outputs.
-func stripMarkdownFences(s string) string {
-	s = strings.TrimSpace(s)
-	if strings.HasPrefix(s, "```") {
-		if nl := strings.IndexByte(s, '\n'); nl >= 0 {
-			s = s[nl+1:]
-		} else {
-			s = strings.TrimPrefix(s, "```json")
-			s = strings.TrimPrefix(s, "```")
-		}
-	}
-	s = strings.TrimSpace(s)
-	if before, ok := strings.CutSuffix(s, "```"); ok {
-		s = strings.TrimSpace(before)
-	}
-	return s
-}
-
 func buildMessageXML(msgs []llm.Message) string {
 	var sb strings.Builder
 	for i, m := range msgs {

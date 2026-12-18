@@ -15,6 +15,14 @@ import (
 	anthropic "github.com/anthropics/anthropic-sdk-go"
 )
 
+func TestVerificationDecisionOmitsReason(t *testing.T) {
+	decision := VerificationDecision{ID: "c0", Fact: "supported", Action: "keep"}
+	data, err := json.Marshal(decision)
+	if err != nil || bytes.Contains(data, []byte(`"reason":`)) {
+		t.Fatalf("decision: %s, %v", data, err)
+	}
+}
+
 func TestNew(t *testing.T) {
 	sh := New("/tmp/repo", "main", "gpt-4", SessionOptions{
 		ReviewMode: ReviewModeWorkspace,

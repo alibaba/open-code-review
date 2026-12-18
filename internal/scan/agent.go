@@ -18,6 +18,7 @@ import (
 	allowedext "github.com/alibaba/open-code-review/internal/config/allowlist"
 	"github.com/alibaba/open-code-review/internal/config/rules"
 	"github.com/alibaba/open-code-review/internal/config/template"
+	"github.com/alibaba/open-code-review/internal/diff"
 	"github.com/alibaba/open-code-review/internal/gitcmd"
 	"github.com/alibaba/open-code-review/internal/llm"
 	"github.com/alibaba/open-code-review/internal/llmloop"
@@ -170,8 +171,7 @@ func NewAgent(args Args) *Agent {
 // toLoopTemplate maps the scan-specific ScanTemplate onto the subset of
 // fields reviewtask.Runner reads from template.Template. The adapter only needs
 // MaxTokens / MaxToolRequestTimes / MemoryCompressionTask / ReLocationTask,
-// so we leave the diff-only fields (MainTask / PlanTask / ReviewFilterTask)
-// at their zero values.
+// so we leave the diff-only fields at their zero values.
 func toLoopTemplate(s template.ScanTemplate) template.Template {
 	return template.Template{
 		MemoryCompressionTask: s.MemoryCompressionTask,
@@ -211,10 +211,7 @@ func (a *Agent) ResumeInfo() *session.ResumeInfo {
 // FilesReviewed returns the number of items included in this scan.
 func (a *Agent) FilesReviewed() int64 { return int64(len(a.items)) }
 
-// Diffs returns the scanned items adapted to model.Diff form so callers
-// (e.g. cmd/opencodereview's outputJSON / ResolveLineNumbers) can treat
-// both review and scan results uniformly.
-func (a *Agent) Diffs() []model.Diff {
+func (a *Agent) diffs() []model.Diff {
 	out := make([]model.Diff, len(a.items))
 	for i := range a.items {
 		out[i] = *a.items[i].AsDiff()
@@ -405,6 +402,9 @@ func (a *Agent) Run(ctx context.Context) ([]model.LlmComment, error) {
 		} else {
 			err = finalizeErr
 		}
+	}
+	if len(comments) > 0 {
+		comments = diff.ResolveLineNumbers(comments, a.diffs())
 	}
 	return comments, err
 }

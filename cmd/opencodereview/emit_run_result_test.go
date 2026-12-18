@@ -24,7 +24,6 @@ import (
 )
 
 type mockResultProvider struct {
-	diffs            []model.Diff
 	filesReviewed    int64
 	inputTokens      int64
 	outputTokens     int64
@@ -41,7 +40,6 @@ type mockResultProvider struct {
 	manifest         *session.RunManifest
 }
 
-func (m *mockResultProvider) Diffs() []model.Diff            { return m.diffs }
 func (m *mockResultProvider) FilesReviewed() int64           { return m.filesReviewed }
 func (m *mockResultProvider) TotalInputTokens() int64        { return m.inputTokens }
 func (m *mockResultProvider) TotalOutputTokens() int64       { return m.outputTokens }

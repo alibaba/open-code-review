@@ -8,11 +8,111 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/alibaba/open-code-review/internal/codescope"
+	"github.com/alibaba/open-code-review/internal/config/rules"
 	"github.com/alibaba/open-code-review/internal/diff"
+	"github.com/alibaba/open-code-review/internal/tool"
+	"github.com/alibaba/open-code-review/internal/verifytask"
 )
+
+func rangeInventories(t *testing.T, input Input) (verify, analysis []diff.Change) {
+	t.Helper()
+	prepared, err := PrepareInput(t.Context(), input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	behavior, err := prepareCodeTools(t.Context(), prepared)
+	if err != nil {
+		t.Fatal(err)
+	}
+	set, err := diff.NewProvider(input.RepoDir, input.Resolution.ResolvedBase, input.Resolution.ResolvedHead, nil).GetDiffSet(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	comparison, err := verifytask.PrepareComparison(t.Context(), codescope.Input{
+		RepoDir: input.RepoDir, Mode: tool.ModeRange, Resolution: input.Resolution,
+		Filter: &rules.FileFilter{Exclude: input.ExcludePatterns},
+	}, set)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return comparison.Inventory, behavior.scope
+}
+
+func TestBehaviorAndVerifyChangeInventory(t *testing.T) {
+	input := fixture(t)
+	if err := os.Mkdir(filepath.Join(input.RepoDir, "vendor"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	for name, content := range map[string]string{".env": "changed\n", "excluded.go": "excluded\n", "vendor/dep.go": "dependency\n", "vendor/ignored.go": "ignored dependency\n", "image.bin": "\x00data", "ignored.go": "ignored\n", ".gitignore": "ignored.go\n"} {
+		if err := os.WriteFile(filepath.Join(input.RepoDir, name), []byte(content), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	git(t, input.RepoDir, "add", "-f", ".")
+	git(t, input.RepoDir, "commit", "-qm", "Include metadata-only changes")
+	input.Resolution.ResolvedHead = git(t, input.RepoDir, "rev-parse", "HEAD")
+	verify, analysis := rangeInventories(t, input)
+	if !slices.Equal(verify, analysis) {
+		t.Fatalf("Verify: %+v\nAnalysis: %+v", verify, analysis)
+	}
+	var excluded []string
+	for _, entry := range verify {
+		if entry.NewPath == "ignored.go" {
+			t.Fatal("gitignored entry in inventory")
+		}
+		if entry.ExcludedReason != "" {
+			excluded = append(excluded, entry.NewPath)
+		}
+	}
+	if !slices.Equal(excluded, []string{".env", "excluded.go", "image.bin", "vendor/dep.go"}) {
+		t.Fatalf("metadata-only entries: %v", excluded)
+	}
+}
+
+func TestRangeInventoriesWithEditedRenameAndExcludedAddition(t *testing.T) {
+	repo := t.TempDir()
+	git(t, repo, "init", "-q")
+	content := strings.Repeat("unchanged line\n", 30)
+	if err := os.WriteFile(filepath.Join(repo, "old.go"), []byte(content), 0600); err != nil {
+		t.Fatal(err)
+	}
+	git(t, repo, "add", ".")
+	git(t, repo, "commit", "-qm", "Before rename")
+	base := git(t, repo, "rev-parse", "HEAD")
+	git(t, repo, "mv", "old.go", "new.go")
+	for name, data := range map[string]string{"new.go": content + "edited line\n", "extra.go": "unrelated addition\n"} {
+		if err := os.WriteFile(filepath.Join(repo, name), []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	git(t, repo, "add", ".")
+	git(t, repo, "commit", "-qm", "Edit and rename alongside an addition")
+	head := git(t, repo, "rev-parse", "HEAD")
+	input := Input{RepoDir: repo, Mode: "range", Resolution: diff.InputResolution{ResolvedBase: base, ResolvedHead: head}}
+	added := diff.Change{OldPath: "extra.go", NewPath: "extra.go", Added: true}
+	renamed := diff.Change{OldPath: "old.go", NewPath: "new.go", Renamed: true}
+	verify, analysis := rangeInventories(t, input)
+	if !slices.Equal(verify, []diff.Change{added, renamed}) || !slices.Equal(verify, analysis) {
+		t.Fatalf("without exclusions: Verify: %+v\nAnalysis: %+v", verify, analysis)
+	}
+
+	input.ExcludePatterns = []string{"extra.go"}
+	verify, analysis = rangeInventories(t, input)
+	added.ExcludedReason = "path is outside the authorized code scope"
+	wantAnalysis := []diff.Change{
+		added,
+		{OldPath: "new.go", NewPath: "new.go", Added: true},
+		{OldPath: "old.go", NewPath: "old.go", Deleted: true},
+	}
+	if !slices.Equal(verify, []diff.Change{added, renamed}) || !slices.Equal(analysis, wantAnalysis) {
+		t.Fatalf("with exclusion: Verify: %+v\nAnalysis: %+v", verify, analysis)
+	}
+}
 
 func TestPreparePreservesInventoryAcrossRenameLimit(test *testing.T) {
 	repo := test.TempDir()
@@ -93,19 +193,8 @@ func TestFileFindPreservesWhitespacePaths(test *testing.T) {
 	}
 }
 
-func TestFileFindFallbackUsesAuthorizedNames(test *testing.T) {
-	code := &codeTools{allowed: map[string]map[string]bool{"new": {"service/main.go": true, "service.go": false}}}
-	observation, err := code.execute(test.Context(), "file_find", map[string]any{"query_name": "service"})
-	if err != nil || observation.ReturnedContent != "service/main.go" || observation.Truncated {
-		test.Fatalf("find: %+v %v", observation, err)
-	}
-}
-
 func TestInvalidUTF8PathIsMetadataOnly(test *testing.T) {
 	name := "source-" + string([]byte{0xff}) + ".go"
-	if safePath(name) {
-		test.Fatal("invalid UTF-8 is not an addressable evidence path")
-	}
 	input := fixture(test)
 	blob := git(test, input.RepoDir, "rev-parse", "HEAD:main.go")
 	command := exec.Command("git", "mktree", "-z")
@@ -124,7 +213,7 @@ func TestInvalidUTF8PathIsMetadataOnly(test *testing.T) {
 	if err != nil {
 		test.Fatal(err)
 	}
-	if code.allowed["new"][name] {
+	if code.Allows("new", name) {
 		test.Fatal("invalid name is in tool scope")
 	}
 	for _, change := range code.scope {

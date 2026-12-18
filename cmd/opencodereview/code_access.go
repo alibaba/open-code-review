@@ -35,16 +35,13 @@ func (setup *reviewCodeTools) captureWorkspace(ctx context.Context, cc *commonCo
 	if err != nil {
 		return err
 	}
-	current := tool.RevisionReader(cc.RepoDir, snapshot.Head, snapshot.Runner)
-	current.Omitted = snapshot.Omitted
-	previous := tool.RevisionReader(cc.RepoDir, snapshot.Base.ResolvedBase, snapshot.Runner)
-	access, err := tool.NewComparisonCodeAccess(current, previous)
+	current, access, err := tool.NewResolvedCodeAccess(cc.RepoDir, tool.ModeWorkspace, *setup.resolution, cc.GitRunner, snapshot)
 	if err != nil {
 		return errors.Join(err, snapshot.Close())
 	}
 	cc.Resolver = cc.Resolver.WithWorkspaceSnapshot(snapshot.Head, snapshot.Runner)
 	setup.snapshot = snapshot
-	setup.reader, setup.access = &current, access
+	setup.reader, setup.access = current, access
 	return nil
 }
 
@@ -69,19 +66,8 @@ func prepareReviewCodeTools(ctx context.Context, cc *commonContext, opts reviewO
 		}
 		return setup, nil
 	}
-	if resolution.ResolvedHead == "" {
-		return nil, fmt.Errorf("comparison code access requires resolved comparison endpoints")
-	}
-	reader := &tool.FileReader{RepoDir: cc.RepoDir, Mode: mode, Ref: fileReadRef(mode, opts, resolution), Runner: cc.GitRunner}
-	setup.reader = reader
-	previous := *reader
-	previous.Mode = tool.ModeCommit
-	previous.Ref = resolution.ResolvedBase
-	if resolution.BaseIsEmpty {
-		previous.Mode = tool.ModeEmpty
-	}
 	var err error
-	setup.access, err = tool.NewComparisonCodeAccess(*reader, previous)
+	setup.reader, setup.access, err = tool.NewResolvedCodeAccess(cc.RepoDir, mode, *resolution, cc.GitRunner, nil)
 	if err != nil {
 		return nil, err
 	}

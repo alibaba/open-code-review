@@ -9,6 +9,32 @@ import (
 	"github.com/alibaba/open-code-review/internal/model"
 )
 
+func TestVerificationCanPublishNoCommentsWithoutErasingCheckpoints(t *testing.T) {
+	setTestHome(t, t.TempDir())
+	repo := t.TempDir()
+	history := New(repo, "main", "model", SessionOptions{ReviewMode: ReviewModeCommit})
+	history.RecordReviewItemDone("a.go", "a.go", "a.go", "candidate", []model.LlmComment{{Path: "a.go", Content: "incorrect"}})
+	history.RecordVerification(&VerificationReport{Status: "complete", Input: 1, Rejected: 1}, []model.LlmComment{})
+	if err := history.Finalize(); err != nil {
+		t.Fatal(err)
+	}
+	comments, err := LoadComments(repo, history.SessionID)
+	if err != nil || len(comments) != 0 {
+		t.Fatalf("published comments=%v, error=%v", comments, err)
+	}
+	summary, items, err := LoadDetail(repo, history.SessionID)
+	if err != nil || summary.TotalComments != 0 || len(items) != 1 || items[0].Comments != 0 {
+		t.Fatalf("summary=%+v items=%+v error=%v", summary, items, err)
+	}
+	state, err := LoadReviewResumeState(repo, history.SessionID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if item, ok := state.Item("candidate"); !ok || len(item.Comments) != 1 || item.Comments[0].Content != "incorrect" {
+		t.Fatalf("missing rejected candidate in checkpoint: %+v", item)
+	}
+}
+
 func TestLoadComments_ReturnsCommentsInOrder(t *testing.T) {
 	tmpHome := t.TempDir()
 	setTestHome(t, tmpHome)

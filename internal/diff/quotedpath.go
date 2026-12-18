@@ -154,10 +154,8 @@ func parseQuotedDiffHeader(line string) (oldPath string, newPath string, ok bool
 	return oldPath, newPath, true
 }
 
-// unquoteRenamePath decodes a "rename from"/"rename to" operand, which git
-// quotes by the same rule and without any a/ or b/ prefix. A path git left
-// bare is returned unchanged.
-func unquoteRenamePath(s string) string {
+// UnquotePath decodes a complete Git pathname, leaving bare paths unchanged.
+func UnquotePath(s string) string {
 	if !strings.HasPrefix(s, `"`) {
 		return s
 	}

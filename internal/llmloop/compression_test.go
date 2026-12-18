@@ -266,7 +266,7 @@ func TestBuildMessageXML(t *testing.T) {
 		msg("user", "hello"),
 		msg("assistant", "world"),
 	}
-	got := buildMessageXML(messages)
+	got := buildMessageXML(messages, false)
 	if !strings.Contains(got, `<message id="0" role="user">`) {
 		t.Errorf("missing user message tag: %s", got)
 	}

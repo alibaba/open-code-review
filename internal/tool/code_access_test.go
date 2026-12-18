@@ -14,6 +14,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/alibaba/open-code-review/internal/diff"
 	"github.com/alibaba/open-code-review/internal/gitcmd"
 )
 
@@ -242,6 +243,124 @@ func TestFileReadEmptyTreeOldSide(test *testing.T) {
 		var pathErr *FileReadPathError
 		if got != "" || !errors.As(err, &pathErr) || err.Error() != "SIDE: old\nSOURCE: empty-tree\n"+reason {
 			test.Errorf("old side %q: got %q, %v", path, got, err)
+		}
+	}
+}
+
+func TestWorkspaceCodeAccess(test *testing.T) {
+	current, previous := comparisonReaders(test)
+	writeTestFile(test, current.RepoDir, "untracked.txt", "untracked-marker\n")
+	snapshot, err := diff.CaptureWorkspace(test.Context(), current.RepoDir, diff.InputResolution{ResolvedBase: previous.Ref}, current.Runner)
+	if err != nil {
+		test.Fatal(err)
+	}
+	defer snapshot.Close()
+	reader, access, err := NewResolvedCodeAccess(current.RepoDir, ModeWorkspace, snapshot.Base, current.Runner, snapshot)
+	if err != nil {
+		test.Fatal(err)
+	}
+	providers := comparisonProviders(reader, access)
+	baseline := comparisonProviders(reader, nil)
+	var workers sync.WaitGroup
+	for index, provider := range providers {
+		args := comparisonArgs(provider.Tool().Name())
+		want, err := baseline[index].Execute(context.Background(), args)
+		if err != nil {
+			test.Fatal(err)
+		}
+		for _, explicit := range []bool{false, true} {
+			if explicit {
+				args["side"] = "new"
+			}
+			got, err := provider.Execute(context.Background(), args)
+			if err != nil || got != want {
+				test.Fatalf("workspace default output changed: %q %v", got, err)
+			}
+		}
+		for _, invalid := range []any{nil, "", "staged", "HEAD", true} {
+			args["side"] = invalid
+			if _, err := provider.Execute(context.Background(), args); err == nil {
+				test.Fatalf("accepted invalid workspace side: %v", invalid)
+			}
+		}
+		for _, side := range []string{"old", "new"} {
+			workers.Go(func() {
+				args := comparisonArgs(provider.Tool().Name())
+				args["side"] = side
+				got, err := provider.Execute(context.Background(), args)
+				want := "workspace-marker"
+				if side == "old" {
+					want = "old-marker"
+					if !strings.HasPrefix(got, "SIDE: old\nREVISION: "+previous.Ref+"\n") {
+						test.Errorf("old source missing: %q", got)
+					}
+				}
+				if provider.Tool() == FileFind {
+					want = "after.txt"
+					if side == "old" {
+						want = "before.txt"
+					}
+				}
+				if err != nil || !strings.Contains(got, want) {
+					test.Errorf("%s/%s: %q %v", provider.Tool().Name(), side, got, err)
+				}
+			})
+		}
+	}
+	workers.Wait()
+	writeTestFile(test, current.RepoDir, "version.txt", "later-marker\n")
+	got, err := providers[0].Execute(context.Background(), map[string]any{"file_path": "version.txt"})
+	if err != nil || !strings.Contains(got, "workspace-marker") {
+		test.Fatalf("new side did not use the captured content: %q %v", got, err)
+	}
+	for _, provider := range providers {
+		args := map[string]any{"file_path": "untracked.txt", "search_text": "untracked-marker", "query_name": "untracked.txt"}
+		got, err := provider.Execute(context.Background(), args)
+		if err != nil || !strings.Contains(got, "untracked") {
+			test.Fatalf("new side lost untracked content: %q %v", got, err)
+		}
+		args["side"] = "old"
+		got, err = provider.Execute(context.Background(), args)
+		if provider.Tool() == FileRead {
+			if err == nil {
+				test.Fatal("old side read an untracked file")
+			}
+		} else if err != nil || strings.Contains(got, "untracked") {
+			test.Fatalf("untracked file leaked into old side: %q %v", got, err)
+		}
+	}
+	for _, name := range []string{"removed.txt", "before.txt"} {
+		if _, err := providers[0].Execute(context.Background(), map[string]any{"file_path": name, "side": "old"}); err != nil {
+			test.Fatal(err)
+		}
+		if _, err := providers[0].Execute(context.Background(), map[string]any{"file_path": name, "side": "new"}); err == nil {
+			test.Fatal("new side fell back to the old path")
+		}
+	}
+	unborn, err := diff.CaptureWorkspace(test.Context(), current.RepoDir, diff.InputResolution{BaseIsEmpty: true}, current.Runner)
+	if err != nil {
+		test.Fatal(err)
+	}
+	defer unborn.Close()
+	_, empty, err := NewResolvedCodeAccess(current.RepoDir, ModeWorkspace, unborn.Base, current.Runner, unborn)
+	if err != nil {
+		test.Fatal(err)
+	}
+	for _, provider := range comparisonProviders(&current, empty) {
+		args := comparisonArgs(provider.Tool().Name())
+		args["side"] = "old"
+		got, err := provider.Execute(context.Background(), args)
+		if provider.Tool() == FileRead {
+			if err == nil || !strings.Contains(err.Error(), "SOURCE: empty-tree") {
+				test.Fatalf("empty old tree was readable: %q %v", got, err)
+			}
+		} else if err != nil || !strings.HasPrefix(got, "SIDE: old\nSOURCE: empty-tree\n") {
+			test.Fatalf("empty old tree source lost: %q %v", got, err)
+		}
+	}
+	for _, refs := range []diff.InputResolution{{}, {ResolvedBase: current.Ref}, {ResolvedBase: previous.Ref, ResolvedHead: previous.Ref}, {ResolvedBase: previous.Ref, ExactRange: "old..new"}, {ResolvedBase: previous.Ref, BaseIsEmpty: true}} {
+		if _, _, err := NewResolvedCodeAccess(current.RepoDir, ModeWorkspace, refs, current.Runner, snapshot); err == nil {
+			test.Fatalf("invalid workspace resolution accepted: %+v", refs)
 		}
 	}
 }

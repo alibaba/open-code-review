@@ -173,13 +173,30 @@ func LoadDetail(repoDir, sessionID string) (*Summary, []ItemDetail, error) {
 // checkout no longer exists or its metadata does not record a repository.
 func LoadDetailAt(path, sessionID, fallbackRepoDir string) (*Summary, []ItemDetail, error) {
 	var items []ItemDetail
+	var published map[string]int
 	summary, err := readSummary(path, sessionID, fallbackRepoDir, func(rec summaryRecord) {
+		if rec.Type == "review_verification" {
+			var comments []struct {
+				Path string `json:"path"`
+			}
+			if err := json.Unmarshal(rec.Comments, &comments); err == nil {
+				published = make(map[string]int)
+				for _, comment := range comments {
+					published[comment.Path]++
+				}
+			}
+		}
 		if item, ok := recordToItem(rec); ok {
 			items = append(items, item)
 		}
 	})
 	if err != nil {
 		return nil, nil, err
+	}
+	if published != nil {
+		for index := range items {
+			items[index].Comments = published[items[index].FilePath]
+		}
 	}
 	return summary, items, nil
 }
@@ -286,6 +303,8 @@ func applyRecordToSummary(s *Summary, rec summaryRecord) {
 	case "review_item_reused":
 		s.ReusedFiles++
 		s.TotalComments += countCommentsRaw(rec.Comments)
+	case "review_verification":
+		s.TotalComments = countCommentsRaw(rec.Comments)
 	case "review_item_failed":
 		s.FailedFiles++
 	case "session_end":

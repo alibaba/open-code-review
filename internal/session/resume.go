@@ -43,7 +43,7 @@ type ResumeState struct {
 	Closed bool
 
 	// reusable caches the parent manifest's completed and reused fingerprints,
-	// built on first use by ReusableItem. Reuse is decided on one goroutine
+	// built on first use by CompletedReviewItem. Reuse is decided on one goroutine
 	// before any dispatch begins, so this needs no lock.
 	reusable map[string]bool
 }
@@ -101,7 +101,7 @@ func LoadResumeState(repoDir, sessionID string) (*ResumeState, error) {
 
 // LoadReviewResumeState replays a review session, dropping records it cannot
 // parse. Review reuse is gated on the parent manifest rather than on these lines
-// (see ReusableItem), so an unreadable checkpoint just means its file is reviewed
+// (see CompletedReviewItem), so an unreadable checkpoint just means its file is reviewed
 // again — which is what a corrupted checkpoint is supposed to do. Failing the
 // whole load instead would turn one bad line into the loss of every other file's
 // checkpoint.
@@ -211,7 +211,7 @@ func (s *ResumeState) applySessionStart(rec resumeRecord) {
 }
 
 // CompletedCount returns the number of file-level checkpoints replay recovered.
-// Review reuse is narrower — see ReusableItem — while scan, having no manifest
+// Review reuse is narrower — see CompletedReviewItem — while scan, having no manifest
 // to consult, reuses exactly these.
 func (s *ResumeState) CompletedCount() int {
 	if s == nil {
@@ -233,8 +233,8 @@ func (s *ResumeState) Item(fingerprint string) (ResumeItem, bool) {
 	return item, true
 }
 
-// ReusableItem returns the checkpoint for fingerprint only if the parent
-// manifest also recorded that fingerprint as completed or reused.
+// CompletedReviewItem returns a checkpoint the parent manifest recorded as
+// completed or reused. The caller decides whether it can read the parent's format.
 //
 // The manifest is the single source of truth for coverage, so a checkpoint line
 // alone is not enough: the parent froze its verdict per item, and a replayed
@@ -242,7 +242,7 @@ func (s *ResumeState) Item(fingerprint string) (ResumeItem, bool) {
 // parent did not stand behind. This is also what makes a dropped
 // review_item_failed line harmless here — the failure is recorded in the
 // manifest too, and coverage never lies about it.
-func (s *ResumeState) ReusableItem(fingerprint string) (ResumeItem, bool) {
+func (s *ResumeState) CompletedReviewItem(fingerprint string) (ResumeItem, bool) {
 	if s == nil || s.Manifest == nil {
 		return ResumeItem{}, false
 	}

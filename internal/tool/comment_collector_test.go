@@ -119,41 +119,6 @@ func TestCommentCollector_ReplaceSinceOutOfBounds(t *testing.T) {
 	}
 }
 
-func TestCommentCollector_RemoveByPathAndIndices(t *testing.T) {
-	c := NewCommentCollector()
-	c.Add(cm("a.go", "a0"))
-	c.Add(cm("b.go", "b0"))
-	c.Add(cm("a.go", "a1"))
-	c.Add(cm("a.go", "a2"))
-	c.Add(cm("b.go", "b1"))
-
-	c.RemoveByPathAndIndices("a.go", map[int]struct{}{0: {}, 2: {}})
-
-	got := c.Comments()
-	if len(got) != 3 {
-		t.Fatalf("expected 3 comments, got %d: %v", len(got), got)
-	}
-	paths := make([]string, len(got))
-	for i, g := range got {
-		paths[i] = g.Path + ":" + g.Content
-	}
-	want := []string{"b.go:b0", "a.go:a1", "b.go:b1"}
-	for i, w := range want {
-		if paths[i] != w {
-			t.Errorf("index %d: got %q, want %q", i, paths[i], w)
-		}
-	}
-}
-
-func TestCommentCollector_RemoveByPathAndIndices_NoMatch(t *testing.T) {
-	c := NewCommentCollector()
-	c.Add(cm("a.go", "x"))
-	c.RemoveByPathAndIndices("b.go", map[int]struct{}{0: {}})
-	if len(c.Comments()) != 1 {
-		t.Error("remove from non-matching path should be no-op")
-	}
-}
-
 func TestCommentCollector_ReplaceSince_NegativeSnap(t *testing.T) {
 	c := NewCommentCollector()
 	c.Add(cm("a.go", "keep"))

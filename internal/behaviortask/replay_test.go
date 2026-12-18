@@ -61,7 +61,7 @@ func TestPreparedReplaySmoke(test *testing.T) {
 				requests++
 				if requests == 1 {
 					paths := []string{}
-					for filePath := range runner.code.diffs {
+					for filePath := range runner.code.Diffs {
 						paths = append(paths, filePath)
 					}
 					sort.Strings(paths)

@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/alibaba/open-code-review/internal/config/template"
+	"github.com/alibaba/open-code-review/internal/diff"
 	"github.com/alibaba/open-code-review/internal/llm"
 	"github.com/alibaba/open-code-review/internal/llmloop"
 )
@@ -104,7 +105,7 @@ func TestLargeInventoryIsPagedBeforeFirstRequest(test *testing.T) {
 	runner := newTestRunner(test, fixture(test), nil, nil)
 	runner.deps.Template.MaxTokens = 16000
 	for range 2000 {
-		runner.code.scope = append(runner.code.scope, Change{NewPath: "package/component.go"})
+		runner.code.scope = append(runner.code.scope, diff.Change{NewPath: "package/component.go"})
 	}
 	messages, err := runner.messages()
 	if err != nil {

@@ -120,7 +120,7 @@ perubahan staged, unstaged, dan untracked di repositori direktori saat ini.
 | `--to <ref>` | — | — | Ref tujuan sebagai titik akhir diff (misalnya `feature-branch`). Jika disetel, OCR menghitung `merge-base(from, to)..to`. Jika `--from` disetel tanpa `--to`, tujuan default adalah `HEAD` (hanya perubahan yang sudah di-commit, seperti `git diff <from>...HEAD`). |
 | `--commit <sha>` | `-c` | — | Commit tunggal yang akan ditinjau dengan membandingkannya dengan induknya. |
 | `--preview` | `-p` | `false` | Menjalankan rangkaian penyaringan tanpa memanggil LLM. Mencetak daftar berkas dan alasan pengecualian. Mendukung `--format json`. `--format sarif` tidak didukung karena pratinjau tidak memiliki temuan akhir untuk dikeluarkan. |
-| `--no-filter` | — | `false` | Mempertahankan semua komentar tinjauan dan melewati panggilan pascapemrosesan LLM `REVIEW_FILTER_TASK` pada setiap subtugas. Satu subtugas meninjau satu berkas atau sekumpulan berkas terkait. |
+| `--no-filter` | — | `false` | Mempertahankan semua komentar dari setiap subtugas dengan melewati verifikasi global dan penghapusan duplikat. |
 | `--resume <session-id>` | — | — | Melanjutkan sesi peninjauan rentang, commit, atau ruang kerja sebelumnya yang kompatibel. |
 | `--format <fmt>` | `-f` | `text` | `text` (mudah dibaca manusia), `json` (array komentar yang bisa diurai mesin), atau `sarif` (laporan SARIF 2.1.0 untuk GitHub Code Scanning). |
 | `--output <path>` | `-o` | stdout | Menulis hasil peninjauan ke berkas UTF-8 (`-` berarti stdout). Berkas baru dibuat saat pertama kali ditulis sehingga proses yang gagal tidak mengubah berkas yang sudah ada. Format teks otomatis menghapus kode warna ANSI. |
@@ -246,9 +246,14 @@ diperkenalkan oleh satu commit tersebut.
 Peninjauan commit dan rentang melewati path perubahan yang cocok dengan
 `.gitignore` di root commit sasaran (`--commit` atau hasil penentuan
 `--to`), dan menggunakan commit tersebut sebagai acuan alih-alih pohon
-kerja. Analisis memakai aturan yang sama untuk daftar perubahan. Berkas
-yang diabaikan tetap dapat dibaca sebagai konteks. Gunakan `--exclude`
-agar Analisis tidak membacanya.
+kerja. Verify dan Analisis memakai aturan yang sama untuk daftar perubahan.
+Berkas yang diabaikan tetap dapat dibaca sebagai konteks. Di semua mode,
+`--exclude` dan pengecualian dalam `rule.json` mencegah alat Verify dan
+Analisis membaca berkas atau patch yang cocok, menelusuri isinya, atau
+mencarinya berdasarkan nama di kedua sisi perbandingan. Daftar perubahan
+masih dapat menampilkan path dan alasan pengecualian. Jika nama berkas
+berubah, kecocokan pada salah satu path menyembunyikan seluruh patch.
+Path yang tidak cocok tetap dapat dibaca sebagai konteks di sisinya sendiri.
 
 Dalam klon parsial, Analisis membaca objek lokal terlebih dahulu. Jika blob
 yang dibutuhkan tidak tersedia, Git mengambilnya dari promisor remote yang
@@ -280,6 +285,34 @@ Dengan `OCR_RAW_LOGGING=1`, percobaan HTTP untuk Peninjauan dan Analisis
 berbagi satu [rekaman mentah](../telemetry/) di
 `raw/<encoded-repo>/<session-id>.jsonl` di bawah direktori penyimpanan
 OCR, terpisah dari jejak eksekusi Analisis.
+
+### Verifikasi komentar {#comment-verification}
+
+Setelah semua kelompok dan putaran peninjauan selesai, OCR menentukan apakah komentar perlu diverifikasi bersama. `--no-filter` menonaktifkan verifikasi. Jika tidak ada kandidat, OCR tidak mengirim permintaan verifikasi.
+
+OCR selalu mempertahankan satu kandidat tanpa verifikasi. Jika ada beberapa kandidat, OCR melewati verifikasi dan mempertahankan semuanya hanya jika **ketiga syarat** berikut terpenuhi:
+
+- Ada 2 hingga 5 kandidat.
+- Jumlah baris yang ditambahkan dan dihapus dalam berkas yang dipilih untuk ditinjau mencapai sedikitnya 100. Berkas yang dihapus seluruhnya atau tersaring tidak dihitung.
+- Path kandidat cocok dengan paling banyak satu kelompok peninjauan saat ini. Path yang tidak cocok tidak dihitung sebagai kelompok. Kecocokan dengan dua kelompok memicu verifikasi meskipun ada path lain yang tidak cocok.
+
+Verify memeriksa kemungkinan kesalahan dan duplikat terlebih dahulu. Alat ini hanya membaca kode tambahan jika perlu memastikan suatu temuan atau membandingkan kemungkinan duplikat. Verify menghapus klaim yang bertentangan dengan bukti dalam kode dan mempertahankan satu komentar asli untuk setiap kelompok duplikat, termasuk duplikat lintas berkas. Klaim yang belum diperiksa atau belum dapat dipastikan tetap ada dalam laporan sebagai `uncertain`. Verify tidak mengubah teks atau posisi komentar.
+
+Verify menggunakan perbandingan yang sama dengan Peninjauan: commit yang telah ditetapkan untuk mode rentang atau commit (dengan basis kosong untuk commit pertama), atau snapshot ruang kerja saat peninjauan dimulai. Perubahan setelah itu tidak memengaruhi snapshot. Permintaan awal memuat semua kandidat, latar belakang jika diberikan, dan daftar berkas yang berubah. Untuk berkas yang dikecualikan, daftar hanya dapat menampilkan path dan alasan pengecualian, bukan isinya. Jika daftar perlu dipangkas, path kandidat diprioritaskan.
+
+Verify dan Analisis perilaku membandingkan versi yang sama dan mengikuti aturan akses berkas yang sama, tetapi daftar berkas yang berubah bisa berbeda. Untuk satu commit atau rentang commit, Verify menggunakan hasil deteksi perubahan nama oleh Git saat Peninjauan. Jika ada path yang ditambahkan atau dihapus di luar cakupan yang diizinkan, Analisis hanya mendeteksi perubahan nama berkas yang isinya tetap sama agar tidak membaca berkas yang dikecualikan. Akibatnya, perubahan nama yang disertai penyuntingan bisa tercatat sebagai penghapusan dan penambahan, meskipun path yang dikecualikan tidak terkait dengan perubahan nama itu.
+
+Verify membaca kode dan patch sesuai kebutuhan. Jika Verify berhenti lebih awal, OCR menerapkan keputusan valid yang sudah diterima dan mempertahankan kandidat lainnya. Duplikat hanya dihapus jika komentar yang mewakilinya berstatus `supported` dan dipertahankan.
+
+Ekspor komentar sesi menampilkan hasil akhir. Saat sesi dilanjutkan, OCR menerapkan aturan yang sama pada gabungan kandidat dari checkpoint berkas yang belum disaring dan berkas yang baru ditinjau. Perubahan pada berkas yang digunakan kembali tetap dihitung, tetapi berkas itu tidak dikelompokkan ulang. Kandidat yang sebelumnya ditolak bisa muncul kembali jika verifikasi dilewati.
+
+Dalam laporan JSON Peninjauan, `comments` hanya memuat temuan akhir. Objek `verification` di tingkat teratas mencatat `status`, `elapsed` (dibulatkan ke detik seperti `summary.elapsed`), penggunaan token (`tokens`), serta jumlah `input`, `kept`, `rejected`, dan `duplicates`. `decisions` hanya mencantumkan keputusan yang diterapkan, sesuai urutan kandidat. `kept` juga menghitung kandidat yang belum mendapat keputusan.
+
+Setiap keputusan memuat `id` kandidat yang berlaku dalam proses itu dan `comment` asli (path, teks, dan rentang baris jika diketahui). `fact` adalah penilaian model (`supported`, `refuted`, `uncertain`), sedangkan `action` adalah tindakan yang diterapkan (`keep`, `reject`, `duplicate`). Keputusan tidak memuat alasan tertulis. `duplicate_of` menunjuk langsung ke ID kandidat yang dipertahankan, bukan indeks dalam `comments`.
+
+`complete` berarti setiap kandidat mendapat keputusan valid. `partial` menyertakan peringatan dan `reason`, baik ada keputusan yang diterapkan maupun tidak. `skipped` berarti verifikasi dilewati (`disabled`, `no_candidates`, `review_incomplete`, atau `sparse_findings`), dengan `elapsed: "0s"` dan tanpa keputusan. `sparse_findings` berlaku untuk satu kandidat atau beberapa kandidat yang memenuhi ketiga syarat di atas.
+
+Verify mengompresi riwayat pemeriksaan saat jendela konteks penuh. Jika putaran pemeriksaan habis tetapi anggaran token masih tersisa, Verify dapat mengirim satu permintaan terakhir khusus untuk keputusan. Jika anggaran token kumulatif habis, Verify tidak mengirim permintaan baru, termasuk untuk kompresi. Keputusan dari permintaan yang sudah dikirim tetap berlaku.
 
 ### Melanjutkan peninjauan yang terputus {#resuming-interrupted-reviews}
 
@@ -337,10 +370,18 @@ dengan sesi induknya.
   manifes, sehingga checkpoint yang lengkap masih dapat dilanjutkan.
   Proses yang dihentikan paksa sebelum penutupan tertib dan sesi yang
   lebih lama dari fitur manifes tidak memilikinya.
-- Hanya berkas yang sudah dipastikan statusnya di manifes sesi induk
-  yang digunakan kembali. Jika checkpoint berkas tidak tercatat di
-  manifes atau tidak dapat dibaca, hanya checkpoint berkas itu yang
-  hilang dan berkas ditinjau kembali.
+- Jika suatu kelompok berhenti sebelum putaran pertama selesai, semua berkasnya ditinjau
+  ulang meskipun kelompok itu sudah melaporkan kandidat. Jika putaran berikutnya
+  terhenti karena batas panggilan alat, batas token, atau kesalahan penyedia,
+  checkpoint hanya menyimpan kandidat dari putaran yang sudah selesai.
+  Kandidat dari putaran yang terhenti masih bisa muncul dalam laporan saat ini. Berkas kelompok
+  yang selesai dapat digunakan kembali meskipun Verify menolak semua
+  kandidatnya. Jika checkpoint hilang atau tidak terbaca, hanya berkas
+  tersebut yang perlu ditinjau ulang.
+- Jika masukan masih sama tetapi sesi induk memakai format checkpoint lama
+  yang sudah disaring atau format yang tidak dikenal, OCR memberi peringatan
+  dan meninjau ulang berkas tanpa mengimpor komentar lama. Perubahan format
+  bukan perubahan kode sumber.
 - `--preview` dan `--resume` tidak dapat digunakan bersamaan.
 
 Jika proses lanjutan ditolak, OCR tidak membuat sesi atau manifes dan tidak
@@ -438,6 +479,8 @@ Kolom tingkat teratas:
 | `message` | Opsional. Ringkasan yang mudah dibaca manusia, misalnya `"No comments generated. Looks good to me."`. |
 | `summary` | Opsional. Agregat proses: `files_reviewed`, `comments`, `total_tokens`, `input_tokens`, `output_tokens`, `cache_read_tokens` (omitempty), `cache_write_tokens` (omitempty), dan `elapsed`. Dihilangkan jika proses berstatus `skipped`. |
 | `comments` | Selalu ada dan bisa kosong. Kolom setiap komentar mengikuti contoh di atas. |
+| `verification` | Khusus Peninjauan. Status [verifikasi komentar](#comment-verification), durasi, jumlah kandidat menurut hasil, dan keputusan yang diterapkan beserta komentar aslinya. |
+| `tool_calls` | Jumlah panggilan alat dari kelompok peninjauan dan verifikasi global, termasuk `submit_verdicts`. Percobaan yang gagal tetap dihitung meskipun percobaan ulang berhasil. Rincian kegagalan menggunakan urutan panggilan bersama dan kunci tugas `__verify__` untuk verifikasi. |
 | `warnings` | Opsional. Ada jika satu atau beberapa subagen gagal. Setiap entri menjelaskan berkas yang terdampak dan kesalahannya. |
 | `session_id` | Opsional. Ada pada proses peninjauan yang disimpan. Berikan nilai ini ke `ocr review --resume <session-id>` untuk melanjutkan peninjauan yang kompatibel. |
 | `resume` | Opsional. Ada pada proses lanjutan dan berisi `resumed_from`, `reused_files`, `rerun_files`, `previous_model`, dan `current_model`. |

@@ -70,13 +70,13 @@ Setiap sesi menampilkan ID (UUID), nama branch jika berhasil dideteksi OCR, mode
 Halaman detail menampilkan bagian-bagian berikut.
 
 1. **Header** — direktori kerja, branch, mode peninjauan, rentang diff atau commit, serta model. Jika sesi mencakup Analysis, konteks ini tetap berada di atas tab **Review** dan **Analysis**. Status peninjauan, jumlah berkas, dan durasi ditampilkan di bagian atas **Review**.
-2. **Kelompok berkas** — satu blok per kelompok yang ditinjau. Berkas dikelompokkan berdasarkan keterkaitan sebelum peninjauan. Satu blok bisa mencakup beberapa berkas, dan judulnya memuat path berkas tersebut. Setiap kelompok memiliki lima jalur berdasarkan jenis tugas.
+2. **Kelompok berkas** — satu blok per kelompok yang ditinjau. Berkas dikelompokkan berdasarkan keterkaitan sebelum peninjauan. Satu blok bisa mencakup beberapa berkas, dan judulnya memuat path berkas tersebut. Tugas kelompok muncul di **Conversations**, sedangkan verifikasi global muncul di **Session Tasks**.
 
 | Jenis tugas | Kapan ditampilkan |
 |---|---|
 | `plan_task` | Tahap perencanaan dijalankan (berkas terbesar ≥ `PLAN_MODE_LINE_THRESHOLD`, atau minimal dua berkas dengan jumlah baris total ≥ `PLAN_MODE_GROUP_LINE_THRESHOLD`). |
 | `main_task` | Tampil di setiap kelompok. Siklus utama peninjauan, dengan satu kali pemrosesan per putaran. |
-| `review_filter_task` | Penyaringan komentar setelah peninjauan dijalankan untuk kelompok ini. |
+| `verify_task` | Setelah semua kelompok selesai, tugas ini muncul hanya jika [verifikasi komentar](../cli-reference/#comment-verification) dijalankan. |
 | `memory_compression_task` | Zona aktif dan kompresi melampaui 60% atau 80% dari anggaran. |
 | `re_location_task` | `code_comment` tidak bisa ditempatkan di baris yang sesuai, sehingga mekanisme cadangan untuk mencari posisi dijalankan. |
 

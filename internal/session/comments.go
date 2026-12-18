@@ -23,9 +23,15 @@ func LoadComments(repoDir, sessionID string) ([]model.LlmComment, error) {
 		comments []model.LlmComment
 	}
 	var order []*group
+	var published []model.LlmComment
 	byFingerprint := map[string]*group{}
 	err = walkSessionFile(path, func(rec summaryRecord) {
 		switch rec.Type {
+		case "review_verification":
+			var comments []model.LlmComment
+			if err := json.Unmarshal(rec.Comments, &comments); err == nil {
+				published = comments
+			}
 		case "review_item_done", "review_item_reused":
 			var comments []model.LlmComment
 			if len(rec.Comments) > 0 {
@@ -61,6 +67,9 @@ func LoadComments(repoDir, sessionID string) ([]model.LlmComment, error) {
 	})
 	if err != nil {
 		return nil, err
+	}
+	if published != nil {
+		return published, nil
 	}
 	var out []model.LlmComment
 	for _, g := range order {
