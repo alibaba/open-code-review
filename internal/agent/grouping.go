@@ -21,6 +21,8 @@ import (
 
 const maxFilesPerGroup = 10
 
+const groupingMethodTokenBudget = 4096
+
 // smallChangeSetLabel labels the single group a below-threshold change set is
 // bundled into. Unlike an LLM-produced label it carries no semantics, because
 // no partition was computed: every file simply went in together.
@@ -63,7 +65,7 @@ type groupingSessionOpts struct {
 	model    string
 }
 
-// groupDiffs calls the LLM with file metadata (no diff content) to produce
+// groupDiffs calls the LLM with file metadata and method names to produce
 // semantic groups. Falls back to one-file-per-group on any error.
 func groupDiffs(ctx context.Context, diffs []model.Diff, client llm.LLMClient, modelName string, tpl template.Template, tokenLimit int, sessOpts *groupingSessionOpts) groupDiffsResult {
 	if len(diffs) <= 1 {
@@ -183,7 +185,7 @@ func callGroupingLLM(ctx context.Context, diffs []model.Diff, client llm.LLMClie
 		}
 	}()
 
-	fileList := buildFileList(diffs)
+	fileList := buildFileList(diffs, modelName)
 
 	messages := make([]llm.Message, 0, len(task.Messages))
 	for _, m := range task.Messages {
@@ -252,10 +254,21 @@ func callGroupingLLM(ctx context.Context, diffs []model.Diff, client llm.LLMClie
 // parseGroupingResponse, so the two must agree on ordering — both walk diffs in
 // slice order. formatDiffEntry is left untouched because it is shared with the
 // other-changed-files block, which has no index to show.
-func buildFileList(diffs []model.Diff) string {
+func buildFileList(diffs []model.Diff, modelName string) string {
 	var sb strings.Builder
+	remaining := groupingMethodTokenBudget
 	for i, d := range diffs {
 		fmt.Fprintf(&sb, "[%d] %s\n", i, formatDiffEntry(d))
+		if remaining <= 0 {
+			continue
+		}
+		if names := modifiedMethods(d); len(names) > 0 {
+			hint := "    Modified: " + strings.Join(names, ", ") + "\n"
+			if cost := llm.CountTokensForModel(hint, modelName); cost <= remaining {
+				sb.WriteString(hint)
+				remaining -= cost
+			}
+		}
 	}
 	return sb.String()
 }
