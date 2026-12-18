@@ -66,13 +66,43 @@ func HunkRanges(patch string) []Hunk {
 }
 
 // ParseHunks parses raw unified diff text for a single file into a slice of Hunks.
-// Lines before the first @@ header (file-level headers like "diff --git", "---", "+++") are ignored.
+// File-level headers and preamble lines before each @@ header (such as "diff --git",
+// "---", "+++") are ignored. When a merged type-change diff repeats the same file's
+// "diff --git" header (comparing parsed paths via parseDiffHeaderLine when available),
+// ParseHunks flushes the current hunk and continues parsing the replacement section;
+// any different file's header (or any header after bare hunks with no leading header)
+// stops parsing.
 func ParseHunks(rawDiffText string) []Hunk {
 	lines := splitDiffLines(rawDiffText)
 	var hunks []Hunk
 	var current *Hunk
+	var fileHeader string
+	var firstOldPath, firstNewPath string
+	var hasParsedHeader bool
 
 	for _, line := range lines {
+		if strings.HasPrefix(line, "diff --git ") {
+			oldPath, newPath, parsed := parseDiffHeaderLine(line)
+			if fileHeader == "" && current == nil {
+				fileHeader = line
+				firstOldPath, firstNewPath, hasParsedHeader = oldPath, newPath, parsed
+				continue
+			}
+			sameFile := line == fileHeader ||
+				(hasParsedHeader && parsed && oldPath == firstOldPath && newPath == firstNewPath)
+			// Type-change diffs repeat the same file's "diff --git" header for
+			// the replacement section; flush the prior hunk and skip its header
+			// preamble instead of truncating the file.
+			if sameFile {
+				if current != nil {
+					hunks = append(hunks, *current)
+					current = nil
+				}
+				continue
+			}
+			break
+		}
+
 		if header, ok := hunkHeader(line); ok {
 			// Flush previous hunk
 			if current != nil {
@@ -88,9 +118,6 @@ func ParseHunks(rawDiffText string) []Hunk {
 
 		if strings.HasPrefix(line, "\\ No newline at end of file") {
 			continue
-		}
-		if strings.HasPrefix(line, "diff --git ") {
-			break
 		}
 
 		switch {
