@@ -156,6 +156,16 @@ func TestSanitizeMarkdownNormalizesCRLF(t *testing.T) {
 	}
 }
 
+func TestSanitizeMarkdownNormalizesCRLineEndings(t *testing.T) {
+	for _, in := range []string{"a\rb\rc", "a\r\nb\rc"} {
+		got := sanitizeMarkdown(in)
+		want := "a\nb\nc"
+		if got != want {
+			t.Errorf("sanitizeMarkdown(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
 func TestSanitizeMarkdownTrims(t *testing.T) {
 	got := sanitizeMarkdown("   \n  hello  \n   ")
 	if got != "hello" {
