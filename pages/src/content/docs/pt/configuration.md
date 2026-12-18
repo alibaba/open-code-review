@@ -9,7 +9,7 @@ volume persistente, defina `OCR_HOME` com o caminho absoluto da montagem (por ex
 Use a mesma raiz de armazenamento para `ocr config`, `ocr review` e `ocr viewer`, para que o visualizador
 consiga ler as sessões salvas. O armazenamento personalizado está disponível pela CLI.
 
-Comandos nativos como `ocr review`, `ocr scan` e `ocr viewer` aceitam `OCR_HOME` para armazenamento montado. O helper de PR do GitHub exige que `OCR_HOME` não esteja definida ou esteja vazia. Para armazenamento personalizado, execute `ocr review` diretamente.
+Comandos nativos como `ocr review`, `ocr scan` e `ocr viewer` aceitam `OCR_HOME` para armazenamento montado. O helper de PR do GitHub exige que `OCR_HOME` não esteja definida ou esteja vazia. Com armazenamento personalizado, o `ocr review` analisa alterações locais ou revisões explícitas e não aceita número de PR.
 
 Há três formas de editar a configuração:
 
