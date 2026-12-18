@@ -66,7 +66,7 @@ Jalankan `ocr review --preview` untuk melihat seluruh hasil penyaringan tanpa me
 
 ## Pengelompokan berkas berdasarkan keterkaitan {#semantic-file-grouping}
 
-`groupDiffs` langsung mengirim satu berkas untuk ditinjau. Untuk beberapa berkas, OCR mencari hubungan seperti pasangan implementasi dan pengujian, header dan kode sumber, serta referensi berkas. Build dengan CGO dapat memakai Tree-sitter dalam proses terpisah untuk menganalisis snapshot yang tersedia. Jika analisis tidak tersedia, OCR memakai path dan diff.
+`groupDiffs` langsung mengirim satu berkas untuk ditinjau. Untuk dua berkas atau lebih, OCR menggunakan path dan isi diff untuk mengenali pasangan implementasi dan pengujian, pasangan header dan kode sumber, referensi berkas eksplisit, serta pengenal yang berubah di beberapa berkas.
 
 OCR mengelompokkan perubahan yang jelas secara lokal. Dua atau tiga berkas dengan total perubahan kurang dari 200 baris biasanya ditinjau bersama. Dua berkas yang berkaitan erat dapat tetap digabung di atas ambang itu, tetapi rantai dependensi saja tidak cukup untuk menggabungkan semua berkas. Jika pengelompokan belum jelas, `GROUPING_TASK` dapat mengirim satu permintaan berisi daftar lengkap berkas bernomor dan petunjuk perubahan opsional, tanpa isi patch. Model memanggil `submit_review_groups` sekali. Jika gagal, OCR menggunakan hasil pengelompokan lokal.
 

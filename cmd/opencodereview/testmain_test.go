@@ -6,14 +6,11 @@ package main
 import (
 	"os"
 	"testing"
-
-	"github.com/alibaba/open-code-review/internal/groupsyntax"
 )
 
 const testHomeIsolatedEnv = "OCR_TEST_HOME_ISOLATED"
 
 func TestMain(m *testing.M) {
-	groupsyntax.InitWorker()
 	// Helper subprocesses re-exec this binary and must keep the isolated home
 	// their parent selected, so both processes read and write the same config.
 	if os.Getenv(testHomeIsolatedEnv) == "1" {

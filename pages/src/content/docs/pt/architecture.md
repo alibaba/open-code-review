@@ -104,7 +104,7 @@ o algoritmo completo.
 
 ## Agrupamento semântico de arquivos {#semantic-file-grouping}
 
-`groupDiffs` envia um único arquivo diretamente para revisão. Com dois ou mais arquivos, procura localmente relações entre implementação e testes, cabeçalhos e código, além de referências explícitas a arquivos. Compilações com CGO podem analisar snapshots disponíveis com Tree-sitter em um processo de curta duração. Sem CGO, sem snapshot, em linguagens não suportadas ou em caso de falha, o OCR usa os caminhos e o diff.
+`groupDiffs` envia um único arquivo diretamente para revisão. Com dois ou mais arquivos, o OCR usa os caminhos e o conteúdo do diff para identificar pares de implementação e teste, cabeçalhos e arquivos-fonte correspondentes, referências explícitas a arquivos e identificadores alterados em vários arquivos.
 
 O OCR resolve agrupamentos claros localmente. Dois ou três arquivos com menos de 200 linhas alteradas costumam ficar juntos. Um par com forte ligação pode ficar junto acima desse limite, mas uma cadeia de dependências não basta para reunir todos os arquivos. Em casos ambíguos, `GROUPING_TASK` pode enviar uma solicitação com a lista numerada completa e pistas opcionais sobre as alterações, sem os patches.
 

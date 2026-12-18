@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	"github.com/alibaba/open-code-review/internal/config/template"
-	"github.com/alibaba/open-code-review/internal/groupsyntax"
 	"github.com/alibaba/open-code-review/internal/llm"
 	"github.com/alibaba/open-code-review/internal/model"
 )
@@ -25,7 +24,7 @@ func TestLocalAffinity(test *testing.T) {
 		{"registration", []model.Diff{{NewPath: "modules/nodes.py", Insertions: 9000}, {NewPath: "registry.py", Diff: "@@ -0,0 +1 @@\n+  \"nodes.py\","}}, []string{"modules/nodes.py", "registry.py"}},
 		{"duplicate basename", []model.Diff{{NewPath: "one/api.py", Insertions: 250}, {NewPath: "two/api.py"}, {NewPath: "registry.py", Diff: "@@ -0,0 +1 @@\n+  \"api.py\","}}, []string{"one/api.py", "two/api.py", "registry.py"}},
 		{"separate documentation", []model.Diff{{NewPath: "docs/install.md", Insertions: 10}, {NewPath: "server/auth.go", Insertions: 3}}, []string{"docs/install.md", "server/auth.go"}},
-		{"cross-directory test", []model.Diff{{NewPath: "lib/repl.js", Diff: "@@ -0,0 +1 @@\n+export function start() {}", NewFileContent: "export function start() {}"}, {NewPath: "test/parallel/test-repl.js", Diff: "@@ -0,0 +1 @@\n+start()", NewFileContent: "start()"}}, []string{"lib/repl.js,test/parallel/test-repl.js"}},
+		{"cross-directory test", []model.Diff{{NewPath: "lib/repl.js", Diff: "@@ -0,0 +1 @@\n+export function start() {}"}, {NewPath: "test/parallel/test-repl.js", Diff: "@@ -0,0 +1 @@\n+start()"}}, []string{"lib/repl.js,test/parallel/test-repl.js"}},
 		{"independent modules", []model.Diff{{NewPath: "one/a.go"}, {NewPath: "two/b.cc"}, {NewPath: "two/b.h"}, {NewPath: "one/a_test.go"}}, []string{"one/a.go,one/a_test.go", "two/b.cc,two/b.h"}},
 	} {
 		test.Run(sample.name, func(test *testing.T) {
@@ -134,23 +133,6 @@ func TestGroupingLinkedPairs(t *testing.T) {
 	}
 }
 
-func TestGroupingHints(t *testing.T) {
-	files := []model.Diff{{NewPath: "caller.go"}, {NewPath: "service.go"}, {NewPath: "service_test.go"}}
-	facts := map[int]groupsyntax.Facts{0: {Clean: true, References: []string{"ChangedHandler"}}, 1: {Clean: true, Definitions: []string{"ChangedHandler"}}}
-	a := analyzeGrouping(t.Context(), files, 0, facts)
-	hints := a.hints(facts)
-	tpl := groupingSkipTemplate(2, 0)
-	prompt := groupingMessages(files, tpl, 0, hints)[0].ExtractText()
-	want := buildFileList(files) + evidenceHeader + "- [1] forms a test/source pair with [2]\n- [0] possibly references [1]: ChangedHandler"
-	if prompt != want {
-		t.Fatalf("unexpected prompt: %s", prompt)
-	}
-	base := metadataOnlyMessages(files, tpl)
-	if got := groupingMessages(files, tpl, groupingPromptTokens(base), hints); !reflect.DeepEqual(got, base) {
-		t.Fatalf("evidence displaced file list: %+v", got)
-	}
-}
-
 func TestGroupingHardLimitsOnly(t *testing.T) {
 	patch := "@@ -0,0 +1 @@\n+" + strings.Repeat("test ", 100)
 	files := []model.Diff{{NewPath: "a.go", Diff: patch}, {NewPath: "b.go", Diff: patch}, {NewPath: "a_test.go", Diff: patch}, {NewPath: "b_test.go", Diff: patch}}
@@ -199,7 +181,7 @@ func TestGroupingCoordinatedMove(t *testing.T) {
 
 func TestGroupingProposalValidation(t *testing.T) {
 	files := []model.Diff{{NewPath: "a.go"}, {NewPath: "b.go"}}
-	a := analyzeGrouping(t.Context(), files, 0, nil)
+	a := analyzeGrouping(t.Context(), files, 0)
 	for _, ids := range [][]int{{0}, {0, 0}, {-1, 1}, {1, 2}} {
 		if got := a.validate([]indexGroup{{"invalid", ids}}); !reflect.DeepEqual(got, toSingleFileGroups(files)) {
 			t.Fatalf("lost coverage for %v", ids)
@@ -214,29 +196,6 @@ func TestGroupingProposalValidation(t *testing.T) {
 	}
 }
 
-func TestGroupingSyntaxRegistration(t *testing.T) {
-	files := []model.Diff{
-		{NewPath: "Extension.java", Insertions: 90, Diff: "@@ -0,0 +1 @@\n+Register(FirstFunction.class, SecondFunction.class, ConfigKey);"},
-		{NewPath: "FirstFunction.java", Insertions: 100, Diff: "@@ -0,0 +1 @@\n+class FirstFunction implements ConfigKey {}"},
-		{NewPath: "SecondFunction.java", Insertions: 100, Diff: "@@ -0,0 +1 @@\n+class SecondFunction implements ConfigKey {}"},
-	}
-	facts := map[int]groupsyntax.Facts{
-		0: {Clean: true, References: []string{"FirstFunction", "SecondFunction", "ConfigKey"}},
-		1: {Clean: true, Definitions: []string{"FirstFunction"}, References: []string{"ConfigKey"}},
-		2: {Clean: true, Definitions: []string{"SecondFunction"}, References: []string{"ConfigKey"}},
-	}
-	tpl := groupingSkipTemplate(2, 200)
-	a := analyzeGrouping(t.Context(), files, 0, facts)
-	if groups, ok := a.localGroups(tpl, 290); ok || len(groups) != 1 {
-		t.Fatalf("a multi-file dependency should only be a fallback: %+v", groups)
-	}
-	files = append(files, model.Diff{NewPath: "unknown.json"})
-	a = analyzeGrouping(t.Context(), files, 0, facts)
-	if groups, ok := a.localGroups(tpl, 290); ok || len(groups) != 2 {
-		t.Fatalf("unexpected partial fallback: %+v", groups)
-	}
-}
-
 func TestGroupingOverflowStaysInsideProposal(t *testing.T) {
 	files := make([]model.Diff, 12)
 	for i := range files {
@@ -244,7 +203,7 @@ func TestGroupingOverflowStaysInsideProposal(t *testing.T) {
 	}
 	files[10].NewPath = "a_test.go"
 	files[11].NewPath = "b_test.go"
-	a := analyzeGrouping(t.Context(), files, 0, nil)
+	a := analyzeGrouping(t.Context(), files, 0)
 	groups := a.validate([]indexGroup{{"separate", []int{11}}, {"oversized", []int{10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0}}})
 	if len(groups) != 3 || len(groups[0].Diffs) != 10 || groups[0].Diffs[9] != files[10] || groups[1].Diffs[0] != files[9] || groups[2].Label != "separate" || groups[2].Diffs[0] != files[11] {
 		t.Fatalf("bad hard split: %+v", groups)
@@ -268,7 +227,7 @@ func TestGroupingExactFileReferences(t *testing.T) {
 			for _, target := range tc.targets {
 				files = append(files, model.Diff{NewPath: target, Diff: "@@ -0,0 +1 @@\n+export function ChangedApi() {}"})
 			}
-			a := analyzeGrouping(t.Context(), files, 0, nil)
+			a := analyzeGrouping(t.Context(), files, 0)
 			if tc.want < 0 {
 				if len(a.edges) != 0 {
 					t.Fatalf("unexpected links: %+v", a.edges)
@@ -285,7 +244,7 @@ func TestGroupingExactFileReferences(t *testing.T) {
 func TestGroupingModuleReferences(t *testing.T) {
 	for _, code := range []string{`import "./foo.js";`, `export { x } from './foo.js';`, `const x = require('./foo.js');`, `await import("./foo.js");`} {
 		files := []model.Diff{{NewPath: "src/main.js", Diff: "@@ -0,0 +1 @@\n+" + code}, {NewPath: "src/foo.js"}}
-		groups, certain := analyzeGrouping(t.Context(), files, 0, nil).localGroups(groupingSkipTemplate(2, 200), 200)
+		groups, certain := analyzeGrouping(t.Context(), files, 0).localGroups(groupingSkipTemplate(2, 200), 200)
 		if !certain || len(groups) != 1 {
 			t.Errorf("missed relative import %s", code)
 		}
@@ -294,7 +253,7 @@ func TestGroupingModuleReferences(t *testing.T) {
 
 func TestGroupingHeaderStem(t *testing.T) {
 	files := []model.Diff{{NewPath: "foo.h"}, {NewPath: "foo.cpp"}, {NewPath: "foo_test.h"}, {NewPath: "foo_test.cpp"}}
-	a := analyzeGrouping(t.Context(), files, 0, nil)
+	a := analyzeGrouping(t.Context(), files, 0)
 	got := map[filePair]bool{}
 	for _, e := range a.edges {
 		got[e.filePair] = true
@@ -302,22 +261,6 @@ func TestGroupingHeaderStem(t *testing.T) {
 	want := map[filePair]bool{pair(0, 1): true, pair(2, 3): true, pair(0, 2): true, pair(1, 3): true}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("unexpected header or test pairs: %v", got)
-	}
-}
-
-func TestGroupingExternalFanout(t *testing.T) {
-	files := []model.Diff{{NewPath: "BuildBuffer.go"}}
-	facts := map[int]groupsyntax.Facts{0: {Clean: true, Definitions: []string{"BuildBuffer"}, References: []string{"BuildBuffer"}}}
-	for i := 1; i <= maxEvidenceFanout+1; i++ {
-		files = append(files, model.Diff{NewPath: string(rune('a'+i)) + ".go"})
-		facts[i] = groupsyntax.Facts{Clean: true, References: []string{"BuildBuffer"}}
-		if i < maxEvidenceFanout {
-			continue
-		}
-		got := analyzeGrouping(t.Context(), files, 0, facts).edges
-		if i == maxEvidenceFanout && len(got) != i || i > maxEvidenceFanout && len(got) != 0 {
-			t.Fatalf("%d external callers: %d links", i, len(got))
-		}
 	}
 }
 
@@ -335,7 +278,7 @@ func TestGroupingQuotedIncludes(t *testing.T) {
 		for _, path := range tc.targets {
 			files = append(files, model.Diff{NewPath: path})
 		}
-		edges := analyzeGrouping(t.Context(), files, 0, nil).edges
+		edges := analyzeGrouping(t.Context(), files, 0).edges
 		if len(edges) != 1 || edges[0].filePair != pair(0, tc.want) || edges[0].score != strongAffinity {
 			t.Errorf("%s: unexpected links: %+v", tc.code, edges)
 		}
@@ -360,32 +303,6 @@ func TestGroupingFileMentionsAreHints(t *testing.T) {
 			got := groupDiffs(t.Context(), files, client, "fake", groupingSkipTemplate(2, 200), 10000, nil)
 			if !client.called || len(got.groups) != 2 || !strings.Contains(client.gotReq.Messages[0].ExtractText(), "[0] mentions a file matching [1]") {
 				t.Fatalf("a file mention should inform the model, not merge files: %+v", got.groups)
-			}
-		})
-	}
-}
-
-func TestGroupingSymbolEvidence(t *testing.T) {
-	for _, tc := range []struct {
-		name, dir, symbol, extra string
-		strong, hint             bool
-	}{
-		{"generic name", "b", "Request", "", false, false},
-		{"generic with overlap", "a", "Request", "ExtraName", false, false},
-		{"different directories", "b", "BuildClient", "ExtraName", false, true},
-		{"matching stem alone", "a", "BuildClient", "", false, true},
-		{"generic overlap", "a", "BuildClient", "Request", false, true},
-		{"corroborated", "a", "BuildClient", "ExtraName", true, true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			patch := "@@ -0,0 +1 @@\n+" + tc.symbol + " " + tc.extra
-			files := []model.Diff{{NewPath: "a/" + tc.symbol + ".java", Diff: patch}, {NewPath: tc.dir + "/Client.java", Diff: patch}}
-			facts := map[int]groupsyntax.Facts{0: {Clean: true, Definitions: []string{tc.symbol}}, 1: {Clean: true, References: []string{tc.symbol}}}
-			a := analyzeGrouping(t.Context(), files, 10000, facts)
-			groups, certain := a.localGroups(groupingSkipTemplate(2, 200), 200)
-			hints := strings.Join(a.hints(facts), "\n")
-			if certain != tc.strong || (len(groups) == 1) != tc.strong || strings.Contains(hints, "possibly references [0]: "+tc.symbol) != tc.hint {
-				t.Fatalf("unexpected evidence: groups=%v certain=%t hints=%s", groups, certain, hints)
 			}
 		})
 	}

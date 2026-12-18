@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/alibaba/open-code-review/internal/config/template"
-	"github.com/alibaba/open-code-review/internal/groupsyntax"
 	"github.com/alibaba/open-code-review/internal/llm"
 	"github.com/alibaba/open-code-review/internal/model"
 	"github.com/alibaba/open-code-review/internal/session"
@@ -107,11 +106,7 @@ func groupDiffs(ctx context.Context, diffs []model.Diff, client llm.LLMClient, m
 		ctx = context.Background()
 	}
 	totalChanged, _ := diffsChurn(diffs)
-	facts := groupsyntax.Extract(ctx, diffs)
-	if ctx.Err() != nil {
-		return groupDiffsResult{groups: toSingleFileGroups(diffs)}
-	}
-	analysis := analyzeGrouping(ctx, diffs, tokenLimit, facts)
+	analysis := analyzeGrouping(ctx, diffs, tokenLimit)
 	if analysis == nil || ctx.Err() != nil {
 		return groupDiffsResult{groups: toSingleFileGroups(diffs)}
 	}
@@ -125,11 +120,10 @@ func groupDiffs(ctx context.Context, diffs []model.Diff, client llm.LLMClient, m
 		candidates = len(diffs)
 	}
 	telemetry.Event(ctx, "grouping.planned",
-		telemetry.AnyToAttr("syntax.files", len(facts)),
 		telemetry.AnyToAttr("affinity.edges", len(analysis.edges)),
 		telemetry.AnyToAttr("candidate.files", candidates))
 	if ask {
-		groups, usage, err := callGroupingLLM(ctx, diffs, client, modelName, tpl, tokenLimit, sessOpts, analysis.hints(facts))
+		groups, usage, err := callGroupingLLM(ctx, diffs, client, modelName, tpl, tokenLimit, sessOpts, analysis.hints())
 		if err != nil {
 			fmt.Fprintf(stdout.Writer(), "[ocr] LLM grouping failed (%v), keeping local groups\n", err)
 			groups = local

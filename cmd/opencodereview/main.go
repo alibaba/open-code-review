@@ -9,13 +9,11 @@ import (
 	"os"
 	"time"
 
-	"github.com/alibaba/open-code-review/internal/groupsyntax"
 	"github.com/alibaba/open-code-review/internal/llm"
 	"github.com/alibaba/open-code-review/internal/telemetry"
 )
 
 func main() {
-	groupsyntax.InitWorker()
 	llm.AppVersion = Version
 	os.Exit(run())
 }

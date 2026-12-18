@@ -12,14 +12,12 @@ import (
 	"strings"
 
 	"github.com/alibaba/open-code-review/internal/diff"
-	"github.com/alibaba/open-code-review/internal/groupsyntax"
 	"github.com/alibaba/open-code-review/internal/model"
 )
 
 const (
 	weakAffinity   = 45
 	strongAffinity = 80
-	syntaxAffinity = 90
 )
 
 type filePair struct{ left, right int }
@@ -33,7 +31,6 @@ type affinityEdge struct {
 	score   int
 	reason  string
 	reverse bool
-	uses    [2][]string
 }
 
 type fileProfile struct {
@@ -73,15 +70,13 @@ func profile(name string) fileProfile {
 	return info
 }
 
-func affinityGraph(ctx context.Context, files []model.Diff, profiles []fileProfile, facts map[int]groupsyntax.Facts, postings map[string][]nameOccurrence) []affinityEdge {
+func affinityGraph(ctx context.Context, files []model.Diff, profiles []fileProfile, postings map[string][]nameOccurrence) []affinityEdge {
 	if len(files) > maxEvidenceFiles {
 		return nil
 	}
 	byStem := make(map[string][]int)
 	paths := make(map[string]int)
 	basenames := make(map[string]int)
-	definitions := make(map[string]int)
-	references := make(map[string]int)
 	indexUnique := func(index map[string]int, key string, id int) {
 		if previous, ok := index[key]; ok && previous != id {
 			index[key] = -1
@@ -94,18 +89,6 @@ func affinityGraph(ctx context.Context, files []model.Diff, profiles []fileProfi
 		byStem[stem] = append(byStem[stem], id)
 		indexUnique(paths, file.NewPath, id)
 		indexUnique(basenames, path.Base(file.NewPath), id)
-		for _, name := range facts[id].Definitions {
-			if usefulSymbol(name) {
-				indexUnique(definitions, name, id)
-			}
-		}
-	}
-	for id := range files {
-		for _, name := range facts[id].References {
-			if def, ok := definitions[name]; ok && def >= 0 && def != id {
-				references[name]++
-			}
-		}
 	}
 	links := make(map[filePair]affinityEdge)
 	record := func(from, to, score int, reason string) {
@@ -191,28 +174,6 @@ func affinityGraph(ctx context.Context, files []model.Diff, profiles []fileProfi
 					}
 				}
 			}
-		}
-		for _, name := range facts[id].References {
-			other, found := definitions[name]
-			if !found || other < 0 || other == id || references[name] > maxEvidenceFanout {
-				continue
-			}
-			key := pair(id, other)
-			peer := profiles[other]
-			score := 60
-			// A simple name does not identify a package or module.
-			if info.dir == peer.dir && info.ext == peer.ext && len(name) >= 6 && shared[key] >= 2 {
-				score = syntaxAffinity
-			}
-			record(other, id, score, "")
-			edge := links[key]
-			// Keep both directions even when a stronger edge wins the routing score.
-			caller := 0
-			if id == key.right {
-				caller = 1
-			}
-			edge.uses[caller] = append(edge.uses[caller], name)
-			links[key] = edge
 		}
 		if file.IsBinary || file.IsDeleted || len(file.Diff) > maxEvidenceFileBytes || len(file.Diff) > remaining {
 			continue

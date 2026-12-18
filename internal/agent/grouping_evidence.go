@@ -42,12 +42,8 @@ type sharedChange struct {
 }
 
 var changedName = regexp.MustCompile(`\b[A-Za-z_][A-Za-z0-9_]{3,63}\b`)
-var symbolName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,63}$`)
 
 func usefulSymbol(name string) bool {
-	if len(name) < 4 || !symbolName.MatchString(name) {
-		return false
-	}
 	switch strings.ToLower(name) {
 	case "func", "function", "class", "interface", "struct", "return", "switch", "case", "else", "catch", "while",
 		"type", "const", "import", "export", "public", "private", "static", "self", "this", "null", "none", "true", "false",

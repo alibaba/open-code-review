@@ -540,7 +540,7 @@ func TestDispatchOversizedPlanGuidance(t *testing.T) {
 
 func TestRenderedSplitKeepsRelatedPairs(t *testing.T) {
 	files := []model.Diff{{NewPath: "a.go"}, {NewPath: "b.go"}, {NewPath: "a_test.go"}, {NewPath: "b_test.go"}}
-	analysis := analyzeGrouping(t.Context(), files, 10000, nil)
+	analysis := analyzeGrouping(t.Context(), files, 10000)
 	analysis.promptFits = func(group []model.Diff) bool { return len(group) <= 2 }
 	groups := analysis.validate([]indexGroup{{"all", []int{0, 1, 2, 3}}})
 	if len(groups) != 2 || fileGroupKey(groups[0].Diffs) != "a.go,a_test.go" || fileGroupKey(groups[1].Diffs) != "b.go,b_test.go" {

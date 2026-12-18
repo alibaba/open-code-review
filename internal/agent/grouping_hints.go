@@ -11,14 +11,13 @@ import (
 	"strings"
 
 	"github.com/alibaba/open-code-review/internal/diff"
-	"github.com/alibaba/open-code-review/internal/groupsyntax"
 )
 
 const (
 	evidenceHeader = "\n## Change evidence\n\n"
 	maxHintTokens  = 800
-	maxPairSymbols = 3
-	maxFileSymbols = 5
+	maxSharedNames = 3
+	maxConfigKeys  = 5
 )
 
 type groupingHints []string
@@ -29,19 +28,27 @@ func (h *groupingHints) add(format string, args ...any) {
 	}
 }
 
-func (a *groupingAnalysis) hints(facts map[int]groupsyntax.Facts) groupingHints {
+func (a *groupingAnalysis) hints() groupingHints {
 	if len(a.files) > maxEvidenceFiles {
 		return nil
 	}
 	var h groupingHints
-	used := make(map[string]bool)
-	h.addRelationships(a.edges, used)
-	if len(h) == maxEvidenceRows {
-		return h
+	for _, edge := range a.edges {
+		if edge.reason == "" {
+			continue
+		}
+		from, to := edge.left, edge.right
+		if edge.reverse {
+			from, to = to, from
+		}
+		h.add("[%d] %s [%d]", from, edge.reason, to)
+		if len(h) == maxEvidenceRows {
+			return h
+		}
 	}
 
 	// Do not promote bare values in configuration, data or prose to symbols.
-	eligible := make([]symbolSource, len(a.files))
+	eligible := make([]bool, len(a.files))
 	remaining := maxEvidenceBytes
 	for i, file := range a.files {
 		if file.IsBinary || file.IsDeleted || len(file.Diff) > maxEvidenceFileBytes {
@@ -52,30 +59,19 @@ func (a *groupingAnalysis) hints(facts map[int]groupsyntax.Facts) groupingHints 
 			break
 		}
 		ext := strings.ToLower(a.profiles[i].ext)
-		summary, source := changeSummary(file.Diff, ext)
-		eligible[i] = source
+		summary, allowNames := changeSummary(file.Diff, ext)
+		eligible[i] = allowNames
 		if summary != "" {
 			h.add("[%d] %s", i, summary)
 		}
 	}
-	// Prefer specific edits over generic overlaps. A symbol already named
-	// in a relationship does not need another definition or lexical hint.
+	// Prefer coordinated edits over generic overlaps when space is limited.
 	var shared []string
 	for _, row := range sharedChanges(a.postings) {
-		var names []string
-		for _, name := range row.names {
-			if used[name] || !codeName(row.files, name, facts, eligible) {
-				continue
-			}
-			names = append(names, name)
-			used[name] = true
-			if len(names) == maxPairSymbols {
-				break
-			}
-		}
-		if len(names) == 0 {
+		if slices.ContainsFunc(row.files, func(f nameOccurrence) bool { return !eligible[f.index] }) {
 			continue
 		}
+		names := row.names[:min(len(row.names), maxSharedNames)]
 		label, coordinated := changeLabel(row.files)
 		line := label + ": " + strings.Join(names, ", ")
 		if coordinated {
@@ -84,61 +80,10 @@ func (a *groupingAnalysis) hints(facts map[int]groupsyntax.Facts) groupingHints 
 			shared = append(shared, line)
 		}
 	}
-	for id, source := range eligible {
-		if !source.code {
-			continue
-		}
-		var names []string
-		for _, name := range facts[id].Definitions {
-			if !used[name] && usefulSymbol(name) && !slices.Contains(names, name) {
-				names = append(names, name)
-				if len(names) == maxFileSymbols {
-					break
-				}
-			}
-		}
-		if len(names) > 0 {
-			h.add("[%d] Changed definitions: %s", id, strings.Join(names, ", "))
-		}
-	}
 	for _, line := range shared {
 		h.add("%s", line)
 	}
 	return h
-}
-
-func (h *groupingHints) addRelationships(edges []affinityEdge, used map[string]bool) {
-	for _, e := range edges {
-		if len(*h) == maxEvidenceRows {
-			return
-		}
-		if e.reason != "" {
-			from, to := e.left, e.right
-			if e.reverse {
-				from, to = to, from
-			}
-			h.add("[%d] %s [%d]", from, e.reason, to)
-		}
-		for caller, names := range e.uses {
-			if len(names) == 0 {
-				continue
-			}
-			from, to := e.left, e.right
-			if caller == 1 {
-				from, to = to, from
-			}
-			var refs []string
-			for _, name := range names {
-				if len(refs) < maxPairSymbols && !slices.Contains(refs, name) {
-					refs = append(refs, name)
-					used[name] = true
-				}
-			}
-			if len(refs) > 0 {
-				h.add("[%d] possibly references [%d]: %s", from, to, strings.Join(refs, ", "))
-			}
-		}
-	}
 }
 
 func changeLabel(files []nameOccurrence) (string, bool) {
@@ -176,25 +121,6 @@ func commentPrefix(ext string) string {
 	return ""
 }
 
-type symbolSource struct{ code, lexical bool }
-
-func codeName(files []nameOccurrence, name string, facts map[int]groupsyntax.Facts, eligible []symbolSource) bool {
-	for _, f := range files {
-		if !eligible[f.index].code {
-			return false
-		}
-		info := facts[f.index]
-		if info.Clean && f.side&addedSide != 0 {
-			if !slices.Contains(info.References, name) && !slices.Contains(info.Definitions, name) {
-				return false
-			}
-		} else if !eligible[f.index].lexical {
-			return false
-		}
-	}
-	return true
-}
-
 var (
 	// Diff-only matching cannot establish the lexical state inside a block.
 	multilineDelimiter = regexp.MustCompile(`/\*|\*/|"""|\x27{3}`)
@@ -221,7 +147,7 @@ func commentDirective(text, ext string) bool {
 	return false
 }
 
-func changeSummary(patch, ext string) (string, symbolSource) {
+func changeSummary(patch, ext string) (summary string, allowNames bool) {
 	var key *regexp.Regexp
 	switch ext {
 	case ".json":
@@ -231,9 +157,9 @@ func changeSummary(patch, ext string) (string, symbolSource) {
 	}
 	prefix := commentPrefix(ext)
 	if key == nil && prefix == "" {
-		return "", symbolSource{}
+		return "", false
 	}
-	code := symbolSource{code: prefix != "", lexical: prefix != ""}
+	allowNames = prefix != ""
 	var keys []string
 	comments, other := false, false
 	// A gap can hide the start of a multiline literal on either side.
@@ -247,16 +173,16 @@ func changeSummary(patch, ext string) (string, symbolSource) {
 		newNext = max(1, hunk.NewStart) + hunk.NewCount
 		for _, line := range hunk.Lines {
 			if len(line.Content) > 4096 {
-				return "", symbolSource{code: code.code}
+				return "", false
 			}
-			if code.lexical && (multilineDelimiter.MatchString(line.Content) || strings.Count(line.Content, "`")%2 != 0) {
-				code.lexical = false
+			if allowNames && (multilineDelimiter.MatchString(line.Content) || strings.Count(line.Content, "`")%2 != 0) {
+				allowNames = false
 			}
 			if line.Type == diff.HunkContext {
 				continue
 			}
 			if key != nil {
-				if m := key.FindStringSubmatch(line.Content); m != nil && len(keys) < maxFileSymbols && !slices.Contains(keys, m[1]) {
+				if m := key.FindStringSubmatch(line.Content); m != nil && len(keys) < maxConfigKeys && !slices.Contains(keys, m[1]) {
 					keys = append(keys, m[1])
 				}
 				continue
@@ -272,11 +198,11 @@ func changeSummary(patch, ext string) (string, symbolSource) {
 			}
 		}
 	}
-	if continuous && comments && !other && code.lexical {
-		return "Comment-only change", symbolSource{}
+	if continuous && comments && !other && allowNames {
+		return "Comment-only change", false
 	}
 	if len(keys) > 0 {
-		return "Changed config keys: " + strings.Join(keys, ", "), symbolSource{}
+		return "Changed config keys: " + strings.Join(keys, ", "), false
 	}
-	return "", code
+	return "", allowNames
 }

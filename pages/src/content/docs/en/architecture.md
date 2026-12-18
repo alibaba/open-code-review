@@ -104,7 +104,7 @@ the full algorithm.
 
 ## Semantic file grouping
 
-[`groupDiffs`](https://github.com/alibaba/open-code-review/blob/main/internal/agent/grouping.go) dispatches a single file directly. For two or more files it first looks for related changes, such as matching source and test files, headers and implementations, and explicit file references. CGO builds can run Tree-sitter in a short-lived process on available file snapshots. Missing snapshots, unsupported languages, parser errors and builds without CGO use path and diff evidence instead.
+[`groupDiffs`](https://github.com/alibaba/open-code-review/blob/main/internal/agent/grouping.go) dispatches a single file directly. For two or more files, OCR uses paths and diff content to identify source and test pairs, matching headers and implementations, explicit file references, and identifiers changed across files.
 
 OCR groups clear changes locally. Two or three files with fewer than 200 changed lines usually stay together. A strongly linked pair can stay together above that threshold, but a chain of dependencies alone does not determine the partition. If the grouping is ambiguous, `GROUPING_TASK` can send the complete numbered file list and optional change evidence once, without patches.
 

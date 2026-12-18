@@ -11,7 +11,6 @@ import (
 	"testing"
 
 	"github.com/alibaba/open-code-review/internal/config/template"
-	"github.com/alibaba/open-code-review/internal/groupsyntax"
 	"github.com/alibaba/open-code-review/internal/model"
 )
 
@@ -126,7 +125,7 @@ func TestGroupingEvidenceDefault(test *testing.T) {
 	if !strings.Contains(messages[1].ExtractText(), groupingToolName) || !strings.Contains(messages[0].ExtractText(), groupingToolName) {
 		test.Fatal("missing grouping tool instruction")
 	}
-	hints := analyzeGrouping(test.Context(), diffs, 10000, nil).hints(nil)
+	hints := analyzeGrouping(test.Context(), diffs, 10000).hints()
 	if got := groupingMessages(diffs, *tpl, groupingPromptTokens(legacy), hints); !reflect.DeepEqual(got, legacy) {
 		test.Fatal("optional evidence displaced the file list")
 	}
@@ -141,7 +140,7 @@ func TestGroupingEvidenceDefault(test *testing.T) {
 	if client.called {
 		test.Fatal("canceled grouping reached the provider")
 	}
-	if got := groupingMessages(diffs[:2], *tpl, 10000, analyzeGrouping(test.Context(), diffs[:2], 10000, nil).hints(nil)); strings.Contains(got[1].ExtractText(), evidenceHeader) {
+	if got := groupingMessages(diffs[:2], *tpl, 10000, analyzeGrouping(test.Context(), diffs[:2], 10000).hints()); strings.Contains(got[1].ExtractText(), evidenceHeader) {
 		test.Fatal("unrelated changes generated evidence")
 	}
 }
@@ -182,7 +181,7 @@ func TestGroupingTextAloneCannotEstablishMove(t *testing.T) {
 			if tc.mixed {
 				files = append(files, model.Diff{NewPath: "caller.go", Diff: "@@ -1 +1 @@\n-RunTask(TaskState, 1)\n+RunTask(TaskState, 2)"})
 			}
-			a := analyzeGrouping(t.Context(), files, 0, nil)
+			a := analyzeGrouping(t.Context(), files, 0)
 			if _, certain := a.localGroups(groupingSkipTemplate(0, 0), 10); certain {
 				t.Fatal("weak textual evidence resolved the entire partition")
 			}
@@ -195,31 +194,11 @@ func TestGroupingDocstringMove(t *testing.T) {
 		{NewPath: "old.py", Diff: "@@ -20 +19,0 @@\n-BuildClient(DefaultOptions)"},
 		{NewPath: "new.py", Diff: "@@ -19,0 +20 @@\n+BuildClient(DefaultOptions)"},
 	}
-	for _, facts := range []map[int]groupsyntax.Facts{nil, {1: {Clean: true}}} {
-		a := analyzeGrouping(t.Context(), files, 0, facts)
-		if groups, certain := a.localGroups(groupingSkipTemplate(2, 200), 200); certain || len(groups) != 2 {
-			t.Fatal("a possible move inside a string decided the partition")
-		}
-		hints := strings.Join(a.hints(facts), "\n")
-		if strings.Contains(hints, "Possible migration") != (facts == nil) {
-			t.Fatalf("unexpected hints: %q", hints)
-		}
+	a := analyzeGrouping(t.Context(), files, 0)
+	if groups, certain := a.localGroups(groupingSkipTemplate(2, 200), 200); certain || len(groups) != 2 {
+		t.Fatal("a possible move inside a string decided the partition")
 	}
-}
-
-func TestGroupingTruncatedSyntaxUsesDiff(t *testing.T) {
-	var calls strings.Builder
-	for i := range 128 {
-		fmt.Fprintf(&calls, "Call%d();", i)
-	}
-	source := "package demo\nfunc Run() {" + calls.String() + "BuildClient() }"
-	files := []model.Diff{
-		{NewPath: "reader.go", NewFileContent: source, Diff: "@@ -0,0 +1,2 @@\n+" + strings.ReplaceAll(source, "\n", "\n+")},
-		{NewPath: "client.go", NewFileContent: "package demo\nfunc BuildClient() {}", Diff: "@@ -0,0 +1,2 @@\n+package demo\n+func BuildClient() {}"},
-	}
-	facts := groupsyntax.Extract(t.Context(), files)
-	hints := analyzeGrouping(t.Context(), files, 0, facts).hints(facts)
-	if !strings.Contains(strings.Join(hints, "\n"), "[0, 1] Added: BuildClient") {
-		t.Fatalf("lost a shared name to incomplete syntax: %v", hints)
+	if !strings.Contains(strings.Join(a.hints(), "\n"), "Possible migration") {
+		t.Fatal("expected a tentative migration hint")
 	}
 }

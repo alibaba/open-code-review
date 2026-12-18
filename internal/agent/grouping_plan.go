@@ -9,7 +9,6 @@ import (
 	"strings"
 
 	"github.com/alibaba/open-code-review/internal/config/template"
-	"github.com/alibaba/open-code-review/internal/groupsyntax"
 	"github.com/alibaba/open-code-review/internal/llm"
 	"github.com/alibaba/open-code-review/internal/model"
 )
@@ -28,7 +27,7 @@ type groupingAnalysis struct {
 	promptFits func([]model.Diff) bool
 }
 
-func analyzeGrouping(ctx context.Context, files []model.Diff, limit int, facts map[int]groupsyntax.Facts) *groupingAnalysis {
+func analyzeGrouping(ctx context.Context, files []model.Diff, limit int) *groupingAnalysis {
 	a := &groupingAnalysis{files: files, limit: limit}
 	for _, file := range files {
 		if ctx.Err() != nil {
@@ -41,7 +40,7 @@ func analyzeGrouping(ctx context.Context, files []model.Diff, limit int, facts m
 		a.profiles = append(a.profiles, info)
 	}
 	a.postings = namePostings(ctx, files)
-	a.edges = affinityGraph(ctx, files, a.profiles, facts, a.postings)
+	a.edges = affinityGraph(ctx, files, a.profiles, a.postings)
 	return a
 }
 

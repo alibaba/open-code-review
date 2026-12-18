@@ -66,7 +66,7 @@ Token harcamadan tüm filtre sonucunu görmek için `ocr review --preview` çal�
 
 ## Anlamsal dosya gruplama {#semantic-file-grouping}
 
-`groupDiffs` tek dosyayı doğrudan incelemeye gönderir. Birden fazla dosya varsa uygulama ile testler, başlıklar ile kaynak kod ve açık dosya başvuruları arasındaki ilişkileri yerel olarak arar. CGO derlemeleri, mevcut anlık görüntüleri kısa ömürlü ayrı bir süreçte Tree-sitter ile inceleyebilir. CGO kapalıysa, görüntü yoksa, dil desteklenmiyorsa veya ayrıştırma başarısız olursa yollar ve diff kullanılır.
+`groupDiffs` tek dosyayı doğrudan incelemeye gönderir. Birden fazla dosya varsa OCR, dosya yollarını ve diff içeriğini kullanarak uygulama ve test çiftlerini, eşleşen başlık ve kaynak dosyalarını, açık dosya başvurularını ve birden çok dosyada değişen tanımlayıcıları belirler.
 
 OCR belirgin grupları yerel olarak oluşturur. Toplamda 200 satırdan az değişen 2–3 dosya genellikle birlikte incelenir. Güçlü bir bağı olan iki dosya bu eşiğin üzerinde de birlikte kalabilir, ancak bir bağımlılık zinciri tek başına tüm dosyaları birleştirmek için yeterli değildir. Gruplama belirsizse `GROUPING_TASK` numaralı dosya listesinin tamamını ve isteğe bağlı değişiklik ipuçlarını tek istekte gönderebilir. Yama metni gönderilmez.
 

@@ -15,7 +15,6 @@ import (
 
 	"github.com/alibaba/open-code-review/internal/config/template"
 	"github.com/alibaba/open-code-review/internal/diff"
-	"github.com/alibaba/open-code-review/internal/groupsyntax"
 	"github.com/alibaba/open-code-review/internal/llm"
 	"github.com/alibaba/open-code-review/internal/llmloop"
 	"github.com/alibaba/open-code-review/internal/model"
@@ -27,7 +26,6 @@ type groupingFixture struct {
 	Proposal []groupingResponse `json:"proposal"`
 	Files    []struct {
 		Patch       string `json:"diff"`
-		Source      string `json:"new_file_content"`
 		Fingerprint string `json:"fingerprint"`
 	} `json:"files"`
 }
@@ -97,7 +95,6 @@ func replayGrouping(test *testing.T, fixture groupingFixture, tpl template.Templ
 		if len(parsed) != 1 || parsed[0].IsDeleted || parsed[0].IsBinary || reviewItemFingerprint(fixture.Mode, parsed[0]) != file.Fingerprint {
 			test.Fatalf("%s: invalid selected patch %d", fixture.CaseID, index)
 		}
-		parsed[0].NewFileContent = file.Source
 		diffs = append(diffs, parsed[0])
 		indices = append(indices, &index)
 	}
@@ -183,18 +180,11 @@ func replayGrouping(test *testing.T, fixture groupingFixture, tpl template.Templ
 }
 
 func logGroupingMetrics(test *testing.T, caseID string, diffs []model.Diff, partition [][]int, limit int) {
-	facts := groupsyntax.Extract(test.Context(), diffs)
-	plan := analyzeGrouping(test.Context(), diffs, limit, facts)
+	plan := analyzeGrouping(test.Context(), diffs, limit)
 	metrics := struct {
 		Case                                  string
-		Native                                []int
 		Strong, Retained, CutCost, Singletons int
 	}{Case: caseID}
-	for id := range diffs {
-		if facts[id].Clean {
-			metrics.Native = append(metrics.Native, id)
-		}
-	}
 	owners := make([]int, len(diffs))
 	for index, members := range partition {
 		if len(members) == 1 {
