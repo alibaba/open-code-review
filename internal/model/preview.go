@@ -38,6 +38,10 @@ const (
 	ExcludeBinary       ExcludeReason = "binary"
 	ExcludeTooLarge     ExcludeReason = "too_large"
 	ExcludeSnapshotSize ExcludeReason = "snapshot_size_limit"
+	// ExcludeUnchanged is a diff without a single hunk: a pure rename, a
+	// mode-only change or an empty new file. Like deleted, it carries no new
+	// content to review.
+	ExcludeUnchanged ExcludeReason = "unchanged"
 )
 
 func (r ExcludeReason) Description() string {
@@ -61,7 +65,7 @@ func (omitted SnapshotOmissions) ReadError(name string) error {
 func (r ExcludeReason) IsExclusion() bool {
 	switch r {
 	case ExcludeUserRule, ExcludeExtension, ExcludeDefaultPath, ExcludeSecret,
-		ExcludeProviderDirectory, ExcludeGitignore, ExcludeDeleted, ExcludeBinary, ExcludeTooLarge, ExcludeSnapshotSize:
+		ExcludeProviderDirectory, ExcludeGitignore, ExcludeDeleted, ExcludeBinary, ExcludeTooLarge, ExcludeSnapshotSize, ExcludeUnchanged:
 		return true
 	default:
 		return false

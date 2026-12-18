@@ -89,6 +89,7 @@ Dışlama nedenleri [dosya filtresindeki](../review-rules/#how-files-are-filtere
 | `gitignore` | Deponun `.gitignore` dosyası bu dosyayla eşleşiyor ve bir `include` kuralı bunu geçersiz kılamaz. Dosyanın incelenmesi gerekiyorsa kalıbı kaldırın veya daraltın. Commit ve aralık incelemelerinde izlenen dosyalar da eşleşir, bu yüzden kural eklenmeden önce commit edilmiş bir dosya yine dışlanır. Çalışma alanı modunda izlenen dosyalardaki değişikliklere `.gitignore` uygulanmaz. |
 | `deleted` | İncelenecek yeni içerik yoktur. |
 | `too_large` | Fark tek başına `max_tokens` değerinin %80'ini aşar. `--max-tokens` veya kayıtlı `max_tokens` değerini artırın ya da değişikliği küçük commit'lere bölün. |
+| `unchanged` | Yapılacak bir şey yok — dosya yalnızca yeniden adlandırıldı, modu değişti ya da boş olarak eklendi; incelenecek değişmiş satır yok. |
 
 ### Özel kuralım uygulanmıyor {#my-custom-rule-isn-t-firing}
 

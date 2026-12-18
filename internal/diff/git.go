@@ -582,6 +582,9 @@ func untrackedBinaryDiff(path string) string {
 }
 
 func untrackedFilePatch(path string, content []byte) string {
+	if len(content) == 0 {
+		return fmt.Sprintf("diff --git a/%s b/%s\nnew file mode 100644\n", path, path)
+	}
 	if looksBinary(content) {
 		return untrackedBinaryDiff(path)
 	}
