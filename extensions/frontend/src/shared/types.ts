@@ -84,6 +84,8 @@ export interface FileChange {
 }
 
 export interface GitState {
+  // Only hosts with a selectable workspace expose the project picker.
+  workspaceFolder?: { name: string; path: string };
   branches: string[];
   currentBranch: string;
   recentCommits: CommitInfo[];

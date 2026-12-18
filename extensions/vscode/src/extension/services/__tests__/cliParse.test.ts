@@ -375,10 +375,10 @@ describe('parseLogLine', () => {
     expect(parseLogLine('[ocr] Reviewing src/a.ts')).toEqual({ text: '[ocr] Reviewing src/a.ts', level: 'info' });
   });
   it('classifies a line containing Retrying as warn', () => {
-    expect(parseLogLine('[llm] Retrying in 1.46s (attempt 1/3)').level).toBe('warn');
+    expect(parseLogLine('[llm] Retrying in 1.46s (attempt 1/3)')?.level).toBe('warn');
   });
   it('classifies a line containing WARNING as warn', () => {
-    expect(parseLogLine('[ocr] WARNING [x] f: m').level).toBe('warn');
+    expect(parseLogLine('[ocr] WARNING [x] f: m')?.level).toBe('warn');
   });
   it('returns null for a blank line', () => {
     expect(parseLogLine('   ')).toBeNull();
