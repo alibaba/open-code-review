@@ -2253,9 +2253,25 @@ function testValidateRejectsProviderMisuse() {
       /remove llm_extra_body/,
     ],
     ["no model", { llm_provider: "bedrock" }, /llm_model is required with llm_provider: bedrock/],
+    // The default passed with different spacing or key order is the same body,
+    // so it must not trip the conflict check; malformed JSON is refused.
+    [
+      "an equivalent extra body left set",
+      { llm_provider: "bedrock", llm_model: "contract-model", llm_extra_body: '{"thinking":  {  "type" : "disabled" }}' },
+      null,
+    ],
+    [
+      "a malformed extra body left set",
+      { llm_provider: "bedrock", llm_model: "contract-model", llm_extra_body: '{"thinking": ' },
+      /llm_extra_body is not valid JSON/,
+    ],
   ];
   for (const [label, overrides, expected] of cases) {
     const run = runValidate(overrides);
+    if (expected === null) {
+      assert.strictEqual(run.result.status, 0, `${label} must be accepted; ${run.description}`);
+      continue;
+    }
     assert.notStrictEqual(run.result.status, 0, `${label} must be rejected; ${run.description}`);
     assert.match(
       `${run.result.stdout}\n${run.result.stderr}`,
@@ -2268,12 +2284,23 @@ function testValidateRejectsProviderMisuse() {
 function testProviderValidationTracksExtraBodyDefault() {
   const validate = stepNamed("Validate inputs");
   assert.ok(validate, "action.yml must retain the Validate inputs step");
-  const literal = validate.run.match(/LLM_EXTRA_BODY_INPUT" != '([^']*)'/);
-  assert.ok(literal, "Validate inputs must compare llm_extra_body against the input default");
+  // The baseline is the literal default carried in env (quoting stays out of
+  // the script) — never `${{ inputs.llm_extra_body }}`, which is the value
+  // being judged and would accept everything. The comparison is JSON, not a
+  // literal match.
+  assert.ok(
+    validate.env.LLM_EXTRA_BODY_DEFAULT !== undefined,
+    "Validate inputs must carry the llm_extra_body baseline in env"
+  );
   assert.strictEqual(
-    literal[1],
+    validate.env.LLM_EXTRA_BODY_DEFAULT,
     INPUTS.llm_extra_body.default,
-    "the llm_extra_body value a provider run accepts must match the input default; change both together"
+    "the llm_extra_body baseline must equal the input default; change both together"
+  );
+  assert.match(
+    validate.run,
+    /normalize\(body\) === normalize\(baseline\)/,
+    "the llm_extra_body comparison must be key-order- and spacing-insensitive JSON"
   );
 }
 

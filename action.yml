@@ -10,14 +10,18 @@ branding:
 inputs:
   llm_url:
     description: >-
-      LLM API endpoint URL (mapped to env OCR_LLM_URL). Not used with
-      llm_provider, and rejected when set alongside it.
-    required: true
+      LLM API endpoint URL (mapped to env OCR_LLM_URL). Required for llm-block
+      runs; with llm_provider it is not read, and rejected when set alongside
+      it. Kept optional here rather than conditionally required because a
+      caller relying on the resolver's Claude-Code-environment or shell-rc
+      strategies passes it empty today.
+    required: false
   llm_auth_token:
     description: >-
-      LLM auth token (mapped to env OCR_LLM_TOKEN). Not used with
-      llm_provider, and rejected when set alongside it.
-    required: true
+      LLM auth token (mapped to env OCR_LLM_TOKEN). Required for llm-block
+      runs; with llm_provider it is not read, and rejected when set alongside
+      it.
+    required: false
   llm_model:
     description: >-
       Model name (mapped to env OCR_LLM_MODEL). With llm_provider it becomes
@@ -26,13 +30,15 @@ inputs:
     required: true
   llm_use_anthropic:
     description: >-
-      Selects the LLM protocol (mapped to env OCR_USE_ANTHROPIC). An explicitly supplied empty
-      string, true, 1, or yes selects Anthropic
+      Selects the LLM protocol (mapped to env OCR_USE_ANTHROPIC). An explicitly
+      supplied empty string, true, 1, or yes selects Anthropic
       case-insensitively; every other value selects the OpenAI-compatible
       protocol, preserving the CLI environment contract. Ignored when
       llm_protocol names the protocol explicitly, and ignored entirely with
-      llm_provider (the provider preset carries its own protocol).
-    required: true
+      llm_provider (the provider preset carries its own protocol) — a
+      provider run neither reads nor rejects it, so callers migrating to
+      bedrock can leave it or drop it.
+    required: false
   llm_protocol:
     description: >-
       Explicit LLM protocol written to `llm.protocol`: anthropic, openai or
@@ -505,6 +511,11 @@ runs:
         LLM_AUTH_HEADER_INPUT: ${{ inputs.llm_auth_header }}
         LLM_EXTRA_HEADERS_INPUT: ${{ inputs.llm_extra_headers }}
         LLM_EXTRA_BODY_INPUT: ${{ inputs.llm_extra_body }}
+        # The JSON-comparison baseline for the provider conflict check: the
+        # known input default as a literal, kept in env so quoting stays out
+        # of the script. The literal must match the llm_extra_body default; a
+        # contract test keeps the two in step.
+        LLM_EXTRA_BODY_DEFAULT: '{"thinking": {"type": "disabled"}}'
       shell: bash
       run: |
         case "$INCREMENTAL_OVERLAP_MODE" in
@@ -616,10 +627,17 @@ runs:
             exit 1
             ;;
         esac
-        # Passed through untouched: the CLI refuses a region with whitespace in
-        # it, and quietly trimming or stripping one would turn a typo into a
-        # different region.
+        # Shape-checked here rather than left to the CLI: this value reaches
+        # `ocr config set` as argv, but only after the shell has parsed it, so
+        # a malformed value must be refused before anything interpolates it.
+        # AWS region names are letters, digits and hyphens (e.g. us-west-2);
+        # anything else is a typo or an injection attempt, and quietly passing
+        # it through would let the CLI error surface far from the input.
         NORMALIZED_AWS_REGION="$AWS_REGION_INPUT"
+        if [ -n "$NORMALIZED_AWS_REGION" ] && [[ ! "$NORMALIZED_AWS_REGION" =~ ^[A-Za-z0-9-]+$ ]]; then
+          echo "::error::aws_region must be a plain region name (letters, digits, hyphens; e.g. us-west-2)"
+          exit 1
+        fi
         if [ -z "$NORMALIZED_LLM_PROVIDER" ]; then
           if [ -n "$NORMALIZED_AWS_REGION" ]; then
             echo "::error::aws_region requires llm_provider: bedrock"
@@ -631,8 +649,8 @@ runs:
           # and silently not apply — and an endpoint or a token among them is
           # how a caller ends up reviewing with a model it did not choose. Fail
           # instead of letting the provider win quietly. llm_use_anthropic is
-          # deliberately not listed: its empty value means "anthropic" on the
-          # llm path, and it carries neither an endpoint nor a secret.
+          # deliberately not listed: it carries neither an endpoint nor a
+          # secret, and a provider run neither reads nor rejects it.
           PROVIDER_CONFLICTS=()
           [ -n "$LLM_URL_INPUT" ] && PROVIDER_CONFLICTS+=(llm_url)
           [ -n "$LLM_AUTH_TOKEN_INPUT" ] && PROVIDER_CONFLICTS+=(llm_auth_token)
@@ -642,10 +660,36 @@ runs:
           [ -n "$LLM_REASONING_EFFORT_INPUT" ] && PROVIDER_CONFLICTS+=(llm_reasoning_effort)
           # llm_extra_body ships a non-empty default a caller normally leaves
           # alone, so only a value that differs from it is a conflict. The
-          # literal must match the input default; a contract test keeps the two
-          # in step.
-          if [ -n "$LLM_EXTRA_BODY_INPUT" ] && [ "$LLM_EXTRA_BODY_INPUT" != '{"thinking": {"type": "disabled"}}' ]; then
-            PROVIDER_CONFLICTS+=(llm_extra_body)
+          # baseline is the literal default, not `${{ inputs.llm_extra_body }}`
+          # — that expression is the value being judged, and comparing a value
+          # to itself would accept everything. Compared as JSON, not as a
+          # literal: spacing and key order do not change what the resolver
+          # would merge, and rejecting an equivalent body would be noise. node
+          # does the parse (guaranteed on PATH by the Actions runtime);
+          # malformed JSON is refused the same way Configure OCR would refuse
+          # it later.
+          if [ -n "$LLM_EXTRA_BODY_INPUT" ]; then
+            EXTRA_BODY_VERDICT="$(printf '%s' "$LLM_EXTRA_BODY_INPUT" | node -e '
+              let raw = "";
+              process.stdin.on("data", (chunk) => (raw += chunk)).on("end", () => {
+                let body;
+                try {
+                  body = JSON.parse(raw);
+                } catch (error) {
+                  console.error(`::error::llm_extra_body is not valid JSON: ${error.message}`);
+                  process.exit(1);
+                }
+                if (body === null || typeof body !== "object" || Array.isArray(body)) {
+                  console.error("::error::llm_extra_body must be a JSON object");
+                  process.exit(1);
+                }
+                const normalize = (b) => JSON.stringify(Object.entries(b).sort(([a], [c]) => (a < c ? -1 : 1)));
+                const baseline = JSON.parse(process.env.LLM_EXTRA_BODY_DEFAULT);
+                process.stdout.write(normalize(body) === normalize(baseline) ? "same" : "differs");
+              });')" || exit 1
+            if [ "$EXTRA_BODY_VERDICT" = "differs" ]; then
+              PROVIDER_CONFLICTS+=(llm_extra_body)
+            fi
           fi
           if [ ${#PROVIDER_CONFLICTS[@]} -gt 0 ]; then
             echo "::error::llm_provider: bedrock does not read the llm block; remove ${PROVIDER_CONFLICTS[*]} (llm_use_anthropic is ignored)"
@@ -672,6 +716,10 @@ runs:
       shell: bash
       env:
         OCR_VERSION: ${{ inputs.ocr_version }}
+        # Step outputs from Validate inputs, via env rather than inline shell
+        # interpolation: a value with shell metacharacters must never become
+        # script text, and env keeps the value as data.
+        OCR_PROVIDER: ${{ steps.validate.outputs.provider }}
         # The action installs the OCR runtime itself, so the launcher's
         # detached self-updater must not npm-replace that install mid-run:
         # the concurrent global reinstall can briefly remove the ocr shim
@@ -724,10 +772,9 @@ runs:
         # The bedrock provider (native SigV4 auth) shipped in v1.9.8 (#705); on
         # an older release `ocr config set provider bedrock` fails with an
         # unknown-provider error that reads like a typo rather than a version
-        # floor. Same gate shape as the two inputs above. Read from the
-        # Validate step output: step-scoped, so a second use of the action in
-        # the same job cannot inherit the first one's provider.
-        if [ -n "${{ steps.validate.outputs.provider }}" ] &&
+        # floor. Same gate shape as the two inputs above. The provider reaches
+        # this step through env, never as inline shell text.
+        if [ -n "$OCR_PROVIDER" ] &&
           (( OCR_VERSION_MAJOR < 1 || (OCR_VERSION_MAJOR == 1 && OCR_VERSION_MINOR < 9) ||
              (OCR_VERSION_MAJOR == 1 && OCR_VERSION_MINOR == 9 && OCR_VERSION_PATCH < 8) )); then
           echo "::error::The llm_provider input requires OpenCodeReview v1.9.8 or newer"
@@ -754,6 +801,11 @@ runs:
         OCR_LLM_AUTH_HEADER: ${{ inputs.llm_auth_header }}
         OCR_EXTRA_BODY: ${{ inputs.llm_extra_body }}
         OCR_LANGUAGE: ${{ inputs.language }}
+        # Step outputs from Validate inputs, via env rather than inline shell
+        # interpolation: a value with shell metacharacters must never become
+        # script text, and env keeps the value as data.
+        OCR_PROVIDER: ${{ steps.validate.outputs.provider }}
+        OCR_AWS_REGION_STEP: ${{ steps.validate.outputs.aws_region }}
       shell: bash
       run: |
         # A built-in provider that authenticates from the job's own credential
@@ -764,17 +816,16 @@ runs:
         # global request-timeout override after whichever strategy resolves,
         # provider included, so llm_timeout keeps working on this path. The
         # provider preset carries the base URL, the protocol and the credential
-        # chain; the model belongs to the provider's own entry. Read from the
-        # Validate step output: step-scoped, so a second use of the action in
-        # the same job cannot inherit the first one's provider.
-        if [ -n "${{ steps.validate.outputs.provider }}" ]; then
+        # chain; the model belongs to the provider's own entry. Provider and
+        # region arrive through env — argv to `ocr`, never shell text.
+        if [ -n "$OCR_PROVIDER" ]; then
           # `ocr config set provider` clears cfg.Model when the name changes
           # (config_cmd.go: `if cfg.Provider != value { cfg.Model = "" }`), so
           # provider must be set BEFORE model — reversed, the model below
           # would land on the previously active provider's entry.
-          ocr config set provider "${{ steps.validate.outputs.provider }}"
-          if [ -n "${{ steps.validate.outputs.aws_region }}" ]; then
-            ocr config set "providers.${{ steps.validate.outputs.provider }}.aws_region" "${{ steps.validate.outputs.aws_region }}"
+          ocr config set provider "$OCR_PROVIDER"
+          if [ -n "$OCR_AWS_REGION_STEP" ]; then
+            ocr config set "providers.${OCR_PROVIDER}.aws_region" "$OCR_AWS_REGION_STEP"
           fi
           # After provider: `ocr config set model` writes the active provider's
           # entry, which is where a provider run reads its model from.
