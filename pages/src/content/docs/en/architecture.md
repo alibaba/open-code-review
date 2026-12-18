@@ -106,7 +106,7 @@ the full algorithm.
 
 [`groupDiffs`](https://github.com/alibaba/open-code-review/blob/main/internal/agent/grouping.go) dispatches a single file directly. For two or more files, OCR uses paths and diff content to identify source and test pairs, matching headers and implementations, explicit file references, and identifiers changed across files.
 
-OCR groups clear changes locally. Two or three files with fewer than 200 changed lines usually stay together. A strongly linked pair can stay together above that threshold, but a chain of dependencies alone does not determine the partition. If the grouping is ambiguous, `GROUPING_TASK` can send the complete numbered file list and optional change evidence once, without patches.
+By default, OCR groups two or three files locally. It usually combines them if additions and deletions total fewer than 200 lines. At 200 lines or more, it keeps strong links together and reviews the remaining files separately. With four or more files, OCR can still resolve clear groups locally. If the grouping is ambiguous, `GROUPING_TASK` can send the complete numbered file list and optional change evidence once, without patches.
 
 The model calls `submit_review_groups` once. Failure keeps the local groups. Each file belongs to exactly one group. `groupingAnalysis.validate` splits proposals only to respect the ten-file cap or estimated prompt budget.
 

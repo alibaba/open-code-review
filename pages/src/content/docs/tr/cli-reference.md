@@ -717,7 +717,7 @@ PowerShell profilinize `ocr.ps1` dosyasını dot-source eden bir satır ekleyin.
 - Farkı tek başına `MAX_TOKENS` değerinin (varsayılan `200000`) %80'ini aşan dosya LLM çağrısından önce atlanır. Günlüğe yazılır ancak çalıştırmayı başarısız kılmaz.
 - `MAX_TOKENS` yalnızca **istemi** sınırlar. Çıktı ayrı `MAX_COMPLETION_TOKENS` (`16384`) ile sınırlıdır; büyük bağlamlı model için `--max-tokens` artırmak çıktı maliyetini artırmaz.
 - Değişen satırlar hem `PLAN_MODE_LINE_THRESHOLD` (gruptaki en büyük dosyada `50`) hem `PLAN_MODE_GROUP_LINE_THRESHOLD` (2+ dosyalı grubun toplamında `100`) altında kalırsa planlama **otomatik atlanır**.
-- `ocr review` belirgin grupları yerel olarak oluşturur. Diğer durumlarda seçili tüm dosyalar için bir `submit_review_groups` çağrısı isteyebilir. Hata olursa yerel gruplar kullanılır.
+- Varsayılan olarak `ocr review`, yalnızca en az 4 dosya varsa ve gruplama belirsizse seçili tüm dosyalar için bir `submit_review_groups` çağrısı isteyebilir. Hata olursa yerel gruplar kullanılır.
 - İnceleme yüzeysel geliyorsa `--effort high` kolay bir kalite ayarıdır. Hızlı genel kontrol istiyorsanız `--effort low`, varsayılana göre maliyeti kabaca yarıya indirir.
 
 ## Ayrıca bkz. {#see-also}

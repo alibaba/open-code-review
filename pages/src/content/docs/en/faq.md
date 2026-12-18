@@ -360,7 +360,7 @@ Common levers:
   requests reached", expect cost per group to grow roughly linearly.
 - Memory compression itself is an LLM call. Long subtasks pay for
   compression rounds in addition to review rounds.
-- Ambiguous multi-file changes can add one grouping request before parallel review. Even a short `submit_review_groups` call can involve substantial reasoning. Check duration and output tokens in the session viewer.
+- Changes with four or more files and no clear grouping can add one grouping request before parallel review. Even a short `submit_review_groups` call can involve substantial reasoning. Check duration and output tokens in the session viewer.
 
 ### How do I reduce LLM calls?
 

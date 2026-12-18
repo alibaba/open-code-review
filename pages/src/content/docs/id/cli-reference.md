@@ -969,11 +969,7 @@ teknik dot-sourcing.
   diterapkan pada satu berkas terbesar di grup) dan
   `PLAN_MODE_GROUP_LINE_THRESHOLD` (`100`, diterapkan pada total perubahan
   di grup yang terdiri dari setidaknya dua berkas).
-- `ocr review` mengelompokkan berkas secara lokal jika pembagiannya jelas.
-  Jika tidak, OCR dapat meminta model memanggil `submit_review_groups` sekali
-  untuk seluruh daftar berkas terpilih, dengan petunjuk opsional tentang
-  hubungan antarberkas. Jika permintaan gagal atau jawaban tidak valid,
-  OCR menggunakan hasil pengelompokan lokal.
+- Secara default, `ocr review` hanya meminta model memanggil `submit_review_groups` sekali untuk seluruh daftar berkas jika ada setidaknya empat berkas yang perlu ditinjau dan pengelompokannya belum jelas. Jika permintaan gagal, OCR menggunakan hasil pengelompokan lokal.
 - `--effort high` adalah cara paling hemat untuk meningkatkan kualitas jika
   peninjauan terasa kurang mendalam. `--effort low` mengurangi biaya kira-kira
   separuh dari default jika hanya perlu pemeriksaan singkat.

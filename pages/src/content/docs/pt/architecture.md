@@ -106,7 +106,7 @@ o algoritmo completo.
 
 `groupDiffs` envia um único arquivo diretamente para revisão. Com dois ou mais arquivos, o OCR usa os caminhos e o conteúdo do diff para identificar pares de implementação e teste, cabeçalhos e arquivos-fonte correspondentes, referências explícitas a arquivos e identificadores alterados em vários arquivos.
 
-O OCR resolve agrupamentos claros localmente. Dois ou três arquivos com menos de 200 linhas alteradas costumam ficar juntos. Um par com forte ligação pode ficar junto acima desse limite, mas uma cadeia de dependências não basta para reunir todos os arquivos. Em casos ambíguos, `GROUPING_TASK` pode enviar uma solicitação com a lista numerada completa e pistas opcionais sobre as alterações, sem os patches.
+Por padrão, o OCR agrupa dois ou três arquivos localmente. Se a soma das adições e exclusões for inferior a 200 linhas, normalmente os revisa juntos. A partir de 200 linhas, mantém juntos os arquivos fortemente relacionados e revisa os demais separadamente. Se houver quatro ou mais arquivos e o agrupamento for ambíguo, `GROUPING_TASK` pode enviar uma solicitação com a lista numerada completa e pistas opcionais sobre as alterações, sem os patches.
 
 O modelo chama `submit_review_groups` uma vez. Em caso de falha, vale a divisão local. Cada arquivo pertence a um único grupo. `groupingAnalysis.validate` só divide uma proposta se ela ultrapassar dez arquivos ou o orçamento estimado do prompt.
 

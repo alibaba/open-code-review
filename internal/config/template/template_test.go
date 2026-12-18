@@ -253,8 +253,8 @@ func TestLoadDefault_FieldsPopulated(t *testing.T) {
 	if tpl.PlanModeLineThreshold != 50 {
 		t.Errorf("PlanModeLineThreshold = %d, want 50", tpl.PlanModeLineThreshold)
 	}
-	if tpl.GroupingMinFiles != 2 {
-		t.Errorf("GroupingMinFiles = %d, want 2", tpl.GroupingMinFiles)
+	if tpl.GroupingMinFiles != 4 {
+		t.Errorf("GroupingMinFiles = %d, want 4", tpl.GroupingMinFiles)
 	}
 	if tpl.GroupingBundleLineThreshold != 200 {
 		t.Errorf("GroupingBundleLineThreshold = %d, want 200", tpl.GroupingBundleLineThreshold)

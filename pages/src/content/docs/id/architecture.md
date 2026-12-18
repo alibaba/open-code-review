@@ -68,7 +68,7 @@ Jalankan `ocr review --preview` untuk melihat seluruh hasil penyaringan tanpa me
 
 `groupDiffs` langsung mengirim satu berkas untuk ditinjau. Untuk dua berkas atau lebih, OCR menggunakan path dan isi diff untuk mengenali pasangan implementasi dan pengujian, pasangan header dan kode sumber, referensi berkas eksplisit, serta pengenal yang berubah di beberapa berkas.
 
-OCR mengelompokkan perubahan yang jelas secara lokal. Dua atau tiga berkas dengan total perubahan kurang dari 200 baris biasanya ditinjau bersama. Dua berkas yang berkaitan erat dapat tetap digabung di atas ambang itu, tetapi rantai dependensi saja tidak cukup untuk menggabungkan semua berkas. Jika pengelompokan belum jelas, `GROUPING_TASK` dapat mengirim satu permintaan berisi daftar lengkap berkas bernomor dan petunjuk perubahan opsional, tanpa isi patch. Model memanggil `submit_review_groups` sekali. Jika gagal, OCR menggunakan hasil pengelompokan lokal.
+Secara default, OCR mengelompokkan dua atau tiga berkas secara lokal. Jika jumlah baris yang ditambahkan dan dihapus kurang dari 200, berkas biasanya ditinjau bersama. Mulai dari 200 baris, berkas yang berkaitan erat tetap dikelompokkan dan sisanya ditinjau secara terpisah. Jika ada setidaknya empat berkas dan pengelompokannya belum jelas, `GROUPING_TASK` dapat mengirim satu permintaan berisi daftar lengkap berkas bernomor dan petunjuk perubahan opsional, tanpa isi patch. Model memanggil `submit_review_groups` sekali. Jika gagal, OCR menggunakan hasil pengelompokan lokal.
 
 Setiap berkas masuk tepat satu kelompok. `groupingAnalysis.validate` memecah kelompok hanya jika jumlah berkas melebihi 10 atau prompt melampaui anggaran token. Keluaran JSON CLI menunjukkan kelompok akhir.
 

@@ -876,7 +876,7 @@ Add a line to your PowerShell profile that dot-sources `ocr.ps1`.
   both `PLAN_MODE_LINE_THRESHOLD` (`50`, applied to the largest single file
   in the group) and `PLAN_MODE_GROUP_LINE_THRESHOLD` (`100`, applied to the
   combined churn of a group with 2+ files).
-- `ocr review` handles clear partitions locally. Otherwise it can request one `submit_review_groups` call over all selected files. Failure keeps the local groups.
+- By default, `ocr review` asks the model to call `submit_review_groups` only when at least four files need review and the grouping is unclear. The request covers all selected files. Failure keeps the local groups.
 - `--effort high` is the cheapest quality lever when a review feels
   shallow; `--effort low` roughly halves cost versus the default when you
   just want a fast sanity pass.

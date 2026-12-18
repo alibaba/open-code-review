@@ -92,9 +92,12 @@ func TestGroupingAdaptiveDefault(t *testing.T) {
 		groups int
 	}{
 		{"small unknown", []model.Diff{{NewPath: "a.go", Insertions: 199}, {NewPath: "b.go"}}, false, 1},
-		{"ambiguous at threshold", []model.Diff{{NewPath: "a.go", Insertions: 200}, {NewPath: "b.go"}}, true, 2},
+		{"two files at line threshold", []model.Diff{{NewPath: "a.go", Insertions: 150}, {NewPath: "b.go", Deletions: 50}}, false, 2},
+		{"three files below line threshold", []model.Diff{{NewPath: "a.go", Insertions: 100}, {NewPath: "b.go", Insertions: 50}, {NewPath: "c.go", Deletions: 49}}, false, 1},
+		{"three files at line threshold", []model.Diff{{NewPath: "a.go", Insertions: 100}, {NewPath: "b.go", Insertions: 50}, {NewPath: "c.go", Deletions: 50}}, false, 3},
+		{"four unresolved files", []model.Diff{{NewPath: "a.go"}, {NewPath: "b.go"}, {NewPath: "c.go"}, {NewPath: "d.go"}}, true, 4},
 		{"direct reference above threshold", []model.Diff{{NewPath: "main.c", Insertions: 250, Diff: "@@ -0,0 +1 @@\n+#include \"client.h\""}, {NewPath: "client.h"}}, false, 1},
-		{"incomplete pair", []model.Diff{{NewPath: "a.go", Insertions: 250}, {NewPath: "a_test.go"}, {NewPath: "caller.go"}}, true, 2},
+		{"keep a pair and separate the caller", []model.Diff{{NewPath: "a.go", Insertions: 250}, {NewPath: "a_test.go"}, {NewPath: "caller.go"}}, false, 2},
 		{"large direct pair", []model.Diff{{NewPath: "a.go", Insertions: 3000}, {NewPath: "a_test.go"}}, false, 1},
 		{"pairs in one module", []model.Diff{{NewPath: "a.go"}, {NewPath: "a_test.go"}, {NewPath: "b.go"}, {NewPath: "b_test.go"}}, true, 2},
 		{"independent pairs", []model.Diff{{NewPath: "lib/a.go", Insertions: 3000}, {NewPath: "lib/a_test.go"}, {NewPath: "cli/b.cc"}, {NewPath: "cli/b.h"}}, false, 2},
