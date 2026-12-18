@@ -35,6 +35,8 @@ Para desativar as atualizações automáticas, defina `OCR_NO_UPDATE` com qualqu
 export OCR_NO_UPDATE=1
 ```
 
+Isso desativa as verificações em segundo plano e as atualizações automáticas. Um aviso de atualização já armazenado em cache ainda pode aparecer.
+
 #### Desinstalação {#uninstalling}
 
 ```bash

@@ -35,6 +35,8 @@ To turn off auto-updates, set `OCR_NO_UPDATE` to any non-empty value:
 export OCR_NO_UPDATE=1
 ```
 
+This disables background update checks and automatic upgrades. A previously cached upgrade hint may still appear.
+
 #### Uninstalling
 
 ```bash
