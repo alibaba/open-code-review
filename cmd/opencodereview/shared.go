@@ -650,7 +650,7 @@ func resolveOutputCommitPath(path string) (string, error) {
 	if info.Mode()&os.ModeSymlink == 0 {
 		return path, nil
 	}
-	resolved, err := filepath.EvalSymlinks(path)
+	resolved, err := pathutil.CanonicalPath(path)
 	if err != nil {
 		return "", fmt.Errorf("resolve output symlink %s: %w", path, err)
 	}
