@@ -931,11 +931,11 @@ func emitRunResult(
 		q.Restore()
 	}
 
+	reviewed := ag.FilesReviewed()
+	if manifest != nil {
+		reviewed = int64(len(manifest.Coverage.Completed) + len(manifest.Coverage.Reused))
+	}
 	if !machineReadable {
-		reviewed := ag.FilesReviewed()
-		if manifest != nil {
-			reviewed = int64(len(manifest.Coverage.Completed) + len(manifest.Coverage.Reused))
-		}
 		telemetry.PrintTraceSummary(telemetry.TraceSummary{
 			FilesReviewed:     reviewed,
 			CommentsGenerated: int64(len(comments)),
@@ -962,7 +962,7 @@ func emitRunResult(
 		if p, ok := ag.(interface{ FileGroups() []agent.FileGroupInfo }); ok {
 			groups = p.FileGroups()
 		}
-		return outputJSONWithWarnings(comments, ag.Warnings(), ag.FilesReviewed(),
+		return outputJSONWithWarnings(comments, ag.Warnings(), reviewed,
 			ag.TotalInputTokens(), ag.TotalOutputTokens(), ag.TotalTokensUsed(),
 			ag.TotalCacheReadTokens(), ag.TotalCacheWriteTokens(), duration,
 			ag.ProjectSummary(), ag.ToolCalls(), ag.ToolFailures(), traceID, resumeInfo, ag.SessionID(), manifest, ag.BudgetExceeded(), llmIdentity, out, retryReport, groups, analysis)

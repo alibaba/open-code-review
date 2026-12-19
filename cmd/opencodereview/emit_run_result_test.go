@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"slices"
 	"strings"
@@ -415,19 +416,19 @@ func TestEmitRunResult_JSONWithResumeInfo(t *testing.T) {
 	}
 }
 
-func TestEmitRunResult_TextSummaryCountsReviewedFiles(t *testing.T) {
+func TestEmitRunResult_SummaryCountsReviewedFiles(t *testing.T) {
 	reused := mockManifest(session.StatePartial)
 	reused.Coverage.Reused = reused.Coverage.Completed
 	reused.Coverage.Completed = nil
 	for _, tc := range []struct {
 		name     string
 		manifest *session.RunManifest
-		want     string
+		want     int64
 	}{
-		{"legacy", nil, "Summary: 2 file(s) reviewed"},
-		{"partial", mockManifest(session.StatePartial), "Summary: 1 file(s) reviewed"},
-		{"reused", reused, "Summary: 1 file(s) reviewed"},
-		{"failed", mockManifest(session.StateFailed), "Summary: 0 file(s) reviewed"},
+		{"legacy", nil, 2},
+		{"partial", mockManifest(session.StatePartial), 1},
+		{"reused", reused, 1},
+		{"failed", mockManifest(session.StateFailed), 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ag := &mockResultProvider{filesReviewed: 2, manifest: tc.manifest}
@@ -436,8 +437,21 @@ func TestEmitRunResult_TextSummaryCountsReviewedFiles(t *testing.T) {
 			if err := emitRunResult(t.Context(), ag, nil, time.Now(), "text", "human", nil, nil, &output, nil); err != nil {
 				t.Fatalf("emitRunResult: %v", err)
 			}
-			if !strings.Contains(output.String(), tc.want) {
-				t.Fatalf("summary did not include %q: %s", tc.want, output.String())
+			want := fmt.Sprintf("Summary: %d file(s) reviewed", tc.want)
+			if !strings.Contains(output.String(), want) {
+				t.Fatalf("summary did not include %q: %s", want, output.String())
+			}
+
+			output.Reset()
+			if err := emitRunResult(t.Context(), ag, nil, time.Now(), "json", "human", nil, nil, &output, nil); err != nil {
+				t.Fatalf("emitRunResult JSON: %v", err)
+			}
+			var result jsonOutput
+			if err := json.Unmarshal(output.Bytes(), &result); err != nil {
+				t.Fatalf("unmarshal: %v", err)
+			}
+			if result.Summary == nil || result.Summary.FilesReviewed != tc.want {
+				t.Errorf("JSON summary = %+v; want files_reviewed %d", result.Summary, tc.want)
 			}
 		})
 	}
