@@ -203,7 +203,7 @@ Ollama mengabaikan kunci API, tetapi penyedia kustom mensyaratkan `api_key` yang
 
 Batas waktu tugas dan batas waktu permintaan diatur secara terpisah:
 
-- `ocr review --timeout` dan `ocr scan --timeout` menetapkan anggaran untuk setiap tugas konkuren dalam **menit** (default **15**. Nilai `0` menonaktifkan tenggat tugas). Anggaran ini mencakup semua pemanggilan LLM, pemrosesan oleh alat, dan waktu tunggu percobaan ulang untuk tugas tersebut. Peninjauan menyesuaikan anggaran berdasarkan jumlah putaran peninjauan.
+- `ocr review --timeout` dan `ocr scan --timeout` menetapkan batas waktu tugas konkuren dalam **menit** (default **15**; nilai `0` menonaktifkan tenggat tugas). Dalam peninjauan, setiap percobaan — percobaan pertama, satu percobaan ulang setelah tenggat, dan setiap file hasil pemecahan — mendapat batas waktu penuh, sehingga grup berisi N file dapat menghabiskan sekitar (N + 2) kali batas waktu terkonfigurasi dalam kasus terburuk, di luar penantian worker komentar. Peninjauan menyesuaikannya berdasarkan jumlah putaran peninjauan; dalam pemindaian, ini adalah anggaran per subtugas.
 - Batas waktu HTTP per permintaan menggunakan **detik** (default **300**). Menaikkan `--timeout` tidak mengubahnya. Menonaktifkan tenggat tugas juga tidak menonaktifkan batas waktu permintaan. Jika sisa anggaran tugas lebih singkat, batas yang lebih singkat berlaku.
 
 Setiap permintaan LLM memiliki batas waktu HTTP default **300 detik**. Model lokal yang lambat atau berkas besar mungkin memerlukan waktu lebih lama. Ada tiga pengaturan, mulai dari cakupan tersempit:

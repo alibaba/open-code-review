@@ -51,7 +51,7 @@ ocr review --audience agent --analysis --format json --background "business cont
 - **Specific commit**: use `--commit` or `-c` to review a single commit against its parent
 - **Branch comparison**: use `--from <ref>` and `--to <ref>` to review diff between two refs
 - **Current branch against a base**: `--from <ref>` defaults the target to `HEAD`, equivalent to `--from <ref> --to HEAD`. This reviews committed changes from the merge-base to HEAD, excluding staged, unstaged, and untracked changes. Omit both refs to review workspace changes.
-- **Timeout**: effective timeout per review group = `--timeout` × review rounds. Default `--timeout 15` with default effort `medium` (2 rounds) gives 30 minutes; `low`/`high` give 15/45 minutes.
+- **Timeout**: effective timeout per attempt = `--timeout` × review rounds. Default `--timeout 15` with default effort `medium` (2 rounds) gives 30 minutes per attempt; `low`/`high` give 15/45 minutes. A timing-out group is retried once, and if the retry also times out it is split into single-file attempts, so a group of N files can spend up to roughly (N + 2) times that per-attempt timeout (excluding comment-worker waits).
 - **Concurrency**: default concurrency is 8 file workers; reduce with `--concurrency <n>` if rate limits are hit
 - **Preview mode**: use `--preview` or `-p` to preview which files will be reviewed without running the LLM
 - **Output file**: use `--output <path>` to write the full result to a file instead of stdout.
