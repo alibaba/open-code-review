@@ -850,12 +850,6 @@ func (a *Agent) executeSubtask(ctx context.Context, it model.ScanItem) (bool, st
 	return true, "", nil
 }
 
-// errPlanPromptTooLarge marks the local rejection of an oversized PLAN
-// prompt. It fires before any provider request is sent; executeSubtask turns
-// it into an explicit per-file failure so the user decides between raising
-// --max-tokens and rerunning with --no-plan.
-var errPlanPromptTooLarge = errors.New("plan prompt exceeds the token limit")
-
 // maybeRunPlan invokes PLAN_TASK on the file and returns a human-readable
 // guidance string suitable for {{plan_guidance}} substitution. Returns "(no
 // pre-scan plan; review the entire file as usual)" when planning is
@@ -889,7 +883,9 @@ func (a *Agent) maybeRunPlan(ctx context.Context, it model.ScanItem, rule string
 	// not absorbed as a plan-less fallback — the user did not pass
 	// --no-plan, so the file fails with an explicit error instead.
 	planTokens := llmloop.CountMessagesTokens(messages)
-	if planTokens > llmloop.PromptTokenLimit(a.args.Template.MaxTokens) {
+	// max_tokens <= 0 means "no limit" (selectScanItems guards the same way);
+	// only gate when a positive budget is configured.
+	if limit := llmloop.PromptTokenLimit(a.args.Template.MaxTokens); limit > 0 && planTokens > limit {
 		msg := fmt.Sprintf("plan prompt tokens (%d) exceed %d%% of max_tokens(%d); increase --max-tokens or rerun with --no-plan to review without planning", planTokens, 80, a.args.Template.MaxTokens)
 		fmt.Fprintf(stdout.Writer(), "[ocr] ERROR: %s for %s\n", msg, it.Path)
 		telemetry.Event(ctx, "token.threshold.exceeded",
@@ -897,7 +893,7 @@ func (a *Agent) maybeRunPlan(ctx context.Context, it model.ScanItem, rule string
 			telemetry.AnyToAttr("tokens", planTokens),
 			telemetry.AnyToAttr("max_tokens", a.args.Template.MaxTokens),
 			telemetry.AnyToAttr("phase", "plan"))
-		return "", fmt.Errorf("%w: %s", errPlanPromptTooLarge, msg)
+		return "", errors.New(msg)
 	}
 
 	fs := a.session.GetOrCreateFileSession(it.Path)

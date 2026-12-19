@@ -361,3 +361,34 @@ func (f *emptyRetryClient) CompletionsWithCtx(_ context.Context, _ llm.ChatReque
 		},
 	}, nil
 }
+
+// TestMaybeRunPlan_ZeroMaxTokensMeansNoLimit verifies max_tokens <= 0 is
+// treated as "no limit" (the same convention selectScanItems and the
+// selection gate use): a large PLAN prompt must not be rejected locally when
+// no positive budget is configured.
+func TestMaybeRunPlan_ZeroMaxTokensMeansNoLimit(t *testing.T) {
+	tpl := budgetTestTemplate()
+	tpl.MaxTokens = 0
+	tpl.PlanTask = &template.LlmConversation{
+		Messages: []template.ChatMessage{
+			{Role: "system", Content: strings.Repeat("plan ", 100)},
+			{Role: "user", Content: "plan {{file_content}}"},
+		},
+	}
+	client := &emptyRetryClient{}
+	a := NewAgent(Args{
+		Template:  tpl,
+		LLMClient: client,
+		Session:   session.New(t.TempDir(), "main", "test", session.SessionOptions{ReviewMode: session.ReviewModeFullScan}),
+	})
+	guidance, err := a.maybeRunPlan(context.Background(), model.ScanItem{Path: "x.go", Content: "package x\n"}, "rule")
+	if err != nil {
+		t.Fatalf("max_tokens=0 should mean no limit, got error: %v", err)
+	}
+	if !strings.Contains(guidance, "no pre-scan plan") {
+		t.Fatalf("expected plan-less sentinel from empty plan response, got %q", guidance)
+	}
+	if calls := atomic.LoadInt64(&client.calls); calls != 1 {
+		t.Fatalf("plan request calls = %d, want 1 (gate must not reject with max_tokens=0)", calls)
+	}
+}
