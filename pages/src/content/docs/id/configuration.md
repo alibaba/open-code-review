@@ -301,6 +301,19 @@ ocr config unset effort      # back to the default medium
 
 `--effort low|medium|high` menggantikan nilai tersimpan untuk satu kali eksekusi.
 
+### Model per tugas {#per-task-models}
+
+Satu kali eksekusi peninjauan mengeluarkan beberapa jenis permintaan LLM. `task_models` mengarahkan tugas mekanis yang murah ke model yang lebih kecil sementara loop peninjauan utama tetap memakai model yang kuat:
+
+```bash
+ocr config set task_models.plan_task deepseek-v4-flash
+ocr config set task_models.memory_compression_task deepseek-v4-flash
+```
+
+Kunci yang valid adalah ID tugas yang dicatat OCR dalam sesinya: `plan_task`, `main_task`, `memory_compression_task`, `re_location_task`, `review_filter_task`, dan `grouping_task`. Di `ocr scan`, tahap deduplikasi dan ringkasan proyek juga mengikuti `memory_compression_task`. ID tugas yang tidak dikenal ditolak, dan nilainya dikirim ke penyedia apa adanya, sehingga harus berupa nama model yang dapat diresolusi oleh penyedia.
+
+Prioritas per tugas: `task_models.<task>` mengalahkan `--model`, yang mengalahkan model terkonfigurasi penyedia. Tugas tanpa entri memakai model seluruh eksekusi, sehingga peta dapat diisi satu tugas pada satu waktu. Hapus satu penimpaan dengan `ocr config unset task_models.plan_task`.
+
 ### Memeriksa koneksi {#verify-connectivity}
 
 ```bash

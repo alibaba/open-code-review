@@ -16,6 +16,7 @@ import (
 type Deps struct {
 	LLMClient         llm.LLMClient
 	Model             string
+	TaskModels        llm.TaskModels // per-task model overrides from the config file; nil when unset
 	Template          template.Template
 	Tools             *tool.Registry
 	MainToolDefs      []llm.ToolDef
@@ -67,6 +68,12 @@ type Runner struct {
 	toolFailureStreak toolFailureStreakState
 }
 
+// ModelForTask returns the per-task model override, or the run-wide Model when
+// task_models has no entry for task.
+func (d Deps) ModelForTask(task session.TaskType) string {
+	return d.TaskModels.ModelFor(string(task), d.Model)
+}
+
 func NewRunner(deps Deps) *Runner {
 	runner := &Runner{deps: deps}
 	messages := make([]llmloop.MessageTemplate, 0, len(deps.Template.MemoryCompressionTask.Messages))
@@ -76,6 +83,7 @@ func NewRunner(deps Deps) *Runner {
 	runner.Runner = llmloop.NewRunner(llmloop.Deps{
 		LLMClient:       deps.LLMClient,
 		Model:           deps.Model,
+		TaskModels:      deps.TaskModels,
 		Session:         deps.Session,
 		NewRequestMeta:  deps.NewRequestMeta,
 		MaxTokensBudget: deps.MaxTokensBudget,
