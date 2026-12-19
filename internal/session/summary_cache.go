@@ -9,8 +9,12 @@ import (
 	"hash/crc32"
 	"os"
 	"path/filepath"
+	"runtime"
 )
 
+const canCacheSummaries = runtime.GOOS == "linux" || runtime.GOOS == "darwin" || runtime.GOOS == "windows"
+
+// Bump the version when the summary format or record interpretation changes.
 const summaryCacheName = ".ocr-list-v1.cache"
 
 type identity struct {
@@ -68,12 +72,15 @@ func (c *summaryCache) lookup(path, id string) (*Summary, error) {
 	}
 	defer f.Close()
 	before, ok := stampJournal(f)
-	if entry, found := c.previous[id]; found && ok && entry.Stamp == before && entry.Summary.FilePath == path {
+	if !ok {
+		return readOpenSummary(f, id, c.Repo, nil)
+	}
+	if entry, found := c.previous[id]; found && entry.Stamp == before && entry.Summary.FilePath == path {
 		c.Entries[id] = entry
 		return &entry.Summary, nil
 	}
 	s, err := readOpenSummary(f, id, c.Repo, nil)
-	if err == nil && ok && !s.Running && !s.Aborted {
+	if err == nil && !s.Running && !s.Aborted {
 		if after, valid := stampJournal(f); valid && before == after {
 			c.Entries[id] = cachedSummary{before, *s}
 			c.dirty = true

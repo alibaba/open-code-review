@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -30,7 +31,7 @@ func cacheFixture(t testing.TB) (string, string) {
 	return repo, dir
 }
 
-const cacheStart = `{"type":"session_start","gitBranch":"main","timestamp":"2026-01-01T00:00:00Z"}` + "\n"
+const cacheStart = `{"type":"session_start","gitBranch":"main","cwd":"recorded-repo","timestamp":"2026-01-01T00:00:00Z"}` + "\n"
 const cacheEnd = `{"type":"session_end"}` + "\n"
 
 func TestSummaryCache(t *testing.T) {
@@ -70,8 +71,17 @@ func TestSummaryCache(t *testing.T) {
 	write(path, cacheStart+cacheEnd)
 	check()
 	check()
+	if runtime.GOOS != "windows" {
+		info, err := os.Stat(cache)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if info.Mode().Perm()&0077 != 0 {
+			t.Fatalf("cache permissions: %v", info.Mode())
+		}
+	}
 	c := loadSummaryCache(dir, repo)
-	if _, err := c.lookup(path, "a"); err != nil || c.dirty || len(c.Entries) != 1 {
+	if s, err := c.lookup(path, "a"); err != nil || c.dirty || len(c.Entries) != 1 || s.RepoDir != "recorded-repo" {
 		t.Fatalf("expected hit: %v", err)
 	}
 	old, err := os.Stat(path)
@@ -117,6 +127,19 @@ func TestSummaryCacheLive(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, summaryCacheName)); !os.IsNotExist(err) {
 		t.Fatal("cached active session")
+	}
+	if err := sh.Finalize(); err != nil {
+		t.Fatal(err)
+	}
+	rows, err = ListSessionsCached(repo)
+	if err != nil || len(rows) != 1 || rows[0].Running || rows[0].Aborted {
+		t.Fatalf("completed: %v %v", rows, err)
+	}
+	if err := DeleteSession(repo, sh.SessionID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, summaryCacheName)); !os.IsNotExist(err) {
+		t.Fatal("cache retained after deletion")
 	}
 }
 

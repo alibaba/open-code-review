@@ -9,6 +9,9 @@ import (
 )
 
 func journalIdentity(f *os.File, info os.FileInfo) (identity, bool) {
-	s := info.Sys().(*syscall.Stat_t)
+	s, ok := info.Sys().(*syscall.Stat_t)
+	if !ok || s == nil {
+		return identity{}, false
+	}
 	return identity{uint64(s.Dev), s.Ino, s.Ctim.Nano()}, true
 }

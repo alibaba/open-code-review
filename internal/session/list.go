@@ -121,7 +121,7 @@ func ListSessions(repoDir string) ([]Summary, error) {
 
 // ListSessionsCached reuses completed summaries for the CLI list command.
 func ListSessionsCached(repoDir string) ([]Summary, error) {
-	return listSessions(repoDir, true)
+	return listSessions(repoDir, canCacheSummaries)
 }
 
 func listSessions(repoDir string, cached bool) ([]Summary, error) {
