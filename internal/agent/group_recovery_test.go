@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alibaba/open-code-review/internal/llm"
 	"github.com/alibaba/open-code-review/internal/model"
 	"github.com/alibaba/open-code-review/internal/reviewtask"
 	"github.com/alibaba/open-code-review/internal/session"
@@ -91,6 +92,27 @@ func TestExecuteGroupResilientSplitAfterFailedRetry(t *testing.T) {
 		t.Fatalf("subtaskFailed = %d, want 1 (only the stuck file)", atomic.LoadInt64(&a.subtaskFailed))
 	}
 	assertRecoveryWarnings(t, a, true, true)
+}
+
+func TestExecuteGroupResilientRetriesRequestTimeout(t *testing.T) {
+	a := recoveryTestAgent(t)
+	g := recoveryGroup("a.go", "b.go")
+	calls := 0
+	exec := func(ctx context.Context, g FileGroup) (bool, *subtaskStop, error) {
+		calls++
+		if calls == 1 {
+			return false, nil, fmt.Errorf("LLM completion error: %w", llm.ErrRequestTimeout)
+		}
+		return true, nil, nil
+	}
+	a.executeGroupResilient(context.Background(), g, 30*time.Minute, exec)
+	if calls != 2 {
+		t.Fatalf("exec calls = %d, want 2 (a request timeout is a deadline-class stall)", calls)
+	}
+	if atomic.LoadInt64(&a.subtaskFailed) != 0 {
+		t.Fatalf("subtaskFailed = %d, want 0 after recovery", atomic.LoadInt64(&a.subtaskFailed))
+	}
+	assertRecoveryWarnings(t, a, true, false)
 }
 
 func TestExecuteGroupResilientNonDeadlineErrorNoRetry(t *testing.T) {

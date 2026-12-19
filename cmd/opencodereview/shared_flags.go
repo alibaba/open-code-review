@@ -49,11 +49,13 @@ func addExcludeFlag(cmd *cobra.Command, target *string) {
 	cmd.Flags().StringVar(target, "exclude", "", "comma-separated gitignore-style patterns to exclude; merged with rule.json excludes")
 }
 
-const taskTimeoutHelp = "concurrent task timeout in minutes (0 = unlimited); each review attempt - the first try, retries after a deadline, and each split file - gets the full timeout, so a group of N files can spend about (N + 2) times it in the worst case; review multiplies it by the configured effort's review rounds (low/medium/high = 1/2/3), so the default 15 becomes 15/30/45 minutes; independent per-request timeout: OCR_LLM_TIMEOUT or provider timeout_sec in seconds (default 300)"
+const taskTimeoutHelp = "concurrent task timeout in minutes (0 = unlimited); independent per-request timeout: OCR_LLM_TIMEOUT or provider timeout_sec in seconds (default 300)"
 
-func addConcurrencyFlags(cmd *cobra.Command, concurrency, timeout, maxTools, maxGitProcs, maxTokens, maxTokensBudget *int) {
+const reviewTaskTimeoutHelp = taskTimeoutHelp + "; each review attempt - the first try, retries after a deadline, and each split file - gets the full timeout, so a group of N files can spend about (N + 2) times it in the worst case; review multiplies it by the configured effort's review rounds (low/medium/high = 1/2/3), so the default 15 becomes 15/30/45 minutes"
+
+func addConcurrencyFlags(cmd *cobra.Command, concurrency, timeout, maxTools, maxGitProcs, maxTokens, maxTokensBudget *int, timeoutHelp string) {
 	cmd.Flags().IntVar(concurrency, "concurrency", 8, "max concurrent subtasks")
-	cmd.Flags().IntVar(timeout, "timeout", 15, taskTimeoutHelp)
+	cmd.Flags().IntVar(timeout, "timeout", 15, timeoutHelp)
 	cmd.Flags().IntVar(maxTools, "max-tools", 0, "max tool call rounds per subtask (0 = template default; min 50)")
 	cmd.Flags().IntVar(maxGitProcs, "max-git-procs", 16, "max concurrent git subprocesses")
 	cmd.Flags().IntVar(maxTokens, "max-tokens", 0, "per-group prompt token ceiling (0 = configured or template default)")
@@ -218,7 +220,7 @@ func registerReviewFlags(cmd *cobra.Command, opts *reviewOptions) {
 	addExcludeFlag(cmd, &opts.excludes)
 	addOutputFlags(cmd, &opts.outputFormat, &opts.audience)
 	addOutputPathFlag(cmd, &opts.outputPath)
-	addConcurrencyFlags(cmd, &opts.concurrency, &opts.concurrentTaskTimeout, &opts.maxTools, &opts.maxGitProcs, &opts.maxTokens, &opts.maxTokensBudget)
+	addConcurrencyFlags(cmd, &opts.concurrency, &opts.concurrentTaskTimeout, &opts.maxTools, &opts.maxGitProcs, &opts.maxTokens, &opts.maxTokensBudget, reviewTaskTimeoutHelp)
 	addBackgroundFlags(cmd, &opts.background, &opts.backgroundFile)
 	addProviderFlag(cmd, &opts.provider)
 	addModelFlag(cmd, &opts.model)

@@ -1245,15 +1245,16 @@ func (a *Agent) executeGroupResilient(ctx context.Context, g FileGroup, timeout 
 	cancel()
 }
 
-// canRetryGroupDeadline reports whether err is a deadline failure worth
+// canRetryGroupDeadline reports whether err is a deadline-class failure worth
 // recovering from: the run itself must still be alive (a cancelled run is
-// shutting down, not stalling), the error must be a deadline, and the failed
-// attempt must have filed no comments yet.
+// shutting down, not stalling), the error must be the group deadline or a
+// request timeout (ErrRequestTimeout), and the failed attempt must have filed
+// no comments yet.
 func (a *Agent) canRetryGroupDeadline(ctx context.Context, err error, g FileGroup) bool {
 	if err == nil || ctx.Err() != nil {
 		return false
 	}
-	if !errors.Is(err, context.DeadlineExceeded) {
+	if !errors.Is(err, context.DeadlineExceeded) && !errors.Is(err, llm.ErrRequestTimeout) {
 		return false
 	}
 	// A deadline-failed attempt returns before its round-end async-comment
