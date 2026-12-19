@@ -16,10 +16,11 @@
 #   OCR_LLM_AUTH_HEADER   - Custom auth header name, written via `ocr config set llm.auth_header`
 #                          (e.g. "x-api-key" for some providers).
 #   OCR_LLM_EXTRA_HEADERS - Extra headers "K=V,K=V", written via `ocr config set llm.extra_headers`.
-#   OCR_LLM_USE_ANTHROPIC - "true" for the Anthropic API format; defaults to "false".
-#                          Leave unset or set to "false" for OpenAI-compatible
-#                          endpoints. Must be UNMASKED (GitLab's 8-char minimum
-#                          applies to masked values only).
+#   OCR_LLM_USE_ANTHROPIC - valid boolean literal for `ocr config set llm.use_anthropic`
+#                          (for example "true"/"false"); defaults to "false". Leave
+#                          unset or "false" for OpenAI-compatible endpoints, "true"
+#                          for the Anthropic API format. Must be UNMASKED: true/false
+#                          are shorter than GitLab's minimum length for masked values.
 #   OCR_LLM_TIMEOUT       - LLM request timeout in seconds (read natively by OCR from the env).
 #                          Unset/empty = use OCR's default.
 #

@@ -364,10 +364,9 @@ include:
 | `OCR_LLM_AUTH_TOKEN` | 예 | 예 | API 인증 토큰. 이 CI 변수는 `ocr config set llm.auth_token`으로 전달됩니다. (OCR이 직접 읽는 환경 변수는 `OCR_LLM_AUTH_TOKEN`이 아니라 `OCR_LLM_TOKEN`입니다.) |
 | `OCR_LLM_MODEL` | 아니요 | 아니요 | 모델 이름. 기본값이 없으므로 반드시 지정해야 합니다. |
 | `GITLAB_API_TOKEN` | 아니요 | 예 | `api` 스코프를 가진 프로젝트 / 개인 / 그룹 액세스 토큰. 없으면 내장 `CI_JOB_TOKEN`이 대신 쓰입니다(예: fork MR). 안정적으로 쓰려면 전용 `GITLAB_API_TOKEN`을 권장합니다. |
+| `OCR_LLM_USE_ANTHROPIC` | 아니요 | 아니요 | `ocr config set llm.use_anthropic`에 전달하는 유효한 불리언 리터럴(예: `true`/`false`). 기본값은 `false`. 마스크하지 마세요. 잘못된 값은 작업을 실패시킵니다. |
 
-> GitLab은 8자보다 짧은 변수를 거부하므로 파이프라인에서 `llm.use_anthropic`을
-> `false`로 하드코딩해 두었습니다. Anthropic Claude 모델을 쓰려면 스크립트를 직접
-> 고치세요.
+> `OCR_LLM_USE_ANTHROPIC`은 마스크하지 마세요: `true`/`false`는 GitLab의 마스크된 값 최소 길이보다 짧고, 불리언 플래그는 비밀 정보가 아닙니다. 파이프라인 기본값은 `false`이며 Anthropic API 형식에는 `true`를 사용합니다.
 
 > 파이프라인도 시작할 때
 > `ocr config set llm.extra_body '{"thinking": {"type": "disabled"}}'`를

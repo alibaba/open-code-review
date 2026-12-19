@@ -45,12 +45,12 @@ Go to your project's **Settings → CI/CD → Variables** and add:
 | `OCR_LLM_AUTH_HEADER` | No | No | Custom auth header name, written via `ocr config set llm.auth_header` (e.g. `x-api-key` for some providers). |
 | `OCR_LLM_EXTRA_HEADERS` | No | No | Extra headers `K=V,K=V`, written via `ocr config set llm.extra_headers`. |
 | `OCR_LLM_TIMEOUT` | No | No | LLM request timeout in seconds (read natively by OCR from the env). Unset/empty = OCR's default. |
-| `OCR_LLM_USE_ANTHROPIC` | No | No | Set to `true` for the Anthropic API format; defaults to `false`. Must be unmasked — GitLab's 8-character minimum applies to masked values only. |
+| `OCR_LLM_USE_ANTHROPIC` | No | No | Valid boolean literal for `ocr config set llm.use_anthropic` (for example `true`/`false`); defaults to `false`. Must be unmasked — `true`/`false` are shorter than GitLab's minimum length for masked values. An invalid value fails the job. |
 | `OCR_REVIEW_CONCURRENCY` | No | No | Max concurrent file reviews, passed via `ocr review --concurrency` (default: 8). |
 | `OCR_BACKGROUND` | No | No | Business/requirement context, passed via `ocr review --background` (e.g. the MR title). |
 | `OCR_RULE` | No | No | Path to a custom rules JSON file, passed via `ocr review --rule`. |
 
-> **Note:** Leave `OCR_LLM_USE_ANTHROPIC` unmasked: GitLab's 8-character minimum applies to masked variables only, and a boolean flag is not a secret. The pipeline defaults it to `false`.
+> **Note:** Leave `OCR_LLM_USE_ANTHROPIC` unmasked: `true`/`false` are shorter than GitLab's minimum length for masked values, and a boolean flag is not a secret. The pipeline defaults it to `false`; use `true` for the Anthropic API format.
 >
 > The pipeline also configures `llm.extra_body` to disable thinking mode for compatibility with various LLM providers.
 
