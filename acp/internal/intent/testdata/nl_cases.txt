@@ -80,3 +80,8 @@ kind: reject
 input: 帮我修复这些问题
 reply: {"action":"reject","reason":"this adapter only reviews; it does not edit code","hint":"Ask for a review instead."}
 kind: reject
+
+-- scan with cross-forwarded review flag
+input: 扫描 stops.py，保留所有评论不要过滤
+reply: {"action":"scan","scan":{"paths":["stops.py"]},"extra":["--no-filter"]}
+kind: reject

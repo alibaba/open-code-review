@@ -4,6 +4,7 @@
 package contract
 
 import (
+	"errors"
 	"reflect"
 	"testing"
 )
@@ -399,5 +400,72 @@ func TestScanRejectsWhitespacePaddedPaths(t *testing.T) {
 		if _, err := BuildScanArgs(&ScanIntent{Paths: []string{path}}); err != nil {
 			t.Errorf("path %q rejected: %v", path, err)
 		}
+	}
+}
+
+// TestExtraFlagErrorClassifiesFlagFailures pins the classification the intent
+// parser relies on: a rejected Extra flag wraps ExtraFlagError, while path and
+// intent-shape failures do not. The parser matches this type with errors.As to
+// choose between the flag-list hint and the relative-path hint.
+func TestExtraFlagErrorClassifiesFlagFailures(t *testing.T) {
+	flagFailures := []struct {
+		name string
+		err  error
+	}{
+		{"review flag not allowed", func() error {
+			_, err := BuildReviewArgs(&ReviewIntent{Type: ReviewTypeWorkspace, Extra: []string{"--batch", "none"}})
+			return err
+		}()},
+		{"review invalid enum", func() error {
+			_, err := BuildReviewArgs(&ReviewIntent{Type: ReviewTypeWorkspace, Extra: []string{"--effort", "nope"}})
+			return err
+		}()},
+		{"scan review-only flag", func() error {
+			_, err := BuildScanArgs(&ScanIntent{Paths: []string{"stops.py"}, Extra: []string{"--no-filter"}})
+			return err
+		}()},
+		{"scan missing value", func() error {
+			_, err := BuildScanArgs(&ScanIntent{Extra: []string{"--batch"}})
+			return err
+		}()},
+	}
+	for _, tt := range flagFailures {
+		t.Run(tt.name, func(t *testing.T) {
+			if tt.err == nil {
+				t.Fatal("expected an error, got nil")
+			}
+			var flagErr *ExtraFlagError
+			if !errors.As(tt.err, &flagErr) {
+				t.Fatalf("error %q is not an ExtraFlagError", tt.err)
+			}
+			if tt.err.Error() != flagErr.Err.Error() {
+				t.Fatalf("wrapper changed the message: %q vs %q", tt.err.Error(), flagErr.Err.Error())
+			}
+		})
+	}
+
+	otherFailures := []struct {
+		name string
+		err  error
+	}{
+		{"scan absolute path", func() error {
+			_, err := BuildScanArgs(&ScanIntent{Paths: []string{"/tmp/stops.py"}})
+			return err
+		}()},
+		{"review missing commit", func() error {
+			_, err := BuildReviewArgs(&ReviewIntent{Type: ReviewTypeCommit})
+			return err
+		}()},
+	}
+	for _, tt := range otherFailures {
+		t.Run(tt.name, func(t *testing.T) {
+			if tt.err == nil {
+				t.Fatal("expected an error, got nil")
+			}
+			var flagErr *ExtraFlagError
+			if errors.As(tt.err, &flagErr) {
+				t.Fatalf("error %q unexpectedly classified as ExtraFlagError", tt.err)
+			}
+		})
 	}
 }
