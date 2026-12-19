@@ -115,6 +115,20 @@ func TestLoadScanDefault_PlanThreshold(t *testing.T) {
 	}
 }
 
+func TestLoadScanDefault_DedupMinComments(t *testing.T) {
+	tpl, err := LoadScanDefault()
+	if err != nil {
+		t.Fatalf("LoadScanDefault: %v", err)
+	}
+	// A batch can carry two findings for the same root cause (e.g. one
+	// rollover reported twice). DEDUP_MIN_COMMENTS must stay at 2 so the
+	// per-batch DEDUP_TASK still runs and can merge them; a higher default
+	// lets such duplicates reach the final report unmerged.
+	if tpl.DedupMinComments != 2 {
+		t.Errorf("DedupMinComments = %d, want 2", tpl.DedupMinComments)
+	}
+}
+
 func TestApplyLanguage_ScanTemplate(t *testing.T) {
 	tpl, err := LoadScanDefault()
 	if err != nil {
