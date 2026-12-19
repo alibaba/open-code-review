@@ -21,17 +21,21 @@ type reviewCodeTools struct {
 	snapshot   *diff.WorkspaceSnapshot
 }
 
+func (cc *commonContext) captureWorkspace(ctx context.Context, base diff.InputResolution, preview, liveParent bool) (*diff.WorkspaceSnapshot, error) {
+	opts := diff.WorkspaceOptions{Preview: preview, LiveParent: liveParent}
+	if cc.FileFilter != nil {
+		opts.AllowProviderDirectories = cc.FileFilter.AllowProviderDirectories
+	}
+	return diff.CaptureWorkspaceWithOptions(ctx, cc.RepoDir, base, cc.GitRunner, opts)
+}
+
 func (setup *reviewCodeTools) captureWorkspace(ctx context.Context, cc *commonContext, opts reviewOptions) error {
 	if opts.concurrentTaskTimeout > 0 {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, time.Duration(opts.concurrentTaskTimeout)*time.Minute)
 		defer cancel()
 	}
-	capture := diff.CaptureWorkspace
-	if opts.liveWorkspaceParent {
-		capture = diff.CaptureWorkspaceForLiveParent
-	}
-	snapshot, err := capture(ctx, cc.RepoDir, *setup.resolution, cc.GitRunner)
+	snapshot, err := cc.captureWorkspace(ctx, *setup.resolution, false, opts.liveWorkspaceParent)
 	if err != nil {
 		return err
 	}

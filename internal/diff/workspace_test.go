@@ -21,6 +21,31 @@ import (
 	"github.com/alibaba/open-code-review/internal/model"
 )
 
+func TestSnapshotAllowsOnlyTrackedProviderChanges(t *testing.T) {
+	repo := initBareRepo(t)
+	if err := os.Mkdir(filepath.Join(repo, "vendor"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	writeCommit(t, repo, "vendor/lib.go", "original\n", "base")
+	for _, name := range []string{"vendor/lib.go", "vendor/untracked.go"} {
+		if err := os.WriteFile(filepath.Join(repo, name), []byte("changed\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	base := NewWorkspaceProvider(repo, nil).ResolveInput(t.Context())
+	for _, preview := range []bool{true, false} {
+		opts := WorkspaceOptions{Preview: preview, AllowProviderDirectories: []string{"vendor/"}}
+		snapshot, err := CaptureWorkspaceWithOptions(t.Context(), repo, base, nil, opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer snapshot.Close()
+		if got := snapshot.Diffs(); len(got) != 1 || got[0].NewPath != "vendor/lib.go" {
+			t.Fatalf("preview=%v: expected only tracked vendor change, got %+v", preview, got)
+		}
+	}
+}
+
 func TestSnapshotNetPathChanges(test *testing.T) {
 	for _, fixture := range []string{"rename", "type"} {
 		test.Run(fixture, func(test *testing.T) {

@@ -4,7 +4,10 @@
 package agent
 
 import (
+	"strings"
+
 	allowedext "github.com/alibaba/open-code-review/internal/config/allowlist"
+	"github.com/alibaba/open-code-review/internal/diff"
 	"github.com/alibaba/open-code-review/internal/llm"
 	"github.com/alibaba/open-code-review/internal/llmloop"
 	"github.com/alibaba/open-code-review/internal/model"
@@ -94,6 +97,13 @@ func (a *Agent) staticExclusion(d model.Diff) ExcludeReason {
 		return ExcludeExtension
 	}
 
+	// The provider already rejected disallowed roots. Strip only the admitted
+	// root so nested exclusions and test-file patterns still apply.
+	if f != nil && len(f.AllowProviderDirectories) > 0 {
+		if prefix := diff.ProviderDirPrefix(path); prefix != "" {
+			path = strings.TrimPrefix(strings.ToLower(path), strings.ToLower(prefix))
+		}
+	}
 	if allowedext.IsExcludedPath(path) {
 		return ExcludeDefaultPath
 	}

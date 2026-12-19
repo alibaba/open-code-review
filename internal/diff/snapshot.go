@@ -29,6 +29,7 @@ type WorkspaceSnapshot struct {
 	Head              string
 	Runner            *gitcmd.Runner
 	Omitted           model.SnapshotOmissions
+	provider          Provider
 	diffs             DiffSet
 	excludedUntracked []model.Diff
 	liveParent        *liveParentInput
@@ -105,6 +106,20 @@ func (snapshot *WorkspaceSnapshot) Patches() []model.Diff {
 
 func (snapshot *WorkspaceSnapshot) Close() error { return os.RemoveAll(snapshot.directory) }
 
+type WorkspaceOptions struct {
+	Preview                  bool
+	LiveParent               bool
+	AllowProviderDirectories []string
+}
+
+func CaptureWorkspaceWithOptions(ctx context.Context, repo string, base InputResolution, runner *gitcmd.Runner, opts WorkspaceOptions) (*WorkspaceSnapshot, error) {
+	var parent *liveParentInput
+	if opts.LiveParent {
+		parent = &liveParentInput{}
+	}
+	return captureWorkspace(ctx, repo, base, runner, parent, opts.Preview, opts.AllowProviderDirectories...)
+}
+
 func CaptureWorkspace(ctx context.Context, repo string, base InputResolution, runner *gitcmd.Runner) (*WorkspaceSnapshot, error) {
 	return captureWorkspace(ctx, repo, base, runner, nil, false)
 }
@@ -117,7 +132,7 @@ func CaptureWorkspaceForLiveParent(ctx context.Context, repo string, base InputR
 	return captureWorkspace(ctx, repo, base, runner, &liveParentInput{}, false)
 }
 
-func captureWorkspace(ctx context.Context, repo string, base InputResolution, runner *gitcmd.Runner, liveParent *liveParentInput, preview bool) (*WorkspaceSnapshot, error) {
+func captureWorkspace(ctx context.Context, repo string, base InputResolution, runner *gitcmd.Runner, liveParent *liveParentInput, preview bool, allowed ...string) (*WorkspaceSnapshot, error) {
 	if _, err := NewWorkspaceProviderWithBase(repo, base, runner).ResolveWorkspaceComparison(ctx); err != nil {
 		return nil, err
 	}
@@ -142,6 +157,9 @@ func captureWorkspace(ctx context.Context, repo string, base InputResolution, ru
 		return nil, err
 	}
 	snapshot := &WorkspaceSnapshot{Base: base, directory: directory, liveParent: liveParent}
+	if err := snapshot.provider.SetAllowedProviderDirectories(allowed); err != nil {
+		return nil, errors.Join(err, snapshot.Close())
+	}
 	snapshot.Runner, err = reader.WithSnapshotStorage(ctx, directory)
 	if err == nil {
 		err = snapshot.capture(ctx, repo, preview)
@@ -461,7 +479,7 @@ func (snapshot *WorkspaceSnapshot) loadLiveParent(ctx context.Context, repo, bas
 			parent.additions[change.NewPath] = change
 		}
 	}
-	parent.diffs = partitionDiffs(changes, GitignorePatterns{}).Included
+	parent.diffs = snapshot.provider.partitionDiffs(changes, GitignorePatterns{}).Included
 	return ctx.Err()
 }
 
@@ -489,7 +507,7 @@ func (snapshot *WorkspaceSnapshot) loadDiffs(ctx context.Context, repo, base, tr
 		changes = append(changes, added...)
 	}
 	snapshot.excludedUntracked = excluded
-	snapshot.diffs = partitionDiffs(changes, GitignorePatterns{})
+	snapshot.diffs = snapshot.provider.partitionDiffs(changes, GitignorePatterns{})
 	for _, name := range slices.Sorted(maps.Keys(snapshot.Omitted)) {
 		snapshot.diffs.Included = append(snapshot.diffs.Included, model.Diff{NewPath: name, OldPath: name, IsNew: true})
 	}
