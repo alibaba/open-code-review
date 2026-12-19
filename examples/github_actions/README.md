@@ -247,6 +247,34 @@ For models with steerable reasoning depth (e.g. GLM-5.x, OpenAI reasoning models
     llm_reasoning_effort: low
 ```
 
+### Review with AWS Bedrock (no stored LLM secret)
+
+`llm_provider: bedrock` configures the CLI's built-in Bedrock provider, which signs each request with AWS SigV4 from the job's ambient credential chain instead of an API key. The repository then holds no LLM secret at all: with `aws-actions/configure-aws-credentials` and GitHub OIDC the job receives short-lived credentials. Requires OpenCodeReview v1.9.8 or newer (the version that shipped the provider).
+
+| Input | Default | Description |
+|-------|---------|-------------|
+| `llm_provider` | `''` | Built-in provider to configure with `ocr config set provider <name>`. Only `bedrock` is accepted (case-insensitive). |
+| `aws_region` | `''` | Written to `providers.bedrock.aws_region`. Empty leaves the choice to the AWS chain (`AWS_REGION`, or whatever `aws-actions/configure-aws-credentials` exports). Rejected without `llm_provider`. |
+
+With a provider set, the resolver reads the provider preset — not the `llm` block — so `llm_url`, `llm_auth_token`, `llm_protocol`, `llm_auth_header`, `llm_extra_headers` and `llm_reasoning_effort` must be **empty**, and `llm_extra_body` must be empty or left at its default; the action fails fast and names the inputs to remove rather than storing values that would silently not apply. `llm_use_anthropic` is ignored. `llm_model` stays required and becomes the provider's model.
+
+```yaml
+permissions:
+  contents: read
+  pull-requests: write
+  id-token: write          # GitHub OIDC → AWS
+steps:
+  - uses: aws-actions/configure-aws-credentials@<pinned-sha>
+    with:
+      role-to-assume: arn:aws:iam::123456789012:role/ocr-review
+      aws-region: us-west-2
+  - uses: alibaba/open-code-review@main
+    with:
+      llm_provider: bedrock
+      llm_model: us.anthropic.claude-opus-5-5
+      # no llm_url, no llm_auth_token: the AWS chain signs the request
+```
+
 ### Stream live review progress
 
 By default the review runs with the machine-oriented `agent` audience and stays silent in the workflow log until it finishes; stderr is captured to a log file and uploaded as an artifact. Set `stream_progress: 'true'` to switch to the human audience and tee stderr into the workflow log, so `[ocr]` progress lines stream live while the review runs — stderr is still captured to the file for artifacts and comment posting.
@@ -610,6 +638,8 @@ OCR supports both OpenAI and Anthropic API formats:
   - Anthropic Claude models
 - **OpenAI Responses API** (`llm_protocol: openai-responses`):
   - Reasoning models used with function tools, or endpoints that only serve `/v1/responses`
+- **AWS Bedrock** (`llm_provider: bedrock`, v1.9.8+):
+  - Anthropic models through Bedrock, signed from the job's AWS credential chain — see [Review with AWS Bedrock](#review-with-aws-bedrock-no-stored-llm-secret)
 
 `llm_protocol` (`anthropic`, `openai` or `openai-responses`) takes precedence over `llm_use_anthropic` when set, and `llm.use_anthropic` is mirrored from it. An `OCR_LLM_PROTOCOL` variable in the job environment is honoured the same way when the input is empty.
 
