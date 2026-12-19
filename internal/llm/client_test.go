@@ -2486,3 +2486,14 @@ func TestMessage_EstimatedTokens(t *testing.T) {
 		}
 	})
 }
+
+func TestNilProviderResponseGuards(t *testing.T) {
+	if err := checkResponseStatus(nil); err == nil {
+		t.Fatal("checkResponseStatus(nil) = nil, want error")
+	}
+
+	anthropicClient := &AnthropicClient{}
+	if got := anthropicClient.mapAnthropicResponse(nil); got != nil {
+		t.Fatalf("mapAnthropicResponse(nil) = %+v, want nil", got)
+	}
+}

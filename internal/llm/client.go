@@ -865,6 +865,9 @@ func (c *OpenAIClient) completionsStreamingInner(ctx context.Context, params ope
 	}
 
 	resp := c.mapOpenAIResponse(&accumulator.ChatCompletion)
+	if resp == nil {
+		return nil, &streamIntegrityError{reason: "contained no usable completion"}
+	}
 	if usage != nil {
 		resp.Usage = usage
 	}
@@ -1542,6 +1545,10 @@ func (c *AnthropicClient) CompletionsWithCtx(ctx context.Context, req ChatReques
 		return nil, c.explainError(model, err)
 	}
 
+	if sdkResp == nil {
+		return nil, errors.New("empty response from Anthropic provider")
+	}
+
 	return c.mapAnthropicResponse(sdkResp), nil
 }
 
@@ -1728,6 +1735,9 @@ func buildToolInputSchema(params map[string]any) anthropic.ToolInputSchemaParam 
 
 // mapAnthropicResponse converts the SDK response into ChatResponse.
 func (c *AnthropicClient) mapAnthropicResponse(sdkResp *anthropic.Message) *ChatResponse {
+	if sdkResp == nil {
+		return nil
+	}
 	var textParts []string
 	var thinkingParts []string
 	var toolCalls []ToolCall
