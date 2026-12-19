@@ -248,8 +248,28 @@ func DeleteSessionAt(loc Location) error {
 // JSONL removal is the operation that matters: a lock still held by a live
 // process can fail to unlink on Windows, and that must not fail the delete.
 func removeSessionSidecars(jsonlPath string) {
-	_ = os.Remove(filepath.Join(filepath.Dir(jsonlPath), summaryCacheName))
 	_ = os.Remove(sessionLockPath(jsonlPath))
+	dir := filepath.Dir(jsonlPath)
+	c := readSummarySnapshot(dir)
+	if c == nil || c.source == nil {
+		return
+	}
+	if len(c.Entries) > 0 {
+		id := strings.TrimSuffix(filepath.Base(jsonlPath), ".jsonl")
+		if _, ok := c.Entries[id]; !ok {
+			return
+		}
+		delete(c.Entries, id)
+		c.dirty = true
+		if c.save(dir) {
+			return
+		}
+	}
+	// If pruning fails, discard the snapshot rather than retaining deleted metadata.
+	path := filepath.Join(dir, summaryCacheName)
+	if current, err := os.Lstat(path); err == nil && os.SameFile(c.source, current) {
+		_ = os.Remove(path)
+	}
 }
 
 // resolveLocationPath rebuilds a Location's path from its parts and checks the two agree.

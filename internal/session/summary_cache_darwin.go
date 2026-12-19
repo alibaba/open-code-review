@@ -10,7 +10,7 @@ import (
 
 const canCacheSummaries = true
 
-func journalIdentity(f *os.File, info os.FileInfo) (identity, bool) {
+func journalIdentity(_ *os.File, info os.FileInfo) (identity, bool) {
 	s, ok := info.Sys().(*syscall.Stat_t)
 	if !ok || s == nil {
 		return identity{}, false

@@ -12,7 +12,7 @@ import (
 
 const canCacheSummaries = true
 
-func journalIdentity(f *os.File, info os.FileInfo) (identity, bool) {
+func journalIdentity(f *os.File, _ os.FileInfo) (identity, bool) {
 	h := windows.Handle(f.Fd())
 	var id windows.ByHandleFileInformation
 	// FILE_BASIC_INFO is padded to 8-byte alignment even on windows/386.

@@ -155,6 +155,33 @@ func TestSummaryCacheLive(t *testing.T) {
 	}
 }
 
+func TestSummaryCacheDeletePreservesOtherHits(t *testing.T) {
+	repo, dir := cacheFixture(t)
+	a := New(repo, "main", "model", SessionOptions{})
+	b := New(repo, "dev", "model", SessionOptions{})
+	for _, sh := range []*SessionHistory{a, b} {
+		if err := sh.Finalize(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := ListSessionsCached(repo); err != nil {
+		t.Fatal(err)
+	}
+	if err := DeleteSession(repo, a.SessionID); err != nil {
+		t.Fatal(err)
+	}
+	c := loadSummaryCache(dir, repo)
+	if len(c.previous) != 1 || c.previous[b.SessionID].Summary.SessionID != b.SessionID {
+		t.Fatal("deletion discarded the other completed session")
+	}
+	if err := DeleteSession(repo, b.SessionID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, summaryCacheName)); !os.IsNotExist(err) {
+		t.Fatal("last entry retained")
+	}
+}
+
 func TestSummaryCachePublication(t *testing.T) {
 	repo, dir := cacheFixture(t)
 	path := filepath.Join(dir, "a.jsonl")
@@ -209,10 +236,72 @@ func TestSummaryCachePublication(t *testing.T) {
 	if !tryPublishLock(guard) {
 		t.Fatal("expected free publication lock")
 	}
-	defer unlock(guard)
 	read().save(dir)
 	if got := loadSummaryCache(dir, repo).previous["a"].Summary.GitBranch; got != "done" {
 		t.Fatalf("published while locked: %q", got)
+	}
+	unlock(guard)
+	if !read().save(dir) {
+		t.Fatal("publisher could not reacquire released guard")
+	}
+}
+
+func TestSummarySnapshotReplaced(t *testing.T) {
+	_, dir := cacheFixture(t)
+	path := filepath.Join(dir, summaryCacheName)
+	if err := os.WriteFile(path, []byte("old"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Lstat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(path, path+".old"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("replacement"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if openSummarySnapshot(path, info) != nil {
+		t.Fatal("accepted a replacement cache")
+	}
+}
+
+func TestSummaryCacheAppend(t *testing.T) {
+	repo, dir := cacheFixture(t)
+	path := filepath.Join(dir, "a.jsonl")
+	pad := strings.Repeat(" ", 1024) + "\n"
+	data := cacheStart + pad + cacheEnd + pad
+	if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+		t.Fatal(err)
+	}
+	c := loadSummaryCache(dir, repo)
+	c.cacheBefore = time.Now().Add(time.Hour).UnixNano()
+	if _, err := c.lookup(path, "a"); err != nil {
+		t.Fatal(err)
+	}
+	old := c.Entries["a"]
+	if old.Stamp.Changed < time.Now().Add(-time.Minute).UnixNano() || old.Stamp.Changed > c.cacheBefore {
+		t.Fatal("expected Unix nanosecond change time")
+	}
+	if err := os.WriteFile(path, []byte(data+`{"type":"review_item_failed"}`+"\n"+pad), 0600); err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stamp, ok := stampJournal(f)
+	f.Close()
+	if !ok || stamp.Edges != old.Stamp.Edges {
+		t.Fatal("expected equal edges")
+	}
+	old.Stamp.identity = stamp.identity
+	old.Stamp.Modified = stamp.Modified
+	c.previous = map[string]cachedSummary{"a": old}
+	s, err := c.lookup(path, "a")
+	if err != nil || s.FailedFiles != 1 {
+		t.Fatalf("missed appended record: %v %v", s, err)
 	}
 }
 
