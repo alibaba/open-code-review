@@ -228,6 +228,11 @@ func TestBuildReviewArgsExtraWhitelist(t *testing.T) {
 		{"boolean no-filter invalid inline", []string{"--no-filter=maybe"}, true},
 		{"background with value", []string{"--background", "review the auth path"}, false},
 		{"background-file with value", []string{"--background-file", "spec.md"}, false},
+		{"exclude with pattern", []string{"--exclude", "notes/"}, false},
+		{"exclude with comma-separated patterns", []string{"--exclude", "notes/,*.md"}, false},
+		{"exclude with inline value", []string{"--exclude=notes/"}, false},
+		{"exclude missing value", []string{"--exclude"}, true},
+		{"exclude value looks like flag", []string{"--exclude", "--effort"}, true},
 		// A value that looks like a flag is rejected rather than consumed, so a
 		// typo'd invocation cannot silently swallow the following flag.
 		{"effort value looks like flag", []string{"--effort", "--no-filter"}, true},
@@ -316,6 +321,88 @@ func TestBuildScanArgsExtraWhitelist(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestBuildReviewArgsMergesExcludeFlags pins the scalar-flag collapse and
+// pattern normalization: the OCR CLI binds --exclude with a scalar StringVar,
+// so pflag would keep only the last occurrence and silently drop every earlier
+// pattern, and its doublestar matcher cannot match a trailing-slash directory
+// pattern at all.
+func TestBuildReviewArgsMergesExcludeFlags(t *testing.T) {
+	tests := []struct {
+		name  string
+		extra []string
+		want  []string
+	}{
+		{
+			"single exclude passes through",
+			[]string{"--exclude", "notes/**"},
+			[]string{"--exclude=notes/**"},
+		},
+		{
+			"repeated excludes merge in order",
+			[]string{"--exclude", "notes/", "--exclude", "*.md"},
+			[]string{"--exclude=notes/**,*.md"},
+		},
+		{
+			"inline and separated forms merge",
+			[]string{"--exclude=notes/", "--exclude", "draft.md"},
+			[]string{"--exclude=notes/**,draft.md"},
+		},
+		{
+			"trailing-slash directory patterns become directory globs",
+			[]string{"--exclude", "notes/sub/"},
+			[]string{"--exclude=notes/sub/**"},
+		},
+		{
+			"values split on commas and trimmed",
+			[]string{"--exclude", " a.md , notes/ ,"},
+			[]string{"--exclude=a.md,notes/**"},
+		},
+		{
+			"other flags keep their positions",
+			[]string{"--effort", "low", "--exclude", "a", "--no-filter", "--exclude=b"},
+			[]string{"--effort", "low", "--exclude=a,b", "--no-filter"},
+		},
+		{
+			"no exclude is untouched",
+			[]string{"--effort", "high"},
+			[]string{"--effort", "high"},
+		},
+		{
+			"empty value stays in place",
+			[]string{"--exclude", ""},
+			[]string{"--exclude", ""},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			intent := ReviewIntent{Type: ReviewTypeWorkspace, Extra: tt.extra}
+			got, err := BuildReviewArgs(&intent)
+			if err != nil {
+				t.Fatalf("BuildReviewArgs: %v", err)
+			}
+			// fixedArgs are appended after Extra; assert the Extra prefix only.
+			if len(got) != len(tt.want)+1+len(fixedArgs) {
+				t.Fatalf("argv = %v, want review %v followed by %v", got, tt.want, fixedArgs)
+			}
+			if extra := got[len(got)-len(fixedArgs)-len(tt.want) : len(got)-len(fixedArgs)]; !equalStrings(extra, tt.want) {
+				t.Fatalf("extra = %v, want %v", extra, tt.want)
+			}
+		})
+	}
+}
+
+func equalStrings(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
 }
 
 // TestBuildReviewArgsRejectsNilAndContradictory pins the mode exclusivity: a

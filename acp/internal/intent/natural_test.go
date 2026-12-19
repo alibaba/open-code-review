@@ -85,6 +85,32 @@ func TestNaturalLatestCommitInstructionsAndValidation(t *testing.T) {
 	}
 }
 
+// TestNaturalWorkspaceScopeInstructions pins the model-facing contract for
+// review scope: the workspace mode text must state that untracked files are
+// included, and the parser must instruct the model to reject tracked-only
+// requests and to forward named exclusions instead of widening silently.
+func TestNaturalWorkspaceScopeInstructions(t *testing.T) {
+	llm := &fakeLLM{call: intentCall(t, workspaceCallJSON)}
+	_, err := newTestParser(llm, nil).Parse(context.Background(), "review my changes", NewState())
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	for _, required := range []string{
+		"staged, unstaged and untracked",
+		"Workspace reviews always include untracked files",
+		"review tracked changes only",
+		`/review --exclude <patterns>`,
+		`extra ["--exclude", "notes/**"]`,
+	} {
+		if !strings.Contains(llm.lastReq.System, required) {
+			t.Errorf("model instructions missing %q", required)
+		}
+	}
+	if !strings.Contains(string(llm.lastReq.Tool.Parameters), "--exclude <comma-separated glob patterns>") {
+		t.Error("extra field schema does not describe --exclude")
+	}
+}
+
 func TestNaturalIntents(t *testing.T) {
 	tests := []struct {
 		name  string
@@ -120,6 +146,11 @@ func TestNaturalIntents(t *testing.T) {
 			"review with extra",
 			`{"action":"review","review":{"type":"workspace"},"extra":["--effort","high"]}`,
 			[]string{"review", "--effort", "high", "--format", "json", "--audience", "human", "--color", "never"},
+		},
+		{
+			"review with exclude",
+			`{"action":"review","review":{"type":"workspace"},"extra":["--exclude","notes/**"]}`,
+			[]string{"review", "--exclude=notes/**", "--format", "json", "--audience", "human", "--color", "never"},
 		},
 		{
 			"scan with extra",
