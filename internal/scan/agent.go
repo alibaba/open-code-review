@@ -560,6 +560,11 @@ func (a *Agent) dispatchSubtasks(ctx context.Context) ([]model.LlmComment, error
 		batchStart := a.args.CommentCollector.Snapshot()
 
 		n, budgetHit, checkpoints, err := a.dispatchBatch(ctx, bi, batch)
+		// dispatchBatch has joined all submitters. Even files without a
+		// checkpoint can still have pending comments when cancelled.
+		if a.args.CommentWorkerPool != nil {
+			a.args.CommentWorkerPool.Await()
+		}
 		dispatched += n
 		for _, checkpoint := range checkpoints {
 			if checkpoint.reused {
@@ -572,15 +577,6 @@ func (a *Agent) dispatchSubtasks(ctx context.Context) ([]model.LlmComment, error
 			// Persist completed items so the next resume does not scan them again.
 			a.recordBatchCheckpoints(checkpoints, batchStart, nil)
 			return a.args.CommentCollector.Comments(), err
-		}
-
-		// Drain async comment workers BEFORE dedup so all of this batch's
-		// comments are visible. recordBatchCheckpoints has its own Await for
-		// checkpoint correctness; this one keeps the dedup input complete.
-		// CommentWorkerPool.Await is cumulative across batches - that is fine
-		// since batches are sequential here.
-		if a.args.CommentWorkerPool != nil {
-			a.args.CommentWorkerPool.Await()
 		}
 
 		dedupCheckpoints := a.maybeRunDedup(ctx, bi, batchStart)
@@ -607,6 +603,7 @@ type batchCheckpoint struct {
 }
 
 // recordBatchCheckpoints persists safe per-file comments after batch dedup.
+// The caller must drain the comment pool before we snapshot the collector.
 // New same-file groups use the canonical result. Reused items keep their source
 // checkpoint, and cross-file groups keep raw per-file comments so invalidating
 // one file cannot erase another file's finding on resume.
@@ -617,9 +614,6 @@ func (a *Agent) recordBatchCheckpoints(
 ) {
 	if len(checkpoints) == 0 {
 		return
-	}
-	if a.args.CommentWorkerPool != nil {
-		a.args.CommentWorkerPool.Await()
 	}
 	finalCommentsByPath := groupCommentsByPath(a.args.CommentCollector.Since(batchStart))
 	for _, checkpoint := range checkpoints {
