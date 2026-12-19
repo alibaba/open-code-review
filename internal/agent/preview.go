@@ -131,7 +131,11 @@ func (a *Agent) loadPreviewDiffs(ctx context.Context) (diff.DiffSet, error) {
 		}
 		set, err = snapshot.PreviewDiffs(), ctx.Err()
 	} else {
-		set, err = a.newDiffProvider().GetDiffSet(ctx)
+		provider, errConfig := a.newDiffProvider()
+		if errConfig != nil {
+			return diff.DiffSet{}, fmt.Errorf("configure diff provider: %w", errConfig)
+		}
+		set, err = provider.GetDiffSet(ctx)
 	}
 	if err != nil {
 		return diff.DiffSet{}, err

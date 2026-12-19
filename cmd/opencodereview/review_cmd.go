@@ -627,7 +627,7 @@ func runPreviewContext(ctx context.Context, cc *commonContext, opts reviewOption
 			captureCtx, cancel = context.WithTimeout(ctx, time.Duration(opts.concurrentTaskTimeout)*time.Minute)
 			defer cancel()
 		}
-		snapshot, err = diff.CaptureWorkspacePreview(captureCtx, cc.RepoDir, base, cc.GitRunner)
+		snapshot, err = cc.captureWorkspace(captureCtx, base, true, false)
 		if err != nil {
 			return err
 		}
