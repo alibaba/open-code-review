@@ -264,7 +264,7 @@ export class GitService {
   private async repoRoot(): Promise<string | null> {
     const repo = await this.waitForRepo();
     const root = !repo
-      ? this.repoRootFast()
+      ? await this.repoRootFast()
       : repo.rootUri?.fsPath
         ?? vscode.workspace.workspaceFolders?.[0].uri.fsPath
         ?? process.cwd();
@@ -298,24 +298,24 @@ export class GitService {
   private async hasParentCommit(commit: string): Promise<boolean> {
     const root = await this.repoRoot();
     if (!root) return false;
-    let cacheKey: string | null = null;
+    let resolved: string;
     try {
       // Resolve to an object id first so a symbolic ref (HEAD/main) is not
-      // pinned for the session after the repository is rewritten.
-      const resolved = (await runGit(root, ['rev-parse', '--verify', '--end-of-options', `${commit}^{commit}`])).trim();
-      if (resolved) {
-        cacheKey = `${root}\0${resolved}`;
-        const known = this.commitParentKnown.get(cacheKey);
-        if (known !== undefined) return known;
-      }
+      // pinned for the session after the repository is rewritten. --quiet makes
+      // a missing revision exit 1 without locale-dependent stderr text.
+      resolved = (await runGit(root, ['rev-parse', '--verify', '--quiet', '--end-of-options', `${commit}^{commit}`])).trim();
     } catch (e) {
       this.trace(`hasParentCommit(${commit}): ${e instanceof Error ? e.message : String(e)}`);
       return !isMissingRevisionError(e);
     }
+    if (!resolved) return false;
+    const cacheKey = `${root}\0${resolved}`;
+    const known = this.commitParentKnown.get(cacheKey);
+    if (known !== undefined) return known;
     try {
-      const out = await runGit(root, ['rev-parse', '--verify', '--end-of-options', `${commit}^`]);
-      const hasParent = Boolean(out.trim());
-      if (hasParent && cacheKey) this.commitParentKnown.set(cacheKey, true);
+      const out = await runGit(root, ['rev-list', '--parents', '-n', '1', '--end-of-options', resolved]);
+      const hasParent = out.trim().split(/\s+/).filter(Boolean).length > 1;
+      if (hasParent) this.commitParentKnown.set(cacheKey, true);
       return hasParent;
     } catch (e) {
       this.trace(`hasParentCommit(${commit}): ${e instanceof Error ? e.message : String(e)}`);
@@ -439,7 +439,7 @@ export class GitService {
     }
   }
 
-  /** In branch or commit mode, build both sides from Git refs or empty files for the native VS Code diff editor. */
+  /** In branch mode, build both sides from Git refs or empty files for the native VS Code diff editor. */
   private async presentRefDiff(
     api: any,
     root: string,
@@ -448,9 +448,9 @@ export class GitService {
     leftRef: string | null,
     rightRef: string | null,
     title: string,
-    opts: { fallbackRange?: string; leftUri?: vscode.Uri },
+    opts: { fallbackRange?: string },
   ): Promise<void> {
-    const left = opts.leftUri ?? (await this.resolveDiffSide(api, root, relPath, leftRef, status, 'left'));
+    const left = await this.resolveDiffSide(api, root, relPath, leftRef, status, 'left');
     const right = await this.resolveDiffSide(api, root, relPath, rightRef, status, 'right');
     await this.presentResolvedDiff(left, right, title, root, relPath, opts.fallbackRange);
   }
@@ -644,17 +644,16 @@ function runGit(cwd: string, args: string[]): Promise<string> {
 
 function isMissingRevisionError(err: unknown): boolean {
   if (typeof err !== 'object' || err === null) return false;
-  const { code, message } = err as { code?: unknown; message?: unknown };
-  if (code !== 128 && code !== 1) return false;
-  return typeof message === 'string' && /needed a single revision|not a valid object name|unknown revision|bad revision|ambiguous argument|not a valid ref/i.test(message);
+  return (err as { code?: unknown }).code === 1;
 }
 
 /**
  * Decide refs, mount point, and label for commit-mode diffs.
  * A parentless (root) commit keeps every file viewable: no dead `<sha>^` refs, and
  * `rootLeft` tells the caller to build the left side from the repository's empty-tree
- * id so files render as fully added (VS Code renders that ref as zero bytes). The
- * mount falls back to the commit itself. With a parent, values match the historical
+ * id so files render as fully added (VS Code renders that ref as zero bytes). A
+ * deleted root-commit entry instead reads its left side from the commit itself.
+ * The mount falls back to the commit itself. With a parent, values match the historical
  * output byte for byte.
  */
 export function commitDiffRefs(
