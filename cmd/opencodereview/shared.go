@@ -402,8 +402,12 @@ func sanitizeEndpointHost(rawURL string) string {
 // applyCLIExcludes appends user-supplied --exclude patterns (already split
 // into a []string) onto cc.FileFilter.Exclude. Creates the FileFilter if
 // none was returned by rule.json layers. Idempotent on empty input.
-func applyCLIExcludes(cc *commonContext, patterns []string) {
+func applyCLIExcludes(cc *commonContext, patterns []string) error {
+	if err := (&rules.FileFilter{Exclude: patterns}).Validate(); err != nil {
+		return fmt.Errorf("--exclude: %w", err)
+	}
 	applyCLIExcludesFor(os.Stderr, runtime.GOOS, cc, patterns)
+	return nil
 }
 
 func applyCLIExcludesFor(w io.Writer, goos string, cc *commonContext, patterns []string) {
