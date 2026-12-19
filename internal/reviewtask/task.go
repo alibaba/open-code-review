@@ -68,6 +68,12 @@ type Runner struct {
 	toolFailureStreak toolFailureStreakState
 }
 
+// ModelForTask returns the per-task model override, or the run-wide Model when
+// task_models has no entry for task.
+func (d Deps) ModelForTask(task session.TaskType) string {
+	return d.TaskModels.ModelFor(string(task), d.Model)
+}
+
 func NewRunner(deps Deps) *Runner {
 	runner := &Runner{deps: deps}
 	messages := make([]llmloop.MessageTemplate, 0, len(deps.Template.MemoryCompressionTask.Messages))

@@ -6,8 +6,11 @@ package tool
 import (
 	"context"
 	"fmt"
+	"maps"
 	"sort"
 	"strings"
+
+	"github.com/alibaba/open-code-review/internal/model"
 )
 
 // diffNotFoundMaxListed bounds how many available paths the not-found message
@@ -24,9 +27,7 @@ type DiffMap struct {
 // NewDiffMap creates a frozen, read-only DiffMap from a plain map.
 func NewDiffMap(m map[string]string) DiffMap {
 	cp := make(map[string]string, len(m))
-	for k, v := range m {
-		cp[k] = v
-	}
+	maps.Copy(cp, m)
 	return DiffMap{m: cp}
 }
 
@@ -50,6 +51,7 @@ func (d DiffMap) Paths() []string {
 // FileReadDiffProvider retrieves diff content by file path from an already-parsed diff set.
 type FileReadDiffProvider struct {
 	diffMap DiffMap
+	Omitted model.SnapshotOmissions
 }
 
 func NewFileReadDiff(dm DiffMap) *FileReadDiffProvider {
@@ -74,6 +76,10 @@ func (p *FileReadDiffProvider) Execute(_ context.Context, args map[string]any) (
 	for _, item := range pathArray {
 		path, ok := item.(string)
 		if !ok {
+			continue
+		}
+		if err := p.Omitted.ReadError(path); err != nil {
+			fmt.Fprintf(&sb, "Error: %s\n", err)
 			continue
 		}
 		if d, exists := p.diffMap.Get(path); exists {

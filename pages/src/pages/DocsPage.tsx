@@ -88,6 +88,7 @@ const sidebarTree: SidebarGroup[] = [
       { id: 'sb-cli', labelKey: 'docs.sidebar.cliReference', slug: 'cli-reference' },
       { id: 'sb-chatgpt-preview', labelKey: 'docs.sidebar.chatgptPreview', slug: 'chatgpt-preview' },
       { id: 'sb-rules', labelKey: 'docs.sidebar.reviewRules', slug: 'review-rules' },
+      { id: 'sb-reviewing-reqs', labelKey: 'docs.sidebar.reviewingRequirements', slug: 'reviewing-requirements' },
       { id: 'sb-arch', labelKey: 'docs.sidebar.architecture', slug: 'architecture' },
       { id: 'sb-tools', labelKey: 'docs.sidebar.tools', slug: 'tools' },
       { id: 'sb-mcp', labelKey: 'docs.sidebar.mcp', slug: 'mcp' },
@@ -97,6 +98,7 @@ const sidebarTree: SidebarGroup[] = [
         id: 'sb-integrations',
         labelKey: 'docs.sidebar.integrations',
         children: [
+          { id: 'sb-coding-agents', labelKey: 'docs.sidebar.codingAgents', slug: 'coding-agents' },
           { id: 'sb-agent-skill', labelKey: 'docs.sidebar.agentSkill', slug: 'agent-skill' },
           { id: 'sb-claude-code', labelKey: 'docs.sidebar.claudeCode', slug: 'claude-code' },
           { id: 'sb-copilot-cli', labelKey: 'docs.sidebar.copilotCli', slug: 'copilot-cli' },
@@ -111,7 +113,6 @@ const sidebarTree: SidebarGroup[] = [
   },
 ];
 
-/* ─── Chevron icon for expandable items ─── */
 const ChevronIcon: React.FC<{ expanded: boolean }> = ({ expanded }) => (
   <svg width="16" height="16" viewBox="0 0 20 20" fill="none" style={{ flexShrink: 0, transition: 'transform 0.2s', transform: expanded ? 'rotate(90deg)' : 'rotate(0deg)' }}>
     <path d="M7.5 5L12.5 10L7.5 15" stroke="rgba(255,255,255,0.4)" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
@@ -155,35 +156,30 @@ const DocsPage: React.FC = () => {
   const { slug: slugParam } = useParams<{ slug?: string }>();
   const navigate = useNavigate();
   const { hash } = useLocation();
-  /* Active doc slug is derived from the URL param, falling back to quickstart */
   const activeSlug: DocSlug =
     slugParam && validSlugs.has(slugParam as DocSlug) ? (slugParam as DocSlug) : 'quickstart';
   const [expandedItems, setExpandedItems] = useState<Record<string, boolean>>({ 'sb-integrations': true });
   const [activeHeadingId, setActiveHeadingId] = useState<string>('');
   const [hoveredHeadingId, setHoveredHeadingId] = useState<string>('');
-  /* Cancels an in-flight click-triggered scroll when a newer one starts */
-  const cancelPendingScroll = useRef<(() => void) | null>(null);
   const { t, language } = useTranslation();
   const { isMobile } = useResponsive();
 
-  /* ─── Async docs content: load the selected language's bundle on demand ─── */
   type DocsLoadState =
     | { status: 'loading'; language: Language; attempt: number }
     | { status: 'ready'; content: LoadedDocContent }
     | { status: 'error'; language: Language; error: Error; attempt: number };
 
-  /* English fallback for partial locales, tracked separately from the main
-   * language so its own loading and failure can drive page and search UI. */
+  /* Page and search share one English fallback bundle with its own retry state. */
   type EnglishFallbackState =
     | { status: 'idle' }
-    | { status: 'loading'; requestKey: string }
+    | { status: 'loading'; attempt: number }
     | { status: 'ready'; docs: LocalizedDocs }
-    | { status: 'error'; requestKey: string; error: Error; attempt: number };
+    | { status: 'error'; error: Error; attempt: number };
 
   const [docState, setDocState] = useState<DocsLoadState>(() => ({ status: 'loading', language, attempt: 0 }));
   const [mainRetry, setMainRetry] = useState<{ language: Language; count: number }>({ language, count: 0 });
   const [englishFallback, setEnglishFallback] = useState<EnglishFallbackState>({ status: 'idle' });
-  const [fallbackRetry, setFallbackRetry] = useState<{ requestKey: string; count: number }>({ requestKey: '', count: 0 });
+  const [fallbackRetry, setFallbackRetry] = useState(0);
 
   const loadedLanguage = docState.status === 'ready' ? docState.content.language : null;
 
@@ -196,8 +192,6 @@ const DocsPage: React.FC = () => {
     };
   }, [docState, englishFallback]);
 
-  /* Search stays synchronous over whatever content is loaded; results appear
-   * once the load resolves and the page re-renders. */
   const runDocsSearch = useCallback(
     (query: string) => (loadedContent ? searchDocs(query, loadedContent) : []),
     [loadedContent],
@@ -214,15 +208,19 @@ const DocsPage: React.FC = () => {
 
   const fontFamily = 'PingFang SC, -apple-system, BlinkMacSystemFont, sans-serif';
 
-  /* Load the selected language's content. Cleanup flips `cancelled` so a
-   * response landing after a language switch or retry is ignored. */
+  /* Ignore responses that arrive after a language switch or retry. */
   useEffect(() => {
     let cancelled = false;
     const attempt = mainRetry.language === language ? mainRetry.count : 0;
     setDocState({ status: 'loading', language, attempt });
     loadLanguageContent(language)
       .then(docs => {
-        if (!cancelled) setDocState({ status: 'ready', content: { language, docs } });
+        if (!cancelled) {
+          setDocState({ status: 'ready', content: { language, docs } });
+          if (language === 'en') {
+            setEnglishFallback({ status: 'ready', docs });
+          }
+        }
       })
       .catch(error => {
         if (!cancelled) setDocState({ status: 'error', language, error, attempt });
@@ -230,48 +228,47 @@ const DocsPage: React.FC = () => {
     return () => { cancelled = true; };
   }, [language, mainRetry.language, mainRetry.count]);
 
-  /* English fallback for partial locales: loaded only when the active page or
-   * an active search needs the English entries — never speculatively. English
-   * content is language-independent, so a load started by any trigger settles
-   * the shared state no matter which trigger remains active; the attempt key
-   * keeps a failed attempt from re-firing in a loop until the trigger changes
-   * or the user retries. */
-  const fallbackAttemptKey = useRef('');
+  const englishFallbackRef = useRef<EnglishFallbackState>(englishFallback);
   useEffect(() => {
-    if (loadedLanguage === null || loadedLanguage === 'en') return;
-    const pageNeedsFallback = !hasTranslation(activeSlug, loadedLanguage);
-    const searchNeedsFallback = searchQuery.trim() !== '' && isPartialLocale(loadedLanguage);
-    if (!pageNeedsFallback && !searchNeedsFallback) {
-      fallbackAttemptKey.current = '';
-      return;
-    }
-    if (englishFallback.status === 'ready' || englishFallback.status === 'loading') return;
-    const key = `${loadedLanguage}:${activeSlug}:${searchNeedsFallback}`;
-    const attempt = fallbackRetry.requestKey === key ? fallbackRetry.count : 0;
-    if (fallbackAttemptKey.current === `${key}:${attempt}`) return;
-    fallbackAttemptKey.current = `${key}:${attempt}`;
-    setEnglishFallback({ status: 'loading', requestKey: key });
-    loadLanguageContent('en')
-      .then(docs => {
-        setEnglishFallback({ status: 'ready', docs });
-      })
-      .catch(error => {
-        setEnglishFallback({ status: 'error', requestKey: key, error, attempt });
-      });
-  }, [loadedLanguage, activeSlug, searchQuery, englishFallback.status, fallbackRetry.requestKey, fallbackRetry.count]);
+    englishFallbackRef.current = englishFallback;
+  }, [englishFallback]);
 
-  /* ─── Effective states for the page body and the search modal ───
-   * Both read the same content: the main language bundle, plus English while
-   * a partial locale needs it. "No results" is only shown once every piece of
-   * content the search depends on has actually arrived. */
   const pageNeedsFallback =
     loadedLanguage !== null && loadedLanguage !== 'en' && !hasTranslation(activeSlug, loadedLanguage);
-  const pageStatus: 'loading' | 'error' | 'ready' =
-    docState.status !== 'ready'
-      ? docState.status
-      : pageNeedsFallback && englishFallback.status !== 'ready'
-        ? (englishFallback.status === 'error' ? 'error' : 'loading')
-        : 'ready';
+  const searchNeedsEnglish =
+    loadedLanguage !== null && loadedLanguage !== 'en'
+    && searchQuery.trim() !== '' && isPartialLocale(loadedLanguage);
+  const fallbackDemanded = pageNeedsFallback || searchNeedsEnglish;
+
+  /* Depend on fallback demand, not the query or slug: edits must not restart
+   * a pending load or retry a failure. Cancel stale callbacks so they cannot
+   * overwrite content loaded after switching to English. */
+  useEffect(() => {
+    if (!fallbackDemanded) return;
+    const currentFallback = englishFallbackRef.current;
+    if (currentFallback.status === 'ready') return;
+    if (currentFallback.status === 'error' && currentFallback.attempt >= fallbackRetry) return;
+    setEnglishFallback({ status: 'loading', attempt: fallbackRetry });
+    let cancelled = false;
+    loadLanguageContent('en')
+      .then(docs => {
+        if (!cancelled) setEnglishFallback({ status: 'ready', docs });
+      })
+      .catch(error => {
+        if (!cancelled) setEnglishFallback({ status: 'error', error, attempt: fallbackRetry });
+      });
+    return () => { cancelled = true; };
+  }, [fallbackDemanded, fallbackRetry]);
+
+  /* "No results" is meaningful only after all required bundles have loaded. */
+  let pageStatus: 'loading' | 'error' | 'ready';
+  if (docState.status !== 'ready') {
+    pageStatus = docState.status;
+  } else if (pageNeedsFallback && englishFallback.status !== 'ready') {
+    pageStatus = englishFallback.status === 'error' ? 'error' : 'loading';
+  } else {
+    pageStatus = 'ready';
+  }
 
   const mainChunkError = docState.status === 'error' && isChunkLoadError(docState.error);
   const fallbackChunkError = englishFallback.status === 'error' && isChunkLoadError(englishFallback.error);
@@ -282,7 +279,7 @@ const DocsPage: React.FC = () => {
     if (docState.status === 'error') {
       setMainRetry({ language: docState.language, count: docState.attempt + 1 });
     } else if (pageNeedsFallback && englishFallback.status === 'error') {
-      setFallbackRetry({ requestKey: englishFallback.requestKey, count: englishFallback.attempt + 1 });
+      setFallbackRetry(englishFallback.attempt + 1);
     }
   }, [docState, pageNeedsFallback, englishFallback]);
 
@@ -290,27 +287,25 @@ const DocsPage: React.FC = () => {
     reloadAfterChunkError();
   }, []);
 
-  const searchNeedsEnglish =
-    loadedLanguage !== null && loadedLanguage !== 'en'
-    && searchQuery.trim() !== '' && isPartialLocale(loadedLanguage);
-  const searchContentStatus: 'loading' | 'error' | 'ready' =
-    docState.status === 'loading'
-      ? 'loading'
-      : docState.status === 'error'
-        ? 'error'
-        : searchNeedsEnglish && englishFallback.status !== 'ready'
-          ? (englishFallback.status === 'error' ? 'error' : 'loading')
-          : 'ready';
+  let searchContentStatus: 'loading' | 'error' | 'ready';
+  if (docState.status === 'loading') {
+    searchContentStatus = 'loading';
+  } else if (docState.status === 'error') {
+    searchContentStatus = 'error';
+  } else if (searchNeedsEnglish && englishFallback.status !== 'ready') {
+    searchContentStatus = englishFallback.status === 'error' ? 'error' : 'loading';
+  } else {
+    searchContentStatus = 'ready';
+  }
 
   const retrySearchContent = useCallback(() => {
     if (docState.status === 'error') {
       setMainRetry({ language: docState.language, count: docState.attempt + 1 });
     } else if (searchNeedsEnglish && englishFallback.status === 'error') {
-      setFallbackRetry({ requestKey: englishFallback.requestKey, count: englishFallback.attempt + 1 });
+      setFallbackRetry(englishFallback.attempt + 1);
     }
   }, [docState, searchNeedsEnglish, englishFallback]);
 
-  /* Get markdown content for current doc */
   const docContent = useMemo(
     () => (loadedContent ? getDocContent(activeSlug, loadedContent) : ''),
     [activeSlug, loadedContent],
@@ -321,14 +316,12 @@ const DocsPage: React.FC = () => {
   );
   const headings = useMemo(() => extractHeadings(docContent), [docContent]);
 
-  /* Scroll direct links after their markdown heading has rendered */
   useEffect(() => {
     const fragment = hash.startsWith('#') ? hash.slice(1) : hash;
     if (!fragment) return;
     return scrollToFragmentWhenReady(decodeFragment(fragment));
   }, [hash, docContent]);
 
-  /* Track active heading via IntersectionObserver */
   useEffect(() => {
     if (headings.length === 0) return;
     const observer = new IntersectionObserver(
@@ -346,7 +339,6 @@ const DocsPage: React.FC = () => {
     return () => observer.disconnect();
   }, [headings]);
 
-  /* Prev/Next navigation */
   const { prevDoc, nextDoc } = useMemo(() => {
     const idx = flatDocList.findIndex(d => d.slug === activeSlug);
     return {
@@ -359,11 +351,17 @@ const DocsPage: React.FC = () => {
     setExpandedItems(prev => ({ ...prev, [id]: !prev[id] }));
   }, []);
 
-  const navigateToDoc = useCallback((slug: DocSlug) => {
-    navigate(`/docs/${slug}`);
-    // Scroll page to top
-    window.scrollTo(0, 0);
+  const navigateToDoc = useCallback((slug: DocSlug, fragment?: string, options?: { replace?: boolean }) => {
+    navigate(`/docs/${slug}${fragment ? `#${fragment}` : ''}`, { replace: options?.replace });
+    // Scroll page to top when the destination has no requested heading.
+    if (!fragment) window.scrollTo(0, 0);
   }, [navigate]);
+
+  useEffect(() => {
+    if (slugParam && !validSlugs.has(slugParam as DocSlug)) {
+      navigateToDoc('quickstart', undefined, { replace: true });
+    }
+  }, [slugParam, navigateToDoc]);
 
   /* Intercept clicks on internal doc links and convert to SPA navigation */
   const handleContentClick = useCallback((e: React.MouseEvent<HTMLDivElement>) => {
@@ -372,9 +370,7 @@ const DocsPage: React.FC = () => {
     if (!anchor) return;
     const href = anchor.getAttribute('href');
     if (!href) return;
-    // Skip external links
     if (href.startsWith('http://') || href.startsWith('https://')) return;
-    // Skip pure anchors (same-page scroll)
     if (href.startsWith('#')) {
       e.preventDefault();
       const id = decodeFragment(href.slice(1));
@@ -382,26 +378,17 @@ const DocsPage: React.FC = () => {
       if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
       return;
     }
-    // Parse relative paths to extract slug
-    // Patterns: ../slug/, slug/, ../../slug/, ../slug/#anchor
-    const pathOnly = href.split('#')[0].replace(/\/+$/, ''); // remove trailing slash & anchor
+    const hashIndex = href.indexOf('#');
+    const pathOnly = (hashIndex === -1 ? href : href.slice(0, hashIndex)).replace(/\/+$/, '');
+    const rawFragment = hashIndex === -1 ? '' : href.slice(hashIndex + 1);
     const segments = pathOnly.split('/').filter(s => s !== '' && s !== '.' && s !== '..');
     const lastSegment = segments[segments.length - 1];
     if (!lastSegment) return;
-    // Map path segment to DocSlug (ci -> cicd)
     const slugMap: Record<string, DocSlug> = { 'ci': 'cicd' };
     const slug = (slugMap[lastSegment] || lastSegment) as DocSlug;
-    // Verify it's a valid doc slug
     if (validSlugs.has(slug)) {
       e.preventDefault();
-      navigateToDoc(slug);
-      // Handle anchor scroll after navigation with reliable retry
-      const anchor2raw = href.split('#')[1];
-      const anchor2 = anchor2raw ? decodeFragment(anchor2raw) : undefined;
-      if (anchor2) {
-        cancelPendingScroll.current?.();
-        cancelPendingScroll.current = scrollToFragmentWhenReady(anchor2);
-      }
+      navigateToDoc(slug, rawFragment || undefined);
     }
   }, [navigateToDoc]);
 
@@ -424,7 +411,6 @@ const DocsPage: React.FC = () => {
     }
   }, [activeSlug]);
 
-  /* Handle search result selection */
   const handleSearchSelect = useCallback((slug: DocSlug) => {
     navigateToDoc(slug);
     setSearchOpen(false);

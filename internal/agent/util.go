@@ -37,8 +37,7 @@ var confirmedBlockPattern = regexp.MustCompile(
 	`(?m)^### [^\n]*Confirmed Findings[^\n]*\n\{\{confirmed_comments\}\}\n\n?`)
 
 // stripEmptyConfirmedBlock removes the confirmed-findings wrapper when no
-// round has produced confirmed comments yet (round 1). Must run before
-// ReplaceAll of {{confirmed_comments}}.
+// round has produced confirmed comments yet (round 1).
 func stripEmptyConfirmedBlock(content string) string {
 	return confirmedBlockPattern.ReplaceAllString(content, "")
 }
@@ -101,9 +100,8 @@ func stripMarkdownFences(s string) string {
 		}
 	}
 	s = strings.TrimSpace(s)
-	if strings.HasSuffix(s, "```") {
-		s = strings.TrimSuffix(s, "```")
-		s = strings.TrimSpace(s)
+	if before, ok := strings.CutSuffix(s, "```"); ok {
+		s = strings.TrimSpace(before)
 	}
 	return s
 }

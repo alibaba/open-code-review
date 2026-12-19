@@ -93,7 +93,8 @@ func TestRunCompression_TaskModelOverrideReachesWire(t *testing.T) {
 	task := Task{
 		MaxContextTokens: 200,
 		Compression: CompressionPolicy{
-			Messages: []MessageTemplate{{Role: "user", Content: "Summarize: {{context}}"}},
+			Messages:        []MessageTemplate{{Role: "user", Content: "Summarize: {{context}}"}},
+			SummaryTemplate: "\n\n<summary>\n{{summary}}\n</summary>",
 		},
 	}
 	r := NewRunner(deps, task)
