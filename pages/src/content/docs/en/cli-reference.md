@@ -407,6 +407,16 @@ Warnings are printed inline; in JSON mode they're added to the `warnings`
 array. Inspect `manifest.coverage.failed` for the affected files and their
 failure classifications.
 
+**Automated checks.** `complete` describes file coverage. A review can still
+exit `0` with `status: complete` after a rejected `code_comment` call. A later
+successful call may submit different findings, even in the same task. It cannot
+prove that the rejected findings were resubmitted.
+
+If your CI requires full coverage and no rejected comment submissions, require
+`status` to be `complete` and check that `tool_calls.failure_by_tool.code_comment`
+is zero or absent. Inspect `tool_calls.failure_details` for individual failures.
+This policy does not block a review solely because a `code_search` call failed.
+
 ## `ocr scan`
 
 Full-file review without a Git diff. Each file's current content is read
@@ -876,10 +886,7 @@ Add a line to your PowerShell profile that dot-sources `ocr.ps1`.
   both `PLAN_MODE_LINE_THRESHOLD` (`50`, applied to the largest single file
   in the group) and `PLAN_MODE_GROUP_LINE_THRESHOLD` (`100`, applied to the
   combined churn of a group with 2+ files).
-- Files are bundled into semantic groups by one cheap metadata-only LLM
-  call before review, so related changes (handler + service + test) are
-  reviewed in a single conversation. Grouping failures fall back silently
-  to one-file-per-group.
+- By default, `ocr review` asks the model to call `submit_review_groups` only when at least four files need review and the grouping is unclear. The request covers all selected files. Failure keeps the local groups.
 - `--effort high` is the cheapest quality lever when a review feels
   shallow; `--effort low` roughly halves cost versus the default when you
   just want a fast sanity pass.

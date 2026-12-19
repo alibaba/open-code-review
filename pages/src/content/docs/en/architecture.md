@@ -17,7 +17,7 @@ flowchart TD
     B["<b>bootstrap</b><br/><span style='font-size:0.85em'>Resolve LLM endpoint (config → env → rc files)<br/>Load template, tool registry, system rules</span>"]
     C["<b>diff provider</b><br/><span style='font-size:0.85em'>git diff / ls-files / show — produce []model.Diff<br/>Modes: Workspace · Commit · Range</span>"]
     D["<b>filter & rules</b><br/><span style='font-size:0.85em'>6-gate filter (selection.go) — drop binaries, secret paths,<br/>excluded paths, unsupported extensions. Pick rule per file.</span>"]
-    D2["<b>semantic grouping</b><br/><span style='font-size:0.85em'>One LLM call over file metadata — bundle related<br/>files into groups (max 10 files each)</span>"]
+    D2["<b>Semantic file grouping</b><br/><span style='font-size:0.85em'>Local grouping or one LLM request with diff hints<br/>Up to 10 files per group</span>"]
     E["<b>subtask dispatch</b><br/><span style='font-size:0.85em'>For every group in parallel (concurrency=N):<br/>Plan phase (optional) → Main loop × rounds → Comments</span>"]
     F["<b>output writer</b><br/><span style='font-size:0.85em'>Synchronous line-resolution & review-filter; renders text<br/>or JSON depending on --format / --audience.</span>"]
 
@@ -104,28 +104,11 @@ the full algorithm.
 
 ## Semantic file grouping
 
-Files that survive filtering are **not** reviewed one at a time. Before
-dispatch, `groupDiffs` (in
-[`grouping.go`](https://github.com/alibaba/open-code-review/blob/main/internal/agent/grouping.go))
-makes a single `GROUPING_TASK` LLM call carrying only file *metadata* —
-path, status (`ADDED` / `MODIFIED` / `DELETED` / `RENAMED`), and
-insertion/deletion counts — never diff content. The model returns a JSON
-array of `{label, files}` objects, and each group is then reviewed in one
-shared conversation so the agent can reason across related changes
-(handler + service + test, or a rename and its call sites).
+[`groupDiffs`](https://github.com/alibaba/open-code-review/blob/main/internal/agent/grouping.go) dispatches a single file directly. For two or more files, OCR uses paths and diff content to identify source and test pairs, matching headers and implementations, explicit file references, and identifiers changed across files.
 
-Three guards keep groups sane:
+By default, OCR groups two or three files locally. It usually combines them if additions and deletions total fewer than 200 lines. At 200 lines or more, it keeps strong links together and reviews the remaining files separately. With four or more files, OCR can still resolve clear groups locally. If the grouping is ambiguous, `GROUPING_TASK` can send the complete numbered file list and optional change evidence once, without patches.
 
-| Guard | Effect |
-|---|---|
-| `maxFilesPerGroup = 10` | Oversized groups are split into 10-file chunks. |
-| Token budget | A group whose combined diffs exceed the prompt limit is split back into single-file groups. |
-| Coverage | Any file the model failed to assign gets its own single-file group. |
-
-Grouping is a best-effort optimisation, never a correctness gate: a
-failed, empty, or unparseable response logs a warning and falls back to
-one-file-per-group dispatch — exactly the old behaviour. The resulting
-grouping is also surfaced in JSON output.
+The model calls `submit_review_groups` once. Failure keeps the local groups. Each file belongs to exactly one group. `groupingAnalysis.validate` splits proposals only to respect the ten-file cap or estimated prompt budget.
 
 ## Per-group subtask: plan + main
 
@@ -341,7 +324,7 @@ group is reported as a non-fatal warning in stdout and added to the JSON
 A second check runs in `selectFiles`: if the diff alone exceeds
 80 % of `MAX_TOKENS` it's filtered out before grouping and dispatch even
 happen, and reported as `too_large`. A third guard runs inside
-grouping — see `enforceGroupTokenBudget` above.
+grouping — see `groupingAnalysis.validate` above.
 
 ## The template & placeholders
 
@@ -373,7 +356,7 @@ per-group:
 | `{{plan_tools}}` | Plan-phase tool definitions as plain text (rendered by `formatToolDefs`), used in the `PLAN_TASK` system prompt. |
 | `{{requirement_background}}` | The effective background from `--background` or `--background-file` (file takes precedence). |
 | `{{current_system_date_time}}` | Local timestamp for the run, formatted `YYYY-MM-DD HH:MM` (no seconds or timezone). |
-| `{{file_list}}` | (grouping only) file metadata — path, status, `+/-` counts. |
+| `{{file_list}}` | Numbered paths, status and `+/-` counts. Optional hints include relationships, symbol names and configuration keys, not configuration values. |
 | `{{context}}` | (compression only) the XML-rendered messages to summarise. |
 | `{{path}}` | Group key (comma-joined sorted paths), used in `REVIEW_FILTER_TASK`. |
 | `{{comments}}` | Accumulated comments (JSON), used in `REVIEW_FILTER_TASK`. |

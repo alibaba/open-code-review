@@ -327,6 +327,17 @@ ocr review --format json | jq .summary   # stdout is a single JSON document
 
 Uyarılar metin içinde gösterilir; JSON'da `warnings` dizisine eklenir. Etkilenen dosyalar ve hata sınıfları için `manifest.coverage.failed` alanını inceleyin.
 
+**Otomatik kontroller.** `complete` dosya kapsamını belirtir. Bir `code_comment`
+çağrısı reddedilse bile inceleme `0` çıkış kodu ve `status: complete` ile
+sonlanabilir. Aynı görevde bile sonraki başarılı çağrı farklı bulgular
+göndermiş olabilir. Bu, reddedilen bulguların yeniden gönderildiğini kanıtlamaz.
+
+CI tam kapsam gerektiriyor ve reddedilen yorum gönderimlerine izin vermiyorsa
+`status` değerinin `complete` olduğunu ve `tool_calls.failure_by_tool.code_comment`
+anahtarının bulunmadığını veya değerinin sıfır olduğunu doğrulayın. Her hatanın
+ayrıntıları için `tool_calls.failure_details` alanına bakın. Bu politika yalnızca
+bir `code_search` çağrısı başarısız oldu diye incelemeyi engellemez.
+
 ## `ocr scan` {#ocr-scan}
 
 Git farkı olmadan tam dosya incelemesi yapar. Her dosyanın çalışma ağacındaki güncel içeriği LLM'e gönderilir. Tanımadığınız kod tabanını veya anlamlı farkı olmayan dizini denetlemek için kullanışlıdır.
@@ -717,7 +728,7 @@ PowerShell profilinize `ocr.ps1` dosyasını dot-source eden bir satır ekleyin.
 - Farkı tek başına `MAX_TOKENS` değerinin (varsayılan `200000`) %80'ini aşan dosya LLM çağrısından önce atlanır. Günlüğe yazılır ancak çalıştırmayı başarısız kılmaz.
 - `MAX_TOKENS` yalnızca **istemi** sınırlar. Çıktı ayrı `MAX_COMPLETION_TOKENS` (`16384`) ile sınırlıdır; büyük bağlamlı model için `--max-tokens` artırmak çıktı maliyetini artırmaz.
 - Değişen satırlar hem `PLAN_MODE_LINE_THRESHOLD` (gruptaki en büyük dosyada `50`) hem `PLAN_MODE_GROUP_LINE_THRESHOLD` (2+ dosyalı grubun toplamında `100`) altında kalırsa planlama **otomatik atlanır**.
-- İnceleme öncesi yalnızca üst veri taşıyan tek düşük maliyetli LLM çağrısıyla dosyalar anlamsal gruplanır. İşleyici + servis + test gibi ilişkili değişiklikler ortak konuşmada incelenir. Gruplama başarısızsa dosya başına bir gruba dönülür.
+- Varsayılan olarak `ocr review`, yalnızca en az 4 dosya varsa ve gruplama belirsizse seçili tüm dosyalar için bir `submit_review_groups` çağrısı isteyebilir. Hata olursa yerel gruplar kullanılır.
 - İnceleme yüzeysel geliyorsa `--effort high` kolay bir kalite ayarıdır. Hızlı genel kontrol istiyorsanız `--effort low`, varsayılana göre maliyeti kabaca yarıya indirir.
 
 ## Ayrıca bkz. {#see-also}

@@ -374,6 +374,16 @@ ocr review --format json | jq .summary   # stdout은 JSON 문서 하나입니다
 경고는 실행 중에 출력되며 JSON 모드에서는 `warnings` 배열에 추가됩니다.
 실패한 파일과 실패 유형은 `manifest.coverage.failed`에서 확인할 수 있습니다.
 
+**자동 검사.** `complete`는 파일 검토 범위를 나타냅니다. `code_comment` 호출이
+거부되어도 리뷰는 `status: complete`와 종료 코드 `0`으로 끝날 수 있습니다.
+같은 작업에서도 이후에 성공한 호출이 다른 문제를 보고했을 수 있으므로 앞서
+거부된 의견을 다시 제출했다는 증거가 되지는 않습니다.
+
+CI에서 전체 파일 검토와 댓글 제출 거부 0건을 요구한다면 `status`가 `complete`이고
+`tool_calls.failure_by_tool.code_comment` 값이 0이거나 해당 키가 없는지 확인하세요.
+개별 실패 내역은 `tool_calls.failure_details`에서 확인할 수 있습니다. 이 정책에서는
+`code_search` 호출이 실패했다는 이유만으로 리뷰를 차단하지 않습니다.
+
 ## `ocr scan` {#ocr-scan}
 
 Git diff 없이 파일 전체를 리뷰합니다. 각 파일의 현재 내용을 작업 트리에서 읽어 LLM에
@@ -812,9 +822,7 @@ PowerShell 프로필에 `ocr.ps1`을 점으로 불러오는 줄을 추가하세�
 - 변경된 라인 수가 `PLAN_MODE_LINE_THRESHOLD`(`50`, 그룹에서 가장 큰 파일 하나에
   적용)와 `PLAN_MODE_GROUP_LINE_THRESHOLD`(`100`, 파일이 2개 이상인 그룹의 변경량
   합계에 적용)를 모두 밑돌면 plan 단계를 **자동으로 건너뜁니다**.
-- 리뷰 전에 메타데이터만 보는 저렴한 LLM 호출 한 번으로 파일을 의미 단위 그룹으로
-  묶으므로, 서로 관련된 변경(핸들러 + 서비스 + 테스트)을 한 대화에서 함께 리뷰합니다.
-  묶기에 실패하면 조용히 파일당 그룹 하나로 되돌아갑니다.
+- 기본적으로 `ocr review`는 검토할 파일이 4개 이상이고 그룹이 불분명할 때만 전체 파일에 대해 `submit_review_groups` 호출을 최대 한 번 요청합니다. 실패하면 로컬 결과를 사용합니다.
 - 리뷰가 얕게 느껴질 때 가장 저렴한 품질 조절 수단은 `--effort high`입니다. 빠르게
   훑기만 하면 될 때는 `--effort low`가 기본값 대비 비용을 대략 절반으로 줄여 줍니다.
 

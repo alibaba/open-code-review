@@ -6,6 +6,8 @@ package tool
 import (
 	"context"
 	"fmt"
+	"math"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 )
@@ -25,6 +27,28 @@ const (
 	// trailing newline) after the per-line cap.
 	fileReadMaxResultBytes = 256 * 1024
 )
+
+func ParseFileReadLine(name string, value any) (int, error) {
+	switch line := value.(type) {
+	case nil:
+		return 0, nil
+	case int:
+		return line, nil
+	case float64:
+		if line >= math.MinInt && line < -float64(math.MinInt) && math.Trunc(line) == line {
+			return int(line), nil
+		}
+		return 0, fmt.Errorf("%s must be an integer, got %v", name, line)
+	case string:
+		parsed, err := strconv.Atoi(strings.TrimSpace(line))
+		if err != nil {
+			return 0, fmt.Errorf("%s must be an integer, got %q", name, line)
+		}
+		return parsed, nil
+	default:
+		return 0, fmt.Errorf("%s must be an integer, got %T", name, value)
+	}
+}
 
 // FileReadProvider reads file content at a given path and optional line range.
 type FileReadProvider struct {
@@ -50,40 +74,42 @@ func (p *FileReadProvider) execute(ctx context.Context, args map[string]any) (st
 		return "Error: file_path is required", nil
 	}
 
-	startLine, hasStart := args["start_line"].(float64)
-	endLine, hasEnd := args["end_line"].(float64)
-	if !hasStart || startLine <= 0 {
-		startLine = 1
+	startLine, err := ParseFileReadLine("start_line", args["start_line"])
+	if err != nil {
+		return "", err
 	}
-	if !hasEnd || endLine <= 0 {
-		endLine = 0
+	endLine, err := ParseFileReadLine("end_line", args["end_line"])
+	if err != nil {
+		return "", err
 	}
+	startLine = max(startLine, 1)
+	endLine = max(endLine, 0)
 
 	maxLines := fileReadMaxLines
 	if endLine > 0 {
-		requested := int(endLine) - int(startLine) + 1
+		requested := endLine - startLine + 1
 		if requested <= 0 {
-			return "", fmt.Errorf("invalid line range: start_line %d is greater than end_line %d", int(startLine), int(endLine))
+			return "", fmt.Errorf("invalid line range: start_line %d is greater than end_line %d", startLine, endLine)
 		}
 		if requested < maxLines {
 			maxLines = requested
 		}
 	}
 
-	resolvedPath, lines, totalLines, err := p.FileReader.readLinesResolved(ctx, rawPath, int(startLine), maxLines)
+	resolvedPath, lines, totalLines, err := p.FileReader.readLinesResolved(ctx, rawPath, startLine, maxLines)
 	if err != nil {
 		return "", err
 	}
 
-	if totalLines > 0 && int(startLine)-1 >= totalLines {
-		return "", fmt.Errorf("file %q has only %d lines, requested range %d-%d", resolvedPath, totalLines, int(startLine), int(endLine))
+	if totalLines > 0 && startLine > totalLines {
+		return "", fmt.Errorf("file %q has only %d lines, requested range %d-%d", resolvedPath, totalLines, startLine, endLine)
 	}
 
 	effectiveEnd := totalLines
-	if endLine > 0 && int(endLine) < effectiveEnd {
-		effectiveEnd = int(endLine)
+	if endLine > 0 && endLine < effectiveEnd {
+		effectiveEnd = endLine
 	}
-	fullRange := effectiveEnd - (int(startLine) - 1)
+	fullRange := effectiveEnd - (startLine - 1)
 	truncated := fullRange > fileReadMaxLines
 
 	// Render the lines under the byte bounds before assembling the header, so
@@ -96,7 +122,7 @@ func (p *FileReadProvider) execute(ctx context.Context, args map[string]any) (st
 		// Budget the fully formatted line: the line-number prefix and the
 		// trailing newline are body bytes too, so counting only len(text)
 		// would let the rendered body drift past the cap.
-		entry := fmt.Sprintf("%d|%s\n", int(startLine)+i, text)
+		entry := fmt.Sprintf("%d|%s\n", startLine+i, text)
 		if renderedBytes > 0 && renderedBytes+len(entry) > fileReadMaxResultBytes {
 			outputTruncated = true
 			break
@@ -110,12 +136,12 @@ func (p *FileReadProvider) execute(ctx context.Context, args map[string]any) (st
 	}
 	truncated = truncated || lineTruncated || outputTruncated
 
-	displayEnd := int(startLine) - 1 + shown
+	displayEnd := startLine - 1 + shown
 
 	var sb strings.Builder
 	sb.WriteString(fmt.Sprintf("File: %s (Total lines: %d)\n", resolvedPath, totalLines))
 	sb.WriteString(fmt.Sprintf("IS_TRUNCATED: %t\n", truncated))
-	sb.WriteString(fmt.Sprintf("LINE_RANGE: %d-%d\n", int(startLine), displayEnd))
+	sb.WriteString(fmt.Sprintf("LINE_RANGE: %d-%d\n", startLine, displayEnd))
 	sb.WriteString(body.String())
 	if lineTruncated {
 		sb.WriteString(fmt.Sprintf("\nNote: Lines longer than %d bytes were cut mid-line and the omitted bytes are not part of this result. Reason about the visible part only.\n", fileReadMaxLineBytes))

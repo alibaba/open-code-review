@@ -359,6 +359,10 @@ ocr review --format json | jq .summary   # stdout は単一の JSON ドキュメ
 
 警告はインラインで出力され、JSON モードでは `warnings` 配列に追加されます。影響を受けたファイルと失敗分類は `manifest.coverage.failed` で確認できます。
 
+**自動チェック。** `complete` はファイルのカバレッジを示します。`code_comment` の送信が拒否されても、レビューは `status: complete`、終了コード `0` で終わることがあります。同じタスク内でも、後で送信に成功したのは別の指摘かもしれません。拒否された指摘が再送された証拠にはなりません。
+
+CI で完全なカバレッジとコメント送信の拒否がないことを求める場合は、`status` が `complete` であり、かつ `tool_calls.failure_by_tool.code_comment` がゼロまたはキーが存在しないことを確認してください。個々の失敗は `tool_calls.failure_details` で確認できます。この条件では、`code_search` の失敗だけでレビューが不合格になることはありません。
+
 ## `ocr scan`
 
 Git diff を必要としないファイル全体のレビュー。作業ツリーから各ファイルの現在の内容を読み込み、LLM に送信します。馴染みのないコードベースや、意味のある diff がないディレクトリの監査に便利です。
@@ -773,6 +777,7 @@ ocr completion powershell > ocr.ps1
 - `--background` はレビュー品質を高めるのに最も効果的な引数の 1 つです。他の agent から呼び出す際は、常に要件 / PR の説明を渡してください。
 - あるファイルの diff が単独で `MAX_TOKENS` の 80%（デフォルト `200000`）を超える場合、LLM を呼び出す前に破棄されます。これはログに記録されますが、実行を失敗にはしません。
 - ファイルグループ内のどのファイルも `PLAN_MODE_LINE_THRESHOLD`（`50`）に達せず、かつ合計変更行数も `PLAN_MODE_GROUP_LINE_THRESHOLD`（`100`。複数ファイルのグループにのみ適用）に達しない場合、plan 段階は**自動的にスキップ**されます。
+- デフォルトでは、`ocr review` は対象が 4 ファイル以上で分け方が不明確な場合にのみ、全対象ファイルについて `submit_review_groups` を最大 1 回要求します。失敗時はローカル案を使います。
 
 ## 関連項目
 

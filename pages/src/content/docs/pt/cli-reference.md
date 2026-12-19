@@ -400,6 +400,17 @@ Os avisos são mostrados na própria saída; no modo JSON, são adicionados ao a
 `warnings`. Inspecione `manifest.coverage.failed` para ver os arquivos afetados e as
 classificações das falhas.
 
+**Verificações automáticas.** `complete` indica a cobertura dos arquivos. Mesmo
+que uma chamada a `code_comment` seja rejeitada, a revisão pode terminar com
+código `0` e `status: complete`. Uma chamada posterior bem-sucedida pode relatar
+outros problemas, mesmo na mesma tarefa. Isso não comprova que os comentários
+rejeitados foram reenviados.
+
+Se o CI exige cobertura total e nenhum envio de comentário rejeitado, verifique
+se `status` é `complete` e se `tool_calls.failure_by_tool.code_comment` é zero
+ou a chave está ausente. Consulte `tool_calls.failure_details` para ver cada
+falha. Essa política não bloqueia a revisão apenas por uma falha em `code_search`.
+
 ## `ocr scan` {#ocr-scan}
 
 Revisão de arquivos inteiros sem um diff do Git. O conteúdo atual de cada arquivo é lido
@@ -869,10 +880,7 @@ Adicione ao seu profile do PowerShell uma linha que carregue `ocr.ps1` com dot-s
   tanto de `PLAN_MODE_LINE_THRESHOLD` (`50`, aplicado ao maior arquivo individual
   do grupo) quanto de `PLAN_MODE_GROUP_LINE_THRESHOLD` (`100`, aplicado ao
   volume de alterações somado de um grupo com 2+ arquivos).
-- Os arquivos são reunidos em grupos semânticos por uma chamada barata ao LLM, só com metadados,
-  antes da revisão, para que alterações relacionadas (handler + service + teste) sejam
-  revisadas em uma única conversa. Falhas no agrupamento recorrem silenciosamente
-  a um arquivo por grupo.
+- Por padrão, o `ocr review` só solicita uma chamada a `submit_review_groups` quando há pelo menos quatro arquivos para revisar e o agrupamento não é claro. A solicitação inclui todos os arquivos selecionados. Se falhar, vale a divisão local.
 - `--effort high` é a alavanca de qualidade mais barata quando uma revisão parece
   superficial; `--effort low` corta o custo mais ou menos pela metade em relação ao padrão quando você
   só quer uma verificação rápida.
