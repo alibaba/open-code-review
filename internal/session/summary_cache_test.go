@@ -8,6 +8,7 @@ package session
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -100,13 +101,24 @@ func TestSummaryCache(t *testing.T) {
 		t.Fatal("cache not rebuilt")
 	}
 	write(filepath.Join(dir, "b.jsonl"), cacheEnd)
-	check()
 	if err := os.Remove(path); err != nil {
 		t.Fatal(err)
 	}
 	check()
-	if len(loadSummaryCache(dir, repo).previous) != 1 {
+	if _, ok := loadSummaryCache(dir, repo).previous["b"]; !ok {
+		t.Fatal("same-count replacement missing")
+	}
+	if err := os.Remove(filepath.Join(dir, "b.jsonl")); err != nil {
+		t.Fatal(err)
+	}
+	check()
+	if _, err := os.Stat(cache); !os.IsNotExist(err) {
 		t.Fatal("deleted session retained")
+	}
+	write(path, cacheEnd)
+	check()
+	if len(loadSummaryCache(dir, repo).previous) != 1 {
+		t.Fatal("new session missing")
 	}
 	if err := os.Remove(cache); err != nil {
 		t.Fatal(err)
@@ -140,6 +152,110 @@ func TestSummaryCacheLive(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, summaryCacheName)); !os.IsNotExist(err) {
 		t.Fatal("cache retained after deletion")
+	}
+}
+
+func TestSummaryCachePublication(t *testing.T) {
+	repo, dir := cacheFixture(t)
+	path := filepath.Join(dir, "a.jsonl")
+	cache := filepath.Join(dir, summaryCacheName)
+	write := func(branch string) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(strings.Replace(cacheStart, "main", branch, 1)+cacheEnd), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	read := func() *summaryCache {
+		t.Helper()
+		c := loadSummaryCache(dir, repo)
+		if _, err := c.lookup(path, "a"); err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	write("main")
+	stale := read()
+	write("next")
+	read().save(dir)
+	stale.save(dir)
+	if got := loadSummaryCache(dir, repo).previous["a"].Summary.GitBranch; got != "next" {
+		t.Errorf("stale publisher won: %q", got)
+	}
+	write("last")
+	stale = read()
+	write("done")
+	read().save(dir)
+	stale.save(dir)
+	if got := loadSummaryCache(dir, repo).previous["a"].Summary.GitBranch; got != "done" {
+		t.Errorf("lost update: %q", got)
+	}
+
+	// Keep the old snapshot when one journal fails mid-scan.
+	write("fail")
+	partial := read()
+	if _, err := partial.lookup(filepath.Join(dir, "missing.jsonl"), "missing"); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal(err)
+	}
+	partial.save(dir)
+	if got := loadSummaryCache(dir, repo).previous["a"].Summary.GitBranch; got != "done" {
+		t.Errorf("published partial scan: %q", got)
+	}
+	guard, err := os.OpenFile(cache+".guard", os.O_RDWR, 0600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer guard.Close()
+	if !tryPublishLock(guard) {
+		t.Fatal("expected free publication lock")
+	}
+	defer unlock(guard)
+	read().save(dir)
+	if got := loadSummaryCache(dir, repo).previous["a"].Summary.GitBranch; got != "done" {
+		t.Fatalf("published while locked: %q", got)
+	}
+}
+
+func TestSummaryCacheStampCollision(t *testing.T) {
+	repo, dir := cacheFixture(t)
+	path := filepath.Join(dir, "a.jsonl")
+	for _, part := range []string{"start", "end"} {
+		data := cacheStart + strings.Repeat(" ", 4096) + "\n" + cacheEnd
+		if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+		c := loadSummaryCache(dir, repo)
+		if _, err := c.lookup(path, "a"); err != nil {
+			t.Fatal(err)
+		}
+		old := c.Entries["a"]
+		if part == "start" {
+			data = strings.Replace(data, "main", "next", 1)
+		} else {
+			data = strings.Replace(data, "session_end", "session_bad", 1)
+		}
+		if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+		f, err := os.Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		stamp, ok := stampJournal(f)
+		f.Close()
+		if !ok {
+			t.Fatal("missing journal metadata")
+		}
+		// Simulate a filesystem reporting identical metadata for both writes.
+		old.Stamp.identity = stamp.identity
+		old.Stamp.Modified = stamp.Modified
+		c.previous = map[string]cachedSummary{"a": old}
+		s, err := c.lookup(path, "a")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if part == "start" && s.GitBranch != "next" || part == "end" && !s.Aborted {
+			t.Errorf("stale %s record", part)
+		}
 	}
 }
 

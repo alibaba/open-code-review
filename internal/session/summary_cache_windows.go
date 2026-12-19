@@ -10,6 +10,8 @@ import (
 	"golang.org/x/sys/windows"
 )
 
+const canCacheSummaries = true
+
 func journalIdentity(f *os.File, info os.FileInfo) (identity, bool) {
 	h := windows.Handle(f.Fd())
 	var id windows.ByHandleFileInformation

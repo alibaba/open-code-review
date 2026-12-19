@@ -8,6 +8,8 @@ import (
 	"syscall"
 )
 
+const canCacheSummaries = true
+
 func journalIdentity(f *os.File, info os.FileInfo) (identity, bool) {
 	s, ok := info.Sys().(*syscall.Stat_t)
 	if !ok || s == nil {

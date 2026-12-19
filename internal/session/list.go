@@ -153,7 +153,7 @@ func listSessions(repoDir string, cached bool) ([]Summary, error) {
 		sessionID := strings.TrimSuffix(name, ".jsonl")
 		path := filepath.Join(dir, name)
 		var summary *Summary
-		if cached {
+		if cache != nil {
 			summary, err = cache.lookup(path, sessionID)
 		} else {
 			summary, err = loadSummaryFromFile(path, sessionID, repoDir)
@@ -163,7 +163,7 @@ func listSessions(repoDir string, cached bool) ([]Summary, error) {
 		}
 		summaries = append(summaries, *summary)
 	}
-	if cached {
+	if cache != nil {
 		cache.save(dir)
 	}
 	sort.Slice(summaries, func(i, j int) bool {

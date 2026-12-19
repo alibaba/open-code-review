@@ -7,6 +7,8 @@ package session
 
 import "os"
 
+const canCacheSummaries = false
+
 func journalIdentity(f *os.File, info os.FileInfo) (identity, bool) {
 	return identity{}, false
 }
