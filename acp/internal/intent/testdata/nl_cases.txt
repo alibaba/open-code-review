@@ -66,6 +66,11 @@ input: 扫描整个仓库
 reply: {"action":"scan","scan":{}}
 argv: scan --format json --audience human --color never
 
+-- review action carrying scan paths
+input: 检查一下 desk_example.py 会不会注意到多余的红色条目
+reply: {"action":"review","review":{"type":"workspace"},"scan":{"paths":["desk_example.py"]}}
+argv: scan --path desk_example.py --format json --audience human --color never
+
 -- clarify missing refs
 input: 比较两个分支
 reply: {"action":"clarify","question":"Which two refs should I compare?","missing":["from","to"],"review":{"type":"range"}}
