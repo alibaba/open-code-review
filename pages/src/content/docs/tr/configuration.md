@@ -305,6 +305,19 @@ ocr config unset effort      # back to the default medium
 
 `--effort low|medium|high`, tek çalıştırmada kayıtlı değeri geçersiz kılar.
 
+### Göreve özel modeller {#per-task-models}
+
+Bir inceleme çalıştırması birkaç türde LLM isteği üretir. `task_models`, ana inceleme döngüsü güçlü modeli kullanmaya devam ederken ucuz ve mekanik görevleri daha küçük bir modele yönlendirir:
+
+```bash
+ocr config set task_models.plan_task deepseek-v4-flash
+ocr config set task_models.memory_compression_task deepseek-v4-flash
+```
+
+Geçerli anahtarlar OCR'ın oturumlarında kaydettiği görev kimlikleridir: `plan_task`, `main_task`, `memory_compression_task`, `re_location_task`, `review_filter_task` ve `grouping_task`. `ocr scan` içinde tekilleştirme ve proje özeti aşamaları da `memory_compression_task` değerini izler. Bilinmeyen görev kimlikleri reddedilir ve değer sağlayıcıya olduğu gibi gönderilir; bu nedenle sağlayıcının çözebildiği bir model adı olmalıdır.
+
+Görev başına öncelik: `task_models.<task>`, `--model` değerinden; `--model` ise sağlayıcının yapılandırılmış modelinden önceliklidir. Girdisi olmayan görevler çalıştırmanın genel modelini kullanır, böylece harita görev görev doldurulabilir. Tek bir geçersiz kılmayı kaldırmak için `ocr config unset task_models.plan_task` kullanın.
+
 ### Bağlantıyı doğrulama {#verify-connectivity}
 
 ```bash
