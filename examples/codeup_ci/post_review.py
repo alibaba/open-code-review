@@ -52,6 +52,7 @@ import sys
 import urllib.error
 import urllib.request
 
+COMPLETED_STATUSES = ("complete", "success")
 SEVERITY_ORDER = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
 SEVERITY_EMOJI = {
     "critical": "\U0001F534",  # red circle
@@ -106,7 +107,7 @@ def run_ocr_review(from_ref: str | None = None, to_ref: str | None = None,
         raise OcrReviewError(f"Could not parse ocr JSON output: {exc}") from exc
 
 
-def _get_comments(review_result) -> list:
+def _get_comments(review_result) -> list | None:
     """Normalize the top-level shape of ocr's JSON output to a list of comments."""
     if isinstance(review_result, list):
         return review_result
@@ -114,7 +115,31 @@ def _get_comments(review_result) -> list:
         for key in ("comments", "results", "issues"):
             if key in review_result and isinstance(review_result[key], list):
                 return review_result[key]
-    return []
+        if ("comments" in review_result and review_result["comments"] is None
+                and review_result.get("status") in COMPLETED_STATUSES):
+            return []
+    return None
+
+
+def _review_notice(review: dict, comments: list | None) -> str:
+    """A zero process exit does not imply that all selected files were reviewed."""
+    manifest = review.get("manifest", {})
+    summary = review.get("summary", {})
+    states = [review[key] for key in ("status", "review_status") if key in review]
+    if isinstance(manifest, dict) and "terminal_state" in manifest:
+        states.append(manifest["terminal_state"])
+    for state in states:
+        if state not in COMPLETED_STATUSES:
+            return f"Review status: {state or 'unknown'}."
+    if not isinstance(summary, dict) or not isinstance(manifest, dict) or comments is None:
+        return "Unrecognized review output."
+    if summary.get("budget_exceeded"):
+        return "Review budget exceeded."
+    if review.get("warnings"):
+        return "Review completed with warnings."
+    if not comments and summary.get("comments"):
+        return "Review findings unavailable."
+    return ""
 
 
 def _field(comment: dict, *names, default=""):
@@ -128,10 +153,20 @@ def _field(comment: dict, *names, default=""):
 
 def format_summary_comment(review_result, max_items: int = 50) -> str:
     """Render ocr's JSON review output as a single Markdown summary comment."""
-    comments = _get_comments(review_result)
+    review = review_result if isinstance(review_result, dict) else {}
+    raw_comments = _get_comments(review_result)
+    notice = _review_notice(review, raw_comments)
+    comments = [item for item in raw_comments or [] if isinstance(item, dict)]
+    if raw_comments and len(comments) != len(raw_comments) and not notice:
+        notice = "Some review findings could not be read."
 
+    lines = []
+    if notice:
+        lines.append(f"**Open Code Review**: {notice}")
+        if review.get("message"):
+            lines.append(str(review["message"]))
     if not comments:
-        return "**Open Code Review**: No issues found. \u2705"
+        return "\n\n".join(lines) if notice else "**Open Code Review**: No issues found. \u2705"
 
     def sort_key(c):
         severity = str(_field(c, "severity", default="info")).lower()
@@ -140,7 +175,10 @@ def format_summary_comment(review_result, max_items: int = 50) -> str:
     comments = sorted(comments, key=sort_key)
     shown = comments[:max_items] if max_items > 0 else comments
 
-    lines = [f"**Open Code Review** found {len(comments)} issue(s):", ""]
+    if notice:
+        lines.extend(["", f"Available findings ({len(comments)}):", ""])
+    else:
+        lines.extend([f"**Open Code Review** found {len(comments)} issue(s):", ""])
 
     for c in shown:
         path = _field(c, "path", "file", default="(unknown file)")

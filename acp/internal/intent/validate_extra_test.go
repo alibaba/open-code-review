@@ -5,7 +5,9 @@ package intent
 
 import (
 	"context"
+	"os"
 	"os/exec"
+	"strings"
 	"testing"
 )
 
@@ -16,10 +18,36 @@ func TestGitRepoRejectsEmptyRef(t *testing.T) {
 }
 
 func TestGitRepoResolvesHead(t *testing.T) {
-	if err := exec.Command("git", "rev-parse", "--verify", "HEAD^{commit}").Run(); err != nil {
-		t.Skip("workspace is not a git checkout")
-	}
-	if err := (GitRepo{Dir: "../.."}).ResolveCommit(context.Background(), "HEAD"); err != nil {
+	dir := t.TempDir()
+	localVars, err := exec.Command("git", "rev-parse", "--local-env-vars").Output()
+	if err != nil {
 		t.Fatal(err)
+	}
+	for _, key := range strings.Fields(string(localVars)) {
+		if _, set := os.LookupEnv(key); set {
+			t.Setenv(key, "")
+			if err := os.Unsetenv(key); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	for _, args := range [][]string{
+		{"init"},
+		{"-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "maintenance.auto=false", "commit", "--allow-empty", "-m", "initial"},
+	} {
+		cmd := exec.Command("git", args...)
+		cmd.Dir = dir
+		if output, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v: %s", args, err, output)
+		}
+	}
+	repo := GitRepo{Dir: dir}
+	if err := repo.ResolveCommit(t.Context(), "HEAD"); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.ResolveCommit(t.Context(), "HEAD~1"); err == nil {
+		t.Fatal("initial commit unexpectedly has a parent")
 	}
 }

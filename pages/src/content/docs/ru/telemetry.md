@@ -150,7 +150,7 @@ review.run
 | `llm.request` | `llm.model`, `llm.duration_ms`, `llm.total_tokens`, `llm.status` |
 | `tool.execute.<tool-name>` | `tool.name`, `tool.duration_ms`, `tool.status` |
 | `event.review.started` | `file.count`, `review.count`, `repo.dir` |
-| `event.review.skipped` | `reason` (`too_large` / `deleted` / `no_supported_files`), `file.count`, `too_large.count` |
+| `event.review.skipped` | `reason` (`too_large` / `snapshot_size_limit` / `deleted` / `no_supported_files`), `file.count`, `too_large.count` (лимит токенов), `not_captured.count` (лимит размера файла при создании снимка рабочей области) |
 | `event.grouping.skipped` | `strategy`, `file.count`, `lines.changed`, `threshold.files`, `threshold.lines` |
 | `event.plan.skipped` | `group.label`, `group.file_count`, `lines.changed`, `lines.changed.max_file`, `threshold`, `threshold.group` |
 | `event.plan.failed` | `group.label`, `message` |
@@ -182,7 +182,7 @@ OCR записывает числовые метрики с помощью из�
 |---|---|
 | `review.started` | Различия загружены; известно количество файлов для ревью. |
 | `no.files.changed` | После разрешения diff не осталось файлов. |
-| `review.skipped` | После отбора не осталось файлов для ревью; `reason` — `too_large`, `deleted` или `no_supported_files`. |
+| `review.skipped` | После отбора не осталось файлов для ревью. Если одни файлы пропущены из-за лимита токенов, а другие — из-за ограничения размера при создании снимка, в `reason` приоритет получает `too_large`. Счётчики ведутся отдельно. |
 | `grouping.skipped` | В наборе изменений оказалось меньше файлов, чем `GROUPING_MIN_FILES`, поэтому вызов группировки был пропущен. `strategy` — это `bundle_all` (объём изменений ниже `GROUPING_BUNDLE_LINE_THRESHOLD`, все файлы в одной группе) или `per_file` (на уровне порога и выше, по одной группе на файл). Набор из одного файла всегда даёт `per_file` — делить нечего, какими бы ни были пороги — и сообщается только здесь, без строки в терминале. |
 | `plan.skipped` | Группа оказалась ниже обоих порогов plan: у самого большого файла группы изменений меньше, чем `PLAN_MODE_LINE_THRESHOLD`, и (для групп из 2+ файлов) суммарно меньше, чем `PLAN_MODE_GROUP_LINE_THRESHOLD`. |
 | `plan.failed` | Этап планирования завершился с ошибкой; основной цикл запущен без плана. |
@@ -209,10 +209,12 @@ OCR записывает числовые метрики с помощью из�
 Они хранятся только на диске в `~/.opencodereview/` и никогда не отправляются
 коллектору.
 
-Для более глубокой отладки установите `OCR_RAW_LOGGING=1`: исходные тела
-запросов и ответов каждого вызова LLM будут записываться в
-`~/.opencodereview/raw/`, что даёт более подробную отладочную информацию,
-чем расшифровки сессий. По умолчанию выключено. При включённом потоковом
+При `OCR_RAW_LOGGING=1` каждая попытка HTTP-запроса к LLM, включая повторные попытки SDK, записывается отдельной строкой JSONL.
+Файл `raw/<encoded-repo>/<session-id>.jsonl` находится в каталоге хранения OCR (по умолчанию `~/.opencodereview`).
+Коллектор, отслеживающий `raw/*/*.jsonl`, получает и запросы Analysis при запуске `ocr review --analysis`.
+Чтобы выбрать основные запросы Analysis, отфильтруйте записи по значению `analysis_task` поля `task_type`, а для Review используйте `main_task`. Запросы на сжатие контекста в обоих случаях имеют тип `memory_compression_task`.
+
+По умолчанию запись исходных запросов и ответов выключена. При включённом потоковом
 выводе захват сначала полностью читает тело ответа и лишь затем передаёт
 его дальнейшей обработке. Захват маскирует заголовки, но тела
 запросов и ответов записывает как есть.
