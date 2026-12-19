@@ -11,11 +11,13 @@ import zhConfiguration from './zh/configuration.md';
 import zhChatGPTPreview from './zh/chatgpt-preview.md';
 import zhCliReference from './zh/cli-reference.md';
 import zhReviewRules from './zh/review-rules.md';
+import zhReviewingRequirements from './zh/reviewing-requirements.md';
 import zhArchitecture from './zh/architecture.md';
 import zhTools from './zh/tools.md';
 import zhMcp from './zh/mcp.md';
 import zhViewer from './zh/viewer.md';
 import zhTelemetry from './zh/telemetry.md';
+import zhCodingAgents from './zh/integrations/coding-agents.md';
 import zhAgentSkill from './zh/integrations/agent-skill.md';
 import zhClaudeCode from './zh/integrations/claude-code.md';
 import zhCicd from './zh/integrations/ci.md';
@@ -32,11 +34,13 @@ const zhDocs: CompleteLocalizedDocs = {
   'chatgpt-preview': zhChatGPTPreview,
   'cli-reference': zhCliReference,
   'review-rules': zhReviewRules,
+  'reviewing-requirements': zhReviewingRequirements,
   'architecture': zhArchitecture,
   'tools': zhTools,
   'mcp': zhMcp,
   'viewer': zhViewer,
   'telemetry': zhTelemetry,
+  'coding-agents': zhCodingAgents,
   'agent-skill': zhAgentSkill,
   'claude-code': zhClaudeCode,
   'cicd': zhCicd,

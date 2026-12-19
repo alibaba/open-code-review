@@ -1,0 +1,117 @@
+{
+  "id": "v2.1",
+  "references": 863,
+  "defaultSource": {"source": "OpenCodeReview", "source_version": "v1.14.6"},
+  "rows": [
+    {
+      "model": "Qwen3.8-Flash", "provider": "Alibaba", "source": "OpenCodeReview", "source_version": "v1.14.6 (effort low)",
+      "sourceRank": 1, "f1": 36.23, "precision": 31.68, "precisionDetail": "320/1010", "recall": 42.29, "recallDetail": "365/863",
+      "usage": {"avgSeconds": 354, "avgTokens": 1258200, "tokenBreakdown": null, "cases": 151}
+    },
+    {
+      "model": "Claude-5-Opus", "provider": "Anthropic", "source": "OpenCodeReview", "source_version": "v1.14.6 (effort low)",
+      "sourceRank": 2, "f1": 35.08, "precision": 30.71, "precisionDetail": "312/1016", "recall": 40.9, "recallDetail": "353/863",
+      "usage": {"avgSeconds": 651, "avgTokens": 966900, "tokenBreakdown": null, "cases": 151}
+    },
+    {
+      "model": "Qwen3.8-Flash", "provider": "Alibaba", "source": "OpenCodeReview", "source_version": "v1.14.6",
+      "sourceRank": 1, "f1": 33.82, "precision": 24.59, "precisionDetail": "408/1659", "recall": 54.11, "recallDetail": "467/863",
+      "usage": {"avgSeconds": 717, "avgTokens": 2514600, "tokenBreakdown": null, "cases": 151}
+    },
+    {
+      "model": "Qwen4-Max", "provider": "Alibaba", "source": "OpenCodeReview", "source_version": "v1.14.6 (effort low)",
+      "sourceRank": 3, "f1": 33.56, "precision": 34.89, "precisionDetail": "247/708", "recall": 32.33, "recallDetail": "279/863",
+      "usage": {"avgSeconds": 268.2, "avgTokens": 625800, "tokenBreakdown": null, "cases": 151}
+    },
+    {
+      "model": "Qwen3.8-Max", "provider": "Alibaba", "source": "OpenCodeReview", "source_version": "v1.14.6 (effort low)",
+      "sourceRank": 4, "f1": 33.25, "precision": 34.1, "precisionDetail": "253/742", "recall": 32.44, "recallDetail": "280/863",
+      "usage": {"avgSeconds": 738, "avgTokens": 759500, "tokenBreakdown": null, "cases": 151}
+    },
+    {
+      "model": "GLM-5.3", "provider": "Zhipu AI", "source": "OpenCodeReview", "source_version": "v1.14.6 (effort low)",
+      "sourceRank": 5, "f1": 32.21, "precision": 33.88, "precisionDetail": "229/676", "recall": 30.71, "recallDetail": "265/863",
+      "usage": {"avgSeconds": 713.4, "avgTokens": 1496600, "tokenBreakdown": null, "cases": 151}
+    },
+    {
+      "model": "Claude-5-Opus", "provider": "Anthropic", "source": "OpenCodeReview", "source_version": "v1.14.6",
+      "sourceRank": 2, "f1": 32.09, "precision": 24.98, "precisionDetail": "349/1397", "recall": 44.84, "recallDetail": "387/863",
+      "usage": {"avgSeconds": 1027.2, "avgTokens": 1952600, "tokenBreakdown": null, "cases": 151}
+    },
+    {
+      "model": "Qwen3.8-Max", "provider": "Alibaba", "source": "OpenCodeReview", "source_version": "v1.14.6",
+      "sourceRank": 3, "f1": 31.96, "precision": 26.78, "precisionDetail": "304/1135", "recall": 39.63, "recallDetail": "342/863",
+      "usage": {"avgSeconds": 1239.6, "avgTokens": 1620900, "tokenBreakdown": null, "cases": 151}
+    },
+    {
+      "model": "Claude-5.5-Opus", "provider": "Anthropic", "source": "OpenCodeReview", "source_version": "v1.14.6 (effort low)",
+      "sourceRank": 6, "f1": 31.52, "precision": 29.87, "precisionDetail": "250/837", "recall": 33.37, "recallDetail": "288/863",
+      "usage": {"avgSeconds": 1387.8, "avgTokens": 2069600, "tokenBreakdown": null, "cases": 150}
+    },
+    {
+      "model": "DeepSeek-V4.1-Flash", "provider": "DeepSeek", "source": "OpenCodeReview", "source_version": "v1.14.6",
+      "sourceRank": 4, "f1": 31.41, "precision": 29.39, "precisionDetail": "256/871", "recall": 33.72, "recallDetail": "291/863",
+      "usage": {"avgSeconds": 1002.6, "avgTokens": 3762900, "tokenBreakdown": null, "cases": 151}
+    },
+    {
+      "model": "Qwen4-Max", "provider": "Alibaba", "source": "OpenCodeReview", "source_version": "v1.14.6",
+      "sourceRank": 5, "f1": 31.17, "precision": 28.57, "precisionDetail": "262/917", "recall": 34.3, "recallDetail": "296/863",
+      "usage": {"avgSeconds": 463.2, "avgTokens": 1202300, "tokenBreakdown": null, "cases": 151}
+    },
+    {
+      "model": "Claude-5.5-Opus", "provider": "Anthropic", "source": "OpenCodeReview", "source_version": "v1.14.6",
+      "sourceRank": 6, "f1": 31.16, "precision": 26.76, "precisionDetail": "282/1054", "recall": 37.31, "recallDetail": "322/863",
+      "usage": {"avgSeconds": 2028.6, "avgTokens": 3746900, "tokenBreakdown": null, "cases": 148}
+    },
+    {
+      "model": "GLM-5.3", "provider": "Zhipu AI", "source": "OpenCodeReview", "source_version": "v1.14.6",
+      "sourceRank": 7, "f1": 30.6, "precision": 27.62, "precisionDetail": "266/963", "recall": 34.3, "recallDetail": "296/863",
+      "usage": {"avgSeconds": 1302.6, "avgTokens": 2412000, "tokenBreakdown": null, "cases": 151}
+    },
+    {
+      "model": "GLM-5.3-Flash", "provider": "Zhipu AI", "source": "OpenCodeReview", "source_version": "v1.14.6 (effort low)",
+      "sourceRank": 7, "f1": 29.79, "precision": 30.66, "precisionDetail": "222/724", "recall": 28.97, "recallDetail": "250/863",
+      "usage": {"avgSeconds": 871.8, "avgTokens": 875300, "tokenBreakdown": null, "cases": 150}
+    },
+    {
+      "model": "DeepSeek-V4.1-Flash", "provider": "DeepSeek", "source": "OpenCodeReview", "source_version": "v1.14.6 (effort low)",
+      "sourceRank": 8, "f1": 29.48, "precision": 31.52, "precisionDetail": "214/679", "recall": 27.69, "recallDetail": "239/863",
+      "usage": {"avgSeconds": 549, "avgTokens": 2330800, "tokenBreakdown": null, "cases": 151}
+    },
+    {
+      "model": "GLM-5.3-Flash", "provider": "Zhipu AI", "source": "OpenCodeReview", "source_version": "v1.14.6",
+      "sourceRank": 8, "f1": 28.39, "precision": 26.31, "precisionDetail": "246/935", "recall": 30.82, "recallDetail": "266/863",
+      "usage": {"avgSeconds": 1348.2, "avgTokens": 1396100, "tokenBreakdown": null, "cases": 150}
+    },
+    {
+      "model": "Kimi-K3.1-Pro", "provider": "Moonshot AI", "source": "OpenCodeReview", "source_version": "v1.14.6",
+      "sourceRank": 9, "f1": 25.56, "precision": 31.17, "precisionDetail": "163/523", "recall": 21.67, "recallDetail": "187/863",
+      "usage": {"avgSeconds": 1012.8, "avgTokens": 1415100, "tokenBreakdown": null, "cases": 151}
+    },
+    {
+      "model": "Kimi-K3.1-Pro", "provider": "Moonshot AI", "source": "OpenCodeReview", "source_version": "v1.14.6 (effort low)",
+      "sourceRank": 9, "f1": 25.24, "precision": 35.49, "precisionDetail": "148/417", "recall": 19.58, "recallDetail": "169/863",
+      "usage": {"avgSeconds": 621.6, "avgTokens": 758600, "tokenBreakdown": null, "cases": 151}
+    },
+    {
+      "model": "GPT-6.1-Sol", "provider": "OpenAI", "source": "OpenCodeReview", "source_version": "v1.14.6",
+      "sourceRank": 10, "f1": 23.43, "precision": 26.72, "precisionDetail": "163/610", "recall": 20.86, "recallDetail": "180/863",
+      "usage": {"avgSeconds": 1239.6, "avgTokens": 883200, "tokenBreakdown": null, "cases": 150}
+    },
+    {
+      "model": "GPT-6-Astra", "provider": "OpenAI", "source": "OpenCodeReview", "source_version": "v1.14.6",
+      "sourceRank": 11, "f1": 22.93, "precision": 26.77, "precisionDetail": "155/579", "recall": 20.05, "recallDetail": "173/863",
+      "usage": {"avgSeconds": 1039.2, "avgTokens": 766300, "tokenBreakdown": null, "cases": 150}
+    },
+    {
+      "model": "GPT-6.1-Sol", "provider": "OpenAI", "source": "OpenCodeReview", "source_version": "v1.14.6 (effort low)",
+      "sourceRank": 10, "f1": 22.26, "precision": 29.59, "precisionDetail": "137/463", "recall": 17.84, "recallDetail": "154/863",
+      "usage": {"avgSeconds": 916.8, "avgTokens": 472000, "tokenBreakdown": null, "cases": 151}
+    },
+    {
+      "model": "GPT-6-Astra", "provider": "OpenAI", "source": "OpenCodeReview", "source_version": "v1.14.6 (effort low)",
+      "sourceRank": 11, "f1": 21.39, "precision": 30.95, "precisionDetail": "130/420", "recall": 16.34, "recallDetail": "141/863",
+      "usage": {"avgSeconds": 786, "avgTokens": 431400, "tokenBreakdown": null, "cases": 151}
+    }
+  ]
+}

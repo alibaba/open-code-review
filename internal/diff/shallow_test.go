@@ -193,9 +193,10 @@ func TestResolveRefWithFallbackChain(t *testing.T) {
 // TestEnsureShallowRefsNonRepoIsNoop pins the gate against directories that
 // are not git repositories at all: no error, no fetch, nothing resolved.
 func TestEnsureShallowRefsNonRepoIsNoop(t *testing.T) {
-	resolved, err := EnsureShallowRefs(context.Background(), gitcmd.New(2), t.TempDir(), []string{"main"})
+	p := NewProvider(t.TempDir(), "", "", gitcmd.New(2))
+	resolved, err := p.ensureShallowRefs(context.Background(), []string{"main"})
 	if err != nil || resolved != nil {
-		t.Fatalf("EnsureShallowRefs on a non-repo = (%v, %v), want (nil, nil)", resolved, err)
+		t.Fatalf("ensureShallowRefs on a non-repo = (%v, %v), want (nil, nil)", resolved, err)
 	}
 }
 

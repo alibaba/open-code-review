@@ -4,7 +4,6 @@
 package main
 
 import (
-	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -82,7 +81,7 @@ func TestResolveReviewMaxTools(t *testing.T) {
 }
 
 func TestValidateReviewRefsRejectsOptionLikeCommit(t *testing.T) {
-	err := validateReviewRefs(context.Background(), nil, t.TempDir(), &reviewOptions{commit: "-O./pwn.sh"})
+	err := validateReviewRefs(t.TempDir(), reviewOptions{commit: "-O./pwn.sh"})
 	if err == nil {
 		t.Fatal("expected option-like --commit ref to be rejected")
 	}
@@ -180,7 +179,7 @@ func TestReviewResultErrorUsesManifestTerminalState(t *testing.T) {
 }
 
 func TestValidateReviewRefsRejectsOptionLikeRangeRef(t *testing.T) {
-	err := validateReviewRefs(context.Background(), nil, t.TempDir(), &reviewOptions{to: "-O./pwn.sh"})
+	err := validateReviewRefs(t.TempDir(), reviewOptions{to: "-O./pwn.sh"})
 	if err == nil {
 		t.Fatal("expected option-like --to ref to be rejected")
 	}

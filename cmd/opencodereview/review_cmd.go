@@ -15,43 +15,49 @@ import (
 	"time"
 
 	"github.com/alibaba/open-code-review/internal/agent"
+	"github.com/alibaba/open-code-review/internal/config/rules"
 	"github.com/alibaba/open-code-review/internal/config/toolsconfig"
 	"github.com/alibaba/open-code-review/internal/diff"
-	"github.com/alibaba/open-code-review/internal/gitcmd"
 	"github.com/alibaba/open-code-review/internal/llm"
 	"github.com/alibaba/open-code-review/internal/mcp"
+	"github.com/alibaba/open-code-review/internal/model"
 	"github.com/alibaba/open-code-review/internal/session"
 	"github.com/alibaba/open-code-review/internal/telemetry"
 	"github.com/alibaba/open-code-review/internal/tool"
+	"github.com/alibaba/open-code-review/internal/workflow"
 	"github.com/spf13/cobra"
 
 	"go.opentelemetry.io/otel/codes"
 )
 
 type reviewOptions struct {
-	rulePath              string
-	repoDir               string
-	from                  string
-	to                    string
-	commit                string
-	resume                string
-	excludes              string
-	outputFormat          string
-	audience              string
-	outputPath            string
-	background            string
-	backgroundFile        string
-	provider              string
-	model                 string
-	concurrency           int
-	concurrentTaskTimeout int
-	maxTools              int
-	maxGitProcs           int
-	maxTokens             int
-	maxTokensBudget       int
-	effort                string
-	noFilter              bool
-	preview               bool
+	rulePath                string
+	repoDir                 string
+	from                    string
+	to                      string
+	commit                  string
+	resume                  string
+	liveWorkspaceParent     bool
+	excludes                string
+	outputFormat            string
+	audience                string
+	outputPath              string
+	background              string
+	backgroundFile          string
+	provider                string
+	model                   string
+	concurrency             int
+	concurrentTaskTimeout   int
+	maxTools                int
+	maxGitProcs             int
+	maxTokens               int
+	maxTokensBudget         int
+	effort                  string
+	noFilter                bool
+	preview                 bool
+	autoFetch               bool
+	analysis                bool
+	analysisMaxTokensBudget int
 }
 
 var reviewOpts reviewOptions
@@ -60,7 +66,7 @@ var reviewCmd = &cobra.Command{
 	Use:     "review [flags]",
 	Aliases: []string{"r"},
 	Short:   "Start a diff-based code review",
-	Long:    "OpenCodeReview - AI-Powered Code Review CLI\n\nStart a diff-based code review using a configurable LLM.",
+	Long:    "Start a diff-based code review using a configurable LLM. Workspace reviews capture changes once at startup. Later edits are not included; if capture fails, the review does not start.",
 	Args:    cobra.NoArgs,
 	Example: `  # Review staged + unstaged + untracked changes in current workspace
   ocr review
@@ -74,6 +80,11 @@ var reviewCmd = &cobra.Command{
   # Review a specific commit
   ocr review --commit abc123
   ocr review -c abc123
+
+  # Review with peer Behavior/Impact and maintainer decision reports
+  ocr review --analysis
+  ocr review --commit HEAD --analysis
+  ocr review --from master --to dev-ref --analysis --format json
 
   # Resume a previous range review
   ocr review --from master --to dev-ref --resume <session-id>
@@ -138,18 +149,22 @@ func executeReviewContext(ctx context.Context, opts reviewOptions) (retErr error
 	}()
 
 	contentRef, _ := tool.ParseReviewMode(opts.from, opts.to, opts.commit).RefValue(opts.to, opts.commit)
-	cc, err := loadCommonContext(opts.repoDir, opts.rulePath, contentRef, 0, opts.maxGitProcs, true)
+	cc, err := loadContextWithRuleOptions(opts.repoDir, opts.rulePath, rules.ResolverOptions{Ref: contentRef, StrictProjectRules: contentRef == ""}, 0, opts.maxGitProcs, true)
 	if err != nil {
 		return err
 	}
 	cc.Template.MaxToolRequestTimes = resolveReviewMaxTools(cc.Template.MaxToolRequestTimes, opts.maxTools)
 	applyCLIExcludes(cc, splitPaths(opts.excludes))
 
-	// Security (#112): reject ref-option injection before any git invocation.
-	// The shallow-clone recovery inside may substitute resolved SHAs into opts,
-	// which must happen before any provider is constructed (the first one is
-	// validateResumeIdentity below).
-	if err := validateReviewRefs(ctx, cc.GitRunner, cc.RepoDir, &opts); err != nil {
+	// Reject option injection before the first Git invocation. With the
+	// opt-in --auto-fetch flag the shallow-clone recovery happens later in the
+	// diff provider, so only syntax is checked here; without it, validation is
+	// the pure local-only check it has always been.
+	if opts.autoFetch {
+		if err := validateReviewRefSyntax(opts); err != nil {
+			return err
+		}
+	} else if err := validateReviewRefs(cc.RepoDir, opts); err != nil {
 		return err
 	}
 
@@ -167,6 +182,7 @@ func executeReviewContext(ctx context.Context, opts reviewOptions) (retErr error
 	if err != nil {
 		return err
 	}
+	opts.liveWorkspaceParent = resumeState != nil && resumeState.Manifest != nil && !resumeState.Manifest.Input.WorkspaceSnapshot
 
 	mainToolDefs, err := loadToolDefs(cc.Template.MainTask.Tools)
 	if err != nil {
@@ -199,45 +215,43 @@ func executeReviewContext(ctx context.Context, opts reviewOptions) (retErr error
 	}
 	cc.Template.ApplyEffort(effort)
 
-	// Strictly before agent.New, so a rejected resume persists nothing. The sealed
-	// input it returns pins the run to the very commits this check passed on, so
-	// the decision cannot be undone by a ref moving afterwards.
-	sealed, err := validateResumeIdentity(ctx, cc, opts, rt, resumeState)
-	if err != nil {
-		return err
-	}
-
 	llmIdentity := &jsonLLMIdentity{
 		Provider: rt.Provider,
 		Model:    rt.Model,
 	}
 
-	var sealedInput *diff.InputResolution
-	if sealed != nil {
-		sealedInput = &sealed.Resolution
-	}
-
-	codeTools, err := prepareReviewCodeTools(ctx, cc.RepoDir, opts, cc.GitRunner, sealedInput)
+	codeTools, err := prepareReviewCodeTools(ctx, cc, opts, nil)
 	if err != nil {
 		return fmt.Errorf("prepare code tools: %w", err)
 	}
-	if codeTools.access != nil {
-		withSides := toolsconfig.WithComparisonSides
-		if codeTools.reader.Mode == tool.ModeWorkspace {
-			withSides = toolsconfig.WithWorkspaceSides
-		}
-		mainToolDefs, err = withSides(mainToolDefs)
-		if err != nil {
-			return err
-		}
-		planToolDefs, err = withSides(planToolDefs)
-		if err != nil {
-			return err
-		}
+	snapshot := codeTools.snapshot
+	if snapshot != nil {
+		defer func() { retErr = errors.Join(retErr, snapshot.Close()) }()
+	}
+	refreshRecoveredCommitBackground(cc.RepoDir, &opts, codeTools.resolution)
+	if err := validateResumeIdentity(ctx, cc, opts, rt, resumeState, codeTools); err != nil {
+		return err
+	}
+	withSides := toolsconfig.WithComparisonSides
+	if snapshot != nil {
+		withSides = toolsconfig.WithSnapshotSides
+	}
+	mainToolDefs, err = withSides(mainToolDefs)
+	if err != nil {
+		return err
+	}
+	planToolDefs, err = withSides(planToolDefs)
+	if err != nil {
+		return err
 	}
 	tools := buildToolRegistryWithCodeAccess(rt.Collector, codeTools.reader, codeTools.access)
 
-	mcpClients := initMCPClients(ctx, rt.AppCfg, tools, cc.RepoDir, Version)
+	var mcpClients []*mcp.Client
+	if snapshot == nil {
+		mcpClients = initMCPClients(ctx, rt.AppCfg, tools, cc.RepoDir, Version)
+	} else if rt.AppCfg != nil && len(rt.AppCfg.MCPServers) != 0 {
+		fmt.Fprintln(os.Stderr, "[ocr] MCP tools are unavailable for workspace snapshots: their reads cannot be pinned to the captured revision.")
+	}
 	defer closeReviewMCPClients(mcpClients)
 
 	mcpToolDefs := mcp.CollectToolDefs(mcpClients, tools)
@@ -245,6 +259,8 @@ func executeReviewContext(ctx context.Context, opts reviewOptions) (retErr error
 	mainToolDefs = append(mainToolDefs, mcpToolDefs...)
 
 	ag := agent.New(agent.Args{
+		AnalysisEnabled:       opts.analysis,
+		AutoFetch:             opts.autoFetch,
 		RepoDir:               cc.RepoDir,
 		From:                  opts.from,
 		To:                    opts.to,
@@ -254,6 +270,7 @@ func executeReviewContext(ctx context.Context, opts reviewOptions) (retErr error
 		SystemRule:            cc.Resolver,
 		FileFilter:            cc.FileFilter,
 		LLMClient:             rt.Client,
+		RetryCollector:        rt.RetryCollector,
 		Tools:                 tools,
 		PlanToolDefs:          planToolDefs,
 		MainToolDefs:          mainToolDefs,
@@ -268,6 +285,7 @@ func executeReviewContext(ctx context.Context, opts reviewOptions) (retErr error
 		GitRunner:             cc.GitRunner,
 		Resume:                resumeState,
 		SealedInput:           codeTools.resolution,
+		WorkspaceSnapshot:     snapshot,
 		MaxTokensBudget:       int64(opts.maxTokensBudget),
 		SkipFilter:            opts.noFilter,
 		RuntimeConfig:         rt.RuntimeConfig,
@@ -296,15 +314,29 @@ func executeReviewContext(ctx context.Context, opts reviewOptions) (retErr error
 	}
 	startTime := time.Now()
 
-	comments, runErr := ag.Run(runCtx)
+	var resultProvider ResultProvider = ag
+	var comments []model.LlmComment
+	var runErr error
+	if opts.analysis {
+		request := analysisInputForReview(cc, opts, rt, ag.Session().SessionID, *codeTools.resolution)
+		request.input.Snapshot = snapshot
+		execution := newAnalysisExecution(request)
+		outcome := workflow.Run(runCtx, ag.Run, execution.run)
+		comments, runErr = outcome.Comments, outcome.ReviewError
+		report := execution.report(outcome.Analysis, outcome.AnalysisError)
+		resultProvider = &combinedResult{Agent: ag, report: report, reviewErr: runErr, reviewElapsed: outcome.ReviewElapsed}
+		if report.Status != "completed" {
+			fmt.Fprintf(os.Stderr, "[ocr] warning: analysis execution %s; see the Analysis diagnostics in the result\n", report.Status)
+		}
+	} else {
+		comments, runErr = ag.Run(runCtx)
+	}
 	manifest := ag.RunManifest()
 
-	// Freeze the retry report at the same boundary as the manifest: ag.Run has
-	// returned and joined its background work, so every request this run made is
-	// finalized and the report can no longer change. run_id is the session's
-	// in-memory UUID (ag.Session().SessionID) rather than ag.SessionID(), which
-	// returns "" when persistence failed — the report's logical_request_id must
-	// stay stable and unique per run even for an unpersisted session.
+	// The agent already froze an equal snapshot before session_end was written.
+	// Freeze is a deterministic read over the collector, so taking the CLI's own
+	// snapshot here preserves the existing output path without exposing agent
+	// state solely for reuse.
 	retryReport, freezeErr := rt.RetryCollector.Freeze(ag.Session().SessionID)
 	if freezeErr != nil {
 		// A construction error means the collector's invariants were violated, so
@@ -315,6 +347,9 @@ func executeReviewContext(ctx context.Context, opts reviewOptions) (retErr error
 	}
 
 	resultErr := reviewResultError(runErr, manifest)
+	if opts.analysis && resultErr == nil {
+		resultErr = ctx.Err()
+	}
 	if resultErr != nil {
 		span.SetStatus(codes.Error, resultErr.Error())
 		span.RecordError(resultErr)
@@ -324,9 +359,9 @@ func executeReviewContext(ctx context.Context, opts reviewOptions) (retErr error
 	// session delivery failed. Emit it first, then return the independent process
 	// error so JSON consumers retain the complete coverage diagnosis.
 	var emitErr error
-	emitted := manifest != nil || runErr == nil
+	emitted := manifest != nil || runErr == nil || opts.analysis
 	if emitted {
-		emitErr = emitRunResult(runCtx, ag, comments, startTime, opts.outputFormat, opts.audience, q, llmIdentity, out, retryReport)
+		emitErr = emitRunResult(runCtx, resultProvider, comments, startTime, opts.outputFormat, opts.audience, q, llmIdentity, out, retryReport)
 		if emitErr != nil {
 			emitErr = fmt.Errorf("emit review result: %w", emitErr)
 		} else {
@@ -345,9 +380,13 @@ func executeReviewContext(ctx context.Context, opts reviewOptions) (retErr error
 		if emitted {
 			failureReport = nil
 		}
-		emitFailureUsage(ag, time.Since(startTime), opts.outputFormat, llmIdentity, failureReport)
+		emitFailureUsage(resultProvider, reviewDuration(resultProvider, startTime), opts.outputFormat, llmIdentity, failureReport)
 		if id := ag.SessionID(); id != "" {
-			fmt.Fprintf(os.Stderr, "[ocr] Session: %s (retry with: --resume %s)\n", id, id)
+			if opts.analysis {
+				fmt.Fprintf(os.Stderr, "[ocr] Review session: %s (--analysis requires a fresh run)\n", id)
+			} else {
+				fmt.Fprintf(os.Stderr, "[ocr] Session: %s (retry with: --resume %s)\n", id, id)
+			}
 		}
 		return errors.Join(resultErr, emitErr)
 	}
@@ -452,11 +491,11 @@ func loadReviewResumeState(repoDir string, opts reviewOptions) (*session.ResumeS
 // command line: both default to the empty string and nothing else can set them,
 // so a provider that changed via config file or environment stays implicit —
 // which is the transition this check exists to reject.
-func validateResumeIdentity(ctx context.Context, cc *commonContext, opts reviewOptions, rt *llmRuntime, state *session.ResumeState) (*agent.SealedInput, error) {
+func validateResumeIdentity(ctx context.Context, cc *commonContext, opts reviewOptions, rt *llmRuntime, state *session.ResumeState, setup *reviewCodeTools) error {
 	if state == nil {
-		return nil, nil
+		return nil
 	}
-	sealed, err := agent.ResolveIdentity(ctx, agent.Args{
+	args := agent.Args{
 		RepoDir:    cc.RepoDir,
 		From:       opts.from,
 		To:         opts.to,
@@ -466,20 +505,29 @@ func validateResumeIdentity(ctx context.Context, cc *commonContext, opts reviewO
 		SystemRule: cc.Resolver,
 		FileFilter: cc.FileFilter,
 		GitRunner:  cc.GitRunner,
-	})
-	if err != nil {
-		return nil, fmt.Errorf("resolve current input identity: %w", err)
+		AutoFetch:  opts.autoFetch,
 	}
-	if err := state.ValidateResume(session.ResumeRequest{
+	if setup != nil {
+		args.SealedInput, args.WorkspaceSnapshot = setup.resolution, setup.snapshot
+	}
+	sealed, err := agent.ResolveIdentity(ctx, args)
+	if err != nil {
+		return fmt.Errorf("resolve current input identity: %w", err)
+	}
+	if args.WorkspaceSnapshot != nil && state.Manifest != nil && state.Manifest.Input.WorkspaceSnapshot && state.Manifest.Input.SourceArtifactSHA256 != sealed.Identity.SourceArtifactSHA256 {
+		args.WorkspaceSnapshot.UseHistoricalSnapshotParent()
+		sealed, err = agent.ResolveIdentity(ctx, args)
+		if err != nil {
+			return fmt.Errorf("resolve original workspace patch identity: %w", err)
+		}
+	}
+	return state.ValidateResume(session.ResumeRequest{
 		Identity:         sealed.Identity,
 		Provider:         rt.Provider,
 		Model:            rt.Model,
 		ProviderExplicit: opts.provider != "",
 		ModelExplicit:    opts.model != "",
-	}); err != nil {
-		return nil, err
-	}
-	return sealed, nil
+	})
 }
 
 // fileReadRef picks the ref file_read resolves paths against.
@@ -510,13 +558,22 @@ func reviewModeFromOptions(opts reviewOptions) string {
 	return session.ReviewModeWorkspace
 }
 
-// resolveRepoDir resolves the repo dir for `ocr rules check`. It delegates to
-// resolveWorkingDir(requireGit=true) so it anchors at the git top-level just
-// like the review path — keeping rule resolution consistent when run from a
-// monorepo subdirectory (#287).
+// resolveRepoDir resolves the project rule root for `ocr rules check`.
+// A failed Git probe may hide a worktree root, so surface the failure instead
+// of silently loading rules from the requested subdirectory.
 func resolveRepoDir(input string) (string, error) {
-	absPath, _, err := resolveWorkingDir(input, true)
-	return absPath, err
+	absPath, err := absInputDir(input)
+	if err != nil {
+		return "", err
+	}
+	isGit, probeErr := probeGitDir(absPath)
+	if probeErr != nil {
+		return "", probeErr
+	}
+	if !isGit {
+		return absPath, nil
+	}
+	return anchorToGitTopLevel(absPath)
 }
 
 // requireGitRepo validates that the given directory is part of a git repository.
@@ -532,96 +589,73 @@ func requireGitRepo(dir string) error {
 	return nil
 }
 
-// validateReviewRefs rejects ref-option injection (#112): any --from/--to/
-// --commit value must be a real commit ref and must not start with '-'.
-//
-// In a shallow clone (#634), a ref that fails raw resolution gets one
-// on-demand depth-1 fetch from origin before the verdict — the canonical
-// GitLab CI case (`GIT_DEPTH: "1"` single-branch clone, `--from
-// origin/$TARGET_BRANCH --to $CI_COMMIT_SHA`) dies right here without it.
-// Refs that resolve only through the fetch's fallback spellings (`origin/<name>`
-// or the ocr-fetch destination) are replaced in opts by their resolved SHAs:
-// the downstream `git diff`/`git show` call sites resolve refs raw and would
-// reject the bare spelling the flag carried. Non-shallow repositories, and
-// every path where refs resolve outright, keep today's behavior and commands.
-func validateReviewRefs(ctx context.Context, runner *gitcmd.Runner, repoDir string, opts *reviewOptions) error {
-	type refFlag struct {
+// validateReviewRefSyntax rejects ref-option injection (#112) for any
+// --from/--to/--commit value. It is pure: no git invocations and no mutation.
+func validateReviewRefSyntax(opts reviewOptions) error {
+	refs := []struct {
 		flag string
 		ref  string
-	}
-	refs := []refFlag{
+	}{
 		{"--from", opts.from},
 		{"--to", opts.to},
 		{"--commit", opts.commit},
 	}
-	// resolveErr returns today's exact error for a ref that fails raw
-	// resolution (including git's own message when it printed one).
-	resolveErr := func(item refFlag) error {
-		out, err := runGitCmd(repoDir, "rev-parse", "--verify", "--end-of-options", item.ref+"^{commit}")
-		if err == nil {
-			return nil
-		}
-		msg := strings.TrimSpace(string(out))
-		if msg != "" {
-			return fmt.Errorf("%s value %q is not a valid commit ref: %s", item.flag, item.ref, msg)
-		}
-		return fmt.Errorf("%s value %q is not a valid commit ref", item.flag, item.ref)
-	}
-
-	for i, item := range refs {
+	for _, item := range refs {
 		if item.ref == "" {
 			continue
 		}
 		if strings.HasPrefix(item.ref, "-") {
 			return fmt.Errorf("%s value %q is not a valid git ref: refs must not start with '-'", item.flag, item.ref)
 		}
-		if err := resolveErr(item); err == nil {
-			continue
-		}
-
-		// Shallow-clone recovery: fetch every remaining unresolved ref from
-		// origin once at depth 1, then retry. EnsureShallowRefs is a no-op
-		// (returning a nil map) unless the repo is shallow with an origin
-		// URL, so this never disturbs other repositories.
-		pending := make([]refFlag, 0, len(refs)-i)
-		for _, rest := range refs[i:] {
-			if rest.ref != "" {
-				pending = append(pending, rest)
-			}
-		}
-		spellings := make([]string, len(pending))
-		for j, rest := range pending {
-			spellings[j] = rest.ref
-		}
-		resolved, ferr := diff.EnsureShallowRefs(ctx, runner, repoDir, spellings)
-		if ferr != nil {
-			// Fetch context only; the verdict below stays today's error.
-			fmt.Fprintf(os.Stderr, "[ocr] shallow clone: on-demand fetch failed: %v\n", ferr)
-		}
-		for _, rest := range pending {
-			err := resolveErr(rest)
-			if err == nil {
-				continue // resolves raw now (or always did): no substitution
-			}
-			sha, ok := resolved[rest.ref]
-			if !ok {
-				return err
-			}
-			switch rest.flag {
-			case "--from":
-				opts.from = sha
-			case "--to":
-				opts.to = sha
-			case "--commit":
-				opts.commit = sha
-			}
-		}
-		return nil
 	}
 	return nil
 }
 
-func runPreviewContext(ctx context.Context, cc *commonContext, opts reviewOptions, out io.Writer) error {
+// validateReviewRefs rejects ref-option injection (#112): any --from/--to/
+// --commit value must be a real local commit ref and must not start with '-'.
+// It is local-only: recovery of missing refs/history in a shallow clone is an
+// explicit opt-in handled by the diff provider when --auto-fetch is set.
+func validateReviewRefs(repoDir string, opts reviewOptions) error {
+	if err := validateReviewRefSyntax(opts); err != nil {
+		return err
+	}
+	refs := []struct {
+		flag string
+		ref  string
+	}{
+		{"--from", opts.from},
+		{"--to", opts.to},
+		{"--commit", opts.commit},
+	}
+	for _, item := range refs {
+		if item.ref == "" {
+			continue
+		}
+		if out, err := runGitCmd(repoDir, "rev-parse", "--verify", "--end-of-options", item.ref+"^{commit}"); err != nil {
+			msg := strings.TrimSpace(string(out))
+			if msg != "" {
+				return fmt.Errorf("%s value %q is not a valid commit ref: %s", item.flag, item.ref, msg)
+			}
+			return fmt.Errorf("%s value %q is not a valid commit ref", item.flag, item.ref)
+		}
+	}
+	return nil
+}
+
+// refreshRecoveredCommitBackground re-reads the commit message after provider
+// recovery. With --auto-fetch a commit-mode ref may only have become resolvable
+// (and its message readable) after the early resolveBackground call, so without
+// this refresh the commit-message background would be silently dropped.
+func refreshRecoveredCommitBackground(repoDir string, opts *reviewOptions, resolution *diff.InputResolution) {
+	if opts.background != "" || opts.commit == "" || !opts.autoFetch || resolution == nil || resolution.ResolvedHead == "" {
+		return
+	}
+	if bg, err := resolveBackground(repoDir, "", "", resolution.ResolvedHead); err == nil {
+		opts.background = bg
+	}
+}
+
+func runPreviewContext(ctx context.Context, cc *commonContext, opts reviewOptions, out io.Writer) (retErr error) {
 	maxTokens, err := previewMaxTokens(cc.Template.MaxTokens, opts.maxTokens)
 	if err != nil {
 		return err
@@ -631,14 +665,34 @@ func runPreviewContext(ctx context.Context, cc *commonContext, opts reviewOption
 	tpl := *cc.Template
 	tpl.MaxTokens = maxTokens
 
+	var snapshot *diff.WorkspaceSnapshot
+	if tool.ParseReviewMode(opts.from, opts.to, opts.commit) == tool.ModeWorkspace {
+		base, err := diff.NewWorkspaceProvider(cc.RepoDir, cc.GitRunner).ResolveWorkspaceComparison(ctx)
+		if err != nil {
+			return err
+		}
+		captureCtx := ctx
+		if opts.concurrentTaskTimeout > 0 {
+			var cancel context.CancelFunc
+			captureCtx, cancel = context.WithTimeout(ctx, time.Duration(opts.concurrentTaskTimeout)*time.Minute)
+			defer cancel()
+		}
+		snapshot, err = diff.CaptureWorkspacePreview(captureCtx, cc.RepoDir, base, cc.GitRunner)
+		if err != nil {
+			return err
+		}
+		defer func() { retErr = errors.Join(retErr, snapshot.Close()) }()
+	}
 	preview, err := agent.Preview(ctx, agent.Args{
-		RepoDir:    cc.RepoDir,
-		From:       opts.from,
-		To:         opts.to,
-		Commit:     opts.commit,
-		Template:   tpl,
-		FileFilter: cc.FileFilter,
-		GitRunner:  cc.GitRunner,
+		WorkspaceSnapshot: snapshot,
+		AutoFetch:         opts.autoFetch,
+		RepoDir:           cc.RepoDir,
+		From:              opts.from,
+		To:                opts.to,
+		Commit:            opts.commit,
+		Template:          tpl,
+		FileFilter:        cc.FileFilter,
+		GitRunner:         cc.GitRunner,
 	})
 	if err != nil {
 		return fmt.Errorf("preview failed: %w", err)

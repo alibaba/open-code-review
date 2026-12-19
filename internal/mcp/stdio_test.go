@@ -125,9 +125,7 @@ func runPagedTestMCPServer() {
 	os.Exit(0)
 }
 
-// runHangingMCPServer serves MCP normally but never exits: it ignores SIGTERM
-// and blocks forever once stdin closes, so only the SDK's SIGKILL escalation
-// can reclaim it. This is the unresponsive-server case from issue #1141.
+// Ignore SIGTERM and stdin EOF to force the SDK's final SIGKILL escalation.
 func runHangingMCPServer() {
 	signal.Ignore(syscall.SIGTERM)
 	go func() {

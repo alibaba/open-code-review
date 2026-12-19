@@ -6,12 +6,11 @@ package diff
 import (
 	"context"
 	"fmt"
+	"os"
 	"regexp"
 	"strings"
 	"sync"
 	"unicode/utf8"
-
-	"github.com/alibaba/open-code-review/internal/gitcmd"
 )
 
 // On-demand fetch support for shallow clones (#634).
@@ -26,13 +25,17 @@ import (
 //     FETCH_HEAD and is a silent no-op for a shallow boundary, while a destination
 //     refspec makes the server compute a shallow walk that deepens `.git/shallow`
 //     past the want.
-//   - History depth is bounded: one depth-1 fetch for missing refs (EnsureShallowRefs,
-//     used by CLI ref validation) plus a doubling deepen loop D in {2, 4, ..., cap}
-//     for the merge-base (computeMergeBase). No unconditional --unshallow.
-//   - Everything is conditional: the repo must be shallow, a ref or merge-base must
-//     actually be missing, and a raw `git remote get-url origin` must return a URL
-//     (RemoteIdentity is useless as this probe — it canonicalizes file:// remotes
-//     to ""). Non-shallow repositories gain zero git invocations on success paths.
+//   - History depth is bounded: one depth-1 fetch for missing refs (recoverRefs,
+//     invoked by the provider itself on ResolveInput/GetDiffSet/MergeBase) plus a
+//     doubling deepen loop D in {2, 4, ..., cap} for the merge-base
+//     (computeMergeBase). No unconditional --unshallow.
+//   - Network recovery is opt-in (Provider.SetAutoFetch, surfaced as the CLI
+//     --auto-fetch flag). Without it no fetch or shallow probe runs at all. With
+//     it, everything stays conditional: the repo must be shallow, a ref or
+//     merge-base must actually be missing, and a raw `git remote get-url origin`
+//     must return a URL (RemoteIdentity is useless as this probe — it canonicalizes
+//     file:// remotes to ""). Non-shallow repositories gain zero git invocations
+//     on success paths.
 //   - Every fetch is a single invocation, argv-only, with all options before
 //     --end-of-options: after that marker git parses `--depth=<D>` as a refspec
 //     pathname and dies with rc=128 ("strange pathname blocked"). Refs therefore
@@ -124,13 +127,16 @@ func deriveFetchWant(ref string) (fetchWant, bool) {
 }
 
 // isShallowRepo reports whether the repository is a shallow clone. It is the
-// gate for every on-demand fetch, so it must stay a single constant-time probe.
+// gate for every on-demand fetch, so it must stay a single constant-time probe;
+// the result is cached per Provider so recovery and deepening share one probe.
 func (p *Provider) isShallowRepo(ctx context.Context) bool {
-	out, _, err := p.runGitSplit(ctx, "rev-parse", "--is-shallow-repository")
-	if err != nil {
-		return false
+	if p.shallowChecked {
+		return p.shallowRepo
 	}
-	return strings.TrimSpace(out) == "true"
+	out, _, err := p.runGitSplit(ctx, "rev-parse", "--is-shallow-repository")
+	p.shallowChecked = true
+	p.shallowRepo = err == nil && strings.TrimSpace(out) == "true"
+	return p.shallowRepo
 }
 
 // originURL returns the raw configured URL of the origin remote, or "" when
@@ -142,6 +148,67 @@ func (p *Provider) originURL(ctx context.Context) string {
 		return ""
 	}
 	return strings.TrimSpace(out)
+}
+
+// recoverRefs is the single shared recovery path for shallow clones (#634).
+// It runs only when the user opted in via --auto-fetch; it detects refs that
+// do not resolve locally, performs one depth-1 origin fetch for them, and
+// substitutes the resolved SHA for any spelling that only resolves through the
+// fetch fallback. All ref derivation and fallback logic lives here in the diff
+// layer; the command layer only validates arguments and forwards the opt-in.
+func (p *Provider) recoverRefs(ctx context.Context) {
+	if !p.autoFetch || p.refsRecovered {
+		return
+	}
+	p.refsRecovered = true
+
+	type refSlot struct {
+		ref    string
+		target *string
+	}
+	var slots []refSlot
+	switch p.mode {
+	case ModeRange:
+		if p.from != "" {
+			slots = append(slots, refSlot{ref: p.from, target: &p.from})
+		}
+		if p.to != "" {
+			slots = append(slots, refSlot{ref: p.to, target: &p.to})
+		}
+	case ModeCommit:
+		if p.commit != "" {
+			slots = append(slots, refSlot{ref: p.commit, target: &p.commit})
+		}
+	default:
+		return
+	}
+
+	var pending []refSlot
+	for _, slot := range slots {
+		if p.resolveCommit(ctx, slot.ref) == "" {
+			pending = append(pending, slot)
+		}
+	}
+	if len(pending) == 0 {
+		return
+	}
+	spellings := make([]string, len(pending))
+	for i, slot := range pending {
+		spellings[i] = slot.ref
+	}
+	resolved, err := p.ensureShallowRefs(ctx, spellings)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "[ocr] shallow clone: on-demand fetch failed: %v\n", err)
+		return
+	}
+	for _, slot := range pending {
+		if p.resolveCommit(ctx, slot.ref) != "" {
+			continue
+		}
+		if sha := resolved[slot.ref]; sha != "" {
+			*slot.target = sha
+		}
+	}
 }
 
 // deriveWant maps a review ref to a fetch want, resolving HEAD repo-aware first:
@@ -198,21 +265,13 @@ func (p *Provider) fetchShallowDepth(ctx context.Context, depth int, wants []fet
 	return stderr, err
 }
 
-// EnsureShallowRefs gives shallow clones a chance to resolve refs that failed
-// raw `rev-parse` by fetching them from origin once at depth 1 (#634). It
-// subsumes the fetch and the fallback retry: it returns a map from each
-// requested ref spelling to the commit SHA it resolved to after the fetch, so
-// the caller can substitute SHAs for spellings that only resolve through the
-// fallback (downstream `git diff`/`git show` call sites are not fallback-aware).
-//
-// Refs absent from the map simply did not resolve. A nil map with a nil error
-// means "nothing to do": the repository is not shallow, or has no origin URL —
-// in both cases the caller must keep today's behavior untouched. A non-nil
-// error is a fetch failure; the caller reports it as context and then fails
-// with today's ref-resolution error. The fetch is attempted once, never
-// retried.
-func EnsureShallowRefs(ctx context.Context, runner *gitcmd.Runner, repoDir string, refs []string) (map[string]string, error) {
-	p := &Provider{repoDir: repoDir, runner: runner}
+// ensureShallowRefs is the shared recovery primitive used by recoverRefs: it
+// fetches unresolved refs from origin once at depth 1 and returns the SHA each
+// spelling resolves to through the raw/origin/ocr-fetch fallback chain. A nil
+// map with nil error means there was nothing to do (not shallow, no origin, or
+// no derivable want). A non-nil error is a fetch failure. Recovery is gated by
+// recoverRefs' autoFetch check; this method itself is unexported.
+func (p *Provider) ensureShallowRefs(ctx context.Context, refs []string) (map[string]string, error) {
 	if !p.isShallowRepo(ctx) || p.originURL(ctx) == "" {
 		return nil, nil
 	}
@@ -261,7 +320,7 @@ func EnsureShallowRefs(ctx context.Context, runner *gitcmd.Runner, repoDir strin
 // Provider records the deepest round attempted so GetDiff can append a
 // shallow-clone hint only on paths where deepening actually ran.
 func (p *Provider) deepenForMergeBase(ctx context.Context, from, to string) string {
-	if !p.isShallowRepo(ctx) || p.originURL(ctx) == "" {
+	if !p.autoFetch || !p.isShallowRepo(ctx) || p.originURL(ctx) == "" {
 		return ""
 	}
 	wantFrom, okFrom := p.deriveWant(ctx, from)
@@ -297,6 +356,41 @@ func (p *Provider) deepenForMergeBase(ctx context.Context, from, to string) stri
 		}
 	}
 	return ""
+}
+
+// commitParentVisible reports whether parent is present and visible as head's
+// first parent through git's history view (not merely present in the ODB while
+// head remains a shallow boundary).
+func (p *Provider) commitParentVisible(ctx context.Context, head, parent string) bool {
+	if p.resolveCommit(ctx, parent) != parent {
+		return false
+	}
+	parents, err := p.commitParents(ctx, head)
+	return err == nil && len(parents) > 0 && parents[0] == parent
+}
+
+// deepenForCommit fetches a bounded amount of history for a commit whose
+// first parent is missing from a shallow clone (--commit review). It fetches
+// the commit refspec at increasing depths until parent is visible.
+func (p *Provider) deepenForCommit(ctx context.Context, head, parent string) bool {
+	if !p.autoFetch || !p.isShallowRepo(ctx) || p.originURL(ctx) == "" {
+		return false
+	}
+	want, ok := p.deriveWant(ctx, head)
+	if !ok {
+		return false
+	}
+	shallowFetchMu.Lock()
+	defer shallowFetchMu.Unlock()
+	for depth := 2; depth <= shallowDeepenMaxDepth; depth *= 2 {
+		if _, err := p.fetchShallowDepth(ctx, depth, []fetchWant{want}); err != nil {
+			return false
+		}
+		if p.commitParentVisible(ctx, head, parent) {
+			return true
+		}
+	}
+	return false
 }
 
 // fetchDiag reduces a fetch failure to a compact, single-line diagnostic for

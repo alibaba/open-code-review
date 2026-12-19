@@ -162,7 +162,7 @@ func TestBuildSummaryCommentsList_TruncatesAndOneLines(t *testing.T) {
 	if !strings.Contains(got, "...") {
 		t.Errorf("expected truncation marker on long content, got:\n%s", got)
 	}
-	for _, line := range strings.Split(got, "\n") {
+	for line := range strings.SplitSeq(got, "\n") {
 		if len(line) > 320 { // 280 content + small path/prefix overhead
 			t.Errorf("line not capped: len=%d %q", len(line), line)
 		}
@@ -260,7 +260,7 @@ func TestRenderMessages(t *testing.T) {
 
 	it := model.ScanItem{
 		Path:    "internal/foo/bar.go",
-		Content: "package foo\n\nfunc Bar() {}\n",
+		Content: "package foo\n\nconst text = \"{{requirement_background}}\"\n",
 	}
 	msgs := a.renderMessages(it, "rule-text", "(no pre-scan plan; review the entire file as usual)")
 
@@ -279,7 +279,7 @@ func TestRenderMessages(t *testing.T) {
 		"date":     "date=2026-06-09 10:00",
 		"siblings": "siblings=[" + changeFilesScanLiteral + "]",
 		"bg":       "bg=ticket-123",
-		"content":  "<content>\npackage foo\n\nfunc Bar() {}\n\n</content>",
+		"content":  "<content>\n" + it.Content + "\n</content>",
 	}
 	for label, want := range checks {
 		if !strings.Contains(userText, want) {
@@ -429,8 +429,8 @@ func (c *blockingScanCompressionClient) CompletionsWithCtx(ctx context.Context, 
 	r := c.round
 	c.mu.Unlock()
 
-	if r == 1 {
-		content := strings.Repeat("word ", 650)
+	if r <= 2 {
+		content := strings.Repeat("word ", 325)
 		return &llm.ChatResponse{
 			Choices: []llm.Choice{{
 				Message: llm.ResponseMessage{
@@ -449,7 +449,7 @@ func (c *blockingScanCompressionClient) CompletionsWithCtx(ctx context.Context, 
 		}, nil
 	}
 
-	// Round 2+: wait until the background compression goroutine has reached
+	// Round 3+: wait until the background compression goroutine has reached
 	// the mock (closed c.started) before returning task_done. This eliminates
 	// the race where the main loop finishes before compression starts,
 	// ensuring WaitBackground is the only thing holding Run open.

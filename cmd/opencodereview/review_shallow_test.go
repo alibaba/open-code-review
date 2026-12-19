@@ -11,14 +11,16 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/alibaba/open-code-review/internal/agent"
+	"github.com/alibaba/open-code-review/internal/gitcmd"
+	"github.com/spf13/cobra"
 )
 
-// Cmd-layer tests for the shallow-clone recovery in validateReviewRefs
-// (#634). Fixtures are throwaway repositories under t.TempDir() with a
-// file:// origin — hermetic, no network.
+// Cmd-layer tests for shallow-clone ref handling (#634). The pure validation
+// step performs no network access; recovery is opt-in via --auto-fetch and
+// lives in the diff provider reached through agent.ResolveComparisonInput.
 
-// runGitFixture runs git in dir, failing the test on error, and returns
-// trimmed stdout.
 func runGitFixture(t *testing.T, dir string, args ...string) string {
 	t.Helper()
 	cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
@@ -29,11 +31,11 @@ func runGitFixture(t *testing.T, dir string, args ...string) string {
 	return strings.TrimSpace(string(out))
 }
 
-// shallowFixture is an upstream repo plus a GIT_DEPTH=1 single-branch clone.
 type shallowFixture struct {
 	upstreamDir string
 	cloneDir    string
 	mainBranch  string
+	mergeBase   string
 	mainTip     string
 	featureTip  string
 }
@@ -51,7 +53,7 @@ func newShallowFixture(t *testing.T) *shallowFixture {
 	}
 	write := func(name, content, msg string) {
 		t.Helper()
-		if err := execWriteFile(filepath.Join(up, name), content); err != nil {
+		if err := os.WriteFile(filepath.Join(up, name), []byte(content), 0o644); err != nil {
 			t.Fatalf("write %s: %v", name, err)
 		}
 		runGitFixture(t, up, "add", name)
@@ -69,6 +71,7 @@ func newShallowFixture(t *testing.T) *shallowFixture {
 	write("f.txt", "c1\nc2\nc3\nc4\n", "c4")
 	write("f.txt", "c1\nc2\nc3\nc4\nc5\n", "c5")
 	mainTip := runGitFixture(t, up, "rev-parse", "HEAD")
+	mergeBase := runGitFixture(t, up, "merge-base", mainBranch, "feature")
 
 	clone := filepath.Join(t.TempDir(), "clone")
 	parent := t.TempDir()
@@ -80,133 +83,214 @@ func newShallowFixture(t *testing.T) *shallowFixture {
 		upstreamDir: up,
 		cloneDir:    clone,
 		mainBranch:  mainBranch,
+		mergeBase:   mergeBase,
 		mainTip:     mainTip,
 		featureTip:  featureTip,
 	}
 }
 
-func execWriteFile(path, content string) error {
-	return os.WriteFile(path, []byte(content), 0o644)
-}
-
-// TestValidateReviewRefsShallowRetrySubstitutesSHA covers the retry branch:
-// `--from <bare target branch>` fails raw resolution in the GIT_DEPTH=1
-// clone, gets fetched at depth 1, resolves via the origin/<name> fallback,
-// and the resolved SHA replaces the flag value (the downstream diff/show
-// call sites are not fallback-aware). `--to <CI sha>` resolved raw and keeps
-// its spelling.
-func TestValidateReviewRefsShallowRetrySubstitutesSHA(t *testing.T) {
+func TestValidateReviewRefsShallowIsPureLocalOnly(t *testing.T) {
 	fx := newShallowFixture(t)
 	opts := reviewOptions{from: fx.mainBranch, to: fx.featureTip}
 
-	if err := validateReviewRefs(context.Background(), nil, fx.cloneDir, &opts); err != nil {
-		t.Fatalf("validateReviewRefs in shallow clone: %v", err)
-	}
-	if opts.from != fx.mainTip {
-		t.Errorf("--from substituted to %q, want the main tip %q", opts.from, fx.mainTip)
-	}
-	if opts.to != fx.featureTip {
-		t.Errorf("--to = %q, want the raw spelling kept (%q)", opts.to, fx.featureTip)
-	}
-	// The N3 hand-off: the substituted value must resolve through a plain,
-	// non-fallback rev-parse (what `git diff`/`git show` will do with it).
-	if _, err := runGitCmd(fx.cloneDir, "rev-parse", "--verify", "--end-of-options", opts.from+"^{commit}"); err != nil {
-		t.Errorf("substituted --from %q does not resolve raw: %v", opts.from, err)
-	}
-}
-
-// TestValidateReviewRefsShallowOriginSpelling covers the canonical GitLab
-// spelling `--from origin/<target branch>`: it fails raw resolution (the
-// single-branch clone has no such tracking ref), gets fetched, and then
-// resolves under its own spelling — which every downstream raw `git diff`/
-// `git show` accepts, so it is deliberately NOT substituted. Only spellings
-// that resolve via the fallback (bare names, ocr-fetch SHAs) are replaced.
-func TestValidateReviewRefsShallowOriginSpelling(t *testing.T) {
-	fx := newShallowFixture(t)
-	opts := reviewOptions{from: "origin/" + fx.mainBranch, to: fx.featureTip}
-
-	if err := validateReviewRefs(context.Background(), nil, fx.cloneDir, &opts); err != nil {
-		t.Fatalf("validateReviewRefs with origin/ spelling: %v", err)
-	}
-	if opts.from != "origin/"+fx.mainBranch {
-		t.Errorf("--from = %q, want the origin/ spelling kept (it resolves raw post-fetch)", opts.from)
-	}
-	// And the kept spelling must resolve raw now, which is what makes it safe
-	// downstream.
-	if _, err := runGitCmd(fx.cloneDir, "rev-parse", "--verify", "--end-of-options", opts.from+"^{commit}"); err != nil {
-		t.Errorf("--from %q does not resolve after recovery: %v", opts.from, err)
-	}
-}
-
-// TestValidateReviewRefsShallowToBareBranch covers the mixed case: the
-// origin/ spelling is kept while the bare to-side name — which resolves only
-// through the fallback — is substituted with its SHA.
-func TestValidateReviewRefsShallowToBareBranch(t *testing.T) {
-	fx := newShallowFixture(t)
-	opts := reviewOptions{from: "origin/" + fx.mainBranch, to: fx.mainBranch}
-
-	if err := validateReviewRefs(context.Background(), nil, fx.cloneDir, &opts); err != nil {
-		t.Fatalf("validateReviewRefs with bare --to: %v", err)
-	}
-	if opts.from != "origin/"+fx.mainBranch {
-		t.Errorf("--from = %q, want the origin/ spelling kept", opts.from)
-	}
-	if opts.to != fx.mainTip {
-		t.Errorf("--to = %q, want the substituted main tip %q", opts.to, fx.mainTip)
-	}
-}
-
-// TestValidateReviewRefsShallowCommitMode covers `--commit <bare branch>`:
-// commit mode resolves a single commit, and the same recovery applies.
-func TestValidateReviewRefsShallowCommitMode(t *testing.T) {
-	fx := newShallowFixture(t)
-	opts := reviewOptions{commit: fx.mainBranch}
-
-	if err := validateReviewRefs(context.Background(), nil, fx.cloneDir, &opts); err != nil {
-		t.Fatalf("validateReviewRefs --commit in shallow clone: %v", err)
-	}
-	if opts.commit != fx.mainTip {
-		t.Errorf("--commit substituted to %q, want %q", opts.commit, fx.mainTip)
-	}
-}
-
-// TestValidateReviewRefsShallowNoRemoteKeepsError pins the no-origin path:
-// today's exact error, no substitution, no recovery.
-func TestValidateReviewRefsShallowNoRemoteKeepsError(t *testing.T) {
-	fx := newShallowFixture(t)
-	runGitFixture(t, fx.cloneDir, "remote", "remove", "origin")
-	opts := reviewOptions{from: fx.mainBranch, to: fx.featureTip}
-
-	err := validateReviewRefs(context.Background(), nil, fx.cloneDir, &opts)
+	err := validateReviewRefs(fx.cloneDir, opts)
 	if err == nil {
-		t.Fatal("expected today's error without an origin remote")
+		t.Fatal("validateReviewRefs must not recover missing refs; expected today's local error")
 	}
 	want := fmt.Sprintf("--from value %q is not a valid commit ref", fx.mainBranch)
 	if !strings.HasPrefix(err.Error(), want) {
 		t.Errorf("error = %q, want prefix %q", err, want)
 	}
 	if opts.from != fx.mainBranch || opts.to != fx.featureTip {
-		t.Errorf("options were modified without recovery: %+v", opts)
+		t.Errorf("pure validation mutated options: %+v", opts)
+	}
+	if out, err := exec.Command("git", "-C", fx.cloneDir, "rev-parse", "--verify", "--quiet", "refs/remotes/origin/"+fx.mainBranch).Output(); err == nil {
+		t.Errorf("pure validation fetched remote ref: %s", out)
 	}
 }
 
-// TestValidateReviewRefsShallowUnreachableOriginKeepsError pins the offline
-// path: the recovery fetch fails, the failure is reported as context, and the
-// verdict stays today's exact error.
-func TestValidateReviewRefsShallowUnreachableOriginKeepsError(t *testing.T) {
+func TestValidateReviewRefsShallowLocalRefsStillValid(t *testing.T) {
+	fx := newShallowFixture(t)
+	opts := reviewOptions{from: fx.featureTip, to: "HEAD"}
+	if err := validateReviewRefs(fx.cloneDir, opts); err != nil {
+		t.Fatalf("locally resolvable refs in shallow clone: %v", err)
+	}
+}
+
+func TestValidateReviewRefSyntaxStillRejectsInjection(t *testing.T) {
+	err := validateReviewRefSyntax(reviewOptions{commit: "-O./pwn.sh"})
+	if err == nil || !strings.Contains(err.Error(), "must not start with '-'") {
+		t.Fatalf("expected option-like ref rejection, got %v", err)
+	}
+}
+
+func TestAutoFetchRecoversShallowRange(t *testing.T) {
+	fx := newShallowFixture(t)
+	resolved, err := agent.ResolveComparisonInput(context.Background(), agent.Args{
+		RepoDir:   fx.cloneDir,
+		From:      fx.mainBranch,
+		To:        fx.featureTip,
+		GitRunner: gitcmd.New(2),
+		AutoFetch: true,
+	})
+	if err != nil {
+		t.Fatalf("ResolveComparisonInput with AutoFetch: %v", err)
+	}
+	if resolved.ResolvedBase != fx.mergeBase {
+		t.Errorf("ResolvedBase = %q, want merge-base %q", resolved.ResolvedBase, fx.mergeBase)
+	}
+	if resolved.ResolvedHead != fx.featureTip {
+		t.Errorf("ResolvedHead = %q, want feature tip %q", resolved.ResolvedHead, fx.featureTip)
+	}
+}
+
+func TestAutoFetchRecoversOriginPrefixedFrom(t *testing.T) {
+	fx := newShallowFixture(t)
+	resolved, err := agent.ResolveComparisonInput(context.Background(), agent.Args{
+		RepoDir:   fx.cloneDir,
+		From:      "origin/" + fx.mainBranch,
+		To:        fx.featureTip,
+		GitRunner: gitcmd.New(2),
+		AutoFetch: true,
+	})
+	if err != nil {
+		t.Fatalf("ResolveComparisonInput with origin/ spelling: %v", err)
+	}
+	if resolved.ResolvedBase != fx.mergeBase {
+		t.Errorf("ResolvedBase = %q, want merge-base %q", resolved.ResolvedBase, fx.mergeBase)
+	}
+}
+
+func TestAutoFetchOffDoesNotRecover(t *testing.T) {
+	fx := newShallowFixture(t)
+	_, err := agent.ResolveComparisonInput(context.Background(), agent.Args{
+		RepoDir:   fx.cloneDir,
+		From:      fx.mainBranch,
+		To:        fx.featureTip,
+		GitRunner: gitcmd.New(2),
+	})
+	if err == nil {
+		t.Fatal("expected local-only failure without AutoFetch")
+	}
+	if out, err := exec.Command("git", "-C", fx.cloneDir, "rev-parse", "--verify", "--quiet", "refs/remotes/origin/"+fx.mainBranch).Output(); err == nil {
+		t.Errorf("default path fetched remote ref: %s", out)
+	}
+}
+
+func TestAutoFetchNoRemoteKeepsError(t *testing.T) {
+	fx := newShallowFixture(t)
+	runGitFixture(t, fx.cloneDir, "remote", "remove", "origin")
+	_, err := agent.ResolveComparisonInput(context.Background(), agent.Args{
+		RepoDir:   fx.cloneDir,
+		From:      fx.mainBranch,
+		To:        fx.featureTip,
+		GitRunner: gitcmd.New(2),
+		AutoFetch: true,
+	})
+	if err == nil {
+		t.Fatal("expected failure without an origin remote")
+	}
+}
+
+func TestAutoFetchUnreachableOriginKeepsError(t *testing.T) {
 	fx := newShallowFixture(t)
 	runGitFixture(t, fx.cloneDir, "remote", "set-url", "origin", "file:///ocr-634-nonexistent-origin")
-	opts := reviewOptions{from: fx.mainBranch, to: fx.featureTip}
-
-	err := validateReviewRefs(context.Background(), nil, fx.cloneDir, &opts)
+	_, err := agent.ResolveComparisonInput(context.Background(), agent.Args{
+		RepoDir:   fx.cloneDir,
+		From:      fx.mainBranch,
+		To:        fx.featureTip,
+		GitRunner: gitcmd.New(2),
+		AutoFetch: true,
+	})
 	if err == nil {
-		t.Fatal("expected today's error with an unreachable origin")
+		t.Fatal("expected failure with an unreachable origin")
 	}
-	want := fmt.Sprintf("--from value %q is not a valid commit ref", fx.mainBranch)
-	if !strings.HasPrefix(err.Error(), want) {
-		t.Errorf("error = %q, want prefix %q", err, want)
+}
+
+func TestAutoFetchCommitModeRecoversParent(t *testing.T) {
+	fx := newShallowFixture(t)
+	parent := runGitFixture(t, fx.upstreamDir, "rev-parse", fx.mainTip+"^")
+	resolved, err := agent.ResolveComparisonInput(context.Background(), agent.Args{
+		RepoDir:   fx.cloneDir,
+		Commit:    fx.mainTip,
+		GitRunner: gitcmd.New(2),
+		AutoFetch: true,
+	})
+	if err != nil {
+		t.Fatalf("ResolveComparisonInput commit AutoFetch: %v", err)
 	}
-	if opts.from != fx.mainBranch {
-		t.Errorf("--from was substituted despite the failed fetch: %q", opts.from)
+	if resolved.ResolvedHead != fx.mainTip || resolved.ResolvedBase != parent {
+		t.Errorf("resolution = %+v, want head %s base %s", resolved, fx.mainTip, parent)
+	}
+}
+
+func TestReviewAutoFetchFlagDefaultsOff(t *testing.T) {
+	cmd := &cobra.Command{Use: "review"}
+	var opts reviewOptions
+	registerReviewFlags(cmd, &opts)
+	f := cmd.Flags().Lookup("auto-fetch")
+	if f == nil {
+		t.Fatal("--auto-fetch flag is not registered")
+	}
+	if f.DefValue != "false" || opts.autoFetch {
+		t.Fatalf("--auto-fetch default = %q / %v, want false", f.DefValue, opts.autoFetch)
+	}
+	if err := cmd.Flags().Parse([]string{"--auto-fetch"}); err != nil {
+		t.Fatalf("parse --auto-fetch: %v", err)
+	}
+	if !opts.autoFetch {
+		t.Fatal("--auto-fetch did not set opts.autoFetch")
+	}
+}
+
+func TestAutoFetchRecoversBareToBranch(t *testing.T) {
+	fx := newShallowFixture(t)
+	resolved, err := agent.ResolveComparisonInput(context.Background(), agent.Args{
+		RepoDir:   fx.cloneDir,
+		From:      fx.featureTip,
+		To:        fx.mainBranch,
+		GitRunner: gitcmd.New(2),
+		AutoFetch: true,
+	})
+	if err != nil {
+		t.Fatalf("ResolveComparisonInput bare --to: %v", err)
+	}
+	if resolved.ResolvedHead != fx.mainTip || resolved.ResolvedBase != fx.mergeBase {
+		t.Errorf("resolution = %+v, want head %s base %s", resolved, fx.mainTip, fx.mergeBase)
+	}
+}
+
+func TestAutoFetchRecoversBareCommitBranch(t *testing.T) {
+	fx := newShallowFixture(t)
+	parent := runGitFixture(t, fx.upstreamDir, "rev-parse", fx.mainTip+"^")
+	resolved, err := agent.ResolveComparisonInput(context.Background(), agent.Args{
+		RepoDir:   fx.cloneDir,
+		Commit:    fx.mainBranch,
+		GitRunner: gitcmd.New(2),
+		AutoFetch: true,
+	})
+	if err != nil {
+		t.Fatalf("ResolveComparisonInput bare --commit: %v", err)
+	}
+	if resolved.ResolvedHead != fx.mainTip || resolved.ResolvedBase != parent {
+		t.Errorf("resolution = %+v, want head %s base %s", resolved, fx.mainTip, parent)
+	}
+}
+
+func TestRefreshRecoveredCommitBackground(t *testing.T) {
+	fx := newShallowFixture(t)
+	resolution, err := agent.ResolveComparisonInput(context.Background(), agent.Args{
+		RepoDir:   fx.cloneDir,
+		Commit:    fx.mainTip,
+		GitRunner: gitcmd.New(2),
+		AutoFetch: true,
+	})
+	if err != nil {
+		t.Fatalf("ResolveComparisonInput: %v", err)
+	}
+	opts := reviewOptions{commit: fx.mainTip, autoFetch: true}
+	refreshRecoveredCommitBackground(fx.cloneDir, &opts, resolution)
+	if opts.background != "c5" {
+		t.Errorf("background = %q, want recovered commit message %q", opts.background, "c5")
 	}
 }

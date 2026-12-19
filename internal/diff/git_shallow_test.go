@@ -121,14 +121,14 @@ func skipNonUnixShallowFixture(t *testing.T) bool {
 	return false
 }
 
-// ensureRefsForTest mirrors the cmd layer's validateReviewRefs recovery core:
-// one depth-1 fetch for the missing refs, then fallback resolution. It fails
-// the test when the fetch itself fails, matching the happy-path callers.
+// ensureRefsForTest exercises the shared provider recovery primitive: one
+// depth-1 fetch for the missing refs, then fallback resolution.
 func ensureRefsForTest(t *testing.T, repoDir string, refs ...string) map[string]string {
 	t.Helper()
-	resolved, err := EnsureShallowRefs(context.Background(), gitcmd.New(2), repoDir, refs)
+	p := NewProvider(repoDir, "", "", gitcmd.New(2))
+	resolved, err := p.ensureShallowRefs(context.Background(), refs)
 	if err != nil {
-		t.Fatalf("EnsureShallowRefs(%v): %v", refs, err)
+		t.Fatalf("ensureShallowRefs(%v): %v", refs, err)
 	}
 	return resolved
 }
@@ -157,7 +157,7 @@ func TestShallowRangeReviewCanonicalGitLabCase(t *testing.T) {
 	// The cmd layer keeps this spelling post-recovery (it resolves raw once
 	// the fetch created the tracking ref); --to <CI sha> resolved raw all
 	// along. The provider sees exactly what production would construct.
-	provider := NewProvider(clone, from, up.featureTip, gitcmd.New(2))
+	provider := NewProvider(clone, from, up.featureTip, gitcmd.New(2)).SetAutoFetch(true)
 	diffs, err := provider.GetDiff(context.Background())
 	if err != nil {
 		t.Fatalf("GetDiff in shallow clone: %v", err)
@@ -191,7 +191,7 @@ func TestShallowRangeReviewBareFromName(t *testing.T) {
 		t.Errorf("bare %s unexpectedly resolves as %s; test no longer pins the fallback", up.mainBranch, out)
 	}
 
-	provider := NewProvider(clone, sha, up.featureTip, gitcmd.New(2))
+	provider := NewProvider(clone, sha, up.featureTip, gitcmd.New(2)).SetAutoFetch(true)
 	diffs, err := provider.GetDiff(context.Background())
 	if err != nil {
 		t.Fatalf("GetDiff with substituted from-SHA: %v", err)
@@ -211,7 +211,7 @@ func TestShallowRangeReviewToHead(t *testing.T) {
 	from := "origin/" + up.mainBranch
 	resolved := ensureRefsForTest(t, clone, from)
 
-	provider := NewProvider(clone, resolved[from], "HEAD", gitcmd.New(2))
+	provider := NewProvider(clone, resolved[from], "HEAD", gitcmd.New(2)).SetAutoFetch(true)
 	diffs, err := provider.GetDiff(context.Background())
 	if err != nil {
 		t.Fatalf("GetDiff with --to HEAD: %v", err)
@@ -236,7 +236,7 @@ func TestShallowRangeReviewFromCheckedOutToBareTargetBranch(t *testing.T) {
 	// "feature" resolves raw (it is checked out); only the to-side name needs
 	// the recovery, exactly like validateReviewRefs' pending set.
 	resolved := ensureRefsForTest(t, clone, up.mainBranch)
-	provider := NewProvider(clone, "feature", resolved[up.mainBranch], gitcmd.New(2))
+	provider := NewProvider(clone, "feature", resolved[up.mainBranch], gitcmd.New(2)).SetAutoFetch(true)
 	diffs, err := provider.GetDiff(context.Background())
 	if err != nil {
 		t.Fatalf("GetDiff with bare to-side name substituted: %v", err)
@@ -264,7 +264,7 @@ func TestShallowRangeReviewTagRef(t *testing.T) {
 		t.Errorf("refs/tags/v1 = %s, want auto-follow to pin %s", got, up.mergeBase)
 	}
 
-	provider := NewProvider(clone, resolved["v1"], up.featureTip, gitcmd.New(2))
+	provider := NewProvider(clone, resolved["v1"], up.featureTip, gitcmd.New(2)).SetAutoFetch(true)
 	if _, err := provider.GetDiff(context.Background()); err != nil {
 		t.Fatalf("GetDiff from tag ref in shallow clone: %v", err)
 	}
@@ -282,7 +282,7 @@ func TestShallowRangeReviewDeepHistory(t *testing.T) {
 
 	from := "origin/" + up.mainBranch
 	resolved := ensureRefsForTest(t, clone, from)
-	provider := NewProvider(clone, resolved[from], up.featureTip, gitcmd.New(2))
+	provider := NewProvider(clone, resolved[from], up.featureTip, gitcmd.New(2)).SetAutoFetch(true)
 	if _, err := provider.GetDiff(context.Background()); err != nil {
 		t.Fatalf("GetDiff with deep history: %v", err)
 	}
@@ -304,7 +304,7 @@ func TestShallowRangeReviewBoundExhaustedHintsShallow(t *testing.T) {
 
 	from := "origin/" + up.mainBranch
 	resolved := ensureRefsForTest(t, clone, from)
-	provider := NewProvider(clone, resolved[from], up.featureTip, gitcmd.New(2))
+	provider := NewProvider(clone, resolved[from], up.featureTip, gitcmd.New(2)).SetAutoFetch(true)
 	_, err := provider.GetDiff(context.Background())
 	if err == nil {
 		t.Fatal("expected GetDiff to fail with the deepen bound exhausted")
@@ -329,7 +329,8 @@ func TestShallowEnsureRejectedUnknownSHA(t *testing.T) {
 	clone := newShallowClone(t, up)
 
 	const unknown = "1234567890123456789012345678901234567890"
-	resolved, err := EnsureShallowRefs(context.Background(), gitcmd.New(2), clone, []string{unknown})
+	p := NewProvider(clone, "", "", gitcmd.New(2))
+	resolved, err := p.ensureShallowRefs(context.Background(), []string{unknown})
 	if err == nil {
 		t.Fatal("expected the fetch of an unknown SHA to fail")
 	}
@@ -355,13 +356,14 @@ func TestShallowNoRemotePreservesTodayErrors(t *testing.T) {
 	runGitTest(t, clone, "remote", "remove", "origin")
 
 	// Validation layer: nothing to do, and nothing attempted.
-	resolved, err := EnsureShallowRefs(context.Background(), gitcmd.New(2), clone, []string{up.mainBranch})
+	pNoOrigin := NewProvider(clone, "", "", gitcmd.New(2))
+	resolved, err := pNoOrigin.ensureShallowRefs(context.Background(), []string{up.mainBranch})
 	if err != nil || resolved != nil {
-		t.Fatalf("EnsureShallowRefs without origin = (%v, %v), want (nil, nil)", resolved, err)
+		t.Fatalf("ensureShallowRefs without origin = (%v, %v), want (nil, nil)", resolved, err)
 	}
 
 	log := installRecordingGitShim(t)
-	provider := NewProvider(clone, up.mainBranch, "HEAD", gitcmd.New(2))
+	provider := NewProvider(clone, up.mainBranch, "HEAD", gitcmd.New(2)).SetAutoFetch(true)
 	_, err = provider.GetDiff(context.Background())
 	if err == nil {
 		t.Fatal("expected GetDiff to fail without the origin history")
@@ -388,7 +390,7 @@ func TestNonShallowRepoNeverFetches(t *testing.T) {
 	log := installRecordingGitShim(t)
 
 	// Success path: no shallow probe at all.
-	if _, err := NewProvider(repo, mainBranch, "feature", gitcmd.New(2)).GetDiff(context.Background()); err != nil {
+	if _, err := NewProvider(repo, mainBranch, "feature", gitcmd.New(2)).SetAutoFetch(true).GetDiff(context.Background()); err != nil {
 		t.Fatalf("GetDiff in full clone: %v", err)
 	}
 	for _, line := range readShimLog(t, log) {
@@ -402,7 +404,7 @@ func TestNonShallowRepoNeverFetches(t *testing.T) {
 
 	// Failure path (unresolvable endpoint): today's exact error, one shallow
 	// probe allowed, still no fetch.
-	_, err := NewProvider(repo, mainBranch, "nonexistent-ref-xyz", gitcmd.New(2)).GetDiff(context.Background())
+	_, err := NewProvider(repo, mainBranch, "nonexistent-ref-xyz", gitcmd.New(2)).SetAutoFetch(true).GetDiff(context.Background())
 	if err == nil {
 		t.Fatal("expected GetDiff to fail for an unresolvable ref")
 	}
@@ -414,7 +416,7 @@ func TestNonShallowRepoNeverFetches(t *testing.T) {
 		t.Errorf("git fetch attempted in a non-shallow repository: %v", fetches)
 	}
 	probes := grepShimLog(t, log, "is-shallow-repository")
-	if len(probes) > 1 {
+	if len(probes) != 1 {
 		t.Errorf("shallow probe run %d times on the failure path, want exactly one", len(probes))
 	}
 }
@@ -431,7 +433,7 @@ func TestShallowUnreachableOriginSurfacesGitFailure(t *testing.T) {
 	resolved := ensureRefsForTest(t, clone, "origin/"+up.mainBranch)
 	runGitTest(t, clone, "remote", "set-url", "origin", "file:///ocr-634-nonexistent-origin")
 
-	provider := NewProvider(clone, resolved["origin/"+up.mainBranch], up.featureTip, gitcmd.New(2))
+	provider := NewProvider(clone, resolved["origin/"+up.mainBranch], up.featureTip, gitcmd.New(2)).SetAutoFetch(true)
 	_, err := provider.GetDiff(context.Background())
 	if err == nil {
 		t.Fatal("expected GetDiff to fail against an unreachable origin")
@@ -461,7 +463,7 @@ func TestShallowFetchArgvOrderPinned(t *testing.T) {
 	// issues while GetDiff recovers the merge-base.
 	ensureRefsForTest(t, clone, "origin/"+up.mainBranch)
 	log := installRecordingGitShim(t)
-	provider := NewProvider(clone, "origin/"+up.mainBranch, up.featureTip, gitcmd.New(2))
+	provider := NewProvider(clone, "origin/"+up.mainBranch, up.featureTip, gitcmd.New(2)).SetAutoFetch(true)
 	if _, err := provider.GetDiff(context.Background()); err != nil {
 		t.Fatalf("GetDiff: %v", err)
 	}
@@ -496,7 +498,7 @@ func TestShallowGarbageRefKeepsTodayErrorNoDeepen(t *testing.T) {
 		{name: "non-derivable spelling", to: "origin/"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := NewProvider(clone, up.featureTip, tc.to, gitcmd.New(2)).GetDiff(context.Background())
+			_, err := NewProvider(clone, up.featureTip, tc.to, gitcmd.New(2)).SetAutoFetch(true).GetDiff(context.Background())
 			if err == nil {
 				t.Fatal("expected GetDiff to fail")
 			}
@@ -506,8 +508,17 @@ func TestShallowGarbageRefKeepsTodayErrorNoDeepen(t *testing.T) {
 			}
 		})
 	}
-	if fetches := grepShimLog(t, log, "fetch "); len(fetches) > 0 {
-		t.Errorf("git fetch attempted for unresolvable endpoints: %v", fetches)
+	fetches := grepShimLog(t, log, "fetch ")
+	if len(fetches) > 1 {
+		t.Errorf("expected at most the depth-1 recovery fetch, got %v", fetches)
+	}
+	for _, f := range fetches {
+		if strings.Contains(f, "depth=2") {
+			t.Errorf("deepen fetch ran for garbage refs: %q", f)
+		}
+		if strings.Contains(f, "+origin/:") {
+			t.Errorf("non-derivable spelling was fetched: %q", f)
+		}
 	}
 }
 
@@ -523,9 +534,10 @@ func TestShallowEnsureNonDerivableSpellingSkipsFetch(t *testing.T) {
 
 	// Nothing derivable: no fetch at all.
 	log := installRecordingGitShim(t)
-	resolved, err := EnsureShallowRefs(context.Background(), gitcmd.New(2), clone, []string{"origin/"})
+	pNoWant := NewProvider(clone, "", "", gitcmd.New(2))
+	resolved, err := pNoWant.ensureShallowRefs(context.Background(), []string{"origin/"})
 	if err != nil || resolved != nil {
-		t.Fatalf("EnsureShallowRefs([origin/]) = (%v, %v), want (nil, nil)", resolved, err)
+		t.Fatalf("ensureShallowRefs([origin/]) = (%v, %v), want (nil, nil)", resolved, err)
 	}
 	if fetches := grepShimLog(t, log, "fetch "); len(fetches) > 0 {
 		t.Fatalf("git fetch attempted with no derivable want: %v", fetches)
@@ -533,9 +545,9 @@ func TestShallowEnsureNonDerivableSpellingSkipsFetch(t *testing.T) {
 
 	// Mixed list: the derivable ref fetches once (destination-bearing), the
 	// non-derivable spelling is skipped rather than failing the batch.
-	resolved, err = EnsureShallowRefs(context.Background(), gitcmd.New(2), clone, []string{up.mainBranch, "origin/"})
+	resolved, err = pNoWant.ensureShallowRefs(context.Background(), []string{up.mainBranch, "origin/"})
 	if err != nil {
-		t.Fatalf("EnsureShallowRefs mixed list: %v", err)
+		t.Fatalf("ensureShallowRefs mixed list: %v", err)
 	}
 	if resolved[up.mainBranch] != up.mainTip {
 		t.Errorf("resolved[%s] = %v, want the main tip %s", up.mainBranch, resolved[up.mainBranch], up.mainTip)
@@ -547,6 +559,47 @@ func TestShallowEnsureNonDerivableSpellingSkipsFetch(t *testing.T) {
 	wantArgv := fmt.Sprintf("fetch --quiet --depth=1 --end-of-options origin +%s:refs/remotes/origin/%s", up.mainBranch, up.mainBranch)
 	if len(fetches) != 1 || fetches[0] != wantArgv {
 		t.Errorf("ensure fetch argv = %v, want exactly [%s]", fetches, wantArgv)
+	}
+}
+
+// TestShallowCommitAutoFetchDeepensParent pins commit-mode recovery: a
+// GIT_DEPTH=1 clone fetching a commit --auto-fetch must also fetch its parent,
+// otherwise ResolveCommitComparison cannot show the first-parent diff.
+func TestShallowCommitAutoFetchDeepensParent(t *testing.T) {
+	up := newUpstreamFixture(t)
+	clone := newShallowClone(t, up)
+	parent := gitOut(t, up.dir, "rev-parse", up.mainTip+"^")
+
+	provider := NewCommitProvider(clone, up.mainTip, gitcmd.New(2)).SetAutoFetch(true)
+	resolved, err := provider.ResolveCommitComparison(context.Background())
+	if err != nil {
+		t.Fatalf("ResolveCommitComparison with AutoFetch: %v", err)
+	}
+	if resolved.ResolvedHead != up.mainTip {
+		t.Errorf("ResolvedHead = %q, want %q", resolved.ResolvedHead, up.mainTip)
+	}
+	if resolved.ResolvedBase != parent {
+		t.Errorf("ResolvedBase = %q, want parent %q", resolved.ResolvedBase, parent)
+	}
+}
+
+// TestShallowAutoFetchOffNeverFetches pins the default opt-out at the provider
+// level: without SetAutoFetch a shallow clone performs no fetch (and no shallow
+// probe) and keeps today's local error.
+func TestShallowAutoFetchOffNeverFetches(t *testing.T) {
+	up := newUpstreamFixture(t)
+	clone := newShallowClone(t, up)
+
+	log := installRecordingGitShim(t)
+	_, err := NewProvider(clone, "origin/"+up.mainBranch, up.featureTip, gitcmd.New(2)).GetDiff(context.Background())
+	if err == nil {
+		t.Fatal("expected local-only failure without AutoFetch")
+	}
+	if fetches := grepShimLog(t, log, "fetch "); len(fetches) > 0 {
+		t.Errorf("git fetch attempted without AutoFetch: %v", fetches)
+	}
+	if probes := grepShimLog(t, log, "is-shallow-repository"); len(probes) > 0 {
+		t.Errorf("shallow probe run without AutoFetch: %v", probes)
 	}
 }
 

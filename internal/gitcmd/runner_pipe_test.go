@@ -41,8 +41,6 @@ func skipIfNoSh(t *testing.T) {
 	}
 }
 
-// A cancelled Stream whose descendant retains only stdout must return shortly
-// after its deadline instead of waiting for that descendant (#1909, probe A).
 func TestRunner_StreamCancelledWithOrphanHoldingStdout(t *testing.T) {
 	skipIfNoSh(t)
 	dir := initRepo(t)
@@ -122,9 +120,6 @@ func TestRunner_CancelledCallReleasesSemaphore(t *testing.T) {
 	}
 }
 
-// A successful command whose descendant flushes late must still succeed with
-// complete output. This is the success-path regression that exec.Cmd.WaitDelay
-// introduces (#1909, probe B).
 func TestRunner_SuccessWithLateDescendantOutput(t *testing.T) {
 	skipIfNoSh(t)
 	dir := initRepo(t)
@@ -269,7 +264,7 @@ func TestRunner_CancelledWithSeparatePipesRepeated(t *testing.T) {
 	cancelGracePeriod = 50 * time.Millisecond
 	t.Cleanup(func() { cancelGracePeriod = orig })
 
-	for i := 0; i < 20; i++ {
+	for range 20 {
 		r := New(1)
 		ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 		_, _, _ = r.RunSplit(ctx, dir, "leak")
