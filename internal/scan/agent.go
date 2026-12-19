@@ -316,6 +316,7 @@ func resumedFromSession(resume *session.ResumeState) string {
 // Run executes the full-scan pipeline: enumerate → filter → token-filter →
 // dispatch one subtask per file → collect comments.
 func (a *Agent) Run(ctx context.Context) ([]model.LlmComment, error) {
+	defer a.session.CloseUnfinished()
 	if len(a.args.Template.MainTask.Messages) == 0 {
 		return nil, fmt.Errorf("scan template MAIN_TASK is missing or empty")
 	}
