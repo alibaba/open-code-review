@@ -20,6 +20,8 @@ func TestSlashCommands(t *testing.T) {
 		{"review commit", "/review --commit abc1234", []string{"review", "--commit", "abc1234", "--format", "json", "--audience", "human", "--color", "never"}},
 		{"review effort", "/review --effort high", []string{"review", "--effort", "high", "--format", "json", "--audience", "human", "--color", "never"}},
 		{"review bool flag", "/review --no-filter", []string{"review", "--no-filter", "--format", "json", "--audience", "human", "--color", "never"}},
+		{"review exclude", "/review --exclude notes/**", []string{"review", "--exclude=notes/**", "--format", "json", "--audience", "human", "--color", "never"}},
+		{"review exclude repeated", "/review --exclude notes/ --exclude *.md", []string{"review", "--exclude=notes/**,*.md", "--format", "json", "--audience", "human", "--color", "never"}},
 		{"scan root", "/scan", []string{"scan", "--format", "json", "--audience", "human", "--color", "never"}},
 		{"scan path", "/scan --path internal/agent", []string{"scan", "--path", "internal/agent", "--format", "json", "--audience", "human", "--color", "never"}},
 		{"scan comma paths", "/scan --path a,b", []string{"scan", "--path", "a,b", "--format", "json", "--audience", "human", "--color", "never"}},

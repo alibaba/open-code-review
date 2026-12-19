@@ -77,7 +77,7 @@ const submitIntentParameters = `{
     "extra": {
       "type": "array",
       "items": {"type": "string"},
-      "description": "Optional review/scan flags. review: --effort, --no-filter, --background, --background-file. scan: --batch, --no-plan, --no-dedup, --no-summary, --background. Do not invent flags."
+      "description": "Optional review/scan flags. review: --effort, --no-filter, --background, --background-file, --exclude <comma-separated glob patterns>. scan: --batch, --no-plan, --no-dedup, --no-summary, --background. Do not invent flags."
     },
     "question": {"type": "string", "description": "Required for clarify. Write in the language of the current user request, unless the user explicitly requests another response language."},
     "missing": {
@@ -109,7 +109,9 @@ Rules:
 - Greetings and unrelated conversation are out of scope: give a brief, friendly reason and a useful /review or /scan hint in the user's language; do not start a review or switch to general chat.
 - Submit executable intent through the tool fields, never as a shell command. Never invent flags. Only the flags listed in the extra field description are allowed.
 - If user-facing guidance includes a slash command, use /review --commit <ref> for one commit, /review --from <ref> --to <ref> for a range, or /review for workspace changes. There is no /review commit subcommand.
-- review workspace: review the current change set (staged, unstaged and untracked). This is the default for "review my changes".
+- review workspace: review the current change set (staged, unstaged and untracked). This is the default for "review my changes". Workspace reviews always include untracked files.
+- When the user asks to leave untracked files out, to review tracked changes only, or otherwise narrows the review by tracked status instead of by path, use "reject": the CLI cannot apply that constraint. In the hint, keep the literal form /review --exclude <patterns> and say it takes comma-separated glob patterns (dir/** excludes everything below a directory).
+- When the user names paths or patterns to leave out, forward them in extra as one --exclude value with comma-separated glob patterns. Use <dir>/** for everything below a directory, for example extra ["--exclude", "notes/**"]; exact paths and * / ** globs match files. Do not silently drop the exclusion and review the wider change set.
 - review range: compare two refs. Both "from" and "to" are required.
 - review commit: review one commit. "commit" is required.
 - "latest commit", "most recent commit", and "last commit" without another target mean HEAD, the current checkout's latest commit, including a detached HEAD. Do not ask for a SHA when this target is already clear. These requests select a single commit, not workspace changes or a range. Apply this meaning in every user language.
@@ -122,6 +124,7 @@ Rules:
 
 Examples (the same meanings apply in other languages):
 - Review the latest commit -> {"action":"review","review":{"type":"commit","commit":"HEAD"}}. Equivalent slash command: /review --commit HEAD.
+- Review the changes but leave out the notes directory -> {"action":"review","review":{"type":"workspace"},"extra":["--exclude","notes/**"]}. Equivalent slash command: /review --exclude notes/**.
 - Review the commit before the latest one -> {"action":"review","review":{"type":"commit","commit":"HEAD~1"}}.
 - Review the latest commit on feature -> {"action":"review","review":{"type":"commit","commit":"feature"}}.
 `

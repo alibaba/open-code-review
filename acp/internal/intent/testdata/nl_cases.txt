@@ -76,6 +76,16 @@ input: 只评审暂存区
 reply: {"action":"reject","reason":"the CLI cannot review only the staged area","hint":"Use /review for the whole change set, or stage nothing."}
 kind: reject
 
+-- review workspace excluding named paths
+input: 评审当前改动，但不要看 notes 目录下的草稿
+reply: {"action":"review","review":{"type":"workspace"},"extra":["--exclude","notes/"]}
+argv: review --exclude=notes/** --format json --audience human --color never
+
+-- reject tracked-only review
+input: 只评审已跟踪文件的改动，未跟踪的草稿不要看
+reply: {"action":"reject","reason":"workspace reviews always include untracked files, and the CLI cannot review tracked changes only","hint":"Use /review --exclude <patterns> to skip specific paths; the value takes comma-separated glob patterns, and dir/** excludes everything below a directory."}
+kind: reject
+
 -- reject auto fix
 input: 帮我修复这些问题
 reply: {"action":"reject","reason":"this adapter only reviews; it does not edit code","hint":"Ask for a review instead."}

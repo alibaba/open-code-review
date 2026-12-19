@@ -67,6 +67,9 @@ var reviewExtraFlags = map[string]extraFlagSpec{
 	"--no-filter":       {},
 	"--background":      {takesValue: true},
 	"--background-file": {takesValue: true},
+	// --exclude narrows a review by path pattern. mergeExcludeExtra collapses
+	// repeated occurrences and normalizes directory patterns, see its comment.
+	"--exclude": {takesValue: true},
 }
 
 // scanExtraFlags is the whitelist for ScanIntent.Extra. It matches the flags
@@ -126,10 +129,88 @@ func BuildReviewArgs(intent *ReviewIntent) ([]string, error) {
 	if err := validateExtra(intent.Extra, reviewExtraFlags); err != nil {
 		return nil, err
 	}
-	args = append(args, intent.Extra...)
+	args = append(args, mergeExcludeExtra(intent.Extra)...)
 	args = append(args, fixedArgs...)
 
 	return args, nil
+}
+
+// mergeExcludeExtra collapses every --exclude occurrence in extra into a
+// single comma-joined flag and normalizes each pattern:
+//
+//   - The OCR CLI binds --exclude with a scalar StringVar, so pflag keeps only
+//     the last occurrence: forwarding two --exclude pairs verbatim would
+//     silently drop every pattern except the last.
+//   - The CLI matches patterns with doublestar against the file path, so a
+//     trailing-slash directory pattern ("notes/") can never match a file even
+//     though the flag help calls the patterns gitignore-style. Appending "**"
+//     turns that silent no-op into the exclusion the user asked for.
+//   - Values are split on commas and trimmed, matching the CLI's own
+//     splitPaths handling, so merging cannot re-introduce elements the CLI
+//     would drop or trim anyway.
+//
+// Only called after validateExtra accepted extra, so every "--exclude" here is
+// followed by a value and every "--exclude=" carries one inline. Returns
+// extra unchanged when it carries no --exclude.
+func mergeExcludeExtra(extra []string) []string {
+	var patterns []string
+	for i := 0; i < len(extra); i++ {
+		switch arg := extra[i]; {
+		case arg == "--exclude" && i+1 < len(extra):
+			patterns = append(patterns, splitExcludeValue(extra[i+1])...)
+			i++
+		case strings.HasPrefix(arg, "--exclude="):
+			patterns = append(patterns, splitExcludeValue(strings.TrimPrefix(arg, "--exclude="))...)
+		}
+	}
+	if len(patterns) == 0 {
+		return extra
+	}
+	merged := "--exclude=" + strings.Join(patterns, ",")
+	out := make([]string, 0, len(extra))
+	appended := false
+	for i := 0; i < len(extra); i++ {
+		switch arg := extra[i]; {
+		case arg == "--exclude" && i+1 < len(extra):
+			i++
+			if !appended {
+				out = append(out, merged)
+				appended = true
+			}
+		case strings.HasPrefix(arg, "--exclude="):
+			if !appended {
+				out = append(out, merged)
+				appended = true
+			}
+		default:
+			out = append(out, arg)
+		}
+	}
+	return out
+}
+
+// splitExcludeValue splits one raw --exclude value into trimmed patterns,
+// mirroring the CLI's splitPaths trimming.
+func splitExcludeValue(value string) []string {
+	var out []string
+	for part := range strings.SplitSeq(value, ",") {
+		part = strings.TrimSpace(part)
+		if part != "" {
+			out = append(out, excludePattern(part))
+		}
+	}
+	return out
+}
+
+// excludePattern rewrites a pattern the CLI's matcher can never match into the
+// form that expresses the same intent: doublestar matches patterns against
+// file paths, so a trailing slash ("notes/") matches nothing, while the
+// directory glob ("notes/**") matches every file below it at any depth.
+func excludePattern(pattern string) string {
+	if strings.HasSuffix(pattern, "/") {
+		return pattern + "**"
+	}
+	return pattern
 }
 
 // BuildScanArgs constructs OCR CLI arguments from ScanIntent.
