@@ -10,7 +10,6 @@ import (
 )
 
 type BehaviorTemplate struct {
-	Version               string
 	MainTask              LlmConversation
 	MemoryCompressionTask LlmConversation
 	FinalRound            LlmConversation
@@ -25,7 +24,6 @@ func LoadBehaviorDefault() (*BehaviorTemplate, error) {
 		return nil, err
 	}
 	var manifest struct {
-		Version             string               `json:"version"`
 		Main                manifestConversation `json:"MAIN_TASK"`
 		Compression         manifestConversation `json:"MEMORY_COMPRESSION_TASK"`
 		Final               manifestConversation `json:"FINAL_ROUND"`
@@ -36,7 +34,7 @@ func LoadBehaviorDefault() (*BehaviorTemplate, error) {
 	if err := json.Unmarshal(data, &manifest); err != nil {
 		return nil, err
 	}
-	result := &BehaviorTemplate{Version: manifest.Version, MaxTokens: manifest.MaxTokens,
+	result := &BehaviorTemplate{MaxTokens: manifest.MaxTokens,
 		MaxCompletionTokens: manifest.MaxCompletionTokens, MaxToolRequestTimes: manifest.MaxRounds}
 	if result.MainTask, err = resolveConversation(manifest.Main); err != nil {
 		return nil, err
@@ -51,8 +49,8 @@ func LoadBehaviorDefault() (*BehaviorTemplate, error) {
 }
 
 func (tpl *BehaviorTemplate) Validate() error {
-	if tpl.Version == "" || tpl.MaxTokens <= 0 || tpl.MaxCompletionTokens <= 0 || tpl.MaxToolRequestTimes <= 0 {
-		return fmt.Errorf("behavior template requires a version and positive budgets")
+	if tpl.MaxTokens <= 0 || tpl.MaxCompletionTokens <= 0 || tpl.MaxToolRequestTimes <= 0 {
+		return fmt.Errorf("behavior template requires positive budgets")
 	}
 	expected := []string{"code_search", "context_read", "file_find", "file_read", "file_read_diff", "submit_analysis"}
 	actual := slices.Clone(tpl.MainTask.Tools)
