@@ -16,6 +16,7 @@ export class GitService {
   private reviewFileStatus = new Map<string, FileChange['status']>();
   private commitParentKnown = new Map<string, boolean>();
   private emptyTreeId: string | null = null;
+  private cacheRoot: string | null = null;
 
   constructor(private log?: vscode.OutputChannel) {}
 
@@ -262,35 +263,64 @@ export class GitService {
 
   private async repoRoot(): Promise<string | null> {
     const repo = await this.waitForRepo();
-    if (!repo) return this.repoRootFast();
-    return repo.rootUri?.fsPath
-      ?? vscode.workspace.workspaceFolders?.[0].uri.fsPath
-      ?? process.cwd();
+    const root = !repo
+      ? this.repoRootFast()
+      : repo.rootUri?.fsPath
+        ?? vscode.workspace.workspaceFolders?.[0].uri.fsPath
+        ?? process.cwd();
+    if (root) this.syncCacheRoot(root);
+    return root;
+  }
+
+  private syncCacheRoot(root: string): void {
+    if (this.cacheRoot === root) return;
+    this.cacheRoot = root;
+    this.commitParentKnown.clear();
+    this.emptyTreeId = null;
+  }
+
+  private tryToGitUri(api: any, fileUri: vscode.Uri, ref: string): vscode.Uri | null {
+    try {
+      if (typeof api?.toGitUri !== 'function') return null;
+      return api.toGitUri(fileUri, ref);
+    } catch (e) {
+      this.trace(`toGitUri failed: ${e instanceof Error ? e.message : String(e)}`);
+      return null;
+    }
   }
 
   /**
-   * Verify the commit has a parent (`rev-parse --verify <sha>^` fails for the repository's
-   * root commit). Any git failure classifies as parentless so diffs stay viewable.
+   * Verify the commit has a parent (`rev-parse --verify <commit>^` succeeds).
+   * A missing revision means the commit is root; any other git failure is an
+   * execution problem and keeps the historical parented behavior so a transient
+   * error never flips a normal commit into root-commit mode.
    */
   private async hasParentCommit(commit: string): Promise<boolean> {
-    const known = this.commitParentKnown.get(commit);
-    if (known !== undefined) return known;
     const root = await this.repoRoot();
-    let hasParent = false;
-    if (root) {
-      try {
-        // --end-of-options matches getCommitFiles: a commit value beginning
-        // with "-" can never parse as a git option.
-        const out = await runGit(root, ['rev-parse', '--verify', '--end-of-options', `${commit}^`]);
-        hasParent = Boolean(out.trim());
-      } catch (e) {
-        this.trace(`hasParentCommit(${commit}): ${e instanceof Error ? e.message : String(e)}`);
+    if (!root) return false;
+    let cacheKey: string | null = null;
+    try {
+      // Resolve to an object id first so a symbolic ref (HEAD/main) is not
+      // pinned for the session after the repository is rewritten.
+      const resolved = (await runGit(root, ['rev-parse', '--verify', '--end-of-options', `${commit}^{commit}`])).trim();
+      if (resolved) {
+        cacheKey = `${root}\0${resolved}`;
+        const known = this.commitParentKnown.get(cacheKey);
+        if (known !== undefined) return known;
       }
+    } catch (e) {
+      this.trace(`hasParentCommit(${commit}): ${e instanceof Error ? e.message : String(e)}`);
+      return !isMissingRevisionError(e);
     }
-    // Only a positive result is immutable. A false result can be a transient
-    // git failure, so it must not stick for the session.
-    if (hasParent) this.commitParentKnown.set(commit, true);
-    return hasParent;
+    try {
+      const out = await runGit(root, ['rev-parse', '--verify', '--end-of-options', `${commit}^`]);
+      const hasParent = Boolean(out.trim());
+      if (hasParent && cacheKey) this.commitParentKnown.set(cacheKey, true);
+      return hasParent;
+    } catch (e) {
+      this.trace(`hasParentCommit(${commit}): ${e instanceof Error ? e.message : String(e)}`);
+      return !isMissingRevisionError(e);
+    }
   }
 
   /**
@@ -299,13 +329,14 @@ export class GitService {
    * diff as fully added. `--stdin` with a closed stdin keeps this
    * cross-platform (no /dev/null path), so this spawns instead of execFile:
    * execFile leaves the child's stdin pipe open and `hash-object --stdin`
-   * would wait for EOF forever. Memoized; null on git failure (callers
+   * would wait for EOF forever. Without `-w` this only prints the id and writes
+   * no object. Memoized per repository root; null on git failure (callers
    * degrade to the historical sides).
    */
   private async emptyTreeRef(): Promise<string | null> {
-    if (this.emptyTreeId) return this.emptyTreeId;
     const root = await this.repoRoot();
     if (!root) return null;
+    if (this.emptyTreeId) return this.emptyTreeId;
     try {
       const out = await new Promise<string>((resolve, reject) => {
         const child = spawn('git', ['-c', 'core.quotepath=false', 'hash-object', '-t', 'tree', '--stdin'], {
@@ -313,7 +344,7 @@ export class GitService {
           stdio: ['ignore', 'pipe', 'ignore'],
         });
         let stdout = '';
-        child.stdout!.on('data', (d: Buffer) => { stdout += d; });
+        child.stdout?.on('data', (d: Buffer) => { stdout += d; });
         child.on('error', reject);
         child.on('close', (code) => {
           if (code === 0) resolve(stdout);
@@ -326,6 +357,35 @@ export class GitService {
     } catch {
       return null;
     }
+  }
+
+  /**
+   * Resolve both sides and commit-mode metadata for one file. Shared by
+   * openDiff and buildCommentDiffUris so the empty-tree/deleted-file rules and
+   * URI construction cannot drift between the sidebar and comment paths.
+   */
+  private async resolveCommitDiff(
+    api: any,
+    root: string,
+    relPath: string,
+    status: FileChange['status'],
+    commit: string,
+  ): Promise<{
+    refs: ReturnType<typeof commitDiffRefs>;
+    left: vscode.Uri;
+    right: vscode.Uri;
+    title: string;
+    fallbackRange?: string;
+  }> {
+    const hasParent = await this.hasParentCommit(commit);
+    const refs = commitDiffRefs(commit, status, hasParent);
+    const emptyTree = refs.rootLeft ? await this.emptyTreeRef() : null;
+    const fileUri = vscode.Uri.file(`${root}/${relPath}`);
+    const rootLeftUri = refs.rootLeft && emptyTree ? this.tryToGitUri(api, fileUri, emptyTree) : null;
+    const left = rootLeftUri ?? await this.resolveDiffSide(api, root, relPath, refs.leftRef, status, 'left');
+    const right = await this.resolveDiffSide(api, root, relPath, refs.rightRef, status, 'right');
+    const fallbackRange = hasParent ? `${commit}^..${commit}` : (emptyTree ? `${emptyTree}..${commit}` : undefined);
+    return { refs, left, right, title: `${relPath} (${refs.label})`, fallbackRange };
   }
 
   /** Open a review file in the native VS Code diff view. Each of the three modes determines its left and right sides. */
@@ -348,23 +408,20 @@ export class GitService {
 
     if (opts.mode === ReviewMode.Workspace) {
       const emptyRef = '';
-      const left = api.toGitUri(fileUri, opts.status === 'added' ? emptyRef : 'HEAD');
-      const right = opts.status === 'deleted' ? api.toGitUri(fileUri, emptyRef) : fileUri;
+      const left = this.tryToGitUri(api, fileUri, opts.status === 'added' ? emptyRef : 'HEAD') ?? this.emptySideUri();
+      const right = opts.status === 'deleted'
+        ? this.tryToGitUri(api, fileUri, emptyRef) ?? this.emptySideUri()
+        : fileUri;
       const label = t(resolveLocale(vscode.env.language), 'ext.git.workspaceVsHead');
       await this.presentDiff(left, right, `${opts.path} (${label})`);
       return;
     }
 
     if (opts.mode === ReviewMode.Commit && opts.commit) {
-      const hasParent = await this.hasParentCommit(opts.commit);
-      const refs = commitDiffRefs(opts.commit, opts.status, hasParent);
-      const emptyTree = refs.rootLeft ? await this.emptyTreeRef() : null;
-      await this.presentRefDiff(api, root, opts.path, opts.status, refs.leftRef, refs.rightRef, `${opts.path} (${refs.label})`, {
-        // A root commit diffs against the empty tree: the left side renders
-        // zero bytes (fully added) and the range is a working patch fallback.
-        leftUri: refs.rootLeft && emptyTree ? api.toGitUri(fileUri, emptyTree) : undefined,
-        fallbackRange: hasParent ? `${opts.commit}^..${opts.commit}` : (emptyTree ? `${emptyTree}..${opts.commit}` : undefined),
-      });
+      // A root commit diffs against the empty tree: the left side renders
+      // zero bytes (fully added) and the range is a working patch fallback.
+      const diff = await this.resolveCommitDiff(api, root, opts.path, opts.status, opts.commit);
+      await this.presentResolvedDiff(diff.left, diff.right, diff.title, root, opts.path, diff.fallbackRange);
       return;
     }
 
@@ -395,9 +452,20 @@ export class GitService {
   ): Promise<void> {
     const left = opts.leftUri ?? (await this.resolveDiffSide(api, root, relPath, leftRef, status, 'left'));
     const right = await this.resolveDiffSide(api, root, relPath, rightRef, status, 'right');
+    await this.presentResolvedDiff(left, right, title, root, relPath, opts.fallbackRange);
+  }
+
+  private async presentResolvedDiff(
+    left: vscode.Uri,
+    right: vscode.Uri,
+    title: string,
+    root: string,
+    relPath: string,
+    fallbackRange?: string,
+  ): Promise<void> {
     const opened = await this.presentDiff(left, right, title);
-    if (!opened && opts.fallbackRange) {
-      await this.presentPatchDiff(root, opts.fallbackRange, relPath, title);
+    if (!opened && fallbackRange) {
+      await this.presentPatchDiff(root, fallbackRange, relPath, title);
     }
   }
 
@@ -412,7 +480,7 @@ export class GitService {
     if (side === 'left' && (status === 'added' || !ref)) return this.emptySideUri();
     if (side === 'right' && (status === 'deleted' || !ref)) return this.emptySideUri();
     if (!ref || !(await this.pathExistsAtRef(root, ref, relPath))) return this.emptySideUri();
-    return api.toGitUri(vscode.Uri.file(`${root}/${relPath}`), ref);
+    return this.tryToGitUri(api, vscode.Uri.file(`${root}/${relPath}`), ref) ?? this.emptySideUri();
   }
 
   /** Provide an empty side (equivalent to /dev/null) for diffs of added or deleted files. */
@@ -527,14 +595,16 @@ export class GitService {
     if (!api || !root) return null;
 
     if (ctx.mode === ReviewMode.Commit && ctx.commit) {
-      const hasParent = await this.hasParentCommit(ctx.commit);
-      const refs = commitDiffRefs(ctx.commit, status, hasParent);
-      const emptyTree = refs.rootLeft ? await this.emptyTreeRef() : null;
-      const left = refs.rootLeft && emptyTree
-        ? api.toGitUri(vscode.Uri.file(`${root}/${relPath}`), emptyTree)
-        : await this.resolveDiffSide(api, root, relPath, refs.leftRef, status, 'left');
-      const right = await this.resolveDiffSide(api, root, relPath, refs.rightRef, status, 'right');
-      return { left, right, title: `${relPath} (${refs.label})`, mountRef: refs.mountRef, mountSide: refs.mountSide, leftRef: refs.leftRef, rightRef: refs.rightRef };
+      const diff = await this.resolveCommitDiff(api, root, relPath, status, ctx.commit);
+      return {
+        left: diff.left,
+        right: diff.right,
+        title: diff.title,
+        mountRef: diff.refs.mountRef,
+        mountSide: diff.refs.mountSide,
+        leftRef: diff.refs.leftRef,
+        rightRef: diff.refs.rightRef,
+      };
     }
 
     if (ctx.mode === ReviewMode.Branch && ctx.from && ctx.to) {
@@ -559,7 +629,7 @@ export class GitService {
     const api = await this.ensureApi();
     const root = await this.repoRoot();
     if (!api || !root) return null;
-    return api.toGitUri(vscode.Uri.file(`${root}/${relPath}`), ref);
+    return this.tryToGitUri(api, vscode.Uri.file(`${root}/${relPath}`), ref);
   }
 }
 
@@ -570,6 +640,13 @@ function runGit(cwd: string, args: string[]): Promise<string> {
       else resolve(stdout);
     });
   });
+}
+
+function isMissingRevisionError(err: unknown): boolean {
+  if (typeof err !== 'object' || err === null) return false;
+  const { code, message } = err as { code?: unknown; message?: unknown };
+  if (code !== 128 && code !== 1) return false;
+  return typeof message === 'string' && /needed a single revision|not a valid object name|unknown revision|bad revision|ambiguous argument|not a valid ref/i.test(message);
 }
 
 /**
@@ -593,11 +670,21 @@ export function commitDiffRefs(
   rootLeft: boolean;
 } {
   if (!hasParent) {
+    if (status === 'deleted') {
+      return {
+        leftRef: commit,
+        rightRef: null,
+        mountRef: commit,
+        mountSide: 'left',
+        label: `${commit} ↔ ${commit}`,
+        rootLeft: false,
+      };
+    }
     return {
       leftRef: null,
-      rightRef: status === 'deleted' ? null : commit,
+      rightRef: commit,
       mountRef: commit,
-      mountSide: status === 'deleted' ? 'left' : 'right',
+      mountSide: 'right',
       label: `${commit} ↔ ${commit}`,
       rootLeft: true,
     };

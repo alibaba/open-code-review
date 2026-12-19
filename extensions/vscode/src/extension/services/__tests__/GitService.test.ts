@@ -58,12 +58,12 @@ describe('commitDiffRefs', () => {
       rootLeft: true,
     });
     expect(commitDiffRefs('abc123', 'deleted', false)).toEqual({
-      leftRef: null,
+      leftRef: 'abc123',
       rightRef: null,
       mountRef: 'abc123',
       mountSide: 'left',
       label: 'abc123 ↔ abc123',
-      rootLeft: true,
+      rootLeft: false,
     });
   });
 });
@@ -165,6 +165,44 @@ describe('GitService commit-mode diffs', () => {
 
     await expect((service as unknown as { hasParentCommit(c: string): Promise<boolean> }).hasParentCommit('not-a-real-commit')).resolves.toBe(false);
     expect(appendLine).toHaveBeenCalledWith(expect.stringContaining('hasParentCommit(not-a-real-commit):'));
+  });
+
+  it('shows deleted root-commit content from the commit instead of the empty tree', async () => {
+    const rootSha = await commitFile('root.ts', false);
+    const emptyTree = await emptyTreeSha();
+    const service = new GitService();
+
+    const uris = await service.buildCommentDiffUris('root.ts', 'deleted', { mode: ReviewMode.Commit, commit: rootSha });
+
+    expect(uris).not.toBeNull();
+    expect(uris!.title).toBe(`root.ts (${rootSha} ↔ ${rootSha})`);
+    expect(uris!.leftRef).toBe(rootSha);
+    expect(uris!.rightRef).toBeNull();
+    expect(uris!.mountRef).toBe(rootSha);
+    expect(uris!.mountSide).toBe('left');
+    const left = uris!.left as unknown as { scheme: string; ref: string };
+    expect(left.scheme).toBe('git');
+    expect(left.ref).toBe(rootSha);
+    expect(left.ref).not.toBe(emptyTree);
+  });
+
+  it('treats a non-revision git failure as parentful instead of root special-casing', async () => {
+    const missing = path.join(tmpdir(), `ocr-vscode-missing-${Date.now()}-${Math.random()}`);
+    repoRoot = missing;
+    const service = new GitService();
+
+    await expect((service as unknown as { hasParentCommit(c: string): Promise<boolean> }).hasParentCommit('HEAD')).resolves.toBe(true);
+  });
+
+  it('does not pin a symbolic ref when the repository is rewritten', async () => {
+    const rootSha = await commitFile('root.ts', false);
+    await commitFile('root.ts', true);
+    const service = new GitService();
+    const hasParent = (service as unknown as { hasParentCommit(c: string): Promise<boolean> }).hasParentCommit.bind(service);
+
+    await expect(hasParent('HEAD')).resolves.toBe(true);
+    await execFileAsync('git', ['reset', '--hard', '-q', rootSha], { cwd: repoRoot });
+    await expect(hasParent('HEAD')).resolves.toBe(false);
   });
 
   it('keeps parent-relative refs and label for commits with a parent', async () => {
