@@ -36,6 +36,7 @@ const (
 	ExcludeGitignore    ExcludeReason = "gitignore"
 	ExcludeDeleted      ExcludeReason = "deleted"
 	ExcludeBinary       ExcludeReason = "binary"
+	ExcludeInvalidUTF8  ExcludeReason = "invalid_utf8"
 	ExcludeTooLarge     ExcludeReason = "too_large"
 	ExcludeSnapshotSize ExcludeReason = "snapshot_size_limit"
 )
@@ -61,7 +62,7 @@ func (omitted SnapshotOmissions) ReadError(name string) error {
 func (r ExcludeReason) IsExclusion() bool {
 	switch r {
 	case ExcludeUserRule, ExcludeExtension, ExcludeDefaultPath, ExcludeSecret,
-		ExcludeProviderDirectory, ExcludeGitignore, ExcludeDeleted, ExcludeBinary, ExcludeTooLarge, ExcludeSnapshotSize:
+		ExcludeProviderDirectory, ExcludeGitignore, ExcludeDeleted, ExcludeBinary, ExcludeInvalidUTF8, ExcludeTooLarge, ExcludeSnapshotSize:
 		return true
 	default:
 		return false

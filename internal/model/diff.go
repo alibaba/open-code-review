@@ -10,6 +10,7 @@ type Diff struct {
 	Diff                     string `json:"diff"`
 	WorkspaceRegularAddition bool   `json:"-"`
 	NewFileContent           string `json:"new_file_content"`
+	InvalidUTF8              bool   `json:"-"`
 	IsBinary                 bool   `json:"is_binary"`
 	IsDeleted                bool   `json:"is_deleted"`
 	IsNew                    bool   `json:"is_new"`
