@@ -544,7 +544,7 @@ func readSession(reader io.Reader, sessionID string) (*ViewSession, error) {
 
 		case "llm_response", "llm_error":
 			key := requestKey{header.FilePath, header.TaskType, header.RequestNo}
-			if key.no == 0 {
+			if _, numbered := rec["request_no"]; !numbered {
 				// Older responses omitted request_no and used the latest request.
 				group := fileIndex[key.file]
 				if group == nil || len(group.Tasks[key.task]) == 0 {
@@ -552,6 +552,8 @@ func readSession(reader io.Reader, sessionID string) (*ViewSession, error) {
 				}
 				cards := group.Tasks[key.task]
 				key.no = cards[len(cards)-1].RequestNo
+			} else if key.no <= 0 {
+				return
 			}
 			card := pending[key]
 			if card == nil {

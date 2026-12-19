@@ -444,6 +444,35 @@ func TestReadSessionNumberedErrorsAndEmptyResponses(t *testing.T) {
 	}
 }
 
+func TestReadSessionLegacyResponseFallback(t *testing.T) {
+	log := strings.Join([]string{
+		`{"type":"llm_request","filePath":"a.go","taskType":"main_task","request_no":1}`,
+		`{"type":"llm_response","filePath":"a.go","taskType":"main_task","request_no":0,"content":"invalid"}`,
+		`{"type":"llm_response","filePath":"a.go","taskType":"main_task","content":"legacy"}`,
+		`{"type":"llm_request","filePath":"a.go","taskType":"main_task","request_no":2}`,
+		`{"type":"llm_error","filePath":"a.go","taskType":"main_task","request_no":0,"error":"invalid"}`,
+		`{"type":"llm_error","filePath":"a.go","taskType":"main_task","request_no":2,"error":"failed"}`,
+		`{"type":"llm_response","filePath":"a.go","taskType":"main_task","content":"late"}`,
+		`{"type":"llm_request","filePath":"a.go","taskType":"main_task","request_no":3}`,
+		`{"type":"llm_response","filePath":"a.go","taskType":"main_task","request_no":99,"content":"unmatched"}`,
+		`{"type":"llm_response","filePath":"a.go","taskType":"main_task","request_no":3,"content":"torn`,
+	}, "\n")
+	vs, err := readSession(strings.NewReader(log), "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cards := vs.Files[0].Tasks[MainTask]
+	if cards[0].ResponseContent != "legacy" {
+		t.Errorf("legacy response: %+v", cards[0])
+	}
+	if cards[1].Error != "failed" || cards[1].ResponseContent != "" {
+		t.Errorf("completed error: %+v", cards[1])
+	}
+	if !vs.Summary.Aborted || cards[2].ResponseContent != "" || cards[2].Error != "" {
+		t.Errorf("interrupted request: %+v, aborted=%v", cards[2], vs.Summary.Aborted)
+	}
+}
+
 func TestLoadSession_LLMError(t *testing.T) {
 	root := t.TempDir()
 	repoDir := filepath.Join(root, "repo")
