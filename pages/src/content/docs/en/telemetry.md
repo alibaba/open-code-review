@@ -112,7 +112,7 @@ An example span tree for a review:
 review.run
 ├── diff.parse
 ├── event.review.started                   (decision-point event)
-├── event.grouping.skipped                 (when the change set is below the grouping thresholds)
+├── event.grouping.skipped                 (when grouping is decided locally)
 ├── subtask.execute.group.<group-key1>
 │   ├── event.plan.skipped                 (when changes are below both thresholds)
 │   ├── event.plan.failed                  (when plan phase errored)
@@ -180,7 +180,7 @@ The full list:
 | `review.started` | Diffs loaded; we know how many files we'll review. |
 | `no.files.changed` | The diff resolved to zero files. |
 | `review.skipped` | Selection left nothing to review. A token-limit skip takes precedence over a snapshot-size skip when both occur; the counts remain separate. |
-| `grouping.skipped` | The change set held fewer than `GROUPING_MIN_FILES` files, so the grouping call was skipped. `strategy` is `bundle_all` (churn below `GROUPING_BUNDLE_LINE_THRESHOLD`, every file in one group) or `per_file` (at or above it, one group per file). A single-file change set is always `per_file` — there is nothing to partition, whatever the thresholds say — and reports only here, with no terminal line. |
+| `grouping.skipped` | OCR grouped the files locally. `strategy` is `bundle_all`, `per_file` or `local` for a mixed partition. A single file always reports `per_file` without a terminal message. |
 | `plan.skipped` | A group was below both plan thresholds: its largest file changed fewer than `PLAN_MODE_LINE_THRESHOLD` lines, and (for 2+ file groups) the total was below `PLAN_MODE_GROUP_LINE_THRESHOLD`. |
 | `plan.failed` | The plan phase errored; main loop ran without a plan. |
 | `token.threshold.exceeded` | Prompt tokens > 80 % of `MAX_TOKENS` (the input ceiling); group skipped. |

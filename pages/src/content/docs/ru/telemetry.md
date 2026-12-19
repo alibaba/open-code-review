@@ -115,7 +115,7 @@ export OTEL_EXPORTER_OTLP_ENDPOINT=http://collector:3000/api/public/otel
 review.run
 ├── diff.parse
 ├── event.review.started                   (decision-point event)
-├── event.grouping.skipped                 (when the change set is below the grouping thresholds)
+├── event.grouping.skipped                 (when grouping is decided locally)
 ├── subtask.execute.group.<group-key1>
 │   ├── event.plan.skipped                 (when changes are below both thresholds)
 │   ├── event.plan.failed                  (when plan phase errored)
@@ -183,7 +183,7 @@ OCR записывает числовые метрики с помощью из�
 | `review.started` | Различия загружены; известно количество файлов для ревью. |
 | `no.files.changed` | После разрешения diff не осталось файлов. |
 | `review.skipped` | После отбора не осталось файлов для ревью. Если одни файлы пропущены из-за лимита токенов, а другие — из-за ограничения размера при создании снимка, в `reason` приоритет получает `too_large`. Счётчики ведутся отдельно. |
-| `grouping.skipped` | В наборе изменений оказалось меньше файлов, чем `GROUPING_MIN_FILES`, поэтому вызов группировки был пропущен. `strategy` — это `bundle_all` (объём изменений ниже `GROUPING_BUNDLE_LINE_THRESHOLD`, все файлы в одной группе) или `per_file` (на уровне порога и выше, по одной группе на файл). Набор из одного файла всегда даёт `per_file` — делить нечего, какими бы ни были пороги — и сообщается только здесь, без строки в терминале. |
+| `grouping.skipped` | OCR определил группы локально. `strategy` принимает значение `bundle_all`, `per_file` или `local` для смешанных групп. Для одного файла всегда используется `per_file` без сообщения в терминале. |
 | `plan.skipped` | Группа оказалась ниже обоих порогов plan: у самого большого файла группы изменений меньше, чем `PLAN_MODE_LINE_THRESHOLD`, и (для групп из 2+ файлов) суммарно меньше, чем `PLAN_MODE_GROUP_LINE_THRESHOLD`. |
 | `plan.failed` | Этап планирования завершился с ошибкой; основной цикл запущен без плана. |
 | `token.threshold.exceeded` | Число токенов промпта превысило 80 % от `MAX_TOKENS` (предел ввода); группа пропущена. |

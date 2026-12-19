@@ -154,15 +154,15 @@ func TestGroupingPlan(t *testing.T) {
 		bundleLines  int
 		want         GroupingStrategy
 	}{
-		{"at file threshold defers to the LLM", 4, 10, 4, 200, GroupingViaLLM},
-		{"above file threshold defers to the LLM", 9, 10, 4, 200, GroupingViaLLM},
+		{"at file threshold allows the LLM", 4, 10, 4, 200, GroupingViaLLM},
+		{"above file threshold allows the LLM", 9, 10, 4, 200, GroupingViaLLM},
 		{"high churn does not override the file threshold", 4, 9999, 4, 200, GroupingViaLLM},
 		{"few files, low churn bundles", 3, 10, 4, 200, GroupingBundleAll},
 		{"one line below the churn threshold bundles", 3, 199, 4, 200, GroupingBundleAll},
 		{"at the churn threshold goes per file", 3, 200, 4, 200, GroupingPerFile},
 		{"above the churn threshold goes per file", 2, 5000, 4, 200, GroupingPerFile},
-		{"zero min files keeps grouping unconditional", 3, 10, 0, 200, GroupingViaLLM},
-		{"negative min files keeps grouping unconditional", 3, 10, -1, 200, GroupingViaLLM},
+		{"zero min files removes the eligibility gate", 3, 10, 0, 200, GroupingViaLLM},
+		{"negative min files removes the eligibility gate", 3, 10, -1, 200, GroupingViaLLM},
 		{"zero bundle threshold never bundles", 3, 10, 4, 0, GroupingPerFile},
 		{"negative bundle threshold never bundles", 3, 10, 4, -1, GroupingPerFile},
 		{"zero churn bundles", 2, 0, 4, 200, GroupingBundleAll},
@@ -189,6 +189,7 @@ func TestGroupingStrategyString(t *testing.T) {
 		{GroupingViaLLM, "llm"},
 		{GroupingBundleAll, "bundle_all"},
 		{GroupingPerFile, "per_file"},
+		{GroupingLocal, "local"},
 		{GroupingStrategy(99), "unknown"},
 	}
 	for _, tt := range tests {

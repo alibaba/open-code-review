@@ -360,10 +360,7 @@ As alavancas mais comuns:
   requests reached", espere que o custo por grupo cresça de forma mais ou menos linear.
 - A compressão de memória também é uma chamada ao LLM. Subtarefas longas pagam pelas
   rodadas de compressão além das rodadas de revisão.
-- O agrupamento semântico acrescenta uma pequena chamada ao LLM por execução. Ele só vê
-  metadados dos arquivos (caminhos, status, contagem de inserções/remoções), nunca o conteúdo
-  do diff; por isso é barato, e normalmente se paga ao revisar
-  arquivos relacionados juntos, em vez de um por vez.
+- Mudanças em quatro ou mais arquivos sem agrupamento claro podem gerar uma solicitação de agrupamento antes da revisão paralela. Mesmo com argumentos curtos em `submit_review_groups`, o raciocínio pode demorar. Confira a duração e os tokens de saída no visualizador de sessões.
 
 ### Como reduzo as chamadas ao LLM? {#how-do-i-reduce-llm-calls}
 

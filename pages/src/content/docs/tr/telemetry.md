@@ -95,7 +95,7 @@ gRPC'nin URL yolu yoktur; bu yalnızca HTTP protokolleri için geçerlidir.
 review.run
 ├── diff.parse
 ├── event.review.started                   (decision-point event)
-├── event.grouping.skipped                 (when the change set is below the grouping thresholds)
+├── event.grouping.skipped                 (when grouping is decided locally)
 ├── subtask.execute.group.<group-key1>
 │   ├── event.plan.skipped                 (when changes are below both thresholds)
 │   ├── event.plan.failed                  (when plan phase errored)
@@ -156,7 +156,7 @@ Olaylar karar noktalarında kısa ömürlü `event.<name>` span'leri olarak olu�
 | `review.started` | Farklar yüklendi; incelenecek dosya sayısı belli. |
 | `no.files.changed` | Fark sıfır dosya içeriyor. |
 | `review.skipped` | Seçimden sonra incelenecek dosya kalmadı. Hem token sınırı hem de anlık görüntü boyutu sınırı nedeniyle dosyalar atlandıysa `reason` alanında `too_large` önceliklidir. İki neden için ayrı sayaçlar tutulur. |
-| `grouping.skipped` | Değişiklik kümesi `GROUPING_MIN_FILES` değerinden az dosya içerdiği için gruplama çağrısı atlandı. `strategy`, değişen satır sayısı `GROUPING_BUNDLE_LINE_THRESHOLD` altındaysa `bundle_all` (tüm dosyalar tek grup), eşit veya üstündeyse `per_file` (dosya başına grup) olur. Tek dosyalı küme, bölünecek bir şey olmadığından eşiklerden bağımsız olarak her zaman `per_file` olur; terminal satırı olmadan yalnızca burada raporlanır. |
+| `grouping.skipped` | OCR grupları yerel olarak belirledi. `strategy` değeri `bundle_all`, `per_file` veya karma gruplar için `local` olur. Tek dosya her zaman `per_file` olur ve terminale yazılmaz. |
 | `plan.skipped` | Grup iki plan eşiğinin de altında: en çok değişen dosyada `PLAN_MODE_LINE_THRESHOLD` değerinden az satır değişmiş ve 2+ dosyalı gruplarda toplam `PLAN_MODE_GROUP_LINE_THRESHOLD` altında. |
 | `plan.failed` | Plan aşaması hata verdi; ana döngü plansız çalıştı. |
 | `token.threshold.exceeded` | İstem token sayısı, girdi tavanı `MAX_TOKENS` değerinin %80'ini aştı; grup atlandı. |

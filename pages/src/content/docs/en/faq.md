@@ -360,10 +360,7 @@ Common levers:
   requests reached", expect cost per group to grow roughly linearly.
 - Memory compression itself is an LLM call. Long subtasks pay for
   compression rounds in addition to review rounds.
-- Semantic grouping adds one small LLM call per run. It only sees file
-  metadata (paths, status, insertion/deletion counts) — never diff
-  content — so it is cheap, and it usually pays for itself by reviewing
-  related files together instead of once per file.
+- Changes with four or more files and no clear grouping can add one grouping request before parallel review. Even a short `submit_review_groups` call can involve substantial reasoning. Check duration and output tokens in the session viewer.
 
 ### How do I reduce LLM calls?
 

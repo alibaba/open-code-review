@@ -15,7 +15,7 @@ flowchart TD
     B["<b>bootstrap</b><br/><span style='font-size:0.85em'>Resolve LLM endpoint (config → env → rc files)<br/>Load template, tool registry, system rules</span>"]
     C["<b>diff provider</b><br/><span style='font-size:0.85em'>git diff / ls-files / show — produce []model.Diff<br/>Modes: Workspace · Commit · Range</span>"]
     D["<b>filter & rules</b><br/><span style='font-size:0.85em'>6-gate filter (selection.go) — drop binaries, secret paths,<br/>excluded paths, unsupported extensions. Pick rule per file.</span>"]
-    D2["<b>semantic grouping</b><br/><span style='font-size:0.85em'>One LLM call over file metadata — bundle related<br/>files into groups (max 10 files each)</span>"]
+    D2["<b>语义文件分组</b><br/><span style='font-size:0.85em'>本地分组，或结合变更线索请求模型一次<br/>每组最多 10 个文件</span>"]
     E["<b>subtask dispatch</b><br/><span style='font-size:0.85em'>For every group in parallel (concurrency=N):<br/>Plan phase (optional) → Main loop × rounds → Comments</span>"]
     F["<b>output writer</b><br/><span style='font-size:0.85em'>Synchronous line-resolution & review-filter; renders text<br/>or JSON depending on --format / --audience.</span>"]
 
@@ -93,18 +93,11 @@ per-file 过滤，并由 `default_path` 排除：`vendor/pkg/x.go` 报告为
 
 ## 语义文件分组
 
-过滤之后，OCR 先做一次 `GROUPING_TASK` LLM 调用（`internal/agent/grouping.go`），
-只把**文件元数据**（路径、状态、`+`/`-` 行数）发给模型——不含 diff 内容——请它
-把语义相关的文件聚成一组，一起评审。通常会归为一组的文件包括：同一模块 / 特性、
-存在生产者/消费者关系（接口与实现）、同一资源的 i18n / 配置变体、以及同目录下
-协作完成同一件事的文件。
+`groupDiffs` 直接分发单个文件。入选文件有两个或更多时，OCR 根据文件路径和 diff 内容识别实现与测试、头文件与源码的配对关系，以及显式文件引用和跨文件共同变更的标识符。
 
-约束与兜底：
+默认情况下，OCR 在本地对 2–3 个文件分组。增删合计不足 200 行时通常合并评审；达到 200 行时，保留强关联文件组，其余文件分别评审。待评审文件至少有 4 个且本地无法确定分组时，`GROUPING_TASK` 最多发送一次请求，提供完整的文件编号列表和可选的变更线索，不发送补丁正文。
 
-- 每个文件恰好属于一个组；单个组最多 `maxFilesPerGroup = 10` 个文件。
-- 一组 diff 的合计 token 超过限制时，该组被拆成单文件组
-  （`enforceGroupTokenBudget`）。
-- 分组调用失败、返回空或只有 1 个文件时，退化为**每文件一组**的分发方式。
+模型调用一次 `submit_review_groups`，提交失败则使用本地方案。每个文件恰好归属一组。`groupingAnalysis.validate` 仅在超过每组 10 个文件或预估提示词预算时拆分模型提案。
 
 ## 每组子任务：plan + main
 
@@ -263,7 +256,7 @@ if countMessagesTokens(messages) > tokenLimit {
 
 第二个检查在 `selectFiles` 中运行：若 diff 单独超过 `MAX_TOKENS` 的 80 %，
 它在分组与分发发生之前就被过滤掉，并报告为 `too_large`。第三道守卫在分组内部
-运行——见上文的 `enforceGroupTokenBudget`。
+运行——见上文的 `groupingAnalysis.validate`。
 
 ## 模板与占位符
 
@@ -288,7 +281,7 @@ if countMessagesTokens(messages) > tokenLimit {
 | `{{system_rule}}` | 从四层链解析出的规则正文。 |
 | `{{change_files}}` | 本次变更中**不属于当前组**的其他文件的状态 + 路径。 |
 | `{{diffs}}` | 当前组内所有文件的 diff，逐个包在 `<file>` 元素中，整体放在 `<review_files>` 里。 |
-| `{{file_list}}` | （仅 `GROUPING_TASK`）变更文件的元数据清单：路径、状态、`+`/`-` 行数。 |
+| `{{file_list}}` | 带编号的路径、状态和 `+/-` 行数。可选提示包括文件关系、符号名和配置键名，不包含配置值。 |
 | `{{plan_guidance}}` | plan 阶段的输出，plan 被跳过时移除。 |
 | `{{confirmed_comments}}` | 前几轮已确认的发现；第 1 轮为空并被移除。 |
 | `{{plan_tools}}` | plan 阶段工具定义的纯文本（由 `formatToolDefs` 渲染），用于 `PLAN_TASK` system prompt。 |

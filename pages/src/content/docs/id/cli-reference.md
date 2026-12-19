@@ -981,11 +981,7 @@ teknik dot-sourcing.
   diterapkan pada satu berkas terbesar di grup) dan
   `PLAN_MODE_GROUP_LINE_THRESHOLD` (`100`, diterapkan pada total perubahan
   di grup yang terdiri dari setidaknya dua berkas).
-- Sebelum peninjauan, berkas dimasukkan ke dalam grup semantik dengan satu
-  panggilan LLM berbiaya rendah yang hanya memakai metadata. Dengan begitu,
-  perubahan terkait (handler, layanan, serta tes) ditinjau dalam satu
-  percakapan. Jika pengelompokan gagal, OCR otomatis kembali ke satu berkas
-  per grup tanpa pemberitahuan.
+- Secara default, `ocr review` hanya meminta model memanggil `submit_review_groups` sekali untuk seluruh daftar berkas jika ada setidaknya empat berkas yang perlu ditinjau dan pengelompokannya belum jelas. Jika permintaan gagal, OCR menggunakan hasil pengelompokan lokal.
 - `--effort high` adalah cara paling hemat untuk meningkatkan kualitas jika
   peninjauan terasa kurang mendalam. `--effort low` mengurangi biaya kira-kira
   separuh dari default jika hanya perlu pemeriksaan singkat.
