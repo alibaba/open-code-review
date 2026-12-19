@@ -15,8 +15,7 @@ export class GitService {
   private cache: GitState = { branches: [], currentBranch: '', recentCommits: [], workspaceFiles: [] };
   private reviewFileStatus = new Map<string, FileChange['status']>();
   private commitParentKnown = new Map<string, boolean>();
-  private emptyTreeId: string | null = null;
-  private cacheRoot: string | null = null;
+  private emptyTreeIds = new Map<string, string>();
 
   constructor(private log?: vscode.OutputChannel) {}
 
@@ -263,20 +262,11 @@ export class GitService {
 
   private async repoRoot(): Promise<string | null> {
     const repo = await this.waitForRepo();
-    const root = !repo
+    return !repo
       ? await this.repoRootFast()
       : repo.rootUri?.fsPath
         ?? vscode.workspace.workspaceFolders?.[0].uri.fsPath
         ?? process.cwd();
-    if (root) this.syncCacheRoot(root);
-    return root;
-  }
-
-  private syncCacheRoot(root: string): void {
-    if (this.cacheRoot === root) return;
-    this.cacheRoot = root;
-    this.commitParentKnown.clear();
-    this.emptyTreeId = null;
   }
 
   private tryToGitUri(api: any, fileUri: vscode.Uri, ref: string): vscode.Uri | null {
@@ -295,9 +285,7 @@ export class GitService {
    * execution problem and keeps the historical parented behavior so a transient
    * error never flips a normal commit into root-commit mode.
    */
-  private async hasParentCommit(commit: string): Promise<boolean> {
-    const root = await this.repoRoot();
-    if (!root) return false;
+  private async hasParentCommit(root: string, commit: string): Promise<boolean> {
     let resolved: string;
     try {
       // Resolve to an object id first so a symbolic ref (HEAD/main) is not
@@ -315,7 +303,7 @@ export class GitService {
     try {
       const out = await runGit(root, ['rev-list', '--parents', '-n', '1', '--end-of-options', resolved]);
       const hasParent = out.trim().split(/\s+/).filter(Boolean).length > 1;
-      if (hasParent) this.commitParentKnown.set(cacheKey, true);
+      this.commitParentKnown.set(cacheKey, hasParent);
       return hasParent;
     } catch (e) {
       this.trace(`hasParentCommit(${commit}): ${e instanceof Error ? e.message : String(e)}`);
@@ -333,10 +321,9 @@ export class GitService {
    * no object. Memoized per repository root; null on git failure (callers
    * degrade to the historical sides).
    */
-  private async emptyTreeRef(): Promise<string | null> {
-    const root = await this.repoRoot();
-    if (!root) return null;
-    if (this.emptyTreeId) return this.emptyTreeId;
+  private async emptyTreeRef(root: string): Promise<string | null> {
+    const cached = this.emptyTreeIds.get(root);
+    if (cached) return cached;
     try {
       const out = await new Promise<string>((resolve, reject) => {
         const child = spawn('git', ['-c', 'core.quotepath=false', 'hash-object', '-t', 'tree', '--stdin'], {
@@ -352,8 +339,8 @@ export class GitService {
         });
       });
       const id = out.trim();
-      if (id) this.emptyTreeId = id;
-      return this.emptyTreeId;
+      if (id) this.emptyTreeIds.set(root, id);
+      return id || null;
     } catch {
       return null;
     }
@@ -376,16 +363,24 @@ export class GitService {
     right: vscode.Uri;
     title: string;
     fallbackRange?: string;
+    fallbackCommit?: string;
   }> {
-    const hasParent = await this.hasParentCommit(commit);
+    const hasParent = await this.hasParentCommit(root, commit);
     const refs = commitDiffRefs(commit, status, hasParent);
-    const emptyTree = refs.rootLeft ? await this.emptyTreeRef() : null;
+    const emptyTree = refs.rootLeft ? await this.emptyTreeRef(root) : null;
     const fileUri = vscode.Uri.file(`${root}/${relPath}`);
     const rootLeftUri = refs.rootLeft && emptyTree ? this.tryToGitUri(api, fileUri, emptyTree) : null;
     const left = rootLeftUri ?? await this.resolveDiffSide(api, root, relPath, refs.leftRef, status, 'left');
     const right = await this.resolveDiffSide(api, root, relPath, refs.rightRef, status, 'right');
     const fallbackRange = hasParent ? `${commit}^..${commit}` : (emptyTree ? `${emptyTree}..${commit}` : undefined);
-    return { refs, left, right, title: `${relPath} (${refs.label})`, fallbackRange };
+    return {
+      refs,
+      left,
+      right,
+      title: `${relPath} (${refs.label})`,
+      fallbackRange,
+      fallbackCommit: !hasParent && !fallbackRange ? commit : undefined,
+    };
   }
 
   /** Open a review file in the native VS Code diff view. Each of the three modes determines its left and right sides. */
@@ -421,7 +416,7 @@ export class GitService {
       // A root commit diffs against the empty tree: the left side renders
       // zero bytes (fully added) and the range is a working patch fallback.
       const diff = await this.resolveCommitDiff(api, root, opts.path, opts.status, opts.commit);
-      await this.presentResolvedDiff(diff.left, diff.right, diff.title, root, opts.path, diff.fallbackRange);
+      await this.presentResolvedDiff(diff.left, diff.right, diff.title, root, opts.path, diff.fallbackRange, diff.fallbackCommit);
       return;
     }
 
@@ -462,10 +457,11 @@ export class GitService {
     root: string,
     relPath: string,
     fallbackRange?: string,
+    fallbackCommit?: string,
   ): Promise<void> {
     const opened = await this.presentDiff(left, right, title);
-    if (!opened && fallbackRange) {
-      await this.presentPatchDiff(root, fallbackRange, relPath, title);
+    if (!opened && (fallbackRange || fallbackCommit)) {
+      await this.presentPatchDiff(root, fallbackRange ?? '', relPath, title, fallbackCommit);
     }
   }
 
@@ -508,10 +504,13 @@ export class GitService {
     range: string,
     relPath: string,
     title: string,
+    showCommit?: string,
   ): Promise<void> {
     let patch = '';
     try {
-      patch = await runGit(root, ['diff', range, '--', relPath]);
+      patch = showCommit
+        ? await runGit(root, ['show', '--format=', '--diff-merges=first-parent', '--end-of-options', showCommit, '--', relPath])
+        : await runGit(root, ['diff', range, '--', relPath]);
     } catch (e) {
       this.trace(`presentPatchDiff failed: ${e instanceof Error ? e.message : String(e)}`);
     }

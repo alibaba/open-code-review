@@ -163,7 +163,7 @@ describe('GitService commit-mode diffs', () => {
     const appendLine = jest.fn();
     const service = new GitService({ appendLine } as unknown as vscode.OutputChannel);
 
-    await expect((service as unknown as { hasParentCommit(c: string): Promise<boolean> }).hasParentCommit('not-a-real-commit')).resolves.toBe(false);
+    await expect((service as unknown as { hasParentCommit(root: string, c: string): Promise<boolean> }).hasParentCommit(repoRoot, 'not-a-real-commit')).resolves.toBe(false);
     expect(appendLine).toHaveBeenCalledWith(expect.stringContaining('hasParentCommit(not-a-real-commit):'));
   });
 
@@ -191,18 +191,18 @@ describe('GitService commit-mode diffs', () => {
     repoRoot = missing;
     const service = new GitService();
 
-    await expect((service as unknown as { hasParentCommit(c: string): Promise<boolean> }).hasParentCommit('HEAD')).resolves.toBe(true);
+    await expect((service as unknown as { hasParentCommit(root: string, c: string): Promise<boolean> }).hasParentCommit(missing, 'HEAD')).resolves.toBe(true);
   });
 
   it('does not pin a symbolic ref when the repository is rewritten', async () => {
     const rootSha = await commitFile('root.ts', false);
     await commitFile('root.ts', true);
     const service = new GitService();
-    const hasParent = (service as unknown as { hasParentCommit(c: string): Promise<boolean> }).hasParentCommit.bind(service);
+    const hasParent = (service as unknown as { hasParentCommit(root: string, c: string): Promise<boolean> }).hasParentCommit.bind(service);
 
-    await expect(hasParent('HEAD')).resolves.toBe(true);
+    await expect(hasParent(repoRoot, 'HEAD')).resolves.toBe(true);
     await execFileAsync('git', ['reset', '--hard', '-q', rootSha], { cwd: repoRoot });
-    await expect(hasParent('HEAD')).resolves.toBe(false);
+    await expect(hasParent(repoRoot, 'HEAD')).resolves.toBe(false);
   });
 
   it('keeps parent-relative refs and label for commits with a parent', async () => {
