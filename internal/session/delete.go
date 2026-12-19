@@ -92,7 +92,7 @@ func DeleteSession(repoDir, sessionID string) error {
 	if err := removeReport(path); err != nil {
 		return fmt.Errorf("delete session %q: %w", sessionID, err)
 	}
-	removeSessionLock(path)
+	removeSessionSidecars(path)
 	return nil
 }
 
@@ -240,14 +240,15 @@ func DeleteSessionAt(loc Location) error {
 		}
 		return fmt.Errorf("delete session %q: %w", loc.SessionID, err)
 	}
-	removeSessionLock(path)
+	removeSessionSidecars(path)
 	return nil
 }
 
-// removeSessionLock drops the sidecar beside a removed session file. The
+// removeSessionSidecars drops the lock and invalidates cached summaries. The
 // JSONL removal is the operation that matters: a lock still held by a live
 // process can fail to unlink on Windows, and that must not fail the delete.
-func removeSessionLock(jsonlPath string) {
+func removeSessionSidecars(jsonlPath string) {
+	_ = os.Remove(filepath.Join(filepath.Dir(jsonlPath), summaryCacheName))
 	_ = os.Remove(sessionLockPath(jsonlPath))
 }
 

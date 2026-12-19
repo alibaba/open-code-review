@@ -116,6 +116,15 @@ func SessionsDir(repoDir string) (string, error) {
 // directory, sorted by StartTime descending (most recent first). Missing
 // directories return an empty slice with no error.
 func ListSessions(repoDir string) ([]Summary, error) {
+	return listSessions(repoDir, false)
+}
+
+// ListSessionsCached reuses completed summaries for the CLI list command.
+func ListSessionsCached(repoDir string) ([]Summary, error) {
+	return listSessions(repoDir, canCacheSummaries)
+}
+
+func listSessions(repoDir string, cached bool) ([]Summary, error) {
 	dir, err := SessionsDir(repoDir)
 	if err != nil {
 		return nil, err
@@ -131,6 +140,10 @@ func ListSessions(repoDir string) ([]Summary, error) {
 		}
 		return nil, fmt.Errorf("read sessions dir %q: %w", dir, err)
 	}
+	var cache *summaryCache
+	if cached {
+		cache = loadSummaryCache(dir, repoDir)
+	}
 	summaries := make([]Summary, 0, len(entries))
 	for _, entry := range entries {
 		name := entry.Name()
@@ -138,11 +151,20 @@ func ListSessions(repoDir string) ([]Summary, error) {
 			continue
 		}
 		sessionID := strings.TrimSuffix(name, ".jsonl")
-		summary, err := loadSummaryFromFile(filepath.Join(dir, name), sessionID, repoDir)
+		path := filepath.Join(dir, name)
+		var summary *Summary
+		if cache != nil {
+			summary, err = cache.lookup(path, sessionID)
+		} else {
+			summary, err = loadSummaryFromFile(path, sessionID, repoDir)
+		}
 		if err != nil {
 			continue
 		}
 		summaries = append(summaries, *summary)
+	}
+	if cache != nil {
+		cache.save(dir)
 	}
 	sort.Slice(summaries, func(i, j int) bool {
 		return summaries[i].StartTime.After(summaries[j].StartTime)
@@ -189,6 +211,16 @@ func loadSummaryFromFile(path, sessionID, repoDir string) (*Summary, error) {
 }
 
 func readSummary(path, sessionID, repoDir string, visit func(summaryRecord)) (*Summary, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return nil, fmt.Errorf("open session %q: %w", path, err)
+	}
+	defer file.Close()
+	return readOpenSummary(file, sessionID, repoDir, visit)
+}
+
+func readOpenSummary(file *os.File, sessionID, repoDir string, visit func(summaryRecord)) (*Summary, error) {
+	path := file.Name()
 	summary := &Summary{
 		SessionID: sessionID,
 		FilePath:  path,
@@ -196,7 +228,7 @@ func readSummary(path, sessionID, repoDir string, visit func(summaryRecord)) (*S
 		Aborted:   true,
 	}
 	var err error
-	summary.Running, summary.Aborted, err = ReadWithLiveness(path, func(reader io.Reader) (bool, error) {
+	summary.Running, summary.Aborted, err = readWithLiveness(file, func(reader io.Reader) (bool, error) {
 		readErr := readSessionRecords(reader, path, func(rec summaryRecord) {
 			applyRecordToSummary(summary, rec)
 			if visit != nil {

@@ -1,0 +1,294 @@
+//go:build linux || darwin || windows
+
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 alibaba/open-code-review Contributors
+
+package session
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+	"time"
+)
+
+func cacheFixture(t testing.TB) (string, string) {
+	t.Helper()
+	t.Setenv("OCR_HOME", t.TempDir())
+	repo := t.TempDir()
+	dir, err := SessionsDir(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	return repo, dir
+}
+
+const cacheStart = `{"type":"session_start","gitBranch":"main","cwd":"recorded-repo","timestamp":"2026-01-01T00:00:00Z"}` + "\n"
+const cacheEnd = `{"type":"session_end"}` + "\n"
+
+func TestSummaryCache(t *testing.T) {
+	repo, dir := cacheFixture(t)
+	path := filepath.Join(dir, "a.jsonl")
+	cache := filepath.Join(dir, summaryCacheName)
+	write := func(name, data string) {
+		t.Helper()
+		if err := os.WriteFile(name, []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check := func() {
+		t.Helper()
+		want, err := ListSessions(repo)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := ListSessionsCached(repo)
+		if err != nil {
+			t.Fatal(err)
+		}
+		a, err := json.Marshal(want)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, err := json.Marshal(got)
+		if err != nil || !bytes.Equal(a, b) {
+			t.Fatalf("cached %s (%v), want %s", b, err, a)
+		}
+	}
+	write(path, cacheStart+"broken\n")
+	check()
+	if _, err := os.Stat(cache); !os.IsNotExist(err) {
+		t.Fatal("cached unfinished session")
+	}
+	write(path, cacheStart+cacheEnd)
+	check()
+	check()
+	if runtime.GOOS != "windows" {
+		info, err := os.Stat(cache)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if info.Mode().Perm()&0077 != 0 {
+			t.Fatalf("cache permissions: %v", info.Mode())
+		}
+	}
+	c := loadSummaryCache(dir, repo)
+	if s, err := c.lookup(path, "a"); err != nil || c.dirty || len(c.Entries) != 1 || s.RepoDir != "recorded-repo" {
+		t.Fatalf("expected hit: %v", err)
+	}
+	old, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(20 * time.Millisecond)
+	write(path, strings.Replace(cacheStart, "main", "test", 1)+cacheEnd)
+	if err := os.Chtimes(path, old.ModTime(), old.ModTime()); err != nil {
+		t.Fatal(err)
+	}
+	check()
+	write(cache, "corrupt")
+	check()
+	if len(loadSummaryCache(dir, repo).previous) != 1 {
+		t.Fatal("cache not rebuilt")
+	}
+	write(filepath.Join(dir, "b.jsonl"), cacheEnd)
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	check()
+	if _, ok := loadSummaryCache(dir, repo).previous["b"]; !ok {
+		t.Fatal("same-count replacement missing")
+	}
+	if err := os.Remove(filepath.Join(dir, "b.jsonl")); err != nil {
+		t.Fatal(err)
+	}
+	check()
+	if _, err := os.Stat(cache); !os.IsNotExist(err) {
+		t.Fatal("deleted session retained")
+	}
+	write(path, cacheEnd)
+	check()
+	if len(loadSummaryCache(dir, repo).previous) != 1 {
+		t.Fatal("new session missing")
+	}
+	if err := os.Remove(cache); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(cache, 0700); err != nil {
+		t.Fatal(err)
+	}
+	check()
+}
+
+func TestSummaryCacheLive(t *testing.T) {
+	repo, dir := cacheFixture(t)
+	sh := New(repo, "main", "model", SessionOptions{})
+	defer sh.Finalize()
+	rows, err := ListSessionsCached(repo)
+	if err != nil || len(rows) != 1 || !rows[0].Running {
+		t.Fatalf("live: %v %v", rows, err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, summaryCacheName)); !os.IsNotExist(err) {
+		t.Fatal("cached active session")
+	}
+	if err := sh.Finalize(); err != nil {
+		t.Fatal(err)
+	}
+	rows, err = ListSessionsCached(repo)
+	if err != nil || len(rows) != 1 || rows[0].Running || rows[0].Aborted {
+		t.Fatalf("completed: %v %v", rows, err)
+	}
+	if err := DeleteSession(repo, sh.SessionID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, summaryCacheName)); !os.IsNotExist(err) {
+		t.Fatal("cache retained after deletion")
+	}
+}
+
+func TestSummaryCachePublication(t *testing.T) {
+	repo, dir := cacheFixture(t)
+	path := filepath.Join(dir, "a.jsonl")
+	cache := filepath.Join(dir, summaryCacheName)
+	write := func(branch string) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(strings.Replace(cacheStart, "main", branch, 1)+cacheEnd), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	read := func() *summaryCache {
+		t.Helper()
+		c := loadSummaryCache(dir, repo)
+		if _, err := c.lookup(path, "a"); err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	write("main")
+	stale := read()
+	write("next")
+	read().save(dir)
+	stale.save(dir)
+	if got := loadSummaryCache(dir, repo).previous["a"].Summary.GitBranch; got != "next" {
+		t.Errorf("stale publisher won: %q", got)
+	}
+	write("last")
+	stale = read()
+	write("done")
+	read().save(dir)
+	stale.save(dir)
+	if got := loadSummaryCache(dir, repo).previous["a"].Summary.GitBranch; got != "done" {
+		t.Errorf("lost update: %q", got)
+	}
+
+	// Keep the old snapshot when one journal fails mid-scan.
+	write("fail")
+	partial := read()
+	if _, err := partial.lookup(filepath.Join(dir, "missing.jsonl"), "missing"); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal(err)
+	}
+	partial.save(dir)
+	if got := loadSummaryCache(dir, repo).previous["a"].Summary.GitBranch; got != "done" {
+		t.Errorf("published partial scan: %q", got)
+	}
+	guard, err := os.OpenFile(cache+".guard", os.O_RDWR, 0600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer guard.Close()
+	if !tryPublishLock(guard) {
+		t.Fatal("expected free publication lock")
+	}
+	defer unlock(guard)
+	read().save(dir)
+	if got := loadSummaryCache(dir, repo).previous["a"].Summary.GitBranch; got != "done" {
+		t.Fatalf("published while locked: %q", got)
+	}
+}
+
+func TestSummaryCacheStampCollision(t *testing.T) {
+	repo, dir := cacheFixture(t)
+	path := filepath.Join(dir, "a.jsonl")
+	for _, part := range []string{"start", "end"} {
+		data := cacheStart + strings.Repeat(" ", 4096) + "\n" + cacheEnd
+		if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+		c := loadSummaryCache(dir, repo)
+		if _, err := c.lookup(path, "a"); err != nil {
+			t.Fatal(err)
+		}
+		old := c.Entries["a"]
+		if part == "start" {
+			data = strings.Replace(data, "main", "next", 1)
+		} else {
+			data = strings.Replace(data, "session_end", "session_bad", 1)
+		}
+		if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+		f, err := os.Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		stamp, ok := stampJournal(f)
+		f.Close()
+		if !ok {
+			t.Fatal("missing journal metadata")
+		}
+		// Simulate a filesystem reporting identical metadata for both writes.
+		old.Stamp.identity = stamp.identity
+		old.Stamp.Modified = stamp.Modified
+		c.previous = map[string]cachedSummary{"a": old}
+		s, err := c.lookup(path, "a")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if part == "start" && s.GitBranch != "next" || part == "end" && !s.Aborted {
+			t.Errorf("stale %s record", part)
+		}
+	}
+}
+
+func BenchmarkSessionListing(b *testing.B) {
+	repo, dir := cacheFixture(b)
+	data := []byte(cacheStart + `{"type":"llm_request","content":"` + strings.Repeat("x", 128<<10) + `"}` + "\n" + cacheEnd)
+	for i := range 32 {
+		if err := os.WriteFile(filepath.Join(dir, fmt.Sprintf("%d.jsonl", i)), data, 0600); err != nil {
+			b.Fatal(err)
+		}
+	}
+	for _, mode := range []string{"scan", "cold", "warm", "changed"} {
+		b.Run(mode, func(b *testing.B) {
+			if _, err := ListSessionsCached(repo); err != nil {
+				b.Fatal(err)
+			}
+			b.ReportAllocs()
+			for b.Loop() {
+				if mode == "cold" {
+					if err := os.Remove(filepath.Join(dir, summaryCacheName)); err != nil {
+						b.Fatal(err)
+					}
+				}
+				if mode == "changed" {
+					if err := os.WriteFile(filepath.Join(dir, "0.jsonl"), data, 0600); err != nil {
+						b.Fatal(err)
+					}
+				}
+				rows, err := listSessions(repo, mode != "scan")
+				if err != nil || len(rows) != 32 {
+					b.Fatalf("got %d sessions: %v", len(rows), err)
+				}
+			}
+		})
+	}
+}
