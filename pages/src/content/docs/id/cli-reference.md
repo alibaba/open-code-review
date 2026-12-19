@@ -121,6 +121,7 @@ perubahan staged, unstaged, dan untracked di repositori direktori saat ini.
 | `--commit <sha>` | `-c` | — | Commit tunggal yang akan ditinjau dengan membandingkannya dengan induknya. |
 | `--preview` | `-p` | `false` | Menjalankan rangkaian penyaringan tanpa memanggil LLM. Mencetak daftar berkas dan alasan pengecualian. Mendukung `--format json`. `--format sarif` tidak didukung karena pratinjau tidak memiliki temuan akhir untuk dikeluarkan. |
 | `--no-filter` | — | `false` | Mempertahankan semua komentar tinjauan dan melewati panggilan pascapemrosesan LLM `REVIEW_FILTER_TASK` pada setiap subtugas. Satu subtugas meninjau satu berkas atau sekumpulan berkas terkait. |
+| `--auto-fetch` | — | `false` | Di klon dangkal (shallow clone), izinkan pengambilan referensi/riwayat review yang hilang dari remote `origin` sesuai kebutuhan. Nonaktif secara bawaan agar klon dangkal tidak pernah mengaktifkan akses jaringan secara implisit. |
 | `--resume <session-id>` | — | — | Melanjutkan sesi peninjauan rentang, commit, atau ruang kerja sebelumnya yang kompatibel. |
 | `--format <fmt>` | `-f` | `text` | `text` (mudah dibaca manusia), `json` (array komentar yang bisa diurai mesin), atau `sarif` (laporan SARIF 2.1.0 untuk GitHub Code Scanning). |
 | `--output <path>` | `-o` | stdout | Menulis hasil peninjauan ke berkas UTF-8 (`-` berarti stdout). Berkas baru dibuat saat pertama kali ditulis sehingga proses yang gagal tidak mengubah berkas yang sudah ada. Format teks otomatis menghapus kode warna ANSI. |

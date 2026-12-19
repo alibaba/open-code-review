@@ -53,7 +53,7 @@ func prepareReviewCodeTools(ctx context.Context, cc *commonContext, opts reviewO
 	if resolution == nil {
 		var err error
 		resolution, err = agent.ResolveComparisonInput(ctx, agent.Args{
-			RepoDir: cc.RepoDir, From: opts.from, To: opts.to, Commit: opts.commit, GitRunner: cc.GitRunner,
+			RepoDir: cc.RepoDir, From: opts.from, To: opts.to, Commit: opts.commit, GitRunner: cc.GitRunner, AutoFetch: opts.autoFetch,
 		})
 		if err != nil {
 			return nil, err
