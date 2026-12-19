@@ -706,6 +706,10 @@ func (w *lazyFileWriter) Write(p []byte) (int, error) {
 		var existingMode os.FileMode
 		hasExistingMode := false
 		if info, statErr := os.Stat(commitPath); statErr == nil {
+			if err := validateOutputFileMode(w.path, info.Mode()); err != nil {
+				w.err = err
+				return
+			}
 			existingMode = info.Mode() & (os.ModePerm | os.ModeSetuid | os.ModeSetgid | os.ModeSticky)
 			hasExistingMode = true
 		} else if !os.IsNotExist(statErr) {
@@ -819,15 +823,20 @@ func (w *lazyFileWriter) Close() error {
 //     deferred until the first Write and atomically committed by Close; text
 //     format wraps the file in stripAnsiWriter so ANSI colors never reach it.
 //
-// Fail-fast checks (directory target, missing parent) run here without
+// Fail-fast checks (unsupported target type, missing parent) run here without
 // creating or truncating anything; deeper errors (permissions, disk) surface
 // on the first Write and fail the command non-zero.
 func resolveOutputWriter(path, format string) (io.Writer, func() error, error) {
 	if path == "" || path == "-" {
 		return os.Stdout, func() error { return nil }, nil
 	}
-	if st, err := os.Stat(path); err == nil && st.IsDir() {
-		return nil, nil, fmt.Errorf("--output %q is a directory", path)
+	if st, err := os.Stat(path); err == nil {
+		if st.IsDir() {
+			return nil, nil, fmt.Errorf("--output %q is a directory", path)
+		}
+		if err := validateOutputFileMode(path, st.Mode()); err != nil {
+			return nil, nil, err
+		}
 	}
 	parent := filepath.Dir(path)
 	if st, err := os.Stat(parent); err != nil || !st.IsDir() {
@@ -835,6 +844,14 @@ func resolveOutputWriter(path, format string) (io.Writer, func() error, error) {
 	}
 	w := &lazyFileWriter{path: path, strip: !isMachineReadable(format)}
 	return w, w.Close, nil
+}
+
+func validateOutputFileMode(path string, mode os.FileMode) error {
+	// ModeIrregular alone can describe cloud-backed files on Windows.
+	if mode&(os.ModeNamedPipe|os.ModeSocket|os.ModeDevice) != 0 {
+		return fmt.Errorf("--output %q must be a regular file", path)
+	}
+	return nil
 }
 
 // ResultProvider abstracts the metadata both internal/agent.Agent and
