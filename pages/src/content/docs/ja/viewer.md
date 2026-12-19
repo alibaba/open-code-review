@@ -226,7 +226,7 @@ JSONL ファイルの各行は 1 つのイベントです：
 {"type": "tool_call", "filePath": "src/foo.go", "tool_name": "file_read", "arguments": "{\"file_path\":\"src/foo.go\",\"start_line\":1,\"end_line\":50}", "result": "File: src/foo.go (Total lines: 220)\nIS_TRUNCATED: false\nLINE_RANGE: 1-50\n1|package foo…", "ok": true, "duration_ms": 14}
 ```
 
-ビューアは `filePath`、`taskType`、`request_no` で応答とリクエストを対応付けます。古いログの応答に `request_no` がない場合は、`filePath` と `taskType` が一致する直近のリクエストだけを照合します。
+ビューアは `filePath`、`taskType`、`request_no` で応答とリクエストを対応付けます。古いログの応答に `request_no` がない場合は、`filePath` と `taskType` が一致する未完了のリクエストのうち、直近のものに対応付けます。リクエストが重なると、対応付けが誤る場合があります。
 
 `filePath` が保持するのは**グループのキー**です: 1 ファイルのグループならその 1 つのパス、複数ファイルがまとめてレビューされた場合はそのグループのパスをソートしてカンマで連結したものになります。
 

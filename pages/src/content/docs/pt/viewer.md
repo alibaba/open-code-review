@@ -266,7 +266,7 @@ Cada linha do arquivo JSONL é um evento:
 {"type": "tool_call", "filePath": "src/foo.go", "tool_name": "file_read", "arguments": "{\"file_path\":\"src/foo.go\",\"start_line\":1,\"end_line\":50}", "result": "File: src/foo.go (Total lines: 220)\nIS_TRUNCATED: false\nLINE_RANGE: 1-50\n1|package foo…", "ok": true, "duration_ms": 14}
 ```
 
-O visualizador associa cada resposta à solicitação correspondente usando `filePath`, `taskType` e `request_no`. Para respostas antigas sem `request_no`, ele verifica apenas a solicitação mais recente com os mesmos valores de `filePath` e `taskType`.
+O visualizador associa cada resposta à solicitação correspondente usando `filePath`, `taskType` e `request_no`. Para respostas antigas sem `request_no`, ele usa a solicitação pendente mais recente com os mesmos valores de `filePath` e `taskType`. Solicitações simultâneas podem ser associadas incorretamente.
 
 `filePath` guarda a **chave do grupo**: um único caminho em um grupo de um arquivo,
 ou os caminhos do grupo ordenados e unidos por vírgula quando vários arquivos foram

@@ -17,6 +17,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -545,13 +546,18 @@ func readSession(reader io.Reader, sessionID string) (*ViewSession, error) {
 		case "llm_response", "llm_error":
 			key := requestKey{header.FilePath, header.TaskType, header.RequestNo}
 			if _, numbered := rec["request_no"]; !numbered {
-				// Older responses omitted request_no and used the latest request.
+				// Legacy responses have no identity. Prefer the latest pending
+				// request, skipping cards already completed by a response or error.
 				group := fileIndex[key.file]
-				if group == nil || len(group.Tasks[key.task]) == 0 {
+				if group == nil {
 					return
 				}
-				cards := group.Tasks[key.task]
-				key.no = cards[len(cards)-1].RequestNo
+				for _, candidate := range slices.Backward(group.Tasks[key.task]) {
+					key.no = candidate.RequestNo
+					if pending[key] != nil {
+						break
+					}
+				}
 			} else if key.no <= 0 {
 				return
 			}

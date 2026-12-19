@@ -266,7 +266,7 @@ Each line in the JSONL file is one event:
 {"type": "tool_call", "filePath": "src/foo.go", "tool_name": "file_read", "arguments": "{\"file_path\":\"src/foo.go\",\"start_line\":1,\"end_line\":50}", "result": "File: src/foo.go (Total lines: 220)\nIS_TRUNCATED: false\nLINE_RANGE: 1-50\n1|package foo…", "ok": true, "duration_ms": 14}
 ```
 
-The viewer matches each response to its request by `filePath`, `taskType`, and `request_no`. For older responses without `request_no`, it checks only the latest request with the same `filePath` and `taskType`.
+The viewer matches each response to its request by `filePath`, `taskType`, and `request_no`. For older responses without `request_no`, it uses the latest pending request with the same `filePath` and `taskType`. Overlapping requests can be misidentified.
 
 `filePath` holds the **group key**: a single path for a one-file group,
 or the group's paths sorted and comma-joined when several files were

@@ -444,6 +444,25 @@ func TestReadSessionNumberedErrorsAndEmptyResponses(t *testing.T) {
 	}
 }
 
+func TestReadSessionOverlappingLegacyResponses(t *testing.T) {
+	log := strings.Join([]string{
+		`{"type":"llm_request","filePath":"a.go","taskType":"main_task","request_no":1}`,
+		`{"type":"llm_request","filePath":"a.go","taskType":"main_task","request_no":2}`,
+		`{"type":"llm_request","filePath":"a.go","taskType":"main_task","request_no":3}`,
+		`{"type":"llm_error","filePath":"a.go","taskType":"main_task","request_no":3,"error":"failed"}`,
+		`{"type":"llm_response","filePath":"a.go","taskType":"main_task","content":"","model":"test"}`,
+		`{"type":"llm_response","filePath":"a.go","taskType":"main_task","content":"late"}`,
+	}, "\n")
+	vs, err := readSession(strings.NewReader(log), "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cards := vs.Files[0].Tasks[MainTask]
+	if cards[0].ResponseContent != "late" || cards[1].Model != "test" || cards[2].Error != "failed" {
+		t.Errorf("unexpected legacy matches: %+v, %+v, %+v", cards[0], cards[1], cards[2])
+	}
+}
+
 func TestReadSessionLegacyResponseFallback(t *testing.T) {
 	log := strings.Join([]string{
 		`{"type":"llm_request","filePath":"a.go","taskType":"main_task","request_no":1}`,

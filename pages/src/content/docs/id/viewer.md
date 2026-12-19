@@ -172,7 +172,7 @@ Setiap baris dalam berkas JSONL adalah satu peristiwa.
 {"type": "tool_call", "filePath": "src/foo.go", "tool_name": "file_read", "arguments": "{\"file_path\":\"src/foo.go\",\"start_line\":1,\"end_line\":50}", "result": "File: src/foo.go (Total lines: 220)\nIS_TRUNCATED: false\nLINE_RANGE: 1-50\n1|package foo…", "ok": true, "duration_ms": 14}
 ```
 
-Penampil mencocokkan respons dengan permintaan berdasarkan `filePath`, `taskType`, dan `request_no`. Untuk respons lama tanpa `request_no`, penampil hanya memeriksa permintaan terakhir dengan `filePath` dan `taskType` yang sama.
+Penampil mencocokkan respons dengan permintaan berdasarkan `filePath`, `taskType`, dan `request_no`. Untuk respons lama tanpa `request_no`, penampil memilih permintaan tertunda terbaru dengan `filePath` dan `taskType` yang sama. Jika beberapa permintaan berlangsung bersamaan, hasil pencocokan bisa keliru.
 
 `filePath` menyimpan **kunci kelompok**, yaitu satu path untuk kelompok dengan satu berkas, atau path berkas yang diurutkan dan digabung dengan koma jika beberapa berkas ditinjau bersama.
 

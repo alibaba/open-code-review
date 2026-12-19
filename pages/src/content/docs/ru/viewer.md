@@ -260,7 +260,7 @@ Response содержит получившуюся сводку, а отрисо
 {"type": "tool_call", "filePath": "src/foo.go", "tool_name": "file_read", "arguments": "{\"file_path\":\"src/foo.go\",\"start_line\":1,\"end_line\":50}", "result": "File: src/foo.go (Total lines: 220)\nIS_TRUNCATED: false\nLINE_RANGE: 1-50\n1|package foo…", "ok": true, "duration_ms": 14}
 ```
 
-Просмотрщик сопоставляет ответ с запросом по полям `filePath`, `taskType` и `request_no`. Если в старом журнале у ответа нет поля `request_no`, просмотрщик проверяет только последний запрос с теми же значениями `filePath` и `taskType`.
+Просмотрщик сопоставляет ответ с запросом по полям `filePath`, `taskType` и `request_no`. Если в старом журнале у ответа нет поля `request_no`, просмотрщик выбирает последний незавершённый запрос с теми же значениями `filePath` и `taskType`. При одновременных запросах возможны ошибки сопоставления.
 
 `filePath` содержит **ключ группы**: один путь для группы из одного файла или
 пути группы, отсортированные и соединённые запятыми, когда несколько файлов
