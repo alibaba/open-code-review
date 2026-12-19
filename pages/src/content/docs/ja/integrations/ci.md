@@ -318,9 +318,9 @@ include:
 | `OCR_LLM_AUTH_TOKEN` | はい | はい | API 認証 token。この CI 変数は `ocr config set llm.auth_token` に渡されます。（OCR の直接の環境変数は `OCR_LLM_TOKEN` であり、`OCR_LLM_AUTH_TOKEN` ではありません。） |
 | `OCR_LLM_MODEL` | いいえ | いいえ | モデル名。デフォルトはありません——明示的に設定する必要があります。 |
 | `GITLAB_API_TOKEN` | いいえ | はい | `api` scope を持つ project / personal / group access token。オプションです——欠落時は組み込みの `CI_JOB_TOKEN` にフォールバックします（fork MR など）。信頼性のためには専用の `GITLAB_API_TOKEN` を推奨します。 |
+| `OCR_LLM_USE_ANTHROPIC` | いいえ | いいえ | `ocr config set llm.use_anthropic` に渡す有効なブール値リテラル（例：`true`/`false`）。デフォルトは `false`。マスクしないでください。無効な値はジョブを失敗させます。 |
 
-> GitLab は 8 文字未満の変数を拒否するため、パイプライン内で `llm.use_anthropic` は
-> `false` にハードコードされています。Anthropic Claude モデルを使うには、スクリプトを直接編集してください。
+> `OCR_LLM_USE_ANTHROPIC` はマスクしないでください：`true`/`false` は GitLab のマスク値の最小長より短く、ブールフラグは秘密情報ではありません。パイプラインはデフォルトで `false` にし、Anthropic API 形式には `true` を使います。
 
 > パイプライン起動時には
 > `ocr config set llm.extra_body '{"thinking": {"type": "disabled"}}'`
