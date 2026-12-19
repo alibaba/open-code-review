@@ -44,6 +44,12 @@ func TestGitRepoResolvesHead(t *testing.T) {
 		}
 	}
 	repo := GitRepo{Dir: dir}
+	t.Setenv("GIT_CONFIG_COUNT", "1")
+	t.Setenv("GIT_CONFIG_VALUE_0", "false")
+	t.Setenv("GIT_CONFIG_KEY_0", "")
+	if err := os.Unsetenv("GIT_CONFIG_KEY_0"); err != nil {
+		t.Fatal(err)
+	}
 	if err := repo.ResolveCommit(t.Context(), "HEAD"); err != nil {
 		t.Fatal(err)
 	}

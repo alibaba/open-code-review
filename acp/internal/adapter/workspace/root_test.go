@@ -51,3 +51,27 @@ func TestResultRootMatchesCLIOperation(t *testing.T) {
 		t.Fatal("nonrepository review accepted")
 	}
 }
+
+func TestResultRootWithIncompleteIndexedGitConfig(t *testing.T) {
+	root := t.TempDir()
+	if out, err := exec.Command("git", "init", root).CombinedOutput(); err != nil {
+		t.Fatalf("git init: %v: %s", err, out)
+	}
+	t.Setenv("GIT_CONFIG_COUNT", "1")
+	t.Setenv("GIT_CONFIG_VALUE_0", "false")
+	t.Setenv("GIT_CONFIG_KEY_0", "")
+	if err := os.Unsetenv("GIT_CONFIG_KEY_0"); err != nil {
+		t.Fatal(err)
+	}
+	got, err := ResultRoot(context.Background(), root, []string{"review"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	canonical, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != canonical {
+		t.Fatalf("root = %q, want %q", got, canonical)
+	}
+}
