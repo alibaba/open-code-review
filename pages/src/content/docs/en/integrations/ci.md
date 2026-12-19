@@ -39,6 +39,14 @@ implementations of it:
    suppresses progress lines. See the
    [JSON output](../cli-reference/#json) for the envelope every
    recipe consumes.
+
+   A non-empty PR diff that contains no files eligible for review (for
+   example, a docs-only PR when Markdown is unsupported) returns a `skipped`
+   JSON envelope and exit code `1`. Configure workflows that also run on
+   documentation-only changes to skip this review step when that is the
+   intended policy. A mixed diff with at least one selected file still runs
+   normally; check the exclusions in the report if every changed file must be
+   reviewed.
 5. **Parse the JSON** and walk `comments[]`.
 6. **Post comments back** to the PR / MR via the provider's review
    API. Entries without valid line info (file-level findings) are

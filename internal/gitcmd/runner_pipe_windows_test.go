@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -30,6 +31,7 @@ import (
 const (
 	helperModeEnv  = "GITCMD_TEST_HELPER_MODE"
 	helperSleepEnv = "GITCMD_TEST_HELPER_SLEEP_SECS"
+	helperPIDEnv   = "GITCMD_TEST_HELPER_PID_FILE"
 )
 
 // TestGitcmdPipeHelper is the helper entry point. It does nothing unless the
@@ -66,6 +68,7 @@ func TestGitcmdPipeHelper(t *testing.T) {
 		if err := child.Start(); err != nil {
 			os.Exit(3)
 		}
+		writeHelperPID(child.Process.Pid)
 		_, _ = os.Stdout.WriteString("ready")
 		return
 	case "orphan-stdout":
@@ -81,6 +84,7 @@ func TestGitcmdPipeHelper(t *testing.T) {
 		if err := child.Start(); err != nil {
 			os.Exit(3)
 		}
+		writeHelperPID(child.Process.Pid)
 		_, _ = os.Stdout.WriteString("ready")
 		return
 	case "stderr-orphan":
@@ -95,10 +99,17 @@ func TestGitcmdPipeHelper(t *testing.T) {
 		if err := child.Start(); err != nil {
 			os.Exit(3)
 		}
+		writeHelperPID(child.Process.Pid)
 		_, _ = os.Stdout.WriteString("ready")
 		return
 	default:
 		t.Fatalf("unknown helper mode %q", mode)
+	}
+}
+
+func writeHelperPID(pid int) {
+	if path := os.Getenv(helperPIDEnv); path != "" {
+		_ = os.WriteFile(path, []byte(strconv.Itoa(pid)), 0600)
 	}
 }
 
@@ -138,6 +149,23 @@ func helperAlias(t *testing.T, dir, name, mode string) {
 		t.Fatalf("git config alias.%s: %v\n%s", name, err, out)
 	}
 	t.Setenv(helperModeEnv, mode)
+	pidFile := filepath.Join(dir, "helper.pid")
+	t.Setenv(helperPIDEnv, pidFile)
+	t.Cleanup(func() {
+		data, err := os.ReadFile(pidFile)
+		if err != nil {
+			return
+		}
+		pid, err := strconv.Atoi(strings.TrimSpace(string(data)))
+		if err != nil {
+			return
+		}
+		process, err := os.FindProcess(pid)
+		if err == nil {
+			_ = process.Kill()
+			_, _ = process.Wait()
+		}
+	})
 }
 
 // requireGitSh skips when git cannot dispatch aliases (no bundled sh). On a
