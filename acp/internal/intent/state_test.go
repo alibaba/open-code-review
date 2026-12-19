@@ -5,6 +5,7 @@ package intent
 
 import (
 	"context"
+	"strings"
 	"testing"
 )
 
@@ -85,5 +86,50 @@ func TestRejectClearsPending(t *testing.T) {
 	requireReject(t, r)
 	if st.Pending() != nil {
 		t.Fatalf("reject did not clear pending: %+v", st.Pending())
+	}
+}
+
+func TestStateLastResultLifecycle(t *testing.T) {
+	st := NewState()
+	if st.LastResult() != nil {
+		t.Fatal("new state should have no last result")
+	}
+
+	st.SetLastResult("review", "OCR review report")
+	got := st.LastResult()
+	if got == nil || got.Operation != "review" || got.Digest != "OCR review report" {
+		t.Fatalf("last result = %+v", got)
+	}
+
+	// The returned value is a copy: mutating it cannot change stored state.
+	got.Digest = "mutated"
+	if again := st.LastResult(); again.Digest != "OCR review report" {
+		t.Fatalf("stored last result was mutated through its copy: %+v", again)
+	}
+
+	// A newly delivered report replaces the recorded one.
+	st.SetLastResult("scan", "OCR scan report")
+	if got := st.LastResult(); got == nil || got.Operation != "scan" || got.Digest != "OCR scan report" {
+		t.Fatalf("replacement last result = %+v", got)
+	}
+
+	// Clearing a clarification must keep the recorded report.
+	st.Clear()
+	if st.LastResult() == nil {
+		t.Fatal("Clear dropped the recorded result")
+	}
+}
+
+func TestStateLastResultNilReceiverAndDigestBound(t *testing.T) {
+	var st *State
+	st.SetLastResult("review", "x")
+	if st.LastResult() != nil {
+		t.Fatal("nil state LastResult should be nil")
+	}
+
+	st = NewState()
+	st.SetLastResult("scan", strings.Repeat("a", maxLastResultDigest+100))
+	if got := st.LastResult(); len([]rune(got.Digest)) != maxLastResultDigest {
+		t.Fatalf("digest not bounded: %d runes", len([]rune(got.Digest)))
 	}
 }

@@ -45,6 +45,9 @@ func (a *Agent) Prompt(ctx context.Context, p acp.PromptRequest) (acp.PromptResp
 	if r.Kind == intent.KindClarify {
 		return a.sendTerminal(task, p.SessionId, r.Clarify.Question, acp.StopReasonEndTurn)
 	}
+	if r.Kind == intent.KindAnswer {
+		return a.sendTerminal(task, p.SessionId, r.Answer.Text, acp.StopReasonEndTurn)
+	}
 	if r.Kind == intent.KindReject {
 		return a.sendRejection(task, p.SessionId, r.Reject.Reason+" "+r.Reject.Hint)
 	}
@@ -93,6 +96,9 @@ func (a *Agent) Prompt(ctx context.Context, p acp.PromptRequest) (acp.PromptResp
 		if sendErr != nil {
 			return resp, sendErr
 		}
+		if op := lastResultOperation(o.Result); op != "" {
+			s.state.SetLastResult(op, text)
+		}
 		if o.Err != nil {
 			return acp.PromptResponse{}, o.Err
 		}
@@ -102,6 +108,18 @@ func (a *Agent) Prompt(ctx context.Context, p acp.PromptRequest) (acp.PromptResp
 		return acp.PromptResponse{}, o.Err
 	}
 	return acp.PromptResponse{StopReason: acp.StopReasonEndTurn}, nil
+}
+
+// lastResultOperation names the operation whose report was just delivered; an
+// empty name means there is no report worth recording follow-up context for.
+func lastResultOperation(r *orchestrator.Result) string {
+	if r.Review != nil {
+		return "review"
+	}
+	if r.Scan != nil {
+		return "scan"
+	}
+	return ""
 }
 
 // Application-level rejections are completed guidance, not model refusals.
