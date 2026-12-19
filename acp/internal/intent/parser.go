@@ -5,6 +5,7 @@ package intent
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"time"
 
@@ -198,11 +199,24 @@ func (p *Parser) finalizeScan(ctx context.Context, st *State, s *pendingSlots) (
 	si := &contract.ScanIntent{Paths: s.paths, Extra: s.extra}
 	if _, err := contract.BuildScanArgs(si); err != nil {
 		p.clearPending(st)
+		// A rejected Extra flag needs a different retry hint than a bad path:
+		// telling the user to fix relative paths when the paths were fine hides
+		// the real problem, which is a review-only flag such as --no-filter.
+		var flagErr *contract.ExtraFlagError
+		if errors.As(err, &flagErr) {
+			return RejectResult(err.Error(), scanExtraFlagHint), nil
+		}
 		return RejectResult(err.Error(), "Use /scan with relative paths inside the scan root."), nil
 	}
 	p.clearPending(st)
 	return IntentResult(nil, si), nil
 }
+
+// scanExtraFlagHint is the retry hint when scan rejects a forwarded Extra
+// flag (surfaced as contract.ExtraFlagError). Keep the list in sync with the
+// scan whitelist in contract/intent.go; --no-filter and --effort are
+// review-only and are the flags most often cross-forwarded from a review.
+const scanExtraFlagHint = "Scan accepts only --batch, --no-plan, --no-dedup, --no-summary, and --background; drop the review-only flag, or rerun with /scan <path>."
 
 func (p *Parser) validateReviewRefs(ctx context.Context, ri *contract.ReviewIntent) error {
 	if p.repo == nil {

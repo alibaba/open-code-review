@@ -124,7 +124,7 @@ func BuildReviewArgs(intent *ReviewIntent) ([]string, error) {
 	}
 
 	if err := validateExtra(intent.Extra, reviewExtraFlags); err != nil {
-		return nil, err
+		return nil, &ExtraFlagError{Err: err}
 	}
 	args = append(args, intent.Extra...)
 	args = append(args, fixedArgs...)
@@ -161,13 +161,26 @@ func BuildScanArgs(intent *ScanIntent) ([]string, error) {
 	}
 
 	if err := validateExtra(intent.Extra, scanExtraFlags); err != nil {
-		return nil, err
+		return nil, &ExtraFlagError{Err: err}
 	}
 	args = append(args, intent.Extra...)
 	args = append(args, fixedArgs...)
 
 	return args, nil
 }
+
+// ExtraFlagError marks a BuildReviewArgs or BuildScanArgs rejection caused by
+// a forwarded Extra flag, as opposed to a bad path or a contradictory intent
+// shape. The message text is unchanged; the wrapper exists so callers can
+// classify the failure with errors.As and answer with a flag-specific retry
+// hint instead of matching on error strings.
+type ExtraFlagError struct {
+	Err error
+}
+
+func (e *ExtraFlagError) Error() string { return e.Err.Error() }
+
+func (e *ExtraFlagError) Unwrap() error { return e.Err }
 
 // validateExtra rejects any element of extra that is not a whitelisted flag,
 // is a whitelisted flag missing its value, or carries a value outside the

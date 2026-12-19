@@ -543,3 +543,38 @@ func TestNaturalRequestShape(t *testing.T) {
 		t.Fatalf("user prompt missing pending explanation: %q", req.User)
 	}
 }
+
+// TestScanFlagErrorHintIsFlagSpecific reproduces the upstream failure where a
+// model cross-forwards a review-only flag onto a scan: the rejection must name
+// the flag and point at the scan flag list, not at relative paths.
+func TestScanFlagErrorHintIsFlagSpecific(t *testing.T) {
+	llm := &fakeLLM{call: intentCall(t, `{"action":"scan","scan":{"paths":["stops.py"]},"extra":["--no-filter"]}`)}
+	p := newTestParser(llm, nil)
+	r, err := p.Parse(context.Background(), "scan stops.py and keep every comment", NewState())
+	if err != nil {
+		t.Fatal(err)
+	}
+	rej := requireReject(t, r)
+	if !strings.Contains(rej.Reason, "flag not allowed: --no-filter") {
+		t.Fatalf("reason = %q", rej.Reason)
+	}
+	if !strings.Contains(rej.Hint, "--no-plan") || strings.Contains(rej.Hint, "relative paths") {
+		t.Fatalf("hint = %q", rej.Hint)
+	}
+}
+
+func TestScanPathErrorKeepsRelativePathHint(t *testing.T) {
+	llm := &fakeLLM{call: intentCall(t, `{"action":"scan","scan":{"paths":["/tmp/stops.py"]}}`)}
+	p := newTestParser(llm, nil)
+	r, err := p.Parse(context.Background(), "scan /tmp/stops.py", NewState())
+	if err != nil {
+		t.Fatal(err)
+	}
+	rej := requireReject(t, r)
+	if !strings.Contains(rej.Reason, "absolute path not allowed") {
+		t.Fatalf("reason = %q", rej.Reason)
+	}
+	if !strings.Contains(rej.Hint, "relative paths") {
+		t.Fatalf("hint = %q", rej.Hint)
+	}
+}
