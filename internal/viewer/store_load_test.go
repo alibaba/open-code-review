@@ -12,7 +12,9 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/alibaba/open-code-review/internal/llm"
 	"github.com/alibaba/open-code-review/internal/session"
 )
 
@@ -377,6 +379,68 @@ func TestLoadSession_MalformedLines(t *testing.T) {
 	}
 	if vs.Summary.CWD != "/x" {
 		t.Errorf("CWD = %q, want /x (should skip malformed lines)", vs.Summary.CWD)
+	}
+}
+
+func TestLoadSessionOverlappingRequests(t *testing.T) {
+	for _, order := range []string{"forward", "reverse"} {
+		t.Run(order, func(t *testing.T) {
+			t.Setenv("OCR_HOME", t.TempDir())
+			repo := t.TempDir()
+			sh := session.New(repo, "main", "test", session.SessionOptions{})
+			fs := sh.GetOrCreateFileSession("a.go")
+			first := fs.AppendTaskRecord(session.ReLocationTask, nil)
+			second := fs.AppendTaskRecord(session.ReLocationTask, nil)
+			respond := func(rec *session.TaskRecord, content string) {
+				rec.SetResponse(&llm.ChatResponse{
+					Choices: []llm.Choice{{Message: llm.ResponseMessage{Content: &content}}},
+					Usage:   &llm.UsageInfo{PromptTokens: int64(rec.RequestNo)},
+				}, time.Second)
+			}
+			if order == "forward" {
+				respond(first, "one")
+				respond(second, "two")
+			} else {
+				respond(second, "two")
+				respond(first, "one")
+			}
+			if err := sh.Finalize(); err != nil {
+				t.Fatal(err)
+			}
+			dir := filepath.Dir(sessionFilePath(t, repo, sh.SessionID))
+			vs, err := LoadSession(filepath.Dir(dir), filepath.Base(dir), sh.SessionID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			cards := vs.Files[0].Tasks[ReLocationTask]
+			for i, want := range []string{"one", "two"} {
+				if cards[i].ResponseContent != want || cards[i].PromptTokens != i+1 {
+					t.Errorf("request %d: got %+v, want %q and %d tokens", i+1, cards[i], want, i+1)
+				}
+			}
+		})
+	}
+}
+
+func TestReadSessionNumberedErrorsAndEmptyResponses(t *testing.T) {
+	log := strings.Join([]string{
+		`{"type":"llm_request","filePath":"a.go","taskType":"main_task","request_no":3}`,
+		`{"type":"llm_request","filePath":"a.go","taskType":"main_task","request_no":4}`,
+		`{"type":"llm_error","filePath":"a.go","taskType":"main_task","request_no":8,"error":"unknown"}`,
+		`{"type":"llm_error","filePath":"a.go","taskType":"main_task","request_no":3,"error":"failed","duration_ms":12}`,
+		`{"type":"llm_response","filePath":"a.go","taskType":"main_task","request_no":4,"content":"","model":"test","tool_calls":[{"name":"read"}]}`,
+		`{"type":"llm_response","filePath":"a.go","taskType":"main_task","request_no":4,"content":"duplicate"}`,
+	}, "\n")
+	vs, err := readSession(strings.NewReader(log), "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cards := vs.Files[0].Tasks[MainTask]
+	if first := cards[0]; first.Error != "failed" || first.DurationMs != 12 || len(first.ToolCalls) != 0 {
+		t.Errorf("failed request: %+v", first)
+	}
+	if second := cards[1]; second.Error != "" || second.Model != "test" || second.ResponseContent != "" || len(second.ToolCalls) != 1 {
+		t.Errorf("empty response: %+v", second)
 	}
 }
 
