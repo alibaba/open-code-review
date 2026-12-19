@@ -86,11 +86,25 @@ O seletor de modelos lista algumas opções atuais para cada provedor embutido. 
 `openai-responses` para revisões com GPT-6 usando chamadas de ferramentas.
 [Checklist de implantação da API da OpenAI](https://developers.openai.com/api/docs/guides/deployment-checklist)
 
+Se você já configurou o `openai-responses`, execute o comando abaixo para usar o
+[GPT-6.3 Astra](https://developers.openai.com/api/docs/models/gpt-6.3-astra) apenas nesta revisão.
+
+```bash
+ocr review --provider openai-responses --model gpt-6.3-astra
+```
+
 As listas de modelos dos provedores embutidos são sugestões para o `ocr config model`, e não
 restrições ao `--model`. Uma substituição que não está nem na lista embutida nem em
 `providers.<name>.models` gera um aviso no stderr; o provedor valida
 o modelo quando a requisição é enviada. Os provedores personalizados mantêm as regras atuais
 de validação do `--model`.
+
+[A Tencent Cloud desativará o `hy3`](https://cloud.tencent.com/announce/detail/2602)
+às 00:00 (UTC+8) de 30 de dezembro de 2026. A Tencent Cloud só encaminhará
+as requisições do `hy3` para o `hy4-flash` em contas elegíveis. O OCR mantém o
+ID do modelo salvo. Se ainda usa o `hy3` com `tencent-tokenhub` ou `hy-tokenplan`,
+selecione o provedor correspondente antes dessa data, execute `ocr config model`
+e escolha `hy4-flash`.
 
 Para `minimax` e `minimax-cn`, novas seleções de modelo sugerem
 `MiniMax-M4` primeiro, seguido de `MiniMax-M3` e `MiniMax-M3.1-Flash`. Modelos já salvos e
