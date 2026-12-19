@@ -560,7 +560,8 @@ func (a *Agent) dispatchSubtasks(ctx context.Context) ([]model.LlmComment, error
 		batchStart := a.args.CommentCollector.Snapshot()
 
 		n, budgetHit, checkpoints, err := a.dispatchBatch(ctx, bi, batch)
-		// Even a cancelled batch with no completed files can have pending comments.
+		// dispatchBatch has joined all submitters. Even files without a
+		// checkpoint can still have pending comments when cancelled.
 		if a.args.CommentWorkerPool != nil {
 			a.args.CommentWorkerPool.Await()
 		}
@@ -602,6 +603,7 @@ type batchCheckpoint struct {
 }
 
 // recordBatchCheckpoints persists safe per-file comments after batch dedup.
+// The caller must drain the comment pool before we snapshot the collector.
 // New same-file groups use the canonical result. Reused items keep their source
 // checkpoint, and cross-file groups keep raw per-file comments so invalidating
 // one file cannot erase another file's finding on resume.
