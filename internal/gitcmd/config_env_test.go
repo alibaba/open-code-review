@@ -5,6 +5,7 @@ package gitcmd
 
 import (
 	"os"
+	"runtime"
 	"testing"
 )
 
@@ -77,4 +78,22 @@ func TestRepairInheritedConfigEnv(t *testing.T) {
 			}
 		}
 	})
+}
+
+func TestRepairInheritedConfigEnvWindowsCase(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("Windows environment names are case-insensitive")
+	}
+	t.Setenv("Git_Config_Count", "1")
+	t.Setenv("Git_Config_Value_0", "false")
+	t.Setenv("Git_Config_Key_0", "")
+	if err := os.Unsetenv("Git_Config_Key_0"); err != nil {
+		t.Fatal(err)
+	}
+	if err := RepairInheritedConfigEnv(); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := os.LookupEnv("GIT_CONFIG_COUNT"); ok {
+		t.Fatal("mixed-case incomplete index kept GIT_CONFIG_COUNT")
+	}
 }

@@ -27,6 +27,9 @@ func RepairInheritedConfigEnv() error {
 			if err := os.Unsetenv("GIT_CONFIG_COUNT"); err != nil {
 				return fmt.Errorf("repair inherited Git config environment: %w", err)
 			}
+			if _, stillSet := os.LookupEnv("GIT_CONFIG_COUNT"); stillSet {
+				return fmt.Errorf("repair inherited Git config environment: unable to unset GIT_CONFIG_COUNT while its indexed keys are missing")
+			}
 			return nil
 		}
 	}

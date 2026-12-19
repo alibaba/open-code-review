@@ -27,6 +27,8 @@ func ResultRoot(ctx context.Context, cwd string, args []string) (string, error) 
 		defer cancel()
 		cmd := exec.CommandContext(probe, "git", "-C", root, "rev-parse", "--show-toplevel")
 		cmd.WaitDelay = time.Second
+		// Hosts may strip GIT_CONFIG_KEY_n while keeping GIT_CONFIG_COUNT; Git rejects that incomplete index.
+		cmd.Env = append(cmd.Environ(), "GIT_CONFIG_COUNT=0")
 		out, err := cmd.Output()
 		if err != nil {
 			return "", fmt.Errorf("resolve review root: %w", err)
