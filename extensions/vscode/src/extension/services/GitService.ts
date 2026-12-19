@@ -283,7 +283,9 @@ export class GitService {
         // with "-" can never parse as a git option.
         const out = await runGit(root, ['rev-parse', '--verify', '--end-of-options', `${commit}^`]);
         hasParent = Boolean(out.trim());
-      } catch { /* root commit or unresolvable ref */ }
+      } catch (e) {
+        this.trace(`hasParentCommit(${commit}): ${e instanceof Error ? e.message : String(e)}`);
+      }
     }
     // Only a positive result is immutable. A false result can be a transient
     // git failure, so it must not stick for the session.

@@ -158,6 +158,15 @@ describe('GitService commit-mode diffs', () => {
     expect((right as { ref: string }).ref).toBe(rootSha);
   });
 
+  it('traces a git failure instead of silently swallowing it', async () => {
+    await commitFile('root.ts', false);
+    const appendLine = jest.fn();
+    const service = new GitService({ appendLine } as unknown as vscode.OutputChannel);
+
+    await expect((service as unknown as { hasParentCommit(c: string): Promise<boolean> }).hasParentCommit('not-a-real-commit')).resolves.toBe(false);
+    expect(appendLine).toHaveBeenCalledWith(expect.stringContaining('hasParentCommit(not-a-real-commit):'));
+  });
+
   it('keeps parent-relative refs and label for commits with a parent', async () => {
     await commitFile('file.ts', false);
     const childSha = await commitFile('file.ts', true);
