@@ -210,6 +210,16 @@ func (s *ResumeState) applySessionStart(rec resumeRecord) {
 	}
 }
 
+// ResumeCommandName names the command that resumes a session with the given
+// review mode: full-file scan sessions resume through `ocr scan`, every other
+// mode through `ocr review`.
+func ResumeCommandName(reviewMode string) string {
+	if reviewMode == ReviewModeFullScan {
+		return "ocr scan"
+	}
+	return "ocr review"
+}
+
 // CompletedCount returns the number of file-level checkpoints replay recovered.
 // Review reuse is narrower — see ReusableItem — while scan, having no manifest
 // to consult, reuses exactly these.

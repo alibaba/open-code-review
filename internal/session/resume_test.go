@@ -928,3 +928,21 @@ func TestValidateScanOptions_RejectsWholeRepoScopeMismatch(t *testing.T) {
 		t.Fatalf("error = %q, want whole-repo scope in message", err.Error())
 	}
 }
+
+func TestResumeCommandName(t *testing.T) {
+	for _, tc := range []struct {
+		mode string
+		want string
+	}{
+		{ReviewModeFullScan, "ocr scan"},
+		{ReviewModeCommit, "ocr review"},
+		{ReviewModeRange, "ocr review"},
+		{ReviewModeWorkspace, "ocr review"},
+		{"", "ocr review"},
+		{"something-new", "ocr review"},
+	} {
+		if got := ResumeCommandName(tc.mode); got != tc.want {
+			t.Errorf("ResumeCommandName(%q) = %q, want %q", tc.mode, got, tc.want)
+		}
+	}
+}

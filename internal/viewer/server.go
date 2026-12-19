@@ -14,6 +14,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/alibaba/open-code-review/internal/session"
 )
 
 //go:embed templates/*.html static/style.css static/pager.js static/a11y.js static/session.js static/repos.js static/sessions.js static/icons/*.svg
@@ -453,6 +455,7 @@ func parseTemplate(name string) (*template.Template, error) {
 			}
 		},
 		"numberedCodeLines": numberedCodeLines,
+		"resumeCommand":     session.ResumeCommandName,
 	}
 	// Keep page-specific breadcrumb definitions isolated from other pages.
 	return template.New(name).Funcs(funcMap).ParseFS(assets, "templates/"+name, "templates/app-header.html", "templates/pager.html")

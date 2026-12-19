@@ -627,6 +627,29 @@ h3 {
 .file-list li:last-child { border-bottom: none; }
 .file-list li:hover { background: var(--accent-soft); }
 
+/* ── Failed Files ── */
+.failed-file-item {
+    flex-wrap: wrap;
+}
+.failed-file-item .failed-file-path {
+    color: var(--text-strong);
+    overflow-wrap: anywhere;
+}
+.failed-file-item .failed-file-error {
+    color: var(--badge-error-fg);
+    font-size: 0.75rem;
+    flex: 1;
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.failed-file-hint {
+    margin: 0.6rem 0 0;
+    font-size: 0.78rem;
+    color: var(--text-muted);
+}
+
 /* ── Conversations Section ── */
 .conversations { margin-top: 0.75rem; }
 

@@ -191,3 +191,63 @@ func TestEmbeddedAssetsHaveNoTerminators(t *testing.T) {
 		})
 	}
 }
+
+// TestExportSession_FailedFiles checks the session page's Failed Files
+// section: every file whose review failed is listed with its error, and the
+// re-run hint names the command that resumes the session.
+func TestExportSession_FailedFiles(t *testing.T) {
+	failedA := `{"type":"review_item_failed","timestamp":"2025-06-10T08:01:00Z","filePath":"a.go","newPath":"a.go","fingerprint":"fp-a","error":"rate limited"}`
+	failedB := `{"type":"review_item_failed","timestamp":"2025-06-10T08:02:00Z","filePath":"b.go","newPath":"b.go","fingerprint":"fp-b","error":"timeout after retries"}`
+	root := sessionFixture(t, fixtureStart, fixtureComment, failedA, failedB, fixtureEnd)
+
+	var buf bytes.Buffer
+	if err := ExportSession(&buf, root, "repo", "sess1"); err != nil {
+		t.Fatalf("ExportSession: %v", err)
+	}
+	body := buf.String()
+
+	for _, want := range []string{
+		"Failed Files",     // the section header
+		"2 files</span>",   // count badge
+		"failed-file-path", // one entry per failed file
+		"a.go",
+		"b.go",
+		"rate limited",
+		"timeout after retries",
+		"ocr review --resume sess1", // commit-mode sessions resume through review
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("export missing %q", want)
+		}
+	}
+}
+
+// TestExportSession_NoFailedFiles keeps a healthy session from growing an
+// empty Failed Files section.
+func TestExportSession_NoFailedFiles(t *testing.T) {
+	root := sessionFixture(t, fixtureStart, fixtureComment, fixtureEnd)
+
+	var buf bytes.Buffer
+	if err := ExportSession(&buf, root, "repo", "sess1"); err != nil {
+		t.Fatalf("ExportSession: %v", err)
+	}
+	if strings.Contains(buf.String(), `id="failed-files"`) {
+		t.Error("healthy session rendered a Failed Files section")
+	}
+}
+
+// TestExportSession_FailedFilesScanMode pins the mode-dependent half of the
+// re-run hint: full-scan sessions resume through `ocr scan`.
+func TestExportSession_FailedFilesScanMode(t *testing.T) {
+	start := `{"type":"session_start","timestamp":"2025-06-10T08:00:00Z","cwd":"/home/dev/proj","reviewMode":"full_scan","scanPaths":["internal"]}`
+	failed := `{"type":"review_item_failed","timestamp":"2025-06-10T08:01:00Z","filePath":"a.go","fingerprint":"fp-a","error":"boom"}`
+	root := sessionFixture(t, start, failed, fixtureEnd)
+
+	var buf bytes.Buffer
+	if err := ExportSession(&buf, root, "repo", "sess1"); err != nil {
+		t.Fatalf("ExportSession: %v", err)
+	}
+	if !strings.Contains(buf.String(), "ocr scan --resume sess1") {
+		t.Error("scan session hint did not name `ocr scan --resume`")
+	}
+}
