@@ -137,7 +137,7 @@ func (p *FileFindProvider) listGitFiles(parentCtx context.Context) ([]string, er
 	if ref := p.FileReader.Ref; ref != "" {
 		args = []string{"-c", "core.quotepath=false", "ls-tree", "-r", "--name-only", "--end-of-options", ref}
 	} else {
-		args = []string{"-c", "core.quotepath=false", "ls-files", "--cached", "--others", "--exclude-standard"}
+		args = []string{"-c", "core.quotepath=false", "ls-files", "--cached", "--others", "--exclude-standard", "--deduplicate"}
 	}
 
 	if p.FileReader.Runner != nil {
