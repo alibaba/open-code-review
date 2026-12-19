@@ -168,6 +168,7 @@ func TestSummaryCachePublication(t *testing.T) {
 	read := func() *summaryCache {
 		t.Helper()
 		c := loadSummaryCache(dir, repo)
+		c.cacheBefore = time.Now().Add(time.Hour).UnixNano()
 		if _, err := c.lookup(path, "a"); err != nil {
 			t.Fatal(err)
 		}
@@ -218,19 +219,24 @@ func TestSummaryCachePublication(t *testing.T) {
 func TestSummaryCacheStampCollision(t *testing.T) {
 	repo, dir := cacheFixture(t)
 	path := filepath.Join(dir, "a.jsonl")
-	for _, part := range []string{"start", "end"} {
-		data := cacheStart + strings.Repeat(" ", 4096) + "\n" + cacheEnd
+	pad := strings.Repeat(" ", 1024) + "\n"
+	for _, part := range []string{"start", "middle", "end"} {
+		data := cacheStart + pad + `{"type":"review_item_done","comments":[{}]}` + "\n" + pad + cacheEnd
 		if err := os.WriteFile(path, []byte(data), 0600); err != nil {
 			t.Fatal(err)
 		}
 		c := loadSummaryCache(dir, repo)
+		c.cacheBefore = time.Now().Add(time.Hour).UnixNano()
 		if _, err := c.lookup(path, "a"); err != nil {
 			t.Fatal(err)
 		}
 		old := c.Entries["a"]
-		if part == "start" {
+		switch part {
+		case "start":
 			data = strings.Replace(data, "main", "next", 1)
-		} else {
+		case "middle":
+			data = strings.Replace(data, "[{}]", "[  ]", 1)
+		case "end":
 			data = strings.Replace(data, "session_end", "session_bad", 1)
 		}
 		if err := os.WriteFile(path, []byte(data), 0600); err != nil {
@@ -248,14 +254,64 @@ func TestSummaryCacheStampCollision(t *testing.T) {
 		// Simulate a filesystem reporting identical metadata for both writes.
 		old.Stamp.identity = stamp.identity
 		old.Stamp.Modified = stamp.Modified
+		if part == "middle" {
+			if old.Stamp != stamp || old.Summary.TotalComments != 1 {
+				t.Fatal("expected matching stamp and one cached comment")
+			}
+			c.cacheBefore = stamp.Changed
+		}
+		c.Entries = make(map[string]cachedSummary)
 		c.previous = map[string]cachedSummary{"a": old}
 		s, err := c.lookup(path, "a")
 		if err != nil {
 			t.Fatal(err)
 		}
+		if part == "middle" && (s.TotalComments != 0 || len(c.Entries) != 0) {
+			t.Fatal("reused or cached a same-tick middle edit")
+		}
 		if part == "start" && s.GitBranch != "next" || part == "end" && !s.Aborted {
 			t.Errorf("stale %s record", part)
 		}
+	}
+}
+
+func TestSummaryCacheForeignFormat(t *testing.T) {
+	repo, dir := cacheFixture(t)
+	path := filepath.Join(dir, "a.jsonl")
+	if err := os.WriteFile(path, []byte(cacheEnd), 0600); err != nil {
+		t.Fatal(err)
+	}
+	c := loadSummaryCache(dir, repo)
+	if _, err := c.lookup(path, "a"); err != nil {
+		t.Fatal(err)
+	}
+	c.Format = "foreign"
+	c.save(dir)
+	if _, err := os.Stat(filepath.Join(dir, summaryCacheName)); err != nil {
+		t.Fatal(err)
+	}
+	if len(loadSummaryCache(dir, repo).previous) != 0 {
+		t.Fatal("loaded incompatible stamp format")
+	}
+}
+
+func TestSummaryCacheInterruptedPublish(t *testing.T) {
+	repo, dir := cacheFixture(t)
+	path := filepath.Join(dir, summaryCacheName)
+	if err := os.WriteFile(path+".tmp", []byte("interrupted"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "a.jsonl"), []byte(cacheEnd), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ListSessionsCached(repo); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(path + ".tmp"); !os.IsNotExist(err) {
+		t.Fatal("interrupted write left behind")
+	}
+	if len(loadSummaryCache(dir, repo).previous) != 1 {
+		t.Fatal("did not recover")
 	}
 }
 
@@ -267,6 +323,8 @@ func BenchmarkSessionListing(b *testing.B) {
 			b.Fatal(err)
 		}
 	}
+	// Benchmark settled history, outside the timestamp collision window.
+	time.Sleep(time.Second)
 	for _, mode := range []string{"scan", "cold", "warm", "changed"} {
 		b.Run(mode, func(b *testing.B) {
 			if _, err := ListSessionsCached(repo); err != nil {

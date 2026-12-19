@@ -11,10 +11,14 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
+	"time"
 )
 
 // Bump the version when the summary format or record interpretation changes.
 const summaryCacheName = ".ocr-list-v1.cache"
+const stampFormat = "v2/" + runtime.GOOS
+const sampleSize = 1024
 
 type identity struct {
 	Device, File uint64
@@ -35,15 +39,18 @@ func stampJournal(f *os.File) (journalStamp, bool) {
 		return journalStamp{}, false
 	}
 	id, ok := journalIdentity(f, info)
-	if !ok {
+	if !ok || id == (identity{}) {
 		return journalStamp{}, false
 	}
 	// A same-tick rewrite can preserve every timestamp. Sample both ends
 	// without moving the parser's cursor. Edits confined to the middle
 	// still rely on the metadata changing.
-	var buf [1024]byte
+	var buf [sampleSize]byte
 	n := min(info.Size(), int64(len(buf)))
-	first := min(n, 512)
+	first := n
+	if info.Size() > sampleSize {
+		first = sampleSize / 2
+	}
 	if _, err := f.ReadAt(buf[:first], 0); err != nil {
 		return journalStamp{}, false
 	}
@@ -61,17 +68,23 @@ type cachedSummary struct {
 }
 
 type summaryCache struct {
-	Repo       string
-	Entries    map[string]cachedSummary
-	dirty      bool
-	incomplete bool
-	source     os.FileInfo
-	previous   map[string]cachedSummary
+	Format      string
+	Repo        string
+	Entries     map[string]cachedSummary
+	cacheBefore int64
+	dirty       bool
+	incomplete  bool
+	source      os.FileInfo
+	previous    map[string]cachedSummary
 }
 
 func loadSummaryCache(dir, repo string) *summaryCache {
 	path := filepath.Join(dir, summaryCacheName)
-	c := &summaryCache{Repo: repo, Entries: make(map[string]cachedSummary)}
+	c := &summaryCache{
+		Format: stampFormat, Repo: repo,
+		Entries:     make(map[string]cachedSummary),
+		cacheBefore: time.Now().Add(-time.Second).UnixNano(),
+	}
 	fi, err := os.Lstat(path)
 	if os.IsNotExist(err) {
 		return c
@@ -94,7 +107,7 @@ func loadSummaryCache(dir, repo string) *summaryCache {
 	}
 	var old summaryCache
 	if len(b) > 4 && binary.LittleEndian.Uint32(b) == crc32.ChecksumIEEE(b[4:]) &&
-		json.Unmarshal(b[4:], &old) == nil && old.Repo == repo {
+		json.Unmarshal(b[4:], &old) == nil && old.Format == stampFormat && old.Repo == repo {
 		c.previous = old.Entries
 	}
 	return c
@@ -110,9 +123,11 @@ func (c *summaryCache) lookup(path, id string) (*Summary, error) {
 	before, ok := stampJournal(f)
 	if !ok {
 		c.incomplete = true
-		return readOpenSummary(f, id, c.Repo, nil)
 	}
-	if entry, found := c.previous[id]; found && entry.Stamp == before && entry.Summary.FilePath == path {
+	// A change time rounded down to seconds can cover multiple writes.
+	// Wait out that tick before trusting a partially sampled journal.
+	stable := ok && (before.Size <= sampleSize || before.Changed < c.cacheBefore)
+	if entry, found := c.previous[id]; stable && found && entry.Stamp == before && entry.Summary.FilePath == path {
 		c.Entries[id] = entry
 		return &entry.Summary, nil
 	}
@@ -121,7 +136,7 @@ func (c *summaryCache) lookup(path, id string) (*Summary, error) {
 		c.incomplete = true
 		return nil, err
 	}
-	if !s.Running && !s.Aborted {
+	if stable && !s.Running && !s.Aborted {
 		if after, valid := stampJournal(f); valid && before == after {
 			c.Entries[id] = cachedSummary{before, *s}
 			c.dirty = true
@@ -138,6 +153,7 @@ func (c *summaryCache) save(dir string) {
 		return
 	}
 	path := filepath.Join(dir, summaryCacheName)
+	// Unlinking the guard could split concurrent publishers across two locks.
 	guard, err := os.OpenFile(path+".guard", os.O_CREATE|os.O_RDWR, 0600)
 	if err != nil {
 		return
@@ -155,6 +171,12 @@ func (c *summaryCache) save(dir string) {
 	} else if err != nil || !os.SameFile(c.source, current) || !current.ModTime().Equal(c.source.ModTime()) || current.Size() != c.source.Size() {
 		return
 	}
+	// Only the guard holder uses this name. Reclaim an interrupted write
+	// without sweeping unrelated files or following symlinks.
+	tmpPath := path + ".tmp"
+	if info, err := os.Lstat(tmpPath); err == nil && info.Mode().IsRegular() {
+		_ = os.Remove(tmpPath)
+	}
 	if len(c.Entries) == 0 {
 		_ = os.Remove(path)
 		return
@@ -163,7 +185,7 @@ func (c *summaryCache) save(dir string) {
 	if err != nil {
 		return
 	}
-	tmp, err := os.CreateTemp(dir, ".ocr-list-*")
+	tmp, err := os.OpenFile(tmpPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 	if err != nil {
 		return
 	}
@@ -173,6 +195,7 @@ func (c *summaryCache) save(dir string) {
 		_, err = tmp.Write(data)
 	}
 	if closeErr := tmp.Close(); err == nil && closeErr == nil {
+		// Publication is optional. Keep the old snapshot if replacement fails.
 		_ = os.Rename(tmp.Name(), path)
 	}
 }
