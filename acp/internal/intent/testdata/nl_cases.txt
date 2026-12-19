@@ -66,6 +66,11 @@ input: 扫描整个仓库
 reply: {"action":"scan","scan":{}}
 argv: scan --format json --audience human --color never
 
+-- review one file is a scan
+input: Review lib/pricing.py
+reply: {"action":"scan","scan":{"paths":["lib/pricing.py"]}}
+argv: scan --path lib/pricing.py --format json --audience human --color never
+
 -- clarify missing refs
 input: 比较两个分支
 reply: {"action":"clarify","question":"Which two refs should I compare?","missing":["from","to"],"review":{"type":"range"}}

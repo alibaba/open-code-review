@@ -45,7 +45,7 @@ func TestSubmitIntentToolSchema(t *testing.T) {
 }
 
 func TestBuildUserPromptWithoutState(t *testing.T) {
-	if got := buildUserPrompt("hello", nil); got != "User request:\nhello" {
+	if got := buildUserPrompt("hello", nil, ""); got != "User request:\nhello" {
 		t.Fatalf("prompt = %q", got)
 	}
 }
