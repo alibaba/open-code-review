@@ -20,6 +20,9 @@ const (
 	KindClarify
 	// KindReject means the prompt is invalid or out of scope.
 	KindReject
+	// KindAnswer means the parser replied to a question about the previous
+	// turn's delivered result; no process may start.
+	KindAnswer
 )
 
 // Clarify is a question plus the slots that are still missing.
@@ -34,13 +37,19 @@ type Reject struct {
 	Hint   string
 }
 
-// Result is the three-state parse outcome. Exactly one payload is set, matching Kind.
+// Answer is the grounded reply to a question about the previous turn's result.
+type Answer struct {
+	Text string
+}
+
+// Result is the parse outcome. Exactly one payload is set, matching Kind.
 type Result struct {
 	Kind    Kind
 	Review  *contract.ReviewIntent
 	Scan    *contract.ScanIntent
 	Clarify *Clarify
 	Reject  *Reject
+	Answer  *Answer
 }
 
 // IntentResult wraps a runnable intent.
@@ -56,4 +65,9 @@ func ClarifyResult(question string, missing ...string) Result {
 // RejectResult refuses the prompt with an actionable hint.
 func RejectResult(reason, hint string) Result {
 	return Result{Kind: KindReject, Reject: &Reject{Reason: reason, Hint: hint}}
+}
+
+// AnswerResult replies to a question about the previous turn's result.
+func AnswerResult(text string) Result {
+	return Result{Kind: KindAnswer, Answer: &Answer{Text: text}}
 }

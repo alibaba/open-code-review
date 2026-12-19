@@ -80,3 +80,8 @@ kind: reject
 input: 帮我修复这些问题
 reply: {"action":"reject","reason":"this adapter only reviews; it does not edit code","hint":"Ask for a review instead."}
 kind: reject
+
+-- answer without a previous result is refused
+input: What did the last review actually verify?
+reply: {"action":"answer","answer":"It verified the error handling."}
+kind: reject

@@ -17,10 +17,25 @@ type Pending struct {
 	Missing    []string
 }
 
-// State holds at most one pending clarification.
+// maxLastResultDigest bounds the report excerpt kept per session so the
+// parsing prompt stays small no matter how large the delivered report is.
+const maxLastResultDigest = 4000
+
+// LastResult records the operation whose formatted report was most recently
+// delivered to the user, plus a capped excerpt of that report. It gives the
+// parser the context to treat questions about the report as follow-ups
+// instead of unrelated conversation.
+type LastResult struct {
+	Operation string // "review" or "scan"
+	Digest    string // capped excerpt of the delivered report
+}
+
+// State holds at most one pending clarification and the most recently
+// delivered result.
 type State struct {
 	mu      sync.Mutex
 	pending *Pending
+	last    *LastResult
 }
 
 // NewState returns an empty clarification state.
@@ -45,7 +60,32 @@ func (s *State) setPending(p *Pending) {
 	s.pending = clonePending(p)
 }
 
-// Clear drops the clarification when a command ends or is replaced.
+// SetLastResult records the delivered report, truncated to the digest limit.
+func (s *State) SetLastResult(operation, digest string) {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.last = &LastResult{Operation: operation, Digest: truncateRunes(digest, maxLastResultDigest)}
+}
+
+// LastResult returns a copy of the recorded report, or nil.
+func (s *State) LastResult() *LastResult {
+	if s == nil {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.last == nil {
+		return nil
+	}
+	c := *s.last
+	return &c
+}
+
+// Clear drops the clarification when a command ends or is replaced. The
+// recorded result survives: follow-up questions still refer to it.
 func (s *State) Clear() {
 	if s == nil {
 		return
@@ -53,6 +93,17 @@ func (s *State) Clear() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.pending = nil
+}
+
+func truncateRunes(s string, max int) string {
+	if max <= 0 {
+		return ""
+	}
+	r := []rune(s)
+	if len(r) <= max {
+		return s
+	}
+	return string(r[:max])
 }
 
 func clonePending(p *Pending) *Pending {

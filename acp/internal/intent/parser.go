@@ -16,6 +16,7 @@ const (
 	actionScan    = "scan"
 	actionClarify = "clarify"
 	actionReject  = "reject"
+	actionAnswer  = "answer"
 
 	reviewWorkspace = "workspace"
 	reviewRange     = "range"

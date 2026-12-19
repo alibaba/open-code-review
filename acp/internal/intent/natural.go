@@ -133,6 +133,20 @@ func (p *Parser) applyRaw(ctx context.Context, st *State, raw *rawIntent) (Resul
 		p.clearPending(st)
 		return RejectResult(raw.Reason, raw.Hint), nil
 
+	case actionAnswer:
+		if st.LastResult() == nil {
+			p.clearPending(st)
+			return RejectResult("there is no previous result to answer questions about",
+				"Run /review or /scan first, then ask about its result."), nil
+		}
+		if strings.TrimSpace(raw.Answer) == "" {
+			p.clearPending(st)
+			return RejectResult("the LLM returned answer without text",
+				"Try again, or use /review or /scan."), nil
+		}
+		p.clearPending(st)
+		return AnswerResult(raw.Answer), nil
+
 	default:
 		p.clearPending(st)
 		return RejectResult("the LLM returned an unknown action: "+raw.Action,
