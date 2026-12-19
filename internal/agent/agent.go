@@ -1408,8 +1408,8 @@ func resumedFromSession(resume *session.ResumeState) string {
 
 // buildMainTaskMessages renders the MAIN_TASK messages for one review round.
 // planResult is "" for round 2+ (stripped via stripEmptyPlanBlock).
-// confirmed is "" on round 1 (stripped via stripEmptyConfirmedBlock).
-func (a *Agent) buildMainTaskMessages(rule, changeFiles, diffs, planResult, confirmed string) []llm.Message {
+// reported is "" on round 1 (stripped via stripEmptyReportedBlock).
+func (a *Agent) buildMainTaskMessages(rule, changeFiles, diffs, planResult, reported string) []llm.Message {
 	rawMsgs := a.args.Template.MainTask.Messages
 	replacer := strings.NewReplacer(
 		"{{current_system_date_time}}", a.currentDate,
@@ -1418,7 +1418,7 @@ func (a *Agent) buildMainTaskMessages(rule, changeFiles, diffs, planResult, conf
 		"{{diffs}}", diffs,
 		"{{requirement_background}}", a.args.Background,
 		"{{plan_guidance}}", planResult,
-		"{{confirmed_comments}}", confirmed,
+		"{{reported_comments}}", reported,
 	)
 	messages := make([]llm.Message, 0, len(rawMsgs))
 	for _, m := range rawMsgs {
@@ -1426,8 +1426,8 @@ func (a *Agent) buildMainTaskMessages(rule, changeFiles, diffs, planResult, conf
 		if planResult == "" {
 			content = stripEmptyPlanBlock(content)
 		}
-		if confirmed == "" {
-			content = stripEmptyConfirmedBlock(content)
+		if reported == "" {
+			content = stripEmptyReportedBlock(content)
 		}
 		messages = append(messages, llm.NewTextMessage(m.Role, replacer.Replace(content)))
 	}
@@ -1569,7 +1569,7 @@ func (a *Agent) executeGroupSubtask(ctx context.Context, g FileGroup) (bool, *su
 	}
 
 	var (
-		confirmed []model.LlmComment
+		reported  []model.LlmComment
 		lastStop  *subtaskStop
 		completed bool
 	)
@@ -1596,8 +1596,8 @@ func (a *Agent) executeGroupSubtask(ctx context.Context, g FileGroup) (bool, *su
 			roundPlan = ""
 		}
 
-		confirmedText := buildConfirmedCommentsBlock(confirmed)
-		messages := a.buildMainTaskMessages(rule, changeFilesExcludingGroup, concatenatedDiffs, roundPlan, confirmedText)
+		reportedText := buildReportedCommentsBlock(reported)
+		messages := a.buildMainTaskMessages(rule, changeFilesExcludingGroup, concatenatedDiffs, roundPlan, reportedText)
 
 		// The generated plan can be larger than the remaining context. Preserve
 		// the complete diff rather than dropping an otherwise reviewable group.
@@ -1643,16 +1643,15 @@ func (a *Agent) executeGroupSubtask(ctx context.Context, g FileGroup) (bool, *su
 		}
 		a.executeGroupReviewFilter(ctx, g, baseline)
 
-		// Compute newly confirmed comments from this round.
-		var newlyConfirmed []model.LlmComment
+		var newlyReported []model.LlmComment
 		for _, d := range g.Diffs {
 			all := a.args.CommentCollector.CommentsForPath(d.NewPath)
 			if b := baseline[d.NewPath]; len(all) > b {
-				newlyConfirmed = append(newlyConfirmed, all[b:]...)
+				newlyReported = append(newlyReported, all[b:]...)
 			}
 			baseline[d.NewPath] = len(all)
 		}
-		confirmed = append(confirmed, newlyConfirmed...)
+		reported = append(reported, newlyReported...)
 
 		if !mainCompleted {
 			if mainStop == llmloop.StopTokenBudget {
@@ -1675,13 +1674,13 @@ func (a *Agent) executeGroupSubtask(ctx context.Context, g FileGroup) (bool, *su
 		}
 		completed = true
 
-		if len(newlyConfirmed) == 0 {
+		if len(newlyReported) == 0 {
 			fmt.Fprintf(stdout.Writer(), "[ocr] Round %d/%d added no new findings for group %q; stopping early\n", round, maxRounds, groupKey)
 			break
 		}
 
-		if len(confirmed) >= confirmedCap {
-			fmt.Fprintf(stdout.Writer(), "[ocr] Group %q reached %d confirmed findings; skipping further rounds\n", groupKey, len(confirmed))
+		if len(reported) >= reportedCap {
+			fmt.Fprintf(stdout.Writer(), "[ocr] Group %q reached %d reported findings; skipping further rounds\n", groupKey, len(reported))
 			break
 		}
 	}

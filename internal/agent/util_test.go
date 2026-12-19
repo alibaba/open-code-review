@@ -54,8 +54,8 @@ func TestStripEmptyPlanBlock(t *testing.T) {
 }
 
 func TestBuildMainTaskMessagesPreservesLiterals(test *testing.T) {
-	const sections = "### Review Plan\n{{plan_guidance}}\n\n### Previously Confirmed Findings\n{{confirmed_comments}}\n\n"
-	const diff = `+const text = "{{requirement_background}}|{{plan_guidance}}|{{confirmed_comments}}"`
+	const sections = "### Review Plan\n{{plan_guidance}}\n\n### Previously Reported Findings\n{{reported_comments}}\n\n"
+	const diff = `+const text = "{{requirement_background}}|{{plan_guidance}}|{{reported_comments}}"`
 	const background = "literal {{plan_guidance}}\n" + sections
 	reviewer := &Agent{args: Args{Background: background}}
 	reviewer.args.Template.MainTask.Messages = []template.ChatMessage{{
@@ -63,14 +63,14 @@ func TestBuildMainTaskMessagesPreservesLiterals(test *testing.T) {
 		Content: "{{diffs}}\n{{requirement_background}}\n" + sections + "{{diffs}}",
 	}}
 	for _, scenario := range []struct {
-		name, plan, confirmed, wantSections string
+		name, plan, reported, wantSections string
 	}{
 		{"empty", "", "", ""},
 		{"first round", "check changes", "", "### Review Plan\ncheck changes\n\n"},
-		{"later round", "", "already reported", "### Previously Confirmed Findings\nalready reported\n\n"},
+		{"later round", "", "already reported", "### Previously Reported Findings\nalready reported\n\n"},
 	} {
 		test.Run(scenario.name, func(test *testing.T) {
-			messages := reviewer.buildMainTaskMessages("", "", diff, scenario.plan, scenario.confirmed)
+			messages := reviewer.buildMainTaskMessages("", "", diff, scenario.plan, scenario.reported)
 			want := diff + "\n" + background + "\n" + scenario.wantSections + diff
 			if got := messages[0].ExtractText(); got != want {
 				test.Errorf("main message = %q, want %q", got, want)
