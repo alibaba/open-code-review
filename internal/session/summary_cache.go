@@ -135,9 +135,6 @@ func (c *summaryCache) lookup(path, id string) (*Summary, error) {
 	}
 	defer f.Close()
 	before, ok := stampJournal(f)
-	if !ok {
-		c.incomplete = true
-	}
 	// A change time rounded down to seconds can cover multiple writes.
 	// Wait out that tick before trusting a partially sampled journal.
 	stable := ok && (before.Size <= sampleSize || before.Changed < c.cacheBefore)
@@ -154,8 +151,6 @@ func (c *summaryCache) lookup(path, id string) (*Summary, error) {
 		if after, valid := stampJournal(f); valid && before == after {
 			c.Entries[id] = cachedSummary{before, *s}
 			c.dirty = true
-		} else {
-			c.incomplete = true
 		}
 	}
 	return s, nil

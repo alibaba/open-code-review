@@ -129,6 +129,11 @@ func listSessions(repoDir string, cached bool) ([]Summary, error) {
 	if err != nil {
 		return nil, err
 	}
+	// Bind publication to the snapshot preceding this directory scan.
+	var cache *summaryCache
+	if cached {
+		cache = loadSummaryCache(dir, repoDir)
+	}
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -139,10 +144,6 @@ func listSessions(repoDir string, cached bool) ([]Summary, error) {
 			return []Summary{}, nil
 		}
 		return nil, fmt.Errorf("read sessions dir %q: %w", dir, err)
-	}
-	var cache *summaryCache
-	if cached {
-		cache = loadSummaryCache(dir, repoDir)
 	}
 	summaries := make([]Summary, 0, len(entries))
 	for _, entry := range entries {

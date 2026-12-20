@@ -260,16 +260,10 @@ func removeSessionSidecars(jsonlPath string) {
 			return
 		}
 		delete(c.Entries, id)
-		c.dirty = true
-		if c.save(dir) {
-			return
-		}
 	}
-	// If pruning fails, discard the snapshot rather than retaining deleted metadata.
-	path := filepath.Join(dir, summaryCacheName)
-	if current, err := os.Lstat(path); err == nil && os.SameFile(c.source, current) {
-		_ = os.Remove(path)
-	}
+	// A busy publisher can defer pruning until the next directory scan.
+	c.dirty = true
+	c.save(dir)
 }
 
 // resolveLocationPath rebuilds a Location's path from its parts and checks the two agree.

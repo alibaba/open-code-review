@@ -182,6 +182,52 @@ func TestSummaryCacheDeletePreservesOtherHits(t *testing.T) {
 	}
 }
 
+func TestSummaryCacheUnstampable(t *testing.T) {
+	repo, dir := cacheFixture(t)
+	path := filepath.Join(dir, "done.jsonl")
+	if err := os.WriteFile(path, []byte(cacheEnd), 0600); err != nil {
+		t.Fatal(err)
+	}
+	c := loadSummaryCache(dir, repo)
+	if _, err := c.lookup(os.DevNull, "empty"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.lookup(path, "done"); err != nil {
+		t.Fatal(err)
+	}
+	if !c.save(dir) || len(loadSummaryCache(dir, repo).previous) != 1 {
+		t.Fatal("uncacheable journal blocked completed session")
+	}
+}
+
+func TestSummaryCacheTruncated(t *testing.T) {
+	repo, dir := cacheFixture(t)
+	path := filepath.Join(dir, "a.jsonl")
+	if err := os.WriteFile(path, []byte(cacheStart+`{"type":"session_en`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.OpenFile(sessionLockPath(path), os.O_CREATE|os.O_RDWR, 0600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if err := lockExclusive(f); err != nil {
+		t.Fatal(err)
+	}
+	for _, held := range []bool{true, false} {
+		if !held {
+			unlock(f)
+		}
+		rows, err := ListSessionsCached(repo)
+		if err != nil || len(rows) != 1 || rows[0].Running != held || rows[0].Aborted == held {
+			t.Fatalf("held=%v: %+v %v", held, rows, err)
+		}
+		if _, err := os.Stat(filepath.Join(dir, summaryCacheName)); !os.IsNotExist(err) {
+			t.Fatal("cached truncated session")
+		}
+	}
+}
+
 func TestSummaryCachePublication(t *testing.T) {
 	repo, dir := cacheFixture(t)
 	path := filepath.Join(dir, "a.jsonl")
@@ -209,11 +255,15 @@ func TestSummaryCachePublication(t *testing.T) {
 	if got := loadSummaryCache(dir, repo).previous["a"].Summary.GitBranch; got != "next" {
 		t.Errorf("stale publisher won: %q", got)
 	}
+	empty := loadSummaryCache(dir, repo)
 	write("last")
 	stale = read()
 	write("done")
 	read().save(dir)
 	stale.save(dir)
+	if empty.save(dir) {
+		t.Fatal("stale empty scan removed newer snapshot")
+	}
 	if got := loadSummaryCache(dir, repo).previous["a"].Summary.GitBranch; got != "done" {
 		t.Errorf("lost update: %q", got)
 	}
@@ -240,7 +290,21 @@ func TestSummaryCachePublication(t *testing.T) {
 	if got := loadSummaryCache(dir, repo).previous["a"].Summary.GitBranch; got != "done" {
 		t.Fatalf("published while locked: %q", got)
 	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	removeSessionSidecars(path)
+	if _, err := os.Stat(cache); err != nil {
+		t.Errorf("delete bypassed publication lock: %v", err)
+	}
 	unlock(guard)
+	if rows, err := ListSessionsCached(repo); err != nil || len(rows) != 0 {
+		t.Fatalf("deleted journal returned: %v %v", rows, err)
+	}
+	if _, err := os.Stat(cache); !os.IsNotExist(err) {
+		t.Fatal("stale snapshot not pruned")
+	}
+	write("next")
 	if !read().save(dir) {
 		t.Fatal("publisher could not reacquire released guard")
 	}
