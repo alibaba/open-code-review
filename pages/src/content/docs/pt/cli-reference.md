@@ -880,10 +880,7 @@ Adicione ao seu profile do PowerShell uma linha que carregue `ocr.ps1` com dot-s
   tanto de `PLAN_MODE_LINE_THRESHOLD` (`50`, aplicado ao maior arquivo individual
   do grupo) quanto de `PLAN_MODE_GROUP_LINE_THRESHOLD` (`100`, aplicado ao
   volume de alterações somado de um grupo com 2+ arquivos).
-- Os arquivos são reunidos em grupos semânticos por uma chamada barata ao LLM, só com metadados,
-  antes da revisão, para que alterações relacionadas (handler + service + teste) sejam
-  revisadas em uma única conversa. Falhas no agrupamento recorrem silenciosamente
-  a um arquivo por grupo.
+- Por padrão, o `ocr review` só solicita uma chamada a `submit_review_groups` quando há pelo menos quatro arquivos para revisar e o agrupamento não é claro. A solicitação inclui todos os arquivos selecionados. Se falhar, vale a divisão local.
 - `--effort high` é a alavanca de qualidade mais barata quando uma revisão parece
   superficial; `--effort low` corta o custo mais ou menos pela metade em relação ao padrão quando você
   só quer uma verificação rápida.
