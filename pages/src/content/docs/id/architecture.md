@@ -80,17 +80,7 @@ Satu subtugas memiliki hingga **dua tahap**:
 
 ### Tahap 1 — Perencanaan (opsional) {#phase-1-plan-optional}
 
-`Template.PlanRequired` menentukan apakah tahap perencanaan diperlukan berdasarkan dua ambang:
-
-```go
-// PLAN_MODE_LINE_THRESHOLD = 50, PLAN_MODE_GROUP_LINE_THRESHOLD = 100
-if maxFileChanged >= PlanModeLineThreshold           { plan }  // one big rewrite
-if fileCount >= 2 && total >= PlanModeGroupLineThreshold { plan }  // several moderate files
-```
-
-Ambang per berkas berlaku jika satu berkas mengalami banyak perubahan. Ambang kelompok berlaku jika beberapa berkas dengan perubahan sedang secara keseluruhan perlu ditinjau dengan panduan terstruktur. Ambang kelompok sengaja dibuat lebih tinggi agar kelompok yang berisi beberapa berkas tidak selalu melalui tahap perencanaan.
-
-Untuk perubahan kecil, perencanaan hanya menambah waktu. OCR melewatinya tanpa pemberitahuan dan langsung menjalankan loop utama. Untuk perubahan lain, OCR melakukan **satu kali** pemanggilan LLM untuk `PLAN_TASK`. OCR tidak mengirim bidang `Tools` sehingga model tidak bisa memanggil alat pada tahap ini. Daftar alat hanya baca (`code_search`, `file_read`, `file_read_diff`, `file_find`, dipilih oleh `PLAN_TASK.tool_references` di `task_template.json`) disisipkan sebagai teks biasa melalui placeholder `{{plan_tools}}` dengan `formatToolDefs`. Dengan demikian, model tahu alat apa yang tersedia nanti. Model menghasilkan daftar periksa yang mengisi `{{plan_guidance}}` dalam prompt utama.
+Secara default, perencanaan peninjauan dinonaktifkan. Dengan `ocr review --plan`, OCR menentukan apakah setiap grup memerlukan perencanaan. Opsi ini hanya berlaku untuk peninjauan kali ini.
 
 ### Tahap 2 — Loop utama {#phase-2-main-loop}
 

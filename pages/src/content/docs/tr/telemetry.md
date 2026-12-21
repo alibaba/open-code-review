@@ -97,7 +97,7 @@ review.run
 ├── event.review.started                   (decision-point event)
 ├── event.grouping.skipped                 (when grouping is decided locally)
 ├── subtask.execute.group.<group-key1>
-│   ├── event.plan.skipped                 (when changes are below both thresholds)
+│   ├── event.plan.skipped                 (when --plan is enabled but skipped for this group)
 │   ├── event.plan.failed                  (when plan phase errored)
 │   ├── event.token.threshold.exceeded     (when prompt > 80% of max_tokens)
 │   ├── main.loop                          (one span per review round)
@@ -157,7 +157,7 @@ Olaylar karar noktalarında kısa ömürlü `event.<name>` span'leri olarak olu�
 | `no.files.changed` | Fark sıfır dosya içeriyor. |
 | `review.skipped` | Seçimden sonra incelenecek dosya kalmadı. Hem token sınırı hem de anlık görüntü boyutu sınırı nedeniyle dosyalar atlandıysa `reason` alanında `too_large` önceliklidir. İki neden için ayrı sayaçlar tutulur. |
 | `grouping.skipped` | OCR grupları yerel olarak belirledi. `strategy` değeri `bundle_all`, `per_file` veya karma gruplar için `local` olur. Tek dosya her zaman `per_file` olur ve terminale yazılmaz. |
-| `plan.skipped` | Grup iki plan eşiğinin de altında: en çok değişen dosyada `PLAN_MODE_LINE_THRESHOLD` değerinden az satır değişmiş ve 2+ dosyalı gruplarda toplam `PLAN_MODE_GROUP_LINE_THRESHOLD` altında. |
+| `plan.skipped` | Planlama `--plan` ile etkinleştirildi ancak bu grup için atlandı. |
 | `plan.failed` | Plan aşaması hata verdi; ana döngü plansız çalıştı. |
 | `token.threshold.exceeded` | İstem token sayısı, girdi tavanı `MAX_TOKENS` değerinin %80'ini aştı; grup atlandı. |
 | `subtask.error` | Grup alt görevi hata verdi; `Error` span durumuyla yayımlanır. |

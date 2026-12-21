@@ -197,21 +197,9 @@ Cara mengatasinya.
 - Pecah refaktor besar menjadi commit yang lebih kecil.
 - Gunakan mode `--commit` untuk meninjau rangkaian commit kecil satu per satu, alih-alih meninjaunya sekaligus dalam mode ruang kerja.
 
-### Tahap perencanaan lama sekali meski berkasnya kecil {#plan-phase-took-forever-and-the-file-is-small}
+### Bagaimana cara mengaktifkan perencanaan peninjauan? {#how-do-i-enable-review-planning}
 
-Jalankan `ocr review --preview` terlebih dahulu. Tahap perencanaan berjalan
-ketika **salah satu** ambang berikut tercapai.
-
-- Berkas terbesar di dalam grup mengalami perubahan sedikitnya
-  `PLAN_MODE_LINE_THRESHOLD` baris (default **50**), **atau**
-- Grup terdiri dari setidaknya dua berkas dan total `lines.changed` mencapai
-  `PLAN_MODE_GROUP_LINE_THRESHOLD` (default **100**).
-
-Berkas kecil tetap dapat menjalani tahap perencanaan jika tergabung dengan perubahan lain yang totalnya mencapai ambang. Ini disengaja karena perencanaan membantu
-untuk diff yang besar atau tersebar di banyak berkas. Diff kecil bisa saja
-berada di bawah kedua ambang. Perencanaan dikendalikan oleh template yang
-tertanam di OCR. Untuk mengubah perilaku dasarnya, ubah kode sumber lalu
-build ulang.
+Secara default, perencanaan peninjauan dinonaktifkan. Dengan `ocr review --plan`, OCR menentukan apakah setiap grup memerlukan perencanaan. Opsi ini hanya berlaku untuk peninjauan kali ini.
 
 ### “Max tool requests reached”
 
@@ -351,17 +339,7 @@ Beberapa pengaturan yang paling berpengaruh adalah:
   `low` = 1, `medium` (default) = 2, dan `high` = 3. Biaya kurang lebih
   sebanding dengan jumlah putaran. Opsi `--effort low` paling efektif
   menurunkan biaya, sedangkan `--effort high` paling mahal.
-- Tahap perencanaan aktif jika sedikitnya 50 baris berubah pada berkas terbesar di dalam grup, atau jika jumlah baris yang berubah pada grup berisi setidaknya dua berkas mencapai 100 atau lebih.
-  Tahap ini membutuhkan satu panggilan LLM tambahan per grup. **Menaikkan**
-  ambang tersebut menurunkan biaya, sedangkan menurunkannya membuat lebih
-  banyak grup melewati tahap perencanaan dan menaikkan biaya. Nilai nol
-  berperilaku berbeda untuk kedua pengaturan. `PLAN_MODE_LINE_THRESHOLD`
-  bernilai `0` atau kurang berarti *selalu jalankan perencanaan*. Ini
-  pengaturan termahal. Sebaliknya, `PLAN_MODE_GROUP_LINE_THRESHOLD` bernilai
-  `0` menonaktifkan pemeriksaan ambang grup. Dengan begitu, panggilan
-  perencanaan dapat dihemat jika ambang grup semula menjadi satu-satunya
-  pemicu. Lihat “Tahap perencanaan lama sekali meski berkasnya kecil” di
-  atas untuk aturan pemicu.
+- Perencanaan dapat memperpanjang waktu peninjauan dan meningkatkan penggunaan token. Jika tidak diperlukan, jangan gunakan `--plan`.
 - `MAX_TOOL_REQUEST_TIMES = 100` menyediakan banyak putaran. Model yang
   memakai semua putaran akan menghasilkan percakapan yang lebih panjang
   (lebih banyak token) dibandingkan model yang selesai dalam tiga putaran.

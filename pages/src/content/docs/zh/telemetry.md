@@ -80,7 +80,7 @@ review.run
 ├── event.review.started                   (decision-point event)
 ├── event.grouping.skipped                 (when grouping is decided locally)
 ├── subtask.execute.group.<group-key1>
-│   ├── event.plan.skipped                 (when changes are below both thresholds)
+│   ├── event.plan.skipped                 (when --plan is enabled but skipped for this group)
 │   ├── event.plan.failed                  (when plan phase errored)
 │   ├── event.token.threshold.exceeded     (when prompt > 80% of max_tokens)
 │   ├── main.loop                          (one span per review round)
@@ -142,7 +142,7 @@ OCR 通过 OTel meter 记录数值 metric——计数与直方图，由 collecto
 | `no.files.changed` | diff 解析出零文件。 |
 | `review.skipped` | 筛选后没有文件可评审。如果既有文件超过 token 上限，又有文件超过快照大小上限，`reason` 优先报告 `too_large`，两类文件分别计数。 |
 | `grouping.skipped` | OCR 已在本地完成分组。`strategy` 为 `bundle_all`、`per_file` 或混合分组的 `local`。单文件恒为 `per_file`，终端不打印。 |
-| `plan.skipped` | 某组低于两个 plan 阈值：其最大文件的变更行数少于 `PLAN_MODE_LINE_THRESHOLD`，且（对 2 个以上文件的组）合计变更行数低于 `PLAN_MODE_GROUP_LINE_THRESHOLD`。 |
+| `plan.skipped` | 已通过 `--plan` 开启评审规划，但该组跳过了规划。 |
 | `plan.failed` | plan 阶段出错；main 循环无 plan 运行。 |
 | `token.threshold.exceeded` | prompt token > `MAX_TOKENS`（输入上限）的 80 %；该组被跳过。 |
 | `subtask.error` | 某 per-group 子任务出错——以 `Error` span 状态发出。 |

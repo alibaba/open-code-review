@@ -117,28 +117,7 @@ OCR은 그룹마다 서브 Agent를 하나씩 띄웁니다. 서브 Agent는 각�
 
 ### 1단계 — Plan (선택) {#phase-1-plan-optional}
 
-plan 단계를 켤지는 `Template.PlanRequired`가 정하며 임계값 두 개를 함께
-봅니다.
-
-```go
-// PLAN_MODE_LINE_THRESHOLD = 50, PLAN_MODE_GROUP_LINE_THRESHOLD = 100
-if maxFileChanged >= PlanModeLineThreshold           { plan }  // one big rewrite
-if fileCount >= 2 && total >= PlanModeGroupLineThreshold { plan }  // several moderate files
-```
-
-파일 단위 임계값은 크게 갈아엎은 파일 하나를 잡아내고, 그룹 임계값은 하나하나는
-적당해도 합치면 구조적인 안내가 필요해지는 여러 파일을 잡아냅니다. 그룹
-임계값을 일부러 더 크게 잡은 것은, 파일이 여럿인 그룹에서 plan 단계가 늘
-켜지는 일을 막기 위해서입니다.
-
-작은 변경에서는 plan이 값어치 없이 시간만 잡아먹으므로 조용히 건너뛰고 곧장
-main 루프로 갑니다. 그 외에는 `PLAN_TASK` LLM 호출을 **한 번** 합니다. 이때
-`Tools` 필드를 보내지 않으므로 모델은 계획 중에 도구를 부를 수 없습니다.
-읽기 전용 도구 네 가지(`code_search`, `file_read`, `file_read_diff`, `file_find` —
-`task_template.json`의 `PLAN_TASK.tool_references`로 선택)는 `{{plan_tools}}`
-자리에 평문으로 박아 넣어(`formatToolDefs`가 렌더링) 나중에 무엇을 쓸 수
-있는지 모델이 알게 합니다. 모델이 돌려준 체크리스트는 main 프롬프트의
-`{{plan_guidance}}`가 됩니다.
+리뷰 계획 수립은 기본적으로 꺼져 있습니다. `ocr review --plan`을 사용하면 OCR이 그룹별로 계획이 필요한지 판단합니다. 이 옵션은 이번 리뷰에만 적용됩니다.
 
 ### 2단계 — main 루프 {#phase-2-main-loop}
 

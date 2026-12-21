@@ -120,31 +120,7 @@ Uma subtarefa tem até **duas fases**:
 
 ### Fase 1: planejamento (opcional) {#phase-1-plan-optional}
 
-A fase de planejamento é controlada por `Template.PlanRequired`, que combina dois
-limites:
-
-```go
-// PLAN_MODE_LINE_THRESHOLD = 50, PLAN_MODE_GROUP_LINE_THRESHOLD = 100
-if maxFileChanged >= PlanModeLineThreshold           { plan }  // one big rewrite
-if fileCount >= 2 && total >= PlanModeGroupLineThreshold { plan }  // several moderate files
-```
-
-O limite por arquivo pega uma única reescrita grande; o limite por
-grupo pega vários arquivos moderados que, juntos, justificam
-uma orientação estruturada. O limite por grupo é, de propósito, o maior
-dos dois, para que a fase de planejamento não se torne incondicional em grupos
-com vários arquivos.
-
-Em alterações pequenas, o planejamento acrescenta latência sem agregar valor, então é pulado
-silenciosamente e o loop principal roda direto. Caso contrário, o OCR
-faz **uma única** chamada `PLAN_TASK` ao LLM; nenhum campo `Tools` é enviado, então
-o modelo não pode chamar ferramentas durante o planejamento. O subconjunto de ferramentas somente leitura
-(`code_search`, `file_read`, `file_read_diff`, `file_find`, selecionadas por
-`PLAN_TASK.tool_references` em `task_template.json`) é embutido como texto simples
-pelo marcador `{{plan_tools}}` (renderizado por
-`formatToolDefs`), para que o modelo saiba o que estará disponível depois. O modelo
-retorna um checklist que vira `{{plan_guidance}}`
-no prompt principal.
+O planejamento da revisão vem desativado por padrão. Com `ocr review --plan`, o OCR decide se cada grupo precisa de planejamento. A opção vale apenas para esta execução.
 
 ### Fase 2: loop principal {#phase-2-main-loop}
 

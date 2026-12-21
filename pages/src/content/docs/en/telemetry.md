@@ -114,7 +114,7 @@ review.run
 ├── event.review.started                   (decision-point event)
 ├── event.grouping.skipped                 (when grouping is decided locally)
 ├── subtask.execute.group.<group-key1>
-│   ├── event.plan.skipped                 (when changes are below both thresholds)
+│   ├── event.plan.skipped                 (when --plan is enabled but skipped for this group)
 │   ├── event.plan.failed                  (when plan phase errored)
 │   ├── event.token.threshold.exceeded     (when prompt > 80% of max_tokens)
 │   ├── main.loop                          (one span per review round)
@@ -181,7 +181,7 @@ The full list:
 | `no.files.changed` | The diff resolved to zero files. |
 | `review.skipped` | Selection left nothing to review. A token-limit skip takes precedence over a snapshot-size skip when both occur; the counts remain separate. |
 | `grouping.skipped` | OCR grouped the files locally. `strategy` is `bundle_all`, `per_file` or `local` for a mixed partition. A single file always reports `per_file` without a terminal message. |
-| `plan.skipped` | A group was below both plan thresholds: its largest file changed fewer than `PLAN_MODE_LINE_THRESHOLD` lines, and (for 2+ file groups) the total was below `PLAN_MODE_GROUP_LINE_THRESHOLD`. |
+| `plan.skipped` | Planning was enabled with `--plan` but skipped for this group. |
 | `plan.failed` | The plan phase errored; main loop ran without a plan. |
 | `token.threshold.exceeded` | Prompt tokens > 80 % of `MAX_TOKENS` (the input ceiling); group skipped. |
 | `subtask.error` | A per-group subtask errored — emitted with `Error` span status. |

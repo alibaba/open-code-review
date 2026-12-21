@@ -120,12 +120,13 @@ perubahan staged, unstaged, dan untracked di repositori direktori saat ini.
 | `--to <ref>` | — | — | Ref tujuan sebagai titik akhir diff (misalnya `feature-branch`). Jika disetel, OCR menghitung `merge-base(from, to)..to`. Jika `--from` disetel tanpa `--to`, tujuan default adalah `HEAD` (hanya perubahan yang sudah di-commit, seperti `git diff <from>...HEAD`). |
 | `--commit <sha>` | `-c` | — | Commit tunggal yang akan ditinjau dengan membandingkannya dengan induknya. |
 | `--preview` | `-p` | `false` | Menjalankan rangkaian penyaringan tanpa memanggil LLM. Mencetak daftar berkas dan alasan pengecualian. Mendukung `--format json`. `--format sarif` tidak didukung karena pratinjau tidak memiliki temuan akhir untuk dikeluarkan. |
+| `--plan`      | — | `false` | Izinkan perencanaan pada peninjauan kali ini hanya untuk grup yang memerlukannya.                                                                                                               |
 | `--no-filter` | — | `false` | Mempertahankan semua komentar tinjauan dan melewati panggilan pascapemrosesan LLM `REVIEW_FILTER_TASK` pada setiap subtugas. Satu subtugas meninjau satu berkas atau sekumpulan berkas terkait. |
 | `--resume <session-id>` | — | — | Melanjutkan sesi peninjauan rentang, commit, atau ruang kerja sebelumnya yang kompatibel. |
 | `--format <fmt>` | `-f` | `text` | `text` (mudah dibaca manusia), `json` (array komentar yang bisa diurai mesin), atau `sarif` (laporan SARIF 2.1.0 untuk GitHub Code Scanning). |
 | `--output <path>` | `-o` | stdout | Menulis hasil peninjauan ke berkas UTF-8 (`-` berarti stdout). Berkas baru dibuat saat pertama kali ditulis sehingga proses yang gagal tidak mengubah berkas yang sudah ada. Format teks otomatis menghapus kode warna ANSI. |
 | `--audience <who>` | — | `human` | `human` mengalirkan baris progres (ke stderr jika `--format` bernilai `json` atau `sarif`, sehingga stdout tetap berisi satu dokumen yang bisa diurai). `agent` menyembunyikan progres sepenuhnya dan hanya mencetak ringkasan akhir atau JSON. |
-| `--background <text>` | `-b` | — | Konteks kebutuhan atau bisnis opsional yang disisipkan ke prompt perencanaan dan prompt utama. |
+| `--background <text>` | `-b` | — | Persyaratan atau konteks bisnis opsional untuk peninjauan.                                     |
 | `--background-file <path>` | `-B` | — | Path ke berkas Markdown untuk konteks peninjauan. Jika kedua opsi disetel, opsi ini lebih diutamakan daripada `--background`. |
 | `--exclude <patterns>` | — | — | Pola bergaya gitignore yang dipisahkan koma untuk mengecualikan berkas. Digabungkan dengan bagian `excludes` di `rule.json`. |
 | `--concurrency <n>` | — | `8` | Jumlah maksimum subtugas yang dapat ditinjau secara paralel. |
@@ -361,7 +362,6 @@ proses dicetak ke stdout di bagian akhir.
 [ocr] Skipping image.png — filtered by path/extension rules
 [ocr]   ▶ file_read "src/foo.go"
 [ocr]   ✔ file_read (12ms)
-[ocr] Plan completed for src/foo.go
 …
 
 ─── src/foo.go:42-47 ───
@@ -976,11 +976,6 @@ teknik dot-sourcing.
 - `MAX_TOKENS` hanya membatasi **prompt**. Keluaran model dibatasi secara
   terpisah oleh `MAX_COMPLETION_TOKENS` (`16384`), jadi menaikkan
   `--max-tokens` untuk model berkonteks besar tidak menaikkan biaya keluaran.
-- Tahap perencanaan **otomatis dilewati** jika jumlah baris yang berubah
-  berada di bawah kedua ambang, yaitu `PLAN_MODE_LINE_THRESHOLD` (`50`,
-  diterapkan pada satu berkas terbesar di grup) dan
-  `PLAN_MODE_GROUP_LINE_THRESHOLD` (`100`, diterapkan pada total perubahan
-  di grup yang terdiri dari setidaknya dua berkas).
 - Secara default, `ocr review` hanya meminta model memanggil `submit_review_groups` sekali untuk seluruh daftar berkas jika ada setidaknya empat berkas yang perlu ditinjau dan pengelompokannya belum jelas. Jika permintaan gagal, OCR menggunakan hasil pengelompokan lokal.
 - `--effort high` adalah cara paling hemat untuk meningkatkan kualitas jika
   peninjauan terasa kurang mendalam. `--effort low` mengurangi biaya kira-kira

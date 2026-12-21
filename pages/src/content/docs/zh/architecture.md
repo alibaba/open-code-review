@@ -108,27 +108,7 @@ per-file 过滤，并由 `default_path` 排除：`vendor/pkg/x.go` 报告为
 
 ### 阶段 1——Plan（可选）
 
-```go
-// template.PlanRequired(fileCount, totalChanged, maxFileChanged)
-PlanModeLineThreshold      = 50    // 组内单文件最大变更行数
-PlanModeGroupLineThreshold = 100   // 多文件组的合计变更行数
-
-if maxFileChanged >= 50                      { run plan }   // 单文件大改
-if fileCount >= 2 && totalChanged >= 100     { run plan }   // 多个中等改动
-otherwise                                    { skip plan }
-```
-
-两个阈值协同工作：`PLAN_MODE_LINE_THRESHOLD` 看组内最大的那个文件，
-`PLAN_MODE_GROUP_LINE_THRESHOLD` 看整组的合计变更量；后者故意取更大的值，
-以免 plan 阶段变成无条件执行。
-
-对小 diff，plan 只会增加延迟、没有价值，因此被静默跳过，main 循环直接运行。对较大
-diff，OCR 做一次**单次** `PLAN_TASK` LLM 调用——不发送 `Tools` 字段，因此模型
-在 plan 期间不能调用工具。只读工具子集（`code_search`、`file_read`、`file_read_diff`、
-`file_find`——由 `task_template.json` 中的 `PLAN_TASK.tool_references` 选择）作为纯文本
-通过 `{{plan_tools}}` 占位符（由 `formatToolDefs` 渲染）嵌入，
-让模型知道后续可用什么。模型返回一份清单，作为 main prompt 中的
-`{{plan_guidance}}`。
+评审规划默认关闭。使用 `ocr review --plan` 后，OCR 会按组判断是否需要规划，并非每个评审组都会执行规划。该选项仅对本次评审生效。
 
 ### 阶段 2——main 循环（多轮）
 

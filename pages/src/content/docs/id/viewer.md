@@ -74,7 +74,7 @@ Halaman detail menampilkan bagian-bagian berikut.
 
 | Jenis tugas | Kapan ditampilkan |
 |---|---|
-| `plan_task` | Tahap perencanaan dijalankan (berkas terbesar ≥ `PLAN_MODE_LINE_THRESHOLD`, atau minimal dua berkas dengan jumlah baris total ≥ `PLAN_MODE_GROUP_LINE_THRESHOLD`). |
+| `plan_task` | OCR menjalankan perencanaan untuk grup ini. Meskipun `--plan` digunakan, `plan_task` tidak muncul pada grup yang melewati tahap perencanaan. |
 | `main_task` | Tampil di setiap kelompok. Siklus utama peninjauan, dengan satu kali pemrosesan per putaran. |
 | `review_filter_task` | Penyaringan komentar setelah peninjauan dijalankan untuk kelompok ini. |
 | `memory_compression_task` | Zona aktif dan kompresi melampaui 60% atau 80% dari anggaran. |

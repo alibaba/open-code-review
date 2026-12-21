@@ -117,7 +117,7 @@ review.run
 ├── event.review.started                   (decision-point event)
 ├── event.grouping.skipped                 (when grouping is decided locally)
 ├── subtask.execute.group.<group-key1>
-│   ├── event.plan.skipped                 (when changes are below both thresholds)
+│   ├── event.plan.skipped                 (when --plan is enabled but skipped for this group)
 │   ├── event.plan.failed                  (when plan phase errored)
 │   ├── event.token.threshold.exceeded     (when prompt > 80% of max_tokens)
 │   ├── main.loop                          (one span per review round)
@@ -184,7 +184,7 @@ OCR записывает числовые метрики с помощью из�
 | `no.files.changed` | После разрешения diff не осталось файлов. |
 | `review.skipped` | После отбора не осталось файлов для ревью. Если одни файлы пропущены из-за лимита токенов, а другие — из-за ограничения размера при создании снимка, в `reason` приоритет получает `too_large`. Счётчики ведутся отдельно. |
 | `grouping.skipped` | OCR определил группы локально. `strategy` принимает значение `bundle_all`, `per_file` или `local` для смешанных групп. Для одного файла всегда используется `per_file` без сообщения в терминале. |
-| `plan.skipped` | Группа оказалась ниже обоих порогов plan: у самого большого файла группы изменений меньше, чем `PLAN_MODE_LINE_THRESHOLD`, и (для групп из 2+ файлов) суммарно меньше, чем `PLAN_MODE_GROUP_LINE_THRESHOLD`. |
+| `plan.skipped` | Планирование включено флагом `--plan`, но для этой группы пропущено. |
 | `plan.failed` | Этап планирования завершился с ошибкой; основной цикл запущен без плана. |
 | `token.threshold.exceeded` | Число токенов промпта превысило 80 % от `MAX_TOKENS` (предел ввода); группа пропущена. |
 | `subtask.error` | Подзадача отдельной группы завершилась с ошибкой; создаётся со статусом спана `Error`. |
