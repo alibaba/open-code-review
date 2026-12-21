@@ -19,6 +19,17 @@ type TestTask struct {
 type LlmConversation struct {
 	Timeout  int           `json:"timeout"`
 	Messages []ChatMessage `json:"messages"`
+	// Some providers reject only the turn after a tool call.
+	Tool *ToolSpec `json:"tool,omitempty"`
+}
+
+// ToolSpec is the throwaway tool offered during the connectivity test, together
+// with the canned result sent back as the second turn.
+type ToolSpec struct {
+	Name        string         `json:"name"`
+	Description string         `json:"description"`
+	Parameters  map[string]any `json:"parameters"`
+	Result      string         `json:"result"`
 }
 
 // ChatMessage represents a single message in a conversation.

@@ -78,7 +78,7 @@ export OCR_CONTENT_LOGGING=0                        # reserved / currently a no-
 review.run
 ├── diff.parse
 ├── event.review.started                   (decision-point event)
-├── event.grouping.skipped                 (when the change set is below the grouping thresholds)
+├── event.grouping.skipped                 (when grouping is decided locally)
 ├── subtask.execute.group.<group-key1>
 │   ├── event.plan.skipped                 (when changes are below both thresholds)
 │   ├── event.plan.failed                  (when plan phase errored)
@@ -110,7 +110,7 @@ review.run
 | `llm.request` | `llm.model`、`llm.duration_ms`、`llm.total_tokens`、`llm.status` |
 | `tool.execute.<tool-name>` | `tool.name`、`tool.duration_ms`、`tool.status` |
 | `event.review.started` | `file.count`、`review.count`、`repo.dir` |
-| `event.review.skipped` | `reason`（`too_large` / `deleted` / `no_supported_files`）、`file.count`、`too_large.count` |
+| `event.review.skipped` | `reason`（`too_large` / `snapshot_size_limit` / `deleted` / `no_supported_files`）、`file.count`、`too_large.count`（超过 token 上限）、`not_captured.count`（超过工作区快照捕获大小上限） |
 | `event.grouping.skipped` | `strategy`、`file.count`、`lines.changed`、`threshold.files`、`threshold.lines` |
 | `event.plan.skipped` | `group.label`、`group.file_count`、`lines.changed`、`lines.changed.max_file`、`threshold`、`threshold.group` |
 | `event.plan.failed` | `group.label`、`message` |
@@ -140,8 +140,8 @@ OCR 通过 OTel meter 记录数值 metric——计数与直方图，由 collecto
 |---|---|
 | `review.started` | diff 已加载；我们知道将评审多少文件。 |
 | `no.files.changed` | diff 解析出零文件。 |
-| `review.skipped` | 选择结果为空，没有文件可评审；`reason` 为 `too_large`、`deleted` 或 `no_supported_files`。 |
-| `grouping.skipped` | 变更集的文件数低于 `GROUPING_MIN_FILES`，因此跳过了分组调用。`strategy` 为 `bundle_all`（变更行数低于 `GROUPING_BUNDLE_LINE_THRESHOLD`，全部文件归一组）或 `per_file`（达到该阈值，每文件一组）。单文件变更集恒为 `per_file`——无论阈值如何取值，都没有可分之物——且只在此处上报，终端不打印。 |
+| `review.skipped` | 筛选后没有文件可评审。如果既有文件超过 token 上限，又有文件超过快照大小上限，`reason` 优先报告 `too_large`，两类文件分别计数。 |
+| `grouping.skipped` | OCR 已在本地完成分组。`strategy` 为 `bundle_all`、`per_file` 或混合分组的 `local`。单文件恒为 `per_file`，终端不打印。 |
 | `plan.skipped` | 某组低于两个 plan 阈值：其最大文件的变更行数少于 `PLAN_MODE_LINE_THRESHOLD`，且（对 2 个以上文件的组）合计变更行数低于 `PLAN_MODE_GROUP_LINE_THRESHOLD`。 |
 | `plan.failed` | plan 阶段出错；main 循环无 plan 运行。 |
 | `token.threshold.exceeded` | prompt token > `MAX_TOKENS`（输入上限）的 80 %；该组被跳过。 |
@@ -161,8 +161,12 @@ OCR 通过 OTel meter 记录数值 metric——计数与直方图，由 collecto
 如需检查发给 LLM 或从 LLM 返回的内容，使用[会话查看器](../viewer/)读取的本地
 JSONL 转录。它们完全存在于 `~/.opencodereview/` 下的磁盘上，绝不发往 collector。
 
-如需更深入的调试，设置 `OCR_RAW_LOGGING=1`，可把每次 LLM 调用的原始请求与响应
-记录到 `~/.opencodereview/raw/`，提供比会话转录更详细的调试信息。默认关闭。
+设置 `OCR_RAW_LOGGING=1` 后，每次向 LLM 发起 HTTP 请求都会写入一条 JSONL 记录，SDK 重试也逐次记录。
+文件位于 OCR 存储目录（默认 `~/.opencodereview`）下的 `raw/<encoded-repo>/<session-id>.jsonl`。
+采集器只需监听 `raw/*/*.jsonl`，也能收到 `ocr review --analysis` 的分析请求。
+按 `task_type` 筛选：`analysis_task` 是分析主请求，`main_task` 是评审主请求；两者的上下文压缩请求均为 `memory_compression_task`。
+
+原始日志默认关闭。
 如果开启流式输出，抓取会先将整个响应体读完再交给后续处理。
 抓取对请求头和响应头做了脱敏，但请求与响应体按原样记录。
 

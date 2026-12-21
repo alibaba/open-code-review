@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -24,16 +25,14 @@ import (
 // timestamps, so derived durations stay deterministic.
 var retryTestFixedTime = time.Date(2026, 8, 7, 12, 0, 0, 0, time.UTC)
 
-// Shared fake-LLM fixture for the #368 retry-report tests. Used by both the
-// automated end-to-end tests and the tag-gated manual harness
-// (manual_e2e_retry_test.go), so the two cannot drift apart in what they
-// consider a retryable server.
+// Share retry behavior between the automated tests and the manual harness.
 
 // fakeLLM serves the Anthropic messages API. Per reviewed file it can inject a
 // 429 (which the SDK must retry on its own) or a permanent 402 (which it must
 // not retry).
 type fakeLLM struct {
-	mu sync.Mutex
+	mu              sync.Mutex
+	mainInputTokens int
 	// attemptsByFile counts real HTTP attempts per file, so a test can assert
 	// the SDK retried rather than OCR re-requesting.
 	attemptsByFile map[string]int
@@ -45,15 +44,23 @@ type fakeLLM struct {
 	rateLimitOnce map[string]bool
 	// hardFail lists files whose every attempt returns 402.
 	hardFail map[string]bool
+	// markers maps a per-file token to the file carrying it. It starts as a
+	// copy of the package-level markers and may be extended by a test that
+	// reviews files outside that set (the workspace-resume e2e suite does).
+	markers map[string]string
 }
 
 // newFakeLLM returns a server that succeeds on the first attempt for every
 // file. rateLimitOnce and hardFail are set by the caller before use.
 func newFakeLLM() *fakeLLM {
+	fileMarkers := make(map[string]string, len(markers))
+	maps.Copy(fileMarkers, markers)
 	return &fakeLLM{
-		attemptsByFile: map[string]int{},
-		rateLimitOnce:  map[string]bool{},
-		hardFail:       map[string]bool{},
+		mainInputTokens: 10,
+		attemptsByFile:  map[string]int{},
+		rateLimitOnce:   map[string]bool{},
+		hardFail:        map[string]bool{},
+		markers:         fileMarkers,
 	}
 }
 
@@ -95,9 +102,7 @@ func (f *fakeLLM) attemptCounts() map[string]int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	out := make(map[string]int, len(f.attemptsByFile))
-	for k, v := range f.attemptsByFile {
-		out[k] = v
-	}
+	maps.Copy(out, f.attemptsByFile)
 	return out
 }
 
@@ -124,14 +129,13 @@ var markers = map[string]string{
 // matching here. assertGroupingRecognized is what turns that into a failure.
 const groupingSystemPrompt = "file grouping assistant"
 
-// groupingReply is one element of the JSON array GROUPING_TASK must return.
 type groupingReply struct {
-	Label string   `json:"label"`
-	Files []string `json:"files"`
+	Label string `json:"label"`
+	Files []int  `json:"files"`
 }
 
 func (f *fakeLLM) fileOf(body []byte) string {
-	for marker, name := range markers {
+	for marker, name := range f.markers {
 		if bytes.Contains(body, []byte(marker)) {
 			return name
 		}
@@ -156,23 +160,17 @@ func (f *fakeLLM) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		f.groupingCalls++
 		f.mu.Unlock()
 		w.Header().Set("Content-Type", "application/json")
-		groups := make([]groupingReply, 0, len(markers))
-		for _, name := range markers {
-			groups = append(groups, groupingReply{Label: name, Files: []string{name}})
+		groups := make([]groupingReply, 0, len(f.markers))
+		for index := range len(f.markers) {
+			groups = append(groups, groupingReply{Label: fmt.Sprintf("file %d", index), Files: []int{index}})
 		}
-		// The grouping answer is JSON that has to survive being carried inside a
-		// JSON string, so let the encoder do both levels of quoting.
-		inner, err := json.Marshal(groups)
-		if err != nil {
-			panic(err)
-		}
-		text, err := json.Marshal(string(inner))
+		data, err := json.Marshal(groups)
 		if err != nil {
 			panic(err)
 		}
 		_, _ = fmt.Fprintf(w, `{"id":"msg_group","type":"message","role":"assistant","model":"claude-test",
-			"content":[{"type":"text","text":%s}],
-			"stop_reason":"end_turn","usage":{"input_tokens":10,"output_tokens":5}}`, text)
+			"content":[{"type":"tool_use","id":"tu_group","name":"submit_review_groups","input":{"groups":%s}}],
+			"stop_reason":"tool_use","usage":{"input_tokens":10,"output_tokens":5}}`, data)
 		return
 	}
 
@@ -202,9 +200,9 @@ func (f *fakeLLM) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	// Main-task rounds carry tool definitions; the plan phase does not.
 	if hasTools {
-		_, _ = w.Write([]byte(`{"id":"msg_1","type":"message","role":"assistant","model":"claude-test",
+		_, _ = fmt.Fprintf(w, `{"id":"msg_1","type":"message","role":"assistant","model":"claude-test",
 			"content":[{"type":"tool_use","id":"tu_1","name":"task_done","input":{"state":"DONE"}}],
-			"stop_reason":"tool_use","usage":{"input_tokens":10,"output_tokens":5}}`))
+			"stop_reason":"tool_use","usage":{"input_tokens":%d,"output_tokens":5}}`, f.mainInputTokens)
 		return
 	}
 	_, _ = w.Write([]byte(`{"id":"msg_1","type":"message","role":"assistant","model":"claude-test",
@@ -231,12 +229,8 @@ func retryTestGit(t *testing.T, dir string, args ...string) {
 // retryTestRepo builds a repo with one reviewable commit range (HEAD~1..HEAD),
 // each file carrying its own marker in the second commit only.
 //
-// The file set is `markers`, which holds enough files to reach
-// GROUPING_MIN_FILES. That matters: below it, grouping is decided locally and a
-// low-churn change set is bundled into a single group — one request covering
-// every file, which would collapse the per-request accounting these tests exist
-// to check. At or above it the grouping call runs, and the fake answers it with
-// one group per file.
+// The four unrelated files avoid the small-change fast path. The fake can
+// then submit one group per file to exercise per-request accounting.
 func retryTestRepo(t *testing.T) string {
 	t.Helper()
 	names := make([]string, 0, len(markers))
@@ -272,7 +266,7 @@ func retryTestRepo(t *testing.T) string {
 // Windows and never falls back to HOME, so redirecting HOME alone left these
 // runs writing to the real profile. Set both; the one that does not apply is
 // harmless.
-func startFakeLLM(t *testing.T, srv *fakeLLM) {
+func startFakeLLM(t *testing.T, srv http.Handler) {
 	t.Helper()
 	home := t.TempDir()
 	t.Setenv("HOME", home)

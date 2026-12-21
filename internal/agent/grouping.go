@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -21,12 +22,39 @@ import (
 
 const maxFilesPerGroup = 10
 
-// smallChangeSetLabel labels the single group a below-threshold change set is
-// bundled into. Unlike an LLM-produced label it carries no semantics, because
-// no partition was computed: every file simply went in together.
+const groupingToolName = "submit_review_groups"
+
+var groupingTools = []llm.ToolDef{{
+	Type: "function",
+	Function: llm.FunctionDef{
+		Name:        groupingToolName,
+		Description: "Submit the complete review partition exactly once.",
+		Parameters: map[string]any{
+			"type":     "object",
+			"required": []any{"groups"},
+			"properties": map[string]any{
+				"groups": map[string]any{
+					"type": "array", "minItems": 1,
+					"items": map[string]any{
+						"type":     "object",
+						"required": []any{"label", "files"},
+						"properties": map[string]any{
+							"label": map[string]any{"type": "string", "description": "Short theme description"},
+							"files": map[string]any{
+								"type": "array", "minItems": 1, "maxItems": maxFilesPerGroup,
+								"items": map[string]any{"type": "integer", "minimum": 0},
+							},
+						},
+					},
+				},
+			},
+		},
+	},
+}}
+
 const smallChangeSetLabel = "small change set"
 
-// FileGroup is a set of semantically related diffs to be reviewed in one LLM call.
+// FileGroup is a set of semantically related diffs reviewed by one agent.
 type FileGroup struct {
 	Label string
 	Diffs []model.Diff
@@ -42,10 +70,10 @@ type FileGroupInfo struct {
 // indices printed beside each file in buildFileList, not paths: an index costs a
 // few output tokens where a path costs its full length, so the response stays
 // well inside the completion limit even for large change sets and no longer
-// truncates into a whole-set per-file fallback.
+// truncates into a whole-set fallback.
 type groupingResponse struct {
 	Label string `json:"label"`
-	Files []int  `json:"files"`
+	Files []*int `json:"files"`
 }
 
 // groupDiffsResult holds the grouping output and any LLM usage to record.
@@ -54,29 +82,19 @@ type groupDiffsResult struct {
 	usage  *llm.UsageInfo
 }
 
-// groupingSessionOpts carries optional session-recording context.
+// groupingSessionOpts connects grouping to the active review session.
 // When non-nil, callGroupingLLM writes an LLM request/response record into the
 // session history so the grouping call is visible in retry reports and viewers.
 type groupingSessionOpts struct {
-	session  *session.SessionHistory
-	provider string
-	model    string
+	promptFits func([]model.Diff) bool
+	session    *session.SessionHistory
+	provider   string
+	model      string
 }
 
-// groupDiffs calls the LLM with file metadata (no diff content) to produce
-// semantic groups. Falls back to one-file-per-group on any error.
 func groupDiffs(ctx context.Context, diffs []model.Diff, client llm.LLMClient, modelName string, tpl template.Template, tokenLimit int, sessOpts *groupingSessionOpts) groupDiffsResult {
 	if len(diffs) <= 1 {
-		// Nothing to partition, whatever the thresholds say. This short-circuit is
-		// unconditional and must stay ahead of GroupingPlan, which returns
-		// GroupingViaLLM once GroupingMinFiles is 0 — that would send a grouping
-		// call for a single file. Keeping it here also keeps the group's label as
-		// the file path rather than smallChangeSetLabel.
-		//
-		// The skip is still reported: someone counting skipped groupings must not
-		// have to know about a hidden path. Telemetry only, though — it is
-		// aggregated and has to be complete, whereas a reader of the terminal does
-		// not need telling that one file needs no partition.
+		// Report single files for telemetry without a terminal message.
 		if len(diffs) == 1 {
 			totalChanged, _ := diffsChurn(diffs)
 			emitGroupingSkipped(ctx, template.GroupingPerFile, len(diffs), totalChanged, tpl)
@@ -84,82 +102,55 @@ func groupDiffs(ctx context.Context, diffs []model.Diff, client llm.LLMClient, m
 		return groupDiffsResult{groups: toSingleFileGroups(diffs)}
 	}
 
-	// A small change set decides its partition without an LLM round trip: too
-	// few files for the call to buy any information. Whether they can then share
-	// one review is a separate question that churn answers. See
-	// Template.GroupingPlan.
-	totalChanged, _ := diffsChurn(diffs)
-	if strategy := tpl.GroupingPlan(len(diffs), totalChanged); strategy != template.GroupingViaLLM {
-		return groupDiffsResult{groups: groupWithoutLLM(ctx, diffs, strategy, tpl, totalChanged, tokenLimit)}
+	if ctx == nil {
+		ctx = context.Background()
 	}
-
-	if tpl.GroupingTask == nil || len(tpl.GroupingTask.Messages) == 0 {
+	totalChanged, _ := diffsChurn(diffs)
+	analysis := analyzeGrouping(ctx, diffs, tokenLimit)
+	if analysis == nil || ctx.Err() != nil {
 		return groupDiffsResult{groups: toSingleFileGroups(diffs)}
 	}
-
-	groups, usage, err := callGroupingLLM(ctx, diffs, client, modelName, tpl.GroupingTask, tpl.CompletionTokenLimit(), sessOpts)
-	if err != nil {
-		fmt.Fprintf(stdout.Writer(), "[ocr] LLM grouping failed (%v), falling back to per-file dispatch\n", err)
-		return groupDiffsResult{groups: toSingleFileGroups(diffs), usage: usage}
+	local, certain := analysis.localGroups(tpl, totalChanged)
+	if sessOpts != nil && tokenLimit > 0 {
+		analysis.promptFits = sessOpts.promptFits
 	}
-
-	groups = enforceGroupTokenBudget(groups, tokenLimit)
-	return groupDiffsResult{groups: groups, usage: usage}
-}
-
-// groupWithoutLLM partitions a below-threshold change set locally, in the shape
-// GroupingPlan chose. Both shapes report the file count and churn that drove
-// the decision but not the thresholds, which ride on the telemetry event
-// instead: a threshold of 0 disables its step, and there is then no meaningful
-// comparison for the log line to claim.
-func groupWithoutLLM(ctx context.Context, diffs []model.Diff, strategy template.GroupingStrategy, tpl template.Template, totalChanged int64, tokenLimit int) []FileGroup {
-	groups := toSingleFileGroups(diffs)
-	if strategy == template.GroupingBundleAll {
-		// enforceMaxFilesPerGroup guards a GroupingMinFiles raised past
-		// maxFilesPerGroup. enforceGroupTokenBudget is the prompt-size valve: a
-		// bundle that outgrows the limit degrades to per-file groups, which is
-		// exactly the shape a grouping failure already falls back to.
-		//
-		// A known cost of bundling: the --max-tokens-budget look-ahead in
-		// dispatchSubtasks is per group, so a bundle makes it all-or-nothing over
-		// the whole change set — a rejected bundle covers no file at all, where
-		// per-file groups would have covered as many as the budget allowed. It
-		// also over-charges the bundle: that estimate sums estimateDiffFileTokens,
-		// which pays the fixed prompt overhead once per file, while a bundle's
-		// files share one conversation.
-		groups = enforceMaxFilesPerGroup([]FileGroup{{Label: smallChangeSetLabel, Diffs: diffs}})
-		groups = enforceGroupTokenBudget(groups, tokenLimit)
+	ask := !certain && client != nil && tpl.GroupingTask != nil && len(tpl.GroupingTask.Messages) > 0
+	candidates := 0
+	if ask {
+		candidates = len(diffs)
 	}
-
-	// The log describes the partition that came out, not the one GroupingPlan
-	// asked for: a bundle that trips a size valve above ends up as several
-	// groups, and a line still claiming "one group" would misdirect anyone
-	// tracing why more than one review call appeared. Telemetry keeps reporting
-	// the decision, since that is what the thresholds beside it explain.
+	telemetry.Event(ctx, "grouping.planned",
+		telemetry.AnyToAttr("affinity.edges", len(analysis.edges)),
+		telemetry.AnyToAttr("candidate.files", candidates))
+	if ask {
+		groups, usage, err := callGroupingLLM(ctx, diffs, client, modelName, tpl, tokenLimit, sessOpts, analysis.hints())
+		if err != nil {
+			fmt.Fprintf(stdout.Writer(), "[ocr] LLM grouping failed (%v), keeping local groups\n", err)
+			groups = local
+		}
+		return groupDiffsResult{groups: analysis.validate(groups), usage: usage}
+	}
+	groups := analysis.validate(local)
+	var strategy template.GroupingStrategy
 	var shape string
 	switch {
 	case len(groups) == 1:
+		strategy = template.GroupingBundleAll
 		shape = "reviewing as one group"
 	case len(groups) == len(diffs):
+		strategy = template.GroupingPerFile
 		shape = "reviewing per file"
 	default:
+		strategy = template.GroupingLocal
 		shape = fmt.Sprintf("reviewing as %d groups", len(groups))
 	}
 	fmt.Fprintf(stdout.Writer(), "[ocr] Skipping LLM grouping for %d file(s), %d changed line(s) — %s\n",
 		len(diffs), totalChanged, shape)
 	emitGroupingSkipped(ctx, strategy, len(diffs), totalChanged, tpl)
 
-	return groups
+	return groupDiffsResult{groups: groups}
 }
 
-// emitGroupingSkipped records a partition that was decided without an LLM round
-// trip. Both skip paths report through here so their attribute sets cannot drift
-// apart.
-//
-// The count rides on file.count, not group.file_count: the event fires before any
-// FileGroup exists, so it describes the change set the way review.started does,
-// rather than the group-scoped spans that pair group.file_count with a
-// group.label there is none of here.
 func emitGroupingSkipped(ctx context.Context, strategy template.GroupingStrategy, fileCount int, totalChanged int64, tpl template.Template) {
 	telemetry.Event(ctx, "grouping.skipped",
 		telemetry.AnyToAttr("strategy", strategy.String()),
@@ -169,7 +160,7 @@ func emitGroupingSkipped(ctx context.Context, strategy template.GroupingStrategy
 		telemetry.AnyToAttr("threshold.lines", tpl.GroupingBundleLineThreshold))
 }
 
-func callGroupingLLM(ctx context.Context, diffs []model.Diff, client llm.LLMClient, modelName string, task *template.LlmConversation, maxTokens int, sessOpts *groupingSessionOpts) (groups []FileGroup, usage *llm.UsageInfo, err error) {
+func callGroupingLLM(ctx context.Context, diffs []model.Diff, client llm.LLMClient, modelName string, tpl template.Template, tokenLimit int, sessOpts *groupingSessionOpts, hints groupingHints) (groups []indexGroup, usage *llm.UsageInfo, err error) {
 	var rec *session.TaskRecord
 	startTime := time.Now()
 	defer func() {
@@ -183,12 +174,15 @@ func callGroupingLLM(ctx context.Context, diffs []model.Diff, client llm.LLMClie
 		}
 	}()
 
-	fileList := buildFileList(diffs)
-
-	messages := make([]llm.Message, 0, len(task.Messages))
-	for _, m := range task.Messages {
-		content := strings.ReplaceAll(m.Content, "{{file_list}}", fileList)
-		messages = append(messages, llm.NewTextMessage(m.Role, content))
+	messages := groupingMessages(diffs, tpl, tokenLimit, hints)
+	if messages == nil {
+		return nil, nil, fmt.Errorf("grouping prompt has no user file list")
+	}
+	if tokenLimit > 0 && groupingPromptTokens(messages) > tokenLimit {
+		return nil, nil, fmt.Errorf("grouping request exceeds prompt budget")
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, nil, err
 	}
 
 	const groupingFileKey = "__grouping__"
@@ -207,6 +201,7 @@ func callGroupingLLM(ctx context.Context, diffs []model.Diff, client llm.LLMClie
 		})
 	}
 
+	maxTokens := tpl.CompletionTokenLimit()
 	if maxTokens <= 0 {
 		maxTokens = 4096
 	}
@@ -214,6 +209,7 @@ func callGroupingLLM(ctx context.Context, diffs []model.Diff, client llm.LLMClie
 	resp, err := client.CompletionsWithCtx(ctx, llm.ChatRequest{
 		Model:     modelName,
 		Messages:  messages,
+		Tools:     groupingTools,
 		MaxTokens: maxTokens,
 	})
 	duration := time.Since(startTime)
@@ -227,15 +223,7 @@ func callGroupingLLM(ctx context.Context, diffs []model.Diff, client llm.LLMClie
 
 	usage = resp.Usage
 
-	content := resp.Content()
-	if content == "" {
-		if rec != nil {
-			rec.SetError(fmt.Errorf("grouping LLM returned empty response"), duration)
-		}
-		return nil, usage, fmt.Errorf("grouping LLM returned empty response")
-	}
-
-	groups, err = parseGroupingResponse(content, diffs)
+	groups, err = parseGroupingResponse(resp.ToolCalls(), diffs)
 	if rec != nil {
 		if err != nil {
 			rec.SetError(fmt.Errorf("grouping response parse failed: %w", err), duration)
@@ -244,6 +232,54 @@ func callGroupingLLM(ctx context.Context, diffs []model.Diff, client llm.LLMClie
 		}
 	}
 	return groups, usage, err
+}
+
+func groupingPromptTokens(messages []llm.Message) int {
+	tools, _ := json.Marshal(groupingTools)
+	return countMessagesTokens(messages) + llm.CountTokens(string(tools))
+}
+
+func groupingMessages(diffs []model.Diff, tpl template.Template, tokenLimit int, hints groupingHints) []llm.Message {
+	plain := buildFileList(diffs)
+	var base []llm.Message
+	user := -1
+	for i, msg := range tpl.GroupingTask.Messages {
+		if msg.Role == "user" && strings.Contains(msg.Content, "{{file_list}}") {
+			user = i
+		}
+		base = append(base, llm.NewTextMessage(msg.Role, strings.ReplaceAll(msg.Content, "{{file_list}}", plain)))
+	}
+	if user < 0 {
+		return nil
+	}
+	if len(hints) == 0 {
+		return base
+	}
+	cost := groupingPromptTokens(base)
+	budget := cost + maxHintTokens
+	if tokenLimit > 0 {
+		budget = min(budget, tokenLimit)
+	}
+	if cost >= budget {
+		return base
+	}
+
+	// Keep the full list and append only complete evidence rows to the user message.
+	render := func(n int) []llm.Message {
+		if n == 0 {
+			return base
+		}
+		text := plain + evidenceHeader + strings.Join(hints[:n], "\n")
+		messages := slices.Clone(base)
+		content := strings.ReplaceAll(tpl.GroupingTask.Messages[user].Content, "{{file_list}}", text)
+		messages[user] = llm.NewTextMessage("user", content)
+		return messages
+	}
+	if all := render(len(hints)); groupingPromptTokens(all) <= budget {
+		return all
+	}
+	count := sort.Search(len(hints), func(i int) bool { return groupingPromptTokens(render(i+1)) > budget })
+	return render(count)
 }
 
 // buildFileList renders the change set for the grouping prompt, one file per
@@ -260,35 +296,33 @@ func buildFileList(diffs []model.Diff) string {
 	return sb.String()
 }
 
-func parseGroupingResponse(content string, diffs []model.Diff) ([]FileGroup, error) {
-	content = strings.TrimSpace(content)
-	// Strip markdown code fences if present
-	if strings.HasPrefix(content, "```") {
-		lines := strings.Split(content, "\n")
-		if len(lines) >= 2 {
-			lines = lines[1:]
-		}
-		if len(lines) > 0 && strings.HasPrefix(strings.TrimSpace(lines[len(lines)-1]), "```") {
-			lines = lines[:len(lines)-1]
-		}
-		content = strings.Join(lines, "\n")
+func parseGroupingResponse(calls []llm.ToolCall, diffs []model.Diff) ([]indexGroup, error) {
+	if len(calls) != 1 || calls[0].Function.Name != groupingToolName {
+		return nil, fmt.Errorf("expected exactly one %s tool call", groupingToolName)
 	}
-
-	var resp []groupingResponse
-	if err := json.Unmarshal([]byte(content), &resp); err != nil {
-		// A parse failure (including a response truncated by the completion limit)
-		// returns an error; the caller falls back to per-file dispatch. Indices
-		// keep this output an order of magnitude smaller than paths did, so a
-		// truncation that reaches this point is far rarer than before.
-		return nil, fmt.Errorf("parse grouping JSON: %w", err)
+	var submission struct {
+		Groups []groupingResponse `json:"groups"`
+	}
+	if err := json.Unmarshal([]byte(calls[0].Function.Arguments), &submission); err != nil {
+		return nil, fmt.Errorf("parse %s arguments: %w", groupingToolName, err)
+	}
+	if len(submission.Groups) == 0 {
+		return nil, fmt.Errorf("%s returned no groups", groupingToolName)
 	}
 
 	seen := make([]bool, len(diffs))
-	var groups []FileGroup
+	var groups []indexGroup
 
-	for _, g := range resp {
-		var gDiffs []model.Diff
-		for _, idx := range g.Files {
+	for _, g := range submission.Groups {
+		if strings.TrimSpace(g.Label) == "" || len(g.Files) == 0 {
+			return nil, fmt.Errorf("%s requires a label and files for each group", groupingToolName)
+		}
+		var indices []int
+		for _, index := range g.Files {
+			if index == nil {
+				return nil, fmt.Errorf("%s returned a null file index", groupingToolName)
+			}
+			idx := *index
 			if idx < 0 || idx >= len(diffs) {
 				// Skip an index that names no file — the index equivalent of the
 				// unknown-path case the path-based version skipped.
@@ -299,71 +333,25 @@ func parseGroupingResponse(content string, diffs []model.Diff) ([]FileGroup, err
 				continue
 			}
 			seen[idx] = true
-			gDiffs = append(gDiffs, diffs[idx])
+			indices = append(indices, idx)
 		}
-		if len(gDiffs) > 0 {
-			groups = append(groups, FileGroup{Label: g.Label, Diffs: gDiffs})
+		if len(indices) > 0 {
+			groups = append(groups, indexGroup{Label: g.Label, Indices: indices})
 		}
+	}
+
+	if len(groups) == 0 {
+		return nil, fmt.Errorf("%s returned no valid file indices", groupingToolName)
 	}
 
 	// Files not covered by any group get their own single-file group
 	for i, d := range diffs {
 		if !seen[i] {
-			groups = append(groups, FileGroup{Label: d.NewPath, Diffs: []model.Diff{d}})
+			groups = append(groups, indexGroup{Label: d.NewPath, Indices: []int{i}})
 		}
 	}
-
-	// Enforce max files per group
-	groups = enforceMaxFilesPerGroup(groups)
 
 	return groups, nil
-}
-
-// enforceMaxFilesPerGroup splits groups that exceed maxFilesPerGroup into smaller chunks.
-func enforceMaxFilesPerGroup(groups []FileGroup) []FileGroup {
-	var result []FileGroup
-	for _, g := range groups {
-		if len(g.Diffs) <= maxFilesPerGroup {
-			result = append(result, g)
-			continue
-		}
-		for i := 0; i < len(g.Diffs); i += maxFilesPerGroup {
-			end := i + maxFilesPerGroup
-			if end > len(g.Diffs) {
-				end = len(g.Diffs)
-			}
-			result = append(result, FileGroup{
-				Label: g.Label,
-				Diffs: g.Diffs[i:end],
-			})
-		}
-	}
-	return result
-}
-
-// enforceGroupTokenBudget splits groups whose combined diffs exceed the token limit.
-func enforceGroupTokenBudget(groups []FileGroup, tokenLimit int) []FileGroup {
-	if tokenLimit <= 0 {
-		return groups
-	}
-	var result []FileGroup
-	for _, g := range groups {
-		total := int64(0)
-		for _, d := range g.Diffs {
-			total += int64(llm.CountTokens(d.Diff))
-		}
-		if total <= int64(tokenLimit) {
-			result = append(result, g)
-		} else {
-			for _, d := range g.Diffs {
-				result = append(result, FileGroup{
-					Label: g.Label + " (split: " + d.NewPath + ")",
-					Diffs: []model.Diff{d},
-				})
-			}
-		}
-	}
-	return result
 }
 
 // fileGroupKey returns a deterministic key for a file group: sorted paths joined by comma.

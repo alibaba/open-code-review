@@ -5,6 +5,7 @@ package gitcmd
 
 import (
 	"context"
+	"errors"
 	"io"
 	"os"
 	"os/exec"
@@ -42,6 +43,122 @@ func initRepo(t *testing.T) string {
 	return dir
 }
 
+func TestAnalysisRunnerSharesSlotsAndRespectsTransportPolicy(test *testing.T) {
+	test.Setenv("GIT_ALLOW_PROTOCOL", "https")
+	test.Setenv("GIT_PROTOCOL_FROM_USER", "0")
+	test.Setenv("GIT_NO_LAZY_FETCH", "off")
+	test.Setenv("GIT_SSH_COMMAND", "ssh -F fixture.conf")
+	test.Setenv("GIT_SSL_CAINFO", "fixture-ca.pem")
+	runner := New(1)
+	local, err := runner.ForAnalysis(test.Context(), initRepo(test))
+	if err != nil {
+		test.Fatal(err)
+	}
+	if err := runner.acquire(test.Context()); err != nil {
+		test.Fatal(err)
+	}
+	defer runner.release()
+	ctx, cancel := context.WithCancel(test.Context())
+	cancel()
+	if local.acquire(ctx) == nil {
+		test.Fatal("independent Git semaphore")
+	}
+	env := strings.Join(local.command(test.Context(), ".", "status").Env, "\n")
+	for _, setting := range []string{"GIT_ALLOW_PROTOCOL=https", "GIT_PROTOCOL_FROM_USER=0", "GIT_NO_LAZY_FETCH=off", "GIT_SSH_COMMAND=ssh -F fixture.conf", "GIT_SSL_CAINFO=fixture-ca.pem", "GIT_TERMINAL_PROMPT=0", "GIT_ASKPASS="} {
+		if !strings.Contains("\n"+env+"\n", "\n"+setting+"\n") {
+			test.Fatalf("missing %s", setting)
+		}
+	}
+}
+
+func TestAnalysisKeepsGitDiagnosticsOutOfReadResults(test *testing.T) {
+	repo := initRepo(test)
+	runner := New(1)
+	ctx := test.Context()
+	args := []string{"show", "HEAD:missing-fixture-path"}
+	if _, stderr, err := runner.RunSplit(ctx, repo, args...); err == nil || !strings.Contains(stderr, "missing-fixture-path") {
+		test.Fatalf("expected ordinary Git diagnostic: %q, %v", stderr, err)
+	}
+	analysis, err := runner.ForAnalysis(ctx, repo)
+	if err != nil {
+		test.Fatal(err)
+	}
+	if out, err := analysis.Run(ctx, repo, args...); out != "" || err != ErrAnalysisGitRead {
+		test.Errorf("combined read: %q, %v", out, err)
+	}
+	if out, stderr, err := analysis.RunSplit(ctx, repo, args...); out != "" || stderr != "" || err != ErrAnalysisGitRead {
+		test.Errorf("split read: %q, %q, %v", out, stderr, err)
+	}
+	if err := analysis.Stream(ctx, repo, func(stdout io.Reader) error {
+		_, err := io.Copy(io.Discard, stdout)
+		return err
+	}, args...); err != ErrAnalysisGitRead {
+		test.Errorf("stream read: %v", err)
+	}
+}
+
+func TestAnalysisRejectsPartialGrepInFullRepo(test *testing.T) {
+	test.Setenv("GIT_NO_LAZY_FETCH", "false")
+	repo := initRepo(test)
+	runner := New(1)
+	git := func(args ...string) string {
+		test.Helper()
+		out, err := runner.Output(test.Context(), repo, args...)
+		if err != nil {
+			test.Fatalf("git %v: %v", args, err)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	missing := strings.Repeat("1", len(git("rev-parse", "HEAD:hello.txt")))
+	git("update-index", "--add", "--cacheinfo", "100644,"+missing+",unreadable.txt")
+	tree := git("write-tree", "--missing-ok")
+	args := []string{"grep", "-n", "-F", "-e", "hello", tree, "--", "hello.txt", "unreadable.txt"}
+	stdout, stderr, err := runner.RunSplit(test.Context(), repo, args...)
+	if err != nil || !strings.Contains(stdout, "hello.txt:1:hello") || !strings.Contains(stderr, missing) {
+		test.Fatalf("expected a partial Git match: %q, %q, %v", stdout, stderr, err)
+	}
+	analysis, err := runner.ForAnalysis(test.Context(), repo)
+	if err != nil {
+		test.Fatal(err)
+	}
+	stdout, stderr, err = analysis.RunGrep(test.Context(), repo, args...)
+	if !errors.Is(err, ErrAnalysisGitRead) || stdout != "" || stderr != "" {
+		test.Fatalf("incomplete search: %q, %q, %v", stdout, stderr, err)
+	}
+}
+
+func TestAnalysisGrepConfirmationDoesNotFetch(test *testing.T) {
+	test.Setenv("GIT_NO_LAZY_FETCH", "false")
+	test.Setenv("GIT_ALLOW_PROTOCOL", "file")
+	ctx := test.Context()
+	source := initRepo(test)
+	clone := filepath.Join(test.TempDir(), "partial")
+	runner := New(1)
+	if _, err := runner.Output(ctx, source, "config", "uploadpack.allowFilter", "true"); err != nil {
+		test.Fatal(err)
+	}
+	if _, err := runner.Output(ctx, source, "clone", "--no-local", "--no-checkout", "--filter=blob:none", source, clone); err != nil {
+		test.Fatal(err)
+	}
+	analysis, err := runner.ForAnalysis(ctx, clone)
+	if err != nil {
+		test.Fatal(err)
+	}
+	args := []string{"grep", "-F", "-e", "absent", "HEAD", "--", "hello.txt"}
+	if err := analysis.confirmGrepMiss(ctx, clone, args...); err != ErrAnalysisGitRead {
+		test.Fatalf("uncached blob reported as a clean miss: %v", err)
+	}
+	missing, err := runner.Output(ctx, clone, "rev-list", "--objects", "--missing=print", "HEAD")
+	if err != nil || !strings.Contains(string(missing), "\n?") {
+		test.Fatalf("confirmation must leave the blob missing: %q, %v", missing, err)
+	}
+	canceled, cancel := context.WithCancel(ctx)
+	cancel()
+	if err := analysis.confirmGrepMiss(canceled, clone, args...); !errors.Is(err, context.Canceled) {
+		test.Fatalf("confirmation lost cancellation: %v", err)
+	}
+}
+
 func TestRunner_New(t *testing.T) {
 	r := New(0)
 	if r == nil {
@@ -54,6 +171,80 @@ func TestRunner_New(t *testing.T) {
 	r2 := New(4)
 	if cap(r2.sem) != 4 {
 		t.Errorf("capacity = %d, want 4", cap(r2.sem))
+	}
+}
+
+func TestConfigBoolReadsEffectiveRepositoryConfig(t *testing.T) {
+	repo := initRepo(t)
+	runner := New(1)
+	if _, err := runner.Run(t.Context(), repo, "config", "core.ignoreCase", "true"); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GIT_CONFIG", os.DevNull)
+	if value, err := runner.ConfigBool(t.Context(), repo, "core.ignoreCase"); err != nil || !value {
+		t.Fatalf("repository setting: got %t, err %v", value, err)
+	}
+	t.Setenv("GIT_CONFIG_COUNT", "1")
+	t.Setenv("GIT_CONFIG_KEY_0", "core.ignoreCase")
+	t.Setenv("GIT_CONFIG_VALUE_0", "false")
+	if value, err := runner.ConfigBool(t.Context(), repo, "core.ignoreCase"); err != nil || value {
+		t.Fatalf("environment override: got %t, err %v", value, err)
+	}
+}
+
+func TestLocalRepositoryRejectsRedirectsAndDisablesFilters(t *testing.T) {
+	repo, other := initRepo(t), initRepo(t)
+	runner := New(1)
+	if _, err := runner.Run(t.Context(), repo, "config", "filter.fixture.clean", "unavailable-fixture-executable"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(repo, ".gitattributes"), []byte("hello.txt filter=fixture\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_CONFIG_COUNT"} {
+		t.Run(key, func(t *testing.T) {
+			t.Setenv(key, other)
+			var view *UnsupportedViewError
+			if _, err := runner.ForAnalysis(t.Context(), repo); !errors.As(err, &view) || view.variable != key {
+				t.Fatal(err)
+			}
+		})
+	}
+	local, err := runner.ForAnalysis(t.Context(), repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gitDir, err := local.Output(t.Context(), repo, "rev-parse", "--absolute-git-dir")
+	if err != nil {
+		t.Fatal(err)
+	}
+	actual, err := os.Stat(strings.TrimSpace(string(gitDir)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := os.Stat(filepath.Join(repo, ".git"))
+	if err != nil || !os.SameFile(actual, want) {
+		t.Fatalf("wrong Git directory: %q", gitDir)
+	}
+	for _, check := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"ls-files", "hello.txt"}, "hello.txt"},
+		{[]string{"config", "--get", "filter.fixture.clean"}, ""},
+		{[]string{"config", "--get", "filter.fixture.required"}, "true"},
+	} {
+		output, err := local.Output(t.Context(), repo, check.args...)
+		if err != nil || strings.TrimSpace(string(output)) != check.want {
+			t.Fatalf("%v: %q %v", check.args, output, err)
+		}
+	}
+	if _, err := local.Output(t.Context(), repo, "hash-object", "hello.txt"); err == nil {
+		t.Fatal("configured content filter silently skipped")
+	}
+	reused, err := local.ForAnalysis(t.Context(), repo)
+	if err != nil || reused != local || reused.sem != runner.sem {
+		t.Fatal("local runner was not shared")
 	}
 }
 
