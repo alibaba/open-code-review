@@ -214,7 +214,7 @@ fish, PowerShell 및 영구 설정 방법은 [CLI 레퍼런스](./cli-reference.
 | `<storage>/config.json` | LLM 엔드포인트, 언어, 텔레메트리 설정(`ocr config set`으로 관리). |
 | `<storage>/rule.json` | 선택적인 전역 리뷰 규칙. |
 | `<storage>/sessions/<encoded-repo-path>/<session-id>.jsonl` | 모든 리뷰 세션의 스트리밍 JSONL 기록. `ocr viewer`가 사용. |
-| `~/.opencodereview/{last-update-check,update.lock,update-available}` | NPM 래퍼의 백그라운드 업데이트 확인 상태. 래퍼는 새 릴리스를 주기적으로(기본 약 18분마다) 확인하고 업그레이드 안내를 출력합니다. `OCR_NO_UPDATE=1`로 끄거나 `OCR_UPDATE_INTERVAL`(분 단위)로 주기를 조정합니다. 정적 바이너리는 기록하지 않음. |
+| `~/.opencodereview/{last-update-check,update.lock,update-available}` | NPM 래퍼의 백그라운드 업데이트 확인 상태. 래퍼는 새 릴리스를 주기적으로(기본 약 18분마다) 확인하고 업그레이드 안내를 출력합니다. `OCR_NO_UPDATE=1`로 백그라운드 확인을 끄거나 `OCR_UPDATE_INTERVAL`(분 단위)로 주기를 조정합니다. 정적 바이너리는 기록하지 않음. |
 | `<repo>/.opencodereview/rule.json` | 선택적인 프로젝트별 리뷰 규칙 — 커밋해도 안전. |
 
 ## 관련 문서 {#see-also}

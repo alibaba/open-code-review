@@ -246,7 +246,7 @@ Os dados existentes não são migrados automaticamente. Para mantê-los, copie a
 | `<storage>/config.json` | Endpoint do LLM, idioma e configuração de telemetria (gerenciados por `ocr config set`). |
 | `<storage>/rule.json` | Regras de revisão globais opcionais. |
 | `<storage>/sessions/<encoded-repo-path>/<session-id>.jsonl` | Transcrição em JSONL, gravada em streaming, de cada sessão de revisão, usada pelo `ocr viewer`. |
-| `~/.opencodereview/{last-update-check,update.lock,update-available}` | Estado da verificação de atualizações em segundo plano do wrapper NPM. O wrapper procura um release mais novo (a cada ~18 min por padrão) e mostra uma dica de atualização. Desative com `OCR_NO_UPDATE=1` ou ajuste o intervalo com `OCR_UPDATE_INTERVAL` (em minutos). Não é gravado pelo binário estático. |
+| `~/.opencodereview/{last-update-check,update.lock,update-available}` | Estado da verificação de atualizações em segundo plano do wrapper NPM. O wrapper procura um release mais novo (a cada ~18 min por padrão) e mostra uma dica de atualização. Desative as verificações em segundo plano com `OCR_NO_UPDATE=1` ou ajuste o intervalo com `OCR_UPDATE_INTERVAL` (em minutos). Não é gravado pelo binário estático. |
 | `<repo>/.opencodereview/rule.json` | Regras de revisão opcionais por projeto; pode fazer commit com segurança. |
 
 ## Veja também {#see-also}

@@ -213,7 +213,7 @@ Mevcut veriler otomatik olarak taşınmaz. Verileri korumak için geçişten ön
 | `<storage>/config.json` | LLM uç noktası, dil ve telemetri ayarları (`ocr config set` ile yönetilir). |
 | `<storage>/rule.json` | İsteğe bağlı genel inceleme kuralları. |
 | `<storage>/sessions/<encoded-repo-path>/<session-id>.jsonl` | Her inceleme oturumunun akış hâlindeki JSONL kaydı; `ocr viewer` kullanır. |
-| `~/.opencodereview/{last-update-check,update.lock,update-available}` | NPM sarmalayıcısının arka plan güncelleme kontrolü durumu. Varsayılan olarak yaklaşık 18 dakikada bir yeni sürüm arar ve yükseltme ipucu gösterir. `OCR_NO_UPDATE=1` ile kapatın veya `OCR_UPDATE_INTERVAL` ile aralığı dakika cinsinden ayarlayın. Statik ikili dosya bunları yazmaz. |
+| `~/.opencodereview/{last-update-check,update.lock,update-available}` | NPM sarmalayıcısının arka plan güncelleme kontrolü durumu. Varsayılan olarak yaklaşık 18 dakikada bir yeni sürüm arar ve yükseltme ipucu gösterir. `OCR_NO_UPDATE=1` ile arka plan kontrollerini kapatın veya `OCR_UPDATE_INTERVAL` ile aralığı dakika cinsinden ayarlayın. Statik ikili dosya bunları yazmaz. |
 | `<repo>/.opencodereview/rule.json` | İsteğe bağlı proje inceleme kuralları; commit'e eklenebilir. |
 
 ## Ayrıca bakın {#see-also}
