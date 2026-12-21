@@ -265,22 +265,22 @@ func (fr *FileReader) ReadLines(ctx context.Context, path string, startLine, max
 	return lines, total, nil
 }
 
-// scanLines reads from r line by line, collecting at most maxLines lines
-// starting from startLine (1-based), while counting the total number of lines.
-// The behavior matches strings.Split(content, "\n") for trailing-newline files.
+// scanLines counts all lines and returns up to maxLines starting at startLine
+// (1-based). Empty input has zero lines. A final LF adds an empty line.
+// Returned lines have the trailing LF and then any trailing CR removed.
 func scanLines(r io.Reader, startLine, maxLines int) ([]string, int, error) {
 	br := bufio.NewReader(r)
-	// Only empty input has zero lines. Otherwise each newline starts another
-	// line, even when EOF follows it immediately.
-	_, err := br.Peek(1)
-	if err == io.EOF {
-		return nil, 0, nil
+	if _, err := br.Peek(1); err != nil {
+		if err == io.EOF {
+			return nil, 0, nil
+		}
+		return nil, 0, err
 	}
 
 	var collected []string
-	lineNum := 0
-	for err == nil {
-		lineNum++
+	lineNum := 1
+	for {
+		var err error
 		if lineNum >= startLine && len(collected) < maxLines {
 			var line string
 			line, err = br.ReadString('\n')
@@ -288,13 +288,17 @@ func scanLines(r io.Reader, startLine, maxLines int) ([]string, int, error) {
 			collected = append(collected, strings.TrimSuffix(line, "\r"))
 		} else {
 			_, err = br.ReadSlice('\n')
-			for err == bufio.ErrBufferFull {
-				_, err = br.ReadSlice('\n')
+			if err == bufio.ErrBufferFull {
+				continue
 			}
 		}
-	}
-	if err != io.EOF {
-		return nil, 0, err
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return nil, 0, err
+		}
+		lineNum++
 	}
 	return collected, lineNum, nil
 }

@@ -175,6 +175,13 @@ func TestScanLines(t *testing.T) {
 			maxLines:  1,
 			wantTotal: 1,
 		},
+		{
+			name:      "zero limit still counts all lines",
+			input:     long + "\nlast\n",
+			startLine: 1,
+			maxLines:  0,
+			wantTotal: 3,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -194,6 +201,15 @@ func TestScanLines(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestScanLinesShortReads(t *testing.T) {
+	long := strings.Repeat("x", 8192)
+	r := iotest.OneByteReader(strings.NewReader(long + "\r\nkeep\r\n" + long))
+	lines, total, err := scanLines(r, 2, 1)
+	if err != nil || total != 3 || len(lines) != 1 || lines[0] != "keep" {
+		t.Fatalf("scanLines = %q, %d, %v; want [keep], 3, nil", lines, total, err)
 	}
 }
 
