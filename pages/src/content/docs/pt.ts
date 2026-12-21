@@ -17,6 +17,7 @@ import ptTools from './pt/tools.md';
 import ptMcp from './pt/mcp.md';
 import ptViewer from './pt/viewer.md';
 import ptTelemetry from './pt/telemetry.md';
+import ptCodingAgents from './pt/integrations/coding-agents.md';
 import ptAgentSkill from './pt/integrations/agent-skill.md';
 import ptClaudeCode from './pt/integrations/claude-code.md';
 import ptCicd from './pt/integrations/ci.md';
@@ -39,6 +40,7 @@ const ptDocs: CompleteLocalizedDocs = {
   'mcp': ptMcp,
   'viewer': ptViewer,
   'telemetry': ptTelemetry,
+  'coding-agents': ptCodingAgents,
   'agent-skill': ptAgentSkill,
   'claude-code': ptClaudeCode,
   'cicd': ptCicd,

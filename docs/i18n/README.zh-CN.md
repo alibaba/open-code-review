@@ -206,6 +206,8 @@ ocr delegate preview
 ocr delegate rule src/main.go src/handler.go
 ```
 
+`ocr session list` 会缓存已结束的会话。缓存失效检测不能保证识别所有更改。如果只修改大型日志文件的中间部分，而文件标识、大小、时间戳以及首尾采样内容均未改变，列表可能仍会显示过时的摘要。删除该仓库会话目录中的 `.ocr-list-v1.cache` 文件，下次列出会话时会自动重建缓存。
+
 ## 文档
 
 完整文档见 **[open-codereview.ai/docs](https://open-codereview.ai/docs)**：

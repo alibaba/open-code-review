@@ -206,6 +206,8 @@ ocr delegate preview
 ocr delegate rule src/main.go src/handler.go
 ```
 
+`ocr session list` caches completed sessions. Cache invalidation is best effort. If you edit only the middle of a large journal and preserve its file identity, size, timestamps and sampled ends, the list may show an outdated summary. Remove `.ocr-list-v1.cache` from the repository session directory to rebuild it on the next listing.
+
 ## Documentation
 
 Full documentation lives at **[open-codereview.ai/docs](https://open-codereview.ai/docs)**:

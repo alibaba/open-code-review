@@ -49,11 +49,8 @@ type compressionJob struct {
 	snapshotLen int // message count when the snapshot was taken
 }
 
-// compressionState is the async-compression bookkeeping for a single
-// conversation (one RunMainTask call). The Runner is shared by concurrent
-// per-subtask goroutines, so this state must not live on the Runner: a shared
-// slot lets one subtask apply, cancel, or replace another subtask's
-// compression job (#384).
+// Keep compressionState per conversation: subtasks share a Runner but must
+// never apply or cancel each other's compression jobs.
 type compressionState struct {
 	mu         sync.Mutex
 	pendingJob *compressionJob

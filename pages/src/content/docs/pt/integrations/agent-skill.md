@@ -73,13 +73,10 @@ executa os passos. De ponta a ponta, um único pedido `/open-code-review`
 
 1. **Extrai o contexto de negócio.** Inspeciona o alvo da revisão (commits,
    branch, cópia de trabalho) e sintetiza uma string curta de `--background`.
-2. **Executa a revisão solicitada.** Em revisões locais, invoca
-   `ocr review --audience agent --background "…"` diretamente, acrescentando `--commit` ou
-   `--from`/`--to` para alterações já commitadas. O caminho normal não verifica
-   antes a instalação nem a conectividade. Revisões novas de commit e de intervalo acrescentam
-   `--analysis` por padrão e usam JSON, a menos que outro formato seja pedido.
-   A análise é omitida em revisões de workspace, prévia, retomada, SARIF ou quando há um pedido
-   explícito para pulá-la. Investiga uma falha antes de tentar de novo.
+2. **Executa a revisão solicitada.** Em uma nova revisão local, a skill executa por padrão
+   `ocr review --audience agent --analysis --format json --background "…"`.
+   No workspace não é preciso indicar revisões Git: Review e Analysis usam o mesmo snapshot, capturado no início. Para um commit ou intervalo, a skill acrescenta `--commit` ou `--from`/`--to`. Se o usuário pedir outro formato de saída, a skill usa o formato solicitado. Normalmente não verifica antes a instalação nem a conectividade.
+   Omite `--analysis` na prévia, na retomada, na saída SARIF ou quando o usuário pede para pular a análise. Investiga uma falha antes de tentar de novo.
    Para o número ou a URL de um PR do GitHub, usa o auxiliar instalado
    `python3 "$SKILL_DIR/scripts/review_pr.py" <id-or-url>`. Um número
    seleciona o repositório `gh` padrão do checkout, que pode ser o upstream

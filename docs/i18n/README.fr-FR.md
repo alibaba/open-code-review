@@ -49,7 +49,7 @@ Il analyse les modifications entre les commits (Git diffs), envoie les fichiers 
 
 Rendez-vous sur le [site officiel](https://open-codereview.ai) pour plus de détails.
 
-![Highlights](../../imgs/highlights-en.png)
+![Highlights](../../imgs/highlights-fr.png)
 
 ## Référence
 
@@ -205,6 +205,8 @@ ocr review --format json --output result.json
 ocr delegate preview
 ocr delegate rule src/main.go src/handler.go
 ```
+
+`ocr session list` met en cache les sessions terminées. L’invalidation du cache n’est pas garantie dans tous les cas. Si vous modifiez uniquement le milieu d’un journal volumineux sans changer son identifiant de fichier, sa taille, ses horodatages ni les extraits lus au début et à la fin, la liste peut afficher un résumé obsolète. Supprimez `.ocr-list-v1.cache` du répertoire des sessions du dépôt pour que le cache soit reconstruit au prochain affichage de la liste.
 
 ## Documentation
 

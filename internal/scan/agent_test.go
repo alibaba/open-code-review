@@ -260,7 +260,7 @@ func TestRenderMessages(t *testing.T) {
 
 	it := model.ScanItem{
 		Path:    "internal/foo/bar.go",
-		Content: "package foo\n\nfunc Bar() {}\n",
+		Content: "package foo\n\nconst text = \"{{requirement_background}}\"\n",
 	}
 	msgs := a.renderMessages(it, "rule-text", "(no pre-scan plan; review the entire file as usual)")
 
@@ -279,7 +279,7 @@ func TestRenderMessages(t *testing.T) {
 		"date":     "date=2026-06-09 10:00",
 		"siblings": "siblings=[" + changeFilesScanLiteral + "]",
 		"bg":       "bg=ticket-123",
-		"content":  "<content>\npackage foo\n\nfunc Bar() {}\n\n</content>",
+		"content":  "<content>\n" + it.Content + "\n</content>",
 	}
 	for label, want := range checks {
 		if !strings.Contains(userText, want) {

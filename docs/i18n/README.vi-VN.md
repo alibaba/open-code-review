@@ -49,7 +49,7 @@ Nó đọc Git diff, gửi các tệp đã thay đổi tới một LLM có thể
 
 Truy cập [trang web chính thức](https://open-codereview.ai) để biết thêm chi tiết.
 
-![Highlights](../../imgs/highlights-en.png)
+![Highlights](../../imgs/highlights-vi.png)
 
 ## Benchmark
 
@@ -103,8 +103,11 @@ Thế mạnh của agent được tập trung vào nơi quan trọng nhất — 
 
 ## Cách sử dụng
 
+<a id="supported-platforms"></a>
+
 ### Yêu cầu tiên quyết
 
+- **Hệ điều hành:** Windows, macOS hoặc Linux.
 - **Git >= 2.41** — Open Code Review dựa vào Git để tạo diff, tìm kiếm mã và các thao tác với kho chứa.
 
 <a id="supported-agents"></a>
@@ -202,6 +205,8 @@ ocr review --format json --output result.json
 ocr delegate preview
 ocr delegate rule src/main.go src/handler.go
 ```
+
+`ocr session list` lưu các phiên đã kết thúc vào bộ nhớ đệm. Không phải mọi thay đổi đều khiến bộ nhớ đệm mất hiệu lực. Nếu bạn chỉ sửa phần giữa của một tệp nhật ký lớn mà không thay đổi mã định danh, kích thước, các mốc thời gian của tệp và nội dung được lấy mẫu ở đầu và cuối tệp, danh sách có thể hiển thị bản tóm tắt cũ. Hãy xóa `.ocr-list-v1.cache` trong thư mục phiên của kho mã để tạo lại bộ nhớ đệm vào lần liệt kê tiếp theo.
 
 ## Tài liệu
 
