@@ -206,6 +206,8 @@ ocr delegate preview
 ocr delegate rule src/main.go src/handler.go
 ```
 
+`ocr session list` は終了したセッションをキャッシュします。キャッシュの無効化に必要な変更をすべて検出できるとは限りません。大きなログファイルの途中だけを編集し、ファイル識別子、サイズ、タイムスタンプ、先頭と末尾のサンプル部分が変わらなかった場合、一覧に古い要約が表示されることがあります。リポジトリのセッションディレクトリから `.ocr-list-v1.cache` を削除すると、次に一覧を表示したときにキャッシュが再構築されます。
+
 ## ドキュメント
 
 完全なドキュメントは **[open-codereview.ai/docs](https://open-codereview.ai/docs)** にあります：

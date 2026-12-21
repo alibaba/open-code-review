@@ -206,6 +206,8 @@ ocr delegate preview
 ocr delegate rule src/main.go src/handler.go
 ```
 
+`ocr session list` tamamlanan oturumları önbelleğe alır. Önbelleği geçersiz kılması gereken her değişiklik algılanamayabilir. Büyük bir günlük dosyasının yalnızca ortasını düzenlerseniz ve dosya kimliği, boyutu, zaman damgaları ile dosyanın başından ve sonundan örneklenen içerik değişmezse listede eski bir özet görünebilir. Önbelleğin bir sonraki listelemede yeniden oluşturulması için deponun oturum dizininden `.ocr-list-v1.cache` dosyasını silin.
+
 ## Belgeler
 
 Tüm belgeler **[open-codereview.ai/docs](https://open-codereview.ai/docs)** adresindedir:
