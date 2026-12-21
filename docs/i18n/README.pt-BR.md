@@ -206,6 +206,8 @@ ocr delegate preview
 ocr delegate rule src/main.go src/handler.go
 ```
 
+`ocr session list` armazena em cache as sessões concluídas. Nem toda alteração invalida o cache. Se você editar apenas o meio de um arquivo de log grande sem alterar o identificador do arquivo, o tamanho, as marcas de tempo nem os trechos verificados no início e no fim, a lista poderá exibir um resumo desatualizado. Exclua `.ocr-list-v1.cache` do diretório de sessões do repositório para recriar o cache na próxima vez que listar as sessões.
+
 ## Documentação
 
 A documentação completa está em **[open-codereview.ai/docs](https://open-codereview.ai/docs)**:

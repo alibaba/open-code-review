@@ -206,6 +206,8 @@ ocr delegate preview
 ocr delegate rule src/main.go src/handler.go
 ```
 
+`ocr session list` met en cache les sessions terminées. L’invalidation du cache n’est pas garantie dans tous les cas. Si vous modifiez uniquement le milieu d’un journal volumineux sans changer son identifiant de fichier, sa taille, ses horodatages ni les extraits lus au début et à la fin, la liste peut afficher un résumé obsolète. Supprimez `.ocr-list-v1.cache` du répertoire des sessions du dépôt pour que le cache soit reconstruit au prochain affichage de la liste.
+
 ## Documentation
 
 La documentation complète est disponible à l'adresse **[open-codereview.ai/docs](https://open-codereview.ai/docs)** :
