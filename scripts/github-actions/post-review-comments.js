@@ -100,6 +100,11 @@ async function runPostReviewComments({
   // Malformed routing options must not hide findings from inline review.
   routeSeverityBelow = "",
   routeCategories = "",
+  // How findings that did not go out inline are rendered in the summary.
+  // 'full' (default) keeps the historical layout; 'compact' prints a counts
+  // table and one row per finding with the full text collapsed, so a policy
+  // that routes many low findings does not bury the inline ones in prose.
+  summaryStyle = "full",
   // Replacing the summary erases its marker unless we carry it forward
   // verbatim on runs that cannot advance the checkpoint.
   checkpointEnabled = false,
@@ -505,8 +510,14 @@ async function runPostReviewComments({
   // without line info — all known upfront); final posting statistics are
   // written in the finalize phase below, once the review has landed.
   const wrapSummary = (content) => `${SUMMARY_MARKER}\n${SUMMARY_TAG}\n${content}`;
-  const findingSections = [...commentsWithoutLine, ...commentsRouted].map(({ comment, reason }) =>
-    "\n\n---\n\n" + formatCommentMarkdown(comment, reason));
+  const style = resolveSummaryStyle(summaryStyle);
+  // In compact mode the findings that did not go out inline are one compact
+  // block; failed postings keep their full rendering because their error text
+  // is what the reader has to act on.
+  const summarySections = (entries) => style === "compact"
+    ? [formatSummaryComments(entries, style)]
+    : entries.map(({ comment, reason }) => "\n\n---\n\n" + formatCommentMarkdown(comment, reason));
+  const findingSections = summarySections([...commentsWithoutLine, ...commentsRouted]);
   const warningSection = formatWarnings(warnings);
   const preHeader = wrapSummary(preReviewHeader(stats.total, commentsRouted, warnings, heading, scopeNote));
   const prePages = summaryPages(preHeader, [...findingSections, warningSection], 0, summaryRunTag);
@@ -2505,9 +2516,9 @@ function formatReviewCoverage(result, checkpointRange) {
 // finalize. Routed findings are known before the review (the policy decision is
 // made in the partition loop) so they are rendered here too, keeping the
 // pre-review anchor accurate.
-function buildPreReviewSummaryBody(totalCount, summaryComments, routedComments, warnings, heading, scopeNote = "") {
+function buildPreReviewSummaryBody(totalCount, summaryComments, routedComments, warnings, heading, scopeNote = "", style = "full") {
   return preReviewHeader(totalCount, routedComments, warnings, heading, scopeNote)
-    + formatSummaryComments(summaryComments) + formatSummaryComments(routedComments) + formatWarnings(warnings);
+    + formatSummaryComments(summaryComments, style) + formatSummaryComments(routedComments, style) + formatWarnings(warnings);
 }
 
 function preReviewHeader(totalCount, routedComments, warnings, heading, scopeNote) {
@@ -2524,7 +2535,84 @@ function preReviewHeader(totalCount, routedComments, warnings, heading, scopeNot
   return body;
 }
 
-function formatSummaryComments(summaryComments) {
+// SUMMARY_STYLES are the accepted values of summary_style. A Map so a value
+// inherited from Object.prototype can never read as a configured style.
+const SUMMARY_STYLES = new Map([
+  ["full", "full"],
+  ["compact", "compact"],
+]);
+
+// resolveSummaryStyle maps the raw input to a known style, defaulting to the
+// historical full layout so an unset or misspelled value changes nothing.
+function resolveSummaryStyle(value) {
+  return SUMMARY_STYLES.get(String(value ?? "").trim().toLowerCase()) ?? "full";
+}
+
+// summaryCounts tallies the findings the summary carries by severity, with the
+// unknown bucket kept separate so missing metadata is never reported as low.
+function summaryCounts(entries) {
+  const counts = { bySeverity: new Map(), unknown: 0 };
+  for (const { comment } of entries) {
+    const severity = comment && comment.severity != null ? String(comment.severity).trim().toLowerCase() : "";
+    if (SEVERITY_RANK.has(severity)) {
+      counts.bySeverity.set(severity, (counts.bySeverity.get(severity) ?? 0) + 1);
+    } else {
+      counts.unknown++;
+    }
+  }
+  return counts;
+}
+
+// firstSentence keeps a compact row to one readable line: the finding's opening
+// sentence, with the rest available in the collapsed block.
+function firstSentence(text) {
+  const flat = String(text ?? "").replace(/\s+/g, " ").trim();
+  const end = flat.search(/[.!?](\s|$)/);
+  return end < 0 ? flat : flat.slice(0, end + 1);
+}
+
+function compactLocation(comment) {
+  if (comment.start_line && comment.end_line) {
+    return comment.start_line === comment.end_line
+      ? `L${comment.start_line}`
+      : `L${comment.start_line}-L${comment.end_line}`;
+  }
+  const line = comment.end_line || comment.start_line;
+  return line ? `L${line}` : "no line";
+}
+
+// formatSummaryCommentsCompact renders the summary-only findings as a counts
+// table plus one row per finding, each with its full text collapsed. Entries
+// keep the order they were collected in, so a reader can still match a row to
+// the report. Nothing is dropped: every entry keeps its content, suggestion and
+// the reason it is in the summary rather than inline.
+function formatSummaryCommentsCompact(entries) {
+  if (!entries || entries.length === 0) return "";
+
+  const counts = summaryCounts(entries);
+  const cells = SEVERITIES
+    .filter((severity) => counts.bySeverity.has(severity))
+    .map((severity) => `${severity} ${counts.bySeverity.get(severity)}`);
+  if (counts.unknown > 0) cells.push(`unknown ${counts.unknown}`);
+
+  let body = `\n\n| Summary findings | ${entries.length} |\n| --- | --- |\n| By severity | ${cells.join(" · ")} |`;
+  for (const { comment, reason } of entries) {
+    const severity = comment && comment.severity ? String(comment.severity).trim() : "";
+    const category = comment && comment.category ? String(comment.category).trim() : "";
+    const badge = [severity, category].filter(Boolean).join(" · ");
+    const title = firstSentence(comment.content) || "(no description)";
+    body += `\n\n- \`${comment.path}\` ${compactLocation(comment)}${badge ? ` — ${badge}` : ""}: ${title}`;
+    body += `\n  <details><summary>Full finding</summary>\n\n`;
+    body += `${reason ? `${reason}\n\n` : ""}${formatCommentMarkdown(comment)}\n\n  </details>`;
+  }
+  return body;
+}
+
+// formatSummaryComments renders summary-only findings in the requested style.
+function formatSummaryComments(summaryComments, style = "full") {
+  if (resolveSummaryStyle(style) === "compact") {
+    return formatSummaryCommentsCompact(summaryComments);
+  }
   let body = "";
   for (const { comment, reason } of summaryComments) {
     body += "\n\n---\n\n";
