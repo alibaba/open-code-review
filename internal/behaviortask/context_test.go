@@ -16,12 +16,11 @@ import (
 	"github.com/alibaba/open-code-review/internal/llmloop"
 )
 
-func TestContextPaginationReplayAndVerification(test *testing.T) {
+func TestBackgroundPaginationAndObservationReplay(test *testing.T) {
 	input := fixture(test)
-	input.Contexts = append(input.Contexts, Context{ID: "run", Kind: "verification", Source: "provided-ci", Version: "1", CollectedAt: "2026-11-13T00:00:00Z", Revision: input.Resolution.ResolvedHead, Environment: "isolated", ExecutionStatus: "passed", Content: "Captured execution of the supplied revision."})
 	runner := newTestRunner(test, input, nil, nil)
 	observePair(test, runner)
-	outcome, err := runner.dispatch(context.Background(), "context_read", `{"kind":"verification","id":"run","max_bytes":8}`)
+	outcome, err := runner.dispatch(context.Background(), "context_read", `{"kind":"background","id":"goal","max_bytes":8}`)
 	if err != nil {
 		test.Fatal(err)
 	}
@@ -29,11 +28,15 @@ func TestContextPaginationReplayAndVerification(test *testing.T) {
 	if err := json.Unmarshal([]byte(outcome.Content), &observation); err != nil {
 		test.Fatal(err)
 	}
-	if observation.Context == nil || observation.Context.Revision != input.Resolution.ResolvedHead || !observation.Truncated || observation.Continuation != "8" || observation.ReturnedContent != "Captured" {
+	background := input.Contexts[0]
+	if observation.Context == nil || observation.Context.ContentHash != contentHash(background.Content) || observation.Context.ID != background.ID || observation.Context.Source != background.Source || strings.Contains(outcome.Content, `"version":`) {
+		test.Fatalf("background metadata: %s", outcome.Content)
+	}
+	if !observation.Truncated || observation.Continuation != "8" || observation.ReturnedContent != background.Content[:8] {
 		test.Fatalf("context: %+v", observation)
 	}
 	analysis := validAnalysis(input)
-	analysis.Markdown += "\nCaptured verification [[" + observation.ID + "]]."
+	analysis.Markdown += "\nSupplied background [[" + observation.ID + "]]."
 	if err := runner.validateAnalysis(analysis); err != nil {
 		test.Fatal(err)
 	}
@@ -45,14 +48,16 @@ func TestContextPaginationReplayAndVerification(test *testing.T) {
 	if err := runner.validateAnalysis(analysis); err != nil {
 		test.Fatal("replay changed evidence identity")
 	}
-	for _, args := range []string{`{"kind":"observation","id":"missing"}`, `{"kind":"dependency","id":"https://example.com"}`} {
+	for _, args := range []string{`{"kind":"observation","id":"missing"}`, `{"kind":"background","id":"missing"}`} {
 		result, err := runner.dispatch(context.Background(), "context_read", args)
 		if err != nil || !strings.Contains(result.Content, "unavailable") {
 			test.Fatalf("missing context: %s, %v", result.Content, err)
 		}
 	}
-	if _, err := runner.dispatch(context.Background(), "context_read", `{"kind":"shell","id":"anything"}`); err == nil {
-		test.Fatal("unsupported context kind")
+	for _, kind := range []string{"issue", "constraint", "verification", "dependency", "shell"} {
+		if _, err := runner.dispatch(test.Context(), "context_read", `{"kind":"`+kind+`","id":"missing"}`); err == nil {
+			test.Errorf("accepted unsupported context_read kind %q", kind)
+		}
 	}
 	if _, err := runner.dispatch(context.Background(), "context_read", `{"kind":"background","id":"goal","max_bytes":1}`); err == nil {
 		test.Fatal("invalid byte limit")
@@ -79,14 +84,18 @@ func TestUTF8PageAndContextValidation(test *testing.T) {
 		test.Fatalf("split rune: %q %s %v", page, next, err)
 	}
 	for _, values := range [][]Context{
-		{{ID: "x", Kind: "shell", Source: "user"}},
 		{{Kind: "background", Source: "user"}},
 		{{ID: "x", Kind: "background"}},
 		{{ID: "x", Kind: "background", Source: "user", Content: string([]byte{255})}},
-		{{ID: "x", Kind: "issue", Source: "user"}, {ID: "x", Kind: "issue", Source: "user"}},
+		{{ID: "x", Kind: "background", Source: "user"}, {ID: "x", Kind: "background", Source: "user"}},
 	} {
 		if validateContexts(values) == nil {
 			test.Fatal("accepted invalid context")
+		}
+	}
+	for _, kind := range []string{"issue", "constraint", "verification", "dependency", "inventory", "observation", "shell"} {
+		if validateContexts([]Context{{ID: "x", Kind: kind, Source: "user"}}) == nil {
+			test.Errorf("accepted captured context of kind %q", kind)
 		}
 	}
 }

@@ -276,7 +276,7 @@ func runSessionList() error {
 	if err != nil {
 		return err
 	}
-	summaries, err := session.ListSessions(resolvedRepo)
+	summaries, err := session.ListSessionsCached(resolvedRepo)
 	if err != nil {
 		return fmt.Errorf("list sessions: %w", err)
 	}
@@ -837,6 +837,9 @@ func describeFiles(s session.Summary) string {
 }
 
 func describeStatus(s session.Summary) string {
+	if s.Running {
+		return "running"
+	}
 	if s.Aborted {
 		return "aborted"
 	}

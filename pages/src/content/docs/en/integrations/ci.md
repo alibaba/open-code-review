@@ -472,9 +472,18 @@ if any("OpenCodeReview" in n.get("body", "") for n in notes):
     print("OCR already reviewed this MR. Skipping to save tokens.")
     sys.exit(0)
 
-# ...otherwise call `ocr review ...` as usual and write the JSON to
-# the file the posting step expects.
+# ...otherwise call `ocr review ...` as usual, write the JSON, then run post_review.py.
+# Exit with the review's non-zero status, or the poster's status when it passed.
 ```
+
+Run `post_review.py` from the wrapper, after the review, and remove the
+template's separate posting step. A skipped run writes no result, and
+`post_review.py` exits non-zero when the result is missing, so a
+separate posting step would fail every push to an already-reviewed MR.
+Preserve both statuses: exit with the review's non-zero status, or the
+poster's status when the review passed. When the review is skipped, no
+dotenv report is generated; downstream jobs must not assume the
+`OCR_COMMENTS_*` variables or `OCR_SUMMARY_URL` are set.
 
 To force a re-review after this, delete the previous OCR notes from
 the MR — the next pipeline run will see no OCR notes and proceed.

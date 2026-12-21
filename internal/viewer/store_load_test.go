@@ -157,7 +157,6 @@ func TestLoadSession_FullParse(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Check summary
 	if vs.Summary.SessionID != "sess1" {
 		t.Errorf("SessionID = %q", vs.Summary.SessionID)
 	}
@@ -192,7 +191,6 @@ func TestLoadSession_FullParse(t *testing.T) {
 		t.Errorf("LLMFailures = %d", vs.Summary.LLMFailures)
 	}
 
-	// Check files are sorted
 	if len(vs.Files) != 2 {
 		t.Fatalf("Files count = %d, want 2", len(vs.Files))
 	}
@@ -203,7 +201,6 @@ func TestLoadSession_FullParse(t *testing.T) {
 		t.Errorf("Files[1] = %q, want util.go", vs.Files[1].FilePath)
 	}
 
-	// Check main.go task card
 	mainCards := vs.Files[0].Tasks[MainTask]
 	if len(mainCards) != 1 {
 		t.Fatalf("main.go main_task cards = %d", len(mainCards))
@@ -237,7 +234,6 @@ func TestLoadSession_FullParse(t *testing.T) {
 		t.Errorf("CacheWriteTokens = %d", card.CacheWriteTokens)
 	}
 
-	// Check tool calls
 	if len(card.ToolCalls) != 1 {
 		t.Fatalf("ToolCalls = %d", len(card.ToolCalls))
 	}
@@ -255,7 +251,6 @@ func TestLoadSession_FullParse(t *testing.T) {
 		t.Errorf("ToolCall.DurationMs = %d", tc.DurationMs)
 	}
 
-	// Check token usage
 	if vs.TokenUsage.TotalPromptTokens != 300 {
 		t.Errorf("TotalPromptTokens = %d, want 300", vs.TokenUsage.TotalPromptTokens)
 	}
@@ -272,7 +267,6 @@ func TestLoadSession_FullParse(t *testing.T) {
 		t.Errorf("RequestCount = %d, want 2", vs.TokenUsage.RequestCount)
 	}
 
-	// Check file token breakdown
 	if len(vs.TokenUsage.FileTokenBreakdown) != 2 {
 		t.Fatalf("FileTokenBreakdown count = %d", len(vs.TokenUsage.FileTokenBreakdown))
 	}
@@ -620,7 +614,6 @@ func TestLoadSession_LLMErrorWithoutRequest(t *testing.T) {
 		`{"type":"session_end","duration_seconds":1,"files_reviewed":[]}`,
 	)
 
-	// Should not panic
 	vs, err := LoadSession(root, "repo", "orphanerr")
 	if err != nil {
 		t.Fatal(err)
@@ -643,7 +636,6 @@ func TestLoadSession_ToolCallWithoutRequest(t *testing.T) {
 		`{"type":"session_end","duration_seconds":1,"files_reviewed":[]}`,
 	)
 
-	// Should not panic
 	vs, err := LoadSession(root, "repo", "orphantc")
 	if err != nil {
 		t.Fatal(err)
@@ -668,7 +660,6 @@ func TestDiscoverRepos_SkipsUnreadableSubdir(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeJSONL(t, filepath.Join(badRepo, "s.jsonl"), `{"type":"session_start"}`)
-	// Remove read permission so os.ReadDir(repoDir) fails
 	if err := os.Chmod(badRepo, 0000); err != nil {
 		t.Fatal(err)
 	}
@@ -678,7 +669,6 @@ func TestDiscoverRepos_SkipsUnreadableSubdir(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Unreadable repo is skipped (continue)
 	if len(repos) != 0 {
 		t.Errorf("repos = %d, want 0 (unreadable dir skipped)", len(repos))
 	}
@@ -699,11 +689,9 @@ func TestListSessions_SkipsUnreadableFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Create a valid session file
 	writeJSONL(t, filepath.Join(repoDir, "good.jsonl"),
 		`{"type":"session_start","timestamp":"2025-01-01T00:00:00Z","cwd":"/x","model":"m"}`)
 
-	// Create an unreadable jsonl file
 	badPath := filepath.Join(repoDir, "bad.jsonl")
 	if err := os.WriteFile(badPath, []byte(`{"type":"session_start"}`), 0644); err != nil {
 		t.Fatal(err)
@@ -717,7 +705,6 @@ func TestListSessions_SkipsUnreadableFiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Should get 1 session (the good one), bad one is skipped
 	if len(sessions) != 1 {
 		t.Errorf("sessions = %d, want 1 (bad file skipped)", len(sessions))
 	}
@@ -764,9 +751,6 @@ func TestLoadSession_MultipleTaskTypes(t *testing.T) {
 	}
 }
 
-// TestLoadSession_ReviewComments covers the review_item_done / review_item_reused
-// comment-parsing block: every ReviewComment field, the per-comment path
-// override, and a reused item carrying comments.
 func TestLoadSession_ReviewComments(t *testing.T) {
 	root := t.TempDir()
 	repoDir := filepath.Join(root, "repo")

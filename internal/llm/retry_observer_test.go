@@ -63,7 +63,6 @@ func ping(ctx context.Context, client LLMClient) (*ChatResponse, error) {
 	})
 }
 
-// metaCtx attaches identity the way the review path will in P4.
 func metaCtx(m RequestMeta) context.Context {
 	return WithRequestMeta(context.Background(), m)
 }

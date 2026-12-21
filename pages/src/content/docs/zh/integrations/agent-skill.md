@@ -45,6 +45,21 @@ cp -R /path/to/open-code-review/skills/open-code-review ~/.claude/skills/
 
 这使 skill 在机器上每个项目可用。
 
+### Google Antigravity
+
+两种 Skill 都需要 Git 2.41 或更高版本和本地 `ocr` 命令行工具。
+
+```bash
+agy plugin install https://github.com/alibaba/open-code-review
+```
+
+如需从本地仓库安装，在 OCR 仓库根目录运行 `bash .antigravity-plugin/install-local.sh`（Windows 使用 Git Bash）。脚本会从 `HEAD` 提取插件文件并安装。
+
+运行 `agy plugin list --json` 确认两个 Skill 均已安装，然后在要评审的项目目录中运行 `agy`。如果已打开的 CLI 会话中还看不到评审命令，运行 `/skills reload` 刷新命令列表。
+
+- `/open-code-review` 使用 OCR 中配置的模型评审代码。
+- `/open-code-review-delegate` 使用当前 Antigravity 会话的模型评审代码并报告结果。在[委托模式](https://open-codereview.ai/docs/delegate)下，本地 `ocr` 负责筛选文件并提供评审规则。
+
 ## skill 做什么
 
 SKILL.md 是一个 prompt：当调用方 agent 加载它时，由 agent 自身执行步骤。一次
@@ -52,11 +67,11 @@ SKILL.md 是一个 prompt：当调用方 agent 加载它时，由 agent 自身�
 
 1. **提取业务上下文。** 检查评审目标（commit、分支、工作副本）并生成一个简短的
    `--background` 字符串。
-2. **运行所请求的评审。** 本地评审直接调用
-   `ocr review --audience agent --background "…"`，已提交的变更按需添加
-   `--commit` 或 `--from`/`--to`，正常路径不先探测安装或连接状态。
-   新的 commit 或区间评审默认添加 `--analysis`，未指定其他格式时使用 JSON。
-   工作副本、预览、恢复、SARIF 输出，以及明确要求跳过分析时不添加分析。
+2. **运行所请求的评审。** 发起新的本地评审时，技能默认运行
+   `ocr review --audience agent --analysis --format json --background "…"`。
+   评审工作区时不传版本参数，Review 和 Analysis 共用启动时捕获的快照。
+   评审单个提交或提交区间时，再加 `--commit` 或 `--from`/`--to`。若用户指定输出格式，则使用该格式。正常情况下不先探测安装或连接状态。
+   预览、恢复、SARIF 输出，或用户明确要求跳过分析时，不添加 `--analysis`。
    调用失败后先排查，再重试。
    GitHub PR 编号或 URL 则使用已安装的
    `python3 "$SKILL_DIR/scripts/review_pr.py" <id-or-url>` 脚本。
