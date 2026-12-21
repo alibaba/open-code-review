@@ -70,7 +70,7 @@ Her oturumda kimlik (UUID), algılanabildiyse dal adı, inceleme modu, model, do
 
 | Görev türü | Ne zaman görünür? |
 |---|---|
-| `plan_task` | Planlama çalıştıysa: en büyük dosya ≥ `PLAN_MODE_LINE_THRESHOLD` veya 2+ dosya toplamı ≥ `PLAN_MODE_GROUP_LINE_THRESHOLD`. |
+| `plan_task` | OCR bu grup için inceleme planlaması yaptı. `--plan` kullanılsa bile planlama adımını atlayan gruplarda `plan_task` görünmez. |
 | `main_task` | Her grupta; ana inceleme döngüsü, inceleme turu başına bir geçiş. |
 | `review_filter_task` | Grup için inceleme sonrası yorum filtreleme çalıştıysa. |
 | `memory_compression_task` | active+compress bölgesi %60 / %80 bütçesini aştıysa. |

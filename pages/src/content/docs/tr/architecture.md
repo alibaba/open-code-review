@@ -80,17 +80,7 @@ Alt görev en fazla **iki aşamadan** oluşur:
 
 ### 1. aşama — Planlama (isteğe bağlı) {#phase-1-plan-optional}
 
-Planlama aşamasını, iki eşiği birlikte değerlendiren `Template.PlanRequired` belirler:
-
-```go
-// PLAN_MODE_LINE_THRESHOLD = 50, PLAN_MODE_GROUP_LINE_THRESHOLD = 100
-if maxFileChanged >= PlanModeLineThreshold           { plan }  // one big rewrite
-if fileCount >= 2 && total >= PlanModeGroupLineThreshold { plan }  // several moderate files
-```
-
-Dosya eşiği tek büyük yeniden yazımı; grup eşiği, birlikte ele alındığında yapılandırılmış yönlendirme gerektiren orta büyüklükteki dosyaları yakalar. Çok dosyalı gruplarda planlamanın koşulsuz çalışmaması için grup eşiği daha yüksektir.
-
-Küçük değişikliklerde planlama yalnızca gecikme eklediğinden sessizce atlanır ve ana döngü başlar. Diğer durumlarda OCR **tek** bir `PLAN_TASK` LLM çağrısı yapar. `Tools` alanı gönderilmez, dolayısıyla model planlama sırasında araç çağıramaz. Salt okunur araç alt kümesi (`code_search`, `file_read`, `file_read_diff`, `file_find`; `task_template.json` içindeki `PLAN_TASK.tool_references` ile seçilir), modelin sonraki aşamada nelerin kullanılabileceğini bilmesi için `{{plan_tools}}` yer tutucusuna `formatToolDefs` tarafından düz metin olarak eklenir. Dönen kontrol listesi, ana istemde `{{plan_guidance}}` olur.
+İnceleme planlaması varsayılan olarak kapalıdır. `ocr review --plan` kullanıldığında OCR, planlama gerekip gerekmediğine her grup için ayrı ayrı karar verir. Bu seçenek yalnızca geçerli çalıştırma için uygulanır.
 
 ### 2. aşama — Ana döngü {#phase-2-main-loop}
 

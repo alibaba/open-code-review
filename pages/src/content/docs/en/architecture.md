@@ -120,31 +120,7 @@ A subtask has up to **two phases**:
 
 ### Phase 1 — Plan (optional)
 
-The plan phase is gated by `Template.PlanRequired`, which cooperates two
-thresholds:
-
-```go
-// PLAN_MODE_LINE_THRESHOLD = 50, PLAN_MODE_GROUP_LINE_THRESHOLD = 100
-if maxFileChanged >= PlanModeLineThreshold           { plan }  // one big rewrite
-if fileCount >= 2 && total >= PlanModeGroupLineThreshold { plan }  // several moderate files
-```
-
-The per-file threshold catches a single large rewrite; the group
-threshold catches several moderate files that together warrant
-structured guidance. The group threshold is deliberately the larger of
-the two so the plan phase doesn't become unconditional for multi-file
-groups.
-
-For small changes the plan adds latency without value, so it's skipped
-silently and the main loop runs straight away. Otherwise OCR
-makes a **single** `PLAN_TASK` LLM call — no `Tools` field is sent, so
-the model cannot call tools during planning. The read-only tool subset
-(`code_search`, `file_read`, `file_read_diff`, `file_find` — selected by
-`PLAN_TASK.tool_references` in `task_template.json`) is embedded as plain text
-via the `{{plan_tools}}` placeholder (rendered by
-`formatToolDefs`) so the model knows what's available later. The model
-returns a checklist that becomes `{{plan_guidance}}`
-in the main prompt.
+Review planning is off by default. With `ocr review --plan`, OCR decides whether each group needs a plan. The flag applies only to this run.
 
 ### Phase 2 — Main loop
 

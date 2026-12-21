@@ -112,7 +112,7 @@ review.run
 ├── event.review.started                   (decision-point event)
 ├── event.grouping.skipped                 (when grouping is decided locally)
 ├── subtask.execute.group.<group-key1>
-│   ├── event.plan.skipped                 (when changes are below both thresholds)
+│   ├── event.plan.skipped                 (when --plan is enabled but skipped for this group)
 │   ├── event.plan.failed                  (when plan phase errored)
 │   ├── event.token.threshold.exceeded     (when prompt > 80% of max_tokens)
 │   ├── main.loop                          (one span per review round)
@@ -177,7 +177,7 @@ OCR은 OTel 미터로 수치 메트릭을 기록합니다. 컬렉터가 뒷단�
 | `no.files.changed` | diff를 풀어 보니 파일이 하나도 없었습니다. |
 | `review.skipped` | 선택 결과 리뷰할 파일이 남지 않았습니다. 토큰 한도 초과와 스냅샷 크기 제한 초과가 모두 발생하면 `reason`에는 `too_large`가 우선 표시됩니다. 두 사유의 파일 수는 따로 집계합니다. |
 | `grouping.skipped` | 로컬에서 그룹화했습니다. `strategy`는 `bundle_all`, `per_file` 또는 혼합 그룹의 경우 `local`입니다. 단일 파일은 항상 `per_file`이며 터미널에 출력하지 않습니다. |
-| `plan.skipped` | 그룹이 plan 임계값 둘 다에 못 미쳤습니다. 가장 큰 파일의 변경이 `PLAN_MODE_LINE_THRESHOLD`보다 적고, (파일이 2개 이상인 그룹이라면) 합계도 `PLAN_MODE_GROUP_LINE_THRESHOLD`보다 적은 경우입니다. |
+| `plan.skipped` | `--plan`으로 계획 수립을 켰지만 이 그룹에서는 건너뛰었습니다. |
 | `plan.failed` | plan 단계에서 오류가 나 main 루프가 계획 없이 돌았습니다. |
 | `token.threshold.exceeded` | 프롬프트 토큰이 `MAX_TOKENS`(입력 상한)의 80%를 넘어 그룹을 건너뛰었습니다. |
 | `subtask.error` | 그룹별 서브태스크에서 오류가 났습니다. 스팬 상태 `Error`와 함께 나옵니다. |

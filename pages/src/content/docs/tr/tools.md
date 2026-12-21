@@ -12,7 +12,7 @@ Görev şablonları, ortak tanımlardan araçları adlarıyla seçer. `task_temp
 
 `scan_template.json`, ana görev araçlarını bağımsız seçer; tam dosya taramasında fark bulunmadığından `file_read_diff` eklenmez. Eksik veya boş liste hiçbir araç seçmez; tüm kataloğu etkinleştirmez. Yinelenen adlar ilk görülme sırasıyla yalnızca bir kez eklenir. Bilinmeyen başvurular, yinelenen katalog girdileri ve geçersiz tanımlar görev kurulurken hata verir.
 
-Varsayılan fark incelemesi seçimleri:
+Plan sütunu yalnızca `--plan` ile inceleme planlaması etkinleştirildiğinde geçerlidir:
 
 | Araç | Plan | Ana görev | Amaç |
 | --- | --- | --- | --- |

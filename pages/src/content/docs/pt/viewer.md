@@ -112,7 +112,7 @@ A página de detalhes é a mais interessante. Ela mostra:
 
 | Tipo de tarefa | Quando aparece |
 |---|---|
-| `plan_task` | A fase de planejamento rodou (maior arquivo ≥ `PLAN_MODE_LINE_THRESHOLD`, ou 2+ arquivos somando ≥ `PLAN_MODE_GROUP_LINE_THRESHOLD`). |
+| `plan_task` | O OCR executou o planejamento para este grupo. Mesmo com `--plan`, os grupos que pulam essa etapa não exibem `plan_task`. |
 | `main_task` | Em todos os grupos. O loop principal da revisão: uma passagem por rodada de revisão. |
 | `review_filter_task` | A etapa de filtragem dos comentários após a revisão rodou para este grupo. |
 | `memory_compression_task` | As zonas ativa+comprimida passaram de 60 % / 80 % do orçamento. |

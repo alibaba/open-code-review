@@ -114,7 +114,7 @@ review.run
 ├── event.review.started                   (decision-point event)
 ├── event.grouping.skipped                 (when grouping is decided locally)
 ├── subtask.execute.group.<group-key1>
-│   ├── event.plan.skipped                 (when changes are below both thresholds)
+│   ├── event.plan.skipped                 (when --plan is enabled but skipped for this group)
 │   ├── event.plan.failed                  (when plan phase errored)
 │   ├── event.token.threshold.exceeded     (when prompt > 80% of max_tokens)
 │   ├── main.loop                          (one span per review round)
@@ -181,7 +181,7 @@ A lista completa:
 | `no.files.changed` | O diff resultou em zero arquivos. |
 | `review.skipped` | A seleção não deixou nada para revisar. Se houver arquivos ignorados por excesso de tokens e outros por excederem o limite de tamanho do snapshot, `too_large` tem prioridade em `reason`. As contagens são separadas. |
 | `grouping.skipped` | O OCR agrupou localmente. `strategy` indica `bundle_all`, `per_file` ou `local` para grupos mistos. Um único arquivo sempre usa `per_file` sem mensagem no terminal. |
-| `plan.skipped` | Um grupo ficou abaixo dos dois limites de planejamento: o maior arquivo dele alterou menos de `PLAN_MODE_LINE_THRESHOLD` linhas e (em grupos com 2+ arquivos) o total ficou abaixo de `PLAN_MODE_GROUP_LINE_THRESHOLD`. |
+| `plan.skipped` | O planejamento foi ativado com `--plan`, mas ignorado para este grupo. |
 | `plan.failed` | A fase de planejamento deu erro; o loop principal rodou sem plano. |
 | `token.threshold.exceeded` | Tokens do prompt > 80 % de `MAX_TOKENS` (o teto de entrada); o grupo foi pulado. |
 | `subtask.error` | Uma subtarefa de grupo deu erro; emitido com status de span `Error`. |
