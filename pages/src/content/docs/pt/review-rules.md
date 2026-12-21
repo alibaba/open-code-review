@@ -173,7 +173,7 @@ Para cada diff, o OCR pergunta:
    Excluído se não estiver.
 6. **`default_path`**: o caminho corresponde a um padrão de exclusão embutido?
    Excluído. Eles cobrem arquivos de teste (`**/*_test.go`,
-   `**/*.test.{js,jsx,ts,tsx}`, `**/*_spec.rb`, …) e diretórios de dependências ou de
+   `**/*.test.{js,jsx,ts,tsx,mts,cts}`, `**/*_spec.rb`, …) e diretórios de dependências ou de
    saída de build (`**/node_modules/**`, `**/vendor/**`,
    `**/target/**`, …).
 
@@ -206,15 +206,15 @@ Os caminhos de segredos embutidos não são revisados (veja
 
 A lista de exclusão embutida (veja
 [`internal/config/allowlist/default_exclude_patterns.json`](https://github.com/alibaba/open-code-review/blob/main/internal/config/allowlist/default_exclude_patterns.json))
-cobre dois grupos. Arquivos de teste de várias linguagens, além de fixtures de teste,
-snapshots e código gerado:
+abrange arquivos de teste, fixtures, snapshots, código gerado, dependências,
+caches e artefatos de build:
 
 - `**/*_test.go`
 - `**/src/test/java/**/*.java`
 - `**/src/test/**/*.{kt,kts}`
 - `**/*Test.fs`
-- `**/*.test.{js,jsx,ts,tsx}`
-- `**/*.spec.{js,jsx,ts,tsx}`
+- `**/*.test.{js,jsx,ts,tsx,mts,cts}`
+- `**/*.spec.{js,jsx,ts,tsx,mts,cts}`
 - `**/__tests__/**`
 - `**/test/**/*_test.py`
 - `**/tests/**/*_test.py`
@@ -246,6 +246,11 @@ snapshots e código gerado:
 - `**/test_*.nu`
 - `**/test-*.nu`
 - `**/tests/**/*.R`
+- `**/test/**/*.{clj,cljs,cljc}`
+- `**/*_test.{clj,cljs,cljc}`
+- `**/resources/public/js/compiled/**/*.{js,cljs,cljc,edn}`
+- `**/.cpcache/**`
+- `**/.shadow-cljs/**`
 - `**/__snapshots__/**`
 - `**/*.snap`
 - `**/testdata/**`
@@ -260,7 +265,6 @@ snapshots e código gerado:
 - `**/*Tests.swift`
 - `**/Tests/**/*.swift`
 - `**/tests/**/*.elm`
-- `**/vendor/**/*.{jsonnet,libsonnet}`
 - `**/test/**/*.zig`
 - `**/*_test.zig`
 - `**/kitex_gen/**/*.go`
@@ -269,6 +273,10 @@ snapshots e código gerado:
 - `**/*.capnp.ts`
 - `**/*_capnp.rs`
 - `**/*_capnp.py`
+- `**/build/**/*.move`
+- `**/tests/**/*.move`
+- `**/*_test.move`
+- `**/*_tests.move`
 - `**/test/**/*.ml`
 - `**/tb_*.{v,sv,vhd,vhdl}`
 - `**/*_tb.{v,sv,vhd,vhdl}`
@@ -278,17 +286,47 @@ snapshots e código gerado:
 - `**/tests/**/*.sol`
 - `**/test/**/*.vy`
 - `**/tests/**/*.vy`
-
-…e diretórios de dependências ou de saída de build:
-
 - `**/node_modules/**`
 - `**/bower_components/**`
-- `**/vendor/**`
-- `**/target/**`
+- `**/.pnpm-store/**`
+- `**/.yarn/{cache,unplugged,releases,sdks,patches}/**`
+- `**/.pnp.cjs`
+- `**/.pnp.loader.mjs`
+- `**/package-lock.json`
+- `**/pnpm-lock.yaml`
+- `**/npm-shrinkwrap.json`
+- `**/*.min.{js,css}`
 - `**/dist/**`
-- `**/__pycache__/**`, `**/.venv/**`, `**/site-packages/**`
-- `**/Pods/**`, `**/Carthage/**`
-- `**/.next/**`, `**/.nuxt/**`, `**/.gradle/**`, `**/.terraform/**`, …
+- `**/.next/**`
+- `**/.nuxt/**`
+- `**/.svelte-kit/**`
+- `**/.astro/**`
+- `**/.turbo/**`
+- `**/.angular/**`
+- `**/.parcel-cache/**`
+- `**/.docusaurus/**`
+- `**/vendor/**`
+- `**/.bundle/**`
+- `**/target/**`
+- `**/.gradle/**`
+- `**/__pycache__/**`
+- `**/.venv/**`
+- `**/venv/**`
+- `**/site-packages/**`
+- `**/*.egg-info/**`
+- `**/.tox/**`
+- `**/.mypy_cache/**`
+- `**/.pytest_cache/**`
+- `**/.ruff_cache/**`
+- `**/Pods/**`
+- `**/Carthage/**`
+- `**/.build/**`
+- `**/obj/**`
+- `**/.dart_tool/**`
+- `**/.terraform/**`
+- `**/.terraform.lock.hcl`
+- `**/.stack-work/**`
+- `**/coverage/lcov-report/**`
 
 `**/build/**` e `**/bin/**` ficam de fora de propósito: há projetos que guardam
 código escrito à mão nos dois.
@@ -339,6 +377,7 @@ relativa de correspondência:
 | `**/*.{ftl,ftlh,ftlx}`                          | `freemarker.md`: templates FreeMarker (SSTI / XSS / tratamento de nulos).                             |
 | `**/*.{hbs,mustache}`                           | `handlebars_mustache.md`: templates Handlebars e Mustache.                                            |
 | `**/*.{jinja2,j2}`                              | `jinja.md`: templates Jinja                                                                           |
+| `**/*.tera`                                     | `tera.md`: templates Tera                                                                             |
 | `**/*.pug`                          | `pug.md`: templates Pug.                                                                              |
 | `**/*.{ejs,liquid,njk}`                         | `ejs_liquid_njk.md`: templates EJS, Liquid e Nunjucks (SSTI / XSS / escape). |
 | `**/*.{haml,slim}`                              | `haml_slim.md`: templates HAML e Slim (SSTI / XSS / escape / semântica de indentação). |

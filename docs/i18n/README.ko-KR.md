@@ -206,6 +206,8 @@ ocr delegate preview
 ocr delegate rule src/main.go src/handler.go
 ```
 
+`ocr session list`는 종료된 세션을 캐시에 저장합니다. 캐시 무효화에 필요한 변경 사항을 모두 감지하지는 못할 수 있습니다. 큰 로그 파일의 중간 부분만 수정하고 파일 식별자, 크기, 타임스탬프, 파일의 처음과 끝에서 샘플링한 내용이 그대로라면 목록에 이전 요약이 표시될 수 있습니다. 저장소의 세션 디렉터리에서 `.ocr-list-v1.cache`를 삭제하면 다음에 목록을 조회할 때 캐시가 다시 생성됩니다.
+
 ## Documentation
 
 전체 문서는 **[open-codereview.ai/docs](https://open-codereview.ai/docs)** 에서 확인할 수 있습니다:

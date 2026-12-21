@@ -49,7 +49,7 @@ Open Code Review membaca diff Git, mengirim berkas yang berubah ke model bahasa 
 
 Kunjungi [situs resmi](https://open-codereview.ai) untuk informasi selengkapnya.
 
-![Fitur utama](../../imgs/highlights-en.png)
+![Fitur utama](../../imgs/highlights-id.png)
 
 ## Benchmark
 
@@ -205,6 +205,8 @@ ocr review --format json --output result.json
 ocr delegate preview
 ocr delegate rule src/main.go src/handler.go
 ```
+
+`ocr session list` menyimpan sesi yang telah selesai dalam cache. Tidak semua perubahan otomatis membatalkan cache. Jika Anda hanya mengedit bagian tengah berkas log yang besar tanpa mengubah identitas berkas, ukuran, stempel waktu, serta sampel isi di awal dan akhir berkas, daftar mungkin menampilkan ringkasan yang sudah usang. Hapus `.ocr-list-v1.cache` dari direktori sesi repositori agar cache dibuat ulang saat Anda menampilkan daftar berikutnya.
 
 ## Dokumentasi
 
