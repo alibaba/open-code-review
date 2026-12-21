@@ -268,15 +268,15 @@ func TestSummaryCachePublication(t *testing.T) {
 		t.Errorf("lost update: %q", got)
 	}
 
-	// Keep the old snapshot when one journal fails mid-scan.
+	// A failed journal must not block publication of healthy changes.
 	write("fail")
 	partial := read()
 	if _, err := partial.lookup(filepath.Join(dir, "missing.jsonl"), "missing"); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal(err)
 	}
 	partial.save(dir)
-	if got := loadSummaryCache(dir, repo).previous["a"].Summary.GitBranch; got != "done" {
-		t.Errorf("published partial scan: %q", got)
+	if got := loadSummaryCache(dir, repo).previous["a"].Summary.GitBranch; got != "fail" {
+		t.Errorf("lost healthy update: %q", got)
 	}
 	guard, err := os.OpenFile(cache+".guard", os.O_RDWR, 0600)
 	if err != nil {
@@ -286,8 +286,9 @@ func TestSummaryCachePublication(t *testing.T) {
 	if !tryPublishLock(guard) {
 		t.Fatal("expected free publication lock")
 	}
+	write("busy")
 	read().save(dir)
-	if got := loadSummaryCache(dir, repo).previous["a"].Summary.GitBranch; got != "done" {
+	if got := loadSummaryCache(dir, repo).previous["a"].Summary.GitBranch; got != "fail" {
 		t.Fatalf("published while locked: %q", got)
 	}
 	if err := os.Remove(path); err != nil {
@@ -501,5 +502,92 @@ func BenchmarkSessionListing(b *testing.B) {
 				}
 			}
 		})
+	}
+}
+func TestSummaryCacheUnreadable(t *testing.T) {
+	repo, dir := cacheFixture(t)
+	good := filepath.Join(dir, "good.jsonl")
+	bad := filepath.Join(dir, "bad.jsonl")
+	if err := os.WriteFile(good, []byte(cacheEnd), 0600); err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(dir, "target")
+	if err := os.Symlink(target, bad); err != nil {
+		t.Skip(err)
+	}
+	for i := 0; i < 2; i++ {
+		if i == 1 {
+			// Make the failed ID a previous hit before breaking its link again.
+			if err := os.WriteFile(target, []byte(cacheEnd), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := ListSessionsCached(repo); err != nil || len(loadSummaryCache(dir, repo).previous) != 2 {
+				t.Fatal("missing warm entries", err)
+			}
+			if err := os.Remove(target); err != nil {
+				t.Fatal(err)
+			}
+		}
+		rows, err := ListSessionsCached(repo)
+		if err != nil || len(rows) != 1 || rows[0].SessionID != "good" {
+			t.Fatalf("%v %v", rows, err)
+		}
+		c := loadSummaryCache(dir, repo)
+		if _, err := c.lookup(good, "good"); err != nil || c.dirty || len(c.previous) != 1 {
+			t.Fatal("healthy journal missed", err)
+		}
+	}
+}
+
+func TestSummaryCacheDeleteBeforeFirstSave(t *testing.T) {
+	repo, dir := cacheFixture(t)
+	sh := New(repo, "main", "model", SessionOptions{})
+	if err := sh.Finalize(); err != nil {
+		t.Fatal(err)
+	}
+	c := loadSummaryCache(dir, repo)
+	if _, err := c.lookup(filepath.Join(dir, sh.SessionID+".jsonl"), sh.SessionID); err != nil || !c.dirty {
+		t.Fatal("expected new entry", err)
+	}
+	if err := DeleteSession(repo, sh.SessionID); err != nil {
+		t.Fatal(err)
+	}
+	c.save(dir)
+	if _, err := os.Stat(filepath.Join(dir, summaryCacheName)); !os.IsNotExist(err) {
+		t.Fatal("published deleted journal")
+	}
+}
+
+func TestSummaryCacheOversized(t *testing.T) {
+	repo, dir := cacheFixture(t)
+	sh := New(repo, "main", "model", SessionOptions{})
+	if err := sh.Finalize(); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, summaryCacheName)
+	c := loadSummaryCache(dir, repo)
+	c.Repo = strings.Repeat("x", maxSnapshotSize)
+	c.Entries["a"] = cachedSummary{}
+	c.dirty = true
+	if c.save(dir) {
+		t.Fatal("published oversized snapshot")
+	}
+	if err := os.WriteFile(path, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Truncate(path, maxSnapshotSize+1); err != nil {
+		t.Fatal(err)
+	}
+	if rows, err := ListSessionsCached(repo); err != nil || len(rows) != 1 || rows[0].SessionID != sh.SessionID {
+		t.Fatalf("%v %v", rows, err)
+	}
+	if err := os.Truncate(path, maxSnapshotSize+1); err != nil {
+		t.Fatal(err)
+	}
+	if err := DeleteSession(repo, sh.SessionID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatal("oversized snapshot retained")
 	}
 }

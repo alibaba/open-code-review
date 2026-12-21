@@ -18,6 +18,7 @@ import (
 // Bump the version when the summary format or record interpretation changes.
 const summaryCacheName = ".ocr-list-v1.cache"
 const stampFormat = "v2/" + runtime.GOOS
+const maxSnapshotSize = 16 << 20 // Includes the checksum.
 const sampleSize = 1024
 
 type identity struct {
@@ -73,7 +74,7 @@ type summaryCache struct {
 	Entries     map[string]cachedSummary
 	cacheBefore int64
 	dirty       bool
-	incomplete  bool
+	parsed      []string
 	source      os.FileInfo
 	previous    map[string]cachedSummary
 }
@@ -115,8 +116,11 @@ func openSummarySnapshot(path string, fi os.FileInfo) *summaryCache {
 	if err != nil || !c.source.Mode().IsRegular() || !os.SameFile(fi, c.source) || fi.Size() != c.source.Size() || !fi.ModTime().Equal(c.source.ModTime()) {
 		return nil
 	}
-	b, err := io.ReadAll(f)
-	if err != nil {
+	if fi.Size() > maxSnapshotSize {
+		return c
+	}
+	b, err := io.ReadAll(io.LimitReader(f, maxSnapshotSize+1))
+	if err != nil || len(b) > maxSnapshotSize {
 		return nil
 	}
 	var old summaryCache
@@ -130,7 +134,6 @@ func openSummarySnapshot(path string, fi os.FileInfo) *summaryCache {
 func (c *summaryCache) lookup(path, id string) (*Summary, error) {
 	f, err := os.Open(path)
 	if err != nil {
-		c.incomplete = true
 		return nil, fmt.Errorf("open session %q: %w", path, err)
 	}
 	defer f.Close()
@@ -144,12 +147,12 @@ func (c *summaryCache) lookup(path, id string) (*Summary, error) {
 	}
 	s, err := readOpenSummary(f, id, c.Repo, nil)
 	if err != nil {
-		c.incomplete = true
 		return nil, err
 	}
 	if stable && !s.Running && !s.Aborted {
 		if after, valid := stampJournal(f); valid && before == after {
 			c.Entries[id] = cachedSummary{before, *s}
+			c.parsed = append(c.parsed, id)
 			c.dirty = true
 		}
 	}
@@ -158,7 +161,7 @@ func (c *summaryCache) lookup(path, id string) (*Summary, error) {
 
 // Serialize only publication. A slow scan must not replace a newer snapshot.
 func (c *summaryCache) save(dir string) bool {
-	if c.incomplete || (!c.dirty && len(c.Entries) == len(c.previous)) {
+	if !c.dirty && len(c.Entries) == len(c.previous) {
 		return false
 	}
 	path := filepath.Join(dir, summaryCacheName)
@@ -180,6 +183,12 @@ func (c *summaryCache) save(dir string) bool {
 	} else if err != nil || !os.SameFile(c.source, current) || !current.ModTime().Equal(c.source.ModTime()) || current.Size() != c.source.Size() {
 		return false
 	}
+	// A first scan can race a deletion before there is a snapshot to prune.
+	for _, id := range c.parsed {
+		if _, err := os.Stat(c.Entries[id].Summary.FilePath); err != nil {
+			delete(c.Entries, id)
+		}
+	}
 	// Only the guard holder uses this name. Reclaim an interrupted write
 	// without sweeping unrelated files or following symlinks.
 	tmpPath := path + ".tmp"
@@ -190,7 +199,7 @@ func (c *summaryCache) save(dir string) bool {
 		return os.Remove(path) == nil
 	}
 	data, err := json.Marshal(c)
-	if err != nil {
+	if err != nil || len(data) > maxSnapshotSize-4 {
 		return false
 	}
 	tmp, err := os.OpenFile(tmpPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
