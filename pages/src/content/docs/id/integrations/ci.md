@@ -59,16 +59,21 @@ Mulai [2 Desember 2026](https://github.blog/changelog/2026-11-02-pull_request_ta
 - Atur **Enforcement status** ke **Active** dan simpan kebijakannya.
 - Catatan. Sebelum memperbarui kebijakan yang sudah ada, pastikan cakupannya hanya `.github/workflows/ocr-review.yml`.
 
-### Secret yang diperlukan {#required-secrets}
+### Secret dan variabel yang diperlukan {#required-secrets}
 
-Atur di **Settings → Secrets and variables → Actions**.
+Di **Settings → Secrets and variables → Actions**, buka tab **Secrets** dan tambahkan dua secret berikut.
 
 | Secret | Wajib | Keterangan |
 |---|---|---|
 | `OCR_LLM_URL` | Ya | Endpoint API LLM (misalnya `https://api.openai.com/v1/chat/completions`). |
-| `OCR_LLM_AUTH_TOKEN` | Ya | Token autentikasi untuk API LLM. Secret CI ini diteruskan ke `ocr config set llm.auth_token`. (Variabel lingkungan yang dibaca langsung oleh OCR adalah `OCR_LLM_TOKEN`, bukan `OCR_LLM_AUTH_TOKEN`.) |
-| `OCR_LLM_MODEL` | Tidak | Nama model. Tidak ada nilai default, jadi nama model harus ditentukan secara eksplisit. |
-| `OCR_LLM_USE_ANTHROPIC` | Tidak | Atur ke `true` untuk model Anthropic Claude. |
+| `OCR_LLM_AUTH_TOKEN` | Ya | Token autentikasi untuk API LLM. Action meneruskannya ke OCR melalui variabel lingkungan `OCR_LLM_TOKEN`. |
+
+Di tab **Variables**, tambahkan dua variabel berikut. Alur kerja membaca keduanya dari `vars`, bukan `secrets`.
+
+| Variabel | Wajib | Keterangan |
+|---|---|---|
+| `OCR_LLM_MODEL` | Ya | Nama model. Tidak ada nilai default. |
+| `OCR_LLM_USE_ANTHROPIC` | Ya | Atur ke `true` untuk API Anthropic atau `false` untuk API yang kompatibel dengan OpenAI. |
 
 `GITHUB_TOKEN` tersedia secara otomatis. Alur kerja mendeklarasikan izin `pull-requests: write` agar dapat mengirim komentar tinjauan.
 
@@ -113,7 +118,7 @@ Ubah berkas alur kerja yang baru Anda salin (`.github/workflows/ocr-review.yml`)
 #### Konteks peninjauan {#background-context}
 
 `--background` adalah flag yang paling berpengaruh. Lihat
-[kiat yang berlaku untuk semua pola](../#tips-that-apply-to-every-pattern).
+[Tips dan catatan penting](../cli-reference/#tips-gotchas).
 Teruskan judul PR, terutama jika mengikuti konvensi semantik seperti `feat(auth): add OAuth2 support`.
 
 ```yaml
@@ -166,27 +171,17 @@ Secara default, delapan subagen berjalan secara paralel, satu per subtugas. Kura
 
 #### Pola pemicu {#trigger-pattern}
 
-Alur kerja default dijalankan saat PR **dibuka** dan saat ada komentar yang dimulai dengan `/open-code-review` atau `@open-code-review` pada PR. Ada dua penyesuaian umum.
-
-Jalankan pada lebih banyak peristiwa PR, misalnya untuk meninjau ulang saat commit baru di-push.
+Secara default, alur kerja meninjau PR saat dibuka, saat ada commit baru yang di-push, dan saat PR dibuka kembali. Agar peninjauan juga berjalan saat draf PR ditandai siap ditinjau, tambahkan `ready_for_review` ke `on.pull_request_target.types`.
 
 ```yaml
 on:
-  pull_request:
+  pull_request_target:
     types: [opened, synchronize, reopened, ready_for_review]
+  issue_comment:
+    types: [created]
 ```
 
-Gunakan kata kunci komentar lain.
-
-```yaml
-if: |
-  github.event_name == 'pull_request' ||
-  (github.event_name == 'issue_comment'
-    && github.event.issue.pull_request
-    && startsWith(github.event.comment.body, '/review'))
-```
-
-Pemeriksaan `github.event.issue.pull_request` memastikan bahwa komentar ditulis pada PR, bukan issue biasa.
+Untuk mengganti pemicu komentar dari `/open-code-review` menjadi `/review`, ubah kata kunci tersebut di `concurrency.group` dan `jobs.code-review.if`. Pertahankan pemeriksaan jenis pengguna, hubungan penulis komentar dengan repositori, dan `github.event.issue.pull_request` agar hanya pengguna yang berwenang yang dapat memicu peninjauan ulang melalui komentar pada PR.
 
 #### Mengunci versi OCR {#pin-the-ocr-version}
 
@@ -311,7 +306,7 @@ Atur di **Settings → CI/CD → Variables**.
 |---|---|---|---|
 | `OCR_LLM_URL` | Ya | Tidak | URL endpoint API LLM. |
 | `OCR_LLM_AUTH_TOKEN` | Ya | Ya | Token autentikasi API. Variabel CI ini diteruskan ke `ocr config set llm.auth_token`. (Variabel lingkungan yang dibaca langsung oleh OCR adalah `OCR_LLM_TOKEN`, bukan `OCR_LLM_AUTH_TOKEN`.) |
-| `OCR_LLM_MODEL` | Tidak | Tidak | Nama model. Tidak ada nilai default, jadi nama model harus ditentukan secara eksplisit. |
+| `OCR_LLM_MODEL` | Ya | Tidak | Nama model. Pipeline berhenti jika variabel ini tidak diisi. |
 | `GITLAB_API_TOKEN` | Tidak | Ya | Token akses proyek, pribadi, atau grup dengan cakupan `api`. Jika tidak tersedia, misalnya untuk MR dari fork, pipeline memakai `CI_JOB_TOKEN` bawaan sebagai cadangan. Gunakan `GITLAB_API_TOKEN` khusus agar proses lebih andal. |
 
 > GitLab menolak variabel yang lebih pendek dari 8 karakter, sehingga

@@ -160,7 +160,7 @@ sendirian tampil dengan path-nya sendiri.
 - Ada pemanggilan alat dan alur berakhir dengan `task_done` → peninjauan berkas selesai tanpa temuan.
 - Ada pemanggilan alat, tetapi alur berhenti di tengah → cari kartu kesalahan.
 - Tidak ada kartu `main_task` → berkas tersaring sebelum peninjauan. Lihat
-  [Penyaringan dan aturan](#filtering--rules) di atas.
+  [Penyaringan dan aturan](#filtering-rules) di atas.
 
 ### Komentar memiliki `start_line: 0` dan `end_line: 0` {#comments-have-startline-0-and-endline-0}
 
@@ -370,10 +370,11 @@ Beberapa pengaturan yang paling berpengaruh adalah:
   biaya per grup akan meningkat kira-kira sebanding dengan batasnya.
 - Kompresi memori juga membutuhkan panggilan LLM. Subtugas yang panjang harus
   membayar putaran kompresi di samping putaran peninjauan.
-- Pengelompokan semantik menambah satu panggilan LLM kecil per proses.
-  Model hanya menerima metadata berkas (path, status, serta jumlah baris yang
-  ditambah dan dihapus), tanpa isi diff. Biayanya rendah dan biasanya
-  terbayar dengan meninjau berkas terkait bersama-sama.
+- Secara default, jika ada setidaknya empat berkas dan pengelompokannya belum
+  jelas, OCR dapat mengirim satu permintaan tambahan ke LLM sebelum peninjauan
+  paralel dimulai. Meski panggilan `submit_review_groups` singkat, model bisa
+  menghabiskan banyak token untuk penalaran. Periksa durasi dan jumlah token
+  keluaran di penampil sesi.
 
 ### Bagaimana cara mengurangi panggilan LLM? {#how-do-i-reduce-llm-calls}
 
