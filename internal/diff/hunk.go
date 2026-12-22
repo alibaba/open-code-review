@@ -74,11 +74,8 @@ func ParseHunks(rawDiffText string) []Hunk {
 
 	for _, line := range lines {
 		if header, ok := hunkHeader(line); ok {
-			// Flush previous hunk
-			if current != nil {
-				hunks = append(hunks, *current)
-			}
-			current = &header
+			hunks = append(hunks, header)
+			current = &hunks[len(hunks)-1]
 			continue
 		}
 
@@ -115,11 +112,6 @@ func ParseHunks(rawDiffText string) []Hunk {
 				Content: content,
 			})
 		}
-	}
-
-	// Flush last hunk
-	if current != nil {
-		hunks = append(hunks, *current)
 	}
 
 	return hunks

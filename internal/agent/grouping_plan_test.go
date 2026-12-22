@@ -11,6 +11,7 @@ import (
 	"github.com/alibaba/open-code-review/internal/config/template"
 	"github.com/alibaba/open-code-review/internal/llm"
 	"github.com/alibaba/open-code-review/internal/model"
+	"github.com/alibaba/open-code-review/internal/reviewplan"
 )
 
 func TestLocalAffinity(test *testing.T) {
@@ -148,7 +149,7 @@ func TestGroupingHardLimitsOnly(t *testing.T) {
 	if !client.called || len(got) != 1 || got[0].Label != "all" || !reflect.DeepEqual(got[0].Diffs, files) {
 		t.Fatalf("unexpected split of a large proposal: %v", got)
 	}
-	limit := promptOverheadTokens + 2*llm.CountTokens(patch)
+	limit := reviewplan.PromptOverheadTokens + 2*llm.CountTokens(patch)
 	got = groupDiffs(t.Context(), files, client, "fake", tpl, limit, nil).groups
 	if len(got) != 2 || fileGroupKey(got[0].Diffs) != "a.go,a_test.go" || fileGroupKey(got[1].Diffs) != "b.go,b_test.go" {
 		t.Fatalf("lost pairs on hard split: %v", got)
@@ -184,7 +185,7 @@ func TestGroupingCoordinatedMove(t *testing.T) {
 
 func TestGroupingProposalValidation(t *testing.T) {
 	files := []model.Diff{{NewPath: "a.go"}, {NewPath: "b.go"}}
-	a := analyzeGrouping(t.Context(), files, 0)
+	a := analyzeGrouping(t.Context(), files, 0, nil)
 	for _, ids := range [][]int{{0}, {0, 0}, {-1, 1}, {1, 2}} {
 		if got := a.validate([]indexGroup{{"invalid", ids}}); !reflect.DeepEqual(got, toSingleFileGroups(files)) {
 			t.Fatalf("lost coverage for %v", ids)
@@ -206,7 +207,7 @@ func TestGroupingOverflowStaysInsideProposal(t *testing.T) {
 	}
 	files[10].NewPath = "a_test.go"
 	files[11].NewPath = "b_test.go"
-	a := analyzeGrouping(t.Context(), files, 0)
+	a := analyzeGrouping(t.Context(), files, 0, nil)
 	groups := a.validate([]indexGroup{{"separate", []int{11}}, {"oversized", []int{10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0}}})
 	if len(groups) != 3 || len(groups[0].Diffs) != 10 || groups[0].Diffs[9] != files[10] || groups[1].Diffs[0] != files[9] || groups[2].Label != "separate" || groups[2].Diffs[0] != files[11] {
 		t.Fatalf("bad hard split: %+v", groups)
@@ -230,7 +231,7 @@ func TestGroupingExactFileReferences(t *testing.T) {
 			for _, target := range tc.targets {
 				files = append(files, model.Diff{NewPath: target, Diff: "@@ -0,0 +1 @@\n+export function ChangedApi() {}"})
 			}
-			a := analyzeGrouping(t.Context(), files, 0)
+			a := analyzeGrouping(t.Context(), files, 0, nil)
 			if tc.want < 0 {
 				if len(a.edges) != 0 {
 					t.Fatalf("unexpected links: %+v", a.edges)
@@ -247,7 +248,7 @@ func TestGroupingExactFileReferences(t *testing.T) {
 func TestGroupingModuleReferences(t *testing.T) {
 	for _, code := range []string{`import "./foo.js";`, `export { x } from './foo.js';`, `const x = require('./foo.js');`, `await import("./foo.js");`} {
 		files := []model.Diff{{NewPath: "src/main.js", Diff: "@@ -0,0 +1 @@\n+" + code}, {NewPath: "src/foo.js"}}
-		groups, certain := analyzeGrouping(t.Context(), files, 0).localGroups(groupingSkipTemplate(2, 200), 200)
+		groups, certain := analyzeGrouping(t.Context(), files, 0, nil).localGroups(groupingSkipTemplate(2, 200), 200)
 		if !certain || len(groups) != 1 {
 			t.Errorf("missed relative import %s", code)
 		}
@@ -256,7 +257,7 @@ func TestGroupingModuleReferences(t *testing.T) {
 
 func TestGroupingHeaderStem(t *testing.T) {
 	files := []model.Diff{{NewPath: "foo.h"}, {NewPath: "foo.cpp"}, {NewPath: "foo_test.h"}, {NewPath: "foo_test.cpp"}}
-	a := analyzeGrouping(t.Context(), files, 0)
+	a := analyzeGrouping(t.Context(), files, 0, nil)
 	got := map[filePair]bool{}
 	for _, e := range a.edges {
 		got[e.filePair] = true
@@ -281,7 +282,7 @@ func TestGroupingQuotedIncludes(t *testing.T) {
 		for _, path := range tc.targets {
 			files = append(files, model.Diff{NewPath: path})
 		}
-		edges := analyzeGrouping(t.Context(), files, 0).edges
+		edges := analyzeGrouping(t.Context(), files, 0, nil).edges
 		if len(edges) != 1 || edges[0].filePair != pair(0, tc.want) || edges[0].score != strongAffinity {
 			t.Errorf("%s: unexpected links: %+v", tc.code, edges)
 		}

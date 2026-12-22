@@ -8,13 +8,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/alibaba/open-code-review/internal/diff"
+	"time"
+
 	"github.com/alibaba/open-code-review/internal/llm"
 	"github.com/alibaba/open-code-review/internal/model"
 	"github.com/alibaba/open-code-review/internal/session"
 	"github.com/alibaba/open-code-review/internal/telemetry"
 	"github.com/alibaba/open-code-review/internal/tool"
-	"time"
 )
 
 // executeToolCall dispatches a single tool call from the LLM response and
@@ -108,63 +108,6 @@ func (r *Runner) executeToolCall(ctx context.Context, taskKey string, call llm.T
 			}
 		}
 
-		resolveAndCollect := func(rctx context.Context) {
-			for i := range comments {
-				cm := &comments[i]
-				var d *model.Diff
-				if r.deps.DiffLookup != nil {
-					d = r.deps.DiffLookup(cm.Path)
-				}
-				// Resolution order: the comment's own file, then a cross-file
-				// search, then the LLM. The cross-file search precedes the LLM
-				// because it needs the Agent's original ExistingCode, which the
-				// LLM step overwrites; and it runs even when d is nil, since a
-				// comment filed against a path this run holds no diff for is
-				// exactly the case that search can still place.
-				located := d != nil && diff.ResolveComment(cm, d)
-				if !located && r.deps.AllDiffs != nil {
-					from := cm.Path
-					if to, ok := diff.RelocateAcrossFiles(cm, r.deps.AllDiffs()); ok {
-						located = true
-						r.RecordWarning("comment_refiled", to, fmt.Sprintf(
-							"comment filed against %s describes code in %s; re-filed", from, to))
-					}
-				}
-				if d != nil {
-					if !located && r.deps.Template.ReLocationTask != nil {
-						// rlStart stays ahead of prompt construction, which is
-						// where it sat when ReLocateComment built the messages
-						// itself — moving it would silently change what
-						// TaskRecord.Duration measures.
-						rlStart := time.Now()
-						msgs := diff.BuildReLocationMessages(cm, d, r.deps.Template.ReLocationTask)
-						if len(msgs) > 0 {
-							fs := r.deps.Session.GetOrCreateFileSession(cm.Path)
-							rlRec := fs.AppendTaskRecord(session.ReLocationTask, msgs)
-							// FilePath is cm.Path so it cannot drift from the file
-							// session opened above — that join is what the report
-							// needs. Reading it from the comment rather than from
-							// taskKey is what makes this correct for a grouped
-							// review: taskKey is only the comment's fallback path,
-							// so a group of several files resolves each of its
-							// comments under the file the comment names.
-							rlCtx := llm.ContextWithSessionKey(rctx,
-								llm.SessionTaskKey(r.deps.Session.SessionID, string(session.ReLocationTask), cm.Path))
-							reqCtx := r.RequestContext(rlCtx, cm.Path, session.ReLocationTask, rlRec.RequestNo)
-							_, resp := diff.ReLocateComment(reqCtx, cm, d, r.deps.LLMClient, msgs, r.deps.Model, r.deps.Template.CompletionTokenLimit())
-							if resp != nil {
-								rlRec.SetResponse(resp, time.Since(rlStart))
-								r.RecordUsage(resp.Usage)
-							} else {
-								rlRec.SetError(fmt.Errorf("re-location LLM call failed"), time.Since(rlStart))
-							}
-						}
-					}
-				}
-				r.deps.CommentCollector.Add(*cm)
-			}
-		}
-
 		if r.deps.CommentWorkerPool != nil {
 			if rec != nil {
 				rec.AddToolResult(t.Name(), call.Function.Arguments, "(async)")
@@ -179,7 +122,7 @@ func (r *Runner) executeToolCall(ctx context.Context, taskKey string, call llm.T
 					toolSpan.End()
 					telemetry.PrintToolCallFinished(toolName, dur)
 				}()
-				resolveAndCollect(asyncCtx)
+				r.collectComments(asyncCtx, comments)
 				return []model.LlmComment{}, nil
 			})
 			telemetry.RecordToolCall(asyncCtx, toolName, time.Since(startTime), true)
@@ -187,7 +130,7 @@ func (r *Runner) executeToolCall(ctx context.Context, taskKey string, call llm.T
 			return tool.Of(tool.CommentSucceed)
 		}
 
-		resolveAndCollect(ctx)
+		r.collectComments(ctx, comments)
 		dur := time.Since(startTime)
 		telemetry.RecordToolResult(toolSpan, t.Name(), dur.Milliseconds(), nil)
 		toolSpan.End()

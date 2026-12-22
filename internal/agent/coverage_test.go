@@ -16,6 +16,7 @@ import (
 	"github.com/alibaba/open-code-review/internal/llm"
 	"github.com/alibaba/open-code-review/internal/llmloop"
 	"github.com/alibaba/open-code-review/internal/model"
+	"github.com/alibaba/open-code-review/internal/reviewtask"
 	"github.com/alibaba/open-code-review/internal/session"
 	"github.com/alibaba/open-code-review/internal/tool"
 )
@@ -297,7 +298,7 @@ func TestGroupPlanAndFilterPreserveDiffLiterals(test *testing.T) {
 			},
 		},
 	})
-	if _, err := reviewer.executeGroupPlanPhase(context.Background(), group, diffs, "", ""); err != nil {
+	if _, err := reviewer.executeGroupPlanPhase(context.Background(), group, groupPrompt{diffs: diffs}); err != nil {
 		test.Fatal(err)
 	}
 	if got, want := client.request.Messages[0].ExtractText(), diffs+"\ncontext"; got != want {
@@ -306,7 +307,7 @@ func TestGroupPlanAndFilterPreserveDiffLiterals(test *testing.T) {
 	approved := "[]"
 	client.response = &llm.ChatResponse{Choices: []llm.Choice{{Message: llm.ResponseMessage{Content: &approved}}}}
 	reviewer.executeGroupReviewFilter(context.Background(), group, nil)
-	want := diffs + "\n" + buildGroupFilterCommentsJSON([]model.LlmComment{comment})
+	want := diffs + "\n" + reviewtask.CommentsJSON([]model.LlmComment{comment})
 	if got := client.request.Messages[0].ExtractText(); got != want {
 		test.Errorf("filter message = %q, want %q", got, want)
 	}
@@ -666,7 +667,7 @@ func TestExecuteGroupPlanPhase(t *testing.T) {
 		},
 	}
 	result, err := a.executeGroupPlanPhase(context.Background(), g,
-		buildConcatenatedDiffs(g.Diffs), "other.go", "check for bugs")
+		groupPrompt{diffs: buildConcatenatedDiffs(g.Diffs), others: "other.go", rule: "check for bugs"})
 	if err != nil {
 		t.Fatalf("executeGroupPlanPhase: %v", err)
 	}
@@ -720,7 +721,7 @@ func TestPlanToolReferencesRemainReferenceOnly(test *testing.T) {
 		Session:      session.New(test.TempDir(), "main", "test-model", session.SessionOptions{}),
 	})
 	group := FileGroup{Label: "sample", Diffs: []model.Diff{{NewPath: "sample.go", Diff: "+package sample"}}}
-	if _, err := reviewer.executeGroupPlanPhase(context.Background(), group, "+package sample", "", ""); err != nil {
+	if _, err := reviewer.executeGroupPlanPhase(context.Background(), group, groupPrompt{diffs: "+package sample"}); err != nil {
 		test.Fatal(err)
 	}
 	if client.calls != 1 || len(client.request.Tools) != 0 {
@@ -771,7 +772,7 @@ func TestExecuteGroupPlanPhase_LLMError(t *testing.T) {
 	})
 
 	g := FileGroup{Label: "single", Diffs: []model.Diff{{NewPath: "a.go", Diff: "+x"}}}
-	_, err := a.executeGroupPlanPhase(context.Background(), g, buildConcatenatedDiffs(g.Diffs), "", "")
+	_, err := a.executeGroupPlanPhase(context.Background(), g, groupPrompt{diffs: buildConcatenatedDiffs(g.Diffs)})
 	if err != nil {
 		t.Logf("expected no-error from empty response, got: %v", err)
 	}

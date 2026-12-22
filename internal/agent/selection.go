@@ -4,10 +4,9 @@
 package agent
 
 import (
-	allowedext "github.com/alibaba/open-code-review/internal/config/allowlist"
-	"github.com/alibaba/open-code-review/internal/llm"
 	"github.com/alibaba/open-code-review/internal/llmloop"
 	"github.com/alibaba/open-code-review/internal/model"
+	"github.com/alibaba/open-code-review/internal/reviewplan"
 )
 
 // fileDecision is one changed file's pre-dispatch outcome: the diff, the
@@ -42,13 +41,8 @@ func (a *Agent) selectFiles(diffs []model.Diff) []fileDecision {
 		case dec.Reason != ExcludeNone:
 		case d.IsDeleted:
 			dec.Reason = ExcludeDeleted
-		case limit > 0:
-			// Counted only when a limit is configured, so the tokenizer pass is
-			// skipped entirely for max_tokens=0.
-			dec.DiffTokens = llm.CountTokens(d.Diff)
-			if dec.DiffTokens > limit {
-				dec.Reason = ExcludeTooLarge
-			}
+		default:
+			dec.DiffTokens, dec.Reason = reviewplan.SizeGate(a.tokenCounts, d.Diff, limit)
 		}
 		decisions = append(decisions, dec)
 	}
@@ -68,37 +62,16 @@ func (a *Agent) whyExcluded(d model.Diff) ExcludeReason {
 }
 
 func (a *Agent) staticExclusion(d model.Diff) ExcludeReason {
-	if d.IsBinary {
-		return ExcludeBinary
-	}
+	return reviewplan.Exclusion(a.args.FileFilter, d.OldPath, d.NewPath, d.IsBinary)
+}
 
-	path := effectivePath(d)
-	f := a.args.FileFilter
-
-	// Ahead of both user rules: no include glob can admit a credential path,
-	// and no user exclude can claim it under a different reason.
-	if allowedext.IsSecretPath(d.OldPath) || allowedext.IsSecretPath(d.NewPath) {
-		return ExcludeSecret
-	}
-
-	if f != nil && f.IsUserExcluded(path) {
-		return ExcludeUserRule
-	}
-
-	if f != nil && f.HasInclude() && f.IsUserIncluded(path) {
-		return ExcludeNone
-	}
-
-	ext := a.extFromPath(path)
-	if ext != "" && !allowedext.IsAllowedExt(ext) {
-		return ExcludeExtension
-	}
-
-	if allowedext.IsExcludedPath(path) {
-		return ExcludeDefaultPath
-	}
-
-	return ExcludeNone
+func (a *Agent) logExclusions(decisions []fileDecision) {
+	reviewplan.LogExclusions(decisions, a.args.Template.MaxTokens, func(d fileDecision) (string, model.ExcludeReason, int) {
+		if d.Reason == ExcludeTooLarge {
+			return d.Diff.NewPath, d.Reason, d.DiffTokens
+		}
+		return effectivePath(d.Diff), d.Reason, 0
+	})
 }
 
 // selectionCounts is the run-level rollup of one selection pass.

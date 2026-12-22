@@ -14,6 +14,7 @@ import (
 
 	"github.com/alibaba/open-code-review/internal/config/template"
 	"github.com/alibaba/open-code-review/internal/llm"
+	"github.com/alibaba/open-code-review/internal/llmloop"
 	"github.com/alibaba/open-code-review/internal/model"
 	"github.com/alibaba/open-code-review/internal/session"
 	"github.com/alibaba/open-code-review/internal/stdout"
@@ -83,13 +84,14 @@ type groupDiffsResult struct {
 }
 
 // groupingSessionOpts connects grouping to the active review session.
-// When non-nil, callGroupingLLM writes an LLM request/response record into the
-// session history so the grouping call is visible in retry reports and viewers.
+// Session recording is optional; the local planner also uses the counts
+// from selection and the final rendered-prompt check.
 type groupingSessionOpts struct {
-	promptFits func([]model.Diff) bool
-	session    *session.SessionHistory
-	provider   string
-	model      string
+	tokenCounts llm.TokenCounts
+	promptFits  func([]model.Diff) bool
+	session     *session.SessionHistory
+	provider    string
+	model       string
 }
 
 func groupDiffs(ctx context.Context, diffs []model.Diff, client llm.LLMClient, modelName string, tpl template.Template, tokenLimit int, sessOpts *groupingSessionOpts) groupDiffsResult {
@@ -106,7 +108,11 @@ func groupDiffs(ctx context.Context, diffs []model.Diff, client llm.LLMClient, m
 		ctx = context.Background()
 	}
 	totalChanged, _ := diffsChurn(diffs)
-	analysis := analyzeGrouping(ctx, diffs, tokenLimit)
+	var counts llm.TokenCounts
+	if sessOpts != nil {
+		counts = sessOpts.tokenCounts
+	}
+	analysis := analyzeGrouping(ctx, diffs, tokenLimit, counts)
 	if analysis == nil || ctx.Err() != nil {
 		return groupDiffsResult{groups: toSingleFileGroups(diffs)}
 	}
@@ -236,7 +242,7 @@ func callGroupingLLM(ctx context.Context, diffs []model.Diff, client llm.LLMClie
 
 func groupingPromptTokens(messages []llm.Message) int {
 	tools, _ := json.Marshal(groupingTools)
-	return countMessagesTokens(messages) + llm.CountTokens(string(tools))
+	return llmloop.CountMessagesTokens(messages) + llm.CountTokens(string(tools))
 }
 
 func groupingMessages(diffs []model.Diff, tpl template.Template, tokenLimit int, hints groupingHints) []llm.Message {
