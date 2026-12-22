@@ -428,11 +428,13 @@ runs:
     - name: Checkout base
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
-        # Checkout the trusted base, not the PR head. OCR reviews the
-        # base-to-head diff from git objects; the head commit's blobs are
-        # fetched separately so they are resolvable without materializing
-        # untrusted PR files into the working tree.
+        # Checkout the trusted base, not the PR head. Full commit and tree
+        # history is kept so merge-base works, while historical file contents
+        # (blobs) are omitted and fetched on demand from the promisor remote
+        # (origin) by later `git fetch` and `ocr review`, so untrusted PR files
+        # are never materialized into the working tree.
         fetch-depth: 0
+        filter: blob:none
 
     - name: Fetch PR head (fork-safe)
       if: env.HEAD_SHA != ''

@@ -292,6 +292,7 @@ func TestReviewWithAnalysisHTTP(test *testing.T) {
 	}{
 		{name: "default", status: "complete"},
 		{name: "partial clone", analysis: true, partialClone: true, status: "complete"},
+		{name: "partial clone review only", partialClone: true, status: "complete"},
 		{name: "review only capture", rawLogging: true, status: "complete"},
 		{name: "saved context limit pages analysis", analysis: true, emptyCommit: true, largeBackground: true, status: "skipped"},
 		{name: "CLI context limit overrides saved limit", analysis: true, emptyCommit: true, largeBackground: true, maxTokensFlag: "160000", status: "skipped"},
