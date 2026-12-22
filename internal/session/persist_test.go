@@ -654,6 +654,42 @@ func TestMessageBlobDeduplication(t *testing.T) {
 	}
 }
 
+// TestMessageBlobOnDiskOrder asserts that message_blob records appear in the file
+// before the llm_request record that references them, so a tailing reader can
+// resolve every message_ref without hitting a missing blob.
+func TestMessageBlobOnDiskOrder(t *testing.T) {
+	setTestHome(t, t.TempDir())
+	repoDir := t.TempDir()
+	sh := New(repoDir, "main", "test-model", SessionOptions{ReviewMode: ReviewModeWorkspace})
+	fs := sh.GetOrCreateFileSession("file.go")
+
+	msgs := []llm.Message{
+		llm.NewTextMessage("user", "first message"),
+		llm.NewTextMessage("assistant", "second message"),
+	}
+	fs.AppendTaskRecord(MainTask, msgs)
+	sh.Finalize()
+
+	// Read the raw file and check record order: blobs must come before requests.
+	path := sessionJSONLPath(t, repoDir, sh.SessionID)
+	records := readJSONLRecords(t, path)
+	lastBlobIdx := -1
+	firstRequestIdx := -1
+	for i, r := range records {
+		switch r["type"] {
+		case "message_blob":
+			lastBlobIdx = i
+		case "llm_request":
+			if firstRequestIdx == -1 {
+				firstRequestIdx = i
+			}
+		}
+	}
+	if lastBlobIdx > firstRequestIdx {
+		t.Errorf("message_blob at index %d appears after llm_request at index %d; blobs must be flushed first", lastBlobIdx, firstRequestIdx)
+	}
+}
+
 func TestMessageBlobRoundTrip(t *testing.T) {
 	setTestHome(t, t.TempDir())
 	repoDir := t.TempDir()
