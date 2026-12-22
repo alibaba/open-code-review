@@ -101,9 +101,9 @@ Contoh pohon span dari satu peninjauan:
 review.run
 ├── diff.parse
 ├── event.review.started                   (decision-point event)
-├── event.grouping.skipped                 (when the change set is below the grouping thresholds)
+├── event.grouping.skipped                 (when grouping is decided locally)
 ├── subtask.execute.group.<group-key1>
-│   ├── event.plan.skipped                 (when changes are below both thresholds)
+│   ├── event.plan.skipped                 (when --plan is enabled but skipped for this group)
 │   ├── event.plan.failed                  (when plan phase errored)
 │   ├── event.token.threshold.exceeded     (when prompt > 80% of max_tokens)
 │   ├── main.loop                          (one span per review round)
@@ -160,8 +160,8 @@ Pada titik pengambilan keputusan, peristiwa dicatat sebagai span `event.<name>` 
 | `review.started` | Diff telah dimuat dan jumlah berkas yang akan ditinjau sudah diketahui. |
 | `no.files.changed` | Diff tidak memuat perubahan berkas. |
 | `review.skipped` | Tidak ada berkas yang lolos seleksi. Jika batas token dan batas ukuran cuplikan sama-sama terlampaui, alasan yang dicatat adalah batas token. Jumlah berkas untuk kedua kondisi tetap dicatat secara terpisah. |
-| `grouping.skipped` | Jumlah berkas yang berubah kurang dari `GROUPING_MIN_FILES`, sehingga pemanggilan untuk pengelompokan dilewati. Nilai `strategy` adalah `bundle_all` jika jumlah baris yang berubah di bawah `GROUPING_BUNDLE_LINE_THRESHOLD` (semua berkas dalam satu kelompok), atau `per_file` jika sama dengan atau di atas ambang itu (satu kelompok per berkas). Perubahan satu berkas selalu menggunakan `per_file` karena tidak ada berkas lain yang perlu dikelompokkan, berapa pun nilai ambangnya. Kondisi itu hanya dilaporkan di sini tanpa pesan di terminal. |
-| `plan.skipped` | Satu kelompok berada di bawah kedua ambang perencanaan. Perubahan pada berkas dengan jumlah perubahan terbesar kurang dari `PLAN_MODE_LINE_THRESHOLD` baris, dan untuk kelompok dengan minimal dua berkas, total perubahan di bawah `PLAN_MODE_GROUP_LINE_THRESHOLD`. |
+| `grouping.skipped` | OCR mengelompokkan berkas secara lokal. Nilai `strategy` adalah `bundle_all`, `per_file`, atau `local` untuk kelompok campuran. Satu berkas selalu memakai `per_file` tanpa pesan di terminal. |
+| `plan.skipped` | Perencanaan diaktifkan dengan `--plan`, tetapi dilewati untuk grup ini. |
 | `plan.failed` | Tahap perencanaan gagal dan loop utama berjalan tanpa rencana. |
 | `token.threshold.exceeded` | Jumlah token prompt lebih dari 80% `MAX_TOKENS` (batas masukan), sehingga kelompok dilewati. |
 | `subtask.error` | Subtugas sebuah kelompok gagal. Peristiwa dicatat dengan status span `Error`. |

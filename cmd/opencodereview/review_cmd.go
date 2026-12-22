@@ -53,6 +53,7 @@ type reviewOptions struct {
 	maxTokens               int
 	maxTokensBudget         int
 	effort                  string
+	plan                    bool
 	noFilter                bool
 	preview                 bool
 	analysis                bool
@@ -153,6 +154,9 @@ func executeReviewContext(ctx context.Context, opts reviewOptions) (retErr error
 		return err
 	}
 	cc.Template.MaxToolRequestTimes = resolveReviewMaxTools(cc.Template.MaxToolRequestTimes, opts.maxTools)
+	if !opts.plan {
+		cc.Template.PlanTask = nil
+	}
 	if err := applyCLIExcludes(cc, splitPaths(opts.excludes)); err != nil {
 		return err
 	}

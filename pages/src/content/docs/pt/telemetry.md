@@ -112,9 +112,9 @@ Um exemplo de árvore de spans de uma revisão:
 review.run
 ├── diff.parse
 ├── event.review.started                   (decision-point event)
-├── event.grouping.skipped                 (when the change set is below the grouping thresholds)
+├── event.grouping.skipped                 (when grouping is decided locally)
 ├── subtask.execute.group.<group-key1>
-│   ├── event.plan.skipped                 (when changes are below both thresholds)
+│   ├── event.plan.skipped                 (when --plan is enabled but skipped for this group)
 │   ├── event.plan.failed                  (when plan phase errored)
 │   ├── event.token.threshold.exceeded     (when prompt > 80% of max_tokens)
 │   ├── main.loop                          (one span per review round)
@@ -180,8 +180,8 @@ A lista completa:
 | `review.started` | Os diffs foram carregados; já se sabe quantos arquivos serão revisados. |
 | `no.files.changed` | O diff resultou em zero arquivos. |
 | `review.skipped` | A seleção não deixou nada para revisar. Se houver arquivos ignorados por excesso de tokens e outros por excederem o limite de tamanho do snapshot, `too_large` tem prioridade em `reason`. As contagens são separadas. |
-| `grouping.skipped` | O conjunto de alterações tinha menos de `GROUPING_MIN_FILES` arquivos, então a chamada de agrupamento foi pulada. `strategy` é `bundle_all` (volume de alterações abaixo de `GROUPING_BUNDLE_LINE_THRESHOLD`, todos os arquivos em um grupo) ou `per_file` (igual ou acima dele, um grupo por arquivo). Um conjunto de alterações com um único arquivo é sempre `per_file` (não há o que dividir, sejam quais forem os limites) e aparece só aqui, sem linha no terminal. |
-| `plan.skipped` | Um grupo ficou abaixo dos dois limites de planejamento: o maior arquivo dele alterou menos de `PLAN_MODE_LINE_THRESHOLD` linhas e (em grupos com 2+ arquivos) o total ficou abaixo de `PLAN_MODE_GROUP_LINE_THRESHOLD`. |
+| `grouping.skipped` | O OCR agrupou localmente. `strategy` indica `bundle_all`, `per_file` ou `local` para grupos mistos. Um único arquivo sempre usa `per_file` sem mensagem no terminal. |
+| `plan.skipped` | O planejamento foi ativado com `--plan`, mas ignorado para este grupo. |
 | `plan.failed` | A fase de planejamento deu erro; o loop principal rodou sem plano. |
 | `token.threshold.exceeded` | Tokens do prompt > 80 % de `MAX_TOKENS` (o teto de entrada); o grupo foi pulado. |
 | `subtask.error` | Uma subtarefa de grupo deu erro; emitido com status de span `Error`. |

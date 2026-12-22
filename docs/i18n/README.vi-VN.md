@@ -206,6 +206,8 @@ ocr delegate preview
 ocr delegate rule src/main.go src/handler.go
 ```
 
+`ocr session list` lưu các phiên đã kết thúc vào bộ nhớ đệm. Không phải mọi thay đổi đều khiến bộ nhớ đệm mất hiệu lực. Nếu bạn chỉ sửa phần giữa của một tệp nhật ký lớn mà không thay đổi mã định danh, kích thước, các mốc thời gian của tệp và nội dung được lấy mẫu ở đầu và cuối tệp, danh sách có thể hiển thị bản tóm tắt cũ. Hãy xóa `.ocr-list-v1.cache` trong thư mục phiên của kho mã để tạo lại bộ nhớ đệm vào lần liệt kê tiếp theo.
+
 ## Tài liệu
 
 Tài liệu đầy đủ có tại **[open-codereview.ai/docs](https://open-codereview.ai/docs)**:

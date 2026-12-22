@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "webpack serve",
     "build": "NODE_ENV=production webpack --mode production",
+    "postbuild": "node smoke-build.mjs",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "lint": "eslint src/",
@@ -62,7 +63,7 @@
     "typescript": "^5.3.2",
     "typescript-eslint": "^8.65.0",
     "vitest": "^4.1.10",
-    "webpack": "^5.109.2",
+    "webpack": "5.113.0",
     "webpack-cli": "^5.1.4",
     "webpack-dev-server": "^5.2.4"
   }

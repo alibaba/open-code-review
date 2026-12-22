@@ -24,7 +24,7 @@ em qualquer uma das listas são incluídos só uma vez, na ordem da primeira oco
 array. Referências desconhecidas, entradas duplicadas no catálogo e definições inválidas
 falham na preparação da tarefa.
 
-As seleções padrão da revisão de diff são:
+A coluna Plan só se aplica quando o planejamento da revisão está ativado com `--plan`:
 
 | Ferramenta       | Plan | Main | Finalidade                                                |
 | ---------------- | ---- | ---- | --------------------------------------------------------- |
