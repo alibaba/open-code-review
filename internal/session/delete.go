@@ -4,6 +4,7 @@
 package session
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -250,7 +251,11 @@ func DeleteSessionAt(loc Location) error {
 func removeSessionSidecars(jsonlPath string) {
 	_ = os.Remove(sessionLockPath(jsonlPath))
 	dir := filepath.Dir(jsonlPath)
-	c := readSummarySnapshot(dir)
+	pruneSnapshot[Summary](dir, jsonlPath, summaryCacheName)
+	pruneSnapshot[json.RawMessage](dir, jsonlPath, viewerCacheName)
+}
+func pruneSnapshot[T any](dir, jsonlPath, name string) {
+	c := readSummarySnapshot[T](dir, name)
 	if c == nil || c.source == nil {
 		return
 	}
@@ -263,7 +268,8 @@ func removeSessionSidecars(jsonlPath string) {
 	}
 	// A busy publisher can defer pruning until the next directory scan.
 	c.dirty = true
-	c.save(dir)
+	c.name = name
+	c.Save(dir)
 }
 
 // resolveLocationPath rebuilds a Location's path from its parts and checks the two agree.
