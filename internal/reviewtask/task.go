@@ -5,7 +5,6 @@ package reviewtask
 
 import (
 	"context"
-
 	"github.com/alibaba/open-code-review/internal/config/template"
 	"github.com/alibaba/open-code-review/internal/llm"
 	"github.com/alibaba/open-code-review/internal/llmloop"
@@ -15,7 +14,6 @@ import (
 )
 
 type Deps struct {
-	TracePhases       bool // Review emits LLM spans for auxiliary phases; scan does not.
 	LLMClient         llm.LLMClient
 	Model             string
 	Template          template.Template

@@ -4,6 +4,7 @@
 package agent
 
 import (
+	allowedext "github.com/alibaba/open-code-review/internal/config/allowlist"
 	"github.com/alibaba/open-code-review/internal/llmloop"
 	"github.com/alibaba/open-code-review/internal/model"
 	"github.com/alibaba/open-code-review/internal/reviewplan"
@@ -62,16 +63,37 @@ func (a *Agent) whyExcluded(d model.Diff) ExcludeReason {
 }
 
 func (a *Agent) staticExclusion(d model.Diff) ExcludeReason {
-	return reviewplan.Exclusion(a.args.FileFilter, d.OldPath, d.NewPath, d.IsBinary)
-}
+	if d.IsBinary {
+		return ExcludeBinary
+	}
 
-func (a *Agent) logExclusions(decisions []fileDecision) {
-	reviewplan.LogExclusions(decisions, a.args.Template.MaxTokens, func(d fileDecision) (string, model.ExcludeReason, int) {
-		if d.Reason == ExcludeTooLarge {
-			return d.Diff.NewPath, d.Reason, d.DiffTokens
-		}
-		return effectivePath(d.Diff), d.Reason, 0
-	})
+	path := effectivePath(d)
+	f := a.args.FileFilter
+
+	// Ahead of both user rules: no include glob can admit a credential path,
+	// and no user exclude can claim it under a different reason.
+	if allowedext.IsSecretPath(d.OldPath) || allowedext.IsSecretPath(d.NewPath) {
+		return ExcludeSecret
+	}
+
+	if f != nil && f.IsUserExcluded(path) {
+		return ExcludeUserRule
+	}
+
+	if f != nil && f.HasInclude() && f.IsUserIncluded(path) {
+		return ExcludeNone
+	}
+
+	ext := a.extFromPath(path)
+	if ext != "" && !allowedext.IsAllowedExt(ext) {
+		return ExcludeExtension
+	}
+
+	if allowedext.IsExcludedPath(path) {
+		return ExcludeDefaultPath
+	}
+
+	return ExcludeNone
 }
 
 // selectionCounts is the run-level rollup of one selection pass.

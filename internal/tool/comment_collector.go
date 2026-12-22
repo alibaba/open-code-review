@@ -41,9 +41,39 @@ func (c *CommentCollector) Comments() []model.LlmComment {
 	return out
 }
 
-// Scan consumes only global snapshots. Build the secondary index on the
-// first per-path read and discard it whenever an edit shifts positions.
-func (c *CommentCollector) positionsLocked(path string) []int {
+// A direct scan is cheaper for small collections. BenchmarkCommentPaths
+// measures both sides of the crossover, including the cost of building the index.
+const commentIndexThreshold = 64
+
+func (c *CommentCollector) CountForPath(path string) int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.byPath != nil {
+		return len(c.byPath[path])
+	}
+	n := 0
+	for i := range c.comments {
+		if c.comments[i].Path == path {
+			n++
+		}
+	}
+	return n
+}
+
+// CommentsForPath returns an independent snapshot in collection order.
+func (c *CommentCollector) CommentsForPath(path string) []model.LlmComment {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if len(c.comments) < commentIndexThreshold {
+		var out []model.LlmComment
+		for i := range c.comments {
+			if c.comments[i].Path == path {
+				out = append(out, c.comments[i])
+			}
+		}
+		return out
+	}
+	// Only per-path reads need the index. Compaction invalidates positions.
 	if c.byPath == nil {
 		c.byPath = make(map[string][]int)
 		for i := range c.comments {
@@ -51,20 +81,7 @@ func (c *CommentCollector) positionsLocked(path string) []int {
 			c.byPath[p] = append(c.byPath[p], i)
 		}
 	}
-	return c.byPath[path]
-}
-
-func (c *CommentCollector) CountForPath(path string) int {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return len(c.positionsLocked(path))
-}
-
-// CommentsForPath returns an independent snapshot in collection order.
-func (c *CommentCollector) CommentsForPath(path string) []model.LlmComment {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	indices := c.positionsLocked(path)
+	indices := c.byPath[path]
 	if len(indices) == 0 {
 		return nil
 	}

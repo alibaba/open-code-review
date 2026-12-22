@@ -14,7 +14,6 @@ import (
 
 	"github.com/alibaba/open-code-review/internal/config/template"
 	"github.com/alibaba/open-code-review/internal/llm"
-	"github.com/alibaba/open-code-review/internal/llmloop"
 	"github.com/alibaba/open-code-review/internal/model"
 	"github.com/alibaba/open-code-review/internal/session"
 	"github.com/alibaba/open-code-review/internal/stdout"
@@ -242,7 +241,7 @@ func callGroupingLLM(ctx context.Context, diffs []model.Diff, client llm.LLMClie
 
 func groupingPromptTokens(messages []llm.Message) int {
 	tools, _ := json.Marshal(groupingTools)
-	return llmloop.CountMessagesTokens(messages) + llm.CountTokens(string(tools))
+	return countMessagesTokens(messages) + llm.CountTokens(string(tools))
 }
 
 func groupingMessages(diffs []model.Diff, tpl template.Template, tokenLimit int, hints groupingHints) []llm.Message {

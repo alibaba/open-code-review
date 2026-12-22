@@ -13,19 +13,27 @@ import (
 )
 
 func BenchmarkChangeFileLists(b *testing.B) {
-	files := make([]model.Diff, 256)
-	for i := range files {
-		path := fmt.Sprintf("src/pkg/file_%03d.go", i)
-		files[i] = model.Diff{OldPath: path, NewPath: path, Insertions: int64(i)}
-	}
-	b.ReportAllocs()
-	for b.Loop() {
-		a := Agent{diffs: files}
-		for i := range files {
-			if a.buildChangeFilesExceptGroup(files[i:i+1]) == "" {
-				b.Fatal(i)
+	for _, tc := range []struct{ files, groupSize int }{
+		{1, 1}, {3, 3}, {3, 1}, {16, 1}, {256, 8}, {256, 1},
+	} {
+		b.Run(fmt.Sprintf("%d-files/%d-per-group", tc.files, tc.groupSize), func(b *testing.B) {
+			files := make([]model.Diff, tc.files)
+			for i := range files {
+				path := fmt.Sprintf("src/pkg/file_%03d.go", i)
+				files[i] = model.Diff{OldPath: path, NewPath: path, Insertions: int64(i)}
 			}
-		}
+			groups := tc.files / tc.groupSize
+			b.ReportAllocs()
+			for b.Loop() {
+				a := Agent{diffs: files, changes: newChangeList(files, groups)}
+				for i := 0; i < len(files); i += tc.groupSize {
+					got := a.buildChangeFilesExceptGroup(files[i : i+tc.groupSize])
+					if (got == "") != (groups == 1) {
+						b.Fatal(i)
+					}
+				}
+			}
+		})
 	}
 }
 
