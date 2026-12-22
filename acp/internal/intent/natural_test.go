@@ -543,3 +543,97 @@ func TestNaturalRequestShape(t *testing.T) {
 		t.Fatalf("user prompt missing pending explanation: %q", req.User)
 	}
 }
+
+// TestScanFlagErrorHintIsFlagSpecific verifies that a scan intent carrying
+// a review-only flag is rejected with the flag-specific hint, not the
+// relative-path hint that used to answer every BuildScanArgs failure.
+func TestScanFlagErrorHintIsFlagSpecific(t *testing.T) {
+	reply := `{"action":"scan","scan":{"paths":["stops.py"]},"extra":["--no-filter"]}`
+	p := newTestParser(&fakeLLM{call: intentCall(t, reply)}, nil)
+	r, err := p.Parse(context.Background(), "scan stops.py", NewState())
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	rej := requireReject(t, r)
+	if !strings.Contains(rej.Reason, "flag not allowed: --no-filter") {
+		t.Fatalf("reason = %q", rej.Reason)
+	}
+	if !strings.Contains(rej.Hint, "--no-plan") {
+		t.Fatalf("hint = %q, want the scan whitelist", rej.Hint)
+	}
+	if strings.Contains(rej.Hint, "relative paths") {
+		t.Fatalf("hint = %q, must not point at relative paths", rej.Hint)
+	}
+}
+
+// TestScanMissingValueHintMatchesMissingValue verifies that a value-taking
+// flag that lost its value (none, or another flag in its place) is answered
+// with wording about the missing value, never with "drop the review-only
+// flag" — --background is valid on both commands.
+func TestScanMissingValueHintMatchesMissingValue(t *testing.T) {
+	tests := []struct {
+		name  string
+		reply string
+	}{
+		{"flag eaten by next flag", `{"action":"scan","scan":{"paths":["folds.py"]},"extra":["--background","--batch"]}`},
+		{"trailing flag without value", `{"action":"scan","scan":{"paths":["folds.py"]},"extra":["--background"]}`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			p := newTestParser(&fakeLLM{call: intentCall(t, tt.reply)}, nil)
+			r, err := p.Parse(context.Background(), "scan folds.py", NewState())
+			if err != nil {
+				t.Fatalf("Parse: %v", err)
+			}
+			rej := requireReject(t, r)
+			if !strings.Contains(rej.Reason, "flag --background requires a value") {
+				t.Fatalf("reason = %q", rej.Reason)
+			}
+			if !strings.Contains(rej.Hint, "--background") || !strings.Contains(rej.Hint, "value") {
+				t.Fatalf("hint = %q, want wording about the missing value", rej.Hint)
+			}
+			if strings.Contains(rej.Hint, "review-only") || strings.Contains(rej.Hint, "relative paths") {
+				t.Fatalf("hint = %q, must not name the wrong fix", rej.Hint)
+			}
+		})
+	}
+}
+
+// TestScanPathErrorKeepsRelativePathHint pins that path failures keep the
+// original relative-path hint; only flag failures get the flag-specific one.
+func TestScanPathErrorKeepsRelativePathHint(t *testing.T) {
+	reply := `{"action":"scan","scan":{"paths":["/absolute/path"]}}`
+	p := newTestParser(&fakeLLM{call: intentCall(t, reply)}, nil)
+	r, err := p.Parse(context.Background(), "scan /absolute/path", NewState())
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	rej := requireReject(t, r)
+	if !strings.Contains(rej.Reason, "absolute path not allowed") {
+		t.Fatalf("reason = %q", rej.Reason)
+	}
+	if rej.Hint != "Use /scan with relative paths inside the scan root." {
+		t.Fatalf("hint = %q, want the relative-path hint", rej.Hint)
+	}
+}
+
+// TestReviewFlagErrorHintNamesReviewFlags mirrors the scan fix on the review
+// side: a scan-only flag on a review names the review whitelist in the hint.
+func TestReviewFlagErrorHintNamesReviewFlags(t *testing.T) {
+	reply := `{"action":"review","review":{"type":"workspace"},"extra":["--batch","none"]}`
+	p := newTestParser(&fakeLLM{call: intentCall(t, reply)}, nil)
+	r, err := p.Parse(context.Background(), "review my changes", NewState())
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	rej := requireReject(t, r)
+	if !strings.Contains(rej.Reason, "flag not allowed: --batch") {
+		t.Fatalf("reason = %q", rej.Reason)
+	}
+	if !strings.Contains(rej.Hint, "--effort") {
+		t.Fatalf("hint = %q, want the review whitelist", rej.Hint)
+	}
+	if strings.Contains(rej.Hint, "relative paths") {
+		t.Fatalf("hint = %q, must not point at relative paths", rej.Hint)
+	}
+}

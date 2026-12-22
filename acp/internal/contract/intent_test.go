@@ -4,7 +4,10 @@
 package contract
 
 import (
+	"errors"
 	"reflect"
+	"regexp"
+	"strings"
 	"testing"
 )
 
@@ -399,5 +402,169 @@ func TestScanRejectsWhitespacePaddedPaths(t *testing.T) {
 		if _, err := BuildScanArgs(&ScanIntent{Paths: []string{path}}); err != nil {
 			t.Errorf("path %q rejected: %v", path, err)
 		}
+	}
+}
+
+// TestExtraFlagErrorClassifiesFlagFailures pins the ExtraFlagError contract:
+// every validateExtra failure carries a kind and flag name with its message
+// text unchanged, while path and intent-shape failures stay plain errors so
+// callers can branch with errors.As.
+func TestExtraFlagErrorClassifiesFlagFailures(t *testing.T) {
+	t.Run("review flag not allowed", func(t *testing.T) {
+		_, err := BuildReviewArgs(&ReviewIntent{Type: ReviewTypeWorkspace, Extra: []string{"--no-plan"}})
+		var flagErr *ExtraFlagError
+		if !errors.As(err, &flagErr) {
+			t.Fatalf("err = %v, want *ExtraFlagError", err)
+		}
+		if flagErr.Kind != ExtraFlagUnknown || flagErr.Flag != "--no-plan" {
+			t.Errorf("kind/flag = %q/%q, want unknown/--no-plan", flagErr.Kind, flagErr.Flag)
+		}
+		if err.Error() != "flag not allowed: --no-plan" {
+			t.Errorf("message = %q, want unchanged text", err.Error())
+		}
+	})
+	t.Run("review invalid enum", func(t *testing.T) {
+		_, err := BuildReviewArgs(&ReviewIntent{Type: ReviewTypeWorkspace, Extra: []string{"--effort", "extreme"}})
+		var flagErr *ExtraFlagError
+		if !errors.As(err, &flagErr) {
+			t.Fatalf("err = %v, want *ExtraFlagError", err)
+		}
+		if flagErr.Kind != ExtraFlagInvalidValue || flagErr.Flag != "--effort" {
+			t.Errorf("kind/flag = %q/%q, want invalid-value/--effort", flagErr.Kind, flagErr.Flag)
+		}
+		if err.Error() != `flag --effort: invalid value "extreme" (allowed: low, medium, high)` {
+			t.Errorf("message = %q, want unchanged text", err.Error())
+		}
+	})
+	t.Run("review invalid boolean", func(t *testing.T) {
+		_, err := BuildReviewArgs(&ReviewIntent{Type: ReviewTypeWorkspace, Extra: []string{"--no-filter=maybe"}})
+		var flagErr *ExtraFlagError
+		if !errors.As(err, &flagErr) {
+			t.Fatalf("err = %v, want *ExtraFlagError", err)
+		}
+		if flagErr.Kind != ExtraFlagInvalidValue || flagErr.Flag != "--no-filter" {
+			t.Errorf("kind/flag = %q/%q, want invalid-value/--no-filter", flagErr.Kind, flagErr.Flag)
+		}
+	})
+	t.Run("review missing value", func(t *testing.T) {
+		_, err := BuildReviewArgs(&ReviewIntent{Type: ReviewTypeWorkspace, Extra: []string{"--effort"}})
+		var flagErr *ExtraFlagError
+		if !errors.As(err, &flagErr) {
+			t.Fatalf("err = %v, want *ExtraFlagError", err)
+		}
+		if flagErr.Kind != ExtraFlagMissingValue || flagErr.Flag != "--effort" {
+			t.Errorf("kind/flag = %q/%q, want missing-value/--effort", flagErr.Kind, flagErr.Flag)
+		}
+	})
+	t.Run("scan review-only flag", func(t *testing.T) {
+		_, err := BuildScanArgs(&ScanIntent{Extra: []string{"--no-filter"}})
+		var flagErr *ExtraFlagError
+		if !errors.As(err, &flagErr) {
+			t.Fatalf("err = %v, want *ExtraFlagError", err)
+		}
+		if flagErr.Kind != ExtraFlagUnknown || flagErr.Flag != "--no-filter" {
+			t.Errorf("kind/flag = %q/%q, want unknown/--no-filter", flagErr.Kind, flagErr.Flag)
+		}
+	})
+	t.Run("scan missing value", func(t *testing.T) {
+		_, err := BuildScanArgs(&ScanIntent{Extra: []string{"--batch"}})
+		var flagErr *ExtraFlagError
+		if !errors.As(err, &flagErr) {
+			t.Fatalf("err = %v, want *ExtraFlagError", err)
+		}
+		if flagErr.Kind != ExtraFlagMissingValue || flagErr.Flag != "--batch" {
+			t.Errorf("kind/flag = %q/%q, want missing-value/--batch", flagErr.Kind, flagErr.Flag)
+		}
+	})
+	// The regression shape: a value-taking flag followed by another flag.
+	t.Run("scan missing value eats next flag", func(t *testing.T) {
+		_, err := BuildScanArgs(&ScanIntent{Extra: []string{"--background", "--batch"}})
+		var flagErr *ExtraFlagError
+		if !errors.As(err, &flagErr) {
+			t.Fatalf("err = %v, want *ExtraFlagError", err)
+		}
+		if flagErr.Kind != ExtraFlagMissingValue || flagErr.Flag != "--background" {
+			t.Errorf("kind/flag = %q/%q, want missing-value/--background", flagErr.Kind, flagErr.Flag)
+		}
+		want := `flag --background requires a value, got "--batch" which looks like a flag`
+		if err.Error() != want {
+			t.Errorf("message = %q, want %q", err.Error(), want)
+		}
+	})
+	t.Run("scan invalid enum", func(t *testing.T) {
+		_, err := BuildScanArgs(&ScanIntent{Extra: []string{"--batch", "by-nonsense"}})
+		var flagErr *ExtraFlagError
+		if !errors.As(err, &flagErr) {
+			t.Fatalf("err = %v, want *ExtraFlagError", err)
+		}
+		if flagErr.Kind != ExtraFlagInvalidValue || flagErr.Flag != "--batch" {
+			t.Errorf("kind/flag = %q/%q, want invalid-value/--batch", flagErr.Kind, flagErr.Flag)
+		}
+	})
+	// Path and intent-shape failures stay plain errors.
+	t.Run("scan absolute path is not a flag error", func(t *testing.T) {
+		_, err := BuildScanArgs(&ScanIntent{Paths: []string{"/absolute/path"}})
+		if err == nil {
+			t.Fatal("err = nil, want error")
+		}
+		var flagErr *ExtraFlagError
+		if errors.As(err, &flagErr) {
+			t.Errorf("err = %v, want a plain error, not *ExtraFlagError", err)
+		}
+	})
+	t.Run("review missing commit is not a flag error", func(t *testing.T) {
+		_, err := BuildReviewArgs(&ReviewIntent{Type: ReviewTypeCommit})
+		if err == nil {
+			t.Fatal("err = nil, want error")
+		}
+		var flagErr *ExtraFlagError
+		if errors.As(err, &flagErr) {
+			t.Errorf("err = %v, want a plain error, not *ExtraFlagError", err)
+		}
+	})
+}
+
+// TestExtraFlagHintsMatchWhitelists guards the corrective hints against
+// whitelist drift: every whitelisted flag must be listed in the unknown-flag
+// hint, and every flag named in a hint must be whitelisted, so the hint can
+// never advertise a flag the CLI would reject.
+func TestExtraFlagHintsMatchWhitelists(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		hint    string
+		allowed map[string]extraFlagSpec
+	}{
+		{"scan", ScanExtraFlagHint(&ExtraFlagError{Kind: ExtraFlagUnknown}), scanExtraFlags},
+		{"review", ReviewExtraFlagHint(&ExtraFlagError{Kind: ExtraFlagUnknown}), reviewExtraFlags},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for flag := range tc.allowed {
+				if !strings.Contains(tc.hint, flag) {
+					t.Errorf("hint %q does not list whitelisted flag %s", tc.hint, flag)
+				}
+			}
+			for _, named := range regexp.MustCompile(`--[a-z-]+`).FindAllString(tc.hint, -1) {
+				if _, ok := tc.allowed[named]; !ok {
+					t.Errorf("hint %q advertises non-whitelisted flag %s", tc.hint, named)
+				}
+			}
+		})
+	}
+}
+
+// TestExtraFlagHintMatchesFailureKind verifies that a missing-value failure
+// is answered with wording about supplying the value, never with "drop the
+// review-only flag".
+func TestExtraFlagHintMatchesFailureKind(t *testing.T) {
+	mv := ScanExtraFlagHint(&ExtraFlagError{Kind: ExtraFlagMissingValue, Flag: "--background"})
+	if !strings.Contains(mv, "--background") || !strings.Contains(mv, "value") {
+		t.Errorf("missing-value hint = %q, want it to name the flag and its value", mv)
+	}
+	if strings.Contains(mv, "review-only") {
+		t.Errorf("missing-value hint = %q, must not talk about review-only flags", mv)
+	}
+	iv := ScanExtraFlagHint(&ExtraFlagError{Kind: ExtraFlagInvalidValue, Flag: "--batch"})
+	if !strings.Contains(iv, "value") {
+		t.Errorf("invalid-value hint = %q, want it to mention the value", iv)
 	}
 }

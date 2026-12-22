@@ -5,6 +5,7 @@ package intent
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 )
 
@@ -47,5 +48,39 @@ func TestSubmitIntentToolSchema(t *testing.T) {
 func TestBuildUserPromptWithoutState(t *testing.T) {
 	if got := buildUserPrompt("hello", nil); got != "User request:\nhello" {
 		t.Fatalf("prompt = %q", got)
+	}
+}
+
+// TestSubmitIntentToolDocumentsFlagOwnership pins the tool-parameter
+// constraints: the extra description and the system prompt must tell the
+// model which flags belong to which command and that value-taking flags
+// must carry their value.
+func TestSubmitIntentToolDocumentsFlagOwnership(t *testing.T) {
+	tool := SubmitIntentTool()
+	var schema struct {
+		Properties map[string]json.RawMessage `json:"properties"`
+	}
+	if err := json.Unmarshal(tool.Parameters, &schema); err != nil {
+		t.Fatalf("schema is not valid JSON: %v", err)
+	}
+	var extra struct {
+		Description string `json:"description"`
+	}
+	if err := json.Unmarshal(schema.Properties["extra"], &extra); err != nil {
+		t.Fatalf("extra is not valid JSON: %v", err)
+	}
+	for _, required := range []string{"review-only", "scan-only", "--background <text>", "the request fails"} {
+		if !strings.Contains(extra.Description, required) {
+			t.Errorf("extra description missing %q: %s", required, extra.Description)
+		}
+	}
+	for _, required := range []string{
+		"--effort and --no-filter are review-only",
+		"Forwarding a flag from the other command fails the request.",
+		"never place another flag where its value belongs",
+	} {
+		if !strings.Contains(systemPrompt, required) {
+			t.Errorf("system prompt missing %q", required)
+		}
 	}
 }
