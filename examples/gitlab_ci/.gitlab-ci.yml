@@ -77,7 +77,8 @@ code-review:
   stage: review
   interruptible: true
   resource_group: mr-review-$CI_MERGE_REQUEST_IID
-  image: node:latest
+  # The default Bookworm image ships Git 2.39, below OCR's 2.41 minimum.
+  image: node:24.22.1-trixie
   only:
     - merge_requests
   variables:

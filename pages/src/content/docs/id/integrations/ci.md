@@ -279,7 +279,7 @@ Pipeline upstream tersedia di
 ### Cara kerja {#what-it-does-2}
 
 - Berjalan pada peristiwa `merge_requests` (semua peristiwa MR, termasuk pembuatan, pembaruan, dan pembukaan kembali).
-- Berjalan pada image `node:20`, memasang OCR, mengonfigurasikannya lewat `ocr config set`, lalu menjalankan perintah utama dalam mode diff MR.
+- Berjalan pada image `node:24.22.1-trixie`, memasang OCR, mengonfigurasikannya lewat `ocr config set`, lalu menjalankan perintah utama dalam mode diff MR.
 - Mengurai hasil JSON dengan skrip Python yang tertanam dalam pipeline dan mengirim setiap temuan sebagai GitLab Discussion sebaris pada diff. Skrip memakai endpoint `versions` MR untuk menentukan `base_sha` / `start_sha` / `head_sha` agar penempatan komentar akurat. Komentar yang tidak dapat dikirim sebaris dikirim sebagai catatan MR biasa, dan pekerjaan diakhiri dengan catatan ringkasan.
 
 ### Pemasangan {#install-2}
