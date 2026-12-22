@@ -80,12 +80,19 @@ func layoutMarkdownTable(rows [][]string, alignments []extensionast.Alignment, w
 	header := lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("11"))
 	rule := lipgloss.NewStyle().Foreground(lipgloss.Color("8"))
 	columns := len(alignments)
+	if len(rows) == 0 || columns == 0 {
+		return ""
+	}
 	budget := width - (columns-1)*len(gutter)
 	var blocks []string
 	if budget < columns*2 {
 		for _, row := range rows[1:] {
 			for column, cell := range row {
-				blocks = append(blocks, wrapMarkdownCell(header.Render(rows[0][column])+": "+cell, width))
+				label := ""
+				if column < len(rows[0]) {
+					label = rows[0][column]
+				}
+				blocks = append(blocks, wrapMarkdownCell(header.Render(label)+": "+cell, width))
 			}
 			blocks = append(blocks, "")
 		}
@@ -102,6 +109,9 @@ func layoutMarkdownTable(rows [][]string, alignments []extensionast.Alignment, w
 	for rowIndex, row := range rows {
 		var cells, rules []string
 		for column, cell := range row {
+			if column >= columns {
+				break
+			}
 			span := widths[column] + 2*inset
 			cellStyle := lipgloss.NewStyle().Width(span).Padding(0, inset)
 			switch alignments[column] {
@@ -185,6 +195,9 @@ func markdownColumnWidths(rows [][]string, columns, budget int) []int {
 	natural := make([]int, columns)
 	for _, row := range rows {
 		for column, cell := range row {
+			if column >= columns {
+				break
+			}
 			natural[column] = max(natural[column], lipgloss.Width(cell))
 		}
 	}
