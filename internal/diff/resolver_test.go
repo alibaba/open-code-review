@@ -975,3 +975,32 @@ func TestResolveLineNumbers_DiffMarkerInExistingCode(t *testing.T) {
 		t.Errorf("diff marker in existing_code: expected 2..2, got %d..%d", cm.StartLine, cm.EndLine)
 	}
 }
+
+func TestExcerptPriorityAcrossHunks(t *testing.T) {
+	const old = "@@ -30,2 +40,0 @@\n-A\n-B\n"
+	const relaxed = "@@ -60,0 +70,3 @@\n+A\n+\n+B\n"
+	const exact = "@@ -80,0 +90,2 @@\n+A\n+B\n"
+	for _, tc := range []struct {
+		patch      string
+		start, end int
+	}{
+		{old + relaxed + exact, 90, 91}, {old + relaxed, 70, 72}, {old, 30, 31}, {"", 1, 2},
+	} {
+		d := model.Diff{Diff: tc.patch, NewFileContent: "A\nB"}
+		cm := model.LlmComment{ExistingCode: "A\r\n\n+B"}
+		if !ResolveComment(&cm, &d) || cm.StartLine != tc.start || cm.EndLine != tc.end {
+			t.Errorf("%q: %+v", tc.patch, cm)
+		}
+	}
+}
+
+func TestExcerptOverlappingPrefixAndCrossFileIsolation(t *testing.T) {
+	files := []model.Diff{
+		{NewPath: "first.go", NewFileContent: "A\nB\nA\nB\nA"},
+		{NewPath: "second.go", NewFileContent: "B\nC\nA\nB\nA\r\n\nB\nA\nB\n\t\nC\r\n"},
+	}
+	cm := model.LlmComment{Path: "unknown", ExistingCode: "A\nB\nA\nB\nC"}
+	if path, ok := RelocateAcrossFiles(&cm, files); !ok || path != "second.go" || cm.StartLine != 5 || cm.EndLine != 11 {
+		t.Fatal(cm)
+	}
+}

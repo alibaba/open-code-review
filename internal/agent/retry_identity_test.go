@@ -85,7 +85,7 @@ func TestExecuteGroupPlanPhase_Identity(t *testing.T) {
 				{NewPath: "helper.go", Diff: "+y"},
 			}}
 			groupKey := fileGroupKey(g.Diffs)
-			if _, err := a.executeGroupPlanPhase(context.Background(), g, buildConcatenatedDiffs(g.Diffs), "", ""); err != nil {
+			if _, err := a.executeGroupPlanPhase(context.Background(), g, groupPrompt{diffs: buildConcatenatedDiffs(g.Diffs)}); err != nil {
 				t.Fatalf("executeGroupPlanPhase: %v", err)
 			}
 

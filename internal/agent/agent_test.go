@@ -153,7 +153,7 @@ func TestBuildGroupFilterCommentsJSON(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := buildGroupFilterCommentsJSON(tt.comments)
+			got := reviewtask.CommentsJSON(tt.comments)
 
 			var items []struct {
 				ID           string `json:"id"`
@@ -373,34 +373,6 @@ func TestLogExclusions_SecretPath(t *testing.T) {
 	// proves the decision reached a real case arm rather than `default`.
 	if !strings.Contains(got, "Filtered 1 file(s)") {
 		t.Errorf("log = %q, want the secret exclusion counted in the rollup", got)
-	}
-}
-
-func TestExtFromPath(t *testing.T) {
-	a := New(Args{})
-
-	tests := []struct {
-		path string
-		want string
-	}{
-		{"main.go", ".go"},
-		{"src/app.tsx", ".tsx"},
-		{"path/to/FILE.JSON", ".json"},
-		{"Makefile", ""},
-		{".gitignore", ""},
-		{"dir/.hidden", ""},
-		{"archive.tar.gz", ".gz"},
-		{"no-ext", ""},
-		{"path/to/", ""},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.path, func(t *testing.T) {
-			got := a.extFromPath(tt.path)
-			if got != tt.want {
-				t.Errorf("extFromPath(%q) = %q, want %q", tt.path, got, tt.want)
-			}
-		})
 	}
 }
 

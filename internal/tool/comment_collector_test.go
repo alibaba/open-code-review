@@ -177,3 +177,31 @@ func TestCommentCollector_ReplaceSince_Zero(t *testing.T) {
 		t.Errorf("ReplaceSince(0) should replace all, got %v", got)
 	}
 }
+
+func TestCommentPathSnapshotsAcrossEdits(t *testing.T) {
+	var c CommentCollector
+	if c.CountForPath("a") != 0 || c.CommentsForPath("a") != nil {
+		t.Fatal("non-empty collector")
+	}
+	c.Add(cm("a", "1"))
+	c.Add(cm("b", "2"))
+	c.Add(cm("a", "3"))
+	snapshot := c.CommentsForPath("a")
+	snapshot[0].Content = "edited"
+	if c.CommentsForPath("a")[0].Content != "1" {
+		t.Fatal("read exposed mutable state")
+	}
+	c.RemoveByPathAndIndices("a", map[int]struct{}{0: {}})
+	if c.CountForPath("a") != 1 || c.CommentsForPath("a")[0].Content != "3" || c.CommentsForPath("b")[0].Content != "2" {
+		t.Fatal(c.Comments())
+	}
+	c.ReplaceSince(1, []model.LlmComment{cm("b", "4")})
+	c.ReplaceSince(2, []model.LlmComment{cm("b", "5")})
+	if c.CommentsForPath("a") != nil || c.CountForPath("b") != 3 || c.CommentsForPath("b")[2].Content != "5" {
+		t.Fatal(c.Comments())
+	}
+	c.ReplaceSince(-1, nil)
+	if c.CommentsForPath("b") != nil || c.Comments() == nil {
+		t.Fatal("wrong empty snapshot shape")
+	}
+}

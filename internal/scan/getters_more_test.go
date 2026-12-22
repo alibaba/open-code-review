@@ -44,7 +44,7 @@ func TestScanAgent_ResumeInfo(t *testing.T) {
 	}
 }
 
-// TestScanAgent_Fingerprints covers initScanFingerprints (map build) and
+// TestScanAgent_Fingerprints covers indexItems (map build) and
 // scanItemFingerprint's cached-hit branch versus the fallback compute.
 func TestScanAgent_Fingerprints(t *testing.T) {
 	a := &Agent{}
@@ -52,12 +52,13 @@ func TestScanAgent_Fingerprints(t *testing.T) {
 		{Path: "a.go", Content: "package a\n"},
 		{Path: "b.go", Content: "package b\n"},
 	}
-	a.initScanFingerprints(items)
-	if len(a.scanFingerprints) != 2 {
-		t.Fatalf("scanFingerprints size = %d, want 2", len(a.scanFingerprints))
+	a.items = items
+	a.indexItems()
+	if len(a.byPath) != 2 {
+		t.Fatalf("byPath size = %d, want 2", len(a.byPath))
 	}
 	// Cached hit: matches the map value for a known path.
-	if got, want := a.scanItemFingerprint(items[0]), a.scanFingerprints["a.go"]; got != want {
+	if got, want := a.scanItemFingerprint(items[0]), a.byPath["a.go"].fingerprint; got != want {
 		t.Errorf("cached fingerprint = %q, want %q", got, want)
 	}
 	// Fallback compute: an item not in the map still gets a stable fingerprint.
@@ -66,11 +67,11 @@ func TestScanAgent_Fingerprints(t *testing.T) {
 		t.Errorf("fallback fingerprint = %q, want computed value", got)
 	}
 
-	// initScanFingerprints with no items is a no-op (leaves map nil).
+	// indexItems with no items is a no-op (leaves map nil).
 	empty := &Agent{}
-	empty.initScanFingerprints(nil)
-	if empty.scanFingerprints != nil {
-		t.Errorf("scanFingerprints = %v, want nil for empty items", empty.scanFingerprints)
+	empty.indexItems()
+	if empty.byPath != nil {
+		t.Errorf("byPath = %v, want nil for empty items", empty.byPath)
 	}
 }
 
@@ -82,5 +83,16 @@ func TestResumedFromSession(t *testing.T) {
 	got := resumedFromSession(&session.ResumeState{SessionID: "prev-123"})
 	if got != "prev-123" {
 		t.Errorf("resumedFromSession = %q, want prev-123", got)
+	}
+}
+
+func TestScanIndexRetainsLookupAndFingerprintOrder(t *testing.T) {
+	a := &Agent{items: []model.ScanItem{{Path: "a", Content: "first"}, {Path: "a", Content: "last"}}}
+	a.indexItems()
+	if a.lookupDiff("a").NewFileContent != "first" || a.lookupDiff("missing") != nil {
+		t.Fatal("lookup order changed")
+	}
+	if a.scanItemFingerprint(a.items[0]) != scanItemFingerprint(a.items[1]) {
+		t.Fatal("fingerprint order changed")
 	}
 }

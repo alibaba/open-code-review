@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/alibaba/open-code-review/internal/model"
+	"github.com/alibaba/open-code-review/internal/reviewplan"
 )
 
 // BatchStrategy enumerates the grouping policies for scan dispatch.
@@ -94,15 +95,10 @@ func batchKeyFunc(strategy BatchStrategy) func(model.ScanItem) string {
 // languageKey returns the lowercased file extension (with the leading dot)
 // or "<no-ext>" for extensionless files.
 func languageKey(it model.ScanItem) string {
-	base := it.Path
-	if i := strings.LastIndex(base, "/"); i >= 0 {
-		base = base[i+1:]
+	if ext := reviewplan.Extension(it.Path); ext != "" {
+		return ext
 	}
-	dot := strings.LastIndex(base, ".")
-	if dot <= 0 {
-		return "<no-ext>"
-	}
-	return strings.ToLower(base[dot:])
+	return "<no-ext>"
 }
 
 // firstLevelDirKey returns the first path segment of a repo-relative path,

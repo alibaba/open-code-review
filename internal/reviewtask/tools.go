@@ -160,51 +160,6 @@ func (r *Runner) executeToolCall(ctx context.Context, taskKey string, call llm.T
 			}
 		}
 
-		resolveAndCollect := func(rctx context.Context) {
-			for i := range comments {
-				cm := &comments[i]
-				var d *model.Diff
-				if r.deps.DiffLookup != nil {
-					d = r.deps.DiffLookup(cm.Path)
-				}
-				// Search the owner group before LLM relocation overwrites ExistingCode.
-				located := d != nil && diff.ResolveComment(cm, d)
-				if !located && len(targets) > 1 {
-					from := cm.Path
-					if to, ok := diff.RelocateAcrossFiles(cm, targets); ok {
-						located = true
-						r.RecordWarning("comment_refiled", to, fmt.Sprintf(
-							"comment filed against %s describes code in %s; re-filed", from, to))
-					}
-				}
-				if d != nil {
-					if !located && r.deps.Template.ReLocationTask != nil {
-						// rlStart stays ahead of prompt construction, which is
-						// where it sat when ReLocateComment built the messages
-						// itself — moving it would silently change what
-						// TaskRecord.Duration measures.
-						rlStart := time.Now()
-						msgs := diff.BuildReLocationMessages(cm, d, r.deps.Template.ReLocationTask)
-						if len(msgs) > 0 {
-							fs := r.deps.Session.GetOrCreateFileSession(cm.Path)
-							rlRec := fs.AppendTaskRecord(session.ReLocationTask, msgs)
-							rlCtx := llm.ContextWithSessionKey(rctx,
-								llm.SessionTaskKey(r.deps.Session.SessionID, string(session.ReLocationTask), cm.Path))
-							reqCtx := r.RequestContext(rlCtx, cm.Path, session.ReLocationTask, rlRec.RequestNo)
-							_, resp := diff.ReLocateComment(reqCtx, cm, d, r.deps.LLMClient, msgs, r.deps.Model, r.deps.Template.CompletionTokenLimit())
-							if resp != nil {
-								rlRec.SetResponse(resp, time.Since(rlStart))
-								r.RecordUsage(resp.Usage)
-							} else {
-								rlRec.SetError(fmt.Errorf("re-location LLM call failed"), time.Since(rlStart))
-							}
-						}
-					}
-				}
-				r.deps.CommentCollector.Add(*cm)
-			}
-		}
-
 		if r.deps.CommentWorkerPool != nil {
 			if rec != nil {
 				rec.AddToolResult(t.Name(), call.Function.Arguments, "(async)")
@@ -219,7 +174,7 @@ func (r *Runner) executeToolCall(ctx context.Context, taskKey string, call llm.T
 					toolSpan.End()
 					telemetry.PrintToolCallFinished(toolName, dur)
 				}()
-				resolveAndCollect(asyncCtx)
+				r.collectComments(asyncCtx, comments, targets)
 				return []model.LlmComment{}, nil
 			})
 			telemetry.RecordToolCall(asyncCtx, toolName, time.Since(startTime), true)
@@ -227,7 +182,7 @@ func (r *Runner) executeToolCall(ctx context.Context, taskKey string, call llm.T
 			return tool.Of(result)
 		}
 
-		resolveAndCollect(ctx)
+		r.collectComments(ctx, comments, targets)
 		dur := time.Since(startTime)
 		telemetry.RecordToolResult(toolSpan, t.Name(), dur.Milliseconds(), nil)
 		toolSpan.End()

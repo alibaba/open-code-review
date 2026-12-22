@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/alibaba/open-code-review/internal/model"
+	"github.com/alibaba/open-code-review/internal/reviewtask"
 )
 
 func cmt(path, content string) model.LlmComment {
@@ -95,7 +96,7 @@ func TestBuildDedupCommentsJSON_IncludesIDsAndKeyFields(t *testing.T) {
 		{Path: "a.go", Content: "first", ExistingCode: "x := nil"},
 		{Path: "b.go", Content: "second"},
 	}
-	got := buildDedupCommentsJSON(cs)
+	got := reviewtask.CommentsJSON(cs)
 	for _, want := range []string{
 		`"id":"c-0"`,
 		`"id":"c-1"`,
