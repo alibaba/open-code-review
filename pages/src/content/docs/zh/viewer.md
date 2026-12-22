@@ -144,7 +144,8 @@ macOS 上是 `open`，Linux 与 BSD 上是 `xdg-open`，Windows 上是 `rundll32
 - **Tool calls**——每个工具调用及其参数 + 返回结果（可折叠）。
 
 发给模型的完整消息列表和作用域内工具定义**不**在卡片 UI 中渲染；如需要，可直接
-检查 JSONL 转录（每条 `llm_request` 记录的 `messages` 字段）。
+检查 JSONL 转录（grouping 任务的 `llm_request` 记录的 `messages` 字段；其他任务
+用 `message_refs` + `message_blob` 记录）。
 
 ## 评审评论
 
@@ -183,7 +184,9 @@ macOS 上是 `open`，Linux 与 BSD 上是 `xdg-open`，Windows 上是 `rundll32
 `main_task` 泳道向下查看。
 **工具调用**中包含你关心的 `code_comment` 的那张卡片，就是产出它的那一轮。卡片的
 Response 显示模型推理；要确切知道发给模型的 prompt + 上下文，在 JSONL 转录中
-打开该请求号的 `llm_request` 记录（其 `messages` 字段）。
+打开该请求号的 `llm_request` 记录：grouping 任务的记录把消息内联在 `messages`
+字段中，其他任务类型通过 `message_refs` 引用——把每个 ID 解析到同一文件中的
+`message_blob` 记录。
 
 ### “这个文件为什么静默？”
 
@@ -194,7 +197,8 @@ Response 显示模型推理；要确切知道发给模型的 prompt + 上下文�
 ### “压缩保留 / 丢弃了什么？”
 
 `memory_compression_task` 泳道显示每次压缩轮。其中，Response 窗格有结果摘要；
-被压缩的 compress 区渲染出的 XML 在该轮 `llm_request` 的 `messages`（JSONL 转录中）。
+被压缩的 compress 区渲染出的 XML 在该轮 `llm_request` 的 `messages`（非
+grouping 任务为 `message_refs` + `message_blob` 记录，JSONL 转录中）。
 排查“模型忘了早前上下文”这类反馈时有用——你能看到压缩是否丢弃了相关细节。
 
 ## 磁盘存储布局
@@ -214,6 +218,19 @@ JSONL 文件每行是一个事件：
 {"type": "llm_response", "filePath": "src/foo.go", "taskType": "main_task", "model": "claude-sonnet-4-6", "content": "Found 2 issues…", "duration_ms": 8421, "usage": {"prompt_tokens": 12450, "completion_tokens": 320}}
 {"type": "tool_call", "filePath": "src/foo.go", "tool_name": "file_read", "arguments": "{\"file_path\":\"src/foo.go\",\"start_line\":1,\"end_line\":50}", "result": "File: src/foo.go (Total lines: 220)\nIS_TRUNCATED: false\nLINE_RANGE: 1-50\n1|package foo…", "ok": true, "duration_ms": 14}
 ```
+
+为了保持转录文件小巧，大多数 `llm_request` 记录不会重复完整消息列表，而是携带
+`message_refs`（按顺序排列的 blob ID），每条唯一消息每个会话只存一次，作为
+`message_blob` 记录：
+
+```json
+{"type": "message_blob", "uuid": "…", "parentUuid": "…", "sessionId": "…", "id": "a1b2c3d4e5f60718", "message": {"role": "user", "content": "Review this diff…"}}
+{"type": "llm_request", "filePath": "src/foo.go", "taskType": "main_task", "request_no": 2, "message_refs": ["a1b2c3d4e5f60718", "9f8e7d6c5b4a3210"], "timestamp": "2026-06-02T10:16:01Z"}
+```
+
+通过把 `message_refs` 中的每个 ID 解析到相同 `id` 的 `message_blob` 记录来还原
+请求。grouping 任务的 `llm_request` 记录（`taskType` 为 `grouping_task` 的那些）
+把消息内联在 `messages` 中。
 
 `filePath` 存放的是**组的 key**：单文件组就是那一个路径；多个文件一起被评审时，
 则是该组路径排序后用逗号连接的结果。

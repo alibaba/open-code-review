@@ -178,8 +178,9 @@ Clique em um card de tarefa para expandi-lo. Cada card tem:
 
 A lista completa de mensagens enviada ao modelo e as definições de ferramentas
 em uso **não** são exibidas no card; se você precisar delas,
-inspecione diretamente a transcrição JSONL (o campo `messages` de cada
-registro `llm_request`).
+inspecione diretamente a transcrição JSONL (o campo `messages` dos
+registros `llm_request` de tarefas grouping; as demais tarefas usam
+`message_refs` + registros `message_blob`).
 
 ## Comentários da revisão {#review-comments}
 
@@ -229,7 +230,10 @@ arquivo e percorra a faixa `main_task` dele. O card cujas **tool calls**
 incluem o `code_comment` que interessa é a rodada que o
 produziu. O Response do card mostra o raciocínio do modelo; para ver o prompt
 exato e o contexto enviados ao modelo, abra o registro `llm_request` daquele
-número de requisição na transcrição JSONL (o campo `messages`).
+número de requisição na transcrição JSONL: os registros de tarefas grouping
+guardam as mensagens no campo `messages`, enquanto outros tipos de tarefa as
+referenciam via `message_refs` — resolva cada ID contra os registros
+`message_blob` do mesmo arquivo.
 
 ### "Por que este arquivo ficou sem comentários?" {#why-was-this-file-silent}
 
@@ -244,7 +248,8 @@ aviso.
 A faixa `memory_compression_task` mostra todas as rodadas de compressão.
 Dentro dela, o painel Response tem o resumo resultante; o XML renderizado
 da zona comprimida que foi enviada fica nas `messages` do
-`llm_request` da rodada, na transcrição JSONL. Útil ao investigar
+`llm_request` da rodada (para tarefas não-grouping: `message_refs` +
+registros `message_blob`), na transcrição JSONL. Útil ao investigar
 uma reclamação do tipo "o modelo esqueceu o contexto anterior": você consegue ver se a
 compressão descartou o detalhe relevante.
 
@@ -265,6 +270,21 @@ Cada linha do arquivo JSONL é um evento:
 {"type": "llm_response", "filePath": "src/foo.go", "taskType": "main_task", "model": "claude-sonnet-4-6", "content": "Found 2 issues…", "duration_ms": 8421, "usage": {"prompt_tokens": 12450, "completion_tokens": 320}}
 {"type": "tool_call", "filePath": "src/foo.go", "tool_name": "file_read", "arguments": "{\"file_path\":\"src/foo.go\",\"start_line\":1,\"end_line\":50}", "result": "File: src/foo.go (Total lines: 220)\nIS_TRUNCATED: false\nLINE_RANGE: 1-50\n1|package foo…", "ok": true, "duration_ms": 14}
 ```
+
+Para manter os arquivos de transcrição pequenos, a maioria dos registros
+`llm_request` não repete a lista completa de mensagens; em vez disso, carrega
+`message_refs` — uma lista ordenada de IDs de blob. Cada mensagem única é
+armazenada uma única vez por sessão como um registro `message_blob`:
+
+```json
+{"type": "message_blob", "uuid": "…", "parentUuid": "…", "sessionId": "…", "id": "a1b2c3d4e5f60718", "message": {"role": "user", "content": "Review this diff…"}}
+{"type": "llm_request", "filePath": "src/foo.go", "taskType": "main_task", "request_no": 2, "message_refs": ["a1b2c3d4e5f60718", "9f8e7d6c5b4a3210"], "timestamp": "2026-06-02T10:16:01Z"}
+```
+
+Reconstrua a requisição resolvendo cada ID de `message_refs` contra o registro
+`message_blob` com o mesmo `id`. Os registros `llm_request` de tarefas grouping
+(os que têm `taskType` igual a `grouping_task`) guardam as mensagens inline em
+`messages`.
 
 `filePath` guarda a **chave do grupo**: um único caminho em um grupo de um arquivo,
 ou os caminhos do grupo ordenados e unidos por vírgula quando vários arquivos foram

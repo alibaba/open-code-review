@@ -6,9 +6,10 @@ package session
 import (
 	"bufio"
 	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"hash/fnv"
 	"io"
 	"os"
 	"path/filepath"
@@ -63,11 +64,11 @@ func newJSONLWriter(sessionID, repoDir, gitBranch, model string, opts SessionOpt
 		scanPaths:       append([]string(nil), opts.ScanPaths...),
 		resumedFrom:     opts.ResumedFrom,
 		analysisEnabled: opts.AnalysisEnabled,
+		isTrace:         opts.tracePath != "",
 		writtenBlobs:    make(map[string]bool),
 	}
 	var err error
 	if opts.tracePath != "" {
-		jw.isTrace = true
 		err = jw.openFile(opts.tracePath, os.O_EXCL)
 	} else {
 		err = jw.open()
@@ -159,14 +160,19 @@ func (jw *jsonlWriter) closeLockLocked() {
 	}
 }
 
-func (jw *jsonlWriter) writeRecordLocked(rec map[string]any) {
+func (jw *jsonlWriter) writeRecordLocked(rec map[string]any) error {
 	data, err := json.Marshal(rec)
 	if err != nil {
 		fmt.Printf("[ocr session] failed to marshal record: %v\n", err)
-		return
+		return err
 	}
-	jw.writer.Write(data)
-	jw.writer.WriteByte('\n')
+	if _, err := jw.writer.Write(data); err != nil {
+		return err
+	}
+	if err := jw.writer.WriteByte('\n'); err != nil {
+		return err
+	}
+	return nil
 }
 
 // WriteSessionStart writes the initial session_start record.
@@ -271,6 +277,7 @@ func (jw *jsonlWriter) writeReviewItemRecord(recordType, filePath, oldPath, newP
 // For non-grouping tasks, messages are stored as content-addressed blobs
 // referenced by message_refs to avoid quadratic JSONL growth. GroupingTask
 // keeps full inline messages because the viewer reads them directly.
+// trace.jsonl always keeps inline messages.
 func (jw *jsonlWriter) WriteLLMRequest(filePath string, taskType TaskType, requestNo int, messages any) string {
 	uuid := generateUUID()
 
@@ -302,8 +309,8 @@ func (jw *jsonlWriter) WriteLLMRequest(filePath string, taskType TaskType, reque
 
 // internMessages hashes each message and writes unseen ones as message_blob
 // records, returning the ordered list of blob IDs for the message slice.
-// The second return value is false when messages is not a []persistMsg,
-// in which case the caller should fall back to inline messages.
+// Returns false when messages is not a []persistMsg or when any blob write
+// fails, in which case the caller should fall back to inline messages.
 func (jw *jsonlWriter) internMessages(messages any) ([]string, bool) {
 	msgs, ok := messages.([]persistMsg)
 	if !ok {
@@ -311,38 +318,50 @@ func (jw *jsonlWriter) internMessages(messages any) ([]string, bool) {
 	}
 	refs := make([]string, 0, len(msgs))
 	for _, m := range msgs {
-		id := jw.messageBlobID(m)
+		id, err := messageBlobID(m)
+		if err != nil {
+			return nil, false
+		}
 		if !jw.writtenBlobs[id] {
+			if err := jw.writeMessageBlobLocked(id, m); err != nil {
+				return nil, false
+			}
 			jw.writtenBlobs[id] = true
-			jw.writeMessageBlobLocked(id, m)
 		}
 		refs = append(refs, id)
 	}
 	return refs, true
 }
 
-// messageBlobID computes a stable content hash for a message.
-func (jw *jsonlWriter) messageBlobID(m persistMsg) string {
+// messageBlobID computes a collision-resistant content hash for a message.
+// Uses SHA-256 truncated to 16 bytes (128 bits) — collision probability is
+// negligible for session-scoped deduplication.
+func messageBlobID(m persistMsg) (string, error) {
 	data, err := json.Marshal(m)
 	if err != nil {
-		return fmt.Sprintf("err-%p", &m)
+		return "", err
 	}
-	h := fnv.New64a()
-	h.Write(data)
-	return fmt.Sprintf("%016x", h.Sum64())
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:16]), nil
 }
 
 // writeMessageBlobLocked writes a message_blob record for a unique message.
-func (jw *jsonlWriter) writeMessageBlobLocked(id string, m persistMsg) {
+// Blobs participate in the parentUuid chain like all other records.
+func (jw *jsonlWriter) writeMessageBlobLocked(id string, m persistMsg) error {
 	uuid := generateUUID()
 	rec := map[string]any{
-		"uuid":      uuid,
-		"type":      "message_blob",
-		"sessionId": jw.sessionID,
-		"id":        id,
-		"message":   m,
+		"uuid":       uuid,
+		"parentUuid": jw.lastUUID,
+		"type":       "message_blob",
+		"sessionId":  jw.sessionID,
+		"id":         id,
+		"message":    m,
 	}
-	jw.writeRecordLocked(rec)
+	if err := jw.writeRecordLocked(rec); err != nil {
+		return err
+	}
+	jw.lastUUID = uuid
+	return nil
 }
 
 // WriteLLMResponse writes a response entry with model, content, reasoning, tool calls, and usage.

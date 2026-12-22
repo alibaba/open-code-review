@@ -150,7 +150,8 @@ stderr への警告のみで、致命的にはなりません。いずれの場�
 - **Tool calls**——各ツール呼び出しとその引数 + 返された結果（折りたたみ可能）。
 
 モデルに送信された完全なメッセージリストとスコープ内のツール定義は、カード UI には**レンダリングされません**。必要な場合は、直接
-JSONL トランスクリプト（各 `llm_request` レコードの `messages` フィールド）を検査してください。
+JSONL トランスクリプト（grouping タスクの `llm_request` レコードの `messages` フィールド。それ以外のタスクは
+`message_refs` + `message_blob` レコード）を検査してください。
 
 ## レビューコメント
 
@@ -194,7 +195,9 @@ JSONL トランスクリプト（各 `llm_request` レコードの `messages` �
 ターミナル出力であるコメントを開き、ビューアでそのファイルを含む**グループ**を見つけ、その `main_task` スイムレーンを下にたどります。
 **ツール呼び出し**の中に、あなたが気にしている `code_comment` を含むカードこそが、それを生み出したラウンドです。カードの
 Response にはモデルの推論が表示されます。モデルに送信された prompt + コンテキストを正確に知るには、JSONL トランスクリプトで
-そのリクエスト番号の `llm_request` レコード（その `messages` フィールド）を開いてください。
+そのリクエスト番号の `llm_request` レコードを開いてください。grouping タスクのレコードはメッセージを `messages` フィールドに
+インラインで持ち、それ以外のタスクタイプは `message_refs` で参照します——各 ID を同じファイル内の `message_blob`
+レコードに解決してください。
 
 ### 「なぜこのファイルは沈黙しているのか？」
 
@@ -205,7 +208,8 @@ Response にはモデルの推論が表示されます。モデルに送信さ�
 ### 「圧縮は何を保持 / 破棄したのか？」
 
 `memory_compression_task` スイムレーンは各圧縮ラウンドを表示します。その中で、Response ペインには結果の要約があり、
-圧縮された compress 領域からレンダリングされた XML は、そのラウンドの `llm_request` の `messages`（JSONL トランスクリプト内）にあります。
+圧縮された compress 領域からレンダリングされた XML は、そのラウンドの `llm_request` の `messages`（非 grouping タスクは
+`message_refs` + `message_blob` レコード。JSONL トランスクリプト内）にあります。
 「モデルが以前のコンテキストを忘れた」というフィードバックの調査に有用です——圧縮が関連する詳細を破棄したかどうかを確認できます。
 
 ## ディスクのストレージレイアウト
@@ -225,6 +229,18 @@ JSONL ファイルの各行は 1 つのイベントです：
 {"type": "llm_response", "filePath": "src/foo.go", "taskType": "main_task", "model": "claude-sonnet-4-6", "content": "Found 2 issues…", "duration_ms": 8421, "usage": {"prompt_tokens": 12450, "completion_tokens": 320}}
 {"type": "tool_call", "filePath": "src/foo.go", "tool_name": "file_read", "arguments": "{\"file_path\":\"src/foo.go\",\"start_line\":1,\"end_line\":50}", "result": "File: src/foo.go (Total lines: 220)\nIS_TRUNCATED: false\nLINE_RANGE: 1-50\n1|package foo…", "ok": true, "duration_ms": 14}
 ```
+
+トランスクリプトファイルを小さく保つため、大半の `llm_request` レコードは完全なメッセージリストを繰り返さず、
+`message_refs`（順序付きの blob ID のリスト）を持ちます。各ユニークなメッセージはセッションにつき 1 回だけ
+`message_blob` レコードとして保存されます：
+
+```json
+{"type": "message_blob", "uuid": "…", "parentUuid": "…", "sessionId": "…", "id": "a1b2c3d4e5f60718", "message": {"role": "user", "content": "Review this diff…"}}
+{"type": "llm_request", "filePath": "src/foo.go", "taskType": "main_task", "request_no": 2, "message_refs": ["a1b2c3d4e5f60718", "9f8e7d6c5b4a3210"], "timestamp": "2026-06-02T10:16:01Z"}
+```
+
+`message_refs` の各 ID を同じ `id` の `message_blob` レコードに解決してリクエストを再構築します。grouping タスクの
+`llm_request` レコード（`taskType` が `grouping_task` のもの）は、メッセージを `messages` にインラインで持ります。
 
 `filePath` が保持するのは**グループのキー**です: 1 ファイルのグループならその 1 つのパス、複数ファイルがまとめてレビューされた場合はそのグループのパスをソートしてカンマで連結したものになります。
 

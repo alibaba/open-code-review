@@ -164,7 +164,8 @@ Unix에서는 `$BROWSER`를 먼저 시도합니다. 콜론으로 구분된 명�
 
 모델에 보낸 메시지 목록 전체와 그때 쓸 수 있었던 도구 정의는 카드 UI에
 **나오지 않습니다**. 필요하다면 JSONL 기록을 직접 들여다보세요
-(`llm_request` 레코드마다 있는 `messages` 필드입니다).
+(grouping_task 레코드의 `messages` 필드. 그 외 작업은 `message_refs` +
+`message_blob` 레코드입니다).
 
 ## 리뷰 코멘트 {#review-comments}
 
@@ -209,7 +210,9 @@ Unix에서는 `$BROWSER`를 먼저 시도합니다. 콜론으로 구분된 명�
 `main_task` 레인을 따라 내려갑니다. **Tool calls**에 찾던 `code_comment`가
 들어 있는 카드가 그 코멘트를 만든 라운드입니다. 카드의 Response에 모델의 추론이
 보입니다. 모델에 실제로 전달된 프롬프트와 컨텍스트가 궁금하다면 JSONL 기록에서
-그 요청 번호의 `llm_request` 레코드를 열어 `messages` 필드를 보세요.
+그 요청 번호의 `llm_request` 레코드를 여세요. grouping_task 레코드는 메시지를
+`messages` 필드에 인라인으로 갖고, 그 외 작업 유형은 `message_refs`로 참조합니다
+— 각 ID를 같은 파일의 `message_blob` 레코드에서 해석하세요.
 
 ### "이 파일은 왜 아무 말이 없지?" {#why-was-this-file-silent}
 
@@ -222,7 +225,8 @@ Unix에서는 `$BROWSER`를 먼저 시도합니다. 콜론으로 구분된 명�
 
 `memory_compression_task` 레인에 압축 라운드가 모두 보입니다. 그 안의 Response
 창에 압축 결과 요약이 있고, 입력으로 들어간 압축 구역의 XML 렌더링 결과는 해당
-라운드의 `llm_request` `messages`(JSONL 기록)에 있습니다. "모델이 앞의 맥락을
+라운드의 `llm_request` `messages`(비 grouping_task 작업은 `message_refs` +
+`message_blob` 레코드. JSONL 기록)에 있습니다. "모델이 앞의 맥락을
 잊어버렸다"는 문제를 파고들 때 유용합니다. 압축이 그 대목을 버렸는지 직접 확인할
 수 있습니다.
 
@@ -243,6 +247,19 @@ JSONL 파일의 한 줄이 이벤트 하나입니다.
 {"type": "llm_response", "filePath": "src/foo.go", "taskType": "main_task", "model": "claude-sonnet-4-6", "content": "Found 2 issues…", "duration_ms": 8421, "usage": {"prompt_tokens": 12450, "completion_tokens": 320}}
 {"type": "tool_call", "filePath": "src/foo.go", "tool_name": "file_read", "arguments": "{\"file_path\":\"src/foo.go\",\"start_line\":1,\"end_line\":50}", "result": "File: src/foo.go (Total lines: 220)\nIS_TRUNCATED: false\nLINE_RANGE: 1-50\n1|package foo…", "ok": true, "duration_ms": 14}
 ```
+
+기록 파일을 작게 유지하기 위해 대부분의 `llm_request` 레코드는 전체 메시지 목록을
+반복하지 않고 `message_refs`(순서대로 정렬된 blob ID 목록)를 갖습니다. 각 유니크
+메시지는 세션당 한 번만 `message_blob` 레코드로 저장됩니다:
+
+```json
+{"type": "message_blob", "uuid": "…", "parentUuid": "…", "sessionId": "…", "id": "a1b2c3d4e5f60718", "message": {"role": "user", "content": "Review this diff…"}}
+{"type": "llm_request", "filePath": "src/foo.go", "taskType": "main_task", "request_no": 2, "message_refs": ["a1b2c3d4e5f60718", "9f8e7d6c5b4a3210"], "timestamp": "2026-06-02T10:16:01Z"}
+```
+
+`message_refs`의 각 ID를 같은 `id`의 `message_blob` 레코드에서 해석해 요청을
+복원합니다. grouping_task의 `llm_request` 레코드(`taskType`이 `grouping_task`)는
+메시지를 `messages`에 인라인으로 갖습니다.
 
 `filePath`에는 **그룹 키**가 들어갑니다. 파일 하나짜리 그룹이면 경로 하나이고,
 여러 파일을 함께 리뷰했다면 그룹의 경로를 정렬해 쉼표로 이은 것입니다.

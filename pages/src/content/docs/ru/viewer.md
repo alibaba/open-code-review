@@ -173,8 +173,9 @@ Viewer ready: http://localhost:5483 (browser not opened: no DISPLAY or WAYLAND_D
 
 Полный список сообщений, отправленных модели, и определения доступных
 инструментов **не** отображаются в интерфейсе карточки. При необходимости
-просмотрите расшифровку JSONL напрямую: поле `messages` каждой записи
-`llm_request`.
+просмотрите расшифровку JSONL напрямую: поле `messages` записей
+`llm_request` задач grouping; остальные задачи используют `message_refs` +
+записи `message_blob`.
 
 ## Замечания ревью
 
@@ -223,7 +224,9 @@ Viewer ready: http://localhost:5483 (browser not opened: no DISPLAY or WAYLAND_D
 карточке, чьи **вызовы инструментов** содержат нужный `code_comment`. Раздел
 Response этой карточки показывает рассуждения модели. Чтобы увидеть точный
 промпт и отправленный модели контекст, откройте в расшифровке JSONL запись
-`llm_request` с соответствующим номером запроса (её поле `messages`).
+`llm_request` с соответствующим номером запроса: записи задач grouping хранят
+сообщения в поле `messages`, остальные типы задач ссылаются на них через
+`message_refs` — разрешайте каждый ID по записям `message_blob` в том же файле.
 
 ### «Почему для этого файла нет замечаний?»
 
@@ -238,7 +241,8 @@ Response этой карточки показывает рассуждения �
 Дорожка `memory_compression_task` показывает каждый раунд сжатия. Внутри раздел
 Response содержит получившуюся сводку, а отрисованный XML зоны сжатия,
 переданный модели, находится в записи `llm_request` этого раунда, в её поле
-`messages`, в расшифровке JSONL. Это полезно при разборе жалобы «модель забыла
+`messages` (для не-grouping задач — `message_refs` + записи `message_blob`),
+в расшифровке JSONL. Это полезно при разборе жалобы «модель забыла
 предыдущий контекст»: можно определить, были ли нужные сведения отброшены при
 сжатии.
 
@@ -259,6 +263,20 @@ Response содержит получившуюся сводку, а отрисо
 {"type": "llm_response", "filePath": "src/foo.go", "taskType": "main_task", "model": "claude-sonnet-4-6", "content": "Found 2 issues…", "duration_ms": 8421, "usage": {"prompt_tokens": 12450, "completion_tokens": 320}}
 {"type": "tool_call", "filePath": "src/foo.go", "tool_name": "file_read", "arguments": "{\"file_path\":\"src/foo.go\",\"start_line\":1,\"end_line\":50}", "result": "File: src/foo.go (Total lines: 220)\nIS_TRUNCATED: false\nLINE_RANGE: 1-50\n1|package foo…", "ok": true, "duration_ms": 14}
 ```
+
+Чтобы файлы расшифровки оставались компактными, большинство записей
+`llm_request` не дублируют полный список сообщений, а несут `message_refs` —
+упорядоченный список ID блобов. Каждое уникальное сообщение хранится один раз
+за сессию как запись `message_blob`:
+
+```json
+{"type": "message_blob", "uuid": "…", "parentUuid": "…", "sessionId": "…", "id": "a1b2c3d4e5f60718", "message": {"role": "user", "content": "Review this diff…"}}
+{"type": "llm_request", "filePath": "src/foo.go", "taskType": "main_task", "request_no": 2, "message_refs": ["a1b2c3d4e5f60718", "9f8e7d6c5b4a3210"], "timestamp": "2026-06-02T10:16:01Z"}
+```
+
+Восстановите запрос, разрешив каждый ID из `message_refs` по записи
+`message_blob` с тем же `id`. Записи `llm_request` задач grouping (у которых
+`taskType` равен `grouping_task`) хранят сообщения инлайн в `messages`.
 
 `filePath` содержит **ключ группы**: один путь для группы из одного файла или
 пути группы, отсортированные и соединённые запятыми, когда несколько файлов
