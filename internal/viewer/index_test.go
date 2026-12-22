@@ -186,3 +186,83 @@ func TestSmallViewerJournalSkipsSnapshot(t *testing.T) {
 		t.Fatalf("unexpected snapshot: %v", err)
 	}
 }
+
+func TestViewerIndexReadOnly(t *testing.T) {
+	d := t.TempDir()
+	if err := os.WriteFile(filepath.Join(d, "large.jsonl"), []byte(indexJournal(5000)), 0600); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(1100 * time.Millisecond)
+	want, err := listSessions(d, ".", false)
+	if err != nil || len(want) != 1 {
+		t.Fatal(want, err)
+	}
+	if err := os.Chmod(d, 0555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := os.Chmod(d, 0755); err != nil {
+			t.Error(err)
+		}
+	})
+	guard := filepath.Join(d, viewerSnapshot+".guard")
+	// Windows and privileged users may still write to a 0555 directory.
+	// Block the guard with a directory there to exercise publication failure.
+	if err := os.Mkdir(guard, 0700); err != nil && !os.IsPermission(err) {
+		t.Fatal(err)
+	}
+	got, err := ListSessions(d, ".")
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("read-only listing differs from scan: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(d, viewerSnapshot)); !os.IsNotExist(err) {
+		t.Fatalf("expected no snapshot: %v", err)
+	}
+}
+
+func TestViewerIndexDeletePreservesOtherHits(t *testing.T) {
+	t.Setenv("OCR_HOME", t.TempDir())
+	repo := t.TempDir()
+	create := func(branch string) string {
+		sh := session.New(repo, branch, strings.Repeat("x", 70000), session.SessionOptions{})
+		if err := sh.Finalize(); err != nil {
+			t.Fatal(err)
+		}
+		return sh.SessionID
+	}
+	a, b := create("main"), create("dev")
+	d := filepath.Dir(sessionFilePath(t, repo, a))
+	time.Sleep(1100 * time.Millisecond)
+	rows, err := ListSessions(d, ".")
+	if err != nil || len(rows) != 2 {
+		t.Fatal("expected two sessions", len(rows), err)
+	}
+	path := filepath.Join(d, viewerSnapshot)
+	if _, err := os.Stat(path); os.IsNotExist(err) {
+		t.Skip("journal identity unavailable")
+	}
+	if err := session.DeleteSession(repo, a); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var saved struct{ Entries map[string]json.RawMessage }
+	if len(data) < 4 || json.Unmarshal(data[4:], &saved) != nil || len(saved.Entries) != 1 || saved.Entries[b] == nil {
+		t.Fatal("deletion must prune only the deleted journal")
+	}
+	got, err := ListSessions(d, ".")
+	want := slices.DeleteFunc(rows, func(s SessionSummary) bool { return s.SessionID == a })
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("remaining summary changed: %v", err)
+	}
+	after, err := os.Stat(path)
+	if err != nil || !os.SameFile(before, after) {
+		t.Fatal("remaining entry required a snapshot rebuild", err)
+	}
+}

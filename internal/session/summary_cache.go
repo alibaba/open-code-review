@@ -15,7 +15,9 @@ import (
 	"time"
 )
 
-// Bump the version when the summary format or record interpretation changes.
+// Bump the affected filename version when the Viewer or CLI changes its
+// summary schema or record interpretation. Bump stampFormat for changes
+// to the shared journal fingerprint or snapshot encoding.
 const viewerCacheName = ".ocr-viewer-v1.cache"
 const summaryCacheName = ".ocr-list-v1.cache"
 const stampFormat = "v2/" + runtime.GOOS
@@ -194,9 +196,7 @@ func (c *SummaryIndex[T]) Lookup(path, id string) (*T, error) {
 	return s, nil
 }
 
-// Serialize only publication. A slow scan must not replace a newer snapshot.
-
-// Save publishes the snapshot if unchanged by other readers.
+// Save serializes publication so a slow scan cannot replace a newer snapshot.
 func (c *SummaryIndex[T]) Save(dir string) bool {
 	name := c.name
 	if !c.dirty && len(c.Entries) == len(c.previous) {
