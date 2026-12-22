@@ -109,7 +109,7 @@ Genişletmek için karta tıklayın:
 - **Response** — akıl yürütme / `thinking` blokları dâhil ham asistan yanıtı.
 - **Tool calls** — her araç çağrısının argümanları ve dönen sonucu (daraltılabilir).
 
-Modele gönderilen tam mesaj listesi ve kapsam içindeki araç tanımları kartta **gösterilmez**. Bunlar için JSONL kaydındaki her `llm_request` girdisinin `messages` alanına bakın.
+Modele gönderilen tam mesaj listesi ve kapsam içindeki araç tanımları kartta **gösterilmez**. Bunlar için `ocr session expand <session-id>` komutunu çalıştırıp her `llm_request` girdisinin `messages` alanına bakın.
 
 ## İnceleme yorumları {#review-comments}
 
@@ -133,7 +133,7 @@ Her kartta **Fixed** / **Ignored** / **Clear** düğmeleri bulunur:
 
 ### “Model bunu neden söyledi?” {#why-did-the-model-say-that}
 
-Terminal çıktısındaki yorumun dosyasını görüntüleyicide bulun, ilgili grubun `main_task` şeridini izleyin. **Tool calls** içinde ilgili `code_comment` bulunan kart yorumu üretmiştir. Response modelin akıl yürütmesini gösterir. Tam istem ve bağlam için JSONL'deki aynı istek numaralı `llm_request` kaydının `messages` alanını açın.
+Terminal çıktısındaki yorumun dosyasını görüntüleyicide bulun, ilgili grubun `main_task` şeridini izleyin. **Tool calls** içinde ilgili `code_comment` bulunan kart yorumu üretmiştir. Response modelin akıl yürütmesini gösterir. Tam istem ve bağlam için `ocr session expand <session-id>` ile açılmış JSONL'deki aynı istek numaralı `llm_request` kaydının `messages` alanını inceleyin.
 
 ### “Bu dosya neden sessiz kaldı?” {#why-was-this-file-silent}
 
@@ -141,7 +141,7 @@ Terminal çıktısındaki yorumun dosyasını görüntüleyicide bulun, ilgili g
 
 ### “Sıkıştırma neyi korudu / çıkardı?” {#what-did-compression-keep-drop}
 
-`memory_compression_task` şeridi her sıkıştırma turunu gösterir. Response bölümünde sonuç özeti; girdideki compress bölgesinin XML'i JSONL'deki turun `llm_request.messages` alanındadır. “Model eski bağlamı unuttu” durumunda ilgili ayrıntının sıkıştırmada çıkarılıp çıkarılmadığını kontrol edebilirsiniz.
+`memory_compression_task` şeridi her sıkıştırma turunu gösterir. Response bölümünde sonuç özeti; girdideki compress bölgesinin XML'i `ocr session expand <session-id>` ile açılmış JSONL'deki turun `llm_request.messages` alanındadır. “Model eski bağlamı unuttu” durumunda ilgili ayrıntının sıkıştırmada çıkarılıp çıkarılmadığını kontrol edebilirsiniz.
 
 ## Diskte depolama düzeni {#storage-layout-on-disk}
 
@@ -156,10 +156,17 @@ Görüntüleyici şu konumdan okur:
 JSONL dosyasının her satırı bir olaydır:
 
 ```json
-{"type": "llm_request", "filePath": "src/foo.go", "taskType": "main_task", "request_no": 1, "messages": [{"role": "user", "content": "Review this diff…"}], "timestamp": "2026-06-02T10:15:23Z"}
+{"type": "message_blob", "id": 0, "message": {"role": "user", "content": "Review this diff…"}}
+{"type": "llm_request", "filePath": "src/foo.go", "taskType": "main_task", "request_no": 1, "message_refs": [0], "timestamp": "2026-06-02T10:15:23Z"}
 {"type": "llm_response", "filePath": "src/foo.go", "taskType": "main_task", "model": "claude-sonnet-4-6", "content": "Found 2 issues…", "duration_ms": 8421, "usage": {"prompt_tokens": 12450, "completion_tokens": 320}}
 {"type": "tool_call", "filePath": "src/foo.go", "tool_name": "file_read", "arguments": "{\"file_path\":\"src/foo.go\",\"start_line\":1,\"end_line\":50}", "result": "File: src/foo.go (Total lines: 220)\nIS_TRUNCATED: false\nLINE_RANGE: 1-50\n1|package foo…", "ok": true, "duration_ms": 14}
 ```
+
+Büyüyen konuşma geçmişinin her turda tekrar yazılmasını önlemek için gruplama dışındaki
+`llm_request` kayıtları tekilleştirilmiş `message_blob` girdilerine işaret eden `message_refs`
+dizinleri saklar. Satır içi `messages` dizilerini geri oluşturmak için
+`ocr session expand [session-id]` (veya `-o expanded.jsonl`) çalıştırın; `grouping_task`
+ve eski oturum dosyaları satır içi `messages` alanını doğrudan korur.
 
 `filePath`, **grup anahtarını** tutar: tek dosyada tek yol, birden fazla dosyada sıralanıp virgülle birleştirilmiş yollar.
 

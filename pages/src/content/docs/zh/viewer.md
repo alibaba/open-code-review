@@ -143,8 +143,8 @@ macOS 上是 `open`，Linux 与 BSD 上是 `xdg-open`，Windows 上是 `rundll32
 - **Response**——原始 assistant 响应，包括任何推理 / `thinking` 块；
 - **Tool calls**——每个工具调用及其参数 + 返回结果（可折叠）。
 
-发给模型的完整消息列表和作用域内工具定义**不**在卡片 UI 中渲染；如需要，可直接
-检查 JSONL 转录（每条 `llm_request` 记录的 `messages` 字段）。
+发给模型的完整消息列表和作用域内工具定义**不**在卡片 UI 中渲染；如需要，可运行
+`ocr session expand <session-id>` 后检查每条 `llm_request` 记录的 `messages` 字段。
 
 ## 评审评论
 
@@ -182,8 +182,8 @@ macOS 上是 `open`，Linux 与 BSD 上是 `xdg-open`，Windows 上是 `rundll32
 在终端输出中打开一条评论，在查看器中定位包含该文件的那个**组**，沿着它的
 `main_task` 泳道向下查看。
 **工具调用**中包含你关心的 `code_comment` 的那张卡片，就是产出它的那一轮。卡片的
-Response 显示模型推理；要确切知道发给模型的 prompt + 上下文，在 JSONL 转录中
-打开该请求号的 `llm_request` 记录（其 `messages` 字段）。
+Response 显示模型推理；要确切知道发给模型的 prompt + 上下文，运行
+`ocr session expand <session-id>` 并在展开后的 JSONL 中打开该请求号的 `llm_request` 记录（其 `messages` 字段）。
 
 ### “这个文件为什么静默？”
 
@@ -194,7 +194,7 @@ Response 显示模型推理；要确切知道发给模型的 prompt + 上下文�
 ### “压缩保留 / 丢弃了什么？”
 
 `memory_compression_task` 泳道显示每次压缩轮。其中，Response 窗格有结果摘要；
-被压缩的 compress 区渲染出的 XML 在该轮 `llm_request` 的 `messages`（JSONL 转录中）。
+被压缩的 compress 区渲染出的 XML 在 `ocr session expand <session-id>` 展开后该轮 `llm_request` 的 `messages` 中。
 排查“模型忘了早前上下文”这类反馈时有用——你能看到压缩是否丢弃了相关细节。
 
 ## 磁盘存储布局
@@ -210,10 +210,15 @@ Response 显示模型推理；要确切知道发给模型的 prompt + 上下文�
 JSONL 文件每行是一个事件：
 
 ```json
-{"type": "llm_request", "filePath": "src/foo.go", "taskType": "main_task", "request_no": 1, "messages": [{"role": "user", "content": "Review this diff…"}], "timestamp": "2026-06-02T10:15:23Z"}
+{"type": "message_blob", "id": 0, "message": {"role": "user", "content": "Review this diff…"}}
+{"type": "llm_request", "filePath": "src/foo.go", "taskType": "main_task", "request_no": 1, "message_refs": [0], "timestamp": "2026-06-02T10:15:23Z"}
 {"type": "llm_response", "filePath": "src/foo.go", "taskType": "main_task", "model": "claude-sonnet-4-6", "content": "Found 2 issues…", "duration_ms": 8421, "usage": {"prompt_tokens": 12450, "completion_tokens": 320}}
 {"type": "tool_call", "filePath": "src/foo.go", "tool_name": "file_read", "arguments": "{\"file_path\":\"src/foo.go\",\"start_line\":1,\"end_line\":50}", "result": "File: src/foo.go (Total lines: 220)\nIS_TRUNCATED: false\nLINE_RANGE: 1-50\n1|package foo…", "ok": true, "duration_ms": 14}
 ```
+
+为避免每一轮重复写入不断增长的对话历史，非分组 `llm_request` 记录会用整数数组
+`message_refs` 指向去重后的 `message_blob` 条目。运行 `ocr session expand [session-id]`
+（或加 `-o expanded.jsonl`）即可无损还原为内联 `messages`；`grouping_task` 请求和旧版会话文件仍直接保留内联 `messages`。
 
 `filePath` 存放的是**组的 key**：单文件组就是那一个路径；多个文件一起被评审时，
 则是该组路径排序后用逗号连接的结果。

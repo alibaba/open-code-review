@@ -770,6 +770,22 @@ func writeOutError(out io.Writer) error {
 	return nil
 }
 
+// Discard closes and removes any in-flight temporary output file without
+// committing it to the destination path.
+func (w *lazyFileWriter) Discard() error {
+	if w.closed {
+		return w.closeErr
+	}
+	w.closed = true
+	if w.file == nil {
+		return nil
+	}
+	w.closeErr = cleanupOutputTemp(w.file, w.tempPath)
+	w.file = nil
+	w.tempPath = ""
+	return w.closeErr
+}
+
 // Close commits a complete output file atomically. It is a no-op when no Write
 // occurred, and it discards the temporary file when a Write already failed.
 func (w *lazyFileWriter) Close() error {

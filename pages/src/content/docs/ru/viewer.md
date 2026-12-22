@@ -173,8 +173,8 @@ Viewer ready: http://localhost:5483 (browser not opened: no DISPLAY or WAYLAND_D
 
 Полный список сообщений, отправленных модели, и определения доступных
 инструментов **не** отображаются в интерфейсе карточки. При необходимости
-просмотрите расшифровку JSONL напрямую: поле `messages` каждой записи
-`llm_request`.
+выполните `ocr session expand <session-id>` и просмотрите поле `messages`
+каждой записи `llm_request`.
 
 ## Замечания ревью
 
@@ -222,8 +222,8 @@ Viewer ready: http://localhost:5483 (browser not opened: no DISPLAY or WAYLAND_D
 **группу**, содержащую этот файл, и пройдите по её дорожке `main_task`. Раунд, создавший комментарий, находится в
 карточке, чьи **вызовы инструментов** содержат нужный `code_comment`. Раздел
 Response этой карточки показывает рассуждения модели. Чтобы увидеть точный
-промпт и отправленный модели контекст, откройте в расшифровке JSONL запись
-`llm_request` с соответствующим номером запроса (её поле `messages`).
+промпт и отправленный модели контекст, выполните `ocr session expand <session-id>`
+и откройте запись `llm_request` с соответствующим номером запроса (её поле `messages`).
 
 ### «Почему для этого файла нет замечаний?»
 
@@ -237,8 +237,8 @@ Response этой карточки показывает рассуждения �
 
 Дорожка `memory_compression_task` показывает каждый раунд сжатия. Внутри раздел
 Response содержит получившуюся сводку, а отрисованный XML зоны сжатия,
-переданный модели, находится в записи `llm_request` этого раунда, в её поле
-`messages`, в расшифровке JSONL. Это полезно при разборе жалобы «модель забыла
+переданный модели, находится в записи `llm_request` этого раунда (её поле
+`messages`) после `ocr session expand <session-id>`. Это полезно при разборе жалобы «модель забыла
 предыдущий контекст»: можно определить, были ли нужные сведения отброшены при
 сжатии.
 
@@ -255,10 +255,18 @@ Response содержит получившуюся сводку, а отрисо
 Каждая строка файла JSONL представляет одно событие:
 
 ```json
-{"type": "llm_request", "filePath": "src/foo.go", "taskType": "main_task", "request_no": 1, "messages": [{"role": "user", "content": "Review this diff…"}], "timestamp": "2026-06-02T10:15:23Z"}
+{"type": "message_blob", "id": 0, "message": {"role": "user", "content": "Review this diff…"}}
+{"type": "llm_request", "filePath": "src/foo.go", "taskType": "main_task", "request_no": 1, "message_refs": [0], "timestamp": "2026-06-02T10:15:23Z"}
 {"type": "llm_response", "filePath": "src/foo.go", "taskType": "main_task", "model": "claude-sonnet-4-6", "content": "Found 2 issues…", "duration_ms": 8421, "usage": {"prompt_tokens": 12450, "completion_tokens": 320}}
 {"type": "tool_call", "filePath": "src/foo.go", "tool_name": "file_read", "arguments": "{\"file_path\":\"src/foo.go\",\"start_line\":1,\"end_line\":50}", "result": "File: src/foo.go (Total lines: 220)\nIS_TRUNCATED: false\nLINE_RANGE: 1-50\n1|package foo…", "ok": true, "duration_ms": 14}
 ```
+
+Чтобы не записывать растущую историю диалога заново на каждом шаге, записи
+`llm_request` вне задач группировки хранят `message_refs` со ссылками на
+дедуплицированные записи `message_blob`. Выполните `ocr session expand [session-id]`
+(или укажите `-o expanded.jsonl`), чтобы восстановить встроенные массивы
+`messages`; запросы `grouping_task` и старые файлы сеансов по-прежнему хранят
+`messages` напрямую.
 
 `filePath` содержит **ключ группы**: один путь для группы из одного файла или
 пути группы, отсортированные и соединённые запятыми, когда несколько файлов

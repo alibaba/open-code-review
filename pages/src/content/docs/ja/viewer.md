@@ -150,7 +150,7 @@ stderr への警告のみで、致命的にはなりません。いずれの場�
 - **Tool calls**——各ツール呼び出しとその引数 + 返された結果（折りたたみ可能）。
 
 モデルに送信された完全なメッセージリストとスコープ内のツール定義は、カード UI には**レンダリングされません**。必要な場合は、直接
-JSONL トランスクリプト（各 `llm_request` レコードの `messages` フィールド）を検査してください。
+`ocr session expand <session-id>` を実行して、各 `llm_request` レコードの `messages` フィールドを検査してください。
 
 ## レビューコメント
 
@@ -193,7 +193,7 @@ JSONL トランスクリプト（各 `llm_request` レコードの `messages` �
 
 ターミナル出力であるコメントを開き、ビューアでそのファイルを含む**グループ**を見つけ、その `main_task` スイムレーンを下にたどります。
 **ツール呼び出し**の中に、あなたが気にしている `code_comment` を含むカードこそが、それを生み出したラウンドです。カードの
-Response にはモデルの推論が表示されます。モデルに送信された prompt + コンテキストを正確に知るには、JSONL トランスクリプトで
+Response にはモデルの推論が表示されます。モデルに送信された prompt + コンテキストを正確に知るには、`ocr session expand <session-id>` で展開した JSONL から
 そのリクエスト番号の `llm_request` レコード（その `messages` フィールド）を開いてください。
 
 ### 「なぜこのファイルは沈黙しているのか？」
@@ -205,7 +205,7 @@ Response にはモデルの推論が表示されます。モデルに送信さ�
 ### 「圧縮は何を保持 / 破棄したのか？」
 
 `memory_compression_task` スイムレーンは各圧縮ラウンドを表示します。その中で、Response ペインには結果の要約があり、
-圧縮された compress 領域からレンダリングされた XML は、そのラウンドの `llm_request` の `messages`（JSONL トランスクリプト内）にあります。
+圧縮された compress 領域からレンダリングされた XML は、`ocr session expand <session-id>` で展開したそのラウンドの `llm_request` の `messages` にあります。
 「モデルが以前のコンテキストを忘れた」というフィードバックの調査に有用です——圧縮が関連する詳細を破棄したかどうかを確認できます。
 
 ## ディスクのストレージレイアウト
@@ -221,10 +221,16 @@ Response にはモデルの推論が表示されます。モデルに送信さ�
 JSONL ファイルの各行は 1 つのイベントです：
 
 ```json
-{"type": "llm_request", "filePath": "src/foo.go", "taskType": "main_task", "request_no": 1, "messages": [{"role": "user", "content": "Review this diff…"}], "timestamp": "2026-06-02T10:15:23Z"}
+{"type": "message_blob", "id": 0, "message": {"role": "user", "content": "Review this diff…"}}
+{"type": "llm_request", "filePath": "src/foo.go", "taskType": "main_task", "request_no": 1, "message_refs": [0], "timestamp": "2026-06-02T10:15:23Z"}
 {"type": "llm_response", "filePath": "src/foo.go", "taskType": "main_task", "model": "claude-sonnet-4-6", "content": "Found 2 issues…", "duration_ms": 8421, "usage": {"prompt_tokens": 12450, "completion_tokens": 320}}
 {"type": "tool_call", "filePath": "src/foo.go", "tool_name": "file_read", "arguments": "{\"file_path\":\"src/foo.go\",\"start_line\":1,\"end_line\":50}", "result": "File: src/foo.go (Total lines: 220)\nIS_TRUNCATED: false\nLINE_RANGE: 1-50\n1|package foo…", "ok": true, "duration_ms": 14}
 ```
+
+増え続ける会話履歴の毎ターン重複書き込みを避けるため、グループ化以外の `llm_request`
+レコードは重複排除された `message_blob` を指す整数配列 `message_refs` を保存します。
+`ocr session expand [session-id]`（または `-o expanded.jsonl`）でインライン `messages`
+に復元できます。`grouping_task` と従来のセッションファイルは引き続きインライン `messages` を保持します。
 
 `filePath` が保持するのは**グループのキー**です: 1 ファイルのグループならその 1 つのパス、複数ファイルがまとめてレビューされた場合はそのグループのパスをソートしてカンマで連結したものになります。
 

@@ -124,6 +124,29 @@ var sessionExportCmd = &cobra.Command{
 	},
 }
 
+var sessionExpandRepoDir string
+var sessionExpandOutput string
+
+var sessionExpandCmd = &cobra.Command{
+	Use:   "expand [flags] [session-id]",
+	Short: "Expand a compact session JSONL file with inline messages",
+	Long: "Read a persisted session JSONL file and write an expanded JSONL stream where\n" +
+		"compact llm_request records referencing message_blob entries are reconstructed\n" +
+		"back to inline messages arrays. With no session id the newest session for the\n" +
+		"repo is expanded. Legacy session files pass through unchanged.",
+	Example: "  ocr session expand -o expanded.jsonl\n" +
+		"  ocr session expand 20250601-100000-abc123 | jq 'select(.type==\"llm_request\") | .messages'",
+	Args:              maximumArgs(1),
+	ValidArgsFunction: completeSessionIDs,
+	RunE: func(cmd *cobra.Command, args []string) error {
+		var id string
+		if len(args) == 1 {
+			id = args[0]
+		}
+		return runSessionExpand(id)
+	},
+}
+
 var sessionRmRepoDir string
 var sessionRmYes bool
 
@@ -220,6 +243,9 @@ func init() {
 	sessionExportCmd.Flags().StringVar(&sessionExportRepoDir, "repo", "", "root directory of the git repository (default: current dir)")
 	addOutputPathFlag(sessionExportCmd, &sessionExportOutput)
 
+	sessionExpandCmd.Flags().StringVar(&sessionExpandRepoDir, "repo", "", "root directory of the git repository (default: current dir)")
+	addOutputPathFlag(sessionExpandCmd, &sessionExpandOutput)
+
 	sessionRmCmd.Flags().StringVar(&sessionRmRepoDir, "repo", "", "only look for the session under this repository (default: every repository)")
 	sessionRmCmd.Flags().BoolVarP(&sessionRmYes, "yes", "y", false, "delete without asking for confirmation")
 
@@ -228,6 +254,7 @@ func init() {
 	sessionCmd.AddCommand(sessionCommentsCmd)
 	sessionCmd.AddCommand(sessionCompareCmd)
 	sessionCmd.AddCommand(sessionExportCmd)
+	sessionCmd.AddCommand(sessionExpandCmd)
 	sessionCmd.AddCommand(sessionRmCmd)
 }
 
@@ -269,6 +296,63 @@ func runSessionExport(sessionID string) (retErr error) {
 	}()
 
 	return viewer.ExportSession(out, filepath.Clean(root), encodedRepo, sessionID)
+}
+
+func runSessionExpand(sessionID string) (retErr error) {
+	resolvedRepo, err := resolveWorkingDirForSession(sessionExpandRepoDir)
+	if err != nil {
+		return err
+	}
+
+	if sessionID == "" {
+		summaries, err := session.ListSessions(resolvedRepo)
+		if err != nil {
+			return err
+		}
+		if len(summaries) == 0 {
+			return fmt.Errorf("no sessions found for %s; run a review first, or pass a session id", resolvedRepo)
+		}
+		sessionID = summaries[0].SessionID
+	}
+	if err := session.ValidateSessionID(sessionID); err != nil {
+		return err
+	}
+
+	dir, err := session.SessionsDir(resolvedRepo)
+	if err != nil {
+		return err
+	}
+	srcPath := filepath.Join(dir, sessionID+".jsonl")
+	f, err := os.Open(srcPath)
+	if err != nil {
+		return fmt.Errorf("open session %q: %w", sessionID, err)
+	}
+	defer f.Close()
+
+	out, closeOut, err := resolveOutputWriter(sessionExpandOutput, "jsonl")
+	if err != nil {
+		return err
+	}
+	committed := false
+	defer func() {
+		if !committed {
+			if d, ok := out.(interface{ Discard() error }); ok {
+				if derr := d.Discard(); derr != nil {
+					retErr = errors.Join(retErr, fmt.Errorf("discard output file: %w", derr))
+				}
+				return
+			}
+		}
+		if cerr := closeOut(); cerr != nil {
+			retErr = errors.Join(retErr, fmt.Errorf("close output file: %w", cerr))
+		}
+	}()
+
+	if err := session.ExpandRequestMessages(f, out); err != nil {
+		return fmt.Errorf("expand session %q: %w", sessionID, err)
+	}
+	committed = true
+	return nil
 }
 
 func runSessionList() error {

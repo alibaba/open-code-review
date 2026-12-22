@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alibaba/open-code-review/internal/llm"
 	"github.com/alibaba/open-code-review/internal/model"
 	"github.com/alibaba/open-code-review/internal/session"
 	"github.com/spf13/cobra"
@@ -1287,5 +1288,120 @@ func TestRunSessionExport_Errors(t *testing.T) {
 				t.Error("failed export created the output file anyway")
 			}
 		})
+	}
+}
+
+func TestRunSessionExpand(t *testing.T) {
+	setTestHome(t, t.TempDir())
+	repoDir := t.TempDir()
+	sh := session.New(repoDir, "main", "m", session.SessionOptions{ReviewMode: session.ReviewModeCommit, DiffCommit: "c"})
+	fs := sh.GetOrCreateFileSession("a.go")
+	sys := llm.NewTextMessage("system", "shared system prompt")
+	fs.AppendTaskRecord(session.MainTask, []llm.Message{sys, llm.NewTextMessage("user", "first")})
+	fs.AppendTaskRecord(session.MainTask, []llm.Message{sys, llm.NewTextMessage("user", "second")})
+	if err := sh.Finalize(); err != nil {
+		t.Fatalf("finalize: %v", err)
+	}
+
+	for _, id := range []string{"", sh.SessionID} {
+		name := "explicit id"
+		if id == "" {
+			name = "newest session"
+		}
+		t.Run(name, func(t *testing.T) {
+			out := filepath.Join(t.TempDir(), "expanded.jsonl")
+			prevRepo, prevOut := sessionExpandRepoDir, sessionExpandOutput
+			t.Cleanup(func() { sessionExpandRepoDir, sessionExpandOutput = prevRepo, prevOut })
+			sessionExpandRepoDir, sessionExpandOutput = repoDir, out
+
+			if err := runSessionExpand(id); err != nil {
+				t.Fatalf("runSessionExpand: %v", err)
+			}
+			data, err := os.ReadFile(out)
+			if err != nil {
+				t.Fatalf("read expanded output: %v", err)
+			}
+			text := string(data)
+			if strings.Contains(text, `"message_blob"`) || strings.Contains(text, `"message_refs"`) {
+				t.Fatalf("expanded output still contains compact records:\n%s", text)
+			}
+			if strings.Count(text, `"shared system prompt"`) != 2 {
+				t.Fatalf("expected expanded prompt twice, got:\n%s", text)
+			}
+		})
+	}
+}
+
+func TestRunSessionExpandErrors(t *testing.T) {
+	tests := []struct {
+		name      string
+		seed      bool
+		sessionID string
+		wantErr   string
+	}{
+		{name: "unknown session id", seed: true, sessionID: "no-such-session", wantErr: "no-such-session"},
+		{name: "no sessions at all", seed: false, sessionID: "", wantErr: "no sessions found"},
+		{name: "invalid session id", seed: true, sessionID: "../escape", wantErr: "invalid"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			setTestHome(t, t.TempDir())
+			repoDir := t.TempDir()
+			if tt.seed {
+				sh := session.New(repoDir, "main", "m", session.SessionOptions{ReviewMode: session.ReviewModeCommit, DiffCommit: "c"})
+				sh.RecordReviewItemDone("a.go", "a.go", "a.go", "fp", nil)
+				sh.Finalize()
+			}
+
+			out := filepath.Join(t.TempDir(), "expanded.jsonl")
+			prevRepo, prevOut := sessionExpandRepoDir, sessionExpandOutput
+			t.Cleanup(func() { sessionExpandRepoDir, sessionExpandOutput = prevRepo, prevOut })
+			sessionExpandRepoDir, sessionExpandOutput = repoDir, out
+
+			err := runSessionExpand(tt.sessionID)
+			if err == nil {
+				t.Fatal("expected an error")
+			}
+			if !strings.Contains(strings.ToLower(err.Error()), strings.ToLower(tt.wantErr)) {
+				t.Errorf("error = %q, want it to mention %q", err, tt.wantErr)
+			}
+			if _, statErr := os.Stat(out); statErr == nil {
+				t.Error("failed expand created the output file anyway")
+			}
+		})
+	}
+}
+
+func TestRunSessionExpandMidStreamFailureDoesNotCommitOutput(t *testing.T) {
+	setTestHome(t, t.TempDir())
+	repoDir := t.TempDir()
+	dir, err := session.SessionsDir(repoDir)
+	if err != nil {
+		t.Fatalf("sessions dir: %v", err)
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatalf("mkdir sessions dir: %v", err)
+	}
+	id := "corrupt-mid-stream"
+	// Flush well over bufio.Writer's 4 KiB buffer before the missing blob ref.
+	padding := strings.Repeat("p", 8*1024)
+	content := fmt.Sprintf(`{"type":"session_start","sessionId":%q,"cwd":%q,"timestamp":"2026-12-01T00:00:00Z"}`+"\n", id, repoDir) +
+		fmt.Sprintf(`{"type":"tool_call","result":%q}`+"\n", padding) +
+		`{"type":"llm_request","request_no":1,"message_refs":[99]}` + "\n"
+	if err := os.WriteFile(filepath.Join(dir, id+".jsonl"), []byte(content), 0o600); err != nil {
+		t.Fatalf("write corrupt session: %v", err)
+	}
+
+	out := filepath.Join(t.TempDir(), "expanded.jsonl")
+	prevRepo, prevOut := sessionExpandRepoDir, sessionExpandOutput
+	t.Cleanup(func() { sessionExpandRepoDir, sessionExpandOutput = prevRepo, prevOut })
+	sessionExpandRepoDir, sessionExpandOutput = repoDir, out
+
+	if err := runSessionExpand(id); err == nil {
+		t.Fatal("expected expand error for missing message_blob id")
+	}
+	if _, statErr := os.Stat(out); statErr == nil {
+		t.Fatal("mid-stream expand failure must not commit a partial output file")
 	}
 }

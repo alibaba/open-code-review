@@ -117,7 +117,7 @@ Klik kartu tugas untuk membukanya. Setiap kartu berisi:
 - **Response** — respons mentah asisten, termasuk blok penalaran atau `thinking` jika ada;
 - **Tool calls** — setiap pemanggilan alat beserta argumen dan hasilnya. Bagian ini bisa diciutkan.
 
-Daftar lengkap pesan yang dikirim ke model dan definisi alat yang tersedia **tidak** ditampilkan dalam kartu. Jika membutuhkannya, lihat transkrip JSONL secara langsung, pada kolom `messages` di setiap entri `llm_request`.
+Daftar lengkap pesan yang dikirim ke model dan definisi alat yang tersedia **tidak** ditampilkan dalam kartu. Jika membutuhkannya, jalankan `ocr session expand <session-id>` lalu periksa kolom `messages` di setiap entri `llm_request`.
 
 ## Komentar tinjauan {#review-comments}
 
@@ -144,7 +144,7 @@ Penampil sesi mendukung tiga alur kerja berikut.
 
 ### “Mengapa model menyampaikan temuan ini?” {#why-did-the-model-say-that}
 
-Buka komentar di keluaran terminal, cari kelompok yang memuat berkas itu di penampil sesi, lalu telusuri jalur `main_task`. Putaran yang menghasilkan komentar tersebut dapat ditemukan pada kartu yang bagian **Tool calls**-nya memuat `code_comment` terkait. Bagian Response menampilkan penalaran model. Untuk melihat persis prompt dan konteks yang dikirim, buka entri `llm_request` dengan nomor permintaan yang sama di transkrip JSONL, lalu periksa kolom `messages`.
+Buka komentar di keluaran terminal, cari kelompok yang memuat berkas itu di penampil sesi, lalu telusuri jalur `main_task`. Putaran yang menghasilkan komentar tersebut dapat ditemukan pada kartu yang bagian **Tool calls**-nya memuat `code_comment` terkait. Bagian Response menampilkan penalaran model. Untuk melihat persis prompt dan konteks yang dikirim, jalankan `ocr session expand <session-id>` lalu buka entri `llm_request` dengan nomor permintaan yang sama di hasilnya (`messages`).
 
 ### “Mengapa tidak ada komentar untuk berkas ini?” {#why-was-this-file-silent}
 
@@ -152,7 +152,7 @@ Berkas **tanpa komentar** hanya berarti peninjauan berhasil jika model *sengaja*
 
 ### “Apa yang dipertahankan atau dibuang saat kompresi?” {#what-did-compression-keep-drop}
 
-Jalur `memory_compression_task` menampilkan setiap putaran kompresi. Panel Response memuat ringkasannya. XML yang dirender dari zona kompresi yang menjadi masukan tersedia pada kolom `messages` di entri `llm_request` untuk putaran itu dalam transkrip JSONL. Ini berguna saat menyelidiki laporan bahwa model melupakan konteks sebelumnya, karena Anda dapat melihat apakah detail tersebut terbuang saat kompresi.
+Jalur `memory_compression_task` menampilkan setiap putaran kompresi. Panel Response memuat ringkasannya. XML yang dirender dari zona kompresi yang menjadi masukan tersedia pada kolom `messages` di entri `llm_request` dari keluaran `ocr session expand <session-id>`. Ini berguna saat menyelidiki laporan bahwa model melupakan konteks sebelumnya, karena Anda dapat melihat apakah detail tersebut terbuang saat kompresi.
 
 ## Tata letak penyimpanan di disk {#storage-layout-on-disk}
 
@@ -167,10 +167,17 @@ Penampil sesi membaca sesi dari lokasi berikut.
 Setiap baris dalam berkas JSONL adalah satu peristiwa.
 
 ```json
-{"type": "llm_request", "filePath": "src/foo.go", "taskType": "main_task", "request_no": 1, "messages": [{"role": "user", "content": "Review this diff…"}], "timestamp": "2026-06-02T10:15:23Z"}
+{"type": "message_blob", "id": 0, "message": {"role": "user", "content": "Review this diff…"}}
+{"type": "llm_request", "filePath": "src/foo.go", "taskType": "main_task", "request_no": 1, "message_refs": [0], "timestamp": "2026-06-02T10:15:23Z"}
 {"type": "llm_response", "filePath": "src/foo.go", "taskType": "main_task", "model": "claude-sonnet-4-6", "content": "Found 2 issues…", "duration_ms": 8421, "usage": {"prompt_tokens": 12450, "completion_tokens": 320}}
 {"type": "tool_call", "filePath": "src/foo.go", "tool_name": "file_read", "arguments": "{\"file_path\":\"src/foo.go\",\"start_line\":1,\"end_line\":50}", "result": "File: src/foo.go (Total lines: 220)\nIS_TRUNCATED: false\nLINE_RANGE: 1-50\n1|package foo…", "ok": true, "duration_ms": 14}
 ```
+
+Untuk menghindari penulisan ulang riwayat percakapan yang terus membesar pada setiap
+putaran, entri `llm_request` non-pengelompokan menyimpan `message_refs` yang merujuk
+entri `message_blob` terdeduplikasi. Jalankan `ocr session expand [session-id]` (atau
+`-o expanded.jsonl`) untuk merekonstruksi `messages` inline; `grouping_task` dan berkas
+sesi lama tetap menyimpan `messages` inline secara langsung.
 
 `filePath` menyimpan **kunci kelompok**, yaitu satu path untuk kelompok dengan satu berkas, atau path berkas yang diurutkan dan digabung dengan koma jika beberapa berkas ditinjau bersama.
 

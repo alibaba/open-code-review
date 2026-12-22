@@ -163,8 +163,8 @@ Unix에서는 `$BROWSER`를 먼저 시도합니다. 콜론으로 구분된 명�
 - **Tool calls** — 도구 호출마다 인자와 돌아온 결과(접었다 펼 수 있습니다).
 
 모델에 보낸 메시지 목록 전체와 그때 쓸 수 있었던 도구 정의는 카드 UI에
-**나오지 않습니다**. 필요하다면 JSONL 기록을 직접 들여다보세요
-(`llm_request` 레코드마다 있는 `messages` 필드입니다).
+**나오지 않습니다**. 필요하다면 `ocr session expand <session-id>`를 실행해
+`llm_request` 레코드의 `messages` 필드를 확인하세요.
 
 ## 리뷰 코멘트 {#review-comments}
 
@@ -208,8 +208,8 @@ Unix에서는 `$BROWSER`를 먼저 시도합니다. 콜론으로 구분된 명�
 터미널 출력에서 코멘트를 하나 고르고, 뷰어에서 그 파일이 속한 그룹을 찾아
 `main_task` 레인을 따라 내려갑니다. **Tool calls**에 찾던 `code_comment`가
 들어 있는 카드가 그 코멘트를 만든 라운드입니다. 카드의 Response에 모델의 추론이
-보입니다. 모델에 실제로 전달된 프롬프트와 컨텍스트가 궁금하다면 JSONL 기록에서
-그 요청 번호의 `llm_request` 레코드를 열어 `messages` 필드를 보세요.
+보입니다. 모델에 실제로 전달된 프롬프트와 컨텍스트가 궁금하다면
+`ocr session expand <session-id>`로 펼친 JSONL에서 그 요청 번호의 `llm_request` 레코드(`messages` 필드)를 보세요.
 
 ### "이 파일은 왜 아무 말이 없지?" {#why-was-this-file-silent}
 
@@ -222,7 +222,7 @@ Unix에서는 `$BROWSER`를 먼저 시도합니다. 콜론으로 구분된 명�
 
 `memory_compression_task` 레인에 압축 라운드가 모두 보입니다. 그 안의 Response
 창에 압축 결과 요약이 있고, 입력으로 들어간 압축 구역의 XML 렌더링 결과는 해당
-라운드의 `llm_request` `messages`(JSONL 기록)에 있습니다. "모델이 앞의 맥락을
+라운드의 `llm_request` `messages`(`ocr session expand <session-id>` 출력)에 있습니다. "모델이 앞의 맥락을
 잊어버렸다"는 문제를 파고들 때 유용합니다. 압축이 그 대목을 버렸는지 직접 확인할
 수 있습니다.
 
@@ -239,10 +239,16 @@ Unix에서는 `$BROWSER`를 먼저 시도합니다. 콜론으로 구분된 명�
 JSONL 파일의 한 줄이 이벤트 하나입니다.
 
 ```json
-{"type": "llm_request", "filePath": "src/foo.go", "taskType": "main_task", "request_no": 1, "messages": [{"role": "user", "content": "Review this diff…"}], "timestamp": "2026-06-02T10:15:23Z"}
+{"type": "message_blob", "id": 0, "message": {"role": "user", "content": "Review this diff…"}}
+{"type": "llm_request", "filePath": "src/foo.go", "taskType": "main_task", "request_no": 1, "message_refs": [0], "timestamp": "2026-06-02T10:15:23Z"}
 {"type": "llm_response", "filePath": "src/foo.go", "taskType": "main_task", "model": "claude-sonnet-4-6", "content": "Found 2 issues…", "duration_ms": 8421, "usage": {"prompt_tokens": 12450, "completion_tokens": 320}}
 {"type": "tool_call", "filePath": "src/foo.go", "tool_name": "file_read", "arguments": "{\"file_path\":\"src/foo.go\",\"start_line\":1,\"end_line\":50}", "result": "File: src/foo.go (Total lines: 220)\nIS_TRUNCATED: false\nLINE_RANGE: 1-50\n1|package foo…", "ok": true, "duration_ms": 14}
 ```
+
+대화 기록이 매 턴 반복 저장되는 것을 피하기 위해 그룹화 외 `llm_request` 레코드는
+중복 제거된 `message_blob` 항목을 가리키는 `message_refs`를 저장합니다.
+`ocr session expand [session-id]`(또는 `-o expanded.jsonl`)로 인라인 `messages`를 복원할 수 있으며,
+`grouping_task`와 기존 세션 파일은 인라인 `messages`를 그대로 유지합니다.
 
 `filePath`에는 **그룹 키**가 들어갑니다. 파일 하나짜리 그룹이면 경로 하나이고,
 여러 파일을 함께 리뷰했다면 그룹의 경로를 정렬해 쉼표로 이은 것입니다.

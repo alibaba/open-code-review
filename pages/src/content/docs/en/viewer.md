@@ -178,8 +178,8 @@ Click a task card to expand. Each card has:
 
 The full message list sent to the model and the in-scope tool
 definitions are **not** rendered in the card UI; if you need them,
-inspect the JSONL transcript directly (the `messages` field on each
-`llm_request` record).
+run `ocr session expand <session-id>` and inspect the `messages` field
+on each `llm_request` record.
 
 ## Review comments
 
@@ -229,7 +229,8 @@ file in the viewer, and walk down its `main_task` lane. The card whose **tool ca
 include the `code_comment` you care about is the round that produced
 it. The card's Response shows the model's reasoning; for the exact
 prompt + context the model was sent, open the `llm_request` record for
-that request number in the JSONL transcript (its `messages` field).
+that request number in the expanded JSONL transcript from
+`ocr session expand <session-id>` (its `messages` field).
 
 ### "Why was this file silent?"
 
@@ -244,7 +245,8 @@ warning.
 The `memory_compression_task` lane shows every compression round.
 Inside, the Response pane has the resulting summary; the rendered XML
 of the compress zone that was fed in lives in the round's
-`llm_request` `messages` in the JSONL transcript. Useful when debugging
+`llm_request` `messages` in the expanded JSONL transcript from
+`ocr session expand <session-id>`. Useful when debugging
 a "the model forgot earlier context" complaint — you can see whether
 compression dropped the relevant detail.
 
@@ -261,10 +263,17 @@ The viewer reads from:
 Each line in the JSONL file is one event:
 
 ```json
-{"type": "llm_request", "filePath": "src/foo.go", "taskType": "main_task", "request_no": 1, "messages": [{"role": "user", "content": "Review this diff…"}], "timestamp": "2026-06-02T10:15:23Z"}
+{"type": "message_blob", "id": 0, "message": {"role": "user", "content": "Review this diff…"}}
+{"type": "llm_request", "filePath": "src/foo.go", "taskType": "main_task", "request_no": 1, "message_refs": [0], "timestamp": "2026-06-02T10:15:23Z"}
 {"type": "llm_response", "filePath": "src/foo.go", "taskType": "main_task", "model": "claude-sonnet-4-6", "content": "Found 2 issues…", "duration_ms": 8421, "usage": {"prompt_tokens": 12450, "completion_tokens": 320}}
 {"type": "tool_call", "filePath": "src/foo.go", "tool_name": "file_read", "arguments": "{\"file_path\":\"src/foo.go\",\"start_line\":1,\"end_line\":50}", "result": "File: src/foo.go (Total lines: 220)\nIS_TRUNCATED: false\nLINE_RANGE: 1-50\n1|package foo…", "ok": true, "duration_ms": 14}
 ```
+
+To avoid repeating growing conversation histories on every turn, non-grouping
+`llm_request` records store integer `message_refs` pointing at deduplicated
+`message_blob` entries. Run `ocr session expand [session-id]` (or pass `-o
+expanded.jsonl`) to reconstruct inline `messages` arrays; `grouping_task`
+requests and legacy session files keep inline `messages` directly.
 
 `filePath` holds the **group key**: a single path for a one-file group,
 or the group's paths sorted and comma-joined when several files were
