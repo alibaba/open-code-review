@@ -528,23 +528,20 @@ func formatNumber(n int) string {
 // trimFloatSuffix removes trailing zeros and the trailing dot from a
 // floating-point string like "1.10K" → "1.1K", "1.00K" → "1K".
 func trimFloatSuffix(s string) string {
-	// Find the dot position before the suffix (K/M).
-	// Input is always "%d.%dX" or "%dX".
+	// The formatter always emits a one-byte suffix (K or M).
 	dot := strings.LastIndexByte(s, '.')
 	if dot < 0 {
 		return s
 	}
-	// Find the suffix letter (K or M) — it's always the last character.
 	suffix := s[len(s)-1]
-	mantissa := s[:len(s)-1] // strip suffix
+	mantissa := s[:len(s)-1]
 
-	// Trim trailing zeros from the fractional part.
 	i := len(mantissa) - 1
 	for i >= 0 && mantissa[i] == '0' {
 		i--
 	}
 	if i >= 0 && mantissa[i] == '.' {
-		i-- // also trim the dot if whole fractional part was zeros
+		i--
 	}
 	return mantissa[:i+1] + string(suffix)
 }

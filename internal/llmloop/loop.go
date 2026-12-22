@@ -385,6 +385,13 @@ func (r *Runner) runMainTask(ctx context.Context, messages []llm.Message, taskKe
 		calls := resp.ToolCalls()
 
 		if len(calls) == 0 {
+			// Text alone makes no progress; otherwise retries can run until the deadline.
+			consecutiveEmptyRounds++
+			if consecutiveEmptyRounds >= maxConsecutiveEmptyRounds {
+				fmt.Fprintf(stdout.Writer(), "[ocr] Too many empty retries for %s, stopping.\n", taskKey)
+				stop = StopEmptyRounds
+				break
+			}
 			fmt.Fprintf(stdout.Writer(), "[ocr] No tool calls parsed for %s, retrying...\n", taskKey)
 			var next []llm.Message
 			native := resp.Native()
@@ -634,9 +641,7 @@ func (r *Runner) appendMessages(ctx context.Context, next []llm.Message, message
 		}
 	}
 
-	// Trigger async compression only after all appends for this update, so
-	// a job is never started and then immediately cancelled by the same
-	// call (#384), and never started when investigation has stopped.
+	// Wait for all appends so this update cannot cancel its own new job.
 	if finalCount > softLimit {
 		r.triggerAsyncCompression(ctx, st, *messages, taskKey)
 	}

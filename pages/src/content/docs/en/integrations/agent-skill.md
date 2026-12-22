@@ -73,12 +73,12 @@ itself executes the steps. End-to-end, a single `/open-code-review`
 
 1. **Extract business context.** Inspect the review target (commits,
    branch, working copy) and synthesise a short `--background` string.
-2. **Run the requested review.** For local reviews, invoke
-   `ocr review --audience agent --background "…"` directly, adding `--commit` or
-   `--from`/`--to` for committed changes. The normal path does not probe
-   installation or connectivity first. Fresh commit and range reviews add
-   `--analysis` by default and use JSON unless another format is requested.
-   Omit analysis for workspace reviews, preview, resume, SARIF, or an explicit
+2. **Run the requested review.** For fresh local reviews, the skill defaults to
+   `ocr review --audience agent --analysis --format json --background "…"`.
+   A workspace review needs no revision flags: Review and Analysis share the snapshot taken at startup.
+   For a commit or range, add `--commit` or `--from`/`--to`. Honor a requested output format.
+   The normal path does not probe installation or connectivity first.
+   Omit analysis for preview, resume, SARIF, or an explicit
    request to skip it. Troubleshoot a failure before retrying.
    For a GitHub PR number or URL, use the installed
    `python3 "$SKILL_DIR/scripts/review_pr.py" <id-or-url>` helper. A number

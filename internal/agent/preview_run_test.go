@@ -82,9 +82,7 @@ func TestPreview(t *testing.T) {
 	}
 }
 
-// TestPreviewShowsProviderExcludedVendorDiff pins issue #1197: a tracked file
-// under vendor/ is intentionally not reviewable, but Preview must still show
-// it so its totals and exclusion reasons agree with the Git diff.
+// Tracked vendor files count toward Git diff totals even when excluded from review.
 func TestPreviewShowsProviderExcludedVendorDiff(t *testing.T) {
 	dir := initPreviewRepo(t)
 
@@ -127,10 +125,7 @@ func TestPreviewShowsProviderExcludedVendorDiff(t *testing.T) {
 	}
 }
 
-// TestPreviewOmitsUntrackedProviderDirFile pins the tracked-only scope of
-// issue #1235: an untracked file under a provider directory is dropped before a
-// diff exists for it, so preview neither lists nor counts it. The run skips it
-// too, so the preview still describes what a review covers.
+// Untracked files in these directories are dropped before a diff exists.
 func TestPreviewOmitsUntrackedProviderDirFile(t *testing.T) {
 	dir := initPreviewRepo(t)
 
@@ -161,9 +156,7 @@ func TestPreviewOmitsUntrackedProviderDirFile(t *testing.T) {
 	}
 }
 
-// TestPreviewKeepsChangesetOrder pins issue #1236: provider-directory entries
-// sit where Git lists them rather than ahead of every other file, so the
-// preview and --format json's files array read against `git diff --name-only`.
+// Preview order should match `git diff --name-only` even for excluded files.
 func TestPreviewKeepsChangesetOrder(t *testing.T) {
 	dir := initPreviewRepo(t)
 	paths := []string{"a.go", "target/mid.go", "z.go"}
@@ -285,11 +278,8 @@ func TestPreviewMarksOversizedDiffTooLarge(t *testing.T) {
 	}
 }
 
-// TestPreviewMatchesRunSelectedCoverage is the property #782 asked for:
-// preview's will_review set must equal the set a fresh, non-resumed,
-// unbudgeted run registers as selected coverage. The changeset deliberately
-// mixes every outcome — reviewable, extension-filtered, deleted, and oversized
-// — so a gate applied on only one of the two paths breaks the comparison.
+// Mix selection outcomes to expose any filter applied only in preview or
+// only in a fresh run. Budget and resume decisions happen after selection.
 func TestPreviewMatchesRunSelectedCoverage(t *testing.T) {
 	dir := initPreviewRepo(t)
 
@@ -352,7 +342,7 @@ func TestPreviewMatchesRunSelectedCoverage(t *testing.T) {
 		}
 	}
 
-	a := New(args)
+	a := New(capturedArgs(t, args))
 	if _, err := a.Run(context.Background()); err != nil {
 		t.Fatalf("Run error: %v", err)
 	}
@@ -406,6 +396,38 @@ func TestPreviewEmptyEntriesNotNil(t *testing.T) {
 	}
 	if preview.Entries == nil {
 		t.Error("Entries is nil; JSON output would emit \"files\":null")
+	}
+}
+
+func TestPreviewCommitRequiresVisibleParent(t *testing.T) {
+	repo := initPreviewRepo(t)
+	gitIn(t, repo, "tag", "root")
+	commitIn(t, repo, "gone.go", "package gone\nconst Value = 1\n", "edit")
+	shallow := t.TempDir()
+	gitIn(t, repo, "-c", "protocol.file.allow=always", "clone", "--no-local", "--depth=1", "--no-tags", ".", shallow)
+
+	args := Args{RepoDir: shallow, Commit: "HEAD"}
+	checkBoundary := func() {
+		t.Helper()
+		preview, err := Preview(t.Context(), args)
+		if err == nil || !strings.Contains(err.Error(), "parent") || preview != nil {
+			t.Errorf("shallow commit preview = %+v, %v; want a parent error and no preview", preview, err)
+		}
+	}
+	checkBoundary()
+
+	// Fetching the parent object alone leaves HEAD at the shallow boundary.
+	gitIn(t, shallow, "-c", "protocol.file.allow=always", "fetch", "--depth=1", "origin", "tag", "root")
+	checkBoundary()
+	root, err := Preview(t.Context(), Args{RepoDir: shallow, Commit: "root"})
+	if err != nil || root == nil || root.TotalFiles != 2 || root.TotalInsertions != 2 {
+		t.Fatalf("root commit preview = %+v, %v", root, err)
+	}
+
+	gitIn(t, shallow, "-c", "protocol.file.allow=always", "fetch", "--unshallow", "origin")
+	preview, err := Preview(t.Context(), args)
+	if err != nil || preview == nil || len(preview.Entries) != 1 || preview.Entries[0].Path != "gone.go" || preview.Entries[0].Status != "modified" {
+		t.Fatalf("deepened commit preview = %+v, %v", preview, err)
 	}
 }
 
