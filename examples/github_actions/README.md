@@ -54,9 +54,11 @@ Take the commit SHA from the [releases page](https://github.com/alibaba/open-cod
 
 The demo above runs on GitHub-hosted runners (`runs-on: ubuntu-latest`) and pulls the action from `alibaba/open-code-review@main`. If you prefer to run OCR on your own self-hosted runner — to reach private network resources, keep LLM traffic on-prem, or avoid runner-minute costs — the OCR project itself does exactly this in its own CI.
 
-See [`.github/workflows/ocr-review.yml`](../../.github/workflows/ocr-review.yml) for that workflow. It runs on `runs-on: self-hosted` inside a `node:24.22.1` container. One important caveat: it invokes the action with `uses: ./` only because `action.yml` lives in that same repository — that is an internal shortcut and will not resolve in your repo. As an external user, keep `uses: alibaba/open-code-review@main` (the runner fetches the action automatically); only the runner environment needs to change. What is worth borrowing from it:
+The [OCR review workflow](../../.github/workflows/ocr-review.yml) runs in a `node:24.22.1-trixie` container. The Trixie image includes Git 2.47, while the default Bookworm image for the same Node.js release ships Git 2.39, below OCR's minimum of 2.41.
 
-- `runs-on: self-hosted`, optionally with a `container:` image such as `node:24.22.1` (the action needs Node.js; git is installed automatically if missing).
+The `uses: ./` step works here because `action.yml` lives in this repository. In your own repository, keep `uses: alibaba/open-code-review@main` and adapt these settings:
+
+- `runs-on: self-hosted`, optionally with a `container:` image that includes Node.js and Git 2.41 or later. The action installs Git if it is missing but does not upgrade an older installation.
 - Marking the workspace as a trusted git `safe.directory` when running inside a container (e.g. `git config --global --replace-all safe.directory '*'`) to avoid "dubious ownership" errors. Use `--replace-all` (not `--add`) so repeated runs across multiple self-hosted actions replace rather than accumulate entries in the global git config.
 - Pinning action inputs explicitly (`sticky_summary`, `incremental`, `upload_artifacts`, `llm_extra_body`, etc.).
 
