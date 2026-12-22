@@ -42,7 +42,7 @@ func TestExportSession_SelfContained(t *testing.T) {
 	root := sessionFixture(t, fixtureStart, fixtureRequest, fixtureResponse, fixtureEnd)
 
 	var buf bytes.Buffer
-	if err := ExportSession(&buf, filepath.Join(root, "repo"), "/home/dev/proj", "sess1"); err != nil {
+	if err := ExportSession(&buf, filepath.Join(root, "repo")+string(os.PathSeparator), "/home/dev/proj", "sess1"); err != nil {
 		t.Fatalf("ExportSession: %v", err)
 	}
 	body := buf.String()

@@ -32,10 +32,14 @@ import (
 // streaming a half-rendered page into it would leave a truncated file behind
 // when Execute fails partway through.
 func ExportSession(out io.Writer, sessionsDir, repoDir, sessionID string) error {
+	sessionsDir = filepath.Clean(sessionsDir)
 	root, encodedRepo := filepath.Dir(sessionsDir), filepath.Base(sessionsDir)
 	vs, err := LoadSession(root, encodedRepo, sessionID)
 	if err != nil {
 		return fmt.Errorf("load session %q: %w", sessionID, err)
+	}
+	if vs.mismatchedID {
+		return fmt.Errorf("%w: %s", session.ErrSessionNotFound, sessionID)
 	}
 	if err := session.CheckRecordedRepo(repoDir, sessionID, vs.Summary.CWD); err != nil {
 		return err

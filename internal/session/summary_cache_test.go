@@ -443,7 +443,11 @@ func TestSummaryCacheForeignFormat(t *testing.T) {
 	if _, err := c.lookup(path, "a"); err != nil {
 		t.Fatal(err)
 	}
-	c.Format = "foreign"
+	// v2 could supply the listing repository for a journal without a cwd.
+	c.Format = "v2/" + runtime.GOOS
+	entry := c.Entries["a"]
+	entry.Summary.RepoDir = repo
+	c.Entries["a"] = entry
 	c.save(dir)
 	if _, err := os.Stat(filepath.Join(dir, summaryCacheName)); err != nil {
 		t.Fatal(err)
@@ -512,7 +516,7 @@ func TestSummaryCacheUnreadable(t *testing.T) {
 	repo, dir := cacheFixture(t)
 	good := filepath.Join(dir, "good.jsonl")
 	bad := filepath.Join(dir, "bad.jsonl")
-	if err := os.WriteFile(good, []byte(cacheEnd), 0600); err != nil {
+	if err := os.WriteFile(good, []byte(cacheStart(repo)+cacheEnd), 0600); err != nil {
 		t.Fatal(err)
 	}
 	target := filepath.Join(dir, "target")
@@ -522,7 +526,7 @@ func TestSummaryCacheUnreadable(t *testing.T) {
 	for i := 0; i < 2; i++ {
 		if i == 1 {
 			// Make the failed ID a previous hit before breaking its link again.
-			if err := os.WriteFile(target, []byte(cacheEnd), 0600); err != nil {
+			if err := os.WriteFile(target, []byte(cacheStart(repo)+cacheEnd), 0600); err != nil {
 				t.Fatal(err)
 			}
 			if _, err := ListSessionsCached(repo); err != nil || len(loadSummaryCache(dir, repo).previous) != 2 {

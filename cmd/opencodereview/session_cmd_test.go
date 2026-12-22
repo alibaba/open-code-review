@@ -106,7 +106,7 @@ func TestRunSessionListWarmJSON(t *testing.T) {
 		if id == "other" {
 			branch = "dev"
 		}
-		data := fmt.Sprintf(`{"type":"session_start","gitBranch":"%s","timestamp":"2025-01-01T00:00:0%dZ"}`+"\n", branch, i)
+		data := fmt.Sprintf(`{"type":"session_start","cwd":%q,"gitBranch":"%s","timestamp":"2025-01-01T00:00:0%dZ"}`+"\n", repo, branch, i)
 		if id == "resumed" {
 			data += `{"type":"resume_lineage","schema_version":"ocr.resume-lineage/v1","parent_run_id":"legacy"}
 {"type":"session_end","run_manifest":{"schema_version":"ocr.run-manifest/v1","coverage":{"selected":[{"path":"a.go"}]}}}`
@@ -1309,6 +1309,72 @@ func TestSessionRepositoryCollision(t *testing.T) {
 	}
 	if err := runSessionCommentsCompat([]string{"--repo", local, "other-session"}); !errors.Is(err, session.ErrSessionOtherRepo) {
 		t.Errorf("comments from another repository: %v", err)
+	}
+}
+
+func TestSessionScopedReadsRequireMatchingMetadata(t *testing.T) {
+	setTestHome(t, t.TempDir())
+	repo := t.TempDir()
+	dir, err := session.SessionsDir(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	write := func(id, start string) {
+		t.Helper()
+		data := start + "\n" + fmt.Sprintf(`{"type":"review_item_done","filePath":"%s.go","comments":[{"content":"finding"}]}
+{"type":"session_end"}
+`, id)
+		if err := os.WriteFile(filepath.Join(dir, id+".jsonl"), []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("local", fmt.Sprintf(`{"type":"session_start","cwd":%q,"timestamp":"2025-01-01T00:00:00Z"}`, repo))
+	write("legacy", `{"type":"session_start","sessionId":"legacy","timestamp":"2026-01-01T00:00:00Z"}`)
+	write("renamed", fmt.Sprintf(`{"type":"session_start","cwd":%q,"sessionId":"original","timestamp":"2026-02-01T00:00:00Z"}`, repo))
+	write("mixed", fmt.Sprintf(`{"type":"session_start","cwd":%q,"sessionId":"mixed"}
+{"type":"review_item_done","sessionId":"other","filePath":"other.go"}`, repo))
+	write("incomplete", "")
+
+	for _, list := range []func(string) ([]session.Summary, error){session.ListSessions, session.ListSessionsCached, session.ListSessionsCached} {
+		got, err := list(repo)
+		if err != nil || len(got) != 1 || got[0].SessionID != "local" {
+			t.Errorf("list returned %d sessions, want only local: %v", len(got), err)
+		}
+	}
+	if body, err := exportTo(t, repo, ""); err != nil || !strings.Contains(body, "local.go") {
+		t.Errorf("default export did not skip unverifiable sessions: %v", err)
+	}
+	for _, tc := range []struct {
+		id   string
+		want error
+	}{
+		{"legacy", session.ErrSessionUnverifiable},
+		{"incomplete", session.ErrSessionUnverifiable},
+		{"renamed", session.ErrSessionNotFound},
+		{"mixed", session.ErrSessionNotFound},
+	} {
+		t.Run(tc.id, func(t *testing.T) {
+			if _, _, err := session.LoadDetail(repo, tc.id); !errors.Is(err, tc.want) {
+				t.Errorf("detail: %v, want %v", err, tc.want)
+			}
+			if _, err := session.LoadComments(repo, tc.id); !errors.Is(err, tc.want) {
+				t.Errorf("comments: %v, want %v", err, tc.want)
+			}
+			if _, err := exportTo(t, repo, tc.id); !errors.Is(err, tc.want) {
+				t.Errorf("export: %v, want %v", err, tc.want)
+			}
+		})
+	}
+	got := captureStdout(t, func() {
+		if err := runSessionShowCompat([]string{"legacy"}); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if !strings.Contains(got, "legacy.go") {
+		t.Errorf("unscoped show lost legacy details: %s", got)
 	}
 }
 

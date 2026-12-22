@@ -241,6 +241,7 @@ type ReviewComment struct {
 // ViewSession holds fully parsed records for one session.
 type ViewSession struct {
 	Summary      SessionSummary
+	mismatchedID bool
 	TokenUsage   TokenUsageSummary
 	requests     []*TaskCard
 	Files        []*FileGroup     // ordered by file path
@@ -502,12 +503,16 @@ func readSession(reader io.Reader, sessionID string) (*ViewSession, error) {
 	readErr := readJSONLLines(reader, func(line []byte) {
 		var header struct {
 			Type      string
+			SessionID string `json:"sessionId"`
 			FilePath  string
 			TaskType  TaskType
 			RequestNo int `json:"request_no"`
 		}
 		if json.Unmarshal(line, &header) != nil {
 			return
+		}
+		if header.SessionID != "" && header.SessionID != sessionID {
+			vs.mismatchedID = true
 		}
 		if header.Type == "llm_request" {
 			card := &TaskCard{TaskType: header.TaskType, RequestNo: header.RequestNo}

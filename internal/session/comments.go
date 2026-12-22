@@ -25,7 +25,7 @@ func LoadComments(repoDir, sessionID string) ([]model.LlmComment, error) {
 	var order []*group
 	var recordedRepo string
 	byFingerprint := map[string]*group{}
-	err = walkSessionFile(path, func(rec summaryRecord) {
+	err = walkSessionFile(path, sessionID, func(rec summaryRecord) {
 		switch rec.Type {
 		case "session_start":
 			recordedRepo = rec.Cwd
