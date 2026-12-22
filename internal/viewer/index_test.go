@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -123,6 +124,17 @@ func TestViewerIndex(t *testing.T) {
 	if err := os.WriteFile(path, []byte("broken"), 0600); err != nil {
 		t.Fatal(err)
 	}
+	// Compare concurrent reads with a stable baseline. On Windows a rename
+	// can briefly prevent opening the replaced journal. Only that row may
+	// be absent, and it must match the baseline whenever it is readable.
+	want, err := listSessions(d, ".", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	withoutNew := slices.DeleteFunc(slices.Clone(want), func(s SessionSummary) bool { return s.SessionID == "new" })
+	if len(withoutNew) != len(want)-1 {
+		t.Fatal("missing replacement journal in baseline")
+	}
 	var wg sync.WaitGroup
 	wg.Go(func() {
 		for range 6 {
@@ -144,14 +156,21 @@ func TestViewerIndex(t *testing.T) {
 				}
 				time.Sleep(time.Millisecond)
 			}
-
 		}
 	})
 	for range 8 {
-		wg.Go(check)
+		wg.Go(func() {
+			got, err := ListSessions(d, ".")
+			if err != nil || (!reflect.DeepEqual(got, want) && !reflect.DeepEqual(got, withoutNew)) {
+				t.Errorf("unexpected rows during replacement (%d vs %d): %v", len(got), len(want), err)
+			}
+		})
 	}
 	wg.Wait()
-	check()
+	got, err := ListSessions(d, ".")
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("rows after replacement (%d vs %d): %v", len(got), len(want), err)
+	}
 }
 
 func TestSmallViewerJournalSkipsSnapshot(t *testing.T) {
