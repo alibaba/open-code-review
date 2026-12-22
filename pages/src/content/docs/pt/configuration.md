@@ -273,10 +273,13 @@ nas perguntas frequentes antes de escolher um.
 
 Os timeouts de tarefa e de requisição são independentes:
 
-- `ocr review --timeout` e `ocr scan --timeout` definem o orçamento das tarefas
+- `ocr review --timeout` e `ocr scan --timeout` definem o tempo limite das tarefas
   concorrentes em **minutos** (padrão **15**; `0` desativa o prazo da tarefa).
-  Esse orçamento inclui todas as chamadas ao LLM, o trabalho das ferramentas e as esperas entre novas tentativas da tarefa.
-  A revisão o multiplica pelo número de rodadas de esforço.
+  Na revisão, cada tentativa — a primeira, uma repetição após o prazo e cada arquivo
+  dividido — recebe o timeout integral, então um grupo de N arquivos pode gastar
+  cerca de (N + 2) vezes o timeout configurado no pior caso, excluindo esperas dos
+  workers de comentário. A revisão o multiplica pelo número de rodadas de esforço;
+  no scan é um orçamento por subtarefa.
 - O timeout HTTP por requisição é em **segundos** (padrão **300**).
   Aumentar `--timeout` não o altera; desativar o prazo da tarefa não
   desativa os timeouts de requisição. Um orçamento restante menor da tarefa sempre vence.

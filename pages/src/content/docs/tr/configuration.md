@@ -207,7 +207,7 @@ Ollama API anahtarını kullanmaz; ancak özel sağlayıcılar boş olmayan `api
 
 Görev ve istek zaman aşımları birbirinden bağımsızdır:
 
-- `ocr review --timeout` ve `ocr scan --timeout`, eşzamanlı görev bütçesini **dakika** olarak belirler. Varsayılan **15**; `0` görev süresi sınırını kaldırır. Bütçe tüm LLM çağrılarını, araç işlemlerini ve yeniden deneme beklemelerini kapsar. İnceleme, bunu çaba turu sayısına göre ölçekler.
+- `ocr review --timeout` ve `ocr scan --timeout`, eşzamanlı görev süre sınırını **dakika** olarak belirler. Varsayılan **15**; `0` görev süresi sınırını kaldırır. İncelemede her deneme (ilk deneme, zaman aşımından sonraki bir yeniden deneme ve bölünen her dosya) tam süre alır; bu nedenle N dosyalık bir grup, yorum çalışanı beklemeleri hariç en kötü durumda yaklaşık (N + 2) kat yapılandırılmış süre harcayabilir. İnceleme bunu çaba turu sayısına göre ölçekler; taramada ise alt görev başına bütçedir.
 - İstek başına HTTP zaman aşımı **saniye** cinsindendir; varsayılan **300**. `--timeout` artırıldığında değişmez. Görev sınırını kaldırmak istek sınırını kaldırmaz. Kalan görev süresi daha kısaysa o geçerlidir.
 
 Yavaş yerel modeller veya büyük dosyalar 300 saniyeden fazlasını gerektirebilir. Kapsamı giderek genişleyen üç ayar vardır:

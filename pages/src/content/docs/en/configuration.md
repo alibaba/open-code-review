@@ -274,9 +274,12 @@ in the FAQ before picking one.
 Task and request timeouts are independent:
 
 - `ocr review --timeout` and `ocr scan --timeout` set the concurrent-task
-  budget in **minutes** (default **15**; `0` disables the task deadline).
-  This budget includes all LLM calls, tool work, and retry waits for the task.
-  Review scales it by the number of effort rounds.
+  timeout in **minutes** (default **15**; `0` disables the task deadline).
+  In review, each attempt - the first try, one retry, and each split file -
+  gets its own full timeout, so a group of N files can spend roughly (N + 2)
+  times the configured timeout in the worst case, excluding comment-worker
+  waits. Review scales it by the number of effort rounds; in scan it is a
+  per-subtask budget.
 - The per-request HTTP timeout is in **seconds** (default **300**).
   Raising `--timeout` does not change it; disabling the task deadline does
   not disable request timeouts. A shorter remaining task budget always wins.
