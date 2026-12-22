@@ -298,6 +298,52 @@ func TestRunMainTask_ToolCallThenDone(t *testing.T) {
 	}
 }
 
+func TestRunMainTask_ThirdCodeSearchRoundCheckpoint(t *testing.T) {
+	client := &fakeClient{}
+	deps := newTestDeps(client)
+	search := &countingToolProvider{name: "code_search"}
+	deps.Tools.Register(search)
+	deps.MainToolDefs = append(deps.MainToolDefs, llm.ToolDef{Type: "function", Function: llm.FunctionDef{Name: search.name}})
+	runner := NewRunner(deps)
+
+	for _, group := range []string{"first.go", "second.go"} {
+		batch := toolCallResponse(search.name, `{}`)
+		message := &batch.Choices[0].Message
+		for _, id := range []string{"call_2", "call_3"} {
+			searchCall := message.ToolCalls[0]
+			searchCall.ID = id
+			message.ToolCalls = append(message.ToolCalls, searchCall)
+		}
+		client.responses = append(client.responses, batch, fileReadToolCallResponse("read", `{}`),
+			toolCallResponse(search.name, `{}`), toolCallResponse(search.name, `{}`),
+			toolCallResponse(search.name, `{}`), taskDoneResponse())
+		start := len(client.requests)
+		completed, _, err := runner.RunMainTask(t.Context(), []llm.Message{llm.NewTextMessage("user", "review")}, group)
+		if err != nil || !completed {
+			t.Fatalf("%s: completed=%v, err=%v", group, completed, err)
+		}
+		requests := client.requests[start:]
+		wantReminders := []int{0, 0, 0, 0, 1, 1}
+		if len(requests) != len(wantReminders) {
+			t.Fatalf("%s: got %d requests, want %d", group, len(requests), len(wantReminders))
+		}
+		for index, request := range requests {
+			var reminders int
+			for _, message := range request.Messages[1:] {
+				if message.Role == "user" && strings.HasPrefix(message.ExtractText(), "Evidence checkpoint.") {
+					reminders++
+				}
+			}
+			if want := wantReminders[index]; reminders != want {
+				t.Errorf("%s request %d: got %d reminders, want %d", group, index, reminders, want)
+			}
+		}
+	}
+	if search.calls != 12 {
+		t.Errorf("got %d code searches, want 12", search.calls)
+	}
+}
+
 func TestRunMainTask_ContextCancelled(t *testing.T) {
 	client := &fakeClient{responses: []*llm.ChatResponse{taskDoneResponse()}}
 	deps := newTestDeps(client)
