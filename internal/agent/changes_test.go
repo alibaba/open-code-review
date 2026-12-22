@@ -20,9 +20,10 @@ func TestChangeListAliases(t *testing.T) {
 		{OldPath: "", NewPath: "name\nwith newline", IsNew: true},
 		{OldPath: "", NewPath: "added", IsNew: true},
 	}
-	a := Agent{diffs: files}
-	if a.findDiff("renamed") != &files[0] || a.findDiff("/dev/null") != &files[2] {
-		t.Fatal("lookup must keep first occurrence")
+	direct := Agent{diffs: files, changes: newChangeList(files, 1)}
+	cached := Agent{diffs: files, changes: newChangeList(files, 2)}
+	if direct.changes.rows != nil || len(cached.changes.rows) != len(files) {
+		t.Fatal("only multi-group reviews should preformat rows")
 	}
 	for mask := 0; mask < 1<<len(files); mask++ {
 		var group []model.Diff
@@ -40,8 +41,11 @@ func TestChangeListAliases(t *testing.T) {
 				rows = append(rows, formatDiffEntry(d))
 			}
 		}
-		if got, want := a.buildChangeFilesExceptGroup(group), strings.Join(rows, "\n"); got != want {
-			t.Fatalf("mask %d: got %q, want %q", mask, got, want)
+		want := strings.Join(rows, "\n")
+		for _, a := range []*Agent{&direct, &cached} {
+			if got := a.buildChangeFilesExceptGroup(group); got != want {
+				t.Fatalf("mask %d, cached=%t: got %q, want %q", mask, a == &cached, got, want)
+			}
 		}
 	}
 }
