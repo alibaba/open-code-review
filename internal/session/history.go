@@ -454,16 +454,9 @@ func copyToolCalls(tcs []llm.ToolCall) []llm.ToolCall {
 
 // copyMessagesForJSON produces a JSON-friendly slice for persistence.
 func copyMessagesForJSON(msgs []llm.Message) any {
-	type msg struct {
-		Role          string         `json:"role"`
-		Content       any            `json:"content"`
-		ToolCallID    string         `json:"tool_call_id,omitempty"`
-		ToolCalls     []toolCallJSON `json:"tool_calls,omitempty"`
-		NativePayload any            `json:"native_payload,omitempty"`
-	}
-	out := make([]msg, 0, len(msgs))
+	out := make([]persistMsg, 0, len(msgs))
 	for _, m := range msgs {
-		out = append(out, msg{
+		out = append(out, persistMsg{
 			Role:          m.Role,
 			Content:       m.Content,
 			ToolCallID:    m.ToolCallID,
@@ -472,6 +465,17 @@ func copyMessagesForJSON(msgs []llm.Message) any {
 		})
 	}
 	return out
+}
+
+// persistMsg is the JSON-friendly projection of a message for session
+// persistence. It is shared between history.go (copyMessagesForJSON) and
+// persist.go (message blob interning).
+type persistMsg struct {
+	Role          string         `json:"role"`
+	Content       any            `json:"content"`
+	ToolCallID    string         `json:"tool_call_id,omitempty"`
+	ToolCalls     []toolCallJSON `json:"tool_calls,omitempty"`
+	NativePayload any            `json:"native_payload,omitempty"`
 }
 
 // A struct preserves the original ToolCall field order, unlike a sorted map.

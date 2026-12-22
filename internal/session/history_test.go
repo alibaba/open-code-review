@@ -409,9 +409,9 @@ func TestAppendTaskRecord_PersistsToolCallsAndNativePayload(t *testing.T) {
 			continue
 		}
 		found = true
-		reqMsgs, ok := r["messages"].([]any)
-		if !ok || len(reqMsgs) != 2 {
-			t.Fatalf("messages = %v", r["messages"])
+		reqMsgs := resolveMessageRefs(t, records, r)
+		if len(reqMsgs) != 2 {
+			t.Fatalf("messages = %v", reqMsgs)
 		}
 		assistantMsg, ok := reqMsgs[1].(map[string]any)
 		if !ok {
@@ -579,7 +579,8 @@ func TestAppendTaskRecord_PersistsToolCallExtraContent(t *testing.T) {
 			continue
 		}
 		found = true
-		payload, err := json.Marshal(r["messages"])
+		msgs := resolveMessageRefs(t, records, r)
+		payload, err := json.Marshal(msgs)
 		if err != nil {
 			t.Fatalf("marshal request messages: %v", err)
 		}

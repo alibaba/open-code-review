@@ -8,6 +8,7 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"fmt"
+	"hash/fnv"
 	"io"
 	"os"
 	"path/filepath"
@@ -39,10 +40,12 @@ type jsonlWriter struct {
 	scanPaths       []string
 	resumedFrom     string
 	analysisEnabled bool
+	isTrace         bool
 	file            *os.File
 	lockFile        *os.File
 	writer          *bufio.Writer
 	lastUUID        string // tracks chain of records via parentUuid
+	writtenBlobs    map[string]bool
 }
 
 // newJSONLWriter creates and opens a new JSONL writer for the given session.
@@ -60,9 +63,11 @@ func newJSONLWriter(sessionID, repoDir, gitBranch, model string, opts SessionOpt
 		scanPaths:       append([]string(nil), opts.ScanPaths...),
 		resumedFrom:     opts.ResumedFrom,
 		analysisEnabled: opts.AnalysisEnabled,
+		writtenBlobs:    make(map[string]bool),
 	}
 	var err error
 	if opts.tracePath != "" {
+		jw.isTrace = true
 		err = jw.openFile(opts.tracePath, os.O_EXCL)
 	} else {
 		err = jw.open()
@@ -263,6 +268,9 @@ func (jw *jsonlWriter) writeReviewItemRecord(recordType, filePath, oldPath, newP
 }
 
 // WriteLLMRequest writes a request entry with the resolved messages.
+// For non-grouping tasks, messages are stored as content-addressed blobs
+// referenced by message_refs to avoid quadratic JSONL growth. GroupingTask
+// keeps full inline messages because the viewer reads them directly.
 func (jw *jsonlWriter) WriteLLMRequest(filePath string, taskType TaskType, requestNo int, messages any) string {
 	uuid := generateUUID()
 
@@ -277,11 +285,64 @@ func (jw *jsonlWriter) WriteLLMRequest(filePath string, taskType TaskType, reque
 		"filePath":   filePath,
 		"taskType":   string(taskType),
 		"request_no": requestNo,
-		"messages":   messages,
 	}
+
+	if taskType == GroupingTask || jw.isTrace {
+		rec["messages"] = messages
+	} else if refs, ok := jw.internMessages(messages); ok {
+		rec["message_refs"] = refs
+	} else {
+		rec["messages"] = messages
+	}
+
 	jw.writeRecordLocked(rec)
 	jw.lastUUID = uuid
 	return uuid
+}
+
+// internMessages hashes each message and writes unseen ones as message_blob
+// records, returning the ordered list of blob IDs for the message slice.
+// The second return value is false when messages is not a []persistMsg,
+// in which case the caller should fall back to inline messages.
+func (jw *jsonlWriter) internMessages(messages any) ([]string, bool) {
+	msgs, ok := messages.([]persistMsg)
+	if !ok {
+		return nil, false
+	}
+	refs := make([]string, 0, len(msgs))
+	for _, m := range msgs {
+		id := jw.messageBlobID(m)
+		if !jw.writtenBlobs[id] {
+			jw.writtenBlobs[id] = true
+			jw.writeMessageBlobLocked(id, m)
+		}
+		refs = append(refs, id)
+	}
+	return refs, true
+}
+
+// messageBlobID computes a stable content hash for a message.
+func (jw *jsonlWriter) messageBlobID(m persistMsg) string {
+	data, err := json.Marshal(m)
+	if err != nil {
+		return fmt.Sprintf("err-%p", &m)
+	}
+	h := fnv.New64a()
+	h.Write(data)
+	return fmt.Sprintf("%016x", h.Sum64())
+}
+
+// writeMessageBlobLocked writes a message_blob record for a unique message.
+func (jw *jsonlWriter) writeMessageBlobLocked(id string, m persistMsg) {
+	uuid := generateUUID()
+	rec := map[string]any{
+		"uuid":      uuid,
+		"type":      "message_blob",
+		"sessionId": jw.sessionID,
+		"id":        id,
+		"message":   m,
+	}
+	jw.writeRecordLocked(rec)
 }
 
 // WriteLLMResponse writes a response entry with model, content, reasoning, tool calls, and usage.

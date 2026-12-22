@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alibaba/open-code-review/internal/llm"
 	"github.com/alibaba/open-code-review/internal/model"
 )
 
@@ -162,6 +163,38 @@ func readJSONLRecords(t *testing.T, path string) []map[string]any {
 		records = append(records, rec)
 	}
 	return records
+}
+
+// resolveMessageRefs reconstructs the full message slice from an llm_request
+// record that uses message_refs instead of inline messages. It builds a blob
+// index from all message_blob records in the same file.
+func resolveMessageRefs(t *testing.T, records []map[string]any, rec map[string]any) []any {
+	t.Helper()
+	refs, ok := rec["message_refs"].([]any)
+	if !ok {
+		if msgs, ok := rec["messages"].([]any); ok {
+			return msgs
+		}
+		t.Fatalf("record has neither message_refs nor messages")
+	}
+	blobs := make(map[string]any)
+	for _, r := range records {
+		if r["type"] != "message_blob" {
+			continue
+		}
+		id, _ := r["id"].(string)
+		blobs[id] = r["message"]
+	}
+	msgs := make([]any, 0, len(refs))
+	for _, ref := range refs {
+		id, _ := ref.(string)
+		msg, ok := blobs[id]
+		if !ok {
+			t.Fatalf("blob %s not found for message_ref", id)
+		}
+		msgs = append(msgs, msg)
+	}
+	return msgs
 }
 
 func TestSessionRecordsIncludeLLMSource(t *testing.T) {
@@ -582,5 +615,189 @@ func TestWholeRepoScanPathScopeResumeRoundTrip(t *testing.T) {
 	}
 	if err := state.ValidateScanOptions([]string{"internal/scan"}); err == nil {
 		t.Fatal("expected scoped resume mismatch")
+	}
+}
+
+func TestMessageBlobDeduplication(t *testing.T) {
+	setTestHome(t, t.TempDir())
+	repoDir := t.TempDir()
+	sh := New(repoDir, "main", "test-model", SessionOptions{ReviewMode: ReviewModeWorkspace})
+	fs := sh.GetOrCreateFileSession("file.go")
+
+	msgs := []llm.Message{
+		llm.NewTextMessage("user", "hello"),
+		llm.NewTextMessage("assistant", "hi there"),
+	}
+
+	// Append the same message set multiple times — blobs should be written once.
+	for i := 0; i < 5; i++ {
+		fs.AppendTaskRecord(MainTask, msgs)
+	}
+	sh.Finalize()
+
+	records := readJSONLRecords(t, sessionJSONLPath(t, repoDir, sh.SessionID))
+	blobCount := 0
+	requestCount := 0
+	for _, r := range records {
+		switch r["type"] {
+		case "message_blob":
+			blobCount++
+		case "llm_request":
+			requestCount++
+		}
+	}
+	if blobCount != 2 {
+		t.Errorf("blobCount = %d, want 2 (deduplicated)", blobCount)
+	}
+	if requestCount != 5 {
+		t.Errorf("requestCount = %d, want 5", requestCount)
+	}
+}
+
+func TestMessageBlobRoundTrip(t *testing.T) {
+	setTestHome(t, t.TempDir())
+	repoDir := t.TempDir()
+	sh := New(repoDir, "main", "test-model", SessionOptions{ReviewMode: ReviewModeWorkspace})
+	fs := sh.GetOrCreateFileSession("file.go")
+
+	toolCalls := []llm.ToolCall{{ID: "call_1", Type: "function", Function: llm.FunctionCall{Name: "code_search", Arguments: `{"q":"test"}`}}}
+	msgs := []llm.Message{
+		llm.NewTextMessage("user", "find something"),
+		llm.NewToolCallMessage("", toolCalls, llm.NativeTurn{}, ""),
+		llm.NewTextMessage("tool", "result data"),
+	}
+	fs.AppendTaskRecord(MainTask, msgs)
+	sh.Finalize()
+
+	records := readJSONLRecords(t, sessionJSONLPath(t, repoDir, sh.SessionID))
+	var requestRec map[string]any
+	for _, r := range records {
+		if r["type"] == "llm_request" {
+			requestRec = r
+			break
+		}
+	}
+	if requestRec == nil {
+		t.Fatal("no llm_request record found")
+	}
+
+	msgsResolved := resolveMessageRefs(t, records, requestRec)
+	if len(msgsResolved) != 3 {
+		t.Fatalf("resolved messages = %d, want 3", len(msgsResolved))
+	}
+
+	// Verify the tool call message has its tool_calls preserved.
+	toolMsg, ok := msgsResolved[1].(map[string]any)
+	if !ok {
+		t.Fatalf("tool message shape: %v", msgsResolved[1])
+	}
+	tcs, ok := toolMsg["tool_calls"].([]any)
+	if !ok || len(tcs) != 1 {
+		t.Fatalf("tool_calls = %v", toolMsg["tool_calls"])
+	}
+	tc, ok := tcs[0].(map[string]any)
+	if !ok {
+		t.Fatalf("tool call shape: %v", tcs[0])
+	}
+	if tc["id"] != "call_1" {
+		t.Errorf("tool call id = %v, want call_1", tc["id"])
+	}
+}
+
+func TestMessageBlobGroupingTaskKeepsInline(t *testing.T) {
+	setTestHome(t, t.TempDir())
+	repoDir := t.TempDir()
+	sh := New(repoDir, "main", "test-model", SessionOptions{ReviewMode: ReviewModeWorkspace})
+	fs := sh.GetOrCreateFileSession("file.go")
+
+	msgs := []llm.Message{llm.NewTextMessage("user", "group these")}
+	fs.AppendTaskRecord(GroupingTask, msgs)
+	sh.Finalize()
+
+	records := readJSONLRecords(t, sessionJSONLPath(t, repoDir, sh.SessionID))
+	blobCount := 0
+	for _, r := range records {
+		if r["type"] == "message_blob" {
+			blobCount++
+		}
+	}
+	if blobCount != 0 {
+		t.Errorf("GroupingTask should not create blobs, got %d", blobCount)
+	}
+
+	var found bool
+	for _, r := range records {
+		if r["type"] == "llm_request" {
+			found = true
+			if r["messages"] == nil {
+				t.Error("GroupingTask llm_request should have inline messages")
+			}
+			if r["message_refs"] != nil {
+				t.Error("GroupingTask llm_request should not have message_refs")
+			}
+		}
+	}
+	if !found {
+		t.Fatal("no llm_request record found")
+	}
+}
+
+func TestMessageBlobTraceKeepsInline(t *testing.T) {
+	setTestHome(t, t.TempDir())
+	repoDir := t.TempDir()
+	traceDir := t.TempDir()
+	sh := NewAnalysisTrace("report-1", traceDir, repoDir, "test-model", SessionOptions{ReviewMode: ReviewModeWorkspace})
+	fs := sh.GetOrCreateFileSession("file.go")
+
+	msgs := []llm.Message{llm.NewTextMessage("user", "trace test")}
+	fs.AppendTaskRecord(MainTask, msgs)
+	sh.Finalize()
+
+	tracePath := filepath.Join(traceDir, "trace.jsonl")
+	records := readJSONLRecords(t, tracePath)
+	blobCount := 0
+	for _, r := range records {
+		if r["type"] == "message_blob" {
+			blobCount++
+		}
+	}
+	if blobCount != 0 {
+		t.Errorf("trace should not create blobs, got %d", blobCount)
+	}
+
+	var found bool
+	for _, r := range records {
+		if r["type"] == "llm_request" {
+			found = true
+			if r["messages"] == nil {
+				t.Error("trace llm_request should have inline messages")
+			}
+		}
+	}
+	if !found {
+		t.Fatal("no llm_request record found in trace")
+	}
+}
+
+func TestMessageBlobDifferentMessagesDifferentIDs(t *testing.T) {
+	setTestHome(t, t.TempDir())
+	repoDir := t.TempDir()
+	sh := New(repoDir, "main", "test-model", SessionOptions{ReviewMode: ReviewModeWorkspace})
+	fs := sh.GetOrCreateFileSession("file.go")
+
+	fs.AppendTaskRecord(MainTask, []llm.Message{llm.NewTextMessage("user", "message A")})
+	fs.AppendTaskRecord(MainTask, []llm.Message{llm.NewTextMessage("user", "message B")})
+	sh.Finalize()
+
+	records := readJSONLRecords(t, sessionJSONLPath(t, repoDir, sh.SessionID))
+	ids := make(map[string]bool)
+	for _, r := range records {
+		if r["type"] == "message_blob" {
+			id, _ := r["id"].(string)
+			ids[id] = true
+		}
+	}
+	if len(ids) != 2 {
+		t.Errorf("distinct messages should produce 2 blob IDs, got %d", len(ids))
 	}
 }
