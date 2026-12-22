@@ -8,7 +8,6 @@ package viewer
 
 import (
 	"bufio"
-	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -127,12 +126,10 @@ func ListSessions(root, encodedRepo string) ([]SessionSummary, error) {
 		if !strings.HasSuffix(e.Name(), ".jsonl") {
 			continue
 		}
-		sessionID := strings.TrimSuffix(e.Name(), ".jsonl")
 		s, err := peekSession(filepath.Join(repoDir, e.Name()))
 		if err != nil {
 			continue // skip unreadable files
 		}
-		s.SessionID = sessionID
 		summaries = append(summaries, s)
 	}
 
@@ -151,10 +148,9 @@ func ListSessions(root, encodedRepo string) ([]SessionSummary, error) {
 	return summaries, nil
 }
 
-// peekSession reads the first record, all review_item records (for comment
-// count), and the last record of a JSONL file.
+// peekSession checks record IDs without building the full conversation.
 func peekSession(path string) (SessionSummary, error) {
-	summary := SessionSummary{Aborted: true}
+	summary := SessionSummary{SessionID: strings.TrimSuffix(filepath.Base(path), ".jsonl"), Aborted: true}
 	var err error
 	summary.Running, summary.Aborted, err = session.ReadWithLiveness(path, func(reader io.Reader) (bool, error) {
 		readErr := peekRecords(reader, &summary)
@@ -165,39 +161,54 @@ func peekSession(path string) (SessionSummary, error) {
 
 func peekRecords(reader io.Reader, summary *SessionSummary) error {
 	var lastLine []byte
-	readErr := readJSONLLines(reader, func(line []byte) error {
+	err := readSessionRecords(reader, summary.SessionID, func(line []byte, header recordHeader) {
 		lastLine = line
-
-		if summary.Timestamp.IsZero() {
+		switch header.Type {
+		case "session_start":
 			var rec map[string]any
-			if err := json.Unmarshal(line, &rec); err != nil {
-				return nil
+			if json.Unmarshal(line, &rec) == nil {
+				applySessionStart(summary, rec)
 			}
-			applySessionStart(summary, rec)
-			return nil
+		case "review_item_done", "review_item_reused":
+			var rec struct{ Comments []json.RawMessage }
+			if json.Unmarshal(line, &rec) == nil {
+				summary.CommentCount += len(rec.Comments)
+			}
 		}
+	})
+	if err != nil {
+		return err
+	}
+	if len(lastLine) > 0 {
+		var rec map[string]any
+		if json.Unmarshal(lastLine, &rec) == nil && rec["type"] == "session_end" {
+			applySessionEnd(summary, rec)
+		}
+	}
+	return nil
+}
 
-		// Count comments from review_item_done/reused records
-		if len(line) > 0 && (bytes.Contains(line, []byte(`"review_item_done"`)) || bytes.Contains(line, []byte(`"review_item_reused"`))) {
-			var rec map[string]any
-			if err := json.Unmarshal(line, &rec); err == nil {
-				if comments, ok := rec["comments"].([]any); ok {
-					summary.CommentCount += len(comments)
-				}
-			}
+type recordHeader struct {
+	Type      string
+	SessionID string `json:"sessionId"`
+	FilePath  string
+	TaskType  TaskType
+	RequestNo int `json:"request_no"`
+}
+
+// A nil visitor checks the record IDs without collecting any report content.
+func readSessionRecords(reader io.Reader, sessionID string, visit func([]byte, recordHeader)) error {
+	return readJSONLLines(reader, func(line []byte) error {
+		var header recordHeader
+		err := json.Unmarshal(line, &header)
+		if header.SessionID != "" && header.SessionID != sessionID {
+			return fmt.Errorf("%w: %s", session.ErrSessionNotFound, sessionID)
+		}
+		if err == nil && visit != nil {
+			visit(line, header)
 		}
 		return nil
 	})
-
-	if len(lastLine) > 0 {
-		var rec map[string]any
-		if err := json.Unmarshal(lastLine, &rec); err == nil {
-			if typ, _ := rec["type"].(string); typ == "session_end" {
-				applySessionEnd(summary, rec)
-			}
-		}
-	}
-	return readErr
 }
 
 // readJSONLLines visits each physical JSONL record without bufio.Scanner's
@@ -482,7 +493,10 @@ func LoadSession(root, encodedRepo, sessionID string) (*ViewSession, error) {
 	running, aborted, err := session.ReadWithLiveness(path, func(reader io.Reader) (bool, error) {
 		var readErr error
 		vs, readErr = readSession(reader, sessionID)
-		return readErr == nil && !vs.Summary.Aborted, readErr
+		if readErr != nil {
+			return false, readErr
+		}
+		return !vs.Summary.Aborted, nil
 	})
 	if err != nil {
 		return nil, err
@@ -497,20 +511,7 @@ func readSession(reader io.Reader, sessionID string) (*ViewSession, error) {
 	fileIndex := make(map[string]*FileGroup)
 	markOccurrences := make(map[string]int)
 
-	readErr := readJSONLLines(reader, func(line []byte) error {
-		var header struct {
-			Type      string
-			SessionID string `json:"sessionId"`
-			FilePath  string
-			TaskType  TaskType
-			RequestNo int `json:"request_no"`
-		}
-		if json.Unmarshal(line, &header) != nil {
-			return nil
-		}
-		if sessionID != "" && header.SessionID != "" && header.SessionID != sessionID {
-			return fmt.Errorf("%w: %s", session.ErrSessionNotFound, sessionID)
-		}
+	readErr := readSessionRecords(reader, sessionID, func(line []byte, header recordHeader) {
 		if header.Type == "llm_request" {
 			card := &TaskCard{TaskType: header.TaskType, RequestNo: header.RequestNo}
 			if header.TaskType == GroupingTask {
@@ -527,11 +528,11 @@ func readSession(reader io.Reader, sessionID string) (*ViewSession, error) {
 			}
 			group.Tasks[header.TaskType] = append(group.Tasks[header.TaskType], card)
 			vs.requests = append(vs.requests, card)
-			return nil
+			return
 		}
 		var rec map[string]any
 		if err := json.Unmarshal(line, &rec); err != nil {
-			return nil // skip malformed lines
+			return // skip malformed lines
 		}
 		switch header.Type {
 		case "session_start":
@@ -703,7 +704,6 @@ func readSession(reader io.Reader, sessionID string) (*ViewSession, error) {
 		case "session_end":
 			applySessionEnd(&vs.Summary, rec)
 		}
-		return nil
 	})
 	if readErr != nil {
 		return nil, readErr

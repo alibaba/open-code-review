@@ -114,14 +114,8 @@ func handleAnalysis(w http.ResponseWriter, r *http.Request, root, repo, id strin
 		return
 	}
 	defer file.Close()
-	var start map[string]any
-	if err := json.NewDecoder(file).Decode(&start); err != nil || start["type"] != "session_start" {
-		http.NotFound(w, r)
-		return
-	}
 	summary := SessionSummary{SessionID: id}
-	applySessionStart(&summary, start)
-	if !summary.AnalysisEnabled {
+	if err := peekRecords(file, &summary); err != nil || !summary.AnalysisEnabled {
 		http.NotFound(w, r)
 		return
 	}
@@ -140,16 +134,25 @@ func handleAnalysis(w http.ResponseWriter, r *http.Request, root, repo, id strin
 			return
 		}
 		defer file.Close()
+		// Only serve the checked prefix, even if the writer appends more records.
+		if err := readSessionRecords(file, id, nil); err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		size, err := file.Seek(0, io.SeekCurrent)
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-		io.Copy(w, file)
+		io.Copy(w, io.NewSectionReader(file, 0, size))
 		return
 	}
 	page := readAnalysis(directory, id)
 	if directory != nil {
 		if trace, err := directory.Open("trace.jsonl"); err == nil {
 			defer trace.Close()
-			// Analysis traces can use an ID independent of the review session.
-			if conversation, err := readSession(trace, ""); err == nil {
+			if conversation, err := readSession(trace, id); err == nil {
 				page.HasTrace = true
 				page.Requests = conversation.requests
 			}

@@ -65,7 +65,8 @@ func CheckSessionRepo(repoDir, sessionID string) error {
 }
 
 // CheckRecordedRepo requires a recorded checkout for repository-scoped reads.
-// A storage directory alone cannot identify a checkout.
+// It returns ErrSessionUnverifiable for a missing cwd and ErrSessionOtherRepo
+// for a different checkout.
 func CheckRecordedRepo(repoDir, sessionID, recorded string) error {
 	if recorded == "" {
 		return fmt.Errorf("%w: %s", ErrSessionUnverifiable, sessionID)
