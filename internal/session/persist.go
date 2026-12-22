@@ -215,11 +215,15 @@ func (jw *jsonlWriter) WriteSessionStart(startTime time.Time) string {
 
 	jw.mu.Lock()
 	defer jw.mu.Unlock()
-	jw.writeRecordLocked(rec)
+	if err := jw.writeRecordLocked(rec); err != nil {
+		fmt.Printf("[ocr session] failed to write session_start: %v\n", err)
+	}
 	// Flush now so a reader can see the run, and its metadata, before the
 	// first checkpoint. The buffer would otherwise hold this record through
 	// a long model request.
-	jw.writer.Flush()
+	if jw.writer != nil {
+		jw.writer.Flush()
+	}
 	jw.lastUUID = uuid
 	return uuid
 }
@@ -265,7 +269,9 @@ func (jw *jsonlWriter) writeReviewItemRecord(recordType, filePath, oldPath, newP
 	if errorMsg != "" {
 		rec["error"] = errorMsg
 	}
-	jw.writeRecordLocked(rec)
+	if err := jw.writeRecordLocked(rec); err != nil {
+		fmt.Printf("[ocr session] failed to write %s: %v\n", recordType, err)
+	}
 	if jw.writer != nil {
 		jw.writer.Flush()
 	}
@@ -302,7 +308,9 @@ func (jw *jsonlWriter) WriteLLMRequest(filePath string, taskType TaskType, reque
 		rec["messages"] = messages
 	}
 
-	jw.writeRecordLocked(rec)
+	if err := jw.writeRecordLocked(rec); err != nil {
+		fmt.Printf("[ocr session] failed to write llm_request: %v\n", err)
+	}
 	jw.lastUUID = uuid
 	return uuid
 }
@@ -395,7 +403,9 @@ func (jw *jsonlWriter) WriteLLMResponse(filePath string, taskType TaskType, cont
 	if nativePayload != nil {
 		rec["native_payload"] = nativePayload
 	}
-	jw.writeRecordLocked(rec)
+	if err := jw.writeRecordLocked(rec); err != nil {
+		fmt.Printf("[ocr session] failed to write llm_response: %v\n", err)
+	}
 	jw.lastUUID = uuid
 	return uuid
 }
@@ -421,7 +431,9 @@ func (jw *jsonlWriter) WriteLLMError(filePath string, taskType TaskType, request
 	if jw.llmSource != "" {
 		rec["llmSource"] = jw.llmSource
 	}
-	jw.writeRecordLocked(rec)
+	if err := jw.writeRecordLocked(rec); err != nil {
+		fmt.Printf("[ocr session] failed to write llm_error: %v\n", err)
+	}
 	jw.lastUUID = uuid
 	return uuid
 }
@@ -446,7 +458,9 @@ func (jw *jsonlWriter) WriteToolCall(filePath string, taskType TaskType, toolNam
 		"ok":          ok,
 		"duration_ms": duration.Milliseconds(),
 	}
-	jw.writeRecordLocked(rec)
+	if err := jw.writeRecordLocked(rec); err != nil {
+		fmt.Printf("[ocr session] failed to write tool_call: %v\n", err)
+	}
 	jw.lastUUID = uuid
 	return uuid
 }
@@ -473,7 +487,9 @@ func (jw *jsonlWriter) WriteResumeLineage(l *ResumeLineage) string {
 		"target_provider": l.TargetProvider,
 		"target_model":    l.TargetModel,
 	}
-	jw.writeRecordLocked(rec)
+	if err := jw.writeRecordLocked(rec); err != nil {
+		fmt.Printf("[ocr session] failed to write resume_lineage: %v\n", err)
+	}
 	// Flushed like the checkpoint records are, and for the same reason: the point
 	// of lineage is to survive a run that dies. Left buffered it would only reach
 	// disk when the first item completes, which is exactly the window where a run
