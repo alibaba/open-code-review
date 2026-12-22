@@ -625,6 +625,106 @@ async function testNoCommentsStickyUpdate() {
   assert.match(github.updatedComments[0].body, /All clear\./);
 }
 
+// summary_on_empty=false: a clean zero-finding run posts no summary comment.
+// Only a provably clean run is suppressed (no warnings, terminal state
+// complete or skipped); an existing sticky summary is still updated in place,
+// since an edit sends no email and leaving it would keep showing the previous
+// run's findings.
+async function testSummaryOnEmptyFalseSuppressesCleanZeroFindings() {
+  const result = {
+    comments: [],
+    message: "All clear.",
+    manifest: { terminal_state: "complete" },
+  };
+
+  const { github, outputs } = await run({
+    result,
+    opts: { stickySummary: true, summaryOnEmpty: false },
+  });
+
+  assert.strictEqual(github.issueComments.length, 0, "no summary comment created");
+  assert.strictEqual(github.updatedComments.length, 0, "nothing updated in place");
+  assert.strictEqual(outputs.summary_comment_url, "");
+}
+
+async function testSummaryOnEmptyFalseStillUpdatesExistingStickySummary() {
+  const existing = [{ id: 9, body: `${SUMMARY_MARKER}\nold findings`, user: { login: "github-actions[bot]" } }];
+  const result = {
+    comments: [],
+    message: "All clear.",
+    manifest: { terminal_state: "complete" },
+  };
+
+  const { github, outputs } = await run({
+    result,
+    githubOpts: { existingSummary: existing },
+    opts: { stickySummary: true, summaryOnEmpty: false },
+  });
+
+  assert.strictEqual(github.issueComments.length, 0, "no new comment created");
+  assert.strictEqual(github.updatedComments.length, 1, "existing summary updated in place");
+  assert.match(github.updatedComments[0].body, /All clear\./);
+  assert.strictEqual(outputs.summary_comment_url, "http://ex/u1");
+}
+
+async function testSummaryOnEmptyFalseSuppressesSkippedRun() {
+  const result = {
+    comments: [],
+    message: "Review skipped: no items were selected.",
+    manifest: { terminal_state: "skipped" },
+  };
+
+  const { github } = await run({
+    result,
+    opts: { stickySummary: false, summaryOnEmpty: false },
+  });
+
+  assert.strictEqual(github.issueComments.length, 0, "a skipped run posts nothing");
+}
+
+async function testSummaryOnEmptyFalseStillPostsWithWarnings() {
+  const warnings = [{ file: "a.go", type: "review_limit_reached", message: "budget reached" }];
+  const result = {
+    comments: [],
+    warnings,
+    manifest: { terminal_state: "complete" },
+  };
+
+  const { github } = await run({
+    result,
+    opts: { stickySummary: false, summaryOnEmpty: false },
+  });
+
+  assert.strictEqual(github.issueComments.length, 1, "warnings must still be surfaced");
+  assert.match(github.issueComments[0].body, /No comments generated\. See warnings below\./);
+}
+
+async function testSummaryOnEmptyFalseStillPostsPartialReview() {
+  const result = {
+    comments: [],
+    message: "Partial review finished.",
+    manifest: { terminal_state: "partial" },
+  };
+
+  const { github } = await run({
+    result,
+    opts: { stickySummary: false, summaryOnEmpty: false },
+  });
+
+  assert.strictEqual(github.issueComments.length, 1, "a partial review still posts");
+}
+
+async function testSummaryOnEmptyFalseStillPostsWithoutParseableState() {
+  const result = { comments: [], message: "All clear." };
+
+  const { github } = await run({
+    result,
+    opts: { stickySummary: false, summaryOnEmpty: false },
+  });
+
+  assert.strictEqual(github.issueComments.length, 1, "an unknown state may be partial; still posts");
+}
+
 // A zero-finding run still has to show result.warnings. This branch used to
 // post result.message under a check mark and return, so the warning list the
 // findings path renders with formatWarnings never reached the summary. With
@@ -3025,6 +3125,12 @@ async function main() {
   await testNonStickyFallbackAllSuccessStillPostsSummary();
   await testNoCommentsStickyUpdate();
   await testZeroFindingSummaryRendersWarnings();
+  await testSummaryOnEmptyFalseSuppressesCleanZeroFindings();
+  await testSummaryOnEmptyFalseStillUpdatesExistingStickySummary();
+  await testSummaryOnEmptyFalseSuppressesSkippedRun();
+  await testSummaryOnEmptyFalseStillPostsWithWarnings();
+  await testSummaryOnEmptyFalseStillPostsPartialReview();
+  await testSummaryOnEmptyFalseStillPostsWithoutParseableState();
   await testZeroFindingWarningsPreserveSummaryOwnership();
   await testZeroFindingWarningsDoNotBlockCheckpoint();
   await testReviewCoverage();

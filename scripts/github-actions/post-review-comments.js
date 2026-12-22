@@ -92,6 +92,7 @@ async function runPostReviewComments({
   stderrPath = "/tmp/ocr-stderr.log",
   reviewExitCode = 0,
   stickySummary = true,
+  summaryOnEmpty = true,
   incremental = false,
   incrementalOverlapMode = "legacy",
   incrementalOverlapThreshold = DEFAULT_OVERLAP_THRESHOLD,
@@ -368,6 +369,41 @@ async function runPostReviewComments({
     // A clean run is still a complete run: this path advances the checkpoint.
     // Warnings are not an input to that decision.
     const summary = heading ? findingCount(0, heading, scopeNote) : `${icon} **OpenCodeReview**: ${message}${scopeNote}`;
+    // summary_on_empty=false: a clean run with no findings (or nothing
+    // selected) posts no new summary. GitHub emails every watcher on comment
+    // create, and this comment asks nobody to do anything; the outcome stays
+    // in the job log and the stats outputs. Only a provably clean run is
+    // suppressed: without warnings AND with a terminal state of "complete" or
+    // "skipped". A run without a parseable state may be partial, so it still
+    // posts. A sticky summary is still updated in place — an edit sends no
+    // email, and leaving it would keep showing the previous run's findings.
+    // No new comment also means no checkpoint advance (the marker lives in
+    // the summary), so the next run reviews the full range, the same as today
+    // when the summary is missing.
+    const terminalState = result.manifest?.terminal_state || result.status;
+    if (!summaryOnEmpty && !warningBlock && (terminalState === "complete" || terminalState === "skipped")) {
+      log("summary_on_empty=false: clean run with no findings; suppressing the summary comment.");
+      const updated = await postSummary({
+        github,
+        owner,
+        repo,
+        prNumber,
+        body: `${SUMMARY_MARKER}\n${summary}`,
+        sections: [warningBlock],
+        suffix: appendCheckpoint("", result.manifest),
+        runTag: summaryRunTag,
+        details,
+        sticky: stickySummary,
+        onlyUpdateExisting: true,
+        canPublish,
+        preserveMarker,
+        appSlug,
+        resolveSelfLogin: authenticatedLogin,
+        log,
+      });
+      stats.summaryUrl = updated?.url || "";
+      return finishPublication();
+    }
     const posted = await postSummary({
       github,
       owner,
@@ -1141,6 +1177,10 @@ async function writeSummaryComment({
 
 async function postSummary(options) {
   const existing = options.sticky ? await findExistingSummaryComment(options) : null;
+  // onlyUpdateExisting: never create a summary comment; rewrite an existing
+  // sticky one in place or do nothing (summary_on_empty=false on a clean
+  // zero-finding run).
+  if (options.onlyUpdateExisting && !existing) return null;
   return writeSummaryComment(options, existing);
 }
 
