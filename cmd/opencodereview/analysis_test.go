@@ -456,6 +456,20 @@ func TestReviewWithAnalysisHTTP(test *testing.T) {
 				if bytes.Contains(data, []byte(`"analysis_raw":`)) || payload.Analysis != nil || payload.AnalysisMeta != nil || payload.ReviewStatus != "" || payload.SchemaVersion != "" || analysisCalls.Load() != 0 {
 					test.Fatalf("default review changed: %s", data)
 				}
+				// partialAnalysisCheckout commits only a.go; retryTestRepo's change commit touches all four files.
+				wantSelected := map[string]bool{"a.go": true, "b.go": true, "c.go": true, "d.go": true}
+				if fixture.partialClone {
+					wantSelected = map[string]bool{"a.go": true}
+				}
+				selected := make(map[string]bool, len(wantSelected))
+				if payload.Manifest != nil {
+					for _, item := range payload.Manifest.Coverage.Selected {
+						selected[item.Path] = true
+					}
+				}
+				if !reflect.DeepEqual(selected, wantSelected) {
+					test.Fatalf("default review selection: %s", data)
+				}
 				return
 			}
 			if payload.SchemaVersion != "ocr.review-with-analysis/v2" || payload.Analysis == nil || payload.AnalysisRaw == nil || payload.AnalysisMeta == nil || payload.Manifest == nil || payload.ReviewStatus != string(payload.Manifest.TerminalState) {

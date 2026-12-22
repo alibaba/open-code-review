@@ -430,9 +430,11 @@ runs:
       with:
         # Checkout the trusted base, not the PR head. Full commit and tree
         # history is kept so merge-base works, while historical file contents
-        # (blobs) are omitted and fetched on demand from the promisor remote
-        # (origin) by later `git fetch` and `ocr review`, so untrusted PR files
-        # are never materialized into the working tree.
+        # (blobs) are omitted. The later `git fetch` steps (the PR head fetch
+        # and the base ref fetch) inherit this blobless filter and fetch no
+        # blobs; `ocr review` fetches only the blobs it reads, on demand from
+        # the promisor remote (origin). Untrusted PR files are never
+        # materialized into the working tree.
         fetch-depth: 0
         filter: blob:none
 

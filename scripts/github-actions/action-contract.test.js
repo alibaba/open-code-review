@@ -1939,18 +1939,32 @@ function testCheckoutBaseKeepsPinnedFullHistoryBloblessCheckout() {
   );
   assert.match(
     code,
-    /^\s+fetch-depth:\s*0\s*(?:#.*)?$/m,
+    /^\s+fetch-depth:\s*(?:0|"0"|'0')\s*(?:#.*)?$/m,
     "Checkout base must fetch the full history (fetch-depth: 0) so merge-base and range reviews resolve"
   );
   assert.match(
     code,
-    /^\s+filter:\s*blob:none\s*(?:#.*)?$/m,
+    /^\s+filter:\s*(?:blob:none|"blob:none"|'blob:none')\s*(?:#.*)?$/m,
     "Checkout base must request a blobless partial clone (filter: blob:none)"
   );
   assert.doesNotMatch(
     code,
     /^\s+ref:\s*/m,
     "Checkout base must never check out the PR head (no ref: in the step)"
+  );
+  assert.doesNotMatch(
+    code,
+    /^\s+if:/m,
+    "Checkout base must run unconditionally (no if: key in the step)"
+  );
+  const stepIndexes = ["Checkout base", "Fetch PR head (fork-safe)", "Compute merge-base"].map((name) => {
+    const step = stepNamed(name);
+    assert.ok(step, `action.yml must retain the ${name} step`);
+    return step.index;
+  });
+  assert.ok(
+    stepIndexes[0] < stepIndexes[1] && stepIndexes[1] < stepIndexes[2],
+    "Checkout base must run before Fetch PR head (fork-safe), which must run before Compute merge-base"
   );
 }
 
@@ -1965,10 +1979,13 @@ function testExampleReadmeDocumentsBloblessCheckout() {
     /blobless/i,
     "GitHub Actions README must describe the checkout as blobless"
   );
+  // `on demand` alone also matches unrelated prose (comment-triggered
+  // re-reviews), so the on-demand fetching must be tied to the blobless
+  // checkout on the same line.
   assert.match(
     EXAMPLE_README_TEXT,
-    /on[\s-]+demand/i,
-    "GitHub Actions README must explain that blobs are fetched on demand"
+    /blobless[^\n]*\bon[\s-]+demand\b|\bon[\s-]+demand\b[^\n]*blobless/i,
+    "GitHub Actions README must explain that the blobless checkout fetches blobs on demand"
   );
 }
 
