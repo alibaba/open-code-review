@@ -1925,7 +1925,7 @@ function rawStepBlock(name) {
 function testCheckoutBaseKeepsPinnedFullHistoryBloblessCheckout() {
   const block = rawStepBlock("Checkout base");
   // Comments are YAML prose, not step configuration; a `ref:` mentioned there
-  // does not check anything out, and a real `ref:` key never hide in one.
+  // does not check anything out, and a real `ref:` key cannot hide in one.
   const code = block
     .split(/\r?\n/)
     .filter((line) => !/^\s*#/.test(line))
