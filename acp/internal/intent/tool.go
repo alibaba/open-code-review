@@ -77,7 +77,7 @@ const submitIntentParameters = `{
     "extra": {
       "type": "array",
       "items": {"type": "string"},
-      "description": "Optional review/scan flags. review: --effort, --no-filter, --background, --background-file. scan: --batch, --no-plan, --no-dedup, --no-summary, --background. Do not invent flags."
+      "description": "Optional review/scan flags. review: --effort, --no-filter, --background, --background-file, --exclude <comma-separated glob patterns>. scan: --batch, --no-plan, --no-dedup, --no-summary, --background. Do not invent flags."
     },
     "question": {"type": "string", "description": "Required for clarify. Write in the language of the current user request, unless the user explicitly requests another response language."},
     "missing": {
@@ -109,7 +109,9 @@ Rules:
 - Greetings and unrelated conversation are out of scope: give a brief, friendly reason and a useful /review or /scan hint in the user's language; do not start a review or switch to general chat.
 - Submit executable intent through the tool fields, never as a shell command. Never invent flags. Only the flags listed in the extra field description are allowed.
 - If user-facing guidance includes a slash command, use /review --commit <ref> for one commit, /review --from <ref> --to <ref> for a range, or /review for workspace changes. There is no /review commit subcommand.
-- review workspace: review the current change set (staged, unstaged and untracked). This is the default for "review my changes".
+- review workspace: review the current change set (staged, unstaged and untracked). Workspace reviews always include untracked files. This is the default for "review my changes".
+- When the user names files, directories or glob patterns to leave out, forward them in extra as one --exclude value, for example ["--exclude", "notes/,drafts/**"]. Do not silently drop the exclusion and review the wider change set.
+- The CLI cannot review tracked changes only or drop all untracked files. When the user narrows the review that way ("only tracked edits", "leave the untracked files out"), use reject with a short reason and a hint that keeps the literal form /review --exclude <patterns>.
 - review range: compare two refs. Both "from" and "to" are required.
 - review commit: review one commit. "commit" is required.
 - "latest commit", "most recent commit", and "last commit" without another target mean HEAD, the current checkout's latest commit, including a detached HEAD. Do not ask for a SHA when this target is already clear. These requests select a single commit, not workspace changes or a range. Apply this meaning in every user language.

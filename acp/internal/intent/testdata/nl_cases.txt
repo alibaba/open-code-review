@@ -66,6 +66,16 @@ input: 扫描整个仓库
 reply: {"action":"scan","scan":{}}
 argv: scan --format json --audience human --color never
 
+-- review workspace excluding named paths
+input: 评审当前改动，但不要包含 notes 目录里的内容
+reply: {"action":"review","review":{"type":"workspace"},"extra":["--exclude","notes/"]}
+argv: review --exclude=notes/** --format json --audience human --color never
+
+-- reject tracked-only review
+input: 只评审已跟踪文件的改动，未跟踪的文件不要看
+reply: {"action":"reject","reason":"the CLI cannot review tracked changes only","hint":"Use /review --exclude <patterns> to leave named paths out, or /review for the whole change set."}
+kind: reject
+
 -- clarify missing refs
 input: 比较两个分支
 reply: {"action":"clarify","question":"Which two refs should I compare?","missing":["from","to"],"review":{"type":"range"}}

@@ -85,6 +85,31 @@ func TestNaturalLatestCommitInstructionsAndValidation(t *testing.T) {
 	}
 }
 
+func TestNaturalWorkspaceScopeInstructions(t *testing.T) {
+	llm := &fakeLLM{call: intentCall(t, workspaceCallJSON)}
+	r, err := newTestParser(llm, nil).Parse(context.Background(), "review my changes", NewState())
+	if err != nil || r.Kind != KindIntent || llm.calls != 1 {
+		t.Fatalf("parse = %+v, %v", r, err)
+	}
+	// Workspace scope: untracked files are always included, named exclusions
+	// are forwarded instead of dropped, and tracked-only constraints are
+	// rejected with the literal slash form instead of running wider.
+	for _, required := range []string{
+		"Workspace reviews always include untracked files",
+		"one --exclude value",
+		"Do not silently drop the exclusion",
+		"cannot review tracked changes only",
+		"/review --exclude <patterns>",
+	} {
+		if !strings.Contains(llm.lastReq.System, required) {
+			t.Errorf("model instructions missing %q", required)
+		}
+	}
+	if !strings.Contains(string(llm.lastReq.Tool.Parameters), "--exclude") {
+		t.Error("extra field schema does not document --exclude")
+	}
+}
+
 func TestNaturalIntents(t *testing.T) {
 	tests := []struct {
 		name  string

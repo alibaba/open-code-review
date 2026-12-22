@@ -228,6 +228,10 @@ func TestBuildReviewArgsExtraWhitelist(t *testing.T) {
 		{"boolean no-filter invalid inline", []string{"--no-filter=maybe"}, true},
 		{"background with value", []string{"--background", "review the auth path"}, false},
 		{"background-file with value", []string{"--background-file", "spec.md"}, false},
+		{"exclude with value", []string{"--exclude", "notes/**"}, false},
+		{"exclude inline value", []string{"--exclude=notes/**"}, false},
+		{"exclude missing value", []string{"--exclude"}, true},
+		{"exclude value looks like flag", []string{"--exclude", "--no-filter"}, true},
 		// A value that looks like a flag is rejected rather than consumed, so a
 		// typo'd invocation cannot silently swallow the following flag.
 		{"effort value looks like flag", []string{"--effort", "--no-filter"}, true},
@@ -267,6 +271,42 @@ func TestBuildReviewArgsExtraWhitelist(t *testing.T) {
 			_, err := BuildReviewArgs(&intent)
 			if (err != nil) != tt.wantErr {
 				t.Errorf("BuildReviewArgs(Extra=%v) error = %v, wantErr %v", tt.extra, err, tt.wantErr)
+			}
+		})
+	}
+}
+
+// TestBuildReviewArgsMergesExcludeFlags pins the deterministic --exclude
+// handling. The CLI binds --exclude with a scalar StringVar, so repeated
+// occurrences must merge into one comma-joined value instead of relying on
+// last-wins, values split on commas and trim like the CLI's splitPaths, and
+// a trailing-slash directory pattern is normalized to <dir>/** because
+// doublestar.Match compares whole file paths and "notes/" matches none.
+func TestBuildReviewArgsMergesExcludeFlags(t *testing.T) {
+	tests := []struct {
+		name  string
+		extra []string
+		want  []string
+	}{
+		{"single separated", []string{"--exclude", "notes/"}, []string{"review", "--exclude=notes/**", "--format", "json", "--audience", "human", "--color", "never"}},
+		{"single inline", []string{"--exclude=notes/**"}, []string{"review", "--exclude=notes/**", "--format", "json", "--audience", "human", "--color", "never"}},
+		{"repeated occurrences merge", []string{"--exclude", "notes/", "--exclude", "drafts/**"}, []string{"review", "--exclude=notes/**,drafts/**", "--format", "json", "--audience", "human", "--color", "never"}},
+		{"comma split and trim", []string{"--exclude", " a , b/** "}, []string{"review", "--exclude=a,b/**", "--format", "json", "--audience", "human", "--color", "never"}},
+		{"directory pattern gains glob", []string{"--exclude", "a/b/"}, []string{"review", "--exclude=a/b/**", "--format", "json", "--audience", "human", "--color", "never"}},
+		{"empty parts drop the flag", []string{"--exclude", ", ,"}, []string{"review", "--format", "json", "--audience", "human", "--color", "never"}},
+		{"empty inline drops the flag", []string{"--exclude="}, []string{"review", "--format", "json", "--audience", "human", "--color", "never"}},
+		{"other flags keep their order", []string{"--no-filter", "--exclude", "notes/", "--effort", "high"}, []string{"review", "--no-filter", "--exclude=notes/**", "--effort", "high", "--format", "json", "--audience", "human", "--color", "never"}},
+		{"without exclude nothing changes", []string{"--effort", "low"}, []string{"review", "--effort", "low", "--format", "json", "--audience", "human", "--color", "never"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			intent := ReviewIntent{Type: ReviewTypeWorkspace, Extra: tt.extra}
+			got, err := BuildReviewArgs(&intent)
+			if err != nil {
+				t.Fatalf("BuildReviewArgs: %v", err)
+			}
+			if !reflect.DeepEqual(got, tt.want) {
+				t.Fatalf("argv = %v, want %v", got, tt.want)
 			}
 		})
 	}

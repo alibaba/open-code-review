@@ -67,6 +67,9 @@ var reviewExtraFlags = map[string]extraFlagSpec{
 	"--no-filter":       {},
 	"--background":      {takesValue: true},
 	"--background-file": {takesValue: true},
+	// The CLI binds --exclude with a scalar StringVar (last occurrence wins),
+	// so BuildReviewArgs merges repeated occurrences before forwarding.
+	"--exclude": {takesValue: true},
 }
 
 // scanExtraFlags is the whitelist for ScanIntent.Extra. It matches the flags
@@ -126,7 +129,7 @@ func BuildReviewArgs(intent *ReviewIntent) ([]string, error) {
 	if err := validateExtra(intent.Extra, reviewExtraFlags); err != nil {
 		return nil, err
 	}
-	args = append(args, intent.Extra...)
+	args = append(args, mergeExcludeExtra(intent.Extra)...)
 	args = append(args, fixedArgs...)
 
 	return args, nil
@@ -228,6 +231,87 @@ func validateExtra(extra []string, allowed map[string]extraFlagSpec) error {
 		}
 	}
 	return nil
+}
+
+// mergeExcludeExtra collapses repeated --exclude occurrences into one
+// comma-joined value at the position of the first. The OCR CLI binds
+// --exclude with a scalar StringVar, so pflag keeps only the last occurrence:
+// forwarding repeated flags verbatim would silently drop every pattern but
+// one. validateExtra has already accepted every token, so each --exclude seen
+// here is known to carry exactly one value, inline or in the following token.
+func mergeExcludeExtra(extra []string) []string {
+	var patterns []string
+	first := -1
+	for i := 0; i < len(extra); i++ {
+		name, inline, hasInline := splitFlagValue(extra[i])
+		if name != "--exclude" {
+			continue
+		}
+		if first < 0 {
+			first = i
+		}
+		value := inline
+		if !hasInline {
+			i++
+			value = extra[i]
+		}
+		patterns = append(patterns, excludePatterns(value)...)
+	}
+	if first < 0 {
+		return extra
+	}
+	out := make([]string, 0, len(extra))
+	for i := 0; i < len(extra); i++ {
+		if i == first {
+			// An occurrence whose parts are all empty is dropped, matching
+			// the CLI where an empty --exclude selects nothing.
+			if len(patterns) > 0 {
+				out = append(out, "--exclude="+strings.Join(patterns, ","))
+			}
+			if _, _, hasInline := splitFlagValue(extra[i]); !hasInline {
+				i++ // consume the separated value of this occurrence too
+			}
+			continue
+		}
+		if name, _, hasInline := splitFlagValue(extra[i]); name == "--exclude" {
+			if !hasInline {
+				i++ // skip the separated value too
+			}
+			continue
+		}
+		out = append(out, extra[i])
+	}
+	return out
+}
+
+// splitFlagValue separates an inline --flag=value token. A token without an
+// equals sign returns the token itself as the name.
+func splitFlagValue(arg string) (name, value string, hasValue bool) {
+	if idx := strings.IndexByte(arg, '='); idx >= 0 {
+		return arg[:idx], arg[idx+1:], true
+	}
+	return arg, "", false
+}
+
+// excludePatterns splits one --exclude value on commas and trims each part,
+// mirroring the CLI's splitPaths on the receiving side. A part that is empty
+// after trimming is dropped, and a trailing-slash directory pattern such as
+// "notes/" is rewritten to "notes/**": the CLI matches whole file paths with
+// doublestar.Match, which a bare directory pattern ending in "/" never
+// matches. Patterns made only of slashes keep matching nothing, as before.
+func excludePatterns(value string) []string {
+	var out []string
+	for part := range strings.SplitSeq(value, ",") {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			continue
+		}
+		if dir := strings.TrimRight(part, "/"); dir != "" && strings.HasSuffix(part, "/") {
+			part = dir + "/**"
+		}
+		out = append(out, part)
+	}
+	return out
 }
 
 // normalizePath cleans a user-supplied relative path and rejects anything
