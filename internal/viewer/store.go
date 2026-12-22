@@ -165,16 +165,16 @@ func peekSession(path string) (SessionSummary, error) {
 
 func peekRecords(reader io.Reader, summary *SessionSummary) error {
 	var lastLine []byte
-	readErr := readJSONLLines(reader, func(line []byte) {
+	readErr := readJSONLLines(reader, func(line []byte) error {
 		lastLine = line
 
 		if summary.Timestamp.IsZero() {
 			var rec map[string]any
 			if err := json.Unmarshal(line, &rec); err != nil {
-				return
+				return nil
 			}
 			applySessionStart(summary, rec)
-			return
+			return nil
 		}
 
 		// Count comments from review_item_done/reused records
@@ -186,6 +186,7 @@ func peekRecords(reader io.Reader, summary *SessionSummary) error {
 				}
 			}
 		}
+		return nil
 	})
 
 	if len(lastLine) > 0 {
@@ -203,24 +204,21 @@ func peekRecords(reader io.Reader, summary *SessionSummary) error {
 // fixed token ceiling. session_end embeds the complete run manifest and can
 // legitimately exceed the former 10 MiB scanner limit on very large reviews.
 // Each record owns its buffer, so visit may retain it after returning.
-func readJSONLLines(r io.Reader, visit func([]byte)) error {
+func readJSONLLines(r io.Reader, visit func([]byte) error) error {
 	reader := bufio.NewReaderSize(r, 64*1024)
 	for {
 		line, err := reader.ReadBytes('\n')
-		switch err {
-		case nil:
-			visit(line)
-			continue
-		case io.EOF:
-			if len(line) > 0 {
-				visit(line)
-			}
-			return nil
-		default:
-			// ReadBytes may return partial data together with a non-EOF error.
-			// Discard it rather than presenting a corrupt fragment as a JSONL
-			// record to callers.
+		if err != nil && err != io.EOF {
+			// A non-EOF error may leave a partial record in line.
 			return err
+		}
+		if len(line) > 0 {
+			if visitErr := visit(line); visitErr != nil {
+				return visitErr
+			}
+		}
+		if err == io.EOF {
+			return nil
 		}
 	}
 }
@@ -241,7 +239,6 @@ type ReviewComment struct {
 // ViewSession holds fully parsed records for one session.
 type ViewSession struct {
 	Summary      SessionSummary
-	mismatchedID bool
 	TokenUsage   TokenUsageSummary
 	requests     []*TaskCard
 	Files        []*FileGroup     // ordered by file path
@@ -485,7 +482,7 @@ func LoadSession(root, encodedRepo, sessionID string) (*ViewSession, error) {
 	running, aborted, err := session.ReadWithLiveness(path, func(reader io.Reader) (bool, error) {
 		var readErr error
 		vs, readErr = readSession(reader, sessionID)
-		return !vs.Summary.Aborted, readErr
+		return readErr == nil && !vs.Summary.Aborted, readErr
 	})
 	if err != nil {
 		return nil, err
@@ -500,7 +497,7 @@ func readSession(reader io.Reader, sessionID string) (*ViewSession, error) {
 	fileIndex := make(map[string]*FileGroup)
 	markOccurrences := make(map[string]int)
 
-	readErr := readJSONLLines(reader, func(line []byte) {
+	readErr := readJSONLLines(reader, func(line []byte) error {
 		var header struct {
 			Type      string
 			SessionID string `json:"sessionId"`
@@ -509,10 +506,10 @@ func readSession(reader io.Reader, sessionID string) (*ViewSession, error) {
 			RequestNo int `json:"request_no"`
 		}
 		if json.Unmarshal(line, &header) != nil {
-			return
+			return nil
 		}
-		if header.SessionID != "" && header.SessionID != sessionID {
-			vs.mismatchedID = true
+		if sessionID != "" && header.SessionID != "" && header.SessionID != sessionID {
+			return fmt.Errorf("%w: %s", session.ErrSessionNotFound, sessionID)
 		}
 		if header.Type == "llm_request" {
 			card := &TaskCard{TaskType: header.TaskType, RequestNo: header.RequestNo}
@@ -530,11 +527,11 @@ func readSession(reader io.Reader, sessionID string) (*ViewSession, error) {
 			}
 			group.Tasks[header.TaskType] = append(group.Tasks[header.TaskType], card)
 			vs.requests = append(vs.requests, card)
-			return
+			return nil
 		}
 		var rec map[string]any
 		if err := json.Unmarshal(line, &rec); err != nil {
-			return // skip malformed lines
+			return nil // skip malformed lines
 		}
 		switch header.Type {
 		case "session_start":
@@ -706,7 +703,11 @@ func readSession(reader io.Reader, sessionID string) (*ViewSession, error) {
 		case "session_end":
 			applySessionEnd(&vs.Summary, rec)
 		}
+		return nil
 	})
+	if readErr != nil {
+		return nil, readErr
+	}
 
 	// Aggregate token usage across all task cards
 	fileBreakdown := make([]FileTokenUsage, 0, len(vs.Files))
@@ -751,7 +752,7 @@ func readSession(reader io.Reader, sessionID string) (*ViewSession, error) {
 
 	vs.Summary.SessionID = sessionID
 	vs.Summary.CommentCount = len(vs.Comments)
-	return vs, readErr
+	return vs, nil
 }
 
 // commentMarkID returns a stable identity for one comment within an immutable

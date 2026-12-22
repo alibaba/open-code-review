@@ -14,8 +14,9 @@ import (
 func TestReadJSONLLinesRetainedRecords(t *testing.T) {
 	want := []string{"first\n", strings.Repeat("long", 32768) + "\n", "third\r\n", "unterminated"}
 	var got [][]byte
-	if err := readJSONLLines(strings.NewReader(strings.Join(want, "")), func(line []byte) {
+	if err := readJSONLLines(strings.NewReader(strings.Join(want, "")), func(line []byte) error {
 		got = append(got, line)
+		return nil
 	}); err != nil {
 		t.Fatal(err)
 	}

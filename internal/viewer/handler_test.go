@@ -35,6 +35,19 @@ func TestHandleRepos_Success(t *testing.T) {
 	}
 }
 
+func TestViewerRejectsMixedSession(t *testing.T) {
+	root := sessionFixture(t, fixtureStart, fixtureComment,
+		`{"type":"session_end","sessionId":"other"}`)
+	mux := newMux(root)
+	for _, url := range []string{"/r/repo/sess1", "/r/repo/compare?before=sess1&after=sess1"} {
+		out := httptest.NewRecorder()
+		mux.ServeHTTP(out, httptest.NewRequest(http.MethodGet, url, nil))
+		if out.Code != http.StatusNotFound || strings.Contains(out.Body.String(), "possible nil dereference") {
+			t.Errorf("%s returned %d, want a 404 without session content", url, out.Code)
+		}
+	}
+}
+
 func TestReportTabsShareHeader(t *testing.T) {
 	root := sessionFixture(t, `{"type":"session_start","reviewMode":"range","model":"example","analysis":{"enabled":true}}`, fixtureEnd)
 	mux := newMux(root)
@@ -97,7 +110,7 @@ func TestCombinedReportViews(t *testing.T) {
 	write("result.json", `{"execution_status":"started","session_id":"review-id"}`)
 	get(tab, 200, "No final Analysis status", `id="analysis-conversations"`)
 	writeJSONL(t, filepath.Join(directory, "trace.jsonl"),
-		`{"type":"llm_request","filePath":"comparison","taskType":"main_task","request_no":1}`,
+		`{"type":"llm_request","sessionId":"trace-id","filePath":"comparison","taskType":"main_task","request_no":1}`,
 		`{"type":"llm_response","filePath":"comparison","taskType":"main_task","content":"first analysis turn","tool_calls":[{"name":"file_read","arguments":"read arguments"}]}`,
 		`{"type":"tool_call","filePath":"comparison","taskType":"main_task","tool_name":"file_read","result":"private tool result"}`,
 		`{"type":"llm_request","filePath":"comparison","taskType":"memory_compression_task","request_no":2}`,

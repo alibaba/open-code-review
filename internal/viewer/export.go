@@ -38,9 +38,6 @@ func ExportSession(out io.Writer, sessionsDir, repoDir, sessionID string) error 
 	if err != nil {
 		return fmt.Errorf("load session %q: %w", sessionID, err)
 	}
-	if vs.mismatchedID {
-		return fmt.Errorf("%w: %s", session.ErrSessionNotFound, sessionID)
-	}
 	if err := session.CheckRecordedRepo(repoDir, sessionID, vs.Summary.CWD); err != nil {
 		return err
 	}

@@ -148,7 +148,8 @@ func handleAnalysis(w http.ResponseWriter, r *http.Request, root, repo, id strin
 	if directory != nil {
 		if trace, err := directory.Open("trace.jsonl"); err == nil {
 			defer trace.Close()
-			if conversation, err := readSession(trace, id); err == nil {
+			// Analysis traces can use an ID independent of the review session.
+			if conversation, err := readSession(trace, ""); err == nil {
 				page.HasTrace = true
 				page.Requests = conversation.requests
 			}
