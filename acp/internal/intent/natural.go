@@ -81,6 +81,13 @@ func ensureEOF(dec *json.Decoder) error {
 func (p *Parser) applyRaw(ctx context.Context, st *State, raw *rawIntent) (Result, error) {
 	switch raw.Action {
 	case actionReview:
+		// scan.paths is the only file target the schema can express, so a
+		// non-empty list under action review carries file targets: review has
+		// no path filter, and silently dropping the paths would review the
+		// whole change set instead of the named files. Honor them as a scan.
+		if raw.Scan != nil && len(raw.Scan.Paths) > 0 {
+			return p.finalizeScan(ctx, st, mergeScanSlots(slotsFromState(st), raw))
+		}
 		if raw.Review == nil {
 			p.clearPending(st)
 			return RejectResult("the LLM returned action review without a review object",
@@ -113,7 +120,10 @@ func (p *Parser) applyRaw(ctx context.Context, st *State, raw *rawIntent) (Resul
 		}
 		if raw.Review != nil || raw.Scan != nil {
 			var partial *pendingSlots
-			if raw.Review != nil {
+			// File targets are only representable as scan slots, so a clarify
+			// reply that fills both objects keeps the scan paths; storing review
+			// slots would drop the named files when the clarification completes.
+			if raw.Review != nil && !(raw.Scan != nil && len(raw.Scan.Paths) > 0) {
 				partial = mergeReviewSlots(slotsFromState(st), raw)
 			} else {
 				partial = mergeScanSlots(slotsFromState(st), raw)

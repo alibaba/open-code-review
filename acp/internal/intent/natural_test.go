@@ -145,6 +145,123 @@ func TestNaturalIntents(t *testing.T) {
 	}
 }
 
+func TestNaturalReviewActionHonorsScanPaths(t *testing.T) {
+	tests := []struct {
+		name  string
+		reply string
+		want  []string
+	}{
+		{
+			"workspace review with scan paths becomes a scan",
+			`{"action":"review","review":{"type":"workspace"},"scan":{"paths":["desk_example.py"]}}`,
+			[]string{"scan", "--path", "desk_example.py", "--format", "json", "--audience", "human", "--color", "never"},
+		},
+		{
+			"range review with scan paths becomes a scan",
+			`{"action":"review","review":{"type":"range","from":"main","to":"feature"},"scan":{"paths":["a.go","b.go"]}}`,
+			[]string{"scan", "--path", "a.go,b.go", "--format", "json", "--audience", "human", "--color", "never"},
+		},
+		{
+			"scan object without paths keeps the review",
+			`{"action":"review","review":{"type":"workspace"},"scan":{}}`,
+			[]string{"review", "--format", "json", "--audience", "human", "--color", "never"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			llm := &fakeLLM{call: intentCall(t, tt.reply)}
+			p := newTestParser(llm, nil)
+			r, err := p.Parse(context.Background(), "a natural language request", NewState())
+			if err != nil {
+				t.Fatalf("Parse: %v", err)
+			}
+			if got := requireIntent(t, r); !equalArgs(got, tt.want) {
+				t.Fatalf("argv = %v, want %v", got, tt.want)
+			}
+			if !strings.Contains(llm.lastReq.System, "never fill the scan object for a review action") {
+				t.Error("model instructions do not route file targets to scan")
+			}
+		})
+	}
+}
+
+func TestNaturalReviewWithScanPathsIgnoresReviewPending(t *testing.T) {
+	st := NewState()
+	st.setPending(&Pending{Action: actionReview, ReviewType: reviewRange, From: "main"})
+	llm := &fakeLLM{call: intentCall(t, `{"action":"review","review":{"type":"workspace"},"scan":{"paths":["desk_example.py"]}}`)}
+	p := newTestParser(llm, nil)
+	r, err := p.Parse(context.Background(), "follow up", st)
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	want := []string{"scan", "--path", "desk_example.py", "--format", "json", "--audience", "human", "--color", "never"}
+	if got := requireIntent(t, r); !equalArgs(got, want) {
+		t.Fatalf("argv = %v, want %v", got, want)
+	}
+	if st.Pending() != nil {
+		t.Fatalf("pending not cleared after completion: %+v", st.Pending())
+	}
+}
+
+// A clarify reply that fills both objects keeps the scan paths: file targets
+// are only representable as scan slots, and keeping review slots would drop
+// the named files when the clarification completes.
+func TestNaturalClarifyWithScanPathsKeepsFileTargets(t *testing.T) {
+	for _, tc := range []struct {
+		name, reply string
+		wantAction  string
+		wantPaths   []string
+	}{
+		{
+			"clarify with review and scan paths keeps the paths",
+			`{"action":"clarify","question":"Which scope?","missing":["scope"],"review":{"type":"workspace"},"scan":{"paths":["desk_example.py"]}}`,
+			actionScan,
+			[]string{"desk_example.py"},
+		},
+		{
+			"clarify with review only keeps review slots",
+			`{"action":"clarify","question":"Which scope?","missing":["scope"],"review":{"type":"range","from":"main"}}`,
+			actionReview,
+			nil,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := newTestParser(&fakeLLM{call: intentCall(t, tc.reply)}, nil)
+			st := NewState()
+			r, err := p.Parse(context.Background(), "follow up", st)
+			if err != nil {
+				t.Fatalf("Parse: %v", err)
+			}
+			requireClarify(t, r, "scope")
+			pend := st.Pending()
+			if pend == nil || pend.Action != tc.wantAction || !equalArgs(pend.Paths, tc.wantPaths) {
+				t.Fatalf("pending = %+v, want action %s paths %v", pend, tc.wantAction, tc.wantPaths)
+			}
+		})
+	}
+}
+
+// A bare review reply carries no file information, so stale scan pending slots
+// are not re-applied to it: the model's explicit action wins and the new
+// prompt rule is the mitigation for misrouted file targets.
+func TestNaturalBareReviewKeepsReviewActionOnScanPending(t *testing.T) {
+	st := NewState()
+	st.setPending(&Pending{Action: actionScan, Paths: []string{"a.go"}})
+	llm := &fakeLLM{call: intentCall(t, `{"action":"review","review":{"type":"workspace"}}`)}
+	p := newTestParser(llm, nil)
+	r, err := p.Parse(context.Background(), "follow up", st)
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	want := []string{"review", "--format", "json", "--audience", "human", "--color", "never"}
+	if got := requireIntent(t, r); !equalArgs(got, want) {
+		t.Fatalf("argv = %v, want %v", got, want)
+	}
+	if st.Pending() != nil {
+		t.Fatalf("pending not cleared after completion: %+v", st.Pending())
+	}
+}
+
 func TestNaturalClarify(t *testing.T) {
 	reply := `{"action":"clarify","question":"Which two refs?","missing":["from","to"],"review":{"type":"range"}}`
 	p := newTestParser(&fakeLLM{call: intentCall(t, reply)}, nil)
