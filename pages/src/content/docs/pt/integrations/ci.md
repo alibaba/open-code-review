@@ -347,7 +347,7 @@ O pipeline upstream fica em
 
 - Dispara em eventos `merge_requests` (todos os eventos de MR: criação,
   atualizações, reabertura).
-- Roda em uma imagem `node:20`, instala o OCR, configura-o via
+- Roda em uma imagem `node:24.22.1-trixie`, instala o OCR, configura-o via
   `ocr config set` e depois roda o comando principal no modo de diff do MR.
 - Interpreta o envelope JSON com um script Python embutido e publica
   cada apontamento como uma Discussion do GitLab (inline no diff), usando
