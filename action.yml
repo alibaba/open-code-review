@@ -429,12 +429,15 @@ runs:
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         # Checkout the trusted base, not the PR head. Full commit and tree
-        # history is kept so merge-base works, while historical file contents
-        # (blobs) are omitted. The later `git fetch` steps (the PR head fetch
-        # and the base ref fetch) inherit this blobless filter and fetch no
-        # blobs; `ocr review` fetches only the blobs it reads, on demand from
-        # the promisor remote (origin). Untrusted PR files are never
-        # materialized into the working tree.
+        # history is kept so merge-base works, while historical blobs are
+        # omitted to shorten the checkout. The later `git fetch` steps (the PR
+        # head fetch and the base ref fetch) inherit this blobless filter and
+        # fetch no blobs; `ocr review` fetches blobs on demand, as needed,
+        # from the checkout's promisor remote (typically `origin`). A blobless
+        # checkout needs lazy blob fetching: offline runners or
+        # `GIT_NO_LAZY_FETCH` environments fail when a missing blob is needed.
+        # The PR head is fetched as git objects only and never checked out, so
+        # PR files stay out of the working tree.
         fetch-depth: 0
         filter: blob:none
 
