@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"hash/crc32"
 	"os"
@@ -1246,6 +1247,68 @@ func TestRunSessionExport_DefaultsToNewest(t *testing.T) {
 	}
 	if strings.Contains(body, older.SessionID) {
 		t.Errorf("export contains the older session id %s", older.SessionID)
+	}
+}
+
+func TestSessionRepositoryCollision(t *testing.T) {
+	setTestHome(t, t.TempDir())
+	base := t.TempDir()
+	local, other := filepath.Join(base, "team", "app"), filepath.Join(base, "team-app")
+	for _, repo := range []string{local, other} {
+		if err := os.MkdirAll(repo, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write := func(repo, id, stamp string) {
+		t.Helper()
+		path, err := session.SessionFilePath(repo, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+			t.Fatal(err)
+		}
+		data := fmt.Sprintf(`{"type":"session_start","cwd":%q,"sessionId":%q,"timestamp":%q}
+{"type":"review_item_done","filePath":"app.go","comments":[{"content":%q}]}
+{"type":"session_end"}
+`, repo, id, stamp, id)
+		if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	prevRepo, prevOut := sessionExportRepoDir, sessionExportOutput
+	t.Cleanup(func() { sessionExportRepoDir, sessionExportOutput = prevRepo, prevOut })
+	sessionExportRepoDir, sessionExportOutput = local, filepath.Join(base, "report.html")
+
+	write(other, "other-session", "2026-01-02T00:00:00Z")
+	if err := runSessionExport(""); err == nil || !strings.Contains(err.Error(), "no sessions found") {
+		t.Errorf("default export with only a foreign session: %v", err)
+	}
+	write(local, "local-session", "2026-01-01T00:00:00Z")
+	for _, repo := range []string{local, local, other} {
+		got, err := session.ListSessionsCached(repo)
+		if err != nil || len(got) != 1 || got[0].RepoDir != repo {
+			t.Errorf("list for %q = %+v, %v", repo, got, err)
+		}
+	}
+	if err := runSessionExport(""); err != nil {
+		t.Fatal(err)
+	}
+	body, err := os.ReadFile(sessionExportOutput)
+	if err != nil || !bytes.Contains(body, []byte("local-session")) || bytes.Contains(body, []byte("other-session")) {
+		t.Errorf("default export did not select the newest local session: %v", err)
+	}
+	if err := runSessionExport("other-session"); !errors.Is(err, session.ErrSessionOtherRepo) {
+		t.Errorf("explicit export of another repository's session: %v", err)
+	}
+	if data, err := os.ReadFile(sessionExportOutput); err != nil || !bytes.Equal(data, body) {
+		t.Errorf("rejected export changed the previous report: %v", err)
+	}
+	if err := runSessionShowCompat([]string{"--repo", local, "other-session"}); !errors.Is(err, session.ErrSessionOtherRepo) {
+		t.Errorf("show of another repository's session: %v", err)
+	}
+	if err := runSessionCommentsCompat([]string{"--repo", local, "other-session"}); !errors.Is(err, session.ErrSessionOtherRepo) {
+		t.Errorf("comments from another repository: %v", err)
 	}
 }
 

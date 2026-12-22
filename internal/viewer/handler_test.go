@@ -146,7 +146,7 @@ func TestCombinedReportViews(t *testing.T) {
 	get(tab+"&evidence=no-such-id", 404, "", "evidence text")
 	get(tab+"&log=trace", 200, "private tool result", "Report body")
 	var exported strings.Builder
-	if err := ExportSession(&exported, root, "repo", "review-id"); err != nil || !strings.Contains(exported.String(), "Report body") || strings.Contains(exported.String(), "private tool result") || strings.Contains(exported.String(), "evidence text") {
+	if err := ExportSession(&exported, filepath.Join(root, "repo"), "/repo", "review-id"); err != nil || !strings.Contains(exported.String(), "Report body") || strings.Contains(exported.String(), "private tool result") || strings.Contains(exported.String(), "evidence text") {
 		t.Fatalf("unexpected report export: %v", err)
 	}
 }

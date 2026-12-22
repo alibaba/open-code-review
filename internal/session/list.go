@@ -159,7 +159,8 @@ func listSessions(repoDir string, cached bool) ([]Summary, error) {
 		} else {
 			summary, err = loadSummaryFromFile(path, sessionID, repoDir)
 		}
-		if err != nil {
+		// The storage directory is shared by paths such as team/app and team-app.
+		if err != nil || !SameRepoPath(summary.RepoDir, repoDir) {
 			continue
 		}
 		summaries = append(summaries, *summary)
@@ -189,7 +190,14 @@ func LoadDetail(repoDir, sessionID string) (*Summary, []ItemDetail, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	return LoadDetailAt(path, sessionID, repoDir)
+	summary, items, err := LoadDetailAt(path, sessionID, repoDir)
+	if err != nil {
+		return nil, nil, err
+	}
+	if err := CheckRecordedRepo(repoDir, sessionID, summary.RepoDir); err != nil {
+		return nil, nil, err
+	}
+	return summary, items, nil
 }
 
 // LoadDetailAt reads a session found by its saved path, even when its original

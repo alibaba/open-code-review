@@ -61,7 +61,13 @@ func CheckSessionRepo(repoDir, sessionID string) error {
 			ErrSessionUnverifiable, sessionID,
 		)
 	}
-	if !SameRepoPath(recorded, repoDir) {
+	return CheckRecordedRepo(repoDir, sessionID, recorded)
+}
+
+// CheckRecordedRepo rejects a different recorded checkout. Older sessions
+// without a cwd retain their directory-based fallback for reads.
+func CheckRecordedRepo(repoDir, sessionID, recorded string) error {
+	if recorded != "" && !SameRepoPath(recorded, repoDir) {
 		return fmt.Errorf("%w: %s was recorded for %s", ErrSessionOtherRepo, sessionID, recorded)
 	}
 	return nil

@@ -32,11 +32,15 @@ func cacheFixture(t testing.TB) (string, string) {
 	return repo, dir
 }
 
-const cacheStart = `{"type":"session_start","gitBranch":"main","cwd":"recorded-repo","timestamp":"2026-01-01T00:00:00Z"}` + "\n"
+func cacheStart(repo string) string {
+	return fmt.Sprintf(`{"type":"session_start","gitBranch":"main","cwd":%q,"timestamp":"2026-01-01T00:00:00Z"}`+"\n", repo)
+}
+
 const cacheEnd = `{"type":"session_end"}` + "\n"
 
 func TestSummaryCache(t *testing.T) {
 	repo, dir := cacheFixture(t)
+	recorded := repo + string(os.PathSeparator)
 	path := filepath.Join(dir, "a.jsonl")
 	cache := filepath.Join(dir, summaryCacheName)
 	write := func(name, data string) {
@@ -64,12 +68,12 @@ func TestSummaryCache(t *testing.T) {
 			t.Fatalf("cached %s (%v), want %s", b, err, a)
 		}
 	}
-	write(path, cacheStart+"broken\n")
+	write(path, cacheStart(recorded)+"broken\n")
 	check()
 	if _, err := os.Stat(cache); !os.IsNotExist(err) {
 		t.Fatal("cached unfinished session")
 	}
-	write(path, cacheStart+cacheEnd)
+	write(path, cacheStart(recorded)+cacheEnd)
 	check()
 	check()
 	if runtime.GOOS != "windows" {
@@ -82,7 +86,7 @@ func TestSummaryCache(t *testing.T) {
 		}
 	}
 	c := loadSummaryCache(dir, repo)
-	if s, err := c.lookup(path, "a"); err != nil || c.dirty || len(c.Entries) != 1 || s.RepoDir != "recorded-repo" {
+	if s, err := c.lookup(path, "a"); err != nil || c.dirty || len(c.Entries) != 1 || s.RepoDir != recorded {
 		t.Fatalf("expected hit: %v", err)
 	}
 	old, err := os.Stat(path)
@@ -90,7 +94,7 @@ func TestSummaryCache(t *testing.T) {
 		t.Fatal(err)
 	}
 	time.Sleep(20 * time.Millisecond)
-	write(path, strings.Replace(cacheStart, "main", "test", 1)+cacheEnd)
+	write(path, strings.Replace(cacheStart(recorded), "main", "test", 1)+cacheEnd)
 	if err := os.Chtimes(path, old.ModTime(), old.ModTime()); err != nil {
 		t.Fatal(err)
 	}
@@ -203,7 +207,7 @@ func TestSummaryCacheUnstampable(t *testing.T) {
 func TestSummaryCacheTruncated(t *testing.T) {
 	repo, dir := cacheFixture(t)
 	path := filepath.Join(dir, "a.jsonl")
-	if err := os.WriteFile(path, []byte(cacheStart+`{"type":"session_en`), 0600); err != nil {
+	if err := os.WriteFile(path, []byte(cacheStart(repo)+`{"type":"session_en`), 0600); err != nil {
 		t.Fatal(err)
 	}
 	f, err := os.OpenFile(sessionLockPath(path), os.O_CREATE|os.O_RDWR, 0600)
@@ -234,7 +238,7 @@ func TestSummaryCachePublication(t *testing.T) {
 	cache := filepath.Join(dir, summaryCacheName)
 	write := func(branch string) {
 		t.Helper()
-		if err := os.WriteFile(path, []byte(strings.Replace(cacheStart, "main", branch, 1)+cacheEnd), 0600); err != nil {
+		if err := os.WriteFile(path, []byte(strings.Replace(cacheStart(repo), "main", branch, 1)+cacheEnd), 0600); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -336,7 +340,7 @@ func TestSummaryCacheAppend(t *testing.T) {
 	repo, dir := cacheFixture(t)
 	path := filepath.Join(dir, "a.jsonl")
 	pad := strings.Repeat(" ", 1024) + "\n"
-	data := cacheStart + pad + cacheEnd + pad
+	data := cacheStart(repo) + pad + cacheEnd + pad
 	if err := os.WriteFile(path, []byte(data), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -375,7 +379,7 @@ func TestSummaryCacheStampCollision(t *testing.T) {
 	path := filepath.Join(dir, "a.jsonl")
 	pad := strings.Repeat(" ", 1024) + "\n"
 	for _, part := range []string{"start", "middle", "end"} {
-		data := cacheStart + pad + `{"type":"review_item_done","comments":[{}]}` + "\n" + pad + cacheEnd
+		data := cacheStart(repo) + pad + `{"type":"review_item_done","comments":[{}]}` + "\n" + pad + cacheEnd
 		if err := os.WriteFile(path, []byte(data), 0600); err != nil {
 			t.Fatal(err)
 		}
@@ -471,7 +475,7 @@ func TestSummaryCacheInterruptedPublish(t *testing.T) {
 
 func BenchmarkSessionListing(b *testing.B) {
 	repo, dir := cacheFixture(b)
-	data := []byte(cacheStart + `{"type":"llm_request","content":"` + strings.Repeat("x", 128<<10) + `"}` + "\n" + cacheEnd)
+	data := []byte(cacheStart(repo) + `{"type":"llm_request","content":"` + strings.Repeat("x", 128<<10) + `"}` + "\n" + cacheEnd)
 	for i := range 32 {
 		if err := os.WriteFile(filepath.Join(dir, fmt.Sprintf("%d.jsonl", i)), data, 0600); err != nil {
 			b.Fatal(err)

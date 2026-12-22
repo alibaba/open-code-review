@@ -1304,7 +1304,7 @@ func TestSessionJS_PreservesCodeBlockDollarSigns(t *testing.T) {
 	)
 
 	var exported bytes.Buffer
-	if err := ExportSession(&exported, root, "repo", "sess1"); err != nil {
+	if err := ExportSession(&exported, filepath.Join(root, "repo"), "/home/dev/proj", "sess1"); err != nil {
 		t.Fatalf("ExportSession: %v", err)
 	}
 	if !strings.Contains(exported.String(), wantCallback) {
