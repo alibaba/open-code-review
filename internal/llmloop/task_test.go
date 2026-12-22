@@ -15,6 +15,7 @@ import (
 	"github.com/alibaba/open-code-review/internal/llm"
 	"github.com/alibaba/open-code-review/internal/session"
 	"github.com/alibaba/open-code-review/internal/tool"
+	anthropic "github.com/anthropics/anthropic-sdk-go"
 )
 
 type taskClient func(context.Context, llm.ChatRequest) (*llm.ChatResponse, error)
@@ -129,7 +130,9 @@ func TestTaskBudgetUsesOwnSubmission(t *testing.T) {
 			client := taskClient(func(_ context.Context, request llm.ChatRequest) (*llm.ChatResponse, error) {
 				requests++
 				if requests == 1 {
-					return testTaskResponse("read_test_data", `{}`), nil
+					response := testTaskResponse("read_test_data", `{}`)
+					response.Choices[0].Message.Native = llm.NativeTurn{Family: "openai-chat-completions", Payload: llm.ReasoningPayload("reasoning")}
+					return response, nil
 				}
 				if !reflect.DeepEqual(request.Tools, task.Grace.Tools) || request.Messages[len(request.Messages)-1].ExtractText() != "Submit your test result now." {
 					t.Fatalf("unexpected grace request: %+v", request)
@@ -143,6 +146,61 @@ func TestTaskBudgetUsesOwnSubmission(t *testing.T) {
 			}
 			if len(runner.Warnings()) != 0 {
 				t.Fatalf("generic task acquired business warnings: %+v", runner.Warnings())
+			}
+		})
+	}
+}
+
+func TestTaskGraceKeepsToolsBoundByReasoning(t *testing.T) {
+	for _, tc := range []struct {
+		stop         MainLoopStop
+		budget       int64
+		thinkingTurn int
+	}{
+		{StopMaxRounds, 0, 1},
+		{StopTokenBudget, 20, 2},
+	} {
+		t.Run(tc.stop.String(), func(t *testing.T) {
+			task := testTask()
+			if tc.stop == StopMaxRounds {
+				task.MaxRounds = 2
+			}
+			reads := 0
+			original := task.ExecuteTool
+			task.ExecuteTool = func(ctx context.Context, key string, call llm.ToolCall, record *session.TaskRecord, thinking string) ToolOutcome {
+				if call.Function.Name == "read_test_data" {
+					reads++
+				}
+				return original(ctx, key, call, record, thinking)
+			}
+			requests := 0
+			client := taskClient(func(_ context.Context, request llm.ChatRequest) (*llm.ChatResponse, error) {
+				requests++
+				response := testTaskResponse("read_test_data", `{}`)
+				if requests == tc.thinkingTurn {
+					response.Choices[0].Message.Native = llm.NativeTurn{Family: "anthropic-messages", Payload: anthropic.MessageParam{
+						Content: []anthropic.ContentBlockParamUnion{anthropic.NewThinkingBlock("sig", "")},
+					}}
+				}
+				if requests <= 2 {
+					return response, nil
+				}
+				if !reflect.DeepEqual(request.Tools, task.ToolDefs) {
+					t.Fatalf("grace request changed the tools its reasoning is bound to: %+v", request.Tools)
+				}
+				if got := request.Messages[len(request.Messages)-1].ExtractText(); got != "Submit your test result now." {
+					t.Fatalf("last grace message = %q, want the grace prompt", got)
+				}
+				response.Choices[0].Message.ToolCalls = append(response.Choices[0].Message.ToolCalls, llm.ToolCall{Function: llm.FunctionCall{Name: "submit_test_result", Arguments: `{"value":42}`}})
+				return response, nil
+			})
+			runner := NewRunner(Deps{LLMClient: client, MaxTokensBudget: tc.budget, Session: session.New(t.TempDir(), "main", "fake", session.SessionOptions{})}, task)
+			result, err := runner.Run(context.Background(), taskMessages(), "data")
+			if err != nil || !result.Completed || result.StopReason != tc.stop || requests != 3 {
+				t.Fatalf("Run = %+v, %v; requests = %d", result, err, requests)
+			}
+			if reads != 2 {
+				t.Fatalf("grace round executed a main-only tool: reads = %d, want 2", reads)
 			}
 		})
 	}
