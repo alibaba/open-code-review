@@ -15,6 +15,7 @@ import (
 	"github.com/alibaba/open-code-review/internal/agent"
 	"github.com/alibaba/open-code-review/internal/llmloop"
 	"github.com/alibaba/open-code-review/internal/model"
+	"github.com/alibaba/open-code-review/internal/reviewtask"
 )
 
 func TestHasSubtaskErrors(t *testing.T) {
@@ -35,6 +36,28 @@ func TestHasSubtaskErrors(t *testing.T) {
 			got := hasSubtaskErrors(tc.warnings)
 			if got != tc.want {
 				t.Errorf("hasSubtaskErrors() = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestHasReviewLimitWarning(t *testing.T) {
+	tests := []struct {
+		name     string
+		warnings []agent.AgentWarning
+		want     bool
+	}{
+		{"nil warnings", nil, false},
+		{"empty", []agent.AgentWarning{}, false},
+		{"unrelated warning", []agent.AgentWarning{{Type: "token_budget_reached"}}, false},
+		{"subtask error only", []agent.AgentWarning{{Type: "subtask_error"}}, false},
+		{"limit reached", []agent.AgentWarning{{Type: reviewtask.WarningReviewLimitReached}}, true},
+		{"mixed", []agent.AgentWarning{{Type: "other"}, {Type: reviewtask.WarningReviewLimitReached}}, true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := hasReviewLimitWarning(tc.warnings); got != tc.want {
+				t.Errorf("hasReviewLimitWarning() = %v, want %v", got, tc.want)
 			}
 		})
 	}
@@ -372,6 +395,37 @@ func TestOutputJSONWithWarnings_NoCommentsNoErrors(t *testing.T) {
 	}
 }
 
+func TestOutputJSONWithWarnings_NoCommentsWithReviewLimitReached(t *testing.T) {
+	warnings := []agent.AgentWarning{{
+		Type:    reviewtask.WarningReviewLimitReached,
+		File:    "a.go",
+		Message: "reached the aggregate token budget before finishing; the grace round completed the task",
+	}}
+	got := captureStdout(t, func() {
+		err := outputJSONWithWarnings(nil, warnings, 1, 40_000, 0, 40_000, 0, 0,
+			time.Second, "", nil, nil, "trace-1", nil, "sess-1", nil, false, nil, os.Stdout, nil, nil)
+		if err != nil {
+			t.Fatalf("outputJSONWithWarnings: %v", err)
+		}
+	})
+	var out jsonOutput
+	if err := json.Unmarshal([]byte(got), &out); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if strings.Contains(out.Message, "Looks good") {
+		t.Errorf("message = %q, a reached limit must not read as clean", out.Message)
+	}
+	if !strings.Contains(out.Message, "A review limit was reached") {
+		t.Errorf("message = %q, want the limit qualifier", out.Message)
+	}
+	if out.Status != "completed_with_warnings" {
+		t.Errorf("status = %q, want completed_with_warnings", out.Status)
+	}
+	if len(out.Warnings) != 1 || out.Warnings[0].Type != reviewtask.WarningReviewLimitReached {
+		t.Errorf("warnings = %+v, want the structured limit warning", out.Warnings)
+	}
+}
+
 func TestOutputJSONNoFiles(t *testing.T) {
 	old := os.Stdout
 	r, w, _ := os.Pipe()
@@ -525,6 +579,31 @@ func TestOutputTextWithWarnings_NoCommentsWithSubtaskError(t *testing.T) {
 	}
 }
 
+// A limit the grace round completed still truncates the review, so the
+// zero-finding output must not read as an unqualified approval.
+func TestOutputTextWithWarnings_NoCommentsWithReviewLimitReached(t *testing.T) {
+	warnings := []agent.AgentWarning{{
+		Type:    reviewtask.WarningReviewLimitReached,
+		File:    "a.go",
+		Message: "reached the maximum tool-request rounds without finishing; the grace round completed the task",
+	}}
+	var got string
+	stderr := captureStderr(t, func() {
+		got = captureStdout(t, func() {
+			outputTextWithWarnings(nil, warnings, nil, os.Stdout)
+		})
+	})
+	if strings.Contains(got, "Looks good") {
+		t.Errorf("a reached limit must not read as clean, got %q", got)
+	}
+	if !strings.Contains(got, "A review limit was reached") {
+		t.Errorf("expected the limit message, got %q", got)
+	}
+	if !strings.Contains(stderr, "["+reviewtask.WarningReviewLimitReached+"]") {
+		t.Errorf("expected the structured warning on stderr, got %q", stderr)
+	}
+}
+
 func TestOutputTextWithWarnings_WithComments(t *testing.T) {
 	comments := []model.LlmComment{
 		{Path: "a.go", StartLine: 1, EndLine: 3, Content: "fix this"},
@@ -671,16 +750,14 @@ func TestOutputPreviewText_WithExcludedFiles(t *testing.T) {
 	}
 }
 
-// TestOutputPreviewText_ExcludedPathDoesNotWidenWillReview pins issue #1236:
-// a long excluded path must not pad the Will review rows, or the counts are
-// pushed off a normal-width terminal.
+// Padding to the longest excluded path can push counts off the terminal.
 func TestOutputPreviewText_ExcludedPathDoesNotWidenWillReview(t *testing.T) {
 	setColor(t, false)
 	reviewable := agent.DiffPreviewEntry{Path: "demo_real.go", Status: "added", Insertions: 3, WillReview: true}
 	render := func(entries ...agent.DiffPreviewEntry) string {
 		p := &agent.DiffPreview{Entries: entries, TotalFiles: len(entries), ReviewableCount: 1, ExcludedCount: len(entries) - 1}
 		out := captureStdout(t, func() { outputPreviewText(p, os.Stdout) })
-		for _, ln := range strings.Split(out, "\n") {
+		for ln := range strings.SplitSeq(out, "\n") {
 			if strings.Contains(ln, reviewable.Path) {
 				return ln
 			}
@@ -707,10 +784,7 @@ func TestOutputPreviewText_ExcludedPathDoesNotWidenWillReview(t *testing.T) {
 	}
 }
 
-// TestOutputPreviewText_AggregatesProviderDirectories pins issue #1236: a
-// vendored tree can hold thousands of files nobody can act on, so the terminal
-// collapses them into one line naming the matched directories. Other exclude
-// reasons still print per row.
+// A vendored tree can otherwise bury actionable exclusions under thousands of rows.
 func TestOutputPreviewText_AggregatesProviderDirectories(t *testing.T) {
 	setColor(t, false)
 	longVendored := "target/.pnpm/@scope+some-package@1.2.3/packages/some-package/esm/internal/index.js"

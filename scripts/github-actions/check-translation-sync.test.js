@@ -153,7 +153,7 @@ function testMissingReferenceOnlyIsFine() {
   assert.strictEqual(ok, true);
 }
 
-// --- docs en -> zh/ja/ru/ko counterpart sync ----------------------------------
+// --- docs en -> localized counterpart sync -----------------------------------
 
 function testCounterpartPaths() {
   assert.deepStrictEqual(
@@ -163,6 +163,9 @@ function testCounterpartPaths() {
       { locale: "ja", path: "pages/src/content/docs/ja/integrations/ci.md" },
       { locale: "ru", path: "pages/src/content/docs/ru/integrations/ci.md" },
       { locale: "ko", path: "pages/src/content/docs/ko/integrations/ci.md" },
+      { locale: "tr", path: "pages/src/content/docs/tr/integrations/ci.md" },
+      { locale: "pt", path: "pages/src/content/docs/pt/integrations/ci.md" },
+      { locale: "id", path: "pages/src/content/docs/id/integrations/ci.md" },
     ]
   );
 }
@@ -173,14 +176,16 @@ function testEnOnlyChangeWarns() {
     "internal/agent/agent.go",
   ];
   const warnings = findMissingTranslations(changed);
-  // zh, ja, ru, and ko counterparts missing -> four warnings.
-  assert.strictEqual(warnings.length, 4);
+  assert.strictEqual(warnings.length, 7);
   assert.deepStrictEqual(
     warnings.map((w) => w.counterpart).sort(),
     [
+      "pages/src/content/docs/id/faq.md",
       "pages/src/content/docs/ja/faq.md",
       "pages/src/content/docs/ko/faq.md",
+      "pages/src/content/docs/pt/faq.md",
       "pages/src/content/docs/ru/faq.md",
+      "pages/src/content/docs/tr/faq.md",
       "pages/src/content/docs/zh/faq.md",
     ]
   );
@@ -193,6 +198,9 @@ function testEnWithBothCounterpartsNoWarn() {
     "pages/src/content/docs/ja/faq.md",
     "pages/src/content/docs/ru/faq.md",
     "pages/src/content/docs/ko/faq.md",
+    "pages/src/content/docs/tr/faq.md",
+    "pages/src/content/docs/pt/faq.md",
+    "pages/src/content/docs/id/faq.md",
   ];
   assert.deepStrictEqual(findMissingTranslations(changed), []);
 }
@@ -200,20 +208,23 @@ function testEnWithBothCounterpartsNoWarn() {
 function testEnWithOnlyOneCounterpartWarnsForTheOther() {
   const changed = [
     "pages/src/content/docs/en/mcp.md",
-    "pages/src/content/docs/zh/mcp.md", // ja, ru, and ko still missing
+    "pages/src/content/docs/zh/mcp.md",
   ];
   const warnings = findMissingTranslations(changed);
-  assert.strictEqual(warnings.length, 3);
+  assert.strictEqual(warnings.length, 6);
   assert.deepStrictEqual(
     warnings.map((w) => w.locale).sort(),
-    ["ja", "ko", "ru"]
+    ["id", "ja", "ko", "pt", "ru", "tr"]
   );
   assert.deepStrictEqual(
     warnings.map((w) => w.counterpart).sort(),
     [
+      "pages/src/content/docs/id/mcp.md",
       "pages/src/content/docs/ja/mcp.md",
       "pages/src/content/docs/ko/mcp.md",
+      "pages/src/content/docs/pt/mcp.md",
       "pages/src/content/docs/ru/mcp.md",
+      "pages/src/content/docs/tr/mcp.md",
     ]
   );
 }

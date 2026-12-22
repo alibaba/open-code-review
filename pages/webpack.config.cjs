@@ -1,4 +1,7 @@
 const path = require('path');
+const { DefinePlugin } = require('webpack');
+const { benchmarkRoot, benchmarkEditionIds, readBenchmarkSummary } = require('./benchmark-editions.cjs');
+const { docsRoot, readEnglishDocIdentifiers } = require('./english-doc-identifiers.cjs');
 const HtmlWebpackPlugin = require('html-webpack-plugin');
 const CopyPlugin = require('copy-webpack-plugin');
 const isProduction = process.env.NODE_ENV === 'production';
@@ -89,16 +92,27 @@ module.exports = {
     historyApiFallback: {
       index: '/index.html',
       rewrites: [
+        { from: /^\/benchmark\/v\d+(?:\.\d+)*\/?$/, to: '/index.html' },
         { from: /^\/\_p\/\d+\//, to: '/index.html' },
         { from: /\.html$/, to: '/index.html' }
       ]
     }
   },
   plugins: [
+    new DefinePlugin({
+      __BENCHMARK_SUMMARY__: DefinePlugin.runtimeValue(
+        () => JSON.stringify(readBenchmarkSummary()), { contextDependencies: [benchmarkRoot] }
+      ),
+      __ENGLISH_DOC_IDENTIFIERS__: DefinePlugin.runtimeValue(
+        () => JSON.stringify(readEnglishDocIdentifiers()), { contextDependencies: [docsRoot] }
+      )
+    }),
     new HtmlWebpackPlugin({
       template: './index.html',
       inject: 'body'
     }),
+    ...['benchmark', ...benchmarkEditionIds().map(id => `benchmark/${id}`)]
+      .map(route => new HtmlWebpackPlugin({ template: './index.html', filename: `${route}/index.html` })),
     // SPA fallback: serve the app shell for deep links / refreshes on client-side
     // routes (BrowserRouter). GitHub Pages returns this for unknown paths.
     new HtmlWebpackPlugin({

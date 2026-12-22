@@ -40,14 +40,8 @@ func (fakeScanBudgetClient) CompletionsWithCtx(_ context.Context, _ llm.ChatRequ
 	}, nil
 }
 
-// TestScanBudgetJSON is the end-to-end contract for #771: a real *scan.Agent,
-// real enumeration, real budget gate, through the shared emitRunResult
-// pipeline. BudgetExceeded() was hard-coded false, so summary.budget_exceeded
-// never appeared however early the gate cut the run short.
-//
-// The unlimited case asserts on the RAW capture, not the decoded struct:
-// budget_exceeded is omitempty, so false and absent are indistinguishable
-// after Unmarshal.
+// Check raw JSON for unlimited runs: decoding cannot distinguish an omitted
+// budget_exceeded field from an explicit false.
 func TestScanBudgetJSON(t *testing.T) {
 	cases := []struct {
 		name       string
@@ -74,7 +68,8 @@ func TestScanBudgetJSON(t *testing.T) {
 			}
 
 			ag := scan.NewAgent(scan.Args{
-				RepoDir: repoDir,
+				MainToolDefs: []llm.ToolDef{{Type: "function", Function: llm.FunctionDef{Name: "task_done"}}},
+				RepoDir:      repoDir,
 				Template: template.ScanTemplate{
 					MaxTokens:           100000,
 					MaxToolRequestTimes: 5,

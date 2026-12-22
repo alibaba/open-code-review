@@ -22,16 +22,17 @@ import (
 	"strings"
 	"time"
 
+	"github.com/alibaba/open-code-review/internal/ocrhome"
 	"github.com/alibaba/open-code-review/internal/session"
 )
 
 // SessionsRoot returns the root directory where session JSONL files are stored.
 func SessionsRoot() (string, error) {
-	home, err := os.UserHomeDir()
+	home, err := ocrhome.Dir()
 	if err != nil {
-		return "", fmt.Errorf("resolve home dir: %w", err)
+		return "", fmt.Errorf("resolve OCR home: %w", err)
 	}
-	return filepath.Join(home, ".opencodereview", "sessions"), nil
+	return filepath.Join(home, "sessions"), nil
 }
 
 // RepoInfo represents a discovered repository from the sessions directory.
@@ -86,29 +87,31 @@ func DiscoverRepos(root string) ([]RepoInfo, error) {
 
 // SessionSummary is built from session_start and session_end records.
 type SessionSummary struct {
-	SessionID      string
-	Timestamp      time.Time
-	CWD            string
-	GitBranch      string
-	Model          string
-	ReviewMode     string
-	DiffFrom       string
-	DiffTo         string
-	DiffCommit     string
-	FilesReviewed  []string
-	DurationSec    float64
-	FileCount      int
-	LLMFailures    int
-	CommentCount   int
-	Aborted        bool
-	Legacy         bool
-	TerminalState  string
-	SelectedCount  int
-	CompletedCount int
-	ReusedCount    int
-	FailedCount    int
-	WaivedCount    int
-	RunManifest    *session.RunManifest
+	AnalysisEnabled bool
+	SessionID       string
+	Timestamp       time.Time
+	CWD             string
+	GitBranch       string
+	Model           string
+	ReviewMode      string
+	DiffFrom        string
+	DiffTo          string
+	DiffCommit      string
+	FilesReviewed   []string
+	DurationSec     float64
+	FileCount       int
+	LLMFailures     int
+	CommentCount    int
+	Aborted         bool
+	Running         bool
+	Legacy          bool
+	TerminalState   string
+	SelectedCount   int
+	CompletedCount  int
+	ReusedCount     int
+	FailedCount     int
+	WaivedCount     int
+	RunManifest     *session.RunManifest
 }
 
 // ListSessions returns lightweight summaries for all sessions in a repo subdir.
@@ -151,46 +154,26 @@ func ListSessions(root, encodedRepo string) ([]SessionSummary, error) {
 // peekSession reads the first record, all review_item records (for comment
 // count), and the last record of a JSONL file.
 func peekSession(path string) (SessionSummary, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return SessionSummary{}, err
-	}
-	defer f.Close()
-
 	summary := SessionSummary{Aborted: true}
+	var err error
+	summary.Running, summary.Aborted, err = session.ReadWithLiveness(path, func(reader io.Reader) (bool, error) {
+		readErr := peekRecords(reader, &summary)
+		return !summary.Aborted, readErr
+	})
+	return summary, err
+}
+
+func peekRecords(reader io.Reader, summary *SessionSummary) error {
 	var lastLine []byte
-	readErr := readJSONLLines(f, func(line []byte) {
-		lastLine = append([]byte(nil), line...)
+	readErr := readJSONLLines(reader, func(line []byte) {
+		lastLine = line
 
 		if summary.Timestamp.IsZero() {
 			var rec map[string]any
 			if err := json.Unmarshal(line, &rec); err != nil {
 				return
 			}
-			if ts, ok := rec["timestamp"].(string); ok {
-				summary.Timestamp, _ = time.Parse(time.RFC3339, ts)
-			}
-			if cwd, ok := rec["cwd"].(string); ok {
-				summary.CWD = cwd
-			}
-			if branch, ok := rec["gitBranch"].(string); ok {
-				summary.GitBranch = branch
-			}
-			if model, ok := rec["model"].(string); ok {
-				summary.Model = model
-			}
-			if rm, ok := rec["reviewMode"].(string); ok {
-				summary.ReviewMode = rm
-			}
-			if v, ok := rec["diffFrom"].(string); ok {
-				summary.DiffFrom = v
-			}
-			if v, ok := rec["diffTo"].(string); ok {
-				summary.DiffTo = v
-			}
-			if v, ok := rec["diffCommit"].(string); ok {
-				summary.DiffCommit = v
-			}
+			applySessionStart(summary, rec)
 			return
 		}
 
@@ -209,16 +192,17 @@ func peekSession(path string) (SessionSummary, error) {
 		var rec map[string]any
 		if err := json.Unmarshal(lastLine, &rec); err == nil {
 			if typ, _ := rec["type"].(string); typ == "session_end" {
-				applySessionEnd(&summary, rec)
+				applySessionEnd(summary, rec)
 			}
 		}
 	}
-	return summary, readErr
+	return readErr
 }
 
 // readJSONLLines visits each physical JSONL record without bufio.Scanner's
 // fixed token ceiling. session_end embeds the complete run manifest and can
 // legitimately exceed the former 10 MiB scanner limit on very large reviews.
+// Each record owns its buffer, so visit may retain it after returning.
 func readJSONLLines(r io.Reader, visit func([]byte)) error {
 	reader := bufio.NewReaderSize(r, 64*1024)
 	for {
@@ -258,6 +242,7 @@ type ReviewComment struct {
 type ViewSession struct {
 	Summary      SessionSummary
 	TokenUsage   TokenUsageSummary
+	requests     []*TaskCard
 	Files        []*FileGroup     // ordered by file path
 	SessionTasks []*FileGroup     // session-level tasks (grouping, etc.) separated from file-level
 	Comments     []*ReviewComment // review findings from review_item_done/reused records
@@ -309,6 +294,7 @@ func isSessionLevelPath(fp string) bool {
 
 // TaskCard links an LLM request with its response and tool calls.
 type TaskCard struct {
+	TaskType         TaskType
 	RequestMessages  any // preserved for display
 	RequestNo        int
 	ResponseContent  string
@@ -344,10 +330,7 @@ type GroupingFileRef struct {
 
 // GroupingGroupView is one semantic group as shown in the viewer: the model's
 // label plus its files resolved back to paths. It represents the grouping LLM
-// call's *proposed* partition — the record this card holds. The final partition
-// the reviewer actually used can differ, because enforceMaxFilesPerGroup and
-// enforceGroupTokenBudget may re-split it afterwards; that is not part of this
-// record (it surfaces only in the CLI `--format json` "groups" field).
+// call's *proposed* partition — the record this card holds.
 type GroupingGroupView struct {
 	Label string
 	Files []GroupingFileRef
@@ -359,7 +342,7 @@ type GroupingGroupView struct {
 // "STATUS   path (+N/-M)" shape (internal/agent/grouping.go, agent/agent.go);
 // TestBuildGroupingIndex guards that coupling. The trailing "(+N/-M)" anchors
 // the path capture so a path with spaces still resolves.
-var groupingFileListRe = regexp.MustCompile(`(?m)^\[(\d+)\]\s+\S+\s+(.+?)\s+\(\+\d+/-\d+\)\s*$`)
+var groupingFileListRe = regexp.MustCompile(`(?m)^\[(\d+)\][ \t]+\S+[ \t]+(.+?)[ \t]+\(\+\d+/-\d+\)[ \t]*\r?$`)
 
 // buildGroupingIndex scans the grouping request messages for the numbered file
 // list and returns an index→path map. reqMessages is the raw JSONL value
@@ -376,11 +359,7 @@ func buildGroupingIndex(reqMessages any) map[int]string {
 		if !ok {
 			continue
 		}
-		// Only the user message carries the actual file list. Scanning the system
-		// prompt too would let its worked example (grouping_task_system.md's
-		// "[0] MODIFIED path ...") — which users can reword onto its own line —
-		// seed a bogus index→path entry that silently mislabels an out-of-range
-		// index instead of showing it as "#idx".
+		// Examples in custom system prompts must not override the actual file list.
 		if role, _ := mm["role"].(string); role != "user" {
 			continue
 		}
@@ -409,12 +388,7 @@ type groupingResponseView struct {
 	Files []int  `json:"files"`
 }
 
-// parseGroupingGroups parses the grouping LLM response into label + integer
-// indices. It mirrors parseGroupingResponse's one-shot Unmarshal and
-// markdown-fence stripping. ok is false when the content is not the index-shaped
-// JSON — a parse failure, or (notably) a session recorded before the index
-// switch whose "files" held path strings; the caller then keeps showing the raw
-// response, which for those older sessions is already the readable path form.
+// parseGroupingGroups reads historical sessions recorded before tool submission.
 func parseGroupingGroups(content string) (groups []groupingResponseView, ok bool) {
 	content = strings.TrimSpace(content)
 	if strings.HasPrefix(content, "```") {
@@ -440,8 +414,20 @@ func groupingView(card *TaskCard) []GroupingGroupView {
 	if card == nil {
 		return nil
 	}
-	groups, ok := parseGroupingGroups(card.ResponseContent)
-	if !ok {
+	var groups []groupingResponseView
+	switch {
+	case len(card.ToolCalls) == 0:
+		groups, _ = parseGroupingGroups(card.ResponseContent)
+	case len(card.ToolCalls) == 1 && card.ToolCalls[0].Name == "submit_review_groups":
+		var submission struct {
+			Groups []groupingResponseView `json:"groups"`
+		}
+		if json.Unmarshal([]byte(card.ToolCalls[0].Arguments), &submission) != nil {
+			return nil
+		}
+		groups = submission.Groups
+	}
+	if len(groups) == 0 {
 		return nil
 	}
 	index := buildGroupingIndex(card.RequestMessages)
@@ -494,69 +480,60 @@ func LoadSession(root, encodedRepo, sessionID string) (*ViewSession, error) {
 		return nil, err
 	}
 	path := filepath.Join(root, encodedRepo, sessionID+".jsonl")
-	f, err := os.Open(path) //nolint:gosec // encodedRepo and sessionID are validated by safeSegment above
+	var vs *ViewSession
+	running, aborted, err := session.ReadWithLiveness(path, func(reader io.Reader) (bool, error) {
+		var readErr error
+		vs, readErr = readSession(reader, sessionID)
+		return !vs.Summary.Aborted, readErr
+	})
 	if err != nil {
-		return nil, fmt.Errorf("open session file: %w", err)
+		return nil, err
 	}
-	defer f.Close()
+	vs.Summary.Running, vs.Summary.Aborted = running, aborted
+	return vs, nil
+}
 
+func readSession(reader io.Reader, sessionID string) (*ViewSession, error) {
 	vs := &ViewSession{Files: make([]*FileGroup, 0)}
 	vs.Summary.Aborted = true
 	fileIndex := make(map[string]*FileGroup)
 	markOccurrences := make(map[string]int)
 
-	readErr := readJSONLLines(f, func(line []byte) {
+	readErr := readJSONLLines(reader, func(line []byte) {
+		var header struct {
+			Type      string
+			FilePath  string
+			TaskType  TaskType
+			RequestNo int `json:"request_no"`
+		}
+		if json.Unmarshal(line, &header) != nil {
+			return
+		}
+		if header.Type == "llm_request" {
+			card := &TaskCard{TaskType: header.TaskType, RequestNo: header.RequestNo}
+			if header.TaskType == GroupingTask {
+				var request struct{ Messages any }
+				if json.Unmarshal(line, &request) == nil {
+					card.RequestMessages = request.Messages
+				}
+			}
+			group := fileIndex[header.FilePath]
+			if group == nil {
+				group = &FileGroup{FilePath: header.FilePath, Tasks: make(map[TaskType][]*TaskCard)}
+				fileIndex[header.FilePath] = group
+				vs.Files = append(vs.Files, group)
+			}
+			group.Tasks[header.TaskType] = append(group.Tasks[header.TaskType], card)
+			vs.requests = append(vs.requests, card)
+			return
+		}
 		var rec map[string]any
 		if err := json.Unmarshal(line, &rec); err != nil {
 			return // skip malformed lines
 		}
-		typ, _ := rec["type"].(string)
-
-		switch typ {
+		switch header.Type {
 		case "session_start":
-			if ts, ok := rec["timestamp"].(string); ok {
-				vs.Summary.Timestamp, _ = time.Parse(time.RFC3339, ts)
-			}
-			if cwd, ok := rec["cwd"].(string); ok {
-				vs.Summary.CWD = cwd
-			}
-			if branch, ok := rec["gitBranch"].(string); ok {
-				vs.Summary.GitBranch = branch
-			}
-			if model, ok := rec["model"].(string); ok {
-				vs.Summary.Model = model
-			}
-			if rm, ok := rec["reviewMode"].(string); ok {
-				vs.Summary.ReviewMode = rm
-			}
-			if v, ok := rec["diffFrom"].(string); ok {
-				vs.Summary.DiffFrom = v
-			}
-			if v, ok := rec["diffTo"].(string); ok {
-				vs.Summary.DiffTo = v
-			}
-			if v, ok := rec["diffCommit"].(string); ok {
-				vs.Summary.DiffCommit = v
-			}
-
-		case "llm_request":
-			fp, _ := rec["filePath"].(string)
-			tt, _ := rec["taskType"].(string)
-			reqNo := 0
-			if n, ok := rec["request_no"].(float64); ok {
-				reqNo = int(n)
-			}
-			msgs := rec["messages"]
-
-			tc := &TaskCard{RequestMessages: msgs, RequestNo: reqNo}
-
-			fg := fileIndex[fp]
-			if fg == nil {
-				fg = &FileGroup{FilePath: fp, Tasks: make(map[TaskType][]*TaskCard)}
-				fileIndex[fp] = fg
-				vs.Files = append(vs.Files, fg)
-			}
-			fg.Tasks[TaskType(tt)] = append(fg.Tasks[TaskType(tt)], tc)
+			applySessionStart(&vs.Summary, rec)
 
 		case "llm_response":
 			fp, _ := rec["filePath"].(string)
@@ -619,6 +596,8 @@ func LoadSession(root, encodedRepo, sessionID string) (*ViewSession, error) {
 							info := ToolCallInfo{Name: name, Arguments: args}
 							if name == "task_done" {
 								info.Ok = taskDoneSucceeded(args)
+							} else if card.TaskType == GroupingTask && name == "submit_review_groups" {
+								info.Ok = true
 							} else if name == "report_incorrect_comments" || name == "approve_all_comments" {
 								info.Ok = true
 							}
@@ -786,6 +765,20 @@ func commentMarkID(recordUUID string, commentIndex int, rc *ReviewComment, occur
 	n := occurrences[key]
 	occurrences[key] = n + 1
 	return fmt.Sprintf("%s#%d", key, n)
+}
+
+func applySessionStart(summary *SessionSummary, rec map[string]any) {
+	ts, _ := rec["timestamp"].(string)
+	summary.Timestamp, _ = time.Parse(time.RFC3339, ts)
+	summary.CWD, _ = rec["cwd"].(string)
+	summary.GitBranch, _ = rec["gitBranch"].(string)
+	summary.Model, _ = rec["model"].(string)
+	summary.ReviewMode, _ = rec["reviewMode"].(string)
+	summary.DiffFrom, _ = rec["diffFrom"].(string)
+	summary.DiffTo, _ = rec["diffTo"].(string)
+	summary.DiffCommit, _ = rec["diffCommit"].(string)
+	options, _ := rec["analysis"].(map[string]any)
+	summary.AnalysisEnabled, _ = options["enabled"].(bool)
 }
 
 func applySessionEnd(summary *SessionSummary, rec map[string]any) {
