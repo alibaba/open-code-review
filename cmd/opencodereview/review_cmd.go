@@ -48,6 +48,7 @@ type reviewOptions struct {
 	model                   string
 	concurrency             int
 	concurrentTaskTimeout   int
+	reviewTimeout           time.Duration
 	maxTools                int
 	maxGitProcs             int
 	maxTokens               int
@@ -253,6 +254,7 @@ func executeReviewContext(ctx context.Context, opts reviewOptions) (retErr error
 	planToolDefs = append(planToolDefs, mcpToolDefs...)
 	mainToolDefs = append(mainToolDefs, mcpToolDefs...)
 
+	rt.RuntimeConfig.ReviewTimeout = opts.reviewTimeout
 	ag := agent.New(agent.Args{
 		AnalysisEnabled:       opts.analysis,
 		RepoDir:               cc.RepoDir,
@@ -307,6 +309,11 @@ func executeReviewContext(ctx context.Context, opts reviewOptions) (retErr error
 		}
 	}
 	startTime := time.Now()
+	if opts.reviewTimeout > 0 {
+		var cancel context.CancelFunc
+		runCtx, cancel = context.WithTimeoutCause(runCtx, opts.reviewTimeout, agent.ErrReviewTimeout)
+		defer cancel()
+	}
 
 	var resultProvider ResultProvider = ag
 	var comments []model.LlmComment
@@ -342,7 +349,7 @@ func executeReviewContext(ctx context.Context, opts reviewOptions) (retErr error
 
 	resultErr := reviewResultError(runErr, manifest)
 	if opts.analysis && resultErr == nil {
-		resultErr = ctx.Err()
+		resultErr = runCtx.Err()
 	}
 	if resultErr != nil {
 		span.SetStatus(codes.Error, resultErr.Error())

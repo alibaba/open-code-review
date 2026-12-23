@@ -5,6 +5,8 @@ package main
 
 import (
 	"bytes"
+	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -13,10 +15,101 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/alibaba/open-code-review/internal/session"
 	"github.com/spf13/cobra"
 )
+
+func TestReviewTimeoutFlag(t *testing.T) {
+	for _, args := range [][]string{nil, {"--review-timeout", "0"}} {
+		opts, err := parseReviewFlags(args)
+		if err != nil || opts.reviewTimeout != 0 {
+			t.Fatalf("%v: timeout = %v, err = %v", args, opts.reviewTimeout, err)
+		}
+	}
+	opts, err := parseReviewFlags([]string{"--review-timeout", "2m30s", "--timeout", "0"})
+	if err != nil || opts.reviewTimeout != 150*time.Second || opts.concurrentTaskTimeout != 0 {
+		t.Fatalf("review timeout = %v, task timeout = %d, err = %v", opts.reviewTimeout, opts.concurrentTaskTimeout, err)
+	}
+	for _, value := range []string{"-1s", "30"} {
+		if _, err := parseReviewFlags([]string{"--review-timeout", value}); err == nil || !strings.Contains(err.Error(), "--review-timeout") {
+			t.Errorf("--review-timeout %s: %v", value, err)
+		}
+	}
+}
+
+func TestReviewTimeoutDuringInput(t *testing.T) {
+	repo := retryTestRepo(t)
+	startFakeLLM(t, newFakeLLM())
+	out, _, err := runReviewCapturingBoth(t, repo, "json", "--review-timeout", "1ns")
+	var got jsonOutput
+	if err == nil || json.Unmarshal([]byte(out), &got) != nil || got.Manifest == nil || got.Manifest.RunFailure == nil || got.Manifest.RunFailure.Classification != session.RunFailureTimeout {
+		t.Fatalf("expected a run timeout, got %s (%v)", out, err)
+	}
+}
+
+func startBlockedReview(t *testing.T, block func(*fakeLLM, []byte) bool) {
+	t.Helper()
+	server := newFakeLLM()
+	startFakeLLM(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		if block(server, body) {
+			select {
+			case <-r.Context().Done():
+			case <-time.After(10 * time.Second):
+				t.Error("review deadline did not cancel the active request")
+			}
+			return
+		}
+		r.Body = io.NopCloser(bytes.NewReader(body))
+		server.ServeHTTP(w, r)
+	}))
+}
+
+func TestReviewTimeoutPreservesCompletedCoverage(t *testing.T) {
+	repo := retryTestRepo(t)
+	var calls atomic.Int32
+	startBlockedReview(t, func(server *fakeLLM, body []byte) bool {
+		return server.fileOf(body) != "unknown" && calls.Add(1) == 2
+	})
+	out, stderr, err := runReviewCapturingBoth(t, repo, "json", "--concurrency", "1", "--review-timeout", "2s")
+	if !errors.Is(err, context.DeadlineExceeded) || calls.Load() != 2 {
+		t.Fatalf("calls = %d, err = %v, stderr = %s", calls.Load(), err, stderr)
+	}
+	var got jsonOutput
+	if err := json.Unmarshal([]byte(out), &got); err != nil || got.Manifest == nil || got.Manifest.TerminalState != session.StatePartial {
+		t.Fatalf("expected a partial report, got %s (%v)", out, err)
+	}
+	coverage := got.Manifest.Coverage
+	if len(coverage.Completed) != 1 || len(coverage.Failed) != len(markers)-1 {
+		t.Fatalf("unexpected coverage: %+v", coverage)
+	}
+	for _, item := range coverage.Failed {
+		if item.Classification != session.FailureTimeout || item.Reason != "review deadline exceeded" {
+			t.Errorf("unexpected timeout for %s: %+v", item.Path, item)
+		}
+	}
+}
+
+func TestReviewTimeoutWhileAnalysisStillRunning(t *testing.T) {
+	repo := retryTestRepo(t)
+	startBlockedReview(t, func(_ *fakeLLM, body []byte) bool {
+		return bytes.Contains(body, []byte("submit_analysis"))
+	})
+	out, _, err := runReviewCapturingBoth(t, repo, "json", "--analysis", "--review-timeout", "2s", "--timeout", "0")
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("expected deadline error, got %v", err)
+	}
+	var got jsonOutput
+	if err := json.Unmarshal([]byte(out), &got); err != nil || got.Manifest == nil || got.Manifest.TerminalState != session.StateComplete || got.AnalysisMeta == nil || got.AnalysisMeta.Status != "failed" {
+		t.Fatalf("expected a completed review and interrupted analysis, got %s (%v)", out, err)
+	}
+}
 
 func TestReviewPlanningOptIn(test *testing.T) {
 	for _, scenario := range []struct {

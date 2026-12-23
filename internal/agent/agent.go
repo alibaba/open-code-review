@@ -51,6 +51,9 @@ func NewCommentWorkerPool(workerCount int) *CommentWorkerPool {
 	return reviewtask.NewCommentWorkerPool(workerCount)
 }
 
+// ErrReviewTimeout distinguishes the shared review deadline from a worker's own timeout.
+var ErrReviewTimeout = errors.New("review deadline exceeded")
+
 // Args holds all dependencies and configuration needed to run a review session.
 type Args struct {
 	AnalysisEnabled bool
@@ -174,10 +177,11 @@ type Args struct {
 // Model and concurrency are not duplicated here; the hash folds them in from
 // Args.Model and Args.MaxConcurrency.
 type RuntimeConfig struct {
-	Protocol     string        // LLM wire protocol (canonical name, e.g. "anthropic")
-	EndpointHost string        // endpoint host[:port] only, credential- and path-free
-	Language     string        // configured review output language
-	Timeout      time.Duration // per-request timeout (0 means client default)
+	Protocol      string        // LLM wire protocol (canonical name, e.g. "anthropic")
+	EndpointHost  string        // endpoint host[:port] only, credential- and path-free
+	Language      string        // configured review output language
+	Timeout       time.Duration // per-request timeout (0 means client default)
+	ReviewTimeout time.Duration // shared execution deadline (0 means unlimited)
 }
 
 // Agent coordinates diff-based review groups and delegates tool use to llmloop.Runner.
@@ -307,7 +311,11 @@ func (a *Agent) Run(ctx context.Context) ([]model.LlmComment, error) {
 		// trigger point, then finalize and persist so the run still emits a
 		// session_end with a failed manifest instead of looking aborted.
 		if b := a.session.Manifest(); b != nil {
-			_ = b.SetRunFailure(session.RunFailureInput, "failed to resolve review input")
+			if errors.Is(context.Cause(ctx), ErrReviewTimeout) {
+				_ = b.SetRunFailure(session.RunFailureTimeout, ErrReviewTimeout.Error())
+			} else {
+				_ = b.SetRunFailure(session.RunFailureInput, "failed to resolve review input")
+			}
 		}
 		// Collector is empty here (no request issued yet); frozen anyway so a future
 		// path issuing requests before this exit cannot silently lose them.
@@ -802,6 +810,9 @@ dispatchLoop:
 			}
 
 			completed, stop, err := a.executeGroupSubtask(groupCtx, g)
+			if errors.Is(err, context.DeadlineExceeded) && !errors.Is(err, llm.ErrRequestTimeout) && errors.Is(context.Cause(groupCtx), ErrReviewTimeout) {
+				err = ErrReviewTimeout
+			}
 			if err != nil {
 				atomic.AddInt64(&a.subtaskFailed, int64(len(g.Diffs)))
 				class, reason := classifyItemError(err)
@@ -904,7 +915,7 @@ func (a *Agent) recordContextFailure(err error) {
 		var setErr error
 		if errors.Is(err, context.DeadlineExceeded) {
 			// A deadline truncates pending coverage without overriding completed items.
-			setErr = b.SetPendingFailureCause(session.FailureTimeout, "review deadline exceeded")
+			setErr = b.SetPendingFailureCause(session.FailureTimeout, ErrReviewTimeout.Error())
 		} else {
 			// Explicit cancellation stops the run itself, not just its pending items.
 			setErr = b.SetRunFailure(session.RunFailureCancelled, "review was cancelled")
@@ -1134,8 +1145,8 @@ func (a *Agent) ruleConfigSHA256() string {
 
 // runtimeConfigSHA256 is the deterministic identity of the allowlisted, non-secret
 // runtime settings: protocol, model, sanitized endpoint host, language, per-request
-// timeout, configured concurrency and the aggregate token budget. Every field is
-// tagged so structurally different configs cannot collide once length-prefixed. No
+// timeout, configured concurrency and aggregate time and token budgets. Fields
+// are tagged so different configs cannot collide once length-prefixed. No
 // secret ever reaches this hash — RuntimeConfig carries only the credential-free
 // host, never the token or full URL.
 //
@@ -1144,7 +1155,7 @@ func (a *Agent) ruleConfigSHA256() string {
 // interchangeable when auditing why one stopped short.
 func (a *Agent) runtimeConfigSHA256() string {
 	r := a.args.RuntimeConfig
-	return hashFields(
+	fields := []string{
 		"protocol", r.Protocol,
 		"model", a.args.Model,
 		"host", r.EndpointHost,
@@ -1152,7 +1163,12 @@ func (a *Agent) runtimeConfigSHA256() string {
 		"timeout", r.Timeout.String(),
 		"concurrency", strconv.Itoa(a.args.MaxConcurrency),
 		"max_tokens_budget", strconv.FormatInt(a.args.MaxTokensBudget, 10),
-	)
+	}
+	// Keep existing session identities stable when the limit is disabled.
+	if r.ReviewTimeout > 0 {
+		fields = append(fields, "review_timeout", r.ReviewTimeout.String())
+	}
+	return hashFields(fields...)
 }
 
 // hashFields folds a sequence of string fields into one SHA-256 digest, writing an
@@ -1256,6 +1272,8 @@ var errMainTaskEmpty = errors.New("main_task.messages is empty in template")
 // empty-template precondition is a configuration failure.
 func classifyItemError(err error) (session.FailureClass, string) {
 	switch {
+	case errors.Is(err, ErrReviewTimeout):
+		return session.FailureTimeout, ErrReviewTimeout.Error()
 	case errors.Is(err, llm.ErrRequestTimeout):
 		return session.FailureTimeout, "LLM request timed out; configure OCR_LLM_TIMEOUT or provider timeout_sec"
 	case errors.Is(err, context.DeadlineExceeded):
@@ -1629,7 +1647,7 @@ func (a *Agent) executeGroupSubtask(ctx context.Context, g FileGroup) (bool, *su
 		}()
 
 		if err != nil {
-			if round == 1 {
+			if round == 1 || errors.Is(context.Cause(ctx), ErrReviewTimeout) {
 				return false, nil, err
 			}
 			a.recordWarning("review_round_failed", groupKey, fmt.Sprintf("round %d: %v", round, err))
@@ -1642,6 +1660,10 @@ func (a *Agent) executeGroupSubtask(ctx context.Context, g FileGroup) (bool, *su
 			a.args.CommentWorkerPool.AwaitKey(groupKey)
 		}
 		a.executeGroupReviewFilter(ctx, g, baseline)
+		// Keep collected comments, but do not checkpoint an interrupted round as complete.
+		if errors.Is(context.Cause(ctx), ErrReviewTimeout) {
+			return false, nil, ErrReviewTimeout
+		}
 
 		// Compute newly confirmed comments from this round.
 		var newlyConfirmed []model.LlmComment

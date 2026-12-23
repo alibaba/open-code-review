@@ -151,6 +151,9 @@ func validateReviewOptions(opts *reviewOptions) error {
 	if opts.preview && opts.resume != "" {
 		return fmt.Errorf("--preview and --resume cannot be used together")
 	}
+	if opts.reviewTimeout < 0 {
+		return fmt.Errorf("--review-timeout must be a non-negative duration (0 means unlimited)")
+	}
 	if err := validateAudience(opts.audience); err != nil {
 		return err
 	}
@@ -231,6 +234,7 @@ func registerReviewFlags(cmd *cobra.Command, opts *reviewOptions) {
 	addOutputFlags(cmd, &opts.outputFormat, &opts.audience)
 	addOutputPathFlag(cmd, &opts.outputPath)
 	addConcurrencyFlags(cmd, &opts.concurrency, &opts.concurrentTaskTimeout, &opts.maxTools, &opts.maxGitProcs, &opts.maxTokens, &opts.maxTokensBudget)
+	cmd.Flags().DurationVar(&opts.reviewTimeout, "review-timeout", 0, "shared time limit for review execution after setup, including grouping, queued tasks and --analysis (e.g. 25m, 0 = unlimited). On timeout, emit available results and exit nonzero")
 	addBackgroundFlags(cmd, &opts.background, &opts.backgroundFile)
 	addProviderFlag(cmd, &opts.provider)
 	addModelFlag(cmd, &opts.model)

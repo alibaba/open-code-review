@@ -176,6 +176,7 @@ func TestRuntimeConfigSHA256(t *testing.T) {
 		{"host", func(x *Args) { x.RuntimeConfig.EndpointHost = "api.other.com" }},
 		{"language", func(x *Args) { x.RuntimeConfig.Language = "zh" }},
 		{"timeout", func(x *Args) { x.RuntimeConfig.Timeout = 60 * time.Second }},
+		{"review_timeout", func(x *Args) { x.RuntimeConfig.ReviewTimeout = 25 * time.Minute }},
 		{"concurrency", func(x *Args) { x.MaxConcurrency = 8 }},
 		// The aggregate budget changes what coverage a run can even attempt, so two
 		// otherwise-identical runs with different caps must not share an identity.
