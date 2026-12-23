@@ -76,10 +76,10 @@ func Compare(before, after []model.LlmComment, afterManifest *RunManifest) Compa
 }
 
 // ComparisonManifest keeps an unfinished run without a final manifest distinct
-// from a completed legacy run. Neither a running nor an aborted run has judged
-// a file merely because its journal exists.
-func ComparisonManifest(manifest *RunManifest, running, aborted bool) *RunManifest {
-	if manifest == nil && (running || aborted) {
+// from a completed legacy run. A legacy flag means that session_end was seen,
+// even when its manifest used a schema this build cannot read.
+func ComparisonManifest(manifest *RunManifest, legacy, running, aborted bool) *RunManifest {
+	if manifest == nil && !legacy && (running || aborted) {
 		return &RunManifest{}
 	}
 	return manifest
