@@ -47,6 +47,21 @@ cp -R /path/to/open-code-review/skills/open-code-review ~/.claude/skills/
 
 이렇게 하면 그 머신의 모든 프로젝트에서 스킬을 쓸 수 있습니다.
 
+### Google Antigravity
+
+두 스킬 모두 Git 2.41 이상과 `ocr` CLI가 필요합니다.
+
+```bash
+agy plugin install https://github.com/alibaba/open-code-review
+```
+
+로컬 저장소에서 설치하려면 OCR 저장소 루트에서 `bash .antigravity-plugin/install-local.sh`를 실행하세요(Windows에서는 Git Bash 사용). 스크립트는 `HEAD`에서 플러그인 파일을 추출해 설치합니다.
+
+`agy plugin list --json`으로 두 스킬이 모두 설치되었는지 확인한 뒤, 리뷰할 프로젝트 디렉터리에서 `agy`를 실행하세요. 이미 열려 있는 CLI 세션에 리뷰 명령이 보이지 않으면 `/skills reload`를 실행하세요.
+
+- `/open-code-review`는 OCR에 설정한 모델로 코드를 리뷰합니다.
+- `/open-code-review-delegate`는 현재 Antigravity 세션의 모델로 변경 사항을 리뷰하고 결과를 보고합니다. [위임 모드](https://open-codereview.ai/docs/delegate)에서는 로컬 `ocr` CLI가 대상 파일을 선택하고 리뷰 규칙을 제공합니다.
+
 ## 스킬이 하는 일 {#what-the-skill-does}
 
 SKILL.md는 프롬프트입니다. 호출한 Agent가 이 파일을 읽고 각 단계를 직접 실행합니다.
@@ -55,11 +70,9 @@ SKILL.md는 프롬프트입니다. 호출한 Agent가 이 파일을 읽고 각 �
 
 1. **비즈니스 맥락 추출.** 리뷰 대상(커밋, 브랜치, 작업 복사본)을 살펴 짧은
    `--background` 문자열을 만듭니다.
-2. **요청한 리뷰 실행.** 로컬 리뷰는 `ocr review --audience agent --background "…"`를
-   바로 호출하고, 커밋된 변경에는 `--commit` 또는 `--from`/`--to`를 추가합니다.
-   정상 경로에서는 설치나 연결을 먼저 점검하지 않습니다. 새 커밋 및 범위 리뷰는 기본적으로
-   `--analysis`를 추가하고, 다른 형식을 요청하지 않으면 JSON을 사용합니다.
-   작업 복사본, 미리보기, 재개, SARIF 또는 분석 생략을 명시한 요청에는 분석을 추가하지 않습니다.
+2. **요청한 리뷰 실행.** 새 로컬 리뷰에서는 기본적으로 `ocr review --audience agent --analysis --format json --background "…"`을 실행합니다.
+   워크스페이스 리뷰에서는 리비전을 지정하지 않으며, Review와 Analysis는 시작할 때 만든 스냅샷을 공유합니다. 단일 커밋이나 커밋 범위를 리뷰할 때는 `--commit` 또는 `--from`/`--to`를 추가합니다. 사용자가 출력 형식을 지정하면 그 형식을 사용합니다. 정상 경로에서는 설치나 연결을 먼저 점검하지 않습니다.
+   미리보기, 재개, SARIF 출력 또는 명시적인 분석 생략 요청에는 `--analysis`를 추가하지 않습니다.
    실패하면 원인을 확인한 뒤 재시도합니다.
    GitHub PR 번호나 URL에는 설치된 `python3 "$SKILL_DIR/scripts/review_pr.py" <id-or-url>`를
    사용합니다. 번호는 체크아웃의 `gh` 기본 저장소를 선택하며, 포크에서는 상위 저장소일 수 있습니다.

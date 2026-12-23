@@ -86,6 +86,7 @@ Dışlama nedenleri [dosya filtresindeki](../review-rules/#how-files-are-filtere
 | `unsupported_ext` | İzin listesi kontrolünü aşmak için uzantıyı `include` listesine ekleyin. |
 | `default_path` | Yerleşik test dosyası dışlamasını aşmak için dosyayı `include` listesine ekleyin. |
 | `provider_directory` | İşlem gerekmez; `vendor/`, `node_modules/` gibi dizinler include ile bile incelenmez. |
+| `gitignore` | Deponun `.gitignore` dosyası bu dosyayla eşleşiyor ve bir `include` kuralı bunu geçersiz kılamaz. Dosyanın incelenmesi gerekiyorsa kalıbı kaldırın veya daraltın. Commit ve aralık incelemelerinde izlenen dosyalar da eşleşir, bu yüzden kural eklenmeden önce commit edilmiş bir dosya yine dışlanır. Çalışma alanı modunda izlenen dosyalardaki değişikliklere `.gitignore` uygulanmaz. |
 | `deleted` | İncelenecek yeni içerik yoktur. |
 | `too_large` | Fark tek başına `max_tokens` değerinin %80'ini aşar. `--max-tokens` veya kayıtlı `max_tokens` değerini artırın ya da değişikliği küçük commit'lere bölün. |
 
@@ -141,14 +142,9 @@ Grubun ilk istemi (kural + farklar + değişen dosya listesi), model yanıt verm
 - Büyük yeniden düzenlemeyi küçük commit'lere bölün.
 - Küçük commit serisini çalışma alanında topluca incelemek yerine `--commit` modunu kullanın.
 
-### Dosya küçük ama plan aşaması çok uzun sürdü {#plan-phase-took-forever-and-the-file-is-small}
+### İnceleme planlamasını nasıl etkinleştiririm? {#how-do-i-enable-review-planning}
 
-Önce `ocr review --preview` çalıştırın. Planlama iki eşikten **biri** aşılınca çalışır:
-
-- Gruptaki en büyük dosyada en az `PLAN_MODE_LINE_THRESHOLD` satır değişmişse (varsayılan **50**) **veya**
-- Grup 2+ dosya içeriyor ve toplam `lines.changed`, `PLAN_MODE_GROUP_LINE_THRESHOLD` değerine ulaşıyorsa (varsayılan **100**).
-
-Küçük dosya, toplamı büyük olan diğer değişikliklerle gruplanmışsa planlamaya girer. Bu tasarım gereğidir; geniş veya büyük farklar planlamadan yararlanır. Küçük fark her iki eşiğin altında kalabilir. Planlama, araç geçersiz kılmalarıyla değil gömülü şablonla yönetilir; temel davranış değişikliği kaynak değişikliği ve yeniden derleme gerektirir.
+İnceleme planlaması varsayılan olarak kapalıdır. `ocr review --plan` kullanıldığında OCR, planlama gerekip gerekmediğine her grup için ayrı ayrı karar verir. Bu seçenek yalnızca geçerli çalıştırma için uygulanır.
 
 ### “Max tool requests reached” {#max-tool-requests-reached}
 
@@ -213,10 +209,10 @@ Ana döngüde LLM çağrıları `llm.request` span'leri ve metrikler üretir. `o
 ### İncelemeler neden pahalı? {#why-are-my-reviews-so-expensive}
 
 - Çaba ayarı grup başına tur sayısını belirler: `low` = 1, `medium` (varsayılan) = 2, `high` = 3. Maliyet yaklaşık tur sayısıyla ölçeklenir; ucuz çalıştırma için en büyük etki `--effort low`, en pahalı seçenek `--effort high` olur.
-- En büyük dosyası ≥ 50 değişen satır olan veya 2+ dosyası toplam ≥ 100 satır değişen gruplar planlanır. Grup başına ek LLM çağrısı gerektiğinden eşikleri **yükseltmek** maliyeti düşürür; düşürmek artırır. Sıfırda davranışları farklıdır: `PLAN_MODE_LINE_THRESHOLD` ≤ 0, *her zaman planla* demektir ve en pahalı ayardır; `PLAN_MODE_GROUP_LINE_THRESHOLD` = 0 grup eşiğini kapatır. Grup eşiği tek tetikleyiciyse plan çağrısı tasarruf edilir. Tetikleme kuralları için yukarıdaki plan aşaması sorusuna bakın.
+- Planlama, inceleme süresini ve token kullanımını artırabilir. İhtiyacınız yoksa `--plan` kullanmayın.
 - `MAX_TOOL_REQUEST_TIMES = 100` geniş bir bütçedir. Tüm turları kullanan model, 3 turda bitirenden daha uzun konuşma ve fazla token üretir. Güçlü modeller genellikle daha hızlı bitirir. Sınır hatasını aşmak için `--max-tools` artırırsanız grup maliyetinin yaklaşık doğrusal artmasını bekleyin.
 - Bellek sıkıştırma da LLM çağrısıdır; uzun alt görevler inceleme yanında sıkıştırma turlarının maliyetini öder.
-- Anlamsal gruplama çalıştırma başına küçük bir LLM çağrısı ekler. Yalnızca dosya meta verilerini (yol, durum, ekleme/silme sayısı), asla fark içeriğini görür. Ucuzdur ve ilişkili dosyaları birlikte inceleyerek genellikle maliyetini karşılar.
+- En az 4 dosya varsa ve gruplama belirsizse paralel inceleme öncesinde bir gruplama isteği gönderilebilir. `submit_review_groups` argümanları kısa olsa bile akıl yürütme uzun sürebilir. Oturum görüntüleyicisinde süreyi ve çıktı token sayısını kontrol edin.
 
 ### LLM çağrılarını nasıl azaltırım? {#how-do-i-reduce-llm-calls}
 

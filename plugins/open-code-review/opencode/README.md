@@ -21,22 +21,31 @@ Existing user commands with any registered name are preserved.
 
 ## Prerequisites
 
-Install and configure OpenCodeReview first:
+Both review modes require Git 2.41 or later and the `ocr` CLI. Install the CLI
+with npm.
 
 ```bash
 npm install -g @alibaba-group/open-code-review
+```
+
+Configure the provider and model for OCR-managed reviews, then test the
+connection.
+
+```bash
 ocr config provider
 ocr config model
 ocr llm test
 ```
 
-Check your OpenCode version (`opencode --version` vs `opencode2 --version`)
-and install the matching dependencies below. The single plugin file
-(`open-code-review.ts`) serves both versions: V1 reads its `server`
+Delegated reviews use the model configured in OpenCode and require no separate
+OCR LLM provider or API key.
+
+The single plugin file (`open-code-review.ts`) serves both OpenCode versions:
+V1 reads its `server`
 entrypoint, V2 reads its `id` + `setup` entrypoint
 ([dual plugin form](https://opencode.ai/v2/docs/build/plugins#support-v1)).
-The V2 API is imported as types only, so OpenCode 1.x needs just
-`@opencode-ai/plugin` at runtime, while OpenCode 2.x needs both packages.
+Both versions use `@opencode-ai/plugin`. OpenCode 2.x supplies its plugin
+context directly; no separate `@opencode/plugin` installation is needed.
 
 ## Install globally
 
@@ -47,14 +56,13 @@ curl -fsSL \
   -o ~/.config/opencode/plugins/open-code-review.ts
 ```
 
-Then install the runtime dependencies for your version (otherwise the
+Then install the runtime dependency (otherwise the
 server log shows `Cannot find package ...` and the plugin fails to load):
 
 ```bash
 cd ~/.config/opencode
 npm init -y # skip if package.json already exists
-npm install @opencode-ai/plugin # OpenCode 1.x
-npm install @opencode-ai/plugin @opencode/plugin@beta # OpenCode 2.x
+npm install @opencode-ai/plugin
 ```
 
 Restart OpenCode after installation.
@@ -70,7 +78,7 @@ curl -fsSL \
   -o .opencode/plugins/open-code-review.ts
 ```
 
-Then add the runtime dependencies for your version to the project's
+Then add the runtime dependency to the project's
 `.opencode/package.json` as above. Commit the plugin file if the
 integration should be shared with the project.
 

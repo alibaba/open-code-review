@@ -50,6 +50,21 @@ cp -R /path/to/open-code-review/skills/open-code-review ~/.claude/skills/
 
 This makes the skill available to every project on the machine.
 
+### Google Antigravity
+
+Both skills require Git 2.41 or later and the `ocr` CLI.
+
+```bash
+agy plugin install https://github.com/alibaba/open-code-review
+```
+
+To install from a local checkout, run `bash .antigravity-plugin/install-local.sh` from the OCR repository root (Git Bash on Windows). The script extracts the plugin files from `HEAD` and installs them.
+
+Run `agy plugin list --json` to check that both skills are installed. Start `agy` in the project you want to review. If the commands are missing in an existing CLI session, run `/skills reload`.
+
+- `/open-code-review` runs the review with the model configured in OCR.
+- `/open-code-review-delegate` uses the Antigravity session's model to review changes and report findings. In [delegation mode](https://open-codereview.ai/docs/delegate), the local `ocr` CLI selects files and supplies the review rules.
+
 ## What the skill does
 
 The SKILL.md is a prompt: when the calling agent loads it, the agent
@@ -58,12 +73,12 @@ itself executes the steps. End-to-end, a single `/open-code-review`
 
 1. **Extract business context.** Inspect the review target (commits,
    branch, working copy) and synthesise a short `--background` string.
-2. **Run the requested review.** For local reviews, invoke
-   `ocr review --audience agent --background "…"` directly, adding `--commit` or
-   `--from`/`--to` for committed changes. The normal path does not probe
-   installation or connectivity first. Fresh commit and range reviews add
-   `--analysis` by default and use JSON unless another format is requested.
-   Omit analysis for workspace reviews, preview, resume, SARIF, or an explicit
+2. **Run the requested review.** For fresh local reviews, the skill defaults to
+   `ocr review --audience agent --analysis --format json --background "…"`.
+   A workspace review needs no revision flags: Review and Analysis share the snapshot taken at startup.
+   For a commit or range, add `--commit` or `--from`/`--to`. Honor a requested output format.
+   The normal path does not probe installation or connectivity first.
+   Omit analysis for preview, resume, SARIF, or an explicit
    request to skip it. Troubleshoot a failure before retrying.
    For a GitHub PR number or URL, use the installed
    `python3 "$SKILL_DIR/scripts/review_pr.py" <id-or-url>` helper. A number

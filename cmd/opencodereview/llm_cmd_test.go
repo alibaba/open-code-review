@@ -4,6 +4,13 @@
 package main
 
 import (
+	"bufio"
+	"bytes"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -11,7 +18,61 @@ import (
 
 	"github.com/alibaba/open-code-review/internal/config/testconnection"
 	"github.com/alibaba/open-code-review/internal/llm"
+	"github.com/spf13/cobra"
 )
+
+func TestRunLLMProvidersJSON(t *testing.T) {
+	var out bytes.Buffer
+	if err := runLLMProvidersTo(&out, true); err != nil {
+		t.Fatalf("runLLMProvidersTo: %v", err)
+	}
+
+	var got []llmProviderJSON
+	if err := json.Unmarshal(out.Bytes(), &got); err != nil {
+		t.Fatalf("JSON output: %v\n%s", err, out.String())
+	}
+	providers := llm.ListProviders()
+	if len(got) != len(providers) {
+		t.Fatalf("provider count = %d, want %d", len(got), len(providers))
+	}
+	for i, want := range providers {
+		if got[i].Name != want.Name || got[i].DisplayName != want.DisplayName || got[i].Protocol != want.Protocol || got[i].BaseURL != want.BaseURL {
+			t.Errorf("provider[%d] = %+v, want metadata from %+v", i, got[i], want)
+		}
+		if len(got[i].Models) != len(want.Models) {
+			t.Errorf("provider[%d] models = %d, want %d", i, len(got[i].Models), len(want.Models))
+		}
+	}
+	if strings.Contains(out.String(), "Built-in providers:") {
+		t.Error("JSON output contains the human-readable table header")
+	}
+}
+
+func TestRunLLMProvidersTable(t *testing.T) {
+	var out bytes.Buffer
+	if err := runLLMProvidersTo(&out, false); err != nil {
+		t.Fatalf("runLLMProvidersTo: %v", err)
+	}
+	for _, want := range []string{"Built-in providers:", "NAME", "PROTOCOL", "BASE URL", "ocr config provider"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("table output missing %q", want)
+		}
+	}
+}
+
+func TestLLMProvidersTableFlushError(t *testing.T) {
+	var stderr bytes.Buffer
+	cmd := &cobra.Command{}
+	cmd.SetErr(&stderr)
+	cmd.SetOut(bufio.NewWriterSize(&failingWriter{err: io.ErrClosedPipe}, len("\nBuilt-in providers:\n")))
+	err := llmProvidersCmd.RunE(cmd, nil)
+	if !errors.Is(err, io.ErrClosedPipe) || !strings.Contains(err.Error(), "flush provider table") {
+		t.Errorf("expected a contextual table flush error, got %v", err)
+	}
+	if stderr.Len() != 0 {
+		t.Errorf("subcommand wrote %q to stderr instead of leaving the diagnostic to the CLI", stderr.String())
+	}
+}
 
 func TestLLMTestTimeout(t *testing.T) {
 	tests := []struct {
@@ -34,9 +95,6 @@ func TestLLMTestTimeout(t *testing.T) {
 	}
 }
 
-// TestToolRoundTripNote guards the reporting contract for #1357: a provider that
-// never calls the test tool leaves the round trip unproven, and saying so is the
-// whole point — a plain success line is what let a broken provider look healthy.
 func TestToolRoundTripNote(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -177,42 +235,86 @@ func TestToolResultMessages_NoCalls(t *testing.T) {
 	}
 }
 
-// TestSecondTurnPairsEveryToolCall is the regression test for the review on
-// #1394: the second request replays the whole assistant turn, so every tool
-// call in it must be answered exactly once. An unanswered call makes a working
-// provider reject the request, which is indistinguishable from the provider
-// rejection this command exists to detect.
 func TestSecondTurnPairsEveryToolCall(t *testing.T) {
-	spec := &testconnection.ToolSpec{Name: "ocr_selftest", Result: "ocr_selftest ok"}
-	resp := &llm.ChatResponse{Choices: []llm.Choice{{Message: llm.ResponseMessage{ToolCalls: []llm.ToolCall{
-		{ID: "call_1", Function: llm.FunctionCall{Name: "ocr_selftest"}},
-		{ID: "call_2", Function: llm.FunctionCall{Name: "file_read"}},
-		{ID: "call_3", Function: llm.FunctionCall{Name: "ocr_selftest"}},
-	}}}}}
-
-	// The same construction runLLMTest performs for the second request.
-	assistant := llm.NewToolCallMessage(resp.VisibleContent(), resp.ToolCalls(), resp.Native(), resp.ReasoningContent())
-	turn := append([]llm.Message{assistant}, toolResultMessages(resp, spec)...)
-
-	answered := map[string]int{}
-	for _, m := range turn[1:] {
-		answered[m.ToolCallID]++
+	type probeRequest struct {
+		Messages []struct {
+			Role       string `json:"role"`
+			Content    any    `json:"content"`
+			ToolCallID string `json:"tool_call_id"`
+			ToolCalls  []struct {
+				llm.ToolCall
+				Extra map[string]map[string]string `json:"extra_content"`
+			} `json:"tool_calls"`
+		} `json:"messages"`
 	}
-	for _, tc := range assistant.ToolCalls {
-		switch answered[tc.ID] {
-		case 1:
-		case 0:
-			t.Errorf("tool call %q (%s) is replayed but never answered", tc.ID, tc.Function.Name)
-		default:
-			t.Errorf("tool call %q answered %d times, want exactly 1", tc.ID, answered[tc.ID])
-		}
-	}
-	if len(answered) != len(assistant.ToolCalls) {
-		t.Errorf("%d results for %d replayed calls", len(answered), len(assistant.ToolCalls))
-	}
-	// A repeated call to the offered tool is still that tool, not an unknown one.
-	if got := toolResultMessages(resp, spec)[2].ExtractText(); got != "ocr_selftest ok" {
-		t.Errorf("repeated self-test call got %q, want the configured result", got)
+	const firstReply = `{"choices":[{"finish_reason":"tool_calls","message":{"role":"assistant","tool_calls":[
+		{"id":"call_1","type":"function","function":{"name":"ocr_selftest","arguments":"{}"},"extra_content":{"google":{"thought_signature":"probe"}}},
+		{"id":"call_2","type":"function","function":{"name":"file_read","arguments":"{}"}},
+		{"id":"call_3","type":"function","function":{"name":"ocr_selftest","arguments":"{}"}}
+	]}}]}`
+	for _, status := range []int{http.StatusOK, http.StatusBadRequest} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			requests := make(chan probeRequest, 2)
+			server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+				var body probeRequest
+				if err := json.NewDecoder(request.Body).Decode(&body); err != nil {
+					t.Error(err)
+					http.Error(writer, "invalid request", http.StatusBadRequest)
+					return
+				}
+				select {
+				case requests <- body:
+				default:
+					t.Error("unexpected third request")
+					http.Error(writer, "extra request", http.StatusBadRequest)
+					return
+				}
+				writer.Header().Set("Content-Type", "application/json")
+				if len(requests) == 1 {
+					io.WriteString(writer, firstReply)
+				} else if status == http.StatusOK {
+					io.WriteString(writer, `{"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"done"}}]}`)
+				} else {
+					http.Error(writer, `{"error":{"message":"invalid replay"}}`, status)
+				}
+			}))
+			defer server.Close()
+			t.Setenv("OCR_LLM_URL", server.URL+"/v1/chat/completions")
+			t.Setenv("OCR_LLM_TOKEN", "test-token")
+			t.Setenv("OCR_LLM_MODEL", "test-model")
+			t.Setenv("OCR_LLM_PROTOCOL", "openai")
+			t.Setenv("OCR_LLM_AUTH_HEADER", "")
+			t.Setenv("OCR_LLM_EXTRA_HEADERS", "")
+			t.Setenv("OCR_LLM_TIMEOUT", "5")
+			err := runLLMTestWithConfigPath(filepath.Join(t.TempDir(), "config.json"))
+			if status == http.StatusOK && err != nil {
+				t.Fatal(err)
+			}
+			if status != http.StatusOK && (err == nil || !strings.Contains(err.Error(), "llm request after tool call failed")) {
+				t.Fatalf("expected second request failure, got %v", err)
+			}
+			if len(requests) != 2 {
+				t.Fatalf("got %d requests, want 2", len(requests))
+			}
+			first, second := <-requests, <-requests
+			if len(second.Messages) != len(first.Messages)+4 {
+				t.Fatalf("want one assistant message and three tool results, got %d new messages", len(second.Messages)-len(first.Messages))
+			}
+			turn := second.Messages[len(first.Messages):]
+			if turn[0].Role != "assistant" || len(turn[0].ToolCalls) != 3 || turn[0].ToolCalls[0].Extra["google"]["thought_signature"] != "probe" {
+				t.Fatalf("missing assistant calls or signature: %+v", turn[0])
+			}
+			for index, id := range []string{"call_1", "call_2", "call_3"} {
+				wantName, wantResult := "ocr_selftest", "ocr_selftest ok"
+				if id == "call_2" {
+					wantName, wantResult = "file_read", unofferedToolResult
+				}
+				call, result := turn[0].ToolCalls[index], turn[index+1]
+				if call.ID != id || call.Function.Name != wantName || result.Role != "tool" || result.ToolCallID != id || result.Content != wantResult {
+					t.Errorf("bad replay for %s: call=%+v result=%+v", id, call, result)
+				}
+			}
+		})
 	}
 }
 

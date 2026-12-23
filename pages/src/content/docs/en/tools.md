@@ -24,7 +24,7 @@ in either list are included only once, in order of first occurrence in the
 array. Unknown references, duplicate catalog entries, and invalid definitions
 fail during task setup.
 
-The default diff-review selections are:
+The Plan column applies only when review planning is enabled with `--plan`:
 
 | Tool             | Plan | Main | Purpose                                                   |
 | ---------------- | ---- | ---- | --------------------------------------------------------- |
@@ -69,10 +69,10 @@ or enumerate the previous side of the same comparison:
 | `--from BASE --to HEAD` | Frozen head commit | Merge-base of the frozen endpoints, not the target branch tip |
 | `--commit COMMIT` | Frozen commit | First parent, including for merge commits |
 | Root commit | Frozen commit | Empty tree |
-| Workspace review | Live working tree | HEAD frozen at initialization, not its parent |
-| Workspace before the first commit | Live working tree | Empty tree |
+| Workspace review | Captured workspace | HEAD frozen at initialization, not its parent |
+| Workspace before the first commit | Captured workspace | Empty tree |
 
-Commit and range reviews share these immutable endpoints between the diff and all three tools. Paths and line
+Review uses the same immutable old and new sides for its diff and source tools. Paths and line
 numbers belong to the selected side. For renamed files, use the old path on
 the old side; the tools do not translate names or fall back to another version.
 Deleted files remain accessible on the old side. A root commit's old side
@@ -82,13 +82,16 @@ not evidence of an empty tree.
 Commits at a shallow boundary must be deepened before review, even if their
 parent objects are already available locally, so Git's diff and old-side
 tools agree on the comparison base.
+This also applies to `ocr review --preview` and `ocr delegate preview` with `--commit`.
 
-Workspace reviews freeze only the old side. Their diff and old-side tools use the
-same initial HEAD, even if HEAD moves later. The new side keeps reading the live
-working tree, including untracked files under the existing selection rules; it is
-not an index snapshot or an immutable workspace snapshot. Avoid editing files
-during review when consistent new-side context is required. Workspace review
-does not need HEAD's parent, so a shallow clone with a readable HEAD is supported.
+Workspace reviews freeze HEAD (or the empty tree) and capture the new side once,
+including non-ignored untracked files. Edits made after capture do not affect
+patches, source reads, or the lines reported in comments. No lock or watcher is
+needed. Capture failure stops Review; external MCP tools are not started because
+they cannot be pinned. Workspace review does not need HEAD's parent, so a shallow
+clone with a readable HEAD is supported.
+
+For an oversized untracked addition omitted from the snapshot, `file_read` on the new side and `file_read_diff` report that the file was not captured. `file_find` and `code_search` do not return it, even if the file later shrinks.
 
 Preview and review use the same workspace comparison logic. Staged changes followed
 by unstaged edits are compared using the working-tree content. An empty diff does
@@ -98,8 +101,7 @@ the previous staged fallback behavior. Other Git failures remain errors. Workspa
 resumes reuse completed checkpoints only while HEAD and the review input stay
 unchanged: the selected diff, including the deletion or restoration of tracked
 files, must match the parent run exactly. Completed files are reused and
-unfinished files are retried; incremental reuse after edits and protection
-against edits made while the review runs are out of scope. The comparison is on
+unfinished files are retried; incremental reuse after a substantive edit is not supported. The comparison is on
 the normalized selected diff, so adding or removing an untracked file's final
 newline, or an LF/CRLF-only line-ending change, still resumes; a substantive
 edit does not.
@@ -117,8 +119,8 @@ The shared `tools.json` catalog remains the source of the current-only
 definitions and does not declare `side`. During setup, comparison reviews use
 `WithComparisonSides` to derive their callable definitions and planning
 references from that catalog, adding `side` and updating the descriptions
-without modifying the base definitions. Workspace reviews use `WithWorkspaceSides`
-to describe their frozen old side and live new side in callable definitions and
+without modifying the base definitions. Workspace reviews use `WithSnapshotSides`
+to describe their frozen old side and captured new side in callable definitions and
 planning references.
 
 Resuming a commit or range review uses the current built-in tools and requires
@@ -238,6 +240,13 @@ find the spot yourself".
 Read a range of lines from a file in its **post-change** form by default.
 Workspace, commit, and range reviews also support the optional [comparison side](#comparison-sides).
 
+`file_read` reads files only. An empty file succeeds with zero lines. A directory
+is an error in every mode; Git revisions no longer return directory listings.
+A missing-path error names the working tree or revision where the path was
+checked. For a deleted file, use `side: "old"` to read its contents before
+deletion. If the target cannot be inspected, the tool reports that error instead
+of claiming the file is missing.
+
 ### Schema
 
 ```json
@@ -356,9 +365,8 @@ Find files in the repo by repository-relative path or filename keyword (substrin
 | `query_name`     | yes      | —       | Substring matched against each file's **repository-relative path** (accepting both `/` and `\` path separators). |
 | `case_sensitive` | no       | `false` | Set to `true` for exact-case matching.                                                                           |
 
-The candidate set comes from `git ls-files --cached --others
---exclude-standard` in workspace mode, or `git ls-tree -r --name-only
-<ref>` in range / commit mode. Extensionless files are skipped except
+In a review, `git ls-tree -r --name-only <ref>` lists files on the selected side.
+By default this is the workspace snapshot or the resolved target commit. Extensionless files are skipped except
 for `Makefile`, `Dockerfile`, `LICENSE`, `Vagrantfile`, `Containerfile`,
 `BUILD`, and `WORKSPACE`.
 
@@ -409,7 +417,9 @@ understands `pathspec` syntax and respects `.gitignore`.
 ### Output
 
 Results are grouped by file. Each group starts with `File: <path>` and
-`Match lines: <n>`, followed by one `line|content` line per hit:
+`Match lines: <n>`, followed by one `line|content` row per matching line.
+A note appears if a matching line is excerpted. To see another
+part of a long line, search for text there.
 
 ```
 File: path/to/example.java
@@ -422,8 +432,9 @@ Match lines: 1
 22|      var req = new ToolRequest();
 ```
 
-When there are no matches, the tool returns the literal string
-`No matches found`.
+When a search runs but finds no matches, `No matches found` is followed by the
+search mode. In literal mode, the second line also explains how to enable regex
+search. If no search ran (for example, on an empty tree), no mode is reported.
 
 ### Pathspec cookbook
 
@@ -437,13 +448,22 @@ When there are no matches, the tool returns the literal string
 
 ### Limits
 
-- Caps matches at **100 per file** via `git grep --max-count 100`, so
-  total output across many files can exceed 100. When the per-file cap
-  is hit the output is prefixed with `Note: The results have been
-truncated. Only showing first 100 results.`.
+- Literal `search_text` must be a single line of at most **256 UTF-8 bytes**.
+  A line feed (including one in CRLF) or an overlong query is rejected before
+  Git runs. To search for several literals, make a separate call for each.
+- Matching lines of **512 bytes or less** are returned in full. For longer
+  lines, the budget excludes the `line|` prefix. Neither mode splits valid
+  UTF-8 characters or transfers unused bytes from one side to the other.
+  - Literal: the first match gets priority. The remaining bytes are split
+    evenly before and after it (the suffix gets any odd byte). If a
+    case-insensitive match itself exceeds 512 bytes, only its start is shown.
+  - Regex: shows up to 256 bytes before the first match and up to 256 bytes
+    starting at the match. The end of a long match may not be visible.
+- Returns at most **100 matching lines across all files**. If more lines
+  match, the output starts with a note; narrow `file_patterns` to see more.
 - Empty / whitespace-only `search_text` returns `Error: search_text is
 blank` instead of expanding to every line.
-- Searches the **current working tree** in workspace mode, or the
+- By default, searches the **captured snapshot** in workspace reviews, or the
   resolved target ref in range / commit mode (the `FileReader.Ref` is
   passed as a positional argument to `git grep`).
 
@@ -458,7 +478,7 @@ Tools execute synchronously inside the agent loop, with two exceptions:
 
 When a tool errors (network failure, malformed args, file not found),
 the result is delivered to the model as a regular tool result with text
-like `"Error: file not found: src/missing.go"`. The model then decides
+like `file "src/missing.go" does not exist in the working tree.` The model then decides
 whether to retry, ask for a different file, or call `task_done`.
 
 If a tool name isn't in the registry, OCR returns the constant
@@ -478,8 +498,8 @@ file argument from scripts, CI jobs, and shell aliases.
 - For project-specific review guidance, use [review rules](../review-rules/)
   or `--background` (`review` also supports `--background-file`).
 - For requirements, knowledge bases, or other external business context,
-  configure [MCP servers](../mcp/). MCP is currently connected only in `review`,
-  not `scan`, and cannot replace tools with built-in names.
+  configure [MCP servers](../mcp/). MCP is available for commit and range reviews,
+  not workspace reviews or `scan`, and cannot replace tools with built-in names.
 - Disabling built-in tools or changing their descriptions, schemas, or phase
   availability has no runtime replacement. Core changes require source edits,
   a rebuild, and appropriate tests and benchmark validation.

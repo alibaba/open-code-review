@@ -52,7 +52,9 @@ func TestFileFind_NonGitDirectoryFallback(t *testing.T) {
 	write("server.go", "package main\n")
 	write("internal/handler.go", "package internal\n")
 	write("node_modules/lib/index.js", "x\n") // excluded by blocklist
-	write(".gitignore", "ignored.go\n")
+	write(".gitignore", "*\n!*/\n!*.go\nignored.go\nkeep.go\n!logs/keep.go\n")
+	write("logs/keep.go", "package logs\n")
+	write("sub/logs/keep.go", "package logs\n")
 	write("ignored.go", "package x\n") // excluded by root .gitignore
 
 	p := NewFileFind(&FileReader{RepoDir: dir, Mode: ModeWorkspace})
@@ -67,6 +69,9 @@ func TestFileFind_NonGitDirectoryFallback(t *testing.T) {
 	}
 	if strings.Contains(out, "node_modules") {
 		t.Errorf("node_modules should be excluded, got:\n%s", out)
+	}
+	if !strings.Contains(out, "logs/keep.go") || strings.Contains(out, "sub/logs/keep.go") {
+		t.Errorf("only the root-relative exception should match, got:\n%s", out)
 	}
 	if strings.Contains(out, "ignored.go") {
 		t.Errorf("ignored.go should be excluded by .gitignore, got:\n%s", out)
@@ -111,6 +116,20 @@ func TestFileFind_BlankQuery(t *testing.T) {
 
 func setupFileFindRepo(t *testing.T) string {
 	t.Helper()
+	localVars, err := exec.Command("git", "rev-parse", "--local-env-vars").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range strings.Fields(string(localVars)) {
+		if _, set := os.LookupEnv(key); set {
+			t.Setenv(key, "")
+			if err := os.Unsetenv(key); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	dir := t.TempDir()
 	run := func(args ...string) {
 		t.Helper()
@@ -121,8 +140,6 @@ func setupFileFindRepo(t *testing.T) string {
 		}
 	}
 	run("git", "init")
-	run("git", "config", "user.email", "test@test.com")
-	run("git", "config", "user.name", "Test")
 
 	write := func(rel, content string) {
 		full := filepath.Join(dir, rel)
@@ -145,7 +162,7 @@ func setupFileFindRepo(t *testing.T) string {
 	write("data_binary", "binary\n")
 
 	run("git", "add", ".")
-	run("git", "commit", "-m", "init")
+	run("git", "-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "maintenance.auto=false", "commit", "-m", "init")
 	return dir
 }
 

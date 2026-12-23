@@ -287,7 +287,7 @@ review（または `ocr scan`）を実行してください。
 ### 何をするか
 
 - `merge_requests` イベント（作成、更新、再オープンといったすべての MR イベント）でトリガーします。
-- `node:20` イメージで実行し、OCR をインストールし、`ocr config set` で設定し、MR diff モードで中核コマンドを実行します。
+- `node:24.22.1-trixie` イメージで実行し、OCR をインストールし、`ocr config set` で設定し、MR diff モードで中核コマンドを実行します。
 - インラインの Python スクリプトで JSON の外殻を解析し、各発見を GitLab Discussion として（diff 上にインラインで）投稿します。MR の `versions` エンドポイントを使って正しい `base_sha` / `start_sha` /
   `head_sha` を計算し、正確に位置決めします。インラインで投稿できないコメントは通常の MR note にフォールバックし、最後にサマリー note で締めくくります。
 
@@ -394,9 +394,13 @@ if any("OpenCodeReview" in n.get("body", "") for n in notes):
     print("OCR already reviewed this MR. Skipping to save tokens.")
     sys.exit(0)
 
-# ...otherwise call `ocr review ...` as usual and write the JSON to
-# the file the posting step expects.
+# ...otherwise call `ocr review ...` as usual, write the JSON, then run post_review.py.
+# Exit with the review's non-zero status, or the poster's status when it passed.
 ```
+
+`post_review.py` は wrapper の中でレビューの後に実行し、テンプレートの独立した投稿ステップは削除してください。スキップした実行は結果を書き出さず、`post_review.py` は結果がないと 0 以外の終了コードで終了するため、独立した投稿ステップを残すとレビュー済みの MR へのプッシュのたびにジョブが失敗します。
+wrapper はレビューが失敗した場合はその終了コードを、成功した場合は投稿の終了コードを返し、部分的な結果の投稿に成功してもレビューの失敗を隠さないようにしてください。
+レビューをスキップした場合、dotenv レポートは生成されません。下流のジョブで `OCR_COMMENTS_*` 変数や `OCR_SUMMARY_URL` が設定されていることを前提にしないでください。
 
 この後に再レビューを強制するには、MR から以前の OCR note を削除してください——次のパイプライン実行では OCR note が見当たらなくなり、処理を続行します。
 
