@@ -56,6 +56,8 @@ git fetch --no-tags --no-write-fetch-head https://github.com/<owner>/<repo>.git 
 ocr delegate preview --format json --from <base-sha> --to <head-sha>
 ```
 
+Range mode requires enough local history to resolve the merge-base between the base and head commits. In a shallow clone, fetching both commits may not be sufficient; deepen or unshallow the clone if needed.
+
 Pass the same `--from <base-sha> --to <head-sha>` flags to `ocr delegate rule` in Step 2. If any command fails, report the failed step instead of falling back to workspace mode or a local branch.
 
 ### Step 2: Get Rules for Files
