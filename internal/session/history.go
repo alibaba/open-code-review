@@ -452,18 +452,20 @@ func copyToolCalls(tcs []llm.ToolCall) []llm.ToolCall {
 	return cp
 }
 
+// requestMessage preserves the persisted JSON field order for each message.
+type requestMessage struct {
+	Role          string         `json:"role"`
+	Content       any            `json:"content"`
+	ToolCallID    string         `json:"tool_call_id,omitempty"`
+	ToolCalls     []toolCallJSON `json:"tool_calls,omitempty"`
+	NativePayload any            `json:"native_payload,omitempty"`
+}
+
 // copyMessagesForJSON produces a JSON-friendly slice for persistence.
-func copyMessagesForJSON(msgs []llm.Message) any {
-	type msg struct {
-		Role          string         `json:"role"`
-		Content       any            `json:"content"`
-		ToolCallID    string         `json:"tool_call_id,omitempty"`
-		ToolCalls     []toolCallJSON `json:"tool_calls,omitempty"`
-		NativePayload any            `json:"native_payload,omitempty"`
-	}
-	out := make([]msg, 0, len(msgs))
+func copyMessagesForJSON(msgs []llm.Message) []requestMessage {
+	out := make([]requestMessage, 0, len(msgs))
 	for _, m := range msgs {
-		out = append(out, msg{
+		out = append(out, requestMessage{
 			Role:          m.Role,
 			Content:       m.Content,
 			ToolCallID:    m.ToolCallID,

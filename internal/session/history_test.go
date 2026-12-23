@@ -402,7 +402,7 @@ func TestAppendTaskRecord_PersistsToolCallsAndNativePayload(t *testing.T) {
 	fs.AppendTaskRecord(MainTask, msgs)
 	sh.Finalize()
 
-	records := readJSONLRecords(t, sessionJSONLPath(t, repoDir, sh.SessionID))
+	records := readExpandedJSONLRecords(t, sessionJSONLPath(t, repoDir, sh.SessionID))
 	var found bool
 	for _, r := range records {
 		if r["type"] != "llm_request" {
@@ -572,7 +572,7 @@ func TestAppendTaskRecord_PersistsToolCallExtraContent(t *testing.T) {
 	fs.AppendTaskRecord(MainTask, msgs)
 	sh.Finalize()
 
-	records := readJSONLRecords(t, sessionJSONLPath(t, repoDir, sh.SessionID))
+	records := readExpandedJSONLRecords(t, sessionJSONLPath(t, repoDir, sh.SessionID))
 	var found bool
 	for _, r := range records {
 		if r["type"] != "llm_request" {
