@@ -298,6 +298,8 @@ func (a *Agent) Run(ctx context.Context) ([]model.LlmComment, error) {
 		kept, counts = summarizeSelection(decisions)
 		if snapshot := a.args.WorkspaceSnapshot; snapshot != nil {
 			err = snapshot.LoadSelectedContent(parseCtx, a.args.RepoDir, kept)
+		} else {
+			err = diff.LoadSelectedContent(parseCtx, a.args.RepoDir, a.inputResolution.ResolvedHead, kept, a.args.GitRunner)
 		}
 	}
 	if err != nil {
@@ -609,23 +611,32 @@ func (a *Agent) newDiffProvider() *diff.Provider {
 
 // loadDiffs populates the diff-related fields used by normal review runs.
 func (a *Agent) loadDiffs(ctx context.Context) error {
-	provider := a.newDiffProvider()
-
+	var provider *diff.Provider
 	if snapshot := a.args.WorkspaceSnapshot; snapshot != nil {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
 		a.diffs = snapshot.Diffs()
 		a.inputResolution = snapshot.Base
+		provider = a.newDiffProvider()
 	} else if a.manifestMode() == session.InputModeWorkspace {
 		return errors.New("workspace review requires a captured snapshot")
 	} else {
-		parsed, err := provider.GetDiff(ctx)
+		// Pin direct callers too: the ref can move between patch and blob reads.
+		if a.args.SealedInput == nil {
+			resolved, err := ResolveComparisonInput(ctx, a.args)
+			if err != nil {
+				return fmt.Errorf("resolve review input: %w", err)
+			}
+			a.args.SealedInput = resolved
+		}
+		provider = a.newDiffProvider()
+		parsed, err := provider.GetPatchSet(ctx)
 		if err != nil {
 			return fmt.Errorf("get diffs: %w", err)
 		}
-		a.diffs = parsed
-		a.inputResolution = provider.ResolveInput(ctx)
+		a.diffs = parsed.Included
+		a.inputResolution = *a.args.SealedInput
 	}
 
 	// Freeze this run's real commit endpoints and repository identity while the

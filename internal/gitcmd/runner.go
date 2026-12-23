@@ -602,6 +602,12 @@ func (r *Runner) confirmGrepMiss(ctx context.Context, repoDir string, args ...st
 // The stdout read end is closed as soon as consume returns, so a descendant that
 // inherited the pipe cannot hold the semaphore past the call.
 func (r *Runner) Stream(ctx context.Context, repoDir string, consume func(stdout io.Reader) error, args ...string) error {
+	return r.StreamWithInput(ctx, repoDir, nil, consume, args...)
+}
+
+// StreamWithInput is Stream with command input, for bounded requests whose
+// responses should be consumed one object at a time.
+func (r *Runner) StreamWithInput(ctx context.Context, repoDir string, input io.Reader, consume func(stdout io.Reader) error, args ...string) error {
 	if err := r.acquire(ctx); err != nil {
 		return err
 	}
@@ -627,6 +633,7 @@ func (r *Runner) Stream(ctx context.Context, repoDir string, consume func(stdout
 	commandCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	cmd := r.command(commandCtx, repoDir, args...)
+	cmd.Stdin = input
 	cmd.Stdout = outPipe.w
 	cmd.Stderr = errPipe.w
 
