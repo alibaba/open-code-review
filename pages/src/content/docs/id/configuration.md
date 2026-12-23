@@ -6,7 +6,7 @@ sidebar:
 
 Lokasi default berkas konfigurasi adalah `~/.opencodereview/config.json`. Untuk deployment CLI dengan volume persisten, setel `OCR_HOME` ke path mount absolut, misalnya `/data/ocr`. Gunakan root penyimpanan yang sama untuk `ocr config`, `ocr review`, dan `ocr viewer` agar penampil sesi dapat membaca sesi yang tersimpan. Penyimpanan kustom tersedia melalui CLI.
 
-Perintah bawaan seperti `ocr review`, `ocr scan`, dan `ocr viewer` mendukung `OCR_HOME` untuk penyimpanan yang di-mount. Utilitas bantu PR GitHub mensyaratkan `OCR_HOME` kosong atau belum disetel. Untuk memakai penyimpanan kustom, jalankan `ocr review` secara langsung.
+Perintah bawaan seperti `ocr review`, `ocr scan`, dan `ocr viewer` mendukung `OCR_HOME` untuk penyimpanan yang di-mount. Utilitas bantu PR GitHub mensyaratkan `OCR_HOME` kosong atau belum disetel. Dengan penyimpanan kustom, `ocr review` meninjau perubahan lokal atau revisi eksplisit dan tidak menerima nomor PR.
 
 Ada tiga cara mengubah konfigurasi:
 
