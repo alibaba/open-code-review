@@ -15,8 +15,8 @@ flowchart TD
     A["<b>ocr review</b>"]
     B["<b>bootstrap</b><br/><span style='font-size:0.85em'>Resolve LLM endpoint (config → env → rc files)<br/>Load template, tool registry, system rules</span>"]
     C["<b>diff provider</b><br/><span style='font-size:0.85em'>git diff / ls-files / show — produce []model.Diff<br/>Modes: Workspace · Commit · Range</span>"]
-    D["<b>filter & rules</b><br/><span style='font-size:0.85em'>5-gate filter (selection.go) — drop binaries,<br/>excluded paths, unsupported extensions. Pick rule per file.</span>"]
-    D2["<b>semantic grouping</b><br/><span style='font-size:0.85em'>One LLM call over file metadata — bundle related<br/>files into groups (max 10 files each)</span>"]
+    D["<b>filter & rules</b><br/><span style='font-size:0.85em'>6-gate filter (selection.go) — drop binaries, secret paths,<br/>excluded paths, unsupported extensions. Pick rule per file.</span>"]
+    D2["<b>의미 기반 파일 그룹화</b><br/><span style='font-size:0.85em'>로컬에서 그룹화하거나 변경 단서와 함께 LLM에 한 번 요청<br/>그룹당 최대 10개 파일</span>"]
     E["<b>subtask dispatch</b><br/><span style='font-size:0.85em'>For every group in parallel (concurrency=N):<br/>Plan phase (optional) → Main loop × rounds → Comments</span>"]
     F["<b>output writer</b><br/><span style='font-size:0.85em'>Synchronous line-resolution & review-filter; renders text<br/>or JSON depending on --format / --audience.</span>"]
 
@@ -51,7 +51,7 @@ diff마다 옛/새 경로, 옛/새 hunk, 추가·삭제 줄 수, 바이너리 �
 추적되지 않는 파일은 디스크에서 읽어 파일 전체가 추가된 것으로 다룹니다.
 그래서 커밋 전에도 리뷰됩니다.
 
-## 다섯 관문 파일 필터 {#the-five-gate-file-filter}
+## 여섯 관문 파일 필터 {#the-six-gate-file-filter}
 
 diff를 다 읽고 나면 모든 파일이
 [`whyExcluded`](https://github.com/alibaba/open-code-review/blob/main/internal/agent/selection.go)를
@@ -59,6 +59,7 @@ diff를 다 읽고 나면 모든 파일이
 
 ```
 binary          — file is binary
+secret_exclude  — path matches a built-in secret pattern (.env, id_rsa, …)
 user_exclude    — matched a pattern in your `exclude` list
 unsupported_ext — extension is not in supported_file_types.json
 default_path    — matched a built-in test-file exclude pattern
@@ -70,12 +71,15 @@ default_path    — matched a built-in test-file exclude pattern
 `max_tokens`의 80%를 넘으면 `too_large`입니다. 관문은 이 순서로 돕니다.
 
 1. `binary` — 바이너리 파일을 가장 먼저 버립니다.
-2. `user_exclude` — 프로젝트의 `exclude`가 언제나 이깁니다.
-3. `user_include` — 필터에 include 패턴이 있고 **그중 하나에** 파일이 걸리면
+2. `secret_exclude` — 두 경로 중 하나라도 내장 **자격 증명 경로** 보호
+   (`.env`, `id_rsa`, `.netrc` 등)에 걸립니다. `provider_directory`처럼
+   `include` 규칙으로 되돌릴 수 없습니다.
+3. `user_exclude` — 프로젝트의 `exclude`가 언제나 이깁니다.
+4. `user_include` — 필터에 include 패턴이 있고 **그중 하나에** 파일이 걸리면
    그 자리에서 남기고(빈 문자열 반환) 아래의 `unsupported_ext`와
    `default_path` 관문을 건너뜁니다.
-4. `unsupported_ext`는 확장자 허용 목록으로 거릅니다.
-5. `default_path`가 마지막 관문입니다. 내장 **테스트 파일** 제외 패턴
+5. `unsupported_ext`는 확장자 허용 목록으로 거릅니다.
+6. `default_path`가 마지막 관문입니다. 내장 **테스트 파일** 제외 패턴
    (`**/*_test.go`, `**/*.test.{js,jsx,ts,tsx}`, `**/__tests__/**`,
    `**/*_test.py`, `**/*_spec.rb`, `**/*.test.ets` 등)에 걸리는지 봅니다.
    모든 패턴 앞에는 `**/` 접두사가 붙습니다.
@@ -97,27 +101,11 @@ diff 프로바이더 단계에서, `internal/diff/git.go`의 `providerDirIgnoreD
 
 ## 의미 기반 파일 그룹화 {#semantic-file-grouping}
 
-필터를 통과한 파일을 하나씩 따로 리뷰하지는 **않습니다**. 디스패치 전에
-[`grouping.go`](https://github.com/alibaba/open-code-review/blob/main/internal/agent/grouping.go)의
-`groupDiffs`가 `GROUPING_TASK` LLM 호출을 한 번 합니다. 이때 실어 보내는 것은
-파일 *메타데이터* — 경로, 상태(`ADDED` / `MODIFIED` / `DELETED` / `RENAMED`),
-추가·삭제 줄 수 — 뿐이고 diff 내용은 절대 보내지 않습니다. 모델은
-`{label, files}` 객체의 JSON 배열을 돌려주고, 각 그룹은 대화 하나를 공유하며
-리뷰됩니다. 그래야 Agent가 연관된 변경(핸들러 + 서비스 + 테스트, 또는 이름
-변경과 그 호출부)을 한데 놓고 따져 볼 수 있습니다.
+`groupDiffs`는 파일이 하나면 바로 리뷰에 넘깁니다. 두 개 이상이면 OCR은 파일 경로와 diff 내용을 바탕으로 구현과 테스트의 쌍, 헤더와 소스 파일의 쌍, 명시적인 파일 참조, 여러 파일에서 함께 변경된 식별자를 찾습니다.
 
-그룹이 엉뚱해지지 않도록 안전장치가 셋 있습니다.
+기본적으로 OCR은 파일이 2~3개이면 로컬에서 그룹을 정합니다. 추가와 삭제가 총 200줄 미만이면 대개 함께 검토하고, 200줄 이상이면 연관성이 높은 파일은 묶고 나머지는 개별 검토합니다. 파일이 4개 이상이고 그룹을 정하기 어려우면 `GROUPING_TASK`가 번호가 붙은 전체 파일 목록과 선택적인 변경 단서를 최대 한 번 보냅니다. 패치 본문은 보내지 않습니다.
 
-| 안전장치 | 효과 |
-|---|---|
-| `maxFilesPerGroup = 10` | 너무 큰 그룹은 파일 10개 단위로 쪼갭니다. |
-| 토큰 예산 | 그룹의 diff 합이 프롬프트 상한을 넘으면 파일당 그룹 하나로 되돌립니다. |
-| 커버리지 | 모델이 배정하지 못한 파일은 각자 단독 그룹이 됩니다. |
-
-그룹화는 성공을 보장하지 않는 최적화일 뿐 정확성을 좌우하는 관문이
-아닙니다. 호출이 실패하거나 응답이 비었거나 파싱되지 않으면 경고를 남기고
-파일당 그룹 하나로 디스패치합니다. 예전 동작 그대로입니다. 어떻게 묶였는지는
-JSON 출력에도 함께 실립니다.
+모델은 `submit_review_groups`를 한 번 호출하고 실패하면 로컬 결과를 사용합니다. 각 파일은 한 그룹에만 속합니다. `groupingAnalysis.validate`는 파일 10개 제한이나 예상 프롬프트 예산을 넘을 때만 모델의 제안을 나눕니다.
 
 ## 그룹별 서브태스크: plan + main {#per-group-subtask-plan-main}
 
@@ -129,28 +117,7 @@ OCR은 그룹마다 서브 Agent를 하나씩 띄웁니다. 서브 Agent는 각�
 
 ### 1단계 — Plan (선택) {#phase-1-plan-optional}
 
-plan 단계를 켤지는 `Template.PlanRequired`가 정하며 임계값 두 개를 함께
-봅니다.
-
-```go
-// PLAN_MODE_LINE_THRESHOLD = 50, PLAN_MODE_GROUP_LINE_THRESHOLD = 100
-if maxFileChanged >= PlanModeLineThreshold           { plan }  // one big rewrite
-if fileCount >= 2 && total >= PlanModeGroupLineThreshold { plan }  // several moderate files
-```
-
-파일 단위 임계값은 크게 갈아엎은 파일 하나를 잡아내고, 그룹 임계값은 하나하나는
-적당해도 합치면 구조적인 안내가 필요해지는 여러 파일을 잡아냅니다. 그룹
-임계값을 일부러 더 크게 잡은 것은, 파일이 여럿인 그룹에서 plan 단계가 늘
-켜지는 일을 막기 위해서입니다.
-
-작은 변경에서는 plan이 값어치 없이 시간만 잡아먹으므로 조용히 건너뛰고 곧장
-main 루프로 갑니다. 그 외에는 `PLAN_TASK` LLM 호출을 **한 번** 합니다. 이때
-`Tools` 필드를 보내지 않으므로 모델은 계획 중에 도구를 부를 수 없습니다.
-읽기 전용 도구 네 가지(`code_search`, `file_read`, `file_read_diff`, `file_find` —
-`task_template.json`의 `PLAN_TASK.tool_references`로 선택)는 `{{plan_tools}}`
-자리에 평문으로 박아 넣어(`formatToolDefs`가 렌더링) 나중에 무엇을 쓸 수
-있는지 모델이 알게 합니다. 모델이 돌려준 체크리스트는 main 프롬프트의
-`{{plan_guidance}}`가 됩니다.
+리뷰 계획 수립은 기본적으로 꺼져 있습니다. `ocr review --plan`을 사용하면 OCR이 그룹별로 계획이 필요한지 판단합니다. 이 옵션은 이번 리뷰에만 적용됩니다.
 
 ### 2단계 — main 루프 {#phase-2-main-loop}
 
@@ -315,7 +282,7 @@ OCR은 이 검사로 괴물 같은 diff(자동 생성된 lock 파일, 수천 줄
 
 두 번째 검사는 `selectFiles`에서 돕니다. diff만으로 `MAX_TOKENS`의 80%를
 넘으면 그룹화와 디스패치가 시작되기도 전에 걸러 내고 `too_large`로 보고합니다.
-세 번째 방어선은 그룹화 안에 있습니다. 앞의 `enforceGroupTokenBudget`를
+세 번째 방어선은 그룹화 안에 있습니다. 앞의 `groupingAnalysis.validate`를
 참고하세요.
 
 ## 템플릿과 플레이스홀더 {#the-template-placeholders}
@@ -348,7 +315,7 @@ OCR은 이 검사로 괴물 같은 diff(자동 생성된 lock 파일, 수천 줄
 | `{{plan_tools}}` | plan 단계 도구 정의를 평문으로 렌더링한 것(`formatToolDefs`). `PLAN_TASK` 시스템 프롬프트에 쓰입니다. |
 | `{{requirement_background}}` | `--background` 또는 `--background-file`로 정해진 실제 배경(파일 쪽이 우선). |
 | `{{current_system_date_time}}` | 실행 시각의 로컬 타임스탬프. `YYYY-MM-DD HH:MM` 형식(초·시간대 없음). |
-| `{{file_list}}` | (그룹화 전용) 파일 메타데이터 — 경로, 상태, `+/-` 줄 수. |
+| `{{file_list}}` | 번호가 붙은 경로, 상태, `+/-` 줄 수. 선택적으로 파일 관계, 기호 이름, 설정 키를 포함하며 설정값은 제외합니다. |
 | `{{context}}` | (압축 전용) 요약할 메시지를 XML로 렌더링한 것. |
 | `{{path}}` | 그룹 키(정렬된 경로를 쉼표로 이은 것). `REVIEW_FILTER_TASK`에 쓰입니다. |
 | `{{comments}}` | 그때까지 모인 코멘트(JSON). `REVIEW_FILTER_TASK`에 쓰입니다. |

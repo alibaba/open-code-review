@@ -7,9 +7,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -240,8 +243,8 @@ func TestReadLines_Disk_MissingFilePreservesReadError(t *testing.T) {
 	if !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("ReadLines(missing.txt) error = %v, want os.ErrNotExist", err)
 	}
-	if !strings.Contains(err.Error(), `read file "missing.txt"`) || strings.Contains(err.Error(), "resolve file") {
-		t.Fatalf("ReadLines(missing.txt) error = %v, want read file error", err)
+	if want := `file "missing.txt" does not exist in the working tree.`; err.Error() != want {
+		t.Fatalf("ReadLines(missing.txt) error = %v, want %s", err, want)
 	}
 
 	_, err = fr.Read(context.Background(), "missing.txt")
@@ -251,9 +254,128 @@ func TestReadLines_Disk_MissingFilePreservesReadError(t *testing.T) {
 	if !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("Read(missing.txt) error = %v, want os.ErrNotExist", err)
 	}
-	if !strings.Contains(err.Error(), `read file "missing.txt"`) || strings.Contains(err.Error(), "resolve file") {
-		t.Fatalf("Read(missing.txt) error = %v, want read file error", err)
+	if want := `file "missing.txt" does not exist in the working tree.`; err.Error() != want {
+		t.Fatalf("Read(missing.txt) error = %v, want %s", err, want)
 	}
+}
+
+func TestFileReadPathOutcomes(t *testing.T) {
+	repo := setupTestRepo(t)
+	writeTestFile(t, repo, "empty", "")
+	comparisonGit(t, repo, "add", "empty")
+	comparisonGit(t, repo, "commit", "-m", "add empty file")
+	for _, mode := range []ReviewMode{ModeWorkspace, ModeCommit, ModeRange} {
+		reader := &FileReader{RepoDir: repo, Mode: mode, Ref: getHeadCommit(t, repo)}
+		provider := NewFileRead(reader)
+		for _, path := range []string{"pkg", "pkg/", ".", "missing/sub", "hello[1].go", "empty/sub/file", "empty"} {
+			got, err := provider.Execute(t.Context(), map[string]any{"file_path": path})
+			if path == "empty" {
+				if err != nil || got != "File: empty (Total lines: 0)\nIS_TRUNCATED: false\nLINE_RANGE: 1-0\n" {
+					t.Errorf("mode %d empty: %q, %v", mode, got, err)
+				}
+				continue
+			}
+			var pathErr *FileReadPathError
+			if got != "" || !errors.As(err, &pathErr) {
+				t.Fatalf("mode %d path %q: %q, %v", mode, path, got, err)
+			}
+			want := fmt.Sprintf("%q is a directory; file_read does not support directories.", path)
+			switch path {
+			case "missing/sub", "hello[1].go", "empty/sub/file":
+				if !errors.Is(err, os.ErrNotExist) {
+					t.Errorf("mode %d path %q: %v does not identify a missing path", mode, path, err)
+				}
+				target := "the working tree"
+				if mode != ModeWorkspace {
+					target = "revision " + reader.Ref
+				}
+				want = fmt.Sprintf("file %q does not exist in %s.", path, target)
+			}
+			if err.Error() != want {
+				t.Errorf("mode %d: %v, want %s", mode, err, want)
+			}
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		if _, err := provider.Execute(ctx, map[string]any{"file_path": "missing"}); !errors.Is(err, context.Canceled) {
+			t.Errorf("mode %d: cancellation lost: %v", mode, err)
+		}
+	}
+}
+
+func TestFileReadGitSuccessUsesOneCommand(t *testing.T) {
+	repo := setupTestRepo(t)
+	trace := filepath.Join(t.TempDir(), "git-trace")
+	t.Setenv("GIT_TRACE", trace)
+	got, err := NewFileRead(&FileReader{RepoDir: repo, Mode: ModeCommit, Ref: "HEAD"}).Execute(t.Context(), map[string]any{"file_path": "hello.go", "start_line": float64(3), "end_line": float64(3)})
+	if err != nil || got != "File: hello.go (Total lines: 4)\nIS_TRUNCATED: false\nLINE_RANGE: 3-3\n3|func Hello() {}\n" {
+		t.Fatalf("file_read = %q, %v", got, err)
+	}
+	traceData, err := os.ReadFile(trace)
+	if err != nil || strings.Count(string(traceData), "built-in: git ") != 1 {
+		t.Fatalf("expected one git command, trace = %s, error = %v", traceData, err)
+	}
+}
+
+func TestFileReadUninspectableRevision(t *testing.T) {
+	repo := setupTestRepo(t)
+	provider := NewFileRead(&FileReader{RepoDir: repo, Mode: ModeCommit, Ref: "invalid-revision"})
+	check := func(path string) {
+		t.Helper()
+		got, err := provider.Execute(t.Context(), map[string]any{"file_path": path})
+		var exitErr *exec.ExitError
+		var pathErr *FileReadPathError
+		if got != "" || !errors.As(err, &exitErr) || errors.As(err, &pathErr) || !strings.Contains(err.Error(), provider.FileReader.Ref) {
+			t.Fatalf("%s: lost Git error: %q, %v", path, got, err)
+		}
+	}
+	check("missing")
+	provider.FileReader.Ref = "HEAD"
+	for _, path := range []string{"pkg/util.go", "pkg"} {
+		output, err := exec.Command("git", "-C", repo, "rev-parse", "HEAD:"+path).Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		oid := strings.TrimSpace(string(output))
+		if err := os.Remove(filepath.Join(repo, ".git", "objects", oid[:2], oid[2:])); err != nil {
+			t.Fatal(err)
+		}
+		check(path)
+	}
+	check("pkg/missing")
+}
+
+func TestFileReadWorkspaceInspectionErrors(t *testing.T) {
+	repo := t.TempDir()
+	provider := NewFileRead(&FileReader{RepoDir: repo})
+	t.Run("permission", func(t *testing.T) {
+		path := filepath.Join(repo, "private")
+		if err := os.WriteFile(path, nil, 0); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.ReadFile(path); !errors.Is(err, os.ErrPermission) {
+			t.Skip("test account can read a mode-000 file")
+		}
+		_, err := provider.Execute(t.Context(), map[string]any{"file_path": "private"})
+		var pathErr *FileReadPathError
+		if !errors.Is(err, os.ErrPermission) || errors.As(err, &pathErr) {
+			t.Fatalf("permission error lost: %v", err)
+		}
+	})
+	t.Run("outside", func(t *testing.T) {
+		outside := t.TempDir()
+		writeTestFile(t, outside, "file", "")
+		if err := os.Symlink(outside, filepath.Join(repo, "outside")); err != nil {
+			t.Skipf("symlinks not available: %v", err)
+		}
+		for _, path := range []string{"outside", "outside/missing/child", "outside/file/child"} {
+			_, err := provider.Execute(t.Context(), map[string]any{"file_path": path})
+			var pathErr *FileReadPathError
+			if err == nil || !strings.Contains(err.Error(), "outside repository") || errors.As(err, &pathErr) {
+				t.Errorf("%s: boundary error lost: %v", path, err)
+			}
+		}
+	})
 }
 
 func TestReadLines_Disk_RejectsSymlinkOutsideRepo(t *testing.T) {
@@ -620,7 +742,7 @@ func TestExecute_ResultBudgetCountsFormattedLine(t *testing.T) {
 	if i := strings.Index(body, "\nNote:"); i >= 0 {
 		body = body[:i]
 	}
-	for k := 0; k < 3; k++ {
+	for range 3 {
 		body = body[strings.IndexByte(body, '\n')+1:]
 	}
 	if len(body) > fileReadMaxResultBytes {
@@ -651,5 +773,47 @@ func TestExecute_LineCapIsUtf8Safe(t *testing.T) {
 	visible := result[strings.Index(result, "1|")+2 : marker]
 	if !utf8.ValidString(visible) {
 		t.Error("cut line is not valid UTF-8: a multibyte rune was split")
+	}
+}
+
+func TestFileRead_StringTypedLineArgsAreCoerced(test *testing.T) {
+	dir := test.TempDir()
+	writeTestFile(test, dir, "range.txt", "a\nb\nc\nd\ne\nf\ng\nh\ni")
+	provider := NewFileRead(&FileReader{RepoDir: dir, Mode: ModeWorkspace})
+	for _, scenario := range []struct {
+		start, end any
+		want       string
+	}{
+		{"5", "8", "LINE_RANGE: 5-8\n5|e\n6|f\n7|g\n8|h\n"},
+		{" 5 ", float64(6), "LINE_RANGE: 5-6\n5|e\n6|f\n"},
+		{nil, nil, "LINE_RANGE: 1-9"},
+		{"-1", "0", "LINE_RANGE: 1-9"},
+		{strconv.Itoa(math.MinInt), strconv.Itoa(math.MaxInt), "LINE_RANGE: 1-9"},
+	} {
+		result, err := provider.Execute(test.Context(), map[string]any{
+			"file_path": "range.txt", "start_line": scenario.start, "end_line": scenario.end,
+		})
+		if err != nil || !strings.Contains(result, scenario.want) {
+			test.Errorf("range %v-%v: got %q, %v; want %q", scenario.start, scenario.end, result, err, scenario.want)
+		}
+	}
+}
+
+func TestFileRead_InvalidLineArgs(test *testing.T) {
+	dir := test.TempDir()
+	writeTestFile(test, dir, "range.txt", "a\nb\nc")
+	provider := NewFileRead(&FileReader{RepoDir: dir, Mode: ModeWorkspace})
+	for _, field := range []string{"start_line", "end_line"} {
+		for _, value := range []any{
+			"", " \t", "abc", true, "NaN", "Inf", math.NaN(), math.Inf(-1),
+			"0.5", 0.5, "1e100", "9223372036854775808", "-9223372036854775809",
+			-float64(math.MinInt), math.Nextafter(float64(math.MinInt), math.Inf(-1)),
+		} {
+			args := map[string]any{"file_path": "range.txt", "start_line": "1", "end_line": "2"}
+			args[field] = value
+			if _, err := provider.Execute(test.Context(), args); err == nil || !strings.Contains(err.Error(), field+" must be an integer") {
+				test.Errorf("%s=%#v: expected an integer error naming the field, got %v", field, value, err)
+			}
+		}
 	}
 }

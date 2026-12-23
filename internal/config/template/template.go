@@ -81,16 +81,16 @@ func (t Template) PlanRequired(fileCount int, totalChanged, maxFileChanged int64
 	return false
 }
 
-// GroupingStrategy is how a change set gets partitioned into review groups.
+// GroupingStrategy describes model eligibility or the final local dispatch shape.
 type GroupingStrategy int
 
 const (
-	// GroupingViaLLM runs the GROUPING_TASK call to partition files semantically.
 	GroupingViaLLM GroupingStrategy = iota
-	// GroupingBundleAll puts every file in one group, with no LLM call.
+	// GroupingBundleAll allows bundling unresolved files locally.
 	GroupingBundleAll
-	// GroupingPerFile gives every file its own group, with no LLM call.
+	// GroupingPerFile leaves unresolved files separate.
 	GroupingPerFile
+	GroupingLocal
 )
 
 // String names the strategy for logs and telemetry attributes. An unhandled
@@ -103,6 +103,8 @@ func (s GroupingStrategy) String() string {
 		return "bundle_all"
 	case GroupingPerFile:
 		return "per_file"
+	case GroupingLocal:
+		return "local"
 	case GroupingViaLLM:
 		return "llm"
 	default:
@@ -110,23 +112,8 @@ func (s GroupingStrategy) String() string {
 	}
 }
 
-// GroupingPlan picks how to partition a change set. Two thresholds cooperate,
-// and they answer different questions. GroupingMinFiles asks whether the
-// partition is worth computing at all: below it the space of sensible
-// partitions is tiny, so the LLM call buys no information. Only then does
-// GroupingBundleLineThreshold ask whether the files can share one review —
-// every one of a bundled group's MAX_REVIEW_ROUNDS rounds has to cover the
-// whole set's churn, so past a ceiling a single round's attention is spread too
-// thin and each file is better off in a subtask of its own. File count is
-// deliberately not re-examined at the second step: once the count is low, churn
-// alone decides.
-//
-// Only totalChanged gates the bundle, with no companion per-file threshold:
-// the largest single file's churn never exceeds the total, so a same-valued
-// per-file gate could not reject anything the total already admits.
-//
-// Either threshold at or below 0 disables its own step: GroupingMinFiles keeps
-// grouping unconditional, GroupingBundleLineThreshold never bundles.
+// GroupingPlan applies configuration thresholds only. GroupingViaLLM permits
+// a request when the agent cannot resolve the partition locally.
 func (t Template) GroupingPlan(fileCount int, totalChanged int64) GroupingStrategy {
 	if t.GroupingMinFiles <= 0 || fileCount >= t.GroupingMinFiles {
 		return GroupingViaLLM
@@ -154,7 +141,7 @@ func (t ScanTemplate) CompletionTokenLimit() int {
 	return t.MaxTokens
 }
 
-//go:embed task_template.json prompts/*
+//go:embed task_template.json behavior_template.json prompts/*
 var templateFS embed.FS
 
 //go:embed scan_template.json

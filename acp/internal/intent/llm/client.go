@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptrace"
 	"net/url"
@@ -25,9 +26,8 @@ const (
 	maxErrorBody       = 500
 )
 
-// Client is the phase 4 parsing client for the openai and anthropic protocols.
-// Either protocol failing to accept a forced tool call is a hard error; the
-// client never falls back to parsing free text.
+// Client requires a forced tool call on both OpenAI and Anthropic protocols;
+// it never falls back to parsing free text.
 type Client struct {
 	ep   Endpoint
 	http *http.Client
@@ -110,9 +110,7 @@ func (c *Client) callOpenAI(ctx context.Context, req intent.LLMRequest) (intent.
 			"function": map[string]string{"name": req.Tool.Name},
 		},
 	}
-	for k, v := range c.ep.ExtraBody {
-		body[k] = v
-	}
+	maps.Copy(body, c.ep.ExtraBody)
 
 	data, err := c.post(ctx, openAIChatURL(c.ep.URL), body, openAIHeaders(c.ep))
 	if err != nil {

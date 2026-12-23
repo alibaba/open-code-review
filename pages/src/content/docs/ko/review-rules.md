@@ -47,14 +47,27 @@ OCR은 **네 겹의 우선순위 사슬**로 규칙을 해석합니다. 파일 �
 
 서로 독립적인 필드 세 개가 있습니다.
 
-- `include` — 선택. 내장 기본 제외 패턴(아래에서 설명하는 테스트 파일 제외)을
-  _건너뛰는_ glob 패턴입니다. 화이트리스트가 아닙니다. 어떤 `include` 패턴에도
-  걸리지 않은 파일도 `unsupported_ext`와 `default_path` 검사를 계속 거치며 리뷰될 수
-  있습니다.
+- `include` — 선택. 내장 기본 제외 패턴(아래에서 설명하는 테스트 파일 제외)과
+  **확장자 허용 목록**을 _건너뛰는_ glob 패턴입니다. 화이트리스트가 아닙니다. 어떤
+  `include` 패턴에도 걸리지 않은 파일도 `unsupported_ext`와 `default_path` 검사를
+  계속 거치며 리뷰될 수 있습니다.
 - `exclude` — 선택. OCR이 리뷰하면 _안 되는_ 파일의 glob 패턴입니다. 사용자 설정 필터 안에서
   가장 높은 우선순위를 가집니다.
 - `rules` — `{path, rule}` 항목의 배열이며 **선언 순서대로** 평가합니다. 파일에
   처음 일치하는 `path`가 그 파일을 리뷰할 때 OCR이 모델에 보낼 프롬프트를 정합니다.
+
+`include`는 내장 허용 목록에 없는 확장자를 리뷰 대상으로 만드는 방법이기도 합니다.
+예를 들어 코드와 함께 변경되는 Markdown 계약 문서가 그렇습니다:
+
+```json
+{
+  "include": ["**/*.md"]
+}
+```
+
+패턴에 일치하는 파일은 `unsupported_ext` 게이트를 건너뛰고, 패턴 밖의 파일은
+평소의 검사를 그대로 받습니다. `rules[].path`는 파일 포함 필터가 아니라 그
+파일에 어떤 규칙 텍스트를 적용할지 고르는 필드입니다.
 
 각 `rules` 항목은 세 번째 선택 필드도 받습니다.
 
@@ -146,7 +159,7 @@ OCR은 [`bmatcuk/doublestar/v4`](https://pkg.go.dev/github.com/bmatcuk/doublesta
    [허용 목록](https://github.com/alibaba/open-code-review/blob/main/internal/config/allowlist/supported_file_types.json)에
    있는가? 없으면 제외.
 6. **`default_path`** — 경로가 내장 테스트 파일 제외 패턴(`**/*_test.go`,
-   `**/*.test.{js,jsx,ts,tsx}`, `**/*_spec.rb` 등)에 걸리는가? 그렇다면 제외.
+   `**/*.test.{js,jsx,ts,tsx,mts,cts}`, `**/*_spec.rb` 등)에 걸리는가? 그렇다면 제외.
 
 여섯 관문을 모두 통과한 파일이 LLM으로 갑니다. 다만 diff만으로 `max_tokens`의
 80%를 넘으면 `selectFiles`가 관문 뒤에서 그 상한을 적용해 `too_large`로
@@ -175,16 +188,14 @@ OCR은 [`bmatcuk/doublestar/v4`](https://pkg.go.dev/github.com/bmatcuk/doublesta
 
 ### 기본 경로 제외 목록 {#default-path-exclusions}
 
-내장 제외 목록은
-([`internal/config/allowlist/default_exclude_patterns.json`](https://github.com/alibaba/open-code-review/blob/main/internal/config/allowlist/default_exclude_patterns.json)
-참고) 두 그룹을 다룹니다. 첫 번째는 여러 언어의 테스트 파일과 테스트 fixture, 스냅샷, 생성 코드입니다.
+내장 제외 목록([`internal/config/allowlist/default_exclude_patterns.json`](https://github.com/alibaba/open-code-review/blob/main/internal/config/allowlist/default_exclude_patterns.json) 참고)에는 테스트 파일, 테스트 픽스처, 스냅샷, 생성된 코드, 종속성, 캐시, 빌드 결과물이 포함됩니다.
 
 - `**/*_test.go`
 - `**/src/test/java/**/*.java`
 - `**/src/test/**/*.{kt,kts}`
 - `**/*Test.fs`
-- `**/*.test.{js,jsx,ts,tsx}`
-- `**/*.spec.{js,jsx,ts,tsx}`
+- `**/*.test.{js,jsx,ts,tsx,mts,cts}`
+- `**/*.spec.{js,jsx,ts,tsx,mts,cts}`
 - `**/__tests__/**`
 - `**/test/**/*_test.py`
 - `**/tests/**/*_test.py`
@@ -195,6 +206,13 @@ OCR은 [`bmatcuk/doublestar/v4`](https://pkg.go.dev/github.com/bmatcuk/doublesta
 - `**/*Test.java`
 - `**/*Tests.java`
 - `**/*_test.rs`
+- `**/*_tests.rs`
+- `**/tests.rs`
+- `**/tests/**/*.rs`
+- `**/benches/**/*.rs`
+- `**/*_{test,tests,unittest,benchmark}.{c,cc,cpp,cxx}`
+- `**/{test,tests,unittests}/**/*.{c,h,cc,cpp,cxx,hpp,hxx}`
+- `**/{bench,benchmarks}/**/*.{c,h,cc,cpp,cxx,hpp,hxx}`
 - `**/oh_modules/**`
 - `**/*.test.ets`
 - `**/test/**/*.jl`
@@ -209,6 +227,11 @@ OCR은 [`bmatcuk/doublestar/v4`](https://pkg.go.dev/github.com/bmatcuk/doublesta
 - `**/test_*.nu`
 - `**/test-*.nu`
 - `**/tests/**/*.R`
+- `**/test/**/*.{clj,cljs,cljc}`
+- `**/*_test.{clj,cljs,cljc}`
+- `**/resources/public/js/compiled/**/*.{js,cljs,cljc,edn}`
+- `**/.cpcache/**`
+- `**/.shadow-cljs/**`
 - `**/__snapshots__/**`
 - `**/*.snap`
 - `**/testdata/**`
@@ -223,7 +246,6 @@ OCR은 [`bmatcuk/doublestar/v4`](https://pkg.go.dev/github.com/bmatcuk/doublesta
 - `**/*Tests.swift`
 - `**/Tests/**/*.swift`
 - `**/tests/**/*.elm`
-- `**/vendor/**/*.{jsonnet,libsonnet}`
 - `**/test/**/*.zig`
 - `**/*_test.zig`
 - `**/kitex_gen/**/*.go`
@@ -232,6 +254,10 @@ OCR은 [`bmatcuk/doublestar/v4`](https://pkg.go.dev/github.com/bmatcuk/doublesta
 - `**/*.capnp.ts`
 - `**/*_capnp.rs`
 - `**/*_capnp.py`
+- `**/build/**/*.move`
+- `**/tests/**/*.move`
+- `**/*_test.move`
+- `**/*_tests.move`
 - `**/test/**/*.ml`
 - `**/tb_*.{v,sv,vhd,vhdl}`
 - `**/*_tb.{v,sv,vhd,vhdl}`
@@ -241,17 +267,47 @@ OCR은 [`bmatcuk/doublestar/v4`](https://pkg.go.dev/github.com/bmatcuk/doublesta
 - `**/tests/**/*.sol`
 - `**/test/**/*.vy`
 - `**/tests/**/*.vy`
-
-…그리고 의존성 디렉터리와 빌드 산출물 디렉터리:
-
 - `**/node_modules/**`
 - `**/bower_components/**`
-- `**/vendor/**`
-- `**/target/**`
+- `**/.pnpm-store/**`
+- `**/.yarn/{cache,unplugged,releases,sdks,patches}/**`
+- `**/.pnp.cjs`
+- `**/.pnp.loader.mjs`
+- `**/package-lock.json`
+- `**/pnpm-lock.yaml`
+- `**/npm-shrinkwrap.json`
+- `**/*.min.{js,css}`
 - `**/dist/**`
-- `**/__pycache__/**`, `**/.venv/**`, `**/site-packages/**`
-- `**/Pods/**`, `**/Carthage/**`
-- `**/.next/**`, `**/.nuxt/**`, `**/.gradle/**`, `**/.terraform/**`, …
+- `**/.next/**`
+- `**/.nuxt/**`
+- `**/.svelte-kit/**`
+- `**/.astro/**`
+- `**/.turbo/**`
+- `**/.angular/**`
+- `**/.parcel-cache/**`
+- `**/.docusaurus/**`
+- `**/vendor/**`
+- `**/.bundle/**`
+- `**/target/**`
+- `**/.gradle/**`
+- `**/__pycache__/**`
+- `**/.venv/**`
+- `**/venv/**`
+- `**/site-packages/**`
+- `**/*.egg-info/**`
+- `**/.tox/**`
+- `**/.mypy_cache/**`
+- `**/.pytest_cache/**`
+- `**/.ruff_cache/**`
+- `**/Pods/**`
+- `**/Carthage/**`
+- `**/.build/**`
+- `**/obj/**`
+- `**/.dart_tool/**`
+- `**/.terraform/**`
+- `**/.terraform.lock.hcl`
+- `**/.stack-work/**`
+- `**/coverage/lcov-report/**`
 
 `**/build/**` 와 `**/bin/**` 은 의도적으로 빠져 있습니다. 많은 프로젝트가 손으로
 작성한 소스를 그 안에 두기 때문입니다.
@@ -264,7 +320,8 @@ OCR은 [`bmatcuk/doublestar/v4`](https://pkg.go.dev/github.com/bmatcuk/doublesta
 `include` 규칙으로 되돌릴 수 있는 것은 후자뿐입니다.
 
 위 패턴 중 하나에 걸리는 파일을 **리뷰하고 싶다면** 사용자 `include` 목록에
-넣으세요. `include`가 기본 경로 관문을 덮어씁니다.
+넣으세요. `include`가 기본 경로 관문(확장자가 내장 허용 목록에 없다면
+`unsupported_ext` 관문도)을 덮어씁니다.
 
 ## 파일별 규칙 해석 {#rule-resolution-per-file}
 
@@ -297,13 +354,14 @@ OCR은 [`bmatcuk/doublestar/v4`](https://pkg.go.dev/github.com/bmatcuk/doublesta
 | `**/*.{ftl,ftlh,ftlx}`                          | `freemarker.md` — FreeMarker 템플릿(SSTI / XSS / null 처리).                     |
 | `**/*.{hbs,mustache}`                           | `handlebars_mustache.md` — Handlebars 및 Mustache 템플릿.                        |
 | `**/*.{jinja2,j2}`                              | `jinja.md` — Jinja 템플릿.                                                       |
+| `**/*.tera`                                     | `tera.md` — Tera 템플릿.                                                         |
 | `**/*.pug`                          | `pug.md` — Pug 템플릿.                                                              |
 | `**/*.{ejs,liquid,njk}`                         | `ejs_liquid_njk.md` — EJS, Liquid, Nunjucks 템플릿(SSTI / XSS / 이스케이프). |
 | `**/*.{haml,slim}`                              | `haml_slim.md` — HAML 및 Slim 템플릿(SSTI / XSS / 이스케이프 / 들여쓰기 의미론). |
 | `**/*.erb`                                      | `erb.md` — ERB 템플릿(SSTI / XSS / 이스케이프 / 공백 및 출력 구조). |
 | `**/*.ets`                                      | `arkts.md` — ArkTS / HarmonyOS.                                                  |
 | `**/*.astro`                                    | `astro.md` — Astro 컴포넌트와 아일랜드.                                          |
-| `**/*.{ts,js,tsx,jsx,mjs,cjs}`                  | `ts_js_tsx_jsx.md`                                                               |
+| `**/*.{ts,js,tsx,jsx,mjs,cjs,mts,cts}`          | `ts_js_tsx_jsx.md`                                                               |
 | `**/*.{kt,kts}`                                 | `kotlin.md`                                                                      |
 | `**/*.scala`                                    | `scala.md` |
 | `**/*.{fs,fsi,fsx}`                             | `fsharp.md` — F# 구현, 시그니처, 스크립트 파일.                                  |
@@ -311,7 +369,10 @@ OCR은 [`bmatcuk/doublestar/v4`](https://pkg.go.dev/github.com/bmatcuk/doublesta
 | `**/*.rs`                                       | `rust.md`                                                                        |
 | `**/*.{cpp,cc,cxx,hpp,hxx}`                     | `cpp.md`                                                                         |
 | `**/*.c`                                        | `c.md`                                                                           |
+| `**/*.{cu,cuh}`                                 | `cuda_hip.md` — CUDA 커널 및 헤더.                                               |
+| `**/*.hip`                                      | `cuda_hip.md` — HIP(AMD ROCm) 커널.                                              |
 | `**/*.{py,pyi,ipynb}`                           | `python.md` — Python 소스.                                                       |
+| `**/*.{rb,rake}`, `**/*.gemspec`, `**/{Gemfile,Rakefile}` | `ruby.md` — Ruby 소스, Rake 작업, gemspec, Gemfile, Rakefile. |
 | `**/*.{php,phtml}`                              | `php.md` — PHP 소스와 PHP 템플릿.                                                |
 | `**/*.proto`                                    | `protobuf.md` — Protocol Buffers 통신 호환성.                                    |
 | `**/*.po`                                       | `po.md` — gettext 번역 원본 카탈로그.                                            |
@@ -322,6 +383,7 @@ OCR은 [`bmatcuk/doublestar/v4`](https://pkg.go.dev/github.com/bmatcuk/doublesta
 | `**/*.R`                                        | `r.md`                                                                           |
 | `**/*.{tf,tofu,hcl,tfvars}`                     | `terraform.md` — Terraform / HCL.                                                |
 | `**/*.bicep`                                    | `bicep.md` — Bicep(Azure) 템플릿.                                                |
+| `**/*.dhall` | `dhall.md` — Dhall 설정 언어. |
 | `**/*.nix`                          | `nix.md` — Nix 식과 flake.                                                         |
 | `**/*.{hs,lhs}`                     | `haskell.md` — Haskell 소스.                                                       |
 | `**/*.{nim,nims,nimble}`            | `nim.md` — Nim 소스와 패키지 매니페스트.                                                    |
@@ -345,6 +407,7 @@ OCR은 [`bmatcuk/doublestar/v4`](https://pkg.go.dev/github.com/bmatcuk/doublesta
 | `**/*.{glsl,hlsl,wgsl,metal}`                   | `shader.md` — GLSL, HLSL, WGSL 및 Metal 셰이더.                                  |
 | `**/*.{ps1,psm1,psd1}`                          | `powershell.md` — PowerShell 스크립트, 모듈 및 데이터/매니페스트 파일.           |
 | `**/*.{clj,cljs,cljc,edn}`                      | `clojure.md` — Clojure / ClojureScript 소스 코드 및 EDN 데이터. |
+| `**/*.sql`                                      | `sql.md` — SQL 마이그레이션 및 쿼리. |
 | _(대체값)_                                      | `default.md`                                                                     |
 
 해석된 규칙 본문은 plan과 main 작업 프롬프트에서 `{{system_rule}}` 자리에 들어갑니다.

@@ -11,11 +11,13 @@ import koConfiguration from './ko/configuration.md';
 import koChatGPTPreview from './ko/chatgpt-preview.md';
 import koCliReference from './ko/cli-reference.md';
 import koReviewRules from './ko/review-rules.md';
+import koReviewingRequirements from './ko/reviewing-requirements.md';
 import koArchitecture from './ko/architecture.md';
 import koTools from './ko/tools.md';
 import koMcp from './ko/mcp.md';
 import koViewer from './ko/viewer.md';
 import koTelemetry from './ko/telemetry.md';
+import koCodingAgents from './ko/integrations/coding-agents.md';
 import koAgentSkill from './ko/integrations/agent-skill.md';
 import koClaudeCode from './ko/integrations/claude-code.md';
 import koCicd from './ko/integrations/ci.md';
@@ -32,11 +34,13 @@ const koDocs: CompleteLocalizedDocs = {
   'chatgpt-preview': koChatGPTPreview,
   'cli-reference': koCliReference,
   'review-rules': koReviewRules,
+  'reviewing-requirements': koReviewingRequirements,
   'architecture': koArchitecture,
   'tools': koTools,
   'mcp': koMcp,
   'viewer': koViewer,
   'telemetry': koTelemetry,
+  'coding-agents': koCodingAgents,
   'agent-skill': koAgentSkill,
   'claude-code': koClaudeCode,
   'cicd': koCicd,

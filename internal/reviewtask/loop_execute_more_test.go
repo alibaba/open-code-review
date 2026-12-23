@@ -124,13 +124,8 @@ func TestRunMainTask_NoFallbackToContent(t *testing.T) {
 	}
 }
 
-// TestRunMainTask_DoesNotDuplicateReasoningIntoVisibleContent is a regression
-// test found in review of the #805 fix: ChatResponse.Content() falls back to
-// ReasoningContent when there's no visible text — the common shape for an
-// openai-chat-completions tool-calling turn (content: null, reasoning_content
-// set). If the loop built history from Content() instead of VisibleContent(),
-// that same reasoning text would land in both the ordinary content field and
-// the reasoning_content native payload on replay, doubling it on the wire.
+// Content() falls back to reasoning on textless tool turns. Using it for
+// history would replay the reasoning both as visible text and native metadata.
 func TestRunMainTask_DoesNotDuplicateReasoningIntoVisibleContent(t *testing.T) {
 	emptyContent := ""
 	reasoning := "private reasoning that must not be duplicated"

@@ -15,11 +15,13 @@ import ruConfiguration from './ru/configuration.md';
 import ruChatGPTPreview from './ru/chatgpt-preview.md';
 import ruCliReference from './ru/cli-reference.md';
 import ruReviewRules from './ru/review-rules.md';
+import ruReviewingRequirements from './ru/reviewing-requirements.md';
 import ruArchitecture from './ru/architecture.md';
 import ruTools from './ru/tools.md';
 import ruMcp from './ru/mcp.md';
 import ruViewer from './ru/viewer.md';
 import ruTelemetry from './ru/telemetry.md';
+import ruCodingAgents from './ru/integrations/coding-agents.md';
 import ruAgentSkill from './ru/integrations/agent-skill.md';
 import ruClaudeCode from './ru/integrations/claude-code.md';
 import ruCicd from './ru/integrations/ci.md';
@@ -36,11 +38,13 @@ const ruDocs: LocalizedDocs = {
   'chatgpt-preview': ruChatGPTPreview,
   'cli-reference': ruCliReference,
   'review-rules': ruReviewRules,
+  'reviewing-requirements': ruReviewingRequirements,
   'architecture': ruArchitecture,
   'tools': ruTools,
   'mcp': ruMcp,
   'viewer': ruViewer,
   'telemetry': ruTelemetry,
+  'coding-agents': ruCodingAgents,
   'agent-skill': ruAgentSkill,
   'claude-code': ruClaudeCode,
   'cicd': ruCicd,
