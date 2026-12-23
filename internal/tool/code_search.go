@@ -182,10 +182,10 @@ func (p *CodeSearchProvider) gitGrep(ctx context.Context, searchText string, cas
 	// Non-git directory: `git grep` exits 128 with "not a git repository".
 	// `ocr scan` supports plain directories, so retry in --no-index mode, which
 	// searches the working tree directly while still honoring .gitignore.
-	// Ref-based search needs a real repo, so it is not retried.
-	if err != nil && p.FileReader.Ref == "" && isNotGitRepoError(err, errStr) {
+	// Repository discovery fails before any matches. A later error mentioning
+	// .git must not be hidden by a successful --no-index retry.
+	if err != nil && !hasOutput && p.FileReader.Ref == "" && isNotGitRepoError(err, errStr) {
 		cmdArgs = p.buildGrepArgs(searchText, caseSensitive, usePerlRegexp, true, pathspec)
-		results = grepResults{}
 		hasOutput, errStr, err = p.runGitGrep(ctx, cmdArgs, visit)
 	}
 
@@ -201,19 +201,17 @@ func (p *CodeSearchProvider) gitGrep(ctx context.Context, searchText string, cas
 		if errors.As(err, &exitErr) {
 			exitCode = exitErr.ExitCode()
 		}
-		if !hasOutput || exitCode != 1 {
-			if errStr == "" && exitCode == 1 {
-				return CodeSearchNoMatches(usePerlRegexp), nil
-			}
-			trimmedErr := trimGitUsage(errStr, exitCode)
-			if trimmedErr == "" {
-				return "", fmt.Errorf("git grep failed: %w", err)
-			}
-			if usePerlRegexp && exitCode == 128 && isPerlRegexpCompileError(trimmedErr) {
-				trimmedErr += `; fix the regular expression (e.g. use \( for a literal opening parenthesis), or set use_perl_regexp=false to search for the entire text literally`
-			}
-			return "", fmt.Errorf("git grep failed: %w: %s", err, trimmedErr)
+		if exitCode == 1 && !hasOutput && errStr == "" {
+			return CodeSearchNoMatches(usePerlRegexp), nil
 		}
+		trimmedErr := trimGitUsage(errStr, exitCode)
+		if trimmedErr == "" {
+			return "", fmt.Errorf("git grep failed: %w", err)
+		}
+		if usePerlRegexp && exitCode == 128 && isPerlRegexpCompileError(trimmedErr) {
+			trimmedErr += `; fix the regular expression (e.g. use \( for a literal opening parenthesis), or set use_perl_regexp=false to search for the entire text literally`
+		}
+		return "", fmt.Errorf("git grep failed: %w: %s", err, trimmedErr)
 	}
 
 	var sb strings.Builder
@@ -233,10 +231,6 @@ func (p *CodeSearchProvider) gitGrep(ctx context.Context, searchText string, cas
 			}
 		}
 		sb.WriteString("\n")
-	}
-
-	if err != nil && errStr != "" {
-		sb.WriteString(fmt.Sprintf("Warning: %s\n", strings.TrimSpace(errStr)))
 	}
 
 	return sb.String(), nil

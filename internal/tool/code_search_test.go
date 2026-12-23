@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -281,7 +282,7 @@ func TestGitGrep_StreamedOutput(t *testing.T) {
 	pad := strings.Repeat("x", 128<<10)
 	writeTestFile(t, dir, "a.txt", pad+"needle"+pad+"\nneedle: next\n")
 	writeTestFile(t, dir, "b.txt", strings.Repeat("needle\n", 98))
-	writeTestFile(t, dir, "c.txt", pad+"needle\nneedle\n")
+	writeTestFile(t, dir, "c.txt", strings.Repeat("y", len(pad))+"needle\nneedle\n")
 	writeTestFile(t, dir, "d.txt", "needle\n")
 	comparisonGit(t, dir, "add", ".")
 
@@ -310,6 +311,22 @@ func TestGitGrep_StreamedOutput(t *testing.T) {
 		if err != nil || got != wantLiteralSearchMiss {
 			t.Fatalf("streamed miss: got %q, %v", got, err)
 		}
+	}
+}
+
+func TestGrepResultsIncompleteRecords(t *testing.T) {
+	var results grepResults
+	for _, line := range []string{"a.go", "a.go:12", "a.go:12:3", "a.go:12:3:"} {
+		results.add([]byte(line), "^", false, true)
+		results.add([]byte("HEAD:"+line), "^", true, true)
+	}
+	if results.count != 0 || len(results.files) != 0 || len(results.order) != 0 {
+		t.Fatalf("invalid records changed results: %+v", results)
+	}
+	// A zero-width match at column one is valid even on an empty line.
+	results.add([]byte("a.go:12:1:"), "^", false, true)
+	if matches := results.files["a.go"]; len(matches) != 1 || matches[0].content != "" {
+		t.Fatalf("missing empty-line match: %+v", results)
 	}
 }
 
@@ -484,6 +501,55 @@ func TestGitGrep_InvalidRef_ReturnsError(t *testing.T) {
 	}
 	if strings.Contains(err.Error(), "use_perl_regexp") {
 		t.Errorf("invalid ref got regex advice: %v", err)
+	}
+}
+
+func TestGitGrep_RejectsPartialOutput(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Git shim requires a POSIX shell")
+	}
+	// A successful retry would hide the failure of the original search.
+	const script = `#!/bin/sh
+for arg do
+    if [ "$arg" = --no-index ]; then
+        echo 'retry.txt:1:1:needle'
+        exit 0
+    fi
+done
+echo 'partial.txt:1:1:needle'
+printf '%s' "$GREP_TEST_STDERR" >&2
+exit "$GREP_TEST_EXIT"
+`
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "git"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	for _, tc := range []struct {
+		name       string
+		code       int
+		diagnostic string
+	}{
+		{"miss_with_output", 1, ""},
+		{"miss_with_diagnostic", 1, "incomplete search"},
+		{"index_error", 128, "fatal: cannot read .git/index"},
+		{"usage_error", 129, "error: invalid option"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("GREP_TEST_STDERR", tc.diagnostic)
+			t.Setenv("GREP_TEST_EXIT", fmt.Sprint(tc.code))
+			for _, runner := range []*gitcmd.Runner{nil, gitcmd.New(1)} {
+				search := NewCodeSearch(&FileReader{RepoDir: dir, Mode: ModeWorkspace, Runner: runner})
+				got, err := search.gitGrep(t.Context(), "needle", true, false, nil)
+				var exit *exec.ExitError
+				if got != "" || !errors.As(err, &exit) || exit.ExitCode() != tc.code {
+					t.Fatalf("expected exit %d without matches, got %q, %v", tc.code, got, err)
+				}
+				if !strings.Contains(err.Error(), tc.diagnostic) || strings.Contains(err.Error(), "partial.txt") {
+					t.Fatalf("expected only the Git diagnostic %q, got %v", tc.diagnostic, err)
+				}
+			}
+		})
 	}
 }
 

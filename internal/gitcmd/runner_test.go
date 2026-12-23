@@ -75,9 +75,10 @@ func TestAnalysisKeepsGitDiagnosticsOutOfReadResults(test *testing.T) {
 	repo := initRepo(test)
 	runner := New(1)
 	ctx := test.Context()
-	args := []string{"show", "HEAD:missing-fixture-path"}
-	if _, stderr, err := runner.RunSplit(ctx, repo, args...); err == nil || !strings.Contains(stderr, "missing-fixture-path") {
-		test.Fatalf("expected ordinary Git diagnostic: %q, %v", stderr, err)
+	// rev-parse prints HEAD before it fails to resolve the next argument.
+	args := []string{"rev-parse", "HEAD", "missing-fixture-path"}
+	if out, stderr, err := runner.RunSplit(ctx, repo, args...); err == nil || out == "" || !strings.Contains(stderr, "missing-fixture-path") {
+		test.Fatalf("expected partial stdout and a Git diagnostic: %q, %q, %v", out, stderr, err)
 	}
 	analysis, err := runner.ForAnalysis(ctx, repo)
 	if err != nil {
