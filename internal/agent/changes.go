@@ -31,20 +31,19 @@ type changeList struct {
 	size int
 }
 
-// Render once before launching workers, but only if groups will share the
-// rows. A single group commonly excludes the entire list.
-func newChangeList(diffs []model.Diff, groups int) changeList {
-	if groups < 2 {
-		return changeList{}
+// Both calls run before worker launch. Retained context (including deletions
+// and reused files) must have the same row indices as a.diffs.
+func (a *Agent) prepareChangeList(multipleGroups bool) {
+	if !multipleGroups || a.changes.rows != nil {
+		return
 	}
-	list := changeList{rows: make([]string, len(diffs))}
-	for i, d := range diffs {
+	a.changes.rows = make([]string, len(a.diffs))
+	for i, d := range a.diffs {
 		if !d.IsBinary {
-			list.rows[i] = formatDiffEntry(d)
-			list.size += len(list.rows[i]) + 1
+			a.changes.rows[i] = formatDiffEntry(d)
+			a.changes.size += len(a.changes.rows[i]) + 1
 		}
 	}
-	return list
 }
 
 // Groups are bounded by maxFilesPerGroup. Checking both names directly

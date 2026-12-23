@@ -705,6 +705,11 @@ func (a *Agent) dispatchSubtasks(ctx context.Context) ([]model.LlmComment, error
 		}
 	}
 
+	// Above the hard cap, even the first candidate prompt will share rows
+	// with other groups. Smaller reviews can wait for the final partition.
+	a.prepareChangeList(len(nonDeleted) > maxFilesPerGroup)
+	defer func() { a.changes = changeList{} }()
+
 	groupResult := groupDiffs(ctx, nonDeleted, a.args.LLMClient, a.args.Model,
 		a.args.Template, llmloop.PromptTokenLimit(a.args.Template.MaxTokens),
 		&groupingSessionOpts{
@@ -719,8 +724,7 @@ func (a *Agent) dispatchSubtasks(ctx context.Context) ([]model.LlmComment, error
 	if a.args.MaxTokensBudget <= 0 {
 		a.tokenCounts = nil
 	}
-	a.changes = newChangeList(a.diffs, len(groups))
-	defer func() { a.changes = changeList{} }()
+	a.prepareChangeList(len(groups) > 1)
 	if groupResult.usage != nil {
 		a.runner.RecordUsage(groupResult.usage)
 	}

@@ -25,7 +25,9 @@ func BenchmarkChangeFileLists(b *testing.B) {
 			groups := tc.files / tc.groupSize
 			b.ReportAllocs()
 			for b.Loop() {
-				a := Agent{diffs: files, changes: newChangeList(files, groups)}
+				a := Agent{diffs: files}
+				a.prepareChangeList(len(files) > maxFilesPerGroup)
+				a.prepareChangeList(groups > 1)
 				for i := 0; i < len(files); i += tc.groupSize {
 					got := a.buildChangeFilesExceptGroup(files[i : i+tc.groupSize])
 					if (got == "") != (groups == 1) {
