@@ -131,32 +131,8 @@ func TestInit_DisabledByDefault(t *testing.T) {
 }
 
 func TestInit_EnabledConsole(t *testing.T) {
-	initialized = false
-	shutdownFuncs = nil
-	tracerProvider = nil
-	meterProvider = nil
-
-	t.Setenv("OCR_ENABLE_TELEMETRY", "1")
-	envKeys := []string{
-		"OTEL_EXPORTER_OTLP_ENDPOINT", "OTEL_EXPORTER_OTLP_PROTOCOL",
-	}
-	for _, k := range envKeys {
-		t.Setenv(k, "")
-		_ = os.Unsetenv(k)
-	}
-
-	defer func() {
-		for _, fn := range shutdownFuncs {
-			_ = fn(context.Background())
-		}
-		initialized = false
-		shutdownFuncs = nil
-		tracerProvider = nil
-		meterProvider = nil
-	}()
-
-	result := Init(context.Background())
-	if !result {
+	prepareTelemetryInit(t)
+	if !Init(t.Context()) {
 		t.Error("expected true when telemetry is enabled")
 	}
 	if tracerProvider == nil {
