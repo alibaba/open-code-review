@@ -557,6 +557,10 @@ func readSession(reader io.Reader, sessionID string) (*ViewSession, error) {
 			applySessionStart(&vs.Summary, rec)
 
 		case "llm_response", "llm_error":
+			errText, _ := rec["error"].(string)
+			if header.Type == "llm_error" && strings.TrimSpace(errText) == "" {
+				return
+			}
 			key := requestKey{header.FilePath, header.TaskType, header.RequestNo}
 			card := pending[key]
 			if _, numbered := rec["request_no"]; !numbered {
@@ -583,7 +587,7 @@ func readSession(reader io.Reader, sessionID string) (*ViewSession, error) {
 					*card = TaskCard{TaskType: card.TaskType, RequestNo: card.RequestNo, RequestMessages: card.RequestMessages}
 				}
 			}
-			card.Error, _ = rec["error"].(string)
+			card.Error = errText
 			if d, ok := rec["duration_ms"].(float64); ok {
 				card.DurationMs = int64(d)
 			}

@@ -428,8 +428,8 @@ func TestReadSessionNumberedErrorsAndEmptyResponses(t *testing.T) {
 		`{"type":"llm_request","filePath":"a.go","taskType":"main_task","request_no":4}`,
 		`{"type":"llm_error","filePath":"a.go","taskType":"main_task","request_no":8,"error":"unknown"}`,
 		`{"type":"llm_error","filePath":"a.go","taskType":"main_task","request_no":3,"error":"failed","duration_ms":12}`,
-		`{"type":"llm_response","filePath":"a.go","taskType":"main_task","request_no":4,"content":"","model":"test","tool_calls":[{"name":"read"}]}`,
-		`{"type":"llm_response","filePath":"a.go","taskType":"main_task","request_no":4,"content":"duplicate"}`,
+		`{"type":"llm_response","filePath":"a.go","taskType":"main_task","request_no":4,"content":"","model":"test","duration_ms":19,"tool_calls":[{"name":"read"}]}`,
+		`{"type":"llm_response","filePath":"a.go","taskType":"main_task","request_no":4,"content":"duplicate","tool_calls":[{"name":"read"}]}`,
 	}, "\n")
 	vs, err := readSession(strings.NewReader(log), "test")
 	if err != nil {
@@ -439,8 +439,29 @@ func TestReadSessionNumberedErrorsAndEmptyResponses(t *testing.T) {
 	if first := cards[0]; first.Error != "failed" || first.DurationMs != 12 || len(first.ToolCalls) != 0 {
 		t.Errorf("failed request: %+v", first)
 	}
-	if second := cards[1]; second.Error != "" || second.Model != "test" || second.ResponseContent != "" || len(second.ToolCalls) != 1 {
+	if second := cards[1]; second.Error != "" || second.Model != "test" || second.DurationMs != 19 || second.ResponseContent != "" || len(second.ToolCalls) != 1 {
 		t.Errorf("empty response: %+v", second)
+	}
+}
+
+func TestReadSessionMalformedErrorDoesNotClaimRequest(t *testing.T) {
+	for _, field := range []string{"", `,"error":null`, `,"error":42`, `,"error":""`, `,"error":" "`} {
+		log := strings.Join([]string{
+			`{"type":"llm_request","filePath":"a.go","taskType":"main_task","request_no":1}`,
+			`{"type":"llm_error","filePath":"a.go","taskType":"main_task","error":"original"}`,
+			`{"type":"llm_error","filePath":"a.go","taskType":"main_task","request_no":1` + field + "}",
+			`{"type":"llm_request","filePath":"a.go","taskType":"main_task","request_no":2}`,
+			`{"type":"llm_error","filePath":"a.go","taskType":"main_task","request_no":2` + field + "}",
+			`{"type":"llm_response","filePath":"a.go","taskType":"main_task","request_no":2,"content":"valid"}`,
+		}, "\n")
+		vs, err := readSession(strings.NewReader(log), "test")
+		if err != nil {
+			t.Fatal(err)
+		}
+		cards := vs.Files[0].Tasks[MainTask]
+		if cards[0].Error != "original" || cards[1].ResponseContent != "valid" {
+			t.Errorf("field %q: error=%q, response=%q", field, cards[0].Error, cards[1].ResponseContent)
+		}
 	}
 }
 
