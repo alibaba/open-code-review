@@ -66,6 +66,7 @@ export OTEL_EXPORTER_OTLP_ENDPOINT=localhost:4317   # implies exporter=otlp
 export OTEL_EXPORTER_OTLP_PROTOCOL=grpc             # default; http/protobuf and http/json
                                                     # are also supported
 export OTEL_SERVICE_NAME=open-code-review-prod      # optional; default: open-code-review
+# export OTEL_METRICS_EXPORTER=none                 # uncomment to export traces only
 export OCR_CONTENT_LOGGING=0                        # reserved / currently a no-op (see Content logging)
 ```
 
@@ -115,9 +116,9 @@ export OTEL_EXPORTER_OTLP_ENDPOINT=http://collector:3000/api/public/otel
 review.run
 ├── diff.parse
 ├── event.review.started                   (decision-point event)
-├── event.grouping.skipped                 (when the change set is below the grouping thresholds)
+├── event.grouping.skipped                 (when grouping is decided locally)
 ├── subtask.execute.group.<group-key1>
-│   ├── event.plan.skipped                 (when changes are below both thresholds)
+│   ├── event.plan.skipped                 (when --plan is enabled but skipped for this group)
 │   ├── event.plan.failed                  (when plan phase errored)
 │   ├── event.token.threshold.exceeded     (when prompt > 80% of max_tokens)
 │   ├── main.loop                          (one span per review round)
@@ -150,7 +151,7 @@ review.run
 | `llm.request` | `llm.model`, `llm.duration_ms`, `llm.total_tokens`, `llm.status` |
 | `tool.execute.<tool-name>` | `tool.name`, `tool.duration_ms`, `tool.status` |
 | `event.review.started` | `file.count`, `review.count`, `repo.dir` |
-| `event.review.skipped` | `reason` (`too_large` / `deleted` / `no_supported_files`), `file.count`, `too_large.count` |
+| `event.review.skipped` | `reason` (`too_large` / `snapshot_size_limit` / `deleted` / `no_supported_files`), `file.count`, `too_large.count` (лимит токенов), `not_captured.count` (лимит размера файла при создании снимка рабочей области) |
 | `event.grouping.skipped` | `strategy`, `file.count`, `lines.changed`, `threshold.files`, `threshold.lines` |
 | `event.plan.skipped` | `group.label`, `group.file_count`, `lines.changed`, `lines.changed.max_file`, `threshold`, `threshold.group` |
 | `event.plan.failed` | `group.label`, `message` |
@@ -182,9 +183,9 @@ OCR записывает числовые метрики с помощью из�
 |---|---|
 | `review.started` | Различия загружены; известно количество файлов для ревью. |
 | `no.files.changed` | После разрешения diff не осталось файлов. |
-| `review.skipped` | После отбора не осталось файлов для ревью; `reason` — `too_large`, `deleted` или `no_supported_files`. |
-| `grouping.skipped` | В наборе изменений оказалось меньше файлов, чем `GROUPING_MIN_FILES`, поэтому вызов группировки был пропущен. `strategy` — это `bundle_all` (объём изменений ниже `GROUPING_BUNDLE_LINE_THRESHOLD`, все файлы в одной группе) или `per_file` (на уровне порога и выше, по одной группе на файл). Набор из одного файла всегда даёт `per_file` — делить нечего, какими бы ни были пороги — и сообщается только здесь, без строки в терминале. |
-| `plan.skipped` | Группа оказалась ниже обоих порогов plan: у самого большого файла группы изменений меньше, чем `PLAN_MODE_LINE_THRESHOLD`, и (для групп из 2+ файлов) суммарно меньше, чем `PLAN_MODE_GROUP_LINE_THRESHOLD`. |
+| `review.skipped` | После отбора не осталось файлов для ревью. Если одни файлы пропущены из-за лимита токенов, а другие — из-за ограничения размера при создании снимка, в `reason` приоритет получает `too_large`. Счётчики ведутся отдельно. |
+| `grouping.skipped` | OCR определил группы локально. `strategy` принимает значение `bundle_all`, `per_file` или `local` для смешанных групп. Для одного файла всегда используется `per_file` без сообщения в терминале. |
+| `plan.skipped` | Планирование включено флагом `--plan`, но для этой группы пропущено. |
 | `plan.failed` | Этап планирования завершился с ошибкой; основной цикл запущен без плана. |
 | `token.threshold.exceeded` | Число токенов промпта превысило 80 % от `MAX_TOKENS` (предел ввода); группа пропущена. |
 | `subtask.error` | Подзадача отдельной группы завершилась с ошибкой; создаётся со статусом спана `Error`. |

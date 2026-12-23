@@ -21,6 +21,7 @@
 <p align="center">
   <a href="https://www.npmjs.com/package/@alibaba-group/open-code-review"><img alt="npm" src="https://img.shields.io/npm/v/@alibaba-group/open-code-review?style=flat-square" /></a>
   <a href="https://github.com/alibaba/open-code-review/actions/workflows/release.yml"><img alt="Build status" src="https://img.shields.io/github/actions/workflow/status/alibaba/open-code-review/release.yml?style=flat-square" /></a>
+  <a href="https://app.codecov.io/gh/alibaba/open-code-review"><img alt="Go test coverage" src="https://img.shields.io/codecov/c/github/alibaba/open-code-review/main?style=flat-square" /></a>
   <a href="https://github.com/alibaba/open-code-review/blob/main/LICENSE"><img alt="License" src="https://img.shields.io/github/license/alibaba/open-code-review?style=flat-square" /></a>
   <a href="https://deepwiki.com/alibaba/open-code-review"><img alt="Ask DeepWiki" src="https://img.shields.io/badge/Ask-DeepWiki-blue?style=flat-square" /></a>
   <a href="https://www.bestpractices.dev/projects/13328"><img alt="OpenSSF Best Practices" src="https://img.shields.io/badge/OpenSSF-Gold-D4AF37?style=flat-square" /></a>
@@ -35,7 +36,7 @@
   <a href="#supported-agents"><img alt="Kimi Code" src="https://img.shields.io/badge/Kimi_Code-supported-blueviolet.svg" /></a>
 </p>
 <p align="center">
-  <a href="../../README.md">English</a> | <a href="README.zh-CN.md">简体中文</a> | <a href="README.ja-JP.md">日本語</a> | <a href="README.ko-KR.md">한국어</a> | <a href="README.ru-RU.md">Русский</a> | Türkçe | <a href="README.fr-FR.md">Français</a> | <a href="README.vi-VN.md">Tiếng Việt</a>
+  <a href="../../README.md">English</a> | <a href="README.zh-CN.md">简体中文</a> | <a href="README.ja-JP.md">日本語</a> | <a href="README.ko-KR.md">한국어</a> | <a href="README.ru-RU.md">Русский</a> | Türkçe | <a href="README.fr-FR.md">Français</a> | <a href="README.vi-VN.md">Tiếng Việt</a> | <a href="README.id-ID.md">Bahasa Indonesia</a> | <a href="README.pt-BR.md">Português (Brasil)</a>
 </p>
 
 ---
@@ -48,13 +49,15 @@ Git farklarını okur, değişen dosyaları araç kullanabilen bir ajan aracıl�
 
 Ayrıntılar için [resmî web sitesini](https://open-codereview.ai) ziyaret edin.
 
-![Öne çıkanlar](../../imgs/highlights-en.png)
+![Öne çıkanlar](../../imgs/highlights-tr.png)
 
 ## Karşılaştırmalı değerlendirme
 
-> Open Code Review, aynı temel modeli kullanan genel amaçlı ajanlara (Claude Code) kıyasla belirgin biçimde daha yüksek **kesinlik (Precision)** ve **F1** elde ederken tokenların yalnızca **yaklaşık 1/9'unu** tüketir ve incelemeleri daha hızlı tamamlar. Duyarlılık (Recall) ise daha düşüktür; bu, gereksiz bildirimleri azaltıp kesinliğe öncelik veren bilinçli bir tercihtir.
+> Open Code Review’ı değerlendirme veri kümesindeki performansından ve Alibaba’daki on binlerce geliştiricinin günlük kod inceleme görevlerinden yararlanarak sürekli geliştiriyoruz. Aracı geniş ölçekte günlük kullanıma uygun hâle getirmek için inceleme kalitesi, token tüketimi ve inceleme süresi arasında denge gözetiyoruz.
 
-**50** popüler açık kaynak deposu, **200** gerçek pull request ve **10** programlama dilinden oluşturulan gerçek dünya kod inceleme kıyaslaması; 80'den fazla kıdemli mühendis tarafından çapraz doğrulandı (**1.505** işaretlenmiş gerçek sorun).
+Kod incelemelerinin kalitesini [AACR-Bench](https://open-codereview.ai/benchmark) ile değerlendiriyoruz. Bu kıyaslama, çeşitli programlama dillerinde yazılmış açık kaynak projelerindeki gerçek pull request’leri temel alır. Veri kümesi, geliştiricilerin yazdığı inceleme yorumlarıyla farklı yapay zekâ modellerinin ürettiği yorumları bir araya getirir. Her iki kaynaktan gelen yorumlar temizlenir; kıdemli mühendisler ise hata etiketlerini çapraz kontrolden geçirir.
+
+AACR-Bench v2.1 için hakem model olarak **Claude Sonnet 5.5** kullanıyoruz. İstem ve parametreler için AACR-Bench’in varsayılan ayarlarını kullanıyoruz. Her sürümün değerlendirme ayrıntıları için [sıralama tablosuna](https://open-codereview.ai/benchmark) bakın.
 
 <a href="https://huggingface.co/datasets/Alibaba-Aone/aacr-bench"><img src="https://huggingface.co/favicon.ico" alt="Hugging Face" width="20" height="20" /> Hugging Face üzerinde AACR-Bench veri kümesini inceleyin</a>.
 
@@ -204,6 +207,8 @@ ocr review --format json --output result.json
 ocr delegate preview
 ocr delegate rule src/main.go src/handler.go
 ```
+
+`ocr session list` tamamlanan oturumları önbelleğe alır. Önbelleği geçersiz kılması gereken her değişiklik algılanamayabilir. Büyük bir günlük dosyasının yalnızca ortasını düzenlerseniz ve dosya kimliği, boyutu, zaman damgaları ile dosyanın başından ve sonundan örneklenen içerik değişmezse listede eski bir özet görünebilir. Önbelleğin bir sonraki listelemede yeniden oluşturulması için deponun oturum dizininden `.ocr-list-v1.cache` dosyasını silin.
 
 ## Belgeler
 

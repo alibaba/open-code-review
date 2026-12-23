@@ -97,9 +97,24 @@ func hasReviewLimitWarning(warnings []agent.AgentWarning) bool {
 	return false
 }
 
+func snapshotOmissionMessages(manifest *session.RunManifest) []string {
+	var messages []string
+	if manifest != nil {
+		for _, item := range manifest.Coverage.Excluded {
+			if item.ExcludeReason == model.ExcludeSnapshotSize {
+				messages = append(messages, fmt.Sprintf("%q %s", item.Path, item.ExcludeReason.Description()))
+			}
+		}
+	}
+	return messages
+}
+
 func outputTextWithWarnings(comments []model.LlmComment, warnings []agent.AgentWarning, manifest *session.RunManifest, out io.Writer) {
 	if manifest != nil {
 		fmt.Fprintln(out, manifestMessage(manifest, len(comments)))
+		for _, message := range snapshotOmissionMessages(manifest) {
+			fmt.Fprintln(out, sanitizeTerminal(message))
+		}
 		for _, c := range comments {
 			renderComment(c, out)
 		}
@@ -368,10 +383,7 @@ type jsonOutput struct {
 	Resume         *agent.ResumeInfo     `json:"resume,omitempty"`
 	SessionID      string                `json:"session_id,omitempty"`
 	Manifest       *session.RunManifest  `json:"manifest,omitempty"`
-	// RetryReport is the frozen LLM retry report (ocr.llm-retry-report/v1).
-	// Reuses llm.RetryReport's own field/tag definitions rather than mirroring
-	// them here, and sits last with omitempty so a first-try-success run emits
-	// byte-identical JSON to before #368.
+	// Omit the report to keep JSON byte-identical for runs without retries.
 	RetryReport *llm.RetryReport `json:"retry_report,omitempty"`
 }
 
@@ -838,7 +850,7 @@ func outputPreviewText(p *agent.DiffPreview, out io.Writer) {
 			}
 			fmt.Fprintf(out, "  %s  "+pathFmt+" %s\n",
 				statusBadge(e.Status), sanitizeTerminal(e.Path),
-				colorf("\033[2m", "(%s)", sanitizeTerminal(string(e.ExcludeReason))))
+				colorf("\033[2m", "(%s)", sanitizeTerminal(e.ExcludeReason.Description())))
 		}
 		if providerCount > 0 {
 			slices.Sort(providerDirs)

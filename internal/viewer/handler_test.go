@@ -198,14 +198,12 @@ func TestHandleRepos_PermissionDenied(t *testing.T) {
 		t.Skip("permission checks are bypassed for root")
 	}
 	root := t.TempDir()
-	// Create a directory that exists but cannot be read
 	badDir := filepath.Join(root, "unreadable")
 	if err := os.MkdirAll(badDir, 0755); err != nil {
 		t.Fatal(err)
 	}
 	// Create a .jsonl inside so it's a valid sessions dir
 	writeJSONL(t, filepath.Join(badDir, "s.jsonl"), `{"type":"session_start"}`)
-	// Remove read permission on root
 	if err := os.Chmod(root, 0000); err != nil {
 		t.Fatal(err)
 	}

@@ -1,38 +1,32 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 alibaba/open-code-review Contributors
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { copyText } from '../utils/copyText';
 
-export function useCopyToast(duration = 1200) {
-  const [toastVisible, setToastVisible] = useState(false);
+export interface CopyNotice {
+  id: number;
+  copied: boolean;
+}
 
-  const handleCopy = useCallback((text: string) => {
-    const fallbackCopy = (value: string) => {
-      const textarea = document.createElement('textarea');
-      textarea.value = value;
-      textarea.style.position = 'fixed';
-      textarea.style.opacity = '0';
-      document.body.appendChild(textarea);
-      textarea.select();
-      const success = document.execCommand('copy');
-      document.body.removeChild(textarea);
-      if (success) setToastVisible(true);
-    };
+export function useCopyToast() {
+  const [toast, setToast] = useState<CopyNotice | null>(null);
+  const latestRequest = useRef(0);
 
-    if (navigator.clipboard && window.isSecureContext) {
-      navigator.clipboard.writeText(text)
-        .then(() => setToastVisible(true))
-        .catch(() => fallbackCopy(text));
-    } else {
-      fallbackCopy(text);
-    }
+  useLayoutEffect(() => () => { latestRequest.current++; }, []);
+
+  const handleCopy = useCallback(async (text: string) => {
+    const id = ++latestRequest.current;
+    const isCurrent = () => id === latestRequest.current;
+    const copied = await copyText(text, isCurrent);
+    if (isCurrent()) setToast({ id, copied });
   }, []);
 
   useEffect(() => {
-    if (!toastVisible) return;
-    const timer = setTimeout(() => setToastVisible(false), duration);
+    if (!toast) return;
+    const timer = setTimeout(() => setToast(current => current === toast ? null : current), 1200);
     return () => clearTimeout(timer);
-  }, [toastVisible, duration]);
+  }, [toast]);
 
-  return { toastVisible, handleCopy };
+  return { toast, handleCopy };
 }

@@ -9,7 +9,7 @@ persistent volume, set `OCR_HOME` to its absolute mount path (for example, `/dat
 Use the same storage root for `ocr config`, `ocr review`, and `ocr viewer` so the viewer
 can read saved sessions. Custom storage is available through the CLI.
 
-Native commands such as `ocr review`, `ocr scan`, and `ocr viewer` support `OCR_HOME` for mounted storage. The GitHub PR helper requires `OCR_HOME` to be unset or empty. For custom storage, run `ocr review` directly.
+Native commands such as `ocr review`, `ocr scan`, and `ocr viewer` support `OCR_HOME` for mounted storage. The GitHub PR helper requires `OCR_HOME` to be unset or empty. With custom storage, `ocr review` reviews local changes or explicit revisions and takes no PR number.
 
 You have three ways to edit the config:
 

@@ -1578,6 +1578,13 @@ def publish(result, diff_refs, poster, config, sleep=_sleep):
             line_range = build_line_range(diff, path, span)
             if line_range is not None:
                 discussion["position"]["line_range"] = line_range
+                # GitLab's line lookup resolves an unchanged end line by its
+                # old-file coordinate, so the anchor needs the top-level
+                # old_line alongside new_line. An added end line has no old
+                # coordinate and resolves from new_line alone, so old_line is
+                # left out there.
+                if line_range["end"]["old_line"] is not None:
+                    discussion["position"]["old_line"] = line_range["end"]["old_line"]
         resp = poster.post_discussion(discussion, comment_id=it["id"])
         if resp.get("success"):
             stats["inline"] += 1
@@ -1605,7 +1612,6 @@ def publish(result, diff_refs, poster, config, sleep=_sleep):
     log("Successfully posted %d/%d inline comments." % (stats["inline"], len(comments)))
     stats["failed"] = len(failed_comments)
 
-    # Finalize the summary with the complete body.
     header = build_summary_body(
         stats["total"], stats["inline"], stats["summary"],
         stats["skipped"], stats["routed"], stats["failed"], warnings, heading,
@@ -1778,7 +1784,6 @@ def main(argv=None):
     args = parse_args(sys.argv[1:] if argv is None else argv)
     env = os.environ
 
-    # Resolve CI environment.
     gitlab_url = env.get("CI_SERVER_URL", "https://gitlab.com")
     project_id = env.get("CI_PROJECT_ID", "")
     mr_iid = env.get("CI_MERGE_REQUEST_IID", "")
@@ -1806,7 +1811,6 @@ def main(argv=None):
 
     config = build_config(env)
 
-    # Read OCR result.
     try:
         result = load_review_result(args.input)
     except (FileNotFoundError, json.JSONDecodeError) as e:

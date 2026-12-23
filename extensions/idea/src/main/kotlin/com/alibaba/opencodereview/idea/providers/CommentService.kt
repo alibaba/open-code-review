@@ -541,10 +541,6 @@ class CommentService(
             .mapNotNull { it.editor as? EditorEx }
     }
 
-    /**
-     * Attach the inline comment panel below the given [offset] in the editor.
-     * Skip existing panels; panels are deduplicated by (index, editor).
-     */
     private fun mountInlineComment(index: Int, comment: ReviewComment, editor: EditorEx, offset: Int) {
         val key = index to editor
         synchronized(lock) { if (panels.containsKey(key)) return }
@@ -573,10 +569,7 @@ class CommentService(
         }.onFailure { thisLogger().warn("[ocr] Failed to mount inline comment panel #$index, falling back to gutter icon", it) }
     }
 
-    /**
-     * Attach inline comment panels to a diff view. Called by GitService.diffViewerReady after showDiff.
-     * Find editor instances for the document through EditorFactory.
-     */
+    /** Called after showDiff, when the temporary diff editors are available. */
     fun mountDiffPanels(relPath: String, side: Side, document: Document, clickedIndex: Int? = null) {
         val anchorSide = if (side == Side.LEFT) AnchorSide.LEFT else AnchorSide.RIGHT
         val targets = selectDiffMarks(relPath, anchorSide, diffMarks())

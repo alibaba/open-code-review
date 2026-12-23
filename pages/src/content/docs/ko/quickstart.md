@@ -96,5 +96,5 @@ ocr review --format json --audience agent > review.json
 - [설정](../configuration/) — OCR이 인식하는 모든 환경 변수, 설정 키, 내장 프로바이더.
 - [CLI 레퍼런스](../cli-reference/) — 모든 하위 명령, 플래그, 출력 모드.
 - [리뷰 규칙](../review-rules/) — 리뷰 대상 커스터마이즈.
-- [연동](../integrations/agent-skill/) — Claude Code, Agent 스킬, CI에 OCR 넣기.
+- [연동](../integrations/coding-agents/) — 코딩 에이전트나 [CI](../integrations/ci/)에서 OCR 사용하기.
 - [FAQ](../faq/) — 알려진 오류와 해결 방법.
