@@ -65,6 +65,7 @@ function installSignalHandlers(child, platform, signalTarget) {
 function classifyUpdateInvocation(args) {
   function skipColorFlag(index) {
     const arg = args[index];
+    if (typeof arg !== "string") return index;
     if (arg === "--color") {
       return index + 1 < args.length ? index + 2 : -1;
     }
@@ -90,30 +91,39 @@ function classifyUpdateInvocation(args) {
   return null;
 }
 
+// True when this file is the process entry point. require.main === module is
+// the normal check; comparing resolved paths also covers an entry loaded under
+// a symlinked argv[1] (the usual global npm bin/ocr link).
+function isMainModule() {
+  if (require.main === module) return true;
+  if (!process.argv[1]) return false;
+  try {
+    return fs.realpathSync(process.argv[1]) === fs.realpathSync(__filename);
+  } catch (_) {
+    return false;
+  }
+}
+
 module.exports = {
   launcherExitCode,
   forwardSignal,
   installSignalHandlers,
   classifyUpdateInvocation,
+  isMainModule,
 };
 
-if (require.main !== module) {
+if (!isMainModule()) {
   // Required as a module (tests); the launcher body below must not run.
   return;
 }
 
-const resolved = resolveNativeBinary();
-if (!resolved) {
-  console.error(
-    "[ERROR] OpenCodeReview binary not found. Run: npm install -g @alibaba-group/open-code-review"
-  );
-  process.exit(1);
-}
-const binaryPath = resolved.path;
-
 const args = process.argv.slice(2);
-const updateInvocation = classifyUpdateInvocation(args);
+const updateProbe = process.env.OCR_UPDATE_PHASE === "probe";
+const updateInvocation = updateProbe ? null : classifyUpdateInvocation(args);
 
+// The update branch must run before resolveNativeBinary(): a missing or
+// unresolvable native binary is exactly the state an update repairs, so a
+// resolution failure must not prevent `ocr update` from running.
 if (updateInvocation === "run") {
   let code = 1;
   try {
@@ -126,10 +136,21 @@ if (updateInvocation === "run") {
   return;
 }
 
+const resolved = resolveNativeBinary();
+if (!resolved) {
+  console.error(
+    "[ERROR] OpenCodeReview binary not found. Run: npm install -g @alibaba-group/open-code-review"
+  );
+  process.exit(1);
+}
+const binaryPath = resolved.path;
+
 // Ordinary commands keep the cached update hint and the background update
 // check. Both are skipped for update invocations: the explicit command either
 // runs the npm update itself or forwards update --help to the native binary.
-if (updateInvocation === null) {
+// OCR_UPDATE_PHASE=probe marks the version probes run by the update flow so
+// they never re-enter the update logic, even through a symlinked entry point.
+if (updateInvocation === null && !updateProbe) {
   const hintFile = path.join(os.homedir(), ".opencodereview", "update-available");
   try {
     const hint = JSON.parse(fs.readFileSync(hintFile, "utf8"));

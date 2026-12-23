@@ -10,14 +10,25 @@ import (
 )
 
 var (
-	versionOutputRE = regexp.MustCompile(`(?m)^open-code-review\s+v?([0-9]+\.[0-9]+\.[0-9]+(?:[-+][0-9A-Za-z.-]+)?)`)
-	versionRE       = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+(?:[-+][0-9A-Za-z.-]+)?$`)
+	versionOutputRE = regexp.MustCompile(`(?m)^open-code-review\s+v?([0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?)`)
+	versionRE       = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$`)
+	devVersionRE    = regexp.MustCompile(`(?m)^open-code-review\s+dev(?:\s|$)`)
 )
+
+// isDevelopmentVersionOutput reports whether `ocr version` identified itself
+// as an unversioned development build (the Go default when no version is
+// stamped with ldflags).
+func isDevelopmentVersionOutput(output string) bool {
+	return devVersionRE.MatchString(output)
+}
 
 // parseVersionOutput extracts the release version from `ocr version` output.
 func parseVersionOutput(output string) (string, bool) {
 	match := versionOutputRE.FindStringSubmatch(output)
 	if match == nil {
+		return "", false
+	}
+	if _, _, ok := splitVersion(match[1]); !ok {
 		return "", false
 	}
 	return match[1], true
@@ -26,6 +37,9 @@ func parseVersionOutput(output string) (string, bool) {
 func parseStableVersion(raw string) (string, bool) {
 	raw = strings.TrimSpace(raw)
 	if !versionRE.MatchString(raw) {
+		return "", false
+	}
+	if _, _, ok := splitVersion(raw); !ok {
 		return "", false
 	}
 	return raw, true
@@ -39,34 +53,40 @@ func greaterVersion(a, b string) bool {
 	if _, ok := parseStableVersion(b); !ok {
 		return false
 	}
-	return compareVersions(a, b) > 0
+	cmp, ok := compareVersions(a, b)
+	return ok && cmp > 0
 }
 
-func compareVersions(a, b string) int {
-	coreA, preA := splitVersion(a)
-	coreB, preB := splitVersion(b)
+// compareVersions compares two semantic versions. It reports ok = false when
+// either core version cannot be parsed as three integers.
+func compareVersions(a, b string) (int, bool) {
+	coreA, preA, okA := splitVersion(a)
+	coreB, preB, okB := splitVersion(b)
+	if !okA || !okB {
+		return 0, false
+	}
 	for i := 0; i < 3; i++ {
 		if coreA[i] == coreB[i] {
 			continue
 		}
 		if coreA[i] > coreB[i] {
-			return 1
+			return 1, true
 		}
-		return -1
+		return -1, true
 	}
 	if preA == preB {
-		return 0
+		return 0, true
 	}
 	if preA == "" {
-		return 1
+		return 1, true
 	}
 	if preB == "" {
-		return -1
+		return -1, true
 	}
-	return comparePrerelease(preA, preB)
+	return comparePrerelease(preA, preB), true
 }
 
-func splitVersion(version string) ([3]int, string) {
+func splitVersion(version string) ([3]int, string, bool) {
 	version = strings.SplitN(version, "+", 2)[0]
 	pre := ""
 	if i := strings.Index(version, "-"); i >= 0 {
@@ -75,10 +95,17 @@ func splitVersion(version string) ([3]int, string) {
 	}
 	parts := strings.Split(version, ".")
 	var core [3]int
-	for i := 0; i < 3 && i < len(parts); i++ {
-		core[i], _ = strconv.Atoi(parts[i])
+	if len(parts) != 3 {
+		return core, "", false
 	}
-	return core, pre
+	for i := 0; i < 3; i++ {
+		n, err := strconv.Atoi(parts[i])
+		if err != nil || n < 0 {
+			return [3]int{}, "", false
+		}
+		core[i] = n
+	}
+	return core, pre, true
 }
 
 func comparePrerelease(a, b string) int {
@@ -88,17 +115,17 @@ func comparePrerelease(a, b string) int {
 		if partsA[i] == partsB[i] {
 			continue
 		}
-		numA, errA := strconv.Atoi(partsA[i])
-		numB, errB := strconv.Atoi(partsB[i])
+		numA, isNumA := isNumericIdentifier(partsA[i])
+		numB, isNumB := isNumericIdentifier(partsB[i])
 		switch {
-		case errA == nil && errB == nil:
-			if numA > numB {
-				return 1
+		case isNumA && isNumB:
+			if cmp := compareNumericIdentifiers(numA, numB); cmp != 0 {
+				return cmp
 			}
+		case isNumA:
+			// Numeric identifiers rank below alphanumeric ones (semver §11).
 			return -1
-		case errA == nil:
-			return -1
-		case errB == nil:
+		case isNumB:
 			return 1
 		default:
 			if partsA[i] > partsB[i] {
@@ -114,4 +141,40 @@ func comparePrerelease(a, b string) int {
 		return -1
 	}
 	return 0
+}
+
+// isNumericIdentifier reports whether a prerelease identifier consists only of
+// ASCII digits. A leading "-" or "+" is not numeric, and a value too large
+// for an int is still numeric.
+func isNumericIdentifier(s string) (string, bool) {
+	if s == "" {
+		return "", false
+	}
+	for i := 0; i < len(s); i++ {
+		if s[i] < '0' || s[i] > '9' {
+			return "", false
+		}
+	}
+	return s, true
+}
+
+// compareNumericIdentifiers compares two digit strings without converting them
+// to int, so identifiers larger than int are ordered correctly. Leading zeros
+// are ignored when comparing values.
+func compareNumericIdentifiers(a, b string) int {
+	a = strings.TrimLeft(a, "0")
+	b = strings.TrimLeft(b, "0")
+	if len(a) != len(b) {
+		if len(a) > len(b) {
+			return 1
+		}
+		return -1
+	}
+	if a == b {
+		return 0
+	}
+	if a > b {
+		return 1
+	}
+	return -1
 }

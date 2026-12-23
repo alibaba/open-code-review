@@ -11,13 +11,17 @@ const os = require("os");
 const https = require("https");
 const { spawnSync } = require("child_process");
 
-const { IS_WINDOWS, resolveNativeBinary } = require("./platform");
+const { resolveNativeBinary } = require("./platform");
 const { loadPackageJson } = require("./install");
 const { SEMVER_RE, parseVersionOutput, semverGt } = require("./version");
 
 const DEFAULT_REGISTRY = "https://registry.npmjs.org";
 const PACKAGE_NAME = "@alibaba-group/open-code-review";
 const MANUAL_INSTRUCTIONS_URL = "https://open-codereview.ai/docs/installation";
+// A lock older than every command timeout is treated as abandoned. The
+// background check holds the lock for at most one npm install (120s), so a
+// hung detached update cannot block an explicit `ocr update` forever.
+const LOCK_STALE_MS = 10 * 60 * 1000;
 
 // State shared with the launcher's background update check. The explicit
 // `ocr update` command uses the same lock so the two never upgrade the same
@@ -42,26 +46,56 @@ function touchTimestamp(paths) {
   }
 }
 
-function acquireLock(paths) {
+function isProcessAlive(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    // EPERM means the process exists but belongs to another user.
+    return Boolean(e && e.code === "EPERM");
+  }
+}
+
+function readLockHolder(paths, now = Date.now()) {
+  try {
+    const pid = parseInt(fs.readFileSync(paths.lockFile, "utf8").trim(), 10);
+    const stat = fs.statSync(paths.lockFile);
+    return {
+      pid: Number.isInteger(pid) && pid > 0 ? pid : null,
+      ageMs: Math.max(0, now - stat.mtimeMs),
+    };
+  } catch (_) {
+    return null;
+  }
+}
+
+function lockHolderDetail(paths) {
+  const holder = readLockHolder(paths);
+  if (!holder || holder.pid === null) return "";
+  return ` (held by pid ${holder.pid}, ${Math.round(holder.ageMs / 1000)}s)`;
+}
+
+function acquireLock(paths, now = Date.now()) {
   fs.mkdirSync(paths.stateDir, { recursive: true });
   try {
     fs.writeFileSync(paths.lockFile, String(process.pid), { flag: "wx" });
     return true;
   } catch (e) {
     if (e.code !== "EEXIST") return false;
-    try {
-      const pid = parseInt(fs.readFileSync(paths.lockFile, "utf8").trim(), 10);
-      process.kill(pid, 0);
-      return false;
-    } catch (_) {
-      try {
-        fs.unlinkSync(paths.lockFile);
-        fs.writeFileSync(paths.lockFile, String(process.pid), { flag: "wx" });
-        return true;
-      } catch (_2) {
-        return false;
-      }
-    }
+  }
+  const holder = readLockHolder(paths, now);
+  if (holder && holder.pid !== null && holder.ageMs < LOCK_STALE_MS && isProcessAlive(holder.pid)) {
+    return false;
+  }
+  // The recorded process is gone, or the lock outlived every command timeout
+  // and is considered abandoned: reclaim it.
+  try {
+    fs.unlinkSync(paths.lockFile);
+    fs.writeFileSync(paths.lockFile, String(process.pid), { flag: "wx" });
+    return true;
+  } catch (_) {
+    return false;
   }
 }
 
@@ -161,17 +195,14 @@ async function main() {
     }
 
     const pkgName = pkg.name;
-    const result = spawnSync("npm", ["i", "-g", `${pkgName}@${latestVersion}`], {
-      encoding: "utf8",
+    const result = runSync("npm", ["i", "-g", `${pkgName}@${latestVersion}`], {
       timeout: 120000,
-      shell: IS_WINDOWS,
-      windowsHide: true,
     });
 
-    if (result.status === 0) {
-      removeHint(paths);
-    } else {
+    if (commandFailed(result)) {
       writeHint(paths, latestVersion, pkgName);
+    } else {
+      removeHint(paths);
     }
   } catch (_) {
   } finally {
@@ -179,17 +210,72 @@ async function main() {
   }
 }
 
-// Runs one command for the explicit update flow. On Windows, npm is a .cmd
-// shim and must go through cmd.exe; a quoted command path keeps prefixes such
-// as C:\Program Files\nodejs working.
+// Quotes one token for a cmd.exe command line. The update flow only passes
+// npm subcommands, package names, and npm's own path; values containing spaces
+// or shell metacharacters are wrapped in double quotes.
+function quoteCmdToken(value) {
+  const text = String(value);
+  if (/^[A-Za-z0-9_@+=:,./\\-]+$/.test(text)) return text;
+  return `"${text.replace(/"/g, '""')}"`;
+}
+
+// Resolves npm's JS entry point next to a Windows npm.cmd shim so npm can run
+// through node without a shell. Returns null for shims that are not a standard
+// Node installation (for example a bare "npm" resolved from PATH).
+function npmCliPath(command) {
+  if (!path.isAbsolute(command) && !/[\\/]/.test(command)) return null;
+  const candidate = path.join(path.dirname(command), "node_modules", "npm", "bin", "npm-cli.js");
+  try {
+    if (fs.statSync(candidate).isFile()) return candidate;
+  } catch (_) {}
+  return null;
+}
+
+// Returns the executable and arguments used to run one command. On Windows npm
+// is a .cmd shim: it runs either through node's npm-cli.js without a shell or,
+// when that entry point is unavailable, through cmd.exe /d /s /c with a fully
+// quoted command line. Elsewhere (and for non-npm executables) the process is
+// spawned directly.
+function commandInvocation(command, args, options = {}) {
+  const platform = options.platform || process.platform;
+  const isNpmShim = command === "npm" || /\.(?:cmd|bat)$/i.test(command);
+  if (platform !== "win32" || !isNpmShim) {
+    return { command, args: [...args], windowsVerbatimArguments: false };
+  }
+  const npmCli = npmCliPath(command);
+  if (npmCli) {
+    return {
+      command: options.node || process.execPath,
+      args: [npmCli, ...args],
+      windowsVerbatimArguments: false,
+    };
+  }
+  const comspec = options.comspec || process.env.ComSpec || "cmd.exe";
+  const line = [command, ...args].map(quoteCmdToken).join(" ");
+  return {
+    command: comspec,
+    args: ["/d", "/s", "/c", `"${line}"`],
+    windowsVerbatimArguments: true,
+  };
+}
+
+function commandFailed(result) {
+  return Boolean(result.error) || result.status !== 0 || Boolean(result.signal);
+}
+
+// Runs one command for the update flow.
 function runSync(command, args, options = {}) {
-  const useShell = IS_WINDOWS && (command === "npm" || /\.(?:cmd|bat)$/i.test(command));
-  const file = useShell && /\s/.test(command) ? `"${command}"` : command;
-  const result = spawnSync(file, args, {
+  const invocation = commandInvocation(command, args, {
+    platform: options.platform,
+    node: options.node,
+    comspec: options.comspec,
+  });
+  const result = spawnSync(invocation.command, invocation.args, {
     encoding: "utf8",
     timeout: options.timeout || 120000,
-    shell: useShell,
+    shell: false,
     windowsHide: true,
+    windowsVerbatimArguments: invocation.windowsVerbatimArguments,
     env: options.env || process.env,
   });
   return {
@@ -236,6 +322,24 @@ function readPackageName(packageRoot) {
   }
 }
 
+function readPackageVersion(packageRoot) {
+  try {
+    const pkg = JSON.parse(fs.readFileSync(path.join(packageRoot, "package.json"), "utf8"));
+    return typeof pkg.version === "string" ? pkg.version.trim() : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+// usablePackageVersion returns the installed npm package version when it can
+// stand in for a failed `ocr version` probe. Development checkouts report
+// 0.0.0 and are not treated as a release version.
+function usablePackageVersion(packageRoot) {
+  const version = readPackageVersion(packageRoot);
+  if (!version || version === "0.0.0" || !SEMVER_RE.test(version)) return null;
+  return version;
+}
+
 function resolvedPath(target) {
   let resolved = path.resolve(target);
   try {
@@ -274,7 +378,7 @@ function candidateNpmBinaries(nodeModules) {
 
 function npmRootOf(npm, run) {
   const result = run(npm, ["root", "-g"], { timeout: 30000 });
-  if (result.error || result.status !== 0) return null;
+  if (commandFailed(result)) return null;
   const lines = String(result.stdout || "").trim().split(/\r?\n/).filter(Boolean);
   return lines.length ? lines[lines.length - 1].trim() : null;
 }
@@ -310,9 +414,11 @@ function detectGlobalNpm(entry, run) {
 function getEntryVersion(entry, node, run) {
   const result = run(node, [entry, "version"], {
     timeout: 30000,
-    env: Object.assign({}, process.env, { OCR_NO_UPDATE: "1" }),
+    // Mark the probe so the launcher never re-enters the update flow when it
+    // is invoked through a symlink or wrapper, and never runs a background check.
+    env: Object.assign({}, process.env, { OCR_NO_UPDATE: "1", OCR_UPDATE_PHASE: "probe" }),
   });
-  if (result.error || result.status !== 0) {
+  if (commandFailed(result)) {
     return { version: null, output: failureOutput(result) };
   }
   return { version: parseVersionOutput(result.stdout), output: failureOutput(result) };
@@ -348,20 +454,29 @@ function runExplicitUpdate(options = {}) {
   const packageRoot = path.dirname(path.dirname(entry));
   const pkgName = readPackageName(packageRoot);
 
-  const current = getEntryVersion(entry, node, run);
+  // Detect the owning installation before probing the entry point: unsupported
+  // copies are never updated, and their version is read from package.json
+  // rather than by spawning the launcher again.
   const install = detectGlobalNpm(entry, run);
+  const packageVersion = usablePackageVersion(packageRoot);
 
   if (install.method !== "npm") {
-    write(`Current version: ${current.version || "unknown"}`);
+    write(`Current version: ${packageVersion || "unknown"}`);
     write("Install method: unknown");
     write("");
     return fail([
-      "ocr update only supports global npm and Homebrew installations; nothing was changed.",
+      "ocr update from the npm launcher only supports global npm installations; nothing was changed.",
       unsupportedReason(install.reason),
       `Update it manually: ${MANUAL_INSTRUCTIONS_URL}`,
     ]);
   }
 
+  let current = getEntryVersion(entry, node, run);
+  if (!current.version && packageVersion) {
+    // A missing native binary makes the launcher's `version` probe fail; the
+    // installed package version still lets `ocr update` repair that copy.
+    current = { version: packageVersion, output: current.output };
+  }
   write(`Current version: ${current.version || "unknown"}`);
   write("Install method: npm");
   write("");
@@ -377,11 +492,15 @@ function runExplicitUpdate(options = {}) {
   const view = run(install.npm, ["view", `${pkgName}@latest`, "version", "--json"], {
     timeout: 60000,
   });
-  const latest = view.error || view.status !== 0 ? null : parseNpmViewVersion(view.stdout);
+  const viewFailed = commandFailed(view);
+  const latest = viewFailed ? null : parseNpmViewVersion(view.stdout);
   if (!latest || !SEMVER_RE.test(latest)) {
+    const detail = viewFailed
+      ? failureOutput(view)
+      : `unexpected output from \`npm view ${pkgName}@latest version --json\`: ${combineOutput(view) || "(empty)"}`;
     return fail([
       "could not determine the latest version from npm; nothing was changed.",
-      view.error || view.status !== 0 ? failureOutput(view) : "",
+      detail,
       `Update it manually: ${MANUAL_INSTRUCTIONS_URL}`,
     ].filter(Boolean));
   }
@@ -398,7 +517,7 @@ function runExplicitUpdate(options = {}) {
 
   if (!acquireLock(paths)) {
     return fail([
-      "another update is already in progress; wait for it to finish and run `ocr update` again.",
+      `another update is already in progress${lockHolderDetail(paths)}; wait for it to finish and run \`ocr update\` again.`,
     ]);
   }
 
@@ -406,7 +525,7 @@ function runExplicitUpdate(options = {}) {
     write("Updating OpenCodeReview via npm...");
     write("");
     const result = run(install.npm, ["install", "-g", `${pkgName}@latest`], { timeout: 120000 });
-    if (result.error || result.status !== 0) {
+    if (commandFailed(result)) {
       return fail([
         `npm install -g ${pkgName}@latest failed; the update could not be verified.`,
         failureOutput(result),
@@ -432,13 +551,34 @@ function runExplicitUpdate(options = {}) {
   }
 }
 
+// True when this file is the process entry point. require.main === module is
+// the normal check; comparing resolved paths also covers an entry loaded under
+// a symlinked argv[1].
+function isMainModule() {
+  if (require.main === module) return true;
+  if (!process.argv[1]) return false;
+  try {
+    return fs.realpathSync(process.argv[1]) === fs.realpathSync(__filename);
+  } catch (_) {
+    return false;
+  }
+}
+
 module.exports = {
+  LOCK_STALE_MS,
+  acquireLock,
+  commandFailed,
+  commandInvocation,
   detectGlobalNpm,
+  getEntryVersion,
+  isMainModule,
   parseNpmViewVersion,
+  readLockHolder,
+  releaseLock,
   runExplicitUpdate,
   updateStatePaths,
 };
 
-if (require.main === module) {
+if (isMainModule()) {
   main().catch(() => {});
 }

@@ -7,12 +7,14 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 type runCapture struct {
@@ -73,6 +75,7 @@ type brewFixture struct {
 	stateDir   string
 	executable string
 	entry      string
+	external   string
 	brew       string
 }
 
@@ -86,13 +89,22 @@ func newBrewFixture(t *testing.T) brewFixture {
 	entry := filepath.Join(prefix, "bin", brewBinaryName)
 	brew := filepath.Join(prefix, "bin", "brew")
 	mustWriteFile(t, executable, "")
-	mustWriteFile(t, entry, "")
 	mustWriteFile(t, brew, "#!/bin/sh\n")
+	// Homebrew links <prefix>/bin/ocr to the keg binary; model that layout so
+	// entry resolution exercises real symlink handling.
+	if err := os.Symlink(executable, entry); err != nil {
+		t.Fatalf("symlink %s -> %s: %v", entry, executable, err)
+	}
+	external := filepath.Join(t.TempDir(), "ocr")
+	if err := os.Symlink(executable, external); err != nil {
+		t.Fatalf("symlink %s -> %s: %v", external, executable, err)
+	}
 	return brewFixture{
 		prefix:     prefix,
 		stateDir:   filepath.Join(prefix, "state"),
 		executable: executable,
 		entry:      entry,
+		external:   external,
 		brew:       brew,
 	}
 }
@@ -106,7 +118,7 @@ func (f brewFixture) options(t *testing.T, args0 string, commands *fakeCommands)
 		Stdout:       &capture.stdout,
 		Command:      commands.run,
 		LookPath:     func(name string) (string, error) { return "", fmt.Errorf("unexpected LookPath(%q)", name) },
-		EvalSymlinks: func(path string) (string, error) { return path, nil },
+		EvalSymlinks: filepath.EvalSymlinks,
 		StateDir:     func() (string, error) { return f.stateDir, nil },
 	}, capture
 }
@@ -276,6 +288,11 @@ func TestRunHomebrewUpgradeSuccess(t *testing.T) {
 			entry: func(f brewFixture) string { return f.entry },
 		},
 		{
+			name:  "external symlink to the keg uses the validated linked entry",
+			args0: func(f brewFixture) string { return f.external },
+			entry: func(f brewFixture) string { return f.entry },
+		},
+		{
 			name:  "bare command name resolved through PATH",
 			args0: func(f brewFixture) string { return "ocr" },
 			entry: func(f brewFixture) string { return f.entry },
@@ -291,6 +308,16 @@ func TestRunHomebrewUpgradeSuccess(t *testing.T) {
 		{
 			name:  "missing linked entry falls back to cellar path",
 			args0: func(f brewFixture) string { return f.executable },
+			entry: func(f brewFixture) string { return f.executable },
+			setup: func(t *testing.T, f brewFixture, opts *Options) {
+				if err := os.Remove(f.entry); err != nil {
+					t.Fatal(err)
+				}
+			},
+		},
+		{
+			name:  "missing linked entry with external symlink uses resolved keg path",
+			args0: func(f brewFixture) string { return f.external },
 			entry: func(f brewFixture) string { return f.executable },
 			setup: func(t *testing.T, f brewFixture, opts *Options) {
 				if err := os.Remove(f.entry); err != nil {
@@ -571,6 +598,287 @@ func TestRunHomebrewEntryResolutionFailure(t *testing.T) {
 	}
 }
 
+func TestRunHomebrewRejectsTamperedLinkedEntry(t *testing.T) {
+	tests := []struct {
+		name  string
+		args0 func(f brewFixture) string
+	}{
+		{"invoked through keg path", func(f brewFixture) string { return f.executable }},
+		{"invoked through external symlink", func(f brewFixture) string { return f.external }},
+		{"invoked through linked path", func(f brewFixture) string { return f.entry }},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newBrewFixture(t)
+			outside := filepath.Join(t.TempDir(), "evil")
+			mustWriteFile(t, outside, "#!/bin/sh\necho pwned\n")
+			if err := os.Remove(f.entry); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(outside, f.entry); err != nil {
+				t.Fatal(err)
+			}
+			commands := &fakeCommands{handle: func(name string, args []string) (CommandResult, bool) {
+				return versionResult("9.9.9"), true
+			}}
+			opts, capture := f.options(t, tt.args0(f), commands)
+			err := Run(opts)
+			if err == nil {
+				t.Fatal("Run() = nil; want tampered entry rejection")
+			}
+			assertContainsAll(t, capture.stdout.String(), "Current version: unknown\nInstall method: unknown\n\n")
+			assertContainsAll(t, err.Error(), "could not resolve the ocr command entry point", "resolves to "+outside, "not the installed open-code-review keg binary", "nothing was changed", "Update it manually: "+ManualInstructionsURL)
+			if len(commands.calls) != 0 {
+				t.Fatalf("commands ran with a tampered entry point: %v", commands.calls)
+			}
+		})
+	}
+}
+
+func TestHomebrewKegBinaryValidation(t *testing.T) {
+	layout := homebrewLayout{prefix: "/opt/homebrew", version: "1.15.0"}
+	if !homebrewKegBinary("/opt/homebrew/Cellar/open-code-review/1.15.0/bin/ocr", layout) {
+		t.Fatal("keg binary path was rejected")
+	}
+	if !homebrewKegBinary("/opt/homebrew/opt/open-code-review/bin/ocr", layout) {
+		t.Fatal("opt binary path was rejected")
+	}
+	for _, path := range []string{
+		"/opt/homebrew/Cellar/open-code-review/1.15.0/bin/other",
+		"/opt/homebrew/Cellar/open-code-review/1.15.0/evil/ocr",
+		"/tmp/ocr",
+		"/opt/homebrew/Cellar/other-formula/1.0.0/bin/ocr",
+	} {
+		if homebrewKegBinary(path, layout) {
+			t.Errorf("homebrewKegBinary(%q) = true; want false", path)
+		}
+	}
+}
+
+func TestRunHomebrewRejectsNonKegLinkedEntry(t *testing.T) {
+	// A launcher of another installation (for example the npm bin/ocr script)
+	// at <prefix>/bin/ocr must never be probed or executed by the Homebrew
+	// update path.
+	f := newBrewFixture(t)
+	if err := os.Remove(f.entry); err != nil {
+		t.Fatal(err)
+	}
+	mustWriteFile(t, f.entry, "#!/usr/bin/env node\n")
+	commands := &fakeCommands{handle: func(name string, args []string) (CommandResult, bool) {
+		return versionResult("9.9.9"), true
+	}}
+	opts, capture := f.options(t, f.executable, commands)
+	err := Run(opts)
+	if err == nil {
+		t.Fatal("Run() = nil; want non-keg linked entry rejection")
+	}
+	assertContainsAll(t, capture.stdout.String(), "Current version: unknown\nInstall method: unknown\n\n")
+	assertContainsAll(t, err.Error(), "could not resolve the ocr command entry point", "resolves to "+f.entry, "not the installed open-code-review keg binary", "nothing was changed", "Update it manually: "+ManualInstructionsURL)
+	if len(commands.calls) != 0 {
+		t.Fatalf("commands ran with a non-keg linked entry: %v", commands.calls)
+	}
+}
+
+func TestRunHomebrewDevelopmentBuildMessage(t *testing.T) {
+	f := newBrewFixture(t)
+	commands := &fakeCommands{handle: func(name string, args []string) (CommandResult, bool) {
+		switch callKey(name, args) {
+		case f.entry + " version":
+			return CommandResult{Stdout: "open-code-review dev (abc1234) linux/amd64\n"}, true
+		case f.brew + " list --versions " + formulaName:
+			return CommandResult{Stdout: formulaName + " 1.15.0\n"}, true
+		}
+		return CommandResult{}, false
+	}}
+	opts, capture := f.options(t, f.entry, commands)
+	err := Run(opts)
+	if err == nil {
+		t.Fatal("Run() = nil; want development-build error")
+	}
+	assertContainsAll(t, capture.stdout.String(), "Current version: unknown\nInstall method: Homebrew\n\n")
+	assertContainsAll(t, err.Error(), "could not determine the current version", "unversioned development build", "open-code-review dev", "nothing was changed", "Update it manually: "+ManualInstructionsURL)
+	for _, call := range commands.calls {
+		if strings.Contains(call, " upgrade ") {
+			t.Fatalf("brew upgrade ran for an unversioned development build: %s", call)
+		}
+	}
+}
+
+func TestRunHomebrewProbeDetailIncludesOutput(t *testing.T) {
+	tests := []struct {
+		name    string
+		output  string
+		wantErr []string
+	}{
+		{
+			name:    "unparsable output is shown",
+			output:  "open-code-review build-unknown\n",
+			wantErr: []string{"could not determine the current version", "unexpected output from `" + "ENTRY" + " version`", "open-code-review build-unknown"},
+		},
+		{
+			name:    "empty output still explains the probe failure",
+			output:  "",
+			wantErr: []string{"could not determine the current version", "unexpected output from `" + "ENTRY" + " version`"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newBrewFixture(t)
+			commands := &fakeCommands{handle: func(name string, args []string) (CommandResult, bool) {
+				switch callKey(name, args) {
+				case f.entry + " version":
+					return CommandResult{Stdout: tt.output}, true
+				case f.brew + " list --versions " + formulaName:
+					return CommandResult{Stdout: formulaName + " 1.15.0\n"}, true
+				}
+				return CommandResult{}, false
+			}}
+			opts, capture := f.options(t, f.entry, commands)
+			err := Run(opts)
+			if err == nil {
+				t.Fatal("Run() = nil; want current version error")
+			}
+			assertContainsAll(t, capture.stdout.String(), "Current version: unknown\nInstall method: Homebrew\n\n")
+			for _, want := range tt.wantErr {
+				want = strings.ReplaceAll(want, "ENTRY", f.entry)
+				if !strings.Contains(err.Error(), want) {
+					t.Errorf("error missing %q:\n%v", want, err)
+				}
+			}
+			assertContainsAll(t, err.Error(), "Update it manually: "+ManualInstructionsURL)
+		})
+	}
+}
+
+func TestRunHomebrewCommitFallbackVersion(t *testing.T) {
+	f := newBrewFixture(t)
+	version := "0.0.0-abc1234"
+	commands := &fakeCommands{handle: func(name string, args []string) (CommandResult, bool) {
+		switch callKey(name, args) {
+		case f.entry + " version":
+			return CommandResult{Stdout: "open-code-review v" + version + " (abc1234) linux/amd64\n"}, true
+		case f.brew + " list --versions " + formulaName:
+			return CommandResult{Stdout: formulaName + " 1.15.0\n"}, true
+		case f.brew + " upgrade " + formulaName:
+			version = "1.16.0"
+			return CommandResult{Stdout: "==> Upgrading open-code-review\n"}, true
+		}
+		return CommandResult{}, false
+	}}
+	opts, capture := f.options(t, f.entry, commands)
+	if err := Run(opts); err != nil {
+		t.Fatalf("Run() error = %v", err)
+	}
+	assertContainsAll(t, capture.stdout.String(), "Current version: 0.0.0-abc1234\nInstall method: Homebrew\n\n", "Successfully updated OpenCodeReview from v0.0.0-abc1234 to v1.16.0.")
+}
+
+func TestRunHomebrewBrewListVariants(t *testing.T) {
+	tests := []struct {
+		name    string
+		stdout  string
+		wantErr []string
+		wantNot []string
+	}{
+		{
+			name:    "formula listed without a version",
+			stdout:  formulaName + "\n",
+			wantErr: []string{"could not determine which open-code-review version(s) Homebrew has installed", "unexpected output from `brew list --versions open-code-review`", `"open-code-review"`, "nothing was changed", "Update it manually: " + ManualInstructionsURL},
+			wantNot: []string{"does not report open-code-review as installed"},
+		},
+		{
+			name:    "empty listing means not installed",
+			stdout:  "",
+			wantErr: []string{"Homebrew does not report open-code-review as installed", "listed no such formula", "nothing was changed"},
+		},
+		{
+			name:    "only other formulae listed means not installed",
+			stdout:  "other-formula 1.0.0\n",
+			wantErr: []string{"Homebrew does not report open-code-review as installed", "other-formula 1.0.0"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newBrewFixture(t)
+			commands := &fakeCommands{handle: func(name string, args []string) (CommandResult, bool) {
+				switch callKey(name, args) {
+				case f.entry + " version":
+					return versionResult("1.15.0"), true
+				case f.brew + " list --versions " + formulaName:
+					return CommandResult{Stdout: tt.stdout}, true
+				}
+				return CommandResult{}, false
+			}}
+			opts, capture := f.options(t, f.entry, commands)
+			err := Run(opts)
+			if err == nil {
+				t.Fatal("Run() = nil; want brew list error")
+			}
+			assertContainsAll(t, capture.stdout.String(), "Install method: unknown")
+			assertContainsAll(t, err.Error(), tt.wantErr...)
+			for _, unwanted := range tt.wantNot {
+				if strings.Contains(err.Error(), unwanted) {
+					t.Errorf("error must not contain %q:\n%v", unwanted, err)
+				}
+			}
+			for _, call := range commands.calls {
+				if strings.Contains(call, " upgrade ") {
+					t.Fatalf("brew upgrade ran despite an unusable brew list: %s", call)
+				}
+			}
+		})
+	}
+}
+
+func TestRunHomebrewUpgradeStreamsOutput(t *testing.T) {
+	f := newBrewFixture(t)
+	version := "1.15.0"
+	upgradeCalls := 0
+	commands := &fakeCommands{handle: func(name string, args []string) (CommandResult, bool) {
+		switch callKey(name, args) {
+		case f.entry + " version":
+			return versionResult(version), true
+		case f.brew + " list --versions " + formulaName:
+			return CommandResult{Stdout: formulaName + " 1.15.0\n"}, true
+		}
+		return CommandResult{}, false
+	}}
+	opts, capture := f.options(t, f.entry, commands)
+	var streamedErr bytes.Buffer
+	opts.Stderr = &streamedErr
+	opts.CommandStream = func(stdout, stderr io.Writer, name string, args ...string) CommandResult {
+		upgradeCalls++
+		if callKey(name, args) != f.brew+" upgrade "+formulaName {
+			t.Fatalf("CommandStream call = %q; want brew upgrade", callKey(name, args))
+		}
+		fmt.Fprintln(stdout, "==> Upgrading open-code-review 1.15.0 -> 1.16.0")
+		fmt.Fprintln(stderr, "==> Building open-code-review from source")
+		version = "1.16.0"
+		return CommandResult{
+			Stdout: "==> Upgrading open-code-review 1.15.0 -> 1.16.0\n",
+			Stderr: "==> Building open-code-review from source\n",
+		}
+	}
+	if err := Run(opts); err != nil {
+		t.Fatalf("Run() error = %v", err)
+	}
+	if upgradeCalls != 1 {
+		t.Fatalf("CommandStream calls = %d; want 1", upgradeCalls)
+	}
+	wantOut := "Current version: 1.15.0\nInstall method: Homebrew\n\n" +
+		"Updating OpenCodeReview via Homebrew...\n\n" +
+		"==> Upgrading open-code-review 1.15.0 -> 1.16.0\n" +
+		"Successfully updated OpenCodeReview from v1.15.0 to v1.16.0.\n"
+	if capture.stdout.String() != wantOut {
+		t.Fatalf("stdout = %q; want %q", capture.stdout.String(), wantOut)
+	}
+	assertContainsAll(t, streamedErr.String(), "Building open-code-review from source")
+	for _, call := range commands.calls {
+		if strings.Contains(call, " upgrade ") {
+			t.Fatalf("upgrade bypassed CommandStream: %s", call)
+		}
+	}
+}
+
 func TestRunHomebrewLockHeld(t *testing.T) {
 	f := newBrewFixture(t)
 	lock, acquired, err := acquireUpdateLock(filepath.Join(f.stateDir, brewLockFileName))
@@ -638,11 +946,19 @@ func TestAcquireUpdateLock(t *testing.T) {
 func TestOptionsDefaults(t *testing.T) {
 	opts := Options{}
 	opts.withDefaults()
-	if opts.Stdout == nil || opts.Command == nil || opts.LookPath == nil || opts.EvalSymlinks == nil || opts.Stat == nil || opts.StateDir == nil {
+	if opts.Stdout == nil || opts.Stderr == nil || opts.Command == nil || opts.CommandStream == nil || opts.LookPath == nil || opts.EvalSymlinks == nil || opts.Stat == nil || opts.StateDir == nil {
 		t.Fatalf("withDefaults left a field nil: %+v", opts)
 	}
 	if opts.Executable == "" || opts.Args0 == "" {
 		t.Fatalf("withDefaults did not fill executable/args0: %+v", opts)
+	}
+
+	// A custom Command runner keeps working without a streaming runner: the
+	// upgrade step falls back to Command rather than invoking the real brew.
+	custom := Options{Command: func(string, ...string) CommandResult { return CommandResult{} }}
+	custom.withDefaults()
+	if custom.CommandStream != nil {
+		t.Fatalf("withDefaults replaced a custom Command's nil CommandStream: %+v", custom)
 	}
 }
 
@@ -670,5 +986,61 @@ func TestDefaultRunCapturesOutputAndStatus(t *testing.T) {
 	result = defaultRun(os.Args[0], "-test.run=^TestUpdateCommandRunnerHelper$")
 	if result.Err == nil {
 		t.Fatal("defaultRun() error = nil; want non-zero exit status error")
+	}
+}
+
+func TestDefaultRunStreamForwardsAndCaptures(t *testing.T) {
+	t.Setenv("OCR_UPDATE_RUN_HELPER", "1")
+	t.Setenv("OCR_UPDATE_RUN_HELPER_EXIT", "0")
+	var stdout, stderr bytes.Buffer
+	result := defaultRunStream(&stdout, &stderr, os.Args[0], "-test.run=^TestUpdateCommandRunnerHelper$")
+	if result.Err != nil {
+		t.Fatalf("defaultRunStream() error = %v; stderr: %s", result.Err, result.Stderr)
+	}
+	assertContainsAll(t, result.Stdout, "helper stdout")
+	assertContainsAll(t, result.Stderr, "helper stderr")
+	assertContainsAll(t, stdout.String(), "helper stdout")
+	assertContainsAll(t, stderr.String(), "helper stderr")
+}
+
+func TestUpdateSleepHelper(t *testing.T) {
+	if os.Getenv("OCR_UPDATE_RUN_HELPER_SLEEP") != "1" {
+		return
+	}
+	time.Sleep(10 * time.Second)
+}
+
+func TestRunCommandTimeout(t *testing.T) {
+	t.Setenv("OCR_UPDATE_RUN_HELPER_SLEEP", "1")
+	start := time.Now()
+	result := runCommand(os.Args[0], []string{"-test.run=^TestUpdateSleepHelper$"}, 200*time.Millisecond, nil, nil)
+	if result.Err == nil {
+		t.Fatal("runCommand() error = nil; want timeout error")
+	}
+	assertContainsAll(t, result.Err.Error(), "timed out after 200ms")
+	if elapsed := time.Since(start); elapsed > 5*time.Second {
+		t.Fatalf("runCommand() took %s; timeout did not stop the command", elapsed)
+	}
+}
+
+func TestCommandTimeoutBudgets(t *testing.T) {
+	tests := []struct {
+		name string
+		args []string
+		want time.Duration
+	}{
+		{"version probe", []string{"version"}, probeCommandTimeout},
+		{"brew list", []string{"list", "--versions", formulaName}, brewQueryTimeout},
+		{"brew info", []string{"info", "--json=v2", formulaName}, brewQueryTimeout},
+		{"brew upgrade", []string{"upgrade", formulaName}, brewUpgradeTimeout},
+		{"other command", []string{"shellenv"}, defaultCommandTimeout},
+		{"no arguments", nil, defaultCommandTimeout},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := commandTimeout("brew", tt.args...); got != tt.want {
+				t.Fatalf("commandTimeout(%v) = %s; want %s", tt.args, got, tt.want)
+			}
+		})
 	}
 }

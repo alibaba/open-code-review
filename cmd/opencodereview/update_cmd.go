@@ -4,6 +4,8 @@
 package main
 
 import (
+	"os"
+
 	"github.com/alibaba/open-code-review/internal/update"
 	"github.com/spf13/cobra"
 )
@@ -25,8 +27,16 @@ upgrade or when the selected channel reports that no newer version is
 available, and 1 otherwise.`,
 	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
+		exe, _ := os.Executable()
+		var argv0 string
+		if len(os.Args) > 0 {
+			argv0 = os.Args[0]
+		}
 		return runUpdate(update.Options{
-			Stdout: cmd.OutOrStdout(),
+			Executable: exe,
+			Args0:      argv0,
+			Stdout:     cmd.OutOrStdout(),
+			Stderr:     cmd.ErrOrStderr(),
 		})
 	},
 }

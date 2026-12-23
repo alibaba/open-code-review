@@ -50,6 +50,12 @@ func TestUpdateCommandRunsUpdate(t *testing.T) {
 	if got.Stdout == nil {
 		t.Fatalf("update options are missing the output writer: %+v", got)
 	}
+	if got.Stderr == nil {
+		t.Fatalf("update options are missing the error writer: %+v", got)
+	}
+	if got.Executable == "" || got.Args0 == "" {
+		t.Fatalf("update options are missing the invoked executable/argv0: %+v", got)
+	}
 }
 
 func TestUpdateCommandPropagatesFailure(t *testing.T) {
@@ -89,5 +95,36 @@ func TestUpdateCommandHelp(t *testing.T) {
 		if !strings.Contains(text, want) {
 			t.Errorf("update help missing %q:\n%s", want, text)
 		}
+	}
+}
+
+func TestUpdateCommandRejectsExtraArguments(t *testing.T) {
+	// A previous `update --help` leaves the cobra help flag set on the command;
+	// clear it so this test exercises argument validation.
+	resetHelp := func() {
+		if flag := updateCmd.Flags().Lookup("help"); flag != nil {
+			_ = flag.Value.Set("false")
+			flag.Changed = false
+		}
+	}
+	resetHelp()
+	t.Cleanup(resetHelp)
+
+	original := runUpdate
+	t.Cleanup(func() { runUpdate = original })
+	called := false
+	runUpdate = func(update.Options) error {
+		called = true
+		return nil
+	}
+	rootCmd.SetArgs([]string{"update", "extra"})
+	t.Cleanup(func() { rootCmd.SetArgs(nil) })
+
+	err := rootCmd.Execute()
+	if err == nil || !strings.Contains(err.Error(), "unknown command") {
+		t.Fatalf("Execute(update extra) error = %v; want unknown command rejection", err)
+	}
+	if called {
+		t.Fatal("update ran with unexpected extra arguments")
 	}
 }

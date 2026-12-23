@@ -8,6 +8,7 @@
 package update
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -17,6 +18,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"time"
 
 	"github.com/alibaba/open-code-review/internal/ocrhome"
 )
@@ -28,7 +30,17 @@ const (
 	formulaName      = "open-code-review"
 	brewBinaryName   = "ocr"
 	brewLockFileName = "brew-update.lock"
+
+	probeCommandTimeout   = 30 * time.Second
+	brewQueryTimeout      = 30 * time.Second
+	brewUpgradeTimeout    = 10 * time.Minute
+	defaultCommandTimeout = 120 * time.Second
 )
+
+// errBrewFormulaNotInstalled marks a `brew list --versions` result that does
+// not report the formula at all, as opposed to a listing that could not be
+// parsed.
+var errBrewFormulaNotInstalled = errors.New("brew does not report the formula as installed")
 
 // CommandResult is the captured result of one external command.
 type CommandResult struct {
@@ -45,8 +57,14 @@ type Options struct {
 	Args0 string
 	// Stdout receives the command output. Errors are returned to the caller.
 	Stdout io.Writer
+	// Stderr receives command error output streamed by a long-running command.
+	Stderr io.Writer
 	// Command runs an external command and captures its output.
 	Command func(name string, args ...string) CommandResult
+	// CommandStream runs a long-running command, forwarding its output to the
+	// writers while capturing it. When nil, Command is used and output is only
+	// captured.
+	CommandStream func(stdout, stderr io.Writer, name string, args ...string) CommandResult
 	// LookPath resolves a bare command name from PATH.
 	LookPath func(string) (string, error)
 	// EvalSymlinks resolves symlinks in Executable.
@@ -61,8 +79,14 @@ func (o *Options) withDefaults() {
 	if o.Stdout == nil {
 		o.Stdout = os.Stdout
 	}
+	if o.Stderr == nil {
+		o.Stderr = os.Stderr
+	}
 	if o.Command == nil {
 		o.Command = defaultRun
+		if o.CommandStream == nil {
+			o.CommandStream = defaultRunStream
+		}
 	}
 	if o.LookPath == nil {
 		o.LookPath = exec.LookPath
@@ -86,13 +110,55 @@ func (o *Options) withDefaults() {
 	}
 }
 
-func defaultRun(name string, args ...string) CommandResult {
-	cmd := exec.Command(name, args...)
-	var stdout, stderr strings.Builder
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
+// commandTimeout returns the timeout budget for one external command. Version
+// probes and Homebrew queries are short; `brew upgrade` builds from source and
+// gets a longer budget while streaming progress to the user.
+func commandTimeout(_ string, args ...string) time.Duration {
+	if len(args) > 0 {
+		switch args[0] {
+		case "version":
+			return probeCommandTimeout
+		case "list", "info":
+			return brewQueryTimeout
+		case "upgrade":
+			return brewUpgradeTimeout
+		}
+	}
+	return defaultCommandTimeout
+}
+
+// runCommand runs one external command with a context timeout. When stdout or
+// stderr is non-nil, output is streamed there while still being captured for
+// the returned result.
+func runCommand(name string, args []string, timeout time.Duration, stdout, stderr io.Writer) CommandResult {
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.WaitDelay = 5 * time.Second
+	var outBuf, errBuf strings.Builder
+	if stdout != nil {
+		cmd.Stdout = io.MultiWriter(&outBuf, stdout)
+	} else {
+		cmd.Stdout = &outBuf
+	}
+	if stderr != nil {
+		cmd.Stderr = io.MultiWriter(&errBuf, stderr)
+	} else {
+		cmd.Stderr = &errBuf
+	}
 	err := cmd.Run()
-	return CommandResult{Stdout: stdout.String(), Stderr: stderr.String(), Err: err}
+	if err != nil && ctx.Err() == context.DeadlineExceeded {
+		err = fmt.Errorf("timed out after %s: %w", timeout, err)
+	}
+	return CommandResult{Stdout: outBuf.String(), Stderr: errBuf.String(), Err: err}
+}
+
+func defaultRun(name string, args ...string) CommandResult {
+	return runCommand(name, args, commandTimeout(name, args...), nil, nil)
+}
+
+func defaultRunStream(stdout, stderr io.Writer, name string, args ...string) CommandResult {
+	return runCommand(name, args, commandTimeout(name, args...), stdout, stderr)
 }
 
 type homebrewLayout struct {
@@ -147,6 +213,12 @@ func homebrewPrefix(parts []string) string {
 // resolveEntry finds the command entry point the user invoked. Running the
 // linked prefix command after a keg upgrade verifies the new binary, whereas a
 // keg path would be removed together with the old version.
+//
+// Homebrew entries are resolved and validated against the formula's keg before
+// they are ever executed: argv[0] can be a symlink, and the linked prefix
+// command can have been replaced by something outside the keg. Executing
+// either path unvalidated would run attacker-controlled code during the
+// version probes.
 func resolveEntry(args0, resolvedExecutable string, layout homebrewLayout, isHomebrew bool, opts Options) (string, error) {
 	entry := args0
 	if entry == "" {
@@ -163,26 +235,42 @@ func resolveEntry(args0, resolvedExecutable string, layout homebrewLayout, isHom
 	if err != nil {
 		return "", err
 	}
-	if isHomebrew && withinHomebrewKeg(abs, layout) {
-		linked := filepath.Join(layout.prefix, "bin", brewBinaryName)
-		if info, statErr := opts.Stat(linked); statErr == nil && !info.IsDir() {
+	if !isHomebrew {
+		return abs, nil
+	}
+
+	// Prefer the linked prefix command: it keeps working after the keg upgrade.
+	// It is only trusted when its resolved target is inside the formula's keg.
+	linked := filepath.Join(layout.prefix, "bin", brewBinaryName)
+	if info, statErr := opts.Stat(linked); statErr == nil && !info.IsDir() {
+		resolvedLinked, linkErr := opts.EvalSymlinks(linked)
+		if linkErr != nil {
+			return "", fmt.Errorf("resolve the Homebrew entry point %s: %w", linked, linkErr)
+		}
+		if homebrewKegBinary(resolvedLinked, layout) {
 			return linked, nil
 		}
+		return "", fmt.Errorf("the Homebrew entry point %s resolves to %s, which is not the installed %s keg binary", linked, resolvedLinked, formulaName)
 	}
-	return abs, nil
+
+	// No linked entry: use the resolved invoked path only when it points into
+	// the formula's keg. A symlink that merely targets the keg is not executed;
+	// its resolved target is.
+	resolvedInvoked, linkErr := opts.EvalSymlinks(abs)
+	if linkErr != nil {
+		return "", fmt.Errorf("resolve the invoked entry point %s: %w", abs, linkErr)
+	}
+	if homebrewKegBinary(resolvedInvoked, layout) {
+		return resolvedInvoked, nil
+	}
+	return "", fmt.Errorf("cannot verify the Homebrew entry point: %s resolves to %s, which is not the installed %s keg binary", abs, resolvedInvoked, formulaName)
 }
 
-func withinHomebrewKeg(path string, layout homebrewLayout) bool {
-	return pathWithin(path, filepath.Join(layout.prefix, "Cellar", formulaName)) ||
-		pathWithin(path, filepath.Join(layout.prefix, "opt", formulaName))
-}
-
-func pathWithin(path, dir string) bool {
-	rel, err := filepath.Rel(dir, path)
-	if err != nil {
-		return false
-	}
-	return rel != "." && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+// homebrewKegBinary reports whether path is the ocr binary inside the
+// formula's keg, i.e. a file that an entry symlink may legitimately execute.
+func homebrewKegBinary(path string, layout homebrewLayout) bool {
+	parsed, ok := parseHomebrewPath(path)
+	return ok && parsed.prefix == layout.prefix
 }
 
 type versionProbe struct {
@@ -210,6 +298,9 @@ func probeVersion(entry string, opts Options) versionProbe {
 	}
 	version, ok := parseVersionOutput(result.Stdout)
 	if !ok {
+		if isDevelopmentVersionOutput(result.Stdout) {
+			return versionProbe{output: output, err: fmt.Errorf("`%s version` reports an unversioned development build; install a release build to update automatically", entry)}
+		}
 		return versionProbe{output: output, err: fmt.Errorf("unexpected output from `%s version`", entry)}
 	}
 	return versionProbe{version: version, output: output}
@@ -242,14 +333,20 @@ func failureDetail(result CommandResult) string {
 func brewInstalledVersions(brewPath string, opts Options) ([]string, error) {
 	result := opts.Command(brewPath, "list", "--versions", formulaName)
 	if result.Err != nil {
-		return nil, errors.New(failureDetail(result))
+		return nil, fmt.Errorf("%w: %s", errBrewFormulaNotInstalled, failureDetail(result))
 	}
+	listed := false
 	var versions []string
 	for _, line := range strings.Split(result.Stdout, "\n") {
 		fields := strings.Fields(line)
-		if len(fields) >= 2 && fields[0] == formulaName {
-			versions = append(versions, fields[1:]...)
+		if len(fields) == 0 || fields[0] != formulaName {
+			continue
 		}
+		listed = true
+		versions = append(versions, fields[1:]...)
+	}
+	if !listed {
+		return nil, fmt.Errorf("%w: `brew list --versions %s` listed no such formula: %q", errBrewFormulaNotInstalled, formulaName, strings.TrimSpace(result.Stdout))
 	}
 	if len(versions) == 0 {
 		return nil, fmt.Errorf("unexpected output from `brew list --versions %s`: %q", formulaName, strings.TrimSpace(result.Stdout))
@@ -350,7 +447,10 @@ func Run(opts Options) error {
 	installed, err := brewInstalledVersions(brewPath, opts)
 	if err != nil {
 		writeHeader(opts.Stdout, probe.version, "unknown")
-		return fmt.Errorf("this copy looks like a Homebrew installation, but Homebrew does not report %s as installed; nothing was changed.\n%v\nUpdate it manually: %s", formulaName, err, ManualInstructionsURL)
+		if errors.Is(err, errBrewFormulaNotInstalled) {
+			return fmt.Errorf("this copy looks like a Homebrew installation, but Homebrew does not report %s as installed; nothing was changed.\n%v\nUpdate it manually: %s", formulaName, err, ManualInstructionsURL)
+		}
+		return fmt.Errorf("could not determine which %s version(s) Homebrew has installed; nothing was changed.\n%v\nUpdate it manually: %s", formulaName, err, ManualInstructionsURL)
 	}
 	if layout.version != "" && !containsString(installed, layout.version) {
 		writeHeader(opts.Stdout, probe.version, "unknown")
@@ -359,7 +459,11 @@ func Run(opts Options) error {
 
 	if probe.version == "" {
 		writeHeader(opts.Stdout, "", "Homebrew")
-		return fmt.Errorf("could not determine the current version by running `%s version`; nothing was changed.\n%s\nUpdate it manually: %s", entry, probe.detail(), ManualInstructionsURL)
+		detail := probe.detail()
+		if detail == "" {
+			detail = fmt.Sprintf("unexpected output from `%s version`", entry)
+		}
+		return fmt.Errorf("could not determine the current version by running `%s version`; nothing was changed.\n%s\nUpdate it manually: %s", entry, detail, ManualInstructionsURL)
 	}
 	writeHeader(opts.Stdout, probe.version, "Homebrew")
 
@@ -379,7 +483,7 @@ func Run(opts Options) error {
 	fmt.Fprintln(opts.Stdout, "Updating OpenCodeReview via Homebrew...")
 	fmt.Fprintln(opts.Stdout)
 
-	upgrade := opts.Command(brewPath, "upgrade", formulaName)
+	upgrade := runBrewUpgrade(brewPath, opts)
 	if upgrade.Err != nil {
 		return fmt.Errorf("brew upgrade %s failed; the update could not be verified.\n%s\nUpdate it manually: %s", formulaName, failureDetail(upgrade), ManualInstructionsURL)
 	}
@@ -420,4 +524,14 @@ func containsString(values []string, want string) bool {
 		}
 	}
 	return false
+}
+
+// runBrewUpgrade upgrades the formula, streaming output when the caller
+// supplied a streaming runner (the default) so a source build does not look
+// hung for minutes. Fakes that only provide Command keep using it.
+func runBrewUpgrade(brewPath string, opts Options) CommandResult {
+	if opts.CommandStream != nil {
+		return opts.CommandStream(opts.Stdout, opts.Stderr, brewPath, "upgrade", formulaName)
+	}
+	return opts.Command(brewPath, "upgrade", formulaName)
 }
