@@ -22,6 +22,7 @@ open-code-review (`ocr`) is an AI-powered code review CLI tool written in Go (mo
 ## Git Commit Notes
 
 - Before committing, conduct a code review by running:
+
   ```
   ocr review --audience agent --background "briefly summarize the background requirements"
   ```
