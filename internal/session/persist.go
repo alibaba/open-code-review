@@ -43,7 +43,7 @@ type jsonlWriter struct {
 	lockFile        *os.File
 	writer          *bufio.Writer
 	lastUUID        string       // tracks chain of records via parentUuid
-	msgPool         *messagePool // nil for analysis trace files
+	msgPool         *messagePool // nil disables pooling (analysis traces, zero-value writers)
 }
 
 // newJSONLWriter creates and opens a new JSONL writer for the given session.
