@@ -56,7 +56,7 @@ function ResultsTable({ edition, label }: { edition: BenchmarkEdition; label: st
   const leaders = { precision: topScores(filtered, 'precision'), recall: topScores(filtered, 'recall') };
 
   return (
-    <table aria-label={label}>
+    <table aria-label={label} aria-describedby="leaderboard-judge">
       <colgroup>
         <col className="leaderboard-col-rank" /><col className="leaderboard-col-model" />
         <col className="leaderboard-col-source" /><col className="leaderboard-col-f1" />
@@ -142,13 +142,21 @@ export default function BenchmarkPage() {
           <h1>{t('benchmark.title')}</h1>
           <p>{t('benchmark.subtitle')}</p>
         </header>
-        <nav className="leaderboard-editions" aria-label={t('benchmark.edition')}>
-          {editions.map(item => (
-            <Link key={item.id} to={`/benchmark/${item.id}`} aria-current={item.id === edition.id ? 'page' : undefined}>
-              {item.id} {item === latestEdition && <small>{t('benchmark.latest')}</small>}
-            </Link>
-          ))}
-        </nav>
+        <div className="leaderboard-meta">
+          <nav className="leaderboard-editions" aria-label={t('benchmark.edition')}>
+            {editions.map(item => (
+              <Link key={item.id} to={`/benchmark/${item.id}`} aria-current={item.id === edition.id ? 'page' : undefined}>
+                {item.id} {item === latestEdition && <small>{t('benchmark.latest')}</small>}
+              </Link>
+            ))}
+          </nav>
+          <p id="leaderboard-judge">
+            {t('benchmark.judgeModel')} <strong>{edition.judge_model}</strong>{' '}
+            {edition.judge_prompt === 'default' && edition.judge_parameters === 'default' && (
+              <small>{t('benchmark.judgeDefaults')}</small>
+            )}
+          </p>
+        </div>
         <div className="leaderboard-scroll" role="region" aria-label={label} tabIndex={0}>
           <ResultsTable key={edition.id} edition={edition} label={label} />
         </div>

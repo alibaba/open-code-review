@@ -87,6 +87,8 @@ export const pt: TranslationKeys = {
   'benchmark.leaderboard': 'Classificação',
   'benchmark.edition': 'Edição',
   'benchmark.latest': 'Mais recente',
+  'benchmark.judgeModel': 'Modelo avaliador:',
+  'benchmark.judgeDefaults': 'Prompt e parâmetros padrão do AACR-Bench',
   'benchmark.bestScore': 'Maior F1',
   'benchmark.title': 'Validação cruzada por mais de 80 engenheiros seniores',
   'benchmark.subtitle': 'Um benchmark de revisão de código do mundo real, com 200 Pull Requests reais selecionados de 50 repositórios open source populares, cobrindo 10 linguagens de programação, diversos tipos de problema e conjuntos de alterações de tamanhos variados.',

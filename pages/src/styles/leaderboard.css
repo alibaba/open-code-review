@@ -20,7 +20,11 @@ Copyright 2026 alibaba/open-code-review Contributors
 .leaderboard-heading p { max-width: 646px; color: #999; line-height: 24px; }
 .leaderboard :focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
 
-.leaderboard-editions { display: flex; width: fit-content; flex-wrap: wrap; gap: 4px; margin-bottom: 16px; padding: 3px; border: 1px solid var(--line); border-radius: 8px; }
+.leaderboard-meta { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; margin-bottom: 16px; }
+.leaderboard-meta p { color: #aaa; font-size: 14px; line-height: 20px; text-align: right; }
+.leaderboard-meta strong { display: inline-block; color: #eee; font-weight: 500; }
+.leaderboard-meta p small { display: block; font-size: 12px; }
+.leaderboard-editions { display: flex; flex-wrap: wrap; gap: 4px; padding: 3px; border: 1px solid var(--line); border-radius: 8px; }
 .leaderboard-editions a { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-width: 56px; padding: 8px 14px; border-radius: 5px; color: #aaa; font-size: 14px; line-height: 20px; }
 .leaderboard-editions a:hover { color: white; }
 .leaderboard-editions a[aria-current] { color: white; background: #262626; font-weight: 500; }
@@ -83,6 +87,7 @@ Copyright 2026 alibaba/open-code-review Contributors
 @media (max-width: 767px) {
   .leaderboard { width: calc(100% - 40px); padding-block: 116px 60px; }
   .leaderboard-heading { margin-bottom: 32px; }
+  .leaderboard-meta p { text-align: left; }
   .leaderboard-editions a { min-height: 44px; }
   .leaderboard table { min-width: 760px; }
   .leaderboard-col-model { width: 21%; }
