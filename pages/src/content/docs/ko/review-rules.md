@@ -361,6 +361,7 @@ OCR은 [`bmatcuk/doublestar/v4`](https://pkg.go.dev/github.com/bmatcuk/doublesta
 | `**/*.erb`                                      | `erb.md` — ERB 템플릿(SSTI / XSS / 이스케이프 / 공백 및 출력 구조). |
 | `**/*.ets`                                      | `arkts.md` — ArkTS / HarmonyOS.                                                  |
 | `**/*.astro`                                    | `astro.md` — Astro 컴포넌트와 아일랜드.                                          |
+| `**/*.vue`                                      | `vue.md` — Vue 싱글 파일 컴포넌트.                                               |
 | `**/*.{ts,js,tsx,jsx,mjs,cjs,mts,cts}`          | `ts_js_tsx_jsx.md`                                                               |
 | `**/*.{kt,kts}`                                 | `kotlin.md`                                                                      |
 | `**/*.scala`                                    | `scala.md` |

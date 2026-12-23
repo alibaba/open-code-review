@@ -384,6 +384,7 @@ relativa de correspondência:
 | `**/*.erb`                                      | `erb.md`: templates ERB (SSTI / XSS / escape / espaços em branco e estrutura da saída). |
 | `**/*.ets`                                      | `arkts.md`: ArkTS / HarmonyOS.                                                                        |
 | `**/*.astro`                                    | `astro.md`: componentes e islands do Astro.                                                           |
+| `**/*.vue`                                      | `vue.md`: Single-File Components do Vue.                                                              |
 | `**/*.{ts,js,tsx,jsx,mjs,cjs,mts,cts}`          | `ts_js_tsx_jsx.md`                                                                                    |
 | `**/*.{kt,kts}`                                 | `kotlin.md`                                                                                           |
 | `**/*.scala`                                    | `scala.md` |

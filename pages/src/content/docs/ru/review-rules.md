@@ -382,6 +382,7 @@ OCR использует [`bmatcuk/doublestar/v4`](https://pkg.go.dev/github.com
 | `**/*.erb`                                      | `erb.md` — шаблоны ERB (SSTI / XSS / экранирование / пробелы и структура вывода). |
 | `**/*.ets`                                      | `arkts.md` — ArkTS / HarmonyOS.                                                                  |
 | `**/*.astro`                                    | `astro.md` — компоненты и islands Astro.                                                         |
+| `**/*.vue`                                      | `vue.md` — однофайловые компоненты Vue.                                                          |
 | `**/*.{ts,js,tsx,jsx,mjs,cjs,mts,cts}`          | `ts_js_tsx_jsx.md`                                                                               |
 | `**/*.{kt,kts}`                                 | `kotlin.md`                                                                                      |
 | `**/*.scala`                                    | `scala.md` |

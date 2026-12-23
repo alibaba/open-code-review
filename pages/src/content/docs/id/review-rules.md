@@ -311,6 +311,7 @@ Semua pola dalam `system_rules.json` yang tertanam tercantum di bawah ini sesuai
 | `**/*.erb` | `erb.md` — templat ERB (SSTI / XSS / spasi dan struktur keluaran). |
 | `**/*.ets` | `arkts.md` — ArkTS / HarmonyOS. |
 | `**/*.astro` | `astro.md` — komponen dan berkas Astro. |
+| `**/*.vue` | `vue.md` — komponen Single-File Vue. |
 | `**/*.{ts,js,tsx,jsx,mjs,cjs,mts,cts}` | `ts_js_tsx_jsx.md` |
 | `**/*.{kt,kts}` | `kotlin.md` |
 | `**/*.scala` | `scala.md` |

@@ -349,6 +349,7 @@ OCR 用 [`bmatcuk/doublestar/v4`](https://pkg.go.dev/github.com/bmatcuk/doublest
 | `**/*.erb`                                      | `erb.md`——ERB 模板（SSTI / XSS / 转义 / 空白与输出结构）。 |
 | `**/*.ets`                                      | `arkts.md`——ArkTS / HarmonyOS。                                       |
 | `**/*.astro`                                    | `astro.md`——Astro 组件与 islands。                                    |
+| `**/*.vue`                                      | `vue.md`——Vue 单文件组件。                                            |
 | `**/*.{ts,js,tsx,jsx,mjs,cjs,mts,cts}`          | `ts_js_tsx_jsx.md`                                                    |
 | `**/*.{kt,kts}`                                 | `kotlin.md`                                                           |
 | `**/*.scala`                                    | `scala.md` |
