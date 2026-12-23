@@ -24,6 +24,14 @@ const stampFormat = "v2/" + runtime.GOOS
 const maxSnapshotSize = 16 << 20 // Includes the checksum.
 const sampleSize = 1024
 
+// Keep the existing CLI wire format. Viewer summaries have a different schema.
+func snapshotFormat(name string) string {
+	if name == viewerCacheName {
+		return "viewer/" + stampFormat
+	}
+	return stampFormat
+}
+
 type identity struct {
 	Device, File uint64
 	Changed      int64
@@ -119,9 +127,11 @@ func loadIndex[T any](dir, repo, name string) *SummaryIndex[T] {
 	if c == nil {
 		return nil
 	}
-	if c.Repo == repo {
+	format := snapshotFormat(name)
+	if c.Format == format && c.Repo == repo {
 		c.previous = c.Entries
 	}
+	c.Format = format
 	c.name = name
 	c.Repo = repo
 	c.Entries = make(map[string]cacheEntry[T])
@@ -133,7 +143,7 @@ func readSummarySnapshot[T any](dir, name string) *SummaryIndex[T] {
 	path := filepath.Join(dir, name)
 	fi, err := os.Lstat(path)
 	if os.IsNotExist(err) {
-		return &SummaryIndex[T]{Format: stampFormat}
+		return &SummaryIndex[T]{}
 	}
 	if err != nil || !fi.Mode().IsRegular() {
 		return nil
@@ -146,7 +156,7 @@ func decodeSnapshot[T any](path string, fi os.FileInfo) *SummaryIndex[T] {
 	if err != nil {
 		return nil
 	}
-	c := &SummaryIndex[T]{Format: stampFormat}
+	c := &SummaryIndex[T]{}
 	defer f.Close()
 	c.source, err = f.Stat()
 	if err != nil || !c.source.Mode().IsRegular() || !os.SameFile(fi, c.source) || fi.Size() != c.source.Size() || !fi.ModTime().Equal(c.source.ModTime()) {
@@ -161,14 +171,17 @@ func decodeSnapshot[T any](path string, fi os.FileInfo) *SummaryIndex[T] {
 	}
 	var old SummaryIndex[T]
 	if len(b) > 4 && binary.LittleEndian.Uint32(b) == crc32.ChecksumIEEE(b[4:]) &&
-		json.Unmarshal(b[4:], &old) == nil && old.Format == stampFormat {
-		c.Repo, c.Entries = old.Repo, old.Entries
+		json.Unmarshal(b[4:], &old) == nil {
+		c.Format, c.Repo, c.Entries = old.Format, old.Repo, old.Entries
 	}
 	return c
 }
 
 // Lookup reads or reuses a completed journal.
 func (c *SummaryIndex[T]) Lookup(path, id string) (*T, error) {
+	if c.parse == nil || c.Entries == nil {
+		return nil, fmt.Errorf("uninitialized summary index")
+	}
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, fmt.Errorf("open session %q: %w", path, err)
@@ -199,7 +212,7 @@ func (c *SummaryIndex[T]) Lookup(path, id string) (*T, error) {
 // Save serializes publication so a slow scan cannot replace a newer snapshot.
 func (c *SummaryIndex[T]) Save(dir string) bool {
 	name := c.name
-	if !c.dirty && len(c.Entries) == len(c.previous) {
+	if name == "" || (!c.dirty && len(c.Entries) == len(c.previous)) {
 		return false
 	}
 	path := filepath.Join(dir, name)

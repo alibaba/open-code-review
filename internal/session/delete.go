@@ -254,9 +254,14 @@ func removeSessionSidecars(jsonlPath string) {
 	pruneSnapshot[Summary](dir, jsonlPath, summaryCacheName)
 	pruneSnapshot[json.RawMessage](dir, jsonlPath, viewerCacheName)
 }
+
 func pruneSnapshot[T any](dir, jsonlPath, name string) {
 	c := readSummarySnapshot[T](dir, name)
 	if c == nil || c.source == nil {
+		return
+	}
+	// Leave recognizable foreign formats alone, but still discard corrupt snapshots.
+	if c.Format != "" && c.Format != snapshotFormat(name) {
 		return
 	}
 	if len(c.Entries) > 0 {

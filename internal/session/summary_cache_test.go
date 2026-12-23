@@ -591,3 +591,57 @@ func TestSummaryCacheOversized(t *testing.T) {
 		t.Fatal("oversized snapshot retained")
 	}
 }
+
+func TestSnapshotPayloadIsolation(t *testing.T) {
+	_, dir := cacheFixture(t)
+	path := filepath.Join(dir, "a.jsonl")
+	if err := os.WriteFile(path, []byte(cacheEnd), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cli := loadSummaryCache(dir, dir)
+	if _, err := cli.Lookup(path, "a"); err != nil || !cli.Save(dir) {
+		t.Fatal("CLI snapshot", err)
+	}
+	data, err := os.ReadFile(filepath.Join(dir, summaryCacheName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, viewerCacheName), data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if len(loadIndex[json.RawMessage](dir, dir, viewerCacheName).previous) != 0 {
+		t.Fatal("Viewer accepted CLI entries with a matching directory and stamp")
+	}
+}
+
+func TestPruneForeignSnapshot(t *testing.T) {
+	repo, dir := cacheFixture(t)
+	c := loadSummaryCache(dir, repo)
+	c.Format = "future"
+	c.Entries["other"] = cachedSummary{}
+	c.dirty = true
+	if !c.Save(dir) {
+		t.Fatal("snapshot setup failed")
+	}
+	path := filepath.Join(dir, summaryCacheName)
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	removeSessionSidecars(filepath.Join(dir, "deleted.jsonl"))
+	if after, err := os.ReadFile(path); err != nil || !bytes.Equal(before, after) {
+		t.Fatal("unrelated deletion discarded foreign snapshot", err)
+	}
+}
+
+func TestUninitializedIndexLookup(t *testing.T) {
+	_, dir := cacheFixture(t)
+	path := filepath.Join(dir, "a.jsonl")
+	if err := os.WriteFile(path, []byte(cacheEnd), 0600); err != nil {
+		t.Fatal(err)
+	}
+	var c SummaryIndex[Summary]
+	if _, err := c.Lookup(path, "a"); err == nil {
+		t.Fatal("uninitialized lookup succeeded")
+	}
+}
