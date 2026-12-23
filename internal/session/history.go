@@ -24,6 +24,7 @@ type TaskType string
 const (
 	PlanTask              TaskType = "plan_task"
 	MainTask              TaskType = "main_task"
+	AnalysisTask          TaskType = "analysis_task"
 	MemoryCompressionTask TaskType = "memory_compression_task"
 	ReLocationTask        TaskType = "re_location_task"
 	ReviewFilterTask      TaskType = "review_filter_task"
@@ -473,10 +474,8 @@ func copyMessagesForJSON(msgs []llm.Message) any {
 	return out
 }
 
-// toolCallJSON is the persisted shape of a tool call. A struct rather than a
-// map, because a map sorts its keys: this keeps each record byte-identical to
-// what []llm.ToolCall produced before, with extra_content appended only when
-// present. ExtraContent is json:"-" on ToolCall, so it is carried here (#1357).
+// A struct preserves the original ToolCall field order, unlike a sorted map.
+// Persist extra_content for replay even though ToolCall omits it from JSON.
 type toolCallJSON struct {
 	ID           string           `json:"id"`
 	Type         string           `json:"type"`

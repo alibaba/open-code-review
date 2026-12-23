@@ -21,8 +21,8 @@ comment. `ocr review` only reports new-side positions, so this script computes
 the old-side line itself by parsing the same merge-base diff the review ran on
 (`git diff merge-base(from, to)..to`).
 
-Standard library only (json, urllib, subprocess) so it runs on the stock
-node:20 / python image used by the pipeline.
+The script uses only the Python standard library, so it runs in the
+pipeline's Node.js image without installing extra packages.
 """
 
 import argparse

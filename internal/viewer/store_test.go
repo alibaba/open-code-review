@@ -6,8 +6,12 @@ package viewer
 import (
 	"os"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/alibaba/open-code-review/internal/session"
 )
 
 func writeJSONL(t *testing.T, path string, lines ...string) {
@@ -107,6 +111,26 @@ func TestParseGroupingGroups(t *testing.T) {
 			t.Error("a truncated response should report ok=false")
 		}
 	})
+}
+
+func TestGroupingToolSession(t *testing.T) {
+	view, err := readSession(strings.NewReader(`
+{"type":"llm_request","filePath":"__grouping__","taskType":"grouping_task","messages":[{"role":"user","content":"[0] MODIFIED   a.go (+1/-1)\n[1] ADDED   b.go (+2/-0)\n"}]}
+{"type":"llm_response","filePath":"__grouping__","taskType":"grouping_task","tool_calls":[{"name":"submit_review_groups","arguments":"{\"groups\":[{\"label\":\"pair\",\"files\":[1,0]}]}"}]}
+`), "grouping")
+	if err != nil {
+		t.Fatal(err)
+	}
+	card := view.SessionTasks[0].Tasks[GroupingTask][0]
+	groups := groupingView(card)
+	if !card.ToolCalls[0].Ok || len(groups) != 1 || groups[0].Label != "pair" || len(groups[0].Files) != 2 || groups[0].Files[0].Path != "b.go" {
+		t.Fatalf("tool calls = %+v, groups = %+v", card.ToolCalls, groups)
+	}
+	card.ToolCalls[0].Arguments = "invalid"
+	card.ResponseContent = `[{"label":"ignore","files":[0]}]`
+	if groupingView(card) != nil {
+		t.Fatal("expected no groups for invalid tool arguments")
+	}
 }
 
 func TestGroupingView(t *testing.T) {
@@ -387,6 +411,93 @@ func TestPeekSession_NoSessionEnd(t *testing.T) {
 	if !s.Aborted || s.Legacy {
 		t.Fatalf("unfinished session flags = aborted:%v legacy:%v", s.Aborted, s.Legacy)
 	}
+}
+
+func TestPeekAndLoadSessionLiveness(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	repoDir := t.TempDir()
+
+	t.Run("running", func(t *testing.T) {
+		sh := session.New(repoDir, "main", "test-model", session.SessionOptions{AnalysisEnabled: true})
+		// Release the live writer when this subtest returns, before the parent
+		// TempDir cleanup. Finalize would write session_end and clear Running.
+		// Windows cannot delete a session file that still has an open handle.
+		t.Cleanup(func() { session.CloseWithoutFinalize(sh) })
+		path := sessionFilePath(t, repoDir, sh.SessionID)
+		s, err := peekSession(path)
+		if err != nil {
+			t.Fatalf("peekSession: %v", err)
+		}
+		if s.Aborted || !s.Running {
+			t.Fatalf("live peek flags = aborted:%v running:%v", s.Aborted, s.Running)
+		}
+		if s.Model != "test-model" {
+			t.Fatalf("live peek model = %q", s.Model)
+		}
+		root, encoded := splitSessionPath(path)
+		vs, err := LoadSession(root, encoded, sh.SessionID)
+		if err != nil {
+			t.Fatalf("LoadSession: %v", err)
+		}
+		if vs.Summary.Aborted || !vs.Summary.Running {
+			t.Fatalf("live load flags = aborted:%v running:%v", vs.Summary.Aborted, vs.Summary.Running)
+		}
+		if !s.AnalysisEnabled || !vs.Summary.AnalysisEnabled {
+			t.Fatal("analysis metadata missing before first checkpoint")
+		}
+		runtime.KeepAlive(sh)
+	})
+
+	t.Run("aborted", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "partial.jsonl")
+		writeJSONL(t, path, `{"type":"session_start","timestamp":"2025-01-01T00:00:00Z","cwd":"/x","model":"m"}`)
+		s, err := peekSession(path)
+		if err != nil {
+			t.Fatalf("peekSession: %v", err)
+		}
+		if !s.Aborted || s.Running {
+			t.Fatalf("interrupted peek flags = aborted:%v running:%v", s.Aborted, s.Running)
+		}
+		root, encoded := splitSessionPath(path)
+		vs, err := LoadSession(root, encoded, "partial")
+		if err != nil {
+			t.Fatalf("LoadSession: %v", err)
+		}
+		if !vs.Summary.Aborted || vs.Summary.Running {
+			t.Fatalf("interrupted load flags = aborted:%v running:%v", vs.Summary.Aborted, vs.Summary.Running)
+		}
+	})
+
+	t.Run("completed", func(t *testing.T) {
+		sh := session.New(repoDir, "main", "test-model", session.SessionOptions{})
+		if err := sh.Finalize(); err != nil {
+			t.Fatalf("Finalize: %v", err)
+		}
+		path := sessionFilePath(t, repoDir, sh.SessionID)
+		s, err := peekSession(path)
+		if err != nil {
+			t.Fatalf("peekSession: %v", err)
+		}
+		if s.Aborted || s.Running {
+			t.Fatalf("completed peek flags = aborted:%v running:%v", s.Aborted, s.Running)
+		}
+	})
+}
+
+func sessionFilePath(t *testing.T, repoDir, sessionID string) string {
+	t.Helper()
+	summary, err := session.LoadSummary(repoDir, sessionID)
+	if err != nil {
+		t.Fatalf("LoadSummary: %v", err)
+	}
+	return summary.FilePath
+}
+
+func splitSessionPath(path string) (root, encoded string) {
+	dir := filepath.Dir(path)
+	return filepath.Dir(dir), filepath.Base(dir)
 }
 
 func TestPeekSessionUsesV1ManifestCoverage(t *testing.T) {

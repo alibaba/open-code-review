@@ -113,9 +113,9 @@ An example span tree for a review:
 review.run
 ├── diff.parse
 ├── event.review.started                   (decision-point event)
-├── event.grouping.skipped                 (when the change set is below the grouping thresholds)
+├── event.grouping.skipped                 (when grouping is decided locally)
 ├── subtask.execute.group.<group-key1>
-│   ├── event.plan.skipped                 (when changes are below both thresholds)
+│   ├── event.plan.skipped                 (when --plan is enabled but skipped for this group)
 │   ├── event.plan.failed                  (when plan phase errored)
 │   ├── event.token.threshold.exceeded     (when prompt > 80% of max_tokens)
 │   ├── main.loop                          (one span per review round)
@@ -148,7 +148,7 @@ Each span carries useful attributes:
 | `llm.request` | `llm.model`, `llm.duration_ms`, `llm.total_tokens`, `llm.status` |
 | `tool.execute.<tool-name>` | `tool.name`, `tool.duration_ms`, `tool.status` |
 | `event.review.started` | `file.count`, `review.count`, `repo.dir` |
-| `event.review.skipped` | `reason` (`too_large` / `deleted` / `no_supported_files`), `file.count`, `too_large.count` |
+| `event.review.skipped` | `reason` (`too_large` / `snapshot_size_limit` / `deleted` / `no_supported_files`), `file.count`, `too_large.count` (token ceiling), `not_captured.count` (workspace capture ceiling) |
 | `event.grouping.skipped` | `strategy`, `file.count`, `lines.changed`, `threshold.files`, `threshold.lines` |
 | `event.plan.skipped` | `group.label`, `group.file_count`, `lines.changed`, `lines.changed.max_file`, `threshold`, `threshold.group` |
 | `event.plan.failed` | `group.label`, `message` |
@@ -180,9 +180,9 @@ The full list:
 |---|---|
 | `review.started` | Diffs loaded; we know how many files we'll review. |
 | `no.files.changed` | The diff resolved to zero files. |
-| `review.skipped` | Selection left nothing to review; `reason` is `too_large`, `deleted`, or `no_supported_files`. |
-| `grouping.skipped` | The change set held fewer than `GROUPING_MIN_FILES` files, so the grouping call was skipped. `strategy` is `bundle_all` (churn below `GROUPING_BUNDLE_LINE_THRESHOLD`, every file in one group) or `per_file` (at or above it, one group per file). A single-file change set is always `per_file` — there is nothing to partition, whatever the thresholds say — and reports only here, with no terminal line. |
-| `plan.skipped` | A group was below both plan thresholds: its largest file changed fewer than `PLAN_MODE_LINE_THRESHOLD` lines, and (for 2+ file groups) the total was below `PLAN_MODE_GROUP_LINE_THRESHOLD`. |
+| `review.skipped` | Selection left nothing to review. A token-limit skip takes precedence over a snapshot-size skip when both occur; the counts remain separate. |
+| `grouping.skipped` | OCR grouped the files locally. `strategy` is `bundle_all`, `per_file` or `local` for a mixed partition. A single file always reports `per_file` without a terminal message. |
+| `plan.skipped` | Planning was enabled with `--plan` but skipped for this group. |
 | `plan.failed` | The plan phase errored; main loop ran without a plan. |
 | `token.threshold.exceeded` | Prompt tokens > 80 % of `MAX_TOKENS` (the input ceiling); group skipped. |
 | `subtask.error` | A per-group subtask errored — emitted with `Error` span status. |
@@ -208,10 +208,14 @@ the local JSONL transcripts that the [Session Viewer](../viewer/)
 reads. Those live entirely on disk under `~/.opencodereview/` and are
 never shipped to the collector.
 
-For deeper debugging, set `OCR_RAW_LOGGING=1` to capture the raw
-request and response bodies of every LLM call in
-`~/.opencodereview/raw/` — more detailed debugging information than
-the session transcripts. Off by default. With streaming enabled, the
+For deeper debugging, set `OCR_RAW_LOGGING=1` to capture one JSONL record per
+LLM HTTP attempt, including SDK retries, in `raw/<encoded-repo>/<session-id>.jsonl`
+under the OCR storage directory (default `~/.opencodereview`). A collector watching
+`raw/*/*.jsonl` also receives Analysis attempts from `ocr review --analysis`.
+Filter `task_type` by `analysis_task` or `main_task` for Analysis or Review main
+requests respectively. Both use `memory_compression_task` for context compression.
+
+Raw capture is off by default. With streaming enabled, the
 capture reads the entire response body before handing it on to the
 rest of the processing. Capture redacts headers but records
 request and response bodies as-is.

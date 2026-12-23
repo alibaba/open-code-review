@@ -621,10 +621,7 @@ func TestAddNextMessage_NoStartThenCancelSameCall(t *testing.T) {
 	}
 	r := newTestRunner(gated, tpl)
 
-	// Pre-append the conversation sits between the soft and warning
-	// thresholds; the appended round pushes it over the warning threshold —
-	// the same-file case from #384 where a job was started and then
-	// cancelled within one update.
+	// Cross the warning threshold in the same update that could start a job.
 	msgs := []llm.Message{
 		msg("system", "sys"),
 		msg("user", "prompt"),

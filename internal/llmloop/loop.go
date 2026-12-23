@@ -79,6 +79,9 @@ type ToolFailureDetail struct {
 
 // NewRunner returns a Runner bound to the given dependencies.
 func NewRunner(deps Deps, task Task) *Runner {
+	if task.MainTaskType == "" {
+		task.MainTaskType = session.MainTask
+	}
 	return &Runner{deps: deps, task: task}
 }
 
@@ -297,9 +300,11 @@ func (r *Runner) runMainTask(ctx context.Context, messages []llm.Message, taskKe
 	// provider prompt caches reuse. Scope the affinity key to this subtask's
 	// main-task conversation so every round routes to the same cache node.
 	ctx = llm.ContextWithSessionKey(ctx,
-		llm.SessionTaskKey(r.deps.Session.SessionID, string(session.MainTask), taskKey))
+		llm.SessionTaskKey(r.deps.Session.SessionID, string(r.task.MainTaskType), taskKey))
 
 	toolReqCount := r.task.MaxRounds
+	isReview := r.task.MainTaskType == session.MainTask && r.deps.Session.ReviewMode != session.ReviewModeFullScan
+	codeSearchRounds := 0
 	const maxConsecutiveEmptyRounds = 3
 	consecutiveEmptyRounds := 0
 	sessionID := uuid.NewString()
@@ -333,12 +338,12 @@ func (r *Runner) runMainTask(ctx context.Context, messages []llm.Message, taskKe
 		toolReqCount--
 
 		fs := r.deps.Session.GetOrCreateFileSession(taskKey)
-		rec := fs.AppendTaskRecord(session.MainTask, append([]llm.Message(nil), messages...))
+		rec := fs.AppendTaskRecord(r.task.MainTaskType, append([]llm.Message(nil), messages...))
 		startTime := time.Now()
 
 		// Scoped to this round: ctx itself must stay identity-free so each
 		// iteration's meta replaces the previous one instead of nesting.
-		reqCtx := r.RequestContext(ctx, taskKey, session.MainTask, rec.RequestNo)
+		reqCtx := r.RequestContext(ctx, taskKey, rec.Type, rec.RequestNo)
 
 		_, llmSpan := telemetry.StartLLMSpan(ctx, r.deps.Model)
 		request := llm.ChatRequest{
@@ -382,13 +387,25 @@ func (r *Runner) runMainTask(ctx context.Context, messages []llm.Message, taskKe
 		calls := resp.ToolCalls()
 
 		if len(calls) == 0 {
+			// Text alone makes no progress; otherwise retries can run until the deadline.
+			consecutiveEmptyRounds++
+			if consecutiveEmptyRounds >= maxConsecutiveEmptyRounds {
+				fmt.Fprintf(stdout.Writer(), "[ocr] Too many empty retries for %s, stopping.\n", taskKey)
+				stop = StopEmptyRounds
+				break
+			}
 			fmt.Fprintf(stdout.Writer(), "[ocr] No tool calls parsed for %s, retrying...\n", taskKey)
-			messages = append(messages, llm.NewTextMessage("user", r.task.EmptyResponseMessage))
+			var next []llm.Message
 			native := resp.Native()
 			reasoning := resp.ReasoningContent()
 			if content != "" || native.Payload != nil || reasoning != "" {
-				messages = append(messages[:len(messages)-1], llm.NewToolCallMessage(content, nil, native, reasoning), messages[len(messages)-1])
+				next = append(next, llm.NewToolCallMessage(content, nil, native, reasoning))
 			}
+			if nextStop := r.appendMessages(ctx, next, &messages, taskKey, st); nextStop != StopNone {
+				stop = nextStop
+				break
+			}
+			messages = append(messages, llm.NewTextMessage("user", r.task.EmptyResponseMessage))
 			continue
 		}
 
@@ -444,6 +461,17 @@ func (r *Runner) runMainTask(ctx context.Context, messages []llm.Message, taskKe
 
 		if nextStop := r.addNextMessage(ctx, content, calls, resp.Native(), thinking, results, &messages, taskKey, st); nextStop != StopNone {
 			stop = nextStop
+			break
+		}
+		for _, result := range results {
+			if !isReview || result.Name != tool.CodeSearch.Name() || result.Result == tool.NotAvailableMsg {
+				continue
+			}
+			codeSearchRounds++
+			if codeSearchRounds == 3 {
+				const checkpoint = "Evidence checkpoint. You have made three rounds of repository requests. Review every changed file against the evidence now visible. Check whether any important behavior or execution path remains insufficiently examined. Continue gathering evidence only where it could materially affect your findings or reveal a missed issue. Otherwise submit all supported findings together and finish the review."
+				messages = append(messages, llm.NewTextMessage("user", checkpoint))
+			}
 			break
 		}
 	}
@@ -506,9 +534,9 @@ func (r *Runner) runGraceRound(ctx context.Context, messages []llm.Message, task
 	}
 
 	fs := r.deps.Session.GetOrCreateFileSession(taskKey)
-	rec := fs.AppendTaskRecord(session.MainTask, messages)
+	rec := fs.AppendTaskRecord(r.task.MainTaskType, messages)
 	startTime := time.Now()
-	reqCtx := r.RequestContext(ctx, taskKey, session.MainTask, rec.RequestNo)
+	reqCtx := r.RequestContext(ctx, taskKey, rec.Type, rec.RequestNo)
 
 	_, llmSpan := telemetry.StartLLMSpan(ctx, r.deps.Model)
 	request := llm.ChatRequest{
@@ -578,6 +606,19 @@ func (r *Runner) runGraceRound(ctx context.Context, messages []llm.Message, task
 // warning (80%) MaxTokens thresholds. A budget rejection keeps the latest
 // tool results available for final submission without retrying compression.
 func (r *Runner) addNextMessage(ctx context.Context, assistantContent string, toolCalls []llm.ToolCall, native llm.NativeTurn, reasoningContent string, results []ToolCallResult, messages *[]llm.Message, taskKey string, st *compressionState) MainLoopStop {
+	var next []llm.Message
+	if len(toolCalls) > 0 {
+		next = append(next, llm.NewToolCallMessage(assistantContent, toolCalls, native, reasoningContent))
+	} else if assistantContent != "" || native.Payload != nil {
+		next = append(next, llm.NewToolCallMessage(assistantContent, nil, native, reasoningContent))
+	}
+	for _, rs := range results {
+		next = append(next, llm.NewToolResultMessage(rs.ToolCallID, rs.Result))
+	}
+	return r.appendMessages(ctx, next, messages, taskKey, st)
+}
+
+func (r *Runner) appendMessages(ctx context.Context, next []llm.Message, messages *[]llm.Message, taskKey string, st *compressionState) MainLoopStop {
 	maxAllowed := r.task.MaxContextTokens
 	softLimit := int(float64(maxAllowed) * tokenSoftThreshold)
 	warnLimit := PromptTokenLimit(maxAllowed)
@@ -597,15 +638,7 @@ func (r *Runner) addNextMessage(ctx context.Context, assistantContent string, to
 	// round's messages are appended (e.g. an oversized initial prompt).
 	budgetDenied := CountMessagesTokens(*messages) > warnLimit && errors.Is(compress(), llm.ErrTokenBudget)
 
-	if len(toolCalls) > 0 {
-		*messages = append(*messages, llm.NewToolCallMessage(assistantContent, toolCalls, native, reasoningContent))
-	} else if assistantContent != "" || native.Payload != nil {
-		*messages = append(*messages, llm.NewToolCallMessage(assistantContent, nil, native, reasoningContent))
-	}
-
-	for _, rs := range results {
-		*messages = append(*messages, llm.NewToolResultMessage(rs.ToolCallID, rs.Result))
-	}
+	*messages = append(*messages, next...)
 	if budgetDenied {
 		return StopTokenBudget
 	}
@@ -621,9 +654,7 @@ func (r *Runner) addNextMessage(ctx context.Context, assistantContent string, to
 		}
 	}
 
-	// Trigger async compression only after all appends for this update, so
-	// a job is never started and then immediately cancelled by the same
-	// call (#384), and never started when investigation has stopped.
+	// Wait for all appends so this update cannot cancel its own new job.
 	if finalCount > softLimit {
 		r.triggerAsyncCompression(ctx, st, *messages, taskKey)
 	}
