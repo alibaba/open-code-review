@@ -63,6 +63,32 @@ func TestSessionsRoot(t *testing.T) {
 	}
 }
 
+func TestReadSessionDiscardsResultsOnReadError(t *testing.T) {
+	for _, tail := range []string{"", `{"type":"review_item_done"`} {
+		r := &dataErrorReader{
+			data: []byte(fixtureStart + "\n" + fixtureComment + "\n" + tail),
+			err:  io.ErrUnexpectedEOF,
+		}
+		vs, err := readSession(r, "sess1")
+		if vs != nil || !errors.Is(err, io.ErrUnexpectedEOF) {
+			t.Errorf("tail %q: got session = %v, err = %v, want nil and io.ErrUnexpectedEOF", tail, vs != nil, err)
+		}
+	}
+}
+
+func TestLoadSessionPropagatesReadError(t *testing.T) {
+	root := t.TempDir()
+	// A directory opens successfully but fails when the session reader tries to read it.
+	if err := os.MkdirAll(filepath.Join(root, "repo", "bad.jsonl"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	vs, err := LoadSession(root, "repo", "bad")
+	var pathErr *os.PathError
+	if vs != nil || !errors.As(err, &pathErr) || pathErr.Op != "read" {
+		t.Fatalf("got session = %v, err = %v, want nil and a file read error", vs != nil, err)
+	}
+}
+
 func TestReadSessionStopsAtConflictingID(t *testing.T) {
 	r := &dataErrorReader{
 		data: []byte(`{"type":"session_start","sessionId":"other"}` + "\n"),

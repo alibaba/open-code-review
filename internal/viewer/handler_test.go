@@ -54,6 +54,32 @@ func TestViewerRejectsMixedSession(t *testing.T) {
 	}
 }
 
+func TestViewerHandlesSessionReadError(t *testing.T) {
+	root := sessionFixture(t, fixtureStart, fixtureComment, fixtureEnd)
+	if err := os.Mkdir(filepath.Join(root, "repo", "bad.jsonl"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	mux := newMux(root)
+	for _, tc := range []struct {
+		url  string
+		want int
+	}{
+		{"/r/repo/bad", http.StatusNotFound},
+		{"/r/repo/compare?before=bad&after=sess1", http.StatusNotFound},
+		{"/r/repo/compare?before=sess1&after=bad", http.StatusNotFound},
+		{"/r/repo/sess1", http.StatusOK},
+	} {
+		out := httptest.NewRecorder()
+		mux.ServeHTTP(out, httptest.NewRequest(http.MethodGet, tc.url, nil))
+		if out.Code != tc.want {
+			t.Errorf("%s returned %d, want %d", tc.url, out.Code, tc.want)
+		}
+		if strings.Contains(out.Body.String(), "possible nil dereference") != (tc.want == http.StatusOK) {
+			t.Errorf("%s: expected session content only on a successful read", tc.url)
+		}
+	}
+}
+
 func TestReportTabsShareHeader(t *testing.T) {
 	root := sessionFixture(t, `{"type":"session_start","reviewMode":"range","model":"example","analysis":{"enabled":true}}`, fixtureEnd)
 	mux := newMux(root)
