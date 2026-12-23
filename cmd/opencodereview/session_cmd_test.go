@@ -787,6 +787,37 @@ func TestRunSessionCompare_UnfinishedRunDoesNotResolveFinding(t *testing.T) {
 	}
 }
 
+func TestRunSessionCompare_LegacyCompletedRunResolvesUnmatchedFinding(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	repoDir := t.TempDir()
+	opts := session.SessionOptions{ReviewMode: session.ReviewModeCommit, DiffCommit: "abc123"}
+
+	before := newCompareSession(t, repoDir, opts, []model.LlmComment{{
+		Path: "a.go", StartLine: 7, EndLine: 7, Category: "bug", ExistingCode: "x := 1", Content: "gone",
+	}})
+	if err := before.Finalize(); err != nil {
+		t.Fatal(err)
+	}
+	after := newCompareSession(t, repoDir, opts, nil)
+	if err := after.Finalize(); err != nil {
+		t.Fatal(err)
+	}
+	useCompareRepo(t, repoDir, true)
+
+	out := captureStdout(t, func() {
+		if err := runSessionCompare(before.SessionID, after.SessionID); err != nil {
+			t.Fatal(err)
+		}
+	})
+	var result session.CompareResult
+	if err := json.Unmarshal([]byte(out), &result); err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Resolved) != 1 || result.Resolved[0].Path != "a.go" || len(result.NotReviewed) != 0 {
+		t.Fatalf("legacy comparison = %+v, want one resolved finding", result)
+	}
+}
+
 func TestRunSessionCompare_MixedRepoSpellings(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	repoDir := t.TempDir()
