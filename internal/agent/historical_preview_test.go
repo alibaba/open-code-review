@@ -5,6 +5,7 @@ package agent
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -105,6 +106,36 @@ func TestHistoricalPreviewAndReview(t *testing.T) {
 				t.Fatalf("cross-file fallback: path %q, found %v, comment %+v", path, found, comment)
 			}
 		})
+	}
+}
+
+func TestHistoricalReadsAcrossBatchBoundary(t *testing.T) {
+	repo := initPreviewRepo(t)
+	files := make([]model.Diff, 65)
+	for i := range files {
+		name := fmt.Sprintf("part%d.go", i)
+		files[i].NewPath = name
+		if err := os.WriteFile(filepath.Join(repo, name), []byte(name), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	gitIn(t, repo, "add", ".")
+	gitIn(t, repo, "commit", "-m", "two batches")
+	runner := gitcmd.New(1)
+	input, err := ResolveComparisonInput(t.Context(), Args{RepoDir: repo, Commit: "HEAD", GitRunner: runner})
+	if err != nil {
+		t.Fatal(err)
+	}
+	trace := filepath.Join(t.TempDir(), "events.json")
+	t.Setenv("GIT_TRACE2_EVENT", filepath.ToSlash(trace))
+	if err := diff.LoadSelectedContent(t.Context(), repo, input.ResolvedHead, files, runner); err != nil {
+		t.Fatal(err)
+	}
+	assertFileReads(t, trace, input.ResolvedHead, 2)
+	for _, file := range files {
+		if file.ContentUnavailable || file.NewFileContent != file.NewPath {
+			t.Fatalf("unexpected batch result: %+v", file)
+		}
 	}
 }
 

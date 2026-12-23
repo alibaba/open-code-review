@@ -37,14 +37,7 @@ func loadSelectedContent(parent context.Context, repo, head string, changes []mo
 	ctx, cancel := context.WithTimeout(parent, timeout)
 	defer cancel()
 
-	// Include files the deadline may prevent us from even requesting.
-	for i := range changes {
-		d := &changes[i]
-		d.ContentUnavailable = !d.IsDeleted && !d.IsBinary && d.NewPath != "/dev/null"
-		if d.ContentUnavailable {
-			d.NewFileContent = ""
-		}
-	}
+	resetSelectedContent(changes)
 	const maxBatch = 64
 	batch := make([]*model.Diff, 0, maxBatch)
 	for i := range changes {
@@ -74,6 +67,16 @@ func loadSelectedContent(parent context.Context, repo, head string, changes []mo
 		fmt.Fprintln(os.Stderr, "[ocr] WARNING: full-file lookup timed out; some comments may only match within the diff")
 	}
 	return parent.Err()
+}
+
+// An error or deadline may leave some files unrequested. They must not
+// retain content from an earlier lookup or look like known empty files.
+func resetSelectedContent(changes []model.Diff) {
+	for i := range changes {
+		d := &changes[i]
+		d.NewFileContent = ""
+		d.ContentUnavailable = !d.IsDeleted && !d.IsBinary && d.NewPath != "/dev/null"
+	}
 }
 
 func loadBatch(ctx context.Context, repo, head string, batch []*model.Diff, runner *gitcmd.Runner) {
@@ -135,6 +138,8 @@ func readBatch(src io.Reader, head string, batch []*model.Diff) error {
 		d.NewFileContent = content.String()
 		d.ContentUnavailable = false
 	}
+	// Each batch owns one process. os/exec closes stdin after copying the
+	// finite request, so any output before EOF here is an extra response.
 	if _, err := r.ReadByte(); err != io.EOF {
 		return errors.New("unexpected trailing git cat-file output")
 	}

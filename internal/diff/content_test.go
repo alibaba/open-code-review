@@ -83,6 +83,35 @@ func TestLoadSelectedContentCancellationAndRevision(t *testing.T) {
 	}
 }
 
+func TestSnapshotContentAfterReadFailure(t *testing.T) {
+	repo := initBareRepo(t)
+	writeCommit(t, repo, "first.go", "first", "initial")
+	writeCommit(t, repo, "last.go", "last", "target")
+	snapshot := WorkspaceSnapshot{Head: gitOut(t, repo, "rev-parse", "HEAD"), Runner: gitcmd.New(1)}
+	files := []model.Diff{
+		{NewPath: "first.go", ContentUnavailable: true},
+		{NewPath: "missing.go", NewFileContent: "old"},
+		{NewPath: "last.go", NewFileContent: "old"},
+	}
+	if err := snapshot.LoadSelectedContent(t.Context(), repo, files); err == nil {
+		t.Fatal("missing snapshot blob did not fail the review input")
+	}
+	if files[0].ContentUnavailable || files[0].NewFileContent != "first" {
+		t.Errorf("first read: %+v", files[0])
+	}
+	for _, file := range files[1:] {
+		if !file.ContentUnavailable || file.NewFileContent != "" {
+			t.Errorf("unread file retained content: %+v", file)
+		}
+	}
+	if err := snapshot.LoadSelectedContent(t.Context(), repo, files[2:]); err != nil {
+		t.Fatal(err)
+	}
+	if files[2].ContentUnavailable || files[2].NewFileContent != "last" {
+		t.Errorf("retry: %+v", files[2])
+	}
+}
+
 func TestLoadSelectedContentFallback(t *testing.T) {
 	repo := initBareRepo(t)
 	if err := os.Mkdir(filepath.Join(repo, "dir"), 0700); err != nil {
