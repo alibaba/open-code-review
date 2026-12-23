@@ -498,17 +498,14 @@ func (a *Agent) whyExcluded(it model.ScanItem) model.ExcludeReason {
 		return model.ExcludeBinary
 	}
 	path := it.Path
-	// Ahead of both user rules, matching internal/agent: no include glob can
-	// admit a credential path, and no user exclude can reclassify it. See #1240.
+	// User rules must neither admit nor reclassify credential paths.
 	if allowedext.IsSecretPath(path) {
 		return model.ExcludeSecret
 	}
 	if a.args.FileFilter != nil && a.args.FileFilter.IsUserExcluded(path) {
 		return model.ExcludeUserRule
 	}
-	// User-include is checked before the extension allowlist (matching the
-	// preview/diff path in internal/agent) so an explicit include glob can
-	// admit otherwise-unsupported extensions (e.g. .ftl). See #371.
+	// As in review, an explicit include can admit unsupported extensions.
 	if a.args.FileFilter != nil && a.args.FileFilter.HasInclude() && a.args.FileFilter.IsUserIncluded(path) {
 		return model.ExcludeNone
 	}
@@ -534,11 +531,8 @@ func extFromPath(path string) string {
 	return strings.ToLower(basename[dot:])
 }
 
-// dispatchSubtasks groups items into batches per the configured strategy,
-// then processes batches sequentially while running files within each
-// batch concurrently up to MaxConcurrency. Sequential batches enable
-// future per-batch hooks (e.g. Phase 6 dedup) and improve LLM prompt-cache
-// hit rate by keeping same-language files adjacent in time.
+// Run batches sequentially to keep similar prompts close together for cache
+// reuse. Files within each batch can still run concurrently.
 func (a *Agent) dispatchSubtasks(ctx context.Context) ([]model.LlmComment, error) {
 	startTime := time.Now()
 	defer func() {
@@ -859,15 +853,15 @@ func (a *Agent) maybeRunPlan(ctx context.Context, it model.ScanItem, rule string
 	}
 	pt := a.args.Template.PlanTask
 
-	// Render plan messages.
+	replacer := strings.NewReplacer(
+		"{{current_system_date_time}}", a.currentDate,
+		"{{current_file_path}}", it.Path,
+		"{{system_rule}}", rule,
+		"{{file_content}}", it.Content,
+	)
 	messages := make([]llm.Message, 0, len(pt.Messages))
 	for _, m := range pt.Messages {
-		content := m.Content
-		content = strings.ReplaceAll(content, "{{current_system_date_time}}", a.currentDate)
-		content = strings.ReplaceAll(content, "{{current_file_path}}", it.Path)
-		content = strings.ReplaceAll(content, "{{system_rule}}", rule)
-		content = strings.ReplaceAll(content, "{{file_content}}", it.Content)
-		messages = append(messages, llm.NewTextMessage(m.Role, content))
+		messages = append(messages, llm.NewTextMessage(m.Role, replacer.Replace(m.Content)))
 	}
 
 	fs := a.session.GetOrCreateFileSession(it.Path)
@@ -913,15 +907,14 @@ func (a *Agent) maybeRunProjectSummary(ctx context.Context, comments []model.Llm
 	for _, c := range comments {
 		fileSet[c.Path] = struct{}{}
 	}
-	payload := buildSummaryCommentsList(comments)
-
+	replacer := strings.NewReplacer(
+		"{{comment_count}}", fmt.Sprintf("%d", len(comments)),
+		"{{file_count}}", fmt.Sprintf("%d", len(fileSet)),
+		"{{all_comments}}", buildSummaryCommentsList(comments),
+	)
 	messages := make([]llm.Message, 0, len(pt.Messages))
 	for _, m := range pt.Messages {
-		content := m.Content
-		content = strings.ReplaceAll(content, "{{comment_count}}", fmt.Sprintf("%d", len(comments)))
-		content = strings.ReplaceAll(content, "{{file_count}}", fmt.Sprintf("%d", len(fileSet)))
-		content = strings.ReplaceAll(content, "{{all_comments}}", payload)
-		messages = append(messages, llm.NewTextMessage(m.Role, content))
+		messages = append(messages, llm.NewTextMessage(m.Role, replacer.Replace(m.Content)))
 	}
 
 	const pathKey = "__scan_project_summary__"
@@ -1203,17 +1196,18 @@ func formatPlanGuidance(raw string) string {
 // the prompt template doesn't dangle.
 func (a *Agent) renderMessages(it model.ScanItem, rule, planGuidance string) []llm.Message {
 	rawMsgs := a.args.Template.MainTask.Messages
+	replacer := strings.NewReplacer(
+		"{{plan_guidance}}", planGuidance,
+		"{{current_system_date_time}}", a.currentDate,
+		"{{current_file_path}}", it.Path,
+		"{{system_rule}}", rule,
+		"{{change_files}}", changeFilesScanLiteral,
+		"{{file_content}}", it.Content,
+		"{{requirement_background}}", a.args.Background,
+	)
 	messages := make([]llm.Message, 0, len(rawMsgs))
 	for _, m := range rawMsgs {
-		content := m.Content
-		content = strings.ReplaceAll(content, "{{plan_guidance}}", planGuidance)
-		content = strings.ReplaceAll(content, "{{current_system_date_time}}", a.currentDate)
-		content = strings.ReplaceAll(content, "{{current_file_path}}", it.Path)
-		content = strings.ReplaceAll(content, "{{system_rule}}", rule)
-		content = strings.ReplaceAll(content, "{{change_files}}", changeFilesScanLiteral)
-		content = strings.ReplaceAll(content, "{{file_content}}", it.Content)
-		content = strings.ReplaceAll(content, "{{requirement_background}}", a.args.Background)
-		messages = append(messages, llm.NewTextMessage(m.Role, content))
+		messages = append(messages, llm.NewTextMessage(m.Role, replacer.Replace(m.Content)))
 	}
 	return messages
 }

@@ -303,6 +303,8 @@ func (r *Runner) runMainTask(ctx context.Context, messages []llm.Message, taskKe
 		llm.SessionTaskKey(r.deps.Session.SessionID, string(r.task.MainTaskType), taskKey))
 
 	toolReqCount := r.task.MaxRounds
+	isReview := r.task.MainTaskType == session.MainTask && r.deps.Session.ReviewMode != session.ReviewModeFullScan
+	codeSearchRounds := 0
 	const maxConsecutiveEmptyRounds = 3
 	consecutiveEmptyRounds := 0
 	sessionID := uuid.NewString()
@@ -385,10 +387,7 @@ func (r *Runner) runMainTask(ctx context.Context, messages []llm.Message, taskKe
 		calls := resp.ToolCalls()
 
 		if len(calls) == 0 {
-			// A reply with content but no tool call is just as empty as a round
-			// whose tool calls produced no usable result, so it has to feed the
-			// same guard. Without this the loop retries until the per-group
-			// deadline. See issue #2010.
+			// Text alone makes no progress; otherwise retries can run until the deadline.
 			consecutiveEmptyRounds++
 			if consecutiveEmptyRounds >= maxConsecutiveEmptyRounds {
 				fmt.Fprintf(stdout.Writer(), "[ocr] Too many empty retries for %s, stopping.\n", taskKey)
@@ -462,6 +461,17 @@ func (r *Runner) runMainTask(ctx context.Context, messages []llm.Message, taskKe
 
 		if nextStop := r.addNextMessage(ctx, content, calls, resp.Native(), thinking, results, &messages, taskKey, st); nextStop != StopNone {
 			stop = nextStop
+			break
+		}
+		for _, result := range results {
+			if !isReview || result.Name != tool.CodeSearch.Name() || result.Result == tool.NotAvailableMsg {
+				continue
+			}
+			codeSearchRounds++
+			if codeSearchRounds == 3 {
+				const checkpoint = "Evidence checkpoint. You have made three rounds of repository requests. Review every changed file against the evidence now visible. Check whether any important behavior or execution path remains insufficiently examined. Continue gathering evidence only where it could materially affect your findings or reveal a missed issue. Otherwise submit all supported findings together and finish the review."
+				messages = append(messages, llm.NewTextMessage("user", checkpoint))
+			}
 			break
 		}
 	}
@@ -644,9 +654,7 @@ func (r *Runner) appendMessages(ctx context.Context, next []llm.Message, message
 		}
 	}
 
-	// Trigger async compression only after all appends for this update, so
-	// a job is never started and then immediately cancelled by the same
-	// call (#384), and never started when investigation has stopped.
+	// Wait for all appends so this update cannot cancel its own new job.
 	if finalCount > softLimit {
 		r.triggerAsyncCompression(ctx, st, *messages, taskKey)
 	}

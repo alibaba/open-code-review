@@ -50,6 +50,15 @@ const (
 // previewing cannot open session persistence. Going through New instead would
 // auto-create a session and leave an unfinalized JSONL file under the OCR home.
 func Preview(ctx context.Context, args Args) (*DiffPreview, error) {
+	// At a shallow boundary, git show can present the entire tree as added.
+	// Pin the preview to the commit whose first parent we verified.
+	if args.Commit != "" && args.SealedInput == nil {
+		resolution, err := ResolveComparisonInput(ctx, args)
+		if err != nil {
+			return nil, err
+		}
+		args.SealedInput = resolution
+	}
 	return (&Agent{args: args}).preview(ctx)
 }
 
@@ -114,8 +123,16 @@ func (a *Agent) preview(ctx context.Context) (*DiffPreview, error) {
 // exclusions. Only Preview needs the excluded payload, so normal review runs do
 // not retain potentially large unified diffs or file contents for them.
 func (a *Agent) loadPreviewDiffs(ctx context.Context) (diff.DiffSet, error) {
-	provider := a.newDiffProvider()
-	set, err := provider.GetDiffSet(ctx)
+	var set diff.DiffSet
+	var err error
+	if snapshot := a.args.WorkspaceSnapshot; snapshot != nil {
+		if err := ctx.Err(); err != nil {
+			return diff.DiffSet{}, err
+		}
+		set, err = snapshot.PreviewDiffs(), ctx.Err()
+	} else {
+		set, err = a.newDiffProvider().GetDiffSet(ctx)
+	}
 	if err != nil {
 		return diff.DiffSet{}, err
 	}

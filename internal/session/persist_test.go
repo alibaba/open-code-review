@@ -79,7 +79,6 @@ func TestEncodeRepoPath(t *testing.T) {
 		},
 	}
 
-	// Add platform-specific test cases
 	if runtime.GOOS == "windows" {
 		tests = append(tests, []struct {
 			name     string

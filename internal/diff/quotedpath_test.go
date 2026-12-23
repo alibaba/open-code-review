@@ -58,9 +58,7 @@ func TestUnquoteGitPath(t *testing.T) {
 	}
 }
 
-// TestParseDiffHeaderLine_QuotingCombinations covers issue #1492. Git quotes
-// the two sides of a header independently, so a changed file can arrive in any
-// of four shapes and the regex alone matches only one of them.
+// Git quotes the two paths independently, yielding four header shapes.
 func TestParseDiffHeaderLine_QuotingCombinations(t *testing.T) {
 	tests := []struct {
 		name    string

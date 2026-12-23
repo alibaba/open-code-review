@@ -4,15 +4,19 @@ sidebar:
   order: 10
 ---
 
-OCR can act as a **Model Context Protocol (MCP) client**. You point it at
-one or more external MCP servers, and the tools those servers expose
-become available to the review agent — right alongside the
+OCR can act as a **Model Context Protocol (MCP) client** when reviewing a
+single commit (`--commit`) or a commit range (`--from`/`--to`). Tools from
+configured MCP servers are available to the review agent alongside the
 [built-in tools](../tools/) like `file_read` and `code_search`.
 
+By default, `ocr review` reviews a workspace snapshot. Because OCR cannot
+guarantee that external tools read that snapshot, it does not start local
+MCP servers, run their `setup` commands, or connect to remote MCP servers.
+`ocr scan` does not use MCP either.
+
 MCP extends the dedicated agent with external business context; it cannot
-override built-in tool names or definitions. It is currently connected in
-`ocr review`, not `ocr scan`. Benchmark results apply to the tested agent
-configuration, not to arbitrary MCP server combinations.
+override built-in tool names or definitions. Benchmark results apply to the
+tested agent configuration, not to arbitrary MCP server combinations.
 
 Prefer read-only context tools and a minimal `tools` allowlist. OCR does not
 enforce read-only behavior on MCP tools; review each server's permissions and
@@ -72,10 +76,10 @@ ocr config set mcp_servers.search.url https://mcp.example.com/mcp
 ocr config set mcp_servers.search.tools '["search", "fetch"]'
 ```
 
-These commands save the connection in your user config. On the next
-review, OCR connects and makes `search` and `fetch` available to the
-agent alongside the built-in tools. The tool allowlist keeps any
-additional tools the server might offer out of the review. Other
+These commands save the server settings without connecting. To use the
+server, run a commit or range review, such as `ocr review --commit HEAD`.
+Once connected, OCR makes `search` and `fetch` available to the agent.
+The tool allowlist keeps any additional tools out of the review. Other
 configured servers and your review settings are unchanged.
 
 Once configured, the agent can call these tools during reviews without
@@ -133,8 +137,9 @@ tools this way.
 
 ## The `setup` command
 
-`setup` runs once, before the server subprocess starts, from the
-repository root. Use it to install or build the server on demand:
+During a commit or range review, OCR runs `setup` once from the repository
+root before starting the local server. Use it to install or build the
+server on demand:
 
 ```json
 "setup": "npm install -g @acme/docs-mcp-server"
@@ -149,6 +154,8 @@ the review.
 All MCP diagnostics go to **stderr**, prefixed with `[ocr]`, so they never
 pollute `--format json` output on stdout:
 
+- `MCP tools are unavailable for workspace snapshots` — expected for a
+  workspace review with MCP configured; this is not a connection failure.
 - `Running setup for MCP server "x": …` — the setup command is executing.
 - `failed to start MCP server "x": …` — the subprocess didn't connect
   within the 30-second init timeout, or `command` isn't on `PATH`.

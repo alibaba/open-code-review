@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -171,8 +172,11 @@ func (p *Provider) ResolveInput(ctx context.Context) InputResolution {
 		return r
 	case ModeCommit:
 		head := p.resolveCommit(ctx, p.commit)
+		if head == "" {
+			return InputResolution{}
+		}
 		r := InputResolution{ResolvedHead: head}
-		if parents := p.commitParents(ctx, p.commit); len(parents) > 0 && head != "" {
+		if parents, err := p.commitParents(ctx, head); err == nil && len(parents) > 0 {
 			// GetDiff renders merge commits against their first parent, so the
 			// manifest must record that same concrete comparison base.
 			r.ResolvedBase = parents[0]
@@ -495,35 +499,38 @@ func isASCIILetter(b byte) bool {
 	return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z')
 }
 
+var commitIDPattern = regexp.MustCompile(`^(?:[0-9a-f]{40}|[0-9a-f]{64})$`)
+
 // resolveCommit returns the immutable commit SHA a ref points at, or "" when the
 // ref does not resolve to a commit (e.g. an unborn HEAD, or a bad ref). The
 // ^{commit} peel collapses a tag or tree ref to its commit; --verify --quiet
 // makes an unresolvable ref exit non-zero silently rather than printing an error.
 func (p *Provider) resolveCommit(ctx context.Context, ref string) string {
-	out, err := p.runGit(ctx, "rev-parse", "--verify", "--quiet", "--end-of-options", ref+"^{commit}")
-	if err != nil {
+	out, _, err := p.runGitSplit(ctx, "rev-parse", "--verify", "--quiet", "--end-of-options", ref+"^{commit}")
+	id := strings.TrimSpace(out)
+	if err != nil || !commitIDPattern.MatchString(id) {
 		return ""
 	}
-	return firstLine(out)
+	return id
 }
 
-// commitParents returns the parent commit SHAs of ref: zero for a root commit,
-// one for an ordinary commit, and 2+ for a merge. It uses `rev-list --parents -n
-// 1`, whose single line is "<commit> <parent1> <parent2>…" — the leading commit
-// token is dropped, the rest are the parents. `rev-list` (unlike `rev-parse`)
-// does not echo --end-of-options, so the marker stays safe against a ref that
-// looks like an option. An error yields nil so the caller treats it as "no
-// unique base".
-func (p *Provider) commitParents(ctx context.Context, ref string) []string {
-	out, err := p.runGit(ctx, "rev-list", "--parents", "-n", "1", "--end-of-options", ref)
+// A root still prints its own ID. Missing or unrelated output cannot confirm
+// that the resolved commit has no visible parents.
+func (p *Provider) commitParents(ctx context.Context, head string) ([]string, error) {
+	out, _, err := p.runGitSplit(ctx, "rev-list", "--parents", "-n", "1", "--end-of-options", head)
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	fields := strings.Fields(firstLine(out))
-	if len(fields) <= 1 {
-		return nil // root commit (only the commit itself, no parents) or empty
+	if len(fields) == 0 || fields[0] != head {
+		return nil, fmt.Errorf("unexpected git rev-list output for %s", head)
 	}
-	return fields[1:]
+	for _, parent := range fields[1:] {
+		if len(parent) != len(head) || !commitIDPattern.MatchString(parent) {
+			return nil, fmt.Errorf("invalid parent ID in git rev-list output for %s", head)
+		}
+	}
+	return fields[1:], nil
 }
 
 // firstLine returns the first non-empty trimmed line of git output, so a stray
@@ -574,6 +581,26 @@ func untrackedBinaryDiff(path string) string {
 	return fmt.Sprintf("diff --git a/%s b/%s\nnew file mode 100644\nBinary files /dev/null and b/%s differ\n", path, path, path)
 }
 
+func untrackedFilePatch(path string, content []byte) string {
+	if looksBinary(content) {
+		return untrackedBinaryDiff(path)
+	}
+	lineCount := bytes.Count(content, []byte{'\n'})
+	if len(content) > 0 && content[len(content)-1] != '\n' {
+		lineCount++
+	}
+	var patch strings.Builder
+	fmt.Fprintf(&patch, "diff --git a/%s b/%s\n--- /dev/null\n+++ b/%s\n@@ -0,0 +1,%d @@\n", path, path, path, lineCount)
+	for len(content) > 0 {
+		var line []byte
+		line, content, _ = bytes.Cut(content, []byte{'\n'})
+		patch.WriteByte('+')
+		patch.Write(line)
+		patch.WriteByte('\n')
+	}
+	return patch.String()
+}
+
 func (p *Provider) untrackedFileDiffs(ctx context.Context) ([]string, error) {
 	files, err := p.untrackedFilesList(ctx)
 	if err != nil {
@@ -582,7 +609,7 @@ func (p *Provider) untrackedFileDiffs(ctx context.Context) ([]string, error) {
 
 	var results []string
 	for _, f := range files {
-		content, rerr := readWorkspaceFileForDiffWithLimit(p.repoDir, f, maxUntrackedFileSize)
+		content, rerr := readWorkspaceFileForDiffWithLimit(p.repoDir, f, model.MaxUntrackedFileBytes)
 		if errors.Is(rerr, errWorkspaceFileTooLarge) {
 			results = append(results, untrackedBinaryDiff(f))
 			continue
@@ -591,35 +618,7 @@ func (p *Provider) untrackedFileDiffs(ctx context.Context) ([]string, error) {
 			continue
 		}
 
-		if looksBinary(content) {
-			// Emit git's own binary marker so the parser flags the file and
-			// the selection layer excludes it, matching the tracked path where
-			// `git diff` itself reports "Binary files ... differ".
-			results = append(results, untrackedBinaryDiff(f))
-			continue
-		}
-
-		lineCount := bytes.Count(content, []byte{'\n'})
-		if len(content) > 0 && content[len(content)-1] != '\n' {
-			lineCount++
-		}
-
-		var sb strings.Builder
-		sb.WriteString(fmt.Sprintf("diff --git a/%s b/%s\n", f, f))
-		sb.WriteString("--- /dev/null\n")
-		sb.WriteString(fmt.Sprintf("+++ b/%s\n", f))
-		sb.WriteString(fmt.Sprintf("@@ -0,0 +1,%d @@\n", lineCount))
-
-		lines := bytes.Split(content, []byte{'\n'})
-		if len(lines) > 0 && len(lines[len(lines)-1]) == 0 {
-			lines = lines[:len(lines)-1]
-		}
-		for _, line := range lines {
-			sb.WriteByte('+')
-			sb.Write(line)
-			sb.WriteByte('\n')
-		}
-		results = append(results, sb.String())
+		results = append(results, untrackedFilePatch(f, content))
 	}
 	return results, nil
 }
@@ -706,15 +705,9 @@ func (p *Provider) runGitSplit(ctx context.Context, args ...string) (string, str
 // common one.
 const gitDiagLimit = 2000
 
-// gitFailure builds an error that carries git's own message.
-//
-// Every diff-producing caller used to drop git's output on the floor, so a
-// failure surfaced as a bare "git show failed: exit status 129" — true, and
-// useless. Diagnosing one then meant asking the reporter to re-run the command
-// by hand to see what git actually said (#972). The exit status alone cannot
-// distinguish an unsupported option from a bad revision or a permission error.
-//
-// Callers pass stderr, never runGit's combined output; see runGitSplit for why.
+// gitFailure includes stderr because the exit status alone cannot distinguish
+// a bad revision from an unsupported option or a permission error. Never pass
+// combined output (see runGitSplit).
 func gitFailure(op, stderr string, err error) error {
 	diag := strings.TrimSpace(stderr)
 	if diag == "" {
@@ -724,10 +717,7 @@ func gitFailure(op, stderr string, err error) error {
 		// Keep the tail: die() exits the process, so the fatal git ends on is
 		// the last thing it writes, behind any warnings that preceded it.
 		diag = diag[len(diag)-gitDiagLimit:]
-		// Cutting by bytes can land mid-rune. Git speaks the user's locale,
-		// so this is not hypothetical — #972 came from a Japanese-language
-		// Windows install. Drop the partial leading rune rather than emit
-		// invalid UTF-8.
+		// The byte limit can split a rune in localized Git diagnostics.
 		for len(diag) > 0 && !utf8.RuneStart(diag[0]) {
 			diag = diag[1:]
 		}
