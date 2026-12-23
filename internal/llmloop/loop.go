@@ -469,7 +469,7 @@ func (r *Runner) runMainTask(ctx context.Context, messages []llm.Message, taskKe
 			}
 			codeSearchRounds++
 			if codeSearchRounds == 3 {
-				const checkpoint = "Evidence checkpoint. You have made three rounds of repository requests. Review every changed file against the evidence now visible. Check whether any important behavior or execution path remains insufficiently examined. Continue gathering evidence only where it could materially affect your findings or reveal a missed issue. Otherwise submit all supported findings together and finish the review."
+				const checkpoint = "Evidence checkpoint. You have made three rounds of repository requests. Review every changed file against the evidence now visible and submit the supported findings together. If a specific missing fact could reverse your verdict, you can still gather it. Otherwise finish the review now."
 				messages = append(messages, llm.NewTextMessage("user", checkpoint))
 			}
 			break
