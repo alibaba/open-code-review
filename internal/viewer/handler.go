@@ -210,7 +210,7 @@ func handleCompare(w http.ResponseWriter, r *http.Request, root, repo string) {
 	result := session.Compare(
 		toLlmComments(bv.Comments),
 		toLlmComments(av.Comments),
-		 session.ComparisonManifest(av.Summary.RunManifest, av.Summary.Legacy, av.Summary.Running, av.Summary.Aborted),
+		session.ComparisonManifest(av.Summary.RunManifest, av.Summary.Legacy, av.Summary.Running, av.Summary.Aborted),
 	)
 
 	name := filepath.Base(av.Summary.CWD)
