@@ -16,7 +16,12 @@ only_independent_changes() {
       # The root generator and Go contract tests read these files directly.
       extensions/*/providers.generated.ts|extensions/*/ProviderNames.generated.kt) return 1 ;;
       pages/src/content/docs/*/cli-reference.md|pages/src/content/docs/*/review-rules.md|pages/src/content/docs/*/integrations/delegate.md) return 1 ;;
-      pages/*|extensions/*|examples/*|imgs/*|docs/i18n/*.md|README.md|CONTRIBUTING.md) ;;
+      */open-code-review-delegate/SKILL.md|plugins/*/commands/delegate-review.md) return 1 ;;
+      skills/open-code-review/*|plugins/open-code-review/*|scripts/github-actions/test_review_pr.py) ;;
+      .agents/plugins/marketplace.json|.claude-plugin/marketplace.json|.kimi-plugin/plugin.json|.antigravity-plugin/*) ;;
+      pages/*|extensions/*|examples/*|imgs/*|docs/i18n/*.md) ;;
+      README.md|CONTRIBUTING.md|ASSURANCE_CASE.md|CODE_OF_CONDUCT.md|GOVERNANCE.md|ROADMAP.md) ;;
+      AGENTS.md|CLAUDE.md|.claude/commands/*.md|.github/*.md|LICENSE|.gitignore) ;;
       *) return 1 ;;
     esac
     seen=true
