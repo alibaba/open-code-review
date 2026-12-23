@@ -6,6 +6,7 @@ package scan
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"os"
 	"strings"
 	"sync"
@@ -14,6 +15,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/alibaba/open-code-review/internal/config/template"
+	"github.com/alibaba/open-code-review/internal/gitcmd"
 	"github.com/alibaba/open-code-review/internal/llm"
 	"github.com/alibaba/open-code-review/internal/llmloop"
 	"github.com/alibaba/open-code-review/internal/model"
@@ -405,6 +407,49 @@ func TestNewAgent_SetsSessionMode(t *testing.T) {
 	a := NewAgent(Args{Template: makeTemplateWithFullScan()})
 	if a.session.ReviewMode != session.ReviewModeFullScan {
 		t.Errorf("ReviewMode = %q, want %q", a.session.ReviewMode, session.ReviewModeFullScan)
+	}
+}
+
+func TestNewAgentWithContext_CancelledContextSkipsBranchLookup(t *testing.T) {
+	runner := gitcmd.New(1)
+	held := make(chan struct{})
+	release := make(chan struct{})
+	streamDone := make(chan error, 1)
+	go func() {
+		streamDone <- runner.Stream(context.Background(), t.TempDir(), func(io.Reader) error {
+			close(held)
+			<-release
+			return nil
+		}, "--version")
+	}()
+	t.Cleanup(func() {
+		close(release)
+		<-streamDone
+	})
+	select {
+	case <-held:
+	case <-time.After(10 * time.Second):
+		t.Fatal("Git slot was not acquired")
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan *Agent, 1)
+	go func() {
+		done <- NewAgentWithContext(ctx, Args{
+			Template:  makeTemplateWithFullScan(),
+			GitRunner: runner,
+			RepoDir:   t.TempDir(),
+		})
+	}()
+	cancel()
+
+	select {
+	case a := <-done:
+		if a.session.GitBranch != "" {
+			t.Errorf("GitBranch = %q, want empty", a.session.GitBranch)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("NewAgentWithContext did not return after the caller cancelled its context")
 	}
 }
 

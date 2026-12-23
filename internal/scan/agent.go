@@ -128,6 +128,12 @@ func (a *Agent) ProjectSummary() string { return a.projectSummary }
 // NewAgent creates a scan Agent from the given args. The Session is
 // auto-created (review_mode = full_scan) when not supplied.
 func NewAgent(args Args) *Agent {
+	return NewAgentWithContext(context.Background(), args)
+}
+
+// NewAgentWithContext is NewAgent with a caller context that bounds the
+// session branch lookup.
+func NewAgentWithContext(ctx context.Context, args Args) *Agent {
 	if args.Tools == nil {
 		args.Tools = tool.NewRegistry()
 	}
@@ -135,7 +141,7 @@ func NewAgent(args Args) *Agent {
 		args.CommentCollector = tool.NewCommentCollector()
 	}
 	if args.Session == nil {
-		gitBranch := args.GitRunner.CurrentBranch(context.Background(), args.RepoDir)
+		gitBranch := args.GitRunner.CurrentBranch(ctx, args.RepoDir)
 		args.Session = session.New(args.RepoDir, gitBranch, args.Model, session.SessionOptions{
 			ReviewMode:  session.ReviewModeFullScan,
 			ScanPaths:   args.Paths,
