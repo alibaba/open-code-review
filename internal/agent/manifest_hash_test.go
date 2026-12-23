@@ -165,6 +165,11 @@ func TestRuntimeConfigSHA256(t *testing.T) {
 	if a.runtimeConfigSHA256() != a.runtimeConfigSHA256() {
 		t.Fatal("runtimeConfigSHA256 is not deterministic")
 	}
+	legacy := hashFields("protocol", "anthropic", "model", "m", "host", "api.example.com",
+		"language", "en", "timeout", "30s", "concurrency", "4", "max_tokens_budget", "0")
+	if a.runtimeConfigSHA256() != legacy {
+		t.Fatal("disabled review timeout changed the existing runtime identity")
+	}
 
 	// Every allowlisted field must participate in the digest.
 	cases := []struct {

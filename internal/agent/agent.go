@@ -728,9 +728,13 @@ func (a *Agent) dispatchSubtasks(ctx context.Context) ([]model.LlmComment, error
 	timeout := time.Duration(a.args.ConcurrentTaskTimeout) * time.Minute * time.Duration(a.args.Template.ReviewRounds())
 
 	var dispatched int64
+	var stoppedByBudget bool
 dispatchLoop:
 	for gi := range groups {
 		group := groups[gi]
+		if ctx.Err() != nil {
+			break dispatchLoop
+		}
 
 		// Per-group budget look-ahead, checked BEFORE acquiring the semaphore:
 		// if tokens already spent plus an estimate of this group's cost would
@@ -745,6 +749,10 @@ dispatchLoop:
 			}
 			projected := used + groupEst
 			if projected > a.args.MaxTokensBudget {
+				if ctx.Err() != nil {
+					break dispatchLoop
+				}
+				stoppedByBudget = true
 				firstPath := group.Diffs[0].NewPath
 				fmt.Fprintf(stdout.Writer(), "[ocr] token budget reached (used %s + group est %s = projected %s > budget %s) — skipping group %q and remaining\n",
 					humanTokens(used), humanTokens(groupEst), humanTokens(projected), humanTokens(a.args.MaxTokensBudget), group.Label)
@@ -881,7 +889,11 @@ dispatchLoop:
 		a.args.CommentWorkerPool.Await()
 	}
 	if ctxErr := ctx.Err(); ctxErr != nil {
-		a.recordContextFailure(ctxErr)
+		// A later deadline interrupts active groups, but the budget already
+		// explains undispatched files. Explicit cancellation still stops the run.
+		if !stoppedByBudget || !errors.Is(ctxErr, context.DeadlineExceeded) {
+			a.recordContextFailure(ctxErr)
+		}
 		return a.args.CommentCollector.Comments(), ctxErr
 	}
 
@@ -1150,6 +1162,8 @@ func (a *Agent) ruleConfigSHA256() string {
 // secret ever reaches this hash — RuntimeConfig carries only the credential-free
 // host, never the token or full URL.
 //
+// Only a positive review_timeout participates. Omitting --review-timeout and
+// passing zero both preserve the runtime identity of runs before this flag.
 // max_tokens_budget participates because it changes what coverage a run can even
 // attempt: two otherwise-identical runs with different budgets are not
 // interchangeable when auditing why one stopped short.
@@ -1164,7 +1178,6 @@ func (a *Agent) runtimeConfigSHA256() string {
 		"concurrency", strconv.Itoa(a.args.MaxConcurrency),
 		"max_tokens_budget", strconv.FormatInt(a.args.MaxTokensBudget, 10),
 	}
-	// Keep existing session identities stable when the limit is disabled.
 	if r.ReviewTimeout > 0 {
 		fields = append(fields, "review_timeout", r.ReviewTimeout.String())
 	}

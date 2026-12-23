@@ -296,15 +296,63 @@ func TestManifestFlowCancellationPersistsResumableSession(t *testing.T) {
 	}
 }
 
+func TestManifestFlowDeadlineAfterBudgetStop(t *testing.T) {
+	diffs := makeBudgetDiffs(3)
+	diffs[1].OldPath, diffs[1].NewPath = "blocked.go", "blocked.go"
+	diffs[2].Diff = strings.Repeat("+more code\n", 500)
+	client := &cancellationFlowClient{blocked: make(chan struct{})}
+	a := newManifestFlowAgentWithClient(t, diffs, nil, client)
+	a.args.MaxConcurrency = 1
+	a.args.MaxTokensBudget = estimateDiffFileTokens(diffs[2]) - 1
+	ctx, cancel := context.WithTimeoutCause(t.Context(), time.Second, ErrReviewTimeout)
+	defer cancel()
+	if _, err := a.dispatchSubtasks(ctx); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("dispatch error = %v, want deadline exceeded", err)
+	}
+	m := finishManifestFlow(t, a)
+	if m.RunFailure != nil || m.TerminalState != session.StatePartial || len(m.Coverage.Completed) != 1 || len(m.Coverage.Failed) != 2 {
+		t.Fatalf("expected one completed file and two failures: %+v", m)
+	}
+	want := map[string]session.FailureClass{"blocked.go": session.FailureTimeout, diffs[2].NewPath: session.FailureBudget}
+	for _, item := range m.Coverage.Failed {
+		if item.Classification != want[item.Path] {
+			t.Errorf("%s: got %s, want %s", item.Path, item.Classification, want[item.Path])
+		}
+	}
+	for _, w := range a.Warnings() {
+		if w.Type == "manifest_error" {
+			t.Errorf("unexpected manifest warning: %+v", w)
+		}
+	}
+}
+
+func TestManifestFlowDeadlineBeforeBudgetCheck(t *testing.T) {
+	a := newManifestFlowAgent(t, makeBudgetDiffs(1), nil)
+	a.args.MaxTokensBudget = 1
+	ctx, cancel := context.WithTimeoutCause(t.Context(), 0, ErrReviewTimeout)
+	defer cancel()
+	if _, err := a.dispatchSubtasks(ctx); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("dispatch error = %v, want deadline exceeded", err)
+	}
+	m := finishManifestFlow(t, a)
+	if a.BudgetExceeded() || len(m.Coverage.Failed) != 1 || m.Coverage.Failed[0].Classification != session.FailureTimeout {
+		t.Fatalf("expected a timeout before dispatch: %+v", m.Coverage)
+	}
+}
+
 func TestManifestFlowCancellationBeforeDispatchStartsNoSubtask(t *testing.T) {
 	pending := model.Diff{OldPath: "blocked.go", NewPath: "blocked.go", Diff: "+blocked", Insertions: 1}
 	client := &cancellationFlowClient{blocked: make(chan struct{})}
 	a := newManifestFlowAgentWithClient(t, []model.Diff{pending}, nil, client)
+	a.args.MaxTokensBudget = 1
 
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	if _, err := a.dispatchSubtasks(ctx); !errors.Is(err, context.Canceled) {
 		t.Fatalf("dispatch error = %v, want context.Canceled", err)
+	}
+	if a.BudgetExceeded() {
+		t.Fatal("cancellation should stop dispatch before the budget check")
 	}
 	if got := atomic.LoadInt64(&a.subtaskFailed); got != 0 {
 		t.Fatalf("subtask failures = %d, want 0 because no subtask should start", got)
