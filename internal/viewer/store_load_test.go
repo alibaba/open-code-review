@@ -444,6 +444,36 @@ func TestReadSessionNumberedErrorsAndEmptyResponses(t *testing.T) {
 	}
 }
 
+func TestReadSessionNumberedResultTakesPriority(t *testing.T) {
+	for _, tc := range []struct{ result, content, err string }{
+		{`{"type":"llm_error","filePath":"a.go","taskType":"main_task","request_no":2,"error":"failed"}`, "", "failed"},
+		{`{"type":"llm_response","filePath":"a.go","taskType":"main_task","request_no":2,"content":"second"}`, "second", ""},
+	} {
+		log := strings.Join([]string{
+			`{"type":"llm_request","filePath":"a.go","taskType":"main_task","request_no":1}`,
+			`{"type":"llm_request","filePath":"a.go","taskType":"main_task","request_no":2}`,
+			`{"type":"llm_response","filePath":"a.go","taskType":"main_task","content":"first","usage":{"prompt_tokens":11},"tool_calls":[{"name":"read"}]}`,
+			`{"type":"llm_request","filePath":"a.go","taskType":"main_task","request_no":3}`,
+			tc.result,
+		}, "\n")
+		vs, err := readSession(strings.NewReader(log), "test")
+		if err != nil {
+			t.Fatal(err)
+		}
+		cards := vs.Files[0].Tasks[MainTask]
+		if first := cards[0]; first.ResponseContent != "first" || first.PromptTokens != 11 || len(first.ToolCalls) != 1 {
+			t.Errorf("legacy response: %+v", first)
+		}
+		second := cards[1]
+		if second.Error != tc.err || second.ResponseContent != tc.content || second.PromptTokens != 0 || len(second.ToolCalls) != 0 {
+			t.Errorf("numbered result: %+v", second)
+		}
+		if cards[2].ResponseContent != "" || vs.TokenUsage.TotalPromptTokens != 11 {
+			t.Errorf("unexpected third response or usage: %+v, %+v", cards[2], vs.TokenUsage)
+		}
+	}
+}
+
 func TestReadSessionOverlappingLegacyResponses(t *testing.T) {
 	log := strings.Join([]string{
 		`{"type":"llm_request","filePath":"a.go","taskType":"main_task","request_no":1}`,

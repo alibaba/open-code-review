@@ -505,6 +505,19 @@ func readSession(reader io.Reader, sessionID string) (*ViewSession, error) {
 		no   int
 	}
 	pending := make(map[requestKey]*TaskCard)
+	// A later numbered result can displace a provisional legacy match.
+	legacy := make(map[*TaskCard][]*TaskCard)
+	matchLegacy := func(key requestKey, cards []*TaskCard) *TaskCard {
+		for i, card := range slices.Backward(cards) {
+			key.no = card.RequestNo
+			if _, matched := legacy[card]; !matched && pending[key] == card {
+				// Only earlier requests can take this result if it is displaced.
+				legacy[card] = cards[:i]
+				return card
+			}
+		}
+		return nil
+	}
 
 	readErr := readJSONLLines(reader, func(line []byte) {
 		var header struct {
@@ -545,27 +558,31 @@ func readSession(reader io.Reader, sessionID string) (*ViewSession, error) {
 
 		case "llm_response", "llm_error":
 			key := requestKey{header.FilePath, header.TaskType, header.RequestNo}
+			card := pending[key]
 			if _, numbered := rec["request_no"]; !numbered {
-				// Legacy responses have no identity. Prefer the latest pending
-				// request, skipping cards already completed by a response or error.
 				group := fileIndex[key.file]
 				if group == nil {
 					return
 				}
-				for _, candidate := range slices.Backward(group.Tasks[key.task]) {
-					key.no = candidate.RequestNo
-					if pending[key] != nil {
-						break
-					}
+				card = matchLegacy(key, group.Tasks[key.task])
+				if card == nil {
+					return
 				}
-			} else if key.no <= 0 {
-				return
+			} else {
+				if key.no <= 0 || card == nil {
+					return
+				}
+				delete(pending, key)
+				if earlier, matched := legacy[card]; matched {
+					delete(legacy, card)
+					if prev := matchLegacy(key, earlier); prev != nil {
+						no, messages := prev.RequestNo, prev.RequestMessages
+						*prev = *card
+						prev.RequestNo, prev.RequestMessages = no, messages
+					}
+					*card = TaskCard{TaskType: card.TaskType, RequestNo: card.RequestNo, RequestMessages: card.RequestMessages}
+				}
 			}
-			card := pending[key]
-			if card == nil {
-				return
-			}
-			delete(pending, key)
 			card.Error, _ = rec["error"].(string)
 			if d, ok := rec["duration_ms"].(float64); ok {
 				card.DurationMs = int64(d)
