@@ -397,6 +397,19 @@ func (sh *SessionHistory) Finalize() error {
 	return sh.finalizeErr
 }
 
+// CloseUnfinished releases the writer and liveness lock without recording a
+// successful end. It has no effect once the session has been finalized.
+func (sh *SessionHistory) CloseUnfinished() {
+	if sh == nil {
+		return
+	}
+	sh.finalizeOnce.Do(func() {
+		if sh.persist != nil {
+			sh.persist.flushAndClose()
+		}
+	})
+}
+
 // AppendTaskRecord adds a new task record to the file session for the given
 // file path and task type. It auto-assigns the RequestNo based on existing records
 // and writes an llm_request record to the JSONL stream.
