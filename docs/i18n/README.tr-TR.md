@@ -109,6 +109,7 @@ Ajanın güçlü yanları, dinamik kararlar ve dinamik bağlam getirme üzerinde
 
 - **İşletim sistemi:** Windows, macOS veya Linux.
 - **Git >= 2.41** — Open Code Review, fark oluşturma, kod arama ve depo işlemleri için Git kullanır.
+- **Node.js >= 18** — `npm install -g @alibaba-group/open-code-review` kurulum yolu için gereklidir (kurulum betiği ve GitHub Release ikili dosyaları Node.js gerektirmez).
 
 <a id="supported-agents"></a>
 

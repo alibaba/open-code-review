@@ -109,6 +109,7 @@ Thế mạnh của agent được tập trung vào nơi quan trọng nhất — 
 
 - **Hệ điều hành:** Windows, macOS hoặc Linux.
 - **Git >= 2.41** — Open Code Review dựa vào Git để tạo diff, tìm kiếm mã và các thao tác với kho chứa.
+- **Node.js >= 18** — cần thiết cho cách cài đặt bằng `npm install -g @alibaba-group/open-code-review` (script cài đặt và tệp nhị phân GitHub Release không yêu cầu Node.js).
 
 <a id="supported-agents"></a>
 

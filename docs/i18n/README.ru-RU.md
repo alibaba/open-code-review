@@ -109,6 +109,7 @@ Open Code Review — это CLI-инструмент для код-ревью н
 
 - **Операционная система:** Windows, macOS или Linux.
 - **Git >= 2.41** — Open Code Review использует Git для генерации diff, поиска по коду и операций с репозиторием.
+- **Node.js >= 18** — требуется для установки через `npm install -g @alibaba-group/open-code-review` (скрипт установки и бинарные файлы из GitHub Release не требуют Node.js).
 
 <a id="supported-agents"></a>
 

@@ -109,6 +109,7 @@ Agen unggul dalam mengambil keputusan dan mencari konteks sesuai kebutuhan.
 
 - **Sistem operasi** — Windows, macOS, atau Linux.
 - **Git >= 2.41** — Open Code Review mengandalkan Git untuk membuat diff, mencari kode, dan menjalankan operasi pada repositori.
+- **Node.js >= 18** — diperlukan untuk jalur pemasangan `npm install -g @alibaba-group/open-code-review` (skrip pemasangan dan berkas biner GitHub Releases tidak memerlukan Node.js).
 
 <a id="supported-agents"></a>
 

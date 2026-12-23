@@ -109,6 +109,7 @@ Os pontos fortes do agente ficam concentrados onde mais importam, nas decisões 
 
 - **Sistema operacional:** Windows, macOS ou Linux.
 - **Git >= 2.41**: o Open Code Review depende do Git para gerar diffs, pesquisar código e executar operações no repositório.
+- **Node.js >= 18**: necessário para o caminho de instalação `npm install -g @alibaba-group/open-code-review` (o script de instalação e os binários do GitHub Release não exigem Node.js).
 
 <a id="supported-agents"></a>
 

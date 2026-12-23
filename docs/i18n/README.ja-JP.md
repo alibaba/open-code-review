@@ -109,6 +109,7 @@ Open Code Reviewのコア哲学は、決定論的エンジニアリングとエ�
 
 - **対応 OS:** Windows、macOS、Linux。
 - **Git >= 2.41** — Open Code Review は diff 生成、コード検索、リポジトリ操作に Git を利用します。
+- **Node.js >= 18** — `npm install -g @alibaba-group/open-code-review` でのインストールに必要です（インストールスクリプトと GitHub Release バイナリには Node.js は不要です）。
 
 <a id="supported-agents"></a>
 

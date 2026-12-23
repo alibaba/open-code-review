@@ -109,6 +109,7 @@ agent의 강점은 동적 판단과 동적 context 검색이 중요한 지점에
 
 - **운영 체제:** Windows, macOS 또는 Linux.
 - **Git >= 2.41** — Open Code Review는 diff 생성, 코드 검색, 저장소 작업에 Git을 사용합니다.
+- **Node.js >= 18** — `npm install -g @alibaba-group/open-code-review` 설치 경로에 필요합니다(설치 스크립트와 GitHub Release binary에는 Node.js가 필요하지 않습니다).
 
 <a id="supported-agents"></a>
 
