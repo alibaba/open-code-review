@@ -125,6 +125,10 @@ func TestAnalysisRejectsPartialGrepInFullRepo(test *testing.T) {
 	if !errors.Is(err, ErrAnalysisGitRead) || stdout != "" || stderr != "" {
 		test.Fatalf("incomplete search: %q, %q, %v", stdout, stderr, err)
 	}
+	hasOutput, stderr, err := analysis.StreamGrep(test.Context(), repo, func([]byte) {}, args...)
+	if !errors.Is(err, ErrAnalysisGitRead) || hasOutput || stderr != "" {
+		test.Fatalf("incomplete streamed search: hasOutput=%t, stderr=%q, err=%v", hasOutput, stderr, err)
+	}
 }
 
 func TestAnalysisGrepConfirmationDoesNotFetch(test *testing.T) {
@@ -317,6 +321,76 @@ func TestRunner_Stream(t *testing.T) {
 	}
 	if content != "hello\n" {
 		t.Errorf("Stream content = %q, want %q", content, "hello\n")
+	}
+}
+
+func TestReadGrepLines(t *testing.T) {
+	long := strings.Repeat("x", 128<<10)
+	input := "first\r\n" + long + "\n\nlast"
+	var lines []string
+	n, err := readGrepLines(strings.NewReader(input), func(line []byte) {
+		lines = append(lines, string(line))
+	})
+	if err != nil || n != int64(len(input)) || len(lines) != 4 || strings.Join(lines, "\n") != input {
+		t.Fatalf("read %d bytes in %d lines, err=%v", n, len(lines), err)
+	}
+}
+
+func TestRunner_StreamGrepExitStatus(t *testing.T) {
+	repo := initRepo(t)
+	runner := New(1)
+	for _, tc := range []struct {
+		name, query, ref, want string
+		code                   int
+	}{
+		{"match", "hello", "HEAD", "HEAD:hello.txt:1:hello", 0},
+		{"miss", "absent", "HEAD", "", 1},
+		{"bad_ref", "hello", "missing-revision", "", 128},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var lines []string
+			hasOutput, stderr, err := runner.StreamGrep(t.Context(), repo, func(line []byte) {
+				lines = append(lines, string(line))
+			}, "grep", "-n", "-F", "-e", tc.query, tc.ref, "--")
+			if hasOutput != (tc.want != "") || strings.Join(lines, "\n") != tc.want {
+				t.Fatalf("hasOutput=%t, lines=%q, want %q", hasOutput, lines, tc.want)
+			}
+			if tc.code == 0 {
+				if err != nil || stderr != "" {
+					t.Fatalf("unexpected diagnostic: %q, %v", stderr, err)
+				}
+				return
+			}
+			var exit *exec.ExitError
+			if !errors.As(err, &exit) || exit.ExitCode() != tc.code || string(exit.Stderr) != stderr {
+				t.Fatalf("want exit %d with captured stderr, got %v, %q", tc.code, err, stderr)
+			}
+			if tc.code == 1 && stderr != "" || tc.code == 128 && !strings.Contains(stderr, tc.ref) {
+				t.Fatalf("unexpected stderr: %q", stderr)
+			}
+		})
+	}
+}
+
+func TestRunner_StreamGrepCancelDuringRead(t *testing.T) {
+	repo := initRepo(t)
+	data := strings.Repeat("hello "+strings.Repeat("x", 512)+"\n", 4096)
+	if err := os.WriteFile(filepath.Join(repo, "hello.txt"), []byte(data), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	runner := New(1)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	_, _, err := runner.StreamGrep(ctx, repo, func([]byte) {
+		cancel()
+	}, "grep", "-F", "-e", "hello", "--")
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("got %v, want cancellation during streaming", err)
+	}
+	next, stop := context.WithTimeout(t.Context(), 3*time.Second)
+	defer stop()
+	if _, err := runner.Output(next, repo, "rev-parse", "HEAD"); err != nil {
+		t.Fatalf("runner unavailable after cancellation: %v", err)
 	}
 }
 

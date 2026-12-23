@@ -4,6 +4,7 @@
 package gitcmd
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"errors"
@@ -435,20 +436,20 @@ func (b *boundedStderr) Bytes() []byte {
 	return out
 }
 
-// capture runs a git command and returns its stdout and stderr. With combined
-// set, stderr is folded into the same pipe so relative write order is preserved,
-// matching exec.Cmd.CombinedOutput.
-func (r *Runner) capture(ctx context.Context, repoDir string, input io.Reader, combined bool, stderrSink stderrCollector, args ...string) ([]byte, []byte, error) {
+// A nil stderr sink folds stderr into the stdout pipe to preserve write order.
+// readStdout must drain the pipe and report the number of bytes consumed.
+func (r *Runner) capture(ctx context.Context, repoDir string, input io.Reader, readStdout func(io.Reader) (int64, error), stderrSink stderrCollector, args ...string) (int64, []byte, error) {
+	combined := stderrSink == nil
 	outPipe, err := newOutputPipe()
 	if err != nil {
-		return nil, nil, err
+		return 0, nil, err
 	}
 	defer outPipe.closeAll()
 
 	var errPipe *outputPipe
 	if !combined {
 		if errPipe, err = newOutputPipe(); err != nil {
-			return nil, nil, err
+			return 0, nil, err
 		}
 		defer errPipe.closeAll()
 	}
@@ -471,7 +472,7 @@ func (r *Runner) capture(ctx context.Context, repoDir string, input io.Reader, c
 
 	finish, err := r.start(ctx, cmd)
 	if err != nil {
-		return nil, nil, err
+		return 0, nil, err
 	}
 	defer finish()
 	// The child holds its own descriptors now; ours would hide EOF otherwise.
@@ -481,11 +482,15 @@ func (r *Runner) capture(ctx context.Context, repoDir string, input io.Reader, c
 	}
 
 	var (
-		stdoutBuf bytes.Buffer
-		wg        sync.WaitGroup
+		stdoutN int64
+		readErr error
+		wg      sync.WaitGroup
 	)
 	wg.Go(func() {
-		_, _ = io.Copy(&stdoutBuf, outPipe.r)
+		stdoutN, readErr = readStdout(outPipe.r)
+		if readErr != nil {
+			outPipe.closeRead()
+		}
 	})
 	if errPipe != nil {
 		wg.Go(func() {
@@ -506,15 +511,17 @@ func (r *Runner) capture(ctx context.Context, repoDir string, input io.Reader, c
 		stderrBytes = stderrSink.Bytes()
 	}
 	if ctxErr := ctx.Err(); ctxErr != nil {
-		return stdoutBuf.Bytes(), stderrBytes, ctxErr
+		return stdoutN, stderrBytes, ctxErr
 	}
 	if waitErr != nil {
 		// Mirror exec.Cmd.Output: callers read stderr off the ExitError.
 		if exitErr, ok := waitErr.(*exec.ExitError); ok && !combined {
 			exitErr.Stderr = stderrBytes
 		}
+	} else if readErr != nil {
+		return stdoutN, stderrBytes, readErr
 	}
-	return stdoutBuf.Bytes(), stderrBytes, waitErr
+	return stdoutN, stderrBytes, waitErr
 }
 
 // Run returns combined output for ordinary commands and stdout alone for Analysis.
@@ -528,8 +535,9 @@ func (r *Runner) Run(ctx context.Context, repoDir string, args ...string) (strin
 	}
 	defer r.release()
 
-	out, _, err := r.capture(ctx, repoDir, nil, true, nil, args...)
-	return string(out), err
+	var out bytes.Buffer
+	_, _, err := r.capture(ctx, repoDir, nil, out.ReadFrom, nil, args...)
+	return out.String(), err
 }
 
 // Output executes a git command and returns stdout only.
@@ -545,11 +553,12 @@ func (r *Runner) OutputWithInput(ctx context.Context, repoDir string, input io.R
 
 	// Keep Output's stderr retention bounded like exec.Cmd.Output; a caller
 	// that wants the full diagnostic stream uses RunSplit.
-	out, _, err := r.capture(ctx, repoDir, input, false, &boundedStderr{}, args...)
+	var out bytes.Buffer
+	_, _, err := r.capture(ctx, repoDir, input, out.ReadFrom, &boundedStderr{}, args...)
 	if r.analysisExitError(err) {
 		return nil, ErrAnalysisGitRead
 	}
-	return out, err
+	return out.Bytes(), err
 }
 
 // RunSplit returns stdout and stderr separately. Analysis never returns Git stderr.
@@ -562,46 +571,94 @@ func (r *Runner) RunGrep(ctx context.Context, repoDir string, args ...string) (s
 }
 
 func (r *Runner) runSplit(ctx context.Context, repoDir string, grep bool, args ...string) (string, string, error) {
+	var stdout bytes.Buffer
+	hasOutput, stderr, err := r.readSplit(ctx, repoDir, grep, stdout.ReadFrom, args...)
+	if !hasOutput {
+		return "", stderr, err
+	}
+	return stdout.String(), stderr, err
+}
+
+// StreamGrep passes each line without its LF to visit. The slice is valid only
+// during the call. Discard collected results if hasOutput is false: Analysis
+// can reject a partial search even after Git has written matches.
+func (r *Runner) StreamGrep(ctx context.Context, repoDir string, visit func([]byte), args ...string) (hasOutput bool, stderr string, err error) {
+	return r.readSplit(ctx, repoDir, true, func(stdout io.Reader) (int64, error) {
+		return readGrepLines(stdout, visit)
+	}, args...)
+}
+
+func readGrepLines(stdout io.Reader, visit func([]byte)) (int64, error) {
+	reader := bufio.NewReader(stdout)
+	var pending []byte
+	var n int64
+	for {
+		line, err := reader.ReadSlice('\n')
+		n += int64(len(line))
+		if err == bufio.ErrBufferFull {
+			pending = append(pending, line...)
+			continue
+		}
+		if len(pending) != 0 {
+			line = append(pending, line...)
+			pending = line[:0]
+		}
+		if len(line) != 0 {
+			// A trailing CR belongs to the matched text.
+			visit(bytes.TrimSuffix(line, []byte{'\n'}))
+		}
+		if err == io.EOF {
+			return n, nil
+		}
+		if err != nil {
+			return n, err
+		}
+	}
+}
+
+func (r *Runner) readSplit(ctx context.Context, repoDir string, grep bool, readStdout func(io.Reader) (int64, error), args ...string) (bool, string, error) {
 	if err := r.acquire(ctx); err != nil {
-		return "", "", err
+		return false, "", err
 	}
 	defer r.release()
 
 	var stderrBuf bytes.Buffer
-	out, stderr, err := r.capture(ctx, repoDir, nil, false, &stderrBuf, args...)
+	n, stderr, err := r.capture(ctx, repoDir, nil, readStdout, &stderrBuf, args...)
 	if r.configuredRepo == "" {
-		return string(out), stderrBuf.String(), err
+		return n != 0, stderrBuf.String(), err
 	}
 	if err != nil {
 		var exitErr *exec.ExitError
 		if !errors.As(err, &exitErr) {
-			return "", "", err
+			return false, "", err
 		}
-		if exitErr.ExitCode() != 1 || len(out) != 0 {
-			return "", "", ErrAnalysisGitRead
+		if exitErr.ExitCode() != 1 || n != 0 {
+			return false, "", ErrAnalysisGitRead
 		}
 		if len(stderr) == 0 {
-			return "", "", err
+			return false, "", err
 		}
 		if grep && !r.noLazyFetch && !missingGrepBlob.Match(stderr) {
-			return "", "", r.confirmGrepMiss(ctx, repoDir, args...)
+			return false, "", r.confirmGrepMiss(ctx, repoDir, args...)
 		}
-		return "", "", ErrAnalysisGitRead
+		return false, "", ErrAnalysisGitRead
 	}
 	if missingGrepBlob.Match(stderr) {
-		return "", "", ErrAnalysisGitRead
+		return false, "", ErrAnalysisGitRead
 	}
-	return string(out), "", nil
+	return n != 0, "", nil
 }
 
 func (r *Runner) confirmGrepMiss(ctx context.Context, repoDir string, args ...string) error {
 	offline := r.WithoutLazyFetch()
-	stdout, stderr, err := offline.capture(ctx, repoDir, nil, false, &boundedStderr{}, args...)
+	n, stderr, err := offline.capture(ctx, repoDir, nil, func(stdout io.Reader) (int64, error) {
+		return io.Copy(io.Discard, stdout)
+	}, &boundedStderr{}, args...)
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
 	var exitErr *exec.ExitError
-	if len(stdout) == 0 && len(stderr) == 0 && errors.As(err, &exitErr) && exitErr.ExitCode() == 1 {
+	if n == 0 && len(stderr) == 0 && errors.As(err, &exitErr) && exitErr.ExitCode() == 1 {
 		return err
 	}
 	return ErrAnalysisGitRead

@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf8"
 
 	"github.com/alibaba/open-code-review/internal/gitcmd"
@@ -275,6 +276,82 @@ func TestGitGrep_ResultLimit(t *testing.T) {
 	}
 }
 
+func TestGitGrep_StreamedOutput(t *testing.T) {
+	dir := setupTestRepo(t)
+	pad := strings.Repeat("x", 128<<10)
+	writeTestFile(t, dir, "a.txt", pad+"needle"+pad+"\nneedle: next\n")
+	writeTestFile(t, dir, "b.txt", strings.Repeat("needle\n", 98))
+	writeTestFile(t, dir, "c.txt", pad+"needle\nneedle\n")
+	writeTestFile(t, dir, "d.txt", "needle\n")
+	comparisonGit(t, dir, "add", ".")
+
+	var want strings.Builder
+	want.WriteString("Note: Showing the first 100 matches across 4 matching files. Some files are partially shown or omitted entirely. Narrow file_patterns to see the rest.\n")
+	want.WriteString("File: a.txt\nMatch lines: 2\n1|" + pad[:253] + "needle" + pad[:253] + "\n")
+	want.WriteString("Note: " + SearchExcerptHint + "\n2|needle: next\n\n")
+	want.WriteString("File: b.txt\nMatch lines: 98\n")
+	for i := 1; i <= 98; i++ {
+		fmt.Fprintf(&want, "%d|needle\n", i)
+	}
+	want.WriteString("\n")
+
+	runner := gitcmd.New(1)
+	analysis, err := runner.ForAnalysis(t.Context(), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range []*gitcmd.Runner{nil, runner, analysis} {
+		search := NewCodeSearch(&FileReader{RepoDir: dir, Mode: ModeWorkspace, Runner: r})
+		got, err := search.gitGrep(t.Context(), "needle", true, false, nil)
+		if err != nil || got != want.String() {
+			t.Fatalf("streamed search: got %q, %v, want %q", got, err, want.String())
+		}
+		got, err = search.gitGrep(t.Context(), "absent", true, false, nil)
+		if err != nil || got != wantLiteralSearchMiss {
+			t.Fatalf("streamed miss: got %q, %v", got, err)
+		}
+	}
+}
+
+func BenchmarkGitGrep(b *testing.B) {
+	for _, files := range []int{10, 100, 300} {
+		dir := b.TempDir()
+		data := []byte(strings.Repeat("needle"+strings.Repeat("x", 505)+"\n", 101))
+		for i := range files {
+			if i == files-1 {
+				copy(data[len("needle"):], "sparse")
+			}
+			path := filepath.Join(dir, fmt.Sprintf("file%03d.txt", i))
+			if err := os.WriteFile(path, data, 0o600); err != nil {
+				b.Fatal(err)
+			}
+		}
+		runner := gitcmd.New(1)
+		for _, args := range [][]string{{"init", "-q"}, {"add", "."}} {
+			if out, err := runner.Run(b.Context(), dir, args...); err != nil {
+				b.Fatalf("git %v: %v: %s", args, err, out)
+			}
+		}
+		search := NewCodeSearch(&FileReader{RepoDir: dir, Mode: ModeWorkspace, Runner: runner})
+		for _, tc := range []struct {
+			name, query, want string
+		}{
+			{"broad", "needle", fmt.Sprintf("across %d matching files", files)},
+			{"sparse", "sparse", "Match lines: 1\n"},
+		} {
+			b.Run(fmt.Sprintf("%s/%d", tc.name, files), func(b *testing.B) {
+				b.ReportAllocs()
+				for b.Loop() {
+					got, err := search.gitGrep(b.Context(), tc.query, true, false, nil)
+					if err != nil || !strings.Contains(got, tc.want) {
+						b.Fatalf("expected %q, got %q, %v", tc.want, got, err)
+					}
+				}
+			})
+		}
+	}
+}
+
 func TestGitGrep_CommitMode_Found(t *testing.T) {
 	dir := setupTestRepo(t)
 	commit := getHeadCommit(t, dir)
@@ -400,6 +477,10 @@ func TestGitGrep_InvalidRef_ReturnsError(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "git grep failed") {
 		t.Errorf("expected git grep failure, got: %v", err)
+	}
+	var exit *exec.ExitError
+	if !errors.As(err, &exit) || exit.ExitCode() != 128 || !strings.Contains(err.Error(), p.FileReader.Ref) {
+		t.Errorf("expected git exit 128 and the bad revision in stderr, got %v", err)
 	}
 	if strings.Contains(err.Error(), "use_perl_regexp") {
 		t.Errorf("invalid ref got regex advice: %v", err)
@@ -887,20 +968,19 @@ func TestGitGrep_WithRunner_CommitMode(t *testing.T) {
 
 func TestGitGrep_Timeout(t *testing.T) {
 	dir := setupTestRepo(t)
-	p := NewCodeSearch(&FileReader{RepoDir: dir, Mode: ModeWorkspace})
-
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-
-	result, err := p.gitGrep(ctx, "Hello", false, false, nil)
-	if err != nil {
-		if !errors.Is(err, context.Canceled) {
-			t.Fatalf("expected context.Canceled, got: %v", err)
+	expired, stop := context.WithTimeout(t.Context(), -time.Second)
+	defer stop()
+	for _, runner := range []*gitcmd.Runner{nil, gitcmd.New(1)} {
+		p := NewCodeSearch(&FileReader{RepoDir: dir, Mode: ModeWorkspace, Runner: runner})
+		if got, err := p.gitGrep(ctx, "Hello", false, false, nil); got != "" || !errors.Is(err, context.Canceled) {
+			t.Fatalf("canceled search: got %q, %v", got, err)
 		}
-		return
-	}
-	if !strings.Contains(result, "timed out") && !strings.Contains(result, "No matches found") {
-		t.Errorf("expected timeout or no matches message, got: %s", result)
+		got, err := p.gitGrep(expired, "Hello", false, false, nil)
+		if got != "" || !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "git grep timed out") {
+			t.Fatalf("expired search: got %q, %v", got, err)
+		}
 	}
 }
 
@@ -1100,24 +1180,24 @@ func TestLiteralRuneBoundaries(t *testing.T) {
 		{"\u754c", "\u754c"},
 	} {
 		line := pad + "x" + tc.hit + "y" + pad
-		got := searchSnippet(line, tc.query, len(pad)+1, false)
+		got := searchSnippet([]byte(line), tc.query, len(pad)+1, false)
 		if len(got) > 512 || len(got) < 508 || !utf8.ValidString(got) || !strings.Contains(got, tc.hit) || !strings.Contains(line, got) {
 			t.Errorf("invalid window for %q: %q", tc.query, got)
 		}
 	}
 	wideHit := strings.Repeat("\u212a", 256)
-	got := searchSnippet(pad+wideHit+pad, strings.Repeat("k", 256), len(pad), false)
+	got := searchSnippet([]byte(pad+wideHit+pad), strings.Repeat("k", 256), len(pad), false)
 	if got != wideHit[:510] {
 		t.Fatalf("a folded match larger than 512 bytes must stop at a rune boundary: %q", got)
 	}
-	if got := searchSnippet("hit"+strings.Repeat("\x80", 600), "hit", 0, false); got != "hit" {
+	if got := searchSnippet([]byte("hit"+strings.Repeat("\x80", 600)), "hit", 0, false); got != "hit" {
 		t.Fatalf("invalid trailing bytes removed part of the match: %q", got)
 	}
 	query := strings.Repeat("k", 100)
 	hit := strings.Repeat("\u212a", 100)
 	context := strings.Repeat("x", 128)
 	for _, line := range []string{hit + context, context + hit} {
-		if got := searchSnippet(line, query, strings.Index(line, hit), false); got != line {
+		if got := searchSnippet([]byte(line), query, strings.Index(line, hit), false); got != line {
 			t.Errorf("unnecessarily shortened edge match to %d of %d bytes", len(got), len(line))
 		}
 	}

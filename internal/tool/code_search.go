@@ -14,6 +14,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/alibaba/open-code-review/internal/gitcmd"
 )
 
 const (
@@ -151,30 +153,15 @@ func hasTraversalPathComponent(pathspec string) bool {
 	return slices.Contains(strings.Split(norm, "/"), "..")
 }
 
-func (p *CodeSearchProvider) runGitGrep(parentCtx context.Context, cmdArgs []string) (string, string, error) {
+func (p *CodeSearchProvider) runGitGrep(parentCtx context.Context, cmdArgs []string, visit func([]byte)) (bool, string, error) {
 	ctx, cancel := context.WithTimeout(parentCtx, gitGrepTimeout)
 	defer cancel()
 
-	if p.FileReader.Runner != nil {
-		stdout, stderr, err := p.FileReader.Runner.RunGrep(ctx, p.FileReader.RepoDir, cmdArgs...)
-		if ctx.Err() != nil && err != nil {
-			return "", "", ctx.Err()
-		}
-		return stdout, stderr, err
+	runner := p.FileReader.Runner
+	if runner == nil {
+		runner = gitcmd.New(1)
 	}
-
-	cmd := exec.CommandContext(ctx, "git", cmdArgs...)
-	cmd.Dir = p.FileReader.RepoDir
-
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-
-	err := cmd.Run()
-	if ctx.Err() != nil && err != nil && cmd.ProcessState != nil && cmd.ProcessState.ExitCode() == -1 {
-		return "", "", ctx.Err()
-	}
-	return stdout.String(), stderr.String(), err
+	return runner.StreamGrep(ctx, p.FileReader.RepoDir, visit, cmdArgs...)
 }
 
 func (p *CodeSearchProvider) gitGrep(ctx context.Context, searchText string, caseSensitive bool, usePerlRegexp bool, pathspec []string) (string, error) {
@@ -186,7 +173,11 @@ func (p *CodeSearchProvider) gitGrep(ctx context.Context, searchText string, cas
 		return "Error: ref must not start with '-'", nil
 	}
 
-	outStr, errStr, err := p.runGitGrep(ctx, cmdArgs)
+	var results grepResults
+	visit := func(line []byte) {
+		results.add(line, searchText, p.FileReader.Ref != "", usePerlRegexp)
+	}
+	hasOutput, errStr, err := p.runGitGrep(ctx, cmdArgs, visit)
 
 	// Non-git directory: `git grep` exits 128 with "not a git repository".
 	// `ocr scan` supports plain directories, so retry in --no-index mode, which
@@ -194,7 +185,8 @@ func (p *CodeSearchProvider) gitGrep(ctx context.Context, searchText string, cas
 	// Ref-based search needs a real repo, so it is not retried.
 	if err != nil && p.FileReader.Ref == "" && isNotGitRepoError(err, errStr) {
 		cmdArgs = p.buildGrepArgs(searchText, caseSensitive, usePerlRegexp, true, pathspec)
-		outStr, errStr, err = p.runGitGrep(ctx, cmdArgs)
+		results = grepResults{}
+		hasOutput, errStr, err = p.runGitGrep(ctx, cmdArgs, visit)
 	}
 
 	if err != nil {
@@ -204,12 +196,12 @@ func (p *CodeSearchProvider) gitGrep(ctx context.Context, searchText string, cas
 		if errors.Is(err, context.Canceled) {
 			return "", err
 		}
-		if outStr == "" {
-			var exitErr *exec.ExitError
-			exitCode := -1
-			if errors.As(err, &exitErr) {
-				exitCode = exitErr.ExitCode()
-			}
+		var exitErr *exec.ExitError
+		exitCode := -1
+		if errors.As(err, &exitErr) {
+			exitCode = exitErr.ExitCode()
+		}
+		if !hasOutput || exitCode != 1 {
 			if errStr == "" && exitCode == 1 {
 				return CodeSearchNoMatches(usePerlRegexp), nil
 			}
@@ -224,70 +216,14 @@ func (p *CodeSearchProvider) gitGrep(ctx context.Context, searchText string, cas
 		}
 	}
 
-	lines := strings.Split(strings.TrimRight(outStr, "\n"), "\n")
-
-	type match struct {
-		lineNum   int
-		content   string
-		excerpted bool
-	}
-	fileMatches := make(map[string][]match)
-	var fileOrder []string
-	seen := make(map[string]bool)
-
-	hasRef := p.FileReader.Ref != ""
-	splitN := 4
-	offset := 0
-	if hasRef {
-		splitN = 5
-		offset = 1
-	}
-
-	matchCount := 0
-	truncated := false
-	matchedFiles := make(map[string]bool)
-	for _, line := range lines {
-		if line == "" {
-			continue
-		}
-		parts := strings.SplitN(line, ":", splitN)
-		if len(parts) < splitN {
-			continue
-		}
-		fname := parts[offset]
-		ln, parseErr := strconv.Atoi(parts[offset+1])
-		if parseErr != nil {
-			continue
-		}
-		// Count every file with a text match, including those beyond the render
-		// budget, so the truncation note can report the true matched-file count.
-		matchedFiles[fname] = true
-		if matchCount >= gitGrepMaxCount {
-			truncated = true
-			continue
-		}
-		text := parts[offset+3]
-		column, err := strconv.Atoi(parts[offset+2])
-		if err != nil || column < 1 || column-1 > len(text) {
-			continue
-		}
-		snippet := searchSnippet(text, searchText, column-1, usePerlRegexp)
-		if !seen[fname] {
-			seen[fname] = true
-			fileOrder = append(fileOrder, fname)
-		}
-		fileMatches[fname] = append(fileMatches[fname], match{lineNum: ln, content: snippet, excerpted: len(snippet) < len(text)})
-		matchCount++
-	}
-
 	var sb strings.Builder
-	if truncated {
-		sb.WriteString(fmt.Sprintf("Note: Showing the first %d matches across %d matching files. Some files are partially shown or omitted entirely. Narrow file_patterns to see the rest.\n", gitGrepMaxCount, len(matchedFiles)))
+	if results.count > gitGrepMaxCount {
+		sb.WriteString(fmt.Sprintf("Note: Showing the first %d matches across %d matching files. Some files are partially shown or omitted entirely. Narrow file_patterns to see the rest.\n", gitGrepMaxCount, len(results.files)))
 	}
 
 	var hintShown bool
-	for _, path := range fileOrder {
-		matches := fileMatches[path]
+	for _, path := range results.order {
+		matches := results.files[path]
 		sb.WriteString(fmt.Sprintf("File: %s\nMatch lines: %d\n", path, len(matches)))
 		for _, m := range matches {
 			fmt.Fprintf(&sb, "%d|%s\n", m.lineNum, m.content)
@@ -306,14 +242,65 @@ func (p *CodeSearchProvider) gitGrep(ctx context.Context, searchText string, cas
 	return sb.String(), nil
 }
 
-func searchSnippet(line, query string, first int, usePerlRegexp bool) string {
+type grepMatch struct {
+	lineNum   int
+	content   string
+	excerpted bool
+}
+
+type grepResults struct {
+	files map[string][]grepMatch
+	order []string
+	count int
+}
+
+func (r *grepResults) add(line []byte, query string, hasRef, usePerlRegexp bool) {
+	if hasRef {
+		_, line, _ = bytes.Cut(line, []byte(":"))
+	}
+	path, line, _ := bytes.Cut(line, []byte(":"))
+	number, line, _ := bytes.Cut(line, []byte(":"))
+	col, text, ok := bytes.Cut(line, []byte(":"))
+	if !ok {
+		return
+	}
+	ln, err := strconv.Atoi(string(number))
+	if err != nil {
+		return
+	}
+	column, err := strconv.Atoi(string(col))
+	if err != nil || column < 1 || column-1 > len(text) {
+		return
+	}
+
+	// Keep counting files after the render limit, without copying every path.
+	if r.files == nil {
+		r.files = make(map[string][]grepMatch)
+	}
+	r.count++
+	if r.count > gitGrepMaxCount {
+		if _, seen := r.files[string(path)]; !seen {
+			r.files[string(path)] = nil
+		}
+		return
+	}
+
+	name := string(path)
+	if len(r.files[name]) == 0 {
+		r.order = append(r.order, name)
+	}
+	snippet := searchSnippet(text, query, column-1, usePerlRegexp)
+	r.files[name] = append(r.files[name], grepMatch{lineNum: ln, content: snippet, excerpted: len(snippet) < len(text)})
+}
+
+func searchSnippet(line []byte, query string, first int, usePerlRegexp bool) string {
 	if len(line) <= maxSearchRowBytes {
-		return line
+		return string(line)
 	}
 	width := 0
 	if !usePerlRegexp {
 		for range query {
-			_, size := utf8.DecodeRuneInString(line[first+width:])
+			_, size := utf8.DecodeRune(line[first+width:])
 			width += size
 		}
 	}
@@ -327,7 +314,7 @@ func searchSnippet(line, query string, first int, usePerlRegexp bool) string {
 	for end < len(line) && end > first && end != matchEnd && !utf8.RuneStart(line[end]) {
 		end--
 	}
-	return line[start:end]
+	return string(line[start:end])
 }
 
 func trimGitUsage(stderr string, exitCode int) string {
