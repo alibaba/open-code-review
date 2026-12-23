@@ -330,6 +330,79 @@ func TestGrepResultsIncompleteRecords(t *testing.T) {
 	}
 }
 
+func TestGrepResultsPostLimitAccounting(t *testing.T) {
+	var results grepResults
+	for i := 1; i <= gitGrepMaxCount; i++ {
+		line := fmt.Sprintf("HEAD:a:%d:1:needle", i)
+		results.add([]byte(line), "needle", true, false)
+	}
+	if results.count != gitGrepMaxCount || len(results.files) != 1 || len(results.order) != 1 {
+		t.Fatalf("exact limit state mismatch: count=%d files=%d order=%v", results.count, len(results.files), results.order)
+	}
+
+	results.add([]byte("HEAD:z:1:foo:1:1:needle"), "needle", true, false)
+	if results.count <= gitGrepMaxCount || len(results.files) != 2 || !slices.Equal(results.order, []string{"a"}) {
+		t.Fatalf("post-limit colon path not counted: count=%d files=%d order=%v", results.count, len(results.files), results.order)
+	}
+
+	// Duplicate post-limit hits and malformed records must not increase the file count.
+	for _, line := range []string{"HEAD:z:1:foo:2:1:needle", "HEAD:bad:1:2", "HEAD:bad:x:1:needle"} {
+		results.add([]byte(line), "needle", true, false)
+	}
+	if len(results.files) != 2 || !slices.Equal(results.order, []string{"a"}) {
+		t.Fatalf("unexpected post-limit file count: files=%v order=%v", results.files, results.order)
+	}
+}
+
+func TestGitGrep_CommitMode_PostLimitColonPath(t *testing.T) {
+	createCommit := func(t *testing.T, dir, secondPath string) string {
+		t.Helper()
+		gitPipe := func(stdin string, args ...string) string {
+			t.Helper()
+			cmd := exec.Command("git", args...)
+			cmd.Dir = dir
+			cmd.Stdin = strings.NewReader(stdin)
+			out, err := cmd.CombinedOutput()
+			if err != nil {
+				t.Fatalf("git %v: %v\n%s", args, err, out)
+			}
+			return strings.TrimSpace(string(out))
+		}
+		blobA := gitPipe(strings.Repeat("needle\n", gitGrepMaxCount), "hash-object", "-w", "--stdin")
+		blobZ := gitPipe("needle\n", "hash-object", "-w", "--stdin")
+		treeSpec := fmt.Sprintf("100644 blob %s\ta\n100644 blob %s\t%s\n", blobA, blobZ, secondPath)
+		tree := gitPipe(treeSpec, "mktree")
+		return gitPipe("fixture\n", "-c", "user.name=Test", "-c", "user.email=test@test.com", "commit-tree", tree)
+	}
+
+	var outputs [2]string
+	for i, secondPath := range []string{"z:1:foo", "z"} {
+		t.Run(secondPath, func(t *testing.T) {
+			dir := setupTestRepo(t)
+			commit := createCommit(t, dir, secondPath)
+			search := NewCodeSearch(&FileReader{RepoDir: dir, Ref: commit, Mode: ModeCommit, Runner: gitcmd.New(1)})
+			got, err := search.gitGrep(t.Context(), "needle", true, false, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			const wantPrefix = "Note: Showing the first 100 matches across 2 matching files."
+			if !strings.HasPrefix(got, wantPrefix) {
+				t.Fatalf("missing truncation notice:\n%s", got)
+			}
+			if !strings.Contains(got, "File: a\nMatch lines: 100\n") || strings.Contains(got, "File: z") {
+				t.Fatalf("unexpected file sections:\n%s", got)
+			}
+			if count := strings.Count(got, "|needle\n"); count != gitGrepMaxCount {
+				t.Fatalf("rendered %d matches, want %d", count, gitGrepMaxCount)
+			}
+			outputs[i] = got
+		})
+	}
+	if outputs[0] != outputs[1] {
+		t.Fatalf("colon path output diverged from control:\n--- colon ---\n%s\n--- control ---\n%s", outputs[0], outputs[1])
+	}
+}
+
 func BenchmarkGitGrep(b *testing.B) {
 	for _, files := range []int{10, 100, 300} {
 		dir := b.TempDir()

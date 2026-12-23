@@ -262,9 +262,14 @@ func (r *grepResults) add(line []byte, query string, hasRef, usePerlRegexp bool)
 	if err != nil {
 		return
 	}
-	column, err := strconv.Atoi(string(col))
-	if err != nil || column < 1 || column-1 > len(text) {
-		return
+	// Once the render budget is full, column is unused; skipping it keeps
+	// post-limit file counting and truncation working for colon-containing paths.
+	var column int
+	if r.count < gitGrepMaxCount {
+		column, err = strconv.Atoi(string(col))
+		if err != nil || column < 1 || column-1 > len(text) {
+			return
+		}
 	}
 
 	// Keep counting files after the render limit, without copying every path.
