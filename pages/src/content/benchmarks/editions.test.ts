@@ -25,6 +25,9 @@ it('exposes only the latest edition and its highest F1 to the homepage', () => {
 it.each(editions)('uses the same edition, result and usage fields in $id', edition => {
   const keys = (value: object) => Object.keys(value).sort();
   expect(keys(edition)).toEqual(keys(v1));
+  expect(edition.judge_model).toMatch(/\S/);
+  expect(['default', 'custom']).toContain(edition.judge_prompt);
+  expect(['default', 'custom']).toContain(edition.judge_parameters);
   for (const row of edition.rows) {
     expect(keys(row)).toEqual(keys(v1.rows[0]));
     expect(keys(row.usage)).toEqual(keys(v1.rows[0].usage));

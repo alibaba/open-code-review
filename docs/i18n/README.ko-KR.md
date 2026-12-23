@@ -57,6 +57,8 @@ Open Code Review는 AI 기반 코드 리뷰 CLI 도구입니다. Alibaba Group�
 
 코드 리뷰 품질을 평가하기 위해 [AACR-Bench](https://open-codereview.ai/benchmark)를 사용합니다. 이 벤치마크는 다양한 프로그래밍 언어로 작성된 오픈 소스 프로젝트의 실제 풀 리퀘스트를 대상으로 합니다. 데이터셋에는 개발자가 작성한 리뷰 댓글과 여러 AI 모델이 생성한 리뷰 댓글을 모두 정제하여 수록했습니다. 결함에 붙인 주석은 시니어 엔지니어들이 교차 검증합니다.
 
+AACR-Bench v2.1에서는 **Claude Sonnet 5.5**를 판정 모델로 사용하며, AACR-Bench에서 제공하는 기본 프롬프트와 매개변수를 그대로 적용합니다. 버전별 평가 세부 정보는 [벤치마크 순위표](https://open-codereview.ai/benchmark)에서 확인할 수 있습니다.
+
 <a href="https://huggingface.co/datasets/Alibaba-Aone/aacr-bench"><img src="https://huggingface.co/favicon.ico" alt="Hugging Face" width="20" height="20" /> Hugging Face에서 AACR-Bench 데이터셋 살펴보기</a>.
 
 | 지표 | 측정 내용 | 중요한 이유 |

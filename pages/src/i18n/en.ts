@@ -85,6 +85,8 @@ export const en = {
   'benchmark.leaderboard': 'Leaderboard',
   'benchmark.edition': 'Edition',
   'benchmark.latest': 'Latest',
+  'benchmark.judgeModel': 'Judge model:',
+  'benchmark.judgeDefaults': 'AACR-Bench default prompt and parameters',
   'benchmark.bestScore': 'Highest F1',
   'benchmark.title': 'Cross-Validated by 80+ Senior Engineers',
   'benchmark.subtitle': 'A real-world CodeReview benchmark selecting from 50 popular open-source repositories, comprising 200 real PullRequests, covering 10 programming languages, diverse issue types, and varying changeset sizes.',

@@ -57,6 +57,8 @@ Truy cập [trang web chính thức](https://open-codereview.ai) để biết th
 
 Chúng tôi sử dụng [AACR-Bench](https://open-codereview.ai/benchmark) để đánh giá chất lượng rà soát mã trên các pull request thực tế từ những dự án mã nguồn mở dùng nhiều ngôn ngữ lập trình khác nhau. Bộ dữ liệu tập hợp cả nhận xét rà soát do lập trình viên viết và nhận xét do nhiều mô hình AI tạo ra. Nhận xét từ cả hai nguồn đều được làm sạch, còn phần chú thích lỗi được các kỹ sư giàu kinh nghiệm kiểm chứng chéo.
 
+Với AACR-Bench v2.1, chúng tôi dùng **Claude Sonnet 5.5** làm mô hình chấm điểm, với câu lệnh và tham số mặc định do AACR-Bench cung cấp. Xem [bảng xếp hạng](https://open-codereview.ai/benchmark) để biết chi tiết đánh giá của từng phiên bản.
+
 <a href="https://huggingface.co/datasets/Alibaba-Aone/aacr-bench"><img src="https://huggingface.co/favicon.ico" alt="Hugging Face" width="20" height="20" /> Khám phá bộ dữ liệu AACR-Bench trên Hugging Face</a>.
 
 | Chỉ số | Đo lường điều gì | Vì sao quan trọng |

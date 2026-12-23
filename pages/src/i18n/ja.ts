@@ -89,6 +89,8 @@ export const ja: TranslationKeys = {
   'benchmark.leaderboard': 'ランキング',
   'benchmark.edition': '評価版',
   'benchmark.latest': '最新',
+  'benchmark.judgeModel': '判定モデル：',
+  'benchmark.judgeDefaults': 'AACR-Bench のデフォルトのプロンプトとパラメータを使用',
   'benchmark.bestScore': '最高 F1',
   'benchmark.title': '80名以上のシニアエンジニアによるクロスバリデーション',
   'benchmark.subtitle': '50の人気オープンソースリポジトリから選定した200の実PullRequestを含む、10のプログラミング言語、多様な問題タイプ、様々な変更規模をカバーする実世界のCodeReviewベンチマーク。',

@@ -87,6 +87,8 @@ export const ru: TranslationKeys = {
   'benchmark.leaderboard': 'Таблица результатов',
   'benchmark.edition': 'Версия',
   'benchmark.latest': 'Последняя',
+  'benchmark.judgeModel': 'Модель-судья:',
+  'benchmark.judgeDefaults': 'Промпт и параметры AACR-Bench по умолчанию',
   'benchmark.bestScore': 'Лучший F1',
   'benchmark.title': 'Бенчмарк проверили более 80 ведущих инженеров',
   'benchmark.subtitle': 'В основе бенчмарка лежат 200 реальных пул-реквестов из 50 популярных open-source-проектов. Они охватывают 10 языков программирования, разные категории проблем и изменения разного масштаба.',
