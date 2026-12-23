@@ -75,6 +75,16 @@ func Compare(before, after []model.LlmComment, afterManifest *RunManifest) Compa
 	return res
 }
 
+// ComparisonManifest keeps an unfinished run without a final manifest distinct
+// from a completed legacy run. Neither a running nor an aborted run has judged
+// a file merely because its journal exists.
+func ComparisonManifest(manifest *RunManifest, running, aborted bool) *RunManifest {
+	if manifest == nil && (running || aborted) {
+		return &RunManifest{}
+	}
+	return manifest
+}
+
 // findingKey identifies a finding across runs by what it is about, not where it
 // sits: path, category and the offending snippet. Line numbers are deliberately
 // absent so a finding that merely drifted down the file still matches.
