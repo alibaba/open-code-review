@@ -313,7 +313,7 @@ script:
   - |
     ocr review \
       --background "$CI_MERGE_REQUEST_TITLE" \
-      --from "origin/$CI_MERGE_REQUEST_TARGET_BRANCH_NAME" \
+      --from "$CI_MERGE_REQUEST_DIFF_BASE_SHA" \
       --to "${CI_COMMIT_SHA}" \
       --format json --audience agent
 ```
@@ -326,7 +326,7 @@ GitHub Actions ile aynı seçenekleri kullanın: projeye özgü dosya için `--r
 script:
   - |
     ocr review --rule ./my-rules.json --concurrency 5 \
-      --from "origin/$CI_MERGE_REQUEST_TARGET_BRANCH_NAME" \
+      --from "$CI_MERGE_REQUEST_DIFF_BASE_SHA" \
       --to "${CI_COMMIT_SHA}"
 ```
 
