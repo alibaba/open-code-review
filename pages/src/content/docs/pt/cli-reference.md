@@ -85,6 +85,7 @@ ocr review --commit HEAD | gh issue comment 123 --body-file -
 | `ocr session rm <id>`                      | `ocr session delete <id>`, `ocr session remove <id>` | Apaga uma sessão de revisão salva.                                            |
 | `ocr viewer`                               | —                                                    | Abre a interface web local das sessões de revisão anteriores (`localhost:5483`). |
 | `ocr version`                              | —                                                    | Mostra a versão, o commit, a plataforma, a data do build e a URL do GitHub.   |
+| `ocr update`                              | —                                                    | Atualiza a instalação npm global ou Homebrew invocada e verifica o resultado. |
 
 `ocr` e `ocr -h` mostram o uso geral. Cada subcomando também aceita
 `-h` / `--help`.
@@ -788,6 +789,24 @@ ocr -V
 Mostra a versão gravada no momento do build, o commit Git curto (quando
 presente), a plataforma (`<GOOS>/<GOARCH>`), a data do build (quando presente)
 e a URL do GitHub (`https://github.com/alibaba/open-code-review`).
+
+## `ocr update` {#ocr-update}
+
+```text
+ocr update
+```
+
+Atualiza apenas a cópia do `ocr` que foi invocada, pelo gerenciador de pacotes que a controla, e verifica o resultado executando `ocr version` pela mesma entrada.
+
+| Instalação | O que o comando faz |
+| --- | --- |
+| npm global | Executa `npm install -g @alibaba-group/open-code-review@latest` no ambiente npm que controla esta cópia. |
+| Homebrew | Executa `brew upgrade open-code-review` pela instalação do Homebrew que controla esta cópia. |
+| Script de instalação, download manual, build do código-fonte ou origem desconhecida | Não altera nenhum arquivo e aponta para as [instruções de instalação manual](../installation/). |
+
+O comando ignora a verificação de atualização em segundo plano do wrapper npm nesta invocação e impede atualizações simultâneas da mesma instalação. `OCR_NO_UPDATE` e `OCR_UPDATE_INTERVAL` continuam a controlar apenas as verificações em segundo plano. Não aceita flags.
+
+Sai com `0` após uma atualização verificada ou quando o canal informa que não há versão mais nova, e com `1` para instalação não suportada, comando com falha ou resultado que não pode ser verificado.
 
 ## ocr completion {#ocr-completion}
 

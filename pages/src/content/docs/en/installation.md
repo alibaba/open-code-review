@@ -29,6 +29,10 @@ background and upgrades automatically when an update is found, without
 affecting the current review. There's an 18-minute cooldown between checks,
 tunable with `OCR_UPDATE_INTERVAL` (minutes).
 
+To update on demand and verify the result, run `ocr update`. It upgrades only
+the npm copy that the invoked `ocr` command belongs to. `OCR_NO_UPDATE` and
+`OCR_UPDATE_INTERVAL` still govern background checks only.
+
 To turn off auto-updates, set `OCR_NO_UPDATE` to any non-empty value:
 
 ```bash
@@ -56,6 +60,10 @@ To upgrade later:
 ```bash
 brew upgrade open-code-review
 ```
+
+You can also run `ocr update`. It upgrades the Homebrew installation that owns
+the invoked `ocr` command and verifies the new version through the same entry
+point.
 
 ## Install script (curl | sh)
 

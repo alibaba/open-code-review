@@ -8,6 +8,10 @@ const os = require("os");
 const { EventEmitter } = require("events");
 
 const { launcherExitCode, installSignalHandlers } = require("./ocr");
+const {
+  classifyUpdateInvocation,
+} = require("./ocr");
+const { parseNpmViewVersion, runExplicitUpdate } = require("../scripts/update");
 
 // Normal exits pass the child's status through unchanged.
 assert.strictEqual(launcherExitCode({ status: 0 }), 0);
@@ -79,6 +83,252 @@ const {
   BINARY_FILENAME,
   getPlatformPackageName,
 } = require("../scripts/platform");
+
+
+// `ocr update` is handled by the npm launcher for global npm installs; other
+// update invocations are forwarded to the native binary. Both skip the
+// background update check. `--color` is the only global flag that may appear
+// before or after the subcommand.
+assert.strictEqual(classifyUpdateInvocation(["update"]), "run");
+assert.strictEqual(classifyUpdateInvocation(["update", "--help"]), "forward");
+assert.strictEqual(classifyUpdateInvocation(["update", "extra"]), "forward");
+assert.strictEqual(classifyUpdateInvocation(["--color", "never", "update"]), "run");
+assert.strictEqual(classifyUpdateInvocation(["--color=never", "update"]), "run");
+assert.strictEqual(classifyUpdateInvocation(["update", "--color=never"]), "run");
+assert.strictEqual(classifyUpdateInvocation(["update", "--color", "never"]), "run");
+assert.strictEqual(classifyUpdateInvocation(["--color", "never", "update", "--help"]), "forward");
+assert.strictEqual(classifyUpdateInvocation(["update", "--color"]), "forward");
+assert.strictEqual(classifyUpdateInvocation(["--color"]), null);
+assert.strictEqual(classifyUpdateInvocation(["--help"]), null);
+assert.strictEqual(classifyUpdateInvocation(["--version"]), null);
+assert.strictEqual(classifyUpdateInvocation(["review"]), null);
+assert.strictEqual(classifyUpdateInvocation([]), null);
+console.log("ocr launcher update classification tests passed");
+
+assert.strictEqual(parseNpmViewVersion('"1.15.0"\n'), "1.15.0");
+assert.strictEqual(parseNpmViewVersion("1.15.0\n"), "1.15.0");
+assert.strictEqual(parseNpmViewVersion("npm notice\n1.15.0-rc.1\n"), "1.15.0-rc.1");
+assert.strictEqual(parseNpmViewVersion(""), null);
+assert.strictEqual(parseNpmViewVersion("no version here"), null);
+console.log("ocr update npm view parsing tests passed");
+
+const UPDATE_MANUAL_URL = "https://open-codereview.ai/docs/installation";
+const UPDATE_PACKAGE = "@alibaba-group/open-code-review";
+
+function createNpmUpdateFixture() {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "ocr-update-test-"));
+  const home = path.join(root, "home");
+  const globalRoot = path.join(root, "lib", "node_modules");
+  const packageRoot = path.join(globalRoot, ...UPDATE_PACKAGE.split("/"));
+  const entry = path.join(packageRoot, "bin", "ocr.js");
+  const npm = path.join(root, "bin", "npm");
+  fs.mkdirSync(path.dirname(entry), { recursive: true });
+  fs.mkdirSync(home, { recursive: true });
+  fs.mkdirSync(path.dirname(npm), { recursive: true });
+  fs.writeFileSync(entry, "#!/usr/bin/env node\n");
+  fs.writeFileSync(
+    path.join(packageRoot, "package.json"),
+    JSON.stringify({ name: UPDATE_PACKAGE, version: "1.14.0" })
+  );
+  fs.writeFileSync(npm, "#!/bin/sh\nexit 0\n");
+  fs.chmodSync(npm, 0o755);
+  return { root, home, globalRoot, packageRoot, entry, npm };
+}
+
+function createFakeNpmRunner(fixture, options = {}) {
+  const calls = [];
+  const state = {
+    version: options.startVersion || "1.14.0",
+    target: options.targetVersion || "1.15.0",
+    installCalls: 0,
+  };
+  const entry = options.entry || fixture.entry;
+  function ok(stdout = "") {
+    return { status: 0, stdout, stderr: "", error: null };
+  }
+  function fail(message, status = 1, stderr = "") {
+    return { status, stdout: "", stderr, error: new Error(message) };
+  }
+  function run(command, args) {
+    calls.push([command, ...args]);
+    const key = args.join(" ");
+    if (key === "root -g") {
+      if (options.npmUnavailable) return fail("spawn npm ENOENT", null);
+      return ok((options.reportedGlobalRoot || fixture.globalRoot) + "\n");
+    }
+    if (command === fixture.npm && args[0] === "view" && args[1] === UPDATE_PACKAGE + "@latest") {
+      if (options.viewFails) return fail("network error", 1, "npm ERR! network\n");
+      return ok(options.viewOutput !== undefined ? options.viewOutput : '"' + state.target + '"\n');
+    }
+    if (
+      command === fixture.npm &&
+      args[0] === "install" &&
+      args[1] === "-g" &&
+      args[2] === UPDATE_PACKAGE + "@latest"
+    ) {
+      state.installCalls += 1;
+      if (options.installFails) return fail("install failed", 1, "npm ERR! EACCES\n");
+      if (!options.installStalls) state.version = state.target;
+      return ok("changed 1 package\n");
+    }
+    if (command === process.execPath && args[0] === entry && args[1] === "version") {
+      return ok("open-code-review v" + state.version + " (abc1234) linux/x64\n");
+    }
+    return fail("unexpected command: " + command + " " + key, null);
+  }
+  return { run, calls, state };
+}
+
+function runUpdateWithFake(fixture, runnerOptions = {}, updateOptions = {}) {
+  const fake = createFakeNpmRunner(fixture, runnerOptions);
+  let stdout = "";
+  let stderr = "";
+  const code = runExplicitUpdate(
+    Object.assign(
+      {
+        entry: fixture.entry,
+        node: process.execPath,
+        home: fixture.home,
+        stdout: { write: (chunk) => { stdout += chunk; } },
+        stderr: { write: (chunk) => { stderr += chunk; } },
+        run: fake.run,
+      },
+      updateOptions
+    )
+  );
+  return { code, stdout, stderr, calls: fake.calls, state: fake.state };
+}
+
+function testNpmUpdateSuccess() {
+  const fixture = createNpmUpdateFixture();
+  const stateDir = path.join(fixture.home, ".opencodereview");
+  fs.mkdirSync(stateDir, { recursive: true });
+  fs.writeFileSync(path.join(stateDir, "update-available"), JSON.stringify({ version: "1.15.0", pkg: UPDATE_PACKAGE }));
+  const result = runUpdateWithFake(fixture);
+  assert.strictEqual(result.code, 0, `stderr: ${result.stderr}`);
+  assert.strictEqual(
+    result.stdout,
+    "Current version: 1.14.0\nInstall method: npm\n\n" +
+      "Updating OpenCodeReview via npm...\n\n" +
+      "Successfully updated OpenCodeReview from v1.14.0 to v1.15.0.\n"
+  );
+  assert.strictEqual(result.stderr, "");
+  assert.strictEqual(result.state.installCalls, 1);
+  const install = result.calls.filter(([command, ...args]) => command === fixture.npm && args[0] === "install");
+  assert.strictEqual(install.length, 1);
+  assert.deepStrictEqual(install[0].slice(1), ["install", "-g", UPDATE_PACKAGE + "@latest"]);
+  const versionCalls = result.calls.filter(([command, ...args]) => command === process.execPath && args[1] === "version");
+  assert.strictEqual(versionCalls.length, 2, "current and verified versions come from the entry point");
+  assert.strictEqual(fs.existsSync(path.join(stateDir, "update-available")), false, "stale update hint removed");
+  assert.strictEqual(fs.existsSync(path.join(stateDir, "update.lock")), false, "update lock released");
+  return fixture;
+}
+
+function testNpmUpdateAlreadyUpToDate() {
+  const fixture = createNpmUpdateFixture();
+  const same = runUpdateWithFake(fixture, { startVersion: "1.15.0", targetVersion: "1.15.0" });
+  assert.strictEqual(same.code, 0, `stderr: ${same.stderr}`);
+  assert.strictEqual(
+    same.stdout,
+    "Current version: 1.15.0\nInstall method: npm\n\nOpenCodeReview is already up to date (v1.15.0).\n"
+  );
+  assert.strictEqual(same.state.installCalls, 0, "no reinstall when the channel has no newer version");
+
+  const ahead = runUpdateWithFake(fixture, { startVersion: "1.16.0", targetVersion: "1.15.0" });
+  assert.strictEqual(ahead.code, 0, `stderr: ${ahead.stderr}`);
+  assert.strictEqual(
+    ahead.stdout,
+    "Current version: 1.16.0\nInstall method: npm\n\n" +
+      "OpenCodeReview is already up to date (v1.16.0; npm latest is v1.15.0).\n"
+  );
+  assert.strictEqual(ahead.state.installCalls, 0, "no downgrade to an older npm latest");
+}
+
+function testNpmUpdateUnsupportedInstall() {
+  const fixture = createNpmUpdateFixture();
+  const local = runUpdateWithFake(fixture, {
+    reportedGlobalRoot: path.join(fixture.root, "other", "node_modules"),
+  });
+  assert.strictEqual(local.code, 1);
+  assert.strictEqual(local.stdout, "Current version: 1.14.0\nInstall method: unknown\n\n");
+  assert.ok(local.stderr.startsWith("Error: ocr update only supports global npm and Homebrew installations; nothing was changed.\n"));
+  assert.ok(local.stderr.includes("not inside the global npm prefix reported by npm"));
+  assert.ok(local.stderr.includes("Update it manually: " + UPDATE_MANUAL_URL));
+  assert.strictEqual(local.state.installCalls, 0);
+
+  const unavailable = runUpdateWithFake(fixture, { npmUnavailable: true });
+  assert.strictEqual(unavailable.code, 1);
+  assert.ok(unavailable.stderr.includes("The npm that owns this copy could not be run."));
+  assert.ok(unavailable.stderr.includes("Update it manually: " + UPDATE_MANUAL_URL));
+
+  // A checkout or copied launcher that is not inside node_modules is not an
+  // npm installation and is never updated.
+  const checkout = createNpmUpdateFixture();
+  const checkoutEntry = path.join(checkout.root, "bin", "ocr.js");
+  fs.mkdirSync(path.dirname(checkoutEntry), { recursive: true });
+  fs.writeFileSync(checkoutEntry, "#!/usr/bin/env node\n");
+  fs.writeFileSync(path.join(checkout.root, "package.json"), JSON.stringify({ name: UPDATE_PACKAGE }));
+  const plain = runUpdateWithFake(checkout, {}, { entry: checkoutEntry });
+  assert.strictEqual(plain.code, 1);
+  assert.ok(plain.stderr.includes("This copy is not installed as an npm package."));
+  assert.ok(plain.stderr.includes("Update it manually: " + UPDATE_MANUAL_URL));
+}
+
+function testNpmUpdateFailures() {
+  const viewFixture = createNpmUpdateFixture();
+  const viewFailed = runUpdateWithFake(viewFixture, { viewFails: true });
+  assert.strictEqual(viewFailed.code, 1);
+  assert.ok(viewFailed.stderr.includes("could not determine the latest version from npm; nothing was changed."));
+  assert.ok(viewFailed.stderr.includes("npm ERR! network"));
+  assert.ok(viewFailed.stderr.includes("Update it manually: " + UPDATE_MANUAL_URL));
+  assert.strictEqual(viewFailed.state.installCalls, 0);
+
+  const installFixture = createNpmUpdateFixture();
+  const installFailed = runUpdateWithFake(installFixture, { installFails: true });
+  assert.strictEqual(installFailed.code, 1);
+  assert.ok(installFailed.stderr.includes("npm install -g @alibaba-group/open-code-review@latest failed"));
+  assert.ok(installFailed.stderr.includes("npm ERR! EACCES"));
+  assert.ok(installFailed.stderr.includes("Update it manually: " + UPDATE_MANUAL_URL));
+  assert.strictEqual(fs.existsSync(path.join(installFixture.home, ".opencodereview", "update.lock")), false);
+
+  const stalledFixture = createNpmUpdateFixture();
+  const stalled = runUpdateWithFake(stalledFixture, { installStalls: true });
+  assert.strictEqual(stalled.code, 1);
+  assert.ok(stalled.stderr.includes("could not be verified"));
+  assert.ok(stalled.stderr.includes("instead of v1.15.0"));
+  assert.ok(stalled.stderr.includes("Update it manually: " + UPDATE_MANUAL_URL));
+  assert.strictEqual(fs.existsSync(path.join(stalledFixture.home, ".opencodereview", "update.lock")), false);
+}
+
+function testNpmUpdateLocking() {
+  const heldFixture = createNpmUpdateFixture();
+  const stateDir = path.join(heldFixture.home, ".opencodereview");
+  fs.mkdirSync(stateDir, { recursive: true });
+  fs.writeFileSync(path.join(stateDir, "update.lock"), String(process.pid));
+  const held = runUpdateWithFake(heldFixture);
+  assert.strictEqual(held.code, 1);
+  assert.strictEqual(held.stdout, "Current version: 1.14.0\nInstall method: npm\n\n");
+  assert.ok(held.stderr.includes("another update is already in progress"));
+  assert.strictEqual(held.state.installCalls, 0, "concurrent update must not start npm install");
+
+  // A lock left behind by a dead process is reclaimed.
+  const staleFixture = createNpmUpdateFixture();
+  const staleDir = path.join(staleFixture.home, ".opencodereview");
+  fs.mkdirSync(staleDir, { recursive: true });
+  fs.writeFileSync(path.join(staleDir, "update.lock"), "not-a-pid");
+  const reclaimed = runUpdateWithFake(staleFixture);
+  assert.strictEqual(reclaimed.code, 0, `stderr: ${reclaimed.stderr}`);
+  assert.strictEqual(reclaimed.state.installCalls, 1);
+  assert.strictEqual(fs.existsSync(path.join(staleDir, "update.lock")), false);
+}
+
+testNpmUpdateSuccess();
+testNpmUpdateAlreadyUpToDate();
+testNpmUpdateUnsupportedInstall();
+testNpmUpdateFailures();
+testNpmUpdateLocking();
+console.log("ocr update npm command tests passed");
+
 
 // Windows keeps an executable's image mapped for a short while after the
 // process that ran it has exited, so removing it straight away fails with
@@ -288,6 +538,172 @@ async function runWithTeardown(fixture, body, remove = removeWithRetries) {
   return failure;
 }
 
+
+function createUpdateLauncherFixture() {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "ocr-update-launcher-"));
+  const home = path.join(root, "home");
+  const globalRoot = path.join(root, "lib", "node_modules");
+  const packageRoot = path.join(globalRoot, ...UPDATE_PACKAGE.split("/"));
+  const platformName = getPlatformPackageName();
+  assert.ok(platformName, `unsupported test platform: ${process.platform}-${process.arch}`);
+  const platformRoot = path.join(globalRoot, ...platformName.split("/"));
+  const entry = path.join(packageRoot, "bin", "ocr.js");
+  const versionFile = path.join(root, "version.txt");
+  const installLog = path.join(root, "npm-install.log");
+
+  for (const relativePath of [
+    "bin/ocr.js",
+    "scripts/platform.js",
+    "scripts/version.js",
+    "scripts/update.js",
+    "scripts/install.js",
+    "package.json",
+  ]) {
+    const destination = path.join(packageRoot, relativePath);
+    fs.mkdirSync(path.dirname(destination), { recursive: true });
+    fs.copyFileSync(path.join(__dirname, "..", relativePath), destination);
+  }
+
+  fs.mkdirSync(home, { recursive: true });
+  fs.mkdirSync(path.join(root, "bin"), { recursive: true });
+  fs.writeFileSync(versionFile, "1.14.0");
+  fs.mkdirSync(platformRoot, { recursive: true });
+  fs.writeFileSync(
+    path.join(platformRoot, "package.json"),
+    JSON.stringify({ name: platformName, version: "0.0.0" })
+  );
+
+  const binaryPath = path.join(platformRoot, "bin", BINARY_FILENAME);
+  fs.mkdirSync(path.dirname(binaryPath), { recursive: true });
+  fs.writeFileSync(
+    binaryPath,
+    [
+      "#!/usr/bin/env node",
+      'const fs = require("fs");',
+      "const args = process.argv.slice(2);",
+      'if (args[0] === "version") {',
+      `  const version = fs.readFileSync(${JSON.stringify(versionFile)}, "utf8").trim();`,
+      '  console.log("open-code-review v" + version + " (abc1234) linux/x64");',
+      "} else {",
+      '  console.log("native " + args.join(" "));',
+      "}",
+      "",
+    ].join("\n")
+  );
+  fs.chmodSync(binaryPath, 0o755);
+
+  const npm = path.join(root, "bin", "npm");
+  fs.writeFileSync(
+    npm,
+    [
+      "#!/bin/sh",
+      `if [ "$1" = "root" ] && [ "$2" = "-g" ]; then echo ${JSON.stringify(globalRoot)}; exit 0; fi`,
+      `if [ "$1" = "view" ]; then echo '"1.15.0"'; exit 0; fi`,
+      `if [ "$1" = "install" ]; then echo "$@" >> ${JSON.stringify(installLog)}; printf '1.15.0' > ${JSON.stringify(versionFile)}; exit 0; fi`,
+      "exit 1",
+      "",
+    ].join("\n")
+  );
+  fs.chmodSync(npm, 0o755);
+
+  return { root, home, entry, versionFile, installLog };
+}
+
+function runUpdateLauncher(fixture, args, extraEnv = {}) {
+  return new Promise((resolve, reject) => {
+    const env = { ...process.env, HOME: fixture.home, USERPROFILE: fixture.home };
+    delete env.OCR_NO_UPDATE;
+    delete env.OCR_UPDATE_INTERVAL;
+    delete env.OCR_HOME;
+    Object.assign(env, extraEnv);
+    const child = spawn(process.execPath, [fixture.entry, ...args], {
+      stdio: ["ignore", "pipe", "pipe"],
+      env,
+    });
+    let output = "";
+    let finished = false;
+    child.stdout.on("data", (chunk) => (output += chunk));
+    child.stderr.on("data", (chunk) => (output += chunk));
+    const guard = setTimeout(() => {
+      if (finished) return;
+      finished = true;
+      child.kill("SIGKILL");
+      reject(new Error(`update launcher test timed out; output: ${output}`));
+    }, 20000);
+    child.on("error", (err) => {
+      if (finished) return;
+      finished = true;
+      clearTimeout(guard);
+      reject(err);
+    });
+    child.on("close", (code, signal) => {
+      if (finished) return;
+      finished = true;
+      clearTimeout(guard);
+      resolve({ code, signal, output });
+    });
+  });
+}
+
+async function runUpdateLauncherIntegrationTests(fixture) {
+  if (process.platform === "win32") {
+    console.log("skipping npm update launcher integration on win32");
+    return;
+  }
+
+  const stateDir = path.join(fixture.home, ".opencodereview");
+  const first = await runUpdateLauncher(fixture, ["update"]);
+  assert.strictEqual(first.code, 0, `update output: ${first.output}`);
+  assert.ok(first.output.includes("Current version: 1.14.0"), first.output);
+  assert.ok(first.output.includes("Install method: npm"), first.output);
+  assert.ok(
+    first.output.includes("Successfully updated OpenCodeReview from v1.14.0 to v1.15.0."),
+    first.output
+  );
+  assert.strictEqual(fs.readFileSync(fixture.versionFile, "utf8"), "1.15.0");
+  assert.deepStrictEqual(
+    fs.readFileSync(fixture.installLog, "utf8").trim().split("\n"),
+    ["install -g @alibaba-group/open-code-review@latest"]
+  );
+  assert.strictEqual(
+    fs.existsSync(path.join(stateDir, "last-update-check")),
+    false,
+    "ocr update must skip the background update check"
+  );
+  assert.strictEqual(fs.existsSync(path.join(stateDir, "update.lock")), false);
+  assert.strictEqual(fs.existsSync(path.join(stateDir, "update-available")), false);
+
+  const second = await runUpdateLauncher(fixture, ["update"]);
+  assert.strictEqual(second.code, 0, `update output: ${second.output}`);
+  assert.ok(second.output.includes("OpenCodeReview is already up to date (v1.15.0)."), second.output);
+  assert.strictEqual(
+    fs.readFileSync(fixture.installLog, "utf8").trim().split("\n").length,
+    1,
+    "an up-to-date run must not reinstall"
+  );
+  assert.strictEqual(fs.existsSync(path.join(stateDir, "last-update-check")), false);
+
+  const forwarded = await runUpdateLauncher(fixture, ["update", "--help"]);
+  assert.strictEqual(forwarded.code, 0, `update output: ${forwarded.output}`);
+  assert.ok(forwarded.output.includes("native update --help"), forwarded.output);
+  assert.strictEqual(
+    fs.existsSync(path.join(stateDir, "last-update-check")),
+    false,
+    "forwarded update must skip the background update check"
+  );
+
+  // OCR_NO_UPDATE only disables background checks; an explicit update still runs.
+  fs.writeFileSync(fixture.versionFile, "1.14.0");
+  const explicit = await runUpdateLauncher(fixture, ["update"], { OCR_NO_UPDATE: "1" });
+  assert.strictEqual(explicit.code, 0, `update output: ${explicit.output}`);
+  assert.ok(
+    explicit.output.includes("Successfully updated OpenCodeReview from v1.14.0 to v1.15.0."),
+    explicit.output
+  );
+  assert.strictEqual(fs.readFileSync(fixture.installLog, "utf8").trim().split("\n").length, 2);
+}
+
+
 (async () => {
   const unremovable = () => {
     throw new Error("EBUSY: resource busy or locked");
@@ -344,6 +760,17 @@ async function runWithTeardown(fixture, body, remove = removeWithRetries) {
     return;
   }
   console.log("ocr launcher integration tests passed");
+
+  const updateFailure = await runWithTeardown(
+    createUpdateLauncherFixture(),
+    runUpdateLauncherIntegrationTests
+  );
+  if (updateFailure) {
+    console.error(updateFailure.stack || updateFailure.message);
+    process.exitCode = 1;
+    return;
+  }
+  console.log("ocr update launcher integration tests passed");
 })().catch((err) => {
   console.error(err.stack || err.message);
   process.exitCode = 1;

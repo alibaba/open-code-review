@@ -57,7 +57,45 @@ function installSignalHandlers(child, platform, signalTarget) {
   };
 }
 
-module.exports = { launcherExitCode, forwardSignal, installSignalHandlers };
+// Classifies CLI arguments for the update command. `ocr update`, with optional
+// global --color flags, is handled here so the npm copy can be upgraded without
+// the native binary running; when update is followed by other arguments such as
+// --help, the native binary handles the command. Both skip the background
+// update check. Returns "run", "forward", or null for ordinary commands.
+function classifyUpdateInvocation(args) {
+  function skipColorFlag(index) {
+    const arg = args[index];
+    if (arg === "--color") {
+      return index + 1 < args.length ? index + 2 : -1;
+    }
+    if (arg.startsWith("--color=")) return index + 1;
+    return index;
+  }
+
+  let index = 0;
+  while (index < args.length) {
+    if (args[index] === "update") {
+      let rest = index + 1;
+      while (rest < args.length) {
+        const next = skipColorFlag(rest);
+        if (next === rest || next === -1) return "forward";
+        rest = next;
+      }
+      return "run";
+    }
+    const next = skipColorFlag(index);
+    if (next === index || next === -1) return null;
+    index = next;
+  }
+  return null;
+}
+
+module.exports = {
+  launcherExitCode,
+  forwardSignal,
+  installSignalHandlers,
+  classifyUpdateInvocation,
+};
 
 if (require.main !== module) {
   // Required as a module (tests); the launcher body below must not run.
@@ -73,43 +111,63 @@ if (!resolved) {
 }
 const binaryPath = resolved.path;
 
-const hintFile = path.join(os.homedir(), ".opencodereview", "update-available");
-try {
-  const hint = JSON.parse(fs.readFileSync(hintFile, "utf8"));
-  if (hint.pkg && shouldShowUpdateHint(hint.version, packageVersion)) {
-    console.error(
-      `\x1b[33m[ocr] A new version (v${hint.version}) is available. Run to update:\x1b[0m\n` +
-      `\x1b[33m  npm i -g ${hint.pkg}@${hint.version}\x1b[0m\n`
-    );
-  } else {
-    fs.unlinkSync(hintFile);
-  }
-} catch (_) {}
+const args = process.argv.slice(2);
+const updateInvocation = classifyUpdateInvocation(args);
 
-if (!process.env.OCR_NO_UPDATE) {
-  const stateDir = path.join(os.homedir(), ".opencodereview");
-  const tsFile = path.join(stateDir, "last-update-check");
-  const cooldownMs =
-    (parseInt(process.env.OCR_UPDATE_INTERVAL, 10) || 18) * 60 * 1000;
-
-  let shouldCheck = true;
+if (updateInvocation === "run") {
+  let code = 1;
   try {
-    const mt = fs.statSync(tsFile).mtimeMs;
-    if (Date.now() - mt < cooldownMs) shouldCheck = false;
+    const { runExplicitUpdate } = require("../scripts/update.js");
+    code = runExplicitUpdate({ entry: __filename, node: process.execPath });
+  } catch (err) {
+    console.error(`Error: ${err.message}`);
+  }
+  process.exitCode = code;
+  return;
+}
+
+// Ordinary commands keep the cached update hint and the background update
+// check. Both are skipped for update invocations: the explicit command either
+// runs the npm update itself or forwards update --help to the native binary.
+if (updateInvocation === null) {
+  const hintFile = path.join(os.homedir(), ".opencodereview", "update-available");
+  try {
+    const hint = JSON.parse(fs.readFileSync(hintFile, "utf8"));
+    if (hint.pkg && shouldShowUpdateHint(hint.version, packageVersion)) {
+      console.error(
+        `\x1b[33m[ocr] A new version (v${hint.version}) is available. Run to update:\x1b[0m\n` +
+        `\x1b[33m  npm i -g ${hint.pkg}@${hint.version}\x1b[0m\n`
+      );
+    } else {
+      fs.unlinkSync(hintFile);
+    }
   } catch (_) {}
 
-  if (shouldCheck) {
-    const updateScript = path.join(__dirname, "..", "scripts", "update.js");
-    const child = spawn(process.execPath, [updateScript], {
-      detached: true,
-      stdio: "ignore",
-      env: Object.assign({}, process.env, { OCR_NO_UPDATE: "1" }),
-    });
-    child.unref();
+  if (!process.env.OCR_NO_UPDATE) {
+    const stateDir = path.join(os.homedir(), ".opencodereview");
+    const tsFile = path.join(stateDir, "last-update-check");
+    const cooldownMs =
+      (parseInt(process.env.OCR_UPDATE_INTERVAL, 10) || 18) * 60 * 1000;
+
+    let shouldCheck = true;
+    try {
+      const mt = fs.statSync(tsFile).mtimeMs;
+      if (Date.now() - mt < cooldownMs) shouldCheck = false;
+    } catch (_) {}
+
+    if (shouldCheck) {
+      const updateScript = path.join(__dirname, "..", "scripts", "update.js");
+      const child = spawn(process.execPath, [updateScript], {
+        detached: true,
+        stdio: "ignore",
+        env: Object.assign({}, process.env, { OCR_NO_UPDATE: "1" }),
+      });
+      child.unref();
+    }
   }
 }
 
-const child = spawn(binaryPath, process.argv.slice(2), {
+const child = spawn(binaryPath, args, {
   stdio: "inherit",
   env: process.env,
 });

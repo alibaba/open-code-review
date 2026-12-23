@@ -86,6 +86,7 @@ ocr review --commit HEAD | gh issue comment 123 --body-file -
 | `ocr session rm <id>` | `ocr session delete <id>`, `ocr session remove <id>` | Menghapus satu sesi peninjauan yang tersimpan. |
 | `ocr viewer` | — | Menjalankan antarmuka web lokal untuk menelusuri sesi peninjauan terdahulu (`localhost:5483`). |
 | `ocr version` | — | Mencetak versi, commit, platform, tanggal build, dan URL GitHub. |
+| `ocr update` | — | Memperbarui instalasi npm global atau Homebrew yang dipanggil dan memverifikasi hasilnya. |
 
 `ocr` dan `ocr -h` mencetak petunjuk penggunaan umum. Setiap subperintah
 juga menerima `-h` / `--help`.
@@ -886,6 +887,24 @@ ocr -V
 Mencetak versi yang dicatat saat build, commit Git singkat (jika ada),
 platform (`<GOOS>/<GOARCH>`), tanggal build (jika ada), dan URL GitHub
 (`https://github.com/alibaba/open-code-review`).
+
+## `ocr update`
+
+```text
+ocr update
+```
+
+Memperbarui hanya salinan `ocr` yang dipanggil, melalui pengelola paket yang memilikinya, lalu memverifikasi hasilnya dengan menjalankan `ocr version` melalui titik masuk yang sama.
+
+| Instalasi | Yang dilakukan perintah |
+| --- | --- |
+| npm global | Menjalankan `npm install -g @alibaba-group/open-code-review@latest` di lingkungan npm yang memiliki salinan ini. |
+| Homebrew | Menjalankan `brew upgrade open-code-review` melalui instalasi Homebrew yang memiliki salinan ini. |
+| Skrip instalasi, unduhan manual, build dari sumber, atau sumber tidak dikenal | Tidak mengubah file apa pun dan menunjuk ke [petunjuk instalasi manual](../installation/). |
+
+Perintah ini melewati pemeriksaan pembaruan latar belakang peluncur npm untuk pemanggilan ini dan mencegah pembaruan bersamaan pada instalasi yang sama. `OCR_NO_UPDATE` dan `OCR_UPDATE_INTERVAL` tetap hanya mengatur pemeriksaan latar belakang. Perintah ini tidak memerlukan flag.
+
+Keluar dengan `0` setelah peningkatan terverifikasi atau saat kanal melaporkan tidak ada versi lebih baru, dan `1` untuk instalasi yang tidak didukung, perintah yang gagal, atau hasil yang tidak dapat diverifikasi.
 
 ## ocr completion
 

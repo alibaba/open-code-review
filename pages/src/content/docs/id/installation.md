@@ -24,6 +24,8 @@ npm install -g @alibaba-group/open-code-review@<version>
 
 Jika dipasang melalui NPM, `ocr` secara default memperbarui dirinya secara otomatis. Biner statis tidak menggunakan mekanisme ini. Setiap kali `ocr` dijalankan, skrip pembungkus diam-diam memeriksa versi terbaru di registry di latar belakang. Jika ada pembaruan, versi baru dipasang secara otomatis tanpa mengganggu peninjauan yang sedang berjalan. Secara default, pemeriksaan dilakukan dengan jeda 18 menit. Ubah jeda ini melalui `OCR_UPDATE_INTERVAL` dalam satuan menit.
 
+Untuk memperbarui sesuai permintaan dan memverifikasi hasilnya, jalankan `ocr update`. Perintah ini hanya meningkatkan salinan npm tempat perintah `ocr` yang dipanggil berada; `OCR_NO_UPDATE` dan `OCR_UPDATE_INTERVAL` tetap hanya mengatur pemeriksaan latar belakang.
+
 Untuk mematikan pembaruan otomatis, isi `OCR_NO_UPDATE` dengan nilai apa pun selain nilai kosong:
 
 ```bash
@@ -51,6 +53,8 @@ Untuk memperbaruinya:
 ```bash
 brew upgrade open-code-review
 ```
+
+Anda juga dapat menjalankan `ocr update`. Perintah ini meningkatkan instalasi Homebrew tempat perintah `ocr` yang dipanggil berada dan memverifikasi versi barunya melalui titik masuk yang sama.
 
 ## Skrip pemasangan (curl | sh) {#install-script-curl-sh}
 

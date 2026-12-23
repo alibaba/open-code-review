@@ -83,6 +83,7 @@ ocr review --commit HEAD | gh issue comment 123 --body-file -
 | `ocr session rm <id>`                  | `ocr session delete <id>`, `ocr session remove <id>` | 删除一个已保存的评审会话。                                                                                      |
 | `ocr viewer`                           | —                                                    | 启动用于历史评审会话的本地 Web UI（`localhost:5483`）。                                                         |
 | `ocr version`                          | —                                                    | 打印版本、commit、平台、构建日期与 GitHub URL。                                                                 |
+| `ocr update`                          | —                                                    | 更新当前调用的全局 npm 或 Homebrew 安装并验证结果。                                                            |
 
 `ocr` 和 `ocr -h` 打印顶层用法。每个子命令也接受 `-h` / `--help`。
 
@@ -708,6 +709,24 @@ ocr -V
 打印构建时写入的版本信息、短 Git commit（存在时）、平台
 （`<GOOS>/<GOARCH>`）、构建日期（存在时），以及 GitHub URL
 （`https://github.com/alibaba/open-code-review`）。
+
+## `ocr update`
+
+```text
+ocr update
+```
+
+仅更新当前被调用的这份 `ocr`，通过拥有它的包管理器升级，并通过同一入口运行 `ocr version` 验证结果。
+
+| 安装方式 | 命令行为 |
+| --- | --- |
+| 全局 npm | 在拥有该副本的 npm 环境中运行 `npm install -g @alibaba-group/open-code-review@latest`。 |
+| Homebrew | 通过拥有该副本的 Homebrew 安装运行 `brew upgrade open-code-review`。 |
+| 安装脚本、手动下载、源码构建或未知来源 | 不修改任何文件，并给出[手动安装说明](../installation/)。 |
+
+本次调用会跳过 npm 启动器的后台更新检查，并阻止对同一安装的并发更新。`OCR_NO_UPDATE` 与 `OCR_UPDATE_INTERVAL` 仍只控制后台检查。该命令不接受任何参数。
+
+完成已验证的升级，或渠道确认没有更新版本时，退出码为 `0`；安装方式不受支持、命令失败或无法验证结果时，退出码为 `1`。
 
 ## ocr completion
 
