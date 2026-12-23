@@ -439,7 +439,7 @@ func runSessionCompare(beforeID, afterID string) error {
 		return fmt.Errorf("load session %q: %w", afterID, err)
 	}
 	result := session.Compare(beforeComments, afterComments,
-			session.ComparisonManifest(afterSummary.RunManifest, afterSummary.Legacy, afterSummary.Running, afterSummary.Aborted))
+		session.ComparisonManifest(afterSummary.RunManifest, afterSummary.Legacy, afterSummary.Running, afterSummary.Aborted))
 
 	if sessionCompareJSON {
 		payload := struct {
