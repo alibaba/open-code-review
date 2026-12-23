@@ -5,6 +5,7 @@ package intent
 
 import (
 	"context"
+	"strings"
 	"testing"
 )
 
@@ -145,6 +146,93 @@ func TestSlashRejects(t *testing.T) {
 			}
 			if llm.calls != 0 {
 				t.Fatalf("reject path called the LLM %d times", llm.calls)
+			}
+		})
+	}
+}
+
+// TestSlashFlagRejectionsGiveValidHints covers the deterministic slash
+// parser path for the corrective hints: suggested syntax must be accepted by
+// the parser, scope-flag lists distinguish command flags from Extra flags,
+// invalid values must not point at a missing list, and review hints must not
+// suggest a bare /review rerun that would change the requested scope.
+func TestSlashFlagRejectionsGiveValidHints(t *testing.T) {
+	tests := []struct {
+		name        string
+		in          string
+		wantReason  string
+		wantHints   []string
+		rejectHints []string
+	}{
+		{
+			name:        "scan unknown flag uses valid path syntax",
+			in:          "/scan --path stops.py --no-filter",
+			wantReason:  "flag not allowed: --no-filter",
+			wantHints:   []string{"/scan --path <path>", "--no-filter", "--batch", "rest of the command"},
+			rejectHints: []string{"/scan <path>", "relative paths"},
+		},
+		{
+			name:        "scan bare path teaches --path syntax",
+			in:          "/scan stops.py",
+			wantReason:  "flag not allowed: stops.py",
+			wantHints:   []string{"/scan --path <path>", "rest of the command"},
+			rejectHints: []string{"/scan <path>", "relative paths"},
+		},
+		{
+			name:        "review unknown flag preserves scope",
+			in:          "/review --commit HEAD --batch none",
+			wantReason:  "flag not allowed: --batch",
+			wantHints:   []string{"--batch", "--effort", "rest of the command"},
+			rejectHints: []string{"/review", "relative paths"},
+		},
+		{
+			name:        "scan invalid boolean describes boolean values",
+			in:          "/scan --no-plan=maybe",
+			wantReason:  `flag --no-plan: invalid boolean value "maybe"`,
+			wantHints:   []string{"--no-plan", "boolean", "true", "false"},
+			rejectHints: []string{"as listed in the reason", "relative paths"},
+		},
+		{
+			name:        "scan invalid enum lists allowed values",
+			in:          "/scan --path stops.py --batch by-nonsense",
+			wantReason:  `flag --batch: invalid value "by-nonsense" (allowed: none, by-language, by-directory)`,
+			wantHints:   []string{"--batch", "none", "by-language", "by-directory"},
+			rejectHints: []string{"relative paths"},
+		},
+		{
+			name:        "scan missing value names the flag",
+			in:          "/scan --path stops.py --background --batch",
+			wantReason:  `flag --background requires a value, got "--batch" which looks like a flag`,
+			wantHints:   []string{"--background", "needs a value"},
+			rejectHints: []string{"review-only", "relative paths"},
+		},
+		{
+			name:        "review invalid enum keeps scope and lists values",
+			in:          "/review --commit HEAD --effort extreme",
+			wantReason:  `flag --effort: invalid value "extreme" (allowed: low, medium, high)`,
+			wantHints:   []string{"--effort", "low", "medium", "high"},
+			rejectHints: []string{"relative paths", "/review"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r, err := newTestParser(nil, nil).Parse(context.Background(), tt.in, NewState())
+			if err != nil {
+				t.Fatalf("Parse: %v", err)
+			}
+			rej := requireReject(t, r)
+			if !strings.Contains(rej.Reason, tt.wantReason) {
+				t.Errorf("reason = %q, want %q", rej.Reason, tt.wantReason)
+			}
+			for _, want := range tt.wantHints {
+				if !strings.Contains(rej.Hint, want) {
+					t.Errorf("hint = %q, want %q", rej.Hint, want)
+				}
+			}
+			for _, bad := range tt.rejectHints {
+				if strings.Contains(rej.Hint, bad) {
+					t.Errorf("hint = %q must not contain %q", rej.Hint, bad)
+				}
 			}
 		})
 	}

@@ -186,15 +186,18 @@ const (
 )
 
 // ExtraFlagError marks a rejected element of an intent's Extra list. The
-// message text is the unchanged validation error; Kind and Flag let callers
-// (see the intent package) classify the failure with errors.As. Path and
-// intent-shape failures stay plain errors so they remain distinguishable.
+// message text is the unchanged validation error; Kind, Flag and Allowed let
+// callers (see the intent package) classify the failure with errors.As. Path
+// and intent-shape failures stay plain errors so they remain distinguishable.
 type ExtraFlagError struct {
 	Kind ExtraFlagErrorKind
-	// Flag is the canonical flag name, e.g. "--background"; empty only when
-	// the rejected token is not a known flag shape.
+	// Flag is the rejected flag token when it has a flag shape (starts with
+	// "-"); empty for a stray non-flag token.
 	Flag string
-	err  error
+	// Allowed lists the accepted values for an enum flag whose value was
+	// rejected. It is nil for a rejected boolean value.
+	Allowed []string
+	err     error
 }
 
 func (e *ExtraFlagError) Error() string { return e.err.Error() }
@@ -202,42 +205,70 @@ func (e *ExtraFlagError) Error() string { return e.err.Error() }
 func (e *ExtraFlagError) Unwrap() error { return e.err }
 
 // ScanExtraFlagHint maps a rejected scan extra flag to a corrective hint.
-// Unknown flags are answered with the scan whitelist, missing values with
-// wording about supplying the value: "drop the review-only flag" would not
-// describe a --background that lost its value, since that flag is valid on
-// both commands.
+// The hint distinguishes the scan target flag --path from the forwarded Extra
+// flags, shows valid slash syntax, and tells the user to repair the rejected
+// flag without changing their other options.
 func ScanExtraFlagHint(e *ExtraFlagError) string {
+	if e == nil {
+		return "Use a supported scan flag."
+	}
 	switch e.Kind {
 	case ExtraFlagUnknown:
-		return "Scan accepts only --batch, --no-plan, --no-dedup, --no-summary, and --background; drop the flag that is not on this list, or rerun with /scan <path>."
+		return "Scan accepts --path <path> as its target (for example /scan --path <path>), plus the extra flags --batch, --no-plan, --no-dedup, --no-summary, and --background; " + unknownFlagFix(e.Flag)
 	case ExtraFlagMissingValue:
 		return missingValueHint(e.Flag)
+	case ExtraFlagInvalidValue:
+		return invalidValueHint(e)
 	default:
-		return invalidValueHint()
+		return "Use a supported scan flag."
 	}
 }
 
-// ReviewExtraFlagHint is the review counterpart of ScanExtraFlagHint.
+// ReviewExtraFlagHint is the review counterpart of ScanExtraFlagHint. It
+// names the scope flags separately from the forwarded Extra flags and never
+// suggests a bare /review rerun, which would change the requested scope.
 func ReviewExtraFlagHint(e *ExtraFlagError) string {
+	if e == nil {
+		return "Use a supported review flag."
+	}
 	switch e.Kind {
 	case ExtraFlagUnknown:
-		return "Review accepts only --effort, --no-filter, --background, and --background-file; drop the flag that is not on this list, or rerun with /review."
+		return "Review accepts --from <base> --to <head> or --commit <ref> for its scope, plus the extra flags --effort, --no-filter, --background, and --background-file; " + unknownFlagFix(e.Flag)
 	case ExtraFlagMissingValue:
 		return missingValueHint(e.Flag)
+	case ExtraFlagInvalidValue:
+		return invalidValueHint(e)
 	default:
-		return invalidValueHint()
+		return "Use a supported review flag."
 	}
+}
+
+func unknownFlagFix(flag string) string {
+	if flag == "" {
+		return "remove or correct the unsupported argument while keeping the rest of the command."
+	}
+	return "remove or replace " + flag + " (and any value it carried) with one of the allowed flags while keeping the rest of the command."
 }
 
 func missingValueHint(flag string) string {
 	if flag == "" {
-		return "Flags that take a value need one: rerun with the value right after the flag, or drop the flag."
+		return "The flag needs a value: place the value right after the flag, or drop the flag."
 	}
-	return flag + " needs a value: rerun with the value right after the flag, or drop the flag."
+	return flag + " needs a value: place the value right after the flag, or drop the flag."
 }
 
-func invalidValueHint() string {
-	return "Rerun with an allowed value as listed in the reason, or drop the flag."
+func invalidValueHint(e *ExtraFlagError) string {
+	if len(e.Allowed) > 0 {
+		subject := "The flag"
+		if e.Flag != "" {
+			subject = e.Flag
+		}
+		return subject + " accepts only " + strings.Join(e.Allowed, ", ") + ": rerun with one of those values, or drop the flag."
+	}
+	if e.Flag != "" {
+		return e.Flag + " is a boolean flag: use " + e.Flag + " (true), " + e.Flag + "=true, or " + e.Flag + "=false, or drop the flag."
+	}
+	return "Boolean flags accept true or false: use the flag bare or with =true/=false, or drop the flag."
 }
 
 // validateExtra rejects any element of extra that is not a whitelisted flag,
@@ -267,7 +298,11 @@ func validateExtra(extra []string, allowed map[string]extraFlagSpec) error {
 
 		spec, ok := allowed[name]
 		if !ok {
-			return &ExtraFlagError{Kind: ExtraFlagUnknown, Flag: name,
+			flag := name
+			if !strings.HasPrefix(flag, "-") {
+				flag = ""
+			}
+			return &ExtraFlagError{Kind: ExtraFlagUnknown, Flag: flag,
 				err: fmt.Errorf("flag not allowed: %s", arg)}
 		}
 
@@ -301,6 +336,7 @@ func validateExtra(extra []string, allowed map[string]extraFlagSpec) error {
 
 		if len(spec.enum) > 0 && !slices.Contains(spec.enum, strings.ToLower(value)) {
 			return &ExtraFlagError{Kind: ExtraFlagInvalidValue, Flag: name,
+				Allowed: slices.Clone(spec.enum),
 				err: fmt.Errorf("flag %s: invalid value %q (allowed: %s)",
 					name, value, strings.Join(spec.enum, ", "))}
 		}

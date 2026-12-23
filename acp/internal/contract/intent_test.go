@@ -432,6 +432,9 @@ func TestExtraFlagErrorClassifiesFlagFailures(t *testing.T) {
 		if flagErr.Kind != ExtraFlagInvalidValue || flagErr.Flag != "--effort" {
 			t.Errorf("kind/flag = %q/%q, want invalid-value/--effort", flagErr.Kind, flagErr.Flag)
 		}
+		if !reflect.DeepEqual(flagErr.Allowed, []string{"low", "medium", "high"}) {
+			t.Errorf("allowed = %q, want the enum values", flagErr.Allowed)
+		}
 		if err.Error() != `flag --effort: invalid value "extreme" (allowed: low, medium, high)` {
 			t.Errorf("message = %q, want unchanged text", err.Error())
 		}
@@ -444,6 +447,22 @@ func TestExtraFlagErrorClassifiesFlagFailures(t *testing.T) {
 		}
 		if flagErr.Kind != ExtraFlagInvalidValue || flagErr.Flag != "--no-filter" {
 			t.Errorf("kind/flag = %q/%q, want invalid-value/--no-filter", flagErr.Kind, flagErr.Flag)
+		}
+		if len(flagErr.Allowed) != 0 {
+			t.Errorf("allowed = %q, want nil for a boolean flag", flagErr.Allowed)
+		}
+	})
+	t.Run("stray word has no flag name", func(t *testing.T) {
+		_, err := BuildReviewArgs(&ReviewIntent{Type: ReviewTypeWorkspace, Extra: []string{"main"}})
+		var flagErr *ExtraFlagError
+		if !errors.As(err, &flagErr) {
+			t.Fatalf("err = %v, want *ExtraFlagError", err)
+		}
+		if flagErr.Kind != ExtraFlagUnknown || flagErr.Flag != "" {
+			t.Errorf("kind/flag = %q/%q, want unknown/empty", flagErr.Kind, flagErr.Flag)
+		}
+		if err.Error() != "flag not allowed: main" {
+			t.Errorf("message = %q, want unchanged text", err.Error())
 		}
 	})
 	t.Run("review missing value", func(t *testing.T) {
@@ -500,6 +519,9 @@ func TestExtraFlagErrorClassifiesFlagFailures(t *testing.T) {
 		if flagErr.Kind != ExtraFlagInvalidValue || flagErr.Flag != "--batch" {
 			t.Errorf("kind/flag = %q/%q, want invalid-value/--batch", flagErr.Kind, flagErr.Flag)
 		}
+		if !reflect.DeepEqual(flagErr.Allowed, []string{"none", "by-language", "by-directory"}) {
+			t.Errorf("allowed = %q, want the enum values", flagErr.Allowed)
+		}
 	})
 	// Path and intent-shape failures stay plain errors.
 	t.Run("scan absolute path is not a flag error", func(t *testing.T) {
@@ -530,12 +552,14 @@ func TestExtraFlagErrorClassifiesFlagFailures(t *testing.T) {
 // never advertise a flag the CLI would reject.
 func TestExtraFlagHintsMatchWhitelists(t *testing.T) {
 	for _, tc := range []struct {
-		name    string
-		hint    string
-		allowed map[string]extraFlagSpec
+		name         string
+		hint         string
+		allowed      map[string]extraFlagSpec
+		commandFlags []string
+		rejectedFlag string
 	}{
-		{"scan", ScanExtraFlagHint(&ExtraFlagError{Kind: ExtraFlagUnknown}), scanExtraFlags},
-		{"review", ReviewExtraFlagHint(&ExtraFlagError{Kind: ExtraFlagUnknown}), reviewExtraFlags},
+		{"scan", ScanExtraFlagHint(&ExtraFlagError{Kind: ExtraFlagUnknown, Flag: "--no-filter"}), scanExtraFlags, []string{"--path"}, "--no-filter"},
+		{"review", ReviewExtraFlagHint(&ExtraFlagError{Kind: ExtraFlagUnknown, Flag: "--batch"}), reviewExtraFlags, []string{"--from", "--to", "--commit"}, "--batch"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			for flag := range tc.allowed {
@@ -543,18 +567,50 @@ func TestExtraFlagHintsMatchWhitelists(t *testing.T) {
 					t.Errorf("hint %q does not list whitelisted flag %s", tc.hint, flag)
 				}
 			}
+			for _, flag := range tc.commandFlags {
+				if !strings.Contains(tc.hint, flag) {
+					t.Errorf("hint %q does not list command flag %s", tc.hint, flag)
+				}
+			}
+			valid := map[string]bool{tc.rejectedFlag: true}
+			for flag := range tc.allowed {
+				valid[flag] = true
+			}
+			for _, flag := range tc.commandFlags {
+				valid[flag] = true
+			}
 			for _, named := range regexp.MustCompile(`--[a-z-]+`).FindAllString(tc.hint, -1) {
-				if _, ok := tc.allowed[named]; !ok {
+				if !valid[named] {
 					t.Errorf("hint %q advertises non-whitelisted flag %s", tc.hint, named)
 				}
 			}
 		})
 	}
+
+	scanHint := ScanExtraFlagHint(&ExtraFlagError{Kind: ExtraFlagUnknown, Flag: "--no-filter"})
+	if !strings.Contains(scanHint, "/scan --path <path>") {
+		t.Errorf("scan hint = %q, want correct slash syntax /scan --path <path>", scanHint)
+	}
+	if strings.Contains(scanHint, "/scan <path>") {
+		t.Errorf("scan hint = %q still advertises invalid /scan <path>", scanHint)
+	}
+	if !strings.Contains(scanHint, "--no-filter") || !strings.Contains(scanHint, "rest of the command") {
+		t.Errorf("scan hint = %q want flag-specific advice preserving the command", scanHint)
+	}
+
+	reviewHint := ReviewExtraFlagHint(&ExtraFlagError{Kind: ExtraFlagUnknown, Flag: "--batch"})
+	if strings.Contains(reviewHint, "/review") {
+		t.Errorf("review hint = %q must not suggest a bare /review rerun", reviewHint)
+	}
+	if !strings.Contains(reviewHint, "--batch") || !strings.Contains(reviewHint, "rest of the command") {
+		t.Errorf("review hint = %q want flag-specific advice preserving the command", reviewHint)
+	}
 }
 
-// TestExtraFlagHintMatchesFailureKind verifies that a missing-value failure
-// is answered with wording about supplying the value, never with "drop the
-// review-only flag".
+// TestExtraFlagHintMatchesFailureKind verifies that missing-value and
+// invalid-value failures are answered with wording that matches the reason:
+// booleans are not told to pick from a list the reason never showed, and enum
+// values are named from the flag's allowed set.
 func TestExtraFlagHintMatchesFailureKind(t *testing.T) {
 	mv := ScanExtraFlagHint(&ExtraFlagError{Kind: ExtraFlagMissingValue, Flag: "--background"})
 	if !strings.Contains(mv, "--background") || !strings.Contains(mv, "value") {
@@ -563,8 +619,21 @@ func TestExtraFlagHintMatchesFailureKind(t *testing.T) {
 	if strings.Contains(mv, "review-only") {
 		t.Errorf("missing-value hint = %q, must not talk about review-only flags", mv)
 	}
-	iv := ScanExtraFlagHint(&ExtraFlagError{Kind: ExtraFlagInvalidValue, Flag: "--batch"})
-	if !strings.Contains(iv, "value") {
-		t.Errorf("invalid-value hint = %q, want it to mention the value", iv)
+	enumHint := ScanExtraFlagHint(&ExtraFlagError{
+		Kind: ExtraFlagInvalidValue, Flag: "--batch", Allowed: scanExtraFlags["--batch"].enum,
+	})
+	for _, want := range []string{"--batch", "none", "by-language", "by-directory"} {
+		if !strings.Contains(enumHint, want) {
+			t.Errorf("enum invalid-value hint = %q, want %q", enumHint, want)
+		}
+	}
+	boolHint := ScanExtraFlagHint(&ExtraFlagError{Kind: ExtraFlagInvalidValue, Flag: "--no-plan"})
+	for _, want := range []string{"boolean", "--no-plan", "true", "false"} {
+		if !strings.Contains(boolHint, want) {
+			t.Errorf("boolean invalid-value hint = %q, want %q", boolHint, want)
+		}
+	}
+	if strings.Contains(boolHint, "as listed in the reason") {
+		t.Errorf("boolean invalid-value hint = %q points at an allowed list the reason never shows", boolHint)
 	}
 }
