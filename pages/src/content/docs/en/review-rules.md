@@ -411,6 +411,7 @@ matching order:
 | `**/*.{hs,lhs}`                     | `haskell.md` — Haskell source.                                                                        |
 | `**/*.{nim,nims,nimble}`            | `nim.md` — Nim source and package manifests.                                                          |
 | `**/*.swift`                        | `swift.md` — Swift source.                                                                            |
+| `**/*.dart`                         | `dart.md` — Dart and Flutter source.                                                                  |
 | `**/*.nu`                                       | `nushell.md` — Nushell scripts.                                                                       |
 | `**/*.elm`                                      | `elm.md` - Elm source.                                                                                |
 | `**/*.{jsonnet,libsonnet}`                      | `jsonnet.md` — Jsonnet configuration templates and libraries.                                         |

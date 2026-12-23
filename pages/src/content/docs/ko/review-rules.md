@@ -388,6 +388,7 @@ OCR은 [`bmatcuk/doublestar/v4`](https://pkg.go.dev/github.com/bmatcuk/doublesta
 | `**/*.{hs,lhs}`                     | `haskell.md` — Haskell 소스.                                                       |
 | `**/*.{nim,nims,nimble}`            | `nim.md` — Nim 소스와 패키지 매니페스트.                                                    |
 | `**/*.swift`                        | `swift.md` — Swift 소스.                                                           |
+| `**/*.dart`                         | `dart.md` — Dart 및 Flutter 소스.                                                  |
 | `**/*.nu`                                       | `nushell.md` — Nushell 스크립트.                                                 |
 | `**/*.elm`                                      | `elm.md` — Elm 소스.                                                             |
 | `**/*.{jsonnet,libsonnet}`                      | `jsonnet.md` — Jsonnet 설정 템플릿과 라이브러리.                                 |

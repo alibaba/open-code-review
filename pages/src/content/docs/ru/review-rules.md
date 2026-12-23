@@ -409,6 +409,7 @@ OCR использует [`bmatcuk/doublestar/v4`](https://pkg.go.dev/github.com
 | `**/*.{hs,lhs}`                     | `haskell.md` — исходный код Haskell.                                                             |
 | `**/*.{nim,nims,nimble}`            | `nim.md` — исходный код Nim и манифесты пакетов.                                                 |
 | `**/*.swift`                        | `swift.md` — исходный код Swift.                                                                 |
+| `**/*.dart`                         | `dart.md` — исходный код Dart и Flutter.                                                         |
 | `**/*.nu`                                       | `nushell.md` — скрипты Nushell.                                                                  |
 | `**/*.elm`                                      | `elm.md` - исходный код Elm.                                                                     |
 | `**/*.{jsonnet,libsonnet}`                      | `jsonnet.md` — шаблоны конфигурации и библиотеки Jsonnet.                                        |

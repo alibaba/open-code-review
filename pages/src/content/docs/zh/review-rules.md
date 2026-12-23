@@ -376,6 +376,7 @@ OCR 用 [`bmatcuk/doublestar/v4`](https://pkg.go.dev/github.com/bmatcuk/doublest
 | `**/*.{hs,lhs}`                     | `haskell.md`——Haskell 源代码。                                        |
 | `**/*.{nim,nims,nimble}`            | `nim.md`——Nim 源代码与包清单。                                            |
 | `**/*.swift`                        | `swift.md`——Swift 源代码。                                            |
+| `**/*.dart`                         | `dart.md`——Dart 与 Flutter 源代码。                                   |
 | `**/*.nu`                                       | `nushell.md`——Nushell 脚本。                                          |
 | `**/*.elm`                                      | `elm.md` - Elm 源代码。                                               |
 | `**/*.{jsonnet,libsonnet}`                      | `jsonnet.md`——Jsonnet 配置模板与库。                                  |
