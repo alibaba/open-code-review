@@ -7,9 +7,16 @@ set -euo pipefail
 
 dir=$(cd "$(dirname "$0")" && pwd)
 script="$dir/ci-scope.sh"
-triggers=$(sed -n '/^on:/,/^[^[:space:]]/p' "$dir/../../.github/workflows/ci.yml")
-if grep -Eq '^[[:space:]]+paths(-ignore)?:' <<<"$triggers"; then
-  echo 'Workflow path filters can bypass CI scope selection for embedded files.' >&2
+if ! awk '
+  /^[[:space:]]*#/ { next }
+  /^[^[:space:]]/ { in_on = ($1 == "on:"); next }
+  !in_on { next }
+  /^  [^[:space:]]/ { event = $1 }
+  /^    branches:/ { targets_main[event] = ($2 == "[main]") }
+  /^    ["\047]?paths(-ignore)?["\047]?[[:space:]]*:/ { filtered = 1 }
+  END { exit !(targets_main["push:"] && targets_main["pull_request:"] && !filtered) }
+' "$dir/../../.github/workflows/ci.yml"; then
+  echo 'CI must trigger on push and pull_request for main without path filters.' >&2
   exit 1
 fi
 
