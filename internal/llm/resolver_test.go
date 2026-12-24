@@ -1386,7 +1386,7 @@ func TestResolveEndpointWithModelOverride_OpenRouterAcceptsUnlistedModel(t *test
 		t.Fatalf("write config: %v", err)
 	}
 
-	const model = "deepseek/deepseek-v4.1-flash"
+	const model = "openai/gpt-5.2"
 	var ep ResolvedEndpoint
 	var err error
 	stderr := captureStderr(t, func() {
@@ -1488,12 +1488,12 @@ func TestResolveEndpointWithModelOverride_MergesPresetAndEntryModels(t *testing.
 	var ep1 ResolvedEndpoint
 	var err error
 	stderr := captureStderr(t, func() {
-		ep1, err = ResolveEndpointWithModelOverride(cfgPath, "claude-opus-4-8")
+		ep1, err = ResolveEndpointWithModelOverride(cfgPath, "claude-opus-5-5")
 	})
 	if err != nil {
 		t.Fatalf("unexpected error for preset model: %v", err)
 	}
-	if ep1.Model != "claude-opus-4-8" || stderr != "" {
+	if ep1.Model != "claude-opus-5-5" || stderr != "" {
 		t.Errorf("endpoint = %+v, stderr = %q, want listed model without warning", ep1, stderr)
 	}
 
@@ -2741,12 +2741,7 @@ func TestResolveEndpoint_RedundantRetryCodesFiltered(t *testing.T) {
 	}
 }
 
-// Issue #1395: an environment generated with CRLF line endings (a .env file, a
-// Windows shell wrapper, a CI variable) can carry a trailing "\r". Endpoint
-// values used to reach url.Parse and the auth header verbatim, so a single
-// stray CR failed every file of a review with an opaque
-// "net/url: invalid control character in URL" that named neither the
-// environment nor the variable. Every subtest here fails on the pre-fix code.
+// CRLF environment files can leave a trailing carriage return in a URL or auth header.
 func TestResolveEndpoint_EnvValuesAreTrimmed(t *testing.T) {
 	const cr = "\r"
 

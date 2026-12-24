@@ -58,10 +58,12 @@ func (code *codeTools) searchPaths(ctx context.Context, args map[string]any, sid
 		revision = code.comparison.Old
 	}
 	command := []string{"--attr-source=" + revision, "ls-files", "-z", "--cached", "--with-tree=" + revision, "--"}
-	patterns, _ := args["file_patterns"].([]any)
+	patterns, err := tool.NormalizeFilePatterns(args["file_patterns"])
+	if err != nil {
+		return nil, err
+	}
 	patternBytes := 0
-	for _, raw := range patterns {
-		pattern, _ := raw.(string)
+	for _, pattern := range patterns {
 		pattern = strings.ReplaceAll(pattern, "\\", "/")
 		if slices.Contains(strings.Split(pattern, "/"), "..") {
 			return nil, fmt.Errorf("file_patterns must not contain ..")
@@ -94,21 +96,23 @@ func (code *codeTools) searchPaths(ctx context.Context, args map[string]any, sid
 	return literalPathBatches(groups)
 }
 
-func (code *codeTools) search(ctx context.Context, provider tool.Provider, args map[string]any, side string) (string, error) {
+func (code *codeTools) search(ctx context.Context, provider tool.Provider, args map[string]any, side string) (string, bool, error) {
 	if side != "old" && side != "new" {
-		return "", fmt.Errorf("side must be new or old")
+		return "", false, fmt.Errorf("side must be new or old")
 	}
 	searchText, _ := args["search_text"].(string)
-	if strings.TrimSpace(searchText) == "" {
-		return "Error: search_text is blank", nil
+	usePerlRegexp, _ := args["use_perl_regexp"].(bool)
+	if message := tool.ValidateSearchText(searchText, usePerlRegexp); message != "" {
+		return message, false, nil
 	}
 	batches, err := code.searchPaths(ctx, args, side)
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
 	var body strings.Builder
 	count := 0
 	truncated := false
+	hasExcerpts := false
 	for _, batch := range batches {
 		providerArgs := maps.Clone(args)
 		patterns := make([]any, len(batch))
@@ -118,7 +122,7 @@ func (code *codeTools) search(ctx context.Context, provider tool.Provider, args 
 		providerArgs["file_patterns"] = patterns
 		content, err := provider.Execute(ctx, providerArgs)
 		if err != nil {
-			return "", err
+			return "", false, err
 		}
 		filePath := ""
 		var matches []string
@@ -128,7 +132,12 @@ func (code *codeTools) search(ctx context.Context, provider tool.Provider, args 
 				matches = nil
 			}
 		}
+		lastRowReturned := false
 		for line := range strings.SplitSeq(stripSide(content), "\n") {
+			if line == "Note: "+tool.SearchExcerptHint && lastRowReturned {
+				hasExcerpts = true
+			}
+			lastRowReturned = false
 			switch {
 			case strings.HasPrefix(line, "File: "):
 				flush()
@@ -137,6 +146,7 @@ func (code *codeTools) search(ctx context.Context, provider tool.Provider, args 
 				if count < searchMatchLimit {
 					matches = append(matches, line)
 					count++
+					lastRowReturned = true
 				} else {
 					truncated = true
 				}
@@ -155,6 +165,9 @@ func (code *codeTools) search(ctx context.Context, provider tool.Provider, args 
 	result := body.String()
 	if result == "" {
 		result = "No matches found"
+		if len(batches) > 0 {
+			result = tool.CodeSearchNoMatches(usePerlRegexp)
+		}
 	}
 	if truncated {
 		result = fmt.Sprintf("Note: Showing the first %d matches. Narrow file_patterns to see the rest.\n", searchMatchLimit) + result
@@ -166,5 +179,5 @@ func (code *codeTools) search(ctx context.Context, provider tool.Provider, args 
 		}
 		result = prefix + result
 	}
-	return result, nil
+	return result, hasExcerpts, nil
 }

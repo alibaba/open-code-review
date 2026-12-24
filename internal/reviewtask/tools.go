@@ -6,6 +6,7 @@ package reviewtask
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"github.com/alibaba/open-code-review/internal/diff"
 	"github.com/alibaba/open-code-review/internal/llm"
@@ -213,6 +214,10 @@ func (r *Runner) executeToolCall(ctx context.Context, taskKey string, call llm.T
 		r.RecordToolFailure(toolCallNumber, toolName, taskKey, err.Error(),
 			rec, call.Function.Arguments, dur)
 		telemetry.PrintToolCallError(toolName, err)
+		var pathErr *tool.FileReadPathError
+		if t == tool.FileRead && errors.As(err, &pathErr) {
+			return tool.Of(err.Error())
+		}
 		return r.toolFailureResult(taskKey, toolName, fmt.Sprintf("Error executing tool %s: %v", toolName, err))
 	}
 	telemetry.PrintToolCallFinished(toolName, dur)
@@ -223,18 +228,9 @@ func (r *Runner) executeToolCall(ctx context.Context, taskKey string, call llm.T
 	return tool.Of(result)
 }
 
-// parseToolArgs unmarshals a tool call's raw JSON arguments, always
-// returning a non-nil map on success: some OpenAI-compatible gateways send
-// "arguments": null, which unmarshals to a nil map and would panic on the
-// first write (#382). An equivalent inline guard exists in internal/llm's
-// buildAnthropicParams; keep the two in sync.
-//
-// When raw fails to parse whole, this retries against just its first balanced
-// top-level JSON value (see extractTopLevelJSON) before giving up: a model
-// that appends non-JSON content after otherwise-valid arguments would
-// otherwise have the whole call rejected and retry the same finding
-// unbounded. A raw string with no balanced value at all still fails with its
-// original error, unchanged from before.
+// parseToolArgs returns a writable map even for JSON null, matching
+// buildAnthropicParams. Recover the first complete value so trailing model
+// prose cannot cause repeated retries of an otherwise valid tool call.
 func parseToolArgs(raw string) (map[string]any, error) {
 	var args map[string]any
 	err := json.Unmarshal([]byte(raw), &args)

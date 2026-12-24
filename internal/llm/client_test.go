@@ -315,9 +315,7 @@ func TestBuildAnthropicParams_DynamicCacheBreakpoint(t *testing.T) {
 }
 
 func TestBuildAnthropicParams_NullToolCallArguments(t *testing.T) {
-	// "arguments": null (as emitted by some OpenAI-compatible gateways)
-	// unmarshals a pre-initialized map back to nil; the Anthropic API
-	// requires tool_use input to be an object, not null (#382).
+	// Unmarshaling null resets even a preallocated map to nil.
 	client := NewAnthropicClient(ClientConfig{URL: "https://api.anthropic.com"})
 
 	tests := []struct {
@@ -983,15 +981,8 @@ func TestOpenAIClient_StreamOptionsConfigOverrides(t *testing.T) {
 	}
 }
 
-// TestOpenAIClient_NonStreamingRequestDropsStreamField verifies that the
-// "stream" key in extra_body is NOT forwarded to the non-streaming Chat
-// Completions request. Forwarding it makes the API answer with
-// text/event-stream (SSE) while Chat.Completions.New expects a JSON body,
-// breaking every call (see issue #647). Only extra_body.stream=true as a
-// boolean triggers the streaming path. A false boolean must be forwarded so
-// gateways that stream by default can be explicitly told to return JSON;
-// other non-boolean values must still be dropped. Other extra_body keys are
-// still forwarded.
+// Chat.Completions.New expects JSON, not SSE. Gateways that stream by
+// default need an explicit false; non-boolean stream values are unsafe.
 func TestOpenAIClient_NonStreamingRequestDropsStreamField(t *testing.T) {
 	tests := []struct {
 		name       string

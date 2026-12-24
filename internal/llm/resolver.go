@@ -533,7 +533,6 @@ func tryProviderConfig(cfg configFile, modelOverride string, callerContext conte
 		model = entry.Model
 	}
 
-	// Build available model list for validation.
 	var availableModels []string
 	if isPreset {
 		availableModels = append(availableModels, preset.Models...)

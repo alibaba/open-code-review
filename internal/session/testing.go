@@ -13,3 +13,12 @@ func UseTestSessions() {
 	sessionSubDir = "test-sessions"
 	rawSubDir = "test-raw"
 }
+
+// CloseWithoutFinalize releases the session JSONL writer and its exclusive
+// lock without writing session_end. Tests that hold a live session open
+// across liveness checks call it before the temporary session directory is
+// removed. Windows cannot delete a file that still has an open handle, and
+// Finalize would mark the session completed.
+func CloseWithoutFinalize(sh *SessionHistory) {
+	sh.CloseUnfinished()
+}

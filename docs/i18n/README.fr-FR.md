@@ -21,6 +21,7 @@
 <p align="center">
   <a href="https://www.npmjs.com/package/@alibaba-group/open-code-review"><img alt="npm" src="https://img.shields.io/npm/v/@alibaba-group/open-code-review?style=flat-square" /></a>
   <a href="https://github.com/alibaba/open-code-review/actions/workflows/release.yml"><img alt="Build status" src="https://img.shields.io/github/actions/workflow/status/alibaba/open-code-review/release.yml?style=flat-square" /></a>
+  <a href="https://app.codecov.io/gh/alibaba/open-code-review"><img alt="Go test coverage" src="https://img.shields.io/codecov/c/github/alibaba/open-code-review/main?style=flat-square" /></a>
   <a href="https://github.com/alibaba/open-code-review/blob/main/LICENSE"><img alt="License" src="https://img.shields.io/github/license/alibaba/open-code-review?style=flat-square" /></a>
   <a href="https://deepwiki.com/alibaba/open-code-review"><img alt="Ask DeepWiki" src="https://img.shields.io/badge/Ask-DeepWiki-blue?style=flat-square" /></a>
   <a href="https://www.bestpractices.dev/projects/13328"><img alt="OpenSSF Best Practices" src="https://img.shields.io/badge/OpenSSF-Gold-D4AF37?style=flat-square" /></a>
@@ -35,7 +36,7 @@
   <a href="#supported-agents"><img alt="Kimi Code" src="https://img.shields.io/badge/Kimi_Code-supported-blueviolet.svg" /></a>
 </p>
 <p align="center">
-  <a href="../../README.md">English</a> | <a href="README.zh-CN.md">简体中文</a> | <a href="README.ja-JP.md">日本語</a> | <a href="README.ko-KR.md">한국어</a> | <a href="README.ru-RU.md">Русский</a> | <a href="README.tr-TR.md">Türkçe</a> | <strong>Français</strong>
+  <a href="../../README.md">English</a> | <a href="README.zh-CN.md">简体中文</a> | <a href="README.ja-JP.md">日本語</a> | <a href="README.ko-KR.md">한국어</a> | <a href="README.ru-RU.md">Русский</a> | <a href="README.tr-TR.md">Türkçe</a> | <strong>Français</strong> | <a href="README.vi-VN.md">Tiếng Việt</a> | <a href="README.id-ID.md">Bahasa Indonesia</a> | <a href="README.pt-BR.md">Português (Brasil)</a>
 </p>
 
 ---
@@ -48,13 +49,15 @@ Il analyse les modifications entre les commits (Git diffs), envoie les fichiers 
 
 Rendez-vous sur le [site officiel](https://open-codereview.ai) pour plus de détails.
 
-![Highlights](../../imgs/highlights-en.png)
+![Highlights](../../imgs/highlights-fr.png)
 
 ## Référence
 
-> Par rapport aux agents polyvalents (Claude Code), Open Code Review atteint des valeurs de **précision** et de **F1** nettement supérieures avec le même modèle sous-jacent, tout en ne consommant que **environ 1/9 des tokens** et en effectuant les évaluations plus rapidement. Notez que son rappel est inférieur à celui des agents polyvalents — un compromis délibéré privilégiant la précision au détriment du bruit.
+> Nous améliorons en continu Open Code Review en nous appuyant sur ses résultats sur le jeu d’évaluation et sur les revues de code que réalisent des dizaines de milliers de développeurs chez Alibaba. Pour que l’outil soit adapté à un usage quotidien à grande échelle, nous cherchons un équilibre entre la qualité des revues, la consommation de tokens et la durée des revues.
 
-Une étude comparative concrète sur la révision de code, élaborée à partir de **50** dépôts open source populaires, de **200** « Pull Requests » réelles et de **10** langages de programmation — validée de manière croisée par plus de 80 ingénieurs seniors (**1 505** tickets annotés servant de référence).
+Nous utilisons [AACR-Bench](https://open-codereview.ai/benchmark) pour évaluer la qualité des revues de code sur de vraies pull requests issues de projets open source dans plusieurs langages de programmation. Le jeu de données rassemble des commentaires de revue rédigés par des développeurs et d’autres générés par plusieurs modèles d’IA. Ces commentaires sont nettoyés quelle que soit leur origine. Des ingénieurs expérimentés vérifient les annotations des défauts de manière croisée.
+
+Pour AACR-Bench v2.1, nous utilisons **Claude Sonnet 5.5** comme modèle juge, avec le prompt et les paramètres par défaut fournis par AACR-Bench. Consultez le [classement](https://open-codereview.ai/benchmark) pour connaître les modalités d’évaluation de chaque version.
 
 <a href="https://huggingface.co/datasets/Alibaba-Aone/aacr-bench"><img src="https://huggingface.co/favicon.ico" alt="Hugging Face" width="20" height="20" /> Découvrez le jeu de données AACR-Bench sur Hugging Face</a>.
 
@@ -113,7 +116,7 @@ Les points forts de l'agent sont concentrés là où ils sont les plus important
 
 ### Compétences des agents
 
-Utilisez les compétences de Claude Code, Codex, Cursor, Kimi Code ou de tout autre agent prenant en charge les compétences d'agent et capable d'exécuter des commandes locales. Les deux modes nécessitent **Git >= 2.41** et la **`ocr` CLI** ; seul le mode natif nécessite un fournisseur de modèles pour OCR.
+Utilisez les compétences de Claude Code, Codex, Cursor, Google Antigravity, Kimi Code ou de tout autre agent prenant en charge les compétences d'agent et capable d'exécuter des commandes locales. Les deux modes nécessitent **Git >= 2.41** et la **`ocr` CLI** ; seul le mode natif nécessite un fournisseur de modèles pour OCR.
 
 #### 1. Installez les compétences
 
@@ -205,6 +208,8 @@ ocr delegate preview
 ocr delegate rule src/main.go src/handler.go
 ```
 
+`ocr session list` met en cache les sessions terminées. L’invalidation du cache n’est pas garantie dans tous les cas. Si vous modifiez uniquement le milieu d’un journal volumineux sans changer son identifiant de fichier, sa taille, ses horodatages ni les extraits lus au début et à la fin, la liste peut afficher un résumé obsolète. Supprimez `.ocr-list-v1.cache` du répertoire des sessions du dépôt pour que le cache soit reconstruit au prochain affichage de la liste.
+
 ## Documentation
 
 La documentation complète est disponible à l'adresse **[open-codereview.ai/docs](https://open-codereview.ai/docs)** :
@@ -219,6 +224,7 @@ La documentation complète est disponible à l'adresse **[open-codereview.ai/doc
   - [Claude Code](../../plugins/open-code-review/README.md#claude-code) — installer un plugin proposant des commandes « / » pour la révision
   - [Codex](../../plugins/open-code-review/README.md#codex) — installer un plugin proposant des fonctionnalités d'évaluation accessibles par appel
   - [Cursor](../../plugins/open-code-review/README.md#cursor) — installer un plugin doté de fonctionnalités de révision portables
+  - [Google Antigravity](../../plugins/open-code-review/README.md#google-antigravity) — installer un plugin de révision de code avec un mode natif et un mode de délégation
   - [Kimi Code](../../plugins/open-code-review/README.md#kimi-code) — installer un plugin proposant des commandes de révision « slash » et des compétences
   - [OpenCode](../../plugins/open-code-review/opencode/README.md) — installer des outils de révision natifs et des commandes « slash »
   - [QCA Forward](../../plugins/open-code-review/qca/README.md) — exécuter le mode de délégation avec le modèle hôte QCA et un modèle prêt à être publié

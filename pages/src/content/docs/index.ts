@@ -32,6 +32,7 @@ const DOC_SLUG_ORDER: readonly DocSlug[] = [
   'mcp',
   'viewer',
   'telemetry',
+  'coding-agents',
   'agent-skill',
   'claude-code',
   'cicd',
@@ -52,6 +53,10 @@ const availableTranslations: Record<Language, readonly DocSlug[]> = {
   ko: DOC_SLUG_ORDER,
   ru: DOC_SLUG_ORDER,
   tr: DOC_SLUG_ORDER,
+  pt: DOC_SLUG_ORDER,
+  id: DOC_SLUG_ORDER,
+  // Vietnamese ships UI copy only, so every doc page falls back to English.
+  vi: [],
 };
 
 export function hasTranslation(slug: DocSlug, language: Language): boolean {
@@ -71,6 +76,9 @@ const languageLoaders: Record<Language, () => Promise<{ default: LocalizedDocs }
   ko: () => import('./ko'),
   ru: () => import('./ru'),
   tr: () => import('./tr'),
+  vi: () => import('./vi'),
+  id: () => import('./id'),
+  pt: () => import('./pt'),
 };
 
 /* Successful loads stay cached for the session; concurrent callers share the
@@ -115,16 +123,10 @@ function stripFrontmatter(md: string): string {
   return md;
 }
 
-/**
- * Get the markdown content for a doc slug from the loaded language content.
- */
 export function getDocContent(slug: DocSlug, loaded: LoadedDocContent): string {
   return stripFrontmatter(rawFor(slug, loaded));
 }
 
-/**
- * Get the title from frontmatter
- */
 export function getDocTitle(slug: DocSlug, loaded: LoadedDocContent): string {
   const raw = rawFor(slug, loaded);
   if (raw.startsWith('---')) {
@@ -175,7 +177,6 @@ export function searchDocs(query: string, loaded: LoadedDocContent): DocSearchRe
     const content = isTurkish ? body.normalize() : body;
     const idx = isTurkish ? foldTurkishDocument(content).search(turkishPattern) : content.toLowerCase().indexOf(lowerQuery);
     if (idx !== -1) {
-      // Extract snippet around match
       const start = Math.max(0, idx - 30);
       const end = Math.min(content.length, idx + query.length + 60);
       let snippet = content.slice(start, end).replace(/[#*_`[\]()]/g, '').replace(/\n/g, ' ').trim();

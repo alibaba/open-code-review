@@ -4,15 +4,70 @@
 package main
 
 import (
+	"bytes"
 	"errors"
+	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/alibaba/open-code-review/internal/session"
 	"github.com/spf13/cobra"
 )
+
+func TestReviewPlanningOptIn(test *testing.T) {
+	for _, scenario := range []struct {
+		name     string
+		lines    int
+		args     []string
+		wantPlan bool
+	}{
+		{"default", 60, nil, false},
+		{"high effort", 60, []string{"--effort", "high"}, false},
+		{"opt in", 60, []string{"--plan"}, true},
+		{"low effort", 60, []string{"--effort", "low", "--plan"}, true},
+		{"small change", 1, []string{"--plan"}, false},
+	} {
+		test.Run(scenario.name, func(test *testing.T) {
+			repo, _ := initRepoWithCommit(test, "base")
+			source := "package example\n" + strings.Repeat("var _ = 1\n", scenario.lines)
+			if err := os.WriteFile(filepath.Join(repo, "example.go"), []byte(source), 0o600); err != nil {
+				test.Fatal(err)
+			}
+			retryTestGit(test, repo, "add", "example.go")
+			retryTestGit(test, repo, "commit", "-qm", "change")
+
+			server := newFakeLLM()
+			var planCalls, mainCalls atomic.Int32
+			startFakeLLM(test, http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+				body, err := io.ReadAll(request.Body)
+				if err != nil {
+					test.Error(err)
+					return
+				}
+				if !bytes.Contains(body, []byte(`"tools"`)) {
+					planCalls.Add(1)
+				} else if mainCalls.Add(1) == 1 {
+					if bytes.Contains(body, []byte("### Review Plan")) != scenario.wantPlan ||
+						bytes.Contains(body, []byte("plan: read the diff, then call task_done")) != scenario.wantPlan {
+						test.Errorf("unexpected planning guidance in first review request, want plan: %t", scenario.wantPlan)
+					}
+				}
+				request.Body = io.NopCloser(bytes.NewReader(body))
+				server.ServeHTTP(writer, request)
+			}))
+			if _, stderr, err := runReviewCapturingBoth(test, repo, "json", scenario.args...); err != nil {
+				test.Fatalf("review failed: %v\n%s", err, stderr)
+			}
+			if mainCalls.Load() == 0 || (planCalls.Load() > 0) != scenario.wantPlan {
+				test.Fatalf("main calls = %d, plan calls = %d, want plan: %t", mainCalls.Load(), planCalls.Load(), scenario.wantPlan)
+			}
+		})
+	}
+}
 
 func TestCommandsRejectToolsOverride(t *testing.T) {
 	for _, command := range []string{"review", "scan"} {
@@ -73,8 +128,8 @@ func TestResolveReviewMaxTools(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := resolveReviewMaxTools(tt.templateDefault, tt.cliValue); got != tt.want {
-				t.Errorf("resolveReviewMaxTools() = %d, want %d", got, tt.want)
+			if got := resolveMaxTools(tt.templateDefault, tt.cliValue); got != tt.want {
+				t.Errorf("resolveMaxTools() = %d, want %d", got, tt.want)
 			}
 		})
 	}

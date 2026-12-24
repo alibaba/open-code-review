@@ -3,40 +3,18 @@
 
 "use strict";
 
-// OpenCodeReview translation-sync guardrails.
-//
-// Two independent checks, both runnable as plain Node (no npm deps, node >= 14,
-// same convention as scripts/github-actions/post-review-comments.js):
-//
-//   1. README structure check (BLOCKING). All README*.md translations must
-//      share an identical `##` (level-2) heading structure. Because the files
-//      are translations, the heading TEXT differs by language, so this compares
-//      STRUCTURE not text: the level-2 heading count and the full heading
-//      outline (the ordered sequence of heading levels), which is
-//      language-independent. PR #424 normalized all five READMEs to an
-//      identical structure; this keeps them from drifting apart. Fails with a
-//      non-zero exit and `::error` annotations when any file diverges.
-//
-//   2. Docs translation-sync annotation (NON-BLOCKING). When a PR changes a
-//      file under pages/src/content/docs/en/** without also changing the
-//      matching zh/ja/ru counterpart path, emit a `::warning` PR annotation. This
-//      never fails the build; it only nudges the author/reviewer.
+// Compare README heading levels rather than translated text. Missing locale
+// updates for English docs warrant warnings, not a build failure.
 //
 // Invoked from .github/workflows/ci.yml:
 //   node scripts/github-actions/check-translation-sync.js readmes   (blocking)
 //   node scripts/github-actions/check-translation-sync.js docs      (non-blocking)
-//
-// The core logic is exported as pure functions so it can be unit-tested without
-// touching the filesystem, GitHub, or git (see check-translation-sync.test.js).
 
 const fs = require("fs");
 const path = require("path");
 const { execFileSync } = require("child_process");
 
-// The README files, including localized versions. README.md (English) is the reference every
-// translation is compared against. The English entry point stays in the repo
-// root; the translations live under docs/i18n/ to keep the root listing
-// small (paths are relative to the repo root, joined with repoRoot below).
+// The first file supplies the reference outline for all translations.
 const README_FILES = [
   "README.md",
   "docs/i18n/README.zh-CN.md",
@@ -45,12 +23,17 @@ const README_FILES = [
   "docs/i18n/README.ru-RU.md",
   "docs/i18n/README.tr-TR.md",
   "docs/i18n/README.fr-FR.md",
+  "docs/i18n/README.vi-VN.md",
+  "docs/i18n/README.id-ID.md",
+  "docs/i18n/README.pt-BR.md",
 ];
 
 // Docs live under pages/src/content/docs/<locale>/**. English is authored under
-// en/; zh/, ja/, ru/, and ko/ mirror the exact same relative sub-paths.
+// en/; every locale in DOCS_LOCALES mirrors the exact same relative sub-paths.
 const DOCS_EN_PREFIX = "pages/src/content/docs/en/";
-const DOCS_LOCALES = ["zh", "ja", "ru", "ko", "tr"];
+// Include locales with complete translations in pages/src/content/docs/index.ts.
+// Vietnamese ships UI copy only, so its articles fall back to English.
+const DOCS_LOCALES = ["zh", "ja", "ru", "ko", "tr", "pt", "id"];
 
 // ---------------------------------------------------------------------------
 // Markdown heading parsing
@@ -170,7 +153,7 @@ function compareReadmeStructures(files) {
 }
 
 // ---------------------------------------------------------------------------
-// Check 2: docs en -> zh/ja/ru counterpart sync (non-blocking)
+// Check 2: docs en -> DOCS_LOCALES counterpart sync (non-blocking)
 // ---------------------------------------------------------------------------
 
 // Given an English docs path, return its expected translation counterparts.
@@ -183,7 +166,7 @@ function counterpartPaths(enPath) {
 }
 
 // From a changed-files list, find English docs that changed without their
-// zh/ja/ru counterpart also changing. Returns [{ enPath, locale, counterpart }].
+// translated counterparts also changing. Returns [{ enPath, locale, counterpart }].
 function findMissingTranslations(changedFiles) {
   const set = new Set(changedFiles.map((p) => p.replace(/\\/g, "/")));
   const warnings = [];
