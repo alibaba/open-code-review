@@ -96,32 +96,35 @@ ocr delegate rule [--from <ref> [--to <ref>]] [--commit <hash>] <path1> <path2> 
 
 **Range 模式**（有 merge\_base）：
 ```bash
-git --no-pager diff --no-ext-diff --no-textconv --no-color <merge_base>..<to> -- "<path>"
+git --no-pager --literal-pathspecs diff --no-ext-diff --no-textconv --no-color --find-renames --end-of-options <merge_base>..<to> -- "<path>"
 ```
 
 **Commit 模式**：
 ```bash
-git --no-pager show --no-ext-diff --no-textconv --no-color --diff-merges=first-parent <commit> -- "<path>"
+git --no-pager --literal-pathspecs show --no-ext-diff --no-textconv --no-color --find-renames --diff-merges=first-parent --end-of-options <commit> -- "<path>"
 ```
 
 **Workspace 模式**：
 ```bash
-git --no-pager diff --no-ext-diff --no-textconv --no-color HEAD -- "<path>"        # 已跟踪文件
-cat "<path>"                     # 新的未跟踪文件
+git --no-pager --literal-pathspecs diff --no-ext-diff --no-textconv --no-color --find-renames --end-of-options <base> -- "<path>"        # 已跟踪文件
+git --no-pager --literal-pathspecs ls-files -z --others --exclude-standard -- "<path>"
+cat -- "<path>"                     # 新的未跟踪文件
 ```
+
+将 `HEAD` 用作 `<base>`；如果分支尚无提交，则使用以空输入执行 `git --no-pager hash-object -t tree --stdin` 返回的哈希。通过未跟踪文件列表区分未跟踪文件和已暂存的新增文件。
 
 查询上下文：
 
 ```bash
-git --no-pager log --no-color --oneline -- "<path>"
-git --no-pager blame --no-textconv -- "<path>"
-git --no-pager show --no-ext-diff --no-textconv --no-color "<ref>:<path>"
+git --no-pager --literal-pathspecs log --no-color --oneline -- "<path>"
+git --no-pager --literal-pathspecs blame --no-textconv -- "<path>"
+git --no-pager show --no-ext-diff --no-textconv --no-color --end-of-options "<ref>:<path>"
 ```
 
 较大的 diff 可在对应模式的命令中添加 `--output="<absolute-diff-file>"`。选择仓库外的唯一绝对路径，并先创建父目录。后续文件读取工具使用同一路径：
 
 ```bash
-git --no-pager diff --no-ext-diff --no-textconv --no-color --output="<absolute-diff-file>" <merge_base>..<to> -- "<path>"
+git --no-pager --literal-pathspecs diff --no-ext-diff --no-textconv --no-color --find-renames --output="<absolute-diff-file>" --end-of-options <merge_base>..<to> -- "<path>"
 ```
 
 Git 以退出码 0 结束后，分块读取并审查整个文件，再删除临时文件。命令失败或超时时，重试或标为 `skipped` 并记录错误。输出意外为空时，重新运行 preview 并核对。

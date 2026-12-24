@@ -93,34 +93,37 @@ Fark komutları, düz yama üretmek için haricî fark programlarını, metin d�
 **Aralık modu** (merge\_base sağlanmış):
 
 ```bash
-git --no-pager diff --no-ext-diff --no-textconv --no-color <merge_base>..<to> -- "<path>"
+git --no-pager --literal-pathspecs diff --no-ext-diff --no-textconv --no-color --find-renames --end-of-options <merge_base>..<to> -- "<path>"
 ```
 
 **Commit modu**:
 
 ```bash
-git --no-pager show --no-ext-diff --no-textconv --no-color --diff-merges=first-parent <commit> -- "<path>"
+git --no-pager --literal-pathspecs show --no-ext-diff --no-textconv --no-color --find-renames --diff-merges=first-parent --end-of-options <commit> -- "<path>"
 ```
 
 **Çalışma alanı modu**:
 
 ```bash
-git --no-pager diff --no-ext-diff --no-textconv --no-color HEAD -- "<path>"        # tracked files
-cat "<path>"                     # new untracked files
+git --no-pager --literal-pathspecs diff --no-ext-diff --no-textconv --no-color --find-renames --end-of-options <base> -- "<path>"        # tracked files
+git --no-pager --literal-pathspecs ls-files -z --others --exclude-standard -- "<path>"
+cat -- "<path>"                     # new untracked files
 ```
+
+`<base>` olarak `HEAD` kullanın; henüz commit içermeyen bir dalda boş girdiyle çalıştırılan `git --no-pager hash-object -t tree --stdin` komutunun döndürdüğü hash değerini kullanın. İzlenmeyen dosya listesini indexe eklenmiş yeni dosyalardan ayırt etmek için kullanın.
 
 Bağlamı okumak için:
 
 ```bash
-git --no-pager log --no-color --oneline -- "<path>"
-git --no-pager blame --no-textconv -- "<path>"
-git --no-pager show --no-ext-diff --no-textconv --no-color "<ref>:<path>"
+git --no-pager --literal-pathspecs log --no-color --oneline -- "<path>"
+git --no-pager --literal-pathspecs blame --no-textconv -- "<path>"
+git --no-pager show --no-ext-diff --no-textconv --no-color --end-of-options "<ref>:<path>"
 ```
 
 Büyük farklarda seçili modun komutuna `--output="<absolute-diff-file>"` ekleyin. Depo dışında benzersiz bir mutlak yol seçip üst dizinini oluşturun. Dosya okuma araçlarında aynı yolu kullanın:
 
 ```bash
-git --no-pager diff --no-ext-diff --no-textconv --no-color --output="<absolute-diff-file>" <merge_base>..<to> -- "<path>"
+git --no-pager --literal-pathspecs diff --no-ext-diff --no-textconv --no-color --find-renames --output="<absolute-diff-file>" --end-of-options <merge_base>..<to> -- "<path>"
 ```
 
 Git 0 koduyla çıktıktan sonra dosyanın tamamını parçalar hâlinde okuyup inceleyin, ardından silin. Git başarısız olursa veya zaman aşımına uğrarsa yeniden deneyin ya da hatayla birlikte `skipped` kaydedin. Beklenmedik biçimde boş olan çıktıyı yeni bir önizlemeyle kontrol edin.

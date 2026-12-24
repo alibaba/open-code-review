@@ -98,32 +98,35 @@ ocr delegate rule [--from <ref> [--to <ref>]] [--commit <hash>] <path1> <path2> 
 
 **Range モード**（merge\_base あり）：
 ```bash
-git --no-pager diff --no-ext-diff --no-textconv --no-color <merge_base>..<to> -- "<path>"
+git --no-pager --literal-pathspecs diff --no-ext-diff --no-textconv --no-color --find-renames --end-of-options <merge_base>..<to> -- "<path>"
 ```
 
 **Commit モード**：
 ```bash
-git --no-pager show --no-ext-diff --no-textconv --no-color --diff-merges=first-parent <commit> -- "<path>"
+git --no-pager --literal-pathspecs show --no-ext-diff --no-textconv --no-color --find-renames --diff-merges=first-parent --end-of-options <commit> -- "<path>"
 ```
 
 **Workspace モード**：
 ```bash
-git --no-pager diff --no-ext-diff --no-textconv --no-color HEAD -- "<path>"        # 追跡ファイル
-cat "<path>"                     # 新規未追跡ファイル
+git --no-pager --literal-pathspecs diff --no-ext-diff --no-textconv --no-color --find-renames --end-of-options <base> -- "<path>"        # 追跡ファイル
+git --no-pager --literal-pathspecs ls-files -z --others --exclude-standard -- "<path>"
+cat -- "<path>"                     # 新規未追跡ファイル
 ```
+
+`<base>` には `HEAD` を使用します。まだコミットがないブランチでは、空入力で `git --no-pager hash-object -t tree --stdin` を実行して得られるハッシュを使用します。未追跡ファイルの一覧で、ステージ済みの追加ファイルと区別します。
 
 コンテキストを取得するには：
 
 ```bash
-git --no-pager log --no-color --oneline -- "<path>"
-git --no-pager blame --no-textconv -- "<path>"
-git --no-pager show --no-ext-diff --no-textconv --no-color "<ref>:<path>"
+git --no-pager --literal-pathspecs log --no-color --oneline -- "<path>"
+git --no-pager --literal-pathspecs blame --no-textconv -- "<path>"
+git --no-pager show --no-ext-diff --no-textconv --no-color --end-of-options "<ref>:<path>"
 ```
 
 大きな diff では、選択したモードのコマンドに `--output="<absolute-diff-file>"` を追加します。リポジトリ外の一意な絶対パスを選び、親ディレクトリを作成します。ファイル読み取りツールでも同じパスを使います：
 
 ```bash
-git --no-pager diff --no-ext-diff --no-textconv --no-color --output="<absolute-diff-file>" <merge_base>..<to> -- "<path>"
+git --no-pager --literal-pathspecs diff --no-ext-diff --no-textconv --no-color --find-renames --output="<absolute-diff-file>" --end-of-options <merge_base>..<to> -- "<path>"
 ```
 
 Git が終了コード 0 で終了したら、ファイル全体を分割して読み取り、レビューを終えてから削除します。コマンドが失敗またはタイムアウトした場合は、再試行するか、エラーを記録して `skipped` にします。出力が予期せず空の場合は、preview を再実行して照合します。
