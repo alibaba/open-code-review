@@ -29,6 +29,7 @@ export function fakeSubprocess(options = {}) {
       calls.spawn.push(spec)
       spec.signal.throwIfAborted()
       if (options.spawnError !== undefined) throw options.spawnError
+      const { exitCode = 0, signal = null } = options
       const done = options.hang === true
         ? new Promise((resolve, reject) => {
           // A real child keeps Node alive while AbortSignal.timeout alone does not.
@@ -38,7 +39,7 @@ export function fakeSubprocess(options = {}) {
             resolve({ exitCode: null, signal: 'SIGTERM' })
           }, { once: true })
         })
-        : Promise.resolve({ exitCode: options.exitCode ?? 0, signal: null })
+        : Promise.resolve({ exitCode, signal })
       return {
         collected: {
           stdout: reader(options.stdout ?? REAL_VERSION_OUTPUT),

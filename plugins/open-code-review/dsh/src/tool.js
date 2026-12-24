@@ -1,16 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 alibaba/open-code-review Contributors
 
-import type { Context } from '@deepseek-ai/cordis'
-import type {} from '@deepseek-ai/dsh-working-directory'
 import { defineTool } from '@deepseek-ai/dsh-tools'
-import { describeError } from './describe.js'
-import { probeOcr } from './health.js'
+import { checkSessionHealth } from './health.js'
 
 export const name = 'open-code-review-tools'
 export const inject = ['tools', 'subprocess', 'workingDirectory']
 
-export function apply(ctx: Context): void {
+/** @param {import('@deepseek-ai/cordis').Context} ctx */
+export function apply(ctx) {
   ctx.tools.register(defineTool({
     name: 'ocr_health',
     description:
@@ -24,7 +22,7 @@ export function apply(ctx: Context): void {
           status: {
             type: 'string',
             required: true,
-            description: 'ok when the CLI ran, unavailable when it is not installed, error when it failed.',
+            description: 'ok for a recognized Open Code Review version, unavailable if not found on PATH, error otherwise.',
           },
           executable: {
             type: 'string',
@@ -50,20 +48,7 @@ export function apply(ctx: Context): void {
       if (agent === undefined) {
         throw new Error('ocr_health needs a session: no agent was supplied to the tool call')
       }
-      let cwd: string
-      try {
-        cwd = await ctx.workingDirectory.ensure(agent, exec.signal)
-      } catch (error) {
-        // Cancellation is the caller's decision, not a health finding.
-        exec.signal.throwIfAborted()
-        return {
-          status: 'error',
-          executable: '',
-          version: '',
-          detail: `Could not resolve this session's working directory: ${describeError(error)}`,
-        }
-      }
-      return probeOcr({ subprocess: ctx.subprocess, cwd, signal: exec.signal })
+      return checkSessionHealth(ctx, agent, exec.signal)
     },
   }))
 }

@@ -22,28 +22,38 @@ test('the patch installs both entry points', () => {
   assert.match(patch, /@alibaba-group\/dsh-open-code-review\/command/)
 })
 
-test('every exported entry point resolves to a built file', () => {
+test('all entry points load JavaScript directly from the source tree', () => {
+  assert.equal(manifest.main, manifest.exports['.'])
+  assert.equal(manifest.exports['.'], manifest.exports['./tool'])
   for (const [subpath, target] of Object.entries(manifest.exports)) {
     if (subpath === './package.json') continue
-    assert.ok(existsSync(join(root, target.default)), `${subpath} -> ${target.default}`)
-    assert.ok(existsSync(join(root, target.types)), `${subpath} -> ${target.types}`)
+    assert.match(target, /^\.\/src\/[^/]+\.js$/)
+    assert.ok(existsSync(join(root, target)), `${subpath} -> ${target}`)
   }
 })
 
-test('ships the built entry points and the patch', () => {
-  assert.ok(manifest.files.includes('dist'))
+test('Git installs need neither generated files nor lifecycle scripts', () => {
+  assert.ok(manifest.files.includes('src'))
   assert.ok(manifest.files.includes('cordis.patch.yml'))
+  for (const hook of ['preinstall', 'install', 'postinstall', 'prepare', 'prepack']) {
+    assert.equal(manifest.scripts[hook], undefined, hook)
+  }
 })
 
-test('declares a DSH engine range and a dev dependency for every peer', () => {
-  assert.match(manifest.engines.dsh, /0\.2\./)
-  assert.match(manifest.engines.node, />=24\.9\.0/)
-
-  // Derived from the manifest so a new peer cannot skip its dev copy, which is
-  // what serves the type checker when no host installation provides it.
-  const peers = Object.keys(manifest.peerDependencies)
-  assert.ok(peers.length > 0)
-  for (const peer of peers) {
+test('DSH service peers match the supported hosts and the pinned development SDK', () => {
+  const hosts = manifest.engines.dsh.split(' || ')
+  const sdk = manifest.devDependencies['@deepseek-ai/dsh-tools']
+  assert.deepEqual(hosts, ['0.2.2-rc.5', '0.3.0-rc.4'])
+  assert.ok(hosts.includes(sdk))
+  for (const name of ['cordis', 'dsh-commands', 'dsh-subprocess', 'dsh-tools', 'dsh-working-directory']) {
+    assert.ok(manifest.peerDependencies[`@deepseek-ai/${name}`], `missing peer ${name}`)
+  }
+  for (const [peer, range] of Object.entries(manifest.peerDependencies)) {
+    assert.equal(manifest.peerDependenciesMeta[peer]?.optional, true, peer)
     assert.ok(manifest.devDependencies[peer], `missing devDependency ${peer}`)
+    if (peer.startsWith('@deepseek-ai/dsh-')) {
+      assert.equal(range, manifest.engines.dsh, peer)
+      assert.equal(manifest.devDependencies[peer], sdk, peer)
+    }
   }
 })

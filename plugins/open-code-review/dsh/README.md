@@ -1,84 +1,82 @@
 # DeepSeek Harness plugin
 
-This bundle exposes [Open Code Review](https://open-codereview.ai) (`ocr`) inside
-[DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) (DSH).
-
-The first release covers installation and diagnostics only:
+This bundle checks whether [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)
+(DSH) can run [Open Code Review](https://open-codereview.ai) (`ocr`) in the
+current session's working directory. It provides two ways to run the same check:
 
 - `ocr_health` — a model-callable tool that reports whether the `ocr` CLI is
   installed and runnable, and which version it reports.
 - `/ocr-health` — the same check as a slash command.
 
-Review tools (`ocr_review`) and their commands follow in a separate change. A
-missing `ocr` installation is reported as a diagnosis, so DSH keeps working and
-the model learns what to install or configure.
+The check runs `ocr --version`. It does not contact a model, test the model
+configuration or run a review. You can install the bundle before installing OCR.
 
 ## Prerequisites
 
-- DSH 0.2.2-rc.5 or later within the 0.2 line.
-- Node.js 24.9 or later.
-- The `ocr` CLI on the `PATH` of the machine that runs DSH:
-
-  ```bash
-  npm install -g @alibaba-group/open-code-review
-  ocr --version
-  ```
-
-A review additionally needs a configured OCR model (`ocr config provider`,
-`ocr config model`). The health check does not contact a model, so it also
-passes before that configuration exists.
+- DSH `0.2.2-rc.5` or `0.3.0-rc.4` with a supported Node.js version.
+  The installation tests use Node.js `24.22.3` for both hosts.
+- Git and pnpm (tested with `10.32.1`) for `dsh plugin`.
 
 ## Install
 
-Install into an interactive DSH profile:
+Install the bundle directly from this repository. Replace `demo` with the name
+of the profile you use. Keep the quotes around the Git URL: `&path:` selects
+the plugin directory, not the OCR CLI at the repository root.
 
 ```bash
-dsh plugin --profile <profile> add @alibaba-group/dsh-open-code-review
+dsh plugin --profile demo add 'git+https://github.com/alibaba/open-code-review.git#main&path:/plugins/open-code-review/dsh'
 ```
 
-Until the package is published, install a local checkout or a packed tarball:
+To pin a revision, replace `main` with the full commit SHA. DSH loads the
+JavaScript source directly. No separate npm release, build step or install
+script approval is needed for this bundle.
+
+Alternatively, from the root of a local checkout, link the plugin directory:
 
 ```bash
-dsh plugin --profile <profile> add /path/to/plugins/open-code-review/dsh
-dsh plugin --profile <profile> add ./alibaba-group-dsh-open-code-review-0.1.0.tgz
+dsh plugin --profile demo add ./plugins/open-code-review/dsh
 ```
 
-Restart DSH with the same profile. The tool appears in the plugin's tool list
-and `/ocr-health` in the slash-command menu.
-
-Remove it with:
+Keep a linked checkout in place. Restart DSH with the same profile and run
+`/ocr-health`. If OCR is missing, install the **CLI** on the host running DSH
+and make sure it is on that host's `PATH`:
 
 ```bash
-dsh plugin --profile <profile> remove @alibaba-group/dsh-open-code-review
+npm install -g @alibaba-group/open-code-review
+ocr --version
+```
+
+Remove the bundle with:
+
+```bash
+dsh plugin --profile demo remove @alibaba-group/dsh-open-code-review
 ```
 
 ## Use
 
-Ask the model to check the OCR installation, or run `/ocr-health` directly. Both
-report one of three outcomes:
+Ask the model to check the OCR installation, or run `/ocr-health` without
+arguments. The tool returns `status`, the resolved `executable` path, `version`
+and a human-readable `detail`. Unavailable paths and versions are empty strings.
+The command displays `detail` and succeeds only for `ok`.
 
 | Status | Meaning |
 |---|---|
-| `ok` | The CLI ran; `version` carries what it reported. |
-| `unavailable` | The CLI was not found on the `PATH`; the detail names the install command. |
-| `error` | The CLI was found but could not run, timed out, or exited non-zero; the detail carries the diagnostic tail. |
-
-`/ocr-health` takes no arguments.
-
-## Configuration
-
-This release reads no configuration: it resolves `ocr` from the `PATH` of the
-DSH host and checks that the session's working directory exists.
+| `ok` | The CLI exited successfully and reported an Open Code Review version. |
+| `unavailable` | DSH found no executable `ocr` on `PATH`. |
+| `error` | Directory or executable lookup failed, the command failed or timed out, or its output was not recognizable as Open Code Review. |
 
 ## Development
 
+Only contributors need the development dependencies. From this directory:
+
 ```bash
 npm ci
-npm run typecheck
-npm test        # builds, then runs the node:test suites
-npm pack        # produces the installable tarball
+npm run check
 ```
 
-Unit tests use a fake subprocess provider. CI installs the packed bundle into a
-fresh DSH profile and calls both entries without OCR installed. Neither check
-requires a model or API key.
+TypeScript checks the JSDoc types without emitting files. DSH supplies the
+runtime peers, so they are optional for pnpm but installed for development.
+Unit tests use a fake subprocess provider. CI installs the Git subdirectory in
+a fresh DSH profile, checks the missing-CLI hint, then exercises both entries
+with a test executable in two session directories. No model or API key is
+required.

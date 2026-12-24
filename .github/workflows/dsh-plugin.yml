@@ -1,10 +1,5 @@
 name: dsh-plugin
 
-# Guards the DeepSeek Harness bundle under plugins/open-code-review/dsh: it must
-# typecheck, pass its unit tests, pack into a tarball with a complete manifest,
-# and actually load inside a pinned DSH release. Kept out of ci.yml because the
-# install job needs the published DSH CLI and pnpm, which no other job pulls.
-
 on:
   push:
     branches: [main]
@@ -26,22 +21,15 @@ concurrency:
 
 env:
   PACKAGE_DIR: plugins/open-code-review/dsh
-  # The DSH release this bundle declares in engines.dsh. Both the package and
-  # this pin must move together.
-  DSH_VERSION: 0.2.2-rc.5
 
 jobs:
-  build:
+  check:
     runs-on: self-hosted
     timeout-minutes: 10
     container:
-      # Pinned to the same exact 24.x used by plugin-contract.yml.
-      image: node:24.22.1
+      image: node:24.22.3
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Trust workspace
-        run: git config --global --replace-all safe.directory '*'
 
       - name: Cache npm packages
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -55,102 +43,45 @@ jobs:
         working-directory: ${{ env.PACKAGE_DIR }}
         run: npm ci --no-audit --no-fund
 
-      - name: Typecheck
+      - name: Typecheck and test the JavaScript sources
         working-directory: ${{ env.PACKAGE_DIR }}
-        run: npm run typecheck
-
-      - name: Unit tests
-        working-directory: ${{ env.PACKAGE_DIR }}
-        run: npm test
-
-      - name: Pack
-        working-directory: ${{ env.PACKAGE_DIR }}
-        run: npm pack --pack-destination "$RUNNER_TEMP"
-
-      # A bundle that ships without its patch, entry points, or README installs
-      # as an inert dependency, so assert the artifact instead of trusting
-      # `files`.
-      - name: Check tarball contents
-        working-directory: ${{ env.PACKAGE_DIR }}
-        shell: bash
-        run: |
-          export LC_ALL=C
-          tarball=$(find "$RUNNER_TEMP" -maxdepth 1 -name '*.tgz' -print -quit)
-          listing=$(tar -tzf "$tarball")
-          failed=0
-          for expected in package/package.json package/cordis.patch.yml package/README.md; do
-            if ! grep -qxF "$expected" <<<"$listing"; then
-              printf 'Missing %s in %s. Actual contents:\n%s\n' "$expected" "$tarball" "$listing" >&2
-              failed=1
-            fi
-          done
-          # Every module the build emitted must be packed. Reading the built
-          # tree keeps this honest as entry points grow, where a hand-kept list
-          # silently misses a module both entry points import.
-          for module in dist/*.js dist/*.d.ts; do
-            if ! grep -qxF "package/$module" <<<"$listing"; then
-              printf 'Missing %s in %s. Actual contents:\n%s\n' "$module" "$tarball" "$listing" >&2
-              failed=1
-            fi
-          done
-          exit "$failed"
+        run: npm run check
 
   install-smoke:
     runs-on: self-hosted
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        dsh: [0.2.2-rc.5, 0.3.0-rc.4]
     container:
-      image: node:24.22.1
+      image: node:24.22.3
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Trust workspace
-        run: git config --global --replace-all safe.directory '*'
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
 
       - name: Cache npm packages
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.npm
-          key: ${{ runner.os }}-npm-dsh-${{ hashFiles('plugins/open-code-review/dsh/package-lock.json') }}
-          restore-keys: |
-            ${{ runner.os }}-npm-dsh-
-
-      - name: Pack the bundle
-        working-directory: ${{ env.PACKAGE_DIR }}
-        run: |
-          npm ci --no-audit --no-fund
-          npm pack --pack-destination "$RUNNER_TEMP"
+          key: ${{ runner.os }}-dsh-host-${{ matrix.dsh }}-pnpm-10.32.1
 
       # `dsh plugin` forwards to pnpm, which the node image does not ship.
       - name: Install the pinned DSH CLI and pnpm
-        run: npm install --prefix "$RUNNER_TEMP" pnpm@10.32.1 "@deepseek-ai/dsh@${DSH_VERSION}"
+        run: npm install --prefix "$RUNNER_TEMP/host" --no-audit --no-fund pnpm@10.32.1 "@deepseek-ai/dsh@${{ matrix.dsh }}"
 
-      - name: Exercise both entries in a fresh DSH session without OCR
-        working-directory: ${{ runner.temp }}
+      # Install from the checked-out commit, not the moving base branch or a
+      # directory that could contain development dependencies or build output.
+      - name: Install the Git subdirectory and exercise both entries
+        working-directory: ${{ runner.temp }}/host
         shell: bash
         env:
           DSH_HOME: ${{ runner.temp }}/dsh-home
           DSH_TELEMETRY_DISABLED: "1"
         run: |
-          export PATH="$RUNNER_TEMP/node_modules/.bin:$PATH"
-          dsh plugin --profile smoke add "$RUNNER_TEMP"/alibaba-group-dsh-open-code-review-*.tgz
-          node --input-type=module <<'JS'
-          import assert from 'node:assert/strict'
-          import { runProfile } from '@deepseek-ai/dsh/profile-boot'
-
-          const { ctx } = await runProfile({ profile: 'smoke', environment: new Map(), patchFiles: [], args: [] })
-          try {
-            const { agent, dispose } = await ctx.agents.create({
-              sessionId: 'session-' + crypto.randomUUID(),
-              meta: { cwd: process.cwd() },
-            })
-            const signal = AbortSignal.timeout(15000)
-            const health = await ctx.tools.get('ocr_health', agent).execute({}, { agent, signal })
-            assert.equal(health.status, 'unavailable')
-            assert.match(health.detail, /npm install -g/)
-            const { result } = await ctx.commands.execute(agent, '/ocr-health', [], signal)
-            assert.deepEqual(result, { kind: 'error', text: health.detail })
-            await dispose()
-          } finally {
-            await ctx.fiber.dispose()
-          }
-          JS
+          export PATH="$PWD/node_modules/.bin:$PATH"
+          revision=$(git -C "$GITHUB_WORKSPACE" rev-parse HEAD)
+          dsh plugin --profile smoke add "git+file://$GITHUB_WORKSPACE#$revision&path:/$PACKAGE_DIR"
+          node --input-type=module < "$GITHUB_WORKSPACE/$PACKAGE_DIR/test/install-smoke.mjs"

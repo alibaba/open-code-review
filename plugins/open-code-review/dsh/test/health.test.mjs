@@ -4,7 +4,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import { parseOcrVersion, probeOcr } from '../dist/health.js'
+import { SubprocessExecutableNotFoundError } from '@deepseek-ai/dsh-subprocess'
+import { parseOcrVersion, probeOcr } from '../src/health.js'
 import { REAL_VERSION_OUTPUT, fakeSubprocess } from './helpers.mjs'
 
 const baseOptions = {
@@ -14,6 +15,8 @@ const baseOptions = {
 
 test('parses the version from real ocr output', () => {
   assert.equal(parseOcrVersion(REAL_VERSION_OUTPUT), '1.14.6')
+  assert.equal(parseOcrVersion('open-code-review dev darwin/arm64\n'), 'dev')
+  assert.equal(parseOcrVersion('open-code-review\nbuilt at: 2026-12-01'), '')
 })
 
 test('reports ok with the resolved executable and version', async () => {
@@ -31,13 +34,23 @@ test('reports ok with the resolved executable and version', async () => {
 })
 
 test('reports unavailable when the executable cannot be resolved', async () => {
-  const subprocess = fakeSubprocess({ resolveError: new Error('SUBPROCESS_EXECUTABLE_NOT_FOUND') })
+  const subprocess = fakeSubprocess({ resolveError: new SubprocessExecutableNotFoundError('no such command') })
   const health = await probeOcr({ ...baseOptions, subprocess })
 
   assert.equal(health.status, 'unavailable')
   assert.equal(health.executable, '')
   assert.match(health.detail, /was not found/)
   assert.match(health.detail, /npm install -g @alibaba-group\/open-code-review/)
+  assert.equal(subprocess.calls.spawn.length, 0)
+})
+
+test('keeps the diagnostic when the resolver itself fails', async () => {
+  const subprocess = fakeSubprocess({ resolveError: new Error('provider disconnected') })
+  const health = await probeOcr({ ...baseOptions, subprocess })
+
+  assert.equal(health.status, 'error')
+  assert.match(health.detail, /provider disconnected/)
+  assert.doesNotMatch(health.detail, /npm install/)
   assert.equal(subprocess.calls.spawn.length, 0)
 })
 
@@ -50,13 +63,27 @@ test('reports an error with the diagnostic tail on a non-zero exit', async () =>
   assert.match(health.detail, /unknown flag: --version/)
 })
 
-test('reports ok with an empty version when the output is unrecognized', async () => {
+test('reports a signal exit independently of caller cancellation', async () => {
+  const subprocess = fakeSubprocess({ exitCode: null, signal: 'SIGKILL' })
+  const health = await probeOcr({ ...baseOptions, subprocess })
+  assert.equal(health.status, 'error')
+  assert.match(health.detail, /signal SIGKILL/)
+})
+
+test('keeps stdout diagnostics when stderr only contains whitespace', async () => {
+  const subprocess = fakeSubprocess({ exitCode: 1, stderr: '\n', stdout: 'invalid installation' })
+  const health = await probeOcr({ ...baseOptions, subprocess })
+  assert.match(health.detail, /invalid installation/)
+})
+
+test('does not mistake a different ocr executable for Open Code Review', async () => {
   const subprocess = fakeSubprocess({ stdout: 'something else entirely\n' })
   const health = await probeOcr({ ...baseOptions, subprocess })
 
-  assert.equal(health.status, 'ok')
+  assert.equal(health.status, 'error')
   assert.equal(health.version, '')
-  assert.match(health.detail, /no recognizable version/)
+  assert.match(health.detail, /Could not identify Open Code Review/)
+  assert.ok(health.detail.includes(health.executable))
 })
 
 test('reports a timeout instead of hanging', async () => {

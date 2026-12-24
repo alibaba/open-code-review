@@ -4,25 +4,15 @@
   "description": "DeepSeek Harness plugin that exposes Open Code Review (ocr) as native tools and slash commands.",
   "license": "Apache-2.0",
   "type": "module",
-  "main": "./dist/tool.js",
-  "types": "./dist/tool.d.ts",
+  "main": "./src/tool.js",
   "exports": {
-    ".": {
-      "types": "./dist/tool.d.ts",
-      "default": "./dist/tool.js"
-    },
-    "./tool": {
-      "types": "./dist/tool.d.ts",
-      "default": "./dist/tool.js"
-    },
-    "./command": {
-      "types": "./dist/command.d.ts",
-      "default": "./dist/command.js"
-    },
+    ".": "./src/tool.js",
+    "./tool": "./src/tool.js",
+    "./command": "./src/command.js",
     "./package.json": "./package.json"
   },
   "files": [
-    "dist",
+    "src",
     "cordis.patch.yml",
     "README.md"
   ],
@@ -40,14 +30,21 @@
   },
   "engines": {
     "node": ">=24.9.0",
-    "dsh": ">=0.2.2-rc.5 <0.3.0"
+    "dsh": "0.2.2-rc.5 || 0.3.0-rc.4"
   },
   "peerDependencies": {
-    "@deepseek-ai/cordis": "~4.1.0",
-    "@deepseek-ai/dsh-commands": ">=0.2.2-rc.5 <0.3.0",
-    "@deepseek-ai/dsh-subprocess": ">=0.2.2-rc.5 <0.3.0",
-    "@deepseek-ai/dsh-tools": ">=0.2.2-rc.5 <0.3.0",
-    "@deepseek-ai/dsh-working-directory": ">=0.2.2-rc.5 <0.3.0"
+    "@deepseek-ai/cordis": "~4.1.0 || ~4.2.1",
+    "@deepseek-ai/dsh-commands": "0.2.2-rc.5 || 0.3.0-rc.4",
+    "@deepseek-ai/dsh-subprocess": "0.2.2-rc.5 || 0.3.0-rc.4",
+    "@deepseek-ai/dsh-tools": "0.2.2-rc.5 || 0.3.0-rc.4",
+    "@deepseek-ai/dsh-working-directory": "0.2.2-rc.5 || 0.3.0-rc.4"
+  },
+  "peerDependenciesMeta": {
+    "@deepseek-ai/cordis": { "optional": true },
+    "@deepseek-ai/dsh-commands": { "optional": true },
+    "@deepseek-ai/dsh-subprocess": { "optional": true },
+    "@deepseek-ai/dsh-tools": { "optional": true },
+    "@deepseek-ai/dsh-working-directory": { "optional": true }
   },
   "devDependencies": {
     "@deepseek-ai/cordis": "~4.1.0",
@@ -60,10 +57,8 @@
     "typescript": "^5.9.0"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.json",
-    "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "npm run build && node --test test/*.test.mjs",
-    "check": "npm run typecheck && npm test",
-    "prepack": "npm run build"
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "node --test test/*.test.mjs",
+    "check": "npm run typecheck && npm test"
   }
 }
