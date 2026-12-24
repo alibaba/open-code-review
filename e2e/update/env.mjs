@@ -358,21 +358,23 @@ export async function buildArtifacts(ctx) {
       platform: { ...platformPacked, manifest: platformManifest },
     };
 
-    // Homebrew tarball (built and served on macOS; the tap formula installs
-    // the prebuilt binary that the same source tree produced).
-    const brewStage = path.join(packDir, `brew-${version}`);
-    fs.mkdirSync(brewStage, { recursive: true });
-    const brewBin = path.join(brewStage, "ocr");
-    fs.copyFileSync(binaryPath, brewBin);
-    fs.chmodSync(brewBin, 0o755);
-    const brewTar = path.join(brewDir, `ocr-${version}.tgz`);
-    const tar = await run(tarBin, ["-czf", brewTar, "-C", brewStage, "ocr"], { timeout: 120000 });
-    if (tar.code !== 0) throw new Error(`tar for brew v${version} failed: ${outputOf(tar)}`);
-    artifacts.brew[version] = {
-      path: brewTar,
-      sha256: sha256File(brewTar),
-      url: `${registry.url}/brew/ocr-${version}.tgz`,
-    };
+    // Homebrew tarball (macOS only; the tap formula installs the prebuilt
+    // binary that the same source tree produced).
+    if (process.platform === "darwin") {
+      const brewStage = path.join(packDir, `brew-${version}`);
+      fs.mkdirSync(brewStage, { recursive: true });
+      const brewBin = path.join(brewStage, "ocr");
+      fs.copyFileSync(binaryPath, brewBin);
+      fs.chmodSync(brewBin, 0o755);
+      const brewTar = path.join(brewDir, `ocr-${version}.tgz`);
+      const tar = await run(tarBin, ["-czf", brewTar, "-C", brewStage, "ocr"], { timeout: 120000 });
+      if (tar.code !== 0) throw new Error(`tar for brew v${version} failed: ${outputOf(tar)}`);
+      artifacts.brew[version] = {
+        path: brewTar,
+        sha256: sha256File(brewTar),
+        url: `${registry.url}/brew/ocr-${version}.tgz`,
+      };
+    }
   }
 
   // Register the main package, the host platform package, and manifests for
