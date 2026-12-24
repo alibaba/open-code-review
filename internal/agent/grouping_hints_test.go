@@ -110,7 +110,7 @@ func TestGroupingChangeSummary(t *testing.T) {
 		{".yml", "+SomeKey: value", "Changed config keys: SomeKey"},
 		{".md", "+// note", ""},
 	} {
-		if got, _ := changeSummary("@@ -1 +1 @@\n"+tc.body, tc.ext); got != tc.want {
+		if got := changeSummary("@@ -1 +1 @@\n"+tc.body, tc.ext); got != tc.want {
 			t.Errorf("summary(%s) = %q, want %q", tc.ext, got, tc.want)
 		}
 	}
@@ -178,9 +178,9 @@ func TestGroupingCommentPrefixWithoutLexicalContext(t *testing.T) {
 		"@@ -19 +19 @@\n-//old.example/path\n+//new.example/path",
 		"@@ -1 +1 @@\n-// Before\n+// After\n@@ -20 +20 @@\n-// old\n+// new",
 	} {
-		summary, allowNames := changeSummary(patch, ".go")
-		if summary == "Comment-only change" || !allowNames {
-			t.Fatalf("lost code evidence for unknown context: %q %+v", summary, allowNames)
+		summary := changeSummary(patch, ".go")
+		if summary == "Comment-only change" {
+			t.Fatalf("assumed a comment-only patch without lexical context: %q", summary)
 		}
 	}
 }
@@ -194,7 +194,7 @@ func TestGroupingUsesOnlyChangedNames(t *testing.T) {
 	if groups, certain := a.localGroups(groupingSkipTemplate(2, 200), 200); certain || len(groups) != 2 {
 		t.Fatal("a matching filename and symbol alone determined grouping")
 	}
-	if got := a.hints(); !slices.Equal(got, []string{"- [0, 1] Added: BuildClient"}) {
+	if got := a.hints(); !slices.Equal(got, []string{"- [0] shares a possible definition/call link with [1]", "- [0, 1] Added: BuildClient"}) {
 		t.Fatalf("unexpected evidence: %v", got)
 	}
 }

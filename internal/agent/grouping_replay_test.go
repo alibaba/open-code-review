@@ -21,10 +21,11 @@ import (
 )
 
 type groupingFixture struct {
-	CaseID   string             `json:"case_id"`
-	Mode     string             `json:"mode"`
-	Proposal []groupingResponse `json:"proposal"`
-	Files    []struct {
+	CaseID      string             `json:"case_id"`
+	Mode        string             `json:"mode"`
+	Proposal    []groupingResponse `json:"proposal"`
+	Alternative []groupingResponse `json:"alternative"`
+	Files       []struct {
 		Patch       string `json:"diff"`
 		Fingerprint string `json:"fingerprint"`
 	} `json:"files"`
@@ -57,7 +58,18 @@ func TestGroupingReplay(test *testing.T) {
 			test.Fatalf("invalid or duplicate fixture %q", fixture.CaseID)
 		}
 		seen[fixture.CaseID] = true
-		replayGrouping(test, fixture, *tpl)
+		first := replayGrouping(test, fixture, *tpl)
+		if fixture.Alternative != nil {
+			if fixture.Proposal == nil {
+				test.Fatal("a paired replay requires two recorded proposals")
+			}
+			key := fixture.CaseID
+			fixture.CaseID += "/alternative"
+			fixture.Proposal = fixture.Alternative
+			second := replayGrouping(test, fixture, *tpl)
+			n := len(fixture.Files)
+			test.Logf("stability %s differingPairs=%d totalPairs=%d groups=%d/%d", key, partitionDistance(first, second), n*(n-1)/2, len(first), len(second))
+		}
 	}
 	if len(seen) == 0 {
 		test.Fatal("empty replay input")
@@ -86,7 +98,7 @@ func metadataOnlyMessages(diffs []model.Diff, tpl template.Template) []llm.Messa
 	return messages
 }
 
-func replayGrouping(test *testing.T, fixture groupingFixture, tpl template.Template) {
+func replayGrouping(test *testing.T, fixture groupingFixture, tpl template.Template) [][]int {
 	test.Helper()
 	var diffs []model.Diff
 	var indices []*int
@@ -100,7 +112,9 @@ func replayGrouping(test *testing.T, fixture groupingFixture, tpl template.Templ
 	}
 	proposal := fixture.Proposal
 	if proposal == nil {
-		proposal = []groupingResponse{{Label: "fixture", Files: indices}}
+		for ids := range slices.Chunk(indices, maxFilesPerGroup) {
+			proposal = append(proposal, groupingResponse{Label: "fixture", Files: ids})
+		}
 	}
 	response, err := json.Marshal(map[string][]groupingResponse{"groups": proposal})
 	if err != nil {
@@ -147,7 +161,7 @@ func replayGrouping(test *testing.T, fixture groupingFixture, tpl template.Templ
 			test.Fatalf("%s: duplicate or extra file", fixture.CaseID)
 		}
 	}
-	logGroupingMetrics(test, fixture.CaseID, diffs, partition, limit)
+	logGroupingMetrics(test, fixture.CaseID, diffs, result.groups, partition, limit)
 	var hintRows int
 	var metadataTokens, candidateTokens int
 	if candidate.called {
@@ -177,16 +191,53 @@ func replayGrouping(test *testing.T, fixture groupingFixture, tpl template.Templ
 	}
 	test.Logf("replay %s files=%d called=%t metadata=%d candidate=%d groups=%v hintRows=%d", fixture.CaseID, len(diffs), candidate.called,
 		metadataTokens, candidateTokens, partition, hintRows)
+	return partition
 }
 
-func logGroupingMetrics(test *testing.T, caseID string, diffs []model.Diff, partition [][]int, limit int) {
+// Count file pairs whose co-membership changes, ignoring group labels and order.
+func partitionDistance(first, second [][]int) int {
+	delta := make(map[filePair]bool)
+	for _, groups := range [][][]int{first, second} {
+		for _, ids := range groups {
+			for i, id := range ids {
+				for _, other := range ids[i+1:] {
+					key := pair(id, other)
+					if delta[key] {
+						delete(delta, key)
+					} else {
+						delta[key] = true
+					}
+				}
+			}
+		}
+	}
+	return len(delta)
+}
+
+func TestPartitionDistance(t *testing.T) {
+	first := [][]int{{0, 1, 2}, {3, 4}}
+	if partitionDistance(first, [][]int{{4, 3}, {1, 0, 2}}) != 0 || partitionDistance(first, [][]int{{0, 1}, {2, 3, 4}}) != 4 {
+		t.Fatal("distance should count only changed file pairs")
+	}
+}
+
+func logGroupingMetrics(test *testing.T, caseID string, diffs []model.Diff, groups []FileGroup, partition [][]int, limit int) {
 	plan := analyzeGrouping(test.Context(), diffs, limit)
 	metrics := struct {
-		Case                                  string
-		Strong, Retained, CutCost, Singletons int
+		Case                                   string
+		Strong, Retained, CutLinks, Singletons int
+		ContextGroups, ContextTokens           int
 	}{Case: caseID}
 	owners := make([]int, len(diffs))
 	for index, members := range partition {
+		if text := groups[index].related; text != "" {
+			tokens := llm.CountTokens(text)
+			if tokens > min(maxRelatedTokens, limit/10) {
+				test.Fatalf("%s: context over budget", caseID)
+			}
+			metrics.ContextGroups++
+			metrics.ContextTokens += tokens
+		}
 		if len(members) == 1 {
 			metrics.Singletons++
 		}
@@ -202,9 +253,9 @@ func logGroupingMetrics(test *testing.T, caseID string, diffs []model.Diff, part
 	for _, edge := range plan.edges {
 		cut := owners[edge.left] != owners[edge.right]
 		if cut {
-			metrics.CutCost += edge.score
+			metrics.CutLinks++
 		}
-		if edge.score >= strongAffinity {
+		if edge.kind >= referenceAffinity {
 			metrics.Strong++
 			if !cut {
 				metrics.Retained++

@@ -8,14 +8,51 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
+	"time"
+
 	"github.com/alibaba/open-code-review/internal/diff"
 	"github.com/alibaba/open-code-review/internal/llm"
 	"github.com/alibaba/open-code-review/internal/model"
 	"github.com/alibaba/open-code-review/internal/session"
 	"github.com/alibaba/open-code-review/internal/telemetry"
 	"github.com/alibaba/open-code-review/internal/tool"
-	"time"
 )
+
+type reviewTargetsKey struct{}
+
+// WithReviewTargets scopes comment submission and cross-file relocation to one
+// review group. Its session key is not a path list: paths may contain commas.
+func WithReviewTargets(ctx context.Context, targets []model.Diff) context.Context {
+	return context.WithValue(ctx, reviewTargetsKey{}, targets)
+}
+
+func (r *Runner) ownedComments(comments []model.LlmComment, targets []model.Diff, taskKey string) []model.LlmComment {
+	owns := func(path string) bool {
+		return slices.ContainsFunc(targets, func(d model.Diff) bool { return d.NewPath == path })
+	}
+	owned := comments[:0]
+	for _, cm := range comments {
+		switch {
+		case owns(cm.Path):
+		case cm.Path == taskKey:
+			// An omitted path defaults to the task key. Recover it only from a unique excerpt.
+			if _, ok := diff.RelocateAcrossFiles(&cm, targets); !ok {
+				continue
+			}
+		case r.deps.DiffLookup != nil:
+			d := r.deps.DiffLookup(cm.Path)
+			if d == nil || !d.IsRenamed || d.OldPath != cm.Path || !owns(d.NewPath) {
+				continue
+			}
+			cm.Path = d.NewPath
+		default:
+			continue
+		}
+		owned = append(owned, cm)
+	}
+	return owned
+}
 
 // executeToolCall dispatches a single tool call from the LLM response and
 // records the result in session history. code_comment handling includes
@@ -87,6 +124,19 @@ func (r *Runner) executeToolCall(ctx context.Context, taskKey string, call llm.T
 		if errMsg == "" && len(comments) == 0 {
 			errMsg = tool.CommentNoneUsableMsg
 		}
+		targets, scoped := ctx.Value(reviewTargetsKey{}).([]model.Diff)
+		result := tool.CommentSucceed
+		if scoped && errMsg == "" {
+			original := len(comments)
+			comments = r.ownedComments(comments, targets, taskKey)
+			const outside = "Comments outside this group's review files were not saved."
+			if len(comments) == 0 {
+				errMsg = "Error: " + outside
+			} else if len(comments) != original {
+				result += " " + outside
+				r.RecordWarning("comment_outside_group", taskKey, outside)
+			}
+		}
 		if errMsg != "" {
 			dur := time.Since(startTime)
 			toolErr := fmt.Errorf("%s", errMsg)
@@ -115,16 +165,11 @@ func (r *Runner) executeToolCall(ctx context.Context, taskKey string, call llm.T
 				if r.deps.DiffLookup != nil {
 					d = r.deps.DiffLookup(cm.Path)
 				}
-				// Resolution order: the comment's own file, then a cross-file
-				// search, then the LLM. The cross-file search precedes the LLM
-				// because it needs the Agent's original ExistingCode, which the
-				// LLM step overwrites; and it runs even when d is nil, since a
-				// comment filed against a path this run holds no diff for is
-				// exactly the case that search can still place.
+				// Search the owner group before LLM relocation overwrites ExistingCode.
 				located := d != nil && diff.ResolveComment(cm, d)
-				if !located && r.deps.AllDiffs != nil {
+				if !located && len(targets) > 1 {
 					from := cm.Path
-					if to, ok := diff.RelocateAcrossFiles(cm, r.deps.AllDiffs()); ok {
+					if to, ok := diff.RelocateAcrossFiles(cm, targets); ok {
 						located = true
 						r.RecordWarning("comment_refiled", to, fmt.Sprintf(
 							"comment filed against %s describes code in %s; re-filed", from, to))
@@ -184,7 +229,7 @@ func (r *Runner) executeToolCall(ctx context.Context, taskKey string, call llm.T
 			})
 			telemetry.RecordToolCall(asyncCtx, toolName, time.Since(startTime), true)
 			r.resetToolFailureStreak(taskKey, t.Name())
-			return tool.Of(tool.CommentSucceed)
+			return tool.Of(result)
 		}
 
 		resolveAndCollect(ctx)
@@ -194,10 +239,10 @@ func (r *Runner) executeToolCall(ctx context.Context, taskKey string, call llm.T
 		telemetry.RecordToolCall(ctx, t.Name(), dur, true)
 		telemetry.PrintToolCallFinished(t.Name(), dur)
 		if rec != nil {
-			rec.AddToolResult(t.Name(), call.Function.Arguments, tool.CommentSucceed)
+			rec.AddToolResult(t.Name(), call.Function.Arguments, result)
 		}
 		r.resetToolFailureStreak(taskKey, t.Name())
-		return tool.Of(tool.CommentSucceed)
+		return tool.Of(result)
 	}
 
 	// Synchronous path for all other tools

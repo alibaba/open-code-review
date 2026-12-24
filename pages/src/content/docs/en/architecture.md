@@ -108,7 +108,11 @@ the full algorithm.
 
 By default, OCR groups two or three files locally. It usually combines them if additions and deletions total fewer than 200 lines. At 200 lines or more, it keeps strong links together and reviews the remaining files separately. With four or more files, OCR can still resolve clear groups locally. If the grouping is ambiguous, `GROUPING_TASK` can send the complete numbered file list and optional change evidence once, without patches.
 
-The model calls `submit_review_groups` once. Failure keeps the local groups. Each file belongs to exactly one group. `groupingAnalysis.validate` splits proposals only to respect the ten-file cap or estimated prompt budget.
+The model calls `submit_review_groups` once to suggest related sets, not to assign reviewers. For example, a contract may appear alongside two different callers in two sets. The local planner counts each file pair at most once, even when suggestions overlap. On failure it runs the same algorithm without the model votes.
+
+For ambiguous changes, the planner prioritizes source/test and header/source pairs, then direct references and possible changed declaration/call links. It merges two groups only if every file pair across the boundary has direct evidence or a common suggestion. Two consumers of the same API need not be reviewed together. If both groups independently reach `GROUPING_BUNDLE_LINE_THRESHOLD` (default 200 changed lines), a model suggestion alone cannot join them without a direct local link. `groupingAnalysis.validate` checks the ten-file cap and rendered prompt budget.
+
+Each file has one owner. A group may also receive up to two related files as read-only evidence, selected from local links across group boundaries. This block is limited to 800 tokens and at most 10% of the prompt budget. A large patch becomes a path reference, not a partial diff. The plan and main prompts drop the block if necessary before dropping plan guidance or skipping a review. `code_comment` and cross-file relocation can only file findings on the group's own targets.
 
 ## Per-group subtask: plan + main
 
@@ -308,7 +312,7 @@ grouping — see `groupingAnalysis.validate` above.
 
 | Key | Purpose |
 |---|---|
-| `GROUPING_TASK` | Bundles the changed files into semantic groups. |
+| `GROUPING_TASK` | Suggests relationships between changed files. |
 | `PLAN_TASK` | Planning phase — produces a checklist. |
 | `MAIN_TASK` | Main review loop — emits `code_comment` calls. |
 | `MEMORY_COMPRESSION_TASK` | Summarises the compress zone. |
@@ -326,6 +330,7 @@ per-group:
 |---|---|
 | `{{system_rule}}` | The rule bodies resolved from the four-layer chain, merged across the group's files. |
 | `{{change_files}}` | Status + path of every changed file in the PR *outside* this group. |
+| `{{related_changes}}` | Optional read-only evidence from other groups, outside the review targets. |
 | `{{diffs}}` | The group's diffs, one XML element per file. |
 | `{{plan_guidance}}` | Output of the plan phase, or removed when plan is skipped or on rounds 2+. |
 | `{{confirmed_comments}}` | Findings confirmed by earlier review rounds (empty on round 1). |

@@ -14,6 +14,14 @@ import (
 	"github.com/alibaba/open-code-review/internal/model"
 )
 
+func changedNames(patch string) map[string]changeSide {
+	names := make(map[string]changeSide)
+	for name, occ := range changedSymbols(patch) {
+		names[name] = occ.side
+	}
+	return names
+}
+
 func TestChangedNames(test *testing.T) {
 	patch := `diff --git a/HeaderName b/HeaderName
 --- a/HeaderName
@@ -64,7 +72,7 @@ func TestGroupingEvidence(test *testing.T) {
 	if len(rows) != 3 || len(rows[0].names) != 2 || rows[0].pattern != " +0 +2" || rows[1].pattern != " -0 -2" || rows[2].pattern != " ~0 ~2 -3" {
 		test.Fatalf("unexpected internal patterns: %+v", rows)
 	}
-	unchanged := model.Diff{Diff: "@@ -1 +1 @@\n-OldAPI(1)\n+OldAPI(2)"}
+	unchanged := model.Diff{NewPath: "handler.go", Diff: "@@ -1 +1 @@\n-OldAPI(1)\n+OldAPI(2)"}
 	if len(sharedChanges(namePostings(test.Context(), []model.Diff{unchanged, unchanged}))) != 0 {
 		test.Fatal("unchanged name generated evidence")
 	}
@@ -82,6 +90,7 @@ func TestGroupingEvidenceLimits(test *testing.T) {
 	}
 	diffs := make([]model.Diff, maxEvidenceFiles+1)
 	for index := range diffs {
+		diffs[index].NewPath = fmt.Sprintf("file%d.go", index)
 		diffs[index].Diff = fmt.Sprintf("@@ -1 +1 @@\n+CommonName Name%d", index/2)
 	}
 	if got := changes(diffs); len(got) != 0 {

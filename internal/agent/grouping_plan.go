@@ -47,6 +47,7 @@ func analyzeGrouping(ctx context.Context, files []model.Diff, limit int) *groupi
 type cluster struct {
 	ids    []int
 	tokens int
+	churn  int64
 }
 
 type partition []*cluster
@@ -54,7 +55,7 @@ type partition []*cluster
 func (a *groupingAnalysis) singletons() partition {
 	p := make(partition, len(a.files))
 	for i, info := range a.profiles {
-		p[i] = &cluster{ids: []int{i}, tokens: info.tokens}
+		p[i] = &cluster{ids: []int{i}, tokens: info.tokens, churn: a.files[i].Insertions + a.files[i].Deletions}
 	}
 	return p
 }
@@ -75,22 +76,13 @@ func (p partition) join(i, j, limit int, fits func([]int) bool) {
 	}
 	x.ids = ids
 	x.tokens += y.tokens
+	x.churn += y.churn
 	for _, id := range y.ids {
 		p[id] = x
 	}
 }
 
-// The same local partition is the fallback if a semantic decision fails.
-func (a *groupingAnalysis) localGroups(tpl template.Template, churn int64) ([]indexGroup, bool) {
-	n := len(a.files)
-	strategy := tpl.GroupingPlan(n, churn)
-	p := a.singletons()
-	for _, edge := range a.edges {
-		if edge.score < strongAffinity {
-			break
-		}
-		p.join(edge.left, edge.right, a.limit, nil)
-	}
+func (a *groupingAnalysis) indexGroups(p partition) []indexGroup {
 	var groups []indexGroup
 	for id, group := range p {
 		if group.ids[0] != id {
@@ -102,15 +94,23 @@ func (a *groupingAnalysis) localGroups(tpl template.Template, churn int64) ([]in
 		}
 		groups = append(groups, indexGroup{label, group.ids})
 	}
+	return groups
+}
+
+// Decide whether a model request is necessary before considering lexical contracts.
+func (a *groupingAnalysis) localGroups(tpl template.Template, churn int64) ([]indexGroup, bool) {
+	n := len(a.files)
+	strategy := tpl.GroupingPlan(n, churn)
+	p := a.linkedPartition(nil, referenceAffinity, 0)
+	groups := a.indexGroups(p)
 	if strategy == template.GroupingPerFile || a.independent(p, groups) {
 		return groups, true
 	}
-	small := n <= 3 && tpl.GroupingMinFiles > 0 && churn < int64(tpl.GroupingBundleLineThreshold)
 	if len(groups) == 1 {
-		// A direct pair is unambiguous. A chain of strong links may span several tasks.
-		return groups, strategy == template.GroupingBundleAll || small || n == 2
+		// Direct pairs are unambiguous. Larger sets may span several tasks.
+		return groups, strategy == template.GroupingBundleAll || n == 2
 	}
-	if strategy == template.GroupingBundleAll || (small && a.bundleFits()) {
+	if strategy == template.GroupingBundleAll {
 		ids := make([]int, n)
 		for i := range ids {
 			ids[i] = i
@@ -132,14 +132,6 @@ func (a *groupingAnalysis) localGroups(tpl template.Template, churn int64) ([]in
 		}
 	}
 	return groups, false
-}
-
-func (a *groupingAnalysis) bundleFits() bool {
-	var tokens int
-	for _, info := range a.profiles {
-		tokens += info.tokens
-	}
-	return fitsGroup(len(a.files), tokens, a.limit)
 }
 
 // A complete pair is not necessarily a complete review. Require separate roots
@@ -189,8 +181,7 @@ func (a *groupingAnalysis) renderFits(ids []int) bool {
 	return a.promptFits(files)
 }
 
-// A valid model partition is authoritative. Only hard limits can subdivide it;
-// never use an edge to reunite files from different proposals.
+// Check hard limits against the final owner groups before adding optional context.
 func (a *groupingAnalysis) validate(groups []indexGroup) []FileGroup {
 	seen := make([]bool, len(a.files))
 	byFirst := make([]FileGroup, len(a.files))
@@ -218,6 +209,7 @@ func (a *groupingAnalysis) validate(groups []indexGroup) []FileGroup {
 			}
 			g := &byFirst[ids[0]]
 			g.Label = group.Label
+			g.related = a.relatedContext(ids)
 			if len(parts) > 1 {
 				g.Label += " (split: " + a.files[ids[0]].NewPath + ")"
 			}

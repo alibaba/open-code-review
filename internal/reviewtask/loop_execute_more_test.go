@@ -388,3 +388,49 @@ func TestExecuteToolCall_CodeCommentNoReasoning(t *testing.T) {
 		t.Errorf("comments[0].Thinking = %q, want empty", comments[0].Thinking)
 	}
 }
+
+func TestReviewTargetsConstrainCommentCollection(t *testing.T) {
+	for _, async := range []bool{false, true} {
+		collector := tool.NewCommentCollector()
+		reg := tool.NewRegistry()
+		reg.Register(&tool.CodeCommentProvider{Collector: collector})
+		group := []model.Diff{{NewPath: "owned.go"}, {NewPath: "with,comma.go", NewFileContent: "real target"}}
+		deps := Deps{Tools: reg, CommentCollector: collector}
+		if async {
+			deps.CommentWorkerPool = NewCommentWorkerPool(2)
+		}
+		r := NewRunner(deps)
+		ctx := WithReviewTargets(t.Context(), group)
+		submit := func(data string) string {
+			return r.executeToolCall(ctx, "owned.go,with,comma.go", llm.ToolCall{Function: llm.FunctionCall{Name: "code_comment", Arguments: data}}, &session.TaskRecord{}, "").Data
+		}
+		if msg := submit(`{"comments":[{"path":"context.go","content":"bad"}]}`); !strings.Contains(msg, "Error:") {
+			t.Fatalf("context accepted: %s", msg)
+		}
+		if msg := submit(`{"comments":[{"path":"owned.go","content":"good","existing_code":"real target"},{"path":"comma.go","content":"bad"}]}`); !strings.Contains(msg, "not saved") {
+			t.Fatalf("mixed batch: %s", msg)
+		}
+		if msg := submit(`{"comments":[{"content":"omitted path","existing_code":"real target"}]}`); msg != tool.CommentSucceed {
+			t.Fatalf("lost unique owner: %s", msg)
+		}
+		if got := r.CollectPendingComments(); len(got) != 2 || got[0].Path != "with,comma.go" || got[1].Path != "with,comma.go" || got[0].Content == "bad" || got[1].Content == "bad" {
+			t.Fatalf("collection or relocation escaped the owner group: %+v", got)
+		}
+	}
+}
+
+func TestOwnedCommentsRenameAndMissingPath(t *testing.T) {
+	owned := model.Diff{OldPath: "old.go", NewPath: "new.go", IsRenamed: true}
+	other := model.Diff{OldPath: "external.go", NewPath: "context.go", IsRenamed: true}
+	r := NewRunner(Deps{DiffLookup: func(path string) *model.Diff {
+		if path == owned.OldPath {
+			return &owned
+		}
+		return &other
+	}})
+	batch := []model.LlmComment{{Path: owned.OldPath}, {Path: other.OldPath}, {Path: "group"}}
+	got := r.ownedComments(batch, []model.Diff{owned}, "group")
+	if len(got) != 1 || got[0].Path != owned.NewPath {
+		t.Fatalf("incorrectly applied ownership to rename: %+v", got)
+	}
+}

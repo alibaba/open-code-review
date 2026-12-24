@@ -28,7 +28,7 @@ var groupingTools = []llm.ToolDef{{
 	Type: "function",
 	Function: llm.FunctionDef{
 		Name:        groupingToolName,
-		Description: "Submit the complete review partition exactly once.",
+		Description: "Submit related file sets once. These are hints, not review assignments.",
 		Parameters: map[string]any{
 			"type":     "object",
 			"required": []any{"groups"},
@@ -39,7 +39,7 @@ var groupingTools = []llm.ToolDef{{
 						"type":     "object",
 						"required": []any{"label", "files"},
 						"properties": map[string]any{
-							"label": map[string]any{"type": "string", "description": "Short theme description"},
+							"label": map[string]any{"type": "string", "description": "Short description of the shared change"},
 							"files": map[string]any{
 								"type": "array", "minItems": 1, "maxItems": maxFilesPerGroup,
 								"items": map[string]any{"type": "integer", "minimum": 0},
@@ -56,8 +56,9 @@ const smallChangeSetLabel = "small change set"
 
 // FileGroup is a set of semantically related diffs reviewed by one agent.
 type FileGroup struct {
-	Label string
-	Diffs []model.Diff
+	Label   string
+	Diffs   []model.Diff
+	related string
 }
 
 // FileGroupInfo is the exported, JSON-friendly representation of a file group.
@@ -110,7 +111,7 @@ func groupDiffs(ctx context.Context, diffs []model.Diff, client llm.LLMClient, m
 	if analysis == nil || ctx.Err() != nil {
 		return groupDiffsResult{groups: toSingleFileGroups(diffs)}
 	}
-	local, certain := analysis.localGroups(tpl, totalChanged)
+	owners, certain := analysis.localGroups(tpl, totalChanged)
 	if sessOpts != nil && tokenLimit > 0 {
 		analysis.promptFits = sessOpts.promptFits
 	}
@@ -122,15 +123,23 @@ func groupDiffs(ctx context.Context, diffs []model.Diff, client llm.LLMClient, m
 	telemetry.Event(ctx, "grouping.planned",
 		telemetry.AnyToAttr("affinity.edges", len(analysis.edges)),
 		telemetry.AnyToAttr("candidate.files", candidates))
+	var suggestions []indexGroup
+	var usage *llm.UsageInfo
 	if ask {
-		groups, usage, err := callGroupingLLM(ctx, diffs, client, modelName, tpl, tokenLimit, sessOpts, analysis.hints())
+		var err error
+		suggestions, usage, err = callGroupingLLM(ctx, diffs, client, modelName, tpl, tokenLimit, sessOpts, analysis.hints())
 		if err != nil {
 			fmt.Fprintf(stdout.Writer(), "[ocr] LLM grouping failed (%v), keeping local groups\n", err)
-			groups = local
+			suggestions = nil
 		}
-		return groupDiffsResult{groups: analysis.validate(groups), usage: usage}
 	}
-	groups := analysis.validate(local)
+	if !certain {
+		owners = analysis.resolve(suggestions, tpl.GroupingBundleLineThreshold)
+	}
+	groups := analysis.validate(owners)
+	if ask {
+		return groupDiffsResult{groups: groups, usage: usage}
+	}
 	var strategy template.GroupingStrategy
 	var shape string
 	switch {
@@ -328,30 +337,38 @@ func parseGroupingResponse(calls []llm.ToolCall, diffs []model.Diff) ([]indexGro
 				// unknown-path case the path-based version skipped.
 				continue
 			}
-			if seen[idx] {
-				// Skip duplicate — file already assigned to an earlier group.
-				continue
-			}
-			seen[idx] = true
 			indices = append(indices, idx)
 		}
-		if len(indices) > 0 {
-			groups = append(groups, indexGroup{Label: g.Label, Indices: indices})
+		// A shared dependency can support multiple suggestions, but never votes twice for the same pair.
+		slices.Sort(indices)
+		indices = slices.Compact(indices)
+		if len(indices) == 0 || len(indices) > maxFilesPerGroup {
+			continue
 		}
+		for _, id := range indices {
+			seen[id] = true
+		}
+		groups = append(groups, indexGroup{Label: g.Label, Indices: indices})
 	}
 
 	if len(groups) == 0 {
-		return nil, fmt.Errorf("%s returned no valid file indices", groupingToolName)
+		return nil, fmt.Errorf("%s returned no valid file sets", groupingToolName)
 	}
 
-	// Files not covered by any group get their own single-file group
+	// Keep a path label for files omitted by the model.
 	for i, d := range diffs {
 		if !seen[i] {
 			groups = append(groups, indexGroup{Label: d.NewPath, Indices: []int{i}})
 		}
 	}
 
-	return groups, nil
+	slices.SortFunc(groups, func(a, b indexGroup) int {
+		if order := slices.Compare(a.Indices, b.Indices); order != 0 {
+			return order
+		}
+		return strings.Compare(a.Label, b.Label)
+	})
+	return slices.CompactFunc(groups, func(a, b indexGroup) bool { return slices.Equal(a.Indices, b.Indices) }), nil
 }
 
 // fileGroupKey returns a deterministic key for a file group: sorted paths joined by comma.

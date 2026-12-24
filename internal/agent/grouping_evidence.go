@@ -6,6 +6,7 @@ package agent
 import (
 	"context"
 	"fmt"
+	"path"
 	"regexp"
 	"slices"
 	"strings"
@@ -31,8 +32,9 @@ const (
 )
 
 type nameOccurrence struct {
-	index int
-	side  changeSide
+	index          int
+	side           changeSide
+	defines, calls bool
 }
 
 type sharedChange struct {
@@ -55,11 +57,43 @@ func usefulSymbol(name string) bool {
 	return true
 }
 
-func changedNames(patch string) map[string]changeSide {
-	names := make(map[string]changeSide)
+// Track the two sides separately: a deleted opener cannot hide added code.
+type multilineState string
+
+func (state *multilineState) skip(line string) bool {
+	ambiguous := *state != ""
+	for _, marker := range multilineMarker.FindAllString(line, -1) {
+		ambiguous = true
+		switch {
+		case *state != "":
+			if string(*state) == marker {
+				*state = ""
+			}
+		case marker == "/*":
+			*state = "*/"
+		case marker != "*/":
+			*state = multilineState(marker)
+		}
+	}
+	return ambiguous
+}
+
+var (
+	multilineMarker   = regexp.MustCompile("`|" + multilineDelimiter.String())
+	declarationPrefix = regexp.MustCompile(`^(?:(?:export |default |async |pub )*(?:function|func(?:\s*\([^()]+\))?|def|fn|fun)|(?:public|protected|private)(?:\s+[\w.<>\[\]?]+)*)\s+$`)
+)
+
+func changedSymbols(patch string) map[string]nameOccurrence {
+	names := make(map[string]nameOccurrence)
+	var old, current multilineState
 	for _, hunk := range diff.ParseHunks(patch) {
 		for _, line := range hunk.Lines {
-			if line.Type == diff.HunkContext || len(line.Content) > 4096 {
+			if len(line.Content) > 4096 {
+				return nil
+			}
+			skipOld := line.Type != diff.HunkAdded && old.skip(line.Content)
+			skipNew := line.Type != diff.HunkDeleted && current.skip(line.Content)
+			if line.Type == diff.HunkContext || skipOld || skipNew {
 				continue
 			}
 			side := addedSide
@@ -83,9 +117,19 @@ func changedNames(patch string) map[string]changeSide {
 				if !strings.ContainsAny(name, "_ABCDEFGHIJKLMNOPQRSTUVWXYZ") && !strings.HasPrefix(tail, "(") {
 					continue
 				}
-				if len(names) < maxEvidenceNames || names[name] != 0 {
-					names[name] |= side
+				occ, seen := names[name]
+				if !seen && len(names) >= maxEvidenceNames {
+					continue
 				}
+				occ.side |= side
+				if side == addedSide && strings.HasPrefix(tail, "(") {
+					if declarationPrefix.MatchString(code[:span[0]]) {
+						occ.defines = true
+					} else {
+						occ.calls = true
+					}
+				}
+				names[name] = occ
 			}
 		}
 	}
@@ -109,9 +153,14 @@ func namePostings(ctx context.Context, diffs []model.Diff) map[string][]nameOccu
 		if remaining < 0 {
 			return nil
 		}
-		for name, side := range changedNames(file.Diff) {
+		// Filter before building shared rows, so data files cannot suppress a code relationship.
+		if ext := strings.ToLower(path.Ext(file.NewPath)); commentPrefix(ext) == "" {
+			continue
+		}
+		for name, occurrence := range changedSymbols(file.Diff) {
 			if usefulSymbol(name) && len(postings[name]) <= maxEvidenceFanout {
-				postings[name] = append(postings[name], nameOccurrence{index, side})
+				occurrence.index = index
+				postings[name] = append(postings[name], occurrence)
 			}
 		}
 	}
