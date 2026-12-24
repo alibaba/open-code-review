@@ -56,6 +56,7 @@ func allFailedError(t *testing.T, class llm.ErrorClass, status int) error {
 		DiffFrom:   "main",
 		DiffTo:     "feature",
 	})
+	t.Cleanup(func() { _ = sess.Finalize() })
 	collector := llm.NewRetryCollector()
 	// Like a real throttled run: other requests hit 429 and recovered before
 	// the one that failed.
@@ -105,6 +106,7 @@ func TestDispatchSubtasks_AllFailedOtherCauseKeepsConfigurationHint(t *testing.T
 func TestDispatchSubtasks_AllFailedWithOnlyRecoveredRateLimitKeepsConfigurationHint(t *testing.T) {
 	setTestHome(t, t.TempDir())
 	sess := session.New(t.TempDir(), "main", "test", session.SessionOptions{ReviewMode: "diff"})
+	t.Cleanup(func() { _ = sess.Finalize() })
 	// A request that hit 429 once and then succeeded is in the report, but no
 	// request failed: the files failed for another reason.
 	collector := llm.NewRetryCollector()
