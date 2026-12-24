@@ -6,6 +6,7 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+    types: [opened, synchronize, reopened, closed]
 
 permissions:
   contents: read
@@ -17,6 +18,8 @@ concurrency:
 
 jobs:
   checks:
+    # A close event only supersedes the PR run. All other jobs depend on checks.
+    if: github.event.action != 'closed'
     runs-on: self-hosted
     timeout-minutes: 10
     container:

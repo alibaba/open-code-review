@@ -2026,6 +2026,33 @@ function testContractsRunInDedicatedWorkflow() {
   );
 }
 
+function testClosedPullRequestsCancelChecks() {
+  const dir = path.dirname(CONTRACT_WORKFLOW_PATH);
+  for (const file of fs.readdirSync(dir).filter(name => /\.ya?ml$/.test(name))) {
+    const workflow = fs.readFileSync(path.join(dir, file), "utf8");
+    if (!/^  pull_request:$/m.test(workflow)) continue;
+
+    assert.match(workflow, /^  pull_request:\n(?:    branches:.*\n)?    types: \[opened, synchronize, reopened, closed\]$/m,
+      `${file}: listen for close without dropping the default PR events`);
+    const concurrency = workflow.split("\nconcurrency:\n")[1]?.split("\n\n")[0] || "";
+    assert.match(concurrency, /^  group: .*github\.event\.pull_request\.number/m, `${file}: scope cancellation to the PR`);
+    assert.match(concurrency, /^  cancel-in-progress: (true|\$\{\{ github\.event_name == 'pull_request' \}\})$/m,
+      `${file}: cancel the previous PR run`);
+    if (/^  push:$/m.test(workflow)) {
+      assert.match(concurrency, /^  group: .*github\.event_name/m, `${file}: keep merged PRs separate from pushes`);
+    }
+
+    const jobs = workflow.split("\njobs:\n")[1].split(/^  (?=[\w-]+:$)/m).slice(1);
+    assert.ok(jobs.length, `${file}: expected at least one job`);
+    for (const job of jobs) {
+      // A skipped dependency suppresses downstream jobs unless a status function overrides it.
+      if (/^    needs:/m.test(job) && !/^    if: .*\b(always|cancelled|failure|success)\(/m.test(job)) continue;
+      assert.match(job, /^    if: github\.event\.action != 'closed'$/m,
+        `${file}: ${job.split("\n")[0]} must not start on close`);
+    }
+  }
+}
+
 function testExampleReadmeDocumentsTimeoutAndVersionContracts() {
   assert.match(
     EXAMPLE_README_TEXT,
@@ -2199,6 +2226,7 @@ const TESTS = [
   ["required action steps and env contracts are present", testRequiredStepTopologyAndEnvironmentContracts],
   ["every action-owned ocr invocation disables CLI self-update", testActionOcrInvocationsDisableSelfUpdate],
   ["GitHub Actions contracts run in a dedicated workflow", testContractsRunInDedicatedWorkflow],
+  ["closing a pull request cancels its checks without starting jobs", testClosedPullRequestsCancelChecks],
   ["GitHub Actions README documents timeout and version contracts", testExampleReadmeDocumentsTimeoutAndVersionContracts],
   ["pr_number is an optional, documented input", testPrNumberInputIsOptionalAndDocumented],
   ["the PR number resolves input, then payload, then workflow_run", testPrNumberResolutionOrder],
