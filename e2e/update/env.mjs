@@ -8,7 +8,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 
-import { PACKAGE_NAME, findOnPath, goTarget, outputOf, platformKey, run, runOnWindowsCmd, sha256File } from "./lib.mjs";
+import { PACKAGE_NAME, findOnPath, outputOf, platformKey, run, runOnWindowsCmd, sha256File } from "./lib.mjs";
 
 export const MANUAL_URL = "https://open-codereview.ai/docs/installation";
 
@@ -246,7 +246,6 @@ export async function pathEvidence(t, env, options = {}) {
 export async function buildArtifacts(ctx) {
   const { repoRoot, workDir, oldVersion, newVersion, registry } = ctx;
   const pk = platformKey();
-  const { goos, goarch } = goTarget();
   const exe = process.platform === "win32" ? ".exe" : "";
   const binDir = path.join(workDir, "bin");
   const packDir = path.join(workDir, "pack");
@@ -260,8 +259,6 @@ export async function buildArtifacts(ctx) {
   const platformPackage = `@alibaba-group/ocr-${pk}`;
   const artifacts = {
     platformKey: pk,
-    goos,
-    goarch,
     exe,
     platformPackage,
     bin: {},
@@ -426,11 +423,4 @@ export async function buildArtifacts(ctx) {
   }
 
   return artifacts;
-}
-
-export function registrySnapshot(registry) {
-  return {
-    tarballHits: [...registry.tarballHits],
-    requests: registry.log.length,
-  };
 }

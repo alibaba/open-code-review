@@ -223,9 +223,21 @@ function writeSummary(dirs, ctx, results) {
   return summary;
 }
 
-async function main() {
-  const args = parseArgs(process.argv.slice(2));
-  const workDir = path.resolve(args.workDir || process.env.E2E_WORK_DIR || path.join(os.tmpdir(), "ocr-e2e"));
+const WORKDIR_MARKER = ".ocr-e2e-workdir";
+
+// Removes a previous harness work directory only when it is empty or carries
+// the marker this harness writes. A mistyped --work-dir must never delete an
+// unrelated directory.
+export function prepareWorkDir(workDir) {
+  if (fs.existsSync(workDir)) {
+    const entries = fs.readdirSync(workDir);
+    if (entries.length > 0 && !entries.includes(WORKDIR_MARKER)) {
+      throw new Error(
+        `refusing to remove non-empty work directory ${workDir}: it was not created by this harness; ` +
+          "use an empty --work-dir or remove it manually"
+      );
+    }
+  }
   rmrf(workDir);
   const dirs = {
     work: workDir,
@@ -234,6 +246,14 @@ async function main() {
     captures: path.join(workDir, "results", "captures"),
   };
   for (const dir of [workDir, dirs.results, dirs.logs, dirs.captures]) fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(workDir, WORKDIR_MARKER), "ocr update E2E work directory; safe to remove\n");
+  return dirs;
+}
+
+async function main() {
+  const args = parseArgs(process.argv.slice(2));
+  const workDir = path.resolve(args.workDir || process.env.E2E_WORK_DIR || path.join(os.tmpdir(), "ocr-e2e"));
+  const dirs = prepareWorkDir(workDir);
 
   const ctx = {
     repoRoot: REPO_ROOT,

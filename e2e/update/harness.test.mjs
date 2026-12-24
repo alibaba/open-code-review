@@ -74,6 +74,20 @@ try {
   assert.notStrictEqual(emptyOnly.status, 0, "an empty --only selection must fail instead of exiting 0");
   assert.match(emptyOnly.stderr, /no scenarios selected \(suite=npm, only=no-such-scenario\)/);
   assert.ok(!fs.existsSync(path.join(root, "empty-run", "bin")), "selection is validated before artifacts are built");
+  assert.ok(fs.existsSync(path.join(root, "empty-run", ".ocr-e2e-workdir")), "the harness marks its own work directory");
+  // A work directory created by the harness (marker present) can be reused.
+  const reused = runNode([runScript, "--suite", "npm", "--only", "no-such-scenario", "--work-dir", path.join(root, "empty-run")]);
+  assert.match(reused.stderr, /no scenarios selected/);
+  assert.doesNotMatch(reused.stderr, /refusing to remove/);
+
+  // A non-empty directory that was not created by the harness must not be wiped.
+  const unsafeDir = path.join(root, "unsafe-workdir");
+  fs.mkdirSync(unsafeDir, { recursive: true });
+  fs.writeFileSync(path.join(unsafeDir, "keep.txt"), "do not delete\n");
+  const unsafe = runNode([runScript, "--suite", "npm", "--work-dir", unsafeDir]);
+  assert.notStrictEqual(unsafe.status, 0, "a non-empty work directory without the harness marker must be refused");
+  assert.match(unsafe.stderr, /refusing to remove non-empty work directory/);
+  assert.ok(fs.existsSync(path.join(unsafeDir, "keep.txt")), "unrelated directory contents are preserved");
 
   const emptyBrew = runNode([runScript, "--suite", "brew", "--only", "no-such-scenario", "--work-dir", path.join(root, "empty-brew")]);
   assert.notStrictEqual(emptyBrew.status, 0);
@@ -106,6 +120,9 @@ try {
 
   const malformed = await httpGet(`${registry.url}/%`);
   assert.strictEqual(malformed.status, 400, "a malformed percent-escape is a client error, not a 500");
+  const traversal = await httpGet(`${registry.url}/-/tarballs/${encodeURIComponent("../../package.json")}`);
+  assert.strictEqual(traversal.status, 400, "a path traversal request is rejected");
+  assert.strictEqual(traversal.body, "invalid file path");
 
   // npm keeps connections alive; stop() must not wait for keep-alive sockets.
   const agent = new http.Agent({ keepAlive: true });

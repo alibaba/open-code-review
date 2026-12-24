@@ -105,7 +105,7 @@ async function brewRepo(ctx, env) {
 async function gitCommit(t, dir, message) {
   return t.run(
     "git",
-    ["-C", dir, "-c", "user.name=ocr-e2e", "-c", "user.email=ocr-e2e@example.com", "commit", "-qam", message],
+    ["-C", dir, "-c", "user.name=ocr-e2e", "-c", "user.email=ocr-e2e@example.com", "commit", "--allow-empty", "-qam", message],
     { timeout: 60000 }
   );
 }
@@ -116,7 +116,8 @@ async function writeFormula(t, ctx, env, version) {
   const target = path.join(repo, "Formula", `${FORMULA_NAME}.rb`);
   fs.mkdirSync(path.dirname(target), { recursive: true });
   fs.writeFileSync(target, content);
-  await gitCommit(t, repo, `e2e: open-code-review ${version}`);
+  const commit = await gitCommit(t, repo, `e2e: open-code-review ${version}`);
+  t.assertEq(commit.code, 0, `git commit for formula ${version}`);
   return target;
 }
 
@@ -128,7 +129,8 @@ async function ensureTap(t, ctx, env) {
   fs.writeFileSync(path.join(source, "Formula", `${FORMULA_NAME}.rb`), formulaContent(ctx, ctx.oldVersion));
   const init = await t.run("git", ["init", "-q", source], { timeout: 60000 });
   t.assertEq(init.code, 0, "git init for the temporary tap");
-  await t.run("git", ["-C", source, "add", "."], { timeout: 60000 });
+  const add = await t.run("git", ["-C", source, "add", "."], { timeout: 60000 });
+  t.assertEq(add.code, 0, "git add for the temporary tap");
   const commit = await t.run(
     "git",
     ["-C", source, "-c", "user.name=ocr-e2e", "-c", "user.email=ocr-e2e@example.com", "commit", "-qm", "e2e: initial formula"],
@@ -403,6 +405,11 @@ export function brewScenarios(ctx) {
       t.assertMatch(combined, "another update is already in progress", "the other update is rejected by the lock");
       const after = await ocrVersion(t, target);
       t.assertEq(parseOcrVersion(after.stdout), newV, "version after concurrent runs");
+      // The brew lock is a flock-based file that stays on disk after release,
+      // so a further update must acquire it to prove both runs released it.
+      const third = await ocrExec(t, target, ["update"]);
+      t.assertEq(third.code, 0, "an update after the concurrent runs acquires the lock");
+      t.assertMatch(third.stdout, `OpenCodeReview is already up to date (v${newV}`, "lock released after concurrent brew updates");
     },
   });
 
@@ -422,6 +429,8 @@ export function brewScenarios(ctx) {
       t.assertEq(first.code, 1, "failed brew upgrade exit code");
       t.assertMatch(first.stderr, `brew upgrade ${FORMULA_NAME} failed`, "failure names brew upgrade");
       t.assertMatch(first.stderr, `Update it manually: ${MANUAL_URL}`, "failure gives manual instructions");
+      // The flock-based lock file stays on disk; the retry below proves the
+      // failed upgrade released the lock.
       const afterFail = await ocrVersion(t, target);
       t.assertEq(parseOcrVersion(afterFail.stdout), oldV, "version unchanged after failed brew upgrade");
       const retry = await ocrExec(t, target, ["update"]);

@@ -26,13 +26,6 @@ export function platformKey() {
   return `${process.platform}-${process.arch}`;
 }
 
-export function goTarget() {
-  return {
-    goos: process.platform === "win32" ? "windows" : process.platform,
-    goarch: process.arch === "x64" ? "amd64" : "arm64",
-  };
-}
-
 export function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -339,7 +332,15 @@ export class LocalRegistry {
     if (this.behavior.delayMs > 0 && this.match(this.behavior.delayMatch, name)) {
       await sleep(this.behavior.delayMs);
     }
-    const file = path.join(dir, name);
+    // The request path is decoded and user-controlled; never serve a file
+    // outside the configured directory.
+    const resolvedDir = path.resolve(dir);
+    const file = path.resolve(resolvedDir, name);
+    if (!file.startsWith(resolvedDir + path.sep)) {
+      res.writeHead(400, { "content-type": "text/plain" });
+      res.end("invalid file path");
+      return;
+    }
     if (fs.existsSync(file)) {
       res.writeHead(200, { "content-type": "application/octet-stream" });
       res.end(fs.readFileSync(file));
