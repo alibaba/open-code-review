@@ -311,6 +311,11 @@ async function runPostReviewComments({
     try {
       const { data } = await withRetry("getPullRequestHead", () =>
         github.rest.pulls.get({ owner, repo, pull_number: prNumber }), log);
+      if (data?.state === "closed") {
+        stats.publicationStopReason = "pr_closed";
+        log("[publication] PR is closed; stopping publication.");
+        return false;
+      }
       const liveHead = data?.head?.sha;
       if (!isCommitSha(liveHead)) {
         throw new Error("GitHub did not return a valid current PR head SHA");
