@@ -1341,6 +1341,8 @@ func TestConfigSetHelpListsKeysAndValueFormats(t *testing.T) {
 	for _, text := range []string{
 		strings.Join(supportedConfigKeys, ", "),
 		"Provider fields: api_key, api_key_cmd, url, protocol, model, models",
+		"retry_codes, max_retries, aws_region",
+		"max_retries: 0-10 retries per SDK call (default 5; 0 disables retries)",
 		"MCP server fields: type, command, args, env, url, headers, tools, setup",
 		"args, env and tools use JSON arrays",
 		"headers use JSON objects",
@@ -1976,41 +1978,69 @@ func TestSetConfigValueTimeoutSecondsRejectsInvalidValues(t *testing.T) {
 	}
 }
 
-func TestSetConfigValueMaxRetries(t *testing.T) {
-	tests := []struct {
-		name string
-		key  string
-		want int
-	}{
-		{name: "legacy llm", key: "llm.max_retries", want: 0},
-		{name: "custom provider", key: "custom_providers.test.max_retries", want: 1},
+func TestSetConfigValueRejectsInvalidMaxRetries(t *testing.T) {
+	for _, key := range []string{"llm.max_retries", "providers.openai.max_retries", "custom_providers.gateway.max_retries"} {
+		for _, value := range []string{"-1", "11", "1000", "1.5", "abc", ""} {
+			cfg := &Config{CustomProviders: map[string]ProviderEntry{"gateway": {Protocol: "openai"}}}
+			err := setConfigValue(cfg, key, value)
+			if err == nil || !strings.Contains(err.Error(), "max_retries") {
+				t.Errorf("%s = %q: want max_retries error, got %v", key, value, err)
+			}
+		}
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			cfg := &Config{CustomProviders: map[string]ProviderEntry{
-				"test": {Protocol: llm.ProtocolOpenAIChatCompletions},
-			}}
-			if err := setConfigValue(cfg, tt.key, strconv.Itoa(tt.want)); err != nil {
-				t.Fatalf("setConfigValue: %v", err)
-			}
-			var got *int
-			if tt.key == "llm.max_retries" {
-				got = cfg.Llm.MaxRetries
-			} else {
-				entry := cfg.CustomProviders["test"]
-				got = entry.MaxRetries
-			}
-			if got == nil || *got != tt.want {
-				t.Fatalf("MaxRetries = %v, want %d", got, tt.want)
-			}
-		})
+	if err := setConfigValue(&Config{}, "custom_providers.gateway.max_retries", "1"); err == nil {
+		t.Error("max_retries created a custom provider without a protocol")
 	}
 }
 
-func TestSetConfigValueRejectsInvalidMaxRetries(t *testing.T) {
-	for _, value := range []string{"-1", "many"} {
-		if err := setConfigValue(&Config{}, "llm.max_retries", value); err == nil {
-			t.Fatalf("setConfigValue accepted %q", value)
-		}
+func TestMaxRetriesConfigRoundTrip(t *testing.T) {
+	t.Setenv("OCR_LLM_TIMEOUT", "")
+	t.Setenv("OCR_LLM_EXTRA_HEADERS", "")
+	for _, tc := range []struct {
+		name string
+		want *int
+	}{
+		{"omitted", nil}, {"disabled", new(0)}, {"one", new(1)}, {"default", new(5)}, {"upper bound", new(10)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "config.json")
+			cfg := &Config{
+				Llm:       LlmConfig{URL: "https://example.com/v1", AuthToken: "key", Model: "test", Protocol: "openai"},
+				Providers: map[string]ProviderEntry{"openai": {Model: "test", APIKey: "key"}},
+				CustomProviders: map[string]ProviderEntry{
+					"gateway": {URL: "https://example.com/v1", Protocol: "openai", Model: "test", APIKey: "key"},
+				},
+			}
+			if tc.want != nil {
+				for _, key := range []string{"llm.max_retries", "providers.openai.max_retries", "custom_providers.gateway.max_retries"} {
+					if err := setConfigValue(cfg, key, strconv.Itoa(*tc.want)); err != nil {
+						t.Fatalf("set %s: %v", key, err)
+					}
+				}
+			}
+			if err := saveConfig(path, cfg); err != nil {
+				t.Fatal(err)
+			}
+			loaded, err := loadOrCreateConfig(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			editor := modelTUIModel{existingCfg: loaded, configPath: path, providerName: "openai"}
+			if err := editor.persistAddedModelName("another-model"); err != nil {
+				t.Fatal(err)
+			}
+			if tc.want == nil {
+				data, err := os.ReadFile(path)
+				if err != nil || strings.Contains(string(data), `"max_retries"`) {
+					t.Fatalf("expected max_retries to stay omitted: %s, err = %v", data, err)
+				}
+			}
+			for _, provider := range []string{"", "openai", "gateway"} {
+				ep, err := llm.ResolveEndpointWithOptions(path, llm.ResolveOptions{Provider: provider})
+				if err != nil || !reflect.DeepEqual(ep.MaxRetries, tc.want) {
+					t.Errorf("provider %q: max_retries changed after save, err = %v", provider, err)
+				}
+			}
+		})
 	}
 }

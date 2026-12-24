@@ -33,11 +33,9 @@ type ResolvedEndpoint struct {
 	// Only config file (llm/provider sections) and OCR_LLM_TIMEOUT env var can set this.
 	// tryCCEnv and tryShellRC always leave it at 0 since those sources have no timeout
 	// knob; users can still override via OCR_LLM_TIMEOUT.
-	Timeout    time.Duration
-	RetryCodes []int // additional HTTP status codes that trigger exponential-backoff retry
-	// MaxRetries controls SDK-level retries. Nil preserves the SDK policy used by
-	// OCR (five retries); a pointer allows zero to disable retries explicitly.
-	MaxRetries            *int
+	Timeout               time.Duration
+	RetryCodes            []int // additional HTTP status codes that trigger exponential-backoff retry
+	MaxRetries            *int  // nil selects the default; zero disables SDK retries
 	RequiresStreaming     bool
 	RejectsSamplingParams bool
 	ChatGPTPlan           bool
@@ -248,6 +246,19 @@ func validateTimeoutSec(sec int) (time.Duration, error) {
 	return ValidateTimeoutSec(sec)
 }
 
+const (
+	DefaultMaxRetries = 5
+	MaxAllowedRetries = 10
+)
+
+// ValidateMaxRetries bounds the retries of each SDK call, not the initial attempt.
+func ValidateMaxRetries(value *int) error {
+	if value != nil && (*value < 0 || *value > MaxAllowedRetries) {
+		return fmt.Errorf("max_retries must be between 0 and %d, got %d", MaxAllowedRetries, *value)
+	}
+	return nil
+}
+
 // errBedrockNotConfigurable explains why the two url+token strategies reject the
 // bedrock protocol. Both describe a single HTTP endpoint and carry no place for
 // a region or a profile, and bedrock uses neither the url nor the token they do
@@ -417,15 +428,18 @@ func tryProviderConfig(cfg configFile, modelOverride string, callerContext conte
 	} else {
 		entry, ok = cfg.CustomProviders[cfg.Provider]
 	}
-	if isPreset && preset.Name == "chatgpt" && ok {
-		return resolveChatGPT(cfg, entry, modelOverride, callerContext)
-	}
 	if !ok {
 		section := "providers"
 		if !isPreset {
 			section = "custom_providers"
 		}
 		return ResolvedEndpoint{}, false, fmt.Errorf("provider %q is set but not configured in %s section", cfg.Provider, section)
+	}
+	if err := ValidateMaxRetries(entry.MaxRetries); err != nil {
+		return ResolvedEndpoint{}, false, fmt.Errorf("provider %q: %w", cfg.Provider, err)
+	}
+	if isPreset && preset.Name == "chatgpt" {
+		return resolveChatGPT(cfg, entry, modelOverride, callerContext)
 	}
 
 	// Pick the credential source here, but run api_key_cmd only just before
@@ -595,9 +609,6 @@ func tryProviderConfig(cfg configFile, modelOverride string, callerContext conte
 	if err != nil {
 		return ResolvedEndpoint{}, false, fmt.Errorf("provider %q: %w", cfg.Provider, err)
 	}
-	if err := validateMaxRetries(entry.MaxRetries); err != nil {
-		return ResolvedEndpoint{}, false, fmt.Errorf("provider %q: %w", cfg.Provider, err)
-	}
 
 	if protocol == ProtocolAnthropic {
 		url = ensureMessagesSuffix(url)
@@ -711,7 +722,7 @@ func tryLegacyLlmConfig(cfg configFile, modelOverride string) (ResolvedEndpoint,
 	if err != nil {
 		return ResolvedEndpoint{}, false, fmt.Errorf("OCR config file: %w", err)
 	}
-	if err := validateMaxRetries(cfg.Llm.MaxRetries); err != nil {
+	if err := ValidateMaxRetries(cfg.Llm.MaxRetries); err != nil {
 		return ResolvedEndpoint{}, false, fmt.Errorf("OCR config file: %w", err)
 	}
 
@@ -981,13 +992,6 @@ func ensureMessagesSuffix(rawURL string) string {
 		return rawURL
 	}
 	return u + "/v1/messages"
-}
-
-func validateMaxRetries(value *int) error {
-	if value != nil && *value < 0 {
-		return fmt.Errorf("max_retries must be zero or greater")
-	}
-	return nil
 }
 
 // sanitizeRetryCodes filters out SDK-default codes (408, 409, 429) and returns

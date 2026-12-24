@@ -395,21 +395,20 @@ SDK and cannot be added to `retry_codes`.
 
 ### Retry attempts
 
-OCR retries transient SDK failures up to five times by default. Set
-`max_retries` to bound that retry budget for all SDK-retryable errors. The
-value is the number of retries after the initial request, so `0` disables
-retries and `1` allows at most two HTTP attempts.
+`max_retries` limits retries after the initial request for each SDK call, not
+for the entire review. Set an integer from `0` to `10` (default `5`). `0`
+disables retries; `1` allows one retry, or two attempts in total. The same
+limit applies to errors listed in `retry_codes`. Responses requests on a
+ChatGPT plan are never retried, regardless of this setting.
 
-Set it globally for the legacy LLM endpoint or for one provider:
+Set the limit for the legacy LLM endpoint, a built-in provider, or an existing
+custom provider:
 
 ```bash
 ocr config set llm.max_retries 1
+ocr config set providers.openai.max_retries 1
 ocr config set custom_providers.my-gateway.max_retries 1
 ```
-
-The value must be a non-negative integer. Leaving it unset preserves the
-default of five retries. ChatGPT-plan Responses requests are never retried,
-regardless of this setting.
 
 ### Prompt limit
 

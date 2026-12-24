@@ -410,7 +410,7 @@ type ClientConfig struct {
 	ExtraBody             map[string]any    // Vendor-specific fields merged into every request body
 	ExtraHeaders          map[string]string // Extra HTTP headers sent with every request
 	RetryCodes            []int             // Additional HTTP status codes that trigger retry
-	MaxRetries            *int              // SDK retry limit; nil preserves the OCR default
+	MaxRetries            *int              // SDK retries after the initial attempt
 	RequiresStreaming     bool
 	RejectsSamplingParams bool
 	ChatGPTPlan           bool
@@ -444,6 +444,13 @@ type ClientConfig struct {
 	// Empty means the standard AWS credential chain decides.
 	AWSProfile string
 	AWSRegion  string
+}
+
+func (cfg ClientConfig) sdkMaxRetries() int {
+	if cfg.MaxRetries != nil {
+		return *cfg.MaxRetries
+	}
+	return DefaultMaxRetries
 }
 
 // retryCodesMiddleware returns an HTTP middleware that forces the SDK to retry
@@ -518,15 +525,6 @@ func NewLLMClient(ep ResolvedEndpoint, collector *RetryCollector, raw *RawHolder
 	default:
 		return NewOpenAIClient(cfg)
 	}
-}
-
-const defaultLLMMaxRetries = 5
-
-func effectiveMaxRetries(configured *int) int {
-	if configured == nil {
-		return defaultLLMMaxRetries
-	}
-	return *configured
 }
 
 // --- Token counting with tiktoken ---
@@ -623,7 +621,7 @@ func NewOpenAIClient(cfg ClientConfig) *OpenAIClient {
 	opts := []openaiopt.RequestOption{
 		openaiopt.WithAPIKey(cfg.APIKey),
 		openaiopt.WithBaseURL(sdkBaseURL),
-		openaiopt.WithMaxRetries(effectiveMaxRetries(cfg.MaxRetries)),
+		openaiopt.WithMaxRetries(cfg.sdkMaxRetries()),
 		openaiopt.WithHeader("User-Agent", userAgent("")),
 		openaiopt.WithRequestTimeout(cfg.Timeout),
 		openaiopt.WithHTTPClient(httpClientWithHeaderTimeout(cfg.Timeout)),
@@ -1208,7 +1206,7 @@ func NewAnthropicClient(cfg ClientConfig) *AnthropicClient {
 
 	opts := []option.RequestOption{
 		option.WithBaseURL(sdkBaseURL),
-		option.WithMaxRetries(effectiveMaxRetries(cfg.MaxRetries)),
+		option.WithMaxRetries(cfg.sdkMaxRetries()),
 		option.WithHeader("User-Agent", userAgent("claude")),
 		option.WithRequestTimeout(cfg.Timeout),
 		option.WithHTTPClient(httpClientWithHeaderTimeout(cfg.Timeout)),
@@ -1269,7 +1267,7 @@ func NewAnthropicBedrockClient(cfg ClientConfig) *AnthropicClient {
 	// would be overwritten rather than honoured. A custom endpoint (a VPC
 	// endpoint, say) would need to be threaded through the AWS config instead.
 	opts := []option.RequestOption{
-		option.WithMaxRetries(effectiveMaxRetries(cfg.MaxRetries)),
+		option.WithMaxRetries(cfg.sdkMaxRetries()),
 		option.WithHeader("User-Agent", userAgent("claude")),
 		option.WithRequestTimeout(cfg.Timeout),
 		// No httpClientWithHeaderTimeout here (unlike NewAnthropicClient): bedrock.WithConfig

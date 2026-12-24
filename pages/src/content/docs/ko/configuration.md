@@ -315,19 +315,19 @@ ocr config set custom_providers.my-gateway.retry_codes 403,400
 
 ### 재시도 횟수 {#retry-attempts}
 
-OCR은 SDK가 일시적 오류로 판단한 요청을 기본적으로 최대 5회 재시도합니다.
-`max_retries`로 이 재시도 예산을 제한할 수 있습니다. 값은 최초 요청 이후의
-재시도 횟수이므로 `0`은 재시도를 비활성화하고 `1`은 HTTP 요청을 최대 2회 허용합니다.
+`max_retries`는 전체 리뷰가 아니라 각 SDK 호출에서 최초 요청 이후의 재시도 횟수를 제한합니다.
+`0`부터 `10`까지의 정수를 지정하며 기본값은 `5`입니다. `0`은 재시도를 비활성화하고,
+`1`은 한 번만 재시도하므로 최초 요청을 포함해 최대 두 번 시도합니다.
+`retry_codes`에 지정한 상태 코드에도 같은 제한이 적용됩니다. ChatGPT 요금제로 보내는
+Responses 요청은 이 설정과 관계없이 재시도하지 않습니다.
 
-기존 LLM 엔드포인트 전체 또는 개별 프로바이더에 설정할 수 있습니다:
+기존 LLM 엔드포인트, 내장 프로바이더 또는 이미 설정한 커스텀 프로바이더에 상한을 지정할 수 있습니다:
 
 ```bash
 ocr config set llm.max_retries 1
+ocr config set providers.openai.max_retries 1
 ocr config set custom_providers.my-gateway.max_retries 1
 ```
-
-값은 0 이상의 정수여야 합니다. 설정하지 않으면 기본값인 5회가 유지됩니다.
-ChatGPT 요금제로 보내는 Responses 요청은 이 설정과 관계없이 재시도하지 않습니다.
 
 ### 프롬프트 상한 {#prompt-limit}
 

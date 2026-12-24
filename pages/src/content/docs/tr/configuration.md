@@ -279,9 +279,9 @@ Yalnızca 4xx HTTP kodları kabul edilir. `408`, `409` ve `429` zaten SDK taraf�
 
 ### Yeniden deneme sayısı {#retry-attempts}
 
-`max_retries`, SDK'nın geçici bir hatadan sonra ilk isteği kaç kez yeniden deneyebileceğini belirler. Değer negatif olmayan bir tam sayı olmalıdır. `0` yeniden denemeyi kapatır; `1` ise ilk istekle birlikte en fazla iki HTTP isteğine izin verir. Ayar belirtilmezse varsayılan değer `5` olur. ChatGPT planıyla gönderilen Responses istekleri bu ayardan bağımsız olarak yeniden denenmez.
+`max_retries`, incelemenin tamamı için değil, her SDK çağrısında ilk istekten sonra yapılabilecek yeniden deneme sayısını sınırlar. `0` ile `10` arasında bir tam sayı girin (varsayılan: `5`). `0` yeniden denemeyi kapatır; `1` ise bir yeniden denemeye, yani ilk istekle birlikte en fazla iki denemeye izin verir. Aynı sınır `retry_codes` ile belirtilen durum kodları için de geçerlidir. ChatGPT planıyla gönderilen Responses istekleri bu ayardan bağımsız olarak yeniden denenmez.
 
-Eski LLM yapılandırması, yerleşik sağlayıcılar ve özel sağlayıcılar için örnekler:
+Eski LLM uç noktası, yerleşik bir sağlayıcı veya önceden yapılandırılmış özel bir sağlayıcı için sınırı ayarlayabilirsiniz:
 
 ```bash
 ocr config set llm.max_retries 1

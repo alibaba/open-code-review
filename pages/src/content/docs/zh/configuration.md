@@ -357,18 +357,18 @@ ocr config set custom_providers.my-gateway.retry_codes 403,400
 
 ### 重试次数
 
-OCR 默认最多对 SDK 判定为临时故障的请求重试五次。可以通过 `max_retries`
-限制这项重试预算。该值表示首次请求之后的重试次数，因此 `0` 表示不重试，`1`
-表示一次逻辑请求最多发出两次 HTTP 请求。
+`max_retries` 限制每次 SDK 调用在首次请求之后的重试次数，不是整个评审任务的总上限。
+取值为 `0` 到 `10` 的整数，默认为 `5`。`0` 表示不重试，`1` 表示最多重试一次，
+即总共最多尝试两次。`retry_codes` 指定的状态码也受此上限约束。
+通过 ChatGPT 订阅发送的 Responses 请求始终不重试，不受此设置影响。
 
-可为旧版 LLM 端点全局设置，也可为单个提供商设置：
+可分别为旧版 LLM 端点、内置提供商或已配置的自定义提供商设置上限：
 
 ```bash
 ocr config set llm.max_retries 1
+ocr config set providers.openai.max_retries 1
 ocr config set custom_providers.my-gateway.max_retries 1
 ```
-
-该值必须是非负整数。不设置时继续使用默认的五次重试。通过 ChatGPT 订阅发送的 Responses 请求始终不重试，不受此设置影响。
 
 ### 提示词上限
 

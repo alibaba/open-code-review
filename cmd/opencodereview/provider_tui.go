@@ -1330,8 +1330,7 @@ func cloneProviderEntry(v ProviderEntry) ProviderEntry {
 		AWSRegion:  v.AWSRegion,
 	}
 	if v.MaxRetries != nil {
-		maxRetries := *v.MaxRetries
-		out.MaxRetries = &maxRetries
+		out.MaxRetries = new(*v.MaxRetries)
 	}
 	out.unknownJSONFields = cloneUnknownJSONFields(v.unknownJSONFields)
 	if v.ExtraBody != nil {

@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -40,28 +41,38 @@ func fixtureChatGPTClient(t *testing.T, handler http.HandlerFunc) *OpenAIRespons
 }
 
 func TestChatGPTPlanResponsesDoesNotRetry(t *testing.T) {
-	for _, tt := range []struct {
-		name       string
-		maxRetries *int
+	clearAllEnv(t)
+	old := chatGPTCredentials
+	defer func() { chatGPTCredentials = old }()
+	chatGPTCredentials = func(context.Context, string) (*chatgptauth.Auth, error) {
+		return &chatgptauth.Auth{AccessToken: "fixture", ClientID: "test-account"}, nil
+	}
+	for _, tc := range []struct {
+		name  string
+		limit *int
 	}{
-		{"default", nil},
-		{"configured", new(1)},
+		{"omitted", nil}, {"zero", new(0)}, {"one", new(1)}, {"upper bound", new(10)},
 	} {
-		t.Run(tt.name, func(t *testing.T) {
+		t.Run(tc.name, func(t *testing.T) {
+			path, _ := writeResolverConfig(t, configFile{
+				Provider:  "chatgpt",
+				Providers: map[string]providerEntryConfig{"chatgpt": {Model: "gpt-6-luna", MaxRetries: tc.limit}},
+			})
+			ep, err := ResolveEndpoint(path)
+			if err != nil || !ep.ChatGPTPlan || !reflect.DeepEqual(ep.MaxRetries, tc.limit) {
+				t.Fatalf("ChatGPT plan or retry setting lost during resolution: %v", err)
+			}
 			var attempts atomic.Int32
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				attempts.Add(1)
-				w.Header().Set("Retry-After-Ms", "1")
-				http.Error(w, "temporarily unavailable", http.StatusServiceUnavailable)
+				w.Header().Set("Retry-After-Ms", "0")
+				http.Error(w, "busy", http.StatusServiceUnavailable)
 			}))
 			defer server.Close()
-
-			c := NewOpenAIResponsesClient(ClientConfig{URL: chatgptauth.Resource, ChatGPTPlan: true, RequiresStreaming: true, MaxRetries: tt.maxRetries})
-			c.chatGPTToken = func(context.Context) (string, error) { return "fixture", nil }
-			c.sdk.Responses.Options = append(c.sdk.Responses.Options, option.WithBaseURL(server.URL))
-			_, err := c.CompletionsWithCtx(context.Background(), ChatRequest{Model: "gpt-6-luna", Messages: []Message{NewTextMessage("user", "ping")}})
-			if err == nil || attempts.Load() != 1 {
-				t.Fatalf("got %d HTTP attempts, err = %v; want one failed attempt", attempts.Load(), err)
+			client := NewLLMClient(ep, nil, nil).(*OpenAIResponsesClient)
+			client.sdk.Responses.Options = append(client.sdk.Responses.Options, option.WithBaseURL(server.URL))
+			if _, err := ping(t.Context(), client); err == nil || attempts.Load() != 1 {
+				t.Fatalf("expected one failed request, got %d attempts, err = %v", attempts.Load(), err)
 			}
 		})
 	}
