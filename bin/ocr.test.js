@@ -106,6 +106,11 @@ assert.strictEqual(classifyUpdateInvocation(["update", "--color=never"]), "run")
 assert.strictEqual(classifyUpdateInvocation(["update", "--color", "never"]), "run");
 assert.strictEqual(classifyUpdateInvocation(["--color", "never", "update", "--help"]), "forward");
 assert.strictEqual(classifyUpdateInvocation(["update", "--color"]), "forward");
+assert.strictEqual(classifyUpdateInvocation(["update", "--color", "review"]), "forward");
+assert.strictEqual(classifyUpdateInvocation(["update", "--color=review"]), "forward");
+assert.strictEqual(classifyUpdateInvocation(["--color", "update"]), null);
+assert.strictEqual(classifyUpdateInvocation(["--color=update"]), null);
+assert.strictEqual(classifyUpdateInvocation(["--color", "always", "update", "--color=never"]), "run");
 assert.strictEqual(classifyUpdateInvocation(["--color"]), null);
 assert.strictEqual(classifyUpdateInvocation(["--help"]), null);
 assert.strictEqual(classifyUpdateInvocation(["--version"]), null);
@@ -637,6 +642,26 @@ function testCommandInvocation() {
       () => commandInvocation(fakeShim, ["notify", 'a"b'], { platform: "win32", comspec }),
       /double quote/
     );
+
+    // cmd.exe expands %VAR% even inside double quotes, so percent signs are
+    // rejected loudly instead of being interpreted by the shell.
+    assert.throws(
+      () => commandInvocation(fakeShim, ["notify", "%APPDATA%"], { platform: "win32", comspec }),
+      /percent sign/
+    );
+
+    // Only npm's own shim is redirected to npm-cli.js: another .cmd must run
+    // through cmd.exe even when an npm-cli.js happens to sit next to it.
+    const otherShim = path.join(root, "other.cmd");
+    fs.writeFileSync(otherShim, "@echo off\n");
+    const other = commandInvocation(otherShim, ["run"], { platform: "win32", comspec });
+    assert.strictEqual(other.command, comspec, "a non-npm .cmd is not run as npm");
+    assert.deepStrictEqual(other.args, ["/d", "/s", "/c", `"${otherShim} run"`]);
+
+    // Without an explicit ComSpec the fallback is an absolute system path, not
+    // a bare "cmd.exe" resolved through PATH.
+    const defaultComspec = commandInvocation("C:\\tools\\other.cmd", ["run"], { platform: "win32" });
+    assert.match(defaultComspec.command, /\bSystem32[\\/]cmd\.exe$/i, defaultComspec.command);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }

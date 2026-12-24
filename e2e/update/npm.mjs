@@ -8,7 +8,7 @@
 import fs from "node:fs";
 import path from "node:path";
 
-import { PACKAGE_NAME, outputOf, sha256File, sleep, start, startOnWindowsCmd } from "./lib.mjs";
+import { PACKAGE_NAME, outputOf, sha256File, start, startOnWindowsCmd, waitFor, waitForExit } from "./lib.mjs";
 import {
   MANUAL_URL,
   basePath,
@@ -35,16 +35,6 @@ function startOcr(target, args, env) {
     return startOnWindowsCmd(target.ocrPath, args, { env });
   }
   return start(target.ocrPath, args, { env, detached: true });
-}
-
-async function waitFor(check, timeoutMs = 15000, intervalMs = 100) {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    const value = await check();
-    if (value) return value;
-    await sleep(intervalMs);
-  }
-  return null;
 }
 
 function logFile(t, label, file) {
@@ -344,7 +334,7 @@ export function npmScenarios(ctx) {
       const first = startOcr(target, ["update"], target.env);
       const lockSeen = await waitFor(() => fs.existsSync(lockFile), 15000, 50);
       t.assert(Boolean(lockSeen), "first update acquired the lock before the second started");
-      if (lockSeen) t.log(`lock while first runs: ${fs.readFileSync(lockFile, "utf8").trim()}`);
+      t.log(`lock while first runs: ${fs.readFileSync(lockFile, "utf8").trim()}`);
       const second = startOcr(target, ["update"], target.env);
       const [r1, r2] = await Promise.all([first.done, second.done]);
       ctx.registry.resetBehavior();
@@ -418,8 +408,12 @@ export function npmScenarios(ctx) {
       );
       t.assert(Boolean(downloading), "interrupted update reached the download step");
       running.kill("SIGTERM");
-      const interrupted = await running.done;
+      // A child whose npm/node grandchildren keep stdio open would otherwise
+      // hang until the job timeout; bound the wait and fail with a clear
+      // assertion when the process group does not exit.
+      const interrupted = await waitForExit(running, 20000, "interrupted update");
       ctx.registry.resetBehavior();
+      t.assert(!interrupted.timedOut, "interrupted update exited after SIGTERM");
       t.log(`interrupted pid ${running.child?.pid || "?"} exited code=${interrupted.code} signal=${interrupted.signal}`);
       if (fs.existsSync(lockFile)) t.log(`stale lock after interrupt: ${fs.readFileSync(lockFile, "utf8").trim()}`);
       const afterInterrupt = await ocrVersion(t, target);

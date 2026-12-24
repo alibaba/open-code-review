@@ -38,13 +38,24 @@ function updateStatePaths(home = os.homedir()) {
 }
 
 function touchTimestamp(paths) {
-  fs.mkdirSync(paths.stateDir, { recursive: true });
   const now = new Date();
   try {
-    fs.utimesSync(paths.tsFile, now, now);
+    fs.mkdirSync(paths.stateDir, { recursive: true });
+    try {
+      fs.utimesSync(paths.tsFile, now, now);
+    } catch (_) {
+      fs.writeFileSync(paths.tsFile, now.toISOString());
+    }
   } catch (_) {
-    fs.writeFileSync(paths.tsFile, now.toISOString());
+    // A read-only or full state directory only disables the cooldown
+    // timestamp; it must not abort the background check.
   }
+}
+
+function debugLog(error) {
+  if (!process.env.OCR_UPDATE_DEBUG) return;
+  const detail = (error && (error.stack || error.message)) || String(error);
+  process.stderr.write(`ocr background update failed: ${detail}\n`);
 }
 
 function isProcessAlive(pid) {
@@ -58,10 +69,14 @@ function isProcessAlive(pid) {
   }
 }
 
-function readLockHolder(paths, now = Date.now()) {
+// Stat before reading: if the lock is released and reclaimed between the two
+// calls, pairing the old mtime with the new holder's pid can only make a fresh
+// lock look younger (not stale), so a live lock is never mistaken for an
+// abandoned one.
+function readLockHolderAt(file, now = Date.now()) {
   try {
-    const pid = parseInt(fs.readFileSync(paths.lockFile, "utf8").trim(), 10);
-    const stat = fs.statSync(paths.lockFile);
+    const stat = fs.statSync(file);
+    const pid = parseInt(fs.readFileSync(file, "utf8").trim(), 10);
     return {
       pid: Number.isInteger(pid) && pid > 0 ? pid : null,
       ageMs: Math.max(0, now - stat.mtimeMs),
@@ -69,6 +84,10 @@ function readLockHolder(paths, now = Date.now()) {
   } catch (_) {
     return null;
   }
+}
+
+function readLockHolder(paths, now = Date.now()) {
+  return readLockHolderAt(paths.lockFile, now);
 }
 
 function lockHolderDetail(paths) {
@@ -79,7 +98,7 @@ function lockHolderDetail(paths) {
 
 // A lock is held while its recorded process is alive and the file is younger
 // than every command timeout. Anything else is treated as abandoned.
-function lockHolderActive(holder, now) {
+function lockHolderActive(holder) {
   return (
     Boolean(holder) &&
     holder.pid !== null &&
@@ -88,72 +107,96 @@ function lockHolderActive(holder, now) {
   );
 }
 
-function lockOwnedByCurrentProcess(paths) {
+// Strict ownership check: only exact decimal digits equal to this process pid
+// count, so a lock containing "<pid>garbage" is not treated as ours.
+function lockOwnedByCurrentProcessAt(file) {
   try {
-    return parseInt(fs.readFileSync(paths.lockFile, "utf8").trim(), 10) === process.pid;
+    const text = fs.readFileSync(file, "utf8").trim();
+    return /^\d+$/.test(text) && text === String(process.pid);
   } catch (_) {
     return false;
   }
+}
+
+function lockOwnedByCurrentProcess(paths, attempts = 1) {
+  for (let i = 0; i < attempts; i += 1) {
+    if (lockOwnedByCurrentProcessAt(paths.lockFile)) return true;
+  }
+  return false;
 }
 
 // Removes an abandoned lock by renaming it to a private path first. Renaming
 // is atomic, so only one reclaimer can move a given lock file. What was moved
 // is then inspected: a live lock that appeared between the stale check and the
-// rename is put back instead of being deleted. Returns true when an abandoned
-// lock was removed and the caller should retry acquiring the lock.
+// rename is put back instead of being deleted. Returns "removed" when an
+// abandoned lock was removed and the caller should retry acquiring the lock,
+// "live" when the moved lock belongs to a live holder, and "contended" when
+// another process reclaimed or released it first.
 function discardAbandonedLock(paths, now) {
-  const quarantine = `${paths.lockFile}.stale-${process.pid}-${Date.now()}`;
+  const quarantine = `${paths.lockFile}.stale-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   try {
     fs.renameSync(paths.lockFile, quarantine);
   } catch (_) {
     // Another process reclaimed or released the lock first.
-    return false;
+    return "contended";
   }
-  let holder = null;
-  try {
-    const pid = parseInt(fs.readFileSync(quarantine, "utf8").trim(), 10);
-    const stat = fs.statSync(quarantine);
-    holder = {
-      pid: Number.isInteger(pid) && pid > 0 ? pid : null,
-      ageMs: Math.max(0, now - stat.mtimeMs),
-    };
-  } catch (_) {}
-  if (lockHolderActive(holder, now)) {
+  const holder = readLockHolderAt(quarantine, now);
+  if (lockHolderActive(holder)) {
     // The lock was replaced by a live holder after our check. Put it back
     // without overwriting a lock that another process created in the meantime:
-    // link fails with EEXIST when paths.lockFile already exists.
+    // link fails with EEXIST when paths.lockFile already exists. Filesystems
+    // without hard links fall back to rename when the target is still absent.
     try {
       fs.linkSync(quarantine, paths.lockFile);
       fs.unlinkSync(quarantine);
     } catch (_) {
       try {
-        fs.unlinkSync(quarantine);
+        if (fs.existsSync(paths.lockFile)) fs.unlinkSync(quarantine);
+        else fs.renameSync(quarantine, paths.lockFile);
       } catch (_) {}
     }
-    return false;
+    return "live";
   }
   try {
     fs.unlinkSync(quarantine);
-  } catch (_) {}
-  return true;
+    return "removed";
+  } catch (_) {
+    return "contended";
+  }
 }
 
-function acquireLock(paths, now = Date.now()) {
-  fs.mkdirSync(paths.stateDir, { recursive: true });
+function acquireLock(paths) {
+  try {
+    fs.mkdirSync(paths.stateDir, { recursive: true });
+  } catch (error) {
+    throw new Error(`cannot create update state directory ${paths.stateDir}: ${error.message}`);
+  }
   for (let attempt = 0; attempt < 5; attempt += 1) {
     try {
       fs.writeFileSync(paths.lockFile, String(process.pid), { flag: "wx" });
     } catch (e) {
-      if (e.code !== "EEXIST") return false;
-      if (lockHolderActive(readLockHolder(paths, now), now)) return false;
+      if (e.code !== "EEXIST") {
+        throw new Error(`cannot create update lock ${paths.lockFile}: ${e.message}`);
+      }
+      // Refresh the clock on every attempt so a lock that becomes stale while
+      // we retry is judged against the current time.
+      const now = Date.now();
+      if (lockHolderActive(readLockHolder(paths, now))) return false;
       // The recorded process is gone, or the lock outlived every command
       // timeout and is considered abandoned: move it out of the way and retry.
-      discardAbandonedLock(paths, now);
+      // Stop retrying when the moved lock turned out to have a live holder.
+      if (discardAbandonedLock(paths, now) === "live") return false;
       continue;
     }
     // A concurrent reclaimer can remove or replace the lock between the create
     // and this read. Only trust the lock when it still carries our pid.
-    return lockOwnedByCurrentProcess(paths);
+    if (lockOwnedByCurrentProcess(paths, 3)) return true;
+    // The ownership read failed or a reclaimer moved our lock. Do not leave the
+    // lock we just created behind to block later updates.
+    try {
+      if (lockOwnedByCurrentProcess(paths)) fs.unlinkSync(paths.lockFile);
+    } catch (_) {}
+    return false;
   }
   return false;
 }
@@ -162,9 +205,27 @@ function releaseLock(paths) {
   // Only remove the lock this process still owns: a lock reclaimed as stale
   // while this process was suspended belongs to the new holder.
   if (!lockOwnedByCurrentProcess(paths)) return false;
+  // Move the lock aside atomically before verifying, so a concurrent reclaimer
+  // that replaces it between the ownership check and the unlink cannot have
+  // its new lock deleted by this process.
+  const quarantine = `${paths.lockFile}.release-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   try {
-    fs.unlinkSync(paths.lockFile);
-    return true;
+    fs.renameSync(paths.lockFile, quarantine);
+  } catch (_) {
+    return false;
+  }
+  if (lockOwnedByCurrentProcessAt(quarantine)) {
+    try {
+      fs.unlinkSync(quarantine);
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+  // Another process replaced the lock before it was moved: put it back.
+  try {
+    if (fs.existsSync(paths.lockFile)) fs.unlinkSync(quarantine);
+    else fs.renameSync(quarantine, paths.lockFile);
   } catch (_) {}
   return false;
 }
@@ -236,9 +297,17 @@ function removeHint(paths) {
 
 async function main() {
   const paths = updateStatePaths();
+  let acquired = false;
+  try {
+    acquired = acquireLock(paths);
+  } catch (error) {
+    debugLog(error);
+    return;
+  }
+  if (!acquired) return;
+  // Touch the timestamp only after the check actually runs: a background
+  // attempt that loses the lock must not reset the cooldown.
   touchTimestamp(paths);
-
-  if (!acquireLock(paths)) return;
 
   try {
     const resolved = resolveNativeBinary();
@@ -268,7 +337,8 @@ async function main() {
     } else {
       removeHint(paths);
     }
-  } catch (_) {
+  } catch (error) {
+    debugLog(error);
   } finally {
     releaseLock(paths);
   }
@@ -276,14 +346,15 @@ async function main() {
 
 // Quotes one token for a cmd.exe command line. The update flow only passes
 // npm subcommands, package names, and npm's own path; values containing spaces
-// or shell metacharacters are wrapped in double quotes.
+// or shell metacharacters are wrapped in double quotes. cmd.exe still expands
+// %VAR% inside double quotes and has no reliable inline escape for % or a
+// double quote, so those two are rejected loudly. The remaining metacharacters
+// (& | ^ < >) are literal inside the quotes produced here.
 function quoteCmdToken(value) {
   const text = String(value);
   if (/^[A-Za-z0-9_@+=:,./\\-]+$/.test(text)) return text;
-  if (text.includes('"')) {
-    // cmd.exe has no reliable inline escape for a double quote, and the
-    // update flow never passes values that contain one.
-    throw new Error(`cannot quote a Windows command argument containing a double quote: ${text}`);
+  if (text.includes('"') || text.includes("%")) {
+    throw new Error(`cannot quote a Windows command argument containing a double quote or percent sign: ${text}`);
   }
   return `"${text}"`;
 }
@@ -292,7 +363,9 @@ function quoteCmdToken(value) {
 // through node without a shell. Returns null for shims that are not a standard
 // Node installation (for example a bare "npm" resolved from PATH).
 function npmCliPath(command) {
-  if (!path.isAbsolute(command) && !/[\\/]/.test(command)) return null;
+  // A relative command resolves against the launcher's cwd, which may differ
+  // from where the shim was discovered; only absolute npm shims are trusted.
+  if (!path.isAbsolute(command)) return null;
   const candidate = path.join(path.dirname(command), "node_modules", "npm", "bin", "npm-cli.js");
   try {
     if (fs.statSync(candidate).isFile()) return candidate;
@@ -307,11 +380,15 @@ function npmCliPath(command) {
 // spawned directly.
 function commandInvocation(command, args, options = {}) {
   const platform = options.platform || process.platform;
-  const isNpmShim = command === "npm" || /\.(?:cmd|bat)$/i.test(command);
-  if (platform !== "win32" || !isNpmShim) {
+  const base = path.posix.basename(String(command).replace(/\\/g, "/")).toLowerCase();
+  const isNpm = base === "npm" || base === "npm.cmd" || base === "npm.bat";
+  const isCmdShim = isNpm || /\.(?:cmd|bat)$/i.test(command);
+  if (platform !== "win32" || !isCmdShim) {
     return { command, args: [...args], windowsVerbatimArguments: false };
   }
-  const npmCli = npmCliPath(command);
+  // Only npm's own shim is redirected to npm-cli.js; another .cmd/.bat is run
+  // through cmd.exe so it invokes the intended command, not npm.
+  const npmCli = isNpm ? npmCliPath(command) : null;
   if (npmCli) {
     return {
       command: options.node || process.execPath,
@@ -319,7 +396,11 @@ function commandInvocation(command, args, options = {}) {
       windowsVerbatimArguments: false,
     };
   }
-  const comspec = options.comspec || process.env.ComSpec || "cmd.exe";
+  // Never rely on PATH resolution for cmd.exe: a cmd.exe in the working
+  // directory must not be picked up on Windows.
+  const systemRoot = process.env.SystemRoot || process.env.windir || "C:\\Windows";
+  const comspec =
+    options.comspec || process.env.ComSpec || path.win32.join(systemRoot, "System32", "cmd.exe");
   const line = [command, ...args].map(quoteCmdToken).join(" ");
   return {
     command: comspec,
@@ -334,11 +415,18 @@ function commandFailed(result) {
 
 // Runs one command for the update flow.
 function runSync(command, args, options = {}) {
-  const invocation = commandInvocation(command, args, {
-    platform: options.platform,
-    node: options.node,
-    comspec: options.comspec,
-  });
+  let invocation;
+  try {
+    invocation = commandInvocation(command, args, {
+      platform: options.platform,
+      node: options.node,
+      comspec: options.comspec,
+    });
+  } catch (error) {
+    // A command line that cannot be quoted for cmd.exe fails the command with
+    // its detail instead of throwing past the "nothing was changed" reporting.
+    return { status: null, signal: null, stdout: "", stderr: "", error };
+  }
   const result = spawnSync(invocation.command, invocation.args, {
     encoding: "utf8",
     timeout: options.timeout || 120000,
@@ -514,7 +602,7 @@ function runExplicitUpdate(options = {}) {
   const run = options.run || runSync;
   const stdout = options.stdout || process.stdout;
   const stderr = options.stderr || process.stderr;
-  const paths = updateStatePaths(options.home || os.homedir());
+  const paths = updateStatePaths(options.home ?? os.homedir());
   const write = (line = "") => stdout.write(`${line}\n`);
   const fail = (lines) => {
     writeError(stderr, lines);
@@ -597,7 +685,16 @@ function runExplicitUpdate(options = {}) {
     return 0;
   }
 
-  if (!acquireLock(paths)) {
+  let acquired = false;
+  try {
+    acquired = acquireLock(paths);
+  } catch (error) {
+    return fail([
+      `could not acquire the update lock: ${error.message}`,
+      `Update it manually: ${MANUAL_INSTRUCTIONS_URL}`,
+    ].filter(Boolean));
+  }
+  if (!acquired) {
     return fail([
       `another update is already in progress${lockHolderDetail(paths)}; wait for it to finish and run \`ocr update\` again.`,
     ]);
@@ -674,5 +771,5 @@ module.exports = {
 };
 
 if (isMainModule()) {
-  main().catch(() => {});
+  main().catch((error) => debugLog(error));
 }

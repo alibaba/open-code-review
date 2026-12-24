@@ -9,7 +9,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { outputOf, run, sha256File, sleep, start } from "./lib.mjs";
+import { outputOf, run, sha256File, start, waitFor } from "./lib.mjs";
 import {
   MANUAL_URL,
   basePath,
@@ -21,6 +21,7 @@ import {
   ocrVersion,
   parseOcrVersion,
   pathEvidence,
+  sandboxEnv,
   withEnvPath,
 } from "./env.mjs";
 
@@ -52,18 +53,14 @@ export function initBrew(ctx) {
 }
 
 function brewBaseEnv(ctx, { home, pathExtra = [] }) {
-  const env = { ...process.env };
-  withEnvPath(env, [ctx.brew.binDir, ...pathExtra, path.dirname(process.execPath), basePath()]);
-  env.HOME = home;
-  env.USERPROFILE = home;
-  env.OCR_HOME = path.join(home, ".opencodereview");
+  // Reuse the shared sandbox env so HOME/USERPROFILE/OCR_HOME use the
+  // case-insensitive helpers on Windows and the two suites stay consistent.
+  const env = sandboxEnv(ctx, { home, pathExtra: [ctx.brew.binDir, ...pathExtra] });
   env.HOMEBREW_NO_AUTO_UPDATE = "1";
   env.HOMEBREW_NO_INSTALL_CLEANUP = "1";
   env.HOMEBREW_NO_ANALYTICS = "1";
   env.HOMEBREW_NO_ENV_HINTS = "1";
   env.HOMEBREW_CACHE = path.join(ctx.workDir, "brew-cache");
-  delete env.OCR_NO_UPDATE;
-  delete env.OCR_UPDATE_INTERVAL;
   return env;
 }
 
@@ -172,7 +169,7 @@ function parseBrewVersions(text) {
   return line.split(/\s+/).slice(1).filter(Boolean);
 }
 
-async function linkedKeg(ctx) {
+function linkedKeg(ctx) {
   const linked = path.join(ctx.brew.prefix, "bin", "ocr");
   if (!fs.existsSync(linked)) return { linked, target: null, version: null };
   const target = fs.realpathSync(linked);
@@ -374,19 +371,10 @@ export function brewScenarios(ctx) {
       ctx.registry.setBehavior({ delayMs: 6000, delayMatch: `/brew/ocr-${newV}.tgz` });
       const lockFile = path.join(env.OCR_HOME, "brew-update.lock");
       const first = start(target.ocrPath, ["update"], { env, detached: true });
-      const deadline = Date.now() + 15000;
-      let lockSeen = false;
-      while (Date.now() < deadline) {
-        if (fs.existsSync(lockFile)) {
-          lockSeen = true;
-          break;
-        }
-        await sleep(50);
-      }
-      t.assert(lockSeen, "first brew update acquired its lock before the second started");
+      const lockSeen = await waitFor(() => fs.existsSync(lockFile), 15000, 50);
+      t.assert(Boolean(lockSeen), "first brew update acquired its lock before the second started");
       const second = start(target.ocrPath, ["update"], { env, detached: true });
       const [r1, r2] = await Promise.all([first.done, second.done]);
-      ctx.registry.resetBehavior();
       for (const [label, result] of [["first", r1], ["second", r2]]) {
         t.log(`$ ocr update (${label}, pid ${result.child?.pid || "?"})`);
         if (result.stdout) t.log(String(result.stdout).trimEnd());
@@ -456,8 +444,8 @@ export function multiScenarios(ctx) {
       async run(t) {
         const brewHome = path.join(ctx.workDir, "homes", "multi-brew");
         fs.mkdirSync(brewHome, { recursive: true });
-        const brewEnv = brewBaseEnv(ctx, { home: brewHome });
-        const brew = { name: "multi-brew", kind: "brew", home: brewHome, ocrPath: path.join(ctx.brew.prefix, "bin", "ocr"), env: brewEnv };
+        const brew = brewTarget(ctx, "multi-brew", brewHome);
+        const brewEnv = brew.env;
         await uninstallQuiet(ctx, brewEnv);
         await ensureTap(t, ctx, brewEnv);
         await writeFormula(t, ctx, brewEnv, oldV);
@@ -527,7 +515,10 @@ export function multiScenarios(ctx) {
 
         // Absolute path: Homebrew updates alone while npm B is already new.
         const bSha = sha256File(nativeBinaryFor(envB, ctx.platformPackage));
-        const absBrewEnv = { ...envB.env, ...brewEnv, HOME: envB.home, USERPROFILE: envB.home, OCR_HOME: path.join(envB.home, ".opencodereview") };
+        // Build the Homebrew environment explicitly from brewBaseEnv rather
+        // than spreading the npm environment, so npm-only variables cannot
+        // leak into the "absolute Homebrew" scenario.
+        const absBrewEnv = brewBaseEnv(ctx, { home: envB.home });
         withEnvPath(absBrewEnv, [binB, ctx.brew.binDir, path.dirname(process.execPath), basePath()]);
         const absBrewUpdate = await ocrExec(t, brew, ["update"], { env: absBrewEnv, mode: "explicit" });
         t.assertEq(absBrewUpdate.code, 0, "absolute-path Homebrew update exit code");

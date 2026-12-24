@@ -10,10 +10,11 @@ const path = require("path");
 const fs = require("fs");
 const os = require("os");
 
-const { resolveNativeBinary } = require("../scripts/platform");
-const { version: packageVersion } = require("../package.json");
 const { isMainModule: isEntryPoint } = require("../scripts/runtime");
-const { shouldShowUpdateHint } = require("../scripts/version");
+
+const UPDATE_RUN = "run";
+const UPDATE_FORWARD = "forward";
+const COLOR_MODES = new Set(["auto", "always", "never"]);
 
 // Maps a child process result to the launcher exit code.
 // A child killed by a signal has status = null, which must not fall through
@@ -62,15 +63,21 @@ function installSignalHandlers(child, platform, signalTarget) {
 // global --color flags, is handled here so the npm copy can be upgraded without
 // the native binary running; when update is followed by other arguments such as
 // --help, the native binary handles the command. Both skip the background
-// update check. Returns "run", "forward", or null for ordinary commands.
+// update check. Returns "run", "forward", or null for ordinary commands. A
+// --color flag is only skipped when it carries a valid color mode; a malformed
+// "--color update" stays an ordinary command so the native CLI reports the
+// invalid value instead of the launcher running an update.
 function classifyUpdateInvocation(args) {
   function skipColorFlag(index) {
     const arg = args[index];
-    if (typeof arg !== "string") return index;
+    if (typeof arg !== "string") return null;
     if (arg === "--color") {
-      return index + 1 < args.length ? index + 2 : -1;
+      const value = args[index + 1];
+      return COLOR_MODES.has(value) ? index + 2 : null;
     }
-    if (arg.startsWith("--color=")) return index + 1;
+    if (arg.startsWith("--color=")) {
+      return COLOR_MODES.has(arg.slice("--color=".length)) ? index + 1 : null;
+    }
     return index;
   }
 
@@ -80,13 +87,13 @@ function classifyUpdateInvocation(args) {
       let rest = index + 1;
       while (rest < args.length) {
         const next = skipColorFlag(rest);
-        if (next === rest || next === -1) return "forward";
+        if (next === null || next === rest) return UPDATE_FORWARD;
         rest = next;
       }
-      return "run";
+      return UPDATE_RUN;
     }
     const next = skipColorFlag(index);
-    if (next === index || next === -1) return null;
+    if (next === null || next === index) return null;
     index = next;
   }
   return null;
@@ -115,20 +122,25 @@ const args = process.argv.slice(2);
 const updateProbe = process.env.OCR_UPDATE_PHASE === "probe";
 const updateInvocation = updateProbe ? null : classifyUpdateInvocation(args);
 
-// The update branch must run before resolveNativeBinary(): a missing or
-// unresolvable native binary is exactly the state an update repairs, so a
-// resolution failure must not prevent `ocr update` from running.
-if (updateInvocation === "run") {
+// The update branch must run before the platform/package/version modules are
+// required: a missing or corrupt package.json or native binary is exactly the
+// state an update repairs, so loading them first would prevent `ocr update`
+// from running.
+if (updateInvocation === UPDATE_RUN) {
   let code = 1;
   try {
     const { runExplicitUpdate } = require("../scripts/update.js");
     code = runExplicitUpdate({ entry: __filename, node: process.execPath });
   } catch (err) {
-    console.error(`Error: ${err.message}`);
+    console.error(`Error: ${(err && err.message) || String(err)}`);
   }
   process.exitCode = code;
   return;
 }
+
+const { resolveNativeBinary } = require("../scripts/platform");
+const { version: packageVersion } = require("../package.json");
+const { shouldShowUpdateHint } = require("../scripts/version");
 
 const resolved = resolveNativeBinary();
 if (!resolved) {
@@ -145,7 +157,11 @@ const binaryPath = resolved.path;
 // OCR_UPDATE_PHASE=probe marks the version probes run by the update flow so
 // they never re-enter the update logic, even through a symlinked entry point.
 if (updateInvocation === null && !updateProbe) {
-  const hintFile = path.join(os.homedir(), ".opencodereview", "update-available");
+  // The launcher only needs the state directory for the cached hint; it does
+  // not load scripts/update.js on every command. The background check below
+  // uses updateStatePaths() so the lock/timestamp layout has one definition.
+  const stateDir = path.join(os.homedir(), ".opencodereview");
+  const hintFile = path.join(stateDir, "update-available");
   try {
     const hint = JSON.parse(fs.readFileSync(hintFile, "utf8"));
     if (hint.pkg && shouldShowUpdateHint(hint.version, packageVersion)) {
@@ -159,8 +175,8 @@ if (updateInvocation === null && !updateProbe) {
   } catch (_) {}
 
   if (!process.env.OCR_NO_UPDATE) {
-    const stateDir = path.join(os.homedir(), ".opencodereview");
-    const tsFile = path.join(stateDir, "last-update-check");
+    const { updateStatePaths } = require("../scripts/update.js");
+    const tsFile = updateStatePaths().tsFile;
     const cooldownMs =
       (parseInt(process.env.OCR_UPDATE_INTERVAL, 10) || 18) * 60 * 1000;
 
@@ -182,9 +198,14 @@ if (updateInvocation === null && !updateProbe) {
   }
 }
 
+// OCR_UPDATE_PHASE=probe only tells this launcher to skip its own update
+// logic. Do not leak the marker to the native binary and its children, which
+// would suppress their update handling for the lifetime of the command.
+const childEnv = Object.assign({}, process.env);
+if (updateProbe) delete childEnv.OCR_UPDATE_PHASE;
 const child = spawn(binaryPath, args, {
   stdio: "inherit",
-  env: process.env,
+  env: childEnv,
 });
 
 const removeSignalHandlers = installSignalHandlers(

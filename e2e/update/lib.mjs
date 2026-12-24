@@ -38,10 +38,25 @@ export function rmrf(target) {
   fs.rmSync(target, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 }
 
+// Quotes one token for a cmd.exe command line. cmd.exe has no doubled-quote
+// escape inside a quoted string, so a token containing a double quote (or a
+// percent sign, which cmd.exe expands even inside quotes) cannot be passed
+// through the shell form and is rejected instead of being misquoted.
 export function quoteWinToken(value) {
   const text = String(value);
   if (/^[A-Za-z0-9_@+=:,./\\-]+$/.test(text)) return text;
-  return `"${text.replace(/"/g, '""')}"`;
+  if (text.includes('"') || text.includes("%")) {
+    throw new Error(`cannot quote a Windows command argument containing a double quote or percent sign: ${text}`);
+  }
+  return `"${text}"`;
+}
+
+// cmd.exe is resolved from the system directory rather than PATH so a cmd.exe
+// in the working directory cannot be picked up.
+function windowsComspec() {
+  if (process.env.ComSpec) return process.env.ComSpec;
+  const systemRoot = process.env.SystemRoot || process.env.windir || "C:\\Windows";
+  return path.win32.join(systemRoot, "System32", "cmd.exe");
 }
 
 function spawnCollect(command, args, options = {}) {
@@ -120,7 +135,10 @@ export function start(command, args, options = {}) {
 // node processes. For a non-detached child, -pid would be an unrelated group
 // (or the harness's own group), so only the child itself is signalled.
 export function killTree(child, signal = "SIGTERM", { detached = false } = {}) {
-  if (!child || child.exitCode !== null || child.killed) return;
+  // Only an exited child is skipped. `killed` merely records that a signal was
+  // sent to the direct child; it says nothing about descendants, so gating the
+  // detached/process-group path on it would leave npm's grandchildren alive.
+  if (!child || child.exitCode !== null || child.signalCode !== null) return;
   if (process.platform === "win32") {
     spawn("taskkill", ["/pid", String(child.pid), "/T", "/F"], { stdio: "ignore" });
     return;
@@ -138,6 +156,38 @@ export function killTree(child, signal = "SIGTERM", { detached = false } = {}) {
       child.kill(signal);
     } catch (_) {}
   }
+}
+
+// Waits for a process started with start() to exit within timeoutMs. A child
+// whose descendants keep its stdio open would otherwise wait forever, so the
+// timeout force-kills the group and reports the timeout to the caller.
+export async function waitForExit(state, timeoutMs = 15000, label = "process") {
+  let timer = null;
+  const timeout = new Promise((resolve) => {
+    timer = setTimeout(() => {
+      state.kill?.("SIGKILL");
+      resolve({
+        code: null,
+        signal: "TIMEOUT",
+        error: new Error(`${label} did not exit within ${timeoutMs}ms`),
+        timedOut: true,
+      });
+    }, timeoutMs);
+  });
+  const result = await Promise.race([state.done, timeout]);
+  if (timer) clearTimeout(timer);
+  return result;
+}
+
+// Polls check() until it returns a truthy value or timeoutMs elapses.
+export async function waitFor(check, timeoutMs = 15000, intervalMs = 100) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const value = await check();
+    if (value) return value;
+    await sleep(intervalMs);
+  }
+  return null;
 }
 
 export function outputOf(result) {
@@ -166,7 +216,7 @@ export function findOnPath(name, pathValue, pathExt = "") {
 // receives it exactly as built, the same way Node's own shell mode does. This
 // keeps quoted arguments containing spaces intact.
 export function runOnWindowsCmd(command, args, options = {}) {
-  const comspec = process.env.ComSpec || "cmd.exe";
+  const comspec = windowsComspec();
   const line = [command, ...args].map(quoteWinToken).join(" ");
   return run(comspec, ["/d", "/s", "/c", `"${line}"`], {
     ...options,
@@ -176,7 +226,7 @@ export function runOnWindowsCmd(command, args, options = {}) {
 }
 
 export function startOnWindowsCmd(command, args, options = {}) {
-  const comspec = process.env.ComSpec || "cmd.exe";
+  const comspec = windowsComspec();
   const line = [command, ...args].map(quoteWinToken).join(" ");
   return start(comspec, ["/d", "/s", "/c", `"${line}"`], {
     ...options,
@@ -245,9 +295,11 @@ export class LocalRegistry {
   }
 
   async handle(req, res) {
-    const url = new URL(req.url, "http://127.0.0.1");
+    // URL parsing can fail for a malformed request target as well as percent
+    // decoding; both are client errors, never a 500 that kills the harness.
     let pathname;
     try {
+      const url = new URL(req.url, "http://127.0.0.1");
       pathname = decodeURIComponent(url.pathname);
     } catch (_) {
       res.writeHead(400, { "content-type": "text/plain" });

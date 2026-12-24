@@ -7,7 +7,7 @@ name: E2E Update
 # feature branch is merged and deleted.
 on:
   push:
-    branches: [feat/ocr-update]
+    branches: [main, feat/ocr-update]
   pull_request:
     paths:
       - 'bin/ocr.js'
@@ -35,6 +35,8 @@ jobs:
     name: ocr update E2E (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
+    env:
+      E2E_WORK_DIR: ${{ runner.temp }}/ocr-e2e
     strategy:
       fail-fast: false
       matrix:
@@ -64,14 +66,13 @@ jobs:
       - name: Run update E2E
         shell: bash
         env:
-          E2E_WORK_DIR: ${{ runner.temp }}/ocr-e2e
           E2E_SUITE: ${{ matrix.suite }}
         run: node e2e/update/run.mjs --suite "$E2E_SUITE"
 
       - name: Render terminal captures
         if: always()
         shell: bash
-        run: node e2e/update/render.mjs --dir "${{ runner.temp }}/ocr-e2e/results"
+        run: node e2e/update/render.mjs --dir "$E2E_WORK_DIR/results"
 
       - name: Convert captures to PNG
         if: always()
@@ -81,13 +82,13 @@ jobs:
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/render"
           npm install --prefix "$RUNNER_TEMP/render" --no-audit --no-fund --silent sharp
-          E2E_SHARP_DIR="$RUNNER_TEMP/render" node e2e/update/render.mjs --dir "$RUNNER_TEMP/ocr-e2e/results" --png
+          E2E_SHARP_DIR="$RUNNER_TEMP/render" node e2e/update/render.mjs --dir "$E2E_WORK_DIR/results" --png
 
       - name: Upload E2E results
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: ocr-update-e2e-${{ matrix.os }}
-          path: ${{ runner.temp }}/ocr-e2e/results
+          path: ${{ env.E2E_WORK_DIR }}/results
           if-no-files-found: warn
           retention-days: 14

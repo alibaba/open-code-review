@@ -26,9 +26,20 @@ function parseWidth(value) {
 function parseArgs(argv) {
   const args = { dir: null, png: false, width: 1420 };
   for (let i = 0; i < argv.length; i += 1) {
-    if (argv[i] === "--dir") args.dir = argv[++i];
-    else if (argv[i] === "--png") args.png = true;
-    else if (argv[i] === "--width") args.width = parseWidth(argv[++i]);
+    const arg = argv[i];
+    if (arg === "--dir") {
+      const value = argv[++i];
+      if (!value) throw new Error("missing value for --dir");
+      args.dir = value;
+    } else if (arg === "--png") {
+      args.png = true;
+    } else if (arg === "--width") {
+      const value = argv[++i];
+      if (value === undefined) throw new Error("missing value for --width");
+      args.width = parseWidth(value);
+    } else {
+      throw new Error(`unknown argument: ${arg}`);
+    }
   }
   return args;
 }
@@ -136,7 +147,7 @@ async function main() {
         await sharp(Buffer.from(svg)).png().toFile(path.join(outDir, base + ".png"));
         rendered.push(base + ".png");
       } catch (error) {
-        process.stdout.write(`PNG conversion failed for ${base}: ${error.message}\n`);
+        process.stderr.write(`warning: PNG conversion failed for ${base}: ${error.message}\n`);
       }
     }
   }

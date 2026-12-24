@@ -24,7 +24,7 @@ export function basePath() {
 // Windows environment names are case-insensitive, but a plain object copied
 // from process.env can keep a key that differs from the override only by case.
 // Delete such variants so the sandbox override is the value the child sees.
-function setEnvValue(env, name, value) {
+export function setEnvValue(env, name, value) {
   if (process.platform === "win32") {
     const lower = name.toLowerCase();
     for (const key of Object.keys(env)) {
@@ -34,7 +34,7 @@ function setEnvValue(env, name, value) {
   env[name] = value;
 }
 
-function deleteEnvValue(env, name) {
+export function deleteEnvValue(env, name) {
   if (process.platform === "win32") {
     const lower = name.toLowerCase();
     for (const key of Object.keys(env)) {
@@ -56,7 +56,11 @@ export function withEnvPath(env, parts) {
   return env;
 }
 
-export function npmBaseEnv(ctx, { name, home, prefix, pathExtra }) {
+// sandboxEnv builds the isolated environment shared by the npm and Homebrew
+// suites: sandbox home/state directory, cleared update flags, and a PATH that
+// resolves the sandboxed node first. Windows case variants are handled here so
+// callers never assign HOME/USERPROFILE/OCR_HOME directly.
+export function sandboxEnv(ctx, { home, pathExtra = [] }) {
   const env = { ...process.env };
   deleteEnvValue(env, "OCR_NO_UPDATE");
   deleteEnvValue(env, "OCR_UPDATE_INTERVAL");
@@ -64,6 +68,11 @@ export function npmBaseEnv(ctx, { name, home, prefix, pathExtra }) {
   setEnvValue(env, "HOME", home);
   setEnvValue(env, "USERPROFILE", home);
   setEnvValue(env, "OCR_HOME", path.join(home, ".opencodereview"));
+  return env;
+}
+
+export function npmBaseEnv(ctx, { name, home, prefix, pathExtra }) {
+  const env = sandboxEnv(ctx, { home, pathExtra });
   setEnvValue(env, "npm_config_registry", ctx.registry.url);
   setEnvValue(env, "npm_config_cache", path.join(ctx.workDir, "caches", name));
   setEnvValue(env, "npm_config_audit", "false");
@@ -177,9 +186,10 @@ export function platformPackageRootFor(target, platformPackage) {
 
 export function nativeBinaryFor(target, platformPackage) {
   const filename = process.platform === "win32" ? "opencodereview.exe" : "opencodereview";
-  const root = platformPackageRootFor(target, platformPackage);
+  // Both candidates derive from the shared helpers instead of re-deriving one
+  // of them here, so the nested/sibling layout knowledge lives in one place.
   const nested = path.join(packageRootFor(target), "node_modules", ...platformPackage.split("/"), "bin", filename);
-  const outer = path.join(root, "bin", filename);
+  const outer = path.join(platformPackageRootFor(target, platformPackage), "bin", filename);
   for (const candidate of [nested, outer]) {
     if (fs.existsSync(candidate)) return candidate;
   }
@@ -233,7 +243,7 @@ export async function ocrVersion(t, target, options = {}) {
   return ocrExec(t, target, ["version"], { ...options, extraEnv });
 }
 
-export async function pathEvidence(t, env, options = {}) {
+export async function pathEvidence(t, env) {
   if (process.platform === "win32") {
     const envWithPath = { ...env, PATH: env.PATH, Path: env.PATH };
     const r = await t.win("where", ["ocr"], { env: envWithPath, display: "where ocr" });
@@ -321,17 +331,21 @@ export async function buildArtifacts(ctx) {
     if (process.platform !== "win32") fs.chmodSync(binaryPath, 0o755);
     artifacts.bin[version] = { path: binaryPath, sha256: sha256File(binaryPath) };
 
-    // Root npm package staged from the publish file list.
+    // Root npm package staged from the publish file list, so the E2E tarball
+    // always contains exactly what `npm publish` would ship.
     const mainStage = path.join(packDir, `main-${version}`);
-    fs.mkdirSync(path.join(mainStage, "bin"), { recursive: true });
-    fs.mkdirSync(path.join(mainStage, "scripts"), { recursive: true });
-    fs.copyFileSync(path.join(repoRoot, "bin", "ocr.js"), path.join(mainStage, "bin", "ocr.js"));
-    for (const script of ["install.js", "runtime.js", "update.js", "version.js", "platform.js"]) {
-      fs.copyFileSync(path.join(repoRoot, "scripts", script), path.join(mainStage, "scripts", script));
-    }
-    const imgs = path.join(repoRoot, "imgs");
-    if (fs.existsSync(imgs)) fs.cpSync(imgs, path.join(mainStage, "imgs"), { recursive: true });
     const rootManifest = JSON.parse(fs.readFileSync(path.join(repoRoot, "package.json"), "utf8"));
+    for (const entry of rootManifest.files || []) {
+      const source = path.join(repoRoot, entry);
+      if (!fs.existsSync(source)) throw new Error(`package.json files entry is missing: ${entry}`);
+      const dest = path.join(mainStage, entry);
+      if (fs.statSync(source).isDirectory()) {
+        fs.cpSync(source, dest, { recursive: true });
+      } else {
+        fs.mkdirSync(path.dirname(dest), { recursive: true });
+        fs.copyFileSync(source, dest);
+      }
+    }
     const mainManifest = {
       ...rootManifest,
       name: PACKAGE_NAME,

@@ -13,7 +13,7 @@ import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 
-import { LocalRegistry, REPO_ROOT, start } from "./lib.mjs";
+import { LocalRegistry, REPO_ROOT, quoteWinToken, start, waitForExit } from "./lib.mjs";
 import { parseArgs, requireScenarios, selectScenarios } from "./run.mjs";
 
 const node = process.execPath;
@@ -120,6 +120,9 @@ try {
 
   const malformed = await httpGet(`${registry.url}/%`);
   assert.strictEqual(malformed.status, 400, "a malformed percent-escape is a client error, not a 500");
+  const unparseable = await httpGet(`${registry.url}//[`);
+  assert.strictEqual(unparseable.status, 400, "an unparseable request target is a client error, not a 500");
+  assert.strictEqual(unparseable.body, "malformed request path");
   const traversal = await httpGet(`${registry.url}/-/tarballs/${encodeURIComponent("../../package.json")}`);
   assert.strictEqual(traversal.status, 400, "a path traversal request is rejected");
   assert.strictEqual(traversal.body, "invalid file path");
@@ -148,6 +151,19 @@ try {
   const detachedDone = await Promise.race([detached.done, delay(5000).then(() => null)]);
   assert.ok(detachedDone, "a detached child process group is terminated");
 
+  // A child that does not exit is force-killed and reported as a timeout.
+  const stubborn = start(node, ["-e", "process.on('SIGTERM', () => {}); setInterval(() => {}, 1000)"]);
+  await delay(100);
+  const timedOut = await waitForExit(stubborn, 1000, "stubborn child");
+  assert.strictEqual(timedOut.timedOut, true, "waitForExit reports a child that does not exit in time");
+  assert.match(timedOut.error.message, /stubborn child did not exit within 1000ms/);
+
+  // Windows command tokens: embedded quotes and percent signs are rejected
+  // instead of being misquoted or expanded by cmd.exe.
+  assert.strictEqual(quoteWinToken("C:\\Program Files\\nodejs"), '"C:\\Program Files\\nodejs"');
+  assert.throws(() => quoteWinToken('a"b'), /double quote/);
+  assert.throws(() => quoteWinToken("%APPDATA%"), /percent sign/);
+
   // --- render.mjs argument validation and PNG warning ---
   const renderDir = path.join(root, "render");
   fs.mkdirSync(path.join(renderDir, "captures"), { recursive: true });
@@ -156,6 +172,13 @@ try {
   const badWidth = runNode([renderScript, "--dir", renderDir, "--width", "abc"]);
   assert.notStrictEqual(badWidth.status, 0, "an invalid --width must fail");
   assert.match(badWidth.stderr, /--width must be an integer between 320 and 10000/);
+
+  const badFlag = runNode([renderScript, "--dir", renderDir, "--pngg"]);
+  assert.notStrictEqual(badFlag.status, 0, "an unknown render flag must fail instead of being ignored");
+  assert.match(badFlag.stderr, /unknown argument: --pngg/);
+  const missingDir = runNode([renderScript, "--dir"]);
+  assert.notStrictEqual(missingDir.status, 0, "a missing --dir value must fail");
+  assert.match(missingDir.stderr, /missing value for --dir/);
 
   let hasSharp = false;
   try {
