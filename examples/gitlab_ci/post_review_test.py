@@ -1997,7 +1997,7 @@ class ReadmeWrapperTests(unittest.TestCase):
         "CI_MERGE_REQUEST_IID": "7",
         "GITLAB_API_TOKEN": "test-token",
         "CI_MERGE_REQUEST_SOURCE_BRANCH_NAME": "feature",
-        "CI_MERGE_REQUEST_TARGET_BRANCH_NAME": "main",
+        "CI_MERGE_REQUEST_DIFF_BASE_SHA": "def456",
         "CI_COMMIT_SHA": "abc123",
     }
 
@@ -2041,6 +2041,12 @@ class ReadmeWrapperTests(unittest.TestCase):
         self.assertEqual(rc, 1)
         self.assertEqual(len(calls), 2)
         self.assertTrue(result_exists)
+
+    def test_review_range_starts_at_the_diff_base(self):
+        _, calls, _, _ = self.run_wrapper([], review_rc=0, post_rc=0)
+        cmd = calls[0]
+        self.assertEqual(cmd[cmd.index("--from") + 1], "def456")
+        self.assertEqual(cmd[cmd.index("--to") + 1], "abc123")
 
     def test_post_failure_is_preserved_after_successful_review(self):
         rc, calls, _, _ = self.run_wrapper([], review_rc=0, post_rc=1)
