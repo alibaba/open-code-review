@@ -44,14 +44,18 @@ Examples:
 	},
 }
 
+const supportedProviderFields = "api_key, api_key_cmd, url, protocol, model, models, auth_header, timeout_sec, extra_body, extra_headers, retry_codes, max_retries, aws_region, aws_profile"
+
+var configKeyHelp = "Supported keys: " + strings.Join(supportedConfigKeys, ", ") + "\n" +
+	"Provider fields: " + supportedProviderFields + "\n" +
+	"Protocol values: anthropic, anthropic-bedrock, openai, openai-responses\n" +
+	"MCP server fields: type, command, args, env, url, headers, tools, setup"
+
 var configSetCmd = &cobra.Command{
 	Use:   "set <key> <value>",
 	Short: "Set a configuration value",
-	Long: "Set a configuration value.\n\n" +
-		"Supported keys: " + strings.Join(supportedConfigKeys, ", ") + "\n" +
-		"Provider fields: api_key, api_key_cmd, url, protocol, model, models, auth_header, timeout_sec, extra_body, extra_headers, retry_codes, aws_region, aws_profile\n" +
-		"Protocol values: anthropic, anthropic-bedrock, openai, openai-responses\n" +
-		"MCP server fields: type, command, args, env, url, headers, tools, setup\n" +
+	Long: "Set a configuration value.\n\n" + configKeyHelp + "\n" +
+		fmt.Sprintf("max_retries: 0-%d retries per SDK call (default %d; 0 disables retries). ChatGPT plan requests never retry.\n", llm.MaxAllowedRetries, llm.DefaultMaxRetries) +
 		"For MCP servers, args, env and tools use JSON arrays; headers use JSON objects.",
 	Example: "  ocr config set llm.model claude-opus-4-6\n" +
 		"  ocr config set llm.url https://api.anthropic.com/v1/messages\n" +
@@ -322,6 +326,7 @@ type ProviderEntry struct {
 	ExtraBody    map[string]any    `json:"extra_body,omitempty"`
 	ExtraHeaders map[string]string `json:"extra_headers,omitempty"`
 	RetryCodes   []int             `json:"retry_codes,omitempty"`
+	MaxRetries   *int              `json:"max_retries,omitempty"`
 
 	// AWSProfile and AWSRegion pin the credentials and region for providers that
 	// authenticate from the AWS chain (bedrock). Both are optional — without
@@ -382,6 +387,7 @@ type LlmConfig struct {
 	ExtraBody    map[string]any    `json:"extra_body,omitempty"`
 	ExtraHeaders map[string]string `json:"extra_headers,omitempty"`
 	RetryCodes   []int             `json:"retry_codes,omitempty"`
+	MaxRetries   *int              `json:"max_retries,omitempty"`
 
 	unknownJSONFields map[string]json.RawMessage
 }
@@ -629,6 +635,7 @@ var supportedConfigKeys = []string{
 	"llm.extra_body",
 	"llm.extra_headers",
 	"llm.retry_codes",
+	"llm.max_retries",
 	"language",
 	"telemetry.enabled",
 	"telemetry.exporter",
@@ -814,8 +821,14 @@ func setConfigValue(cfg *Config, key, value string) error {
 			fmt.Fprintf(os.Stderr, "[ocr] WARNING: %s\n", w)
 		}
 		cfg.Llm.RetryCodes = codes
+	case "llm.max_retries", "llm.MaxRetries":
+		retries, err := parseMaxRetries(value)
+		if err != nil {
+			return err
+		}
+		cfg.Llm.MaxRetries = &retries
 	default:
-		return fmt.Errorf("unknown config key: %s\nSupported keys: %s\nProvider fields: api_key, api_key_cmd, url, protocol, model, models, auth_header, timeout_sec, extra_body, extra_headers, retry_codes, aws_region, aws_profile\nProtocol values: anthropic, anthropic-bedrock, openai, openai-responses\nMCP server fields: type, command, args, env, url, headers, tools, setup", key, strings.Join(supportedConfigKeys, ", "))
+		return fmt.Errorf("unknown config key: %s\n%s", key, configKeyHelp)
 	}
 	return nil
 }
@@ -884,6 +897,12 @@ func applyProviderField(providerName string, entry *ProviderEntry, field, key, v
 			fmt.Fprintf(os.Stderr, "[ocr] WARNING: %s\n", w)
 		}
 		entry.RetryCodes = codes
+	case "max_retries":
+		retries, err := parseMaxRetries(value)
+		if err != nil {
+			return fmt.Errorf("%s: %w", key, err)
+		}
+		entry.MaxRetries = &retries
 	case "timeout_sec":
 		timeout, err := parseTimeoutSeconds(value)
 		if err != nil {
@@ -904,9 +923,17 @@ func applyProviderField(providerName string, entry *ProviderEntry, field, key, v
 			entry.AWSProfile = normalized
 		}
 	default:
-		return fmt.Errorf("unknown provider field %q: supported fields are api_key, api_key_cmd, url, protocol, model, models, auth_header, timeout_sec, extra_body, extra_headers, retry_codes, aws_region, aws_profile", field)
+		return fmt.Errorf("unknown provider field %q: supported fields are %s", field, supportedProviderFields)
 	}
 	return nil
+}
+
+func parseMaxRetries(value string) (int, error) {
+	retries, err := strconv.Atoi(strings.TrimSpace(value))
+	if err != nil {
+		return 0, fmt.Errorf("max_retries must be an integer, got %q", value)
+	}
+	return retries, llm.ValidateMaxRetries(&retries)
 }
 
 func parseTimeoutSeconds(value string) (int, error) {
@@ -1050,7 +1077,7 @@ func setCustomProviderValue(cfg *Config, key, value string) error {
 
 func isAuxiliaryProviderField(field string) bool {
 	switch field {
-	case "extra_body", "extra_headers", "retry_codes", "timeout_sec":
+	case "extra_body", "extra_headers", "retry_codes", "max_retries", "timeout_sec":
 		return true
 	default:
 		return false

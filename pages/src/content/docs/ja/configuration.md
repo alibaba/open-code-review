@@ -386,6 +386,23 @@ SDK がすでにリトライするため、設定ファイルから読み込む�
 `ocr config set` で指定した場合は、OCR が警告を出し、これらのコードを保存しません。
 5xx のレスポンスも SDK がデフォルトでリトライするため、`retry_codes` には追加できません。
 
+### リトライ回数
+
+`max_retries` はレビュー全体ではなく、SDK 呼び出しごとに最初のリクエスト後の
+リトライ回数を制限します。`0` から `10` までの整数を指定します（デフォルトは `5`）。
+`0` はリトライを無効にし、`1` はリトライを 1 回、最初のリクエストを含めて合計 2 回まで
+許可します。`retry_codes` で指定したステータスコードにも同じ上限が適用されます。
+ChatGPT プラン経由の Responses リクエストは、この設定にかかわらずリトライされません。
+
+従来の LLM エンドポイント、組み込みプロバイダー、または設定済みのカスタムプロバイダーに
+上限を設定できます。
+
+```bash
+ocr config set llm.max_retries 1
+ocr config set providers.openai.max_retries 1
+ocr config set custom_providers.my-gateway.max_retries 1
+```
+
 ### プロンプト上限
 
 `max_tokens` は、1 つのサブタスク（単一ファイル、または関連ファイルのまとまり）に対する

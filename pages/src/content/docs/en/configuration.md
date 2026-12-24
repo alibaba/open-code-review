@@ -393,6 +393,23 @@ ignored. When supplied through `ocr config set`, OCR also prints a warning and
 omits them from the saved value. All 5xx responses are already retried by the
 SDK and cannot be added to `retry_codes`.
 
+### Retry attempts
+
+`max_retries` limits retries after the initial request for each SDK call, not
+for the entire review. Set an integer from `0` to `10` (default `5`). `0`
+disables retries; `1` allows one retry, or two attempts in total. The same
+limit applies to errors listed in `retry_codes`. Responses requests on a
+ChatGPT plan are never retried, regardless of this setting.
+
+Set the limit for the legacy LLM endpoint, a built-in provider, or an existing
+custom provider:
+
+```bash
+ocr config set llm.max_retries 1
+ocr config set providers.openai.max_retries 1
+ocr config set custom_providers.my-gateway.max_retries 1
+```
+
 ### Prompt limit
 
 `max_tokens` is the **prompt** (input) ceiling for a single subtask

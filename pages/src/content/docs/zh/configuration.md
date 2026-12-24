@@ -355,6 +355,21 @@ ocr config set custom_providers.my-gateway.retry_codes 403,400
 警告，并且不会把这些状态码保存到配置中。所有 5xx 响应也已由 SDK 默认重试，
 因此不能加入 `retry_codes`。
 
+### 重试次数
+
+`max_retries` 限制每次 SDK 调用在首次请求之后的重试次数，不是整个评审任务的总上限。
+取值为 `0` 到 `10` 的整数，默认为 `5`。`0` 表示不重试，`1` 表示最多重试一次，
+即总共最多尝试两次。`retry_codes` 指定的状态码也受此上限约束。
+通过 ChatGPT 订阅发送的 Responses 请求始终不重试，不受此设置影响。
+
+可分别为旧版 LLM 端点、内置提供商或已配置的自定义提供商设置上限：
+
+```bash
+ocr config set llm.max_retries 1
+ocr config set providers.openai.max_retries 1
+ocr config set custom_providers.my-gateway.max_retries 1
+```
+
 ### 提示词上限
 
 `max_tokens` 是单个子任务的**提示词**（输入）上限（一个文件或一组相关文件）。

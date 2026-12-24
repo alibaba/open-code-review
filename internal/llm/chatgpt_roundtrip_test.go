@@ -11,7 +11,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"reflect"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/alibaba/open-code-review/internal/chatgptauth"
@@ -37,6 +39,45 @@ func fixtureChatGPTClient(t *testing.T, handler http.HandlerFunc) *OpenAIRespons
 	})}))
 	return c
 }
+
+func TestChatGPTPlanResponsesDoesNotRetry(t *testing.T) {
+	clearAllEnv(t)
+	old := chatGPTCredentials
+	defer func() { chatGPTCredentials = old }()
+	chatGPTCredentials = func(context.Context, string) (*chatgptauth.Auth, error) {
+		return &chatgptauth.Auth{AccessToken: "fixture", ClientID: "test-account"}, nil
+	}
+	for _, tc := range []struct {
+		name  string
+		limit *int
+	}{
+		{"omitted", nil}, {"zero", new(0)}, {"one", new(1)}, {"upper bound", new(10)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path, _ := writeResolverConfig(t, configFile{
+				Provider:  "chatgpt",
+				Providers: map[string]providerEntryConfig{"chatgpt": {Model: "gpt-6-luna", MaxRetries: tc.limit}},
+			})
+			ep, err := ResolveEndpoint(path)
+			if err != nil || !ep.ChatGPTPlan || !reflect.DeepEqual(ep.MaxRetries, tc.limit) {
+				t.Fatalf("ChatGPT plan or retry setting lost during resolution: %v", err)
+			}
+			var attempts atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				attempts.Add(1)
+				w.Header().Set("Retry-After-Ms", "0")
+				http.Error(w, "busy", http.StatusServiceUnavailable)
+			}))
+			defer server.Close()
+			client := NewLLMClient(ep, nil, nil).(*OpenAIResponsesClient)
+			client.sdk.Responses.Options = append(client.sdk.Responses.Options, option.WithBaseURL(server.URL))
+			if _, err := ping(t.Context(), client); err == nil || attempts.Load() != 1 {
+				t.Fatalf("expected one failed request, got %d attempts, err = %v", attempts.Load(), err)
+			}
+		})
+	}
+}
+
 func TestChatGPTNativeToolHTTPRoundTrip(t *testing.T) {
 	turns := 0
 	c := fixtureChatGPTClient(t, func(w http.ResponseWriter, r *http.Request) {

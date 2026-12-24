@@ -277,6 +277,18 @@ ocr config set custom_providers.my-gateway.retry_codes 403,400
 
 Yalnızca 4xx HTTP kodları kabul edilir. `408`, `409` ve `429` zaten SDK tarafından yeniden denenir; dosyadan okunurken bu gereksiz kodlar yok sayılır. `ocr config set` ayrıca uyarır ve bunları kaydedilen değerden çıkarır. Tüm 5xx yanıtları zaten yeniden denendiğinden `retry_codes` içine eklenemez.
 
+### Yeniden deneme sayısı {#retry-attempts}
+
+`max_retries`, incelemenin tamamı için değil, her SDK çağrısında ilk istekten sonra yapılabilecek yeniden deneme sayısını sınırlar. `0` ile `10` arasında bir tam sayı girin (varsayılan: `5`). `0` yeniden denemeyi kapatır; `1` ise bir yeniden denemeye, yani ilk istekle birlikte en fazla iki denemeye izin verir. Aynı sınır `retry_codes` ile belirtilen durum kodları için de geçerlidir. ChatGPT planıyla gönderilen Responses istekleri bu ayardan bağımsız olarak yeniden denenmez.
+
+Eski LLM uç noktası, yerleşik bir sağlayıcı veya önceden yapılandırılmış özel bir sağlayıcı için sınırı ayarlayabilirsiniz:
+
+```bash
+ocr config set llm.max_retries 1
+ocr config set providers.openai.max_retries 1
+ocr config set custom_providers.my-gateway.max_retries 1
+```
+
 ### İstem sınırı {#prompt-limit}
 
 `max_tokens`, tek alt görev (bir dosya veya ilişkili dosyalar grubu) için **istem/girdi** sınırıdır. Gömülü şablonlarda `ocr review` için 200.000, `ocr scan` için 58.888 token varsayılır. Farklı bağlam pencereli model için ayarı kaydedin:

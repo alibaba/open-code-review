@@ -273,6 +273,18 @@ ocr config set custom_providers.my-gateway.retry_codes 403,400
 
 Hanya kode status HTTP 4xx yang diterima. SDK sudah mencoba kembali `408`, `409`, dan `429`. Jika dibaca dari berkas konfigurasi, kode yang sudah ditangani ini diabaikan. Jika diberikan melalui `ocr config set`, OCR juga menampilkan peringatan dan tidak menyertakannya dalam nilai yang disimpan. Semua respons 5xx sudah dicoba kembali oleh SDK sehingga tidak dapat ditambahkan ke `retry_codes`.
 
+### Jumlah percobaan ulang {#retry-attempts}
+
+`max_retries` membatasi jumlah percobaan ulang setelah permintaan awal untuk setiap panggilan SDK, bukan untuk seluruh peninjauan. Gunakan bilangan bulat dari `0` hingga `10` (nilai bawaan `5`). Nilai `0` menonaktifkan percobaan ulang, sedangkan `1` mengizinkan satu percobaan ulang, sehingga totalnya paling banyak dua percobaan. Batas yang sama berlaku untuk kode status di `retry_codes`. Permintaan Responses melalui paket ChatGPT tidak pernah dicoba ulang, apa pun nilai pengaturan ini.
+
+Tetapkan batas untuk endpoint LLM lama, penyedia bawaan, atau penyedia kustom yang sudah dikonfigurasi:
+
+```bash
+ocr config set llm.max_retries 1
+ocr config set providers.openai.max_retries 1
+ocr config set custom_providers.my-gateway.max_retries 1
+```
+
 ### Batas prompt {#prompt-limit}
 
 `max_tokens` adalah batas **prompt** (masukan) untuk satu subtugas, yaitu satu berkas atau satu kelompok berkas terkait. Template bawaan menggunakan 200.000 token untuk `ocr review` dan 58.888 untuk `ocr scan` secara default. Untuk model dengan jendela konteks berbeda, ubah batas ini dengan menyimpan `max_tokens`:
