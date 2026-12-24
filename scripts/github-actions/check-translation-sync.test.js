@@ -252,7 +252,7 @@ function testGetChangedFilesFromGitDiff() {
   const calls = [];
   const fakeExec = (cmd, args) => {
     calls.push({ cmd, args });
-    return "pages/src/content/docs/en/faq.md\ninternal/x.go\n";
+    return "pages/src/content/docs/en/faq.md\0internal/x.go\0";
   };
   const env = { OCR_BASE_SHA: "base", OCR_HEAD_SHA: "head" };
   const out = getChangedFiles(env, fakeExec);
@@ -261,7 +261,84 @@ function testGetChangedFilesFromGitDiff() {
     "internal/x.go",
   ]);
   assert.strictEqual(calls[0].cmd, "git");
-  assert.deepStrictEqual(calls[0].args, ["diff", "--name-only", "base...head"]);
+  assert.deepStrictEqual(calls[0].args, ["diff", "--name-only", "-z", "base...head"]);
+}
+
+function testGetChangedFilesPreservesCommasAndNonAsciiPaths() {
+  // `git diff --name-only -z` emits raw NUL-terminated paths: commas are part
+  // of the filename and non-ASCII paths are not C-quoted.
+  const enFiles = [
+    "pages/src/content/docs/en/guide,intro.md",
+    "pages/src/content/docs/en/with space.md",
+    "pages/src/content/docs/en/\u914d\u7f6e.md",
+  ];
+  const fakeExec = () => enFiles.join("\0") + "\0";
+  const env = { OCR_BASE_SHA: "base", OCR_HEAD_SHA: "head" };
+  const changed = getChangedFiles(env, fakeExec);
+  assert.deepStrictEqual(changed, enFiles);
+
+  const warnedEn = Array.from(
+    new Set(findMissingTranslations(changed).map((w) => w.enPath))
+  ).sort();
+  assert.deepStrictEqual(warnedEn, enFiles.slice().sort());
+}
+
+function testGetChangedFilesRealGitEndToEnd() {
+  const { execFileSync } = require("child_process");
+  const fs = require("fs");
+  const os = require("os");
+  const repoDir = fs.mkdtempSync(path.join(os.tmpdir(), "ocr-trans-sync-"));
+  const git = (...args) =>
+    execFileSync(
+      "git",
+      [
+        "-c", "user.name=ocr-test",
+        "-c", "user.email=ocr-test@example.com",
+        "-c", "commit.gpgsign=false",
+        "-c", "core.autocrlf=false",
+        ...args,
+      ],
+      { cwd: repoDir, stdio: ["ignore", "pipe", "ignore"] }
+    );
+  try {
+    git("init", "-q");
+    const enDir = path.join(repoDir, "pages", "src", "content", "docs", "en");
+    fs.mkdirSync(enDir, { recursive: true });
+    fs.writeFileSync(path.join(enDir, "normal.md"), "v1\n");
+    git("add", ".");
+    git("commit", "-qm", "base");
+    const base = git("rev-parse", "HEAD").toString("utf8").trim();
+
+    fs.writeFileSync(path.join(enDir, "normal.md"), "v2\n");
+    fs.writeFileSync(path.join(enDir, "guide,intro.md"), "comma\n");
+    fs.writeFileSync(path.join(enDir, "\u914d\u7f6e.md"), "non-ascii\n");
+    git("add", ".");
+    git("commit", "-qm", "head");
+    const head = git("rev-parse", "HEAD").toString("utf8").trim();
+
+    // Keep process.cwd() untouched by running the real git command inside the
+    // throwaway repo via getChangedFiles's injectable exec.
+    const repoExec = (cmd, args, opts) =>
+      execFileSync(cmd, args, Object.assign({}, opts, { cwd: repoDir }));
+
+    const changed = getChangedFiles(
+      { OCR_BASE_SHA: base, OCR_HEAD_SHA: head },
+      repoExec
+    );
+    const expectedEn = [
+      "pages/src/content/docs/en/guide,intro.md",
+      "pages/src/content/docs/en/normal.md",
+      "pages/src/content/docs/en/\u914d\u7f6e.md",
+    ];
+    assert.deepStrictEqual(changed.slice().sort(), expectedEn.slice().sort());
+
+    const warnedEn = Array.from(
+      new Set(findMissingTranslations(changed).map((w) => w.enPath))
+    ).sort();
+    assert.deepStrictEqual(warnedEn, expectedEn.slice().sort());
+  } finally {
+    fs.rmSync(repoDir, { recursive: true, force: true });
+  }
 }
 
 function testGetChangedFilesGitFailureIsNonFatal() {
@@ -302,6 +379,8 @@ function main() {
   testEnWithOnlyOneCounterpartWarnsForTheOther();
   testNonDocsAndNonEnChangesIgnored();
   testGetChangedFilesFromExplicitEnv();
+  testGetChangedFilesRealGitEndToEnd();
+  testGetChangedFilesPreservesCommasAndNonAsciiPaths();
   testGetChangedFilesFromGitDiff();
   testGetChangedFilesGitFailureIsNonFatal();
   testGetChangedFilesEmptyWhenNoInputs();
