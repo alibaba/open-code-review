@@ -5,7 +5,7 @@
 // local npm registry, artifact building (binaries, npm tarballs, Homebrew
 // tarballs), and isolated Node/npm environments.
 
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
@@ -140,7 +140,10 @@ export function killTree(child, signal = "SIGTERM", { detached = false } = {}) {
   // detached/process-group path on it would leave npm's grandchildren alive.
   if (!child || child.exitCode !== null || child.signalCode !== null) return;
   if (process.platform === "win32") {
-    spawn("taskkill", ["/pid", String(child.pid), "/T", "/F"], { stdio: "ignore" });
+    // Run taskkill synchronously: the asynchronous spawn let cmd.exe exit (and
+    // `done` resolve) while npm's node grandchildren were still terminating,
+    // so the next scenario step could observe a half-removed package.
+    spawnSync("taskkill", ["/pid", String(child.pid), "/T", "/F"], { stdio: "ignore" });
     return;
   }
   if (!detached) {
