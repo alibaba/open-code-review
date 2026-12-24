@@ -1,0 +1,424 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 alibaba/open-code-review Contributors
+
+// Artifact building and isolated npm/Homebrew environment helpers for the
+// update E2E harness.
+
+import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+
+import { PACKAGE_NAME, goTarget, outputOf, platformKey, run, runOnWindowsCmd, sha256File } from "./lib.mjs";
+
+export const MANUAL_URL = "https://open-codereview.ai/docs/installation";
+
+export function parseOcrVersion(text) {
+  const match = String(text || "").match(/open-code-review\s+v?(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)/);
+  return match ? match[1] : null;
+}
+
+export function basePath() {
+  return process.env.PATH || process.env.Path || "";
+}
+
+export function withEnvPath(env, parts) {
+  const value = parts.filter(Boolean).join(path.delimiter);
+  env.PATH = value;
+  env.Path = value;
+  return env;
+}
+
+export function npmBaseEnv(ctx, { name, home, prefix, pathExtra }) {
+  const env = { ...process.env };
+  withEnvPath(env, [...pathExtra, path.dirname(process.execPath), basePath()]);
+  env.HOME = home;
+  env.USERPROFILE = home;
+  env.OCR_HOME = path.join(home, ".opencodereview");
+  env.npm_config_registry = ctx.registry.url;
+  env.npm_config_cache = path.join(ctx.workDir, "caches", name);
+  env.npm_config_audit = "false";
+  env.npm_config_fund = "false";
+  env.npm_config_update_notifier = "false";
+  env.npm_config_progress = "false";
+  env.npm_config_fetch_retries = "0";
+  env.npm_config_loglevel = "warn";
+  if (prefix) env.npm_config_prefix = prefix;
+  else delete env.npm_config_prefix;
+  delete env.OCR_NO_UPDATE;
+  delete env.OCR_UPDATE_INTERVAL;
+  return env;
+}
+
+// createNodeEnv builds an isolated Node installation that behaves like an NVM
+// version directory: its own node binary, npm and global node_modules. Each
+// copy's npm reports its own prefix, so multiple npm environments can coexist
+// without sharing npm_config_prefix.
+function createNodeEnv(ctx, name) {
+  const root = path.join(ctx.workDir, "nodes", name);
+  const home = path.join(ctx.workDir, "homes", name);
+  const binDir = path.join(root, "bin");
+  fs.mkdirSync(binDir, { recursive: true });
+  fs.mkdirSync(home, { recursive: true });
+  const nodeDir = path.dirname(process.execPath);
+  if (process.platform === "win32") {
+    linkOrCopy(process.execPath, path.join(root, "node.exe"));
+    for (const shim of ["npm.cmd", "npx.cmd"]) {
+      const source = path.join(nodeDir, shim);
+      if (fs.existsSync(source)) fs.copyFileSync(source, path.join(root, shim));
+    }
+    const realNpm = path.join(nodeDir, "node_modules", "npm");
+    const npmDest = path.join(root, "node_modules", "npm");
+    fs.mkdirSync(path.dirname(npmDest), { recursive: true });
+    try {
+      fs.symlinkSync(realNpm, npmDest, "junction");
+    } catch (error) {
+      if (!fs.existsSync(npmDest)) throw error;
+    }
+    const env = npmBaseEnv(ctx, { name, home, prefix: null, pathExtra: [root] });
+    return { name, kind: "nodeEnv", root, home, env, ocrPath: path.join(root, "ocr.cmd") };
+  }
+  const realPrefix = path.dirname(nodeDir);
+  const realNpm = path.join(realPrefix, "lib", "node_modules", "npm");
+  if (!fs.existsSync(realNpm)) throw new Error(`cannot find npm installation at ${realNpm}`);
+  const nodeDest = path.join(binDir, "node");
+  linkOrCopy(process.execPath, nodeDest);
+  fs.chmodSync(nodeDest, 0o755);
+  const npmDest = path.join(root, "lib", "node_modules", "npm");
+  fs.mkdirSync(path.dirname(npmDest), { recursive: true });
+  try {
+    fs.symlinkSync(realNpm, npmDest, "dir");
+  } catch (error) {
+    if (!fs.existsSync(npmDest)) throw error;
+  }
+  const npmLink = path.join(binDir, "npm");
+  try {
+    fs.symlinkSync("../lib/node_modules/npm/bin/npm-cli.js", npmLink);
+  } catch (error) {
+    if (!fs.existsSync(npmLink)) throw error;
+  }
+  const env = npmBaseEnv(ctx, { name, home, prefix: null, pathExtra: [binDir] });
+  return { name, kind: "nodeEnv", root, home, env, ocrPath: path.join(binDir, "ocr") };
+}
+
+function linkOrCopy(source, destination) {
+  try {
+    fs.linkSync(source, destination);
+  } catch (_) {
+    fs.copyFileSync(source, destination);
+  }
+}
+
+export function createNpmTarget(ctx, name, kind = "prefix") {
+  if (kind === "nodeEnv") return createNodeEnv(ctx, name);
+  const root = path.join(ctx.workDir, "prefixes", name);
+  const home = path.join(ctx.workDir, "homes", name);
+  const binDir = path.join(root, "bin");
+  fs.mkdirSync(binDir, { recursive: true });
+  fs.mkdirSync(home, { recursive: true });
+  const pathExtra = process.platform === "win32" ? [root] : [binDir];
+  const env = npmBaseEnv(ctx, { name, home, prefix: root, pathExtra });
+  const ocrPath = process.platform === "win32" ? path.join(root, "ocr.cmd") : path.join(binDir, "ocr");
+  return { name, kind: "prefix", root, home, env, ocrPath };
+}
+
+export function binDirFor(target) {
+  if (process.platform === "win32") return target.root;
+  return path.join(target.root, "bin");
+}
+
+function globalNodeModulesFor(target) {
+  return process.platform === "win32"
+    ? path.join(target.root, "node_modules")
+    : path.join(target.root, "lib", "node_modules");
+}
+
+export function packageRootFor(target) {
+  return path.join(globalNodeModulesFor(target), ...PACKAGE_NAME.split("/"));
+}
+
+export function platformPackageRootFor(target, platformPackage) {
+  const base = globalNodeModulesFor(target);
+  const [scope, leaf] = platformPackage.split("/");
+  const nested = path.join(packageRootFor(target), "node_modules", scope, leaf);
+  const sibling = path.join(base, scope, leaf);
+  for (const candidate of [nested, sibling]) {
+    if (fs.existsSync(candidate)) return candidate;
+  }
+  return nested;
+}
+
+export function nativeBinaryFor(target, platformPackage) {
+  const filename = process.platform === "win32" ? "opencodereview.exe" : "opencodereview";
+  const root = platformPackageRootFor(target, platformPackage);
+  const nested = path.join(packageRootFor(target), "node_modules", ...platformPackage.split("/"), "bin", filename);
+  const outer = path.join(root, "bin", filename);
+  for (const candidate of [nested, outer]) {
+    if (fs.existsSync(candidate)) return candidate;
+  }
+  return nested;
+}
+
+export function readPackageJson(dir) {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(dir, "package.json"), "utf8"));
+  } catch (_) {
+    return null;
+  }
+}
+
+export function findOnPathFromEnv(name, env) {
+  const pathValue = env.PATH || env.Path || "";
+  const extensions = process.platform === "win32"
+    ? (env.PATHEXT || ".COM;.EXE;.BAT;.CMD").split(";").filter(Boolean)
+    : [""];
+  for (const dir of String(pathValue).split(path.delimiter)) {
+    if (!dir) continue;
+    for (const ext of extensions) {
+      const candidate = path.join(dir, name + ext);
+      try {
+        if (fs.statSync(candidate).isFile()) return candidate;
+      } catch (_) {}
+    }
+  }
+  return null;
+}
+
+// execCmd runs one command, going through cmd.exe on Windows so npm and ocr
+// .cmd shims behave as they do for a Windows user.
+export async function execCmd(t, command, args, env, options = {}) {
+  if (process.platform === "win32") return t.win(command, args, { env, ...options });
+  return t.run(command, args, { env, ...options });
+}
+
+export async function installGlobal(t, target, version) {
+  const npm = findOnPathFromEnv("npm", target.env);
+  t.assert(Boolean(npm), "npm resolves on the target environment PATH");
+  const result = await execCmd(t, npm, ["install", "-g", `${PACKAGE_NAME}@${version}`], target.env, { timeout: 180000 });
+  t.assertEq(result.code, 0, `npm install -g ${PACKAGE_NAME}@${version} exit code`);
+  return result;
+}
+
+export async function uninstallGlobal(t, target) {
+  const npm = findOnPathFromEnv("npm", target.env);
+  return execCmd(t, npm, ["uninstall", "-g", PACKAGE_NAME], target.env, { timeout: 120000 });
+}
+
+export async function ocrExec(t, target, args, options = {}) {
+  const env = { ...(options.env || target.env), ...(options.extraEnv || {}) };
+  const mode = options.mode || "target";
+  let command;
+  if (mode === "path") {
+    command = findOnPathFromEnv("ocr", env);
+    t.assert(Boolean(command), "ocr resolves on the configured PATH");
+  } else if (mode === "explicit") {
+    command = options.command || target.ocrPath;
+  } else {
+    command = target.ocrPath;
+  }
+  return execCmd(t, command, args, env, { timeout: options.timeout || 180000 });
+}
+
+export async function ocrVersion(t, target, options = {}) {
+  const extraEnv = { OCR_NO_UPDATE: "1", ...(options.extraEnv || {}) };
+  return ocrExec(t, target, ["version"], { ...options, extraEnv });
+}
+
+export async function pathEvidence(t, env, options = {}) {
+  if (process.platform === "win32") {
+    const comspec = process.env.ComSpec || "cmd.exe";
+    const envWithPath = { ...env, PATH: env.PATH, Path: env.PATH };
+    const r = await t.win(comspec, ["/d", "/s", "/c", "where ocr"], { env: envWithPath, display: "where ocr" });
+    return r;
+  }
+  const r = await t.run("bash", ["-c", "type -a ocr"], { env, display: "type -a ocr" });
+  return r;
+}
+
+export async function buildArtifacts(ctx) {
+  const { repoRoot, workDir, oldVersion, newVersion, registry } = ctx;
+  const pk = platformKey();
+  const { goos, goarch } = goTarget();
+  const exe = process.platform === "win32" ? ".exe" : "";
+  const binDir = path.join(workDir, "bin");
+  const packDir = path.join(workDir, "pack");
+  const tgzDir = path.join(workDir, "tgz");
+  const brewDir = path.join(workDir, "brew");
+  for (const dir of [binDir, packDir, tgzDir, brewDir]) fs.mkdirSync(dir, { recursive: true });
+
+  const commitResult = await run("git", ["rev-parse", "--short", "HEAD"], { cwd: repoRoot });
+  const commit = commitResult.stdout.trim() || "e2e0000";
+  const buildDate = new Date().toISOString().replace(/\.\d+Z$/, "Z");
+  const platformPackage = `@alibaba-group/ocr-${pk}`;
+  const artifacts = {
+    platformKey: pk,
+    goos,
+    goarch,
+    exe,
+    platformPackage,
+    bin: {},
+    npm: {},
+    brew: {},
+    manifests: { main: {}, platform: {} },
+  };
+
+  const npmToolEnv = npmBaseEnv(ctx, {
+    name: "pack",
+    home: path.join(workDir, "homes", "pack"),
+    prefix: null,
+    pathExtra: [],
+  });
+  fs.mkdirSync(npmToolEnv.HOME, { recursive: true });
+
+  async function pack(stageDir) {
+    const result = await run("npm", ["pack", "--json", "--pack-destination", tgzDir], {
+      cwd: stageDir,
+      env: npmToolEnv,
+      timeout: 180000,
+    });
+    if (result.code !== 0) {
+      throw new Error(`npm pack failed in ${stageDir}: ${outputOf(result)}`);
+    }
+    let parsed;
+    try {
+      parsed = JSON.parse(result.stdout.trim());
+    } catch (error) {
+      throw new Error(`cannot parse npm pack output: ${result.stdout}`);
+    }
+    const entry = Array.isArray(parsed) ? parsed[0] : parsed;
+    const tgzPath = path.join(tgzDir, entry.filename);
+    const buffer = fs.readFileSync(tgzPath);
+    return {
+      filename: entry.filename,
+      path: tgzPath,
+      size: buffer.length,
+      shasum: crypto.createHash("sha1").update(buffer).digest("hex"),
+      integrity: "sha512-" + crypto.createHash("sha512").update(buffer).digest("base64"),
+    };
+  }
+
+  for (const version of [oldVersion, newVersion]) {
+    const binaryPath = path.join(binDir, `ocr-${version}${exe}`);
+    const build = await run(
+      "go",
+      [
+        "build",
+        "-ldflags",
+        `-s -w -X main.Version=v${version} -X main.GitCommit=${commit} -X main.BuildDate=${buildDate}`,
+        "-o",
+        binaryPath,
+        "./cmd/opencodereview",
+      ],
+      { cwd: repoRoot, timeout: 300000 }
+    );
+    if (build.code !== 0) throw new Error(`go build v${version} failed: ${outputOf(build)}`);
+    if (process.platform !== "win32") fs.chmodSync(binaryPath, 0o755);
+    artifacts.bin[version] = { path: binaryPath, sha256: sha256File(binaryPath) };
+
+    // Root npm package staged from the publish file list.
+    const mainStage = path.join(packDir, `main-${version}`);
+    fs.mkdirSync(path.join(mainStage, "bin"), { recursive: true });
+    fs.mkdirSync(path.join(mainStage, "scripts"), { recursive: true });
+    fs.copyFileSync(path.join(repoRoot, "bin", "ocr.js"), path.join(mainStage, "bin", "ocr.js"));
+    for (const script of ["install.js", "update.js", "version.js", "platform.js"]) {
+      fs.copyFileSync(path.join(repoRoot, "scripts", script), path.join(mainStage, "scripts", script));
+    }
+    const imgs = path.join(repoRoot, "imgs");
+    if (fs.existsSync(imgs)) fs.cpSync(imgs, path.join(mainStage, "imgs"), { recursive: true });
+    const rootManifest = JSON.parse(fs.readFileSync(path.join(repoRoot, "package.json"), "utf8"));
+    const mainManifest = {
+      ...rootManifest,
+      name: PACKAGE_NAME,
+      version,
+      optionalDependencies: Object.fromEntries(
+        Object.keys(rootManifest.optionalDependencies || {}).map((name) => [name, version])
+      ),
+    };
+    delete mainManifest.devDependencies;
+    fs.writeFileSync(path.join(mainStage, "package.json"), JSON.stringify(mainManifest, null, 2) + "\n");
+    const mainPacked = await pack(mainStage);
+
+    // Host platform package.
+    const platformStage = path.join(packDir, `platform-${version}`);
+    const platformBin = path.join(platformStage, "bin");
+    fs.mkdirSync(platformBin, { recursive: true });
+    const platformManifest = JSON.parse(
+      fs.readFileSync(path.join(repoRoot, "npm", pk, "package.json"), "utf8")
+    );
+    platformManifest.name = platformPackage;
+    platformManifest.version = version;
+    fs.writeFileSync(path.join(platformStage, "package.json"), JSON.stringify(platformManifest, null, 2) + "\n");
+    const binName = process.platform === "win32" ? "opencodereview.exe" : "opencodereview";
+    fs.copyFileSync(binaryPath, path.join(platformBin, binName));
+    if (process.platform !== "win32") fs.chmodSync(path.join(platformBin, binName), 0o755);
+    const platformPacked = await pack(platformStage);
+
+    artifacts.npm[version] = {
+      main: { ...mainPacked, manifest: mainManifest },
+      platform: { ...platformPacked, manifest: platformManifest },
+    };
+
+    // Homebrew tarball (built and served on macOS; the tap formula installs
+    // the prebuilt binary that the same source tree produced).
+    const brewStage = path.join(packDir, `brew-${version}`);
+    fs.mkdirSync(brewStage, { recursive: true });
+    const brewBin = path.join(brewStage, "ocr");
+    fs.copyFileSync(binaryPath, brewBin);
+    fs.chmodSync(brewBin, 0o755);
+    const brewTar = path.join(brewDir, `ocr-${version}.tgz`);
+    const tar = await run("tar", ["-czf", brewTar, "-C", brewStage, "ocr"], { timeout: 120000 });
+    if (tar.code !== 0) throw new Error(`tar for brew v${version} failed: ${outputOf(tar)}`);
+    artifacts.brew[version] = {
+      path: brewTar,
+      sha256: sha256File(brewTar),
+      url: `${registry.url}/brew/ocr-${version}.tgz`,
+    };
+  }
+
+  // Register the main package, the host platform package, and manifests for
+  // the other platform packages so npm can resolve optionalDependencies and
+  // skip the ones that do not match this runner.
+  const mainVersions = {};
+  for (const version of [oldVersion, newVersion]) {
+    const packed = artifacts.npm[version].main;
+    mainVersions[version] = {
+      ...packed.manifest,
+      __tarball: packed.filename,
+      __shasum: packed.shasum,
+      __integrity: packed.integrity,
+    };
+  }
+  registry.addPackage(PACKAGE_NAME, { latest: newVersion, versions: mainVersions });
+
+  const platformDirs = fs.readdirSync(path.join(repoRoot, "npm")).filter((entry) => {
+    return fs.existsSync(path.join(repoRoot, "npm", entry, "package.json"));
+  });
+  for (const dir of platformDirs) {
+    const name = `@alibaba-group/ocr-${dir}`;
+    const baseManifest = JSON.parse(fs.readFileSync(path.join(repoRoot, "npm", dir, "package.json"), "utf8"));
+    const versions = {};
+    for (const version of [oldVersion, newVersion]) {
+      const manifest = { ...baseManifest, name, version };
+      if (dir === pk) {
+        const packed = artifacts.npm[version].platform;
+        manifest.__tarball = packed.filename;
+        manifest.__shasum = packed.shasum;
+        manifest.__integrity = packed.integrity;
+      } else {
+        manifest.__tarball = `missing-${dir}-${version}.tgz`;
+        manifest.__shasum = "0000000000000000000000000000000000000000";
+        manifest.__integrity = "sha512-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==";
+      }
+      versions[version] = manifest;
+    }
+    registry.addPackage(name, { latest: newVersion, versions });
+  }
+
+  return artifacts;
+}
+
+export function registrySnapshot(registry) {
+  return {
+    tarballHits: [...registry.tarballHits],
+    requests: registry.log.length,
+  };
+}

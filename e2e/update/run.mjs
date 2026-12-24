@@ -1,0 +1,241 @@
+#!/usr/bin/env node
+
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 alibaba/open-code-review Contributors
+
+// End-to-end verification for `ocr update` using real package managers:
+// real npm against a local registry and real Homebrew against a temporary tap.
+// Both an old and a new version are built from this repository and installed
+// by the package manager, so detection, delegation, verification, and
+// recovery run exactly as they do for a released CLI.
+
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
+import { LocalRegistry, REPO_ROOT, outputOf, rmrf, run, runOnWindowsCmd } from "./lib.mjs";
+import { buildArtifacts } from "./env.mjs";
+import { npmScenarios } from "./npm.mjs";
+import { brewScenarios, initBrew, multiScenarios } from "./brew.mjs";
+
+function parseArgs(argv) {
+  const args = { suite: "auto", old: "1.15.0", new: "1.16.0", workDir: null, only: null };
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i];
+    if (arg === "--suite") args.suite = argv[++i];
+    else if (arg === "--old") args.old = argv[++i];
+    else if (arg === "--new") args.new = argv[++i];
+    else if (arg === "--work-dir") args.workDir = argv[++i];
+    else if (arg === "--only") args.only = argv[++i];
+    else if (arg === "--help" || arg === "-h") {
+      process.stdout.write(
+        "Usage: node e2e/update/run.mjs [--suite auto|npm|brew|multi|all] [--old 1.15.0] [--new 1.16.0] [--work-dir DIR] [--only SUBSTRING]\n"
+      );
+      process.exit(0);
+    } else {
+      throw new Error(`unknown argument: ${arg}`);
+    }
+  }
+  return args;
+}
+
+function brewAvailable() {
+  if (process.platform !== "darwin") return false;
+  return ["/opt/homebrew/bin/brew", "/usr/local/bin/brew"].some((candidate) => fs.existsSync(candidate));
+}
+
+async function executeScenario(spec, dirs, results) {
+  const record = {
+    id: spec.id,
+    suite: spec.suite,
+    title: spec.title,
+    status: "PASS",
+    assertions: 0,
+    steps: [],
+    error: null,
+    startedAt: new Date().toISOString(),
+  };
+  const lines = [];
+  const push = (line = "") => {
+    lines.push(line);
+    process.stdout.write(line + "\n");
+  };
+  const stepOf = (result) => {
+    record.steps.push({
+      display: result.display,
+      exit: result.code,
+      signal: result.signal,
+      durationMs: result.durationMs,
+    });
+  };
+  const printResult = (result) => {
+    push(`$ ${result.display}`);
+    if (result.stdout && result.stdout.trim()) push(result.stdout.trimEnd());
+    if (result.stderr && result.stderr.trim()) push(result.stderr.trimEnd());
+    push(`exit=${result.code === null || result.code === undefined ? result.signal || "null" : result.code}`);
+    stepOf(result);
+  };
+
+  const t = {
+    log: push,
+    run: async (command, args, options = {}) => {
+      const result = await run(command, args, options);
+      printResult(result);
+      return result;
+    },
+    win: async (command, args, options = {}) => {
+      const result = await runOnWindowsCmd(command, args, options);
+      printResult(result);
+      return result;
+    },
+    assert(condition, message) {
+      record.assertions += 1;
+      if (!condition) throw new Error(`ASSERT: ${message}`);
+    },
+    assertEq(actual, expected, label) {
+      record.assertions += 1;
+      if (actual !== expected) {
+        throw new Error(`ASSERT: ${label}: got ${JSON.stringify(actual)}, want ${JSON.stringify(expected)}`);
+      }
+    },
+    assertMatch(text, needle, label) {
+      record.assertions += 1;
+      if (!String(text).includes(needle)) {
+        throw new Error(`ASSERT: ${label}: output is missing ${JSON.stringify(needle)}\n--- output ---\n${String(text).slice(0, 2500)}`);
+      }
+    },
+  };
+
+  push(`=== ${spec.id} ===`);
+  push(`# ${spec.title}`);
+  const started = Date.now();
+  try {
+    await spec.run(t);
+  } catch (error) {
+    record.status = "FAIL";
+    record.error = error.message;
+    push(`FAIL: ${error.message}`);
+  }
+  record.durationMs = Date.now() - started;
+  push(`${record.status}: ${spec.id} (${record.assertions} assertions, ${record.durationMs}ms)`);
+  push();
+  const filename = spec.id.replace(/[^A-Za-z0-9_.-]/g, "_");
+  fs.writeFileSync(path.join(dirs.logs, `${filename}.log`), lines.join("\n") + "\n");
+  if (spec.capture) {
+    fs.writeFileSync(path.join(dirs.captures, `${filename}.txt`), lines.join("\n") + "\n");
+  }
+  results.push(record);
+}
+
+function writeSummary(dirs, ctx, results) {
+  const summary = {
+    generatedAt: new Date().toISOString(),
+    os: process.platform,
+    arch: process.arch,
+    platformKey: ctx.artifacts.platformKey,
+    node: process.version,
+    oldVersion: ctx.oldVersion,
+    newVersion: ctx.newVersion,
+    repository: REPO_ROOT,
+    scenarios: results.map((record) => ({
+      id: record.id,
+      suite: record.suite,
+      title: record.title,
+      status: record.status,
+      assertions: record.assertions,
+      durationMs: record.durationMs,
+      error: record.error,
+      steps: record.steps.length,
+    })),
+    passed: results.filter((record) => record.status === "PASS").length,
+    failed: results.filter((record) => record.status === "FAIL").length,
+  };
+  fs.writeFileSync(path.join(dirs.results, "summary.json"), JSON.stringify(summary, null, 2) + "\n");
+  const table = [
+    "# ocr update E2E summary",
+    "",
+    `- Platform: ${process.platform}/${process.arch} (${process.version})`,
+    `- Versions: old=${ctx.oldVersion}, new=${ctx.newVersion}`,
+    `- Result: ${summary.passed} passed, ${summary.failed} failed`,
+    "",
+    "| Scenario | Status | Assertions |",
+    "| --- | --- | --- |",
+    ...results.map((record) => `| ${record.id} | ${record.status} | ${record.assertions} |`),
+    "",
+  ];
+  fs.writeFileSync(path.join(dirs.results, "summary.md"), table.join("\n"));
+  return summary;
+}
+
+async function main() {
+  const args = parseArgs(process.argv.slice(2));
+  const workDir = path.resolve(args.workDir || process.env.E2E_WORK_DIR || path.join(os.tmpdir(), "ocr-e2e"));
+  rmrf(workDir);
+  const dirs = {
+    work: workDir,
+    results: path.join(workDir, "results"),
+    logs: path.join(workDir, "results", "logs"),
+    captures: path.join(workDir, "results", "captures"),
+  };
+  for (const dir of [workDir, dirs.results, dirs.logs, dirs.captures]) fs.mkdirSync(dir, { recursive: true });
+
+  const registry = new LocalRegistry({
+    tarballDir: path.join(workDir, "tgz"),
+    brewDir: path.join(workDir, "brew"),
+  });
+  await registry.start();
+
+  const ctx = {
+    repoRoot: REPO_ROOT,
+    workDir,
+    dirs,
+    oldVersion: args.old,
+    newVersion: args.new,
+    registry,
+    artifacts: null,
+  };
+  process.stdout.write(`Building old=${args.old} and new=${args.new} artifacts for ${process.platform}/${process.arch}...\n`);
+  ctx.artifacts = await buildArtifacts(ctx);
+  ctx.platformPackage = ctx.artifacts.platformPackage;
+  process.stdout.write(`Built binaries and packages under ${workDir}\n`);
+
+  const brew = brewAvailable() && initBrew(ctx);
+  const suites = [];
+  if (args.suite === "auto" || args.suite === "all" || args.suite === "npm") suites.push("npm");
+  if (args.suite === "all" || args.suite === "brew") suites.push("brew");
+  if (args.suite === "all" || args.suite === "multi") suites.push("multi");
+  if (args.suite === "auto" && brew) suites.push("brew", "multi");
+
+  let scenarios = [];
+  if (suites.includes("npm")) scenarios = scenarios.concat(npmScenarios(ctx));
+  if (suites.includes("brew") || suites.includes("multi")) {
+    if (!brew) {
+      process.stdout.write("Homebrew is not available on this runner; skipping brew/multi suites.\n");
+    } else {
+      if (suites.includes("brew")) scenarios = scenarios.concat(brewScenarios(ctx));
+      if (suites.includes("multi")) scenarios = scenarios.concat(multiScenarios(ctx));
+    }
+  }
+  if (args.only) scenarios = scenarios.filter((spec) => spec.id.includes(args.only));
+
+  const results = [];
+  for (const spec of scenarios) {
+    await executeScenario(spec, dirs, results);
+  }
+  await registry.stop();
+  const summary = writeSummary(dirs, ctx, results);
+  fs.writeFileSync(path.join(dirs.results, "registry-requests.log"), registry.log.join("\n") + "\n");
+  process.stdout.write(`\n${summary.passed} passed, ${summary.failed} failed. Results: ${dirs.results}\n`);
+  if (summary.failed > 0) {
+    process.stdout.write("Failed scenarios:\n");
+    for (const record of results.filter((item) => item.status === "FAIL")) {
+      process.stdout.write(`- ${record.id}: ${record.error}\n`);
+    }
+    process.exitCode = 1;
+  }
+}
+
+main().catch((error) => {
+  process.stderr.write(`E2E harness failed: ${error && (error.stack || error.message)}\n`);
+  process.exitCode = 1;
+});
