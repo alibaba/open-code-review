@@ -119,8 +119,12 @@ function discardAbandonedLock(paths, now) {
     };
   } catch (_) {}
   if (lockHolderActive(holder, now)) {
+    // The lock was replaced by a live holder after our check. Put it back
+    // without overwriting a lock that another process created in the meantime:
+    // link fails with EEXIST when paths.lockFile already exists.
     try {
-      fs.renameSync(quarantine, paths.lockFile);
+      fs.linkSync(quarantine, paths.lockFile);
+      fs.unlinkSync(quarantine);
     } catch (_) {
       try {
         fs.unlinkSync(quarantine);
@@ -276,7 +280,12 @@ async function main() {
 function quoteCmdToken(value) {
   const text = String(value);
   if (/^[A-Za-z0-9_@+=:,./\\-]+$/.test(text)) return text;
-  return `"${text.replace(/"/g, '""')}"`;
+  if (text.includes('"')) {
+    // cmd.exe has no reliable inline escape for a double quote, and the
+    // update flow never passes values that contain one.
+    throw new Error(`cannot quote a Windows command argument containing a double quote: ${text}`);
+  }
+  return `"${text}"`;
 }
 
 // Resolves npm's JS entry point next to a Windows npm.cmd shim so npm can run

@@ -435,6 +435,41 @@ function testNpmUpdateLockOwnership() {
       "reclaiming a lock leaves no quarantine files behind"
     );
     assert.strictEqual(releaseLock(paths), true);
+    fs.rmSync(paths.stateDir, { recursive: true, force: true });
+
+    // If another process creates a fresh lock while a stale lock is being
+    // reclaimed, restoring the moved live lock must not overwrite the new one.
+    fs.mkdirSync(paths.stateDir, { recursive: true });
+    fs.writeFileSync(paths.lockFile, "not-a-pid");
+    const realRenameSync = fs.renameSync;
+    fs.renameSync = function (from, to) {
+      const result = realRenameSync.call(fs, from, to);
+      if (typeof to === "string" && to.includes(".stale-")) {
+        // Simulate a concurrent winner: the moved lock is live (our parent
+        // process) and a new lock appears at lockFile (our pid) before the
+        // reclaimer inspects the moved file.
+        fs.writeFileSync(to, String(process.ppid));
+        fs.writeFileSync(paths.lockFile, String(process.pid));
+      }
+      return result;
+    };
+    let acquiredDuringRace;
+    try {
+      acquiredDuringRace = acquireLock(paths);
+    } finally {
+      fs.renameSync = realRenameSync;
+    }
+    assert.strictEqual(acquiredDuringRace, false, "a concurrent winner keeps its lock");
+    assert.strictEqual(
+      fs.readFileSync(paths.lockFile, "utf8").trim(),
+      String(process.pid),
+      "restoring a moved lock must not overwrite a new lock"
+    );
+    assert.deepStrictEqual(
+      fs.readdirSync(paths.stateDir).filter((name) => name !== "update.lock"),
+      [],
+      "a failed restore leaves no quarantine files behind"
+    );
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
@@ -595,6 +630,13 @@ function testCommandInvocation() {
     const quoted = commandInvocation(fakeShim, ["notify", "a b", "x&y"], { platform: "win32", comspec });
     assert.ok(quoted.args[3].includes('"a b"'), quoted.args[3]);
     assert.ok(quoted.args[3].includes('"x&y"'), quoted.args[3]);
+
+    // A double quote inside an argument cannot be safely represented on a
+    // cmd.exe command line; the flow rejects it instead of misquoting it.
+    assert.throws(
+      () => commandInvocation(fakeShim, ["notify", 'a"b'], { platform: "win32", comspec }),
+      /double quote/
+    );
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
