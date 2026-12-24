@@ -13,8 +13,8 @@ configuration or run a review. You can install the bundle before installing OCR.
 
 ## Prerequisites
 
-- DSH `0.2.2-rc.5` or `0.3.0-rc.4` with a supported Node.js version.
-  The installation tests use Node.js `24.22.3` for both hosts.
+- DSH `0.2.2-rc.5` or `0.3.0-rc.4` with a supported Node.js version
+  (tested with `24.22.3`).
 - Git and pnpm (tested with `10.32.1`) for `dsh plugin`.
 
 ## Install
@@ -28,16 +28,20 @@ dsh plugin --profile demo add 'git+https://github.com/alibaba/open-code-review.g
 ```
 
 To pin a revision, replace `main` with the full commit SHA. DSH loads the
-JavaScript source directly. No separate npm release, build step or install
-script approval is needed for this bundle.
+JavaScript source directly, without a separate npm release or a build step.
 
-Alternatively, from the root of a local checkout, link the plugin directory:
+If pnpm reports `Ignored build scripts` for `@alibaba-group/dsh-open-code-review`,
+you do not need to run `pnpm approve-builds`. The CLI at the repository root
+has a `postinstall` script, but this bundle has no install scripts.
+
+Alternatively, link the plugin directory from the root of a local checkout.
+Keep the checkout in place while the plugin is linked:
 
 ```bash
 dsh plugin --profile demo add ./plugins/open-code-review/dsh
 ```
 
-Keep a linked checkout in place. Restart DSH with the same profile and run
+After either installation, restart DSH with the same profile and run
 `/ocr-health`. If OCR is missing, install the **CLI** on the host running DSH
 and make sure it is on that host's `PATH`:
 
@@ -76,7 +80,7 @@ npm run check
 
 TypeScript checks the JSDoc types without emitting files. DSH supplies the
 runtime peers, so they are optional for pnpm but installed for development.
-Unit tests use a fake subprocess provider. CI installs the Git subdirectory in
-a fresh DSH profile, checks the missing-CLI hint, then exercises both entries
-with a test executable in two session directories. No model or API key is
-required.
+CI runs the type checks and unit tests against the `0.2.2-rc.5` SDK, then
+installs the Git subdirectory in a fresh `0.3.0-rc.4` profile. It checks the
+missing-CLI hint and exercises both entries with a test executable in two
+session directories. No model or API key is required.

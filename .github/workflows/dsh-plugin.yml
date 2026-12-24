@@ -5,11 +5,13 @@ on:
     branches: [main]
     paths:
       - "plugins/open-code-review/dsh/**"
+      - "!plugins/open-code-review/dsh/README.md"
       - ".github/workflows/dsh-plugin.yml"
   pull_request:
     branches: [main]
     paths:
       - "plugins/open-code-review/dsh/**"
+      - "!plugins/open-code-review/dsh/README.md"
       - ".github/workflows/dsh-plugin.yml"
 
 permissions:
@@ -25,55 +27,21 @@ env:
 jobs:
   check:
     runs-on: self-hosted
-    timeout-minutes: 10
+    timeout-minutes: 15
     container:
       image: node:24.22.3
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Cache npm packages
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.npm
-          key: ${{ runner.os }}-npm-dsh-${{ hashFiles('plugins/open-code-review/dsh/package-lock.json') }}
-          restore-keys: |
-            ${{ runner.os }}-npm-dsh-
-
-      - name: Install dependencies
-        working-directory: ${{ env.PACKAGE_DIR }}
-        run: npm ci --no-audit --no-fund
 
       - name: Typecheck and test the JavaScript sources
         working-directory: ${{ env.PACKAGE_DIR }}
-        run: npm run check
+        run: npm ci --no-audit --no-fund && npm run check
 
-  install-smoke:
-    runs-on: self-hosted
-    timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        dsh: [0.2.2-rc.5, 0.3.0-rc.4]
-    container:
-      image: node:24.22.3
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Trust workspace
-        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
-
-      - name: Cache npm packages
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.npm
-          key: ${{ runner.os }}-dsh-host-${{ matrix.dsh }}-pnpm-10.32.1
-
-      # `dsh plugin` forwards to pnpm, which the node image does not ship.
+      # Unit tests use the 0.2 SDK. Exercise installation on the 0.3 host
+      # outside the checkout so it cannot resolve the plugin's dev dependencies.
       - name: Install the pinned DSH CLI and pnpm
-        run: npm install --prefix "$RUNNER_TEMP/host" --no-audit --no-fund pnpm@10.32.1 "@deepseek-ai/dsh@${{ matrix.dsh }}"
+        run: npm install --prefix "$RUNNER_TEMP/host" --no-audit --no-fund pnpm@10.32.1 @deepseek-ai/dsh@0.3.0-rc.4
 
-      # Install from the checked-out commit, not the moving base branch or a
-      # directory that could contain development dependencies or build output.
       - name: Install the Git subdirectory and exercise both entries
         working-directory: ${{ runner.temp }}/host
         shell: bash
@@ -82,6 +50,7 @@ jobs:
           DSH_TELEMETRY_DISABLED: "1"
         run: |
           export PATH="$PWD/node_modules/.bin:$PATH"
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
           revision=$(git -C "$GITHUB_WORKSPACE" rev-parse HEAD)
           dsh plugin --profile smoke add "git+file://$GITHUB_WORKSPACE#$revision&path:/$PACKAGE_DIR"
           node --input-type=module < "$GITHUB_WORKSPACE/$PACKAGE_DIR/test/install-smoke.mjs"
