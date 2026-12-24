@@ -23,5 +23,5 @@
     "quality",
     "automation"
   ],
-  "skills": "../skills/"
+  "skills": "./skills/"
 }

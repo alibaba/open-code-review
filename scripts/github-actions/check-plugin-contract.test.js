@@ -459,18 +459,24 @@ function testUnverifiedBaseAlwaysWarnsButNeverBlocks() {
   assert.ok(/spec not checked\./.test(warnings[0].message));
 }
 
-function testRealCursorEntryCarriesTheUnverifiedFlag() {
-  // Guards the reasoning recorded in PLUGIN_DECLARATIONS: the Cursor manifest
-  // resolves `../skills/` from the manifest directory while its two siblings
-  // resolve from the plugin root, and that asymmetry is unverified. If someone
-  // confirms Cursor's spec and drops the flag, this test should be dropped with it.
+function testRealCursorManifestResolvesFromThePluginRoot() {
+  // Cursor resolves plugin.json paths from the plugin root (the parent of
+  // `.cursor-plugin/`), like Claude Code and Codex, and its plugin reference
+  // forbids `..` in manifest paths. A declared `skills` path also replaces the
+  // default `skills/` discovery, so a wrong value exposes no skills at all.
   const cursor = PLUGIN_DECLARATIONS.find((d) => d.host === "Cursor");
   assert.ok(cursor, "expected a Cursor declaration");
-  assert.strictEqual(cursor.base, "manifest-dir");
+  assert.strictEqual(cursor.base, "plugin-root");
+  assert.strictEqual(cursor.unverifiedBase, undefined);
+  const raw = fs.readFileSync(path.join(__dirname, "..", "..", cursor.file), "utf8");
+  const manifest = JSON.parse(raw);
   assert.ok(
-    cursor.unverifiedBase,
-    "the Cursor base differs from its siblings and must stay flagged as unverified"
+    !String(manifest.skills).split("/").includes(".."),
+    `Cursor manifest paths must not contain "..", got ${manifest.skills}`
   );
+  const { errors, warnings } = checkPluginDeclarations([cursor], () => manifest);
+  assert.deepStrictEqual(errors, []);
+  assert.deepStrictEqual(warnings, []);
 }
 
 function testRealKimiEntriesResolveFromTheRepoRoot() {
@@ -1225,7 +1231,7 @@ function main_() {
   testAbsoluteDeclaredPathIsRejected();
   testCheckPluginDeclarationsHappyPath();
   testUnverifiedBaseAlwaysWarnsButNeverBlocks();
-  testRealCursorEntryCarriesTheUnverifiedFlag();
+  testRealCursorManifestResolvesFromThePluginRoot();
   testRealKimiEntriesResolveFromTheRepoRoot();
   testCheckPluginDeclarationsCatchesDrift();
   testAgentPluginManifestHappyPath();
