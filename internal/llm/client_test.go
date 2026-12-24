@@ -2189,7 +2189,31 @@ func TestOpenAIClient_RetryCodesTriggersRetry(t *testing.T) {
 	}
 }
 
+// Use the on-disk keys rather than marshaling the current config structs so
+// older configurations really omit the new setting, even if its JSON tag changes.
+func retryClientConfig(protocol, url string, codes []int, limit *int) map[string]any {
+	entry := map[string]any{"model": "test-model"}
+	if codes != nil {
+		entry["retry_codes"] = codes
+	}
+	if limit != nil {
+		entry["max_retries"] = *limit
+	}
+	// Bedrock uses the AWS credential chain and cannot use the legacy llm block.
+	if protocol == ProtocolAnthropicBedrock {
+		entry["aws_region"] = "us-east-1"
+		return map[string]any{"provider": "bedrock", "providers": map[string]any{"bedrock": entry}}
+	}
+	entry["url"] = url + "/v1"
+	entry["protocol"] = protocol
+	entry["auth_token"] = "test-key"
+	return map[string]any{"llm": entry}
+}
+
 func TestClientsHonorConfiguredMaxRetries(t *testing.T) {
+	clearAllEnv(t)
+	t.Setenv(envOCRLLMTimeout, "")
+	t.Setenv(envOCRLLMExtraHeaders, "")
 	setupBedrockTestEnv(t)
 	for _, protocol := range []string{ProtocolOpenAIChatCompletions, ProtocolOpenAIResponses, ProtocolAnthropic, ProtocolAnthropicBedrock} {
 		for _, tc := range []struct {
@@ -2199,7 +2223,9 @@ func TestClientsHonorConfiguredMaxRetries(t *testing.T) {
 			limit        *int
 			wantAttempts int32
 		}{
-			{"omitted", 500, nil, nil, 6},
+			{"no retry settings", 500, nil, nil, 6},
+			{"retry_codes only", 403, []int{403}, nil, 6},
+			{"unlisted 403", 403, nil, nil, 1},
 			{"zero", 500, nil, new(0), 1},
 			{"one", 500, nil, new(1), 2},
 			{"upper bound", 500, nil, new(10), 11},
@@ -2217,10 +2243,15 @@ func TestClientsHonorConfiguredMaxRetries(t *testing.T) {
 					fmt.Fprint(w, `{"type":"error","error":{"type":"api_error","message":"busy"}}`)
 				}))
 				defer server.Close()
-				client := NewLLMClient(ResolvedEndpoint{
-					Protocol: protocol, Model: "test-model", Token: "test-key", URL: server.URL + "/v1",
-					MaxRetries: tc.limit, RetryCodes: tc.retryCodes, AWSRegion: "us-east-1",
-				}, nil, nil)
+				path := writeConfig(t, retryClientConfig(protocol, server.URL, tc.retryCodes, tc.limit))
+				ep, err := ResolveEndpoint(path)
+				if err != nil {
+					t.Fatalf("ResolveEndpoint: %v", err)
+				}
+				if ep.Protocol != protocol {
+					t.Fatalf("resolved protocol = %q, want %q", ep.Protocol, protocol)
+				}
+				client := NewLLMClient(ep, nil, nil)
 				if protocol == ProtocolAnthropicBedrock {
 					bedrock := client.(*AnthropicClient)
 					bedrock.sdk.Messages.Options = append(bedrock.sdk.Messages.Options, option.WithBaseURL(server.URL))
