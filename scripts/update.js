@@ -437,8 +437,8 @@ function unsupportedReason(reason) {
 
 // runExplicitUpdate updates the global npm installation that owns `entry` and
 // verifies the new version through the same entry point. It returns the
-// process exit code: 0 for a verified upgrade or a confirmed up-to-date copy,
-// 1 otherwise. Only that npm copy is ever touched.
+// process exit code: 0 for a verified upgrade, a verified repair, or a
+// confirmed up-to-date copy; 1 otherwise. Only that npm copy is ever touched.
 function runExplicitUpdate(options = {}) {
   const entry = options.entry || path.join(__dirname, "..", "bin", "ocr.js");
   const node = options.node || process.execPath;
@@ -472,6 +472,7 @@ function runExplicitUpdate(options = {}) {
   }
 
   let current = getEntryVersion(entry, node, run);
+  const probeFailed = !current.version;
   if (!current.version && packageVersion) {
     // A missing native binary makes the launcher's `version` probe fail; the
     // installed package version still lets `ocr update` repair that copy.
@@ -505,7 +506,19 @@ function runExplicitUpdate(options = {}) {
     ].filter(Boolean));
   }
 
-  if (!semverGt(latest, current.version)) {
+  // At the channel's latest version a failed probe still means the install is
+  // broken (for example a missing native binary); reinstall it to repair.
+  // Reinstalling an older latest would downgrade, so that case stays an
+  // error instead of silently reporting the copy as up to date.
+  const repair = probeFailed && latest === current.version;
+  if (!semverGt(latest, current.version) && !repair) {
+    if (probeFailed) {
+      return fail([
+        `could not verify the installed copy: \`ocr version\` failed while the package metadata reports v${current.version} and npm latest is v${latest}; nothing was changed.`,
+        current.output,
+        `Update it manually: ${MANUAL_INSTRUCTIONS_URL}`,
+      ].filter(Boolean));
+    }
     removeHint(paths);
     if (latest === current.version) {
       write(`OpenCodeReview is already up to date (v${current.version}).`);
@@ -522,18 +535,37 @@ function runExplicitUpdate(options = {}) {
   }
 
   try {
-    write("Updating OpenCodeReview via npm...");
+    if (repair) {
+      write(`OpenCodeReview v${current.version} is installed but its native binary could not be verified; reinstalling to repair.`);
+    } else {
+      write("Updating OpenCodeReview via npm...");
+    }
     write("");
     const result = run(install.npm, ["install", "-g", `${pkgName}@latest`], { timeout: 120000 });
     if (commandFailed(result)) {
       return fail([
-        `npm install -g ${pkgName}@latest failed; the update could not be verified.`,
+        repair
+          ? `npm install -g ${pkgName}@latest failed, so the broken installation was not repaired.`
+          : `npm install -g ${pkgName}@latest failed; the update could not be verified.`,
         failureOutput(result),
         `Update it manually: ${MANUAL_INSTRUCTIONS_URL}`,
       ].filter(Boolean));
     }
 
     const verified = getEntryVersion(entry, node, run);
+    if (repair) {
+      if (verified.version === current.version) {
+        removeHint(paths);
+        write(`Successfully repaired OpenCodeReview v${current.version}: reinstalled and verified through the same entry point.`);
+        return 0;
+      }
+      return fail([
+        `npm install -g ${pkgName}@latest finished, but \`ocr version\` reports ${verified.version ? `v${verified.version}` : "no parseable version"} instead of v${current.version}; the installation could not be repaired.`,
+        verified.version ? "" : verified.output,
+        "Run \`ocr version\` to check the installation.",
+        `Update it manually: ${MANUAL_INSTRUCTIONS_URL}`,
+      ].filter(Boolean));
+    }
     if (verified.version && semverGt(verified.version, current.version)) {
       removeHint(paths);
       write(`Successfully updated OpenCodeReview from v${current.version} to v${verified.version}.`);

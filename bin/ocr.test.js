@@ -129,7 +129,7 @@ console.log("ocr update npm view parsing tests passed");
 const UPDATE_MANUAL_URL = "https://open-codereview.ai/docs/installation";
 const UPDATE_PACKAGE = "@alibaba-group/open-code-review";
 
-function createNpmUpdateFixture() {
+function createNpmUpdateFixture(packageVersion = "1.14.0") {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "ocr-update-test-"));
   const home = path.join(root, "home");
   const globalRoot = path.join(root, "lib", "node_modules");
@@ -142,7 +142,7 @@ function createNpmUpdateFixture() {
   fs.writeFileSync(entry, "#!/usr/bin/env node\n");
   fs.writeFileSync(
     path.join(packageRoot, "package.json"),
-    JSON.stringify({ name: UPDATE_PACKAGE, version: "1.14.0" })
+    JSON.stringify({ name: UPDATE_PACKAGE, version: packageVersion })
   );
   fs.writeFileSync(npm, "#!/bin/sh\nexit 0\n");
   fs.chmodSync(npm, 0o755);
@@ -190,7 +190,7 @@ function createFakeNpmRunner(fixture, options = {}) {
       return ok("changed 1 package\n");
     }
     if (command === process.execPath && args[0] === entry && args[1] === "version") {
-      if (options.entryProbeFails && state.installCalls === 0) {
+      if (options.entryProbeFails && (options.entryProbeAlwaysFails || state.installCalls === 0)) {
         return fail("native binary not found", 1, "[ERROR] OpenCodeReview binary not found\n");
       }
       return ok("open-code-review v" + state.version + " (abc1234) linux/x64\n");
@@ -411,6 +411,74 @@ function testNpmUpdateMissingNativeBinary() {
   assert.strictEqual(unknown.state.installCalls, 0);
 }
 
+function testNpmUpdateMissingNativeBinaryAtLatest() {
+  // The package is already at npm's latest version but its native binary is
+  // missing: reinstalling restores it and the result is verified through the
+  // entry point instead of reporting the broken copy as up to date.
+  const fixture = createNpmUpdateFixture("1.15.0");
+  const repaired = runUpdateWithFake(fixture, {
+    startVersion: "1.15.0",
+    targetVersion: "1.15.0",
+    entryProbeFails: true,
+  });
+  assert.strictEqual(repaired.code, 0, `stderr: ${repaired.stderr}`);
+  assert.ok(repaired.stdout.includes("Current version: 1.15.0"), repaired.stdout);
+  assert.ok(repaired.stdout.includes("reinstalling to repair"), repaired.stdout);
+  assert.ok(
+    repaired.stdout.includes("Successfully repaired OpenCodeReview v1.15.0: reinstalled and verified through the same entry point."),
+    repaired.stdout
+  );
+  assert.strictEqual(repaired.state.installCalls, 1, "a broken install at latest is reinstalled once");
+  assert.strictEqual(repaired.stderr, "");
+  assert.strictEqual(fs.existsSync(path.join(fixture.home, ".opencodereview", "update.lock")), false);
+
+  // A failed repair is reported as a failed repair and still releases the lock.
+  const failingFixture = createNpmUpdateFixture("1.15.0");
+  const failed = runUpdateWithFake(failingFixture, {
+    startVersion: "1.15.0",
+    targetVersion: "1.15.0",
+    entryProbeFails: true,
+    installFails: true,
+  });
+  assert.strictEqual(failed.code, 1);
+  assert.ok(failed.stderr.includes("failed, so the broken installation was not repaired"), failed.stderr);
+  assert.ok(failed.stderr.includes("Update it manually: " + UPDATE_MANUAL_URL), failed.stderr);
+  assert.strictEqual(fs.existsSync(path.join(failingFixture.home, ".opencodereview", "update.lock")), false);
+
+  // A reinstall that does not make `ocr version` work is reported as an
+  // outcome that could not be repaired.
+  const stillBrokenFixture = createNpmUpdateFixture("1.15.0");
+  const stillBroken = runUpdateWithFake(stillBrokenFixture, {
+    startVersion: "1.15.0",
+    targetVersion: "1.15.0",
+    entryProbeFails: true,
+    entryProbeAlwaysFails: true,
+  });
+  assert.strictEqual(stillBroken.code, 1);
+  assert.ok(stillBroken.stderr.includes("the installation could not be repaired"), stillBroken.stderr);
+  assert.ok(stillBroken.stderr.includes("OpenCodeReview binary not found"), stillBroken.stderr);
+  assert.strictEqual(fs.existsSync(path.join(stillBrokenFixture.home, ".opencodereview", "update.lock")), false);
+
+  // When the installed package metadata is ahead of npm's latest version, a
+  // failed probe stays an error: reinstalling would downgrade the copy.
+  const aheadFixture = createNpmUpdateFixture("1.16.0");
+  const stateDir = path.join(aheadFixture.home, ".opencodereview");
+  fs.mkdirSync(stateDir, { recursive: true });
+  const hintFile = path.join(stateDir, "update-available");
+  fs.writeFileSync(hintFile, JSON.stringify({ version: "1.15.0", pkg: UPDATE_PACKAGE }));
+  const ahead = runUpdateWithFake(aheadFixture, {
+    startVersion: "1.16.0",
+    targetVersion: "1.15.0",
+    entryProbeFails: true,
+  });
+  assert.strictEqual(ahead.code, 1);
+  assert.ok(ahead.stderr.includes("could not verify the installed copy"), ahead.stderr);
+  assert.ok(ahead.stderr.includes("nothing was changed"), ahead.stderr);
+  assert.ok(ahead.stderr.includes("npm latest is v1.15.0"), ahead.stderr);
+  assert.strictEqual(ahead.state.installCalls, 0, "never downgrade a copy ahead of npm latest");
+  assert.strictEqual(fs.existsSync(hintFile), true, "a failed run leaves the cached hint alone");
+}
+
 function testNpmUpdateNpmProbeTimeout() {
   const fixture = createNpmUpdateFixture();
   const result = runUpdateWithFake(fixture, { npmRootTimeout: true });
@@ -490,6 +558,7 @@ testNpmUpdateUnsupportedInstall();
 testNpmUpdateFailures();
 testNpmUpdateLocking();
 testNpmUpdateMissingNativeBinary();
+testNpmUpdateMissingNativeBinaryAtLatest();
 testNpmUpdateNpmProbeTimeout();
 testCommandInvocation();
 console.log("ocr update npm command tests passed");
@@ -773,7 +842,7 @@ function createUpdateLauncherFixture() {
   );
   fs.chmodSync(npm, 0o755);
 
-  return { root, home, entry, versionFile, installLog, binaryPath };
+  return { root, home, entry, packageRoot, versionFile, installLog, binaryPath };
 }
 
 function runUpdateLauncher(fixture, args, extraEnv = {}, script = fixture.entry) {
@@ -905,6 +974,30 @@ async function runUpdateLauncherIntegrationTests(fixture) {
   assert.ok(
     symlinked.output.includes("Successfully updated OpenCodeReview from v1.14.0 to v1.15.0."),
     symlinked.output
+  );
+
+  // The npm package can already be at the latest version while its native
+  // binary is missing. `ocr update` must reinstall and verify rather than
+  // report the broken copy as up to date.
+  fs.writeFileSync(
+    path.join(fixture.packageRoot, "package.json"),
+    JSON.stringify({ name: UPDATE_PACKAGE, version: "1.15.0" })
+  );
+  fs.writeFileSync(fixture.versionFile, "1.15.0");
+  removeWithRetries(fixture.binaryPath);
+  const repairedLatest = await runUpdateLauncher(fixture, ["update"]);
+  assert.strictEqual(repairedLatest.code, 0, `repair update output: ${repairedLatest.output}`);
+  assert.ok(repairedLatest.output.includes("Current version: 1.15.0"), repairedLatest.output);
+  assert.ok(repairedLatest.output.includes("reinstalling to repair"), repairedLatest.output);
+  assert.ok(
+    repairedLatest.output.includes("Successfully repaired OpenCodeReview v1.15.0"),
+    repairedLatest.output
+  );
+  assert.ok(fs.existsSync(fixture.binaryPath), "reinstall should restore the native binary");
+  assert.strictEqual(
+    fs.readFileSync(fixture.installLog, "utf8").trim().split("\n").length,
+    5,
+    "the repair should run one npm install"
   );
 }
 
