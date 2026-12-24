@@ -53,6 +53,7 @@ DEFAULT_REVISION = "current"
 # make_poster; see post() for exactly which failures qualify.
 MAX_ATTEMPTS = 3
 INLINE_CLAUSE_RE = re.compile(r"; \d+ posted as inline comment\(s\)\.")
+ALL_CLEAR_RE = re.compile(r"(?:Review complete:|(?:No comments generated\.\s*)?Looks good to me\.?$)", re.I)
 
 # Injectable so tests can run without real delays; production uses time.sleep.
 _sleep = time.sleep
@@ -127,9 +128,19 @@ def build_review_input(result):
             summary += " in %d file(s) reviewed" % files_reviewed
         summary += "; %d posted as inline comment(s)." % inline
     else:
-        summary = "OpenCodeReview: " + (
-            result.get("message") or "No comments generated. Looks good to me."
-        )
+        status = result.get("status")
+        if status in ("failed", "partial"):
+            # An incomplete run must never post an all-clear summary (mirrors
+            # gitlab_ci's handling of failed/partial review reports).
+            message = result.get("message")
+            detail = message.strip() if isinstance(message, str) else ""
+            if not detail or ALL_CLEAR_RE.match(detail):
+                detail = "review did not complete (status=%s)" % status
+            summary = "\u26a0\ufe0f **OpenCodeReview (%s)**: %s" % (status, detail)
+        else:
+            summary = "OpenCodeReview: " + (
+                result.get("message") or "No comments generated. Looks good to me."
+            )
     if warnings:
         summary += "\n\n%d warning(s) occurred during review." % len(warnings)
     for text in folded:
