@@ -8,6 +8,7 @@
   "files": [
     "bin/ocr.js",
     "scripts/install.js",
+    "scripts/runtime.js",
     "scripts/update.js",
     "scripts/version.js",
     "scripts/platform.js",
@@ -16,6 +17,7 @@
   "scripts": {
     "postinstall": "node scripts/install.js",
     "test:github-actions": "node scripts/github-actions/post-review-comments.test.js && node scripts/github-actions/check-translation-sync.test.js && node scripts/github-actions/action-contract.test.js && node scripts/github-actions/check-plugin-contract.test.js && node scripts/github-actions/release-contract.test.js && node scripts/github-actions/check-pr-commit-policy.test.js",
+    "test:e2e": "node e2e/update/harness.test.mjs",
     "test:update": "node scripts/version.test.js",
     "test:launcher": "node bin/ocr.test.js"
   },

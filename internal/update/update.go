@@ -37,9 +37,9 @@ const (
 	defaultCommandTimeout = 120 * time.Second
 )
 
-// errBrewFormulaNotInstalled marks a `brew list --versions` result that does
-// not report the formula at all, as opposed to a listing that could not be
-// parsed.
+// errBrewFormulaNotInstalled marks a successful `brew list --versions` result
+// that does not report the formula at all, as opposed to a listing that could
+// not be run or parsed.
 var errBrewFormulaNotInstalled = errors.New("brew does not report the formula as installed")
 
 // CommandResult is the captured result of one external command.
@@ -333,7 +333,10 @@ func failureDetail(result CommandResult) string {
 func brewInstalledVersions(brewPath string, opts Options) ([]string, error) {
 	result := opts.Command(brewPath, "list", "--versions", formulaName)
 	if result.Err != nil {
-		return nil, fmt.Errorf("%w: %s", errBrewFormulaNotInstalled, failureDetail(result))
+		// Only a successful listing that omits the formula is evidence that it
+		// is not installed. A timeout, permission error, or broken Homebrew is
+		// an execution failure and must not be reported as a non-brew copy.
+		return nil, fmt.Errorf("run `brew list --versions %s`: %s", formulaName, failureDetail(result))
 	}
 	listed := false
 	var versions []string

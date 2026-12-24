@@ -5,6 +5,7 @@ package update
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -224,7 +225,10 @@ func TestRunHomebrewNotInstalled(t *testing.T) {
 			t.Fatal("Run() = nil; want error")
 		}
 		assertContainsAll(t, capture.stdout.String(), "Current version: 1.15.0\nInstall method: unknown\n\n")
-		assertContainsAll(t, err.Error(), "does not report open-code-review as installed", "nothing was changed", "Update it manually: "+ManualInstructionsURL)
+		assertContainsAll(t, err.Error(), "could not determine which open-code-review version(s) Homebrew has installed", "run `brew list --versions open-code-review`", "exit status 1", "Error: No such keg", "nothing was changed", "Update it manually: "+ManualInstructionsURL)
+		if strings.Contains(err.Error(), "does not report open-code-review as installed") {
+			t.Errorf("an execution failure must not be reported as an unmanaged Homebrew copy: %v", err)
+		}
 		assertCalls(t, commands.calls, []string{f.entry + " version", f.brew + " list --versions " + formulaName})
 	})
 
@@ -776,9 +780,16 @@ func TestRunHomebrewBrewListVariants(t *testing.T) {
 	tests := []struct {
 		name    string
 		stdout  string
+		listErr error
 		wantErr []string
 		wantNot []string
 	}{
+		{
+			name:    "brew list times out",
+			listErr: context.DeadlineExceeded,
+			wantErr: []string{"could not determine which open-code-review version(s) Homebrew has installed", "run `brew list --versions open-code-review`", "context deadline exceeded", "nothing was changed", "Update it manually: " + ManualInstructionsURL},
+			wantNot: []string{"does not report open-code-review as installed"},
+		},
 		{
 			name:    "formula listed without a version",
 			stdout:  formulaName + "\n",
@@ -804,7 +815,7 @@ func TestRunHomebrewBrewListVariants(t *testing.T) {
 				case f.entry + " version":
 					return versionResult("1.15.0"), true
 				case f.brew + " list --versions " + formulaName:
-					return CommandResult{Stdout: tt.stdout}, true
+					return CommandResult{Stdout: tt.stdout, Err: tt.listErr}, true
 				}
 				return CommandResult{}, false
 			}}

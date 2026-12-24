@@ -13,6 +13,7 @@ const { spawnSync } = require("child_process");
 
 const { resolveNativeBinary } = require("./platform");
 const { loadPackageJson } = require("./install");
+const { isMainModule: isEntryPoint } = require("./runtime");
 const { SEMVER_RE, parseVersionOutput, semverGt } = require("./version");
 
 const DEFAULT_REGISTRY = "https://registry.npmjs.org";
@@ -76,33 +77,92 @@ function lockHolderDetail(paths) {
   return ` (held by pid ${holder.pid}, ${Math.round(holder.ageMs / 1000)}s)`;
 }
 
-function acquireLock(paths, now = Date.now()) {
-  fs.mkdirSync(paths.stateDir, { recursive: true });
+// A lock is held while its recorded process is alive and the file is younger
+// than every command timeout. Anything else is treated as abandoned.
+function lockHolderActive(holder, now) {
+  return (
+    Boolean(holder) &&
+    holder.pid !== null &&
+    holder.ageMs < LOCK_STALE_MS &&
+    isProcessAlive(holder.pid)
+  );
+}
+
+function lockOwnedByCurrentProcess(paths) {
   try {
-    fs.writeFileSync(paths.lockFile, String(process.pid), { flag: "wx" });
-    return true;
-  } catch (e) {
-    if (e.code !== "EEXIST") return false;
-  }
-  const holder = readLockHolder(paths, now);
-  if (holder && holder.pid !== null && holder.ageMs < LOCK_STALE_MS && isProcessAlive(holder.pid)) {
-    return false;
-  }
-  // The recorded process is gone, or the lock outlived every command timeout
-  // and is considered abandoned: reclaim it.
-  try {
-    fs.unlinkSync(paths.lockFile);
-    fs.writeFileSync(paths.lockFile, String(process.pid), { flag: "wx" });
-    return true;
+    return parseInt(fs.readFileSync(paths.lockFile, "utf8").trim(), 10) === process.pid;
   } catch (_) {
     return false;
   }
 }
 
+// Removes an abandoned lock by renaming it to a private path first. Renaming
+// is atomic, so only one reclaimer can move a given lock file. What was moved
+// is then inspected: a live lock that appeared between the stale check and the
+// rename is put back instead of being deleted. Returns true when an abandoned
+// lock was removed and the caller should retry acquiring the lock.
+function discardAbandonedLock(paths, now) {
+  const quarantine = `${paths.lockFile}.stale-${process.pid}-${Date.now()}`;
+  try {
+    fs.renameSync(paths.lockFile, quarantine);
+  } catch (_) {
+    // Another process reclaimed or released the lock first.
+    return false;
+  }
+  let holder = null;
+  try {
+    const pid = parseInt(fs.readFileSync(quarantine, "utf8").trim(), 10);
+    const stat = fs.statSync(quarantine);
+    holder = {
+      pid: Number.isInteger(pid) && pid > 0 ? pid : null,
+      ageMs: Math.max(0, now - stat.mtimeMs),
+    };
+  } catch (_) {}
+  if (lockHolderActive(holder, now)) {
+    try {
+      fs.renameSync(quarantine, paths.lockFile);
+    } catch (_) {
+      try {
+        fs.unlinkSync(quarantine);
+      } catch (_) {}
+    }
+    return false;
+  }
+  try {
+    fs.unlinkSync(quarantine);
+  } catch (_) {}
+  return true;
+}
+
+function acquireLock(paths, now = Date.now()) {
+  fs.mkdirSync(paths.stateDir, { recursive: true });
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    try {
+      fs.writeFileSync(paths.lockFile, String(process.pid), { flag: "wx" });
+    } catch (e) {
+      if (e.code !== "EEXIST") return false;
+      if (lockHolderActive(readLockHolder(paths, now), now)) return false;
+      // The recorded process is gone, or the lock outlived every command
+      // timeout and is considered abandoned: move it out of the way and retry.
+      discardAbandonedLock(paths, now);
+      continue;
+    }
+    // A concurrent reclaimer can remove or replace the lock between the create
+    // and this read. Only trust the lock when it still carries our pid.
+    return lockOwnedByCurrentProcess(paths);
+  }
+  return false;
+}
+
 function releaseLock(paths) {
+  // Only remove the lock this process still owns: a lock reclaimed as stale
+  // while this process was suspended belongs to the new holder.
+  if (!lockOwnedByCurrentProcess(paths)) return false;
   try {
     fs.unlinkSync(paths.lockFile);
+    return true;
   } catch (_) {}
+  return false;
 }
 
 function getInstalledVersion(binPath) {
@@ -583,17 +643,10 @@ function runExplicitUpdate(options = {}) {
   }
 }
 
-// True when this file is the process entry point. require.main === module is
-// the normal check; comparing resolved paths also covers an entry loaded under
-// a symlinked argv[1].
+// True when this file is the process entry point, including when it is loaded
+// under a symlinked argv[1].
 function isMainModule() {
-  if (require.main === module) return true;
-  if (!process.argv[1]) return false;
-  try {
-    return fs.realpathSync(process.argv[1]) === fs.realpathSync(__filename);
-  } catch (_) {
-    return false;
-  }
+  return isEntryPoint(module, __filename);
 }
 
 module.exports = {

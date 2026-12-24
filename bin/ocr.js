@@ -12,6 +12,7 @@ const os = require("os");
 
 const { resolveNativeBinary } = require("../scripts/platform");
 const { version: packageVersion } = require("../package.json");
+const { isMainModule: isEntryPoint } = require("../scripts/runtime");
 const { shouldShowUpdateHint } = require("../scripts/version");
 
 // Maps a child process result to the launcher exit code.
@@ -91,17 +92,10 @@ function classifyUpdateInvocation(args) {
   return null;
 }
 
-// True when this file is the process entry point. require.main === module is
-// the normal check; comparing resolved paths also covers an entry loaded under
-// a symlinked argv[1] (the usual global npm bin/ocr link).
+// True when this file is the process entry point, including when it is loaded
+// under a symlinked argv[1] (the usual global npm bin/ocr link).
 function isMainModule() {
-  if (require.main === module) return true;
-  if (!process.argv[1]) return false;
-  try {
-    return fs.realpathSync(process.argv[1]) === fs.realpathSync(__filename);
-  } catch (_) {
-    return false;
-  }
+  return isEntryPoint(module, __filename);
 }
 
 module.exports = {

@@ -12,10 +12,13 @@ const {
   classifyUpdateInvocation,
 } = require("./ocr");
 const {
+  acquireLock,
   commandInvocation,
   isMainModule: updateIsMainModule,
   parseNpmViewVersion,
+  releaseLock,
   runExplicitUpdate,
+  updateStatePaths,
 } = require("../scripts/update");
 
 // Normal exits pass the child's status through unchanged.
@@ -375,6 +378,11 @@ function testNpmUpdateLocking() {
   assert.strictEqual(reclaimed.code, 0, `stderr: ${reclaimed.stderr}`);
   assert.strictEqual(reclaimed.state.installCalls, 1);
   assert.strictEqual(fs.existsSync(path.join(staleDir, "update.lock")), false);
+  assert.deepStrictEqual(
+    fs.readdirSync(staleDir).filter((name) => name !== "update.lock"),
+    [],
+    "reclaiming a stale lock leaves no quarantine files behind"
+  );
 
   // A lock whose pid is still alive but which outlived every command timeout
   // is abandoned too: a hung detached update cannot block the explicit flow
@@ -390,6 +398,46 @@ function testNpmUpdateLocking() {
   assert.strictEqual(reclaimedStale.code, 0, `stderr: ${reclaimedStale.stderr}`);
   assert.strictEqual(reclaimedStale.state.installCalls, 1);
   assert.strictEqual(fs.existsSync(abandonedLock), false);
+}
+
+function testNpmUpdateLockOwnership() {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "ocr-update-lock-"));
+  try {
+    const paths = updateStatePaths(root);
+    // acquireLock creates the state directory and records this process.
+    assert.strictEqual(acquireLock(paths), true);
+    assert.strictEqual(fs.readFileSync(paths.lockFile, "utf8").trim(), String(process.pid));
+    assert.strictEqual(acquireLock(paths), false, "a live lock held by this pid is not re-entered");
+    assert.strictEqual(releaseLock(paths), true);
+    assert.strictEqual(fs.existsSync(paths.lockFile), false, "releaseLock removes a lock it owns");
+
+    // If the lock was reclaimed as stale while this process was suspended, the
+    // new holder's lock must survive this process's release.
+    assert.strictEqual(acquireLock(paths), true);
+    fs.writeFileSync(paths.lockFile, String(process.pid + 1));
+    assert.strictEqual(releaseLock(paths), false, "releaseLock refuses a lock owned by another pid");
+    assert.strictEqual(
+      fs.readFileSync(paths.lockFile, "utf8").trim(),
+      String(process.pid + 1),
+      "another holder's lock is left in place"
+    );
+    fs.rmSync(paths.stateDir, { recursive: true, force: true });
+
+    // An abandoned lock is reclaimed by move-then-create, not by a blind
+    // unlink that could delete a concurrent winner's lock.
+    fs.mkdirSync(paths.stateDir, { recursive: true });
+    fs.writeFileSync(paths.lockFile, "not-a-pid");
+    assert.strictEqual(acquireLock(paths), true);
+    assert.strictEqual(fs.readFileSync(paths.lockFile, "utf8").trim(), String(process.pid));
+    assert.deepStrictEqual(
+      fs.readdirSync(paths.stateDir).filter((name) => name !== "update.lock"),
+      [],
+      "reclaiming a lock leaves no quarantine files behind"
+    );
+    assert.strictEqual(releaseLock(paths), true);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
 }
 
 function testNpmUpdateMissingNativeBinary() {
@@ -557,6 +605,7 @@ testNpmUpdateAlreadyUpToDate();
 testNpmUpdateUnsupportedInstall();
 testNpmUpdateFailures();
 testNpmUpdateLocking();
+testNpmUpdateLockOwnership();
 testNpmUpdateMissingNativeBinary();
 testNpmUpdateMissingNativeBinaryAtLatest();
 testNpmUpdateNpmProbeTimeout();
@@ -580,6 +629,7 @@ function createLauncherFixture() {
   for (const relativePath of [
     "bin/ocr.js",
     "scripts/platform.js",
+    "scripts/runtime.js",
     "scripts/version.js",
     "package.json",
   ]) {
@@ -787,6 +837,7 @@ function createUpdateLauncherFixture() {
   for (const relativePath of [
     "bin/ocr.js",
     "scripts/platform.js",
+    "scripts/runtime.js",
     "scripts/version.js",
     "scripts/update.js",
     "scripts/install.js",
