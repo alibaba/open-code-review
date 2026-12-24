@@ -191,6 +191,20 @@ func resolveWorkingDir(input string, requireGit bool) (string, bool, error) {
 	return absPath, isGit, nil
 }
 
+// resolveScanSessionRepoDir keeps scan's file scope in the invocation
+// directory while keying its persisted sessions by the repository top level,
+// matching review and the session commands. Non-git scans keep the literal
+// directory as their session key.
+func resolveScanSessionRepoDir(repoDir string, isGit bool) string {
+	if !isGit {
+		return repoDir
+	}
+	if top, err := anchorToGitTopLevel(repoDir); err == nil {
+		return top
+	}
+	return repoDir
+}
+
 // Git diff and `git show HEAD:<path>` use root-relative paths even in subdirectories.
 func anchorToGitTopLevel(absPath string) (string, error) {
 	// Bare repositories pass --git-dir but have no work tree. Never fall

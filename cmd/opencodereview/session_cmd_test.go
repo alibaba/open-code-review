@@ -281,7 +281,7 @@ func TestRunSessionList_BranchFilterIncludesScanSessions(t *testing.T) {
 	gitIn(t, repoDir, "config", "commit.gpgsign", "false")
 	commitFile(t, repoDir, "main.go", "package main\n", "initial file")
 
-	a := scan.NewAgent(scan.Args{RepoDir: repoDir, Model: "test-model"})
+	a := scan.NewAgent(scan.Args{RepoDir: repoDir, SessionRepoDir: resolveScanSessionRepoDir(repoDir, true), Model: "test-model"})
 	if err := a.Session().Finalize(); err != nil {
 		t.Fatalf("finalize scan session: %v", err)
 	}
