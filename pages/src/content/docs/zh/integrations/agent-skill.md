@@ -67,11 +67,11 @@ SKILL.md 是一个 prompt：当调用方 agent 加载它时，由 agent 自身�
 
 1. **提取业务上下文。** 检查评审目标（commit、分支、工作副本）并生成一个简短的
    `--background` 字符串。
-2. **运行所请求的评审。** 本地评审直接调用
-   `ocr review --audience agent --background "…"`，已提交的变更按需添加
-   `--commit` 或 `--from`/`--to`，正常路径不先探测安装或连接状态。
-   新的 commit 或区间评审默认添加 `--analysis`，未指定其他格式时使用 JSON。
-   工作副本、预览、恢复、SARIF 输出，以及明确要求跳过分析时不添加分析。
+2. **运行所请求的评审。** 发起新的本地评审时，技能默认运行
+   `ocr review --audience agent --analysis --format json --background "…"`。
+   评审工作区时不传版本参数，Review 和 Analysis 共用启动时捕获的快照。
+   评审单个提交或提交区间时，再加 `--commit` 或 `--from`/`--to`。若用户指定输出格式，则使用该格式。正常情况下不先探测安装或连接状态。
+   预览、恢复、SARIF 输出，或用户明确要求跳过分析时，不添加 `--analysis`。
    调用失败后先排查，再重试。
    GitHub PR 编号或 URL 则使用已安装的
    `python3 "$SKILL_DIR/scripts/review_pr.py" <id-or-url>` 脚本。

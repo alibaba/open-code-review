@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -26,6 +27,7 @@ import (
 	"github.com/alibaba/open-code-review/internal/llm"
 	"github.com/alibaba/open-code-review/internal/llmloop"
 	"github.com/alibaba/open-code-review/internal/model"
+	"github.com/alibaba/open-code-review/internal/pathutil"
 	"github.com/alibaba/open-code-review/internal/session"
 	"github.com/alibaba/open-code-review/internal/stdout"
 	"github.com/alibaba/open-code-review/internal/telemetry"
@@ -39,7 +41,7 @@ import (
 type commonContext struct {
 	Template   *template.Template
 	RepoDir    string
-	Resolver   rules.Resolver
+	Resolver   rules.LoadedResolver
 	FileFilter *rules.FileFilter
 	GitRunner  *gitcmd.Runner
 	// IsGitRepo reports whether RepoDir is inside a git repository. Always
@@ -96,7 +98,8 @@ func previewMaxTokens(templateDefault, cliOverride int) (int, error) {
 }
 
 // loadCommonContext validates the working directory, loads the embedded
-// template, raises MaxToolRequestTimes when maxTools exceeds the default,
+// template, raises MaxToolRequestTimes when maxTools exceeds the default
+// (callers apply the cap afterwards, via resolveMaxTools),
 // resolves the absolute repo path, loads system review rules, and creates
 // the global git subprocess limiter. Both review and scan callers go
 // through this so the startup sequence stays consistent.
@@ -110,6 +113,10 @@ func previewMaxTokens(templateDefault, cliOverride int) (int, error) {
 // tool.ParseReviewMode(from, to, commit).RefValue(to, commit). Pass "" to
 // read the working tree, which is what scan wants.
 func loadCommonContext(repoDirInput, rulePath, contentRef string, maxTools, maxGitProcs int, requireGit bool) (*commonContext, error) {
+	return loadContextWithRuleOptions(repoDirInput, rulePath, rules.ResolverOptions{Ref: contentRef}, maxTools, maxGitProcs, requireGit)
+}
+
+func loadContextWithRuleOptions(repoDirInput, rulePath string, ruleOpts rules.ResolverOptions, maxTools, maxGitProcs int, requireGit bool) (*commonContext, error) {
 	tpl, err := template.LoadDefault()
 	if err != nil {
 		return nil, fmt.Errorf("load default template: %w", err)
@@ -130,10 +137,8 @@ func loadCommonContext(repoDirInput, rulePath, contentRef string, maxTools, maxG
 	// through this limiter.
 	gitRunner := gitcmd.New(maxGitProcs)
 
-	resolver, fileFilter, err := rules.NewResolver(repoDir, rulePath, rules.ResolverOptions{
-		Ref:    contentRef,
-		Runner: gitRunner,
-	})
+	ruleOpts.Runner = gitRunner
+	resolver, fileFilter, err := rules.NewResolver(repoDir, rulePath, ruleOpts)
 	if err != nil {
 		return nil, fmt.Errorf("load rules: %w", err)
 	}
@@ -175,9 +180,7 @@ func resolveWorkingDir(input string, requireGit bool) (string, bool, error) {
 	if !isGit && requireGit {
 		return "", false, fmt.Errorf("%s is not a git repository", absPath)
 	}
-	// #287: anchor the review path at the git top level. requireGit is true
-	// only for the review path; scan (requireGit=false) keeps the CWD so its
-	// `git ls-files` walk stays scoped to the subdirectory.
+	// Scan keeps the working directory so `git ls-files` stays scoped to it.
 	if isGit && requireGit {
 		top, topErr := anchorToGitTopLevel(absPath)
 		if topErr != nil {
@@ -188,17 +191,10 @@ func resolveWorkingDir(input string, requireGit bool) (string, bool, error) {
 	return absPath, isGit, nil
 }
 
-// anchorToGitTopLevel returns the top-level directory of the git work tree
-// containing absPath. #287: git reports diff and `git show HEAD:<path>` paths
-// relative to the repository root, not the current directory, so callers that
-// resolve such root-relative paths must anchor at the top level even when run
-// from a monorepo subdirectory.
+// Git diff and `git show HEAD:<path>` use root-relative paths even in subdirectories.
 func anchorToGitTopLevel(absPath string) (string, error) {
-	// runGitCmdStdout captures stdout only so git stderr notices can't
-	// pollute the resolved path. --show-toplevel fails (or is empty) when
-	// there is no work tree — e.g. a bare repo, where --git-dir succeeds so
-	// callers see isGit=true. Fail loudly there instead of silently reusing
-	// the input dir, which would reproduce the #287 root-relative-path bug.
+	// Bare repositories pass --git-dir but have no work tree. Never fall
+	// back to the input directory or include stderr notices in the path.
 	top, topErr := runGitCmdStdout(absPath, "rev-parse", "--show-toplevel")
 	t := strings.TrimSpace(string(top))
 	if topErr != nil || t == "" {
@@ -408,9 +404,14 @@ func sanitizeEndpointHost(rawURL string) string {
 // into a []string) onto cc.FileFilter.Exclude. Creates the FileFilter if
 // none was returned by rule.json layers. Idempotent on empty input.
 func applyCLIExcludes(cc *commonContext, patterns []string) {
+	applyCLIExcludesFor(os.Stderr, runtime.GOOS, cc, patterns)
+}
+
+func applyCLIExcludesFor(w io.Writer, goos string, cc *commonContext, patterns []string) {
 	if len(patterns) == 0 {
 		return
 	}
+	pathutil.WarnPatternBackslashes(w, goos, "--exclude", patterns)
 	if cc.FileFilter == nil {
 		cc.FileFilter = &rules.FileFilter{}
 	}

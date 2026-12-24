@@ -12,13 +12,7 @@ import (
 	"testing"
 )
 
-// These tests are the deterministic, no-live-model reproductions for issue
-// #1357. Gemini 3 models reached through an OpenAI-compatible endpoint attach a
-// thought signature to each tool call as tool_calls[].extra_content, and reject
-// the next request unless it is echoed back unchanged. Each test exercises the
-// real mapOpenAIResponse -> NewToolCallMessage -> buildOpenAIParams path rather
-// than a hand-rolled approximation of it.
-
+// Gemini 3 rejects follow-up requests unless each thought signature is echoed verbatim.
 const vertexThoughtSignature = `"extra_content":{"google":{"thought_signature":"sig-abc-123"}}`
 
 func TestOpenAIChatCompletions_ReplaysToolCallExtraContentAcrossTurns(t *testing.T) {

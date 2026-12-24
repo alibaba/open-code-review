@@ -397,6 +397,19 @@ func (sh *SessionHistory) Finalize() error {
 	return sh.finalizeErr
 }
 
+// CloseUnfinished releases the writer and liveness lock without recording a
+// successful end. It has no effect once the session has been finalized.
+func (sh *SessionHistory) CloseUnfinished() {
+	if sh == nil {
+		return
+	}
+	sh.finalizeOnce.Do(func() {
+		if sh.persist != nil {
+			sh.persist.flushAndClose()
+		}
+	})
+}
+
 // AppendTaskRecord adds a new task record to the file session for the given
 // file path and task type. It auto-assigns the RequestNo based on existing records
 // and writes an llm_request record to the JSONL stream.
@@ -474,10 +487,8 @@ func copyMessagesForJSON(msgs []llm.Message) any {
 	return out
 }
 
-// toolCallJSON is the persisted shape of a tool call. A struct rather than a
-// map, because a map sorts its keys: this keeps each record byte-identical to
-// what []llm.ToolCall produced before, with extra_content appended only when
-// present. ExtraContent is json:"-" on ToolCall, so it is carried here (#1357).
+// A struct preserves the original ToolCall field order, unlike a sorted map.
+// Persist extra_content for replay even though ToolCall omits it from JSON.
 type toolCallJSON struct {
 	ID           string           `json:"id"`
 	Type         string           `json:"type"`

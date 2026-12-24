@@ -42,6 +42,7 @@ on:
       - ".github/workflows/plugin-contract.yml"
   pull_request:
     branches: [main]
+    types: [opened, synchronize, reopened, closed]
     paths:
       - ".gitattributes"
       - ".antigravity-plugin/**"
@@ -64,11 +65,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
   plugin-contract:
+    if: github.event.action != 'closed'
     runs-on: self-hosted
     timeout-minutes: 10
     container:
@@ -94,6 +96,11 @@ jobs:
       # every skill/command must carry loadable frontmatter.
       - name: Check plugin manifest contract
         run: node scripts/github-actions/check-plugin-contract.js manifests
+
+      - name: Check bundled skills match the standalone skills
+        run: |
+          git diff --no-index --exit-code -- skills plugins/open-code-review/skills
+          git diff --no-index --exit-code -- skills plugins/open-code-review/codex/skills
 
       - name: Check local Antigravity install contents
         shell: bash

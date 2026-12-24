@@ -8,6 +8,8 @@ import { describe, expect, it } from 'vitest';
 import { extractHeadings } from './extractHeadings';
 import { createHeadingIdResolver, extractHeadingInfo, parseExplicitHeadingId } from './headingId';
 
+const docsDirectory = join(dirname(fileURLToPath(import.meta.url)), '..', 'content', 'docs');
+
 // Russian on purpose: explicit heading IDs exist for text that cannot produce a
 // usable ASCII slug on its own.
 const HEADING = 'Что делает навк'; // allow-non-english: fixture heading that cannot produce an ASCII slug
@@ -31,7 +33,6 @@ describe('explicit heading IDs', () => {
   });
 
   it.each(['en', 'zh', 'ja', 'ko', 'ru', 'tr'])('preserves the tools migration anchor in %s documentation', (language) => {
-    const docsDirectory = join(dirname(fileURLToPath(import.meta.url)), '..', 'content', 'docs');
     const markdown = readFileSync(join(docsDirectory, language, 'tools.md'), 'utf8');
     const headings = extractHeadings(markdown).filter(heading => heading.id === 'customizing-tools');
 
@@ -39,6 +40,14 @@ describe('explicit heading IDs', () => {
     expect(headings[0].level).toBe(2);
     expect(headings[0].text).not.toContain('{#');
     expect(markdown).toContain('](#customizing-tools)');
+  });
+
+  it.each(['en', 'pt'])('links the %s installation guide to the shell completion section', language => {
+    const installation = readFileSync(join(docsDirectory, language, 'installation.md'), 'utf8');
+    const reference = readFileSync(join(docsDirectory, language, 'cli-reference.md'), 'utf8');
+
+    expect(installation).toContain('](../cli-reference/#ocr-completion)');
+    expect(extractHeadings(reference)).toContainEqual(expect.objectContaining({ id: 'ocr-completion', level: 2 }));
   });
 
   it('assigns unique IDs to repeated headings', () => {

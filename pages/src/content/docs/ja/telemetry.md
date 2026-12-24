@@ -61,6 +61,7 @@ export OTEL_EXPORTER_OTLP_ENDPOINT=localhost:4317   # implies exporter=otlp
 export OTEL_EXPORTER_OTLP_PROTOCOL=grpc             # default; http/protobuf and http/json
                                                     # are also supported
 export OTEL_SERVICE_NAME=open-code-review-prod      # optional; default: open-code-review
+# export OTEL_METRICS_EXPORTER=none                 # uncomment to export traces only
 export OCR_CONTENT_LOGGING=0                        # reserved / currently a no-op (see Content logging)
 ```
 
@@ -77,9 +78,9 @@ export OCR_CONTENT_LOGGING=0                        # reserved / currently a no-
 review.run
 ├── diff.parse
 ├── event.review.started                   (decision-point event)
-├── event.grouping.skipped                 (when the change set is below the grouping thresholds)
+├── event.grouping.skipped                 (when grouping is decided locally)
 ├── subtask.execute.group.<group-key1>
-│   ├── event.plan.skipped                 (when changes are below both thresholds)
+│   ├── event.plan.skipped                 (when --plan is enabled but skipped for this group)
 │   ├── event.plan.failed                  (when plan phase errored)
 │   ├── event.token.threshold.exceeded     (when prompt > 80% of max_tokens)
 │   ├── main.loop                          (one span per review round)
@@ -106,7 +107,7 @@ review.run
 | `llm.request` | `llm.model`、`llm.duration_ms`、`llm.total_tokens`、`llm.status` |
 | `tool.execute.<tool-name>` | `tool.name`、`tool.duration_ms`、`tool.status` |
 | `event.review.started` | `file.count`、`review.count`、`repo.dir` |
-| `event.review.skipped` | `reason`（`too_large` / `deleted` / `no_supported_files`）、`file.count`、`too_large.count` |
+| `event.review.skipped` | `reason`（`too_large` / `snapshot_size_limit` / `deleted` / `no_supported_files`）、`file.count`、`too_large.count`（トークン数の上限超過）、`not_captured.count`（ワークスペースのスナップショット取得時のサイズ上限超過） |
 | `event.grouping.skipped` | `strategy`、`file.count`、`lines.changed`、`threshold.files`、`threshold.lines` |
 | `event.plan.skipped` | `group.label`、`group.file_count`、`lines.changed`、`lines.changed.max_file`、`threshold`、`threshold.group` |
 | `event.plan.failed` | `group.label`、`message` |
@@ -136,9 +137,9 @@ OCR は OTel meter を通じて数値 metric を記録します——カウン�
 |---|---|
 | `review.started` | diff がロードされた。何ファイルをレビューするか判明している。 |
 | `no.files.changed` | diff の解析で 0 ファイルとなった。 |
-| `review.skipped` | 選択の結果、レビュー対象が残らなかった。`reason` は `too_large`、`deleted`、`no_supported_files` のいずれか。 |
-| `grouping.skipped` | 変更セットのファイル数が `GROUPING_MIN_FILES` を下回ったため、グルーピング呼び出しをスキップした。`strategy` は `bundle_all`（変更行数が `GROUPING_BUNDLE_LINE_THRESHOLD` 未満で、全ファイルを 1 グループに）または `per_file`（しきい値以上で、ファイルごとに 1 グループ）。単一ファイルの変更セットは常に `per_file`——しきい値の値に関わらず分割するものが無い——であり、ここでのみ報告され、ターミナルには出力されない。 |
-| `plan.skipped` | あるグループが 2 つの plan しきい値の両方を下回った: グループ内で最大のファイルの変更行数が `PLAN_MODE_LINE_THRESHOLD` 未満で、かつ（2 ファイル以上のグループでは）合計が `PLAN_MODE_GROUP_LINE_THRESHOLD` 未満。 |
+| `review.skipped` | 選択の結果、レビュー対象が残らなかった。トークン数とスナップショットのサイズの両方で上限超過が発生した場合、`reason` では `too_large` が優先される。件数は別々に集計される。 |
+| `grouping.skipped` | ローカルで分類しました。`strategy` は `bundle_all`、`per_file`、混合の場合は `local` です。単一ファイルは常に `per_file` で、端末には表示されません。 |
+| `plan.skipped` | `--plan` で計画を有効にしましたが、このグループではスキップされました。 |
 | `plan.failed` | plan フェーズでエラー。main ループは plan なしで実行される。 |
 | `token.threshold.exceeded` | prompt token が `MAX_TOKENS`（入力の上限）の 80 % を超えた。そのグループはスキップされる。 |
 | `subtask.error` | あるグループごとのサブタスクでエラー——`Error` span ステータスとして発行される。 |

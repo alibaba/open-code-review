@@ -954,9 +954,7 @@ func TestSetMCPServerValue_ExistingServer(t *testing.T) {
 
 func TestSetMCPServerValue_DottedServerName(t *testing.T) {
 	cfg := &Config{}
-	// The last dot separates the field, so a dotted server name is
-	// addressable the way dotted provider names are (#1661), and stays
-	// deletable through `config unset mcp_servers.<name>`.
+	// Only the last dot separates the field; earlier dots belong to the server name.
 	if err := setMCPServerValue(cfg, "mcp_servers.github.v2.type", "stdio"); err != nil {
 		t.Fatalf("setMCPServerValue dotted name: %v", err)
 	}
@@ -1343,6 +1341,8 @@ func TestConfigSetHelpListsKeysAndValueFormats(t *testing.T) {
 	for _, text := range []string{
 		strings.Join(supportedConfigKeys, ", "),
 		"Provider fields: api_key, api_key_cmd, url, protocol, model, models",
+		"retry_codes, max_retries, aws_region",
+		"max_retries: 0-10 retries per SDK call (default 5; 0 disables retries)",
 		"MCP server fields: type, command, args, env, url, headers, tools, setup",
 		"args, env and tools use JSON arrays",
 		"headers use JSON objects",
@@ -1369,8 +1369,8 @@ func TestSetConfigValueUnknownKeyMessage(t *testing.T) {
 		t.Fatal("expected error for unknown key")
 	}
 	want := "unknown config key: bogus.key\n" +
-		"Supported keys: provider, model, max_tokens, effort, providers.<name>.<field>, custom_providers.<name>.<field>, mcp_servers.<name>.<field>, llm.url, llm.auth_token, llm.auth_token_cmd, llm.auth_header, llm.model, llm.timeout_sec, llm.protocol, llm.use_anthropic, llm.extra_body, llm.extra_headers, llm.retry_codes, language, telemetry.enabled, telemetry.exporter, telemetry.otlp_endpoint, telemetry.content_logging\n" +
-		"Provider fields: api_key, api_key_cmd, url, protocol, model, models, auth_header, timeout_sec, extra_body, extra_headers, retry_codes, aws_region, aws_profile\n" +
+		"Supported keys: provider, model, max_tokens, effort, providers.<name>.<field>, custom_providers.<name>.<field>, mcp_servers.<name>.<field>, llm.url, llm.auth_token, llm.auth_token_cmd, llm.auth_header, llm.model, llm.timeout_sec, llm.protocol, llm.use_anthropic, llm.extra_body, llm.extra_headers, llm.retry_codes, llm.max_retries, language, telemetry.enabled, telemetry.exporter, telemetry.otlp_endpoint, telemetry.content_logging\n" +
+		"Provider fields: api_key, api_key_cmd, url, protocol, model, models, auth_header, timeout_sec, extra_body, extra_headers, retry_codes, max_retries, aws_region, aws_profile\n" +
 		"Protocol values: anthropic, anthropic-bedrock, openai, openai-responses\n" +
 		"MCP server fields: type, command, args, env, url, headers, tools, setup"
 	if err.Error() != want {
@@ -1975,5 +1975,72 @@ func TestSetConfigValueTimeoutSecondsRejectsInvalidValues(t *testing.T) {
 		if err := setConfigValue(&Config{}, "llm.timeout_sec", value); err == nil {
 			t.Fatalf("setConfigValue() accepted timeout_sec=%q", value)
 		}
+	}
+}
+
+func TestSetConfigValueRejectsInvalidMaxRetries(t *testing.T) {
+	for _, key := range []string{"llm.max_retries", "providers.openai.max_retries", "custom_providers.gateway.max_retries"} {
+		for _, value := range []string{"-1", "11", "1000", "1.5", "abc", ""} {
+			cfg := &Config{CustomProviders: map[string]ProviderEntry{"gateway": {Protocol: "openai"}}}
+			err := setConfigValue(cfg, key, value)
+			if err == nil || !strings.Contains(err.Error(), "max_retries") {
+				t.Errorf("%s = %q: want max_retries error, got %v", key, value, err)
+			}
+		}
+	}
+	if err := setConfigValue(&Config{}, "custom_providers.gateway.max_retries", "1"); err == nil {
+		t.Error("max_retries created a custom provider without a protocol")
+	}
+}
+
+func TestMaxRetriesConfigRoundTrip(t *testing.T) {
+	t.Setenv("OCR_LLM_TIMEOUT", "")
+	t.Setenv("OCR_LLM_EXTRA_HEADERS", "")
+	for _, tc := range []struct {
+		name string
+		want *int
+	}{
+		{"omitted", nil}, {"disabled", new(0)}, {"one", new(1)}, {"default", new(5)}, {"upper bound", new(10)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "config.json")
+			cfg := &Config{
+				Llm:       LlmConfig{URL: "https://example.com/v1", AuthToken: "key", Model: "test", Protocol: "openai"},
+				Providers: map[string]ProviderEntry{"openai": {Model: "test", APIKey: "key"}},
+				CustomProviders: map[string]ProviderEntry{
+					"gateway": {URL: "https://example.com/v1", Protocol: "openai", Model: "test", APIKey: "key"},
+				},
+			}
+			if tc.want != nil {
+				for _, key := range []string{"llm.max_retries", "providers.openai.max_retries", "custom_providers.gateway.max_retries"} {
+					if err := setConfigValue(cfg, key, strconv.Itoa(*tc.want)); err != nil {
+						t.Fatalf("set %s: %v", key, err)
+					}
+				}
+			}
+			if err := saveConfig(path, cfg); err != nil {
+				t.Fatal(err)
+			}
+			loaded, err := loadOrCreateConfig(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			editor := modelTUIModel{existingCfg: loaded, configPath: path, providerName: "openai"}
+			if err := editor.persistAddedModelName("another-model"); err != nil {
+				t.Fatal(err)
+			}
+			if tc.want == nil {
+				data, err := os.ReadFile(path)
+				if err != nil || strings.Contains(string(data), `"max_retries"`) {
+					t.Fatalf("expected max_retries to stay omitted: %s, err = %v", data, err)
+				}
+			}
+			for _, provider := range []string{"", "openai", "gateway"} {
+				ep, err := llm.ResolveEndpointWithOptions(path, llm.ResolveOptions{Provider: provider})
+				if err != nil || !reflect.DeepEqual(ep.MaxRetries, tc.want) {
+					t.Errorf("provider %q: max_retries changed after save, err = %v", provider, err)
+				}
+			}
+		})
 	}
 }

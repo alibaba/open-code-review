@@ -6,7 +6,7 @@ sidebar:
 
 設定ファイルのデフォルトは `~/.opencodereview/config.json` です。CLI を永続ボリューム上で使うには、`OCR_HOME` にマウント先の絶対パス（例: `/data/ocr`）を設定します。`ocr config`、`ocr review`、`ocr viewer` で同じ保存先を使うと、保存したセッションをビューアーで読み取れます。保存先の変更は CLI で利用できます。
 
-`ocr review`、`ocr scan`、`ocr viewer` などのネイティブコマンドは、`OCR_HOME` でマウント先を指定できます。GitHub PR ヘルパーを使う場合、`OCR_HOME` は未設定または空にしてください。保存先を指定したい場合は、`ocr review` を直接実行してください。
+`ocr review`、`ocr scan`、`ocr viewer` などのネイティブコマンドは、`OCR_HOME` でマウント先を指定できます。GitHub PR ヘルパーを使う場合、`OCR_HOME` は未設定または空にしてください。カスタム保存先での `ocr review` はローカルの変更または明示的なリビジョンを対象とし、PR 番号は受け付けません。
 
 設定ファイルの編集方法は 3 つあります。
 
@@ -385,6 +385,23 @@ ocr config set custom_providers.my-gateway.retry_codes 403,400
 SDK がすでにリトライするため、設定ファイルから読み込む際には無視されます。
 `ocr config set` で指定した場合は、OCR が警告を出し、これらのコードを保存しません。
 5xx のレスポンスも SDK がデフォルトでリトライするため、`retry_codes` には追加できません。
+
+### リトライ回数
+
+`max_retries` はレビュー全体ではなく、SDK 呼び出しごとに最初のリクエスト後の
+リトライ回数を制限します。`0` から `10` までの整数を指定します（デフォルトは `5`）。
+`0` はリトライを無効にし、`1` はリトライを 1 回、最初のリクエストを含めて合計 2 回まで
+許可します。`retry_codes` で指定したステータスコードにも同じ上限が適用されます。
+ChatGPT プラン経由の Responses リクエストは、この設定にかかわらずリトライされません。
+
+従来の LLM エンドポイント、組み込みプロバイダー、または設定済みのカスタムプロバイダーに
+上限を設定できます。
+
+```bash
+ocr config set llm.max_retries 1
+ocr config set providers.openai.max_retries 1
+ocr config set custom_providers.my-gateway.max_retries 1
+```
 
 ### プロンプト上限
 

@@ -26,7 +26,7 @@ Commands:
 Examples:
   ocr review --from master --to dev        Review diff range
   ocr review --commit abc123               Review a single commit
-  ocr review --background "Focus on auth" --background-file ./docs/requirements.md  Review with context
+  ocr review --background "Focus on auth"                                           Review with inline context
   ocr review -B ./docs/requirements.md                                              Review with context file
   ocr config provider                      Interactive provider setup
   ocr config model                         Interactive model selection
@@ -111,20 +111,21 @@ unstaged + untracked 变更。
 | `--to <ref>`                       | —    | —               | diff 结束 ref（如 `feature-branch`）。设置后 OCR 计算 `merge-base(from, to)..to`。只传 `--from` 而省略 `--to` 时默认取 `HEAD`（仅评审已提交改动，等价于 `git diff <from>...HEAD`）。                                                                                                                                                |
 | `--commit <sha>`                   | `-c` | —               | 评审单个 commit（相对其父）。                                                                                                                                                                                                                                                                                                       |
 | `--preview`                        | `-p` | `false`         | 运行过滤流水线但跳过 LLM。打印文件列表与排除原因。支持 `--format json`；不支持 `--format sarif`（预览没有已完成的发现可供输出）。                                                                                                                                                                                                   |
+| `--plan`                           | —    | `false`         | 允许 OCR 在本次评审中按需规划，并非每个评审组都会执行规划。                                                                                                                                                                                                                                                                         |
 | `--no-filter`                      | —    | `false`         | 保留所有评审评论，并跳过每个子任务的 `REVIEW_FILTER_TASK` LLM 后处理调用。子任务评审单个文件或一组相关文件。                                                                                                                                                                                                                        |
 | `--resume <session-id>`            | —    | —               | 从之前兼容的区间、单 commit 或工作区评审会话恢复。                                                                                                                                                                                                                                                                                  |
 | `--format <fmt>`                   | `-f` | `text`          | `text`（人类可读）、`json`（机器可读的评论数组）或 `sarif`（用于 GitHub Code Scanning 的 SARIF 2.1.0 报告）。                                                                                                                                                                                                                       |
 | `--output <path>`                  | `-o` | 标准输出        | 将评审结果写入 UTF-8 文件（`-` 表示标准输出）。首次写入时惰性创建文件，运行失败不会截断已有文件；文本格式自动剥离 ANSI 颜色码。                                                                                                                                                                                                     |
 | `--audience <who>`                 | —    | `human`         | `human` 流式输出进度行（`--format` 为 `json`/`sarif` 时输出到 stderr，使 stdout 保持为单个可解析文档）；`agent` 完全抑制进度行，只打印最终摘要 / JSON。                                                                                                                                                                             |
-| `--background <text>`              | `-b` | —               | 注入 plan + main prompt 的可选需求 / 业务上下文。                                                                                                                                                                                                                                                                                   |
-| `--background-file <path>`         | `-B` | —               | 用作评审背景的 Markdown 文件路径。与 `--background` 同时设置时会合并两者。                                                                                                                                                                                                                                                          |
+| `--background <text>`              | `-b` | —               | 为评审提供可选的需求或业务背景。                                                                                                                                                                                                                                                                                                    |
+| `--background-file <path>`         | `-B` | —               | 用作评审背景的 Markdown 文件路径。与 `--background` 同时设置时，文件优先，内联文本被忽略。 相对路径以仓库根目录为基准，而不是以当前工作目录为基准。 |
 | `--exclude <patterns>`             | —    | —               | 逗号分隔的 gitignore 风格排除模式；与 `rule.json` 的 excludes 合并。                                                                                                                                                                                                                                                                |
 | `--concurrency <n>`                | —    | `8`             | 并行评审的最大子任务数。                                                                                                                                                                                                                                                                                                            |
 | `--timeout <minutes>`              | —    | `15`            | 每个子任务的时间预算，包括 LLM 调用、工具执行和重试等待。`0` 关闭任务期限，但不关闭请求超时。单次请求超时独立设置：`OCR_LLM_TIMEOUT` 或 provider 的 `timeout_sec`，单位秒（默认 `300`）。按 effort 评审轮数线性缩放（如 low/medium/high 分别为 15/30/45 分钟）。                                                                    |
 | `--rule <path>`                    | —    | —               | 自定义 JSON 评审规则文件路径。覆盖项目级与全局 `rule.json`。                                                                                                                                                                                                                                                                        |
 | `--max-tools <n>`                  | —    | 模板默认        | 每个子任务的最大工具调用轮数。`0` 用模板默认（`100`）；1–49 会被上调到 `50`；解析后的正值会精确设置上限。                                                                                                                                                                                                                           |
 | `--max-tokens <n>`                 | —    | 配置或模板默认  | Review 和 Analysis 每个子任务的提示词（输入）token 上限；模板默认值为 `200000`。仅在本次运行中覆盖已保存的 `max_tokens` 设置。不改变输出上限，见 `MAX_COMPLETION_TOKENS`。                                                                                                                                                          |
-| `--analysis`                       | —    | 关闭            | 在评审单个提交或提交区间（`--commit` 或 `--from`）时，并行分析行为变化及其影响。仅支持 `text` 和 `json` 输出；评审工作区未提交的变更时请勿使用，也不能与 `--preview` 或 `--resume` 同用。Analysis 最多调查 300 轮，不受 `--max-tools` 限制；预算耗尽时最多再用一轮提交报告，不再调查。Analysis 失败或跳过不改变 Review 的退出状态。 |
+| `--analysis`                       | —    | 关闭            | 新评审支持对工作区未提交的变更、单个提交或提交区间并行分析行为变化及其影响。工作区模式下，Review 和 Analysis 共用启动时捕获的快照；若捕获失败，两项任务都不会启动。仅支持 `text` 和 `json`，不支持 SARIF，也不能与 `--preview` 或 `--resume` 同用。Analysis 最多调查 300 轮，不受 `--max-tools` 限制；预算耗尽时最多再用一轮提交报告，不再调查。Analysis 失败或跳过不改变 Review 的退出状态。 |
 | `--analysis-max-tokens-budget <n>` | —    | `0`（无限制）   | 为 Analysis 单独设置输入和输出 token 总量的软上限。除 Review 的模型请求外，Analysis 可同时发起一个额外请求。JSON 输出中的 `analysis_meta.usage` 和 `analysis_meta.execution_status` 分别记录用量和执行状态。                                                                                                                        |
 | `--max-tokens-budget <n>`          | —    | `0`（无限制）   | 限制本次评审的输入 + 输出 token 总量。每次 LLM 轮次前都会检查：已超出预算的子任务会获得最后一轮来提交发现，并记为 `failed(budget)`；不再分发新的子任务，CLI 会输出已有结果。                                                                                                                                                        |
 | `--effort <level>`                 | —    | 配置或 `medium` | 评审投入档位：`low` = 1 轮 main 循环，`medium` = 2 轮（默认），`high` = 3 轮。轮数越多召回越高、耗时与 token 也越多。可用 `ocr config set effort <level>` 持久化。                                                                                                                                                                  |
@@ -134,6 +135,15 @@ unstaged + untracked 变更。
 
 > 模式参数互斥：传 `--from`/`--to`，或 `--commit`，或都不传（工作区模式）。
 > 混用会直接报错。
+> 每次工作区评审只捕获一次已跟踪文件和未被 Git 忽略的未跟踪文件，不修改索引、引用或对象库。补丁、源码工具和评论行号都基于这份快照；捕获后的编辑留到下次评审。外部 MCP 服务器及其设置命令均不会启动。
+> 对于大于 8 MiB 的未跟踪文件，只有当路径在基准版本中不存在时才会跳过。预览和评审结果都会列出路径，JSON 中的原因是 `snapshot_size_limit`。如果该路径在基准版本中已存在，或超限的是任意层级的 `.gitattributes` 文件，快照捕获就会中止，因为忽略 Git 属性可能影响其他文件的评审。未解决的合并冲突、子模块、`skip-worktree` 条目、拆分索引和不受支持的 Git 视图覆盖配置仍会导致捕获失败，不会回退到实时读取。
+
+工作区评审（包括 `--preview` 和 `--resume`）会跳过未跟踪的嵌套 Git 仓库，源码工具也无法读取其中的文件。如果嵌套仓库取代了基准版本中的文件或目录，快照捕获就会中止。已跟踪的子模块仍不受支持。
+
+工作区 `--preview` 在临时快照上使用与正式评审相同的文件选择规则，不复制 `node_modules/` 等已排除的依赖目录下新增的普通文件。预览结束即释放快照，不创建会话，也不调用模型。
+
+工作区评审在启动时加载项目规则并校验其引用，这一步独立于代码快照。被 Git 忽略的规则输入仍然生效，但不会作为源码提供给工具。引用无效会导致评审中止。解析后的规则文本和过滤条件在本次运行期间保持不变，并计入规则配置摘要。全局规则和通过 `--rule` 显式指定的规则也只在启动时加载一次。
+
 > `--resume` 支持区间、单 commit 与工作区评审，不能与 `--preview` 同时使用。
 
 ### 单次运行的 LLM 选择
@@ -164,14 +174,7 @@ ocr scan --provider openai-responses --model gpt-6.2-sol --format json
 ocr review
 ```
 
-OCR 从两条 git 命令组装工作树变更：
-
-- 通过 `git diff HEAD` 获取已跟踪变更（staged + unstaged 合并对比 `HEAD`；
-  若为空则回退到 `git diff --staged`）
-- 通过 `git ls-files --others --exclude-standard` 获取 untracked 文件，从磁盘
-  读取并作为整文件新增处理
-
-这通常是 commit 前你想要的。如需更小的范围，请选择性暂存。
+OCR 将捕获的工作区与 `HEAD` 比较；首次提交前则与空树比较。快照包含已暂存、未暂存的变更，以及未被 Git 忽略的未跟踪文件。文件暂存后又被修改时，评审的是捕获时的内容；差异为空也不会回退到暂存区。可用 `--preview` 查看哪些文件会被选中。
 
 #### 区间模式
 
@@ -221,11 +224,9 @@ ocr review --resume <session-id>   # 工作区（不传模式参数）
 
 恢复逻辑是严格的。只有当本次运行评审的对象与父运行完全一致时，checkpoint 才会被复用：
 
-- 工作区评审仅在评审对象未变时才能恢复：基准 commit 与未提交变更都必须一致。
-  与区间或单 commit 评审不同，工作区没有可固定的 commit，因此恢复运行期间的编辑
-  不受保护。身份比较的是选中并解析后的 diff，而不是工作区的逐字节快照：未跟踪文件
-  增加或删除末尾换行、或仅 LF/CRLF 行尾变化，都会归一化为同一 diff，仍可恢复；
-  实质内容修改会改变 diff，恢复会被拒绝
+- 恢复工作区评审时，基准提交与选中的未提交变更都必须与父会话一致。`--resume` 重新捕获一次快照，用它校验选中的补丁，并用同一份快照完成剩余的 Review 任务。不需要保留上次的快照或临时提交 SHA。
+  旧版实时读取会话也可恢复，前提是能验证已记录的输入。如果旧版可能选中本次快照跳过的文件，就无法恢复。如果受 Git 属性影响，某个文件的新增行与已验证的旧版检查点不同，则会重新评审该文件。恢复不会启动 Analysis，也不会实时读取源码。
+  校验比较的是选中并解析后的 diff，而不是工作区的每个字节。将新增的普通文本文件加入暂存区、增删其末尾换行，或仅在 LF 和 CRLF 之间切换文本行尾，都不会改变归一化后的 diff，仍可恢复。符号链接目标中的换行则有意义。实质内容有变时无法恢复。
 - 评审模式必须一致：区间会话不能以单 commit 模式恢复
 - 解析后的输入必须一致。ref 的*写法*不参与比较（`abc1234` 与 `abc1234def`
   指向同一个 commit），但如果相同的 ref 现在解析到不同的 diff，或规则、过滤器
@@ -254,7 +255,6 @@ diff）。运行结束时 stdout 末尾打印一份摘要：
 [ocr] Skipping image.png — filtered by path/extension rules
 [ocr]   ▶ file_read "src/foo.go"
 [ocr]   ✔ file_read (12ms)
-[ocr] Plan completed for src/foo.go
 …
 
 ─── src/foo.go:42-47 ───
@@ -356,6 +356,15 @@ ocr review --format json | jq .summary   # stdout 是单个 JSON 文档
 
 警告会内联打印；JSON 模式下会加入 `warnings` 数组。可查看
 `manifest.coverage.failed` 了解受影响文件及其失败分类。
+
+**自动化检查。** `complete` 表示文件覆盖情况。即使 `code_comment` 提交被拒绝，
+评审仍可能返回 `status: complete` 和退出码 `0`。即便在同一任务中，后续成功提交的
+也可能是其他问题，不能据此证明之前被拒绝的评审意见已补交。
+
+如果 CI 要求完整覆盖且不允许评论提交失败，请同时检查 `status` 为 `complete`，
+且 `tool_calls.failure_by_tool.code_comment` 为零或该键不存在。可通过
+`tool_calls.failure_details` 查看每次失败的详情。按此策略，单次 `code_search`
+失败本身不会阻止评审通过。
 
 ## `ocr scan`
 
@@ -778,9 +787,7 @@ ocr completion powershell > ocr.ps1
   需求 / PR 描述。
 - 某文件 diff 单独超过 `MAX_TOKENS` 的 80%（默认 `200000`）时，会在调用 LLM 前
   被丢弃。这会记录日志但不会使运行失败。
-- 当一个文件组既没有单个文件的变更行数达到 `PLAN_MODE_LINE_THRESHOLD`（`50`），
-  合计变更行数也没达到 `PLAN_MODE_GROUP_LINE_THRESHOLD`（`100`，仅对多文件组
-  生效）时，plan 阶段会被**自动跳过**。
+- 默认情况下，只有待评审文件至少有 4 个且分组不明确时，`ocr review` 才会请求模型针对全部待评审文件调用一次 `submit_review_groups`。提交失败时使用本地方案。
 
 ## 另见
 
