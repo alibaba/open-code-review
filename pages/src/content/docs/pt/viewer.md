@@ -141,7 +141,7 @@ Os apontamentos são separados em quatro grupos:
 | New | Só a execução mais recente o relatou. |
 | Persisting | As duas execuções o relataram. |
 | Resolved | Só a execução anterior o relatou, e a execução mais recente revisou aquele arquivo. |
-| Not reviewed | Só a execução anterior o relatou, e a execução mais recente nunca olhou aquele arquivo. Ninguém o verificou de novo, então ele não está resolvido. |
+| Not reviewed | Só a sessão anterior o relatou, e a mais recente não tem um veredito final sobre o arquivo. Isso inclui revisões do diff em curso ou interrompidas sem registro de término. |
 
 Há uma diferença na página: a CLI omite um grupo que ficou
 vazio, enquanto a página sempre mostra os quatro. `Resolved (0)` é uma

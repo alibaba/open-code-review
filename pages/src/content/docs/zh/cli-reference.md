@@ -471,9 +471,14 @@ ocr session comments --severity critical,high --category bug,security <session-i
 
 ### `ocr session compare`
 
-将两个会话的问题分为四类：**new**（仅出现在 after 会话）、**persisting**
-（两个会话都有）、**resolved**（仅出现在 before 会话）、**not reviewed**
-（出现在 before 会话，但 after 会话没有评审该文件，因此不计为已解决）。
+只在后次会话出现的问题归为 **new**，两次都出现的归为 **persisting**。
+对于仅在前次会话出现的问题，如果后次会话已复查该文件，则归为 **resolved**。
+如果缺少文件审查结论，则归为 **not reviewed**。
+
+差异审查仍在运行，或意外中断且没有结束记录时，未匹配的历史问题保留在
+**not reviewed** 中。已完成或已复用的检查点可以帮助识别文件改名后再次
+出现的同一问题。已结束且没有运行清单的旧版会话仍沿用原规则，将未匹配的
+历史问题归为 **resolved**。
 
 匹配依据是文件路径、类别和问题代码片段，而不是行号，所以仅仅是行号发生偏移
 的问题仍然算作 persisting。如果 after 会话的运行清单记录了文件重命名，匹配前

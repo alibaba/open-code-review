@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/alibaba/open-code-review/internal/model"
+	"github.com/alibaba/open-code-review/internal/session"
 )
 
 // compareFinding renders one comment object for a review_item_done record.
@@ -205,6 +206,44 @@ func compareFixture(t *testing.T) string {
 	writeCompareSession(t, repoDir, "xss", "commit", fullCoverage("a.go"),
 		compareFinding("a.go", "<script>alert(1)</script>", "<b>x</b> := 1", "<i>x</i> := 2"))
 	return root
+}
+
+func TestHandleCompareRunningReview(t *testing.T) {
+	t.Setenv("OCR_HOME", t.TempDir())
+	repo := t.TempDir()
+	opts := session.SessionOptions{ReviewMode: session.ReviewModeWorkspace}
+	before := session.New(repo, "main", "test-model", opts)
+	finding := []model.LlmComment{{Path: "a.go", Content: "pending"}}
+	before.RecordReviewItemDone("a.go", "a.go", "a.go", "fp-a", finding)
+	if err := before.Finalize(); err != nil {
+		t.Fatal(err)
+	}
+	after := session.New(repo, "main", "test-model", opts)
+	t.Cleanup(after.CloseUnfinished)
+
+	root, encoded := splitSessionPath(sessionFilePath(t, repo, after.SessionID))
+	check := func(want ...string) {
+		t.Helper()
+		req := httptest.NewRequest("GET", "/r/"+encoded+"/compare?before="+before.SessionID+"&after="+after.SessionID, nil)
+		rr := httptest.NewRecorder()
+		handleCompare(rr, req, root, encoded)
+		if rr.Code != http.StatusOK {
+			t.Fatalf("status = %d: %s", rr.Code, rr.Body.String())
+		}
+		for _, text := range want {
+			if !strings.Contains(rr.Body.String(), text) {
+				t.Errorf("missing %q in live comparison", text)
+			}
+		}
+	}
+
+	check("Resolved (0)", "Not reviewed (1)", "pending")
+	after.RecordReviewItemDone("moved.go", "a.go", "moved.go", "fp-a", []model.LlmComment{{Content: "pending"}})
+	check("New (0)", "Persisting (1)", "moved.go", "Not reviewed (0)")
+	after.RecordReviewItemFailed("moved.go", "a.go", "moved.go", "fp-a", "timeout")
+	check("New (0)", "Persisting (0)", "Resolved (0)", "Not reviewed (1)")
+	after.CloseUnfinished()
+	check("New (0)", "Persisting (0)", "Resolved (0)", "Not reviewed (1)")
 }
 
 func TestHandleCompare(t *testing.T) {

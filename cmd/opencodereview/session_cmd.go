@@ -409,11 +409,11 @@ func runSessionCompare(beforeID, afterID string) error {
 	if err != nil {
 		return err
 	}
-	beforeSummary, err := session.LoadSummary(resolvedRepo, beforeID)
+	beforeSummary, beforeItems, err := session.LoadForComparison(resolvedRepo, beforeID)
 	if err != nil {
 		return fmt.Errorf("load session %q: %w", beforeID, err)
 	}
-	afterSummary, err := session.LoadSummary(resolvedRepo, afterID)
+	afterSummary, afterItems, err := session.LoadForComparison(resolvedRepo, afterID)
 	if err != nil {
 		return fmt.Errorf("load session %q: %w", afterID, err)
 	}
@@ -430,15 +430,8 @@ func runSessionCompare(beforeID, afterID string) error {
 			displayMode(beforeSummary.ReviewMode), displayMode(afterSummary.ReviewMode))
 	}
 
-	beforeComments, err := session.LoadComments(resolvedRepo, beforeID)
-	if err != nil {
-		return fmt.Errorf("load session %q: %w", beforeID, err)
-	}
-	afterComments, err := session.LoadComments(resolvedRepo, afterID)
-	if err != nil {
-		return fmt.Errorf("load session %q: %w", afterID, err)
-	}
-	result := session.Compare(beforeComments, afterComments, afterSummary.RunManifest)
+	opts := afterItems.CompareOptions(afterSummary.ReviewMode, afterSummary.Running, afterSummary.Aborted, afterSummary.RunManifest)
+	result := session.Compare(beforeItems.Comments(), afterItems.Comments(), opts)
 
 	if sessionCompareJSON {
 		payload := struct {
@@ -483,7 +476,14 @@ func printSessionCompare(beforeID, afterID string, before, after *session.Summar
 	fmt.Printf("  after:  %s %s\n", displayMode(after.ReviewMode), describeRange(*after))
 	fmt.Printf("%d new, %d persisting, %d resolved\n", len(result.New), len(result.Persisting), len(result.Resolved))
 	if n := len(result.NotReviewed); n > 0 {
-		fmt.Printf("%d finding(s) in files the after session did not review (not counted as resolved)\n", n)
+		switch {
+		case after.Running:
+			fmt.Printf("%d finding(s) awaiting a file verdict (not counted as resolved)\n", n)
+		case after.Aborted:
+			fmt.Printf("%d finding(s) without a final file verdict after interruption (not counted as resolved)\n", n)
+		default:
+			fmt.Printf("%d finding(s) in files the after session did not review (not counted as resolved)\n", n)
+		}
 	}
 
 	for _, section := range []struct {

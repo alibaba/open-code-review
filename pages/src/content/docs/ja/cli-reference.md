@@ -470,10 +470,14 @@ ocr session comments --severity critical,high --category bug,security <session-i
 
 ### `ocr session compare`
 
-2つのセッションの指摘を4つに分類します：**new**（after セッションのみ）、
-**persisting**（両方）、**resolved**（before セッションのみ）、
-**not reviewed**（before セッションにあり、after セッションがそのファイルを
-レビューしていないため解決済みとは数えないもの）。
+後のセッションだけにある指摘は **new**、両方にある指摘は **persisting** です。
+前のセッションにだけある指摘は、後のセッションでそのファイルをレビュー済みなら
+**resolved**、判定がなければ **not reviewed** になります。
+
+差分レビューが実行中の場合や終了記録を残さずに中断した場合、一致するものがない
+指摘は **not reviewed** のままです。完了済みまたは再利用したチェックポイントを
+使って、ファイル名が変わっても同じ指摘を照合できます。マニフェストなしで終了した
+旧バージョンのセッションでは、従来どおり一致しない指摘を **resolved** とします。
 
 照合はパス・カテゴリ・該当コード片で行い、行番号は使いません。そのため行が
 ずれただけの指摘は persisting のままになります。after セッションのランマニフェストに

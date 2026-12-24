@@ -443,7 +443,16 @@ ocr session comments --severity critical,high --category bug,security <session-i
 
 ### `ocr session compare` {#ocr-session-compare}
 
-İki oturumun bulgularını dört gruba ayırır: **yeni** (yalnızca sonraki), **süren** (ikisinde de), **giderilen** (yalnızca önceki) ve **incelenmeyen** (öncekinde bulunan ancak sonraki oturumun incelemediği dosyalardaki bulgular; giderilmiş sayılmaz).
+Yalnızca sonraki oturumda görülen bulgular **yeni**, her iki oturumda da
+görülenler **süren** grubuna girer. Eşleşmeyen eski bir bulgu, sonraki oturum
+dosyayı incelediyse **giderilen**, dosya hakkında karar yoksa **incelenmeyen**
+grubuna girer.
+
+Fark incelemesi sürüyorsa veya bitiş kaydı olmadan kesildiyse eşleşmeyen
+bulgular **incelenmeyen** grubunda kalır. Tamamlanan veya yeniden kullanılan
+kontrol noktaları, dosyanın adı değişse de aynı bulguyu eşleştirmeyi sağlar.
+Bildirim olmadan tamamlanmış eski oturumlarda eşleşmeyen bulgular yine
+**giderilen** grubuna girer.
 
 Eşleştirme satır numarasıyla değil yol, kategori ve sorunlu kod parçasıyla yapılır. Dosyada aşağı taşınan bulgu sürüyor sayılır. Sonraki bildirim yeniden adlandırma kaydetmişse eşleştirmeden önce eski yol yeniye dönüştürülür.
 

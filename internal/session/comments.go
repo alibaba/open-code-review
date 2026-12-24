@@ -19,52 +19,93 @@ func LoadComments(repoDir, sessionID string) ([]model.LlmComment, error) {
 	if err != nil {
 		return nil, err
 	}
-	type group struct {
-		comments []model.LlmComment
-	}
-	var order []*group
-	byFingerprint := map[string]*group{}
-	err = walkSessionFile(path, func(rec summaryRecord) {
-		switch rec.Type {
-		case "review_item_done", "review_item_reused":
-			var comments []model.LlmComment
-			if len(rec.Comments) > 0 {
-				if err := json.Unmarshal(rec.Comments, &comments); err != nil {
-					return
-				}
-			}
-			filePath := rec.FilePath
-			if filePath == "" {
-				filePath = rec.NewPath
-			}
-			for i := range comments {
-				if comments[i].Path == "" {
-					comments[i].Path = filePath
-				}
-			}
-			if rec.Fingerprint != "" {
-				if g, ok := byFingerprint[rec.Fingerprint]; ok {
-					g.comments = comments
-					return
-				}
-			}
-			g := &group{comments: comments}
-			order = append(order, g)
-			if rec.Fingerprint != "" {
-				byFingerprint[rec.Fingerprint] = g
-			}
-		case "review_item_failed":
-			if g, ok := byFingerprint[rec.Fingerprint]; ok {
-				g.comments = nil
-			}
-		}
-	})
-	if err != nil {
+	var replay commentReplay
+	if err := walkSessionFile(path, replay.apply); err != nil {
 		return nil, err
 	}
-	var out []model.LlmComment
-	for _, g := range order {
-		out = append(out, g.comments...)
+	return replay.Comments(), nil
+}
+
+// LoadForComparison reads status and findings in one pass so a review cannot
+// finalize between separate reads of its journal.
+func LoadForComparison(repoDir, sessionID string) (*Summary, *CheckpointComments[model.LlmComment], error) {
+	path, err := SessionFilePath(repoDir, sessionID)
+	if err != nil {
+		return nil, nil, err
 	}
-	return out, nil
+	var replay commentReplay
+	summary, err := readSummary(path, sessionID, repoDir, replay.apply)
+	if err != nil {
+		return nil, nil, err
+	}
+	return summary, &replay.CheckpointComments, nil
+}
+
+type commentReplay struct {
+	CheckpointComments[model.LlmComment]
+}
+
+func (r *commentReplay) apply(rec summaryRecord) {
+	switch rec.Type {
+	case "review_item_done", "review_item_reused":
+		var comments []model.LlmComment
+		if len(rec.Comments) > 0 {
+			if err := json.Unmarshal(rec.Comments, &comments); err != nil {
+				return
+			}
+		}
+		filePath := rec.FilePath
+		if filePath == "" {
+			filePath = rec.NewPath
+		}
+		for i := range comments {
+			if comments[i].Path == "" {
+				comments[i].Path = filePath
+			}
+		}
+		r.Record(rec.Fingerprint, rec.OldPath, filePath, comments)
+	case "review_item_failed":
+		r.Fail(rec.Fingerprint)
+	}
+}
+
+// CheckpointComments keeps the latest comments per fingerprint in first-seen
+// order. The CLI and Viewer decode different comment types from the same log.
+type CheckpointComments[T any] struct {
+	groups        []checkpointGroup[T]
+	byFingerprint map[string]int
+}
+
+type checkpointGroup[T any] struct {
+	oldPath, path string
+	comments      []T
+}
+
+func (r *CheckpointComments[T]) Record(fingerprint, oldPath, path string, comments []T) {
+	group := checkpointGroup[T]{oldPath: oldPath, path: path, comments: comments}
+	if fingerprint != "" {
+		if i, ok := r.byFingerprint[fingerprint]; ok {
+			r.groups[i] = group
+			return
+		}
+		if r.byFingerprint == nil {
+			r.byFingerprint = make(map[string]int)
+		}
+		r.byFingerprint[fingerprint] = len(r.groups)
+	}
+	r.groups = append(r.groups, group)
+}
+
+func (r *CheckpointComments[T]) Fail(fingerprint string) {
+	if i, ok := r.byFingerprint[fingerprint]; ok {
+		r.groups[i] = checkpointGroup[T]{}
+	}
+}
+
+func (r *CheckpointComments[T]) Comments() []T {
+	var out []T
+	for _, group := range r.groups {
+		out = append(out, group.comments...)
+	}
+	return out
 }

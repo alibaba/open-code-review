@@ -95,7 +95,7 @@ Temuan dibagi ke empat kelompok.
 | New | Hanya peninjauan yang lebih baru yang melaporkannya. |
 | Persisting | Kedua peninjauan melaporkannya. |
 | Resolved | Hanya peninjauan sebelumnya yang melaporkannya, dan peninjauan yang lebih baru memang memeriksa berkas itu. |
-| Not reviewed | Hanya peninjauan sebelumnya yang melaporkannya, dan peninjauan yang lebih baru tidak memeriksa berkas itu. Karena belum diperiksa ulang, temuan ini belum dianggap selesai. |
+| Not reviewed | Hanya sesi sebelumnya yang melaporkannya dan sesi berikutnya belum mencatat keputusan akhir untuk berkas itu. Ini mencakup peninjauan diff yang masih berjalan atau terhenti tanpa catatan akhir. |
 
 CLI melewati kelompok kosong. Halaman web selalu menampilkan keempatnya. `Resolved (0)` tetap memberi informasi, sedangkan bagian yang tiba-tiba hilang bisa membuat halaman terkesan rusak.
 
