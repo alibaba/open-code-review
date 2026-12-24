@@ -180,13 +180,13 @@ func handleCompare(w http.ResponseWriter, r *http.Request, root, repo string) {
 		return
 	}
 
-	bv, err := LoadSession(root, repo, before)
+	var beforeItems, afterItems session.CheckpointComments[*ReviewComment]
+	bv, err := loadSession(root, repo, before, &beforeItems)
 	if err != nil {
 		http.Error(w, fmt.Sprintf("Failed to load session: %v", err), http.StatusNotFound)
 		return
 	}
-	var checkpoints session.CheckpointComments[*ReviewComment]
-	av, err := loadSession(root, repo, after, &checkpoints)
+	av, err := loadSession(root, repo, after, &afterItems)
 	if err != nil {
 		http.Error(w, fmt.Sprintf("Failed to load session: %v", err), http.StatusNotFound)
 		return
@@ -206,13 +206,8 @@ func handleCompare(w http.ResponseWriter, r *http.Request, root, repo string) {
 		return
 	}
 
-	opts := checkpoints.CompareOptions(av.Summary.ReviewMode, av.Summary.Running, av.Summary.Aborted, av.Summary.RunManifest)
-	afterComments := av.Comments
-	if opts.UnfinishedDiff() {
-		// A checkpoint can be replaced or retracted while the review runs.
-		afterComments = checkpoints.Comments()
-	}
-	result := session.Compare(toLlmComments(bv.Comments), toLlmComments(afterComments), opts)
+	opts := afterItems.CompareOptions(av.Summary.ReviewMode, av.Summary.Running, av.Summary.Aborted, av.Summary.RunManifest)
+	result := session.Compare(toLlmComments(bv.Comments), toLlmComments(av.Comments), opts)
 
 	name := filepath.Base(av.Summary.CWD)
 	if name == "." || name == "" {

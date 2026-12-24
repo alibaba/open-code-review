@@ -506,6 +506,7 @@ func readSessionWithCheckpoints(reader io.Reader, sessionID string, checkpoints 
 	vs.Summary.Aborted = true
 	fileIndex := make(map[string]*FileGroup)
 	markOccurrences := make(map[string]int)
+	replayDiff := false
 
 	readErr := readJSONLLines(reader, func(line []byte) {
 		var header struct {
@@ -542,6 +543,7 @@ func readSessionWithCheckpoints(reader io.Reader, sessionID string, checkpoints 
 		switch header.Type {
 		case "session_start":
 			applySessionStart(&vs.Summary, rec)
+			replayDiff = checkpoints != nil && session.IsDiffReviewMode(vs.Summary.ReviewMode)
 
 		case "llm_response":
 			fp, _ := rec["filePath"].(string)
@@ -670,6 +672,9 @@ func readSessionWithCheckpoints(reader io.Reader, sessionID string, checkpoints 
 		case "review_item_done", "review_item_reused":
 			start := len(vs.Comments)
 			fp, _ := rec["filePath"].(string)
+			if replayDiff && fp == "" {
+				fp, _ = rec["newPath"].(string)
+			}
 			recUUID, _ := rec["uuid"].(string)
 			if comments, ok := rec["comments"].([]any); ok {
 				for ci, c := range comments {
@@ -706,14 +711,14 @@ func readSessionWithCheckpoints(reader io.Reader, sessionID string, checkpoints 
 					vs.Comments = append(vs.Comments, rc)
 				}
 			}
-			if checkpoints != nil {
+			if replayDiff {
 				fingerprint, _ := rec["fingerprint"].(string)
 				oldPath, _ := rec["oldPath"].(string)
 				checkpoints.Record(fingerprint, oldPath, fp, vs.Comments[start:])
 			}
 
 		case "review_item_failed":
-			if checkpoints != nil {
+			if replayDiff {
 				fingerprint, _ := rec["fingerprint"].(string)
 				checkpoints.Fail(fingerprint)
 			}
@@ -765,6 +770,11 @@ func readSessionWithCheckpoints(reader io.Reader, sessionID string, checkpoints 
 	})
 
 	vs.Summary.SessionID = sessionID
+	if replayDiff {
+		// A session_end supplies coverage, but cannot revive superseded or
+		// failed checkpoints. The detail page still shows the full history.
+		vs.Comments = checkpoints.Comments()
+	}
 	vs.Summary.CommentCount = len(vs.Comments)
 	return vs, readErr
 }

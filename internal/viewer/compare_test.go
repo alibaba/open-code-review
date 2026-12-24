@@ -184,6 +184,17 @@ func compareFixture(t *testing.T) string {
 		compareFinding("old/name.go", "still broken", "x := 1", "x := 2"))
 	writeCompareSession(t, repoDir, "rename-after", "commit", renamedCoverage("old/name.go", "new/name.go"),
 		compareFinding("new/name.go", "still broken", "x := 1", "x := 2"))
+	writeJSONL(t, filepath.Join(repoDir, "rename-interrupted.jsonl"),
+		`{"type":"session_start","cwd":"/home/user/project","reviewMode":"commit"}`,
+		`{"type":"review_item_reused","oldPath":"old/name.go","newPath":"new/name.go","comments":[`+
+			compareFinding("", "still broken", "x := 1", "x := 2")+`]}`)
+	writeJSONL(t, filepath.Join(repoDir, "replayed.jsonl"),
+		`{"type":"session_start","cwd":"/home/user/project","reviewMode":"commit"}`,
+		`{"type":"review_item_done","filePath":"a.go","fingerprint":"a","comments":[`+gone+`]}`,
+		`{"type":"review_item_reused","filePath":"a.go","fingerprint":"a","comments":[`+kept+`]}`,
+		`{"type":"review_item_done","filePath":"b.go","fingerprint":"b","comments":[`+added+`]}`,
+		`{"type":"review_item_failed","filePath":"b.go","fingerprint":"b"}`,
+		`{"type":"session_end"}`)
 	// An interrupted run: it meant to review a.go and b.go and reached only
 	// b.go, so a.go carries no verdict.
 	writeCompareSession(t, repoDir, "partial", "commit",
@@ -301,6 +312,27 @@ func TestHandleCompare(t *testing.T) {
 		{
 			name:  "renamed file finding persists under its new path",
 			query: "before=rename-before&after=rename-after", status: http.StatusOK,
+			contains: []string{"New (0)", "Persisting (1)", "Resolved (0)", "Not reviewed (0)", "new/name.go"},
+			absent:   []string{"old/name.go"},
+		},
+		{
+			name:     "finalizing a diff review does not restore superseded or retracted findings",
+			query:    "before=s1&after=replayed",
+			status:   http.StatusOK,
+			contains: []string{"New (0)", "Persisting (1)", "Resolved (1)", "Not reviewed (0)", "still broken", "was broken"},
+			absent:   []string{"newly broken"},
+		},
+		{
+			name:     "the earlier diff review also uses effective checkpoints",
+			query:    "before=replayed&after=s1",
+			status:   http.StatusOK,
+			contains: []string{"New (1)", "Persisting (1)", "Resolved (0)", "Not reviewed (0)"},
+			absent:   []string{"newly broken"},
+		},
+		{
+			name:     "interrupted rename falls back to newPath when filePath is missing",
+			query:    "before=rename-before&after=rename-interrupted",
+			status:   http.StatusOK,
 			contains: []string{"New (0)", "Persisting (1)", "Resolved (0)", "Not reviewed (0)", "new/name.go"},
 			absent:   []string{"old/name.go"},
 		},

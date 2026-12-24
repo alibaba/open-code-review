@@ -22,6 +22,8 @@ type CompareResult struct {
 }
 
 // CompareOptions describes the later session at the time its findings were read.
+// Use CheckpointComments.CompareOptions for recorded sessions: a manifest
+// alone cannot distinguish an unfinished review from a completed legacy run.
 type CompareOptions struct {
 	Manifest   *RunManifest
 	mode       string
@@ -47,10 +49,12 @@ func (r *CheckpointComments[T]) CompareOptions(mode string, running, aborted boo
 // UnfinishedDiff reports a diff review with no end record. Losing the writer
 // lock changes liveness, but adds no evidence that a finding was resolved.
 func (opts CompareOptions) UnfinishedDiff() bool {
-	if !opts.unfinished || opts.Manifest != nil {
-		return false
-	}
-	switch opts.mode {
+	return opts.unfinished && opts.Manifest == nil && IsDiffReviewMode(opts.mode)
+}
+
+// IsDiffReviewMode identifies reviews that use per-diff checkpoints.
+func IsDiffReviewMode(mode string) bool {
+	switch mode {
 	case ReviewModeWorkspace, ReviewModeRange, ReviewModeCommit:
 		return true
 	}
