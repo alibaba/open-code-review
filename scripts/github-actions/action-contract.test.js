@@ -2088,9 +2088,12 @@ function testPublishBeforePropagatingReviewExit() {
 
 function testFullReviewOnPush() {
   const workflow = fs.readFileSync(path.join(ROOT, ".github/workflows/ocr-review.yml"), "utf8");
-  assert.match(workflow, /^  pull_request_target:\s*\n    types: \[opened, synchronize\]$/m);
-  assert.match(workflow, /^  group: \$\{\{ github\.workflow \}\}-\$\{\{ github\.event\.pull_request\.number \|\| github\.ref \}\}$/m);
-  assert.match(workflow, /^  cancel-in-progress: true$/m);
+  assert.match(workflow, /^  pull_request_target:\s*\n    types: \[opened, synchronize, closed\]$/m);
+  assert.ok(workflow.includes("\nconcurrency:\n" +
+    "  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}\n" +
+    "  cancel-in-progress: true\n"), "cancellation must be scoped to the PR at workflow level");
+  assert.match(workflow, /^  code-review:\n    if: github\.event_name == 'pull_request_target' && github\.event\.action != 'closed'$/m,
+    "closing a PR must not start OCR");
   assert.match(workflow, /^          head_sha: \$\{\{ github\.event\.pull_request\.head\.sha \}\}$/m);
   assert.doesNotMatch(workflow + "\n" + ACTION_TEXT, /^\s+ref:.*(?:pull_request\.head|head_sha|refs\/pull)/im,
     "the action must not check out the contributor's head");
