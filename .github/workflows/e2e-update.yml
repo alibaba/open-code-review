@@ -36,7 +36,9 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     env:
-      E2E_WORK_DIR: ${{ runner.temp }}/ocr-e2e
+      # The runner context is not available in job-level env, so derive the
+      # work directory from the workspace (a sibling outside the checkout).
+      E2E_WORK_DIR: ${{ github.workspace }}/../ocr-e2e
     strategy:
       fail-fast: false
       matrix:
