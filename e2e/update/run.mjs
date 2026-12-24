@@ -237,5 +237,7 @@ async function main() {
 
 main().catch((error) => {
   process.stderr.write(`E2E harness failed: ${error && (error.stack || error.message)}\n`);
-  process.exitCode = 1;
+  // Exit explicitly so a registry server or spawned child cannot keep the job
+  // alive after a fatal harness error.
+  process.exit(1);
 });

@@ -225,9 +225,8 @@ export async function ocrVersion(t, target, options = {}) {
 
 export async function pathEvidence(t, env, options = {}) {
   if (process.platform === "win32") {
-    const comspec = process.env.ComSpec || "cmd.exe";
     const envWithPath = { ...env, PATH: env.PATH, Path: env.PATH };
-    const r = await t.win(comspec, ["/d", "/s", "/c", "where ocr"], { env: envWithPath, display: "where ocr" });
+    const r = await t.win("where", ["ocr"], { env: envWithPath, display: "where ocr" });
     return r;
   }
   const r = await t.run("bash", ["-c", "type -a ocr"], { env, display: "type -a ocr" });
@@ -269,12 +268,14 @@ export async function buildArtifacts(ctx) {
   });
   fs.mkdirSync(npmToolEnv.HOME, { recursive: true });
 
+  const npmBin = findOnPathFromEnv("npm", npmToolEnv);
+  const tarBin = findOnPathFromEnv("tar", npmToolEnv) || "tar";
+
   async function pack(stageDir) {
-    const result = await run("npm", ["pack", "--json", "--pack-destination", tgzDir], {
-      cwd: stageDir,
-      env: npmToolEnv,
-      timeout: 180000,
-    });
+    const args = ["pack", "--json", "--pack-destination", tgzDir];
+    const result = process.platform === "win32"
+      ? await runOnWindowsCmd(npmBin, args, { cwd: stageDir, env: npmToolEnv, timeout: 180000 })
+      : await run(npmBin, args, { cwd: stageDir, env: npmToolEnv, timeout: 180000 });
     if (result.code !== 0) {
       throw new Error(`npm pack failed in ${stageDir}: ${outputOf(result)}`);
     }
@@ -365,7 +366,7 @@ export async function buildArtifacts(ctx) {
     fs.copyFileSync(binaryPath, brewBin);
     fs.chmodSync(brewBin, 0o755);
     const brewTar = path.join(brewDir, `ocr-${version}.tgz`);
-    const tar = await run("tar", ["-czf", brewTar, "-C", brewStage, "ocr"], { timeout: 120000 });
+    const tar = await run(tarBin, ["-czf", brewTar, "-C", brewStage, "ocr"], { timeout: 120000 });
     if (tar.code !== 0) throw new Error(`tar for brew v${version} failed: ${outputOf(tar)}`);
     artifacts.brew[version] = {
       path: brewTar,

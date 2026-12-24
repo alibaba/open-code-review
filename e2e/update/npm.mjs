@@ -403,7 +403,7 @@ export function npmScenarios(ctx) {
       t.assert(Boolean(lockSeen), "interrupted update acquired the lock");
       t.log(`lock before interrupt: ${fs.readFileSync(lockFile, "utf8").trim()}`);
       const downloading = await waitFor(
-        () => ctx.registry.tarballHits.some((name) => name.includes(newV) || name.includes("open-code-review")),
+        () => ctx.registry.tarballHits.some((name) => name.includes(newV)),
         15000,
         100
       );

@@ -158,11 +158,15 @@ export function findOnPath(name, pathValue, pathExt = "") {
 
 // runOnWindowsCmd invokes a Windows command line through cmd.exe so .cmd
 // shims (npm and the npm-installed ocr) behave the way they do for a user.
+// Wraps the command line in quotes with windowsVerbatimArguments so cmd.exe
+// receives it exactly as built, the same way Node's own shell mode does. This
+// keeps quoted arguments containing spaces intact.
 export function runOnWindowsCmd(command, args, options = {}) {
   const comspec = process.env.ComSpec || "cmd.exe";
   const line = [command, ...args].map(quoteWinToken).join(" ");
-  return run(comspec, ["/d", "/s", "/c", line], {
+  return run(comspec, ["/d", "/s", "/c", `"${line}"`], {
     ...options,
+    windowsVerbatimArguments: true,
     display: options.display || line,
   });
 }
@@ -170,7 +174,11 @@ export function runOnWindowsCmd(command, args, options = {}) {
 export function startOnWindowsCmd(command, args, options = {}) {
   const comspec = process.env.ComSpec || "cmd.exe";
   const line = [command, ...args].map(quoteWinToken).join(" ");
-  return start(comspec, ["/d", "/s", "/c", line], { ...options, display: options.display || line });
+  return start(comspec, ["/d", "/s", "/c", `"${line}"`], {
+    ...options,
+    windowsVerbatimArguments: true,
+    display: options.display || line,
+  });
 }
 
 // Minimal npm registry that serves real packuments and tarballs produced by
