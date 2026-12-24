@@ -13,6 +13,33 @@ function parseVersionOutput(output) {
   return match ? match[1] : null;
 }
 
+function comparePrerelease(aPre, bPre) {
+  const aParts = aPre.split(".");
+  const bParts = bPre.split(".");
+  const len = Math.max(aParts.length, bParts.length);
+
+  for (let i = 0; i < len; i++) {
+    if (i >= aParts.length) return -1;
+    if (i >= bParts.length) return 1;
+
+    const aId = aParts[i];
+    const bId = bParts[i];
+    if (aId === bId) continue;
+
+    const aNum = /^\d+$/.test(aId);
+    const bNum = /^\d+$/.test(bId);
+    if (aNum && bNum) {
+      return Number(aId) > Number(bId) ? 1 : -1;
+    }
+    // SemVer 2.0.0 §11.4.3: numeric identifiers always have lower precedence than non-numeric.
+    if (aNum !== bNum) {
+      return aNum ? -1 : 1;
+    }
+    return aId > bId ? 1 : -1;
+  }
+  return 0;
+}
+
 function semverGt(a, b) {
   if (!SEMVER_RE.test(a) || !SEMVER_RE.test(b)) return false;
 
@@ -24,10 +51,17 @@ function semverGt(a, b) {
     if (pa[i] > pb[i]) return true;
     if (pa[i] < pb[i]) return false;
   }
-  const aPre = aWithoutBuild.includes("-");
-  const bPre = bWithoutBuild.includes("-");
-  if (bPre && !aPre) return true;
-  return false;
+  const aDash = aWithoutBuild.indexOf("-");
+  const bDash = bWithoutBuild.indexOf("-");
+  if (aDash === -1 && bDash === -1) return false;
+  if (bDash !== -1 && aDash === -1) return true;
+  if (aDash !== -1 && bDash === -1) return false;
+  return (
+    comparePrerelease(
+      aWithoutBuild.slice(aDash + 1),
+      bWithoutBuild.slice(bDash + 1)
+    ) > 0
+  );
 }
 
 function shouldShowUpdateHint(hintVersion, installedVersion) {
