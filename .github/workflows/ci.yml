@@ -235,6 +235,7 @@ jobs:
       options: --cpus=2
     strategy:
       fail-fast: false
+      max-parallel: 2
       matrix:
         include:
           - {goos: linux,   goarch: arm64}
