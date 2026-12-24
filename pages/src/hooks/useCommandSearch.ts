@@ -72,16 +72,17 @@ export function useSearchKeyboardNav<S extends string>(
 ) {
   return useCallback(
     (e: ReactKeyboardEvent) => {
+      const lastIdx = Math.max(0, searchResults.length - 1);
       if (e.key === 'ArrowDown') {
         e.preventDefault();
-        setSearchSelectedIdx(prev => Math.min(prev + 1, Math.max(0, searchResults.length - 1)));
+        setSearchSelectedIdx(prev => Math.min(Math.max(prev, 0) + 1, lastIdx));
       } else if (e.key === 'ArrowUp') {
         e.preventDefault();
-        setSearchSelectedIdx(prev => Math.max(prev - 1, 0));
+        setSearchSelectedIdx(prev => Math.min(Math.max(prev - 1, 0), lastIdx));
       } else if (e.key === 'Enter' && searchResults.length > 0) {
+        e.preventDefault();
         const selected = searchResults[searchSelectedIdx];
         if (!selected) return;
-        e.preventDefault();
         onSelect(selected.slug);
       }
     },

@@ -68,4 +68,34 @@ describe('useSearchKeyboardNav', () => {
     });
     expect(result.current.idx).toBe(0);
   });
+
+  it('clamps stale out-of-range index on ArrowUp/ArrowDown and prevents default on Enter', () => {
+    const results = [
+      { slug: 'quickstart', title: 'Quickstart', snippet: '...' },
+      { slug: 'cli', title: 'CLI', snippet: '...' },
+    ];
+    const onSelect = vi.fn();
+    const { result } = renderHook(() => {
+      const [idx, setIdx] = useState(4);
+      const onKeyDown = useSearchKeyboardNav(results, idx, setIdx, onSelect);
+      return { idx, onKeyDown };
+    });
+
+    const enterEvent = keyEvent('Enter');
+    act(() => {
+      result.current.onKeyDown(enterEvent);
+    });
+    expect(enterEvent.preventDefault).toHaveBeenCalledTimes(1);
+    expect(onSelect).not.toHaveBeenCalled();
+
+    act(() => {
+      result.current.onKeyDown(keyEvent('ArrowUp'));
+    });
+    expect(result.current.idx).toBe(1);
+
+    act(() => {
+      result.current.onKeyDown(keyEvent('ArrowDown'));
+    });
+    expect(result.current.idx).toBe(1);
+  });
 });
