@@ -179,9 +179,9 @@ func TestBuildReLocationMessages_Rendering(t *testing.T) {
 	cm := model.LlmComment{
 		Path:         "main.go",
 		Content:      "unused variable",
-		ExistingCode: "x := 1",
+		ExistingCode: `text := "{suggestion_content}"`,
 	}
-	d := makeDiff()
+	d := &model.Diff{Diff: `+text := "{existing_code}|{suggestion_content}"`}
 	task := &template.LlmConversation{
 		Messages: []template.ChatMessage{
 			{Role: "system", Content: "you are a helper"},
@@ -196,7 +196,7 @@ func TestBuildReLocationMessages_Rendering(t *testing.T) {
 	if msgs[0].Role != "system" || msgs[0].ExtractText() != "you are a helper" {
 		t.Errorf("message 0 = %q/%q", msgs[0].Role, msgs[0].ExtractText())
 	}
-	want := "diff:\n" + d.Diff + "\ncode:\nx := 1\nsuggestion:\nunused variable"
+	want := "diff:\n" + d.Diff + "\ncode:\n" + cm.ExistingCode + "\nsuggestion:\nunused variable"
 	if msgs[1].Role != "user" || msgs[1].ExtractText() != want {
 		t.Errorf("message 1 = %q/%q, want user/%q", msgs[1].Role, msgs[1].ExtractText(), want)
 	}

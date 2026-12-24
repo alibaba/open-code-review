@@ -311,7 +311,7 @@ review（或 `ocr scan`）来生成报告。
 ### 它做什么
 
 - 在 `merge_requests` 事件上触发（所有 MR 事件——创建、更新、重开）。
-- 在 `node:20` 镜像中运行，安装 OCR，通过 `ocr config set` 配置，再以 MR diff 模式
+- 在 `node:24.22.1-trixie` 镜像中运行，安装 OCR，通过 `ocr config set` 配置，再以 MR diff 模式
    运行核心命令。
 - 用内联 Python 脚本解析 JSON 外壳，把每条发现作为 GitLab Discussion（在 diff
   上内联）张贴，用 MR 的 `versions` 端点计算正确的 `base_sha` / `start_sha` /
@@ -427,9 +427,16 @@ if any("OpenCodeReview" in n.get("body", "") for n in notes):
     print("OCR already reviewed this MR. Skipping to save tokens.")
     sys.exit(0)
 
-# ...otherwise call `ocr review ...` as usual and write the JSON to
-# the file the posting step expects.
+# ...otherwise call `ocr review ...` as usual, write the JSON, then run post_review.py.
+# Exit with the review's non-zero status, or the poster's status when it passed.
 ```
+
+在 wrapper 中完成评审后再运行 `post_review.py`，并删除模板中单独的张贴步骤。
+跳过评审的运行不会写出结果，而 `post_review.py` 在结果缺失时以非零状态退出，
+单独的张贴步骤会让已评审 MR 的每次推送都失败。
+wrapper 必须保留两个退出状态：评审失败时返回评审的退出码，评审成功时返回张贴的退出码。
+跳过评审时不会生成 dotenv 报告；下游任务不能假设 `OCR_COMMENTS_*` 变量或
+`OCR_SUMMARY_URL` 已设置。
 
 要在此之后强制复审，从 MR 删除之前的 OCR note——下次流水线运行会看不到 OCR
 note，便会继续。
