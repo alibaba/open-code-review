@@ -9,7 +9,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { outputOf, run, runOnWindowsCmd, sha256File, sleep, start } from "./lib.mjs";
+import { outputOf, run, sha256File, sleep, start } from "./lib.mjs";
 import {
   MANUAL_URL,
   basePath,
@@ -19,10 +19,8 @@ import {
   nativeBinaryFor,
   ocrExec,
   ocrVersion,
-  packageRootFor,
   parseOcrVersion,
   pathEvidence,
-  readPackageJson,
   withEnvPath,
 } from "./env.mjs";
 
@@ -200,7 +198,7 @@ async function assertBrewVersion(t, ctx, env, expected, label) {
   return installed;
 }
 
-async function freshBrewScenario(t, ctx, name, { formulaVersion = null } = {}) {
+async function freshBrewScenario(t, ctx, name) {
   const home = path.join(ctx.workDir, "homes", name);
   fs.mkdirSync(home, { recursive: true });
   const env = brewBaseEnv(ctx, { home });
@@ -476,7 +474,7 @@ export function multiScenarios(ctx) {
         await pathEvidence(t, npmFirstEnv);
 
         // PATH selects the npm copy: Homebrew must stay at the old version.
-        const npmUpdate = await execOcr(t, envA, ["update"], { env: npmFirstEnv, mode: "path" });
+        const npmUpdate = await ocrExec(t, envA, ["update"], { env: npmFirstEnv, mode: "path" });
         t.assertEq(npmUpdate.code, 0, "PATH-selected npm update exit code");
         t.assertMatch(npmUpdate.stdout, `Successfully updated OpenCodeReview from v${oldV} to v${newV}.`, "npm copy upgraded");
         const npmAfter = await ocrVersion(t, envA, { env: npmFirstEnv, mode: "path" });
@@ -487,7 +485,7 @@ export function multiScenarios(ctx) {
 
         // PATH selects Homebrew: npm copies stay unchanged.
         const npmASha = sha256File(nativeBinaryFor(envA, ctx.platformPackage));
-        const brewUpdate = await execOcr(t, brew, ["update"], { env: brewFirstEnv, mode: "path" });
+        const brewUpdate = await ocrExec(t, brew, ["update"], { env: brewFirstEnv, mode: "path" });
         t.assertEq(brewUpdate.code, 0, "PATH-selected Homebrew update exit code");
         t.assertMatch(
           brewUpdate.stdout,
@@ -511,7 +509,7 @@ export function multiScenarios(ctx) {
         await writeFormula(t, ctx, brewEnv, oldV);
         await installFromTap(t, ctx, brewEnv);
         await assertBrewVersion(t, ctx, brewEnv, oldV, "brew reset to old before absolute-path test");
-        const bUpdate = await execOcr(t, envB, ["update"], { env: envB.env, mode: "explicit" });
+        const bUpdate = await ocrExec(t, envB, ["update"], { env: envB.env, mode: "explicit" });
         t.assertEq(bUpdate.code, 0, "absolute-path npm B update exit code");
         t.assertMatch(bUpdate.stdout, `Successfully updated OpenCodeReview from v${oldV} to v${newV}.`, "npm B upgraded");
         const bAfter = await ocrVersion(t, envB);
@@ -522,7 +520,7 @@ export function multiScenarios(ctx) {
         const bSha = sha256File(nativeBinaryFor(envB, ctx.platformPackage));
         const absBrewEnv = { ...envB.env, ...brewEnv, HOME: envB.home, USERPROFILE: envB.home, OCR_HOME: path.join(envB.home, ".opencodereview") };
         withEnvPath(absBrewEnv, [binB, ctx.brew.binDir, path.dirname(process.execPath), basePath()]);
-        const absBrewUpdate = await execOcr(t, brew, ["update"], { env: absBrewEnv, mode: "explicit" });
+        const absBrewUpdate = await ocrExec(t, brew, ["update"], { env: absBrewEnv, mode: "explicit" });
         t.assertEq(absBrewUpdate.code, 0, "absolute-path Homebrew update exit code");
         t.assertMatch(
           absBrewUpdate.stdout,
@@ -540,8 +538,4 @@ export function multiScenarios(ctx) {
       },
     },
   ];
-}
-
-async function execOcr(t, target, args, options) {
-  return ocrExec(t, target, args, options);
 }

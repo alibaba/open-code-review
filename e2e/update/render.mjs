@@ -12,12 +12,23 @@ import fs from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
 
+const MIN_WIDTH = 320;
+const MAX_WIDTH = 10000;
+
+function parseWidth(value) {
+  const width = Number(value);
+  if (!Number.isInteger(width) || width < MIN_WIDTH || width > MAX_WIDTH) {
+    throw new Error(`--width must be an integer between ${MIN_WIDTH} and ${MAX_WIDTH} (got ${JSON.stringify(value)})`);
+  }
+  return width;
+}
+
 function parseArgs(argv) {
   const args = { dir: null, png: false, width: 1420 };
   for (let i = 0; i < argv.length; i += 1) {
     if (argv[i] === "--dir") args.dir = argv[++i];
     else if (argv[i] === "--png") args.png = true;
-    else if (argv[i] === "--width") args.width = parseInt(argv[++i], 10);
+    else if (argv[i] === "--width") args.width = parseWidth(argv[++i]);
   }
   return args;
 }
@@ -108,6 +119,9 @@ async function main() {
   }
   const files = fs.readdirSync(capturesDir).filter((name) => name.endsWith(".txt")).sort();
   let sharp = args.png ? await loadSharp() : null;
+  if (args.png && !sharp) {
+    process.stderr.write("warning: --png requested but sharp is not available; rendering SVG only.\n");
+  }
   const rendered = [];
   for (const file of files) {
     const source = path.join(capturesDir, file);

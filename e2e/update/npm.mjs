@@ -14,7 +14,6 @@ import {
   basePath,
   binDirFor,
   createNpmTarget,
-  execCmd,
   installGlobal,
   nativeBinaryFor,
   ocrExec,
@@ -57,6 +56,12 @@ function logFile(t, label, file) {
   t.log(`${label}: ${file} (${size} bytes)`);
 }
 
+function packageVersionAt(t, dir, label) {
+  const pkg = readPackageJson(dir);
+  t.assert(pkg !== null, `${label}: package.json is readable`);
+  return pkg.version;
+}
+
 export function npmScenarios(ctx) {
   const scenarios = [];
   const oldV = ctx.oldVersion;
@@ -80,7 +85,7 @@ export function npmScenarios(ctx) {
       t.assertEq(before.code, 0, "ocr version exit before update");
       t.assertEq(parseOcrVersion(before.stdout), oldV, "version before update");
       const pkgRoot = packageRootFor(target);
-      t.assertEq(readPackageJson(pkgRoot).version, oldV, "installed package version before update");
+      t.assertEq(packageVersionAt(t, pkgRoot, "installed package before update"), oldV, "installed package version before update");
       const binBefore = nativeBinaryFor(target, ctx.platformPackage);
       t.assert(fs.existsSync(binBefore), "native binary exists after install");
       t.assertEq(
@@ -102,9 +107,9 @@ export function npmScenarios(ctx) {
       const after = await ocrVersion(t, target);
       t.assertEq(after.code, 0, "ocr version exit after update");
       t.assertEq(parseOcrVersion(after.stdout), newV, "version after update");
-      t.assertEq(readPackageJson(pkgRoot).version, newV, "installed package version after update");
+      t.assertEq(packageVersionAt(t, pkgRoot, "installed package after update"), newV, "installed package version after update");
       t.assertEq(
-        readPackageJson(platformPackageRootFor(target, ctx.platformPackage)).version,
+        packageVersionAt(t, platformPackageRootFor(target, ctx.platformPackage), "platform package after update"),
         newV,
         "platform package version after update"
       );
@@ -115,7 +120,11 @@ export function npmScenarios(ctx) {
         ctx.artifacts.bin[newV].sha256,
         "new native binary hash"
       );
-      t.assertEq(target.ocrPath, path.join(target.root, "bin", "ocr"), "same npm bin entry point");
+      t.assertEq(
+        target.ocrPath,
+        path.join(binDirFor(target), process.platform === "win32" ? "ocr.cmd" : "ocr"),
+        "same npm bin entry point"
+      );
       await pathEvidence(t, target.env);
     },
   });
@@ -293,7 +302,7 @@ export function npmScenarios(ctx) {
       t.assertEq(parseOcrVersion(aAfter.stdout), newV, "A version after update");
       const bAfterA = await ocrVersion(t, envB);
       t.assertEq(parseOcrVersion(bAfterA.stdout), oldV, "B stays unchanged after updating A");
-      t.assertEq(readPackageJson(packageRootFor(envB)).version, oldV, "B package version stays unchanged");
+      t.assertEq(packageVersionAt(t, packageRootFor(envB), "B package before update"), oldV, "B package version stays unchanged");
       t.assertEq(
         sha256File(nativeBinaryFor(envB, ctx.platformPackage)),
         ctx.artifacts.bin[oldV].sha256,

@@ -3,9 +3,24 @@ name: E2E Update
 # End-to-end verification of `ocr update` against real package managers:
 # real npm (with a local registry) on Linux, macOS and Windows, and real
 # Homebrew (with a temporary tap) on macOS.
+# Pull requests touching the update code keep the suite running after the
+# feature branch is merged and deleted.
 on:
   push:
     branches: [feat/ocr-update]
+  pull_request:
+    paths:
+      - 'bin/ocr.js'
+      - 'cmd/opencodereview/update_cmd.go'
+      - 'e2e/update/**'
+      - 'internal/update/**'
+      - 'package.json'
+      - 'scripts/install.js'
+      - 'scripts/platform.js'
+      - 'scripts/runtime.js'
+      - 'scripts/update.js'
+      - 'scripts/version.js'
+      - '.github/workflows/e2e-update.yml'
   workflow_dispatch:
 
 permissions:
@@ -41,6 +56,10 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
+
+      - name: Run harness self-checks
+        shell: bash
+        run: node e2e/update/harness.test.mjs
 
       - name: Run update E2E
         shell: bash

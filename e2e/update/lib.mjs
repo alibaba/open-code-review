@@ -66,7 +66,7 @@ function spawnCollect(command, args, options = {}) {
     const timer = setTimeout(() => {
       if (settled) return;
       settled = true;
-      killTree(child);
+      killTree(child, "SIGTERM", { detached: Boolean(options.detached) });
       resolve({
         code: null,
         signal: "TIMEOUT",
@@ -107,6 +107,7 @@ export function start(command, args, options = {}) {
     cwd: options.cwd,
     env: options.env,
     stdio: ["ignore", "pipe", "pipe"],
+    windowsVerbatimArguments: options.windowsVerbatimArguments,
     detached: options.detached,
   });
   const state = { stdout: "", stderr: "", child };
@@ -117,14 +118,24 @@ export function start(command, args, options = {}) {
     child.on("close", (code, signal) => resolve({ code, signal, error: null }));
   });
   state.done = done.then((result) => ({ ...state, ...result }));
-  state.kill = (signal = "SIGTERM") => killTree(child, signal);
+  state.kill = (signal = "SIGTERM") => killTree(child, signal, { detached: Boolean(options.detached) });
   return state;
 }
 
-export function killTree(child, signal = "SIGTERM") {
+// killTree terminates a child and its descendants. A detached child leads its
+// own process group, so signalling -pid reaches grandchildren such as npm's
+// node processes. For a non-detached child, -pid would be an unrelated group
+// (or the harness's own group), so only the child itself is signalled.
+export function killTree(child, signal = "SIGTERM", { detached = false } = {}) {
   if (!child || child.exitCode !== null || child.killed) return;
   if (process.platform === "win32") {
     spawn("taskkill", ["/pid", String(child.pid), "/T", "/F"], { stdio: "ignore" });
+    return;
+  }
+  if (!detached) {
+    try {
+      child.kill(signal);
+    } catch (_) {}
     return;
   }
   try {
@@ -191,9 +202,16 @@ export class LocalRegistry {
     this.packages = new Map();
     this.log = [];
     this.tarballHits = [];
-    this.behavior = { delayMs: 0, delayMatch: null, failCount: 0, failMatch: null, failPattern: null };
+    this.behavior = { delayMs: 0, delayMatch: null, failCount: 0, failMatch: null };
     this.server = null;
     this.url = null;
+  }
+
+  // addPackage embeds this.url in every packument, so the registry must be
+  // listening first. Fail loudly instead of emitting "null/-/tarballs/..." URLs.
+  requireUrl() {
+    if (!this.url) throw new Error("LocalRegistry.start() must be called before addPackage()");
+    return this.url;
   }
 
   addPackage(name, versions) {
@@ -206,7 +224,7 @@ export class LocalRegistry {
       doc.versions[version] = {
         ...manifest,
         dist: {
-          tarball: `${this.url}/-/tarballs/${manifest.__tarball}`,
+          tarball: `${this.requireUrl()}/-/tarballs/${manifest.__tarball}`,
           shasum: manifest.__shasum,
           integrity: manifest.__integrity,
         },
@@ -219,11 +237,11 @@ export class LocalRegistry {
   }
 
   setBehavior(behavior) {
-    this.behavior = { delayMs: 0, delayMatch: null, failCount: 0, failMatch: null, failPattern: null, ...behavior };
+    this.behavior = { delayMs: 0, delayMatch: null, failCount: 0, failMatch: null, ...behavior };
   }
 
   resetBehavior() {
-    this.behavior = { delayMs: 0, delayMatch: null, failCount: 0, failMatch: null, failPattern: null };
+    this.behavior = { delayMs: 0, delayMatch: null, failCount: 0, failMatch: null };
   }
 
   match(matcher, value) {
@@ -235,7 +253,14 @@ export class LocalRegistry {
 
   async handle(req, res) {
     const url = new URL(req.url, "http://127.0.0.1");
-    const pathname = decodeURIComponent(url.pathname);
+    let pathname;
+    try {
+      pathname = decodeURIComponent(url.pathname);
+    } catch (_) {
+      res.writeHead(400, { "content-type": "text/plain" });
+      res.end("malformed request path");
+      return;
+    }
     this.log.push(`${req.method} ${pathname}`);
     if (req.method !== "GET" && req.method !== "HEAD") {
       req.resume();
@@ -247,46 +272,18 @@ export class LocalRegistry {
     }
     if (pathname.startsWith("/-/tarballs/")) {
       const name = pathname.slice("/-/tarballs/".length);
-      this.tarballHits.push(name);
-      if (this.behavior.failCount > 0 && this.match(this.behavior.failMatch || this.behavior.failPattern, name)) {
-        this.behavior.failCount -= 1;
-        res.writeHead(500, { "content-type": "text/plain" });
-        res.end("injected registry failure");
-        return;
-      }
-      if (this.behavior.delayMs > 0 && this.match(this.behavior.delayMatch || this.behavior.delayPattern, name)) {
-        await sleep(this.behavior.delayMs);
-      }
-      const file = path.join(this.tarballDir, name);
-      if (fs.existsSync(file)) {
-        res.writeHead(200, { "content-type": "application/octet-stream" });
-        res.end(fs.readFileSync(file));
-      } else {
-        res.writeHead(404, { "content-type": "application/json" });
-        res.end('{"error":"tarball not found"}');
-      }
+      await this.serveFile(res, this.tarballDir, name, "injected registry failure", {
+        type: "application/json",
+        body: '{"error":"tarball not found"}',
+      });
       return;
     }
     if (pathname.startsWith("/brew/")) {
       const name = pathname.slice("/brew/".length);
-      this.tarballHits.push(name);
-      if (this.behavior.failCount > 0 && this.match(this.behavior.failMatch || this.behavior.failPattern, name)) {
-        this.behavior.failCount -= 1;
-        res.writeHead(500, { "content-type": "text/plain" });
-        res.end("injected download failure");
-        return;
-      }
-      if (this.behavior.delayMs > 0 && this.match(this.behavior.delayMatch || this.behavior.delayPattern, name)) {
-        await sleep(this.behavior.delayMs);
-      }
-      const file = path.join(this.brewDir, name);
-      if (fs.existsSync(file)) {
-        res.writeHead(200, { "content-type": "application/octet-stream" });
-        res.end(fs.readFileSync(file));
-      } else {
-        res.writeHead(404, { "content-type": "text/plain" });
-        res.end("not found");
-      }
+      await this.serveFile(res, this.brewDir, name, "injected download failure", {
+        type: "text/plain",
+        body: "not found",
+      });
       return;
     }
     if (pathname === "/-/ping") {
@@ -328,6 +325,30 @@ export class LocalRegistry {
     res.end(JSON.stringify(doc));
   }
 
+  // Serves one file from a local directory, applying the configured failure
+  // and delay injections. Both the npm tarball and Homebrew download endpoints
+  // share this path.
+  async serveFile(res, dir, name, failureText, notFound) {
+    this.tarballHits.push(name);
+    if (this.behavior.failCount > 0 && this.match(this.behavior.failMatch, name)) {
+      this.behavior.failCount -= 1;
+      res.writeHead(500, { "content-type": "text/plain" });
+      res.end(failureText);
+      return;
+    }
+    if (this.behavior.delayMs > 0 && this.match(this.behavior.delayMatch, name)) {
+      await sleep(this.behavior.delayMs);
+    }
+    const file = path.join(dir, name);
+    if (fs.existsSync(file)) {
+      res.writeHead(200, { "content-type": "application/octet-stream" });
+      res.end(fs.readFileSync(file));
+      return;
+    }
+    res.writeHead(404, { "content-type": notFound.type });
+    res.end(notFound.body);
+  }
+
   async start() {
     this.server = http.createServer((req, res) => {
       this.handle(req, res).catch((error) => {
@@ -342,7 +363,12 @@ export class LocalRegistry {
 
   async stop() {
     if (!this.server) return;
-    await new Promise((resolve) => this.server.close(resolve));
+    const server = this.server;
     this.server = null;
+    this.url = null;
+    // npm keeps HTTP connections alive, so close() alone can wait forever for
+    // idle keep-alive sockets to time out.
+    server.closeAllConnections?.();
+    await new Promise((resolve) => server.close(resolve));
   }
 }

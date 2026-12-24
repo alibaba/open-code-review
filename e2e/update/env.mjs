@@ -8,7 +8,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 
-import { PACKAGE_NAME, goTarget, outputOf, platformKey, run, runOnWindowsCmd, sha256File } from "./lib.mjs";
+import { PACKAGE_NAME, findOnPath, goTarget, outputOf, platformKey, run, runOnWindowsCmd, sha256File } from "./lib.mjs";
 
 export const MANUAL_URL = "https://open-codereview.ai/docs/installation";
 
@@ -21,8 +21,36 @@ export function basePath() {
   return process.env.PATH || process.env.Path || "";
 }
 
+// Windows environment names are case-insensitive, but a plain object copied
+// from process.env can keep a key that differs from the override only by case.
+// Delete such variants so the sandbox override is the value the child sees.
+function setEnvValue(env, name, value) {
+  if (process.platform === "win32") {
+    const lower = name.toLowerCase();
+    for (const key of Object.keys(env)) {
+      if (key !== name && key.toLowerCase() === lower) delete env[key];
+    }
+  }
+  env[name] = value;
+}
+
+function deleteEnvValue(env, name) {
+  if (process.platform === "win32") {
+    const lower = name.toLowerCase();
+    for (const key of Object.keys(env)) {
+      if (key.toLowerCase() === lower) delete env[key];
+    }
+    return;
+  }
+  delete env[name];
+}
+
 export function withEnvPath(env, parts) {
   const value = parts.filter(Boolean).join(path.delimiter);
+  if (process.platform === "win32") {
+    setEnvValue(env, "PATH", value);
+    return env;
+  }
   env.PATH = value;
   env.Path = value;
   return env;
@@ -30,22 +58,22 @@ export function withEnvPath(env, parts) {
 
 export function npmBaseEnv(ctx, { name, home, prefix, pathExtra }) {
   const env = { ...process.env };
+  deleteEnvValue(env, "OCR_NO_UPDATE");
+  deleteEnvValue(env, "OCR_UPDATE_INTERVAL");
   withEnvPath(env, [...pathExtra, path.dirname(process.execPath), basePath()]);
-  env.HOME = home;
-  env.USERPROFILE = home;
-  env.OCR_HOME = path.join(home, ".opencodereview");
-  env.npm_config_registry = ctx.registry.url;
-  env.npm_config_cache = path.join(ctx.workDir, "caches", name);
-  env.npm_config_audit = "false";
-  env.npm_config_fund = "false";
-  env.npm_config_update_notifier = "false";
-  env.npm_config_progress = "false";
-  env.npm_config_fetch_retries = "0";
-  env.npm_config_loglevel = "warn";
-  if (prefix) env.npm_config_prefix = prefix;
-  else delete env.npm_config_prefix;
-  delete env.OCR_NO_UPDATE;
-  delete env.OCR_UPDATE_INTERVAL;
+  setEnvValue(env, "HOME", home);
+  setEnvValue(env, "USERPROFILE", home);
+  setEnvValue(env, "OCR_HOME", path.join(home, ".opencodereview"));
+  setEnvValue(env, "npm_config_registry", ctx.registry.url);
+  setEnvValue(env, "npm_config_cache", path.join(ctx.workDir, "caches", name));
+  setEnvValue(env, "npm_config_audit", "false");
+  setEnvValue(env, "npm_config_fund", "false");
+  setEnvValue(env, "npm_config_update_notifier", "false");
+  setEnvValue(env, "npm_config_progress", "false");
+  setEnvValue(env, "npm_config_fetch_retries", "0");
+  setEnvValue(env, "npm_config_loglevel", "warn");
+  if (prefix) setEnvValue(env, "npm_config_prefix", prefix);
+  else deleteEnvValue(env, "npm_config_prefix");
   return env;
 }
 
@@ -167,20 +195,7 @@ export function readPackageJson(dir) {
 }
 
 export function findOnPathFromEnv(name, env) {
-  const pathValue = env.PATH || env.Path || "";
-  const extensions = process.platform === "win32"
-    ? (env.PATHEXT || ".COM;.EXE;.BAT;.CMD").split(";").filter(Boolean)
-    : [""];
-  for (const dir of String(pathValue).split(path.delimiter)) {
-    if (!dir) continue;
-    for (const ext of extensions) {
-      const candidate = path.join(dir, name + ext);
-      try {
-        if (fs.statSync(candidate).isFile()) return candidate;
-      } catch (_) {}
-    }
-  }
-  return null;
+  return findOnPath(name, env.PATH || env.Path || "", env.PATHEXT || "");
 }
 
 // execCmd runs one command, going through cmd.exe on Windows so npm and ocr
@@ -196,11 +211,6 @@ export async function installGlobal(t, target, version) {
   const result = await execCmd(t, npm, ["install", "-g", `${PACKAGE_NAME}@${version}`], target.env, { timeout: 180000 });
   t.assertEq(result.code, 0, `npm install -g ${PACKAGE_NAME}@${version} exit code`);
   return result;
-}
-
-export async function uninstallGlobal(t, target) {
-  const npm = findOnPathFromEnv("npm", target.env);
-  return execCmd(t, npm, ["uninstall", "-g", PACKAGE_NAME], target.env, { timeout: 120000 });
 }
 
 export async function ocrExec(t, target, args, options = {}) {
@@ -257,7 +267,6 @@ export async function buildArtifacts(ctx) {
     bin: {},
     npm: {},
     brew: {},
-    manifests: { main: {}, platform: {} },
   };
 
   const npmToolEnv = npmBaseEnv(ctx, {
@@ -320,7 +329,7 @@ export async function buildArtifacts(ctx) {
     fs.mkdirSync(path.join(mainStage, "bin"), { recursive: true });
     fs.mkdirSync(path.join(mainStage, "scripts"), { recursive: true });
     fs.copyFileSync(path.join(repoRoot, "bin", "ocr.js"), path.join(mainStage, "bin", "ocr.js"));
-    for (const script of ["install.js", "update.js", "version.js", "platform.js"]) {
+    for (const script of ["install.js", "runtime.js", "update.js", "version.js", "platform.js"]) {
       fs.copyFileSync(path.join(repoRoot, "scripts", script), path.join(mainStage, "scripts", script));
     }
     const imgs = path.join(repoRoot, "imgs");

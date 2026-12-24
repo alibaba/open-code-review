@@ -12,21 +12,34 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 
-import { LocalRegistry, REPO_ROOT, outputOf, rmrf, run, runOnWindowsCmd } from "./lib.mjs";
+import { LocalRegistry, REPO_ROOT, rmrf, run, runOnWindowsCmd } from "./lib.mjs";
 import { buildArtifacts } from "./env.mjs";
 import { npmScenarios } from "./npm.mjs";
 import { brewScenarios, initBrew, multiScenarios } from "./brew.mjs";
 
-function parseArgs(argv) {
+export const SUITES = ["auto", "npm", "brew", "multi", "all"];
+
+function optionValue(argv, index, flag) {
+  const value = argv[index];
+  if (value === undefined) throw new Error(`missing value for ${flag}`);
+  return value;
+}
+
+export function parseArgs(argv) {
   const args = { suite: "auto", old: "1.15.0", new: "1.16.0", workDir: null, only: null };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
-    if (arg === "--suite") args.suite = argv[++i];
-    else if (arg === "--old") args.old = argv[++i];
-    else if (arg === "--new") args.new = argv[++i];
-    else if (arg === "--work-dir") args.workDir = argv[++i];
-    else if (arg === "--only") args.only = argv[++i];
+    if (arg === "--suite") {
+      args.suite = optionValue(argv, ++i, arg);
+      if (!SUITES.includes(args.suite)) {
+        throw new Error(`unknown suite: ${args.suite} (expected ${SUITES.join("|")})`);
+      }
+    } else if (arg === "--old") args.old = optionValue(argv, ++i, arg);
+    else if (arg === "--new") args.new = optionValue(argv, ++i, arg);
+    else if (arg === "--work-dir") args.workDir = optionValue(argv, ++i, arg);
+    else if (arg === "--only") args.only = optionValue(argv, ++i, arg);
     else if (arg === "--help" || arg === "-h") {
       process.stdout.write(
         "Usage: node e2e/update/run.mjs [--suite auto|npm|brew|multi|all] [--old 1.15.0] [--new 1.16.0] [--work-dir DIR] [--only SUBSTRING]\n"
@@ -44,7 +57,46 @@ function brewAvailable() {
   return ["/opt/homebrew/bin/brew", "/usr/local/bin/brew"].some((candidate) => fs.existsSync(candidate));
 }
 
-async function executeScenario(spec, dirs, results) {
+function scenarioSuites(suite, brew) {
+  const suites = [];
+  if (suite === "auto" || suite === "all" || suite === "npm") suites.push("npm");
+  if (suite === "all" || suite === "brew") suites.push("brew");
+  if (suite === "all" || suite === "multi") suites.push("multi");
+  if (suite === "auto" && brew) suites.push("brew", "multi");
+  return suites;
+}
+
+export function selectScenarios(args, ctx, brew) {
+  const suites = scenarioSuites(args.suite, brew);
+  let scenarios = [];
+  if (suites.includes("npm")) scenarios = scenarios.concat(npmScenarios(ctx));
+  if (suites.includes("brew") || suites.includes("multi")) {
+    if (!brew) {
+      process.stdout.write("Homebrew is not available on this runner; skipping brew/multi suites.\n");
+    } else {
+      if (suites.includes("brew")) scenarios = scenarios.concat(brewScenarios(ctx));
+      if (suites.includes("multi")) scenarios = scenarios.concat(multiScenarios(ctx));
+    }
+  }
+  if (args.only) scenarios = scenarios.filter((spec) => spec.id.includes(args.only));
+  return scenarios;
+}
+
+// A run that executes no scenario must never look green: a typo in --only or
+// --suite, or a brew/multi selection on a host without Homebrew, otherwise
+// writes "0 passed, 0 failed" and exits 0.
+export function requireScenarios(args, scenarios) {
+  if (scenarios.length === 0) {
+    throw new Error(
+      `no scenarios selected (suite=${args.suite}, only=${args.only || "none"}); ` +
+        "check --suite/--only, and note brew/multi scenarios require Homebrew"
+    );
+  }
+  return scenarios;
+}
+
+async function executeScenario(spec, ctx, results) {
+  const dirs = ctx.dirs;
   const record = {
     id: spec.id,
     suite: spec.suite,
@@ -115,6 +167,10 @@ async function executeScenario(spec, dirs, results) {
     record.status = "FAIL";
     record.error = error.message;
     push(`FAIL: ${error.message}`);
+  } finally {
+    // Injected registry behavior set by a failing scenario must not leak into
+    // the scenarios that follow.
+    ctx.registry.resetBehavior();
   }
   record.durationMs = Date.now() - started;
   push(`${record.status}: ${spec.id} (${record.assertions} assertions, ${record.durationMs}ms)`);
@@ -179,52 +235,44 @@ async function main() {
   };
   for (const dir of [workDir, dirs.results, dirs.logs, dirs.captures]) fs.mkdirSync(dir, { recursive: true });
 
-  const registry = new LocalRegistry({
-    tarballDir: path.join(workDir, "tgz"),
-    brewDir: path.join(workDir, "brew"),
-  });
-  await registry.start();
-
   const ctx = {
     repoRoot: REPO_ROOT,
     workDir,
     dirs,
     oldVersion: args.old,
     newVersion: args.new,
-    registry,
+    registry: null,
     artifacts: null,
   };
-  process.stdout.write(`Building old=${args.old} and new=${args.new} artifacts for ${process.platform}/${process.arch}...\n`);
-  ctx.artifacts = await buildArtifacts(ctx);
-  ctx.platformPackage = ctx.artifacts.platformPackage;
-  process.stdout.write(`Built binaries and packages under ${workDir}\n`);
-
   const brew = brewAvailable() && initBrew(ctx);
-  const suites = [];
-  if (args.suite === "auto" || args.suite === "all" || args.suite === "npm") suites.push("npm");
-  if (args.suite === "all" || args.suite === "brew") suites.push("brew");
-  if (args.suite === "all" || args.suite === "multi") suites.push("multi");
-  if (args.suite === "auto" && brew) suites.push("brew", "multi");
+  // Validate the selection before building artifacts so an empty run fails
+  // fast instead of reporting a green run that executed nothing.
+  const scenarios = requireScenarios(args, selectScenarios(args, ctx, brew));
 
-  let scenarios = [];
-  if (suites.includes("npm")) scenarios = scenarios.concat(npmScenarios(ctx));
-  if (suites.includes("brew") || suites.includes("multi")) {
-    if (!brew) {
-      process.stdout.write("Homebrew is not available on this runner; skipping brew/multi suites.\n");
-    } else {
-      if (suites.includes("brew")) scenarios = scenarios.concat(brewScenarios(ctx));
-      if (suites.includes("multi")) scenarios = scenarios.concat(multiScenarios(ctx));
-    }
-  }
-  if (args.only) scenarios = scenarios.filter((spec) => spec.id.includes(args.only));
-
+  const registry = new LocalRegistry({
+    tarballDir: path.join(workDir, "tgz"),
+    brewDir: path.join(workDir, "brew"),
+  });
+  ctx.registry = registry;
+  await registry.start();
   const results = [];
-  for (const spec of scenarios) {
-    await executeScenario(spec, dirs, results);
+  let summary;
+  try {
+    process.stdout.write(`Building old=${args.old} and new=${args.new} artifacts for ${process.platform}/${process.arch}...\n`);
+    ctx.artifacts = await buildArtifacts(ctx);
+    ctx.platformPackage = ctx.artifacts.platformPackage;
+    process.stdout.write(`Built binaries and packages under ${workDir}\n`);
+
+    for (const spec of scenarios) {
+      await executeScenario(spec, ctx, results);
+    }
+    summary = writeSummary(dirs, ctx, results);
+    fs.writeFileSync(path.join(dirs.results, "registry-requests.log"), registry.log.join("\n") + "\n");
+  } finally {
+    // Release the local registry even when artifact building or a scenario
+    // throws, instead of relying on the process exit path to tear it down.
+    await registry.stop();
   }
-  await registry.stop();
-  const summary = writeSummary(dirs, ctx, results);
-  fs.writeFileSync(path.join(dirs.results, "registry-requests.log"), registry.log.join("\n") + "\n");
   process.stdout.write(`\n${summary.passed} passed, ${summary.failed} failed. Results: ${dirs.results}\n`);
   if (summary.failed > 0) {
     process.stdout.write("Failed scenarios:\n");
@@ -235,9 +283,14 @@ async function main() {
   }
 }
 
-main().catch((error) => {
-  process.stderr.write(`E2E harness failed: ${error && (error.stack || error.message)}\n`);
-  // Exit explicitly so a registry server or spawned child cannot keep the job
-  // alive after a fatal harness error.
-  process.exit(1);
-});
+const invokedDirectly =
+  Boolean(process.argv[1]) && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+
+if (invokedDirectly) {
+  main().catch((error) => {
+    process.stderr.write(`E2E harness failed: ${error && (error.stack || error.message)}\n`);
+    // Exit explicitly so a registry server or spawned child cannot keep the job
+    // alive after a fatal harness error.
+    process.exit(1);
+  });
+}
