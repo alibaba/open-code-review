@@ -14,6 +14,7 @@ import {
   basePath,
   binDirFor,
   createNpmTarget,
+  findOnPathFromEnv,
   installGlobal,
   nativeBinaryFor,
   ocrExec,
@@ -27,7 +28,9 @@ import {
 } from "./env.mjs";
 
 function lockPathFor(target) {
-  return path.join(target.home, ".opencodereview", "update.lock");
+  // The product resolves its state dir from OCR_HOME first; use the same value
+  // the child actually receives instead of re-deriving it from home.
+  return path.join(target.env.OCR_HOME || path.join(target.home, ".opencodereview"), "update.lock");
 }
 
 function startOcr(target, args, env) {
@@ -110,11 +113,13 @@ export function npmScenarios(ctx) {
         ctx.artifacts.bin[newV].sha256,
         "new native binary hash"
       );
-      t.assertEq(
-        target.ocrPath,
-        path.join(binDirFor(target), process.platform === "win32" ? "ocr.cmd" : "ocr"),
-        "same npm bin entry point"
-      );
+      const resolvedOcr = findOnPathFromEnv("ocr", target.env);
+      t.assert(Boolean(resolvedOcr), "ocr still resolves on PATH after update");
+      const sameEntry =
+        process.platform === "win32"
+          ? String(resolvedOcr).toLowerCase() === target.ocrPath.toLowerCase()
+          : resolvedOcr === target.ocrPath;
+      t.assert(sameEntry, "same npm bin entry point");
       await pathEvidence(t, target.env);
     },
   });
@@ -336,8 +341,12 @@ export function npmScenarios(ctx) {
       t.assert(Boolean(lockSeen), "first update acquired the lock before the second started");
       t.log(`lock while first runs: ${fs.readFileSync(lockFile, "utf8").trim()}`);
       const second = startOcr(target, ["update"], target.env);
-      const [r1, r2] = await Promise.all([first.done, second.done]);
+      const [r1, r2] = await Promise.all([
+        waitForExit(first, 60000, "first concurrent update"),
+        waitForExit(second, 60000, "second concurrent update"),
+      ]);
       ctx.registry.resetBehavior();
+      t.assert(!r1.timedOut && !r2.timedOut, "both concurrent updates exited within the timeout");
       for (const [label, result] of [["first", r1], ["second", r2]]) {
         t.log(`$ ocr update (${label}, pid ${result.child?.pid || "?"})`);
         if (result.stdout) t.log(String(result.stdout).trimEnd());
@@ -371,7 +380,7 @@ export function npmScenarios(ctx) {
       const first = await ocrExec(t, target, ["update"]);
       ctx.registry.resetBehavior();
       t.assertEq(first.code, 1, "failed update exit code");
-      t.assertMatch(first.stderr, "npm install -g " + PACKAGE_NAME + "@latest failed", "failure names npm install");
+      t.assertMatch(first.stderr, "npm install -g " + PACKAGE_NAME + "@" + newV + " failed", "failure names npm install");
       t.assertMatch(first.stderr, `Update it manually: ${MANUAL_URL}`, "failure gives manual instructions");
       t.assert(!fs.existsSync(lockPathFor(target)), "lock released after failed update");
       const afterFail = await ocrVersion(t, target);
@@ -413,7 +422,10 @@ export function npmScenarios(ctx) {
       // assertion when the process group does not exit.
       const interrupted = await waitForExit(running, 20000, "interrupted update");
       ctx.registry.resetBehavior();
-      t.assert(!interrupted.timedOut, "interrupted update exited after SIGTERM");
+      t.assert(
+        !interrupted.timedOut && interrupted.signal !== "TIMEOUT",
+        "interrupted update exited after SIGTERM"
+      );
       t.log(`interrupted pid ${running.child?.pid || "?"} exited code=${interrupted.code} signal=${interrupted.signal}`);
       if (fs.existsSync(lockFile)) t.log(`stale lock after interrupt: ${fs.readFileSync(lockFile, "utf8").trim()}`);
       const afterInterrupt = await ocrVersion(t, target);

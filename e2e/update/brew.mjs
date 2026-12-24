@@ -9,7 +9,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { outputOf, run, sha256File, start, waitFor } from "./lib.mjs";
+import { outputOf, run, sha256File, start, waitFor, waitForExit } from "./lib.mjs";
 import {
   MANUAL_URL,
   basePath,
@@ -119,6 +119,9 @@ async function writeFormula(t, ctx, env, version) {
 }
 
 async function ensureTap(t, ctx, env) {
+  // Re-tapping replaces the tap checkout, so a cached path from an earlier
+  // scenario would point at a removed directory.
+  ctx.brew.tapRepo = null;
   await run(ctx.brew.bin, ["untap", ctx.brew.tapName], { env }).catch(() => {});
   const source = ctx.brew.sourceDir;
   fs.rmSync(source, { recursive: true, force: true });
@@ -374,7 +377,11 @@ export function brewScenarios(ctx) {
       const lockSeen = await waitFor(() => fs.existsSync(lockFile), 15000, 50);
       t.assert(Boolean(lockSeen), "first brew update acquired its lock before the second started");
       const second = start(target.ocrPath, ["update"], { env, detached: true });
-      const [r1, r2] = await Promise.all([first.done, second.done]);
+      const [r1, r2] = await Promise.all([
+        waitForExit(first, 180000, "first concurrent Homebrew update"),
+        waitForExit(second, 180000, "second concurrent Homebrew update"),
+      ]);
+      t.assert(!r1.timedOut && !r2.timedOut, "both concurrent Homebrew updates exited within the timeout");
       for (const [label, result] of [["first", r1], ["second", r2]]) {
         t.log(`$ ocr update (${label}, pid ${result.child?.pid || "?"})`);
         if (result.stdout) t.log(String(result.stdout).trimEnd());

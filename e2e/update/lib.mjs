@@ -54,7 +54,10 @@ export function quoteWinToken(value) {
 // cmd.exe is resolved from the system directory rather than PATH so a cmd.exe
 // in the working directory cannot be picked up.
 function windowsComspec() {
-  if (process.env.ComSpec) return process.env.ComSpec;
+  // Trust an inherited ComSpec only when it is an absolute path to a real
+  // file; a relative value like "cmd.exe" would be resolved through PATH/cwd.
+  const configured = process.env.ComSpec;
+  if (configured && path.isAbsolute(configured) && fs.existsSync(configured)) return configured;
   const systemRoot = process.env.SystemRoot || process.env.windir || "C:\\Windows";
   return path.win32.join(systemRoot, "System32", "cmd.exe");
 }
@@ -135,17 +138,19 @@ export function start(command, args, options = {}) {
 // node processes. For a non-detached child, -pid would be an unrelated group
 // (or the harness's own group), so only the child itself is signalled.
 export function killTree(child, signal = "SIGTERM", { detached = false } = {}) {
-  // Only an exited child is skipped. `killed` merely records that a signal was
-  // sent to the direct child; it says nothing about descendants, so gating the
-  // detached/process-group path on it would leave npm's grandchildren alive.
-  if (!child || child.exitCode !== null || child.signalCode !== null) return;
+  if (!child) return;
   if (process.platform === "win32") {
-    // Run taskkill synchronously: the asynchronous spawn let cmd.exe exit (and
-    // `done` resolve) while npm's node grandchildren were still terminating,
-    // so the next scenario step could observe a half-removed package.
-    spawnSync("taskkill", ["/pid", String(child.pid), "/T", "/F"], { stdio: "ignore" });
+    // taskkill /T reaps descendants even after cmd.exe itself has exited, and
+    // it is harmless when the tree is already gone, so do not gate it on the
+    // direct child's exit state. Run it synchronously: the asynchronous spawn
+    // let cmd.exe exit (and `done` resolve) while npm's node grandchildren were
+    // still terminating, so the next step could observe a half-removed package.
+    if (child.pid) spawnSync("taskkill", ["/pid", String(child.pid), "/T", "/F"], { stdio: "ignore" });
     return;
   }
+  // Elsewhere only an exited child is skipped; `killed` merely records that a
+  // signal was sent to the direct child and says nothing about descendants.
+  if (child.exitCode !== null || child.signalCode !== null) return;
   if (!detached) {
     try {
       child.kill(signal);
@@ -177,7 +182,12 @@ export async function waitForExit(state, timeoutMs = 15000, label = "process") {
       });
     }, timeoutMs);
   });
-  const result = await Promise.race([state.done, timeout]);
+  // Normalize the completed result so callers can always test `timedOut`
+  // instead of relying on a property that only the timeout branch carries.
+  const result = await Promise.race([
+    state.done.then((value) => ({ ...value, timedOut: false })),
+    timeout,
+  ]);
   if (timer) clearTimeout(timer);
   return result;
 }

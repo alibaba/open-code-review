@@ -20,6 +20,9 @@ func TestParseVersionOutput(t *testing.T) {
 		{"untagged build version", "open-code-review v0.0.0-abc1234 (abc1234) linux/amd64\n", "0.0.0-abc1234", true},
 		{"dev build", "open-code-review dev (abc) linux/amd64\n", "", false},
 		{"overflowing core version", "open-code-review v99999999999999999999.0.0 (abc) linux/amd64\n", "", false},
+		// A longer token must not be accepted as a prefix of this build.
+		{"four-part version token", "open-code-review v1.15.0.4 (abc) linux/amd64\n", "", false},
+		{"garbage suffix after version", "open-code-review v1.15.0garbage (abc) linux/amd64\n", "", false},
 		{"unrelated output", "no version here\n", "", false},
 		{"empty", "", "", false},
 	}
@@ -39,7 +42,18 @@ func TestParseStableVersion(t *testing.T) {
 			t.Errorf("parseStableVersion(%q) = %q, %v; want %q, true", valid, got, ok, valid)
 		}
 	}
-	for _, invalid := range []string{"", "dev", "v1.15.0", "1.15", "1.15.0 extra", "99999999999999999999.0.0"} {
+	// Homebrew reports a formula revision as a "_N" suffix; it is stripped
+	// before parsing so the normalized stable version compares with the binary.
+	for _, tt := range []struct{ raw, want string }{
+		{"1.15.0_1", "1.15.0"},
+		{"1.15.0-rc.1_2", "1.15.0-rc.1"},
+		{"1.15.0+build.7_1", "1.15.0+build.7"},
+	} {
+		if got, ok := parseStableVersion(tt.raw); !ok || got != tt.want {
+			t.Errorf("parseStableVersion(%q) = %q, %v; want %q, true", tt.raw, got, ok, tt.want)
+		}
+	}
+	for _, invalid := range []string{"", "dev", "v1.15.0", "1.15", "1.15.0 extra", "99999999999999999999.0.0", "1.15.0_", "1.15.0_x"} {
 		if got, ok := parseStableVersion(invalid); ok {
 			t.Errorf("parseStableVersion(%q) = %q, true; want false", invalid, got)
 		}

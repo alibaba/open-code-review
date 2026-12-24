@@ -10,7 +10,7 @@ import (
 )
 
 var (
-	versionOutputRE = regexp.MustCompile(`(?m)^open-code-review\s+v?([0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?)`)
+	versionOutputRE = regexp.MustCompile(`(?m)^open-code-review\s+v?([0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?)(?:\s|$)`)
 	versionRE       = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$`)
 	devVersionRE    = regexp.MustCompile(`(?m)^open-code-review\s+dev(?:\s|$)`)
 )
@@ -36,6 +36,13 @@ func parseVersionOutput(output string) (string, bool) {
 
 func parseStableVersion(raw string) (string, bool) {
 	raw = strings.TrimSpace(raw)
+	// Homebrew reports the formula revision as a "_N" suffix (for example
+	// "1.15.0_1" for a bottle rebuild). It is not part of the semver version
+	// the binary reports, so strip it before validating and comparing; the
+	// returned version is the normalized semver string.
+	if i := strings.LastIndex(raw, "_"); i > 0 && i+1 < len(raw) && allDigits(raw[i+1:]) {
+		raw = raw[:i]
+	}
 	if !versionRE.MatchString(raw) {
 		return "", false
 	}
@@ -43,6 +50,18 @@ func parseStableVersion(raw string) (string, bool) {
 		return "", false
 	}
 	return raw, true
+}
+
+func allDigits(value string) bool {
+	if value == "" {
+		return false
+	}
+	for i := 0; i < len(value); i++ {
+		if value[i] < '0' || value[i] > '9' {
+			return false
+		}
+	}
+	return true
 }
 
 // greaterVersion reports whether a is a newer release than b.

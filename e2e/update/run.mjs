@@ -169,8 +169,11 @@ async function executeScenario(spec, ctx, results) {
     push(`FAIL: ${error.message}`);
   } finally {
     // Injected registry behavior set by a failing scenario must not leak into
-    // the scenarios that follow.
-    ctx.registry.resetBehavior();
+    // the scenarios that follow. Cleanup must never lose the scenario record:
+    // a throwing reset is swallowed so the result is still written below.
+    try {
+      ctx.registry.resetBehavior();
+    } catch (_) {}
   }
   record.durationMs = Date.now() - started;
   push(`${record.status}: ${spec.id} (${record.assertions} assertions, ${record.durationMs}ms)`);

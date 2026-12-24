@@ -455,7 +455,7 @@ func Run(opts Options) error {
 		}
 		return fmt.Errorf("could not determine which %s version(s) Homebrew has installed; nothing was changed.\n%v\nUpdate it manually: %s", formulaName, err, ManualInstructionsURL)
 	}
-	if layout.version != "" && !containsString(installed, layout.version) {
+	if layout.version != "" && !containsVersion(installed, layout.version) {
 		writeHeader(opts.Stdout, probe.version, "unknown")
 		return fmt.Errorf("Homebrew reports installed %s version(s) %s, not the %s from this executable; nothing was changed.\nUpdate it manually: %s", formulaName, strings.Join(installed, ", "), layout.version, ManualInstructionsURL)
 	}
@@ -499,7 +499,9 @@ func Run(opts Options) error {
 		fmt.Fprintf(opts.Stdout, "Successfully updated OpenCodeReview from v%s to v%s.\n", probe.version, updated.version)
 		return nil
 	}
-	if updated.version != probe.version {
+	// Compare semantically: a rebuild that reports the same version with
+	// different build metadata (semver-equivalent) is a no-op, not a failure.
+	if cmp, ok := compareVersions(updated.version, probe.version); !ok || cmp != 0 {
 		return fmt.Errorf("brew upgrade %s finished, but `%s version` changed from v%s to v%s, which is not an upgrade; verify the installation.\nUpdate it manually: %s", formulaName, entry, probe.version, updated.version, ManualInstructionsURL)
 	}
 
@@ -512,7 +514,7 @@ func Run(opts Options) error {
 	if outdated || greaterVersion(stable, probe.version) {
 		return fmt.Errorf("Homebrew reports v%s is available, but `%s version` still reports v%s after `brew upgrade`; the update could not be verified.\nRun `brew update && brew upgrade %s`, then run `ocr update` again.\nUpdate it manually: %s", stable, entry, probe.version, formulaName, ManualInstructionsURL)
 	}
-	if stable == probe.version {
+	if cmp, ok := compareVersions(stable, probe.version); ok && cmp == 0 {
 		fmt.Fprintf(opts.Stdout, "OpenCodeReview is already up to date (v%s).\n", probe.version)
 	} else {
 		fmt.Fprintf(opts.Stdout, "OpenCodeReview is already up to date (v%s; Homebrew's stable version is v%s).\n", probe.version, stable)
@@ -520,9 +522,20 @@ func Run(opts Options) error {
 	return nil
 }
 
-func containsString(values []string, want string) bool {
+// containsVersion compares installed versions against the keg version. A
+// Homebrew revision suffix ("1.15.0_1") is ignored, because the keg path and
+// brew list --versions may report the revision while the executable reports the
+// plain semantic version.
+func containsVersion(values []string, want string) bool {
+	wantNorm, wantOK := parseStableVersion(want)
 	for _, value := range values {
 		if value == want {
+			return true
+		}
+		if !wantOK {
+			continue
+		}
+		if norm, ok := parseStableVersion(value); ok && norm == wantNorm {
 			return true
 		}
 	}

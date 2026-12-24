@@ -29,7 +29,7 @@ function parseArgs(argv) {
     const arg = argv[i];
     if (arg === "--dir") {
       const value = argv[++i];
-      if (!value) throw new Error("missing value for --dir");
+      if (value === undefined) throw new Error("missing value for --dir");
       args.dir = value;
     } else if (arg === "--png") {
       args.png = true;

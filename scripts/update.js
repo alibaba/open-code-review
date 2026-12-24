@@ -76,7 +76,10 @@ function isProcessAlive(pid) {
 function readLockHolderAt(file, now = Date.now()) {
   try {
     const stat = fs.statSync(file);
-    const pid = parseInt(fs.readFileSync(file, "utf8").trim(), 10);
+    const text = fs.readFileSync(file, "utf8").trim();
+    // Use the same strict decimal check as lockOwnedByCurrentProcessAt, so a
+    // corrupted lock like "123garbage" is not treated as pid 123.
+    const pid = /^\d+$/.test(text) ? parseInt(text, 10) : NaN;
     return {
       pid: Number.isInteger(pid) && pid > 0 ? pid : null,
       ageMs: Math.max(0, now - stat.mtimeMs),
@@ -707,12 +710,16 @@ function runExplicitUpdate(options = {}) {
       write("Updating OpenCodeReview via npm...");
     }
     write("");
-    const result = run(install.npm, ["install", "-g", `${pkgName}@latest`], { timeout: 120000 });
+    // Pin the install to the exact version that was resolved and compared,
+    // so a newer publish between the view and install calls cannot change what
+    // gets installed or verified.
+    const installSpec = `${pkgName}@${latest}`;
+    const result = run(install.npm, ["install", "-g", installSpec], { timeout: 120000 });
     if (commandFailed(result)) {
       return fail([
         repair
-          ? `npm install -g ${pkgName}@latest failed, so the broken installation was not repaired.`
-          : `npm install -g ${pkgName}@latest failed; the update could not be verified.`,
+          ? `npm install -g ${installSpec} failed, so the broken installation was not repaired.`
+          : `npm install -g ${installSpec} failed; the update could not be verified.`,
         failureOutput(result),
         `Update it manually: ${MANUAL_INSTRUCTIONS_URL}`,
       ].filter(Boolean));
@@ -726,7 +733,7 @@ function runExplicitUpdate(options = {}) {
         return 0;
       }
       return fail([
-        `npm install -g ${pkgName}@latest finished, but \`ocr version\` reports ${verified.version ? `v${verified.version}` : "no parseable version"} instead of v${current.version}; the installation could not be repaired.`,
+        `npm install -g ${installSpec} finished, but \`ocr version\` reports ${verified.version ? `v${verified.version}` : "no parseable version"} instead of v${current.version}; the installation could not be repaired.`,
         verified.version ? "" : verified.output,
         "Run \`ocr version\` to check the installation.",
         `Update it manually: ${MANUAL_INSTRUCTIONS_URL}`,
@@ -739,7 +746,7 @@ function runExplicitUpdate(options = {}) {
     }
 
     return fail([
-      `npm install -g ${pkgName}@latest finished, but \`ocr version\` reports ${verified.version ? `v${verified.version}` : "no parseable version"} instead of v${latest}; the update could not be verified.`,
+      `npm install -g ${installSpec} finished, but \`ocr version\` reports ${verified.version ? `v${verified.version}` : "no parseable version"} instead of v${latest}; the update could not be verified.`,
       verified.version ? "" : verified.output,
       "Run \`ocr version\` to check the installation.",
       `Update it manually: ${MANUAL_INSTRUCTIONS_URL}`,

@@ -190,7 +190,7 @@ function createFakeNpmRunner(fixture, options = {}) {
       command === fixture.npm &&
       args[0] === "install" &&
       args[1] === "-g" &&
-      args[2] === UPDATE_PACKAGE + "@latest"
+      args[2] === UPDATE_PACKAGE + "@" + state.target
     ) {
       state.installCalls += 1;
       if (options.installFails) return fail("install failed", 1, "npm ERR! EACCES\n");
@@ -245,7 +245,7 @@ function testNpmUpdateSuccess() {
   assert.strictEqual(result.state.installCalls, 1);
   const install = result.calls.filter(([command, ...args]) => command === fixture.npm && args[0] === "install");
   assert.strictEqual(install.length, 1);
-  assert.deepStrictEqual(install[0].slice(1), ["install", "-g", UPDATE_PACKAGE + "@latest"]);
+  assert.deepStrictEqual(install[0].slice(1), ["install", "-g", UPDATE_PACKAGE + "@1.15.0"]);
   const versionCalls = result.calls.filter(([command, ...args]) => command === process.execPath && args[1] === "version");
   assert.strictEqual(versionCalls.length, 2, "current and verified versions come from the entry point");
   // Every probe is bounded and marked so the launcher cannot re-enter the
@@ -331,7 +331,7 @@ function testNpmUpdateFailures() {
   const installFixture = createNpmUpdateFixture();
   const installFailed = runUpdateWithFake(installFixture, { installFails: true });
   assert.strictEqual(installFailed.code, 1);
-  assert.ok(installFailed.stderr.includes("npm install -g @alibaba-group/open-code-review@latest failed"));
+  assert.ok(installFailed.stderr.includes("npm install -g @alibaba-group/open-code-review@1.15.0 failed"));
   assert.ok(installFailed.stderr.includes("npm ERR! EACCES"));
   assert.ok(installFailed.stderr.includes("Update it manually: " + UPDATE_MANUAL_URL));
   assert.strictEqual(fs.existsSync(path.join(installFixture.home, ".opencodereview", "update.lock")), false);
@@ -1017,7 +1017,7 @@ async function runUpdateLauncherIntegrationTests(fixture) {
   assert.strictEqual(fs.readFileSync(fixture.versionFile, "utf8"), "1.15.0");
   assert.deepStrictEqual(
     fs.readFileSync(fixture.installLog, "utf8").trim().split("\n"),
-    ["install -g @alibaba-group/open-code-review@latest"]
+    ["install -g @alibaba-group/open-code-review@1.15.0"]
   );
   assert.strictEqual(
     fs.existsSync(path.join(stateDir, "last-update-check")),

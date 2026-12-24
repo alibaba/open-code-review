@@ -388,6 +388,11 @@ func TestRunHomebrewAlreadyUpToDate(t *testing.T) {
 			info:         CommandResult{Stdout: brewInfoJSON("1.14.0", false)},
 			wantUpToDate: []string{"OpenCodeReview is already up to date (v1.15.0; Homebrew's stable version is v1.14.0)."},
 		},
+		{
+			name:         "revisioned stable version",
+			info:         CommandResult{Stdout: brewInfoJSON("1.15.0_1", false)},
+			wantUpToDate: []string{"OpenCodeReview is already up to date (v1.15.0)."},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -420,6 +425,33 @@ func TestRunHomebrewAlreadyUpToDate(t *testing.T) {
 			})
 		})
 	}
+}
+
+func TestRunHomebrewBuildMetadataNoChange(t *testing.T) {
+	f := newBrewFixture(t)
+	probeCalls := 0
+	commands := &fakeCommands{handle: func(name string, args []string) (CommandResult, bool) {
+		switch callKey(name, args) {
+		case f.entry + " version":
+			probeCalls++
+			if probeCalls == 1 {
+				return versionResult("1.15.0+abc"), true
+			}
+			return versionResult("1.15.0+def"), true
+		case f.brew + " list --versions " + formulaName:
+			return CommandResult{Stdout: formulaName + " 1.15.0_1\n"}, true
+		case f.brew + " upgrade " + formulaName:
+			return CommandResult{Stdout: "Warning: open-code-review 1.15.0 already installed\n"}, true
+		case f.brew + " info --json=v2 " + formulaName:
+			return CommandResult{Stdout: brewInfoJSON("1.15.0", false)}, true
+		}
+		return CommandResult{}, false
+	}}
+	opts, capture := f.options(t, f.entry, commands)
+	if err := Run(opts); err != nil {
+		t.Fatalf("Run() error = %v", err)
+	}
+	assertContainsAll(t, capture.stdout.String(), "OpenCodeReview is already up to date (v1.15.0+abc).")
 }
 
 func TestRunHomebrewOutcomeCannotBeVerified(t *testing.T) {

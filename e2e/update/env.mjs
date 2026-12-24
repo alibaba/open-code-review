@@ -13,7 +13,9 @@ import { PACKAGE_NAME, findOnPath, outputOf, platformKey, run, runOnWindowsCmd, 
 export const MANUAL_URL = "https://open-codereview.ai/docs/installation";
 
 export function parseOcrVersion(text) {
-  const match = String(text || "").match(/open-code-review\s+v?(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)/);
+  // Match the Go parser: version starts a line, includes build metadata, and is
+  // not accepted as a prefix of a longer token.
+  const match = String(text || "").match(/^open-code-review\s+v?(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?)/m);
   return match ? match[1] : null;
 }
 
@@ -245,7 +247,9 @@ export async function ocrVersion(t, target, options = {}) {
 
 export async function pathEvidence(t, env) {
   if (process.platform === "win32") {
-    const envWithPath = { ...env, PATH: env.PATH, Path: env.PATH };
+    // Use the case-insensitive helper so an inherited Path variant cannot win
+    // over the PATH under test on Windows.
+    const envWithPath = withEnvPath({ ...env }, [env.PATH || env.Path || ""]);
     const r = await t.win("where", ["ocr"], { env: envWithPath, display: "where ocr" });
     return r;
   }
@@ -276,13 +280,16 @@ export async function buildArtifacts(ctx) {
     brew: {},
   };
 
+  const packHome = path.join(workDir, "homes", "pack");
   const npmToolEnv = npmBaseEnv(ctx, {
     name: "pack",
-    home: path.join(workDir, "homes", "pack"),
+    home: packHome,
     prefix: null,
     pathExtra: [],
   });
-  fs.mkdirSync(npmToolEnv.HOME, { recursive: true });
+  // Create the directory from the same literal path instead of reading HOME
+  // back, which may be a Windows case variant on an inherited environment.
+  fs.mkdirSync(packHome, { recursive: true });
 
   const npmBin = findOnPathFromEnv("npm", npmToolEnv);
   const tarBin = findOnPathFromEnv("tar", npmToolEnv) || "tar";
