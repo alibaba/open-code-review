@@ -51,8 +51,10 @@ function semverGt(a, b) {
     if (pa[i] > pb[i]) return true;
     if (pa[i] < pb[i]) return false;
   }
+  // SEMVER_RE is anchored with $, so the core/pre-release boundary is always the first '-'.
   const aDash = aWithoutBuild.indexOf("-");
   const bDash = bWithoutBuild.indexOf("-");
+  // SemVer 2.0.0 §11.3: a normal version has higher precedence than a pre-release version.
   if (aDash === -1 && bDash === -1) return false;
   if (bDash !== -1 && aDash === -1) return true;
   if (aDash !== -1 && bDash === -1) return false;

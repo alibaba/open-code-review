@@ -32,6 +32,10 @@ assert.strictEqual(semverGt("1.8.6-beta.10", "1.8.6-beta.2"), true);
 assert.strictEqual(semverGt("1.8.6-beta.1", "1.8.6-beta"), true);
 assert.strictEqual(semverGt("1.8.6-rc.1", "1.8.6-beta.9"), true);
 assert.strictEqual(semverGt("1.8.6-beta", "1.8.6-1"), true);
+assert.strictEqual(semverGt("1.8.6-1", "1.8.6-beta"), false);
+assert.strictEqual(semverGt("1.8.6-beta.9", "1.8.6-rc.1"), false);
+assert.strictEqual(semverGt("1.8.6-beta.1", "1.8.6-beta.1"), false);
+assert.strictEqual(semverGt("1.8.6-beta.1", "1.8.6"), false);
 assert.strictEqual(semverGt("1.8.6-beta.1", "1.8.6-beta.2"), false);
 assert.strictEqual(semverGt("not-a-version", "1.8.6"), false);
 
