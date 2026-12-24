@@ -13,7 +13,8 @@ configuration or run a review. You can install the bundle before installing OCR.
 
 ## Prerequisites
 
-- DSH `0.2.2-rc.5` or `0.3.0-rc.4` with a supported Node.js version
+- DSH `0.2.2-rc.5` or a 0.3 release starting at `0.3.0-alpha.1`
+  (excluding 0.4 prereleases and later), with a supported Node.js version
   (tested with `24.22.3`).
 - Git and pnpm (tested with `10.32.1`) for `dsh plugin`.
 
@@ -81,6 +82,7 @@ npm run check
 TypeScript checks the JSDoc types without emitting files. DSH supplies the
 runtime peers, so they are optional for pnpm but installed for development.
 CI runs the type checks and unit tests against the `0.2.2-rc.5` SDK, then
-installs the Git subdirectory in a fresh `0.3.0-rc.4` profile. It checks the
+installs the Git subdirectory in fresh profiles on DSH `0.3.0-alpha.1`,
+`0.3.0-rc.4`, and `0.3.0-rc.5`. It checks the
 missing-CLI hint and exercises both entries with a test executable in two
 session directories. No model or API key is required.
