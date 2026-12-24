@@ -432,6 +432,19 @@ ocr config unset effort      # back to the default medium
 
 `--effort low|medium|high` substitui o valor salvo em uma única execução.
 
+### Modelos por tarefa {#per-task-models}
+
+Uma execução de revisão emite vários tipos de solicitação ao LLM. `task_models` encaminha as tarefas baratas e mecânicas para um modelo menor, enquanto o loop principal de revisão mantém o modelo mais forte:
+
+```bash
+ocr config set task_models.plan_task deepseek-v4-flash
+ocr config set task_models.memory_compression_task deepseek-v4-flash
+```
+
+As chaves válidas são os ids de tarefa que o OCR registra em suas sessões: `plan_task`, `main_task`, `memory_compression_task`, `re_location_task`, `review_filter_task` e `grouping_task`. No `ocr scan`, as etapas de deduplicação e resumo do projeto também seguem `memory_compression_task`. Ids de tarefa desconhecidos são rejeitados, e o valor é enviado ao provedor como está, portanto deve ser um nome de modelo que o provedor resolva.
+
+Precedência por tarefa: `task_models.<task>` vence `--model`, que vence o modelo configurado no provedor. Tarefas sem entrada usam o modelo da execução inteira, então o mapa pode ser preenchido uma tarefa por vez. Remova uma substituição com `ocr config unset task_models.plan_task`.
+
 ### Verificar a conectividade {#verify-connectivity}
 
 ```bash

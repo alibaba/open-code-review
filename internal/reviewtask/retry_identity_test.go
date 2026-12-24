@@ -21,8 +21,9 @@ import (
 // capturedRequest is one observed CompletionsWithCtx call and the request
 // identity its context carried, if any.
 type capturedRequest struct {
-	meta llm.RequestMeta
-	ok   bool
+	meta  llm.RequestMeta
+	ok    bool
+	model string
 }
 
 // metaCaptureClient records the RequestMeta of every request it receives. It is
@@ -38,11 +39,11 @@ type metaCaptureClient struct {
 	respondErr func(n int) (*llm.ChatResponse, error)
 }
 
-func (c *metaCaptureClient) CompletionsWithCtx(ctx context.Context, _ llm.ChatRequest) (*llm.ChatResponse, error) {
+func (c *metaCaptureClient) CompletionsWithCtx(ctx context.Context, request llm.ChatRequest) (*llm.ChatResponse, error) {
 	meta, ok := llm.RequestMetaFromContext(ctx)
 	c.mu.Lock()
 	n := len(c.captured)
-	c.captured = append(c.captured, capturedRequest{meta: meta, ok: ok})
+	c.captured = append(c.captured, capturedRequest{meta: meta, ok: ok, model: request.Model})
 	c.mu.Unlock()
 	if c.respondErr != nil {
 		return c.respondErr(n)
