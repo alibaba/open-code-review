@@ -35,7 +35,7 @@ const DEFAULT_NAMESPACE = "ocr";
 // characters are rejected rather than escaped: a caller-chosen label is plain
 // text and should read the same everywhere.
 const DEFAULT_DISPLAY_NAME = "OpenCodeReview";
-const DISPLAY_NAME_FORBIDDEN = /[\u0000-\u001f\u007f<>`*_\[\]|]/;
+const DISPLAY_NAME_FORBIDDEN = /[\u0000-\u001f\u007f<>`*_\[\]|\\]/;
 // One namespace shape for every pattern that names it: lowercase alphanumerics
 // joined by single hyphens. Embedded (unanchored) in the id patterns below and
 // anchored at both ends for validation; without the anchors a trailing newline
@@ -1161,6 +1161,10 @@ async function publishBatch({
 // issue comment. Both are prefixed with the poster namespace, so two reviewers
 // running in the same workflow run never match each other's tags. Pure so it
 // can be tested and reused.
+function summaryTagMarker(identity, runTag) {
+  return `<!-- ${identity.summaryTagPrefix}:${runTag} -->`;
+}
+
 function buildRunTags(runId, runAttempt, identity = DEFAULT_IDENTITY) {
   const id = Number.isFinite(runId) ? runId : 0;
   const attempt = Number.isFinite(runAttempt) ? runAttempt : 1;
@@ -1168,7 +1172,7 @@ function buildRunTags(runId, runAttempt, identity = DEFAULT_IDENTITY) {
   return {
     RUN_TAG,
     REVIEW_TAG: `<!-- ${identity.reviewTagPrefix}:${RUN_TAG} -->`,
-    SUMMARY_TAG: `<!-- ${identity.summaryTagPrefix}:${RUN_TAG} -->`,
+    SUMMARY_TAG: summaryTagMarker(identity, RUN_TAG),
   };
 }
 
@@ -1258,7 +1262,7 @@ async function writeSummaryComment({
     // to the primary comment, including on the zero-finding / cold-start path.
     if (!existing) {
       existing = await ensureSummaryAnchor({
-        github, owner, repo, prNumber, sticky, tag: `<!-- ${identity.summaryTagPrefix}:${runTag} -->`, appSlug, resolveSelfLogin,
+        github, owner, repo, prNumber, sticky, tag: summaryTagMarker(identity, runTag), appSlug, resolveSelfLogin,
         body: appendReviewInfo(withNavigation(primary, PENDING_CONTINUATION), details), log, canPublish,
       });
       if (!existing) {
@@ -2563,7 +2567,7 @@ function summaryPages(header, sections, suffixLength, runTag, identity = DEFAULT
   const full = header + sections.join("");
   if (!runTag || full.length + suffixLength <= COMMENT_LIMIT) return [full];
 
-  const markers = `${identity.summaryMarker}\n<!-- ${identity.summaryTagPrefix}:${runTag} -->\n`;
+  const markers = `${identity.summaryMarker}\n${summaryTagMarker(identity, runTag)}\n`;
   if (!header.startsWith(markers)) header = markers + header.slice(identity.summaryMarker.length + 1);
   const firstLimit = COMMENT_LIMIT - suffixLength - CONTINUATION_LINK_ROOM;
   const end = pageCut(header, firstLimit);
