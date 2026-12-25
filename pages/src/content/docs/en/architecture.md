@@ -112,7 +112,7 @@ The model calls `submit_review_groups` once to suggest sets of related files. Th
 
 For ambiguous changes, the planner prioritizes source/test and header/source pairs, then direct references and possible changed declaration/call links. It merges two groups only if every file pair across the boundary has direct evidence or a common suggestion. Two consumers of the same API need not be reviewed together.
 
-If both groups reach `GROUPING_BUNDLE_LINE_THRESHOLD` (default 200 changed lines) independently, the planner also requires at least one direct local link. Setting the threshold to `0` disables this extra requirement. `groupingAnalysis.validate` checks the ten-file cap and rendered prompt budget.
+If both groups reach `GROUPING_BUNDLE_LINE_THRESHOLD` (default 200 changed lines) independently, the planner also requires at least one direct local link. `groupingAnalysis.validate` checks the ten-file cap and rendered prompt budget.
 
 Each file has one owner. A group may also receive up to two related files as read-only evidence, selected from local links across group boundaries. This block is limited to 800 tokens and at most 10% of the prompt budget. A large patch becomes a path reference, not a partial diff. The plan and main prompts drop the block if necessary before dropping plan guidance or skipping a review. `code_comment` and cross-file relocation can only file findings on the group's own targets.
 
