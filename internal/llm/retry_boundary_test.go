@@ -11,6 +11,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -626,13 +628,16 @@ func TestClassifyBoundaryError(t *testing.T) {
 			wantClass: ErrorClassUnknown, wantPhase: FailurePhaseResponseDecode, recognized: true,
 		},
 		{
-			name: "json type", err: fmt.Errorf("error parsing response json: %w", &json.UnmarshalTypeError{}),
+			name: "json type", err: fmt.Errorf("error parsing response json: %w", &json.UnmarshalTypeError{Type: reflect.TypeOf("")}),
 			wantClass: ErrorClassUnknown, wantPhase: FailurePhaseResponseDecode, recognized: true,
 		},
 		{name: "opaque", err: errors.New("something went wrong")},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			if tc.err != nil && strings.Contains(tc.err.Error(), "PANIC=") {
+				t.Fatalf("error fixture formatting panicked: %s", tc.err)
+			}
 			class, phase, recognized := classifyBoundaryError(tc.err)
 			if recognized != tc.recognized {
 				t.Fatalf("recognized = %v, want %v", recognized, tc.recognized)
