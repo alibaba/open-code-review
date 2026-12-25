@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -38,8 +39,9 @@ func TestReadJSONLLinesDiscardsPartialDataOnNonEOFError(t *testing.T) {
 	r := &dataErrorReader{data: []byte("complete\npartial"), err: errRead}
 	var visited []string
 
-	err := readJSONLLines(r, func(line []byte) {
+	err := readJSONLLines(r, func(line []byte) error {
 		visited = append(visited, string(line))
+		return nil
 	})
 	if !errors.Is(err, errRead) {
 		t.Fatalf("readJSONLLines error = %v, want %v", err, errRead)
@@ -58,6 +60,52 @@ func TestSessionsRoot(t *testing.T) {
 	expected := filepath.Join(home, ".opencodereview", "sessions")
 	if root != expected {
 		t.Errorf("SessionsRoot() = %q, want %q", root, expected)
+	}
+}
+
+func TestReadSessionDiscardsResultsOnReadError(t *testing.T) {
+	for _, tail := range []string{"", `{"type":"review_item_done"`} {
+		r := &dataErrorReader{
+			data: []byte(fixtureStart + "\n" + fixtureComment + "\n" + tail),
+			err:  io.ErrUnexpectedEOF,
+		}
+		vs, err := readSession(r, "sess1")
+		if vs != nil || !errors.Is(err, io.ErrUnexpectedEOF) {
+			t.Errorf("tail %q: got session = %v, err = %v, want nil and io.ErrUnexpectedEOF", tail, vs != nil, err)
+		}
+	}
+}
+
+func TestLoadSessionPropagatesReadError(t *testing.T) {
+	root := t.TempDir()
+	// A directory opens successfully but fails when the session reader tries to read it.
+	if err := os.MkdirAll(filepath.Join(root, "repo", "bad.jsonl"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	vs, err := LoadSession(root, "repo", "bad")
+	var pathErr *os.PathError
+	if vs != nil || !errors.As(err, &pathErr) || pathErr.Op != "read" {
+		t.Fatalf("got session = %v, err = %v, want nil and a file read error", vs != nil, err)
+	}
+}
+
+func TestReadSessionStopsAtConflictingID(t *testing.T) {
+	r := &dataErrorReader{
+		data: []byte(`{"type":"session_start","sessionId":"other"}` + "\n"),
+		err:  errors.New("read past conflicting ID"),
+	}
+	if vs, err := readSession(r, "sess1"); !errors.Is(err, session.ErrSessionNotFound) || vs != nil {
+		t.Fatalf("got session = %v, err = %v, want no session and ErrSessionNotFound", vs != nil, err)
+	}
+}
+
+func TestLoadSessionRejectsConflictingID(t *testing.T) {
+	root := sessionFixture(t, fixtureStart, fixtureComment, `{"type":"session_end","sessionId":"other"}`)
+	if vs, err := LoadSession(root, "repo", "sess1"); !errors.Is(err, session.ErrSessionNotFound) || vs != nil {
+		t.Errorf("LoadSession returned a session = %v, err = %v, want nil and ErrSessionNotFound", vs != nil, err)
+	}
+	if err := ExportSession(io.Discard, filepath.Join(root, "repo"), "/home/dev/proj", "sess1"); !errors.Is(err, session.ErrSessionNotFound) {
+		t.Errorf("ExportSession error = %v, want ErrSessionNotFound", err)
 	}
 }
 

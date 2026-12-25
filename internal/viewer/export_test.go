@@ -42,7 +42,7 @@ func TestExportSession_SelfContained(t *testing.T) {
 	root := sessionFixture(t, fixtureStart, fixtureRequest, fixtureResponse, fixtureEnd)
 
 	var buf bytes.Buffer
-	if err := ExportSession(&buf, root, "repo", "sess1"); err != nil {
+	if err := ExportSession(&buf, filepath.Join(root, "repo")+string(os.PathSeparator), "/home/dev/proj", "sess1"); err != nil {
 		t.Fatalf("ExportSession: %v", err)
 	}
 	body := buf.String()
@@ -115,7 +115,7 @@ func TestExportSession_Variants(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			root := sessionFixture(t, tt.lines...)
 			var buf bytes.Buffer
-			if err := ExportSession(&buf, root, "repo", "sess1"); err != nil {
+			if err := ExportSession(&buf, filepath.Join(root, "repo"), "/home/dev/proj", "sess1"); err != nil {
 				t.Fatalf("ExportSession: %v", err)
 			}
 			body := buf.String()
@@ -139,7 +139,7 @@ func TestExportSession_Errors(t *testing.T) {
 	t.Run("unknown session id", func(t *testing.T) {
 		root := sessionFixture(t, fixtureStart, fixtureEnd)
 		var buf bytes.Buffer
-		err := ExportSession(&buf, root, "repo", "nope")
+		err := ExportSession(&buf, filepath.Join(root, "repo"), "/home/dev/proj", "nope")
 		if err == nil {
 			t.Fatal("expected an error for an unknown session id")
 		}
@@ -159,7 +159,7 @@ func TestExportSession_Errors(t *testing.T) {
 			t.Fatal(err)
 		}
 		var buf bytes.Buffer
-		if err := ExportSession(&buf, root, "repo", "sess1"); err == nil {
+		if err := ExportSession(&buf, filepath.Join(root, "repo"), "/home/dev/proj", "sess1"); err == nil {
 			t.Fatal("expected an error when the session path is a directory")
 		}
 		if buf.Len() != 0 {

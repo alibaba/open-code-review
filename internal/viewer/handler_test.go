@@ -35,6 +35,51 @@ func TestHandleRepos_Success(t *testing.T) {
 	}
 }
 
+func TestViewerRejectsMixedSession(t *testing.T) {
+	root := sessionFixture(t, `{"type":"session_start","sessionId":"sess1","timestamp":"2026-01-01T00:00:00Z","analysis":{"enabled":true}}`,
+		fixtureComment, `{"type":"llm_response","sessionId":"other"}`, fixtureEnd)
+	writeJSONL(t, filepath.Join(root, "repo", "renamed.jsonl"), `{"type":"session_start","sessionId":"original"}`, fixtureEnd)
+	writeJSONL(t, filepath.Join(root, "repo", "legacy.jsonl"), fixtureStart, fixtureEnd)
+	rows, err := ListSessions(root, "repo")
+	if err != nil || len(rows) != 1 || rows[0].SessionID != "legacy" {
+		t.Errorf("got %d rows, want only legacy: %v", len(rows), err)
+	}
+	mux := newMux(root)
+	for _, url := range []string{"/r/repo/sess1", "/r/repo/compare?before=sess1&after=sess1", "/r/repo/sess1?tab=analysis"} {
+		out := httptest.NewRecorder()
+		mux.ServeHTTP(out, httptest.NewRequest(http.MethodGet, url, nil))
+		if out.Code != http.StatusNotFound || strings.Contains(out.Body.String(), "possible nil dereference") {
+			t.Errorf("%s returned %d, want a 404 without session content", url, out.Code)
+		}
+	}
+}
+
+func TestViewerHandlesSessionReadError(t *testing.T) {
+	root := sessionFixture(t, fixtureStart, fixtureComment, fixtureEnd)
+	if err := os.Mkdir(filepath.Join(root, "repo", "bad.jsonl"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	mux := newMux(root)
+	for _, tc := range []struct {
+		url  string
+		want int
+	}{
+		{"/r/repo/bad", http.StatusNotFound},
+		{"/r/repo/compare?before=bad&after=sess1", http.StatusNotFound},
+		{"/r/repo/compare?before=sess1&after=bad", http.StatusNotFound},
+		{"/r/repo/sess1", http.StatusOK},
+	} {
+		out := httptest.NewRecorder()
+		mux.ServeHTTP(out, httptest.NewRequest(http.MethodGet, tc.url, nil))
+		if out.Code != tc.want {
+			t.Errorf("%s returned %d, want %d", tc.url, out.Code, tc.want)
+		}
+		if strings.Contains(out.Body.String(), "possible nil dereference") != (tc.want == http.StatusOK) {
+			t.Errorf("%s: expected session content only on a successful read", tc.url)
+		}
+	}
+}
+
 func TestReportTabsShareHeader(t *testing.T) {
 	root := sessionFixture(t, `{"type":"session_start","reviewMode":"range","model":"example","analysis":{"enabled":true}}`, fixtureEnd)
 	mux := newMux(root)
@@ -57,6 +102,27 @@ func TestReportTabsShareHeader(t *testing.T) {
 	for _, label := range []string{"Status:", "Files:", "Duration:"} {
 		if strings.Contains(reviewHeader, label) || !strings.Contains(review, label) || strings.Contains(analysis, label) {
 			t.Errorf("%q should only appear in the review panel", label)
+		}
+	}
+}
+
+func TestViewerRejectsForeignTrace(t *testing.T) {
+	root := sessionFixture(t, `{"type":"session_start","sessionId":"sess1","analysis":{"enabled":true}}`, fixtureEnd)
+	directory := filepath.Join(root, "repo", "sess1", "analysis")
+	if err := os.MkdirAll(directory, 0700); err != nil {
+		t.Fatal(err)
+	}
+	writeJSONL(t, filepath.Join(directory, "trace.jsonl"),
+		fixtureRequest, fixtureResponse, `{"type":"session_end","sessionId":"other"}`)
+	mux := newMux(root)
+	for _, tc := range []struct {
+		query string
+		want  int
+	}{{"", http.StatusOK}, {"&log=trace", http.StatusNotFound}} {
+		out := httptest.NewRecorder()
+		mux.ServeHTTP(out, httptest.NewRequest(http.MethodGet, "/r/repo/sess1?tab=analysis"+tc.query, nil))
+		if out.Code != tc.want || strings.Contains(out.Body.String(), "Code looks good") || strings.Contains(out.Body.String(), "Open execution log") {
+			t.Errorf("query %q returned %d, want %d without trace data", tc.query, out.Code, tc.want)
 		}
 	}
 }
@@ -97,7 +163,7 @@ func TestCombinedReportViews(t *testing.T) {
 	write("result.json", `{"execution_status":"started","session_id":"review-id"}`)
 	get(tab, 200, "No final Analysis status", `id="analysis-conversations"`)
 	writeJSONL(t, filepath.Join(directory, "trace.jsonl"),
-		`{"type":"llm_request","filePath":"comparison","taskType":"main_task","request_no":1}`,
+		`{"type":"llm_request","sessionId":"review-id","filePath":"comparison","taskType":"main_task","request_no":1}`,
 		`{"type":"llm_response","filePath":"comparison","taskType":"main_task","content":"first analysis turn","tool_calls":[{"name":"file_read","arguments":"read arguments"}]}`,
 		`{"type":"tool_call","filePath":"comparison","taskType":"main_task","tool_name":"file_read","result":"private tool result"}`,
 		`{"type":"llm_request","filePath":"comparison","taskType":"memory_compression_task","request_no":2}`,
@@ -146,7 +212,7 @@ func TestCombinedReportViews(t *testing.T) {
 	get(tab+"&evidence=no-such-id", 404, "", "evidence text")
 	get(tab+"&log=trace", 200, "private tool result", "Report body")
 	var exported strings.Builder
-	if err := ExportSession(&exported, root, "repo", "review-id"); err != nil || !strings.Contains(exported.String(), "Report body") || strings.Contains(exported.String(), "private tool result") || strings.Contains(exported.String(), "evidence text") {
+	if err := ExportSession(&exported, filepath.Join(root, "repo"), "/repo", "review-id"); err != nil || !strings.Contains(exported.String(), "Report body") || strings.Contains(exported.String(), "private tool result") || strings.Contains(exported.String(), "evidence text") {
 		t.Fatalf("unexpected report export: %v", err)
 	}
 }

@@ -157,9 +157,10 @@ func listSessions(repoDir string, cached bool) ([]Summary, error) {
 		if cache != nil {
 			summary, err = cache.lookup(path, sessionID)
 		} else {
-			summary, err = loadSummaryFromFile(path, sessionID, repoDir)
+			summary, err = loadSummaryFromFile(path, sessionID, "")
 		}
-		if err != nil {
+		// The storage directory is shared by paths such as team/app and team-app.
+		if err != nil || summary.RepoDir == "" || !SameRepoPath(summary.RepoDir, repoDir) {
 			continue
 		}
 		summaries = append(summaries, *summary)
@@ -189,7 +190,14 @@ func LoadDetail(repoDir, sessionID string) (*Summary, []ItemDetail, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	return LoadDetailAt(path, sessionID, repoDir)
+	summary, items, err := LoadDetailAt(path, sessionID, "")
+	if err != nil {
+		return nil, nil, err
+	}
+	if err := CheckRecordedRepo(repoDir, sessionID, summary.RepoDir); err != nil {
+		return nil, nil, err
+	}
+	return summary, items, nil
 }
 
 // LoadDetailAt reads a session found by its saved path, even when its original
@@ -230,7 +238,7 @@ func readOpenSummary(file *os.File, sessionID, repoDir string, visit func(summar
 	}
 	var err error
 	summary.Running, summary.Aborted, err = readWithLiveness(file, func(reader io.Reader) (bool, error) {
-		readErr := readSessionRecords(reader, path, func(rec summaryRecord) {
+		readErr := readSessionRecords(reader, path, sessionID, func(rec summaryRecord) {
 			applyRecordToSummary(summary, rec)
 			if visit != nil {
 				visit(rec)
@@ -247,23 +255,26 @@ func readOpenSummary(file *os.File, sessionID, repoDir string, visit func(summar
 	return summary, nil
 }
 
-func walkSessionFile(path string, apply func(summaryRecord)) error {
+func walkSessionFile(path, sessionID string, apply func(summaryRecord)) error {
 	f, err := os.Open(path)
 	if err != nil {
 		return fmt.Errorf("open session %q: %w", path, err)
 	}
 	defer f.Close()
 
-	return readSessionRecords(f, path, apply)
+	return readSessionRecords(f, path, sessionID, apply)
 }
 
-func readSessionRecords(source io.Reader, path string, apply func(summaryRecord)) error {
+func readSessionRecords(source io.Reader, path, sessionID string, apply func(summaryRecord)) error {
 	reader := bufio.NewReader(source)
 	for {
 		line, readErr := reader.ReadBytes('\n')
 		if len(line) > 0 {
 			var rec summaryRecord
 			if err := json.Unmarshal(line, &rec); err == nil {
+				if sessionID != "" && rec.SessionID != "" && rec.SessionID != sessionID {
+					return fmt.Errorf("%w: %s", ErrSessionNotFound, sessionID)
+				}
 				apply(rec)
 			}
 		}

@@ -23,9 +23,12 @@ func LoadComments(repoDir, sessionID string) ([]model.LlmComment, error) {
 		comments []model.LlmComment
 	}
 	var order []*group
+	var recordedRepo string
 	byFingerprint := map[string]*group{}
-	err = walkSessionFile(path, func(rec summaryRecord) {
+	err = walkSessionFile(path, sessionID, func(rec summaryRecord) {
 		switch rec.Type {
+		case "session_start":
+			recordedRepo = rec.Cwd
 		case "review_item_done", "review_item_reused":
 			var comments []model.LlmComment
 			if len(rec.Comments) > 0 {
@@ -60,6 +63,9 @@ func LoadComments(repoDir, sessionID string) ([]model.LlmComment, error) {
 		}
 	})
 	if err != nil {
+		return nil, err
+	}
+	if err := CheckRecordedRepo(repoDir, sessionID, recordedRepo); err != nil {
 		return nil, err
 	}
 	var out []model.LlmComment

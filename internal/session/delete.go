@@ -61,6 +61,16 @@ func CheckSessionRepo(repoDir, sessionID string) error {
 			ErrSessionUnverifiable, sessionID,
 		)
 	}
+	return CheckRecordedRepo(repoDir, sessionID, recorded)
+}
+
+// CheckRecordedRepo requires a recorded checkout for repository-scoped reads.
+// It returns ErrSessionUnverifiable for a missing cwd and ErrSessionOtherRepo
+// for a different checkout.
+func CheckRecordedRepo(repoDir, sessionID, recorded string) error {
+	if recorded == "" {
+		return fmt.Errorf("%w: %s", ErrSessionUnverifiable, sessionID)
+	}
 	if !SameRepoPath(recorded, repoDir) {
 		return fmt.Errorf("%w: %s was recorded for %s", ErrSessionOtherRepo, sessionID, recorded)
 	}
@@ -124,7 +134,7 @@ func removeReport(path string) error {
 // recordedRepoDir returns the working directory a session recorded, and whether it had one.
 func recordedRepoDir(path string) (string, bool) {
 	var cwd string
-	if err := walkSessionFile(path, func(rec summaryRecord) {
+	if err := walkSessionFile(path, "", func(rec summaryRecord) {
 		if rec.Cwd != "" {
 			cwd = rec.Cwd
 		}

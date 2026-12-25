@@ -17,7 +17,7 @@ import (
 
 // Bump the version when the summary format or record interpretation changes.
 const summaryCacheName = ".ocr-list-v1.cache"
-const stampFormat = "v2/" + runtime.GOOS
+const stampFormat = "v3/" + runtime.GOOS
 const maxSnapshotSize = 16 << 20 // Includes the checksum.
 const sampleSize = 1024
 
@@ -145,7 +145,7 @@ func (c *summaryCache) lookup(path, id string) (*Summary, error) {
 		c.Entries[id] = entry
 		return &entry.Summary, nil
 	}
-	s, err := readOpenSummary(f, id, c.Repo, nil)
+	s, err := readOpenSummary(f, id, "", nil)
 	if err != nil {
 		return nil, err
 	}
