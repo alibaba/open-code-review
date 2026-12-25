@@ -563,12 +563,12 @@ func (c *modelTokenizerCache) getOrLoad(encName string) (*tiktoken.Tiktoken, err
 
 var defaultTokenizer = newModelTokenizerCache()
 
-func countTokensWithEncoding(text string, encName string) int {
+func countTokensWithEncoding(text string, encName string) (int, bool) {
 	tke, err := defaultTokenizer.getOrLoad(encName)
 	if err != nil {
-		return len([]byte(text)) / 4
+		return len(text) / 4, false
 	}
-	return len(tke.Encode(text, nil, nil))
+	return len(tke.Encode(text, nil, nil)), true
 }
 
 func CountTokens(text string) int {
@@ -580,7 +580,8 @@ func CountTokensForModel(text string, modelName string) int {
 		return 0
 	}
 	encName := encodingForModel(modelName)
-	return countTokensWithEncoding(text, encName)
+	count, _ := countTokensWithEncoding(text, encName)
+	return count
 }
 
 func encodingForModel(modelName string) string {

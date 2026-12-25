@@ -18,6 +18,7 @@ import (
 	"github.com/alibaba/open-code-review/internal/llm"
 	"github.com/alibaba/open-code-review/internal/llmloop"
 	"github.com/alibaba/open-code-review/internal/model"
+	"github.com/alibaba/open-code-review/internal/reviewplan"
 )
 
 type groupingFixture struct {
@@ -180,7 +181,7 @@ func replayGrouping(test *testing.T, fixture groupingFixture, tpl template.Templ
 }
 
 func logGroupingMetrics(test *testing.T, caseID string, diffs []model.Diff, partition [][]int, limit int) {
-	plan := analyzeGrouping(test.Context(), diffs, limit)
+	plan := analyzeGrouping(test.Context(), diffs, limit, nil)
 	metrics := struct {
 		Case                                  string
 		Strong, Retained, CutCost, Singletons int
@@ -195,7 +196,7 @@ func logGroupingMetrics(test *testing.T, caseID string, diffs []model.Diff, part
 			owners[id] = index
 			tokens += llm.CountTokens(diffs[id].Diff)
 		}
-		if len(members) > 1 && limit > 0 && tokens+promptOverheadTokens > limit {
+		if len(members) > 1 && limit > 0 && tokens+reviewplan.PromptOverheadTokens > limit {
 			test.Fatalf("%s: merged over token limit", caseID)
 		}
 	}

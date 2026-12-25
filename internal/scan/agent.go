@@ -22,6 +22,7 @@ import (
 	"github.com/alibaba/open-code-review/internal/llm"
 	"github.com/alibaba/open-code-review/internal/llmloop"
 	"github.com/alibaba/open-code-review/internal/model"
+	"github.com/alibaba/open-code-review/internal/reviewplan"
 	"github.com/alibaba/open-code-review/internal/reviewtask"
 	"github.com/alibaba/open-code-review/internal/session"
 	"github.com/alibaba/open-code-review/internal/stdout"
@@ -108,6 +109,7 @@ func (a *Agent) summaryEnabled() bool {
 // tool-use loop to reviewtask.Runner and owns only scan-specific concerns
 // (file enumeration, FULL_SCAN_TASK rendering, per-file filtering).
 type Agent struct {
+	tokenCounts      llm.TokenCounts
 	args             Args
 	items            []model.ScanItem
 	currentDate      string
@@ -344,6 +346,8 @@ func (a *Agent) Run(ctx context.Context) ([]model.LlmComment, error) {
 	a.args.Tools.Freeze()
 
 	totalDiscovered := len(a.items)
+	a.tokenCounts = make(llm.TokenCounts)
+	defer func() { a.tokenCounts = nil }()
 	decisions := a.selectScanItems(a.items)
 	a.logSelection(decisions)
 	a.items = selectedScanItems(decisions)
@@ -365,13 +369,16 @@ func (a *Agent) Run(ctx context.Context) ([]model.LlmComment, error) {
 	}
 
 	// Pre-run cost projection so users aren't surprised by a large scan.
-	est := estimateCost(a.items, a.planEnabledFor, a.dedupEnabled(), a.summaryEnabled())
+	est := estimateCost(a.tokenCounts, a.items, a.planEnabledFor, a.dedupEnabled(), a.summaryEnabled())
+	if a.args.MaxTokensBudget <= 0 {
+		a.tokenCounts = nil
+	}
 	fmt.Fprintf(stdout.Writer(), "[ocr] estimated cost: %s\n", est)
 	if a.args.MaxTokensBudget > 0 {
-		fmt.Fprintf(stdout.Writer(), "[ocr] token budget: %s (dispatch stops once exceeded)\n", humanTokens(a.args.MaxTokensBudget))
+		fmt.Fprintf(stdout.Writer(), "[ocr] token budget: %s (dispatch stops once exceeded)\n", reviewplan.HumanTokens(a.args.MaxTokensBudget))
 		if est.TotalTokens > a.args.MaxTokensBudget {
 			fmt.Fprintf(stdout.Writer(), "[ocr] WARNING: estimate (%s) exceeds budget (%s); scan will stop partway\n",
-				humanTokens(est.TotalTokens), humanTokens(a.args.MaxTokensBudget))
+				reviewplan.HumanTokens(est.TotalTokens), reviewplan.HumanTokens(a.args.MaxTokensBudget))
 		}
 	}
 
@@ -439,11 +446,8 @@ func (a *Agent) selectScanItems(items []model.ScanItem) []scanSelection {
 			item:   it,
 			reason: a.whyExcluded(it),
 		}
-		if decision.reason == model.ExcludeNone && limit > 0 {
-			decision.tokens = llm.CountTokens(it.Content)
-			if decision.tokens > limit {
-				decision.reason = model.ExcludeTooLarge
-			}
+		if decision.reason == model.ExcludeNone {
+			decision.tokens, decision.reason = reviewplan.SizeGate(a.tokenCounts, it.Content, limit)
 		}
 		decisions = append(decisions, decision)
 	}
@@ -707,10 +711,10 @@ func (a *Agent) dispatchBatch(ctx context.Context, batchIdx int, batch []model.S
 		// don't even queue work that would blow the budget.
 		if a.args.MaxTokensBudget > 0 {
 			used := a.runner.TotalTokensUsed()
-			projected := used + estimateFileTokens(it, a.planEnabledFor)
+			projected := used + estimateFile(a.tokenCounts, it, a.planEnabledFor).TotalTokens
 			if projected > a.args.MaxTokensBudget {
 				fmt.Fprintf(stdout.Writer(), "[ocr] token budget reached (used %s + next-file est ≈ %s > budget %s) — skipping %s and remaining files\n",
-					humanTokens(used), humanTokens(projected), humanTokens(a.args.MaxTokensBudget), it.Path)
+					reviewplan.HumanTokens(used), reviewplan.HumanTokens(projected), reviewplan.HumanTokens(a.args.MaxTokensBudget), it.Path)
 				a.recordWarning("token_budget_reached", it.Path,
 					fmt.Sprintf("stopped in batch #%d: used %d tokens + next-file estimate exceeds budget %d", batchIdx, used, a.args.MaxTokensBudget))
 				budgetHit = true

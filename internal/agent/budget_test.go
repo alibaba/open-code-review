@@ -321,7 +321,7 @@ func TestDispatchSubtasks_TokenBudgetStopsInFlightGroup(t *testing.T) {
 	diffs := makeBudgetDiffs(2)
 	// The gate admits both groups (estimate <= budget). The second group's
 	// second round pushes usage past the budget, so its third round is refused.
-	budget := estimateDiffFileTokens(diffs[1]) * 4
+	budget := estimateDiffCost(nil, []model.Diff{diffs[1]}).TotalTokens * 4
 	perCall := budget/2 + 1
 	fake := &fakeFirstDoneThenNeverClient{perCallTokens: perCall}
 	a := New(Args{
@@ -425,7 +425,7 @@ func (f *fakeCommentAndDoneClient) CompletionsWithCtx(_ context.Context, _ llm.C
 func TestDispatchSubtasks_TokenBudgetSkipsNextRoundAfterCompletedRound(t *testing.T) {
 	setTestHome(t, t.TempDir())
 	diffs := makeBudgetDiffs(1)
-	budget := estimateDiffFileTokens(diffs[0]) * 4
+	budget := estimateDiffCost(nil, []model.Diff{diffs[0]}).TotalTokens * 4
 	fake := &fakeCommentAndDoneClient{perCallTokens: budget + 1, path: diffs[0].NewPath}
 	collector := tool.NewCommentCollector()
 	reg := tool.NewRegistry()
@@ -540,7 +540,7 @@ func TestDispatchOversizedPlanGuidance(t *testing.T) {
 
 func TestRenderedSplitKeepsRelatedPairs(t *testing.T) {
 	files := []model.Diff{{NewPath: "a.go"}, {NewPath: "b.go"}, {NewPath: "a_test.go"}, {NewPath: "b_test.go"}}
-	analysis := analyzeGrouping(t.Context(), files, 10000)
+	analysis := analyzeGrouping(t.Context(), files, 10000, nil)
 	analysis.promptFits = func(group []model.Diff) bool { return len(group) <= 2 }
 	groups := analysis.validate([]indexGroup{{"all", []int{0, 1, 2, 3}}})
 	if len(groups) != 2 || fileGroupKey(groups[0].Diffs) != "a.go,a_test.go" || fileGroupKey(groups[1].Diffs) != "b.go,b_test.go" {

@@ -5,9 +5,9 @@ package agent
 
 import (
 	allowedext "github.com/alibaba/open-code-review/internal/config/allowlist"
-	"github.com/alibaba/open-code-review/internal/llm"
 	"github.com/alibaba/open-code-review/internal/llmloop"
 	"github.com/alibaba/open-code-review/internal/model"
+	"github.com/alibaba/open-code-review/internal/reviewplan"
 )
 
 // fileDecision is one changed file's pre-dispatch outcome: the diff, the
@@ -42,13 +42,8 @@ func (a *Agent) selectFiles(diffs []model.Diff) []fileDecision {
 		case dec.Reason != ExcludeNone:
 		case d.IsDeleted:
 			dec.Reason = ExcludeDeleted
-		case limit > 0:
-			// Counted only when a limit is configured, so the tokenizer pass is
-			// skipped entirely for max_tokens=0.
-			dec.DiffTokens = llm.CountTokens(d.Diff)
-			if dec.DiffTokens > limit {
-				dec.Reason = ExcludeTooLarge
-			}
+		default:
+			dec.DiffTokens, dec.Reason = reviewplan.SizeGate(a.tokenCounts, d.Diff, limit)
 		}
 		decisions = append(decisions, dec)
 	}

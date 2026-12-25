@@ -125,7 +125,7 @@ func TestGroupingEvidenceDefault(test *testing.T) {
 	if !strings.Contains(messages[1].ExtractText(), groupingToolName) || !strings.Contains(messages[0].ExtractText(), groupingToolName) {
 		test.Fatal("missing grouping tool instruction")
 	}
-	hints := analyzeGrouping(test.Context(), diffs, 10000).hints()
+	hints := analyzeGrouping(test.Context(), diffs, 10000, nil).hints()
 	if got := groupingMessages(diffs, *tpl, groupingPromptTokens(legacy), hints); !reflect.DeepEqual(got, legacy) {
 		test.Fatal("optional evidence displaced the file list")
 	}
@@ -140,7 +140,7 @@ func TestGroupingEvidenceDefault(test *testing.T) {
 	if client.called {
 		test.Fatal("canceled grouping reached the provider")
 	}
-	if got := groupingMessages(diffs[:2], *tpl, 10000, analyzeGrouping(test.Context(), diffs[:2], 10000).hints()); strings.Contains(got[1].ExtractText(), evidenceHeader) {
+	if got := groupingMessages(diffs[:2], *tpl, 10000, analyzeGrouping(test.Context(), diffs[:2], 10000, nil).hints()); strings.Contains(got[1].ExtractText(), evidenceHeader) {
 		test.Fatal("unrelated changes generated evidence")
 	}
 }
@@ -181,7 +181,7 @@ func TestGroupingTextAloneCannotEstablishMove(t *testing.T) {
 			if tc.mixed {
 				files = append(files, model.Diff{NewPath: "caller.go", Diff: "@@ -1 +1 @@\n-RunTask(TaskState, 1)\n+RunTask(TaskState, 2)"})
 			}
-			a := analyzeGrouping(t.Context(), files, 0)
+			a := analyzeGrouping(t.Context(), files, 0, nil)
 			if _, certain := a.localGroups(groupingSkipTemplate(0, 0), 10); certain {
 				t.Fatal("weak textual evidence resolved the entire partition")
 			}
@@ -194,7 +194,7 @@ func TestGroupingDocstringMove(t *testing.T) {
 		{NewPath: "old.py", Diff: "@@ -20 +19,0 @@\n-BuildClient(DefaultOptions)"},
 		{NewPath: "new.py", Diff: "@@ -19,0 +20 @@\n+BuildClient(DefaultOptions)"},
 	}
-	a := analyzeGrouping(t.Context(), files, 0)
+	a := analyzeGrouping(t.Context(), files, 0, nil)
 	if groups, certain := a.localGroups(groupingSkipTemplate(2, 200), 200); certain || len(groups) != 2 {
 		t.Fatal("a possible move inside a string decided the partition")
 	}
