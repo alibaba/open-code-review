@@ -31,16 +31,17 @@ const crypto = require("crypto");
 // posted before.
 const DEFAULT_NAMESPACE = "ocr";
 // The display name is rendered into Markdown summary bodies (bold text and
-// headings), so control characters, `<`, `>` and backticks are rejected rather
-// than escaped: a caller-chosen label should read the same everywhere.
+// headings), so HTML, backticks, emphasis/link delimiters and control
+// characters are rejected rather than escaped: a caller-chosen label is plain
+// text and should read the same everywhere.
 const DEFAULT_DISPLAY_NAME = "OpenCodeReview";
-const DISPLAY_NAME_FORBIDDEN = /[<>`\u0000-\u001f\u007f]/;
-// The namespace is embedded in RegExp sources (the inline-comment ownership
-// check and the checkpoint pattern), so it is restricted to what needs no
-// escaping and still reads as a slug. Anchored at both ends: an unanchored
-// pattern would accept a namespace with a trailing newline, and `$` alone
-// would too.
-const NAMESPACE_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const DISPLAY_NAME_FORBIDDEN = /[\u0000-\u001f\u007f<>`*_\[\]|]/;
+// One namespace shape for every pattern that names it: lowercase alphanumerics
+// joined by single hyphens. Embedded (unanchored) in the id patterns below and
+// anchored at both ends for validation; without the anchors a trailing newline
+// would slip through, and `$` alone accepts one.
+const NAMESPACE_SOURCE = "[a-z0-9]+(?:-[a-z0-9]+)*";
+const NAMESPACE_PATTERN = new RegExp(`^${NAMESPACE_SOURCE}$`);
 // The namespace prefixes every inline-comment ID and marker, so an unbounded
 // one would bloat every comment on the pull request. 32 characters leaves room
 // for descriptive names ("security-scan", "dependency-audit") without letting a
@@ -48,7 +49,7 @@ const NAMESPACE_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const NAMESPACE_MAX_LENGTH = 32;
 
 function buildIdentity({ namespace = DEFAULT_NAMESPACE, displayName = DEFAULT_DISPLAY_NAME } = {}) {
-  if (typeof namespace !== "string" || !NAMESPACE_PATTERN.test(namespace)) {
+  if (typeof namespace !== "string") {
     throw new Error(
       `invalid poster namespace ${JSON.stringify(namespace)}: ` +
         "expected lowercase alphanumerics separated by single hyphens"
@@ -60,10 +61,16 @@ function buildIdentity({ namespace = DEFAULT_NAMESPACE, displayName = DEFAULT_DI
         `expected at most ${NAMESPACE_MAX_LENGTH} characters`
     );
   }
+  if (!NAMESPACE_PATTERN.test(namespace)) {
+    throw new Error(
+      `invalid poster namespace ${JSON.stringify(namespace)}: ` +
+        "expected lowercase alphanumerics separated by single hyphens"
+    );
+  }
   if (typeof displayName !== "string" || displayName.trim() === "" || DISPLAY_NAME_FORBIDDEN.test(displayName)) {
     throw new Error(
       `invalid poster displayName ${JSON.stringify(displayName)}: ` +
-        "expected a non-empty single-line string without <, >, or backticks"
+        "expected a non-empty single-line plain-text string without <, >, backticks, *, _, [, ], or |"
     );
   }
   const summaryMarker = `<!-- ${namespace}-summary -->`;
@@ -110,8 +117,10 @@ function buildIdentity({ namespace = DEFAULT_NAMESPACE, displayName = DEFAULT_DI
     // first segment that lets the numeric tail match, reading "test" out of
     // "test-1-123-1-…" and treating the reviewer's own comment as foreign.
     // Anchored to the body start like commentIdPrefixRegex: an id quoted later
-    // in someone's comment is not that comment's own marker.
-    commentIdNamespaceRegex: /^<!--\s*([a-z0-9-]+)-\d+-\d+-[a-f0-9]+\s*-->/,
+    // in someone's comment is not that comment's own marker. Built from
+    // NAMESPACE_SOURCE, the same shape NAMESPACE_PATTERN validates, so a
+    // malformed hyphen slug does not read as a foreign reviewer's id.
+    commentIdNamespaceRegex: new RegExp(String.raw`^<!--\s*(${NAMESPACE_SOURCE})-\d+-\d+-[a-f0-9]+\s*-->`),
     checkpointMarkerSource,
     // Same reasoning: the flagless uses have no state, so they share one
     // instance.
@@ -3290,6 +3299,9 @@ function parseCheckpointMarker(body, identity = DEFAULT_IDENTITY) {
 // chose to review, not with respect to the whole diff. That is the strongest
 // signal the manifest offers, and it is why the range is only ever narrowed
 // past a run that reported it.
+// Namespace-independent by design: the marker that produced this payload was
+// already read under the caller's identity, and the payload schema carries no
+// namespace field.
 function validateCheckpointPayload(payload, { prNumber } = {}) {
   if (!payload) return "no payload";
   if (payload.v !== CHECKPOINT_VERSION) return `unsupported version ${JSON.stringify(payload.v)}`;

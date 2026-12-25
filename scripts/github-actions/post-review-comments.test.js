@@ -1631,7 +1631,8 @@ function testBuildIdentityRejectsUnsafeNamespaces() {
     /invalid poster namespace/,
     "an unbounded namespace would bloat every inline-comment id"
   );
-  for (const bad of ["", "   ", 42, null, "Sec<scan>", "sec`scan", "line\nbreak", "tab\tname"]) {
+  for (const bad of ["", "   ", 42, null, "Sec<scan>", "sec`scan", "line\nbreak", "tab\tname",
+    "Sec*scan", "sec_scan", "Sec [scan]", "sec|scan"]) {
     assert.throws(
       () => buildIdentity({ displayName: bad }),
       /invalid poster displayName/,
@@ -1719,6 +1720,11 @@ function testCommentIdNamespaceHandlesDigitSuffixedNamespace() {
     other.commentIdNamespaceRegex.exec(own)[1],
     "test-1",
     "another identity reads the same namespace out of the id"
+  );
+  assert.strictEqual(
+    identity.commentIdNamespaceRegex.exec("<!-- bad--ns-1-2-abcd1234abcd1234 -->"),
+    null,
+    "a malformed hyphen slug is not a foreign reviewer's id"
   );
 }
 
