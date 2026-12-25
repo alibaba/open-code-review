@@ -191,15 +191,30 @@ block describes one URL and one token, has nowhere to put a region or a profile,
 and bedrock uses neither value it does carry, so the combination is rejected
 rather than accepted and ignored.
 
+### Provider name matching {#provider-name-matching}
+
+Reads, selection and field edits resolve saved keys in the applicable provider section:
+
+- An exact, case-sensitive key wins; otherwise, a unique case-insensitive match uses the saved key and preserves its spelling.
+- With no saved match, existing creation/not-found rules apply. First saved settings for a built-in use the registry spelling (`openai`); a new custom provider keeps the entered spelling (`My-Gateway`).
+- With multiple matches, use an exact saved spelling. For example, with historical `OpenAI` and `openai` entries, `OPENAI` reports ambiguity with sorted names before any write or model request. The same rule applies to custom providers.
+
+Reading, selecting or editing an entry is not a rename: OCR never silently migrates or merges keys, and model IDs remain unchanged. Explicit custom-provider creation or rename rejects collisions with another provider ignoring case; built-in names are reserved for both operations.
+
+The TUI's Official tab has one row per preset, not one per historical saved key. Use `ocr config set provider <name>` with the exact saved spelling to switch between historical built-in case duplicates.
+
 ### Custom providers
 
 Names such as `mimo-v2.6-flash` and `foo.api_key` are supported. Before
 setting fields on a new name containing dots, create and select it with
 `ocr config set provider <name>`; this changes the active provider. Existing
 dotted entries can be edited without selecting them, through either
-`providers.<name>.<field>` or `custom_providers.<name>.<field>`. Names must
-not start or end with a dot, contain consecutive dots, or have empty or
-whitespace-only segments. Dot-free names still support implicit creation.
+`providers.<name>.<field>` or `custom_providers.<name>.<field>`. For
+`ocr config set`, names must not start or end with a dot, contain consecutive
+dots, or have empty segments or leading/trailing whitespace in any segment.
+Dot-free names still support implicit creation.
+
+For `ocr config unset custom_providers.<name>`, an exact whole saved name takes precedence, including dots. A case-insensitive whole-name match competing with a valid auxiliary field path for an existing saved provider is rejected as ambiguous; an unconfigured preset alone is not a competing field path. `providers.<name>.<field>` always removes only a field.
 
 Any provider name not in the table above is treated as custom and must
 supply at least `url` and `protocol` (`protocol` is `anthropic`,

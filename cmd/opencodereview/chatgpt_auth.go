@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strings"
 
 	"github.com/alibaba/open-code-review/internal/chatgptauth"
 	"github.com/alibaba/open-code-review/internal/llm"
@@ -26,7 +27,7 @@ var logoutChatGPT = func(ctx context.Context, store chatgptauth.Store, account s
 }
 
 func validateAuthProvider() error {
-	if authProvider != "chatgpt" {
+	if !strings.EqualFold(strings.TrimSpace(authProvider), "chatgpt") {
 		return fmt.Errorf("unknown auth provider %q; expected chatgpt", authProvider)
 	}
 	return nil

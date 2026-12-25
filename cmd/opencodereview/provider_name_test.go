@@ -4,11 +4,142 @@
 package main
 
 import (
+	"bytes"
 	"os"
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
+
+func TestProviderNameEmptySelection(t *testing.T) {
+	for _, active := range []string{"", "OpenAI", "OPENAI"} {
+		t.Run(active, func(t *testing.T) {
+			cfg := &Config{Provider: active, Model: "Keep", Providers: map[string]ProviderEntry{"OpenAI": {}, "openai": {}}}
+			if err := setConfigValue(cfg, "provider", ""); err != nil {
+				t.Fatal(err)
+			}
+			if cfg.Provider != "" || cfg.Model != "" || cfg.CustomProviders != nil || len(cfg.Providers) != 2 {
+				t.Fatalf("empty selection changed provider entries: %#v", cfg)
+			}
+			path := isolatedConfigPath(t)
+			const input = `{"provider":"OPENAI","model":"Keep","providers":{"OpenAI":{},"openai":{}},"custom_providers":{"Keep":{}}}`
+			if err := os.WriteFile(path, []byte(input), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := runConfigSet("provider", ""); err != nil {
+				t.Fatal(err)
+			}
+			loaded, err := LoadAppConfig(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, exists := loaded.CustomProviders[""]; exists || loaded.Provider != "" || loaded.Model != "" || len(loaded.CustomProviders) != 1 || len(loaded.Providers) != 2 {
+				t.Fatalf("empty selection persisted an invalid entry: %#v", loaded)
+			}
+		})
+	}
+}
+
+func TestProviderNameWhitespaceRejectedWithoutWrites(t *testing.T) {
+	for _, name := range []string{" openai ", " My-Gateway ", "openai\t", "\tMy-Gateway", "Team. Gateway", "Team .Gateway", "Team. Gateway .V2"} {
+		t.Run(name, func(t *testing.T) {
+			if err := validateProviderName(name); err == nil || !strings.Contains(err.Error(), "invalid provider name") || !strings.Contains(err.Error(), "whitespace") {
+				t.Fatalf("expected whitespace diagnostic: %v", err)
+			}
+			path := isolatedConfigPath(t)
+			const input = `{"provider":"OpenAI","model":"Keep","providers":{"OpenAI":{}},"custom_providers":{"My-Gateway":{}}}`
+			if err := os.WriteFile(path, []byte(input), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			past := time.Now().Add(-2 * time.Second)
+			if err := os.Chtimes(path, past, past); err != nil {
+				t.Fatal(err)
+			}
+			before, err := os.Stat(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, key := range []string{"provider", "providers." + name + ".model", "custom_providers." + name + ".model"} {
+				value := "New-Model"
+				if key == "provider" {
+					value = name
+				}
+				if err := runConfigSet(key, value); err == nil || !strings.Contains(err.Error(), "invalid provider name") {
+					t.Errorf("set %q accepted whitespace or gave the wrong diagnostic: %v", key, err)
+				}
+				if data, err := os.ReadFile(path); err != nil || string(data) != input {
+					t.Fatalf("rejected set changed file bytes: %v", err)
+				}
+				if after, err := os.Stat(path); err != nil || !after.ModTime().Equal(before.ModTime()) {
+					t.Fatalf("rejected set changed file mtime: %v", err)
+				}
+			}
+		})
+	}
+	if err := validateProviderName("My Gateway.Team One"); err != nil {
+		t.Fatalf("internal spaces should remain valid: %v", err)
+	}
+}
+
+func TestProviderNameDottedPresetUnset(t *testing.T) {
+	for _, preset := range []string{"", "openai", "OpenAI"} {
+		t.Run("preset="+preset, func(t *testing.T) {
+			path := isolatedConfigPath(t)
+			cfg := &Config{CustomProviders: map[string]ProviderEntry{"OpenAI.timeout_sec": {Model: "Keep"}}}
+			if preset != "" {
+				cfg.Providers = map[string]ProviderEntry{preset: {TimeoutSec: 120}}
+			}
+			if err := saveConfig(path, cfg); err != nil {
+				t.Fatal(err)
+			}
+			before, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			err = runConfigUnset("custom_providers.openai.timeout_sec")
+			if preset == "" {
+				if err != nil {
+					t.Fatalf("unconfigured preset should not prevent deletion: %v", err)
+				}
+				loaded, err := LoadAppConfig(path)
+				if err != nil || len(loaded.CustomProviders) != 0 || len(loaded.Providers) != 0 {
+					t.Fatalf("dotted custom provider was not removed: %v", err)
+				}
+				return
+			}
+			hint := "providers." + preset + ".timeout_sec"
+			if err == nil || !strings.Contains(err.Error(), "ambiguous") || !strings.Contains(err.Error(), hint) {
+				t.Fatalf("expected an actionable ambiguity hint %q: %v", hint, err)
+			}
+			if after, err := os.ReadFile(path); err != nil || !bytes.Equal(after, before) {
+				t.Fatalf("ambiguous unset changed config: %v", err)
+			}
+			if err := runConfigUnset(hint); err != nil {
+				t.Fatalf("suggested field path failed: %v", err)
+			}
+			loaded, err := LoadAppConfig(path)
+			if err != nil || loaded.Providers[preset].TimeoutSec != 0 || loaded.CustomProviders["OpenAI.timeout_sec"].Model != "Keep" {
+				t.Fatalf("suggested path changed the wrong entry: %v", err)
+			}
+		})
+	}
+}
+
+func TestProviderNameUnsetRejectsCoreFieldBeforePresetHint(t *testing.T) {
+	path := isolatedConfigPath(t)
+	const input = `{"providers":{"OpenAI":{"model":"Keep"}}}`
+	if err := os.WriteFile(path, []byte(input), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	err := runConfigUnset("custom_providers.OpenAI.model")
+	if err == nil || !strings.Contains(err.Error(), `cannot unset field "model"`) || strings.Contains(err.Error(), "use providers.OpenAI.model") {
+		t.Fatalf("expected an unsupported-field error without an invalid hint: %v", err)
+	}
+	if data, err := os.ReadFile(path); err != nil || string(data) != input {
+		t.Fatalf("unsupported unset changed config: %v", err)
+	}
+}
 
 func TestProviderNameConfigCommands(t *testing.T) {
 	path := isolatedConfigPath(t)
@@ -167,10 +298,29 @@ func TestProviderNameDottedUnset(t *testing.T) {
 	if data, err := os.ReadFile(path); err != nil || string(data) != input {
 		t.Fatalf("ambiguous unset changed config: %v", err)
 	}
-	for range 2 {
-		if err := runConfigUnset("providers.team.gw.timeout_sec"); err != nil {
-			t.Fatal(err)
-		}
+	if err := runConfigUnset("providers.team.gw.timeout_sec"); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	past := time.Now().Add(-2 * time.Second)
+	if err := os.Chtimes(path, past, past); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := runConfigUnset("providers.team.gw.timeout_sec"); err != nil {
+		t.Fatal(err)
+	}
+	if after, err := os.ReadFile(path); err != nil || !bytes.Equal(after, before) {
+		t.Fatalf("idempotent unset changed file bytes: %v", err)
+	}
+	if after, err := os.Stat(path); err != nil || !after.ModTime().Equal(info.ModTime()) {
+		t.Fatalf("idempotent unset changed file mtime: %v", err)
 	}
 	cfg, err := LoadAppConfig(path)
 	if err != nil || len(cfg.CustomProviders) != 2 || cfg.CustomProviders["Team.GW"].TimeoutSec != 0 || cfg.CustomProviders["Team.GW.timeout_sec"].Model != "Keep" {

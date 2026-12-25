@@ -5,6 +5,7 @@ package main
 
 import (
 	"os"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -115,6 +116,120 @@ func TestProviderNamePickerAmbiguity(t *testing.T) {
 	}
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
 		t.Fatal("ambiguous selection wrote config")
+	}
+}
+
+func TestHandleCustomFormEnter_ProviderNameValidation(t *testing.T) {
+	for _, tc := range []struct {
+		label, name, target string
+		keys                []string
+		wantError           []string
+		nilConfig           bool
+	}{
+		{label: "empty", wantError: []string{"name", "required"}},
+		{label: "whitespace", name: "   ", wantError: []string{"invalid provider name"}},
+		{label: "padded", name: " Gateway", wantError: []string{"invalid provider name", "whitespace"}},
+		{label: "empty segment", name: "Gateway..v2", wantError: []string{"invalid provider name"}},
+		{label: "padded segment", name: "Gateway. v2", wantError: []string{"invalid provider name", "whitespace"}},
+		{label: "reserved", name: "OpenAI", wantError: []string{"reserved", "openai", "different"}},
+		{label: "one collision", name: "MY-GATEWAY", keys: []string{"My-Gateway"}, wantError: []string{`["My-Gateway"]`, "different"}},
+		{label: "three sorted collisions", name: "gAtEwAy", keys: []string{"gateway", "Gateway", "GATEWAY"}, wantError: []string{`["GATEWAY" "Gateway" "gateway"]`, "different"}},
+		{label: "exact collision still lists siblings", name: "Gateway", keys: []string{"gateway", "Gateway", "GATEWAY"}, wantError: []string{`["GATEWAY" "Gateway" "gateway"]`}},
+		{label: "case-only self edit", name: "MY-GATEWAY", target: "My-Gateway", keys: []string{"My-Gateway"}},
+		{label: "unchanged self edit", name: "My-Gateway", target: "My-Gateway", keys: []string{"My-Gateway"}},
+		{label: "self edit with sibling", name: "My-Gateway", target: "My-Gateway", keys: []string{"My-Gateway", "my-gateway"}, wantError: []string{`["my-gateway"]`}},
+		{label: "case-only edit with sibling", name: "MY-GATEWAY", target: "My-Gateway", keys: []string{"My-Gateway", "my-gateway"}, wantError: []string{`["my-gateway"]`}},
+		{label: "reserved unchanged edit", name: "OpenAI", target: "OpenAI", keys: []string{"OpenAI"}, wantError: []string{"reserved", "different"}},
+		{label: "reserved provider renamed", name: "Gateway", target: "OpenAI", keys: []string{"OpenAI"}},
+		{label: "nil config valid", name: "Gateway", nilConfig: true},
+	} {
+		t.Run(tc.label, func(t *testing.T) {
+			path := isolatedConfigPath(t)
+			cfg := &Config{Provider: "Other", Model: "Other-Model", CustomProviders: map[string]ProviderEntry{}}
+			for _, key := range tc.keys {
+				cfg.CustomProviders[key] = ProviderEntry{APIKey: "dummy-secret", APIKeyCmd: "dummy-secret-command", Model: "Saved"}
+			}
+			before := cloneCustomProvidersMap(cfg.CustomProviders)
+			m := newProviderTUI(cfg, path)
+			if tc.nilConfig {
+				cfg, m.existingCfg = nil, nil
+			}
+			m.activeTab = tabCustom
+			m.creatingCustom = tc.target == ""
+			m.editingCustom = tc.target != ""
+			m.editTargetName = tc.target
+			m.cpNameInput.SetValue(tc.name)
+			m.cpNameInput.Focus()
+			next, _ := m.handleCustomFormEnter()
+			m = next.(providerTUIModel)
+			if len(tc.wantError) == 0 {
+				if m.cpStep != cpStepProtocol || m.formError != "" || m.cpNameInput.Focused() {
+					t.Fatalf("valid name did not advance: step=%v error=%q", m.cpStep, m.formError)
+				}
+			} else {
+				if m.cpStep != cpStepName || !m.cpNameInput.Focused() {
+					t.Fatalf("invalid name lost focus: step=%v error=%q", m.cpStep, m.formError)
+				}
+				for _, fragment := range tc.wantError {
+					if !strings.Contains(m.formError, fragment) {
+						t.Errorf("error %q does not contain %q", m.formError, fragment)
+					}
+				}
+				if strings.Contains(m.formError, "dummy-secret") || strings.Contains(m.View().Content, "dummy-secret") {
+					t.Fatal("name validation exposed credentials")
+				}
+			}
+			if cfg != nil && (cfg.Provider != "Other" || cfg.Model != "Other-Model" || !reflect.DeepEqual(cfg.CustomProviders, before)) {
+				t.Fatal("name entry changed configuration")
+			}
+			if _, err := os.Stat(path); !os.IsNotExist(err) {
+				t.Fatal("name entry wrote configuration")
+			}
+		})
+	}
+}
+
+func TestHandleCustomFormEnter_FinalNameValidationFocus(t *testing.T) {
+	for _, tc := range []struct {
+		label, name, target string
+		keys                []string
+		wantError           string
+	}{
+		{"invalid rename", "Gateway..v2", "Old", []string{"Old"}, "invalid provider name"},
+		{"case collision", "Gateway", "Old", []string{"Old", "Gateway", "gateway"}, `["Gateway" "gateway"]`},
+		{"unchanged sibling collision", "Gateway", "Gateway", []string{"Gateway", "gateway"}, `["gateway"]`},
+		{"reserved unchanged edit", "OpenAI", "OpenAI", []string{"OpenAI"}, "reserved"},
+		{"reserved create", "OpenAI", "", nil, "reserved"},
+	} {
+		t.Run(tc.label, func(t *testing.T) {
+			path := isolatedConfigPath(t)
+			cfg := &Config{CustomProviders: map[string]ProviderEntry{}}
+			for _, key := range tc.keys {
+				cfg.CustomProviders[key] = ProviderEntry{Model: "Saved", APIKey: "dummy-secret"}
+			}
+			before := cloneCustomProvidersMap(cfg.CustomProviders)
+			m := newProviderTUI(cfg, path)
+			m.activeTab = tabCustom
+			m.editingCustom, m.creatingCustom = tc.target != "", tc.target == ""
+			m.editTargetName = tc.target
+			m.cpNameInput.SetValue(tc.name)
+			m.cpStep = cpStepAuthHeader
+			m.cpAuthInput.Focus()
+			next, _ := m.handleCustomFormEnter()
+			m = next.(providerTUIModel)
+			if m.cpStep != cpStepName || !m.cpNameInput.Focused() || m.cpAuthInput.Focused() {
+				t.Errorf("final name error did not return focus: step=%v error=%q", m.cpStep, m.formError)
+			}
+			if !strings.Contains(m.formError, tc.wantError) || strings.Contains(m.formError, "dummy-secret") {
+				t.Errorf("wrong final name error: %q", m.formError)
+			}
+			if m.savedInSession || m.confirmed || !reflect.DeepEqual(cfg.CustomProviders, before) {
+				t.Fatal("invalid final name changed configuration")
+			}
+			if _, err := os.Stat(path); !os.IsNotExist(err) {
+				t.Fatal("invalid final name wrote configuration")
+			}
+		})
 	}
 }
 

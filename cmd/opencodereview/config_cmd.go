@@ -257,7 +257,7 @@ type ProviderEntry struct {
 	MaxRetries   *int              `json:"max_retries,omitempty"`
 
 	// AWSProfile and AWSRegion pin the credentials and region for providers that
-	// authenticate from the AWS chain (bedrock). Both are optional — without
+	// authenticate from the AWS chain (bedrock). Both are optional - without
 	// them the standard chain decides, as with any other AWS tool. They must
 	// exist here as well as in the resolver's own view of the file: config is
 	// unmarshalled into this struct and marshalled back on every write, so a
@@ -591,10 +591,13 @@ func setConfigValue(cfg *Config, key, value string) error {
 
 	switch key {
 	case "provider":
-		if value != "" {
-			if err := validateProviderName(value); err != nil {
-				return err
-			}
+		if value == "" {
+			cfg.Provider = ""
+			cfg.Model = ""
+			return nil
+		}
+		if err := validateProviderName(value); err != nil {
+			return err
 		}
 		name, err := cfg.providerKey(value)
 		if err != nil {
@@ -775,7 +778,7 @@ func applyProviderField(providerName string, entry *ProviderEntry, field, key, v
 		}
 		entry.Protocol = normalized
 		// Switching away from bedrock leaves aws_region/aws_profile as dead
-		// config that reads as applied but nothing reads it — clear both, the
+		// config that reads as applied but nothing reads it - clear both, the
 		// same way the TUI drops url/api_key/auth_header when switching onto
 		// bedrock (see cpAmbientProtocol in provider_tui.go).
 		if normalized != llm.ProtocolAnthropicBedrock && (entry.AWSRegion != "" || entry.AWSProfile != "") {
@@ -970,6 +973,9 @@ func setProviderValue(cfg *Config, key, value string) error {
 		return fmt.Errorf("invalid provider key %q: expected providers.<name>.<field>", key)
 	}
 	name, field := key[len("providers."):dot], key[dot+1:]
+	if err := validateProviderName(name); err != nil {
+		return fmt.Errorf("%s: %w", key, err)
+	}
 	if _, isPreset := llm.LookupProvider(name); !isPreset {
 		return setCustomProviderField(cfg, name, field, key, value)
 	}
@@ -994,6 +1000,9 @@ func setCustomProviderValue(cfg *Config, key, value string) error {
 		return fmt.Errorf("invalid custom provider key %q: expected custom_providers.<name>.<field>", key)
 	}
 	name, field := key[len("custom_providers."):dot], key[dot+1:]
+	if err := validateProviderName(name); err != nil {
+		return fmt.Errorf("%s: %w", key, err)
+	}
 	if _, isPreset := llm.LookupProvider(name); isPreset {
 		saved, err := cfg.providerKey(name)
 		if err != nil {
@@ -1010,8 +1019,12 @@ func isAuxiliaryProviderField(field string) bool {
 
 func validateProviderName(name string) error {
 	for segment := range strings.SplitSeq(name, ".") {
-		if strings.TrimSpace(segment) == "" {
+		trimmed := strings.TrimSpace(segment)
+		if trimmed == "" {
 			return fmt.Errorf("invalid provider name %q: dot-separated segments must not be empty or whitespace", name)
+		}
+		if trimmed != segment {
+			return fmt.Errorf("invalid provider name %q: dot-separated segments must not have leading or trailing whitespace", name)
 		}
 	}
 	return nil

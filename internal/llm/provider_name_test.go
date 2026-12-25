@@ -27,6 +27,17 @@ func TestResolveProviderName(t *testing.T) {
 		{"Team.GW", "Team.GW", nil, []string{"team.gw", "Team.GW"}, ""},
 		{"TEAM.GW", "", nil, []string{"team.gw", "Team.GW"}, `["Team.GW" "team.gw"]`},
 		{"unrelated", "unrelated", []string{"openai", "OpenAI"}, []string{"gw", "GW"}, ""},
+		{" openai ", "openai", nil, nil, ""},
+		{" openai ", "OpenAI", []string{"OpenAI"}, nil, ""},
+		{" openai ", "openai", []string{"OpenAI", "openai"}, nil, ""},
+		{" OPENAI ", "", []string{"OpenAI", "openai"}, nil, `["OpenAI" "openai"]`},
+		{" openai ", " openai ", []string{" openai ", "OpenAI", "openai"}, nil, ""},
+		{" My-Gateway ", "My-Gateway", nil, []string{"My-Gateway"}, ""},
+		{" MY-GATEWAY ", "", nil, []string{"My-Gateway", "my-gateway"}, `["My-Gateway" "my-gateway"]`},
+		{" My-Gateway ", " My-Gateway ", nil, []string{" My-Gateway ", "My-Gateway"}, ""},
+		{" New-Gateway ", "New-Gateway", nil, nil, ""},
+		{" \t\n", "", nil, nil, ""},
+		{"", "", nil, nil, ""},
 	} {
 		t.Run(tc.input, func(t *testing.T) {
 			entries := func(names []string) map[string]string {
@@ -40,6 +51,37 @@ func TestResolveProviderName(t *testing.T) {
 			if tc.ambiguous != "" {
 				if got != "" || err == nil || !strings.Contains(err.Error(), "ambiguous") || !strings.Contains(err.Error(), tc.ambiguous) || strings.Contains(err.Error(), "dummy-secret") {
 					t.Fatalf("want only the sorted matching names, got %q, %v", got, err)
+				}
+			} else if got != tc.want || err != nil {
+				t.Fatalf("got %q, %v, want %q", got, err, tc.want)
+			}
+		})
+	}
+}
+
+func TestMatchProviderNameWhitespace(t *testing.T) {
+	for _, tc := range []struct {
+		name, want string
+		keys       []string
+		ambiguous  bool
+	}{
+		{" openai ", "OpenAI", []string{"OpenAI"}, false},
+		{" openai ", "openai", []string{"OpenAI", "openai"}, false},
+		{" OPENAI ", "", []string{"openai", "OpenAI"}, true},
+		{" openai ", " openai ", []string{" openai ", "openai"}, false},
+		{" My-Gateway ", "My-Gateway", []string{"My-Gateway"}, false},
+		{" New-Gateway ", "New-Gateway", nil, false},
+		{" \t\n", "", nil, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			entries := make(map[string]struct{})
+			for _, key := range tc.keys {
+				entries[key] = struct{}{}
+			}
+			got, err := MatchProviderName(tc.name, entries)
+			if tc.ambiguous {
+				if got != "" || err == nil || !strings.Contains(err.Error(), `ambiguous provider " OPENAI "`) || !strings.Contains(err.Error(), `["OpenAI" "openai"]`) {
+					t.Fatalf("expected original name and sorted candidates, got %q, %v", got, err)
 				}
 			} else if got != tc.want || err != nil {
 				t.Fatalf("got %q, %v, want %q", got, err, tc.want)

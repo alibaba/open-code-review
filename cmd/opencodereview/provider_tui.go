@@ -222,16 +222,33 @@ func protocolIndexIn(list []string, protocol string) int {
 	return 1
 }
 
-func (m providerTUIModel) customProviderNameTaken(name string) bool {
-	if _, reserved := llm.LookupProvider(name); reserved {
-		return true
+func (m providerTUIModel) validateCustomProviderName(name string) error {
+	if name == "" {
+		return fmt.Errorf("Provider name is required")
+	}
+	if err := validateProviderName(name); err != nil {
+		return err
+	}
+	if preset, reserved := llm.LookupProvider(name); reserved {
+		return fmt.Errorf("Provider name %q is reserved for built-in provider %q; choose a different custom provider name", name, preset.Name)
 	}
 	if m.existingCfg == nil {
-		return false
+		return nil
 	}
-	key, err := m.existingCfg.providerKey(name)
-	_, exists := m.existingCfg.CustomProviders[key]
-	return err != nil || (exists && key != m.editTargetName)
+	var matches []string
+	for key := range m.existingCfg.CustomProviders {
+		if m.editingCustom && key == m.editTargetName {
+			continue
+		}
+		if strings.EqualFold(key, name) {
+			matches = append(matches, key)
+		}
+	}
+	if len(matches) > 0 {
+		sort.Strings(matches)
+		return fmt.Errorf("Provider name %q conflicts with existing custom providers %q; choose a different name", name, matches)
+	}
+	return nil
 }
 
 func (m providerTUIModel) customProviderActiveModel(cp customProviderListItem) string {
@@ -1190,17 +1207,9 @@ func (m providerTUIModel) manualAuthTokenCmd() string {
 func (m providerTUIModel) handleCustomFormEnter() (tea.Model, tea.Cmd) {
 	switch m.cpStep {
 	case cpStepName:
-		name := m.cpNameInput.Value()
-		if name == "" {
-			return m, nil
-		}
-		if m.creatingCustom && m.customProviderNameTaken(name) {
-			m.formError = fmt.Sprintf(`Provider "%s" already exists`, name)
-			return m, nil
-		}
-		if m.editingCustom && name != m.editTargetName && m.customProviderNameTaken(name) {
-			m.formError = fmt.Sprintf(`Provider "%s" already exists`, name)
-			return m, nil
+		if err := m.validateCustomProviderName(m.cpNameInput.Value()); err != nil {
+			m.formError = err.Error()
+			return m, m.cpNameInput.Focus()
 		}
 		m.formError = ""
 		m.cpNameInput.Blur()
@@ -1246,7 +1255,7 @@ func (m providerTUIModel) finishCustomForm() (tea.Model, tea.Cmd) {
 	if m.editingCustom {
 		r := m.result()
 		if err := m.applyEditCustomProviderSave(); err != nil {
-			return m, nil
+			return m, m.focusCPStep()
 		}
 		// Edit succeeded — drop the user into the model list for this provider.
 		m.editingCustom = false
@@ -1258,7 +1267,8 @@ func (m providerTUIModel) finishCustomForm() (tea.Model, tea.Cmd) {
 			m.customIdx = idx
 		}
 		m.step = stepModel
-		m.prepareModelSelection(r.provider, m.customProviderEntry(r.provider, ProviderEntry{}).Model)
+		entry := m.customProviderEntry(r.provider, ProviderEntry{})
+		m.prepareModelSelection(r.provider, activeModelForProvider(m.existingCfg, r.provider, entry))
 		return m, nil
 	}
 	if m.creatingCustom {
@@ -1278,22 +1288,14 @@ func (m providerTUIModel) applyCreateCustomProvider() (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	r := m.result()
-	if r.provider == "" {
-		m.formError = "Provider name is required"
-		m.cpStep = cpStepName
-		return m, m.cpNameInput.Focus()
-	}
-	if err := validateProviderName(r.provider); err != nil {
+	if err := m.validateCustomProviderName(r.provider); err != nil {
 		m.formError = err.Error()
-		m.cpStep = cpStepName
-		return m, m.cpNameInput.Focus()
-	}
-	if m.customProviderNameTaken(r.provider) {
-		m.formError = fmt.Sprintf(`Provider "%s" already exists`, r.provider)
+		m.blurCPStep()
 		m.cpStep = cpStepName
 		return m, m.cpNameInput.Focus()
 	}
 
+	backupProviders := cloneCustomProvidersMap(m.existingCfg.CustomProviders)
 	if m.existingCfg.CustomProviders == nil {
 		m.existingCfg.CustomProviders = make(map[string]ProviderEntry)
 	}
@@ -1310,8 +1312,9 @@ func (m providerTUIModel) applyCreateCustomProvider() (tea.Model, tea.Cmd) {
 	m.existingCfg.CustomProviders[r.provider] = entry
 
 	if err := saveConfig(m.configPath, m.existingCfg); err != nil {
+		m.existingCfg.CustomProviders = backupProviders
 		m.formError = fmt.Sprintf("failed to save: %v", err)
-		return m, nil
+		return m, m.focusCPStep()
 	}
 
 	m.customProviders = collectCustomProviders(m.existingCfg)
@@ -1407,13 +1410,11 @@ func (m *providerTUIModel) applyEditCustomProviderSave() error {
 		return fmt.Errorf("config path not available")
 	}
 	r := m.result()
-	if err := validateProviderName(r.provider); err != nil {
+	if err := m.validateCustomProviderName(r.provider); err != nil {
 		m.formError = err.Error()
+		m.blurCPStep()
+		m.cpStep = cpStepName
 		return err
-	}
-	if r.provider != r.editTargetName && m.customProviderNameTaken(r.provider) {
-		m.formError = fmt.Sprintf(`Provider "%s" already exists`, r.provider)
-		return fmt.Errorf("provider %q already exists", r.provider)
 	}
 	backupProviders := cloneCustomProvidersMap(m.existingCfg.CustomProviders)
 	backupActiveProvider := m.existingCfg.Provider
@@ -1449,7 +1450,6 @@ func (m *providerTUIModel) applyEditCustomProviderSave() error {
 	if r.editTargetName != "" && r.editTargetName != r.provider {
 		if m.existingCfg.isActiveCustomProvider(r.editTargetName) {
 			m.existingCfg.Provider = r.provider
-			m.existingCfg.Model = ""
 		}
 		delete(m.existingCfg.CustomProviders, r.editTargetName)
 	}

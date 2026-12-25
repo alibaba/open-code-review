@@ -151,9 +151,23 @@ Model:  us.anthropic.claude-sonnet-5-5
 
 Bedrock, `llm.protocol` veya `OCR_LLM_PROTOCOL` üzerinden kullanılamaz. Bu blok tek URL ve token tanımlar; bölge ya da profil alanı içermez. Bedrock bu iki değeri de kullanmadığı için bu birleşim sessizce yok sayılmak yerine reddedilir.
 
+### Sağlayıcı adı eşleştirme {#provider-name-matching}
+
+Okuma, seçim ve alan düzenleme işlemleri, ilgili sağlayıcı bölümündeki kayıtlı anahtarı çözümler:
+
+- Büyük/küçük harf dahil tam eşleşen anahtar önceliklidir. Tam eşleşme yoksa büyük/küçük harfe duyarsız tek eşleşme, kayıtlı anahtarı ve yazımını korur.
+- Kayıtlı eşleşme yoksa mevcut oluşturma/bulunamadı kuralları geçerlidir. Yerleşik sağlayıcının ilk kayıtlı ayarlarında kayıt defterindeki yazım (`openai`), yeni özel sağlayıcıda girilen yazım (`My-Gateway`) kullanılır.
+- Birden fazla eşleşme varsa kayıtlı yazımı tam olarak kullanın. Örneğin eski `OpenAI` ve `openai` girdileri birlikte varsa `OPENAI`, herhangi bir yazma veya model isteğinden önce adları sıralayarak belirsizlik bildirir. Aynı kural özel sağlayıcılar için de geçerlidir.
+
+Bir girdiyi okumak, seçmek veya düzenlemek adını değiştirmek değildir: OCR anahtarları sessizce taşımaz veya birleştirmez; model kimlikleri değişmez. Açıkça özel sağlayıcı oluşturma veya yeniden adlandırma, büyük/küçük harfe duyarsız biçimde başka bir sağlayıcıyla çakışmayı reddeder; yerleşik adlar her iki işlem için de ayrılmıştır.
+
+TUI'nin Official sekmesinde her ön ayar için bir satır vardır; her eski kayıtlı anahtar için ayrı satır yoktur. Yalnızca büyük/küçük harfle ayrılan eski yerleşik girdiler arasında geçiş yapmak için `ocr config set provider <name>` komutunda kayıtlı yazımı tam olarak kullanın.
+
 ### Özel sağlayıcılar {#custom-providers}
 
-`mimo-v2.6-flash` ve `foo.api_key` gibi adlar desteklenir. Nokta içeren yeni bir adın alanlarını ayarlamadan önce `ocr config set provider <name>` ile oluşturup seçin; bu işlem etkin sağlayıcıyı değiştirir. Mevcut noktalı girdiler seçilmeden `providers.<name>.<field>` veya `custom_providers.<name>.<field>` üzerinden düzenlenebilir. Adlar noktayla başlayıp bitemez, art arda noktalar ya da boş/sadece boşluk içeren bölümler içeremez. Noktasız adlar örtük oluşturmayı desteklemeye devam eder.
+`mimo-v2.6-flash` ve `foo.api_key` gibi adlar desteklenir. Nokta içeren yeni bir adın alanlarını ayarlamadan önce `ocr config set provider <name>` ile oluşturup seçin; bu işlem etkin sağlayıcıyı değiştirir. Mevcut noktalı girdiler seçilmeden `providers.<name>.<field>` veya `custom_providers.<name>.<field>` üzerinden düzenlenebilir. `ocr config set` için adlar noktayla başlayıp bitemez, art arda noktalar, boş bölümler veya herhangi bir bölümün başında/sonunda boşluk içeremez. Noktasız adlar örtük oluşturmayı desteklemeye devam eder.
+
+`ocr config unset custom_providers.<name>` için, noktalar dahil kayıtlı adın tamamıyla tam eşleşme önceliklidir. Adın tamamına büyük/küçük harfe duyarsız eşleşme, mevcut kayıtlı sağlayıcının geçerli bir yardımcı alan yoluyla çakışırsa belirsiz olarak reddedilir; henüz yapılandırılmamış bir ön ayar tek başına çakışan alan yolu sayılmaz. `providers.<name>.<field>` her zaman yalnızca bir alanı siler.
 
 Yukarıdaki tabloda bulunmayan sağlayıcı adları özel kabul edilir ve en az `url` ile `protocol` gerektirir. Protokol `anthropic`, `openai`, `openai-responses` veya `anthropic-bedrock` olabilir.
 

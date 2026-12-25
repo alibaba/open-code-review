@@ -98,7 +98,11 @@ func unsetConfigValue(cfg *Config, source []byte, key unsetKey) (unsetResult, er
 					return unsetResult{}, err
 				}
 				_, builtin := llm.LookupProvider(parent)
-				if _, exists := cfg.CustomProviders[parent]; exists || builtin {
+				_, parentExists := cfg.CustomProviders[parent]
+				if builtin {
+					_, parentExists = cfg.Providers[parent]
+				}
+				if parentExists {
 					return unsetResult{}, fmt.Errorf("ambiguous key %q: use custom_providers.%s to delete the provider or providers.%s%s to clear the field", key.suffix, name, parent, key.suffix[dot:])
 				}
 			}
@@ -135,6 +139,8 @@ func unsetAuxiliaryField(cfg *Config, source []byte, key unsetKey) (unsetResult,
 			return unsetResult{}, fmt.Errorf("invalid provider key %q: expected %s.<name>.<field>", section+"."+key.suffix, section)
 		}
 		name, field = key.suffix[:dot], key.suffix[dot+1:]
+	}
+	if section != "llm" {
 		if err := validateProviderName(name); err != nil {
 			return unsetResult{}, err
 		}
@@ -144,7 +150,7 @@ func unsetAuxiliaryField(cfg *Config, source []byte, key unsetKey) (unsetResult,
 		}
 		entries := cfg.CustomProviders
 		if _, ok := llm.LookupProvider(name); ok {
-			if section == "custom_providers" {
+			if section == "custom_providers" && isAuxiliaryProviderField(field) {
 				return unsetResult{}, fmt.Errorf("%q is a preset provider; use providers.%s.%s", name, saved, field)
 			}
 			entries = cfg.Providers

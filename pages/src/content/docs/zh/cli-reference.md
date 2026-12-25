@@ -598,7 +598,7 @@ OCR 不会自动合并配置项，模型 ID 的大小写保持不变。
   要单独清除某项请求设置，请使用 `llm.<field>` 或 `providers.<name>.<field>`。
   支持的字段有 `timeout_sec`、`max_retries`、`retry_codes`、`extra_body` 和 `extra_headers`。
   `providers` 适用于内置和自定义 provider。也可以使用 `custom_providers.<name>.<field>`，
-  如果 `<name>.<field>` 与某个自定义 provider 的完整名称完全一致（包括大小写），则会删除整个条目。
+  但如果 `<name>.<field>` 与某个自定义 provider 的完整名称完全一致（包括大小写），则会删除整个条目。
   如果完整名称只有忽略大小写才能匹配，且同一路径也能指向有效字段，OCR 会提示歧义，两项均不改动。
 - **`provider`**——启动交互式 provider 配置 TUI（无额外参数；非交互式请用
   `ocr config set provider <name>`）。

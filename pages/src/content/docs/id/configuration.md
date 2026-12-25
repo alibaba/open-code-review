@@ -147,9 +147,23 @@ Model:  us.anthropic.claude-sonnet-5-5
 
 Bedrock **tidak** tersedia melalui `llm.protocol` atau `OCR_LLM_PROTOCOL`. Blok tersebut hanya mendeskripsikan satu URL dan satu token, tanpa tempat untuk wilayah atau profil. Bedrock tidak menggunakan URL maupun token tersebut, sehingga kombinasi ini ditolak secara eksplisit.
 
+### Pencocokan nama penyedia {#provider-name-matching}
+
+Pembacaan, pemilihan, dan penyuntingan kolom menentukan kunci tersimpan dalam bagian penyedia yang sesuai:
+
+- Kunci yang sama persis, termasuk huruf besar/kecil, diutamakan. Jika tidak ada, satu kecocokan tanpa membedakan huruf besar/kecil menggunakan kunci tersimpan dan mempertahankan ejaannya.
+- Jika tidak ada kecocokan tersimpan, aturan pembuatan atau tidak-ditemukan yang ada tetap berlaku. Pengaturan pertama penyedia bawaan memakai ejaan registri (`openai`); penyedia kustom baru mempertahankan ejaan masukan (`My-Gateway`).
+- Jika ada beberapa kecocokan, gunakan ejaan tersimpan yang persis sama. Misalnya, jika entri lama `OpenAI` dan `openai` sudah ada, `OPENAI` melaporkan ambiguitas dengan nama yang diurutkan sebelum penulisan atau permintaan model. Aturan yang sama berlaku untuk penyedia kustom.
+
+Membaca, memilih, atau menyunting entri bukanlah penggantian nama: OCR tidak pernah memigrasikan atau menggabungkan kunci secara diam-diam, dan ID model tidak berubah. Pembuatan atau penggantian nama penyedia kustom secara eksplisit menolak benturan dengan penyedia lain tanpa membedakan huruf besar/kecil; nama penyedia bawaan dicadangkan untuk kedua operasi tersebut.
+
+Tab Official pada TUI memiliki satu baris per preset, bukan per kunci lama yang tersimpan. Gunakan `ocr config set provider <name>` dengan ejaan tersimpan yang persis sama untuk beralih di antara entri bawaan lama yang hanya berbeda huruf besar/kecil.
+
 ### Penyedia kustom {#custom-providers}
 
-Nama seperti `mimo-v2.6-flash` dan `foo.api_key` didukung. Sebelum mengatur kolom untuk nama baru yang mengandung titik, buat dan pilih nama tersebut dengan `ocr config set provider <name>`. Langkah ini mengganti penyedia aktif. Entri yang sudah ada dan mengandung titik dapat diubah tanpa memilihnya, melalui `providers.<name>.<field>` atau `custom_providers.<name>.<field>`. Nama tidak boleh diawali atau diakhiri titik, mengandung titik berurutan, atau memiliki segmen yang kosong atau hanya berisi spasi. Nama tanpa titik tetap dapat dibuat secara implisit.
+Nama seperti `mimo-v2.6-flash` dan `foo.api_key` didukung. Sebelum mengatur kolom untuk nama baru yang mengandung titik, buat dan pilih nama tersebut dengan `ocr config set provider <name>`. Langkah ini mengganti penyedia aktif. Entri yang sudah ada dan mengandung titik dapat diubah tanpa memilihnya, melalui `providers.<name>.<field>` atau `custom_providers.<name>.<field>`. Untuk `ocr config set`, nama tidak boleh diawali atau diakhiri titik, mengandung titik berurutan, memiliki segmen kosong, atau memiliki spasi di awal/akhir segmen mana pun. Nama tanpa titik tetap dapat dibuat secara implisit.
+
+Pada `ocr config unset custom_providers.<name>`, nama tersimpan lengkap yang sama persis diutamakan, termasuk titik. Kecocokan nama lengkap tanpa membedakan huruf besar/kecil yang bersaing dengan path kolom tambahan yang valid untuk penyedia yang sudah tersimpan ditolak sebagai ambigu; preset yang belum dikonfigurasi saja bukan path kolom pesaing. `providers.<name>.<field>` selalu hanya menghapus satu kolom.
 
 Nama penyedia yang tidak ada dalam tabel di atas diperlakukan sebagai penyedia kustom. Konfigurasinya harus mencakup setidaknya `url` dan `protocol` (nilai `protocol` adalah `anthropic`, `openai`, `openai-responses`, atau `anthropic-bedrock`):
 
