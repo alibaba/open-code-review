@@ -1091,7 +1091,7 @@ function testValidateInputsValidatesSummaryOnEmpty() {
       assert.strictEqual(result.status, 0, `summary_on_empty=${JSON.stringify(value)} should be accepted; ${resultDescription(result)}`);
       const exported = readEnvAssignments(path.join(fixture.dir, "github-env"));
       assert.strictEqual(
-        exported.OCR_SUMMARY_ON_EMPTY,
+        exported.SUMMARY_ON_EMPTY,
         expected,
         `validation must export ${JSON.stringify(expected)} for summary_on_empty=${JSON.stringify(value)}`
       );
@@ -1101,13 +1101,35 @@ function testValidateInputsValidatesSummaryOnEmpty() {
   }
 }
 
+// The folded `description: >-` block of one input, joined into one line.
+function inputDescription(name) {
+  const lines = ACTION_TEXT.split(/\r?\n/);
+  const start = lines.findIndex((line) => line === `  ${name}:`);
+  assert.ok(start >= 0, `action.yml must declare the ${name} input`);
+  const text = [];
+  let inDescription = false;
+  for (let index = start + 1; index < lines.length; index += 1) {
+    const line = lines[index];
+    if (/^(  [A-Za-z0-9_]+:|(outputs|runs):)\s*$/.test(line)) break;
+    if (/^    description:\s*>-?\s*$/.test(line)) {
+      inDescription = true;
+      continue;
+    }
+    if (/^    [A-Za-z_]+:/.test(line)) inDescription = false;
+    if (inDescription) text.push(line.trim());
+  }
+  return text.join(" ");
+}
+
 function testPostReviewCommentsWiresSummaryOnEmpty() {
   const post = stepNamed("Post review comments");
   assert.ok(post, "action.yml must retain the Post review comments step");
   assert.strictEqual(INPUTS.summary_on_empty.default, "true");
+  // Unprefixed in GITHUB_ENV, like RESOLVE_OUTDATED, and mapped into this
+  // step's environment under the OCR_ prefix the same way.
   assert.strictEqual(
     post.env.OCR_SUMMARY_ON_EMPTY,
-    "${{ env.OCR_SUMMARY_ON_EMPTY }}",
+    "${{ env.SUMMARY_ON_EMPTY }}",
     "the posting step must read the normalized summary_on_empty from the environment"
   );
   assert.ok(post.script, "the posting step must define a github-script body");
@@ -1115,8 +1137,21 @@ function testPostReviewCommentsWiresSummaryOnEmpty() {
   assert.ok(call, "the posting script must call runPostReviewComments");
   assert.match(
     call[0],
-    /summaryOnEmpty: process\.env\.OCR_SUMMARY_ON_EMPTY === 'true'/,
-    "summaryOnEmpty must read the normalized environment value, not a raw input"
+    /summaryOnEmpty: process\.env\.OCR_SUMMARY_ON_EMPTY !== 'false'/,
+    "summaryOnEmpty must compare against 'false', so an unset value keeps the documented default"
+  );
+  assert.doesNotMatch(
+    call[0],
+    /inputs\.summary_on_empty/,
+    "the posting step must not read the raw input; only the normalized value has been validated"
+  );
+  // The description is where a reader learns what the input does not do.
+  const description = inputDescription("summary_on_empty");
+  assert.match(description, /exited 0/, "the description must say the review has to have exited 0");
+  assert.match(
+    description,
+    /resolve_outdated never runs on a zero-finding run/,
+    "the description must say how summary_on_empty interacts with resolve_outdated"
   );
 }
 
