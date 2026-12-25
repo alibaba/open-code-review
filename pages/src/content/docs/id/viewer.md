@@ -167,10 +167,13 @@ Penampil sesi membaca sesi dari lokasi berikut.
 Setiap baris dalam berkas JSONL adalah satu peristiwa.
 
 ```json
-{"type": "llm_request", "filePath": "src/foo.go", "taskType": "main_task", "request_no": 1, "messages": [{"role": "user", "content": "Review this diff…"}], "timestamp": "2026-06-02T10:15:23Z"}
+{"type": "message_blob", "id": 0, "message": {"role": "user", "content": "Review this diff…"}}
+{"type": "llm_request", "filePath": "src/foo.go", "taskType": "main_task", "request_no": 1, "message_refs": [0], "timestamp": "2026-06-02T10:15:23Z"}
 {"type": "llm_response", "filePath": "src/foo.go", "taskType": "main_task", "model": "claude-sonnet-4-6", "content": "Found 2 issues…", "duration_ms": 8421, "usage": {"prompt_tokens": 12450, "completion_tokens": 320}}
 {"type": "tool_call", "filePath": "src/foo.go", "tool_name": "file_read", "arguments": "{\"file_path\":\"src/foo.go\",\"start_line\":1,\"end_line\":50}", "result": "File: src/foo.go (Total lines: 220)\nIS_TRUNCATED: false\nLINE_RANGE: 1-50\n1|package foo…", "ok": true, "duration_ms": 14}
 ```
+
+Untuk menghindari penulisan ulang riwayat percakapan yang terus membesar pada setiap putaran, entri `llm_request` non-pengelompokan menyimpan array bilangan bulat `message_refs` yang merujuk secara berurutan ke `id` entri `message_blob` terdeduplikasi yang muncul sebelumnya di berkas yang sama. Permintaan `grouping_task` dan berkas sesi lama tetap menyimpan `messages` inline secara langsung.
 
 `filePath` menyimpan **kunci kelompok**, yaitu satu path untuk kelompok dengan satu berkas, atau path berkas yang diurutkan dan digabung dengan koma jika beberapa berkas ditinjau bersama.
 

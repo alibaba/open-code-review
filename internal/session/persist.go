@@ -42,7 +42,8 @@ type jsonlWriter struct {
 	file            *os.File
 	lockFile        *os.File
 	writer          *bufio.Writer
-	lastUUID        string // tracks chain of records via parentUuid
+	lastUUID        string       // tracks chain of records via parentUuid
+	msgPool         *messagePool // nil disables pooling (analysis traces, zero-value writers)
 }
 
 // newJSONLWriter creates and opens a new JSONL writer for the given session.
@@ -65,6 +66,7 @@ func newJSONLWriter(sessionID, repoDir, gitBranch, model string, opts SessionOpt
 	if opts.tracePath != "" {
 		err = jw.openFile(opts.tracePath, os.O_EXCL)
 	} else {
+		jw.msgPool = newMessagePool()
 		err = jw.open()
 	}
 	if err != nil {
@@ -155,13 +157,30 @@ func (jw *jsonlWriter) closeLockLocked() {
 }
 
 func (jw *jsonlWriter) writeRecordLocked(rec map[string]any) {
+	if err := jw.writeRecordErrLocked(rec); err != nil {
+		fmt.Printf("[ocr session] failed to write record: %v\n", err)
+	}
+}
+
+func (jw *jsonlWriter) writeRecordErrLocked(rec map[string]any) error {
 	data, err := json.Marshal(rec)
 	if err != nil {
-		fmt.Printf("[ocr session] failed to marshal record: %v\n", err)
-		return
+		return fmt.Errorf("marshal record: %w", err)
 	}
-	jw.writer.Write(data)
-	jw.writer.WriteByte('\n')
+	return jw.writeBytesErrLocked(data)
+}
+
+func (jw *jsonlWriter) writeBytesErrLocked(data []byte) error {
+	if jw.writer == nil {
+		return nil
+	}
+	if _, err := jw.writer.Write(data); err != nil {
+		return fmt.Errorf("write record: %w", err)
+	}
+	if err := jw.writer.WriteByte('\n'); err != nil {
+		return fmt.Errorf("write record newline: %w", err)
+	}
+	return nil
 }
 
 // WriteSessionStart writes the initial session_start record.
@@ -262,9 +281,20 @@ func (jw *jsonlWriter) writeReviewItemRecord(recordType, filePath, oldPath, newP
 	return uuid
 }
 
-// WriteLLMRequest writes a request entry with the resolved messages.
-func (jw *jsonlWriter) WriteLLMRequest(filePath string, taskType TaskType, requestNo int, messages any) string {
+// WriteLLMRequest writes a request entry with either inline messages (for
+// grouping tasks and analysis traces) or content-addressed message_refs.
+func (jw *jsonlWriter) WriteLLMRequest(filePath string, taskType TaskType, requestNo int, messages []requestMessage) string {
 	uuid := generateUUID()
+
+	var encoded []encodedMessage
+	usePool := jw.msgPool != nil && taskType != GroupingTask
+	if usePool {
+		var err error
+		encoded, err = encodeMessages(messages)
+		if err != nil {
+			usePool = false
+		}
+	}
 
 	jw.mu.Lock()
 	defer jw.mu.Unlock()
@@ -277,9 +307,86 @@ func (jw *jsonlWriter) WriteLLMRequest(filePath string, taskType TaskType, reque
 		"filePath":   filePath,
 		"taskType":   string(taskType),
 		"request_no": requestNo,
-		"messages":   messages,
 	}
-	jw.writeRecordLocked(rec)
+
+	if usePool {
+		type pendingBlob struct {
+			digest [32]byte
+			id     int
+			data   []byte
+		}
+		refs := make([]int, len(encoded))
+		pending := make([]pendingBlob, 0)
+		staged := make(map[[32]byte]int)
+		nextID := jw.msgPool.nextID
+		marshalOK := true
+
+		for i, em := range encoded {
+			id, ok := jw.msgPool.ids[em.digest]
+			if !ok {
+				id, ok = staged[em.digest]
+			}
+			if !ok {
+				id = nextID
+				blobRec := map[string]any{
+					"type":      "message_blob",
+					"sessionId": jw.sessionID,
+					"id":        id,
+					"message":   em.raw,
+				}
+				data, err := json.Marshal(blobRec)
+				if err != nil {
+					fmt.Printf("[ocr session] failed to marshal message_blob: %v\n", err)
+					marshalOK = false
+					break
+				}
+				staged[em.digest] = id
+				pending = append(pending, pendingBlob{digest: em.digest, id: id, data: data})
+				nextID++
+			}
+			refs[i] = id
+		}
+
+		if marshalOK {
+			writeFailed := false
+			for _, pb := range pending {
+				if err := jw.writeBytesErrLocked(pb.data); err != nil {
+					fmt.Printf("[ocr session] failed to write message_blob: %v\n", err)
+					writeFailed = true
+					break
+				}
+				// Advance pool state only after the blob line is buffered so
+				// later requests never reference an unwritten id.
+				jw.msgPool.ids[pb.digest] = pb.id
+				jw.msgPool.nextID = pb.id + 1
+			}
+			if writeFailed {
+				// bufio.Writer retains the first I/O error, so do not emit a
+				// request with dangling refs or attempt an inline fallback.
+				return ""
+			}
+			rec["message_refs"] = refs
+		} else {
+			rec["messages"] = messages
+		}
+	} else {
+		rec["messages"] = messages
+	}
+
+	if err := jw.writeRecordErrLocked(rec); err != nil {
+		fmt.Printf("[ocr session] failed to write record: %v\n", err)
+		return ""
+	}
+	if jw.writer != nil {
+		// Flush each request so newly written message_blob entries and the
+		// pending llm_request are immediately visible to readers before the
+		// model call completes (compact message_refs records would otherwise
+		// stay buffered across several retries in bufio.Writer's 4 KiB buffer).
+		if err := jw.writer.Flush(); err != nil {
+			fmt.Printf("[ocr session] failed to flush llm_request: %v\n", err)
+			return ""
+		}
+	}
 	jw.lastUUID = uuid
 	return uuid
 }
