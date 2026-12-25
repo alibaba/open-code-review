@@ -387,6 +387,9 @@ func (runner *Runner) dispatch(ctx context.Context, name, raw string) (llmloop.T
 			args[field] = line
 		}
 	}
+	if err := tool.NormalizeBoolArgs(args, codeBoolOptions[name]...); err != nil {
+		return llmloop.ToolOutcome{}, err
+	}
 	if err := schema.Validate(args); err != nil {
 		return llmloop.ToolOutcome{}, err
 	}
