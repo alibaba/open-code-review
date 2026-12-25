@@ -36,6 +36,8 @@ curl -o .claude/commands/delegate-review.md \
   https://raw.githubusercontent.com/alibaba/open-code-review/main/plugins/open-code-review/claude-code/commands/delegate-review.md
 ```
 
+`/delegate-review` komutu varsayılan olarak hem `ocr delegate preview` hem de `ocr delegate rule` çıktısını JSON biçiminde alır. Her iki çağrıda da aynı revizyon seçeneklerini kullanır. Metin çıktısı için `--format text` seçeneğini verin. Geçerli çalışma alanına uygulanabilen doğrulanmış High ve Medium bulgularına yönelik güvenli ve kapsamı belirli düzeltmeleri otomatik olarak uygular. Dosyaları düzenlemeden incelemek için “yalnızca incele” veya “dosyaları değiştirme” diye belirtin.
+
 ### Herhangi bir ajan — Beceri {#any-agent-skill}
 
 ```bash
@@ -80,6 +82,8 @@ ocr delegate rule [--from <ref> [--to <ref>]] [--commit <hash>] <path1> <path2> 
 
 1. adımdaki incelenebilir yolları iletin. Çıktı kural içeriğine göre gruplanır; aynı kurala sahip dosyalar tek grupta gösterilerek tekrar önlenir.
 
+Aralık veya tek commit modunda `rule`, dili belirlemek gerektiğinde hedef revizyondaki dosya içeriğini kullanır. OCR, kural yapılandırmasını `--rule` ile belirtilen dosyadan ve yerel proje ve kullanıcı ayarlarından okur.
+
 ### Adım 3: Farkları alın {#step-3-get-diffs}
 
 1. adımdaki mod ve referanslara göre fark komutunu seçin. İnceleme sırasında her Git çağrısında `git --no-pager` kullanın.
@@ -89,34 +93,37 @@ Fark komutları, düz yama üretmek için haricî fark programlarını, metin d�
 **Aralık modu** (merge\_base sağlanmış):
 
 ```bash
-git --no-pager diff --no-ext-diff --no-textconv --no-color <merge_base>..<to> -- "<path>"
+git --no-pager --literal-pathspecs diff --no-ext-diff --no-textconv --no-color --find-renames --end-of-options <merge_base>..<to> -- "<path>"
 ```
 
 **Commit modu**:
 
 ```bash
-git --no-pager show --no-ext-diff --no-textconv --no-color <commit> -- "<path>"
+git --no-pager --literal-pathspecs show --no-ext-diff --no-textconv --no-color --find-renames --diff-merges=first-parent --end-of-options <commit> -- "<path>"
 ```
 
 **Çalışma alanı modu**:
 
 ```bash
-git --no-pager diff --no-ext-diff --no-textconv --no-color HEAD -- "<path>"        # tracked files
-cat "<path>"                     # new untracked files
+git --no-pager --literal-pathspecs diff --no-ext-diff --no-textconv --no-color --find-renames --end-of-options <base> -- "<path>"        # tracked files
+git --no-pager --literal-pathspecs ls-files -z --others --exclude-standard -- "<path>"
+cat -- "<path>"                     # new untracked files
 ```
+
+`<base>` olarak `HEAD` kullanın; henüz commit içermeyen bir dalda boş girdiyle çalıştırılan `git --no-pager hash-object -t tree --stdin` komutunun döndürdüğü hash değerini kullanın. İzlenmeyen dosya listesini indexe eklenmiş yeni dosyalardan ayırt etmek için kullanın.
 
 Bağlamı okumak için:
 
 ```bash
-git --no-pager log --no-color --oneline -- "<path>"
-git --no-pager blame --no-textconv -- "<path>"
-git --no-pager show --no-ext-diff --no-textconv --no-color "<ref>:<path>"
+git --no-pager --literal-pathspecs log --no-color --oneline -- "<path>"
+git --no-pager --literal-pathspecs blame --no-textconv -- "<path>"
+git --no-pager show --no-ext-diff --no-textconv --no-color --end-of-options "<ref>:<path>"
 ```
 
 Büyük farklarda seçili modun komutuna `--output="<absolute-diff-file>"` ekleyin. Depo dışında benzersiz bir mutlak yol seçip üst dizinini oluşturun. Dosya okuma araçlarında aynı yolu kullanın:
 
 ```bash
-git --no-pager diff --no-ext-diff --no-textconv --no-color --output="<absolute-diff-file>" <merge_base>..<to> -- "<path>"
+git --no-pager --literal-pathspecs diff --no-ext-diff --no-textconv --no-color --find-renames --output="<absolute-diff-file>" --end-of-options <merge_base>..<to> -- "<path>"
 ```
 
 Git 0 koduyla çıktıktan sonra dosyanın tamamını parçalar hâlinde okuyup inceleyin, ardından silin. Git başarısız olursa veya zaman aşımına uğrarsa yeniden deneyin ya da hatayla birlikte `skipped` kaydedin. Beklenmedik biçimde boş olan çıktıyı yeni bir önizlemeyle kontrol edin.
@@ -129,11 +136,13 @@ Git 0 koduyla çıktıktan sonra dosyanın tamamını parçalar hâlinde okuyup 
 2. Eşleşen kural grubunu (2. adım) inceleme kontrol listesi olarak kullanın.
 3. Gerektiğinde bağlamı araştırarak ayrıntılı inceleme yapın.
 
-Önizlemedeki her `(path, status)` çiftini `reviewed` veya `skipped` olarak kaydedin. Atlanan her girdi için neden belirtin; `total_files`, `reviewed_files`, `skipped_files` ve `coverage_rate` değerlerini raporlayın.
+Önizlemedeki incelenebilir her `(path, status)` çiftini `reviewed` veya `skipped` olarak kaydedin. Atlanan her girdinin nedenini belirtin. Rapordaki `total_files` için incelenebilir girdi sayısını (JSON'da `reviewable_count`) kullanın ve `reviewed_files`, `skipped_files` ve `coverage_rate` değerlerini de ekleyin.
 
 ### Adım 5: Raporlayın {#step-5-report}
 
-Bulguları önem derecesine göre sınıflandırın:
+Eğik çizgi komutu, Critical'dan Low'a kadar her önem derecesindeki doğrulanmış bulguları raporlar. Mevcut kanıtlarla kesin sonuca varılamayan bulguları **Uncertain** başlığı altında ayrı listeler ve hangi ek kanıtların gerektiğini açıklar. Rapor, önizlemede hariç tutulan dosyaları ve nedenlerini de özetler. Davranış veya uyumluluk üzerindeki önemli değişiklikler, bilinçli olarak yapılanlar da dâhil, **Impact** başlığı altında raporlanır.
+
+Beceri yalnızca istendiğinde düzeltme uygular ve bulguları aşağıdaki önem derecelerine göre raporlar.
 
 - **Critical/High** — hatalar, güvenlik sorunları, veri kaybı riskleri. Her zaman raporlayın.
 - **Medium** — performans sorunları, hata işleme eksikleri. Bağlamıyla raporlayın.
@@ -160,6 +169,7 @@ Her iki alt komut da `--from main` ifadesini `--from main --to HEAD` kısaltmas�
 | `--exclude <patterns>` | Virgülle ayrılmış dışlama desenleri |
 | `-b, --background <text>` | İş bağlamı |
 | `-B, --background-file <path>` | Markdown dosyasından iş bağlamı (`-b` seçeneğine göre önceliklidir) |
+| `-f, --format <text\|json>` | OCR v1.9.0 ve sonrasında kullanılabilen çıktı biçimi seçeneği. CLI doğrudan çağrıldığında varsayılan biçim `text` değeridir. |
 
 ## Diğer entegrasyon modlarıyla karşılaştırma {#comparison-with-other-integration-modes}
 

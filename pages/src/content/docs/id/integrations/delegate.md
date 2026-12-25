@@ -88,32 +88,35 @@ Perintah diff menonaktifkan program diff eksternal, konversi teks, dan pewarnaan
 
 **Mode rentang** (tersedia merge\_base):
 ```bash
-git --no-pager diff --no-ext-diff --no-textconv --no-color <merge_base>..<to> -- "<path>"
+git --no-pager --literal-pathspecs diff --no-ext-diff --no-textconv --no-color --find-renames --end-of-options <merge_base>..<to> -- "<path>"
 ```
 
 **Mode commit**:
 ```bash
-git --no-pager show --no-ext-diff --no-textconv --no-color <commit> -- "<path>"
+git --no-pager --literal-pathspecs show --no-ext-diff --no-textconv --no-color --find-renames --diff-merges=first-parent --end-of-options <commit> -- "<path>"
 ```
 
 **Mode ruang kerja**:
 ```bash
-git --no-pager diff --no-ext-diff --no-textconv --no-color HEAD -- "<path>"        # tracked files
-cat "<path>"                     # new untracked files
+git --no-pager --literal-pathspecs diff --no-ext-diff --no-textconv --no-color --find-renames --end-of-options <base> -- "<path>"        # tracked files
+git --no-pager --literal-pathspecs ls-files -z --others --exclude-standard -- "<path>"
+cat -- "<path>"                     # new untracked files
 ```
+
+Gunakan `HEAD` sebagai `<base>`, atau hash dari `git --no-pager hash-object -t tree --stdin` dengan masukan kosong pada branch tanpa commit. Gunakan daftar file yang belum dilacak untuk membedakannya dari file baru yang sudah di-stage.
 
 Untuk membaca konteks:
 
 ```bash
-git --no-pager log --no-color --oneline -- "<path>"
-git --no-pager blame --no-textconv -- "<path>"
-git --no-pager show --no-ext-diff --no-textconv --no-color "<ref>:<path>"
+git --no-pager --literal-pathspecs log --no-color --oneline -- "<path>"
+git --no-pager --literal-pathspecs blame --no-textconv -- "<path>"
+git --no-pager show --no-ext-diff --no-textconv --no-color --end-of-options "<ref>:<path>"
 ```
 
 Untuk diff yang besar, tambahkan `--output="<absolute-diff-file>"` ke perintah untuk mode yang dipilih. Tentukan path absolut yang unik di luar repositori dan buat direktori induknya. Gunakan path yang sama saat memanggil alat pembaca berkas.
 
 ```bash
-git --no-pager diff --no-ext-diff --no-textconv --no-color --output="<absolute-diff-file>" <merge_base>..<to> -- "<path>"
+git --no-pager --literal-pathspecs diff --no-ext-diff --no-textconv --no-color --find-renames --output="<absolute-diff-file>" --end-of-options <merge_base>..<to> -- "<path>"
 ```
 
 Setelah Git keluar dengan kode 0, baca dan tinjau seluruh berkas bagian demi bagian, lalu hapus berkas itu. Jika Git gagal atau mencapai batas waktu, coba lagi atau catat `skipped` beserta pesannya. Jika keluaran kosong di luar dugaan, periksa dengan pratinjau baru.

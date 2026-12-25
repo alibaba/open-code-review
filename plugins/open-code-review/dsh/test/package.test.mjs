@@ -43,7 +43,7 @@ test('Git installs need neither generated files nor lifecycle scripts', () => {
 test('DSH service peers match the supported hosts and the pinned development SDK', () => {
   const hosts = manifest.engines.dsh.split(' || ')
   const sdk = manifest.devDependencies['@deepseek-ai/dsh-tools']
-  assert.deepEqual(hosts, ['0.2.2-rc.5', '0.3.0-rc.4'])
+  assert.deepEqual(hosts, ['0.2.2-rc.5', '>=0.3.0-alpha.1 <0.4.0-0'])
   assert.ok(hosts.includes(sdk))
   for (const name of ['cordis', 'dsh-commands', 'dsh-subprocess', 'dsh-tools', 'dsh-working-directory']) {
     assert.ok(manifest.peerDependencies[`@deepseek-ai/${name}`], `missing peer ${name}`)

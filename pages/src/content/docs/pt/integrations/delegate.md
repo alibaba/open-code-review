@@ -102,32 +102,35 @@ Os comandos de diff desativam programas de diff externos, conversão de texto e 
 
 **Modo range** (com merge\_base):
 ```bash
-git --no-pager diff --no-ext-diff --no-textconv --no-color <merge_base>..<to> -- "<path>"
+git --no-pager --literal-pathspecs diff --no-ext-diff --no-textconv --no-color --find-renames --end-of-options <merge_base>..<to> -- "<path>"
 ```
 
 **Modo commit**:
 ```bash
-git --no-pager show --no-ext-diff --no-textconv --no-color <commit> -- "<path>"
+git --no-pager --literal-pathspecs show --no-ext-diff --no-textconv --no-color --find-renames --diff-merges=first-parent --end-of-options <commit> -- "<path>"
 ```
 
 **Modo workspace**:
 ```bash
-git --no-pager diff --no-ext-diff --no-textconv --no-color HEAD -- "<path>"        # tracked files
-cat "<path>"                     # new untracked files
+git --no-pager --literal-pathspecs diff --no-ext-diff --no-textconv --no-color --find-renames --end-of-options <base> -- "<path>"        # tracked files
+git --no-pager --literal-pathspecs ls-files -z --others --exclude-standard -- "<path>"
+cat -- "<path>"                     # new untracked files
 ```
+
+Use `HEAD` como `<base>` ou o hash retornado por `git --no-pager hash-object -t tree --stdin` com entrada vazia em um branch sem commits. Use a lista de arquivos não rastreados para distingui-los de arquivos novos já adicionados ao índice.
 
 Para ler o contexto:
 
 ```bash
-git --no-pager log --no-color --oneline -- "<path>"
-git --no-pager blame --no-textconv -- "<path>"
-git --no-pager show --no-ext-diff --no-textconv --no-color "<ref>:<path>"
+git --no-pager --literal-pathspecs log --no-color --oneline -- "<path>"
+git --no-pager --literal-pathspecs blame --no-textconv -- "<path>"
+git --no-pager show --no-ext-diff --no-textconv --no-color --end-of-options "<ref>:<path>"
 ```
 
 Para diffs grandes, acrescente `--output="<absolute-diff-file>"` ao comando do modo selecionado. Escolha um caminho absoluto único fora do repositório e crie o diretório pai. Use o mesmo caminho nas chamadas da ferramenta de leitura de arquivos:
 
 ```bash
-git --no-pager diff --no-ext-diff --no-textconv --no-color --output="<absolute-diff-file>" <merge_base>..<to> -- "<path>"
+git --no-pager --literal-pathspecs diff --no-ext-diff --no-textconv --no-color --find-renames --output="<absolute-diff-file>" --end-of-options <merge_base>..<to> -- "<path>"
 ```
 
 Depois que o Git sair com código 0, leia e revise o arquivo inteiro em partes e, em seguida, remova-o. Se o Git falhar ou esgotar o tempo, tente de novo ou registre `skipped` com o erro. Se a saída vier vazia sem motivo, compare com uma prévia nova.

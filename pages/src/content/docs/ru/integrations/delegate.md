@@ -46,6 +46,13 @@ curl -o .claude/commands/delegate-review.md \
   https://raw.githubusercontent.com/alibaba/open-code-review/main/plugins/open-code-review/claude-code/commands/delegate-review.md
 ```
 
+Команда `/delegate-review` по умолчанию запрашивает JSON у обеих подкоманд
+`ocr delegate preview` и `ocr delegate rule` с одинаковыми флагами выбора
+ревизии. Для текстового вывода укажите `--format text`. Команда автоматически
+применяет безопасные и чётко определённые исправления подтверждённых замечаний
+High и Medium, если они подходят для текущей рабочей области. Чтобы оставить
+файлы без изменений, попросите «только ревью» или «не меняй файлы».
+
 ### Любой агент — навык
 
 ```bash
@@ -92,6 +99,11 @@ ocr delegate rule [--from <ref> [--to <ref>]] [--commit <hash>] <path1> <path2> 
 файлы с одинаковым правилом находятся в одной группе, что позволяет избежать
 повторений.
 
+В режиме диапазона или одного коммита `rule` при необходимости определяет
+язык по содержимому файлов в целевой ревизии. OCR загружает конфигурацию
+правил из файла, указанного через `--rule`, и из локальных настроек проекта
+и пользователя.
+
 ### Шаг 3. Получить diff
 
 Выберите команду diff по режиму и ссылкам из шага 1. При каждом вызове Git во время ревью используйте `git --no-pager`.
@@ -100,32 +112,35 @@ ocr delegate rule [--from <ref> [--to <ref>]] [--commit <hash>] <path1> <path2> 
 
 **Режим диапазона** (предоставлен merge\_base):
 ```bash
-git --no-pager diff --no-ext-diff --no-textconv --no-color <merge_base>..<to> -- "<path>"
+git --no-pager --literal-pathspecs diff --no-ext-diff --no-textconv --no-color --find-renames --end-of-options <merge_base>..<to> -- "<path>"
 ```
 
 **Режим коммита**:
 ```bash
-git --no-pager show --no-ext-diff --no-textconv --no-color <commit> -- "<path>"
+git --no-pager --literal-pathspecs show --no-ext-diff --no-textconv --no-color --find-renames --diff-merges=first-parent --end-of-options <commit> -- "<path>"
 ```
 
 **Режим рабочей области**:
 ```bash
-git --no-pager diff --no-ext-diff --no-textconv --no-color HEAD -- "<path>"        # tracked files
-cat "<path>"                     # new untracked files
+git --no-pager --literal-pathspecs diff --no-ext-diff --no-textconv --no-color --find-renames --end-of-options <base> -- "<path>"        # tracked files
+git --no-pager --literal-pathspecs ls-files -z --others --exclude-standard -- "<path>"
+cat -- "<path>"                     # new untracked files
 ```
+
+В качестве `<base>` используйте `HEAD`, а в ветке без коммитов — хеш, полученный командой `git --no-pager hash-object -t tree --stdin` с пустым вводом. Список неотслеживаемых файлов позволяет отличать их от добавленных в индекс.
 
 Для получения контекста:
 
 ```bash
-git --no-pager log --no-color --oneline -- "<path>"
-git --no-pager blame --no-textconv -- "<path>"
-git --no-pager show --no-ext-diff --no-textconv --no-color "<ref>:<path>"
+git --no-pager --literal-pathspecs log --no-color --oneline -- "<path>"
+git --no-pager --literal-pathspecs blame --no-textconv -- "<path>"
+git --no-pager show --no-ext-diff --no-textconv --no-color --end-of-options "<ref>:<path>"
 ```
 
 Для больших diff добавьте `--output="<absolute-diff-file>"` в команду выбранного режима. Выберите уникальный абсолютный путь вне репозитория и создайте родительский каталог. Используйте тот же путь в вызовах инструмента чтения файлов:
 
 ```bash
-git --no-pager diff --no-ext-diff --no-textconv --no-color --output="<absolute-diff-file>" <merge_base>..<to> -- "<path>"
+git --no-pager --literal-pathspecs diff --no-ext-diff --no-textconv --no-color --find-renames --output="<absolute-diff-file>" --end-of-options <merge_base>..<to> -- "<path>"
 ```
 
 После завершения Git с кодом 0 прочитайте и проверьте весь файл по частям, затем удалите его. При ошибке или тайм-ауте повторите попытку либо отметьте файл как `skipped`, указав ошибку. Если вывод неожиданно пуст, повторите preview и сопоставьте результаты.
@@ -138,11 +153,24 @@ git --no-pager diff --no-ext-diff --no-textconv --no-color --output="<absolute-d
 2. Использовать подходящую группу правил (шаг 2) как контрольный список ревью.
 3. Провести тщательное ревью, при необходимости исследуя контекст.
 
-Запишите каждый элемент `(path, status)` из preview как `reviewed` или `skipped`. Укажите причину для каждого пропущенного элемента и включите в отчёт `total_files`, `reviewed_files`, `skipped_files`, `coverage_rate`.
+Отметьте каждую проверяемую пару `(path, status)` из preview как `reviewed`
+или `skipped`. Укажите причину для каждого пропущенного элемента. Для
+`total_files` в отчёте используйте число проверяемых элементов
+(`reviewable_count` в JSON). Укажите также `reviewed_files`, `skipped_files`
+и `coverage_rate`.
 
 ### Шаг 5. Подготовить отчёт
 
-Классифицируйте каждое замечание по серьёзности:
+Slash-команда выводит подтверждённые замечания всех уровней от Critical до Low.
+Замечания, по которым имеющихся данных недостаточно для вывода, приводятся
+отдельно под заголовком **Uncertain**, с указанием дополнительных сведений,
+необходимых для проверки. В отчёте также перечисляются файлы, исключённые
+при предварительном просмотре, и причины исключения.
+Существенные изменения поведения или совместимости, в том числе намеренные,
+приводятся в разделе **Impact**.
+
+Навык применяет исправления только по запросу и оценивает замечания по
+следующим уровням серьёзности.
 
 - **Critical/High** — ошибки, проблемы безопасности, риски потери данных. Всегда сообщать.
 - **Medium** — проблемы производительности, недостаточная обработка ошибок. Сообщать с контекстом.
@@ -169,6 +197,7 @@ git --no-pager diff --no-ext-diff --no-textconv --no-color --output="<absolute-d
 | `--exclude <patterns>` | Разделённые запятыми шаблоны исключения. |
 | `-b, --background <text>` | Бизнес-контекст. |
 | `-B, --background-file <path>` | Бизнес-контекст из файла Markdown (приоритет над `-b`). |
+| `-f, --format <text\|json>` | Формат вывода, доступный начиная с OCR v1.9.0. При прямом вызове CLI по умолчанию используется `text`. |
 
 ## Сравнение с другими режимами интеграции
 

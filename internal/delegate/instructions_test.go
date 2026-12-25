@@ -95,10 +95,11 @@ func delegateExamples(t *testing.T) []string {
 	docs := []string{
 		"skills/open-code-review-delegate/SKILL.md",
 		"plugins/open-code-review/skills/open-code-review-delegate/SKILL.md",
+		"plugins/open-code-review/codex/skills/open-code-review-delegate/SKILL.md",
 		"plugins/open-code-review/claude-code/commands/delegate-review.md",
 		"plugins/open-code-review/kimi-code/commands/delegate-review.md",
 	}
-	for _, locale := range []string{"en", "zh", "ja", "ko", "ru"} {
+	for _, locale := range []string{"en", "zh", "ja", "ko", "ru", "tr", "id", "pt"} {
 		docs = append(docs, "pages/src/content/docs/"+locale+"/integrations/delegate.md")
 	}
 	// Go runs package tests from the package directory, including with -trimpath.
@@ -113,7 +114,7 @@ func readDelegateExamples(root fs.FS, docs []string) ([]string, error) {
 	if len(docs) == 0 {
 		return nil, fmt.Errorf("no delegate documents to check")
 	}
-	exampleRE := regexp.MustCompile("git [^`\r\n]*(?: -- \"?<path>\"?|\"?<ref>:<path>\"?)|cat \"?<path>\"?")
+	exampleRE := regexp.MustCompile("git [^`\r\n]*(?: -- \"?<path>\"?|\"?<ref>:<path>\"?)|cat (?:-- )?\"?<path>\"?")
 	var canonical []string
 	for i, doc := range docs {
 		content, err := fs.ReadFile(root, doc)
@@ -146,7 +147,7 @@ func readDelegateExamples(root fs.FS, docs []string) ([]string, error) {
 
 func TestReadDelegateExamples(t *testing.T) {
 	const diff = "git --no-pager diff --no-ext-diff --no-textconv --no-color HEAD -- \"<path>\""
-	const cat = "cat \"<path>\""
+	const cat = "cat -- \"<path>\""
 	for _, tc := range []struct {
 		name     string
 		contents []string
@@ -194,7 +195,7 @@ func (r delegateRepo) args(example, patchPath string) []string {
 	// Split placeholders before inserting paths containing spaces as single arguments.
 	args := strings.Fields(example)[1:]
 	replace := strings.NewReplacer("\"", "", "<merge_base>", r.base, "<to>", r.commit,
-		"<commit>", r.commit, "<ref>", r.commit, "<path>", "sample file.txt", "<absolute-diff-file>", patchPath)
+		"<commit>", r.commit, "<ref>", r.commit, "<base>", "HEAD", "<path>", "sample file.txt", "<absolute-diff-file>", patchPath)
 	for i := range args {
 		args[i] = replace.Replace(args[i])
 	}
@@ -209,7 +210,7 @@ func TestDelegateDiffExamples(t *testing.T) {
 		t.Run(example, func(t *testing.T) {
 			if strings.HasPrefix(example, "cat ") {
 				modes["untracked"] = true
-				if example != "cat \"<path>\"" {
+				if example != "cat -- \"<path>\"" {
 					t.Fatal("untracked file path must be quoted")
 				}
 				bash, err := exec.LookPath("bash")
@@ -237,12 +238,38 @@ func TestDelegateDiffExamples(t *testing.T) {
 			if len(args) < 2 || args[0] != "--no-pager" {
 				t.Fatal("every Git command must disable the pager before the subcommand")
 			}
-			if args[1] == "log" || args[1] == "blame" || strings.Contains(example, "<ref>:<path>") {
-				modes[args[1]] = true
+			subcommand := 1
+			if args[subcommand] == "--literal-pathspecs" {
+				subcommand++
+			} else if strings.Contains(example, " -- \"<path>\"") {
+				t.Fatal("file pathspecs must be literal")
+			}
+			if len(args) <= subcommand {
+				t.Fatal("missing Git subcommand")
+			}
+			command := args[subcommand]
+			if command == "ls-files" {
+				modes["untracked-list"] = true
+				name := "untracked [sample].txt"
+				if err := os.WriteFile(filepath.Join(r.dir, name), []byte("untracked\n"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				args[len(args)-1] = name
+				if out := r.must(t, args...); out != name+"\x00" {
+					t.Fatalf("untracked listing = %q, want %q", out, name+"\x00")
+				}
+				args[len(args)-1] = "sample file.txt"
+				if out := r.must(t, args...); out != "" {
+					t.Fatalf("tracked file listed as untracked: %q", out)
+				}
+				return
+			}
+			if command == "log" || command == "blame" || strings.Contains(example, "<ref>:<path>") {
+				modes[command] = true
 				want := "workspace"
-				if args[1] == "log" {
+				if command == "log" {
 					want = "change"
-				} else if args[1] == "show" {
+				} else if command == "show" {
 					want = "committed"
 				}
 				if out := r.must(t, args...); !strings.Contains(out, want) {
@@ -269,7 +296,7 @@ func TestDelegateDiffExamples(t *testing.T) {
 				}
 			} else {
 				assertDelegatePatch(t, r.must(t, args...), want)
-				args = append(args[:2:2], append([]string{"--output=" + patchPath}, args[2:]...)...)
+				args = append(args[:subcommand+1:subcommand+1], append([]string{"--output=" + patchPath}, args[subcommand+1:]...)...)
 			}
 			r.must(t, args...)
 			patch, err := os.ReadFile(patchPath)
@@ -294,7 +321,7 @@ func TestDelegateDiffExamples(t *testing.T) {
 			}
 		})
 	}
-	for _, mode := range []string{"range", "commit", "workspace", "output-file", "untracked", "log", "blame", "show"} {
+	for _, mode := range []string{"range", "commit", "workspace", "output-file", "untracked", "untracked-list", "log", "blame", "show"} {
 		if !modes[mode] {
 			t.Errorf("missing %s example", mode)
 		}

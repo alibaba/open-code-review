@@ -37,20 +37,24 @@ jobs:
         working-directory: ${{ env.PACKAGE_DIR }}
         run: npm ci --no-audit --no-fund && npm run check
 
-      # Unit tests use the 0.2 SDK. Exercise installation on the 0.3 host
-      # outside the checkout so it cannot resolve the plugin's dev dependencies.
-      - name: Install the pinned DSH CLI and pnpm
-        run: npm install --prefix "$RUNNER_TEMP/host" --no-audit --no-fund pnpm@10.32.1 @deepseek-ai/dsh@0.3.0-rc.4
-
+      # Unit tests use the 0.2 SDK. Check the earliest supported 0.3 and the
+      # tested RCs outside the checkout so dev dependencies cannot mask issues.
       - name: Install the Git subdirectory and exercise both entries
-        working-directory: ${{ runner.temp }}/host
         shell: bash
         env:
-          DSH_HOME: ${{ runner.temp }}/dsh-home
           DSH_TELEMETRY_DISABLED: "1"
         run: |
-          export PATH="$PWD/node_modules/.bin:$PATH"
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           revision=$(git -C "$GITHUB_WORKSPACE" rev-parse HEAD)
-          dsh plugin --profile smoke add "git+file://$GITHUB_WORKSPACE#$revision&path:/$PACKAGE_DIR"
-          node --input-type=module < "$GITHUB_WORKSPACE/$PACKAGE_DIR/test/install-smoke.mjs"
+          for version in 0.3.0-alpha.1 0.3.0-rc.4 0.3.0-rc.5; do
+            host="$RUNNER_TEMP/host-$version"
+            mkdir -p "$host"
+            npm install --prefix "$host" --no-audit --no-fund pnpm@10.32.1 "@deepseek-ai/dsh@$version"
+            (
+              cd "$host"
+              export PATH="$PWD/node_modules/.bin:$PATH"
+              export DSH_HOME="$RUNNER_TEMP/dsh-home-$version"
+              dsh plugin --profile smoke add "git+file://$GITHUB_WORKSPACE#$revision&path:/$PACKAGE_DIR"
+              node --input-type=module < "$GITHUB_WORKSPACE/$PACKAGE_DIR/test/install-smoke.mjs"
+            )
+          done

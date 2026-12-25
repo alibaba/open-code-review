@@ -48,6 +48,13 @@ curl -o .claude/commands/delegate-review.md \
   https://raw.githubusercontent.com/alibaba/open-code-review/main/plugins/open-code-review/claude-code/commands/delegate-review.md
 ```
 
+The `/delegate-review` command requests JSON from both `ocr delegate preview`
+and `ocr delegate rule` by default and uses the same revision flags for both
+calls. Pass `--format text` to request text output. The command automatically
+applies safe, well-defined fixes for verified High and Medium findings that
+apply to the current workspace. Ask for “review only” or “no edits” to skip
+all edits.
+
 ### Any agent — Skill
 
 ```bash
@@ -94,6 +101,10 @@ Pass the reviewable paths from Step 1. Output is grouped by rule
 content — files sharing the same rule appear under one group, avoiding
 repetition.
 
+In range or commit mode, `rule` uses the target revision's file contents when
+it needs to detect the language. OCR reads rule configuration from the file
+specified with `--rule` and from local project and user settings.
+
 ### Step 3: Get diffs
 
 Choose the diff command using the mode and refs from Step 1. Use `git --no-pager` for every Git call during the review.
@@ -102,32 +113,35 @@ The diff commands disable external diff programs, text conversion, and color to 
 
 **Range mode** (merge\_base provided):
 ```bash
-git --no-pager diff --no-ext-diff --no-textconv --no-color <merge_base>..<to> -- "<path>"
+git --no-pager --literal-pathspecs diff --no-ext-diff --no-textconv --no-color --find-renames --end-of-options <merge_base>..<to> -- "<path>"
 ```
 
 **Commit mode**:
 ```bash
-git --no-pager show --no-ext-diff --no-textconv --no-color <commit> -- "<path>"
+git --no-pager --literal-pathspecs show --no-ext-diff --no-textconv --no-color --find-renames --diff-merges=first-parent --end-of-options <commit> -- "<path>"
 ```
 
 **Workspace mode**:
 ```bash
-git --no-pager diff --no-ext-diff --no-textconv --no-color HEAD -- "<path>"        # tracked files
-cat "<path>"                     # new untracked files
+git --no-pager --literal-pathspecs diff --no-ext-diff --no-textconv --no-color --find-renames --end-of-options <base> -- "<path>"        # tracked files
+git --no-pager --literal-pathspecs ls-files -z --others --exclude-standard -- "<path>"
+cat -- "<path>"                     # new untracked files
 ```
+
+Use `HEAD` as `<base>`, or the hash returned by `git --no-pager hash-object -t tree --stdin` with empty input on an unborn branch. Use the untracked-file listing to distinguish untracked files from staged additions.
 
 To read context:
 
 ```bash
-git --no-pager log --no-color --oneline -- "<path>"
-git --no-pager blame --no-textconv -- "<path>"
-git --no-pager show --no-ext-diff --no-textconv --no-color "<ref>:<path>"
+git --no-pager --literal-pathspecs log --no-color --oneline -- "<path>"
+git --no-pager --literal-pathspecs blame --no-textconv -- "<path>"
+git --no-pager show --no-ext-diff --no-textconv --no-color --end-of-options "<ref>:<path>"
 ```
 
 For large diffs, add `--output="<absolute-diff-file>"` to the command for the selected mode. Choose a unique absolute path outside the repository and create its parent directory. Use the same path in file-reading tool calls:
 
 ```bash
-git --no-pager diff --no-ext-diff --no-textconv --no-color --output="<absolute-diff-file>" <merge_base>..<to> -- "<path>"
+git --no-pager --literal-pathspecs diff --no-ext-diff --no-textconv --no-color --find-renames --output="<absolute-diff-file>" --end-of-options <merge_base>..<to> -- "<path>"
 ```
 
 After Git exits with code 0, read and review the entire file in chunks, then remove it. If Git fails or times out, retry or record `skipped` with the error. Check unexpectedly empty output against a fresh preview.
@@ -140,11 +154,21 @@ For each reviewable file:
 2. Consult the matching Rule Group (Step 2) as the review checklist
 3. Conduct a thorough review, using context exploration as needed
 
-Record each previewed `(path, status)` as `reviewed` or `skipped`. Give a reason for every skipped entry, and report `total_files`, `reviewed_files`, `skipped_files`, and `coverage_rate`.
+Record each reviewable `(path, status)` from the preview as `reviewed` or
+`skipped`. Give a reason for every skipped entry. Use the number of reviewable
+entries (`reviewable_count` in JSON) as the report's `total_files` and include
+`reviewed_files`, `skipped_files`, and `coverage_rate`.
 
 ### Step 5: Report
 
-Classify each finding by severity:
+The slash command reports verified findings at every severity from Critical
+through Low. It lists findings under **Uncertain** when the available evidence
+is inconclusive and explains what additional evidence is needed. The report
+also summarizes preview exclusions and their reasons. Under **Impact**, it
+describes material changes to behavior or compatibility, including intentional
+changes.
+
+The Skill applies fixes only on request and uses these severity guidelines.
 
 - **Critical/High** — bugs, security issues, data loss risks. Always report.
 - **Medium** — performance concerns, error handling gaps. Report with context.
@@ -171,6 +195,7 @@ Both subcommands accept `--from main` as shorthand for `--from main --to HEAD`. 
 | `--exclude <patterns>` | Comma-separated exclude patterns |
 | `-b, --background <text>` | Business context |
 | `-B, --background-file <path>` | Business context from Markdown file (takes precedence over `-b`) |
+| `-f, --format <text\|json>` | Output format since OCR v1.9.0. Direct CLI calls default to `text`. |
 
 ## Comparison with other integration modes
 
