@@ -35,7 +35,7 @@ const DEFAULT_NAMESPACE = "ocr";
 // characters are rejected rather than escaped: a caller-chosen label is plain
 // text and should read the same everywhere.
 const DEFAULT_DISPLAY_NAME = "OpenCodeReview";
-const DISPLAY_NAME_FORBIDDEN = /[\u0000-\u001f\u007f<>`*_\[\]|\\]/;
+const DISPLAY_NAME_FORBIDDEN = /[\u0000-\u001f\u007f<>`*_\[\]|\\~]/;
 // One namespace shape for every pattern that names it: lowercase alphanumerics
 // joined by single hyphens. Embedded (unanchored) in the id patterns below and
 // anchored at both ends for validation; without the anchors a trailing newline
@@ -67,10 +67,15 @@ function buildIdentity({ namespace = DEFAULT_NAMESPACE, displayName = DEFAULT_DI
         "expected lowercase alphanumerics separated by single hyphens"
     );
   }
-  if (typeof displayName !== "string" || displayName.trim() === "" || DISPLAY_NAME_FORBIDDEN.test(displayName)) {
+  if (
+    typeof displayName !== "string" ||
+    displayName.trim() === "" ||
+    displayName !== displayName.trim() ||
+    DISPLAY_NAME_FORBIDDEN.test(displayName)
+  ) {
     throw new Error(
       `invalid poster displayName ${JSON.stringify(displayName)}: ` +
-        "expected a non-empty single-line plain-text string without <, >, backticks, *, _, [, ], or |"
+        "expected a trimmed single-line plain-text string without <, >, backticks, *, _, [, ], |, or ~"
     );
   }
   const summaryMarker = `<!-- ${namespace}-summary -->`;
@@ -1548,7 +1553,7 @@ function isBotComment(comment, botLogin) {
 // directly and fail closed on anything else.
 function hasForeignCommentId(body, identity) {
   const m = identity.commentIdNamespaceRegex.exec(String(body || ""));
-  return m != null && m[1] !== identity.namespace;
+  return m !== null && m[1] !== identity.namespace;
 }
 
 // Both historical and same-run matches use a single comment on the same file.
@@ -1619,8 +1624,9 @@ function num(v) {
 }
 
 // formatComment puts the marker first. A quote later in the body is not an OCR
-// finding. Each identity carries its own anchored pattern (commentIdPrefixRegex);
-// there is no separate default-identity constant to drift from it.
+// finding. The anchored pattern lives on each identity (commentIdPrefixRegex),
+// built from that identity's own commentIdSource, so default and namespaced
+// posters share one definition instead of a separate default-only constant.
 
 // Only GitHub can mark a thread outdated. Human replies and overlapping
 // findings can veto resolution of the bot's threads, never trigger it.

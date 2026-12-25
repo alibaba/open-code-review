@@ -1632,7 +1632,8 @@ function testBuildIdentityRejectsUnsafeNamespaces() {
     "an unbounded namespace would bloat every inline-comment id"
   );
   for (const bad of ["", "   ", 42, null, "Sec<scan>", "sec`scan", "line\nbreak", "tab\tname",
-    "Sec*scan", "sec_scan", "Sec [scan]", "sec|scan", "OpenCode\\Review", "trailing\\"]) {
+    "Sec*scan", "sec_scan", "Sec [scan]", "sec|scan", "OpenCode\\Review", "trailing\\",
+    " MyReviewer", "MyReviewer ", "sec~scan", "~~x~~"]) {
     assert.throws(
       () => buildIdentity({ displayName: bad }),
       /invalid poster displayName/,
