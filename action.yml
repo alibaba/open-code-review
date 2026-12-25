@@ -213,6 +213,17 @@ inputs:
       with route_severity_below to route on either condition.
     required: false
     default: ''
+  summary_style:
+    description: >-
+      Layout of the findings that did not go out as inline comments in the PR
+      summary. 'full' (default) keeps the historical layout: each finding in
+      full below the counts. 'compact' prints a counts table by severity and
+      one row per finding (file, line, severity and category, first sentence),
+      with the complete finding text collapsed in a details block, so a policy
+      that routes many low findings does not bury the inline ones. Neither
+      style drops a finding. An empty or unknown value means 'full'.
+    required: false
+    default: 'full'
   checkpoint_range:
     description: >-
       Cross-push checkpoints. true = a run that reviewed everything it selected
@@ -1069,6 +1080,7 @@ runs:
         OCR_REVIEW_COMMENT_BATCH_SIZE: ${{ inputs.review_comment_batch_size }}
         OCR_ROUTE_SEVERITY_BELOW: ${{ inputs.route_severity_below }}
         OCR_ROUTE_CATEGORIES: ${{ inputs.route_categories }}
+        OCR_SUMMARY_STYLE: ${{ inputs.summary_style }}
         # Outputs of the Resolve review range step; all empty when that step was
         # skipped (checkpointing off), which is what turns the checkpoint write
         # path back into today's behavior.
@@ -1125,6 +1137,7 @@ runs:
             reviewCommentBatchSize: parseInt(process.env.OCR_REVIEW_COMMENT_BATCH_SIZE, 10),
             routeSeverityBelow: process.env.OCR_ROUTE_SEVERITY_BELOW,
             routeCategories: process.env.OCR_ROUTE_CATEGORIES,
+            summaryStyle: process.env.OCR_SUMMARY_STYLE,
             checkpointEnabled: ${{ inputs.checkpoint_range == 'true' }},
             checkpointCarry: process.env.OCR_CHECKPOINT_CARRY || '',
             checkpointBaseRef: process.env.OCR_BASE_REF || '',
