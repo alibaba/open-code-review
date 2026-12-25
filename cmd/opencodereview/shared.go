@@ -22,6 +22,7 @@ import (
 	"github.com/alibaba/open-code-review/internal/config/rules"
 	"github.com/alibaba/open-code-review/internal/config/template"
 	"github.com/alibaba/open-code-review/internal/config/toolsconfig"
+	"github.com/alibaba/open-code-review/internal/dedup"
 	"github.com/alibaba/open-code-review/internal/diff"
 	"github.com/alibaba/open-code-review/internal/gitcmd"
 	"github.com/alibaba/open-code-review/internal/llm"
@@ -904,6 +905,12 @@ func emitRunResult(
 ) error {
 	outputFormat = strings.ToLower(strings.TrimSpace(outputFormat))
 	comments = diff.ResolveLineNumbers(comments, ag.Diffs())
+	// Deterministic final safety net for near-duplicate findings that the
+	// best-effort, batch-local LLM dedup misses (cross-batch, below its
+	// threshold, or unavailable). Runs after line resolution so location
+	// ranges are final; every output format and the GitLab JSON consumer
+	// therefore emit each finding once.
+	comments = dedup.DedupeComments(comments)
 
 	duration := reviewDuration(ag, startTime)
 	telemetry.RecordReviewDuration(ctx, duration)
