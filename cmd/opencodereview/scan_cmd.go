@@ -212,7 +212,7 @@ func executeScanContext(ctx context.Context, opts scanOptions) (retErr error) {
 	}
 	tools := buildToolRegistry(rt.Collector, fileReader)
 
-	ag := scan.NewAgent(scan.Args{
+	ag := scan.NewAgentWithContext(ctx, scan.Args{
 		RepoDir:               cc.RepoDir,
 		Paths:                 scanPaths,
 		Template:              *scanTpl,
