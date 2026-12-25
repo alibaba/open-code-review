@@ -23,13 +23,18 @@ const crypto = require("crypto");
 // pull request. The namespace parameterizes every marker the poster writes and
 // matches — the sticky summary marker, the per-run idempotency tags, the
 // inline-comment ID format (and the ownership pattern derived from it), the
-// checkpoint marker — and the display name replaces the wording in the summary
-// bodies. Each reviewer therefore owns its own threads, dedupe history and
-// summary instead of adopting another reviewer's output as its own. The
-// defaults reproduce the historical OCR identity byte for byte, so a caller
-// that passes nothing posts exactly what it posted before.
+// checkpoint marker, the summary-continuation marker — and the display name
+// replaces the wording in the summary bodies. Each reviewer therefore owns its
+// own threads, dedupe history and summary instead of adopting another
+// reviewer's output as its own. The defaults reproduce the historical OCR
+// identity byte for byte, so a caller that passes nothing posts exactly what it
+// posted before.
 const DEFAULT_NAMESPACE = "ocr";
+// The display name is rendered into Markdown summary bodies (bold text and
+// headings), so control characters, `<`, `>` and backticks are rejected rather
+// than escaped: a caller-chosen label should read the same everywhere.
 const DEFAULT_DISPLAY_NAME = "OpenCodeReview";
+const DISPLAY_NAME_FORBIDDEN = /[<>`\u0000-\u001f\u007f]/;
 // The namespace is embedded in RegExp sources (the inline-comment ownership
 // check and the checkpoint pattern), so it is restricted to what needs no
 // escaping and still reads as a slug. Anchored at both ends: an unanchored
@@ -55,10 +60,17 @@ function buildIdentity({ namespace = DEFAULT_NAMESPACE, displayName = DEFAULT_DI
         `expected at most ${NAMESPACE_MAX_LENGTH} characters`
     );
   }
-  if (typeof displayName !== "string" || displayName.trim() === "") {
-    throw new Error(`invalid poster displayName ${JSON.stringify(displayName)}: expected a non-empty string`);
+  if (typeof displayName !== "string" || displayName.trim() === "" || DISPLAY_NAME_FORBIDDEN.test(displayName)) {
+    throw new Error(
+      `invalid poster displayName ${JSON.stringify(displayName)}: ` +
+        "expected a non-empty single-line string without <, >, or backticks"
+    );
   }
   const summaryMarker = `<!-- ${namespace}-summary -->`;
+  // Summary continuation pages share the summary's namespace; a hard-coded
+  // "ocr" prefix would make a namespaced reviewer's own pages look like
+  // another poster's to the summary-ownership scan.
+  const continuationMarkerPrefix = `<!-- ${namespace}-summary-part:`;
   // The one description of the inline-comment marker. Two call sites depend on
   // it — the retry idempotency check (getPostedCommentIds) and the resolve
   // ownership check (threadIsOurs) — and a drift between them would be silent
@@ -76,6 +88,7 @@ function buildIdentity({ namespace = DEFAULT_NAMESPACE, displayName = DEFAULT_DI
     namespace,
     displayName,
     summaryMarker,
+    continuationMarkerPrefix,
     reviewTagPrefix: `${namespace}-review-run`,
     summaryTagPrefix: `${namespace}-summary-run`,
     commentIdSource,
@@ -84,6 +97,10 @@ function buildIdentity({ namespace = DEFAULT_NAMESPACE, displayName = DEFAULT_DI
     // on. getPostedCommentIds builds its own /g copy instead, for exactly the
     // reason this one can be shared.
     commentIdRegex: new RegExp(commentIdSource),
+    // Anchored form for the "is this comment's own id at the body start"
+    // check. Also /g-free and stateless, so it is shared across the per-comment
+    // filter loop instead of recompiling per iteration.
+    commentIdPrefixRegex: new RegExp("^" + commentIdSource),
     // Any inline-comment id, whichever namespace wrote it. Used to tell "an id
     // exists and it is not this reviewer's" (another reviewer's comment, which
     // must not count as this reviewer's dedupe history) from "no id at all" (a
@@ -92,7 +109,9 @@ function buildIdentity({ namespace = DEFAULT_NAMESPACE, displayName = DEFAULT_DI
     // may end in digit segments ("test-1"), and a lazy `+?` would stop at the
     // first segment that lets the numeric tail match, reading "test" out of
     // "test-1-123-1-…" and treating the reviewer's own comment as foreign.
-    commentIdNamespaceRegex: /<!--\s*([a-z0-9-]+)-\d+-\d+-[a-f0-9]+\s*-->/,
+    // Anchored to the body start like commentIdPrefixRegex: an id quoted later
+    // in someone's comment is not that comment's own marker.
+    commentIdNamespaceRegex: /^<!--\s*([a-z0-9-]+)-\d+-\d+-[a-f0-9]+\s*-->/,
     checkpointMarkerSource,
     // Same reasoning: the flagless uses have no state, so they share one
     // instance.
@@ -105,7 +124,6 @@ const DEFAULT_IDENTITY = buildIdentity();
 // Retained for callers and tests that import the default marker directly; it
 // is the default identity's marker, not a second definition.
 const SUMMARY_MARKER = DEFAULT_IDENTITY.summaryMarker;
-const CONTINUATION_MARKER = "<!-- ocr-summary-part:";
 const COMMENT_LIMIT = 65536;
 
 // Reason attached to comments that have no valid line range and therefore can
@@ -449,7 +467,7 @@ async function runPostReviewComments({
   const warnings = result.warnings || [];
   let scopeNote = checkpointRange ? "\n\n_Incremental review only._" : "";
   if (inclusiveIoU) scopeNote += `\n\nReviewed head: \`${reviewHead}\``;
-  const { heading, details } = formatReviewCoverage(result, checkpointRange);
+  const { heading, details } = formatReviewCoverage(result, checkpointRange, identity.displayName);
   const summaryRunTag = (heading || inclusiveIoU) ? RUN_TAG : null;
 
   // No comments: post a summary. Warnings, when present, are part of it:
@@ -1243,7 +1261,7 @@ async function writeSummaryComment({
       github.rest.issues.listComments({ owner, repo, issue_number: prNumber, page, per_page }), log);
     const authorId = comments.find(comment => comment.id === existing.id)?.user?.id;
     const posted = new Map(comments.filter(comment => authorId != null && comment.user?.id === authorId
-      && comment.body?.startsWith(CONTINUATION_MARKER)).map(comment => [comment.body, comment.id]));
+      && comment.body?.startsWith(identity.continuationMarkerPrefix)).map(comment => [comment.body, comment.id]));
     // Link backwards so each note points to a confirmed, immutable successor.
     // A changed retry publishes only the new chain and leaves prior notes alone.
     for (const page of continued.reverse()) {
@@ -1284,7 +1302,7 @@ async function findExistingSummaryComment({
   // Issue comments are returned oldest-first; pick the newest matching.
   for (let i = comments.length - 1; i >= 0; i--) {
     const body = comments[i].body;
-    if (typeof body === "string" && !body.startsWith(CONTINUATION_MARKER) && body.includes(identity.summaryMarker)) {
+    if (typeof body === "string" && !body.startsWith(identity.continuationMarkerPrefix) && body.includes(identity.summaryMarker)) {
       // The marker is plain Markdown, so anyone can quote it verbatim — a human
       // dispositioning a review, another tool citing one, or a DIFFERENT bot
       // echoing one. postSummary rewrites whatever this returns IN PLACE, so
@@ -1346,7 +1364,7 @@ async function findSummaryIssueComment({
   );
   for (let i = comments.length - 1; i >= 0; i--) {
     const body = comments[i].body || "";
-    if (body.startsWith(CONTINUATION_MARKER)) continue;
+    if (body.startsWith(identity.continuationMarkerPrefix)) continue;
     if (sticky ? body.includes(identity.summaryMarker) : body.includes(tag)) {
       if (!(await isSummaryAuthorOurs(comments[i], { appSlug, resolveSelfLogin, identity }))) continue;
       return comments[i];
@@ -1479,14 +1497,15 @@ async function listExistingReviewComments(github, owner, repo, prNumber, log, re
 async function currentOcrComments(comments, github, appSlug, identity = DEFAULT_IDENTITY) {
   // GitHub maps line/start_line onto the current diff. original_* still point
   // at the old commit after a thread loses its anchor.
+  // Anchored to the body start, as before: a quote later in the body is not
+  // this reviewer's finding. The pattern is flagless (no lastIndex state), so
+  // the identity's shared instance is safe across the whole filter loop.
+  const idPrefixRe = identity.commentIdPrefixRegex;
   const anchored = comments.filter(comment =>
     comment.side === "RIGHT" && (!comment.start_side || comment.start_side === "RIGHT") &&
     Number.isInteger(comment.line) && comment.line > 0 &&
     comment.subject_type !== "file" && !comment.in_reply_to_id &&
-    // Anchored to the body start, as before: a quote later in the body is not
-    // this reviewer's finding. Built fresh rather than sharing one instance so
-    // the /g-free test stays stateless across the filter loop.
-    new RegExp("^" + identity.commentIdSource).test(comment.body || "")
+    idPrefixRe.test(comment.body || "")
   );
   if (!anchored.length) return [];
   if (appSlug) {
@@ -1587,9 +1606,8 @@ function num(v) {
 }
 
 // formatComment puts the marker first. A quote later in the body is not an OCR
-// finding. Derived from the DEFAULT identity; namespaced posters match through
-// their own identity.commentIdRegex.
-const OCR_INLINE_PREFIX_RE = new RegExp("^" + DEFAULT_IDENTITY.commentIdSource);
+// finding. Each identity carries its own anchored pattern (commentIdPrefixRegex);
+// there is no separate default-identity constant to drift from it.
 
 // Only GitHub can mark a thread outdated. Human replies and overlapping
 // findings can veto resolution of the bot's threads, never trigger it.
@@ -2553,7 +2571,7 @@ function summaryPages(header, sections, suffixLength, runTag, identity = DEFAULT
     }
     // Move a whole finding before considering a cut inside any section.
     while (section.length) {
-      const prefix = `${CONTINUATION_MARKER}${runTag}:${pages.length} -->\n**OpenCodeReview · Summary continued**\n\n`;
+      const prefix = `${identity.continuationMarkerPrefix}${runTag}:${pages.length} -->\n**${identity.displayName} · Summary continued**\n\n`;
       const room = COMMENT_LIMIT - prefix.length;
       const cut = pageCut(section, lastBlock && section.length <= room ? room : room - CONTINUATION_LINK_ROOM);
       pages.push(prefix + section.slice(0, cut));
@@ -2573,7 +2591,7 @@ function coverageCell(value) {
     .replace(/\|/g, "&#124;").replace(/[\r\n]/g, " ");
 }
 
-function formatReviewCoverage(result, checkpointRange) {
+function formatReviewCoverage(result, checkpointRange, displayName = DEFAULT_DISPLAY_NAME) {
   const manifest = result.manifest || {};
   const state = manifest.terminal_state || result.status;
   const coverage = manifest.coverage || {};
@@ -2596,7 +2614,7 @@ function formatReviewCoverage(result, checkpointRange) {
       ? `${coverage.completed.length + coverage.reused.length} of ${coverage.selected.length} selected files covered`
       : "Coverage details unavailable";
     const waived = coverage.waived?.length ? ` · ${coverage.waived.length} waived` : "";
-    heading = `${incomplete ? "⚠️ " : ""}**OpenCodeReview · ${label}: ${count}${waived}**`;
+    heading = `${incomplete ? "⚠️ " : ""}**${displayName} · ${label}: ${count}${waived}**`;
   }
   const range = [manifest.input, checkpointRange].find(pair =>
     /^[0-9a-f]{40}$/.test(pair?.resolved_base) && /^[0-9a-f]{40}$/.test(pair?.resolved_head)
@@ -3426,7 +3444,7 @@ async function readCheckpointComment({
   const selfLogin = resolveSelfLogin || makeSelfLoginResolver(github, log);
   for (let i = comments.length - 1; i >= 0; i--) {
     const body = comments[i].body || "";
-    if (body.startsWith(CONTINUATION_MARKER) || !body.includes(identity.summaryMarker)) continue;
+    if (body.startsWith(identity.continuationMarkerPrefix) || !body.includes(identity.summaryMarker)) continue;
     sawMarker = true;
     if (!(await isSummaryAuthorOurs(comments[i], { appSlug, resolveSelfLogin: selfLogin, identity }))) continue;
 

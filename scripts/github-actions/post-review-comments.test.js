@@ -1010,7 +1010,7 @@ async function testIncrementalHistoryIsNamespaceScoped() {
     start_line: 10,
     side: "RIGHT",
     user: { login: "github-actions[bot]" },
-    body: "finding\n<!-- ocr-0-1-aaaa0000bbbb1111 -->",
+    body: "<!-- ocr-0-1-aaaa0000bbbb1111 -->\nfinding",
   };
   const own = {
     path: "src/b.js",
@@ -1018,7 +1018,7 @@ async function testIncrementalHistoryIsNamespaceScoped() {
     start_line: 20,
     side: "RIGHT",
     user: { login: "github-actions[bot]" },
-    body: "finding\n<!-- secscan-0-1-cccc2222dddd3333 -->",
+    body: "<!-- secscan-0-1-cccc2222dddd3333 -->\nfinding",
   };
   const legacy = { path: "src/c.js", line: 30, start_line: 30, side: "RIGHT", user: { login: "github-actions[bot]" } };
   const result = {
@@ -1581,6 +1581,7 @@ function testBuildIdentityDefaultsAreByteIdentical() {
   assert.strictEqual(identity.summaryMarker, "<!-- ocr-summary -->");
   assert.strictEqual(identity.reviewTagPrefix, "ocr-review-run");
   assert.strictEqual(identity.summaryTagPrefix, "ocr-summary-run");
+  assert.strictEqual(identity.continuationMarkerPrefix, "<!-- ocr-summary-part:");
   // Exact historical literals: a change here silently orphans every marker
   // already posted on a pull request.
   assert.strictEqual(identity.commentIdSource, String.raw`<!--\s*(ocr-\d+-\d+-[a-f0-9]+)\s*-->`);
@@ -1598,9 +1599,15 @@ function testBuildIdentityNamespacedMarkers() {
   assert.strictEqual(identity.summaryMarker, "<!-- sec-scan-summary -->");
   assert.strictEqual(identity.reviewTagPrefix, "sec-scan-review-run");
   assert.strictEqual(identity.summaryTagPrefix, "sec-scan-summary-run");
+  assert.strictEqual(identity.continuationMarkerPrefix, "<!-- sec-scan-summary-part:");
   assert.strictEqual(
     identity.checkpointMarkerSource,
     "<!-- sec-scan-checkpoint:v1 ([A-Za-z0-9+/]+={0,2}) -->"
+  );
+  assert.ok(identity.commentIdPrefixRegex.test("<!-- sec-scan-12-3-aaaa0000bbbb1111 -->\nbody"));
+  assert.ok(
+    !identity.commentIdPrefixRegex.test("quote: <!-- sec-scan-12-3-aaaa0000bbbb1111 -->"),
+    "an id quoted later in the body is not the comment's own marker"
   );
   assert.ok(identity.commentIdRegex.test("<!-- sec-scan-12-3-aaaa0000bbbb1111 -->"));
   assert.ok(
@@ -1624,7 +1631,7 @@ function testBuildIdentityRejectsUnsafeNamespaces() {
     /invalid poster namespace/,
     "an unbounded namespace would bloat every inline-comment id"
   );
-  for (const bad of ["", "   ", 42, null]) {
+  for (const bad of ["", "   ", 42, null, "Sec<scan>", "sec`scan", "line\nbreak", "tab\tname"]) {
     assert.throws(
       () => buildIdentity({ displayName: bad }),
       /invalid poster displayName/,
@@ -1855,6 +1862,29 @@ async function testNamespacedRunReusesItsOwnSummary() {
   assert.deepStrictEqual(github.updatedComments.map((c) => c.comment_id), [77]);
   assert.match(github.updatedComments[0].body, /<!-- secscan-summary -->/);
   assert.match(github.updatedComments[0].body, /\*\*Security Scan\*\*/);
+}
+
+async function testNamespacedSummaryPaginationAndCoverageHeading() {
+  // Continuation pages and the coverage heading carry the poster's identity
+  // instead of the hard-coded OCR wording and marker.
+  const reason = "~~~text\n" + "<".repeat(30000) + "\n~~~";
+  const result = {
+    comments: [],
+    message: "Failed.",
+    manifest: ckManifest({ terminal_state: "failed", run_failure: { reason } }),
+  };
+  const { github } = await run({
+    result,
+    opts: { stickySummary: false, namespace: "secscan", displayName: "Security Scan" },
+  });
+  const pages = github.issueComments.map(({ body }) => body);
+  assert.ok(pages.length > 1, "the diagnostic forces pagination");
+  assert.ok(pages[0].includes("**Security Scan · Failed review:"), "coverage heading uses the display name");
+  for (const body of pages.slice(1)) {
+    assert.ok(body.startsWith("<!-- secscan-summary-part:0-1:"), "continuation pages carry the namespace");
+    assert.ok(body.includes("**Security Scan · Summary continued**"));
+    assert.ok(!body.includes("ocr-summary-part"), "no OCR continuation marker");
+  }
 }
 
 
@@ -3402,6 +3432,7 @@ async function main() {
   testResolveOwnershipIsNamespaceScoped();
   await testNamespacedRunOwnsItsOwnSummaryAndMarkers();
   await testNamespacedRunReusesItsOwnSummary();
+  await testNamespacedSummaryPaginationAndCoverageHeading();
   await testIncrementalHistoryIsNamespaceScoped();
   // Rate-limit strategy (pure function)
   testComputeRetryDelayMs();
