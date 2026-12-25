@@ -25,9 +25,7 @@ func TestRegistryModelsForProvider(t *testing.T) {
 	})
 	t.Run("unknown uses fallback", func(t *testing.T) {
 		got := registryModelsForProvider("no-such-provider", []string{"a", "b"})
-		if len(got) != 2 || got[0] != "a" || got[1] != "b" {
-			t.Errorf("got %v, want [a b]", got)
-		}
+		assertModels(t, "got", got, "a", "b")
 	})
 	t.Run("unknown without fallback is nil", func(t *testing.T) {
 		if got := registryModelsForProvider("no-such-provider", nil); got != nil {
