@@ -1,0 +1,111 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 alibaba/open-code-review Contributors
+
+import { parseArgs } from 'node:util'
+import { describeError } from './describe.js'
+
+/** @typedef {{commit?: string, from?: string, to?: string, preview?: boolean, background?: string, exclude?: string}} ReviewOptions */
+
+/** @param {string} input */
+function commandOptions(input) {
+  const ref = /** @type {const} */ ({ type: 'string' })
+  return parseArgs({
+    args: input.trim() ? input.trim().split(/\s+/) : [],
+    options: { commit: ref, from: ref, to: ref, exclude: ref, preview: { type: 'boolean' } },
+  }).values
+}
+
+/** @param {ReviewOptions} options */
+function reviewArgs(options) {
+  const { commit, from, to } = options
+  if ((from === undefined) !== (to === undefined) || (commit !== undefined && from !== undefined)) {
+    throw new Error('Use --commit alone or supply both --from and --to.')
+  }
+  const args = ['review', '--audience', 'agent', '--format', 'json']
+  if (options.preview) args.push('--preview')
+  for (const key of /** @type {const} */ (['commit', 'from', 'to', 'background', 'exclude'])) {
+    const value = options[key]
+    if (value === undefined) continue
+    if (!value.trim()) throw new Error('--' + key + ' needs a value.')
+    args.push('--' + key + '=' + value)
+  }
+  return args
+}
+
+/** @param {string} stdout @param {boolean} preview */
+function readReport(stdout, preview) {
+  const report = JSON.parse(stdout)
+  if (preview) {
+    if (!Number.isInteger(report?.reviewable_count)) throw new Error('Invalid OCR preview.')
+    const lines = [report.reviewable_count + ' file(s) selected for review']
+    for (const file of report.files ?? []) {
+      lines.push(file.will_review ? file.path : file.path + ' (excluded: ' + file.exclude_reason + ')')
+    }
+    return { status: 'preview', detail: lines.join('\n') }
+  }
+  const { manifest, comments, status, warnings, session_id, message, summary } = report
+  if (typeof status !== 'string' || !(comments === null || Array.isArray(comments))) {
+    throw new Error('Invalid OCR review report.')
+  }
+  const state = manifest ? manifest.terminal_state : status
+  const known = !manifest || (manifest.schema_version === 'ocr.run-manifest/v1' &&
+    ['complete', 'skipped', 'partial', 'failed'].includes(state))
+  const outcome = known ? state : 'unknown'
+  const lines = ['OCR review: ' + outcome, message]
+  if (session_id) lines.push('Session: ' + session_id)
+  if (summary) lines.push('Files reviewed: ' + summary.files_reviewed)
+  for (const warning of warnings ?? []) lines.push(warning.message ?? JSON.stringify(warning))
+  for (const item of comments ?? []) {
+    lines.push(item.path + ':' + item.start_line + ' [' + (item.severity || 'finding') + '] ' + item.content)
+  }
+  return { status: outcome, detail: lines.filter(Boolean).join('\n') }
+}
+
+/**
+ * @param {import('@deepseek-ai/cordis').Context} ctx
+ * @param {import('@deepseek-ai/dsh-agent').Agent} agent
+ * @param {AbortSignal} signal
+ * @param {ReviewOptions | string} input
+ */
+export async function review(ctx, agent, signal, input) {
+  const unload = new AbortController()
+  const dispose = ctx.fiber.effect(() => () => unload.abort())
+  const run = AbortSignal.any([signal, unload.signal, AbortSignal.timeout(30 * 60_000)])
+  try {
+    const options = typeof input === 'string' ? commandOptions(input) : input
+    const args = reviewArgs(options)
+    const cwd = await ctx.workingDirectory.ensure(agent, run)
+    const executable = await ctx.subprocess.resolveExecutable('ocr', undefined, run)
+    run.throwIfAborted()
+    const child = ctx.subprocess.spawn({
+      argv: [executable, ...args, '--repo', cwd],
+      cwd, signal: run, graceMs: 3000,
+      stdio: { stdin: 'ignore', stdout: { maxBytes: 8 * 1024 * 1024 }, stderr: { maxBytes: 65536 } },
+    })
+    try {
+      const outcome = await child.done
+      run.throwIfAborted()
+      const output = child.collected.stdout?.readFrom(0)
+      if (output?.lossy) throw new Error('OCR report exceeded 8 MiB.')
+      const stderr = child.collected.stderr?.readFrom(0).text.trim().slice(-500)
+      if (!output?.text.trim()) throw new Error(stderr || 'OCR returned no report.')
+      const result = readReport(output.text, !!options.preview)
+      if (outcome.exitCode !== 0) {
+        return { status: 'failed', detail: ['OCR failed.', stderr, result.detail].filter(Boolean).join('\n') }
+      }
+      return result
+    } finally {
+      child.terminate()
+      await child.waitForExit(AbortSignal.timeout(5000))
+    }
+  } catch (error) {
+    signal.throwIfAborted()
+    unload.signal.throwIfAborted()
+    if (error instanceof Error && 'code' in error && error.code === 'SUBPROCESS_EXECUTABLE_NOT_FOUND') {
+      return { status: 'error', detail: 'OCR was not found on PATH. Run /ocr-health for installation help.' }
+    }
+    return { status: 'error', detail: run.aborted ? 'OCR review timed out.' : describeError(error) }
+  } finally {
+    await dispose()
+  }
+}

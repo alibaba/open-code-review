@@ -2,6 +2,7 @@
 // Copyright 2026 alibaba/open-code-review Contributors
 
 import { defineTool } from '@deepseek-ai/dsh-tools'
+import { review } from './review.js'
 import { checkSessionHealth } from './health.js'
 
 export const name = 'open-code-review-tools'
@@ -49,6 +50,33 @@ export function apply(ctx) {
         throw new Error('ocr_health needs a session: no agent was supplied to the tool call')
       }
       return checkSessionHealth(ctx, agent, exec.signal)
+    },
+  }))
+  ctx.tools.register(defineTool({
+    name: 'ocr_review',
+    description: 'Run OCR in this session. Defaults to workspace changes. Use commit or a from/to pair.',
+    parameters: {
+      commit: { type: 'string', description: 'Single commit to review.' },
+      from: { type: 'string', description: 'Base revision.' },
+      to: { type: 'string', description: 'Head revision.' },
+      background: { type: 'string', description: 'Context for the reviewer.' },
+      exclude: { type: 'string', description: 'OCR exclusion patterns.' },
+      preview: { type: 'boolean', description: 'List the review scope without calling a model.' },
+    },
+    output: {
+      schema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          status: { type: 'string', required: true, description: 'Review outcome or preview.' },
+          detail: { type: 'string', required: true, description: 'OCR report or diagnostic.' },
+        },
+      },
+      render: (_args, value) => [{ type: 'text', text: value.detail }],
+    },
+    async execute(args, { agent, signal }) {
+      if (!agent) throw new Error('ocr_review needs a session.')
+      return review(ctx, agent, signal, args)
     },
   }))
 }

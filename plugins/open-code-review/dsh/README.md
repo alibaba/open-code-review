@@ -1,14 +1,13 @@
 # DeepSeek Harness plugin
 
-This bundle checks whether [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)
-(DSH) can run [Open Code Review](https://open-codereview.ai) (`ocr`) in the
-current session's working directory. It provides two ways to run the same check:
+Run Open Code Review in the current DeepSeek Harness (DSH) session.
 
+- `ocr_review` and `/ocr-review` run the local OCR CLI with its configured model.
 - `ocr_health` — a model-callable tool that reports whether the `ocr` CLI is
   installed and runnable, and which version it reports.
 - `/ocr-health` — the same check as a slash command.
 
-The check runs `ocr --version`. It does not contact a model, test the model
+The health check runs `ocr --version`. It does not contact a model, test the model
 configuration or run a review. You can install the bundle before installing OCR.
 
 ## Prerequisites
@@ -68,6 +67,26 @@ The command displays `detail` and succeeds only for `ok`.
 | `ok` | The CLI exited successfully and reported an Open Code Review version. |
 | `unavailable` | DSH found no executable `ocr` on `PATH`. |
 | `error` | Directory or executable lookup failed, the command failed or timed out, or its output was not recognizable as Open Code Review. |
+
+## Review changes
+
+Run `/ocr-review --preview` to list files without calling a model. Run
+`/ocr-review` to review the workspace, or select a commit or range:
+
+```text
+/ocr-review --commit HEAD
+/ocr-review --from main --to HEAD --exclude *.gen.go
+```
+
+The command accepts whitespace-separated flags and values. The model-callable
+`ocr_review` tool accepts the same options without the leading dashes and
+an optional `background` string. Both use the session directory and OCR's
+own configuration. DSH's subprocess environment may omit shell credentials.
+Configure OCR on the host before running a full review.
+
+The result includes the review status and findings with file and line references.
+A partial review may still contain findings. Runs time out after 30 minutes
+and reports larger than 8 MiB are rejected.
 
 ## Development
 
