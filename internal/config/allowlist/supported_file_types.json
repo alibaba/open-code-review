@@ -143,5 +143,11 @@
   ".cljc",
   ".edn",
   ".move",
-  ".dhall"
+  ".dhall",
+  ".wxml",
+  ".wxss",
+  ".wxs",
+  ".axml",
+  ".acss",
+  ".sjs"
 ]

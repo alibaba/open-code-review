@@ -189,6 +189,18 @@ func TestIsAllowedExt(t *testing.T) {
 		{".MOVE", true},
 		{".dhall", true},
 		{".DHALL", true},
+		{".wxml", true},
+		{".WXML", true},
+		{".wxss", true},
+		{".WXSS", true},
+		{".wxs", true},
+		{".WXS", true},
+		{".axml", true},
+		{".AXML", true},
+		{".acss", true},
+		{".ACSS", true},
+		{".sjs", true},
+		{".SJS", true},
 		{".txt", false},
 		{".md", false},
 		{".png", false},
@@ -252,6 +264,7 @@ func TestAllowlistKeepsEveryTestedExtension(t *testing.T) {
 		".js", ".jsx", ".c", ".h", ".cpp", ".cc", ".cxx", ".hpp", ".hxx", ".cs",
 		".rb", ".sh", ".bash", ".zsh", ".sql", ".css", ".scss", ".html", ".xml", ".yaml",
 		".yml", ".json", ".toml", ".lua", ".swift", ".cu", ".cuh", ".hip",
+		".wxml", ".wxss", ".wxs", ".axml", ".acss", ".sjs",
 	}
 	for _, ext := range tested {
 		if !allowed[ext] {
