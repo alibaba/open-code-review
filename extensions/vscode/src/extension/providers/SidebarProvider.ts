@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 alibaba/open-code-review Contributors
 
-import { resolveLocale, toHtmlLang } from '@shared/i18n';
+import { resolveLocale, t, toHtmlLang } from '@shared/i18n';
 import * as vscode from 'vscode';
 import { ConfigPanelFocus } from '@shared/configUtils';
 import { HostToWebview, WebviewToHost } from '@shared/messages';
@@ -14,9 +14,10 @@ import { CommentProvider } from './CommentProvider';
 
 export class SidebarProvider implements vscode.WebviewViewProvider {
   private view?: vscode.WebviewView;
-  private session?: ReviewSession;
+  private activeReview?: { session?: ReviewSession };
   private openConfigPanel?: (focus?: ConfigPanelFocus) => void;
   private gitWatchDisposable?: vscode.Disposable;
+  private workspacePickGeneration = 0;
 
   constructor(
     private extensionUri: vscode.Uri,
@@ -42,11 +43,10 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
     view.webview.html = this.html(view.webview);
     view.webview.onDidReceiveMessage((msg: WebviewToHost) => this.handle(msg));
 
-    this.gitWatchDisposable?.dispose();
-    this.gitWatchDisposable = this.git.watchWorkspaceChanges((gitState) => {
-      this.post({ type: 'gitState', gitState });
-    });
+    this.watchWorkspace();
     view.onDidDispose(() => {
+      if (this.view !== view) return;
+      this.workspacePickGeneration++;
       this.gitWatchDisposable?.dispose();
       this.gitWatchDisposable = undefined;
       this.view = undefined;
@@ -67,60 +67,114 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
     }
   }
 
+  private watchWorkspace(): void {
+    this.gitWatchDisposable?.dispose();
+    const git = this.git;
+    this.gitWatchDisposable = git.watchWorkspaceChanges((gitState) => {
+      if (git === this.git) this.post({ type: 'gitState', gitState });
+    });
+  }
+
   private async handle(msg: WebviewToHost): Promise<void> {
-    const cwd = vscode.workspace.workspaceFolders?.[0].uri.fsPath ?? process.cwd();
+    const git = this.git;
     switch (msg.type) {
       case 'ready': {
         const config = this.readConfig();
-        const gitState = await this.git.getState(ReviewMode.Workspace);
+        const gitState = await git.getState(ReviewMode.Workspace);
         const locale = resolveLocale(vscode.env.language);
-        this.post({ type: 'init', config, gitState, locale });
+        if (git === this.git) this.post({ type: 'init', config, gitState, locale });
+        break;
+      }
+      case 'selectWorkspace': {
+        if (this.activeReview) break;
+        const selection = ++this.workspacePickGeneration;
+        const folder = await vscode.window.showWorkspaceFolderPick({
+          placeHolder: t(resolveLocale(vscode.env.language), 'ext.selectWorkspace'),
+        });
+        if (!folder || selection !== this.workspacePickGeneration || folder.uri.fsPath === git.workspaceFolder?.uri.fsPath) break;
+        const selected = git.forWorkspace(folder);
+        const gitState = await selected.getState(ReviewMode.Workspace);
+        if (selection !== this.workspacePickGeneration) break;
+        this.git = selected;
+        this.comments.clear();
+        this.watchWorkspace();
+        this.post({
+          type: 'workspaceChanged',
+          gitState: { ...gitState, workspaceFolder: { name: folder.name, path: folder.uri.fsPath } },
+        });
         break;
       }
       case 'getGitState': {
-        this.post({ type: 'gitState', gitState: await this.git.getState(msg.mode) });
+        const gitState = await git.getState(msg.mode);
+        if (git === this.git) this.post({ type: 'gitState', gitState });
         break;
       }
       case 'getModeFiles': {
         let files: FileChange[] = [];
         if (msg.mode === ReviewMode.Branch && msg.from && msg.to) {
-          files = await this.git.getBranchDiff(msg.from, msg.to);
+          files = await git.getBranchDiff(msg.from, msg.to);
         } else if (msg.mode === ReviewMode.Commit && msg.commit) {
-          files = await this.git.getCommitFiles(msg.commit);
+          files = await git.getCommitFiles(msg.commit);
         }
-        this.post({ type: 'modeFiles', mode: msg.mode, files });
+        if (git === this.git) this.post({ type: 'modeFiles', mode: msg.mode, files });
         break;
       }
-      case 'openFileDiff':
-        await this.git.openDiff({
+      case 'openFileDiff': {
+        const view = this.view;
+        await git.openDiff({
           path: msg.path, status: msg.status, mode: msg.mode,
           from: msg.from, to: msg.to, commit: msg.commit,
-        });
-        break;
-      case 'startReview': {
-        this.session = new ReviewSession(this.cli, cwd);
-        await this.session.run(msg.options, {
-          onState: (state, error) => this.post({ type: 'stateChange', state, error }),
-          onLog: (line) => this.post({ type: 'logLine', line }),
-          onDone: (result) => {
-            void (async () => {
-              if (result.comments.length) {
-                await this.comments.show(result.comments, {
-                  mode: msg.options.mode,
-                  from: msg.options.from,
-                  to: msg.options.to,
-                  commit: msg.options.commit,
-                });
-              }
-              this.post({ type: 'reviewDone', result });
-            })();
-          },
-        });
+        }, () => git === this.git && view === this.view);
         break;
       }
-      case 'cancelReview':
-        this.session?.cancel({ onState: (state) => this.post({ type: 'stateChange', state }) });
+      case 'startReview': {
+        if (this.activeReview) break;
+        // A pending folder pick must not switch the project underneath this review.
+        this.workspacePickGeneration++;
+        const review: { session?: ReviewSession } = {};
+        this.activeReview = review;
+        const current = () => this.activeReview === review;
+        const post = (message: HostToWebview) => { if (current()) this.post(message); };
+        try {
+          const cwd = await git.getRepositoryRoot();
+          if (!current()) break;
+          if (!cwd) {
+            post({ type: 'stateChange', state: 'failed', error: t(resolveLocale(vscode.env.language), 'ext.noRepository') });
+            break;
+          }
+          this.comments.clear();
+          review.session = new ReviewSession(this.cli, cwd);
+          await review.session.run(msg.options, {
+            onState: (state, error) => post({ type: 'stateChange', state, error }),
+            onLog: (line) => post({ type: 'logLine', line }),
+            onDone: async (result) => {
+              if (!current()) return;
+              review.session = undefined;
+              try {
+                if (result.comments.length) await this.comments.show(result.comments, msg.options, git);
+              } catch (e) {
+                post({
+                  type: 'logLine',
+                  line: { level: 'warn', text: `[ocr] Unable to display inline comments: ${e instanceof Error ? e.message : String(e)}` },
+                });
+              }
+              post({ type: 'reviewDone', result });
+            },
+          });
+        } finally {
+          if (current()) this.activeReview = undefined;
+        }
         break;
+      }
+      case 'cancelReview': {
+        const review = this.activeReview;
+        if (!review) break;
+        this.activeReview = undefined;
+        review.session?.cancel();
+        this.comments.clear();
+        this.post({ type: 'stateChange', state: 'cancelled' });
+        break;
+      }
       case 'openConfigPanel':
         this.openConfigPanel?.(msg.focus);
         break;

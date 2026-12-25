@@ -151,6 +151,14 @@ body {
   text-decoration: underline;
 }
 
+.project-picker {
+  width: 100%;
+  margin-bottom: 8px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .mode-tabs {
   display: flex;
   background: var(--vscode-input-background, var(--card-deeper));
