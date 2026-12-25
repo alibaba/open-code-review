@@ -14,7 +14,7 @@ flowchart TD
     B["<b>bootstrap</b><br/><span style='font-size:0.85em'>Resolve LLM endpoint (config → env → rc files)<br/>Load template, tool registry, system rules</span>"]
     C["<b>diff provider</b><br/><span style='font-size:0.85em'>git diff / ls-files / show — produce []model.Diff<br/>Modes: Workspace · Commit · Range</span>"]
     D["<b>filter & rules</b><br/><span style='font-size:0.85em'>6-gate filter (selection.go) — drop binaries, secret paths,<br/>excluded paths, unsupported extensions. Pick rule per file.</span>"]
-    D2["<b>semantic grouping</b><br/><span style='font-size:0.85em'>Local grouping or one LLM request with diff hints<br/>Up to 10 files per group</span>"]
+    D2["<b>Pengelompokan berkas</b><br/><span style='font-size:0.85em'>Pengelompokan lokal dengan saran LLM bila perlu<br/>Maksimal 10 berkas per kelompok</span>"]
     E["<b>subtask dispatch</b><br/><span style='font-size:0.85em'>For every group in parallel (concurrency=N):<br/>Plan phase (optional) → Main loop × rounds → Comments</span>"]
     F["<b>output writer</b><br/><span style='font-size:0.85em'>Synchronous line-resolution & review-filter; renders text<br/>or JSON depending on --format / --audience.</span>"]
 
@@ -68,9 +68,15 @@ Jalankan `ocr review --preview` untuk melihat seluruh hasil penyaringan tanpa me
 
 `groupDiffs` langsung mengirim satu berkas untuk ditinjau. Untuk dua berkas atau lebih, OCR menggunakan path dan isi diff untuk mengenali pasangan implementasi dan pengujian, pasangan header dan kode sumber, referensi berkas eksplisit, serta pengenal yang berubah di beberapa berkas.
 
-Secara default, OCR mengelompokkan dua atau tiga berkas secara lokal. Jika jumlah baris yang ditambahkan dan dihapus kurang dari 200, berkas biasanya ditinjau bersama. Mulai dari 200 baris, berkas yang berkaitan erat tetap dikelompokkan dan sisanya ditinjau secara terpisah. Jika ada setidaknya empat berkas dan pengelompokannya belum jelas, `GROUPING_TASK` dapat mengirim satu permintaan berisi daftar lengkap berkas bernomor dan petunjuk perubahan opsional, tanpa isi patch. Model memanggil `submit_review_groups` sekali. Jika gagal, OCR menggunakan hasil pengelompokan lokal.
+Secara default, OCR mengelompokkan dua atau tiga berkas secara lokal. Jika jumlah baris yang ditambahkan dan dihapus kurang dari 200, berkas biasanya ditinjau bersama. Mulai dari 200 baris, berkas yang berkaitan erat tetap dikelompokkan dan sisanya ditinjau secara terpisah. Jika ada setidaknya empat berkas dan pengelompokannya belum jelas, `GROUPING_TASK` dapat mengirim satu permintaan berisi daftar lengkap berkas bernomor dan petunjuk perubahan opsional, tanpa isi patch.
 
-Setiap berkas masuk tepat satu kelompok. `groupingAnalysis.validate` memecah kelompok hanya jika jumlah berkas melebihi 10 atau prompt melampaui anggaran token. Keluaran JSON CLI menunjukkan kelompok akhir.
+Model memanggil `submit_review_groups` sekali untuk mengusulkan kumpulan berkas yang saling berkaitan. OCR menentukan kelompok akhir secara lokal. Misalnya, dua usulan dapat memasangkan definisi API yang sama dengan dua pemanggil yang berbeda. Setiap pasangan berkas hanya dihitung sekali meskipun muncul dalam beberapa usulan. Jika permintaan gagal, OCR menjalankan algoritme yang sama tanpa usulan model.
+
+Jika pengelompokan belum jelas, OCR mengutamakan pasangan kode sumber dan pengujian serta pasangan header dan implementasi, lalu referensi langsung dan kemungkinan hubungan antara deklarasi dan pemanggilan yang berubah. Untuk menggabungkan dua kelompok, setiap pasangan berkas dari kedua kelompok yang berbeda harus memiliki bukti hubungan langsung atau muncul bersama dalam satu usulan. Dua pemanggil API yang sama tidak harus ditinjau bersama.
+
+Jika jumlah baris yang berubah di masing-masing kelompok mencapai `GROUPING_BUNDLE_LINE_THRESHOLD` (default 200 baris), OCR juga harus menemukan setidaknya satu hubungan langsung secara lokal. Nilai `0` menonaktifkan syarat tambahan ini. `groupingAnalysis.validate` memeriksa batas 10 berkas per kelompok dan anggaran token untuk prompt setelah dirender. Keluaran JSON CLI menunjukkan kelompok akhir.
+
+Hanya satu kelompok yang bertanggung jawab meninjau setiap berkas. Berdasarkan hubungan antarkelompok yang terdeteksi secara lokal, OCR dapat menyertakan hingga dua berkas dari kelompok lain sebagai konteks hanya-baca. Bagian ini dibatasi hingga 800 token dan tidak boleh melebihi 10% dari anggaran prompt. Untuk patch yang terlalu besar, OCR hanya menyertakan path, bukan potongan diff. Jika anggaran tidak cukup, tahap perencanaan dan peninjauan utama menghapus bagian ini sebelum menghapus panduan rencana atau melewatkan peninjauan. Komentar yang dikirim melalui `code_comment` atau dipindahkan ke berkas lain hanya boleh ditujukan ke berkas yang menjadi tanggung jawab kelompok tersebut.
 
 ## Subtugas per kelompok — perencanaan dan peninjauan utama {#per-group-subtask-plan-main}
 
@@ -188,7 +194,7 @@ Pemeriksaan kedua berjalan di `selectFiles`. Jika diff saja melampaui 80% dari `
 
 | Kunci | Kegunaan |
 |---|---|
-| `GROUPING_TASK` | Mengelompokkan berkas yang berubah berdasarkan keterkaitan semantik. |
+| `GROUPING_TASK` | Mengusulkan hubungan antarberkas yang berubah. |
 | `PLAN_TASK` | Menghasilkan daftar periksa pada tahap perencanaan. |
 | `MAIN_TASK` | Menjalankan loop peninjauan utama yang memanggil `code_comment`. |
 | `MEMORY_COMPRESSION_TASK` | Merangkum zona kompresi. |
@@ -201,6 +207,7 @@ Setiap prompt berupa daftar referensi `{role, prompt_file}` yang menunjuk ke ber
 |---|---|
 | `{{system_rule}}` | Isi aturan yang ditentukan menggunakan empat lapisan prioritas, digabung dari aturan semua berkas dalam kelompok. |
 | `{{change_files}}` | Status dan path setiap berkas yang berubah dalam pull request *di luar* kelompok ini. |
+| `{{related_changes}}` | Konteks hanya-baca opsional dari kelompok lain, di luar sasaran peninjauan. |
 | `{{diffs}}` | Diff dalam kelompok, satu elemen XML per berkas. |
 | `{{plan_guidance}}` | Keluaran tahap perencanaan. Placeholder dihapus jika perencanaan dilewati atau pada putaran ke-2 dan seterusnya. |
 | `{{confirmed_comments}}` | Temuan yang telah dikonfirmasi pada putaran sebelumnya (kosong pada putaran pertama). |
@@ -238,7 +245,7 @@ Beberapa keputusan sengaja diserahkan kepada pengguna:
 
 - **Penentuan endpoint tidak memiliki cadangan.** Jika konfigurasi, variabel lingkungan, dan berkas rc tidak menentukan kombinasi lengkap `(URL, token, model)`, OCR berhenti dengan kode keluar selain nol. OCR tidak menebak nilai yang hilang.
 - **Kegagalan subagen ditangani secara terpisah tanpa percobaan ulang.** Jika satu kelompok gagal, OCR mencatat peringatan dan kelompok lainnya tetap diproses. Jika percobaan ulang diperlukan, atur di alur pemrosesan CI yang menjalankan OCR.
-- **Penalaran lintas berkas dibatasi pada satu kelompok.** Berkas dalam kelompok semantik yang sama berbagi satu percakapan LLM, sehingga agen dapat menalar hubungan antarkeduanya secara langsung. Berkas di kelompok *lain* hanya dapat diakses melalui `file_read_diff` / `code_search`, di luar konteks bersama. Temuan di berkas tersebut tidak dapat dijadikan sasaran komentar. Prompt `main_task` mengarahkan model untuk memakai alat konteks hanya untuk memahami perubahan dan mengabaikan masalah yang ditemukan di luar diff yang diberikan.
+- **Komentar terbatas pada berkas dalam kelompok.** Berkas dalam satu kelompok berbagi satu percakapan LLM. Agen dapat menggunakan konteks hanya-baca dari kelompok lain atau memeriksa berkas melalui `file_read_diff` dan `code_search`. Keduanya tidak mengubah berkas mana yang boleh dikomentari oleh kelompok tersebut.
 
 Keputusan ini membuat alur **deterministik untuk setiap kelompok** dan biaya tetap dapat diperkirakan.
 

@@ -14,7 +14,7 @@ flowchart TD
     B["<b>bootstrap</b><br/><span style='font-size:0.85em'>Resolve LLM endpoint (config → env → rc files)<br/>Load template, tool registry, system rules</span>"]
     C["<b>diff provider</b><br/><span style='font-size:0.85em'>git diff / ls-files / show — produce []model.Diff<br/>Modes: Workspace · Commit · Range</span>"]
     D["<b>filter & rules</b><br/><span style='font-size:0.85em'>6-gate filter (selection.go) — drop binaries, secret paths,<br/>excluded paths, unsupported extensions. Pick rule per file.</span>"]
-    D2["<b>セマンティックなファイルグルーピング</b><br/><span style='font-size:0.85em'>ローカルで分類、または変更の手がかりを添えて LLM に 1 回依頼<br/>各グループは最大 10 ファイル</span>"]
+    D2["<b>セマンティックなファイルグルーピング</b><br/><span style='font-size:0.85em'>必要に応じて LLM の提案を参考にローカルで分類<br/>各グループは最大 10 ファイル</span>"]
     E["<b>subtask dispatch</b><br/><span style='font-size:0.85em'>For every group in parallel (concurrency=N):<br/>Plan phase (optional) → Main loop × rounds → Comments</span>"]
     F["<b>output writer</b><br/><span style='font-size:0.85em'>Synchronous line-resolution & review-filter; renders text<br/>or JSON depending on --format / --audience.</span>"]
 
@@ -70,7 +70,13 @@ default_path    — matched a built-in test-file exclude pattern
 
 デフォルトでは、2～3 ファイルのグループ分けはローカルで行います。追加・削除の合計が 200 行未満なら通常はまとめ、200 行以上なら関連の強いファイルをまとめて残りは個別にレビューします。対象が 4 ファイル以上で分け方が不明確な場合、`GROUPING_TASK` は番号付きの全ファイル一覧と任意の変更の手がかりを最大 1 回送ります。パッチ本文は送りません。
 
-モデルは `submit_review_groups` を 1 回呼び出し、失敗時はローカル案を使います。各ファイルは 1 グループだけに属します。`groupingAnalysis.validate` は 10 ファイルの上限または推定プロンプト予算を超えた場合だけモデル案を分割します。
+モデルは `submit_review_groups` を 1 回呼び出し、関連するファイルの集合を提案します。最終的なグループ分けはローカルで決定します。たとえば、同じ API 定義と異なる呼び出し元を組み合わせた 2 つの集合を提案できます。提案が重複しても、同じファイルのペアは 1 回しか数えません。リクエストが失敗した場合も、モデルの提案なしで同じアルゴリズムを使います。
+
+グループ分けが曖昧な場合、OCR はソースとテスト、ヘッダーと実装のペアを優先し、次に直接参照や、変更された宣言と呼び出しの間に考えられる関連を調べます。2 つのグループから 1 ファイルずつ選んだすべてのペアについて、直接の関連を示す根拠があるか、同じ提案に含まれている場合に限り、両グループを統合します。同じ API を使う 2 つの呼び出し元を一緒にレビューする必要はありません。
+
+両グループの変更行数がそれぞれ `GROUPING_BUNDLE_LINE_THRESHOLD`（デフォルト 200 行）に達している場合は、ローカルで確認できる直接の関連が少なくとも 1 つ必要です。しきい値を `0` にすると、この追加条件は適用されません。`groupingAnalysis.validate` は 1 グループあたり 10 ファイルの上限と、展開後のプロンプトが予算内に収まるかを確認します。
+
+各ファイルのレビューを担当するグループは 1 つだけです。OCR はローカルで検出したグループ間の関連に基づき、他のグループのファイルを最大 2 つまで読み取り専用のコンテキストとして提供できます。この部分は 800 トークン以内、かつプロンプト予算の 10% 以内に収めます。パッチが大きすぎる場合は diff の一部を切り出さず、パスだけを示します。予算が不足すると、計画とメインレビューのどちらでも、計画の指針を省いたりレビューをスキップしたりする前にこの部分を削除します。`code_comment` によるコメントの投稿先も、別のファイルへの移動先も、担当グループのレビュー対象に限られます。
 
 ## グループごとのサブタスク: plan + main
 
@@ -177,7 +183,7 @@ if countMessagesTokens(messages) > tokenLimit {
 
 | Key | 用途 |
 |---|---|
-| `GROUPING_TASK` | 変更ファイルを意味的に関連するグループにまとめます。 |
+| `GROUPING_TASK` | 変更されたファイルのうち、どれが互いに関連しているかを提案します。 |
 | `PLAN_TASK` | plan 段階。チェックリストを生成します。 |
 | `MAIN_TASK` | main レビューループ。`code_comment` 呼び出しを発行します。 |
 | `MEMORY_COMPRESSION_TASK` | compress ゾーンを要約します。 |
@@ -190,6 +196,7 @@ if countMessagesTokens(messages) > tokenLimit {
 |---|---|
 | `{{system_rule}}` | 4 層チェーンから解決されたルール本文。 |
 | `{{change_files}}` | 今回の変更のうち、**現在のグループに含まれない**他のファイルの状態 + パス。 |
+| `{{related_changes}}` | 必要に応じて提供される他のグループの読み取り専用コンテキスト。レビュー対象には含まれません。 |
 | `{{diffs}}` | 現在のグループに含まれる全ファイルの diff。各ファイルが `<file>` 要素に包まれ、全体が `<review_files>` に入ります。 |
 | `{{file_list}}` | 番号付きパス、状態、`+/-` 行数。必要に応じてファイルの関係、シンボル名、設定キーを含めます。設定値は含めません。 |
 | `{{plan_guidance}}` | plan 段階の出力。plan がスキップされた場合は削除されます。 |
@@ -227,7 +234,7 @@ if countMessagesTokens(messages) > tokenLimit {
 
 - **エンドポイント発見にフォールバックはありません。** config + env + rc ファイルが完全な `(URL, token, model)` の三つ組を与えられない場合、OCR は推測するのではなく非ゼロコードで終了します。
 - **サブエージェントの失敗は隔離され、リトライされません。** 1 つの失敗したグループは 1 つの警告を生成し、残りは継続します。リトライは、それを包む CI パイプラインの責務であり、agent の責務ではありません。
-- **クロスファイルの推論はグループの範囲に限られます。** 同じセマンティックグループに属するファイルは 1 つの LLM 対話を共有するため、agent はそれらをまたいで直接推論できます。*他の*グループのファイルには `file_read_diff` / `code_search` ツール呼び出しからしか到達できず、コンテキストは共有されません。そこで見つかった問題をコメント対象にすることも禁止されています。`main_task` prompt は、コンテキストツールを理解のためだけに使い、与えられた diff の外で見つかった問題は無視するようモデルに指示します。
+- **コメントは担当グループ内に限られます。** 同じグループのファイルは 1 つの LLM 対話を共有します。agent は他のグループの読み取り専用コンテキストを参照したり、`file_read_diff` や `code_search` でファイルを調べたりできます。どちらの場合も、コメントできるファイルの範囲は変わりません。
 
 これらの選択により、実行は**グループごとに決定的**になり、コストが予測可能になります。
 

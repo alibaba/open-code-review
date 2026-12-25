@@ -17,7 +17,7 @@ flowchart TD
     B["<b>bootstrap</b><br/><span style='font-size:0.85em'>Resolve LLM endpoint (config → env → rc files)<br/>Load template, tool registry, system rules</span>"]
     C["<b>diff provider</b><br/><span style='font-size:0.85em'>git diff / ls-files / show — produce []model.Diff<br/>Modes: Workspace · Commit · Range</span>"]
     D["<b>filter & rules</b><br/><span style='font-size:0.85em'>6-gate filter (selection.go) — drop binaries, secret paths,<br/>excluded paths, unsupported extensions. Pick rule per file.</span>"]
-    D2["<b>Agrupamento semântico de arquivos</b><br/><span style='font-size:0.85em'>Agrupamento local ou uma solicitação ao LLM com pistas do diff<br/>Até 10 arquivos por grupo</span>"]
+    D2["<b>Agrupamento semântico de arquivos</b><br/><span style='font-size:0.85em'>Agrupamento local com sugestões opcionais do LLM<br/>Até 10 arquivos por grupo</span>"]
     E["<b>subtask dispatch</b><br/><span style='font-size:0.85em'>For every group in parallel (concurrency=N):<br/>Plan phase (optional) → Main loop × rounds → Comments</span>"]
     F["<b>output writer</b><br/><span style='font-size:0.85em'>Synchronous line-resolution & review-filter; renders text<br/>or JSON depending on --format / --audience.</span>"]
 
@@ -108,7 +108,13 @@ o algoritmo completo.
 
 Por padrão, o OCR agrupa dois ou três arquivos localmente. Se a soma das adições e exclusões for inferior a 200 linhas, normalmente os revisa juntos. A partir de 200 linhas, mantém juntos os arquivos fortemente relacionados e revisa os demais separadamente. Se houver quatro ou mais arquivos e o agrupamento for ambíguo, `GROUPING_TASK` pode enviar uma solicitação com a lista numerada completa e pistas opcionais sobre as alterações, sem os patches.
 
-O modelo chama `submit_review_groups` uma vez. Em caso de falha, vale a divisão local. Cada arquivo pertence a um único grupo. `groupingAnalysis.validate` só divide uma proposta se ela ultrapassar dez arquivos ou o orçamento estimado do prompt.
+O modelo chama `submit_review_groups` uma vez para sugerir conjuntos de arquivos relacionados. O OCR define os grupos finais localmente. Por exemplo, dois conjuntos podem incluir a mesma definição de API, cada um com um arquivo diferente que a utiliza. Cada par de arquivos conta apenas uma vez, mesmo que apareça em várias sugestões. Se a solicitação falhar, o OCR executa o mesmo algoritmo sem as sugestões do modelo.
+
+Quando o agrupamento é ambíguo, o OCR prioriza os pares de código-fonte e teste e de cabeçalho e implementação. Em seguida, considera referências diretas e possíveis relações entre declarações e chamadas alteradas. Para unir dois grupos, cada par formado por um arquivo de cada grupo deve ter evidência de uma relação direta ou aparecer na mesma sugestão. Dois consumidores da mesma API não precisam ser revisados juntos.
+
+Se o número de linhas alteradas em cada grupo atingir `GROUPING_BUNDLE_LINE_THRESHOLD` (200 linhas por padrão), também é necessária pelo menos uma relação direta detectada localmente. Definir o limite como `0` desativa essa exigência adicional. `groupingAnalysis.validate` verifica o limite de dez arquivos por grupo e o orçamento de tokens do prompt renderizado.
+
+Um único grupo é responsável pela revisão de cada arquivo. Com base nas relações que detecta localmente entre grupos, o OCR pode incluir até dois arquivos de outros grupos como contexto somente leitura. Esse bloco tem um limite de 800 tokens e não pode exceder 10% do orçamento do prompt. Se um patch for grande demais, o OCR inclui apenas o caminho, não um trecho do diff. Quando falta espaço, as fases de planejamento e revisão principal descartam esse bloco antes de remover as orientações do plano ou pular a revisão. Tanto o envio de comentários por `code_comment` quanto a realocação entre arquivos se limitam aos arquivos sob responsabilidade do grupo.
 
 ## Subtarefa por grupo: planejamento + principal {#per-group-subtask-plan-main}
 
@@ -308,7 +314,7 @@ agrupamento; veja `groupingAnalysis.validate` acima.
 
 | Chave | Finalidade |
 |---|---|
-| `GROUPING_TASK` | Agrupa os arquivos alterados em grupos semânticos. |
+| `GROUPING_TASK` | Sugere relações entre os arquivos alterados. |
 | `PLAN_TASK` | Fase de planejamento: produz um checklist. |
 | `MAIN_TASK` | Loop principal da revisão: emite chamadas `code_comment`. |
 | `MEMORY_COMPRESSION_TASK` | Resume a zona comprimida. |
@@ -326,6 +332,7 @@ por grupo:
 |---|---|
 | `{{system_rule}}` | O conteúdo das regras resolvido pela cadeia de quatro camadas, mesclado entre os arquivos do grupo. |
 | `{{change_files}}` | Status + caminho de cada arquivo alterado no PR *fora* deste grupo. |
+| `{{related_changes}}` | Contexto opcional somente leitura de outros grupos, fora do escopo da revisão. |
 | `{{diffs}}` | Os diffs do grupo, um elemento XML por arquivo. |
 | `{{plan_guidance}}` | A saída da fase de planejamento, ou removido quando o planejamento é pulado ou nas rodadas 2+. |
 | `{{confirmed_comments}}` | Apontamentos confirmados pelas rodadas de revisão anteriores (vazio na rodada 1). |
@@ -390,14 +397,10 @@ Algumas decisões são manuais de propósito:
 - **Falhas de sub-agentes são isoladas, não repetidas.** Um grupo que falha
   gera um aviso; os demais continuam. Novas tentativas são papel do
   pipeline de CI ao redor, e não do agente.
-- **O raciocínio entre arquivos é limitado ao grupo.** Arquivos do mesmo
-  grupo semântico compartilham uma conversa com o LLM, então o agente pode raciocinar
-  sobre eles diretamente. Arquivos de *outros* grupos só são acessíveis
-  por chamadas das ferramentas `file_read_diff` / `code_search`, e não por contexto
-  compartilhado, e os apontamentos neles não podem ser alvo de comentários: o
-  prompt `main_task` instrui o modelo a usar as ferramentas de contexto só para
-  entender o código e a ignorar problemas que apareçam fora dos
-  diffs que recebeu.
+- **Os comentários se limitam aos arquivos do grupo.** Os arquivos de um grupo
+  compartilham uma conversa com o LLM. O agente pode usar o contexto somente leitura
+  de outros grupos ou consultar arquivos com `file_read_diff` e `code_search`.
+  Nenhuma dessas opções amplia o conjunto de arquivos que o grupo pode comentar.
 
 Essas escolhas mantêm a execução **determinística por grupo** e o custo
 previsível.
