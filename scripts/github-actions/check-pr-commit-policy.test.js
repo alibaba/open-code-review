@@ -462,7 +462,12 @@ test("workflow preserves trust boundaries and runs the exported policy", async (
   );
   assert.strictEqual(core.messages.info.length, 1);
   const contract = fs.readFileSync(path.join(ROOT, ".github/workflows/action-contract.yml"), "utf8");
-  assert.strictEqual((contract.match(/'\.github\/workflows\/pr-commit-policy.yml'/g) || []).length, 2);
+  for (const event of ["push", "pull_request"]) {
+    // Each `paths:` list ends at the next key, indented under `on:` or top level.
+    const paths = contract.split(`\n  ${event}:\n`)[1]?.split("\n    paths:\n")[1]?.split(/^ {0,4}\S/m)[0] || "";
+    assert.match(paths, /^ {6}- ['"]\.github\/workflows\/\*\*['"]$/m,
+      `action-contract.yml: ${event} paths must include '.github/workflows/**'`);
+  }
   const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8"));
   assert.ok(manifest.scripts["test:github-actions"].includes("node scripts/github-actions/check-pr-commit-policy.test.js"));
 });

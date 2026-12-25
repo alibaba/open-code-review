@@ -9,6 +9,7 @@ on:
       - ".github/workflows/dsh-plugin.yml"
   pull_request:
     branches: [main]
+    types: [opened, synchronize, reopened, closed]
     paths:
       - "plugins/open-code-review/dsh/**"
       - "!plugins/open-code-review/dsh/README.md"
@@ -18,7 +19,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 env:
@@ -26,6 +27,9 @@ env:
 
 jobs:
   check:
+    # The `closed` event exists only to cancel the run still in progress for
+    # that PR; it must not start a new check.
+    if: github.event.action != 'closed'
     runs-on: self-hosted
     timeout-minutes: 15
     container:
