@@ -52,7 +52,7 @@ func TestOutputSARIF_BasicStructure(t *testing.T) {
 		{Path: "a.go", Content: "fix", StartLine: 1, EndLine: 1, Category: "bug", Severity: "high"},
 	}
 	out := captureStdout(t, func() {
-		if err := outputSARIF(comments, "test-version", nil, nil, os.Stdout); err != nil {
+		if err := outputSARIF(comments, nil, "test-version", nil, nil, os.Stdout); err != nil {
 			t.Fatalf("outputSARIF: %v", err)
 		}
 	})
@@ -93,7 +93,7 @@ func TestOutputSARIF_BasicStructure(t *testing.T) {
 
 func TestOutputSARIF_EmptyComments(t *testing.T) {
 	out := captureStdout(t, func() {
-		if err := outputSARIF(nil, "test-version", nil, nil, os.Stdout); err != nil {
+		if err := outputSARIF(nil, nil, "test-version", nil, nil, os.Stdout); err != nil {
 			t.Fatalf("outputSARIF: %v", err)
 		}
 	})
@@ -145,7 +145,7 @@ func TestOutputSARIF_FullFieldMapping(t *testing.T) {
 		Severity:       "high",
 	}
 	out := captureStdout(t, func() {
-		if err := outputSARIF([]model.LlmComment{comment}, "v1", nil, nil, os.Stdout); err != nil {
+		if err := outputSARIF([]model.LlmComment{comment}, nil, "v1", nil, nil, os.Stdout); err != nil {
 			t.Fatalf("outputSARIF: %v", err)
 		}
 	})
@@ -241,7 +241,7 @@ func TestOutputSARIF_EmptyCategory(t *testing.T) {
 		Severity:  "medium",
 	}
 	out := captureStdout(t, func() {
-		if err := outputSARIF([]model.LlmComment{comment}, "v1", nil, nil, os.Stdout); err != nil {
+		if err := outputSARIF([]model.LlmComment{comment}, nil, "v1", nil, nil, os.Stdout); err != nil {
 			t.Fatalf("outputSARIF: %v", err)
 		}
 	})
@@ -266,7 +266,7 @@ func TestOutputSARIF_ZeroLineNumbers(t *testing.T) {
 		Severity:       "high",
 	}
 	out := captureStdout(t, func() {
-		if err := outputSARIF([]model.LlmComment{comment}, "v1", nil, nil, os.Stdout); err != nil {
+		if err := outputSARIF([]model.LlmComment{comment}, nil, "v1", nil, nil, os.Stdout); err != nil {
 			t.Fatalf("outputSARIF: %v", err)
 		}
 	})
@@ -314,7 +314,7 @@ func TestOutputSARIF_NoFixes(t *testing.T) {
 				Severity:       "high",
 			}
 			out := captureStdout(t, func() {
-				if err := outputSARIF([]model.LlmComment{comment}, "v1", nil, nil, os.Stdout); err != nil {
+				if err := outputSARIF([]model.LlmComment{comment}, nil, "v1", nil, nil, os.Stdout); err != nil {
 					t.Fatalf("outputSARIF: %v", err)
 				}
 			})
@@ -405,7 +405,7 @@ func TestOutputSARIF_SchemaCompliance(t *testing.T) {
 		{Path: "a.go", Content: "test", StartLine: 5, EndLine: 10, Category: "security", Severity: "medium"},
 	}
 	out := captureStdout(t, func() {
-		if err := outputSARIF(comments, "v1", nil, nil, os.Stdout); err != nil {
+		if err := outputSARIF(comments, nil, "v1", nil, nil, os.Stdout); err != nil {
 			t.Fatalf("outputSARIF: %v", err)
 		}
 	})
@@ -460,7 +460,7 @@ func TestOutputSARIF_SchemaCompliance(t *testing.T) {
 
 func TestOutputSARIF_JSONFormatting(t *testing.T) {
 	out := captureStdout(t, func() {
-		if err := outputSARIF(nil, "v1", nil, nil, os.Stdout); err != nil {
+		if err := outputSARIF(nil, nil, "v1", nil, nil, os.Stdout); err != nil {
 			t.Fatalf("outputSARIF: %v", err)
 		}
 	})
@@ -482,7 +482,7 @@ func TestOutputSARIF_MultipleComments(t *testing.T) {
 		{Path: "c.go", Content: "bad naming", StartLine: 5, EndLine: 5, Category: "style", Severity: "low"},
 	}
 	out := captureStdout(t, func() {
-		if err := outputSARIF(comments, "v1", nil, nil, os.Stdout); err != nil {
+		if err := outputSARIF(comments, nil, "v1", nil, nil, os.Stdout); err != nil {
 			t.Fatalf("outputSARIF: %v", err)
 		}
 	})
@@ -524,7 +524,7 @@ func TestNewQuietHandle_Sarif(t *testing.T) {
 
 func TestSarifResultFromComment_EmptyPath(t *testing.T) {
 	c := model.LlmComment{Content: "test", Category: "bug", Severity: "high"}
-	result := sarifResultFromComment(c)
+	result := sarifResultFromComment(c, "")
 	if result.Locations != nil {
 		t.Errorf("Locations should be nil when Path is empty, got %+v", result.Locations)
 	}
@@ -546,7 +546,7 @@ func TestSarifResultFromComment_InvertedLineNumbers(t *testing.T) {
 		Category:       "bug",
 		Severity:       "high",
 	}
-	result := sarifResultFromComment(c)
+	result := sarifResultFromComment(c, "")
 
 	// Locations should exist (Path is non-empty) but region must be omitted.
 	if result.Locations == nil {
@@ -577,7 +577,7 @@ func TestSarifResultFromComment_FixesWithEmptyPath(t *testing.T) {
 		Category:       "bug",
 		Severity:       "high",
 	}
-	result := sarifResultFromComment(c)
+	result := sarifResultFromComment(c, "")
 	if result.Locations != nil {
 		t.Errorf("Locations should be nil when Path is empty")
 	}
@@ -732,7 +732,7 @@ func TestSarifResults_DuplicateFingerprints(t *testing.T) {
 		{Path: "a.go", Content: "SQL injection 2", Severity: "low", Category: "security", ExistingCode: "query('SELECT * FROM users WHERE id=' + id)", StartLine: 20, EndLine: 20},
 	}
 	out := captureStdout(t, func() {
-		if err := outputSARIF(comments, "v1", nil, nil, os.Stdout); err != nil {
+		if err := outputSARIF(comments, nil, "v1", nil, nil, os.Stdout); err != nil {
 			t.Fatalf("outputSARIF: %v", err)
 		}
 	})
