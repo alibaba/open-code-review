@@ -111,6 +111,15 @@ func TestChatGPTCommandLifecycle(t *testing.T) {
 	if err != nil || a.AccessToken != "" {
 		t.Fatal(a, err)
 	}
+	out.Reset()
+	if err := runChatGPTStatus(&out); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "Registration: oaiapp_one (selected)\nStatus: signed out") ||
+		strings.Contains(out.String(), "example@example.invalid") || strings.Contains(out.String(), "(active)") ||
+		!strings.Contains(out.String(), "Account: oaiapp_two") {
+		t.Fatal(out.String())
+	}
 	logoutChatGPT = func(context.Context, chatgptauth.Store, string) error { return errors.New("revocation not confirmed") }
 	if err := runChatGPTLogout(context.Background(), &out); err == nil {
 		t.Fatal("logout error swallowed")
@@ -122,6 +131,14 @@ func TestChatGPTCommandLifecycle(t *testing.T) {
 			cmd.SetContext(context.Background())
 			if err := cmd.RunE(cmd, []string{"oaiapp_two"}); err != nil {
 				t.Fatal(err)
+			}
+			out.Reset()
+			if err := runChatGPTStatus(&out); err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(out.String(), "Account: oaiapp_two (active)") ||
+				!strings.Contains(out.String(), "Registration: oaiapp_one\nStatus: signed out") {
+				t.Fatal(out.String())
 			}
 			authProvider = "codex"
 			if err := cmd.RunE(cmd, []string{"oaiapp_one"}); err == nil {
@@ -172,6 +189,9 @@ func TestChatGPTStatusExpiryAfterSignOut(t *testing.T) {
 	}
 	if strings.Count(out.String(), "Status: signed out") != len(d.Accounts) || strings.Contains(out.String(), "Expires:") || strings.Contains(out.String(), "0001-") {
 		t.Fatal("signed-out expiry displayed", out.String())
+	}
+	if strings.Contains(out.String(), "Email:") || strings.Contains(out.String(), "(active)") || strings.Contains(out.String(), "Manage usage:") {
+		t.Fatal(out.String())
 	}
 }
 
