@@ -1548,6 +1548,17 @@ func (c *AnthropicClient) CompletionsWithCtx(ctx context.Context, req ChatReques
 	return c.mapAnthropicResponse(sdkResp), nil
 }
 
+// cacheControlDisabled reports whether cache_control breakpoints must be omitted.
+// It lets users of Anthropic-compatible gateways that reject the field opt out.
+// Default is enabled to preserve prompt-caching behavior.
+func cacheControlDisabled() bool {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv("OCR_DISABLE_CACHE_CONTROL"))) {
+	case "1", "true", "yes", "on":
+		return true
+	}
+	return false
+}
+
 // buildAnthropicParams converts the shared ChatRequest into Anthropic SDK parameters.
 func (c *AnthropicClient) buildAnthropicParams(model string, req ChatRequest) (anthropic.MessageNewParams, error) {
 	var systemBlocks []anthropic.TextBlockParam
@@ -1657,11 +1668,17 @@ func (c *AnthropicClient) buildAnthropicParams(model string, req ChatRequest) (a
 	}
 
 	if len(systemBlocks) > 0 {
-		systemBlocks[len(systemBlocks)-1].CacheControl = anthropic.NewCacheControlEphemeralParam()
+		// Some Anthropic-compatible gateways reject the cache_control field
+		// (issue #700); allow operators to disable prompt-cache breakpoints.
+		if !cacheControlDisabled() {
+			systemBlocks[len(systemBlocks)-1].CacheControl = anthropic.NewCacheControlEphemeralParam()
+		}
 		params.System = systemBlocks
 	}
 	if len(tools) > 0 {
-		tools[len(tools)-1].OfTool.CacheControl = anthropic.NewCacheControlEphemeralParam()
+		if !cacheControlDisabled() {
+			tools[len(tools)-1].OfTool.CacheControl = anthropic.NewCacheControlEphemeralParam()
+		}
 		params.Tools = tools
 		if req.ToolChoice == "required" {
 			params.ToolChoice = anthropic.ToolChoiceUnionParam{
@@ -1671,7 +1688,7 @@ func (c *AnthropicClient) buildAnthropicParams(model string, req ChatRequest) (a
 	}
 	// Dynamic breakpoint on the latest message so multi-turn history is
 	// cached incrementally: read the full previous prefix, write only the delta.
-	if len(messages) > 0 {
+	if !cacheControlDisabled() && len(messages) > 0 {
 		last := &messages[len(messages)-1]
 		if n := len(last.Content); n > 0 {
 			lastIdx := n - 1

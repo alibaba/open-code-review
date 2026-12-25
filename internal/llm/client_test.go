@@ -2524,3 +2524,31 @@ func TestMessage_EstimatedTokens(t *testing.T) {
 		}
 	})
 }
+
+func TestBuildAnthropicParams_CacheControlDisabled(t *testing.T) {
+	t.Setenv("OCR_DISABLE_CACHE_CONTROL", "true")
+	client := NewAnthropicClient(ClientConfig{URL: "https://api.anthropic.com"})
+	req := ChatRequest{
+		Messages: []Message{
+			{Role: "system", Content: "You are a code reviewer."},
+			{Role: "user", Content: "Review this code."},
+		},
+		Tools: []ToolDef{
+			{Type: "function", Function: FunctionDef{Name: "tool_a", Description: "first tool", Parameters: map[string]any{"type": "object"}}},
+		},
+	}
+	params, err := client.buildAnthropicParams("claude-sonnet-4-20250514", req)
+	if err != nil {
+		t.Fatalf("buildAnthropicParams: %v", err)
+	}
+	raw, err := json.Marshal(params)
+	if err != nil {
+		t.Fatalf("marshal params: %v", err)
+	}
+	if strings.Contains(string(raw), "cache_control") {
+		t.Fatalf("cache_control should be omitted when disabled: %s", raw)
+	}
+	if params.System[len(params.System)-1].CacheControl.Type != "" {
+		t.Fatalf("system cache control should be empty, got %q", params.System[len(params.System)-1].CacheControl.Type)
+	}
+}
