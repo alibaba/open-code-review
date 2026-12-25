@@ -173,6 +173,27 @@ try {
   assert.strictEqual(parseOcrVersion("open-code-review v1.15.0garbage\n"), null);
   assert.strictEqual(parseOcrVersion("open-code-review v1.15.0.4\n"), null);
 
+  // Every static require in the published launcher and update modules must
+  // resolve to a file the npm tarball actually ships; the E2E harness packs
+  // exactly package.json's `files` list, so a missing entry ships a broken
+  // install.
+  const pkg = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, "package.json"), "utf8"));
+  const shipped = pkg.files || [];
+  const isShipped = (relative) =>
+    relative === "package.json" ||
+    shipped.some((entry) => entry === relative || (entry.endsWith("/") && relative.startsWith(entry)));
+  for (const file of ["bin/ocr.js", "scripts/update.js", "scripts/update-state.js"]) {
+    const source = fs.readFileSync(path.join(REPO_ROOT, file), "utf8");
+    for (const match of source.matchAll(/require\(["'](\.\.?\/[^"']+)["']\)/g)) {
+      const base = path.posix.normalize(path.posix.join(path.posix.dirname(file), match[1]));
+      const resolved = [base, base + ".js", base + ".json"].find((candidate) =>
+        fs.existsSync(path.join(REPO_ROOT, candidate))
+      );
+      assert.ok(resolved, `${file} requires ${match[1]}, but no source file exists`);
+      assert.ok(isShipped(resolved), `${file} requires ${resolved}, which package.json files does not ship`);
+    }
+  }
+
   // --- render.mjs argument validation and PNG warning ---
   const renderDir = path.join(root, "render");
   fs.mkdirSync(path.join(renderDir, "captures"), { recursive: true });
