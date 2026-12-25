@@ -53,6 +53,7 @@ DEFAULT_REVISION = "current"
 # make_poster; see post() for exactly which failures qualify.
 MAX_ATTEMPTS = 3
 INLINE_CLAUSE_RE = re.compile(r"; \d+ posted as inline comment\(s\)\.")
+ALL_CLEAR_RE = re.compile(r"(?:Review complete:|(?:No comments generated\.\s*)?Looks good to me\.?$)", re.I)
 
 # Injectable so tests can run without real delays; production uses time.sleep.
 _sleep = time.sleep
@@ -119,6 +120,18 @@ def build_review_input(result):
             entry["line"] = line
         grouped.setdefault(path, []).append(entry)
 
+    status = result.get("status")
+    incomplete_note = None
+    if status in ("failed", "partial"):
+        # An incomplete run must never read as all-clear or hide its status,
+        # even when it produced findings (mirrors gitlab_ci's heading above
+        # the findings list).
+        message = result.get("message")
+        detail = message.strip() if isinstance(message, str) else ""
+        if not detail or ALL_CLEAR_RE.match(detail):
+            detail = "review did not complete (status=%s)" % status
+        incomplete_note = "\u26a0\ufe0f **OpenCodeReview (%s)**: %s" % (status, detail)
+
     if comments:
         inline = sum(len(v) for v in grouped.values())
         summary = "OpenCodeReview found %d issue(s)" % len(comments)
@@ -126,6 +139,10 @@ def build_review_input(result):
         if files_reviewed:
             summary += " in %d file(s) reviewed" % files_reviewed
         summary += "; %d posted as inline comment(s)." % inline
+        if incomplete_note:
+            summary = incomplete_note + "\n\n" + summary
+    elif incomplete_note:
+        summary = incomplete_note
     else:
         summary = "OpenCodeReview: " + (
             result.get("message") or "No comments generated. Looks good to me."
