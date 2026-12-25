@@ -72,7 +72,7 @@ ocr review --commit HEAD | gh issue comment 123 --body-file -
 | `ocr scan`                                 | `ocr s`                                              | Scan complete files without requiring a Git diff.                             |
 | `ocr rules check <file>`                   | —                                                    | Show which rule applies to a given file path and where it came from.          |
 | `ocr config set <key> <value>`             | —                                                    | Persist a config value to `~/.opencodereview/config.json`.                    |
-| `ocr config unset custom_providers.<name>` | —                                                    | Delete a custom provider (clears active `provider`/`model` if it was active). |
+| `ocr config unset <key>`                   | —                                                    | Clear a saved key or delete a custom provider or MCP server.                 |
 | `ocr config provider`                      | —                                                    | Interactive provider-setup TUI.                                               |
 | `ocr config model`                         | —                                                    | Interactive model-selection TUI.                                              |
 | `ocr llm test`                             | —                                                    | Send a small chat request to verify the configured endpoint.                  |
@@ -665,11 +665,14 @@ ocr config model                           Interactive model selection
 - **`set`** — write a single config value non-interactively. `effort`
   accepts `low` / `medium` / `high` and sets the default review effort for
   every run; `--effort` overrides it per invocation.
-- **`unset`** — clear a saved key. `provider`, `max_tokens`, `effort`,
-  `custom_providers.<name>`, and `mcp_servers.<name>` are supported.
-  Clearing `effort` restores the default `medium` preset. If a deleted
-  provider was the active one, `provider` and `model` are cleared (run
-  `ocr config provider` to pick a new one).
+- **`unset`** — clear the active `provider` and top-level `model`, reset
+  `max_tokens` or `effort` (default `medium`), or delete `custom_providers.<name>` or
+  `mcp_servers.<name>`. Deleting the active custom provider also clears the
+  selection. To remove just one request override, use `llm.<field>` or
+  `providers.<name>.<field>` with `timeout_sec`, `max_retries`, `retry_codes`,
+  `extra_body`, or `extra_headers`. The `providers` form works for both built-in
+  and custom providers. `custom_providers.<name>.<field>` also works, but if
+  `<name>.<field>` is itself a provider name, that entire entry is deleted.
 - **`provider`** — launch the interactive provider-setup TUI (no extra
   arguments; use `ocr config set provider <name>` for non-interactive
   setup).

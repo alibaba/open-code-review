@@ -11,7 +11,7 @@ Perintah bawaan seperti `ocr review`, `ocr scan`, dan `ocr viewer` mendukung `OC
 Ada tiga cara mengubah konfigurasi:
 
 - **TUI interaktif** — jalankan `ocr config provider` atau `ocr config model` dan ikuti petunjuk menu.
-- **Baris perintah** — gunakan `ocr config set <key> <value>`, cocok untuk skrip dan CI.
+- **Baris perintah** — gunakan `ocr config set <key> <value>` dan `ocr config unset <key>` untuk skrip dan CI.
 - **Penyuntingan manual (tidak disarankan)** — ubah berkas JSON langsung. Formatnya akan ditata ulang ketika `ocr config set` berikutnya menulis ke berkas.
 
 ## Mengonfigurasi model {#configuring-a-model}
@@ -284,6 +284,16 @@ ocr config set llm.max_retries 1
 ocr config set providers.openai.max_retries 1
 ocr config set custom_providers.my-gateway.max_retries 1
 ```
+
+Untuk kembali menggunakan batas percobaan ulang bawaan OCR, hapus bidang yang tersimpan alih-alih menetapkan nilainya ke `5`. Pengaturan lain, termasuk model yang dipilih, tetap sama. Gunakan awalan `providers` untuk penyedia bawaan maupun kustom agar tidak menghapus seluruh entri secara tidak sengaja jika nama penyedia mengandung titik.
+
+```bash
+ocr config unset llm.max_retries
+ocr config unset providers.openai.max_retries
+ocr config unset providers.my-gateway.max_retries
+```
+
+Gunakan sintaks yang sama untuk menghapus `timeout_sec`, `retry_codes`, `extra_body`, atau `extra_headers`. Jika nilainya berupa objek atau daftar, perintah ini menghapus seluruh bidang, bukan satu elemen saja.
 
 ### Batas prompt {#prompt-limit}
 

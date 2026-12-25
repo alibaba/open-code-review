@@ -71,7 +71,7 @@ ocr review --commit HEAD | gh issue comment 123 --body-file -
 | `ocr review`                           | `ocr r`                                              | Запускает код-ревью и выводит комментарии.                                                                                          |
 | `ocr rules check <file>`               | —                                                    | Показывает, какое правило применяется к указанному пути файла и откуда оно получено.                                                |
 | `ocr config set <key> <value>`         | —                                                    | Сохраняет значение конфигурации в `~/.opencodereview/config.json`.                                                                  |
-| `ocr config unset <key>`               | —                                                    | Сбрасывает сохранённое значение конфигурации (`provider`, `max_tokens`, `effort`, `custom_providers.<name>`, `mcp_servers.<name>`). |
+| `ocr config unset <key>`               | —                                                    | Сбрасывает сохранённую настройку или удаляет пользовательского провайдера либо MCP-сервер.                                          |
 | `ocr config provider`                  | —                                                    | Интерактивный TUI для настройки провайдера.                                                                                         |
 | `ocr config model`                     | —                                                    | Интерактивный TUI для выбора модели.                                                                                                |
 | `ocr llm test`                         | —                                                    | Отправляет небольшой запрос в чат для проверки настроенного эндпоинта.                                                              |
@@ -616,12 +616,17 @@ ocr config model                           Interactive model selection
 
 - **`set`** — записывает одно значение конфигурации неинтерактивно
   (например, `ocr config set effort high`).
-- **`unset`** — сбрасывает сохранённое значение конфигурации. Поддерживаются
-  `provider`, `max_tokens`, `effort`, `custom_providers.<name>` и
-  `mcp_servers.<name>`. Если удалённый пользовательский провайдер был активным,
-  значения `provider` и `model` также сбрасываются (выполните
-  `ocr config provider`, чтобы выбрать новый). Команда
-  `ocr config unset effort` возвращает предустановку по умолчанию — `medium`.
+- **`unset`** — команда `ocr config unset provider` сбрасывает выбор провайдера (`provider`)
+  и значение `model` на верхнем уровне. Можно также сбросить `max_tokens` или
+  `effort` (по умолчанию `medium`) либо удалить запись `custom_providers.<name>`
+  или `mcp_servers.<name>`. При удалении активного пользовательского провайдера
+  выбор провайдера и модели тоже сбрасывается. Чтобы удалить только одну настройку
+  запроса, используйте `llm.<field>` или `providers.<name>.<field>`. Поддерживаются
+  поля `timeout_sec`, `max_retries`, `retry_codes`, `extra_body` и `extra_headers`.
+  Префикс `providers` подходит как для встроенных, так и для пользовательских
+  провайдеров. Можно использовать и `custom_providers.<name>.<field>`, но если
+  `<name>.<field>` полностью совпадает с именем пользовательского провайдера,
+  его запись удаляется целиком.
 - **`provider`** — запускает интерактивный TUI настройки провайдера (без
   дополнительных аргументов; для неинтерактивной настройки используйте
   `ocr config set provider <name>`).
