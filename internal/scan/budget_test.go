@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 
 	"github.com/alibaba/open-code-review/internal/config/template"
 	"github.com/alibaba/open-code-review/internal/llm"
@@ -122,6 +123,57 @@ func TestBudgetGate_StopsBeforeExceeding(t *testing.T) {
 	if !found {
 		t.Error("expected a token_budget_reached warning")
 	}
+}
+
+type heldBudgetClient struct {
+	fakeBudgetClient
+	release <-chan struct{}
+}
+
+func (c *heldBudgetClient) CompletionsWithCtx(ctx context.Context, req llm.ChatRequest) (*llm.ChatResponse, error) {
+	<-c.release
+	return c.fakeBudgetClient.CompletionsWithCtx(ctx, req)
+}
+
+func TestBudgetGate_RechecksAfterWaitingForSlot(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const firstCallTokens = 50_000
+		release := make(chan struct{})
+		client := &heldBudgetClient{
+			fakeBudgetClient: fakeBudgetClient{perCallTokens: firstCallTokens},
+			release:          release,
+		}
+		items := makeScanItems(2)
+		a := NewAgent(Args{
+			MainToolDefs:     []llm.ToolDef{{Type: "function", Function: llm.FunctionDef{Name: "task_done"}}},
+			Template:         budgetTestTemplate(),
+			LLMClient:        client,
+			CommentCollector: tool.NewCommentCollector(),
+			Tools:            tool.NewRegistry(),
+			MaxConcurrency:   1,
+			MaxTokensBudget:  firstCallTokens + estimateFileTokens(items[1], func(model.ScanItem) bool { return false }) - 1,
+			Session:          session.New(t.TempDir(), "main", "test", session.SessionOptions{ReviewMode: session.ReviewModeFullScan}),
+			SkipPlan:         true, SkipDedup: true, SkipSummary: true,
+		})
+		a.args.Tools.Freeze()
+		type result struct {
+			dispatched int64
+			hit        bool
+			err        error
+		}
+		done := make(chan result, 1)
+		go func() {
+			dispatched, hit, _, err := a.dispatchBatch(t.Context(), 0, items)
+			done <- result{dispatched, hit, err}
+		}()
+		synctest.Wait()
+		close(release)
+		got := <-done
+		if got.err != nil || !got.hit || got.dispatched != 1 || atomic.LoadInt64(&client.calls) != 1 {
+			t.Fatalf("after waiting for the slot: dispatched=%d, budgetHit=%v, requests=%d, error=%v",
+				got.dispatched, got.hit, atomic.LoadInt64(&client.calls), got.err)
+		}
+	})
 }
 
 func TestBudgetGate_PlanThreshold(t *testing.T) {
