@@ -20,6 +20,13 @@ import (
 // one panicking file would erase every other file's retry records.
 var errRequestPanicked = errors.New("llm request panicked")
 
+// errEmptyCompletionResponse turns an SDK (nil, nil) completion result into a
+// real error instead of letting the nil response reach the mapping code and
+// panic there. It arises from a HTTP 200 whose body is JSON null: decoding
+// null into the SDK result pointer succeeds and leaves it nil, with no error,
+// which was observed in the field under provider load.
+var errEmptyCompletionResponse = errors.New("provider returned an empty completion response")
+
 // streamIntegrityError is a stream-completeness failure detected by OCR itself
 // rather than reported by the transport or the SDK.
 //
@@ -52,6 +59,11 @@ func classifyBoundaryError(err error) (ErrorClass, FailurePhase, bool) {
 		return ErrorClassTimeout, FailurePhaseContext, true
 	case errors.Is(err, io.ErrUnexpectedEOF):
 		return ErrorClassNetwork, FailurePhaseResponseDecode, true
+	case errors.Is(err, errEmptyCompletionResponse):
+		// The attempt the observer saw as HTTP 200 did yield no completion at
+		// all: correct it to a provider-side decode failure rather than leave
+		// a phantom success in the report.
+		return ErrorClassProvider, FailurePhaseResponseDecode, true
 	}
 
 	var syntaxErr *json.SyntaxError
