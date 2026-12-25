@@ -98,6 +98,7 @@ func TestExcludeReasonConstants(t *testing.T) {
 		ExcludeBinary:            "binary",
 		ExcludeTooLarge:          "too_large",
 		ExcludeSnapshotSize:      "snapshot_size_limit",
+		ExcludeEmpty:             "empty",
 	}
 	for k, v := range constants {
 		if string(k) != v {

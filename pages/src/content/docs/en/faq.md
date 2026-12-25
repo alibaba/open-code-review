@@ -119,6 +119,7 @@ The exclusion reasons map to gates in the
 | `gitignore` | Your repository's `.gitignore` matches the file, and an `include` rule cannot override it. Remove or narrow the pattern if the file should be reviewed. In commit and range reviews tracked files are matched too, so a file that was committed before the rule was added is still excluded. Workspace reviews do not apply `.gitignore` to tracked changes. |
 | `deleted` | Nothing to do — there's no new content to review. |
 | `too_large` | The diff alone exceeds 80% of `max_tokens`. Raise `--max-tokens` (or the saved `max_tokens`), or split the change into smaller commits. |
+| `empty` | Nothing to do — `ocr scan` skips a file with no content, such as an empty `__init__.py`. |
 
 ### My custom rule isn't firing
 

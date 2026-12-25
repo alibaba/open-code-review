@@ -124,6 +124,7 @@ Alasan pengecualian mengikuti pemeriksaan di
 | `gitignore` | Berkas cocok dengan pola di `.gitignore` repositori. Aturan `include` tidak bisa mengesampingkannya. Hapus atau persempit pola jika berkas perlu ditinjau. Peninjauan commit dan rentang juga mencocokkan berkas yang dilacak Git, sehingga berkas yang sudah di-commit sebelum aturan dibuat tetap dikecualikan. Peninjauan ruang kerja tidak menerapkan `.gitignore` untuk perubahan pada berkas yang dilacak. |
 | `deleted` | Tidak perlu tindakan. Tidak ada konten baru yang bisa ditinjau. |
 | `too_large` | Diff saja sudah melebihi 80% dari `max_tokens`. Tingkatkan `--max-tokens` (atau nilai `max_tokens` yang tersimpan), atau pecah perubahan menjadi commit yang lebih kecil. |
+| `empty` | Tidak perlu tindakan. `ocr scan` melewati berkas tanpa konten, misalnya `__init__.py` yang kosong. |
 
 ### Aturan kustom saya tidak diterapkan {#my-custom-rule-isn-t-firing}
 

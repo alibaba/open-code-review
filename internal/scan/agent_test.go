@@ -9,6 +9,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 	"unicode/utf8"
@@ -622,5 +623,73 @@ func TestScanAgent_WaitBackground_NoLeakOnRun(t *testing.T) {
 	}
 	if lastRec["type"] != "session_end" {
 		t.Errorf("last session JSONL record type = %q, want session_end", lastRec["type"])
+	}
+}
+
+func TestPreview_EmptyFileExcluded(t *testing.T) {
+	repo := initTestRepo(t)
+	writeFile(t, repo, "main.go", []byte("package main\n"))
+	writeFile(t, repo, "pkg/__init__.py", nil)
+	gitCommit(t, repo, "init")
+
+	got, err := Preview(t.Context(), Args{RepoDir: repo, Template: makeTemplateWithFullScan()})
+	if err != nil {
+		t.Fatalf("Preview: %v", err)
+	}
+	var found bool
+	for _, e := range got.Entries {
+		if e.Path != "pkg/__init__.py" {
+			continue
+		}
+		found = true
+		if e.WillReview || e.ExcludeReason != model.ExcludeEmpty {
+			t.Errorf("pkg/__init__.py: WillReview=%v reason=%q, want excluded as %q", e.WillReview, e.ExcludeReason, model.ExcludeEmpty)
+		}
+	}
+	if !found {
+		t.Fatalf("pkg/__init__.py missing from preview entries: %+v", got.Entries)
+	}
+	if got.ReviewableCount != 1 || got.ExcludedCount != 1 {
+		t.Errorf("counts: reviewable=%d excluded=%d, want 1 and 1", got.ReviewableCount, got.ExcludedCount)
+	}
+}
+
+func TestRun_DoesNotDispatchEmptyFiles(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		files     map[string][]byte
+		wantCalls int64
+	}{
+		{"mixed", map[string][]byte{"main.go": []byte("package main\n"), "pkg/__init__.py": nil}, 1},
+		{"only empty", map[string][]byte{"a/__init__.py": nil, "b/__init__.py": nil}, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			repo := initTestRepo(t)
+			for path, body := range tc.files {
+				writeFile(t, repo, path, body)
+			}
+			gitCommit(t, repo, "init")
+
+			fake := &fakeBudgetClient{perCallTokens: 10}
+			a := NewAgent(Args{
+				RepoDir:          repo,
+				Template:         makeTemplateWithFullScan(),
+				LLMClient:        fake,
+				MainToolDefs:     []llm.ToolDef{{Type: "function", Function: llm.FunctionDef{Name: "task_done"}}},
+				CommentCollector: tool.NewCommentCollector(),
+				Tools:            tool.NewRegistry(),
+				MaxConcurrency:   1,
+				Session:          session.New(t.TempDir(), "main", "test", session.SessionOptions{ReviewMode: session.ReviewModeFullScan}),
+				SkipPlan:         true,
+				SkipDedup:        true,
+				SkipSummary:      true,
+			})
+			if _, err := a.Run(t.Context()); err != nil {
+				t.Fatalf("Run: %v", err)
+			}
+			if calls := atomic.LoadInt64(&fake.calls); calls != tc.wantCalls {
+				t.Errorf("model called %d time(s), want %d", calls, tc.wantCalls)
+			}
+		})
 	}
 }
