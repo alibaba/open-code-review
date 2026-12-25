@@ -5,7 +5,6 @@ package main
 
 import (
 	"encoding/json"
-	"io"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -1410,7 +1409,7 @@ func TestRunConfigSetWarnsWhenActiveProviderShadowsLegacyLLMConfig(t *testing.T)
 		t.Fatalf("save config: %v", err)
 	}
 
-	stderr := captureConfigStderr(t, func() {
+	stderr := captureStderr(t, func() {
 		if err := runConfigSet("llm.url", "https://gateway.example/v1"); err != nil {
 			t.Fatalf("runConfigSet: %v", err)
 		}
@@ -1478,40 +1477,6 @@ func TestRunConfigUnsetProviderClearsSelectionAndKeepsProviderEntries(t *testing
 	if got := cfg.Providers["dashscope"]; got.APIKey != "secret" || got.Model != "provider-model" {
 		t.Errorf("provider entry was removed or changed: %+v", got)
 	}
-}
-
-func captureConfigStderr(t *testing.T, fn func()) string {
-	t.Helper()
-	old := os.Stderr
-	r, w, err := os.Pipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	os.Stderr = w
-	defer func() { os.Stderr = old }()
-
-	// Drained concurrently: reading only after fn returns caps the capture at the
-	// OS pipe buffer (64 KiB on Linux, far less on a Windows anonymous pipe) and
-	// a payload past that blocks the writer forever.
-	var data []byte
-	var readErr error
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		data, readErr = io.ReadAll(r)
-	}()
-	fn()
-	if err := w.Close(); err != nil {
-		t.Fatal(err)
-	}
-	<-done
-	if readErr != nil {
-		t.Fatal(readErr)
-	}
-	if err := r.Close(); err != nil {
-		t.Fatal(err)
-	}
-	return string(data)
 }
 
 func TestRunConfig_EmptyArgs(t *testing.T) {
@@ -1913,7 +1878,7 @@ func TestSetMCPServerValue_HeadersEmptyValue(t *testing.T) {
 
 func TestSetConfigValueLlmRetryCodesRedundantWarning(t *testing.T) {
 	cfg := &Config{}
-	stderr := captureConfigStderr(t, func() {
+	stderr := captureStderr(t, func() {
 		if err := setConfigValue(cfg, "llm.retry_codes", "429,403"); err != nil {
 			t.Fatalf("setConfigValue: %v", err)
 		}
@@ -1928,7 +1893,7 @@ func TestSetConfigValueLlmRetryCodesRedundantWarning(t *testing.T) {
 
 func TestSetConfigValueProviderRetryCodesRedundantWarning(t *testing.T) {
 	cfg := &Config{CustomProviders: map[string]ProviderEntry{"test": {URL: "https://example.com"}}}
-	stderr := captureConfigStderr(t, func() {
+	stderr := captureStderr(t, func() {
 		if err := setConfigValue(cfg, "custom_providers.test.retry_codes", "408,400"); err != nil {
 			t.Fatalf("setConfigValue: %v", err)
 		}
@@ -1944,7 +1909,7 @@ func TestSetConfigValueProviderRetryCodesRedundantWarning(t *testing.T) {
 
 func TestSetConfigValueLlmRetryCodesNoWarningForValidCodes(t *testing.T) {
 	cfg := &Config{}
-	stderr := captureConfigStderr(t, func() {
+	stderr := captureStderr(t, func() {
 		if err := setConfigValue(cfg, "llm.retry_codes", "403,400"); err != nil {
 			t.Fatalf("setConfigValue: %v", err)
 		}

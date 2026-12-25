@@ -5,7 +5,6 @@ package main
 
 import (
 	"encoding/json"
-	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -570,21 +569,9 @@ func TestPrintWizardCancelled(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			old := os.Stdout
-			r, w, err := os.Pipe()
-			if err != nil {
-				t.Fatal(err)
-			}
-			os.Stdout = w
-			printWizardCancelled(tc.savedInSession, tc.scope)
-			_ = w.Close()
-			os.Stdout = old
-			got, err := io.ReadAll(r)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if string(got) != tc.want {
-				t.Errorf("output = %q, want %q", string(got), tc.want)
+			got := captureStdout(t, func() { printWizardCancelled(tc.savedInSession, tc.scope) })
+			if got != tc.want {
+				t.Errorf("output = %q, want %q", got, tc.want)
 			}
 		})
 	}
