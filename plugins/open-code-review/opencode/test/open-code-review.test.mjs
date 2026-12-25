@@ -370,6 +370,48 @@ test("ocr_review reports non-zero exits with OCR output", async () => {
   )
 })
 
+const partialReview = {
+  status: "partial",
+  comments: [{ path: "a.go", content: "possible nil dereference", start_line: 3, end_line: 3 }],
+}
+
+function incompleteReview(stdout, exitCode = 1) {
+  return [
+    `process.stdout.write(${JSON.stringify(stdout)})`,
+    "console.error('Error: review incomplete')",
+    `process.exitCode = ${exitCode}`,
+  ].join("\n")
+}
+
+test("ocr_review returns the findings of a partial review", async () => {
+  await withFakeOcr(incompleteReview(JSON.stringify(partialReview)), async (worktree) => {
+    const { hooks } = await loadPlugin(worktree)
+    for (const input of [{}, { background: "Partial review context" }]) {
+      const output = await hooks.tool.ocr_review.execute(input, toolContext(worktree))
+      assert.deepEqual(JSON.parse(output), partialReview)
+    }
+  })
+})
+
+test("ocr_review rejects non-zero exits without a partial result", async () => {
+  for (const [stdout, exitCode] of [
+    ["", 1],
+    ["not JSON", 1],
+    ["null", 1],
+    ['{"status":"failed","comments":null}', 1],
+    ['{"status":"complete","comments":[]}', 1],
+    [JSON.stringify(partialReview), 2],
+  ]) {
+    await withFakeOcr(incompleteReview(stdout, exitCode), async (worktree) => {
+      const { hooks } = await loadPlugin(worktree)
+      await assert.rejects(
+        hooks.tool.ocr_review.execute({}, toolContext(worktree)),
+        { name: "OcrExecutionError", exitCode, message: "Error: review incomplete" },
+      )
+    })
+  }
+})
+
 test("ocr_review preserves output from the Windows command shim", { skip: process.platform !== "win32" }, async () => {
   await withFakeOcr(
     "console.error('windows shim output'); process.exit(7)",
@@ -837,6 +879,17 @@ test("v2 ocr_review preview resolves cwd from the session location", async () =>
       ])
     },
   )
+})
+
+test("v2 ocr_review returns the findings of a partial review", async () => {
+  const module = await import("../dist/open-code-review.js")
+  await withFakeOcr(incompleteReview(JSON.stringify(partialReview)), async (worktree) => {
+    const { ctx, tools } = stubV2Context({ directory: worktree })
+    await module.default.setup(ctx)
+    const review = tools.find((entry) => entry.name === "ocr_review")
+    const { content } = await review.execute({}, v2ToolContext())
+    assert.deepEqual(JSON.parse(content), partialReview)
+  })
 })
 
 test("v2 falls back to the plugin location when session lookup fails", async () => {
