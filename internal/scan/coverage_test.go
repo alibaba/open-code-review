@@ -369,7 +369,7 @@ func TestMaybeRunPlan_Success(t *testing.T) {
 
 	it := model.ScanItem{Path: "{{system_rule}}/{{file_content}}.go", Content: `const name = "{{current_file_path}}"`}
 	const rule = "Check {{file_content}} escaping"
-	guidance := a.maybeRunPlan(context.Background(), it, rule)
+	guidance, _ := a.maybeRunPlan(context.Background(), it, rule)
 	client.assertUserMessage(t, a.currentDate+"\n"+it.Path+"\n"+rule+"\n"+it.Content)
 
 	if !strings.Contains(guidance, "nil check") {
