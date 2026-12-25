@@ -116,7 +116,22 @@ type SessionSummary struct {
 
 // ListSessions returns lightweight summaries for all sessions in a repo subdir.
 func ListSessions(root, encodedRepo string) ([]SessionSummary, error) {
+	return listSessions(root, encodedRepo, true)
+}
+
+func listSessions(root, encodedRepo string, indexed bool) ([]SessionSummary, error) {
 	repoDir := filepath.Join(root, encodedRepo)
+	// Load before enumerating journals so a stale directory listing cannot
+	// prune entries published by another reader after the scan began.
+	var buffer *bufio.Reader
+	var cache *session.SummaryIndex[SessionSummary]
+	if indexed {
+		// A listing parses journals serially. Reuse one JSONL buffer.
+		buffer = bufio.NewReaderSize(nil, 64<<10)
+		cache = session.ViewerIndex(repoDir, func(r io.Reader, id string, s *SessionSummary) (bool, error) {
+			return readListingSummary(r, id, s, buffer)
+		}, func(s *SessionSummary, running, aborted bool) { s.Running, s.Aborted = running, aborted })
+	}
 	entries, err := os.ReadDir(repoDir)
 	if err != nil {
 		return nil, fmt.Errorf("read repo dir: %w", err)
@@ -128,14 +143,28 @@ func ListSessions(root, encodedRepo string) ([]SessionSummary, error) {
 			continue
 		}
 		sessionID := strings.TrimSuffix(e.Name(), ".jsonl")
-		s, err := peekSession(filepath.Join(repoDir, e.Name()))
-		if err != nil {
-			continue // skip unreadable files
+		path := filepath.Join(repoDir, e.Name())
+		var s SessionSummary
+		// Avoid sampling and snapshot writes for cheap, small journals.
+		if cache != nil && largeJournal(e) {
+			row, readErr := cache.Lookup(path, sessionID)
+			if readErr != nil {
+				continue
+			}
+			s = *row
+		} else {
+			s, err = peekSessionBuffered(path, buffer)
+			if err != nil {
+				continue // skip unreadable files
+			}
 		}
 		s.SessionID = sessionID
 		summaries = append(summaries, s)
 	}
 
+	if cache != nil {
+		cache.Save(repoDir)
+	}
 	// Timestamp alone is not a total order: two sessions can share one
 	// (same second, or both zero for an aborted run before its first
 	// timestamped record). sessions.html pairs row i with row i+1 as
@@ -151,16 +180,35 @@ func ListSessions(root, encodedRepo string) ([]SessionSummary, error) {
 	return summaries, nil
 }
 
+func largeJournal(e os.DirEntry) bool {
+	info, err := e.Info()
+	return err == nil && info.Size() >= 64<<10
+}
+
 // peekSession reads the first record, all review_item records (for comment
 // count), and the last record of a JSONL file.
 func peekSession(path string) (SessionSummary, error) {
-	summary := SessionSummary{Aborted: true}
+	return peekSessionBuffered(path, nil)
+}
+
+func peekSessionBuffered(path string, buffer *bufio.Reader) (SessionSummary, error) {
+	var summary SessionSummary
 	var err error
 	summary.Running, summary.Aborted, err = session.ReadWithLiveness(path, func(reader io.Reader) (bool, error) {
-		readErr := peekRecords(reader, &summary)
-		return !summary.Aborted, readErr
+		id := strings.TrimSuffix(filepath.Base(path), ".jsonl")
+		return readListingSummary(reader, id, &summary, buffer)
 	})
 	return summary, err
+}
+
+func readListingSummary(r io.Reader, id string, s *SessionSummary, buffer *bufio.Reader) (bool, error) {
+	*s = SessionSummary{SessionID: id, Aborted: true}
+	if buffer != nil {
+		buffer.Reset(r)
+		r = buffer
+	}
+	err := peekRecords(r, s)
+	return !s.Aborted, err
 }
 
 func peekRecords(reader io.Reader, summary *SessionSummary) error {

@@ -155,7 +155,7 @@ func listSessions(repoDir string, cached bool) ([]Summary, error) {
 		path := filepath.Join(dir, name)
 		var summary *Summary
 		if cache != nil {
-			summary, err = cache.lookup(path, sessionID)
+			summary, err = cache.Lookup(path, sessionID)
 		} else {
 			summary, err = loadSummaryFromFile(path, sessionID, repoDir)
 		}
@@ -165,7 +165,7 @@ func listSessions(repoDir string, cached bool) ([]Summary, error) {
 		summaries = append(summaries, *summary)
 	}
 	if cache != nil {
-		cache.save(dir)
+		cache.Save(dir)
 	}
 	sort.Slice(summaries, func(i, j int) bool {
 		return summaries[i].StartTime.After(summaries[j].StartTime)
