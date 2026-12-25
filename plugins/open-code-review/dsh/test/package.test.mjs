@@ -55,7 +55,7 @@ test('DSH service peers match the supported hosts and the pinned development SDK
     if (peer.startsWith('@deepseek-ai/dsh-')) {
       assert.equal(range, manifest.engines.dsh, peer)
       assert.equal(manifest.devDependencies[peer], sdk, peer)
-    }SimpleLogger([stream,] min_level=Info)
+    }
     
   }
 })
