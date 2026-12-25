@@ -69,6 +69,10 @@ func printWizardCancelled(savedInSession bool, changesDescription string) {
 func applyProviderDeletions(configPath string, cfg *Config, names []string) (bool, error) {
 	clearedActive := false
 	for _, name := range names {
+		name, err := llm.MatchProviderName(name, cfg.CustomProviders)
+		if err != nil {
+			return false, err
+		}
 		wasActive, err := deleteCustomProvider(cfg, name)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "[ocr] skip delete %q: %v\n", name, err)
@@ -167,6 +171,14 @@ func applyCustomProviderConfig(configPath string, cfg *Config, result providerTU
 	if err := validateProviderName(result.provider); err != nil {
 		return err
 	}
+	if _, reserved := llm.LookupProvider(result.provider); reserved {
+		return fmt.Errorf("provider name %q is reserved for a preset provider", result.provider)
+	}
+	name, err := cfg.providerKey(result.provider)
+	if err != nil {
+		return err
+	}
+	result.provider = name
 	model := result.resolvedModel()
 	if model == "" {
 		return fmt.Errorf("model is required")
@@ -205,7 +217,7 @@ func applyCustomProviderConfig(configPath string, cfg *Config, result providerTU
 	if !result.isEdit {
 		cfg.Provider = result.provider
 		cfg.Model = model
-	} else if cfg.Provider == result.provider {
+	} else if cfg.isActiveProvider(result.provider) {
 		cfg.Model = model
 	}
 
@@ -214,7 +226,7 @@ func applyCustomProviderConfig(configPath string, cfg *Config, result providerTU
 	}
 
 	if result.isEdit {
-		if cfg.Provider == result.provider {
+		if cfg.isActiveProvider(result.provider) {
 			fmt.Printf("\nActive provider %q updated.\n", result.provider)
 		} else {
 			fmt.Printf("\nCustom provider %q updated (not currently active).\n", result.provider)
@@ -280,6 +292,11 @@ func applyOfficialProviderConfig(configPath string, cfg *Config, result provider
 	if result.provider == "" {
 		return fmt.Errorf("provider and model are required")
 	}
+	name, err := cfg.providerKey(result.provider)
+	if err != nil {
+		return err
+	}
+	result.provider = name
 	model := result.resolvedModel()
 	if model == "" {
 		return fmt.Errorf("provider and model are required")
@@ -309,9 +326,6 @@ func applyOfficialProviderConfig(configPath string, cfg *Config, result provider
 	}
 	cfg.Providers[result.provider] = entry
 
-	if cfg.Provider != result.provider {
-		cfg.Model = ""
-	}
 	cfg.Provider = result.provider
 	cfg.Model = model
 
@@ -333,30 +347,24 @@ func applyOfficialProviderConfig(configPath string, cfg *Config, result provider
 	return nil
 }
 
-func runConfigModel() error {
-	configPath, err := defaultConfigPath()
-	if err != nil {
-		return err
-	}
-
-	cfg, err := loadOrCreateConfig(configPath)
-	if err != nil {
-		return fmt.Errorf("load config: %w", err)
-	}
-
+func modelConfigForProvider(cfg *Config, configPath string) (modelTUIConfig, error) {
 	if cfg.Provider == "" {
-		return fmt.Errorf("no provider configured. Run 'ocr config provider' first")
+		return modelTUIConfig{}, fmt.Errorf("no provider configured. Run 'ocr config provider' first")
 	}
 
+	name, err := cfg.providerKey(cfg.Provider)
+	if err != nil {
+		return modelTUIConfig{}, err
+	}
 	currentModel := ""
-	provider := llm.Provider{Name: cfg.Provider, DisplayName: cfg.Provider}
+	provider := llm.Provider{Name: name, DisplayName: name}
 	isCustom := false
 	registryModels := []string(nil)
-	if preset, isPreset := llm.LookupProvider(cfg.Provider); isPreset {
+	if preset, isPreset := llm.LookupProvider(name); isPreset {
 		provider = preset
 		registryModels = append([]string(nil), preset.Models...)
-		if entry, ok := cfg.Providers[cfg.Provider]; ok {
-			currentModel = activeModelForProvider(cfg, cfg.Provider, entry)
+		if entry, ok := cfg.Providers[name]; ok {
+			currentModel = activeModelForProvider(cfg, name, entry)
 			provider.Models = mergeModelLists(provider.Models, entry.Models)
 			// Surface the effective Base URL: a configured override takes
 			// precedence over the preset default so users can confirm their
@@ -367,27 +375,42 @@ func runConfigModel() error {
 		}
 	} else {
 		isCustom = true
-		entry, ok := cfg.CustomProviders[cfg.Provider]
+		entry, ok := cfg.CustomProviders[name]
 		if !ok {
-			return fmt.Errorf("provider %q is not configured in custom_providers", cfg.Provider)
+			return modelTUIConfig{}, fmt.Errorf("provider %q is not configured in custom_providers", name)
 		}
-		currentModel = activeModelForProvider(cfg, cfg.Provider, entry)
-		provider.DisplayName = cfg.Provider + " (custom)"
+		currentModel = activeModelForProvider(cfg, name, entry)
+		provider.DisplayName = name + " (custom)"
 		provider.Protocol = entry.Protocol
 		provider.BaseURL = entry.URL
 		provider.Models = mergeModelLists(entry.Models)
 	}
 
-	m := newModelTUIConfig(modelTUIConfig{
+	return modelTUIConfig{
 		Provider:       provider,
 		CurrentModel:   currentModel,
 		RegistryModels: registryModels,
 		ExistingCfg:    cfg,
 		ConfigPath:     configPath,
-		ProviderName:   cfg.Provider,
+		ProviderName:   name,
 		IsCustom:       isCustom,
-	})
-	p := tea.NewProgram(m)
+	}, nil
+}
+
+func runConfigModel() error {
+	configPath, err := defaultConfigPath()
+	if err != nil {
+		return err
+	}
+	cfg, err := loadOrCreateConfig(configPath)
+	if err != nil {
+		return fmt.Errorf("load config: %w", err)
+	}
+	picker, err := modelConfigForProvider(cfg, configPath)
+	if err != nil {
+		return err
+	}
+	p := tea.NewProgram(newModelTUIConfig(picker))
 	finalModel, err := p.Run()
 	if err != nil {
 		return fmt.Errorf("TUI error: %w", err)
@@ -404,27 +427,14 @@ func runConfigModel() error {
 		return fmt.Errorf("model name cannot be empty")
 	}
 
-	if isCustom {
-		if cfg.CustomProviders == nil {
-			cfg.CustomProviders = make(map[string]ProviderEntry)
-		}
-		entry := cfg.CustomProviders[cfg.Provider]
-		entry.Model = selectedModel
+	entries := cfg.ensureProviderSection(picker.ProviderName)
+	entry := entries[picker.ProviderName]
+	entry.Model = selectedModel
+	// The picker may have edited the saved list since it opened.
+	if picker.IsCustom || !llm.ModelListContains(picker.RegistryModels, selectedModel) {
 		entry.Models = ensureModelInList(entry.Models, selectedModel)
-		cfg.CustomProviders[cfg.Provider] = entry
-	} else {
-		if cfg.Providers == nil {
-			cfg.Providers = make(map[string]ProviderEntry)
-		}
-		entry := cfg.Providers[cfg.Provider]
-		entry.Model = selectedModel
-		// Use registry-only list: provider.Models was captured before the TUI and
-		// may include stale entry.Models from add/delete during the session.
-		if !llm.ModelListContains(registryModels, selectedModel) {
-			entry.Models = ensureModelInList(entry.Models, selectedModel)
-		}
-		cfg.Providers[cfg.Provider] = entry
 	}
+	entries[picker.ProviderName] = entry
 	cfg.Model = selectedModel
 
 	if err := saveConfig(configPath, cfg); err != nil {

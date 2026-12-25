@@ -662,6 +662,14 @@ ocr config provider                        Interactive provider setup
 ocr config model                           Interactive model selection
 ```
 
+`ocr config`, the interactive pickers and `--provider` in `review` and `scan` match
+provider names without regard to case. OCR keeps the spelling of a saved key.
+New built-ins use the preset name (`openai`), and new custom providers keep the
+name you enter (`My-Gateway`). Custom names cannot duplicate another provider
+or a reserved preset name. If both `OpenAI` and `openai` already exist, use the
+exact spelling. `OPENAI` lists both names and stops before writing or sending a
+request. OCR never merges entries or changes the case of model IDs.
+
 - **`set`** — write a single config value non-interactively. `effort`
   accepts `low` / `medium` / `high` and sets the default review effort for
   every run; `--effort` overrides it per invocation.
@@ -672,7 +680,9 @@ ocr config model                           Interactive model selection
   `providers.<name>.<field>` with `timeout_sec`, `max_retries`, `retry_codes`,
   `extra_body`, or `extra_headers`. The `providers` form works for both built-in
   and custom providers. `custom_providers.<name>.<field>` also works, but if
-  `<name>.<field>` is itself a provider name, that entire entry is deleted.
+  `<name>.<field>` exactly matches a custom provider name, OCR deletes that entire entry.
+  If only a case-insensitive match for the whole name competes with a valid
+  field path, OCR reports ambiguity and leaves both entries unchanged.
 - **`provider`** — launch the interactive provider-setup TUI (no extra
   arguments; use `ocr config set provider <name>` for non-interactive
   setup).

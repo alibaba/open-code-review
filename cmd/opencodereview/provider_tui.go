@@ -223,15 +223,19 @@ func protocolIndexIn(list []string, protocol string) int {
 }
 
 func (m providerTUIModel) customProviderNameTaken(name string) bool {
-	if m.existingCfg == nil || m.existingCfg.CustomProviders == nil {
+	if _, reserved := llm.LookupProvider(name); reserved {
+		return true
+	}
+	if m.existingCfg == nil {
 		return false
 	}
-	_, exists := m.existingCfg.CustomProviders[name]
-	return exists
+	key, err := m.existingCfg.providerKey(name)
+	_, exists := m.existingCfg.CustomProviders[key]
+	return err != nil || (exists && key != m.editTargetName)
 }
 
 func (m providerTUIModel) customProviderActiveModel(cp customProviderListItem) string {
-	if m.existingCfg == nil || m.existingCfg.Provider != cp.name {
+	if m.existingCfg == nil || !m.existingCfg.isActiveCustomProvider(cp.name) {
 		return ""
 	}
 	entry := m.customProviderEntry(cp.name, cp.entry)
@@ -239,14 +243,14 @@ func (m providerTUIModel) customProviderActiveModel(cp customProviderListItem) s
 }
 
 func (m providerTUIModel) officialProviderActiveModel(p llm.Provider) string {
-	if m.existingCfg == nil || m.existingCfg.Provider != p.Name {
+	if m.existingCfg == nil || !strings.EqualFold(m.existingCfg.Provider, p.Name) {
 		return ""
 	}
-	entry := ProviderEntry{}
-	if m.existingCfg.Providers != nil {
-		entry = m.existingCfg.Providers[p.Name]
+	key, err := m.existingCfg.providerKey(m.existingCfg.Provider)
+	if err != nil {
+		return ""
 	}
-	return activeModelForProvider(m.existingCfg, p.Name, entry)
+	return activeModelForProvider(m.existingCfg, key, m.existingCfg.Providers[key])
 }
 
 func collectCustomProviders(cfg *Config) []customProviderListItem {
@@ -331,10 +335,14 @@ func newProviderTUI(cfg *Config, configPath string) providerTUIModel {
 		configPath:            configPath,
 	}
 
+	active, err := cfg.providerKey(cfg.Provider)
+	if err != nil {
+		m.formError = err.Error()
+	}
 	providerFound := false
 	if cfg.Provider != "" {
 		for i, p := range providers {
-			if p.Name == cfg.Provider {
+			if strings.EqualFold(p.Name, cfg.Provider) {
 				m.officialIdx = i
 				providerFound = true
 				break
@@ -345,7 +353,7 @@ func newProviderTUI(cfg *Config, configPath string) providerTUIModel {
 			m.activeTab = tabCustom
 			m.customIdx = len(m.customProviders) // default to "Add" option
 			for i, cp := range m.customProviders {
-				if cp.name == cfg.Provider {
+				if cp.name == active {
 					m.customIdx = i
 					break
 				}
@@ -353,8 +361,8 @@ func newProviderTUI(cfg *Config, configPath string) providerTUIModel {
 		}
 	}
 
-	if providerFound {
-		if entry, ok := cfg.Providers[cfg.Provider]; ok && entry.Model != "" {
+	if providerFound && err == nil {
+		if entry, ok := cfg.Providers[active]; ok && entry.Model != "" {
 			selected := providers[m.officialIdx]
 			found := false
 			for i, model := range selected.Models {
@@ -370,7 +378,7 @@ func newProviderTUI(cfg *Config, configPath string) providerTUIModel {
 			}
 		}
 
-		if entry, ok := cfg.Providers[cfg.Provider]; ok && entry.APIKey != "" {
+		if entry, ok := cfg.Providers[active]; ok && entry.APIKey != "" {
 			m.apiKeyOriginal = entry.APIKey
 			m.apiKeyMasked = true
 		}
@@ -416,6 +424,19 @@ func (m providerTUIModel) currentProvider() llm.Provider {
 		return llm.Provider{}
 	}
 	return m.providers[m.officialIdx]
+}
+
+// The registry has one row per preset. Retain the active spelling when it
+// disambiguates two saved keys belonging to the same row.
+func (m providerTUIModel) officialProviderKey() (string, error) {
+	name := m.currentProvider().Name
+	if m.existingCfg == nil {
+		return name, nil
+	}
+	if strings.EqualFold(m.existingCfg.Provider, name) {
+		name = m.existingCfg.Provider
+	}
+	return m.existingCfg.providerKey(name)
 }
 
 func (m providerTUIModel) selectedCustomProvider() (customProviderListItem, bool) {
@@ -471,13 +492,13 @@ func applyModelDeleteToEntry(entry ProviderEntry, name string) ProviderEntry {
 }
 
 func clearCfgActiveModelIfDeleted(cfg *Config, providerName, name string) {
-	if cfg != nil && cfg.Provider == providerName && cfg.Model == name {
+	if cfg != nil && cfg.isActiveProvider(providerName) && cfg.Model == name {
 		cfg.Model = ""
 	}
 }
 
 func rollbackCfgActiveModel(cfg *Config, providerName, prevModel string) {
-	if cfg != nil && cfg.Provider == providerName {
+	if cfg != nil && cfg.isActiveProvider(providerName) {
 		cfg.Model = prevModel
 	}
 }
@@ -500,7 +521,8 @@ func (m providerTUIModel) isUserAddedOfficialModel(name string) bool {
 		return false
 	}
 	provider := m.currentProvider()
-	return isUserAddedOfficialModelName(name, provider.Name, registryModelsForProvider(provider.Name, provider.Models), m.existingCfg)
+	key, err := m.officialProviderKey()
+	return err == nil && isUserAddedOfficialModelName(name, key, registryModelsForProvider(provider.Name, provider.Models), m.existingCfg)
 }
 
 // cursorOnDeletableModel reports whether the model-step cursor is on a row that
@@ -528,8 +550,8 @@ func (m providerTUIModel) models() []string {
 	case tabOfficial:
 		provider := m.currentProvider()
 		models := registryModelsForProvider(provider.Name, provider.Models)
-		if m.existingCfg != nil {
-			if entry, ok := m.existingCfg.Providers[provider.Name]; ok {
+		if key, err := m.officialProviderKey(); err == nil && m.existingCfg != nil {
+			if entry, ok := m.existingCfg.Providers[key]; ok {
 				models = mergeModelLists(models, entry.Models)
 			}
 		}
@@ -573,7 +595,8 @@ func (m *providerTUIModel) prepareModelSelection(providerName, configModel strin
 func (m providerTUIModel) providerNameForModelStep() string {
 	switch m.activeTab {
 	case tabOfficial:
-		return m.currentProvider().Name
+		key, _ := m.officialProviderKey()
+		return key
 	case tabCustom:
 		if cp, ok := m.selectedCustomProvider(); ok {
 			return cp.name
@@ -846,17 +869,17 @@ func (m *providerTUIModel) persistCustomModelName(name string) (bool, error) {
 		m.savedInSession = true
 		return true, nil
 	case tabOfficial:
-		provider := m.currentProvider()
-		if provider.Name == "" {
-			return false, nil
+		key, err := m.officialProviderKey()
+		if err != nil || key == "" {
+			return false, err
 		}
 		if m.existingCfg.Providers == nil {
 			m.existingCfg.Providers = make(map[string]ProviderEntry)
 		}
-		entry := m.existingCfg.Providers[provider.Name]
+		entry := m.existingCfg.Providers[key]
 		prevEntry := cloneProviderEntry(entry)
 		entry.Models = append(entry.Models, name)
-		m.existingCfg.Providers[provider.Name] = entry
+		m.existingCfg.Providers[key] = entry
 		// Intentionally do not mutate m.providers[officialIdx].Models: that slice
 		// is a read-only snapshot from the provider registry (llm.ListProviders).
 		// User-added models live only in existingCfg.Providers; models() merges both
@@ -864,7 +887,7 @@ func (m *providerTUIModel) persistCustomModelName(name string) (bool, error) {
 		if m.configPath != "" {
 			if err := saveConfig(m.configPath, m.existingCfg); err != nil {
 				if !m.reloadConfigAfterSaveFailure() {
-					m.existingCfg.Providers[provider.Name] = prevEntry
+					m.existingCfg.Providers[key] = prevEntry
 				}
 				return false, fmt.Errorf("failed to save models: %w", err)
 			}
@@ -973,7 +996,7 @@ func (m providerTUIModel) apiKeyCmdForStep() string {
 		if m.existingCfg == nil {
 			return ""
 		}
-		return strings.TrimSpace(m.existingCfg.Providers[m.currentProvider().Name].APIKeyCmd)
+		return strings.TrimSpace(m.existingCfg.Providers[m.providerNameForModelStep()].APIKeyCmd)
 	case tabCustom:
 		if cp, ok := m.selectedCustomProvider(); ok {
 			return strings.TrimSpace(m.customProviderEntry(cp.name, cp.entry).APIKeyCmd)
@@ -986,7 +1009,7 @@ func (m providerTUIModel) officialProviderUsesExternalCredentials() bool {
 	p := m.currentProvider()
 	var entry ProviderEntry
 	if m.existingCfg != nil {
-		entry = m.existingCfg.Providers[p.Name]
+		entry = m.existingCfg.Providers[m.providerNameForModelStep()]
 	}
 	return providerUsesExternalCredentials(p, entry)
 }
@@ -1014,7 +1037,7 @@ func (m providerTUIModel) apiKeyStepCanConfirm() (ok bool, errMsg string) {
 		if officialProviderEnvKeySet(p) {
 			return true, ""
 		}
-		return false, officialAPIKeyRequiredError(p)
+		return false, officialAPIKeyRequiredError(llm.Provider{Name: m.providerNameForModelStep(), EnvVar: p.EnvVar})
 	}
 	if cp, ok := m.selectedCustomProvider(); ok && cp.name != "" {
 		return false, fmt.Sprintf("API key is required (configure it or set custom_providers.%s.api_key_cmd)", cp.name)
@@ -1384,6 +1407,14 @@ func (m *providerTUIModel) applyEditCustomProviderSave() error {
 		return fmt.Errorf("config path not available")
 	}
 	r := m.result()
+	if err := validateProviderName(r.provider); err != nil {
+		m.formError = err.Error()
+		return err
+	}
+	if r.provider != r.editTargetName && m.customProviderNameTaken(r.provider) {
+		m.formError = fmt.Sprintf(`Provider "%s" already exists`, r.provider)
+		return fmt.Errorf("provider %q already exists", r.provider)
+	}
 	backupProviders := cloneCustomProvidersMap(m.existingCfg.CustomProviders)
 	backupActiveProvider := m.existingCfg.Provider
 	backupActiveModel := m.existingCfg.Model
@@ -1416,15 +1447,11 @@ func (m *providerTUIModel) applyEditCustomProviderSave() error {
 	}
 	// If name changed, delete old key
 	if r.editTargetName != "" && r.editTargetName != r.provider {
-		if _, exists := m.existingCfg.CustomProviders[r.provider]; exists {
-			m.formError = fmt.Sprintf(`Provider "%s" already exists`, r.provider)
-			return fmt.Errorf("provider %q already exists", r.provider)
-		}
-		delete(m.existingCfg.CustomProviders, r.editTargetName)
-		if m.existingCfg.Provider == r.editTargetName {
+		if m.existingCfg.isActiveCustomProvider(r.editTargetName) {
 			m.existingCfg.Provider = r.provider
 			m.existingCfg.Model = ""
 		}
+		delete(m.existingCfg.CustomProviders, r.editTargetName)
 	}
 	m.existingCfg.CustomProviders[r.provider] = entry
 
@@ -1574,6 +1601,13 @@ func (m providerTUIModel) updateDeleteConfirm(key string) (tea.Model, tea.Cmd) {
 			m.confirmingDelete = false
 			return m, nil
 		}
+		if m.existingCfg != nil {
+			if _, err := deleteCustomProvider(m.existingCfg, m.deleteTargetName); err != nil {
+				m.formError = err.Error()
+				m.confirmingDelete = false
+				return m, nil
+			}
+		}
 		m.deletedProviders = append(m.deletedProviders, m.deleteTargetName)
 		newList := make([]customProviderListItem, 0, len(m.customProviders)-1)
 		newList = append(newList, m.customProviders[:m.deleteTargetIdx]...)
@@ -1583,13 +1617,6 @@ func (m providerTUIModel) updateDeleteConfirm(key string) (tea.Model, tea.Cmd) {
 			m.customIdx = len(m.customProviders) - 1
 		}
 		if m.existingCfg != nil {
-			if m.existingCfg.CustomProviders != nil {
-				delete(m.existingCfg.CustomProviders, m.deleteTargetName)
-			}
-			if m.existingCfg.Provider == m.deleteTargetName {
-				m.existingCfg.Provider = ""
-				m.existingCfg.Model = ""
-			}
 			if m.configPath != "" {
 				if err := saveConfig(m.configPath, m.existingCfg); err != nil {
 					if reloaded, reloadErr := loadOrCreateConfig(m.configPath); reloadErr == nil {
@@ -1647,7 +1674,7 @@ func (m providerTUIModel) confirmDeleteCustomModel() (tea.Model, tea.Cmd) {
 		cp := m.customProviders[m.customIdx]
 		prevEntry := cloneProviderEntry(cp.entry)
 		prevCfgModel := ""
-		if m.existingCfg != nil && m.existingCfg.Provider == cp.name {
+		if m.existingCfg != nil && m.existingCfg.isActiveProvider(cp.name) {
 			prevCfgModel = m.existingCfg.Model
 		}
 		cp.entry = applyModelDeleteToEntry(cp.entry, m.deleteModelName)
@@ -1687,27 +1714,27 @@ func (m providerTUIModel) confirmDeleteOfficialModel() (tea.Model, tea.Cmd) {
 		m.confirmingDeleteModel = false
 		return m, nil
 	}
-	provider := m.currentProvider()
-	if m.existingCfg == nil || provider.Name == "" {
+	key, err := m.officialProviderKey()
+	if m.existingCfg == nil || err != nil || key == "" {
 		m.confirmingDeleteModel = false
 		return m, nil
 	}
 	if m.existingCfg.Providers == nil {
 		m.existingCfg.Providers = make(map[string]ProviderEntry)
 	}
-	prevEntry := cloneProviderEntry(m.existingCfg.Providers[provider.Name])
+	prevEntry := cloneProviderEntry(m.existingCfg.Providers[key])
 	prevCfgModel := ""
-	if m.existingCfg.Provider == provider.Name {
+	if m.existingCfg.isActiveProvider(key) {
 		prevCfgModel = m.existingCfg.Model
 	}
-	entry := applyModelDeleteToEntry(m.existingCfg.Providers[provider.Name], m.deleteModelName)
-	clearCfgActiveModelIfDeleted(m.existingCfg, provider.Name, m.deleteModelName)
-	m.existingCfg.Providers[provider.Name] = entry
+	entry := applyModelDeleteToEntry(m.existingCfg.Providers[key], m.deleteModelName)
+	clearCfgActiveModelIfDeleted(m.existingCfg, key, m.deleteModelName)
+	m.existingCfg.Providers[key] = entry
 	if m.configPath != "" {
 		if err := saveConfig(m.configPath, m.existingCfg); err != nil {
 			if !m.reloadConfigAfterSaveFailure() {
-				m.existingCfg.Providers[provider.Name] = prevEntry
-				rollbackCfgActiveModel(m.existingCfg, provider.Name, prevCfgModel)
+				m.existingCfg.Providers[key] = prevEntry
+				rollbackCfgActiveModel(m.existingCfg, key, prevCfgModel)
 			}
 			m.formError = fmt.Sprintf("failed to save: %v", err)
 			m.adjustModelIdxAfterDelete()
@@ -1856,14 +1883,20 @@ func (m providerTUIModel) handleEnter() (tea.Model, tea.Cmd) {
 	case stepProvider:
 		switch m.activeTab {
 		case tabOfficial:
+			key, err := m.officialProviderKey()
+			if err != nil {
+				m.formError = err.Error()
+				return m, nil
+			}
+			m.formError = ""
 			m.step = stepModel
 			currentModel := ""
 			if m.existingCfg != nil {
-				if entry, ok := m.existingCfg.Providers[m.currentProvider().Name]; ok {
-					currentModel = activeModelForProvider(m.existingCfg, m.currentProvider().Name, entry)
+				if entry, ok := m.existingCfg.Providers[key]; ok {
+					currentModel = activeModelForProvider(m.existingCfg, key, entry)
 				}
 			}
-			m.prepareModelSelection(m.currentProvider().Name, currentModel)
+			m.prepareModelSelection(key, currentModel)
 			return m, nil
 
 		case tabCustom:
@@ -1927,6 +1960,7 @@ func (m providerTUIModel) handleEnter() (tea.Model, tea.Cmd) {
 func (m providerTUIModel) handleUp() (tea.Model, tea.Cmd) {
 	switch m.step {
 	case stepProvider:
+		m.formError = ""
 		switch m.activeTab {
 		case tabOfficial:
 			if m.officialIdx > 0 {
@@ -1954,6 +1988,7 @@ func (m providerTUIModel) handleUp() (tea.Model, tea.Cmd) {
 func (m providerTUIModel) handleDown() (tea.Model, tea.Cmd) {
 	switch m.step {
 	case stepProvider:
+		m.formError = ""
 		switch m.activeTab {
 		case tabOfficial:
 			if m.officialIdx < len(m.providers)-1 {
@@ -1993,8 +2028,7 @@ func (m *providerTUIModel) loadExistingAPIKey() {
 	if m.existingCfg == nil {
 		return
 	}
-	p := m.currentProvider()
-	if entry, ok := m.existingCfg.Providers[p.Name]; ok && entry.APIKey != "" {
+	if entry, ok := m.existingCfg.Providers[m.providerNameForModelStep()]; ok && entry.APIKey != "" {
 		m.apiKeyOriginal = entry.APIKey
 		m.apiKeyMasked = true
 		m.apiKeyInput.SetValue(maskedSecretPlaceholder())
@@ -2015,10 +2049,10 @@ func (m providerTUIModel) selectedModelFromState() string {
 func (m providerTUIModel) result() providerTUIResult {
 	switch m.activeTab {
 	case tabOfficial:
-		p := m.currentProvider()
+		key := m.providerNameForModelStep()
 		model := m.selectedModelFromState()
 		if model == "" {
-			model = m.sessionModelPickFor(p.Name)
+			model = m.sessionModelPickFor(key)
 		}
 
 		apiKey := ""
@@ -2029,7 +2063,7 @@ func (m providerTUIModel) result() providerTUIResult {
 		}
 
 		return providerTUIResult{
-			provider:         p.Name,
+			provider:         key,
 			model:            model,
 			apiKey:           apiKey,
 			sessionModelPick: m.sessionModelPickSnapshot(),
@@ -2207,6 +2241,9 @@ func (m providerTUIModel) viewProvider(s *strings.Builder) {
 		m.viewManualTab(s)
 	}
 
+	if m.formError != "" && !m.creatingCustom && !m.editingCustom && !m.inManualForm {
+		s.WriteString(tuiErrorStyle.Render("  "+m.formError) + "\n")
+	}
 	s.WriteString("\n")
 	if m.creatingCustom || m.editingCustom || m.inManualForm {
 		s.WriteString(tuiHelpStyle.Render("  Enter Confirm · Esc Back"))
@@ -2275,7 +2312,7 @@ func (m providerTUIModel) viewCustomTab(s *strings.Builder) {
 		prompt := fmt.Sprintf("  Delete %q?", m.deleteTargetName)
 		// existingCfg is the config snapshot from TUI startup; it reflects
 		// the on-disk active provider, not any in-session selection changes.
-		if m.existingCfg != nil && m.existingCfg.Provider == m.deleteTargetName {
+		if m.existingCfg != nil && m.existingCfg.isActiveCustomProvider(m.deleteTargetName) {
 			prompt += " This is the active provider."
 		}
 		prompt += " (y/n)"
@@ -3047,7 +3084,7 @@ func (m *modelTUIModel) confirmDeleteCustomProviderModel() (tea.Model, tea.Cmd) 
 	}
 	prevEntry := cloneProviderEntry(m.existingCfg.CustomProviders[m.providerName])
 	prevCfgModel := ""
-	if m.existingCfg.Provider == m.providerName {
+	if m.existingCfg.isActiveProvider(m.providerName) {
 		prevCfgModel = m.existingCfg.Model
 	}
 	entry := applyModelDeleteToEntry(m.existingCfg.CustomProviders[m.providerName], m.deleteModelName)
@@ -3085,7 +3122,7 @@ func (m *modelTUIModel) confirmDeleteOfficialModel() (tea.Model, tea.Cmd) {
 	}
 	prevEntry := cloneProviderEntry(m.existingCfg.Providers[m.providerName])
 	prevCfgModel := ""
-	if m.existingCfg.Provider == m.providerName {
+	if m.existingCfg.isActiveProvider(m.providerName) {
 		prevCfgModel = m.existingCfg.Model
 	}
 	entry := applyModelDeleteToEntry(m.existingCfg.Providers[m.providerName], m.deleteModelName)

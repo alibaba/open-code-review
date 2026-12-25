@@ -584,6 +584,12 @@ ocr config provider                        Interactive provider setup
 ocr config model                           Interactive model selection
 ```
 
+`ocr config`、交互式选择菜单以及 `review` 和 `scan` 的 `--provider` 按名称查找 provider 时忽略大小写，
+并保留已保存的键名。首次保存内置 provider 时使用预设名称（如 `openai`），自定义 provider 则保留输入的拼写（如 `My-Gateway`）。
+新建或重命名自定义 provider 时不能与其他 provider 或内置名称重名。
+如果旧配置中同时存在 `OpenAI` 和 `openai`，请按原样输入其中一个名称。输入 `OPENAI` 时，OCR 会列出两个候选并停止，不写配置，也不发送请求。
+OCR 不会自动合并配置项，模型 ID 的大小写保持不变。
+
 - **`set`**——非交互式写入单个配置值（如
   `ocr config set effort high`）。
 - **`unset`**——`ocr config unset provider` 会清除当前选中的 `provider` 和顶层的 `model`。
@@ -592,7 +598,8 @@ ocr config model                           Interactive model selection
   要单独清除某项请求设置，请使用 `llm.<field>` 或 `providers.<name>.<field>`。
   支持的字段有 `timeout_sec`、`max_retries`、`retry_codes`、`extra_body` 和 `extra_headers`。
   `providers` 适用于内置和自定义 provider。也可以使用 `custom_providers.<name>.<field>`，
-  但如果 `<name>.<field>` 本身就是某个自定义 provider 的完整名称，则会删除整个条目。
+  如果 `<name>.<field>` 与某个自定义 provider 的完整名称完全一致（包括大小写），则会删除整个条目。
+  如果完整名称只有忽略大小写才能匹配，且同一路径也能指向有效字段，OCR 会提示歧义，两项均不改动。
 - **`provider`**——启动交互式 provider 配置 TUI（无额外参数；非交互式请用
   `ocr config set provider <name>`）。
 - **`model`**——启动交互式 model 选择 TUI（无额外参数；非交互式请用

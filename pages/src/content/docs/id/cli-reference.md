@@ -738,6 +738,16 @@ ocr config provider                        Interactive provider setup
 ocr config model                           Interactive model selection
 ```
 
+`ocr config`, menu interaktif, dan `--provider` pada `review` dan `scan` mencocokkan
+nama penyedia tanpa membedakan huruf besar dan kecil. OCR mempertahankan ejaan kunci
+yang tersimpan. Penyedia bawaan baru memakai nama prasetel (`openai`), sedangkan
+penyedia kustom baru memakai nama yang Anda masukkan (`My-Gateway`). Saat membuat
+atau mengganti nama penyedia kustom, jangan gunakan nama penyedia lain atau nama
+prasetel yang dicadangkan. Jika `OpenAI` dan `openai` sudah ada, gunakan ejaan yang
+persis sama dengan salah satunya. `OPENAI` menampilkan kedua nama lalu berhenti
+sebelum menyimpan atau mengirim permintaan. OCR tidak menggabungkan entri secara
+otomatis atau mengubah kapitalisasi ID model.
+
 - **`set`** — Menulis satu nilai konfigurasi secara noninteraktif. `effort`
   menerima `low` / `medium` / `high` dan mengatur kedalaman peninjauan
   default untuk setiap proses. `--effort` dapat menggantinya saat perintah
@@ -752,6 +762,8 @@ ocr config model                           Interactive model selection
   Awalan `providers` berlaku untuk penyedia bawaan maupun kustom. Anda juga dapat
   menggunakan `custom_providers.<name>.<field>`, tetapi jika `<name>.<field>` sama
   persis dengan nama penyedia kustom, seluruh entri penyedia tersebut akan dihapus.
+  Jika nama lengkap hanya cocok setelah kapitalisasi diabaikan dan jalur tersebut
+  juga merujuk ke kolom yang valid, OCR melaporkan ambiguitas tanpa mengubah keduanya.
 - **`provider`** — Menampilkan TUI interaktif untuk menyiapkan penyedia
   (tanpa argumen tambahan. Gunakan `ocr config set provider <name>`
   untuk penyiapan noninteraktif).

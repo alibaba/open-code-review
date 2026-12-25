@@ -610,6 +610,12 @@ ocr config provider                        Interactive provider setup
 ocr config model                           Interactive model selection
 ```
 
+`ocr config`와 대화형 선택 메뉴, `review`와 `scan`의 `--provider`는 대소문자를 구분하지 않고 프로바이더 이름을 찾으며 저장된 키의 표기를 유지합니다.
+처음 저장할 때 기본 제공 프로바이더는 프리셋 이름(`openai`)을, 커스텀 프로바이더는 입력한 이름(`My-Gateway`)을 사용합니다.
+커스텀 프로바이더를 만들거나 이름을 바꿀 때 다른 프로바이더 이름이나 예약된 프리셋 이름을 사용할 수 없습니다.
+기존 설정에 `OpenAI`와 `openai`가 모두 있다면 대소문자까지 정확히 입력하세요. `OPENAI`를 입력하면 두 이름을 표시하고 설정을 쓰거나 요청을 보내기 전에 중단합니다.
+OCR은 항목을 자동으로 병합하거나 모델 ID의 대소문자를 변경하지 않습니다.
+
 - **`set`** — 설정값 하나를 대화 없이 기록합니다. `effort`는 `low` / `medium` /
   `high`를 받아 모든 실행의 기본 리뷰 강도를 정하며, `--effort`가 실행 단위로 이를
   덮어씁니다.
@@ -621,6 +627,7 @@ ocr config model                           Interactive model selection
   `retry_codes`, `extra_body`, `extra_headers`입니다. `providers`는 내장 프로바이더와
   커스텀 프로바이더 모두에 사용할 수 있습니다. `custom_providers.<name>.<field>`도 사용할 수
   있지만, `<name>.<field>`가 커스텀 프로바이더 이름과 정확히 일치하면 해당 항목 전체가 삭제됩니다.
+  대소문자를 무시해야만 전체 이름이 일치하고 유효한 필드 경로로도 해석할 수 있으면 모호하다는 오류를 표시하고 두 항목 모두 변경하지 않습니다.
 - **`provider`** — 대화형 프로바이더 설정 TUI를 띄웁니다(추가 인자 없음. 대화 없이
   설정하려면 `ocr config set provider <name>`을 쓰세요).
 - **`model`** — 대화형 모델 선택 TUI를 띄웁니다(추가 인자 없음. 대화 없이 설정하려면
