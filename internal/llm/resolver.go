@@ -337,6 +337,7 @@ func tryOCREnv(modelOverride string) (ResolvedEndpoint, bool, error) {
 		if authHeader == "" {
 			authHeader = defaultAuthHeader(protocol)
 		}
+		url = ensureMessagesSuffix(url)
 	}
 
 	return ResolvedEndpoint{URL: url, Token: token, Model: model, Protocol: protocol, AuthHeader: authHeader, Source: "OCR environment"}, true, nil
@@ -738,8 +739,13 @@ func tryLegacyLlmConfig(cfg configFile, modelOverride string) (ResolvedEndpoint,
 		token = resolved
 	}
 
+	url := cfg.Llm.URL
+	if protocol == ProtocolAnthropic {
+		url = ensureMessagesSuffix(url)
+	}
+
 	return ResolvedEndpoint{
-		URL:          cfg.Llm.URL,
+		URL:          url,
 		Token:        token,
 		Model:        model,
 		Protocol:     protocol,
