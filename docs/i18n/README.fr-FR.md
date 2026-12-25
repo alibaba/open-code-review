@@ -110,6 +110,7 @@ Les points forts de l'agent sont concentrés là où ils sont les plus important
 ### Conditions préalables
 
 - **Git >= 2.41** — Open Code Review utilise Git pour la génération de différences, la recherche de code et les opérations sur les dépôts.
+- **Node.js >= 18** — requis pour l'installation via `npm install -g @alibaba-group/open-code-review` (le script d'installation et les fichiers binaires GitHub Release ne nécessitent pas Node.js).
 - **Système d'exploitation** : Windows, macOS ou Linux.
 
 <a id="supported-agents"></a>

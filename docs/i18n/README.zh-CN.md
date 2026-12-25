@@ -111,6 +111,7 @@ Open Code Review 的核心设计理念是将确定性工程与 Agent 结合，�
 
 - **操作系统：** Windows、macOS 或 Linux。
 - **Git >= 2.41** — Open Code Review 依赖 Git 进行 diff 生成、代码搜索和仓库操作。
+- **Node.js >= 18** — 使用 `npm install -g @alibaba-group/open-code-review` 安装时需要（安装脚本和 GitHub Release 二进制不需要 Node.js）。
 
 <a id="supported-agents"></a>
 

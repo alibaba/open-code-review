@@ -111,6 +111,7 @@ The agent's strengths are concentrated where they matter most — dynamic decisi
 
 - **Operating system:** Windows, macOS, or Linux.
 - **Git >= 2.41** — Open Code Review relies on Git for diff generation, code search, and repository operations.
+- **Node.js >= 18** — required for the `npm install -g @alibaba-group/open-code-review` install path (the install script and GitHub Release binaries do not require Node.js).
 
 <a id="supported-agents"></a>
 
