@@ -4,30 +4,44 @@
 import { parseArgs } from 'node:util'
 import { describeError } from './describe.js'
 
-/** @typedef {{commit?: string, from?: string, to?: string, preview?: boolean, background?: string, exclude?: string}} ReviewOptions */
+/** @typedef {{commit?: string, from?: string, to?: string, preview?: boolean, background?: string, backgroundFile?: string, analysis?: boolean, exclude?: string}} ReviewOptions */
 
 /** @param {string} input */
 function commandOptions(input) {
   const ref = /** @type {const} */ ({ type: 'string' })
-  return parseArgs({
-    args: input.trim() ? input.trim().split(/\s+/) : [],
-    options: { commit: ref, from: ref, to: ref, exclude: ref, preview: { type: 'boolean' } },
+  const flag = /** @type {const} */ ({ type: 'boolean' })
+  const { 'background-file': backgroundFile, ...values } = parseArgs({
+    args: Array.from(input.matchAll(/"([^"]*)"|'([^']*)'|([^\s'"]+)|(['"])/g), ([token, double, single, , unmatched]) => {
+      if (unmatched) throw new Error('Unclosed quote.')
+      return double ?? single ?? token
+    }),
+    options: {
+      commit: ref, from: ref, to: ref, exclude: ref, background: ref,
+      'background-file': ref, preview: flag, analysis: flag,
+    },
   }).values
+  return backgroundFile === undefined ? values : { ...values, backgroundFile }
 }
 
 /** @param {ReviewOptions} options */
 function reviewArgs(options) {
   const { commit, from, to } = options
-  if ((from === undefined) !== (to === undefined) || (commit !== undefined && from !== undefined)) {
-    throw new Error('Use --commit alone or supply both --from and --to.')
+  if ((from === undefined && to !== undefined) || (commit !== undefined && from !== undefined)) {
+    throw new Error('Use --commit alone or --from with an optional --to.')
+  }
+  if (options.preview && options.analysis) throw new Error('Choose either --preview or --analysis.')
+  if (options.background !== undefined && options.backgroundFile !== undefined) {
+    throw new Error('Choose either --background or --background-file.')
   }
   const args = ['review', '--audience', 'agent', '--format', 'json']
   if (options.preview) args.push('--preview')
-  for (const key of /** @type {const} */ (['commit', 'from', 'to', 'background', 'exclude'])) {
+  if (options.analysis) args.push('--analysis')
+  for (const key of /** @type {const} */ (['commit', 'from', 'to', 'background', 'backgroundFile', 'exclude'])) {
     const value = options[key]
     if (value === undefined) continue
     if (!value.trim()) throw new Error('--' + key + ' needs a value.')
-    args.push('--' + key + '=' + value)
+    const flag = key === 'backgroundFile' ? 'background-file' : key
+    args.push('--' + flag + '=' + value)
   }
   return args
 }
@@ -41,24 +55,40 @@ function readReport(stdout, preview) {
     for (const file of report.files ?? []) {
       lines.push(file.will_review ? file.path : file.path + ' (excluded: ' + file.exclude_reason + ')')
     }
-    return { status: 'preview', detail: lines.join('\n') }
+    return { status: 'preview', preview: report, detail: lines.join('\n') }
   }
   const { manifest, comments, status, warnings, session_id, message, summary } = report
   if (typeof status !== 'string' || !(comments === null || Array.isArray(comments))) {
     throw new Error('Invalid OCR review report.')
   }
-  const state = manifest ? manifest.terminal_state : status
+  const reviewStatus = report.review_status ?? status
+  const state = manifest?.terminal_state
   const known = !manifest || (manifest.schema_version === 'ocr.run-manifest/v1' &&
     ['complete', 'skipped', 'partial', 'failed'].includes(state))
-  const outcome = known ? state : 'unknown'
+  const outcome = known ? (report.review_status ?? state ?? status) : 'unknown'
   const lines = ['OCR review: ' + outcome, message]
+  if (state && state !== outcome) lines.push('Manifest: ' + state)
   if (session_id) lines.push('Session: ' + session_id)
-  if (summary) lines.push('Files reviewed: ' + summary.files_reviewed)
+  if (summary?.files_reviewed !== undefined) lines.push('Files reviewed: ' + summary.files_reviewed)
   for (const warning of warnings ?? []) lines.push(warning.message ?? JSON.stringify(warning))
   for (const item of comments ?? []) {
     lines.push(item.path + ':' + item.start_line + ' [' + (item.severity || 'finding') + '] ' + item.content)
   }
-  return { status: outcome, detail: lines.filter(Boolean).join('\n') }
+  if (manifest?.coverage?.selected) {
+    const { selected, completed, reused, failed } = manifest.coverage
+    lines.push('Coverage: ' + ((completed?.length ?? 0) + (reused?.length ?? 0)) +
+      '/' + selected.length + ' covered, ' + (failed?.length ?? 0) + ' failed')
+  }
+  const analysisStatus = report.analysis_meta?.execution_status
+  if (analysisStatus) lines.push('Analysis: ' + analysisStatus, report.analysis)
+  return {
+    status: outcome, detail: lines.filter(Boolean).join('\n'),
+    reviewStatus, findings: comments ?? [], warnings: warnings ?? [],
+    ...(session_id && { sessionId: session_id }),
+    ...(state && { terminalState: state }),
+    ...(manifest?.coverage && { coverage: manifest.coverage }),
+    ...(analysisStatus && { analysisStatus, analysis: report.analysis ?? '' }),
+  }
 }
 
 /**
@@ -67,10 +97,10 @@ function readReport(stdout, preview) {
  * @param {AbortSignal} signal
  * @param {ReviewOptions | string} input
  */
-export async function review(ctx, agent, signal, input) {
+export async function review(ctx, agent, signal, input, timeoutMs = 30 * 60_000) {
   const unload = new AbortController()
   const dispose = ctx.fiber.effect(() => () => unload.abort())
-  const run = AbortSignal.any([signal, unload.signal, AbortSignal.timeout(30 * 60_000)])
+  const run = AbortSignal.any([signal, unload.signal, AbortSignal.timeout(timeoutMs)])
   try {
     const options = typeof input === 'string' ? commandOptions(input) : input
     const args = reviewArgs(options)
@@ -91,7 +121,7 @@ export async function review(ctx, agent, signal, input) {
       if (!output?.text.trim()) throw new Error(stderr || 'OCR returned no report.')
       const result = readReport(output.text, !!options.preview)
       if (outcome.exitCode !== 0) {
-        return { status: 'failed', detail: ['OCR failed.', stderr, result.detail].filter(Boolean).join('\n') }
+        return { ...result, status: 'failed', detail: ['OCR failed.', stderr, result.detail].filter(Boolean).join('\n') }
       }
       return result
     } finally {

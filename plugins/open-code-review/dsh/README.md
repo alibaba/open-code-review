@@ -75,16 +75,25 @@ Run `/ocr-review --preview` to list files without calling a model. Run
 
 ```text
 /ocr-review --commit HEAD
+/ocr-review --from main --background "Check retry behavior"
+/ocr-review --analysis --background-file docs/requirements.md
 /ocr-review --from main --to HEAD --exclude *.gen.go
 ```
 
-The command accepts whitespace-separated flags and values. The model-callable
-`ocr_review` tool accepts the same options without the leading dashes and
-an optional `background` string. Both use the session directory and OCR's
+With `--from` alone, OCR compares the base with HEAD. Use either inline
+background text or a file relative to the repository root. Quote values
+containing spaces. Analysis is opt-in and cannot be combined with preview.
+
+The `ocr_review` tool accepts `commit`, `from`, `to`, `exclude`, `background`,
+`backgroundFile`, `preview` and `analysis`. Both use the session directory and OCR's
 own configuration. DSH's subprocess environment may omit shell credentials.
 Configure OCR on the host before running a full review.
 
-The result includes the review status and findings with file and line references.
+The command displays the tool's `detail` summary. Review results include
+`status`, `reviewStatus`, `findings`, `warnings` and, when available, `sessionId`,
+`terminalState` and `coverage`. A nonzero exit sets `status` to `failed` while
+retaining the report. Analysis has separate `analysisStatus` and `analysis`
+fields. Preview returns `status: preview` and the CLI's `preview` object.
 A partial review may still contain findings. Runs time out after 30 minutes
 and reports larger than 8 MiB are rejected.
 

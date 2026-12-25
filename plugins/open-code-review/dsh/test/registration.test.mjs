@@ -8,6 +8,7 @@ import { SubprocessExecutableNotFoundError } from '@deepseek-ai/dsh-subprocess'
 import * as commandPlugin from '@alibaba-group/dsh-open-code-review/command'
 import * as toolPlugin from '@alibaba-group/dsh-open-code-review/tool'
 
+import { review } from '../src/review.js'
 import { fakeSubprocess } from './helpers.mjs'
 
 function fakeContext(options = {}) {
@@ -182,8 +183,10 @@ test('both review entries preview the same range in the session directory', asyn
 
 test('rejects conflicting scopes and arbitrary CLI flags before launching OCR', async () => {
   const { command, tool, calls } = reviewSession()
-  assert.equal((await tool({ from: 'main' })).status, 'error')
+  assert.equal((await tool({ to: 'main' })).status, 'error')
   assert.equal((await command('--commit HEAD --from a --to b')).kind, 'error')
+  assert.equal((await command('--analysis --preview')).kind, 'error')
+  assert.equal((await tool({ background: 'a', backgroundFile: 'b' })).status, 'error')
   assert.equal((await command('--repo /elsewhere')).kind, 'error')
   assert.equal(calls.spawn.length, 0)
 })
@@ -220,4 +223,71 @@ test('cancelling a running review stops the child', async () => {
   setImmediate(() => session.controller.abort())
   await assert.rejects(result, { name: 'AbortError' })
   assert.equal(session.calls.terminated, true)
+})
+
+test('both entries let OCR default --from to HEAD and preserve quoted context', async () => {
+  const { tool, command, calls } = reviewSession({ stdout: '{"status":"skipped","comments":[]}' })
+  await tool({ from: 'main', backgroundFile: 'feature notes.md', analysis: true })
+  await command('--from main --background-file "feature notes.md" --analysis')
+  assert.deepEqual(calls.spawn[0].argv, calls.spawn[1].argv)
+  assert.deepEqual(calls.spawn[0].argv.slice(-5), [
+    '--analysis', '--from=main', '--background-file=feature notes.md', '--repo', '/project',
+  ])
+  await command('--background "check file paths"')
+  assert.ok(calls.spawn[2].argv.includes('--background=check file paths'))
+})
+
+test('a failed analysis preserves review status, coverage and structured findings', async () => {
+  const coverage = { selected: [{ path: 'a.go' }], completed: [{ path: 'a.go' }] }
+  const report = {
+    status: 'complete', review_status: 'complete', session_id: 'abc',
+    comments: [{ path: 'a.go', start_line: 3, content: 'Off by one' }],
+    warnings: [{ message: 'Check the scope' }],
+    manifest: { schema_version: 'ocr.run-manifest/v1', terminal_state: 'complete', coverage },
+    analysis_meta: { execution_status: 'failed' }, analysis: 'No analysis available',
+  }
+  const { tool, command } = reviewSession({ stdout: JSON.stringify(report), exitCode: 1 })
+  const result = await tool({ analysis: true })
+  assert.equal(result.status, 'failed')
+  assert.equal(result.reviewStatus, 'complete')
+  assert.equal(result.terminalState, 'complete')
+  assert.equal(result.analysisStatus, 'failed')
+  assert.equal(result.analysis, report.analysis)
+  assert.equal(result.sessionId, 'abc')
+  assert.deepEqual(result.findings, report.comments)
+  assert.deepEqual(result.warnings, report.warnings)
+  assert.deepEqual(result.coverage, coverage)
+  assert.match(result.detail, /Coverage: 1\/1/)
+  assert.match(result.detail, /Analysis: failed/)
+  assert.deepEqual(await command('--analysis'), { kind: 'error', text: result.detail })
+})
+
+test('concurrent reviews keep their own session directories', async () => {
+  const { ctx } = fakeContext({ stdout: '{"status":"complete","comments":[]}' })
+  const signal = new AbortController().signal
+  await Promise.all(['/first', '/second'].map(cwd => review(ctx, { cwd }, signal, {})))
+  assert.deepEqual(ctx.subprocess.calls.spawn.map(s => [s.cwd, s.argv.at(-1)]),
+    [['/first', '/first'], ['/second', '/second']])
+})
+
+test('review timeout terminates the child', async () => {
+  const { ctx } = fakeContext({ hang: true })
+  const result = await review(ctx, {}, new AbortController().signal, {}, 20)
+  assert.equal(result.status, 'error')
+  assert.match(result.detail, /timed out/)
+  assert.equal(ctx.subprocess.calls.terminated, true)
+})
+
+test('a partial review stays partial even with a complete manifest and successful analysis', async () => {
+  const stdout = JSON.stringify({
+    status: 'complete', review_status: 'partial', comments: [],
+    manifest: { schema_version: 'ocr.run-manifest/v1', terminal_state: 'complete' },
+    analysis_meta: { execution_status: 'completed' }, analysis: 'Behavior changed',
+  })
+  const { tool, command } = reviewSession({ stdout })
+  const result = await tool({ analysis: true })
+  assert.equal(result.status, 'partial')
+  assert.equal(result.terminalState, 'complete')
+  assert.equal(result.analysis, 'Behavior changed')
+  assert.equal((await command('--analysis')).kind, 'error')
 })
