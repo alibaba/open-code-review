@@ -3,8 +3,13 @@
 
 "use strict";
 
-const SEMVER_RE =
-  /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
+const numeric = "(?:0|[1-9][0-9]*)";
+const prereleaseId = "(?:" + numeric + "|[0-9]*[A-Za-z-][0-9A-Za-z-]*)";
+const SEMVER_RE = new RegExp(
+  "^(" + numeric + ")\\.(" + numeric + ")\\.(" + numeric + ")" +
+  "(?:-(" + prereleaseId + "(?:\\." + prereleaseId + ")*))?" +
+  "(?:\\+[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?$"
+);
 
 function parseVersionOutput(output) {
   const match = String(output || "").match(
@@ -14,26 +19,31 @@ function parseVersionOutput(output) {
 }
 
 function semverGt(a, b) {
-  if (!SEMVER_RE.test(a) || !SEMVER_RE.test(b)) return false;
+  const left = SEMVER_RE.exec(a);
+  const right = SEMVER_RE.exec(b);
+  if (!left || !right) return false;
 
-  const aWithoutBuild = a.replace(/\+.*$/, "");
-  const bWithoutBuild = b.replace(/\+.*$/, "");
-  const pa = aWithoutBuild.replace(/-.*$/, "").split(".").map(Number);
-  const pb = bWithoutBuild.replace(/-.*$/, "").split(".").map(Number);
-  for (let i = 0; i < 3; i++) {
-    if (pa[i] > pb[i]) return true;
-    if (pa[i] < pb[i]) return false;
+  for (let i = 1; i <= 3; i++) {
+    if (left[i] !== right[i]) return BigInt(left[i]) > BigInt(right[i]);
   }
-  const aPre = aWithoutBuild.includes("-");
-  const bPre = bWithoutBuild.includes("-");
-  if (bPre && !aPre) return true;
-  return false;
+
+  if (left[4] === right[4]) return false;
+  if (!left[4] || !right[4]) return !left[4];
+
+  const lhs = left[4].split(".");
+  const rhs = right[4].split(".");
+  for (let i = 0; i < Math.min(lhs.length, rhs.length); i++) {
+    if (lhs[i] === rhs[i]) continue;
+    const leftNumeric = /^[0-9]+$/.test(lhs[i]);
+    const rightNumeric = /^[0-9]+$/.test(rhs[i]);
+    if (leftNumeric !== rightNumeric) return rightNumeric;
+    if (leftNumeric) return BigInt(lhs[i]) > BigInt(rhs[i]);
+    return lhs[i] > rhs[i];
+  }
+  return lhs.length > rhs.length;
 }
 
 function shouldShowUpdateHint(hintVersion, installedVersion) {
-  if (!SEMVER_RE.test(hintVersion) || !SEMVER_RE.test(installedVersion)) {
-    return false;
-  }
   return semverGt(hintVersion, installedVersion);
 }
 
