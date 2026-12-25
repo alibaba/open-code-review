@@ -151,6 +151,12 @@ for matching:
 > Patterns are matched **case-insensitively** (file path is lowercased
 > before matching). When in doubt, use `ocr rules check <path>` to confirm.
 
+Malformed glob syntax, such as an unclosed character class or a trailing escape,
+is rejected when a custom, project or global rule file is loaded. The error names
+the file and the invalid `include`, `exclude` or `rules[].path` entry. The
+`--exclude` option is validated before review, scan or delegate work begins, so a
+mistyped exclusion cannot silently select files for review.
+
 ## How files are filtered
 
 The filter is a six-gate algorithm in
