@@ -5,6 +5,9 @@ name: Action Contract
 # shell blocks with fake `ocr`/`npm` binaries. examples/github_actions/README.md
 # is a trigger path because action-contract.test.js asserts its documented
 # defaults, which makes it part of the contract rather than prose.
+# '.github/workflows/**' is a trigger path because the same suite checks every
+# workflow for the close-cancellation contract, so a new workflow can break it
+# without touching any other listed path.
 on:
   push:
     branches: [main]
@@ -17,10 +20,7 @@ on:
       - 'scripts/version.js'
       - 'scripts/github-actions/**'
       - 'examples/github_actions/README.md'
-      - '.github/workflows/action-contract.yml'
-      - '.github/workflows/ocr-review.yml'
-      - '.github/workflows/pr-commit-policy.yml'
-      - '.github/workflows/release.yml'
+      - '.github/workflows/**'
   pull_request:
     branches: [main]
     types: [opened, synchronize, reopened, closed]
@@ -33,10 +33,7 @@ on:
       - 'scripts/version.js'
       - 'scripts/github-actions/**'
       - 'examples/github_actions/README.md'
-      - '.github/workflows/action-contract.yml'
-      - '.github/workflows/ocr-review.yml'
-      - '.github/workflows/pr-commit-policy.yml'
-      - '.github/workflows/release.yml'
+      - '.github/workflows/**'
 
 permissions:
   contents: read
