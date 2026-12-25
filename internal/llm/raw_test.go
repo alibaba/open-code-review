@@ -895,24 +895,47 @@ func TestRawHolder_ConcurrentSetAndWrite(t *testing.T) {
 	tw := &recordingRawWriter{}
 	holder := NewRawHolder()
 	mw := newRawMiddleware(holder)
+	next := func(*http.Request) (*http.Response, error) { return jsonResponse(`{}`), nil }
 
+	const workers = 32
+	start := make(chan struct{})
+	bound := make(chan struct{})
+
+	var ready sync.WaitGroup
 	var wg sync.WaitGroup
-	for range 32 {
+	for range workers {
+		req1 := rawRequest(t, context.Background(), `{"model":"m"}`, nil)
+		req2 := rawRequest(t, context.Background(), `{"model":"m"}`, nil)
+		ready.Add(1)
 		wg.Go(func() {
-			req := rawRequest(t, context.Background(), `{"model":"m"}`, nil)
-			_, _ = mw(req, func(*http.Request) (*http.Response, error) { return jsonResponse(`{}`), nil })
+			ready.Done()
+			// Race holder.get against holder.Set; captures here are optional.
+			<-start
+			if _, err := mw(req1, next); err != nil {
+				t.Errorf("concurrent capture: %v", err)
+			}
+
+			// Every call after bound must observe tw and capture a record.
+			<-bound
+			if _, err := mw(req2, next); err != nil {
+				t.Errorf("post-bind capture: %v", err)
+			}
 		})
 	}
+
+	ready.Wait()
+	close(start)
 	holder.Set(tw)
+	close(bound)
 	wg.Wait()
 
 	tw.mu.Lock()
-	n := len(tw.records)
+	recs := append([]RawRecord(nil), tw.records...)
 	tw.mu.Unlock()
-	if n == 0 {
-		t.Fatal("no records captured")
+	if len(recs) < workers || len(recs) > 2*workers {
+		t.Fatalf("captured %d records, want between %d and %d", len(recs), workers, 2*workers)
 	}
-	for _, rec := range tw.records {
+	for _, rec := range recs {
 		if !bytes.Equal(rec.RequestBody, []byte(`{"model":"m"}`)) {
 			t.Fatalf("corrupted record under concurrency: %q", rec.RequestBody)
 		}
