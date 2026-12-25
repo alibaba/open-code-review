@@ -16,6 +16,7 @@ Open Code Review (OCR), kodlama ajanı entegrasyonları için platforma özel ek
 | Cursor | Agent Skills | [Cursor kurulumu](https://github.com/alibaba/open-code-review/blob/main/plugins/open-code-review/README.md#cursor) |
 | Google Antigravity | Agent Skills | [Antigravity kurulumu](../agent-skill/#google-antigravity) |
 | Kimi Code | Komutlar ve Agent Skills | [Kimi Code kurulumu](https://github.com/alibaba/open-code-review/blob/main/plugins/open-code-review/README.md#kimi-code) |
+| MiniMax Code | Agent Skills | [MiniMax Code kurulumu](https://github.com/alibaba/open-code-review/blob/main/plugins/open-code-review/README.md#minimax-code) |
 | OpenCode | Yerleşik araçlar | [OpenCode kılavuzu](https://github.com/alibaba/open-code-review/blob/main/plugins/open-code-review/opencode/README.md) |
 | QCA Forward | Agent Skill ve Forward şablonu | [QCA Forward kılavuzu](https://github.com/alibaba/open-code-review/blob/main/plugins/open-code-review/qca/README.md) |
 
