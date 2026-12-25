@@ -21,6 +21,7 @@
 <p align="center">
   <a href="https://www.npmjs.com/package/@alibaba-group/open-code-review"><img alt="npm" src="https://img.shields.io/npm/v/@alibaba-group/open-code-review?style=flat-square" /></a>
   <a href="https://github.com/alibaba/open-code-review/actions/workflows/release.yml"><img alt="Build status" src="https://img.shields.io/github/actions/workflow/status/alibaba/open-code-review/release.yml?style=flat-square" /></a>
+  <a href="https://app.codecov.io/gh/alibaba/open-code-review"><img alt="Go test coverage" src="https://img.shields.io/codecov/c/github/alibaba/open-code-review/main?style=flat-square" /></a>
   <a href="https://github.com/alibaba/open-code-review/blob/main/LICENSE"><img alt="License" src="https://img.shields.io/github/license/alibaba/open-code-review?style=flat-square" /></a>
   <a href="https://deepwiki.com/alibaba/open-code-review"><img alt="Ask DeepWiki" src="https://img.shields.io/badge/Ask-DeepWiki-blue?style=flat-square" /></a>
   <a href="https://www.bestpractices.dev/projects/13328"><img alt="OpenSSF Best Practices" src="https://img.shields.io/badge/OpenSSF-Gold-D4AF37?style=flat-square" /></a>
@@ -36,7 +37,7 @@
   <a href="#supported-agents"><img alt="Kimi Code" src="https://img.shields.io/badge/Kimi_Code-supported-blueviolet.svg" /></a>
 </p>
 <p align="center">
-  <a href="../../README.md">English</a> | <a href="README.zh-CN.md">简体中文</a> | 日本語 | <a href="README.ko-KR.md">한국어</a> | <a href="README.ru-RU.md">Русский</a> | <a href="README.tr-TR.md">Türkçe</a> | <a href="README.fr-FR.md">Français</a> | <a href="README.vi-VN.md">Tiếng Việt</a>
+  <a href="../../README.md">English</a> | <a href="README.zh-CN.md">简体中文</a> | 日本語 | <a href="README.ko-KR.md">한국어</a> | <a href="README.ru-RU.md">Русский</a> | <a href="README.tr-TR.md">Türkçe</a> | <a href="README.fr-FR.md">Français</a> | <a href="README.vi-VN.md">Tiếng Việt</a> | <a href="README.id-ID.md">Bahasa Indonesia</a> | <a href="README.pt-BR.md">Português (Brasil)</a>
 </p>
 
 ---
@@ -53,9 +54,11 @@ Gitのdiffを読み取り、変更されたファイルをツール利用機能�
 
 ## ベンチマーク
 
-> 汎用エージェント（Claude Code）と比較して、Open Code Reviewは同じ基盤モデルで有意に高い**精度（Precision）**と**F1スコア**を達成し、トークン消費量は**約1/9**にとどまり、レビューもより高速です。ただし、リコール（Recall）は汎用エージェントより低くなります——これはノイズを抑え精度を優先する設計上のトレードオフです。
+> 評価用データセットでの成績と、Alibaba 社内の数万人の開発者が日々取り組むコードレビューをもとに、Open Code Review の改善を続けています。大規模な開発現場でも日常的に使えるよう、レビューの品質、トークン消費量、レビューにかかる時間のバランスを重視しています。
 
-実際のコードレビューに基づくベンチマーク。**50**の人気オープンソースリポジトリから**200**の実際のPull Requestを厳選し、**10**のプログラミング言語をカバー——80人以上のシニアエンジニアによるクロスバリデーション（**1,505**件のアノテーション済み欠陥）。
+コードレビューの品質評価には [AACR-Bench](https://open-codereview.ai/benchmark) を使用しています。対象は、さまざまなプログラミング言語を使うオープンソースプロジェクトの実際のプルリクエストです。データセットには、開発者が書いたレビューコメントと複数の AI モデルが生成したレビューコメントを、ともにクリーニングしたうえで収録しています。不具合のアノテーションは、経験豊富なエンジニアが相互に検証しています。
+
+AACR-Bench v2.1 では、判定モデルに **Claude Sonnet 5.5** を採用し、AACR-Bench のデフォルトのプロンプトとパラメータを使用しています。各バージョンの評価の詳細は[ランキング](https://open-codereview.ai/benchmark)をご覧ください。
 
 <a href="https://huggingface.co/datasets/Alibaba-Aone/aacr-bench"><img src="https://huggingface.co/favicon.ico" alt="Hugging Face" width="20" height="20" /> Hugging FaceでAACR-Benchデータセットを見る</a>。
 
@@ -205,6 +208,8 @@ ocr review --format json --output result.json
 ocr delegate preview
 ocr delegate rule src/main.go src/handler.go
 ```
+
+`ocr session list` は終了したセッションをキャッシュします。キャッシュの無効化に必要な変更をすべて検出できるとは限りません。大きなログファイルの途中だけを編集し、ファイル識別子、サイズ、タイムスタンプ、先頭と末尾のサンプル部分が変わらなかった場合、一覧に古い要約が表示されることがあります。リポジトリのセッションディレクトリから `.ocr-list-v1.cache` を削除すると、次に一覧を表示したときにキャッシュが再構築されます。
 
 ## ドキュメント
 

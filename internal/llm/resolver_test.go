@@ -2633,6 +2633,51 @@ func TestParseRetryCodes(t *testing.T) {
 	}
 }
 
+func TestResolveEndpointRejectsInvalidMaxRetries(t *testing.T) {
+	clearAllEnv(t)
+	old := chatGPTCredentials
+	defer func() { chatGPTCredentials = old }()
+	chatGPTCredentials = func(context.Context, string) (*chatgptauth.Auth, error) {
+		t.Fatal("invalid max_retries must be rejected before reading ChatGPT credentials")
+		return nil, nil
+	}
+	for _, retries := range []int{-1, 11, 1000} {
+		entry := providerEntryConfig{MaxRetries: &retries, Model: "test", APIKey: "key", URL: "https://example.com/v1", Protocol: "openai"}
+		for _, cfg := range []configFile{
+			{Llm: llmFileConfig{MaxRetries: &retries, Model: "test", AuthToken: "key", URL: entry.URL, Protocol: entry.Protocol}},
+			{Provider: "openai", Providers: map[string]providerEntryConfig{"openai": entry}},
+			{Provider: "gateway", CustomProviders: map[string]providerEntryConfig{"gateway": entry}},
+			{Provider: "chatgpt", Providers: map[string]providerEntryConfig{"chatgpt": {MaxRetries: &retries, Model: "test"}}},
+		} {
+			path, _ := writeResolverConfig(t, cfg)
+			_, err := ResolveEndpoint(path)
+			want := fmt.Sprintf("max_retries must be between 0 and 10, got %d", retries)
+			if err == nil || !strings.Contains(err.Error(), want) {
+				t.Errorf("provider %q: got %v, want %q", cfg.Provider, err, want)
+			}
+		}
+	}
+}
+
+func TestResolveEndpointMaxRetriesJSON(t *testing.T) {
+	clearAllEnv(t)
+	for _, value := range []any{nil, 1.5, "1"} {
+		path := writeConfig(t, map[string]any{
+			"provider":  "openai",
+			"llm":       map[string]any{"max_retries": 3},
+			"providers": map[string]any{"openai": map[string]any{"model": "test", "api_key": "key", "max_retries": value}},
+		})
+		ep, err := ResolveEndpoint(path)
+		if value == nil {
+			if err != nil || ep.MaxRetries != nil {
+				t.Fatalf("null must not inherit llm.max_retries: got %v, err = %v", ep.MaxRetries, err)
+			}
+		} else if err == nil || !strings.Contains(err.Error(), "max_retries") {
+			t.Errorf("max_retries = %#v: expected a type error, got %v", value, err)
+		}
+	}
+}
+
 func TestResolveEndpoint_ProviderRetryCodes(t *testing.T) {
 	dir := t.TempDir()
 	cfgFile := filepath.Join(dir, "config.json")
@@ -2741,12 +2786,7 @@ func TestResolveEndpoint_RedundantRetryCodesFiltered(t *testing.T) {
 	}
 }
 
-// Issue #1395: an environment generated with CRLF line endings (a .env file, a
-// Windows shell wrapper, a CI variable) can carry a trailing "\r". Endpoint
-// values used to reach url.Parse and the auth header verbatim, so a single
-// stray CR failed every file of a review with an opaque
-// "net/url: invalid control character in URL" that named neither the
-// environment nor the variable. Every subtest here fails on the pre-fix code.
+// CRLF environment files can leave a trailing carriage return in a URL or auth header.
 func TestResolveEndpoint_EnvValuesAreTrimmed(t *testing.T) {
 	const cr = "\r"
 

@@ -3,7 +3,7 @@ name: PR Commit Policy
 on:
   pull_request_target:
     branches: [main]
-    types: [opened, synchronize, reopened, edited, ready_for_review]
+    types: [opened, synchronize, reopened, edited, ready_for_review, closed]
 
 permissions:
   contents: read
@@ -16,6 +16,7 @@ concurrency:
 jobs:
   pr-commit-policy:
     name: PR Commit Policy
+    if: github.event.action != 'closed'
     runs-on: [self-hosted, Linux, X64]
     timeout-minutes: 5
     container:

@@ -6,12 +6,12 @@ sidebar:
 
 Varsayılan yapılandırma dosyası `~/.opencodereview/config.json` konumundadır. CLI’yi kalıcı bir birimle kullanırken `OCR_HOME` değişkenine bağlama noktasının mutlak yolunu (örneğin `/data/ocr`) verin. Görüntüleyicinin kayıtlı oturumları okuyabilmesi için `ocr config`, `ocr review` ve `ocr viewer` ile aynı depolama dizinini kullanın. Özel depolama konumu CLI üzerinden kullanılabilir.
 
-`ocr review`, `ocr scan` ve `ocr viewer` gibi yerel komutlar, bağlı depolama için `OCR_HOME` değişkenini destekler. GitHub PR yardımcısı, `OCR_HOME` değişkeninin ayarlanmamış veya boş olmasını gerektirir. Özel depolama için doğrudan `ocr review` komutunu çalıştırın.
+`ocr review`, `ocr scan` ve `ocr viewer` gibi yerel komutlar, bağlı depolama için `OCR_HOME` değişkenini destekler. GitHub PR yardımcısı, `OCR_HOME` değişkeninin ayarlanmamış veya boş olmasını gerektirir. Özel depolama ile `ocr review`, yerel değişiklikleri veya açıkça belirtilen revizyonları inceler ve PR numarası kabul etmez.
 
 Yapılandırmayı üç şekilde düzenleyebilirsiniz:
 
 - **Etkileşimli terminal arayüzü** — Yönlendirmeli menülerle `ocr config provider` / `ocr config model`.
-- **Komut satırı** — Betikler ve CI için uygun olan `ocr config set <key> <value>`.
+- **Komut satırı** — `ocr config set <key> <value>` ve `ocr config unset <key>` betikler ve CI için uygundur.
 - **Elle düzenleme (önerilmez)** — JSON dosyasını doğrudan düzenleme. Sonraki `ocr config set` yazma işleminde yeniden biçimlendirilir.
 
 ## Model yapılandırma {#configuring-a-model}
@@ -276,6 +276,28 @@ ocr config set custom_providers.my-gateway.retry_codes 403,400
 ```
 
 Yalnızca 4xx HTTP kodları kabul edilir. `408`, `409` ve `429` zaten SDK tarafından yeniden denenir; dosyadan okunurken bu gereksiz kodlar yok sayılır. `ocr config set` ayrıca uyarır ve bunları kaydedilen değerden çıkarır. Tüm 5xx yanıtları zaten yeniden denendiğinden `retry_codes` içine eklenemez.
+
+### Yeniden deneme sayısı {#retry-attempts}
+
+`max_retries`, incelemenin tamamı için değil, her SDK çağrısında ilk istekten sonra yapılabilecek yeniden deneme sayısını sınırlar. `0` ile `10` arasında bir tam sayı girin (varsayılan: `5`). `0` yeniden denemeyi kapatır; `1` ise bir yeniden denemeye, yani ilk istekle birlikte en fazla iki denemeye izin verir. Aynı sınır `retry_codes` ile belirtilen durum kodları için de geçerlidir. ChatGPT planıyla gönderilen Responses istekleri bu ayardan bağımsız olarak yeniden denenmez.
+
+Eski LLM uç noktası, yerleşik bir sağlayıcı veya önceden yapılandırılmış özel bir sağlayıcı için sınırı ayarlayabilirsiniz:
+
+```bash
+ocr config set llm.max_retries 1
+ocr config set providers.openai.max_retries 1
+ocr config set custom_providers.my-gateway.max_retries 1
+```
+
+OCR’nin varsayılan yeniden deneme sınırını tekrar kullanmak için değeri `5` olarak sabitlemek yerine kayıtlı alanı silin. Seçili model dahil diğer ayarlar değişmez. Sağlayıcı adında nokta varsa kaydın tamamını yanlışlıkla silmemek için hem yerleşik hem de özel sağlayıcılarda `providers` ön ekini kullanın.
+
+```bash
+ocr config unset llm.max_retries
+ocr config unset providers.openai.max_retries
+ocr config unset providers.my-gateway.max_retries
+```
+
+Aynı söz dizimiyle `timeout_sec`, `retry_codes`, `extra_body` ve `extra_headers` alanlarını da silebilirsiniz. Alanın değeri bir nesne veya listeyse tek bir öğe değil, alanın tamamı silinir.
 
 ### İstem sınırı {#prompt-limit}
 

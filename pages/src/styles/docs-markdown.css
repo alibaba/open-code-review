@@ -110,7 +110,8 @@ Copyright 2026 alibaba/open-code-review Contributors
   transition: opacity 0.15s ease;
 }
 
-.docs-markdown pre:hover .code-copy-btn {
+.docs-markdown pre:hover .code-copy-btn,
+.docs-markdown pre .code-copy-btn:focus-visible {
   opacity: 1;
 }
 

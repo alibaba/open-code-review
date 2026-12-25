@@ -32,6 +32,8 @@ npm install -g @alibaba-group/open-code-review@<version>
 export OCR_NO_UPDATE=1
 ```
 
+此设置会停止后台检查和自动更新，但之前缓存的升级提示仍可能显示。
+
 #### 卸载
 
 ```bash
@@ -223,7 +225,7 @@ ocr completion zsh > "${fpath[1]}/_ocr"
 | `<storage>/config.json` | LLM 端点、语言、遥测配置（由 `ocr config set` 管理）。 |
 | `<storage>/rule.json` | 可选的全局评审规则。 |
 | `<storage>/sessions/<encoded-repo-path>/<session-id>.jsonl` | 每次评审会话的流式 JSONL 转录，供 `ocr viewer` 使用。 |
-| `~/.opencodereview/{last-update-check,update.lock,update-available}` | NPM wrapper 的后台更新检查状态。wrapper 会轮询是否有更新的 release（默认约每 18 分钟一次）并打印升级提示。用 `OCR_NO_UPDATE=1` 禁用，或用 `OCR_UPDATE_INTERVAL`（分钟）调整间隔。静态二进制不写入这些文件。 |
+| `~/.opencodereview/{last-update-check,update.lock,update-available}` | NPM wrapper 的后台更新检查状态。wrapper 会轮询是否有更新的 release（默认约每 18 分钟一次）并打印升级提示。用 `OCR_NO_UPDATE=1` 禁用后台检查，或用 `OCR_UPDATE_INTERVAL`（分钟）调整间隔。静态二进制不写入这些文件。 |
 | `<repo>/.opencodereview/rule.json` | 可选的项目级评审规则——可安全提交。 |
 
 ## 另见
