@@ -213,6 +213,9 @@ func TestMessagePool_GroupingAndAnalysisTraceStayInline(t *testing.T) {
 			if _, ok := r["messages"].([]any); !ok {
 				t.Fatalf("analysis trace llm_request must keep inline messages: %+v", r)
 			}
+			if _, hasRefs := r["message_refs"]; hasRefs {
+				t.Fatalf("analysis trace llm_request must not emit message_refs")
+			}
 		}
 	}
 }
@@ -306,6 +309,7 @@ func TestMessagePool_BlobWriteFailureDoesNotAdvanceOrEmitDanglingRefs(t *testing
 	jw := &jsonlWriter{
 		sessionID: "sess-fail",
 		writer:    bufio.NewWriterSize(sink, 1), // flush immediately per write
+		lastUUID:  "prev-uuid",
 		msgPool:   newMessagePool(),
 	}
 	msgs := copyMessagesForJSON([]llm.Message{
@@ -316,6 +320,9 @@ func TestMessagePool_BlobWriteFailureDoesNotAdvanceOrEmitDanglingRefs(t *testing
 	uuid := jw.WriteLLMRequest("a.go", MainTask, 1, msgs)
 	if uuid != "" {
 		t.Fatalf("expected empty uuid when blob write fails, got %q", uuid)
+	}
+	if jw.lastUUID != "prev-uuid" {
+		t.Fatalf("lastUUID advanced on blob write failure: got %q, want %q", jw.lastUUID, "prev-uuid")
 	}
 	if jw.msgPool.nextID != 1 {
 		t.Fatalf("nextID = %d, want 1 after first blob succeeded and second failed", jw.msgPool.nextID)
@@ -328,28 +335,171 @@ func TestMessagePool_BlobWriteFailureDoesNotAdvanceOrEmitDanglingRefs(t *testing
 	}
 }
 
-func TestMessagePool_MarshalFailureFallsBackToInlineMessages(t *testing.T) {
+func TestMessagePool_MarshalFailureLeavesPoolUntouched(t *testing.T) {
 	var buf bytes.Buffer
 	jw := &jsonlWriter{
-		sessionID: "sess-marshal-fallback",
+		sessionID: "sess-marshal-fail",
 		writer:    bufio.NewWriter(&buf),
+		lastUUID:  "prev-uuid",
 		msgPool:   newMessagePool(),
 	}
-	msgs := []requestMessage{
+	badMsgs := []requestMessage{
 		{Role: "user", Content: "ok"},
 		{Role: "user", Content: make(chan int)}, // json.Marshal fails on chan
 	}
 
-	uuid := jw.WriteLLMRequest("a.go", MainTask, 1, msgs)
-	if err := jw.writer.Flush(); err != nil {
-		t.Fatalf("flush: %v", err)
+	if uuid := jw.WriteLLMRequest("a.go", MainTask, 1, badMsgs); uuid != "" {
+		t.Fatalf("expected empty uuid when message cannot be marshaled, got %q", uuid)
 	}
-	out := buf.String()
-	if uuid == "" || strings.Contains(out, "message_blob") || strings.Contains(out, "message_refs") {
-		t.Fatalf("marshal failure must fall back to inline and never emit blobs/refs (uuid=%q):\n%s", uuid, out)
+	if jw.lastUUID != "prev-uuid" {
+		t.Fatalf("lastUUID advanced on marshal failure: got %q, want %q", jw.lastUUID, "prev-uuid")
+	}
+	if buf.Len() != 0 {
+		t.Fatalf("expected 0 bytes written when message cannot be marshaled, got %d bytes:\n%s", buf.Len(), buf.String())
 	}
 	if jw.msgPool.nextID != 0 || len(jw.msgPool.ids) != 0 {
 		t.Fatalf("pool state advanced on marshal failure: nextID=%d ids=%d", jw.msgPool.nextID, len(jw.msgPool.ids))
+	}
+
+	// Subsequent valid request on the same writer must allocate from id 0 and
+	// preserve a continuous parentUuid chain from prev-uuid.
+	goodMsgs := copyMessagesForJSON([]llm.Message{llm.NewTextMessage("user", "recovered")})
+	gotUUID := jw.WriteLLMRequest("a.go", MainTask, 2, goodMsgs)
+	if gotUUID == "" {
+		t.Fatal("expected non-empty uuid for valid request after marshal failure")
+	}
+	lines := strings.Split(strings.TrimSpace(buf.String()), "\n")
+	if len(lines) != 2 {
+		t.Fatalf("expected 2 JSONL lines (message_blob + llm_request), got %d:\n%s", len(lines), buf.String())
+	}
+	var blobRec, reqRec map[string]any
+	if err := json.Unmarshal([]byte(lines[0]), &blobRec); err != nil {
+		t.Fatalf("unmarshal blob record: %v\nline: %s", err, lines[0])
+	}
+	if err := json.Unmarshal([]byte(lines[1]), &reqRec); err != nil {
+		t.Fatalf("unmarshal request record: %v\nline: %s", err, lines[1])
+	}
+	if blobRec["type"] != "message_blob" || blobRec["id"] != float64(0) {
+		t.Fatalf("unexpected blob record: %+v", blobRec)
+	}
+	blobMsg, ok := blobRec["message"].(map[string]any)
+	if !ok || blobMsg["role"] != "user" || blobMsg["content"] != "recovered" {
+		t.Fatalf("unexpected blob message payload: %+v", blobRec["message"])
+	}
+	if reqRec["type"] != "llm_request" || reqRec["uuid"] != gotUUID || reqRec["parentUuid"] != "prev-uuid" {
+		t.Fatalf("unexpected llm_request envelope: %+v", reqRec)
+	}
+	refs, ok := reqRec["message_refs"].([]any)
+	if !ok || len(refs) != 1 || refs[0] != float64(0) {
+		t.Fatalf("unexpected message_refs: %+v", reqRec["message_refs"])
+	}
+	if _, hasInline := reqRec["messages"]; hasInline {
+		t.Fatalf("pooled llm_request must not contain inline messages: %+v", reqRec)
+	}
+}
+
+func TestMessagePool_FlushFailureDoesNotAdvanceUUIDOrSucceedOnRetry(t *testing.T) {
+	sink := &failAfterNWriter{failFrom: 2}
+	jw := &jsonlWriter{
+		sessionID: "sess-flush-fail",
+		repoDir:   "/repo",
+		gitBranch: "main",
+		model:     "test-model",
+		writer:    bufio.NewWriter(sink), // default 4 KiB buffer: small blob + request only hit sink on Flush
+		msgPool:   newMessagePool(),
+	}
+
+	startUUID := jw.WriteSessionStart(time.Now())
+	if startUUID == "" || jw.lastUUID != startUUID {
+		t.Fatalf("WriteSessionStart failed: uuid=%q lastUUID=%q", startUUID, jw.lastUUID)
+	}
+
+	smallMsgs := copyMessagesForJSON([]llm.Message{llm.NewTextMessage("user", "small retryable prompt")})
+	if u1 := jw.WriteLLMRequest("a.go", MainTask, 1, smallMsgs); u1 != "" {
+		t.Fatalf("expected empty uuid when Flush fails, got %q", u1)
+	}
+	if jw.lastUUID != startUUID {
+		t.Fatalf("lastUUID advanced on Flush failure: got %q, want %q", jw.lastUUID, startUUID)
+	}
+
+	// Exact-same retry hits the already-cached message digest (pending is empty),
+	// so it must still fail via bufio.Writer's sticky error rather than returning a UUID.
+	if u2 := jw.WriteLLMRequest("a.go", MainTask, 2, smallMsgs); u2 != "" {
+		t.Fatalf("expected empty uuid on retry after Flush failure, got %q", u2)
+	}
+	if jw.lastUUID != startUUID {
+		t.Fatalf("lastUUID advanced on retry after Flush failure: got %q, want %q", jw.lastUUID, startUUID)
+	}
+	if sink.writes != 2 {
+		t.Fatalf("sink.writes = %d, want 2 (retry must fail on bufio.Writer sticky error)", sink.writes)
+	}
+	if strings.Contains(sink.buf.String(), "llm_request") || strings.Contains(sink.buf.String(), "message_refs") {
+		t.Fatalf("failed Flush/retry must not leak llm_request onto sink:\n%s", sink.buf.String())
+	}
+
+	if err := jw.WriteSessionEnd(time.Second, []string{"a.go"}, 0, nil, nil); err == nil {
+		t.Fatal("expected WriteSessionEnd to report sticky flush/write error")
+	}
+}
+
+func TestMessagePool_RequestsVisibleBeforeFinalize(t *testing.T) {
+	setTestHome(t, t.TempDir())
+	repoDir := t.TempDir()
+	sh := New(repoDir, "main", "test-model", SessionOptions{ReviewMode: ReviewModeWorkspace})
+	fs := sh.GetOrCreateFileSession("retry.go")
+
+	sysContent := strings.Repeat("S", 8*1024)
+	msgs := []llm.Message{llm.NewTextMessage("system", sysContent)}
+
+	const totalRequests = 20
+	for i := range totalRequests {
+		rec := fs.AppendTaskRecord(MainTask, msgs)
+		if i < totalRequests-1 {
+			rec.SetError(os.ErrDeadlineExceeded, time.Millisecond)
+		}
+	}
+
+	// Inspect the JSONL file before Finalize() to verify compact requests and
+	// preceding retries are not stranded in bufio.Writer's 4 KiB buffer.
+	path := sessionJSONLPath(t, repoDir, sh.SessionID)
+	rawBefore := readJSONLRecords(t, path)
+	blobsBefore, reqsBefore, errsBefore := 0, 0, 0
+	for _, r := range rawBefore {
+		switch r["type"] {
+		case "message_blob":
+			blobsBefore++
+		case "llm_request":
+			reqsBefore++
+		case "llm_error":
+			errsBefore++
+		}
+	}
+	if blobsBefore != 1 || reqsBefore != totalRequests || errsBefore != totalRequests-1 {
+		t.Fatalf("before Finalize(): blobs=%d reqs=%d errs=%d, want 1/%d/%d",
+			blobsBefore, reqsBefore, errsBefore, totalRequests, totalRequests-1)
+	}
+
+	expandedBefore := readExpandedJSONLRecords(t, path)
+	expandedReqs := 0
+	for _, r := range expandedBefore {
+		if r["type"] != "llm_request" {
+			continue
+		}
+		expandedReqs++
+		gotMsgs, ok := r["messages"].([]any)
+		if !ok || len(gotMsgs) != 1 {
+			t.Fatalf("req %d messages = %v, want 1 message", expandedReqs, r["messages"])
+		}
+		if gotMsgs[0].(map[string]any)["content"] != sysContent {
+			t.Fatalf("req %d reconstructed system content mismatch", expandedReqs)
+		}
+	}
+	if expandedReqs != totalRequests {
+		t.Fatalf("reconstructed llm_request count before Finalize() = %d, want %d", expandedReqs, totalRequests)
+	}
+
+	if err := sh.Finalize(); err != nil {
+		t.Fatalf("finalize: %v", err)
 	}
 }
 

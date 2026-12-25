@@ -373,7 +373,20 @@ func (jw *jsonlWriter) WriteLLMRequest(filePath string, taskType TaskType, reque
 		rec["messages"] = messages
 	}
 
-	jw.writeRecordLocked(rec)
+	if err := jw.writeRecordErrLocked(rec); err != nil {
+		fmt.Printf("[ocr session] failed to write record: %v\n", err)
+		return ""
+	}
+	if jw.writer != nil {
+		// Flush each request so newly written message_blob entries and the
+		// pending llm_request are immediately visible to readers before the
+		// model call completes (compact message_refs records would otherwise
+		// stay buffered across several retries in bufio.Writer's 4 KiB buffer).
+		if err := jw.writer.Flush(); err != nil {
+			fmt.Printf("[ocr session] failed to flush llm_request: %v\n", err)
+			return ""
+		}
+	}
 	jw.lastUUID = uuid
 	return uuid
 }
