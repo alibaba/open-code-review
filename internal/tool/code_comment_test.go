@@ -6,6 +6,8 @@ package tool
 import (
 	"context"
 	"encoding/json"
+	"maps"
+	"slices"
 	"strings"
 	"testing"
 
@@ -96,6 +98,94 @@ func TestParseComments(t *testing.T) {
 				t.Errorf("len(comments) = %d, want %d", len(comments), tt.wantCount)
 			}
 		})
+	}
+}
+
+func flatCommentArgs() map[string]any {
+	return map[string]any{
+		"path":          `.\src\a,b.go`,
+		"content":       "Check the write error.",
+		"existing_code": "\twrite(buf)\n",
+		"category":      "bug",
+		"severity":      "high",
+	}
+}
+
+func TestParseComments_FlatComment(t *testing.T) {
+	args := flatCommentArgs()
+	args["suggestion_code"] = "return write(buf)"
+	args["thinking"] = "The caller needs the error."
+	original := maps.Clone(args)
+	got, repair, errMsg := ParseCommentsWithPath(args, "a.go,b.go")
+	if errMsg != "" || len(got) != 1 || repair == nil || !repair.WrappedSingle || repair.EscapedChars != 0 {
+		t.Fatalf("comments = %+v, repair = %+v, error = %q", got, repair, errMsg)
+	}
+	if !maps.Equal(args, original) {
+		t.Fatalf("input mutated: %+v", args)
+	}
+	want, errMsg := ParseComments(map[string]any{"comments": []any{original}})
+	if errMsg != "" || len(want) != 1 || got[0] != want[0] || got[0].Path != "src/a,b.go" {
+		t.Fatalf("flat = %+v, wrapped = %+v, error = %q", got, want, errMsg)
+	}
+
+	provider := CodeCommentProvider{Collector: NewCommentCollector()}
+	result, err := provider.Execute(t.Context(), args)
+	if saved := provider.Collector.Comments(); err != nil || result != CommentSucceed || len(saved) != 1 || saved[0] != got[0] {
+		t.Fatalf("result = %q, err = %v, saved = %+v", result, err, saved)
+	}
+}
+
+func TestParseComments_FlatCommentRejectsIncompleteOrAmbiguousArgs(t *testing.T) {
+	checkRejected := func(args map[string]any) {
+		t.Helper()
+		comments, repair, errMsg := ParseCommentsWithPath(args, "a.go,b.go")
+		if len(comments) != 0 || repair != nil || errMsg == "" {
+			t.Errorf("args = %#v: comments = %+v, repair = %+v, error = %q", args, comments, repair, errMsg)
+		}
+	}
+	for field := range flatCommentArgs() {
+		args := flatCommentArgs()
+		delete(args, field)
+		checkRejected(args)
+		for _, value := range []any{nil, 42, " \t\n"} {
+			args[field] = value
+			checkRejected(args)
+		}
+	}
+	for field, values := range map[string][]any{
+		"path": {
+			"./", "/", "src/..", "../other.go", "a\x00.go", "bad\x00/../a.go",
+			"/src/a.go", "/../../src/a.go", `\src\a.go`, `\\server\share\a.go`, "//server/share/a.go",
+			`C:\src\a.go`, "d:/src/a.go", "C:/../a.go", "./C:/src/a.go", `dir\..\d:\src\a.go`,
+			`C:src\a.go`, "C:", "./C:src/a.go", "d:src/a.go", "dir/../e:src/a.go",
+		},
+		"category":        {"correctness"},
+		"severity":        {"info"},
+		"suggestion_code": {true},
+		"findings":        {"extra", []any{flatCommentArgs()}},
+		"comments":        {nil, []any{}, flatCommentArgs(), "not json", "[]"},
+	} {
+		for _, value := range values {
+			args := flatCommentArgs()
+			args[field] = value
+			checkRejected(args)
+		}
+	}
+}
+
+func TestParseComments_ExplicitBatchTakesPrecedence(t *testing.T) {
+	args := flatCommentArgs()
+	args["comments"] = []any{
+		map[string]any{"content": "batch only"},
+		map[string]any{"content": "legacy path", "path": "/src/a.go"},
+	}
+	got, repair, errMsg := ParseCommentsWithPath(args, "fallback.go")
+	want := []model.LlmComment{
+		{Content: "batch only", Path: "fallback.go"},
+		{Content: "legacy path", Path: "src/a.go"},
+	}
+	if errMsg != "" || repair != nil || !slices.Equal(got, want) {
+		t.Fatalf("comments = %+v, repair = %+v, error = %q", got, repair, errMsg)
 	}
 }
 

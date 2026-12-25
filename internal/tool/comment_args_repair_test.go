@@ -5,6 +5,8 @@ package tool
 
 import (
 	"encoding/json"
+	"maps"
+	"slices"
 	"strings"
 	"testing"
 
@@ -603,6 +605,7 @@ func TestKnownCommentFieldsCoversTheSchema(t *testing.T) {
 				Comments struct {
 					Items struct {
 						Properties map[string]json.RawMessage `json:"properties"`
+						Required   []string                   `json:"required"`
 					} `json:"items"`
 				} `json:"comments"`
 			} `json:"properties"`
@@ -623,7 +626,12 @@ func TestKnownCommentFieldsCoversTheSchema(t *testing.T) {
 		t.Fatalf("%s is not in the embedded tools config", CodeComment.Name())
 	}
 
-	schemaFields := def.Parameters.Properties.Comments.Items.Properties
+	items := def.Parameters.Properties.Comments.Items
+	slices.Sort(items.Required)
+	if fields := slices.Sorted(maps.Keys(flatCommentArgs())); !slices.Equal(fields, items.Required) {
+		t.Errorf("minimal flat comment fields = %v, schema requires %v", fields, items.Required)
+	}
+	schemaFields := items.Properties
 	if len(schemaFields) == 0 {
 		t.Fatal("no comment fields parsed out of the schema; the shape must have changed")
 	}

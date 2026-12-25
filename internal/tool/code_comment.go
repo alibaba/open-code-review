@@ -7,7 +7,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io/fs"
 	"path"
+	"regexp"
 	"strings"
 
 	"github.com/alibaba/open-code-review/internal/model"
@@ -79,10 +81,8 @@ func (p *CodeCommentProvider) Execute(_ context.Context, args map[string]any) (s
 // ParseCommentsWithPath is like ParseComments but uses defaultPath as a fallback
 // when individual comment objects omit the path field.
 //
-// repair is non-nil when `comments` arrived as a serialized string that only
-// parsed after the deterministic repair (see comment_args_repair.go). It reports a
-// schema violation, not a change to the findings: a repair is accepted only when
-// no recovered value looks cut short.
+// A non-nil repair reports a recovered serialized batch or a single complete
+// comment sent without the enclosing array.
 func ParseCommentsWithPath(args map[string]any, defaultPath string) (comments []model.LlmComment, repair *CommentRepair, errMsg string) {
 	return parseCommentsInner(args, defaultPath)
 }
@@ -101,9 +101,13 @@ func ParseComments(args map[string]any) ([]model.LlmComment, string) {
 func parseCommentsInner(args map[string]any, defaultPath string) ([]model.LlmComment, *CommentRepair, string) {
 	var rawComments []any
 	var repair *CommentRepair
-	if arr, ok := args["comments"].([]any); ok && len(arr) > 0 {
+	rawBatch, hasBatch := args["comments"]
+	if !hasBatch && isFlatCodeComment(args) {
+		rawComments = []any{args}
+		repair = &CommentRepair{WrappedSingle: true}
+	} else if arr, ok := rawBatch.([]any); ok && len(arr) > 0 {
 		rawComments = arr
-	} else if s, ok := args["comments"].(string); ok && s != "" {
+	} else if s, ok := rawBatch.(string); ok && s != "" {
 		if err := json.Unmarshal([]byte(s), &rawComments); err != nil {
 			// A string here is a schema violation that in practice fails to
 			// parse and takes the whole batch with it. Try the repair first.
@@ -165,6 +169,40 @@ func parseCommentsInner(args map[string]any, defaultPath string) ([]model.LlmCom
 		comments = append(comments, cm)
 	}
 	return comments, repair, ""
+}
+
+// Even without a slash, a Windows drive prefix is relative to that drive, not the repository.
+var commentPathRootOrDrive = regexp.MustCompile(`^([A-Za-z]:|[/\\])`)
+
+// Only recover a missing envelope. The usual path and metadata fallbacks
+// would make an incomplete tool call look like a complete finding.
+func isFlatCodeComment(args map[string]any) bool {
+	for field, raw := range args {
+		_, known := knownCommentFields[field]
+		if _, ok := raw.(string); !ok || !known {
+			return false
+		}
+	}
+
+	content, _ := args["content"].(string)
+	existing, _ := args["existing_code"].(string)
+	if strings.TrimSpace(content) == "" || strings.TrimSpace(existing) == "" {
+		return false
+	}
+	pathValue, _ := args["path"].(string)
+	// Cleaning can erase a leading root or expose a drive prefix after "./".
+	if commentPathRootOrDrive.MatchString(pathValue) || strings.ContainsRune(pathValue, '\x00') {
+		return false
+	}
+	p := normalizeCommentPath(pathValue)
+	if strings.TrimSpace(p) == "" || !fs.ValidPath(p) || commentPathRootOrDrive.MatchString(p) {
+		return false
+	}
+	category, _ := args["category"].(string)
+	severity, _ := args["severity"].(string)
+	_, validCategory := validCodeCommentCategories[category]
+	_, validSeverity := validCodeCommentSeverities[severity]
+	return validCategory && validSeverity
 }
 
 func normalizeCommentPath(p string) string {
