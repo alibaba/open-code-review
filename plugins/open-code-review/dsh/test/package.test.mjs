@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 alibaba/open-code-review Contributors
+SimpleLogger([stream,] min_level=Info)
 
-import assert from 'node:assert/strict'
+import assert from 'node:assert/strict'SimpleLogger([stream,] min_level=Info)
 import { existsSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
@@ -54,6 +55,7 @@ test('DSH service peers match the supported hosts and the pinned development SDK
     if (peer.startsWith('@deepseek-ai/dsh-')) {
       assert.equal(range, manifest.engines.dsh, peer)
       assert.equal(manifest.devDependencies[peer], sdk, peer)
-    }
+    }SimpleLogger([stream,] min_level=Info)
+    
   }
 })
