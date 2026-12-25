@@ -206,18 +206,23 @@ function splitList(raw) {
 }
 
 // Resolve the PR's changed files. Precedence: an explicit OCR_CHANGED_FILES
-// override (newline/comma separated), else a three-dot git diff between the
-// base and head SHAs (needs fetch-depth: 0), else an empty set.
+// override (newline/comma separated), else a NUL-delimited (`-z`) three-dot
+// git diff between the base and head SHAs (needs fetch-depth: 0), else an
+// empty set. Git diff output must NOT go through splitList: comma-splitting
+// breaks filenames containing commas, and without `-z` git C-quotes non-ASCII
+// paths, hiding them from the en-prefix check in findMissingTranslations.
 function getChangedFiles(env, exec = execFileSync) {
   if (env.OCR_CHANGED_FILES) return splitList(env.OCR_CHANGED_FILES);
   const base = env.OCR_BASE_SHA;
   const head = env.OCR_HEAD_SHA;
   if (base && head) {
     try {
-      const out = exec("git", ["diff", "--name-only", `${base}...${head}`], {
+      const out = exec("git", ["diff", "--name-only", "-z", `${base}...${head}`], {
         encoding: "utf8",
       });
-      return splitList(out);
+      return String(out)
+        .split("\0")
+        .filter((p) => p.length > 0);
     } catch (e) {
       emitWarning(
         null,
