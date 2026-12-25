@@ -280,6 +280,7 @@ The action posts a summary issue comment plus inline review comments. You can co
 | Input | Default | Description |
 |-------|---------|-------------|
 | `sticky_summary` | `'true'` | Update an existing summary comment in place instead of posting a new one each run. |
+| `summary_on_empty` | `'true'` | Set to `'false'` to skip the summary comment on a clean run with no findings (no warnings, review exit code 0, run complete or skipped). GitHub emails every watcher when a comment is created, so on busy repositories these empty summaries are most of the review email. The outcome stays in the job log and the outputs; with `sticky_summary` an existing summary is still updated in place, and with `checkpoint_range` no checkpoint is recorded without a summary comment, so the next run reviews the full range. `resolve_outdated` does not run on a zero-finding run either way. |
 | `incremental` | `'false'` | Only append inline comments whose `(path, line range)` does not overlap an existing bot review comment. History is never deleted (non-destructive). |
 | `incremental_overlap_mode` | `'legacy'` | In legacy mode, single lines match at the same line and multi-line ranges match each other above the threshold. With `'inclusive_iou'`, all ranges, including single lines, match at or above the threshold. |
 | `incremental_overlap_threshold` | `'0.6'` | Minimum overlap for incremental posting, measured as shared lines divided by lines in the union of two spans on the same file. The comparison at equality depends on the mode. |

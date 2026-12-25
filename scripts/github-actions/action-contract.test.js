@@ -1057,6 +1057,104 @@ function testValidateInputsValidatesResolveOutdated() {
   }
 }
 
+function testValidateInputsValidatesSummaryOnEmpty() {
+  const validation = validationStep();
+  assert.ok(validation, "action.yml must retain input validation");
+  for (const value of ["yes", "1", "on", "maybe"]) {
+    const fixture = makeFixture();
+    try {
+      const result = runStep(validation, inputValues({ summary_on_empty: value }), fixture);
+      assert.notStrictEqual(
+        result.status,
+        0,
+        `summary_on_empty=${JSON.stringify(value)} should be rejected; ${resultDescription(result)}`
+      );
+      assert.match(
+        `${result.stdout}\n${result.stderr}`,
+        /summary_on_empty must be one of/,
+        `rejection for summary_on_empty=${JSON.stringify(value)} must name the input; ${resultDescription(result)}`
+      );
+    } finally {
+      removeFixture(fixture);
+    }
+  }
+  const acceptance = [
+    ["TRUE", "true"],
+    ["False", "false"],
+    ["", "true"],
+    ["false", "false"],
+  ];
+  for (const [value, expected] of acceptance) {
+    const fixture = makeFixture();
+    try {
+      const result = runStep(validation, inputValues({ summary_on_empty: value }), fixture);
+      assert.strictEqual(result.status, 0, `summary_on_empty=${JSON.stringify(value)} should be accepted; ${resultDescription(result)}`);
+      const exported = readEnvAssignments(path.join(fixture.dir, "github-env"));
+      assert.strictEqual(
+        exported.SUMMARY_ON_EMPTY,
+        expected,
+        `validation must export ${JSON.stringify(expected)} for summary_on_empty=${JSON.stringify(value)}`
+      );
+    } finally {
+      removeFixture(fixture);
+    }
+  }
+}
+
+// The folded `description: >-` block of one input, joined into one line.
+function inputDescription(name) {
+  const lines = ACTION_TEXT.split(/\r?\n/);
+  const start = lines.findIndex((line) => line === `  ${name}:`);
+  assert.ok(start >= 0, `action.yml must declare the ${name} input`);
+  const text = [];
+  let inDescription = false;
+  for (let index = start + 1; index < lines.length; index += 1) {
+    const line = lines[index];
+    if (/^(  [A-Za-z0-9_]+:|(outputs|runs):)\s*$/.test(line)) break;
+    if (/^    description:\s*>-?\s*$/.test(line)) {
+      inDescription = true;
+      continue;
+    }
+    if (/^    [A-Za-z_]+:/.test(line)) inDescription = false;
+    if (inDescription) text.push(line.trim());
+  }
+  return text.join(" ");
+}
+
+function testPostReviewCommentsWiresSummaryOnEmpty() {
+  const post = stepNamed("Post review comments");
+  assert.ok(post, "action.yml must retain the Post review comments step");
+  assert.strictEqual(INPUTS.summary_on_empty.default, "true");
+  // Unprefixed in GITHUB_ENV, like RESOLVE_OUTDATED, and mapped into this
+  // step's environment under the OCR_ prefix the same way.
+  assert.strictEqual(
+    post.env.OCR_SUMMARY_ON_EMPTY,
+    "${{ env.SUMMARY_ON_EMPTY }}",
+    "the posting step must read the normalized summary_on_empty from the environment"
+  );
+  assert.ok(post.script, "the posting step must define a github-script body");
+  const call = post.script.match(/runPostReviewComments\(\{[\s\S]*?\n\}\);/);
+  assert.ok(call, "the posting script must call runPostReviewComments");
+  assert.match(
+    call[0],
+    /summaryOnEmpty: process\.env\.OCR_SUMMARY_ON_EMPTY !== 'false'/,
+    "summaryOnEmpty must compare against 'false', so an unset value keeps the documented default"
+  );
+  assert.doesNotMatch(
+    call[0],
+    /inputs\.summary_on_empty/,
+    "the posting step must not read the raw input; only the normalized value has been validated"
+  );
+  // The description is where a reader learns what the input does not do.
+  const description = inputDescription("summary_on_empty");
+  assert.match(description, /exited 0/, "the description must say the review has to have exited 0");
+  assert.match(
+    description,
+    /resolve_outdated never runs on a zero-finding run/,
+    "the description must say how summary_on_empty interacts with resolve_outdated"
+  );
+}
+
 function testRunKeepsAgentAudienceAndLogFileByDefault() {
   const run = stepNamed("Run OpenCodeReview");
   assert.ok(run, "action.yml must retain the Run OpenCodeReview step");
@@ -2201,6 +2299,8 @@ const TESTS = [
   ["stream_progress defaults to false and describes [ocr] progress", testStreamProgressInputDefaultsToFalse],
   ["stream_progress validation accepts true/false case-insensitively", testValidateInputsValidatesStreamProgress],
   ["resolve_outdated validation fails fast on an unknown value", testValidateInputsValidatesResolveOutdated],
+  ["summary_on_empty validation fails fast on an unknown value", testValidateInputsValidatesSummaryOnEmpty],
+  ["Post review comments wires summary_on_empty", testPostReviewCommentsWiresSummaryOnEmpty],
   ["Run OpenCodeReview keeps --audience agent and the log file by default", testRunKeepsAgentAudienceAndLogFileByDefault],
   ["Run OpenCodeReview streams live progress when opted in", testRunStreamsProgressWhenOptedIn],
   ["llm_extra_body defaults to disabling thinking", testLlmExtraBodyDefaultDisablesThinking],
