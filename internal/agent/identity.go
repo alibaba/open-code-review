@@ -86,7 +86,7 @@ func ResolveIdentity(ctx context.Context, args Args) (*SealedInput, error) {
 func ResolveComparisonInput(ctx context.Context, args Args) (*diff.InputResolution, error) {
 	switch {
 	case args.Commit != "":
-		resolution, err := diff.NewCommitProvider(args.RepoDir, args.Commit, args.GitRunner).ResolveCommitComparison(ctx)
+		resolution, err := diff.NewCommitProvider(args.RepoDir, args.Commit, args.GitRunner).SetAutoFetch(args.AutoFetch).ResolveCommitComparison(ctx)
 		if err != nil {
 			return nil, err
 		}
@@ -100,7 +100,7 @@ func ResolveComparisonInput(ctx context.Context, args Args) (*diff.InputResoluti
 		if err != nil {
 			return nil, err
 		}
-		resolved := diff.NewProvider(args.RepoDir, from, head, args.GitRunner).ResolveInput(ctx)
+		resolved := diff.NewProvider(args.RepoDir, from, head, args.GitRunner).SetAutoFetch(args.AutoFetch).ResolveInput(ctx)
 		if resolved.ResolvedBase == "" {
 			return nil, fmt.Errorf("resolve merge-base between %q and %q", args.From, args.To)
 		}
@@ -115,7 +115,7 @@ func ResolveComparisonInput(ctx context.Context, args Args) (*diff.InputResoluti
 }
 
 func resolveCommitHead(ctx context.Context, args Args, ref string) (string, error) {
-	head := diff.NewCommitProvider(args.RepoDir, ref, args.GitRunner).ResolveInput(ctx).ResolvedHead
+	head := diff.NewCommitProvider(args.RepoDir, ref, args.GitRunner).SetAutoFetch(args.AutoFetch).ResolveInput(ctx).ResolvedHead
 	if head == "" {
 		return "", fmt.Errorf("resolve commit %q", ref)
 	}

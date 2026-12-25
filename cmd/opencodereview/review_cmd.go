@@ -56,6 +56,7 @@ type reviewOptions struct {
 	plan                    bool
 	noFilter                bool
 	preview                 bool
+	autoFetch               bool
 	analysis                bool
 	analysisMaxTokensBudget int
 }
@@ -159,8 +160,15 @@ func executeReviewContext(ctx context.Context, opts reviewOptions) (retErr error
 	}
 	applyCLIExcludes(cc, splitPaths(opts.excludes))
 
-	// Reject option injection before the first Git invocation.
-	if err := validateReviewRefs(cc.RepoDir, opts); err != nil {
+	// Reject option injection before the first Git invocation. With the
+	// opt-in --auto-fetch flag the shallow-clone recovery happens later in the
+	// diff provider, so only syntax is checked here; without it, validation is
+	// the pure local-only check it has always been.
+	if opts.autoFetch {
+		if err := validateReviewRefSyntax(opts); err != nil {
+			return err
+		}
+	} else if err := validateReviewRefs(cc.RepoDir, opts); err != nil {
 		return err
 	}
 
@@ -224,6 +232,7 @@ func executeReviewContext(ctx context.Context, opts reviewOptions) (retErr error
 	if snapshot != nil {
 		defer func() { retErr = errors.Join(retErr, snapshot.Close()) }()
 	}
+	refreshRecoveredCommitBackground(cc.RepoDir, &opts, codeTools.resolution)
 	if err := validateResumeIdentity(ctx, cc, opts, rt, resumeState, codeTools); err != nil {
 		return err
 	}
@@ -255,6 +264,7 @@ func executeReviewContext(ctx context.Context, opts reviewOptions) (retErr error
 
 	ag := agent.New(agent.Args{
 		AnalysisEnabled:       opts.analysis,
+		AutoFetch:             opts.autoFetch,
 		RepoDir:               cc.RepoDir,
 		From:                  opts.from,
 		To:                    opts.to,
@@ -502,6 +512,7 @@ func validateResumeIdentity(ctx context.Context, cc *commonContext, opts reviewO
 		SystemRule: cc.Resolver,
 		FileFilter: cc.FileFilter,
 		GitRunner:  cc.GitRunner,
+		AutoFetch:  opts.autoFetch,
 	}
 	if setup != nil {
 		args.SealedInput, args.WorkspaceSnapshot = setup.resolution, setup.snapshot
@@ -585,7 +596,9 @@ func requireGitRepo(dir string) error {
 	return nil
 }
 
-func validateReviewRefs(repoDir string, opts reviewOptions) error {
+// validateReviewRefSyntax rejects ref-option injection (#112) for any
+// --from/--to/--commit value. It is pure: no git invocations and no mutation.
+func validateReviewRefSyntax(opts reviewOptions) error {
 	refs := []struct {
 		flag string
 		ref  string
@@ -601,6 +614,30 @@ func validateReviewRefs(repoDir string, opts reviewOptions) error {
 		if strings.HasPrefix(item.ref, "-") {
 			return fmt.Errorf("%s value %q is not a valid git ref: refs must not start with '-'", item.flag, item.ref)
 		}
+	}
+	return nil
+}
+
+// validateReviewRefs rejects ref-option injection (#112): any --from/--to/
+// --commit value must be a real local commit ref and must not start with '-'.
+// It is local-only: recovery of missing refs/history in a shallow clone is an
+// explicit opt-in handled by the diff provider when --auto-fetch is set.
+func validateReviewRefs(repoDir string, opts reviewOptions) error {
+	if err := validateReviewRefSyntax(opts); err != nil {
+		return err
+	}
+	refs := []struct {
+		flag string
+		ref  string
+	}{
+		{"--from", opts.from},
+		{"--to", opts.to},
+		{"--commit", opts.commit},
+	}
+	for _, item := range refs {
+		if item.ref == "" {
+			continue
+		}
 		if out, err := runGitCmd(repoDir, "rev-parse", "--verify", "--end-of-options", item.ref+"^{commit}"); err != nil {
 			msg := strings.TrimSpace(string(out))
 			if msg != "" {
@@ -610,6 +647,19 @@ func validateReviewRefs(repoDir string, opts reviewOptions) error {
 		}
 	}
 	return nil
+}
+
+// refreshRecoveredCommitBackground re-reads the commit message after provider
+// recovery. With --auto-fetch a commit-mode ref may only have become resolvable
+// (and its message readable) after the early resolveBackground call, so without
+// this refresh the commit-message background would be silently dropped.
+func refreshRecoveredCommitBackground(repoDir string, opts *reviewOptions, resolution *diff.InputResolution) {
+	if opts.background != "" || opts.commit == "" || !opts.autoFetch || resolution == nil || resolution.ResolvedHead == "" {
+		return
+	}
+	if bg, err := resolveBackground(repoDir, "", "", resolution.ResolvedHead); err == nil {
+		opts.background = bg
+	}
 }
 
 func runPreviewContext(ctx context.Context, cc *commonContext, opts reviewOptions, out io.Writer) (retErr error) {
@@ -642,6 +692,7 @@ func runPreviewContext(ctx context.Context, cc *commonContext, opts reviewOption
 	}
 	preview, err := agent.Preview(ctx, agent.Args{
 		WorkspaceSnapshot: snapshot,
+		AutoFetch:         opts.autoFetch,
 		RepoDir:           cc.RepoDir,
 		From:              opts.from,
 		To:                opts.to,

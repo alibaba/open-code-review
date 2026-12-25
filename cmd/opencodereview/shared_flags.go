@@ -238,6 +238,7 @@ func registerReviewFlags(cmd *cobra.Command, opts *reviewOptions) {
 	cmd.RegisterFlagCompletionFunc("effort", completeEnum(template.EffortNames()...))
 	cmd.Flags().BoolVar(&opts.plan, "plan", false, "allow review planning when needed; OCR may skip it for some groups")
 	cmd.Flags().BoolVar(&opts.noFilter, "no-filter", false, "keep all review comments without LLM post-filtering")
+	cmd.Flags().BoolVar(&opts.autoFetch, "auto-fetch", false, "in a shallow clone, allow fetching missing review refs/history from the origin remote (opt-in network access)")
 	cmd.Flags().IntVar(&opts.analysisMaxTokensBudget, "analysis-max-tokens-budget", 0, "cap total input and output tokens for Analysis only (0 = unlimited)")
 	cmd.Flags().BoolVar(&opts.analysis, "analysis", false, "include Behavior, Impact, and maintainer decisions (workspace snapshot, commit, or range; text/json); incomplete Analysis warns without changing the Review exit status")
 	addPreviewFlag(cmd, &opts.preview)

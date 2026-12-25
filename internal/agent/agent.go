@@ -137,6 +137,11 @@ type Args struct {
 	// When nil, subprocesses are spawned without a global limit.
 	GitRunner *gitcmd.Runner
 
+	// AutoFetch allows the diff provider to recover missing refs/history in a
+	// shallow clone by fetching from the origin remote. Off by default: a
+	// shallow clone alone never implies permission to touch the network.
+	AutoFetch bool
+
 	// Session is an optional session history instance for collecting conversation records.
 	// When nil, a default one is created automatically with git branch auto-detected from repoDir.
 	Session *session.SessionHistory
@@ -596,14 +601,14 @@ func (a *Agent) newDiffProvider() *diff.Provider {
 
 	switch {
 	case commit != "":
-		return diff.NewCommitProvider(a.args.RepoDir, commit, a.args.GitRunner)
+		return diff.NewCommitProvider(a.args.RepoDir, commit, a.args.GitRunner).SetAutoFetch(a.args.AutoFetch)
 	case from != "" && to != "":
-		return diff.NewProvider(a.args.RepoDir, from, to, a.args.GitRunner)
+		return diff.NewProvider(a.args.RepoDir, from, to, a.args.GitRunner).SetAutoFetch(a.args.AutoFetch)
 	default:
 		if a.args.SealedInput != nil {
-			return diff.NewWorkspaceProviderWithBase(a.args.RepoDir, *a.args.SealedInput, a.args.GitRunner)
+			return diff.NewWorkspaceProviderWithBase(a.args.RepoDir, *a.args.SealedInput, a.args.GitRunner).SetAutoFetch(a.args.AutoFetch)
 		}
-		return diff.NewWorkspaceProvider(a.args.RepoDir, a.args.GitRunner)
+		return diff.NewWorkspaceProvider(a.args.RepoDir, a.args.GitRunner).SetAutoFetch(a.args.AutoFetch)
 	}
 }
 
