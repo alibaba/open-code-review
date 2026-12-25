@@ -115,7 +115,9 @@ func (r *Runner) executeToolCall(ctx context.Context, taskKey string, call llm.T
 		targets, scoped := ctx.Value(reviewTargetsKey{}).([]model.Diff)
 		batch, errMsg := tool.ParseCommentBatch(args, taskKey, len(targets) > 1)
 		comments := batch.Comments
-		if batch.Repair != nil {
+		if batch.Repair != nil && batch.Repair.WrappedSingle && !isUnambiguousFlatComment(call.Function.Arguments) {
+			errMsg = "Error: submit a single JSON object with a 'comments' array. Use unique field names in each finding."
+		} else if batch.Repair != nil {
 			// The model sees a plain success, so this warning is the only record
 			// that its `comments` violated the array schema — without it the
 			// repair would absorb an unbounded number of them unobserved.
