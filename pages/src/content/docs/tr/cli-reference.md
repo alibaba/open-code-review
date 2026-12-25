@@ -69,7 +69,7 @@ ocr review --commit HEAD | gh issue comment 123 --body-file -
 | `ocr scan`                                 | `ocr s`                                              | Git farkı gerektirmeden dosyaların tamamını tarar.                       |
 | `ocr rules check <file>`                   | —                                                    | Yola uygulanan kuralı ve kaynağını gösterir.                             |
 | `ocr config set <key> <value>`             | —                                                    | Ayarı `~/.opencodereview/config.json` dosyasına kaydeder.                |
-| `ocr config unset custom_providers.<name>` | —                                                    | Özel sağlayıcıyı siler; etkinse `provider`/`model` değerlerini temizler. |
+| `ocr config unset <key>`                   | —                                                    | Kayıtlı ayarı temizler veya özel sağlayıcıyı ya da MCP sunucusunu siler. |
 | `ocr config provider`                      | —                                                    | Etkileşimli sağlayıcı kurulumunu açar.                                   |
 | `ocr config model`                         | —                                                    | Etkileşimli model seçimini açar.                                         |
 | `ocr llm test`                             | —                                                    | Uç noktayı doğrulamak için küçük bir sohbet isteği gönderir.             |
@@ -543,7 +543,15 @@ ocr config model                           Interactive model selection
 ```
 
 - **`set`** — Tek ayarı etkileşimsiz yazar. `effort`, `low` / `medium` / `high` kabul eder ve her çalıştırmanın varsayılanını belirler; `--effort` tek çağrıda önceliklidir.
-- **`unset`** — Kayıtlı anahtarı temizler. `provider`, `max_tokens`, `effort`, `custom_providers.<name>` ve `mcp_servers.<name>` desteklenir. `effort` temizlenirse `medium` döner. Etkin sağlayıcı silinirse `provider` ve `model` temizlenir; yenisini `ocr config provider` ile seçin.
+- **`unset`** — `ocr config unset provider` etkin `provider` seçimini ve üst düzey `model` değerini temizler.
+  Ayrıca `max_tokens` veya `effort` (varsayılan: `medium`) ayarını sıfırlayabilir,
+  `custom_providers.<name>` ya da `mcp_servers.<name>` kaydını silebilirsiniz.
+  Etkin özel sağlayıcıyı silerseniz sağlayıcı ve model seçimi de temizlenir.
+  Tek bir istek ayarını kaldırmak için `llm.<field>` veya `providers.<name>.<field>` kullanın.
+  Desteklenen alanlar: `timeout_sec`, `max_retries`, `retry_codes`, `extra_body` ve `extra_headers`.
+  `providers` hem yerleşik hem de özel sağlayıcılarda çalışır. `custom_providers.<name>.<field>`
+  de kullanılabilir ancak `<name>.<field>` bir özel sağlayıcının adıyla tam olarak eşleşirse
+  o sağlayıcının kaydı tümüyle silinir.
 - **`provider`** — Etkileşimli kurulumu açar; ek argüman almaz. Etkileşimsiz kullanım: `ocr config set provider <name>`.
 - **`model`** — Etkileşimli model seçimini açar; ek argüman almaz. Etkileşimsiz kullanım: `ocr config set model <name>`.
 

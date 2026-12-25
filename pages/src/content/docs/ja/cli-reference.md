@@ -70,7 +70,7 @@ ocr review --commit HEAD | gh issue comment 123 --body-file -
 | `ocr scan`                             | `ocr s`                                              | Git diff を必要とせず、ファイル全体をスキャンします。                                                                   |
 | `ocr rules check <file>`               | —                                                    | あるファイルパスにどのルールが適用され、その出所はどこかを表示します。                                                  |
 | `ocr config set <key> <value>`         | —                                                    | 設定値を `~/.opencodereview/config.json` に永続化します。                                                               |
-| `ocr config unset <key>`               | —                                                    | 保存済みの設定値をクリアします（`provider`、`max_tokens`、`effort`、`custom_providers.<name>`、`mcp_servers.<name>`）。 |
+| `ocr config unset <key>`               | —                                                    | 保存済みの設定値をクリアするか、カスタムプロバイダーまたは MCP サーバーを削除します。                                   |
 | `ocr config provider`                  | —                                                    | 対話的なプロバイダー設定 TUI。                                                                                          |
 | `ocr config model`                     | —                                                    | 対話的な model 選択 TUI。                                                                                               |
 | `ocr llm test`                         | —                                                    | 短い chat リクエストを送信し、設定されたエンドポイントを検証します。                                                    |
@@ -590,7 +590,14 @@ ocr config model                           Interactive model selection
 ```
 
 - **`set`**: 非対話的に単一の設定値を書き込みます（例: `ocr config set effort high`）。
-- **`unset`**: 保存済みの設定値をクリアします。`provider`、`max_tokens`、`effort`、`custom_providers.<name>`、`mcp_servers.<name>` をサポートします。削除するものが現在有効なカスタムプロバイダーの場合、`provider` と `model` もクリアされます（`ocr config provider` を実行して再選択してください）。`ocr config unset effort` はデフォルトの `medium` プリセットに戻します。
+- **`unset`**: `ocr config unset provider` は現在選択されている `provider` とトップレベルの `model` をクリアします。
+  `max_tokens` や `effort`（デフォルトは `medium`）のリセット、`custom_providers.<name>` や
+  `mcp_servers.<name>` の削除もできます。使用中のカスタムプロバイダーを削除すると、上記の選択も解除されます。
+  リクエストの設定を 1 つだけ削除するには、`llm.<field>` または `providers.<name>.<field>` を使います。
+  対象のフィールドは `timeout_sec`、`max_retries`、`retry_codes`、`extra_body`、`extra_headers` です。
+  `providers` は組み込みプロバイダーとカスタムプロバイダーの両方に使えます。
+  `custom_providers.<name>.<field>` も使えますが、`<name>.<field>` がカスタムプロバイダー名と
+  完全に一致する場合は、そのプロバイダーのエントリ全体が削除されます。
 - **`provider`**: 対話的なプロバイダー設定 TUI を起動します（追加の引数なし。非対話的には `ocr config set provider <name>` を使用してください）。
 - **`model`**: 対話的な model 選択 TUI を起動します（追加の引数なし。非対話的には `ocr config set model <name>` を使用してください）。
 

@@ -11,7 +11,7 @@ sidebar:
 Файл конфигурации можно изменить тремя способами:
 
 - **Интерактивный TUI** — `ocr config provider` / `ocr config model` с пошаговыми меню.
-- **Командная строка** — `ocr config set <key> <value>`, удобно для скриптов и CI.
+- **Командная строка** — `ocr config set <key> <value>` и `ocr config unset <key>`, удобно для скриптов и CI.
 - **Редактирование вручную (не рекомендуется)** — напрямую изменить JSON-файл (при следующей записи через `ocr config set` его форматирование изменится).
 
 ## Настройка модели
@@ -428,6 +428,21 @@ ocr config set llm.max_retries 1
 ocr config set providers.openai.max_retries 1
 ocr config set custom_providers.my-gateway.max_retries 1
 ```
+
+Чтобы снова использовать лимит повторов по умолчанию в OCR, удалите сохранённое
+поле, а не задавайте фиксированное значение `5`. Остальные настройки, включая
+выбранную модель, сохранятся. Для встроенных и пользовательских провайдеров
+используйте префикс `providers`, чтобы случайно не удалить всю запись, если
+в имени провайдера есть точки.
+
+```bash
+ocr config unset llm.max_retries
+ocr config unset providers.openai.max_retries
+ocr config unset providers.my-gateway.max_retries
+```
+
+Так же можно удалить `timeout_sec`, `retry_codes`, `extra_body` и `extra_headers`.
+Если значение поля — объект или список, удаляется всё поле, а не отдельный элемент.
 
 ### Лимит запроса
 

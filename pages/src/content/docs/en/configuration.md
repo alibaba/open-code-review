@@ -14,7 +14,7 @@ Native commands such as `ocr review`, `ocr scan`, and `ocr viewer` support `OCR_
 You have three ways to edit the config:
 
 - **Interactive TUI** — `ocr config provider` / `ocr config model`, with guided menus.
-- **Command line** — `ocr config set <key> <value>`, ideal for scripts and CI.
+- **Command line** — `ocr config set <key> <value>` and `ocr config unset <key>`, ideal for scripts and CI.
 - **Manual edit (not recommended)** — the JSON file directly (it gets reformatted on the next `ocr config set` write).
 
 ## Configuring a model
@@ -409,6 +409,20 @@ ocr config set llm.max_retries 1
 ocr config set providers.openai.max_retries 1
 ocr config set custom_providers.my-gateway.max_retries 1
 ```
+
+To follow OCR's default retry limit again, remove the saved field instead of
+setting it to `5`. Other settings, including the selected model, stay in place.
+Use `providers` for either a built-in or a custom provider to avoid deleting a
+whole entry when provider names contain dots.
+
+```bash
+ocr config unset llm.max_retries
+ocr config unset providers.openai.max_retries
+ocr config unset providers.my-gateway.max_retries
+```
+
+The same syntax removes `timeout_sec`, `retry_codes`, `extra_body`, or
+`extra_headers`. For maps and lists, this removes the whole field.
 
 ### Prompt limit
 
