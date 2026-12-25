@@ -151,6 +151,7 @@ func executeScanContext(ctx context.Context, opts scanOptions) (retErr error) {
 		return err
 	}
 	applyCLIExcludes(cc, splitPaths(opts.excludes))
+	sessionRepoDir := resolveScanSessionRepoDir(cc.RepoDir, cc.IsGitRepo)
 
 	scanTpl, err := loadScanTemplate(opts.maxTools, opts.batch)
 	if err != nil {
@@ -174,7 +175,7 @@ func executeScanContext(ctx context.Context, opts scanOptions) (retErr error) {
 
 	}
 
-	resumeState, err := loadScanResumeState(cc.RepoDir, opts, scanPaths)
+	resumeState, err := loadScanResumeState(sessionRepoDir, opts, scanPaths)
 	if err != nil {
 		return err
 	}
@@ -214,6 +215,7 @@ func executeScanContext(ctx context.Context, opts scanOptions) (retErr error) {
 
 	ag := scan.NewAgent(scan.Args{
 		RepoDir:               cc.RepoDir,
+		SessionRepoDir:        sessionRepoDir,
 		Paths:                 scanPaths,
 		Template:              *scanTpl,
 		SystemRule:            cc.Resolver,
@@ -237,7 +239,7 @@ func executeScanContext(ctx context.Context, opts scanOptions) (retErr error) {
 		Resume:                resumeState,
 	})
 
-	closeRaw := bindRawWriter(rt.RawHolder, cc.RepoDir, ag.Session())
+	closeRaw := bindRawWriter(rt.RawHolder, sessionRepoDir, ag.Session())
 	defer closeRaw()
 
 	q := newQuietHandle(opts.outputFormat, opts.audience)

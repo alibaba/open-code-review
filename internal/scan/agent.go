@@ -43,7 +43,11 @@ const changeFilesScanLiteral = "(not applicable in full-scan mode)"
 // MaxFileSizeBytes overrides the default 2 MiB per-file size cap; it is
 // usually populated from ScanTemplate.MaxFileSizeBytes via scan_cmd.
 type Args struct {
-	RepoDir               string
+	RepoDir string
+	// SessionRepoDir keys the session file; defaults to RepoDir. Scan keeps
+	// RepoDir scoped to the invocation directory but stores sessions under
+	// the repository top level like review does.
+	SessionRepoDir        string
 	Paths                 []string // empty = whole repo
 	Template              template.ScanTemplate
 	SystemRule            rules.Resolver
@@ -135,8 +139,12 @@ func NewAgent(args Args) *Agent {
 		args.CommentCollector = tool.NewCommentCollector()
 	}
 	if args.Session == nil {
+		sessionRepoDir := args.SessionRepoDir
+		if sessionRepoDir == "" {
+			sessionRepoDir = args.RepoDir
+		}
 		gitBranch := args.GitRunner.CurrentBranch(context.Background(), args.RepoDir)
-		args.Session = session.New(args.RepoDir, gitBranch, args.Model, session.SessionOptions{
+		args.Session = session.New(sessionRepoDir, gitBranch, args.Model, session.SessionOptions{
 			ReviewMode:  session.ReviewModeFullScan,
 			ScanPaths:   args.Paths,
 			ResumedFrom: resumedFromSession(args.Resume),
