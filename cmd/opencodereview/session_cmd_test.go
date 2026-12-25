@@ -1037,6 +1037,116 @@ func TestRunSessionCompare_SameSessionTwice(t *testing.T) {
 	}
 }
 
+func TestRunSessionCompare_RunningReview(t *testing.T) {
+	t.Setenv("OCR_HOME", t.TempDir())
+	repo := t.TempDir()
+	opts := session.SessionOptions{ReviewMode: session.ReviewModeCommit, DiffCommit: "abc123"}
+	finding := model.LlmComment{Path: "a.go", Content: "still here"}
+	before := newCompareSession(t, repo, opts, []model.LlmComment{
+		finding, {Path: "b.go", Content: "pending"},
+	})
+	if err := before.Finalize(); err != nil {
+		t.Fatal(err)
+	}
+	after := newCompareSession(t, repo, opts, nil)
+	t.Cleanup(after.CloseUnfinished)
+	useCompareRepo(t, repo, false)
+	run := func() string {
+		t.Helper()
+		return captureStdout(t, func() {
+			if err := runSessionCompare(before.SessionID, after.SessionID); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+	if out := run(); !strings.Contains(out, "2 finding(s) awaiting a file verdict") ||
+		!strings.Contains(out, "=== Not reviewed (2) ===") {
+		t.Errorf("before the first response:\n%s", out)
+	}
+
+	sessionCompareJSON = true
+	compare := func() session.CompareResult {
+		t.Helper()
+		var result session.CompareResult
+		if err := json.Unmarshal([]byte(run()), &result); err != nil {
+			t.Fatal(err)
+		}
+		return result
+	}
+
+	got := compare()
+	if len(got.New) != 0 || len(got.Persisting) != 0 || len(got.Resolved) != 0 || len(got.NotReviewed) != 2 {
+		t.Errorf("before the first response: %+v", got)
+	}
+
+	after.RecordReviewItemReused("moved.go", "a.go", "moved.go", "fp-a", "parent", []model.LlmComment{
+		{Path: "moved.go", Content: finding.Content}, {Path: "moved.go", Content: "new"},
+	})
+	got = compare()
+	if len(got.Persisting) != 1 || got.Persisting[0].Path != "moved.go" || got.Persisting[0].Content != finding.Content ||
+		len(got.New) != 1 || got.New[0].Content != "new" || len(got.Resolved) != 0 ||
+		len(got.NotReviewed) != 1 || got.NotReviewed[0].Path != "b.go" {
+		t.Errorf("while b.go is pending: %+v", got)
+	}
+
+	after.RecordReviewItemDone("b.go", "b.go", "b.go", "fp-b", nil)
+	got = compare()
+	if len(got.Resolved) != 0 || len(got.NotReviewed) != 1 || got.NotReviewed[0].Path != "b.go" {
+		t.Errorf("empty checkpoint before final coverage: %+v", got)
+	}
+
+	after.SetFinalManifest(&session.RunManifest{
+		SchemaVersion: session.ManifestSchemaVersion,
+		Coverage: session.Coverage{
+			Reused:    []session.CoverageItem{{OldPath: "a.go", Path: "moved.go"}},
+			Completed: []session.CoverageItem{{Path: "b.go"}},
+		},
+	})
+	if err := after.Finalize(); err != nil {
+		t.Fatal(err)
+	}
+	got = compare()
+	if len(got.Persisting) != 1 || len(got.New) != 1 || len(got.NotReviewed) != 0 ||
+		len(got.Resolved) != 1 || got.Resolved[0].Path != "b.go" {
+		t.Errorf("after completion: %+v", got)
+	}
+}
+
+func TestRunSessionCompare_InterruptedReview(t *testing.T) {
+	t.Setenv("OCR_HOME", t.TempDir())
+	repo := t.TempDir()
+	useCompareRepo(t, repo, false)
+	opts := session.SessionOptions{ReviewMode: session.ReviewModeWorkspace}
+	before := newCompareSession(t, repo, opts, []model.LlmComment{
+		{Path: "a.go", Content: "still here"}, {Path: "a.go", Content: "missing"},
+		{Path: "b.go", Content: "pending"},
+	})
+	if err := before.Finalize(); err != nil {
+		t.Fatal(err)
+	}
+	after := newCompareSession(t, repo, opts, nil)
+	t.Cleanup(after.CloseUnfinished)
+	after.RecordReviewItemDone("moved.go", "a.go", "moved.go", "fp-a", []model.LlmComment{{Content: "still here"}})
+
+	check := func() string {
+		t.Helper()
+		out := captureStdout(t, func() {
+			if err := runSessionCompare(before.SessionID, after.SessionID); err != nil {
+				t.Fatal(err)
+			}
+		})
+		if !strings.Contains(out, "0 new, 1 persisting, 0 resolved") || !strings.Contains(out, "=== Not reviewed (2) ===") {
+			t.Errorf("unexpected verdicts:\n%s", out)
+		}
+		return out
+	}
+	check()
+	after.CloseUnfinished()
+	if out := check(); strings.Contains(out, "awaiting") {
+		t.Errorf("an interrupted review is no longer waiting:\n%s", out)
+	}
+}
+
 func TestRunSessionCompare_UnreviewedFilesAreNotResolved(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	repoDir := t.TempDir()

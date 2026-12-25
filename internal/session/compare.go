@@ -17,9 +17,48 @@ type CompareResult struct {
 	New        []model.LlmComment `json:"new"`
 	Persisting []model.LlmComment `json:"persisting"`
 	Resolved   []model.LlmComment `json:"resolved"`
-	// NotReviewed holds before-findings whose file the after run never looked
-	// at. They are not resolved: nobody re-checked them.
+	// NotReviewed holds unmatched findings without a verdict on their file.
 	NotReviewed []model.LlmComment `json:"not_reviewed"`
+}
+
+// CompareOptions describes the later session at the time its findings were read.
+// Use CheckpointComments.CompareOptions for recorded sessions: a manifest
+// alone cannot distinguish an unfinished review from a completed legacy run.
+type CompareOptions struct {
+	Manifest   *RunManifest
+	mode       string
+	unfinished bool
+	renamed    map[string]string
+}
+
+// CompareOptions uses a checkpoint only to recognize a finding that
+// reappeared under a new path. Absence still needs final coverage.
+func (r *CheckpointComments[T]) CompareOptions(mode string, running, aborted bool, manifest *RunManifest) CompareOptions {
+	opts := CompareOptions{Manifest: manifest, mode: mode, unfinished: running || aborted}
+	if opts.UnfinishedDiff() {
+		opts.renamed = make(map[string]string)
+		for _, g := range r.groups {
+			if len(g.comments) > 0 {
+				addRename(opts.renamed, g.oldPath, g.path)
+			}
+		}
+	}
+	return opts
+}
+
+// UnfinishedDiff reports a diff review with no end record. Losing the writer
+// lock changes liveness, but adds no evidence that a finding was resolved.
+func (opts CompareOptions) UnfinishedDiff() bool {
+	return opts.unfinished && opts.Manifest == nil && IsDiffReviewMode(opts.mode)
+}
+
+// IsDiffReviewMode identifies reviews that use per-diff checkpoints.
+func IsDiffReviewMode(mode string) bool {
+	switch mode {
+	case ReviewModeWorkspace, ReviewModeRange, ReviewModeCommit:
+		return true
+	}
+	return false
 }
 
 // Compare buckets the findings of an earlier run (before) against a later one
@@ -28,13 +67,15 @@ type CompareResult struct {
 // side is longer. Persisting carries the after copy, which has the current line
 // numbers.
 //
-// afterManifest supplies both the paths the after run actually reviewed and
-// any old-to-new path pairs recorded for renamed files. When it is nil - a
-// legacy session that recorded no manifest - every unmatched before-finding is
-// reported as resolved and paths are matched as recorded.
-func Compare(before, after []model.LlmComment, afterManifest *RunManifest) CompareResult {
-	reviewed := ReviewedPaths(afterManifest)
-	renamed := renamedPaths(afterManifest)
+// An unfinished diff review can report a match, but only its manifest
+// confirms coverage. Older sessions without a manifest retain their fallback.
+func Compare(before, after []model.LlmComment, opts CompareOptions) CompareResult {
+	reviewed := ReviewedPaths(opts.Manifest)
+	renamed := renamedPaths(opts.Manifest)
+	if opts.UnfinishedDiff() {
+		reviewed = map[string]bool{}
+		renamed = opts.renamed
+	}
 
 	pool := make(map[findingIdentity][]model.LlmComment, len(after))
 	for _, c := range after {
@@ -139,9 +180,8 @@ func sortFindings(findings []model.LlmComment) []model.LlmComment {
 	return findings
 }
 
-// ReviewedPaths returns the paths a run actually decided on, or nil when the run
-// recorded no manifest - nil tells Compare to treat every unmatched
-// before-finding as resolved.
+// ReviewedPaths returns the paths a run actually decided on, or nil when
+// there is no manifest.
 //
 // Completed and Reused are the only partitions that mean "the LLM's verdict on
 // this file is current": Reused carries a checkpoint forward from a resume
@@ -175,12 +215,15 @@ func renamedPaths(m *RunManifest) map[string]string {
 	paths := make(map[string]string)
 	for _, items := range [][]CoverageItem{cov.Completed, cov.Reused} {
 		for _, item := range items {
-			oldPath := normalizePath(item.OldPath)
-			newPath := normalizePath(item.Path)
-			if oldPath != "" && newPath != "" && oldPath != newPath {
-				paths[oldPath] = newPath
-			}
+			addRename(paths, item.OldPath, item.Path)
 		}
 	}
 	return paths
+}
+
+func addRename(paths map[string]string, oldPath, newPath string) {
+	oldPath, newPath = normalizePath(oldPath), normalizePath(newPath)
+	if oldPath != "" && newPath != "" && oldPath != newPath {
+		paths[oldPath] = newPath
+	}
 }

@@ -141,7 +141,7 @@ Findings are sorted into four buckets:
 | New | Only the later run reported it. |
 | Persisting | Both runs reported it. |
 | Resolved | Only the earlier run reported it, and the later run did review that file. |
-| Not reviewed | Only the earlier run reported it, and the later run never looked at that file. Nobody re-checked it, so it is not resolved. |
+| Not reviewed | Only the earlier run reported it, and the later run has no final verdict for the file. This includes diff reviews still running or interrupted without an end record. |
 
 One thing the page does differently: the CLI omits a bucket that came
 out empty, the page always prints all four. `Resolved (0)` is an

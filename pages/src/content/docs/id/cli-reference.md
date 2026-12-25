@@ -609,11 +609,16 @@ ocr session comments --severity critical,high --category bug,security <session-i
 
 ### `ocr session compare`
 
-Mengelompokkan temuan kedua sesi ke dalam empat kategori: **baru** (hanya
-di sesi sesudahnya), **masih ada** (di kedua sesi), **sudah ditangani**
-(hanya di sesi sebelumnya), dan **belum ditinjau** (temuan sesi sebelumnya
-berada dalam berkas yang tidak diperiksa oleh sesi sesudahnya, sehingga
-belum dihitung sebagai temuan yang sudah ditangani).
+Temuan yang hanya muncul di sesi berikutnya termasuk **baru**. Temuan di
+kedua sesi termasuk **masih ada**. Temuan lama tanpa pasangan masuk kategori
+**sudah ditangani** jika berkas sudah ditinjau, atau **belum ditinjau** jika
+belum ada keputusan untuk berkas itu.
+
+Jika peninjauan diff masih berjalan atau terhenti tanpa catatan akhir,
+temuan lama tanpa pasangan tetap **belum ditinjau**. Checkpoint yang selesai
+atau digunakan kembali dapat mencocokkan temuan meski nama berkas berubah.
+Sesi lama yang selesai tanpa manifes tetap menganggap temuan tanpa pasangan
+**sudah ditangani**.
 
 Temuan dicocokkan berdasarkan path, kategori, dan cuplikan bermasalah,
 sehingga temuan yang hanya bergeser ke baris lain tetap dihitung sebagai

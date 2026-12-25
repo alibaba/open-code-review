@@ -534,10 +534,16 @@ ocr session comments --severity critical,high --category bug,security <session-i
 
 ### `ocr session compare` {#ocr-session-compare}
 
-Agrupa os apontamentos de duas sessões em quatro grupos: **new** (só na sessão
-posterior), **persisting** (nas duas), **resolved** (só na sessão
-anterior) e **not reviewed** (na sessão anterior, em arquivos que a sessão posterior
-nunca olhou, então não são contados como resolvidos).
+Os apontamentos que só aparecem na sessão posterior são **new**. Os que
+aparecem nas duas são **persisting**. Um apontamento anterior sem par é
+**resolved** se a sessão posterior revisou o arquivo, ou **not reviewed**
+se não há um veredito para o arquivo.
+
+Se a revisão do diff estiver em curso ou tiver sido interrompida sem um
+registro de término, os apontamentos sem par permanecem em **not reviewed**.
+Checkpoints concluídos ou reutilizados permitem reconhecer o mesmo apontamento
+após uma renomeação. Em sessões antigas concluídas sem manifesto, os
+apontamentos sem par continuam em **resolved**.
 
 Os apontamentos são comparados pelo caminho, pela categoria e pelo trecho problemático, e não pelos números
 de linha, então um apontamento que só desceu no arquivo continua contando como

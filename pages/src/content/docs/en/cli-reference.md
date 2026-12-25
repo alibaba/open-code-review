@@ -540,10 +540,14 @@ ocr session comments --severity critical,high --category bug,security <session-i
 
 ### `ocr session compare`
 
-Groups the findings of two sessions into four buckets: **new** (only in the
-after session), **persisting** (in both), **resolved** (only in the before
-session) and **not reviewed** (in the before session, in files the after
-session never looked at, so they are not counted as resolved).
+Findings only in the later session are **new**. Findings in both are
+**persisting**. An earlier finding with no match is **resolved** if the
+later session reviewed the file, or **not reviewed** if it lacks a verdict.
+
+If a diff review is running or was interrupted without an end record,
+unmatched findings stay **not reviewed**. Completed or reused checkpoints
+can already match a finding across a rename. Completed legacy sessions
+without a manifest still count unmatched findings as **resolved**.
 
 Findings are matched on path, category and the offending snippet, not on line
 numbers, so a finding that only moved down the file still counts as

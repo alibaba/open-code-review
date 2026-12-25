@@ -89,7 +89,7 @@ Uzun listelerde (**File breakdown**, **Files Reviewed**, **Session Tasks**, **Co
 | New | Yalnızca sonraki çalıştırma bildirdi. |
 | Persisting | İki çalıştırma da bildirdi. |
 | Resolved | Yalnızca önceki çalıştırma bildirdi; sonraki çalıştırma o dosyayı inceledi. |
-| Not reviewed | Yalnızca önceki çalıştırma bildirdi; sonraki çalıştırma o dosyayı hiç incelemedi. Yeniden kontrol edilmediği için çözülmüş sayılmaz. |
+| Not reviewed | Yalnızca önceki oturum bildirdi ve sonraki oturumda dosya hakkında nihai karar yok. Devam eden veya bitiş kaydı olmadan kesilen fark incelemeleri de buna dahildir. |
 
 CLI boş grupları atlar; sayfa dördünü de gösterir. `Resolved (0)` da bir sonuçtur; kaybolan bölüm bozuk sayfa izlenimi yaratabilir.
 

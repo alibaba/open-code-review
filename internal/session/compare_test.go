@@ -37,9 +37,41 @@ func TestCompareKeepsIdentityFieldsSeparate(t *testing.T) {
 	before := cmt("a.go", 1, "bug", "x.go|bug|value", "before")
 	after := cmt("a.go|bug|x.go", 2, "bug", "value", "after")
 
-	got := Compare([]model.LlmComment{before}, []model.LlmComment{after}, nil)
+	got := Compare([]model.LlmComment{before}, []model.LlmComment{after}, CompareOptions{})
 	if len(got.Persisting) != 0 || !reflect.DeepEqual(got.New, []model.LlmComment{after}) || !reflect.DeepEqual(got.Resolved, []model.LlmComment{before}) {
 		t.Fatalf("distinct findings sharing a delimiter-joined key were conflated: %+v", got)
+	}
+}
+
+func TestCompareRunning(t *testing.T) {
+	before := []model.LlmComment{cmt("a.go", 1, "bug", "old()", "old")}
+	covered := reviewedManifest(CoverageItem{Path: "a.go"})
+	var checkpoints CheckpointComments[model.LlmComment]
+	for _, tt := range []struct {
+		name, mode       string
+		running, aborted bool
+		manifest         *RunManifest
+		wantResolved     int
+		wantNotReviewed  int
+	}{
+		{"range", ReviewModeRange, true, false, nil, 0, 1},
+		{"workspace", ReviewModeWorkspace, true, false, nil, 0, 1},
+		{"commit", ReviewModeCommit, true, false, nil, 0, 1},
+		{"interrupted", ReviewModeCommit, false, true, nil, 0, 1},
+		{"manifest wins", ReviewModeCommit, true, false, covered, 1, 0},
+		{"scan", ReviewModeFullScan, true, false, nil, 1, 0},
+		{"interrupted scan", ReviewModeFullScan, false, true, nil, 1, 0},
+		{"unknown mode", "", true, false, nil, 1, 0},
+		{"completed legacy", ReviewModeCommit, false, false, nil, 1, 0},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			opts := checkpoints.CompareOptions(tt.mode, tt.running, tt.aborted, tt.manifest)
+			got := Compare(before, nil, opts)
+			if len(got.Resolved) != tt.wantResolved || len(got.NotReviewed) != tt.wantNotReviewed {
+				t.Fatalf("resolved = %d, not reviewed = %d, want %d and %d",
+					len(got.Resolved), len(got.NotReviewed), tt.wantResolved, tt.wantNotReviewed)
+			}
+		})
 	}
 }
 
@@ -263,7 +295,7 @@ func TestCompare(t *testing.T) {
 				}
 				manifest = &RunManifest{Coverage: Coverage{Completed: items}}
 			}
-			got := Compare(tt.before, tt.after, manifest)
+			got := Compare(tt.before, tt.after, CompareOptions{Manifest: manifest})
 			want := map[string][]string{
 				"new":          tt.wantNew,
 				"persisting":   tt.wantPersisting,
@@ -310,8 +342,8 @@ func TestCompare_SortedOrderIsStableAcrossInputOrder(t *testing.T) {
 	}
 	shuffled := []model.LlmComment{before[1], before[2], before[0]}
 
-	first := ids(Compare(before, nil, nil).Resolved)
-	second := ids(Compare(shuffled, nil, nil).Resolved)
+	first := ids(Compare(before, nil, CompareOptions{}).Resolved)
+	second := ids(Compare(shuffled, nil, CompareOptions{}).Resolved)
 	if !reflect.DeepEqual(first, second) {
 		t.Fatalf("order depends on input: %v vs %v", first, second)
 	}
@@ -333,7 +365,7 @@ func TestCompare_SortBreaksTiesOnSnippet(t *testing.T) {
 	// tie-break shows up within a handful of repetitions.
 	for i := range 50 {
 		var got []string
-		for _, c := range Compare(nil, after, nil).New {
+		for _, c := range Compare(nil, after, CompareOptions{}).New {
 			got = append(got, c.ExistingCode)
 		}
 		if !reflect.DeepEqual(got, want) {

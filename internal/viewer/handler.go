@@ -180,12 +180,13 @@ func handleCompare(w http.ResponseWriter, r *http.Request, root, repo string) {
 		return
 	}
 
-	bv, err := LoadSession(root, repo, before)
+	var beforeItems, afterItems session.CheckpointComments[*ReviewComment]
+	bv, err := loadSession(root, repo, before, &beforeItems)
 	if err != nil {
 		http.Error(w, fmt.Sprintf("Failed to load session: %v", err), http.StatusNotFound)
 		return
 	}
-	av, err := LoadSession(root, repo, after)
+	av, err := loadSession(root, repo, after, &afterItems)
 	if err != nil {
 		http.Error(w, fmt.Sprintf("Failed to load session: %v", err), http.StatusNotFound)
 		return
@@ -205,13 +206,8 @@ func handleCompare(w http.ResponseWriter, r *http.Request, root, repo string) {
 		return
 	}
 
-	// Same call shape as the CLI: the after manifest supplies reviewed paths and
-	// old-to-new mappings for renamed files.
-	result := session.Compare(
-		toLlmComments(bv.Comments),
-		toLlmComments(av.Comments),
-		av.Summary.RunManifest,
-	)
+	opts := afterItems.CompareOptions(av.Summary.ReviewMode, av.Summary.Running, av.Summary.Aborted, av.Summary.RunManifest)
+	result := session.Compare(toLlmComments(bv.Comments), toLlmComments(av.Comments), opts)
 
 	name := filepath.Base(av.Summary.CWD)
 	if name == "." || name == "" {
