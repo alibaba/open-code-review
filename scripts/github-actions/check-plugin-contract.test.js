@@ -439,24 +439,10 @@ function testAbsoluteDeclaredPathIsRejected() {
 }
 
 function testCheckPluginDeclarationsHappyPath() {
-  const { errors, warnings } = checkPluginDeclarations([CODEX_SPEC], () => ({
+  const { errors } = checkPluginDeclarations([CODEX_SPEC], () => ({
     skills: "./skills/",
   }));
   assert.deepStrictEqual(errors, []);
-  assert.deepStrictEqual(warnings, []);
-}
-
-function testUnverifiedBaseAlwaysWarnsButNeverBlocks() {
-  // An assumption the check cannot validate must be stated on every run rather
-  // than passing silently, but it must not fail the build either.
-  const spec = { ...CODEX_SPEC, unverifiedBase: "spec not checked." };
-  const { errors, warnings } = checkPluginDeclarations([spec], () => ({
-    skills: "./skills/",
-  }));
-  assert.deepStrictEqual(errors, []);
-  assert.strictEqual(warnings.length, 1);
-  assert.ok(/UNVERIFIED resolution base \(plugin-root\)/.test(warnings[0].message));
-  assert.ok(/spec not checked\./.test(warnings[0].message));
 }
 
 function testRealCursorManifestResolvesFromThePluginRoot() {
@@ -467,16 +453,14 @@ function testRealCursorManifestResolvesFromThePluginRoot() {
   const cursor = PLUGIN_DECLARATIONS.find((d) => d.host === "Cursor");
   assert.ok(cursor, "expected a Cursor declaration");
   assert.strictEqual(cursor.base, "plugin-root");
-  assert.strictEqual(cursor.unverifiedBase, undefined);
   const raw = fs.readFileSync(path.join(__dirname, "..", "..", cursor.file), "utf8");
   const manifest = JSON.parse(raw);
   assert.ok(
     !String(manifest.skills).split("/").includes(".."),
     `Cursor manifest paths must not contain "..", got ${manifest.skills}`
   );
-  const { errors, warnings } = checkPluginDeclarations([cursor], () => manifest);
+  const { errors } = checkPluginDeclarations([cursor], () => manifest);
   assert.deepStrictEqual(errors, []);
-  assert.deepStrictEqual(warnings, []);
 }
 
 function testRealKimiEntriesResolveFromTheRepoRoot() {
@@ -1230,7 +1214,6 @@ function main_() {
   testResolveDeclaredPath();
   testAbsoluteDeclaredPathIsRejected();
   testCheckPluginDeclarationsHappyPath();
-  testUnverifiedBaseAlwaysWarnsButNeverBlocks();
   testRealCursorManifestResolvesFromThePluginRoot();
   testRealKimiEntriesResolveFromTheRepoRoot();
   testCheckPluginDeclarationsCatchesDrift();

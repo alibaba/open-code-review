@@ -509,21 +509,10 @@ function resolveDeclaredPath(manifestFile, base, value) {
 
 // Compare each declared field against its expected target.
 // specs: PLUGIN_DECLARATIONS entries; readJson(file) -> object | null.
-// Returns { errors, warnings }, both [{ file, message }]. A spec carrying
-// `unverifiedBase` always contributes a warning, so an assumption the check
-// cannot validate is stated on every run instead of passing silently.
+// Returns { errors }, as [{ file, message }].
 function checkPluginDeclarations(specs, readJson) {
   const errors = [];
-  const warnings = [];
   for (const spec of specs) {
-    if (spec.unverifiedBase) {
-      warnings.push({
-        file: spec.file,
-        message:
-          `${spec.file} declares \`${spec.field}\` against an UNVERIFIED ` +
-          `resolution base (${spec.base}). ${spec.unverifiedBase}`,
-      });
-    }
     const json = readJson(spec.file);
     if (json === null) {
       errors.push({
@@ -558,7 +547,7 @@ function checkPluginDeclarations(specs, readJson) {
       });
     }
   }
-  return { errors, warnings };
+  return { errors };
 }
 
 // The schema identifier an Agent Plugins 1.0 manifest MUST declare (spec §5.2).
@@ -993,7 +982,6 @@ function runLinksCheck({
 // BLOCKING. Returns a process exit code (0 ok, 1 on a contract violation).
 function runManifestsCheck({ repoRoot = process.cwd() } = {}) {
   const errors = [];
-  const warnings = [];
   let checked = 0;
 
   // Marketplace entries -> plugin directories.
@@ -1080,7 +1068,6 @@ function runManifestsCheck({ repoRoot = process.cwd() } = {}) {
     readJsonOrNull(repoRoot, file)
   );
   errors.push(...declared.errors);
-  warnings.push(...declared.warnings);
   checked += PLUGIN_DECLARATIONS.length;
 
   // Agent Plugins 1.0 manifests -> the fixed skills/ layout they imply.
@@ -1165,15 +1152,11 @@ function runManifestsCheck({ repoRoot = process.cwd() } = {}) {
   }
 
   for (const err of errors) emitError(err.file, err.message, err.line);
-  for (const warn of warnings) emitWarning(warn.file, warn.message, warn.line);
 
   if (errors.length === 0) {
     console.log(
       `Plugin manifest check passed: ${checked} declared path(s) and ` +
-        `manifest(s) resolve to real, non-empty targets` +
-        (warnings.length
-          ? `, with ${warnings.length} unverified-assumption warning(s).`
-          : ".")
+        `manifest(s) resolve to real, non-empty targets.`
     );
     return 0;
   }
