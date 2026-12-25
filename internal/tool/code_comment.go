@@ -84,7 +84,8 @@ func (p *CodeCommentProvider) Execute(_ context.Context, args map[string]any) (s
 // schema violation, not a change to the findings: a repair is accepted only when
 // no recovered value looks cut short.
 func ParseCommentsWithPath(args map[string]any, defaultPath string) (comments []model.LlmComment, repair *CommentRepair, errMsg string) {
-	return parseCommentsInner(args, defaultPath)
+	batch, errMsg := ParseCommentBatch(args, defaultPath, false)
+	return batch.Comments, batch.Repair, errMsg
 }
 
 // ParseComments extracts LlmComment entries from tool call arguments without writing
@@ -94,13 +95,19 @@ func ParseCommentsWithPath(args map[string]any, defaultPath string) (comments []
 // today. A future caller that starts carrying real traffic should switch to
 // ParseCommentsWithPath rather than inherit silent repairs.
 func ParseComments(args map[string]any) ([]model.LlmComment, string) {
-	comments, _, errMsg := parseCommentsInner(args, "")
+	comments, _, errMsg := ParseCommentsWithPath(args, "")
 	return comments, errMsg
 }
 
-func parseCommentsInner(args map[string]any, defaultPath string) ([]model.LlmComment, *CommentRepair, string) {
+type CommentBatch struct {
+	Comments     []model.LlmComment
+	Repair       *CommentRepair
+	InvalidPaths int
+}
+
+func ParseCommentBatch(args map[string]any, taskKey string, multiFile bool) (CommentBatch, string) {
+	var batch CommentBatch
 	var rawComments []any
-	var repair *CommentRepair
 	if arr, ok := args["comments"].([]any); ok && len(arr) > 0 {
 		rawComments = arr
 	} else if s, ok := args["comments"].(string); ok && s != "" {
@@ -113,18 +120,17 @@ func parseCommentsInner(args map[string]any, defaultPath string) ([]model.LlmCom
 				// phrasing is what leads the model to regenerate the batch,
 				// while naming the schema violation instead makes it resend the
 				// same broken string.
-				return nil, nil, fmt.Sprintf("Error: failed to parse 'comments' JSON string: %v", err)
+				return batch, fmt.Sprintf("Error: failed to parse 'comments' JSON string: %v", err)
 			}
 			rawComments = entries
-			repair = rep
+			batch.Repair = rep
 		}
 	}
 	if len(rawComments) == 0 {
 		raw, _ := json.Marshal(args)
-		return nil, nil, fmt.Sprintf("Error: 'comments' array is required. Got args: %s", string(raw))
+		return batch, fmt.Sprintf("Error: 'comments' array is required. Got args: %s", string(raw))
 	}
 
-	var comments []model.LlmComment
 	for _, raw := range rawComments {
 		obj, ok := raw.(map[string]any)
 		if !ok {
@@ -151,20 +157,22 @@ func parseCommentsInner(args map[string]any, defaultPath string) ([]model.LlmCom
 		if severity, ok := obj["severity"].(string); ok {
 			cm.Severity = normalizeCodeCommentSeverity(severity)
 		}
-		if pathVal, ok := obj["path"].(string); ok && pathVal != "" {
-			cm.Path = normalizeCommentPath(pathVal)
-		}
-		if cm.Path == "" {
-			cm.Path = normalizeCommentPath(defaultPath)
-		}
-
-		if cm.Path == "" || cm.Content == "" {
+		if cm.Content == "" {
 			continue
 		}
-
-		comments = append(comments, cm)
+		rawPath, provided := obj["path"]
+		pathValue, _ := rawPath.(string)
+		cm.Path = normalizeCommentPath(pathValue)
+		if cm.Path == "" && !multiFile {
+			cm.Path = normalizeCommentPath(taskKey)
+		}
+		if cm.Path == "" && (provided || !multiFile) {
+			batch.InvalidPaths++
+			continue
+		}
+		batch.Comments = append(batch.Comments, cm)
 	}
-	return comments, repair, ""
+	return batch, ""
 }
 
 func normalizeCommentPath(p string) string {

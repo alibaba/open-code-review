@@ -15,7 +15,7 @@ flowchart TD
     B["<b>bootstrap</b><br/><span style='font-size:0.85em'>Resolve LLM endpoint (config → env → rc files)<br/>Load template, tool registry, system rules</span>"]
     C["<b>diff provider</b><br/><span style='font-size:0.85em'>git diff / ls-files / show — produce []model.Diff<br/>Modes: Workspace · Commit · Range</span>"]
     D["<b>filter & rules</b><br/><span style='font-size:0.85em'>6-gate filter (selection.go) — drop binaries, secret paths,<br/>excluded paths, unsupported extensions. Pick rule per file.</span>"]
-    D2["<b>语义文件分组</b><br/><span style='font-size:0.85em'>本地分组，或结合变更线索请求模型一次<br/>每组最多 10 个文件</span>"]
+    D2["<b>语义文件分组</b><br/><span style='font-size:0.85em'>本地决定分组，必要时参考模型建议<br/>每组最多 10 个文件</span>"]
     E["<b>subtask dispatch</b><br/><span style='font-size:0.85em'>For every group in parallel (concurrency=N):<br/>Plan phase (optional) → Main loop × rounds → Comments</span>"]
     F["<b>output writer</b><br/><span style='font-size:0.85em'>Synchronous line-resolution & review-filter; renders text<br/>or JSON depending on --format / --audience.</span>"]
 
@@ -97,7 +97,13 @@ per-file 过滤，并由 `default_path` 排除：`vendor/pkg/x.go` 报告为
 
 默认情况下，OCR 在本地对 2–3 个文件分组。增删合计不足 200 行时通常合并评审；达到 200 行时，保留强关联文件组，其余文件分别评审。待评审文件至少有 4 个且本地无法确定分组时，`GROUPING_TASK` 最多发送一次请求，提供完整的文件编号列表和可选的变更线索，不发送补丁正文。
 
-模型调用一次 `submit_review_groups`，提交失败则使用本地方案。每个文件恰好归属一组。`groupingAnalysis.validate` 仅在超过每组 10 个文件或预估提示词预算时拆分模型提案。
+模型调用一次 `submit_review_groups`，建议哪些文件相互关联，最终分组由本地算法决定。例如，模型可以在两条建议中分别将同一个 API 定义文件与不同的调用方配对。即使建议有重叠，本地算法对每对文件也只计一次。请求失败时，仍用同一算法分组，只是不再参考模型建议。
+
+分组不明确时，OCR 优先匹配源码与测试、头文件与实现文件，再考虑直接引用，以及变更的声明与调用之间可能存在的联系。只有当两组之间的每一对文件都有直接关联证据，或在同一条模型建议中出现时，才能合并这两组。两个调用方不必因为使用同一个 API 就一起评审。
+
+如果两组各自的增删行数都达到 `GROUPING_BUNDLE_LINE_THRESHOLD`（默认 200 行），则至少还需要一条本地识别出的直接关联。`groupingAnalysis.validate` 检查每组是否超过 10 个文件，以及渲染后的提示词是否超出预算。
+
+每个文件只由一个组负责评审。OCR 还可以根据本地识别出的跨组关联，为每组提供最多两个其他组的文件作为只读上下文。这部分内容不超过 800 个 token，也不超过提示词预算的 10%。补丁过大时只提供路径，不截取部分 diff。预算不足时，规划和主评审阶段都会先移除这部分上下文，再考虑移除评审计划或跳过评审。无论是通过 `code_comment` 提交评论，还是跨文件重定位评论，目标都必须是本组负责的文件。
 
 ## 每组子任务：plan + main
 
@@ -244,7 +250,7 @@ if countMessagesTokens(messages) > tokenLimit {
 
 | Key | 用途 |
 |---|---|
-| `GROUPING_TASK` | 把变更文件聚成语义相关的组。 |
+| `GROUPING_TASK` | 建议哪些变更文件相互关联。 |
 | `PLAN_TASK` | plan 阶段——产出清单。 |
 | `MAIN_TASK` | main 评审循环——发出 `code_comment` 调用。 |
 | `MEMORY_COMPRESSION_TASK` | 摘要 compress 区。 |
@@ -260,6 +266,7 @@ if countMessagesTokens(messages) > tokenLimit {
 |---|---|
 | `{{system_rule}}` | 从四层链解析出的规则正文。 |
 | `{{change_files}}` | 本次变更中**不属于当前组**的其他文件的状态 + 路径。 |
+| `{{related_changes}}` | 其他组提供的可选只读上下文，不属于本组的评审目标。 |
 | `{{diffs}}` | 当前组内所有文件的 diff，逐个包在 `<file>` 元素中，整体放在 `<review_files>` 里。 |
 | `{{file_list}}` | 带编号的路径、状态和 `+/-` 行数。可选提示包括文件关系、符号名和配置键名，不包含配置值。 |
 | `{{plan_guidance}}` | plan 阶段的输出，plan 被跳过时移除。 |
@@ -316,11 +323,8 @@ Web UI（`ocr viewer`）直接读这些文件——没有数据库，只有 appe
   `(URL, token, model)` 三元组，OCR 以非零码退出，而非猜测。
 - **子 agent 失败被隔离，不重试。** 一个失败的组产生一条警告；其余继续。重试
   属于包裹它的 CI 流水线，而非 agent。
-- **跨文件推理以组为边界。** 同一语义组内的文件共享一个 LLM 对话，因此 agent
-  可以直接在它们之间推理。*其他*组的文件只能通过 `file_read_diff` /
-  `code_search` 工具调用触达，不共享上下文，其中的发现也禁止作为评论目标——
-  `main_task` prompt 指示模型仅将上下文工具用于理解，并忽略在给定 diff 之外
-  出现的问题。
+- **评论仅限本组文件。** 同组文件共享一个 LLM 对话。agent 可以参考来自其他组的只读上下文，
+  也可以通过 `file_read_diff` 和 `code_search` 查阅文件。这两种方式都不会扩大本组可评论的范围。
 
 这些选择让运行**按组确定性**，并让成本可预测。
 

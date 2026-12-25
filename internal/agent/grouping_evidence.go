@@ -6,6 +6,7 @@ package agent
 import (
 	"context"
 	"fmt"
+	"path"
 	"regexp"
 	"slices"
 	"strings"
@@ -31,8 +32,9 @@ const (
 )
 
 type nameOccurrence struct {
-	index int
-	side  changeSide
+	index          int
+	side           changeSide
+	defines, calls bool
 }
 
 type sharedChange struct {
@@ -55,11 +57,105 @@ func usefulSymbol(name string) bool {
 	return true
 }
 
-func changedNames(patch string) map[string]changeSide {
-	names := make(map[string]changeSide)
+// Track the two sides separately: a deleted opener cannot hide added code.
+type multilineState struct {
+	end, possibleEnd string
+	next             int
+}
+
+func (state *multilineState) beginHunk(start, count int) {
+	if count == 0 {
+		start++
+	}
+	if start != state.next {
+		state.possibleEnd, state.end = state.end, ""
+	}
+	state.next = start + count
+}
+
+func (state *multilineState) skip(line, ext string) bool {
+	if state.possibleEnd != "" {
+		closing := strings.TrimSpace(line) == state.possibleEnd
+		state.possibleEnd = ""
+		if closing {
+			return true
+		}
+	}
+	tokens := evidenceTokens(ext)
+	ambiguous := state.end != ""
+	for line != "" {
+		if state.end != "" {
+			before, rest, closed := strings.Cut(line, state.end)
+			if !closed {
+				return true
+			}
+			if state.end == "`" && tokens == scriptToken && (len(before)-len(strings.TrimRight(before, `\`)))%2 == 1 {
+				line = rest
+				continue
+			}
+			state.end, line = "", rest
+			continue
+		}
+		span := tokens.FindStringIndex(line)
+		if span == nil {
+			break
+		}
+		marker := line[span[0]:span[1]]
+		line = line[span[1]:]
+		if marker == commentPrefix(ext) || (ext == ".php" && marker == "#" && !strings.HasPrefix(line, "[")) {
+			return ambiguous
+		}
+		switch marker {
+		case "/*":
+			state.end = "*/"
+		case "`", `"""`, "'''":
+			state.end = marker
+		case "*/":
+		default:
+			continue
+		}
+		ambiguous = true
+	}
+	return ambiguous
+}
+
+const (
+	jsRegexAtom    = `(?:\\.|[^*/\\\[]|\[(?:\\.|[^\]\\])*\])`
+	jsRegexLiteral = `(?:=>|[=(,:!\[]|\breturn)\s*/` + jsRegexAtom + `(?:` + jsRegexAtom + `|\*)*/`
+)
+
+var (
+	commonTokens      = "`|" + multilineDelimiter.String() + `|\\[\\/]|//|#|"(?:[^"\\]|\\.)*"`
+	evidenceToken     = regexp.MustCompile(commonTokens + `|'(?:[^'\\]|\\.)*'`)
+	rustToken         = regexp.MustCompile(commonTokens + `|'(?:[^'\\]|\\.)'`)
+	scriptToken       = regexp.MustCompile(jsRegexLiteral + "|" + evidenceToken.String())
+	declarationPrefix = regexp.MustCompile(`^(?:(?:export |default |async |pub )*(?:function|func(?:\s*\([^()]+\))?|def|fn|fun)|(?:public|protected|private)(?:\s+[\w.<>\[\]?]+)*)\s+$`)
+)
+
+func evidenceTokens(ext string) *regexp.Regexp {
+	switch ext {
+	case ".rs":
+		return rustToken
+	case ".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts":
+		return scriptToken
+	default:
+		return evidenceToken
+	}
+}
+
+func changedSymbols(patch, ext string) map[string]nameOccurrence {
+	names := make(map[string]nameOccurrence)
+	var old, current multilineState
 	for _, hunk := range diff.ParseHunks(patch) {
+		old.beginHunk(hunk.OldStart, hunk.OldCount)
+		current.beginHunk(hunk.NewStart, hunk.NewCount)
 		for _, line := range hunk.Lines {
-			if line.Type == diff.HunkContext || len(line.Content) > 4096 {
+			if len(line.Content) > 4096 {
+				return nil
+			}
+			skipOld := line.Type != diff.HunkAdded && old.skip(line.Content, ext)
+			skipNew := line.Type != diff.HunkDeleted && current.skip(line.Content, ext)
+			if line.Type == diff.HunkContext || skipOld || skipNew {
 				continue
 			}
 			side := addedSide
@@ -83,9 +179,19 @@ func changedNames(patch string) map[string]changeSide {
 				if !strings.ContainsAny(name, "_ABCDEFGHIJKLMNOPQRSTUVWXYZ") && !strings.HasPrefix(tail, "(") {
 					continue
 				}
-				if len(names) < maxEvidenceNames || names[name] != 0 {
-					names[name] |= side
+				occ, seen := names[name]
+				if !seen && len(names) >= maxEvidenceNames {
+					continue
 				}
+				occ.side |= side
+				if side == addedSide && strings.HasPrefix(tail, "(") {
+					if declarationPrefix.MatchString(code[:span[0]]) {
+						occ.defines = true
+					} else {
+						occ.calls = true
+					}
+				}
+				names[name] = occ
 			}
 		}
 	}
@@ -109,9 +215,15 @@ func namePostings(ctx context.Context, diffs []model.Diff) map[string][]nameOccu
 		if remaining < 0 {
 			return nil
 		}
-		for name, side := range changedNames(file.Diff) {
+		// Filter before building shared rows, so data files cannot suppress a code relationship.
+		ext := strings.ToLower(path.Ext(file.NewPath))
+		if commentPrefix(ext) == "" {
+			continue
+		}
+		for name, occurrence := range changedSymbols(file.Diff, ext) {
 			if usefulSymbol(name) && len(postings[name]) <= maxEvidenceFanout {
-				postings[name] = append(postings[name], nameOccurrence{index, side})
+				occurrence.index = index
+				postings[name] = append(postings[name], occurrence)
 			}
 		}
 	}

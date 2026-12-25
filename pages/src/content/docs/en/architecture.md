@@ -17,7 +17,7 @@ flowchart TD
     B["<b>bootstrap</b><br/><span style='font-size:0.85em'>Resolve LLM endpoint (config → env → rc files)<br/>Load template, tool registry, system rules</span>"]
     C["<b>diff provider</b><br/><span style='font-size:0.85em'>git diff / ls-files / show — produce []model.Diff<br/>Modes: Workspace · Commit · Range</span>"]
     D["<b>filter & rules</b><br/><span style='font-size:0.85em'>6-gate filter (selection.go) — drop binaries, secret paths,<br/>excluded paths, unsupported extensions. Pick rule per file.</span>"]
-    D2["<b>Semantic file grouping</b><br/><span style='font-size:0.85em'>Local grouping or one LLM request with diff hints<br/>Up to 10 files per group</span>"]
+    D2["<b>Semantic file grouping</b><br/><span style='font-size:0.85em'>Local grouping with optional LLM suggestions<br/>Up to 10 files per group</span>"]
     E["<b>subtask dispatch</b><br/><span style='font-size:0.85em'>For every group in parallel (concurrency=N):<br/>Plan phase (optional) → Main loop × rounds → Comments</span>"]
     F["<b>output writer</b><br/><span style='font-size:0.85em'>Synchronous line-resolution & review-filter; renders text<br/>or JSON depending on --format / --audience.</span>"]
 
@@ -108,7 +108,13 @@ the full algorithm.
 
 By default, OCR groups two or three files locally. It usually combines them if additions and deletions total fewer than 200 lines. At 200 lines or more, it keeps strong links together and reviews the remaining files separately. With four or more files, OCR can still resolve clear groups locally. If the grouping is ambiguous, `GROUPING_TASK` can send the complete numbered file list and optional change evidence once, without patches.
 
-The model calls `submit_review_groups` once. Failure keeps the local groups. Each file belongs to exactly one group. `groupingAnalysis.validate` splits proposals only to respect the ten-file cap or estimated prompt budget.
+The model calls `submit_review_groups` once to suggest sets of related files. The local planner decides the final groups. For example, two suggested sets can each include the same API definition and a different caller. The planner counts each file pair at most once, even when suggestions overlap. If the request fails, it runs the same algorithm without model suggestions.
+
+For ambiguous changes, the planner prioritizes source/test and header/source pairs, then direct references and possible changed declaration/call links. It merges two groups only if every file pair across the boundary has direct evidence or a common suggestion. Two consumers of the same API need not be reviewed together.
+
+If both groups reach `GROUPING_BUNDLE_LINE_THRESHOLD` (default 200 changed lines) independently, the planner also requires at least one direct local link. `groupingAnalysis.validate` checks the ten-file cap and rendered prompt budget.
+
+Each file has one owner. A group may also receive up to two related files as read-only evidence, selected from local links across group boundaries. This block is limited to 800 tokens and at most 10% of the prompt budget. A large patch becomes a path reference, not a partial diff. The plan and main prompts drop the block if necessary before dropping plan guidance or skipping a review. `code_comment` and cross-file relocation can only file findings on the group's own targets.
 
 ## Per-group subtask: plan + main
 
@@ -308,7 +314,7 @@ grouping — see `groupingAnalysis.validate` above.
 
 | Key | Purpose |
 |---|---|
-| `GROUPING_TASK` | Bundles the changed files into semantic groups. |
+| `GROUPING_TASK` | Suggests relationships between changed files. |
 | `PLAN_TASK` | Planning phase — produces a checklist. |
 | `MAIN_TASK` | Main review loop — emits `code_comment` calls. |
 | `MEMORY_COMPRESSION_TASK` | Summarises the compress zone. |
@@ -326,6 +332,7 @@ per-group:
 |---|---|
 | `{{system_rule}}` | The rule bodies resolved from the four-layer chain, merged across the group's files. |
 | `{{change_files}}` | Status + path of every changed file in the PR *outside* this group. |
+| `{{related_changes}}` | Optional read-only evidence from other groups, outside the review targets. |
 | `{{diffs}}` | The group's diffs, one XML element per file. |
 | `{{plan_guidance}}` | Output of the plan phase, or removed when plan is skipped or on rounds 2+. |
 | `{{confirmed_comments}}` | Findings confirmed by earlier review rounds (empty on round 1). |
@@ -390,14 +397,10 @@ A few decisions are deliberately manual:
 - **Sub-agent failures are isolated, not retried.** One failing group
   produces a warning; the rest continue. Retries belong in the wrapping
   CI pipeline, not the agent.
-- **Cross-file reasoning is bounded by the group.** Files in the same
-  semantic group share one LLM conversation, so the agent can reason
-  across them directly. Files in *other* groups are reachable only
-  through `file_read_diff` / `code_search` tool calls, not shared
-  context, and findings in them are off-limits as comment targets — the
-  `main_task` prompt instructs the model to use context tools for
-  understanding only, and to ignore issues that surface outside the
-  diffs it was given.
+- **Comments stay within the group.** Files in a group share one LLM
+  conversation. The agent can use read-only context from other groups or
+  look up files with `file_read_diff` and `code_search`. Neither changes
+  which files the group can comment on.
 
 These choices keep the run **deterministic per-group** and keep cost
 predictable.

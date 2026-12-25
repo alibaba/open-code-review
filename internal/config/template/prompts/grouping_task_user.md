@@ -2,4 +2,4 @@
 
 {{file_list}}
 
-Submit all groups using `submit_review_groups`.
+Submit the related file sets using `submit_review_groups`.

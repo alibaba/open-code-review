@@ -6,6 +6,7 @@ package agent
 import (
 	"cmp"
 	"context"
+	"go/token"
 	"path"
 	"regexp"
 	"slices"
@@ -15,9 +16,14 @@ import (
 	"github.com/alibaba/open-code-review/internal/model"
 )
 
+// Kinds order the evidence; they are not additive confidence scores.
+type affinityKind uint8
+
 const (
-	weakAffinity   = 45
-	strongAffinity = 80
+	weakAffinity affinityKind = iota + 1
+	contractAffinity
+	referenceAffinity
+	companionAffinity
 )
 
 type filePair struct{ left, right int }
@@ -28,7 +34,7 @@ func pair(left, right int) filePair {
 
 type affinityEdge struct {
 	filePair
-	score   int
+	kind    affinityKind
 	reason  string
 	reverse bool
 }
@@ -70,6 +76,22 @@ func profile(name string) fileProfile {
 	return info
 }
 
+func uniqueDefinition(name string, caller fileProfile, occurrences []nameOccurrence, profiles []fileProfile) int {
+	private := caller.ext == ".go" && !token.IsExported(name)
+	definition := -1
+	for _, candidate := range occurrences {
+		file := profiles[candidate.index]
+		if !candidate.defines || file.ext != caller.ext || (private && file.dir != caller.dir) {
+			continue
+		}
+		if definition >= 0 {
+			return -1
+		}
+		definition = candidate.index
+	}
+	return definition
+}
+
 func affinityGraph(ctx context.Context, files []model.Diff, profiles []fileProfile, postings map[string][]nameOccurrence) []affinityEdge {
 	if len(files) > maxEvidenceFiles {
 		return nil
@@ -91,21 +113,28 @@ func affinityGraph(ctx context.Context, files []model.Diff, profiles []fileProfi
 		indexUnique(basenames, path.Base(file.NewPath), id)
 	}
 	links := make(map[filePair]affinityEdge)
-	record := func(from, to, score int, reason string) {
+	record := func(from, to int, kind affinityKind, reason string) {
 		key := pair(from, to)
 		edge := links[key]
-		if reason != "" && (edge.reason == "" || score > edge.score) {
+		if reason != "" && (edge.reason == "" || kind > edge.kind) {
 			edge.reason, edge.reverse = reason, from != key.left
 		}
-		edge.filePair, edge.score = key, max(score, edge.score)
+		edge.filePair, edge.kind = key, max(kind, edge.kind)
 		links[key] = edge
 	}
 	shared := make(map[filePair]int)
-	for _, occurrences := range postings {
+	for name, occurrences := range postings {
 		if len(occurrences) > maxEvidenceFanout {
 			continue
 		}
 		for offset, left := range occurrences {
+			if left.calls {
+				definition := uniqueDefinition(name, profiles[left.index], occurrences, profiles)
+				if definition >= 0 && left.index != definition {
+					key := pair(left.index, definition)
+					record(key.left, key.right, contractAffinity, "shares a possible definition/call link with")
+				}
+			}
 			for _, right := range occurrences[offset+1:] {
 				if left.side != addedSide|removedSide || right.side != addedSide|removedSide {
 					shared[pair(left.index, right.index)]++
@@ -115,23 +144,23 @@ func affinityGraph(ctx context.Context, files []model.Diff, profiles []fileProfi
 	}
 	for key, count := range shared {
 		if count >= 2 {
-			record(key.left, key.right, 55, "")
+			record(key.left, key.right, weakAffinity, "")
 		}
 	}
-	resolvePath := func(id int, name string, include, module bool) (int, int) {
+	resolvePath := func(id int, name string, include, module bool) (int, affinityKind) {
 		info := profiles[id]
 		relative := strings.HasPrefix(name, "./") || strings.HasPrefix(name, "../")
 		if include || relative {
 			local := path.Join(info.dir, name)
 			if other, ok := paths[local]; ok {
 				if include || module {
-					return other, strongAffinity
+					return other, referenceAffinity
 				}
 				return other, weakAffinity
 			}
 			if module && (info.ext == ".ts" || info.ext == ".tsx") && strings.HasSuffix(local, ".js") {
 				if other, ok := paths[strings.TrimSuffix(local, ".js")+".ts"]; ok && shared[pair(id, other)] > 0 {
-					return other, strongAffinity
+					return other, referenceAffinity
 				}
 			}
 			if relative {
@@ -164,13 +193,13 @@ func affinityGraph(ctx context.Context, files []model.Diff, profiles []fileProfi
 				switch {
 				case info.ext == peer.ext && info.test != peer.test:
 					if info.dir == peer.dir || (len(matches) == 2 && shared[key] > 0) {
-						record(id, other, 85, "forms a test/source pair with")
+						record(id, other, companionAffinity, "forms a test/source pair with")
 					} else {
 						record(id, other, weakAffinity, "may form a test/source pair with")
 					}
 				case info.dir == peer.dir && info.stem == peer.stem && info.header != peer.header:
 					if slices.Contains([]string{".c", ".cpp", ".cc", ".cxx"}, info.ext) || slices.Contains([]string{".c", ".cpp", ".cc", ".cxx"}, peer.ext) {
-						record(id, other, 85, "forms a header/source pair with")
+						record(id, other, companionAffinity, "forms a header/source pair with")
 					}
 				}
 			}
@@ -198,9 +227,9 @@ func affinityGraph(ctx context.Context, files []model.Diff, profiles []fileProfi
 						continue
 					}
 					module := moduleReference(info.ext, code[:match[0]], code[match[1]:])
-					other, score := resolvePath(id, code[match[2]:match[3]], include, module)
+					other, kind := resolvePath(id, code[match[2]:match[3]], include, module)
 					if other >= 0 && other != id {
-						record(id, other, score, "mentions a file matching")
+						record(id, other, kind, "mentions a file matching")
 					}
 				}
 			}
@@ -217,7 +246,7 @@ func affinityGraph(ctx context.Context, files []model.Diff, profiles []fileProfi
 		return 1
 	}
 	slices.SortFunc(edges, func(left, right affinityEdge) int {
-		return cmp.Or(right.score-left.score, distance(left)-distance(right),
+		return cmp.Or(cmp.Compare(right.kind, left.kind), distance(left)-distance(right),
 			shared[right.filePair]-shared[left.filePair], left.left-right.left, left.right-right.right)
 	})
 	return edges
