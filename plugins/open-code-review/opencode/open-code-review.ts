@@ -781,7 +781,7 @@ type V2Transform<Definition> = (register: (editor: { add(definition: Definition)
 interface V2Context {
   location: { directory: string }
   session: {
-    get(input: { sessionID: string }): Promise<{ location: { directory: string }; subpath?: string | undefined }>
+    get(input: { sessionID: string }): Promise<unknown>
     prompt(input: { sessionID: string; text: string; delivery: V2Delivery }): Promise<unknown>
   }
   tool: {
@@ -793,7 +793,7 @@ interface V2Context {
     }>
   }
   command: {
-    list(): Promise<{ data: readonly { name: string }[] }>
+    list(): Promise<unknown>
     transform: V2Transform<{
       name: string
       description: string
@@ -804,13 +804,22 @@ interface V2Context {
 
 async function resolveSessionCwd(ctx: V2Context, sessionID: string): Promise<string> {
   try {
-    const session = await ctx.session.get({ sessionID })
-    const directory = session.location.directory
-    const subpath = session.subpath
-    return subpath === undefined || subpath === "" ? directory : join(directory, subpath)
+    const session = await ctx.session.get({ sessionID }) as unknown
+    const record = typeof session === "object" && session !== null ? (session as Record<string, unknown>) : undefined
+    const direct = typeof record?.directory === "string" ? (record.directory as string) : undefined
+    if (direct) return direct
+    const location = typeof record?.location === "object" && record.location !== null
+      ? (record.location as Record<string, unknown>)
+      : undefined
+    const directory = typeof location?.directory === "string" ? (location.directory as string) : undefined
+    if (directory) {
+      const subpath = typeof record?.subpath === "string" && record.subpath.length > 0 ? (record.subpath as string) : undefined
+      return subpath ? join(directory, subpath) : directory
+    }
   } catch {
-    return ctx.location.directory
+    // Fall back to the plugin's loaded location.
   }
+  return ctx.location.directory
 }
 
 async function setupV2(ctx: V2Context): Promise<void> {
@@ -902,8 +911,26 @@ async function setupV2(ctx: V2Context): Promise<void> {
 
   // Like the V1 `??=` guards above, never override commands the user
   // already defined under the same names.
-  const registeredCommands = await ctx.command.list()
-  const commandNames = new Set(registeredCommands.data.map((command) => command.name))
+  let commandNames = new Set<string>()
+  try {
+    const registeredCommands = await ctx.command.list() as unknown
+    const root = typeof registeredCommands === "object" && registeredCommands !== null
+      ? (registeredCommands as Record<string, unknown>)
+      : undefined
+    const items = Array.isArray(registeredCommands)
+      ? registeredCommands
+      : Array.isArray(root?.data)
+        ? root.data
+        : Array.isArray(root?.items)
+          ? root.items
+          : []
+    for (const item of items) {
+      const name = typeof item === "object" && item !== null ? (item as Record<string, unknown>).name : undefined
+      if (typeof name === "string" && name.length > 0) commandNames.add(name)
+    }
+  } catch {
+    // If command listing fails, proceed and only add commands; duplicates are avoided by naming.
+  }
 
   await ctx.command.transform((editor) => {
     // Text-only prompts, matching the V1 $ARGUMENTS templates: spreading the
