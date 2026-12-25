@@ -243,11 +243,49 @@ class BuildReviewInputTest(unittest.TestCase):
                 ri = build([], **extra)
                 self.assertEqual(ri["message"], "OpenCodeReview: " + expected_detail)
 
-    def test_partial_status_with_inline_comments_still_posts_them(self):
-        ri = build([comment()], status="partial")
+    def test_partial_status_with_inline_comments_warns_above_findings(self):
+        ri = build([comment()], status="partial", summary={"files_reviewed": 3},
+                   message="Review partially complete: 1 finding(s); 2 of 5 selected item(s) failed.")
         self.assertIn("comments", ri)
-        self.assertIn("1 issue(s)", ri["message"])
-        self.assertNotIn("\u26a0", ri["message"])
+        self.assertEqual(len(ri["comments"]["main.go"]), 1)
+        msg = ri["message"]
+        self.assertTrue(msg.startswith("\u26a0\ufe0f **OpenCodeReview (partial)**: "))
+        self.assertIn("2 of 5 selected item(s) failed", msg)
+        self.assertIn("OpenCodeReview found 1 issue(s) in 3 file(s) reviewed; "
+                      "1 posted as inline comment(s).", msg)
+        self.assertLess(msg.index("\u26a0"), msg.index("OpenCodeReview found"))
+
+    def test_failed_status_with_inline_comments_warns_and_folds_cleanly(self):
+        ri = build([comment()], status="failed", summary={"files_reviewed": 2},
+                   message="Review failed (timeout): 1 finding(s); 2 of 2 selected item(s) failed.")
+        self.assertIn("comments", ri)
+        self.assertTrue(ri["message"].startswith("\u26a0\ufe0f **OpenCodeReview (failed)**"))
+        self.assertIn("1 posted as inline comment(s).", ri["message"])
+        folded = pr.fold_comments(ri)
+        self.assertTrue(folded["message"].startswith("\u26a0"))
+        self.assertNotIn("posted as inline", folded["message"])
+        self.assertIn("findings follow:", folded["message"])
+
+    def test_incomplete_with_inline_comments_missing_or_all_clear_message(self):
+        payloads = [
+            {"status": "partial"},
+            {"status": "failed", "message": "Looks good to me."},
+            {"status": "partial", "message": "No comments generated. Looks good to me."},
+        ]
+        for extra in payloads:
+            with self.subTest(extra=extra):
+                ri = build([comment()], **extra)
+                self.assertIn("comments", ri)
+                self.assertTrue(ri["message"].startswith("\u26a0"))
+                self.assertIn("status=" + extra["status"], ri["message"])
+                self.assertNotIn("looks good", ri["message"].lower())
+
+    def test_complete_status_with_inline_comments_keeps_summary(self):
+        ri = build([comment()], status="complete", summary={"files_reviewed": 3},
+                   message="Review complete: 1 finding(s) across 3 selected item(s).")
+        self.assertEqual(ri["message"],
+                         "OpenCodeReview found 1 issue(s) in 3 file(s) reviewed; "
+                         "1 posted as inline comment(s).")
 
 
 class StripXssiTest(unittest.TestCase):
