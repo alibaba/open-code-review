@@ -526,6 +526,26 @@ func TestCommitDiffSurvivesExternalDiffTool(t *testing.T) {
 	}
 }
 
+func TestCommitDiffIgnoresPatchInCommitMessage(t *testing.T) {
+	repo := initRepoWithChange(t)
+	runGitTest(t, repo, "config", "format.pretty", "format:%B")
+	runGitTest(t, repo, "add", "sample.txt")
+	runGitTest(t, repo, "commit", "-q", "-m", "Include a patch example", "-m", `diff --git a/example.go b/example.go
+--- a/example.go
++++ b/example.go
+@@ -1 +1 @@
+-old
++new`)
+
+	diffs, err := NewCommitProvider(repo, "HEAD", gitcmd.New(0)).GetDiff(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(diffs) != 1 || diffs[0].NewPath != "sample.txt" {
+		t.Fatalf("expected only the actual change to sample.txt, got %+v", diffs)
+	}
+}
+
 func TestCommitDiffTreatsOptionLikeRefAsRevision(t *testing.T) {
 	repo := initRepoWithChange(t)
 	pagerPath := filepath.Join(repo, "pwn.sh")
