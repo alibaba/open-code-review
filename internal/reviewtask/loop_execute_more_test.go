@@ -407,14 +407,26 @@ func TestReviewTargetsConstrainCommentCollection(t *testing.T) {
 		if msg := submit(`{"comments":[{"path":"context.go","content":"bad"}]}`); !strings.Contains(msg, "Error:") {
 			t.Fatalf("context accepted: %s", msg)
 		}
+		if msg := submit(`{"comments":[{"path":"owned.go,with,comma.go","content":"bad","existing_code":"real target"}]}`); !strings.Contains(msg, "Error:") {
+			t.Fatalf("explicit path matching the group key was treated as omitted: %s", msg)
+		}
 		if msg := submit(`{"comments":[{"path":"owned.go","content":"good","existing_code":"real target"},{"path":"comma.go","content":"bad"}]}`); !strings.Contains(msg, "not saved") {
 			t.Fatalf("mixed batch: %s", msg)
+		}
+		if msg := submit(`{"comments":[{"path":"with,comma.go","content":"valid"},{"path":"","content":"bad","existing_code":"real target"}]}`); !strings.Contains(msg, "not saved") {
+			t.Fatalf("invalid explicit path was silently dropped: %s", msg)
 		}
 		if msg := submit(`{"comments":[{"content":"omitted path","existing_code":"real target"}]}`); msg != tool.CommentSucceed {
 			t.Fatalf("lost unique owner: %s", msg)
 		}
-		if got := r.CollectPendingComments(); len(got) != 2 || got[0].Path != "with,comma.go" || got[1].Path != "with,comma.go" || got[0].Content == "bad" || got[1].Content == "bad" {
-			t.Fatalf("collection or relocation escaped the owner group: %+v", got)
+		got := r.CollectPendingComments()
+		if len(got) != 3 {
+			t.Fatalf("unexpected comments: %+v", got)
+		}
+		for _, comment := range got {
+			if comment.Path != "with,comma.go" || comment.Content == "bad" {
+				t.Fatalf("collection or relocation escaped the owner group: %+v", got)
+			}
 		}
 	}
 }
@@ -429,7 +441,7 @@ func TestOwnedCommentsRenameAndMissingPath(t *testing.T) {
 		return &other
 	}})
 	batch := []model.LlmComment{{Path: owned.OldPath}, {Path: other.OldPath}, {Path: "group"}}
-	got := r.ownedComments(batch, []model.Diff{owned}, "group")
+	got := r.ownedComments(batch, []model.Diff{owned})
 	if len(got) != 1 || got[0].Path != owned.NewPath {
 		t.Fatalf("incorrectly applied ownership to rename: %+v", got)
 	}

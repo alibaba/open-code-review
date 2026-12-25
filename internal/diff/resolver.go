@@ -87,7 +87,7 @@ func RelocateAcrossFiles(cm *model.LlmComment, diffs []model.Diff) (string, bool
 
 	for i := range diffs {
 		d := &diffs[i]
-		if d.NewPath == cm.Path || d.OldPath == cm.Path {
+		if cm.Path != "" && (d.NewPath == cm.Path || d.OldPath == cm.Path) {
 			continue
 		}
 		probe := *cm

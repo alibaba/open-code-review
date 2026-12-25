@@ -6,6 +6,7 @@ package agent
 import (
 	"cmp"
 	"context"
+	"go/token"
 	"path"
 	"regexp"
 	"slices"
@@ -75,6 +76,22 @@ func profile(name string) fileProfile {
 	return info
 }
 
+func uniqueDefinition(name string, caller fileProfile, occurrences []nameOccurrence, profiles []fileProfile) int {
+	private := caller.ext == ".go" && !token.IsExported(name)
+	definition := -1
+	for _, candidate := range occurrences {
+		file := profiles[candidate.index]
+		if !candidate.defines || file.ext != caller.ext || (private && file.dir != caller.dir) {
+			continue
+		}
+		if definition >= 0 {
+			return -1
+		}
+		definition = candidate.index
+	}
+	return definition
+}
+
 func affinityGraph(ctx context.Context, files []model.Diff, profiles []fileProfile, postings map[string][]nameOccurrence) []affinityEdge {
 	if len(files) > maxEvidenceFiles {
 		return nil
@@ -106,24 +123,17 @@ func affinityGraph(ctx context.Context, files []model.Diff, profiles []fileProfi
 		links[key] = edge
 	}
 	shared := make(map[filePair]int)
-	for _, occurrences := range postings {
+	for name, occurrences := range postings {
 		if len(occurrences) > maxEvidenceFanout {
 			continue
 		}
-		definition := -1
-		for _, occurrence := range occurrences {
-			if occurrence.defines {
-				if definition != -1 {
-					definition = -1
-					break
-				}
-				definition = occurrence.index
-			}
-		}
 		for offset, left := range occurrences {
-			if definition >= 0 && left.index != definition && left.calls && profiles[left.index].ext == profiles[definition].ext {
-				key := pair(left.index, definition)
-				record(key.left, key.right, contractAffinity, "shares a possible definition/call link with")
+			if left.calls {
+				definition := uniqueDefinition(name, profiles[left.index], occurrences, profiles)
+				if definition >= 0 && left.index != definition {
+					key := pair(left.index, definition)
+					record(key.left, key.right, contractAffinity, "shares a possible definition/call link with")
+				}
 			}
 			for _, right := range occurrences[offset+1:] {
 				if left.side != addedSide|removedSide || right.side != addedSide|removedSide {

@@ -68,6 +68,39 @@ func TestBidirectionalContractHints(t *testing.T) {
 	}
 }
 
+func TestGroupingContractScope(test *testing.T) {
+	for _, sample := range []struct {
+		name, symbol, caller, extra string
+		linked                      bool
+	}{
+		{"private across packages", "normalize", "b/handler.go", "", false},
+		{"private within package", "normalize", "a/handler.go", "", true},
+		{"private in separate packages", "normalize", "a/handler.go", "b/other.go", true},
+		{"exported across packages", "ReadRecord", "b/handler.go", "", true},
+		{"other language", "ReadRecord", "a/handler.go", "other.py", true},
+		{"ambiguous definition", "ReadRecord", "a/handler.go", "b/other.go", false},
+	} {
+		test.Run(sample.name, func(test *testing.T) {
+			declaration := "@@ -0,0 +1 @@\n+func " + sample.symbol + "() {}"
+			files := []model.Diff{
+				{NewPath: "a/service.go", Diff: declaration, Insertions: 201},
+				{NewPath: sample.caller, Diff: "@@ -0,0 +1 @@\n+" + sample.symbol + "()", Insertions: 201},
+			}
+			if sample.extra != "" {
+				if strings.HasSuffix(sample.extra, ".py") {
+					declaration = "@@ -0,0 +1 @@\n+def " + sample.symbol + "(): pass"
+				}
+				files = append(files, model.Diff{NewPath: sample.extra, Diff: declaration})
+			}
+			plan := analyzeGrouping(test.Context(), files, 10000)
+			groups := plan.resolve(nil, 200)
+			if slices.Equal(groups[0].Indices, []int{0, 1}) != sample.linked || (plan.relatedContext([]int{1}) != "") != sample.linked {
+				test.Fatalf("groups=%v edges=%v, want link=%t", groups, plan.edges, sample.linked)
+			}
+		})
+	}
+}
+
 func TestMultilineEvidenceSides(t *testing.T) {
 	text := "@@ -1,4 +1,4 @@\n-/*\n+func ClientCall() {}\n-OldPrivate()\n+var text = `\n-*/\n+NewPrivate()\n-OldCall()\n+`\n@@ -20 +20 @@\n-OldName()\n+NewName()"
 	got := changedNames(text)

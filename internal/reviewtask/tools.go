@@ -27,7 +27,7 @@ func WithReviewTargets(ctx context.Context, targets []model.Diff) context.Contex
 	return context.WithValue(ctx, reviewTargetsKey{}, targets)
 }
 
-func (r *Runner) ownedComments(comments []model.LlmComment, targets []model.Diff, taskKey string) []model.LlmComment {
+func (r *Runner) ownedComments(comments []model.LlmComment, targets []model.Diff) []model.LlmComment {
 	owns := func(path string) bool {
 		return slices.ContainsFunc(targets, func(d model.Diff) bool { return d.NewPath == path })
 	}
@@ -35,8 +35,7 @@ func (r *Runner) ownedComments(comments []model.LlmComment, targets []model.Diff
 	for _, cm := range comments {
 		switch {
 		case owns(cm.Path):
-		case cm.Path == taskKey:
-			// An omitted path defaults to the task key. Recover it only from a unique excerpt.
+		case cm.Path == "":
 			if _, ok := diff.RelocateAcrossFiles(&cm, targets); !ok {
 				continue
 			}
@@ -113,23 +112,24 @@ func (r *Runner) executeToolCall(ctx context.Context, taskKey string, call llm.T
 		telemetry.PrintToolCallStarted(t.Name(), args)
 		_, toolSpan := telemetry.StartToolSpan(ctx, t.Name())
 
-		comments, repair, errMsg := tool.ParseCommentsWithPath(args, taskKey)
-		if repair != nil {
+		targets, scoped := ctx.Value(reviewTargetsKey{}).([]model.Diff)
+		batch, errMsg := tool.ParseCommentBatch(args, taskKey, len(targets) > 1)
+		comments := batch.Comments
+		if batch.Repair != nil {
 			// The model sees a plain success, so this warning is the only record
 			// that its `comments` violated the array schema — without it the
 			// repair would absorb an unbounded number of them unobserved.
-			r.RecordWarning("comment_args_repaired", taskKey, repair.Message())
+			r.RecordWarning("comment_args_repaired", taskKey, batch.Repair.Message())
 		}
 		// Report failure so the model can retry instead of assuming its findings were saved.
 		if errMsg == "" && len(comments) == 0 {
 			errMsg = tool.CommentNoneUsableMsg
 		}
-		targets, scoped := ctx.Value(reviewTargetsKey{}).([]model.Diff)
 		result := tool.CommentSucceed
 		if scoped && errMsg == "" {
-			original := len(comments)
-			comments = r.ownedComments(comments, targets, taskKey)
-			const outside = "Comments outside this group's review files were not saved."
+			original := len(comments) + batch.InvalidPaths
+			comments = r.ownedComments(comments, targets)
+			const outside = "Comments with invalid paths or paths outside this group's review files were not saved."
 			if len(comments) == 0 {
 				errMsg = "Error: " + outside
 			} else if len(comments) != original {
@@ -186,13 +186,6 @@ func (r *Runner) executeToolCall(ctx context.Context, taskKey string, call llm.T
 						if len(msgs) > 0 {
 							fs := r.deps.Session.GetOrCreateFileSession(cm.Path)
 							rlRec := fs.AppendTaskRecord(session.ReLocationTask, msgs)
-							// FilePath is cm.Path so it cannot drift from the file
-							// session opened above — that join is what the report
-							// needs. Reading it from the comment rather than from
-							// taskKey is what makes this correct for a grouped
-							// review: taskKey is only the comment's fallback path,
-							// so a group of several files resolves each of its
-							// comments under the file the comment names.
 							rlCtx := llm.ContextWithSessionKey(rctx,
 								llm.SessionTaskKey(r.deps.Session.SessionID, string(session.ReLocationTask), cm.Path))
 							reqCtx := r.RequestContext(rlCtx, cm.Path, session.ReLocationTask, rlRec.RequestNo)
