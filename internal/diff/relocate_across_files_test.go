@@ -125,3 +125,111 @@ func TestRelocateAcrossFiles_SkipsOwnFileAndEmptyInputs(t *testing.T) {
 		t.Fatal("empty diff set: expected no hit")
 	}
 }
+
+const deletedDiff = `diff --git a/src/legacy.c b/src/legacy.c
+deleted file mode 100644
+--- a/src/legacy.c
++++ /dev/null
+@@ -1,2 +0,0 @@
+-void legacy_cleanup(void) {}
+-int legacy_flag = 1;
+`
+
+func TestRelocateAcrossFiles_RefilesDeletedFileToOldPath(t *testing.T) {
+	diffs := append(diffsFixture(), model.Diff{
+		OldPath:   "src/legacy.c",
+		NewPath:   "/dev/null",
+		IsDeleted: true,
+		Diff:      deletedDiff,
+	})
+	cm := &model.LlmComment{
+		Path:         "src/span.h",
+		ExistingCode: "void legacy_cleanup(void) {}\nint legacy_flag = 1;",
+	}
+
+	got, ok := RelocateAcrossFiles(cm, diffs)
+	if !ok {
+		t.Fatal("expected a unique hit in deleted file src/legacy.c")
+	}
+	if got != "src/legacy.c" || cm.Path != "src/legacy.c" {
+		t.Fatalf("path = %q, cm.Path = %q; want src/legacy.c for both", got, cm.Path)
+	}
+	if cm.StartLine != 1 || cm.EndLine != 2 {
+		t.Fatalf("StartLine/EndLine = %d/%d; want 1/2", cm.StartLine, cm.EndLine)
+	}
+}
+
+func TestRelocateAcrossFiles_SkipsSentinelOnlyTarget(t *testing.T) {
+	for name, target := range map[string]model.Diff{
+		"both /dev/null":        {OldPath: "/dev/null", NewPath: "/dev/null", Diff: deletedDiff},
+		"empty old and devnull": {OldPath: "", NewPath: "/dev/null", Diff: deletedDiff},
+	} {
+		t.Run(name, func(t *testing.T) {
+			cm := &model.LlmComment{
+				Path:         "src/span.h",
+				ExistingCode: "void legacy_cleanup(void) {}",
+			}
+			if got, ok := RelocateAcrossFiles(cm, []model.Diff{target}); ok {
+				t.Fatalf("expected decline for sentinel-only diff, got %q", got)
+			}
+			if cm.Path != "src/span.h" || cm.StartLine != 0 || cm.EndLine != 0 {
+				t.Fatalf("cm mutated on decline: path=%q start=%d end=%d", cm.Path, cm.StartLine, cm.EndLine)
+			}
+		})
+	}
+}
+
+func TestRelocateAcrossFiles_EmptyOrSentinelCommentPathStillRelocates(t *testing.T) {
+	t.Run("empty comment path does not match empty OldPath", func(t *testing.T) {
+		diffs := []model.Diff{
+			{NewPath: "src/span.c", Diff: sourceDiff},
+		}
+		cm := &model.LlmComment{
+			Path:         "",
+			ExistingCode: "\tif(text == NULL) return;\n\tva_end(args);",
+		}
+		got, ok := RelocateAcrossFiles(cm, diffs)
+		if !ok || got != "src/span.c" || cm.Path != "src/span.c" {
+			t.Fatalf("got (%q, %v), cm.Path=%q; want (src/span.c, true)", got, ok, cm.Path)
+		}
+	})
+
+	t.Run("/dev/null comment path does not match deleted NewPath sentinel", func(t *testing.T) {
+		diffs := []model.Diff{
+			{OldPath: "src/legacy.c", NewPath: "/dev/null", IsDeleted: true, Diff: deletedDiff},
+		}
+		cm := &model.LlmComment{
+			Path:         "/dev/null",
+			ExistingCode: "void legacy_cleanup(void) {}",
+		}
+		got, ok := RelocateAcrossFiles(cm, diffs)
+		if !ok || got != "src/legacy.c" || cm.Path != "src/legacy.c" {
+			t.Fatalf("got (%q, %v), cm.Path=%q; want (src/legacy.c, true)", got, ok, cm.Path)
+		}
+	})
+}
+
+func TestRelocateAcrossFiles_DeletedFileParticipatesInAmbiguityCheck(t *testing.T) {
+	dup := `diff --git a/src/live.c b/src/live.c
+--- a/src/live.c
++++ b/src/live.c
+@@ -1,1 +1,2 @@
+ int x = 0;
++void legacy_cleanup(void) {}
+`
+	diffs := []model.Diff{
+		{OldPath: "src/live.c", NewPath: "src/live.c", Diff: dup},
+		{OldPath: "src/legacy.c", NewPath: "/dev/null", IsDeleted: true, Diff: deletedDiff},
+	}
+	cm := &model.LlmComment{
+		Path:         "src/span.h",
+		ExistingCode: "void legacy_cleanup(void) {}",
+	}
+
+	if got, ok := RelocateAcrossFiles(cm, diffs); ok {
+		t.Fatalf("expected ambiguity decline across live and deleted files, got %q", got)
+	}
+	if cm.Path != "src/span.h" || cm.StartLine != 0 || cm.EndLine != 0 {
+		t.Fatalf("cm mutated on decline: path=%q start=%d end=%d", cm.Path, cm.StartLine, cm.EndLine)
+	}
+}
