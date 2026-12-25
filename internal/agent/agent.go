@@ -668,6 +668,32 @@ func (a *Agent) injectDiffMap() {
 	}
 }
 
+// stopForGroupBudget checks the same estimate against live usage before and
+// after waiting for a slot. A running group may already have warned about the
+// budget, but undispatched files still need a pending failure cause.
+func (a *Agent) stopForGroupBudget(group FileGroup, groupEst int64) bool {
+	used := a.runner.TotalTokensUsed()
+	projected := used + groupEst
+	if projected <= a.args.MaxTokensBudget {
+		return false
+	}
+	if a.budgetExceeded.CompareAndSwap(false, true) {
+		firstPath := group.Diffs[0].NewPath
+		fmt.Fprintf(stdout.Writer(), "[ocr] token budget reached (used %s + group est %s = projected %s > budget %s) — skipping group %q and remaining\n",
+			humanTokens(used), humanTokens(groupEst), humanTokens(projected), humanTokens(a.args.MaxTokensBudget), group.Label)
+		a.recordWarning("token_budget_reached", firstPath,
+			fmt.Sprintf("stopped dispatch: used %d tokens + group estimate %d = projected %d exceeds budget %d", used, groupEst, projected, a.args.MaxTokensBudget))
+	}
+	// Keep the terminal state coverage-derived and leave run_failure available
+	// for a concurrent cancellation.
+	if b := a.session.Manifest(); b != nil {
+		if err := b.SetPendingFailureCause(session.FailureBudget, "aggregate token budget reached before dispatch completed"); err != nil {
+			a.recordWarning("manifest_error", "", err.Error())
+		}
+	}
+	return true
+}
+
 // dispatchSubtasks runs the Plan + Main phases for each file group concurrently.
 func (a *Agent) dispatchSubtasks(ctx context.Context) ([]model.LlmComment, error) {
 	startTime := time.Now()
@@ -724,37 +750,12 @@ dispatchLoop:
 	for gi := range groups {
 		group := groups[gi]
 
-		// Per-group budget look-ahead, checked BEFORE acquiring the semaphore:
-		// if tokens already spent plus an estimate of this group's cost would
-		// exceed the budget, stop scheduling further groups. Any group already
-		// in flight is allowed to finish — overrun is bounded by in-flight
-		// count (≤ concurrency).
+		var groupEst int64
 		if a.args.MaxTokensBudget > 0 {
-			used := a.runner.TotalTokensUsed()
-			var groupEst int64
 			for _, d := range group.Diffs {
 				groupEst += estimateDiffFileTokens(d)
 			}
-			projected := used + groupEst
-			if projected > a.args.MaxTokensBudget {
-				firstPath := group.Diffs[0].NewPath
-				fmt.Fprintf(stdout.Writer(), "[ocr] token budget reached (used %s + group est %s = projected %s > budget %s) — skipping group %q and remaining\n",
-					humanTokens(used), humanTokens(groupEst), humanTokens(projected), humanTokens(a.args.MaxTokensBudget), group.Label)
-				a.recordWarning("token_budget_reached", firstPath,
-					fmt.Sprintf("stopped dispatch: used %d tokens + group estimate %d = projected %d exceeds budget %d", used, groupEst, projected, a.args.MaxTokensBudget))
-				a.budgetExceeded.Store(true)
-				// Deliberately NOT SetRunFailure: budget exhaustion is a controlled
-				// coverage truncation, not a run-level failure. SetRunFailure would
-				// force terminal_state=failed regardless of coverage, and claim the
-				// single first-wins slot blocking genuine run-level causes (deadline,
-				// cancellation). Record a pending failure cause instead — Finalize
-				// attributes undispatched items to failed(budget) while the terminal
-				// state stays coverage-derived.
-				if b := a.session.Manifest(); b != nil {
-					if err := b.SetPendingFailureCause(session.FailureBudget, "aggregate token budget reached before dispatch completed"); err != nil {
-						a.recordWarning("manifest_error", "", err.Error())
-					}
-				}
+			if a.stopForGroupBudget(group, groupEst) {
 				break
 			}
 		}
@@ -766,6 +767,10 @@ dispatchLoop:
 		}
 		if ctx.Err() != nil {
 			<-sem // release the slot acquired concurrently with cancellation
+			break dispatchLoop
+		}
+		if a.args.MaxTokensBudget > 0 && a.stopForGroupBudget(group, groupEst) {
+			<-sem
 			break dispatchLoop
 		}
 		dispatched += int64(len(group.Diffs))
