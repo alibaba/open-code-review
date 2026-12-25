@@ -48,25 +48,16 @@ const NAMESPACE_PATTERN = new RegExp(`^${NAMESPACE_SOURCE}$`);
 // typo turn into kilobytes.
 const NAMESPACE_MAX_LENGTH = 32;
 
+function invalidNamespace(value, detail = "expected lowercase alphanumerics separated by single hyphens") {
+  return new Error(`invalid poster namespace ${JSON.stringify(value)}: ${detail}`);
+}
+
 function buildIdentity({ namespace = DEFAULT_NAMESPACE, displayName = DEFAULT_DISPLAY_NAME } = {}) {
-  if (typeof namespace !== "string") {
-    throw new Error(
-      `invalid poster namespace ${JSON.stringify(namespace)}: ` +
-        "expected lowercase alphanumerics separated by single hyphens"
-    );
-  }
+  if (typeof namespace !== "string") throw invalidNamespace(namespace);
   if (namespace.length > NAMESPACE_MAX_LENGTH) {
-    throw new Error(
-      `invalid poster namespace ${JSON.stringify(namespace)}: ` +
-        `expected at most ${NAMESPACE_MAX_LENGTH} characters`
-    );
+    throw invalidNamespace(namespace, `expected at most ${NAMESPACE_MAX_LENGTH} characters`);
   }
-  if (!NAMESPACE_PATTERN.test(namespace)) {
-    throw new Error(
-      `invalid poster namespace ${JSON.stringify(namespace)}: ` +
-        "expected lowercase alphanumerics separated by single hyphens"
-    );
-  }
+  if (!NAMESPACE_PATTERN.test(namespace)) throw invalidNamespace(namespace);
   if (
     typeof displayName !== "string" ||
     displayName.trim() === "" ||
@@ -1267,7 +1258,7 @@ async function writeSummaryComment({
     // to the primary comment, including on the zero-finding / cold-start path.
     if (!existing) {
       existing = await ensureSummaryAnchor({
-        github, owner, repo, prNumber, sticky, tag: summaryTagMarker(identity, runTag), appSlug, resolveSelfLogin,
+        github, owner, repo, prNumber, sticky, tag: summaryTagMarker(identity, runTag), appSlug, resolveSelfLogin, identity,
         body: appendReviewInfo(withNavigation(primary, PENDING_CONTINUATION), details), log, canPublish,
       });
       if (!existing) {

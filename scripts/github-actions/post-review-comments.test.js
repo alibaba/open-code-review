@@ -1894,6 +1894,49 @@ async function testNamespacedSummaryPaginationAndCoverageHeading() {
   }
 }
 
+async function testNamespacedContinuationAnchorUsesItsOwnIdentity() {
+  // Paginated (continuation) path for a namespaced run: the anchor lookup
+  // must use the caller's identity, not the default OCR one.
+  const reason = "~~~text\n" + "<".repeat(30000) + "\n~~~";
+  const result = {
+    comments: [],
+    message: "Failed.",
+    manifest: ckManifest({ terminal_state: "failed", run_failure: { reason } }),
+  };
+  const user = { login: "github-actions[bot]", type: "Bot", id: 7 };
+  const app = { slug: "github-actions" };
+  const opts = { stickySummary: true, namespace: "secscan", displayName: "Security Scan" };
+
+  // A namespaced run must not adopt and rewrite the default OCR summary when
+  // it has to create its own anchor for the continuation pages.
+  const ocrSummary = {
+    id: 42, html_url: "http://ex/42", user, performed_via_github_app: app,
+    body: `${SUMMARY_MARKER}\nold ocr summary`,
+  };
+  const foreignRun = await run({ result, opts, githubOpts: { existingSummary: [ocrSummary] } });
+  assert.ok(foreignRun.github.issueComments.length > 1, "continuation pages are created");
+  assert.ok(
+    !foreignRun.github.updatedComments.some(c => c.comment_id === 42),
+    "the default OCR summary is never rewritten by a namespaced poster"
+  );
+  for (const { body } of foreignRun.github.issueComments) {
+    assert.ok(body.includes("secscan-summary"), "new anchor and pages carry the namespaced marker");
+    assert.ok(!body.includes("<!-- ocr-summary -->"), "no default marker is stamped on the namespaced run");
+  }
+
+  // Its own namespaced anchor is found and reused instead of duplicated.
+  const ownAnchor = {
+    id: 77, html_url: "http://ex/77", user, performed_via_github_app: app,
+    body: "<!-- secscan-summary -->\nold secscan summary",
+  };
+  const ownRun = await run({ result, opts, githubOpts: { existingSummary: [ownAnchor] } });
+  assert.ok(ownRun.github.issueComments.length > 0, "continuation pages are created");
+  assert.ok(
+    ownRun.github.updatedComments.some(c => c.comment_id === 77),
+    "its own namespaced anchor is updated, not duplicated"
+  );
+}
+
 
 // ---- computeRetryDelayMs unit tests ----
 //
@@ -3440,6 +3483,7 @@ async function main() {
   await testNamespacedRunOwnsItsOwnSummaryAndMarkers();
   await testNamespacedRunReusesItsOwnSummary();
   await testNamespacedSummaryPaginationAndCoverageHeading();
+  await testNamespacedContinuationAnchorUsesItsOwnIdentity();
   await testIncrementalHistoryIsNamespaceScoped();
   // Rate-limit strategy (pure function)
   testComputeRetryDelayMs();
