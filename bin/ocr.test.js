@@ -14,12 +14,21 @@ const {
 const {
   acquireLock,
   commandInvocation,
+  isValidPackageName,
   isMainModule: updateIsMainModule,
   parseNpmViewVersion,
   releaseLock,
   runExplicitUpdate,
   updateStatePaths,
 } = require("../scripts/update");
+
+// Package names that reach npm command lines are validated against the npm
+// naming rules; shell metacharacters are rejected before any command runs.
+assert.strictEqual(isValidPackageName("@alibaba-group/open-code-review"), true);
+assert.strictEqual(isValidPackageName("open-code-review"), true);
+assert.strictEqual(isValidPackageName("bad&name"), false);
+assert.strictEqual(isValidPackageName("@scope/name with space"), false);
+assert.strictEqual(isValidPackageName(""), false);
 
 // Normal exits pass the child's status through unchanged.
 assert.strictEqual(launcherExitCode({ status: 0 }), 0);
@@ -697,6 +706,7 @@ function createLauncherFixture() {
     "bin/ocr.js",
     "scripts/platform.js",
     "scripts/runtime.js",
+    "scripts/update-state.js",
     "scripts/version.js",
     "package.json",
   ]) {
@@ -905,6 +915,7 @@ function createUpdateLauncherFixture() {
     "bin/ocr.js",
     "scripts/platform.js",
     "scripts/runtime.js",
+    "scripts/update-state.js",
     "scripts/version.js",
     "scripts/update.js",
     "scripts/install.js",

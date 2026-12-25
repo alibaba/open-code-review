@@ -74,6 +74,7 @@ jobs:
 
       - name: Render terminal captures
         if: always()
+        continue-on-error: true
         shell: bash
         run: node e2e/update/render.mjs --dir "$E2E_WORK_DIR/results"
 
@@ -95,3 +96,10 @@ jobs:
           path: ${{ env.E2E_WORK_DIR }}/results
           if-no-files-found: warn
           retention-days: 14
+
+      - name: Clean up E2E work directory
+        if: always()
+        shell: bash
+        run: |
+          chmod -R u+w "$E2E_WORK_DIR" 2>/dev/null || true
+          rm -rf "$E2E_WORK_DIR"

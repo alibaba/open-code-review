@@ -15,6 +15,7 @@ import {
   basePath,
   binDirFor,
   createNpmTarget,
+  findBrew,
   installGlobal,
   nativeBinaryFor,
   ocrExec,
@@ -28,13 +29,6 @@ import {
 const FORMULA_NAME = "open-code-review";
 const TAP_NAME = "e2e/tap";
 const TAP_SOURCE = "homebrew-tap";
-
-function findBrew() {
-  for (const candidate of ["/opt/homebrew/bin/brew", "/usr/local/bin/brew"]) {
-    if (fs.existsSync(candidate)) return candidate;
-  }
-  return null;
-}
 
 export function initBrew(ctx) {
   const bin = findBrew();
@@ -55,7 +49,7 @@ export function initBrew(ctx) {
 function brewBaseEnv(ctx, { home, pathExtra = [] }) {
   // Reuse the shared sandbox env so HOME/USERPROFILE/OCR_HOME use the
   // case-insensitive helpers on Windows and the two suites stay consistent.
-  const env = sandboxEnv(ctx, { home, pathExtra: [ctx.brew.binDir, ...pathExtra] });
+  const env = sandboxEnv({ home, pathExtra: [ctx.brew.binDir, ...pathExtra] });
   env.HOMEBREW_NO_AUTO_UPDATE = "1";
   env.HOMEBREW_NO_INSTALL_CLEANUP = "1";
   env.HOMEBREW_NO_ANALYTICS = "1";
@@ -195,7 +189,7 @@ async function assertBrewVersion(t, ctx, env, expected, label) {
   t.assertEq(versions.code, 0, "brew list --versions exit");
   const installed = parseBrewVersions(versions.stdout);
   t.assert(installed.includes(expected), `${label}: brew lists ${expected} (got ${installed.join(", ") || "none"})`);
-  const linked = await linkedKeg(ctx);
+  const linked = linkedKeg(ctx);
   t.assertEq(linked.version, expected, `${label}: linked keg version`);
   return installed;
 }
@@ -228,7 +222,7 @@ export function brewScenarios(ctx) {
       t.assertEq(brewVersion.code, 0, "brew --version exit");
       t.log(`Homebrew prefix: ${ctx.brew.prefix}`);
       t.log(`ocr command: ${target.ocrPath}`);
-      const linkedBefore = await linkedKeg(ctx);
+      const linkedBefore = linkedKeg(ctx);
       t.log(`linked ocr resolves to: ${linkedBefore.target}`);
       const before = await ocrVersion(t, target);
       t.assertEq(before.code, 0, "ocr version exit before update");
@@ -252,7 +246,7 @@ export function brewScenarios(ctx) {
       t.assertEq(after.code, 0, "ocr version exit after update");
       t.assertEq(parseOcrVersion(after.stdout), newV, "version after update");
       await assertBrewVersion(t, ctx, env, newV, "after update");
-      const linkedAfter = await linkedKeg(ctx);
+      const linkedAfter = linkedKeg(ctx);
       t.log(`linked ocr after update resolves to: ${linkedAfter.target}`);
       t.assertEq(linkedAfter.version, newV, "linked entry points at the new keg");
 
@@ -283,7 +277,7 @@ export function brewScenarios(ctx) {
       t.assert(fs.existsSync(oldKeg), "old keg remains in the Cellar alongside the new version");
       t.assert(fs.existsSync(newKeg), "new keg exists in the Cellar");
       t.assertEq(kegVersionFromPath(newKeg), newV, "new keg path carries the new version");
-      const linked = await linkedKeg(ctx);
+      const linked = linkedKeg(ctx);
       t.assertEq(linked.version, newV, "linked entry points at the new keg");
       t.log(`old keg entry point: ${oldKeg}`);
       t.log(`linked entry point: ${linked.linked} -> ${linked.target}`);
@@ -297,7 +291,7 @@ export function brewScenarios(ctx) {
       t.assertEq(fromOldKeg.code, 0, "update from the old keg exit code");
       t.assertMatch(fromOldKeg.stdout, `Current version: ${newV}`, "probe follows the linked entry");
       t.assertMatch(fromOldKeg.stdout, `OpenCodeReview is already up to date (v${newV}`, "reports up to date");
-      const linkedAfter = await linkedKeg(ctx);
+      const linkedAfter = linkedKeg(ctx);
       t.assertEq(linkedAfter.version, newV, "linked entry still points at the new keg");
       t.assertEq(sha256File(oldKeg), oldKegSha, "old keg binary is unchanged");
       const newVersion = await ocrVersion(t, target);
@@ -374,37 +368,50 @@ export function brewScenarios(ctx) {
       ctx.registry.setBehavior({ delayMs: 6000, delayMatch: `/brew/ocr-${newV}.tgz` });
       const lockFile = path.join(env.OCR_HOME, "brew-update.lock");
       const first = start(target.ocrPath, ["update"], { env, detached: true });
-      const lockSeen = await waitFor(() => fs.existsSync(lockFile), 15000, 50);
-      t.assert(Boolean(lockSeen), "first brew update acquired its lock before the second started");
-      const second = start(target.ocrPath, ["update"], { env, detached: true });
-      const [r1, r2] = await Promise.all([
-        waitForExit(first, 180000, "first concurrent Homebrew update"),
-        waitForExit(second, 180000, "second concurrent Homebrew update"),
-      ]);
-      t.assert(!r1.timedOut && !r2.timedOut, "both concurrent Homebrew updates exited within the timeout");
-      for (const [label, result] of [["first", r1], ["second", r2]]) {
-        t.log(`$ ocr update (${label}, pid ${result.child?.pid || "?"})`);
-        if (result.stdout) t.log(String(result.stdout).trimEnd());
-        if (result.stderr) t.log(String(result.stderr).trimEnd());
-        t.log(`exit=${result.code}`);
+      let second = null;
+      try {
+        const lockSeen = await waitFor(() => fs.existsSync(lockFile), 15000, 50);
+        t.assert(Boolean(lockSeen), "first brew update acquired its lock before the second started");
+        second = start(target.ocrPath, ["update"], { env, detached: true });
+        const [r1, r2] = await Promise.all([
+          waitForExit(first, 180000, "first concurrent Homebrew update"),
+          waitForExit(second, 180000, "second concurrent Homebrew update"),
+        ]);
+        t.assert(!r1.timedOut && !r2.timedOut, "both concurrent Homebrew updates exited within the timeout");
+        for (const [label, result] of [["first", r1], ["second", r2]]) {
+          t.log(`$ ocr update (${label}, pid ${result.child?.pid || "?"})`);
+          if (result.stdout) t.log(String(result.stdout).trimEnd());
+          if (result.stderr) t.log(String(result.stderr).trimEnd());
+          t.log(`exit=${result.code}`);
+        }
+        const codes = [r1.code, r2.code].sort((a, b) => a - b);
+        t.assertEq(codes[0], 0, "one concurrent Homebrew update exits 0");
+        t.assertEq(codes[1], 1, "one concurrent Homebrew update exits 1");
+        const combined = [r1, r2].map((r) => outputOf(r)).join("\n");
+        t.assertMatch(
+          combined,
+          `Successfully updated OpenCodeReview from v${oldV} to v${newV}.`,
+          "one update runs brew upgrade"
+        );
+        t.assertMatch(combined, "another update is already in progress", "the other update is rejected by the lock");
+        const after = await ocrVersion(t, target);
+        t.assertEq(parseOcrVersion(after.stdout), newV, "version after concurrent runs");
+        // The brew lock is a flock-based file that stays on disk after release,
+        // so a further update must acquire it to prove both runs released it.
+        const third = await ocrExec(t, target, ["update"]);
+        t.assertEq(third.code, 0, "an update after the concurrent runs acquires the lock");
+        t.assertMatch(third.stdout, `OpenCodeReview is already up to date (v${newV}`, "lock released after concurrent brew updates");
+      } finally {
+        // If a wait or assertion aborted the scenario, kill the detached
+        // updates so they cannot keep mutating the shared Homebrew prefix
+        // while later scenarios run.
+        ctx.registry.resetBehavior();
+        for (const child of [first, second]) {
+          if (child && child.child.exitCode === null && child.child.signalCode === null) {
+            child.kill("SIGKILL");
+          }
+        }
       }
-      const codes = [r1.code, r2.code].sort((a, b) => a - b);
-      t.assertEq(codes[0], 0, "one concurrent Homebrew update exits 0");
-      t.assertEq(codes[1], 1, "one concurrent Homebrew update exits 1");
-      const combined = [r1, r2].map((r) => outputOf(r)).join("\n");
-      t.assertMatch(
-        combined,
-        `Successfully updated OpenCodeReview from v${oldV} to v${newV}.`,
-        "one update runs brew upgrade"
-      );
-      t.assertMatch(combined, "another update is already in progress", "the other update is rejected by the lock");
-      const after = await ocrVersion(t, target);
-      t.assertEq(parseOcrVersion(after.stdout), newV, "version after concurrent runs");
-      // The brew lock is a flock-based file that stays on disk after release,
-      // so a further update must acquire it to prove both runs released it.
-      const third = await ocrExec(t, target, ["update"]);
-      t.assertEq(third.code, 0, "an update after the concurrent runs acquires the lock");
-      t.assertMatch(third.stdout, `OpenCodeReview is already up to date (v${newV}`, "lock released after concurrent brew updates");
     },
   });
 

@@ -27,10 +27,15 @@ import {
   withEnvPath,
 } from "./env.mjs";
 
+// The npm launcher resolves its state directory from os.homedir(), which
+// sandboxEnv sets to target.home; OCR_HOME only applies to the Go/Homebrew
+// side. Derive both the lock and state paths from the same source.
+function stateDirFor(target) {
+  return path.join(target.home, ".opencodereview");
+}
+
 function lockPathFor(target) {
-  // The product resolves its state dir from OCR_HOME first; use the same value
-  // the child actually receives instead of re-deriving it from home.
-  return path.join(target.env.OCR_HOME || path.join(target.home, ".opencodereview"), "update.lock");
+  return path.join(stateDirFor(target), "update.lock");
 }
 
 function startOcr(target, args, env) {
@@ -155,7 +160,7 @@ export function npmScenarios(ctx) {
     async run(t) {
       const target = createNpmTarget(ctx, "no-update-env", "prefix");
       await installGlobal(t, target, oldV);
-      const stateDir = path.join(target.home, ".opencodereview");
+      const stateDir = stateDirFor(target);
       const version = await ocrVersion(t, target);
       t.assertEq(version.code, 0, "OCR_NO_UPDATE=1 ocr version exit");
       t.assertEq(parseOcrVersion(version.stdout), oldV, "version before update");
@@ -337,31 +342,42 @@ export function npmScenarios(ctx) {
       });
       const lockFile = lockPathFor(target);
       const first = startOcr(target, ["update"], target.env);
-      const lockSeen = await waitFor(() => fs.existsSync(lockFile), 15000, 50);
-      t.assert(Boolean(lockSeen), "first update acquired the lock before the second started");
-      t.log(`lock while first runs: ${fs.readFileSync(lockFile, "utf8").trim()}`);
-      const second = startOcr(target, ["update"], target.env);
-      const [r1, r2] = await Promise.all([
-        waitForExit(first, 60000, "first concurrent update"),
-        waitForExit(second, 60000, "second concurrent update"),
-      ]);
-      ctx.registry.resetBehavior();
-      t.assert(!r1.timedOut && !r2.timedOut, "both concurrent updates exited within the timeout");
-      for (const [label, result] of [["first", r1], ["second", r2]]) {
-        t.log(`$ ocr update (${label}, pid ${result.child?.pid || "?"})`);
-        if (result.stdout) t.log(String(result.stdout).trimEnd());
-        if (result.stderr) t.log(String(result.stderr).trimEnd());
-        t.log(`exit=${result.code}`);
+      let second = null;
+      try {
+        const lockSeen = await waitFor(() => fs.existsSync(lockFile), 15000, 50);
+        t.assert(Boolean(lockSeen), "first update acquired the lock before the second started");
+        t.log(`lock while first runs: ${fs.readFileSync(lockFile, "utf8").trim()}`);
+        second = startOcr(target, ["update"], target.env);
+        const [r1, r2] = await Promise.all([
+          waitForExit(first, 60000, "first concurrent update"),
+          waitForExit(second, 60000, "second concurrent update"),
+        ]);
+        t.assert(!r1.timedOut && !r2.timedOut, "both concurrent updates exited within the timeout");
+        for (const [label, result] of [["first", r1], ["second", r2]]) {
+          t.log(`$ ocr update (${label}, pid ${result.child?.pid || "?"})`);
+          if (result.stdout) t.log(String(result.stdout).trimEnd());
+          if (result.stderr) t.log(String(result.stderr).trimEnd());
+          t.log(`exit=${result.code}`);
+        }
+        const codes = [r1.code, r2.code].sort((a, b) => a - b);
+        t.assertEq(codes[0], 0, "one concurrent update exits 0");
+        t.assertEq(codes[1], 1, "one concurrent update exits 1");
+        const combined = [r1, r2].map((r) => outputOf(r)).join("\n");
+        t.assertMatch(combined, `Successfully updated OpenCodeReview from v${oldV} to v${newV}.`, "one update upgrades");
+        t.assertMatch(combined, "another update is already in progress", "the other update is rejected by the lock");
+        const after = await ocrVersion(t, target);
+        t.assertEq(parseOcrVersion(after.stdout), newV, "version after concurrent runs");
+        t.assert(!fs.existsSync(lockFile), "update lock released after both runs");
+      } finally {
+        // Abort path: never leave a detached update running against the shared
+        // registry when a wait or assertion throws.
+        ctx.registry.resetBehavior();
+        for (const child of [first, second]) {
+          if (child && child.child.exitCode === null && child.child.signalCode === null) {
+            child.kill("SIGKILL");
+          }
+        }
       }
-      const codes = [r1.code, r2.code].sort((a, b) => a - b);
-      t.assertEq(codes[0], 0, "one concurrent update exits 0");
-      t.assertEq(codes[1], 1, "one concurrent update exits 1");
-      const combined = [r1, r2].map((r) => outputOf(r)).join("\n");
-      t.assertMatch(combined, `Successfully updated OpenCodeReview from v${oldV} to v${newV}.`, "one update upgrades");
-      t.assertMatch(combined, "another update is already in progress", "the other update is rejected by the lock");
-      const after = await ocrVersion(t, target);
-      t.assertEq(parseOcrVersion(after.stdout), newV, "version after concurrent runs");
-      t.assert(!fs.existsSync(lockFile), "update lock released after both runs");
     },
   });
 

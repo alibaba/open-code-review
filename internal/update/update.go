@@ -8,6 +8,7 @@
 package update
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -18,6 +19,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/alibaba/open-code-review/internal/ocrhome"
@@ -127,6 +129,50 @@ func commandTimeout(_ string, args ...string) time.Duration {
 	return defaultCommandTimeout
 }
 
+// lockedBuffer captures command output safely. With cmd.WaitDelay, Run can
+// return while its I/O copy goroutines are still writing captured output, so
+// reads after Run must be synchronized with late writes to avoid a data race.
+type lockedBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *lockedBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *lockedBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
+
+// streamWriter forwards output to the caller's writer until it is closed after
+// the command returns. Closing first guarantees a late copy goroutine cannot
+// interleave output with the next command or status line.
+type streamWriter struct {
+	mu     sync.Mutex
+	w      io.Writer
+	closed bool
+}
+
+func (s *streamWriter) Write(p []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed {
+		return len(p), nil
+	}
+	return s.w.Write(p)
+}
+
+func (s *streamWriter) close() {
+	s.mu.Lock()
+	s.closed = true
+	s.mu.Unlock()
+}
+
 // runCommand runs one external command with a context timeout. When stdout or
 // stderr is non-nil, output is streamed there while still being captured for
 // the returned result.
@@ -135,18 +181,30 @@ func runCommand(name string, args []string, timeout time.Duration, stdout, stder
 	defer cancel()
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.WaitDelay = 5 * time.Second
-	var outBuf, errBuf strings.Builder
+	var outBuf, errBuf lockedBuffer
+	var outStream, errStream *streamWriter
 	if stdout != nil {
-		cmd.Stdout = io.MultiWriter(&outBuf, stdout)
+		outStream = &streamWriter{w: stdout}
+		cmd.Stdout = io.MultiWriter(&outBuf, outStream)
 	} else {
 		cmd.Stdout = &outBuf
 	}
 	if stderr != nil {
-		cmd.Stderr = io.MultiWriter(&errBuf, stderr)
+		errStream = &streamWriter{w: stderr}
+		cmd.Stderr = io.MultiWriter(&errBuf, errStream)
 	} else {
 		cmd.Stderr = &errBuf
 	}
 	err := cmd.Run()
+	// WaitDelay can return before the I/O copy goroutines finish. Close the
+	// stream writers so late output cannot interleave with later output, and
+	// read the capture buffers only through their synchronized accessors.
+	if outStream != nil {
+		outStream.close()
+	}
+	if errStream != nil {
+		errStream.close()
+	}
 	if err != nil && ctx.Err() == context.DeadlineExceeded {
 		err = fmt.Errorf("timed out after %s: %w", timeout, err)
 	}
@@ -273,6 +331,35 @@ func homebrewKegBinary(path string, layout homebrewLayout) bool {
 	return ok && parsed.prefix == layout.prefix
 }
 
+// findInstalledKegEntry returns the binary of the newest installed keg when
+// the entry point that was resolved before an upgrade no longer exists (for
+// example a keg path removed by `brew upgrade` after `brew unlink`).
+func findInstalledKegEntry(brewPath string, layout homebrewLayout, opts Options) (string, error) {
+	installed, err := brewInstalledVersions(brewPath, opts)
+	if err != nil {
+		return "", err
+	}
+	var bestEntry, bestVersion string
+	for _, version := range installed {
+		normalized, ok := parseStableVersion(version)
+		if !ok {
+			continue
+		}
+		candidate := filepath.Join(layout.prefix, "Cellar", formulaName, version, "bin", brewBinaryName)
+		info, statErr := opts.Stat(candidate)
+		if statErr != nil || info.IsDir() || !homebrewKegBinary(candidate, layout) {
+			continue
+		}
+		if bestEntry == "" || greaterVersion(normalized, bestVersion) {
+			bestEntry, bestVersion = candidate, normalized
+		}
+	}
+	if bestEntry == "" {
+		return "", fmt.Errorf("no installed %s keg binary was found under %s", formulaName, filepath.Join(layout.prefix, "Cellar", formulaName))
+	}
+	return bestEntry, nil
+}
+
 type versionProbe struct {
 	version string
 	output  string
@@ -304,6 +391,19 @@ func probeVersion(entry string, opts Options) versionProbe {
 		return versionProbe{output: output, err: fmt.Errorf("unexpected output from `%s version`", entry)}
 	}
 	return versionProbe{version: version, output: output}
+}
+
+// probeDetailNote explains an unparsable version probe on the early-exit
+// paths that surface "unknown" before Homebrew ownership is established.
+func probeDetailNote(probe versionProbe, entry string) string {
+	if probe.version != "" {
+		return ""
+	}
+	detail := probe.detail()
+	if detail == "" {
+		return ""
+	}
+	return fmt.Sprintf("`%s version` reported: %s\n", entry, detail)
 }
 
 func combineOutput(result CommandResult) string {
@@ -438,26 +538,26 @@ func Run(opts Options) error {
 		return fmt.Errorf(
 			"ocr update only supports global npm and Homebrew installations; nothing was changed.\n"+
 				"This copy is not managed by Homebrew. Run `ocr update` through the npm-installed `ocr` command to update an npm installation.\n"+
-				"Update it manually: %s", ManualInstructionsURL)
+				"%sUpdate it manually: %s", probeDetailNote(probe, entry), ManualInstructionsURL)
 	}
 
 	brewPath := filepath.Join(layout.prefix, "bin", "brew")
 	if info, err := opts.Stat(brewPath); err != nil || info.IsDir() {
 		writeHeader(opts.Stdout, probe.version, "unknown")
-		return fmt.Errorf("Homebrew was not found at %s, so this installation could not be verified; nothing was changed.\nUpdate it manually: %s", brewPath, ManualInstructionsURL)
+		return fmt.Errorf("Homebrew was not found at %s, so this installation could not be verified; nothing was changed.\n%sUpdate it manually: %s", brewPath, probeDetailNote(probe, entry), ManualInstructionsURL)
 	}
 
 	installed, err := brewInstalledVersions(brewPath, opts)
 	if err != nil {
 		writeHeader(opts.Stdout, probe.version, "unknown")
 		if errors.Is(err, errBrewFormulaNotInstalled) {
-			return fmt.Errorf("this copy looks like a Homebrew installation, but Homebrew does not report %s as installed; nothing was changed.\n%v\nUpdate it manually: %s", formulaName, err, ManualInstructionsURL)
+			return fmt.Errorf("this copy looks like a Homebrew installation, but Homebrew does not report %s as installed; nothing was changed.\n%v\n%sUpdate it manually: %s", formulaName, err, probeDetailNote(probe, entry), ManualInstructionsURL)
 		}
-		return fmt.Errorf("could not determine which %s version(s) Homebrew has installed; nothing was changed.\n%v\nUpdate it manually: %s", formulaName, err, ManualInstructionsURL)
+		return fmt.Errorf("could not determine which %s version(s) Homebrew has installed; nothing was changed.\n%v\n%sUpdate it manually: %s", formulaName, err, probeDetailNote(probe, entry), ManualInstructionsURL)
 	}
 	if layout.version != "" && !containsVersion(installed, layout.version) {
 		writeHeader(opts.Stdout, probe.version, "unknown")
-		return fmt.Errorf("Homebrew reports installed %s version(s) %s, not the %s from this executable; nothing was changed.\nUpdate it manually: %s", formulaName, strings.Join(installed, ", "), layout.version, ManualInstructionsURL)
+		return fmt.Errorf("Homebrew reports installed %s version(s) %s, not the %s from this executable; nothing was changed.\n%sUpdate it manually: %s", formulaName, strings.Join(installed, ", "), layout.version, probeDetailNote(probe, entry), ManualInstructionsURL)
 	}
 
 	if probe.version == "" {
@@ -491,9 +591,32 @@ func Run(opts Options) error {
 		return fmt.Errorf("brew upgrade %s failed; the update could not be verified.\n%s\nUpdate it manually: %s", formulaName, failureDetail(upgrade), ManualInstructionsURL)
 	}
 
-	updated := probeVersion(entry, opts)
+	// `brew upgrade` removes the old keg by default, so an entry resolved to a
+	// keg path before the upgrade may no longer exist. Re-resolve the linked
+	// prefix entry (it points at the new keg once linking succeeds), and fall
+	// back to the newly installed keg when the prefix entry was absent (for
+	// example after `brew unlink`).
+	verifyEntry := entry
+	if _, statErr := opts.Stat(verifyEntry); statErr != nil {
+		verifyEntry = ""
+		if resolved, resolveErr := resolveEntry(opts.Args0, executable, layout, isHomebrew, opts); resolveErr == nil {
+			if info, err := opts.Stat(resolved); err == nil && !info.IsDir() {
+				verifyEntry = resolved
+			}
+		}
+		if verifyEntry == "" {
+			if found, findErr := findInstalledKegEntry(brewPath, layout, opts); findErr == nil {
+				verifyEntry = found
+			}
+		}
+		if verifyEntry == "" {
+			return fmt.Errorf("brew upgrade %s finished, but the entry point %s no longer exists and no installed %s keg could be found to verify the new version.\nUpdate it manually: %s", formulaName, entry, formulaName, ManualInstructionsURL)
+		}
+	}
+
+	updated := probeVersion(verifyEntry, opts)
 	if updated.version == "" {
-		return fmt.Errorf("brew upgrade %s finished, but the installed version could not be verified by running `%s version`.\n%s\nUpdate it manually: %s", formulaName, entry, updated.detail(), ManualInstructionsURL)
+		return fmt.Errorf("brew upgrade %s finished, but the installed version could not be verified by running `%s version`.\n%s\nUpdate it manually: %s", formulaName, verifyEntry, updated.detail(), ManualInstructionsURL)
 	}
 	if greaterVersion(updated.version, probe.version) {
 		fmt.Fprintf(opts.Stdout, "Successfully updated OpenCodeReview from v%s to v%s.\n", probe.version, updated.version)
@@ -502,7 +625,7 @@ func Run(opts Options) error {
 	// Compare semantically: a rebuild that reports the same version with
 	// different build metadata (semver-equivalent) is a no-op, not a failure.
 	if cmp, ok := compareVersions(updated.version, probe.version); !ok || cmp != 0 {
-		return fmt.Errorf("brew upgrade %s finished, but `%s version` changed from v%s to v%s, which is not an upgrade; verify the installation.\nUpdate it manually: %s", formulaName, entry, probe.version, updated.version, ManualInstructionsURL)
+		return fmt.Errorf("brew upgrade %s finished, but `%s version` changed from v%s to v%s, which is not an upgrade; verify the installation.\nUpdate it manually: %s", formulaName, verifyEntry, probe.version, updated.version, ManualInstructionsURL)
 	}
 
 	// The version did not change: confirm with Homebrew that no newer stable
@@ -512,7 +635,7 @@ func Run(opts Options) error {
 		return fmt.Errorf("could not confirm whether Homebrew has a newer version: %v\nUpdate it manually: %s", infoErr, ManualInstructionsURL)
 	}
 	if outdated || greaterVersion(stable, probe.version) {
-		return fmt.Errorf("Homebrew reports v%s is available, but `%s version` still reports v%s after `brew upgrade`; the update could not be verified.\nRun `brew update && brew upgrade %s`, then run `ocr update` again.\nUpdate it manually: %s", stable, entry, probe.version, formulaName, ManualInstructionsURL)
+		return fmt.Errorf("Homebrew reports v%s is available, but `%s version` still reports v%s after `brew upgrade`; the update could not be verified.\nRun `brew update && brew upgrade %s`, then run `ocr update` again.\nUpdate it manually: %s", stable, verifyEntry, probe.version, formulaName, ManualInstructionsURL)
 	}
 	if cmp, ok := compareVersions(stable, probe.version); ok && cmp == 0 {
 		fmt.Fprintf(opts.Stdout, "OpenCodeReview is already up to date (v%s).\n", probe.version)

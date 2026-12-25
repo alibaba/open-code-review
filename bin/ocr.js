@@ -11,6 +11,7 @@ const fs = require("fs");
 const os = require("os");
 
 const { isMainModule: isEntryPoint } = require("../scripts/runtime");
+const { updateStatePaths } = require("../scripts/update-state");
 
 const UPDATE_RUN = "run";
 const UPDATE_FORWARD = "forward";
@@ -157,43 +158,52 @@ const binaryPath = resolved.path;
 // OCR_UPDATE_PHASE=probe marks the version probes run by the update flow so
 // they never re-enter the update logic, even through a symlinked entry point.
 if (updateInvocation === null && !updateProbe) {
-  // The launcher only needs the state directory for the cached hint; it does
-  // not load scripts/update.js on every command. The background check below
-  // uses updateStatePaths() so the lock/timestamp layout has one definition.
-  const stateDir = path.join(os.homedir(), ".opencodereview");
-  const hintFile = path.join(stateDir, "update-available");
+  // The launcher only needs the state paths for the cached hint and the
+  // cooldown timestamp; it does not load scripts/update.js on every command.
+  // updateStatePaths() lives in a dependency-free module, and a corrupt
+  // install (the state `ocr update` repairs) must not break ordinary commands.
+  let statePaths = null;
   try {
-    const hint = JSON.parse(fs.readFileSync(hintFile, "utf8"));
-    if (hint.pkg && shouldShowUpdateHint(hint.version, packageVersion)) {
-      console.error(
-        `\x1b[33m[ocr] A new version (v${hint.version}) is available. Run to update:\x1b[0m\n` +
-        `\x1b[33m  npm i -g ${hint.pkg}@${hint.version}\x1b[0m\n`
-      );
-    } else {
-      fs.unlinkSync(hintFile);
-    }
+    statePaths = updateStatePaths();
   } catch (_) {}
 
-  if (!process.env.OCR_NO_UPDATE) {
-    const { updateStatePaths } = require("../scripts/update.js");
-    const tsFile = updateStatePaths().tsFile;
-    const cooldownMs =
-      (parseInt(process.env.OCR_UPDATE_INTERVAL, 10) || 18) * 60 * 1000;
-
-    let shouldCheck = true;
+  if (statePaths) {
     try {
-      const mt = fs.statSync(tsFile).mtimeMs;
-      if (Date.now() - mt < cooldownMs) shouldCheck = false;
+      const hint = JSON.parse(fs.readFileSync(statePaths.hintFile, "utf8"));
+      if (hint.pkg && shouldShowUpdateHint(hint.version, packageVersion)) {
+        console.error(
+          `\x1b[33m[ocr] A new version (v${hint.version}) is available. Run to update:\x1b[0m\n` +
+          `\x1b[33m  npm i -g ${hint.pkg}@${hint.version}\x1b[0m\n`
+        );
+      } else {
+        fs.unlinkSync(statePaths.hintFile);
+      }
     } catch (_) {}
 
-    if (shouldCheck) {
-      const updateScript = path.join(__dirname, "..", "scripts", "update.js");
-      const child = spawn(process.execPath, [updateScript], {
-        detached: true,
-        stdio: "ignore",
-        env: Object.assign({}, process.env, { OCR_NO_UPDATE: "1" }),
-      });
-      child.unref();
+    if (!process.env.OCR_NO_UPDATE) {
+      try {
+        const cooldownMs =
+          (parseInt(process.env.OCR_UPDATE_INTERVAL, 10) || 18) * 60 * 1000;
+
+        let shouldCheck = true;
+        try {
+          const mt = fs.statSync(statePaths.tsFile).mtimeMs;
+          if (Date.now() - mt < cooldownMs) shouldCheck = false;
+        } catch (_) {}
+
+        if (shouldCheck) {
+          const updateScript = path.join(__dirname, "..", "scripts", "update.js");
+          const child = spawn(process.execPath, [updateScript], {
+            detached: true,
+            stdio: "ignore",
+            env: Object.assign({}, process.env, { OCR_NO_UPDATE: "1" }),
+          });
+          // A detached background check is best-effort: a spawn failure must
+          // never turn an ordinary command into an unhandled error event.
+          child.on("error", () => {});
+          child.unref();
+        }
+      } catch (_) {}
     }
   }
 }

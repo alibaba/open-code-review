@@ -15,7 +15,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { LocalRegistry, REPO_ROOT, rmrf, run, runOnWindowsCmd } from "./lib.mjs";
-import { buildArtifacts } from "./env.mjs";
+import { buildArtifacts, findBrew } from "./env.mjs";
 import { npmScenarios } from "./npm.mjs";
 import { brewScenarios, initBrew, multiScenarios } from "./brew.mjs";
 
@@ -50,11 +50,6 @@ export function parseArgs(argv) {
     }
   }
   return args;
-}
-
-function brewAvailable() {
-  if (process.platform !== "darwin") return false;
-  return ["/opt/homebrew/bin/brew", "/usr/local/bin/brew"].some((candidate) => fs.existsSync(candidate));
 }
 
 function scenarioSuites(suite, brew) {
@@ -267,7 +262,7 @@ async function main() {
     registry: null,
     artifacts: null,
   };
-  const brew = brewAvailable() && initBrew(ctx);
+  const brew = Boolean(findBrew()) && initBrew(ctx);
   // Validate the selection before building artifacts so an empty run fails
   // fast instead of reporting a green run that executed nothing.
   const scenarios = requireScenarios(args, selectScenarios(args, ctx, brew));
@@ -295,6 +290,12 @@ async function main() {
     // Release the local registry even when artifact building or a scenario
     // throws, instead of relying on the process exit path to tear it down.
     await registry.stop();
+  }
+  // A thrown error from the try block propagates past the finally and never
+  // reaches this point; the guard protects against a summary that was never
+  // produced without throwing, instead of a confusing TypeError on undefined.
+  if (!summary) {
+    throw new Error("E2E run finished without a summary; see earlier error output");
   }
   process.stdout.write(`\n${summary.passed} passed, ${summary.failed} failed. Results: ${dirs.results}\n`);
   if (summary.failed > 0) {

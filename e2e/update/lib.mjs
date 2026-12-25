@@ -44,6 +44,11 @@ export function rmrf(target) {
 // through the shell form and is rejected instead of being misquoted.
 export function quoteWinToken(value) {
   const text = String(value);
+  // An empty quoted token is silently dropped by cmd.exe, so an intended empty
+  // argument would disappear; reject it instead of misquoting it.
+  if (text === "") {
+    throw new Error("cannot quote an empty Windows command argument");
+  }
   if (/^[A-Za-z0-9_@+=:,./\\-]+$/.test(text)) return text;
   if (text.includes('"') || text.includes("%")) {
     throw new Error(`cannot quote a Windows command argument containing a double quote or percent sign: ${text}`);
@@ -418,7 +423,12 @@ export class LocalRegistry {
   async start() {
     this.server = http.createServer((req, res) => {
       this.handle(req, res).catch((error) => {
-        res.writeHead(500, { "content-type": "text/plain" });
+        // handle() may throw after a response header was already sent (for
+        // example a read error in serveFile); writing 500 then would throw
+        // ERR_HTTP_HEADERS_SENT and mask the original failure.
+        if (!res.headersSent) {
+          res.writeHead(500, { "content-type": "text/plain" });
+        }
         res.end(String(error && error.message));
       });
     });

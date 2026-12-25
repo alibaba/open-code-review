@@ -14,6 +14,7 @@ const { spawnSync } = require("child_process");
 const { resolveNativeBinary } = require("./platform");
 const { loadPackageJson } = require("./install");
 const { isMainModule: isEntryPoint } = require("./runtime");
+const { updateStatePaths } = require("./update-state");
 const { SEMVER_RE, parseVersionOutput, semverGt } = require("./version");
 
 const DEFAULT_REGISTRY = "https://registry.npmjs.org";
@@ -23,19 +24,6 @@ const MANUAL_INSTRUCTIONS_URL = "https://open-codereview.ai/docs/installation";
 // background check holds the lock for at most one npm install (120s), so a
 // hung detached update cannot block an explicit `ocr update` forever.
 const LOCK_STALE_MS = 10 * 60 * 1000;
-
-// State shared with the launcher's background update check. The explicit
-// `ocr update` command uses the same lock so the two never upgrade the same
-// npm copy at once.
-function updateStatePaths(home = os.homedir()) {
-  const stateDir = path.join(home, ".opencodereview");
-  return {
-    stateDir,
-    tsFile: path.join(stateDir, "last-update-check"),
-    lockFile: path.join(stateDir, "update.lock"),
-    hintFile: path.join(stateDir, "update-available"),
-  };
-}
 
 function touchTimestamp(paths) {
   const now = new Date();
@@ -226,10 +214,17 @@ function releaseLock(paths) {
     }
   }
   // Another process replaced the lock before it was moved: put it back.
+  // link fails with EEXIST when paths.lockFile already exists, so a lock
+  // created between the check and the restore is never overwritten.
   try {
-    if (fs.existsSync(paths.lockFile)) fs.unlinkSync(quarantine);
-    else fs.renameSync(quarantine, paths.lockFile);
-  } catch (_) {}
+    fs.linkSync(quarantine, paths.lockFile);
+    fs.unlinkSync(quarantine);
+  } catch (_) {
+    try {
+      if (fs.existsSync(paths.lockFile)) fs.unlinkSync(quarantine);
+      else fs.renameSync(quarantine, paths.lockFile);
+    } catch (_) {}
+  }
   return false;
 }
 
@@ -320,6 +315,9 @@ async function main() {
     if (!installedVersion) return;
 
     const pkg = loadPackageJson();
+    // Never pass a malformed package name to npm; a corrupt package.json is
+    // not an update channel.
+    if (!isValidPackageName(pkg.name)) return;
     const latestVersion = await fetchLatestVersion(pkg);
     if (!latestVersion) return;
 
@@ -482,6 +480,15 @@ function readPackageName(packageRoot) {
   }
 }
 
+// npm package names are lowercase and limited to URL-safe characters. Reject
+// anything else before it reaches a command line (cmd.exe quoting is fragile
+// for metacharacters), failing fast with the manual-update instructions.
+const NPM_PACKAGE_NAME_RE = /^(?:@[a-z0-9-~][a-z0-9-._~]*\/)?[a-z0-9-~][a-z0-9-._~]*$/;
+
+function isValidPackageName(name) {
+  return typeof name === "string" && name.length > 0 && name.length <= 214 && NPM_PACKAGE_NAME_RE.test(name);
+}
+
 function readPackageVersion(packageRoot) {
   try {
     const pkg = JSON.parse(fs.readFileSync(path.join(packageRoot, "package.json"), "utf8"));
@@ -578,10 +585,13 @@ function getEntryVersion(entry, node, run) {
     // is invoked through a symlink or wrapper, and never runs a background check.
     env: Object.assign({}, process.env, { OCR_NO_UPDATE: "1", OCR_UPDATE_PHASE: "probe" }),
   });
+  const output = combineOutput(result);
   if (commandFailed(result)) {
-    return { version: null, output: failureOutput(result) };
+    return { version: null, output: output || failureOutput(result) };
   }
-  return { version: parseVersionOutput(result.stdout), output: failureOutput(result) };
+  // On success the captured banner is not a failure diagnostic; keep it out of
+  // failureOutput() so later error paths do not confuse the two.
+  return { version: parseVersionOutput(result.stdout), output };
 }
 
 function writeError(stderr, lines) {
@@ -613,6 +623,12 @@ function runExplicitUpdate(options = {}) {
   };
   const packageRoot = path.dirname(path.dirname(entry));
   const pkgName = readPackageName(packageRoot);
+  if (!isValidPackageName(pkgName)) {
+    return fail([
+      `the installed package name ${JSON.stringify(pkgName)} is not a valid npm package name; nothing was changed.`,
+      `Update it manually: ${MANUAL_INSTRUCTIONS_URL}`,
+    ]);
+  }
 
   // Detect the owning installation before probing the entry point: unsupported
   // copies are never updated, and their version is read from package.json
@@ -769,6 +785,7 @@ module.exports = {
   commandInvocation,
   detectGlobalNpm,
   getEntryVersion,
+  isValidPackageName,
   isMainModule,
   parseNpmViewVersion,
   readLockHolder,

@@ -15,8 +15,18 @@ export const MANUAL_URL = "https://open-codereview.ai/docs/installation";
 export function parseOcrVersion(text) {
   // Match the Go parser: version starts a line, includes build metadata, and is
   // not accepted as a prefix of a longer token.
-  const match = String(text || "").match(/^open-code-review\s+v?(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?)/m);
+  const match = String(text || "").match(/^open-code-review\s+v?(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?)(?=\s|$)/m);
   return match ? match[1] : null;
+}
+
+// Homebrew is only available on macOS; both supported prefixes are checked
+// without relying on the caller's PATH.
+export function findBrew() {
+  if (process.platform !== "darwin") return null;
+  for (const candidate of ["/opt/homebrew/bin/brew", "/usr/local/bin/brew"]) {
+    if (fs.existsSync(candidate)) return candidate;
+  }
+  return null;
 }
 
 export function basePath() {
@@ -62,7 +72,7 @@ export function withEnvPath(env, parts) {
 // suites: sandbox home/state directory, cleared update flags, and a PATH that
 // resolves the sandboxed node first. Windows case variants are handled here so
 // callers never assign HOME/USERPROFILE/OCR_HOME directly.
-export function sandboxEnv(ctx, { home, pathExtra = [] }) {
+export function sandboxEnv({ home, pathExtra = [] }) {
   const env = { ...process.env };
   deleteEnvValue(env, "OCR_NO_UPDATE");
   deleteEnvValue(env, "OCR_UPDATE_INTERVAL");
@@ -74,7 +84,7 @@ export function sandboxEnv(ctx, { home, pathExtra = [] }) {
 }
 
 export function npmBaseEnv(ctx, { name, home, prefix, pathExtra }) {
-  const env = sandboxEnv(ctx, { home, pathExtra });
+  const env = sandboxEnv({ home, pathExtra });
   setEnvValue(env, "npm_config_registry", ctx.registry.url);
   setEnvValue(env, "npm_config_cache", path.join(ctx.workDir, "caches", name));
   setEnvValue(env, "npm_config_audit", "false");

@@ -14,6 +14,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -205,6 +206,28 @@ func TestRunUnsupportedInstall(t *testing.T) {
 		assertContainsAll(t, capture.stdout.String(), "Current version: unknown\nInstall method: unknown\n\n")
 		assertContainsAll(t, err.Error(), "only supports global npm and Homebrew installations")
 	})
+
+	t.Run("development build probe detail is surfaced", func(t *testing.T) {
+		commands := &fakeCommands{handle: func(name string, args []string) (CommandResult, bool) {
+			if callKey(name, args) == exe+" version" {
+				return CommandResult{Stdout: "open-code-review dev (abc1234) linux/amd64\n"}, true
+			}
+			return CommandResult{}, false
+		}}
+		capture := &runCapture{}
+		err := Run(Options{
+			Executable:   exe,
+			Args0:        exe,
+			Stdout:       &capture.stdout,
+			Command:      commands.run,
+			EvalSymlinks: func(path string) (string, error) { return path, nil },
+		})
+		if err == nil {
+			t.Fatal("Run() = nil; want unsupported installation error")
+		}
+		assertContainsAll(t, capture.stdout.String(), "Current version: unknown\nInstall method: unknown\n\n")
+		assertContainsAll(t, err.Error(), "only supports global npm and Homebrew installations", "unversioned development build")
+	})
 }
 
 func TestRunHomebrewNotInstalled(t *testing.T) {
@@ -366,6 +389,56 @@ func TestRunHomebrewUpgradeSuccess(t *testing.T) {
 			})
 		})
 	}
+}
+
+func TestRunHomebrewUpgradeDiscoversKegWhenEntryDisappears(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Homebrew is not available on Windows")
+	}
+	f := newBrewFixture(t)
+	if err := os.Remove(f.entry); err != nil {
+		t.Fatal(err)
+	}
+	newKeg := filepath.Join(f.prefix, "Cellar", formulaName, "1.16.0", "bin", brewBinaryName)
+	upgraded := false
+	commands := &fakeCommands{handle: func(name string, args []string) (CommandResult, bool) {
+		switch callKey(name, args) {
+		case f.executable + " version":
+			return versionResult("1.15.0"), true
+		case f.brew + " list --versions " + formulaName:
+			if upgraded {
+				return CommandResult{Stdout: formulaName + " 1.16.0\n"}, true
+			}
+			return CommandResult{Stdout: formulaName + " 1.15.0\n"}, true
+		case f.brew + " upgrade " + formulaName:
+			// `brew upgrade` removes the old keg by default. Without a linked
+			// prefix entry, the post-upgrade probe must fall back to the new keg.
+			if err := os.Remove(f.executable); err != nil {
+				t.Fatalf("remove old keg: %v", err)
+			}
+			mustWriteFile(t, newKeg, "")
+			upgraded = true
+			return CommandResult{Stdout: "==> Upgrading open-code-review\n"}, true
+		case newKeg + " version":
+			return versionResult("1.16.0"), true
+		}
+		return CommandResult{}, false
+	}}
+	opts, capture := f.options(t, f.executable, commands)
+	if err := Run(opts); err != nil {
+		t.Fatalf("Run() error = %v", err)
+	}
+	wantOut := "Current version: 1.15.0\nInstall method: Homebrew\n\nUpdating OpenCodeReview via Homebrew...\n\nSuccessfully updated OpenCodeReview from v1.15.0 to v1.16.0.\n"
+	if capture.stdout.String() != wantOut {
+		t.Fatalf("stdout = %q; want %q", capture.stdout.String(), wantOut)
+	}
+	assertCalls(t, commands.calls, []string{
+		f.executable + " version",
+		f.brew + " list --versions " + formulaName,
+		f.brew + " upgrade " + formulaName,
+		f.brew + " list --versions " + formulaName,
+		newKeg + " version",
+	})
 }
 
 func brewInfoJSON(stable string, outdated bool) string {
@@ -1044,6 +1117,28 @@ func TestDefaultRunStreamForwardsAndCaptures(t *testing.T) {
 	assertContainsAll(t, result.Stderr, "helper stderr")
 	assertContainsAll(t, stdout.String(), "helper stdout")
 	assertContainsAll(t, stderr.String(), "helper stderr")
+}
+
+func TestLockedBufferConcurrentAccess(t *testing.T) {
+	var buffer lockedBuffer
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		for i := 0; i < 200; i++ {
+			_, _ = buffer.Write([]byte("line\n"))
+		}
+	}()
+	go func() {
+		defer wg.Done()
+		for i := 0; i < 200; i++ {
+			_ = buffer.String()
+		}
+	}()
+	wg.Wait()
+	if got := strings.Count(buffer.String(), "\n"); got != 200 {
+		t.Fatalf("captured %d lines; want 200", got)
+	}
 }
 
 func TestUpdateSleepHelper(t *testing.T) {

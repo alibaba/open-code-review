@@ -14,6 +14,7 @@ import os from "node:os";
 import path from "node:path";
 
 import { LocalRegistry, REPO_ROOT, quoteWinToken, start, waitForExit } from "./lib.mjs";
+import { parseOcrVersion } from "./env.mjs";
 import { parseArgs, requireScenarios, selectScenarios } from "./run.mjs";
 
 const node = process.execPath;
@@ -163,6 +164,14 @@ try {
   assert.strictEqual(quoteWinToken("C:\\Program Files\\nodejs"), '"C:\\Program Files\\nodejs"');
   assert.throws(() => quoteWinToken('a"b'), /double quote/);
   assert.throws(() => quoteWinToken("%APPDATA%"), /percent sign/);
+  assert.throws(() => quoteWinToken(""), /empty Windows command argument/);
+
+  // Version parsing must reject a version that is only a prefix of a longer
+  // token, matching the Go parser.
+  assert.strictEqual(parseOcrVersion("open-code-review v1.15.0 (abc1234) linux/x64\n"), "1.15.0");
+  assert.strictEqual(parseOcrVersion("open-code-review v1.15.0+build.1\n"), "1.15.0+build.1");
+  assert.strictEqual(parseOcrVersion("open-code-review v1.15.0garbage\n"), null);
+  assert.strictEqual(parseOcrVersion("open-code-review v1.15.0.4\n"), null);
 
   // --- render.mjs argument validation and PNG warning ---
   const renderDir = path.join(root, "render");
