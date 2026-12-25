@@ -506,6 +506,15 @@ func (snapshot *WorkspaceSnapshot) loadDiffs(ctx context.Context, repo, base, tr
 		if change.IsDeleted {
 			change.NewPath = "/dev/null"
 		}
+		// Only edits can hide invalid bytes outside the patch. Check the
+		// frozen blob without retaining its content before selection.
+		if !change.IsNew {
+			if err := snapshot.LoadSelectedContent(ctx, repo, snapshot.diffs.Included[index:index+1]); err != nil {
+				return err
+			}
+		}
+		checkDiffUTF8(change)
+		change.NewFileContent = ""
 	}
 	return ctx.Err()
 }
