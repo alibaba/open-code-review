@@ -725,6 +725,49 @@ async function testSummaryOnEmptyFalseStillPostsWithoutParseableState() {
   assert.strictEqual(github.issueComments.length, 1, "an unknown state may be partial; still posts");
 }
 
+// A clean report that carries no manifest says so through status, not
+// manifest.terminal_state: the CLI writes "success" there.
+async function testSummaryOnEmptyFalseSuppressesManifestlessCleanRun() {
+  const result = { comments: [], message: "All clear.", status: "success" };
+
+  const { github } = await run({
+    result,
+    opts: { stickySummary: false, summaryOnEmpty: false },
+  });
+
+  assert.strictEqual(github.issueComments.length, 0, "a clean report without a manifest is suppressed too");
+}
+
+// The review must also have exited 0. A non-zero exit means something failed
+// in or around the review, and the comment is then the run's only trace on
+// the PR. The checkpoint applies the same gate.
+async function testSummaryOnEmptyFalseStillPostsWhenReviewExitedNonZero() {
+  const result = {
+    comments: [],
+    message: "All clear.",
+    manifest: { terminal_state: "complete" },
+  };
+
+  const { github } = await run({
+    result,
+    opts: { stickySummary: false, summaryOnEmpty: false, reviewExitCode: 1 },
+  });
+
+  assert.strictEqual(github.issueComments.length, 1, "a failed review keeps its summary comment");
+}
+
+// The option fails safe: anything but an explicit false keeps posting.
+async function testSummaryOnEmptyDefaultsToPosting() {
+  const result = { comments: [], message: "All clear.", status: "success" };
+
+  const { github } = await run({
+    result,
+    opts: { stickySummary: false, summaryOnEmpty: undefined },
+  });
+
+  assert.strictEqual(github.issueComments.length, 1, "an unset option keeps the documented default");
+}
+
 // A zero-finding run still has to show result.warnings. This branch used to
 // post result.message under a check mark and return, so the warning list the
 // findings path renders with formatWarnings never reached the summary. With
@@ -3131,6 +3174,9 @@ async function main() {
   await testSummaryOnEmptyFalseStillPostsWithWarnings();
   await testSummaryOnEmptyFalseStillPostsPartialReview();
   await testSummaryOnEmptyFalseStillPostsWithoutParseableState();
+  await testSummaryOnEmptyFalseSuppressesManifestlessCleanRun();
+  await testSummaryOnEmptyFalseStillPostsWhenReviewExitedNonZero();
+  await testSummaryOnEmptyDefaultsToPosting();
   await testZeroFindingWarningsPreserveSummaryOwnership();
   await testZeroFindingWarningsDoNotBlockCheckpoint();
   await testReviewCoverage();

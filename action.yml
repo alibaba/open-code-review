@@ -140,11 +140,14 @@ inputs:
     description: >-
       true (default) keeps posting the summary comment even when a review
       produces no findings or selects no items. false suppresses that comment
-      on a clean empty run (no warnings, terminal state complete or skipped);
-      the outcome stays in the job log and the stats outputs. With
-      sticky_summary an existing summary is still updated in place (an edit
-      sends no email), and with no summary comment checkpoint_range records no
-      checkpoint, so the next run reviews the full range.
+      on a clean empty run: no warnings, the review exited 0, and the run
+      ended complete or skipped. The outcome stays in the job log and the
+      stats outputs. With sticky_summary an existing summary is still updated
+      in place (an edit sends no email), and with no summary comment
+      checkpoint_range records no checkpoint, so the next run reviews the
+      full range. resolve_outdated never runs on a zero-finding run, whether
+      or not the summary is suppressed: a run that reports nothing is not
+      evidence that earlier findings are gone.
     required: false
     default: 'true'
   incremental:
@@ -585,7 +588,7 @@ runs:
             exit 1
             ;;
         esac
-        echo "OCR_SUMMARY_ON_EMPTY=$NORMALIZED_SUMMARY_ON_EMPTY" >> "$GITHUB_ENV"
+        echo "SUMMARY_ON_EMPTY=$NORMALIZED_SUMMARY_ON_EMPTY" >> "$GITHUB_ENV"
 
     - name: Install OpenCodeReview
       shell: bash
@@ -1094,7 +1097,7 @@ runs:
         OCR_INCREMENTAL_OVERLAP_THRESHOLD: ${{ inputs.incremental_overlap_threshold }}
         OCR_INCREMENTAL_OVERLAP_MODE: ${{ inputs.incremental_overlap_mode }}
         # Normalized by the Validate step: 'true'/'false', empty reads as 'true'.
-        OCR_SUMMARY_ON_EMPTY: ${{ env.OCR_SUMMARY_ON_EMPTY }}
+        OCR_SUMMARY_ON_EMPTY: ${{ env.SUMMARY_ON_EMPTY }}
         OCR_REVIEW_COMMENT_BATCH_SIZE: ${{ inputs.review_comment_batch_size }}
         OCR_ROUTE_SEVERITY_BELOW: ${{ inputs.route_severity_below }}
         OCR_ROUTE_CATEGORIES: ${{ inputs.route_categories }}
@@ -1147,7 +1150,8 @@ runs:
             stderrPath: path.join(process.env.OCR_REPORT_DIR, 'ocr-stderr.log'),
             reviewExitCode: Number(process.env.OCR_EXIT_CODE),
             stickySummary: ${{ inputs.sticky_summary == 'true' }},
-            summaryOnEmpty: process.env.OCR_SUMMARY_ON_EMPTY === 'true',
+            // Compared against 'false' so an unset value keeps the documented default.
+            summaryOnEmpty: process.env.OCR_SUMMARY_ON_EMPTY !== 'false',
             incremental: ${{ inputs.incremental == 'true' }},
             headSha: process.env.OCR_HEAD_SHA,
             incrementalOverlapMode: process.env.OCR_INCREMENTAL_OVERLAP_MODE,

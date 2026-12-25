@@ -373,38 +373,23 @@ async function runPostReviewComments({
     // selected) posts no new summary. GitHub emails every watcher on comment
     // create, and this comment asks nobody to do anything; the outcome stays
     // in the job log and the stats outputs. Only a provably clean run is
-    // suppressed: without warnings AND with a terminal state of "complete" or
-    // "skipped". A run without a parseable state may be partial, so it still
-    // posts. A sticky summary is still updated in place — an edit sends no
-    // email, and leaving it would keep showing the previous run's findings.
-    // No new comment also means no checkpoint advance (the marker lives in
-    // the summary), so the next run reviews the full range, the same as today
-    // when the summary is missing.
+    // suppressed: the review exited 0, there are no warnings, and the run
+    // ended "complete" or "skipped" — or reports status "success", which is
+    // what a clean report says when it carries no manifest. Anything else may
+    // be partial or failed, so it still posts, and so does a run whose review
+    // exited non-zero even though its report looks complete. A sticky summary
+    // is still updated in place — an edit sends no email, and leaving it
+    // would keep showing the previous run's findings. No new comment also
+    // means no checkpoint advance (the marker lives in the summary), so the
+    // next run reviews the full range, the same as today when the summary is
+    // missing.
     const terminalState = result.manifest?.terminal_state || result.status;
-    if (!summaryOnEmpty && !warningBlock && (terminalState === "complete" || terminalState === "skipped")) {
+    const cleanRun = terminalState === "complete" || terminalState === "skipped" || terminalState === "success";
+    const suppressSummary = !summaryOnEmpty && reviewExitCode === 0 && !warningBlock && cleanRun;
+    if (suppressSummary) {
       log("summary_on_empty=false: clean run with no findings; suppressing the summary comment.");
-      const updated = await postSummary({
-        github,
-        owner,
-        repo,
-        prNumber,
-        body: `${SUMMARY_MARKER}\n${summary}`,
-        sections: [warningBlock],
-        suffix: appendCheckpoint("", result.manifest),
-        runTag: summaryRunTag,
-        details,
-        sticky: stickySummary,
-        onlyUpdateExisting: true,
-        canPublish,
-        preserveMarker,
-        appSlug,
-        resolveSelfLogin: authenticatedLogin,
-        log,
-      });
-      stats.summaryUrl = updated?.url || "";
-      return finishPublication();
     }
-    const posted = await postSummary({
+    const summaryOptions = {
       github,
       owner,
       repo,
@@ -420,7 +405,8 @@ async function runPostReviewComments({
       appSlug,
       resolveSelfLogin: authenticatedLogin,
       log,
-    });
+    };
+    const posted = await postSummary(suppressSummary ? { ...summaryOptions, onlyUpdateExisting: true } : summaryOptions);
     stats.summaryUrl = posted?.url || "";
     return finishPublication();
   }
@@ -1177,9 +1163,11 @@ async function writeSummaryComment({
 
 async function postSummary(options) {
   const existing = options.sticky ? await findExistingSummaryComment(options) : null;
-  // onlyUpdateExisting: never create a summary comment; rewrite an existing
-  // sticky one in place or do nothing (summary_on_empty=false on a clean
-  // zero-finding run).
+  // onlyUpdateExisting: never create a summary comment. A sticky summary that
+  // already exists is rewritten in place; with nothing to rewrite — no sticky
+  // summary yet, or a non-sticky run, which never has one — nothing is
+  // posted. summary_on_empty=false relies on both: the point is that a clean
+  // zero-finding run leaves no new comment behind.
   if (options.onlyUpdateExisting && !existing) return null;
   return writeSummaryComment(options, existing);
 }
