@@ -77,7 +77,9 @@ func (r *Runner) executeToolCall(ctx context.Context, taskKey string, call llm.T
 		_, toolSpan := telemetry.StartToolSpan(ctx, t.Name())
 
 		comments, repair, errMsg := tool.ParseCommentsWithPath(args, taskKey)
-		if repair != nil {
+		if repair != nil && repair.WrappedSingle && !isUnambiguousFlatComment(call.Function.Arguments) {
+			errMsg = "Error: submit a single JSON object with a 'comments' array. Use unique field names in each finding."
+		} else if repair != nil {
 			// The model sees a plain success, so this warning is the only record
 			// that its `comments` violated the array schema — without it the
 			// repair would absorb an unbounded number of them unobserved.
