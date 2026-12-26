@@ -23,6 +23,7 @@ import (
 	"github.com/alibaba/open-code-review/internal/diff"
 	"github.com/alibaba/open-code-review/internal/gitcmd"
 	"github.com/alibaba/open-code-review/internal/model"
+	"golang.org/x/text/unicode/norm"
 )
 
 // binarySniffWindow is the number of leading bytes inspected to decide
@@ -311,10 +312,8 @@ func (p *Provider) gitLs(ctx context.Context, args ...string) ([]string, error) 
 // against the working tree, which decides what the spelling names: symlinks
 // are followed and, on a case-insensitive filesystem, the answer carries the
 // on-disk case, so `--path SRC` names the tracked `src/` on Windows and
-// macOS. Only the resolved path is matched, and it is matched exactly, so a
-// selector can never widen to a case-variant sibling that the filesystem did
-// not name -- an empty `src/docs/` selects nothing even while `src/DOCS/`
-// holds tracked files.
+// macOS. An empty `src/docs/` selects nothing even while `src/DOCS/` holds
+// tracked files.
 //
 // A selector that resolves but matches no enumerated entry (an ignored path,
 // say) stays a clean, empty selection. One the working tree does not resolve
@@ -322,15 +321,18 @@ func (p *Provider) gitLs(ctx context.Context, args ...string) ([]string, error) 
 // wrongly-cased selector must not pass for a clean scan of zero files.
 func (p *Provider) filterByPaths(all []string) ([]string, error) {
 	keep := make([]bool, len(all))
-	for _, want := range p.paths {
-		exact := false
+	markMatches := func(want string) bool {
+		matched := false
 		for i, f := range all {
 			if pathMatches(f, want) {
 				keep[i] = true
-				exact = true
+				matched = true
 			}
 		}
-		if exact {
+		return matched
+	}
+	for _, want := range p.paths {
+		if markMatches(want) {
 			continue
 		}
 		resolved, err := p.resolveSelector(want)
@@ -340,10 +342,17 @@ func (p *Provider) filterByPaths(all []string) ([]string, error) {
 			}
 			return nil, fmt.Errorf("--path %q: %w", want, err)
 		}
-		for i, f := range all {
-			if pathMatches(f, resolved) {
-				keep[i] = true
-			}
+		if resolved != want && markMatches(resolved) {
+			continue
+		}
+		// Git on macOS can precompose a decomposed directory entry. Only
+		// retry that spelling if it names the very same entry on disk.
+		composed := norm.NFC.String(resolved)
+		if composed == resolved {
+			continue
+		}
+		if disk, err := onDiskPath(p.repoDir, composed); err == nil && disk == resolved {
+			markMatches(composed)
 		}
 	}
 	var out []string
@@ -381,6 +390,10 @@ func (p *Provider) resolveSelector(want string) (string, error) {
 	if rel == "." || rel == ".." || strings.HasPrefix(rel, "../") {
 		return rel, nil
 	}
+	return onDiskPath(root, rel)
+}
+
+func onDiskPath(root, rel string) (string, error) {
 	// EvalSymlinks normalises case on Windows but not on macOS, where the
 	// on-disk spelling of every component still has to come from the
 	// directory listing.
