@@ -113,6 +113,11 @@ var reviewCmd = &cobra.Command{
 		if err := validateReviewOptions(&reviewOpts); err != nil {
 			return err
 		}
+		timeout, err := resolveConfiguredTimeout(cmd.Flags().Changed("timeout"), reviewOpts.concurrentTaskTimeout)
+		if err != nil {
+			return err
+		}
+		reviewOpts.concurrentTaskTimeout = timeout
 		// First signal cancels the context so the defer chain shuts down
 		// gracefully; a second signal force-exits instead of being dropped
 		// for the whole shutdown window (see interrupt.go).

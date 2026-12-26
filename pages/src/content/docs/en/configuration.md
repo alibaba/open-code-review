@@ -276,7 +276,9 @@ Task and request timeouts are independent:
 - `ocr review --timeout` and `ocr scan --timeout` set the concurrent-task
   budget in **minutes** (default **15**; `0` disables the task deadline).
   This budget includes all LLM calls, tool work, and retry waits for the task.
-  Review scales it by the number of effort rounds.
+  Review scales it by the number of effort rounds. Set a persistent default with
+  `ocr config set timeout <minutes>` (or `ocr config unset timeout` to restore
+  the built-in default); `--timeout` overrides it for a single run.
 - The per-request HTTP timeout is in **seconds** (default **300**).
   Raising `--timeout` does not change it; disabling the task deadline does
   not disable request timeouts. A shorter remaining task budget always wins.

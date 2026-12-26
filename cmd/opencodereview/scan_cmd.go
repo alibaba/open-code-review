@@ -84,6 +84,11 @@ var scanCmd = &cobra.Command{
 		if err := validateScanOptions(&scanOpts); err != nil {
 			return err
 		}
+		timeout, err := resolveConfiguredTimeout(cmd.Flags().Changed("timeout"), scanOpts.concurrentTaskTimeout)
+		if err != nil {
+			return err
+		}
+		scanOpts.concurrentTaskTimeout = timeout
 		return executeScanContext(cmd.Context(), scanOpts)
 	},
 }

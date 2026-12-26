@@ -100,6 +100,53 @@ func TestSetConfigValueMaxTokensRejectsInvalidValues(t *testing.T) {
 	}
 }
 
+func TestSetConfigValueTimeout(t *testing.T) {
+	cfg := &Config{}
+
+	if err := setConfigValue(cfg, "timeout", "30"); err != nil {
+		t.Fatalf("setConfigValue: %v", err)
+	}
+	if cfg.Timeout == nil || *cfg.Timeout != 30 {
+		t.Fatalf("Timeout = %v, want 30", cfg.Timeout)
+	}
+
+	if err := setConfigValue(cfg, "timeout", "0"); err != nil {
+		t.Fatalf("setConfigValue zero: %v", err)
+	}
+	if cfg.Timeout == nil || *cfg.Timeout != 0 {
+		t.Fatalf("Timeout = %v, want 0 (unlimited)", cfg.Timeout)
+	}
+}
+
+func TestSetConfigValueTimeoutRejectsInvalidValues(t *testing.T) {
+	for _, value := range []string{"-1", "abc", "1.5", ""} {
+		t.Run(value, func(t *testing.T) {
+			if err := setConfigValue(&Config{}, "timeout", value); err == nil {
+				t.Fatalf("expected timeout=%q to be rejected", value)
+			}
+		})
+	}
+}
+
+func TestSetConfigValueTimeoutRoundTrip(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.json")
+	cfg := &Config{}
+	if err := setConfigValue(cfg, "timeout", "30"); err != nil {
+		t.Fatalf("setConfigValue: %v", err)
+	}
+
+	if err := saveConfig(path, cfg); err != nil {
+		t.Fatalf("saveConfig: %v", err)
+	}
+	loaded, err := LoadAppConfig(path)
+	if err != nil {
+		t.Fatalf("LoadAppConfig: %v", err)
+	}
+	if loaded.Timeout == nil || *loaded.Timeout != 30 {
+		t.Fatalf("Timeout = %v, want 30", loaded.Timeout)
+	}
+}
+
 func TestMaxTokensConfigRoundTrip(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.json")
 	cfg := &Config{MaxTokens: 200000}
@@ -694,6 +741,61 @@ func TestUnsetMaxTokens(t *testing.T) {
 	}
 	if loaded.Provider != "anthropic" {
 		t.Errorf("Provider = %q, want anthropic", loaded.Provider)
+	}
+}
+
+func TestUnsetTimeout(t *testing.T) {
+	configPath := isolatedConfigPath(t)
+	timeout := 30
+	cfg := &Config{Provider: "anthropic", Timeout: &timeout}
+	if err := saveConfig(configPath, cfg); err != nil {
+		t.Fatalf("saveConfig: %v", err)
+	}
+
+	if err := runConfigUnset("timeout"); err != nil {
+		t.Fatalf("unset timeout: %v", err)
+	}
+
+	data, err := os.ReadFile(configPath)
+	if err != nil {
+		t.Fatalf("read config: %v", err)
+	}
+	if strings.Contains(string(data), "\"timeout\"") {
+		t.Errorf("timeout should be omitted after unset: %s", data)
+	}
+	loaded, err := loadOrCreateConfig(configPath)
+	if err != nil {
+		t.Fatalf("reload: %v", err)
+	}
+	if loaded.Timeout != nil {
+		t.Fatalf("Timeout = %v, want nil", *loaded.Timeout)
+	}
+	if loaded.Provider != "anthropic" {
+		t.Errorf("Provider = %q, want anthropic", loaded.Provider)
+	}
+}
+
+func TestTimeoutConfigRoundTripZero(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.json")
+	timeout := 0
+	cfg := &Config{Timeout: &timeout}
+
+	if err := saveConfig(path, cfg); err != nil {
+		t.Fatalf("saveConfig: %v", err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read config: %v", err)
+	}
+	if !strings.Contains(string(data), "\"timeout\": 0") {
+		t.Fatalf("expected timeout 0 to be persisted, got: %s", data)
+	}
+	loaded, err := LoadAppConfig(path)
+	if err != nil {
+		t.Fatalf("LoadAppConfig: %v", err)
+	}
+	if loaded.Timeout == nil || *loaded.Timeout != 0 {
+		t.Fatalf("Timeout = %v, want 0", loaded.Timeout)
 	}
 }
 
@@ -1354,7 +1456,7 @@ func TestConfigSetHelpListsKeysAndValueFormats(t *testing.T) {
 
 func TestConfigUnsetHelpListsAllSupportedKeys(t *testing.T) {
 	for _, key := range []string{
-		"provider", "max_tokens", "effort", "custom_providers.<name>", "mcp_servers.<name>",
+		"provider", "max_tokens", "effort", "timeout", "custom_providers.<name>", "mcp_servers.<name>",
 		"llm.<field>", "providers.<name>.<field>", "custom_providers.<name>.<field>",
 		"max_retries", "timeout_sec", "retry_codes", "extra_body", "extra_headers", "exact provider name",
 	} {
@@ -1372,7 +1474,7 @@ func TestSetConfigValueUnknownKeyMessage(t *testing.T) {
 		t.Fatal("expected error for unknown key")
 	}
 	want := "unknown config key: bogus.key\n" +
-		"Supported keys: provider, model, max_tokens, effort, providers.<name>.<field>, custom_providers.<name>.<field>, mcp_servers.<name>.<field>, llm.url, llm.auth_token, llm.auth_token_cmd, llm.auth_header, llm.model, llm.timeout_sec, llm.protocol, llm.use_anthropic, llm.extra_body, llm.extra_headers, llm.retry_codes, llm.max_retries, language, telemetry.enabled, telemetry.exporter, telemetry.otlp_endpoint, telemetry.content_logging\n" +
+		"Supported keys: provider, model, max_tokens, effort, timeout, providers.<name>.<field>, custom_providers.<name>.<field>, mcp_servers.<name>.<field>, llm.url, llm.auth_token, llm.auth_token_cmd, llm.auth_header, llm.model, llm.timeout_sec, llm.protocol, llm.use_anthropic, llm.extra_body, llm.extra_headers, llm.retry_codes, llm.max_retries, language, telemetry.enabled, telemetry.exporter, telemetry.otlp_endpoint, telemetry.content_logging\n" +
 		"Provider fields: api_key, api_key_cmd, url, protocol, model, models, auth_header, timeout_sec, extra_body, extra_headers, retry_codes, max_retries, aws_region, aws_profile\n" +
 		"Protocol values: anthropic, anthropic-bedrock, openai, openai-responses\n" +
 		"MCP server fields: type, command, args, env, url, headers, tools, setup"

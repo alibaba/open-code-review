@@ -27,7 +27,7 @@ type unsetResult struct {
 func parseUnsetKey(key string) (unsetKey, error) {
 	section, suffix, dotted := strings.Cut(key, ".")
 	switch section {
-	case "provider", "max_tokens", "effort":
+	case "provider", "max_tokens", "effort", "timeout":
 		if !dotted {
 			return unsetKey{section: section}, nil
 		}
@@ -80,6 +80,9 @@ func unsetConfigValue(cfg *Config, source []byte, key unsetKey) (unsetResult, er
 	case "effort":
 		cfg.Effort = ""
 		return unsetResult{config: cfg, message: "Cleared effort; using the default medium preset."}, nil
+	case "timeout":
+		cfg.Timeout = nil
+		return unsetResult{config: cfg, message: fmt.Sprintf("Cleared timeout; using the default %d minutes per round.", defaultConcurrentTaskTimeout)}, nil
 	case "llm", "providers":
 		return unsetAuxiliaryField(cfg, source, key)
 	case "custom_providers":

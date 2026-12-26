@@ -16,7 +16,7 @@ func TestRunConfigUnsetLoadErrors(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, key := range []string{
-		"provider", "max_tokens", "effort", "custom_providers.any", "mcp_servers.any",
+		"provider", "max_tokens", "effort", "timeout", "custom_providers.any", "mcp_servers.any",
 		"llm.timeout_sec", "providers.openai.max_retries", "custom_providers.any.extra_body",
 	} {
 		t.Run(key, func(t *testing.T) {

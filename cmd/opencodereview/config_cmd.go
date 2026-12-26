@@ -73,7 +73,7 @@ var configSetCmd = &cobra.Command{
 var configUnsetCmd = &cobra.Command{
 	Use:   "unset <key>",
 	Short: "Remove a configuration value",
-	Long: `Reset provider (also clears the active model), max_tokens, or effort.
+	Long: `Reset provider (also clears the active model), max_tokens, effort, or timeout.
 Delete a custom_providers.<name> or mcp_servers.<name> entry.
 
 Remove a saved override without pinning the current default:
@@ -88,6 +88,7 @@ to clear only a field on a built-in or custom provider.`,
 	Example: `  ocr config unset provider
   ocr config unset max_tokens
   ocr config unset effort
+  ocr config unset timeout
   ocr config unset llm.max_retries
   ocr config unset providers.openai.timeout_sec
   ocr config unset providers.team.gateway.extra_headers
@@ -261,6 +262,7 @@ type Config struct {
 	Model           string                     `json:"model,omitempty"`
 	MaxTokens       int                        `json:"max_tokens,omitempty"`
 	Effort          string                     `json:"effort,omitempty"`
+	Timeout         *int                       `json:"timeout,omitempty"`
 	Providers       map[string]ProviderEntry   `json:"providers,omitempty"`
 	CustomProviders map[string]ProviderEntry   `json:"custom_providers,omitempty"`
 	Llm             LlmConfig                  `json:"llm,omitempty"`
@@ -524,6 +526,7 @@ var supportedConfigKeys = []string{
 	"model",
 	"max_tokens",
 	"effort",
+	"timeout",
 	"providers.<name>.<field>",
 	"custom_providers.<name>.<field>",
 	"mcp_servers.<name>.<field>",
@@ -615,6 +618,12 @@ func setConfigValue(cfg *Config, key, value string) error {
 			return err
 		}
 		cfg.Effort = string(e)
+	case "timeout":
+		timeout, err := strconv.Atoi(value)
+		if err != nil || timeout < 0 {
+			return fmt.Errorf("invalid timeout %q: must be a non-negative integer (minutes per round; 0 = unlimited)", value)
+		}
+		cfg.Timeout = &timeout
 	case "llm.url", "llm.URL":
 		// Same treatment as providers.<name>.url, so a scheme-less or padded
 		// value is refused here rather than surfacing as an opaque
