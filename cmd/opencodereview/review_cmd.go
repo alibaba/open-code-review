@@ -46,6 +46,7 @@ type reviewOptions struct {
 	backgroundFile          string
 	provider                string
 	model                   string
+	extraBody               string
 	concurrency             int
 	concurrentTaskTimeout   int
 	maxTools                int
@@ -191,10 +192,15 @@ func executeReviewContext(ctx context.Context, opts reviewOptions) (retErr error
 			return fmt.Errorf("PLAN_TASK.tool_references: %w", err)
 		}
 	}
+	extraBody, err := parseExtraBodyFlag(opts.extraBody)
+	if err != nil {
+		return err
+	}
 	rt, err := loadLLMRuntime(cc.Template, llm.ResolveOptions{
-		Provider: opts.provider,
-		Model:    opts.model,
-		Context:  ctx,
+		Provider:  opts.provider,
+		Model:     opts.model,
+		ExtraBody: extraBody,
+		Context:   ctx,
 	})
 	if err != nil {
 		return err

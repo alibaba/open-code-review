@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/alibaba/open-code-review/internal/config/template"
+	"github.com/alibaba/open-code-review/internal/llm"
 	"github.com/spf13/cobra"
 )
 
@@ -72,6 +73,21 @@ func addModelFlag(cmd *cobra.Command, target *string) {
 
 func addProviderFlag(cmd *cobra.Command, target *string) {
 	cmd.Flags().StringVar(target, "provider", "", "override configured LLM provider for this run")
+}
+
+func addExtraBodyFlag(cmd *cobra.Command, target *string) {
+	cmd.Flags().StringVar(target, "extra-body", "", `JSON object merged into LLM request bodies for this run only (e.g., '{"reasoning_effort":"high"}')`)
+}
+
+func parseExtraBodyFlag(raw string) (map[string]any, error) {
+	if raw == "" {
+		return nil, nil
+	}
+	body, err := llm.ParseExtraBody(raw)
+	if err != nil {
+		return nil, fmt.Errorf("--extra-body: %w", err)
+	}
+	return body, nil
 }
 
 func addPreviewFlag(cmd *cobra.Command, target *bool) {
@@ -179,6 +195,9 @@ func validateReviewOptions(opts *reviewOptions) error {
 			return fmt.Errorf("--effort: %w", err)
 		}
 	}
+	if _, err := parseExtraBodyFlag(opts.extraBody); err != nil {
+		return err
+	}
 	return nil
 }
 
@@ -205,6 +224,9 @@ func validateScanOptions(opts *scanOptions) error {
 	}
 	if opts.maxTokensBudget < 0 {
 		return fmt.Errorf("--max-tokens-budget must be a non-negative integer (0 means unlimited)")
+	}
+	if _, err := parseExtraBodyFlag(opts.extraBody); err != nil {
+		return err
 	}
 	return nil
 }
@@ -234,6 +256,7 @@ func registerReviewFlags(cmd *cobra.Command, opts *reviewOptions) {
 	addBackgroundFlags(cmd, &opts.background, &opts.backgroundFile)
 	addProviderFlag(cmd, &opts.provider)
 	addModelFlag(cmd, &opts.model)
+	addExtraBodyFlag(cmd, &opts.extraBody)
 	cmd.Flags().StringVar(&opts.effort, "effort", "", "review effort preset: low | medium | high (\"\" = configured or default medium)")
 	cmd.RegisterFlagCompletionFunc("effort", completeEnum(template.EffortNames()...))
 	cmd.Flags().BoolVar(&opts.plan, "plan", false, "allow review planning when needed; OCR may skip it for some groups")
@@ -265,6 +288,7 @@ func registerScanFlags(cmd *cobra.Command, opts *scanOptions) {
 	cmd.Flags().StringVar(&opts.batch, "batch", "", "override BATCH_STRATEGY: none | by-language | by-directory")
 	addProviderFlag(cmd, &opts.provider)
 	addModelFlag(cmd, &opts.model)
+	addExtraBodyFlag(cmd, &opts.extraBody)
 	cmd.Flags().StringVar(&opts.resume, "resume", "", "resume from a previous scan session id")
 	cmd.RegisterFlagCompletionFunc("batch", completeEnum("none", "by-language", "by-directory"))
 }

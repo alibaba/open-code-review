@@ -130,6 +130,7 @@ ocr r      [flags]   (alias)
 | `--effort <level>`                 | —      | 設定または `medium`                | レビューの労力プリセット: `low` = main ループ 1 ラウンド、`medium` = 2 ラウンド（デフォルト）、`high` = 3 ラウンド。ラウンドが多いほど recall は上がりますが、時間とトークンも増えます。`ocr config set effort <level>` で永続化できます。                                                                                                                                                                                                                                          |
 | `--provider <name>`                | —      | —                                  | 今回の実行で設定済み provider を選択します。`providers` と `custom_providers` の両方の名前を使用できます。                                                                                                                                                                                                                                                                                                                                                                          |
 | `--model <name>`                   | —      | —                                  | 今回の実行で解決済みの LLM model を上書きします（例: `claude-opus-5-5`）。                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `--extra-body <json>`              | —      | —                                  | 今回の実行でのみリクエストボディにトップレベルでマージする JSON オブジェクト（例: `'{"reasoning_effort":"high"}'`）。CLI のキーが優先され、関連しない保存済み `extra_body` のキーは保持されます。                                                                                                                                                                                                                                                                                    |
 | `--max-git-procs <n>`              | —      | `16`                               | Review と Analysis を合わせて同時に実行できる Git サブプロセス数の上限。                                                                                                                                                                                                                                                                                                                                                                                                            |
 
 > モード引数は排他です: `--from`/`--to` を渡すか、`--commit` を渡すか、いずれも渡さない（ワークスペースモード）かのいずれかです。
@@ -147,13 +148,22 @@ ocr r      [flags]   (alias)
 
 ### 実行単位の LLM 選択
 
-`review` と `scan` はどちらも `--provider` と `--model` を受け付けます。
+`review` と `scan` はどちらも `--provider`、`--model`、`--extra-body` を受け付けます。
 これらの上書きは現在の呼び出しだけに適用され、保存済み設定は変更しません:
 
 ```bash
 ocr review --provider anthropic --model claude-opus-5-5 --format json
 ocr scan --provider openai-responses --model gpt-6.2-sol --format json
+ocr review --extra-body '{"reasoning_effort":"high"}'
 ```
+
+`--extra-body` は今回の実行でのみ、保存済み `extra_body` の上にトップレベルキーをマージするため、関連しない保存済みフィールドは保持されます。リクエストフィールドはプロトコルによって異なります:
+
+| プロトコル                        | `--extra-body` の例                                                              |
+| --------------------------------- | -------------------------------------------------------------------------------- |
+| `openai`（Chat Completions）      | `'{"reasoning_effort":"high"}'`                                                  |
+| `openai-responses` / `chatgpt`    | `'{"reasoning":{"effort":"high"}}'`                                              |
+| `anthropic` / `anthropic-bedrock` | `'{"output_config":{"effort":"high"}}'` または `'{"thinking":{"type":"disabled"}}'` |
 
 明示的な `--provider` は通常のソース解決より先に、保存済みの `providers` または
 `custom_providers` からエントリを選択します。`--provider` を指定しない場合、OCR は従来の

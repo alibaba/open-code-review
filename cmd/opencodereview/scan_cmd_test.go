@@ -4,6 +4,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -11,6 +12,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 
@@ -345,5 +347,109 @@ func TestParseScanFlags_IntFlags(t *testing.T) {
 	}
 	if opts.maxTokensBudget != 100000 {
 		t.Errorf("maxTokensBudget = %d", opts.maxTokensBudget)
+	}
+}
+
+func TestExecuteScanExtraBodyPerRunOverride(t *testing.T) {
+	home := freshOCRHome(t)
+	t.Setenv("OCR_HOME", "")
+
+	var mu sync.Mutex
+	var bodies []map[string]any
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Errorf("decode request: %v", err)
+			http.Error(w, "invalid request", http.StatusBadRequest)
+			return
+		}
+		mu.Lock()
+		bodies = append(bodies, body)
+		mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"role":"assistant","tool_calls":[{"id":"done","type":"function","function":{"name":"task_done","arguments":"{}"}}]},"finish_reason":"tool_calls"}]}`))
+	}))
+	defer server.Close()
+
+	cfgDir := filepath.Join(home, ".opencodereview")
+	if err := os.MkdirAll(cfgDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	cfgBytes, err := json.Marshal(map[string]any{
+		"provider": "openai",
+		"providers": map[string]any{
+			"openai": map[string]any{
+				"api_key": "test-key",
+				"url":     server.URL + "/v1",
+				"model":   "test-model",
+				"extra_body": map[string]any{
+					"temperature":      0.2,
+					"reasoning_effort": "low",
+				},
+			},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfgPath := filepath.Join(cfgDir, "config.json")
+	if err := os.WriteFile(cfgPath, cfgBytes, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	repoDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(repoDir, "main.go"), []byte("package main\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	run := func(extraArgs ...string) map[string]any {
+		t.Helper()
+		mu.Lock()
+		before := len(bodies)
+		mu.Unlock()
+		args := append([]string{
+			"--repo", repoDir, "--path", "main.go", "--concurrency", "1",
+			"--no-plan", "--no-dedup", "--no-summary", "--format", "json", "--audience", "agent",
+			"--provider", "openai",
+		}, extraArgs...)
+		opts, err := parseScanFlags(args)
+		if err != nil {
+			t.Fatalf("parseScanFlags(%v): %v", extraArgs, err)
+		}
+		captureStdout(t, func() {
+			if err := executeScan(opts); err != nil {
+				t.Errorf("executeScan(%v): %v", extraArgs, err)
+			}
+		})
+		mu.Lock()
+		defer mu.Unlock()
+		if len(bodies) != before+1 {
+			t.Fatalf("requests for %v = %d, want 1", extraArgs, len(bodies)-before)
+		}
+		return bodies[before]
+	}
+
+	first := run("--extra-body", `{"reasoning_effort":"high"}`)
+	if first["reasoning_effort"] != "high" {
+		t.Errorf("run 1 reasoning_effort = %v, want high", first["reasoning_effort"])
+	}
+	if first["temperature"] != 0.2 {
+		t.Errorf("run 1 temperature = %v, want 0.2", first["temperature"])
+	}
+
+	second := run()
+	if second["reasoning_effort"] != "low" {
+		t.Errorf("run 2 reasoning_effort = %v, want low", second["reasoning_effort"])
+	}
+	if second["temperature"] != 0.2 {
+		t.Errorf("run 2 temperature = %v, want 0.2", second["temperature"])
+	}
+
+	afterCfg, err := os.ReadFile(cfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(afterCfg, cfgBytes) {
+		t.Errorf("config.json changed on disk:\ngot:  %s\nwant: %s", afterCfg, cfgBytes)
 	}
 }
