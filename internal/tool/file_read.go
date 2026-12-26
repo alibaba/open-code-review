@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf8"
+
+	allowedext "github.com/alibaba/open-code-review/internal/config/allowlist"
 )
 
 const fileReadMaxLines = 500
@@ -72,6 +74,9 @@ func (p *FileReadProvider) execute(ctx context.Context, args map[string]any) (st
 	filePath, _ := args["file_path"].(string)
 	if filePath == "" {
 		return "Error: file_path is required", nil
+	}
+	if allowedext.IsSecretPath(strings.ReplaceAll(filePath, "\\", "/")) {
+		return fmt.Sprintf("Error: reading secret file %q is not allowed", filePath), nil
 	}
 
 	startLine, err := ParseFileReadLine("start_line", args["start_line"])
