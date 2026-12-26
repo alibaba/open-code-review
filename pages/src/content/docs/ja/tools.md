@@ -296,7 +296,9 @@ hunk ヘッダー `@@ -x,y +m,n @@` から範囲を計算すべきです——�
   "name": "file_find",
   "input": {
     "query_name": "UserService",
-    "case_sensitive": false
+    "case_sensitive": false,
+    "fuzzy": false,
+    "offset": 0
   }
 }
 ```
@@ -305,6 +307,8 @@ hunk ヘッダー `@@ -x,y +m,n @@` から範囲を計算すべきです——�
 | ---------------- | ------ | ---------- | ------------------------------------------------------------------------------------------------------------------------- |
 | `query_name`     | はい   | —          | 各ファイルの**リポジトリ相対パス**に対して部分文字列マッチを行います（`/` と `\` の両方のパス区切り文字を受け付けます）。 |
 | `case_sensitive` | いいえ | `false`    | `true` に設定すると大文字小文字を厳密に区別してマッチします。                                                             |
+| `fuzzy`          | いいえ | `false`    | `true` に設定すると、通常の検索で関連する結果が見つからなかったときに近似マッチを近い順に列挙します。                     |
+| `offset`         | いいえ | `0`        | スキップするマッチ数。結果の次のページを読むときに使います。                                                              |
 
 レビューでは `git ls-tree -r --name-only <ref>` で選択した側のファイルを列挙します。既定ではワークスペースのスナップショットまたは解決済みの対象コミットを使います。拡張子のないファイルは
 スキップされますが、`Makefile`、`Dockerfile`、`LICENSE`、`Vagrantfile`、
@@ -320,13 +324,15 @@ src/test/java/com/example/UserServiceTest.java
 src/main/java/com/example/internal/UserServiceImpl.java
 ```
 
-マッチするファイルがない場合（または `query_name` が空の場合）、ツールはリテラル文字列
-`// The file was not found` を返します。
+記述どおりの `query_name` を含むファイル名がない場合は、`_`、`-`、`.`、空白、大文字小文字を無視して検索をやり直すため、`fileReader` でも `file_reader.go` が見つかります。その場合、リストの後にその旨の注記が続きます。`case_sensitive` が `true` の場合、この再検索は行いません。
+
+何もマッチしない場合（または `query_name` が空の場合）、ツールはリテラル文字列 `// The file was not found` を返します。類似したファイル名がある場合は、最大 5 件が `Closest file names (approximate, not matches):` の下に続き、`fuzzy: true` で再試行するよう促すヒントが付きます。
+
+`fuzzy: true` の場合、リストの見出しは `Approximate matches for "<query>", closest first:` になります。近似マッチは多少のタイプミスや文字の抜けを許容し、クエリにパス区切り文字が含まれる場合はフルパスを比較し、3 文字未満のクエリは無視し、画像、メディア、アーカイブなどのバイナリファイルはスキップします。
 
 ### 制限
 
-最大 **100** 件のマッチを返します。超過分は静かに切り詰められます。モデルがより広範な検索を必要とする場合は、
-`code_search` を使用すべきです。
+1 回の呼び出しで最大 **100** 件のマッチを返します。それを超える場合は、リストの後に `Showing 1-100 of <total> matches.` と、次のページを取得するために渡す `offset` が続きます。通常は `query_name` を絞り込むほうが次の手として適切です。モデルがより広範な検索を必要とする場合は、`code_search` を使用すべきです。
 
 ## `code_search`
 

@@ -227,7 +227,9 @@ Depoda göreli yol veya dosya adının bir bölümüne göre dosya bulur; alt di
   "name": "file_find",
   "input": {
     "query_name": "UserService",
-    "case_sensitive": false
+    "case_sensitive": false,
+    "fuzzy": false,
+    "offset": 0
   }
 }
 ```
@@ -236,6 +238,8 @@ Depoda göreli yol veya dosya adının bir bölümüne göre dosya bulur; alt di
 | --- | --- | --- | --- |
 | `query_name` | Evet | — | Her dosyanın **depoya göre yolunda** aranan alt dize; `/` ve `\` ayırıcıları kabul edilir. |
 | `case_sensitive` | Hayır | `false` | Büyük/küçük harfe duyarlı eşleştirme için `true`. |
+| `fuzzy` | Hayır | `false` | Normal arama ilgili bir sonuç bulamadığında yaklaşık eşleşmeleri en yakından başlayarak listelemek için `true`. |
+| `offset` | Hayır | `0` | Sonuçların sonraki sayfasını okumak için atlanacak eşleşme sayısı. |
 
 İncelemede `git ls-tree -r --name-only <ref>` seçilen taraftaki dosyaları listeler. Varsayılan taraf, çalışma alanının anlık görüntüsü veya çözümlenen hedef commit’tir. `Makefile`, `Dockerfile`, `LICENSE`, `Vagrantfile`, `Containerfile`, `BUILD` ve `WORKSPACE` dışındaki uzantısız dosyalar atlanır.
 
@@ -249,11 +253,15 @@ src/test/java/com/example/UserServiceTest.java
 src/main/java/com/example/internal/UserServiceImpl.java
 ```
 
-Eşleşme yoksa veya `query_name` boşsa aynen `// The file was not found` döndürülür.
+Hiçbir dosya adı `query_name` değerini yazıldığı gibi içermiyorsa arama `_`, `-`, `.`, boşluklar ve büyük/küçük harf yok sayılarak tekrarlanır; böylece `fileReader` ile `file_reader.go` de bulunur ve listenin ardından bunu belirten bir not gelir. `case_sensitive` `true` ise bu yeniden deneme yapılmaz.
+
+Hiçbir şey eşleşmezse veya `query_name` boşsa aynen `// The file was not found` döndürülür. Benzer dosya adları varsa en fazla beşi ardından `Closest file names (approximate, not matches):` başlığı altında listelenir ve `fuzzy: true` ile yeniden denemek için bir ipucu eklenir.
+
+`fuzzy: true` ile listenin başlığı `Approximate matches for "<query>", closest first:` olur. Yaklaşık eşleştirme birkaç yazım hatasını ve atlanmış harfleri tolere eder, sorgu bir yol ayırıcısı içeriyorsa tam yolu karşılaştırır, üç karakterden kısa sorguları yok sayar ve görselleri, medya dosyalarını, arşivleri ve diğer ikili dosyaları atlar.
 
 ### Sınırlar {#limits-2}
 
-En fazla **100** eşleşme döndürülür; fazlası sessizce kesilir. Daha geniş arama gerekiyorsa model `code_search` kullanmalıdır.
+Çağrı başına en fazla **100** eşleşme döndürülür. Daha fazlası varsa listenin ardından `Showing 1-100 of <total> matches.` ve sonraki sayfa için verilecek `offset` gelir; genellikle daha iyi bir sonraki adım `query_name` değerini daraltmaktır. Daha geniş arama gerekiyorsa model `code_search` kullanmalıdır.
 
 ## `code_search` {#codesearch}
 

@@ -355,7 +355,9 @@ Find files in the repo by repository-relative path or filename keyword (substrin
   "name": "file_find",
   "input": {
     "query_name": "UserService",
-    "case_sensitive": false
+    "case_sensitive": false,
+    "fuzzy": false,
+    "offset": 0
   }
 }
 ```
@@ -364,6 +366,8 @@ Find files in the repo by repository-relative path or filename keyword (substrin
 | ---------------- | -------- | ------- | ---------------------------------------------------------------------------------------------------------------- |
 | `query_name`     | yes      | —       | Substring matched against each file's **repository-relative path** (accepting both `/` and `\` path separators). |
 | `case_sensitive` | no       | `false` | Set to `true` for exact-case matching.                                                                           |
+| `fuzzy`          | no       | `false` | Set to `true` to list approximate matches, closest first, when a normal search found nothing relevant.           |
+| `offset`         | no       | `0`     | Number of matches to skip, for reading the next page of results.                                                 |
 
 In a review, `git ls-tree -r --name-only <ref>` lists files on the selected side.
 By default this is the workspace snapshot or the resolved target commit. Extensionless files are skipped except
@@ -380,13 +384,28 @@ src/test/java/com/example/UserServiceTest.java
 src/main/java/com/example/internal/UserServiceImpl.java
 ```
 
-When no file matches (or `query_name` is blank), the tool returns the
-literal string `// The file was not found`.
+If no file name contains `query_name` as written, the search is repeated with
+`_`, `-`, `.`, spaces and letter case ignored, so `fileReader` also finds
+`file_reader.go`; the list is then followed by a note saying so. This retry is
+skipped when `case_sensitive` is `true`.
+
+When nothing matches (or `query_name` is blank), the tool returns the literal
+string `// The file was not found`. If similar file names exist, up to five of
+them follow under `Closest file names (approximate, not matches):`, with a hint
+to retry with `fuzzy: true`.
+
+With `fuzzy: true`, the list is headed `Approximate matches for "<query>",
+closest first:`. Approximate matching tolerates a few typos and letters left
+out, compares the full path when the query contains a path separator, ignores
+queries shorter than three characters, and skips images, media, archives and
+other binary files.
 
 ### Limits
 
-Returns up to **100** matches; excess is silently truncated. If the
-model needs broader search, it should fall through to `code_search`.
+Returns up to **100** matches per call. When there are more, the list is
+followed by `Showing 1-100 of <total> matches.` and the `offset` to pass for the
+next page; narrowing `query_name` is usually the better next step. If the model
+needs broader search, it should fall through to `code_search`.
 
 ## `code_search`
 

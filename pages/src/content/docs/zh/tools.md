@@ -283,7 +283,9 @@ hunk 头 `@@ -x,y +m,n @@` 计算范围——通常 `m-50` 到 `m+n+50`。
   "name": "file_find",
   "input": {
     "query_name": "UserService",
-    "case_sensitive": false
+    "case_sensitive": false,
+    "fuzzy": false,
+    "offset": 0
   }
 }
 ```
@@ -292,6 +294,8 @@ hunk 头 `@@ -x,y +m,n @@` 计算范围——通常 `m-50` 到 `m+n+50`。
 | ---------------- | ---- | ------- | -------------------------------------------------------------------------- |
 | `query_name`     | 是   | —       | 与每个文件的**仓库相对路径**做子串匹配（同时支持 `/` 和 `\` 路径分隔符）。 |
 | `case_sensitive` | 否   | `false` | 设为 `true` 做精确大小写匹配。                                             |
+| `fuzzy`          | 否   | `false` | 普通搜索没有找到相关结果时，设为 `true` 按相近程度从高到低列出近似匹配。   |
+| `offset`         | 否   | `0`     | 要跳过的匹配数，用于读取下一页结果。                                       |
 
 评审时，`git ls-tree -r --name-only <ref>` 列出所选一侧的文件。默认使用工作区快照或解析出的目标提交。无扩展名的文件
 被跳过，但 `Makefile`、`Dockerfile`、`LICENSE`、`Vagrantfile`、
@@ -307,13 +311,15 @@ src/test/java/com/example/UserServiceTest.java
 src/main/java/com/example/internal/UserServiceImpl.java
 ```
 
-当没有文件匹配（或 `query_name` 为空）时，工具返回字面字符串
-`// The file was not found`。
+如果没有文件名按原样包含 `query_name`，会忽略 `_`、`-`、`.`、空格和大小写重新搜索，因此 `fileReader` 也能找到 `file_reader.go`；此时列表后会附一条说明。`case_sensitive` 为 `true` 时不做这次重试。
+
+当没有任何匹配（或 `query_name` 为空）时，工具返回字面字符串 `// The file was not found`。如果存在相似的文件名，会在 `Closest file names (approximate, not matches):` 下列出最多五个，并提示用 `fuzzy: true` 重试。
+
+使用 `fuzzy: true` 时，列表以 `Approximate matches for "<query>", closest first:` 开头。近似匹配可容忍少量拼写错误和漏掉的字母，查询包含路径分隔符时比较完整路径，忽略短于三个字符的查询，并跳过图片、媒体、压缩包及其他二进制文件。
 
 ### 限制
 
-最多返回 **100** 条匹配；超出被静默截断。若模型需要更广搜索，应改用
-`code_search`。
+每次调用最多返回 **100** 条匹配。超出时，列表后会附上 `Showing 1-100 of <total> matches.` 以及读取下一页需传入的 `offset`；通常更好的下一步是缩小 `query_name`。若模型需要更广搜索，应改用 `code_search`。
 
 ## `code_search`
 

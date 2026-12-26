@@ -225,7 +225,9 @@ Menemukan berkas dalam repositori berdasarkan potongan path relatif terhadap rep
   "name": "file_find",
   "input": {
     "query_name": "UserService",
-    "case_sensitive": false
+    "case_sensitive": false,
+    "fuzzy": false,
+    "offset": 0
   }
 }
 ```
@@ -234,6 +236,8 @@ Menemukan berkas dalam repositori berdasarkan potongan path relatif terhadap rep
 | ---------------- | -------- | ------- | ---------------------------------------------------------------------------------------------------------------- |
 | `query_name` | ya | — | Potongan teks yang dicocokkan dengan **path relatif terhadap repositori** setiap berkas (menerima pemisah `/` dan `\`). |
 | `case_sensitive` | tidak | `false` | Tetapkan ke `true` untuk membedakan huruf besar dan kecil. |
+| `fuzzy` | tidak | `false` | Tetapkan ke `true` untuk menampilkan hasil yang mendekati, mulai dari yang paling mirip, jika pencarian biasa tidak menemukan hasil yang relevan. |
+| `offset` | tidak | `0` | Jumlah hasil yang dilewati, untuk membaca halaman hasil berikutnya. |
 
 Saat peninjauan, `git ls-tree -r --name-only <ref>` mencantumkan berkas pada sisi yang dipilih. Secara default, sisi ini berupa cuplikan ruang kerja atau commit tujuan yang telah diresolusikan. Alat melewati berkas tanpa ekstensi kecuali `Makefile`, `Dockerfile`, `LICENSE`, `Vagrantfile`, `Containerfile`, `BUILD`, dan `WORKSPACE`.
 
@@ -247,11 +251,15 @@ src/test/java/com/example/UserServiceTest.java
 src/main/java/com/example/internal/UserServiceImpl.java
 ```
 
-Jika tidak ada berkas yang cocok atau `query_name` kosong, alat mengembalikan string literal `// The file was not found`.
+Jika tidak ada nama berkas yang memuat `query_name` persis seperti yang ditulis, pencarian diulang dengan mengabaikan `_`, `-`, `.`, spasi, dan huruf besar/kecil, sehingga `fileReader` juga menemukan `file_reader.go`; daftar kemudian diikuti catatan yang menyebutkan hal tersebut. Pengulangan ini dilewati jika `case_sensitive` bernilai `true`.
+
+Jika tidak ada yang cocok atau `query_name` kosong, alat mengembalikan string literal `// The file was not found`. Jika ada nama berkas yang mirip, maksimal lima di antaranya ditampilkan di bawah `Closest file names (approximate, not matches):`, disertai petunjuk untuk mencoba lagi dengan `fuzzy: true`.
+
+Dengan `fuzzy: true`, daftar diawali judul `Approximate matches for "<query>", closest first:`. Pencocokan perkiraan menoleransi beberapa salah ketik dan huruf yang terlewat, membandingkan path lengkap jika kueri berisi pemisah path, mengabaikan kueri yang lebih pendek dari tiga karakter, serta melewati gambar, media, arsip, dan berkas biner lainnya.
 
 ### Batas {#limits-2}
 
-Alat mengembalikan maksimal **100** hasil. Selebihnya dipotong tanpa pemberitahuan. Jika model memerlukan pencarian yang lebih luas, gunakan `code_search`.
+Alat mengembalikan maksimal **100** hasil per panggilan. Jika hasilnya lebih banyak, daftar diikuti `Showing 1-100 of <total> matches.` dan nilai `offset` yang perlu diberikan untuk halaman berikutnya; mempersempit `query_name` biasanya merupakan langkah berikutnya yang lebih baik. Jika model memerlukan pencarian yang lebih luas, gunakan `code_search`.
 
 ## `code_search`
 
