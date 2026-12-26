@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"slices"
 	"strings"
 	"testing"
@@ -45,6 +46,47 @@ func TestHeaderTransport(t *testing.T) {
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		t.Errorf("status = %d, want 200", resp.StatusCode)
+	}
+}
+
+func TestHeaderTransport_DropsHeadersOnCrossOriginRedirect(t *testing.T) {
+	var leakedAuth, leakedCustom string
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		leakedAuth = r.Header.Get("Authorization")
+		leakedCustom = r.Header.Get("X-Custom")
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer target.Close()
+
+	origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer test-token" {
+			t.Errorf("origin did not receive Authorization header")
+		}
+		http.Redirect(w, r, target.URL, http.StatusFound)
+	}))
+	defer origin.Close()
+
+	parsedOrigin, err := url.Parse(origin.URL)
+	if err != nil {
+		t.Fatalf("parse origin URL: %v", err)
+	}
+
+	transport := &headerTransport{
+		base:         http.DefaultTransport,
+		headers:      map[string]string{"Authorization": "Bearer test-token", "X-Custom": "secret"},
+		serverName:   "test-server",
+		originScheme: parsedOrigin.Scheme,
+		originHost:   parsedOrigin.Host,
+	}
+	client := &http.Client{Transport: transport}
+	resp, err := client.Get(origin.URL)
+	if err != nil {
+		t.Fatalf("GET: %v", err)
+	}
+	resp.Body.Close()
+
+	if leakedAuth != "" || leakedCustom != "" {
+		t.Errorf("cross-origin redirect leaked headers: Authorization=%q X-Custom=%q", leakedAuth, leakedCustom)
 	}
 }
 
