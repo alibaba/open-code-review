@@ -41,11 +41,10 @@ Delegated reviews use the model configured in OpenCode and require no separate
 OCR LLM provider or API key.
 
 The single plugin file (`open-code-review.ts`) serves both OpenCode versions:
-V1 reads its `server`
-entrypoint, V2 reads its `id` + `setup` entrypoint
-([dual plugin form](https://opencode.ai/v2/docs/build/plugins#support-v1)).
-Both versions use `@opencode-ai/plugin`. OpenCode 2.x supplies its plugin
-context directly; no separate `@opencode/plugin` installation is needed.
+V1 reads its `server` entrypoint, V2 reads its `id` + `setup` entrypoint
+([dual plugin form](https://opencode.ai/docs/build/plugins/migrate-v1#support-v1-and-v2-from-one-package)).
+The V1 path uses `@opencode-ai/plugin`; install it in the plugins directory as
+shown below.
 
 ## Install globally
 

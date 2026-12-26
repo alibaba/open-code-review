@@ -2,7 +2,7 @@
 // Copyright 2026 alibaba/open-code-review Contributors
 
 import assert from "node:assert/strict"
-import { access, chmod, copyFile, link, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
+import { access, chmod, copyFile, link, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { delimiter, dirname, join } from "node:path"
 import test from "node:test"
@@ -710,7 +710,7 @@ test("ocr_health preserves OpenCode cancellation", async () => {
   )
 })
 
-function stubV2Context({ directory, commands = [], failSessionLookup = false } = {}) {
+function stubV2Context({ directory, commands = [], failSessionLookup = false, session = { location: { directory } } } = {}) {
   const tools = []
   const addedCommands = []
   const prompts = []
@@ -737,7 +737,7 @@ function stubV2Context({ directory, commands = [], failSessionLookup = false } =
       session: {
         get: async () => {
           if (failSessionLookup) throw new Error("session gone")
-          return { location: { directory } }
+          return session
         },
         prompt: async (input) => {
           prompts.push(input)
@@ -851,6 +851,81 @@ test("v2 falls back to the plugin location when session lookup fails", async () 
       // A Windows worktree path contains backslashes, which are regex escapes.
       const escapedWorktree = worktree.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
       assert.match(output.content, new RegExp(`--repo\n${escapedWorktree}\n--preview`))
+    },
+  )
+})
+
+test("v2 resolves cwd from a flat session directory with subpath", async () => {
+  await withFakeOcr(
+    "console.log(process.argv.slice(2).join('\\n'))",
+    async (worktree) => {
+      await mkdir(join(worktree, "packages/app"), { recursive: true })
+      const module = await import("../dist/open-code-review.js")
+      const { ctx, tools } = stubV2Context({
+        directory: "/tmp/project",
+        session: { directory: worktree, subpath: "packages/app" },
+      })
+      await module.default.setup(ctx)
+      const review = tools.find((definition) => definition.name === "ocr_review")
+      const output = await review.execute({ preview: true }, v2ToolContext())
+      assert.deepEqual(output.content.split("\n"), [
+        "review",
+        "--audience",
+        "agent",
+        "--repo",
+        join(worktree, "packages/app"),
+        "--preview",
+      ])
+    },
+  )
+})
+
+test("v2 resolves cwd from a nested session location with subpath", async () => {
+  await withFakeOcr(
+    "console.log(process.argv.slice(2).join('\\n'))",
+    async (worktree) => {
+      await mkdir(join(worktree, "packages/app"), { recursive: true })
+      const module = await import("../dist/open-code-review.js")
+      const { ctx, tools } = stubV2Context({
+        directory: "/tmp/project",
+        session: { location: { directory: worktree }, subpath: "packages/app" },
+      })
+      await module.default.setup(ctx)
+      const review = tools.find((definition) => definition.name === "ocr_review")
+      const output = await review.execute({ preview: true }, v2ToolContext())
+      assert.deepEqual(output.content.split("\n"), [
+        "review",
+        "--audience",
+        "agent",
+        "--repo",
+        join(worktree, "packages/app"),
+        "--preview",
+      ])
+    },
+  )
+})
+
+test("v2 resolves cwd when subpath is nested in session location", async () => {
+  await withFakeOcr(
+    "console.log(process.argv.slice(2).join('\\n'))",
+    async (worktree) => {
+      await mkdir(join(worktree, "packages/app"), { recursive: true })
+      const module = await import("../dist/open-code-review.js")
+      const { ctx, tools } = stubV2Context({
+        directory: "/tmp/project",
+        session: { location: { directory: worktree, subpath: "packages/app" } },
+      })
+      await module.default.setup(ctx)
+      const review = tools.find((definition) => definition.name === "ocr_review")
+      const output = await review.execute({ preview: true }, v2ToolContext())
+      assert.deepEqual(output.content.split("\n"), [
+        "review",
+        "--audience",
+        "agent",
+        "--repo",
+        join(worktree, "packages/app"),
+        "--preview",
+      ])
     },
   )
 })
