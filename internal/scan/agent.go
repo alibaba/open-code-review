@@ -75,8 +75,8 @@ type Args struct {
 	// template defines one. Set via the --no-summary CLI flag.
 	SkipSummary bool
 	// MaxTokensBudget, when > 0, caps total token usage (input+output, as
-	// reported by the API). Once the running total exceeds it, no further
-	// batches are dispatched. 0 = unlimited. Set via --max-tokens-budget
+	// reported by the API). A budget stop prevents new file reviews but
+	// still allows checkpoint reuse. 0 = unlimited. Set via --max-tokens-budget
 	// or ScanTemplate.MaxTokensBudget.
 	MaxTokensBudget int64
 }
@@ -118,6 +118,7 @@ type Agent struct {
 	scanFingerprints map[string]string
 	projectSummary   string      // populated post-run by maybeRunProjectSummary
 	budgetExceeded   atomic.Bool // set when the aggregate token budget stops dispatch or an in-flight task
+	onlyLateFindings bool        // no project summary was due before replaying the budget-skipped files
 }
 
 // ProjectSummary returns the markdown project-level summary produced after
@@ -295,11 +296,15 @@ func (a *Agent) initResumeInfo(items []model.ScanItem) {
 	fmt.Fprintf(stdout.Writer(), "[ocr] Resume %s: reusing %d file(s), reviewing %d file(s)\n", resume.SessionID, reused, rerun)
 }
 
-func (a *Agent) resumeItem(fingerprint string) (session.ResumeItem, bool) {
-	if a.args.Resume == nil {
-		return session.ResumeItem{}, false
+func (a *Agent) replayItem(it model.ScanItem, fingerprint string) (batchCheckpoint, bool) {
+	item, ok := a.args.Resume.Item(fingerprint)
+	if !ok {
+		return batchCheckpoint{}, false
 	}
-	return a.args.Resume.Item(fingerprint)
+	for _, cm := range item.Comments {
+		a.args.CommentCollector.Add(cm)
+	}
+	return batchCheckpoint{item: it, reused: true, originalComments: item.Comments}, true
 }
 
 func scanItemFingerprint(it model.ScanItem) string {
@@ -561,7 +566,7 @@ func (a *Agent) dispatchSubtasks(ctx context.Context) ([]model.LlmComment, error
 		// batch and feed them into the per-batch dedup hook.
 		batchStart := a.args.CommentCollector.Snapshot()
 
-		n, budgetHit, checkpoints, err := a.dispatchBatch(ctx, bi, batch)
+		n, skipped, checkpoints, err := a.dispatchBatch(ctx, bi, batch)
 		dispatched += n
 		for _, checkpoint := range checkpoints {
 			if checkpoint.reused {
@@ -588,9 +593,15 @@ func (a *Agent) dispatchSubtasks(ctx context.Context) ([]model.LlmComment, error
 		dedupCheckpoints := a.maybeRunDedup(ctx, bi, batchStart)
 		a.recordBatchCheckpoints(checkpoints, batchStart, dedupCheckpoints)
 
-		// The per-file budget gate inside dispatchBatch tripped — stop
-		// scheduling any remaining batches.
-		if budgetHit {
+		if len(skipped) > 0 {
+			if a.resumeInfo != nil && reused < a.resumeInfo.ReusedFiles {
+				batches[bi] = skipped
+				restored, err := a.replayAfterBudget(ctx, batches[bi:])
+				if err != nil {
+					return a.args.CommentCollector.Comments(), err
+				}
+				reused += restored
+			}
 			break
 		}
 	}
@@ -602,10 +613,35 @@ func (a *Agent) dispatchSubtasks(ctx context.Context) ([]model.LlmComment, error
 	return a.args.CommentCollector.Comments(), nil
 }
 
+// Replay after batch dedup so the restored findings cannot trigger extra
+// requests. A summary already warranted by earlier findings sees them too.
+func (a *Agent) replayAfterBudget(ctx context.Context, batches [][]model.ScanItem) (int64, error) {
+	a.onlyLateFindings = a.args.CommentCollector.Snapshot() == 0
+	var reused int64
+	for _, batch := range batches {
+		for _, it := range batch {
+			if err := ctx.Err(); err != nil {
+				return reused, err
+			}
+			fingerprint := a.scanItemFingerprint(it)
+			if checkpoint, ok := a.replayItem(it, fingerprint); ok {
+				a.recordReused(checkpoint, fingerprint)
+				reused++
+			}
+		}
+	}
+	return reused, nil
+}
+
 type batchCheckpoint struct {
 	item             model.ScanItem
 	reused           bool
 	originalComments []model.LlmComment
+}
+
+func (a *Agent) recordReused(checkpoint batchCheckpoint, fingerprint string) {
+	path := checkpoint.item.Path
+	a.session.RecordReviewItemReused(path, path, path, fingerprint, resumedFromSession(a.args.Resume), checkpoint.originalComments)
 }
 
 // recordBatchCheckpoints persists safe per-file comments after batch dedup.
@@ -626,17 +662,11 @@ func (a *Agent) recordBatchCheckpoints(
 	finalCommentsByPath := groupCommentsByPath(a.args.CommentCollector.Since(batchStart))
 	for _, checkpoint := range checkpoints {
 		fingerprint := a.scanItemFingerprint(checkpoint.item)
-		comments := finalCommentsByPath[checkpoint.item.Path]
 		if checkpoint.reused {
-			comments = checkpoint.originalComments
-			sourceSessionID := ""
-			if a.args.Resume != nil {
-				sourceSessionID = a.args.Resume.SessionID
-			}
-			a.session.RecordReviewItemReused(checkpoint.item.Path, checkpoint.item.Path, checkpoint.item.Path,
-				fingerprint, sourceSessionID, comments)
+			a.recordReused(checkpoint, fingerprint)
 			continue
 		}
+		comments := finalCommentsByPath[checkpoint.item.Path]
 		if dedupCheckpoints != nil {
 			comments = dedupCheckpoints[checkpoint.item.Path]
 		}
@@ -658,19 +688,9 @@ func (a *Agent) resolveBatchStrategy() BatchStrategy {
 	return parseBatchStrategy(a.args.Template.BatchStrategy)
 }
 
-// dispatchBatch fans out the files of a single batch concurrently and
-// blocks until they all finish (or ctx is cancelled). Returns the number
-// of files dispatched, whether the token budget was hit mid-batch, the
-// completed/reused files whose checkpoints need recording, and ctx.Err()
-// if cancelled.
-//
-// The budget gate is checked per file, right after acquiring the
-// concurrency slot and before launching the subtask: if the tokens already
-// spent PLUS a look-ahead estimate of this file's cost would exceed the
-// budget, the file (and all remaining files in the batch) are skipped.
-// This keeps overrun bounded by roughly one in-flight file per worker,
-// instead of a whole batch as the coarse batch-level gate did.
-func (a *Agent) dispatchBatch(ctx context.Context, batchIdx int, batch []model.ScanItem) (int64, bool, []batchCheckpoint, error) {
+// dispatchBatch waits for the workers and returns the number dispatched,
+// the suffix skipped by the budget gate, and checkpoints to persist.
+func (a *Agent) dispatchBatch(ctx context.Context, batchIdx int, batch []model.ScanItem) (int64, []model.ScanItem, []batchCheckpoint, error) {
 	concurrency := a.args.MaxConcurrency
 	if concurrency <= 0 {
 		concurrency = 8
@@ -681,7 +701,7 @@ func (a *Agent) dispatchBatch(ctx context.Context, batchIdx int, batch []model.S
 	var (
 		wg            sync.WaitGroup
 		dispatched    int64
-		budgetHit     bool
+		skipped       []model.ScanItem
 		checkpointsMu sync.Mutex
 		checkpoints   []batchCheckpoint
 	)
@@ -689,16 +709,9 @@ func (a *Agent) dispatchBatch(ctx context.Context, batchIdx int, batch []model.S
 	for i := range batch {
 		it := batch[i]
 		fingerprint := a.scanItemFingerprint(it)
-		if item, ok := a.resumeItem(fingerprint); ok {
-			for _, cm := range item.Comments {
-				a.args.CommentCollector.Add(cm)
-			}
+		if checkpoint, ok := a.replayItem(it, fingerprint); ok {
 			checkpointsMu.Lock()
-			checkpoints = append(checkpoints, batchCheckpoint{
-				item:             it,
-				reused:           true,
-				originalComments: item.Comments,
-			})
+			checkpoints = append(checkpoints, checkpoint)
 			checkpointsMu.Unlock()
 			continue
 		}
@@ -709,13 +722,11 @@ func (a *Agent) dispatchBatch(ctx context.Context, batchIdx int, batch []model.S
 			used := a.runner.TotalTokensUsed()
 			projected := used + estimateFileTokens(it, a.planEnabledFor)
 			if projected > a.args.MaxTokensBudget {
-				fmt.Fprintf(stdout.Writer(), "[ocr] token budget reached (used %s + next-file est ≈ %s > budget %s) — skipping %s and remaining files\n",
+				fmt.Fprintf(stdout.Writer(), "[ocr] token budget reached (used %s + next-file est ≈ %s > budget %s) — stopping new file reviews at %s\n",
 					humanTokens(used), humanTokens(projected), humanTokens(a.args.MaxTokensBudget), it.Path)
 				a.recordWarning("token_budget_reached", it.Path,
 					fmt.Sprintf("stopped in batch #%d: used %d tokens + next-file estimate exceeds budget %d", batchIdx, used, a.args.MaxTokensBudget))
-				budgetHit = true
-				// budgetHit is per-batch and dies with this call; the field is
-				// the run-level signal emitRunResult reads after Run returns.
+				skipped = batch[i:]
 				a.budgetExceeded.Store(true)
 				break
 			}
@@ -725,7 +736,7 @@ func (a *Agent) dispatchBatch(ctx context.Context, batchIdx int, batch []model.S
 		case sem <- struct{}{}:
 		case <-ctx.Done():
 			wg.Wait()
-			return dispatched, budgetHit, checkpoints, ctx.Err()
+			return dispatched, nil, checkpoints, ctx.Err()
 		}
 
 		dispatched++
@@ -769,7 +780,7 @@ func (a *Agent) dispatchBatch(ctx context.Context, batchIdx int, batch []model.S
 	}
 
 	wg.Wait()
-	return dispatched, budgetHit, checkpoints, nil
+	return dispatched, skipped, checkpoints, nil
 }
 
 // executeSubtask runs the scan pipeline for one file:
@@ -895,7 +906,7 @@ func (a *Agent) maybeRunPlan(ctx context.Context, it model.ScanItem, rule string
 // union of all collected comments. Best-effort: any error / empty input
 // / no-template silently leaves projectSummary unset.
 func (a *Agent) maybeRunProjectSummary(ctx context.Context, comments []model.LlmComment) {
-	if !a.summaryEnabled() {
+	if a.onlyLateFindings || !a.summaryEnabled() {
 		return
 	}
 	pt := a.args.Template.ProjectSummaryTask

@@ -430,6 +430,11 @@ ocr s      [flags]   (alias)
 
 With no `--path`, the whole repository is scanned.
 
+If `--max-tokens-budget` stops new file reviews during `ocr scan --resume`,
+the scan still reuses matching checkpoints in the current and later batches.
+The new session preserves the original findings and records completed files
+with no findings, so another resume can skip those files too.
+
 ### Flags
 
 | Flag                    | Short | Default    | Description                                                                                                                                                                                                                                                                                                                                                                                                         |
