@@ -16,7 +16,7 @@
 
 const assert = require("assert");
 const path = require("path");
-const { runPostReviewComments, safeFence, fencedBlock, lineSpan, sameCommentSpan, overlapsHistory, resolveThreshold, DEFAULT_OVERLAP_THRESHOLD, newCommentId, getPostedCommentIds, computeRetryDelayMs, formatWarnings, resolveBatchSize, sortToSendDeterministically, chunkArray, buildRunTags, DEFAULT_BATCH_SIZE, buildBadge, buildBadgeImage, SEVERITY_BADGE_COLOR, sanitizeMetadata, buildPolicy, routeComment, formatComment, formatCommentMarkdown, NO_ROUTING, CATEGORIES, SEVERITIES, SEVERITY_RANK, parseDiffHunkRanges, classifyCommentAgainstDiff, describeCommentLocation, isLineResolutionFailure, getPrDiffHunks, SUMMARY_MARKER, buildCheckpointMarker, parseCheckpointMarker, validateCheckpointPayload, readCheckpointComment, resolveCheckpointRange, isCheckpointAuthorOurs, isSummaryAuthorOurs, preserveCheckpointMarker, tailForComment, MAX_COMMENT_STDERR_CHARS } = require(path.join(__dirname, "post-review-comments.js"));
+const { runPostReviewComments, safeFence, fencedBlock, lineSpan, sameCommentSpan, overlapsHistory, resolveThreshold, DEFAULT_OVERLAP_THRESHOLD, newCommentId, getPostedCommentIds, computeRetryDelayMs, formatWarnings, resolveBatchSize, sortToSendDeterministically, chunkArray, buildRunTags, DEFAULT_BATCH_SIZE, buildBadge, buildBadgeImage, SEVERITY_BADGE_COLOR, sanitizeMetadata, buildPolicy, routeComment, formatComment, formatCommentMarkdown, NO_ROUTING, CATEGORIES, SEVERITIES, SEVERITY_RANK, parseDiffHunkRanges, classifyCommentAgainstDiff, describeCommentLocation, isLineResolutionFailure, getPrDiffHunks, SUMMARY_MARKER, buildCheckpointMarker, parseCheckpointMarker, validateCheckpointPayload, readCheckpointComment, resolveCheckpointRange, isCheckpointAuthorOurs, isSummaryAuthorOurs, preserveCheckpointMarker, tailForComment, MAX_COMMENT_STDERR_CHARS, buildIdentity, DEFAULT_IDENTITY } = require(path.join(__dirname, "post-review-comments.js"));
 
 // REVIEW_TAG as the production code builds it for this test's hardcoded run
 // identity (context.runId=undefined -> 0, runAttempt=undefined -> 1). Used as
@@ -1000,6 +1000,53 @@ async function testIncrementalSkipsOverlapping() {
   assert.strictEqual(outputs.comments_inline, "1");
 }
 
+async function testIncrementalHistoryIsNamespaceScoped() {
+  // Two reviewers share the PR. A bot comment on the same lines counts as
+  // history only when it carries THIS reviewer's id (or no id at all, for
+  // comments that predate the markers). Another reviewer's comment must not
+  // suppress this reviewer's finding — the dedupe half of #1671.
+  const foreign = {
+    path: "src/a.js",
+    line: 10,
+    start_line: 10,
+    side: "RIGHT",
+    user: { login: "github-actions[bot]" },
+    body: "<!-- ocr-0-1-aaaa0000bbbb1111 -->\nfinding",
+  };
+  const own = {
+    path: "src/b.js",
+    line: 20,
+    start_line: 20,
+    side: "RIGHT",
+    user: { login: "github-actions[bot]" },
+    body: "<!-- secscan-0-1-cccc2222dddd3333 -->\nfinding",
+  };
+  const legacy = { path: "src/c.js", line: 30, start_line: 30, side: "RIGHT", user: { login: "github-actions[bot]" } };
+  const result = {
+    comments: [
+      { path: "src/a.js", content: "same lines as another reviewer", start_line: 10, end_line: 10 },
+      { path: "src/b.js", content: "already covered by us", start_line: 20, end_line: 20 },
+      { path: "src/c.js", content: "covered by a pre-marker comment", start_line: 30, end_line: 30 },
+    ],
+    warnings: [],
+  };
+
+  const { github, outputs } = await run({
+    result,
+    githubOpts: { history: [foreign, own, legacy] },
+    opts: { stickySummary: true, incremental: true, namespace: "secscan" },
+  });
+
+  const sent = github.createReviewCalls[0].comments;
+  assert.deepStrictEqual(
+    sent.map((c) => c.path),
+    ["src/a.js"],
+    "only the finding another reviewer covered is posted; ours and the legacy comment still dedupe"
+  );
+  assert.strictEqual(outputs.comments_skipped, "2");
+  assert.strictEqual(outputs.comments_inline, "1");
+}
+
 async function testIncrementalSkipsSameRunIoUOverlapping() {
   const result = {
     comments: [
@@ -1560,6 +1607,389 @@ async function testGetPostedCommentIdsExtractsEmbeddedIds() {
   assert.ok(ids.has("ocr-0-1-cccc2222dddd3333"));
   assert.ok(!ids.has("ocr-0-1-zzzz0000"), "non-hex tokens do not match");
 }
+
+// ---- Poster identity / namespace (#1671) ----
+//
+// More than one automated reviewer can post through this module on one pull
+// request. The namespace must parameterize every marker the module writes AND
+// matches — summary marker, per-run tags, inline-comment IDs, checkpoint
+// marker, display name — or two reviewers adopt each other's threads, dedupe
+// history and sticky summary. The defaults must stay byte-identical to the
+// historical OCR identity, because markers already live on real PRs.
+
+function testBuildIdentityDefaultsAreByteIdentical() {
+  const identity = buildIdentity();
+  assert.strictEqual(identity.namespace, "ocr");
+  assert.strictEqual(identity.displayName, "OpenCodeReview");
+  assert.strictEqual(identity.summaryMarker, "<!-- ocr-summary -->");
+  assert.strictEqual(identity.reviewTagPrefix, "ocr-review-run");
+  assert.strictEqual(identity.summaryTagPrefix, "ocr-summary-run");
+  assert.strictEqual(identity.continuationMarkerPrefix, "<!-- ocr-summary-part:");
+  // Exact historical literals: a change here silently orphans every marker
+  // already posted on a pull request.
+  assert.strictEqual(identity.commentIdSource, String.raw`<!--\s*(ocr-\d+-\d+-[a-f0-9]+)\s*-->`);
+  assert.strictEqual(
+    identity.checkpointMarkerSource,
+    "<!-- ocr-checkpoint:v1 ([A-Za-z0-9+/]+={0,2}) -->"
+  );
+  assert.strictEqual(SUMMARY_MARKER, identity.summaryMarker, "the exported marker is the default identity's");
+  assert.strictEqual(DEFAULT_IDENTITY.summaryMarker, SUMMARY_MARKER);
+  assert.ok(Object.isFrozen(identity), "identity is immutable so one caller cannot mutate shared markers");
+}
+
+function testBuildIdentityNamespacedMarkers() {
+  const identity = buildIdentity({ namespace: "sec-scan", displayName: "Security Scan" });
+  assert.strictEqual(identity.summaryMarker, "<!-- sec-scan-summary -->");
+  assert.strictEqual(identity.reviewTagPrefix, "sec-scan-review-run");
+  assert.strictEqual(identity.summaryTagPrefix, "sec-scan-summary-run");
+  assert.strictEqual(identity.continuationMarkerPrefix, "<!-- sec-scan-summary-part:");
+  assert.strictEqual(
+    identity.checkpointMarkerSource,
+    "<!-- sec-scan-checkpoint:v1 ([A-Za-z0-9+/]+={0,2}) -->"
+  );
+  assert.ok(identity.commentIdPrefixRegex.test("<!-- sec-scan-12-3-aaaa0000bbbb1111 -->\nbody"));
+  assert.ok(
+    !identity.commentIdPrefixRegex.test("quote: <!-- sec-scan-12-3-aaaa0000bbbb1111 -->"),
+    "an id quoted later in the body is not the comment's own marker"
+  );
+  assert.ok(identity.commentIdRegex.test("<!-- sec-scan-12-3-aaaa0000bbbb1111 -->"));
+  assert.ok(
+    !identity.commentIdRegex.test("<!-- ocr-12-3-aaaa0000bbbb1111 -->"),
+    "a namespaced reviewer must not adopt OCR's ids"
+  );
+}
+
+function testBuildIdentityRejectsUnsafeNamespaces() {
+  // Every rejected value would either break the derived RegExp or let one
+  // reviewer's marker pattern match another's.
+  for (const bad of ["", "OCR", "sec scan", "sec_scan", "-sec", "sec-", "sec--scan", "sec\n", "sec\nscan"]) {
+    assert.throws(
+      () => buildIdentity({ namespace: bad }),
+      /invalid poster namespace/,
+      `must reject ${JSON.stringify(bad)}`
+    );
+  }
+  assert.throws(
+    () => buildIdentity({ namespace: "a".repeat(33) }),
+    /invalid poster namespace/,
+    "an unbounded namespace would bloat every inline-comment id"
+  );
+  for (const bad of ["", "   ", 42, null, "Sec<scan>", "sec`scan", "line\nbreak", "tab\tname",
+    "Sec*scan", "sec_scan", "Sec [scan]", "sec|scan", "OpenCode\\Review", "trailing\\",
+    " MyReviewer", "MyReviewer ", "sec~scan", "~~x~~",
+    "Scan](https://evil.example)", "![x](url)", "# heading", "Sec (beta)", "a".repeat(65)]) {
+    assert.throws(
+      () => buildIdentity({ displayName: bad }),
+      /invalid poster displayName/,
+      `must reject displayName ${JSON.stringify(bad)}`
+    );
+  }
+  for (const good of ["Security Scan", "ACME Sec-Scan v2.0", "Review: beta", "Securité", "a".repeat(64)]) {
+    assert.strictEqual(buildIdentity({ displayName: good }).displayName, good);
+  }
+  assert.strictEqual(buildIdentity({ namespace: "security-scan" }).namespace, "security-scan");
+  assert.strictEqual(buildIdentity({ namespace: "ocr2" }).namespace, "ocr2");
+  assert.strictEqual(buildIdentity({ namespace: "a".repeat(32) }).namespace.length, 32, "32 is allowed");
+}
+
+function testNamespacedRunTagsAndCommentIds() {
+  const identity = buildIdentity({ namespace: "secscan" });
+  const tags = buildRunTags(12, 3, identity);
+  assert.strictEqual(tags.RUN_TAG, "12-3", "the run identity itself is not namespaced");
+  assert.strictEqual(tags.REVIEW_TAG, "<!-- secscan-review-run:12-3 -->");
+  assert.strictEqual(tags.SUMMARY_TAG, "<!-- secscan-summary-run:12-3 -->");
+  assert.match(newCommentId("12-3", identity), /^secscan-12-3-[a-f0-9]{16}$/);
+  // The default path is unchanged.
+  assert.match(newCommentId("12-3"), /^ocr-12-3-[a-f0-9]{16}$/);
+  assert.strictEqual(buildRunTags(12, 3).REVIEW_TAG, "<!-- ocr-review-run:12-3 -->");
+}
+
+async function testGetPostedCommentIdsIsNamespaceScoped() {
+  const github = {
+    rest: {
+      pulls: {
+        listReviewComments: async () => ({
+          data: [
+            { body: "<!-- secscan-0-1-aaaa0000bbbb1111 -->\nours" },
+            { body: "<!-- ocr-0-1-cccc2222dddd3333 -->\ntheirs" },
+          ],
+          headers: {},
+        }),
+      },
+    },
+  };
+  const ids = await getPostedCommentIds({
+    github,
+    owner: "o",
+    repo: "r",
+    prNumber: 1,
+    log: () => {},
+    identity: buildIdentity({ namespace: "secscan" }),
+  });
+  assert.deepStrictEqual(
+    [...ids],
+    ["secscan-0-1-aaaa0000bbbb1111"],
+    "another reviewer's ids must not count as already posted for this one"
+  );
+}
+
+function testCheckpointMarkersAreNamespaceScoped() {
+  const identity = buildIdentity({ namespace: "secscan" });
+  const payload = { v: 1, head: "a".repeat(40) };
+  const marker = buildCheckpointMarker(payload, identity);
+  assert.ok(marker.startsWith("<!-- secscan-checkpoint:v1 "), "namespaced marker");
+  assert.deepStrictEqual(parseCheckpointMarker(marker, identity), payload, "round trip");
+  assert.strictEqual(
+    parseCheckpointMarker(marker),
+    null,
+    "the default identity must not read another reviewer's checkpoint"
+  );
+  // Preservation is namespace-scoped too: a namespaced summary rewrite keeps
+  // its own marker and never inherits OCR's.
+  assert.strictEqual(preserveCheckpointMarker("fresh", `old\n\n${marker}`, identity), `fresh\n\n${marker}`);
+  assert.strictEqual(
+    preserveCheckpointMarker("fresh", `old\n\n${buildCheckpointMarker(payload)}`, identity),
+    "fresh",
+    "OCR's marker is not this reviewer's to preserve"
+  );
+}
+
+// A namespace may end in a digit segment ("test-1"). The id namespace pattern
+// must capture the WHOLE namespace, not stop at the first numeric-looking
+// segment: a mis-captured namespace makes a reviewer treat its own comments as
+// foreign and re-post every overlapping finding on the next incremental run.
+function testCommentIdNamespaceHandlesDigitSuffixedNamespace() {
+  const identity = buildIdentity({ namespace: "test-1" });
+  const own = "<!-- test-1-123-1-abcd1234abcd1234 -->";
+  assert.strictEqual(identity.commentIdNamespaceRegex.exec(own)[1], "test-1");
+  assert.ok(identity.commentIdRegex.test(own), "the id itself is still ours");
+  const other = buildIdentity({ namespace: "test" });
+  assert.strictEqual(
+    other.commentIdNamespaceRegex.exec(own)[1],
+    "test-1",
+    "another identity reads the same namespace out of the id"
+  );
+  assert.strictEqual(
+    identity.commentIdNamespaceRegex.exec("<!-- bad--ns-1-2-abcd1234abcd1234 -->"),
+    null,
+    "a malformed hyphen slug is not a foreign reviewer's id"
+  );
+}
+
+// The advance marker must carry the caller's namespace. Writing the default
+// marker under a custom namespace means the next run looks for a marker that
+// does not exist and silently falls back to a full review every time.
+async function testCheckpointAdvanceUsesCallerNamespace() {
+  const result = {
+    comments: [{ path: "src/a.js", content: "c1", start_line: 1, end_line: 1 }],
+    manifest: ckManifest(),
+  };
+  const { github } = await run({
+    result,
+    opts: {
+      stickySummary: true,
+      namespace: "secscan",
+      displayName: "Security Scan",
+      ...ckRunOptions(),
+    },
+  });
+  const body = lastSummaryBody(github);
+  assert.ok(body.includes("<!-- secscan-checkpoint:v1 "), "advance marker carries the namespace");
+  assert.ok(!body.includes("<!-- ocr-checkpoint"), "no default-identity marker under a custom namespace");
+  const identity = buildIdentity({ namespace: "secscan" });
+  assert.ok(parseCheckpointMarker(body, identity), "the next run can read the marker back");
+  assert.strictEqual(parseCheckpointMarker(body), null, "the default identity cannot");
+}
+
+// End-to-end for the digit-suffixed namespace: a history entry carrying this
+// reviewer's own id must still dedupe on an incremental run.
+async function testDigitSuffixedNamespaceKeepsOwnHistory() {
+  const history = [
+    {
+      path: "src/a.js",
+      line: 10,
+      start_line: 10,
+      side: "RIGHT",
+      user: { login: "github-actions[bot]" },
+      body: "finding\n<!-- test-1-0-1-aaaa0000bbbb1111 -->",
+    },
+  ];
+  const result = {
+    comments: [{ path: "src/a.js", content: "overlap", start_line: 10, end_line: 10 }],
+    warnings: [],
+  };
+  const { github, outputs } = await run({
+    result,
+    githubOpts: { history },
+    opts: { stickySummary: true, incremental: true, namespace: "test-1" },
+  });
+  assert.strictEqual(outputs.comments_skipped, "1", "own history still suppresses the overlap");
+  assert.strictEqual(github.createReviewCalls.length, 0, "nothing re-posted");
+}
+
+function testResolveOwnershipIsNamespaceScoped() {
+  const identity = buildIdentity({ namespace: "secscan" });
+  const thread = (body) => ({
+    isOutdated: true,
+    isResolved: false,
+    path: "src/a.js",
+    originalLine: 10,
+    comments: {
+      totalCount: 1,
+      nodes: [{ body, author: { login: "github-actions", __typename: "Bot" } }],
+    },
+    root: { nodes: [{ body, author: { login: "github-actions", __typename: "Bot" } }] },
+  });
+  const ours = thread("<!-- secscan-1-1-aaaa0000bbbb1111 -->\nfinding");
+  const theirs = thread("<!-- ocr-1-1-cccc2222dddd3333 -->\nfinding");
+  assert.strictEqual(
+    shouldResolveThread(ours, { botLogin: null, identity }),
+    "resolve",
+    "a thread carrying this reviewer's id is ours to resolve"
+  );
+  assert.strictEqual(
+    shouldResolveThread(theirs, { botLogin: null, identity }),
+    "not_ours",
+    "a thread carrying OCR's id is not ours"
+  );
+  assert.strictEqual(
+    shouldResolveThread(theirs, { botLogin: null }),
+    "resolve",
+    "the default identity keeps the historical behaviour"
+  );
+  const quoted = thread("Look at <!-- secscan-1-1-aaaa0000bbbb1111 -->\nfinding");
+  assert.strictEqual(
+    shouldResolveThread(quoted, { botLogin: null, identity }),
+    "not_ours",
+    "a wrapped id quoted mid-body does not prove ownership of the thread"
+  );
+}
+
+async function testNamespacedRunOwnsItsOwnSummaryAndMarkers() {
+  // An OCR summary already exists on the PR. A namespaced reviewer must not
+  // rewrite it in place — that would destroy the other reviewer's summary.
+  const ocrSummary = {
+    id: 42,
+    html_url: "http://ex/42",
+    user: { login: "github-actions[bot]", type: "Bot" },
+    performed_via_github_app: { slug: "github-actions" },
+    body: `${SUMMARY_MARKER}\n🔍 **OpenCodeReview** found **1** issue(s) in this PR.`,
+  };
+  const result = {
+    comments: [{ path: "src/a.js", content: "x", start_line: 1, end_line: 1 }],
+    warnings: [],
+  };
+  const { github } = await run({
+    result,
+    githubOpts: { existingSummary: [ocrSummary] },
+    opts: { stickySummary: true, namespace: "secscan", displayName: "Security Scan" },
+  });
+
+  assert.deepStrictEqual(
+    github.updatedComments.map((c) => c.comment_id),
+    [1001],
+    "only its own freshly created anchor is updated; OCR's summary (42) is never touched"
+  );
+  assert.strictEqual(github.issueComments.length, 1, "a namespaced reviewer creates its own summary");
+  const createdBody = github.issueComments[0].body;
+  assert.match(createdBody, /<!-- secscan-summary -->/);
+  assert.match(createdBody, /\*\*Security Scan\*\*/);
+  assert.doesNotMatch(createdBody, /ocr-summary/, "no OCR marker in its own summary");
+
+  // Inline comment ids and the per-run tags carry the namespace too.
+  const inlineBody = github.createReviewCalls[0].comments[0].body;
+  assert.match(inlineBody, /<!-- secscan-0-1-[a-f0-9]{16} -->/);
+  assert.doesNotMatch(inlineBody, /<!-- ocr-/, "no OCR id on a namespaced inline comment");
+  assert.strictEqual(github.createReviewCalls[0].body, "<!-- secscan-review-run:0-1 -->");
+}
+
+async function testNamespacedRunReusesItsOwnSummary() {
+  // Same reviewer on a later run: its own sticky summary is updated in place.
+  const ownSummary = {
+    id: 77,
+    html_url: "http://ex/77",
+    user: { login: "github-actions[bot]", type: "Bot" },
+    performed_via_github_app: { slug: "github-actions" },
+    body: "<!-- secscan-summary -->\nold",
+  };
+  const result = { comments: [], message: "All clear." };
+  const { github } = await run({
+    result,
+    githubOpts: { existingSummary: [ownSummary] },
+    opts: { stickySummary: true, namespace: "secscan", displayName: "Security Scan" },
+  });
+  assert.deepStrictEqual(github.issueComments, [], "no duplicate summary");
+  assert.deepStrictEqual(github.updatedComments.map((c) => c.comment_id), [77]);
+  assert.match(github.updatedComments[0].body, /<!-- secscan-summary -->/);
+  assert.match(github.updatedComments[0].body, /\*\*Security Scan\*\*/);
+}
+
+async function testNamespacedSummaryPaginationAndCoverageHeading() {
+  // Continuation pages and the coverage heading carry the poster's identity
+  // instead of the hard-coded OCR wording and marker.
+  const reason = "~~~text\n" + "<".repeat(30000) + "\n~~~";
+  const result = {
+    comments: [],
+    message: "Failed.",
+    manifest: ckManifest({ terminal_state: "failed", run_failure: { reason } }),
+  };
+  const { github } = await run({
+    result,
+    opts: { stickySummary: false, namespace: "secscan", displayName: "Security Scan" },
+  });
+  const pages = github.issueComments.map(({ body }) => body);
+  assert.ok(pages.length > 1, "the diagnostic forces pagination");
+  assert.ok(pages[0].includes("**Security Scan · Failed review:"), "coverage heading uses the display name");
+  for (const body of pages.slice(1)) {
+    assert.ok(body.startsWith("<!-- secscan-summary-part:0-1:"), "continuation pages carry the namespace");
+    assert.ok(body.includes("**Security Scan · Summary continued**"));
+    assert.ok(!body.includes("ocr-summary-part"), "no OCR continuation marker");
+  }
+}
+
+async function testNamespacedContinuationAnchorUsesItsOwnIdentity() {
+  // Paginated (continuation) path for a namespaced run: the anchor lookup
+  // must use the caller's identity, not the default OCR one.
+  const reason = "~~~text\n" + "<".repeat(30000) + "\n~~~";
+  const result = {
+    comments: [],
+    message: "Failed.",
+    manifest: ckManifest({ terminal_state: "failed", run_failure: { reason } }),
+  };
+  const user = { login: "github-actions[bot]", type: "Bot", id: 7 };
+  const app = { slug: "github-actions" };
+  const opts = { stickySummary: true, namespace: "secscan", displayName: "Security Scan" };
+
+  // A namespaced run must not adopt and rewrite the default OCR summary when
+  // it has to create its own anchor for the continuation pages.
+  const ocrSummary = {
+    id: 42, html_url: "http://ex/42", user, performed_via_github_app: app,
+    body: `${SUMMARY_MARKER}\nold ocr summary`,
+  };
+  const foreignRun = await run({ result, opts, githubOpts: { existingSummary: [ocrSummary] } });
+  assert.ok(foreignRun.github.issueComments.length > 1, "continuation pages are created");
+  assert.ok(
+    !foreignRun.github.updatedComments.some(c => c.comment_id === 42),
+    "the default OCR summary is never rewritten by a namespaced poster"
+  );
+  for (const { body } of foreignRun.github.issueComments) {
+    assert.ok(body.includes("secscan-summary"), "new anchor and pages carry the namespaced marker");
+    assert.ok(!body.includes("<!-- ocr-summary -->"), "no default marker is stamped on the namespaced run");
+  }
+
+  // Its own namespaced anchor is found and reused instead of duplicated.
+  const ownAnchor = {
+    id: 77, html_url: "http://ex/77", user, performed_via_github_app: app,
+    body: "<!-- secscan-summary -->\nold secscan summary",
+  };
+  const ownRun = await run({ result, opts, githubOpts: { existingSummary: [ownAnchor] } });
+  assert.ok(ownRun.github.issueComments.length > 0, "continuation pages are created");
+  assert.ok(
+    ownRun.github.updatedComments.some(c => c.comment_id === 77),
+    "its own namespaced anchor is updated, not duplicated"
+  );
+}
+
 
 // ---- computeRetryDelayMs unit tests ----
 //
@@ -3093,6 +3523,22 @@ async function main() {
   await testSummaryAnchorCreatedBeforeReviewColdStart();
   await testSummaryAnchorCreatedBeforeReviewNonSticky();
   await testGetPostedCommentIdsExtractsEmbeddedIds();
+  // Poster identity / namespace (#1671)
+  testBuildIdentityDefaultsAreByteIdentical();
+  testBuildIdentityNamespacedMarkers();
+  testBuildIdentityRejectsUnsafeNamespaces();
+  testNamespacedRunTagsAndCommentIds();
+  await testGetPostedCommentIdsIsNamespaceScoped();
+  testCheckpointMarkersAreNamespaceScoped();
+  testCommentIdNamespaceHandlesDigitSuffixedNamespace();
+  await testCheckpointAdvanceUsesCallerNamespace();
+  await testDigitSuffixedNamespaceKeepsOwnHistory();
+  testResolveOwnershipIsNamespaceScoped();
+  await testNamespacedRunOwnsItsOwnSummaryAndMarkers();
+  await testNamespacedRunReusesItsOwnSummary();
+  await testNamespacedSummaryPaginationAndCoverageHeading();
+  await testNamespacedContinuationAnchorUsesItsOwnIdentity();
+  await testIncrementalHistoryIsNamespaceScoped();
   // Rate-limit strategy (pure function)
   testComputeRetryDelayMs();
   // Cross-scenario: rate-limit x partial-invalid x landed
