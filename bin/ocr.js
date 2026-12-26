@@ -60,7 +60,7 @@ function installSignalHandlers(child, platform, signalTarget) {
 function scheduleUpdate(child, platform, check) {
   // npm cannot replace the executable while Windows has it mapped.
   if (platform === "win32") {
-    child.once("exit", check);
+    child.once("close", check);
   } else {
     check();
   }

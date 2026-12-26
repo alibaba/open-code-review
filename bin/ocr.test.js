@@ -77,8 +77,8 @@ console.log("ocr launcher signal policy tests passed");
   let started = false;
   scheduleUpdate(child, "win32", () => { started = true; });
   assert.strictEqual(started, false, "npm cannot replace a running Windows executable");
-  child.emit("exit", 0);
-  assert.strictEqual(started, true);
+  child.emit("close");
+  assert.strictEqual(started, true, "a failed spawn closes without emitting exit");
 }
 
 const { spawn } = require("child_process");
