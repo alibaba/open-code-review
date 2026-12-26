@@ -164,9 +164,11 @@ Git 以退出码 0 结束后，分块读取并审查整个文件，再删除临�
 |------|-------------|----------|
 | [Agent Skill](../agent-skill/) | OCR | Agent 调用 `ocr review`，OCR 驱动完整审查 |
 | [Command（Claude Code）](../claude-code/) | OCR | Claude Code 中的斜杠命令，OCR 驱动审查 |
+| [GitHub Copilot CLI](../copilot-cli/) | OCR | 在 Copilot CLI 中使用可移植 Agent Skill，OCR 驱动审查 |
 | **委托模式** | 宿主 Agent | OCR 提供脚手架，Agent 驱动审查 |
 
 ## 另请参阅
 
 - [Agent Skill](../agent-skill/) — OCR 代表 Agent 驱动完整审查。
 - [Command（Claude Code）](../claude-code/) — 斜杠命令风格，含自动修复。
+- [GitHub Copilot CLI](../copilot-cli/) — 在 Copilot CLI 中通过可移植 Agent Skill 端到端运行 OCR。

@@ -164,9 +164,11 @@ preview の各 `(path, status)` を `reviewed` または `skipped` として記�
 |--------|-----------------|-------------|
 | [Agent Skill](../agent-skill/) | OCR | Agent が `ocr review` を呼び出し、OCR が完全なレビューを駆動 |
 | [Command（Claude Code）](../claude-code/) | OCR | Claude Code のスラッシュコマンド、OCR がレビューを駆動 |
+| [GitHub Copilot CLI](../copilot-cli/) | OCR | Copilot CLI 内でポータブルな Agent Skill を使い、OCR がレビューを駆動 |
 | **デリゲーションモード** | ホストエージェント | OCR がスキャフォールディングを提供、Agent がレビューを駆動 |
 
 ## 関連項目
 
 - [Agent Skill](../agent-skill/) — OCR がエージェントに代わって完全なレビューを駆動。
 - [Command（Claude Code）](../claude-code/) — スラッシュコマンド形式、自動修正付き。
+- [GitHub Copilot CLI](../copilot-cli/) — Copilot CLI 内でポータブルな Agent Skill を通じて OCR をエンドツーエンドに実行。

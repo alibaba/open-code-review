@@ -174,6 +174,7 @@ preview의 각 `(path, status)`를 `reviewed` 또는 `skipped`로 기록하고, 
 |------|-------------------|----------|
 | [Agent Skill](../agent-skill/) | OCR | Agent가 `ocr review`를 호출하고, OCR이 리뷰 전체를 주도 |
 | [Command (Claude Code)](../claude-code/) | OCR | Claude Code의 슬래시 명령. OCR이 리뷰를 주도 |
+| [GitHub Copilot CLI](../copilot-cli/) | OCR | Copilot CLI 안에서 이식 가능한 Agent Skill을 사용하며, OCR이 리뷰를 주도 |
 | **위임 모드** | 호스트 Agent | OCR은 뼈대만 제공하고, Agent가 리뷰를 주도 |
 
 ## 관련 문서 {#see-also}
@@ -181,3 +182,5 @@ preview의 각 `(path, status)`를 `reviewed` 또는 `skipped`로 기록하고, 
 - [Agent Skill](../agent-skill/) — Agent를 대신해 OCR이 리뷰 전체를 수행합니다.
 - [Command (Claude Code)](../claude-code/) — 자동 수정이 기본인 슬래시 명령
   형태입니다.
+- [GitHub Copilot CLI](../copilot-cli/) — Copilot CLI 안에서 이식 가능한 Agent Skill로
+  OCR을 처음부터 끝까지 실행합니다.

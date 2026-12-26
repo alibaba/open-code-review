@@ -178,9 +178,11 @@ Both subcommands accept `--from main` as shorthand for `--from main --to HEAD`. 
 |------|-------------------|----------|
 | [Agent Skill](../agent-skill/) | OCR | Agent invokes `ocr review`; OCR drives the full review |
 | [Command (Claude Code)](../claude-code/) | OCR | Slash command in Claude Code; OCR drives the review |
+| [GitHub Copilot CLI](../copilot-cli/) | OCR | Portable Agent Skill inside Copilot CLI; OCR drives the review |
 | **Delegation Mode** | Host agent | OCR provides scaffolding; agent drives the review |
 
 ## See Also
 
 - [Agent Skill](../agent-skill/) — OCR drives the full review on behalf of the agent.
 - [Command (Claude Code)](../claude-code/) — slash-command flavor with auto-fix.
+- [GitHub Copilot CLI](../copilot-cli/) — portable Agent Skill that runs OCR end-to-end inside Copilot CLI.
