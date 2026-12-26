@@ -804,7 +804,7 @@ interface V2Context {
 
 async function resolveSessionCwd(ctx: V2Context, sessionID: string): Promise<string> {
   try {
-    const session = await ctx.session.get({ sessionID }) as unknown
+    const session = await ctx.session.get({ sessionID })
     const record = typeof session === "object" && session !== null ? (session as Record<string, unknown>) : undefined
     const direct = typeof record?.directory === "string" ? (record.directory as string) : undefined
     if (direct) return direct
@@ -911,25 +911,26 @@ async function setupV2(ctx: V2Context): Promise<void> {
 
   // Like the V1 `??=` guards above, never override commands the user
   // already defined under the same names.
-  let commandNames = new Set<string>()
+  const commandNames = new Set<string>()
   try {
-    const registeredCommands = await ctx.command.list() as unknown
+    const registeredCommands = await ctx.command.list()
     const root = typeof registeredCommands === "object" && registeredCommands !== null
       ? (registeredCommands as Record<string, unknown>)
       : undefined
-    const items = Array.isArray(registeredCommands)
-      ? registeredCommands
-      : Array.isArray(root?.data)
-        ? root.data
-        : Array.isArray(root?.items)
-          ? root.items
-          : []
+    let items: unknown[] = []
+    if (Array.isArray(registeredCommands)) {
+      items = registeredCommands
+    } else if (Array.isArray(root?.data)) {
+      items = root.data
+    } else if (Array.isArray(root?.items)) {
+      items = root.items
+    }
     for (const item of items) {
       const name = typeof item === "object" && item !== null ? (item as Record<string, unknown>).name : undefined
       if (typeof name === "string" && name.length > 0) commandNames.add(name)
     }
   } catch {
-    // If command listing fails, proceed and only add commands; duplicates are avoided by naming.
+    // If command listing fails, optimistically register all commands; the host may reject duplicates.
   }
 
   await ctx.command.transform((editor) => {
