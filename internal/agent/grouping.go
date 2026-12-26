@@ -76,10 +76,12 @@ type groupingResponse struct {
 	Files []*int `json:"files"`
 }
 
-// groupDiffsResult holds the grouping output and any LLM usage to record.
+// groupDiffsResult holds the grouping output, any LLM usage to record, and a
+// fatal error when grouping stopped on a terminal provider budget/quota limit.
 type groupDiffsResult struct {
 	groups []FileGroup
 	usage  *llm.UsageInfo
+	err    error
 }
 
 // groupingSessionOpts connects grouping to the active review session.
@@ -125,6 +127,10 @@ func groupDiffs(ctx context.Context, diffs []model.Diff, client llm.LLMClient, m
 	if ask {
 		groups, usage, err := callGroupingLLM(ctx, diffs, client, modelName, tpl, tokenLimit, sessOpts, analysis.hints())
 		if err != nil {
+			if llm.IsBudgetExceededError(err) {
+				fmt.Fprintf(stdout.Writer(), "[ocr] LLM grouping stopped by provider budget/quota limit (%v); skipping local fallback\n", err)
+				return groupDiffsResult{usage: usage, err: err}
+			}
 			fmt.Fprintf(stdout.Writer(), "[ocr] LLM grouping failed (%v), keeping local groups\n", err)
 			groups = local
 		}
