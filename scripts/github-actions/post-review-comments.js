@@ -37,6 +37,10 @@ const DEFAULT_NAMESPACE = "ocr";
 // without escaping.
 const DEFAULT_DISPLAY_NAME = "OpenCodeReview";
 const DISPLAY_NAME_PATTERN = /^[\p{L}\p{N} .,:;'&+@/-]+$/u;
+// A display name heads every summary body and the continuation-page prefix;
+// bounding it keeps the page budget predictable and stops an oversized label
+// from shrinking summary pagination past its limit.
+const DISPLAY_NAME_MAX_LENGTH = 64;
 // One namespace shape for every pattern that names it: lowercase alphanumerics
 // joined by single hyphens. Embedded (unanchored) in the id patterns below and
 // anchored at both ends for validation; without the anchors a trailing newline
@@ -68,6 +72,12 @@ function buildIdentity({ namespace = DEFAULT_NAMESPACE, displayName = DEFAULT_DI
     throw new Error(
       `invalid poster displayName ${JSON.stringify(displayName)}: ` +
         "expected a trimmed single-line plain-text string of letters, digits, spaces, and . , : ; ' & + @ / -"
+    );
+  }
+  if (displayName.length > DISPLAY_NAME_MAX_LENGTH) {
+    throw new Error(
+      `invalid poster displayName ${JSON.stringify(displayName)}: ` +
+        `expected at most ${DISPLAY_NAME_MAX_LENGTH} characters`
     );
   }
   const summaryMarker = `<!-- ${namespace}-summary -->`;
@@ -1735,7 +1745,9 @@ function rootComment(thread) {
 
 function threadIsOurs(thread, identity = DEFAULT_IDENTITY) {
   const root = rootComment(thread);
-  return identity.commentIdRegex.test((root && root.body) || "");
+  // Anchored to the body start: formatComment always writes the marker first,
+  // and a root that only quotes one of our ids must not become resolvable.
+  return identity.commentIdPrefixRegex.test((root && root.body) || "");
 }
 
 // GraphQL's reviewThreads returns a bot's SLUG ("github-actions") where REST —

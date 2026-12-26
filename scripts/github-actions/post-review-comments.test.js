@@ -1634,14 +1634,14 @@ function testBuildIdentityRejectsUnsafeNamespaces() {
   for (const bad of ["", "   ", 42, null, "Sec<scan>", "sec`scan", "line\nbreak", "tab\tname",
     "Sec*scan", "sec_scan", "Sec [scan]", "sec|scan", "OpenCode\\Review", "trailing\\",
     " MyReviewer", "MyReviewer ", "sec~scan", "~~x~~",
-    "Scan](https://evil.example)", "![x](url)", "# heading", "Sec (beta)"]) {
+    "Scan](https://evil.example)", "![x](url)", "# heading", "Sec (beta)", "a".repeat(65)]) {
     assert.throws(
       () => buildIdentity({ displayName: bad }),
       /invalid poster displayName/,
       `must reject displayName ${JSON.stringify(bad)}`
     );
   }
-  for (const good of ["Security Scan", "ACME Sec-Scan v2.0", "Review: beta", "Securité"]) {
+  for (const good of ["Security Scan", "ACME Sec-Scan v2.0", "Review: beta", "Securité", "a".repeat(64)]) {
     assert.strictEqual(buildIdentity({ displayName: good }).displayName, good);
   }
   assert.strictEqual(buildIdentity({ namespace: "security-scan" }).namespace, "security-scan");
@@ -1813,6 +1813,12 @@ function testResolveOwnershipIsNamespaceScoped() {
     shouldResolveThread(theirs, { botLogin: null }),
     "resolve",
     "the default identity keeps the historical behaviour"
+  );
+  const quoted = thread("Look at <!-- secscan-1-1-aaaa0000bbbb1111 -->\nfinding");
+  assert.strictEqual(
+    shouldResolveThread(quoted, { botLogin: null, identity }),
+    "not_ours",
+    "a wrapped id quoted mid-body does not prove ownership of the thread"
   );
 }
 
