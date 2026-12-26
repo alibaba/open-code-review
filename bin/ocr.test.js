@@ -7,7 +7,7 @@ const assert = require("assert");
 const os = require("os");
 const { EventEmitter } = require("events");
 
-const { launcherExitCode, installSignalHandlers } = require("./ocr");
+const { launcherExitCode, installSignalHandlers, scheduleUpdate } = require("./ocr");
 
 // Normal exits pass the child's status through unchanged.
 assert.strictEqual(launcherExitCode({ status: 0 }), 0);
@@ -71,6 +71,15 @@ console.log("ocr launcher exit-code tests passed");
 }
 
 console.log("ocr launcher signal policy tests passed");
+
+{
+  const child = new EventEmitter();
+  let started = false;
+  scheduleUpdate(child, "win32", () => { started = true; });
+  assert.strictEqual(started, false, "npm cannot replace a running Windows executable");
+  child.emit("exit", 0);
+  assert.strictEqual(started, true);
+}
 
 const { spawn } = require("child_process");
 const path = require("path");

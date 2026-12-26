@@ -57,7 +57,16 @@ function installSignalHandlers(child, platform, signalTarget) {
   };
 }
 
-module.exports = { launcherExitCode, forwardSignal, installSignalHandlers };
+function scheduleUpdate(child, platform, check) {
+  // npm cannot replace the executable while Windows has it mapped.
+  if (platform === "win32") {
+    child.once("exit", check);
+  } else {
+    check();
+  }
+}
+
+module.exports = { launcherExitCode, forwardSignal, installSignalHandlers, scheduleUpdate };
 
 if (require.main !== module) {
   // Required as a module (tests); the launcher body below must not run.
@@ -86,7 +95,7 @@ try {
   }
 } catch (_) {}
 
-if (!process.env.OCR_NO_UPDATE) {
+function checkForUpdates() {
   const stateDir = path.join(os.homedir(), ".opencodereview");
   const tsFile = path.join(stateDir, "last-update-check");
   const cooldownMs =
@@ -100,12 +109,16 @@ if (!process.env.OCR_NO_UPDATE) {
 
   if (shouldCheck) {
     const updateScript = path.join(__dirname, "..", "scripts", "update.js");
-    const child = spawn(process.execPath, [updateScript], {
-      detached: true,
-      stdio: "ignore",
-      env: Object.assign({}, process.env, { OCR_NO_UPDATE: "1" }),
-    });
-    child.unref();
+    // An optional update must not change the foreground command's exit code.
+    try {
+      const updater = spawn(process.execPath, [updateScript], {
+        detached: true,
+        stdio: "ignore",
+        env: Object.assign({}, process.env, { OCR_NO_UPDATE: "1" }),
+      });
+      updater.on("error", () => {});
+      updater.unref();
+    } catch (_) {}
   }
 }
 
@@ -138,3 +151,7 @@ child.on("error", (err) => {
 child.on("close", (code, signal) => {
   settle({ status: code, signal: signal });
 });
+
+if (!process.env.OCR_NO_UPDATE) {
+  scheduleUpdate(child, process.platform, checkForUpdates);
+}
