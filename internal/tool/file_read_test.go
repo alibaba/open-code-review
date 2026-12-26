@@ -402,6 +402,30 @@ func TestReadLines_Disk_RejectsSymlinkOutsideRepo(t *testing.T) {
 	}
 }
 
+func TestFileRead_BlocksSecretPaths(t *testing.T) {
+	dir := t.TempDir()
+	writeTestFile(t, dir, ".env", "API_KEY=secret\n")
+	writeTestFile(t, dir, ".env.example", "API_KEY=placeholder\n")
+
+	provider := NewFileRead(&FileReader{RepoDir: dir, Mode: ModeWorkspace})
+
+	got, err := provider.Execute(context.Background(), map[string]any{"file_path": ".env"})
+	if err != nil {
+		t.Fatalf("Execute(.env) unexpected error: %v", err)
+	}
+	if !strings.Contains(got, "not allowed") {
+		t.Fatalf("Execute(.env) = %q, want secret-file refusal", got)
+	}
+
+	gotExample, err := provider.Execute(context.Background(), map[string]any{"file_path": ".env.example"})
+	if err != nil {
+		t.Fatalf("Execute(.env.example) unexpected error: %v", err)
+	}
+	if !strings.Contains(gotExample, "API_KEY=placeholder") {
+		t.Fatalf("Execute(.env.example) = %q, want example template readable", gotExample)
+	}
+}
+
 func TestReadLines_Disk_AllowsSymlinkInsideRepo(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("symlink privileges vary on Windows")

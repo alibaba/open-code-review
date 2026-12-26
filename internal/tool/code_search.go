@@ -14,6 +14,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	allowedext "github.com/alibaba/open-code-review/internal/config/allowlist"
 )
 
 const (
@@ -255,6 +257,9 @@ func (p *CodeSearchProvider) gitGrep(ctx context.Context, searchText string, cas
 			continue
 		}
 		fname := parts[offset]
+		if allowedext.IsSecretPath(strings.ReplaceAll(fname, "\\", "/")) {
+			continue
+		}
 		ln, parseErr := strconv.Atoi(parts[offset+1])
 		if parseErr != nil {
 			continue
