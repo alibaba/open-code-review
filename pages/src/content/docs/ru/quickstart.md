@@ -44,7 +44,7 @@ ocr config model
 
 ```bash
 ocr config set provider                    anthropic
-ocr config set model                       claude-opus-4-6
+ocr config set model                       claude-opus-5-5
 ocr config set providers.anthropic.api_key sk-ant-xxxxxxxxxx
 ```
 
@@ -96,5 +96,5 @@ ocr review --format json --audience agent > review.json
 - [Конфигурация](../configuration/): все переменные окружения, ключи конфигурации и встроенные провайдеры.
 - [Справочник CLI](../cli-reference/): все подкоманды, флаги и режимы вывода.
 - [Правила ревью](../review-rules/): настройка того, что попадает в ревью.
-- [Интеграции](../integrations/agent-skill/): встраивание OCR в Claude Code, Agent skill или CI.
+- [Интеграции](../integrations/coding-agents/) — подключите OCR к агенту для разработки или запустите его в [CI/CD](../integrations/ci/).
 - [FAQ](../faq/): известные ошибки и способы их устранения.

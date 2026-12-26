@@ -15,6 +15,13 @@ html {
   scroll-behavior: auto;
 }
 
+.mobile-nav { position: relative; }
+.mobile-nav summary { display: grid; width: 36px; height: 44px; place-items: center; cursor: pointer; list-style: none; }
+.mobile-nav summary::-webkit-details-marker { display: none; }
+.mobile-nav > div { position: absolute; top: 100%; left: 50%; transform: translateX(-50%); min-width: 150px; padding: 4px; border: 1px solid #383838; border-radius: 6px; background: #141414; }
+.mobile-nav a { display: block; padding: 12px; font-size: 14px; }
+.mobile-nav a:hover, .mobile-nav a:focus-visible { background: #242924; }
+
 body {
   padding: 0;
   margin: 0;

@@ -301,7 +301,7 @@ func TestDeleteSessionAt_RefusesATraversingEncodedDir(t *testing.T) {
 		t.Fatalf("WriteFile: %v", err)
 	}
 
-	for _, encoded := range []string{"..", ".", "../..", "a/b", `a\b`, ""} {
+	for _, encoded := range []string{"..", ".", "../..", "a/..", "a/b", `a\b`, ""} {
 		loc := Location{
 			SessionID:  "important",
 			EncodedDir: encoded,

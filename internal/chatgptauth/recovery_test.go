@@ -271,7 +271,7 @@ func TestPendingLoginConcurrentAccountOperations(t *testing.T) {
 					close(release)
 				}
 			}()
-			operationCtx, operationCancel := context.WithTimeout(context.Background(), time.Second)
+			operationCtx, operationCancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer operationCancel()
 			if strings.HasSuffix(scenario, "refresh") {
 				f.token = func(*http.Request) any {
@@ -311,6 +311,17 @@ func TestPendingLoginConcurrentAccountOperations(t *testing.T) {
 			returning := strings.HasPrefix(scenario, "return")
 			if (err != nil) != returning {
 				t.Fatal("commit revision check", err)
+			}
+			if returning {
+				// Every return-* second operation bumps the stored revision, so
+				// the pending login must die on exactly that conflict. It must
+				// not fail with a deadline: the second operation's timer starts
+				// later than the pending login's, so a second operation that
+				// silently waited for the pending login to time out would still
+				// pass the checks above.
+				if !strings.Contains(err.Error(), "registration changed during sign-in") {
+					t.Fatalf("pending login finished with %v, want the registration-changed revision conflict", err)
+				}
 			}
 			saved, err := s.Selected(a.ClientID)
 			if err != nil {

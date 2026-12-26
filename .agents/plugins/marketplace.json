@@ -8,7 +8,7 @@
       "name": "open-code-review-codex",
       "source": {
         "source": "local",
-        "path": "./plugins/open-code-review"
+        "path": "./plugins/open-code-review/codex"
       },
       "policy": {
         "installation": "AVAILABLE",

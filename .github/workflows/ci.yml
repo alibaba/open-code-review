@@ -1,41 +1,49 @@
 name: CI
 
+# Markdown includes go:embed inputs and test fixtures, so let ci-scope.sh inspect the full diff.
 on:
   push:
     branches: [main]
-    paths-ignore:
-      - '**.md'
-      - '**/LICENSE'
-      - '**/.gitignore'
   pull_request:
     branches: [main]
-    paths-ignore:
-      - '**.md'
-      - '**/LICENSE'
-      - '**/.gitignore'
+    types: [opened, synchronize, reopened, closed]
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  # A later push may skip Go jobs and cannot replace an earlier push's tests.
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true
 
 jobs:
-  test:
+  checks:
+    # A close event only supersedes the PR run. All other jobs depend on checks.
+    if: github.event.action != 'closed'
     runs-on: self-hosted
-    timeout-minutes: 15
+    timeout-minutes: 10
     container:
-      image: golang:1.26.11
+      image: golang:1.26.12
       options: --cpus=2
+    outputs:
+      run_go: ${{ steps.scope.outputs.run_go }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The PR merge commit's first parent is the base being tested.
+          fetch-depth: 2
 
       - name: Trust workspace
         run: git config --global --replace-all safe.directory '*'
 
-      - name: Verify generated provider presets
-        run: go run ./internal/llm/gen -check -output extensions/frontend/src/shared/providers.generated.ts -kotlin-output extensions/idea/src/main/kotlin/com/alibaba/opencodereview/idea/services/ProviderNames.generated.kt
+      - name: Test CI path selection
+        run: bash scripts/github-actions/ci-scope.test.sh
+
+      - name: Select root Go jobs
+        id: scope
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: bash scripts/github-actions/ci-scope.sh "$BASE_SHA" >> "$GITHUB_OUTPUT"
 
       - name: Verify license headers
         run: bash scripts/verify-license.sh
@@ -55,7 +63,7 @@ jobs:
             gofmt -s -d .
             exit 1
           fi
-      
+
       - name: Check line endings
         run: |
           git add --renormalize .
@@ -64,7 +72,24 @@ jobs:
             git diff --cached --stat
             exit 1
           fi
-        
+
+  test:
+    needs: checks
+    if: needs.checks.outputs.run_go != 'false'
+    runs-on: self-hosted
+    timeout-minutes: 15
+    container:
+      image: golang:1.26.12
+      options: --cpus=2
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Trust workspace
+        run: git config --global --replace-all safe.directory '*'
+
+      - name: Verify generated provider presets
+        run: go run ./internal/llm/gen -check -output extensions/frontend/src/shared/providers.generated.ts -kotlin-output extensions/idea/src/main/kotlin/com/alibaba/opencodereview/idea/services/ProviderNames.generated.kt
+
       - name: Check go.mod is tidy
         run: |
           go mod tidy
@@ -118,12 +143,44 @@ jobs:
           echo "$HELP" | grep -q "rules"
           rm -f ./opencodereview
 
-  # Runs the suite natively on Windows, which the cross-compile job below cannot
-  # do: it only proves the windows arms of the build-tag splits compile. GitHub
-  # does not support `container:` on Windows runners
-  # (actions/runner#904), so this job installs Go directly instead of reusing the
-  # golang:1.26.11 image the other jobs share.
+      - name: Save coverage profile
+        if: github.event_name == 'push' && github.repository == 'alibaba/open-code-review'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: go-coverage
+          path: coverage.out
+          if-no-files-found: error
+          retention-days: 7
+
+  publish-coverage:
+    if: github.event_name == 'push' && github.repository == 'alibaba/open-code-review'
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: go-coverage
+
+      - uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        with:
+          use_oidc: true
+          files: coverage.out
+          disable_search: true
+          fail_ci_if_error: false
+
+  # Cross-compilation cannot run Windows tests, and Windows runners require
+  # a native Go installation because they do not support job containers.
   windows:
+    needs: checks
+    if: needs.checks.outputs.run_go != 'false'
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
@@ -131,7 +188,7 @@ jobs:
 
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
-          go-version: '1.26.11'
+          go-version: '1.26.12'
           cache: true
 
       - name: Vet
@@ -141,7 +198,7 @@ jobs:
       # and races are OS-independent, so the Linux job above already covers them.
       # This job is here for the OS-specific behavior instead. No coverage gate
       # either -- the //go:build !windows test files legitimately drop the total
-      # below the 80% the Linux job enforces.
+      # below the Linux job's coverage threshold.
       - name: Test
         run: go test -count=1 ./...
 
@@ -172,13 +229,16 @@ jobs:
           rm -f ./opencodereview.exe
 
   cross-compile:
+    needs: checks
+    if: needs.checks.outputs.run_go != 'false'
     runs-on: self-hosted
     timeout-minutes: 10
     container:
-      image: golang:1.26.11
+      image: golang:1.26.12
       options: --cpus=2
     strategy:
       fail-fast: false
+      max-parallel: 2
       matrix:
         include:
           - {goos: linux,   goarch: arm64}

@@ -6,7 +6,16 @@ package tool
 import (
 	"context"
 	"fmt"
+
+	"github.com/alibaba/open-code-review/internal/gitcmd"
 )
+
+func RevisionReader(repo, revision string, runner *gitcmd.Runner) FileReader {
+	if revision == "" {
+		return FileReader{RepoDir: repo, Mode: ModeEmpty, Runner: runner}
+	}
+	return FileReader{RepoDir: repo, Mode: ModeCommit, Ref: revision, Runner: runner.WithAttributeSource(revision)}
+}
 
 type CodeAccess struct {
 	newReader FileReader
@@ -19,16 +28,6 @@ func NewComparisonCodeAccess(current, previous FileReader) (*CodeAccess, error) 
 	}
 	if previous.Mode != ModeEmpty && (previous.Ref == "" || (previous.Mode != ModeRange && previous.Mode != ModeCommit)) {
 		return nil, fmt.Errorf("comparison code access requires a pinned old version or an empty tree")
-	}
-	return &CodeAccess{newReader: current, oldReader: previous}, nil
-}
-
-func NewWorkspaceCodeAccess(current, previous FileReader) (*CodeAccess, error) {
-	if current.Mode != ModeWorkspace || current.Ref != "" {
-		return nil, fmt.Errorf("workspace code access requires a live working tree")
-	}
-	if (previous.Mode != ModeCommit || previous.Ref == "") && (previous.Mode != ModeEmpty || previous.Ref != "") {
-		return nil, fmt.Errorf("workspace code access requires a pinned base or an empty tree")
 	}
 	return &CodeAccess{newReader: current, oldReader: previous}, nil
 }

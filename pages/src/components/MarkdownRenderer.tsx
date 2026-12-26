@@ -2,11 +2,11 @@
 // Copyright 2026 alibaba/open-code-review Contributors
 
 import React, { useMemo, useEffect, useRef } from 'react';
-import ReactDOM from 'react-dom';
 import { Marked, Renderer } from 'marked';
 import DOMPurify from 'dompurify';
 import { useTranslation } from '../i18n';
 import { useCopyToast } from '../hooks/useCopyToast';
+import CopyToast from './CopyToast';
 import copyIcon from '../assets/icons/icon-copy.svg';
 import { extractHeadingInfo, generateHeadingId, parseExplicitHeadingId } from '../utils/headingId';
 
@@ -20,9 +20,7 @@ function loadMermaid(): Promise<Mermaid> {
       .then(({ default: mermaid }) => {
         mermaid.initialize({
           startOnLoad: false,
-          // 'strict' makes mermaid sanitize its own SVG output (DOMPurify internally):
-          // safe label HTML like <b>/<span> is kept, scripts/handlers are stripped.
-          // This is why we can inject the returned SVG directly below without re-sanitizing.
+          // Direct SVG insertion below relies on Mermaid's strict sanitization.
           securityLevel: 'strict',
           theme: 'dark',
           themeVariables: {
@@ -59,15 +57,11 @@ interface MarkdownRendererProps {
   content: string;
 }
 
-/**
- * Renders markdown content with dark theme styling matching the existing DocsPage design.
- * Uses `marked` to parse markdown into HTML, then renders with styled container.
- * Mermaid diagrams are rendered client-side after mount.
- */
 const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({ content }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const { t } = useTranslation();
-  const { toastVisible, handleCopy } = useCopyToast();
+  const { toast, handleCopy } = useCopyToast();
+  const copyLabel = t('common.copy');
 
   const html = useMemo(() => {
     // Custom renderer to generate heading IDs matching the TOC extraction logic
@@ -97,30 +91,35 @@ const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({ content }) => {
     return DOMPurify.sanitize(instance.parse(content) as string);
   }, [content]);
 
-  // Render mermaid diagrams and add copy buttons to code blocks after DOM update
   useEffect(() => {
     if (!containerRef.current) return;
-    let cancelled = false;
 
-    // Add copy buttons to all pre > code blocks (except mermaid)
     const preBlocks = containerRef.current.querySelectorAll('pre');
     preBlocks.forEach((pre) => {
       const codeEl = pre.querySelector('code');
       if (!codeEl || codeEl.classList.contains('language-mermaid')) return;
-      if (pre.querySelector('.code-copy-btn')) return; // already added
+      const existing = pre.querySelector('.code-copy-btn');
+      if (existing) {
+        existing.setAttribute('aria-label', copyLabel);
+        return;
+      }
 
-      // Create copy button; visual styles live in docs-markdown.css
-      const btn = document.createElement('div');
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.setAttribute('aria-label', copyLabel);
       btn.className = 'code-copy-btn';
-      btn.innerHTML = `<img src="${copyIcon}" alt="copy" style="width:16px;height:16px;" />`;
+      btn.innerHTML = `<img src="${copyIcon}" alt="" style="width:16px;height:16px;" />`;
       btn.addEventListener('click', () => {
         const text = codeEl.textContent || '';
         handleCopy(text);
       });
       pre.appendChild(btn);
     });
+  }, [html, copyLabel, handleCopy]);
 
-    // Render mermaid diagrams
+  useEffect(() => {
+    if (!containerRef.current) return;
+    let cancelled = false;
     const mermaidBlocks = containerRef.current.querySelectorAll('code.language-mermaid');
     if (mermaidBlocks.length === 0) return;
 
@@ -137,10 +136,7 @@ const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({ content }) => {
             const id = `mermaid-diagram-${crypto.randomUUID()}`;
             const { svg } = await mermaid.render(id, code);
             if (cancelled) return;
-            // Replace the <pre> with rendered SVG. The SVG is produced by mermaid with
-            // securityLevel:'strict' (configured in loadMermaid), which already sanitizes
-            // its output. Re-running DOMPurify over the whole SVG breaks it (namespaces,
-            // inline <style>, foreignObject labels), so we inject mermaid's trusted output.
+            // A second DOMPurify pass would break SVG namespaces, styles and labels.
             const wrapper = document.createElement('div');
             wrapper.className = 'mermaid-rendered';
             // codeql[js/xss-through-dom] -- svg is derived from user-controlled mermaid code, but mermaid
@@ -177,31 +173,7 @@ const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({ content }) => {
         dangerouslySetInnerHTML={{ __html: html }}
         style={{ width: '100%' }}
       />
-      {ReactDOM.createPortal(
-        <div
-          style={{
-            position: 'fixed',
-            top: 88,
-            left: '50%',
-            transform: 'translateX(-50%)',
-            background: 'rgba(255,255,255,0.1)',
-            border: '1px solid rgba(255,255,255,0.2)',
-            color: 'rgba(255,255,255,0.85)',
-            padding: '5px 8px 5px 10px',
-            borderRadius: 6,
-            fontSize: 12,
-            fontWeight: 500,
-            pointerEvents: 'none',
-            opacity: toastVisible ? 1 : 0,
-            transition: 'opacity 0.15s ease',
-            zIndex: 9999,
-            backdropFilter: 'blur(8px)',
-          }}
-        >
-          {t('quickstart.copied')}
-        </div>,
-        document.body
-      )}
+      <CopyToast toast={toast} />
     </>
   );
 };

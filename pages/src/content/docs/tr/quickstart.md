@@ -44,7 +44,7 @@ CI veya TUI bulunmayan ortamlarda aynı yapılandırmayı doğrudan `ocr config 
 
 ```bash
 ocr config set provider                    anthropic
-ocr config set model                       claude-opus-4-6
+ocr config set model                       claude-opus-5-5
 ocr config set providers.anthropic.api_key sk-ant-xxxxxxxxxx
 ```
 
@@ -96,5 +96,5 @@ ocr review --format json --audience agent > review.json
 - [Yapılandırma](../configuration/) — tüm ortam değişkenleri, yapılandırma anahtarları ve yerleşik sağlayıcılar.
 - [CLI başvurusu](../cli-reference/) — tüm alt komutlar, seçenekler ve çıktı modları.
 - [İnceleme kuralları](../review-rules/) — nelerin inceleneceğini özelleştirin.
-- [Entegrasyonlar](../integrations/agent-skill/) — OCR'yi Claude Code, ajan becerisi veya CI içine ekleyin.
+- [Entegrasyonlar](../integrations/coding-agents/) — OCR'yi kodlama ajanınıza ekleyin veya [CI/CD](../integrations/ci/) içinde çalıştırın.
 - [Sık sorulan sorular](../faq/) — bilinen hatalar ve çözümleri.

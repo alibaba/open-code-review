@@ -24,6 +24,7 @@ type TaskType string
 const (
 	PlanTask              TaskType = "plan_task"
 	MainTask              TaskType = "main_task"
+	AnalysisTask          TaskType = "analysis_task"
 	MemoryCompressionTask TaskType = "memory_compression_task"
 	ReLocationTask        TaskType = "re_location_task"
 	ReviewFilterTask      TaskType = "review_filter_task"
@@ -67,6 +68,10 @@ type SessionHistory struct {
 	// Finalize, embedded into session_end and exposed to the CLI. Nil for
 	// legacy/scan runs.
 	finalManifest *RunManifest
+	// finalRetryReport is the frozen retry report handed back by the agent before
+	// Finalize and embedded into session_end. Nil is the common case: Freeze
+	// withholds a report unless something retried, failed or was cancelled.
+	finalRetryReport *llm.RetryReport
 	// persistInitErr records a failure to create the JSONL writer. The run may
 	// still produce a manifest for CLI output, but Finalize must report that the
 	// persisted-session outlet was never available.
@@ -241,6 +246,19 @@ func (sh *SessionHistory) FinalManifest() *RunManifest {
 	return &m
 }
 
+// SetFinalRetryReport stores the frozen retry report the agent produced, which
+// Finalize embeds into session_end. Passing nil leaves the field out, which is
+// what a run with nothing to report looks like. The report is frozen before it
+// gets here and never mutated, so it is stored by pointer rather than cloned.
+func (sh *SessionHistory) SetFinalRetryReport(r *llm.RetryReport) {
+	if sh == nil {
+		return
+	}
+	sh.mu.Lock()
+	defer sh.mu.Unlock()
+	sh.finalRetryReport = r
+}
+
 // HasPersistence reports whether this session has a JSONL writer. A false value
 // means no resumable session file exists, even though the run still has its own
 // in-memory ID and may produce a CLI manifest.
@@ -346,6 +364,7 @@ func (sh *SessionHistory) Finalize() error {
 		p := sh.persist
 		persistInitErr := sh.persistInitErr
 		manifest := sh.finalManifest
+		retryReport := sh.finalRetryReport
 		duration := sh.EndTime.Sub(sh.StartTime)
 		filesReviewed := make([]string, 0, len(sh.FileSessions))
 		if manifest != nil && manifest.SchemaVersion == ManifestSchemaVersion {
@@ -372,10 +391,23 @@ func (sh *SessionHistory) Finalize() error {
 		// result is cached in finalizeErr. sync.Once guarantees every other
 		// caller blocks until this completes, then reads the same finalizeErr.
 		if p != nil {
-			sh.finalizeErr = p.WriteSessionEnd(duration, filesReviewed, failures, manifest)
+			sh.finalizeErr = p.WriteSessionEnd(duration, filesReviewed, failures, manifest, retryReport)
 		}
 	})
 	return sh.finalizeErr
+}
+
+// CloseUnfinished releases the writer and liveness lock without recording a
+// successful end. It has no effect once the session has been finalized.
+func (sh *SessionHistory) CloseUnfinished() {
+	if sh == nil {
+		return
+	}
+	sh.finalizeOnce.Do(func() {
+		if sh.persist != nil {
+			sh.persist.flushAndClose()
+		}
+	})
 }
 
 // AppendTaskRecord adds a new task record to the file session for the given
@@ -455,10 +487,8 @@ func copyMessagesForJSON(msgs []llm.Message) any {
 	return out
 }
 
-// toolCallJSON is the persisted shape of a tool call. A struct rather than a
-// map, because a map sorts its keys: this keeps each record byte-identical to
-// what []llm.ToolCall produced before, with extra_content appended only when
-// present. ExtraContent is json:"-" on ToolCall, so it is carried here (#1357).
+// A struct preserves the original ToolCall field order, unlike a sorted map.
+// Persist extra_content for replay even though ToolCall omits it from JSON.
 type toolCallJSON struct {
 	ID           string           `json:"id"`
 	Type         string           `json:"type"`

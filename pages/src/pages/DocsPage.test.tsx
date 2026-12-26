@@ -7,6 +7,7 @@ import { render, screen, fireEvent, act, waitFor, cleanup } from '@testing-libra
 import { MemoryRouter, Routes, Route, useNavigate, useLocation } from 'react-router-dom';
 import { LanguageProvider, useTranslation } from '../i18n';
 import { en } from '../i18n/en';
+import { vi as vietnamese } from '../i18n/vi';
 import { zh } from '../i18n/zh';
 import type { Language } from '../i18n/types';
 import DocsPage from './DocsPage';
@@ -128,14 +129,14 @@ function NavHistoryButtons() {
 }
 
 function CurrentLocation() {
-  const { pathname, hash } = useLocation();
-  return <div data-testid="location">{pathname}{hash}</div>;
+  const { pathname, search, hash } = useLocation();
+  return <div data-testid="location">{pathname}{search}{hash}</div>;
 }
 
-function renderDocsPage(initialLang: Language = 'en', initialEntry = '/docs/quickstart') {
+function renderDocsPage(initialLang: Language = 'en', initialEntry: string | string[] = '/docs/quickstart') {
   window.localStorage.setItem('ocr-lang', initialLang);
   return render(
-    <MemoryRouter initialEntries={[initialEntry]}>
+    <MemoryRouter initialEntries={typeof initialEntry === 'string' ? [initialEntry] : initialEntry}>
       <LanguageProvider>
         <SwitchLangButton to="en" />
         <SwitchLangButton to="zh" />
@@ -194,6 +195,68 @@ afterEach(() => {
 });
 
 describe('DocsPage', () => {
+  it('redirects an unknown doc slug to the canonical quickstart URL', async () => {
+    renderDocsPage('en', '/docs/troubleshooting/?source=missing#timeout-errorsuttggggg');
+
+    await waitFor(() => {
+      expect(screen.getByTestId('location').textContent).toBe('/docs/quickstart');
+    });
+
+    await act(async () => {
+      h.pending.en[0].resolve({ quickstart: 'quickstart body' });
+    });
+    expect(screen.getByTestId('markdown').getAttribute('data-content')).toBe('quickstart body');
+  });
+
+  it('keeps a known doc slug and its fragment on their own URL', async () => {
+    renderDocsPage('en', '/docs/installation#intro');
+
+    await act(async () => {
+      h.pending.en[0].resolve({ installation: '## Intro\n\ninstallation body' });
+    });
+
+    expect(screen.getByTestId('location').textContent).toBe('/docs/installation#intro');
+    expect(screen.getByTestId('markdown').getAttribute('data-content')).toContain('installation body');
+  });
+
+  it('opens the coding agent overview directly and places it first in Integrations', async () => {
+    renderDocsPage('en', '/docs/coding-agents');
+
+    await act(async () => {
+      h.pending.en[0].resolve({
+        'coding-agents': 'coding agent overview',
+        telemetry: 'telemetry body',
+        'agent-skill': 'agent skill body',
+      });
+    });
+
+    expect(screen.getByTestId('location').textContent).toBe('/docs/coding-agents');
+    expect(screen.getByTestId('markdown')).toHaveAttribute('data-content', 'coding agent overview');
+    const firstIntegration = screen.getByText(en['docs.sidebar.integrations'])
+      .parentElement?.parentElement?.nextElementSibling;
+    expect(firstIntegration?.textContent).toBe('Coding Agent Integrations');
+
+    fireEvent.click(screen.getByRole('button', { name: /^‹\s*Telemetry$/ }));
+    expect(screen.getByTestId('location').textContent).toBe('/docs/telemetry');
+    fireEvent.click(screen.getAllByText('Coding Agent Integrations')[0]);
+    expect(screen.getByTestId('location').textContent).toBe('/docs/coding-agents');
+    fireEvent.click(screen.getByRole('button', { name: /^Agent Skill\s*›$/ }));
+    expect(screen.getByTestId('location').textContent).toBe('/docs/agent-skill');
+  });
+
+  it('replaces the unknown URL so Back returns to the previous document', async () => {
+    renderDocsPage('en', ['/docs/installation', '/docs/unknown#missing']);
+
+    await waitFor(() => {
+      expect(screen.getByTestId('location').textContent).toBe('/docs/quickstart');
+    });
+
+    fireEvent.click(screen.getByTestId('go-back'));
+    await waitFor(() => {
+      expect(screen.getByTestId('location').textContent).toBe('/docs/installation');
+    });
+  });
+
   it('shows a loading state, then renders the loaded content', async () => {
     renderDocsPage('en');
 
@@ -347,6 +410,35 @@ describe('DocsPage', () => {
   });
 
   /* ─── Search content states ─── */
+
+  it('opens the English overview from Vietnamese search and preserves its URL on language change', async () => {
+    h.available.en = [...ALL_TEST_SLUGS, 'coding-agents'];
+    h.available.zh = [...ALL_TEST_SLUGS, 'coding-agents'];
+    renderDocsPage('vi');
+
+    await act(async () => {
+      h.pending.vi[0].resolve({});
+    });
+    openSearch();
+    typeQuery('QCA Forward');
+    await act(async () => {
+      h.pending.en[0].resolve({ quickstart: 'quickstart body', 'coding-agents': 'QCA Forward overview' });
+    });
+    fireEvent.click(screen.getByRole('button', { name: /coding-agents/ }));
+
+    expect(screen.getByTestId('location').textContent).toBe('/docs/coding-agents');
+    expect(screen.getByTestId('markdown')).toHaveAttribute('data-content', 'QCA Forward overview');
+    expect(screen.getByText(vietnamese['docs.sidebar.codingAgents'])).toBeVisible();
+
+    fireEvent.click(screen.getByTestId('switch-zh'));
+    await act(async () => {
+      h.pending.zh[0].resolve({ 'coding-agents': 'localized coding agent overview' });
+    });
+
+    expect(screen.getByTestId('location').textContent).toBe('/docs/coding-agents');
+    expect(screen.getByTestId('markdown')).toHaveAttribute('data-content', 'localized coding agent overview');
+    expect(screen.getByText(zh['docs.sidebar.codingAgents'])).toBeVisible();
+  });
 
   it('search shows loading while content is pending, then results after arrival', async () => {
     renderDocsPage('en');

@@ -117,6 +117,12 @@ func TestViewerCmd_RejectsInvalidOpenMode(t *testing.T) {
 	}
 }
 
+func TestLLMHelpIncludesModels(t *testing.T) {
+	if !strings.Contains(llmCmd.Example, "ocr llm models") {
+		t.Error("llm help examples do not include the models command")
+	}
+}
+
 func TestRunLLMProviders(t *testing.T) {
 	got := captureStdout(t, func() {
 		runLLMProviders()
@@ -127,10 +133,7 @@ func TestRunLLMProviders(t *testing.T) {
 }
 
 func TestRootCmd_Help(t *testing.T) {
-	got := captureStdout(t, func() {
-		rootCmd.SetArgs([]string{"--help"})
-		rootCmd.Execute()
-	})
+	got := executeHelp(t)
 	if !strings.Contains(got, "OpenCodeReview") {
 		t.Errorf("expected usage text, got %q", got)
 	}

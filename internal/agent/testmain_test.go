@@ -6,9 +6,13 @@ package agent
 import (
 	"os"
 	"testing"
+
+	"github.com/alibaba/open-code-review/internal/gitcmd"
 )
 
 func TestMain(m *testing.M) {
+	gitcmd.UnsetViewEnv()
+	_ = os.Unsetenv("OCR_HOME")
 	tmp, err := os.MkdirTemp("", "ocr-test-*")
 	if err != nil {
 		panic(err)

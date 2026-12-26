@@ -51,15 +51,29 @@ OCR разрешает правила через **четырёхуровнев�
 Три независимых поля:
 
 - `include` — необязательно. Glob-шаблоны, которые _обходят_ встроенные
-  стандартные шаблоны исключения (исключения тестовых файлов — см. ниже). Это
-  не белый список: файлы, не совпавшие ни с одним шаблоном `include`, всё равно
-  проходят проверки `unsupported_ext` и `default_path` и могут быть
-  отревьюены.
+  стандартные шаблоны исключения (исключения тестовых файлов — см. ниже) **и
+  список разрешённых расширений**. Это не белый список: файлы, не совпавшие
+  ни с одним шаблоном `include`, всё равно проходят проверки
+  `unsupported_ext` и `default_path` и могут быть отревьюены.
 - `exclude` — необязательно. Glob-шаблоны для файлов, которые OCR _не должен_
   ревьюить. Наивысший приоритет среди пользовательских правил фильтрации.
 - `rules` — массив записей `{path, rule}`, вычисляемых **в порядке объявления**.
   Первый `path`, чей glob совпадает с файлом, определяет промпт, который OCR
   отправляет модели для этого файла.
+
+`include` — это также способ сделать ревьюируемым расширение, которого нет во
+встроенном списке, — например, Markdown-документ с контрактом, который
+меняется вместе с кодом:
+
+```json
+{
+  "include": ["**/*.md"]
+}
+```
+
+Файл, совпавший с шаблоном, пропускает проверку `unsupported_ext`; файлы вне
+шаблона проходят обычные проверки. Запись `rules[].path` — не фильтр включения:
+она лишь выбирает, какой текст правила применяется к файлу.
 
 Каждая запись в `rules` принимает ещё одно необязательное поле:
 
@@ -158,7 +172,7 @@ OCR использует [`bmatcuk/doublestar/v4`](https://pkg.go.dev/github.com
    [списке разрешённых](https://github.com/alibaba/open-code-review/blob/main/internal/config/allowlist/supported_file_types.json)?
    Исключается, если нет.
 6. **`default_path`** — Путь совпадает со встроенным шаблоном исключения
-   тестовых файлов (`**/*_test.go`, `**/*.test.{js,jsx,ts,tsx}`,
+   тестовых файлов (`**/*_test.go`, `**/*.test.{js,jsx,ts,tsx,mts,cts}`,
    `**/*_spec.rb`, …)? Исключается.
 
 Файлы, прошедшие все шесть проверок, отправляются в LLM, если только сам diff
@@ -190,15 +204,15 @@ OCR использует [`bmatcuk/doublestar/v4`](https://pkg.go.dev/github.com
 
 Встроенный список исключений (см.
 [`internal/config/allowlist/default_exclude_patterns.json`](https://github.com/alibaba/open-code-review/blob/main/internal/config/allowlist/default_exclude_patterns.json))
-охватывает две группы. Первая — тестовые файлы разных языков, а также
-фикстуры, снапшоты и сгенерированный код:
+охватывает тестовые файлы и фикстуры, снапшоты, сгенерированный код,
+зависимости, кеши и результаты сборки:
 
 - `**/*_test.go`
 - `**/src/test/java/**/*.java`
 - `**/src/test/**/*.{kt,kts}`
 - `**/*Test.fs`
-- `**/*.test.{js,jsx,ts,tsx}`
-- `**/*.spec.{js,jsx,ts,tsx}`
+- `**/*.test.{js,jsx,ts,tsx,mts,cts}`
+- `**/*.spec.{js,jsx,ts,tsx,mts,cts}`
 - `**/__tests__/**`
 - `**/test/**/*_test.py`
 - `**/tests/**/*_test.py`
@@ -213,6 +227,9 @@ OCR использует [`bmatcuk/doublestar/v4`](https://pkg.go.dev/github.com
 - `**/tests.rs`
 - `**/tests/**/*.rs`
 - `**/benches/**/*.rs`
+- `**/*_{test,tests,unittest,benchmark}.{c,cc,cpp,cxx}`
+- `**/{test,tests,unittests}/**/*.{c,h,cc,cpp,cxx,hpp,hxx}`
+- `**/{bench,benchmarks}/**/*.{c,h,cc,cpp,cxx,hpp,hxx}`
 - `**/oh_modules/**`
 - `**/*.test.ets`
 - `**/test/**/*.jl`
@@ -227,6 +244,11 @@ OCR использует [`bmatcuk/doublestar/v4`](https://pkg.go.dev/github.com
 - `**/test_*.nu`
 - `**/test-*.nu`
 - `**/tests/**/*.R`
+- `**/test/**/*.{clj,cljs,cljc}`
+- `**/*_test.{clj,cljs,cljc}`
+- `**/resources/public/js/compiled/**/*.{js,cljs,cljc,edn}`
+- `**/.cpcache/**`
+- `**/.shadow-cljs/**`
 - `**/__snapshots__/**`
 - `**/*.snap`
 - `**/testdata/**`
@@ -241,7 +263,6 @@ OCR использует [`bmatcuk/doublestar/v4`](https://pkg.go.dev/github.com
 - `**/*Tests.swift`
 - `**/Tests/**/*.swift`
 - `**/tests/**/*.elm`
-- `**/vendor/**/*.{jsonnet,libsonnet}`
 - `**/test/**/*.zig`
 - `**/*_test.zig`
 - `**/kitex_gen/**/*.go`
@@ -250,6 +271,10 @@ OCR использует [`bmatcuk/doublestar/v4`](https://pkg.go.dev/github.com
 - `**/*.capnp.ts`
 - `**/*_capnp.rs`
 - `**/*_capnp.py`
+- `**/build/**/*.move`
+- `**/tests/**/*.move`
+- `**/*_test.move`
+- `**/*_tests.move`
 - `**/test/**/*.ml`
 - `**/tb_*.{v,sv,vhd,vhdl}`
 - `**/*_tb.{v,sv,vhd,vhdl}`
@@ -259,17 +284,47 @@ OCR использует [`bmatcuk/doublestar/v4`](https://pkg.go.dev/github.com
 - `**/tests/**/*.sol`
 - `**/test/**/*.vy`
 - `**/tests/**/*.vy`
-
-…и каталоги зависимостей и сборки:
-
 - `**/node_modules/**`
 - `**/bower_components/**`
-- `**/vendor/**`
-- `**/target/**`
+- `**/.pnpm-store/**`
+- `**/.yarn/{cache,unplugged,releases,sdks,patches}/**`
+- `**/.pnp.cjs`
+- `**/.pnp.loader.mjs`
+- `**/package-lock.json`
+- `**/pnpm-lock.yaml`
+- `**/npm-shrinkwrap.json`
+- `**/*.min.{js,css}`
 - `**/dist/**`
-- `**/__pycache__/**`, `**/.venv/**`, `**/site-packages/**`
-- `**/Pods/**`, `**/Carthage/**`
-- `**/.next/**`, `**/.nuxt/**`, `**/.gradle/**`, `**/.terraform/**`, …
+- `**/.next/**`
+- `**/.nuxt/**`
+- `**/.svelte-kit/**`
+- `**/.astro/**`
+- `**/.turbo/**`
+- `**/.angular/**`
+- `**/.parcel-cache/**`
+- `**/.docusaurus/**`
+- `**/vendor/**`
+- `**/.bundle/**`
+- `**/target/**`
+- `**/.gradle/**`
+- `**/__pycache__/**`
+- `**/.venv/**`
+- `**/venv/**`
+- `**/site-packages/**`
+- `**/*.egg-info/**`
+- `**/.tox/**`
+- `**/.mypy_cache/**`
+- `**/.pytest_cache/**`
+- `**/.ruff_cache/**`
+- `**/Pods/**`
+- `**/Carthage/**`
+- `**/.build/**`
+- `**/obj/**`
+- `**/.dart_tool/**`
+- `**/.terraform/**`
+- `**/.terraform.lock.hcl`
+- `**/.stack-work/**`
+- `**/coverage/lcov-report/**`
 
 `**/build/**` и `**/bin/**` намеренно отсутствуют: во многих проектах в них
 лежат написанные вручную исходники.
@@ -284,7 +339,8 @@ OCR использует [`bmatcuk/doublestar/v4`](https://pkg.go.dev/github.com
 
 Чтобы **отревьюить** файл, совпадающий с одним из этих шаблонов,
 добавьте его в пользовательский список `include` — это переопределяет
-этап default_path.
+этап default_path (а если расширения нет во встроенном списке — и проверку
+`unsupported_ext`).
 
 ## Разрешение правила для файла
 
@@ -319,6 +375,7 @@ OCR использует [`bmatcuk/doublestar/v4`](https://pkg.go.dev/github.com
 | `**/*.{ftl,ftlh,ftlx}`                          | `freemarker.md` — шаблоны FreeMarker (SSTI / XSS / обработка null).                              |
 | `**/*.{hbs,mustache}`                           | `handlebars_mustache.md` — шаблоны Handlebars и Mustache.                                        |
 | `**/*.{jinja2,j2}`                              | `jinja.md` — шаблоны Jinja                                                                       |
+| `**/*.tera`                                     | `tera.md` — шаблоны Tera                                                                         |
 | `**/*.pug`                          | `pug.md` — шаблоны Pug.                                                                          |
 | `**/*.{ejs,liquid,njk}`                         | `ejs_liquid_njk.md` — шаблоны EJS, Liquid и Nunjucks (SSTI / XSS / экранирование). |
 | `**/*.{haml,slim}`                              | `haml_slim.md` — шаблоны HAML и Slim (SSTI / XSS / экранирование / семантика отступов). |

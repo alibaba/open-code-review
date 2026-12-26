@@ -13,8 +13,8 @@ flowchart TD
     A["<b>ocr review</b>"]
     B["<b>bootstrap</b><br/><span style='font-size:0.85em'>Resolve LLM endpoint (config → env → rc files)<br/>Load template, tool registry, system rules</span>"]
     C["<b>diff provider</b><br/><span style='font-size:0.85em'>git diff / ls-files / show — produce []model.Diff<br/>Modes: Workspace · Commit · Range</span>"]
-    D["<b>filter & rules</b><br/><span style='font-size:0.85em'>5-gate filter (selection.go) — drop binaries,<br/>excluded paths, unsupported extensions. Pick rule per file.</span>"]
-    D2["<b>semantic grouping</b><br/><span style='font-size:0.85em'>One LLM call over file metadata — bundle related<br/>files into groups (max 10 files each)</span>"]
+    D["<b>filter & rules</b><br/><span style='font-size:0.85em'>6-gate filter (selection.go) — drop binaries, secret paths,<br/>excluded paths, unsupported extensions. Pick rule per file.</span>"]
+    D2["<b>セマンティックなファイルグルーピング</b><br/><span style='font-size:0.85em'>ローカルで分類、または変更の手がかりを添えて LLM に 1 回依頼<br/>各グループは最大 10 ファイル</span>"]
     E["<b>subtask dispatch</b><br/><span style='font-size:0.85em'>For every group in parallel (concurrency=N):<br/>Plan phase (optional) → Main loop × rounds → Comments</span>"]
     F["<b>output writer</b><br/><span style='font-size:0.85em'>Synchronous line-resolution & review-filter; renders text<br/>or JSON depending on --format / --audience.</span>"]
 
@@ -37,12 +37,13 @@ flowchart TD
 
 untracked ファイルはディスクから読み込まれ、ファイル全体の新規追加として扱われるため、commit 前にレビューできます。
 
-## 5 段階ゲートのファイルフィルタリング
+## 6 段階ゲートのファイルフィルタリング
 
 diff の読み込み後、各ファイルは [`whyExcluded`](https://github.com/alibaba/open-code-review/blob/main/internal/agent/selection.go) を通過します。この関数は次のいずれかを返します:
 
 ```
 binary          — file is binary
+secret_exclude  — path matches a built-in secret pattern (.env, id_rsa, …)
 user_exclude    — matched a pattern in your `exclude` list
 unsupported_ext — extension is not in supported_file_types.json
 default_path    — matched a built-in test-file exclude pattern
@@ -51,10 +52,11 @@ default_path    — matched a built-in test-file exclude pattern
 ……またはファイルが保持される場合は空を返します。`deleted` と `too_large` は `whyExcluded` からは**返されません**。これらはゲートのあとに `selectFiles` が適用します。`deleted` は保持されたファイルの diff が `IsDeleted` を報告したとき、`too_large` は diff だけで `max_tokens` の 80% を超えるときです。各ゲートは以下の順序で実行されます:
 
 1. `binary`: バイナリファイルが最初に破棄されます。
-2. `user_exclude`: あなたのプロジェクトの `exclude` が常に優先されます。
-3. `user_include`: include パターンが設定されており**かつ**ファイルがそのいずれかに一致する場合、即座に保持され（空を返す）、下記の `unsupported_ext` と `default_path` のゲートをバイパスします。
-4. `unsupported_ext` は拡張子のホワイトリストでフィルタリングします。
-5. `default_path` は最後のゲートです: 組み込みの**テストファイル**除外パターン（`**/*_test.go`、`**/*.test.{js,jsx,ts,tsx}`、`**/__tests__/**`、`**/*_test.py`、`**/*_spec.rb`、`**/*.test.ets`……）に一致します。各パターンはルートプレフィックスとして `**/` を付けます。
+2. `secret_exclude`: 新旧いずれかのパスが組み込みの**シークレットパス**保護（`.env`、`id_rsa`、`.netrc` など）に一致します。`provider_directory` と同様、`include` ルールでレビュー対象に戻すことはできません。
+3. `user_exclude`: あなたのプロジェクトの `exclude` が常に優先されます。
+4. `user_include`: include パターンが設定されており**かつ**ファイルがそのいずれかに一致する場合、即座に保持され（空を返す）、下記の `unsupported_ext` と `default_path` のゲートをバイパスします。
+5. `unsupported_ext` は拡張子のホワイトリストでフィルタリングします。
+6. `default_path` は最後のゲートです: 組み込みの**テストファイル**除外パターン（`**/*_test.go`、`**/*.test.{js,jsx,ts,tsx}`、`**/__tests__/**`、`**/*_test.py`、`**/*_spec.rb`、`**/*.test.ets`……）に一致します。各パターンはルートプレフィックスとして `**/` を付けます。
 
 ノイズディレクトリのフィルタリング（`vendor/`、`node_modules/`、`target/`……）は、より早い段階、diff-provider 層で、`internal/diff/git.go` の `providerDirIgnoreDirs` リストを通じて発生します。これらのディレクトリの diff は解析されたあと除去され、ファイルごとのフィルターに到達することは決してありません。Preview はこれらのファイルを `provider_directory` として報告します。`include` ルールでこれらをレビュー対象に戻すことはできません。
 
@@ -64,13 +66,11 @@ default_path    — matched a built-in test-file exclude pattern
 
 ## セマンティックなファイルグルーピング
 
-フィルタリングのあと、OCR はまず `GROUPING_TASK` の LLM 呼び出しを 1 回行います（`internal/agent/grouping.go`）。モデルに送るのは**ファイルのメタデータ**（パス、状態、`+`/`-` 行数）だけで、diff の内容は含みません。そのうえで、意味的に関連するファイルを 1 つのグループにまとめ、一緒にレビューできるようにします。典型的に同じグループになるのは、同一モジュール / 機能に属するファイル、生産者と消費者の関係（インターフェースと実装）、同じリソースの i18n / 設定バリアント、そして同じディレクトリで同じ目的のために協働しているファイルです。
+`groupDiffs` は 1 ファイルなら直接レビューに回します。2 ファイル以上では、OCR はパスと diff の内容から、実装とテストの組み合わせ、ヘッダーとソースの対応、明示的なファイル参照、複数のファイルで変更された識別子を調べます。
 
-制約とフォールバック:
+デフォルトでは、2～3 ファイルのグループ分けはローカルで行います。追加・削除の合計が 200 行未満なら通常はまとめ、200 行以上なら関連の強いファイルをまとめて残りは個別にレビューします。対象が 4 ファイル以上で分け方が不明確な場合、`GROUPING_TASK` は番号付きの全ファイル一覧と任意の変更の手がかりを最大 1 回送ります。パッチ本文は送りません。
 
-- 各ファイルはちょうど 1 つのグループに属します。1 グループの上限は `maxFilesPerGroup = 10` ファイルです。
-- グループ内の diff の合計 token が上限を超える場合、そのグループは単一ファイルのグループに分割されます（`enforceGroupTokenBudget`）。
-- グルーピング呼び出しが失敗した場合、空の応答が返った場合、あるいはファイルが 1 つしかない場合は、**ファイルごとに 1 グループ**のディスパッチにフォールバックします。
+モデルは `submit_review_groups` を 1 回呼び出し、失敗時はローカル案を使います。各ファイルは 1 グループだけに属します。`groupingAnalysis.validate` は 10 ファイルの上限または推定プロンプト予算を超えた場合だけモデル案を分割します。
 
 ## グループごとのサブタスク: plan + main
 
@@ -80,19 +80,7 @@ default_path    — matched a built-in test-file exclude pattern
 
 ### 段階 1: Plan（任意）
 
-```go
-// template.PlanRequired(fileCount, totalChanged, maxFileChanged)
-PlanModeLineThreshold      = 50    // グループ内の単一ファイルの最大変更行数
-PlanModeGroupLineThreshold = 100   // 複数ファイルグループの合計変更行数
-
-if maxFileChanged >= 50                      { run plan }   // 単一ファイルの大きな変更
-if fileCount >= 2 && totalChanged >= 100     { run plan }   // 中規模の変更が複数
-otherwise                                    { skip plan }
-```
-
-2 つのしきい値は連携して働きます。`PLAN_MODE_LINE_THRESHOLD` はグループ内で最も大きいファイルを見て、`PLAN_MODE_GROUP_LINE_THRESHOLD` はグループ全体の合計変更量を見ます。後者を意図的に大きめの値にしているのは、plan 段階が無条件に実行されてしまうのを避けるためです。
-
-小さな diff に対しては、plan はレイテンシを増やすだけで価値がないため、静かにスキップされ、main ループが直接実行されます。より大きな diff に対しては、OCR は**1 回だけ** `PLAN_TASK` の LLM 呼び出しを行います。`Tools` フィールドを送らないため、plan の間モデルはツールを呼び出せません。読み取り専用ツールのサブセット（`code_search`、`file_read`、`file_read_diff`、`file_find`。`task_template.json` の `PLAN_TASK.tool_references` で選択）が、`{{plan_tools}}` プレースホルダー（`formatToolDefs` でレンダリング）を通じてプレーンテキストとして埋め込まれ、あとで何が使えるかをモデルに知らせます。モデルはチェックリストを返し、それが main prompt 内の `{{plan_guidance}}` になります。
+レビューの計画はデフォルトで無効です。`ocr review --plan` を指定すると、OCR がグループごとに計画の要否を判断します。このオプションは今回のレビューにのみ適用されます。
 
 ### 段階 2: main ループ（複数ラウンド）
 
@@ -181,7 +169,7 @@ if countMessagesTokens(messages) > tokenLimit {
 
 これにより、巨大な diff（自動生成された lock ファイル、数千行に触れるリファクタリング）がリクエストを消費する前にそれらを食い止めます。スキップされたグループは致命的でない警告として stdout に報告され、JSON の `warnings` 配列に追加されます。
 
-2 つ目のチェックは `selectFiles` の中で実行されます: diff が単独で `MAX_TOKENS` の 80% を超える場合、グルーピングとディスパッチが行われる前にフィルタリングで除去され、`too_large` として報告されます。3 つ目のガードはグルーピングの内部で実行されます——上記の `enforceGroupTokenBudget` を参照してください。
+2 つ目のチェックは `selectFiles` の中で実行されます: diff が単独で `MAX_TOKENS` の 80% を超える場合、グルーピングとディスパッチが行われる前にフィルタリングで除去され、`too_large` として報告されます。3 つ目のガードはグルーピングの内部で実行されます——上記の `groupingAnalysis.validate` を参照してください。
 
 ## テンプレートとプレースホルダー
 
@@ -203,7 +191,7 @@ if countMessagesTokens(messages) > tokenLimit {
 | `{{system_rule}}` | 4 層チェーンから解決されたルール本文。 |
 | `{{change_files}}` | 今回の変更のうち、**現在のグループに含まれない**他のファイルの状態 + パス。 |
 | `{{diffs}}` | 現在のグループに含まれる全ファイルの diff。各ファイルが `<file>` 要素に包まれ、全体が `<review_files>` に入ります。 |
-| `{{file_list}}` | （`GROUPING_TASK` のみ）変更ファイルのメタデータ一覧: パス、状態、`+`/`-` 行数。 |
+| `{{file_list}}` | 番号付きパス、状態、`+/-` 行数。必要に応じてファイルの関係、シンボル名、設定キーを含めます。設定値は含めません。 |
 | `{{plan_guidance}}` | plan 段階の出力。plan がスキップされた場合は削除されます。 |
 | `{{confirmed_comments}}` | 前のラウンドで確定した指摘。1 ラウンド目は空で削除されます。 |
 | `{{plan_tools}}` | plan 段階のツール定義のプレーンテキスト（`formatToolDefs` でレンダリング）。`PLAN_TASK` の system prompt に使用されます。 |

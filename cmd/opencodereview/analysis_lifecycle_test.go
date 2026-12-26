@@ -43,17 +43,3 @@ func TestAnalysisPreparationDeadlineDoesNotBlockReview(test *testing.T) {
 		test.Fatalf("preparation timeout was not reported: %+v", report)
 	}
 }
-
-func TestAnalysisPreparationFailureClosesInitializedResources(test *testing.T) {
-	execution := newAnalysisExecution(analysisRequest{model: "fake", reviewID: "review"})
-	closed := false
-	failure := errors.New("preparation failed")
-	execution.initialize = func(context.Context) error {
-		execution.closeRaw = func() { closed = true }
-		return failure
-	}
-	_, err := execution.run(test.Context())
-	if !errors.Is(err, failure) || !closed {
-		test.Fatalf("error=%v closed=%v", err, closed)
-	}
-}

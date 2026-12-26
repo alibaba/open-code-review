@@ -228,12 +228,8 @@ func TestInterruptChildHarness(t *testing.T) {
 	fmt.Println(childGracefulDone)
 }
 
-// TestSecondSignalExitsImmediately covers the issue #1141 acceptance
-// criterion: after the first SIGINT started the graceful shutdown, a second
-// SIGINT must end the process promptly (well under 500ms — loose enough for
-// a loaded CI runner's cross-process signal latency, while still far below
-// the 30s cleanup it would wait for without the forced exit) instead of
-// being dropped, with exit status 1.
+// Allow for signal latency on busy CI runners while staying well below
+// the 30s cleanup delay that a second SIGINT should bypass.
 func TestSecondSignalExitsImmediately(t *testing.T) {
 	report := filepath.Join(t.TempDir(), "report.md")
 	child := startInterruptChild(t, "forced", report)

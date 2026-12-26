@@ -46,11 +46,23 @@ OCR 用一条**四层优先级链**解析规则。对每个文件路径，按序
 三个独立字段：
 
 - `include`——可选。glob 模式，用于*绕过*内置的默认排除模式（测试文件排除——见
-  下文）。它不是白名单：不匹配任何 `include` 模式的文件仍会经过
-  `unsupported_ext` 和 `default_path` 检查，可能仍被评审。
+  下文）**以及扩展名允许列表**。它不是白名单：不匹配任何 `include` 模式的
+  文件仍会经过 `unsupported_ext` 和 `default_path` 检查，可能仍被评审。
 - `exclude`——可选。OCR 不予评审的文件 glob 模式。在用户配置的过滤规则中优先级最高。
 - `rules`——`{path, rule}` 条目数组，按**声明顺序**求值。第一个 `path` glob
   匹配该文件的条目，决定 OCR 发给模型的 prompt。
+
+`include` 也是评审内置允许列表之外的扩展名的方式——例如与代码一起变更的
+Markdown 契约文档：
+
+```json
+{
+  "include": ["**/*.md"]
+}
+```
+
+匹配该模式的文件会跳过 `unsupported_ext` 闸门；不在模式内的文件仍走正常检查。
+`rules[].path` 不是文件纳入过滤器——它只决定某个文件适用哪段规则文本。
 
 每个 `rules` 条目还接受一个可选的第三个字段：
 
@@ -137,7 +149,7 @@ OCR 用 [`bmatcuk/doublestar/v4`](https://pkg.go.dev/github.com/bmatcuk/doublest
    [白名单](https://github.com/alibaba/open-code-review/blob/main/internal/config/allowlist/supported_file_types.json)
    里吗？不在则排除。
 6. **`default_path`**——路径匹配某个内置测试文件排除模式
-   （`**/*_test.go`、`**/*.test.{js,jsx,ts,tsx}`、`**/*_spec.rb`……）吗？排除。
+   （`**/*_test.go`、`**/*.test.{js,jsx,ts,tsx,mts,cts}`、`**/*_spec.rb`……）吗？排除。
 
 通过全部六重门的文件才发给 LLM，除非仅 diff 本身就超过 `max_tokens` 的 80%：
 `selectFiles` 在各门之后施加该上限，并把文件排除为 `too_large`。它同样把新路径
@@ -166,14 +178,14 @@ OCR 用 [`bmatcuk/doublestar/v4`](https://pkg.go.dev/github.com/bmatcuk/doublest
 
 内置排除列表（见
 [`internal/config/allowlist/default_exclude_patterns.json`](https://github.com/alibaba/open-code-review/blob/main/internal/config/allowlist/default_exclude_patterns.json)）
-涵盖两组。第一组是各语言的测试文件，以及测试夹具、快照与生成代码：
+涵盖测试文件、测试夹具、快照、生成代码、依赖项、缓存和构建产物：
 
 - `**/*_test.go`
 - `**/src/test/java/**/*.java`
 - `**/src/test/**/*.{kt,kts}`
 - `**/*Test.fs`
-- `**/*.test.{js,jsx,ts,tsx}`
-- `**/*.spec.{js,jsx,ts,tsx}`
+- `**/*.test.{js,jsx,ts,tsx,mts,cts}`
+- `**/*.spec.{js,jsx,ts,tsx,mts,cts}`
 - `**/__tests__/**`
 - `**/test/**/*_test.py`
 - `**/tests/**/*_test.py`
@@ -188,6 +200,9 @@ OCR 用 [`bmatcuk/doublestar/v4`](https://pkg.go.dev/github.com/bmatcuk/doublest
 - `**/tests.rs`
 - `**/tests/**/*.rs`
 - `**/benches/**/*.rs`
+- `**/*_{test,tests,unittest,benchmark}.{c,cc,cpp,cxx}`
+- `**/{test,tests,unittests}/**/*.{c,h,cc,cpp,cxx,hpp,hxx}`
+- `**/{bench,benchmarks}/**/*.{c,h,cc,cpp,cxx,hpp,hxx}`
 - `**/oh_modules/**`
 - `**/*.test.ets`
 - `**/test/**/*.jl`
@@ -202,6 +217,11 @@ OCR 用 [`bmatcuk/doublestar/v4`](https://pkg.go.dev/github.com/bmatcuk/doublest
 - `**/test_*.nu`
 - `**/test-*.nu`
 - `**/tests/**/*.R`
+- `**/test/**/*.{clj,cljs,cljc}`
+- `**/*_test.{clj,cljs,cljc}`
+- `**/resources/public/js/compiled/**/*.{js,cljs,cljc,edn}`
+- `**/.cpcache/**`
+- `**/.shadow-cljs/**`
 - `**/__snapshots__/**`
 - `**/*.snap`
 - `**/testdata/**`
@@ -216,7 +236,6 @@ OCR 用 [`bmatcuk/doublestar/v4`](https://pkg.go.dev/github.com/bmatcuk/doublest
 - `**/*Tests.swift`
 - `**/Tests/**/*.swift`
 - `**/tests/**/*.elm`
-- `**/vendor/**/*.{jsonnet,libsonnet}`
 - `**/test/**/*.zig`
 - `**/*_test.zig`
 - `**/kitex_gen/**/*.go`
@@ -225,6 +244,10 @@ OCR 用 [`bmatcuk/doublestar/v4`](https://pkg.go.dev/github.com/bmatcuk/doublest
 - `**/*.capnp.ts`
 - `**/*_capnp.rs`
 - `**/*_capnp.py`
+- `**/build/**/*.move`
+- `**/tests/**/*.move`
+- `**/*_test.move`
+- `**/*_tests.move`
 - `**/test/**/*.ml`
 - `**/tb_*.{v,sv,vhd,vhdl}`
 - `**/*_tb.{v,sv,vhd,vhdl}`
@@ -234,17 +257,47 @@ OCR 用 [`bmatcuk/doublestar/v4`](https://pkg.go.dev/github.com/bmatcuk/doublest
 - `**/tests/**/*.sol`
 - `**/test/**/*.vy`
 - `**/tests/**/*.vy`
-
-……以及依赖目录和构建产物目录：
-
 - `**/node_modules/**`
 - `**/bower_components/**`
-- `**/vendor/**`
-- `**/target/**`
+- `**/.pnpm-store/**`
+- `**/.yarn/{cache,unplugged,releases,sdks,patches}/**`
+- `**/.pnp.cjs`
+- `**/.pnp.loader.mjs`
+- `**/package-lock.json`
+- `**/pnpm-lock.yaml`
+- `**/npm-shrinkwrap.json`
+- `**/*.min.{js,css}`
 - `**/dist/**`
-- `**/__pycache__/**`, `**/.venv/**`, `**/site-packages/**`
-- `**/Pods/**`, `**/Carthage/**`
-- `**/.next/**`, `**/.nuxt/**`, `**/.gradle/**`, `**/.terraform/**`, …
+- `**/.next/**`
+- `**/.nuxt/**`
+- `**/.svelte-kit/**`
+- `**/.astro/**`
+- `**/.turbo/**`
+- `**/.angular/**`
+- `**/.parcel-cache/**`
+- `**/.docusaurus/**`
+- `**/vendor/**`
+- `**/.bundle/**`
+- `**/target/**`
+- `**/.gradle/**`
+- `**/__pycache__/**`
+- `**/.venv/**`
+- `**/venv/**`
+- `**/site-packages/**`
+- `**/*.egg-info/**`
+- `**/.tox/**`
+- `**/.mypy_cache/**`
+- `**/.pytest_cache/**`
+- `**/.ruff_cache/**`
+- `**/Pods/**`
+- `**/Carthage/**`
+- `**/.build/**`
+- `**/obj/**`
+- `**/.dart_tool/**`
+- `**/.terraform/**`
+- `**/.terraform.lock.hcl`
+- `**/.stack-work/**`
+- `**/coverage/lcov-report/**`
 
 `**/build/**` 和 `**/bin/**` 有意不在其中：很多项目会把手写源码放在这两个目录下。
 
@@ -256,7 +309,7 @@ OCR 用 [`bmatcuk/doublestar/v4`](https://pkg.go.dev/github.com/bmatcuk/doublest
 `include` 规则重新纳入评审。
 
 要**评审**一个匹配上述任一模式的文件，把它加入用户 `include` 列表——那会
-覆盖 default-path 门。
+覆盖 default-path 门（如果扩展名不在内置允许列表中，也会覆盖 `unsupported_ext` 门）。
 
 ## 每文件的规则解析
 
@@ -289,6 +342,7 @@ OCR 用 [`bmatcuk/doublestar/v4`](https://pkg.go.dev/github.com/bmatcuk/doublest
 | `**/*.{ftl,ftlh,ftlx}`                          | `freemarker.md`——FreeMarker 模板（SSTI / XSS / null 处理）。          |
 | `**/*.{hbs,mustache}`                           | `handlebars_mustache.md`——Handlebars 与 Mustache 模板。               |
 | `**/*.{jinja2,j2}`                              | `jinja.md`——Jinja 模板                                                |
+| `**/*.tera`                                     | `tera.md`——Tera 模板                                                  |
 | `**/*.pug`                          | `pug.md`——Pug 模板。                                                 |
 | `**/*.{ejs,liquid,njk}`                         | `ejs_liquid_njk.md`——EJS、Liquid 与 Nunjucks 模板（SSTI / XSS / 转义）。 |
 | `**/*.{haml,slim}`                              | `haml_slim.md`——HAML 与 Slim 模板（SSTI / XSS / 转义 / 缩进语义）。 |

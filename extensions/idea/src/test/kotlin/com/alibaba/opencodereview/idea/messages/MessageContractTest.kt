@@ -4,6 +4,10 @@
 package com.alibaba.opencodereview.idea.messages
 
 import com.alibaba.opencodereview.idea.FrontendSources
+import com.alibaba.opencodereview.idea.model.SupportedLocale
+import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.descriptors.SerialDescriptor
+import kotlinx.serialization.descriptors.elementNames
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -18,57 +22,46 @@ import org.junit.Test
  * a new frontend type missing from the host `when` becomes `WebviewToHost.Unknown` and is silently ignored;
  * an unknown host `@SerialName` has no frontend `onMessage` branch, so the UI silently fails to update.
  * Both are hard to detect manually because they produce no error; build-time checks expose this drift.
- *
- * Like [com.alibaba.opencodereview.idea.services.ProvidersTest], read frontend source with a regex and compare
- * the names with the host implementation. `ProvidersTest` uses the existing `presetProviderNames()` helper.
- * Keep the message discriminator sets here to avoid adding helpers to production code that has already
- * undergone manual regression testing. Update these sets when the corresponding implementation changes,
- * or the test will report the set difference.
  */
 class MessageContractTest {
 
     /** Match union member discriminators of the form `type: 'xxx'` or `type: "xxx"`. */
     private val typeLiteralRegex = Regex("""\btype:\s*['"]([^'"]+)['"]""")
 
-    // -------------------------------------------------------------- Hardcoded host sets
-    //
-    // The three sets mirror:
-    //     inbound: `when` branch keys in WebviewMessages.parseWebviewMessage
-    //                                         (Unknown / Malformed are fallbacks, not actual discriminators).
-    //     outboundSidebar: @SerialName on each HostToWebview variant.
-    //     outboundConfigPanel: @SerialName on each ConfigPanelHostToWebview variant.
-
-    private val inboundTypes: Set<String> = sortedSetOf(
-        "ready", "readyConfigPanel", "closeConfigPanel", "cancelReview", "getConfig",
-        "checkCli", "checkEnvironment", "installCli", "openConfigPanel", "getGitState",
-        "getModeFiles", "openFileDiff", "startReview", "setConfig", "setConfigBatch",
-        "testConnection", "deleteCustomProvider", "activateCustomProvider",
-        "copyToClipboard", "jumpToComment", "commentAction",
-    )
-
-    private val outboundSidebarTypes: Set<String> = sortedSetOf(
-        "init", "gitState", "modeFiles", "logLine", "stateChange", "reviewDone",
-        "config", "commentSync",
-    )
-
-    private val outboundConfigPanelTypes: Set<String> = sortedSetOf(
-        "configPanelInit", "configPanelFocus", "config", "connectionResult",
-        "cliStatus", "environmentResult", "copyDone", "panelError", "installLog",
-        "installDone",
-    )
+    @OptIn(ExperimentalSerializationApi::class)
+    private fun variantNames(descriptor: SerialDescriptor): Set<String> =
+        descriptor.getElementDescriptor(descriptor.getElementIndex("value")).elementNames.toSet()
 
     @Test
     fun `inbound discriminators exactly match frontend WebviewToHost`() {
-        val fromFrontend = typeLiteralsOf("WebviewToHost")
-        assertEquals(
-            "Inbound contract mismatch. Frontend-only: ${fromFrontend - inboundTypes}; host-only: ${inboundTypes - fromFrontend}",
-            fromFrontend, inboundTypes,
-        )
+        val variants = WebviewToHost::class.java.declaredClasses
+            .filter { it.superclass == WebviewToHost::class.java }
+            .minus(setOf(WebviewToHost.Unknown::class.java, WebviewToHost.Malformed::class.java))
+        val parsed = typeLiteralsOf("WebviewToHost").map { type ->
+            val fields = when (type) {
+                "getGitState", "getModeFiles" -> ""","mode":"workspace""""
+                "openFileDiff" -> ""","path":"a.go","status":"modified","mode":"workspace""""
+                "startReview" -> ""","options":{"mode":"workspace"}"""
+                "setConfig" -> ""","key":"model","value":"test""""
+                "setConfigBatch", "testConnection" -> ""","entries":[]"""
+                "deleteCustomProvider", "activateCustomProvider" -> ""","name":"test""""
+                "copyToClipboard" -> ""","text":"test""""
+                "jumpToComment" -> ""","index":0"""
+                "commentAction" -> ""","index":0,"action":"apply""""
+                else -> ""
+            }
+            val message = parseWebviewMessage("""{"type":"$type"$fields}""", SupportedLocale.EN)
+            assertTrue("Failed to parse $type: $message", message.javaClass in variants)
+            message.javaClass
+        }
+        assertEquals(variants.toSet(), parsed.toSet())
+        assertEquals(variants.size, parsed.size)
     }
 
     @Test
     fun `sidebar outbound discriminators exactly match frontend HostToWebview`() {
         val fromFrontend = typeLiteralsOf("HostToWebview")
+        val outboundSidebarTypes = variantNames(HostToWebview.serializer().descriptor)
         assertEquals(
             "Sidebar outbound contract mismatch. Frontend-only: ${fromFrontend - outboundSidebarTypes}; host-only: ${outboundSidebarTypes - fromFrontend}",
             fromFrontend, outboundSidebarTypes,
@@ -78,6 +71,7 @@ class MessageContractTest {
     @Test
     fun `configuration panel outbound discriminators exactly match frontend ConfigPanelHostToWebview`() {
         val fromFrontend = typeLiteralsOf("ConfigPanelHostToWebview")
+        val outboundConfigPanelTypes = variantNames(ConfigPanelHostToWebview.serializer().descriptor)
         assertEquals(
             "Configuration panel outbound contract mismatch. Frontend-only: ${fromFrontend - outboundConfigPanelTypes}; host-only: ${outboundConfigPanelTypes - fromFrontend}",
             fromFrontend, outboundConfigPanelTypes,

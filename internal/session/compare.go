@@ -75,6 +75,16 @@ func Compare(before, after []model.LlmComment, afterManifest *RunManifest) Compa
 	return res
 }
 
+// ComparisonManifest keeps an unfinished run without a final manifest distinct
+// from a completed legacy run. A legacy flag means that session_end was seen,
+// even when its manifest used a schema this build cannot read.
+func ComparisonManifest(manifest *RunManifest, legacy, running, aborted bool) *RunManifest {
+	if manifest == nil && !legacy && (running || aborted) {
+		return &RunManifest{}
+	}
+	return manifest
+}
+
 // findingKey identifies a finding across runs by what it is about, not where it
 // sits: path, category and the offending snippet. Line numbers are deliberately
 // absent so a finding that merely drifted down the file still matches.

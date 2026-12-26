@@ -104,7 +104,7 @@ Unix에서는 `$BROWSER`를 먼저 시도합니다. 콜론으로 구분된 명�
 
 | 작업 종류 | 언제 나타나나 |
 |---|---|
-| `plan_task` | plan 단계가 돌았을 때(가장 큰 파일이 `PLAN_MODE_LINE_THRESHOLD` 이상이거나, 파일 2개 이상의 합이 `PLAN_MODE_GROUP_LINE_THRESHOLD` 이상). |
+| `plan_task` | 이 그룹에서 리뷰 계획을 수립했습니다. `--plan`을 사용해도 계획 수립을 건너뛴 그룹에는 `plan_task`가 표시되지 않습니다. |
 | `main_task` | 모든 그룹. main 리뷰 루프이며 리뷰 라운드마다 한 번씩 돕니다. |
 | `review_filter_task` | 이 그룹에 대해 리뷰 후 코멘트 필터링 패스가 돌았을 때. |
 | `memory_compression_task` | active+compress 구역이 예산의 60% / 80%를 넘었을 때. |

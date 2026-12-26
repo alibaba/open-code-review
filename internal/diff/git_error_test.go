@@ -75,11 +75,8 @@ func TestGitFailure(t *testing.T) {
 		}
 	})
 
-	// Git speaks the user's locale. #972 came from a Japanese-language Windows
-	// install, so truncating by bytes can land in the middle of a rune and turn
-	// a confusing error into an unreadable one.
 	t.Run("multibyte output survives truncation", func(t *testing.T) {
-		msg := strings.Repeat("致命的なエラーが発生しました。", 400) // allow-non-english: multibyte truncation fixture, mirrors the locale in #972
+		msg := strings.Repeat("致命的なエラーが発生しました。", 400) // allow-non-english: multibyte truncation fixture
 		err := gitFailure("git show", msg, baseErr)
 		got := err.Error()
 		if !utf8.ValidString(got) {
@@ -148,8 +145,7 @@ func TestUntrackedFilesListPropagatesGitFailure(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected untrackedFilesList to return git error")
 	}
-	// Pins gitFailure rather than any error: a bare fmt.Errorf would satisfy the
-	// check above while dropping git's own diagnosis, which is the #972 regression.
+	// A bare exit status would also satisfy the error check above.
 	if got := err.Error(); !strings.Contains(got, "git ls-files failed") {
 		t.Errorf("error %q lost the operation name", got)
 	}
@@ -229,10 +225,6 @@ func TestGetDiff_CancelledMidWriteReportsCancellation(t *testing.T) {
 	}
 }
 
-// TestGetDiff_CommitFailureSurfacesGitMessage is the regression test for #972:
-// `git show` failing used to surface as a bare exit status, so neither the
-// reporter nor a maintainer could tell an unsupported option from a bad
-// revision without re-running the command by hand.
 func TestGetDiff_CommitFailureSurfacesGitMessage(t *testing.T) {
 	const missingSHA = "0b335be72cb7e342c115ff3ffadbe741a4715377"
 

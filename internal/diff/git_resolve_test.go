@@ -88,6 +88,12 @@ func TestResolveInput_SingleParentCommit(t *testing.T) {
 	if want := parent + ".." + head; got.ExactRange != want {
 		t.Errorf("ExactRange = %q, want %q", got.ExactRange, want)
 	}
+
+	// Passing the original tag to rev-list would be ambiguous with the file.
+	runGitTest(t, repo, "tag", "-a", "a.txt", "-m", "release")
+	if tagged := NewCommitProvider(repo, "a.txt", nil).ResolveInput(t.Context()); tagged != got {
+		t.Errorf("tag comparison = %+v, want %+v", tagged, got)
+	}
 }
 
 func TestResolveInput_RootCommit(t *testing.T) {

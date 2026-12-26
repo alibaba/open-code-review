@@ -7,36 +7,45 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/metric/noop"
 )
 
-func TestShutdown_ReinitializeMetrics(t *testing.T) {
-	ctx := context.Background()
+func prepareTelemetryInit(t *testing.T) {
+	t.Helper()
 	previousTracer := otel.GetTracerProvider()
 	previousMeter := otel.GetMeterProvider()
 	previousPropagator := otel.GetTextMapPropagator()
 	previousServiceName := serviceName
+	tracerProvider = nil
+	meterProvider = nil
 	initialized = false
 	shutdownFuncs = nil
 	initMetricsOnce = false
 
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
+	t.Setenv("OCR_HOME", t.TempDir())
 	t.Setenv("OCR_ENABLE_TELEMETRY", "1")
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "")
 	t.Setenv("OTEL_EXPORTER_OTLP_PROTOCOL", "")
+	t.Setenv("OTEL_METRICS_EXPORTER", "")
 	t.Setenv("OTEL_METRIC_EXPORT_INTERVAL", "3600000")
 	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
 		if err := Shutdown(ctx); err != nil {
 			t.Errorf("cleanup telemetry: %v", err)
 		}
 		otel.SetTracerProvider(previousTracer)
-		otel.SetMeterProvider(previousMeter)
+		if otel.GetMeterProvider() != previousMeter {
+			otel.SetMeterProvider(previousMeter)
+		}
 		otel.SetTextMapPropagator(previousPropagator)
 		tracerProvider = nil
 		meterProvider = nil
@@ -45,7 +54,11 @@ func TestShutdown_ReinitializeMetrics(t *testing.T) {
 		shutdownFuncs = nil
 		initMetricsOnce = false
 	})
+}
 
+func TestShutdown_ReinitializeMetrics(t *testing.T) {
+	prepareTelemetryInit(t)
+	ctx := t.Context()
 	for _, expected := range []int64{3, 5} {
 		output, err := os.CreateTemp(t.TempDir(), "metrics-*.json")
 		if err != nil {
@@ -102,6 +115,82 @@ func TestShutdown_ReinitializeMetrics(t *testing.T) {
 		if !found {
 			t.Fatalf("expected files-reviewed metric with value %d after shutdown", expected)
 		}
+	}
+}
+
+func TestShutdown_ReinitializeWithoutMetrics(t *testing.T) {
+	prepareTelemetryInit(t)
+	ctx := t.Context()
+	if !Init(ctx) || meterProvider == nil {
+		t.Fatal("expected a meter provider on first initialization")
+	}
+	if err := Shutdown(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	external := noop.NewMeterProvider()
+	otel.SetMeterProvider(external)
+	t.Setenv("OTEL_METRICS_EXPORTER", "none")
+	if !Init(ctx) {
+		t.Fatal("expected tracing to remain enabled")
+	}
+	if otel.GetMeterProvider() != external {
+		t.Error("trace-only initialization replaced the external meter provider")
+	}
+}
+
+func TestShutdown_OTLPHTTPMetricsExporter(t *testing.T) {
+	const basePath = "/api/public/otel"
+	for _, tc := range []struct {
+		name        string
+		exporter    string
+		wantMetrics bool
+	}{
+		{"default", "", true},
+		{"trace only", "none", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var traces, metrics atomic.Bool
+			server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+				switch request.URL.Path {
+				case basePath + "/v1/traces":
+					traces.Store(true)
+				case basePath + "/v1/metrics":
+					metrics.Store(true)
+					if !tc.wantMetrics {
+						http.NotFound(writer, request)
+					}
+				default:
+					t.Errorf("unexpected OTLP path %q", request.URL.Path)
+					http.NotFound(writer, request)
+				}
+			}))
+			t.Cleanup(server.Close)
+			prepareTelemetryInit(t)
+			t.Setenv("OTEL_TRACES_SAMPLER", "always_on")
+			t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", server.URL+basePath)
+			t.Setenv("OTEL_EXPORTER_OTLP_PROTOCOL", "http/protobuf")
+			t.Setenv("OTEL_METRICS_EXPORTER", tc.exporter)
+
+			ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+			defer cancel()
+			if !Init(ctx) {
+				t.Fatal("expected telemetry to initialize")
+			}
+			_, span := StartSpan(ctx, "probe.span")
+			span.End()
+			RecordReviewDuration(ctx, time.Second)
+			RecordLLMRequest(ctx, "model", time.Second, 10, "ok")
+			if err := Shutdown(ctx); err != nil {
+				t.Errorf("Shutdown: %v", err)
+			}
+			if !traces.Load() {
+				t.Error("collector never received traces")
+			}
+			if got := metrics.Load(); got != tc.wantMetrics {
+				t.Errorf("collector received metrics = %t, want %t", got, tc.wantMetrics)
+			}
+		})
 	}
 }
 

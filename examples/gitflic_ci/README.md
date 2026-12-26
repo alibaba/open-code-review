@@ -11,7 +11,7 @@ MR Created/Updated → Merge Request Pipeline → ocr review → post_review.py 
 ```
 
 1. A Merge Request Pipeline triggers the `code-review` job
-2. It installs OCR via npm in a `node:20` image (which also ships `python3` and `git`)
+2. It installs OCR via npm in a `node:24.22.1-trixie` image (which also ships `python3` and `git`)
 3. Runs `ocr review --from origin/<target> --to $CI_COMMIT_SHA --format json --audience agent`
 4. Runs `python3 post_review.py`, which reads the JSON and posts:
    - **Inline discussions** on the changed lines (`POST .../discussions/create` with `newLine`/`oldLine`/`newPath`/`oldPath`)
@@ -40,6 +40,7 @@ Go to **Settings → CI/CD → Variables** and add:
 | `OCR_LLM_AUTH_TOKEN` | Yes | LLM API authentication token |
 | `GITFLIC_TOKEN` | Yes | GitFlic access token used to post discussions |
 | `OCR_LLM_MODEL` | Yes | Model name (e.g., `gpt-4o`) — OCR has no built-in default model and fails when this is unset |
+| `OCR_LANGUAGE` | No | Review output language when no language is saved in the OCR config. Use a value of at least 8 characters, such as `Japanese`. |
 | `GITFLIC_API_URL` | No | REST API base URL for self-hosted GitFlic (default: `https://api.gitflic.ru`) |
 
 > **Note:** GitFlic CI/CD does not accept variables with values shorter than 8 characters, so `use_anthropic` cannot be set as a CI variable. The pipeline sets it to `false`; to use Anthropic Claude models, edit `gitflic-ci.yaml` directly.

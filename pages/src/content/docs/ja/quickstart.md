@@ -44,7 +44,7 @@ CI や TUI のない環境では、`ocr config set` で同じ設定に直接書�
 
 ```bash
 ocr config set provider                    anthropic
-ocr config set model                       claude-opus-4-6
+ocr config set model                       claude-opus-5-5
 ocr config set providers.anthropic.api_key sk-ant-xxxxxxxxxx
 ```
 
@@ -96,5 +96,5 @@ ocr review --format json --audience agent > review.json
 - [設定](../configuration/) —— 各環境変数、config key、組み込み provider。
 - [CLI リファレンス](../cli-reference/) —— 各サブコマンド、引数、出力モード。
 - [レビュールール](../review-rules/) —— レビュー内容をカスタマイズします。
-- [インテグレーション](../integrations/agent-skill/) —— OCR を Claude Code、Agent skill、CI に組み込みます。
+- [インテグレーション](../integrations/coding-agents/) —— OCR をコーディングエージェントや [CI](../integrations/ci/) に組み込みます。
 - [FAQ](../faq/) —— 既知のエラーと対策。

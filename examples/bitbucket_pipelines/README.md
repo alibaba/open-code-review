@@ -12,7 +12,7 @@ PR created or updated → Bitbucket Pipeline → OCR reviews diff → PR comment
 1. Bitbucket's `pullrequest-push` trigger starts the custom
    `ocr-pr-review` pipeline when a pull request is created or its source branch
    is updated.
-2. The pipeline installs OCR in a `node:20` container and configures the LLM
+2. The pipeline installs OCR in a `node:24.22.1-trixie` container and configures the LLM
    from secured repository variables.
 3. OCR compares `origin/$BITBUCKET_PR_DESTINATION_BRANCH` with
    `$BITBUCKET_COMMIT` and writes JSON output.
@@ -50,6 +50,7 @@ and add:
 | `BITBUCKET_API_TOKEN` | Alternative | Yes | Scoped user API token; use with `BITBUCKET_API_TOKEN_EMAIL` |
 | `BITBUCKET_API_TOKEN_EMAIL` | With API token | No | Atlassian account email belonging to `BITBUCKET_API_TOKEN` |
 | `OCR_LLM_USE_ANTHROPIC` | No | No | Set to `true` for the Anthropic API format; defaults to `false` |
+| `OCR_LANGUAGE` | No | No | Review output language, for example `Chinese` or `English` |
 
 Configure **one** Bitbucket authentication method:
 

@@ -12,17 +12,7 @@ import (
 	"time"
 )
 
-// Stress coverage for issue #1141: the acceptance criterion says MCP shutdown
-// must stay bounded "regardless of how many stdio servers are configured".
-// These tests scale past the realistic fleet size (typical configs mount 1-5
-// servers) and exercise mixed-failure profiles, so the concurrency model's
-// "total cost = the slowest server" property is demonstrated rather than
-// assumed from the 2-server case.
-
-// TestCloseAll_StressManyUnresponsiveServers drives 24 hanging servers —
-// an order of magnitude past any realistic configuration — and asserts the
-// whole phase still finishes inside the 3s budget: with concurrent closing
-// the wall time is the single slowest server (~1.6s), not the sum.
+// Concurrent shutdown should cost as much as the slowest server, not the sum.
 func TestCloseAll_StressManyUnresponsiveServers(t *testing.T) {
 	pinProductionTerminateDuration(t)
 
@@ -41,7 +31,6 @@ func TestCloseAll_StressManyUnresponsiveServers(t *testing.T) {
 	if err == nil {
 		t.Fatal("CloseAll: expected errors for the SIGKILLed servers, got nil")
 	}
-	// Every server is named in the joined error, including the last one.
 	for _, name := range []string{"hang-00", "hang-12", "hang-23"} {
 		if !strings.Contains(err.Error(), name) {
 			t.Errorf("CloseAll error %q does not mention server %q", err, name)
@@ -49,10 +38,6 @@ func TestCloseAll_StressManyUnresponsiveServers(t *testing.T) {
 	}
 }
 
-// TestCloseAll_MixedFleetRealisticProfile models a realistic fleet: healthy
-// servers, hung servers, and servers that exit non-zero, all closing at once.
-// The total stays inside the budget, every failing server is named, and the
-// healthy ones are not reported as failures.
 func TestCloseAll_MixedFleetRealisticProfile(t *testing.T) {
 	if raceDetectorEnabled {
 		// Raced children notice stdin EOF ~1s late and, under the load of

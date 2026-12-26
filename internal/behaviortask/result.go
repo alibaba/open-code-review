@@ -11,19 +11,20 @@ import (
 
 	"github.com/alibaba/open-code-review/internal/diff"
 	"github.com/alibaba/open-code-review/internal/gitcmd"
+	"github.com/alibaba/open-code-review/internal/llm"
 	"github.com/alibaba/open-code-review/internal/llmloop"
 	"github.com/alibaba/open-code-review/internal/model"
 	"github.com/alibaba/open-code-review/internal/pathutil"
 )
 
 const SchemaVersion = "ocr.behavior-impact/v2"
-const ToolsVersion = "ocr.behavior-tools/v2"
 
 type Input struct {
 	GitRunner       *gitcmd.Runner
 	RepoDir         string
 	Mode            string
 	Resolution      diff.InputResolution
+	Snapshot        *diff.WorkspaceSnapshot
 	Diffs           []model.Diff
 	ExcludePatterns []string
 	Contexts        []Context
@@ -35,7 +36,17 @@ type Comparison struct {
 	Mode        string `json:"mode"`
 	Old         string `json:"old"`
 	Head        string `json:"head"`
+	HeadSource  string `json:"head_source,omitempty"`
 	BaseIsEmpty bool   `json:"base_is_empty"`
+}
+
+func (input Input) Comparison() Comparison {
+	comparison := Comparison{Repository: input.RepoDir, Mode: input.Mode, Old: input.Resolution.ResolvedBase,
+		Head: input.Resolution.ResolvedHead, BaseIsEmpty: input.Resolution.BaseIsEmpty}
+	if input.Snapshot != nil {
+		comparison.Head, comparison.HeadSource = input.Snapshot.Head, "workspace_snapshot"
+	}
+	return comparison
 }
 
 type Change struct {
@@ -81,8 +92,6 @@ type Result struct {
 	ToolFailures        []llmloop.ToolFailureDetail `json:"tool_failures"`
 	Usage               Usage                       `json:"usage"`
 	Model               string                      `json:"model"`
-	TemplateVersion     string                      `json:"template_version"`
-	ToolsVersion        string                      `json:"tools_version"`
 	SessionID           string                      `json:"session_id"`
 	ObservationIDs      []string                    `json:"observation_ids"`
 	CitedObservationIDs []string                    `json:"cited_observation_ids"`
@@ -116,6 +125,7 @@ func CreateArtifacts(repo, directory string) (*Artifacts, error) {
 
 type SavedResult struct {
 	Result
+	OCRVersion         string `json:"ocr_version"`
 	Status             string `json:"execution_status"`
 	DeclaredCompletion string `json:"declared_completion,omitempty"`
 }
@@ -135,7 +145,7 @@ func (result Result) ExecutionStatus(runErr error) string {
 }
 
 func (artifacts *Artifacts) Save(result Result, status string) error {
-	saved := SavedResult{Result: result, Status: status}
+	saved := SavedResult{Result: result, OCRVersion: llm.AppVersion, Status: status}
 	if result.Analysis != nil {
 		saved.DeclaredCompletion = result.Analysis.DeclaredCompletion
 	}

@@ -95,7 +95,7 @@ stderr への警告のみで、致命的にはなりません。いずれの場�
 
 | タスクタイプ | 出現条件 |
 |---|---|
-| `plan_task` | plan フェーズが実行された（グループ内で最大のファイルが ≥ `PLAN_MODE_LINE_THRESHOLD`、または 2 ファイル以上で合計 ≥ `PLAN_MODE_GROUP_LINE_THRESHOLD`）。 |
+| `plan_task` | このグループでレビューの計画が実行されました。`--plan` を指定しても、計画をスキップしたグループには `plan_task` は表示されません。 |
 | `main_task` | すべてのグループ。メインのレビューループ——レビューラウンドごとに 1 パス。 |
 | `review_filter_task` | そのグループに対してレビュー後のコメントフィルタリング処理が実行された。 |
 | `memory_compression_task` | active+compress 領域が予算の 60 % / 80 % を超えた。 |

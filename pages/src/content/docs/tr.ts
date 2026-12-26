@@ -15,6 +15,7 @@ import trTools from './tr/tools.md';
 import trMcp from './tr/mcp.md';
 import trViewer from './tr/viewer.md';
 import trTelemetry from './tr/telemetry.md';
+import trCodingAgents from './tr/integrations/coding-agents.md';
 import trAgentSkill from './tr/integrations/agent-skill.md';
 import trClaudeCode from './tr/integrations/claude-code.md';
 import trCicd from './tr/integrations/ci.md';
@@ -37,6 +38,7 @@ const trDocs: CompleteLocalizedDocs = {
   'mcp': trMcp,
   'viewer': trViewer,
   'telemetry': trTelemetry,
+  'coding-agents': trCodingAgents,
   'agent-skill': trAgentSkill,
   'claude-code': trClaudeCode,
   'cicd': trCicd,

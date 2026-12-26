@@ -92,7 +92,7 @@ macOS 上是 `open`，Linux 与 BSD 上是 `xdg-open`，Windows 上是 `rundll32
 
 | 任务类型 | 何时出现 |
 |---|---|
-| `plan_task` | 运行了 plan 阶段（组内最大文件 ≥ `PLAN_MODE_LINE_THRESHOLD`，或 2 个以上文件合计 ≥ `PLAN_MODE_GROUP_LINE_THRESHOLD`）。 |
+| `plan_task` | 该组执行了评审规划。即使使用了 `--plan`，跳过规划的组也不会显示 `plan_task`。 |
 | `main_task` | 每个组。主评审循环——每个评审轮一遍。 |
 | `review_filter_task` | 为该组运行了评审后评论过滤流程。 |
 | `memory_compression_task` | active+compress 区超过 60 % / 80 % 预算。 |

@@ -33,8 +33,11 @@ func TestRealBinaryUnreadStdoutExits(t *testing.T) {
 		t.Fatalf("build: %v %s", err, out)
 	}
 	ocr := testutil.Install(t, dir, "ocr", &testutil.Config{HugeMessage: 1 << 20})
-	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
+	watchdog := time.AfterFunc(8*time.Second, cancel)
+	defer watchdog.Stop()
+	launch := time.Now()
 	cmd := exec.CommandContext(ctx, adapter, "--ocr-binary", ocr)
 	for _, e := range os.Environ() {
 		if !strings.HasPrefix(e, "OCR_ACP_PARSER_") {
@@ -64,7 +67,7 @@ func TestRealBinaryUnreadStdoutExits(t *testing.T) {
 		var response map[string]any
 		for {
 			if err := dec.Decode(&response); err != nil {
-				t.Fatal(err)
+				t.Fatalf("%s after %s: %v (watchdog: %v)", method, time.Since(launch), err, ctx.Err())
 			}
 			if response["id"] != nil {
 				break
@@ -79,6 +82,10 @@ func TestRealBinaryUnreadStdoutExits(t *testing.T) {
 	request(1, "initialize", map[string]any{"protocolVersion": 1})
 	s := request(2, "session/new", map[string]any{"cwd": dir, "mcpServers": []any{}})
 	id := s["result"].(map[string]any)["sessionId"]
+	if !watchdog.Stop() {
+		t.Fatalf("startup exceeded watchdog after %s", time.Since(launch))
+	}
+	watchdog.Reset(8 * time.Second)
 	start := time.Now()
 	if err := enc.Encode(map[string]any{"jsonrpc": "2.0", "id": 3, "method": "session/prompt", "params": map[string]any{"sessionId": id, "prompt": []any{map[string]any{"type": "text", "text": "/review"}}}}); err != nil {
 		t.Fatal(err)
@@ -86,7 +93,7 @@ func TestRealBinaryUnreadStdoutExits(t *testing.T) {
 	// Keep stdin and stdout open, and never read stdout again. Neither EOF nor
 	// restoring a reader may be needed to make the process exit.
 	if err := cmd.Wait(); err != nil {
-		t.Fatalf("exit: %v; %s", err, logs.String())
+		t.Fatalf("exit: %v; startup=%s prompt=%s watchdog=%v; %s", err, start.Sub(launch), time.Since(start), ctx.Err(), logs.String())
 	}
 	if elapsed := time.Since(start); elapsed > 6*time.Second {
 		t.Fatalf("blocked for %s", elapsed)

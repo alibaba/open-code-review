@@ -5,6 +5,7 @@ import React, { useRef, useEffect, useState } from 'react';
 import { useTranslation } from '../i18n';
 import { useResponsive } from '../hooks/useResponsive';
 import { useNpmDownloads } from '../hooks/useNpmDownloads';
+import { score } from '../content/benchmarks/format';
 
 // npm package name, used to fetch real external download counts
 const NPM_PACKAGE = '@alibaba-group/open-code-review';
@@ -99,7 +100,12 @@ const HighlightsSection: React.FC = () => {
       caption: t('highlights.stat2Caption'),
     },
     { value: t('highlights.stat4Value'), label: t('highlights.stat4Label'), caption: t('highlights.stat4Caption') },
-    { value: t('highlights.stat5Value'), label: t('highlights.stat5Label'), caption: t('highlights.stat5Caption') },
+    {
+      value: score(__BENCHMARK_SUMMARY__.bestF1),
+      label: `AACR-Bench ${__BENCHMARK_SUMMARY__.id}`,
+      caption: t('benchmark.bestScore'),
+      static: true,
+    },
   ];
 
   return (
@@ -142,10 +148,11 @@ const HighlightsSection: React.FC = () => {
                 lineHeight: '48px',
               }}
             >
-              <CountUpValue value={stat.value} isVisible={isVisible} />
+              {stat.static ? stat.value : <CountUpValue value={stat.value} isVisible={isVisible} />}
             </span>
             <div
               style={{
+                width: '100%',
                 display: 'flex',
                 flexDirection: 'column',
                 alignItems: 'center',
@@ -176,7 +183,6 @@ const HighlightsSection: React.FC = () => {
                   textAlign: 'center',
                   lineHeight: '16px',
                   marginTop: 4,
-                  whiteSpace: 'nowrap',
                 }}
               >
                 {stat.caption}

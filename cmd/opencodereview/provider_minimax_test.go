@@ -19,7 +19,7 @@ import (
 
 func TestMiniMaxModelSelectionAndRequest(t *testing.T) {
 	for _, providerName := range []string{"minimax", "minimax-cn"} {
-		for _, current := range []string{"", "MiniMax-M3", "MiniMax-M2.7", "MiniMax-M2.7-highspeed", "MiniMax-M2.5", "MiniMax-M2.5-highspeed", "my-custom-model"} {
+		for _, current := range []string{"", "MiniMax-M3", "MiniMax-M3.1-Flash", "MiniMax-M2.7", "MiniMax-M2.7-highspeed", "MiniMax-M2.5", "MiniMax-M2.5-highspeed", "my-custom-model"} {
 			t.Run(providerName+"/"+current, func(t *testing.T) {
 				preset, ok := llm.LookupProvider(providerName)
 				if !ok {
@@ -29,12 +29,12 @@ func TestMiniMaxModelSelectionAndRequest(t *testing.T) {
 					Provider: preset, ProviderName: providerName,
 					RegistryModels: preset.Models, CurrentModel: current,
 				})
-				if got := picker.displayModels(); !reflect.DeepEqual(got, []string{"MiniMax-M3.1-Flash", "MiniMax-M3"}) {
+				if got := picker.displayModels(); !reflect.DeepEqual(got, []string{"MiniMax-M4", "MiniMax-M3", "MiniMax-M3.1-Flash"}) {
 					t.Fatalf("suggested models = %v", got)
 				}
 				want := current
 				if want == "" {
-					want = "MiniMax-M3.1-Flash"
+					want = "MiniMax-M4"
 				}
 				selected := picker.selectedModel()
 				if selected != want {
@@ -114,7 +114,7 @@ func TestMiniMaxModelSelectionAndRequest(t *testing.T) {
 				if assistant["reasoning_content"] != "preserved reasoning" || len(assistant["tool_calls"].([]any)) != 1 {
 					t.Fatalf("reasoning or tool calls lost on replay: %v", assistant)
 				}
-				if want == "MiniMax-M3.1-Flash" {
+				if want == "MiniMax-M4" || want == "MiniMax-M3.1-Flash" {
 					for _, effort := range []string{"low", "medium", "high", "xhigh", "max"} {
 						ep.ExtraBody = map[string]any{"thinking": map[string]any{"type": "adaptive"}, "reasoning_effort": effort}
 						if _, err := llm.NewLLMClient(ep, nil, nil).CompletionsWithCtx(context.Background(), req); err != nil {

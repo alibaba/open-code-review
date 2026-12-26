@@ -5,10 +5,14 @@ import { defineConfig } from 'vitest/config';
 import { fileURLToPath } from 'node:url';
 import { normalizePath } from 'vite';
 import react from '@vitejs/plugin-react';
+import { benchmarkRoot, benchmarkEditionIds, readBenchmarkSummary } from './benchmark-editions.cjs';
 import { englishDocFiles, readEnglishDocIdentifiers } from './english-doc-identifiers.cjs';
 
 export default defineConfig({
-  define: { __ENGLISH_DOC_IDENTIFIERS__: JSON.stringify(readEnglishDocIdentifiers()) },
+  define: {
+    __BENCHMARK_SUMMARY__: JSON.stringify(readBenchmarkSummary()),
+    __ENGLISH_DOC_IDENTIFIERS__: JSON.stringify(readEnglishDocIdentifiers()),
+  },
   plugins: [
     react(),
     {
@@ -17,7 +21,8 @@ export default defineConfig({
       name: 'markdown-raw-source',
       configResolved(config) {
         const englishContent = fileURLToPath(new URL('./src/content/docs/en.ts', import.meta.url));
-        config.configFileDependencies.push(...[englishContent, ...englishDocFiles()].map(normalizePath));
+        const benchmarks = benchmarkEditionIds().map(id => `${benchmarkRoot}/${id}.json`);
+        config.configFileDependencies.push(...[englishContent, ...englishDocFiles(), ...benchmarks].map(normalizePath));
       },
       transform(code, id) {
         if (id.endsWith('.md')) {

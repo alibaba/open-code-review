@@ -16,8 +16,8 @@ flowchart TD
     A["<b>ocr review</b>"]
     B["<b>bootstrap</b><br/><span style='font-size:0.85em'>Resolve LLM endpoint (config → env → rc files)<br/>Load template, tool registry, system rules</span>"]
     C["<b>diff provider</b><br/><span style='font-size:0.85em'>git diff / ls-files / show — produce []model.Diff<br/>Modes: Workspace · Commit · Range</span>"]
-    D["<b>filter & rules</b><br/><span style='font-size:0.85em'>5-gate filter (selection.go) — drop binaries,<br/>excluded paths, unsupported extensions. Pick rule per file.</span>"]
-    D2["<b>semantic grouping</b><br/><span style='font-size:0.85em'>One LLM call over file metadata — bundle related<br/>files into groups (max 10 files each)</span>"]
+    D["<b>filter & rules</b><br/><span style='font-size:0.85em'>6-gate filter (selection.go) — drop binaries, secret paths,<br/>excluded paths, unsupported extensions. Pick rule per file.</span>"]
+    D2["<b>Semantic file grouping</b><br/><span style='font-size:0.85em'>Local grouping or one LLM request with diff hints<br/>Up to 10 files per group</span>"]
     E["<b>subtask dispatch</b><br/><span style='font-size:0.85em'>For every group in parallel (concurrency=N):<br/>Plan phase (optional) → Main loop × rounds → Comments</span>"]
     F["<b>output writer</b><br/><span style='font-size:0.85em'>Synchronous line-resolution & review-filter; renders text<br/>or JSON depending on --format / --audience.</span>"]
 
@@ -53,7 +53,7 @@ the same default Git uses.
 Untracked files are read from disk and treated as full-file additions so
 they're reviewed pre-commit.
 
-## The five-gate file filter
+## The six-gate file filter
 
 Once diffs are loaded, every file passes through
 [`whyExcluded`](https://github.com/alibaba/open-code-review/blob/main/internal/agent/selection.go).
@@ -61,6 +61,7 @@ The function returns one of:
 
 ```
 binary          — file is binary
+secret_exclude  — path matches a built-in secret pattern (.env, id_rsa, …)
 user_exclude    — matched a pattern in your `exclude` list
 unsupported_ext — extension is not in supported_file_types.json
 default_path    — matched a built-in exclude pattern
@@ -73,12 +74,15 @@ its raw diff alone exceeds 80% of `max_tokens`. The gates run in this
 order:
 
 1. `binary` — binary files are dropped first.
-2. `user_exclude` — your project's `exclude` always wins.
-3. `user_include` — if the filter has include patterns **and** the file
+2. `secret_exclude` — either path matches a built-in secret-path
+   protection (`.env`, `id_rsa`, `.netrc`, …). Like `provider_directory`,
+   no `include` rule can bring it back.
+3. `user_exclude` — your project's `exclude` always wins.
+4. `user_include` — if the filter has include patterns **and** the file
    matches one, it's kept immediately (returns empty), bypassing the
    `unsupported_ext` and `default_path` gates below.
-4. `unsupported_ext` filters by extension allowlist.
-5. `default_path` is the last gate: it matches built-in exclude patterns,
+5. `unsupported_ext` filters by extension allowlist.
+6. `default_path` is the last gate: it matches built-in exclude patterns,
    both test files (`**/*_test.go`, `**/__tests__/**`, `**/*_spec.rb`, …)
    and dependency or build-output directories (`**/node_modules/**`,
    `**/vendor/**`, `**/target/**`, `**/__pycache__/**`, …). Every pattern
@@ -100,28 +104,11 @@ the full algorithm.
 
 ## Semantic file grouping
 
-Files that survive filtering are **not** reviewed one at a time. Before
-dispatch, `groupDiffs` (in
-[`grouping.go`](https://github.com/alibaba/open-code-review/blob/main/internal/agent/grouping.go))
-makes a single `GROUPING_TASK` LLM call carrying only file *metadata* —
-path, status (`ADDED` / `MODIFIED` / `DELETED` / `RENAMED`), and
-insertion/deletion counts — never diff content. The model returns a JSON
-array of `{label, files}` objects, and each group is then reviewed in one
-shared conversation so the agent can reason across related changes
-(handler + service + test, or a rename and its call sites).
+[`groupDiffs`](https://github.com/alibaba/open-code-review/blob/main/internal/agent/grouping.go) dispatches a single file directly. For two or more files, OCR uses paths and diff content to identify source and test pairs, matching headers and implementations, explicit file references, and identifiers changed across files.
 
-Three guards keep groups sane:
+By default, OCR groups two or three files locally. It usually combines them if additions and deletions total fewer than 200 lines. At 200 lines or more, it keeps strong links together and reviews the remaining files separately. With four or more files, OCR can still resolve clear groups locally. If the grouping is ambiguous, `GROUPING_TASK` can send the complete numbered file list and optional change evidence once, without patches.
 
-| Guard | Effect |
-|---|---|
-| `maxFilesPerGroup = 10` | Oversized groups are split into 10-file chunks. |
-| Token budget | A group whose combined diffs exceed the prompt limit is split back into single-file groups. |
-| Coverage | Any file the model failed to assign gets its own single-file group. |
-
-Grouping is a best-effort optimisation, never a correctness gate: a
-failed, empty, or unparseable response logs a warning and falls back to
-one-file-per-group dispatch — exactly the old behaviour. The resulting
-grouping is also surfaced in JSON output.
+The model calls `submit_review_groups` once. Failure keeps the local groups. Each file belongs to exactly one group. `groupingAnalysis.validate` splits proposals only to respect the ten-file cap or estimated prompt budget.
 
 ## Per-group subtask: plan + main
 
@@ -133,31 +120,7 @@ A subtask has up to **two phases**:
 
 ### Phase 1 — Plan (optional)
 
-The plan phase is gated by `Template.PlanRequired`, which cooperates two
-thresholds:
-
-```go
-// PLAN_MODE_LINE_THRESHOLD = 50, PLAN_MODE_GROUP_LINE_THRESHOLD = 100
-if maxFileChanged >= PlanModeLineThreshold           { plan }  // one big rewrite
-if fileCount >= 2 && total >= PlanModeGroupLineThreshold { plan }  // several moderate files
-```
-
-The per-file threshold catches a single large rewrite; the group
-threshold catches several moderate files that together warrant
-structured guidance. The group threshold is deliberately the larger of
-the two so the plan phase doesn't become unconditional for multi-file
-groups.
-
-For small changes the plan adds latency without value, so it's skipped
-silently and the main loop runs straight away. Otherwise OCR
-makes a **single** `PLAN_TASK` LLM call — no `Tools` field is sent, so
-the model cannot call tools during planning. The read-only tool subset
-(`code_search`, `file_read`, `file_read_diff`, `file_find` — selected by
-`PLAN_TASK.tool_references` in `task_template.json`) is embedded as plain text
-via the `{{plan_tools}}` placeholder (rendered by
-`formatToolDefs`) so the model knows what's available later. The model
-returns a checklist that becomes `{{plan_guidance}}`
-in the main prompt.
+Review planning is off by default. With `ocr review --plan`, OCR decides whether each group needs a plan. The flag applies only to this run.
 
 ### Phase 2 — Main loop
 
@@ -337,7 +300,7 @@ group is reported as a non-fatal warning in stdout and added to the JSON
 A second check runs in `selectFiles`: if the diff alone exceeds
 80 % of `MAX_TOKENS` it's filtered out before grouping and dispatch even
 happen, and reported as `too_large`. A third guard runs inside
-grouping — see `enforceGroupTokenBudget` above.
+grouping — see `groupingAnalysis.validate` above.
 
 ## The template & placeholders
 
@@ -369,7 +332,7 @@ per-group:
 | `{{plan_tools}}` | Plan-phase tool definitions as plain text (rendered by `formatToolDefs`), used in the `PLAN_TASK` system prompt. |
 | `{{requirement_background}}` | The effective background from `--background` or `--background-file` (file takes precedence). |
 | `{{current_system_date_time}}` | Local timestamp for the run, formatted `YYYY-MM-DD HH:MM` (no seconds or timezone). |
-| `{{file_list}}` | (grouping only) file metadata — path, status, `+/-` counts. |
+| `{{file_list}}` | Numbered paths, status and `+/-` counts. Optional hints include relationships, symbol names and configuration keys, not configuration values. |
 | `{{context}}` | (compression only) the XML-rendered messages to summarise. |
 | `{{path}}` | Group key (comma-joined sorted paths), used in `REVIEW_FILTER_TASK`. |
 | `{{comments}}` | Accumulated comments (JSON), used in `REVIEW_FILTER_TASK`. |

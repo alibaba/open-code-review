@@ -17,6 +17,7 @@ import koTools from './ko/tools.md';
 import koMcp from './ko/mcp.md';
 import koViewer from './ko/viewer.md';
 import koTelemetry from './ko/telemetry.md';
+import koCodingAgents from './ko/integrations/coding-agents.md';
 import koAgentSkill from './ko/integrations/agent-skill.md';
 import koClaudeCode from './ko/integrations/claude-code.md';
 import koCicd from './ko/integrations/ci.md';
@@ -39,6 +40,7 @@ const koDocs: CompleteLocalizedDocs = {
   'mcp': koMcp,
   'viewer': koViewer,
   'telemetry': koTelemetry,
+  'coding-agents': koCodingAgents,
   'agent-skill': koAgentSkill,
   'claude-code': koClaudeCode,
   'cicd': koCicd,

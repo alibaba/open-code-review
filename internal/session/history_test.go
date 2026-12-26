@@ -552,10 +552,7 @@ func TestAddToolFailure(t *testing.T) {
 	}
 }
 
-// TestAppendTaskRecord_PersistsToolCallExtraContent guards the request half of
-// the #1357 contract: a tool call's opaque provider metadata must survive into
-// the llm_request projection, so an exported session carries the same replay
-// state native_payload already preserves for the Anthropic path.
+// Exported sessions need the same opaque replay metadata as native requests.
 func TestAppendTaskRecord_PersistsToolCallExtraContent(t *testing.T) {
 	setTestHome(t, t.TempDir())
 	repoDir := t.TempDir()

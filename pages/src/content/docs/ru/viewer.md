@@ -109,7 +109,7 @@ Viewer ready: http://localhost:5483 (browser not opened: no DISPLAY or WAYLAND_D
 
 | Тип задачи | Когда отображается |
 |---|---|
-| `plan_task` | Выполнялся этап планирования (самый большой файл ≥ `PLAN_MODE_LINE_THRESHOLD` либо 2+ файла суммарно ≥ `PLAN_MODE_GROUP_LINE_THRESHOLD`). |
+| `plan_task` | Для этой группы выполнялось планирование ревью. Даже с флагом `--plan` у групп, пропустивших планирование, нет `plan_task`. |
 | `main_task` | Для каждой группы. Основной цикл ревью — по одному проходу на раунд ревью. |
 | `review_filter_task` | Для группы выполнялся этап фильтрации комментариев после ревью. |
 | `memory_compression_task` | Зона active+compress превысила 60 % / 80 % бюджета. |

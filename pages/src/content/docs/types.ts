@@ -15,6 +15,7 @@ export type DocSlug =
   | 'mcp'
   | 'viewer'
   | 'telemetry'
+  | 'coding-agents'
   | 'agent-skill'
   | 'claude-code'
   | 'cicd'

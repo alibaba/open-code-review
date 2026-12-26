@@ -100,10 +100,12 @@ imgs/logo.png           binary    (excluded: unsupported_ext)
 | 原因 | 修复 |
 |---|---|
 | `binary` | 无需处理——二进制文件无可评审文本。 |
+| `secret_exclude` | 无需操作——`.env`、`id_rsa`、`.netrc` 等凭据路径永远不可评审，即使被 `include` 匹配也是如此。 |
 | `user_exclude` | 从你的 `exclude` 列表移除该模式。 |
 | `unsupported_ext` | 把扩展名加入你的 `include` 列表以绕过白名单门。 |
 | `default_path` | 把文件加入 `include`——那会覆盖内置测试文件排除模式。 |
 | `provider_directory` | 无需操作——`vendor/`、`node_modules/` 等 provider 目录永远不可评审，即使被 `include` 匹配也是如此。 |
+| `gitignore` | 仓库的 `.gitignore` 匹配到了该文件，且 `include` 无法覆盖它。如果需要评审，请删除或收窄该模式。在提交和范围评审中，已跟踪的文件同样会被匹配，因此在添加该规则之前就已提交的文件仍会被排除。工作区模式评审不会对已跟踪文件的改动应用 `.gitignore`。 |
 | `deleted` | 无需处理——没有新内容可评审。 |
 | `too_large` | 仅 diff 本身就超过 `max_tokens` 的 80%。调高 `--max-tokens`（或已保存的 `max_tokens`），或把改动拆成更小的 commit。 |
 
@@ -167,13 +169,9 @@ OCR 跳过该文件并继续——JSON 模式下你也会在 `warnings` 中看�
 - 把大重构拆成更小的 commit。
 - 对一系列小 commit 用 `--commit` 模式，而非一次性工作区模式评审。
 
-### plan 阶段花了很久而文件很小
+### 如何开启评审规划？
 
-先运行 `ocr review --preview`。plan 阶段在下面任一条件成立时运行：组内某个文件的
-`lines.changed` 达到 `PLAN_MODE_LINE_THRESHOLD`（默认 **50**），或该组含 2 个以上
-文件且合计变更行数达到 `PLAN_MODE_GROUP_LINE_THRESHOLD`（默认 **100**）。这是有意
-为之——大 diff 能从 plan 中受益。更小的 diff 可能低于这两个阈值。
-评审规划由内嵌模板控制，而不是工具覆盖参数；修改这一核心行为需要修改源码并重新构建。
+评审规划默认关闭。使用 `ocr review --plan` 后，OCR 会按组判断是否需要规划，并非每个评审组都会执行规划。该选项仅对本次评审生效。
 
 ### "Max tool requests reached"
 
@@ -278,17 +276,14 @@ metrics 体系——见[遥测](../telemetry/)。
 
 常见因素：
 
-- 文件 ≥ 50 行（或多文件组合计 ≥ 100 行）时 plan 阶段开启。它每组多一次 LLM 调用，
-  所以**调高**这些阈值才省钱；调低会让更多组进入规划、反而更贵。两个阈值在 `0` 上
-  行为不同：`PLAN_MODE_LINE_THRESHOLD` 为 `0` 或负数意味着*恒定规划*，是最贵的设置；
-  而 `PLAN_MODE_GROUP_LINE_THRESHOLD` 为 `0` 会关掉分组闸门。只有当该闸门原本会是
-  唯一触发条件时，这才会省下一次 plan 调用。触发条件见上文“plan 阶段花了很久而文件很小”。
+- 规划可能增加评审耗时和 Token 用量。不需要时，省略 `--plan` 即可。
 - main 循环默认跑 2 轮（`medium` 档）。用 `--effort low` 只跑 1 轮可近似减半评审
   成本；`--effort high`（3 轮）召回更高但更贵。
 - `MAX_TOOL_REQUEST_TIMES = 100` 很宽松。用满轮数的模型会产出比 3 轮就完成的模型
   更长（更多 token）的对话。更强模型倾向于更快完成。反过来，若你为应对 "max tool
   requests reached" 用 `--max-tools` 调高，预期每文件成本大致线性增长。
 - 记忆压缩本身是一次 LLM 调用。较长的子任务除评审轮外，还要为压缩轮付费。
+- 默认情况下，若至少有 4 个待评审文件且分组不明确，OCR 可能在并行评审前发送一次分组请求。即使 `submit_review_groups` 的参数很短，模型也可能花很长时间推理。可在会话查看器中查看耗时和输出 token 数。
 
 ### 如何减少 LLM 调用？
 

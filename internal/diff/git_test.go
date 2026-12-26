@@ -169,9 +169,9 @@ func TestGetDiffSetWalksChangesetOrder(t *testing.T) {
 
 	var got []string
 	var flags []bool
-	set.ForEachInOrder(func(d model.Diff, providerExcluded bool) {
+	set.ForEachInOrder(func(d model.Diff, providerReason model.ExcludeReason) {
 		got = append(got, d.NewPath)
-		flags = append(flags, providerExcluded)
+		flags = append(flags, providerReason != model.ExcludeNone)
 	})
 	if !slices.Equal(got, paths) {
 		t.Errorf("ForEachInOrder paths = %v, want %v", got, paths)
@@ -188,10 +188,11 @@ func TestGetDiffSetWalksChangesetOrderAcrossGitignoreDrop(t *testing.T) {
 	runGitTest(t, repo, "config", "user.name", "Test User")
 	runGitTest(t, repo, "config", "commit.gpgsign", "false")
 
-	// skip.log is tracked, so the commit diff still emits it. Commit mode
-	// then drops the .gitignore match, and excludedAt must not count that drop.
+	// skip.log is tracked so git diff still emits it, and .gitignore covers it.
+	// It is reported as excluded, so the walk has two adjacent exclusions of
+	// different kinds and excludedAt has to stay right across both.
 	all := []string{"a.go", "skip.log", "target/mid.go", "z.go"}
-	want := []string{"a.go", "target/mid.go", "z.go"}
+	want := []string{"a.go", "skip.log", "target/mid.go", "z.go"}
 	write := func(content string) {
 		t.Helper()
 		for _, p := range all {
@@ -212,8 +213,9 @@ func TestGetDiffSetWalksChangesetOrderAcrossGitignoreDrop(t *testing.T) {
 	runGitTest(t, repo, "add", ".gitignore")
 	runGitTest(t, repo, "commit", "-q", "-m", "add files")
 	write("package p\n\nconst V = 2\n")
-	// Commit the edits so this exercises commit mode, where a .gitignore
-	// match is still omitted. Workspace mode reviews that file instead.
+	// Commit the edits so this exercises commit mode, which is where
+	// .gitignore is consulted at all. Workspace mode reviews that file
+	// instead of excluding it.
 	runGitTest(t, repo, "add", "-u")
 	runGitTest(t, repo, "commit", "-q", "-m", "edit files")
 
@@ -223,16 +225,22 @@ func TestGetDiffSetWalksChangesetOrderAcrossGitignoreDrop(t *testing.T) {
 	}
 
 	var got []string
-	var flags []bool
-	set.ForEachInOrder(func(d model.Diff, providerExcluded bool) {
+	var reasons []model.ExcludeReason
+	set.ForEachInOrder(func(d model.Diff, providerReason model.ExcludeReason) {
 		got = append(got, d.NewPath)
-		flags = append(flags, providerExcluded)
+		reasons = append(reasons, providerReason)
 	})
 	if !slices.Equal(got, want) {
 		t.Errorf("ForEachInOrder paths = %v, want %v", got, want)
 	}
-	if len(flags) != 3 || flags[0] || !flags[1] || flags[2] {
-		t.Errorf("providerExcluded flags = %v, want [false true false]", flags)
+	wantReasons := []model.ExcludeReason{
+		model.ExcludeNone,
+		model.ExcludeGitignore,
+		model.ExcludeProviderDirectory,
+		model.ExcludeNone,
+	}
+	if !slices.Equal(reasons, wantReasons) {
+		t.Errorf("ForEachInOrder reasons = %v, want %v", reasons, wantReasons)
 	}
 }
 
@@ -415,7 +423,7 @@ func TestWorkspaceDiffSkipsOversizedUntrackedFile(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create large file: %v", err)
 	}
-	if err := file.Truncate(maxUntrackedFileSize + 1); err != nil {
+	if err := file.Truncate(model.MaxUntrackedFileBytes + 1); err != nil {
 		file.Close()
 		t.Fatalf("truncate large file: %v", err)
 	}
@@ -442,17 +450,8 @@ func TestWorkspaceDiffSkipsOversizedUntrackedFile(t *testing.T) {
 	}
 }
 
-// TestWorkspaceDiffSurvivesExternalDiffTool guards against issue #82: when a
-// user has configured an external diff tool (GIT_EXTERNAL_DIFF or
-// diff.external), git diff/show emit the tool's output instead of unified diff
-// text, which the parser cannot read -> 0 diffs -> a silent "No files changed".
-// Passing --no-ext-diff (and --no-textconv) to every git diff/show call site
-// makes the provider immune to the user's diff configuration.
-//
-// RED (before fix): the workspace diff call sites omit --no-ext-diff, so the
-// garbage script's output is returned and len(diffs) == 0 -> this test FAILS.
-// GREEN (after fix): --no-ext-diff bypasses the env var, the unified diff is
-// produced and parsed, len(diffs) > 0 -> this test PASSES.
+// An external tool can replace unified diff text with output the parser
+// silently treats as an empty changeset.
 func TestWorkspaceDiffSurvivesExternalDiffTool(t *testing.T) {
 	repo := initRepoWithChange(t)
 	garbage := writeGarbageExternalDiff(t)
@@ -701,12 +700,8 @@ func TestWorkspaceTrackedFileChangedToSymlinkDoesNotReadExternalTarget(t *testin
 	}
 }
 
-// TestRangeDiffDetectsRename guards against issue #99: when a file is renamed
-// on the target branch, `ocr review --from master --to BRANCH` must recognize
-// the rename and read content at the NEW path. Before the fix the rename could
-// surface as delete(old)+add(new) (e.g. diff.renames=false) and the parser's
-// broken /dev/null detection sent the deleted half into `git show ref:oldpath`
-// -> "WARNING: cannot read file ... exit status 128".
+// The old path no longer exists at the target ref, even when the user's
+// diff.renames setting would split the rename into a deletion and addition.
 func TestRangeDiffDetectsRename(t *testing.T) {
 	repo := initRepoWithChange(t)
 

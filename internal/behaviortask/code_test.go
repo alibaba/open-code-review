@@ -81,6 +81,46 @@ func TestCodeScopeAndObservationLocations(test *testing.T) {
 	}
 }
 
+func TestFileReadLineArgsDispatch(test *testing.T) {
+	input := fixture(test)
+	if err := os.WriteFile(filepath.Join(input.RepoDir, "range.txt"), []byte("a\nb\nc\nd\ne\nf\ng\nh\ni"), 0600); err != nil {
+		test.Fatal(err)
+	}
+	git(test, input.RepoDir, "add", "range.txt")
+	git(test, input.RepoDir, "commit", "-qm", "Add line range fixture")
+	input.Resolution.ResolvedHead = git(test, input.RepoDir, "rev-parse", "HEAD")
+	runner := newTestRunner(test, input, nil, nil)
+	for _, field := range []string{"start_line", "end_line"} {
+		property := runner.schemas["file_read"].Schema().Properties[field]
+		if property == nil || property.Type != "integer" {
+			test.Fatalf("file_read must advertise %s as an integer", field)
+		}
+	}
+	for _, raw := range []string{
+		`{"file_path":"range.txt","start_line":"5","end_line":"8"}`,
+		`{"file_path":"range.txt","start_line":5,"end_line":8}`,
+	} {
+		outcome, err := runner.dispatch(test.Context(), "file_read", raw)
+		if err != nil {
+			test.Fatal(err)
+		}
+		var observation Observation
+		if err := json.Unmarshal([]byte(outcome.Content), &observation); err != nil {
+			test.Fatal(err)
+		}
+		if !strings.Contains(observation.ReturnedContent, "LINE_RANGE: 5-8\n5|e\n6|f\n7|g\n8|h\n") ||
+			len(observation.Locations) != 1 || observation.Locations[0].StartLine != 5 || observation.Locations[0].EndLine != 8 {
+			test.Fatalf("unexpected range for %s: %+v", raw, observation)
+		}
+	}
+	for _, value := range []any{" ", "0.5", "9223372036854775808", 1e100, true} {
+		raw := marshal(test, map[string]any{"file_path": "range.txt", "end_line": value})
+		if _, err := runner.dispatch(test.Context(), "file_read", raw); err == nil {
+			test.Errorf("dispatch accepted %s", raw)
+		}
+	}
+}
+
 func TestTruncationAndObservationRanges(test *testing.T) {
 	input := fixture(test)
 	if err := os.WriteFile(filepath.Join(input.RepoDir, "large.go"), []byte(strings.Repeat("needle\n", 600)), 0600); err != nil {

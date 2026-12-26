@@ -11,7 +11,7 @@ import { FailedView } from '../views/FailedView';
 // extension host shows it as failed; the process log of that run must stay
 // reachable from the failed view, as it is from the empty and done views.
 describe('FailedView after a partial review', () => {
-  const message = 'Review partially completed: 0 finding(s); 2 of 5 selected item(s) failed.';
+  const message = 'Review partially complete: 0 finding(s); 2 of 5 selected item(s) failed.';
   const partial: CliResult = { status: 'partial', comments: [], warnings: [], message };
 
   function runPartialReview() {
