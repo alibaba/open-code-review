@@ -7,14 +7,32 @@ import { describeError } from './describe.js'
 /** @typedef {{commit?: string, from?: string, to?: string, preview?: boolean, background?: string, backgroundFile?: string, analysis?: boolean, exclude?: string}} ReviewOptions */
 
 /** @param {string} input */
+function splitArgs(input) {
+  const args = []
+  let quote = ''
+  let word
+  for (const char of input) {
+    if (!quote && /\s/.test(char)) {
+      if (word !== undefined) args.push(word)
+      word = undefined
+      continue
+    }
+    word ??= ''
+    if (char === quote) quote = ''
+    else if (!quote && (char === '"' || char === "'")) quote = char
+    else word += char
+  }
+  if (quote) throw new Error('Unclosed quote.')
+  if (word !== undefined) args.push(word)
+  return args
+}
+
+/** @param {string} input */
 function commandOptions(input) {
   const ref = /** @type {const} */ ({ type: 'string' })
   const flag = /** @type {const} */ ({ type: 'boolean' })
   const { 'background-file': backgroundFile, ...values } = parseArgs({
-    args: Array.from(input.matchAll(/"([^"]*)"|'([^']*)'|([^\s'"]+)|(['"])/g), ([token, double, single, , unmatched]) => {
-      if (unmatched) throw new Error('Unclosed quote.')
-      return double ?? single ?? token
-    }),
+    args: splitArgs(input),
     options: {
       commit: ref, from: ref, to: ref, exclude: ref, background: ref,
       'background-file': ref, preview: flag, analysis: flag,

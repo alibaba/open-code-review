@@ -291,3 +291,20 @@ test('a partial review stays partial even with a complete manifest and successfu
   assert.equal(result.analysis, 'Behavior changed')
   assert.equal((await command('--analysis')).kind, 'error')
 })
+
+test('quoted option values stay attached across the equals sign', async () => {
+  for (const [key, flag, value] of [
+    ['background', 'background', 'check file paths'],
+    ['backgroundFile', 'background-file', 'feature notes.md'],
+  ]) {
+    const { tool, command, calls } = reviewSession({ stdout: '{"status":"skipped","comments":[]}' })
+    await tool({ [key]: value })
+    for (const quote of ['"', "'"]) {
+      const result = await command('--' + flag + '=' + quote + value + quote)
+      assert.equal(result.kind, 'success')
+      assert.deepEqual(calls.spawn.at(-1).argv, calls.spawn[0].argv)
+    }
+    assert.equal((await command('--' + flag + '="unfinished')).kind, 'error')
+    assert.equal(calls.spawn.length, 3)
+  }
+})
