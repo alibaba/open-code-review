@@ -905,6 +905,31 @@ test("v2 resolves cwd from a nested session location with subpath", async () => 
   )
 })
 
+test("v2 resolves cwd when subpath is nested in session location", async () => {
+  await withFakeOcr(
+    "console.log(process.argv.slice(2).join('\\n'))",
+    async (worktree) => {
+      await mkdir(join(worktree, "packages/app"), { recursive: true })
+      const module = await import("../dist/open-code-review.js")
+      const { ctx, tools } = stubV2Context({
+        directory: "/tmp/project",
+        session: { location: { directory: worktree, subpath: "packages/app" } },
+      })
+      await module.default.setup(ctx)
+      const review = tools.find((definition) => definition.name === "ocr_review")
+      const output = await review.execute({ preview: true }, v2ToolContext())
+      assert.deepEqual(output.content.split("\n"), [
+        "review",
+        "--audience",
+        "agent",
+        "--repo",
+        join(worktree, "packages/app"),
+        "--preview",
+      ])
+    },
+  )
+})
+
 test("v2 ocr-review command renders review intent with sentence break", async () => {
   const module = await import("../dist/open-code-review.js")
   const { ctx, addedCommands, prompts } = stubV2Context({ directory: "/tmp/project" })

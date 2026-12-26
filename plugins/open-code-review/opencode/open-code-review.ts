@@ -813,7 +813,9 @@ async function resolveSessionCwd(ctx: V2Context, sessionID: string): Promise<str
     const nested = typeof location?.directory === "string" ? (location.directory as string) : undefined
     const directory = direct || nested
     if (directory) {
-      const subpath = typeof record?.subpath === "string" && record.subpath.length > 0 ? record.subpath : undefined
+      const recordSubpath = typeof record?.subpath === "string" && record.subpath.length > 0 ? record.subpath : undefined
+      const locationSubpath = typeof location?.subpath === "string" && location.subpath.length > 0 ? location.subpath : undefined
+      const subpath = recordSubpath || locationSubpath
       return subpath ? join(directory, subpath) : directory
     }
   } catch {
