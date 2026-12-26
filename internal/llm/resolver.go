@@ -40,6 +40,7 @@ type ResolvedEndpoint struct {
 	RejectsSamplingParams bool
 	ChatGPTPlan           bool
 	ChatGPTAccount        string
+	ChatGPTRegistration   string `json:"-"`
 
 	// AmbientAuth marks an endpoint that carries no token and needs no base
 	// URL, because the transport supplies both — AWS SigV4 signing derives the
@@ -86,6 +87,8 @@ type ResolveOptions struct {
 	Provider string
 	Model    string
 	Context  context.Context
+	// Check the configured pin before any credential refresh or model discovery.
+	CheckChatGPTRegistration func(string) error
 }
 
 // ResolveEndpoint resolves an endpoint without per-run overrides.
@@ -382,6 +385,8 @@ type providerEntryConfig struct {
 }
 
 type configFile struct {
+	ExpectedChatGPTRegistration chatGPTRegistration `json:"expected_chatgpt_registration,omitempty"`
+
 	Provider        string                         `json:"provider,omitempty"`
 	Model           string                         `json:"model,omitempty"`
 	Providers       map[string]providerEntryConfig `json:"providers,omitempty"`
@@ -394,6 +399,9 @@ func tryOCRConfig(path string, opts ResolveOptions) (ResolvedEndpoint, bool, err
 	data, err := os.ReadFile(path)
 	if err != nil {
 		if os.IsNotExist(err) {
+			if opts.CheckChatGPTRegistration != nil {
+				return ResolvedEndpoint{}, false, opts.CheckChatGPTRegistration("")
+			}
 			return ResolvedEndpoint{}, false, nil
 		}
 		return ResolvedEndpoint{}, false, err
@@ -404,7 +412,16 @@ func tryOCRConfig(path string, opts ResolveOptions) (ResolvedEndpoint, bool, err
 		return ResolvedEndpoint{}, false, fmt.Errorf("parse config: %w", err)
 	}
 
-	if opts.Provider != "" {
+	if opts.CheckChatGPTRegistration != nil {
+		if err := opts.CheckChatGPTRegistration(string(cfg.ExpectedChatGPTRegistration)); err != nil {
+			return ResolvedEndpoint{}, false, err
+		}
+	}
+	if cfg.ExpectedChatGPTRegistration != "" {
+		if err := cfg.selectPinnedChatGPT(opts.Provider); err != nil {
+			return ResolvedEndpoint{}, false, err
+		}
+	} else if opts.Provider != "" {
 		if opts.Provider != cfg.Provider {
 			cfg.Model = ""
 		}

@@ -72,6 +72,22 @@ A successful sign-in replaces the rejected credentials.
 
 Logout attempts to revoke the renewable session using the newest refresh token, including a replacement awaiting ID-token verification. It clears access, refresh and ID tokens, and retains the account registration and host ID. Later sign-in omits `id_token_hint` after logout. If remote revocation cannot be confirmed, the CLI reports that local tokens were cleared and directs you to disconnect the app in ChatGPT settings.
 
+**Pin a review to a registration**
+
+Before choosing work to reuse, capture the output of `ocr auth status --registration-id` privately. It prints only the active registration's opaque local ID. It fails if the registration is signed out, lacks plan permission or has a rejected identity from a pending refresh. This is a local check. It does not contact the provider or verify that an expired token can be refreshed.
+
+The ID grants no access. OCR computes it locally from the installation host ID and the registration's issuer, client ID and subject. Token rotation leaves the ID unchanged. A new host ID changes it. Restoring both `host.json` and the same registration from backup restores the same ID, even on a different machine.
+
+Use the same executable for the lookup and review. Stop if the command fails or its output is not one 64-character lowercase hex ID. Older builds can silently ignore unknown configuration keys.
+
+Set the top-level `expected_chatgpt_registration` string in the run's private `config.json` to that ID. Keep the existing `chatgpt` provider configuration. Do not share the ID in logs or commit the configuration. OCR checks the active registration before selecting a model and checks the pinned registration on each credential lookup. Switching the active account during a review leaves that review on its original registration. Selection preview does not verify credentials.
+
+For `ocr review --format json`, check `manifest.execution.chatgpt_binding`. Its `run_id` must match the returned manifest's run ID. Its `sha256` is the lowercase hex SHA-256 of three UTF-8 strings separated by single zero bytes, in order — `ocr.chatgpt-binding/v1`, the captured registration ID and the run ID. Do not reuse a result with an absent or mismatched confirmation when a binding is required. Check coverage separately.
+
+For `review --resume`, keep the same expected registration. OCR rejects an added, removed or changed registration constraint before refreshing credentials or fetching the model catalog. Start a fresh review to change the constraint.
+
+Preserve the entire binding object when restoring a trusted checkpoint under a new session ID. Each child records its own confirmation. This check assumes a trusted local manifest and does not authenticate arbitrary edits.
+
 ## Transport and usage
 
 This provider sends only to `https://api.openai.com/v1/responses`. Endpoint, protocol and credential overrides are rejected. It uses streaming with `store: false`, sends full history, groups local functions in the `ocr` namespace, and preserves call IDs and encrypted reasoning for subsequent turns. Only `response.completed` counts as success. Failed, incomplete and interrupted streams stop the request, including usage-limit errors received after output starts.

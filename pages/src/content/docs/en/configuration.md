@@ -48,6 +48,8 @@ preset. Most require an API key. If `providers.<name>.api_key` is unset,
 OCR falls back to the corresponding environment variable. The `chatgpt`
 provider instead uses the ChatGPT credentials created by `ocr auth login`.
 
+For automation, the optional top-level JSON string `expected_chatgpt_registration` requires the `chatgpt` provider and a matching active registration. Set it in the private configuration for the run. Only [`review --resume`](../chatgpt-preview/#accounts-and-sign-out) checks the parent registration. A scan checks the current configuration, but `scan --resume` does not verify the registration that produced its checkpoints.
+
 | Name                  | Protocol          | Base URL                                                             | API key env var                       |
 | --------------------- | ----------------- | -------------------------------------------------------------------- | ------------------------------------- |
 | `anthropic`           | anthropic         | `https://api.anthropic.com`                                          | `ANTHROPIC_API_KEY`                   |

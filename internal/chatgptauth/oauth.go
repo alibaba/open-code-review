@@ -498,14 +498,25 @@ func (a *Auth) refreshDue(now time.Time) bool {
 }
 
 func (c *Client) Credentials(ctx context.Context, s Store, account string) (*Auth, error) {
-	auth, err := c.credentials(ctx, s, account)
+	return c.credentialsWithRetry(ctx, s, account, "")
+}
+
+func (c *Client) BoundCredentials(ctx context.Context, s Store, account, binding string) (*Auth, error) {
+	if binding == "" {
+		return nil, errors.New("missing ChatGPT registration binding")
+	}
+	return c.credentialsWithRetry(ctx, s, account, binding)
+}
+
+func (c *Client) credentialsWithRetry(ctx context.Context, s Store, account, binding string) (*Auth, error) {
+	auth, err := c.credentials(ctx, s, account, binding)
 	if errors.Is(err, errAccessNeedsRefresh) {
-		return c.credentials(ctx, s, account)
+		return c.credentials(ctx, s, account, binding)
 	}
 	return auth, err
 }
 
-func (c *Client) credentials(ctx context.Context, s Store, account string) (*Auth, error) {
+func (c *Client) credentials(ctx context.Context, s Store, account, binding string) (*Auth, error) {
 	var result *Auth
 	err := s.withLock(ctx, func() error {
 		d, err := s.load()
@@ -516,17 +527,30 @@ func (c *Client) credentials(ctx context.Context, s Store, account string) (*Aut
 		if err != nil {
 			return err
 		}
+		accountFlag := " --account " + auth.ClientID
+		login := "run ocr auth login --provider chatgpt"
+		if binding != "" {
+			actual, err := s.bindingLocked(auth)
+			if err != nil {
+				return err
+			}
+			if binding != actual {
+				return errors.New("ChatGPT registration binding mismatch")
+			}
+			accountFlag = ""
+			login = "select the original registration, then " + login
+		}
 		signInRequired := func(reason string) error {
-			return fmt.Errorf("%s; run ocr auth login --provider chatgpt --account %s", reason, auth.ClientID)
+			return fmt.Errorf("%s; %s%s", reason, login, accountFlag)
 		}
 		if auth.PendingRefresh != nil && auth.PendingRefresh.IdentityError != "" {
 			return signInRequired(auth.PendingRefresh.IdentityError)
 		}
 		if auth.AccessToken == "" {
-			return errors.New("ChatGPT account is signed out; run ocr auth login --provider chatgpt")
+			return fmt.Errorf("ChatGPT account is signed out; %s", login)
 		}
 		if !auth.PlanEnabled() {
-			return fmt.Errorf("ChatGPT plan usage is disabled; run ocr auth login --provider chatgpt --enable-plan --account %s or select an API-key provider", auth.ClientID)
+			return fmt.Errorf("ChatGPT plan usage is disabled; %s --enable-plan%s or select an API-key provider", login, accountFlag)
 		}
 		now := time.Now()
 		recoveringPending := auth.PendingRefresh != nil
@@ -602,7 +626,7 @@ func (c *Client) credentials(ctx context.Context, s Store, account string) (*Aut
 			return err
 		}
 		if !rotated.PlanEnabled() {
-			return fmt.Errorf("refreshed ChatGPT grant does not permit plan usage; run ocr auth login --provider chatgpt --enable-plan --account %s", auth.ClientID)
+			return fmt.Errorf("refreshed ChatGPT grant does not permit plan usage; %s --enable-plan%s", login, accountFlag)
 		}
 		now = time.Now()
 		if !rotated.ExpiresAt.After(now) || (recoveringPending && rotated.refreshDue(now)) {

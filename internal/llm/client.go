@@ -415,6 +415,7 @@ type ClientConfig struct {
 	RejectsSamplingParams bool
 	ChatGPTPlan           bool
 	ChatGPTAccount        string
+	chatGPTBinding        string
 	// SessionKey is the fallback prompt-cache affinity key
 	// for requests whose context carries none (see ContextWithSessionKey).
 	//
@@ -510,6 +511,7 @@ func NewLLMClient(ep ResolvedEndpoint, collector *RetryCollector, raw *RawHolder
 		RejectsSamplingParams: ep.RejectsSamplingParams,
 		ChatGPTPlan:           ep.ChatGPTPlan,
 		ChatGPTAccount:        ep.ChatGPTAccount,
+		chatGPTBinding:        ep.ChatGPTRegistration,
 		retryCollector:        collector,
 		rawHolder:             raw,
 		AWSProfile:            ep.AWSProfile,

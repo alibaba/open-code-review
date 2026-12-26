@@ -79,6 +79,8 @@ type Args struct {
 	// When nil, only the default extension and path filters apply.
 	FileFilter *rules.FileFilter
 
+	ChatGPTRegistration string `json:"-"`
+
 	// LLM client for model inference.
 	LLMClient llm.LLMClient
 
@@ -1015,6 +1017,7 @@ func (a *Agent) initManifest() {
 		MaxToolRequestTimes:   a.args.Template.MaxToolRequestTimes,
 		RuleConfigSHA256:      a.ruleConfigSHA256(),
 		RuntimeConfigSHA256:   a.runtimeConfigSHA256(),
+		ChatGPTBinding:        session.NewChatGPTBinding(a.args.ChatGPTRegistration, a.session.SessionID),
 	})
 }
 

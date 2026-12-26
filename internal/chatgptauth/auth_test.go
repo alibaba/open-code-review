@@ -284,6 +284,10 @@ func TestRefreshRotationAndConcurrency(t *testing.T) {
 	a := testAuth()
 	a.ExpiresAt = time.Now().Add(-time.Minute)
 	saveTest(t, s, a)
+	binding, err := s.ActiveBinding(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
 	f.token = func(r *http.Request) any {
 		if r.Form.Get("scope") != "" || r.Form.Get("resource") != Resource || r.Form.Get("client_id") != a.ClientID || r.Form.Get("refresh_token") != "refresh" {
 			t.Error("bad refresh form")
@@ -296,15 +300,23 @@ func TestRefreshRotationAndConcurrency(t *testing.T) {
 	var wg sync.WaitGroup
 	for range 8 {
 		wg.Go(func() {
-			r, err := f.client.Credentials(context.Background(), s, "")
+			r, err := f.client.BoundCredentials(t.Context(), s, a.ClientID, binding)
 			if err != nil || r.RefreshToken != "refresh-new" || r.IDToken != "id" || !r.PlanEnabled() {
 				t.Error(r, err)
 			}
 		})
 	}
 	wg.Wait()
+	if got, err := s.ActiveBinding(t.Context()); err != nil || got != binding {
+		t.Fatal("binding changed on refresh", err)
+	}
 	if f.calls.Load() != 1 {
 		t.Fatal(f.calls.Load())
+	}
+	other := testStore(t)
+	saveTest(t, other, a)
+	if id, err := other.ActiveBinding(t.Context()); err != nil || id == binding {
+		t.Fatal("binding must be installation-local", err)
 	}
 }
 func TestRefreshRejectsIncompleteRotation(t *testing.T) {

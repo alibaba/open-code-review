@@ -11,10 +11,13 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/alibaba/open-code-review/internal/chatgptauth"
 	"github.com/openai/openai-go/v3"
@@ -403,4 +406,88 @@ func TestChatGPTPromptCacheAffinityHeaders(t *testing.T) {
 			t.Errorf("unexpected automatic headers on standard OpenAI client: session_id=%v session-id=%v", hasUnderscore, hasHyphen)
 		}
 	})
+}
+
+func TestChatGPTRegistrationBinding(t *testing.T) {
+	clearAllEnv(t)
+	t.Setenv("OCR_HOME", t.TempDir())
+	store, err := chatgptauth.DefaultStore()
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := chatgptauth.Auth{Issuer: chatgptauth.Issuer, ClientID: "client-a", Subject: "same-user",
+		AccessToken: "first", ExpiresAt: time.Now().Add(time.Hour), Scopes: strings.Fields(chatgptauth.Scope)}
+	b := a
+	b.ClientID, b.AccessToken = "client-b", "other"
+	db := chatgptauth.Database{Accounts: []chatgptauth.Auth{a, b}, Active: a.ClientID}
+	save := func() {
+		if err := os.MkdirAll(store.Dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+		data, err := json.Marshal(db)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(store.Dir, "accounts.json"), data, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	save()
+	ctx := t.Context()
+	binding, err := store.ActiveBinding(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const provider = " ChatGPT "
+	other, _ := writeResolverConfig(t, configFile{Provider: "openai", Providers: map[string]providerEntryConfig{provider: {Model: "fixture"}}, ExpectedChatGPTRegistration: chatGPTRegistration(binding)})
+	for _, name := range []string{provider, "chatgpt"} {
+		if ep, err := ResolveEndpointWithOptions(other, ResolveOptions{Provider: name}); err != nil || ep.ChatGPTRegistration != binding || ep.Model != "fixture" {
+			t.Fatal("could not select the configured ChatGPT entry", err)
+		}
+	}
+	ambiguous, _ := writeResolverConfig(t, configFile{Provider: "chatgpt", Providers: map[string]providerEntryConfig{provider: {}, "ChatGPT": {}}, ExpectedChatGPTRegistration: chatGPTRegistration(binding)})
+	if _, err := ResolveEndpoint(ambiguous); err == nil || !strings.Contains(err.Error(), "ambiguous") {
+		t.Fatal("expected ambiguous provider rejection", err)
+	}
+	switched, _ := writeResolverConfig(t, configFile{Provider: "openai", Providers: map[string]providerEntryConfig{"chatgpt": {}, "ChatGPT": {}}, ExpectedChatGPTRegistration: chatGPTRegistration(binding)})
+	for _, name := range []string{"chatgpt", "ChatGPT"} {
+		if _, err := ResolveEndpointWithOptions(switched, ResolveOptions{Provider: name}); err == nil || !strings.Contains(err.Error(), "ambiguous") {
+			t.Fatal("provider spelling selected an ambiguous entry", err)
+		}
+	}
+	path, _ := writeResolverConfig(t, configFile{Provider: provider, Providers: map[string]providerEntryConfig{provider: {Model: "fixture"}}, ExpectedChatGPTRegistration: chatGPTRegistration(binding)})
+	ep, err := ResolveEndpoint(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := NewLLMClient(ep, nil, nil).(*OpenAIResponsesClient)
+	var tokens []string
+	client.sdk.Responses.Options = append(client.sdk.Responses.Options, option.WithHTTPClient(&http.Client{Transport: resolverRoundTripFunc(func(r *http.Request) (*http.Response, error) {
+		tokens = append(tokens, r.Header.Get("Authorization"))
+		return nil, errors.New("stop at transport")
+	})}))
+	_, _ = ping(ctx, client)
+	if err := store.Select(ctx, b.ClientID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ResolveEndpoint(path); err == nil || !strings.Contains(err.Error(), "binding mismatch") {
+		t.Fatal("new run accepted the wrong registration", err)
+	}
+	db.Active = b.ClientID
+	db.Accounts[0].AccessToken = "rotated"
+	save()
+	_, _ = ping(ctx, client)
+	if err := store.Select(ctx, a.ClientID); err != nil {
+		t.Fatal(err)
+	}
+	_, _ = ping(ctx, client)
+	db.Active = a.ClientID
+	db.Accounts[0].Subject = "changed"
+	save()
+	if _, err := ping(ctx, client); err == nil || !strings.Contains(err.Error(), "binding mismatch") {
+		t.Fatal("replaced registration accepted", err)
+	}
+	if !reflect.DeepEqual(tokens, []string{"Bearer first", "Bearer rotated", "Bearer rotated"}) {
+		t.Fatalf("unexpected request sequence %v", tokens)
+	}
 }

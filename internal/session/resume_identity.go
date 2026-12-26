@@ -26,14 +26,32 @@ type RunIdentity struct {
 // file, environment variable or shell RC changed is an implicit transition, and
 // an implicit transition is exactly what this check exists to catch.
 type ResumeRequest struct {
-	Identity         RunIdentity
-	Provider         string
-	Model            string
-	ProviderExplicit bool
-	ModelExplicit    bool
+	Identity            RunIdentity
+	Provider            string
+	Model               string
+	ProviderExplicit    bool
+	ModelExplicit       bool
+	ChatGPTRegistration string `json:"-"`
 }
 
 const resumeHint = "start a new review instead of resuming"
+
+// ValidateChatGPTRegistration can run before the endpoint and model are known.
+func (s *ResumeState) ValidateChatGPTRegistration(id string) error {
+	if s == nil {
+		return nil
+	}
+	if err := s.validateParentManifest(); err != nil {
+		return err
+	}
+	execution := s.Manifest.Execution
+	binding := execution.ChatGPTBinding
+	if binding != NewChatGPTBinding(id, binding.RunID) ||
+		(id != "" && (binding.RunID == "" || execution.Provider != "chatgpt")) {
+		return fmt.Errorf("resume rejected: ChatGPT registration binding missing or changed; %s", resumeHint)
+	}
+	return nil
+}
 
 // ValidateResume reports whether req may reuse this parent's checkpoints.
 //
@@ -74,6 +92,12 @@ func (s *ResumeState) ValidateResume(req ResumeRequest) error {
 	}
 
 	m := s.Manifest
+	if err := s.ValidateChatGPTRegistration(req.ChatGPTRegistration); err != nil {
+		return err
+	}
+	if req.ChatGPTRegistration != "" && req.Provider != "chatgpt" {
+		return fmt.Errorf("resume rejected: ChatGPT registration requires the chatgpt provider; %s", resumeHint)
+	}
 	providerChanged := m.Execution.Provider != req.Provider
 	if providerChanged && !req.ProviderExplicit {
 		return fmt.Errorf("resume rejected: provider changed from %q to %q without being asked for; %s to resume across providers on purpose", m.Execution.Provider, req.Provider, explicitFlagHint("--provider", req.Provider))
@@ -86,21 +110,7 @@ func (s *ResumeState) ValidateResume(req ResumeRequest) error {
 	return nil
 }
 
-// validateInputIdentity compares only the input half of the resume contract: the
-// parent manifest must be verifiable, and every input field must match. Provider
-// and model are deliberately left out: those are command-line intent, not
-// something derived from the input.
-//
-// This runs once, at admission, and is never repeated during the run: the caller
-// pins the run to the commit endpoints this comparison was made against (see
-// agent.SealedInput), so a second comparison could only ever confirm the first.
-// Workspace input has no commit to pin, so this admission check is the only
-// guarantee; later worktree edits during the run are outside the contract.
-func (s *ResumeState) validateInputIdentity(id RunIdentity) error {
-	if s == nil {
-		return nil
-	}
-
+func (s *ResumeState) validateParentManifest() error {
 	m := s.Manifest
 	switch {
 	case m == nil && !s.Closed:
@@ -123,7 +133,28 @@ func (s *ResumeState) validateInputIdentity(id RunIdentity) error {
 		// reuses nothing and dispatches nothing.
 		return fmt.Errorf("resume session %q selected no input, so it has nothing to resume; %s", s.SessionID, resumeHint)
 	}
+	return nil
+}
 
+// validateInputIdentity compares only the input half of the resume contract: the
+// parent manifest must be verifiable, and every input field must match. Provider
+// and model are deliberately left out: those are command-line intent, not
+// something derived from the input.
+//
+// This runs once, at admission, and is never repeated during the run: the caller
+// pins the run to the commit endpoints this comparison was made against (see
+// agent.SealedInput), so a second comparison could only ever confirm the first.
+// Workspace input has no commit to pin, so this admission check is the only
+// guarantee; later worktree edits during the run are outside the contract.
+func (s *ResumeState) validateInputIdentity(id RunIdentity) error {
+	if s == nil {
+		return nil
+	}
+
+	if err := s.validateParentManifest(); err != nil {
+		return err
+	}
+	m := s.Manifest
 	if m.Input.Mode != id.Mode {
 		// Mode feeds item_id derivation, so parent and child items cannot even be
 		// put side by side.

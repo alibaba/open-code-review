@@ -191,11 +191,20 @@ func executeReviewContext(ctx context.Context, opts reviewOptions) (retErr error
 			return fmt.Errorf("PLAN_TASK.tool_references: %w", err)
 		}
 	}
+	var resumeErr error
 	rt, err := loadLLMRuntime(cc.Template, llm.ResolveOptions{
+		CheckChatGPTRegistration: func(id string) error {
+			resumeErr = resumeState.ValidateChatGPTRegistration(id)
+			return resumeErr
+		},
 		Provider: opts.provider,
 		Model:    opts.model,
 		Context:  ctx,
 	})
+	// Keep resume diagnostics independent of the endpoint resolver's error prefix.
+	if resumeErr != nil {
+		return resumeErr
+	}
 	if err != nil {
 		return err
 	}
@@ -254,6 +263,7 @@ func executeReviewContext(ctx context.Context, opts reviewOptions) (retErr error
 	mainToolDefs = append(mainToolDefs, mcpToolDefs...)
 
 	ag := agent.New(agent.Args{
+		ChatGPTRegistration:   rt.Endpoint.ChatGPTRegistration,
 		AnalysisEnabled:       opts.analysis,
 		RepoDir:               cc.RepoDir,
 		From:                  opts.from,
@@ -518,11 +528,12 @@ func validateResumeIdentity(ctx context.Context, cc *commonContext, opts reviewO
 		}
 	}
 	return state.ValidateResume(session.ResumeRequest{
-		Identity:         sealed.Identity,
-		Provider:         rt.Provider,
-		Model:            rt.Model,
-		ProviderExplicit: opts.provider != "",
-		ModelExplicit:    opts.model != "",
+		ChatGPTRegistration: rt.Endpoint.ChatGPTRegistration,
+		Identity:            sealed.Identity,
+		Provider:            rt.Provider,
+		Model:               rt.Model,
+		ProviderExplicit:    opts.provider != "",
+		ModelExplicit:       opts.model != "",
 	})
 }
 

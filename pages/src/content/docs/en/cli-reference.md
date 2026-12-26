@@ -695,12 +695,15 @@ ocr auth login --provider chatgpt --no-browser
 ocr auth login --provider chatgpt --enable-plan
 ocr auth login --provider chatgpt --new-account
 ocr auth status --provider chatgpt
+ocr auth status --registration-id
 ocr auth select <saved-client-id> --provider chatgpt
 ocr auth logout --provider chatgpt --account <saved-client-id>
 ocr llm models
 ```
 
 `ocr auth` accepts `--provider chatgpt` and `--account <client-id>`; `login` also accepts `--no-browser`, `--new-account` and `--enable-plan`. ChatGPT does not support `--device`. `--enable-plan` requests consent for a saved registration and cannot be combined with `--new-account`. The model list is account-specific; an explicit model is accepted even if the list omits it. This provider accepts `extra_body` only for `reasoning`, `text` and `prompt_cache_key`. See the [ChatGPT preview guide](../chatgpt-preview/) for account handling, permissions and restrictions.
+
+Use `auth status --registration-id` to capture only the active registration's opaque local ID. Keep the output private. See [pinning a ChatGPT review](../chatgpt-preview/#accounts-and-sign-out) for configuration and resume checks.
 
 ## `ocr llm`
 

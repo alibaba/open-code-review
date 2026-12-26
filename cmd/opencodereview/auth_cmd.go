@@ -3,7 +3,12 @@
 
 package main
 
-import "github.com/spf13/cobra"
+import (
+	"fmt"
+
+	"github.com/alibaba/open-code-review/internal/chatgptauth"
+	"github.com/spf13/cobra"
+)
 
 var (
 	authLoginDevice    bool
@@ -39,6 +44,21 @@ var authStatusCmd = &cobra.Command{
 		if err := validateAuthProvider(); err != nil {
 			return err
 		}
+		if registration, _ := cmd.Flags().GetBool("registration-id"); registration {
+			if authAccount != "" {
+				return fmt.Errorf("--registration-id requires the active registration, omit --account")
+			}
+			store, err := chatgptauth.DefaultStore()
+			if err != nil {
+				return err
+			}
+			id, err := store.ActiveBinding(cmd.Context())
+			if err != nil {
+				return err
+			}
+			_, err = fmt.Fprintln(cmd.OutOrStdout(), id)
+			return err
+		}
 		return runChatGPTStatus(cmd.OutOrStdout())
 	},
 }
@@ -56,6 +76,7 @@ var authLogoutCmd = &cobra.Command{
 }
 
 func init() {
+	authStatusCmd.Flags().Bool("registration-id", false, "print only the active ChatGPT registration's opaque local ID")
 	authLoginCmd.Flags().BoolVar(&authLoginDevice, "device", false, "unsupported in the ChatGPT preview; use the local browser loopback flow")
 	authLoginCmd.Flags().BoolVar(&authLoginNoBrowser, "no-browser", false, "print a one-time local URL instead of opening a browser")
 	authLoginCmd.MarkFlagsMutuallyExclusive("device", "no-browser")

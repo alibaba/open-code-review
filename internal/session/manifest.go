@@ -274,16 +274,32 @@ type ManifestInput struct {
 	SourceArtifactSHA256 string `json:"source_artifact_sha256,omitempty"`
 }
 
+// Keep the original run ID with its digest so a restored checkpoint can
+// have a new session ID without exposing a stable account identifier.
+type ChatGPTBinding struct {
+	RunID  string `json:"run_id"`
+	SHA256 string `json:"sha256"`
+}
+
+func NewChatGPTBinding(registration, runID string) ChatGPTBinding {
+	if registration == "" {
+		return ChatGPTBinding{}
+	}
+	sum := sha256.Sum256([]byte("ocr.chatgpt-binding/v1\x00" + registration + "\x00" + runID))
+	return ChatGPTBinding{RunID: runID, SHA256: hex.EncodeToString(sum[:])}
+}
+
 // ManifestExecution records how the run was executed. Only non-secret values
 // and hashes are stored here — never tokens, endpoints or raw config.
 type ManifestExecution struct {
-	OCRVersion            string `json:"ocr_version,omitempty"`
-	Provider              string `json:"provider,omitempty"`
-	Model                 string `json:"model,omitempty"`
-	ConfiguredConcurrency int    `json:"configured_concurrency,omitempty"`
-	MaxToolRequestTimes   int    `json:"max_tool_request_times,omitempty"`
-	RuleConfigSHA256      string `json:"rule_config_sha256,omitempty"`
-	RuntimeConfigSHA256   string `json:"runtime_config_sha256,omitempty"`
+	OCRVersion            string         `json:"ocr_version,omitempty"`
+	Provider              string         `json:"provider,omitempty"`
+	Model                 string         `json:"model,omitempty"`
+	ConfiguredConcurrency int            `json:"configured_concurrency,omitempty"`
+	MaxToolRequestTimes   int            `json:"max_tool_request_times,omitempty"`
+	RuleConfigSHA256      string         `json:"rule_config_sha256,omitempty"`
+	RuntimeConfigSHA256   string         `json:"runtime_config_sha256,omitempty"`
+	ChatGPTBinding        ChatGPTBinding `json:"chatgpt_binding,omitzero"`
 }
 
 // RunManifest is the immutable, versioned coverage snapshot of a single run.
