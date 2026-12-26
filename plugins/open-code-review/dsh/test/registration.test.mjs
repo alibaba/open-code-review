@@ -201,6 +201,7 @@ test('reports manifest outcomes and preserves findings on nonzero exits', async 
     const { tool, calls } = reviewSession({ stdout, exitCode: state === 'failed' ? 1 : 0 })
     const result = await tool({ commit: 'HEAD' })
     assert.equal(result.status, state)
+    assert.equal(result.reviewStatus, state)
     assert.match(result.detail, /a.go:7 .*Check bounds/)
     assert.equal(calls.terminated, true)
   }
@@ -307,4 +308,41 @@ test('quoted option values stay attached across the equals sign', async () => {
     assert.equal((await command('--' + flag + '="unfinished')).kind, 'error')
     assert.equal(calls.spawn.length, 3)
   }
+})
+
+test('analysis completeness and execution are independent of a successful review', async () => {
+  for (const execution of ['completed', 'failed']) {
+    const partial = execution === 'completed'
+    const stdout = JSON.stringify({
+      status: 'complete', review_status: 'complete', comments: [],
+      analysis_meta: { execution_status: execution, declared_completion: partial ? 'partial' : '' },
+      analysis: partial ? 'One question remains.' : '',
+    })
+    const { tool, command } = reviewSession({ stdout, exitCode: 0 })
+    const result = await tool({ analysis: true })
+    assert.equal(result.status, 'complete')
+    assert.equal(result.reviewStatus, 'complete')
+    assert.equal(result.analysisStatus, execution)
+    assert.equal(result.analysisDeclaredCompletion, partial ? 'partial' : undefined)
+    assert.ok(result.detail.includes('Analysis: ' + execution))
+    assert.equal(result.detail.includes('Investigation incomplete'), partial)
+    assert.deepEqual(await command('--analysis'), { kind: 'success', text: result.detail })
+  }
+})
+
+test('legacy warnings succeed while legacy errors fail', async () => {
+  for (const [status, kind] of [['completed_with_warnings', 'success'], ['completed_with_errors', 'error']]) {
+    const { command } = reviewSession({ stdout: JSON.stringify({ status, comments: [] }) })
+    assert.equal((await command('')).kind, kind)
+  }
+})
+
+test('coverage accounts for waived files separately', async () => {
+  const coverage = { selected: ['a', 'b'], completed: ['a'], waived: ['b'] }
+  const stdout = JSON.stringify({
+    status: 'complete', comments: [],
+    manifest: { schema_version: 'ocr.run-manifest/v1', terminal_state: 'complete', coverage },
+  })
+  const { command } = reviewSession({ stdout })
+  assert.match((await command('')).text, /1\/2 covered, 0 failed, 1 waived/)
 })

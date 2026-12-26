@@ -93,7 +93,9 @@ The command displays the tool's `detail` summary. Review results include
 `status`, `reviewStatus`, `findings`, `warnings` and, when available, `sessionId`,
 `terminalState` and `coverage`. A nonzero exit sets `status` to `failed` while
 retaining the report. Analysis has separate `analysisStatus` and `analysis`
-fields. Preview returns `status: preview` and the CLI's `preview` object.
+fields. When the model reports a partial investigation, the summary flags it
+as incomplete and `analysisDeclaredCompletion` is `partial`, even if execution
+completed. Preview returns `status: preview` and the CLI's `preview` object.
 A partial review may still contain findings. Runs time out after 30 minutes
 and reports larger than 8 MiB are rejected.
 

@@ -25,7 +25,7 @@ export function apply(ctx) {
     description: 'Review session changes with OCR. Use --preview to inspect scope.',
     handler: async ({ agent, rawInput, signal }) => {
       const result = await review(ctx, agent, signal, rawInput)
-      const success = ['preview', 'complete', 'success', 'skipped'].includes(result.status)
+      const success = ['preview', 'complete', 'success', 'completed_with_warnings', 'skipped'].includes(result.status)
       return { kind: success ? 'success' : 'error', text: result.detail }
     },
   })

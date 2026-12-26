@@ -78,6 +78,7 @@ export function apply(ctx) {
           coverage: { type: 'object', additionalProperties: true },
           findings: { type: 'array' },
           warnings: { type: 'array' },
+          analysisDeclaredCompletion: { type: 'string', description: "The model's assessment of investigation completeness." },
           analysisStatus: { type: 'string' },
           analysis: { type: 'string' },
           preview: { type: 'object', additionalProperties: true },

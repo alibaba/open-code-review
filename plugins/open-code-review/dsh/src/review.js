@@ -79,7 +79,6 @@ function readReport(stdout, preview) {
   if (typeof status !== 'string' || !(comments === null || Array.isArray(comments))) {
     throw new Error('Invalid OCR review report.')
   }
-  const reviewStatus = report.review_status ?? status
   const state = manifest?.terminal_state
   const known = !manifest || (manifest.schema_version === 'ocr.run-manifest/v1' &&
     ['complete', 'skipped', 'partial', 'failed'].includes(state))
@@ -93,18 +92,25 @@ function readReport(stdout, preview) {
     lines.push(item.path + ':' + item.start_line + ' [' + (item.severity || 'finding') + '] ' + item.content)
   }
   if (manifest?.coverage?.selected) {
-    const { selected, completed, reused, failed } = manifest.coverage
+    const { selected, completed, reused, failed, waived } = manifest.coverage
     lines.push('Coverage: ' + ((completed?.length ?? 0) + (reused?.length ?? 0)) +
-      '/' + selected.length + ' covered, ' + (failed?.length ?? 0) + ' failed')
+      '/' + selected.length + ' covered, ' + (failed?.length ?? 0) + ' failed' +
+      (waived?.length ? ', ' + waived.length + ' waived' : ''))
   }
   const analysisStatus = report.analysis_meta?.execution_status
-  if (analysisStatus) lines.push('Analysis: ' + analysisStatus, report.analysis)
+  const analysisDeclaredCompletion = report.analysis_meta?.declared_completion
+  if (analysisStatus) lines.push('Analysis: ' + analysisStatus)
+  if (analysisDeclaredCompletion === 'partial') {
+    lines.push('Investigation incomplete (model self-assessment).')
+  }
+  if (report.analysis) lines.push(report.analysis)
   return {
     status: outcome, detail: lines.filter(Boolean).join('\n'),
-    reviewStatus, findings: comments ?? [], warnings: warnings ?? [],
+    reviewStatus: outcome, findings: comments ?? [], warnings: warnings ?? [],
     ...(session_id && { sessionId: session_id }),
     ...(state && { terminalState: state }),
     ...(manifest?.coverage && { coverage: manifest.coverage }),
+    ...(analysisDeclaredCompletion && { analysisDeclaredCompletion }),
     ...(analysisStatus && { analysisStatus, analysis: report.analysis ?? '' }),
   }
 }
