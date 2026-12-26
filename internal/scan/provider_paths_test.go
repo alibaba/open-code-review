@@ -6,6 +6,7 @@ package scan
 import (
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"sort"
@@ -300,6 +301,50 @@ func TestProvider_Enumerate_CaseVariantSelectorResolvesOnCaseInsensitiveFS(t *te
 	// still an error, not an empty selection.
 	if got, err := enumeratePathsErr(t, repo, []string{"src/keep"}); err == nil {
 		t.Errorf("--path src/keep enumerated %q, want an error", got)
+	}
+}
+
+func TestProvider_Enumerate_PrecomposedGitPath(t *testing.T) {
+	const disk = "Cafe\u0301"
+	const tracked = "Caf\u00e9/main.go"
+	repo := initTestRepo(t)
+	writeFile(t, repo, disk+"/main.go", []byte("package main\n"))
+	if _, err := os.Stat(filepath.Join(repo, tracked)); os.IsNotExist(err) {
+		t.Skip("the two Unicode spellings name different paths on this filesystem")
+	}
+	if out, err := exec.Command("git", "-C", repo, "config", "core.precomposeunicode", "true").CombinedOutput(); err != nil {
+		t.Fatalf("git config: %v: %s", err, out)
+	}
+	gitCommit(t, repo, "init")
+
+	for _, selector := range []string{disk, disk + "/main.go"} {
+		got := enumeratePaths(t, repo, []string{selector})
+		if len(got) != 1 || got[0] != tracked {
+			t.Errorf("--path %+q enumerated %+q, want [%+q]", selector, got, tracked)
+		}
+	}
+}
+
+func TestProvider_Enumerate_DistinctUnicodePaths(t *testing.T) {
+	const composed = "Caf\u00e9"
+	const decomposed = "Cafe\u0301"
+	repo := initTestRepo(t)
+	writeFile(t, repo, composed+"/main.go", []byte("package main\n"))
+	if err := os.Mkdir(filepath.Join(repo, decomposed), 0o755); os.IsExist(err) {
+		t.Skip("the two Unicode spellings name the same directory on this filesystem")
+	} else if err != nil {
+		t.Fatal(err)
+	}
+	if got := enumeratePaths(t, repo, []string{decomposed}); len(got) != 0 {
+		t.Errorf("empty directory selected %+q", got)
+	}
+
+	writeFile(t, repo, decomposed+"/main.go", []byte("package other\n"))
+	for _, dir := range []string{composed, decomposed} {
+		got := enumeratePaths(t, repo, []string{dir})
+		if len(got) != 1 || got[0] != dir+"/main.go" {
+			t.Errorf("--path %+q enumerated %+q, want only its own file", dir, got)
+		}
 	}
 }
 
