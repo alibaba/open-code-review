@@ -303,7 +303,9 @@ hunk 머리글 `@@ -x,y +m,n @@`에서 범위를 계산해야 합니다. 보통 
   "name": "file_find",
   "input": {
     "query_name": "UserService",
-    "case_sensitive": false
+    "case_sensitive": false,
+    "fuzzy": false,
+    "offset": 0
   }
 }
 ```
@@ -312,6 +314,8 @@ hunk 머리글 `@@ -x,y +m,n @@`에서 범위를 계산해야 합니다. 보통 
 | ---------------- | ------ | ------- | ------------------------------------------------------------------------------------------ |
 | `query_name`     | 예     | —       | 전체 경로가 아니라 각 파일의 **기본 이름**(마지막 `/` 뒤 부분)과 부분 문자열로 대조합니다. |
 | `case_sensitive` | 아니요 | `false` | 대소문자를 정확히 맞추려면 `true`로 설정합니다.                                            |
+| `fuzzy`          | 아니요 | `false` | 일반 검색에 관련 결과가 없을 때 `true`로 설정하면 근사 일치를 가까운 순으로 나열합니다.    |
+| `offset`         | 아니요 | `0`     | 건너뛸 일치 항목 수로, 다음 결과 페이지를 읽을 때 사용합니다.                              |
 
 리뷰에서는 `git ls-tree -r --name-only <ref>`로 선택한 쪽의 파일을 나열합니다. 기본값은 작업 공간 스냅샷 또는 해석된 대상 커밋입니다. 확장자가 없는 파일은 건너뛰되 `Makefile`, `Dockerfile`, `LICENSE`,
 `Vagrantfile`, `Containerfile`, `BUILD`, `WORKSPACE`는 예외입니다.
@@ -326,13 +330,15 @@ src/test/java/com/example/UserServiceTest.java
 src/main/java/com/example/internal/UserServiceImpl.java
 ```
 
-일치하는 파일이 없거나 `query_name`이 비어 있으면 `// The file was not found`라는
-문자열을 그대로 반환합니다.
+입력한 그대로의 `query_name`을 포함하는 파일 이름이 없으면 `_`, `-`, `.`, 공백, 대소문자를 무시하고 다시 검색하므로 `fileReader`로도 `file_reader.go`를 찾을 수 있으며, 이때 목록 뒤에 그 사실을 알리는 안내가 붙습니다. `case_sensitive`가 `true`이면 이 재검색을 건너뜁니다.
+
+일치하는 항목이 없거나 `query_name`이 비어 있으면 `// The file was not found`라는 문자열을 그대로 반환합니다. 비슷한 파일 이름이 있으면 그중 최대 5개가 `Closest file names (approximate, not matches):` 아래에 이어지고, `fuzzy: true`로 다시 시도하라는 힌트가 함께 붙습니다.
+
+`fuzzy: true`이면 목록 머리에 `Approximate matches for "<query>", closest first:`가 붙습니다. 근사 대조는 약간의 오타와 빠진 글자를 허용하고, 쿼리에 경로 구분자가 있으면 전체 경로를 비교하며, 세 글자보다 짧은 쿼리는 무시하고, 이미지, 미디어, 압축 파일 및 기타 바이너리 파일은 건너뜁니다.
 
 ### 제한 {#limits}
 
-최대 **100개**까지 반환하고 나머지는 조용히 잘립니다. 더 넓게 찾아야 한다면 모델이
-`code_search`로 넘어가야 합니다.
+호출당 최대 **100개**까지 반환합니다. 더 있으면 목록 뒤에 `Showing 1-100 of <total> matches.`와 다음 페이지를 위해 넘길 `offset`이 붙습니다. 보통은 `query_name`을 좁히는 편이 더 나은 다음 단계입니다. 더 넓게 찾아야 한다면 모델이 `code_search`로 넘어가야 합니다.
 
 ## `code_search` {#codesearch}
 

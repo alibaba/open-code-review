@@ -203,21 +203,19 @@ func (code *codeTools) execute(ctx context.Context, name string, args map[string
 			return observation, err
 		}
 		paths := slices.Sorted(maps.Keys(code.allowed[side]))
-		query, _ := args["query_name"].(string)
-		sensitive, _ := args["case_sensitive"].(bool)
-		matches, err := tool.MatchFileNames(ctx, paths, query, sensitive, 101, func(filePath string) bool { return code.allowed[side][filePath] })
+		query, err := tool.ParseFileFindQuery(args)
 		if err != nil {
 			return observation, err
 		}
-		if len(matches) > 100 {
+		result, err := tool.FindFiles(ctx, paths, query, 100, func(filePath string) bool { return code.allowed[side][filePath] })
+		if err != nil {
+			return observation, err
+		}
+		if next := result.Offset + len(result.Paths); next < result.Total {
 			observation.Truncated = true
-			observation.Continuation = "Narrow query_name to see more authorized files."
-			matches = matches[:100]
+			observation.Continuation = fmt.Sprintf("Call file_find again with the same arguments and offset: %d for more authorized files, or narrow query_name.", next)
 		}
-		observation.ReturnedContent = strings.Join(matches, "\n")
-		if len(matches) == 0 {
-			observation.ReturnedContent = "No authorized files returned."
-		}
+		observation.ReturnedContent = result.Listing(query, "No authorized files returned.")
 		return observation, nil
 	}
 	provider, ok := code.registry.Get(name)

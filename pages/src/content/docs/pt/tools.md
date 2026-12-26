@@ -350,15 +350,19 @@ Encontra arquivos no repositório pelo caminho relativo ao repositório ou por p
   "name": "file_find",
   "input": {
     "query_name": "UserService",
-    "case_sensitive": false
+    "case_sensitive": false,
+    "fuzzy": false,
+    "offset": 0
   }
 }
 ```
 
-| Campo            | Obrigatório | Padrão  | Observações                                                                                                     |
-| ---------------- | ----------- | ------- | --------------------------------------------------------------------------------------------------------------- |
-| `query_name`     | sim         | —       | Substring comparada com o **caminho relativo ao repositório** de cada arquivo (aceita os separadores `/` e `\`). |
-| `case_sensitive` | não         | `false` | Defina como `true` para diferenciar maiúsculas de minúsculas.                                                   |
+| Campo            | Obrigatório | Padrão  | Observações                                                                                                                                    |
+| ---------------- | ----------- | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `query_name`     | sim         | —       | Substring comparada com o **caminho relativo ao repositório** de cada arquivo (aceita os separadores `/` e `\`).                               |
+| `case_sensitive` | não         | `false` | Defina como `true` para diferenciar maiúsculas de minúsculas.                                                                                  |
+| `fuzzy`          | não         | `false` | Defina como `true` para listar correspondências aproximadas, das mais próximas primeiro, quando uma busca normal não encontrou nada relevante. |
+| `offset`         | não         | `0`     | Número de correspondências a pular, para ler a próxima página de resultados.                                                                   |
 
 Na revisão, `git ls-tree -r --name-only <ref>` lista os arquivos do lado selecionado. Por padrão, esse lado é o snapshot do workspace ou o commit de destino resolvido. Arquivos sem extensão são ignorados, exceto
 `Makefile`, `Dockerfile`, `LICENSE`, `Vagrantfile`, `Containerfile`,
@@ -374,12 +378,30 @@ src/test/java/com/example/UserServiceTest.java
 src/main/java/com/example/internal/UserServiceImpl.java
 ```
 
-Quando nenhum arquivo corresponde (ou `query_name` está em branco), a ferramenta retorna a
-string literal `// The file was not found`.
+Se nenhum nome de arquivo contiver `query_name` como foi escrito, a busca é
+repetida ignorando `_`, `-`, `.`, espaços e maiúsculas/minúsculas, de modo que
+`fileReader` também encontra `file_reader.go`; nesse caso, a lista é seguida de
+uma nota que informa isso. Essa nova tentativa não é feita quando
+`case_sensitive` é `true`.
+
+Quando nada corresponde (ou `query_name` está em branco), a ferramenta retorna a
+string literal `// The file was not found`. Se existirem nomes de arquivo
+semelhantes, até cinco deles aparecem em seguida sob
+`Closest file names (approximate, not matches):`, com uma dica para tentar
+novamente com `fuzzy: true`.
+
+Com `fuzzy: true`, a lista é encabeçada por
+`Approximate matches for "<query>", closest first:`. A correspondência
+aproximada tolera alguns erros de digitação e letras omitidas, compara o caminho
+completo quando a consulta contém um separador de caminho, ignora consultas com
+menos de três caracteres e pula imagens, mídia, arquivos compactados e outros
+arquivos binários.
 
 ### Limites {#limits-2}
 
-Retorna até **100** correspondências; o excedente é truncado em silêncio. Se o
+Retorna até **100** correspondências por chamada. Quando há mais, a lista é
+seguida de `Showing 1-100 of <total> matches.` e do `offset` a ser passado para
+a próxima página; refinar `query_name` costuma ser o melhor próximo passo. Se o
 modelo precisar de uma busca mais ampla, deve recorrer ao `code_search`.
 
 ## `code_search` {#codesearch}
