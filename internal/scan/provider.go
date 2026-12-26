@@ -23,6 +23,7 @@ import (
 	"github.com/alibaba/open-code-review/internal/diff"
 	"github.com/alibaba/open-code-review/internal/gitcmd"
 	"github.com/alibaba/open-code-review/internal/model"
+	"github.com/alibaba/open-code-review/internal/pathutil"
 )
 
 // binarySniffWindow is the number of leading bytes inspected to decide
@@ -363,11 +364,11 @@ func (p *Provider) filterByPaths(all []string) ([]string, error) {
 // the two apart. The result feeds exact matching, never folding, so a
 // resolved selector cannot also drag in a case-variant sibling.
 func (p *Provider) resolveSelector(want string) (string, error) {
-	root, err := filepath.EvalSymlinks(p.repoDir)
+	root, err := pathutil.CanonicalPath(p.repoDir)
 	if err != nil {
 		return "", err
 	}
-	real, err := filepath.EvalSymlinks(filepath.Join(root, filepath.FromSlash(want)))
+	real, err := pathutil.CanonicalPath(filepath.Join(root, filepath.FromSlash(want)))
 	if err != nil {
 		return "", err
 	}
@@ -381,7 +382,7 @@ func (p *Provider) resolveSelector(want string) (string, error) {
 	if rel == "." || rel == ".." || strings.HasPrefix(rel, "../") {
 		return rel, nil
 	}
-	// EvalSymlinks normalises case on Windows but not on macOS, where the
+	// CanonicalPath normalises case on Windows but not on macOS, where the
 	// on-disk spelling of every component still has to come from the
 	// directory listing.
 	resolved := ""
@@ -401,7 +402,7 @@ func (p *Provider) resolveSelector(want string) (string, error) {
 
 // onDiskName returns the name of the directory entry under dir that the
 // filesystem resolves as name, preferring an entry spelled exactly. The
-// listing is consulted because on macOS EvalSymlinks keeps the caller's case
+// listing is consulted because on macOS CanonicalPath keeps the caller's case
 // even where the filesystem matched a differently-cased entry.
 func onDiskName(dir, name string) (string, error) {
 	entries, err := os.ReadDir(dir)
