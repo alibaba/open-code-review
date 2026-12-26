@@ -1271,7 +1271,8 @@ func (m providerTUIModel) applyCreateCustomProvider() (tea.Model, tea.Cmd) {
 		return m, m.cpNameInput.Focus()
 	}
 
-	if m.existingCfg.CustomProviders == nil {
+	wasNil := m.existingCfg.CustomProviders == nil
+	if wasNil {
 		m.existingCfg.CustomProviders = make(map[string]ProviderEntry)
 	}
 
@@ -1287,6 +1288,10 @@ func (m providerTUIModel) applyCreateCustomProvider() (tea.Model, tea.Cmd) {
 	m.existingCfg.CustomProviders[r.provider] = entry
 
 	if err := saveConfig(m.configPath, m.existingCfg); err != nil {
+		delete(m.existingCfg.CustomProviders, r.provider)
+		if wasNil {
+			m.existingCfg.CustomProviders = nil
+		}
 		m.formError = fmt.Sprintf("failed to save: %v", err)
 		return m, nil
 	}
@@ -1411,15 +1416,19 @@ func (m *providerTUIModel) applyEditCustomProviderSave() error {
 	}
 	// Switching an entry to an ambient protocol drops the key it no longer uses,
 	// rather than leaving a live credential in a file nothing reads it from.
+	var edits []configEdit
 	if entry.Protocol == llm.ProtocolAnthropicBedrock {
 		entry.APIKey = ""
+		for _, field := range []string{"url", "api_key", "auth_header"} {
+			edits = append(edits, removeConfigKey("custom_providers", r.provider, field))
+		}
 	}
-	// If name changed, delete old key
 	if r.editTargetName != "" && r.editTargetName != r.provider {
 		if _, exists := m.existingCfg.CustomProviders[r.provider]; exists {
 			m.formError = fmt.Sprintf(`Provider "%s" already exists`, r.provider)
 			return fmt.Errorf("provider %q already exists", r.provider)
 		}
+		edits = append(edits, configEdit{path: []string{"custom_providers", r.editTargetName}, rename: r.provider})
 		delete(m.existingCfg.CustomProviders, r.editTargetName)
 		if m.existingCfg.Provider == r.editTargetName {
 			m.existingCfg.Provider = r.provider
@@ -1428,12 +1437,9 @@ func (m *providerTUIModel) applyEditCustomProviderSave() error {
 	}
 	m.existingCfg.CustomProviders[r.provider] = entry
 
-	if err := saveConfig(m.configPath, m.existingCfg); err != nil {
+	if err := saveConfig(m.configPath, m.existingCfg, edits...); err != nil {
 		m.formError = fmt.Sprintf("failed to save: %v", err)
-		if reloaded, reloadErr := loadOrCreateConfig(m.configPath); reloadErr == nil {
-			m.existingCfg = reloaded
-			m.customProviders = collectCustomProviders(reloaded)
-		} else {
+		if !m.reloadConfigAfterSaveFailure() {
 			m.existingCfg.CustomProviders = backupProviders
 			m.existingCfg.Provider = backupActiveProvider
 			m.existingCfg.Model = backupActiveModel
@@ -1574,16 +1580,10 @@ func (m providerTUIModel) updateDeleteConfirm(key string) (tea.Model, tea.Cmd) {
 			m.confirmingDelete = false
 			return m, nil
 		}
-		m.deletedProviders = append(m.deletedProviders, m.deleteTargetName)
-		newList := make([]customProviderListItem, 0, len(m.customProviders)-1)
-		newList = append(newList, m.customProviders[:m.deleteTargetIdx]...)
-		newList = append(newList, m.customProviders[m.deleteTargetIdx+1:]...)
-		m.customProviders = newList
-		if m.customIdx >= len(m.customProviders) && m.customIdx > 0 {
-			m.customIdx = len(m.customProviders) - 1
-		}
 		if m.existingCfg != nil {
-			if m.existingCfg.CustomProviders != nil {
+			entry, exists := m.existingCfg.CustomProviders[m.deleteTargetName]
+			active, model := m.existingCfg.Provider, m.existingCfg.Model
+			if exists {
 				delete(m.existingCfg.CustomProviders, m.deleteTargetName)
 			}
 			if m.existingCfg.Provider == m.deleteTargetName {
@@ -1592,15 +1592,25 @@ func (m providerTUIModel) updateDeleteConfirm(key string) (tea.Model, tea.Cmd) {
 			}
 			if m.configPath != "" {
 				if err := saveConfig(m.configPath, m.existingCfg); err != nil {
-					if reloaded, reloadErr := loadOrCreateConfig(m.configPath); reloadErr == nil {
-						m.existingCfg = reloaded
-						m.customProviders = collectCustomProviders(reloaded)
+					if !m.reloadConfigAfterSaveFailure() {
+						if exists {
+							m.existingCfg.CustomProviders[m.deleteTargetName] = entry
+						}
+						m.existingCfg.Provider, m.existingCfg.Model = active, model
 					}
 					m.formError = fmt.Sprintf("failed to save: %v", err)
 					m.confirmingDelete = false
 					return m, nil
 				}
 			}
+		}
+		m.deletedProviders = append(m.deletedProviders, m.deleteTargetName)
+		newList := make([]customProviderListItem, 0, len(m.customProviders)-1)
+		newList = append(newList, m.customProviders[:m.deleteTargetIdx]...)
+		newList = append(newList, m.customProviders[m.deleteTargetIdx+1:]...)
+		m.customProviders = newList
+		if m.customIdx >= len(m.customProviders) && m.customIdx > 0 {
+			m.customIdx = len(m.customProviders) - 1
 		}
 		m.savedInSession = true
 		m.confirmingDelete = false
@@ -1733,6 +1743,27 @@ func (m *providerTUIModel) adjustModelIdxAfterDelete() {
 	}
 }
 
+// Keep the last successful document as a fallback when a failed save
+// cannot be reloaded. In particular, an empty entry is not a missing entry.
+func (cfg *Config) reloadAfterFailedSave(path string) (*Config, error) {
+	reloaded, err := loadOrCreateConfig(path)
+	if err != nil {
+		if cfg == nil || cfg.editSource == nil {
+			return nil, err
+		}
+		reloaded = &Config{}
+		if err := json.Unmarshal(cfg.editSource, reloaded); err != nil {
+			return nil, err
+		}
+		reloaded.editSource = cfg.editSource
+	}
+	if cfg == nil {
+		return reloaded, nil
+	}
+	*cfg = *reloaded
+	return cfg, nil
+}
+
 // reloadConfigAfterSaveFailure reloads on-disk config and refreshes derived
 // provider TUI state so the UI matches persisted data after a failed save.
 // Returns false when reload could not run (e.g. missing/invalid config path).
@@ -1740,7 +1771,7 @@ func (m *providerTUIModel) reloadConfigAfterSaveFailure() bool {
 	if m.configPath == "" {
 		return false
 	}
-	reloaded, err := loadOrCreateConfig(m.configPath)
+	reloaded, err := m.existingCfg.reloadAfterFailedSave(m.configPath)
 	if err != nil {
 		return false
 	}
@@ -2826,7 +2857,7 @@ func (m *modelTUIModel) reloadConfigAfterSaveFailure() bool {
 	if m.configPath == "" {
 		return false
 	}
-	reloaded, err := loadOrCreateConfig(m.configPath)
+	reloaded, err := m.existingCfg.reloadAfterFailedSave(m.configPath)
 	if err != nil {
 		return false
 	}
