@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"sync/atomic"
@@ -751,6 +752,17 @@ func TestHTTPClientWithHeaderTimeout(t *testing.T) {
 	// Must be a clone, not the shared http.DefaultTransport (which we must not mutate).
 	if def, ok := http.DefaultTransport.(*http.Transport); ok && tr == def {
 		t.Fatal("returned the shared http.DefaultTransport instead of a clone")
+	}
+
+	// A timeout whose margin addition would overflow saturates instead of
+	// wrapping negative (which would expire immediately).
+	huge := httpClientWithHeaderTimeout(time.Duration(math.MaxInt64))
+	htr, ok := huge.Transport.(*http.Transport)
+	if !ok {
+		t.Fatalf("Transport = %T, want *http.Transport", huge.Transport)
+	}
+	if htr.ResponseHeaderTimeout <= 0 {
+		t.Fatalf("ResponseHeaderTimeout = %v, want positive", htr.ResponseHeaderTimeout)
 	}
 
 	// timeout <= 0 means no cap: ResponseHeaderTimeout must stay unset (0), not

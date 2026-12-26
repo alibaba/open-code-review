@@ -17,6 +17,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"math"
 	"net/http"
 	"os"
 	"strings"
@@ -66,7 +67,13 @@ var httpClientWithHeaderTimeout = func(timeout time.Duration) *http.Client {
 	}
 	t = t.Clone()
 	if timeout > 0 {
-		t.ResponseHeaderTimeout = timeout + responseHeaderTimeoutMargin
+		header := timeout + responseHeaderTimeoutMargin
+		if header < timeout {
+			// The margin addition overflowed; saturating keeps a huge timeout
+			// from turning into a negative, immediately-expiring header timeout.
+			header = math.MaxInt64
+		}
+		t.ResponseHeaderTimeout = header
 	}
 	return &http.Client{Transport: t}
 }
