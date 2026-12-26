@@ -806,14 +806,14 @@ async function resolveSessionCwd(ctx: V2Context, sessionID: string): Promise<str
   try {
     const session = await ctx.session.get({ sessionID })
     const record = typeof session === "object" && session !== null ? (session as Record<string, unknown>) : undefined
-    const direct = typeof record?.directory === "string" ? (record.directory as string) : undefined
-    if (direct) return direct
     const location = typeof record?.location === "object" && record.location !== null
       ? (record.location as Record<string, unknown>)
       : undefined
-    const directory = typeof location?.directory === "string" ? (location.directory as string) : undefined
+    const direct = typeof record?.directory === "string" ? (record.directory as string) : undefined
+    const nested = typeof location?.directory === "string" ? (location.directory as string) : undefined
+    const directory = direct || nested
     if (directory) {
-      const subpath = typeof record?.subpath === "string" && record.subpath.length > 0 ? (record.subpath as string) : undefined
+      const subpath = typeof record?.subpath === "string" && record.subpath.length > 0 ? record.subpath : undefined
       return subpath ? join(directory, subpath) : directory
     }
   } catch {
