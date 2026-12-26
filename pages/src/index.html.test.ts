@@ -66,12 +66,12 @@ describe('index.html critical CSS', () => {
       },
     },
     {
-      // Critical CSS is pointless while the browser is still blocked on two CDN
-      // round-trips, so the links must not be render-blocking.
-      name: 'loads both CDN stylesheets without blocking first paint',
+      // Critical CSS is pointless while the browser is still blocked on a CDN
+      // round-trip, so the link must not be render-blocking.
+      name: 'loads the CDN stylesheet without blocking first paint',
       assert: () => {
         const links = headBeforeNoscript.match(/<link[^>]*rel="stylesheet"[^>]*>/g) ?? [];
-        expect(links).toHaveLength(2);
+        expect(links).toHaveLength(1);
         for (const link of links) {
           expect(link).toMatch(/media="print"/);
           expect(link).toMatch(/onload="this\.media='all'"/);
@@ -79,13 +79,12 @@ describe('index.html critical CSS', () => {
       },
     },
     {
-      // The onload swap cannot run with scripting off, so without these the
-      // no-JS experience would lose fonts and icons entirely.
+      // The onload swap cannot run with scripting off, so without this copy
+      // the no-JS experience would lose its fonts entirely.
       name: 'falls back to blocking stylesheets when scripting is off',
       assert: () => {
         const noscript = markup.match(/<noscript>([\s\S]*?)<\/noscript>/)?.[1] ?? '';
         expect(noscript).toContain('fonts.googleapis.com');
-        expect(noscript).toContain('font-awesome');
         expect(noscript).not.toMatch(/media="print"/);
       },
     },
