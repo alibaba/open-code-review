@@ -61,7 +61,8 @@ func StartServer(addr, openMode string) error {
 	handler := securityHeaders(guarded)
 
 	srv := &http.Server{
-		Handler: handler,
+		Handler:           handler,
+		ReadHeaderTimeout: 10 * time.Second,
 	}
 
 	// Bind before printing or opening anything: once Listen returns, early
