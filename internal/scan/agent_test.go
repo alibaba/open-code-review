@@ -54,6 +54,39 @@ func makeTemplateWithFullScan() template.ScanTemplate {
 	}
 }
 
+func TestRunReleasesSessionAfterSetupFailure(t *testing.T) {
+	t.Setenv("OCR_HOME", t.TempDir())
+	repoDir := initTestRepo(t)
+	writeFile(t, repoDir, "main.go", []byte("package main\n"))
+	gitCommit(t, repoDir, "initial file")
+
+	for _, tc := range []struct {
+		name string
+		args Args
+		want string
+	}{
+		{"missing template", Args{}, "MAIN_TASK is missing"},
+		{"missing selector", Args{Template: makeTemplateWithFullScan(), Paths: []string{"missing.go"}}, "enumerate files:"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			args := tc.args
+			args.RepoDir = repoDir
+			a := NewAgent(args)
+			t.Cleanup(func() { session.CloseWithoutFinalize(a.Session()) })
+			if _, err := a.Run(t.Context()); err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("Run error = %v, want %q", err, tc.want)
+			}
+			summary, err := session.LoadSummary(repoDir, a.SessionID())
+			if err != nil {
+				t.Fatalf("LoadSummary: %v", err)
+			}
+			if summary.Running || !summary.Aborted {
+				t.Errorf("failed scan: Running = %t, Aborted = %t; want false, true", summary.Running, summary.Aborted)
+			}
+		})
+	}
+}
+
 func TestFormatPlanGuidance_FullJSON(t *testing.T) {
 	raw := "```json\n" + `{
   "summary": "this file orchestrates X.",
@@ -260,7 +293,7 @@ func TestRenderMessages(t *testing.T) {
 
 	it := model.ScanItem{
 		Path:    "internal/foo/bar.go",
-		Content: "package foo\n\nfunc Bar() {}\n",
+		Content: "package foo\n\nconst text = \"{{requirement_background}}\"\n",
 	}
 	msgs := a.renderMessages(it, "rule-text", "(no pre-scan plan; review the entire file as usual)")
 
@@ -279,7 +312,7 @@ func TestRenderMessages(t *testing.T) {
 		"date":     "date=2026-06-09 10:00",
 		"siblings": "siblings=[" + changeFilesScanLiteral + "]",
 		"bg":       "bg=ticket-123",
-		"content":  "<content>\npackage foo\n\nfunc Bar() {}\n\n</content>",
+		"content":  "<content>\n" + it.Content + "\n</content>",
 	}
 	for label, want := range checks {
 		if !strings.Contains(userText, want) {

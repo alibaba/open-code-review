@@ -64,6 +64,7 @@ export OTEL_EXPORTER_OTLP_ENDPOINT=localhost:4317   # implies exporter=otlp
 export OTEL_EXPORTER_OTLP_PROTOCOL=grpc             # default; http/protobuf and http/json
                                                     # are also supported
 export OTEL_SERVICE_NAME=open-code-review-prod      # optional; default: open-code-review
+# export OTEL_METRICS_EXPORTER=none                 # uncomment to export traces only
 export OCR_CONTENT_LOGGING=0                        # reserved / currently a no-op (see Content logging)
 ```
 
@@ -110,9 +111,9 @@ gRPC에는 URL 경로가 없으므로 이 이야기는 HTTP 프로토콜에만 �
 review.run
 ├── diff.parse
 ├── event.review.started                   (decision-point event)
-├── event.grouping.skipped                 (when the change set is below the grouping thresholds)
+├── event.grouping.skipped                 (when grouping is decided locally)
 ├── subtask.execute.group.<group-key1>
-│   ├── event.plan.skipped                 (when changes are below both thresholds)
+│   ├── event.plan.skipped                 (when --plan is enabled but skipped for this group)
 │   ├── event.plan.failed                  (when plan phase errored)
 │   ├── event.token.threshold.exceeded     (when prompt > 80% of max_tokens)
 │   ├── main.loop                          (one span per review round)
@@ -143,7 +144,7 @@ review.run
 | `llm.request` | `llm.model`, `llm.duration_ms`, `llm.total_tokens`, `llm.status` |
 | `tool.execute.<tool-name>` | `tool.name`, `tool.duration_ms`, `tool.status` |
 | `event.review.started` | `file.count`, `review.count`, `repo.dir` |
-| `event.review.skipped` | `reason`(`too_large` / `deleted` / `no_supported_files`), `file.count`, `too_large.count` |
+| `event.review.skipped` | `reason`(`too_large` / `snapshot_size_limit` / `deleted` / `no_supported_files`), `file.count`, `too_large.count`(토큰 한도 초과), `not_captured.count`(워크스페이스 스냅샷 생성 시 크기 제한 초과) |
 | `event.grouping.skipped` | `strategy`, `file.count`, `lines.changed`, `threshold.files`, `threshold.lines` |
 | `event.plan.skipped` | `group.label`, `group.file_count`, `lines.changed`, `lines.changed.max_file`, `threshold`, `threshold.group` |
 | `event.plan.failed` | `group.label`, `message` |
@@ -175,9 +176,9 @@ OCR은 OTel 미터로 수치 메트릭을 기록합니다. 컬렉터가 뒷단�
 |---|---|
 | `review.started` | diff를 다 읽어 리뷰할 파일이 몇 개인지 알게 됐습니다. |
 | `no.files.changed` | diff를 풀어 보니 파일이 하나도 없었습니다. |
-| `review.skipped` | 선택 결과 리뷰할 파일이 남지 않았습니다. `reason`은 `too_large`, `deleted`, `no_supported_files` 중 하나입니다. |
-| `grouping.skipped` | 변경 집합의 파일 수가 `GROUPING_MIN_FILES`보다 적어 그룹화 호출을 건너뛰었습니다. `strategy`는 `bundle_all`(변경량이 `GROUPING_BUNDLE_LINE_THRESHOLD`보다 적어 전체 파일을 한 그룹으로) 또는 `per_file`(그 값 이상이라 파일당 그룹 하나)입니다. 파일이 하나뿐인 변경 집합은 임계값과 무관하게 나눌 것이 없으므로 항상 `per_file`이며, 여기에만 기록되고 터미널에는 출력되지 않습니다. |
-| `plan.skipped` | 그룹이 plan 임계값 둘 다에 못 미쳤습니다. 가장 큰 파일의 변경이 `PLAN_MODE_LINE_THRESHOLD`보다 적고, (파일이 2개 이상인 그룹이라면) 합계도 `PLAN_MODE_GROUP_LINE_THRESHOLD`보다 적은 경우입니다. |
+| `review.skipped` | 선택 결과 리뷰할 파일이 남지 않았습니다. 토큰 한도 초과와 스냅샷 크기 제한 초과가 모두 발생하면 `reason`에는 `too_large`가 우선 표시됩니다. 두 사유의 파일 수는 따로 집계합니다. |
+| `grouping.skipped` | 로컬에서 그룹화했습니다. `strategy`는 `bundle_all`, `per_file` 또는 혼합 그룹의 경우 `local`입니다. 단일 파일은 항상 `per_file`이며 터미널에 출력하지 않습니다. |
+| `plan.skipped` | `--plan`으로 계획 수립을 켰지만 이 그룹에서는 건너뛰었습니다. |
 | `plan.failed` | plan 단계에서 오류가 나 main 루프가 계획 없이 돌았습니다. |
 | `token.threshold.exceeded` | 프롬프트 토큰이 `MAX_TOKENS`(입력 상한)의 80%를 넘어 그룹을 건너뛰었습니다. |
 | `subtask.error` | 그룹별 서브태스크에서 오류가 났습니다. 스팬 상태 `Error`와 함께 나옵니다. |
@@ -200,9 +201,12 @@ LLM에 무엇을 보내고 무엇을 받았는지 들여다봐야 한다면
 [세션 뷰어](../viewer/)가 읽는 로컬 JSONL 기록을 쓰세요. 이 기록은 전부
 `~/.opencodereview/` 아래 디스크에만 있고 컬렉터로는 결코 보내지 않습니다.
 
-더 깊은 디버깅이 필요하면 `OCR_RAW_LOGGING=1`을 설정하세요. 모든 LLM 호출의
-원시 요청과 응답이 `~/.opencodereview/raw/`에 기록되어 세션 기록보다 더 자세한
-디버깅 정보를 제공합니다. 기본값은 꺼짐입니다.
+`OCR_RAW_LOGGING=1`을 설정하면 LLM에 HTTP 요청을 보낼 때마다 JSONL에 한 줄씩 기록됩니다. SDK의 재시도도 각각 한 줄로 기록됩니다.
+파일은 OCR 저장 디렉터리(기본값 `~/.opencodereview`) 아래의 `raw/<encoded-repo>/<session-id>.jsonl`에 저장됩니다.
+`raw/*/*.jsonl`을 수집하면 `ocr review --analysis`가 보낸 분석 요청도 함께 수집됩니다.
+`task_type`으로 필터링할 때 분석의 주 요청은 `analysis_task`, 리뷰의 주 요청은 `main_task`입니다. 문맥 압축 요청은 두 경우 모두 `memory_compression_task`입니다.
+
+원시 로그 기록은 기본적으로 꺼져 있습니다.
 스트리밍 출력을 켜면 캡처가 응답 본문을 모두 읽은 뒤에 나머지 처리로 넘깁니다.
 캡처는 헤더를 마스킹하지만 요청과 응답 본문은 그대로 기록합니다.
 

@@ -7,6 +7,7 @@ package telemetry
 
 import (
 	"encoding/json"
+	"github.com/alibaba/open-code-review/internal/ocrhome"
 	"os"
 	"path/filepath"
 )
@@ -26,6 +27,7 @@ type Config struct {
 	OTLPEndpoint string // OTLP collector address (grpc/http)
 	OTLPProtocol string // "grpc", "http/protobuf", "http/json"
 	ContentLog   bool   // Include prompt/response content in log events
+	NoMetrics    bool   // OTEL_METRICS_EXPORTER=none: export traces only
 }
 
 // DefaultConfig returns a disabled default configuration.
@@ -55,6 +57,9 @@ func resolveEnv(cfg *Config) {
 	}
 	if v := os.Getenv("OTEL_EXPORTER_OTLP_PROTOCOL"); v != "" {
 		cfg.OTLPProtocol = v
+	}
+	if os.Getenv("OTEL_METRICS_EXPORTER") == "none" {
+		cfg.NoMetrics = true
 	}
 	if os.Getenv("OCR_CONTENT_LOGGING") == "1" {
 		cfg.ContentLog = true
@@ -126,9 +131,9 @@ func ResolveConfig(configPath string) Config {
 
 // HomeConfigPath returns the default path to ~/.opencodereview/config.json.
 func HomeConfigPath() string {
-	home, err := os.UserHomeDir()
+	home, err := ocrhome.Dir()
 	if err != nil {
 		return ""
 	}
-	return filepath.Join(home, ".opencodereview", "config.json")
+	return filepath.Join(home, "config.json")
 }

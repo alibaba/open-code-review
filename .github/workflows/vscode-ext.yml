@@ -3,6 +3,7 @@ name: VS Code Extension
 on:
   pull_request:
     branches: [main]
+    types: [opened, synchronize, reopened, closed]
     paths:
       - 'extensions/vscode/**'
       # The webview source lives in extensions/frontend and is built into the
@@ -20,6 +21,7 @@ concurrency:
 
 jobs:
   check:
+    if: github.event.action != 'closed'
     runs-on: self-hosted
     timeout-minutes: 10
     container:

@@ -276,7 +276,7 @@ func runSessionList() error {
 	if err != nil {
 		return err
 	}
-	summaries, err := session.ListSessions(resolvedRepo)
+	summaries, err := session.ListSessionsCached(resolvedRepo)
 	if err != nil {
 		return fmt.Errorf("list sessions: %w", err)
 	}
@@ -438,7 +438,8 @@ func runSessionCompare(beforeID, afterID string) error {
 	if err != nil {
 		return fmt.Errorf("load session %q: %w", afterID, err)
 	}
-	result := session.Compare(beforeComments, afterComments, afterSummary.RunManifest)
+	result := session.Compare(beforeComments, afterComments,
+		session.ComparisonManifest(afterSummary.RunManifest, afterSummary.Legacy, afterSummary.Running, afterSummary.Aborted))
 
 	if sessionCompareJSON {
 		payload := struct {
@@ -680,9 +681,10 @@ func confirmDeletion(cmd *cobra.Command) (bool, error) {
 }
 
 // resolveWorkingDirForSession accepts an explicit --repo flag value and falls
-// back to the current working directory. Unlike resolveRepoDir it does not
-// require the target to be a git repository, so users can inspect sessions
-// even after archiving a checkout.
+// back to the current working directory. Like resolveRepoDir it accepts a
+// plain non-git directory, but it never anchors to the git top level and also
+// stays usable when git cannot read the repository at all, so users can
+// inspect sessions even after archiving a checkout.
 func resolveWorkingDirForSession(input string) (string, error) {
 	dir, _, err := resolveWorkingDir(input, false)
 	if err != nil {
@@ -836,6 +838,9 @@ func describeFiles(s session.Summary) string {
 }
 
 func describeStatus(s session.Summary) string {
+	if s.Running {
+		return "running"
+	}
 	if s.Aborted {
 		return "aborted"
 	}

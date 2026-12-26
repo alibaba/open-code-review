@@ -5,25 +5,27 @@ on:
     branches: [main]
     paths: &helper-paths
       - 'skills/open-code-review/scripts/**'
-      - 'plugins/open-code-review/skills/open-code-review/scripts/**'
-      - 'plugins/open-code-review/skills/open-code-review/SKILL.md'
+      - 'plugins/open-code-review/codex/skills/open-code-review/scripts/**'
+      - 'plugins/open-code-review/codex/skills/open-code-review/SKILL.md'
       - '.agents/plugins/marketplace.json'
-      - 'plugins/open-code-review/.codex-plugin/plugin.json'
+      - 'plugins/open-code-review/codex/.codex-plugin/plugin.json'
       - 'scripts/github-actions/test_review_pr.py'
       - '.github/workflows/pr-helper.yml'
   pull_request:
     branches: [main]
+    types: [opened, synchronize, reopened, closed]
     paths: *helper-paths
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
   installed-pr-helper:
+    if: github.event.action != 'closed'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

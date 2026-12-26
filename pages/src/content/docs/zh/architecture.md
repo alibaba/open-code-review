@@ -14,8 +14,8 @@ flowchart TD
     A["<b>ocr review</b>"]
     B["<b>bootstrap</b><br/><span style='font-size:0.85em'>Resolve LLM endpoint (config → env → rc files)<br/>Load template, tool registry, system rules</span>"]
     C["<b>diff provider</b><br/><span style='font-size:0.85em'>git diff / ls-files / show — produce []model.Diff<br/>Modes: Workspace · Commit · Range</span>"]
-    D["<b>filter & rules</b><br/><span style='font-size:0.85em'>5-gate filter (selection.go) — drop binaries,<br/>excluded paths, unsupported extensions. Pick rule per file.</span>"]
-    D2["<b>semantic grouping</b><br/><span style='font-size:0.85em'>One LLM call over file metadata — bundle related<br/>files into groups (max 10 files each)</span>"]
+    D["<b>filter & rules</b><br/><span style='font-size:0.85em'>6-gate filter (selection.go) — drop binaries, secret paths,<br/>excluded paths, unsupported extensions. Pick rule per file.</span>"]
+    D2["<b>语义文件分组</b><br/><span style='font-size:0.85em'>本地分组，或结合变更线索请求模型一次<br/>每组最多 10 个文件</span>"]
     E["<b>subtask dispatch</b><br/><span style='font-size:0.85em'>For every group in parallel (concurrency=N):<br/>Plan phase (optional) → Main loop × rounds → Comments</span>"]
     F["<b>output writer</b><br/><span style='font-size:0.85em'>Synchronous line-resolution & review-filter; renders text<br/>or JSON depending on --format / --audience.</span>"]
 
@@ -47,7 +47,7 @@ flowchart TD
 
 untracked 文件从磁盘读取并作为整文件新增处理，以便 commit 前评审。
 
-## 五重门文件过滤
+## 六重门文件过滤
 
 diff 加载后，每个文件经过
 [`whyExcluded`](https://github.com/alibaba/open-code-review/blob/main/internal/agent/selection.go)。
@@ -55,6 +55,7 @@ diff 加载后，每个文件经过
 
 ```
 binary          — file is binary
+secret_exclude  — path matches a built-in secret pattern (.env, id_rsa, …)
 user_exclude    — matched a pattern in your `exclude` list
 unsupported_ext — extension is not in supported_file_types.json
 default_path    — matched a built-in test-file exclude pattern
@@ -65,11 +66,14 @@ default_path    — matched a built-in test-file exclude pattern
 文件，`too_large` 用于仅 diff 本身就超过 `max_tokens` 80% 的文件。各门按以下顺序执行：
 
 1. `binary`——二进制文件先被丢弃。
-2. `user_exclude`——你项目的 `exclude` 总是优先。
-3. `user_include`——若配置了 include 模式**且**文件匹配其一，立即保留
+2. `secret_exclude`——新旧路径中任一路径匹配内置**密钥路径**防护
+   （`.env`、`id_rsa`、`.netrc`……）。与 `provider_directory` 一样，
+   任何 `include` 规则都无法把它带回。
+3. `user_exclude`——你项目的 `exclude` 总是优先。
+4. `user_include`——若配置了 include 模式**且**文件匹配其一，立即保留
    （返回空），绕过下面的 `unsupported_ext` 和 `default_path` 门。
-4. `unsupported_ext` 按扩展名白名单过滤。
-5. `default_path` 是最后一道门：匹配内置**测试文件**排除模式
+5. `unsupported_ext` 按扩展名白名单过滤。
+6. `default_path` 是最后一道门：匹配内置**测试文件**排除模式
    （`**/*_test.go`、`**/*.test.{js,jsx,ts,tsx}`、`**/__tests__/**`、
    `**/*_test.py`、`**/*_spec.rb`、`**/*.test.ets`……）。每个模式都以
    `**/` 作为根前缀。
@@ -89,18 +93,11 @@ per-file 过滤，并由 `default_path` 排除：`vendor/pkg/x.go` 报告为
 
 ## 语义文件分组
 
-过滤之后，OCR 先做一次 `GROUPING_TASK` LLM 调用（`internal/agent/grouping.go`），
-只把**文件元数据**（路径、状态、`+`/`-` 行数）发给模型——不含 diff 内容——请它
-把语义相关的文件聚成一组，一起评审。通常会归为一组的文件包括：同一模块 / 特性、
-存在生产者/消费者关系（接口与实现）、同一资源的 i18n / 配置变体、以及同目录下
-协作完成同一件事的文件。
+`groupDiffs` 直接分发单个文件。入选文件有两个或更多时，OCR 根据文件路径和 diff 内容识别实现与测试、头文件与源码的配对关系，以及显式文件引用和跨文件共同变更的标识符。
 
-约束与兜底：
+默认情况下，OCR 在本地对 2–3 个文件分组。增删合计不足 200 行时通常合并评审；达到 200 行时，保留强关联文件组，其余文件分别评审。待评审文件至少有 4 个且本地无法确定分组时，`GROUPING_TASK` 最多发送一次请求，提供完整的文件编号列表和可选的变更线索，不发送补丁正文。
 
-- 每个文件恰好属于一个组；单个组最多 `maxFilesPerGroup = 10` 个文件。
-- 一组 diff 的合计 token 超过限制时，该组被拆成单文件组
-  （`enforceGroupTokenBudget`）。
-- 分组调用失败、返回空或只有 1 个文件时，退化为**每文件一组**的分发方式。
+模型调用一次 `submit_review_groups`，提交失败则使用本地方案。每个文件恰好归属一组。`groupingAnalysis.validate` 仅在超过每组 10 个文件或预估提示词预算时拆分模型提案。
 
 ## 每组子任务：plan + main
 
@@ -111,27 +108,7 @@ per-file 过滤，并由 `default_path` 排除：`vendor/pkg/x.go` 报告为
 
 ### 阶段 1——Plan（可选）
 
-```go
-// template.PlanRequired(fileCount, totalChanged, maxFileChanged)
-PlanModeLineThreshold      = 50    // 组内单文件最大变更行数
-PlanModeGroupLineThreshold = 100   // 多文件组的合计变更行数
-
-if maxFileChanged >= 50                      { run plan }   // 单文件大改
-if fileCount >= 2 && totalChanged >= 100     { run plan }   // 多个中等改动
-otherwise                                    { skip plan }
-```
-
-两个阈值协同工作：`PLAN_MODE_LINE_THRESHOLD` 看组内最大的那个文件，
-`PLAN_MODE_GROUP_LINE_THRESHOLD` 看整组的合计变更量；后者故意取更大的值，
-以免 plan 阶段变成无条件执行。
-
-对小 diff，plan 只会增加延迟、没有价值，因此被静默跳过，main 循环直接运行。对较大
-diff，OCR 做一次**单次** `PLAN_TASK` LLM 调用——不发送 `Tools` 字段，因此模型
-在 plan 期间不能调用工具。只读工具子集（`code_search`、`file_read`、`file_read_diff`、
-`file_find`——由 `task_template.json` 中的 `PLAN_TASK.tool_references` 选择）作为纯文本
-通过 `{{plan_tools}}` 占位符（由 `formatToolDefs` 渲染）嵌入，
-让模型知道后续可用什么。模型返回一份清单，作为 main prompt 中的
-`{{plan_guidance}}`。
+评审规划默认关闭。使用 `ocr review --plan` 后，OCR 会按组判断是否需要规划，并非每个评审组都会执行规划。该选项仅对本次评审生效。
 
 ### 阶段 2——main 循环（多轮）
 
@@ -259,7 +236,7 @@ if countMessagesTokens(messages) > tokenLimit {
 
 第二个检查在 `selectFiles` 中运行：若 diff 单独超过 `MAX_TOKENS` 的 80 %，
 它在分组与分发发生之前就被过滤掉，并报告为 `too_large`。第三道守卫在分组内部
-运行——见上文的 `enforceGroupTokenBudget`。
+运行——见上文的 `groupingAnalysis.validate`。
 
 ## 模板与占位符
 
@@ -284,7 +261,7 @@ if countMessagesTokens(messages) > tokenLimit {
 | `{{system_rule}}` | 从四层链解析出的规则正文。 |
 | `{{change_files}}` | 本次变更中**不属于当前组**的其他文件的状态 + 路径。 |
 | `{{diffs}}` | 当前组内所有文件的 diff，逐个包在 `<file>` 元素中，整体放在 `<review_files>` 里。 |
-| `{{file_list}}` | （仅 `GROUPING_TASK`）变更文件的元数据清单：路径、状态、`+`/`-` 行数。 |
+| `{{file_list}}` | 带编号的路径、状态和 `+/-` 行数。可选提示包括文件关系、符号名和配置键名，不包含配置值。 |
 | `{{plan_guidance}}` | plan 阶段的输出，plan 被跳过时移除。 |
 | `{{confirmed_comments}}` | 前几轮已确认的发现；第 1 轮为空并被移除。 |
 | `{{plan_tools}}` | plan 阶段工具定义的纯文本（由 `formatToolDefs` 渲染），用于 `PLAN_TASK` system prompt。 |
