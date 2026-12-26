@@ -128,6 +128,25 @@ func TestSetConfigValueTimeoutRejectsInvalidValues(t *testing.T) {
 	}
 }
 
+func TestSetConfigValueTimeoutRoundTrip(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.json")
+	cfg := &Config{}
+	if err := setConfigValue(cfg, "timeout", "30"); err != nil {
+		t.Fatalf("setConfigValue: %v", err)
+	}
+
+	if err := saveConfig(path, cfg); err != nil {
+		t.Fatalf("saveConfig: %v", err)
+	}
+	loaded, err := LoadAppConfig(path)
+	if err != nil {
+		t.Fatalf("LoadAppConfig: %v", err)
+	}
+	if loaded.Timeout == nil || *loaded.Timeout != 30 {
+		t.Fatalf("Timeout = %v, want 30", loaded.Timeout)
+	}
+}
+
 func TestMaxTokensConfigRoundTrip(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.json")
 	cfg := &Config{MaxTokens: 200000}
