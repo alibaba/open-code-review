@@ -82,7 +82,7 @@ func unsetConfigValue(cfg *Config, source []byte, key unsetKey) (unsetResult, er
 		return unsetResult{config: cfg, message: "Cleared effort; using the default medium preset."}, nil
 	case "timeout":
 		cfg.Timeout = nil
-		return unsetResult{config: cfg, message: "Cleared timeout; using the default 15 minutes per round."}, nil
+		return unsetResult{config: cfg, message: fmt.Sprintf("Cleared timeout; using the default %d minutes per round.", defaultConcurrentTaskTimeout)}, nil
 	case "llm", "providers":
 		return unsetAuxiliaryField(cfg, source, key)
 	case "custom_providers":
