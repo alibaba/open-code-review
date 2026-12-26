@@ -411,6 +411,7 @@ relativa de correspondência:
 | `**/*.{hs,lhs}`                     | `haskell.md`: código-fonte Haskell.                                                                   |
 | `**/*.{nim,nims,nimble}`            | `nim.md`: código-fonte e manifestos de pacote Nim.                                                    |
 | `**/*.swift`                        | `swift.md`: código-fonte Swift.                                                                       |
+| `**/*.dart`                         | `dart.md`: código-fonte Dart e Flutter.                                                               |
 | `**/*.nu`                                       | `nushell.md`: scripts Nushell.                                                                        |
 | `**/*.elm`                                      | `elm.md`: código-fonte Elm.                                                                           |
 | `**/*.{jsonnet,libsonnet}`                      | `jsonnet.md`: templates e bibliotecas de configuração Jsonnet.                                        |
