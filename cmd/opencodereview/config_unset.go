@@ -83,15 +83,30 @@ func unsetConfigValue(cfg *Config, source []byte, key unsetKey) (unsetResult, er
 	case "llm", "providers":
 		return unsetAuxiliaryField(cfg, source, key)
 	case "custom_providers":
-		// Whole-name deletion predates field removal, and names can end in a field name.
-		if _, exact := cfg.CustomProviders[key.suffix]; !exact && strings.Contains(key.suffix, ".") {
-			return unsetAuxiliaryField(cfg, source, key)
-		}
-		wasActive, err := deleteCustomProvider(cfg, key.suffix)
+		name, err := llm.MatchProviderName(key.suffix, cfg.CustomProviders)
 		if err != nil {
 			return unsetResult{}, err
 		}
-		result := unsetResult{config: cfg, message: fmt.Sprintf("Deleted custom provider %q.", key.suffix)}
+		// Only an exact whole name takes precedence over a valid field path.
+		if dot := strings.LastIndexByte(key.suffix, '.'); dot >= 0 {
+			if _, found := cfg.CustomProviders[name]; !found {
+				return unsetAuxiliaryField(cfg, source, key)
+			}
+			if name != key.suffix && isAuxiliaryProviderField(key.suffix[dot+1:]) {
+				parent, err := cfg.providerKey(key.suffix[:dot])
+				if err != nil {
+					return unsetResult{}, err
+				}
+				if cfg.hasSavedProvider(parent) {
+					return unsetResult{}, fmt.Errorf("ambiguous key %q: use custom_providers.%s to delete the provider or providers.%s%s to clear the field", key.suffix, name, parent, key.suffix[dot:])
+				}
+			}
+		}
+		wasActive, err := deleteCustomProvider(cfg, name)
+		if err != nil {
+			return unsetResult{}, err
+		}
+		result := unsetResult{config: cfg, message: fmt.Sprintf("Deleted custom provider %q.", name)}
 		if wasActive {
 			result.warning = "[ocr] WARNING: active provider was deleted; 'provider' and 'model' have been cleared.\n" +
 				"[ocr] Run 'ocr config provider' to select a new provider."
@@ -119,24 +134,31 @@ func unsetAuxiliaryField(cfg *Config, source []byte, key unsetKey) (unsetResult,
 			return unsetResult{}, fmt.Errorf("invalid provider key %q: expected %s.<name>.<field>", section+"."+key.suffix, section)
 		}
 		name, field = key.suffix[:dot], key.suffix[dot+1:]
-		if err := validateProviderName(name); err != nil {
+	}
+	if section != "llm" {
+		if err := cfg.validateProviderName(name); err != nil {
+			return unsetResult{}, err
+		}
+		saved, err := cfg.providerKey(name)
+		if err != nil {
 			return unsetResult{}, err
 		}
 		entries := cfg.CustomProviders
-		if preset, ok := llm.LookupProvider(name); ok {
-			if section == "custom_providers" {
-				return unsetResult{}, fmt.Errorf("%q is a preset provider; use providers.%s.%s", name, preset.Name, field)
+		if _, ok := llm.LookupProvider(name); ok {
+			if section == "custom_providers" && isAuxiliaryProviderField(field) {
+				return unsetResult{}, fmt.Errorf("%q is a preset provider; use providers.%s.%s", name, saved, field)
 			}
 			entries = cfg.Providers
 		} else {
 			section = "custom_providers"
 		}
-		if _, exists := entries[name]; !exists {
+		if _, exists := entries[saved]; !exists {
 			if key.section == "custom_providers" {
 				return unsetResult{}, fmt.Errorf("custom provider %q not found", key.suffix)
 			}
 			return unsetResult{}, fmt.Errorf("provider %q not found", name)
 		}
+		name = saved
 	}
 	if !isAuxiliaryProviderField(field) {
 		return unsetResult{}, fmt.Errorf("cannot unset field %q: supported fields are %s", field, strings.Join(auxiliaryProviderFields, ", "))

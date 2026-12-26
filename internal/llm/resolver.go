@@ -103,7 +103,11 @@ func ResolveEndpointWithModelOverride(configPath, modelOverride string) (Resolve
 // provider selection. Otherwise it processes config, environment, then shell RC
 // strategies in priority order, finalizing the first complete endpoint.
 func ResolveEndpointWithOptions(configPath string, opts ResolveOptions) (ResolvedEndpoint, error) {
-	opts.Provider = strings.TrimSpace(opts.Provider)
+	// An exact legacy key can include spaces. Let the shared resolver try it
+	// before trimming, while treating a blank override as absent.
+	if strings.TrimSpace(opts.Provider) == "" {
+		opts.Provider = ""
+	}
 	opts.Model = strings.TrimSpace(opts.Model)
 
 	// The global env overrides are parsed before any strategy runs, even though
@@ -404,11 +408,22 @@ func tryOCRConfig(path string, opts ResolveOptions) (ResolvedEndpoint, bool, err
 		return ResolvedEndpoint{}, false, fmt.Errorf("parse config: %w", err)
 	}
 
+	active, err := ResolveProviderName(cfg.Provider, cfg.Providers, cfg.CustomProviders)
 	if opts.Provider != "" {
-		if opts.Provider != cfg.Provider {
+		selected, selectErr := ResolveProviderName(opts.Provider, cfg.Providers, cfg.CustomProviders)
+		if selectErr != nil {
+			return ResolvedEndpoint{}, false, selectErr
+		}
+		// An explicit selection can recover from an ambiguous active name,
+		// but must never inherit its top-level model.
+		if err != nil || selected != active {
 			cfg.Model = ""
 		}
-		cfg.Provider = opts.Provider
+		cfg.Provider = selected
+	} else if err != nil {
+		return ResolvedEndpoint{}, false, err
+	} else {
+		cfg.Provider = active
 	}
 	if cfg.Provider != "" {
 		return tryProviderConfig(cfg, opts.Model, opts.Context)

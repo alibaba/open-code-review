@@ -191,15 +191,31 @@ bloco descreve uma URL e um token, não tem onde colocar uma região ou um perfi
 e o bedrock não usa nenhum dos valores que ele traz, então a combinação é rejeitada
 em vez de ser aceita e ignorada.
 
+### Correspondência de nomes de provedores {#provider-name-matching}
+
+Leituras, seleção e edição de campos resolvem as chaves salvas na seção de provedores correspondente:
+
+- Uma chave com correspondência exata, incluindo maiúsculas/minúsculas, tem prioridade. Caso contrário, uma única correspondência sem diferenciar maiúsculas/minúsculas usa a chave salva e preserva sua grafia.
+- Sem correspondência salva, continuam valendo as regras de criação ou de nome não encontrado. As primeiras configurações salvas de um provedor embutido usam a grafia do registro (`openai`); um novo provedor personalizado mantém a grafia digitada (`My-Gateway`).
+- Com várias correspondências, use a grafia salva exata. Por exemplo, com entradas antigas `OpenAI` e `openai`, `OPENAI` informa ambiguidade com os nomes ordenados antes de qualquer gravação ou requisição ao modelo. A mesma regra vale para provedores personalizados.
+
+Ler, selecionar ou editar uma entrada não é renomeá-la: o OCR nunca migra ou mescla chaves silenciosamente, e os IDs de modelo permanecem inalterados. A criação ou renomeação explícita de provedores personalizados rejeita colisões com outro provedor sem diferenciar maiúsculas/minúsculas; nomes embutidos são reservados para ambas as operações.
+
+A aba Official da TUI tem uma linha por preset, não por chave antiga salva. Use `ocr config set provider <name>` com a grafia salva exata para alternar entre entradas embutidas antigas que diferem apenas em maiúsculas/minúsculas.
+
 ### Provedores personalizados {#custom-providers}
 
 Nomes como `mimo-v2.6-flash` e `foo.api_key` são suportados. Antes de
 definir campos em um nome novo que contém pontos, crie-o e selecione-o com
 `ocr config set provider <name>`; isso muda o provedor ativo. Entradas existentes
 com pontos podem ser editadas sem selecioná-las, por
-`providers.<name>.<field>` ou `custom_providers.<name>.<field>`. Os nomes não podem
-começar ou terminar com ponto, conter pontos consecutivos nem ter segmentos vazios ou
-só com espaços. Nomes sem pontos continuam aceitando a criação implícita.
+`providers.<name>.<field>` ou `custom_providers.<name>.<field>`. Para
+`ocr config set`, os novos nomes não podem começar ou terminar com ponto, conter
+pontos consecutivos, segmentos vazios ou espaços no início ou no fim de um segmento.
+Se uma chave antiga contiver esses espaços, digite-a exatamente como foi salva, incluindo os espaços.
+Nomes sem pontos continuam aceitando a criação implícita.
+
+Em `ocr config unset custom_providers.<name>`, um nome salvo completo com correspondência exata tem prioridade, inclusive com pontos. Uma correspondência do nome completo sem diferenciar maiúsculas/minúsculas que concorra com um caminho de campo auxiliar válido de um provedor já salvo é rejeitada como ambígua; um preset ainda não configurado, por si só, não constitui um caminho de campo concorrente. `providers.<name>.<field>` sempre remove apenas um campo.
 
 Qualquer nome de provedor que não esteja na tabela acima é tratado como personalizado e precisa
 fornecer pelo menos `url` e `protocol` (`protocol` é `anthropic`,

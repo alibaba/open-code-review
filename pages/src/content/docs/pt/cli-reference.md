@@ -656,6 +656,15 @@ ocr config provider                        Interactive provider setup
 ocr config model                           Interactive model selection
 ```
 
+`ocr config`, os seletores interativos e `--provider` em `review` e `scan` buscam
+provedores sem diferenciar maiúsculas de minúsculas e preservam a grafia da chave
+salva. Na primeira gravação, provedores integrados usam o nome predefinido (`openai`)
+e os personalizados mantêm o nome digitado (`My-Gateway`). Ao criar ou renomear um
+provedor personalizado, evite nomes de outros provedores e nomes reservados.
+Se `OpenAI` e `openai` já existirem, use a grafia exata. `OPENAI` lista os dois nomes
+e interrompe a operação antes de gravar ou enviar uma solicitação. O OCR não mescla
+entradas automaticamente nem altera a capitalização dos IDs de modelo.
+
 - **`set`**: grava um único valor de configuração de forma não interativa. `effort`
   aceita `low` / `medium` / `high` e define o esforço de revisão padrão para
   todas as execuções; `--effort` o substitui em cada invocação.
@@ -670,6 +679,8 @@ ocr config model                           Interactive model selection
   `custom_providers.<name>.<field>` também funciona, mas, se `<name>.<field>`
   corresponder exatamente ao nome de um provedor personalizado, a entrada inteira
   desse provedor será removida.
+  Se o nome completo só corresponder ao ignorar maiúsculas e minúsculas e o caminho
+  também indicar um campo válido, o OCR informa a ambiguidade sem alterar as entradas.
 - **`provider`**: abre a TUI interativa de configuração do provedor (sem argumentos
   extras; use `ocr config set provider <name>` para a configuração não
   interativa).

@@ -6,6 +6,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"sort"
 	"strings"
 	"testing"
@@ -954,6 +955,153 @@ func TestProviderTUI_ReenterEditAfterClearKey_ShowsEmpty(t *testing.T) {
 	}
 	if got := m.apiKeyInput.Value(); got != "" {
 		t.Errorf("apiKeyInput = %q, want empty", got)
+	}
+}
+
+func TestCustomProviderRenamePreservesActiveModel(t *testing.T) {
+	for _, tc := range []struct {
+		label, active, name, entryModel, wantModel string
+	}{
+		{"normal rename", "My-Gateway", "Gateway-Renamed", "", "Model-A"},
+		{"case-only rename", "MY-GATEWAY", "my-gateway", "", "Model-A"},
+		{"unchanged edit", "My-Gateway", "My-Gateway", "", "Model-A"},
+		{"entry model preferred", "My-Gateway", "Gateway-Renamed", "Saved", "Saved"},
+		{"unrelated active provider", "Other", "Gateway-Renamed", "", "Fallback"},
+		{"exact active sibling", "my-gateway", "Gateway-Renamed", "", "Fallback"},
+		{"edit without renaming beside active sibling", "my-gateway", "My-Gateway", "Saved", "Saved"},
+	} {
+		t.Run(tc.label, func(t *testing.T) {
+			path := isolatedConfigPath(t)
+			cfg := &Config{Provider: tc.active, Model: "Model-A", CustomProviders: map[string]ProviderEntry{
+				"My-Gateway": {URL: "https://one.invalid/v1", Protocol: "openai", Model: tc.entryModel, Models: []string{"Fallback", "Model-A", "Saved"}},
+				"Other":      {Model: "Other-Model"},
+			}}
+			if tc.active == "my-gateway" {
+				cfg.CustomProviders["my-gateway"] = ProviderEntry{Model: "Sibling-Model"}
+			}
+			m := newProviderTUI(cfg, path)
+			m.activeTab = tabCustom
+			m.customIdx = m.findCustomIdx("My-Gateway")
+			m.enterEditCustomProvider()
+			m.cpNameInput.SetValue(tc.name)
+			m.cpStep = cpStepAuthHeader
+			m.cpAuthInput.Focus()
+			next, _ := m.handleCustomFormEnter()
+			m = next.(providerTUIModel)
+			if m.formError != "" || m.editingCustom || m.step != stepModel || !m.savedInSession {
+				t.Fatalf("edit did not finish: step=%v error=%q", m.step, m.formError)
+			}
+			if cfg.Model != "Model-A" {
+				t.Errorf("active Model = %q, want preserved Model-A", cfg.Model)
+			}
+			wantActive := tc.name
+			if tc.active == "Other" || tc.active == "my-gateway" {
+				wantActive = tc.active
+			}
+			if cfg.Provider != wantActive || m.selectedModelFromState() != tc.wantModel {
+				t.Errorf("active provider=%q selected model=%q, want %q and %q", cfg.Provider, m.selectedModelFromState(), wantActive, tc.wantModel)
+			}
+			if tc.name != "My-Gateway" {
+				if _, exists := cfg.CustomProviders["My-Gateway"]; exists {
+					t.Fatal("rename left the old entry")
+				}
+			}
+			if cfg.CustomProviders["Other"].Model != "Other-Model" || (tc.active == "my-gateway" && cfg.CustomProviders["my-gateway"].Model != "Sibling-Model") {
+				t.Fatal("rename changed an unrelated entry")
+			}
+			disk, err := LoadAppConfig(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if disk.Provider != wantActive || disk.Model != "Model-A" {
+				t.Fatal("saved rename lost the active model")
+			}
+			if tc.active == "Other" {
+				if err := setConfigValue(cfg, "provider", tc.name); err != nil {
+					t.Fatal(err)
+				}
+				if cfg.Model != "" {
+					t.Fatal("different-provider selection retained the previous provider's model")
+				}
+			}
+		})
+	}
+}
+
+func TestApplyCreateCustomProvider_SaveFailureRollsBackAndRetries(t *testing.T) {
+	for _, shape := range []string{"nil", "empty", "populated"} {
+		t.Run(shape, func(t *testing.T) {
+			cfg := &Config{Provider: "Other", Model: "Other-Model"}
+			if shape != "nil" {
+				cfg.CustomProviders = map[string]ProviderEntry{}
+			}
+			if shape == "populated" {
+				cfg.CustomProviders["Other"] = ProviderEntry{URL: "https://other.invalid", Model: "Other-Model", Models: []string{"Other-Model"}, ExtraHeaders: map[string]string{"X-Test": "keep"}}
+			}
+			before := cloneCustomProvidersMap(cfg.CustomProviders)
+			blocked := t.TempDir()
+			m := newProviderTUI(cfg, blocked)
+			m.activeTab = tabCustom
+			m.creatingCustom = true
+			m.cpStep = cpStepAuthHeader
+			m.cpNameInput.SetValue("New-Gateway")
+			m.cpURLInput.SetValue("https://new.invalid/v1")
+			m.apiKeyInput.SetValue("dummy-key")
+			m.cpAuthInput.Focus()
+			next, _ := m.handleCustomFormEnter()
+			m = next.(providerTUIModel)
+			if !strings.Contains(m.formError, "failed to save") || m.savedInSession || !m.creatingCustom {
+				t.Fatalf("save failure not reported: %q", m.formError)
+			}
+			if !reflect.DeepEqual(cfg.CustomProviders, before) || cfg.Provider != "Other" || cfg.Model != "Other-Model" {
+				t.Error("failed create left a phantom provider or changed configuration")
+			}
+			if len(m.customProviders) != len(before) || m.cpStep != cpStepAuthHeader || m.cpNameInput.Focused() {
+				t.Error("filesystem failure changed the list or was treated as a name error")
+			}
+			m.configPath = isolatedConfigPath(t)
+			next, _ = m.handleCustomFormEnter()
+			m = next.(providerTUIModel)
+			if m.formError != "" || !m.savedInSession || m.creatingCustom || m.step != stepModel {
+				t.Fatalf("retry after correcting the path failed: %q", m.formError)
+			}
+			if len(cfg.CustomProviders) != len(before)+1 || cfg.CustomProviders["New-Gateway"].URL != "https://new.invalid/v1" || cfg.CustomProviders["New-Gateway"].APIKey != "dummy-key" {
+				t.Fatal("retry did not create exactly one provider with retained form values")
+			}
+			for key, entry := range before {
+				if !reflect.DeepEqual(cfg.CustomProviders[key], entry) {
+					t.Fatal("retry changed an existing entry")
+				}
+			}
+			disk, err := LoadAppConfig(m.configPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(disk.CustomProviders) != len(before)+1 || disk.Provider != "Other" || disk.Model != "Other-Model" {
+				t.Fatal("retry persisted incorrect configuration")
+			}
+		})
+	}
+}
+
+func TestHandleCustomFormEnter_EditSaveFailureKeepsStep(t *testing.T) {
+	cfg := &Config{Provider: "Gateway", Model: "Model-A", CustomProviders: map[string]ProviderEntry{
+		"Gateway": {URL: "https://one.invalid", Model: "Model-A"},
+	}}
+	m := newProviderTUI(cfg, t.TempDir())
+	m.activeTab = tabCustom
+	m.customIdx = m.findCustomIdx("Gateway")
+	m.enterEditCustomProvider()
+	m.cpNameInput.SetValue("Renamed")
+	m.cpStep = cpStepAuthHeader
+	m.cpAuthInput.Focus()
+	next, _ := m.handleCustomFormEnter()
+	m = next.(providerTUIModel)
+	if !strings.Contains(m.formError, "failed to save") || m.cpStep != cpStepAuthHeader || m.cpNameInput.Focused() || !m.editingCustom {
+		t.Fatalf("filesystem error was treated as name validation: step=%v error=%q", m.cpStep, m.formError)
+	}
+	if cfg.Provider != "Gateway" || cfg.Model != "Model-A" || len(cfg.CustomProviders) != 1 {
+		t.Fatal("failed rename changed configuration")
 	}
 }
 

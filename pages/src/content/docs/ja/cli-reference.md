@@ -589,6 +589,12 @@ ocr config provider                        Interactive provider setup
 ocr config model                           Interactive model selection
 ```
 
+`ocr config`、対話型の選択画面、`review` と `scan` の `--provider` は、プロバイダー名の大文字と小文字を区別せずに検索し、保存済みのキーの表記を維持します。
+初回保存時は、組み込みプロバイダーにはプリセット名（`openai`）、カスタムプロバイダーには入力した名前（`My-Gateway`）を使用します。
+カスタムプロバイダーの作成時や名前の変更時には、他のプロバイダー名や予約済みのプリセット名は使えません。
+既存の設定に `OpenAI` と `openai` が共存する場合は、どちらかを正確に入力してください。`OPENAI` では候補を表示し、書き込みもリクエスト送信も行いません。
+エントリが自動的に統合されたり、モデル ID の大文字と小文字が変更されたりすることはありません。
+
 - **`set`**: 非対話的に単一の設定値を書き込みます（例: `ocr config set effort high`）。
 - **`unset`**: `ocr config unset provider` は現在選択されている `provider` とトップレベルの `model` をクリアします。
   `max_tokens` や `effort`（デフォルトは `medium`）のリセット、`custom_providers.<name>` や
@@ -598,6 +604,7 @@ ocr config model                           Interactive model selection
   `providers` は組み込みプロバイダーとカスタムプロバイダーの両方に使えます。
   `custom_providers.<name>.<field>` も使えますが、`<name>.<field>` がカスタムプロバイダー名と
   完全に一致する場合は、そのプロバイダーのエントリ全体が削除されます。
+  大文字と小文字を無視した場合にのみ完全な名前と一致し、かつ有効なフィールドのパスとも解釈できる場合は、曖昧さを報告し、どちらも変更しません。
 - **`provider`**: 対話的なプロバイダー設定 TUI を起動します（追加の引数なし。非対話的には `ocr config set provider <name>` を使用してください）。
 - **`model`**: 対話的な model 選択 TUI を起動します（追加の引数なし。非対話的には `ocr config set model <name>` を使用してください）。
 

@@ -25,6 +25,9 @@ var configCmd = &cobra.Command{
 	Short: "Manage configuration settings",
 	Long: `Configuration management.
 
+Provider names match case-insensitively. Existing keys keep their spelling.
+If several keys differ only by case, use the exact spelling of one of them.
+
 Examples:
   # Provider setup (interactive)
   ocr config provider
@@ -83,8 +86,9 @@ Remove a saved override without pinning the current default:
 Fields: ` + strings.Join(auxiliaryProviderFields, ", ") + `
 
 Under custom_providers, an exact provider name takes priority and deletes
-that entry, even if the name ends in a field name. Use providers.<name>.<field>
-to clear only a field on a built-in or custom provider.`,
+that entry, even if the name ends in a field name. If the whole name matches
+only when ignoring case and a field path is also valid, the command stops.
+Use providers.<name>.<field> to clear only a field on a built-in or custom provider.`,
 	Example: `  ocr config unset provider
   ocr config unset max_tokens
   ocr config unset effort
@@ -157,8 +161,12 @@ func runConfigSet(key, value string) error {
 		displayValue = maskKey(value)
 	}
 	fmt.Printf("Set %s = %s\n", key, displayValue)
-	if warning := legacyLLMShadowWarning(cfg.Provider, key); warning != "" {
-		fmt.Fprint(os.Stderr, warning)
+	if cfg.Provider != "" && strings.HasPrefix(key, "llm.") {
+		if active, err := cfg.providerKey(cfg.Provider); err != nil {
+			fmt.Fprintf(os.Stderr, "[ocr] WARNING: %v\n", err)
+		} else {
+			fmt.Fprint(os.Stderr, legacyLLMShadowWarning(active, key))
+		}
 	}
 	return nil
 }
@@ -185,17 +193,50 @@ func legacyLLMShadowWarning(provider, key string) string {
 		"[ocr] or run 'ocr config unset provider' to disable provider-based config.\n", provider, section, provider)
 }
 
-// deleteCustomProvider removes a custom provider from cfg in memory.
+func (cfg *Config) providerKey(name string) (string, error) {
+	return llm.ResolveProviderName(name, cfg.Providers, cfg.CustomProviders)
+}
+
+func (cfg *Config) hasSavedProvider(key string) bool {
+	entries := cfg.CustomProviders
+	if _, preset := llm.LookupProvider(key); preset {
+		entries = cfg.Providers
+	}
+	_, exists := entries[key]
+	return exists
+}
+
+// An explicit selection can replace an ambiguous active name, but cannot
+// inherit its model or be treated as the active entry.
+func (cfg *Config) isActiveProvider(key string) bool {
+	active, err := cfg.providerKey(cfg.Provider)
+	return err == nil && active == key
+}
+
+func (cfg *Config) isActiveCustomProvider(key string) bool {
+	_, builtin := llm.LookupProvider(key)
+	return !builtin && cfg.isActiveProvider(key)
+}
+
+func (cfg *Config) ensureProviderSection(name string) map[string]ProviderEntry {
+	section := &cfg.CustomProviders
+	if _, ok := llm.LookupProvider(name); ok {
+		section = &cfg.Providers
+	}
+	if *section == nil {
+		*section = make(map[string]ProviderEntry)
+	}
+	return *section
+}
+
+// deleteCustomProvider removes a resolved custom provider key from cfg in memory.
 // Returns true if the deleted provider was the active one.
 func deleteCustomProvider(cfg *Config, name string) (bool, error) {
-	if cfg.CustomProviders == nil {
-		return false, fmt.Errorf("custom provider %q not found", name)
-	}
 	if _, exists := cfg.CustomProviders[name]; !exists {
 		return false, fmt.Errorf("custom provider %q not found", name)
 	}
 
-	wasActive := cfg.Provider == name
+	wasActive := cfg.isActiveCustomProvider(name)
 	delete(cfg.CustomProviders, name)
 	if len(cfg.CustomProviders) == 0 {
 		cfg.CustomProviders = nil
@@ -225,7 +266,7 @@ type ProviderEntry struct {
 	MaxRetries   *int              `json:"max_retries,omitempty"`
 
 	// AWSProfile and AWSRegion pin the credentials and region for providers that
-	// authenticate from the AWS chain (bedrock). Both are optional — without
+	// authenticate from the AWS chain (bedrock). Both are optional - without
 	// them the standard chain decides, as with any other AWS tool. They must
 	// exist here as well as in the resolver's own view of the file: config is
 	// unmarshalled into this struct and marshalled back on every write, so a
@@ -559,50 +600,39 @@ func setConfigValue(cfg *Config, key, value string) error {
 
 	switch key {
 	case "provider":
-		if value != "" {
-			if err := validateProviderName(value); err != nil {
-				return err
-			}
+		if value == "" {
+			cfg.Provider = ""
+			cfg.Model = ""
+			return nil
 		}
-		if cfg.Provider != value {
+		if err := cfg.validateProviderName(value); err != nil {
+			return err
+		}
+		name, err := cfg.providerKey(value)
+		if err != nil {
+			return err
+		}
+		if !cfg.isActiveProvider(name) {
 			cfg.Model = ""
 		}
-		cfg.Provider = value
-		if _, isPreset := llm.LookupProvider(value); isPreset {
-			if cfg.Providers == nil {
-				cfg.Providers = make(map[string]ProviderEntry)
-			}
-			if _, exists := cfg.Providers[value]; !exists {
-				cfg.Providers[value] = ProviderEntry{}
-			}
-		} else {
-			if cfg.CustomProviders == nil {
-				cfg.CustomProviders = make(map[string]ProviderEntry)
-			}
-			if _, exists := cfg.CustomProviders[value]; !exists {
-				cfg.CustomProviders[value] = ProviderEntry{}
-			}
+		cfg.Provider = name
+		entries := cfg.ensureProviderSection(name)
+		if _, exists := entries[name]; !exists {
+			entries[name] = ProviderEntry{}
 		}
 	case "model":
-		if cfg.Provider != "" {
-			if _, isPreset := llm.LookupProvider(cfg.Provider); isPreset {
-				if cfg.Providers == nil {
-					cfg.Providers = make(map[string]ProviderEntry)
-				}
-				entry := cfg.Providers[cfg.Provider]
-				entry.Model = value
-				cfg.Providers[cfg.Provider] = entry
-			} else {
-				if cfg.CustomProviders == nil {
-					cfg.CustomProviders = make(map[string]ProviderEntry)
-				}
-				entry := cfg.CustomProviders[cfg.Provider]
-				entry.Model = value
-				cfg.CustomProviders[cfg.Provider] = entry
-			}
-		} else {
-			cfg.Model = value
+		name, err := cfg.providerKey(cfg.Provider)
+		if err != nil {
+			return err
 		}
+		if name == "" {
+			cfg.Model = value
+			return nil
+		}
+		entries := cfg.ensureProviderSection(name)
+		entry := entries[name]
+		entry.Model = value
+		entries[name] = entry
 	case "max_tokens":
 		maxTokens, err := strconv.Atoi(value)
 		if err != nil || maxTokens <= 0 {
@@ -757,7 +787,7 @@ func applyProviderField(providerName string, entry *ProviderEntry, field, key, v
 		}
 		entry.Protocol = normalized
 		// Switching away from bedrock leaves aws_region/aws_profile as dead
-		// config that reads as applied but nothing reads it — clear both, the
+		// config that reads as applied but nothing reads it - clear both, the
 		// same way the TUI drops url/api_key/auth_header when switching onto
 		// bedrock (see cpAmbientProtocol in provider_tui.go).
 		if normalized != llm.ProtocolAnthropicBedrock && (entry.AWSRegion != "" || entry.AWSProfile != "") {
@@ -902,7 +932,7 @@ func activeModelForProvider(cfg *Config, providerName string, entry ProviderEntr
 	if entry.Model != "" {
 		return entry.Model
 	}
-	if cfg != nil && cfg.Provider == providerName && cfg.Model != "" {
+	if cfg != nil && cfg.isActiveProvider(providerName) && cfg.Model != "" {
 		return cfg.Model
 	}
 	return ""
@@ -952,8 +982,15 @@ func setProviderValue(cfg *Config, key, value string) error {
 		return fmt.Errorf("invalid provider key %q: expected providers.<name>.<field>", key)
 	}
 	name, field := key[len("providers."):dot], key[dot+1:]
+	if err := cfg.validateProviderName(name); err != nil {
+		return fmt.Errorf("%s: %w", key, err)
+	}
 	if _, isPreset := llm.LookupProvider(name); !isPreset {
 		return setCustomProviderField(cfg, name, field, key, value)
+	}
+	name, err := cfg.providerKey(name)
+	if err != nil {
+		return err
 	}
 	entry := cfg.Providers[name]
 	if err := applyProviderField(name, &entry, field, key, value); err != nil {
@@ -972,8 +1009,15 @@ func setCustomProviderValue(cfg *Config, key, value string) error {
 		return fmt.Errorf("invalid custom provider key %q: expected custom_providers.<name>.<field>", key)
 	}
 	name, field := key[len("custom_providers."):dot], key[dot+1:]
-	if preset, isPreset := llm.LookupProvider(name); isPreset {
-		return fmt.Errorf("custom provider name %q conflicts with a preset provider; use providers.%s.%s to configure the preset or choose a different custom provider name", name, preset.Name, field)
+	if err := cfg.validateProviderName(name); err != nil {
+		return fmt.Errorf("%s: %w", key, err)
+	}
+	if _, isPreset := llm.LookupProvider(name); isPreset {
+		saved, err := cfg.providerKey(name)
+		if err != nil {
+			return err
+		}
+		return fmt.Errorf("custom provider name %q conflicts with a preset provider; use providers.%s.%s to configure the preset or choose a different custom provider name", name, saved, field)
 	}
 	return setCustomProviderField(cfg, name, field, key, value)
 }
@@ -982,18 +1026,24 @@ func isAuxiliaryProviderField(field string) bool {
 	return slices.Contains(auxiliaryProviderFields, field)
 }
 
-func validateProviderName(name string) error {
+func (cfg *Config) validateProviderName(name string) error {
 	for segment := range strings.SplitSeq(name, ".") {
-		if strings.TrimSpace(segment) == "" {
+		trimmed := strings.TrimSpace(segment)
+		if trimmed == "" {
 			return fmt.Errorf("invalid provider name %q: dot-separated segments must not be empty or whitespace", name)
+		}
+		// Older versions allowed padding. Only an exact existing key may keep it.
+		if trimmed != segment && (cfg == nil || !cfg.hasSavedProvider(name)) {
+			return fmt.Errorf("invalid provider name %q: dot-separated segments must not have leading or trailing whitespace", name)
 		}
 	}
 	return nil
 }
 
 func setCustomProviderField(cfg *Config, name, field, key, value string) error {
-	if err := validateProviderName(name); err != nil {
-		return fmt.Errorf("%s: %w", key, err)
+	name, err := cfg.providerKey(name)
+	if err != nil {
+		return err
 	}
 	if _, exists := cfg.CustomProviders[name]; strings.Contains(name, ".") && !exists {
 		return fmt.Errorf("provider %q is not configured for key %q; create or select it first:\n  ocr config set provider %s", name, key, name)

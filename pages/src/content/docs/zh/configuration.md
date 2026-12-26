@@ -173,13 +173,28 @@ Model:  us.anthropic.claude-sonnet-5-5
 URL 加一个 token，没有地方放区域或 profile，而 bedrock 这两个值都不使用，因此
 会被明确拒绝，而不是接受后悄悄忽略。
 
+### provider 名称匹配 {#provider-name-matching}
+
+读取、选择和字段编辑会在相应的 provider 配置段中解析已保存的键：
+
+- 优先使用大小写完全一致的键；否则，若只有一个不区分大小写的匹配，就使用该已保存的键并保留其拼写。
+- 没有已保存的匹配时，沿用现有的创建或未找到规则。首次保存内置 provider 的设置使用注册表拼写（`openai`）；新的自定义 provider 保留输入拼写（`My-Gateway`）。
+- 有多个匹配时，必须使用某个已保存键的精确拼写。例如旧配置同时存在 `OpenAI` 和 `openai` 时，`OPENAI` 会报告歧义并列出排序后的名称，在任何写入或模型请求前停止。自定义 provider 也遵循相同规则。
+
+读取、选择或编辑条目不是重命名：OCR 不会静默迁移或合并键，模型 ID 也保持不变。显式创建或重命名自定义 provider 时，会拒绝与其他 provider 不区分大小写的名称冲突；这两种操作均不能使用内置保留名称。
+
+TUI 的 Official 标签页每个预设只有一行，不会为每个历史保存键单独显示一行。要切换仅大小写不同的历史内置条目，请在 `ocr config set provider <name>` 中使用已保存键的精确拼写。
+
 ### 自定义 provider
 
 支持 `mimo-v2.6-flash` 和 `foo.api_key` 这样的名称。为新的含点名称设置字段前，
 请先运行 `ocr config set provider <name>` 创建并选中它；这会更改当前 provider。
 已有的含点条目无需选中即可通过 `providers.<name>.<field>` 或
-`custom_providers.<name>.<field>` 编辑。名称不能以点开头或结尾、包含连续的点，
-也不能包含空白或仅由空白字符组成的分段。不含点的名称仍支持隐式创建。
+`custom_providers.<name>.<field>` 编辑。用 `ocr config set` 新建名称时，不能以点开头或结尾，
+也不能包含连续的点、空分段或分段首尾的空白字符。若旧配置的键名已有这类空白，
+请完整输入原键名，保留空白和大小写。不含点的名称仍支持隐式创建。
+
+`ocr config unset custom_providers.<name>` 优先匹配完整的已保存名称，包括名称中的点。若仅有不区分大小写的完整名称匹配，且与已保存 provider 的有效辅助字段路径竞争，则拒绝操作并报告歧义；仅有未配置的预设不构成竞争字段路径。`providers.<name>.<field>` 始终只删除字段。
 
 任何不在上表中的 provider 名都视为自定义，至少要提供 `url` 和 `protocol`
 （`protocol` 取 `anthropic`、`openai`、`openai-responses` 或

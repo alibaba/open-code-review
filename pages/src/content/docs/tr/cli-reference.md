@@ -542,6 +542,16 @@ ocr config provider                        Interactive provider setup
 ocr config model                           Interactive model selection
 ```
 
+`ocr config`, etkileşimli seçim menüleri ve `review` ile `scan` komutlarındaki
+`--provider`, sağlayıcı adlarını büyük/küçük harf ayrımı yapmadan arar ve kayıtlı
+anahtarın yazımını korur. İlk kayıtta yerleşik sağlayıcılar için ön ayar adı
+(`openai`), özel sağlayıcılar için girdiğiniz ad (`My-Gateway`) kullanılır. Özel
+sağlayıcı oluştururken veya adını değiştirirken başka bir sağlayıcının adını ya da
+ayrılmış bir ön ayar adını kullanamazsınız. Hem `OpenAI` hem de `openai` kayıtlıysa
+adı tam olarak yazın. `OPENAI` girerseniz OCR iki adı da gösterir ve kayıt yapmadan
+veya istek göndermeden durur. OCR kayıtları otomatik olarak birleştirmez ve model
+kimliklerindeki büyük/küçük harfleri değiştirmez.
+
 - **`set`** — Tek ayarı etkileşimsiz yazar. `effort`, `low` / `medium` / `high` kabul eder ve her çalıştırmanın varsayılanını belirler; `--effort` tek çağrıda önceliklidir.
 - **`unset`** — `ocr config unset provider` etkin `provider` seçimini ve üst düzey `model` değerini temizler.
   Ayrıca `max_tokens` veya `effort` (varsayılan: `medium`) ayarını sıfırlayabilir,
@@ -552,6 +562,8 @@ ocr config model                           Interactive model selection
   `providers` hem yerleşik hem de özel sağlayıcılarda çalışır. `custom_providers.<name>.<field>`
   de kullanılabilir ancak `<name>.<field>` bir özel sağlayıcının adıyla tam olarak eşleşirse
   o sağlayıcının kaydı tümüyle silinir.
+  Tam ad yalnızca büyük/küçük harf ayrımı göz ardı edildiğinde eşleşiyorsa ve yol
+  geçerli bir alanı da gösteriyorsa OCR belirsizliği bildirir ve iki kaydı da değiştirmez.
 - **`provider`** — Etkileşimli kurulumu açar; ek argüman almaz. Etkileşimsiz kullanım: `ocr config set provider <name>`.
 - **`model`** — Etkileşimli model seçimini açar; ek argüman almaz. Etkileşimsiz kullanım: `ocr config set model <name>`.
 

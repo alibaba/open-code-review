@@ -20,6 +20,18 @@ func TestChatGPTAuthCLIValidation(t *testing.T) {
 	if err := validateAuthProvider(); err == nil {
 		t.Fatal("unknown provider")
 	}
+	for _, name := range []string{"chatgpt", "ChatGPT", "CHATGPT", " ChatGPT \t"} {
+		authProvider = name
+		if err := validateAuthProvider(); err != nil {
+			t.Errorf("provider %q rejected: %v", name, err)
+		}
+	}
+	for _, name := range []string{"", " ", "openai", "chatgpt-other"} {
+		authProvider = name
+		if err := validateAuthProvider(); err == nil {
+			t.Errorf("provider %q accepted", name)
+		}
+	}
 	authProvider = "chatgpt"
 	authLoginDevice = true
 	if err := runChatGPTLogin(context.Background(), &bytes.Buffer{}); err == nil || !strings.Contains(err.Error(), "device") {

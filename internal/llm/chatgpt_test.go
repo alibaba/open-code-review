@@ -4,6 +4,7 @@
 package llm
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -13,6 +14,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"strings"
 	"testing"
 
@@ -135,6 +137,19 @@ func TestChatGPTResolveEndpoint(t *testing.T) {
 	ep, err := ResolveEndpointWithOptions(path, ResolveOptions{Model: "gpt-6-luna"})
 	if err != nil || !ep.ChatGPTPlan || ep.URL != chatgptauth.Resource || ep.Token != "fixture" {
 		t.Fatal(ep, err)
+	}
+	for _, selected := range []string{"ChatGPT", "CHATGPT", " ChatGPT "} {
+		p, before := writeResolverConfig(t, configFile{Provider: selected, Providers: map[string]providerEntryConfig{"ChatGPT": {Model: "gpt-6-luna"}}})
+		resolved, err := ResolveEndpoint(p)
+		if err != nil || resolved.Provider != "ChatGPT" || resolved.Source != "provider:ChatGPT (Using ChatGPT plan; Manage usage: "+chatgptauth.UsageURL+")" {
+			t.Fatalf("legacy selection %q: got %q, %q, %v", selected, resolved.Provider, resolved.Source, err)
+		}
+		if after, err := os.ReadFile(p); err != nil || !bytes.Equal(after, before) {
+			t.Fatalf("resolution changed config: %v", err)
+		}
+	}
+	if resolved, ok, err := resolveChatGPT(configFile{}, providerEntryConfig{Model: "gpt-6-luna"}, "", context.Background()); err != nil || !ok || resolved.Provider != "chatgpt" || !strings.HasPrefix(resolved.Source, "provider:chatgpt ") {
+		t.Fatalf("empty selection fallback: got %q, %q, %v", resolved.Provider, resolved.Source, err)
 	}
 	for _, entry := range []providerEntryConfig{{URL: "https://evil.invalid"}, {Protocol: "openai"}, {APIKey: "key"}, {APIKeyCmd: "exit 1"}, {ExtraHeaders: map[string]string{"Authorization": "bad"}}} {
 		p, _ := writeResolverConfig(t, configFile{Provider: "chatgpt", Providers: map[string]providerEntryConfig{"chatgpt": entry}})
