@@ -196,7 +196,8 @@ func anchorToGitTopLevel(absPath string) (string, error) {
 	// Bare repositories pass --git-dir but have no work tree. Never fall
 	// back to the input directory or include stderr notices in the path.
 	top, topErr := runGitCmdStdout(absPath, "rev-parse", "--show-toplevel")
-	t := strings.TrimSpace(string(top))
+	// The directory name itself may end in whitespace, even a newline.
+	t := strings.TrimSuffix(string(top), "\n")
 	if topErr != nil || t == "" {
 		return "", fmt.Errorf("%s is a git repository without a work tree (bare repo?); cannot resolve its top level", absPath)
 	}
