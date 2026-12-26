@@ -19,12 +19,13 @@ type indexGroup struct {
 }
 
 type groupingAnalysis struct {
-	files      []model.Diff
-	profiles   []fileProfile
-	edges      []affinityEdge
-	postings   map[string][]nameOccurrence
-	limit      int
-	promptFits func([]model.Diff) bool
+	files             []model.Diff
+	profiles          []fileProfile
+	edges             []affinityEdge
+	postings          map[string][]nameOccurrence
+	limit             int
+	promptFits        func([]model.Diff) bool
+	independentGroups bool
 }
 
 func analyzeGrouping(ctx context.Context, files []model.Diff, limit int) *groupingAnalysis {
@@ -102,7 +103,9 @@ func (a *groupingAnalysis) localGroups(tpl template.Template, churn int64) ([]in
 		}
 		groups = append(groups, indexGroup{label, group.ids})
 	}
-	if strategy == template.GroupingPerFile || a.independent(p, groups) {
+	independent := a.independent(p, groups)
+	a.independentGroups = independent && a.canReuseSeparately(p)
+	if strategy == template.GroupingPerFile || independent {
 		return groups, true
 	}
 	small := n <= 3 && tpl.GroupingMinFiles > 0 && churn < int64(tpl.GroupingBundleLineThreshold)
@@ -173,6 +176,27 @@ func (a *groupingAnalysis) independent(p partition, groups []indexGroup) bool {
 		second := a.profiles[g.Indices[1]]
 		if first.dir != second.dir || first.pairStem != second.pairStem || (first.test == second.test && first.header == second.header) {
 			return false
+		}
+	}
+	return true
+}
+
+// Grouping tolerates a single shared symbol and skips oversized inputs.
+// Either leaves enough uncertainty to require retrying the groups together.
+func (a *groupingAnalysis) canReuseSeparately(p partition) bool {
+	if a.postings == nil {
+		return false
+	}
+	for _, d := range a.files {
+		if d.IsBinary || len(d.Diff) > maxEvidenceFileBytes {
+			return false
+		}
+	}
+	for _, occurrences := range a.postings {
+		for _, other := range occurrences[1:] {
+			if p[other.index] != p[occurrences[0].index] {
+				return false
+			}
 		}
 	}
 	return true

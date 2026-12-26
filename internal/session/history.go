@@ -68,6 +68,7 @@ type SessionHistory struct {
 	// Finalize, embedded into session_end and exposed to the CLI. Nil for
 	// legacy/scan runs.
 	finalManifest *RunManifest
+	groupPlan     *ReviewGroupPlan
 	// finalRetryReport is the frozen retry report handed back by the agent before
 	// Finalize and embedded into session_end. Nil is the common case: Freeze
 	// withholds a report unless something retried, failed or was cancelled.
@@ -219,6 +220,13 @@ func (sh *SessionHistory) Manifest() *ManifestBuilder {
 	return sh.manifest
 }
 
+// SetReviewGroupPlan saves the final partition alongside the manifest.
+func (sh *SessionHistory) SetReviewGroupPlan(plan *ReviewGroupPlan) {
+	sh.mu.Lock()
+	defer sh.mu.Unlock()
+	sh.groupPlan = plan
+}
+
 // SetFinalManifest stores the frozen manifest the agent produced. It is embedded
 // into session_end by Finalize and returned to the CLI via FinalManifest. Passing
 // nil (legacy/scan, or a construction failure) leaves session_end in legacy form.
@@ -364,6 +372,7 @@ func (sh *SessionHistory) Finalize() error {
 		p := sh.persist
 		persistInitErr := sh.persistInitErr
 		manifest := sh.finalManifest
+		groupPlan := sh.groupPlan
 		retryReport := sh.finalRetryReport
 		duration := sh.EndTime.Sub(sh.StartTime)
 		filesReviewed := make([]string, 0, len(sh.FileSessions))
@@ -391,7 +400,7 @@ func (sh *SessionHistory) Finalize() error {
 		// result is cached in finalizeErr. sync.Once guarantees every other
 		// caller blocks until this completes, then reads the same finalizeErr.
 		if p != nil {
-			sh.finalizeErr = p.WriteSessionEnd(duration, filesReviewed, failures, manifest, retryReport)
+			sh.finalizeErr = p.WriteSessionEnd(duration, filesReviewed, failures, manifest, retryReport, groupPlan)
 		}
 	})
 	return sh.finalizeErr

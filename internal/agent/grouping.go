@@ -61,10 +61,7 @@ type FileGroup struct {
 }
 
 // FileGroupInfo is the exported, JSON-friendly representation of a file group.
-type FileGroupInfo struct {
-	Label string   `json:"label"`
-	Files []string `json:"files"`
-}
+type FileGroupInfo = session.ReviewGroup
 
 // groupingResponse is one group as returned by the LLM. Files holds the integer
 // indices printed beside each file in buildFileList, not paths: an index costs a
@@ -78,8 +75,9 @@ type groupingResponse struct {
 
 // groupDiffsResult holds the grouping output and any LLM usage to record.
 type groupDiffsResult struct {
-	groups []FileGroup
-	usage  *llm.UsageInfo
+	groups      []FileGroup
+	usage       *llm.UsageInfo
+	independent bool
 }
 
 // groupingSessionOpts connects grouping to the active review session.
@@ -148,7 +146,9 @@ func groupDiffs(ctx context.Context, diffs []model.Diff, client llm.LLMClient, m
 		len(diffs), totalChanged, shape)
 	emitGroupingSkipped(ctx, strategy, len(diffs), totalChanged, tpl)
 
-	return groupDiffsResult{groups: groups}
+	// A hard-limit split can separate a pair the local analysis considered
+	// self-contained. The model's choice alone never proves independence.
+	return groupDiffsResult{groups: groups, independent: analysis.independentGroups && len(groups) == len(local)}
 }
 
 func emitGroupingSkipped(ctx context.Context, strategy template.GroupingStrategy, fileCount int, totalChanged int64, tpl template.Template) {

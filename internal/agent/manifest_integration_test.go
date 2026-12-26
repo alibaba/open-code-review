@@ -132,6 +132,8 @@ func seedParentManifest(t *testing.T, a *Agent, fingerprints ...string) {
 		items = append(items, session.CoverageItem{ItemID: fp, Fingerprint: fp})
 	}
 	resume.Closed = true
+	resume.GroupPlan = &session.ReviewGroupPlan{Groups: fileGroupInfo(toSingleFileGroups(a.diffs)), Independent: true, ToolFree: true}
+	resume.GroupPlan.Digest = a.groupPlanDigest(resume.GroupPlan)
 	resume.Manifest = &session.RunManifest{
 		SchemaVersion: session.ManifestSchemaVersion,
 		RunID:         resume.SessionID,

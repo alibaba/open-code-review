@@ -510,11 +510,15 @@ func (a *Agent) Diffs() []model.Diff {
 
 // FileGroups returns the semantic grouping result for JSON output.
 func (a *Agent) FileGroups() []FileGroupInfo {
-	if len(a.fileGroups) == 0 {
+	return fileGroupInfo(a.fileGroups)
+}
+
+func fileGroupInfo(groups []FileGroup) []FileGroupInfo {
+	if len(groups) == 0 {
 		return nil
 	}
-	result := make([]FileGroupInfo, len(a.fileGroups))
-	for i, g := range a.fileGroups {
+	result := make([]FileGroupInfo, len(groups))
+	for i, g := range groups {
 		files := make([]string, len(g.Diffs))
 		for j, d := range g.Diffs {
 			files[j] = d.NewPath
@@ -715,25 +719,8 @@ func (a *Agent) dispatchSubtasks(ctx context.Context) ([]model.LlmComment, error
 		}
 	}
 
-	toDispatch := a.applyResume(a.diffs)
-
-	var nonDeleted []model.Diff
-	for _, d := range toDispatch {
-		if !d.IsDeleted {
-			nonDeleted = append(nonDeleted, d)
-		}
-	}
-
-	groupResult := groupDiffs(ctx, nonDeleted, a.args.LLMClient, a.args.Model,
-		a.args.Template, llmloop.PromptTokenLimit(a.args.Template.MaxTokens),
-		&groupingSessionOpts{session: a.session, provider: a.args.Provider, model: a.args.Model,
-			promptFits: func(files []model.Diff) bool { return ctx.Err() != nil || a.groupPromptFits(files) },
-		})
-	groups := groupResult.groups
+	groups, plan := a.reviewGroups(ctx)
 	a.fileGroups = groups
-	if groupResult.usage != nil {
-		a.runner.RecordUsage(groupResult.usage)
-	}
 
 	var wg sync.WaitGroup
 
@@ -874,6 +861,13 @@ dispatchLoop:
 	if a.args.CommentWorkerPool != nil {
 		a.args.CommentWorkerPool.Await()
 	}
+	if plan != nil {
+		// Tool reads can cross groups or depend on external state. Comments
+		// are checkpointed by destination, so their producer can be different.
+		plan.ToolFree = len(a.runner.ToolCalls()) == 0
+		plan.Digest = a.groupPlanDigest(plan)
+		a.session.SetReviewGroupPlan(plan)
+	}
 	if ctxErr := ctx.Err(); ctxErr != nil {
 		a.recordContextFailure(ctxErr)
 		return a.args.CommentCollector.Comments(), ctxErr
@@ -943,15 +937,23 @@ func (a *Agent) applyResume(diffs []model.Diff) []model.Diff {
 			toDispatch = append(toDispatch, d)
 			continue
 		}
-		for _, cm := range item.Comments {
-			a.args.CommentCollector.Add(cm)
-		}
-		a.session.RecordReviewItemReused(effectivePath(d), d.OldPath, d.NewPath, reviewItemFingerprint(mode, d), resume.SessionID, item.Comments)
-		a.markReused(d)
+		a.reuseItem(d, item)
 		reused++
 	}
+	a.recordResume(reused, countDispatchable(toDispatch))
+	return toDispatch
+}
 
-	rerun := countDispatchable(toDispatch)
+func (a *Agent) reuseItem(d model.Diff, item session.ResumeItem) {
+	for _, cm := range item.Comments {
+		a.args.CommentCollector.Add(cm)
+	}
+	a.session.RecordReviewItemReused(effectivePath(d), d.OldPath, d.NewPath, reviewItemFingerprint(a.reviewMode(), d), a.args.Resume.SessionID, item.Comments)
+	a.markReused(d)
+}
+
+func (a *Agent) recordResume(reused, rerun int64) {
+	resume := a.args.Resume
 	a.resumeInfo = &ResumeInfo{
 		ResumedFrom:   resume.SessionID,
 		ReusedFiles:   reused,
@@ -960,7 +962,6 @@ func (a *Agent) applyResume(diffs []model.Diff) []model.Diff {
 		CurrentModel:  a.args.Model,
 	}
 	fmt.Fprintf(stdout.Writer(), "[ocr] Resume %s: reusing %d file(s), reviewing %d file(s)\n", resume.SessionID, reused, rerun)
-	return toDispatch
 }
 
 func countDispatchable(diffs []model.Diff) int64 {
