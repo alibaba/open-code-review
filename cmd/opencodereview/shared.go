@@ -80,6 +80,37 @@ func resolveEffort(cfg *Config, cliOverride string) (template.Effort, error) {
 	return template.EffortDefault, nil
 }
 
+func resolveConcurrentTaskTimeout(cfg *Config, cliValue int, flagChanged bool) (int, error) {
+	if flagChanged {
+		if cliValue < 0 {
+			return 0, fmt.Errorf("--timeout must be a non-negative integer (minutes per round; 0 = unlimited)")
+		}
+		return cliValue, nil
+	}
+	if cfg != nil && cfg.Timeout != nil {
+		if *cfg.Timeout < 0 {
+			return 0, fmt.Errorf("invalid timeout in app config: must be a non-negative integer (minutes per round; 0 = unlimited)")
+		}
+		return *cfg.Timeout, nil
+	}
+	return defaultConcurrentTaskTimeout, nil
+}
+
+func resolveConfiguredTimeout(flagChanged bool, cliValue int) (int, error) {
+	if flagChanged {
+		return resolveConcurrentTaskTimeout(nil, cliValue, true)
+	}
+	cfgPath, err := defaultConfigPath()
+	if err != nil {
+		return 0, err
+	}
+	appCfg, err := LoadAppConfig(cfgPath)
+	if err != nil {
+		return 0, fmt.Errorf("load app config: %w", err)
+	}
+	return resolveConcurrentTaskTimeout(appCfg, cliValue, false)
+}
+
 // previewMaxTokens resolves the per-file prompt ceiling the way a real run
 // resolves it, but without building an LLM runtime: resolveMaxTokens needs only
 // the app config, which loads independently of endpoint resolution. A preview

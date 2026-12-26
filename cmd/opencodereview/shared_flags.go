@@ -55,11 +55,13 @@ func addMaxToolsFlag(cmd *cobra.Command, target *int) {
 	cmd.Flags().IntVar(target, "max-tools", 0, fmt.Sprintf("max tool call rounds per subtask (0 = template default; min %d)", minMaxTools))
 }
 
-const taskTimeoutHelp = "concurrent task budget in minutes, including LLM requests and retries (0 = unlimited); review multiplies it by the configured effort's review rounds (low/medium/high = 1/2/3), so the default 15 becomes 15/30/45 minutes; independent per-request timeout: OCR_LLM_TIMEOUT or provider timeout_sec in seconds (default 300)"
+const defaultConcurrentTaskTimeout = 15
+
+const taskTimeoutHelp = "concurrent task budget in minutes, including LLM requests and retries (0 = unlimited); review multiplies it by the configured effort's review rounds (low/medium/high = 1/2/3), so the default 15 becomes 15/30/45 minutes; can be set as the default with 'ocr config set timeout <minutes>'; independent per-request timeout: OCR_LLM_TIMEOUT or provider timeout_sec in seconds (default 300)"
 
 func addConcurrencyFlags(cmd *cobra.Command, concurrency, timeout, maxTools, maxGitProcs, maxTokens, maxTokensBudget *int) {
 	cmd.Flags().IntVar(concurrency, "concurrency", 8, "max concurrent subtasks")
-	cmd.Flags().IntVar(timeout, "timeout", 15, taskTimeoutHelp)
+	cmd.Flags().IntVar(timeout, "timeout", defaultConcurrentTaskTimeout, taskTimeoutHelp)
 	addMaxToolsFlag(cmd, maxTools)
 	cmd.Flags().IntVar(maxGitProcs, "max-git-procs", 16, "max concurrent git subprocesses")
 	cmd.Flags().IntVar(maxTokens, "max-tokens", 0, "per-group prompt token ceiling (0 = configured or template default)")
@@ -252,7 +254,7 @@ func registerScanFlags(cmd *cobra.Command, opts *scanOptions) {
 	addOutputFlags(cmd, &opts.outputFormat, &opts.audience)
 	addOutputPathFlag(cmd, &opts.outputPath)
 	cmd.Flags().IntVar(&opts.concurrency, "concurrency", 8, "max concurrent subtasks")
-	cmd.Flags().IntVar(&opts.concurrentTaskTimeout, "timeout", 15, taskTimeoutHelp)
+	cmd.Flags().IntVar(&opts.concurrentTaskTimeout, "timeout", defaultConcurrentTaskTimeout, taskTimeoutHelp)
 	addMaxToolsFlag(cmd, &opts.maxTools)
 	cmd.Flags().IntVar(&opts.maxGitProcs, "max-git-procs", 16, "max concurrent git subprocesses")
 	cmd.Flags().IntVar(&opts.maxTokens, "max-tokens", 0, "per-file prompt token ceiling (0 = configured or template default)")
