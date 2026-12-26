@@ -1633,12 +1633,16 @@ function testBuildIdentityRejectsUnsafeNamespaces() {
   );
   for (const bad of ["", "   ", 42, null, "Sec<scan>", "sec`scan", "line\nbreak", "tab\tname",
     "Sec*scan", "sec_scan", "Sec [scan]", "sec|scan", "OpenCode\\Review", "trailing\\",
-    " MyReviewer", "MyReviewer ", "sec~scan", "~~x~~"]) {
+    " MyReviewer", "MyReviewer ", "sec~scan", "~~x~~",
+    "Scan](https://evil.example)", "![x](url)", "# heading", "Sec (beta)"]) {
     assert.throws(
       () => buildIdentity({ displayName: bad }),
       /invalid poster displayName/,
       `must reject displayName ${JSON.stringify(bad)}`
     );
+  }
+  for (const good of ["Security Scan", "ACME Sec-Scan v2.0", "Review: beta", "Securité"]) {
+    assert.strictEqual(buildIdentity({ displayName: good }).displayName, good);
   }
   assert.strictEqual(buildIdentity({ namespace: "security-scan" }).namespace, "security-scan");
   assert.strictEqual(buildIdentity({ namespace: "ocr2" }).namespace, "ocr2");

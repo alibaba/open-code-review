@@ -31,11 +31,12 @@ const crypto = require("crypto");
 // posted before.
 const DEFAULT_NAMESPACE = "ocr";
 // The display name is rendered into Markdown summary bodies (bold text and
-// headings), so HTML, backticks, emphasis/link delimiters and control
-// characters are rejected rather than escaped: a caller-chosen label is plain
-// text and should read the same everywhere.
+// headings), so it is validated as plain text with an allowlist of letters,
+// digits, spaces and harmless punctuation rather than a denylist of Markdown
+// metacharacters: a caller-chosen label should read the same everywhere
+// without escaping.
 const DEFAULT_DISPLAY_NAME = "OpenCodeReview";
-const DISPLAY_NAME_FORBIDDEN = /[\u0000-\u001f\u007f<>`*_\[\]|\\~]/;
+const DISPLAY_NAME_PATTERN = /^[\p{L}\p{N} .,:;'&+@/-]+$/u;
 // One namespace shape for every pattern that names it: lowercase alphanumerics
 // joined by single hyphens. Embedded (unanchored) in the id patterns below and
 // anchored at both ends for validation; without the anchors a trailing newline
@@ -62,11 +63,11 @@ function buildIdentity({ namespace = DEFAULT_NAMESPACE, displayName = DEFAULT_DI
     typeof displayName !== "string" ||
     displayName.trim() === "" ||
     displayName !== displayName.trim() ||
-    DISPLAY_NAME_FORBIDDEN.test(displayName)
+    !DISPLAY_NAME_PATTERN.test(displayName)
   ) {
     throw new Error(
       `invalid poster displayName ${JSON.stringify(displayName)}: ` +
-        "expected a trimmed single-line plain-text string without <, >, backticks, *, _, [, ], |, or ~"
+        "expected a trimmed single-line plain-text string of letters, digits, spaces, and . , : ; ' & + @ / -"
     );
   }
   const summaryMarker = `<!-- ${namespace}-summary -->`;
