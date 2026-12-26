@@ -46,7 +46,7 @@ var authStatusCmd = &cobra.Command{
 		}
 		if registration, _ := cmd.Flags().GetBool("registration-id"); registration {
 			if authAccount != "" {
-				return fmt.Errorf("--registration-id requires the active registration, omit --account")
+				return fmt.Errorf("omit --account when using --registration-id")
 			}
 			store, err := chatgptauth.DefaultStore()
 			if err != nil {
@@ -76,7 +76,7 @@ var authLogoutCmd = &cobra.Command{
 }
 
 func init() {
-	authStatusCmd.Flags().Bool("registration-id", false, "print only the active ChatGPT registration's opaque local ID")
+	authStatusCmd.Flags().Bool("registration-id", false, "print only the local ID of the active ChatGPT registration")
 	authLoginCmd.Flags().BoolVar(&authLoginDevice, "device", false, "unsupported in the ChatGPT preview; use the local browser loopback flow")
 	authLoginCmd.Flags().BoolVar(&authLoginNoBrowser, "no-browser", false, "print a one-time local URL instead of opening a browser")
 	authLoginCmd.MarkFlagsMutuallyExclusive("device", "no-browser")

@@ -74,19 +74,31 @@ Logout attempts to revoke the renewable session using the newest refresh token, 
 
 **Pin a review to a registration**
 
-Before choosing work to reuse, capture the output of `ocr auth status --registration-id` privately. It prints only the active registration's opaque local ID. It fails if the registration is signed out, lacks plan permission or has a rejected identity from a pending refresh. This is a local check. It does not contact the provider or verify that an expired token can be refreshed.
+If you switch accounts during a pinned review, OCR keeps using the registration you started with.
 
-The ID grants no access. OCR computes it locally from the installation host ID and the registration's issuer, client ID and subject. Token rotation leaves the ID unchanged. A new host ID changes it. Restoring both `host.json` and the same registration from backup restores the same ID, even on a different machine.
+1. Run `ocr auth status --registration-id` before deciding which results to reuse. Stop if the command fails or prints anything other than a single 64-character lowercase hex ID.
+2. In the run's private `config.json`, add `expected_chatgpt_registration` as a top-level field and set it to that ID. Leave your `chatgpt` settings in place. Keep the ID out of logs and version control.
+3. Run `ocr review --format json` with the same OCR binary. Older versions can silently ignore unknown settings.
 
-Use the same executable for the lookup and review. Stop if the command fails or its output is not one 64-character lowercase hex ID. Older builds can silently ignore unknown configuration keys.
+The status command reads the local store. It fails if you're signed out, haven't enabled plan usage or failed the identity check during a token refresh. It doesn't contact the provider to check whether an expired token can be refreshed.
 
-Set the top-level `expected_chatgpt_registration` string in the run's private `config.json` to that ID. Keep the existing `chatgpt` provider configuration. Do not share the ID in logs or commit the configuration. OCR checks the active registration before selecting a model and checks the pinned registration on each credential lookup. Switching the active account during a review leaves that review on its original registration. Selection preview does not verify credentials.
+OCR computes the ID from the host ID, issuer, client ID and subject. The ID survives token refreshes and changes if you reset the host ID. Restoring both `host.json` and the same registration from backup gives you the same ID, even on another machine. The ID grants no access.
 
-For `ocr review --format json`, check `manifest.execution.chatgpt_binding`. Its `run_id` must match the returned manifest's run ID. Its `sha256` is the lowercase hex SHA-256 of three UTF-8 strings separated by single zero bytes, in order — `ocr.chatgpt-binding/v1`, the captured registration ID and the run ID. Do not reuse a result with an absent or mismatched confirmation when a binding is required. Check coverage separately.
+OCR checks the active registration before choosing a model and checks the pinned registration each time it looks up credentials. `--preview` skips these checks.
 
-For `review --resume`, keep the same expected registration. OCR rejects an added, removed or changed registration constraint before refreshing credentials or fetching the model catalog. Start a fresh review to change the constraint.
+**Verify a result before reusing it**
 
-Preserve the entire binding object when restoring a trusted checkpoint under a new session ID. Each child records its own confirmation. This check assumes a trusted local manifest and does not authenticate arbitrary edits.
+Check `manifest.execution.chatgpt_binding` in the JSON output. Its `run_id` must match `manifest.run_id`. To verify `sha256`, join the following UTF-8 strings in order, with one zero byte between them, then compute the SHA-256 digest in lowercase hex.
+
+1. `ocr.chatgpt-binding/v1`
+2. The registration ID you saved before starting the review
+3. The run ID
+
+Don't look up the ID again to verify a result. The active account may have changed during the review. Skip reuse if the binding is missing or either check fails. Check file coverage separately.
+
+For `review --resume`, keep the same registration ID in your config. If you add, remove or change it, OCR rejects the checkpoint before refreshing credentials or fetching the model list. Start a new review to use a different registration.
+
+When restoring a trusted checkpoint under a new session ID, keep the original `chatgpt_binding` object intact. The resumed review records its own digest. This check assumes a trusted local manifest and cannot detect deliberate tampering.
 
 ## Transport and usage
 

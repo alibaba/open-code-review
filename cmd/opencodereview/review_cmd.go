@@ -201,7 +201,7 @@ func executeReviewContext(ctx context.Context, opts reviewOptions) (retErr error
 		Model:    opts.model,
 		Context:  ctx,
 	})
-	// Keep resume diagnostics independent of the endpoint resolver's error prefix.
+	// Callers look for "resume rejected:" at the start of the error.
 	if resumeErr != nil {
 		return resumeErr
 	}

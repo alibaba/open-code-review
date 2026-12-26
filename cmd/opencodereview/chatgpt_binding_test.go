@@ -135,7 +135,7 @@ func TestChatGPTBindingCLI(t *testing.T) {
 		}
 	}
 
-	// Rebuild the checkpoint under a new ID with the original execution proof.
+	// Restore the checkpoint under a new session ID and keep the original binding.
 	item := m.Coverage.Completed[0]
 	parent := session.New(repo, "", m.Execution.Model, session.SessionOptions{ReviewMode: session.ReviewModeRange})
 	parent.RecordReviewItemDone(item.Path, "", "", item.Fingerprint, nil)
@@ -164,7 +164,7 @@ func TestChatGPTBindingCLI(t *testing.T) {
 	reject(parent.SessionID, "requires the chatgpt provider", "--provider", "openai")
 	configure("", "")
 	reject(parent.SessionID, "resume rejected:")
-	// A torn final record leaves no manifest to establish the original pin.
+	// Without the last record, OCR can't verify the original registration.
 	if err := os.Truncate(path, int64(len(trace)-1)); err != nil {
 		t.Fatal(err)
 	}

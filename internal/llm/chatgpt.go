@@ -36,7 +36,7 @@ func ChatGPTModels(ctx context.Context) ([]chatgptauth.Model, error) {
 
 type chatGPTRegistration string
 
-// An omitted constraint is optional. An explicit null or empty value is invalid.
+// Reject null and empty strings so only omitting the field disables the check.
 func (id *chatGPTRegistration) UnmarshalJSON(data []byte) error {
 	var value string
 	if json.Unmarshal(data, &value) != nil || len(value) != 64 || strings.ToLower(value) != value {

@@ -19,7 +19,7 @@ func (s Store) ActiveBinding(ctx context.Context) (string, error) {
 			return err
 		}
 		if a.AccessToken == "" || !a.PlanEnabled() || (a.PendingRefresh != nil && a.PendingRefresh.IdentityError != "") {
-			return errors.New("active ChatGPT registration requires sign-in with plan usage")
+			return errors.New("sign in to ChatGPT with plan usage enabled to get the registration ID")
 		}
 		binding, err = s.bindingLocked(a)
 		return err
@@ -27,8 +27,7 @@ func (s Store) ActiveBinding(ctx context.Context) (string, error) {
 	return binding, err
 }
 
-// The existing host UUID scopes the label to this installation. It is a
-// namespace, not a secret. Neither the label nor its digest authorizes access.
+// The ID follows the host UUID, even if the user restores it on another machine.
 func (s Store) bindingLocked(a *Auth) (string, error) {
 	host, err := s.hostLocked()
 	if err != nil {

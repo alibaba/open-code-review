@@ -48,7 +48,7 @@ preset. Most require an API key. If `providers.<name>.api_key` is unset,
 OCR falls back to the corresponding environment variable. The `chatgpt`
 provider instead uses the ChatGPT credentials created by `ocr auth login`.
 
-For automation, the optional top-level JSON string `expected_chatgpt_registration` requires the `chatgpt` provider and a matching active registration. Set it in the private configuration for the run. Only [`review --resume`](../chatgpt-preview/#accounts-and-sign-out) checks the parent registration. A scan checks the current configuration, but `scan --resume` does not verify the registration that produced its checkpoints.
+To [pin a review to a ChatGPT registration](../chatgpt-preview/#accounts-and-sign-out), select the `chatgpt` provider and set `expected_chatgpt_registration` to the active registration's ID at the top level of your private `config.json`. Both reviews and scans check this setting for the current run. Only `review --resume` checks the saved binding. `scan --resume` skips that check.
 
 | Name                  | Protocol          | Base URL                                                             | API key env var                       |
 | --------------------- | ----------------- | -------------------------------------------------------------------- | ------------------------------------- |
