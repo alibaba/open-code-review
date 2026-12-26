@@ -7,8 +7,10 @@ const SEMVER_RE =
   /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
 
 function parseVersionOutput(output) {
+  // Match only a real `ocr version` line, so a version-like token in a cached
+  // hint or banner cannot be mistaken for the installed version.
   const match = String(output || "").match(
-    /v(\d+\.\d+(?:\.\d+)?(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?)/
+    /^open-code-review\s+v?(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?)(?=\s|$)/m
   );
   return match ? match[1] : null;
 }

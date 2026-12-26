@@ -24,6 +24,8 @@ npm install -g @alibaba-group/open-code-review@<version>
 
 NPM ile yüklendiğinde `ocr` varsayılan olarak kendini otomatik günceller (statik ikili dosya bu mekanizmayı kullanmaz). Her `ocr` çalıştırmasında sarmalayıcı arka planda sessizce paket kayıt deposundaki son sürümü kontrol eder. Güncelleme varsa mevcut incelemeyi etkilemeden otomatik yükseltir. Kontroller arasında 18 dakikalık bekleme süresi vardır; `OCR_UPDATE_INTERVAL` ile dakika cinsinden ayarlanabilir.
 
+İsteğe bağlı güncelleme yapmak ve sonucu doğrulamak için `ocr update` komutunu çalıştırın. Yalnızca çağrılan `ocr` komutunun ait olduğu npm kopyasını yükseltir; `OCR_NO_UPDATE` ve `OCR_UPDATE_INTERVAL` yalnızca arka plan kontrollerini yönetmeye devam eder.
+
 Otomatik güncellemeyi kapatmak için `OCR_NO_UPDATE` değişkenine boş olmayan bir değer atayın:
 
 ```bash
@@ -51,6 +53,8 @@ Daha sonra yükseltmek için:
 ```bash
 brew upgrade open-code-review
 ```
+
+`ocr update` komutunu da çalıştırabilirsiniz. Çağrılan `ocr` komutuna sahip Homebrew kurulumunu yükseltir ve yeni sürümü aynı giriş noktasından doğrular.
 
 ## Yükleme betiği (curl | sh) {#install-script-curl-sh}
 

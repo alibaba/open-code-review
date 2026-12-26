@@ -85,6 +85,7 @@ ocr review --commit HEAD | gh issue comment 123 --body-file -
 | `ocr session rm <id>`                      | `ocr session delete <id>`, `ocr session remove <id>` | Delete one saved review session.                                              |
 | `ocr viewer`                               | —                                                    | Launch the local web UI for past review sessions (`localhost:5483`).          |
 | `ocr version`                              | —                                                    | Print version, commit, platform, build date, and GitHub URL.                  |
+| `ocr update`                               | —                                                    | Update the invoked global npm or Homebrew installation and verify the result. |
 
 `ocr` and `ocr -h` print top-level usage. Each subcommand also accepts
 `-h` / `--help`.
@@ -797,6 +798,31 @@ ocr -V
 Prints the version stamped at build time, the short Git commit (when
 present), the platform (`<GOOS>/<GOARCH>`), the build date (when present),
 and the GitHub URL (`https://github.com/alibaba/open-code-review`).
+
+## `ocr update`
+
+```text
+ocr update
+```
+
+Updates only the copy of `ocr` that was invoked, through the package manager
+that owns it, and verifies the result by running `ocr version` through the same
+entry point.
+
+| Installation | What the command does |
+| --- | --- |
+| Global npm | Runs `npm install -g @alibaba-group/open-code-review@latest` in the npm environment that owns this copy. |
+| Homebrew | Runs `brew upgrade open-code-review` through the Homebrew installation that owns this copy. |
+| Install script, manual download, source build, or unknown source | Leaves all files untouched and points to the [manual installation instructions](../installation/). |
+
+The command skips the npm launcher's background update check for this
+invocation and prevents concurrent updates to the same installation.
+`OCR_NO_UPDATE` and `OCR_UPDATE_INTERVAL` continue to govern background checks
+only. It takes no flags.
+
+Exit status is `0` after a verified upgrade or when the channel reports that no
+newer version is available, and `1` for an unsupported installation, a failed
+command, or an outcome that cannot be verified.
 
 ## ocr completion
 

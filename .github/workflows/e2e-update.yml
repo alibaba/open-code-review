@@ -1,0 +1,107 @@
+name: E2E Update
+
+# End-to-end verification of `ocr update` against real package managers:
+# real npm (with a local registry) on Linux, macOS and Windows, and real
+# Homebrew (with a temporary tap) on macOS.
+# Pull requests touching the update code keep the suite running after the
+# feature branch is merged and deleted.
+on:
+  push:
+    branches: [main, feat/ocr-update]
+  pull_request:
+    paths:
+      - 'bin/ocr.js'
+      - 'cmd/opencodereview/update_cmd.go'
+      - 'e2e/update/**'
+      - 'internal/update/**'
+      - 'package.json'
+      - 'scripts/install.js'
+      - 'scripts/platform.js'
+      - 'scripts/runtime.js'
+      - 'scripts/update-state.js'
+      - 'scripts/update.js'
+      - 'scripts/version.js'
+      - '.github/workflows/e2e-update.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2e-update-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  e2e:
+    name: ocr update E2E (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    env:
+      # The runner context is not available in job-level env, and artifact
+      # upload rejects ".." in paths, so keep the work directory inside the
+      # workspace and define it once here.
+      E2E_WORK_DIR: ${{ github.workspace }}/ocr-e2e-workdir
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            suite: npm
+          - os: macos-latest
+            suite: auto
+          - os: windows-latest
+            suite: npm
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: '1.26.12'
+          cache: true
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+
+      - name: Run harness self-checks
+        shell: bash
+        run: node e2e/update/harness.test.mjs
+
+      - name: Run update E2E
+        shell: bash
+        env:
+          E2E_SUITE: ${{ matrix.suite }}
+        run: node e2e/update/run.mjs --suite "$E2E_SUITE"
+
+      - name: Render terminal captures
+        if: always()
+        continue-on-error: true
+        shell: bash
+        run: node e2e/update/render.mjs --dir "$E2E_WORK_DIR/results"
+
+      - name: Convert captures to PNG
+        if: always()
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/render"
+          # Pin sharp so PNG rendering stays reproducible across runs.
+          npm install --prefix "$RUNNER_TEMP/render" --no-audit --no-fund --silent sharp@0.35.6
+          E2E_SHARP_DIR="$RUNNER_TEMP/render" node e2e/update/render.mjs --dir "$E2E_WORK_DIR/results" --png
+
+      - name: Upload E2E results
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: ocr-update-e2e-${{ matrix.os }}
+          path: ${{ env.E2E_WORK_DIR }}/results
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Clean up E2E work directory
+        if: always()
+        shell: bash
+        run: |
+          chmod -R u+w "$E2E_WORK_DIR" 2>/dev/null || true
+          rm -rf "$E2E_WORK_DIR"

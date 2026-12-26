@@ -84,6 +84,7 @@ ocr review --commit HEAD | gh issue comment 123 --body-file -
 | `ocr session rm <id>`                      | `ocr session delete <id>`, `ocr session remove <id>` | 저장된 리뷰 세션 하나를 삭제합니다.                                                   |
 | `ocr viewer`                               | —                                                    | 지난 리뷰 세션을 볼 수 있는 로컬 웹 UI를 띄웁니다(`localhost:5483`).                  |
 | `ocr version`                              | —                                                    | 버전, 커밋, 플랫폼, 빌드 날짜, GitHub URL을 출력합니다.                               |
+| `ocr update`                              | —                                                    | 호출된 전역 npm 또는 Homebrew 설치를 업데이트하고 결과를 검증합니다.                         |
 
 `ocr`과 `ocr -h`는 최상위 사용법을 출력합니다. 각 하위 명령도 `-h` / `--help`를
 받습니다.
@@ -738,6 +739,24 @@ ocr -V
 
 빌드 시점에 새겨진 버전, 짧은 Git 커밋(있을 때), 플랫폼(`<GOOS>/<GOARCH>`), 빌드
 날짜(있을 때), GitHub URL(`https://github.com/alibaba/open-code-review`)을 출력합니다.
+
+## `ocr update`
+
+```text
+ocr update
+```
+
+호출된 `ocr` 사본만 소유한 패키지 관리자를 통해 업데이트하고, 같은 진입점에서 `ocr version`을 실행해 결과를 검증합니다.
+
+| 설치 방식 | 명령 동작 |
+| --- | --- |
+| 전역 npm | 이 사본을 소유한 npm 환경에서 `npm install -g @alibaba-group/open-code-review@latest`를 실행합니다. |
+| Homebrew | 이 사본을 소유한 Homebrew 설치로 `brew upgrade open-code-review`를 실행합니다. |
+| 설치 스크립트, 수동 다운로드, 소스 빌드 또는 알 수 없는 소스 | 파일을 변경하지 않고 [수동 설치 안내](../installation/)를 보여 줍니다. |
+
+이 명령은 이번 호출에서 npm 런처의 백그라운드 업데이트 확인을 건너뛰고 같은 설치에 대한 동시 업데이트를 막습니다. `OCR_NO_UPDATE`와 `OCR_UPDATE_INTERVAL`은 계속 백그라운드 확인만 제어합니다. 플래그는 없습니다.
+
+검증된 업그레이드가 끝났거나 채널이 새 버전이 없다고 확인하면 `0`, 지원되지 않는 설치, 명령 실패, 결과를 검증할 수 없으면 `1`로 종료합니다.
 
 ## ocr completion {#ocr-completion}
 

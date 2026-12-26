@@ -82,6 +82,7 @@ ocr review --commit HEAD | gh issue comment 123 --body-file -
 | `ocr session rm <id>`                      | `ocr session delete <id>`, `ocr session remove <id>` | Kayıtlı oturumu siler.                                                   |
 | `ocr viewer`                               | —                                                    | Geçmiş oturumlar için yerel web arayüzünü açar (`localhost:5483`).       |
 | `ocr version`                              | —                                                    | Sürüm, commit, platform, derleme tarihi ve GitHub adresini yazdırır.     |
+| `ocr update`                              | —                                                    | Çağrılan genel npm veya Homebrew kurulumunu günceller ve sonucu doğrular. |
 
 `ocr` ve `ocr -h` genel kullanımı gösterir. Her alt komut `-h` / `--help` kabul eder.
 
@@ -658,6 +659,24 @@ ocr -V
 ```
 
 Derleme sırasında işlenen sürümü, varsa kısa Git commit'ini, platformu (`<GOOS>/<GOARCH>`), varsa derleme tarihini ve GitHub adresini (`https://github.com/alibaba/open-code-review`) yazdırır.
+
+## `ocr update` {#ocr-update}
+
+```text
+ocr update
+```
+
+Yalnızca çağrılan `ocr` kopyasını, onu yöneten paket yöneticisi üzerinden günceller ve sonucu aynı giriş noktasından `ocr version` çalıştırarak doğrular.
+
+| Kurulum | Komutun yaptığı |
+| --- | --- |
+| Genel npm | Bu kopyayı yöneten npm ortamında `npm install -g @alibaba-group/open-code-review@latest` komutunu çalıştırır. |
+| Homebrew | Bu kopyayı yöneten Homebrew kurulumu üzerinden `brew upgrade open-code-review` komutunu çalıştırır. |
+| Kurulum betiği, elle indirme, kaynaktan derleme veya bilinmeyen kaynak | Hiçbir dosyayı değiştirmez ve [elle kurulum yönergelerine](../installation/) yönlendirir. |
+
+Komut bu çağrıda npm başlatıcısının arka plan güncelleme kontrolünü atlar ve aynı kurulumun eşzamanlı güncellenmesini önler. `OCR_NO_UPDATE` ve `OCR_UPDATE_INTERVAL` yalnızca arka plan kontrollerini yönetmeye devam eder. Bayrak almaz.
+
+Doğrulanmış bir yükseltmeden sonra veya kanal daha yeni bir sürüm olmadığını bildirdiğinde `0`, desteklenmeyen kurulum, başarısız komut veya doğrulanamayan sonuç için `1` ile çıkar.
 
 ## ocr completion {#ocr-completion}
 

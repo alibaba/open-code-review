@@ -20,6 +20,12 @@ assert.strictEqual(
   parseVersionOutput("open-code-review v1.8.6-beta.1+darwin.arm64"),
   "1.8.6-beta.1+darwin.arm64"
 );
+assert.strictEqual(
+  parseVersionOutput("A new version (v9.9.9) is available\nopen-code-review v1.8.6\n"),
+  "1.8.6"
+);
+assert.strictEqual(parseVersionOutput("A new version (v9.9.9) is available\n"), null);
+assert.strictEqual(parseVersionOutput("open-code-review v1.8.6garbage\n"), null);
 
 assert.strictEqual(semverGt("1.8.7", "1.8.6"), true);
 assert.strictEqual(semverGt("1.8.6", "1.8.6"), false);
