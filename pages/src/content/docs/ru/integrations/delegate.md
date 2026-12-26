@@ -176,9 +176,11 @@ git --no-pager diff --no-ext-diff --no-textconv --no-color --output="<absolute-d
 |------|-------------------|----------|
 | [Навык агента](../agent-skill/) | OCR | Агент вызывает `ocr review`; OCR управляет полным процессом ревью. |
 | [Команда (Claude Code)](../claude-code/) | OCR | Slash-команда в Claude Code; OCR управляет ревью. |
+| [GitHub Copilot CLI](../copilot-cli/) | OCR | Переносимый навык агента в Copilot CLI; OCR управляет ревью. |
 | **Режим делегирования** | Основной агент | OCR предоставляет каркас; агент управляет ревью. |
 
 ## См. также
 
 - [Навык агента](../agent-skill/) — OCR выполняет полный процесс ревью от имени агента.
 - [Команда (Claude Code)](../claude-code/) — вариант slash-команды с автоматическим исправлением.
+- [GitHub Copilot CLI](../copilot-cli/) — переносимый навык агента для запуска OCR от начала до конца в Copilot CLI.

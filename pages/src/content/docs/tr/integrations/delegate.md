@@ -167,9 +167,11 @@ Her iki alt komut da `--from main` ifadesini `--from main --to HEAD` kısaltmas�
 |------|-------------------|----------|
 | [Ajan becerisi](../agent-skill/) | OCR | Ajan `ocr review` çağırır; tüm incelemeyi OCR yürütür |
 | [Komut (Claude Code)](../claude-code/) | OCR | Claude Code içinde eğik çizgi komutu; incelemeyi OCR yürütür |
+| [GitHub Copilot CLI](../copilot-cli/) | OCR | Copilot CLI içinde taşınabilir Ajan becerisi; incelemeyi OCR yürütür |
 | **Görev devri modu** | Ana ajan | OCR altyapıyı sağlar; incelemeyi ajan yürütür |
 
 ## Ayrıca bakın {#see-also}
 
 - [Ajan becerisi](../agent-skill/) — OCR, ajan adına tüm incelemeyi yürütür.
 - [Komut (Claude Code)](../claude-code/) — otomatik düzeltmeli eğik çizgi komutu biçimi.
+- [GitHub Copilot CLI](../copilot-cli/) — Copilot CLI içinde OCR'yi uçtan uca çalıştıran taşınabilir Ajan becerisi.

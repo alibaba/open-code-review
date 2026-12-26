@@ -164,9 +164,11 @@ Kedua subperintah menerima `--from main` sebagai bentuk singkat dari `--from mai
 |------|-------------------|----------|
 | [Agent Skill](../agent-skill/) | OCR | Agen menjalankan `ocr review`, lalu OCR menangani seluruh peninjauan |
 | [Perintah (Claude Code)](../claude-code/) | OCR | Perintah garis miring di Claude Code yang peninjauannya dijalankan OCR |
+| [GitHub Copilot CLI](../copilot-cli/) | OCR | Agent Skill portabel di Copilot CLI; OCR menjalankan seluruh peninjauan |
 | **Mode Delegasi** | Agen host | OCR menyediakan proses teknis, sedangkan agen menjalankan peninjauan |
 
 ## Lihat juga {#see-also}
 
 - [Agent Skill](../agent-skill/) — OCR menjalankan seluruh peninjauan atas nama agen.
 - [Perintah (Claude Code)](../claude-code/) — versi perintah garis miring dengan perbaikan otomatis.
+- [GitHub Copilot CLI](../copilot-cli/) — Agent Skill portabel untuk menjalankan OCR dari awal hingga akhir di Copilot CLI.
