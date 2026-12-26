@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"slices"
 	"strings"
 	"testing"
@@ -45,6 +46,94 @@ func TestHeaderTransport(t *testing.T) {
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		t.Errorf("status = %d, want 200", resp.StatusCode)
+	}
+}
+
+func TestHeaderTransport_DropsHeadersOnCrossOriginRedirect(t *testing.T) {
+	var leakedAuth, leakedCustom string
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		leakedAuth = r.Header.Get("Authorization")
+		leakedCustom = r.Header.Get("X-Custom")
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer target.Close()
+
+	origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer test-token" {
+			t.Errorf("origin did not receive Authorization header")
+		}
+		http.Redirect(w, r, target.URL, http.StatusFound)
+	}))
+	defer origin.Close()
+
+	parsedOrigin, err := url.Parse(origin.URL)
+	if err != nil {
+		t.Fatalf("parse origin URL: %v", err)
+	}
+
+	transport := &headerTransport{
+		base:         http.DefaultTransport,
+		headers:      map[string]string{"Authorization": "Bearer test-token", "X-Custom": "secret"},
+		serverName:   "test-server",
+		originScheme: parsedOrigin.Scheme,
+		originHost:   parsedOrigin.Host,
+	}
+	client := &http.Client{Transport: transport}
+	resp, err := client.Get(origin.URL)
+	if err != nil {
+		t.Fatalf("GET: %v", err)
+	}
+	resp.Body.Close()
+
+	if leakedAuth != "" || leakedCustom != "" {
+		t.Errorf("cross-origin redirect leaked headers: Authorization=%q X-Custom=%q", leakedAuth, leakedCustom)
+	}
+}
+
+func TestHeaderTransport_SameOriginDefaultPorts(t *testing.T) {
+	tests := []struct {
+		name   string
+		origin string
+		target string
+		want   bool
+	}{
+		{"https implicit vs explicit 443", "https://example.com/mcp", "https://example.com:443/mcp/v2", true},
+		{"http implicit vs explicit 80", "http://example.com/mcp", "http://example.com:80/mcp/v2", true},
+		{"https ipv6 implicit vs explicit 443", "https://[::1]/mcp", "https://[::1]:443/mcp/v2", true},
+		{"case insensitive host and scheme", "HTTPS://Example.COM/mcp", "https://example.com:443/mcp/v2", true},
+		{"non-default port mismatch", "https://example.com/mcp", "https://example.com:8443/mcp", false},
+		{"scheme mismatch with port 443", "https://example.com/mcp", "http://example.com:443/mcp", false},
+		{"different host", "https://example.com/mcp", "https://other.example.com/mcp", false},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			originURL, err := url.Parse(tc.origin)
+			if err != nil {
+				t.Fatalf("parse origin: %v", err)
+			}
+			targetURL, err := url.Parse(tc.target)
+			if err != nil {
+				t.Fatalf("parse target: %v", err)
+			}
+			tr := &headerTransport{
+				originScheme: originURL.Scheme,
+				originHost:   originURL.Host,
+			}
+			if got := tr.sameOrigin(targetURL); got != tc.want {
+				t.Errorf("sameOrigin(%q -> %q) = %v, want %v", tc.origin, tc.target, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestNewRemoteClient_InvalidURL(t *testing.T) {
+	_, err := NewRemoteClient(context.Background(), "bad-srv", "http://[::1]:badport/mcp", nil, "v0.0.1-test")
+	if err == nil {
+		t.Fatal("expected error for invalid URL, got nil")
+	}
+	if !strings.Contains(err.Error(), "parse remote MCP server") {
+		t.Errorf("error = %q, want mention of 'parse remote MCP server'", err.Error())
 	}
 }
 
