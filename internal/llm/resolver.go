@@ -234,8 +234,10 @@ func ValidateTimeoutSec(sec int) (time.Duration, error) {
 	if sec < 0 {
 		return 0, fmt.Errorf("timeout_sec must be non-negative, got %d", sec)
 	}
-	// Guard against overflow: time.Duration is int64 nanoseconds.
-	maxSec := int64(math.MaxInt64 / int64(time.Second))
+	// Guard against overflow: time.Duration is int64 nanoseconds, and the HTTP
+	// client adds responseHeaderTimeoutMargin on top of this value for
+	// ResponseHeaderTimeout, so the margin has to fit as well.
+	maxSec := (math.MaxInt64 - int64(responseHeaderTimeoutMargin)) / int64(time.Second)
 	if int64(sec) > maxSec {
 		return 0, fmt.Errorf("timeout_sec %d overflows time.Duration (max %d)", sec, maxSec)
 	}
