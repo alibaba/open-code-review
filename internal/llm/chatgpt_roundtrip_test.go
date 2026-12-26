@@ -449,11 +449,16 @@ func TestChatGPTRegistrationBinding(t *testing.T) {
 	if _, err := ResolveEndpoint(ambiguous); err == nil || !strings.Contains(err.Error(), "ambiguous") {
 		t.Fatal("expected ambiguous provider rejection", err)
 	}
-	switched, _ := writeResolverConfig(t, configFile{Provider: "openai", Providers: map[string]providerEntryConfig{"chatgpt": {}, "ChatGPT": {}}, ExpectedChatGPTRegistration: chatGPTRegistration(binding)})
-	for _, name := range []string{"chatgpt", "ChatGPT"} {
-		if _, err := ResolveEndpointWithOptions(switched, ResolveOptions{Provider: name}); err == nil || !strings.Contains(err.Error(), "ambiguous") {
-			t.Fatal("provider spelling selected an ambiguous entry", err)
+	entries := map[string]providerEntryConfig{"chatgpt": {Model: "fixture"}, "ChatGPT": {Model: "other-model"}}
+	switched, _ := writeResolverConfig(t, configFile{Provider: "openai", Providers: entries, ExpectedChatGPTRegistration: chatGPTRegistration(binding)})
+	for name, entry := range entries {
+		ep, err := ResolveEndpointWithOptions(switched, ResolveOptions{Provider: name})
+		if err != nil || ep.Model != entry.Model || ep.ChatGPTRegistration != binding {
+			t.Fatalf("switch to %q: got model %q, want %q with the original binding: %v", name, ep.Model, entry.Model, err)
 		}
+	}
+	if _, err := ResolveEndpointWithOptions(switched, ResolveOptions{Provider: "CHATGPT"}); err == nil || !strings.Contains(err.Error(), "ambiguous") {
+		t.Fatal("expected ambiguous provider rejection without an exact match")
 	}
 	path, _ := writeResolverConfig(t, configFile{Provider: provider, Providers: map[string]providerEntryConfig{provider: {Model: "fixture"}}, ExpectedChatGPTRegistration: chatGPTRegistration(binding)})
 	ep, err := ResolveEndpoint(path)

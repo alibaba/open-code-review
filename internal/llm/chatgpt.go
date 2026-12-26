@@ -57,7 +57,9 @@ func (cfg *configFile) selectPinnedChatGPT(override string) error {
 	// A spelling change must not silently switch the active model or settings.
 	if current, _ := LookupProvider(cfg.Provider); current.Name != preset.Name {
 		cfg.Model = ""
-	} else if _, ok := cfg.Providers[cfg.Provider]; ok {
+		cfg.Provider = override
+	}
+	if _, ok := cfg.Providers[cfg.Provider]; ok {
 		return nil
 	}
 	var match string
