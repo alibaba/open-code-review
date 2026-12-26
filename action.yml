@@ -276,8 +276,9 @@ outputs:
     value: ${{ steps.post.outputs.comments_failed }}
   publication_stop_reason:
     description: >-
-      In inclusive_iou mode, 'superseded' when the PR head moved or 'head_unverified'
-      when the publisher could not verify it. Empty otherwise.
+      In inclusive_iou mode, 'superseded' when the PR head moved, 'pr_closed' when
+      the PR was closed or merged, or 'head_unverified' when the publisher could
+      not verify the head. Empty otherwise.
     value: ${{ steps.post.outputs.publication_stop_reason }}
   comments_resolved:
     description: >-

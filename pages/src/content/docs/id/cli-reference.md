@@ -73,7 +73,7 @@ ocr review --commit HEAD | gh issue comment 123 --body-file -
 | `ocr scan` | `ocr s` | Memindai isi berkas secara utuh tanpa memerlukan diff Git. |
 | `ocr rules check <file>` | — | Menampilkan aturan yang berlaku untuk path berkas tertentu dan sumber aturan tersebut. |
 | `ocr config set <key> <value>` | — | Menyimpan nilai konfigurasi ke `~/.opencodereview/config.json`. |
-| `ocr config unset custom_providers.<name>` | — | Menghapus penyedia kustom. Jika penyedia sedang aktif, `provider` dan `model` aktif juga dikosongkan. |
+| `ocr config unset <key>` | — | Menghapus nilai pengaturan yang tersimpan, penyedia kustom, atau server MCP. |
 | `ocr config provider` | — | Menampilkan TUI interaktif untuk menyiapkan penyedia. |
 | `ocr config model` | — | Menampilkan TUI interaktif untuk memilih model. |
 | `ocr llm test` | — | Mengirim permintaan chat singkat untuk memeriksa endpoint yang dikonfigurasi. |
@@ -120,13 +120,14 @@ perubahan staged, unstaged, dan untracked di repositori direktori saat ini.
 | `--to <ref>` | — | — | Ref tujuan sebagai titik akhir diff (misalnya `feature-branch`). Jika disetel, OCR menghitung `merge-base(from, to)..to`. Jika `--from` disetel tanpa `--to`, tujuan default adalah `HEAD` (hanya perubahan yang sudah di-commit, seperti `git diff <from>...HEAD`). |
 | `--commit <sha>` | `-c` | — | Commit tunggal yang akan ditinjau dengan membandingkannya dengan induknya. |
 | `--preview` | `-p` | `false` | Menjalankan rangkaian penyaringan tanpa memanggil LLM. Mencetak daftar berkas dan alasan pengecualian. Mendukung `--format json`. `--format sarif` tidak didukung karena pratinjau tidak memiliki temuan akhir untuk dikeluarkan. |
+| `--plan`      | — | `false` | Izinkan perencanaan pada peninjauan kali ini hanya untuk grup yang memerlukannya.                                                                                                               |
 | `--no-filter` | — | `false` | Mempertahankan semua komentar tinjauan dan melewati panggilan pascapemrosesan LLM `REVIEW_FILTER_TASK` pada setiap subtugas. Satu subtugas meninjau satu berkas atau sekumpulan berkas terkait. |
 | `--resume <session-id>` | — | — | Melanjutkan sesi peninjauan rentang, commit, atau ruang kerja sebelumnya yang kompatibel. |
 | `--format <fmt>` | `-f` | `text` | `text` (mudah dibaca manusia), `json` (array komentar yang bisa diurai mesin), atau `sarif` (laporan SARIF 2.1.0 untuk GitHub Code Scanning). |
 | `--output <path>` | `-o` | stdout | Menulis hasil peninjauan ke berkas UTF-8 (`-` berarti stdout). Berkas baru dibuat saat pertama kali ditulis sehingga proses yang gagal tidak mengubah berkas yang sudah ada. Format teks otomatis menghapus kode warna ANSI. |
 | `--audience <who>` | — | `human` | `human` mengalirkan baris progres (ke stderr jika `--format` bernilai `json` atau `sarif`, sehingga stdout tetap berisi satu dokumen yang bisa diurai). `agent` menyembunyikan progres sepenuhnya dan hanya mencetak ringkasan akhir atau JSON. |
-| `--background <text>` | `-b` | — | Konteks kebutuhan atau bisnis opsional yang disisipkan ke prompt perencanaan dan prompt utama. |
-| `--background-file <path>` | `-B` | — | Path ke berkas Markdown untuk konteks peninjauan. Jika kedua opsi disetel, opsi ini lebih diutamakan daripada `--background`. |
+| `--background <text>` | `-b` | — | Persyaratan atau konteks bisnis opsional untuk peninjauan.                                     |
+| `--background-file <path>` | `-B` | — | Path ke berkas Markdown untuk konteks peninjauan. Jika kedua opsi disetel, opsi ini lebih diutamakan daripada `--background`. Path relatif dihitung dari **root repositori**, sekalipun Anda menjalankan OCR dari subdirektori. |
 | `--exclude <patterns>` | — | — | Pola bergaya gitignore yang dipisahkan koma untuk mengecualikan berkas. Digabungkan dengan bagian `excludes` di `rule.json`. |
 | `--concurrency <n>` | — | `8` | Jumlah maksimum subtugas yang dapat ditinjau secara paralel. |
 | `--timeout <minutes>` | — | `15` | Batas waktu per subtugas, termasuk panggilan LLM, alat, dan jeda sebelum mencoba lagi. Nilai `0` menonaktifkan batas waktu subtugas saja. Batas waktu masing-masing permintaan diatur oleh `OCR_LLM_TIMEOUT` atau `timeout_sec` milik penyedia, dalam detik (default `300`). Batas subtugas bertambah sebanding dengan jumlah putaran peninjauan, misalnya 15/30/45 menit untuk low/medium/high. |
@@ -361,7 +362,6 @@ proses dicetak ke stdout di bagian akhir.
 [ocr] Skipping image.png — filtered by path/extension rules
 [ocr]   ▶ file_read "src/foo.go"
 [ocr]   ✔ file_read (12ms)
-[ocr] Plan completed for src/foo.go
 …
 
 ─── src/foo.go:42-47 ───
@@ -742,12 +742,16 @@ ocr config model                           Interactive model selection
   menerima `low` / `medium` / `high` dan mengatur kedalaman peninjauan
   default untuk setiap proses. `--effort` dapat menggantinya saat perintah
   dijalankan.
-- **`unset`** — Menghapus kunci yang tersimpan. Kunci yang didukung adalah
-  `provider`, `max_tokens`, `effort`, `custom_providers.<name>`, dan
-  `mcp_servers.<name>`. Menghapus `effort` memulihkan preset default
-  `medium`. Jika penyedia yang dihapus sedang aktif, `provider` dan
-  `model` dikosongkan (jalankan `ocr config provider` untuk memilih
-  penggantinya).
+- **`unset`** — `ocr config unset provider` mengosongkan `provider` yang aktif dan `model`
+  di tingkat teratas. Anda juga dapat mengatur ulang `max_tokens` atau `effort`
+  (nilai bawaan `medium`), atau menghapus entri `custom_providers.<name>` atau
+  `mcp_servers.<name>`. Jika penyedia kustom yang aktif dihapus, pilihan penyedia
+  dan model juga dikosongkan. Untuk menghapus satu pengaturan permintaan saja,
+  gunakan `llm.<field>` atau `providers.<name>.<field>`. Bidang yang didukung
+  adalah `timeout_sec`, `max_retries`, `retry_codes`, `extra_body`, dan `extra_headers`.
+  Awalan `providers` berlaku untuk penyedia bawaan maupun kustom. Anda juga dapat
+  menggunakan `custom_providers.<name>.<field>`, tetapi jika `<name>.<field>` sama
+  persis dengan nama penyedia kustom, seluruh entri penyedia tersebut akan dihapus.
 - **`provider`** — Menampilkan TUI interaktif untuk menyiapkan penyedia
   (tanpa argumen tambahan. Gunakan `ocr config set provider <name>`
   untuk penyiapan noninteraktif).
@@ -976,16 +980,7 @@ teknik dot-sourcing.
 - `MAX_TOKENS` hanya membatasi **prompt**. Keluaran model dibatasi secara
   terpisah oleh `MAX_COMPLETION_TOKENS` (`16384`), jadi menaikkan
   `--max-tokens` untuk model berkonteks besar tidak menaikkan biaya keluaran.
-- Tahap perencanaan **otomatis dilewati** jika jumlah baris yang berubah
-  berada di bawah kedua ambang, yaitu `PLAN_MODE_LINE_THRESHOLD` (`50`,
-  diterapkan pada satu berkas terbesar di grup) dan
-  `PLAN_MODE_GROUP_LINE_THRESHOLD` (`100`, diterapkan pada total perubahan
-  di grup yang terdiri dari setidaknya dua berkas).
-- Sebelum peninjauan, berkas dimasukkan ke dalam grup semantik dengan satu
-  panggilan LLM berbiaya rendah yang hanya memakai metadata. Dengan begitu,
-  perubahan terkait (handler, layanan, serta tes) ditinjau dalam satu
-  percakapan. Jika pengelompokan gagal, OCR otomatis kembali ke satu berkas
-  per grup tanpa pemberitahuan.
+- Secara default, `ocr review` hanya meminta model memanggil `submit_review_groups` sekali untuk seluruh daftar berkas jika ada setidaknya empat berkas yang perlu ditinjau dan pengelompokannya belum jelas. Jika permintaan gagal, OCR menggunakan hasil pengelompokan lokal.
 - `--effort high` adalah cara paling hemat untuk meningkatkan kualitas jika
   peninjauan terasa kurang mendalam. `--effort low` mengurangi biaya kira-kira
   separuh dari default jika hanya perlu pemeriksaan singkat.

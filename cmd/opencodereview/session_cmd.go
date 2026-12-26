@@ -276,7 +276,7 @@ func runSessionList() error {
 	if err != nil {
 		return err
 	}
-	summaries, err := session.ListSessions(resolvedRepo)
+	summaries, err := session.ListSessionsCached(resolvedRepo)
 	if err != nil {
 		return fmt.Errorf("list sessions: %w", err)
 	}
@@ -438,7 +438,8 @@ func runSessionCompare(beforeID, afterID string) error {
 	if err != nil {
 		return fmt.Errorf("load session %q: %w", afterID, err)
 	}
-	result := session.Compare(beforeComments, afterComments, afterSummary.RunManifest)
+	result := session.Compare(beforeComments, afterComments,
+		session.ComparisonManifest(afterSummary.RunManifest, afterSummary.Legacy, afterSummary.Running, afterSummary.Aborted))
 
 	if sessionCompareJSON {
 		payload := struct {

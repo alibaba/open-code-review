@@ -30,6 +30,8 @@ Untuk mematikan pembaruan otomatis, isi `OCR_NO_UPDATE` dengan nilai apa pun sel
 export OCR_NO_UPDATE=1
 ```
 
+Pengaturan ini hanya menonaktifkan pemeriksaan pembaruan di latar belakang. Jika petunjuk pembaruan sudah tersimpan dalam cache, petunjuk itu masih dapat muncul.
+
 #### Menghapus instalasi {#uninstalling}
 
 ```bash
@@ -212,7 +214,7 @@ Data yang sudah ada tidak dipindahkan secara otomatis. Agar data tetap tersedia,
 | `<storage>/config.json` | Endpoint LLM, bahasa, dan konfigurasi telemetri (dikelola dengan `ocr config set`). |
 | `<storage>/rule.json` | Aturan peninjauan global opsional. |
 | `<storage>/sessions/<encoded-repo-path>/<session-id>.jsonl` | Transkrip JSONL yang ditulis secara streaming untuk setiap sesi peninjauan dan digunakan oleh `ocr viewer`. |
-| `~/.opencodereview/{last-update-check,update.lock,update-available}` | Status pemeriksaan pembaruan di latar belakang oleh skrip pembungkus NPM. Skrip ini memeriksa rilis yang lebih baru, secara default sekitar setiap 18 menit, lalu menampilkan petunjuk pembaruan. Matikan dengan `OCR_NO_UPDATE=1` atau atur jedanya melalui `OCR_UPDATE_INTERVAL` dalam satuan menit. Biner statis tidak menulis status ini. |
+| `~/.opencodereview/{last-update-check,update.lock,update-available}` | Status pemeriksaan pembaruan di latar belakang oleh skrip pembungkus NPM. Skrip ini memeriksa rilis yang lebih baru, secara default sekitar setiap 18 menit, lalu menampilkan petunjuk pembaruan. Matikan pemeriksaan di latar belakang dengan `OCR_NO_UPDATE=1` atau atur jedanya melalui `OCR_UPDATE_INTERVAL` dalam satuan menit. Biner statis tidak menulis status ini. |
 | `<repo>/.opencodereview/rule.json` | Aturan peninjauan opsional per proyek. Berkas ini aman disertakan dalam commit. |
 
 ## Lihat Juga {#see-also}

@@ -57,6 +57,8 @@ Kunjungi [situs resmi](https://open-codereview.ai) untuk informasi selengkapnya.
 
 Kami menggunakan [AACR-Bench](https://open-codereview.ai/benchmark) untuk mengevaluasi kualitas peninjauan kode pada pull request nyata dari proyek sumber terbuka dalam berbagai bahasa pemrograman. Set data ini menggabungkan komentar tinjauan yang ditulis oleh pengembang dan yang dihasilkan oleh beberapa model AI. Komentar dari kedua sumber tersebut dibersihkan, dan para insinyur senior melakukan validasi silang terhadap anotasi cacat kode.
 
+Untuk AACR-Bench v2.1, kami menggunakan **Claude Sonnet 5.5** sebagai model penilai dengan prompt dan parameter bawaan AACR-Bench. Lihat [papan peringkat](https://open-codereview.ai/benchmark) untuk rincian evaluasi setiap versi.
+
 <a href="https://huggingface.co/datasets/Alibaba-Aone/aacr-bench"><img src="https://huggingface.co/favicon.ico" alt="Hugging Face" width="20" height="20" /> Jelajahi set data AACR-Bench di Hugging Face</a>.
 
 | Metrik | Yang diukur | Mengapa penting |
@@ -205,6 +207,8 @@ ocr review --format json --output result.json
 ocr delegate preview
 ocr delegate rule src/main.go src/handler.go
 ```
+
+`ocr session list` menyimpan sesi yang telah selesai dalam cache. Tidak semua perubahan otomatis membatalkan cache. Jika Anda hanya mengedit bagian tengah berkas log yang besar tanpa mengubah identitas berkas, ukuran, stempel waktu, serta sampel isi di awal dan akhir berkas, daftar mungkin menampilkan ringkasan yang sudah usang. Hapus `.ocr-list-v1.cache` dari direktori sesi repositori agar cache dibuat ulang saat Anda menampilkan daftar berikutnya.
 
 ## Dokumentasi
 

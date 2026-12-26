@@ -110,7 +110,7 @@ Filtre, [`internal/agent/selection.go`](https://github.com/alibaba/open-code-rev
 3. **`user_exclude`** — Yol, kullanıcının `exclude` kalıplarından biriyle eşleşiyorsa dışlanır.
 4. **`user_include`** — Yol, tanımlanmış bir `include` kalıbıyla eşleşiyorsa **hemen tutulur**; aşağıdaki `unsupported_ext` ve `default_path` aşamaları atlanır.
 5. **`unsupported_ext`** — Dosya uzantısı [izin listesinde](https://github.com/alibaba/open-code-review/blob/main/internal/config/allowlist/supported_file_types.json) yoksa dışlanır.
-6. **`default_path`** — Yol, yerleşik dışlama kalıbıyla eşleşiyorsa dışlanır. Bunlar test dosyalarını (`**/*_test.go`, `**/*.test.{js,jsx,ts,tsx}`, `**/*_spec.rb` vb.) ve bağımlılık/derleme çıktısı dizinlerini (`**/node_modules/**`, `**/vendor/**`, `**/target/**` vb.) kapsar.
+6. **`default_path`** — Yol, yerleşik dışlama kalıbıyla eşleşiyorsa dışlanır. Bunlar test dosyalarını (`**/*_test.go`, `**/*.test.{js,jsx,ts,tsx,mts,cts}`, `**/*_spec.rb` vb.) ve bağımlılık/derleme çıktısı dizinlerini (`**/node_modules/**`, `**/vendor/**`, `**/target/**` vb.) kapsar.
 
 Altı aşamayı geçen dosyalar LLM'e gönderilir; ancak farkın kendisi `max_tokens` değerinin %80'ini aşıyorsa `selectFiles`, dosyayı `too_large` olarak dışlar. Yeni yolu `/dev/null` olan dosyalar da incelenecek yeni içerik olmadığından `deleted` olarak işaretlenir. Token harcamadan filtre sonucunu görmek için `ocr review --preview` kullanın.
 
@@ -133,14 +133,14 @@ Yerleşik gizli dosya yolları incelenmez ([`internal/config/allowlist/default_s
 
 ### Varsayılan yol dışlamaları {#default-path-exclusions}
 
-[Yerleşik dışlama listesi](https://github.com/alibaba/open-code-review/blob/main/internal/config/allowlist/default_exclude_patterns.json) iki grubu kapsar. Farklı dillerdeki test dosyaları, test verileri, anlık görüntüler ve üretilmiş kod:
+[Yerleşik dışlama listesi](https://github.com/alibaba/open-code-review/blob/main/internal/config/allowlist/default_exclude_patterns.json) test dosyalarını, test verilerini, anlık görüntüleri, üretilmiş kodu, bağımlılıkları, önbellekleri ve derleme çıktılarını kapsar:
 
 - `**/*_test.go`
 - `**/src/test/java/**/*.java`
 - `**/src/test/**/*.{kt,kts}`
 - `**/*Test.fs`
-- `**/*.test.{js,jsx,ts,tsx}`
-- `**/*.spec.{js,jsx,ts,tsx}`
+- `**/*.test.{js,jsx,ts,tsx,mts,cts}`
+- `**/*.spec.{js,jsx,ts,tsx,mts,cts}`
 - `**/__tests__/**`
 - `**/test/**/*_test.py`
 - `**/tests/**/*_test.py`
@@ -172,6 +172,11 @@ Yerleşik gizli dosya yolları incelenmez ([`internal/config/allowlist/default_s
 - `**/test_*.nu`
 - `**/test-*.nu`
 - `**/tests/**/*.R`
+- `**/test/**/*.{clj,cljs,cljc}`
+- `**/*_test.{clj,cljs,cljc}`
+- `**/resources/public/js/compiled/**/*.{js,cljs,cljc,edn}`
+- `**/.cpcache/**`
+- `**/.shadow-cljs/**`
 - `**/__snapshots__/**`
 - `**/*.snap`
 - `**/testdata/**`
@@ -186,7 +191,6 @@ Yerleşik gizli dosya yolları incelenmez ([`internal/config/allowlist/default_s
 - `**/*Tests.swift`
 - `**/Tests/**/*.swift`
 - `**/tests/**/*.elm`
-- `**/vendor/**/*.{jsonnet,libsonnet}`
 - `**/test/**/*.zig`
 - `**/*_test.zig`
 - `**/kitex_gen/**/*.go`
@@ -195,6 +199,10 @@ Yerleşik gizli dosya yolları incelenmez ([`internal/config/allowlist/default_s
 - `**/*.capnp.ts`
 - `**/*_capnp.rs`
 - `**/*_capnp.py`
+- `**/build/**/*.move`
+- `**/tests/**/*.move`
+- `**/*_test.move`
+- `**/*_tests.move`
 - `**/test/**/*.ml`
 - `**/tb_*.{v,sv,vhd,vhdl}`
 - `**/*_tb.{v,sv,vhd,vhdl}`
@@ -204,17 +212,47 @@ Yerleşik gizli dosya yolları incelenmez ([`internal/config/allowlist/default_s
 - `**/tests/**/*.sol`
 - `**/test/**/*.vy`
 - `**/tests/**/*.vy`
-
-Bağımlılık ve derleme çıktısı dizinleri:
-
 - `**/node_modules/**`
 - `**/bower_components/**`
-- `**/vendor/**`
-- `**/target/**`
+- `**/.pnpm-store/**`
+- `**/.yarn/{cache,unplugged,releases,sdks,patches}/**`
+- `**/.pnp.cjs`
+- `**/.pnp.loader.mjs`
+- `**/package-lock.json`
+- `**/pnpm-lock.yaml`
+- `**/npm-shrinkwrap.json`
+- `**/*.min.{js,css}`
 - `**/dist/**`
-- `**/__pycache__/**`, `**/.venv/**`, `**/site-packages/**`
-- `**/Pods/**`, `**/Carthage/**`
-- `**/.next/**`, `**/.nuxt/**`, `**/.gradle/**`, `**/.terraform/**`, …
+- `**/.next/**`
+- `**/.nuxt/**`
+- `**/.svelte-kit/**`
+- `**/.astro/**`
+- `**/.turbo/**`
+- `**/.angular/**`
+- `**/.parcel-cache/**`
+- `**/.docusaurus/**`
+- `**/vendor/**`
+- `**/.bundle/**`
+- `**/target/**`
+- `**/.gradle/**`
+- `**/__pycache__/**`
+- `**/.venv/**`
+- `**/venv/**`
+- `**/site-packages/**`
+- `**/*.egg-info/**`
+- `**/.tox/**`
+- `**/.mypy_cache/**`
+- `**/.pytest_cache/**`
+- `**/.ruff_cache/**`
+- `**/Pods/**`
+- `**/Carthage/**`
+- `**/.build/**`
+- `**/obj/**`
+- `**/.dart_tool/**`
+- `**/.terraform/**`
+- `**/.terraform.lock.hcl`
+- `**/.stack-work/**`
+- `**/coverage/lcov-report/**`
 
 `**/build/**` ve `**/bin/**` özellikle dışlanmaz; projeler bu dizinlerde elle yazılmış kaynak dosyalar da bulundurur.
 

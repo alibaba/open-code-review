@@ -9,12 +9,12 @@ volume persistente, defina `OCR_HOME` com o caminho absoluto da montagem (por ex
 Use a mesma raiz de armazenamento para `ocr config`, `ocr review` e `ocr viewer`, para que o visualizador
 consiga ler as sessões salvas. O armazenamento personalizado está disponível pela CLI.
 
-Comandos nativos como `ocr review`, `ocr scan` e `ocr viewer` aceitam `OCR_HOME` para armazenamento montado. O helper de PR do GitHub exige que `OCR_HOME` não esteja definida ou esteja vazia. Para armazenamento personalizado, execute `ocr review` diretamente.
+Comandos nativos como `ocr review`, `ocr scan` e `ocr viewer` aceitam `OCR_HOME` para armazenamento montado. O helper de PR do GitHub exige que `OCR_HOME` não esteja definida ou esteja vazia. Com armazenamento personalizado, o `ocr review` analisa alterações locais ou revisões explícitas e não aceita número de PR.
 
 Há três formas de editar a configuração:
 
 - **TUI interativa**: `ocr config provider` / `ocr config model`, com menus guiados.
-- **Linha de comando**: `ocr config set <key> <value>`, ideal para scripts e CI.
+- **Linha de comando**: `ocr config set <key> <value>` e `ocr config unset <key>`, ideais para scripts e CI.
 - **Edição manual (não recomendada)**: o arquivo JSON diretamente (ele é reformatado na próxima gravação por `ocr config set`).
 
 ## Configurando um modelo {#configuring-a-model}
@@ -392,6 +392,40 @@ tentados de novo pelo SDK. Quando lidos do arquivo de configuração, esses cód
 ignorados. Quando informados por `ocr config set`, o OCR também mostra um aviso e
 os omite do valor salvo. Todas as respostas 5xx já são tentadas de novo pelo
 SDK e não podem ser adicionadas a `retry_codes`.
+
+### Número de novas tentativas {#retry-attempts}
+
+`max_retries` limita as novas tentativas após a requisição inicial em cada
+chamada do SDK, não na revisão inteira. Use um número inteiro de `0` a `10`
+(padrão: `5`). O valor `0` desativa as novas tentativas e `1` permite uma
+nova tentativa, totalizando no máximo duas. O mesmo limite se aplica aos
+códigos de status em `retry_codes`. Requisições à API Responses pelo plano
+ChatGPT nunca são repetidas, independentemente desta configuração.
+
+Defina o limite para o endpoint legado de LLM, um provedor embutido ou um
+provedor personalizado já configurado:
+
+```bash
+ocr config set llm.max_retries 1
+ocr config set providers.openai.max_retries 1
+ocr config set custom_providers.my-gateway.max_retries 1
+```
+
+Para voltar a usar o limite padrão de novas tentativas do OCR, remova o campo
+salvo em vez de fixar o valor em `5`. As demais configurações, incluindo o
+modelo selecionado, são mantidas. O prefixo `providers` funciona tanto para
+provedores embutidos quanto para os personalizados. Use esse prefixo para
+evitar remover a entrada inteira por engano se o nome contiver pontos.
+
+```bash
+ocr config unset llm.max_retries
+ocr config unset providers.openai.max_retries
+ocr config unset providers.my-gateway.max_retries
+```
+
+A mesma sintaxe permite remover `timeout_sec`, `retry_codes`, `extra_body` e
+`extra_headers`. Para objetos e listas, o campo inteiro é removido, não apenas
+um elemento.
 
 ### Limite do prompt {#prompt-limit}
 

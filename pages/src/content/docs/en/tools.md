@@ -24,7 +24,7 @@ in either list are included only once, in order of first occurrence in the
 array. Unknown references, duplicate catalog entries, and invalid definitions
 fail during task setup.
 
-The default diff-review selections are:
+The Plan column applies only when review planning is enabled with `--plan`:
 
 | Tool             | Plan | Main | Purpose                                                   |
 | ---------------- | ---- | ---- | --------------------------------------------------------- |

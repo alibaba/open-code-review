@@ -135,7 +135,8 @@ func NewAgent(args Args) *Agent {
 		args.CommentCollector = tool.NewCommentCollector()
 	}
 	if args.Session == nil {
-		args.Session = session.New(args.RepoDir, "", args.Model, session.SessionOptions{
+		gitBranch := args.GitRunner.CurrentBranch(context.Background(), args.RepoDir)
+		args.Session = session.New(args.RepoDir, gitBranch, args.Model, session.SessionOptions{
 			ReviewMode:  session.ReviewModeFullScan,
 			ScanPaths:   args.Paths,
 			ResumedFrom: resumedFromSession(args.Resume),
@@ -316,6 +317,7 @@ func resumedFromSession(resume *session.ResumeState) string {
 // Run executes the full-scan pipeline: enumerate → filter → token-filter →
 // dispatch one subtask per file → collect comments.
 func (a *Agent) Run(ctx context.Context) ([]model.LlmComment, error) {
+	defer a.session.CloseUnfinished()
 	if len(a.args.Template.MainTask.Messages) == 0 {
 		return nil, fmt.Errorf("scan template MAIN_TASK is missing or empty")
 	}

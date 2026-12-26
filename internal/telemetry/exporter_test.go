@@ -79,7 +79,7 @@ func TestInitConsoleProviders(t *testing.T) {
 		shutdownFuncs = nil
 	}()
 
-	initConsoleProviders(resource.Default())
+	initConsoleProviders(resource.Default(), DefaultConfig())
 	if tracerProvider == nil {
 		t.Error("expected tracerProvider to be set after initConsoleProviders")
 	}
@@ -220,6 +220,36 @@ func TestOTLPSignalURL(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := otlpSignalURL(tc.endpoint, tc.signal); got != tc.want {
 				t.Errorf("otlpSignalURL(%q, %q) = %q, want %q", tc.endpoint, tc.signal, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestResolveEnv_MetricsExporterNone(t *testing.T) {
+	t.Setenv("OTEL_METRICS_EXPORTER", "none")
+	if cfg := ResolveConfig(""); !cfg.NoMetrics {
+		t.Error("OTEL_METRICS_EXPORTER=none should turn metrics off")
+	}
+	t.Setenv("OTEL_METRICS_EXPORTER", "otlp")
+	if cfg := ResolveConfig(""); cfg.NoMetrics {
+		t.Error("metrics should stay on unless OTEL_METRICS_EXPORTER=none")
+	}
+}
+
+func TestInitProviders_MetricsOff(t *testing.T) {
+	for _, protocol := range []string{"grpc", "http/protobuf", "console"} {
+		t.Run(protocol, func(t *testing.T) {
+			prepareTelemetryInit(t)
+			t.Setenv("OTEL_METRICS_EXPORTER", "none")
+			if protocol != "console" {
+				t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://127.0.0.1:0")
+				t.Setenv("OTEL_EXPORTER_OTLP_PROTOCOL", protocol)
+			}
+			if !Init(t.Context()) || tracerProvider == nil {
+				t.Fatal("expected tracing to remain enabled")
+			}
+			if meterProvider != nil || len(shutdownFuncs) != 1 {
+				t.Fatal("expected only the trace provider and its shutdown callback")
 			}
 		})
 	}

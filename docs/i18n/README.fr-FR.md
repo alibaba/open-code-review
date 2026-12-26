@@ -57,6 +57,8 @@ Rendez-vous sur le [site officiel](https://open-codereview.ai) pour plus de dét
 
 Nous utilisons [AACR-Bench](https://open-codereview.ai/benchmark) pour évaluer la qualité des revues de code sur de vraies pull requests issues de projets open source dans plusieurs langages de programmation. Le jeu de données rassemble des commentaires de revue rédigés par des développeurs et d’autres générés par plusieurs modèles d’IA. Ces commentaires sont nettoyés quelle que soit leur origine. Des ingénieurs expérimentés vérifient les annotations des défauts de manière croisée.
 
+Pour AACR-Bench v2.1, nous utilisons **Claude Sonnet 5.5** comme modèle juge, avec le prompt et les paramètres par défaut fournis par AACR-Bench. Consultez le [classement](https://open-codereview.ai/benchmark) pour connaître les modalités d’évaluation de chaque version.
+
 <a href="https://huggingface.co/datasets/Alibaba-Aone/aacr-bench"><img src="https://huggingface.co/favicon.ico" alt="Hugging Face" width="20" height="20" /> Découvrez le jeu de données AACR-Bench sur Hugging Face</a>.
 
 | Système métrique | Ce qu'il mesure | Pourquoi est-ce important ? |
@@ -205,6 +207,8 @@ ocr review --format json --output result.json
 ocr delegate preview
 ocr delegate rule src/main.go src/handler.go
 ```
+
+`ocr session list` met en cache les sessions terminées. L’invalidation du cache n’est pas garantie dans tous les cas. Si vous modifiez uniquement le milieu d’un journal volumineux sans changer son identifiant de fichier, sa taille, ses horodatages ni les extraits lus au début et à la fin, la liste peut afficher un résumé obsolète. Supprimez `.ocr-list-v1.cache` du répertoire des sessions du dépôt pour que le cache soit reconstruit au prochain affichage de la liste.
 
 ## Documentation
 

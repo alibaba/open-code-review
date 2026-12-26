@@ -291,6 +291,7 @@ func TestCloneProviderEntry_CopiesEveryField(t *testing.T) {
 		AuthHeader:   "Authorization",
 		TimeoutSec:   45,
 		RetryCodes:   []int{403},
+		MaxRetries:   new(1),
 		ExtraBody:    map[string]any{"temperature": 0.7},
 		ExtraHeaders: map[string]string{"X-Trace": "on"},
 		AWSRegion:    "us-west-2",
@@ -319,6 +320,7 @@ func TestCloneProviderEntry_TimeoutAndRetryCodes(t *testing.T) {
 		URL:          "http://localhost",
 		TimeoutSec:   30,
 		RetryCodes:   []int{403, 400},
+		MaxRetries:   new(0),
 		ExtraHeaders: map[string]string{"X-Custom": "val", "X-Other": "val2"},
 	}
 	clone := cloneProviderEntry(orig)
@@ -336,6 +338,13 @@ func TestCloneProviderEntry_TimeoutAndRetryCodes(t *testing.T) {
 	clone.RetryCodes[0] = 401
 	if orig.RetryCodes[0] != 403 {
 		t.Error("modifying clone should not affect original RetryCodes")
+	}
+	if clone.MaxRetries == nil || *clone.MaxRetries != 0 {
+		t.Fatal("clone lost explicit zero retries")
+	}
+	*clone.MaxRetries = 1
+	if *orig.MaxRetries != 0 {
+		t.Error("modifying clone should not affect original MaxRetries")
 	}
 
 	clone.ExtraHeaders["X-New"] = "new"

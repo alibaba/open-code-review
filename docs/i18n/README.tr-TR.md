@@ -57,6 +57,8 @@ Ayrıntılar için [resmî web sitesini](https://open-codereview.ai) ziyaret edi
 
 Kod incelemelerinin kalitesini [AACR-Bench](https://open-codereview.ai/benchmark) ile değerlendiriyoruz. Bu kıyaslama, çeşitli programlama dillerinde yazılmış açık kaynak projelerindeki gerçek pull request’leri temel alır. Veri kümesi, geliştiricilerin yazdığı inceleme yorumlarıyla farklı yapay zekâ modellerinin ürettiği yorumları bir araya getirir. Her iki kaynaktan gelen yorumlar temizlenir; kıdemli mühendisler ise hata etiketlerini çapraz kontrolden geçirir.
 
+AACR-Bench v2.1 için hakem model olarak **Claude Sonnet 5.5** kullanıyoruz. İstem ve parametreler için AACR-Bench’in varsayılan ayarlarını kullanıyoruz. Her sürümün değerlendirme ayrıntıları için [sıralama tablosuna](https://open-codereview.ai/benchmark) bakın.
+
 <a href="https://huggingface.co/datasets/Alibaba-Aone/aacr-bench"><img src="https://huggingface.co/favicon.ico" alt="Hugging Face" width="20" height="20" /> Hugging Face üzerinde AACR-Bench veri kümesini inceleyin</a>.
 
 | Ölçüt | Neyi ölçer? | Neden önemli? |
@@ -205,6 +207,8 @@ ocr review --format json --output result.json
 ocr delegate preview
 ocr delegate rule src/main.go src/handler.go
 ```
+
+`ocr session list` tamamlanan oturumları önbelleğe alır. Önbelleği geçersiz kılması gereken her değişiklik algılanamayabilir. Büyük bir günlük dosyasının yalnızca ortasını düzenlerseniz ve dosya kimliği, boyutu, zaman damgaları ile dosyanın başından ve sonundan örneklenen içerik değişmezse listede eski bir özet görünebilir. Önbelleğin bir sonraki listelemede yeniden oluşturulması için deponun oturum dizininden `.ocr-list-v1.cache` dosyasını silin.
 
 ## Belgeler
 

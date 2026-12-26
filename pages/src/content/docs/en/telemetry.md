@@ -65,6 +65,7 @@ export OTEL_EXPORTER_OTLP_ENDPOINT=localhost:4317   # implies exporter=otlp
 export OTEL_EXPORTER_OTLP_PROTOCOL=grpc             # default; http/protobuf and http/json
                                                     # are also supported
 export OTEL_SERVICE_NAME=open-code-review-prod      # optional; default: open-code-review
+# export OTEL_METRICS_EXPORTER=none                 # uncomment to export traces only
 export OCR_CONTENT_LOGGING=0                        # reserved / currently a no-op (see Content logging)
 ```
 
@@ -112,9 +113,9 @@ An example span tree for a review:
 review.run
 ├── diff.parse
 ├── event.review.started                   (decision-point event)
-├── event.grouping.skipped                 (when the change set is below the grouping thresholds)
+├── event.grouping.skipped                 (when grouping is decided locally)
 ├── subtask.execute.group.<group-key1>
-│   ├── event.plan.skipped                 (when changes are below both thresholds)
+│   ├── event.plan.skipped                 (when --plan is enabled but skipped for this group)
 │   ├── event.plan.failed                  (when plan phase errored)
 │   ├── event.token.threshold.exceeded     (when prompt > 80% of max_tokens)
 │   ├── main.loop                          (one span per review round)
@@ -180,8 +181,8 @@ The full list:
 | `review.started` | Diffs loaded; we know how many files we'll review. |
 | `no.files.changed` | The diff resolved to zero files. |
 | `review.skipped` | Selection left nothing to review. A token-limit skip takes precedence over a snapshot-size skip when both occur; the counts remain separate. |
-| `grouping.skipped` | The change set held fewer than `GROUPING_MIN_FILES` files, so the grouping call was skipped. `strategy` is `bundle_all` (churn below `GROUPING_BUNDLE_LINE_THRESHOLD`, every file in one group) or `per_file` (at or above it, one group per file). A single-file change set is always `per_file` — there is nothing to partition, whatever the thresholds say — and reports only here, with no terminal line. |
-| `plan.skipped` | A group was below both plan thresholds: its largest file changed fewer than `PLAN_MODE_LINE_THRESHOLD` lines, and (for 2+ file groups) the total was below `PLAN_MODE_GROUP_LINE_THRESHOLD`. |
+| `grouping.skipped` | OCR grouped the files locally. `strategy` is `bundle_all`, `per_file` or `local` for a mixed partition. A single file always reports `per_file` without a terminal message. |
+| `plan.skipped` | Planning was enabled with `--plan` but skipped for this group. |
 | `plan.failed` | The plan phase errored; main loop ran without a plan. |
 | `token.threshold.exceeded` | Prompt tokens > 80 % of `MAX_TOKENS` (the input ceiling); group skipped. |
 | `subtask.error` | A per-group subtask errored — emitted with `Error` span status. |

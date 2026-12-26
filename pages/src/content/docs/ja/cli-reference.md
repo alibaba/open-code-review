@@ -70,7 +70,7 @@ ocr review --commit HEAD | gh issue comment 123 --body-file -
 | `ocr scan`                             | `ocr s`                                              | Git diff を必要とせず、ファイル全体をスキャンします。                                                                   |
 | `ocr rules check <file>`               | —                                                    | あるファイルパスにどのルールが適用され、その出所はどこかを表示します。                                                  |
 | `ocr config set <key> <value>`         | —                                                    | 設定値を `~/.opencodereview/config.json` に永続化します。                                                               |
-| `ocr config unset <key>`               | —                                                    | 保存済みの設定値をクリアします（`provider`、`max_tokens`、`effort`、`custom_providers.<name>`、`mcp_servers.<name>`）。 |
+| `ocr config unset <key>`               | —                                                    | 保存済みの設定値をクリアするか、カスタムプロバイダーまたは MCP サーバーを削除します。                                   |
 | `ocr config provider`                  | —                                                    | 対話的なプロバイダー設定 TUI。                                                                                          |
 | `ocr config model`                     | —                                                    | 対話的な model 選択 TUI。                                                                                               |
 | `ocr llm test`                         | —                                                    | 短い chat リクエストを送信し、設定されたエンドポイントを検証します。                                                    |
@@ -110,13 +110,14 @@ ocr r      [flags]   (alias)
 | `--to <ref>`                       | —      | —                                  | diff の終了 ref（例: `feature-branch`）。設定すると OCR は `merge-base(from, to)..to` を計算します。`--from` のみ指定して `--to` を省略した場合は `HEAD` が既定値になります（コミット済みの変更のみをレビュー、`git diff <from>...HEAD` 相当）。                                                                                                                                                                                                                                    |
 | `--commit <sha>`                   | `-c`   | —                                  | 単一の commit をレビューします（その親との差分）。                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | `--preview`                        | `-p`   | `false`                            | フィルタリングのパイプラインを実行しますが LLM はスキップします。ファイル一覧と除外理由を出力します。`--format json` に対応しています。`--format sarif` はサポートされていません（プレビューには出力する完了した指摘がありません）。                                                                                                                                                                                                                                                |
+| `--plan`                           | —      | `false`                            | 今回のレビューに限り、必要なグループのみで計画を立てることを許可します。                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `--no-filter`                      | —      | `false`                            | すべてのレビューコメントを保持し、サブタスクごとの `REVIEW_FILTER_TASK` LLM 後処理呼び出しをスキップします。サブタスクは単一ファイル、または関連ファイルのまとまりをレビューします。                                                                                                                                                                                                                                                                                                |
 | `--resume <session-id>`            | —      | —                                  | 以前の互換性のある範囲、単一 commit、またはワークスペースレビューセッションから再開します。                                                                                                                                                                                                                                                                                                                                                                                         |
 | `--format <fmt>`                   | `-f`   | `text`                             | `text`（人間が読みやすい形式）、`json`（機械可読なコメント配列）または `sarif`（GitHub Code Scanning 用の SARIF 2.1.0 レポート）。                                                                                                                                                                                                                                                                                                                                                  |
 | `--output <path>`                  | `-o`   | 標準出力                           | レビュー結果を UTF-8 ファイルに書き込みます（`-` は標準出力を表します）。初回書き込み時に遅延作成されるため、実行が失敗しても既存のファイルは変更されません。テキスト形式では ANSI カラーコードが自動的に削除されます。                                                                                                                                                                                                                                                             |
 | `--audience <who>`                 | —      | `human`                            | `human` は進捗行をストリーム出力します（`--format` が `json`/`sarif` の場合は stderr に出力し、stdout は解析可能な単一ドキュメントのままになります）。`agent` は進捗行を完全に抑制し、最終サマリー / JSON のみを出力します。                                                                                                                                                                                                                                                        |
-| `--background <text>`              | `-b`   | —                                  | plan + main prompt に注入する、任意の要件 / 業務コンテキスト。                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| `--background-file <path>`         | `-B`   | —                                  | レビューの背景として使用する Markdown ファイルのパス。`--background` も指定した場合はファイルが優先され、インラインのテキストは無視されます。                                                                                                                                                                                                                                                                                                                                       |
+| `--background <text>`              | `-b`   | —                                  | レビューの要件や業務上の背景（任意）。                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `--background-file <path>`         | `-B`   | —                                  | レビューの背景として使用する Markdown ファイルのパス。`--background` も指定した場合はファイルが優先され、インラインのテキストは無視されます。 相対パスは現在の作業ディレクトリではなく、リポジトリのルートを基準に解決されます。 |
 | `--exclude <patterns>`             | —      | —                                  | 除外する gitignore 形式のパターン（カンマ区切り）。`rule.json` の excludes とマージされます。                                                                                                                                                                                                                                                                                                                                                                                       |
 | `--concurrency <n>`                | —      | `8`                                | 並行してレビューするサブタスクの最大数。                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `--timeout <minutes>`              | —      | `15`                               | LLM 呼び出し、ツール実行、再試行の待機を含むサブタスクごとの制限時間。`0` でタスクの期限を無効化しますが、リクエストのタイムアウトは無効化しません。リクエスト単位のタイムアウトは `OCR_LLM_TIMEOUT` または provider の `timeout_sec` で独立して設定し、秒単位です（デフォルト `300`）。effort のレビューラウンド数に応じて線形にスケールします（例: low/medium/high で 15/30/45 分）。                                                                                             |
@@ -259,7 +260,6 @@ ocr review --resume <session-id>   # ワークスペース（モード引数な�
 [ocr] Skipping image.png — filtered by path/extension rules
 [ocr]   ▶ file_read "src/foo.go"
 [ocr]   ✔ file_read (12ms)
-[ocr] Plan completed for src/foo.go
 …
 
 ─── src/foo.go:42-47 ───
@@ -590,7 +590,14 @@ ocr config model                           Interactive model selection
 ```
 
 - **`set`**: 非対話的に単一の設定値を書き込みます（例: `ocr config set effort high`）。
-- **`unset`**: 保存済みの設定値をクリアします。`provider`、`max_tokens`、`effort`、`custom_providers.<name>`、`mcp_servers.<name>` をサポートします。削除するものが現在有効なカスタムプロバイダーの場合、`provider` と `model` もクリアされます（`ocr config provider` を実行して再選択してください）。`ocr config unset effort` はデフォルトの `medium` プリセットに戻します。
+- **`unset`**: `ocr config unset provider` は現在選択されている `provider` とトップレベルの `model` をクリアします。
+  `max_tokens` や `effort`（デフォルトは `medium`）のリセット、`custom_providers.<name>` や
+  `mcp_servers.<name>` の削除もできます。使用中のカスタムプロバイダーを削除すると、上記の選択も解除されます。
+  リクエストの設定を 1 つだけ削除するには、`llm.<field>` または `providers.<name>.<field>` を使います。
+  対象のフィールドは `timeout_sec`、`max_retries`、`retry_codes`、`extra_body`、`extra_headers` です。
+  `providers` は組み込みプロバイダーとカスタムプロバイダーの両方に使えます。
+  `custom_providers.<name>.<field>` も使えますが、`<name>.<field>` がカスタムプロバイダー名と
+  完全に一致する場合は、そのプロバイダーのエントリ全体が削除されます。
 - **`provider`**: 対話的なプロバイダー設定 TUI を起動します（追加の引数なし。非対話的には `ocr config set provider <name>` を使用してください）。
 - **`model`**: 対話的な model 選択 TUI を起動します（追加の引数なし。非対話的には `ocr config set model <name>` を使用してください）。
 
@@ -776,7 +783,7 @@ ocr completion powershell > ocr.ps1
 - `--audience agent` は `--format json` を**含意しません**。両者は異なることを制御します。UI の抑制 vs 構造化されたペイロードです。両方が必要な場合は組み合わせて使用してください。
 - `--background` はレビュー品質を高めるのに最も効果的な引数の 1 つです。他の agent から呼び出す際は、常に要件 / PR の説明を渡してください。
 - あるファイルの diff が単独で `MAX_TOKENS` の 80%（デフォルト `200000`）を超える場合、LLM を呼び出す前に破棄されます。これはログに記録されますが、実行を失敗にはしません。
-- ファイルグループ内のどのファイルも `PLAN_MODE_LINE_THRESHOLD`（`50`）に達せず、かつ合計変更行数も `PLAN_MODE_GROUP_LINE_THRESHOLD`（`100`。複数ファイルのグループにのみ適用）に達しない場合、plan 段階は**自動的にスキップ**されます。
+- デフォルトでは、`ocr review` は対象が 4 ファイル以上で分け方が不明確な場合にのみ、全対象ファイルについて `submit_review_groups` を最大 1 回要求します。失敗時はローカル案を使います。
 
 ## 関連項目
 

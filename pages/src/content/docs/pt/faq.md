@@ -193,21 +193,9 @@ Como contornar:
 - Use o modo `--commit` para uma série de commits pequenos, em vez de
   revisar todos de uma vez pelo modo workspace.
 
-### A fase de planejamento demorou muito e o arquivo é pequeno {#plan-phase-took-forever-and-the-file-is-small}
+### Como ativar o planejamento da revisão? {#how-do-i-enable-review-planning}
 
-Rode `ocr review --preview` primeiro. A fase de planejamento roda quando **qualquer um** dos
-limites é ultrapassado:
-
-- O maior arquivo do grupo alterou pelo menos
-  `PLAN_MODE_LINE_THRESHOLD` linhas (padrão **50**), **ou**
-- O grupo tem 2+ arquivos e a soma de `lines.changed` deles chega a
-  `PLAN_MODE_GROUP_LINE_THRESHOLD` (padrão **100**).
-
-Então um arquivo pequeno ainda pode passar pelo planejamento se foi agrupado com outras
-alterações que, somadas, chegam ao limite. Isso é intencional: diffs grandes ou amplos se beneficiam
-de uma etapa de planejamento. Um diff menor pode ficar abaixo dos dois limites.
-O planejamento da revisão é controlado pelo template embutido, e não por uma substituição de ferramenta;
-mudar esse comportamento central exige alterar o código-fonte e recompilar.
+O planejamento da revisão vem desativado por padrão. Com `ocr review --plan`, o OCR decide se cada grupo precisa de planejamento. A opção vale apenas para esta execução.
 
 ### "Max tool requests reached" {#max-tool-requests-reached}
 
@@ -343,16 +331,7 @@ As alavancas mais comuns:
   `low` = 1, `medium` (o padrão) = 2, `high` = 3. O custo cresce mais ou menos
   com o número de rodadas, então `--effort low` é a maior alavanca individual se
   você quer uma execução mais barata; `--effort high` é a mais cara.
-- A fase de planejamento é ativada para grupos cujo maior arquivo tem ≥ 50 linhas, ou cujos
-  2+ arquivos somam ≥ 100 linhas. Ela custa uma chamada extra ao LLM por grupo, então
-  **aumentar** esses limites é o que barateia uma execução; reduzi-los
-  manda mais grupos para o planejamento e custa mais. Os dois não
-  se comportam igual em zero. `PLAN_MODE_LINE_THRESHOLD` em `0` ou abaixo significa
-  *sempre planejar*, a configuração mais cara disponível, enquanto
-  `PLAN_MODE_GROUP_LINE_THRESHOLD` em `0` desliga a verificação por grupo. Isso
-  pode economizar a chamada de planejamento quando a verificação por grupo seria o único
-  gatilho. Veja "A fase de planejamento demorou muito e o arquivo é pequeno" acima para
-  as regras de ativação.
+- O planejamento pode aumentar o tempo de revisão e o consumo de tokens. Omita `--plan` se não precisar dele.
 - `MAX_TOOL_REQUEST_TIMES = 100` é generoso. Um modelo que usa todas as
   rodadas produz uma conversa mais longa (mais tokens) do que um que
   termina em 3 rodadas. Modelos mais fortes tendem a terminar mais rápido.
@@ -360,10 +339,7 @@ As alavancas mais comuns:
   requests reached", espere que o custo por grupo cresça de forma mais ou menos linear.
 - A compressão de memória também é uma chamada ao LLM. Subtarefas longas pagam pelas
   rodadas de compressão além das rodadas de revisão.
-- O agrupamento semântico acrescenta uma pequena chamada ao LLM por execução. Ele só vê
-  metadados dos arquivos (caminhos, status, contagem de inserções/remoções), nunca o conteúdo
-  do diff; por isso é barato, e normalmente se paga ao revisar
-  arquivos relacionados juntos, em vez de um por vez.
+- Mudanças em quatro ou mais arquivos sem agrupamento claro podem gerar uma solicitação de agrupamento antes da revisão paralela. Mesmo com argumentos curtos em `submit_review_groups`, o raciocínio pode demorar. Confira a duração e os tokens de saída no visualizador de sessões.
 
 ### Como reduzo as chamadas ao LLM? {#how-do-i-reduce-llm-calls}
 

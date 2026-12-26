@@ -89,6 +89,8 @@ export const zh: TranslationKeys = {
   'benchmark.leaderboard': '评测榜单',
   'benchmark.edition': '评测版本',
   'benchmark.latest': '最新',
+  'benchmark.judgeModel': '裁判模型：',
+  'benchmark.judgeDefaults': '使用 AACR-Bench 默认提示词和参数',
   'benchmark.bestScore': '最高 F1',
   'benchmark.title': '80+ 位资深工程师交叉验证',
   'benchmark.subtitle': '一个真实世界的 CodeReview 基准测试，从 50 个热门开源仓库中精选，包含 200 个真实 Pull Request，覆盖 10 种编程语言、多样的问题类型和不同规模的变更集。',

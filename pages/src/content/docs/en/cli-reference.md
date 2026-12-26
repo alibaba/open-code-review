@@ -72,7 +72,7 @@ ocr review --commit HEAD | gh issue comment 123 --body-file -
 | `ocr scan`                                 | `ocr s`                                              | Scan complete files without requiring a Git diff.                             |
 | `ocr rules check <file>`                   | —                                                    | Show which rule applies to a given file path and where it came from.          |
 | `ocr config set <key> <value>`             | —                                                    | Persist a config value to `~/.opencodereview/config.json`.                    |
-| `ocr config unset custom_providers.<name>` | —                                                    | Delete a custom provider (clears active `provider`/`model` if it was active). |
+| `ocr config unset <key>`                   | —                                                    | Clear a saved key or delete a custom provider or MCP server.                 |
 | `ocr config provider`                      | —                                                    | Interactive provider-setup TUI.                                               |
 | `ocr config model`                         | —                                                    | Interactive model-selection TUI.                                              |
 | `ocr llm test`                             | —                                                    | Send a small chat request to verify the configured endpoint.                  |
@@ -118,13 +118,14 @@ staged + unstaged + untracked changes in the current directory's repo.
 | `--to <ref>`                       | —     | —                          | Target ref to end the diff at (e.g., `feature-branch`). When set, OCR computes `merge-base(from, to)..to`. When `--from` is set and `--to` is omitted, it defaults to `HEAD` (committed changes only, like `git diff <from>...HEAD`).                                                                                                                                                                                                    |
 | `--commit <sha>`                   | `-c`  | —                          | Single commit to review (vs its parent).                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `--preview`                        | `-p`  | `false`                    | Run the filter pipeline but skip the LLM. Prints the file list and exclusion reasons. Honors `--format json`; `--format sarif` is not supported (a preview has no completed findings to emit).                                                                                                                                                                                                                                           |
+| `--plan`                           | —     | `false`                    | Allow review planning for this run. OCR may skip planning for groups that do not need it.                                                                                                                                                                                                                                                                                                                                                |
 | `--no-filter`                      | —     | `false`                    | Keep all review comments and skip the per-subtask `REVIEW_FILTER_TASK` LLM post-processing call. A subtask reviews a single file or a bundle of related files.                                                                                                                                                                                                                                                                           |
 | `--resume <session-id>`            | —     | —                          | Resume from a previous compatible range, commit, or workspace review session.                                                                                                                                                                                                                                                                                                                                                            |
 | `--format <fmt>`                   | `-f`  | `text`                     | `text` (human-readable), `json` (machine-readable comment array), or `sarif` (SARIF 2.1.0 report for GitHub Code Scanning).                                                                                                                                                                                                                                                                                                              |
 | `--output <path>`                  | `-o`  | stdout                     | Write review results to a UTF-8 file (`-` means stdout). Lazily created on first write so failed runs leave existing files untouched. Text format automatically strips ANSI color codes.                                                                                                                                                                                                                                                 |
 | `--audience <who>`                 | —     | `human`                    | `human` streams progress lines (to stderr when `--format` is `json`/`sarif`, so stdout stays a single parseable document); `agent` suppresses progress entirely and prints only the final summary / JSON.                                                                                                                                                                                                                                |
-| `--background <text>`              | `-b`  | —                          | Optional requirement / business context injected into the plan + main prompts.                                                                                                                                                                                                                                                                                                                                                           |
-| `--background-file <path>`         | `-B`  | —                          | Path to a Markdown file used as review background. Takes precedence over `--background` when both are set.                                                                                                                                                                                                                                                                                                                               |
+| `--background <text>`              | `-b`  | —                          | Optional requirements or business context for the review.                                                                                                                                                                                                                                                                                                                                                                                |
+| `--background-file <path>`         | `-B`  | —                          | Path to a Markdown file used as review background. Takes precedence over `--background` when both are set. Relative paths are resolved from the repository root, not the current working directory. |
 | `--exclude <patterns>`             | —     | —                          | Comma-separated gitignore-style patterns to exclude; merged with the `excludes` section of `rule.json`                                                                                                                                                                                                                                                                                                                                   |
 | `--concurrency <n>`                | —     | `8`                        | Maximum number of subtasks reviewed in parallel.                                                                                                                                                                                                                                                                                                                                                                                         |
 | `--timeout <minutes>`              | —     | `15`                       | Per-subtask budget, including LLM calls, tools, and retry waits. `0` disables the task deadline, not request timeouts. Independent request timeout: `OCR_LLM_TIMEOUT` or provider `timeout_sec`, in seconds (default `300`). Scaled linearly by the number of effort review rounds (e.g. 15/30/45 min for low/medium/high).                                                                                                              |
@@ -302,7 +303,6 @@ of the suggested replacement). A run summary lands on stdout at the end:
 [ocr] Skipping image.png — filtered by path/extension rules
 [ocr]   ▶ file_read "src/foo.go"
 [ocr]   ✔ file_read (12ms)
-[ocr] Plan completed for src/foo.go
 …
 
 ─── src/foo.go:42-47 ───
@@ -665,11 +665,14 @@ ocr config model                           Interactive model selection
 - **`set`** — write a single config value non-interactively. `effort`
   accepts `low` / `medium` / `high` and sets the default review effort for
   every run; `--effort` overrides it per invocation.
-- **`unset`** — clear a saved key. `provider`, `max_tokens`, `effort`,
-  `custom_providers.<name>`, and `mcp_servers.<name>` are supported.
-  Clearing `effort` restores the default `medium` preset. If a deleted
-  provider was the active one, `provider` and `model` are cleared (run
-  `ocr config provider` to pick a new one).
+- **`unset`** — clear the active `provider` and top-level `model`, reset
+  `max_tokens` or `effort` (default `medium`), or delete `custom_providers.<name>` or
+  `mcp_servers.<name>`. Deleting the active custom provider also clears the
+  selection. To remove just one request override, use `llm.<field>` or
+  `providers.<name>.<field>` with `timeout_sec`, `max_retries`, `retry_codes`,
+  `extra_body`, or `extra_headers`. The `providers` form works for both built-in
+  and custom providers. `custom_providers.<name>.<field>` also works, but if
+  `<name>.<field>` is itself a provider name, that entire entry is deleted.
 - **`provider`** — launch the interactive provider-setup TUI (no extra
   arguments; use `ocr config set provider <name>` for non-interactive
   setup).
@@ -882,14 +885,7 @@ Add a line to your PowerShell profile that dot-sources `ocr.ps1`.
 - `MAX_TOKENS` caps the **prompt** only. The model's output is capped
   separately by `MAX_COMPLETION_TOKENS` (`16384`), so raising
   `--max-tokens` for a large-context model does not inflate output cost.
-- The plan phase is **automatically skipped** when changed lines fall below
-  both `PLAN_MODE_LINE_THRESHOLD` (`50`, applied to the largest single file
-  in the group) and `PLAN_MODE_GROUP_LINE_THRESHOLD` (`100`, applied to the
-  combined churn of a group with 2+ files).
-- Files are bundled into semantic groups by one cheap metadata-only LLM
-  call before review, so related changes (handler + service + test) are
-  reviewed in a single conversation. Grouping failures fall back silently
-  to one-file-per-group.
+- By default, `ocr review` asks the model to call `submit_review_groups` only when at least four files need review and the grouping is unclear. The request covers all selected files. Failure keeps the local groups.
 - `--effort high` is the cheapest quality lever when a review feels
   shallow; `--effort low` roughly halves cost versus the default when you
   just want a fast sanity pass.

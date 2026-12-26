@@ -12,7 +12,7 @@ Templat tugas mengambil alat berdasarkan nama dari kumpulan definisi bersama. Di
 
 `scan_template.json` memilih alat tugas utamanya sendiri. `file_read_diff` tidak disertakan karena pemindaian seluruh berkas tidak memiliki diff. Daftar yang tidak ditetapkan atau kosong berarti tidak ada alat yang dipilih. Seluruh katalog tidak pernah diaktifkan dengan cara ini. Nama yang berulang dalam kedua daftar hanya disertakan sekali, berdasarkan kemunculan pertamanya di array. Referensi yang tidak dikenal, entri katalog duplikat, dan definisi yang tidak valid menyebabkan tahap penyiapan tugas gagal.
 
-Pilihan default untuk peninjauan diff:
+Kolom Perencanaan hanya berlaku jika perencanaan peninjauan diaktifkan dengan `--plan`:
 
 | Alat | Perencanaan | Utama | Kegunaan |
 | ---------------- | ---- | ---- | --------------------------------------------------------- |

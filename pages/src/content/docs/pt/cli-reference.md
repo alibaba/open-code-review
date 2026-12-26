@@ -72,7 +72,7 @@ ocr review --commit HEAD | gh issue comment 123 --body-file -
 | `ocr scan`                                 | `ocr s`                                              | Varre arquivos inteiros sem exigir um diff do Git.                            |
 | `ocr rules check <file>`                   | —                                                    | Mostra qual regra se aplica a um caminho de arquivo e de onde ela veio.       |
 | `ocr config set <key> <value>`             | —                                                    | Salva um valor de configuração em `~/.opencodereview/config.json`.            |
-| `ocr config unset custom_providers.<name>` | —                                                    | Remove um provedor personalizado (limpa `provider`/`model` ativos se ele estava ativo). |
+| `ocr config unset <key>`                   | —                                                    | Limpa uma configuração salva ou remove um provedor personalizado ou servidor MCP. |
 | `ocr config provider`                      | —                                                    | TUI interativa de configuração do provedor.                                   |
 | `ocr config model`                         | —                                                    | TUI interativa de seleção do modelo.                                          |
 | `ocr llm test`                             | —                                                    | Envia uma pequena requisição de chat para verificar o endpoint configurado.   |
@@ -118,13 +118,14 @@ alterações staged + unstaged + não rastreadas do repositório do diretório a
 | `--to <ref>`                       | —     | —                               | Ref de destino onde o diff termina (por exemplo, `feature-branch`). Quando definida, o OCR calcula `merge-base(from, to)..to`. Quando `--from` é definida e `--to` é omitida, o padrão é `HEAD` (só alterações commitadas, como em `git diff <from>...HEAD`).                                                                                                                                                                          |
 | `--commit <sha>`                   | `-c`  | —                               | Commit único a revisar (em relação ao pai).                                                                                                                                                                                                                                                                                                                                                                                              |
 | `--preview`                        | `-p`  | `false`                         | Roda o pipeline de filtragem, mas pula o LLM. Mostra a lista de arquivos e os motivos de exclusão. Respeita `--format json`; `--format sarif` não é suportado (uma prévia não tem apontamentos concluídos para emitir).                                                                                                                                                                                                                  |
+| `--plan`                           | —     | `false`                         | Permite o planejamento nesta execução apenas para os grupos que precisam dele.                                                                                                                                                                                                                                                                                                                                                           |
 | `--no-filter`                      | —     | `false`                         | Mantém todos os comentários da revisão e pula a chamada de pós-processamento `REVIEW_FILTER_TASK` ao LLM em cada subtarefa. Uma subtarefa revisa um único arquivo ou um grupo de arquivos relacionados.                                                                                                                                                                                                                                  |
 | `--resume <session-id>`            | —     | —                               | Retoma uma sessão anterior compatível de revisão de intervalo, de commit ou do workspace.                                                                                                                                                                                                                                                                                                                                                |
 | `--format <fmt>`                   | `-f`  | `text`                          | `text` (legível por pessoas), `json` (array de comentários legível por máquina) ou `sarif` (relatório SARIF 2.1.0 para o GitHub Code Scanning).                                                                                                                                                                                                                                                                                          |
 | `--output <path>`                  | `-o`  | stdout                          | Grava os resultados da revisão em um arquivo UTF-8 (`-` significa stdout). O arquivo só é criado na primeira gravação, então execuções com falha não mexem em arquivos existentes. O formato texto remove automaticamente os códigos de cor ANSI.                                                                                                                                                                                         |
 | `--audience <who>`                 | —     | `human`                         | `human` transmite linhas de progresso (para o stderr quando `--format` é `json`/`sarif`, para que o stdout continue sendo um único documento interpretável); `agent` suprime totalmente o progresso e mostra só o resumo final / JSON.                                                                                                                                                                                                    |
-| `--background <text>`              | `-b`  | —                               | Contexto opcional de requisitos / de negócio injetado nos prompts de planejamento + principal.                                                                                                                                                                                                                                                                                                                                           |
-| `--background-file <path>`         | `-B`  | —                               | Caminho de um arquivo Markdown usado como background da revisão. Tem prioridade sobre `--background` quando os dois são definidos.                                                                                                                                                                                                                                                                                                       |
+| `--background <text>`              | `-b`  | —                               | Requisitos ou contexto de negócio opcionais para a revisão.                                                                                                                                                                                                                                                                                                                                                                              |
+| `--background-file <path>`         | `-B`  | —                               | Caminho de um arquivo Markdown usado como background da revisão. Tem prioridade sobre `--background` quando os dois são definidos. Caminhos relativos são resolvidos a partir da raiz do repositório, não do diretório de trabalho atual. |
 | `--exclude <patterns>`             | —     | —                               | Padrões no estilo gitignore, separados por vírgula, a excluir; mesclados com a seção `excludes` do `rule.json`                                                                                                                                                                                                                                                                                                                           |
 | `--concurrency <n>`                | —     | `8`                             | Número máximo de subtarefas revisadas em paralelo.                                                                                                                                                                                                                                                                                                                                                                                       |
 | `--timeout <minutes>`              | —     | `15`                            | Orçamento por subtarefa, incluindo chamadas ao LLM, ferramentas e esperas entre novas tentativas. `0` desativa o prazo da tarefa, mas não os timeouts de requisição. Timeout de requisição independente: `OCR_LLM_TIMEOUT` ou `timeout_sec` do provedor, em segundos (padrão `300`). Multiplicado linearmente pelo número de rodadas de revisão do esforço (por exemplo, 15/30/45 min para low/medium/high).                            |
@@ -295,7 +296,6 @@ da substituição sugerida). Um resumo da execução aparece no stdout no final:
 [ocr] Skipping image.png — filtered by path/extension rules
 [ocr]   ▶ file_read "src/foo.go"
 [ocr]   ✔ file_read (12ms)
-[ocr] Plan completed for src/foo.go
 …
 
 ─── src/foo.go:42-47 ───
@@ -659,11 +659,17 @@ ocr config model                           Interactive model selection
 - **`set`**: grava um único valor de configuração de forma não interativa. `effort`
   aceita `low` / `medium` / `high` e define o esforço de revisão padrão para
   todas as execuções; `--effort` o substitui em cada invocação.
-- **`unset`**: apaga uma chave salva. São suportadas `provider`, `max_tokens`, `effort`,
-  `custom_providers.<name>` e `mcp_servers.<name>`.
-  Apagar `effort` restaura o preset padrão `medium`. Se um provedor
-  apagado era o ativo, `provider` e `model` são limpos (rode
-  `ocr config provider` para escolher outro).
+- **`unset`**: `ocr config unset provider` limpa o `provider` ativo e o `model` de nível
+  superior. Também é possível redefinir `max_tokens` ou `effort` (padrão: `medium`)
+  ou remover uma entrada de `custom_providers.<name>` ou `mcp_servers.<name>`.
+  Remover o provedor personalizado ativo também limpa a seleção do provedor e do
+  modelo. Para remover apenas uma configuração de requisição, use `llm.<field>` ou
+  `providers.<name>.<field>`. Os campos aceitos são `timeout_sec`, `max_retries`,
+  `retry_codes`, `extra_body` e `extra_headers`. O prefixo `providers` funciona
+  tanto para provedores embutidos quanto para os personalizados. A forma
+  `custom_providers.<name>.<field>` também funciona, mas, se `<name>.<field>`
+  corresponder exatamente ao nome de um provedor personalizado, a entrada inteira
+  desse provedor será removida.
 - **`provider`**: abre a TUI interativa de configuração do provedor (sem argumentos
   extras; use `ocr config set provider <name>` para a configuração não
   interativa).
@@ -876,14 +882,7 @@ Adicione ao seu profile do PowerShell uma linha que carregue `ocr.ps1` com dot-s
 - `MAX_TOKENS` limita apenas o **prompt**. A saída do modelo é limitada
   separadamente por `MAX_COMPLETION_TOKENS` (`16384`), então aumentar
   `--max-tokens` para um modelo de contexto grande não aumenta o custo de saída.
-- A fase de planejamento é **pulada automaticamente** quando as linhas alteradas ficam abaixo
-  tanto de `PLAN_MODE_LINE_THRESHOLD` (`50`, aplicado ao maior arquivo individual
-  do grupo) quanto de `PLAN_MODE_GROUP_LINE_THRESHOLD` (`100`, aplicado ao
-  volume de alterações somado de um grupo com 2+ arquivos).
-- Os arquivos são reunidos em grupos semânticos por uma chamada barata ao LLM, só com metadados,
-  antes da revisão, para que alterações relacionadas (handler + service + teste) sejam
-  revisadas em uma única conversa. Falhas no agrupamento recorrem silenciosamente
-  a um arquivo por grupo.
+- Por padrão, o `ocr review` só solicita uma chamada a `submit_review_groups` quando há pelo menos quatro arquivos para revisar e o agrupamento não é claro. A solicitação inclui todos os arquivos selecionados. Se falhar, vale a divisão local.
 - `--effort high` é a alavanca de qualidade mais barata quando uma revisão parece
   superficial; `--effort low` corta o custo mais ou menos pela metade em relação ao padrão quando você
   só quer uma verificação rápida.

@@ -435,7 +435,7 @@ func runConfigModel() error {
 	return nil
 }
 
-func saveConfig(path string, cfg *Config) error {
+func saveConfig(path string, cfg json.Marshaler) error {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return fmt.Errorf("create config dir: %w", err)

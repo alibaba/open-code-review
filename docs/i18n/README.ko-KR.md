@@ -57,6 +57,8 @@ Open Code Review는 AI 기반 코드 리뷰 CLI 도구입니다. Alibaba Group�
 
 코드 리뷰 품질을 평가하기 위해 [AACR-Bench](https://open-codereview.ai/benchmark)를 사용합니다. 이 벤치마크는 다양한 프로그래밍 언어로 작성된 오픈 소스 프로젝트의 실제 풀 리퀘스트를 대상으로 합니다. 데이터셋에는 개발자가 작성한 리뷰 댓글과 여러 AI 모델이 생성한 리뷰 댓글을 모두 정제하여 수록했습니다. 결함에 붙인 주석은 시니어 엔지니어들이 교차 검증합니다.
 
+AACR-Bench v2.1에서는 **Claude Sonnet 5.5**를 판정 모델로 사용하며, AACR-Bench에서 제공하는 기본 프롬프트와 매개변수를 그대로 적용합니다. 버전별 평가 세부 정보는 [벤치마크 순위표](https://open-codereview.ai/benchmark)에서 확인할 수 있습니다.
+
 <a href="https://huggingface.co/datasets/Alibaba-Aone/aacr-bench"><img src="https://huggingface.co/favicon.ico" alt="Hugging Face" width="20" height="20" /> Hugging Face에서 AACR-Bench 데이터셋 살펴보기</a>.
 
 | 지표 | 측정 내용 | 중요한 이유 |
@@ -205,6 +207,8 @@ ocr review --format json --output result.json
 ocr delegate preview
 ocr delegate rule src/main.go src/handler.go
 ```
+
+`ocr session list`는 종료된 세션을 캐시에 저장합니다. 캐시 무효화에 필요한 변경 사항을 모두 감지하지는 못할 수 있습니다. 큰 로그 파일의 중간 부분만 수정하고 파일 식별자, 크기, 타임스탬프, 파일의 처음과 끝에서 샘플링한 내용이 그대로라면 목록에 이전 요약이 표시될 수 있습니다. 저장소의 세션 디렉터리에서 `.ocr-list-v1.cache`를 삭제하면 다음에 목록을 조회할 때 캐시가 다시 생성됩니다.
 
 ## Documentation
 
