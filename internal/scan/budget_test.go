@@ -5,6 +5,7 @@ package scan
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -124,6 +125,84 @@ func TestBudgetGate_StopsBeforeExceeding(t *testing.T) {
 	}
 }
 
+func TestBudgetGate_ResumeKeepsLaterCheckpoints(t *testing.T) {
+	const small = "package p\n"
+	want := []model.LlmComment{{Path: "b.go", Content: "first"}, {Path: "d.go", Content: "second"}}
+	resume := &session.ResumeState{SessionID: "previous-scan", Items: make(map[string]session.ResumeItem)}
+	byPath := groupCommentsByPath(want)
+	for _, path := range []string{"b.go", "d.go", "f.go"} {
+		fp := scanItemFingerprint(model.ScanItem{Path: path, Content: small})
+		resume.Items[fp] = session.ResumeItem{FilePath: path, Fingerprint: fp, Comments: byPath[path]}
+	}
+
+	// The large file stops dispatch in batch one. In batch two, e.go would
+	// fit but must stay pending, while the clean f.go still needs a checkpoint.
+	for _, tc := range []struct {
+		blocked   string
+		wantCalls int
+	}{
+		{"a.go", 0}, // Restored findings alone must not start dedup or summary.
+		{"c.go", 1}, // The finding before the stop already warrants a summary.
+	} {
+		t.Run(tc.blocked, func(t *testing.T) {
+			repo := initTestRepo(t)
+			writeFile(t, repo, tc.blocked, []byte(small+strings.Repeat("var _ = 1\n", 100)))
+			for _, path := range []string{"b.go", "d.go", "e.go", "f.go"} {
+				writeFile(t, repo, path, []byte(small))
+			}
+			gitCommit(t, repo, "init")
+
+			tpl, err := template.LoadScanDefault()
+			if err != nil {
+				t.Fatal(err)
+			}
+			tpl.BatchStrategy = string(BatchByLanguage)
+			tpl.BatchSize = 3
+			tpl.DedupMinComments = 2
+			tpl.ProjectSummaryTask.Messages = []template.ChatMessage{{Role: "user", Content: "{{all_comments}}"}}
+			client := &fakeScanClient{}
+			a := NewAgent(Args{
+				RepoDir:         repo,
+				Template:        *tpl,
+				LLMClient:       client,
+				MaxConcurrency:  1,
+				Resume:          resume,
+				MaxTokensBudget: estimateFileTokens(model.ScanItem{Content: small}, func(model.ScanItem) bool { return false }),
+				Session:         session.New(repo, "main", "test", session.SessionOptions{ReviewMode: session.ReviewModeFullScan}),
+			})
+			comments, err := a.Run(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Equal(comments, want) {
+				t.Errorf("comments = %+v, want %+v", comments, want)
+			}
+			if client.calls != tc.wantCalls {
+				t.Errorf("LLM calls = %d, want %d", client.calls, tc.wantCalls)
+			}
+			if tc.wantCalls == 1 {
+				client.assertUserMessage(t, buildSummaryCommentsList(want))
+			}
+			if w := a.Warnings(); !a.BudgetExceeded() || len(w) != 1 || w[0].Type != "token_budget_reached" || w[0].File != tc.blocked {
+				t.Errorf("budget exceeded = %v, warnings = %+v, want one budget stop at %s", a.BudgetExceeded(), w, tc.blocked)
+			}
+
+			next, err := session.LoadResumeState(repo, a.SessionID())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if info := a.ResumeInfo(); info == nil || info.ReusedFiles != 3 || len(next.Items) != 3 {
+				t.Errorf("resume = %+v, saved items = %+v, want three reused checkpoints", info, next.Items)
+			}
+			for fp, saved := range resume.Items {
+				if got, ok := next.Item(fp); !ok || !slices.Equal(got.Comments, saved.Comments) {
+					t.Errorf("checkpoint for %s = %+v, want %+v", saved.FilePath, got, saved)
+				}
+			}
+		})
+	}
+}
+
 func TestBudgetGate_PlanThreshold(t *testing.T) {
 	for _, testCase := range []struct {
 		name           string
@@ -163,14 +242,14 @@ func TestBudgetGate_PlanThreshold(t *testing.T) {
 				}
 			})
 			agent.args.Tools.Freeze()
-			dispatched, budgetHit, checkpoints, err := agent.dispatchBatch(t.Context(), 0, []model.ScanItem{item})
+			dispatched, skipped, checkpoints, err := agent.dispatchBatch(t.Context(), 0, []model.ScanItem{item})
 			if err != nil {
 				t.Fatalf("dispatchBatch: %v", err)
 			}
 			if dispatched != testCase.wantDispatched || int64(len(checkpoints)) != testCase.wantDispatched {
 				t.Errorf("dispatched=%d, checkpoints=%d, want both %d", dispatched, len(checkpoints), testCase.wantDispatched)
 			}
-			if budgetHit != testCase.wantBudgetHit || agent.BudgetExceeded() != testCase.wantBudgetHit {
+			if budgetHit := len(skipped) > 0; budgetHit != testCase.wantBudgetHit || agent.BudgetExceeded() != testCase.wantBudgetHit {
 				t.Errorf("budgetHit=%v, BudgetExceeded=%v, want both %v", budgetHit, agent.BudgetExceeded(), testCase.wantBudgetHit)
 			}
 			if calls := atomic.LoadInt64(&client.calls); calls != testCase.wantCalls {
