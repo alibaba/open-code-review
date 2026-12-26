@@ -320,6 +320,30 @@ func TestRunner_Stream(t *testing.T) {
 	}
 }
 
+func TestRunner_StreamWithInputCancelAndReuse(t *testing.T) {
+	dir := initRepo(t)
+	r := New(1)
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	// Cancel only after a real batch has produced output, independent of Git startup time.
+	input := strings.NewReader(strings.Repeat("HEAD:hello.txt\n", 1024))
+	err := r.StreamWithInput(ctx, dir, input, func(stdout io.Reader) error {
+		if _, err := io.ReadFull(stdout, make([]byte, 1)); err != nil {
+			return err
+		}
+		cancel()
+		return ctx.Err()
+	}, "cat-file", "--batch")
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected mid-batch cancellation, got %v", err)
+	}
+	retry, stop := context.WithTimeout(t.Context(), 15*time.Second)
+	defer stop()
+	if data, err := r.Output(retry, dir, "show", "HEAD:hello.txt"); err != nil || string(data) != "hello\n" {
+		t.Fatalf("runner unusable after cancellation: %q, %v", data, err)
+	}
+}
+
 func TestRunner_ContextCancelled(t *testing.T) {
 	r := New(1)
 	ctx, cancel := context.WithCancel(context.Background())

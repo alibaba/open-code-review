@@ -88,11 +88,18 @@ func RelocateAcrossFiles(cm *model.LlmComment, diffs []model.Diff) (string, bool
 	for i := range diffs {
 		d := &diffs[i]
 		if d.NewPath == cm.Path || d.OldPath == cm.Path {
+			if d.ContentUnavailable {
+				return "", false
+			}
 			continue
 		}
 		probe := *cm
 		probe.StartLine, probe.EndLine = 0, 0
 		if !ResolveComment(&probe, d) {
+			// An unread file could contain a second match outside its hunks.
+			if d.ContentUnavailable {
+				return "", false
+			}
 			continue
 		}
 		path := d.NewPath

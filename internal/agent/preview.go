@@ -119,9 +119,8 @@ func (a *Agent) preview(ctx context.Context) (*DiffPreview, error) {
 	return result, nil
 }
 
-// loadPreviewDiffs loads the normal review input plus provider-level directory
-// exclusions. Only Preview needs the excluded payload, so normal review runs do
-// not retain potentially large unified diffs or file contents for them.
+// Keep provider exclusions for reporting. Preview never needs full files for
+// comment location, even when a patch is selected.
 func (a *Agent) loadPreviewDiffs(ctx context.Context) (diff.DiffSet, error) {
 	var set diff.DiffSet
 	var err error
@@ -131,7 +130,7 @@ func (a *Agent) loadPreviewDiffs(ctx context.Context) (diff.DiffSet, error) {
 		}
 		set, err = snapshot.PreviewDiffs(), ctx.Err()
 	} else {
-		set, err = a.newDiffProvider().GetDiffSet(ctx)
+		set, err = a.newDiffProvider().GetPatchSet(ctx)
 	}
 	if err != nil {
 		return diff.DiffSet{}, err

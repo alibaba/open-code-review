@@ -511,9 +511,10 @@ func (snapshot *WorkspaceSnapshot) loadDiffs(ctx context.Context, repo, base, tr
 }
 
 func (snapshot *WorkspaceSnapshot) LoadSelectedContent(ctx context.Context, repo string, changes []model.Diff) error {
+	resetSelectedContent(changes)
 	for index := range changes {
 		change := &changes[index]
-		if change.IsDeleted || change.IsBinary {
+		if !change.ContentUnavailable {
 			continue
 		}
 		var content strings.Builder
@@ -525,6 +526,7 @@ func (snapshot *WorkspaceSnapshot) LoadSelectedContent(ctx context.Context, repo
 			return err
 		}
 		change.NewFileContent = content.String()
+		change.ContentUnavailable = false
 	}
 	return ctx.Err()
 }
