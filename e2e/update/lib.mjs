@@ -228,29 +228,36 @@ export function findOnPath(name, pathValue, pathExt = "") {
   return null;
 }
 
-// runOnWindowsCmd invokes a Windows command line through cmd.exe so .cmd
-// shims (npm and the npm-installed ocr) behave the way they do for a user.
-// Wraps the command line in quotes with windowsVerbatimArguments so cmd.exe
-// receives it exactly as built, the same way Node's own shell mode does. This
-// keeps quoted arguments containing spaces intact.
-export function runOnWindowsCmd(command, args, options = {}) {
+// windowsCmdInvocation builds the cmd.exe invocation shared by
+// runOnWindowsCmd and startOnWindowsCmd: resolve comspec, quote every token,
+// and wrap the line in quotes with windowsVerbatimArguments so cmd.exe
+// receives it exactly as built, the same way Node's own shell mode does. The
+// quoting/wrapping logic is security-sensitive, so both variants use this one
+// helper instead of keeping separate copies that can drift apart.
+export function windowsCmdInvocation(command, args, options = {}) {
   const comspec = windowsComspec();
   const line = [command, ...args].map(quoteWinToken).join(" ");
-  return run(comspec, ["/d", "/s", "/c", `"${line}"`], {
-    ...options,
-    windowsVerbatimArguments: true,
-    display: options.display || line,
-  });
+  return {
+    comspec,
+    argv: ["/d", "/s", "/c", `"${line}"`],
+    options: {
+      ...options,
+      windowsVerbatimArguments: true,
+      display: options.display || line,
+    },
+  };
+}
+
+// runOnWindowsCmd invokes a Windows command line through cmd.exe so .cmd
+// shims (npm and the npm-installed ocr) behave the way they do for a user.
+export function runOnWindowsCmd(command, args, options = {}) {
+  const invocation = windowsCmdInvocation(command, args, options);
+  return run(invocation.comspec, invocation.argv, invocation.options);
 }
 
 export function startOnWindowsCmd(command, args, options = {}) {
-  const comspec = windowsComspec();
-  const line = [command, ...args].map(quoteWinToken).join(" ");
-  return start(comspec, ["/d", "/s", "/c", `"${line}"`], {
-    ...options,
-    windowsVerbatimArguments: true,
-    display: options.display || line,
-  });
+  const invocation = windowsCmdInvocation(command, args, options);
+  return start(invocation.comspec, invocation.argv, invocation.options);
 }
 
 // Minimal npm registry that serves real packuments and tarballs produced by

@@ -55,7 +55,7 @@ function escapeXml(text) {
 function wrapLines(lines, columns) {
   const out = [];
   for (const line of lines) {
-    const text = String(line).replace(/\t/g, "  ");
+    const text = stripControlSequences(line).replace(/\t/g, "  ");
     if (text.length <= columns) {
       out.push(text);
       continue;
@@ -63,6 +63,18 @@ function wrapLines(lines, columns) {
     for (let i = 0; i < text.length; i += columns) out.push(text.slice(i, i + columns));
   }
   return out;
+}
+
+// Terminal output regular expressions, such as the update hint printed by
+// bin/ocr.js, would otherwise end up as literal garbage in the SVG and make
+// the XML invalid (ESC is not a legal XML 1.0 character). Strip ANSI escape
+// sequences and other control characters before wrapping/escaping.
+function stripControlSequences(line) {
+  return String(line)
+    .replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, "")
+    .replace(/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g, "")
+    .replace(/\x1b[@-_]/g, "")
+    .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, "");
 }
 
 function colorFor(line) {

@@ -17,7 +17,7 @@ import { fileURLToPath } from "node:url";
 import { LocalRegistry, REPO_ROOT, rmrf, run, runOnWindowsCmd } from "./lib.mjs";
 import { buildArtifacts, findBrew } from "./env.mjs";
 import { npmScenarios } from "./npm.mjs";
-import { brewScenarios, initBrew, multiScenarios } from "./brew.mjs";
+import { brewScenarios, initBrew, multiScenarios, teardownBrew } from "./brew.mjs";
 
 export const SUITES = ["auto", "npm", "brew", "multi", "all"];
 
@@ -50,6 +50,12 @@ export function parseArgs(argv) {
     }
   }
   return args;
+}
+
+// Scenario code should throw Error instances, but a non-Error value still has
+// to produce a useful FAIL line and a string error in summary.json.
+export function errorMessage(error) {
+  return error instanceof Error ? error.message : String(error);
 }
 
 function scenarioSuites(suite, brew) {
@@ -160,8 +166,9 @@ async function executeScenario(spec, ctx, results) {
     await spec.run(t);
   } catch (error) {
     record.status = "FAIL";
-    record.error = error.message;
-    push(`FAIL: ${error.message}`);
+    const message = errorMessage(error);
+    record.error = message;
+    push(`FAIL: ${message}`);
   } finally {
     // Injected registry behavior set by a failing scenario must not leak into
     // the scenarios that follow. Cleanup must never lose the scenario record:
@@ -287,9 +294,16 @@ async function main() {
     summary = writeSummary(dirs, ctx, results);
     fs.writeFileSync(path.join(dirs.results, "registry-requests.log"), registry.log.join("\n") + "\n");
   } finally {
-    // Release the local registry even when artifact building or a scenario
+    // Release the local registry and undo any Homebrew installation the
+    // brew/multi suites created, even when artifact building or a scenario
     // throws, instead of relying on the process exit path to tear it down.
-    await registry.stop();
+    try {
+      await teardownBrew(ctx);
+    } catch (_) {
+      // Best-effort cleanup must not mask the error that ended the run.
+    } finally {
+      await registry.stop();
+    }
   }
   // A thrown error from the try block propagates past the finally and never
   // reaches this point; the guard protects against a summary that was never

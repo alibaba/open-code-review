@@ -12,8 +12,17 @@ const path = require("path");
 // `ocr update` command. This lives in a dependency-free module so the
 // launcher can read the cooldown timestamp and the cached hint without
 // loading the update implementation on every command.
-function updateStatePaths(home = os.homedir()) {
-  const stateDir = path.join(home, ".opencodereview");
+//
+// The native side resolves an absolute OCR_HOME override as its state
+// directory (see internal/ocrhome.Dir). Honor the same override here so the
+// launcher's lock, cooldown timestamp, and cached hint share one directory
+// with the Go-side update flow instead of diverging when OCR_HOME is set.
+function updateStatePaths(home = os.homedir(), env = process.env) {
+  const override = env && env.OCR_HOME;
+  const stateDir =
+    typeof override === "string" && override !== "" && path.isAbsolute(override)
+      ? path.resolve(override)
+      : path.join(home, ".opencodereview");
   return {
     stateDir,
     tsFile: path.join(stateDir, "last-update-check"),

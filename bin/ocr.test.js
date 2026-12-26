@@ -141,6 +141,13 @@ assert.strictEqual(parseNpmViewVersion("1.15.0\n"), "1.15.0");
 assert.strictEqual(parseNpmViewVersion("npm notice\n1.15.0-rc.1\n"), "1.15.0-rc.1");
 assert.strictEqual(parseNpmViewVersion(""), null);
 assert.strictEqual(parseNpmViewVersion("no version here"), null);
+// A version-like number in an npm diagnostic must not be picked over the real
+// payload version.
+assert.strictEqual(
+  parseNpmViewVersion("npm notice New minor version of npm available! 10.2.0 -> 11.0.0\n1.15.0\n"),
+  "1.15.0"
+);
+assert.strictEqual(parseNpmViewVersion("npm warn deprecated foo@1.2.3\n\"1.15.0\"\n"), "1.15.0");
 console.log("ocr update npm view parsing tests passed");
 
 const UPDATE_MANUAL_URL = "https://open-codereview.ai/docs/installation";
@@ -227,6 +234,7 @@ function runUpdateWithFake(fixture, runnerOptions = {}, updateOptions = {}) {
         entry: fixture.entry,
         node: process.execPath,
         home: fixture.home,
+        env: {},
         stdout: { write: (chunk) => { stdout += chunk; } },
         stderr: { write: (chunk) => { stderr += chunk; } },
         run: fake.run,
@@ -417,7 +425,23 @@ function testNpmUpdateLocking() {
 function testNpmUpdateLockOwnership() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "ocr-update-lock-"));
   try {
-    const paths = updateStatePaths(root);
+    // An absolute OCR_HOME selects the state directory the Go side uses; a
+    // relative or empty value falls back to ~/.opencodereview like ocrhome.Dir.
+    const overrideDir = path.join(root, "ocr-home-override");
+    assert.deepStrictEqual(updateStatePaths(root, { OCR_HOME: overrideDir }), {
+      stateDir: overrideDir,
+      tsFile: path.join(overrideDir, "last-update-check"),
+      lockFile: path.join(overrideDir, "update.lock"),
+      hintFile: path.join(overrideDir, "update-available"),
+    });
+    for (const relative of [path.join("relative", "ocr-home"), ""]) {
+      assert.strictEqual(
+        updateStatePaths(root, { OCR_HOME: relative }).stateDir,
+        path.join(root, ".opencodereview"),
+        `OCR_HOME=${JSON.stringify(relative)} falls back to the home state directory`
+      );
+    }
+    const paths = updateStatePaths(root, {});
     // acquireLock creates the state directory and records this process.
     assert.strictEqual(acquireLock(paths), true);
     assert.strictEqual(fs.readFileSync(paths.lockFile, "utf8").trim(), String(process.pid));
@@ -487,6 +511,29 @@ function testNpmUpdateLockOwnership() {
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
+}
+
+// The explicit npm update and the launcher's background check must read and
+// clear the hint from OCR_HOME when the user sets it, so they agree with the
+// Go-side update flow instead of leaving state under a different directory.
+function testNpmUpdateOcrHomeOverride() {
+  const fixture = createNpmUpdateFixture();
+  const override = path.join(fixture.root, "custom-ocr-home");
+  fs.mkdirSync(override, { recursive: true });
+  fs.writeFileSync(path.join(override, "update-available"), JSON.stringify({ version: "1.15.0", pkg: UPDATE_PACKAGE }));
+  const result = runUpdateWithFake(fixture, {}, { env: { OCR_HOME: override } });
+  assert.strictEqual(result.code, 0, `stderr: ${result.stderr}`);
+  assert.strictEqual(
+    fs.existsSync(path.join(override, "update-available")),
+    false,
+    "the cached hint is cleared from OCR_HOME"
+  );
+  assert.strictEqual(
+    fs.existsSync(path.join(fixture.home, ".opencodereview", "update-available")),
+    false,
+    "no state is written under the home directory when OCR_HOME is set"
+  );
+  assert.strictEqual(fs.existsSync(path.join(override, "update.lock")), false, "OCR_HOME lock is released");
 }
 
 function testNpmUpdateMissingNativeBinary() {
@@ -682,6 +729,7 @@ testNpmUpdateUnsupportedInstall();
 testNpmUpdateFailures();
 testNpmUpdateLocking();
 testNpmUpdateLockOwnership();
+testNpmUpdateOcrHomeOverride();
 testNpmUpdateMissingNativeBinary();
 testNpmUpdateMissingNativeBinaryAtLatest();
 testNpmUpdateNpmProbeTimeout();

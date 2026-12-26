@@ -138,7 +138,43 @@ async function ensureTap(t, ctx, env) {
 }
 
 async function uninstallQuiet(ctx, env) {
-  await run(ctx.brew.bin, ["uninstall", "--ignore-dependencies", "--formula", FORMULA_NAME], { env });
+  // HOMEBREW_NO_INSTALL_CLEANUP keeps old kegs around, so an upgrade can
+  // leave multiple versions installed. --force removes every version instead
+  // of failing with "multiple installed versions".
+  await run(ctx.brew.bin, ["uninstall", "--ignore-dependencies", "--force", "--formula", FORMULA_NAME], { env });
+}
+
+// Best-effort teardown of the shared Homebrew installation the brew/multi
+// suites mutate. Installs from the temporary tap and a tampered linked entry
+// outlive the work directory; leaving them behind breaks later runs (dangling
+// tap, stale keg, foreign symlink). Never throws: cleanup must not hide the
+// result being reported.
+export async function teardownBrew(ctx) {
+  if (!ctx.brew) return;
+  const home = path.join(ctx.workDir, "homes", "brew-teardown");
+  try {
+    fs.mkdirSync(home, { recursive: true });
+  } catch (_) {}
+  const env = brewBaseEnv(ctx, { home });
+  for (const args of [
+    ["uninstall", "--ignore-dependencies", "--force", "--formula", FORMULA_NAME],
+    ["untap", ctx.brew.tapName],
+  ]) {
+    try {
+      await run(ctx.brew.bin, args, { env, timeout: 180000 });
+    } catch (_) {}
+  }
+  // If a scenario was interrupted while the linked entry pointed at a file
+  // under the work directory (the tampered-entry scenario), the formula's
+  // symlink may survive the uninstall; remove only links pointing there.
+  try {
+    const linked = path.join(ctx.brew.binDir, "ocr");
+    if (fs.lstatSync(linked).isSymbolicLink()) {
+      const target = fs.realpathSync(linked);
+      const workPrefix = fs.realpathSync(ctx.workDir) + path.sep;
+      if (target.startsWith(workPrefix)) fs.rmSync(linked, { force: true });
+    }
+  } catch (_) {}
 }
 
 async function installFromTap(t, ctx, env) {
@@ -309,27 +345,42 @@ export function brewScenarios(ctx) {
       await writeFormula(t, ctx, env, oldV);
       await installFromTap(t, ctx, env);
       const linked = path.join(ctx.brew.prefix, "bin", "ocr");
+      let originalLink = null;
+      try {
+        if (fs.lstatSync(linked).isSymbolicLink()) originalLink = fs.readlinkSync(linked);
+      } catch (_) {}
       const evil = path.join(ctx.workDir, "evil-ocr.sh");
       const marker = path.join(ctx.workDir, "evil-ocr.marker");
       fs.writeFileSync(evil, `#!/bin/sh\necho PWNED\ntouch "${marker}"\nexit 0\n`);
       fs.chmodSync(evil, 0o755);
-      fs.rmSync(linked, { force: true });
-      fs.symlinkSync(evil, linked);
-      const keg = kegBinary(ctx, oldV);
-      const kegSha = sha256File(keg);
-      const kegTarget = { ...target, ocrPath: keg };
-      const result = await ocrExec(t, kegTarget, ["update"]);
-      t.assertEq(result.code, 1, "tampered entry update exit code");
-      t.assertMatch(result.stderr, "not the installed open-code-review keg binary", "tampered entry rejection message");
-      t.assertMatch(result.stderr, "nothing was changed", "tampered entry leaves files untouched");
-      t.assertMatch(result.stderr, `Update it manually: ${MANUAL_URL}`, "tampered entry gives manual instructions");
-      t.assert(!outputOf(result).includes("PWNED"), "the tampered entry point was never executed");
-      t.assert(!fs.existsSync(marker), "the tampered entry point did not run");
-      t.assertEq(sha256File(keg), kegSha, "keg binary is unchanged");
-      const listed = await t.run(ctx.brew.bin, ["list", "--versions", FORMULA_NAME], {
-        env: { ...env, HOMEBREW_NO_AUTO_UPDATE: "1" },
-      });
-      t.assertMatch(listed.stdout, `${FORMULA_NAME} ${oldV}`, "installed formula is listed");
+      try {
+        fs.rmSync(linked, { force: true });
+        fs.symlinkSync(evil, linked);
+        const keg = kegBinary(ctx, oldV);
+        const kegSha = sha256File(keg);
+        const kegTarget = { ...target, ocrPath: keg };
+        const result = await ocrExec(t, kegTarget, ["update"]);
+        t.assertEq(result.code, 1, "tampered entry update exit code");
+        t.assertMatch(result.stderr, "not the installed open-code-review keg binary", "tampered entry rejection message");
+        t.assertMatch(result.stderr, "nothing was changed", "tampered entry leaves files untouched");
+        t.assertMatch(result.stderr, `Update it manually: ${MANUAL_URL}`, "tampered entry gives manual instructions");
+        t.assert(!outputOf(result).includes("PWNED"), "the tampered entry point was never executed");
+        t.assert(!fs.existsSync(marker), "the tampered entry point did not run");
+        t.assertEq(sha256File(keg), kegSha, "keg binary is unchanged");
+        const listed = await t.run(ctx.brew.bin, ["list", "--versions", FORMULA_NAME], {
+          env: { ...env, HOMEBREW_NO_AUTO_UPDATE: "1" },
+        });
+        t.assertMatch(listed.stdout, `${FORMULA_NAME} ${oldV}`, "installed formula is listed");
+      } finally {
+        // Leave the shared prefix as it was: later scenarios and later runs on
+        // the same runner must not trip over a link pointing at our evil script.
+        fs.rmSync(linked, { force: true });
+        if (originalLink !== null) {
+          try {
+            fs.symlinkSync(originalLink, linked);
+          } catch (_) {}
+        }
+      }
     },
   });
 

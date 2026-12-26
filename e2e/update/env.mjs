@@ -302,6 +302,7 @@ export async function buildArtifacts(ctx) {
   fs.mkdirSync(packHome, { recursive: true });
 
   const npmBin = findOnPathFromEnv("npm", npmToolEnv);
+  if (!npmBin) throw new Error("npm not found on PATH; cannot build E2E artifacts");
   const tarBin = findOnPathFromEnv("tar", npmToolEnv) || "tar";
 
   async function pack(stageDir) {
@@ -319,6 +320,9 @@ export async function buildArtifacts(ctx) {
       throw new Error(`cannot parse npm pack output: ${result.stdout}`);
     }
     const entry = Array.isArray(parsed) ? parsed[0] : parsed;
+    if (!entry || !entry.filename) {
+      throw new Error(`npm pack produced no usable entry in ${stageDir}: ${JSON.stringify(parsed)}`);
+    }
     const tgzPath = path.join(tgzDir, entry.filename);
     const buffer = fs.readFileSync(tgzPath);
     return {
@@ -351,6 +355,7 @@ export async function buildArtifacts(ctx) {
     // Root npm package staged from the publish file list, so the E2E tarball
     // always contains exactly what `npm publish` would ship.
     const mainStage = path.join(packDir, `main-${version}`);
+    fs.mkdirSync(mainStage, { recursive: true });
     const rootManifest = JSON.parse(fs.readFileSync(path.join(repoRoot, "package.json"), "utf8"));
     for (const entry of rootManifest.files || []) {
       const source = path.join(repoRoot, entry);

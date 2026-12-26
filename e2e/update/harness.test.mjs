@@ -13,9 +13,9 @@ import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 
-import { LocalRegistry, REPO_ROOT, quoteWinToken, start, waitForExit } from "./lib.mjs";
+import { LocalRegistry, REPO_ROOT, quoteWinToken, start, waitForExit, windowsCmdInvocation } from "./lib.mjs";
 import { parseOcrVersion } from "./env.mjs";
-import { parseArgs, requireScenarios, selectScenarios } from "./run.mjs";
+import { errorMessage, parseArgs, requireScenarios, selectScenarios } from "./run.mjs";
 
 const node = process.execPath;
 const runScript = path.join(REPO_ROOT, "e2e", "update", "run.mjs");
@@ -47,6 +47,23 @@ assert.strictEqual(parseArgs(["--suite", "npm"]).suite, "npm");
 assert.throws(() => parseArgs(["--suite", "nmp"]), /unknown suite: nmp/);
 assert.throws(() => parseArgs(["--suite"]), /missing value for --suite/);
 assert.throws(() => parseArgs(["--only"]), /missing value for --only/);
+
+// --- cmd.exe invocation construction is shared by run/start and rejects
+// --- tokens cmd.exe cannot quote safely ---
+const winInvocation = windowsCmdInvocation("npm", ["pack", "my file"], { cwd: "/tmp" });
+assert.strictEqual(winInvocation.argv[0], "/d");
+assert.strictEqual(winInvocation.argv[1], "/s");
+assert.strictEqual(winInvocation.argv[2], "/c");
+assert.strictEqual(winInvocation.argv[3], '"npm pack "my file""');
+assert.strictEqual(winInvocation.options.windowsVerbatimArguments, true);
+assert.strictEqual(winInvocation.options.cwd, "/tmp");
+assert.throws(() => windowsCmdInvocation("npm", ['a"b']), /double quote or percent sign/);
+assert.throws(() => windowsCmdInvocation("npm", ["100%"]), /double quote or percent sign/);
+
+// --- a scenario throwing a non-Error still produces a readable FAIL line ---
+assert.strictEqual(errorMessage(new Error("boom")), "boom");
+assert.strictEqual(errorMessage("plain string"), "plain string");
+assert.strictEqual(errorMessage(null), "null");
 
 // --- scenario selection never silently selects nothing ---
 const ctx = { oldVersion: "1.15.0", newVersion: "1.16.0", workDir: "/tmp/ocr-e2e-harness", dirs: {}, registry: null, artifacts: null };
@@ -198,6 +215,10 @@ try {
   const renderDir = path.join(root, "render");
   fs.mkdirSync(path.join(renderDir, "captures"), { recursive: true });
   fs.writeFileSync(path.join(renderDir, "captures", "demo.txt"), "$ ocr version\nexit=0\n");
+  fs.writeFileSync(
+    path.join(renderDir, "captures", "ansi.txt"),
+    "\x1b[33m[ocr] A new version (v1.16.0) is available\x1b[0m\nline\twith\ttabs\x07\n"
+  );
 
   const badWidth = runNode([renderScript, "--dir", renderDir, "--width", "abc"]);
   assert.notStrictEqual(badWidth.status, 0, "an invalid --width must fail");
@@ -223,6 +244,11 @@ try {
   } else {
     assert.match(pngRun.stderr, /warning: --png requested but sharp is not available; rendering SVG only\./);
   }
+  const ansiSvg = fs.readFileSync(path.join(renderDir, "screenshots", "ansi.svg"), "utf8");
+  assert.ok(!/\x1b/.test(ansiSvg), "ANSI escape bytes are stripped from the rendered SVG");
+  assert.ok(!ansiSvg.includes("[33m"), "ANSI color codes do not leak as literal text");
+  assert.ok(ansiSvg.includes("[ocr] A new version (v1.16.0) is available"), "message text survives stripping");
+  assert.ok(!/[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(ansiSvg), "control characters are stripped from the SVG");
 } finally {
   fs.rmSync(root, { recursive: true, force: true });
 }

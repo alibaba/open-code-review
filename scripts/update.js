@@ -109,11 +109,27 @@ function lockOwnedByCurrentProcessAt(file) {
   }
 }
 
-function lockOwnedByCurrentProcess(paths, attempts = 1) {
-  for (let i = 0; i < attempts; i += 1) {
-    if (lockOwnedByCurrentProcessAt(paths.lockFile)) return true;
+// One strict read is enough: immediate retries add no protection against a
+// concurrent reclaimer (that race is not time-based) and only make a failed
+// read look like it had a robustness guarantee it never provided.
+function lockOwnedByCurrentProcess(paths) {
+  return lockOwnedByCurrentProcessAt(paths.lockFile);
+}
+
+// Puts a lock that turned out to be live back where it was, without
+// overwriting a lock another process created in the meantime: link fails with
+// EEXIST when paths.lockFile already exists. Filesystems without hard links
+// fall back to rename only when the target is still absent.
+function restoreQuarantinedLock(paths, quarantine) {
+  try {
+    fs.linkSync(quarantine, paths.lockFile);
+    fs.unlinkSync(quarantine);
+  } catch (_) {
+    try {
+      if (fs.existsSync(paths.lockFile)) fs.unlinkSync(quarantine);
+      else fs.renameSync(quarantine, paths.lockFile);
+    } catch (_) {}
   }
-  return false;
 }
 
 // Removes an abandoned lock by renaming it to a private path first. Renaming
@@ -134,18 +150,8 @@ function discardAbandonedLock(paths, now) {
   const holder = readLockHolderAt(quarantine, now);
   if (lockHolderActive(holder)) {
     // The lock was replaced by a live holder after our check. Put it back
-    // without overwriting a lock that another process created in the meantime:
-    // link fails with EEXIST when paths.lockFile already exists. Filesystems
-    // without hard links fall back to rename when the target is still absent.
-    try {
-      fs.linkSync(quarantine, paths.lockFile);
-      fs.unlinkSync(quarantine);
-    } catch (_) {
-      try {
-        if (fs.existsSync(paths.lockFile)) fs.unlinkSync(quarantine);
-        else fs.renameSync(quarantine, paths.lockFile);
-      } catch (_) {}
-    }
+    // without overwriting a lock that another process created in the meantime.
+    restoreQuarantinedLock(paths, quarantine);
     return "live";
   }
   try {
@@ -181,7 +187,7 @@ function acquireLock(paths) {
     }
     // A concurrent reclaimer can remove or replace the lock between the create
     // and this read. Only trust the lock when it still carries our pid.
-    if (lockOwnedByCurrentProcess(paths, 3)) return true;
+    if (lockOwnedByCurrentProcess(paths)) return true;
     // The ownership read failed or a reclaimer moved our lock. Do not leave the
     // lock we just created behind to block later updates.
     try {
@@ -216,15 +222,7 @@ function releaseLock(paths) {
   // Another process replaced the lock before it was moved: put it back.
   // link fails with EEXIST when paths.lockFile already exists, so a lock
   // created between the check and the restore is never overwritten.
-  try {
-    fs.linkSync(quarantine, paths.lockFile);
-    fs.unlinkSync(quarantine);
-  } catch (_) {
-    try {
-      if (fs.existsSync(paths.lockFile)) fs.unlinkSync(quarantine);
-      else fs.renameSync(quarantine, paths.lockFile);
-    } catch (_) {}
-  }
+  restoreQuarantinedLock(paths, quarantine);
   return false;
 }
 
@@ -460,14 +458,28 @@ function failureOutput(result) {
   return `exit status ${result.status}`;
 }
 
+// npm prints notice/warn/error diagnostics around the `--json` payload. Drop
+// those lines before matching a version, so a version-like number in a
+// diagnostic (for example an npm update notice) cannot be picked instead of
+// the package's latest version.
+const NPM_DIAGNOSTIC_LINE_RE = /^npm\s+(?:notice|warn|ERR!|error|info|timing|verb|sill|http)\b/;
+
 function parseNpmViewVersion(output) {
   const text = String(output || "").trim();
   if (!text) return null;
-  try {
-    const parsed = JSON.parse(text);
-    if (typeof parsed === "string") return parsed.trim();
-  } catch (_) {}
-  const match = text.match(/\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?/);
+  const payloadLines = text
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line && !NPM_DIAGNOSTIC_LINE_RE.test(line));
+  if (payloadLines.length === 0) return null;
+  for (const candidate of [text, ...payloadLines]) {
+    try {
+      const parsed = JSON.parse(candidate);
+      if (typeof parsed === "string") return parsed.trim();
+    } catch (_) {}
+  }
+  const payload = payloadLines.join("\n");
+  const match = payload.match(/\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?/);
   return match ? match[0] : null;
 }
 
@@ -615,7 +627,7 @@ function runExplicitUpdate(options = {}) {
   const run = options.run || runSync;
   const stdout = options.stdout || process.stdout;
   const stderr = options.stderr || process.stderr;
-  const paths = updateStatePaths(options.home ?? os.homedir());
+  const paths = updateStatePaths(options.home ?? os.homedir(), options.env ?? process.env);
   const write = (line = "") => stdout.write(`${line}\n`);
   const fail = (lines) => {
     writeError(stderr, lines);

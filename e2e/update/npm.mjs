@@ -27,9 +27,9 @@ import {
   withEnvPath,
 } from "./env.mjs";
 
-// The npm launcher resolves its state directory from os.homedir(), which
-// sandboxEnv sets to target.home; OCR_HOME only applies to the Go/Homebrew
-// side. Derive both the lock and state paths from the same source.
+// Both the launcher and the Go side resolve the state directory from
+// OCR_HOME when it is set; sandboxEnv sets it to target.home/.opencodereview,
+// so the lock and state paths agree with the launcher's own update flow.
 function stateDirFor(target) {
   return path.join(target.home, ".opencodereview");
 }
@@ -423,29 +423,38 @@ export function npmScenarios(ctx) {
       });
       const lockFile = lockPathFor(target);
       const running = startOcr(target, ["update"], target.env);
-      const lockSeen = await waitFor(() => fs.existsSync(lockFile), 15000, 50);
-      t.assert(Boolean(lockSeen), "interrupted update acquired the lock");
-      t.log(`lock before interrupt: ${fs.readFileSync(lockFile, "utf8").trim()}`);
-      const downloading = await waitFor(
-        () => ctx.registry.tarballHits.some((name) => name.includes(newV)),
-        15000,
-        100
-      );
-      t.assert(Boolean(downloading), "interrupted update reached the download step");
-      running.kill("SIGTERM");
-      // A child whose npm/node grandchildren keep stdio open would otherwise
-      // hang until the job timeout; bound the wait and fail with a clear
-      // assertion when the process group does not exit.
-      const interrupted = await waitForExit(running, 20000, "interrupted update");
-      ctx.registry.resetBehavior();
-      t.assert(
-        !interrupted.timedOut && interrupted.signal !== "TIMEOUT",
-        "interrupted update exited after SIGTERM"
-      );
-      t.log(`interrupted pid ${running.child?.pid || "?"} exited code=${interrupted.code} signal=${interrupted.signal}`);
-      if (fs.existsSync(lockFile)) t.log(`stale lock after interrupt: ${fs.readFileSync(lockFile, "utf8").trim()}`);
-      const afterInterrupt = await ocrVersion(t, target);
-      t.assertEq(parseOcrVersion(afterInterrupt.stdout), oldV, "version unchanged after interrupted update");
+      try {
+        const lockSeen = await waitFor(() => fs.existsSync(lockFile), 15000, 50);
+        t.assert(Boolean(lockSeen), "interrupted update acquired the lock");
+        t.log(`lock before interrupt: ${fs.readFileSync(lockFile, "utf8").trim()}`);
+        const downloading = await waitFor(
+          () => ctx.registry.tarballHits.some((name) => name.includes(newV)),
+          15000,
+          100
+        );
+        t.assert(Boolean(downloading), "interrupted update reached the download step");
+        running.kill("SIGTERM");
+        // A child whose npm/node grandchildren keep stdio open would otherwise
+        // hang until the job timeout; bound the wait and fail with a clear
+        // assertion when the process group does not exit.
+        const interrupted = await waitForExit(running, 20000, "interrupted update");
+        t.assert(
+          !interrupted.timedOut && interrupted.signal !== "TIMEOUT",
+          "interrupted update exited after SIGTERM"
+        );
+        t.log(`interrupted pid ${running.child?.pid || "?"} exited code=${interrupted.code} signal=${interrupted.signal}`);
+        if (fs.existsSync(lockFile)) t.log(`stale lock after interrupt: ${fs.readFileSync(lockFile, "utf8").trim()}`);
+        const afterInterrupt = await ocrVersion(t, target);
+        t.assertEq(parseOcrVersion(afterInterrupt.stdout), oldV, "version unchanged after interrupted update");
+      } finally {
+        // Abort path: never leave the detached update running against the
+        // shared registry with injected delay behavior when an assertion
+        // throws before the interrupt.
+        ctx.registry.resetBehavior();
+        if (running.child && running.child.exitCode === null && running.child.signalCode === null) {
+          running.kill("SIGKILL");
+        }
+      }
       const retry = await ocrExec(t, target, ["update"]);
       t.assertEq(retry.code, 0, "retry after interrupt exit code");
       t.assertMatch(retry.stdout, `Successfully updated OpenCodeReview from v${oldV} to v${newV}.`, "retry after interrupt succeeds");
