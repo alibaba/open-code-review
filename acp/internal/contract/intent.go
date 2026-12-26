@@ -169,9 +169,113 @@ func BuildScanArgs(intent *ScanIntent) ([]string, error) {
 	return args, nil
 }
 
+// ExtraFlagErrorKind classifies why an element of an intent's Extra list was
+// rejected, so callers can answer with a hint about the flag problem instead
+// of a generic one.
+type ExtraFlagErrorKind string
+
+const (
+	// ExtraFlagUnknown means the flag is not on the command's whitelist.
+	ExtraFlagUnknown ExtraFlagErrorKind = "unknown"
+	// ExtraFlagMissingValue means a value-taking flag arrived without a usable
+	// value: none at all, or a token that looks like another flag.
+	ExtraFlagMissingValue ExtraFlagErrorKind = "missing-value"
+	// ExtraFlagInvalidValue means an inline value failed the flag's enum or
+	// boolean grammar.
+	ExtraFlagInvalidValue ExtraFlagErrorKind = "invalid-value"
+)
+
+// ExtraFlagError marks a rejected element of an intent's Extra list. The
+// message text is the unchanged validation error; Kind, Flag and Allowed let
+// callers (see the intent package) classify the failure with errors.As. Path
+// and intent-shape failures stay plain errors so they remain distinguishable.
+type ExtraFlagError struct {
+	Kind ExtraFlagErrorKind
+	// Flag is the rejected flag token when it has a flag shape (starts with
+	// "-"); empty for a stray non-flag token.
+	Flag string
+	// Allowed lists the accepted values for an enum flag whose value was
+	// rejected. It is nil for a rejected boolean value.
+	Allowed []string
+	err     error
+}
+
+func (e *ExtraFlagError) Error() string { return e.err.Error() }
+
+func (e *ExtraFlagError) Unwrap() error { return e.err }
+
+// ScanExtraFlagHint maps a rejected scan extra flag to a corrective hint.
+// The hint distinguishes the scan target flag --path from the forwarded Extra
+// flags, shows valid slash syntax, and tells the user to repair the rejected
+// flag without changing their other options.
+func ScanExtraFlagHint(e *ExtraFlagError) string {
+	if e == nil {
+		return "Use a supported scan flag."
+	}
+	switch e.Kind {
+	case ExtraFlagUnknown:
+		return "Scan accepts --path <path> as its target (for example /scan --path <path>), plus the extra flags --batch, --no-plan, --no-dedup, --no-summary, and --background; " + unknownFlagFix(e.Flag)
+	case ExtraFlagMissingValue:
+		return missingValueHint(e.Flag)
+	case ExtraFlagInvalidValue:
+		return invalidValueHint(e)
+	default:
+		return "Use a supported scan flag."
+	}
+}
+
+// ReviewExtraFlagHint is the review counterpart of ScanExtraFlagHint. It
+// names the scope flags separately from the forwarded Extra flags and never
+// suggests a bare /review rerun, which would change the requested scope.
+func ReviewExtraFlagHint(e *ExtraFlagError) string {
+	if e == nil {
+		return "Use a supported review flag."
+	}
+	switch e.Kind {
+	case ExtraFlagUnknown:
+		return "Review accepts --from <base> --to <head> or --commit <ref> for its scope, plus the extra flags --effort, --no-filter, --background, and --background-file; " + unknownFlagFix(e.Flag)
+	case ExtraFlagMissingValue:
+		return missingValueHint(e.Flag)
+	case ExtraFlagInvalidValue:
+		return invalidValueHint(e)
+	default:
+		return "Use a supported review flag."
+	}
+}
+
+func unknownFlagFix(flag string) string {
+	if flag == "" {
+		return "remove or correct the unsupported argument while keeping the rest of the command."
+	}
+	return "remove or replace " + flag + " (and any value it carried) with one of the allowed flags while keeping the rest of the command."
+}
+
+func missingValueHint(flag string) string {
+	if flag == "" {
+		return "The flag needs a value: place the value right after the flag, or drop the flag."
+	}
+	return flag + " needs a value: place the value right after the flag, or drop the flag."
+}
+
+func invalidValueHint(e *ExtraFlagError) string {
+	if len(e.Allowed) > 0 {
+		subject := "The flag"
+		if e.Flag != "" {
+			subject = e.Flag
+		}
+		return subject + " accepts only " + strings.Join(e.Allowed, ", ") + ": rerun with one of those values, or drop the flag."
+	}
+	if e.Flag != "" {
+		return e.Flag + " is a boolean flag: use " + e.Flag + " (true), " + e.Flag + "=true, or " + e.Flag + "=false, or drop the flag."
+	}
+	return "Boolean flags accept true or false: use the flag bare or with =true/=false, or drop the flag."
+}
+
 // validateExtra rejects any element of extra that is not a whitelisted flag,
 // is a whitelisted flag missing its value, or carries a value outside the
 // flag's enum. Both "--flag value" and "--flag=value" forms are accepted.
+// Every failure is returned as an *ExtraFlagError carrying the failure kind;
+// the message text is the plain validation error.
 //
 // A separated value that itself looks like a flag is rejected rather than
 // consumed, so ["--effort", "--no-filter"] reports a missing value instead of
@@ -194,7 +298,12 @@ func validateExtra(extra []string, allowed map[string]extraFlagSpec) error {
 
 		spec, ok := allowed[name]
 		if !ok {
-			return fmt.Errorf("flag not allowed: %s", arg)
+			flag := name
+			if !strings.HasPrefix(flag, "-") {
+				flag = ""
+			}
+			return &ExtraFlagError{Kind: ExtraFlagUnknown, Flag: flag,
+				err: fmt.Errorf("flag not allowed: %s", arg)}
 		}
 
 		if !spec.takesValue {
@@ -204,7 +313,8 @@ func validateExtra(extra []string, allowed map[string]extraFlagSpec) error {
 			// exactly rather than guessing a narrower grammar.
 			if hasInlineValue {
 				if _, err := strconv.ParseBool(value); err != nil {
-					return fmt.Errorf("flag %s: invalid boolean value %q", name, value)
+					return &ExtraFlagError{Kind: ExtraFlagInvalidValue, Flag: name,
+						err: fmt.Errorf("flag %s: invalid boolean value %q", name, value)}
 				}
 			}
 			continue
@@ -213,18 +323,22 @@ func validateExtra(extra []string, allowed map[string]extraFlagSpec) error {
 		if !hasInlineValue {
 			i++
 			if i >= len(extra) {
-				return fmt.Errorf("flag %s requires a value", name)
+				return &ExtraFlagError{Kind: ExtraFlagMissingValue, Flag: name,
+					err: fmt.Errorf("flag %s requires a value", name)}
 			}
 			value = extra[i]
 		}
 
 		if strings.HasPrefix(value, "-") {
-			return fmt.Errorf("flag %s requires a value, got %q which looks like a flag", name, value)
+			return &ExtraFlagError{Kind: ExtraFlagMissingValue, Flag: name,
+				err: fmt.Errorf("flag %s requires a value, got %q which looks like a flag", name, value)}
 		}
 
 		if len(spec.enum) > 0 && !slices.Contains(spec.enum, strings.ToLower(value)) {
-			return fmt.Errorf("flag %s: invalid value %q (allowed: %s)",
-				name, value, strings.Join(spec.enum, ", "))
+			return &ExtraFlagError{Kind: ExtraFlagInvalidValue, Flag: name,
+				Allowed: slices.Clone(spec.enum),
+				err: fmt.Errorf("flag %s: invalid value %q (allowed: %s)",
+					name, value, strings.Join(spec.enum, ", "))}
 		}
 	}
 	return nil

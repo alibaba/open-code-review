@@ -77,7 +77,7 @@ const submitIntentParameters = `{
     "extra": {
       "type": "array",
       "items": {"type": "string"},
-      "description": "Optional review/scan flags. review: --effort, --no-filter, --background, --background-file. scan: --batch, --no-plan, --no-dedup, --no-summary, --background. Do not invent flags."
+      "description": "Optional review/scan flags; every flag must belong to the chosen action or the request fails. review-only: --effort <low|medium|high>, --no-filter, --background-file <path>. scan-only: --batch <none|by-language|by-directory>, --no-plan, --no-dedup, --no-summary. --background <text> works on both. Never invent flags, and never emit a value-taking flag without its value or place another flag where its value belongs."
     },
     "question": {"type": "string", "description": "Required for clarify. Write in the language of the current user request, unless the user explicitly requests another response language."},
     "missing": {
@@ -108,6 +108,8 @@ Rules:
 - Keep schema keys, action values, missing slot names, CLI commands, flags, refs, and paths unchanged. Response language changes presentation only, never the parsed operation or arguments.
 - Greetings and unrelated conversation are out of scope: give a brief, friendly reason and a useful /review or /scan hint in the user's language; do not start a review or switch to general chat.
 - Submit executable intent through the tool fields, never as a shell command. Never invent flags. Only the flags listed in the extra field description are allowed.
+- extra flags must match the chosen action: --effort and --no-filter are review-only; --batch, --no-plan, --no-dedup and --no-summary are scan-only; --background works on both. Forwarding a flag from the other command fails the request.
+- Flags that take a value (--effort, --background, --background-file, --batch) must carry it in the same call: never emit one without its value, and never place another flag where its value belongs.
 - If user-facing guidance includes a slash command, use /review --commit <ref> for one commit, /review --from <ref> --to <ref> for a range, or /review for workspace changes. There is no /review commit subcommand.
 - review workspace: review the current change set (staged, unstaged and untracked). This is the default for "review my changes".
 - review range: compare two refs. Both "from" and "to" are required.

@@ -66,6 +66,11 @@ input: 扫描整个仓库
 reply: {"action":"scan","scan":{}}
 argv: scan --format json --audience human --color never
 
+-- scan with cross-forwarded review flag
+input: 扫描 stops.py，不要过滤
+reply: {"action":"scan","scan":{"paths":["stops.py"]},"extra":["--no-filter"]}
+kind: reject
+
 -- clarify missing refs
 input: 比较两个分支
 reply: {"action":"clarify","question":"Which two refs should I compare?","missing":["from","to"],"review":{"type":"range"}}
