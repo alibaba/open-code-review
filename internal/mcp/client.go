@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	neturl "net/url"
 	"os"
@@ -93,18 +94,17 @@ func NewRemoteClient(ctx context.Context, name, url string, headers map[string]s
 			}
 		}
 	}
-	var originScheme, originHost string
-	if parsed, err := neturl.Parse(url); err == nil {
-		originScheme = parsed.Scheme
-		originHost = parsed.Host
+	parsed, err := neturl.Parse(url)
+	if err != nil {
+		return nil, fmt.Errorf("parse remote MCP server %q URL %q: %w", name, url, err)
 	}
 	httpClient := &http.Client{
 		Transport: &headerTransport{
 			base:         http.DefaultTransport,
 			headers:      expanded,
 			serverName:   name,
-			originScheme: originScheme,
-			originHost:   originHost,
+			originScheme: parsed.Scheme,
+			originHost:   parsed.Host,
 		},
 	}
 
@@ -169,6 +169,21 @@ type headerTransport struct {
 	originHost   string
 }
 
+func normalizeHost(scheme, host string) string {
+	h, port, err := net.SplitHostPort(host)
+	if err != nil {
+		return strings.ToLower(host)
+	}
+	if (strings.EqualFold(scheme, "https") && port == "443") ||
+		(strings.EqualFold(scheme, "http") && port == "80") {
+		if strings.Contains(h, ":") {
+			return "[" + strings.ToLower(h) + "]"
+		}
+		return strings.ToLower(h)
+	}
+	return strings.ToLower(host)
+}
+
 func (t *headerTransport) sameOrigin(reqURL *neturl.URL) bool {
 	if t.originScheme == "" && t.originHost == "" {
 		return true
@@ -176,7 +191,8 @@ func (t *headerTransport) sameOrigin(reqURL *neturl.URL) bool {
 	if reqURL == nil {
 		return false
 	}
-	return strings.EqualFold(reqURL.Scheme, t.originScheme) && strings.EqualFold(reqURL.Host, t.originHost)
+	return strings.EqualFold(reqURL.Scheme, t.originScheme) &&
+		normalizeHost(reqURL.Scheme, reqURL.Host) == normalizeHost(t.originScheme, t.originHost)
 }
 
 func (t *headerTransport) RoundTrip(req *http.Request) (*http.Response, error) {
