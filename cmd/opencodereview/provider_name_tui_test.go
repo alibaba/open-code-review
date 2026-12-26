@@ -19,8 +19,11 @@ func TestProviderNamePickers(t *testing.T) {
 	}{
 		{"OPENAI", "OpenAI", "", false},
 		{"OpenAI", "OpenAI", "openai", false},
+		{" OpenAI ", "OpenAI", "openai", false},
+		{" OpenAI ", " OpenAI ", "openai", false},
 		{"MY-GATEWAY", "My-Gateway", "", true},
 		{"My-Gateway", "My-Gateway", "my-gateway", true},
+		{" My-Gateway ", " My-Gateway ", "My-Gateway", true},
 	} {
 		t.Run(tc.active, func(t *testing.T) {
 			path := isolatedConfigPath(t)
@@ -119,6 +122,24 @@ func TestProviderNamePickerAmbiguity(t *testing.T) {
 	}
 }
 
+func TestProviderNameReservedCustomSelection(t *testing.T) {
+	path := isolatedConfigPath(t)
+	cfg := &Config{Provider: "openai", Model: "Keep",
+		Providers:       map[string]ProviderEntry{"openai": {}},
+		CustomProviders: map[string]ProviderEntry{"openai": {Models: []string{"Keep"}}},
+	}
+	m := newProviderTUI(cfg, path)
+	m.activeTab = tabCustom
+	next, _ := m.handleEnter()
+	m = next.(providerTUIModel)
+	if m.step != stepProvider || !strings.Contains(m.formError, "reserved") || !strings.Contains(m.formError, "rename") {
+		t.Fatalf("expected a rename prompt before model edits: step=%v error=%q", m.step, m.formError)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatal("reserved selection wrote config")
+	}
+}
+
 func TestHandleCustomFormEnter_ProviderNameValidation(t *testing.T) {
 	for _, tc := range []struct {
 		label, name, target string
@@ -137,7 +158,8 @@ func TestHandleCustomFormEnter_ProviderNameValidation(t *testing.T) {
 		{label: "exact collision still lists siblings", name: "Gateway", keys: []string{"gateway", "Gateway", "GATEWAY"}, wantError: []string{`["GATEWAY" "Gateway" "gateway"]`}},
 		{label: "case-only self edit", name: "MY-GATEWAY", target: "My-Gateway", keys: []string{"My-Gateway"}},
 		{label: "unchanged self edit", name: "My-Gateway", target: "My-Gateway", keys: []string{"My-Gateway"}},
-		{label: "self edit with sibling", name: "My-Gateway", target: "My-Gateway", keys: []string{"My-Gateway", "my-gateway"}, wantError: []string{`["my-gateway"]`}},
+		{label: "unchanged edit with sibling", name: "My-Gateway", target: "My-Gateway", keys: []string{"My-Gateway", "my-gateway"}},
+		{label: "unchanged legacy padding", name: " Gateway ", target: " Gateway ", keys: []string{" Gateway ", "Gateway"}},
 		{label: "case-only edit with sibling", name: "MY-GATEWAY", target: "My-Gateway", keys: []string{"My-Gateway", "my-gateway"}, wantError: []string{`["my-gateway"]`}},
 		{label: "reserved unchanged edit", name: "OpenAI", target: "OpenAI", keys: []string{"OpenAI"}, wantError: []string{"reserved", "different"}},
 		{label: "reserved provider renamed", name: "Gateway", target: "OpenAI", keys: []string{"OpenAI"}},
@@ -197,7 +219,7 @@ func TestHandleCustomFormEnter_FinalNameValidationFocus(t *testing.T) {
 	}{
 		{"invalid rename", "Gateway..v2", "Old", []string{"Old"}, "invalid provider name"},
 		{"case collision", "Gateway", "Old", []string{"Old", "Gateway", "gateway"}, `["Gateway" "gateway"]`},
-		{"unchanged sibling collision", "Gateway", "Gateway", []string{"Gateway", "gateway"}, `["gateway"]`},
+		{"rename to sibling", "gateway", "Gateway", []string{"Gateway", "gateway"}, `["gateway"]`},
 		{"reserved unchanged edit", "OpenAI", "OpenAI", []string{"OpenAI"}, "reserved"},
 		{"reserved create", "OpenAI", "", nil, "reserved"},
 	} {

@@ -197,6 +197,15 @@ func (cfg *Config) providerKey(name string) (string, error) {
 	return llm.ResolveProviderName(name, cfg.Providers, cfg.CustomProviders)
 }
 
+func (cfg *Config) hasSavedProvider(key string) bool {
+	entries := cfg.CustomProviders
+	if _, preset := llm.LookupProvider(key); preset {
+		entries = cfg.Providers
+	}
+	_, exists := entries[key]
+	return exists
+}
+
 // An explicit selection can replace an ambiguous active name, but cannot
 // inherit its model or be treated as the active entry.
 func (cfg *Config) isActiveProvider(key string) bool {
@@ -596,7 +605,7 @@ func setConfigValue(cfg *Config, key, value string) error {
 			cfg.Model = ""
 			return nil
 		}
-		if err := validateProviderName(value); err != nil {
+		if err := cfg.validateProviderName(value); err != nil {
 			return err
 		}
 		name, err := cfg.providerKey(value)
@@ -612,18 +621,18 @@ func setConfigValue(cfg *Config, key, value string) error {
 			entries[name] = ProviderEntry{}
 		}
 	case "model":
-		if cfg.Provider != "" {
-			name, err := cfg.providerKey(cfg.Provider)
-			if err != nil {
-				return err
-			}
-			entries := cfg.ensureProviderSection(name)
-			entry := entries[name]
-			entry.Model = value
-			entries[name] = entry
-		} else {
-			cfg.Model = value
+		name, err := cfg.providerKey(cfg.Provider)
+		if err != nil {
+			return err
 		}
+		if name == "" {
+			cfg.Model = value
+			return nil
+		}
+		entries := cfg.ensureProviderSection(name)
+		entry := entries[name]
+		entry.Model = value
+		entries[name] = entry
 	case "max_tokens":
 		maxTokens, err := strconv.Atoi(value)
 		if err != nil || maxTokens <= 0 {
@@ -973,7 +982,7 @@ func setProviderValue(cfg *Config, key, value string) error {
 		return fmt.Errorf("invalid provider key %q: expected providers.<name>.<field>", key)
 	}
 	name, field := key[len("providers."):dot], key[dot+1:]
-	if err := validateProviderName(name); err != nil {
+	if err := cfg.validateProviderName(name); err != nil {
 		return fmt.Errorf("%s: %w", key, err)
 	}
 	if _, isPreset := llm.LookupProvider(name); !isPreset {
@@ -1000,7 +1009,7 @@ func setCustomProviderValue(cfg *Config, key, value string) error {
 		return fmt.Errorf("invalid custom provider key %q: expected custom_providers.<name>.<field>", key)
 	}
 	name, field := key[len("custom_providers."):dot], key[dot+1:]
-	if err := validateProviderName(name); err != nil {
+	if err := cfg.validateProviderName(name); err != nil {
 		return fmt.Errorf("%s: %w", key, err)
 	}
 	if _, isPreset := llm.LookupProvider(name); isPreset {
@@ -1017,13 +1026,14 @@ func isAuxiliaryProviderField(field string) bool {
 	return slices.Contains(auxiliaryProviderFields, field)
 }
 
-func validateProviderName(name string) error {
+func (cfg *Config) validateProviderName(name string) error {
 	for segment := range strings.SplitSeq(name, ".") {
 		trimmed := strings.TrimSpace(segment)
 		if trimmed == "" {
 			return fmt.Errorf("invalid provider name %q: dot-separated segments must not be empty or whitespace", name)
 		}
-		if trimmed != segment {
+		// Older versions allowed padding. Only an exact existing key may keep it.
+		if trimmed != segment && (cfg == nil || !cfg.hasSavedProvider(name)) {
 			return fmt.Errorf("invalid provider name %q: dot-separated segments must not have leading or trailing whitespace", name)
 		}
 	}
@@ -1031,9 +1041,6 @@ func validateProviderName(name string) error {
 }
 
 func setCustomProviderField(cfg *Config, name, field, key, value string) error {
-	if err := validateProviderName(name); err != nil {
-		return fmt.Errorf("%s: %w", key, err)
-	}
 	name, err := cfg.providerKey(name)
 	if err != nil {
 		return err

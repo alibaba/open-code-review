@@ -165,7 +165,7 @@ TUI'nin Official sekmesinde her ön ayar için bir satır vardır; her eski kay�
 
 ### Özel sağlayıcılar {#custom-providers}
 
-`mimo-v2.6-flash` ve `foo.api_key` gibi adlar desteklenir. Nokta içeren yeni bir adın alanlarını ayarlamadan önce `ocr config set provider <name>` ile oluşturup seçin; bu işlem etkin sağlayıcıyı değiştirir. Mevcut noktalı girdiler seçilmeden `providers.<name>.<field>` veya `custom_providers.<name>.<field>` üzerinden düzenlenebilir. `ocr config set` için adlar noktayla başlayıp bitemez, art arda noktalar, boş bölümler veya herhangi bir bölümün başında/sonunda boşluk içeremez. Noktasız adlar örtük oluşturmayı desteklemeye devam eder.
+`mimo-v2.6-flash` ve `foo.api_key` gibi adlar desteklenir. Nokta içeren yeni bir adın alanlarını ayarlamadan önce `ocr config set provider <name>` ile oluşturup seçin; bu işlem etkin sağlayıcıyı değiştirir. Mevcut noktalı girdiler seçilmeden `providers.<name>.<field>` veya `custom_providers.<name>.<field>` üzerinden düzenlenebilir. `ocr config set` ile verilen yeni adlar noktayla başlayamaz veya bitemez. Art arda nokta, boş bölüm ya da bölümlerin başında veya sonunda boşluk kullanılamaz. Eski bir anahtarda bu tür boşluklar varsa anahtarı boşluklar dahil kaydedildiği gibi girin. Noktasız adlar örtük oluşturmayı desteklemeye devam eder.
 
 `ocr config unset custom_providers.<name>` için, noktalar dahil kayıtlı adın tamamıyla tam eşleşme önceliklidir. Adın tamamına büyük/küçük harfe duyarsız eşleşme, mevcut kayıtlı sağlayıcının geçerli bir yardımcı alan yoluyla çakışırsa belirsiz olarak reddedilir; henüz yapılandırılmamış bir ön ayar tek başına çakışan alan yolu sayılmaz. `providers.<name>.<field>` her zaman yalnızca bir alanı siler.
 

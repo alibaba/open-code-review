@@ -168,7 +168,7 @@ func applyCustomProviderConfig(configPath string, cfg *Config, result providerTU
 	if result.provider == "" {
 		return fmt.Errorf("provider name is required")
 	}
-	if err := validateProviderName(result.provider); err != nil {
+	if err := cfg.validateProviderName(result.provider); err != nil {
 		return err
 	}
 	if _, reserved := llm.LookupProvider(result.provider); reserved {
@@ -348,13 +348,12 @@ func applyOfficialProviderConfig(configPath string, cfg *Config, result provider
 }
 
 func modelConfigForProvider(cfg *Config, configPath string) (modelTUIConfig, error) {
-	if cfg.Provider == "" {
-		return modelTUIConfig{}, fmt.Errorf("no provider configured. Run 'ocr config provider' first")
-	}
-
 	name, err := cfg.providerKey(cfg.Provider)
 	if err != nil {
 		return modelTUIConfig{}, err
+	}
+	if name == "" {
+		return modelTUIConfig{}, fmt.Errorf("no provider configured. Run 'ocr config provider' first")
 	}
 	currentModel := ""
 	provider := llm.Provider{Name: name, DisplayName: name}

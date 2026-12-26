@@ -226,13 +226,14 @@ func (m providerTUIModel) validateCustomProviderName(name string) error {
 	if name == "" {
 		return fmt.Errorf("Provider name is required")
 	}
-	if err := validateProviderName(name); err != nil {
+	if err := m.existingCfg.validateProviderName(name); err != nil {
 		return err
 	}
 	if preset, reserved := llm.LookupProvider(name); reserved {
 		return fmt.Errorf("Provider name %q is reserved for built-in provider %q; choose a different custom provider name", name, preset.Name)
 	}
-	if m.existingCfg == nil {
+	// Keeping an exact legacy key is an edit, even if a case variant exists.
+	if m.existingCfg == nil || (m.editingCustom && name == m.editTargetName) {
 		return nil
 	}
 	var matches []string
@@ -259,8 +260,16 @@ func (m providerTUIModel) customProviderActiveModel(cp customProviderListItem) s
 	return activeModelForProvider(m.existingCfg, cp.name, entry)
 }
 
+func (m providerTUIModel) isActivePreset(name string) bool {
+	if m.existingCfg == nil {
+		return false
+	}
+	preset, ok := llm.LookupProvider(m.existingCfg.Provider)
+	return ok && preset.Name == name
+}
+
 func (m providerTUIModel) officialProviderActiveModel(p llm.Provider) string {
-	if m.existingCfg == nil || !strings.EqualFold(m.existingCfg.Provider, p.Name) {
+	if !m.isActivePreset(p.Name) {
 		return ""
 	}
 	key, err := m.existingCfg.providerKey(m.existingCfg.Provider)
@@ -357,9 +366,9 @@ func newProviderTUI(cfg *Config, configPath string) providerTUIModel {
 		m.formError = err.Error()
 	}
 	providerFound := false
-	if cfg.Provider != "" {
+	if active != "" || err != nil {
 		for i, p := range providers {
-			if strings.EqualFold(p.Name, cfg.Provider) {
+			if m.isActivePreset(p.Name) {
 				m.officialIdx = i
 				providerFound = true
 				break
@@ -401,7 +410,7 @@ func newProviderTUI(cfg *Config, configPath string) providerTUIModel {
 		}
 	}
 
-	if cfg.Provider == "" && cfg.Llm.URL != "" {
+	if active == "" && err == nil && cfg.Llm.URL != "" {
 		m.activeTab = tabManual
 	}
 	// Intentionally do not auto-switch activeTab to tabCustom when only custom
@@ -450,7 +459,7 @@ func (m providerTUIModel) officialProviderKey() (string, error) {
 	if m.existingCfg == nil {
 		return name, nil
 	}
-	if strings.EqualFold(m.existingCfg.Provider, name) {
+	if m.isActivePreset(name) {
 		name = m.existingCfg.Provider
 	}
 	return m.existingCfg.providerKey(name)
@@ -1914,6 +1923,10 @@ func (m providerTUIModel) handleEnter() (tea.Model, tea.Cmd) {
 				return m, m.cpNameInput.Focus()
 			}
 			cp := m.customProviders[m.customIdx]
+			if _, reserved := llm.LookupProvider(cp.name); reserved {
+				m.formError = fmt.Sprintf("Provider name %q is reserved for a preset. Press e to rename this custom provider.", cp.name)
+				return m, nil
+			}
 			m.step = stepModel
 			entry := m.customProviderEntry(cp.name, cp.entry)
 			m.prepareModelSelection(cp.name, activeModelForProvider(m.existingCfg, cp.name, entry))

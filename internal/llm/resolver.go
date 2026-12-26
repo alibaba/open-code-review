@@ -103,7 +103,11 @@ func ResolveEndpointWithModelOverride(configPath, modelOverride string) (Resolve
 // provider selection. Otherwise it processes config, environment, then shell RC
 // strategies in priority order, finalizing the first complete endpoint.
 func ResolveEndpointWithOptions(configPath string, opts ResolveOptions) (ResolvedEndpoint, error) {
-	opts.Provider = strings.TrimSpace(opts.Provider)
+	// An exact legacy key can include spaces. Let the shared resolver try it
+	// before trimming, while treating a blank override as absent.
+	if strings.TrimSpace(opts.Provider) == "" {
+		opts.Provider = ""
+	}
 	opts.Model = strings.TrimSpace(opts.Model)
 
 	// The global env overrides are parsed before any strategy runs, even though

@@ -190,8 +190,9 @@ TUI 的 Official 标签页每个预设只有一行，不会为每个历史保存
 支持 `mimo-v2.6-flash` 和 `foo.api_key` 这样的名称。为新的含点名称设置字段前，
 请先运行 `ocr config set provider <name>` 创建并选中它；这会更改当前 provider。
 已有的含点条目无需选中即可通过 `providers.<name>.<field>` 或
-`custom_providers.<name>.<field>` 编辑。对于 `ocr config set`，名称不能以点开头或结尾、
-包含连续的点或空分段，任何分段的首尾也不能有空白字符。不含点的名称仍支持隐式创建。
+`custom_providers.<name>.<field>` 编辑。用 `ocr config set` 新建名称时，不能以点开头或结尾，
+也不能包含连续的点、空分段或分段首尾的空白字符。若旧配置的键名已有这类空白，
+请完整输入原键名，保留空白和大小写。不含点的名称仍支持隐式创建。
 
 `ocr config unset custom_providers.<name>` 优先匹配完整的已保存名称，包括名称中的点。若仅有不区分大小写的完整名称匹配，且与已保存 provider 的有效辅助字段路径竞争，则拒绝操作并报告歧义；仅有未配置的预设不构成竞争字段路径。`providers.<name>.<field>` 始终只删除字段。
 

@@ -968,6 +968,7 @@ func TestCustomProviderRenamePreservesActiveModel(t *testing.T) {
 		{"entry model preferred", "My-Gateway", "Gateway-Renamed", "Saved", "Saved"},
 		{"unrelated active provider", "Other", "Gateway-Renamed", "", "Fallback"},
 		{"exact active sibling", "my-gateway", "Gateway-Renamed", "", "Fallback"},
+		{"edit without renaming beside active sibling", "my-gateway", "My-Gateway", "Saved", "Saved"},
 	} {
 		t.Run(tc.label, func(t *testing.T) {
 			path := isolatedConfigPath(t)

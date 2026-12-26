@@ -132,6 +132,12 @@ func TestResolveEndpointProviderSpelling(t *testing.T) {
 			check(tc.alias, "", "", providerEntryConfig{})
 			check(tc.saved, tc.saved, "Fallback-ID", first)
 			check(tc.other, tc.other, "Second", second)
+			padded := " " + tc.saved + " "
+			check(padded, tc.saved, "Fallback-ID", first)
+			entries[padded] = second
+			check(padded, padded, "Second", second)
+			cfg.Provider = padded
+			check("", padded, "Second", second)
 		})
 	}
 }

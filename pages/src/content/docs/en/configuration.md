@@ -210,8 +210,9 @@ setting fields on a new name containing dots, create and select it with
 `ocr config set provider <name>`; this changes the active provider. Existing
 dotted entries can be edited without selecting them, through either
 `providers.<name>.<field>` or `custom_providers.<name>.<field>`. For
-`ocr config set`, names must not start or end with a dot, contain consecutive
-dots, or have empty segments or leading/trailing whitespace in any segment.
+`ocr config set`, new names cannot start or end with a dot, have consecutive
+dots, or contain empty segments or whitespace at either end of a segment.
+If a legacy key has such whitespace, enter it exactly, including the whitespace.
 Dot-free names still support implicit creation.
 
 For `ocr config unset custom_providers.<name>`, an exact whole saved name takes precedence, including dots. A case-insensitive whole-name match competing with a valid auxiliary field path for an existing saved provider is rejected as ambiguous; an unconfigured preset alone is not a competing field path. `providers.<name>.<field>` always removes only a field.

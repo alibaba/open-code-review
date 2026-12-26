@@ -42,9 +42,10 @@ func TestProviderNameEmptySelection(t *testing.T) {
 }
 
 func TestProviderNameWhitespaceRejectedWithoutWrites(t *testing.T) {
+	var cfg Config
 	for _, name := range []string{" openai ", " My-Gateway ", "openai\t", "\tMy-Gateway", "Team. Gateway", "Team .Gateway", "Team. Gateway .V2"} {
 		t.Run(name, func(t *testing.T) {
-			if err := validateProviderName(name); err == nil || !strings.Contains(err.Error(), "invalid provider name") || !strings.Contains(err.Error(), "whitespace") {
+			if err := cfg.validateProviderName(name); err == nil || !strings.Contains(err.Error(), "invalid provider name") || !strings.Contains(err.Error(), "whitespace") {
 				t.Fatalf("expected whitespace diagnostic: %v", err)
 			}
 			path := isolatedConfigPath(t)
@@ -77,8 +78,54 @@ func TestProviderNameWhitespaceRejectedWithoutWrites(t *testing.T) {
 			}
 		})
 	}
-	if err := validateProviderName("My Gateway.Team One"); err != nil {
+	if err := cfg.validateProviderName("My Gateway.Team One"); err != nil {
 		t.Fatalf("internal spaces should remain valid: %v", err)
+	}
+}
+
+func TestProviderNameExactLegacyPadding(t *testing.T) {
+	for _, name := range []string{" OpenAI ", " My-Gateway "} {
+		t.Run(name, func(t *testing.T) {
+			path := isolatedConfigPath(t)
+			cfg := &Config{Provider: name, Model: "Keep"}
+			entries := cfg.ensureProviderSection(name)
+			entries[name] = ProviderEntry{Model: "Exact", TimeoutSec: 120}
+			entries[strings.TrimSpace(name)] = ProviderEntry{Model: "Other", TimeoutSec: 60}
+			if err := saveConfig(path, cfg); err != nil {
+				t.Fatal(err)
+			}
+			if err := runConfigSet("provider", name); err != nil {
+				t.Fatal(err)
+			}
+			if err := runConfigSet("providers."+name+".model", "Updated"); err != nil {
+				t.Fatal(err)
+			}
+			if err := runConfigUnset("providers." + name + ".timeout_sec"); err != nil {
+				t.Fatal(err)
+			}
+			saved, err := LoadAppConfig(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			entries = saved.ensureProviderSection(name)
+			other := entries[strings.TrimSpace(name)]
+			if saved.Provider != name || saved.Model != "Keep" || len(entries) != 2 || entries[name].Model != "Updated" || entries[name].TimeoutSec != 0 || other.Model != "Other" || other.TimeoutSec != 60 {
+				t.Fatal("editing the exact legacy key changed its identity or its sibling")
+			}
+		})
+	}
+}
+
+func TestProviderNameBlankActiveModel(t *testing.T) {
+	cfg := &Config{Provider: "  ", Model: "Old"}
+	if err := setConfigValue(cfg, "model", "New"); err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Model != "New" || cfg.CustomProviders != nil {
+		t.Fatal("a blank active name must not create an empty provider key")
+	}
+	if _, err := modelConfigForProvider(cfg, ""); err == nil || !strings.Contains(err.Error(), "no provider configured") {
+		t.Fatalf("unexpected model picker error: %v", err)
 	}
 }
 
@@ -292,13 +339,15 @@ func TestProviderNameDottedUnset(t *testing.T) {
 	if err := os.WriteFile(path, []byte(input), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := runConfigUnset("custom_providers.team.gw.timeout_sec"); err == nil || !strings.Contains(err.Error(), "ambiguous") {
-		t.Fatalf("expected ambiguity: %v", err)
+	const hint = "providers.Team.GW.timeout_sec"
+	err := runConfigUnset("custom_providers.team.gw.timeout_sec")
+	if err == nil || !strings.Contains(err.Error(), "ambiguous") || !strings.Contains(err.Error(), "or "+hint+" to clear the field") {
+		t.Fatalf("expected a field-only hint for the custom parent: %v", err)
 	}
 	if data, err := os.ReadFile(path); err != nil || string(data) != input {
 		t.Fatalf("ambiguous unset changed config: %v", err)
 	}
-	if err := runConfigUnset("providers.team.gw.timeout_sec"); err != nil {
+	if err := runConfigUnset(hint); err != nil {
 		t.Fatal(err)
 	}
 	before, err := os.ReadFile(path)

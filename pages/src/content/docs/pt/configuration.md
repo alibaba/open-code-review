@@ -210,8 +210,9 @@ definir campos em um nome novo que contém pontos, crie-o e selecione-o com
 `ocr config set provider <name>`; isso muda o provedor ativo. Entradas existentes
 com pontos podem ser editadas sem selecioná-las, por
 `providers.<name>.<field>` ou `custom_providers.<name>.<field>`. Para
-`ocr config set`, os nomes não podem começar ou terminar com ponto, conter
-pontos consecutivos, segmentos vazios ou espaços no início/fim de qualquer segmento.
+`ocr config set`, os novos nomes não podem começar ou terminar com ponto, conter
+pontos consecutivos, segmentos vazios ou espaços no início ou no fim de um segmento.
+Se uma chave antiga contiver esses espaços, digite-a exatamente como foi salva, incluindo os espaços.
 Nomes sem pontos continuam aceitando a criação implícita.
 
 Em `ocr config unset custom_providers.<name>`, um nome salvo completo com correspondência exata tem prioridade, inclusive com pontos. Uma correspondência do nome completo sem diferenciar maiúsculas/minúsculas que concorra com um caminho de campo auxiliar válido de um provedor já salvo é rejeitada como ambígua; um preset ainda não configurado, por si só, não constitui um caminho de campo concorrente. `providers.<name>.<field>` sempre remove apenas um campo.
