@@ -210,6 +210,27 @@ func TestLoadFromJSON(t *testing.T) {
 		}
 	})
 
+	t.Run("explicit console exporter is not overridden by otlp_endpoint", func(t *testing.T) {
+		tmp := t.TempDir()
+		path := filepath.Join(tmp, "config.json")
+		data := `{"telemetry": {"exporter": "console", "otlp_endpoint": "localhost:4317"}}`
+		if err := os.WriteFile(path, []byte(data), 0644); err != nil {
+			t.Fatalf("write file: %v", err)
+		}
+
+		cfg := DefaultConfig()
+		err := LoadFromJSON(&cfg, path)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if cfg.Exporter != "console" {
+			t.Errorf("expected Exporter=console, got %s", cfg.Exporter)
+		}
+		if cfg.OTLPEndpoint != "localhost:4317" {
+			t.Errorf("expected OTLPEndpoint=localhost:4317, got %s", cfg.OTLPEndpoint)
+		}
+	})
+
 	t.Run("exporter not overridden if already non-default", func(t *testing.T) {
 		tmp := t.TempDir()
 		path := filepath.Join(tmp, "config.json")
@@ -261,6 +282,35 @@ func TestResolveConfig(t *testing.T) {
 		cfg := ResolveConfig(path)
 		if !cfg.Enabled {
 			t.Error("expected env to override json: Enabled should be true")
+		}
+	})
+
+	t.Run("json console exporter wins over saved otlp endpoint unless env forces otlp", func(t *testing.T) {
+		for _, k := range []string{
+			"OCR_ENABLE_TELEMETRY", "OTEL_SERVICE_NAME",
+			"OTEL_EXPORTER_OTLP_ENDPOINT", "OTEL_EXPORTER_OTLP_PROTOCOL",
+			"OCR_CONTENT_LOGGING", "OTEL_METRICS_EXPORTER",
+		} {
+			t.Setenv(k, "")
+			_ = os.Unsetenv(k)
+		}
+
+		tmp := t.TempDir()
+		path := filepath.Join(tmp, "config.json")
+		data := `{"telemetry": {"enabled": true, "exporter": "console", "otlp_endpoint": "localhost:4317"}}`
+		if err := os.WriteFile(path, []byte(data), 0644); err != nil {
+			t.Fatalf("write file: %v", err)
+		}
+
+		cfg := ResolveConfig(path)
+		if cfg.Exporter != "console" {
+			t.Errorf("expected Exporter=console from config file, got %s", cfg.Exporter)
+		}
+
+		t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "collector:4317")
+		cfg = ResolveConfig(path)
+		if cfg.Exporter != "otlp" || cfg.OTLPEndpoint != "collector:4317" {
+			t.Errorf("expected env OTEL_EXPORTER_OTLP_ENDPOINT to force otlp, got exporter=%s endpoint=%s", cfg.Exporter, cfg.OTLPEndpoint)
 		}
 	})
 }

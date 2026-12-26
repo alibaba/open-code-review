@@ -103,7 +103,7 @@ func LoadFromJSON(cfg *Config, configPath string) error {
 	}
 	if t.OTLPEndpoint != nil && cfg.OTLPEndpoint == "" {
 		cfg.OTLPEndpoint = *t.OTLPEndpoint
-		if cfg.Exporter == defaultExporter {
+		if t.Exporter == nil && cfg.Exporter == defaultExporter {
 			cfg.Exporter = "otlp"
 		}
 	}
