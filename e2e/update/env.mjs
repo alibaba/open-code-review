@@ -217,7 +217,10 @@ export function readPackageJson(dir) {
 }
 
 export function findOnPathFromEnv(name, env) {
-  return findOnPath(name, env.PATH || env.Path || "", env.PATHEXT || "");
+  // Windows environment names are case-insensitive; Node may preserve an
+  // inherited casing such as "PathExt".
+  const pathExtKey = Object.keys(env).find((key) => key.toUpperCase() === "PATHEXT");
+  return findOnPath(name, env.PATH || env.Path || "", pathExtKey ? env[pathExtKey] : "");
 }
 
 // execCmd runs one command, going through cmd.exe on Windows so npm and ocr

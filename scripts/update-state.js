@@ -15,8 +15,11 @@ const path = require("path");
 //
 // The native side resolves an absolute OCR_HOME override as its state
 // directory (see internal/ocrhome.Dir). Honor the same override here so the
-// launcher's lock, cooldown timestamp, and cached hint share one directory
-// with the Go-side update flow instead of diverging when OCR_HOME is set.
+// launcher's cooldown timestamp and cached hint share one directory with the
+// Go-side update state instead of diverging when OCR_HOME is set. Only the
+// directory is shared: the npm updater's `update.lock` is a pid file while
+// the Homebrew updater uses `brew-update.lock` with OS-level file locking, so
+// the two channels do not exclude each other.
 function updateStatePaths(home = os.homedir(), env = process.env) {
   const override = env && env.OCR_HOME;
   const stateDir =

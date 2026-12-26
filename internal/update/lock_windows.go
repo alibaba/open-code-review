@@ -21,3 +21,10 @@ func tryLock(f *os.File) (bool, error) {
 	}
 	return err == nil, err
 }
+
+// tryUnlock releases the byte-range lock acquired by tryLock. Windows does not
+// release LockFileEx ranges on CloseHandle, so the lock must be released with
+// an explicit UnlockFileEx before the handle is closed.
+func tryUnlock(f *os.File) error {
+	return windows.UnlockFileEx(windows.Handle(f.Fd()), 0, 1, 0, &windows.Overlapped{})
+}

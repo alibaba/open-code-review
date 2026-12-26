@@ -28,10 +28,16 @@ import {
 } from "./env.mjs";
 
 // Both the launcher and the Go side resolve the state directory from
-// OCR_HOME when it is set; sandboxEnv sets it to target.home/.opencodereview,
-// so the lock and state paths agree with the launcher's own update flow.
+// OCR_HOME when it is set. Derive the lock path from the same environment that
+// is passed to the child so the assertions watch the path the CLI actually
+// uses instead of relying on the two formulas agreeing by coincidence.
 function stateDirFor(target) {
-  return path.join(target.home, ".opencodereview");
+  const env = target.env || {};
+  const overrideKey = Object.keys(env).find((key) => key.toUpperCase() === "OCR_HOME");
+  const override = overrideKey ? env[overrideKey] : null;
+  return typeof override === "string" && override && path.isAbsolute(override)
+    ? path.resolve(override)
+    : path.join(target.home, ".opencodereview");
 }
 
 function lockPathFor(target) {
@@ -43,6 +49,17 @@ function startOcr(target, args, env) {
     return startOnWindowsCmd(target.ocrPath, args, { env });
   }
   return start(target.ocrPath, args, { env, detached: true });
+}
+
+// The lock is unlinked on release, so a read after waitFor(existsSync) can
+// race with the first update finishing; tolerate a vanished lock instead of
+// failing the scenario with ENOENT.
+function readLockText(lockFile) {
+  try {
+    return fs.readFileSync(lockFile, "utf8").trim();
+  } catch (_) {
+    return null;
+  }
 }
 
 function logFile(t, label, file) {
@@ -57,6 +74,7 @@ function logFile(t, label, file) {
 function packageVersionAt(t, dir, label) {
   const pkg = readPackageJson(dir);
   t.assert(pkg !== null, `${label}: package.json is readable`);
+  if (pkg === null) return null;
   return pkg.version;
 }
 
@@ -346,7 +364,7 @@ export function npmScenarios(ctx) {
       try {
         const lockSeen = await waitFor(() => fs.existsSync(lockFile), 15000, 50);
         t.assert(Boolean(lockSeen), "first update acquired the lock before the second started");
-        t.log(`lock while first runs: ${fs.readFileSync(lockFile, "utf8").trim()}`);
+        t.log(`lock while first runs: ${readLockText(lockFile) ?? "(released before read)"}`);
         second = startOcr(target, ["update"], target.env);
         const [r1, r2] = await Promise.all([
           waitForExit(first, 60000, "first concurrent update"),
@@ -359,6 +377,10 @@ export function npmScenarios(ctx) {
           if (result.stderr) t.log(String(result.stderr).trimEnd());
           t.log(`exit=${result.code}`);
         }
+        t.assert(
+          typeof r1.code === "number" && typeof r2.code === "number",
+          `both concurrent updates report numeric exit codes (got ${r1.code}, ${r2.code})`
+        );
         const codes = [r1.code, r2.code].sort((a, b) => a - b);
         t.assertEq(codes[0], 0, "one concurrent update exits 0");
         t.assertEq(codes[1], 1, "one concurrent update exits 1");
@@ -426,7 +448,7 @@ export function npmScenarios(ctx) {
       try {
         const lockSeen = await waitFor(() => fs.existsSync(lockFile), 15000, 50);
         t.assert(Boolean(lockSeen), "interrupted update acquired the lock");
-        t.log(`lock before interrupt: ${fs.readFileSync(lockFile, "utf8").trim()}`);
+        t.log(`lock before interrupt: ${readLockText(lockFile) ?? "(released before read)"}`);
         const downloading = await waitFor(
           () => ctx.registry.tarballHits.some((name) => name.includes(newV)),
           15000,
@@ -443,7 +465,8 @@ export function npmScenarios(ctx) {
           "interrupted update exited after SIGTERM"
         );
         t.log(`interrupted pid ${running.child?.pid || "?"} exited code=${interrupted.code} signal=${interrupted.signal}`);
-        if (fs.existsSync(lockFile)) t.log(`stale lock after interrupt: ${fs.readFileSync(lockFile, "utf8").trim()}`);
+        const staleLock = readLockText(lockFile);
+        if (staleLock !== null) t.log(`stale lock after interrupt: ${staleLock}`);
         const afterInterrupt = await ocrVersion(t, target);
         t.assertEq(parseOcrVersion(afterInterrupt.stdout), oldV, "version unchanged after interrupted update");
       } finally {

@@ -18,6 +18,7 @@ on:
       - 'scripts/install.js'
       - 'scripts/platform.js'
       - 'scripts/runtime.js'
+      - 'scripts/update-state.js'
       - 'scripts/update.js'
       - 'scripts/version.js'
       - '.github/workflows/e2e-update.yml'
@@ -85,7 +86,8 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/render"
-          npm install --prefix "$RUNNER_TEMP/render" --no-audit --no-fund --silent sharp
+          # Pin sharp so PNG rendering stays reproducible across runs.
+          npm install --prefix "$RUNNER_TEMP/render" --no-audit --no-fund --silent sharp@0.35.6
           E2E_SHARP_DIR="$RUNNER_TEMP/render" node e2e/update/render.mjs --dir "$E2E_WORK_DIR/results" --png
 
       - name: Upload E2E results

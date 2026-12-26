@@ -581,7 +581,10 @@ func Run(opts Options) error {
 	if !acquired {
 		return errors.New("another update is already in progress; wait for it to finish and run `ocr update` again")
 	}
-	defer func() { _ = lock.Close() }()
+	defer func() {
+		_ = tryUnlock(lock)
+		_ = lock.Close()
+	}()
 
 	fmt.Fprintln(opts.Stdout, "Updating OpenCodeReview via Homebrew...")
 	fmt.Fprintln(opts.Stdout)

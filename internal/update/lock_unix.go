@@ -19,3 +19,10 @@ func tryLock(f *os.File) (bool, error) {
 	}
 	return err == nil, err
 }
+
+// tryUnlock releases the advisory lock acquired by tryLock. Closing the file
+// would also release it; unlocking explicitly keeps the cleanup path the same
+// on every platform.
+func tryUnlock(f *os.File) error {
+	return unix.Flock(int(f.Fd()), unix.LOCK_UN)
+}

@@ -13,7 +13,7 @@ import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 
-import { LocalRegistry, REPO_ROOT, quoteWinToken, start, waitForExit, windowsCmdInvocation } from "./lib.mjs";
+import { LocalRegistry, REPO_ROOT, quoteWinToken, run, start, waitForExit, windowsCmdInvocation } from "./lib.mjs";
 import { parseOcrVersion } from "./env.mjs";
 import { errorMessage, parseArgs, requireScenarios, selectScenarios } from "./run.mjs";
 
@@ -175,6 +175,36 @@ try {
   const timedOut = await waitForExit(stubborn, 1000, "stubborn child");
   assert.strictEqual(timedOut.timedOut, true, "waitForExit reports a child that does not exit in time");
   assert.match(timedOut.error.message, /stubborn child did not exit within 1000ms/);
+
+  // run() force-kills a child that ignores SIGTERM when it times out instead of
+  // leaving the process running after the timeout resolves.
+  const timeoutDir = fs.mkdtempSync(path.join(os.tmpdir(), "ocr-run-timeout-"));
+  try {
+    const pidFile = path.join(timeoutDir, "pid");
+    const stubbornRun = await run(
+      node,
+      [
+        "-e",
+        `require("fs").writeFileSync(${JSON.stringify(pidFile)}, String(process.pid)); process.on("SIGTERM", () => {}); setInterval(() => {}, 1000)`,
+      ],
+      { timeout: 2500 }
+    );
+    assert.strictEqual(stubbornRun.signal, "TIMEOUT", "run() reports a timed-out child");
+    const trapPid = Number(fs.readFileSync(pidFile, "utf8"));
+    let alive = true;
+    for (let i = 0; i < 60; i += 1) {
+      try {
+        process.kill(trapPid, 0);
+        await delay(50);
+      } catch (_) {
+        alive = false;
+        break;
+      }
+    }
+    assert.strictEqual(alive, false, "run() force-kills a child that ignores SIGTERM");
+  } finally {
+    fs.rmSync(timeoutDir, { recursive: true, force: true });
+  }
 
   // Windows command tokens: embedded quotes and percent signs are rejected
   // instead of being misquoted or expanded by cmd.exe.

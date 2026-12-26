@@ -67,7 +67,10 @@ function installSignalHandlers(child, platform, signalTarget) {
 // update check. Returns "run", "forward", or null for ordinary commands. A
 // --color flag is only skipped when it carries a valid color mode; a malformed
 // "--color update" stays an ordinary command so the native CLI reports the
-// invalid value instead of the launcher running an update.
+// invalid value instead of the launcher running an update. On the "run" path
+// the color flag is accepted but not applied: the launcher's npm update output
+// is plain progress text. Forwarded invocations keep the flag for the native
+// CLI.
 function classifyUpdateInvocation(args) {
   function skipColorFlag(index) {
     const arg = args[index];
@@ -173,7 +176,7 @@ if (updateInvocation === null && !updateProbe) {
       if (hint.pkg && shouldShowUpdateHint(hint.version, packageVersion)) {
         console.error(
           `\x1b[33m[ocr] A new version (v${hint.version}) is available. Run to update:\x1b[0m\n` +
-          `\x1b[33m  npm i -g ${hint.pkg}@${hint.version}\x1b[0m\n`
+          `\x1b[33m  ocr update\x1b[0m\n`
         );
       } else {
         fs.unlinkSync(statePaths.hintFile);

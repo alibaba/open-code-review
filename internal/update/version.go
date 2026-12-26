@@ -64,15 +64,19 @@ func allDigits(value string) bool {
 	return true
 }
 
-// greaterVersion reports whether a is a newer release than b.
+// greaterVersion reports whether a is a newer release than b. Inputs are
+// normalized first (stripping a Homebrew "_N" revision suffix) so the
+// comparison uses the same values that were validated.
 func greaterVersion(a, b string) bool {
-	if _, ok := parseStableVersion(a); !ok {
+	normA, ok := parseStableVersion(a)
+	if !ok {
 		return false
 	}
-	if _, ok := parseStableVersion(b); !ok {
+	normB, ok := parseStableVersion(b)
+	if !ok {
 		return false
 	}
-	cmp, ok := compareVersions(a, b)
+	cmp, ok := compareVersions(normA, normB)
 	return ok && cmp > 0
 }
 

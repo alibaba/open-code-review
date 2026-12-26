@@ -151,6 +151,11 @@ async function uninstallQuiet(ctx, env) {
 // result being reported.
 export async function teardownBrew(ctx) {
   if (!ctx.brew) return;
+  // Clear any registry behavior injected by an aborted scenario; otherwise
+  // failure/delay injection can make teardown's brew commands fail or stall.
+  try {
+    ctx.registry?.resetBehavior();
+  } catch (_) {}
   const home = path.join(ctx.workDir, "homes", "brew-teardown");
   try {
     fs.mkdirSync(home, { recursive: true });
@@ -212,7 +217,10 @@ function linkedKeg(ctx) {
 
 function kegVersionFromPath(target) {
   const normalized = String(target).replace(/\\/g, "/");
-  const match = normalized.match(new RegExp(`/Cellar/${FORMULA_NAME}/([^/]+)/bin/ocr`));
+  // Escape regex metacharacters so a renamed formula containing ".", "+", etc.
+  // cannot change the pattern.
+  const formula = FORMULA_NAME.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const match = normalized.match(new RegExp(`/Cellar/${formula}/([^/]+)/bin/ocr`));
   return match ? match[1] : null;
 }
 
@@ -347,7 +355,11 @@ export function brewScenarios(ctx) {
       const linked = path.join(ctx.brew.prefix, "bin", "ocr");
       let originalLink = null;
       try {
-        if (fs.lstatSync(linked).isSymbolicLink()) originalLink = fs.readlinkSync(linked);
+        if (fs.lstatSync(linked).isSymbolicLink()) {
+          // Resolve to an absolute target so restoring the link does not depend
+          // on the prefix directory matching where the link originally lived.
+          originalLink = path.resolve(path.dirname(linked), fs.readlinkSync(linked));
+        }
       } catch (_) {}
       const evil = path.join(ctx.workDir, "evil-ocr.sh");
       const marker = path.join(ctx.workDir, "evil-ocr.marker");
@@ -435,6 +447,10 @@ export function brewScenarios(ctx) {
           if (result.stderr) t.log(String(result.stderr).trimEnd());
           t.log(`exit=${result.code}`);
         }
+        t.assert(
+          typeof r1.code === "number" && typeof r2.code === "number",
+          `both concurrent Homebrew updates report numeric exit codes (got ${r1.code}, ${r2.code})`
+        );
         const codes = [r1.code, r2.code].sort((a, b) => a - b);
         t.assertEq(codes[0], 0, "one concurrent Homebrew update exits 0");
         t.assertEq(codes[1], 1, "one concurrent Homebrew update exits 1");

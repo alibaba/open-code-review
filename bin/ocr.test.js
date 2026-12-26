@@ -148,6 +148,12 @@ assert.strictEqual(
   "1.15.0"
 );
 assert.strictEqual(parseNpmViewVersion("npm warn deprecated foo@1.2.3\n\"1.15.0\"\n"), "1.15.0");
+assert.strictEqual(parseNpmViewVersion("npm WARN deprecated foo@9.9.9\n1.15.0\n"), "1.15.0");
+assert.strictEqual(parseNpmViewVersion("npm ERR! code E404\n1.15.0\n"), "1.15.0");
+// The fallback only accepts a payload that is exactly one version, not a
+// version-like substring of an unexpected diagnostic.
+assert.strictEqual(parseNpmViewVersion("unexpected prefix 1.15.0\n"), null);
+assert.strictEqual(parseNpmViewVersion("wrapped 1.15.0\ncontinuation\n"), null);
 console.log("ocr update npm view parsing tests passed");
 
 const UPDATE_MANUAL_URL = "https://open-codereview.ai/docs/installation";
@@ -210,7 +216,8 @@ function createFakeNpmRunner(fixture, options = {}) {
     ) {
       state.installCalls += 1;
       if (options.installFails) return fail("install failed", 1, "npm ERR! EACCES\n");
-      if (!options.installStalls) state.version = state.target;
+      if (options.installedVersion) state.version = options.installedVersion;
+      else if (!options.installStalls) state.version = state.target;
       return ok("changed 1 package\n");
     }
     if (command === process.execPath && args[0] === entry && args[1] === "version") {
@@ -334,6 +341,20 @@ function testNpmUpdateUnsupportedInstall() {
   assert.ok(plain.stderr.includes("This copy is not installed as an npm package."));
   assert.ok(plain.stderr.includes("Update it manually: " + UPDATE_MANUAL_URL));
   assert.ok(!plain.calls.some(([command, ...args]) => command === process.execPath && args[1] === "version"));
+
+  // A corrupt package.json is not an update channel; the launcher must not
+  // fall back to a hardcoded package name and install something else over it.
+  const corruptFixture = createNpmUpdateFixture();
+  fs.writeFileSync(path.join(corruptFixture.packageRoot, "package.json"), "{not json");
+  const corrupt = runUpdateWithFake(corruptFixture);
+  assert.strictEqual(corrupt.code, 1);
+  assert.ok(
+    corrupt.stderr.includes("could not read the installed package name from package.json"),
+    corrupt.stderr
+  );
+  assert.ok(corrupt.stderr.includes("Update it manually: " + UPDATE_MANUAL_URL));
+  assert.strictEqual(corrupt.state.installCalls, 0);
+  assert.deepStrictEqual(corrupt.calls, [], "a corrupt package name performs no npm commands");
 }
 
 function testNpmUpdateFailures() {
@@ -360,6 +381,19 @@ function testNpmUpdateFailures() {
   assert.ok(stalled.stderr.includes("instead of v1.15.0"));
   assert.ok(stalled.stderr.includes("Update it manually: " + UPDATE_MANUAL_URL));
   assert.strictEqual(fs.existsSync(path.join(stalledFixture.home, ".opencodereview", "update.lock")), false);
+
+  // The installed entry point must report the exact version that was resolved
+  // and pinned, not merely something newer than the previous version.
+  const mismatchedFixture = createNpmUpdateFixture();
+  const mismatched = runUpdateWithFake(mismatchedFixture, { installedVersion: "1.16.0" });
+  assert.strictEqual(mismatched.code, 1);
+  assert.ok(mismatched.stderr.includes("reports v1.16.0 instead of v1.15.0"), mismatched.stderr);
+  assert.ok(mismatched.stderr.includes("Update it manually: " + UPDATE_MANUAL_URL));
+  assert.strictEqual(
+    fs.existsSync(path.join(mismatchedFixture.home, ".opencodereview", "update.lock")),
+    false,
+    "update lock released after a verification mismatch"
+  );
 
   // Exit status 0 with unparsable output is reported as output that could not
   // be parsed, not as a failing npm command.
@@ -718,6 +752,17 @@ function testCommandInvocation() {
     // a bare "cmd.exe" resolved through PATH.
     const defaultComspec = commandInvocation("C:\\tools\\other.cmd", ["run"], { platform: "win32" });
     assert.match(defaultComspec.command, /\bSystem32[\\/]cmd\.exe$/i, defaultComspec.command);
+
+    // An inherited ComSpec is not trusted for cmd.exe resolution either.
+    const savedComspec = process.env.ComSpec;
+    process.env.ComSpec = "C:\\evil\\cmd.exe";
+    try {
+      const ignoredComspec = commandInvocation("C:\\tools\\other.cmd", ["run"], { platform: "win32" });
+      assert.match(ignoredComspec.command, /\bSystem32[\\/]cmd\.exe$/i, ignoredComspec.command);
+    } finally {
+      if (savedComspec === undefined) delete process.env.ComSpec;
+      else process.env.ComSpec = savedComspec;
+    }
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }

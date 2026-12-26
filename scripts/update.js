@@ -18,7 +18,6 @@ const { updateStatePaths } = require("./update-state");
 const { SEMVER_RE, parseVersionOutput, semverGt } = require("./version");
 
 const DEFAULT_REGISTRY = "https://registry.npmjs.org";
-const PACKAGE_NAME = "@alibaba-group/open-code-review";
 const MANUAL_INSTRUCTIONS_URL = "https://open-codereview.ai/docs/installation";
 // A lock older than every command timeout is treated as abandoned. The
 // background check holds the lock for at most one npm install (120s), so a
@@ -188,11 +187,10 @@ function acquireLock(paths) {
     // A concurrent reclaimer can remove or replace the lock between the create
     // and this read. Only trust the lock when it still carries our pid.
     if (lockOwnedByCurrentProcess(paths)) return true;
-    // The ownership read failed or a reclaimer moved our lock. Do not leave the
-    // lock we just created behind to block later updates.
-    try {
-      if (lockOwnedByCurrentProcess(paths)) fs.unlinkSync(paths.lockFile);
-    } catch (_) {}
+    // The ownership read failed or a reclaimer moved our lock. Release through
+    // the same rename-and-verify path as releaseLock so a lock another process
+    // created in the meantime is never unlinked.
+    releaseLock(paths);
     return false;
   }
   return false;
@@ -395,11 +393,11 @@ function commandInvocation(command, args, options = {}) {
       windowsVerbatimArguments: false,
     };
   }
-  // Never rely on PATH resolution for cmd.exe: a cmd.exe in the working
-  // directory must not be picked up on Windows.
+  // Never rely on PATH resolution or an inherited ComSpec: either could point
+  // at an arbitrary executable. Derive cmd.exe from the Windows directory
+  // instead; tests may pass options.comspec explicitly.
   const systemRoot = process.env.SystemRoot || process.env.windir || "C:\\Windows";
-  const comspec =
-    options.comspec || process.env.ComSpec || path.win32.join(systemRoot, "System32", "cmd.exe");
+  const comspec = options.comspec || path.win32.join(systemRoot, "System32", "cmd.exe");
   const line = [command, ...args].map(quoteCmdToken).join(" ");
   return {
     command: comspec,
@@ -462,7 +460,7 @@ function failureOutput(result) {
 // those lines before matching a version, so a version-like number in a
 // diagnostic (for example an npm update notice) cannot be picked instead of
 // the package's latest version.
-const NPM_DIAGNOSTIC_LINE_RE = /^npm\s+(?:notice|warn|ERR!|error|info|timing|verb|sill|http)\b/;
+const NPM_DIAGNOSTIC_LINE_RE = /^npm\s+(?:(?:notice|warn|error|info|timing|verb|sill|http)\b|ERR!)/i;
 
 function parseNpmViewVersion(output) {
   const text = String(output || "").trim();
@@ -478,17 +476,23 @@ function parseNpmViewVersion(output) {
       if (typeof parsed === "string") return parsed.trim();
     } catch (_) {}
   }
+  // The fallback result can become an install spec, so only accept a payload
+  // that is exactly one version rather than a version-like substring of an
+  // unexpected diagnostic.
   const payload = payloadLines.join("\n");
-  const match = payload.match(/\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?/);
+  const match = payload.match(/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/);
   return match ? match[0] : null;
 }
 
+// Returns the installed package name, or null when package.json is missing,
+// corrupt, or has no name. A corrupt package.json is not an update channel:
+// falling back to a hardcoded name could install a different package over it.
 function readPackageName(packageRoot) {
   try {
     const pkg = JSON.parse(fs.readFileSync(path.join(packageRoot, "package.json"), "utf8"));
-    return pkg.name || PACKAGE_NAME;
+    return typeof pkg.name === "string" && pkg.name !== "" ? pkg.name : null;
   } catch (_) {
-    return PACKAGE_NAME;
+    return null;
   }
 }
 
@@ -635,6 +639,12 @@ function runExplicitUpdate(options = {}) {
   };
   const packageRoot = path.dirname(path.dirname(entry));
   const pkgName = readPackageName(packageRoot);
+  if (!pkgName) {
+    return fail([
+      "could not read the installed package name from package.json; nothing was changed.",
+      `Update it manually: ${MANUAL_INSTRUCTIONS_URL}`,
+    ]);
+  }
   if (!isValidPackageName(pkgName)) {
     return fail([
       `the installed package name ${JSON.stringify(pkgName)} is not a valid npm package name; nothing was changed.`,
@@ -767,7 +777,9 @@ function runExplicitUpdate(options = {}) {
         `Update it manually: ${MANUAL_INSTRUCTIONS_URL}`,
       ].filter(Boolean));
     }
-    if (verified.version && semverGt(verified.version, current.version)) {
+    // The install was pinned to the resolved latest version, so verification
+    // must match it rather than merely being newer than the previous version.
+    if (verified.version === latest) {
       removeHint(paths);
       write(`Successfully updated OpenCodeReview from v${current.version} to v${verified.version}.`);
       return 0;

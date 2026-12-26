@@ -82,7 +82,11 @@ function spawnCollect(command, args, options = {}) {
     const timer = setTimeout(() => {
       if (settled) return;
       settled = true;
-      killTree(child, "SIGTERM", { detached: Boolean(options.detached) });
+      clearTimeout(timer);
+      // The caller has already given up on the result, so terminate the child
+      // group immediately: SIGTERM alone would let a child that traps it keep
+      // running after the timeout resolved.
+      killTree(child, "SIGKILL", { detached: Boolean(options.detached) });
       resolve({
         code: null,
         signal: "TIMEOUT",
