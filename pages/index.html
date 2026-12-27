@@ -58,18 +58,15 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <!-- Loaded without blocking first paint: `media="print"` does not match the
-       screen, so the browser fetches these without holding up rendering, and the
-       onload handler switches them on once they arrive. Otherwise the two CDN
-       round-trips gate first paint and the inline block above cannot apply until
-       they finish. Text swaps in via the font URL's own display=swap, and the
-       Font Awesome icons only appear well below the fold (WhySection).
-       The <noscript> copies keep both stylesheets render-blocking-but-applied
-       when scripting is off, since the onload swap cannot run there. -->
+       screen, so the browser fetches the font stylesheet without holding up
+       rendering, and the onload handler switches it on once it arrives. Otherwise
+       the CDN round-trip gates first paint and the inline block above cannot
+       apply until it finishes. Text swaps in via the font URL's own display=swap.
+       The <noscript> copy keeps the stylesheet render-blocking-but-applied when
+       scripting is off, since the onload swap cannot run there. -->
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" media="print" onload="this.media='all'" />
-  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css" media="print" onload="this.media='all'" />
   <noscript>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css" />
   </noscript>
 </head>
 <body>

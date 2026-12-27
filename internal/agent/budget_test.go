@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 
 	"github.com/alibaba/open-code-review/internal/config/rules"
 	"github.com/alibaba/open-code-review/internal/config/template"
@@ -79,6 +80,69 @@ func makeBudgetDiffs(n int) []model.Diff {
 		}
 	}
 	return diffs
+}
+
+// Hold the response until the dispatcher is waiting for the next slot.
+type queuedBudgetClient struct{ fakeBudgetAgentClient }
+
+func (f *queuedBudgetClient) CompletionsWithCtx(ctx context.Context, req llm.ChatRequest) (*llm.ChatResponse, error) {
+	synctest.Wait()
+	return f.fakeBudgetAgentClient.CompletionsWithCtx(ctx, req)
+}
+
+func TestDispatchSubtasks_TokenBudgetAfterWaitingForSlot(t *testing.T) {
+	diffs := makeBudgetDiffs(2)
+	estimate := estimateDiffFileTokens(diffs[1])
+	used := 2 * estimate
+	for _, tc := range []struct {
+		name   string
+		budget int64
+		stop   bool
+	}{
+		{"already over budget", used - 1, true},
+		{"next group exceeds remaining budget", used + estimate - 1, true},
+		{"exact fit", used + estimate, false},
+		{"unlimited", 0, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			setTestHome(t, t.TempDir())
+			client := &queuedBudgetClient{fakeBudgetAgentClient{perCallTokens: used}}
+			a := New(Args{
+				RepoDir:         t.TempDir(),
+				Model:           "fake",
+				LLMClient:       client,
+				MaxConcurrency:  1,
+				MaxTokensBudget: tc.budget,
+				Template:        budgetAgentTestTemplate(),
+				MainToolDefs:    []llm.ToolDef{{Type: "function", Function: llm.FunctionDef{Name: "task_done"}}},
+			})
+			a.diffs = diffs
+			a.args.Tools.Freeze()
+			synctest.Test(t, func(t *testing.T) {
+				if _, err := a.dispatchSubtasks(context.Background()); err != nil {
+					t.Fatal(err)
+				}
+			})
+			m := finishManifestFlow(t, a)
+			calls := atomic.LoadInt64(&client.calls)
+			if !tc.stop {
+				if calls != 2 || a.BudgetExceeded() || m.TerminalState != session.StateComplete || len(m.Coverage.Completed) != 2 {
+					t.Fatalf("calls=%d budgetExceeded=%v coverage=%+v", calls, a.BudgetExceeded(), m.Coverage)
+				}
+				return
+			}
+			if calls != 1 || !a.BudgetExceeded() || m.TerminalState != session.StatePartial || m.RunFailure != nil {
+				t.Fatalf("calls=%d budgetExceeded=%v state=%s failure=%v", calls, a.BudgetExceeded(), m.TerminalState, m.RunFailure)
+			}
+			done, failed := m.Coverage.Completed, m.Coverage.Failed
+			if len(done) != 1 || done[0].Path != diffs[0].NewPath || len(failed) != 1 || failed[0].Path != diffs[1].NewPath || failed[0].Classification != session.FailureBudget {
+				t.Fatalf("coverage=%+v", m.Coverage)
+			}
+			if w := a.Warnings(); len(w) != 1 || w[0].Type != "token_budget_reached" || w[0].File != diffs[1].NewPath {
+				t.Fatalf("warnings=%+v", w)
+			}
+		})
+	}
 }
 
 // TestDispatchSubtasks_TokenBudgetStopsDispatch verifies the per-file gate
