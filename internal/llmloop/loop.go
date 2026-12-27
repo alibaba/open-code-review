@@ -410,7 +410,7 @@ func (r *Runner) runMainTask(ctx context.Context, messages []llm.Message, taskKe
 		}
 
 		var results []ToolCallResult
-		taskCompleted := false
+		var completionIndexes []int
 		needsFollowUp := false
 		hasValidResult := false
 
@@ -424,7 +424,7 @@ func (r *Runner) runMainTask(ctx context.Context, messages []llm.Message, taskKe
 			case Fail:
 				return false, StopNone, fmt.Errorf("task failed: %s", cp.Content)
 			case Complete:
-				taskCompleted = true
+				completionIndexes = append(completionIndexes, len(results))
 			case RequireFollowUp:
 				needsFollowUp = true
 				hasValidResult = true
@@ -445,8 +445,14 @@ func (r *Runner) runMainTask(ctx context.Context, messages []llm.Message, taskKe
 			})
 		}
 
-		if taskCompleted && !needsFollowUp {
-			return true, StopNone, nil
+		// A later call in the same turn can still defer an earlier completion.
+		if len(completionIndexes) > 0 {
+			if !needsFollowUp {
+				return true, StopNone, nil
+			}
+			for _, i := range completionIndexes {
+				results[i].Result = fmt.Sprintf("Completion deferred. Correct the rejected tool call before calling %s again.", results[i].Name)
+			}
 		}
 		if !hasValidResult {
 			consecutiveEmptyRounds++

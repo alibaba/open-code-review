@@ -92,7 +92,7 @@ func TestFollowUpWithNoMessageResetsEmptyRounds(t *testing.T) {
 		if call.Function.Name == "read_test_data" {
 			return ToolOutcome{Action: RequireFollowUp}
 		}
-		return ToolOutcome{Action: Complete}
+		return ToolOutcome{Action: Complete, Content: "Result accepted."}
 	}
 	requests := 0
 	client := taskClient(func(_ context.Context, req llm.ChatRequest) (*llm.ChatResponse, error) {
@@ -101,7 +101,14 @@ func TestFollowUpWithNoMessageResetsEmptyRounds(t *testing.T) {
 			return emptyResponse(), nil
 		}
 		if requests == emptyRoundGuard {
-			return testTaskResponse("read_test_data", "{}"), nil
+			response := testTaskResponse("submit_test_result", "{}")
+			message := &response.Choices[0].Message
+			message.ToolCalls = append(message.ToolCalls, testTaskResponse("read_test_data", "{}").ToolCalls()...)
+			return response, nil
+		}
+		done := req.Messages[len(req.Messages)-2]
+		if done.ToolCallID != "submit_test_result" || !strings.Contains(done.ExtractText(), "deferred") {
+			t.Errorf("completion was not deferred: %+v", done)
 		}
 		last := req.Messages[len(req.Messages)-1]
 		if last.ToolCallID != "read_test_data" || !strings.Contains(last.ExtractText(), "try again") {
