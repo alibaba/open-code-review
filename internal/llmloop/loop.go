@@ -411,6 +411,7 @@ func (r *Runner) runMainTask(ctx context.Context, messages []llm.Message, taskKe
 
 		var results []ToolCallResult
 		taskCompleted := false
+		needsFollowUp := false
 		hasValidResult := false
 
 		// Capture the model's native reasoning content for this turn. Models
@@ -419,6 +420,7 @@ func (r *Runner) runMainTask(ctx context.Context, messages []llm.Message, taskKe
 		thinking := resp.ReasoningContent()
 		for _, call := range calls {
 			cp := r.executeTool(ctx, request.Tools, taskKey, call, rec, thinking)
+			needsFollowUp = needsFollowUp || cp.Action == RequireFollowUp
 			if cp.Action == Fail {
 				return false, StopNone, fmt.Errorf("task failed: %s", cp.Content)
 			} else if cp.Action == Complete {
@@ -444,7 +446,7 @@ func (r *Runner) runMainTask(ctx context.Context, messages []llm.Message, taskKe
 			}
 		}
 
-		if taskCompleted {
+		if taskCompleted && !needsFollowUp {
 			return true, StopNone, nil
 		}
 		if !hasValidResult {
@@ -588,17 +590,16 @@ func (r *Runner) runGraceRound(ctx context.Context, messages []llm.Message, task
 		return false, stop, nil
 	}
 
-	// Any explicit failure keeps the round incomplete, even if another tool
-	// in the same response reported completion.
+	// There is no further round to handle a rejected submission.
 	completed := false
-	failed := false
+	incomplete := false
 	thinking := resp.ReasoningContent()
 	for _, call := range calls {
 		checkpoint := r.executeTool(ctx, request.Tools, taskKey, call, rec, thinking)
 		completed = completed || checkpoint.Action == Complete
-		failed = failed || checkpoint.Action == Fail
+		incomplete = incomplete || checkpoint.Action == Fail || checkpoint.Action == RequireFollowUp
 	}
-	return completed && !failed, stop, nil
+	return completed && !incomplete, stop, nil
 }
 
 // addNextMessage extends the conversation with the assistant message and

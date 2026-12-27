@@ -757,6 +757,69 @@ func graceRoundCommentResponse() *llm.ChatResponse {
 	}
 }
 
+func TestRunMainTask_RejectedCommentWithTaskDone(t *testing.T) {
+	done := taskDoneResponse().ToolCalls()[0]
+	valid := graceRoundCommentResponse().ToolCalls()[0]
+	rejected := valid
+	rejected.ID = "rejected"
+	rejected.Function.Arguments = `{"comments":[{"path":"main.go","message":"found a bug"}]}`
+	badRead := fileReadToolCallResponse("read", `{`).ToolCalls()[0]
+	turn := func(calls ...llm.ToolCall) *llm.ChatResponse {
+		response := taskDoneResponse()
+		response.Choices[0].Message.ToolCalls = calls
+		return response
+	}
+	retry := turn(rejected, done)
+	success := turn(valid, done)
+	for _, tc := range []struct {
+		name      string
+		responses []*llm.ChatResponse
+		wantStop  MainLoopStop
+		failures  int
+		comments  int
+	}{
+		{"corrected", []*llm.ChatResponse{retry, success}, StopNone, 1, 1},
+		{"done first", []*llm.ChatResponse{turn(done, rejected), success}, StopNone, 1, 1},
+		{"valid", []*llm.ChatResponse{success}, StopNone, 0, 1},
+		{"read error", []*llm.ChatResponse{turn(badRead, done)}, StopNone, 1, 0},
+		{"retry limit", []*llm.ChatResponse{retry, retry, retry}, StopNone, 3, 0},
+		{"grace", []*llm.ChatResponse{fileReadToolCallResponse("read", `{"file_path":"main.go"}`), retry}, StopMaxRounds, 1, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			client := &fakeClient{responses: tc.responses}
+			deps := newTestDeps(client)
+			deps.Tools.Register(&tool.CodeCommentProvider{Collector: deps.CommentCollector})
+			deps.MainToolDefs = append(deps.MainToolDefs, llm.ToolDef{Type: "function", Function: llm.FunctionDef{Name: "code_comment"}})
+			if tc.wantStop == StopMaxRounds {
+				deps.Template.MaxToolRequestTimes = 1
+			}
+			runner := NewRunner(deps)
+			completed, stop, err := runner.RunMainTask(t.Context(), []llm.Message{llm.NewTextMessage("user", "review")}, "main.go")
+			if err != nil || completed != (tc.wantStop == StopNone) || stop != tc.wantStop {
+				t.Fatalf("completed=%v, stop=%v, err=%v", completed, stop, err)
+			}
+			if len(client.requests) != len(tc.responses) {
+				t.Fatalf("requests=%d, want %d", len(client.requests), len(tc.responses))
+			}
+			if failures, comments := runner.ToolFailures(), runner.CollectPendingComments(); len(failures) != tc.failures || len(comments) != tc.comments {
+				t.Fatalf("failures=%v, comments=%v", failures, comments)
+			}
+			if len(client.requests) < 2 || tc.wantStop != StopNone {
+				return
+			}
+			results := map[string]string{}
+			for _, msg := range client.requests[1].Messages {
+				if msg.Role == "tool" {
+					results[msg.ToolCallID] = msg.ExtractText()
+				}
+			}
+			if results[rejected.ID] != tool.CommentNoneUsableMsg || !strings.Contains(results[done.ID], "deferred") {
+				t.Fatalf("unexpected tool feedback: %v", results)
+			}
+		})
+	}
+}
+
 func TestRunMainTask_GraceRoundSubmitsComment(t *testing.T) {
 	// Round 1: file_read (exhausts budget with MaxToolRequestTimes=1)
 	// Grace round: model calls code_comment

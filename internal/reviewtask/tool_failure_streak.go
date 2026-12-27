@@ -71,18 +71,18 @@ func (r *Runner) resetToolFailureStreak(taskKey, toolName string) {
 // it stops inviting another attempt rather than granting the pair more retry
 // budget than the three already spent.
 func (r *Runner) toolFailureResult(taskKey, toolName, errMsg string) tool.TaskCheckpoint {
-	switch r.recordToolFailureStreak(taskKey, toolName) {
-	case 1:
-		return tool.Of(errMsg)
-	case 2:
-		return tool.Of(fmt.Sprintf(
-			"%s\nThis is the second consecutive failure calling %s for this task. "+
-				"Fix your arguments, or call task_done if you have nothing further to report.",
-			errMsg, toolName))
-	default:
+	failures := r.recordToolFailureStreak(taskKey, toolName)
+	if failures >= 3 {
 		return tool.Of(fmt.Sprintf(
 			"%s has failed repeatedly for this task and has been skipped; it will not be retried further. "+
 				"Move on to your next finding, or call task_done if you have nothing further to report.",
 			toolName))
 	}
+	if failures == 2 {
+		errMsg = fmt.Sprintf(
+			"%s\nThis is the second consecutive failure calling %s for this task. "+
+				"Fix your arguments, or call task_done if you have nothing further to report.",
+			errMsg, toolName)
+	}
+	return tool.TaskCheckpoint{Data: errMsg, Retryable: true}
 }

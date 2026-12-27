@@ -16,6 +16,8 @@ const (
 	Continue ToolAction = iota
 	Complete
 	Fail
+	// RequireFollowUp keeps a completion in the same turn from discarding this tool's feedback.
+	RequireFollowUp
 )
 
 type ToolOutcome struct {

@@ -84,14 +84,15 @@ func NewRunner(deps Deps) *Runner {
 		ExecuteTool: func(ctx context.Context, key string, call llm.ToolCall, record *session.TaskRecord, thinking string) llmloop.ToolOutcome {
 			checkpoint := runner.executeToolCall(ctx, key, call, record, thinking)
 			action := llmloop.Continue
+			content := checkpoint.Data
 			if checkpoint.Failed {
 				action = llmloop.Fail
 			} else if checkpoint.Completed {
 				action = llmloop.Complete
-			}
-			content := checkpoint.Data
-			if action == llmloop.Complete {
-				content = "Task completed successfully."
+				// A task_done result is replayed only when a sibling submission needs correction.
+				content = "Completion deferred. Correct the rejected code_comment before calling task_done again."
+			} else if checkpoint.Retryable && call.Function.Name == tool.CodeComment.Name() {
+				action = llmloop.RequireFollowUp
 			}
 			return llmloop.ToolOutcome{Content: content, Action: action}
 		},

@@ -15,6 +15,7 @@ type TaskCheckpoint struct {
 	Data      string
 	Completed bool
 	Failed    bool
+	Retryable bool
 }
 
 // Complete returns a checkpoint signaling task completion.
