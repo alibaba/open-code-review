@@ -35,6 +35,7 @@ type ResolvedEndpoint struct {
 	// knob; users can still override via OCR_LLM_TIMEOUT.
 	Timeout               time.Duration
 	RetryCodes            []int // additional HTTP status codes that trigger exponential-backoff retry
+	MaxRetries            *int  // nil selects the default; zero disables SDK retries
 	RequiresStreaming     bool
 	RejectsSamplingParams bool
 	ChatGPTPlan           bool
@@ -245,6 +246,19 @@ func validateTimeoutSec(sec int) (time.Duration, error) {
 	return ValidateTimeoutSec(sec)
 }
 
+const (
+	DefaultMaxRetries = 5
+	MaxAllowedRetries = 10
+)
+
+// ValidateMaxRetries bounds the retries of each SDK call, not the initial attempt.
+func ValidateMaxRetries(value *int) error {
+	if value != nil && (*value < 0 || *value > MaxAllowedRetries) {
+		return fmt.Errorf("max_retries must be between 0 and %d, got %d", MaxAllowedRetries, *value)
+	}
+	return nil
+}
+
 // errBedrockNotConfigurable explains why the two url+token strategies reject the
 // bedrock protocol. Both describe a single HTTP endpoint and carry no place for
 // a region or a profile, and bedrock uses neither the url nor the token they do
@@ -341,6 +355,7 @@ type llmFileConfig struct {
 	ExtraBody    map[string]any    `json:"extra_body,omitempty"`
 	ExtraHeaders map[string]string `json:"extra_headers,omitempty"`
 	RetryCodes   []int             `json:"retry_codes,omitempty"`
+	MaxRetries   *int              `json:"max_retries,omitempty"`
 }
 
 // providerEntryConfig represents a single provider entry in config.json.
@@ -356,6 +371,7 @@ type providerEntryConfig struct {
 	ExtraBody    map[string]any    `json:"extra_body,omitempty"`
 	ExtraHeaders map[string]string `json:"extra_headers,omitempty"`
 	RetryCodes   []int             `json:"retry_codes,omitempty"`
+	MaxRetries   *int              `json:"max_retries,omitempty"`
 
 	// AWSProfile and AWSRegion apply to ambient-auth providers that sign with
 	// SigV4 (currently bedrock). Both are optional: without them the standard
@@ -412,15 +428,18 @@ func tryProviderConfig(cfg configFile, modelOverride string, callerContext conte
 	} else {
 		entry, ok = cfg.CustomProviders[cfg.Provider]
 	}
-	if isPreset && preset.Name == "chatgpt" && ok {
-		return resolveChatGPT(cfg, entry, modelOverride, callerContext)
-	}
 	if !ok {
 		section := "providers"
 		if !isPreset {
 			section = "custom_providers"
 		}
 		return ResolvedEndpoint{}, false, fmt.Errorf("provider %q is set but not configured in %s section", cfg.Provider, section)
+	}
+	if err := ValidateMaxRetries(entry.MaxRetries); err != nil {
+		return ResolvedEndpoint{}, false, fmt.Errorf("provider %q: %w", cfg.Provider, err)
+	}
+	if isPreset && preset.Name == "chatgpt" {
+		return resolveChatGPT(cfg, entry, modelOverride, callerContext)
 	}
 
 	// Pick the credential source here, but run api_key_cmd only just before
@@ -528,7 +547,6 @@ func tryProviderConfig(cfg configFile, modelOverride string, callerContext conte
 		model = entry.Model
 	}
 
-	// Build available model list for validation.
 	var availableModels []string
 	if isPreset {
 		availableModels = append(availableModels, preset.Models...)
@@ -622,6 +640,7 @@ func tryProviderConfig(cfg configFile, modelOverride string, callerContext conte
 		ExtraHeaders: extraHeaders,
 		Timeout:      timeout,
 		RetryCodes:   retryCodes,
+		MaxRetries:   entry.MaxRetries,
 		AmbientAuth:  ambientAuth,
 		AWSProfile:   entry.AWSProfile,
 		AWSRegion:    entry.AWSRegion,
@@ -703,6 +722,9 @@ func tryLegacyLlmConfig(cfg configFile, modelOverride string) (ResolvedEndpoint,
 	if err != nil {
 		return ResolvedEndpoint{}, false, fmt.Errorf("OCR config file: %w", err)
 	}
+	if err := ValidateMaxRetries(cfg.Llm.MaxRetries); err != nil {
+		return ResolvedEndpoint{}, false, fmt.Errorf("OCR config file: %w", err)
+	}
 
 	// Runs last, after every cheap validation above: token is empty here only for
 	// an otherwise-complete block whose auth_token_cmd is set (guaranteed by the
@@ -727,6 +749,7 @@ func tryLegacyLlmConfig(cfg configFile, modelOverride string) (ResolvedEndpoint,
 		ExtraHeaders: cfg.Llm.ExtraHeaders,
 		Timeout:      timeout,
 		RetryCodes:   retryCodes,
+		MaxRetries:   cfg.Llm.MaxRetries,
 	}, true, nil
 }
 

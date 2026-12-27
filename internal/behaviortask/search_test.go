@@ -5,6 +5,7 @@ package behaviortask
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -223,7 +224,7 @@ func writeSearchBoundaryFile(test *testing.T, repository, name, content string) 
 	}
 }
 
-func assertSearchBoundaryPaths(test *testing.T, code *codeTools, side string, patterns []any, want []string) {
+func assertSearchBoundaryPaths(test *testing.T, code *codeTools, side string, patterns any, want []string) {
 	test.Helper()
 	batches, err := code.searchPaths(test.Context(), map[string]any{"file_patterns": patterns}, side)
 	if err != nil {
@@ -272,6 +273,7 @@ func TestSearchPathsBoundaryIndexConflicts(test *testing.T) {
 					assertSearchBoundaryPaths(test, code, side, []any{name}, []string{name})
 				}
 				assertSearchBoundaryPaths(test, code, side, []any{"directory-to-file/"}, []string{"directory-to-file/child.go"})
+				assertSearchBoundaryPaths(test, code, side, "directory-to-file/", []string{"directory-to-file/child.go"})
 				wantAll := []string{"directory-to-file/child.go", "file-to-directory", "main.go", "removed.go", "renamed.go"}
 				assertSearchBoundaryPaths(test, code, side, nil, wantAll)
 			})
@@ -314,6 +316,76 @@ func TestSearchPathsBoundaryWindowsAndLiteralPatterns(test *testing.T) {
 					}
 				}
 			})
+		}
+	}
+}
+
+func TestSearchPathsRejectsIllegalFilePatterns(test *testing.T) {
+	input := fixture(test)
+	code, err := prepareCodeTools(test.Context(), input)
+	if err != nil {
+		test.Fatal(err)
+	}
+	for _, scenario := range []struct {
+		name     string
+		patterns any
+	}{
+		{name: "number", patterns: float64(1)},
+		{name: "object", patterns: map[string]any{"pkg": true}},
+		{name: "bool", patterns: true},
+		{name: "array_with_number", patterns: []any{"*.go", float64(1)}},
+	} {
+		test.Run(scenario.name, func(test *testing.T) {
+			batches, err := code.searchPaths(test.Context(), map[string]any{"file_patterns": scenario.patterns}, "new")
+			if err == nil {
+				test.Fatalf("got batches %v, want named file_patterns error", batches)
+			}
+			if err.Error() != tool.FilePatternsTypeError {
+				test.Fatalf("got error %q, want %q", err, tool.FilePatternsTypeError)
+			}
+			if batches != nil {
+				test.Fatalf("got batches %v, want nil on illegal file_patterns", batches)
+			}
+		})
+	}
+}
+
+func TestDispatchCodeSearchStringFilePatternsContract(test *testing.T) {
+	input := fixture(test)
+	input.Diffs = nil
+	runner := newTestRunner(test, input, nil, nil)
+	patterns := runner.schemas["code_search"].Schema().Properties["file_patterns"]
+	if patterns == nil || patterns.Type != "array" {
+		test.Fatal("code_search must advertise file_patterns as an array")
+	}
+
+	request := func(value any) string {
+		return marshal(test, map[string]any{"search_text": "old value", "side": "old", "file_patterns": value})
+	}
+	search := func(value any) string {
+		test.Helper()
+		outcome, err := runner.dispatch(test.Context(), "code_search", request(value))
+		if err != nil {
+			test.Fatalf("dispatch rejected file_patterns %v: %v", value, err)
+		}
+		var observation Observation
+		if err := json.Unmarshal([]byte(outcome.Content), &observation); err != nil {
+			test.Fatal(err)
+		}
+		if len(observation.Locations) != 1 || observation.Locations[0].Path != "main.go" || !strings.Contains(observation.ReturnedContent, "old value") {
+			test.Fatalf("expected only a match in main.go, got %+v", observation)
+		}
+		return observation.ReturnedContent
+	}
+
+	arrayContent := search([]string{"main.go"})
+	stringContent := search("main.go")
+	if arrayContent != stringContent {
+		test.Fatalf("string and array file_patterns diverged:\narray:  %s\nstring: %s", arrayContent, stringContent)
+	}
+	for _, value := range []any{[]any{"main.go", 1}, 1, map[string]any{"main.go": true}, nil} {
+		if _, err := runner.dispatch(test.Context(), "code_search", request(value)); err == nil {
+			test.Fatalf("dispatch accepted illegal file_patterns %v", value)
 		}
 	}
 }

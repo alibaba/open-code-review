@@ -104,8 +104,9 @@ const terminalLines = [
     content: (
       <span>
         <span style={{ color: TC.brand }}>[ocr]</span>
-        <span style={{ color: TC.text }}> Plan completed for </span>
-        <span style={{ color: TC.path }}>internal/auth/login.go</span>
+        <span style={{ color: TC.success }}> ✔ </span>
+        <span style={{ color: TC.cmd }}>code_comment</span>
+        <span style={{ color: TC.dim }}> (1ms)</span>
       </span>
     ),
   },

@@ -24,16 +24,13 @@ export function useCommandSearch<S extends string>(
     [runSearch, searchQuery, language],
   );
 
-  /* Reset selection when results change */
   useEffect(() => {
     setSearchSelectedIdx(0);
   }, [searchResults]);
 
-  /* ⌘K / Ctrl+K keyboard shortcut */
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key === 'k') {
-        // Don't intercept when focused in other input/textarea (unless search is already open)
         const activeEl = document.activeElement;
         if (activeEl && (activeEl.tagName === 'INPUT' || activeEl.tagName === 'TEXTAREA') && !searchOpen) return;
         e.preventDefault();
@@ -47,7 +44,6 @@ export function useCommandSearch<S extends string>(
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [searchOpen]);
 
-  /* Focus input when search opens */
   useEffect(() => {
     if (searchOpen) {
       setTimeout(() => searchInputRef.current?.focus(), 50);

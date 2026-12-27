@@ -15,8 +15,10 @@ or [Issues](https://github.com/alibaba/open-code-review/issues).
 - **Behavior and impact analysis.** For a single commit or a branch range,
   add `--analysis` to get a report alongside the line-level findings. It
   explains what behavior changes, which workflows are affected, and what
-  evidence supports those conclusions. Try `ocr review --from main --analysis`;
-  see the [CLI reference](pages/src/content/docs/en/cli-reference.md) for supported options.
+  evidence supports those conclusions. On the development branch, `ocr review --analysis`
+  also covers uncommitted workspace changes. The [native skill](skills/open-code-review/SKILL.md)
+  requests analysis by default for fresh workspace, commit, and range reviews;
+  the [CLI](pages/src/content/docs/en/cli-reference.md) still requires the flag.
 - **Native and delegated review.** Native review uses OCR's configured model
   provider. In [delegation mode](pages/src/content/docs/en/integrations/delegate.md),
   OCR selects files and resolves rules; the host coding agent performs the

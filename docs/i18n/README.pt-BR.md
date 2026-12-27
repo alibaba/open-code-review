@@ -49,13 +49,15 @@ Ele lê diffs do Git, envia os arquivos alterados para um LLM configurável por 
 
 Visite o [site oficial](https://open-codereview.ai) para mais detalhes.
 
-![Highlights](../../imgs/highlights-en.png)
+![Highlights](../../imgs/highlights-pt.png)
 
 ## Benchmark
 
 > Aprimoramos continuamente o Open Code Review com base no desempenho da ferramenta no conjunto de avaliação e nas revisões de código que dezenas de milhares de desenvolvedores realizam na Alibaba. Buscamos equilibrar a qualidade das revisões, o consumo de tokens e o tempo de revisão para tornar a ferramenta prática no uso diário em larga escala.
 
 Usamos o [AACR-Bench](https://open-codereview.ai/benchmark) para avaliar a qualidade da revisão de código em pull requests reais de projetos de código aberto em várias linguagens de programação. O conjunto de dados reúne comentários de revisão escritos por desenvolvedores e comentários gerados por diferentes modelos de IA. Os comentários de ambas as fontes passam por uma etapa de limpeza, e engenheiros seniores fazem a validação cruzada das anotações de defeitos.
+
+No AACR-Bench v2.1, usamos **Claude Sonnet 5.5** como modelo avaliador, com o prompt e os parâmetros padrão fornecidos pelo AACR-Bench. Consulte a [classificação](https://open-codereview.ai/benchmark) para ver os detalhes da avaliação de cada versão.
 
 <a href="https://huggingface.co/datasets/Alibaba-Aone/aacr-bench"><img src="https://huggingface.co/favicon.ico" alt="Hugging Face" width="20" height="20" /> Explore o conjunto de dados AACR-Bench no Hugging Face</a>.
 
@@ -205,6 +207,8 @@ ocr review --format json --output result.json
 ocr delegate preview
 ocr delegate rule src/main.go src/handler.go
 ```
+
+`ocr session list` armazena em cache as sessões concluídas. Nem toda alteração invalida o cache. Se você editar apenas o meio de um arquivo de log grande sem alterar o identificador do arquivo, o tamanho, as marcas de tempo nem os trechos verificados no início e no fim, a lista poderá exibir um resumo desatualizado. Exclua `.ocr-list-v1.cache` do diretório de sessões do repositório para recriar o cache na próxima vez que listar as sessões.
 
 ## Documentação
 

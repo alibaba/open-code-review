@@ -20,9 +20,7 @@ function loadMermaid(): Promise<Mermaid> {
       .then(({ default: mermaid }) => {
         mermaid.initialize({
           startOnLoad: false,
-          // 'strict' makes mermaid sanitize its own SVG output (DOMPurify internally):
-          // safe label HTML like <b>/<span> is kept, scripts/handlers are stripped.
-          // This is why we can inject the returned SVG directly below without re-sanitizing.
+          // Direct SVG insertion below relies on Mermaid's strict sanitization.
           securityLevel: 'strict',
           theme: 'dark',
           themeVariables: {
@@ -59,11 +57,6 @@ interface MarkdownRendererProps {
   content: string;
 }
 
-/**
- * Renders markdown content with dark theme styling matching the existing DocsPage design.
- * Uses `marked` to parse markdown into HTML, then renders with styled container.
- * Mermaid diagrams are rendered client-side after mount.
- */
 const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({ content }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const { t } = useTranslation();
@@ -101,7 +94,6 @@ const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({ content }) => {
   useEffect(() => {
     if (!containerRef.current) return;
 
-    // Add copy buttons to all pre > code blocks (except mermaid)
     const preBlocks = containerRef.current.querySelectorAll('pre');
     preBlocks.forEach((pre) => {
       const codeEl = pre.querySelector('code');
@@ -112,7 +104,6 @@ const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({ content }) => {
         return;
       }
 
-      // Create copy button; visual styles live in docs-markdown.css
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.setAttribute('aria-label', copyLabel);
@@ -145,10 +136,7 @@ const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({ content }) => {
             const id = `mermaid-diagram-${crypto.randomUUID()}`;
             const { svg } = await mermaid.render(id, code);
             if (cancelled) return;
-            // Replace the <pre> with rendered SVG. The SVG is produced by mermaid with
-            // securityLevel:'strict' (configured in loadMermaid), which already sanitizes
-            // its output. Re-running DOMPurify over the whole SVG breaks it (namespaces,
-            // inline <style>, foreignObject labels), so we inject mermaid's trusted output.
+            // A second DOMPurify pass would break SVG namespaces, styles and labels.
             const wrapper = document.createElement('div');
             wrapper.className = 'mermaid-rendered';
             // codeql[js/xss-through-dom] -- svg is derived from user-controlled mermaid code, but mermaid

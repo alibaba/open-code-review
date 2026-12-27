@@ -4,12 +4,9 @@
 package agent
 
 import (
-	"context"
 	"fmt"
-	"os/exec"
 	"regexp"
 	"strings"
-	"time"
 
 	"github.com/alibaba/open-code-review/internal/llm"
 	"github.com/alibaba/open-code-review/internal/model"
@@ -37,8 +34,7 @@ var confirmedBlockPattern = regexp.MustCompile(
 	`(?m)^### [^\n]*Confirmed Findings[^\n]*\n\{\{confirmed_comments\}\}\n\n?`)
 
 // stripEmptyConfirmedBlock removes the confirmed-findings wrapper when no
-// round has produced confirmed comments yet (round 1). Must run before
-// ReplaceAll of {{confirmed_comments}}.
+// round has produced confirmed comments yet (round 1).
 func stripEmptyConfirmedBlock(content string) string {
 	return confirmedBlockPattern.ReplaceAllString(content, "")
 }
@@ -151,16 +147,4 @@ func reviewModeString(from, to, commit string) string {
 		return session.ReviewModeRange
 	}
 	return session.ReviewModeWorkspace
-}
-
-// detectGitBranch returns the current git branch name for the given repo, or empty string on failure.
-func detectGitBranch(ctx context.Context, repoDir string) string {
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, "git", "-C", repoDir, "rev-parse", "--abbrev-ref", "HEAD")
-	out, err := cmd.Output()
-	if err != nil || len(out) == 0 {
-		return ""
-	}
-	return strings.TrimSpace(string(out))
 }

@@ -42,8 +42,8 @@ func TestAnalysisFlags(test *testing.T) {
 		wantTo string
 	}{
 		{[]string{}, true, ""},
-		{[]string{"--analysis"}, false, ""},
-		{[]string{"--analysis", "--analysis-max-tokens-budget", "0"}, false, ""},
+		{[]string{"--analysis"}, true, ""},
+		{[]string{"--analysis", "--analysis-max-tokens-budget", "0"}, true, ""},
 		{[]string{"--analysis-max-tokens-budget", "0"}, true, ""},
 		{[]string{"--analysis", "--analysis-max-tokens-budget", "-1"}, false, ""},
 		{[]string{"--analysis-max-tokens-budget", "-1"}, false, ""},
@@ -71,22 +71,6 @@ func TestAnalysisFlags(test *testing.T) {
 	}
 }
 
-func TestWorkspaceAnalysisRejectedBeforeReview(test *testing.T) {
-	output := filepath.Join(test.TempDir(), "review.json")
-	err := runReview([]string{"--analysis", "--repo", filepath.Join(test.TempDir(), "missing"), "--output", output})
-	if err == nil {
-		test.Fatal("workspace analysis unexpectedly succeeded")
-	}
-	for _, hint := range []string{"workspace mode", "omit --analysis", "--commit", "--from"} {
-		if !strings.Contains(err.Error(), hint) {
-			test.Fatalf("missing %q in %v", hint, err)
-		}
-	}
-	if _, err := os.Stat(output); !errors.Is(err, os.ErrNotExist) {
-		test.Fatalf("unexpected output: %v", err)
-	}
-}
-
 func analysisTestContext(test *testing.T, repo string) *commonContext {
 	test.Helper()
 	cc, err := loadCommonContext(repo, "", "HEAD", 0, 1, true)
@@ -100,7 +84,7 @@ func TestAnalysisSharesReviewGitLimit(test *testing.T) {
 	repo := retryTestRepo(test)
 	cc := analysisTestContext(test, repo)
 	opts := reviewOptions{commit: "HEAD"}
-	setup, err := prepareReviewCodeTools(test.Context(), repo, opts, cc.GitRunner, nil)
+	setup, err := prepareReviewCodeTools(test.Context(), cc, opts, nil)
 	if err != nil {
 		test.Fatal(err)
 	}
@@ -128,7 +112,7 @@ func TestAnalysisUsesResolvedReviewInput(test *testing.T) {
 	repo := retryTestRepo(test)
 	cc := analysisTestContext(test, repo)
 	for _, opts := range []reviewOptions{{repoDir: repo, from: "HEAD~1", to: "HEAD"}, {repoDir: repo, commit: "HEAD"}} {
-		setup, err := prepareReviewCodeTools(test.Context(), repo, opts, nil, nil)
+		setup, err := prepareReviewCodeTools(test.Context(), cc, opts, nil)
 		if err != nil {
 			test.Fatal(err)
 		}
@@ -146,7 +130,7 @@ func TestRejectedArtifactDirectoryIsNotPublished(test *testing.T) {
 	test.Setenv("HOME", repo)
 	test.Setenv("USERPROFILE", repo)
 	opts := reviewOptions{repoDir: repo, commit: "HEAD"}
-	setup, err := prepareReviewCodeTools(test.Context(), repo, opts, nil, nil)
+	setup, err := prepareReviewCodeTools(test.Context(), analysisTestContext(test, repo), opts, nil)
 	if err != nil {
 		test.Fatal(err)
 	}

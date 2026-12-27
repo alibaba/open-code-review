@@ -87,25 +87,17 @@ func generateUUID() string {
 }
 
 func encodeRepoPath(p string) string {
-	// Handle empty or invalid input
 	if p == "" {
 		return "empty"
 	}
 
 	vol := filepath.VolumeName(p)
 	p = p[len(vol):]
-
-	// Trim leading path separators
 	p = strings.TrimLeft(p, "/\\")
-
-	// Replace separators with -
 	p = strings.ReplaceAll(p, "/", "-")
 	p = strings.ReplaceAll(p, "\\", "-")
-
-	// Replace colons (from Windows drive letters)
 	vol = strings.ReplaceAll(vol, ":", "_")
 
-	// Handle edge case where path was only separators or volume name
 	result := vol + p
 	if result == "" {
 		return "empty"
@@ -293,7 +285,7 @@ func (jw *jsonlWriter) WriteLLMRequest(filePath string, taskType TaskType, reque
 }
 
 // WriteLLMResponse writes a response entry with model, content, reasoning, tool calls, and usage.
-func (jw *jsonlWriter) WriteLLMResponse(filePath string, taskType TaskType, content, reasoningContent string, toolCalls []map[string]any, model string, usage TokenUsage, duration time.Duration, nativePayload any) string {
+func (jw *jsonlWriter) WriteLLMResponse(filePath string, taskType TaskType, requestNo int, content, reasoningContent string, toolCalls []map[string]any, model string, usage TokenUsage, duration time.Duration, nativePayload any) string {
 	uuid := generateUUID()
 
 	jw.mu.Lock()
@@ -302,6 +294,7 @@ func (jw *jsonlWriter) WriteLLMResponse(filePath string, taskType TaskType, cont
 		"uuid":        uuid,
 		"parentUuid":  jw.lastUUID,
 		"type":        "llm_response",
+		"request_no":  requestNo,
 		"sessionId":   jw.sessionID,
 		"timestamp":   time.Now().UTC().Format(time.RFC3339),
 		"filePath":    filePath,

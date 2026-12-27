@@ -31,6 +31,8 @@ const (
 	sarifFingerprintKey = "ocrFinding/v1"
 )
 
+var sarifLiteralBraces = strings.NewReplacer("{", "{{", "}", "}}")
+
 type sarifReport struct {
 	Schema  string     `json:"$schema"`
 	Version string     `json:"version"`
@@ -314,6 +316,10 @@ func sarifFingerprints(c model.LlmComment, category string) map[string]string {
 func sarifInvocationFromRun(warnings []agent.AgentWarning, manifest *session.RunManifest, findings int) sarifInvocation {
 	inv := sarifInvocation{
 		ExecutionSuccessful: !reviewManifestRequiresNonZeroExit(manifest),
+	}
+	for _, message := range snapshotOmissionMessages(manifest) {
+		message = sarifLiteralBraces.Replace(message)
+		inv.ToolExecutionNotifications = append(inv.ToolExecutionNotifications, sarifNotification{Level: "warning", Message: sarifMessage{Text: message}})
 	}
 
 	// When the run is non-complete, add a notification with the manifest

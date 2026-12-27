@@ -2,11 +2,14 @@
 // Copyright 2026 alibaba/open-code-review Contributors
 
 import { describe, it, expect, vi } from 'vitest';
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { LanguageProvider } from '../i18n';
 import HeroSection from './HeroSection';
+
+const shader = vi.hoisted(() => vi.fn(() => null));
+vi.mock('./ColorBends', () => ({ default: shader }));
 
 function renderHero() {
   return render(
@@ -24,6 +27,29 @@ const panel = () => document.getElementById('install-more-panel');
 const trigger = () => screen.getByRole('button', { name: /More|Windows/i });
 
 describe('HeroSection install channels', () => {
+  it('keeps the fallback and installation controls when WebGL is unavailable', async () => {
+    const failure = new Error('WebGL unavailable');
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const onError = (event: ErrorEvent) => {
+      if (event.error === failure) event.preventDefault();
+    };
+    window.addEventListener('error', onError);
+    shader.mockImplementation(() => { throw failure; });
+    try {
+      const { container } = renderHero();
+      await waitFor(() => expect(log).toHaveBeenCalledWith(
+        'ErrorBoundary caught an error:', failure, expect.anything(),
+      ));
+      expect(container.querySelector('[style*="radial-gradient"]')).toBeInTheDocument();
+      await userEvent.setup().click(screen.getByRole('button', { name: 'Homebrew' }));
+      expect(screen.getByText('brew install open-code-review')).toBeVisible();
+    } finally {
+      shader.mockReset();
+      window.removeEventListener('error', onError);
+      log.mockRestore();
+    }
+  });
+
   it('starts on the first channel with the panel closed', () => {
     renderHero();
     expect(screen.getByText('npm i -g @alibaba-group/open-code-review')).toBeTruthy();

@@ -110,6 +110,7 @@ func TestRunFlushesTelemetryOnError(t *testing.T) {
 		"OCR_TEST_RUN_ERROR=1",
 		"OCR_ENABLE_TELEMETRY=1",
 		"OTEL_EXPORTER_OTLP_ENDPOINT=",
+		"OTEL_METRICS_EXPORTER=",
 		"HOME="+home,
 		"USERPROFILE="+home,
 	)

@@ -54,9 +54,9 @@ Beceriyi `/open-code-review` ile açıkça belirtin veya görevi anlatın; Copil
 
 | İsteğiniz | Becerinin çalıştırdığı komut |
 | --- | --- |
-| “değişikliklerimi incele” | `ocr review --audience agent` (hazırlanmış, hazırlanmamış, izlenmeyen) |
+| “değişikliklerimi incele” | `ocr review --audience agent --analysis --format json` (hazırlanmış, hazırlanmamış, izlenmeyen) |
 | `42` | `python3 "$SKILL_DIR/scripts/review_pr.py" 42` |
-| “abc123 commit'ini incele” | `ocr review --commit abc123` |
+| “abc123 commit'ini incele” | `ocr review --audience agent --commit abc123 --analysis --format json` |
 
 Beceri, `ocr` aracını kendi yapılandırılmış modeliyle çalıştırır ve bulguları önem derecesine göre gruplandırır. `ocr` için ayrı LLM yapılandırmak istemiyorsanız [görev devri modunu](../delegate/) kullanın: modeli ana ajan (Copilot) sağlar; `ocr` yalnızca dosyaları seçer ve kuralları çözümler.
 

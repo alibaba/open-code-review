@@ -24,6 +24,9 @@ export interface BenchmarkRow {
 
 export interface BenchmarkEdition {
   id: string;
+  judge_model: string;
+  judge_prompt: 'default' | 'custom';
+  judge_parameters: 'default' | 'custom';
   references: number | null;
   defaultSource: Pick<BenchmarkRow, 'source' | 'source_version'> | null;
   rows: BenchmarkRow[];

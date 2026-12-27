@@ -9,10 +9,7 @@ import (
 	"testing"
 )
 
-// End-to-end coverage of #928: `--audience human --format json` used to run
-// completely silent because the json format discarded stdout outright, ignoring
-// the audience. Progress now goes to stderr so the human sees the run live
-// while stdout stays a single parseable document.
+// Human progress must remain visible without contaminating JSON on stdout.
 
 // runReviewWithAudience drives a full review through runReview and returns
 // (stdout, stderr, error) so both halves of the contract can be asserted at

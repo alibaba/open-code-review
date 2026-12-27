@@ -20,6 +20,16 @@ func PrepareInput(ctx context.Context, input Input) (Input, error) {
 	if err != nil {
 		return input, err
 	}
+	if input.Snapshot != nil {
+		input.Diffs = input.Snapshot.Patches()
+		for index := range input.Diffs {
+			change := &input.Diffs[index]
+			if !code.allowsChange(*change) || change.IsBinary {
+				change.Diff = ""
+			}
+		}
+		return input, ctx.Err()
+	}
 	runner := code.runner
 	baseArgs := []string{"--no-optional-locks", "-c", "core.quotepath=false", "--attr-source=" + input.Resolution.ResolvedHead}
 	if input.Resolution.BaseIsEmpty {
@@ -62,7 +72,7 @@ func PrepareInput(ctx context.Context, input Input) (Input, error) {
 	var pathGroups [][]string
 	var renameGroups [][]string
 	for index, changed := range changes {
-		if (!changed.IsNew && !code.allowed["old"][changed.OldPath]) || (!changed.IsDeleted && !code.allowed["new"][changed.NewPath]) {
+		if !code.allowsChange(changed) {
 			excluded[index] = true
 			continue
 		}

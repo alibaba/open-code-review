@@ -6,6 +6,7 @@ package session
 import (
 	"bufio"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -78,7 +79,6 @@ func TestEncodeRepoPath(t *testing.T) {
 		},
 	}
 
-	// Add platform-specific test cases
 	if runtime.GOOS == "windows" {
 		tests = append(tests, []struct {
 			name     string
@@ -372,6 +372,41 @@ func TestFinalizeSurfacesWriteError(t *testing.T) {
 	}
 }
 
+func TestCloseUnfinishedBeforeFinalize(test *testing.T) {
+	test.Setenv("OCR_HOME", test.TempDir())
+	repoDir := test.TempDir()
+	history := New(repoDir, "main", "test-model", SessionOptions{ReviewMode: ReviewModeFullScan})
+	if history.persist == nil || history.persist.file == nil || history.persist.lockFile == nil {
+		test.Fatal("expected an open session file and liveness lock")
+	}
+	journal, lock := history.persist.file, history.persist.lockFile
+
+	history.CloseUnfinished()
+	for _, handle := range []*os.File{journal, lock} {
+		if err := handle.Close(); !errors.Is(err, os.ErrClosed) {
+			test.Errorf("Close(%s) after CloseUnfinished = %v, want os.ErrClosed", handle.Name(), err)
+		}
+	}
+	if err := history.Finalize(); err != nil {
+		test.Fatalf("Finalize after CloseUnfinished: %v", err)
+	}
+	if !history.EndTime.IsZero() {
+		test.Errorf("unfinished session has end time %v", history.EndTime)
+	}
+	summary, err := LoadSummary(repoDir, history.SessionID)
+	if err != nil {
+		test.Fatal(err)
+	}
+	if summary.Running || !summary.Aborted {
+		test.Errorf("running=%t aborted=%t, want false and true", summary.Running, summary.Aborted)
+	}
+	for _, record := range readJSONLRecords(test, journal.Name()) {
+		if record["type"] == "session_end" {
+			test.Fatal("Finalize wrote session_end after CloseUnfinished")
+		}
+	}
+}
+
 // TestFinalizeReplaysWriteErrorOnEveryCall verifies that every call observes the
 // cached write error instead of a later call falsely reporting success.
 func TestFinalizeReplaysWriteErrorOnEveryCall(t *testing.T) {
@@ -386,8 +421,9 @@ func TestFinalizeReplaysWriteErrorOnEveryCall(t *testing.T) {
 	}
 
 	err1 := sh.Finalize()
+	sh.CloseUnfinished()
 	err2 := sh.Finalize()
-	if err1 == nil || err2 == nil {
+	if err1 == nil || err2 != err1 {
 		t.Fatalf("every Finalize call must replay the write failure; got err1=%v err2=%v", err1, err2)
 	}
 }
@@ -401,6 +437,7 @@ func TestFinalizeWritesSessionEndExactlyOnce(t *testing.T) {
 	if err := sh.Finalize(); err != nil {
 		t.Fatalf("first finalize: %v", err)
 	}
+	sh.CloseUnfinished()
 	if err := sh.Finalize(); err != nil {
 		t.Fatalf("second finalize: %v", err)
 	}

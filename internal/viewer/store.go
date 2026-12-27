@@ -17,6 +17,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -330,10 +331,7 @@ type GroupingFileRef struct {
 
 // GroupingGroupView is one semantic group as shown in the viewer: the model's
 // label plus its files resolved back to paths. It represents the grouping LLM
-// call's *proposed* partition — the record this card holds. The final partition
-// the reviewer actually used can differ, because enforceMaxFilesPerGroup and
-// enforceGroupTokenBudget may re-split it afterwards; that is not part of this
-// record (it surfaces only in the CLI `--format json` "groups" field).
+// call's *proposed* partition — the record this card holds.
 type GroupingGroupView struct {
 	Label string
 	Files []GroupingFileRef
@@ -345,7 +343,7 @@ type GroupingGroupView struct {
 // "STATUS   path (+N/-M)" shape (internal/agent/grouping.go, agent/agent.go);
 // TestBuildGroupingIndex guards that coupling. The trailing "(+N/-M)" anchors
 // the path capture so a path with spaces still resolves.
-var groupingFileListRe = regexp.MustCompile(`(?m)^\[(\d+)\]\s+\S+\s+(.+?)\s+\(\+\d+/-\d+\)\s*$`)
+var groupingFileListRe = regexp.MustCompile(`(?m)^\[(\d+)\][ \t]+\S+[ \t]+(.+?)[ \t]+\(\+\d+/-\d+\)[ \t]*\r?$`)
 
 // buildGroupingIndex scans the grouping request messages for the numbered file
 // list and returns an index→path map. reqMessages is the raw JSONL value
@@ -362,11 +360,7 @@ func buildGroupingIndex(reqMessages any) map[int]string {
 		if !ok {
 			continue
 		}
-		// Only the user message carries the actual file list. Scanning the system
-		// prompt too would let its worked example (grouping_task_system.md's
-		// "[0] MODIFIED path ...") — which users can reword onto its own line —
-		// seed a bogus index→path entry that silently mislabels an out-of-range
-		// index instead of showing it as "#idx".
+		// Examples in custom system prompts must not override the actual file list.
 		if role, _ := mm["role"].(string); role != "user" {
 			continue
 		}
@@ -395,12 +389,7 @@ type groupingResponseView struct {
 	Files []int  `json:"files"`
 }
 
-// parseGroupingGroups parses the grouping LLM response into label + integer
-// indices. It mirrors parseGroupingResponse's one-shot Unmarshal and
-// markdown-fence stripping. ok is false when the content is not the index-shaped
-// JSON — a parse failure, or (notably) a session recorded before the index
-// switch whose "files" held path strings; the caller then keeps showing the raw
-// response, which for those older sessions is already the readable path form.
+// parseGroupingGroups reads historical sessions recorded before tool submission.
 func parseGroupingGroups(content string) (groups []groupingResponseView, ok bool) {
 	content = strings.TrimSpace(content)
 	if strings.HasPrefix(content, "```") {
@@ -426,8 +415,20 @@ func groupingView(card *TaskCard) []GroupingGroupView {
 	if card == nil {
 		return nil
 	}
-	groups, ok := parseGroupingGroups(card.ResponseContent)
-	if !ok {
+	var groups []groupingResponseView
+	switch {
+	case len(card.ToolCalls) == 0:
+		groups, _ = parseGroupingGroups(card.ResponseContent)
+	case len(card.ToolCalls) == 1 && card.ToolCalls[0].Name == "submit_review_groups":
+		var submission struct {
+			Groups []groupingResponseView `json:"groups"`
+		}
+		if json.Unmarshal([]byte(card.ToolCalls[0].Arguments), &submission) != nil {
+			return nil
+		}
+		groups = submission.Groups
+	}
+	if len(groups) == 0 {
 		return nil
 	}
 	index := buildGroupingIndex(card.RequestMessages)
@@ -498,6 +499,25 @@ func readSession(reader io.Reader, sessionID string) (*ViewSession, error) {
 	vs.Summary.Aborted = true
 	fileIndex := make(map[string]*FileGroup)
 	markOccurrences := make(map[string]int)
+	type requestKey struct {
+		file string
+		task TaskType
+		no   int
+	}
+	pending := make(map[requestKey]*TaskCard)
+	// A later numbered result can displace a provisional legacy match.
+	legacy := make(map[*TaskCard][]*TaskCard)
+	matchLegacy := func(key requestKey, cards []*TaskCard) *TaskCard {
+		for i, card := range slices.Backward(cards) {
+			key.no = card.RequestNo
+			if _, matched := legacy[card]; !matched && pending[key] == card {
+				// Only earlier requests can take this result if it is displaced.
+				legacy[card] = cards[:i]
+				return card
+			}
+		}
+		return nil
+	}
 
 	readErr := readJSONLLines(reader, func(line []byte) {
 		var header struct {
@@ -525,6 +545,7 @@ func readSession(reader io.Reader, sessionID string) (*ViewSession, error) {
 			}
 			group.Tasks[header.TaskType] = append(group.Tasks[header.TaskType], card)
 			vs.requests = append(vs.requests, card)
+			pending[requestKey{header.FilePath, header.TaskType, header.RequestNo}] = card
 			return
 		}
 		var rec map[string]any
@@ -535,92 +556,77 @@ func readSession(reader io.Reader, sessionID string) (*ViewSession, error) {
 		case "session_start":
 			applySessionStart(&vs.Summary, rec)
 
-		case "llm_response":
-			fp, _ := rec["filePath"].(string)
-			content, _ := rec["content"].(string)
-			reasoning, _ := rec["reasoning_content"].(string)
-			durationMs := int64(0)
-			if d, ok := rec["duration_ms"].(float64); ok {
-				durationMs = int64(d)
+		case "llm_response", "llm_error":
+			errText, _ := rec["error"].(string)
+			if header.Type == "llm_error" && strings.TrimSpace(errText) == "" {
+				return
 			}
-			model, _ := rec["model"].(string)
-			errStr, _ := rec["error"].(string)
-
-			promptTok := 0
-			completionTok := 0
-			cacheReadTok := 0
-			cacheWriteTok := 0
+			key := requestKey{header.FilePath, header.TaskType, header.RequestNo}
+			card := pending[key]
+			if _, numbered := rec["request_no"]; !numbered {
+				group := fileIndex[key.file]
+				if group == nil {
+					return
+				}
+				card = matchLegacy(key, group.Tasks[key.task])
+				if card == nil {
+					return
+				}
+			} else {
+				if key.no <= 0 || card == nil {
+					return
+				}
+				delete(pending, key)
+				if earlier, matched := legacy[card]; matched {
+					delete(legacy, card)
+					if prev := matchLegacy(key, earlier); prev != nil {
+						no, messages := prev.RequestNo, prev.RequestMessages
+						*prev = *card
+						prev.RequestNo, prev.RequestMessages = no, messages
+					}
+					*card = TaskCard{TaskType: card.TaskType, RequestNo: card.RequestNo, RequestMessages: card.RequestMessages}
+				}
+			}
+			card.Error = errText
+			if d, ok := rec["duration_ms"].(float64); ok {
+				card.DurationMs = int64(d)
+			}
+			if header.Type == "llm_error" {
+				return
+			}
+			card.ResponseContent, _ = rec["content"].(string)
+			card.ReasoningContent, _ = rec["reasoning_content"].(string)
+			card.Model, _ = rec["model"].(string)
 			if usage, ok := rec["usage"].(map[string]any); ok {
 				if v, ok := usage["prompt_tokens"].(float64); ok {
-					promptTok = int(v)
+					card.PromptTokens = int(v)
 				}
 				if v, ok := usage["completion_tokens"].(float64); ok {
-					completionTok = int(v)
+					card.CompletionTokens = int(v)
 				}
 				if v, ok := usage["cache_read_tokens"].(float64); ok {
-					cacheReadTok = int(v)
+					card.CacheReadTokens = int(v)
 				}
 				if v, ok := usage["cache_write_tokens"].(float64); ok {
-					cacheWriteTok = int(v)
+					card.CacheWriteTokens = int(v)
 				}
 			}
 
-			tt, _ := rec["taskType"].(string)
-			fg := fileIndex[fp]
-			if fg != nil {
-				cards := fg.Tasks[TaskType(tt)]
-				if len(cards) > 0 && cards[len(cards)-1].ResponseContent == "" {
-					card := cards[len(cards)-1]
-					card.ResponseContent = content
-					card.ReasoningContent = reasoning
-					card.DurationMs = durationMs
-					card.Model = model
-					card.Error = errStr
-					card.PromptTokens = promptTok
-					card.CompletionTokens = completionTok
-					card.CacheReadTokens = cacheReadTok
-					card.CacheWriteTokens = cacheWriteTok
-				}
-			}
-
-			// Also attach tool_calls to the same card
-			if tcs, ok := rec["tool_calls"].([]any); ok && fg != nil {
-				tt, _ := rec["taskType"].(string)
-				cards := fg.Tasks[TaskType(tt)]
-				if len(cards) > 0 {
-					card := cards[len(cards)-1]
-					for _, tc := range tcs {
-						if tm, ok := tc.(map[string]any); ok {
-							name, _ := tm["name"].(string)
-							args, _ := tm["arguments"].(string)
-							info := ToolCallInfo{Name: name, Arguments: args}
-							if name == "task_done" {
-								info.Ok = taskDoneSucceeded(args)
-							} else if name == "report_incorrect_comments" || name == "approve_all_comments" {
-								info.Ok = true
-							}
-							card.ToolCalls = append(card.ToolCalls, info)
+			if tcs, ok := rec["tool_calls"].([]any); ok {
+				for _, tc := range tcs {
+					if tm, ok := tc.(map[string]any); ok {
+						name, _ := tm["name"].(string)
+						args, _ := tm["arguments"].(string)
+						info := ToolCallInfo{Name: name, Arguments: args}
+						if name == "task_done" {
+							info.Ok = taskDoneSucceeded(args)
+						} else if card.TaskType == GroupingTask && name == "submit_review_groups" {
+							info.Ok = true
+						} else if name == "report_incorrect_comments" || name == "approve_all_comments" {
+							info.Ok = true
 						}
+						card.ToolCalls = append(card.ToolCalls, info)
 					}
-				}
-			}
-
-		case "llm_error":
-			fp, _ := rec["filePath"].(string)
-			tt, _ := rec["taskType"].(string)
-			errStr, _ := rec["error"].(string)
-			durationMs := int64(0)
-			if d, ok := rec["duration_ms"].(float64); ok {
-				durationMs = int64(d)
-			}
-
-			fg := fileIndex[fp]
-			if fg != nil {
-				cards := fg.Tasks[TaskType(tt)]
-				if len(cards) > 0 && cards[len(cards)-1].Error == "" {
-					card := cards[len(cards)-1]
-					card.Error = errStr
-					card.DurationMs = durationMs
 				}
 			}
 

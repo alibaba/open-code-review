@@ -55,6 +55,51 @@ const (
 	matlabSource = "function y = main(x)\n  y = x + 1;\nend\n"
 )
 
+func TestSnapshotFreezesProjectRulesAndExternalLayers(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("OCR_HOME", home)
+	writeFile(t, home, "rule.json", `{"rules":[{"path":"*.txt","rule":"startup global"}]}`)
+	const projectPath = ".opencodereview/rule.json"
+	dir, head := initRepo(t, map[string]string{
+		projectPath:   `{"exclude":["pinned.go"],"rules":[{"path":"*.go","rule":"rules/go.md"}]}`,
+		"rules/go.md": "  pinned rule  \n",
+	})
+	initial, filter, err := NewResolver(dir, "", ResolverOptions{StrictProjectRules: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, home, "rule.json", "invalid after startup")
+	writeFile(t, dir, projectPath, "invalid after startup")
+	writeFile(t, dir, "rules/go.md", "edited rule")
+	bound := initial.WithWorkspaceSnapshot(head, gitcmd.New(1))
+	if filter == nil || !filter.IsUserExcluded("pinned.go") || bound.Resolve("file.go") != "  pinned rule  " || bound.Resolve("file.txt") != "startup global" {
+		t.Fatalf("snapshot binding mixed rule sources: %+v, %q, %q", filter, bound.Resolve("file.go"), bound.Resolve("file.txt"))
+	}
+}
+
+func TestStartupRuleReferences(t *testing.T) {
+	dir, _ := initRepo(t, map[string]string{
+		"text/rule.md": "from snapshot", "text/large.md": strings.Repeat("a", maxRuleFileSize+1),
+	})
+	root := canonicalRoot(t, dir)
+	for _, name := range []string{"text", "text/large.md", "text/missing.md", "text/rule.md/child"} {
+		if _, err := readRuleReference(name, dir, root); err == nil {
+			t.Errorf("unexpected rule file: %s", name)
+		}
+	}
+	content, err := readRuleReference(filepath.Join(dir, "text", "rule.md"), dir, root)
+	if err != nil || content != "from snapshot" {
+		t.Fatalf("absolute in-repo rule: %q, %v", content, err)
+	}
+	if err := os.Symlink("../text/rule.md", filepath.Join(dir, "text", "linked.md")); err != nil {
+		t.Skipf("symlink unavailable: %v", err)
+	}
+	content, err = readRuleReference("text/linked.md", dir, root)
+	if err != nil || content != "from snapshot" {
+		t.Fatalf("relative in-repo rule link: %q, %v", content, err)
+	}
+}
+
 // objcRuleText is the exact text a sniffed .m file must resolve to. Assert on
 // identity rather than on wording: objc.md currently ships as a placeholder
 // copy of default.md, so any substring check would be testing the placeholder.

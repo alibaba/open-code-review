@@ -57,6 +57,8 @@ Gitのdiffを読み取り、変更されたファイルをツール利用機能�
 
 コードレビューの品質評価には [AACR-Bench](https://open-codereview.ai/benchmark) を使用しています。対象は、さまざまなプログラミング言語を使うオープンソースプロジェクトの実際のプルリクエストです。データセットには、開発者が書いたレビューコメントと複数の AI モデルが生成したレビューコメントを、ともにクリーニングしたうえで収録しています。不具合のアノテーションは、経験豊富なエンジニアが相互に検証しています。
 
+AACR-Bench v2.1 では、判定モデルに **Claude Sonnet 5.5** を採用し、AACR-Bench のデフォルトのプロンプトとパラメータを使用しています。各バージョンの評価の詳細は[ランキング](https://open-codereview.ai/benchmark)をご覧ください。
+
 <a href="https://huggingface.co/datasets/Alibaba-Aone/aacr-bench"><img src="https://huggingface.co/favicon.ico" alt="Hugging Face" width="20" height="20" /> Hugging FaceでAACR-Benchデータセットを見る</a>。
 
 | 指標 | 測定内容 | 重要性 |
@@ -205,6 +207,8 @@ ocr review --format json --output result.json
 ocr delegate preview
 ocr delegate rule src/main.go src/handler.go
 ```
+
+`ocr session list` は終了したセッションをキャッシュします。キャッシュの無効化に必要な変更をすべて検出できるとは限りません。大きなログファイルの途中だけを編集し、ファイル識別子、サイズ、タイムスタンプ、先頭と末尾のサンプル部分が変わらなかった場合、一覧に古い要約が表示されることがあります。リポジトリのセッションディレクトリから `.ocr-list-v1.cache` を削除すると、次に一覧を表示したときにキャッシュが再構築されます。
 
 ## ドキュメント
 

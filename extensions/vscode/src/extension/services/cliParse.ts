@@ -12,9 +12,6 @@ export function buildReviewArgs(opts: CliRunOptions): string[] {
     if (opts.commit) args.push('--commit', opts.commit);
   }
   args.push('--format', 'json');
-  // Send JSON results to stdout and progress logs to stderr for live display in the extension.
-  // TODO: Enable when a CLI release supports --progress-stderr (the installed version does not recognize it).
-  // args.push('--progress-stderr');
   if (opts.customPrompt && opts.customPrompt.trim()) {
     args.push('--background', opts.customPrompt.trim());
   }

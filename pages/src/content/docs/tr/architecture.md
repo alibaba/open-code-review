@@ -14,7 +14,7 @@ flowchart TD
     B["<b>başlatma</b><br/><span style='font-size:0.85em'>LLM uç noktasını çözümle (ayar → ortam → rc dosyaları)<br/>Şablonu, araç kaydını ve sistem kurallarını yükle</span>"]
     C["<b>fark sağlayıcısı</b><br/><span style='font-size:0.85em'>git diff / ls-files / show — []model.Diff üret<br/>Kipler: Çalışma alanı · Commit · Aralık</span>"]
     D["<b>filtre ve kurallar</b><br/><span style='font-size:0.85em'>6 aşamalı filtre (selection.go) — ikili dosyaları, gizli dosya yollarını,<br/>dışlanan yolları ve desteklenmeyen uzantıları ele. Dosya kuralını seç.</span>"]
-    D2["<b>anlamsal gruplama</b><br/><span style='font-size:0.85em'>Dosya üst verileriyle tek LLM çağrısı — ilişkili<br/>dosyaları grupla (grup başına en fazla 10)</span>"]
+    D2["<b>Anlamsal dosya gruplama</b><br/><span style='font-size:0.85em'>Yerel gruplama veya fark ipuçlarıyla tek LLM isteği<br/>Grup başına en fazla 10 dosya</span>"]
     E["<b>alt görev dağıtımı</b><br/><span style='font-size:0.85em'>Grupları paralel çalıştır (concurrency=N):<br/>Plan (isteğe bağlı) → Ana döngü × turlar → Yorumlar</span>"]
     F["<b>çıktı yazıcısı</b><br/><span style='font-size:0.85em'>Senkron satır belirleme ve yorum filtresi;<br/>--format / --audience seçimine göre metin veya JSON.</span>"]
 
@@ -66,17 +66,11 @@ Token harcamadan tüm filtre sonucunu görmek için `ocr review --preview` çal�
 
 ## Anlamsal dosya gruplama {#semantic-file-grouping}
 
-Filtreyi geçen dosyalar tek tek incelenmez. Görev dağıtımından önce [`grouping.go`](https://github.com/alibaba/open-code-review/blob/main/internal/agent/grouping.go) içindeki `groupDiffs`, yalnızca dosya **üst verilerini** taşıyan tek bir `GROUPING_TASK` LLM çağrısı yapar: yol, durum (`ADDED` / `MODIFIED` / `DELETED` / `RENAMED`) ve ekleme/silme sayıları. Fark içeriği gönderilmez. Model, `{label, files}` nesnelerinden oluşan JSON dizisi döndürür. Her grup ortak bir konuşmada incelenir; böylece ajan ilişkili değişiklikleri birlikte değerlendirebilir (işleyici + servis + test veya yeniden adlandırma ve çağrı noktaları gibi).
+`groupDiffs` tek dosyayı doğrudan incelemeye gönderir. Birden fazla dosya varsa OCR, dosya yollarını ve diff içeriğini kullanarak uygulama ve test çiftlerini, eşleşen başlık ve kaynak dosyalarını, açık dosya başvurularını ve birden çok dosyada değişen tanımlayıcıları belirler.
 
-Üç koruma uygulanır:
+OCR varsayılan olarak 2–3 dosyayı yerel olarak gruplar. Eklenen ve silinen satırların toplamı 200’den azsa dosyalar genellikle birlikte incelenir. 200 satır ve üzerinde güçlü bağı olan dosyalar birlikte, diğerleri ayrı ayrı incelenir. En az 4 dosya varsa ve gruplama belirsizse `GROUPING_TASK` numaralı dosya listesinin tamamını ve isteğe bağlı değişiklik ipuçlarını tek istekte gönderebilir. Yama metni gönderilmez.
 
-| Koruma | Etkisi |
-| --- | --- |
-| `maxFilesPerGroup = 10` | Büyük gruplar 10 dosyalık parçalara bölünür. |
-| Token bütçesi | Birleşik farkları istem sınırını aşan grup, tek dosyalı gruplara ayrılır. |
-| Kapsama | Modelin gruba atamadığı her dosya kendi grubuna yerleştirilir. |
-
-Gruplama, doğruluk için zorunlu bir aşama değil, mümkün olduğunda uygulanan bir iyileştirmedir. Başarısız, boş veya ayrıştırılamayan yanıtta uyarı kaydedilir ve önceki davranış olan dosya başına bir grup düzenine dönülür. Gruplama sonucu JSON çıktısında da yer alır.
+Model `submit_review_groups` aracını bir kez çağırır. Hata olursa yerel gruplar kullanılır. Her dosya yalnızca bir gruba aittir. `groupingAnalysis.validate` öneriyi yalnızca 10 dosya sınırı veya tahmini istem bütçesi aşılırsa böler.
 
 ## Grup başına alt görev: planlama ve ana döngü {#per-group-subtask-plan-main}
 
@@ -86,17 +80,7 @@ Alt görev en fazla **iki aşamadan** oluşur:
 
 ### 1. aşama — Planlama (isteğe bağlı) {#phase-1-plan-optional}
 
-Planlama aşamasını, iki eşiği birlikte değerlendiren `Template.PlanRequired` belirler:
-
-```go
-// PLAN_MODE_LINE_THRESHOLD = 50, PLAN_MODE_GROUP_LINE_THRESHOLD = 100
-if maxFileChanged >= PlanModeLineThreshold           { plan }  // one big rewrite
-if fileCount >= 2 && total >= PlanModeGroupLineThreshold { plan }  // several moderate files
-```
-
-Dosya eşiği tek büyük yeniden yazımı; grup eşiği, birlikte ele alındığında yapılandırılmış yönlendirme gerektiren orta büyüklükteki dosyaları yakalar. Çok dosyalı gruplarda planlamanın koşulsuz çalışmaması için grup eşiği daha yüksektir.
-
-Küçük değişikliklerde planlama yalnızca gecikme eklediğinden sessizce atlanır ve ana döngü başlar. Diğer durumlarda OCR **tek** bir `PLAN_TASK` LLM çağrısı yapar. `Tools` alanı gönderilmez, dolayısıyla model planlama sırasında araç çağıramaz. Salt okunur araç alt kümesi (`code_search`, `file_read`, `file_read_diff`, `file_find`; `task_template.json` içindeki `PLAN_TASK.tool_references` ile seçilir), modelin sonraki aşamada nelerin kullanılabileceğini bilmesi için `{{plan_tools}}` yer tutucusuna `formatToolDefs` tarafından düz metin olarak eklenir. Dönen kontrol listesi, ana istemde `{{plan_guidance}}` olur.
+İnceleme planlaması varsayılan olarak kapalıdır. `ocr review --plan` kullanıldığında OCR, planlama gerekip gerekmediğine her grup için ayrı ayrı karar verir. Bu seçenek yalnızca geçerli çalıştırma için uygulanır.
 
 ### 2. aşama — Ana döngü {#phase-2-main-loop}
 
@@ -196,7 +180,7 @@ if countMessagesTokens(messages) > tokenLimit {
 
 Bu kontrol, çok büyük farkları (otomatik üretilmiş kilit dosyaları, binlerce satırlık yeniden düzenlemeler) istek maliyeti oluşmadan yakalar. Atlanan grup stdout üzerinde işlemi durdurmayan uyarı olarak bildirilir ve JSON `warnings` dizisine eklenir.
 
-İkinci kontrol `selectFiles` içinde çalışır: farkın kendisi `MAX_TOKENS` değerinin %80'ini aşarsa gruplama ve görev dağıtımından önce `too_large` olarak dışlanır. Üçüncü koruma gruplama içindedir; yukarıdaki `enforceGroupTokenBudget` açıklamasına bakın.
+İkinci kontrol `selectFiles` içinde çalışır: farkın kendisi `MAX_TOKENS` değerinin %80'ini aşarsa gruplama ve görev dağıtımından önce `too_large` olarak dışlanır. Üçüncü koruma gruplama içindedir; yukarıdaki `groupingAnalysis.validate` açıklamasına bakın.
 
 ## Şablon ve yer tutucular {#the-template-placeholders}
 
@@ -223,7 +207,7 @@ Her istem, şablon dizinindeki `.md` dosyalarını gösteren `{role, prompt_file
 | `{{plan_tools}}` | `formatToolDefs` tarafından düz metne dönüştürülen planlama araçları; `PLAN_TASK` sistem isteminde kullanılır. |
 | `{{requirement_background}}` | `--background` veya `--background-file` ile sağlanan bağlam; dosya önceliklidir. |
 | `{{current_system_date_time}}` | Çalıştırmanın yerel tarih ve saati; `YYYY-MM-DD HH:MM`, saniye ve saat dilimi olmadan. |
-| `{{file_list}}` | Yalnızca gruplamada: dosya yolu, durum ve `+/-` sayıları. |
+| `{{file_list}}` | Numaralı yollar, durum ve `+/-` satır sayıları. İsteğe bağlı ipuçları dosya ilişkilerini, sembol adlarını ve yapılandırma anahtarlarını içerir, değerlerini içermez. |
 | `{{context}}` | Yalnızca sıkıştırmada: özetlenecek XML mesajları. |
 | `{{path}}` | `REVIEW_FILTER_TASK` için grup anahtarı; sıralı yolların virgülle birleşimi. |
 | `{{comments}}` | `REVIEW_FILTER_TASK` için biriken yorumlar (JSON). |

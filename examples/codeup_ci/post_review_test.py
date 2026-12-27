@@ -77,8 +77,24 @@ class RunOcrReviewTests(unittest.TestCase):
 
 class FormatSummaryCommentTests(unittest.TestCase):
     def test_no_issues(self):
-        comment = pr.format_summary_comment({"comments": []})
-        self.assertIn("No issues found", comment)
+        for review in ([], {"comments": []}, {"results": []}, {"issues": []},
+                       {"status": "success", "comments": []},
+                       {"status": "complete", "comments": None}):
+            with self.subTest(review=review):
+                self.assertIn("No issues found", pr.format_summary_comment(review))
+
+    def test_non_success_keeps_status_message_and_available_findings(self):
+        for status in ("partial", "skipped", "failed", "completed_with_errors",
+                       "completed_with_warnings", "new_status"):
+            for comments in ([], [{"path": "a.py", "content": "finding text"}]):
+                with self.subTest(status=status, comments=comments):
+                    comment = pr.format_summary_comment({
+                        "status": status, "message": "CLI detail", "comments": comments,
+                    })
+                    self.assertNotIn("No issues found", comment)
+                    self.assertIn(status, comment)
+                    self.assertIn("CLI detail", comment)
+                    self.assertEqual("finding text" in comment, bool(comments))
 
     def test_accepts_bare_list_shape(self):
         comment = pr.format_summary_comment(
@@ -133,9 +149,19 @@ class FormatSummaryCommentTests(unittest.TestCase):
         self.assertIn("f0.py", comment)
         self.assertNotIn("f4.py", comment)
 
-    def test_unknown_top_level_shape_treated_as_no_comments(self):
-        comment = pr.format_summary_comment({"unexpected": "shape"})
-        self.assertIn("No issues found", comment)
+    def test_inconclusive_output_never_claims_a_clean_review(self):
+        for review in ({"unexpected": "shape"}, {"comments": "bad"}, [None],
+                       {"comments": [], "summary": []}, {"comments": [], "manifest": []},
+                       {"status": "skipped"}, {"comments": [], "warnings": ["limit"]},
+                       {"comments": [], "summary": {"budget_exceeded": True}},
+                       {"comments": [], "summary": {"comments": 1}},
+                       {"comments": [], "manifest": {"terminal_state": "partial"}},
+                       {"comments": [], "status": "success", "review_status": "failed"}):
+            with self.subTest(review=review):
+                comment = pr.format_summary_comment(review)
+                self.assertTrue(comment)
+                self.assertNotIn("No issues found", comment)
+                self.assertNotIn("\u2705", comment)
 
 
 class PostGlobalCommentTests(unittest.TestCase):
@@ -221,6 +247,18 @@ class MainEndToEndTests(unittest.TestCase):
         "CODEUP_TARGET_BRANCH": "master",
         "CODEUP_SOURCE_BRANCH": "feature-x",
     }
+
+    def test_zero_exit_budget_partial_posts_incomplete_review(self):
+        review = {"status": "partial", "summary": {"budget_exceeded": True},
+                  "message": "Budget exhausted.", "comments": []}
+        proc = mock.Mock(returncode=0, stdout=json.dumps(review), stderr="")
+        with mock.patch.dict("os.environ", self.REQUIRED_ENV, clear=True), \
+             mock.patch("subprocess.run", return_value=proc), \
+             mock.patch("post_review.post_global_comment", return_value=(200, "{}")) as post:
+            self.assertEqual(pr.main([]), 0)
+        content = post.call_args[1]["content"]
+        self.assertIn("Budget exhausted.", content)
+        self.assertNotIn("No issues found", content)
 
     def test_happy_path_posts_comment_and_returns_zero(self):
         with mock.patch.dict("os.environ", self.REQUIRED_ENV, clear=True), \

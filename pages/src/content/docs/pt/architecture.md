@@ -17,7 +17,7 @@ flowchart TD
     B["<b>bootstrap</b><br/><span style='font-size:0.85em'>Resolve LLM endpoint (config → env → rc files)<br/>Load template, tool registry, system rules</span>"]
     C["<b>diff provider</b><br/><span style='font-size:0.85em'>git diff / ls-files / show — produce []model.Diff<br/>Modes: Workspace · Commit · Range</span>"]
     D["<b>filter & rules</b><br/><span style='font-size:0.85em'>6-gate filter (selection.go) — drop binaries, secret paths,<br/>excluded paths, unsupported extensions. Pick rule per file.</span>"]
-    D2["<b>semantic grouping</b><br/><span style='font-size:0.85em'>One LLM call over file metadata — bundle related<br/>files into groups (max 10 files each)</span>"]
+    D2["<b>Agrupamento semântico de arquivos</b><br/><span style='font-size:0.85em'>Agrupamento local ou uma solicitação ao LLM com pistas do diff<br/>Até 10 arquivos por grupo</span>"]
     E["<b>subtask dispatch</b><br/><span style='font-size:0.85em'>For every group in parallel (concurrency=N):<br/>Plan phase (optional) → Main loop × rounds → Comments</span>"]
     F["<b>output writer</b><br/><span style='font-size:0.85em'>Synchronous line-resolution & review-filter; renders text<br/>or JSON depending on --format / --audience.</span>"]
 
@@ -104,28 +104,11 @@ o algoritmo completo.
 
 ## Agrupamento semântico de arquivos {#semantic-file-grouping}
 
-Os arquivos que passam pelo filtro **não** são revisados um de cada vez. Antes
-do despacho, `groupDiffs` (em
-[`grouping.go`](https://github.com/alibaba/open-code-review/blob/main/internal/agent/grouping.go))
-faz uma única chamada `GROUPING_TASK` ao LLM levando apenas os *metadados* dos arquivos
-(caminho, status (`ADDED` / `MODIFIED` / `DELETED` / `RENAMED`) e
-contagem de inserções/remoções), nunca o conteúdo do diff. O modelo retorna um array JSON
-de objetos `{label, files}`, e cada grupo é então revisado em uma única
-conversa compartilhada, para que o agente possa raciocinar sobre alterações relacionadas
-(handler + service + teste, ou uma renomeação e os pontos onde ela é chamada).
+`groupDiffs` envia um único arquivo diretamente para revisão. Com dois ou mais arquivos, o OCR usa os caminhos e o conteúdo do diff para identificar pares de implementação e teste, cabeçalhos e arquivos-fonte correspondentes, referências explícitas a arquivos e identificadores alterados em vários arquivos.
 
-Três salvaguardas mantêm os grupos razoáveis:
+Por padrão, o OCR agrupa dois ou três arquivos localmente. Se a soma das adições e exclusões for inferior a 200 linhas, normalmente os revisa juntos. A partir de 200 linhas, mantém juntos os arquivos fortemente relacionados e revisa os demais separadamente. Se houver quatro ou mais arquivos e o agrupamento for ambíguo, `GROUPING_TASK` pode enviar uma solicitação com a lista numerada completa e pistas opcionais sobre as alterações, sem os patches.
 
-| Salvaguarda | Efeito |
-|---|---|
-| `maxFilesPerGroup = 10` | Grupos grandes demais são divididos em blocos de 10 arquivos. |
-| Orçamento de tokens | Um grupo cujos diffs somados passam do limite do prompt é dividido de volta em grupos de um arquivo. |
-| Cobertura | Todo arquivo que o modelo não atribuiu ganha um grupo próprio de um arquivo. |
-
-O agrupamento é uma otimização de melhor esforço, nunca uma exigência de correção: uma
-resposta com falha, vazia ou impossível de interpretar registra um aviso e volta ao
-despacho de um arquivo por grupo, exatamente o comportamento antigo. O agrupamento
-resultante também aparece na saída JSON.
+O modelo chama `submit_review_groups` uma vez. Em caso de falha, vale a divisão local. Cada arquivo pertence a um único grupo. `groupingAnalysis.validate` só divide uma proposta se ela ultrapassar dez arquivos ou o orçamento estimado do prompt.
 
 ## Subtarefa por grupo: planejamento + principal {#per-group-subtask-plan-main}
 
@@ -137,31 +120,7 @@ Uma subtarefa tem até **duas fases**:
 
 ### Fase 1: planejamento (opcional) {#phase-1-plan-optional}
 
-A fase de planejamento é controlada por `Template.PlanRequired`, que combina dois
-limites:
-
-```go
-// PLAN_MODE_LINE_THRESHOLD = 50, PLAN_MODE_GROUP_LINE_THRESHOLD = 100
-if maxFileChanged >= PlanModeLineThreshold           { plan }  // one big rewrite
-if fileCount >= 2 && total >= PlanModeGroupLineThreshold { plan }  // several moderate files
-```
-
-O limite por arquivo pega uma única reescrita grande; o limite por
-grupo pega vários arquivos moderados que, juntos, justificam
-uma orientação estruturada. O limite por grupo é, de propósito, o maior
-dos dois, para que a fase de planejamento não se torne incondicional em grupos
-com vários arquivos.
-
-Em alterações pequenas, o planejamento acrescenta latência sem agregar valor, então é pulado
-silenciosamente e o loop principal roda direto. Caso contrário, o OCR
-faz **uma única** chamada `PLAN_TASK` ao LLM; nenhum campo `Tools` é enviado, então
-o modelo não pode chamar ferramentas durante o planejamento. O subconjunto de ferramentas somente leitura
-(`code_search`, `file_read`, `file_read_diff`, `file_find`, selecionadas por
-`PLAN_TASK.tool_references` em `task_template.json`) é embutido como texto simples
-pelo marcador `{{plan_tools}}` (renderizado por
-`formatToolDefs`), para que o modelo saiba o que estará disponível depois. O modelo
-retorna um checklist que vira `{{plan_guidance}}`
-no prompt principal.
+O planejamento da revisão vem desativado por padrão. Com `ocr review --plan`, o OCR decide se cada grupo precisa de planejamento. A opção vale apenas para esta execução.
 
 ### Fase 2: loop principal {#phase-2-main-loop}
 
@@ -341,7 +300,7 @@ que mexem em milhares de linhas) antes que custem uma requisição. O grupo pula
 Uma segunda verificação roda no `selectFiles`: se só o diff passa de
 80 % de `MAX_TOKENS`, ele é filtrado antes mesmo do agrupamento e do despacho,
 e informado como `too_large`. Uma terceira salvaguarda roda dentro do
-agrupamento; veja `enforceGroupTokenBudget` acima.
+agrupamento; veja `groupingAnalysis.validate` acima.
 
 ## O template e os marcadores {#the-template-placeholders}
 
@@ -373,7 +332,7 @@ por grupo:
 | `{{plan_tools}}` | Definições das ferramentas da fase de planejamento como texto simples (renderizadas por `formatToolDefs`), usadas no prompt de sistema do `PLAN_TASK`. |
 | `{{requirement_background}}` | O contexto efetivo vindo de `--background` ou `--background-file` (o arquivo tem prioridade). |
 | `{{current_system_date_time}}` | Horário local da execução, no formato `YYYY-MM-DD HH:MM` (sem segundos nem fuso horário). |
-| `{{file_list}}` | (só no agrupamento) metadados dos arquivos: caminho, status, contagens `+/-`. |
+| `{{file_list}}` | Caminhos numerados, status e contagens `+/-`. As pistas opcionais incluem relações, nomes de símbolos e chaves de configuração, sem os valores. |
 | `{{context}}` | (só na compressão) as mensagens renderizadas em XML a serem resumidas. |
 | `{{path}}` | Chave do grupo (caminhos ordenados e unidos por vírgula), usada no `REVIEW_FILTER_TASK`. |
 | `{{comments}}` | Comentários acumulados (JSON), usados no `REVIEW_FILTER_TASK`. |

@@ -25,10 +25,6 @@ func newEmptyRoundsRunner(t *testing.T, task Task, client llm.LLMClient) *Runner
 	}, task)
 }
 
-// A model that answers with visible content (e.g. reasoning) but never emits a
-// tool call must not loop until the per-task deadline. The empty-round guard
-// (maxConsecutiveEmptyRounds) has to see this reply shape too, not only rounds
-// that produced tool calls with no usable result. See issue #2010.
 func TestZeroToolCallRoundsHitEmptyRoundGuard(t *testing.T) {
 	task := testTask()
 	var requests atomic.Int64

@@ -16,6 +16,7 @@ import (
 
 	"github.com/alibaba/open-code-review/internal/config/template"
 	"github.com/alibaba/open-code-review/internal/llm"
+	"github.com/alibaba/open-code-review/internal/model"
 	"github.com/alibaba/open-code-review/internal/session"
 	"github.com/alibaba/open-code-review/internal/telemetry"
 
@@ -70,11 +71,7 @@ func setupRecordingTelemetry(t *testing.T) *tracetest.SpanRecorder {
 	prevProp := otel.GetTextMapPropagator()
 	tp := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
 	otel.SetTracerProvider(tp)
-	// Full global-state restore (#1713 review): shutting down the providers
-	// Init registered flushes and releases exporter resources, and every
-	// global Init replaced goes back to its pre-test value. Shutdown re-arms
-	// Init, so a later test in the same process initializes fresh providers
-	// instead of inheriting a no-op.
+	// Release exporters and restore global providers for later tests.
 	t.Cleanup(func() {
 		_ = telemetry.Shutdown(context.Background())
 		otel.SetTracerProvider(prevTP)
@@ -107,9 +104,35 @@ func TestRecordingTelemetryIgnoresOTLPEnvironment(t *testing.T) {
 	}
 }
 
-// TestRunPipelineSpansDoNotParentToDiffParse guards the trace hierarchy fix for
-// #1710: after diff.parse ends, the review pipeline (group subtasks, main loop)
-// must not parent to the already-ended parse span.
+func TestSkippedTelemetrySeparatesSnapshotAndTokenLimits(t *testing.T) {
+	recorder := setupRecordingTelemetry(t)
+	repo := initPreviewRepo(t)
+	path := filepath.Join(repo, "oversize.go")
+	if err := os.WriteFile(path, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Truncate(path, model.MaxUntrackedFileBytes+1); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := New(capturedArgs(t, Args{RepoDir: repo})).Run(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	for _, span := range recorder.Ended() {
+		if span.Name() != "event.review.skipped" {
+			continue
+		}
+		values := map[string]string{}
+		for _, attr := range span.Attributes() {
+			values[string(attr.Key)] = attr.Value.Emit()
+		}
+		if values["reason"] != string(model.ExcludeSnapshotSize) || values["too_large.count"] != "0" || values["not_captured.count"] != "1" {
+			t.Fatalf("unexpected skip attributes: %v", values)
+		}
+		return
+	}
+	t.Fatal("missing review.skipped event")
+}
+
 func TestRunPipelineSpansDoNotParentToDiffParse(t *testing.T) {
 	recorder := setupRecordingTelemetry(t)
 	repoDir := initTraceParentRepo(t)
@@ -148,8 +171,7 @@ func TestRunPipelineSpansDoNotParentToDiffParse(t *testing.T) {
 	})
 	a.currentDate = "2026-07-26 12:00"
 
-	// The review command wraps the agent in a review.run root span; mirror
-	// that here so the expected hierarchy can be asserted (#1713 review).
+	// Mirror the review command's root span.
 	runCtx, runSpan := telemetry.StartSpan(context.Background(), "review.run")
 	if _, err := a.Run(runCtx); err != nil {
 		t.Fatalf("Run: %v", err)

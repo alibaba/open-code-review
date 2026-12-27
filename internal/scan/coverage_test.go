@@ -26,13 +26,15 @@ import (
 // fakeScanClient is a minimal LLM client for scan tests that returns
 // pre-configured responses in sequence.
 type fakeScanClient struct {
-	responses []*llm.ChatResponse
-	idx       int
-	calls     int
+	responses    []*llm.ChatResponse
+	idx          int
+	calls        int
+	lastMessages []llm.Message
 }
 
-func (f *fakeScanClient) CompletionsWithCtx(_ context.Context, _ llm.ChatRequest) (*llm.ChatResponse, error) {
+func (f *fakeScanClient) CompletionsWithCtx(_ context.Context, req llm.ChatRequest) (*llm.ChatResponse, error) {
 	f.calls++
+	f.lastMessages = req.Messages
 	if f.idx >= len(f.responses) {
 		empty := ""
 		return &llm.ChatResponse{
@@ -43,6 +45,16 @@ func (f *fakeScanClient) CompletionsWithCtx(_ context.Context, _ llm.ChatRequest
 	resp := f.responses[f.idx]
 	f.idx++
 	return resp, nil
+}
+
+func (client *fakeScanClient) assertUserMessage(test *testing.T, want string) {
+	test.Helper()
+	if len(client.lastMessages) != 1 || client.lastMessages[0].Role != "user" {
+		test.Fatalf("expected one user message, got %+v", client.lastMessages)
+	}
+	if got := client.lastMessages[0].ExtractText(); got != want {
+		test.Errorf("user message = %q, want %q", got, want)
+	}
 }
 
 // errorScanClient always returns an error.
@@ -195,10 +207,6 @@ func TestWhyExcluded_AllBranches(t *testing.T) {
 			want:   model.ExcludeNone,
 		},
 		{
-			// #371: a user-include glob must override the built-in extension
-			// allowlist (as it already does on the preview/diff path). A
-			// non-allowlisted extension (.ftl) with a matching include glob
-			// must be included, not rejected as ExcludeExtension.
 			name:   "user include overrides extension allowlist",
 			item:   model.ScanItem{Path: "templates/email.ftl", Content: "x"},
 			filter: &rules.FileFilter{Include: []string{"**/*.ftl"}},
@@ -343,7 +351,7 @@ func TestMaybeRunPlan_Success(t *testing.T) {
 	tpl := makeTemplateWithFullScan()
 	tpl.PlanTask = &template.LlmConversation{
 		Messages: []template.ChatMessage{
-			{Role: "user", Content: "Plan for {{current_file_path}}: {{file_content}}"},
+			{Role: "user", Content: "{{current_system_date_time}}\n{{current_file_path}}\n{{system_rule}}\n{{file_content}}"},
 		},
 	}
 
@@ -359,8 +367,10 @@ func TestMaybeRunPlan_Success(t *testing.T) {
 	})
 	a.currentDate = "2026-06-26 10:00"
 
-	it := model.ScanItem{Path: "handler.go", Content: "package h\nfunc Handle() {}\n"}
-	guidance := a.maybeRunPlan(context.Background(), it, "rule-text")
+	it := model.ScanItem{Path: "{{system_rule}}/{{file_content}}.go", Content: `const name = "{{current_file_path}}"`}
+	const rule = "Check {{file_content}} escaping"
+	guidance := a.maybeRunPlan(context.Background(), it, rule)
+	client.assertUserMessage(t, a.currentDate+"\n"+it.Path+"\n"+rule+"\n"+it.Content)
 
 	if !strings.Contains(guidance, "nil check") {
 		t.Errorf("guidance missing checkpoint, got: %q", guidance)
@@ -402,10 +412,12 @@ func TestMaybeRunProjectSummary_Success(t *testing.T) {
 
 	comments := []model.LlmComment{
 		{Path: "a.go", Content: "missing error check"},
+		{Path: "a.go", Content: "Keep {{comment_count}}, {{file_count}} and {{all_comments}} literal"},
 		{Path: "b.go", Content: "no input validation"},
 	}
 
 	a.maybeRunProjectSummary(context.Background(), comments)
+	client.assertUserMessage(t, "Summarize 3 comments across 2 files:\n"+buildSummaryCommentsList(comments))
 
 	if a.ProjectSummary() != summaryText {
 		t.Errorf("ProjectSummary() = %q, want %q", a.ProjectSummary(), summaryText)

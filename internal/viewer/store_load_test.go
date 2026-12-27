@@ -12,7 +12,9 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/alibaba/open-code-review/internal/llm"
 	"github.com/alibaba/open-code-review/internal/session"
 )
 
@@ -83,7 +85,6 @@ func TestLoadSession_FullParse(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Check summary
 	if vs.Summary.SessionID != "sess1" {
 		t.Errorf("SessionID = %q", vs.Summary.SessionID)
 	}
@@ -118,7 +119,6 @@ func TestLoadSession_FullParse(t *testing.T) {
 		t.Errorf("LLMFailures = %d", vs.Summary.LLMFailures)
 	}
 
-	// Check files are sorted
 	if len(vs.Files) != 2 {
 		t.Fatalf("Files count = %d, want 2", len(vs.Files))
 	}
@@ -129,7 +129,6 @@ func TestLoadSession_FullParse(t *testing.T) {
 		t.Errorf("Files[1] = %q, want util.go", vs.Files[1].FilePath)
 	}
 
-	// Check main.go task card
 	mainCards := vs.Files[0].Tasks[MainTask]
 	if len(mainCards) != 1 {
 		t.Fatalf("main.go main_task cards = %d", len(mainCards))
@@ -163,7 +162,6 @@ func TestLoadSession_FullParse(t *testing.T) {
 		t.Errorf("CacheWriteTokens = %d", card.CacheWriteTokens)
 	}
 
-	// Check tool calls
 	if len(card.ToolCalls) != 1 {
 		t.Fatalf("ToolCalls = %d", len(card.ToolCalls))
 	}
@@ -181,7 +179,6 @@ func TestLoadSession_FullParse(t *testing.T) {
 		t.Errorf("ToolCall.DurationMs = %d", tc.DurationMs)
 	}
 
-	// Check token usage
 	if vs.TokenUsage.TotalPromptTokens != 300 {
 		t.Errorf("TotalPromptTokens = %d, want 300", vs.TokenUsage.TotalPromptTokens)
 	}
@@ -198,7 +195,6 @@ func TestLoadSession_FullParse(t *testing.T) {
 		t.Errorf("RequestCount = %d, want 2", vs.TokenUsage.RequestCount)
 	}
 
-	// Check file token breakdown
 	if len(vs.TokenUsage.FileTokenBreakdown) != 2 {
 		t.Fatalf("FileTokenBreakdown count = %d", len(vs.TokenUsage.FileTokenBreakdown))
 	}
@@ -386,6 +382,167 @@ func TestLoadSession_MalformedLines(t *testing.T) {
 	}
 }
 
+func TestLoadSessionOverlappingRequests(t *testing.T) {
+	for _, order := range []string{"forward", "reverse"} {
+		t.Run(order, func(t *testing.T) {
+			t.Setenv("OCR_HOME", t.TempDir())
+			repo := t.TempDir()
+			sh := session.New(repo, "main", "test", session.SessionOptions{})
+			fs := sh.GetOrCreateFileSession("a.go")
+			first := fs.AppendTaskRecord(session.ReLocationTask, nil)
+			second := fs.AppendTaskRecord(session.ReLocationTask, nil)
+			respond := func(rec *session.TaskRecord, content string) {
+				rec.SetResponse(&llm.ChatResponse{
+					Choices: []llm.Choice{{Message: llm.ResponseMessage{Content: &content}}},
+					Usage:   &llm.UsageInfo{PromptTokens: int64(rec.RequestNo)},
+				}, time.Second)
+			}
+			if order == "forward" {
+				respond(first, "one")
+				respond(second, "two")
+			} else {
+				respond(second, "two")
+				respond(first, "one")
+			}
+			if err := sh.Finalize(); err != nil {
+				t.Fatal(err)
+			}
+			dir := filepath.Dir(sessionFilePath(t, repo, sh.SessionID))
+			vs, err := LoadSession(filepath.Dir(dir), filepath.Base(dir), sh.SessionID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			cards := vs.Files[0].Tasks[ReLocationTask]
+			for i, want := range []string{"one", "two"} {
+				if cards[i].ResponseContent != want || cards[i].PromptTokens != i+1 {
+					t.Errorf("request %d: got %+v, want %q and %d tokens", i+1, cards[i], want, i+1)
+				}
+			}
+		})
+	}
+}
+
+func TestReadSessionNumberedErrorsAndEmptyResponses(t *testing.T) {
+	log := strings.Join([]string{
+		`{"type":"llm_request","filePath":"a.go","taskType":"main_task","request_no":3}`,
+		`{"type":"llm_request","filePath":"a.go","taskType":"main_task","request_no":4}`,
+		`{"type":"llm_error","filePath":"a.go","taskType":"main_task","request_no":8,"error":"unknown"}`,
+		`{"type":"llm_error","filePath":"a.go","taskType":"main_task","request_no":3,"error":"failed","duration_ms":12}`,
+		`{"type":"llm_response","filePath":"a.go","taskType":"main_task","request_no":4,"content":"","model":"test","duration_ms":19,"tool_calls":[{"name":"read"}]}`,
+		`{"type":"llm_response","filePath":"a.go","taskType":"main_task","request_no":4,"content":"duplicate","tool_calls":[{"name":"read"}]}`,
+	}, "\n")
+	vs, err := readSession(strings.NewReader(log), "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cards := vs.Files[0].Tasks[MainTask]
+	if first := cards[0]; first.Error != "failed" || first.DurationMs != 12 || len(first.ToolCalls) != 0 {
+		t.Errorf("failed request: %+v", first)
+	}
+	if second := cards[1]; second.Error != "" || second.Model != "test" || second.DurationMs != 19 || second.ResponseContent != "" || len(second.ToolCalls) != 1 {
+		t.Errorf("empty response: %+v", second)
+	}
+}
+
+func TestReadSessionMalformedErrorDoesNotClaimRequest(t *testing.T) {
+	for _, field := range []string{"", `,"error":null`, `,"error":42`, `,"error":""`, `,"error":" "`} {
+		log := strings.Join([]string{
+			`{"type":"llm_request","filePath":"a.go","taskType":"main_task","request_no":1}`,
+			`{"type":"llm_error","filePath":"a.go","taskType":"main_task","error":"original"}`,
+			`{"type":"llm_error","filePath":"a.go","taskType":"main_task","request_no":1` + field + "}",
+			`{"type":"llm_request","filePath":"a.go","taskType":"main_task","request_no":2}`,
+			`{"type":"llm_error","filePath":"a.go","taskType":"main_task","request_no":2` + field + "}",
+			`{"type":"llm_response","filePath":"a.go","taskType":"main_task","request_no":2,"content":"valid"}`,
+		}, "\n")
+		vs, err := readSession(strings.NewReader(log), "test")
+		if err != nil {
+			t.Fatal(err)
+		}
+		cards := vs.Files[0].Tasks[MainTask]
+		if cards[0].Error != "original" || cards[1].ResponseContent != "valid" {
+			t.Errorf("field %q: error=%q, response=%q", field, cards[0].Error, cards[1].ResponseContent)
+		}
+	}
+}
+
+func TestReadSessionNumberedResultTakesPriority(t *testing.T) {
+	for _, tc := range []struct{ result, content, err string }{
+		{`{"type":"llm_error","filePath":"a.go","taskType":"main_task","request_no":2,"error":"failed"}`, "", "failed"},
+		{`{"type":"llm_response","filePath":"a.go","taskType":"main_task","request_no":2,"content":"second"}`, "second", ""},
+	} {
+		log := strings.Join([]string{
+			`{"type":"llm_request","filePath":"a.go","taskType":"main_task","request_no":1}`,
+			`{"type":"llm_request","filePath":"a.go","taskType":"main_task","request_no":2}`,
+			`{"type":"llm_response","filePath":"a.go","taskType":"main_task","content":"first","usage":{"prompt_tokens":11},"tool_calls":[{"name":"read"}]}`,
+			`{"type":"llm_request","filePath":"a.go","taskType":"main_task","request_no":3}`,
+			tc.result,
+		}, "\n")
+		vs, err := readSession(strings.NewReader(log), "test")
+		if err != nil {
+			t.Fatal(err)
+		}
+		cards := vs.Files[0].Tasks[MainTask]
+		if first := cards[0]; first.ResponseContent != "first" || first.PromptTokens != 11 || len(first.ToolCalls) != 1 {
+			t.Errorf("legacy response: %+v", first)
+		}
+		second := cards[1]
+		if second.Error != tc.err || second.ResponseContent != tc.content || second.PromptTokens != 0 || len(second.ToolCalls) != 0 {
+			t.Errorf("numbered result: %+v", second)
+		}
+		if cards[2].ResponseContent != "" || vs.TokenUsage.TotalPromptTokens != 11 {
+			t.Errorf("unexpected third response or usage: %+v, %+v", cards[2], vs.TokenUsage)
+		}
+	}
+}
+
+func TestReadSessionOverlappingLegacyResponses(t *testing.T) {
+	log := strings.Join([]string{
+		`{"type":"llm_request","filePath":"a.go","taskType":"main_task","request_no":1}`,
+		`{"type":"llm_request","filePath":"a.go","taskType":"main_task","request_no":2}`,
+		`{"type":"llm_request","filePath":"a.go","taskType":"main_task","request_no":3}`,
+		`{"type":"llm_error","filePath":"a.go","taskType":"main_task","request_no":3,"error":"failed"}`,
+		`{"type":"llm_response","filePath":"a.go","taskType":"main_task","content":"","model":"test"}`,
+		`{"type":"llm_response","filePath":"a.go","taskType":"main_task","content":"late"}`,
+	}, "\n")
+	vs, err := readSession(strings.NewReader(log), "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cards := vs.Files[0].Tasks[MainTask]
+	if cards[0].ResponseContent != "late" || cards[1].Model != "test" || cards[2].Error != "failed" {
+		t.Errorf("unexpected legacy matches: %+v, %+v, %+v", cards[0], cards[1], cards[2])
+	}
+}
+
+func TestReadSessionLegacyResponseFallback(t *testing.T) {
+	log := strings.Join([]string{
+		`{"type":"llm_request","filePath":"a.go","taskType":"main_task","request_no":1}`,
+		`{"type":"llm_response","filePath":"a.go","taskType":"main_task","request_no":0,"content":"invalid"}`,
+		`{"type":"llm_response","filePath":"a.go","taskType":"main_task","content":"legacy"}`,
+		`{"type":"llm_request","filePath":"a.go","taskType":"main_task","request_no":2}`,
+		`{"type":"llm_error","filePath":"a.go","taskType":"main_task","request_no":0,"error":"invalid"}`,
+		`{"type":"llm_error","filePath":"a.go","taskType":"main_task","request_no":2,"error":"failed"}`,
+		`{"type":"llm_response","filePath":"a.go","taskType":"main_task","content":"late"}`,
+		`{"type":"llm_request","filePath":"a.go","taskType":"main_task","request_no":3}`,
+		`{"type":"llm_response","filePath":"a.go","taskType":"main_task","request_no":99,"content":"unmatched"}`,
+		`{"type":"llm_response","filePath":"a.go","taskType":"main_task","request_no":3,"content":"torn`,
+	}, "\n")
+	vs, err := readSession(strings.NewReader(log), "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cards := vs.Files[0].Tasks[MainTask]
+	if cards[0].ResponseContent != "legacy" {
+		t.Errorf("legacy response: %+v", cards[0])
+	}
+	if cards[1].Error != "failed" || cards[1].ResponseContent != "" {
+		t.Errorf("completed error: %+v", cards[1])
+	}
+	if !vs.Summary.Aborted || cards[2].ResponseContent != "" || cards[2].Error != "" {
+		t.Errorf("interrupted request: %+v, aborted=%v", cards[2], vs.Summary.Aborted)
+	}
+}
+
 func TestLoadSession_LLMError(t *testing.T) {
 	root := t.TempDir()
 	repoDir := filepath.Join(root, "repo")
@@ -546,7 +703,6 @@ func TestLoadSession_LLMErrorWithoutRequest(t *testing.T) {
 		`{"type":"session_end","duration_seconds":1,"files_reviewed":[]}`,
 	)
 
-	// Should not panic
 	vs, err := LoadSession(root, "repo", "orphanerr")
 	if err != nil {
 		t.Fatal(err)
@@ -569,7 +725,6 @@ func TestLoadSession_ToolCallWithoutRequest(t *testing.T) {
 		`{"type":"session_end","duration_seconds":1,"files_reviewed":[]}`,
 	)
 
-	// Should not panic
 	vs, err := LoadSession(root, "repo", "orphantc")
 	if err != nil {
 		t.Fatal(err)
@@ -594,7 +749,6 @@ func TestDiscoverRepos_SkipsUnreadableSubdir(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeJSONL(t, filepath.Join(badRepo, "s.jsonl"), `{"type":"session_start"}`)
-	// Remove read permission so os.ReadDir(repoDir) fails
 	if err := os.Chmod(badRepo, 0000); err != nil {
 		t.Fatal(err)
 	}
@@ -604,7 +758,6 @@ func TestDiscoverRepos_SkipsUnreadableSubdir(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Unreadable repo is skipped (continue)
 	if len(repos) != 0 {
 		t.Errorf("repos = %d, want 0 (unreadable dir skipped)", len(repos))
 	}
@@ -625,11 +778,9 @@ func TestListSessions_SkipsUnreadableFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Create a valid session file
 	writeJSONL(t, filepath.Join(repoDir, "good.jsonl"),
 		`{"type":"session_start","timestamp":"2025-01-01T00:00:00Z","cwd":"/x","model":"m"}`)
 
-	// Create an unreadable jsonl file
 	badPath := filepath.Join(repoDir, "bad.jsonl")
 	if err := os.WriteFile(badPath, []byte(`{"type":"session_start"}`), 0644); err != nil {
 		t.Fatal(err)
@@ -643,7 +794,6 @@ func TestListSessions_SkipsUnreadableFiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Should get 1 session (the good one), bad one is skipped
 	if len(sessions) != 1 {
 		t.Errorf("sessions = %d, want 1 (bad file skipped)", len(sessions))
 	}
@@ -690,9 +840,6 @@ func TestLoadSession_MultipleTaskTypes(t *testing.T) {
 	}
 }
 
-// TestLoadSession_ReviewComments covers the review_item_done / review_item_reused
-// comment-parsing block: every ReviewComment field, the per-comment path
-// override, and a reused item carrying comments.
 func TestLoadSession_ReviewComments(t *testing.T) {
 	root := t.TempDir()
 	repoDir := filepath.Join(root, "repo")

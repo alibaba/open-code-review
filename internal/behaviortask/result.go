@@ -24,6 +24,7 @@ type Input struct {
 	RepoDir         string
 	Mode            string
 	Resolution      diff.InputResolution
+	Snapshot        *diff.WorkspaceSnapshot
 	Diffs           []model.Diff
 	ExcludePatterns []string
 	Contexts        []Context
@@ -35,7 +36,17 @@ type Comparison struct {
 	Mode        string `json:"mode"`
 	Old         string `json:"old"`
 	Head        string `json:"head"`
+	HeadSource  string `json:"head_source,omitempty"`
 	BaseIsEmpty bool   `json:"base_is_empty"`
+}
+
+func (input Input) Comparison() Comparison {
+	comparison := Comparison{Repository: input.RepoDir, Mode: input.Mode, Old: input.Resolution.ResolvedBase,
+		Head: input.Resolution.ResolvedHead, BaseIsEmpty: input.Resolution.BaseIsEmpty}
+	if input.Snapshot != nil {
+		comparison.Head, comparison.HeadSource = input.Snapshot.Head, "workspace_snapshot"
+	}
+	return comparison
 }
 
 type Change struct {

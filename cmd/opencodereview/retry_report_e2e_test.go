@@ -19,10 +19,7 @@ import (
 	"github.com/alibaba/open-code-review/internal/session"
 )
 
-// End-to-end coverage of the #368 P5 wiring: a real review run against the fake
-// Anthropic server, driven through runReview so review_cmd.go's own Freeze /
-// publish decisions are the thing under test rather than a re-implementation of
-// them.
+// Exercise runReview's own decisions about when to freeze and publish the report.
 
 // runReviewCapturingBoth runs a review and returns (stdout, stderr, error).
 // Both streams are needed because the report has two possible exits and the
@@ -50,7 +47,7 @@ func TestReviewE2E_LocalBudgetGraceFailureKeepsSuccessfulExit(t *testing.T) {
 			t.Error(err)
 			return
 		}
-		if bytes.Contains(body, []byte(`"tools"`)) {
+		if bytes.Contains(body, []byte(`"tools"`)) && !bytes.Contains(body, []byte(groupingSystemPrompt)) {
 			switch mainCalls.Add(1) {
 			case 2:
 				writer.Header().Set("Content-Type", "application/json")
@@ -74,8 +71,22 @@ func TestReviewE2E_LocalBudgetGraceFailureKeepsSuccessfulExit(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &got); err != nil {
 		t.Fatal(err)
 	}
-	if mainCalls.Load() < 3 || !got.Summary.BudgetExceeded || got.Manifest == nil || got.Manifest.TerminalState != session.StatePartial || len(got.Manifest.Coverage.Completed) == 0 || len(got.Manifest.Coverage.Failed) == 0 || len(got.Manifest.Coverage.Completed)+len(got.Manifest.Coverage.Failed) != len(markers) {
+	server.assertGroupingRecognized(t)
+	// One completed group, one over-budget group and its final submission.
+	if mainCalls.Load() != 3 || !got.Summary.BudgetExceeded || got.Manifest == nil || got.Manifest.TerminalState != session.StatePartial {
 		t.Fatalf("unexpected review result after %d requests: %s", mainCalls.Load(), out)
+	}
+	if c := got.Manifest.Coverage; len(c.Completed) != 1 || len(c.Failed) != len(markers)-1 {
+		t.Fatalf("unexpected coverage: %+v", c)
+	}
+	var budgetWarnings int
+	for _, w := range got.Warnings {
+		if w.Type == "token_budget_reached" {
+			budgetWarnings++
+		}
+	}
+	if budgetWarnings != 1 {
+		t.Errorf("token_budget_reached warnings = %d, want 1", budgetWarnings)
 	}
 	for _, item := range got.Manifest.Coverage.Failed {
 		if item.Classification != session.FailureBudget {
