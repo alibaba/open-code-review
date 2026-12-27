@@ -556,6 +556,11 @@ func TestNaturalReviewEncodedAsJSONString(t *testing.T) {
 			[]string{"review", "--no-filter", "--format", "json", "--audience", "human", "--color", "never"},
 		},
 		{
+			"encoded workspace with JSON whitespace",
+			`{"action":"review","review":" \t{\"type\":\"workspace\"}\r\n"}`,
+			[]string{"review", "--format", "json", "--audience", "human", "--color", "never"},
+		},
+		{
 			"range string",
 			`{"action":"review","review":"{\"type\":\"range\",\"from\":\"main\",\"to\":\"feature\"}"}`,
 			[]string{"review", "--from", "main", "--to", "feature", "--format", "json", "--audience", "human", "--color", "never"},
@@ -582,6 +587,11 @@ func TestNaturalReviewEncodedAsJSONString(t *testing.T) {
 
 func TestNaturalReviewStringStaysStrict(t *testing.T) {
 	replies := []string{
+		`{"action":"scan","scan":{},"review":"null"}`,
+		`{"action":"clarify","question":"Confirm?","scan":{"paths":["a.go"]},"review":"null"}`,
+		`{"action":"review","review":"\u00a0{\"type\":\"workspace\"}"}`,
+		`{"action":"review","review":"{\"type\":\"workspace\"}\u000b"}`,
+		`{"action":"review","review":"\"{\\\"type\\\":\\\"workspace\\\"}\""}`,
 		`{"action":"review","review":"{\"type\":\"workspace\",\"bogus\":1}"}`,
 		`{"action":"review","review":"{\"type\":\"workspace\"} trailing"}`,
 		`{"action":"review","review":"{\"type\":\"workspace\"}{\"x\":1}"}`,

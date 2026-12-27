@@ -6,6 +6,7 @@ package intent
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 )
 
 // UnmarshalJSON accepts review either as an object or as a JSON string that
@@ -13,24 +14,28 @@ import (
 // string inside submit_intent arguments; rejecting that aborts the review
 // before it starts. Unknown fields inside the object are still rejected.
 func (r *rawReview) UnmarshalJSON(data []byte) error {
-	trimmed := bytes.TrimSpace(data)
-	if len(trimmed) > 0 && trimmed[0] == '"' {
+	if len(data) > 0 && data[0] == '"' {
 		var encoded string
-		if err := json.Unmarshal(trimmed, &encoded); err != nil {
+		if err := json.Unmarshal(data, &encoded); err != nil {
 			return err
 		}
-		trimmed = bytes.TrimSpace([]byte(encoded))
+		data = []byte(encoded)
 	}
+
+	// A pointer distinguishes JSON null from an empty object.
 	type plainReview rawReview
-	var out plainReview
-	dec := json.NewDecoder(bytes.NewReader(trimmed))
+	var out *plainReview
+	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&out); err != nil {
 		return err
 	}
+	if out == nil {
+		return errors.New("review must be a JSON object")
+	}
 	if err := ensureEOF(dec); err != nil {
 		return err
 	}
-	*r = rawReview(out)
+	*r = rawReview(*out)
 	return nil
 }
