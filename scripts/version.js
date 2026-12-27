@@ -8,9 +8,9 @@ const SEMVER_RE =
 
 function parseVersionOutput(output) {
   const match = String(output || "").match(
-    /v(\d+\.\d+(?:\.\d+)?(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?)/
+    /^open-code-review[ \t]+v?(\S+)(?=\s|$)/
   );
-  return match ? match[1] : null;
+  return match && SEMVER_RE.test(match[1]) ? match[1] : null;
 }
 
 function semverGt(a, b) {

@@ -17,6 +17,15 @@ assert.strictEqual(
 );
 assert.strictEqual(parseVersionOutput("version unavailable"), null);
 assert.strictEqual(
+  parseVersionOutput("open-code-review 1.15.3 windows/amd64"),
+  "1.15.3"
+);
+assert.strictEqual(
+  parseVersionOutput("open-code-review v1.15.3.4 windows/amd64"),
+  null
+);
+assert.strictEqual(parseVersionOutput("warning: v1.15.3 is unavailable"), null);
+assert.strictEqual(
   parseVersionOutput("open-code-review v1.8.6-beta.1+darwin.arm64"),
   "1.8.6-beta.1+darwin.arm64"
 );
