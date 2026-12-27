@@ -15,7 +15,9 @@ type TaskCheckpoint struct {
 	Data      string
 	Completed bool
 	Failed    bool
-	Retryable bool
+	// NeedsFollowUp defers a sibling completion while another round is available.
+	// Only non-terminal checkpoints can request it.
+	NeedsFollowUp bool
 }
 
 // Complete returns a checkpoint signaling task completion.
@@ -26,6 +28,9 @@ func Fail(data string) TaskCheckpoint { return TaskCheckpoint{Data: data, Failed
 
 // Of returns a checkpoint with data.
 func Of(data string) TaskCheckpoint { return TaskCheckpoint{Data: data, Completed: false} }
+
+// FollowUp keeps rejected submission feedback visible to the model.
+func FollowUp(data string) TaskCheckpoint { return TaskCheckpoint{Data: data, NeedsFollowUp: true} }
 
 const CommentSucceed = "Successfully commented."
 const ToolNotFoundMsg = "Error: Tool not found. The tool you attempted to call does not exist or is not available. Please check the tool name and try again with a valid tool."

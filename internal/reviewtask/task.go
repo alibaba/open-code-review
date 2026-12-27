@@ -91,7 +91,7 @@ func NewRunner(deps Deps) *Runner {
 				action = llmloop.Complete
 				// A task_done result is replayed only when a sibling submission needs correction.
 				content = "Completion deferred. Correct the rejected code_comment before calling task_done again."
-			} else if checkpoint.Retryable && call.Function.Name == tool.CodeComment.Name() {
+			} else if checkpoint.NeedsFollowUp {
 				action = llmloop.RequireFollowUp
 			}
 			return llmloop.ToolOutcome{Content: content, Action: action}

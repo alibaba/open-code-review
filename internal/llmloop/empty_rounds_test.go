@@ -86,6 +86,37 @@ func TestZeroToolCallRoundResetsAfterProgress(t *testing.T) {
 	}
 }
 
+func TestFollowUpWithNoMessageResetsEmptyRounds(t *testing.T) {
+	task := testTask()
+	task.ExecuteTool = func(_ context.Context, _ string, call llm.ToolCall, _ *session.TaskRecord, _ string) ToolOutcome {
+		if call.Function.Name == "read_test_data" {
+			return ToolOutcome{Action: RequireFollowUp}
+		}
+		return ToolOutcome{Action: Complete}
+	}
+	requests := 0
+	client := taskClient(func(_ context.Context, req llm.ChatRequest) (*llm.ChatResponse, error) {
+		requests++
+		if requests < emptyRoundGuard {
+			return emptyResponse(), nil
+		}
+		if requests == emptyRoundGuard {
+			return testTaskResponse("read_test_data", "{}"), nil
+		}
+		last := req.Messages[len(req.Messages)-1]
+		if last.ToolCallID != "read_test_data" || !strings.Contains(last.ExtractText(), "try again") {
+			t.Errorf("missing retry feedback: %+v", last)
+		}
+		return testTaskResponse("submit_test_result", "{}"), nil
+	})
+	runner := newEmptyRoundsRunner(t, task, client)
+	result, err := runner.Run(t.Context(), []llm.Message{msg("user", "go")}, "task")
+	runner.WaitBackground()
+	if err != nil || !result.Completed || requests != emptyRoundGuard+1 {
+		t.Fatalf("result=%+v, err=%v, requests=%d", result, err, requests)
+	}
+}
+
 // Both reply shapes feed one counter, so a streak that alternates them still
 // stops after maxConsecutiveEmptyRounds rounds. Separate counters would spend
 // the budget twice.

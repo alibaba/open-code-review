@@ -771,19 +771,27 @@ func TestRunMainTask_RejectedCommentWithTaskDone(t *testing.T) {
 	}
 	retry := turn(rejected, done)
 	success := turn(valid, done)
+	read := fileReadToolCallResponse("read", `{"file_path":"main.go"}`)
+	failed := taskDoneResponseWithArguments(`{"state":"FAILED"}`).ToolCalls()[0]
+	failed.ID = "failed"
 	for _, tc := range []struct {
 		name      string
 		responses []*llm.ChatResponse
 		wantStop  MainLoopStop
+		completed bool
 		failures  int
 		comments  int
+		warning   string
 	}{
-		{"corrected", []*llm.ChatResponse{retry, success}, StopNone, 1, 1},
-		{"done first", []*llm.ChatResponse{turn(done, rejected), success}, StopNone, 1, 1},
-		{"valid", []*llm.ChatResponse{success}, StopNone, 0, 1},
-		{"read error", []*llm.ChatResponse{turn(badRead, done)}, StopNone, 1, 0},
-		{"retry limit", []*llm.ChatResponse{retry, retry, retry}, StopNone, 3, 0},
-		{"grace", []*llm.ChatResponse{fileReadToolCallResponse("read", `{"file_path":"main.go"}`), retry}, StopMaxRounds, 1, 0},
+		{"corrected", []*llm.ChatResponse{retry, success}, StopNone, true, 1, 1, ""},
+		{"done first", []*llm.ChatResponse{turn(done, rejected), success}, StopNone, true, 1, 1, ""},
+		{"valid", []*llm.ChatResponse{success}, StopNone, true, 0, 1, ""},
+		{"read error", []*llm.ChatResponse{turn(badRead, done)}, StopNone, true, 1, 0, ""},
+		{"retry limit", []*llm.ChatResponse{retry, retry, retry}, StopNone, true, 3, 0, "comment_retry_limit"},
+		{"grace", []*llm.ChatResponse{read, retry}, StopMaxRounds, true, 1, 0, "tool_retry_unavailable"},
+		{"grace mixed", []*llm.ChatResponse{read, turn(done, valid, rejected)}, StopMaxRounds, true, 1, 1, "tool_retry_unavailable"},
+		{"grace failed", []*llm.ChatResponse{read, turn(done, rejected, failed)}, StopMaxRounds, false, 1, 0, "tool_retry_unavailable"},
+		{"grace without done", []*llm.ChatResponse{read, turn(rejected)}, StopMaxRounds, false, 1, 0, "tool_retry_unavailable"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			client := &fakeClient{responses: tc.responses}
@@ -795,7 +803,7 @@ func TestRunMainTask_RejectedCommentWithTaskDone(t *testing.T) {
 			}
 			runner := NewRunner(deps)
 			completed, stop, err := runner.RunMainTask(t.Context(), []llm.Message{llm.NewTextMessage("user", "review")}, "main.go")
-			if err != nil || completed != (tc.wantStop == StopNone) || stop != tc.wantStop {
+			if err != nil || completed != tc.completed || stop != tc.wantStop {
 				t.Fatalf("completed=%v, stop=%v, err=%v", completed, stop, err)
 			}
 			if len(client.requests) != len(tc.responses) {
@@ -803,6 +811,19 @@ func TestRunMainTask_RejectedCommentWithTaskDone(t *testing.T) {
 			}
 			if failures, comments := runner.ToolFailures(), runner.CollectPendingComments(); len(failures) != tc.failures || len(comments) != tc.comments {
 				t.Fatalf("failures=%v, comments=%v", failures, comments)
+			}
+			var warning string
+			for _, w := range runner.Warnings() {
+				if w.Type == WarningReviewLimitReached {
+					continue
+				}
+				if warning != "" || w.File != "main.go" || !strings.Contains(w.Message, "code_comment") {
+					t.Fatalf("unexpected warnings: %+v", runner.Warnings())
+				}
+				warning = w.Type
+			}
+			if warning != tc.warning {
+				t.Fatalf("warning=%q, want %q", warning, tc.warning)
 			}
 			if len(client.requests) < 2 || tc.wantStop != StopNone {
 				return

@@ -16,7 +16,8 @@ const (
 	Continue ToolAction = iota
 	Complete
 	Fail
-	// RequireFollowUp keeps a completion in the same turn from discarding this tool's feedback.
+	// RequireFollowUp defers completion in the main loop. The final round
+	// can only warn because there is no further request to carry the feedback.
 	RequireFollowUp
 )
 

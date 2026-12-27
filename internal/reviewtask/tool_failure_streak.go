@@ -36,7 +36,7 @@ type toolFailureStreakState struct {
 	counts map[toolFailureKey]int
 }
 
-// recordToolFailureStreak increments and returns the consecutive-failure count
+// recordToolFailureStreak increments and returns the one-based failure count
 // for one (taskKey, toolName) pair.
 func (r *Runner) recordToolFailureStreak(taskKey, toolName string) int {
 	r.toolFailureStreak.mu.Lock()
@@ -72,7 +72,12 @@ func (r *Runner) resetToolFailureStreak(taskKey, toolName string) {
 // budget than the three already spent.
 func (r *Runner) toolFailureResult(taskKey, toolName, errMsg string) tool.TaskCheckpoint {
 	failures := r.recordToolFailureStreak(taskKey, toolName)
+	isComment := toolName == tool.CodeComment.Name()
 	if failures >= 3 {
+		if isComment && failures == 3 {
+			r.RecordWarning("comment_retry_limit", taskKey,
+				"code_comment was rejected three times in a row. The submission was skipped.")
+		}
 		return tool.Of(fmt.Sprintf(
 			"%s has failed repeatedly for this task and has been skipped; it will not be retried further. "+
 				"Move on to your next finding, or call task_done if you have nothing further to report.",
@@ -84,5 +89,8 @@ func (r *Runner) toolFailureResult(taskKey, toolName, errMsg string) tool.TaskCh
 				"Fix your arguments, or call task_done if you have nothing further to report.",
 			errMsg, toolName)
 	}
-	return tool.TaskCheckpoint{Data: errMsg, Retryable: true}
+	if isComment {
+		return tool.FollowUp(errMsg)
+	}
+	return tool.Of(errMsg)
 }
