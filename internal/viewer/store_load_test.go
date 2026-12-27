@@ -442,6 +442,27 @@ func TestReadSessionNumberedErrorsAndEmptyResponses(t *testing.T) {
 	if second := cards[1]; second.Error != "" || second.Model != "test" || second.DurationMs != 19 || second.ResponseContent != "" || len(second.ToolCalls) != 1 {
 		t.Errorf("empty response: %+v", second)
 	}
+	if got := vs.TokenUsage.RequestCount; got != 1 {
+		t.Errorf("RequestCount = %d, want 1", got)
+	}
+}
+
+func TestReadSessionCountsToolOnlyResponseWithPartialUsage(t *testing.T) {
+	log := strings.Join([]string{
+		`{"type":"llm_request","filePath":"a.go","taskType":"main_task","request_no":1}`,
+		`{"type":"llm_request","filePath":"a.go","taskType":"main_task","request_no":2}`,
+		`{"type":"llm_response","filePath":"a.go","taskType":"main_task","request_no":1,"content":"","tool_calls":[{"name":"read"},{"name":"search"}],"usage":{"prompt_tokens":0,"completion_tokens":7}}`,
+	}, "\n")
+	vs, err := readSession(strings.NewReader(log), "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := vs.TokenUsage.RequestCount; got != 1 {
+		t.Errorf("RequestCount = %d, want 1", got)
+	}
+	if got := vs.TokenUsage.TotalCompletionTokens; got != 7 {
+		t.Errorf("TotalCompletionTokens = %d, want 7", got)
+	}
 }
 
 func TestReadSessionMalformedErrorDoesNotClaimRequest(t *testing.T) {
@@ -511,6 +532,9 @@ func TestReadSessionOverlappingLegacyResponses(t *testing.T) {
 	cards := vs.Files[0].Tasks[MainTask]
 	if cards[0].ResponseContent != "late" || cards[1].Model != "test" || cards[2].Error != "failed" {
 		t.Errorf("unexpected legacy matches: %+v, %+v, %+v", cards[0], cards[1], cards[2])
+	}
+	if got := vs.TokenUsage.RequestCount; got != 2 {
+		t.Errorf("RequestCount = %d, want 2", got)
 	}
 }
 
