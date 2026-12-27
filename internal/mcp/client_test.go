@@ -135,6 +135,16 @@ func TestNewRemoteClient_InvalidURL(t *testing.T) {
 	if !strings.Contains(err.Error(), "parse remote MCP server") {
 		t.Errorf("error = %q, want mention of 'parse remote MCP server'", err.Error())
 	}
+
+	for _, raw := range []string{"some-path", "/relative/mcp", "https://"} {
+		_, err := NewRemoteClient(context.Background(), "bad-srv", raw, nil, "v0.0.1-test")
+		if err == nil {
+			t.Fatalf("expected error for non-absolute URL %q, got nil", raw)
+		}
+		if !strings.Contains(err.Error(), "must be an absolute URL with scheme and host") {
+			t.Errorf("url %q error = %q, want mention of 'must be an absolute URL with scheme and host'", raw, err.Error())
+		}
+	}
 }
 
 func TestHeaderTransport_401(t *testing.T) {
