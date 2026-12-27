@@ -12,13 +12,13 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 	"unicode/utf8"
+
+	"github.com/alibaba/open-code-review/internal/gitcmd"
 )
 
 const (
 	gitGrepMaxCount      = 100
-	gitGrepTimeout       = 10 * time.Second
 	maxLiteralQueryBytes = 256
 	maxSearchRowBytes    = 512
 	SearchExcerptHint    = "Matching lines over 512 bytes show only a window around the first match. To see another part of a long line, search for text there."
@@ -152,16 +152,12 @@ func hasTraversalPathComponent(pathspec string) bool {
 }
 
 func (p *CodeSearchProvider) runGitGrep(parentCtx context.Context, cmdArgs []string) (string, string, error) {
-	ctx, cancel := context.WithTimeout(parentCtx, gitGrepTimeout)
-	defer cancel()
-
 	if p.FileReader.Runner != nil {
-		stdout, stderr, err := p.FileReader.Runner.RunGrep(ctx, p.FileReader.RepoDir, cmdArgs...)
-		if ctx.Err() != nil && err != nil {
-			return "", "", ctx.Err()
-		}
-		return stdout, stderr, err
+		return p.FileReader.Runner.RunGrep(parentCtx, p.FileReader.RepoDir, cmdArgs...)
 	}
+
+	ctx, cancel := context.WithTimeout(parentCtx, gitcmd.GrepTimeout)
+	defer cancel()
 
 	cmd := exec.CommandContext(ctx, "git", cmdArgs...)
 	cmd.Dir = p.FileReader.RepoDir
