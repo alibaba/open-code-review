@@ -223,6 +223,16 @@ func (p *Provider) GetDiff(ctx context.Context) ([]model.Diff, error) {
 // built-in directory rules. It preserves GetDiff's filtering behavior while
 // allowing callers that report the whole Git changeset to show those exclusions.
 func (p *Provider) GetDiffSet(ctx context.Context) (DiffSet, error) {
+	return p.getDiffSet(ctx, true)
+}
+
+// GetPatchSet preserves the patch and selection metadata without reading
+// complete files. Only selected review items need full-file comment lookup.
+func (p *Provider) GetPatchSet(ctx context.Context) (DiffSet, error) {
+	return p.getDiffSet(ctx, false)
+}
+
+func (p *Provider) getDiffSet(ctx context.Context, withContent bool) (DiffSet, error) {
 	var combined strings.Builder
 
 	switch p.mode {
@@ -273,9 +283,20 @@ func (p *Provider) GetDiffSet(ctx context.Context) (DiffSet, error) {
 		ref = p.commit
 	}
 
-	diffs, err := ParseDiffText(ctx, combined.String(), p.repoDir, ref, p.runner)
-	if err != nil {
-		return DiffSet{}, err
+	var diffs []model.Diff
+	var err error
+	if withContent {
+		diffs, err = ParseDiffText(ctx, combined.String(), p.repoDir, ref, p.runner)
+		if err != nil {
+			return DiffSet{}, err
+		}
+	} else {
+		diffs = ParsePatch(combined.String())
+		for i := range diffs {
+			if diffs[i].IsDeleted {
+				diffs[i].NewPath = "/dev/null"
+			}
+		}
 	}
 	var patterns GitignorePatterns
 	if p.mode != ModeWorkspace && len(diffs) > 0 {
