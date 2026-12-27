@@ -61,7 +61,7 @@ const DEFAULT_UPDATE_INTERVAL_MINUTES = 18;
 const MINUTE_IN_MS = 60 * 1000;
 
 function updateCooldownMs(value) {
-  const input = (value ?? "").trim();
+  const input = typeof value === "string" ? value.trim() : "";
   const minutes = /^\d+$/.test(input) ? Number(input) : 0;
   const cooldownMs = minutes * MINUTE_IN_MS;
   return Number.isSafeInteger(cooldownMs) && cooldownMs > 0
