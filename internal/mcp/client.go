@@ -98,6 +98,9 @@ func NewRemoteClient(ctx context.Context, name, url string, headers map[string]s
 	if err != nil {
 		return nil, fmt.Errorf("parse remote MCP server %q URL %q: %w", name, url, err)
 	}
+	if parsed.Scheme == "" || parsed.Host == "" {
+		return nil, fmt.Errorf("remote MCP server %q URL %q must be an absolute URL with scheme and host", name, url)
+	}
 	httpClient := &http.Client{
 		Transport: &headerTransport{
 			base:         http.DefaultTransport,
