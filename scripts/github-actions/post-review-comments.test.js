@@ -1641,7 +1641,7 @@ function testBuildIdentityRejectsUnsafeNamespaces() {
       `must reject displayName ${JSON.stringify(bad)}`
     );
   }
-  for (const good of ["Security Scan", "ACME Sec-Scan v2.0", "Review: beta", "Securité", "a".repeat(64)]) {
+  for (const good of ["Security Scan", "ACME Sec-Scan v2.0", "Review: beta", "Securit\u00e9", "a".repeat(64)]) {
     assert.strictEqual(buildIdentity({ displayName: good }).displayName, good);
   }
   assert.strictEqual(buildIdentity({ namespace: "security-scan" }).namespace, "security-scan");
