@@ -978,10 +978,25 @@ class IncrementalPureTest(unittest.TestCase):
         c = {"start": 6, "end": 6, "multiline": False}
         self.assertFalse(pr.same_comment_span(a, c, 0.6))
 
-    def test_single_vs_multi_never_match(self):
+    def test_legacy_single_vs_multi_never_match(self):
         single = {"start": 5, "end": 5, "multiline": False}
         multi = {"start": 5, "end": 5, "multiline": True}
         self.assertFalse(pr.same_comment_span(single, multi, 0.6))
+
+    def test_inclusive_iou_single_and_multi(self):
+        single = pr.comment_span(comment(start_line=28, end_line=28))
+        multi = pr.comment_span(comment(start_line=26, end_line=28))
+        for cur, other in ((single, multi), (multi, single)):
+            self.assertTrue(pr.same_comment_span(cur, other, 1 / 3, inclusive_iou=True))
+            self.assertFalse(pr.same_comment_span(cur, other, 0.5, inclusive_iou=True))
+        disjoint = pr.comment_span(comment(start_line=29, end_line=30))
+        self.assertFalse(pr.same_comment_span(single, disjoint, 0.1, inclusive_iou=True))
+
+    def test_multi_iou_at_threshold(self):
+        cur = pr.comment_span(comment(start_line=10, end_line=12))
+        other = pr.comment_span(comment(start_line=11, end_line=13))
+        self.assertFalse(pr.same_comment_span(cur, other, 0.5))
+        self.assertTrue(pr.same_comment_span(cur, other, 0.5, inclusive_iou=True))
 
     def test_multi_iou(self):
         # cur 5-10, other 8-13 -> overlap 3 (8,9,10), union 9 -> 0.33 -> below 0.6.
@@ -1021,6 +1036,22 @@ class IncrementalPublishTest(unittest.TestCase):
         self.assertEqual(stats["skipped"], 1)
         self.assertEqual(stats["inline"], 0)
         self.assertEqual(len(rec.disc_calls), 0)
+
+    def test_single_line_history_matches_wider_finding_only_with_opt_in(self):
+        position = {"new_path": "a.sh", "new_line": 28,
+                    "line_range": {"start": {"new_line": 28}, "end": {"new_line": 28}}}
+        discussions = [{"notes": [{"body": "<!-- ocr-1-1-aabb -->", "position": position}]}]
+        result = {"comments": [comment(path=path, start_line=26, end_line=28)
+                               for path in ("a.sh", "b.sh")]}
+        for mode, skipped, expected_paths in (("legacy", 0, ["a.sh", "b.sh"]), ("inclusive_iou", 1, ["b.sh"])):
+            with self.subTest(mode=mode):
+                config = pr.build_config({"OCR_INCREMENTAL": "true",
+                                          "OCR_INCREMENTAL_OVERLAP_MODE": mode,
+                                          "OCR_INCREMENTAL_OVERLAP_THRESHOLD": "0.1"})
+                rec = Recorder(discussions=discussions)
+                stats = pr.publish(result, DIFF_REFS, rec, config, sleep=NOOP_SLEEP)
+                self.assertEqual(stats["skipped"], skipped)
+                self.assertEqual([d["position"]["new_path"] for d in rec.disc_calls], expected_paths)
 
     def test_non_overlapping_comment_posted(self):
         body_with_marker = "<!-- ocr-1-1-aabb -->\nold finding"
@@ -1720,6 +1751,7 @@ class BuildConfigTest(unittest.TestCase):
         self.assertEqual(config["transient_base_delay"], 2)
         self.assertTrue(config["sticky_summary"])  # default ON
         self.assertFalse(config["incremental"])
+        self.assertEqual(config["incremental_overlap_mode"], "legacy")
         self.assertEqual(config["incremental_overlap_threshold"], 0.6)
         self.assertEqual(config["route_severity_below"], "")
         self.assertEqual(config["fail_on_severity"], "")

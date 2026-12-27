@@ -1,0 +1,56 @@
+name: dsh-plugin
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "plugins/open-code-review/dsh/**"
+      - "!plugins/open-code-review/dsh/README.md"
+      - ".github/workflows/dsh-plugin.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "plugins/open-code-review/dsh/**"
+      - "!plugins/open-code-review/dsh/README.md"
+      - ".github/workflows/dsh-plugin.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  PACKAGE_DIR: plugins/open-code-review/dsh
+
+jobs:
+  check:
+    runs-on: self-hosted
+    timeout-minutes: 15
+    container:
+      image: node:24.22.3
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Typecheck and test the JavaScript sources
+        working-directory: ${{ env.PACKAGE_DIR }}
+        run: npm ci --no-audit --no-fund && npm run check
+
+      # Unit tests use the 0.2 SDK. Exercise installation on the 0.3 host
+      # outside the checkout so it cannot resolve the plugin's dev dependencies.
+      - name: Install the pinned DSH CLI and pnpm
+        run: npm install --prefix "$RUNNER_TEMP/host" --no-audit --no-fund pnpm@10.32.1 @deepseek-ai/dsh@0.3.0-rc.4
+
+      - name: Install the Git subdirectory and exercise both entries
+        working-directory: ${{ runner.temp }}/host
+        shell: bash
+        env:
+          DSH_HOME: ${{ runner.temp }}/dsh-home
+          DSH_TELEMETRY_DISABLED: "1"
+        run: |
+          export PATH="$PWD/node_modules/.bin:$PATH"
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          revision=$(git -C "$GITHUB_WORKSPACE" rev-parse HEAD)
+          dsh plugin --profile smoke add "git+file://$GITHUB_WORKSPACE#$revision&path:/$PACKAGE_DIR"
+          node --input-type=module < "$GITHUB_WORKSPACE/$PACKAGE_DIR/test/install-smoke.mjs"

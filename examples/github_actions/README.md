@@ -296,11 +296,11 @@ The action posts a summary issue comment plus inline review comments. You can co
 
 > `sticky_summary` and `incremental` must be quoted strings (`'true'`/`'false'`); the action compares them as strings, so an unquoted YAML boolean will not match.
 
-This repository uses the settings above on `opened` and `synchronize`. Each push supersedes the previous run for that PR and reviews the full diff from the target branch's merge base through the event's head SHA (`checkpoint_range: 'false'`). The sticky summary identifies the reviewed head. The uploaded `ocr-result.json` contains every finding, including those omitted inline.
+This repository uses the settings above on `opened` and `synchronize`. Each push supersedes the previous run for that PR and reviews the full diff from the target branch's merge base through the event's head SHA (`checkpoint_range: 'false'`). Closing or merging the PR triggers `closed` only to cancel outstanding runs for that PR, without starting another review. The sticky summary identifies the reviewed head. The uploaded `ocr-result.json` contains every finding, including those omitted inline.
 
 In `inclusive_iou` mode, the publisher compares each finding with individual OCR-marked comments by the same author on the current right side of the diff, including comments posted before a run was canceled. With a threshold of `0.5`, a comment on lines 10–12 covers 11–13 (two shared lines out of four). It leaves 12–14 available for a new comment (one out of five). Within a run, higher severity wins a match. A push that moves the head stops further publication. If the publisher cannot verify the comment history, including when pagination reaches its cap, it withholds inline comments and explains why in the summary.
 
-If the PR head moves during publication, `publication_stop_reason` is `superseded`. If GitHub cannot confirm the head, the posting step fails with `head_unverified`. In both cases the action stops writing inline comments and summaries, and the outputs retain the counts up to that point.
+If the publisher finds that the PR has closed or merged, it sets `publication_stop_reason` to `pr_closed`, even if the head SHA is unchanged. If the head moves on an open PR, the reason is `superseded`. If GitHub cannot confirm the head, the posting step fails with `head_unverified`. In all three cases the action stops writing inline comments and summaries, and the outputs retain the counts up to that point.
 
 ### Review only what changed since the last run (checkpoints)
 

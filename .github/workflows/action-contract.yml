@@ -23,6 +23,7 @@ on:
       - '.github/workflows/release.yml'
   pull_request:
     branches: [main]
+    types: [opened, synchronize, reopened, closed]
     paths:
       - 'action.yml'
       - 'bin/ocr.js'
@@ -41,11 +42,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
   action-contract:
+    if: github.event.action != 'closed'
     runs-on: self-hosted
     timeout-minutes: 10
     # The pinned Node image is Debian-based, so /bin/bash and npm are

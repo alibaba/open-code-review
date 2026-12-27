@@ -72,7 +72,7 @@ ocr review --commit HEAD | gh issue comment 123 --body-file -
 | `ocr scan`                                 | `ocr s`                                              | Varre arquivos inteiros sem exigir um diff do Git.                            |
 | `ocr rules check <file>`                   | —                                                    | Mostra qual regra se aplica a um caminho de arquivo e de onde ela veio.       |
 | `ocr config set <key> <value>`             | —                                                    | Salva um valor de configuração em `~/.opencodereview/config.json`.            |
-| `ocr config unset custom_providers.<name>` | —                                                    | Remove um provedor personalizado (limpa `provider`/`model` ativos se ele estava ativo). |
+| `ocr config unset <key>`                   | —                                                    | Limpa uma configuração salva ou remove um provedor personalizado ou servidor MCP. |
 | `ocr config provider`                      | —                                                    | TUI interativa de configuração do provedor.                                   |
 | `ocr config model`                         | —                                                    | TUI interativa de seleção do modelo.                                          |
 | `ocr llm test`                             | —                                                    | Envia uma pequena requisição de chat para verificar o endpoint configurado.   |
@@ -659,11 +659,17 @@ ocr config model                           Interactive model selection
 - **`set`**: grava um único valor de configuração de forma não interativa. `effort`
   aceita `low` / `medium` / `high` e define o esforço de revisão padrão para
   todas as execuções; `--effort` o substitui em cada invocação.
-- **`unset`**: apaga uma chave salva. São suportadas `provider`, `max_tokens`, `effort`,
-  `custom_providers.<name>` e `mcp_servers.<name>`.
-  Apagar `effort` restaura o preset padrão `medium`. Se um provedor
-  apagado era o ativo, `provider` e `model` são limpos (rode
-  `ocr config provider` para escolher outro).
+- **`unset`**: `ocr config unset provider` limpa o `provider` ativo e o `model` de nível
+  superior. Também é possível redefinir `max_tokens` ou `effort` (padrão: `medium`)
+  ou remover uma entrada de `custom_providers.<name>` ou `mcp_servers.<name>`.
+  Remover o provedor personalizado ativo também limpa a seleção do provedor e do
+  modelo. Para remover apenas uma configuração de requisição, use `llm.<field>` ou
+  `providers.<name>.<field>`. Os campos aceitos são `timeout_sec`, `max_retries`,
+  `retry_codes`, `extra_body` e `extra_headers`. O prefixo `providers` funciona
+  tanto para provedores embutidos quanto para os personalizados. A forma
+  `custom_providers.<name>.<field>` também funciona, mas, se `<name>.<field>`
+  corresponder exatamente ao nome de um provedor personalizado, a entrada inteira
+  desse provedor será removida.
 - **`provider`**: abre a TUI interativa de configuração do provedor (sem argumentos
   extras; use `ocr config set provider <name>` para a configuração não
   interativa).

@@ -212,11 +212,13 @@ JSONL 文件每行是一个事件：
 ```json
 {"type": "message_blob", "id": 0, "message": {"role": "user", "content": "Review this diff…"}}
 {"type": "llm_request", "filePath": "src/foo.go", "taskType": "main_task", "request_no": 1, "message_refs": [0], "timestamp": "2026-06-02T10:15:23Z"}
-{"type": "llm_response", "filePath": "src/foo.go", "taskType": "main_task", "model": "claude-sonnet-4-6", "content": "Found 2 issues…", "duration_ms": 8421, "usage": {"prompt_tokens": 12450, "completion_tokens": 320}}
+{"type": "llm_response", "filePath": "src/foo.go", "taskType": "main_task", "request_no": 1, "model": "claude-sonnet-4-6", "content": "Found 2 issues…", "duration_ms": 8421, "usage": {"prompt_tokens": 12450, "completion_tokens": 320}}
 {"type": "tool_call", "filePath": "src/foo.go", "tool_name": "file_read", "arguments": "{\"file_path\":\"src/foo.go\",\"start_line\":1,\"end_line\":50}", "result": "File: src/foo.go (Total lines: 220)\nIS_TRUNCATED: false\nLINE_RANGE: 1-50\n1|package foo…", "ok": true, "duration_ms": 14}
 ```
 
 为避免每一轮重复写入不断增长的对话历史，非分组 `llm_request` 记录会写入整数数组 `message_refs`，按顺序引用同一文件中先前出现的去重 `message_blob` 条目的 `id`；`grouping_task` 请求和旧版会话文件仍直接保留内联 `messages`。
+
+查看器根据 `filePath`、`taskType` 和 `request_no` 将响应与请求配对。旧日志中的响应若缺少 `request_no`，查看器会匹配 `filePath` 和 `taskType` 相同且尚未收到响应或错误的最近一次请求。多个请求重叠时，匹配结果可能不准确。
 
 `filePath` 存放的是**组的 key**：单文件组就是那一个路径；多个文件一起被评审时，
 则是该组路径排序后用逗号连接的结果。

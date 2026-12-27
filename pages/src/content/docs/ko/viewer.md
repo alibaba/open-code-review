@@ -241,11 +241,13 @@ JSONL 파일의 한 줄이 이벤트 하나입니다.
 ```json
 {"type": "message_blob", "id": 0, "message": {"role": "user", "content": "Review this diff…"}}
 {"type": "llm_request", "filePath": "src/foo.go", "taskType": "main_task", "request_no": 1, "message_refs": [0], "timestamp": "2026-06-02T10:15:23Z"}
-{"type": "llm_response", "filePath": "src/foo.go", "taskType": "main_task", "model": "claude-sonnet-4-6", "content": "Found 2 issues…", "duration_ms": 8421, "usage": {"prompt_tokens": 12450, "completion_tokens": 320}}
+{"type": "llm_response", "filePath": "src/foo.go", "taskType": "main_task", "request_no": 1, "model": "claude-sonnet-4-6", "content": "Found 2 issues…", "duration_ms": 8421, "usage": {"prompt_tokens": 12450, "completion_tokens": 320}}
 {"type": "tool_call", "filePath": "src/foo.go", "tool_name": "file_read", "arguments": "{\"file_path\":\"src/foo.go\",\"start_line\":1,\"end_line\":50}", "result": "File: src/foo.go (Total lines: 220)\nIS_TRUNCATED: false\nLINE_RANGE: 1-50\n1|package foo…", "ok": true, "duration_ms": 14}
 ```
 
 매 턴 증가하는 대화 기록을 반복해 기록하지 않도록, 그룹화되지 않은 `llm_request` 레코드는 정수 배열 `message_refs`를 저장하여 같은 파일 앞부분의 중복 제거된 `message_blob` 항목 `id`를 순서대로 참조합니다. `grouping_task` 요청과 이전 버전의 세션 파일은 기존처럼 인라인 `messages`를 그대로 유지합니다.
+
+뷰어는 `filePath`, `taskType`, `request_no`를 기준으로 응답과 요청을 연결합니다. 이전 로그의 응답에 `request_no`가 없으면 `filePath`와 `taskType`이 같은 미완료 요청 중 가장 최근 요청과 연결합니다. 요청이 겹치면 잘못 연결될 수 있습니다.
 
 `filePath`에는 **그룹 키**가 들어갑니다. 파일 하나짜리 그룹이면 경로 하나이고,
 여러 파일을 함께 리뷰했다면 그룹의 경로를 정렬해 쉼표로 이은 것입니다.

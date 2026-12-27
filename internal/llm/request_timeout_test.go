@@ -225,7 +225,8 @@ func TestRequestTimeoutStreamingNoReplay(t *testing.T) {
 	}
 }
 
-func TestRequestTimeoutBedrockNoReplay(t *testing.T) {
+func setupBedrockTestEnv(t *testing.T) {
+	t.Helper()
 	t.Setenv("AWS_CONFIG_FILE", filepath.Join(t.TempDir(), "config"))
 	t.Setenv("AWS_SHARED_CREDENTIALS_FILE", filepath.Join(t.TempDir(), "credentials"))
 	t.Setenv("AWS_PROFILE", "")
@@ -233,6 +234,10 @@ func TestRequestTimeoutBedrockNoReplay(t *testing.T) {
 	t.Setenv("AWS_SECRET_ACCESS_KEY", "test-secret")
 	t.Setenv("AWS_SESSION_TOKEN", "")
 	t.Setenv("AWS_BEARER_TOKEN_BEDROCK", "")
+}
+
+func TestRequestTimeoutBedrockNoReplay(t *testing.T) {
+	setupBedrockTestEnv(t)
 	var attempts atomic.Int32
 	release := make(chan struct{})
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
