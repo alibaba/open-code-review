@@ -155,7 +155,7 @@ aparece sob o próprio caminho):
 - Há chamadas de ferramentas + termina em `task_done` → revisado sem problemas.
 - Há chamadas de ferramentas + termina no meio do loop → procure um card de erro.
 - Nenhum card de `main_task` → o arquivo foi filtrado antes da revisão;
-  veja [Filtragem e regras](#filtering--rules) acima.
+  veja [Filtragem e regras](#filtering-rules) acima.
 
 ### Comentários com `start_line: 0` e `end_line: 0` {#comments-have-startline-0-and-endline-0}
 

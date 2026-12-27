@@ -155,7 +155,7 @@ appears under its own path):
 - Tool calls present + ends in `task_done` → reviewed cleanly.
 - Tool calls present + ends mid-loop → look for an error card.
 - No `main_task` cards at all → the file was filtered out before review;
-  see [Filtering & rules](#filtering--rules) above.
+  see [Filtering & rules](#filtering-rules) above.
 
 ### Comments have `start_line: 0` and `end_line: 0`
 
