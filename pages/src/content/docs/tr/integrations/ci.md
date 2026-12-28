@@ -293,8 +293,9 @@ include:
 | `OCR_LLM_AUTH_TOKEN` | Evet | Evet | API token'ı; `ocr config set llm.auth_token` komutuna verilir. OCR'ın doğrudan ortam değişkeni `OCR_LLM_AUTH_TOKEN` değil `OCR_LLM_TOKEN` olur. |
 | `OCR_LLM_MODEL` | Hayır | Hayır | Model adı. Varsayılan yoktur; açıkça ayarlanmalıdır. |
 | `GITLAB_API_TOKEN` | Hayır | Evet | `api` kapsamlı proje/kişisel/grup erişim token'ı. Yoksa (ör. fork MR'larında) `CI_JOB_TOKEN` kullanılır. Güvenilirlik için özel `GITLAB_API_TOKEN` önerilir. |
+| `OCR_LLM_USE_ANTHROPIC` | Hayır | Hayır | `ocr config set llm.use_anthropic` için geçerli boolean değeri (ör. `true`/`false`); varsayılan `false`. Maskelenmemelidir. Geçersiz değer işi başarısız kılar. |
 
-> GitLab, 8 karakterden kısa değişkenleri reddettiğinden akışta `llm.use_anthropic` sabit `false` olarak yazılmıştır. Anthropic Claude için betiği doğrudan düzenleyin.
+> `OCR_LLM_USE_ANTHROPIC` değerini maskelemeyin: `true`/`false`, GitLab'ın maskelenmiş değerler için minimum uzunluğundan kısadır ve boolean bayrak bir sır değildir. Akış varsayılan olarak `false` kullanır; Anthropic API biçimi için `true` ayarlayın.
 
 > Akış başlangıçta `ocr config set llm.extra_body '{"thinking": {"type": "disabled"}}'` çalıştırarak düşünme kipini kapatır. Sağlayıcınız açık kalmasını gerektiriyorsa satırı kaldırın.
 

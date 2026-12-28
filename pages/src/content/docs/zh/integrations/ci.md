@@ -345,9 +345,9 @@ include:
 | `OCR_LLM_AUTH_TOKEN` | 是 | 是 | API 认证 token。此 CI 变量传给 `ocr config set llm.auth_token`。（OCR 的直接环境变量是 `OCR_LLM_TOKEN`，不是 `OCR_LLM_AUTH_TOKEN`。） |
 | `OCR_LLM_MODEL` | 否 | 否 | 模型名。无默认——必须显式设置。 |
 | `GITLAB_API_TOKEN` | 否 | 是 | 带 `api` scope 的 project / personal / group access token。可选——缺失时回退使用内置 `CI_JOB_TOKEN`（如对 fork MR）。为可靠性推荐专用 `GITLAB_API_TOKEN`。 |
+| `OCR_LLM_USE_ANTHROPIC` | 否 | 否 | 传给 `ocr config set llm.use_anthropic` 的有效布尔字面量（例如 `true`/`false`）；默认 `false`。不要设置为掩码。无效值会导致任务失败。 |
 
-> GitLab 拒绝短于 8 字符的变量，因此流水线中 `llm.use_anthropic` 硬编码为
-> `false`。要用 Anthropic Claude 模型，直接编辑脚本。
+> 不要为 `OCR_LLM_USE_ANTHROPIC` 设置掩码：`true`/`false` 短于 GitLab 掩码值的最小长度，布尔开关也不是机密。流水线默认值为 `false`；使用 Anthropic API 格式时设为 `true`。
 
 > 流水线启动时还会运行
 > `ocr config set llm.extra_body '{"thinking": {"type": "disabled"}}'`，

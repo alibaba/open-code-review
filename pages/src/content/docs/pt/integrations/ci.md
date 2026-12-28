@@ -383,10 +383,9 @@ Defina em **Settings → CI/CD → Variables**:
 | `OCR_LLM_AUTH_TOKEN` | Sim | Sim | Token de autenticação da API. Esta variável de CI é passada para `ocr config set llm.auth_token`. (A variável de ambiente direta do OCR é `OCR_LLM_TOKEN`, e não `OCR_LLM_AUTH_TOKEN`.) |
 | `OCR_LLM_MODEL` | Não | Não | Nome do modelo. Não há padrão; precisa ser definido explicitamente. |
 | `GITLAB_API_TOKEN` | Não | Sim | Token de acesso de projeto / pessoal / de grupo com escopo `api`. Opcional: o `CI_JOB_TOKEN` embutido é usado como alternativa quando ele não existe (por exemplo, em MRs de forks). Um `GITLAB_API_TOKEN` dedicado é recomendado por confiabilidade. |
+| `OCR_LLM_USE_ANTHROPIC` | Não | Não | Literal booleano válido para `ocr config set llm.use_anthropic` (por exemplo, `true`/`false`); padrão `false`. Deve ficar sem máscara. Um valor inválido faz o job falhar. |
 
-> O GitLab rejeita variáveis com menos de 8 caracteres, então
-> `llm.use_anthropic` está fixo como `false` no pipeline. Para usar
-> modelos Anthropic Claude, edite o script diretamente.
+> Deixe `OCR_LLM_USE_ANTHROPIC` sem máscara: `true`/`false` são mais curtos que o comprimento mínimo do GitLab para valores mascarados, e um booleano não é segredo. O pipeline usa `false` por padrão; use `true` para o formato da API Anthropic.
 
 > O pipeline também executa
 > `ocr config set llm.extra_body '{"thinking": {"type": "disabled"}}'`
