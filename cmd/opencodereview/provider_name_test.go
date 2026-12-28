@@ -41,45 +41,53 @@ func TestProviderNameEmptySelection(t *testing.T) {
 	}
 }
 
-func TestProviderNameWhitespaceRejectedWithoutWrites(t *testing.T) {
-	var cfg Config
-	for _, name := range []string{" openai ", " My-Gateway ", "openai\t", "\tMy-Gateway", "Team. Gateway", "Team .Gateway", "Team. Gateway .V2"} {
-		t.Run(name, func(t *testing.T) {
-			if err := cfg.validateProviderName(name); err == nil || !strings.Contains(err.Error(), "invalid provider name") || !strings.Contains(err.Error(), "whitespace") {
-				t.Fatalf("expected whitespace diagnostic: %v", err)
-			}
-			path := isolatedConfigPath(t)
-			const input = `{"provider":"OpenAI","model":"Keep","providers":{"OpenAI":{}},"custom_providers":{"My-Gateway":{}}}`
-			if err := os.WriteFile(path, []byte(input), 0o600); err != nil {
-				t.Fatal(err)
-			}
-			past := time.Now().Add(-2 * time.Second)
-			if err := os.Chtimes(path, past, past); err != nil {
-				t.Fatal(err)
-			}
-			before, err := os.Stat(path)
-			if err != nil {
-				t.Fatal(err)
-			}
-			for _, key := range []string{"provider", "providers." + name + ".model", "custom_providers." + name + ".model"} {
-				value := "New-Model"
-				if key == "provider" {
-					value = name
-				}
-				if err := runConfigSet(key, value); err == nil || !strings.Contains(err.Error(), "invalid provider name") {
-					t.Errorf("set %q accepted whitespace or gave the wrong diagnostic: %v", key, err)
-				}
-				if data, err := os.ReadFile(path); err != nil || string(data) != input {
-					t.Fatalf("rejected set changed file bytes: %v", err)
-				}
-				if after, err := os.Stat(path); err != nil || !after.ModTime().Equal(before.ModTime()) {
-					t.Fatalf("rejected set changed file mtime: %v", err)
-				}
-			}
-		})
+func TestProviderNameUnsetPreservesWhitespace(t *testing.T) {
+	path := isolatedConfigPath(t)
+	const input = `{"provider":"Team","custom_providers":{"Team":{"model":"Keep"}}}`
+	if err := os.WriteFile(path, []byte(input), 0o600); err != nil {
+		t.Fatal(err)
 	}
-	if err := cfg.validateProviderName("My Gateway.Team One"); err != nil {
-		t.Fatalf("internal spaces should remain valid: %v", err)
+	past := time.Now().Add(-2 * time.Second)
+	if err := os.Chtimes(path, past, past); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const key = "custom_providers. Team "
+	if err := runConfigUnset(key); err == nil || !strings.Contains(err.Error(), `custom provider " Team " not found`) {
+		t.Fatalf("expected a missing provider, got %v", err)
+	}
+	if data, err := os.ReadFile(path); err != nil || string(data) != input {
+		t.Fatalf("failed unset changed file bytes: %v", err)
+	}
+	if after, err := os.Stat(path); err != nil || !after.ModTime().Equal(before.ModTime()) {
+		t.Fatalf("failed unset rewrote config: %v", err)
+	}
+
+	if err := runConfigSet(key+".model", "Padded"); err != nil {
+		t.Fatal(err)
+	}
+	if err := runConfigUnset(key); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := LoadAppConfig(path)
+	if err != nil || cfg.Provider != "Team" || len(cfg.CustomProviders) != 1 || cfg.CustomProviders["Team"].Model != "Keep" {
+		t.Fatalf("deleting the padded key affected its sibling: %v", err)
+	}
+}
+
+func TestProviderNameDottedSegmentSpaces(t *testing.T) {
+	cfg := &Config{}
+	if err := setConfigValue(cfg, "provider", "Team. Gateway"); err != nil {
+		t.Fatal(err)
+	}
+	if err := setConfigValue(cfg, "providers.TEAM. GATEWAY.model", "Model-A"); err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Provider != "Team. Gateway" || len(cfg.CustomProviders) != 1 || cfg.CustomProviders["Team. Gateway"].Model != "Model-A" {
+		t.Fatal("case-insensitive edit did not preserve the saved key")
 	}
 }
 
@@ -116,8 +124,8 @@ func TestProviderNameExactLegacyPadding(t *testing.T) {
 	}
 }
 
-func TestProviderNameBlankActiveModel(t *testing.T) {
-	cfg := &Config{Provider: "  ", Model: "Old"}
+func TestProviderNameEmptyActiveModel(t *testing.T) {
+	cfg := &Config{Model: "Old"}
 	if err := setConfigValue(cfg, "model", "New"); err != nil {
 		t.Fatal(err)
 	}

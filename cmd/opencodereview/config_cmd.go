@@ -605,7 +605,7 @@ func setConfigValue(cfg *Config, key, value string) error {
 			cfg.Model = ""
 			return nil
 		}
-		if err := cfg.validateProviderName(value); err != nil {
+		if err := validateProviderName(value); err != nil {
 			return err
 		}
 		name, err := cfg.providerKey(value)
@@ -982,9 +982,6 @@ func setProviderValue(cfg *Config, key, value string) error {
 		return fmt.Errorf("invalid provider key %q: expected providers.<name>.<field>", key)
 	}
 	name, field := key[len("providers."):dot], key[dot+1:]
-	if err := cfg.validateProviderName(name); err != nil {
-		return fmt.Errorf("%s: %w", key, err)
-	}
 	if _, isPreset := llm.LookupProvider(name); !isPreset {
 		return setCustomProviderField(cfg, name, field, key, value)
 	}
@@ -1009,9 +1006,6 @@ func setCustomProviderValue(cfg *Config, key, value string) error {
 		return fmt.Errorf("invalid custom provider key %q: expected custom_providers.<name>.<field>", key)
 	}
 	name, field := key[len("custom_providers."):dot], key[dot+1:]
-	if err := cfg.validateProviderName(name); err != nil {
-		return fmt.Errorf("%s: %w", key, err)
-	}
 	if _, isPreset := llm.LookupProvider(name); isPreset {
 		saved, err := cfg.providerKey(name)
 		if err != nil {
@@ -1026,21 +1020,19 @@ func isAuxiliaryProviderField(field string) bool {
 	return slices.Contains(auxiliaryProviderFields, field)
 }
 
-func (cfg *Config) validateProviderName(name string) error {
+func validateProviderName(name string) error {
 	for segment := range strings.SplitSeq(name, ".") {
-		trimmed := strings.TrimSpace(segment)
-		if trimmed == "" {
+		if strings.TrimSpace(segment) == "" {
 			return fmt.Errorf("invalid provider name %q: dot-separated segments must not be empty or whitespace", name)
-		}
-		// Older versions allowed padding. Only an exact existing key may keep it.
-		if trimmed != segment && (cfg == nil || !cfg.hasSavedProvider(name)) {
-			return fmt.Errorf("invalid provider name %q: dot-separated segments must not have leading or trailing whitespace", name)
 		}
 	}
 	return nil
 }
 
 func setCustomProviderField(cfg *Config, name, field, key, value string) error {
+	if err := validateProviderName(name); err != nil {
+		return fmt.Errorf("%s: %w", key, err)
+	}
 	name, err := cfg.providerKey(name)
 	if err != nil {
 		return err

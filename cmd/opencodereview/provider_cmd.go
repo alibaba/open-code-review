@@ -168,7 +168,7 @@ func applyCustomProviderConfig(configPath string, cfg *Config, result providerTU
 	if result.provider == "" {
 		return fmt.Errorf("provider name is required")
 	}
-	if err := cfg.validateProviderName(result.provider); err != nil {
+	if err := validateProviderName(result.provider); err != nil {
 		return err
 	}
 	if _, reserved := llm.LookupProvider(result.provider); reserved {

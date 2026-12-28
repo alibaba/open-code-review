@@ -1044,7 +1044,7 @@ func TestApplyCreateCustomProvider_SaveFailureRollsBackAndRetries(t *testing.T) 
 			m.activeTab = tabCustom
 			m.creatingCustom = true
 			m.cpStep = cpStepAuthHeader
-			m.cpNameInput.SetValue("New-Gateway")
+			m.cpNameInput.SetValue("Gateway")
 			m.cpURLInput.SetValue("https://new.invalid/v1")
 			m.apiKeyInput.SetValue("dummy-key")
 			m.cpAuthInput.Focus()
@@ -1060,12 +1060,13 @@ func TestApplyCreateCustomProvider_SaveFailureRollsBackAndRetries(t *testing.T) 
 				t.Error("filesystem failure changed the list or was treated as a name error")
 			}
 			m.configPath = isolatedConfigPath(t)
+			m.cpNameInput.SetValue("gateway")
 			next, _ = m.handleCustomFormEnter()
 			m = next.(providerTUIModel)
 			if m.formError != "" || !m.savedInSession || m.creatingCustom || m.step != stepModel {
 				t.Fatalf("retry after correcting the path failed: %q", m.formError)
 			}
-			if len(cfg.CustomProviders) != len(before)+1 || cfg.CustomProviders["New-Gateway"].URL != "https://new.invalid/v1" || cfg.CustomProviders["New-Gateway"].APIKey != "dummy-key" {
+			if len(cfg.CustomProviders) != len(before)+1 || cfg.CustomProviders["gateway"].URL != "https://new.invalid/v1" || cfg.CustomProviders["gateway"].APIKey != "dummy-key" {
 				t.Fatal("retry did not create exactly one provider with retained form values")
 			}
 			for key, entry := range before {
@@ -1077,7 +1078,7 @@ func TestApplyCreateCustomProvider_SaveFailureRollsBackAndRetries(t *testing.T) 
 			if err != nil {
 				t.Fatal(err)
 			}
-			if len(disk.CustomProviders) != len(before)+1 || disk.Provider != "Other" || disk.Model != "Other-Model" {
+			if len(disk.CustomProviders) != len(before)+1 || disk.CustomProviders["gateway"].URL != "https://new.invalid/v1" || disk.Provider != "Other" || disk.Model != "Other-Model" {
 				t.Fatal("retry persisted incorrect configuration")
 			}
 		})

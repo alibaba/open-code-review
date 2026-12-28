@@ -226,7 +226,7 @@ func (m providerTUIModel) validateCustomProviderName(name string) error {
 	if name == "" {
 		return fmt.Errorf("Provider name is required")
 	}
-	if err := m.existingCfg.validateProviderName(name); err != nil {
+	if err := validateProviderName(name); err != nil {
 		return err
 	}
 	if preset, reserved := llm.LookupProvider(name); reserved {

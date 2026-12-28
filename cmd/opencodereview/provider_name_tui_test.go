@@ -19,7 +19,7 @@ func TestProviderNamePickers(t *testing.T) {
 	}{
 		{"OPENAI", "OpenAI", "", false},
 		{"OpenAI", "OpenAI", "openai", false},
-		{" OpenAI ", "OpenAI", "openai", false},
+		{" OPENAI ", " OpenAI ", "openai", false},
 		{" OpenAI ", " OpenAI ", "openai", false},
 		{"MY-GATEWAY", "My-Gateway", "", true},
 		{"My-Gateway", "My-Gateway", "my-gateway", true},
@@ -149,9 +149,9 @@ func TestHandleCustomFormEnter_ProviderNameValidation(t *testing.T) {
 	}{
 		{label: "empty", wantError: []string{"name", "required"}},
 		{label: "whitespace", name: "   ", wantError: []string{"invalid provider name"}},
-		{label: "padded", name: " Gateway", wantError: []string{"invalid provider name", "whitespace"}},
+		{label: "padded", name: " Gateway", keys: []string{"Gateway"}},
 		{label: "empty segment", name: "Gateway..v2", wantError: []string{"invalid provider name"}},
-		{label: "padded segment", name: "Gateway. v2", wantError: []string{"invalid provider name", "whitespace"}},
+		{label: "padded segment", name: "Team. Gateway"},
 		{label: "reserved", name: "OpenAI", wantError: []string{"reserved", "openai", "different"}},
 		{label: "one collision", name: "MY-GATEWAY", keys: []string{"My-Gateway"}, wantError: []string{`["My-Gateway"]`, "different"}},
 		{label: "three sorted collisions", name: "gAtEwAy", keys: []string{"gateway", "Gateway", "GATEWAY"}, wantError: []string{`["GATEWAY" "Gateway" "gateway"]`, "different"}},

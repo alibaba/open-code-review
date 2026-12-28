@@ -136,7 +136,7 @@ func unsetAuxiliaryField(cfg *Config, source []byte, key unsetKey) (unsetResult,
 		name, field = key.suffix[:dot], key.suffix[dot+1:]
 	}
 	if section != "llm" {
-		if err := cfg.validateProviderName(name); err != nil {
+		if err := validateProviderName(name); err != nil {
 			return unsetResult{}, err
 		}
 		saved, err := cfg.providerKey(name)

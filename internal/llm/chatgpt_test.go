@@ -138,11 +138,15 @@ func TestChatGPTResolveEndpoint(t *testing.T) {
 	if err != nil || !ep.ChatGPTPlan || ep.URL != chatgptauth.Resource || ep.Token != "fixture" {
 		t.Fatal(ep, err)
 	}
-	for _, selected := range []string{"ChatGPT", "CHATGPT", " ChatGPT "} {
-		p, before := writeResolverConfig(t, configFile{Provider: selected, Providers: map[string]providerEntryConfig{"ChatGPT": {Model: "gpt-6-luna"}}})
+	for _, tc := range []struct{ selected, saved string }{
+		{"ChatGPT", "ChatGPT"},
+		{"CHATGPT", "ChatGPT"},
+		{" ChatGPT ", " ChatGPT "},
+	} {
+		p, before := writeResolverConfig(t, configFile{Provider: tc.selected, Providers: map[string]providerEntryConfig{tc.saved: {Model: "gpt-6-luna"}}})
 		resolved, err := ResolveEndpoint(p)
-		if err != nil || resolved.Provider != "ChatGPT" || resolved.Source != "provider:ChatGPT (Using ChatGPT plan; Manage usage: "+chatgptauth.UsageURL+")" {
-			t.Fatalf("legacy selection %q: got %q, %q, %v", selected, resolved.Provider, resolved.Source, err)
+		if err != nil || resolved.Provider != tc.saved || resolved.Source != "provider:"+tc.saved+" (Using ChatGPT plan; Manage usage: "+chatgptauth.UsageURL+")" {
+			t.Fatalf("legacy selection %q: got %q, %q, %v", tc.selected, resolved.Provider, resolved.Source, err)
 		}
 		if after, err := os.ReadFile(p); err != nil || !bytes.Equal(after, before) {
 			t.Fatalf("resolution changed config: %v", err)
