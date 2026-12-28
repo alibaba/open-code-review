@@ -2120,6 +2120,31 @@ function testSortToSendDeterministically() {
   // Determinism: identical input -> identical output across runs.
   const sorted2 = sortToSendDeterministically(items);
   assert.strictEqual(JSON.stringify(sorted2), JSON.stringify(sorted), "deterministic across runs");
+  // These two letters reverse against code-unit order under en-US and sv-SE.
+  const localeItems = [
+    { comment: { path: "å.go", start_line: 1, end_line: 1 } }, // allow-non-english: fixture exercises locale-independent path order
+    { comment: { path: "ä.go", start_line: 1, end_line: 1 } }, // allow-non-english: fixture exercises locale-independent path order
+  ];
+  const localeSorted = sortToSendDeterministically(localeItems);
+  assert.strictEqual(localeSorted[0].comment.path, "ä.go", "path order follows code units, not locale"); // allow-non-english: fixture exercises locale-independent path order
+  assert.strictEqual(localeSorted[1].comment.path, "å.go"); // allow-non-english: fixture exercises locale-independent path order
+}
+
+async function testBatchOrderIgnoresLocale() {
+  const result = {
+    comments: [
+      { path: "å.go", content: "later path", start_line: 1, end_line: 1 }, // allow-non-english: fixture exercises locale-independent path order
+      { path: "ä.go", content: "earlier path", start_line: 1, end_line: 1 }, // allow-non-english: fixture exercises locale-independent path order
+    ],
+    warnings: [],
+  };
+  const { github } = await run({ result, opts: { reviewCommentBatchSize: 1 } });
+  const batchCalls = github.createReviewCalls.filter((c) => (c.body || "") === REVIEW_TAG);
+  assert.deepStrictEqual(
+    batchCalls.map((c) => c.comments[0].path),
+    ["ä.go", "å.go"], // allow-non-english: fixture exercises locale-independent path order
+    "batch order stays the same across runner locales"
+  );
 }
 
 async function testBatchPartitioningDeterministic() {
@@ -3116,6 +3141,7 @@ async function main() {
   testResolveBatchSize();
   testChunkArray();
   testSortToSendDeterministically();
+  await testBatchOrderIgnoresLocale();
   await testBatchPartitioningDeterministic();
   await testBatchSizeOnePerComment();
   await testBatchSizeLargerThanToSend();
