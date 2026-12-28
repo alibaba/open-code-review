@@ -119,6 +119,24 @@ func TestResumePreservesConversationBoundaries(t *testing.T) {
 	}
 }
 
+func TestResumePreservesRelatedContext(t *testing.T) {
+	files := []model.Diff{
+		{NewPath: "consumer.go", Diff: "@@ -0,0 +1 @@\n+FetchUser(id)"},
+		{NewPath: "service.go", Diff: "@@ -0,0 +1 @@\n+func FetchUser(id int) {}"},
+	}
+	a := newManifestFlowAgent(t, files, nil)
+	a.args.Template.GroupingMinFiles = 3
+	groups, plan := a.reviewGroups(t.Context())
+	if len(groups) != 2 || !strings.Contains(groups[0].related, "service.go") {
+		t.Fatalf("missing related change: %+v", groups)
+	}
+	plan.Digest = a.groupPlanDigest(plan)
+	a.args.Resume = &session.ResumeState{GroupPlan: plan}
+	if got, _ := a.reviewGroups(t.Context()); !reflect.DeepEqual(got, groups) {
+		t.Fatalf("restored groups = %+v, want %+v", got, groups)
+	}
+}
+
 func TestResumeAfterCanceledGrouping(t *testing.T) {
 	diffs := []model.Diff{{NewPath: "a.go"}, {NewPath: "a_test.go"}}
 	parent := newManifestFlowAgent(t, diffs, nil)

@@ -336,6 +336,12 @@ useful when a comment hinges on whether a related file was updated.
 + query := "SELECT id"
 ```
 
+For source lines longer than 2,048 bytes, `file_read_diff` keeps the diff
+prefix and up to 2,048 bytes of text without splitting UTF-8 characters.
+Each shortened line ends with `…[line truncated, N more bytes omitted]`.
+Identical prefixes can hide changes in the omitted text. The tool does not
+limit the number of lines or the total response size.
+
 A path that isn't in the change set is not silently dropped: it is
 named in `Error: diff not found for: <path>`, and diffs for the paths
 that *were* found are still returned ahead of it. When the run has

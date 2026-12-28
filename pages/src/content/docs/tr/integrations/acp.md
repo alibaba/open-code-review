@@ -1,7 +1,5 @@
 ---
 title: ACP
-sidebar:
-  order: 6
 ---
 
 **Deneysel özellik:** ACP bağdaştırıcısı şu anda kararlı değildir ve yalnızca yerelde kaynaktan derlendiğinde desteklenir. Yükseltirken kaynağı güncelleyip yeniden derleyin.
@@ -16,16 +14,12 @@ Bağdaştırıcı ve OCR CLI ayrı derlenir. Aşağıdaki yönergeler yerel derl
 
 ## Derleme ve istemciyi bağlama {#build-and-connect-your-client}
 
-Depo kökünde çalıştırın:
-
 ```bash
 make -C acp build
 command -v ocr
 ```
 
-Derleme çıktısı `dist/ocr-acp` dosyasıdır. `command -v ocr` çıktısındaki mutlak yolu aşağıdaki `--ocr-binary` değerine yazın.
-
-İstemcinin Agent ayarlarına şu yapılandırmayı ekleyin. Tüm `/absolute/path` yer tutucularını ve ayrıştırıcı model değerlerini kendi ayarlarınızla değiştirin:
+Bağdaştırıcıyı istemciye ekleyip iki yolu da mutlak yollarla değiştirin. Eğik çizgi komutları ayrı ayrıştırıcı model gerektirmez.
 
 ```json
 {
@@ -36,19 +30,11 @@ Derleme çıktısı `dist/ocr-acp` dosyasıdır. `command -v ocr` çıktısında
       "args": [
         "--ocr-binary",
         "/absolute/path/ocr"
-      ],
-      "env": {
-        "OCR_ACP_PARSER_PROVIDER": "anthropic",
-        "OCR_ACP_PARSER_MODEL": "deepseek-flash",
-        "OCR_ACP_PARSER_BASE_URL": "https://your-gateway.example",
-        "OCR_ACP_PARSER_API_KEY": "YOUR_PARSER_API_KEY"
-      }
+      ]
     }
   }
 }
 ```
-
-Alan adları istemciye göre değişir; istemcinin ACP yapılandırma kılavuzuna bakın.
 
 ## İnceleme veya tarama çalıştırma {#run-a-review-or-scan}
 
@@ -77,6 +63,18 @@ Bağdaştırıcı yalnızca belgelenmiş CLI seçeneklerini kabul eder:
 - Tarama: `--path`, `--batch`, `--no-plan`, `--no-dedup`, `--no-summary`, `--background`.
 
 `/review`, `--staged` desteklemez. Konuşma komutları `--format` ve `--audience` gibi çıktı seçeneklerini ve `--repo`, `--model`, `--provider` gibi geçersiz kılma seçeneklerini de reddeder. İnceleme modelini OCR üzerinden yapılandırın.
+
+## Sonuçları okuma ve iptal {#read-results-and-cancel-work}
+
+İlerleme, OCR CLI'nin mevcut günlüklerini ve son JSON'unu kullanır. Dosya grubu aşamaları, aşama süreleri veya model bekleme süresi tahmin edilmeden son bildirilen etkinlik ve geçen toplam süre gösterilir.
+
+Tek bir **OCR review** veya **OCR scan** girdisi ilerlemeyi ve yerelde ölçülen süreyi gösterir. **Command:**, çalışma dizini ve uzunluğu sınırlı düz metin günlükleri görmek için genişletin. Tanılama ayrıntılarda kalır, ilerleme başlığının yerini almaz; komutlar ve günlükler konuşma gövdesinde tekrarlanmaz. İlk genişletme durumunu istemci belirler.
+
+Son rapor önce tamamlanma durumunu, dosya ve bulgu sayılarını, önem derecesi dağılımını gösterir. Her bulguda önem derecesi ve dosya konumu içeren numaralı başlık, kategori, açıklama ve dil etiketli kod bloğu bulunur. Önerilen düzeltmelerin uygulanmadığı açıkça belirtilir. Bulgular yalnızca bir kez gösterilir. Geçerli konumlar dosyalara bağlanır; eksik dosyalar, geçersiz satırlar ve çalışma kökü dışındaki yollar düz metin kalır. Görünüm ve tıklama davranışı istemci sürümüne bağlıdır.
+
+Kısmi başarısızlık ayrıntıları ve bütçe sınırı bildirimleri korunur. Alt bilgide varsa toplam token ve OCR'nin bildirdiği çalışma süresi görünür. Yürütme ayrıntıları ayrıca varsa araç çağrı sayısını ve girdi, çıktı, önbellek token'larını gösterir; olmayan veriler atlanır. Canlı sayaç yerel süreyi ölçer ve OCR süresinden farklı olabilir. Token toplamı yalnızca yeni yanıtı değil tüm model isteklerini kapsar.
+
+İsteği durdurmak için istemcinin iptal düğmesini kullanın. Bağdaştırıcı görevi iptal eder ve yönettiği süreçlerin temizlenmesini bekler. Ayrıştırma dâhil tüm turu sınırlamak için Agent'ın `args` dizisine `"--turn-timeout", "10m"` ekleyin. Varsayılan `0` (tur sınırı yok) değeridir; ayrıştırıcı isteklerinin ayrı varsayılanı 15 saniyedir. Zaman aşımı sonrası yeniden denemeniz istenir.
 
 ## Doğal dil isteklerini etkinleştirme {#enable-natural-language-requests}
 
@@ -126,18 +124,6 @@ Scan internal/agent for potential issues.
 İstek belirsizse çalıştırmadan önce açıklama sorusunu yanıtlayın. Modele sizin dilinizde sorması ve açıklaması söylenir; sabit doğrulama mesajları ve rapor etiketleri İngilizce kalır. Ayrıştırıcı kullanılamadığında eğik çizgi komutları çalışmaya devam eder. Eksik ayrıştırıcı yapılandırması açık bir başlangıç hatası üretir.
 
 “Çalışma kopyasında seçili son commit” ifadesi `/review --commit HEAD` komutuna dönüşür. Oturum tek bir bekleyen açıklama isteği tutar. Uyumlu bilinen alanlar açıklamalar boyunca birikebilir; açık yeni değer eskisinin yerini alır. Başka inceleme türünün alanları karıştırılmaz. Tamamlama veya iptal durumu temizler; durum oturumlar arasında geri yüklenmez.
-
-## Sonuçları okuma ve iptal {#read-results-and-cancel-work}
-
-İlerleme, OCR CLI'nin mevcut günlüklerini ve son JSON'unu kullanır. Dosya grubu aşamaları, aşama süreleri veya model bekleme süresi tahmin edilmeden son bildirilen etkinlik ve geçen toplam süre gösterilir.
-
-Tek bir **OCR review** veya **OCR scan** girdisi ilerlemeyi ve yerelde ölçülen süreyi gösterir. **Command:**, çalışma dizini ve uzunluğu sınırlı düz metin günlükleri görmek için genişletin. Tanılama ayrıntılarda kalır, ilerleme başlığının yerini almaz; komutlar ve günlükler konuşma gövdesinde tekrarlanmaz. İlk genişletme durumunu istemci belirler.
-
-Son rapor önce tamamlanma durumunu, dosya ve bulgu sayılarını, önem derecesi dağılımını gösterir. Her bulguda önem derecesi ve dosya konumu içeren numaralı başlık, kategori, açıklama ve dil etiketli kod bloğu bulunur. Önerilen düzeltmelerin uygulanmadığı açıkça belirtilir. Bulgular yalnızca bir kez gösterilir. Geçerli konumlar dosyalara bağlanır; eksik dosyalar, geçersiz satırlar ve çalışma kökü dışındaki yollar düz metin kalır. Görünüm ve tıklama davranışı istemci sürümüne bağlıdır.
-
-Kısmi başarısızlık ayrıntıları ve bütçe sınırı bildirimleri korunur. Alt bilgide varsa toplam token ve OCR'nin bildirdiği çalışma süresi görünür. Yürütme ayrıntıları ayrıca varsa araç çağrı sayısını ve girdi, çıktı, önbellek token'larını gösterir; olmayan veriler atlanır. Canlı sayaç yerel süreyi ölçer ve OCR süresinden farklı olabilir. Token toplamı yalnızca yeni yanıtı değil tüm model isteklerini kapsar.
-
-İsteği durdurmak için istemcinin iptal düğmesini kullanın. Bağdaştırıcı görevi iptal eder ve yönettiği süreçlerin temizlenmesini bekler. Ayrıştırma dâhil tüm turu sınırlamak için Agent'ın `args` dizisine `"--turn-timeout", "10m"` ekleyin. Varsayılan `0` (tur sınırı yok) değeridir; ayrıştırıcı isteklerinin ayrı varsayılanı 15 saniyedir. Zaman aşımı sonrası yeniden denemeniz istenir.
 
 ## Sorun giderme {#troubleshooting}
 

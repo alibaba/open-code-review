@@ -32,6 +32,7 @@
   <a href="#supported-platforms"><img alt="Linux" src="https://img.shields.io/badge/Linux-supported-blue.svg" /></a>
   <a href="#supported-agents"><img alt="Claude Code" src="https://img.shields.io/badge/Claude_Code-supported-blueviolet.svg" /></a>
   <a href="#supported-agents"><img alt="Codex" src="https://img.shields.io/badge/Codex-supported-blueviolet.svg" /></a>
+  <a href="#supported-agents"><img alt="Copilot CLI" src="https://img.shields.io/badge/Copilot_CLI-supported-blueviolet.svg" /></a>
   <a href="#supported-agents"><img alt="Cursor" src="https://img.shields.io/badge/Cursor-supported-blueviolet.svg" /></a>
   <a href="#supported-agents"><img alt="Kimi Code" src="https://img.shields.io/badge/Kimi_Code-supported-blueviolet.svg" /></a>
 </p>
@@ -116,7 +117,7 @@ Agen unggul dalam mengambil keputusan dan mencari konteks sesuai kebutuhan.
 
 ### Agent Skills
 
-Gunakan skill di Claude Code, Codex, Cursor, Google Antigravity, Kimi Code, atau agen lain yang mendukung Agent Skills dan dapat menjalankan perintah lokal. Kedua mode memerlukan **Git >= 2.41** dan **CLI `ocr`**. Penyedia model untuk OCR hanya diperlukan dalam mode native.
+Gunakan skill di Claude Code, Codex, Copilot CLI, Cursor, Google Antigravity, Kimi Code, atau agen lain yang mendukung Agent Skills dan dapat menjalankan perintah lokal. Kedua mode memerlukan **Git >= 2.41** dan **CLI `ocr`**. Penyedia model untuk OCR hanya diperlukan dalam mode native.
 
 #### 1. Pasang skill
 
@@ -223,9 +224,11 @@ Dokumentasi lengkap tersedia di **[open-codereview.ai/docs](https://open-coderev
 - Integrasi agen pemrograman — pilih platform yang Anda gunakan
   - [Claude Code](../../plugins/open-code-review/README.md#claude-code) — pasang plugin dengan perintah peninjauan berawalan garis miring
   - [Codex](../../plugins/open-code-review/README.md#codex) — pasang plugin dengan skill peninjauan yang dapat dipanggil
+  - [Copilot CLI](../../plugins/open-code-review/README.md#copilot-cli) — pasang plugin dengan skill peninjauan native dan delegasi
   - [Cursor](../../plugins/open-code-review/README.md#cursor) — pasang plugin dengan skill peninjauan portabel
   - [Google Antigravity](../../plugins/open-code-review/README.md#google-antigravity) — pasang plugin dengan skill peninjauan native dan delegasi
   - [Kimi Code](../../plugins/open-code-review/README.md#kimi-code) — pasang plugin dengan perintah peninjauan berawalan garis miring dan skill
+  - [MiniMax Code](../../plugins/open-code-review/README.md#minimax-code) — pasang skill peninjauan ke MiniMax Code
   - [OpenCode](../../plugins/open-code-review/opencode/README.md) — pasang alat peninjauan native dan perintah berawalan garis miring
   - [QCA Forward](../../plugins/open-code-review/qca/README.md) — jalankan mode delegasi menggunakan model dari agen induk QCA dan templat siap terbit
   - [Agen yang mendukung skill](https://open-codereview.ai/docs/agent-skill) — pasang skill agen portabel

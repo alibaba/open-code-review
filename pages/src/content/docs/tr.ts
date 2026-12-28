@@ -4,6 +4,9 @@
 import type { CompleteLocalizedDocs } from './types';
 
 import trQuickstart from './tr/quickstart.md';
+import trReview from './tr/review.md';
+import trScan from './tr/scan.md';
+import trAdvancedConfiguration from './tr/advanced-configuration.md';
 import trInstallation from './tr/installation.md';
 import trConfiguration from './tr/configuration.md';
 import trChatGPTPreview from './tr/chatgpt-preview.md';
@@ -27,6 +30,9 @@ import trFaq from './tr/faq.md';
 
 const trDocs: CompleteLocalizedDocs = {
   'quickstart': trQuickstart,
+  'review': trReview,
+  'scan': trScan,
+  'advanced-configuration': trAdvancedConfiguration,
   'installation': trInstallation,
   'configuration': trConfiguration,
   'chatgpt-preview': trChatGPTPreview,

@@ -39,7 +39,7 @@ func (a *Agent) reviewGroups(ctx context.Context) ([]FileGroup, *session.ReviewG
 	if !groupedResume {
 		files = a.applyResume(files)
 	} else if resume := a.args.Resume; resume != nil {
-		if groups := a.restoreGroups(files, resume.GroupPlan); groups != nil {
+		if groups := a.restoreGroups(ctx, files, resume.GroupPlan); groups != nil {
 			plan := *resume.GroupPlan
 			return a.retryGroups(files, groups, plan), &plan
 		}
@@ -66,16 +66,25 @@ func (a *Agent) reviewGroups(ctx context.Context) ([]FileGroup, *session.ReviewG
 	}
 }
 
-func (a *Agent) restoreGroups(files []model.Diff, plan *session.ReviewGroupPlan) []FileGroup {
+func (a *Agent) restoreGroups(ctx context.Context, files []model.Diff, plan *session.ReviewGroupPlan) []FileGroup {
 	if plan == nil || plan.Digest == "" || plan.Digest != a.groupPlanDigest(plan) {
 		return nil
 	}
-	byPath := make(map[string]model.Diff, len(files))
-	for _, d := range files {
-		byPath[d.NewPath] = d
+	byPath := make(map[string]int, len(files))
+	for i, d := range files {
+		byPath[d.NewPath] = i
 	}
 	if len(byPath) != len(files) {
 		return nil
+	}
+	// Rebuild read-only context from the pinned diffs without storing patches
+	// in the session or asking the model to choose new owners.
+	var analysis *groupingAnalysis
+	if !plan.Independent && len(plan.Groups) > 1 {
+		analysis = analyzeGrouping(ctx, files, llmloop.PromptTokenLimit(a.args.Template.MaxTokens))
+		if analysis == nil || ctx.Err() != nil {
+			return nil
+		}
 	}
 	groups := make([]FileGroup, len(plan.Groups))
 	for i, saved := range plan.Groups {
@@ -83,13 +92,18 @@ func (a *Agent) restoreGroups(files []model.Diff, plan *session.ReviewGroupPlan)
 			return nil
 		}
 		groups[i].Label = saved.Label
+		var ids []int
 		for _, path := range saved.Files {
-			d, ok := byPath[path]
+			id, ok := byPath[path]
 			if !ok {
 				return nil
 			}
 			delete(byPath, path)
-			groups[i].Diffs = append(groups[i].Diffs, d)
+			ids = append(ids, id)
+			groups[i].Diffs = append(groups[i].Diffs, files[id])
+		}
+		if analysis != nil {
+			groups[i].related = analysis.relatedContext(ids)
 		}
 	}
 	if len(byPath) != 0 {

@@ -1,7 +1,5 @@
 ---
 title: ACP
-sidebar:
-  order: 6
 ---
 
 **Fitur eksperimental:** Adaptor ACP masih belum stabil dan hanya didukung jika dikompilasi secara lokal dari kode sumber. Saat meningkatkan versi, perbarui kode sumber lalu build ulang.
@@ -16,16 +14,12 @@ Adaptor dan CLI OCR di-build secara terpisah. Petunjuk berikut menggunakan build
 
 ## Build adaptor dan hubungkan klien {#build-and-connect-your-client}
 
-Jalankan dari root repositori.
-
 ```bash
 make -C acp build
 command -v ocr
 ```
 
-Hasil build berada di `dist/ocr-acp`. Isi `--ocr-binary` di bawah dengan path absolut yang dicetak oleh `command -v ocr`.
-
-Tambahkan konfigurasi berikut ke pengaturan Agent di klien. Ganti setiap placeholder `/absolute/path` dan nilai model pengurai dengan pengaturan Anda sendiri.
+Tambahkan adaptor ke klien dan ganti kedua jalur dengan jalur absolut. Perintah garis miring tidak memerlukan model pengurai terpisah.
 
 ```json
 {
@@ -36,19 +30,11 @@ Tambahkan konfigurasi berikut ke pengaturan Agent di klien. Ganti setiap placeho
       "args": [
         "--ocr-binary",
         "/absolute/path/ocr"
-      ],
-      "env": {
-        "OCR_ACP_PARSER_PROVIDER": "anthropic",
-        "OCR_ACP_PARSER_MODEL": "deepseek-flash",
-        "OCR_ACP_PARSER_BASE_URL": "https://your-gateway.example",
-        "OCR_ACP_PARSER_API_KEY": "YOUR_PARSER_API_KEY"
-      }
+      ]
     }
   }
 }
 ```
-
-Nama kolom bisa berbeda antar klien. Lihat panduan konfigurasi ACP untuk klien Anda.
 
 ## Jalankan peninjauan atau pemindaian {#run-a-review-or-scan}
 
@@ -77,6 +63,18 @@ Adaptor hanya menerima opsi CLI yang terdokumentasi berikut.
 - Pemindaian: `--path`, `--batch`, `--no-plan`, `--no-dedup`, `--no-summary`, `--background`.
 
 `/review` tidak mendukung `--staged`. Perintah dalam percakapan juga menolak opsi keluaran seperti `--format` dan `--audience`, serta opsi pengganti konfigurasi seperti `--repo`, `--model`, dan `--provider`. Konfigurasikan model peninjauan langsung melalui OCR.
+
+## Baca hasil dan batalkan pekerjaan {#read-results-and-cancel-work}
+
+Tampilan progres memakai log dan JSON akhir yang sudah dihasilkan CLI OCR. Tampilan ini menampilkan aktivitas terakhir yang dilaporkan dan total waktu berlalu. Tahapan kelompok berkas, durasi tahapan, dan waktu menunggu model tidak dihitung berdasarkan perkiraan.
+
+Satu entri **OCR review** atau **OCR scan** menampilkan progres dan waktu eksekusi yang diukur secara lokal. Buka detail entri untuk melihat **Command:**, direktori kerja, dan log teks biasa yang dibatasi ukurannya. Diagnostik tetap berada di bagian detail dan tidak menggantikan judul progres. Perintah dan log juga tidak diulang dalam isi percakapan. Klien menentukan apakah detail terbuka saat pertama ditampilkan.
+
+Laporan akhir terlebih dahulu menampilkan status penyelesaian, jumlah berkas dan temuan, serta sebaran tingkat keparahan. Setiap temuan memiliki judul bernomor yang memuat tingkat keparahan dan lokasi berkas, diikuti kategori, penjelasan, dan blok kode dengan penanda bahasa. Saran perbaikan ditandai dengan jelas sebagai belum diterapkan. Setiap temuan hanya muncul sekali. Lokasi yang valid ditautkan ke berkas. Berkas yang hilang, nomor baris yang tidak valid, dan path di luar root direktori kerja tetap berupa teks biasa. Cara hasil ditampilkan dan perilaku saat diklik bergantung pada versi klien.
+
+Rincian kegagalan parsial dan pemberitahuan batas anggaran tetap ditampilkan. Bagian bawah laporan mencantumkan total token kumulatif dan waktu eksekusi yang dilaporkan OCR jika data tersedia. Detail eksekusi juga menampilkan jumlah pemanggilan alat serta token masukan, keluaran, dan cache jika tersedia. Data yang tidak tersedia dilewati. Pengukur waktu langsung mencatat durasi eksekusi lokal yang dapat berbeda dari durasi yang dilaporkan OCR. Total token dihitung dari semua permintaan ke model, bukan hanya dari token jawaban yang baru dihasilkan.
+
+Gunakan tombol batal di klien untuk menghentikan permintaan. Adaptor membatalkan tugas dan menunggu proses yang dikelolanya menyelesaikan pembersihan. Untuk membatasi durasi seluruh giliran percakapan, termasuk proses penguraian, tambahkan `"--turn-timeout", "10m"` ke array `args` milik Agent. Nilai default adalah `0` (tanpa batas untuk seluruh giliran). Permintaan ke pengurai memiliki batas default sendiri, yaitu 15 detik. Setelah batas waktu terlampaui, adaptor meminta Anda mencoba lagi.
 
 ## Aktifkan permintaan dalam bahasa alami {#enable-natural-language-requests}
 
@@ -126,18 +124,6 @@ Scan internal/agent for potential issues.
 Jika permintaan ambigu, jawab pertanyaan klarifikasi sebelum perintah dijalankan. Model diarahkan untuk bertanya dan menjelaskan dalam bahasa Anda. Pesan validasi dan label laporan yang sudah ditentukan tetap berbahasa Inggris. Slash command tetap berfungsi jika pengurai tidak tersedia. Konfigurasi pengurai yang tidak lengkap menghasilkan pesan kesalahan saat memulai.
 
 Frasa “commit terakhir yang di-checkout” dipetakan ke `/review --commit HEAD`. Setiap sesi menyimpan satu permintaan klarifikasi yang masih tertunda. Informasi dari kolom yang kompatibel dapat dihimpun melalui beberapa klarifikasi, dan nilai baru yang diberikan secara eksplisit menggantikan nilai lama. Kolom milik jenis peninjauan lain tidak digabungkan. Status ini dihapus setelah tugas selesai atau dibatalkan dan tidak dipulihkan antar sesi.
-
-## Baca hasil dan batalkan pekerjaan {#read-results-and-cancel-work}
-
-Tampilan progres memakai log dan JSON akhir yang sudah dihasilkan CLI OCR. Tampilan ini menampilkan aktivitas terakhir yang dilaporkan dan total waktu berlalu. Tahapan kelompok berkas, durasi tahapan, dan waktu menunggu model tidak dihitung berdasarkan perkiraan.
-
-Satu entri **OCR review** atau **OCR scan** menampilkan progres dan waktu eksekusi yang diukur secara lokal. Buka detail entri untuk melihat **Command:**, direktori kerja, dan log teks biasa yang dibatasi ukurannya. Diagnostik tetap berada di bagian detail dan tidak menggantikan judul progres. Perintah dan log juga tidak diulang dalam isi percakapan. Klien menentukan apakah detail terbuka saat pertama ditampilkan.
-
-Laporan akhir terlebih dahulu menampilkan status penyelesaian, jumlah berkas dan temuan, serta sebaran tingkat keparahan. Setiap temuan memiliki judul bernomor yang memuat tingkat keparahan dan lokasi berkas, diikuti kategori, penjelasan, dan blok kode dengan penanda bahasa. Saran perbaikan ditandai dengan jelas sebagai belum diterapkan. Setiap temuan hanya muncul sekali. Lokasi yang valid ditautkan ke berkas. Berkas yang hilang, nomor baris yang tidak valid, dan path di luar root direktori kerja tetap berupa teks biasa. Cara hasil ditampilkan dan perilaku saat diklik bergantung pada versi klien.
-
-Rincian kegagalan parsial dan pemberitahuan batas anggaran tetap ditampilkan. Bagian bawah laporan mencantumkan total token kumulatif dan waktu eksekusi yang dilaporkan OCR jika data tersedia. Detail eksekusi juga menampilkan jumlah pemanggilan alat serta token masukan, keluaran, dan cache jika tersedia. Data yang tidak tersedia dilewati. Pengukur waktu langsung mencatat durasi eksekusi lokal yang dapat berbeda dari durasi yang dilaporkan OCR. Total token dihitung dari semua permintaan ke model, bukan hanya dari token jawaban yang baru dihasilkan.
-
-Gunakan tombol batal di klien untuk menghentikan permintaan. Adaptor membatalkan tugas dan menunggu proses yang dikelolanya menyelesaikan pembersihan. Untuk membatasi durasi seluruh giliran percakapan, termasuk proses penguraian, tambahkan `"--turn-timeout", "10m"` ke array `args` milik Agent. Nilai default adalah `0` (tanpa batas untuk seluruh giliran). Permintaan ke pengurai memiliki batas default sendiri, yaitu 15 detik. Setelah batas waktu terlampaui, adaptor meminta Anda mencoba lagi.
 
 ## Pemecahan masalah {#troubleshooting}
 

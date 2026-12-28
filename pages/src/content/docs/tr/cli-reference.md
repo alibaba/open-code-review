@@ -1,746 +1,326 @@
 ---
 title: Komut satırı başvurusu
-sidebar:
-  order: 6
 ---
-
-Tüm `ocr` alt komutları, seçenekleri ve çıkış davranışları için kapsamlı başvuru.
-
-## Genel kullanım {#global-usage}
-
-```text
-OpenCodeReview - AI-Powered Code Review CLI
-
-Usage:
-  ocr [command]
-
-Commands:
-  review, r    Start a code review
-  rules        Inspect and debug review rules
-  config       Manage configuration settings
-  llm          LLM utility commands
-  viewer       Start the WebUI session viewer
-  session, sessions  List and inspect saved review sessions
-  version      Show version information
-
-Examples:
-  ocr review --from master --to dev        Review diff range
-  ocr review --commit abc123               Review a single commit
-  ocr review --background "Focus on auth"                                           Review with inline context
-  ocr review -B ./docs/requirements.md                                              Review with context file
-  ocr config provider                      Interactive provider setup
-  ocr config model                         Interactive model selection
-  ocr config set llm.model opus-4-6        Set a config value
-  ocr llm test                             Test LLM connectivity
-  ocr llm providers                        List built-in providers
-  ocr session list                         List saved review sessions
-  ocr version                              Show version info
-
-Use "ocr review -h" for more information about review.
-Use "ocr rules -h" for more information about rules.
-Use "ocr config" for more information about config.
-Use "ocr llm" for more information about LLM utilities.
-Use "ocr session -h" for more information about session inspection.
-
-GitHub: https://github.com/alibaba/open-code-review
-```
-
-## Genel seçenekler {#global-flags}
-
-Her komutta kullanılabilir; alt komuttan önce veya sonra verilebilir. `ocr --color=never review` ile `ocr review --color=never` eşdeğerdir.
-
-| Seçenek                         | Varsayılan | İşlevi                                                                                                                                                                                                                  |
-| ------------------------------- | ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--color <auto\|always\|never>` | `auto`     | ANSI renklerinin ne zaman kullanılacağını belirler. `auto`, yalnızca stdout terminalse renklendirir; boru veya dosya yönlendirmesinde düz metin üretir. `always`, boruda da rengi korur (`\| less -R` için yararlıdır). |
-
-Stdout terminal olmadığında metin çıktısı düz olduğundan güvenle başka komuta aktarılabilir:
-
-```bash
-ocr review --commit HEAD | gh issue comment 123 --body-file -
-```
-
-`TERM=dumb` da renkleri kapatır.
 
 ## Komut özeti {#command-summary}
 
-| Komut                                      | Takma ad                                             | İşlevi                                                                   |
-| ------------------------------------------ | ---------------------------------------------------- | ------------------------------------------------------------------------ |
-| `ocr review`                               | `ocr r`                                              | Kod incelemesi yapar ve yorumları üretir.                                |
-| `ocr scan`                                 | `ocr s`                                              | Git farkı gerektirmeden dosyaların tamamını tarar.                       |
-| `ocr rules check <file>`                   | —                                                    | Yola uygulanan kuralı ve kaynağını gösterir.                             |
-| `ocr config set <key> <value>`             | —                                                    | Ayarı `~/.opencodereview/config.json` dosyasına kaydeder.                |
-| `ocr config unset <key>`                   | —                                                    | Kayıtlı ayarı temizler veya özel sağlayıcıyı ya da MCP sunucusunu siler. |
-| `ocr config provider`                      | —                                                    | Etkileşimli sağlayıcı kurulumunu açar.                                   |
-| `ocr config model`                         | —                                                    | Etkileşimli model seçimini açar.                                         |
-| `ocr llm test`                             | —                                                    | Uç noktayı doğrulamak için küçük bir sohbet isteği gönderir.             |
-| `ocr llm providers`                        | —                                                    | Tüm yerleşik LLM sağlayıcılarını listeler.                               |
-| `ocr session list`                         | `ocr sessions list`, `ocr session ls`                | Kaydedilmiş inceleme oturumlarını listeler.                              |
-| `ocr session show <id>`                    | `ocr sessions show <id>`                             | Oturumu ve dosya başına kontrol noktalarını gösterir.                    |
-| `ocr session comments <id>`                | `ocr sessions comments <id>`                         | Oturumdaki yorumları yazdırır.                                           |
-| `ocr session compare <before> <after>`     | `ocr session diff <before> <after>`                  | Bulguları yeni, süren, giderilen ve incelenmeyen olarak karşılaştırır.   |
-| `ocr session export [id]`                  | —                                                    | Oturumu bağımsız HTML dosyasına aktarır.                                 |
-| `ocr session rm <id>`                      | `ocr session delete <id>`, `ocr session remove <id>` | Kayıtlı oturumu siler.                                                   |
-| `ocr viewer`                               | —                                                    | Geçmiş oturumlar için yerel web arayüzünü açar (`localhost:5483`).       |
-| `ocr version`                              | —                                                    | Sürüm, commit, platform, derleme tarihi ve GitHub adresini yazdırır.     |
+[Ortak seçenekler](#shared-options) · [JSON](#json) · [Çıkış kodları](#exit-codes)
 
-`ocr` ve `ocr -h` genel kullanımı gösterir. Her alt komut `-h` / `--help` kabul eder.
+| Komut | İşlevi |
+| --- | --- |
+| [`ocr review`](#ocr-review) | Git değişikliklerini incele |
+| [`ocr scan`](#ocr-scan) | Dosyaların tamamını tara |
+| [`ocr session`](#ocr-session) | Oturumları incele, karşılaştır, dışa aktar veya sil |
+| [`ocr viewer`](#ocr-viewer) | Oturum görüntüleyicisi |
+| [`ocr rules`](#ocr-rules) | İnceleme kuralları |
+| [`ocr config`](#ocr-config) | Model yapılandırma |
+| [`ocr auth`](#ocr-auth) | ChatGPT ile giriş önizlemesi |
+| [`ocr llm`](#ocr-llm) | Sağlayıcıları listele veya bağlantıyı sına |
+| [`ocr delegate`](#ocr-delegate) | Görev devri modu |
+| [`ocr completion`](#ocr-completion) | Bash, Zsh, Fish, PowerShell |
+| [`ocr version`](#ocr-version) | Sürüm, commit, platform, derleme tarihi ve GitHub adresini yazdırır. |
+
+## Genel seçenekler {#global-flags}
+
+Seçenekler için `ocr <komut> --help` kullanın. `--color`: `auto` (varsayılan), `always` veya `never`. Otomatik modda dosya ve boru çıktısı renksizdir.
 
 ## `ocr review` {#ocr-review}
 
-Ana komuttur. Git farkını alır, değişen dosyaları anlamsal gruplara ayırır, grup başına alt ajan çalıştırır, yorumları toplar ve yazdırır.
+`ocr review [flags]` · `ocr r` · [Kod incelemesi](../review/) · [Ortak seçenekler](#shared-options)
 
-`review` ve `scan`, son raporda bulguları metin, JSON ve SARIF biçimlerinde düşük önem derecesinden yükseğe doğru sıralar: `low`, `medium`, `high`, `critical`. Önem derecesi eksik veya tanınmayan bulgular `low` öncesinde gelir. Aynı derecedeki bulgular toplanma sırasını korur; paralel çalıştırmalarda bu sıra değişebilir.
+Sürüm belirtilmezse başlangıçtaki hazırlanan ve hazırlanmayan değişiklikler ile yok sayılmayan yeni dosyalar incelenir. Sonraki düzenlemeler dahil edilmez. Commit ile aralık birlikte kullanılamaz.
 
-### Kullanım biçimi {#synopsis}
+| Seçenek | Varsayılan | Açıklama |
+| --- | --- | --- |
+| `--commit <sha>` `-c` | — | Ebeveynine göre incelenecek tek commit. |
+| `--from <ref>` | — | Karşılaştırma tabanı. |
+| `--to <ref>` | `HEAD` | `--from` gerekir. Yalnızca ayrılma noktasından sonraki commit’ler. |
+| `--background-file <path>` `-B` | — | Depo köküne göre. `--background` yerine geçer. |
+| `--effort <level>` | `medium` | `low`, `medium`, `high`: en fazla 1, 2, 3 tur. |
+| `--plan` | `false` | Bu çalıştırmada yalnızca ihtiyaç duyan gruplar için inceleme planlamasına izin verir. |
+| `--no-filter` | `false` | Her alt görev için yorum filtrelemeyi atla. |
+| `--analysis` | Kapalı | [Davranış ve etki raporu](../review/#analysis) (`text`, `json`) |
+| `--analysis-max-tokens-budget <n>` | `0` (sınırsız) | Analiz için ayrı esnek token sınırı. |
 
-```text
-ocr review [flags]
-ocr r      [flags]   (alias)
-```
+**Birlikte kullanılamaz:** `--analysis` + (`--preview`, `--resume`, `--format sarif`)
 
-Seçenek verilmezse **çalışma alanı kipinde** çalışır; geçerli dizinin deposundaki indekse eklenmiş, eklenmemiş ve izlenmeyen tüm değişiklikleri inceler.
+<details>
+<summary>Çalışma alanı kipi (varsayılan) · .gitignore · MCP</summary>
 
-### Seçenekler {#flags}
+Çalışma alanında MCP başlamaz. 8 MiB üzerindeki yeni dosyalar için önizlemede `snapshot_size_limit` arayın. Çakışmaları giderip yeniden deneyin. Commit ve aralıkta hedefteki `.gitignore` değişiklik listesini süzer. Analizin bir yolu okumasını engellemek için `--exclude` kullanın.
 
-| Seçenek                            | Kısa | Varsayılan               | Açıklama                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| ---------------------------------- | ---- | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `--repo <path>`                    | —    | Geçerli dizin            | Git depo kökü.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| `--from <ref>`                     | —    | —                        | Farkın başlayacağı kaynak ref; ör. `main`.                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| `--to <ref>`                       | —    | —                        | Farkın biteceği hedef ref; ör. `feature-branch`. `merge-base(from, to)..to` hesaplanır. `--from` verilip `--to` verilmezse `HEAD` kullanılır; yalnızca commit edilmiş değişiklikler, `git diff <from>...HEAD` gibi.                                                                                                                                                                                                                                                                              |
-| `--commit <sha>`                   | `-c` | —                        | Ebeveynine göre incelenecek tek commit.                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| `--preview`                        | `-p` | `false`                  | LLM'i çağırmadan filtreyi çalıştırır; dosyaları ve dışlama nedenlerini gösterir. `--format json` desteklenir, tamamlanmış bulgu bulunmadığından `sarif` desteklenmez.                                                                                                                                                                                                                                                                                                                            |
-| `--plan`                           | —    | `false`                  | Bu çalıştırmada yalnızca ihtiyaç duyan gruplar için inceleme planlamasına izin verir.                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `--no-filter`                      | —    | `false`                  | Tüm yorumları korur, alt görev başına `REVIEW_FILTER_TASK` son işleme çağrısını atlar. Alt görev tek dosya veya ilişkili dosya grubudur.                                                                                                                                                                                                                                                                                                                                                         |
-| `--resume <session-id>`            | —    | —                        | Uyumlu önceki aralık, commit veya çalışma alanı incelemesine devam eder.                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| `--format <fmt>`                   | `-f` | `text`                   | `text` (okunabilir metin), `json` (yapılandırılmış yorumlar) veya `sarif` (GitHub Code Scanning için SARIF 2.1.0).                                                                                                                                                                                                                                                                                                                                                                               |
-| `--output <path>`                  | `-o` | stdout                   | Sonuçları UTF-8 dosyaya yazar; `-`, stdout anlamına gelir. İlk yazmada oluşturulur; başarısız çalıştırma mevcut dosyaya dokunmaz. Metin biçiminde ANSI renkleri kaldırılır.                                                                                                                                                                                                                                                                                                                      |
-| `--audience <who>`                 | —    | `human`                  | `human`, ilerleme satırlarını gösterir; json/sarif biçiminde stdout ayrıştırılabilir kalsın diye stderr'e yazar. `agent`, ilerlemeyi tamamen gizler; yalnızca son özet/JSON'u yazdırır.                                                                                                                                                                                                                                                                                                          |
-| `--background <text>`              | `-b` | —                        | İnceleme için isteğe bağlı gereksinimler veya iş bağlamı.                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| `--background-file <path>`         | `-B` | —                        | Bağlam olarak kullanılacak Markdown dosyası. İkisi de verilirse `--background` değerinden önceliklidir. Göreli yollar, geçerli çalışma dizininden değil depo kökünden çözümlenir. |
-| `--exclude <patterns>`             | —    | —                        | Virgülle ayrılmış gitignore biçiminde dışlama kalıpları; `rule.json` dışlamalarıyla birleştirilir.                                                                                                                                                                                                                                                                                                                                                                                               |
-| `--concurrency <n>`                | —    | `8`                      | Aynı anda incelenen en fazla alt görev sayısı.                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| `--timeout <minutes>`              | —    | `15`                     | LLM, araçlar ve yeniden deneme beklemeleri dahil alt görev bütçesi. `0`, görev sınırını kaldırır; istek sınırını kaldırmaz. İstek sınırı bağımsızdır: saniye cinsinden `OCR_LLM_TIMEOUT` veya sağlayıcı `timeout_sec` (varsayılan `300`). Çaba turlarıyla doğrusal ölçeklenir; low/medium/high için 15/30/45 dakika.                                                                                                                                                                             |
-| `--effort <level>`                 | —    | `medium`                 | `low`: 1, `medium`: 2, `high`: 3 tur. Fazla tur daha fazla bulgu ve orantılı maliyet sağlar. Bu çalıştırmada kayıtlı `effort` değerini geçersiz kılar.                                                                                                                                                                                                                                                                                                                                           |
-| `--rule <path>`                    | —    | —                        | Proje ve genel `rule.json` yerine kullanılacak özel JSON kural dosyası.                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| `--max-tools <n>`                  | —    | Şablon varsayılanı       | Alt görev başına araç çağrısı turu sınırı. `0`, şablon varsayılanını (`100`) kullanır; 1–49 değerleri `50` yapılır. Çözümlenen pozitif değer kesin sınırdır.                                                                                                                                                                                                                                                                                                                                     |
-| `--max-tokens <n>`                 | —    | Yapılandırma veya şablon | Hem inceleme hem analiz için alt görev başına istem/girdi token sınırı; şablon varsayılanı `200000`. Kayıtlı `max_tokens` değerinden önceliklidir. Çıktı sınırını değiştirmez; bkz. `MAX_COMPLETION_TOKENS`.                                                                                                                                                                                                                                                                                     |
-| `--analysis`                       | —    | Kapalı                   | Yeni bir çalışma alanı, commit veya commit aralığı incelemesiyle birlikte davranış değişikliklerini ve etkilerini analiz eder. Çalışma alanında Review ve Analysis başlangıçta alınan aynı anlık görüntüyü kullanır. Görüntü alınamazsa iki görev de başlamaz. Yalnızca `text` ve `json` desteklenir; SARIF, `--preview` ve `--resume` ile kullanılamaz. Analiz, `--max-tools` değerinden bağımsız olarak 300 araştırma turu kullanabilir; bütçe tükenirse yalnızca sonucu göndermek için en fazla bir ek tur yapılır. Analizin başarısız olması veya atlanması incelemenin çıkış kodunu değiştirmez. |
-| `--analysis-max-tokens-budget <n>` | —    | `0` (sınırsız)           | Yalnızca analizin toplam girdi ve çıktı token sayısına esnek bir sınır koyar. İncelemeyle eşzamanlı olarak bir ek model isteği çalışabilir. JSON çıktısında `analysis_meta.usage` ve `analysis_meta.execution_status` alanlarına bakın.                                                                                                                                                                                                                                                          |
-| `--max-tokens-budget <n>`          | —    | `0` (sınırsız)           | Toplam girdi+çıktı token sınırı. Her LLM turundan önce denetlenir. Bütçeyi aşan alt göreve bulguları göndermesi için son tur verilir ve `failed(budget)` bildirilir. Yeni görev dağıtılmaz; mevcut sonuçlar yazdırılır.                                                                                                                                                                                                                                                                          |
-| `--provider <name>`                | —    | —                        | Bu çalıştırmada kullanılacak yapılandırılmış sağlayıcı; `providers` ve `custom_providers` adları kabul edilir.                                                                                                                                                                                                                                                                                                                                                                                   |
-| `--model <name>`                   | —    | —                        | Çözümlenen modeli bu çalıştırma için değiştirir; ör. `claude-opus-5-5`.                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| `--max-git-procs <n>`              | —    | `16`                     | İnceleme ve analiz genelinde eşzamanlı çalışabilecek toplam Git alt süreci sayısı.                                                                                                                                                                                                                                                                                                                                                                                                               |
-
-> Kip seçenekleri birlikte kullanılamaz. Ya `--from`/`--to`, ya `--commit` verin ya da hiçbirini vermeyin (çalışma alanı). Karıştırmak hatadır.
-> Her çalışma alanı incelemesinde OCR, izlenen dosyaların ve Git'in yok saymadığı izlenmeyen dosyaların anlık görüntüsünü bir kez alır. İndeks, referanslar ve nesne deposu değişmez. Yamalar, kaynak kodu okuyan araçlar ve yorumlardaki satır numaraları aynı görüntüyü kullanır; sonraki düzenlemeler bir sonraki incelemeye kalır. Harici MCP sunucuları başlatılmaz ve kurulum komutları çalıştırılmaz.
-> 8 MiB sınırını aşan izlenmeyen bir dosya, yalnızca yolu temel sürümde yoksa atlanır. Önizleme ve inceleme sonucu dosya yolunu gösterir; JSON çıktısında gerekçe `snapshot_size_limit` olarak belirtilir. Yol temel sürümde zaten varsa veya sınırı aşan dosya herhangi bir düzeydeki bir `.gitattributes` dosyasıysa anlık görüntü alma işlemi durur. Git özniteliklerini atlamak diğer dosyaların nasıl incelendiğini etkileyebilir. Çözülmemiş birleştirme çakışmaları, alt modüller, `skip-worktree` girdileri, bölünmüş indeks ve Git görünümünü değiştiren desteklenmeyen ayarlar da görüntünün alınmasını engeller. Komut çalışma ağacını doğrudan okumaya geçmez.
-
-Çalışma alanı incelemelerinde `--preview` ve `--resume` dahil olmak üzere izlenmeyen iç içe Git depoları atlanır. Kaynak kodu okuyan araçlar bu depolardaki dosyalara erişemez. İç içe bir depo temel sürümdeki bir dosyanın veya dizinin yerini almışsa anlık görüntü alma işlemi durur. İzlenen alt modüller hâlâ desteklenmez.
-
-Çalışma alanında `--preview`, geçici bir anlık görüntü üzerinde incelemeyle aynı dosya seçim kurallarını uygular. `node_modules/` gibi kapsam dışı bırakılan bağımlılık dizinlerine eklenen yeni normal dosyaları kopyalamaz. Oturum oluşturmaz ve modele istek göndermez.
-
-Çalışma alanı incelemesi başlarken OCR, kodun anlık görüntüsünden bağımsız olarak proje kurallarını yükler ve başvurularını doğrular. Git'in yok saydığı kural girdileri de uygulanır ancak kaynak kod olarak sunulmaz. Geçersiz başvurular incelemeyi durdurur. Başvurular çözümlendikten sonra kural metni ve filtreler çalışma boyunca sabit kalır ve kural yapılandırmasının özet değerine dahil edilir. Genel kurallar ve `--rule` ile açıkça belirtilen kurallar da başlangıçta yalnızca bir kez yüklenir.
-
-> `--resume` üç kipte de çalışır ancak `--preview` ile birlikte kullanılamaz.
-
-### Çalıştırmaya özel LLM seçimi {#per-run-llm-selection}
-
-`review` ve `scan`, `--provider` ve `--model` kabul eder. Yalnızca mevcut çağrıyı etkiler; kayıtlı yapılandırmayı değiştirmez:
-
-```bash
-ocr review --provider anthropic --model claude-opus-5-5 --format json
-ocr scan --provider openai-responses --model gpt-6.2-sol --format json
-```
-
-Açık `--provider`, normal kaynak çözümlemesinden önce `providers` veya `custom_providers` girdisini seçer. Verilmezse eski kaynak sırası korunur: kayıtlı yapılandırma, eksiksiz `OCR_LLM_*` ortamı, eksiksiz Claude Code ortamı, ardından kabuk rc dosyaları. `--model`, kazanan kaynağın modelini değiştirir; sırayı değiştirmez. Eksik stratejiler birbiriyle karıştırılmadan atlanır. Seçili yerleşik sağlayıcının kimlik bilgileri desteklediği ortam değişkeninden yine alınabilir.
-
-Yerleşik sağlayıcılarda `--model`, `ocr config model` önerilerinin dışındaki kimlikleri de kabul eder. Hem yerleşik listede hem `providers.<name>.models` içinde bulunmuyorsa stderr'e uyarı yazılır ve doğrulama sağlayıcıya bırakılır. Özel sağlayıcıların doğrulama kuralları değişmez.
-
-### Kipler {#modes}
-
-#### Çalışma alanı kipi (varsayılan) {#workspace-mode-default}
-
-```bash
-ocr review
-```
-
-OCR, çalışma alanının anlık görüntüsünü `HEAD` ile, ilk commit öncesinde ise boş ağaçla karşılaştırır. Görüntü; indekse eklenen ve eklenmeyen değişikliklerin yanı sıra Git'in yok saymadığı izlenmeyen dosyaları da içerir. Bir dosyayı indekse ekledikten sonra düzenlerseniz görüntünün alındığı andaki içerik incelenir. Fark boşsa indekse geri dönülmez. Hangi dosyaların seçileceğini görmek için `--preview` kullanın. Ayrıntılar için [Araçlar](../tools/#comparison-sides) belgesine bakın.
-
-#### Aralık kipi {#range-mode}
-
-```bash
-ocr review --from main --to feature-branch
-```
-
-`merge-base(main, feature-branch)..feature-branch` hesaplanır. Böylece dal ayrıldıktan sonra `main` üzerine gelen ilgisiz değişiklikler yerine özellik dalının getirdiği fark görülür.
-
-#### Commit kipi {#commit-mode}
-
-```bash
-ocr review --commit abc123
-ocr review -c abc123
-```
-
-`git show abc123` çıktısını, yani o commit'in getirdiği değişiklikleri inceler.
-
-Commit ve aralık incelemeleri, hedef commit'in (`--commit` veya `--to` ile belirlenen commit) kök dizinindeki `.gitignore` ile eşleşen değişiklikleri dışarıda bırakır; çalışma ağacındaki dosyayı kullanmaz. Analiz de değişiklik listesini aynı kurala göre oluşturur. Yok sayılan bir dosya yine de bağlam olarak okunabilir; analizin dosyayı okumasını engellemek için `--exclude` kullanın.
-
-Kısmi klonlarda analiz önce yerel nesneleri okur. Gerekli bir blob eksikse ve Git'in isteğe bağlı nesne getirme ve aktarım ayarları buna izin veriyorsa Git bu nesneyi yapılandırılmış promisor uzak deposundan getirir. Bu kural, bağlam için okunan değişmemiş dosyalar için de geçerlidir. Analiz, Git'in kendi kimlik bilgisi istemlerini devre dışı bırakır. Özel bir SSH komutu veya kimlik bilgisi yardımcısı kullanıyorsanız kullanıcıdan girdi istemeden çalışacak şekilde yapılandırın. Analiz dosyaları çalışma ağacına çıkarmaz ve geçmişin tamamını getirmez. Ek bir OCR seçeneği gerekmez.
-
-`--analysis` kullanıldığında `ocr viewer`, aynı oturum kimliğiyle **Review** ve **Analysis** sekmelerini tek bir raporda açar. **Analysis** sekmesinde yürütme durumu, kapsamdaki değişen dosyalar (okunan dosyaların listesi değil), modelin değerlendirmesi ve dayanakları gösterilir. Metindeki numaralı bir kaynağı seçerek ilgili kanıtı okuyabilir, **Evidence** bölümünü açarak atıf yapılan ve yapılmayan tüm gözlemleri görebilirsiniz. **Conversations** bölümünde kaydedilen analiz isteklerini, model yanıtlarını, araç çağrılarını ve sonuçlarını inceleyebilirsiniz. Bu kayıt HTML dışa aktarımına dahil edilmez. Analizin Markdown dosyası, sonuç üst verileri, kanıtları ve yürütme kaydı `~/.opencodereview/sessions/<encoded-repo>/<session-id>/analysis/` altında saklanır. Kanıtlar ve günlükler kaynak kodu içerebilir. Tamamlanmamış bir çalıştırmanın nihai durumu olmayabilir.
-
-OCR derleme sürümü, `analysis/result.json` dosyasındaki `ocr_version` alanında ve birleşik JSON raporundaki `manifest.execution.ocr_version` alanında yer alır. `--background` girdisinin `content_hash` alanı, metnin tamamının SHA-256 özetini içerir.
-
-`OCR_RAW_LOGGING=1` ayarlandığında Review ve Analysis tarafından yapılan her HTTP isteği denemesi, OCR depolama dizinindeki `raw/<encoded-repo>/<session-id>.jsonl` adlı ortak [ham günlük dosyasına](../telemetry/) yazılır. Analysis yürütme kaydı ayrı tutulur.
-
-### Yarıda kalan incelemeye devam etme {#resuming-interrupted-reviews}
-
-Her `ocr review`, `~/.opencodereview/sessions/` altında yerel günlük tutar. Başarılı metin çıktısı sonuçlara odaklanır, oturum kimliğini yazdırmaz. Kimliği `ocr session list/show` ile bulun veya `session_id` içeren `--format json` kullanın. Kesinti sonrasında aynı inceleme hedefiyle eşleşen oturuma devam edin:
-
-```bash
-ocr session list
-ocr session show <session-id>
-ocr session comments <session-id>
-ocr review --from main --to feature-branch --resume <session-id>
-ocr review --commit abc123 --resume <session-id>
-ocr review --resume <session-id>   # workspace (no mode flags)
-```
-
-Devam ettirme bilinçli olarak katıdır. Kontrol noktaları yalnızca önceki çalıştırmayla aynı şey incelenecekse yeniden kullanılır:
-
-- Çalışma alanı incelemesini sürdürmek için taban commit ve seçilen, henüz commit edilmemiş değişiklikler önceki oturumla eşleşmelidir. `--resume` bir kez yeni bir anlık görüntü alır, seçilen yamaları bu görüntüyle doğrular ve kalan Review görevlerini aynı görüntüyle yürütür. Önceki görüntü veya geçici commit'in SHA değeri gerekmez.
-  Çalışma ağacını doğrudan okuyan eski oturumlar da kayıtlı girdiler doğrulanabiliyorsa sürdürülebilir. Eski sürümün bu kez atlanan bir dosyayı seçmiş olma ihtimali varsa oturum sürdürülemez. Git öznitelikleri nedeniyle eklenen satırlar eski oturumun doğrulanmış kontrol noktasındakilerden farklıysa dosya yeniden incelenir. Devam ederken Analysis başlatılmaz ve kaynak dosyalar doğrudan çalışma ağacından okunmaz.
-  Karşılaştırmada çalışma ağacının bayt bayt kopyası değil, seçilip ayrıştırılan fark kullanılır. Yeni bir normal metin dosyasını indekse eklemek veya sonundaki satır sonu karakterini değiştirmek normalleştirilmiş farkı değiştirmez. Metinde yalnızca LF ile CRLF arasında geçiş yapmak da devam etmeyi engellemez. Ancak sembolik bağlantının hedefindeki satır sonu karakteri önemlidir. İçerikteki esaslı değişiklikler devam etmeyi engeller.
-- Kip eşleşmelidir; aralık oturumu commit oturumu olarak sürdürülemez.
-- Çözümlenen girdi eşleşmelidir. Ref'lerin yazımı karşılaştırılmaz; `abc1234` ve `abc1234def` aynı commit olabilir. Aynı ref artık farklı farka çözümleniyorsa veya kural/filtreler seçilen dosyaları değiştirmişse kısmi kullanım yerine tüm devam isteği reddedilir.
-- Sağlayıcı/model değişikliği açıkça `--provider` / `--model` ile istenmelidir. Yapılandırma ya da ortamdan gelen değişiklik reddedilir.
-- Önceki oturum, girdinin doğrulanacağı çalıştırma bildirimini içermelidir. Dosya dağıtımından sonra Ctrl-C incelemeyi düzgün iptal edip bildirim kaydeder; tamamlanan kontrol noktaları kullanılabilir kalır. Düzgün kapanmadan öldürülen süreçte ve bu özellikten eski oturumlarda bildirim yoktur.
-- Yalnızca önceki bildirimin tamamladığını belirttiği dosyalar kullanılır. Bildirimde olmayan veya okunamayan kontrol noktası yalnızca ilgili dosyayı etkiler; o dosya yeniden incelenir.
-- `--preview` ile `--resume` birlikte kullanılamaz.
-
-Reddedilen devam isteği hiçbir şey yazmaz: oturum, bildirim veya LLM çağrısı oluşturulmaz.
-
-### Çıktı {#output}
-
-#### Metin (varsayılan, `--audience human`) {#text-default-audience-human}
-
-İlerleme satırları canlı gösterilir. Sonrasında yorum başına bir blok gelir: soluk Unicode çizgili `path:start-end` başlığı, 100 sütuna sarılan yorum metni ve varsa önerilen değişikliğin renkli satır içi farkı. Sonunda stdout'a özet yazılır:
-
-```
-[ocr] 17 file(s) changed, reviewing 9 in /path/to/repo
-[ocr] Skipping image.png — filtered by path/extension rules
-[ocr]   ▶ file_read "src/foo.go"
-[ocr]   ✔ file_read (12ms)
-…
-
-─── src/foo.go:42-47 ───
-Concurrent map access without a lock — wrap with sync.RWMutex.
-
-- m[k] = v
-+ mu.Lock(); defer mu.Unlock(); m[k] = v
-
-…
-[ocr] Summary: 9 file(s) reviewed, 14 comment(s), ~21344 token(s) used (input: ~18012, output: ~3332), 1m12s elapsed
-```
-
-#### Metin (ajan, `--audience agent`) {#text-agent-audience-agent}
-
-Yorum çıktısı aynıdır; ilerleme satırları sessizleştirilebilir stdout yazıcısı ([`internal/stdout`](https://github.com/alibaba/open-code-review/blob/main/internal/stdout/stdout.go)) ile bastırılır. CI'da veya başka ajana aktarırken kullanın.
-
-#### JSON {#json}
-
-```bash
-ocr review --format json --audience agent
-```
-
-Belge stdout'a tek başına yazılır. Varsayılan `--audience human` ile `[ocr]` ilerleme satırları **stderr** üzerinden gelir. Böylece uzun çalıştırmayı izlerken stdout'u doğrudan ayrıştırıcıya gönderebilirsiniz:
-
-```bash
-ocr review --format json > result.json   # progress still visible on the terminal
-ocr review --format json | jq .summary   # stdout is a single JSON document
-```
-
-İlerlemeyi tamamen kaldırmak için `--audience agent`, kabukta atmak için `2>/dev/null` kullanın.
-
-```json
-{
-  "status": "success",
-  "llm": {
-    "provider": "anthropic",
-    "model": "claude-opus-5-5"
-  },
-  "summary": {
-    "files_reviewed": 9,
-    "comments": 1,
-    "total_tokens": 21344,
-    "input_tokens": 18012,
-    "output_tokens": 3332,
-    "elapsed": "1m12s"
-  },
-  "comments": [
-    {
-      "path": "src/foo.go",
-      "content": "Concurrent map access without a lock — wrap with sync.RWMutex.",
-      "start_line": 42,
-      "end_line": 47,
-      "existing_code": "m[k] = v",
-      "suggestion_code": "mu.Lock(); defer mu.Unlock(); m[k] = v",
-      "thinking": "Looking at line 42, the map …"
-    }
-  ]
-}
-```
-
-Üst düzey alanlar:
-
-| Alan         | Açıklama                                                                                                                                                                                                                       |
-| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `status`     | `manifest` varsa son durum: `complete`, `partial`, `failed` veya `skipped`. Yoksa `success`, `completed_with_warnings` veya `completed_with_errors`. Desteklenen dosya bulunmaması da `skipped` olur.                          |
-| `llm`        | Çözümlenen LLM kimliği. Normalleştirilmiş `model` daima bulunur; `provider` yalnızca adlandırılmış yapılandırılmış sağlayıcıda bulunur.                                                                                        |
-| `message`    | İsteğe bağlı, okunabilir özet; ör. `"No comments generated. Looks good to me."`.                                                                                                                                               |
-| `summary`    | İsteğe bağlı toplamlar: `files_reviewed`, `comments`, `total_tokens`, `input_tokens`, `output_tokens`, `cache_read_tokens` (boşsa atlanır), `cache_write_tokens` (boşsa atlanır), `elapsed`. `skipped` çalıştırmalarda yoktur. |
-| `comments`   | Her zaman vardır; boş olabilir. Yorum alanları yukarıdaki örnektedir.                                                                                                                                                          |
-| `warnings`   | Alt ajan hatalarında bulunur; etkilenen dosya ve hatayı açıklar.                                                                                                                                                               |
-| `session_id` | Kalıcı kaydedilen incelemelerde bulunur; uyumlu incelemeye devam etmek için `ocr review --resume <session-id>` komutuna verin.                                                                                                 |
-| `resume`     | Devam edilen çalıştırmalarda `resumed_from`, `reused_files`, `rerun_files`, `previous_model`, `current_model` içerir.                                                                                                          |
-
-İncelemeye uygun dosya yoksa “değişiklik yok” ile “bulgu yok” ayrılabilsin diye `skipped` nesnesi döner:
-
-```json
-{
-  "status": "skipped",
-  "message": "No supported files changed.",
-  "llm": {
-    "provider": "anthropic",
-    "model": "claude-opus-5-5"
-  },
-  "comments": []
-}
-```
-
-### Çıkış kodları {#exit-codes}
-
-| Kod | Anlamı                                                                                                                                                                          |
-| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `0` | İnceleme tamamlandı veya atlandı; sıfır yorum ya da işlemi durdurmayan uyarılar olabilir. Yalnızca yapılandırılmış bütçe sınırından kaynaklanan kısmi inceleme de `0` döndürür. |
-| `1` | Kritik hata veya zaman aşımı, sağlayıcı hatası, yanlış yapılandırma gibi grup başına işletim hatası. CLI hatayı döndürmeden önce mevcut sonuçları yazdırır.                     |
-
-Uyarılar metin içinde gösterilir; JSON'da `warnings` dizisine eklenir. Etkilenen dosyalar ve hata sınıfları için `manifest.coverage.failed` alanını inceleyin.
-
-**Otomatik kontroller.** `complete` dosya kapsamını belirtir. Bir `code_comment`
-çağrısı reddedilse bile inceleme `0` çıkış kodu ve `status: complete` ile
-sonlanabilir. Aynı görevde bile sonraki başarılı çağrı farklı bulgular
-göndermiş olabilir. Bu, reddedilen bulguların yeniden gönderildiğini kanıtlamaz.
-
-CI tam kapsam gerektiriyor ve reddedilen yorum gönderimlerine izin vermiyorsa
-`status` değerinin `complete` olduğunu ve `tool_calls.failure_by_tool.code_comment`
-anahtarının bulunmadığını veya değerinin sıfır olduğunu doğrulayın. Her hatanın
-ayrıntıları için `tool_calls.failure_details` alanına bakın. Bu politika yalnızca
-bir `code_search` çağrısı başarısız oldu diye incelemeyi engellemez.
+</details>
 
 ## `ocr scan` {#ocr-scan}
 
-Git farkı olmadan tam dosya incelemesi yapar. Her dosyanın çalışma ağacındaki güncel içeriği LLM'e gönderilir. Tanımadığınız kod tabanını veya anlamlı farkı olmayan dizini denetlemek için kullanışlıdır.
+`ocr scan [flags]` · `ocr s` · [Dosya taraması](../scan/) · [Ortak seçenekler](#shared-options)
 
-```text
-ocr scan [flags]
-ocr s      [flags]   (alias)
-```
-
-`--path` verilmezse tüm depo taranır.
-
-### Seçenekler {#flags-2}
-
-| Seçenek                 | Kısa | Varsayılan | Açıklama                                                                                                                                                                                                                                                                                                                                                                                       |
-| ----------------------- | ---- | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--path <list>`         | -    | Tüm depo   | Depoya göre virgülle ayrılmış dosya/dizinler; ör. `internal/agent`, `internal/llm/client.go`. Çalışma ağacına göre çözümlenir. Tam yazılan yol, yalnızca harf büyüklüğü farklı kardeşinden önceliklidir. Dosya sisteminin farklı harf büyüklüğüyle çözümlediği yol (Windows, varsayılan macOS) yine izlenen dosyaları seçer. Mevcut yola karşılık gelmeyen seçim boş tarama değil hata üretir. |
-| `--exclude <patterns>`  | -    | -          | Virgülle ayrılmış gitignore biçiminde dışlamalar; ör. `**/generated/*,*.pb.go`. `rule.json` dışlamalarıyla birleşir.                                                                                                                                                                                                                                                                           |
-| `--output <path>`       | `-o` | stdout     | UTF-8 dosyaya yazar; `-`, stdout demektir. İlk yazmada oluşturulur, başarısız çalıştırma mevcut dosyaya dokunmaz. Metin çıktısından ANSI renkleri kaldırılır.                                                                                                                                                                                                                                  |
-| `--preview`             | `-p` | `false`    | LLM çağırmadan dosyaları listeler ve filtreler; incelenebilir/dışlanan sayıları, toplam satırları ve dosya başına nedenleri gösterir. JSON desteklenir; SARIF desteklenmez.                                                                                                                                                                                                                    |
-| `--resume <session-id>` | -    | -          | Önceki bir taramayı sürdürür. Oturum kimliğini `ocr session list` ile bulun ve önceki `--path` kapsamını kullanın.                                                                                                                                                                                                                                                                             |
+| Seçenek | Varsayılan | Açıklama |
+| --- | --- | --- |
+| `--path <list>` | Tüm depo | Köke göre virgülle ayrılmış yollar. Olmayan yol hata verir. |
+| `--batch <strategy>` | `by-language` | `none`, `by-language`, `by-directory` |
+| `--no-plan` | `false` | Dosya planını atla. |
+| `--no-dedup` | `false` | Grupta tekrarları koru. |
+| `--no-summary` | `false` | Proje özetini atla. |
 
 ```bash
-ocr scan --preview                              # see what would be scanned
-ocr scan --path internal/agent                  # scan one directory
-ocr scan --path internal/agent,internal/llm/client.go
-ocr scan --exclude '**/generated/*,*.pb.go'
+ocr scan --path src,lib --preview
 ```
 
-Tam seçenek listesi için `ocr scan -h` kullanın.
+## Ortak seçenekler (`review`, `scan`) {#shared-options}
+
+### Kapsam ve kurallar {#modes}
+
+| Seçenek | Varsayılan | Açıklama |
+| --- | --- | --- |
+| `--repo <path>` | Geçerli dizin | Git depo kökü. |
+| `--rule <path>` | — | Proje ve genel `rule.json` yerine kullanılacak özel JSON kural dosyası. |
+| `--exclude <patterns>` | — | Virgülle ayrılmış desenleri `rule.json` dışlamalarına ekler. |
+| `--background <text>` `-b` | — | İşlem bağlamı. |
+| `--preview` `-p` | `false` | Modeli çağırmadan dosya ve dışlamaları gösterir. SARIF yok. |
+| `--resume <session-id>` | — | Uyumlu oturumu sürdür. `--preview` ile kullanılamaz. |
+
+### Model ve kaynak sınırları {#per-run-llm-selection}
+
+| Seçenek | Varsayılan | Açıklama |
+| --- | --- | --- |
+| `--provider <name>` | — | Bu çalıştırmada kullanılacak yapılandırılmış sağlayıcı; `providers` ve `custom_providers` adları kabul edilir. |
+| `--model <name>` | — | Yalnızca bu işlem için model. |
+| `--concurrency <n>` | `8` | Aynı anda incelenen en fazla alt görev sayısı. |
+| `--max-git-procs <n>` | `16` | İnceleme ve analiz için ortak Git işlem sınırı. |
+| `--timeout <minutes>` | `15` | Alt görev başına dakika. İncelemede tur sayısıyla çarpılır. `0` sınırsız. |
+| `--max-tools <n>` | `review` 100 / `scan` 60 | Alt görev başına araç turu. `0` varsayılan, `1`–`49` için `50`. |
+| `--max-tokens <n>` | `review` 200000 / `scan` 58888 | Alt görev başına girdi token sınırı. `0` kayıtlı veya varsayılan değer. |
+| `--max-tokens-budget <n>` | `0` (sınırsız) | Toplam girdi ve çıktı için esnek sınır. Sonuç kısmi olabilir. |
+
+[Gelişmiş ayarlar](../advanced-configuration/)
+
+### Yarıda kalan incelemeye devam etme {#resuming-interrupted-reviews}
+
+Aynı kapsam ve girdileri kullanın (taramada `--path` dahil). Değişiklikler farklıysa yeniden başlayın. İncelemeyi sürdürürken model veya sağlayıcı değişikliği için `--provider` ya da `--model` belirtin.
+
+```bash
+ocr session list
+ocr review --from main --resume <session-id>
+```
+
+## Çıktı {#output}
+
+| Seçenek | Varsayılan | Açıklama |
+| --- | --- | --- |
+| `--format <fmt>` `-f` | `text` | `text`, `json`, `sarif` (SARIF 2.1.0) |
+| `--audience <who>` | `human` | `human` ilerlemeyi gösterir (JSON/SARIF için stderr), `agent` biçimi değiştirmeden gizler. |
+| `--output <path>` `-o` | stdout | Renksiz UTF-8 dosyası. `-` stdout. |
+
+### JSON {#json}
+
+```bash
+ocr review --format json --audience agent -o review.json
+```
+
+Son rapor tek JSON nesnesidir. Boş `comments` tam kapsam anlamına gelmez. `status` ve `summary.files_reviewed` değerlerine bakın. Atlanan işlerde `summary` veya `manifest` bulunmayabilir. Önizleme biçimi farklıdır.
+
+| Alan | Açıklama |
+| --- | --- |
+| `status` | `complete`, `partial`, `failed`, `skipped`. `manifest` yoksa ayrıca `success`, `completed_with_warnings`, `completed_with_errors`. |
+| `comments[]` | `path`, `start_line`, `end_line`, `content` · isteğe bağlı: `severity`, `category`, `existing_code`, `suggestion_code` |
+| `summary` | `files_reviewed`, `comments`, `input_tokens`, `output_tokens`, `total_tokens`, `cache_read_tokens`, `cache_write_tokens`, `elapsed`, `budget_exceeded` |
+| `manifest.coverage` | `selected`, `completed`, `reused`, `failed`, `excluded`, `waived` |
+| `tool_calls` | `total`, `by_tool`, `failure`, `failure_by_tool`, `failure_details` |
+| `session_id`, `resume` | `--resume <session-id>` · `resumed_from`, `reused_files`, `rerun_files`, `previous_model`, `current_model` |
+| `llm`, `trace_id` | `llm.model`, `llm.provider` · OpenTelemetry |
+| `groups`, `project_summary` | İnceleme grupları ve isteğe bağlı tarama özeti. |
+| `message`, `warnings`, `retry_report` | Özet, eksikler ve yeniden denemeler. |
+| `analysis`, `analysis_meta` | `--analysis` → `schema_version`, `review_status`, `analysis` (Markdown), `analysis_raw`, `analysis_meta.execution_status`, `analysis_meta.usage` |
+
+### Çıkış kodları (`ocr review`) {#exit-codes}
+
+| Kod | Anlamı |
+| --- | --- |
+| `0` | Bulgulu veya bulgusuz tamamlandı, atlandı ya da yalnızca bütçe yüzünden kısmen tamamlandı. |
+| `1` | Başarısız veya zaman aşımı, sağlayıcı ya da ayar hatasıyla eksik. Kısmi sonuçlar olabilir. |
+
+Katı CI için `status: complete` olmalı ve `tool_calls.failure_by_tool.code_comment` sıfır veya boş olmalıdır. Önem derecesini ayrıca kontrol edin. Analiz hatası inceleme çıkış kodunu değiştirmez.
 
 ## `ocr session` {#ocr-session}
 
-`~/.opencodereview/sessions/` altındaki günlükleri listeler ve inceler. Oturum kimliğini bulmak, dosya kontrol noktalarını görmek ve yarım kalan incelemeyi sürdürmek için kullanın.
-
-```text
-ocr session <sub-command>
-ocr sessions <sub-command>   (alias)
-
-Sub-commands:
-  list, ls        List recent review sessions for the current repo
-  show <id>       Show one session's metadata and per-file items
-  comments <id>   Show the review comments recorded in one session
-```
+| Komut | Takma ad | İşlevi |
+| --- | --- | --- |
+| [`ocr session list`](#ocr-session-list) | `ocr sessions list`, `ocr session ls` | Kaydedilmiş inceleme oturumlarını listeler. |
+| [`ocr session show <id>`](#ocr-session-show) | `ocr sessions show <id>` | Oturumu ve dosya başına kontrol noktalarını gösterir. |
+| [`ocr session comments <id>`](#ocr-session-comments) | `ocr sessions comments <id>` | Oturumdaki yorumları yazdırır. |
+| [`ocr session compare <before> <after>`](#ocr-session-compare) | `ocr session diff <before> <after>` | Bulguları yeni, süren, giderilen ve incelenmeyen olarak karşılaştırır. |
+| [`ocr session export [id]`](#ocr-session-export) | — | Oturumu bağımsız HTML dosyasına aktarır. |
+| [`ocr session rm <id>`](#ocr-session-rm) | `ocr session delete <id>`, `ocr session remove <id>` | Kayıtlı oturumu siler. |
 
 ### `ocr session list` {#ocr-session-list}
 
 ```bash
-ocr session list
-ocr session list --limit 50
-ocr session list --json
-ocr session list --branch feat/my-feature --limit 5
-ocr sessions ls --repo /path/to/repo --branch main --json
+ocr session list --branch main --limit 5
 ```
 
-| Seçenek           | Varsayılan    | Açıklama                                                     |
-| ----------------- | ------------- | ------------------------------------------------------------ |
-| `--repo <path>`   | Geçerli dizin | Oturumları listelenecek depo.                                |
-| `--json`          | `false`       | Özetleri JSON olarak üretir.                                 |
-| `--limit <n>`     | `20`          | Listelenen oturum sınırı; `0` sınırsız.                      |
-| `--branch <name>` | Boş           | Kayıtlı dal adı, harf büyüklüğü dahil tam eşleşen oturumlar. |
-
-Dal filtresi `--limit` öncesinde uygulanır ve yeniden eskiye sıralamayı korur. Verilmezse veya boşsa filtrelenmemiş davranış sürer. Filtre varken kayıtlı dalı olmayan oturumlar dışlanır; eşleşme yoksa metinde dala özgü mesaj, JSON'da `[]` üretilir.
-
-Kayıtlı üst veriler kullanıldığından silinmiş dal da checkout yapılmadan aranabilir. `--repo` dizini mevcut olmalıdır ama artık Git deposu olmak zorunda değildir. Filtre, devam ettirme kontrollerini değiştirmez.
+| Seçenek | Varsayılan | Açıklama |
+| --- | --- | --- |
+| `--repo <path>` | Geçerli dizin | Oturumları listelenecek depo. |
+| `--json` | `false` | Özetleri JSON olarak üretir. |
+| `--limit <n>` | `20` | Listelenen oturum sınırı; `0` sınırsız. |
+| `--branch <name>` | — | Tam dal adı, büyük/küçük harfe duyarlı. `--limit` öncesi. |
 
 ### `ocr session show` {#ocr-session-show}
 
-Varsayılan olarak kimliği tüm kayıtlı depolarda arar. Aramayı geçerli dizinle sınırlamak için `--repo .` verin.
-
-Genel aramada benzersiz kimlik, çalışma ağacı değiştikten veya özgün checkout silindikten sonra da incelenebilir. Kimlik birden fazla depoda varsa adaylar listelenir ve `--repo` ile seçim gerekir. `--repo` mevcut dizin gerektirdiğinden özgün checkout'u silinmiş, birden fazla depoda bulunan oturumu bu şekilde seçemezsiniz.
-
-Devam edilen çalıştırma, önceki çalıştırmayı ve varsa sağlayıcı/model geçişini de gösterir.
-
 ```bash
-ocr session show <session-id>
-ocr session show --json <session-id>
-ocr session show --repo . <session-id>
-ocr session show --repo /path/to/repo <session-id>
+ocr session show <id> --json
 ```
 
-| Seçenek         | Varsayılan  | Açıklama                                       |
-| --------------- | ----------- | ---------------------------------------------- |
-| `--repo <path>` | Tüm depolar | Aramayı mevcut depo diziniyle sınırlar.        |
-| `--json`        | `false`     | Üst verileri ve dosya girdilerini JSON üretir. |
+| Seçenek | Varsayılan | Açıklama |
+| --- | --- | --- |
+| `--repo <path>` | Tüm depolar | Aramayı mevcut depo diziniyle sınırlar. |
+| `--json` | `false` | Üst verileri ve dosya girdilerini JSON üretir. |
 
 ### `ocr session comments` {#ocr-session-comments}
 
-Oturumdaki tüm kalıcı yorumları `ocr review` terminal biçimiyle yazdırır: yol, satır aralığı, önem rozeti ve öneri farkı.
-
 ```bash
-ocr session comments <session-id>
-ocr session comments --json <session-id>
-ocr session comments --severity high <session-id>
-ocr session comments --severity critical,high --category bug,security <session-id>
+ocr session comments <id> --severity critical,high
 ```
 
-| Seçenek             | Varsayılan    | Açıklama                                                        |
-| ------------------- | ------------- | --------------------------------------------------------------- |
-| `--repo <path>`     | Geçerli dizin | İncelenecek oturumun deposu.                                    |
-| `--json`            | `false`       | Yorumları JSON dizisi olarak üretir.                            |
-| `--severity <list>` | Tümü          | Virgülle ayrılmış önemler: `critical`, `high`, `medium`, `low`. |
-| `--category <list>` | Tümü          | Virgülle ayrılmış kategoriler; ör. `bug`, `security`.           |
+| Seçenek | Varsayılan | Açıklama |
+| --- | --- | --- |
+| `--repo <path>` | Geçerli dizin | İncelenecek oturumun deposu. |
+| `--json` | `false` | Yorumları JSON dizisi olarak üretir. |
+| `--severity <list>` | Tümü | Virgülle ayrılmış önemler: `critical`, `high`, `medium`, `low`. |
+| `--category <list>` | Tümü | Virgülle ayrılmış kategoriler; ör. `bug`, `security`. |
 
 ### `ocr session compare` {#ocr-session-compare}
 
-İki oturumun bulgularını dört gruba ayırır: **yeni** (yalnızca sonraki), **süren** (ikisinde de), **giderilen** (yalnızca önceki) ve **incelenmeyen** (öncekinde bulunan ancak sonraki oturumun incelemediği dosyalardaki bulgular; giderilmiş sayılmaz).
-
-Eşleştirme satır numarasıyla değil yol, kategori ve sorunlu kod parçasıyla yapılır. Dosyada aşağı taşınan bulgu sürüyor sayılır. Sonraki bildirim yeniden adlandırma kaydetmişse eşleştirmeden önce eski yol yeniye dönüştürülür.
-
 ```bash
-ocr session compare <before-session-id> <after-session-id>
-ocr session diff <before-session-id> <after-session-id>
-ocr session compare --json <before-session-id> <after-session-id>
+ocr session compare <before> <after> --json
 ```
 
-İki oturum aynı depoya ait olmalıdır; aksi halde komut hata verir. Farklı inceleme kipleri yalnızca stderr'e uyarı yazar; JSON başka komuta aktarılabilir kalır.
+Aynı depodaki oturumları karşılaştırın. Sonraki çalışmada incelenmeyen dosyanın bulgusu `resolved` değil `not_reviewed` sayılır.
 
-| Seçenek         | Varsayılan    | Açıklama                                                                 |
-| --------------- | ------------- | ------------------------------------------------------------------------ |
-| `--repo <path>` | Geçerli dizin | Karşılaştırılacak oturumların deposu.                                    |
-| `--json`        | `false`       | `new`, `persisting`, `resolved`, `not_reviewed` alanlarıyla JSON üretir. |
+| Seçenek | Varsayılan | Açıklama |
+| --- | --- | --- |
+| `--repo <path>` | Geçerli dizin | Karşılaştırılacak oturumların deposu. |
+| `--json` | `false` | `new`, `persisting`, `resolved`, `not_reviewed` alanlarıyla JSON üretir. |
 
 ### `ocr session export` {#ocr-session-export}
 
-Tek oturumu bağımsız HTML dosyasına dönüştürür. Stil ve betik gömülü olduğundan ağ erişimi olmadan `file://` ile açılır; CI incelemeyi derleme çıktısı olarak arşivleyebilir.
-
 ```bash
 ocr session export -o review.html
-ocr session export 20250601-100000-abc123 -o review.html
 ```
 
-Kimlik verilmezse deponun en yeni oturumu dışa aktarılır. Başarılı `ocr review` kimliği yazdırmadığı için varsayılan budur. `-o` verilmezse HTML stdout'a gider.
+Kimlik yoksa son oturum aktarılır. HTML kaynak kod içerebilir; paylaşmadan önce kontrol edin.
 
-Sayfa, oturumun kaydettiği kaynak parçalarını içerir. Yayımlamadan önce dosyayı deponun kendisiyle aynı gizlilik düzeyinde değerlendirin.
-
-| Seçenek                 | Varsayılan    | Açıklama                       |
-| ----------------------- | ------------- | ------------------------------ |
-| `--repo <path>`         | Geçerli dizin | Oturumu dışa aktarılacak depo. |
-| `--output <path>`, `-o` | stdout        | HTML'i dosyaya yazar.          |
+| Seçenek | Varsayılan | Açıklama |
+| --- | --- | --- |
+| `--repo <path>` | Geçerli dizin | Oturumu dışa aktarılacak depo. |
+| `--output <path>`, `-o` | stdout | HTML'i dosyaya yazar. |
 
 ### `ocr session rm` {#ocr-session-rm}
 
-`~/.opencodereview/sessions/` içindeki tek bir oturumu, varsa ilişkili analiz raporu, kanıtlar ve günlüklerle birlikte siler.
+Oturumu ve analiz verilerini siler. Aynı kimlik için `--repo` belirtin. Etkileşimsiz stdin ile `--yes` (`-y`) olmadan silmez.
 
-```bash
-ocr session rm 9f2c1b4a-7e35-4d61-b2f0-6c8a41d9e72b
-ocr session rm 9f2c1b4a-7e35-4d61-b2f0-6c8a41d9e72b --yes
-ocr session rm 9f2c1b4a-7e35-4d61-b2f0-6c8a41d9e72b --repo ~/work/my-project
-```
-
-Kimlik tek başına yeterlidir; herhangi bir dizinden çalışır. Aynı kimlik birden fazla depoda kayıtlıysa adaylar listelenir ve hiçbir şey silinmez. `--repo` ile seçin.
-
-Depo, dal, başlangıç zamanı, dosya ve yorum sayıları gösterilip onay istenir. **Etkileşimsiz stdin hayır sayılır.** Bu nedenle CI veya boru hattında istemi atlamak için `--yes` (`-y`) gerekir.
-
-Üst verileri ayrıştırılamayan oturum silinebilir; hiç okunamayan oturum ise bildirilir. `--repo` kullanıldığında farklı depo kaydeden veya depo kaydı olmayan oturum reddedilir; onu yalnızca kimlikle silin.
-
-| Seçenek         | Varsayılan  | Açıklama                 |
-| --------------- | ----------- | ------------------------ |
+| Seçenek | Varsayılan | Açıklama |
+| --- | --- | --- |
 | `--repo <path>` | Tüm depolar | Yalnızca bu depoda arar. |
-| `--yes`, `-y`   | `false`     | Onay istemini atlar.     |
+| `--yes`, `-y` | `false` | Onay istemini atlar. |
+
+`ocr session rm 9f2c1b4a-7e35-4d61-b2f0-6c8a41d9e72b --yes`
 
 ## `ocr rules` {#ocr-rules}
 
-Kuralları incelemek içindir; tek alt komutu vardır:
+Yola uygulanan kuralı ve kaynağını gösterir. [İnceleme kuralları](../review-rules/)
 
 ```text
-ocr rules check [flags] <file-path>
-
-Flags:
-  --repo <path>    İncelenecek proje dizini (varsayılan: geçerli dizin).
-                   Bir Git çalışma ağacında kurallar çalışma ağacının kökünden yüklenir.
-  --rule <path>    Path to a custom rule JSON file
+ocr rules check [--repo <path>] [--rule <path>] <file>
 ```
-
-Verilen dosya yolu için OCR:
-
-1. Dört katmanı dolaşır: özel → proje → genel → sistem.
-2. İlk eşleşmeyi seçer.
-3. **Kaynak katmanı**, eşleşen **glob kalıbını** ve çözümlenen **kural metnini** yazdırır.
-
-```bash
-$ ocr rules check src/main/java/com/example/Foo.java
-File: src/main/java/com/example/Foo.java
-Source: System built-in
-Pattern: **/*.java
-Rule:
-────────────────────────────────────────
-<contents of internal/config/rules/rule_docs/java.md>
-────────────────────────────────────────
-```
-
-“Özel kuralım neden çalışmıyor?” sorusunu çözmek için yararlıdır. Tam öncelik açıklaması: [İnceleme kuralları](../review-rules/).
 
 ## `ocr config` {#ocr-config}
 
-Anahtarları `~/.opencodereview/config.json` dosyasına kaydeder ve etkileşimli kurulum sunar. Dört alt komut:
+[Model yapılandırma](../configuration/) · [Gelişmiş ayarlar](../advanced-configuration/)
 
-```text
-ocr config set <key> <value>
-ocr config unset <key>                     Clear a saved key
-ocr config provider                        Interactive provider setup
-ocr config model                           Interactive model selection
-```
-
-- **`set`** — Tek ayarı etkileşimsiz yazar. `effort`, `low` / `medium` / `high` kabul eder ve her çalıştırmanın varsayılanını belirler; `--effort` tek çağrıda önceliklidir.
-- **`unset`** — `ocr config unset provider` etkin `provider` seçimini ve üst düzey `model` değerini temizler.
-  Ayrıca `max_tokens` veya `effort` (varsayılan: `medium`) ayarını sıfırlayabilir,
-  `custom_providers.<name>` ya da `mcp_servers.<name>` kaydını silebilirsiniz.
-  Etkin özel sağlayıcıyı silerseniz sağlayıcı ve model seçimi de temizlenir.
-  Tek bir istek ayarını kaldırmak için `llm.<field>` veya `providers.<name>.<field>` kullanın.
-  Desteklenen alanlar: `timeout_sec`, `max_retries`, `retry_codes`, `extra_body` ve `extra_headers`.
-  `providers` hem yerleşik hem de özel sağlayıcılarda çalışır. `custom_providers.<name>.<field>`
-  de kullanılabilir ancak `<name>.<field>` bir özel sağlayıcının adıyla tam olarak eşleşirse
-  o sağlayıcının kaydı tümüyle silinir.
-- **`provider`** — Etkileşimli kurulumu açar; ek argüman almaz. Etkileşimsiz kullanım: `ocr config set provider <name>`.
-- **`model`** — Etkileşimli model seçimini açar; ek argüman almaz. Etkileşimsiz kullanım: `ocr config set model <name>`.
-
-Tüm anahtarlar, şemalar ve örnekler için [Yapılandırma](../configuration/) belgesine bakın.
+| Komut | İşlevi |
+| --- | --- |
+| `ocr config set <key> <value>` | Ayarı `~/.opencodereview/config.json` dosyasına kaydeder. |
+| `ocr config unset <key>` | Kayıtlı ayarı temizler veya özel sağlayıcıyı ya da MCP sunucusunu siler. |
+| `ocr config provider` | Etkileşimli sağlayıcı kurulumunu açar. |
+| `ocr config model` | Etkileşimli model seçimini açar. |
 
 ## `ocr auth` {#ocr-auth}
 
-`ocr auth login`, `status` ve `logout` için varsayılan ChatGPT ile giriştir. Açık `--provider chatgpt` desteklenir.
+[ChatGPT ile giriş önizlemesi](../chatgpt-preview/)
 
-`chatgpt` sağlayıcısıyla belgelenen giriş akışını kullanın; bkz. [ChatGPT önizleme kılavuzu](../chatgpt-preview/).
-
-```bash
-ocr auth login --provider chatgpt
-ocr auth login --provider chatgpt --no-browser
-ocr auth login --provider chatgpt --enable-plan
-ocr auth login --provider chatgpt --new-account
-ocr auth status --provider chatgpt
-ocr auth select <saved-client-id> --provider chatgpt
-ocr auth logout --provider chatgpt --account <saved-client-id>
-ocr llm models
+```text
+ocr auth login [--no-browser] [--new-account | --enable-plan] [--account <id>]
+ocr auth status [--account <id>]
+ocr auth select <saved-client-id>
+ocr auth logout [--account <id>]
 ```
 
-`ocr auth`, `--provider chatgpt` ve `--account <client-id>` kabul eder. `login` ayrıca `--no-browser`, `--new-account`, `--enable-plan` kabul eder. ChatGPT `--device` desteklemez. `--enable-plan`, kayıtlı kayıt için onay ister; `--new-account` ile birleşemez. Model listesi hesaba özgüdür; listede olmasa da açık model kabul edilir. `extra_body` yalnızca `reasoning`, `text`, `prompt_cache_key` için desteklenir. Hesap yönetimi, izinler ve kısıtlar için [önizleme kılavuzuna](../chatgpt-preview/) bakın.
+Varsayılan `--provider chatgpt`. `--no-browser` yerel adresi gösterir. `--enable-plan` kayıtlı hesap için onay ister. Cihaz kodu desteklenmez.
 
 ## `ocr llm` {#ocr-llm}
 
-Üç LLM yardımcı alt komutu vardır:
+| Komut | İşlevi |
+| --- | --- |
+| `ocr llm test` | Uç noktayı doğrulamak için küçük bir sohbet isteği gönderir. |
+| `ocr llm providers [--json]` | Tüm yerleşik LLM sağlayıcılarını listeler. |
+| `ocr llm models` | Etkin ChatGPT hesabının modelleri. |
 
-```text
-ocr llm <sub-command>
+## `ocr delegate` {#ocr-delegate}
 
-Sub-commands:
-  test         Send a test conversation to the configured LLM model
-  providers    List all built-in LLM providers
-  models       List current account-specific ChatGPT models
+[Görev devri modu](../integrations/delegate/) · `ocr d` · `--format text` / `--format json`
+
+```bash
+ocr delegate preview --from main
+ocr delegate rule --from main src/app.ts
 ```
-
-### `ocr llm test` {#ocr-llm-test}
-
-```text
-ocr llm test
-```
-
-Uç noktayı `ocr review` ile aynı şekilde çözümler; [`internal/config/testconnection/task.json`](https://github.com/alibaba/open-code-review/blob/main/internal/config/testconnection/task.json) içindeki hazır sohbet isteğini bir kez gönderir ve şunları yazdırır:
-
-```
-Source: <which strategy was used>
-URL:    <endpoint URL>
-Model:  <effective model>
-<the model's reply>
-✓ Connection test successful
-```
-
-Sıfırdan farklı çıkış, eksik uç nokta yapılandırması veya istek hatası (ağ/kimlik doğrulama/model) demektir. Hata mesajı hangisi olduğunu belirtir.
-
-### `ocr llm providers` {#ocr-llm-providers}
-
-```text
-ocr llm providers [--json]
-```
-
-Yerleşik sağlayıcıları üç sütunlu tabloda listeler:
-
-```
-Built-in providers:
-  NAME        PROTOCOL    BASE URL
-  ----        --------    --------
-  anthropic   anthropic   https://api.anthropic.com
-  …
-```
-
-Ardından etkileşimli `ocr config provider` veya etkileşimsiz `ocr config set provider <name>` ile yapılandırma ipucu gösterilir.
-
-| Seçenek  | Varsayılan | Açıklama                                                                                         |
-| -------- | ---------- | ------------------------------------------------------------------------------------------------ |
-| `--json` | `false`    | Sağlayıcıların üst verilerini ve model listelerini tablo yerine bir JSON dizisi olarak gösterir. |
 
 ## `ocr viewer` {#ocr-viewer}
 
+[Oturum görüntüleyicisi](../viewer/)
+
+`ocr v` · `--addr localhost:5483` · `--open auto`
+
 ```text
-ocr viewer [flags]
-
-Flags:
-  --addr <address>   listen address (default: localhost:5483)
-  --open <mode>      when to open the browser: auto, always, never (default: auto)
-
-Examples:
-  ocr viewer                     # start and open the browser
-  ocr viewer --addr :3000        # bind to all interfaces on port 3000
-  ocr viewer --open=never        # just print the URL
-  ocr viewer --open=always       # force it when auto declines (piped output, WSL)
+ocr viewer [--addr <host:port>] [--open auto|always|never]
 ```
-
-`~/.opencodereview/sessions/...` dosyalarını okuyup geçmiş incelemeleri tarayıcı arayüzünde gösteren gömülü HTTP sunucusunu başlatır. Bkz. [Oturum görüntüleyicisi](../viewer/).
-
-`--open=auto`; stdout terminal değilse, `SSH_CONNECTION` ayarlı olup ekran yönlendirme yoksa veya Linux'ta `DISPLAY` ve `WAYLAND_DISPLAY` ikisi de yoksa tarayıcıyı açmaz. Neden URL yanında gösterilir. Otomatik kip açmasa da tarayıcı erişilebiliyorsa `--open=always` kullanın.
 
 ## `ocr version` {#ocr-version}
 
-```text
-ocr version
-ocr --version
-ocr -V
-```
+`ocr version` · `ocr --version` · `ocr -V`
 
-Derleme sırasında işlenen sürümü, varsa kısa Git commit'ini, platformu (`<GOOS>/<GOARCH>`), varsa derleme tarihini ve GitHub adresini (`https://github.com/alibaba/open-code-review`) yazdırır.
+## `ocr completion` {#ocr-completion}
 
-## ocr completion {#ocr-completion}
+Geçerli kabukta tamamlamayı etkinleştirin:
 
-Komut, seçenek ve argümanları Tab ile tamamlayabilmek için kabuk tamamlama betikleri üretir.
-
-### Bash {#bash}
-
-Yalnızca mevcut oturum için:
+**Bash**
 
 ```bash
 source <(ocr completion bash)
 ```
 
-Kalıcı (Linux):
+**Zsh**
 
-```bash
-ocr completion bash > /etc/bash_completion.d/ocr
+```zsh
+autoload -Uz compinit && compinit
+source <(ocr completion zsh)
 ```
 
-Kalıcı (macOS):
+**Fish**
 
-```bash
-ocr completion bash > $(brew --prefix)/etc/bash_completion.d/ocr
-```
-
-### Zsh {#zsh}
-
-Tamamlama etkin değilse bir kez etkinleştirin:
-
-```bash
-echo "autoload -U compinit; compinit" >> ~/.zshrc
-```
-
-Ardından kalıcı olarak yükleyin:
-
-```bash
-ocr completion zsh > "${fpath[1]}/_ocr"
-```
-
-Geçerli olması için yeni kabuk başlatın.
-
-### Fish {#fish}
-
-Yalnızca mevcut oturum için:
-
-```bash
+```fish
 ocr completion fish | source
 ```
 
-Kalıcı:
-
-```bash
-ocr completion fish > ~/.config/fish/completions/ocr.fish
-```
-
-### PowerShell {#powershell}
-
-Yalnızca mevcut oturum için:
+**PowerShell**
 
 ```powershell
 ocr completion powershell | Out-String | Invoke-Expression
 ```
 
-Kalıcı kullanım için betiği bir kez üretip profilinizden yükleyin:
-
-```powershell
-ocr completion powershell > ocr.ps1
-```
-
-PowerShell profilinize `ocr.ps1` dosyasını dot-source eden bir satır ekleyin.
-
 ## İpuçları ve dikkat edilecekler {#tips-gotchas}
 
-- `--audience agent`, `--format json` anlamına gelmez; `--format json` da terminali sessizleştirmez. Biri ilerleme görünümünü, diğeri çıktı yapısını denetler. JSON tek başına stderr ilerlemesini korur; kaldırmak için `--audience agent` ekleyin.
-- `--background`, inceleme kalitesini yönlendiren önemli bir seçenektir. Başka ajandan çağırırken gereksinimi/PR açıklamasını verin.
-- Farkı tek başına `MAX_TOKENS` değerinin (varsayılan `200000`) %80'ini aşan dosya LLM çağrısından önce atlanır. Günlüğe yazılır ancak çalıştırmayı başarısız kılmaz.
-- `MAX_TOKENS` yalnızca **istemi** sınırlar. Çıktı ayrı `MAX_COMPLETION_TOKENS` (`16384`) ile sınırlıdır; büyük bağlamlı model için `--max-tokens` artırmak çıktı maliyetini artırmaz.
-- Varsayılan olarak `ocr review`, yalnızca en az 4 dosya varsa ve gruplama belirsizse seçili tüm dosyalar için bir `submit_review_groups` çağrısı isteyebilir. Hata olursa yerel gruplar kullanılır.
-- İnceleme yüzeysel geliyorsa `--effort high` kolay bir kalite ayarıdır. Hızlı genel kontrol istiyorsanız `--effort low`, varsayılana göre maliyeti kabaca yarıya indirir.
+Kısa gereksinimlerde `--background`, uzun olanlarda `--background-file` kullanın. CI için JSON verisini stdout üzerinden okuyun, stderr tanı için kalsın.
 
-## Ayrıca bkz. {#see-also}
-
-- [Hızlı başlangıç](../quickstart/) — Kurulum ve ilk inceleme.
-- [Yapılandırma](../configuration/) — Seçeneklerin arkasındaki ortam değişkenleri ve anahtarlar.
-- [İnceleme kuralları](../review-rules/) — `--rule` ve kural çözümleme.
-- [Entegrasyonlar](../integrations/agent-skill/) — Ajanlardan ve CI'dan `ocr review` çağırma.
+[Gereksinimlere göre inceleme](../reviewing-requirements/) · [CI/CD](../integrations/ci/) · [Sık sorulan sorular](../faq/)

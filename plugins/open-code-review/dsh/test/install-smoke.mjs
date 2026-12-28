@@ -44,10 +44,21 @@ try {
   await check(sessions[0].agent)
   // A version derived from the cwd exposes both host-directory fallback and session mixups.
   writeFileSync(join(bin, 'ocr'), `#!/bin/sh
+if [ "$1" = review ] && [ "$6" = --preview ]; then
+  echo '{"reviewable_count":1,"files":[{"path":"sample.go","will_review":true}]}'
+  exit 0
+fi
 [ "$#" -eq 1 ] && [ "$1" = --version ] || exit 2
 printf 'open-code-review %s\\n' "$(basename "$PWD")"
 `, { mode: 0o755 })
   await Promise.all(sessions.map(({ agent, version }) => check(agent, version)))
+  const { agent } = sessions[0]
+  const signal = AbortSignal.timeout(15000)
+  const preview = await ctx.tools.get('ocr_review', agent).execute({ preview: true }, { agent, signal })
+  assert.equal(preview.status, 'preview', preview.detail)
+  assert.match(preview.detail, /sample\.go/)
+  const { result } = await ctx.commands.execute(agent, '/ocr-review --preview', [], signal)
+  assert.deepEqual(result, { kind: 'success', text: preview.detail })
 } finally {
   await ctx.fiber.dispose()
 }

@@ -212,6 +212,8 @@ Membaca diff dari satu atau beberapa berkas _lain_ dalam kumpulan perubahan yang
 + query := "SELECT id"
 ```
 
+Untuk baris kode sumber yang melebihi 2.048 byte, `file_read_diff` mempertahankan awalan diff dan hingga 2.048 byte teks tanpa memotong karakter UTF-8. Setiap baris yang dipersingkat diakhiri dengan `…[line truncated, N more bytes omitted]`. Awalan yang sama bisa menyembunyikan perubahan pada bagian yang dihilangkan. Alat ini tidak membatasi jumlah baris atau ukuran total respons.
+
 Jika path tidak ada dalam kumpulan perubahan, alat mencantumkannya di `Error: diff not found for: <path>`. Diff dari path yang *berhasil* ditemukan tetap dikembalikan terlebih dahulu. Jika ada diff untuk berkas lain, pesan menampilkan daftarnya (`Diffs exist for: ...`) agar path yang salah ketik bisa diperbaiki. Jika tidak ada diff sama sekali, pesan mengarahkan ke `file_read`. `path_array` kosong mengembalikan `Error: no files found`.
 
 ## `file_find`

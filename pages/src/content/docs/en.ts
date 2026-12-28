@@ -6,6 +6,9 @@
 import type { CompleteLocalizedDocs } from './types';
 
 import enQuickstart from './en/quickstart.md';
+import enReview from './en/review.md';
+import enScan from './en/scan.md';
+import enAdvancedConfiguration from './en/advanced-configuration.md';
 import enInstallation from './en/installation.md';
 import enConfiguration from './en/configuration.md';
 import enChatGPTPreview from './en/chatgpt-preview.md';
@@ -29,6 +32,9 @@ import enFaq from './en/faq.md';
 
 const enDocs: CompleteLocalizedDocs = {
   'quickstart': enQuickstart,
+  'review': enReview,
+  'scan': enScan,
+  'advanced-configuration': enAdvancedConfiguration,
   'installation': enInstallation,
   'configuration': enConfiguration,
   'chatgpt-preview': enChatGPTPreview,

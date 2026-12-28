@@ -6,6 +6,7 @@ package scan
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"os"
 	"strings"
 	"sync"
@@ -14,6 +15,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/alibaba/open-code-review/internal/config/template"
+	"github.com/alibaba/open-code-review/internal/gitcmd"
 	"github.com/alibaba/open-code-review/internal/llm"
 	"github.com/alibaba/open-code-review/internal/llmloop"
 	"github.com/alibaba/open-code-review/internal/model"
@@ -406,6 +408,78 @@ func TestNewAgent_SetsSessionMode(t *testing.T) {
 	if a.session.ReviewMode != session.ReviewModeFullScan {
 		t.Errorf("ReviewMode = %q, want %q", a.session.ReviewMode, session.ReviewModeFullScan)
 	}
+}
+
+func TestNewAgentWithContext_CancelledContextSkipsBranchLookup(t *testing.T) {
+	runner := gitcmd.New(1)
+	held := make(chan struct{})
+	release := make(chan struct{})
+	streamDone := make(chan error, 1)
+	go func() {
+		streamDone <- runner.Stream(context.Background(), t.TempDir(), func(stdout io.Reader) error {
+			close(held)
+			<-release
+			_, err := io.Copy(io.Discard, stdout)
+			return err
+		}, "--version")
+	}()
+	var releaseOnce sync.Once
+	releaseSlot := func() { releaseOnce.Do(func() { close(release) }) }
+	t.Cleanup(func() {
+		releaseSlot()
+		if err := <-streamDone; err != nil {
+			t.Errorf("Stream: %v", err)
+		}
+	})
+	select {
+	case <-held:
+	case <-time.After(10 * time.Second):
+		t.Fatal("Git slot was not acquired")
+	}
+
+	base, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	ctx := &doneProbeContext{Context: base, polled: make(chan struct{})}
+	done := make(chan *Agent, 1)
+	go func() {
+		done <- NewAgentWithContext(ctx, Args{
+			Template:  makeTemplateWithFullScan(),
+			GitRunner: runner,
+			RepoDir:   t.TempDir(),
+		})
+	}()
+	select {
+	case <-ctx.polled:
+	case <-time.After(10 * time.Second):
+		releaseSlot()
+		<-done
+		t.Fatal("branch lookup did not start")
+	}
+	cancel()
+
+	select {
+	case a := <-done:
+		defer a.Session().CloseUnfinished()
+		if a.session.GitBranch != "" {
+			t.Errorf("GitBranch = %q, want empty", a.session.GitBranch)
+		}
+	case <-time.After(2 * time.Second):
+		releaseSlot()
+		<-done
+		t.Fatal("NewAgentWithContext did not return after the caller cancelled its context")
+	}
+}
+
+// doneProbeContext reports when the lookup first waits on the context.
+type doneProbeContext struct {
+	context.Context
+	once   sync.Once
+	polled chan struct{}
+}
+
+func (c *doneProbeContext) Done() <-chan struct{} {
+	c.once.Do(func() { close(c.polled) })
+	return c.Context.Done()
 }
 
 func TestRunner_Warnings_RoundTrip(t *testing.T) {
