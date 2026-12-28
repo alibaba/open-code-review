@@ -86,6 +86,8 @@ curl http://127.0.0.1:11434/v1/chat/completions -H "Content-Type: application/js
 モデルがツールを*サポートしている*のに、ローカルハードウェアで応答が遅い場合は、代わりに
 LLM タイムアウトを引き上げてください——[タイムアウト](../configuration/#timeouts)を参照。
 
+<a id="filtering-rules" style="scroll-margin-top: 72px"></a>
+
 ## フィルタリングとルール
 
 ### ファイルがレビューされない
@@ -146,7 +148,7 @@ Rule: …
 
 - ツール呼び出しあり + `task_done` で終了 → クリーンなレビュー。
 - ツール呼び出しあり + ループ途中で終了 → エラーカードを探してください。
-- `main_task` カードが全くない → ファイルはレビュー前にフィルタされました。上記の[フィルタリングとルール](#filtering--rules)を参照してください。
+- `main_task` カードが全くない → ファイルはレビュー前にフィルタされました。上記の[フィルタリングとルール](#filtering-rules)を参照してください。
 
 ### コメントの `start_line: 0` と `end_line: 0`
 
