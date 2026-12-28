@@ -87,11 +87,25 @@ ocr config set providers.anthropic.api_key sk-ant-xxxxxxxxxx
 моделей. Для ревью с GPT-6 и вызовом инструментов используйте `openai-responses`.
 [Руководство по развёртыванию OpenAI API](https://developers.openai.com/api/docs/guides/deployment-checklist)
 
+Если `openai-responses` уже настроен, эта команда позволит использовать
+[GPT-6.3 Astra](https://developers.openai.com/api/docs/models/gpt-6.3-astra) только для текущего ревью.
+
+```bash
+ocr review --provider openai-responses --model gpt-6.3-astra
+```
+
 Списки моделей встроенных провайдеров служат подсказкой для `ocr config model` и
 не ограничивают `--model`. Если модель отсутствует и во встроенном списке, и в
 `providers.<name>.models`, OCR выводит предупреждение в stderr; провайдер
 проверит модель при отправке запроса. Для пользовательских провайдеров действуют
 прежние правила проверки `--model`.
+
+30 декабря 2026 года в 00:00 (UTC+8) [Tencent Cloud прекратит поддержку `hy3`](https://cloud.tencent.com/announce/detail/2602).
+Tencent Cloud будет перенаправлять запросы с `hy3` на `hy4-flash` только для
+учётных записей, соответствующих условиям перехода. OCR сохранит прежний
+идентификатор модели. Если вы используете `hy3` с `tencent-tokenhub` или
+`hy-tokenplan`, заранее выберите соответствующего провайдера, выполните
+`ocr config model` и выберите `hy4-flash`.
 
 При выборе новой модели для `minimax` и `minimax-cn` первой предлагается
 `MiniMax-M4`, затем `MiniMax-M3` и `MiniMax-M3.1-Flash`. OCR по-прежнему принимает сохранённые модели
