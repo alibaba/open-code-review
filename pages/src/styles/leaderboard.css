@@ -89,7 +89,7 @@ Copyright 2026 alibaba/open-code-review Contributors
   .leaderboard-heading { margin-bottom: 32px; }
   .leaderboard-meta p { text-align: left; }
   .leaderboard-editions a { min-height: 44px; }
-  .leaderboard table { min-width: 760px; }
+  /* These widths rely on the 900px table minimum: any narrower and the PRECISION header splits. */
   .leaderboard-col-model { width: 21%; }
   .leaderboard-col-source { width: 18%; }
   .leaderboard th, .leaderboard td { padding-inline: 4px; overflow-wrap: anywhere; }
