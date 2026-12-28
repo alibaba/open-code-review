@@ -285,6 +285,7 @@ func (a *Agent) Run(ctx context.Context) ([]model.LlmComment, error) {
 	// Each task conversation (plan, per-group main loop, compression, ...) refines it with llm.SessionTaskKey where it starts,
 	// so affinity keys stay per-conversation, the granularity provider prompt caches actually reuse prefixes at.
 	ctx = llm.ContextWithSessionKey(ctx, a.SessionID())
+	ctx = telemetry.WithTaskType(ctx, telemetry.TaskTypeReview)
 
 	// Keep later review work under the incoming parent, not the short-lived parse span.
 	parseCtx, diffSpan := telemetry.StartSpan(ctx, "diff.parse")

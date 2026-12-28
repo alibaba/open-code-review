@@ -334,6 +334,7 @@ func (a *Agent) Run(ctx context.Context) ([]model.LlmComment, error) {
 	// starts, so affinity keys stay per-conversation — the granularity
 	// provider prompt caches actually reuse prefixes at.
 	ctx = llm.ContextWithSessionKey(ctx, a.SessionID())
+	ctx = telemetry.WithTaskType(ctx, telemetry.TaskTypeScan)
 
 	// Keep later scan work under the incoming parent, not the short-lived enumeration span.
 	enumerateCtx, scanSpan := telemetry.StartSpan(ctx, "scan.enumerate")
