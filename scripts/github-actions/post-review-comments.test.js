@@ -2089,6 +2089,19 @@ function testResolveBatchSize() {
   assert.strictEqual(resolveBatchSize("50.5"), DEFAULT_BATCH_SIZE);
   assert.strictEqual(resolveBatchSize("20abc"), DEFAULT_BATCH_SIZE);
   assert.strictEqual(resolveBatchSize("1e2"), DEFAULT_BATCH_SIZE);
+  assert.strictEqual(resolveBatchSize(" 20"), 20);
+  assert.strictEqual(resolveBatchSize(Number.MAX_SAFE_INTEGER), Number.MAX_SAFE_INTEGER);
+  assert.strictEqual(resolveBatchSize(String(Number.MAX_SAFE_INTEGER)), Number.MAX_SAFE_INTEGER);
+  assert.strictEqual(resolveBatchSize(Number.MAX_SAFE_INTEGER + 1), DEFAULT_BATCH_SIZE);
+  assert.strictEqual(resolveBatchSize("9007199254740993"), DEFAULT_BATCH_SIZE);
+  assert.strictEqual(resolveBatchSize("9".repeat(400)), DEFAULT_BATCH_SIZE);
+  assert.strictEqual(resolveBatchSize(Infinity), DEFAULT_BATCH_SIZE);
+  assert.strictEqual(resolveBatchSize(-Infinity), DEFAULT_BATCH_SIZE);
+  assert.strictEqual(resolveBatchSize("Infinity"), DEFAULT_BATCH_SIZE);
+  assert.strictEqual(resolveBatchSize("NaN"), DEFAULT_BATCH_SIZE);
+  assert.strictEqual(resolveBatchSize("-1"), DEFAULT_BATCH_SIZE);
+  assert.strictEqual(resolveBatchSize("0"), DEFAULT_BATCH_SIZE);
+  assert.strictEqual(resolveBatchSize(50.5), DEFAULT_BATCH_SIZE);
 }
 
 function testChunkArray() {
@@ -2262,7 +2275,7 @@ async function testBatchReconcileUnavailableStopsVisibly() {
 }
 
 async function testBatchSizeInvalidFallsBackToDefault() {
-  for (const bad of [0, -5, "garbage", "4px"]) {
+  for (const bad of [0, -5, "garbage", "4px", "9".repeat(400), Infinity]) {
     const result = { comments: makeComments(3), warnings: [] };
     const { github, outputs } = await run({ result, opts: { reviewCommentBatchSize: bad } });
     const batchCalls = github.createReviewCalls.filter((c) => (c.body || "") === REVIEW_TAG);
