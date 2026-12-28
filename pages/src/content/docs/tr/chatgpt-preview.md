@@ -6,23 +6,25 @@ OpenCodeReview, OpenAI'nin herkese açık Responses API'si üzerinden uygun Chat
 
 `chatgpt` sağlayıcısı, belgelenmiş ChatGPT ile giriş akışını kullanır. `ocr auth login`, `status` ve `logout` için varsayılan sağlayıcı budur. Açıkça `--provider chatgpt` belirtmek de desteklenir.
 
-OAuth, belgelenmiş OpenID Connect ve OpenAI kapsamlarının tamamını ister: `openid` kimliği doğrular; `profile` ve `email` hesap bilgilerini sağlar; `offline_access` siz yokken yenileme token'ıyla oturum yenilenmesine izin verir; `resource.invoke` kaynak çağrılarını yetkilendirir; `chatgpt.tokens.use.direct` ChatGPT plan kapasitesinin doğrudan kullanımına izin verir. İlk dinamik kayıt `agent_name_hint=OpenCodeReview` içerir. Akış bağlayıcı izni istemez ve Codex CLI istemci kaydını yeniden kullanmaz. Yalnızca bu belgelenmiş kapsamları ister; keyfî ek yetkiler istemez.
-
-İstemci kaydı ilk giriş sırasında OpenAI tarafından verilir ve o hesap için saklanır. Uygulama ilk kayıt ipucunda gerçek adını gönderir, tüm kurulumlarda aynı adı kullanır ve sonraki girişlerde bu ipucunu göndermez. Her girişte yerel kuruluma ait sabit, anlam taşımayan bir `ext_agent_host_id` de gönderir. Aynı kurulum aynı ana makine kimliğini korur.
-
-Yetkilendirmede yeni state, nonce ve PKCE değerleri kullanılır. Kod değişiminden önce geri çağırma state değeri kontrol edilir. Dönen kimliğe veya verilen kapsamlara güvenilmeden önce ID token imzası, sağlayıcının RSA JWKS anahtarlarıyla doğrulanır; issuer, audience, subject, geçerlilik süresi ve nonce kontrol edilir.
-
 ## Giriş yapma ve model seçme {#sign-in-and-select-a-model}
 
 ```bash
 ocr auth login --provider chatgpt
-ocr auth status --provider chatgpt
-ocr llm models
 ocr config set provider chatgpt
-ocr config set providers.chatgpt.model gpt-6-luna
-ocr config set providers.chatgpt.extra_body '{"reasoning":{"effort":"low"}}'
 ocr llm test
 ```
+
+<details>
+<summary>ocr llm models · extra_body</summary>
+
+```bash
+ocr llm models
+ocr config set providers.chatgpt.model <model-slug>
+```
+
+Sağlayıcı, hesaba özgü katalogda bulunmasa da açıkça belirtilmiş model değerlerini kabul eder. `extra_body` içinde `reasoning`, `text` ve `prompt_cache_key` alanlarını kabul eder; uç nokta, protokol ve kimlik bilgisi geçersiz kılmalarını reddeder.
+
+</details>
 
 Katalog komutu hesaba özgü önerileri ve görünen adları sunucu sırasıyla gösterir. Model yapılandırılmamışsa sağlayıcı listede görünür ilk modeli seçer. Yapılandırmada veya `--model` ile açıkça belirtilen model kimliği, katalogda bulunmasa bile değiştirilmeden OpenAI'ye gönderilir. Seçili hesabın o modeli kullanıp kullanamayacağını OpenAI belirler. OpenCodeReview bu sağlayıcı için derlenmiş model kısıtlamaları veya takma adlar içermez.
 
@@ -83,3 +85,14 @@ Bu sağlayıcı yalnızca `https://api.openai.com/v1/responses` adresine gönder
 Güncel gereksinimler için OpenAI'nin [SIWC açık kaynak genel bakışına](https://developers.openai.com/siwc/token-sharing-open-source), [giriş sözleşmesine](https://developers.openai.com/siwc/token-sharing-open-source/sign-in) ve [önizleme sınırlamalarına](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations) bakın.
 
 `ocr auth` ve `ocr llm models` için [CLI başvurusu](../cli-reference/), sağlayıcı ayarları için [Yapılandırma](../configuration/) sayfasına bakın.
+
+<details>
+<summary>OAuth / OpenID Connect</summary>
+
+OAuth, belgelenmiş OpenID Connect ve OpenAI kapsamlarının tamamını ister: `openid` kimliği doğrular; `profile` ve `email` hesap bilgilerini sağlar; `offline_access` siz yokken yenileme token'ıyla oturum yenilenmesine izin verir; `resource.invoke` kaynak çağrılarını yetkilendirir; `chatgpt.tokens.use.direct` ChatGPT plan kapasitesinin doğrudan kullanımına izin verir. İlk dinamik kayıt `agent_name_hint=OpenCodeReview` içerir. Akış bağlayıcı izni istemez ve Codex CLI istemci kaydını yeniden kullanmaz. Yalnızca bu belgelenmiş kapsamları ister; keyfî ek yetkiler istemez.
+
+İstemci kaydı ilk giriş sırasında OpenAI tarafından verilir ve o hesap için saklanır. Uygulama ilk kayıt ipucunda gerçek adını gönderir, tüm kurulumlarda aynı adı kullanır ve sonraki girişlerde bu ipucunu göndermez. Her girişte yerel kuruluma ait sabit, anlam taşımayan bir `ext_agent_host_id` de gönderir. Aynı kurulum aynı ana makine kimliğini korur.
+
+Yetkilendirmede yeni state, nonce ve PKCE değerleri kullanılır. Kod değişiminden önce geri çağırma state değeri kontrol edilir. Dönen kimliğe veya verilen kapsamlara güvenilmeden önce ID token imzası, sağlayıcının RSA JWKS anahtarlarıyla doğrulanır; issuer, audience, subject, geçerlilik süresi ve nonce kontrol edilir.
+
+</details>

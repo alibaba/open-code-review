@@ -1,13 +1,13 @@
 ---
-title: Contributing
-sidebar:
-  order: 13
+title: Contribution Guide
 ---
 
 OCR is open source under the Apache-2.0 license. Bug reports, doc fixes,
 and code contributions are all welcome. This page is a quick reference;
 the canonical version lives in
 [`CONTRIBUTING.md`](https://github.com/alibaba/open-code-review/blob/main/CONTRIBUTING.md).
+
+[Architecture](../architecture/) · [Built-in Tools](../tools/)
 
 ## Ways to contribute
 
@@ -254,10 +254,14 @@ not switch rule-doc files.
 3. **Update tests.** Behaviour changes need test coverage — `make test`
    has to pass.
 4. **Update docs.** If the change affects flags, config keys, or the
-   review pipeline, update both this docs site (in [`docs/`](https://github.com/alibaba/open-code-review))
+   review pipeline, update both this docs site (in [`pages/src/content/docs/`](https://github.com/alibaba/open-code-review/tree/main/pages/src/content/docs))
    and any relevant inline help.
 5. **Fill in the PR template.** A maintainer will review, usually
    within a few business days.
+
+## Writing user guides {#writing-guides}
+
+Start with a user task, a runnable example and the expected result. Keep flags and defaults in the reference, and internals in contributor docs. Update all translations in `pages/src/content/docs/` and preserve linked heading IDs.
 
 ## Tips for Faster PR Reviews
 
@@ -284,11 +288,3 @@ Look for issues labeled
 or [`help wanted`](https://github.com/alibaba/open-code-review/labels/help%20wanted).
 Most are small, self-contained, and have enough context in the issue
 description to get started.
-
-## See Also
-
-- [Architecture](../architecture/) — the mental model you'll need
-  before touching `internal/agent/`.
-- [Tools](../tools/) — what the existing tools look like.
-- Full contributing guide:
-  [CONTRIBUTING.md](https://github.com/alibaba/open-code-review/blob/main/CONTRIBUTING.md)

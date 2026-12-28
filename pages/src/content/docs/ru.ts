@@ -10,6 +10,9 @@
 import type { LocalizedDocs } from './types';
 
 import ruQuickstart from './ru/quickstart.md';
+import ruReview from './ru/review.md';
+import ruScan from './ru/scan.md';
+import ruAdvancedConfiguration from './ru/advanced-configuration.md';
 import ruInstallation from './ru/installation.md';
 import ruConfiguration from './ru/configuration.md';
 import ruChatGPTPreview from './ru/chatgpt-preview.md';
@@ -33,6 +36,9 @@ import ruFaq from './ru/faq.md';
 
 const ruDocs: LocalizedDocs = {
   'quickstart': ruQuickstart,
+  'review': ruReview,
+  'scan': ruScan,
+  'advanced-configuration': ruAdvancedConfiguration,
   'installation': ruInstallation,
   'configuration': ruConfiguration,
   'chatgpt-preview': ruChatGPTPreview,

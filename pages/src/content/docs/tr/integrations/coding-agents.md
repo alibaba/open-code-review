@@ -1,10 +1,10 @@
 ---
-title: Kodlama Ajanı Entegrasyonları
-sidebar:
-  order: 0
+title: Kodlama ajanları
 ---
 
 Open Code Review (OCR), kodlama ajanı entegrasyonları için platforma özel eklentiler ve taşınabilir ajan becerileri (Agent Skills) sunar.
+
+Platformu ve inceleme yapacak modeli seçin. Her iki mod da Git 2.41+ ve `ocr` CLI gerektirir.
 
 ## Ajanınızı seçin {#choose-your-agent}
 

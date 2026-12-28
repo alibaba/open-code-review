@@ -1,10 +1,10 @@
 ---
-title: 코딩 에이전트 연동
-sidebar:
-  order: 0
+title: 코딩 에이전트
 ---
 
 Open Code Review(OCR)는 플랫폼별 플러그인과 공용 Agent Skills를 통해 코딩 에이전트 연동을 지원합니다.
+
+먼저 에이전트를 선택하고 리뷰할 모델을 정하세요. 두 모드 모두 Git 2.41 이상과 `ocr` CLI가 필요합니다.
 
 ## 에이전트 선택 {#choose-your-agent}
 

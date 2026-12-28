@@ -1,100 +1,90 @@
 ---
 title: 快速开始
-sidebar:
-  order: 3
 ---
 
-几分钟内跑通第一次代码评审。
+在 Git 仓库中完成第一次审查。两种方式都需要 Git 2.41+ 和 `ocr` CLI。
 
-## 前置条件
+<!-- agent -->
 
-- **Git ≥ 2.41**
-- **Node.js ≥ 18**
-- **LLM API key**（使用[委托模式](../integrations/delegate/)时不需要）
+## 1. 安装 Skills {#install-skills}
 
-## 第 1 步 —— 安装 CLI
+在项目目录运行以下命令，选择你使用的 Agent（如 Claude Code、Codex 或 Cursor），再按下一步的说明选择 Skill。
+
+```bash
+npx skills add alibaba/open-code-review
+```
+
+如果缺少 `ocr`，Agent 可在获得许可后安装。也可以[手动安装](../installation/)。
+
+## 2. 选择由谁审查 {#choose-mode}
+
+- **原生模式（推荐）** `open-code-review` — 由 OCR 专用审查 Agent 执行完整流程，包括问题定位和复核。首次使用前，在终端运行 `ocr config provider` 配置模型。
+- **委托模式** `open-code-review-delegate` — 使用当前 Agent 的模型和额度，无需单独配置 OCR 凭证。
+
+## 3. 在 Agent 中发起审查 {#ask-agent}
+
+在 Agent 对话框中发送以下任一指令。使用委托模式时，把 `open-code-review` 换成 `open-code-review-delegate`。
+
+**审查本地未提交的变更**
+
+```text
+请用 open-code-review 审查我本地的代码变更。
+```
+
+**审查 GitHub PR**
+
+把示例链接换成目标 PR 的完整地址。审查 PR 需要已登录的 GitHub CLI（`gh`），原生模式还需要 Python 3。
+
+```text
+请用 open-code-review 审查这个 PR： https://github.com/alibaba/open-code-review/pull/2471
+```
+
+在 Agent 的回复中查看审查范围、发现的问题以及未能核实的部分。
+
+[编程 Agent](../integrations/coding-agents/) · [委托模式](../integrations/delegate/) · [常见问题](../faq/)
+
+<!-- cli -->
+
+## 1. 安装 CLI {#step-1-install-the-cli}
 
 ```bash
 npm install -g @alibaba-group/open-code-review
 ```
 
-```bash
-ocr version
-```
+此命令需要 Node.js。也可选择[其他安装方式](../installation/)。
 
-> 更多方式见 [安装](../installation/)。
-
-## 第 2 步 —— 配置 LLM
-
-> 如果你使用的是[委托模式](../integrations/delegate/)（如在 Claude Code 中运行），宿主 agent 会提供模型 —— 可直接跳到第 4 步。
+## 2. 配置模型 {#step-2-configure-an-llm}
 
 ```bash
 ocr config provider
 ```
 
-它会让你选择一个内置或自定义 provider、填入 API key、挑选 model，保存到配置文件后自动运行一次 `ocr llm test` 验证端点。之后想换模型：
+按提示选择供应商、完成认证并选择模型。OCR 会自动测试连接。
+
+## 3. 发起审查 {#step-4-run-your-first-review}
+
+根据审查范围选择一条命令。OCR 会向模型供应商发送变更及相关代码。
 
 ```bash
-ocr config model
+ocr review  # 审查本地未提交的变更
 ```
-
-### 备选:非交互命令
-
-在 CI 或无 TUI 的环境里,用 `ocr config set` 直接写入同一份配置:
 
 ```bash
-ocr config set provider                    anthropic
-ocr config set model                       claude-opus-5-5
-ocr config set providers.anthropic.api_key sk-ant-xxxxxxxxxx
+ocr review --commit HEAD  # 审查最近一次提交
 ```
-
-## 第 3 步 —— 测试连通性
 
 ```bash
-ocr llm test
+ocr review --from main  # 审查当前分支相对 main 的已提交变更
 ```
 
-如果报出 `no valid LLM endpoint configured` 这类错误,请重新检查第 2 步的配置。 401 / 403 表示 token 错误或已过期。
+在所选命令后加 `--preview` 可预览范围，不调用模型，例如 `ocr review --preview`。
 
-## 第 4 步 —— 运行第一次评审
+终端会显示问题所在的文件、行号和审查摘要。例如：
 
-进入任意 Git 仓库并运行：
-
-```bash
-cd path/to/your-repo
-
-# 工作区模式 —— 评审 staged + unstaged + untracked 变更（默认）
-ocr review
-
-# 分支区间 —— 评审 feature-branch 与 main 分叉后的变更（合并基准模式）
-ocr review --from main --to feature-branch
-
-# 单个 commit —— 评审该 commit 引入的 diff
-ocr review --commit abc123
+```text
+─── src/checkout.ts:24 ───
+An empty cart passes this check.
+[ocr] Summary: 1 file(s) reviewed, 1 comment(s), ...
 ```
 
-> `ocr review` 的完整参数（并发调优、输出格式、audience模式、背景上下文等）及其他所有子命令见 [CLI 参考](../cli-reference/)。
-
-### 想先看看会评审什么？
-
-```bash
-ocr review --preview              # 工作区
-ocr review -c abc123 --preview    # commit
-```
-
-### 面向系统的 JSON 输出
-
-`--audience agent` 屏蔽人性化的进度 UI,让 stdout 只剩 JSON / 最终摘要 —— 正是上游 agent 或 CI 脚本所需。
-
-```bash
-ocr review --format json --audience agent > review.json
-```
-
-## 另见
-
-- [安装](../installation/) —— 全部安装方式与 OCR 的状态目录。
-- [配置](../configuration/) —— 每个环境变量、config key 与内置 provider。
-- [CLI 参考](../cli-reference/) —— 每个子命令、参数与输出模式。
-- [评审规则](../review-rules/) —— 自定义评审内容。
-- [集成](../integrations/coding-agents/) —— 在编程 Agent 或 [CI](../integrations/ci/) 中使用 OCR。
-- [FAQ](../faq/) —— 已知错误与对策。
+[代码审查](../review/) · [全量扫描](../scan/) · [会话查看器](../viewer/) · [常见问题](../faq/)
