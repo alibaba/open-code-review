@@ -104,8 +104,9 @@ const terminalLines = [
     content: (
       <span>
         <span style={{ color: TC.brand }}>[ocr]</span>
-        <span style={{ color: TC.text }}> Plan completed for </span>
-        <span style={{ color: TC.path }}>internal/auth/login.go</span>
+        <span style={{ color: TC.success }}> ✔ </span>
+        <span style={{ color: TC.cmd }}>code_comment</span>
+        <span style={{ color: TC.dim }}> (1ms)</span>
       </span>
     ),
   },
@@ -462,13 +463,16 @@ const HeroSection: React.FC = () => {
                   </div>
                 )}
               </div>
+              <Link to="/docs/quickstart?mode=cli" className="ml-auto shrink-0 text-[13px] text-white/70 hover:text-white">
+                CLI <span aria-hidden="true">→</span>
+              </Link>
             </div>
             <InstallCommand command={activeChannel.cmd} onCopy={handleCopy} />
           </div>
 
           <section aria-labelledby="hero-connect-agent" className="w-full max-w-[520px]">
             <h2 id="hero-connect-agent" className="mb-2 flex">
-              <Link to="/docs/agent-skill" className={installControlClass(true)}>
+              <Link to="/docs/quickstart?mode=agent" className={installControlClass(true)}>
                 <img src={brandIcon} alt="" className="h-3.5 w-3.5 shrink-0 object-cover object-left" />
                 {t('hero.connectAgent')}
               </Link>

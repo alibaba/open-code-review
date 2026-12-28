@@ -7,10 +7,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -771,5 +773,47 @@ func TestExecute_LineCapIsUtf8Safe(t *testing.T) {
 	visible := result[strings.Index(result, "1|")+2 : marker]
 	if !utf8.ValidString(visible) {
 		t.Error("cut line is not valid UTF-8: a multibyte rune was split")
+	}
+}
+
+func TestFileRead_StringTypedLineArgsAreCoerced(test *testing.T) {
+	dir := test.TempDir()
+	writeTestFile(test, dir, "range.txt", "a\nb\nc\nd\ne\nf\ng\nh\ni")
+	provider := NewFileRead(&FileReader{RepoDir: dir, Mode: ModeWorkspace})
+	for _, scenario := range []struct {
+		start, end any
+		want       string
+	}{
+		{"5", "8", "LINE_RANGE: 5-8\n5|e\n6|f\n7|g\n8|h\n"},
+		{" 5 ", float64(6), "LINE_RANGE: 5-6\n5|e\n6|f\n"},
+		{nil, nil, "LINE_RANGE: 1-9"},
+		{"-1", "0", "LINE_RANGE: 1-9"},
+		{strconv.Itoa(math.MinInt), strconv.Itoa(math.MaxInt), "LINE_RANGE: 1-9"},
+	} {
+		result, err := provider.Execute(test.Context(), map[string]any{
+			"file_path": "range.txt", "start_line": scenario.start, "end_line": scenario.end,
+		})
+		if err != nil || !strings.Contains(result, scenario.want) {
+			test.Errorf("range %v-%v: got %q, %v; want %q", scenario.start, scenario.end, result, err, scenario.want)
+		}
+	}
+}
+
+func TestFileRead_InvalidLineArgs(test *testing.T) {
+	dir := test.TempDir()
+	writeTestFile(test, dir, "range.txt", "a\nb\nc")
+	provider := NewFileRead(&FileReader{RepoDir: dir, Mode: ModeWorkspace})
+	for _, field := range []string{"start_line", "end_line"} {
+		for _, value := range []any{
+			"", " \t", "abc", true, "NaN", "Inf", math.NaN(), math.Inf(-1),
+			"0.5", 0.5, "1e100", "9223372036854775808", "-9223372036854775809",
+			-float64(math.MinInt), math.Nextafter(float64(math.MinInt), math.Inf(-1)),
+		} {
+			args := map[string]any{"file_path": "range.txt", "start_line": "1", "end_line": "2"}
+			args[field] = value
+			if _, err := provider.Execute(test.Context(), args); err == nil || !strings.Contains(err.Error(), field+" must be an integer") {
+				test.Errorf("%s=%#v: expected an integer error naming the field, got %v", field, value, err)
+			}
+		}
 	}
 }

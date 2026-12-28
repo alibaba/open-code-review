@@ -13,8 +13,48 @@ import (
 	"testing"
 
 	"github.com/alibaba/open-code-review/internal/diff"
+	"github.com/alibaba/open-code-review/internal/llm"
 	"github.com/alibaba/open-code-review/internal/model"
 )
+
+func TestDiffObservationReportsOnlyActualExcerpts(test *testing.T) {
+	input := fixture(test)
+	for index := range input.Diffs {
+		if input.Diffs[index].NewPath == "main.go" {
+			input.Diffs[index].Diff = "@@ -1 +1 @@\n-old\n+" + strings.Repeat("x", 2049)
+		}
+	}
+	runner := newTestRunner(test, input, func(context.Context, llm.ChatRequest) (*llm.ChatResponse, error) {
+		return response("submit_analysis", marshal(test, validAnalysis(input))), nil
+	}, nil)
+	for _, sample := range []struct {
+		args      string
+		truncated bool
+	}{
+		{`{"path_array":["main.go","deleted.go"]}`, true},
+		{`{"path_array":["deleted.go"]}`, false},
+	} {
+		outcome, err := runner.dispatch(context.Background(), "file_read_diff", sample.args)
+		if err != nil {
+			test.Fatal(err)
+		}
+		var observation Observation
+		if err := json.Unmarshal([]byte(outcome.Content), &observation); err != nil {
+			test.Fatal(err)
+		}
+		if observation.Truncated != sample.truncated || strings.Contains(outcome.Content, `"continuation":`) ||
+			strings.Contains(observation.ReturnedContent, "\nNote:") ||
+			strings.Contains(observation.ReturnedContent, "[line truncated,") != sample.truncated ||
+			!strings.Contains(observation.ReturnedContent, "deleted workflow") {
+			test.Fatalf("unexpected diff observation: %+v", observation)
+		}
+	}
+	result, err := runner.Run(test.Context())
+	if err != nil || len(result.Warnings) != 1 || result.Warnings[0].Type != "observation_truncated" ||
+		result.Warnings[0].File != "obs-000001" || result.Warnings[0].Message != "file_read_diff output was truncated." {
+		test.Fatalf("unexpected truncation warnings: %+v, %v", result.Warnings, err)
+	}
+}
 
 func TestCodeScopeAndObservationLocations(test *testing.T) {
 	input := fixture(test)
@@ -77,6 +117,46 @@ func TestCodeScopeAndObservationLocations(test *testing.T) {
 	for _, filePath := range []string{".env", ".env.production", "nested/.ssh/config", "secret.pem", "key.key", ".netrc", "id_ed25519", ".dockercfg", "nested/_netrc", "id_ecdsa", ".git-credentials", "..", "../x", "a/../b", "/etc/passwd", "x\ny", "a:b", "a\\b", ".git/config"} {
 		if safePath(filePath) {
 			test.Errorf("unsafe path accepted: %q", filePath)
+		}
+	}
+}
+
+func TestFileReadLineArgsDispatch(test *testing.T) {
+	input := fixture(test)
+	if err := os.WriteFile(filepath.Join(input.RepoDir, "range.txt"), []byte("a\nb\nc\nd\ne\nf\ng\nh\ni"), 0600); err != nil {
+		test.Fatal(err)
+	}
+	git(test, input.RepoDir, "add", "range.txt")
+	git(test, input.RepoDir, "commit", "-qm", "Add line range fixture")
+	input.Resolution.ResolvedHead = git(test, input.RepoDir, "rev-parse", "HEAD")
+	runner := newTestRunner(test, input, nil, nil)
+	for _, field := range []string{"start_line", "end_line"} {
+		property := runner.schemas["file_read"].Schema().Properties[field]
+		if property == nil || property.Type != "integer" {
+			test.Fatalf("file_read must advertise %s as an integer", field)
+		}
+	}
+	for _, raw := range []string{
+		`{"file_path":"range.txt","start_line":"5","end_line":"8"}`,
+		`{"file_path":"range.txt","start_line":5,"end_line":8}`,
+	} {
+		outcome, err := runner.dispatch(test.Context(), "file_read", raw)
+		if err != nil {
+			test.Fatal(err)
+		}
+		var observation Observation
+		if err := json.Unmarshal([]byte(outcome.Content), &observation); err != nil {
+			test.Fatal(err)
+		}
+		if !strings.Contains(observation.ReturnedContent, "LINE_RANGE: 5-8\n5|e\n6|f\n7|g\n8|h\n") ||
+			len(observation.Locations) != 1 || observation.Locations[0].StartLine != 5 || observation.Locations[0].EndLine != 8 {
+			test.Fatalf("unexpected range for %s: %+v", raw, observation)
+		}
+	}
+	for _, value := range []any{" ", "0.5", "9223372036854775808", 1e100, true} {
+		raw := marshal(test, map[string]any{"file_path": "range.txt", "end_line": value})
+		if _, err := runner.dispatch(test.Context(), "file_read", raw); err == nil {
+			test.Errorf("dispatch accepted %s", raw)
 		}
 	}
 }

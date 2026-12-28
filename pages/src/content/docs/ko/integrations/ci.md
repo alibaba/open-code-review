@@ -1,71 +1,14 @@
 ---
 title: CI/CD
-sidebar:
-  order: 4
 ---
 
-Pull Request나 Merge Request마다 OCR을 실행합니다. 업스트림 저장소는 그대로 복사해
-설정만 하면 되는 파이프라인 두 벌을 제공합니다. 하나는 GitHub Actions용, 하나는
-GitLab CI용입니다. 둘 다 [CLI 레퍼런스](../cli-reference/#json)에서 설명하는 핵심
-명령을 감싸기만 한 얇은 래퍼입니다.
-
-## CI/CD 연동은 어떻게 동작하나 {#how-ci-cd-integration-works}
-
-이 페이지의 모든 레시피는 같은 흐름을 따릅니다. 아래 GitHub Actions와 GitLab CI
-절은 그 흐름을 각각 구현한 것일 뿐입니다.
-
-1. **PR / MR 이벤트에서 트리거.** 새 pull request, 갱신된 merge request, 또는 수동으로
-   남긴 `/open-code-review` 코멘트가 작업을 시작합니다.
-2. **러너에 `ocr` 설치.** 보통
-   `npm install -g @alibaba-group/open-code-review`를 씁니다. 러너는 일회성이므로
-   실행할 때마다 설치합니다.
-3. **CI 시크릿으로 LLM 설정.** `ocr config set`으로 엔드포인트·토큰·모델을
-   지정합니다. 러너에는 기댈 만한 `~/.opencodereview`가 남아 있지 않습니다.
-4. **range 모드로 리뷰 실행.** 기계가 읽을 수 있는 형식으로 출력해 stdout이 깔끔한
-   JSON 응답만 담게 합니다.
-
-   ```bash
-   ocr review \
-     --from "origin/<base-branch>" \
-     --to "origin/<head-branch>" \
-     --format json \
-     --audience agent
-   ```
-
-   `--format json`은 파싱 가능한 페이로드를 만들고, `--audience agent`는 진행 상황
-   출력을 억제합니다. 모든 레시피가 소비하는 응답 구조는
-   [JSON 출력](../cli-reference/#json)을 참고하세요.
-5. **JSON 파싱** 후 `comments[]`를 순회합니다.
-6. **코멘트를 PR / MR에 게시.** 각 플랫폼의 리뷰 API를 씁니다. 유효한 라인 정보가
-   없는 항목(파일 단위 지적)은 인라인으로 달지 않고 요약 노트에 모읍니다. 인라인
-   일괄 등록 API가 요청을 거부하면 게시 단계가 일반 요약 코멘트로 대체합니다.
-
-여기에는 항상 두 종류의 자격 증명이 등장합니다. 하나는 OCR이 지적을 생성할 때 쓰는
-**LLM 자격 증명**이고, 다른 하나는 게시 단계가 코멘트를 남길 때 쓰는 **PR/MR 쓰기
-토큰**입니다. GitHub 레시피는 후자를 `GITHUB_TOKEN`으로 별도 설정 없이 얻습니다.
-GitLab은 `GITLAB_API_TOKEN`을 명시적으로 두기를 권장하지만, fork MR에서는 내장
-`CI_JOB_TOKEN`이 대체 수단으로 쓰입니다(`/discussions`로 디스커션을 남길 수
-있습니다). 안정적으로 쓰려면 전용 토큰을 권장합니다.
+[GitHub Actions](#github-actions) · [GitLab CI](#gitlab-ci) · [Bitbucket / CodeUp / GitFlic / Gerrit](https://github.com/alibaba/open-code-review/tree/main/examples)
 
 ## GitHub Actions {#github-actions}
 
 업스트림 워크플로는
 [`examples/github_actions/ocr-review.yml`](https://github.com/alibaba/open-code-review/blob/main/examples/github_actions/ocr-review.yml)에
 있습니다.
-
-### 무엇을 하나 {#what-it-does}
-
-- `pull_request_target`(`opened`, `synchronize`, `reopened`) 이벤트와 본문이 `/open-code-review` 또는
-  `@open-code-review`로 시작하는 `issue_comment` 이벤트에서 트리거합니다. 후자
-  덕분에 리뷰어가 PR에 코멘트를 남겨 OCR을 다시 돌릴 수 있습니다.
-  (`pull_request` 대신 [`pull_request_target`](https://docs.github.com/en/actions/reference/security/securely-using-pull_request_target)을 쓰는 이유는 fork에서 올라온 PR에서도
-  시크릿을 쓸 수 있게 하기 위해서입니다. OCR은 diff를 읽기만 하고 PR의 코드를
-  실행하지 않습니다.)
-- `npm install -g @alibaba-group/open-code-review`로 OCR을 설치하고,
-  `ocr config set`으로 설정을 기록한 뒤, 브랜치 range 모드로 핵심 명령을 실행합니다.
-- JSON 응답을 파싱해 각 지적을 GitHub Pull Request Review API로 인라인 리뷰 코멘트로
-  게시합니다. 라인 정보가 없는 코멘트는 요약 본문에 모읍니다. 일괄 등록이 실패하면
-  코멘트를 하나씩 게시하는 방식으로 대체하고, 통계를 요약 코멘트로 남깁니다.
 
 ### 설치 {#install}
 
@@ -84,25 +27,31 @@ curl -o .github/workflows/ocr-review.yml \
 - **Enforcement status**를 **Active**로 설정하고 정책을 저장하세요.
 - 참고: 기존 정책을 업데이트하기 전에 `.github/workflows/ocr-review.yml`만 대상으로 하는지 확인하세요.
 
-### 필요한 시크릿 {#required-secrets}
+### 필수 시크릿과 변수 {#required-secrets}
 
-**Settings → Secrets and variables → Actions**에서 설정합니다.
+**Settings → Secrets and variables → Actions**
 
-| 시크릿 | 필수 | 설명 |
-|---|---|---|
-| `OCR_LLM_URL` | 예 | LLM API 엔드포인트(예: `https://api.openai.com/v1/chat/completions`). |
-| `OCR_LLM_AUTH_TOKEN` | 예 | LLM API 인증 토큰. 이 CI 시크릿은 `ocr config set llm.auth_token`으로 전달됩니다. (OCR이 직접 읽는 환경 변수는 `OCR_LLM_AUTH_TOKEN`이 아니라 `OCR_LLM_TOKEN`입니다.) |
-| `OCR_LLM_MODEL` | 아니요 | 모델 이름. 기본값이 없으므로 반드시 지정해야 합니다. |
-| `OCR_LLM_USE_ANTHROPIC` | 아니요 | Anthropic Claude 모델을 쓸 때 `true`로 설정합니다. |
+- **Secrets:** `OCR_LLM_URL`, `OCR_LLM_AUTH_TOKEN`
+- **Variables:** `OCR_LLM_MODEL`, `OCR_LLM_USE_ANTHROPIC` (`true`: Anthropic, `false`: OpenAI)
 
-`GITHUB_TOKEN`은 자동으로 제공됩니다. 워크플로가 리뷰 코멘트를 남길 수 있도록
-`pull-requests: write`를 선언해 두었습니다.
+댓글을 게시하려면 `pull-requests: write`가 필요합니다. `pull_request_target`은 포크에서도 시크릿에 접근하므로 신뢰하지 않는 PR 코드를 실행하지 마세요.
 
-> 워크플로는 시작할 때
-> `ocr config set llm.extra_body '{"thinking": {"type": "disabled"}}'`도
-> 실행합니다. 이 필드를 지원하지 않는 LLM 프로바이더와의 호환을 위해 thinking 모드
-> 요청을 끄는 설정입니다. 쓰는 프로바이더가 thinking 모드를 켠 채로 두어야 한다면
-> 이 줄을 지우세요.
+<details>
+<summary>무엇을 하나</summary>
+
+- `pull_request_target`(`opened`, `synchronize`, `reopened`) 이벤트와 본문이 `/open-code-review` 또는
+  `@open-code-review`로 시작하는 `issue_comment` 이벤트에서 트리거합니다. 후자
+  덕분에 리뷰어가 PR에 코멘트를 남겨 OCR을 다시 돌릴 수 있습니다.
+  (`pull_request` 대신 [`pull_request_target`](https://docs.github.com/en/actions/reference/security/securely-using-pull_request_target)을 쓰는 이유는 fork에서 올라온 PR에서도
+  시크릿을 쓸 수 있게 하기 위해서입니다. OCR은 diff를 읽기만 하고 PR의 코드를
+  실행하지 않습니다.)
+- `npm install -g @alibaba-group/open-code-review`로 OCR을 설치하고,
+  `ocr config set`으로 설정을 기록한 뒤, 브랜치 range 모드로 핵심 명령을 실행합니다.
+- JSON 응답을 파싱해 각 지적을 GitHub Pull Request Review API로 인라인 리뷰 코멘트로
+  게시합니다. 라인 정보가 없는 코멘트는 요약 본문에 모읍니다. 일괄 등록이 실패하면
+  코멘트를 하나씩 게시하는 방식으로 대체하고, 통계를 요약 코멘트로 남깁니다.
+
+</details>
 
 ### 액션 입력 {#action-inputs}
 
@@ -138,13 +87,16 @@ curl -o .github/workflows/ocr-review.yml \
 
 ### 커스터마이즈 {#customization}
 
+<details>
+<summary>커스터마이즈</summary>
+
 아래 내용은 모두 방금 복사한 워크플로 파일
 (`.github/workflows/ocr-review.yml`)을 고치는 방법입니다.
 
 #### 배경 맥락 {#background-context}
 
 `--background`는 효과가 가장 큰 플래그입니다.
-[모든 패턴에 적용되는 팁](../#tips-that-apply-to-every-pattern)을 참고하세요. PR
+[모든 패턴에 적용되는 팁](../../review/#context)을 참고하세요. PR
 제목을 넘기면 됩니다(`feat(auth): add OAuth2 support`처럼 제목이 시맨틱 규약을 따를
 때 특히 잘 맞습니다).
 
@@ -309,6 +261,8 @@ SARIF는 기계가 읽는 형식이므로 OCR은 stdout에 진행 상황을 출�
 `results.sarif`에는 리포트만 담깁니다. `--preview`는 `--format sarif`를 지원하지
 않습니다. 리포트를 만들려면 전체 리뷰를 실행하거나 `ocr scan`을 쓰세요.
 
+</details>
+
 ### 문제 해결 {#troubleshooting}
 
 | 증상 | 원인 / 해결 |
@@ -326,16 +280,6 @@ SARIF는 기계가 읽는 형식이므로 OCR은 stdout에 진행 상황을 출�
 업스트림 파이프라인은
 [`examples/gitlab_ci/.gitlab-ci.yml`](https://github.com/alibaba/open-code-review/blob/main/examples/gitlab_ci/.gitlab-ci.yml)에
 있습니다.
-
-### 무엇을 하나 {#what-it-does}
-
-- `merge_requests` 이벤트에서 트리거합니다(생성·수정·재오픈 등 모든 MR 이벤트).
-- `node:20` 이미지에서 실행하며, OCR을 설치하고 `ocr config set`으로 설정한 뒤 MR
-  diff 모드로 핵심 명령을 실행합니다.
-- 인라인 Python 스크립트로 JSON 응답을 파싱해 각 지적을 GitLab 디스커션(diff 위
-  인라인)으로 게시합니다. 위치를 정확히 잡기 위해 MR의 `versions` 엔드포인트로
-  올바른 `base_sha` / `start_sha` / `head_sha`를 계산합니다. 인라인으로 달 수 없는
-  코멘트는 일반 MR 노트로 대체하고, 마지막에 요약 노트를 남깁니다.
 
 ### 설치 {#install}
 
@@ -362,7 +306,7 @@ include:
 |---|---|---|---|
 | `OCR_LLM_URL` | 예 | 아니요 | LLM API 엔드포인트 URL. |
 | `OCR_LLM_AUTH_TOKEN` | 예 | 예 | API 인증 토큰. 이 CI 변수는 `ocr config set llm.auth_token`으로 전달됩니다. (OCR이 직접 읽는 환경 변수는 `OCR_LLM_AUTH_TOKEN`이 아니라 `OCR_LLM_TOKEN`입니다.) |
-| `OCR_LLM_MODEL` | 아니요 | 아니요 | 모델 이름. 기본값이 없으므로 반드시 지정해야 합니다. |
+| `OCR_LLM_MODEL` | 예 | 아니요 | 모델 이름. 기본값이 없으므로 반드시 지정해야 합니다. |
 | `GITLAB_API_TOKEN` | 아니요 | 예 | `api` 스코프를 가진 프로젝트 / 개인 / 그룹 액세스 토큰. 없으면 내장 `CI_JOB_TOKEN`이 대신 쓰입니다(예: fork MR). 안정적으로 쓰려면 전용 `GITLAB_API_TOKEN`을 권장합니다. |
 
 > GitLab은 8자보다 짧은 변수를 거부하므로 파이프라인에서 `llm.use_anthropic`을
@@ -381,7 +325,23 @@ include:
 > [서비스 계정 명의로 게시하기](#post-under-a-service-account-identity)에 적힌 더
 > 견고한 서비스 계정 설정까지는 필요 없을 때 쓸 만합니다.
 
+<details>
+<summary>무엇을 하나</summary>
+
+- `merge_requests` 이벤트에서 트리거합니다(생성·수정·재오픈 등 모든 MR 이벤트).
+- `node:24.22.1-trixie` 이미지에서 실행하며, OCR을 설치하고 `ocr config set`으로 설정한 뒤 MR
+  diff 모드로 핵심 명령을 실행합니다.
+- 인라인 Python 스크립트로 JSON 응답을 파싱해 각 지적을 GitLab 디스커션(diff 위
+  인라인)으로 게시합니다. 위치를 정확히 잡기 위해 MR의 `versions` 엔드포인트로
+  올바른 `base_sha` / `start_sha` / `head_sha`를 계산합니다. 인라인으로 달 수 없는
+  코멘트는 일반 MR 노트로 대체하고, 마지막에 요약 노트를 남깁니다.
+
+</details>
+
 ### 커스터마이즈 {#customization}
+
+<details>
+<summary>커스터마이즈</summary>
 
 아래 내용은 모두 방금 복사한 `.gitlab-ci.yml`을 고치는 방법입니다.
 
@@ -492,6 +452,8 @@ MR에 푸시할 때마다 작업이 실패합니다.
 
 이제 디스커션이 원래 토큰을 만든 사용자가 아니라 서비스 계정 이름으로 올라갑니다.
 
+</details>
+
 ### 문제 해결 {#troubleshooting}
 
 | 증상 | 원인 / 해결 |
@@ -511,8 +473,49 @@ script:
   - cat /tmp/ocr-stderr.log
 ```
 
+## CI/CD 연동은 어떻게 동작하나 {#how-ci-cd-integration-works}
+
+<details>
+<summary>CI/CD 연동은 어떻게 동작하나</summary>
+
+이 페이지의 모든 레시피는 같은 흐름을 따릅니다. 아래 GitHub Actions와 GitLab CI
+절은 그 흐름을 각각 구현한 것일 뿐입니다.
+
+1. **PR / MR 이벤트에서 트리거.** 새 pull request, 갱신된 merge request, 또는 수동으로
+   남긴 `/open-code-review` 코멘트가 작업을 시작합니다.
+2. **러너에 `ocr` 설치.** 보통
+   `npm install -g @alibaba-group/open-code-review`를 씁니다. 러너는 일회성이므로
+   실행할 때마다 설치합니다.
+3. **CI 시크릿으로 LLM 설정.** `ocr config set`으로 엔드포인트·토큰·모델을
+   지정합니다. 러너에는 기댈 만한 `~/.opencodereview`가 남아 있지 않습니다.
+4. **range 모드로 리뷰 실행.** 기계가 읽을 수 있는 형식으로 출력해 stdout이 깔끔한
+   JSON 응답만 담게 합니다.
+
+   ```bash
+   ocr review \
+     --from "origin/<base-branch>" \
+     --to "origin/<head-branch>" \
+     --format json \
+     --audience agent
+   ```
+
+   `--format json`은 파싱 가능한 페이로드를 만들고, `--audience agent`는 진행 상황
+   출력을 억제합니다. 모든 레시피가 소비하는 응답 구조는
+   [JSON 출력](../cli-reference/#json)을 참고하세요.
+5. **JSON 파싱** 후 `comments[]`를 순회합니다.
+6. **코멘트를 PR / MR에 게시.** 각 플랫폼의 리뷰 API를 씁니다. 유효한 라인 정보가
+   없는 항목(파일 단위 지적)은 인라인으로 달지 않고 요약 노트에 모읍니다. 인라인
+   일괄 등록 API가 요청을 거부하면 게시 단계가 일반 요약 코멘트로 대체합니다.
+
+여기에는 항상 두 종류의 자격 증명이 등장합니다. 하나는 OCR이 지적을 생성할 때 쓰는
+**LLM 자격 증명**이고, 다른 하나는 게시 단계가 코멘트를 남길 때 쓰는 **PR/MR 쓰기
+토큰**입니다. GitHub 레시피는 후자를 `GITHUB_TOKEN`으로 별도 설정 없이 얻습니다.
+GitLab은 `GITLAB_API_TOKEN`을 명시적으로 두기를 권장하지만, fork MR에서는 내장
+`CI_JOB_TOKEN`이 대체 수단으로 쓰입니다(`/discussions`로 디스커션을 남길 수
+있습니다). 안정적으로 쓰려면 전용 토큰을 권장합니다.
+
+</details>
+
 ## 관련 문서 {#see-also}
 
-- [CLI 레퍼런스](../cli-reference/#json) — 두 파이프라인이 소비하는 JSON 출력
-  구조입니다. CI 스크립트를 처음부터 직접 작성할 때 유용합니다.
-- [설정](../../configuration/) — OCR이 인식하는 모든 환경 변수와 설정 키입니다.
+[CLI 레퍼런스](../cli-reference/) · [모델 설정](../configuration/) · [고급 설정](../advanced-configuration/)

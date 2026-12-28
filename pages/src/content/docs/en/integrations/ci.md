@@ -1,80 +1,13 @@
 ---
 title: CI/CD
-sidebar:
-  order: 4
 ---
 
-Run OCR on every Pull Request or Merge Request. The upstream repo
-ships two ready-made pipelines you copy and configure — one for
-GitHub Actions, one for GitLab CI. Both are thin wrappers around the
-core command documented in the [CLI Reference](../cli-reference/#json).
+[GitHub Actions](#github-actions) · [GitLab CI](#gitlab-ci) · [Bitbucket / CodeUp / GitFlic / Gerrit](https://github.com/alibaba/open-code-review/tree/main/examples)
 
-## How CI/CD integration works
-
-Every recipe on this page follows the same pattern — the GitHub
-Actions and GitLab CI sections below are just the concrete
-implementations of it:
-
-1. **Trigger on a PR / MR event.** A new pull request, an updated
-   merge request, or a manual `/open-code-review` comment kicks off
-   the job.
-2. **Install `ocr`** in the runner, typically
-   `npm install -g @alibaba-group/open-code-review`. The runner is
-   ephemeral, so this happens on every run.
-3. **Configure the LLM** from CI secrets via `ocr config set`
-   (endpoint, token, model). There is no persisted
-   `~/.opencodereview` to fall back on.
-4. **Run the review in range mode** with machine-readable output, so
-   stdout is a clean JSON envelope:
-
-   ```bash
-   ocr review \
-     --from "origin/<base-branch>" \
-     --to "origin/<head-branch>" \
-     --format json \
-     --audience agent
-   ```
-
-   `--format json` gives a parseable payload; `--audience agent`
-   suppresses progress lines. See the
-   [JSON output](../cli-reference/#json) for the envelope every
-   recipe consumes.
-5. **Parse the JSON** and walk `comments[]`.
-6. **Post comments back** to the PR / MR via the provider's review
-   API. Entries without valid line info (file-level findings) are
-   folded into a summary note instead of being posted inline; the
-   posting step also falls back to a plain summary comment if the
-   inline-batch API rejects the request.
-
-Two kinds of credentials are always in play: the **LLM credentials**
-OCR uses to generate findings, and a **PR/MR write token** the
-posting step uses to comment back. The GitHub recipe gets the latter
-for free via `GITHUB_TOKEN`; GitLab recommends an explicit
-`GITLAB_API_TOKEN`, but the built-in `CI_JOB_TOKEN` is used as a
-fallback for fork MRs (it can post discussions via `/discussions`) —
-a dedicated token is recommended for reliability.
-
-## GitHub Actions
+## GitHub Actions {#github-actions}
 
 The upstream workflow lives at
 [`examples/github_actions/ocr-review.yml`](https://github.com/alibaba/open-code-review/blob/main/examples/github_actions/ocr-review.yml).
-
-### What it does
-
-- Triggers on `pull_request_target` (`opened`, `synchronize`, `reopened`) **and** `issue_comment` events
-  whose body starts with `/open-code-review` or `@open-code-review` —
-  the latter lets reviewers re-run OCR on demand by commenting on a PR.
-  ([`pull_request_target`](https://docs.github.com/en/actions/reference/security/securely-using-pull_request_target) is used instead of `pull_request` so that
-  secrets are available even for PRs opened from forks; OCR only reads
-  the diff and does not execute code from the PR.)
-- Installs OCR via `npm install -g @alibaba-group/open-code-review`,
-  writes config with `ocr config set`, then runs the core command in
-  branch-range mode.
-- Parses the JSON envelope and posts each finding as an inline review
-  comment via the GitHub Pull Request Review API. Comments without
-  line info are folded into the summary body. If batch submission
-  fails, it falls back to posting comments one-by-one and surfaces
-  statistics in a summary comment.
 
 ### Install
 
@@ -93,25 +26,34 @@ Starting [December 2, 2026](https://github.blog/changelog/2026-11-02-pull_reques
 - Set **Enforcement status** to **Active** and save the policy.
 - Note: Before updating an existing policy, check that it applies only to `.github/workflows/ocr-review.yml`.
 
-### Required secrets
+### Required secrets and variables {#required-secrets}
 
-Set under **Settings → Secrets and variables → Actions**:
+**Settings → Secrets and variables → Actions**
 
-| Secret | Required | Description |
-|---|---|---|
-| `OCR_LLM_URL` | Yes | LLM API endpoint (e.g. `https://api.openai.com/v1/chat/completions`). |
-| `OCR_LLM_AUTH_TOKEN` | Yes | Authentication token for the LLM API. This CI secret is passed to `ocr config set llm.auth_token`. (OCR's direct env var is `OCR_LLM_TOKEN`, not `OCR_LLM_AUTH_TOKEN`.) |
-| `OCR_LLM_MODEL` | No | Model name. No default — must be set explicitly. |
-| `OCR_LLM_USE_ANTHROPIC` | No | Set to `true` for Anthropic Claude models. |
+- **Secrets:** `OCR_LLM_URL`, `OCR_LLM_AUTH_TOKEN`
+- **Variables:** `OCR_LLM_MODEL`, `OCR_LLM_USE_ANTHROPIC` (`true`: Anthropic, `false`: OpenAI)
 
-`GITHUB_TOKEN` is auto-provided; the workflow declares
-`pull-requests: write` so it can post review comments.
+The workflow needs `pull-requests: write` to post findings. It uses `pull_request_target`, which can access secrets even for forks. Never execute untrusted PR code in this job.
 
-> The workflow also runs
-> `ocr config set llm.extra_body '{"thinking": {"type": "disabled"}}'`
-> at startup, which turns off thinking-mode requests for
-> compatibility across LLM providers that don't support that field.
-> Remove the line if your provider needs thinking-mode left on.
+<details>
+<summary>What it does</summary>
+
+- Triggers on `pull_request_target` (`opened`, `synchronize`, `reopened`) **and** `issue_comment` events
+  whose body starts with `/open-code-review` or `@open-code-review` —
+  the latter lets reviewers re-run OCR on demand by commenting on a PR.
+  ([`pull_request_target`](https://docs.github.com/en/actions/reference/security/securely-using-pull_request_target) is used instead of `pull_request` so that
+  secrets are available even for PRs opened from forks; OCR only reads
+  the diff and does not execute code from the PR.)
+- Installs OCR via `npm install -g @alibaba-group/open-code-review`,
+  writes config with `ocr config set`, then runs the core command in
+  branch-range mode.
+- Parses the JSON envelope and posts each finding as an inline review
+  comment via the GitHub Pull Request Review API. Comments without
+  line info are folded into the summary body. If batch submission
+  fails, it falls back to posting comments one-by-one and surfaces
+  statistics in a summary comment.
+
+</details>
 
 ### Action inputs
 
@@ -147,13 +89,16 @@ severity/category routing, and cross-push checkpoints included.
 
 ### Customization
 
+<details>
+<summary>Customization</summary>
+
 All of the following are edits to the workflow file you just copied
 (`.github/workflows/ocr-review.yml`).
 
 #### Background context
 
 `--background` is the single highest-leverage flag — see the
-[tips that apply to every pattern](../#tips-that-apply-to-every-pattern).
+[providing context](../../review/#context).
 Feed the PR title (works especially well when titles follow a
 semantic convention like `feat(auth): add OAuth2 support`):
 
@@ -326,6 +271,8 @@ and `results.sarif` contains only the report. `--preview` does not
 support `--format sarif` — run a full review (or `ocr scan`) to
 produce a report.
 
+</details>
+
 ### Troubleshooting
 
 | Symptom | Cause / Fix |
@@ -338,23 +285,10 @@ produce a report.
 > in OCR — setting `OCR_DEBUG: "1"` has no effect. It's documented
 > here in case it is wired up later. For the raw report and stderr, download the workflow artifact or run `ocr review` locally.
 
-## GitLab CI
+## GitLab CI {#gitlab-ci}
 
 The upstream pipeline lives at
 [`examples/gitlab_ci/.gitlab-ci.yml`](https://github.com/alibaba/open-code-review/blob/main/examples/gitlab_ci/.gitlab-ci.yml).
-
-### What it does
-
-- Triggers on `merge_requests` events (all MR events — creation,
-  updates, reopen).
-- Runs in a `node:20` image, installs OCR, configures it via
-  `ocr config set`, then runs the core command in MR diff mode.
-- Parses the JSON envelope with an inlined Python script and posts
-  each finding as a GitLab Discussion (inline on the diff), using
-  the MR's `versions` endpoint to compute correct `base_sha` /
-  `start_sha` / `head_sha` for accurate positioning. Falls back to
-  regular MR notes for any comment that can't be posted inline, and
-  closes with a summary note.
 
 ### Install
 
@@ -381,7 +315,7 @@ Set under **Settings → CI/CD → Variables**:
 |---|---|---|---|
 | `OCR_LLM_URL` | Yes | No | LLM API endpoint URL. |
 | `OCR_LLM_AUTH_TOKEN` | Yes | Yes | API authentication token. This CI variable is passed to `ocr config set llm.auth_token`. (OCR's direct env var is `OCR_LLM_TOKEN`, not `OCR_LLM_AUTH_TOKEN`.) |
-| `OCR_LLM_MODEL` | No | No | Model name. No default — must be set explicitly. |
+| `OCR_LLM_MODEL` | Yes | No | Model name. No default — must be set explicitly. |
 | `GITLAB_API_TOKEN` | No | Yes | Project / personal / group access token with `api` scope. Optional — the built-in `CI_JOB_TOKEN` is used as a fallback when this is absent (e.g. for fork MRs). A dedicated `GITLAB_API_TOKEN` is recommended for reliability. |
 
 > GitLab rejects variables shorter than 8 characters, so
@@ -401,7 +335,26 @@ Set under **Settings → CI/CD → Variables**:
 > when you don't need the more durable service-account setup
 > documented under [Post under a service account identity](#post-under-a-service-account-identity).
 
+<details>
+<summary>What it does</summary>
+
+- Triggers on `merge_requests` events (all MR events — creation,
+  updates, reopen).
+- Runs in a `node:24.22.1-trixie` image, installs OCR, configures it via
+  `ocr config set`, then runs the core command in MR diff mode.
+- Parses the JSON envelope with an inlined Python script and posts
+  each finding as a GitLab Discussion (inline on the diff), using
+  the MR's `versions` endpoint to compute correct `base_sha` /
+  `start_sha` / `head_sha` for accurate positioning. Falls back to
+  regular MR notes for any comment that can't be posted inline, and
+  closes with a summary note.
+
+</details>
+
 ### Customization
+
+<details>
+<summary>Customization</summary>
 
 All of the following are edits to the `.gitlab-ci.yml` you just
 copied.
@@ -522,6 +475,8 @@ branded bot identity like `OpenCodeReview Bot`.
 Discussions are now posted under the service account name instead
 of the user who originally created the token.
 
+</details>
+
 ### Troubleshooting
 
 | Symptom | Cause / Fix |
@@ -541,9 +496,56 @@ script:
   - cat /tmp/ocr-stderr.log
 ```
 
+## How CI/CD integration works
+
+<details>
+<summary>How CI/CD integration works</summary>
+
+Every recipe on this page follows the same pattern — the GitHub
+Actions and GitLab CI sections below are just the concrete
+implementations of it:
+
+1. **Trigger on a PR / MR event.** A new pull request, an updated
+   merge request, or a manual `/open-code-review` comment kicks off
+   the job.
+2. **Install `ocr`** in the runner, typically
+   `npm install -g @alibaba-group/open-code-review`. The runner is
+   ephemeral, so this happens on every run.
+3. **Configure the LLM** from CI secrets via `ocr config set`
+   (endpoint, token, model). There is no persisted
+   `~/.opencodereview` to fall back on.
+4. **Run the review in range mode** with machine-readable output, so
+   stdout is a clean JSON envelope:
+
+   ```bash
+   ocr review \
+     --from "origin/<base-branch>" \
+     --to "origin/<head-branch>" \
+     --format json \
+     --audience agent
+   ```
+
+   `--format json` gives a parseable payload; `--audience agent`
+   suppresses progress lines. See the
+   [JSON output](../cli-reference/#json) for the envelope every
+   recipe consumes.
+5. **Parse the JSON** and walk `comments[]`.
+6. **Post comments back** to the PR / MR via the provider's review
+   API. Entries without valid line info (file-level findings) are
+   folded into a summary note instead of being posted inline; the
+   posting step also falls back to a plain summary comment if the
+   inline-batch API rejects the request.
+
+Two kinds of credentials are always in play: the **LLM credentials**
+OCR uses to generate findings, and a **PR/MR write token** the
+posting step uses to comment back. The GitHub recipe gets the latter
+for free via `GITHUB_TOKEN`; GitLab recommends an explicit
+`GITLAB_API_TOKEN`, but the built-in `CI_JOB_TOKEN` is used as a
+fallback for fork MRs (it can post discussions via `/discussions`) —
+a dedicated token is recommended for reliability.
+
+</details>
+
 ## See Also
 
-- [CLI Reference](../cli-reference/#json) — the JSON output shape both pipelines
-  consume, useful when writing your own CI script from scratch.
-- [Configuration](../../configuration/) — every env var and config
-  key OCR honors.
+[CLI Reference](../cli-reference/) · [Model Configuration](../configuration/) · [Advanced Configuration](../advanced-configuration/)

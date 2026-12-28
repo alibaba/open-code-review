@@ -24,7 +24,7 @@ em qualquer uma das listas são incluídos só uma vez, na ordem da primeira oco
 array. Referências desconhecidas, entradas duplicadas no catálogo e definições inválidas
 falham na preparação da tarefa.
 
-As seleções padrão da revisão de diff são:
+A coluna Plan só se aplica quando o planejamento da revisão está ativado com `--plan`:
 
 | Ferramenta       | Plan | Main | Finalidade                                                |
 | ---------------- | ---- | ---- | --------------------------------------------------------- |
@@ -330,6 +330,12 @@ Lê o diff de um ou mais _outros_ arquivos do mesmo conjunto de alterações;
 - query := "SELECT *"
 + query := "SELECT id"
 ```
+
+Para linhas de código com mais de 2.048 bytes, `file_read_diff` mantém o prefixo do diff
+e exibe até 2.048 bytes do início da linha sem dividir caracteres UTF-8. Cada linha
+abreviada termina com `…[line truncated, N more bytes omitted]`. Trechos iniciais
+idênticos podem ocultar alterações na parte omitida. A ferramenta não limita o número
+de linhas nem o tamanho total da resposta.
 
 Um caminho que não está no conjunto de alterações não é descartado em silêncio: ele é
 citado em `Error: diff not found for: <path>`, e os diffs dos caminhos

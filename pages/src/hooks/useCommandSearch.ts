@@ -10,8 +10,8 @@ interface SearchResult<S extends string> {
   snippet: string;
 }
 
-export function useCommandSearch<S extends string>(
-  runSearch: (query: string, language: string) => SearchResult<S>[],
+export function useCommandSearch<Result extends SearchResult<string>>(
+  runSearch: (query: string, language: string) => Result[],
   language: string,
 ) {
   const [searchOpen, setSearchOpen] = useState(false);
@@ -72,15 +72,18 @@ export function useSearchKeyboardNav<S extends string>(
 ) {
   return useCallback(
     (e: ReactKeyboardEvent) => {
+      const lastIdx = Math.max(0, searchResults.length - 1);
       if (e.key === 'ArrowDown') {
         e.preventDefault();
-        setSearchSelectedIdx(prev => Math.min(prev + 1, searchResults.length - 1));
+        setSearchSelectedIdx(prev => Math.min(Math.max(prev, 0) + 1, lastIdx));
       } else if (e.key === 'ArrowUp') {
         e.preventDefault();
-        setSearchSelectedIdx(prev => Math.max(prev - 1, 0));
+        setSearchSelectedIdx(prev => Math.min(Math.max(prev - 1, 0), lastIdx));
       } else if (e.key === 'Enter' && searchResults.length > 0) {
         e.preventDefault();
-        onSelect(searchResults[searchSelectedIdx].slug);
+        const selected = searchResults[searchSelectedIdx];
+        if (!selected) return;
+        onSelect(selected.slug);
       }
     },
     [searchResults, searchSelectedIdx, setSearchSelectedIdx, onSelect],

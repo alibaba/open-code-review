@@ -130,6 +130,41 @@ func RecordLLMRequest(ctx context.Context, model string, dur time.Duration, tota
 	}
 }
 
+// TaskType names the workflow a tool call belongs to, so each workflow's tool
+// usage can be monitored on its own. Every value becomes a separate metric
+// series, so keep the set small: new work should use the existing type it
+// belongs to, and a new type is only for a workflow none of these describes.
+// Calls made outside these workflows, or with any other value, are recorded
+// as unknown.
+type TaskType string
+
+const (
+	TaskTypeReview   TaskType = "review"
+	TaskTypeScan     TaskType = "scan"
+	TaskTypeAnalysis TaskType = "analysis"
+)
+
+type taskTypeKey struct{}
+
+// WithTaskType marks the tool calls made under ctx as belonging to taskType.
+func WithTaskType(ctx context.Context, taskType TaskType) context.Context {
+	return context.WithValue(ctx, taskTypeKey{}, taskType)
+}
+
+// TaskTypeFromContext returns the task type set by WithTaskType, or "" if none.
+func TaskTypeFromContext(ctx context.Context) TaskType {
+	taskType, _ := ctx.Value(taskTypeKey{}).(TaskType)
+	return taskType
+}
+
+func taskTypeOf(ctx context.Context) string {
+	switch taskType := TaskTypeFromContext(ctx); taskType {
+	case TaskTypeReview, TaskTypeScan, TaskTypeAnalysis:
+		return string(taskType)
+	}
+	return "unknown"
+}
+
 func RecordToolCall(ctx context.Context, name string, dur time.Duration, ok bool) {
 	if !IsEnabled() {
 		return
@@ -140,12 +175,13 @@ func RecordToolCall(ctx context.Context, name string, dur time.Duration, ok bool
 	if !ok {
 		status = "error"
 	}
-	attrs := []attribute.KeyValue{attribute.String("tool.name", name), attribute.String("status", status)}
+	taskType := attribute.String("task.type", taskTypeOf(ctx))
+	attrs := []attribute.KeyValue{attribute.String("tool.name", name), attribute.String("status", status), taskType}
 
 	if mToolCalls != nil {
 		mToolCalls.Add(ctx, 1, metric.WithAttributes(attrs...))
 	}
 	if mToolExecutionTime != nil {
-		mToolExecutionTime.Record(ctx, dur.Seconds(), metric.WithAttributes(attribute.String("tool.name", name)))
+		mToolExecutionTime.Record(ctx, dur.Seconds(), metric.WithAttributes(attribute.String("tool.name", name), taskType))
 	}
 }

@@ -8,6 +8,7 @@ name: translation-sync
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, closed]
     paths:
       - "README*.md"
       - "docs/i18n/**"
@@ -17,8 +18,13 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
 jobs:
   translation-sync:
+    if: github.event.action != 'closed'
     runs-on: self-hosted
     timeout-minutes: 10
     container:

@@ -4,9 +4,14 @@
 package main
 
 import (
+	"bytes"
+	"encoding/binary"
 	"encoding/json"
+	"fmt"
+	"hash/crc32"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -14,6 +19,7 @@ import (
 	"time"
 
 	"github.com/alibaba/open-code-review/internal/model"
+	"github.com/alibaba/open-code-review/internal/scan"
 	"github.com/alibaba/open-code-review/internal/session"
 	"github.com/spf13/cobra"
 )
@@ -79,6 +85,71 @@ func TestRunSessionList_JSON(t *testing.T) {
 	}
 	if len(decoded) != 1 || decoded[0].SessionID != sh.SessionID {
 		t.Fatalf("decoded = %+v", decoded)
+	}
+}
+
+func TestRunSessionListWarmJSON(t *testing.T) {
+	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" && runtime.GOOS != "windows" {
+		t.Skip("no cache")
+	}
+	setTestHome(t, t.TempDir())
+	repo := t.TempDir()
+	dir, err := session.SessionsDir(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	for i, id := range []string{"old", "legacy", "resumed", "other"} {
+		branch := "main"
+		if id == "other" {
+			branch = "dev"
+		}
+		data := fmt.Sprintf(`{"type":"session_start","gitBranch":"%s","timestamp":"2025-01-01T00:00:0%dZ"}`+"\n", branch, i)
+		if id == "resumed" {
+			data += `{"type":"resume_lineage","schema_version":"ocr.resume-lineage/v1","parent_run_id":"legacy"}
+{"type":"session_end","run_manifest":{"schema_version":"ocr.run-manifest/v1","coverage":{"selected":[{"path":"a.go"}]}}}`
+		} else {
+			data += `{"type":"session_end"}`
+		}
+		if err := os.WriteFile(filepath.Join(dir, id+".jsonl"), []byte(data+"\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	all, err := session.ListSessions(repo)
+	if err != nil || len(all) != 4 || all[0].SessionID != "other" || all[1].RunManifest == nil || all[1].ResumeLineage == nil || all[1].ResumeLineage.ParentRunID != "legacy" || !all[2].Legacy {
+		t.Fatalf("fixtures: %+v %v", all, err)
+	}
+	run := func() string {
+		return captureStdout(t, func() {
+			if err := runSessionListCompat([]string{"--repo", repo, "--json", "--branch", "main", "--limit", "2"}); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+	want, err := json.MarshalIndent(all[1:3], "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 2; i++ {
+		if got := run(); got != string(want)+"\n" {
+			t.Fatalf("list %d: %s, want %s", i, got, want)
+		}
+	}
+	// A cache-only marker distinguishes a real hit from an identical reparse.
+	path := filepath.Join(dir, ".ocr-list-v1.cache")
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b = bytes.Replace(b, []byte(`"parent_run_id":"legacy"`), []byte(`"parent_run_id":"cached"`), 1)
+	binary.LittleEndian.PutUint32(b, crc32.ChecksumIEEE(b[4:]))
+	if err := os.WriteFile(path, b, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(run(), `"parent_run_id": "cached"`) {
+		t.Fatal("CLI did not reuse cached lineage")
 	}
 }
 
@@ -201,6 +272,33 @@ func TestRunSessionList_BranchFilterBeforeLimit(t *testing.T) {
 			}
 		}
 	})
+}
+
+func TestRunSessionList_BranchFilterIncludesScanSessions(t *testing.T) {
+	t.Setenv("OCR_HOME", t.TempDir())
+	repoDir := t.TempDir()
+	gitIn(t, repoDir, "init", "-b", "scan-feature")
+	gitIn(t, repoDir, "config", "commit.gpgsign", "false")
+	commitFile(t, repoDir, "main.go", "package main\n", "initial file")
+
+	a := scan.NewAgent(scan.Args{RepoDir: repoDir, Model: "test-model"})
+	if err := a.Session().Finalize(); err != nil {
+		t.Fatalf("finalize scan session: %v", err)
+	}
+	gitIn(t, repoDir, "switch", "-c", "another-branch")
+
+	out := captureStdout(t, func() {
+		if err := runSessionListCompat([]string{"--repo", repoDir, "--branch", "scan-feature", "--json"}); err != nil {
+			t.Fatalf("runSessionList: %v", err)
+		}
+	})
+	var sessions []session.Summary
+	if err := json.Unmarshal([]byte(out), &sessions); err != nil {
+		t.Fatalf("decode sessions: %v (output %q)", err, out)
+	}
+	if len(sessions) != 1 || sessions[0].SessionID != a.SessionID() || sessions[0].GitBranch != "scan-feature" {
+		t.Errorf("branch-filtered sessions = %s, want scan session %s on scan-feature", out, a.SessionID())
+	}
 }
 
 func TestRunSessionList_BranchFilterEmptyMessage(t *testing.T) {
@@ -641,6 +739,82 @@ func TestRunSessionCompare_TextShowsCounts(t *testing.T) {
 	}
 	if strings.Contains(got, "did not review") {
 		t.Errorf("unexpected not-reviewed line for a legacy session pair: %q", got)
+	}
+}
+
+func TestRunSessionCompare_UnfinishedRunDoesNotResolveFinding(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	repoDir := t.TempDir()
+	opts := session.SessionOptions{ReviewMode: session.ReviewModeCommit, DiffCommit: "abc123"}
+	before := newCompareSession(t, repoDir, opts, []model.LlmComment{{
+		Path: "a.go", StartLine: 7, EndLine: 7, Category: "bug", ExistingCode: "x := 1", Content: "still here",
+	}})
+	if err := before.Finalize(); err != nil {
+		t.Fatal(err)
+	}
+	after := newCompareSession(t, repoDir, opts, nil)
+	t.Cleanup(after.CloseUnfinished)
+	useCompareRepo(t, repoDir, true)
+
+	compare := func() session.CompareResult {
+		t.Helper()
+		out := captureStdout(t, func() {
+			if err := runSessionCompare(before.SessionID, after.SessionID); err != nil {
+				t.Fatal(err)
+			}
+		})
+		var result session.CompareResult
+		if err := json.Unmarshal([]byte(out), &result); err != nil {
+			t.Fatal(err)
+		}
+		return result
+	}
+
+	unfinished := compare()
+	if len(unfinished.Resolved) != 0 || len(unfinished.NotReviewed) != 1 || unfinished.NotReviewed[0].Path != "a.go" {
+		t.Fatalf("unfinished comparison = %+v", unfinished)
+	}
+	after.SetFinalManifest(&session.RunManifest{
+		SchemaVersion: session.ManifestSchemaVersion,
+		Coverage:      session.Coverage{Completed: []session.CoverageItem{{Path: "a.go"}}},
+	})
+	if err := after.Finalize(); err != nil {
+		t.Fatal(err)
+	}
+	completed := compare()
+	if len(completed.Resolved) != 1 || len(completed.NotReviewed) != 0 {
+		t.Fatalf("completed comparison = %+v", completed)
+	}
+}
+
+func TestRunSessionCompare_LegacyCompletedRunResolvesUnmatchedFinding(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	repoDir := t.TempDir()
+	opts := session.SessionOptions{ReviewMode: session.ReviewModeCommit, DiffCommit: "abc123"}
+
+	before := newCompareSession(t, repoDir, opts, []model.LlmComment{{
+		Path: "a.go", StartLine: 7, EndLine: 7, Category: "bug", ExistingCode: "x := 1", Content: "gone",
+	}})
+	if err := before.Finalize(); err != nil {
+		t.Fatal(err)
+	}
+	after := newCompareSession(t, repoDir, opts, nil)
+	if err := after.Finalize(); err != nil {
+		t.Fatal(err)
+	}
+	useCompareRepo(t, repoDir, true)
+
+	out := captureStdout(t, func() {
+		if err := runSessionCompare(before.SessionID, after.SessionID); err != nil {
+			t.Fatal(err)
+		}
+	})
+	var result session.CompareResult
+	if err := json.Unmarshal([]byte(out), &result); err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Resolved) != 1 || result.Resolved[0].Path != "a.go" || len(result.NotReviewed) != 0 {
+		t.Fatalf("legacy comparison = %+v, want one resolved finding", result)
 	}
 }
 
