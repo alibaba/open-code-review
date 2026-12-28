@@ -59,7 +59,7 @@ func TestGroupingFullProposal(t *testing.T) {
 		want         []string
 	}{
 		{"combine a pair with its consumer", `{"groups":[{"label":"other","files":[3]},{"label":"feature","files":[2,1,0]}]}`, []string{"auth.go,auth_test.go,first.ts", "second.ts"}},
-		{"split a pair", `{"groups":[{"label":"api","files":[1,0]},{"label":"tests","files":[3,2]}]}`, []string{"auth.go,first.ts", "auth_test.go,second.ts"}},
+		{"conflicting votes cannot split a pair", `{"groups":[{"label":"api","files":[1,0]},{"label":"tests","files":[3,2]}]}`, []string{"auth.go,auth_test.go", "first.ts", "second.ts"}},
 		{"invalid submission keeps local fallback", `{}`, []string{"auth.go,auth_test.go", "first.ts", "second.ts"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -131,12 +131,12 @@ func TestGroupingLinkedPairs(t *testing.T) {
 	}
 	client = &fakeGroupingClient{}
 	got = groupDiffs(t.Context(), files, client, "fake", tpl, 10000, nil).groups
-	if !client.called || len(got) != 1 || !reflect.DeepEqual(got[0].Diffs, files) {
-		t.Fatalf("lost the local fallback: %+v", got)
+	if !client.called || len(got) != 2 || !reflect.DeepEqual(got[0].Diffs, files[:2]) || !reflect.DeepEqual(got[1].Diffs, files[2:]) || !strings.Contains(got[1].related, "lib/view.cpp") {
+		t.Fatalf("a single bridge joined independent pairs or lost context on fallback: %+v", got)
 	}
 }
 
-func TestGroupingHardLimitsOnly(t *testing.T) {
+func TestGroupingStandalonePairsAndHardLimits(t *testing.T) {
 	patch := "@@ -0,0 +1 @@\n+" + strings.Repeat("test ", 100)
 	files := []model.Diff{{NewPath: "a.go", Diff: patch}, {NewPath: "b.go", Diff: patch}, {NewPath: "a_test.go", Diff: patch}, {NewPath: "b_test.go", Diff: patch}}
 	for i := range files {
@@ -145,8 +145,15 @@ func TestGroupingHardLimitsOnly(t *testing.T) {
 	client := &fakeGroupingClient{toolCalls: groupingCalls(`{"groups":[{"label":"all","files":[3,2,1,0]}]}`)}
 	tpl := groupingSkipTemplate(4, 200)
 	got := groupDiffs(t.Context(), files, client, "fake", tpl, 10000, nil).groups
-	if !client.called || len(got) != 1 || got[0].Label != "all" || !reflect.DeepEqual(got[0].Diffs, files) {
-		t.Fatalf("unexpected split of a large proposal: %v", got)
+	if !client.called || len(got) != 2 || fileGroupKey(got[0].Diffs) != "a.go,a_test.go" || fileGroupKey(got[1].Diffs) != "b.go,b_test.go" {
+		t.Fatalf("high churn should favor two coherent pairs: %v", got)
+	}
+	for i := range files {
+		files[i].Insertions = 1
+	}
+	got = groupDiffs(t.Context(), files, client, "fake", tpl, 10000, nil).groups
+	if len(got) != 1 || got[0].Label != "all" || !reflect.DeepEqual(got[0].Diffs, files) {
+		t.Fatalf("lost a small coherent suggestion: %v", got)
 	}
 	limit := promptOverheadTokens + 2*llm.CountTokens(patch)
 	got = groupDiffs(t.Context(), files, client, "fake", tpl, limit, nil).groups
@@ -237,7 +244,7 @@ func TestGroupingExactFileReferences(t *testing.T) {
 				}
 				return
 			}
-			if len(a.edges) != 1 || a.edges[0].filePair != pair(0, tc.want) || a.edges[0].score != strongAffinity {
+			if len(a.edges) != 1 || a.edges[0].filePair != pair(0, tc.want) || a.edges[0].kind != referenceAffinity {
 				t.Fatalf("unexpected links: %+v", a.edges)
 			}
 		})
@@ -282,7 +289,7 @@ func TestGroupingQuotedIncludes(t *testing.T) {
 			files = append(files, model.Diff{NewPath: path})
 		}
 		edges := analyzeGrouping(t.Context(), files, 0).edges
-		if len(edges) != 1 || edges[0].filePair != pair(0, tc.want) || edges[0].score != strongAffinity {
+		if len(edges) != 1 || edges[0].filePair != pair(0, tc.want) || edges[0].kind != referenceAffinity {
 			t.Errorf("%s: unexpected links: %+v", tc.code, edges)
 		}
 	}
