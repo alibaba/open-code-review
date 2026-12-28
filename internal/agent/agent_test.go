@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/alibaba/open-code-review/internal/config/template"
 	"github.com/alibaba/open-code-review/internal/config/toolsconfig"
@@ -256,6 +257,34 @@ func TestParseFilterResponse(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestParseFilterResponsePreviewKeepsValidUTF8(t *testing.T) {
+	raw := strings.Repeat("a", 199) + "中" + strings.Repeat("b", 20) // allow-non-english: fixture exercises rune boundaries
+	var buf bytes.Buffer
+	defer stdout.Swap(&buf)()
+
+	got := parseFilterResponse(raw, 5)
+	if got != nil {
+		t.Fatalf("expected nil for invalid JSON, got %v", got)
+	}
+	logged := buf.String()
+	if !utf8.ValidString(logged) {
+		t.Fatalf("filter preview log is not valid UTF-8: %q", logged)
+	}
+	if !strings.Contains(logged, "failed to parse LLM response") {
+		t.Fatalf("expected parse failure log, got %q", logged)
+	}
+
+	ascii := strings.Repeat("x", 250)
+	buf.Reset()
+	if parseFilterResponse(ascii, 5) != nil {
+		t.Fatal("expected nil for invalid ASCII JSON")
+	}
+	asciiLog := buf.String()
+	if !strings.Contains(asciiLog, strings.Repeat("x", 200)+"...") {
+		t.Fatalf("ASCII preview should still cut at 200 bytes, got %q", asciiLog)
 	}
 }
 
