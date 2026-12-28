@@ -168,10 +168,13 @@ function counterpartPaths(enPath) {
 // From a changed-files list, find English docs that changed without their
 // translated counterparts also changing. Returns [{ enPath, locale, counterpart }].
 function findMissingTranslations(changedFiles) {
-  const set = new Set(changedFiles.map((p) => p.replace(/\\/g, "/")));
+  // Paths are compared literally: git always reports forward slashes, and a
+  // backslash in a Unix filename is part of the name, not a separator.
+  // Windows-style separators are normalized only for the explicit
+  // OCR_CHANGED_FILES override in getChangedFiles.
+  const set = new Set(changedFiles);
   const warnings = [];
-  for (const raw of changedFiles) {
-    const file = raw.replace(/\\/g, "/");
+  for (const file of changedFiles) {
     if (!file.startsWith(DOCS_EN_PREFIX)) continue;
     const lower = file.toLowerCase();
     if (!lower.endsWith(".md") && !lower.endsWith(".mdx")) continue;
@@ -188,14 +191,29 @@ function findMissingTranslations(changedFiles) {
 // GitHub Actions annotation + IO helpers
 // ---------------------------------------------------------------------------
 
+// Workflow command escaping, mirroring @actions/core: the runner splits
+// properties on commas before decoding, so an unescaped comma in a filename
+// truncates the `file` property, and a raw CR/LF would split one annotation
+// across lines. Escape only here, at emission; paths stay literal elsewhere.
+function escapeCommandData(value) {
+  return String(value)
+    .replace(/%/g, "%25")
+    .replace(/\r/g, "%0D")
+    .replace(/\n/g, "%0A");
+}
+
+function escapeCommandProperty(value) {
+  return escapeCommandData(value).replace(/:/g, "%3A").replace(/,/g, "%2C");
+}
+
 function emitError(file, message) {
-  const loc = file ? ` file=${file}` : "";
-  console.log(`::error${loc}::${message}`);
+  const loc = file ? ` file=${escapeCommandProperty(file)}` : "";
+  console.log(`::error${loc}::${escapeCommandData(message)}`);
 }
 
 function emitWarning(file, message) {
-  const loc = file ? ` file=${file}` : "";
-  console.log(`::warning${loc}::${message}`);
+  const loc = file ? ` file=${escapeCommandProperty(file)}` : "";
+  console.log(`::warning${loc}::${escapeCommandData(message)}`);
 }
 
 function splitList(raw) {
@@ -211,8 +229,13 @@ function splitList(raw) {
 // empty set. Git diff output must NOT go through splitList: comma-splitting
 // breaks filenames containing commas, and without `-z` git C-quotes non-ASCII
 // paths, hiding them from the en-prefix check in findMissingTranslations.
+// Only the override gets Windows separator normalization: a human typing the
+// override on Windows may paste backslash paths, while git output is already
+// forward-slashed and a backslash there is a literal filename character.
 function getChangedFiles(env, exec = execFileSync) {
-  if (env.OCR_CHANGED_FILES) return splitList(env.OCR_CHANGED_FILES);
+  if (env.OCR_CHANGED_FILES) {
+    return splitList(env.OCR_CHANGED_FILES).map((p) => p.replace(/\\/g, "/"));
+  }
   const base = env.OCR_BASE_SHA;
   const head = env.OCR_HEAD_SHA;
   if (base && head) {
@@ -235,6 +258,22 @@ function getChangedFiles(env, exec = execFileSync) {
   return [];
 }
 
+// Render a path as a Markdown code span for the step summary. CR/LF are shown
+// visibly as \r / \n so a filename containing blank lines cannot break the
+// list item into paragraphs, and the backtick fence is lengthened past any
+// backtick run inside the path so embedded backticks cannot close the span.
+// This is separate from workflow-command escaping above.
+function markdownCodeSpan(text) {
+  const visible = String(text).replace(/\r/g, "\\r").replace(/\n/g, "\\n");
+  const longestRun = Math.max(
+    0,
+    ...(visible.match(/`+/g) || []).map((run) => run.length)
+  );
+  const fence = "`".repeat(longestRun + 1);
+  const pad = visible.startsWith("`") || visible.endsWith("`") ? " " : "";
+  return `${fence}${pad}${visible}${pad}${fence}`;
+}
+
 function writeStepSummary(env, warnings) {
   const file = env.GITHUB_STEP_SUMMARY;
   if (!file || warnings.length === 0) return;
@@ -245,7 +284,9 @@ function writeStepSummary(env, warnings) {
     "",
   ];
   for (const w of warnings) {
-    lines.push(`- \`${w.enPath}\` -> missing \`${w.counterpart}\` (${w.locale})`);
+    lines.push(
+      `- ${markdownCodeSpan(w.enPath)} -> missing ${markdownCodeSpan(w.counterpart)} (${w.locale})`
+    );
   }
   lines.push("");
   try {
@@ -304,8 +345,8 @@ function runReadmeCheck({ repoRoot = process.cwd(), files = README_FILES } = {})
 }
 
 // NON-BLOCKING. Always returns exit code 0; only emits `::warning` annotations.
-function runDocsCheck({ env = process.env } = {}) {
-  const changed = getChangedFiles(env);
+function runDocsCheck({ env = process.env, exec } = {}) {
+  const changed = getChangedFiles(env, exec);
   const warnings = findMissingTranslations(changed);
   if (warnings.length === 0) {
     console.log(
@@ -354,6 +395,12 @@ module.exports = {
   compareReadmeStructures,
   counterpartPaths,
   findMissingTranslations,
+  escapeCommandData,
+  escapeCommandProperty,
+  emitError,
+  emitWarning,
+  markdownCodeSpan,
+  writeStepSummary,
   getChangedFiles,
   splitList,
   runReadmeCheck,
