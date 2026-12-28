@@ -263,6 +263,48 @@ func TestResolveConfig(t *testing.T) {
 			t.Error("expected env to override json: Enabled should be true")
 		}
 	})
+
+	t.Run("json console exporter wins over saved otlp endpoint unless env forces otlp", func(t *testing.T) {
+		envKeys := []string{
+			"OCR_ENABLE_TELEMETRY", "OTEL_SERVICE_NAME",
+			"OTEL_EXPORTER_OTLP_ENDPOINT", "OTEL_EXPORTER_OTLP_PROTOCOL",
+			"OCR_CONTENT_LOGGING",
+		}
+		for _, k := range envKeys {
+			t.Setenv(k, "")
+			_ = os.Unsetenv(k)
+		}
+
+		tmp := t.TempDir()
+		path := filepath.Join(tmp, "config.json")
+		data := `{
+			"telemetry": {
+				"enabled": true,
+				"exporter": "console",
+				"otlp_endpoint": "127.0.0.1:14317"
+			}
+		}`
+		if err := os.WriteFile(path, []byte(data), 0644); err != nil {
+			t.Fatalf("write file: %v", err)
+		}
+
+		cfg := ResolveConfig(path)
+		if cfg.Exporter != "console" {
+			t.Errorf("expected Exporter=console from config file, got %s", cfg.Exporter)
+		}
+		if cfg.OTLPEndpoint != "127.0.0.1:14317" {
+			t.Errorf("expected OTLPEndpoint=127.0.0.1:14317, got %s", cfg.OTLPEndpoint)
+		}
+
+		t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "collector:4317")
+		cfg = ResolveConfig(path)
+		if cfg.Exporter != "otlp" {
+			t.Errorf("expected env to force Exporter=otlp, got %s", cfg.Exporter)
+		}
+		if cfg.OTLPEndpoint != "collector:4317" {
+			t.Errorf("expected OTLPEndpoint=collector:4317, got %s", cfg.OTLPEndpoint)
+		}
+	})
 }
 
 func TestHomeConfigPath(t *testing.T) {
