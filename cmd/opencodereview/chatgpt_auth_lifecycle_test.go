@@ -76,7 +76,9 @@ func TestChatGPTCommandLifecycle(t *testing.T) {
 	if err := runChatGPTStatus(&out); err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(out.String(), "fixture-secret") || !strings.Contains(out.String(), "(active)") || !strings.Contains(out.String(), "signed out") || !strings.Contains(out.String(), "disabled") {
+	if strings.Contains(out.String(), "fixture-secret") || strings.Contains(out.String(), "(active)") ||
+		!strings.Contains(out.String(), "Account: oaiapp_one (selected)\nEmail: example@example.invalid\nStatus: signed in; ChatGPT plan usage enabled") ||
+		!strings.Contains(out.String(), "Status: signed out") || !strings.Contains(out.String(), "Status: signed in; ChatGPT plan usage disabled") {
 		t.Fatal(out.String())
 	}
 	loginChatGPT = func(context.Context, chatgptauth.Store, string, bool, bool, bool, io.Writer) (*chatgptauth.Auth, error) {
@@ -115,9 +117,8 @@ func TestChatGPTCommandLifecycle(t *testing.T) {
 	if err := runChatGPTStatus(&out); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out.String(), "Registration: oaiapp_one (selected)\nStatus: signed out") ||
-		strings.Contains(out.String(), "example@example.invalid") || strings.Contains(out.String(), "(active)") ||
-		!strings.Contains(out.String(), "Account: oaiapp_two") {
+	if !strings.Contains(out.String(), "Account: oaiapp_one (selected)\nEmail: example@example.invalid\nStatus: signed out") ||
+		!strings.Contains(out.String(), "Account: oaiapp_two\n") {
 		t.Fatal(out.String())
 	}
 	logoutChatGPT = func(context.Context, chatgptauth.Store, string) error { return errors.New("revocation not confirmed") }
@@ -136,8 +137,8 @@ func TestChatGPTCommandLifecycle(t *testing.T) {
 			if err := runChatGPTStatus(&out); err != nil {
 				t.Fatal(err)
 			}
-			if !strings.Contains(out.String(), "Account: oaiapp_two (active)") ||
-				!strings.Contains(out.String(), "Registration: oaiapp_one\nStatus: signed out") {
+			if !strings.Contains(out.String(), "Account: oaiapp_two (selected)\n") ||
+				!strings.Contains(out.String(), "Account: oaiapp_one\nEmail: example@example.invalid\nStatus: signed out") {
 				t.Fatal(out.String())
 			}
 			authProvider = "codex"
@@ -189,9 +190,6 @@ func TestChatGPTStatusExpiryAfterSignOut(t *testing.T) {
 	}
 	if strings.Count(out.String(), "Status: signed out") != len(d.Accounts) || strings.Contains(out.String(), "Expires:") || strings.Contains(out.String(), "0001-") {
 		t.Fatal("signed-out expiry displayed", out.String())
-	}
-	if strings.Contains(out.String(), "Email:") || strings.Contains(out.String(), "(active)") || strings.Contains(out.String(), "Manage usage:") {
-		t.Fatal(out.String())
 	}
 }
 

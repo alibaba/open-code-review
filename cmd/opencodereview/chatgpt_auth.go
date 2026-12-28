@@ -63,36 +63,28 @@ func runChatGPTStatus(out io.Writer) error {
 		_, err = fmt.Fprintln(out, "Not signed in, run ocr auth login --provider chatgpt.")
 		return err
 	}
-	signedIn := false
 	for _, a := range d.Accounts {
 		selected := ""
-		if a.AccessToken == "" {
-			if a.ClientID == d.Active {
-				selected = " (selected)"
-			}
-			if _, err = fmt.Fprintf(out, "Registration: %s%s\nStatus: signed out\n", a.ClientID, selected); err != nil {
-				return err
-			}
-			continue
-		}
-		signedIn = true
 		if a.ClientID == d.Active {
-			selected = " (active)"
+			selected = " (selected)"
 		}
-		status := "signed in; ChatGPT plan usage disabled; run ocr auth login --provider chatgpt --enable-plan --account " + a.ClientID
-		if a.PlanEnabled() {
-			status = "Using ChatGPT plan"
+		status := "signed out"
+		if a.AccessToken != "" {
+			status = "signed in; ChatGPT plan usage disabled; run ocr auth login --provider chatgpt --enable-plan --account " + a.ClientID
+			if a.PlanEnabled() {
+				status = "signed in; ChatGPT plan usage enabled"
+			}
 		}
 		if _, err = fmt.Fprintf(out, "Account: %s%s\nEmail: %s\nStatus: %s\n", a.ClientID, selected, a.Email, status); err != nil {
 			return err
 		}
-		if _, err = fmt.Fprintf(out, "Expires: %s\n", a.ExpiresAt.Format("2006-01-02T15:04:05Z07:00")); err != nil {
-			return err
+		if a.AccessToken != "" {
+			if _, err = fmt.Fprintf(out, "Expires: %s\n", a.ExpiresAt.Format("2006-01-02T15:04:05Z07:00")); err != nil {
+				return err
+			}
 		}
 	}
-	if signedIn {
-		_, err = fmt.Fprintln(out, "Manage usage:", chatgptauth.UsageURL)
-	}
+	_, err = fmt.Fprintln(out, "Manage usage:", chatgptauth.UsageURL)
 	return err
 }
 func runChatGPTLogout(ctx context.Context, out io.Writer) error {
