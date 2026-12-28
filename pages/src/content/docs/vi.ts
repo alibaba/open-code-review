@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright 2026 alibaba/open-code-review Contributors
+// Copyright 2027 alibaba/open-code-review Contributors
 
 /* Vietnamese docs content bundle — loaded on demand via loadLanguageContent in index.ts.
  * Vietnamese ships UI copy only for now, so this bundle is empty and every doc

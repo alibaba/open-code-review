@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright 2026 alibaba/open-code-review Contributors
+// Copyright 2027 alibaba/open-code-review Contributors
 
 import { TranslationKeys } from './types';
 
@@ -106,7 +106,7 @@ export const ja: TranslationKeys = {
   // Footer
   'footer.brand': 'Open Code Review',
   'footer.contact': 'お問い合わせ',
-  'footer.copyright': '© Copyright 2026. All rights reserved.',
+  'footer.copyright': '© Copyright 2027. All rights reserved.',
 
   // Docs Page
   'docs.toc': '目次',

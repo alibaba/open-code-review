@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright 2026 alibaba/open-code-review Contributors
+// Copyright 2027 alibaba/open-code-review Contributors
 
 export const en = {
   // Navbar
@@ -102,7 +102,7 @@ export const en = {
   // Footer
   'footer.brand': 'Open Code Review',
   'footer.contact': 'Contact us',
-  'footer.copyright': '© Copyright 2026. All rights reserved.',
+  'footer.copyright': '© Copyright 2027. All rights reserved.',
 
   // Docs Page (keep existing)
   'docs.toc': 'Table of Contents',

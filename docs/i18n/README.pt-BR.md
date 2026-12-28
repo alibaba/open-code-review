@@ -247,4 +247,4 @@ Este projeto existe graças a todas as pessoas que contribuem com ele. Veja o [C
 
 ## Licença
 
-[Apache-2.0](../../LICENSE) — Copyright 2026 Alibaba
+[Apache-2.0](../../LICENSE) — Copyright 2027 Alibaba

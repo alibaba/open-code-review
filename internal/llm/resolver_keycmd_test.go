@@ -1,7 +1,7 @@
 //go:build !windows
 
 // SPDX-License-Identifier: Apache-2.0
-// Copyright 2026 alibaba/open-code-review Contributors
+// Copyright 2027 alibaba/open-code-review Contributors
 
 // Every test in this file drives a credential command, and all of them are POSIX
 // shell (`printf`, `exit N`), which would run through `cmd /C` on Windows.

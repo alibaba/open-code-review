@@ -247,4 +247,4 @@ Dự án này tồn tại nhờ tất cả những người đóng góp. Xem [CO
 
 ## Giấy phép
 
-[Apache-2.0](../../LICENSE) — Copyright 2026 Alibaba
+[Apache-2.0](../../LICENSE) — Copyright 2027 Alibaba

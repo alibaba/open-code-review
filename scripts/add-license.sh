@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 
 # SPDX-License-Identifier: Apache-2.0
-# Copyright 2026 alibaba/open-code-review Contributors
+# Copyright 2027 alibaba/open-code-review Contributors
 
 set -euo pipefail
 
@@ -13,17 +13,17 @@ SPDX_REGEX="SPDX-License-Identifier: Apache-2.0"
 COPYRIGHT_REGEX="Copyright [0-9]{4} alibaba/open-code-review Contributors"
 
 SLASH_HEADER='// SPDX-License-Identifier: Apache-2.0
-// Copyright 2026 alibaba/open-code-review Contributors'
+// Copyright 2027 alibaba/open-code-review Contributors'
 
 HASH_HEADER='# SPDX-License-Identifier: Apache-2.0
-# Copyright 2026 alibaba/open-code-review Contributors'
+# Copyright 2027 alibaba/open-code-review Contributors'
 
 # CSS has no // line comment — that is SCSS — so a block is the only option. The
 # lines inside carry no prefix, matching the {{/* */}} header already in
 # internal/viewer/templates/app-header.html.
 BLOCK_HEADER='/*
 SPDX-License-Identifier: Apache-2.0
-Copyright 2026 alibaba/open-code-review Contributors
+Copyright 2027 alibaba/open-code-review Contributors
 */'
 
 # Grouped by the comment syntax add_header gives each below: // for Go, the

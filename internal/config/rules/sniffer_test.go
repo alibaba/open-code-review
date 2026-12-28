@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright 2026 alibaba/open-code-review Contributors
+// Copyright 2027 alibaba/open-code-review Contributors
 
 package rules
 
@@ -319,7 +319,7 @@ func TestLooksLikeObjC(t *testing.T) {
 		"#import \"a.h\"", "#include <stdio.h>", "#pragma once",
 		"#ifdef DEBUG", "#ifndef FOO_H", "#if TARGET_OS_IPHONE", "#define kMaxRetries 3",
 		"@import Foundation;", "@interface Foo", "@implementation Foo", "@class Foo;", "@protocol Foo",
-		"//", "/* Copyright 2026. */",
+		"//", "/* Copyright 2027. */",
 	}
 	for _, line := range objc {
 		if !looksLikeObjC(line) {
@@ -344,7 +344,7 @@ func TestLooksLikeObjC(t *testing.T) {
 // matlab.md (or, worse, silently landing on it as if it were a real match).
 func TestSniffer_RealisticObjCHeaders(t *testing.T) {
 	xcodeTemplateHeader := "//\n//  ViewController.m\n//  MyApp\n//\n//  Created by x on 1/1/25.\n//\n\n#import \"ViewController.h\"\n"
-	licenseHeaderThenImport := "/* Copyright 2026. */\n#import <Foundation/Foundation.h>\n"
+	licenseHeaderThenImport := "/* Copyright 2027. */\n#import <Foundation/Foundation.h>\n"
 
 	dir, _ := initRepo(t, map[string]string{
 		"MyApp/ViewController.m": xcodeTemplateHeader,

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright 2026 alibaba/open-code-review Contributors
+// Copyright 2027 alibaba/open-code-review Contributors
 
 // Set OCR_BINARY to a real CLI (e.g. ../dist/opencodereview) to verify
 // comma-joined --path arguments end to end alongside the decoding fixtures.

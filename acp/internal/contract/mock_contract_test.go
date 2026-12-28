@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright 2026 alibaba/open-code-review Contributors
+// Copyright 2027 alibaba/open-code-review Contributors
 
 // These tests run the mock OCR binary and decode its real stdout into the
 // contract types. The mock mirrors the real OCR CLI JSON envelope, so a DTO

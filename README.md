@@ -247,4 +247,4 @@ This project exists thanks to all the people who contribute. See [CONTRIBUTING.m
 
 ## License
 
-[Apache-2.0](LICENSE) — Copyright 2026 Alibaba
+[Apache-2.0](LICENSE) — Copyright 2027 Alibaba

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright 2026 alibaba/open-code-review Contributors
+// Copyright 2027 alibaba/open-code-review Contributors
 
 import { CliResult, CliRunOptions, LogLine, ReviewState } from '@shared/types';
 import { SUPPORTED_REVIEW_STATUSES } from './cliParse';

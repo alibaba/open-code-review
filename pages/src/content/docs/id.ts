@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright 2026 alibaba/open-code-review Contributors
+// Copyright 2027 alibaba/open-code-review Contributors
 
 /* Indonesian docs content bundle — loaded on demand via loadLanguageContent in
  * index.ts. CompleteLocalizedDocs requires every slug. i18n/id.test.ts and
