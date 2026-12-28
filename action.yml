@@ -1122,7 +1122,7 @@ runs:
             headSha: process.env.OCR_HEAD_SHA,
             incrementalOverlapMode: process.env.OCR_INCREMENTAL_OVERLAP_MODE,
             incrementalOverlapThreshold: parseFloat(process.env.OCR_INCREMENTAL_OVERLAP_THRESHOLD),
-            reviewCommentBatchSize: parseInt(process.env.OCR_REVIEW_COMMENT_BATCH_SIZE, 10),
+            reviewCommentBatchSize: process.env.OCR_REVIEW_COMMENT_BATCH_SIZE,
             routeSeverityBelow: process.env.OCR_ROUTE_SEVERITY_BELOW,
             routeCategories: process.env.OCR_ROUTE_CATEGORIES,
             checkpointEnabled: ${{ inputs.checkpoint_range == 'true' }},

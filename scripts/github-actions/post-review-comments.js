@@ -1027,8 +1027,16 @@ function buildRunTags(runId, runAttempt) {
 }
 
 function resolveBatchSize(raw) {
-  const n = parseInt(raw, 10);
-  return Number.isFinite(n) && n >= 1 ? n : DEFAULT_BATCH_SIZE;
+  // parseInt keeps a leading integer, so "4px" would become 4. The action
+  // input documents that non-numeric values fall back to the default.
+  if (typeof raw === "number") {
+    return Number.isInteger(raw) && raw >= 1 ? raw : DEFAULT_BATCH_SIZE;
+  }
+  if (typeof raw !== "string") return DEFAULT_BATCH_SIZE;
+  const s = raw.trim();
+  if (!/^[0-9]+$/.test(s)) return DEFAULT_BATCH_SIZE;
+  const n = Number(s);
+  return n >= 1 ? n : DEFAULT_BATCH_SIZE;
 }
 
 // Break location ties by original index so reruns produce identical batches

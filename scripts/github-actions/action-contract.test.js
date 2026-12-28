@@ -2165,6 +2165,19 @@ function testFullReviewOnPush() {
   }
 }
 
+function testPostReviewCommentsPassesRawBatchSize() {
+  const post = stepNamed("Post review comments");
+  assert.ok(post, "action.yml must retain the Post review comments step");
+  assert.ok(post.script, "the posting step must define a github-script body");
+  const call = post.script.match(/runPostReviewComments\(\{[\s\S]*?\n\}\);/);
+  assert.ok(call, "the posting script must call runPostReviewComments");
+  assert.match(
+    call[0],
+    /^\s*reviewCommentBatchSize:\s*process\.env\.OCR_REVIEW_COMMENT_BATCH_SIZE\s*,?\s*$/m,
+    "the posting call must pass the raw batch-size input so non-numeric values can fall back"
+  );
+}
+
 function testPostReviewCommentsWiresAppSlug() {
   const post = stepNamed("Post review comments");
   assert.ok(post, "action.yml must retain the Post review comments step");
@@ -2236,6 +2249,7 @@ const TESTS = [
   ["both github-script steps read the resolved PR number", testPrNumberWiredIntoBothGithubScriptSteps],
   ["GitHub Actions README documents PR number resolution", testExampleReadmeDocumentsPrNumberResolution],
   ["Publish the current report before propagating the review exit", testPublishBeforePropagatingReviewExit],
+  ["Post review comments passes the raw batch-size input", testPostReviewCommentsPassesRawBatchSize],
   ["Post review comments wires the app slug", testPostReviewCommentsWiresAppSlug],
   ["repository pushes review the full PR with inclusive inline deduplication", testFullReviewOnPush],
 ];

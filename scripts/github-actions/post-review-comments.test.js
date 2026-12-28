@@ -2083,8 +2083,12 @@ function testResolveBatchSize() {
   assert.strictEqual(resolveBatchSize(""), DEFAULT_BATCH_SIZE);
   assert.strictEqual(resolveBatchSize(undefined), DEFAULT_BATCH_SIZE);
   assert.strictEqual(resolveBatchSize(null), DEFAULT_BATCH_SIZE);
-  // Numeric strings parse (mirrors parseInt of the action input).
+  // Decimal-integer strings parse. Trailing junk is non-numeric and falls back.
   assert.strictEqual(resolveBatchSize("20"), 20);
+  assert.strictEqual(resolveBatchSize("4px"), DEFAULT_BATCH_SIZE);
+  assert.strictEqual(resolveBatchSize("50.5"), DEFAULT_BATCH_SIZE);
+  assert.strictEqual(resolveBatchSize("20abc"), DEFAULT_BATCH_SIZE);
+  assert.strictEqual(resolveBatchSize("1e2"), DEFAULT_BATCH_SIZE);
 }
 
 function testChunkArray() {
@@ -2258,7 +2262,7 @@ async function testBatchReconcileUnavailableStopsVisibly() {
 }
 
 async function testBatchSizeInvalidFallsBackToDefault() {
-  for (const bad of [0, -5, "garbage"]) {
+  for (const bad of [0, -5, "garbage", "4px"]) {
     const result = { comments: makeComments(3), warnings: [] };
     const { github, outputs } = await run({ result, opts: { reviewCommentBatchSize: bad } });
     const batchCalls = github.createReviewCalls.filter((c) => (c.body || "") === REVIEW_TAG);
