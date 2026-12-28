@@ -4,6 +4,7 @@
 package behaviortask
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -259,7 +260,8 @@ func (runner *Runner) Run(ctx context.Context) (Result, error) {
 	for _, observation := range runner.store.items {
 		ids = append(ids, observation.ID)
 		if observation.Truncated {
-			runner.loop.RecordWarning("observation_truncated", observation.ID, observation.Continuation)
+			message := cmp.Or(observation.Continuation, observation.ToolName+" output was truncated.")
+			runner.loop.RecordWarning("observation_truncated", observation.ID, message)
 		}
 	}
 	result := Result{SchemaVersion: SchemaVersion, Comparison: runner.code.comparison, Scope: runner.code.scope, Analysis: runner.analysis,
