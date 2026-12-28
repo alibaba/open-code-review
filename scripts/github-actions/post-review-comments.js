@@ -1027,8 +1027,7 @@ function buildRunTags(runId, runAttempt) {
 }
 
 function resolveBatchSize(raw) {
-  // parseInt keeps a leading integer, so "4px" would become 4. The action
-  // input documents that non-numeric values fall back to the default.
+  // The action input documents that non-numeric values fall back to the default.
   if (typeof raw === "number") {
     return Number.isSafeInteger(raw) && raw >= 1 ? raw : DEFAULT_BATCH_SIZE;
   }
