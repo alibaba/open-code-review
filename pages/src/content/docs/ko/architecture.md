@@ -16,7 +16,7 @@ flowchart TD
     B["<b>bootstrap</b><br/><span style='font-size:0.85em'>Resolve LLM endpoint (config → env → rc files)<br/>Load template, tool registry, system rules</span>"]
     C["<b>diff provider</b><br/><span style='font-size:0.85em'>git diff / ls-files / show — produce []model.Diff<br/>Modes: Workspace · Commit · Range</span>"]
     D["<b>filter & rules</b><br/><span style='font-size:0.85em'>6-gate filter (selection.go) — drop binaries, secret paths,<br/>excluded paths, unsupported extensions. Pick rule per file.</span>"]
-    D2["<b>의미 기반 파일 그룹화</b><br/><span style='font-size:0.85em'>로컬에서 그룹화하거나 변경 단서와 함께 LLM에 한 번 요청<br/>그룹당 최대 10개 파일</span>"]
+    D2["<b>의미 기반 파일 그룹화</b><br/><span style='font-size:0.85em'>필요하면 LLM 제안을 참고해 로컬에서 그룹화<br/>그룹당 최대 10개 파일</span>"]
     E["<b>subtask dispatch</b><br/><span style='font-size:0.85em'>For every group in parallel (concurrency=N):<br/>Plan phase (optional) → Main loop × rounds → Comments</span>"]
     F["<b>output writer</b><br/><span style='font-size:0.85em'>Synchronous line-resolution & review-filter; renders text<br/>or JSON depending on --format / --audience.</span>"]
 
@@ -105,7 +105,13 @@ diff 프로바이더 단계에서, `internal/diff/git.go`의 `providerDirIgnoreD
 
 기본적으로 OCR은 파일이 2~3개이면 로컬에서 그룹을 정합니다. 추가와 삭제가 총 200줄 미만이면 대개 함께 검토하고, 200줄 이상이면 연관성이 높은 파일은 묶고 나머지는 개별 검토합니다. 파일이 4개 이상이고 그룹을 정하기 어려우면 `GROUPING_TASK`가 번호가 붙은 전체 파일 목록과 선택적인 변경 단서를 최대 한 번 보냅니다. 패치 본문은 보내지 않습니다.
 
-모델은 `submit_review_groups`를 한 번 호출하고 실패하면 로컬 결과를 사용합니다. 각 파일은 한 그룹에만 속합니다. `groupingAnalysis.validate`는 파일 10개 제한이나 예상 프롬프트 예산을 넘을 때만 모델의 제안을 나눕니다.
+모델은 `submit_review_groups`를 한 번 호출해 서로 관련된 파일 집합을 제안합니다. 최종 그룹은 로컬에서 결정합니다. 예를 들어 같은 API 정의 파일을 서로 다른 호출부와 각각 묶어 두 집합을 제안할 수 있습니다. 여러 제안에 같은 파일 쌍이 등장해도 한 번만 셉니다. 요청이 실패하면 모델 제안 없이 같은 알고리즘을 실행합니다.
+
+그룹을 정하기 어려울 때는 소스와 테스트, 헤더와 구현 파일의 쌍을 우선하고, 그다음으로 직접 참조와 변경된 선언 및 호출 사이의 잠재적 관계를 고려합니다. 두 그룹에서 파일을 하나씩 고르는 모든 조합에 대해 직접적인 관계를 뒷받침하는 근거가 있거나 두 파일이 같은 제안에 포함되어야 그룹을 합칠 수 있습니다. 같은 API를 호출한다고 해서 두 호출부를 함께 검토할 필요는 없습니다.
+
+두 그룹의 변경 줄 수가 각각 `GROUPING_BUNDLE_LINE_THRESHOLD`(기본값 200줄)에 도달하면 로컬에서 확인한 직접적인 관계가 하나 이상 필요합니다. `groupingAnalysis.validate`는 그룹당 파일 10개 제한과 렌더링한 프롬프트의 토큰 예산을 확인합니다.
+
+각 파일의 검토는 한 그룹만 담당합니다. OCR은 로컬에서 확인한 그룹 간 관계를 바탕으로 다른 그룹의 관련 파일을 최대 2개까지 읽기 전용 컨텍스트로 제공할 수 있습니다. 이 부분은 800토큰과 프롬프트 예산의 10% 중 작은 값을 넘지 않습니다. 패치가 너무 크면 diff를 잘라 내는 대신 경로만 표시합니다. 계획 단계와 메인 검토 단계 모두 예산이 부족하면 계획 지침을 빼거나 검토를 건너뛰기 전에 이 부분부터 제거합니다. `code_comment`로 코멘트를 남기거나 다른 파일로 옮길 때는 해당 그룹이 담당하는 파일만 대상으로 삼을 수 있습니다.
 
 ## 그룹별 서브태스크: plan + main {#per-group-subtask-plan-main}
 
@@ -292,7 +298,7 @@ OCR은 이 검사로 괴물 같은 diff(자동 생성된 lock 파일, 수천 줄
 
 | 키 | 용도 |
 |---|---|
-| `GROUPING_TASK` | 변경된 파일을 의미 단위 그룹으로 묶습니다. |
+| `GROUPING_TASK` | 변경된 파일 중 어떤 파일이 서로 관련되는지 제안합니다. |
 | `PLAN_TASK` | 계획 단계. 체크리스트를 만듭니다. |
 | `MAIN_TASK` | main 리뷰 루프. `code_comment` 호출을 내보냅니다. |
 | `MEMORY_COMPRESSION_TASK` | 압축 구역을 요약합니다. |
@@ -309,6 +315,7 @@ OCR은 이 검사로 괴물 같은 diff(자동 생성된 lock 파일, 수천 줄
 |---|---|
 | `{{system_rule}}` | 4계층 체인에서 해석한 규칙 본문을 그룹의 파일 전체에 걸쳐 합친 것. |
 | `{{change_files}}` | 이 그룹 *바깥*에 있는 PR의 변경 파일 전체의 상태와 경로. |
+| `{{related_changes}}` | 필요할 때 제공되는 다른 그룹의 읽기 전용 컨텍스트. 이 그룹의 검토 대상에는 포함되지 않습니다. |
 | `{{diffs}}` | 그룹의 diff. 파일 하나당 XML 요소 하나. |
 | `{{plan_guidance}}` | plan 단계의 출력. plan을 건너뛰었거나 2라운드 이후면 제거됩니다. |
 | `{{confirmed_comments}}` | 앞선 리뷰 라운드에서 확정된 지적(1라운드에서는 비어 있음). |
@@ -372,12 +379,9 @@ OCR은 이 검사로 괴물 같은 diff(자동 생성된 lock 파일, 수천 줄
 - **서브 Agent 실패는 격리할 뿐 재시도하지 않습니다.** 그룹 하나가 실패하면
   경고를 남기고 나머지는 계속 갑니다. 재시도는 Agent가 아니라 그것을 감싸는
   CI 파이프라인이 할 일입니다.
-- **파일을 넘나드는 추론은 그룹 안으로 한정됩니다.** 같은 의미 그룹의 파일은
-  LLM 대화 하나를 공유하므로 Agent가 그 사이를 직접 오가며 따져 볼 수
-  있습니다. *다른* 그룹의 파일은 컨텍스트 공유가 아니라 `file_read_diff` /
-  `code_search` 도구 호출로만 닿을 수 있고, 거기서 발견한 문제는 코멘트 대상이
-  될 수 없습니다. `main_task` 프롬프트가 컨텍스트 도구는 이해에만 쓰고
-  주어진 diff 바깥에서 드러난 문제는 무시하라고 모델에 지시합니다.
+- **코멘트는 그룹 내 파일에만 남길 수 있습니다.** 같은 그룹의 파일은 하나의 LLM 대화를 공유합니다.
+  Agent는 다른 그룹의 읽기 전용 컨텍스트를 참고하거나 `file_read_diff`와 `code_search`로
+  파일을 조회할 수 있습니다. 어느 쪽도 코멘트를 남길 수 있는 파일의 범위를 넓히지는 않습니다.
 
 이런 선택 덕분에 실행은 **그룹 단위로 결정적**이고 비용도 예측 가능하게
 유지됩니다.

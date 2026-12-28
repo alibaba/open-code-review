@@ -6,6 +6,9 @@
 import type { CompleteLocalizedDocs } from './types';
 
 import jaQuickstart from './ja/quickstart.md';
+import jaReview from './ja/review.md';
+import jaScan from './ja/scan.md';
+import jaAdvancedConfiguration from './ja/advanced-configuration.md';
 import jaInstallation from './ja/installation.md';
 import jaConfiguration from './ja/configuration.md';
 import jaChatGPTPreview from './ja/chatgpt-preview.md';
@@ -29,6 +32,9 @@ import jaFaq from './ja/faq.md';
 
 const jaDocs: CompleteLocalizedDocs = {
   'quickstart': jaQuickstart,
+  'review': jaReview,
+  'scan': jaScan,
+  'advanced-configuration': jaAdvancedConfiguration,
   'installation': jaInstallation,
   'configuration': jaConfiguration,
   'chatgpt-preview': jaChatGPTPreview,

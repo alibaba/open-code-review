@@ -1,12 +1,12 @@
 ---
-title: コントリビュート
-sidebar:
-  order: 13
+title: 貢献ガイド
 ---
 
 OCR は Apache-2.0 ライセンスのオープンソースプロジェクトです。バグ報告、ドキュメント修正、
 コード貢献を歓迎します。本ページはクイックリファレンスです。正式版は
 [`CONTRIBUTING.md`](https://github.com/alibaba/open-code-review/blob/main/CONTRIBUTING.md) にあります。
+
+[アーキテクチャ](../architecture/) · [組み込みツール](../tools/)
 
 ## 貢献の方法
 
@@ -241,9 +241,13 @@ MCP の検出と review 固有の完了・フィルタープロトコルは既�
 2. **1 つの PR につき 1 つの論理的変更。** 無関係な修正が 2 つあるなら、PR を 2 つ出してください。
 3. **テストを更新してください。** 挙動の変更にはテストのカバレッジが必要です——`make test` は必ず通ること。
 4. **ドキュメントを更新してください。** 変更が引数、config key、レビューパイプラインに影響する場合は、
-   本ドキュメントサイト（[`docs/`](https://github.com/alibaba/open-code-review) 内）と関連するインラインヘルプの
+   本ドキュメントサイト（[`pages/src/content/docs/`](https://github.com/alibaba/open-code-review/tree/main/pages/src/content/docs) 内）と関連するインラインヘルプの
    両方を更新してください。
 5. **PR テンプレートを記入してください。** メンテナーがレビューします。通常は数営業日以内です。
+
+## ユーザーガイドの書き方 {#writing-guides}
+
+利用目的、実行例、期待する結果から始めます。オプションと既定値はリファレンス、実装は貢献者向け文書にまとめます。`pages/src/content/docs/` の全翻訳を更新し、リンク先の見出し ID を維持します。
 
 ## PR を早くレビューしてもらうためのヒント
 
@@ -268,10 +272,3 @@ PR を素早くレビュー・マージしてもらいたいですか？以下�
 または [`help wanted`](https://github.com/alibaba/open-code-review/labels/help%20wanted)
 のラベルが付いた issue を探してください。ほとんどは小規模で自己完結しており、issue の説明に
 着手に十分なコンテキストがあります。
-
-## 関連項目
-
-- [アーキテクチャ](../architecture/)——`internal/agent/` を変更する前に必要なメンタルモデル。
-- [ツール](../tools/)——既存のツールがどのようなものか。
-- 完全な貢献ガイド:
-  [CONTRIBUTING.md](https://github.com/alibaba/open-code-review/blob/main/CONTRIBUTING.md)

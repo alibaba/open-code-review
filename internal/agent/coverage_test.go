@@ -206,6 +206,10 @@ func TestFindDiff(t *testing.T) {
 	if d := a.findDiff("nonexist.go"); d != nil {
 		t.Error("findDiff should return nil for missing path")
 	}
+	a.diffs = append(a.diffs, model.Diff{NewPath: "old_b.go", IsNew: true})
+	if d := a.findDiff("old_b.go"); d == nil || !d.IsNew {
+		t.Error("rename alias shadowed a current review target")
+	}
 }
 
 func TestExecuteReviewFilter_NoFilterTask(t *testing.T) {

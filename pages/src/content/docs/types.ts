@@ -5,6 +5,9 @@
 
 export type DocSlug =
   | 'quickstart'
+  | 'review'
+  | 'scan'
+  | 'advanced-configuration'
   | 'installation'
   | 'configuration'
   | 'cli-reference'
@@ -37,4 +40,5 @@ export interface DocSearchResult {
   slug: DocSlug;
   title: string;
   snippet: string;
+  mode?: 'cli';
 }

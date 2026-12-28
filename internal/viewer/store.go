@@ -17,6 +17,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -498,6 +499,25 @@ func readSession(reader io.Reader, sessionID string) (*ViewSession, error) {
 	vs.Summary.Aborted = true
 	fileIndex := make(map[string]*FileGroup)
 	markOccurrences := make(map[string]int)
+	type requestKey struct {
+		file string
+		task TaskType
+		no   int
+	}
+	pending := make(map[requestKey]*TaskCard)
+	// A later numbered result can displace a provisional legacy match.
+	legacy := make(map[*TaskCard][]*TaskCard)
+	matchLegacy := func(key requestKey, cards []*TaskCard) *TaskCard {
+		for i, card := range slices.Backward(cards) {
+			key.no = card.RequestNo
+			if _, matched := legacy[card]; !matched && pending[key] == card {
+				// Only earlier requests can take this result if it is displaced.
+				legacy[card] = cards[:i]
+				return card
+			}
+		}
+		return nil
+	}
 
 	readErr := readJSONLLines(reader, func(line []byte) {
 		var header struct {
@@ -525,6 +545,7 @@ func readSession(reader io.Reader, sessionID string) (*ViewSession, error) {
 			}
 			group.Tasks[header.TaskType] = append(group.Tasks[header.TaskType], card)
 			vs.requests = append(vs.requests, card)
+			pending[requestKey{header.FilePath, header.TaskType, header.RequestNo}] = card
 			return
 		}
 		var rec map[string]any
@@ -535,94 +556,77 @@ func readSession(reader io.Reader, sessionID string) (*ViewSession, error) {
 		case "session_start":
 			applySessionStart(&vs.Summary, rec)
 
-		case "llm_response":
-			fp, _ := rec["filePath"].(string)
-			content, _ := rec["content"].(string)
-			reasoning, _ := rec["reasoning_content"].(string)
-			durationMs := int64(0)
-			if d, ok := rec["duration_ms"].(float64); ok {
-				durationMs = int64(d)
+		case "llm_response", "llm_error":
+			errText, _ := rec["error"].(string)
+			if header.Type == "llm_error" && strings.TrimSpace(errText) == "" {
+				return
 			}
-			model, _ := rec["model"].(string)
-			errStr, _ := rec["error"].(string)
-
-			promptTok := 0
-			completionTok := 0
-			cacheReadTok := 0
-			cacheWriteTok := 0
+			key := requestKey{header.FilePath, header.TaskType, header.RequestNo}
+			card := pending[key]
+			if _, numbered := rec["request_no"]; !numbered {
+				group := fileIndex[key.file]
+				if group == nil {
+					return
+				}
+				card = matchLegacy(key, group.Tasks[key.task])
+				if card == nil {
+					return
+				}
+			} else {
+				if key.no <= 0 || card == nil {
+					return
+				}
+				delete(pending, key)
+				if earlier, matched := legacy[card]; matched {
+					delete(legacy, card)
+					if prev := matchLegacy(key, earlier); prev != nil {
+						no, messages := prev.RequestNo, prev.RequestMessages
+						*prev = *card
+						prev.RequestNo, prev.RequestMessages = no, messages
+					}
+					*card = TaskCard{TaskType: card.TaskType, RequestNo: card.RequestNo, RequestMessages: card.RequestMessages}
+				}
+			}
+			card.Error = errText
+			if d, ok := rec["duration_ms"].(float64); ok {
+				card.DurationMs = int64(d)
+			}
+			if header.Type == "llm_error" {
+				return
+			}
+			card.ResponseContent, _ = rec["content"].(string)
+			card.ReasoningContent, _ = rec["reasoning_content"].(string)
+			card.Model, _ = rec["model"].(string)
 			if usage, ok := rec["usage"].(map[string]any); ok {
 				if v, ok := usage["prompt_tokens"].(float64); ok {
-					promptTok = int(v)
+					card.PromptTokens = int(v)
 				}
 				if v, ok := usage["completion_tokens"].(float64); ok {
-					completionTok = int(v)
+					card.CompletionTokens = int(v)
 				}
 				if v, ok := usage["cache_read_tokens"].(float64); ok {
-					cacheReadTok = int(v)
+					card.CacheReadTokens = int(v)
 				}
 				if v, ok := usage["cache_write_tokens"].(float64); ok {
-					cacheWriteTok = int(v)
+					card.CacheWriteTokens = int(v)
 				}
 			}
 
-			tt, _ := rec["taskType"].(string)
-			fg := fileIndex[fp]
-			if fg != nil {
-				cards := fg.Tasks[TaskType(tt)]
-				if len(cards) > 0 && cards[len(cards)-1].ResponseContent == "" {
-					card := cards[len(cards)-1]
-					card.ResponseContent = content
-					card.ReasoningContent = reasoning
-					card.DurationMs = durationMs
-					card.Model = model
-					card.Error = errStr
-					card.PromptTokens = promptTok
-					card.CompletionTokens = completionTok
-					card.CacheReadTokens = cacheReadTok
-					card.CacheWriteTokens = cacheWriteTok
-				}
-			}
-
-			// Also attach tool_calls to the same card
-			if tcs, ok := rec["tool_calls"].([]any); ok && fg != nil {
-				tt, _ := rec["taskType"].(string)
-				cards := fg.Tasks[TaskType(tt)]
-				if len(cards) > 0 {
-					card := cards[len(cards)-1]
-					for _, tc := range tcs {
-						if tm, ok := tc.(map[string]any); ok {
-							name, _ := tm["name"].(string)
-							args, _ := tm["arguments"].(string)
-							info := ToolCallInfo{Name: name, Arguments: args}
-							if name == "task_done" {
-								info.Ok = taskDoneSucceeded(args)
-							} else if card.TaskType == GroupingTask && name == "submit_review_groups" {
-								info.Ok = true
-							} else if name == "report_incorrect_comments" || name == "approve_all_comments" {
-								info.Ok = true
-							}
-							card.ToolCalls = append(card.ToolCalls, info)
+			if tcs, ok := rec["tool_calls"].([]any); ok {
+				for _, tc := range tcs {
+					if tm, ok := tc.(map[string]any); ok {
+						name, _ := tm["name"].(string)
+						args, _ := tm["arguments"].(string)
+						info := ToolCallInfo{Name: name, Arguments: args}
+						if name == "task_done" {
+							info.Ok = taskDoneSucceeded(args)
+						} else if card.TaskType == GroupingTask && name == "submit_review_groups" {
+							info.Ok = true
+						} else if name == "report_incorrect_comments" || name == "approve_all_comments" {
+							info.Ok = true
 						}
+						card.ToolCalls = append(card.ToolCalls, info)
 					}
-				}
-			}
-
-		case "llm_error":
-			fp, _ := rec["filePath"].(string)
-			tt, _ := rec["taskType"].(string)
-			errStr, _ := rec["error"].(string)
-			durationMs := int64(0)
-			if d, ok := rec["duration_ms"].(float64); ok {
-				durationMs = int64(d)
-			}
-
-			fg := fileIndex[fp]
-			if fg != nil {
-				cards := fg.Tasks[TaskType(tt)]
-				if len(cards) > 0 && cards[len(cards)-1].Error == "" {
-					card := cards[len(cards)-1]
-					card.Error = errStr
-					card.DurationMs = durationMs
 				}
 			}
 
