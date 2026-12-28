@@ -29,9 +29,12 @@ function comparePrerelease(aPre, bPre) {
     const aNum = /^\d+$/.test(aId);
     const bNum = /^\d+$/.test(bId);
     if (aNum && bNum) {
-      return Number(aId) > Number(bId) ? 1 : -1;
+      const aValue = BigInt(aId);
+      const bValue = BigInt(bId);
+      if (aValue === bValue) continue;
+      return aValue > bValue ? 1 : -1;
     }
-    // SemVer 2.0.0 §11.4.3: numeric identifiers always have lower precedence than non-numeric.
+    // SemVer 2.0.0 section 11.4.3: numeric identifiers always have lower precedence than non-numeric.
     if (aNum !== bNum) {
       return aNum ? -1 : 1;
     }
@@ -54,7 +57,7 @@ function semverGt(a, b) {
   // SEMVER_RE is anchored with $, so the core/pre-release boundary is always the first '-'.
   const aDash = aWithoutBuild.indexOf("-");
   const bDash = bWithoutBuild.indexOf("-");
-  // SemVer 2.0.0 §11.3: a normal version has higher precedence than a pre-release version.
+  // SemVer 2.0.0 section 11.3: a normal version has higher precedence than a pre-release version.
   if (aDash === -1 && bDash === -1) return false;
   if (bDash !== -1 && aDash === -1) return true;
   if (aDash !== -1 && bDash === -1) return false;
