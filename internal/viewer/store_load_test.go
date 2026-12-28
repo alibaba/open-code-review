@@ -12,7 +12,9 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/alibaba/open-code-review/internal/llm"
 	"github.com/alibaba/open-code-review/internal/session"
 )
 
@@ -377,6 +379,167 @@ func TestLoadSession_MalformedLines(t *testing.T) {
 	}
 	if vs.Summary.CWD != "/x" {
 		t.Errorf("CWD = %q, want /x (should skip malformed lines)", vs.Summary.CWD)
+	}
+}
+
+func TestLoadSessionOverlappingRequests(t *testing.T) {
+	for _, order := range []string{"forward", "reverse"} {
+		t.Run(order, func(t *testing.T) {
+			t.Setenv("OCR_HOME", t.TempDir())
+			repo := t.TempDir()
+			sh := session.New(repo, "main", "test", session.SessionOptions{})
+			fs := sh.GetOrCreateFileSession("a.go")
+			first := fs.AppendTaskRecord(session.ReLocationTask, nil)
+			second := fs.AppendTaskRecord(session.ReLocationTask, nil)
+			respond := func(rec *session.TaskRecord, content string) {
+				rec.SetResponse(&llm.ChatResponse{
+					Choices: []llm.Choice{{Message: llm.ResponseMessage{Content: &content}}},
+					Usage:   &llm.UsageInfo{PromptTokens: int64(rec.RequestNo)},
+				}, time.Second)
+			}
+			if order == "forward" {
+				respond(first, "one")
+				respond(second, "two")
+			} else {
+				respond(second, "two")
+				respond(first, "one")
+			}
+			if err := sh.Finalize(); err != nil {
+				t.Fatal(err)
+			}
+			dir := filepath.Dir(sessionFilePath(t, repo, sh.SessionID))
+			vs, err := LoadSession(filepath.Dir(dir), filepath.Base(dir), sh.SessionID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			cards := vs.Files[0].Tasks[ReLocationTask]
+			for i, want := range []string{"one", "two"} {
+				if cards[i].ResponseContent != want || cards[i].PromptTokens != i+1 {
+					t.Errorf("request %d: got %+v, want %q and %d tokens", i+1, cards[i], want, i+1)
+				}
+			}
+		})
+	}
+}
+
+func TestReadSessionNumberedErrorsAndEmptyResponses(t *testing.T) {
+	log := strings.Join([]string{
+		`{"type":"llm_request","filePath":"a.go","taskType":"main_task","request_no":3}`,
+		`{"type":"llm_request","filePath":"a.go","taskType":"main_task","request_no":4}`,
+		`{"type":"llm_error","filePath":"a.go","taskType":"main_task","request_no":8,"error":"unknown"}`,
+		`{"type":"llm_error","filePath":"a.go","taskType":"main_task","request_no":3,"error":"failed","duration_ms":12}`,
+		`{"type":"llm_response","filePath":"a.go","taskType":"main_task","request_no":4,"content":"","model":"test","duration_ms":19,"tool_calls":[{"name":"read"}]}`,
+		`{"type":"llm_response","filePath":"a.go","taskType":"main_task","request_no":4,"content":"duplicate","tool_calls":[{"name":"read"}]}`,
+	}, "\n")
+	vs, err := readSession(strings.NewReader(log), "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cards := vs.Files[0].Tasks[MainTask]
+	if first := cards[0]; first.Error != "failed" || first.DurationMs != 12 || len(first.ToolCalls) != 0 {
+		t.Errorf("failed request: %+v", first)
+	}
+	if second := cards[1]; second.Error != "" || second.Model != "test" || second.DurationMs != 19 || second.ResponseContent != "" || len(second.ToolCalls) != 1 {
+		t.Errorf("empty response: %+v", second)
+	}
+}
+
+func TestReadSessionMalformedErrorDoesNotClaimRequest(t *testing.T) {
+	for _, field := range []string{"", `,"error":null`, `,"error":42`, `,"error":""`, `,"error":" "`} {
+		log := strings.Join([]string{
+			`{"type":"llm_request","filePath":"a.go","taskType":"main_task","request_no":1}`,
+			`{"type":"llm_error","filePath":"a.go","taskType":"main_task","error":"original"}`,
+			`{"type":"llm_error","filePath":"a.go","taskType":"main_task","request_no":1` + field + "}",
+			`{"type":"llm_request","filePath":"a.go","taskType":"main_task","request_no":2}`,
+			`{"type":"llm_error","filePath":"a.go","taskType":"main_task","request_no":2` + field + "}",
+			`{"type":"llm_response","filePath":"a.go","taskType":"main_task","request_no":2,"content":"valid"}`,
+		}, "\n")
+		vs, err := readSession(strings.NewReader(log), "test")
+		if err != nil {
+			t.Fatal(err)
+		}
+		cards := vs.Files[0].Tasks[MainTask]
+		if cards[0].Error != "original" || cards[1].ResponseContent != "valid" {
+			t.Errorf("field %q: error=%q, response=%q", field, cards[0].Error, cards[1].ResponseContent)
+		}
+	}
+}
+
+func TestReadSessionNumberedResultTakesPriority(t *testing.T) {
+	for _, tc := range []struct{ result, content, err string }{
+		{`{"type":"llm_error","filePath":"a.go","taskType":"main_task","request_no":2,"error":"failed"}`, "", "failed"},
+		{`{"type":"llm_response","filePath":"a.go","taskType":"main_task","request_no":2,"content":"second"}`, "second", ""},
+	} {
+		log := strings.Join([]string{
+			`{"type":"llm_request","filePath":"a.go","taskType":"main_task","request_no":1}`,
+			`{"type":"llm_request","filePath":"a.go","taskType":"main_task","request_no":2}`,
+			`{"type":"llm_response","filePath":"a.go","taskType":"main_task","content":"first","usage":{"prompt_tokens":11},"tool_calls":[{"name":"read"}]}`,
+			`{"type":"llm_request","filePath":"a.go","taskType":"main_task","request_no":3}`,
+			tc.result,
+		}, "\n")
+		vs, err := readSession(strings.NewReader(log), "test")
+		if err != nil {
+			t.Fatal(err)
+		}
+		cards := vs.Files[0].Tasks[MainTask]
+		if first := cards[0]; first.ResponseContent != "first" || first.PromptTokens != 11 || len(first.ToolCalls) != 1 {
+			t.Errorf("legacy response: %+v", first)
+		}
+		second := cards[1]
+		if second.Error != tc.err || second.ResponseContent != tc.content || second.PromptTokens != 0 || len(second.ToolCalls) != 0 {
+			t.Errorf("numbered result: %+v", second)
+		}
+		if cards[2].ResponseContent != "" || vs.TokenUsage.TotalPromptTokens != 11 {
+			t.Errorf("unexpected third response or usage: %+v, %+v", cards[2], vs.TokenUsage)
+		}
+	}
+}
+
+func TestReadSessionOverlappingLegacyResponses(t *testing.T) {
+	log := strings.Join([]string{
+		`{"type":"llm_request","filePath":"a.go","taskType":"main_task","request_no":1}`,
+		`{"type":"llm_request","filePath":"a.go","taskType":"main_task","request_no":2}`,
+		`{"type":"llm_request","filePath":"a.go","taskType":"main_task","request_no":3}`,
+		`{"type":"llm_error","filePath":"a.go","taskType":"main_task","request_no":3,"error":"failed"}`,
+		`{"type":"llm_response","filePath":"a.go","taskType":"main_task","content":"","model":"test"}`,
+		`{"type":"llm_response","filePath":"a.go","taskType":"main_task","content":"late"}`,
+	}, "\n")
+	vs, err := readSession(strings.NewReader(log), "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cards := vs.Files[0].Tasks[MainTask]
+	if cards[0].ResponseContent != "late" || cards[1].Model != "test" || cards[2].Error != "failed" {
+		t.Errorf("unexpected legacy matches: %+v, %+v, %+v", cards[0], cards[1], cards[2])
+	}
+}
+
+func TestReadSessionLegacyResponseFallback(t *testing.T) {
+	log := strings.Join([]string{
+		`{"type":"llm_request","filePath":"a.go","taskType":"main_task","request_no":1}`,
+		`{"type":"llm_response","filePath":"a.go","taskType":"main_task","request_no":0,"content":"invalid"}`,
+		`{"type":"llm_response","filePath":"a.go","taskType":"main_task","content":"legacy"}`,
+		`{"type":"llm_request","filePath":"a.go","taskType":"main_task","request_no":2}`,
+		`{"type":"llm_error","filePath":"a.go","taskType":"main_task","request_no":0,"error":"invalid"}`,
+		`{"type":"llm_error","filePath":"a.go","taskType":"main_task","request_no":2,"error":"failed"}`,
+		`{"type":"llm_response","filePath":"a.go","taskType":"main_task","content":"late"}`,
+		`{"type":"llm_request","filePath":"a.go","taskType":"main_task","request_no":3}`,
+		`{"type":"llm_response","filePath":"a.go","taskType":"main_task","request_no":99,"content":"unmatched"}`,
+		`{"type":"llm_response","filePath":"a.go","taskType":"main_task","request_no":3,"content":"torn`,
+	}, "\n")
+	vs, err := readSession(strings.NewReader(log), "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cards := vs.Files[0].Tasks[MainTask]
+	if cards[0].ResponseContent != "legacy" {
+		t.Errorf("legacy response: %+v", cards[0])
+	}
+	if cards[1].Error != "failed" || cards[1].ResponseContent != "" {
+		t.Errorf("completed error: %+v", cards[1])
+	}
+	if !vs.Summary.Aborted || cards[2].ResponseContent != "" || cards[2].Error != "" {
+		t.Errorf("interrupted request: %+v, aborted=%v", cards[2], vs.Summary.Aborted)
 	}
 }
 

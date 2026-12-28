@@ -226,9 +226,11 @@ func (code *codeTools) execute(ctx context.Context, name string, args map[string
 	}
 	var content string
 	var err error
-	var hasExcerpts bool
+	var hasExcerpts, diffTruncated bool
 	if name == "code_search" {
 		content, hasExcerpts, err = code.search(ctx, provider, args, side)
+	} else if patches, ok := provider.(*tool.FileReadDiffProvider); ok {
+		content, diffTruncated = patches.Render(args)
 	} else {
 		content, err = provider.Execute(ctx, args)
 	}
@@ -274,6 +276,7 @@ func (code *codeTools) execute(ctx context.Context, name string, args map[string
 		}
 	}
 	if name == "file_read_diff" {
+		observation.Truncated = diffTruncated
 		paths, _ := args["path_array"].([]any)
 		for _, rawPath := range paths {
 			filePath, _ := rawPath.(string)

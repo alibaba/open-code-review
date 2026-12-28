@@ -1,100 +1,90 @@
 ---
 title: Hızlı başlangıç
-sidebar:
-  order: 3
 ---
 
-İlk kod incelemenizi birkaç dakika içinde çalıştırın.
+İlk kod incelemenizi bir Git deposunda çalıştırın. İki yöntem de Git 2.41+ ve `ocr` CLI gerektirir.
 
-## Ön koşullar {#prerequisites}
+<!-- agent -->
 
-- **Git ≥ 2.41**
-- **Node.js ≥ 18**
-- **LLM API anahtarı** ([görev devri modunda](../integrations/delegate/) gerekmez)
+## 1. Becerileri yükleyin {#install-skills}
 
-## Adım 1 — CLI'yi yükleyin {#step-1-install-the-cli}
+Projenizde komutu çalıştırıp ajanınızı (Claude Code, Codex, Cursor vb.) ve aşağıdaki becerileri seçin.
+
+```bash
+npx skills add alibaba/open-code-review
+```
+
+`ocr` eksikse ajan izinle yükleyebilir. Elle kurulum: [Yükleme](../installation/).
+
+## 2. İncelemeyi kimin yapacağını seçin {#choose-mode}
+
+- **Yerel OCR modu (önerilen)** `open-code-review` — OCR’nin özel inceleme ajanı, sorunların yerini belirleme ve bulguları yeniden kontrol etme dahil tüm incelemeyi yürütür. İlk kullanımdan önce terminalde `ocr config provider` ile modeli ayarlayın.
+- **Görev devri modu** `open-code-review-delegate` — Ajanınızın modelini ve kotasını kullanır. Ayrı OCR kimlik bilgisi gerekmez.
+
+## 3. Ajanınızdan inceleme isteyin {#ask-agent}
+
+Ajanınıza aşağıdaki isteklerden birini gönderin. Görev devri modunda `open-code-review` yerine `open-code-review-delegate` kullanın.
+
+**Yerel değişiklikleri inceleyin**
+
+```text
+Yerel değişikliklerimi open-code-review ile incele.
+```
+
+**GitHub PR incelemesi**
+
+Örnekteki adresi incelemek istediğiniz PR’ın tam bağlantısıyla değiştirin. PR incelemek için GitHub CLI (`gh`) ile oturum açın. Yerel OCR modu ayrıca Python 3 gerektirir.
+
+```text
+Bu PR’ı open-code-review ile incele: https://github.com/alibaba/open-code-review/pull/2471
+```
+
+Ajanın raporunda incelenen dosyaları, bulguları ve doğrulanamayan noktaları kontrol edin.
+
+[Kodlama ajanları](../integrations/coding-agents/) · [Görev devri modu](../integrations/delegate/) · [Sık sorulan sorular](../faq/)
+
+<!-- cli -->
+
+## 1. CLI aracını yükleyin {#step-1-install-the-cli}
 
 ```bash
 npm install -g @alibaba-group/open-code-review
 ```
 
-```bash
-ocr version
-```
+Bu komut Node.js gerektirir. Diğer seçenekler: [Yükleme](../installation/).
 
-> Diğer yöntemler için [Yükleme](../installation/) sayfasına bakın.
-
-## Adım 2 — Bir LLM yapılandırın {#step-2-configure-an-llm}
-
-> [Görev devri modunu](../integrations/delegate/) kullanıyorsanız (örneğin Claude Code içinde), modeli ana ajan sağlar; 4. adıma geçin.
+## 2. Model bağlayın {#step-2-configure-an-llm}
 
 ```bash
 ocr config provider
 ```
 
-Bu komut yerleşik veya özel bir sağlayıcı seçmenizi, API anahtarını girmenizi ve modeli belirlemenizi sağlar. Ayarları yapılandırma dosyasına kaydeder, ardından uç noktayı doğrulamak için bir kez `ocr llm test` çalıştırır. Modeli daha sonra değiştirmek için:
+Sağlayıcıyı seçin, kimliğinizi doğrulayın ve modeli seçin. OCR bağlantıyı otomatik olarak sınar.
+
+## 3. İncelemeyi başlatın {#step-4-run-your-first-review}
+
+İncelemek istediğiniz kapsama göre bir komut seçin. OCR değişiklikleri ve ilgili kodu sağlayıcıya gönderir.
 
 ```bash
-ocr config model
+ocr review  # Henüz commit edilmemiş değişiklikleri incele
 ```
-
-### Alternatif: etkileşimsiz komut {#alternative-non-interactive-command}
-
-CI veya TUI bulunmayan ortamlarda aynı yapılandırmayı doğrudan `ocr config set` ile yazın:
 
 ```bash
-ocr config set provider                    anthropic
-ocr config set model                       claude-opus-5-5
-ocr config set providers.anthropic.api_key sk-ant-xxxxxxxxxx
+ocr review --commit HEAD  # Son commit’i incele
 ```
-
-## Adım 3 — Bağlantıyı sınayın {#step-3-test-connectivity}
 
 ```bash
-ocr llm test
+ocr review --from main  # Geçerli dalın main’den ayrıldıktan sonraki commit’lerini incele
 ```
 
-`no valid LLM endpoint configured` gibi bir hata alırsanız 2. adımdaki yapılandırmayı kontrol edin. 401 / 403, token'ın yanlış veya süresinin dolmuş olduğunu gösterir.
+Modeli çağırmadan kapsamı görmek için seçtiğiniz komuta `--preview` ekleyin. Örneğin: `ocr review --preview`.
 
-## Adım 4 — İlk incelemenizi çalıştırın {#step-4-run-your-first-review}
+Dosya adlarına, satır numaralarına ve özete bakın. Örnek:
 
-Herhangi bir Git deposuna geçip çalıştırın:
-
-```bash
-cd path/to/your-repo
-
-# Çalışma alanı — hazırlanmış, hazırlanmamış ve izlenmeyen değişiklikler (varsayılan)
-ocr review
-
-# Dal aralığı — feature-branch dalının main'den ayrıldıktan sonraki değişiklikleri (merge-base)
-ocr review --from main --to feature-branch
-
-# Tek commit — commit'in getirdiği fark
-ocr review --commit abc123
+```text
+─── src/checkout.ts:24 ───
+An empty cart passes this check.
+[ocr] Summary: 1 file(s) reviewed, 1 comment(s), ...
 ```
 
-> Tüm `ocr review` seçenekleri (eşzamanlılık, çıktı biçimi, çıktı hedefi, gereksinim bağlamı ve diğerleri) ile diğer alt komutlar için [CLI başvurusu](../cli-reference/) sayfasına bakın.
-
-### Önce nelerin inceleneceğini görmek ister misiniz? {#want-to-see-what-would-be-reviewed-first}
-
-```bash
-ocr review --preview              # çalışma alanı
-ocr review -c abc123 --preview    # commit
-```
-
-### Sistemler için JSON çıktısı {#json-output-for-systems}
-
-`--audience agent`, insanlara yönelik ilerleme arayüzünü gizler. Böylece stdout yalnızca JSON / son özeti içerir; çağıran ajan veya CI betiği için uygundur.
-
-```bash
-ocr review --format json --audience agent > review.json
-```
-
-## Ayrıca bakın {#see-also}
-
-- [Yükleme](../installation/) — tüm yükleme yöntemleri ve OCR durum dizini.
-- [Yapılandırma](../configuration/) — tüm ortam değişkenleri, yapılandırma anahtarları ve yerleşik sağlayıcılar.
-- [CLI başvurusu](../cli-reference/) — tüm alt komutlar, seçenekler ve çıktı modları.
-- [İnceleme kuralları](../review-rules/) — nelerin inceleneceğini özelleştirin.
-- [Entegrasyonlar](../integrations/coding-agents/) — OCR'yi kodlama ajanınıza ekleyin veya [CI/CD](../integrations/ci/) içinde çalıştırın.
-- [Sık sorulan sorular](../faq/) — bilinen hatalar ve çözümleri.
+[Kod incelemesi](../review/) · [Dosya taraması](../scan/) · [Oturum görüntüleyicisi](../viewer/) · [Sık sorulan sorular](../faq/)

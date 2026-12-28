@@ -1,10 +1,10 @@
 ---
-title: Kontribusi
-sidebar:
-  order: 13
+title: Panduan Kontribusi
 ---
 
 OCR adalah proyek sumber terbuka berlisensi Apache-2.0. Kami menyambut laporan bug, perbaikan dokumentasi, dan kontribusi kode. Halaman ini adalah referensi singkat. Panduan utama ada di [`CONTRIBUTING.md`](https://github.com/alibaba/open-code-review/blob/main/CONTRIBUTING.md).
+
+[Arsitektur](../architecture/) · [Alat Bawaan](../tools/)
 
 ## Cara Berkontribusi {#ways-to-contribute}
 
@@ -213,8 +213,12 @@ Sunting `internal/config/rules/system_rules.json` untuk memetakan pola glob baru
 1. **Buka issue terlebih dahulu untuk perubahan besar.** Sepakati pendekatannya sebelum memulai peninjauan kode.
 2. **Ajukan satu perubahan yang utuh per PR.** Jika dua perbaikan tidak berkaitan, ajukan dua PR.
 3. **Perbarui pengujian.** Perubahan perilaku memerlukan cakupan pengujian, dan `make test` harus lulus.
-4. **Perbarui dokumentasi.** Jika perubahan memengaruhi flag, kunci konfigurasi, atau pipeline peninjauan, perbarui situs dokumentasi ini (di [`docs/`](https://github.com/alibaba/open-code-review)) dan bantuan langsung yang relevan.
+4. **Perbarui dokumentasi.** Jika perubahan memengaruhi flag, kunci konfigurasi, atau pipeline peninjauan, perbarui situs dokumentasi ini (di [`pages/src/content/docs/`](https://github.com/alibaba/open-code-review/tree/main/pages/src/content/docs)) dan bantuan langsung yang relevan.
 5. **Isi template PR.** Pengelola akan meninjau PR, biasanya dalam beberapa hari kerja.
+
+## Menulis panduan pengguna {#writing-guides}
+
+Mulai dari tugas, contoh yang bisa dijalankan, dan hasil yang diharapkan. Simpan opsi dan nilai bawaan di referensi serta detail internal di panduan kontribusi. Perbarui semua terjemahan di `pages/src/content/docs/` dan pertahankan ID judul tertaut.
 
 ## Kiat agar PR lebih cepat ditinjau {#tips-for-faster-pr-reviews}
 
@@ -235,9 +239,3 @@ Proyek ini mewajibkan Alibaba Open Source CLA. Saat Anda pertama kali membuka PR
 ## Kontribusi pertama? {#first-contribution}
 
 Cari issue berlabel [`good first issue`](https://github.com/alibaba/open-code-review/labels/good%20first%20issue) atau [`help wanted`](https://github.com/alibaba/open-code-review/labels/help%20wanted). Kebanyakan berlingkup kecil, dapat dikerjakan secara mandiri, dan cukup dijelaskan di deskripsi issue.
-
-## Lihat Juga {#see-also}
-
-- [Arsitektur](../architecture/) — pahami cara kerja proyek sebelum mengubah `internal/agent/`.
-- [Alat](../tools/) — lihat seperti apa alat yang sudah ada.
-- Panduan kontribusi lengkap: [CONTRIBUTING.md](https://github.com/alibaba/open-code-review/blob/main/CONTRIBUTING.md)

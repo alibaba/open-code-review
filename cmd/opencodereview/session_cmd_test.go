@@ -742,6 +742,82 @@ func TestRunSessionCompare_TextShowsCounts(t *testing.T) {
 	}
 }
 
+func TestRunSessionCompare_UnfinishedRunDoesNotResolveFinding(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	repoDir := t.TempDir()
+	opts := session.SessionOptions{ReviewMode: session.ReviewModeCommit, DiffCommit: "abc123"}
+	before := newCompareSession(t, repoDir, opts, []model.LlmComment{{
+		Path: "a.go", StartLine: 7, EndLine: 7, Category: "bug", ExistingCode: "x := 1", Content: "still here",
+	}})
+	if err := before.Finalize(); err != nil {
+		t.Fatal(err)
+	}
+	after := newCompareSession(t, repoDir, opts, nil)
+	t.Cleanup(after.CloseUnfinished)
+	useCompareRepo(t, repoDir, true)
+
+	compare := func() session.CompareResult {
+		t.Helper()
+		out := captureStdout(t, func() {
+			if err := runSessionCompare(before.SessionID, after.SessionID); err != nil {
+				t.Fatal(err)
+			}
+		})
+		var result session.CompareResult
+		if err := json.Unmarshal([]byte(out), &result); err != nil {
+			t.Fatal(err)
+		}
+		return result
+	}
+
+	unfinished := compare()
+	if len(unfinished.Resolved) != 0 || len(unfinished.NotReviewed) != 1 || unfinished.NotReviewed[0].Path != "a.go" {
+		t.Fatalf("unfinished comparison = %+v", unfinished)
+	}
+	after.SetFinalManifest(&session.RunManifest{
+		SchemaVersion: session.ManifestSchemaVersion,
+		Coverage:      session.Coverage{Completed: []session.CoverageItem{{Path: "a.go"}}},
+	})
+	if err := after.Finalize(); err != nil {
+		t.Fatal(err)
+	}
+	completed := compare()
+	if len(completed.Resolved) != 1 || len(completed.NotReviewed) != 0 {
+		t.Fatalf("completed comparison = %+v", completed)
+	}
+}
+
+func TestRunSessionCompare_LegacyCompletedRunResolvesUnmatchedFinding(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	repoDir := t.TempDir()
+	opts := session.SessionOptions{ReviewMode: session.ReviewModeCommit, DiffCommit: "abc123"}
+
+	before := newCompareSession(t, repoDir, opts, []model.LlmComment{{
+		Path: "a.go", StartLine: 7, EndLine: 7, Category: "bug", ExistingCode: "x := 1", Content: "gone",
+	}})
+	if err := before.Finalize(); err != nil {
+		t.Fatal(err)
+	}
+	after := newCompareSession(t, repoDir, opts, nil)
+	if err := after.Finalize(); err != nil {
+		t.Fatal(err)
+	}
+	useCompareRepo(t, repoDir, true)
+
+	out := captureStdout(t, func() {
+		if err := runSessionCompare(before.SessionID, after.SessionID); err != nil {
+			t.Fatal(err)
+		}
+	})
+	var result session.CompareResult
+	if err := json.Unmarshal([]byte(out), &result); err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Resolved) != 1 || result.Resolved[0].Path != "a.go" || len(result.NotReviewed) != 0 {
+		t.Fatalf("legacy comparison = %+v, want one resolved finding", result)
+	}
+}
+
 func TestRunSessionCompare_MixedRepoSpellings(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	repoDir := t.TempDir()

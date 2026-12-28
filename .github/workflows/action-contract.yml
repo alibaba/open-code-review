@@ -17,10 +17,7 @@ on:
       - 'scripts/version.js'
       - 'scripts/github-actions/**'
       - 'examples/github_actions/README.md'
-      - '.github/workflows/action-contract.yml'
-      - '.github/workflows/ocr-review.yml'
-      - '.github/workflows/pr-commit-policy.yml'
-      - '.github/workflows/release.yml'
+      - '.github/workflows/**'
   pull_request:
     branches: [main]
     types: [opened, synchronize, reopened, closed]
@@ -33,10 +30,7 @@ on:
       - 'scripts/version.js'
       - 'scripts/github-actions/**'
       - 'examples/github_actions/README.md'
-      - '.github/workflows/action-contract.yml'
-      - '.github/workflows/ocr-review.yml'
-      - '.github/workflows/pr-commit-policy.yml'
-      - '.github/workflows/release.yml'
+      - '.github/workflows/**'
 
 permissions:
   contents: read

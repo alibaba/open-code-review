@@ -1,12 +1,12 @@
 ---
 title: Revisão com base em requisitos
-sidebar:
-  order: 8
 ---
 
-Informe ao OCR os critérios de aceitação de uma alteração para que ele revise o
-comportamento de negócio junto com os defeitos de código. O fluxo recomendado
-mantém os requisitos em um arquivo Markdown local e o passa com `--background-file`.
+Descreva o comportamento esperado nesta revisão em uma frase ou em um arquivo de requisitos. Para convenções permanentes, use regras do projeto.
+
+```bash
+ocr review --background "Reject orders with an empty cart."
+```
 
 ## Arquivo de requisitos de uma alteração {#requirements-file-for-a-change}
 
@@ -49,12 +49,7 @@ os critérios de fato e confira os apontamentos com a especificação e os teste
 
 ## Limitações {#limitations}
 
-O OCR recebe os requisitos como contexto de uma única revisão. Hoje ele não tem uma
-forma específica de associar documentos de referência a um módulo ou diretório
-independentemente das regras de revisão: as regras por caminho escolhem qual texto de regra se aplica aos
-arquivos correspondentes, então não são um mecanismo para anexar material de referência.
-Se o caso de uso da base de conhecimento amadurecer, um suporte específico pode ser projetado
-separadamente.
+O arquivo de requisitos vale apenas para esta execução. Ele não é anexado automaticamente a alterações futuras no mesmo diretório.
 
 ## Veja também {#see-also}
 

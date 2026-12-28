@@ -12,8 +12,8 @@ export const REAL_VERSION_OUTPUT = [
   '',
 ].join('\n')
 
-export function reader(text) {
-  return { readFrom: () => ({ text, nextOffset: text.length, lossy: false }) }
+export function reader(text, lossy = false) {
+  return { readFrom: () => ({ text, nextOffset: text.length, lossy }) }
 }
 
 export function fakeSubprocess(options = {}) {
@@ -42,7 +42,7 @@ export function fakeSubprocess(options = {}) {
         : Promise.resolve({ exitCode, signal })
       return {
         collected: {
-          stdout: reader(options.stdout ?? REAL_VERSION_OUTPUT),
+          stdout: reader(options.stdout ?? REAL_VERSION_OUTPUT, options.lossy),
           stderr: reader(options.stderr ?? ''),
         },
         done,

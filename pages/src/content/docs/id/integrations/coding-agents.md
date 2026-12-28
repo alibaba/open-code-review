@@ -1,10 +1,10 @@
 ---
-title: Integrasi Agen Pemrograman
-sidebar:
-  order: 0
+title: Agen Pemrograman
 ---
 
 Open Code Review (OCR) terintegrasi dengan agen pemrograman melalui plugin khusus platform dan Agent Skills yang dapat digunakan lintas platform.
+
+Pilih platform, lalu model yang akan meninjau kode. Kedua mode memakai Git 2.41+ dan CLI `ocr`.
 
 ## Pilih agen Anda {#choose-your-agent}
 
@@ -16,6 +16,7 @@ Open Code Review (OCR) terintegrasi dengan agen pemrograman melalui plugin khusu
 | Cursor | Agent Skills | [Penyiapan Cursor](https://github.com/alibaba/open-code-review/blob/main/plugins/open-code-review/README.md#cursor) |
 | Google Antigravity | Agent Skills | [Penyiapan Antigravity](../agent-skill/#google-antigravity) |
 | Kimi Code | Perintah garis miring dan Agent Skills | [Penyiapan Kimi Code](https://github.com/alibaba/open-code-review/blob/main/plugins/open-code-review/README.md#kimi-code) |
+| MiniMax Code | Agent Skills | [Penyiapan MiniMax Code](https://github.com/alibaba/open-code-review/blob/main/plugins/open-code-review/README.md#minimax-code) |
 | OpenCode | Alat native | [Panduan OpenCode](https://github.com/alibaba/open-code-review/blob/main/plugins/open-code-review/opencode/README.md) |
 | QCA Forward | Agent Skill dan template Forward | [Panduan QCA Forward](https://github.com/alibaba/open-code-review/blob/main/plugins/open-code-review/qca/README.md) |
 

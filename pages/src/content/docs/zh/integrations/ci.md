@@ -1,63 +1,13 @@
 ---
 title: CI/CD
-sidebar:
-  order: 4
 ---
 
-在每个 Pull Request 或 Merge Request 上运行 OCR。上游仓库提供两条现成流水线，
-你复制并配置即可——一条 GitHub Actions，一条 GitLab CI。两者都是
-[CLI 参考](../cli-reference/#json)中记录的核心命令的薄包装。
+[GitHub Actions](#github-actions) · [GitLab CI](#gitlab-ci) · [Bitbucket / CodeUp / GitFlic / Gerrit](https://github.com/alibaba/open-code-review/tree/main/examples)
 
-## CI/CD 集成如何工作
-
-本页每条配方都遵循同一模式——下面的 GitHub Actions 与 GitLab CI 章节只是它的
-具体实现：
-
-1. **在 PR / MR 事件上触发。** 新建 pull request、更新的 merge request，或手动
-   `/open-code-review` 评论触发作业。
-2. **在 runner 中安装 `ocr`**，通常是
-   `npm install -g @alibaba-group/open-code-review`。runner 是临时的，因此每次
-   运行都发生。
-3. **从 CI secret 经 `ocr config set` 配置 LLM**（端点、token、model）。没有持久
-   的 `~/.opencodereview` 可回退。
-4. **以区间模式运行评审**，输出机器可读，使 stdout 是干净的 JSON 外壳：
-
-   ```bash
-   ocr review \
-     --from "origin/<base-branch>" \
-     --to "origin/<head-branch>" \
-     --format json \
-     --audience agent
-   ```
-
-   `--format json` 给出可解析载荷；`--audience agent` 屏蔽进度行。每条配方消费的
-   外壳见 [JSON 输出](../cli-reference/#json)。
-5. **解析 JSON** 并遍历 `comments[]`。
-6. **通过 provider 的 review API 把评论回贴到 PR / MR。** 无有效行信息的条目
-   （文件级发现）合并到摘要备注而非内联张贴；若内联批量 API 拒绝请求，张贴步骤也
-   回退为普通摘要评论。
-
-始终涉及两类凭据：OCR 用来生成发现的 **LLM 凭据**，以及张贴步骤用来回贴评论的
-**PR/MR 写 token**。GitHub 配方通过 `GITHUB_TOKEN` 自动提供后者；GitLab 建议显式
-配置 `GITLAB_API_TOKEN`，但对 fork MR 会回退使用内置 `CI_JOB_TOKEN`（它可通过
-`/discussions` 发起讨论）——为可靠性推荐使用专用 token。
-
-## GitHub Actions
+## GitHub Actions {#github-actions}
 
 上游工作流位于
 [`examples/github_actions/ocr-review.yml`](https://github.com/alibaba/open-code-review/blob/main/examples/github_actions/ocr-review.yml)。
-
-### 它做什么
-
-- 在 `pull_request_target`（`opened`、`synchronize`、`reopened`）**和** `issue_comment` 事件上触发，后者正文
-  以 `/open-code-review` 或 `@open-code-review` 开头——后者让评审者通过在 PR 上
-   评论按需重跑 OCR。（用 [`pull_request_target`](https://docs.github.com/en/actions/reference/security/securely-using-pull_request_target) 而非 `pull_request`，使即便从
-   fork 提交的 PR 也能用上 secret；OCR 只读 diff，不执行 PR 中的代码。）
-- 通过 `npm install -g @alibaba-group/open-code-review` 安装 OCR，用
-  `ocr config set` 写配置，再以分支区间模式运行核心命令。
-- 解析 JSON 外壳并通过 GitHub Pull Request Review API 把每条发现作为内联评审评论
-  张贴。无行信息的评论合并到摘要正文。若批量提交失败，回退为逐条张贴，并在摘要
-  评论中呈现统计。
 
 ### 安装
 
@@ -76,23 +26,29 @@ curl -o .github/workflows/ocr-review.yml \
 - 将 **Enforcement status** 设为 **Active**，然后保存策略。
 - 请注意：在更新已有策略之前，请先确认它只适用于 `.github/workflows/ocr-review.yml`。
 
-### 必需 secret
+### 必需的密钥和变量 {#required-secrets}
 
-在 **Settings → Secrets and variables → Actions** 下设置：
+**Settings → Secrets and variables → Actions**
 
-| Secret | 必需 | 说明 |
-|---|---|---|
-| `OCR_LLM_URL` | 是 | LLM API 端点（如 `https://api.openai.com/v1/chat/completions`）。 |
-| `OCR_LLM_AUTH_TOKEN` | 是 | LLM API 的认证 token。此 CI secret 传给 `ocr config set llm.auth_token`。（OCR 的直接环境变量是 `OCR_LLM_TOKEN`，不是 `OCR_LLM_AUTH_TOKEN`。） |
-| `OCR_LLM_MODEL` | 否 | 模型名。无默认——必须显式设置。 |
-| `OCR_LLM_USE_ANTHROPIC` | 否 | Anthropic Claude 模型设为 `true`。 |
+- **Secrets:** `OCR_LLM_URL`, `OCR_LLM_AUTH_TOKEN`
+- **Variables:** `OCR_LLM_MODEL`, `OCR_LLM_USE_ANTHROPIC` (`true`: Anthropic, `false`: OpenAI)
 
-`GITHUB_TOKEN` 自动提供；工作流声明 `pull-requests: write` 以便张贴评审评论。
+工作流需要 `pull-requests: write` 才能发布评论。`pull_request_target` 即使在来自 fork 的 PR 中也能访问密钥，不要在此任务中执行不受信任的 PR 代码。
 
-> 工作流启动时还会运行
-> `ocr config set llm.extra_body '{"thinking": {"type": "disabled"}}'`，
-> 为不支持该字段的 LLM provider 关闭 thinking-mode 请求。若你的 provider 需保留
-> thinking-mode，删除该行。
+<details>
+<summary>它做什么</summary>
+
+- 在 `pull_request_target`（`opened`、`synchronize`、`reopened`）**和** `issue_comment` 事件上触发，后者正文
+  以 `/open-code-review` 或 `@open-code-review` 开头——后者让评审者通过在 PR 上
+   评论按需重跑 OCR。（用 [`pull_request_target`](https://docs.github.com/en/actions/reference/security/securely-using-pull_request_target) 而非 `pull_request`，使即便从
+   fork 提交的 PR 也能用上 secret；OCR 只读 diff，不执行 PR 中的代码。）
+- 通过 `npm install -g @alibaba-group/open-code-review` 安装 OCR，用
+  `ocr config set` 写配置，再以分支区间模式运行核心命令。
+- 解析 JSON 外壳并通过 GitHub Pull Request Review API 把每条发现作为内联评审评论
+  张贴。无行信息的评论合并到摘要正文。若批量提交失败，回退为逐条张贴，并在摘要
+  评论中呈现统计。
+
+</details>
 
 ### Action 参数
 
@@ -128,13 +84,16 @@ composite action
 
 ### 定制
 
+<details>
+<summary>定制</summary>
+
 以下都是对你刚复制的工作流文件
 （`.github/workflows/ocr-review.yml`）的编辑。
 
 #### 背景上下文
 
 `--background` 是效果最显著的单一参数——见
-[适用于所有模式的提示](../#tips-that-apply-to-every-pattern)。
+[提供业务背景](../../review/#context)。
 传入 PR 标题（当标题遵循 `feat(auth): add OAuth2 support` 这样的语义约定时，效果
 更好）：
 
@@ -292,6 +251,8 @@ SARIF 是机器可读格式，因此 OCR 会在 stdout 上抑制进度行，`res
 只包含报告本身。`--preview` 不支持 `--format sarif`——请运行完整的
 review（或 `ocr scan`）来生成报告。
 
+</details>
+
 ### 故障排查
 
 | 症状 | 原因 / 修复 |
@@ -303,20 +264,10 @@ review（或 `ocr scan`）来生成报告。
 > **注意。** `OCR_DEBUG` 环境变量目前在 OCR 中**未实现**——设置
 > `OCR_DEBUG: "1"` 无效。此处记录以备将来接入。要查看原始报告和 stderr，可下载该次工作流的产物，或在本地运行 `ocr review`。
 
-## GitLab CI
+## GitLab CI {#gitlab-ci}
 
 上游流水线位于
 [`examples/gitlab_ci/.gitlab-ci.yml`](https://github.com/alibaba/open-code-review/blob/main/examples/gitlab_ci/.gitlab-ci.yml)。
-
-### 它做什么
-
-- 在 `merge_requests` 事件上触发（所有 MR 事件——创建、更新、重开）。
-- 在 `node:24.22.1-trixie` 镜像中运行，安装 OCR，通过 `ocr config set` 配置，再以 MR diff 模式
-   运行核心命令。
-- 用内联 Python 脚本解析 JSON 外壳，把每条发现作为 GitLab Discussion（在 diff
-  上内联）张贴，用 MR 的 `versions` 端点计算正确的 `base_sha` / `start_sha` /
-  `head_sha` 以精确定位。对无法内联张贴的评论回退为普通 MR note，并以摘要 note
-  收尾。
 
 ### 安装
 
@@ -343,7 +294,7 @@ include:
 |---|---|---|---|
 | `OCR_LLM_URL` | 是 | 否 | LLM API 端点 URL。 |
 | `OCR_LLM_AUTH_TOKEN` | 是 | 是 | API 认证 token。此 CI 变量传给 `ocr config set llm.auth_token`。（OCR 的直接环境变量是 `OCR_LLM_TOKEN`，不是 `OCR_LLM_AUTH_TOKEN`。） |
-| `OCR_LLM_MODEL` | 否 | 否 | 模型名。无默认——必须显式设置。 |
+| `OCR_LLM_MODEL` | 是 | 否 | 模型名。无默认——必须显式设置。 |
 | `GITLAB_API_TOKEN` | 否 | 是 | 带 `api` scope 的 project / personal / group access token。可选——缺失时回退使用内置 `CI_JOB_TOKEN`（如对 fork MR）。为可靠性推荐专用 `GITLAB_API_TOKEN`。 |
 
 > GitLab 拒绝短于 8 字符的变量，因此流水线中 `llm.use_anthropic` 硬编码为
@@ -360,7 +311,23 @@ include:
    > [以服务账号身份发布](#post-under-a-service-account-identity)中记录的更持久
    > 服务账号设置时很方便。
 
+<details>
+<summary>它做什么</summary>
+
+- 在 `merge_requests` 事件上触发（所有 MR 事件——创建、更新、重开）。
+- 在 `node:24.22.1-trixie` 镜像中运行，安装 OCR，通过 `ocr config set` 配置，再以 MR diff 模式
+   运行核心命令。
+- 用内联 Python 脚本解析 JSON 外壳，把每条发现作为 GitLab Discussion（在 diff
+  上内联）张贴，用 MR 的 `versions` 端点计算正确的 `base_sha` / `start_sha` /
+  `head_sha` 以精确定位。对无法内联张贴的评论回退为普通 MR note，并以摘要 note
+  收尾。
+
+</details>
+
 ### 定制
+
+<details>
+<summary>定制</summary>
 
 以下都是对你刚复制的 `.gitlab-ci.yml` 的编辑。
 
@@ -447,7 +414,7 @@ note，便会继续。
 因此开箱即可与你自己的实例通信。只需确保 `GITLAB_API_TOKEN` 由你的自托管实例签发，
 而非 `gitlab.com`。
 
-#### 以服务账号身份发布
+#### 以服务账号身份发布 {#post-under-a-service-account-identity}
 
 默认评审讨论出现在 `GITLAB_API_TOKEN` 所属用户名下。改用项目级服务账号，即可获得
 `OpenCodeReview Bot` 这类自定义品牌的 bot 身份。
@@ -465,6 +432,8 @@ note，便会继续。
    替换现有 `GITLAB_API_TOKEN` 值（变量名保持不变）。
 
 讨论现在以服务账号名而非最初创建 token 的用户名发布。
+
+</details>
 
 ### 故障排查
 
@@ -484,8 +453,45 @@ script:
   - cat /tmp/ocr-stderr.log
 ```
 
+## CI/CD 集成如何工作
+
+<details>
+<summary>CI/CD 集成如何工作</summary>
+
+本页每条配方都遵循同一模式——下面的 GitHub Actions 与 GitLab CI 章节只是它的
+具体实现：
+
+1. **在 PR / MR 事件上触发。** 新建 pull request、更新的 merge request，或手动
+   `/open-code-review` 评论触发作业。
+2. **在 runner 中安装 `ocr`**，通常是
+   `npm install -g @alibaba-group/open-code-review`。runner 是临时的，因此每次
+   运行都发生。
+3. **从 CI secret 经 `ocr config set` 配置 LLM**（端点、token、model）。没有持久
+   的 `~/.opencodereview` 可回退。
+4. **以区间模式运行评审**，输出机器可读，使 stdout 是干净的 JSON 外壳：
+
+   ```bash
+   ocr review \
+     --from "origin/<base-branch>" \
+     --to "origin/<head-branch>" \
+     --format json \
+     --audience agent
+   ```
+
+   `--format json` 给出可解析载荷；`--audience agent` 屏蔽进度行。每条配方消费的
+   外壳见 [JSON 输出](../cli-reference/#json)。
+5. **解析 JSON** 并遍历 `comments[]`。
+6. **通过 provider 的 review API 把评论回贴到 PR / MR。** 无有效行信息的条目
+   （文件级发现）合并到摘要备注而非内联张贴；若内联批量 API 拒绝请求，张贴步骤也
+   回退为普通摘要评论。
+
+始终涉及两类凭据：OCR 用来生成发现的 **LLM 凭据**，以及张贴步骤用来回贴评论的
+**PR/MR 写 token**。GitHub 配方通过 `GITHUB_TOKEN` 自动提供后者；GitLab 建议显式
+配置 `GITLAB_API_TOKEN`，但对 fork MR 会回退使用内置 `CI_JOB_TOKEN`（它可通过
+`/discussions` 发起讨论）——为可靠性推荐使用专用 token。
+
+</details>
+
 ## 另见
 
-- [CLI 参考](../cli-reference/#json)——两条流水线消费的 JSON 结构，从头写
-  CI 脚本时有用。
-- [配置](../../configuration/)——OCR 接受的每个环境变量与 config key。
+[CLI 参考](../cli-reference/) · [模型配置](../configuration/) · [高级配置](../advanced-configuration/)

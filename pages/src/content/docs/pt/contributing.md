@@ -1,13 +1,13 @@
 ---
-title: Como contribuir
-sidebar:
-  order: 13
+title: Guia de contribuição
 ---
 
 O OCR é open source, sob a licença Apache-2.0. Relatos de bugs, correções na documentação
 e contribuições de código são todos bem-vindos. Esta página é uma referência rápida;
 a versão oficial fica em
 [`CONTRIBUTING.md`](https://github.com/alibaba/open-code-review/blob/main/CONTRIBUTING.md).
+
+[Arquitetura](../architecture/) · [Ferramentas integradas](../tools/)
 
 ## Formas de contribuir {#ways-to-contribute}
 
@@ -254,10 +254,14 @@ não troca os arquivos dos documentos de regras.
 3. **Atualize os testes.** Mudanças de comportamento precisam de cobertura de testes; o `make test`
    tem que passar.
 4. **Atualize a documentação.** Se a alteração afeta flags, chaves de configuração ou o
-   pipeline de revisão, atualize este site de documentação (em [`docs/`](https://github.com/alibaba/open-code-review))
+   pipeline de revisão, atualize este site de documentação (em [`pages/src/content/docs/`](https://github.com/alibaba/open-code-review/tree/main/pages/src/content/docs))
    e qualquer ajuda inline relevante.
 5. **Preencha o template de PR.** Um mantenedor vai revisar, normalmente
    em alguns dias úteis.
+
+## Como escrever guias de uso {#writing-guides}
+
+Comece pela tarefa, um exemplo executável e o resultado esperado. Mantenha opções e padrões na referência e detalhes internos no guia de contribuição. Atualize as traduções em `pages/src/content/docs/` e preserve os IDs dos títulos vinculados.
 
 ## Dicas para revisões de PR mais rápidas {#tips-for-faster-pr-reviews}
 
@@ -284,11 +288,3 @@ Procure issues com as labels
 ou [`help wanted`](https://github.com/alibaba/open-code-review/labels/help%20wanted).
 A maioria é pequena, autocontida e tem contexto suficiente na descrição
 da issue para você começar.
-
-## Veja também {#see-also}
-
-- [Arquitetura](../architecture/): o modelo mental de que você vai precisar
-  antes de mexer em `internal/agent/`.
-- [Ferramentas](../tools/): como são as ferramentas existentes.
-- Guia de contribuição completo:
-  [CONTRIBUTING.md](https://github.com/alibaba/open-code-review/blob/main/CONTRIBUTING.md)

@@ -214,6 +214,8 @@ Aynı değişiklik kümesindeki bir veya daha fazla **diğer** dosyanın farkın
 + query := "SELECT id"
 ```
 
+Kaynak satırı 2.048 baytı aştığında `file_read_diff`, diff önekini korur ve UTF-8 karakterlerini bölmeden satırın ilk 2.048 baytına kadar olan kısmını gösterir. Kısaltılan her satır `…[line truncated, N more bytes omitted]` ile biter. Satırların başı aynı olsa da atlanan kısımda değişiklikler olabilir. Araç, satır sayısını veya yanıtın toplam boyutunu sınırlamaz.
+
 Değişiklik kümesinde bulunmayan yol sessizce atlanmaz; `Error: diff not found for: <path>` ile belirtilir. Bulunan yolların farkları önce döndürülür. Başka farklar varsa `Diffs exist for: ...` ile listelenir; yanlış yazılmış yol düzeltilebilir. Hiç fark yoksa `file_read` önerilir. Boş `path_array`, `Error: no files found` döndürür.
 
 ## `file_find` {#filefind}
