@@ -63,6 +63,20 @@ test('reports an error with the diagnostic tail on a non-zero exit', async () =>
   assert.match(health.detail, /unknown flag: --version/)
 })
 
+test('keeps a truncated diagnostic tail on a UTF-16 boundary', async () => {
+  const rocket = '\uD83D\uDE80'
+  const subprocess = fakeSubprocess({ exitCode: 2, stderr: rocket + 'x'.repeat(399) })
+  const health = await probeOcr({ ...baseOptions, subprocess })
+  const marker = health.detail.lastIndexOf('...')
+  const payload = health.detail.slice(marker + 3)
+
+  assert.equal(health.status, 'error')
+  assert.ok(marker >= 0, 'truncation must be announced')
+  assert.equal(payload.startsWith('\uDE80'), false, 'truncation must not keep an isolated low surrogate')
+  assert.equal(payload.startsWith('x'), true)
+  assert.equal(payload.length, 399)
+})
+
 test('reports a signal exit independently of caller cancellation', async () => {
   const subprocess = fakeSubprocess({ exitCode: null, signal: 'SIGKILL' })
   const health = await probeOcr({ ...baseOptions, subprocess })

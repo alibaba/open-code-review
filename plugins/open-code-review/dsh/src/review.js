@@ -141,7 +141,7 @@ export async function review(ctx, agent, signal, input, timeoutMs = 30 * 60_000)
       run.throwIfAborted()
       const output = child.collected.stdout?.readFrom(0)
       if (output?.lossy) throw new Error('OCR report exceeded 8 MiB.')
-      const stderr = child.collected.stderr?.readFrom(0).text.trim().slice(-500)
+      const stderr = tailChars(child.collected.stderr?.readFrom(0).text, 500)
       if (!output?.text.trim()) throw new Error(stderr || 'OCR returned no report.')
       const result = readReport(output.text, !!options.preview)
       if (outcome.exitCode !== 0) {
@@ -162,4 +162,15 @@ export async function review(ctx, agent, signal, input, timeoutMs = 30 * 60_000)
   } finally {
     await dispose()
   }
+}
+
+/** @param {string | undefined} text @param {number} limit */
+function tailChars(text, limit) {
+  const s = String(text || '').trim()
+  if (s.length <= limit) return s
+  let start = s.length - limit
+  const code = s.charCodeAt(start)
+  // A UTF-16 cut can land on a low surrogate and leave an unpaired half.
+  if (code >= 0xdc00 && code <= 0xdfff) start += 1
+  return s.slice(start)
 }

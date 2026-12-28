@@ -213,6 +213,15 @@ test('invalid or absent reports fail visibly', async () => {
   }
 })
 
+test('keeps a truncated stderr tail on a UTF-16 boundary', async () => {
+  const rocket = '\uD83D\uDE80'
+  const result = await reviewSession({ stdout: '', stderr: rocket + 'x'.repeat(499) }).tool({})
+  assert.equal(result.status, 'error')
+  assert.equal(result.detail.startsWith('\uDE80'), false, 'truncation must not keep an isolated low surrogate')
+  assert.equal(result.detail.startsWith('x'), true)
+  assert.equal(result.detail.length, 499)
+})
+
 test('rejects a truncated report even if the retained tail parses', async () => {
   const session = reviewSession({ stdout: '{"status":"success","comments":[]}', lossy: true })
   assert.match((await session.tool({})).detail, /exceeded/)
