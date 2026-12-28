@@ -69,8 +69,8 @@ func (p *FileReadProvider) Execute(ctx context.Context, args map[string]any) (st
 }
 
 func (p *FileReadProvider) execute(ctx context.Context, args map[string]any) (string, error) {
-	filePath, _ := args["file_path"].(string)
-	if filePath == "" {
+	rawPath, _ := args["file_path"].(string)
+	if rawPath == "" {
 		return "Error: file_path is required", nil
 	}
 
@@ -96,13 +96,13 @@ func (p *FileReadProvider) execute(ctx context.Context, args map[string]any) (st
 		}
 	}
 
-	lines, totalLines, err := p.FileReader.ReadLines(ctx, filePath, startLine, maxLines)
+	resolvedPath, lines, totalLines, err := p.FileReader.readLinesResolved(ctx, rawPath, startLine, maxLines)
 	if err != nil {
 		return "", err
 	}
 
 	if totalLines > 0 && startLine > totalLines {
-		return "", fmt.Errorf("file %q has only %d lines, requested range %d-%d", filePath, totalLines, startLine, endLine)
+		return "", fmt.Errorf("file %q has only %d lines, requested range %d-%d", resolvedPath, totalLines, startLine, endLine)
 	}
 
 	effectiveEnd := totalLines
@@ -139,7 +139,7 @@ func (p *FileReadProvider) execute(ctx context.Context, args map[string]any) (st
 	displayEnd := startLine - 1 + shown
 
 	var sb strings.Builder
-	sb.WriteString(fmt.Sprintf("File: %s (Total lines: %d)\n", filePath, totalLines))
+	sb.WriteString(fmt.Sprintf("File: %s (Total lines: %d)\n", resolvedPath, totalLines))
 	sb.WriteString(fmt.Sprintf("IS_TRUNCATED: %t\n", truncated))
 	sb.WriteString(fmt.Sprintf("LINE_RANGE: %d-%d\n", startLine, displayEnd))
 	sb.WriteString(body.String())
