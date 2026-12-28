@@ -1,46 +1,13 @@
 ---
 title: CI/CD
-sidebar:
-  order: 4
 ---
 
-Jalankan OCR pada setiap pull request atau merge request. Repositori upstream menyediakan dua pipeline siap pakai yang bisa Anda salin dan konfigurasikan, masing-masing untuk GitHub Actions dan GitLab CI. Keduanya membungkus perintah utama yang dijelaskan dalam [Referensi CLI](../cli-reference/#json).
+[GitHub Actions](#github-actions) · [GitLab CI](#gitlab-ci) · [Bitbucket / CodeUp / GitFlic / Gerrit](https://github.com/alibaba/open-code-review/tree/main/examples)
 
-## Cara kerja integrasi CI/CD {#how-ci-cd-integration-works}
-
-Contoh GitHub Actions dan GitLab CI di bawah menerapkan pola yang sama.
-
-1. **Picu pekerjaan dari peristiwa PR atau MR.** Pekerjaan dimulai saat pull request dibuat, merge request diperbarui, atau seseorang menulis komentar `/open-code-review` untuk menjalankannya secara manual.
-2. **Pasang `ocr` di runner**, biasanya dengan `npm install -g @alibaba-group/open-code-review`. Runner bersifat sementara, jadi pemasangan dilakukan setiap kali pekerjaan dijalankan.
-3. **Konfigurasikan LLM** dari secret CI dengan `ocr config set` (endpoint, token, model). Runner tidak memiliki `~/.opencodereview` yang tersimpan untuk digunakan sebagai cadangan.
-4. **Jalankan peninjauan dalam mode rentang** dengan keluaran yang dapat dibaca program. Stdout hanya memuat hasil JSON.
-
-   ```bash
-   ocr review \
-     --from "origin/<base-branch>" \
-     --to "origin/<head-branch>" \
-     --format json \
-     --audience agent
-   ```
-
-   `--format json` menghasilkan data yang dapat diurai. `--audience agent`
-   menyembunyikan baris progres. Lihat [Keluaran JSON](../cli-reference/#json) untuk mengetahui struktur yang digunakan semua contoh.
-5. **Urai JSON** dan periksa setiap elemen di `comments[]`.
-6. **Kirim komentar kembali** ke PR atau MR melalui API peninjauan platform. Temuan tanpa informasi baris yang valid, seperti temuan di tingkat berkas, digabungkan ke komentar ringkasan dan tidak dikirim sebagai komentar sebaris. Jika API untuk mengirim komentar sebaris secara sekaligus menolak permintaan, tahap pengiriman juga dapat menggunakan komentar ringkasan biasa.
-
-Ada dua jenis kredensial yang selalu diperlukan. OCR memakai **kredensial LLM** untuk menghasilkan temuan. Tahap pengiriman komentar memakai **token dengan akses tulis ke PR atau MR**. Contoh GitHub memperoleh token tersebut secara otomatis melalui `GITHUB_TOKEN`. GitLab menyarankan `GITLAB_API_TOKEN` yang disetel secara eksplisit. Untuk MR dari fork, token bawaan `CI_JOB_TOKEN` digunakan sebagai cadangan dan bisa mengirim diskusi melalui `/discussions`. Gunakan token khusus agar proses lebih andal.
-
-## GitHub Actions
+## GitHub Actions {#github-actions}
 
 Alur kerja upstream tersedia di
 [`examples/github_actions/ocr-review.yml`](https://github.com/alibaba/open-code-review/blob/main/examples/github_actions/ocr-review.yml).
-
-### Cara kerja {#what-it-does}
-
-- Berjalan ketika ada peristiwa `pull_request_target` (`opened`, `synchronize`, `reopened`) **dan** peristiwa `issue_comment` yang isi komentarnya diawali `/open-code-review` atau `@open-code-review`. Melalui peristiwa komentar, peninjau dapat menjalankan OCR kembali saat diperlukan.
-  ([`pull_request_target`](https://docs.github.com/en/actions/reference/security/securely-using-pull_request_target) digunakan sebagai pengganti `pull_request` agar secret tetap tersedia untuk PR dari fork. OCR hanya membaca diff dan tidak menjalankan kode dari PR.)
-- Memasang OCR dengan `npm install -g @alibaba-group/open-code-review`, menulis konfigurasi dengan `ocr config set`, lalu menjalankan perintah utama dalam mode rentang branch.
-- Mengurai hasil JSON dan mengirim tiap temuan sebagai komentar tinjauan sebaris melalui GitHub Pull Request Review API. Komentar tanpa informasi baris digabungkan ke ringkasan. Jika pengiriman sekaligus gagal, alur kerja mengirim komentar satu per satu dan mencantumkan statistik di komentar ringkasan.
 
 ### Pemasangan {#install}
 
@@ -59,28 +26,24 @@ Mulai [2 Desember 2026](https://github.blog/changelog/2026-11-02-pull_request_ta
 - Atur **Enforcement status** ke **Active** dan simpan kebijakannya.
 - Catatan. Sebelum memperbarui kebijakan yang sudah ada, pastikan cakupannya hanya `.github/workflows/ocr-review.yml`.
 
-### Secret dan variabel yang diperlukan {#required-secrets}
+### Rahasia dan variabel wajib {#required-secrets}
 
-Di **Settings → Secrets and variables → Actions**, buka tab **Secrets** dan tambahkan dua secret berikut.
+**Settings → Secrets and variables → Actions**
 
-| Secret | Wajib | Keterangan |
-|---|---|---|
-| `OCR_LLM_URL` | Ya | Endpoint API LLM (misalnya `https://api.openai.com/v1/chat/completions`). |
-| `OCR_LLM_AUTH_TOKEN` | Ya | Token autentikasi untuk API LLM. Action meneruskannya ke OCR melalui variabel lingkungan `OCR_LLM_TOKEN`. |
+- **Secrets:** `OCR_LLM_URL`, `OCR_LLM_AUTH_TOKEN`
+- **Variables:** `OCR_LLM_MODEL`, `OCR_LLM_USE_ANTHROPIC` (`true`: Anthropic, `false`: OpenAI)
 
-Di tab **Variables**, tambahkan dua variabel berikut. Alur kerja membaca keduanya dari `vars`, bukan `secrets`.
+Perlu `pull-requests: write` untuk mengirim komentar. `pull_request_target` dapat mengakses rahasia bahkan untuk fork. Jangan jalankan kode PR yang tidak tepercaya dalam tugas ini.
 
-| Variabel | Wajib | Keterangan |
-|---|---|---|
-| `OCR_LLM_MODEL` | Ya | Nama model. Tidak ada nilai default. |
-| `OCR_LLM_USE_ANTHROPIC` | Ya | Atur ke `true` untuk API Anthropic atau `false` untuk API yang kompatibel dengan OpenAI. |
+<details>
+<summary>Cara kerja</summary>
 
-`GITHUB_TOKEN` tersedia secara otomatis. Alur kerja mendeklarasikan izin `pull-requests: write` agar dapat mengirim komentar tinjauan.
+- Berjalan ketika ada peristiwa `pull_request_target` (`opened`, `synchronize`, `reopened`) **dan** peristiwa `issue_comment` yang isi komentarnya diawali `/open-code-review` atau `@open-code-review`. Melalui peristiwa komentar, peninjau dapat menjalankan OCR kembali saat diperlukan.
+  ([`pull_request_target`](https://docs.github.com/en/actions/reference/security/securely-using-pull_request_target) digunakan sebagai pengganti `pull_request` agar secret tetap tersedia untuk PR dari fork. OCR hanya membaca diff dan tidak menjalankan kode dari PR.)
+- Memasang OCR dengan `npm install -g @alibaba-group/open-code-review`, menulis konfigurasi dengan `ocr config set`, lalu menjalankan perintah utama dalam mode rentang branch.
+- Mengurai hasil JSON dan mengirim tiap temuan sebagai komentar tinjauan sebaris melalui GitHub Pull Request Review API. Komentar tanpa informasi baris digabungkan ke ringkasan. Jika pengiriman sekaligus gagal, alur kerja mengirim komentar satu per satu dan mencantumkan statistik di komentar ringkasan.
 
-> Saat mulai, alur kerja juga menjalankan
-> `ocr config set llm.extra_body '{"thinking": {"type": "disabled"}}'`
-> untuk menonaktifkan permintaan mode berpikir agar kompatibel dengan penyedia LLM yang tidak mendukung kolom tersebut.
-> Hapus baris itu jika penyedia Anda memerlukan mode berpikir tetap aktif.
+</details>
 
 ### Input action {#action-inputs}
 
@@ -112,6 +75,9 @@ Lihat [`action.yml`](https://github.com/alibaba/open-code-review/blob/main/actio
 untuk daftar input lengkap, termasuk mode pengiriman (`sticky_summary`, `incremental`), penyaluran temuan menurut tingkat keparahan atau kategori, serta checkpoint yang digunakan lintas push.
 
 ### Penyesuaian {#customization}
+
+<details>
+<summary>Penyesuaian</summary>
 
 Ubah berkas alur kerja yang baru Anda salin (`.github/workflows/ocr-review.yml`) untuk menerapkan penyesuaian di bagian ini.
 
@@ -261,6 +227,8 @@ ke stdout. Arahkan keluaran ke berkas dan unggah dengan action CodeQL
 
 SARIF dapat dibaca program, sehingga OCR menyembunyikan baris progres pada stdout dan `results.sarif` hanya memuat laporan. `--preview` tidak mendukung `--format sarif`. Jalankan peninjauan penuh (atau `ocr scan`) untuk menghasilkan laporan.
 
+</details>
+
 ### Pemecahan masalah {#troubleshooting}
 
 | Gejala | Penyebab atau solusi |
@@ -271,16 +239,10 @@ SARIF dapat dibaca program, sehingga OCR menyembunyikan baris progres pada stdou
 
 > **Catatan.** Variabel lingkungan `OCR_DEBUG` **belum diimplementasikan** di OCR, jadi pengaturan `OCR_DEBUG: "1"` tidak berpengaruh. Variabel ini disebutkan di sini jika fiturnya ditambahkan nanti. Untuk mendapatkan laporan mentah dan stderr, unduh artefak alur kerja atau jalankan `ocr review` secara lokal.
 
-## GitLab CI
+## GitLab CI {#gitlab-ci}
 
 Pipeline upstream tersedia di
 [`examples/gitlab_ci/.gitlab-ci.yml`](https://github.com/alibaba/open-code-review/blob/main/examples/gitlab_ci/.gitlab-ci.yml).
-
-### Cara kerja {#what-it-does-2}
-
-- Berjalan pada peristiwa `merge_requests` (semua peristiwa MR, termasuk pembuatan, pembaruan, dan pembukaan kembali).
-- Berjalan pada image `node:24.22.1-trixie`, memasang OCR, mengonfigurasikannya lewat `ocr config set`, lalu menjalankan perintah utama dalam mode diff MR.
-- Mengurai hasil JSON dengan skrip Python yang tertanam dalam pipeline dan mengirim setiap temuan sebagai GitLab Discussion sebaris pada diff. Skrip memakai endpoint `versions` MR untuk menentukan `base_sha` / `start_sha` / `head_sha` agar penempatan komentar akurat. Komentar yang tidak dapat dikirim sebaris dikirim sebagai catatan MR biasa, dan pekerjaan diakhiri dengan catatan ringkasan.
 
 ### Pemasangan {#install-2}
 
@@ -319,7 +281,19 @@ Atur di **Settings → CI/CD → Variables**.
 
 > **Kiat memberi nama bot.** Untuk Project Access Token dan Group Access Token, **nama** tokenlah yang muncul di samping diskusi MR. Menamai token `OpenCodeReview Bot` adalah cara cepat untuk memberi peninjau identitas khusus tanpa pengaturan tambahan. Ini praktis jika Anda tidak memerlukan akun layanan yang lebih permanen seperti yang dijelaskan di [Mengirim komentar dengan identitas akun layanan](#post-under-a-service-account-identity).
 
+<details>
+<summary>Cara kerja</summary>
+
+- Berjalan pada peristiwa `merge_requests` (semua peristiwa MR, termasuk pembuatan, pembaruan, dan pembukaan kembali).
+- Berjalan pada image `node:24.22.1-trixie`, memasang OCR, mengonfigurasikannya lewat `ocr config set`, lalu menjalankan perintah utama dalam mode diff MR.
+- Mengurai hasil JSON dengan skrip Python yang tertanam dalam pipeline dan mengirim setiap temuan sebagai GitLab Discussion sebaris pada diff. Skrip memakai endpoint `versions` MR untuk menentukan `base_sha` / `start_sha` / `head_sha` agar penempatan komentar akurat. Komentar yang tidak dapat dikirim sebaris dikirim sebagai catatan MR biasa, dan pekerjaan diakhiri dengan catatan ringkasan.
+
+</details>
+
 ### Penyesuaian {#customization-2}
+
+<details>
+<summary>Penyesuaian</summary>
 
 Ubah `.gitlab-ci.yml` yang baru Anda salin untuk menerapkan penyesuaian di bagian ini.
 
@@ -410,6 +384,8 @@ Secara default, diskusi tinjauan muncul atas nama pengguna pemilik `GITLAB_API_T
 
 Diskusi sekarang dikirim atas nama akun layanan, bukan atas nama pengguna yang awalnya membuat token.
 
+</details>
+
 ### Pemecahan masalah {#troubleshooting-2}
 
 | Gejala | Penyebab atau solusi |
@@ -427,7 +403,35 @@ script:
   - cat /tmp/ocr-stderr.log
 ```
 
+## Cara kerja integrasi CI/CD {#how-ci-cd-integration-works}
+
+<details>
+<summary>Cara kerja integrasi CI/CD</summary>
+
+Contoh GitHub Actions dan GitLab CI di bawah menerapkan pola yang sama.
+
+1. **Picu pekerjaan dari peristiwa PR atau MR.** Pekerjaan dimulai saat pull request dibuat, merge request diperbarui, atau seseorang menulis komentar `/open-code-review` untuk menjalankannya secara manual.
+2. **Pasang `ocr` di runner**, biasanya dengan `npm install -g @alibaba-group/open-code-review`. Runner bersifat sementara, jadi pemasangan dilakukan setiap kali pekerjaan dijalankan.
+3. **Konfigurasikan LLM** dari secret CI dengan `ocr config set` (endpoint, token, model). Runner tidak memiliki `~/.opencodereview` yang tersimpan untuk digunakan sebagai cadangan.
+4. **Jalankan peninjauan dalam mode rentang** dengan keluaran yang dapat dibaca program. Stdout hanya memuat hasil JSON.
+
+   ```bash
+   ocr review \
+     --from "origin/<base-branch>" \
+     --to "origin/<head-branch>" \
+     --format json \
+     --audience agent
+   ```
+
+   `--format json` menghasilkan data yang dapat diurai. `--audience agent`
+   menyembunyikan baris progres. Lihat [Keluaran JSON](../cli-reference/#json) untuk mengetahui struktur yang digunakan semua contoh.
+5. **Urai JSON** dan periksa setiap elemen di `comments[]`.
+6. **Kirim komentar kembali** ke PR atau MR melalui API peninjauan platform. Temuan tanpa informasi baris yang valid, seperti temuan di tingkat berkas, digabungkan ke komentar ringkasan dan tidak dikirim sebagai komentar sebaris. Jika API untuk mengirim komentar sebaris secara sekaligus menolak permintaan, tahap pengiriman juga dapat menggunakan komentar ringkasan biasa.
+
+Ada dua jenis kredensial yang selalu diperlukan. OCR memakai **kredensial LLM** untuk menghasilkan temuan. Tahap pengiriman komentar memakai **token dengan akses tulis ke PR atau MR**. Contoh GitHub memperoleh token tersebut secara otomatis melalui `GITHUB_TOKEN`. GitLab menyarankan `GITLAB_API_TOKEN` yang disetel secara eksplisit. Untuk MR dari fork, token bawaan `CI_JOB_TOKEN` digunakan sebagai cadangan dan bisa mengirim diskusi melalui `/discussions`. Gunakan token khusus agar proses lebih andal.
+
+</details>
+
 ## Lihat juga {#see-also}
 
-- [Referensi CLI](../cli-reference/#json) — struktur keluaran JSON yang dibaca kedua pipeline, berguna jika Anda menulis skrip CI sendiri.
-- [Konfigurasi](../../configuration/) — semua variabel lingkungan dan kunci konfigurasi yang dikenali OCR.
+[Referensi CLI](../cli-reference/) · [Konfigurasi Model](../configuration/) · [Konfigurasi Lanjutan](../advanced-configuration/)

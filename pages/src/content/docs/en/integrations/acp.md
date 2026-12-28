@@ -1,7 +1,5 @@
 ---
 title: ACP
-sidebar:
-  order: 6
 ---
 
 **Experimental feature:** The ACP adapter is currently unstable and is only supported when compiled locally from source. Update the source and rebuild when upgrading.
@@ -16,16 +14,12 @@ The adapter and OCR CLI are built separately. The instructions below use a local
 
 ## Build and connect your client {#build-and-connect-your-client}
 
-Run from the repository root:
-
 ```bash
 make -C acp build
 command -v ocr
 ```
 
-The build output is `dist/ocr-acp`. Put the absolute path printed by `command -v ocr` in `--ocr-binary` below.
-
-Add the following configuration to the client's Agent settings. Replace every `/absolute/path` placeholder and the parser model values with your own settings:
+Add the adapter to the client and replace both paths with absolute paths. Slash commands do not need a separate parser model.
 
 ```json
 {
@@ -36,19 +30,11 @@ Add the following configuration to the client's Agent settings. Replace every `/
       "args": [
         "--ocr-binary",
         "/absolute/path/ocr"
-      ],
-      "env": {
-        "OCR_ACP_PARSER_PROVIDER": "anthropic",
-        "OCR_ACP_PARSER_MODEL": "deepseek-flash",
-        "OCR_ACP_PARSER_BASE_URL": "https://your-gateway.example",
-        "OCR_ACP_PARSER_API_KEY": "YOUR_PARSER_API_KEY"
-      }
+      ]
     }
   }
 }
 ```
-
-Field names vary by client; consult its ACP configuration guide.
 
 ## Run a review or scan {#run-a-review-or-scan}
 
@@ -77,6 +63,18 @@ The adapter accepts only the documented CLI options:
 - Scan: `--path`, `--batch`, `--no-plan`, `--no-dedup`, `--no-summary`, `--background`.
 
 `/review` does not support `--staged`. Conversation commands also reject output options such as `--format` and `--audience`, and override options such as `--repo`, `--model`, and `--provider`. Configure the review model through OCR itself.
+
+## Read results and cancel work {#read-results-and-cancel-work}
+
+Progress uses the OCR CLI's existing logs and final JSON. It shows the latest reported activity and total elapsed time, without inferring file-group stages, stage durations, or model-wait time.
+
+A single **OCR review** or **OCR scan** entry shows progress and locally measured runtime. Expand it to see **Command:**, the working directory, and bounded plain-text logs. Diagnostics remain in the details and do not replace the progress title; commands and logs are not repeated in the conversation body. The client controls the initial expansion state.
+
+The final report first shows completion status, file and finding counts, and the severity distribution. Each finding has a numbered heading with severity and file location, followed by its category, explanation, and a language-tagged code block. Suggested fixes are clearly marked as unapplied. Findings appear only once. Valid locations link to files; missing files, invalid line numbers, and paths outside the working root remain plain text. Exact rendering and click behavior depend on the client version.
+
+Partial-failure details and budget-limit notices are retained. The report footer shows available cumulative tokens and OCR-reported runtime. Execution details also show OCR's tool-call count and input, output, and cached tokens when available. Missing data is omitted. The live timer measures local execution and may differ from OCR's reported runtime; token totals include all model requests, not only newly generated answer tokens.
+
+Use the client's cancel control to stop a request. The adapter cancels the task and waits for managed processes to clean up. To limit the whole turn, including parsing, add `"--turn-timeout", "10m"` to the Agent's `args` array. The default is `0` (no whole-turn limit); parser requests have their own 15-second default. After a timeout the adapter asks you to retry.
 
 ## Enable natural-language requests {#enable-natural-language-requests}
 
@@ -126,18 +124,6 @@ Scan internal/agent for potential issues.
 When a request is ambiguous, answer the clarification before execution. The model is instructed to ask and explain in your language; fixed validation messages and report labels remain in English. Slash commands continue to work when the parser is unavailable. Incomplete parser configuration produces a clear startup error.
 
 The phrase “latest checked-out commit” maps to `/review --commit HEAD`. A session keeps one pending clarification request. Compatible known fields can accumulate across clarifications, and an explicit new value replaces the old one; fields from another review type are not mixed in. Completion or cancellation clears the state, which is not restored across sessions.
-
-## Read results and cancel work {#read-results-and-cancel-work}
-
-Progress uses the OCR CLI's existing logs and final JSON. It shows the latest reported activity and total elapsed time, without inferring file-group stages, stage durations, or model-wait time.
-
-A single **OCR review** or **OCR scan** entry shows progress and locally measured runtime. Expand it to see **Command:**, the working directory, and bounded plain-text logs. Diagnostics remain in the details and do not replace the progress title; commands and logs are not repeated in the conversation body. The client controls the initial expansion state.
-
-The final report first shows completion status, file and finding counts, and the severity distribution. Each finding has a numbered heading with severity and file location, followed by its category, explanation, and a language-tagged code block. Suggested fixes are clearly marked as unapplied. Findings appear only once. Valid locations link to files; missing files, invalid line numbers, and paths outside the working root remain plain text. Exact rendering and click behavior depend on the client version.
-
-Partial-failure details and budget-limit notices are retained. The report footer shows available cumulative tokens and OCR-reported runtime. Execution details also show OCR's tool-call count and input, output, and cached tokens when available. Missing data is omitted. The live timer measures local execution and may differ from OCR's reported runtime; token totals include all model requests, not only newly generated answer tokens.
-
-Use the client's cancel control to stop a request. The adapter cancels the task and waits for managed processes to clean up. To limit the whole turn, including parsing, add `"--turn-timeout", "10m"` to the Agent's `args` array. The default is `0` (no whole-turn limit); parser requests have their own 15-second default. After a timeout the adapter asks you to retry.
 
 ## Troubleshooting {#troubleshooting}
 

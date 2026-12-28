@@ -10,19 +10,21 @@ OpenCodeReview는 OpenAI 공개 Responses API를 통해 자격이 있는 ChatGPT
 
 ```bash
 ocr auth login --provider chatgpt
-ocr auth status --provider chatgpt
-ocr llm models
 ocr config set provider chatgpt
-ocr config set providers.chatgpt.model gpt-6-luna
-ocr config set providers.chatgpt.extra_body '{"reasoning":{"effort":"low"}}'
 ocr llm test
 ```
 
-OAuth 등록은 OpenID Connect 및 OpenAI 범위를 모두 요청합니다. `openid`는 신원을 확인하고, `profile` 및 `email`은 계정 정보를 제공하며, `offline_access`는 갱신 토큰을 통한 오프라인 갱신에 사용됩니다. `resource.invoke`는 리소스 호출 권한이고 `chatgpt.tokens.use.direct`는 ChatGPT 요금제 사용량을 직접 사용하기 위한 권한입니다. 최초 등록 요청에는 `agent_name_hint=OpenCodeReview`가 포함됩니다. 커넥터 권한을 요청하지 않으며 Codex CLI 클라이언트 등록을 재사용하지 않습니다. 문서화된 흐름에 필요한 범위만 요청하며 임의 권한은 요청하지 않습니다.
+<details>
+<summary>ocr llm models · extra_body</summary>
 
-첫 로그인 때 OpenAI가 클라이언트 등록을 발급하며 해당 계정에 보관합니다. 앱의 실제 이름을 최초 등록 힌트로 보내며 설치 간 같은 이름을 사용하고 재로그인 때는 생략합니다. 이 로컬 설치에 연결된 안정적이고 식별 불가능한 `ext_agent_host_id`를 로그인할 때마다 보내며, 같은 설치에는 같은 호스트 ID를 사용합니다.
+```bash
+ocr llm models
+ocr config set providers.chatgpt.model <model-slug>
+```
 
-인증마다 새 state, nonce, PKCE 값을 생성합니다. 코드를 교환하기 전에 callback state를 확인합니다. issuer의 RSA JWKS로 ID 토큰 서명을 검증하고 issuer, audience, subject, 유효 기간, nonce를 확인한 뒤에만 신원과 허용 범위를 신뢰합니다.
+계정별 목록에 없는 모델도 명시하면 전송됩니다. `extra_body`는 `reasoning`, `text`, `prompt_cache_key`만 받으며 엔드포인트, 프로토콜, 자격 증명 재정의는 거부됩니다.
+
+</details>
 
 모델 목록은 현재 계정에서 볼 수 있는 제안과 표시 이름을 서버 순서로 보여줍니다. 모델을 설정하지 않으면 provider가 목록에서 첫 번째로 표시되는 모델을 선택합니다. 명시적으로 설정한 모델 또는 `--model` slug는 목록에 없어도 그대로 OpenAI에 전송됩니다. 계정에서 모델을 사용할 수 있는지는 OpenAI가 결정합니다. 이 provider에는 컴파일된 모델 제한이나 별칭이 없습니다.
 
@@ -81,3 +83,14 @@ ocr auth login --provider chatgpt --account <saved-client-id>
 현재 요구 사항은 OpenAI의 [오픈 소스 SIWC 개요](https://developers.openai.com/siwc/token-sharing-open-source), [로그인 계약](https://developers.openai.com/siwc/token-sharing-open-source/sign-in), [미리보기 제한](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations)을 참조하세요.
 
 `ocr auth` 및 `ocr llm models` 명령은 [CLI 레퍼런스](../cli-reference/)를, provider 설정은 [구성 안내](../configuration/)를 참조하세요.
+
+<details>
+<summary>OAuth / OpenID Connect</summary>
+
+OAuth 등록은 OpenID Connect 및 OpenAI 범위를 모두 요청합니다. `openid`는 신원을 확인하고, `profile` 및 `email`은 계정 정보를 제공하며, `offline_access`는 갱신 토큰을 통한 오프라인 갱신에 사용됩니다. `resource.invoke`는 리소스 호출 권한이고 `chatgpt.tokens.use.direct`는 ChatGPT 요금제 사용량을 직접 사용하기 위한 권한입니다. 최초 등록 요청에는 `agent_name_hint=OpenCodeReview`가 포함됩니다. 커넥터 권한을 요청하지 않으며 Codex CLI 클라이언트 등록을 재사용하지 않습니다. 문서화된 흐름에 필요한 범위만 요청하며 임의 권한은 요청하지 않습니다.
+
+첫 로그인 때 OpenAI가 클라이언트 등록을 발급하며 해당 계정에 보관합니다. 앱의 실제 이름을 최초 등록 힌트로 보내며 설치 간 같은 이름을 사용하고 재로그인 때는 생략합니다. 이 로컬 설치에 연결된 안정적이고 식별 불가능한 `ext_agent_host_id`를 로그인할 때마다 보내며, 같은 설치에는 같은 호스트 ID를 사용합니다.
+
+인증마다 새 state, nonce, PKCE 값을 생성합니다. 코드를 교환하기 전에 callback state를 확인합니다. issuer의 RSA JWKS로 ID 토큰 서명을 검증하고 issuer, audience, subject, 유효 기간, nonce를 확인한 뒤에만 신원과 허용 범위를 신뢰합니다.
+
+</details>

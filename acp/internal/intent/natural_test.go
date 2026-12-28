@@ -543,3 +543,67 @@ func TestNaturalRequestShape(t *testing.T) {
 		t.Fatalf("user prompt missing pending explanation: %q", req.User)
 	}
 }
+
+func TestNaturalReviewEncodedAsJSONString(t *testing.T) {
+	tests := []struct {
+		name  string
+		reply string
+		want  []string
+	}{
+		{
+			"workspace string with extra",
+			`{"action":"review","review":"{\"type\": \"workspace\"}","extra":["--no-filter"]}`,
+			[]string{"review", "--no-filter", "--format", "json", "--audience", "human", "--color", "never"},
+		},
+		{
+			"encoded workspace with JSON whitespace",
+			`{"action":"review","review":" \t{\"type\":\"workspace\"}\r\n"}`,
+			[]string{"review", "--format", "json", "--audience", "human", "--color", "never"},
+		},
+		{
+			"range string",
+			`{"action":"review","review":"{\"type\":\"range\",\"from\":\"main\",\"to\":\"feature\"}"}`,
+			[]string{"review", "--from", "main", "--to", "feature", "--format", "json", "--audience", "human", "--color", "never"},
+		},
+		{
+			"commit string",
+			`{"action":"review","review":"{\"type\":\"commit\",\"commit\":\"HEAD\"}"}`,
+			[]string{"review", "--commit", "HEAD", "--format", "json", "--audience", "human", "--color", "never"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			p := newTestParser(&fakeLLM{call: intentCall(t, tt.reply)}, nil)
+			r, err := p.Parse(context.Background(), "a natural language request", NewState())
+			if err != nil {
+				t.Fatalf("Parse: %v", err)
+			}
+			if got := requireIntent(t, r); !equalArgs(got, tt.want) {
+				t.Fatalf("argv = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestNaturalReviewStringStaysStrict(t *testing.T) {
+	replies := []string{
+		`{"action":"scan","scan":{},"review":"null"}`,
+		`{"action":"clarify","question":"Confirm?","scan":{"paths":["a.go"]},"review":"null"}`,
+		`{"action":"review","review":"\u00a0{\"type\":\"workspace\"}"}`,
+		`{"action":"review","review":"{\"type\":\"workspace\"}\u000b"}`,
+		`{"action":"review","review":"\"{\\\"type\\\":\\\"workspace\\\"}\""}`,
+		`{"action":"review","review":"{\"type\":\"workspace\",\"bogus\":1}"}`,
+		`{"action":"review","review":"{\"type\":\"workspace\"} trailing"}`,
+		`{"action":"review","review":"{\"type\":\"workspace\"}{\"x\":1}"}`,
+		`{"action":"review","review":"sideways"}`,
+		`{"action":"review","review":"{\"type\":\"sideways\"}"}`,
+	}
+	for i, reply := range replies {
+		p := newTestParser(&fakeLLM{call: intentCall(t, reply)}, nil)
+		r, err := p.Parse(context.Background(), "x", NewState())
+		if err != nil {
+			t.Fatalf("case %d Parse: %v", i, err)
+		}
+		requireReject(t, r)
+	}
+}

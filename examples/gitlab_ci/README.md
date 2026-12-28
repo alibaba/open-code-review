@@ -128,11 +128,16 @@ The posting script implements the same publication behaviors as the GitHub Actio
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `OCR_STICKY_SUMMARY` | `true` | Update the summary note in place across runs (find-by-marker then `PUT /notes/:id`). Set `false` to post a fresh note each run. |
-| `OCR_INCREMENTAL` | `false` | Skip comments whose line range overlaps a prior bot discussion on the same path (so re-runs only append new findings). Uses an IoU threshold for multi-line spans. |
-| `OCR_INCREMENTAL_OVERLAP_THRESHOLD` | `0.6` | IoU (0–1) above which two multi-line comments are considered the same. Single-line comments match only on the exact same line; a single-line and multi-line comment never match. |
+| `OCR_INCREMENTAL` | `false` | Skip comments whose line range overlaps a prior bot discussion on the same path. |
+| `OCR_INCREMENTAL_OVERLAP_MODE` | `legacy` | In `legacy` mode, single lines match only the same single line, and two multi-line ranges must exceed the overlap threshold. In `inclusive_iou` mode, any two ranges match when their overlap meets or exceeds the threshold. |
+| `OCR_INCREMENTAL_OVERLAP_THRESHOLD` | `0.6` | Intersection over union (IoU) of the line ranges, counting both endpoints. The threshold must be greater than 0 and at most 1. |
 | `OCR_ROUTE_SEVERITY_BELOW` | _(empty)_ | Route findings whose severity is at-or-below this level to the summary note instead of posting them inline (e.g. `low` keeps only critical/high/medium inline). Unknown severities never match (fail-open). |
 | `OCR_ROUTE_CATEGORIES` | _(empty)_ | Comma-separated categories to route to the summary (e.g. `style,documentation`). Routed findings never enter the inline write path, so they cannot be double-posted on retry. |
 | `OCR_FAIL_ON_SEVERITY` | _(empty)_ | Fail the CI job (non-zero exit) when any comment's severity is at-or-above this level (e.g. `critical`). The summary note is still posted before the job fails, so visibility is preserved. |
+
+For example, line 28 and lines 26–28 share one of three lines (IoU = 1/3).
+With `OCR_INCREMENTAL=true` and `OCR_INCREMENTAL_OVERLAP_MODE=inclusive_iou`,
+`OCR_INCREMENTAL_OVERLAP_THRESHOLD=0.1` skips the repeat. The default threshold of `0.6` still posts it.
 
 Additional behaviors ported from the GitHub Action (always on, no variable):
 

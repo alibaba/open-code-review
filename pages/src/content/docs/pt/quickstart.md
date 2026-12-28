@@ -1,100 +1,90 @@
 ---
 title: Início rápido
-sidebar:
-  order: 3
 ---
 
-Faça sua primeira revisão de código em poucos minutos.
+Faça sua primeira revisão de código em um repositório Git. Os dois caminhos usam Git 2.41+ e a CLI `ocr`.
 
-## Pré-requisitos {#prerequisites}
+<!-- agent -->
 
-- **Git ≥ 2.41**
-- **Node.js ≥ 18**
-- **Chave de API de um LLM** (dispensável se você usar o [Modo de delegação](../integrations/delegate/))
+## 1. Instale as skills {#install-skills}
 
-## Passo 1: instale a CLI {#step-1-install-the-cli}
+No projeto, selecione seu agente (Claude Code, Codex, Cursor etc.) e as skills abaixo.
+
+```bash
+npx skills add alibaba/open-code-review
+```
+
+Se faltar `ocr`, o agente pode instalá-lo com permissão. Instalação manual: [Instalação](../installation/).
+
+## 2. Escolha quem fará a revisão {#choose-mode}
+
+- **Modo nativo (recomendado)** `open-code-review` — O agente especializado do OCR executa a revisão completa, incluindo a localização dos problemas e a verificação dos achados. Antes de começar, configure o modelo com `ocr config provider` no terminal.
+- **Modo de delegação** `open-code-review-delegate` — Usa o modelo e a cota do agente, sem credenciais separadas para o OCR.
+
+## 3. Peça a revisão ao agente {#ask-agent}
+
+Envie uma das mensagens abaixo ao agente. No modo de delegação, troque `open-code-review` por `open-code-review-delegate`.
+
+**Revisar alterações locais**
+
+```text
+Use open-code-review para revisar minhas alterações locais.
+```
+
+**Revisar um PR do GitHub**
+
+Substitua o endereço de exemplo pelo link completo do PR. Para revisar PRs, autentique-se na GitHub CLI (`gh`). O modo nativo também requer Python 3.
+
+```text
+Use open-code-review para revisar este PR: https://github.com/alibaba/open-code-review/pull/2471
+```
+
+No relatório do agente, confira os arquivos revisados, os problemas e o que não foi possível verificar.
+
+[Agentes de código](../integrations/coding-agents/) · [Modo de delegação](../integrations/delegate/) · [FAQ](../faq/)
+
+<!-- cli -->
+
+## 1. Instale a CLI {#step-1-install-the-cli}
 
 ```bash
 npm install -g @alibaba-group/open-code-review
 ```
 
-```bash
-ocr version
-```
+Este comando requer Node.js. Outras opções: [Instalação](../installation/).
 
-> Veja [Instalação](../installation/) para outros métodos.
-
-## Passo 2: configure um LLM {#step-2-configure-an-llm}
-
-> Se você usa o [Modo de delegação](../integrations/delegate/) (por exemplo, rodando dentro do Claude Code), o agente hospedeiro fornece o modelo: pule para o Passo 4.
+## 2. Conecte um modelo {#step-2-configure-an-llm}
 
 ```bash
 ocr config provider
 ```
 
-Ele permite escolher um provedor nativo ou personalizado, informar uma chave de API e selecionar um modelo, salva tudo no arquivo de configuração e depois executa `ocr llm test` uma vez para verificar o endpoint. Para trocar de modelo depois:
+Escolha o provedor, autentique-se e selecione o modelo. O OCR testa a conexão automaticamente.
+
+## 3. Inicie uma revisão {#step-4-run-your-first-review}
+
+Escolha um comando de acordo com o que deseja revisar. O OCR envia as alterações e o código relevante ao provedor.
 
 ```bash
-ocr config model
+ocr review  # Revisar alterações ainda não comitadas
 ```
-
-### Alternativa: comando não interativo {#alternative-non-interactive-command}
-
-No CI ou em um ambiente sem TUI, grave a mesma configuração diretamente com `ocr config set`:
 
 ```bash
-ocr config set provider                    anthropic
-ocr config set model                       claude-opus-5-5
-ocr config set providers.anthropic.api_key sk-ant-xxxxxxxxxx
+ocr review --commit HEAD  # Revisar o último commit
 ```
-
-## Passo 3: teste a conectividade {#step-3-test-connectivity}
 
 ```bash
-ocr llm test
+ocr review --from main  # Revisar os commits da branch atual desde a divergência de main
 ```
 
-Se aparecer um erro como `no valid LLM endpoint configured`, revise a configuração do Passo 2. Um 401 / 403 significa que o token está errado ou expirou.
+Acrescente `--preview` ao comando escolhido para conferir o escopo sem chamar o modelo, por exemplo, `ocr review --preview`.
 
-## Passo 4: faça sua primeira revisão {#step-4-run-your-first-review}
+Confira o arquivo, as linhas e o resumo. Exemplo:
 
-Entre em qualquer repositório Git e execute:
-
-```bash
-cd path/to/your-repo
-
-# Workspace mode — reviews staged + unstaged + untracked changes (default)
-ocr review
-
-# Branch range — reviews feature-branch's changes since it diverged from main (merge-base mode)
-ocr review --from main --to feature-branch
-
-# Single commit — reviews the diff that commit introduced
-ocr review --commit abc123
+```text
+─── src/checkout.ts:24 ───
+An empty cart passes this check.
+[ocr] Summary: 1 file(s) reviewed, 1 comment(s), ...
 ```
 
-> Veja a [Referência da CLI](../cli-reference/) para a lista completa de flags do `ocr review` (ajuste de concorrência, formato de saída, modo de público, contexto de requisitos e mais) e todos os outros subcomandos.
-
-### Quer ver antes o que seria revisado? {#want-to-see-what-would-be-reviewed-first}
-
-```bash
-ocr review --preview              # workspace
-ocr review -c abc123 --preview    # commit
-```
-
-### Saída em JSON para sistemas {#json-output-for-systems}
-
-O `--audience agent` desativa a interface de progresso voltada a pessoas, então a única coisa no stdout é o JSON / resumo final: exatamente o que um agente ou script de CI precisa.
-
-```bash
-ocr review --format json --audience agent > review.json
-```
-
-## Veja também {#see-also}
-
-- [Instalação](../installation/): todos os métodos de instalação e o diretório de estado do OCR.
-- [Configuração](../configuration/): todas as variáveis de ambiente, chaves de configuração e provedores nativos.
-- [Referência da CLI](../cli-reference/): todos os subcomandos, flags e modos de saída.
-- [Regras de revisão](../review-rules/): personalize o que é revisado.
-- [Integrações](../integrations/coding-agents/) — configure o OCR no seu agente de código ou use o [guia de CI/CD](../integrations/ci/).
-- [FAQ](../faq/): erros conhecidos e como resolvê-los.
+[Revisão de código](../review/) · [Varredura de arquivos](../scan/) · [Visualizador de sessões](../viewer/) · [FAQ](../faq/)

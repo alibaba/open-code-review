@@ -6,23 +6,25 @@ OpenCodeReview dapat menggunakan kuota paket ChatGPT yang memenuhi syarat melalu
 
 Penyedia `chatgpt` menggunakan alur Masuk dengan ChatGPT yang didokumentasikan. Alur ini menjadi default untuk `ocr auth login`, `status`, dan `logout`. Anda tetap dapat menentukan `--provider chatgpt` secara eksplisit.
 
-Alur OAuth meminta seluruh cakupan izin yang didokumentasikan oleh OpenID Connect dan OpenAI. `openid` memverifikasi identitas. `profile` dan `email` menyediakan klaim akun. `offline_access` memungkinkan penggunaan token penyegaran untuk memperbarui token akses saat Anda tidak aktif. `resource.invoke` mengizinkan pemanggilan sumber daya, sedangkan `chatgpt.tokens.use.direct` mengizinkan penggunaan langsung kuota paket ChatGPT. Pendaftaran dinamis pertama menyertakan `agent_name_hint=OpenCodeReview`. Alur ini tidak meminta izin konektor dan tidak menggunakan kembali pendaftaran klien Codex CLI. Cakupan yang diminta terbatas pada daftar resmi tersebut.
-
-OpenAI menerbitkan pendaftaran klien saat Anda pertama kali masuk. OpenCodeReview menyimpan pendaftaran itu secara lokal untuk akun tersebut. Aplikasi mengirimkan nama aslinya sebagai petunjuk saat pendaftaran awal, menggunakan nama yang sama di setiap instalasi, dan tidak mengirimkan petunjuk itu saat Anda masuk kembali. Setiap kali Anda masuk, aplikasi juga mengirimkan `ext_agent_host_id` yang stabil dan tidak mengungkap detail instalasi lokal. Instalasi yang sama selalu menggunakan ID host yang sama.
-
-Otorisasi menggunakan nilai state, nonce, dan PKCE yang baru. Nilai state pada callback diperiksa sebelum kode ditukarkan. Tanda tangan token ID diverifikasi dengan JWKS RSA milik penerbit. Penerbit, audiens, subjek, masa berlaku, dan nonce divalidasi sebelum identitas atau cakupan izin yang dikembalikan digunakan.
-
 ## Masuk dan pilih model {#sign-in-and-select-a-model}
 
 ```bash
 ocr auth login --provider chatgpt
-ocr auth status --provider chatgpt
-ocr llm models
 ocr config set provider chatgpt
-ocr config set providers.chatgpt.model gpt-6-luna
-ocr config set providers.chatgpt.extra_body '{"reasoning":{"effort":"low"}}'
 ocr llm test
 ```
+
+<details>
+<summary>ocr llm models · extra_body</summary>
+
+```bash
+ocr llm models
+ocr config set providers.chatgpt.model <model-slug>
+```
+
+Penyedia menerima model yang ditetapkan secara eksplisit meski tidak tercantum di katalog akun. Kolom `extra_body` yang diterima adalah `reasoning`, `text`, dan `prompt_cache_key`. Penggantian endpoint, protokol, dan kredensial ditolak.
+
+</details>
 
 Perintah katalog menampilkan saran model dan nama tampilannya untuk akun Anda, sesuai urutan dari server. Jika Anda belum mengonfigurasi model, penyedia memilih model pertama yang tampil dalam daftar. Slug model yang ditetapkan dalam konfigurasi atau melalui `--model` dikirim apa adanya ke OpenAI, sekalipun tidak tercantum dalam katalog. OpenAI menentukan apakah akun yang dipilih dapat menggunakan model tersebut. OpenCodeReview tidak menanamkan batasan model atau alias untuk penyedia ini.
 
@@ -83,3 +85,14 @@ Kolom permintaan pratinjau dibatasi pada yang didukung OpenAI. `extra_body` mene
 Lihat [ikhtisar SIWC untuk sumber terbuka](https://developers.openai.com/siwc/token-sharing-open-source), [kontrak proses masuk](https://developers.openai.com/siwc/token-sharing-open-source/sign-in), dan [batasan pratinjau](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations) dari OpenAI untuk mengetahui persyaratan terbaru.
 
 Lihat [Referensi CLI](../cli-reference/) untuk perintah `ocr auth` dan `ocr llm models` serta [Konfigurasi](../configuration/) untuk pengaturan penyedia.
+
+<details>
+<summary>OAuth / OpenID Connect</summary>
+
+Alur OAuth meminta seluruh cakupan izin yang didokumentasikan oleh OpenID Connect dan OpenAI. `openid` memverifikasi identitas. `profile` dan `email` menyediakan klaim akun. `offline_access` memungkinkan penggunaan token penyegaran untuk memperbarui token akses saat Anda tidak aktif. `resource.invoke` mengizinkan pemanggilan sumber daya, sedangkan `chatgpt.tokens.use.direct` mengizinkan penggunaan langsung kuota paket ChatGPT. Pendaftaran dinamis pertama menyertakan `agent_name_hint=OpenCodeReview`. Alur ini tidak meminta izin konektor dan tidak menggunakan kembali pendaftaran klien Codex CLI. Cakupan yang diminta terbatas pada daftar resmi tersebut.
+
+OpenAI menerbitkan pendaftaran klien saat Anda pertama kali masuk. OpenCodeReview menyimpan pendaftaran itu secara lokal untuk akun tersebut. Aplikasi mengirimkan nama aslinya sebagai petunjuk saat pendaftaran awal, menggunakan nama yang sama di setiap instalasi, dan tidak mengirimkan petunjuk itu saat Anda masuk kembali. Setiap kali Anda masuk, aplikasi juga mengirimkan `ext_agent_host_id` yang stabil dan tidak mengungkap detail instalasi lokal. Instalasi yang sama selalu menggunakan ID host yang sama.
+
+Otorisasi menggunakan nilai state, nonce, dan PKCE yang baru. Nilai state pada callback diperiksa sebelum kode ditukarkan. Tanda tangan token ID diverifikasi dengan JWKS RSA milik penerbit. Penerbit, audiens, subjek, masa berlaku, dan nonce divalidasi sebelum identitas atau cakupan izin yang dikembalikan digunakan.
+
+</details>

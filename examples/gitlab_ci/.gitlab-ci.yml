@@ -49,7 +49,8 @@
 # Optional CI/CD Variables (publication behavior, aligned with the GitHub Action):
 #   OCR_STICKY_SUMMARY            - "true" updates the summary note in place across runs (default: true)
 #   OCR_INCREMENTAL              - "true" skips comments whose line range overlaps prior bot discussions (default: false)
-#   OCR_INCREMENTAL_OVERLAP_THRESHOLD - IoU threshold (0-1) for multi-line overlap (default: 0.6)
+#   OCR_INCREMENTAL_OVERLAP_MODE - "legacy" (default) or "inclusive_iou" to compare all line ranges
+#   OCR_INCREMENTAL_OVERLAP_THRESHOLD - IoU threshold in (0, 1] for incremental matching (default: 0.6)
 #   OCR_ROUTE_SEVERITY_BELOW     - route findings at/below this severity to the summary note (e.g. "low")
 #   OCR_ROUTE_CATEGORIES         - comma-separated categories to route to the summary (e.g. "style,documentation")
 #   OCR_FAIL_ON_SEVERITY         - fail the CI job when a comment's severity is at/above this level (e.g. "critical")

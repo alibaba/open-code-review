@@ -1,10 +1,10 @@
 ---
-title: Katkıda bulunma
-sidebar:
-  order: 13
+title: Katkı kılavuzu
 ---
 
 OCR, Apache-2.0 lisanslı açık kaynak bir projedir. Hata bildirimleri, belge düzeltmeleri ve kod katkıları memnuniyetle karşılanır. Bu sayfa kısa bir özettir. Katkı kılavuzunun tamamı için [Türkçe çeviriye](https://github.com/alibaba/open-code-review/blob/main/docs/i18n/CONTRIBUTING.tr-TR.md) veya [İngilizce aslına](https://github.com/alibaba/open-code-review/blob/main/CONTRIBUTING.md) bakın.
+
+[Mimari](../architecture/) · [Yerleşik araçlar](../tools/)
 
 ## Katkı yolları {#ways-to-contribute}
 
@@ -213,8 +213,12 @@ Yeni glob desenini kural belgesine bağlamak için `internal/config/rules/system
 1. **Büyük değişikliklerde önce iş kaydı açın.** Yaklaşım üzerinde önceden uzlaşmak, kod incelemesinde uyuşmazlık fark etmekten iyidir.
 2. **PR başına tek mantıksal değişiklik.** İlişkisiz iki düzeltme için iki PR gönderin.
 3. **Testleri güncelleyin.** Davranış değişiklikleri test kapsamı gerektirir; `make test` geçmelidir.
-4. **Belgeleri güncelleyin.** Seçenekleri, yapılandırma anahtarlarını veya inceleme sürecini etkileyen değişikliklerde hem bu belge sitesini ([`docs/`](https://github.com/alibaba/open-code-review) içinde) hem ilgili satır içi yardımı güncelleyin.
+4. **Belgeleri güncelleyin.** Seçenekleri, yapılandırma anahtarlarını veya inceleme sürecini etkileyen değişikliklerde hem bu belge sitesini ([`pages/src/content/docs/`](https://github.com/alibaba/open-code-review/tree/main/pages/src/content/docs) içinde) hem ilgili satır içi yardımı güncelleyin.
 5. **PR şablonunu doldurun.** Bir maintainer genellikle birkaç iş günü içinde inceler.
+
+## Kullanım kılavuzu yazımı {#writing-guides}
+
+Görev, çalıştırılabilir örnek ve beklenen sonuçla başlayın. Seçenekler ve varsayılanları başvuruda, iç işleyişi katkı belgelerinde tutun. `pages/src/content/docs/` çevirilerini güncelleyip bağlantı verilen başlık kimliklerini koruyun.
 
 ## Daha hızlı PR incelemesi için ipuçları {#tips-for-faster-pr-reviews}
 
@@ -233,9 +237,3 @@ Proje Alibaba Open Source CLA gerektirir. İlk PR'da bot bağlantı gönderir; e
 ## İlk katkınız mı? {#first-contribution}
 
 [`good first issue`](https://github.com/alibaba/open-code-review/labels/good%20first%20issue) veya [`help wanted`](https://github.com/alibaba/open-code-review/labels/help%20wanted) etiketli kayıtlara bakın. Çoğu küçük ve bağımsızdır; başlamak için yeterli bağlam içerir.
-
-## Ayrıca bakın {#see-also}
-
-- [Mimari](../architecture/) — `internal/agent/` üzerinde çalışmadan önce gereken genel bakış.
-- [Araçlar](../tools/) — mevcut araçların yapısı.
-- [Türkçe katkı kılavuzunun tamamı](https://github.com/alibaba/open-code-review/blob/main/docs/i18n/CONTRIBUTING.tr-TR.md)

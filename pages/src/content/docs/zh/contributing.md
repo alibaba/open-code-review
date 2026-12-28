@@ -1,12 +1,12 @@
 ---
-title: 贡献
-sidebar:
-  order: 13
+title: 贡献指南
 ---
 
 OCR 是 Apache-2.0 许可下的开源项目。欢迎 bug 报告、文档修复与代码贡献。本页为
 快速参考；权威版本位于
 [`CONTRIBUTING.md`](https://github.com/alibaba/open-code-review/blob/main/CONTRIBUTING.md)。
+
+[系统架构](../architecture/) · [内置工具](../tools/)
 
 ## 贡献方式
 
@@ -235,8 +235,12 @@ benchmark 验证。外部业务上下文请使用 [MCP 服务器](../mcp/)。
 2. **每个 PR 一个逻辑变更。** 若有两个无关修复，提两个 PR。
 3. **更新测试。** 行为变更需测试覆盖——`make test` 必须通过。
 4. **更新文档。** 若变更影响参数、config key 或评审流水线，同时更新本文档站
-  （在 [`docs/`](https://github.com/alibaba/open-code-review)）与任何相关内联帮助。
+  （在 [`pages/src/content/docs/`](https://github.com/alibaba/open-code-review/tree/main/pages/src/content/docs)）与任何相关内联帮助。
 5. **填写 PR 模板。** 维护者会评审，通常几个工作日内。
+
+## 编写用户指南 {#writing-guides}
+
+先说明用户要完成的任务，给出可运行的示例和预期结果。参数和默认值放在参考手册，实现细节放在贡献者文档。同步更新 `pages/src/content/docs/` 中的所有译文，保留被链接的章节 ID。
 
 ## 让你的 PR 更快被处理
 
@@ -261,10 +265,3 @@ benchmark 验证。外部业务上下文请使用 [MCP 服务器](../mcp/)。
 [`good first issue`](https://github.com/alibaba/open-code-review/labels/good%20first%20issue)
 或 [`help wanted`](https://github.com/alibaba/open-code-review/labels/help%20wanted)
 的 issue。多数体量小且自包含，issue 描述里有足够上下文，便于上手。
-
-## 另见
-
-- [架构](../architecture/)——修改 `internal/agent/` 前你需要的心智模型。
-- [工具](../tools/)——现有工具长什么样。
-- 完整贡献指南：
-  [CONTRIBUTING.md](https://github.com/alibaba/open-code-review/blob/main/CONTRIBUTING.md)
