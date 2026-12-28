@@ -68,10 +68,10 @@ test('keeps a truncated diagnostic tail on a UTF-16 boundary', async () => {
   const subprocess = fakeSubprocess({ exitCode: 2, stderr: rocket + 'x'.repeat(399) })
   const health = await probeOcr({ ...baseOptions, subprocess })
   const marker = health.detail.lastIndexOf('...')
-  const payload = health.detail.slice(marker + 3)
-
   assert.equal(health.status, 'error')
   assert.ok(marker >= 0, 'truncation must be announced')
+  const payload = health.detail.slice(marker + 3)
+
   assert.equal(payload.startsWith('\uDE80'), false, 'truncation must not keep an isolated low surrogate')
   assert.equal(payload.startsWith('x'), true)
   assert.equal(payload.length, 399)
@@ -82,6 +82,7 @@ test('keeps a surrogate pair when the diagnostic cut lands on the high half', as
   const subprocess = fakeSubprocess({ exitCode: 2, stderr: 'x' + rocket + 'y'.repeat(398) })
   const health = await probeOcr({ ...baseOptions, subprocess })
   const marker = health.detail.lastIndexOf('...')
+  assert.ok(marker >= 0, 'truncation must be announced')
   const payload = health.detail.slice(marker + 3)
 
   assert.equal(payload.startsWith(rocket), true, 'a cut on a high surrogate must keep the pair')
