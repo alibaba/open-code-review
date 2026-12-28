@@ -1681,6 +1681,69 @@ function testComputeRetryDelayMs() {
       r = computeRetryDelayMs(makeErr("rate", 429, { "retry-after": "0x10" }), 0);
       assert.notStrictEqual(r.delayMs, 16000, "hex retry-after is not a seconds hint");
       assert.strictEqual(r.source, "exponential-backoff");
+
+      r = computeRetryDelayMs(makeErr("rate", 429, {
+        "retry-after": "Sunday, 06-Nov-94 08:49:37 GMT",
+      }), 0);
+      assert.strictEqual(r.source, "retry-after (HTTP-date)");
+      assert.strictEqual(r.delayMs, 0);
+
+      r = computeRetryDelayMs(makeErr("rate", 429, {
+        "retry-after": "Sun Nov  6 08:49:37 1994",
+      }), 0);
+      assert.strictEqual(r.source, "retry-after (HTTP-date)");
+      assert.strictEqual(r.delayMs, 0);
+
+      const future = new Date(Date.now() + 8000);
+      const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+      const rfc850Days = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+      const asctimeDays = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+      const pad = (n) => String(n).padStart(2, "0");
+      const rfc850 = `${rfc850Days[future.getUTCDay()]}, ${pad(future.getUTCDate())}-${months[future.getUTCMonth()]}-${String(future.getUTCFullYear()).slice(-2)} ${pad(future.getUTCHours())}:${pad(future.getUTCMinutes())}:${pad(future.getUTCSeconds())} GMT`;
+      r = computeRetryDelayMs(makeErr("rate", 429, { "retry-after": rfc850 }), 0);
+      assert.strictEqual(r.source, "retry-after (HTTP-date)");
+      assert.ok(r.delayMs > 0 && r.delayMs <= 8000, "future RFC 850 retry-after stays inside the 8s window");
+
+      const asctime = `${asctimeDays[future.getUTCDay()]} ${months[future.getUTCMonth()]} ${String(future.getUTCDate()).padStart(2, " ")} ${pad(future.getUTCHours())}:${pad(future.getUTCMinutes())}:${pad(future.getUTCSeconds())} ${future.getUTCFullYear()}`;
+      r = computeRetryDelayMs(makeErr("rate", 429, { "retry-after": asctime }), 0);
+      assert.strictEqual(r.source, "retry-after (HTTP-date)");
+      assert.ok(r.delayMs > 0 && r.delayMs <= 8000, "future asctime retry-after is interpreted as GMT");
+
+      r = computeRetryDelayMs(makeErr("rate", 429, {
+        "x-ratelimit-remaining": "0",
+        "x-ratelimit-reset": "Infinity",
+      }), 0);
+      assert.strictEqual(r.source, "exponential-backoff");
+      assert.ok(Number.isFinite(r.delayMs), "Infinity reset must not produce NaN delay");
+
+      r = computeRetryDelayMs(makeErr("rate", 429, {
+        "x-ratelimit-remaining": "0",
+        "x-ratelimit-reset": "9".repeat(400),
+      }), 0);
+      assert.strictEqual(r.source, "exponential-backoff");
+      assert.ok(Number.isFinite(r.delayMs), "overflowing reset must not produce NaN delay");
+
+      for (const badReset of ["0x10", "-1", ""]) {
+        r = computeRetryDelayMs(makeErr("rate", 429, {
+          "x-ratelimit-remaining": "0",
+          "x-ratelimit-reset": badReset,
+        }), 0);
+        assert.strictEqual(r.source, "exponential-backoff", `unusable reset ${JSON.stringify(badReset)} must fall through`);
+        assert.ok(Number.isFinite(r.delayMs), "unusable reset must not produce NaN delay");
+      }
+
+      r = computeRetryDelayMs(makeErr("rate", 429, {
+        "x-ratelimit-remaining": "0x0",
+        "x-ratelimit-reset": String(Math.floor(Date.now() / 1000) + 10),
+      }), 0);
+      assert.strictEqual(r.source, "exponential-backoff", "hex remaining is not a primary-limit hint");
+
+      for (const bad of ["junk 1", "-1 GMT", "Oct 21 2015", "2015-10-21T07:28:00Z", "", "NaN", "Infinity", "9".repeat(400)]) {
+        r = computeRetryDelayMs(makeErr("rate", 429, { "retry-after": bad }), 0);
+        assert.strictEqual(r.source, "exponential-backoff", `unusable retry-after ${JSON.stringify(bad.slice(0, 24))} must fall through`);
+        assert.ok(r.delayMs >= 60000, "invalid retry-after must not retry immediately");
+        assert.ok(Number.isFinite(r.delayMs), "invalid retry-after must not produce NaN delay");
+      }
     } finally {
       Math.random = origRandom;
     }

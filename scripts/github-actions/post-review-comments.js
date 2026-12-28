@@ -1908,6 +1908,25 @@ function parseFiniteDecimal(val) {
   return Number.isFinite(n) ? n : null;
 }
 
+// Retry-After dates are HTTP-dates: IMF-fixdate, RFC 850, or asctime.
+// Date.parse accepts junk such as "junk 1" and "-1 GMT", which then becomes
+// a 0 ms delay and retries immediately.
+const IMF_FIXDATE = /^(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun), \d{2} (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d{4} \d{2}:\d{2}:\d{2} GMT$/;
+const RFC850_DATE = /^(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday), \d{2}-(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)-\d{2}(?:\d{2})? \d{2}:\d{2}:\d{2} GMT$/;
+const ASCTIME_DATE = /^(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun) (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) [ \d]\d \d{2}:\d{2}:\d{2} \d{4}$/;
+
+function parseHttpDateMs(val) {
+  const s = String(val).trim();
+  if (IMF_FIXDATE.test(s) || RFC850_DATE.test(s)) {
+    const ms = Date.parse(s);
+    return Number.isFinite(ms) ? ms : null;
+  }
+  if (!ASCTIME_DATE.test(s)) return null;
+  // Date.parse treats asctime as local time; HTTP-date asctime is GMT.
+  const ms = Date.parse(`${s} GMT`);
+  return Number.isFinite(ms) ? ms : null;
+}
+
 // Decide whether an error is worth retrying and, if so, how long to wait.
 // Implements GitHub's documented rate-limit retry strategy using the
 // response headers (retry-after, x-ratelimit-remaining, x-ratelimit-reset).
@@ -1937,11 +1956,9 @@ function computeRetryDelayMs(error, attempt) {
       const secs = parseFiniteDecimal(retryAfter);
       if (secs != null) {
         info = { rawMs: secs * 1000, source: "retry-after", detail: `${secs}s (from header)` };
-      } else if (/[A-Za-z]/.test(retryAfter)) {
-        // Date.parse("-1") succeeds in JS, so only treat values with a month
-        // name or zone as HTTP-dates.
-        const dateMs = Date.parse(retryAfter);
-        if (!isNaN(dateMs)) {
+      } else {
+        const dateMs = parseHttpDateMs(retryAfter);
+        if (dateMs != null) {
           info = { rawMs: Math.max(0, dateMs - Date.now()), source: "retry-after (HTTP-date)", detail: retryAfter };
         }
       }
@@ -1996,7 +2013,7 @@ function logRateLimitQuota(response, tag, log) {
           (reset != null ? `, reset epoch=${reset}` : "")
       );
     }
-    return remaining != null ? parseFiniteDecimal(remaining) : null;
+    return parseFiniteDecimal(remaining);
   } catch (_) {
     return null;
   }
