@@ -1,29 +1,10 @@
 ---
 title: Режим делегирования
-sidebar:
-  order: 5
 ---
 
-OCR выполняет детерминированные инженерные операции (выбор файлов, разрешение
-правил), а основной агент проводит само код-ревью, используя возможности
-собственной LLM. На стороне OCR эндпоинт LLM не требуется.
+Агент проверяет код своей моделью. OCR отбирает файлы и предоставляет правила. Настраивать модель OCR не нужно.
 
-## Когда использовать режим делегирования
-
-Режим делегирования предназначен для AI-агентов программирования по подписке,
-таких как Claude Code, Codex, Cursor, Open Code, Qoder и другие, где подписка
-на LLM уже включена в основной агент. Вместо настройки отдельного эндпоинта
-модели для OCR вы используете существующую квоту подписки основного агента для
-проведения ревью.
-
-Используйте режим делегирования, когда:
-
-1. Ваш AI-агент программирования работает по подписке, и вы хотите использовать
-   её квоту для код-ревью без дополнительного API-ключа или настройки модели.
-2. От OCR требуется только инженерный каркас: фильтрация файлов, разрешение
-   правил и логика исключений, а все рассуждения LLM выполняет основной агент.
-3. Вы создаёте собственный агентный конвейер, которому нужны структурированные
-   входные данные (список файлов и правила) для собственного этапа ревью.
+Для подписки агента выберите `open-code-review-delegate`. Лимиты и тарифы агента сохраняются.
 
 ## Предварительные требования
 
@@ -38,14 +19,6 @@ which ocr || npm install -g @alibaba-group/open-code-review
 
 ## Установка навыка / команды
 
-### Claude Code — команда
-
-```bash
-mkdir -p .claude/commands
-curl -o .claude/commands/delegate-review.md \
-  https://raw.githubusercontent.com/alibaba/open-code-review/main/plugins/open-code-review/claude-code/commands/delegate-review.md
-```
-
 ### Любой агент — навык
 
 ```bash
@@ -58,7 +31,28 @@ npx skills add alibaba/open-code-review --skill open-code-review-delegate
 cp -R /path/to/open-code-review/skills/open-code-review-delegate ~/.claude/skills/
 ```
 
+## Запуск ревью {#usage}
+
+```text
+Проверь мои локальные изменения с помощью open-code-review-delegate.
+```
+
+### Claude Code — команда
+
+```bash
+mkdir -p .claude/commands
+curl -o .claude/commands/delegate-review.md \
+  https://raw.githubusercontent.com/alibaba/open-code-review/main/plugins/open-code-review/claude-code/commands/delegate-review.md
+```
+
+```text
+/delegate-review
+```
+
 ## Рабочий процесс
+
+<details>
+<summary>ocr delegate preview / ocr delegate rule</summary>
 
 ### Шаг 1. Предварительный просмотр — определить, что проверять
 
@@ -151,6 +145,8 @@ git --no-pager diff --no-ext-diff --no-textconv --no-color --output="<absolute-d
 - **Medium** — проблемы производительности, недостаточная обработка ошибок. Сообщать с контекстом.
 - **Low** — замечания по стилю, мелкие предложения. Незаметно отбрасывать, если они не несут явной пользы.
 
+</details>
+
 ## Справочник подкоманд
 
 | Команда                       | Назначение                                              |
@@ -173,17 +169,4 @@ git --no-pager diff --no-ext-diff --no-textconv --no-color --output="<absolute-d
 | `-b, --background <text>`      | Бизнес-контекст.                                                                             |
 | `-B, --background-file <path>` | Бизнес-контекст из файла Markdown (приоритет над `-b`).                                      |
 
-## Сравнение с другими режимами интеграции
-
-| Режим                                    | Кто вызывает LLM?                                | Сценарий использования                                                   |
-| ---------------------------------------- | ------------------------------------------------ | ------------------------------------------------------------------------ |
-| [Навык агента](../agent-skill/)          | OCR                                              | Агент вызывает `ocr review`; OCR управляет полным процессом ревью.       |
-| [Команда (Claude Code)](../claude-code/) | OCR                                              | Slash-команда в Claude Code; OCR управляет ревью.                        |
-| [Copilot CLI](../copilot-cli/)           | OCR (нативный режим) или Copilot (делегирование) | Ревью в GitHub Copilot CLI в нативном режиме или в режиме делегирования. |
-| **Режим делегирования**                  | Основной агент                                   | OCR предоставляет каркас; агент управляет ревью.                         |
-
-## См. также
-
-- [Навык агента](../agent-skill/) — OCR выполняет полный процесс ревью от имени агента.
-- [Команда (Claude Code)](../claude-code/) — вариант slash-команды с автоматическим исправлением.
-- [Copilot CLI](../copilot-cli/) — установка навыков OCR для ревью в GitHub Copilot CLI.
+[Агенты для кода](../integrations/coding-agents/) · [FAQ](../faq/)

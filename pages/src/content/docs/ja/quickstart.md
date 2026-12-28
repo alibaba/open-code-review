@@ -1,100 +1,90 @@
 ---
 title: クイックスタート
-sidebar:
-  order: 3
 ---
 
-数分で初回のコードレビューを実行できます。
+Git リポジトリで最初のレビューを実行します。どちらの方法にも Git 2.41 以上と `ocr` CLI が必要です。
 
-## 前提条件
+<!-- agent -->
 
-- **Git ≥ 2.41**
-- **Node.js ≥ 18**
-- **LLM API key**（[委任モード](../integrations/delegate/)使用時は不要）
+## 1. スキルをインストール {#install-skills}
 
-## ステップ 1 —— CLI をインストールする
+プロジェクト内で次のコマンドを実行し、Claude Code、Codex、Cursor などのエージェントと下記のスキルを選択します。
+
+```bash
+npx skills add alibaba/open-code-review
+```
+
+`ocr` がない場合、許可があればエージェントがインストールできます。手動の場合：[インストール](../installation/)
+
+## 2. レビューするモデルを選択 {#choose-mode}
+
+- **ネイティブモード（推奨）** `open-code-review` — OCR 専用のレビューエージェントが、問題箇所の特定や再確認を含む全工程を実行します。初回は端末で `ocr config provider` を実行してモデルを設定してください。
+- **デリゲートモード** `open-code-review-delegate` — エージェントのモデルと利用枠を使用します。OCR 用の認証は不要です。
+
+## 3. エージェントに依頼 {#ask-agent}
+
+エージェントのチャットで次のいずれかを送信します。デリゲートモードでは `open-code-review` を `open-code-review-delegate` に置き換えてください。
+
+**ローカルの変更をレビュー**
+
+```text
+open-code-review で手元の変更をレビューしてください。
+```
+
+**GitHub の PR をレビュー**
+
+例の URL を対象 PR の完全な URL に置き換えます。PR のレビューには認証済みの GitHub CLI（`gh`）が必要です。ネイティブモードでは Python 3 も必要です。
+
+```text
+open-code-review でこの PR をレビューしてください： https://github.com/alibaba/open-code-review/pull/2471
+```
+
+エージェントの報告で対象ファイル、指摘、未確認の項目を確認します。
+
+[コーディングエージェント](../integrations/coding-agents/) · [デリゲーションモード](../integrations/delegate/) · [FAQ](../faq/)
+
+<!-- cli -->
+
+## 1. CLI をインストール {#step-1-install-the-cli}
 
 ```bash
 npm install -g @alibaba-group/open-code-review
 ```
 
-```bash
-ocr version
-```
+このコマンドには Node.js が必要です。別の方法は次を参照してください：[インストール](../installation/)。
 
-> その他の方法は [インストール](../installation/) を参照してください。
-
-## ステップ 2 —— LLM を設定する
-
-> [委任モード](../integrations/delegate/)を使用している場合（例：Claude Code 内で実行）、ホスト agent がモデルを提供します —— ステップ 4 に進んでください。
+## 2. モデルを設定 {#step-2-configure-an-llm}
 
 ```bash
 ocr config provider
 ```
 
-組み込みまたはカスタムの provider を選択し、API key を入力し、model を選び、すべてを設定ファイルに保存したうえで、`ocr llm test` を 1 回実行してエンドポイントを検証します。あとで model を切り替えるには：
+プロバイダーを選択し、認証してモデルを選びます。OCR が接続を自動で確認します。
+
+## 3. レビューを実行 {#step-4-run-your-first-review}
+
+レビュー対象に応じてコマンドを一つ選びます。変更と関連コードをプロバイダーに送ります。
 
 ```bash
-ocr config model
+ocr review  # 未コミットの変更をレビュー
 ```
-
-### 代替方法：非インタラクティブコマンド
-
-CI や TUI のない環境では、`ocr config set` で同じ設定に直接書き込みます。
 
 ```bash
-ocr config set provider                    anthropic
-ocr config set model                       claude-opus-5-5
-ocr config set providers.anthropic.api_key sk-ant-xxxxxxxxxx
+ocr review --commit HEAD  # 最新のコミットをレビュー
 ```
-
-## ステップ 3 —— 接続性をテストする
 
 ```bash
-ocr llm test
+ocr review --from main  # main から分岐後に現在のブランチでコミットした変更をレビュー
 ```
 
-`no valid LLM endpoint configured` のようなエラーが出た場合は、ステップ 2 の設定を再確認してください。401 / 403 は token が誤っているか期限切れであることを示します。
+選んだコマンドに `--preview` を付けると、モデルを呼び出さずに対象を確認できます（例：`ocr review --preview`）。
 
-## ステップ 4 —— 初回のレビューを実行する
+ファイル名、行番号、最後の集計を確認します。例：
 
-任意の Git リポジトリに移動して実行します。
-
-```bash
-cd path/to/your-repo
-
-# ワークスペースモード —— staged + unstaged + untracked の変更をレビュー（デフォルト）
-ocr review
-
-# ブランチ区間 —— main から分岐した後の feature-branch の変更をレビュー（マージベースモード）
-ocr review --from main --to feature-branch
-
-# 単一 commit —— その commit が導入した diff をレビュー
-ocr review --commit abc123
+```text
+─── src/checkout.ts:24 ───
+An empty cart passes this check.
+[ocr] Summary: 1 file(s) reviewed, 1 comment(s), ...
 ```
 
-> `ocr review` の完全な引数（並行数のチューニング、出力形式、audience モード、背景コンテキストなど）と、その他すべてのサブコマンドは [CLI リファレンス](../cli-reference/) を参照してください。
-
-### 先に何がレビューされるか見てみたい場合
-
-```bash
-ocr review --preview              # ワークスペース
-ocr review -c abc123 --preview    # commit
-```
-
-### システム向けの JSON 出力
-
-`--audience agent` は人間向けの進捗 UI を抑制し、stdout を JSON / 最終サマリーだけにします —— 上流の agent や CI スクリプトが必要とするものです。
-
-```bash
-ocr review --format json --audience agent > review.json
-```
-
-## 関連項目
-
-- [インストール](../installation/) —— すべてのインストール方法と OCR の状態ディレクトリ。
-- [設定](../configuration/) —— 各環境変数、config key、組み込み provider。
-- [CLI リファレンス](../cli-reference/) —— 各サブコマンド、引数、出力モード。
-- [レビュールール](../review-rules/) —— レビュー内容をカスタマイズします。
-- [インテグレーション](../integrations/coding-agents/) —— OCR をコーディングエージェントや [CI](../integrations/ci/) に組み込みます。
-- [FAQ](../faq/) —— 既知のエラーと対策。
+[コードレビュー](../review/) · [ファイルスキャン](../scan/) · [セッションビューア](../viewer/) · [FAQ](../faq/)

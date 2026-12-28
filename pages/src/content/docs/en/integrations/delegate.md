@@ -1,31 +1,10 @@
 ---
 title: Delegation Mode
-sidebar:
-  order: 5
 ---
 
-OCR handles deterministic engineering (file selection, rule resolution)
-while the host agent performs the actual code review using its own LLM
-capabilities. No LLM endpoint is required on the OCR side.
+Your coding agent reviews the code with its own model. OCR selects the files and supplies the rules. You do not need to configure a model in OCR.
 
-## When to use delegation mode
-
-Delegation mode is designed for subscription-based AI coding agents —
-such as Claude Code, Codex, Cursor, Open Code, Qoder, etc. — where you
-already have an LLM subscription bundled with the host agent. Instead
-of configuring a separate model endpoint for OCR, you reuse the host
-agent's existing subscription quota to perform the review.
-
-Use delegation mode when:
-
-1. Your AI coding agent runs on a subscription plan and you want to
-   reuse that quota for code review — no extra API key or model
-   configuration needed.
-2. You want OCR only for its engineering scaffolding — file filtering,
-   rule resolution, exclusion logic — while the host agent handles all
-   LLM reasoning.
-3. You're building a custom agent pipeline that needs structured inputs
-   (file list + rules) for its own review step.
+To use your agent’s subscription, ask for `open-code-review-delegate`. Your agent’s usage limits and fees still apply.
 
 ## Prerequisites
 
@@ -40,14 +19,6 @@ needed — delegation mode never calls an LLM on the OCR side.
 
 ## Install the skill / command
 
-### Claude Code — Command
-
-```bash
-mkdir -p .claude/commands
-curl -o .claude/commands/delegate-review.md \
-  https://raw.githubusercontent.com/alibaba/open-code-review/main/plugins/open-code-review/claude-code/commands/delegate-review.md
-```
-
 ### Any agent — Skill
 
 ```bash
@@ -60,7 +31,28 @@ Or copy the manifest manually:
 cp -R /path/to/open-code-review/skills/open-code-review-delegate ~/.claude/skills/
 ```
 
+## Run a review {#usage}
+
+```text
+Use open-code-review-delegate to review my local changes.
+```
+
+### Claude Code — Command
+
+```bash
+mkdir -p .claude/commands
+curl -o .claude/commands/delegate-review.md \
+  https://raw.githubusercontent.com/alibaba/open-code-review/main/plugins/open-code-review/claude-code/commands/delegate-review.md
+```
+
+```text
+/delegate-review
+```
+
 ## Workflow
+
+<details>
+<summary>ocr delegate preview / ocr delegate rule</summary>
 
 ### Step 1: Preview — determine what to review
 
@@ -153,6 +145,8 @@ Classify each finding by severity:
 - **Medium** — performance concerns, error handling gaps. Report with context.
 - **Low** — style nits, minor suggestions. Discard silently unless clearly valuable.
 
+</details>
+
 ## Sub-commands reference
 
 | Command                       | Purpose                                   |
@@ -175,17 +169,4 @@ Both subcommands accept `--from main` as shorthand for `--from main --to HEAD`. 
 | `-b, --background <text>`      | Business context                                                        |
 | `-B, --background-file <path>` | Business context from Markdown file (takes precedence over `-b`)        |
 
-## Comparison with other integration modes
-
-| Mode                                     | Who calls the LLM?                   | Use case                                                  |
-| ---------------------------------------- | ------------------------------------ | --------------------------------------------------------- |
-| [Agent Skill](../agent-skill/)           | OCR                                  | Agent invokes `ocr review`; OCR drives the full review    |
-| [Command (Claude Code)](../claude-code/) | OCR                                  | Slash command in Claude Code; OCR drives the review       |
-| [Copilot CLI](../copilot-cli/)           | OCR (native) or Copilot (delegation) | Run native or delegated reviews inside GitHub Copilot CLI |
-| **Delegation Mode**                      | Host agent                           | OCR provides scaffolding; agent drives the review         |
-
-## See Also
-
-- [Agent Skill](../agent-skill/) — OCR drives the full review on behalf of the agent.
-- [Command (Claude Code)](../claude-code/) — slash-command flavor with auto-fix.
-- [Copilot CLI](../copilot-cli/) — install the OCR review skills in GitHub Copilot CLI.
+[Coding Agents](../integrations/coding-agents/) · [FAQ](../faq/)

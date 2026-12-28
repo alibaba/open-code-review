@@ -1,10 +1,12 @@
 ---
 title: Peninjauan Berdasarkan Kebutuhan
-sidebar:
-  order: 8
 ---
 
-Berikan kriteria penerimaan suatu perubahan kepada OCR agar peninjauan mencakup perilaku bisnis dan cacat kode. Alur kerja yang disarankan adalah menyimpan kebutuhan di berkas Markdown lokal, lalu meneruskannya dengan `--background-file`.
+Jelaskan perilaku yang diharapkan dalam satu kalimat atau berkas persyaratan untuk tinjauan ini. Gunakan aturan proyek untuk ketentuan tetap.
+
+```bash
+ocr review --background "Reject orders with an empty cart."
+```
 
 ## Berkas kebutuhan untuk satu perubahan {#requirements-file-for-a-change}
 
@@ -37,7 +39,7 @@ Jika menggunakan basis pengetahuan internal, ekspor kebutuhan, batasan, dan krit
 
 ## Batasan {#limitations}
 
-OCR menggunakan kebutuhan sebagai konteks untuk satu peninjauan. Saat ini belum ada cara khusus untuk mengaitkan dokumen referensi dengan modul atau direktori secara terpisah dari aturan peninjauan. Aturan berdasarkan path menentukan teks aturan yang berlaku untuk berkas yang cocok dan tidak berfungsi untuk melampirkan bahan referensi. Jika kebutuhan akan integrasi basis pengetahuan berkembang, dukungan khusus dapat dirancang secara terpisah.
+Berkas persyaratan hanya berlaku untuk proses ini dan tidak otomatis disertakan pada perubahan berikutnya di direktori yang sama.
 
 ## Lihat Juga {#see-also}
 

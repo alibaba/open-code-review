@@ -18,6 +18,7 @@ import DocsPage from './DocsPage';
  * availability is controllable per language so partial-locale fallback can
  * be exercised with fixtures. */
 const h = vi.hoisted(() => ({
+  mobile: false,
   pending: {} as Record<string, { resolve: (docs: Record<string, string>) => void; reject: (err: unknown) => void }[]>,
   loadCalls: [] as string[],
   cache: {} as Record<string, Record<string, string>>,
@@ -99,7 +100,7 @@ vi.mock('../components/MarkdownRenderer', () => ({
     );
   },
 }));
-vi.mock('../hooks/useResponsive', () => ({ useResponsive: () => ({ isMobile: false }) }));
+vi.mock('../hooks/useResponsive', () => ({ useResponsive: () => ({ isMobile: h.mobile }) }));
 
 function SwitchLangButton({ to }: { to: Language }) {
   const { setLanguage } = useTranslation();
@@ -109,6 +110,7 @@ function SwitchLangButton({ to }: { to: Language }) {
 const ALL_TEST_SLUGS = ['quickstart', 'installation'];
 
 function resetFixtures() {
+  h.mobile = false;
   h.loadCalls.length = 0;
   h.cache = {};
   h.inFlight = {};
@@ -232,16 +234,69 @@ describe('DocsPage', () => {
 
     expect(screen.getByTestId('location').textContent).toBe('/docs/coding-agents');
     expect(screen.getByTestId('markdown')).toHaveAttribute('data-content', 'coding agent overview');
-    const firstIntegration = screen.getByText(en['docs.sidebar.integrations'])
-      .parentElement?.parentElement?.nextElementSibling;
-    expect(firstIntegration?.textContent).toBe('Coding Agent Integrations');
-
-    fireEvent.click(screen.getByRole('button', { name: /^‹\s*Telemetry$/ }));
-    expect(screen.getByTestId('location').textContent).toBe('/docs/telemetry');
-    fireEvent.click(screen.getAllByText('Coding Agent Integrations')[0]);
-    expect(screen.getByTestId('location').textContent).toBe('/docs/coding-agents');
-    fireEvent.click(screen.getByRole('button', { name: /^Agent Skill\s*›$/ }));
+    const integrations = screen.getByText(en['docs.sidebar.integrations']).closest('section');
+    expect(integrations?.querySelector('a')).toHaveAttribute('href', '/docs/coding-agents');
+    expect(screen.queryByRole('button', { name: /Telemetry/ })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /^Agent Skills\s*›$/ }));
     expect(screen.getByTestId('location').textContent).toBe('/docs/agent-skill');
+  });
+
+  it('lets readers open a parent guide or expand its children independently', () => {
+    renderDocsPage();
+    expect(screen.queryByRole('link', { name: /ChatGPT/ })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Model Configuration' }));
+    expect(screen.getByRole('link', { name: /ChatGPT/ })).toHaveAttribute('href', '/docs/chatgpt-preview');
+    expect(screen.getByTestId('location')).toHaveTextContent('/docs/quickstart');
+    fireEvent.click(screen.getByRole('link', { name: 'Model Configuration' }));
+    expect(screen.getByTestId('location')).toHaveTextContent('/docs/configuration');
+  });
+
+  it('opens the right group for deep links and exposes navigation and search on mobile', () => {
+    h.mobile = true;
+    renderDocsPage('en', '/docs/tools');
+    fireEvent.click(screen.getByRole('button', { name: 'Docs' }));
+    expect(screen.getByRole('link', { name: 'Built-in Tools' })).toHaveAttribute('aria-current', 'page');
+    expect(screen.queryByRole('link', { name: 'Telemetry' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('link', { name: 'Code Scan' }));
+    expect(screen.getByTestId('location')).toHaveTextContent('/docs/scan');
+    expect(screen.getByRole('button', { name: 'Docs' })).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(screen.getByRole('button', { name: en['docs.search.placeholder'] }));
+    expect(screen.getByRole('textbox')).toBeInTheDocument();
+  });
+
+  it('defaults to agents and keeps the CLI tab in the URL, history, TOC and language switch', async () => {
+    renderDocsPage();
+    const quickstart = 'Intro\n<!-- agent -->\n## Agents\n<!-- cli -->\n## Terminal';
+    await act(async () => { h.pending.en[0].resolve({ quickstart }); });
+    expect(screen.getByRole('tab', { name: 'Coding Agents' })).toHaveAttribute('aria-selected', 'true');
+    fireEvent.keyDown(screen.getByRole('tab', { name: 'Coding Agents' }), { key: 'ArrowRight' });
+    expect(screen.getByTestId('location')).toHaveTextContent('/docs/quickstart?mode=cli');
+    expect(screen.getByRole('button', { name: 'Terminal' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Agents' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('switch-zh'));
+    await act(async () => { h.pending.zh[0].resolve({ quickstart }); });
+    expect(screen.getByRole('tab', { name: 'CLI' })).toHaveAttribute('aria-selected', 'true');
+    fireEvent.click(screen.getByTestId('go-back'));
+    expect(screen.getByRole('tabpanel')).toHaveTextContent('Agents');
+  });
+
+  it('opens the CLI panel for a previously shared install heading', async () => {
+    renderDocsPage('en', '/docs/quickstart#step-1-install-the-cli');
+    const quickstart = 'Intro\n<!-- agent -->\n## Agents\n<!-- cli -->\n## Step 1 Install the CLI';
+    await act(async () => { h.pending.en[0].resolve({ quickstart }); });
+    expect(screen.getByRole('tab', { name: 'CLI' })).toHaveAttribute('aria-selected', 'true');
+    await waitFor(() => expect(scrollIntoView).toHaveBeenCalled());
+  });
+
+  it('redirects a moved configuration bookmark to the same advanced heading', async () => {
+    h.available.en.push('configuration', 'advanced-configuration');
+    renderDocsPage('en', '/docs/configuration#timeouts');
+    await act(async () => {
+      h.pending.en[0].resolve({ configuration: '## Models', 'advanced-configuration': '## Timeouts' });
+    });
+    expect(screen.getByTestId('location')).toHaveTextContent('/docs/advanced-configuration#timeouts');
+    expect(screen.getByRole('link', { name: 'Advanced Configuration' })).toHaveAttribute('aria-current', 'page');
+    await waitFor(() => expect(scrollIntoView).toHaveBeenCalled());
   });
 
   it('replaces the unknown URL so Back returns to the previous document', async () => {

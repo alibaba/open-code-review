@@ -10,8 +10,8 @@ interface SearchResult<S extends string> {
   snippet: string;
 }
 
-export function useCommandSearch<S extends string>(
-  runSearch: (query: string, language: string) => SearchResult<S>[],
+export function useCommandSearch<Result extends SearchResult<string>>(
+  runSearch: (query: string, language: string) => Result[],
   language: string,
 ) {
   const [searchOpen, setSearchOpen] = useState(false);

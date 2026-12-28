@@ -10,19 +10,21 @@ OpenCodeReview は OpenAI の公開 Responses API を通じて、対象となる
 
 ```bash
 ocr auth login --provider chatgpt
-ocr auth status --provider chatgpt
-ocr llm models
 ocr config set provider chatgpt
-ocr config set providers.chatgpt.model gpt-6-luna
-ocr config set providers.chatgpt.extra_body '{"reasoning":{"effort":"low"}}'
 ocr llm test
 ```
 
-OAuth 登録では、OpenID Connect と OpenAI の次の scope をすべて要求します: `openid`（本人確認）、`profile` と `email`（アカウント情報）、`offline_access`（リフレッシュトークンによるオフライン更新）、`resource.invoke`（リソース呼び出し）、`chatgpt.tokens.use.direct`（ChatGPT プラン利用枠の直接使用）。初回登録では `agent_name_hint=OpenCodeReview` を送信します。コネクター権限は要求せず、Codex CLI のクライアント登録も再利用しません。この文書化されたフローに必要な scope のみを要求し、任意の追加権限は要求しません。
+<details>
+<summary>ocr llm models · extra_body</summary>
 
-初回サインイン時に OpenAI がクライアント登録を発行し、そのアカウント用に保存します。アプリ名を初回登録時のヒントとして送信し、インストール間で同じ名前を使い、再サインインでは省略します。ローカルインストールを示す安定した不透明な `ext_agent_host_id` は毎回送信し、同じインストールでは同じ ID を使います。
+```bash
+ocr llm models
+ocr config set providers.chatgpt.model <model-slug>
+```
 
-認証ごとに新しい state、nonce、PKCE 値を生成します。コード交換前に callback の state を検証します。issuer の RSA JWKS で ID token の署名を検証し、issuer、audience、subject、有効期間、nonce を確認してから ID と付与 scope を信頼します。
+アカウント別一覧にないモデルも明示すれば送信されます。`extra_body` は `reasoning`、`text`、`prompt_cache_key` のみ受け付けます。エンドポイント、プロトコル、資格情報の上書きは拒否されます。
+
+</details>
 
 モデル一覧には、現在のアカウントで表示可能な候補と表示名がサーバーの順序で表示されます。モデルを設定していない場合、provider は一覧の最初の表示モデルを選びます。明示的に設定したモデルまたは `--model` の slug は一覧になくてもそのまま OpenAI に送られます。アカウントで利用できるかどうかは OpenAI が判定します。この provider に固定モデル一覧や別名は組み込まれていません。
 
@@ -81,3 +83,14 @@ ocr auth login --provider chatgpt --account <saved-client-id>
 現在の要件は OpenAI の[オープンソース SIWC 概要](https://developers.openai.com/siwc/token-sharing-open-source)、[サインイン仕様](https://developers.openai.com/siwc/token-sharing-open-source/sign-in)、[プレビュー制限](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations)を参照してください。
 
 `ocr auth` と `ocr llm models` のコマンドは [CLI リファレンス](../cli-reference/)を、provider 設定は[設定ガイド](../configuration/)を参照してください。
+
+<details>
+<summary>OAuth / OpenID Connect</summary>
+
+OAuth 登録では、OpenID Connect と OpenAI の次の scope をすべて要求します: `openid`（本人確認）、`profile` と `email`（アカウント情報）、`offline_access`（リフレッシュトークンによるオフライン更新）、`resource.invoke`（リソース呼び出し）、`chatgpt.tokens.use.direct`（ChatGPT プラン利用枠の直接使用）。初回登録では `agent_name_hint=OpenCodeReview` を送信します。コネクター権限は要求せず、Codex CLI のクライアント登録も再利用しません。この文書化されたフローに必要な scope のみを要求し、任意の追加権限は要求しません。
+
+初回サインイン時に OpenAI がクライアント登録を発行し、そのアカウント用に保存します。アプリ名を初回登録時のヒントとして送信し、インストール間で同じ名前を使い、再サインインでは省略します。ローカルインストールを示す安定した不透明な `ext_agent_host_id` は毎回送信し、同じインストールでは同じ ID を使います。
+
+認証ごとに新しい state、nonce、PKCE 値を生成します。コード交換前に callback の state を検証します。issuer の RSA JWKS で ID token の署名を検証し、issuer、audience、subject、有効期間、nonce を確認してから ID と付与 scope を信頼します。
+
+</details>
