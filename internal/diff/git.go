@@ -62,6 +62,22 @@ type Provider struct {
 
 	mergeBase     string // cached common ancestor for range mode
 	workspaceBase *InputResolution
+
+	// Shallow on-demand fetch state (#634): deepenTried records the deepest
+	// fetch round attempted while recovering a missing merge-base (0 = the
+	// deepen loop never ran), and deepenDiag carries the last fetch failure
+	// for surfacing in rangeBaseError. Written only on the merge-base
+	// recovery path, which — like mergeBase itself — is not called
+	// concurrently on one Provider.
+	deepenTried int
+	deepenDiag  string
+
+	// autoFetch is the explicit opt-in to network recovery. When false the
+	// provider issues no fetch and behaves exactly as it did before #634.
+	autoFetch      bool
+	refsRecovered  bool
+	shallowChecked bool
+	shallowRepo    bool
 }
 
 // DiffSet separates the diffs a review may process from files the provider
@@ -130,6 +146,13 @@ func NewWorkspaceProvider(repoDir string, runner *gitcmd.Runner) *Provider {
 	}
 }
 
+// SetAutoFetch controls whether this provider may recover missing refs and
+// shallow history by fetching from origin. It returns the provider for chaining.
+func (p *Provider) SetAutoFetch(enabled bool) *Provider {
+	p.autoFetch = enabled
+	return p
+}
+
 // InputResolution carries this run's frozen, immutable commit endpoints, per the
 // run-manifest input-mode matrix. An empty field means "not applicable or not
 // resolvable" — a root commit and an unborn workspace have an empty old tree,
@@ -161,6 +184,7 @@ type InputResolution struct {
 // It runs read-only git queries and never returns an error: an unresolvable
 // endpoint is reported as an empty field, never a fabricated SHA.
 func (p *Provider) ResolveInput(ctx context.Context) InputResolution {
+	p.recoverRefs(ctx)
 	switch p.mode {
 	case ModeRange:
 		base := p.MergeBase(ctx)
@@ -206,6 +230,7 @@ func (p *Provider) MergeBase(ctx context.Context) string {
 	if p.mode != ModeRange || p.mergeBase != "" {
 		return p.mergeBase
 	}
+	p.recoverRefs(ctx)
 	p.mergeBase = p.computeMergeBase(ctx, p.from, p.to)
 	return p.mergeBase
 }
@@ -223,13 +248,14 @@ func (p *Provider) GetDiff(ctx context.Context) ([]model.Diff, error) {
 // built-in directory rules. It preserves GetDiff's filtering behavior while
 // allowing callers that report the whole Git changeset to show those exclusions.
 func (p *Provider) GetDiffSet(ctx context.Context) (DiffSet, error) {
+	p.recoverRefs(ctx)
 	var combined strings.Builder
 
 	switch p.mode {
 	case ModeRange:
 		base := p.MergeBase(ctx)
 		if base == "" {
-			return DiffSet{}, fmt.Errorf("cannot find merge-base between %s and %s", p.from, p.to)
+			return DiffSet{}, p.rangeBaseError()
 		}
 		out, stderr, err := p.runGitSplit(ctx, "-c", "core.quotepath=false", "diff", "--no-ext-diff", "--no-textconv", "--find-renames", "--src-prefix=a/", "--dst-prefix=b/", "--no-color", "-U"+fmt.Sprint(DiffContextLines), "--end-of-options", base, p.to, "--")
 		if err != nil {
@@ -383,10 +409,35 @@ func partitionDiffs(diffs []model.Diff, patterns GitignorePatterns) DiffSet {
 
 func (p *Provider) computeMergeBase(ctx context.Context, from, to string) string {
 	out, err := p.runGit(ctx, "merge-base", "--end-of-options", from, to)
-	if err != nil {
-		return ""
+	if err == nil {
+		if base := strings.TrimSpace(out); base != "" {
+			return base
+		}
 	}
-	return strings.TrimSpace(out)
+	// Empty result: in a shallow clone (GitLab CI GIT_DEPTH=1) the common
+	// ancestor may simply not be cloned yet. Give the on-demand deepen loop a
+	// chance (#634) before letting the caller emit the usual error. The loop
+	// gates on shallowness and an origin URL, so non-shallow repositories pay
+	// one constant-time probe here and nothing else.
+	return p.deepenForMergeBase(ctx, from, to)
+}
+
+// rangeBaseError builds the range-mode failure for a missing merge-base. On
+// paths where the shallow deepen loop actually ran, it appends a hint about the
+// shallow-clone situation — including the fetch failure, when that is what
+// stopped the loop; on every other path the message is byte-identical to the
+// historical one.
+func (p *Provider) rangeBaseError() error {
+	base := fmt.Errorf("cannot find merge-base between %s and %s", p.from, p.to)
+	if p.deepenTried == 0 {
+		return base
+	}
+	if p.deepenDiag != "" {
+		return fmt.Errorf("%w (shallow clone: fetching from origin up to depth %d failed: %s)",
+			base, p.deepenTried, p.deepenDiag)
+	}
+	return fmt.Errorf("%w (shallow clone: fetched history from origin up to depth %d without finding a common ancestor; increase the clone depth (e.g. GIT_DEPTH) or use a full clone)",
+		base, p.deepenTried)
 }
 
 // RemoteIdentity returns a stable, credential-free identity string for the
