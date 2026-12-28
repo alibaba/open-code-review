@@ -226,6 +226,7 @@ Dokumentasi lengkap tersedia di **[open-codereview.ai/docs](https://open-coderev
   - [Cursor](../../plugins/open-code-review/README.md#cursor) — pasang plugin dengan skill peninjauan portabel
   - [Google Antigravity](../../plugins/open-code-review/README.md#google-antigravity) — pasang plugin dengan skill peninjauan native dan delegasi
   - [Kimi Code](../../plugins/open-code-review/README.md#kimi-code) — pasang plugin dengan perintah peninjauan berawalan garis miring dan skill
+  - [MiniMax Code](../../plugins/open-code-review/README.md#minimax-code) — pasang skill peninjauan ke MiniMax Code
   - [OpenCode](../../plugins/open-code-review/opencode/README.md) — pasang alat peninjauan native dan perintah berawalan garis miring
   - [QCA Forward](../../plugins/open-code-review/qca/README.md) — jalankan mode delegasi menggunakan model dari agen induk QCA dan templat siap terbit
   - [Agen yang mendukung skill](https://open-codereview.ai/docs/agent-skill) — pasang skill agen portabel

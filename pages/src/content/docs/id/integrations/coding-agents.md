@@ -16,6 +16,7 @@ Open Code Review (OCR) terintegrasi dengan agen pemrograman melalui plugin khusu
 | Cursor | Agent Skills | [Penyiapan Cursor](https://github.com/alibaba/open-code-review/blob/main/plugins/open-code-review/README.md#cursor) |
 | Google Antigravity | Agent Skills | [Penyiapan Antigravity](../agent-skill/#google-antigravity) |
 | Kimi Code | Perintah garis miring dan Agent Skills | [Penyiapan Kimi Code](https://github.com/alibaba/open-code-review/blob/main/plugins/open-code-review/README.md#kimi-code) |
+| MiniMax Code | Agent Skills | [Penyiapan MiniMax Code](https://github.com/alibaba/open-code-review/blob/main/plugins/open-code-review/README.md#minimax-code) |
 | OpenCode | Alat native | [Panduan OpenCode](https://github.com/alibaba/open-code-review/blob/main/plugins/open-code-review/opencode/README.md) |
 | QCA Forward | Agent Skill dan template Forward | [Panduan QCA Forward](https://github.com/alibaba/open-code-review/blob/main/plugins/open-code-review/qca/README.md) |
 

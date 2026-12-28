@@ -226,6 +226,7 @@ ocr delegate rule src/main.go src/handler.go
   - [Cursor](../../plugins/open-code-review/README.md#cursor) — 移植可能なレビュースキルを含むプラグインをインストール
   - [Google Antigravity](../../pages/src/content/docs/ja/integrations/agent-skill.md#google-antigravity) — ネイティブモードとデリゲートモードに対応したレビュープラグインをインストール
   - [Kimi Code](../../plugins/open-code-review/README.md#kimi-code) — レビュー用スラッシュコマンドとスキルを含むプラグインをインストール
+  - [MiniMax Code](../../plugins/open-code-review/README.md#minimax-code) — MiniMax Code にレビュースキルをインストール
   - [OpenCode](../../plugins/open-code-review/opencode/README.md) — ネイティブレビュー・ツールとスラッシュコマンドをインストール
   - [QCA Forward](../../plugins/open-code-review/qca/README.md) — QCA ホストモデルと公開可能なテンプレートで委任モードを実行
   - [Skill 対応エージェント](https://open-codereview.ai/docs/agent-skill) — 移植可能なエージェントスキルをインストール

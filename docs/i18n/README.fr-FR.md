@@ -226,6 +226,7 @@ La documentation complète est disponible à l'adresse **[open-codereview.ai/doc
   - [Cursor](../../plugins/open-code-review/README.md#cursor) — installer un plugin doté de fonctionnalités de révision portables
   - [Google Antigravity](../../plugins/open-code-review/README.md#google-antigravity) — installer un plugin de révision de code avec un mode natif et un mode de délégation
   - [Kimi Code](../../plugins/open-code-review/README.md#kimi-code) — installer un plugin proposant des commandes de révision « slash » et des compétences
+  - [MiniMax Code](../../plugins/open-code-review/README.md#minimax-code) — installer les compétences de révision dans MiniMax Code
   - [OpenCode](../../plugins/open-code-review/opencode/README.md) — installer des outils de révision natifs et des commandes « slash »
   - [QCA Forward](../../plugins/open-code-review/qca/README.md) — exécuter le mode de délégation avec le modèle hôte QCA et un modèle prêt à être publié
   - [Agents compatibles avec les compétences](https://open-codereview.ai/docs/agent-skill) — installer la compétence « agent portable »
