@@ -256,9 +256,7 @@ hunk ヘッダー `@@ -x,y +m,n @@` から範囲を計算すべきです——�
 {
   "name": "file_read_diff",
   "input": {
-    "path_array": ["src/api/handler.go", "src/db/queries.go"],
-    "max_lines": 500,
-    "offset": 0
+    "path_array": ["src/api/handler.go", "src/db/queries.go"]
   }
 }
 ```
@@ -266,7 +264,6 @@ hunk ヘッダー `@@ -x,y +m,n @@` から範囲を計算すべきです——�
 ### 出力
 
 ```
-IS_TRUNCATED: false
 ==== FILE: src/api/handler.go ====
 --- a/src/api/handler.go
 +++ b/src/api/handler.go
@@ -281,10 +278,10 @@ IS_TRUNCATED: false
 + query := "SELECT id"
 ```
 
-1 回の呼び出しあたりの出力には上限があります: 最大 `max_lines` 行（デフォルト 500、
-ハード上限 5000）。出力が切り詰められた場合、レスポンスは `IS_TRUNCATED: true` と
-`NEXT_OFFSET: <n>` で始まります。その値を `offset` として渡すと次のページを読み取れます。
-ページがファイルの途中から始まる場合、そのファイルの `==== FILE: ... ====` ヘッダー行が繰り返されます。
+ソース行が 2,048 バイトを超えると、`file_read_diff` は diff の行頭記号を残し、
+UTF-8 文字を分割せずに先頭から最大 2,048 バイトを表示します。省略した行の末尾には
+`…[line truncated, N more bytes omitted]` が付きます。表示部分が同じでも、省略部分に
+変更がある可能性があります。行数や応答全体のサイズに制限はありません。
 
 変更セットに含まれていないパスは静かに捨てられるわけではありません。
 `Error: diff not found for: <path>` の中で名前が挙げられ、見つかったパスの diff は

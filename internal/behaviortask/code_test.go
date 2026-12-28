@@ -14,7 +14,40 @@ import (
 
 	"github.com/alibaba/open-code-review/internal/diff"
 	"github.com/alibaba/open-code-review/internal/model"
+	"github.com/alibaba/open-code-review/internal/tool"
 )
+
+func TestDiffObservationReportsOnlyActualExcerpts(test *testing.T) {
+	input := fixture(test)
+	for index := range input.Diffs {
+		if input.Diffs[index].NewPath == "main.go" {
+			input.Diffs[index].Diff = "@@ -1 +1 @@\n-old\n+" + strings.Repeat("x", 2049)
+		}
+	}
+	runner := newTestRunner(test, input, nil, nil)
+	for _, sample := range []struct {
+		args      string
+		truncated bool
+		hint      string
+	}{
+		{`{"path_array":["main.go","deleted.go"]}`, true, tool.DiffExcerptHint},
+		{`{"path_array":["deleted.go"]}`, false, ""},
+	} {
+		outcome, err := runner.dispatch(context.Background(), "file_read_diff", sample.args)
+		if err != nil {
+			test.Fatal(err)
+		}
+		var observation Observation
+		if err := json.Unmarshal([]byte(outcome.Content), &observation); err != nil {
+			test.Fatal(err)
+		}
+		if observation.Truncated != sample.truncated || observation.Continuation != sample.hint ||
+			strings.Contains(observation.ReturnedContent, "[line truncated,") != sample.truncated ||
+			!strings.Contains(observation.ReturnedContent, "deleted workflow") {
+			test.Fatalf("unexpected diff observation: %+v", observation)
+		}
+	}
+}
 
 func TestCodeScopeAndObservationLocations(test *testing.T) {
 	input := fixture(test)
