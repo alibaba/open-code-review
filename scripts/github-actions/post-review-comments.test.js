@@ -2128,6 +2128,13 @@ function testSortToSendDeterministically() {
   const localeSorted = sortToSendDeterministically(localeItems);
   assert.strictEqual(localeSorted[0].comment.path, "ä.go", "path order follows code units, not locale"); // allow-non-english: fixture exercises locale-independent path order
   assert.strictEqual(localeSorted[1].comment.path, "å.go"); // allow-non-english: fixture exercises locale-independent path order
+  const tied = [
+    { comment: { path: "same.go", start_line: 4, end_line: 4 }, id: "first" },
+    { comment: { path: "same.go", start_line: 4, end_line: 4 }, id: "second" },
+  ];
+  const tiedSorted = sortToSendDeterministically(tied);
+  assert.strictEqual(tiedSorted[0].id, "first");
+  assert.strictEqual(tiedSorted[1].id, "second");
 }
 
 async function testBatchOrderIgnoresLocale() {

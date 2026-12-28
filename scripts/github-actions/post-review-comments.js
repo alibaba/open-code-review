@@ -1043,7 +1043,9 @@ function sortToSendDeterministically(items) {
       // can land in different batches on a retry.
       const pathA = String(ca.path);
       const pathB = String(cb.path);
-      const byPath = pathA < pathB ? -1 : pathA > pathB ? 1 : 0;
+      let byPath = 0;
+      if (pathA < pathB) byPath = -1;
+      else if (pathA > pathB) byPath = 1;
       if (byPath !== 0) return byPath;
       const byStart = (ca.start_line || 0) - (cb.start_line || 0);
       if (byStart !== 0) return byStart;
