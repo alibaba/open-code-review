@@ -13,6 +13,10 @@ func executeReview(opts reviewOptions) error {
 	return executeReviewContext(context.Background(), opts)
 }
 
+func executeScan(opts scanOptions) error {
+	return executeScanContext(context.Background(), opts)
+}
+
 // parseReviewFlags provides test compatibility: parses args through a fresh
 // cobra command instance and returns the resulting reviewOptions.
 func parseReviewFlags(args []string) (reviewOptions, error) {

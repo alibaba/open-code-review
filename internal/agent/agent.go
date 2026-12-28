@@ -172,8 +172,8 @@ type Args struct {
 // identify how a run was configured, for the manifest's runtime_config_sha256.
 // It deliberately excludes every secret: no token, and only the endpoint host
 // (scheme, embedded credentials, path and query stripped) — never the full URL.
-// Model and concurrency are not duplicated here; the hash folds them in from
-// Args.Model and Args.MaxConcurrency.
+// Settings already on Args (model, concurrency, task timeout, token budget) are
+// not duplicated here; the hash folds them in from there.
 type RuntimeConfig struct {
 	Protocol     string        // LLM wire protocol (canonical name, e.g. "anthropic")
 	EndpointHost string        // endpoint host[:port] only, credential- and path-free
@@ -1162,14 +1162,14 @@ func (a *Agent) ruleConfigSHA256() string {
 
 // runtimeConfigSHA256 is the deterministic identity of the allowlisted, non-secret
 // runtime settings: protocol, model, sanitized endpoint host, language, per-request
-// timeout, configured concurrency and the aggregate token budget. Every field is
+// timeout, concurrency, task timeout and aggregate token budget. Every field is
 // tagged so structurally different configs cannot collide once length-prefixed. No
 // secret ever reaches this hash — RuntimeConfig carries only the credential-free
 // host, never the token or full URL.
 //
-// max_tokens_budget participates because it changes what coverage a run can even
-// attempt: two otherwise-identical runs with different budgets are not
-// interchangeable when auditing why one stopped short.
+// task_timeout_minutes and max_tokens_budget participate because they change what
+// coverage a run can even attempt: two otherwise-identical runs with different
+// limits are not interchangeable when auditing why one stopped short.
 func (a *Agent) runtimeConfigSHA256() string {
 	r := a.args.RuntimeConfig
 	return hashFields(
@@ -1179,6 +1179,7 @@ func (a *Agent) runtimeConfigSHA256() string {
 		"language", r.Language,
 		"timeout", r.Timeout.String(),
 		"concurrency", strconv.Itoa(a.args.MaxConcurrency),
+		"task_timeout_minutes", strconv.Itoa(a.args.ConcurrentTaskTimeout),
 		"max_tokens_budget", strconv.FormatInt(a.args.MaxTokensBudget, 10),
 	)
 }

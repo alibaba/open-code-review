@@ -84,6 +84,11 @@ var scanCmd = &cobra.Command{
 		if err := validateScanOptions(&scanOpts); err != nil {
 			return err
 		}
+		timeout, err := resolveConfiguredTimeout(cmd.Flags().Changed("timeout"), scanOpts.concurrentTaskTimeout)
+		if err != nil {
+			return err
+		}
+		scanOpts.concurrentTaskTimeout = timeout
 		return executeScanContext(cmd.Context(), scanOpts)
 	},
 }
@@ -105,10 +110,6 @@ func splitPaths(raw string) []string {
 		}
 	}
 	return out
-}
-
-func executeScan(opts scanOptions) error {
-	return executeScanContext(context.Background(), opts)
 }
 
 // loadScanTemplate builds the template scan runs against.

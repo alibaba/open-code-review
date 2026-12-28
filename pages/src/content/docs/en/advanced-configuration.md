@@ -12,6 +12,8 @@ For a native review, an explicit `--provider` selects that provider. Otherwise O
 
 Save a default with `ocr config set effort low`. Restore it with `ocr config unset effort`.
 
+Save a default task timeout with `ocr config set timeout <minutes>` (`0` = unlimited). Restore the built-in 15-minute default with `ocr config unset timeout`; `--timeout` overrides it for a single run.
+
 ## Non-interactive setup (CI / no-TUI environments)
 
 For a clean CI runner, supply all three endpoint variables together. Inject the token as a CI secret. Select the protocol that matches your endpoint.
