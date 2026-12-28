@@ -69,8 +69,7 @@ func ReLocateComment(
 	})
 	duration := time.Since(startTime)
 	if err != nil {
-		telemetry.RecordLLMResult(llmSpan, duration, 0, err)
-		llmSpan.End()
+		telemetry.FinishLLMCall(ctx, llmSpan, modelName, duration, 0, err)
 		fmt.Fprintf(stdout.Writer(), "[ocr] Re-location LLM call failed for %s: %v\n", cm.Path, err)
 		return false, nil
 	}
@@ -78,8 +77,7 @@ func ReLocateComment(
 	if resp.Usage != nil {
 		totalTokens = resp.Usage.TotalTokens
 	}
-	telemetry.RecordLLMResult(llmSpan, duration, totalTokens, nil)
-	llmSpan.End()
+	telemetry.FinishLLMCall(ctx, llmSpan, modelName, duration, totalTokens, nil)
 
 	code := extractCodeBlock(resp.Content())
 	if code == "" {

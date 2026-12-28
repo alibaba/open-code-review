@@ -128,6 +128,21 @@ func RecordLLMResult(span trace.Span, duration time.Duration, totalTokens int64,
 	}
 }
 
+// FinishLLMCall records an LLM request on its span and in the ocr.llm request
+// metrics, then ends the span, so the call counts in dashboards as well as in
+// its trace.
+func FinishLLMCall(ctx context.Context, span trace.Span, model string, duration time.Duration, totalTokens int64, err error) {
+	RecordLLMResult(span, duration, totalTokens, err)
+	if span != nil {
+		span.End()
+	}
+	status := "ok"
+	if err != nil {
+		status = "error"
+	}
+	RecordLLMRequest(ctx, model, duration, totalTokens, status)
+}
+
 // AnyToAttr converts an arbitrary value to an OTel attribute.KeyValue.
 func AnyToAttr(k string, v interface{}) attribute.KeyValue {
 	switch val := v.(type) {

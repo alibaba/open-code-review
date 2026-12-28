@@ -18,6 +18,8 @@ import (
 	"github.com/alibaba/open-code-review/internal/session"
 	"github.com/alibaba/open-code-review/internal/stdout"
 	"github.com/alibaba/open-code-review/internal/telemetry"
+
+	"go.opentelemetry.io/otel/trace"
 )
 
 const maxFilesPerGroup = 10
@@ -171,11 +173,16 @@ func emitGroupingSkipped(ctx context.Context, strategy template.GroupingStrategy
 
 func callGroupingLLM(ctx context.Context, diffs []model.Diff, client llm.LLMClient, modelName string, tpl template.Template, tokenLimit int, sessOpts *groupingSessionOpts, hints groupingHints) (groups []indexGroup, usage *llm.UsageInfo, err error) {
 	var rec *session.TaskRecord
+	// Set only while the request is in flight, so a panic records it once.
+	var llmSpan trace.Span
 	startTime := time.Now()
 	defer func() {
 		if r := recover(); r != nil {
 			groups = nil
 			err = fmt.Errorf("grouping LLM panicked: %v", r)
+			if llmSpan != nil {
+				telemetry.FinishLLMCall(ctx, llmSpan, modelName, time.Since(startTime), 0, err)
+			}
 			if rec != nil {
 				rec.Response = nil
 				rec.SetError(err, time.Since(startTime))
@@ -215,6 +222,7 @@ func callGroupingLLM(ctx context.Context, diffs []model.Diff, client llm.LLMClie
 		maxTokens = 4096
 	}
 
+	_, llmSpan = telemetry.StartLLMSpan(ctx, modelName)
 	resp, err := client.CompletionsWithCtx(ctx, llm.ChatRequest{
 		Model:     modelName,
 		Messages:  messages,
@@ -224,6 +232,8 @@ func callGroupingLLM(ctx context.Context, diffs []model.Diff, client llm.LLMClie
 	duration := time.Since(startTime)
 
 	if err != nil {
+		telemetry.FinishLLMCall(ctx, llmSpan, modelName, duration, 0, err)
+		llmSpan = nil
 		if rec != nil {
 			rec.SetError(err, duration)
 		}
@@ -231,6 +241,12 @@ func callGroupingLLM(ctx context.Context, diffs []model.Diff, client llm.LLMClie
 	}
 
 	usage = resp.Usage
+	var totalTokens int64
+	if usage != nil {
+		totalTokens = usage.TotalTokens
+	}
+	telemetry.FinishLLMCall(ctx, llmSpan, modelName, duration, totalTokens, nil)
+	llmSpan = nil
 
 	groups, err = parseGroupingResponse(resp.ToolCalls(), diffs)
 	if rec != nil {

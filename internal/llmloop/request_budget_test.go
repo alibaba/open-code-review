@@ -140,3 +140,33 @@ func TestCompressionBudgetRejectionPreservesFinalSubmission(t *testing.T) {
 		})
 	}
 }
+
+func TestCompressionErrorSpanUsesSafeSummary(test *testing.T) {
+	const detail = "provider response fixture"
+	const safe = "provider unavailable"
+	recorder := tracetest.NewSpanRecorder()
+	provider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
+	ctx, span := provider.Tracer("fixture").Start(test.Context(), "request")
+	history := session.New(test.TempDir(), "main", "fake", session.SessionOptions{})
+	test.Cleanup(func() { _ = history.Finalize() })
+	calls := 0
+	client := taskClient(func(context.Context, llm.ChatRequest) (*llm.ChatResponse, error) {
+		calls++
+		return nil, errors.New(detail)
+	})
+	task := testTask()
+	task.MaxContextTokens = 1000
+	messages := append(taskMessages(), llm.NewTextMessage("assistant", strings.Repeat("fact ", 820)))
+	runner := NewRunner(Deps{LLMClient: client, Session: history, ProgressError: func(error) string { return safe }}, task)
+	if _, err := runner.runCompression(ctx, messages, "fixture"); err == nil || calls != 1 {
+		test.Fatalf("expected one failed compression request, got error=%v calls=%d", err, calls)
+	}
+	span.End()
+	ended := recorder.Ended()
+	if len(ended) != 1 || ended[0].Status().Description != safe {
+		test.Fatal("expected the compression error recorded with the safe summary")
+	}
+	if strings.Contains(fmt.Sprint(ended[0].Attributes(), ended[0].Events()), detail) {
+		test.Fatal("provider detail leaked into telemetry")
+	}
+}

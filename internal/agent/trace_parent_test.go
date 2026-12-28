@@ -230,3 +230,32 @@ func TestRunPipelineSpansDoNotParentToDiffParse(t *testing.T) {
 		}
 	}
 }
+
+type panickingClient struct{}
+
+func (panickingClient) CompletionsWithCtx(context.Context, llm.ChatRequest) (*llm.ChatResponse, error) {
+	panic("provider fixture")
+}
+
+func TestGroupingPanicStillEndsItsLLMSpan(t *testing.T) {
+	recorder := setupRecordingTelemetry(t)
+	task := &template.LlmConversation{Messages: []template.ChatMessage{{Role: "user", Content: "{{file_list}}"}}}
+	_, _, err := callGroupingLLM(context.Background(), []model.Diff{{NewPath: "a.go"}}, panickingClient{}, "fake", template.Template{GroupingTask: task, MaxTokens: 4096}, 0, nil, groupingHints{})
+	if err == nil || !strings.Contains(err.Error(), "panicked") {
+		t.Fatalf("expected the panic to become an error, got %v", err)
+	}
+	var statuses []string
+	for _, span := range recorder.Ended() {
+		if span.Name() != "llm.request" {
+			continue
+		}
+		for _, attribute := range span.Attributes() {
+			if attribute.Key == "llm.status" {
+				statuses = append(statuses, attribute.Value.AsString())
+			}
+		}
+	}
+	if len(statuses) != 1 || statuses[0] != "error" {
+		t.Fatalf("a panicking grouping request must end one llm.request span as an error, got %v", statuses)
+	}
+}

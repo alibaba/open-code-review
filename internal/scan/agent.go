@@ -877,16 +877,19 @@ func (a *Agent) maybeRunPlan(ctx context.Context, it model.ScanItem, rule string
 		llm.SessionTaskKey(a.session.SessionID, string(session.PlanTask), it.Path))
 	startTime := time.Now()
 
+	_, llmSpan := telemetry.StartLLMSpan(ctx, a.args.Model)
 	resp, err := a.args.LLMClient.CompletionsWithCtx(ctx, llm.ChatRequest{
 		Model:     a.args.Model,
 		Messages:  messages,
 		MaxTokens: a.args.Template.CompletionTokenLimit(),
 	})
 	if err != nil {
+		telemetry.FinishLLMCall(ctx, llmSpan, a.args.Model, time.Since(startTime), 0, err)
 		rec.SetError(err, time.Since(startTime))
 		fmt.Fprintf(stdout.Writer(), "[ocr] scan plan failed for %s: %v (falling back to plan-less)\n", it.Path, err)
 		return noPlan
 	}
+	telemetry.FinishLLMCall(ctx, llmSpan, a.args.Model, time.Since(startTime), totalTokensOf(resp), nil)
 	rec.SetResponse(resp, time.Since(startTime))
 	a.runner.RecordUsage(resp.Usage)
 
@@ -931,16 +934,19 @@ func (a *Agent) maybeRunProjectSummary(ctx context.Context, comments []model.Llm
 		llm.SessionTaskKey(a.session.SessionID, string(session.MemoryCompressionTask), pathKey))
 	startTime := time.Now()
 
+	_, llmSpan := telemetry.StartLLMSpan(ctx, a.args.Model)
 	resp, err := a.args.LLMClient.CompletionsWithCtx(ctx, llm.ChatRequest{
 		Model:     a.args.Model,
 		Messages:  messages,
 		MaxTokens: a.args.Template.CompletionTokenLimit(),
 	})
 	if err != nil {
+		telemetry.FinishLLMCall(ctx, llmSpan, a.args.Model, time.Since(startTime), 0, err)
 		rec.SetError(err, time.Since(startTime))
 		fmt.Fprintf(stdout.Writer(), "[ocr] scan project summary failed: %v\n", err)
 		return
 	}
+	telemetry.FinishLLMCall(ctx, llmSpan, a.args.Model, time.Since(startTime), totalTokensOf(resp), nil)
 	rec.SetResponse(resp, time.Since(startTime))
 	a.runner.RecordUsage(resp.Usage)
 
@@ -1016,16 +1022,19 @@ func (a *Agent) maybeRunDedup(ctx context.Context, batchIdx, batchStart int) map
 		llm.SessionTaskKey(a.session.SessionID, string(session.MemoryCompressionTask), pathKey))
 	startTime := time.Now()
 
+	_, llmSpan := telemetry.StartLLMSpan(ctx, a.args.Model)
 	resp, err := a.args.LLMClient.CompletionsWithCtx(ctx, llm.ChatRequest{
 		Model:     a.args.Model,
 		Messages:  messages,
 		MaxTokens: a.args.Template.CompletionTokenLimit(),
 	})
 	if err != nil {
+		telemetry.FinishLLMCall(ctx, llmSpan, a.args.Model, time.Since(startTime), 0, err)
 		rec.SetError(err, time.Since(startTime))
 		fmt.Fprintf(stdout.Writer(), "[ocr] scan dedup failed for batch #%d: %v (keeping originals)\n", batchIdx, err)
 		return nil
 	}
+	telemetry.FinishLLMCall(ctx, llmSpan, a.args.Model, time.Since(startTime), totalTokensOf(resp), nil)
 	rec.SetResponse(resp, time.Since(startTime))
 	a.runner.RecordUsage(resp.Usage)
 
@@ -1217,4 +1226,11 @@ func (a *Agent) renderMessages(it model.ScanItem, rule, planGuidance string) []l
 		messages = append(messages, llm.NewTextMessage(m.Role, replacer.Replace(m.Content)))
 	}
 	return messages
+}
+
+func totalTokensOf(resp *llm.ChatResponse) int64 {
+	if resp == nil || resp.Usage == nil {
+		return 0
+	}
+	return resp.Usage.TotalTokens
 }

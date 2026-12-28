@@ -11,6 +11,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/alibaba/open-code-review/internal/config/template"
 	"github.com/alibaba/open-code-review/internal/llm"
 	"github.com/alibaba/open-code-review/internal/session"
 	"github.com/alibaba/open-code-review/internal/telemetry"
@@ -272,5 +273,59 @@ func TestScanNoFilesEventParentsToIncomingContext(t *testing.T) {
 			t.Errorf("event.scan.no.files has parent %s; it must parent to the incoming scan.run root (expected %s)",
 				span.Parent().SpanID(), runSpanID)
 		}
+	}
+}
+
+type countingClient struct {
+	llm.LLMClient
+	calls atomic.Int64
+}
+
+func (client *countingClient) CompletionsWithCtx(ctx context.Context, request llm.ChatRequest) (*llm.ChatResponse, error) {
+	client.calls.Add(1)
+	return client.LLMClient.CompletionsWithCtx(ctx, request)
+}
+
+// Every request the model receives must appear in the trace, including the
+// plan request that runs outside the tool loop.
+func TestScanTracesEveryLLMRequest(t *testing.T) {
+	recorder := setupRecordingTelemetry(t)
+	repo := initTestRepo(t)
+	writeFile(t, repo, "main.go", []byte("package main\n\nfunc main() {}\n"))
+	gitCommit(t, repo, "init")
+
+	tpl := makeTemplateWithFullScan()
+	tpl.PlanTask = &template.LlmConversation{Messages: []template.ChatMessage{{Role: "user", Content: "plan {{file_content}}"}}}
+	client := &countingClient{LLMClient: scanTaskDoneClient{}}
+	a := NewAgent(Args{
+		RepoDir:          repo,
+		Template:         tpl,
+		LLMClient:        client,
+		Model:            "test-model",
+		CommentCollector: tool.NewCommentCollector(),
+		Tools:            tool.NewRegistry(),
+		MainToolDefs: []llm.ToolDef{
+			{Type: "function", Function: llm.FunctionDef{Name: "code_comment"}},
+			{Type: "function", Function: llm.FunctionDef{Name: "task_done"}},
+		},
+		SkipDedup:      true,
+		SkipSummary:    true,
+		MaxConcurrency: 1,
+		Session: session.New(repo, "main", "test-model", session.SessionOptions{
+			ReviewMode: session.ReviewModeFullScan,
+		}),
+	})
+	if _, err := a.Run(context.Background()); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+
+	var llmSpans int64
+	for _, span := range recorder.Ended() {
+		if span.Name() == "llm.request" {
+			llmSpans++
+		}
+	}
+	if calls := client.calls.Load(); calls < 2 || llmSpans != calls {
+		t.Fatalf("got %d llm.request spans for %d LLM requests (plan and main loop expected)", llmSpans, calls)
 	}
 }

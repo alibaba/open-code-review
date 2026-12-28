@@ -1931,8 +1931,7 @@ func (a *Agent) executeGroupPlanPhase(ctx context.Context, g FileGroup, concaten
 	})
 	duration := time.Since(startTime)
 	if err != nil {
-		telemetry.RecordLLMResult(llmSpan, duration, 0, err)
-		llmSpan.End()
+		telemetry.FinishLLMCall(ctx, llmSpan, a.args.Model, duration, 0, err)
 		rec.SetError(err, duration)
 		span.SetStatus(codes.Error, err.Error())
 		span.RecordError(err)
@@ -1942,8 +1941,7 @@ func (a *Agent) executeGroupPlanPhase(ctx context.Context, g FileGroup, concaten
 	if resp.Usage != nil {
 		totalTokens = resp.Usage.TotalTokens
 	}
-	telemetry.RecordLLMResult(llmSpan, duration, totalTokens, nil)
-	llmSpan.End()
+	telemetry.FinishLLMCall(ctx, llmSpan, a.args.Model, duration, totalTokens, nil)
 	rec.SetResponse(resp, duration)
 	a.runner.RecordUsage(resp.Usage)
 	fmt.Fprintf(stdout.Writer(), "[ocr] Plan completed for group %q\n", gk)
@@ -2022,8 +2020,7 @@ func (a *Agent) executeGroupReviewFilter(ctx context.Context, g FileGroup, from 
 	})
 	duration := time.Since(startTime)
 	if err != nil {
-		telemetry.RecordLLMResult(llmSpan, duration, 0, err)
-		llmSpan.End()
+		telemetry.FinishLLMCall(ctx, llmSpan, a.args.Model, duration, 0, err)
 		rec.SetError(err, duration)
 		fmt.Fprintf(stdout.Writer(), "[ocr] Review filter failed for group %q: %v\n", groupKey, err)
 		span.SetStatus(codes.Error, err.Error())
@@ -2034,8 +2031,7 @@ func (a *Agent) executeGroupReviewFilter(ctx context.Context, g FileGroup, from 
 	if resp.Usage != nil {
 		totalTokens = resp.Usage.TotalTokens
 	}
-	telemetry.RecordLLMResult(llmSpan, duration, totalTokens, nil)
-	llmSpan.End()
+	telemetry.FinishLLMCall(ctx, llmSpan, a.args.Model, duration, totalTokens, nil)
 	rec.SetResponse(resp, duration)
 	a.runner.RecordUsage(resp.Usage)
 
