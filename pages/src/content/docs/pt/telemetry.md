@@ -168,8 +168,8 @@ que o coletor agrega depois:
 | `ocr.llm.requests_total` | counter | — | `model`, `status` (`ok` / `error`) |
 | `ocr.llm.request_duration_seconds` | histogram | `s` | `model` |
 | `ocr.llm.tokens_used` | counter | — | `model`, `type` (hoje sempre `total`) |
-| `ocr.tool.calls_total` | counter | — | `tool.name`, `status` (`ok` / `error`) |
-| `ocr.tool.execution_duration_seconds` | histogram | `s` | `tool.name` |
+| `ocr.tool.calls_total` | counter | — | `tool.name`, `status` (`ok` / `error`), `task.type` (`review` / `scan` / `analysis`) |
+| `ocr.tool.execution_duration_seconds` | histogram | `s` | `tool.name`, `task.type` (`review` / `scan` / `analysis`) |
 
 ### Eventos {#events}
 

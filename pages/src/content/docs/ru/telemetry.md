@@ -171,8 +171,8 @@ OCR записывает числовые метрики с помощью из�
 | `ocr.llm.requests_total` | счётчик | — | `model`, `status` (`ok` / `error`) |
 | `ocr.llm.request_duration_seconds` | гистограмма | `s` | `model` |
 | `ocr.llm.tokens_used` | счётчик | — | `model`, `type` (сейчас всегда `total`) |
-| `ocr.tool.calls_total` | счётчик | — | `tool.name`, `status` (`ok` / `error`) |
-| `ocr.tool.execution_duration_seconds` | гистограмма | `s` | `tool.name` |
+| `ocr.tool.calls_total` | счётчик | — | `tool.name`, `status` (`ok` / `error`), `task.type` (`review` / `scan` / `analysis`) |
+| `ocr.tool.execution_duration_seconds` | гистограмма | `s` | `tool.name`, `task.type` (`review` / `scan` / `analysis`) |
 
 ### События
 

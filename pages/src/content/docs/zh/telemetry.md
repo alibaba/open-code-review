@@ -130,8 +130,8 @@ OCR 通过 OTel meter 记录数值 metric——计数与直方图，由 collecto
 | `ocr.llm.requests_total` | counter | — | `model`、`status`（`ok` / `error`） |
 | `ocr.llm.request_duration_seconds` | histogram | `s` | `model` |
 | `ocr.llm.tokens_used` | counter | — | `model`、`type`（当前总是 `total`） |
-| `ocr.tool.calls_total` | counter | — | `tool.name`、`status`（`ok` / `error`） |
-| `ocr.tool.execution_duration_seconds` | histogram | `s` | `tool.name` |
+| `ocr.tool.calls_total` | counter | — | `tool.name`、`status`（`ok` / `error`）、`task.type`（`review` / `scan` / `analysis`） |
+| `ocr.tool.execution_duration_seconds` | histogram | `s` | `tool.name`、`task.type`（`review` / `scan` / `analysis`） |
 
 ### Event
 

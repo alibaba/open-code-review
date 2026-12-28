@@ -144,8 +144,8 @@ OCR, OTel ölçüm aracıyla toplayıcının birleştirdiği sayımları ve hist
 | `ocr.llm.requests_total` | sayaç | — | `model`, `status` (`ok` / `error`) |
 | `ocr.llm.request_duration_seconds` | histogram | `s` | `model` |
 | `ocr.llm.tokens_used` | sayaç | — | `model`, `type` (şu anda her zaman `total`) |
-| `ocr.tool.calls_total` | sayaç | — | `tool.name`, `status` (`ok` / `error`) |
-| `ocr.tool.execution_duration_seconds` | histogram | `s` | `tool.name` |
+| `ocr.tool.calls_total` | sayaç | — | `tool.name`, `status` (`ok` / `error`), `task.type` (`review` / `scan` / `analysis`) |
+| `ocr.tool.execution_duration_seconds` | histogram | `s` | `tool.name`, `task.type` (`review` / `scan` / `analysis`) |
 
 
 ### Olaylar {#events}

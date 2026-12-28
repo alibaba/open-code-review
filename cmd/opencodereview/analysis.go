@@ -19,7 +19,10 @@ import (
 	"github.com/alibaba/open-code-review/internal/llm"
 	"github.com/alibaba/open-code-review/internal/pathutil"
 	"github.com/alibaba/open-code-review/internal/session"
+	"github.com/alibaba/open-code-review/internal/telemetry"
 	"github.com/alibaba/open-code-review/internal/workflow"
+
+	"go.opentelemetry.io/otel/attribute"
 )
 
 func validateAnalysisOptions(opts reviewOptions) error {
@@ -67,6 +70,7 @@ func analysisInputForReview(cc *commonContext, opts reviewOptions, runtime *llmR
 type analysisExecution struct {
 	runner     *behaviortask.Runner
 	initialize func(context.Context) error
+	execute    func(context.Context) (behaviortask.Result, error)
 	directory  string
 	artifacts  *behaviortask.Artifacts
 	collector  *llm.RetryCollector
@@ -84,6 +88,9 @@ func newAnalysisExecution(request analysisRequest) *analysisExecution {
 	}
 	execution.initialize = func(ctx context.Context) error {
 		return execution.prepare(ctx, request)
+	}
+	execution.execute = func(ctx context.Context) (behaviortask.Result, error) {
+		return execution.runner.Run(ctx)
 	}
 	return execution
 }
@@ -147,7 +154,21 @@ func (execution *analysisExecution) prepare(ctx context.Context, request analysi
 	return err
 }
 
-func (execution *analysisExecution) run(ctx context.Context) (behaviortask.Result, error) {
+func (execution *analysisExecution) run(ctx context.Context) (result behaviortask.Result, err error) {
+	ctx, span := telemetry.StartSpan(ctx, "analysis.run")
+	defer func() {
+		status := result.ExecutionStatus(err)
+		span.SetAttributes(attribute.String("analysis.status", status))
+		var failure error
+		switch {
+		case err != nil:
+			failure = errors.New(behaviortask.FailureSummary(err))
+		case status == "failed":
+			// The loop can stop without an error and without a submitted analysis.
+			failure = fmt.Errorf("analysis did not submit a result (stop reason: %s)", result.StopReason)
+		}
+		telemetry.EndSpan(span, failure)
+	}()
 	if execution.timeout > 0 {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, execution.timeout)
@@ -162,7 +183,7 @@ func (execution *analysisExecution) run(ctx context.Context) (behaviortask.Resul
 		}
 		return execution.fallback, err
 	}
-	return execution.runner.Run(ctx)
+	return execution.execute(ctx)
 }
 
 func (execution *analysisExecution) report(result behaviortask.Result, runErr error) *workflow.Report {

@@ -164,8 +164,8 @@ OCR은 OTel 미터로 수치 메트릭을 기록합니다. 컬렉터가 뒷단�
 | `ocr.llm.requests_total` | 카운터 | — | `model`, `status`(`ok` / `error`) |
 | `ocr.llm.request_duration_seconds` | 히스토그램 | `s` | `model` |
 | `ocr.llm.tokens_used` | 카운터 | — | `model`, `type`(지금은 언제나 `total`) |
-| `ocr.tool.calls_total` | 카운터 | — | `tool.name`, `status`(`ok` / `error`) |
-| `ocr.tool.execution_duration_seconds` | 히스토그램 | `s` | `tool.name` |
+| `ocr.tool.calls_total` | 카운터 | — | `tool.name`, `status`(`ok` / `error`), `task.type`(`review` / `scan` / `analysis`) |
+| `ocr.tool.execution_duration_seconds` | 히스토그램 | `s` | `tool.name`, `task.type`(`review` / `scan` / `analysis`) |
 
 ### 이벤트 {#events}
 

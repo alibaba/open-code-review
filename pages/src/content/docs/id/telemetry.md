@@ -149,8 +149,8 @@ OCR merekam metrik numerik melalui meter OTel. Kolektor kemudian mengagregasi pe
 | `ocr.llm.requests_total` | penghitung | — | `model`, `status` (`ok` / `error`) |
 | `ocr.llm.request_duration_seconds` | histogram | `s` | `model` |
 | `ocr.llm.tokens_used` | penghitung | — | `model`, `type` (saat ini selalu `total`) |
-| `ocr.tool.calls_total` | penghitung | — | `tool.name`, `status` (`ok` / `error`) |
-| `ocr.tool.execution_duration_seconds` | histogram | `s` | `tool.name` |
+| `ocr.tool.calls_total` | penghitung | — | `tool.name`, `status` (`ok` / `error`), `task.type` (`review` / `scan` / `analysis`) |
+| `ocr.tool.execution_duration_seconds` | histogram | `s` | `tool.name`, `task.type` (`review` / `scan` / `analysis`) |
 
 ### Peristiwa {#events}
 
