@@ -26,6 +26,8 @@ npm install -g @alibaba-group/open-code-review@<version>
 `ocr` 时，wrapper 会在后台静默检查 registry 上的最新版本，发现更新即自动升级，
 不影响本次评审。两次检查之间有 18 分钟冷却，可用 `OCR_UPDATE_INTERVAL`（分钟）调整。
 
+如需按需更新并验证结果，可运行 `ocr update`。它只升级当前调用的 `ocr` 命令所属的 npm 副本；`OCR_NO_UPDATE` 与 `OCR_UPDATE_INTERVAL` 仍只控制后台检查。
+
 关闭自动更新，将 `OCR_NO_UPDATE` 设为任意非空值即可：
 
 ```bash
@@ -53,6 +55,8 @@ brew install open-code-review
 ```bash
 brew upgrade open-code-review
 ```
+
+也可以运行 `ocr update`，它会升级拥有当前 `ocr` 命令的 Homebrew 安装，并通过同一入口验证新版本。
 
 ## 安装脚本（curl | sh）
 

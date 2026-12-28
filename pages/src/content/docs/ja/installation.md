@@ -28,6 +28,8 @@ NPM 経由でインストールした場合、`ocr` はデフォルトで自動�
 今回のレビューに影響を与えることなく自動的にアップグレードします。チェックの間には
 18 分のクールダウンがあり、`OCR_UPDATE_INTERVAL`（分）で調整できます。
 
+必要に応じて更新して結果を確認するには `ocr update` を実行します。呼び出した `ocr` コマンドが属する npm コピーのみを更新します。`OCR_NO_UPDATE` と `OCR_UPDATE_INTERVAL` は引き続きバックグラウンドチェックのみを制御します。
+
 自動更新をオフにするには、`OCR_NO_UPDATE` に空でない任意の値を設定します。
 
 ```bash
@@ -55,6 +57,8 @@ brew install open-code-review
 ```bash
 brew upgrade open-code-review
 ```
+
+`ocr update` を実行することもできます。呼び出した `ocr` コマンドを所有する Homebrew インストールをアップグレードし、同じエントリポイントから新しいバージョンを検証します。
 
 ## インストールスクリプト（curl | sh）
 

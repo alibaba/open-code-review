@@ -17,6 +17,7 @@ func TestZeroArgumentCommands_RejectUnexpectedArgs(t *testing.T) {
 		path    string
 	}{
 		{name: "version", command: versionCmd, path: "ocr version"},
+		{name: "update", command: updateCmd, path: "ocr update"},
 		{name: "llm test", command: llmTestCmd, path: "ocr llm test"},
 		{name: "llm providers", command: llmProvidersCmd, path: "ocr llm providers"},
 		{name: "session list", command: sessionListCmd, path: "ocr session list"},

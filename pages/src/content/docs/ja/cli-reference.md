@@ -83,6 +83,7 @@ ocr review --commit HEAD | gh issue comment 123 --body-file -
 | `ocr session rm <id>`                  | `ocr session delete <id>`, `ocr session remove <id>` | 保存済みのレビューセッションを1つ削除します。                                                                           |
 | `ocr viewer`                           | —                                                    | 過去のレビューセッション用のローカル Web UI を起動します（`localhost:5483`）。                                          |
 | `ocr version`                          | —                                                    | バージョン、commit、プラットフォーム、ビルド日、GitHub URL を出力します。                                               |
+| `ocr update`                          | —                                                    | 呼び出されたグローバル npm または Homebrew インストールを更新し、結果を検証します。                                      |
 
 `ocr` および `ocr -h` はトップレベルの使い方を出力します。各サブコマンドも `-h` / `--help` を受け付けます。
 
@@ -707,6 +708,24 @@ ocr -V
 ```
 
 ビルド時に書き込まれたバージョン情報、短い Git commit（存在する場合）、プラットフォーム（`<GOOS>/<GOARCH>`）、ビルド日（存在する場合）、そして GitHub URL（`https://github.com/alibaba/open-code-review`）を出力します。
+
+## `ocr update`
+
+```text
+ocr update
+```
+
+呼び出された `ocr` のコピーのみを、それを所有するパッケージマネージャーを通じて更新し、同じエントリポイントから `ocr version` を実行して結果を検証します。
+
+| インストール方法 | コマンドの動作 |
+| --- | --- |
+| グローバル npm | このコピーを所有する npm 環境で `npm install -g @alibaba-group/open-code-review@latest` を実行します。 |
+| Homebrew | このコピーを所有する Homebrew インストールで `brew upgrade open-code-review` を実行します。 |
+| インストールスクリプト、手動ダウンロード、ソースビルド、不明なソース | ファイルを変更せず、[手動インストール手順](../installation/) を案内します。 |
+
+このコマンドは今回の呼び出しで npm ランチャーのバックグラウンド更新チェックをスキップし、同じインストールへの同時更新を防ぎます。`OCR_NO_UPDATE` と `OCR_UPDATE_INTERVAL` は引き続きバックグラウンドチェックのみを制御します。フラグはありません。
+
+検証済みのアップグレード、またはチャネルが新しいバージョンなしと報告した場合は `0`、未対応のインストール、コマンドの失敗、結果を検証できない場合は `1` で終了します。
 
 ## ocr completion
 

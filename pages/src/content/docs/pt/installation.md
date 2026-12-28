@@ -29,6 +29,8 @@ e atualiza automaticamente quando encontra uma atualização, sem
 afetar a revisão em andamento. Há um intervalo mínimo de 18 minutos entre as verificações,
 ajustável com `OCR_UPDATE_INTERVAL` (em minutos).
 
+Para atualizar sob demanda e verificar o resultado, execute `ocr update`. Ele atualiza apenas a cópia npm à qual pertence o comando `ocr` invocado; `OCR_NO_UPDATE` e `OCR_UPDATE_INTERVAL` continuam a controlar apenas as verificações em segundo plano.
+
 Para desativar as atualizações automáticas, defina `OCR_NO_UPDATE` com qualquer valor não vazio:
 
 ```bash
@@ -56,6 +58,8 @@ Para atualizar depois:
 ```bash
 brew upgrade open-code-review
 ```
+
+Você também pode executar `ocr update`. Ele atualiza a instalação Homebrew à qual pertence o comando `ocr` invocado e verifica a nova versão pela mesma entrada.
 
 ## Script de instalação (curl | sh) {#install-script-curl-sh}
 

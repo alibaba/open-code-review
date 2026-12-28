@@ -24,6 +24,8 @@ npm install -g @alibaba-group/open-code-review@<version>
 
 NPM으로 설치하면 `ocr`은 기본적으로 자동 업데이트를 유지합니다(정적 바이너리는 이 메커니즘을 사용하지 않습니다). `ocr`을 실행할 때마다 래퍼가 백그라운드에서 조용히 레지스트리의 최신 버전을 확인하고, 업데이트가 있으면 진행 중인 리뷰에 영향을 주지 않고 자동으로 업그레이드합니다. 확인 사이에는 18분의 쿨다운이 있으며 `OCR_UPDATE_INTERVAL`(분 단위)로 조정할 수 있습니다.
 
+필요할 때 업데이트하고 결과를 확인하려면 `ocr update`를 실행합니다. 호출한 `ocr` 명령이 속한 npm 사본만 업그레이드합니다. `OCR_NO_UPDATE`와 `OCR_UPDATE_INTERVAL`은 계속 백그라운드 확인만 제어합니다.
+
 자동 업데이트를 끄려면 `OCR_NO_UPDATE`에 비어 있지 않은 아무 값이나 설정합니다:
 
 ```bash
@@ -51,6 +53,8 @@ brew install open-code-review
 ```bash
 brew upgrade open-code-review
 ```
+
+`ocr update`를 실행할 수도 있습니다. 호출한 `ocr` 명령을 소유한 Homebrew 설치를 업그레이드하고 같은 진입점에서 새 버전을 검증합니다.
 
 ## 설치 스크립트 (curl | sh) {#install-script-curl-sh}
 

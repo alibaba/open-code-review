@@ -54,6 +54,7 @@ func init() {
 	addColorFlags(rootCmd)
 
 	rootCmd.AddCommand(versionCmd)
+	rootCmd.AddCommand(updateCmd)
 	rootCmd.AddCommand(reviewCmd)
 	rootCmd.AddCommand(scanCmd)
 	rootCmd.AddCommand(delegateCmd)
