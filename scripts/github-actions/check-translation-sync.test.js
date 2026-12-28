@@ -496,6 +496,13 @@ function testWriteStepSummaryRendersCrLfAndBackticks() {
     assert.ok(items[1].includes("``pages/src/content/docs/en/`tick`.md``"));
     assert.strictEqual(markdownCodeSpan("a``b"), "```a``b```");
     assert.strictEqual(markdownCodeSpan("`a`"), "`` `a` ``");
+    // CommonMark strips one space from each end when the content both
+    // starts and ends with a space, so space-edged paths are padded too;
+    // an all-space path is left alone (no stripping happens for it).
+    assert.strictEqual(markdownCodeSpan(" foo "), "`  foo  `");
+    assert.strictEqual(markdownCodeSpan(" foo"), "`  foo `");
+    assert.strictEqual(markdownCodeSpan("foo "), "` foo  `");
+    assert.strictEqual(markdownCodeSpan(" "), "` `");
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

@@ -270,7 +270,16 @@ function markdownCodeSpan(text) {
     ...(visible.match(/`+/g) || []).map((run) => run.length)
   );
   const fence = "`".repeat(longestRun + 1);
-  const pad = visible.startsWith("`") || visible.endsWith("`") ? " " : "";
+  // CommonMark strips one space from each end of a code span whose content
+  // both starts and ends with a space (unless it is all spaces), so pad
+  // space-edged content as well as backtick-edged content.
+  const pad =
+    visible.startsWith("`") ||
+    visible.endsWith("`") ||
+    ((visible.startsWith(" ") || visible.endsWith(" ")) &&
+      visible.trim() !== "")
+      ? " "
+      : "";
   return `${fence}${pad}${visible}${pad}${fence}`;
 }
 
