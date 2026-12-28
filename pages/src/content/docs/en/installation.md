@@ -6,9 +6,9 @@ sidebar:
 
 There are five supported ways to install the `ocr` CLI.
 
-## NPM (recommended)
+## NPM (recommended) {#npm-recommended}
 
-#### Install
+#### Install {#install}
 
 ```bash
 npm install -g @alibaba-group/open-code-review
@@ -20,7 +20,7 @@ Pin a specific version:
 npm install -g @alibaba-group/open-code-review@<version>
 ```
 
-#### Updating
+#### Updating {#updating}
 
 When installed via NPM, `ocr` keeps itself up to date automatically by
 default (the static binary opts out of this mechanism). On each `ocr` run,
@@ -37,13 +37,13 @@ export OCR_NO_UPDATE=1
 
 This disables background update checks and automatic upgrades. A previously cached upgrade hint may still appear.
 
-#### Uninstalling
+#### Uninstalling {#uninstalling}
 
 ```bash
 npm uninstall -g @alibaba-group/open-code-review
 ```
 
-## Homebrew (macOS / Linux)
+## Homebrew (macOS / Linux) {#homebrew-macos-linux}
 
 ```bash
 brew install open-code-review
@@ -57,7 +57,7 @@ To upgrade later:
 brew upgrade open-code-review
 ```
 
-## Install script (curl | sh)
+## Install script (curl | sh) {#install-script-curl-sh}
 
 A convenience installer that wraps the GitHub Release binary download
 (with checksum verification) — handy for CI base images and headless
@@ -77,7 +77,7 @@ It honours three environment variables:
 
 The script supports `darwin` and `linux` on `amd64` / `arm64`.
 
-#### Using a GitHub mirror
+#### Using a GitHub mirror {#using-a-github-mirror}
 
 In regions where network access to GitHub is slow, set `OCR_GITHUB_MIRROR`
 to a mirror domain to download the release binary and its checksum through it:
@@ -121,7 +121,7 @@ It honours the same `OCR_INSTALL_DIR`, `OCR_VERSION`, and
 `$env:OCR_VERSION` / `$env:OCR_GITHUB_MIRROR`). The default
 install location is `%LOCALAPPDATA%\Programs\ocr`.
 
-## GitHub Release binary
+## GitHub Release binary {#github-release-binary}
 
 If you don't want Node.js, grab the static binary directly from the
 [releases page](https://github.com/alibaba/open-code-review/releases):
@@ -158,18 +158,18 @@ curl -LO https://github.com/alibaba/open-code-review/releases/latest/download/sh
 shasum -a 256 -c sha256sum.txt --ignore-missing
 ```
 
-## Build from source
+## Build from source {#build-from-source}
 
 You only need this path if you're hacking on OCR or running on a platform
 without a pre-built binary.
 
-#### Prerequisites
+#### Prerequisites {#prerequisites}
 
 - [Go ≥ 1.26.10](https://go.dev/dl/)
 - [Git](https://git-scm.com/)
 - [Make](https://www.gnu.org/software/make/)
 
-#### Build
+#### Build {#build}
 
 ```bash
 git clone https://github.com/alibaba/open-code-review.git
@@ -178,7 +178,7 @@ make build              # writes dist/opencodereview (dist/opencodereview.exe on
 sudo cp dist/opencodereview /usr/local/bin/ocr
 ```
 
-#### Build for another platform
+#### Build for another platform {#build-for-another-platform}
 
 ```bash
 make build-linux-amd64
@@ -195,13 +195,13 @@ make sha256sum          # also produce sha256sum.txt
 file alongside the binaries — that's exactly what the release pipeline
 runs.
 
-#### Run tests
+#### Run tests {#run-tests}
 
 ```bash
 make test               # LC_ALL=C go test -v -race -count=1 ./...
 ```
 
-## Verifying the install
+## Verifying the install {#verifying-the-install}
 
 Wherever you got the binary from:
 
@@ -219,7 +219,7 @@ which ocr
 echo $PATH
 ```
 
-## Enable Shell Completion (optional)
+## Enable Shell Completion (optional) {#enable-shell-completion-optional}
 
 `ocr` supports tab-completion for bash, zsh, fish, and PowerShell.
 
@@ -231,11 +231,11 @@ source <(ocr completion bash)
 ocr completion zsh > "${fpath[1]}/_ocr"
 ```
 
-See the [CLI Reference](../cli-reference/#ocr-completion) for fish,
+See the [CLI Reference](/docs/cli-reference#ocr-completion) for fish,
 PowerShell, and persistent setup instructions.
 
 
-## Where OCR stores state
+## Where OCR stores state {#where-ocr-stores-state}
 
 The CLI uses `~/.opencodereview` when `OCR_HOME` is unset or empty. To use another directory, set `OCR_HOME` to an absolute path before running OCR. For example, on macOS or Linux, run `export OCR_HOME=/data/ocr`. In the table, `<storage>` is the selected CLI directory. The npm update state and project rules keep their own locations.
 
@@ -249,7 +249,7 @@ Existing data is not migrated automatically. To keep it, copy your config and se
 | `~/.opencodereview/{last-update-check,update.lock,update-available}` | NPM wrapper's background update-check state. The wrapper polls for a newer release (every ~18 min by default) and prints an upgrade hint. Disable background checks with `OCR_NO_UPDATE=1`, or tune the interval with `OCR_UPDATE_INTERVAL` (minutes). Not written by the static binary. |
 | `<repo>/.opencodereview/rule.json` | Optional per-project review rules — safe to commit. |
 
-## See Also
+## See Also {#see-also}
 
 - [QuickStart](../quickstart/) — configure an LLM and run your first review.
 - [Configuration](../configuration/) — every env var and config key OCR honors.

@@ -9,7 +9,7 @@ produces structured spans, metrics, and events. Wired up to a collector,
 the data is enough to answer "what did the agent spend time on?",
 "which models cost what?", and "why did this run fail?".
 
-## Overview
+## Overview {#overview}
 
 Telemetry is **off by default**. Once enabled, OCR exports:
 
@@ -30,12 +30,12 @@ Two exporters are supported:
 | `console` | Personal use / debugging. Pretty-prints spans to stdout. |
 | `otlp` | System integration. Sends to any OTLP-compatible collector (Jaeger, Tempo, OTel Collector, Datadog Agent, …). |
 
-## Enabling telemetry
+## Enabling telemetry {#enabling-telemetry}
 
 Like the LLM endpoint, telemetry is configured by either persistent
 config or environment variables — env wins on conflict.
 
-### Config-file approach
+### Config-file approach {#config-file-approach}
 
 ```bash
 ocr config set telemetry.enabled        true
@@ -57,7 +57,7 @@ The result in `~/.opencodereview/config.json`:
 }
 ```
 
-### Environment-variable approach
+### Environment-variable approach {#environment-variable-approach}
 
 ```bash
 export OCR_ENABLE_TELEMETRY=1
@@ -72,7 +72,7 @@ export OCR_CONTENT_LOGGING=0                        # reserved / currently a no-
 Setting `OTEL_EXPORTER_OTLP_ENDPOINT` also forces `exporter=otlp` —
 useful for one-off `OTEL_EXPORTER_OTLP_ENDPOINT=… ocr review` runs.
 
-### Endpoint format
+### Endpoint format {#endpoint-format}
 
 The endpoint may be a bare `host:port` or carry a scheme. With a scheme, the
 scheme decides the transport security: `http://` is plaintext, `https://` uses
@@ -103,9 +103,9 @@ export OTEL_EXPORTER_OTLP_ENDPOINT=http://collector:3000/api/public/otel
 
 gRPC has no URL path, so this applies to the HTTP protocols only.
 
-## What gets exported
+## What gets exported {#what-gets-exported}
 
-### Spans
+### Spans {#spans}
 
 An example span tree for a review:
 
@@ -155,7 +155,7 @@ Each span carries useful attributes:
 | `event.token.threshold.exceeded` | `group.label`, `tokens`, `max_tokens`, `round` |
 | `event.subtask.error` | `group.label`, `error` |
 
-### Metrics
+### Metrics {#metrics}
 
 OCR records numeric metrics via the OTel meter — counts and histograms
 the collector aggregates downstream:
@@ -171,7 +171,7 @@ the collector aggregates downstream:
 | `ocr.tool.calls_total` | counter | — | `tool.name`, `status` (`ok` / `error`) |
 | `ocr.tool.execution_duration_seconds` | histogram | `s` | `tool.name` |
 
-### Events
+### Events {#events}
 
 Events fire as short-lived `event.<name>` spans at decision points.
 The full list:
@@ -190,7 +190,7 @@ The full list:
 Use these to alert on degraded review quality long before a user
 notices.
 
-## Content logging
+## Content logging {#content-logging}
 
 Telemetry exports the **shape** of LLM traffic (counts, durations,
 statuses) but **never** the actual prompts or responses. OCR makes no
@@ -220,9 +220,9 @@ capture reads the entire response body before handing it on to the
 rest of the processing. Capture redacts headers but records
 request and response bodies as-is.
 
-## Recipes
+## Recipes {#recipes}
 
-### Console exporter for local debugging
+### Console exporter for local debugging {#console-exporter-for-local-debugging}
 
 ```bash
 ocr config set telemetry.enabled true
@@ -233,7 +233,7 @@ ocr review --commit HEAD
 Spans print to stdout in human-readable form. Pipe through `less` to
 read a long run.
 
-### OTel Collector with Tempo + Prometheus
+### OTel Collector with Tempo + Prometheus {#otel-collector-with-tempo-prometheus}
 
 ```yaml
 # otel-collector-config.yaml
@@ -265,7 +265,7 @@ ocr review --from main --to feature/branch
 Open Tempo → search by `service.name=open-code-review` → click any
 trace to see the full span tree.
 
-### Datadog
+### Datadog {#datadog}
 
 The Datadog Agent's OTLP receiver speaks OTLP/gRPC by default:
 
@@ -278,7 +278,7 @@ export OTEL_SERVICE_NAME=open-code-review
 Spans show up under APM with the service name; LLM metrics show up
 under Metrics with the labels above.
 
-### CI run, results in your dashboard
+### CI run, results in your dashboard {#ci-run-results-in-your-dashboard}
 
 Inject the env in your pipeline step:
 
@@ -296,7 +296,7 @@ Inject the env in your pipeline step:
 
 The `OTEL_SERVICE_NAME` separates CI traces from human dev runs.
 
-## Resolution priority
+## Resolution priority {#resolution-priority}
 
 When OCR builds the final telemetry config:
 
@@ -307,7 +307,7 @@ When OCR builds the final telemetry config:
 So you can leave `telemetry.enabled=false` in the config and flip it
 per-run with `OCR_ENABLE_TELEMETRY=1`.
 
-## Sampling and overhead
+## Sampling and overhead {#sampling-and-overhead}
 
 OCR exports **everything**. There is no sampling configuration; OTel's
 sampling is the responsibility of your collector. For a typical review
@@ -325,7 +325,7 @@ The export is **batched and asynchronous** — telemetry doesn't block
 the review loop. If the collector is unreachable, OCR logs a warning
 and continues; the review still produces its normal output.
 
-## Troubleshooting
+## Troubleshooting {#troubleshooting}
 
 | Symptom | Likely cause |
 |---|---|
@@ -335,7 +335,7 @@ and continues; the review still produces its normal output.
 | Spans show but no metrics | Some collectors only enable the traces pipeline by default; add a `metrics` pipeline in the config. |
 | Prompts missing from spans | OCR never attaches prompt content to telemetry — see [Content logging](#content-logging). Inspect transcripts via [Session Viewer](../viewer/) instead. |
 
-## See Also
+## See Also {#see-also}
 
 - [Configuration](../configuration/) — full key reference for the
   `telemetry.*` namespace.

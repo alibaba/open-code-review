@@ -6,15 +6,15 @@ sidebar:
 
 OCR を呼び出し可能な skill として登録することで、agent フレームワークが正しい引数と指摘の検証手順を用いて OCR を呼び出せるようになります。呼び出し側でこれらを改めて導き出す必要はありません。
 
-## リポジトリに含まれるもの
+## リポジトリに含まれるもの {#what-ships-in-the-repo}
 
 リポジトリには
 [`skills/open-code-review/SKILL.md`](https://github.com/alibaba/open-code-review/blob/main/skills/open-code-review/SKILL.md)
 に SKILL マニフェストが用意されています。OCR の呼び出し、指摘の検証、不確実性の報告、依頼に応じた修正の手順を定義しています。skill ディレクトリには GitHub PR レビュー用ヘルパーも含まれるため、SKILL.md だけでなくディレクトリ全体をインストールしてください。
 
-## インストール
+## インストール {#install}
 
-### 方法 1：`npx skills add`（推奨）
+### 方法 1：`npx skills add`（推奨） {#option-1-npx-skills-add-recommended}
 
 skill を使いたいプロジェクト内で実行します。
 
@@ -28,7 +28,7 @@ npx skills add alibaba/open-code-review --skill open-code-review
 
 > **前提条件：** ネイティブモードでは OCR のモデルプロバイダーをローカルで設定する必要があります。認証情報を会話に貼り付けないでください。`ocr` がない場合のトラブルシューティングには、`npm install -g @alibaba-group/open-code-review` によるインストール手順があります。GitHub PR モードのみ、Python 3 と認証済みの `gh` も必要です。[設定](../../configuration/)を参照してください。
 
-### 方法 2：手動コピー（システムレベル）
+### 方法 2：手動コピー（システムレベル） {#option-2-manual-copy-system-wide}
 
 プロジェクトごとではなくグローバルに skill をインストールしたい場合は、フォルダを skills ディレクトリにコピーします。
 
@@ -39,7 +39,7 @@ cp -R /path/to/open-code-review/skills/open-code-review ~/.claude/skills/
 
 これにより、マシン上のすべてのプロジェクトで skill が利用可能になります。
 
-### Google Antigravity
+### Google Antigravity {#google-antigravity}
 
 どちらのスキルにも Git 2.41 以降と `ocr` CLI が必要です。
 
@@ -54,7 +54,7 @@ agy plugin install https://github.com/alibaba/open-code-review
 - `/open-code-review` は OCR に設定したモデルでコードをレビューします。
 - `/open-code-review-delegate` は現在の Antigravity セッションのモデルで変更をレビューし、結果を報告します。[デリゲーションモード](https://open-codereview.ai/docs/delegate)では、ローカルの `ocr` CLI が対象ファイルを選び、レビュールールを提供します。
 
-## skill が行うこと
+## skill が行うこと {#what-the-skill-does}
 
 SKILL.md は一つの prompt です。呼び出し側の agent がそれをロードすると、agent 自身が手順を実行します。完全な `/open-code-review`（または同等）のリクエストは、次のように展開されます。
 
@@ -70,7 +70,7 @@ SKILL.md は一つの prompt です。呼び出し側の agent がそれをロ�
 [`skills/open-code-review/SKILL.md`](https://github.com/alibaba/open-code-review/blob/main/skills/open-code-review/SKILL.md)
 にあります。上記のいずれかを厳しくしたい場合（例えばデフォルトの動作を、修正前に常に尋ねるように変更するなど）は、ローカルのコピーを編集してください。
 
-## Anthropic Agent SDK
+## Anthropic Agent SDK {#anthropic-agent-sdk}
 
 SDK の init をインストール済みの skill パスに向けます。
 
@@ -86,10 +86,10 @@ agent.run("Review my staged changes — focus on race conditions.")
 
 SDK は SKILL.md prompt をロードし、agent が[skill が行うこと](#what-the-skill-does)のワークフローを実行します。呼び出しの失敗を調査し、認証情報が必要ならユーザーにローカルでの設定を依頼します。
 
-## その他の agent フレームワーク
+## その他の agent フレームワーク {#other-agent-frameworks}
 
 「外部 skill を登録する」インターフェースを持つフレームワークであれば、SKILL.md を取り込めます——それは frontmatter 付きの markdown に過ぎません。フレームワークが異なるスキーマを期待する場合でも、markdown 本文は prompt テンプレートとして利用できます。
 
-## 関連項目
+## 関連項目 {#see-also}
 
 - [Command（Claude Code Plugin）](../claude-code/)——同じ skill の slash-command 版。

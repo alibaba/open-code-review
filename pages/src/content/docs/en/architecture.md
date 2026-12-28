@@ -9,7 +9,7 @@ you press Enter to the JSON that lands in your terminal. The goal is to
 give you enough mental model to debug behaviour, tune flags, and read
 the source code with confidence.
 
-## High-level pipeline
+## High-level pipeline {#high-level-pipeline}
 
 ```mermaid
 flowchart TD
@@ -34,7 +34,7 @@ orchestration), `grouping.go` (semantic file grouping), `selection.go`
 Two entry points matter: `Agent.Run` (top of pipeline) and
 `Agent.dispatchSubtasks` (per-group fan-out).
 
-## The diff provider
+## The diff provider {#the-diff-provider}
 
 `internal/diff/git.go` defines a `Provider` struct whose unexported
 `mode` field (of type `Mode`, an `int` enum) selects one of three modes
@@ -53,7 +53,7 @@ the same default Git uses.
 Untracked files are read from disk and treated as full-file additions so
 they're reviewed pre-commit.
 
-## The six-gate file filter
+## The six-gate file filter {#the-six-gate-file-filter}
 
 Once diffs are loaded, every file passes through
 [`whyExcluded`](https://github.com/alibaba/open-code-review/blob/main/internal/agent/selection.go).
@@ -99,10 +99,10 @@ The difference is user-visible. Preview reports the first as
 reports the second as `default_path`, which an `include` rule can override.
 
 Run `ocr review --preview` to see the full filter result without spending
-a token. See [Review Rules](../review-rules/#how-files-are-filtered) for
+a token. See [Review Rules](/docs/review-rules#how-files-are-filtered) for
 the full algorithm.
 
-## Semantic file grouping
+## Semantic file grouping {#semantic-file-grouping}
 
 [`groupDiffs`](https://github.com/alibaba/open-code-review/blob/main/internal/agent/grouping.go) dispatches a single file directly. For two or more files, OCR uses paths and diff content to identify source and test pairs, matching headers and implementations, explicit file references, and identifiers changed across files.
 
@@ -116,7 +116,7 @@ If both groups reach `GROUPING_BUNDLE_LINE_THRESHOLD` (default 200 changed lines
 
 Each file has one owner. A group may also receive up to two related files as read-only evidence, selected from local links across group boundaries. This block is limited to 800 tokens and at most 10% of the prompt budget. A large patch becomes a path reference, not a partial diff. The plan and main prompts drop the block if necessary before dropping plan guidance or skipping a review. `code_comment` and cross-file relocation can only file findings on the group's own targets.
 
-## Per-group subtask: plan + main
+## Per-group subtask: plan + main {#per-group-subtask-plan-main}
 
 For every group, OCR fires a sub-agent. Each sub-agent runs in its own
 goroutine, bounded by `--concurrency` (default **8**), and has its own
@@ -124,11 +124,11 @@ LLM message buffer.
 
 A subtask has up to **two phases**:
 
-### Phase 1 — Plan (optional)
+### Phase 1 — Plan (optional) {#phase-1-plan-optional}
 
 Review planning is off by default. With `ocr review --plan`, OCR decides whether each group needs a plan. The flag applies only to this run.
 
-### Phase 2 — Main loop
+### Phase 2 — Main loop {#phase-2-main-loop}
 
 The main loop assembles the `MAIN_TASK` prompt and runs a tool-use
 conversation with the model. The full tool set adds **`task_done`**
@@ -159,7 +159,7 @@ The loop has five exit conditions:
 
 In all cases collected `code_comment` calls become review comments.
 
-### Review rounds
+### Review rounds {#review-rounds}
 
 The main loop is not run once but up to `MAX_REVIEW_ROUNDS` times per
 group, to improve recall on large groups. The round count is set by the
@@ -178,7 +178,7 @@ obvious issues are found. Rounds stop early when a round adds no new
 findings, when the confirmed-comment cap is reached, or when the
 aggregate token budget (`--max-tokens-budget`) is exhausted.
 
-## Memory compression
+## Memory compression {#memory-compression}
 
 A long tool-use loop will eventually overflow the context window. OCR
 manages this with a **three-zone partitioning** strategy that triggers
@@ -208,7 +208,7 @@ the reservation. The rebuilt history must still fit. These limits are independen
 aggregate `--max-tokens-budget`; setting that budget to zero does not
 disable context compression.
 
-### The three zones
+### The three zones {#the-three-zones}
 
 ```mermaid
 flowchart LR
@@ -246,7 +246,7 @@ A response cut off by its output limit, an unusable summary template, or
 an oversized rebuilt result returns an error without dropping any original
 messages.
 
-### Async vs sync
+### Async vs sync {#async-vs-sync}
 
 The async path lets the main loop keep emitting tool calls while
 compression runs in the background; when the next token check happens, a
@@ -259,7 +259,7 @@ limit, the loop stops with `StopCompression`; it does not silently discard
 uncompressed history. This estimate is not a guarantee of the provider's
 actual context-window capacity.
 
-## Comment processing pipeline
+## Comment processing pipeline {#comment-processing-pipeline}
 
 Every `code_comment` tool call produces one or more raw comments. They
 go through a **CommentWorkerPool** (a fixed-size goroutine pool) so the
@@ -286,7 +286,7 @@ main tool-use loop never blocks on post-processing:
    the re-location step.
 5. **Render** — into text or JSON depending on `--format`.
 
-## Token budget guards
+## Token budget guards {#token-budget-guards}
 
 Before the LLM is even called, OCR runs a fail-fast check:
 
@@ -308,7 +308,7 @@ A second check runs in `selectFiles`: if the diff alone exceeds
 happen, and reported as `too_large`. A third guard runs inside
 grouping — see `groupingAnalysis.validate` above.
 
-## The template & placeholders
+## The template & placeholders {#the-template-placeholders}
 
 `internal/config/template/task_template.json` holds **six prompts**:
 
@@ -350,14 +350,14 @@ The template itself isn't a CLI override — to change prompts you edit
 [`task_template.json`](https://github.com/alibaba/open-code-review/blob/main/internal/config/template/task_template.json)
 and rebuild. Built-in tool definitions are also embedded and cannot be
 overridden at runtime. Use review rules and background for project guidance,
-or MCP for external business context — see [Tools](../tools/#customizing-tools).
+or MCP for external business context — see [Tools](/docs/tools#customizing-tools).
 
 > **Placeholder syntax caveat.** All the placeholders above use
 > double-brace `{{…}}` syntax *except* `RE_LOCATION_TASK`, which
 > substitutes single-brace `{diff}`, `{existing_code}`, and
 > `{suggestion_content}` (see `internal/diff/relocation.go`).
 
-## Persistence
+## Persistence {#persistence}
 
 Every review is written to disk as JSONL:
 
@@ -374,7 +374,7 @@ result, comment emitted, etc. The Web UI (`ocr viewer`) reads these
 files directly — there's no database, just append-only logs. See
 [Session Viewer](../viewer/) for the UI tour and event schema.
 
-## Telemetry
+## Telemetry {#telemetry}
 
 When telemetry is enabled the agent emits three pipeline-level spans
 (`review.run` wrapping the whole job, `diff.parse` wrapping diff
@@ -387,7 +387,7 @@ response content is **never** attached to telemetry; the
 `OCR_CONTENT_LOGGING` flag is plumbed but currently dead. See
 [Telemetry](../telemetry/) for the full schema.
 
-## What's *not* automated
+## What's *not* automated {#what-s-not-automated}
 
 A few decisions are deliberately manual:
 
@@ -405,7 +405,7 @@ A few decisions are deliberately manual:
 These choices keep the run **deterministic per-group** and keep cost
 predictable.
 
-## Source-code map
+## Source-code map {#source-code-map}
 
 If you want to read along:
 
@@ -427,7 +427,7 @@ If you want to read along:
 
 See [Contributing](../contributing/) for build & test instructions.
 
-## See Also
+## See Also {#see-also}
 
 - [Tools](../tools/) — the six tools the agent loop calls.
 - [Review Rules](../review-rules/) — how per-file rule text is resolved.

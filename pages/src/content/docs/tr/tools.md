@@ -87,7 +87,7 @@ Ajan `task_done` gördüğünde LLM çağrılarını durdurur ve biriken `code_c
 
 Bir veya daha fazla inceleme yorumu üretir. OCR'ın satırları otomatik hesaplayabilmesi için her yorum bir kod parçasına (`existing_code`) bağlanır.
 
-### Şema {#schema}
+### Şema {#code-comment-schema}
 
 ```json
 {
@@ -140,7 +140,7 @@ Varsayılan olarak dosyanın **değişiklik sonrası** biçiminden bir satır ar
 
 `file_read` yalnızca dosyaları okur. Boş dosya başarıyla okunur ve sıfır satır döner. Dizinler tüm kiplerde hataya yol açar; Git revizyonlarında artık dizin içeriği listelenmez. Yol bulunamadığında hata iletisi, aramanın yapıldığı çalışma ağacını veya Git revizyonunu belirtir. Silinen bir dosyanın önceki içeriğini okumak için `side: "old"` kullanın. Hedef denetlenemiyorsa araç, dosyanın bulunmadığını söylemek yerine asıl hatayı bildirir.
 
-### Şema {#schema-2}
+### Şema {#file-read-schema}
 
 ```json
 {
@@ -159,7 +159,7 @@ Varsayılan olarak dosyanın **değişiklik sonrası** biçiminden bir satır ar
 | `start_line` | Hayır | `1` | Numaralandırma 1'den başlar. |
 | `end_line` | Hayır | Dosya sonu | Son satır dahildir. |
 
-### Çıktı {#output}
+### Çıktı {#file-read-output}
 
 ```
 File: src/foo.go (Total lines: 220)
@@ -174,7 +174,7 @@ LINE_RANGE: 10-80
 
 Her içerik satırının başında 1 tabanlı satır numarası ve `|` ayırıcı bulunur; model sonraki `code_comment` çağrılarında kesin satır numarası verebilir.
 
-### Sınırlar {#limits}
+### Sınırlar {#file-read-limits}
 
 - **Çağrı başına en fazla 500 satır.** Büyük aralıklar kısaltılır, `IS_TRUNCATED: true` ayarlanır ve `Note: Results truncated to 500 lines. Please narrow your line range.` notu eklenir.
 - **Bayt sınırları.** 2.048 bayttan uzun satır UTF-8 karakter sınırında kesilir; `[line truncated, N more bytes omitted]` ile işaretlenir. Gövde 256 KiB'a ulaştığında da çıktı durur ve `Note: Output truncated at 262144 bytes. …` eklenir. İkisinde de `IS_TRUNCATED: true` olur; böylece küçültülmüş tek satırlı dosyalar konuşmaya megabaytlarca veri gönderemez.
@@ -186,7 +186,7 @@ Model çevre bağlama ihtiyaç duyduğunda (ör. yalnızca farkta gördüğü i�
 
 Aynı değişiklik kümesindeki bir veya daha fazla **diğer** dosyanın farkını okur. Yorum, ilişkili dosyanın güncellenip güncellenmediğine bağlıysa yararlıdır.
 
-### Şema {#schema-3}
+### Şema {#file-read-diff-schema}
 
 ```json
 {
@@ -197,7 +197,7 @@ Aynı değişiklik kümesindeki bir veya daha fazla **diğer** dosyanın farkın
 }
 ```
 
-### Çıktı {#output-2}
+### Çıktı {#file-read-diff-output}
 
 ```
 ==== FILE: src/api/handler.go ====
@@ -220,7 +220,7 @@ Değişiklik kümesinde bulunmayan yol sessizce atlanmaz; `Error: diff not found
 
 Depoda göreli yol veya dosya adının bir bölümüne göre dosya bulur; alt dize eşleştirmesi kullanır.
 
-### Şema {#schema-4}
+### Şema {#file-find-schema}
 
 ```json
 {
@@ -239,7 +239,7 @@ Depoda göreli yol veya dosya adının bir bölümüne göre dosya bulur; alt di
 
 İncelemede `git ls-tree -r --name-only <ref>` seçilen taraftaki dosyaları listeler. Varsayılan taraf, çalışma alanının anlık görüntüsü veya çözümlenen hedef commit’tir. `Makefile`, `Dockerfile`, `LICENSE`, `Vagrantfile`, `Containerfile`, `BUILD` ve `WORKSPACE` dışındaki uzantısız dosyalar atlanır.
 
-### Çıktı {#output-3}
+### Çıktı {#file-find-output}
 
 Her satırda bir yol bulunur:
 
@@ -251,7 +251,7 @@ src/main/java/com/example/internal/UserServiceImpl.java
 
 Eşleşme yoksa veya `query_name` boşsa aynen `// The file was not found` döndürülür.
 
-### Sınırlar {#limits-2}
+### Sınırlar {#file-find-limits}
 
 En fazla **100** eşleşme döndürülür; fazlası sessizce kesilir. Daha geniş arama gerekiyorsa model `code_search` kullanmalıdır.
 
@@ -259,7 +259,7 @@ En fazla **100** eşleşme döndürülür; fazlası sessizce kesilir. Daha geni�
 
 Depoda tam metin araması yapar. `git grep` kullandığı için `pathspec` sözdizimini anlar ve `.gitignore` kurallarına uyar.
 
-### Şema {#schema-5}
+### Şema {#code-search-schema}
 
 ```json
 {
@@ -280,7 +280,7 @@ Depoda tam metin araması yapar. `git grep` kullandığı için `pathspec` sözd
 | `case_sensitive` | Hayır | `false` | — |
 | `use_perl_regexp` | Hayır | `false` | `true` ise `search_text` düzenli ifade olarak yorumlanır. |
 
-### Çıktı {#output-4}
+### Çıktı {#code-search-output}
 
 Sonuçlar dosyaya göre gruplanır. Her grup `File: <path>` ve `Match lines: <n>` ile başlar; eşleşme içeren her satır `line|content` biçiminde bir kez yazılır. Uzun bir satırın yalnızca bir bölümü gösterildiğinde sonuçlarda bir kez uyarı verilir. Aynı satırın başka bir bölümünü görmek için o bölümdeki metni arayın.
 
@@ -307,7 +307,7 @@ Arama yapılıp eşleşme bulunamadığında `No matches found` satırından son
 | Tek dizin | `["src/api/"]` |
 | Birden fazla tür, bağımlılık dizinleri hariç | `["*.go", "*.ts", ":(exclude)vendor/", ":(exclude)node_modules/"]` |
 
-### Sınırlar {#limits-3}
+### Sınırlar {#code-search-limits}
 
 - Düz metin aramasında `search_text` tek satır olmalı ve **UTF-8 ile kodlandığında 256 baytı** geçmemelidir. Sorgu satır sonu (CRLF içindeki LF dahil) içeriyorsa veya sınırı aşıyorsa Git çalıştırılmadan hata döndürülür. Birden çok satırı aramak için her birini ayrı ayrı arayın. Bu 256 baytlık sınır PCRE desenleri için geçerli değildir.
 - Her iki arama türünde de **512 bayt veya daha kısa** eşleşen satırlar olduğu gibi döndürülür. Daha uzun satırlarda `line|` öneki sınıra dahil değildir. Geçerli UTF-8 karakterleri bölünmez ve bir tarafta kullanılmayan pay diğerine aktarılmaz.

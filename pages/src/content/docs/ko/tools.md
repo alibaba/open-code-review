@@ -130,7 +130,7 @@ Agent가 `task_done`을 보면 LLM 호출을 멈추고 그동안 쌓인 `code_co
 리뷰 코멘트를 하나 이상 냅니다. 각 코멘트는 코드 조각(`existing_code`)에 고정되므로
 OCR이 라인 번호를 알아서 계산합니다.
 
-### 스키마 {#schema}
+### 스키마 {#code-comment-schema}
 
 ```json
 {
@@ -202,7 +202,7 @@ workspace, commit, range 리뷰에서는 선택적으로 [비교할 쪽](#compar
 
 `file_read`는 파일만 읽습니다. 빈 파일을 읽으면 오류 없이 0줄을 반환합니다. 모든 모드에서 디렉터리를 지정하면 오류가 발생하며, Git 리비전에서도 더 이상 디렉터리 목록을 반환하지 않습니다. 경로가 없으면 어느 작업 트리 또는 리비전에서 확인했는지 오류 메시지에 표시됩니다. 삭제된 파일의 이전 내용은 `side: "old"`로 읽을 수 있습니다. 대상을 확인할 수 없으면 파일이 없다고 단정하지 않고 실제 오류를 반환합니다.
 
-### 스키마 {#schema}
+### 스키마 {#file-read-schema}
 
 ```json
 {
@@ -221,7 +221,7 @@ workspace, commit, range 리뷰에서는 선택적으로 [비교할 쪽](#compar
 | `start_line` | 아니요 | `1`     | 1부터 셉니다.               |
 | `end_line`   | 아니요 | 파일 끝 | 해당 줄을 포함합니다.       |
 
-### 출력 {#output}
+### 출력 {#file-read-output}
 
 ```
 File: src/foo.go (Total lines: 220)
@@ -237,7 +237,7 @@ LINE_RANGE: 10-80
 내용의 각 줄 앞에는 1부터 센 라인 번호와 `|` 구분자가 붙습니다. 모델이 이어지는
 `code_comment` 호출에서 라인 번호를 정확히 인용할 수 있게 하기 위해서입니다.
 
-### 제한 {#limits}
+### 제한 {#file-read-limits}
 
 - **호출당 최대 500줄입니다.** 더 큰 범위는 잘리고 `IS_TRUNCATED: true`가 설정되며,
   끝에 `Note: Results truncated to 500 lines. Please narrow your line range.`가
@@ -258,7 +258,7 @@ hunk 머리글 `@@ -x,y +m,n @@`에서 범위를 계산해야 합니다. 보통 
 같은 변경 집합에 있는 _다른_ 파일의 diff를 읽습니다. 관련된 파일이 함께 수정됐는지에
 따라 코멘트가 달라질 때 유용합니다.
 
-### 스키마 {#schema}
+### 스키마 {#file-read-diff-schema}
 
 ```json
 {
@@ -269,7 +269,7 @@ hunk 머리글 `@@ -x,y +m,n @@`에서 범위를 계산해야 합니다. 보통 
 }
 ```
 
-### 출력 {#output}
+### 출력 {#file-read-diff-output}
 
 ```
 ==== FILE: src/api/handler.go ====
@@ -296,7 +296,7 @@ hunk 머리글 `@@ -x,y +m,n @@`에서 범위를 계산해야 합니다. 보통 
 
 파일 이름 키워드로 저장소에서 파일을 찾습니다(부분 문자열 대조).
 
-### 스키마 {#schema}
+### 스키마 {#file-find-schema}
 
 ```json
 {
@@ -316,7 +316,7 @@ hunk 머리글 `@@ -x,y +m,n @@`에서 범위를 계산해야 합니다. 보통 
 리뷰에서는 `git ls-tree -r --name-only <ref>`로 선택한 쪽의 파일을 나열합니다. 기본값은 작업 공간 스냅샷 또는 해석된 대상 커밋입니다. 확장자가 없는 파일은 건너뛰되 `Makefile`, `Dockerfile`, `LICENSE`,
 `Vagrantfile`, `Containerfile`, `BUILD`, `WORKSPACE`는 예외입니다.
 
-### 출력 {#output}
+### 출력 {#file-find-output}
 
 줄바꿈으로 구분한 경로 목록입니다:
 
@@ -329,7 +329,7 @@ src/main/java/com/example/internal/UserServiceImpl.java
 일치하는 파일이 없거나 `query_name`이 비어 있으면 `// The file was not found`라는
 문자열을 그대로 반환합니다.
 
-### 제한 {#limits}
+### 제한 {#file-find-limits}
 
 최대 **100개**까지 반환하고 나머지는 조용히 잘립니다. 더 넓게 찾아야 한다면 모델이
 `code_search`로 넘어가야 합니다.
@@ -339,7 +339,7 @@ src/main/java/com/example/internal/UserServiceImpl.java
 저장소 전체를 대상으로 하는 전문 검색입니다. `git grep`을 쓰므로 `pathspec` 문법을
 이해하고 `.gitignore`를 따릅니다.
 
-### 스키마 {#schema}
+### 스키마 {#code-search-schema}
 
 ```json
 {
@@ -360,7 +360,7 @@ src/main/java/com/example/internal/UserServiceImpl.java
 | `case_sensitive`  | 아니요 | `false`     | —                                                            |
 | `use_perl_regexp` | 아니요 | `false`     | `true`면 `search_text`를 정규식으로 다룹니다.                |
 
-### 출력 {#output}
+### 출력 {#code-search-output}
 
 결과는 파일별로 묶입니다. 각 묶음은 `File: <path>`와 `Match lines: <n>`으로 시작하고,
 일치하는 줄마다 `line|content` 형식으로 한 줄씩 표시합니다. 긴 줄의 일부만 보여 줄 때는
@@ -389,7 +389,7 @@ Match lines: 1
 | 디렉터리 하나만             | `["src/api/"]`                                                     |
 | 여러 확장자에서 vendor 제외 | `["*.go", "*.ts", ":(exclude)vendor/", ":(exclude)node_modules/"]` |
 
-### 제한 {#limits}
+### 제한 {#code-search-limits}
 
 - 리터럴 검색의 `search_text`는 한 줄이어야 하며 **UTF-8 기준 최대 256바이트**입니다. 줄바꿈(CRLF의 LF 포함)이 있거나
   길이를 초과하면 Git을 실행하기 전에 오류를 반환합니다. 여러 줄을 찾으려면 한 줄씩 따로 검색하세요. PCRE 패턴에는 이 256바이트 제한이 적용되지 않습니다.

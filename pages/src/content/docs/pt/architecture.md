@@ -99,7 +99,7 @@ A diferença é visível para o usuário. A prévia mostra o primeiro como
 mostra o segundo como `default_path`, que uma regra `include` pode substituir.
 
 Rode `ocr review --preview` para ver o resultado completo do filtro sem gastar
-um token. Veja [Regras de revisão](../review-rules/#how-files-are-filtered) para
+um token. Veja [Regras de revisão](/docs/review-rules#how-files-are-filtered) para
 o algoritmo completo.
 
 ## Agrupamento semântico de arquivos {#semantic-file-grouping}
@@ -350,7 +350,7 @@ O template em si não pode ser substituído pela CLI; para mudar os prompts, edi
 [`task_template.json`](https://github.com/alibaba/open-code-review/blob/main/internal/config/template/task_template.json)
 e recompile. As definições das ferramentas embutidas também ficam embutidas e não podem ser
 substituídas em tempo de execução. Use regras de revisão e background para orientações do projeto,
-ou MCP para contexto de negócio externo; veja [Ferramentas](../tools/#customizing-tools).
+ou MCP para contexto de negócio externo; veja [Ferramentas](/docs/tools#customizing-tools).
 
 > **Atenção à sintaxe dos marcadores.** Todos os marcadores acima usam a
 > sintaxe com chaves duplas `{{…}}`, *exceto* o `RE_LOCATION_TASK`, que

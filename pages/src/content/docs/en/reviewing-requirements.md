@@ -8,7 +8,7 @@ Give OCR the acceptance criteria for a change so it reviews business behavior
 alongside code defects. The recommended workflow keeps the requirements in a
 local Markdown file and passes it with `--background-file`.
 
-## Requirements file for a change
+## Requirements file for a change {#requirements-file-for-a-change}
 
 For a single change, save a concise local Markdown file such as
 `docs/requirements/checkout.md`:
@@ -39,7 +39,7 @@ precedence and the inline text is ignored. Keep the file focused: OCR warns abov
 2,000 characters and rejects content above 8,000 characters, counted after
 sanitization. The input file must be at most 1 MiB and nonempty after sanitization.
 
-## Requirements from an internal knowledge base
+## Requirements from an internal knowledge base {#requirements-from-an-internal-knowledge-base}
 
 For an internal knowledge base, export the relevant requirements, constraints,
 and acceptance criteria into a concise local Markdown file and pass it with
@@ -47,7 +47,7 @@ and acceptance criteria into a concise local Markdown file and pass it with
 prose does not automatically load that document or follow its links. Include
 the actual criteria, and verify findings against the specification and tests.
 
-## Limitations
+## Limitations {#limitations}
 
 OCR takes requirements as context for a single review. It currently has no
 dedicated way to associate reference documents with a module or directory
@@ -56,7 +56,7 @@ matching files, so they are not a mechanism for attaching reference material.
 If the knowledge-base use case matures, dedicated support can be designed
 separately.
 
-## See Also
+## See Also {#see-also}
 
 - [CLI Reference](../cli-reference/) — `ocr review --background-file` and the other review flags.
 - [Review Rules](../review-rules/) — the rule layers, path rules, and rule resolution.

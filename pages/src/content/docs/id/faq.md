@@ -11,7 +11,7 @@ sertakan langkah yang Anda jalankan serta keluaran lengkapnya.
 
 ## Konfigurasi dan proses mulai {#configuration-startup}
 
-### `no valid LLM endpoint configured`
+### `no valid LLM endpoint configured` {#no-valid-llm-endpoint-configured}
 
 ```
 no valid LLM endpoint configured; one of OCR_LLM_URL/OCR_LLM_TOKEN/OCR_LLM_MODEL,
@@ -20,7 +20,7 @@ ANTHROPIC_MODEL must be set
 ```
 
 OCR sudah memeriksa semua sumber pengaturan endpoint (lihat
-[Konfigurasi](../configuration/#reuse-existing-environment-variables)), tetapi
+[Konfigurasi](/docs/configuration#reuse-existing-environment-variables)), tetapi
 tidak menemukan satu set lengkap `(URL, token, model)`. Pilih salah satu cara
 berikut.
 
@@ -51,7 +51,7 @@ Anda gunakan.
 - OpenAI atau layanan yang kompatibel: URL berakhiran `/v1/chat/completions`,
   `use_anthropic=false`.
 
-### `not a git repository`
+### `not a git repository` {#not-a-git-repository}
 
 `ocr review` menjalankan `git diff` (dan `git ls-files` untuk berkas untracked)
 di direktori saat ini. OCR langsung berhenti jika direktori tersebut berada
@@ -92,7 +92,7 @@ menyebut `report_bug`. Jika panggilan hanya muncul sebagai teks di dalam
 `content`, pengujian gagal.
 
 Jika model *memang mendukung* alat tetapi lambat merespons di perangkat lokal Anda,
-tingkatkan batas waktu LLM. Lihat [Batas waktu](../configuration/#timeouts).
+tingkatkan batas waktu LLM. Lihat [Batas waktu](/docs/configuration#timeouts).
 
 ## Penyaringan dan aturan {#filtering-rules}
 
@@ -111,7 +111,7 @@ imgs/logo.png           binary    (excluded: unsupported_ext)
 ```
 
 Alasan pengecualian mengikuti pemeriksaan di
-[penyaring berkas](../review-rules/#how-files-are-filtered).
+[penyaring berkas](/docs/review-rules#how-files-are-filtered).
 
 | Alasan | Tindakan |
 |---|---|
@@ -201,7 +201,7 @@ Cara mengatasinya.
 
 Secara default, perencanaan peninjauan dinonaktifkan. Dengan `ocr review --plan`, OCR menentukan apakah setiap grup memerlukan perencanaan. Opsi ini hanya berlaku untuk peninjauan kali ini.
 
-### “Max tool requests reached”
+### “Max tool requests reached” {#max-tool-requests-reached}
 
 ```
 [ocr] Max tool requests reached for src/foo.go.
@@ -376,7 +376,7 @@ Jika telemetri aktif, flag `content_logging` diteruskan melalui lapisan
 konfigurasi. Namun, saat ini flag tersebut **tidak** mengendalikan jalur kode
 apa pun. Isi prompt dan respons tidak diekspor ke kolektor terlepas dari
 nilai flag. Anggap pengaturan ini dicadangkan untuk penggunaan mendatang dan biarkan nilainya `false` di produksi. Lihat
-[Telemetri](../telemetry/#content-logging).
+[Telemetri](/docs/telemetry#content-logging).
 
 ### Bisakah saya menyamarkan rahasia sebelum dikirim ke LLM? {#can-i-redact-secrets-before-they-re-sent-to-the-llm}
 

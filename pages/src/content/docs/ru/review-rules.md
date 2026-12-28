@@ -8,7 +8,7 @@ sidebar:
 хранятся в JSON-файлах на трёх уровнях, плюс встроенный системный стандарт,
 поставляемый в бинарнике.
 
-## Цепочка приоритетов
+## Цепочка приоритетов {#priority-chain}
 
 OCR разрешает правила через **четырёхуровневую цепочку приоритетов**. Для
 каждого пути файла уровни опробуются по порядку; побеждает первый совпавший
@@ -138,7 +138,7 @@ Security review: flag hardcoded secrets, unvalidated redirects, and missing auth
 файлом, первое по-прежнему выигрывает целиком — `merge_system_rule` не
 объединяет их друг с другом.
 
-### Возможности glob
+### Возможности glob {#glob-features}
 
 OCR использует [`bmatcuk/doublestar/v4`](https://pkg.go.dev/github.com/bmatcuk/doublestar/v4)
 для сопоставления:
@@ -154,7 +154,7 @@ OCR использует [`bmatcuk/doublestar/v4`](https://pkg.go.dev/github.com
 > регистру перед сопоставлением). Если сомневаетесь, используйте `ocr rules check
 <path>` для проверки.
 
-## Как фильтруются файлы
+## Как фильтруются файлы {#how-files-are-filtered}
 
 Фильтр — шестишаговый алгоритм в
 [`internal/agent/selection.go`](https://github.com/alibaba/open-code-review/blob/main/internal/agent/selection.go).
@@ -200,7 +200,7 @@ OCR использует [`bmatcuk/doublestar/v4`](https://pkg.go.dev/github.com
 
 Кроме того, `.env` и любой вариант `.env.*` тоже считаются секретным путём; исключение — шаблоны `.env.example`, `.env.sample` и `.env.template`.
 
-### Стандартные исключения путей
+### Стандартные исключения путей {#default-path-exclusions}
 
 Встроенный список исключений (см.
 [`internal/config/allowlist/default_exclude_patterns.json`](https://github.com/alibaba/open-code-review/blob/main/internal/config/allowlist/default_exclude_patterns.json))
@@ -342,7 +342,7 @@ OCR использует [`bmatcuk/doublestar/v4`](https://pkg.go.dev/github.com
 этап default_path (а если расширения нет во встроенном списке — и проверку
 `unsupported_ext`).
 
-## Разрешение правила для файла
+## Разрешение правила для файла {#rule-resolution-per-file}
 
 Когда фильтр решил, что файл _будет_ отревьюен, OCR выбирает текст правила,
 которому должен следовать агент:
@@ -447,7 +447,7 @@ OCR использует [`bmatcuk/doublestar/v4`](https://pkg.go.dev/github.com
 > для `.m`-путей явное правило на уровне проекта — правила проекта всегда
 > имеют приоритет над системным уровнем.
 
-## Проверка, какое правило выиграло: `ocr rules check`
+## Проверка, какое правило выиграло: `ocr rules check` {#inspecting-which-rule-wins-ocr-rules-check}
 
 ```bash
 $ ocr rules check src/main/java/com/example/UserService.java
@@ -474,9 +474,9 @@ Rule:
 Используйте это всякий раз, когда правило ведёт себя не так, как ожидалось —
 команда показывает **уровень** и **шаблон**, который победил.
 
-## Рецепты
+## Рецепты {#recipes}
 
-### Уровень проекта: внедрить стандарт кодирования
+### Уровень проекта: внедрить стандарт кодирования {#project-level-enforce-a-coding-standard}
 
 Сохраните как `<repo>/.opencodereview/rule.json` и закоммитьте:
 
@@ -495,7 +495,7 @@ Rule:
 }
 ```
 
-### Уровень проекта: пропустить сгенерированный код, сфокусироваться на src
+### Уровень проекта: пропустить сгенерированный код, сфокусироваться на src {#project-level-skip-generated-code-focus-on-src}
 
 ```json
 {
@@ -509,7 +509,7 @@ Rule:
 файлом). Файлы вне `src/` по-прежнему проходят обычные проверки ext /
 default_path — `include` это обход, а не белый список.
 
-### Переопределение для отдельного PR
+### Переопределение для отдельного PR {#per-pr-override}
 
 ```bash
 ocr review --rule ./.review-rules-only-for-this-pr.json
@@ -518,7 +518,7 @@ ocr review --rule ./.review-rules-only-for-this-pr.json
 Обходит и проектный, и глобальный уровни — удобно, когда один PR требует
 совсем другого чек-листа ревью (например, только ревью безопасности).
 
-### Глобальные личные предпочтения
+### Глобальные личные предпочтения {#global-personal-preferences}
 
 Поместите их в `~/.opencodereview/rule.json`, чтобы каждый репозиторий на вашей
 машине наследовал их:
@@ -534,7 +534,7 @@ ocr review --rule ./.review-rules-only-for-this-pr.json
 }
 ```
 
-### Глобальные правила безопасности поверх встроенных языковых правил
+### Глобальные правила безопасности поверх встроенных языковых правил {#global-security-rules-on-top-of-the-built-in-language-rules}
 
 Широкое пользовательское правило по умолчанию **заменяет** встроенные
 правила для языка, поэтому одна запись для `**/*` незаметно уберёт
@@ -564,7 +564,7 @@ ocr review --rule ./.review-rules-only-for-this-pr.json
 совпадает с тем же файлом, она побеждает, а глобальная запись не читается
 вовсе — поэтому размещайте обобщённую запись только в одном месте.
 
-## Смотрите также
+## Смотрите также {#see-also}
 
 - [Справочник CLI](../cli-reference/) — `ocr review --rule`, `--preview` и `ocr rules check`.
 - [Конфигурация](../configuration/) — расположение файлов конфигурации и многоуровневая цепочка разрешения.

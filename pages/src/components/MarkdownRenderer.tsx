@@ -55,9 +55,10 @@ function loadMermaid(): Promise<Mermaid> {
 
 interface MarkdownRendererProps {
   content: string;
+  onRendered?: (content: string) => void;
 }
 
-const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({ content }) => {
+const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({ content, onRendered }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const { t } = useTranslation();
   const { toast, handleCopy } = useCopyToast();
@@ -121,9 +122,9 @@ const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({ content }) => {
     if (!containerRef.current) return;
     let cancelled = false;
     const mermaidBlocks = containerRef.current.querySelectorAll('code.language-mermaid');
-    if (mermaidBlocks.length === 0) return;
 
     const renderMermaidBlocks = async () => {
+      if (mermaidBlocks.length === 0) return;
       try {
         const mermaid = await loadMermaid();
         if (cancelled) return;
@@ -160,10 +161,16 @@ const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({ content }) => {
       }
     };
 
-    void renderMermaidBlocks();
+    // Replacing a code block with a diagram can move every heading below it.
+    void renderMermaidBlocks().then(() => {
+      if (!cancelled) onRendered?.(content);
+    });
 
-    return () => { cancelled = true; };
-  }, [html]);
+    return () => {
+      cancelled = true;
+      onRendered?.('');
+    };
+  }, [html, content, onRendered]);
 
   return (
     <>

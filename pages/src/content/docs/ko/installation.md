@@ -200,7 +200,7 @@ source <(ocr completion bash)
 ocr completion zsh > "${fpath[1]}/_ocr"
 ```
 
-fish, PowerShell 및 영구 설정 방법은 [CLI 레퍼런스](./cli-reference.md#ocr-completion)를 참고하세요.
+fish, PowerShell 및 영구 설정 방법은 [CLI 레퍼런스](/docs/cli-reference#ocr-completion)를 참고하세요.
 
 
 ## OCR이 상태를 저장하는 위치 {#where-ocr-stores-state}

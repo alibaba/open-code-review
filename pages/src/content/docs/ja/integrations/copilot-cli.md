@@ -8,7 +8,7 @@ OCR を、他のコーディングエージェントと同じポータブルな 
 [GitHub Copilot CLI](https://docs.github.com/en/copilot/concepts/agents/about-copilot-cli)
 内でエンドツーエンドに実行します——diff をレビューし、発見を分類し、採用すべきものを修正します。この統合はコピーするだけで使える skill です——フックをインストールせず、必須の指示を追加せず、リポジトリの動作を変更しません。
 
-## リポジトリに含まれるもの
+## リポジトリに含まれるもの {#what-ships-in-the-repo}
 
 ワークフローは agent に依存しない skill
 [`skills/open-code-review/SKILL.md`](https://github.com/alibaba/open-code-review/blob/main/skills/open-code-review/SKILL.md)
@@ -17,7 +17,7 @@ OCR を、他のコーディングエージェントと同じポータブルな 
 （Agent Plugins 1.0）が、同梱の skill を `copilot plugin install` 用にまとめます。
 Copilot CLI は標準的な場所からも skill を読み込むため、skill ディレクトリをコピーする方法も引き続き使えます。
 
-## インストール
+## インストール {#install}
 
 プラグインをインストールします（推奨）：
 
@@ -29,7 +29,7 @@ copilot plugin install alibaba/open-code-review:plugins/open-code-review
 
 Copilot CLI のインストーラーは現在、直接のプラグインインストール（repo/path/URL）が非推奨であり、marketplace 経由のインストールが推奨される、と警告しています。将来 marketplace のエントリにより `plugin@open-code-review` が推奨形式になる可能性があります。
 
-### 手動の代替：skill をコピーする
+### 手動の代替：skill をコピーする {#manual-alternative-copy-the-skill}
 
 skill を Copilot CLI が検出するディレクトリにコピーします。**プロジェクトレベル**
 （リポジトリにコミットし、チームで共有）：
@@ -51,7 +51,7 @@ curl -fsSL https://github.com/alibaba/open-code-review/archive/refs/heads/main.t
 Copilot CLI はプロジェクト内の `.agents/skills/` と `.claude/skills/` も検出します。同じ名前のプロジェクト skill は個人用のものより優先されます。セッション内で `/skills list` を実行して（セッション外では
 `copilot skill list`）、何がロードされているかを確認してください。手動でコピーした skill は `/skills reload` または新しいセッションの後に反映されます。インストールしたプラグインは、再インストール（`copilot plugin install` をもう一度実行）または `copilot plugin update` で更新します。
 
-## 使い方
+## 使い方 {#use}
 
 skill を `/open-code-review` で明示的に指定するか、タスクを記述するだけです——Copilot がその説明から skill を選択します：
 
@@ -69,7 +69,7 @@ skill を `/open-code-review` で明示的に指定するか、タスクを記�
 
 skill は独自に設定されたモデルで `ocr` を駆動し、重要度別にグループ化された発見を報告します。`ocr` 用に別の LLM を設定したくない場合は、[デリゲーションモード](../delegate/)をお試しください——ホスト agent（Copilot）がモデルを提供し、`ocr` はファイルの選択とルールの解決のみを行います。
 
-### 任意：レビューを習慣にする
+### 任意：レビューを習慣にする {#optional-make-review-a-habit}
 
 レビューのステップをオンデマンドではなく自動にするには、`.github/copilot-instructions.md` または `AGENTS.md` にルールを 1 つ追加します——どちらか 1 つのファイルを選んでください。Copilot は指示ファイルを優先順位なしで結合するためです：
 
@@ -80,7 +80,7 @@ Fix all `critical` and `high` findings first.
 
 このようなルールをインストールするかどうかは各プロジェクトの判断です。このリポジトリでは強制していません。
 
-## ヘッドレス実行
+## ヘッドレス実行 {#headless-runs}
 
 ```bash
 copilot -p "Review the current branch with /open-code-review and report the findings." \
@@ -95,7 +95,7 @@ copilot -p "Review the current branch with /open-code-review and report the find
 決定的な CI ゲートが必要な場合は、agent を介さずに `ocr` を直接呼び出してください——
 [CI/CD](../cicd/)を参照してください。
 
-## 注意事項
+## 注意事項 {#notes}
 
 - **フックは意図的にありません。** Copilot CLI は `preToolUse` フックで `git commit` や
   `git push` をゲートできますが、OCR はフックを提供していません。レビューは LLM を実行し（遅く、コントリビューターが持っていない可能性のある認証情報を必要とします）、レビュー対象のワークスペースは作成中の commit ではなく、フェイルオープンするフックは保証できない強制を宣伝することになるためです。こうしたトレードオフを受け入れる場合にのみ、独自のフックを追加してください。
@@ -103,7 +103,7 @@ copilot -p "Review the current branch with /open-code-review and report the find
   `.github/prompts/*.prompt.md` を読みません。対応しているのは skill です。
 - **発見は終了コードを変更しません。** `ocr` は問題を発見した場合でも、レビューが完了すれば 0 で終了します——`--format json` の重要度でゲートし、終了ステータスでは決してゲートしないでください。
 
-## トラブルシューティング
+## トラブルシューティング {#troubleshooting}
 
 - **skill が一覧に表示されない** — パス（`~/.copilot/skills/` または
   `<repo>/.github/skills/`）を確認してから、`/skills reload` を実行するか新しい

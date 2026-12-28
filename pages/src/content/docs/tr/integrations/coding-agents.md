@@ -14,7 +14,7 @@ Open Code Review (OCR), kodlama ajanı entegrasyonları için platforma özel ek
 | GitHub Copilot CLI | Agent Skills | [Copilot CLI kılavuzu](../copilot-cli/) |
 | Codex | Agent Skills | [Codex kurulumu](https://github.com/alibaba/open-code-review/blob/main/plugins/open-code-review/README.md#codex) |
 | Cursor | Agent Skills | [Cursor kurulumu](https://github.com/alibaba/open-code-review/blob/main/plugins/open-code-review/README.md#cursor) |
-| Google Antigravity | Agent Skills | [Antigravity kurulumu](../agent-skill/#google-antigravity) |
+| Google Antigravity | Agent Skills | [Antigravity kurulumu](/docs/agent-skill#google-antigravity) |
 | Kimi Code | Komutlar ve Agent Skills | [Kimi Code kurulumu](https://github.com/alibaba/open-code-review/blob/main/plugins/open-code-review/README.md#kimi-code) |
 | OpenCode | Yerleşik araçlar | [OpenCode kılavuzu](https://github.com/alibaba/open-code-review/blob/main/plugins/open-code-review/opencode/README.md) |
 | QCA Forward | Agent Skill ve Forward şablonu | [QCA Forward kılavuzu](https://github.com/alibaba/open-code-review/blob/main/plugins/open-code-review/qca/README.md) |

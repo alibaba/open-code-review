@@ -8,7 +8,7 @@ sidebar:
 [Claude Code](https://docs.anthropic.com/en/docs/claude-code): проверял diff,
 классифицировал замечания и автоматически применял полезные исправления.
 
-## Что поставляется в репозитории
+## Что поставляется в репозитории {#what-ships-in-the-repo}
 
 В репозитории находится плагин Claude Code в каталоге
 [`plugins/open-code-review/claude-code/`](https://github.com/alibaba/open-code-review/tree/main/plugins/open-code-review/claude-code).
@@ -16,9 +16,9 @@ sidebar:
 [`plugins/open-code-review/claude-code/commands/review.md`](https://github.com/alibaba/open-code-review/blob/main/plugins/open-code-review/claude-code/commands/review.md)
 и является источником истины для описанного ниже процесса.
 
-## Установка
+## Установка {#install}
 
-### Вариант 1: маркетплейс плагинов (рекомендуется)
+### Вариант 1: маркетплейс плагинов (рекомендуется) {#option-1-plugin-marketplace-recommended}
 
 Выполните эти две команды **внутри Claude Code**:
 
@@ -30,7 +30,7 @@ sidebar:
 Они регистрируют slash-команду `/open-code-review:review`, которую можно
 обновлять через `/plugin`.
 
-### Вариант 2: непосредственное копирование файла команды
+### Вариант 2: непосредственное копирование файла команды {#option-2-copy-the-command-file-directly}
 
 Чтобы не использовать маркетплейс плагинов, поместите файл команды прямо в
 `.claude/commands/`. Она будет зарегистрирована как `/open-code-review` (без
@@ -53,7 +53,7 @@ curl -o ~/.claude/commands/open-code-review.md \
   https://raw.githubusercontent.com/alibaba/open-code-review/main/plugins/open-code-review/claude-code/commands/review.md
 ```
 
-### Другие агенты с поддержкой команд
+### Другие агенты с поддержкой команд {#other-agents-with-command-support}
 
 Файл команды — это обычный Markdown с одним полем frontmatter; в нём нет
 ничего специфичного для Claude Code. Если агент поддерживает похожее соглашение
@@ -67,7 +67,7 @@ curl -o ~/.claude/commands/open-code-review.md \
 > [режим делегирования](../delegate/). Он позволяет основному агенту (Claude
 > Code) предоставить модель, поэтому отдельная настройка LLM не требуется.
 
-## Использование
+## Использование {#use}
 
 Вызовите команду по имени внутри Claude Code. Используйте
 `/open-code-review:review`, если установили её через маркетплейс плагинов, или
@@ -86,7 +86,7 @@ curl -o ~/.claude/commands/open-code-review.md \
 (например, `/open-code-review:review --commit abc123` или
 `--from main --to feature`).
 
-## Что делает команда
+## Что делает команда {#what-the-command-does}
 
 Промпт команды короткий и состоит из трёх шагов:
 
@@ -107,6 +107,6 @@ curl -o ~/.claude/commands/open-code-review.md \
 Claude Code перечитывает команды при каждом вызове, поэтому перезапуск не
 требуется.
 
-## См. также
+## См. также {#see-also}
 
 - [Навык агента](../agent-skill/) — эквивалент на уровне SDK: тот же базовый CLI, но другие настройки по умолчанию (запрашивает разрешение перед исправлением).

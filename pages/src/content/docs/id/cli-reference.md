@@ -90,7 +90,7 @@ ocr review --commit HEAD | gh issue comment 123 --body-file -
 `ocr` dan `ocr -h` mencetak petunjuk penggunaan umum. Setiap subperintah
 juga menerima `-h` / `--help`.
 
-## `ocr review`
+## `ocr review` {#ocr-review}
 
 Perintah utama ini menentukan diff Git, mengelompokkan berkas yang berubah
 berdasarkan keterkaitannya, menjalankan satu subagen per grup, lalu mengumpulkan
@@ -111,7 +111,7 @@ ocr r      [flags]   (alias)
 Tanpa flag, OCR berjalan dalam **mode ruang kerja** dan meninjau semua
 perubahan staged, unstaged, dan untracked di repositori direktori saat ini.
 
-### Flag {#flags}
+### Flag {#ocr-review-flags}
 
 | Flag | Singkatan | Default | Keterangan |
 | --- | --- | --- | --- |
@@ -381,7 +381,7 @@ internal yang dapat dinonaktifkan
 ([`internal/stdout`](https://github.com/alibaba/open-code-review/blob/main/internal/stdout/stdout.go)).
 Gunakan mode ini di CI atau saat meneruskan keluaran ke agen lain lewat pipe.
 
-#### JSON
+#### JSON {#json}
 
 ```bash
 ocr review --format json --audience agent
@@ -481,7 +481,7 @@ yang ditolak, pastikan `status` bernilai `complete` dan nilai
 Lihat `tool_calls.failure_details` untuk rincian setiap kegagalan. Dengan
 kebijakan ini, kegagalan `code_search` saja tidak menghalangi peninjauan lolos.
 
-## `ocr scan`
+## `ocr scan` {#ocr-scan}
 
 Meninjau isi berkas secara utuh tanpa diff Git. Isi terkini setiap berkas
 dibaca dari pohon kerja dan dikirim ke LLM. Mode ini cocok untuk mengaudit
@@ -494,7 +494,7 @@ ocr s      [flags]   (alias)
 
 Tanpa `--path`, seluruh repositori dipindai.
 
-### Flag {#flags-2}
+### Flag {#ocr-scan-flags}
 
 | Flag | Singkatan | Default | Keterangan |
 | --- | --- | --- | --- |
@@ -513,7 +513,7 @@ ocr scan --exclude '**/generated/*,*.pb.go'
 
 Jalankan `ocr scan -h` untuk melihat daftar flag lengkap.
 
-## `ocr session`
+## `ocr session` {#ocr-session}
 
 Mencantumkan dan memeriksa log sesi peninjauan lokal yang tersimpan di
 `~/.opencodereview/sessions/`. Gunakan perintah ini untuk mencari ID
@@ -530,7 +530,7 @@ Sub-commands:
   comments <id>   Show the review comments recorded in one session
 ```
 
-### `ocr session list`
+### `ocr session list` {#ocr-session-list}
 
 ```bash
 ocr session list
@@ -559,7 +559,7 @@ repositori yang dipilih melalui `--repo` harus masih ada, tetapi tidak
 harus masih berupa checkout Git. Penyaringan tidak mengubah pemeriksaan
 yang diperlukan untuk melanjutkan sesi.
 
-### `ocr session show`
+### `ocr session show` {#ocr-session-show}
 
 Secara default, perintah mencari sesi berdasarkan ID di seluruh repositori
 yang tersimpan. Gunakan `--repo .` untuk cara pencarian sebelumnya, yang
@@ -587,7 +587,7 @@ ocr session show --repo /path/to/repo <session-id>
 | `--repo <path>` | semua repositori | Membatasi pencarian sesi ke direktori repositori yang masih ada ini. |
 | `--json` | `false` | Mengeluarkan metadata sesi dan entri tiap berkas sebagai JSON. |
 
-### `ocr session comments`
+### `ocr session comments` {#ocr-session-comments}
 
 Mencetak semua komentar tinjauan yang tersimpan dalam sesi dengan
 tampilan seperti pada keluaran terminal `ocr review`, meliputi path,
@@ -607,7 +607,7 @@ ocr session comments --severity critical,high --category bug,security <session-i
 | `--severity <list>` | semua | Tingkat keparahan yang disertakan, dipisahkan dengan koma (`critical`, `high`, `medium`, `low`). |
 | `--category <list>` | semua | Kategori yang disertakan, dipisahkan dengan koma (misalnya `bug`, `security`). |
 
-### `ocr session compare`
+### `ocr session compare` {#ocr-session-compare}
 
 Mengelompokkan temuan kedua sesi ke dalam empat kategori: **baru** (hanya
 di sesi sesudahnya), **masih ada** (di kedua sesi), **sudah ditangani**
@@ -635,7 +635,7 @@ ke stderr sehingga keluaran `--json` tetap dapat diteruskan lewat pipe.
 | `--repo <path>` | direktori saat ini | Repositori yang sesinya ingin dibandingkan. |
 | `--json` | `false` | Mengeluarkan hasil perbandingan sebagai JSON (`new`, `persisting`, `resolved`, `not_reviewed`). |
 
-### `ocr session export`
+### `ocr session export` {#ocr-session-export}
 
 Menampilkan satu sesi sebagai satu berkas HTML mandiri. Stylesheet dan
 skrip penampil disisipkan langsung di berkas. Artefak dapat dibuka lewat
@@ -660,7 +660,7 @@ repositori sebelum memublikasikannya.
 | `--repo <path>` | direktori saat ini | Repositori yang sesinya ingin diekspor. |
 | `--output <path>`, `-o` | stdout | Menulis HTML ke berkas alih-alih stdout. |
 
-### `ocr session rm`
+### `ocr session rm` {#ocr-session-rm}
 
 Menghapus satu sesi yang tersimpan di `~/.opencodereview/sessions/`,
 termasuk laporan Analisis, bukti, dan log yang terlampir jika ada.
@@ -691,7 +691,7 @@ mencatat repositori akan ditolak. Hapus sesi tersebut hanya dengan ID-nya.
 | `--repo <path>` | semua repositori | Hanya mencari sesi di bawah repositori ini. |
 | `--yes`, `-y` | `false` | Melewati prompt konfirmasi. |
 
-## `ocr rules`
+## `ocr rules` {#ocr-rules}
 
 Memeriksa aturan yang diterapkan. Hanya ada satu subperintah.
 
@@ -726,7 +726,7 @@ Gunakan perintah ini untuk mencari tahu mengapa aturan kustom Anda tidak
 diterapkan. Lihat [Aturan Peninjauan](../review-rules/) untuk urutan
 prioritas selengkapnya.
 
-## `ocr config`
+## `ocr config` {#ocr-config}
 
 Menyimpan kunci ke `~/.opencodereview/config.json` dan menyediakan TUI
 interaktif untuk konfigurasi. Ada empat subperintah.
@@ -762,7 +762,7 @@ ocr config model                           Interactive model selection
 Lihat [Konfigurasi](../configuration/) untuk referensi kunci, skema, dan
 contoh selengkapnya.
 
-## `ocr auth`
+## `ocr auth` {#ocr-auth}
 
 Masuk dengan ChatGPT merupakan metode default untuk `ocr auth login`,
 `status`, dan `logout`. Opsi eksplisit `--provider chatgpt` tetap
@@ -793,7 +793,7 @@ daftar. Penyedia ini hanya menerima `extra_body` untuk `reasoning`,
 [panduan pratinjau ChatGPT](../chatgpt-preview/) untuk penanganan akun,
 izin, dan batasan.
 
-## `ocr llm`
+## `ocr llm` {#ocr-llm}
 
 Perintah utilitas untuk LLM. Ada tiga subperintah.
 
@@ -806,7 +806,7 @@ Sub-commands:
   models       List current account-specific ChatGPT models
 ```
 
-### `ocr llm test`
+### `ocr llm test` {#ocr-llm-test}
 
 ```text
 ocr llm test
@@ -829,7 +829,7 @@ Kode keluar selain nol berarti konfigurasi endpoint belum lengkap atau
 permintaan gagal, misalnya karena jaringan, autentikasi, atau model.
 Pesan kesalahan menunjukkan penyebabnya.
 
-### `ocr llm providers`
+### `ocr llm providers` {#ocr-llm-providers}
 
 ```text
 ocr llm providers [--json]
@@ -853,7 +853,7 @@ provider` atau secara noninteraktif melalui `ocr config set provider <name>`.
 | --- | --- | --- |
 | `--json` | `false` | Mengeluarkan metadata penyedia dan katalog model sebagai array JSON, bukan tabel. |
 
-## `ocr viewer`
+## `ocr viewer` {#ocr-viewer}
 
 ```text
 ocr viewer [flags]
@@ -879,7 +879,7 @@ tidak memiliki `DISPLAY` maupun `WAYLAND_DISPLAY`. Alasannya dicetak
 bersama URL. Gunakan `--open=always` jika mode otomatis tidak membuka
 browser yang sebenarnya dapat diakses.
 
-## `ocr version`
+## `ocr version` {#ocr-version}
 
 ```text
 ocr version
@@ -891,12 +891,12 @@ Mencetak versi yang dicatat saat build, commit Git singkat (jika ada),
 platform (`<GOOS>/<GOARCH>`), tanggal build (jika ada), dan URL GitHub
 (`https://github.com/alibaba/open-code-review`).
 
-## ocr completion
+## ocr completion {#ocr-completion}
 
 Membuat skrip pelengkapan otomatis shell untuk `ocr`. Nama perintah,
 flag, dan argumen dapat dilengkapi dengan tombol Tab di shell.
 
-### Bash
+### Bash {#bash}
 
 Sekali pakai untuk sesi saat ini.
 
@@ -916,7 +916,7 @@ Pemasangan permanen (macOS).
 ocr completion bash > $(brew --prefix)/etc/bash_completion.d/ocr
 ```
 
-### Zsh
+### Zsh {#zsh}
 
 Jika pelengkapan otomatis shell belum aktif di lingkungan Anda, aktifkan
 satu kali.
@@ -933,7 +933,7 @@ ocr completion zsh > "${fpath[1]}/_ocr"
 
 Buka sesi shell baru agar perubahan berlaku.
 
-### Fish
+### Fish {#fish}
 
 Sekali pakai untuk sesi saat ini.
 
@@ -947,7 +947,7 @@ Pemasangan permanen.
 ocr completion fish > ~/.config/fish/completions/ocr.fish
 ```
 
-### PowerShell
+### PowerShell {#powershell}
 
 Sekali pakai untuk sesi saat ini.
 

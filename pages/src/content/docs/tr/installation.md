@@ -200,7 +200,7 @@ source <(ocr completion bash)
 ocr completion zsh > "${fpath[1]}/_ocr"
 ```
 
-fish, PowerShell ve kalıcı kurulum yönergeleri için [CLI başvurusu](../cli-reference/#ocr-completion) sayfasına bakın.
+fish, PowerShell ve kalıcı kurulum yönergeleri için [CLI başvurusu](/docs/cli-reference#ocr-completion) sayfasına bakın.
 
 ## OCR durum verilerini nerede saklar? {#where-ocr-stores-state}
 

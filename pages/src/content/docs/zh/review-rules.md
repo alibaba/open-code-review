@@ -7,7 +7,7 @@ sidebar:
 规则告诉 OCR 评审每个文件时**应关注什么**。它们存放在三层的 JSON 文件中，
 外加随二进制发布的一个内嵌系统默认规则。
 
-## 优先级链
+## 优先级链 {#priority-chain}
 
 OCR 用一条**四层优先级链**解析规则。对每个文件路径，按序尝试各层；第一个匹配
 的模式生效。
@@ -24,7 +24,7 @@ OCR 用一条**四层优先级链**解析规则。对每个文件路径，按序
 
 系统层**始终**存在（随二进制发布），因此总会解析出*某个*规则。
 
-## 规则文件格式（层 1–3）
+## 规则文件格式（层 1–3） {#rule-file-format-layers-1-3}
 
 ```json
 {
@@ -119,7 +119,7 @@ Security review: flag hardcoded secrets, unvalidated redirects, and missing auth
 需要牢记的限制：合并只触及**系统**层。如果你自己的两条条目匹配同一个文件，
 靠前的那条仍然完全胜出——`merge_system_rule` 不会把它们彼此合并。
 
-### glob 能力
+### glob 能力 {#glob-features}
 
 OCR 用 [`bmatcuk/doublestar/v4`](https://pkg.go.dev/github.com/bmatcuk/doublestar/v4)
 做匹配：
@@ -133,7 +133,7 @@ OCR 用 [`bmatcuk/doublestar/v4`](https://pkg.go.dev/github.com/bmatcuk/doublest
 > 模式匹配**不区分大小写**（匹配前文件路径会被小写化）。不确定时用
 > `ocr rules check <path>` 确认。
 
-## 文件如何被过滤
+## 文件如何被过滤 {#how-files-are-filtered}
 
 过滤是一个六重门算法，位于
 [`internal/agent/selection.go`](https://github.com/alibaba/open-code-review/blob/main/internal/agent/selection.go)。
@@ -174,7 +174,7 @@ OCR 用 [`bmatcuk/doublestar/v4`](https://pkg.go.dev/github.com/bmatcuk/doublest
 
 此外，`.env` 和任何 `.env.*` 变体（`.env.example`、`.env.sample`、`.env.template` 除外）也按敏感路径处理。
 
-### 默认路径排除
+### 默认路径排除 {#default-path-exclusions}
 
 内置排除列表（见
 [`internal/config/allowlist/default_exclude_patterns.json`](https://github.com/alibaba/open-code-review/blob/main/internal/config/allowlist/default_exclude_patterns.json)）
@@ -311,7 +311,7 @@ OCR 用 [`bmatcuk/doublestar/v4`](https://pkg.go.dev/github.com/bmatcuk/doublest
 要**评审**一个匹配上述任一模式的文件，把它加入用户 `include` 列表——那会
 覆盖 default-path 门（如果扩展名不在内置允许列表中，也会覆盖 `unsupported_ext` 门）。
 
-## 每文件的规则解析
+## 每文件的规则解析 {#rule-resolution-per-file}
 
 过滤决定某文件*将被*评审后，OCR 选择 agent 应遵循的规则文本：
 
@@ -387,7 +387,7 @@ OCR 用 [`bmatcuk/doublestar/v4`](https://pkg.go.dev/github.com/bmatcuk/doublest
 | `**/*.{re,rei}`                     | `ocaml.md`——ReasonML 源代码。                                         |
 | `**/*.{v,sv,vh}`                                | `verilog.md`——Verilog 与 SystemVerilog RTL。                          |
 | `**/*.{vhd,vhdl}`                               | `vhdl.md`——VHDL RTL。                                                 |
-| `**/*.m`                                        | `matlab.md`（或通过[内容嗅探](#针对-m-文件的内容嗅探)使用 `objc.md`） |
+| `**/*.m`                                        | `matlab.md`（或通过[内容嗅探](#content-sniffing-for-m-files)使用 `objc.md`） |
 | `**/*.mm`                                       | `objc.md`——Objective-C++ 源代码。                                     |
 | `**/*.sol`                                      | `solidity.md`——Solidity 智能合约。                                    |
 | `**/*.vy`                                       | `vyper.md`——Vyper 智能合约。                                          |
@@ -400,7 +400,7 @@ OCR 用 [`bmatcuk/doublestar/v4`](https://pkg.go.dev/github.com/bmatcuk/doublest
 
 解析出的规则正文成为 plan 和 main task prompt 中 `{{system_rule}}` 占位符的内容。
 
-### 针对 `.m` 文件的内容嗅探
+### 针对 `.m` 文件的内容嗅探 {#content-sniffing-for-m-files}
 
 `.m` 被 MATLAB 和 Objective-C 共用。OCR 会窥探文件首个非空行来区分：如果
 看起来像 Objective-C（如 `#import`、`@implementation`、C 风格注释），则使用
@@ -409,7 +409,7 @@ OCR 用 [`bmatcuk/doublestar/v4`](https://pkg.go.dev/github.com/bmatcuk/doublest
 > **稳定性说明。** 嗅探启发式可能在 OCR 版本之间变化。如果你需要确定性的 `.m`
 > 路由，请为 `.m` 路径设置显式的项目级规则——项目规则始终优先于系统层。
 
-## 查看哪条规则生效：`ocr rules check`
+## 查看哪条规则生效：`ocr rules check` {#inspecting-which-rule-wins-ocr-rules-check}
 
 ```bash
 $ ocr rules check src/main/java/com/example/UserService.java
@@ -435,9 +435,9 @@ Rule:
 
 当某条规则未按预期生效时用它——它会显示生效的**层**与**模式**。
 
-## 配方
+## 配方 {#recipes}
 
-### 项目级：强制编码规范
+### 项目级：强制编码规范 {#project-level-enforce-a-coding-standard}
 
 保存为 `<repo>/.opencodereview/rule.json` 并提交：
 
@@ -456,7 +456,7 @@ Rule:
 }
 ```
 
-### 项目级：跳过生成代码，聚焦 src
+### 项目级：跳过生成代码，聚焦 src {#project-level-skip-generated-code-focus-on-src}
 
 ```json
 {
@@ -469,7 +469,7 @@ Rule:
 也会被保留。`src/` 之外的文件仍走正常的 ext / default 检查——`include` 是绕过机制，
 不是白名单。
 
-### 按 PR 覆盖
+### 按 PR 覆盖 {#per-pr-override}
 
 ```bash
 ocr review --rule ./.review-rules-only-for-this-pr.json
@@ -478,7 +478,7 @@ ocr review --rule ./.review-rules-only-for-this-pr.json
 同时绕过项目层与全局层——当单个 PR 需要完全不同的评审清单（如仅安全评审）时
 很方便。
 
-### 全局个人偏好
+### 全局个人偏好 {#global-personal-preferences}
 
 放到 `~/.opencodereview/rule.json`，你机器上每个仓库都会继承：
 
@@ -493,7 +493,7 @@ ocr review --rule ./.review-rules-only-for-this-pr.json
 }
 ```
 
-### 在内置语言规则之上叠加全局安全规则
+### 在内置语言规则之上叠加全局安全规则 {#global-security-rules-on-top-of-the-built-in-language-rules}
 
 默认情况下，通配用户规则会**替换**内置的按语言规则，因此为 `**/*` 添加一条条目
 会在各处悄悄丢掉 `java.md`、`python.md` 等等。设置 `merge_system_rule` 即可两者
@@ -519,7 +519,7 @@ ocr review --rule ./.review-rules-only-for-this-pr.json
 `.opencodereview/rule.json` 中有条目匹配同一个文件，那条条目会胜出，
 全局规则根本不会被读到——所以这条通配规则只放在一处。
 
-## 另见
+## 另见 {#see-also}
 
 - [CLI 参考](../cli-reference/)——`ocr review --rule`、`--preview` 与 `ocr rules check`。
 - [配置](../configuration/)——config 文件位置与分层解析链。

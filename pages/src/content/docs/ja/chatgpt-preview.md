@@ -6,7 +6,7 @@ OpenCodeReview は OpenAI の公開 Responses API を通じて、対象となる
 
 `chatgpt` provider は公開されている Sign in with ChatGPT フローを使います。 `ocr auth login`、`status`、`logout` は既定で Sign in with ChatGPT を使用します。明示的な `--provider chatgpt` も引き続き使用できます。
 
-## サインインしてモデルを選択
+## サインインしてモデルを選択 {#sign-in-and-select-a-model}
 
 ```bash
 ocr auth login --provider chatgpt
@@ -40,7 +40,7 @@ ocr auth login --provider chatgpt --enable-plan --account <saved-client-id>
 
 この明示的な操作は `prompt=consent`、完全な要求 scope と resource、および保存済みのクライアント ID とホスト ID を送信します。`--new-account` とは併用できません。通常の再ログインでは同意を強制しません。返された grant がプラン利用を許可するまで推論は無効です。代わりに API key provider を設定できます。OpenCodeReview が課金経路を自動で切り替えることはありません。
 
-## アカウントとサインアウト
+## アカウントとサインアウト {#accounts-and-sign-out}
 
 ```bash
 ocr auth login --provider chatgpt --new-account
@@ -70,7 +70,7 @@ ocr auth login --provider chatgpt --account <saved-client-id>
 
 ログアウトでは最新の refresh token を使って更新可能なセッションの失効を試みます。ID トークンの検証待ちで保持している新しい refresh token も対象です。その後、access、refresh、ID token を消去し、アカウント登録とホスト ID は保持します。ログアウト後の再ログインでは `id_token_hint` を送信しません。サーバー側の失効を確認できない場合、CLI はローカル token を消去したことを表示し、ChatGPT 設定からアプリを切断するよう案内します。
 
-## 通信と利用状況
+## 通信と利用状況 {#transport-and-usage}
 
 この provider は `https://api.openai.com/v1/responses` のみに送信します。エンドポイント、プロトコル、資格情報の上書きは拒否されます。`store: false` でストリーミングし、履歴全体を送信し、ローカル関数を `ocr` 名前空間にまとめ、後続ターン用に呼び出し ID と暗号化された推論内容を保持します。`response.completed` のみが成功を示します。出力開始後の利用制限エラーを含め、失敗、不完全、中断したストリームではリクエストを停止します。
 

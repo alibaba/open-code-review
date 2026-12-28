@@ -14,7 +14,7 @@ Open Code Review（OCR）のコーディングエージェント連携には、�
 | GitHub Copilot CLI | Agent Skills | [GitHub Copilot CLI ガイド](../copilot-cli/) |
 | Codex | Agent Skills | [Codex プラグインの手順](https://github.com/alibaba/open-code-review/blob/main/plugins/open-code-review/README.md#codex) |
 | Cursor | Agent Skills | [Cursor プラグインの手順](https://github.com/alibaba/open-code-review/blob/main/plugins/open-code-review/README.md#cursor) |
-| Google Antigravity | Agent Skills | [Google Antigravity の手順](../agent-skill/#google-antigravity) |
+| Google Antigravity | Agent Skills | [Google Antigravity の手順](/docs/agent-skill#google-antigravity) |
 | Kimi Code | スラッシュコマンドと Agent Skills | [Kimi Code プラグインの手順](https://github.com/alibaba/open-code-review/blob/main/plugins/open-code-review/README.md#kimi-code) |
 | OpenCode | ネイティブツール | [OpenCode 連携ガイド](https://github.com/alibaba/open-code-review/blob/main/plugins/open-code-review/opencode/README.md) |
 | QCA Forward | Agent Skill と Forward テンプレート | [QCA Forward 連携ガイド](https://github.com/alibaba/open-code-review/blob/main/plugins/open-code-review/qca/README.md) |

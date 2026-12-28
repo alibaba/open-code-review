@@ -100,7 +100,7 @@ ocr r      [flags]   (alias)
 
 Seçenek verilmezse **çalışma alanı kipinde** çalışır; geçerli dizinin deposundaki indekse eklenmiş, eklenmemiş ve izlenmeyen tüm değişiklikleri inceler.
 
-### Seçenekler {#flags}
+### Seçenekler {#ocr-review-flags}
 
 | Seçenek                            | Kısa | Varsayılan               | Açıklama                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | ---------------------------------- | ---- | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -164,7 +164,7 @@ Yerleşik sağlayıcılarda `--model`, `ocr config model` önerilerinin dışın
 ocr review
 ```
 
-OCR, çalışma alanının anlık görüntüsünü `HEAD` ile, ilk commit öncesinde ise boş ağaçla karşılaştırır. Görüntü; indekse eklenen ve eklenmeyen değişikliklerin yanı sıra Git'in yok saymadığı izlenmeyen dosyaları da içerir. Bir dosyayı indekse ekledikten sonra düzenlerseniz görüntünün alındığı andaki içerik incelenir. Fark boşsa indekse geri dönülmez. Hangi dosyaların seçileceğini görmek için `--preview` kullanın. Ayrıntılar için [Araçlar](../tools/#comparison-sides) belgesine bakın.
+OCR, çalışma alanının anlık görüntüsünü `HEAD` ile, ilk commit öncesinde ise boş ağaçla karşılaştırır. Görüntü; indekse eklenen ve eklenmeyen değişikliklerin yanı sıra Git'in yok saymadığı izlenmeyen dosyaları da içerir. Bir dosyayı indekse ekledikten sonra düzenlerseniz görüntünün alındığı andaki içerik incelenir. Fark boşsa indekse geri dönülmez. Hangi dosyaların seçileceğini görmek için `--preview` kullanın. Ayrıntılar için [Araçlar](/docs/tools#comparison-sides) belgesine bakın.
 
 #### Aralık kipi {#range-mode}
 
@@ -349,7 +349,7 @@ ocr s      [flags]   (alias)
 
 `--path` verilmezse tüm depo taranır.
 
-### Seçenekler {#flags-2}
+### Seçenekler {#ocr-scan-flags}
 
 | Seçenek                 | Kısa | Varsayılan | Açıklama                                                                                                                                                                                                                                                                                                                                                                                       |
 | ----------------------- | ---- | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

@@ -156,7 +156,7 @@ códigos de saída.
 Emite um ou mais comentários de revisão. Cada comentário é ancorado em um trecho
 de código (`existing_code`), para que o OCR calcule os números de linha automaticamente.
 
-### Esquema {#schema}
+### Esquema {#code-comment-schema}
 
 ```json
 {
@@ -242,7 +242,7 @@ verificado. Para um arquivo removido, use `side: "old"` para ler o conteúdo del
 remoção. Se o alvo não puder ser inspecionado, a ferramenta informa esse erro em vez
 de dizer que o arquivo não existe.
 
-### Esquema {#schema-2}
+### Esquema {#file-read-schema}
 
 ```json
 {
@@ -261,7 +261,7 @@ de dizer que o arquivo não existe.
 | `start_line` | não         | `1`            | Começa em 1.                               |
 | `end_line`   | não         | fim do arquivo | Inclusivo.                                 |
 
-### Saída {#output}
+### Saída {#file-read-output}
 
 ```
 File: src/foo.go (Total lines: 220)
@@ -278,7 +278,7 @@ Cada linha de conteúdo é prefixada com o número da linha (começando em 1) e 
 para que o modelo possa citar números de linha com precisão nas chamadas
 `code_comment` seguintes.
 
-### Limites {#limits}
+### Limites {#file-read-limits}
 
 - **No máximo 500 linhas por chamada.** Intervalos maiores são truncados, `IS_TRUNCATED:
 true` é definido e uma nota final `Note: Results truncated to 500 lines.
@@ -303,7 +303,7 @@ a partir do cabeçalho do hunk `@@ -x,y +m,n @@`, normalmente de `m-50` a
 Lê o diff de um ou mais _outros_ arquivos do mesmo conjunto de alterações;
 útil quando um comentário depende de saber se um arquivo relacionado foi atualizado.
 
-### Esquema {#schema-3}
+### Esquema {#file-read-diff-schema}
 
 ```json
 {
@@ -314,7 +314,7 @@ Lê o diff de um ou mais _outros_ arquivos do mesmo conjunto de alterações;
 }
 ```
 
-### Saída {#output-2}
+### Saída {#file-read-diff-output}
 
 ```
 ==== FILE: src/api/handler.go ====
@@ -343,7 +343,7 @@ diff, ela indica `file_read`. Um `path_array` vazio retorna
 
 Encontra arquivos no repositório pelo caminho relativo ao repositório ou por palavra-chave do nome (correspondência de substring).
 
-### Esquema {#schema-4}
+### Esquema {#file-find-schema}
 
 ```json
 {
@@ -364,7 +364,7 @@ Na revisão, `git ls-tree -r --name-only <ref>` lista os arquivos do lado seleci
 `Makefile`, `Dockerfile`, `LICENSE`, `Vagrantfile`, `Containerfile`,
 `BUILD` e `WORKSPACE`.
 
-### Saída {#output-3}
+### Saída {#file-find-output}
 
 Uma lista de caminhos separados por quebra de linha:
 
@@ -377,7 +377,7 @@ src/main/java/com/example/internal/UserServiceImpl.java
 Quando nenhum arquivo corresponde (ou `query_name` está em branco), a ferramenta retorna a
 string literal `// The file was not found`.
 
-### Limites {#limits-2}
+### Limites {#file-find-limits}
 
 Retorna até **100** correspondências; o excedente é truncado em silêncio. Se o
 modelo precisar de uma busca mais ampla, deve recorrer ao `code_search`.
@@ -387,7 +387,7 @@ modelo precisar de uma busca mais ampla, deve recorrer ao `code_search`.
 Busca de texto completo no repositório. Usa o `git grep` por baixo, então
 entende a sintaxe de `pathspec` e respeita o `.gitignore`.
 
-### Esquema {#schema-5}
+### Esquema {#code-search-schema}
 
 ```json
 {
@@ -408,7 +408,7 @@ entende a sintaxe de `pathspec` e respeita o `.gitignore`.
 | `case_sensitive`  | não         | `false`                 | —                                                            |
 | `use_perl_regexp` | não         | `false`                 | Quando `true`, `search_text` é tratado como regex.           |
 
-### Saída {#output-4}
+### Saída {#code-search-output}
 
 Os resultados são agrupados por arquivo. Cada grupo começa com `File: <path>` e
 `Match lines: <n>`. Cada linha com uma ou mais correspondências aparece uma única vez,
@@ -440,7 +440,7 @@ por regex. Se nenhuma busca rodou (por exemplo, em uma árvore vazia), nenhum mo
 | Só um diretório                    | `["src/api/"]`                                                     |
 | Vários tipos, sem vendor           | `["*.go", "*.ts", ":(exclude)vendor/", ":(exclude)node_modules/"]` |
 
-### Limites {#limits-3}
+### Limites {#code-search-limits}
 
 - Na busca literal, `search_text` deve ter uma única linha de **até 256 bytes em UTF-8**.
   Se houver uma quebra de linha (inclusive o LF de um CRLF) ou o limite for excedido, a busca é

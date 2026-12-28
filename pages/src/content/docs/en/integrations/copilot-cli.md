@@ -12,7 +12,7 @@ worth adopting. The integration is a copy-and-go skill — it installs no
 hooks, adds no required instructions, and changes no repository
 behavior.
 
-## What ships in the repo
+## What ships in the repo {#what-ships-in-the-repo}
 
 The workflow lives in the agent-agnostic skill at
 [`skills/open-code-review/SKILL.md`](https://github.com/alibaba/open-code-review/blob/main/skills/open-code-review/SKILL.md).
@@ -22,7 +22,7 @@ A Copilot CLI plugin manifest at
 Copilot CLI still reads skills from standard locations, so copying the skill
 directory also works.
 
-## Install
+## Install {#install}
 
 Install the plugin (recommended):
 
@@ -37,7 +37,7 @@ Copilot CLI's installer currently warns that direct plugin installs
 (repo/path/URL) are deprecated in favor of marketplace installs; a marketplace
 entry may make `plugin@open-code-review` the recommended form later.
 
-### Manual alternative: copy the skill
+### Manual alternative: copy the skill {#manual-alternative-copy-the-skill}
 
 Copy the skill into a directory Copilot CLI discovers. **Project-level**
 (commit it so the team shares it):
@@ -63,7 +63,7 @@ Check what is loaded with `/skills list` inside a session (or
 after `/skills reload` or a new session; installed plugins are updated by
 reinstalling (`copilot plugin install` again) or `copilot plugin update`.
 
-## Use
+## Use {#use}
 
 Mention the skill explicitly with `/open-code-review`, or just describe
 the task — Copilot picks the skill from its description:
@@ -86,7 +86,7 @@ separate LLM for `ocr`, try [Delegation Mode](../delegate/) — the host
 agent (Copilot) supplies the model and `ocr` only selects files and
 resolves rules.
 
-### Optional: make review a habit
+### Optional: make review a habit {#optional-make-review-a-habit}
 
 To make the review step automatic instead of on-demand, add one rule to
 `.github/copilot-instructions.md` or `AGENTS.md` — pick a single file,
@@ -100,7 +100,7 @@ Fix all `critical` and `high` findings first.
 Whether to install such a rule is up to each project; this repository
 does not impose one.
 
-## Headless runs
+## Headless runs {#headless-runs}
 
 ```bash
 copilot -p "Review the current branch with /open-code-review and report the findings." \
@@ -125,7 +125,7 @@ copilot -p "Review the current branch with /open-code-review and report the find
 For deterministic CI gates, skip the agent and invoke `ocr` directly —
 see [CI/CD](../cicd/).
 
-## Notes
+## Notes {#notes}
 
 - **No hooks, on purpose.** Copilot CLI can gate `git commit` or
   `git push` with `preToolUse` hooks, but OCR does not ship one: the
@@ -139,7 +139,7 @@ see [CI/CD](../cicd/).
   review even when it found problems — gate on severities from
   `--format json`, never on exit status.
 
-## Troubleshooting
+## Troubleshooting {#troubleshooting}
 
 - **Skill not listed** — confirm the path (`~/.copilot/skills/` or
   `<repo>/.github/skills/`), then run `/skills reload` or start a new

@@ -9,7 +9,7 @@ Install the bundled command so OCR runs end-to-end inside
 the diff, classify findings, and automatically apply fixes for the
 ones worth adopting.
 
-## What ships in the repo
+## What ships in the repo {#what-ships-in-the-repo}
 
 The repo ships a Claude Code plugin under
 [`plugins/open-code-review/claude-code/`](https://github.com/alibaba/open-code-review/tree/main/plugins/open-code-review/claude-code).
@@ -17,9 +17,9 @@ The command prompt itself lives at
 [`plugins/open-code-review/claude-code/commands/review.md`](https://github.com/alibaba/open-code-review/blob/main/plugins/open-code-review/claude-code/commands/review.md)
 and is the source of truth for the workflow described below.
 
-## Install
+## Install {#install}
 
-### Option 1: Plugin marketplace (recommended)
+### Option 1: Plugin marketplace (recommended) {#option-1-plugin-marketplace-recommended}
 
 Run these two commands **inside Claude Code**:
 
@@ -31,7 +31,7 @@ Run these two commands **inside Claude Code**:
 This registers the `/open-code-review:review` slash command and keeps
 it updateable through `/plugin`.
 
-### Option 2: Copy the command file directly
+### Option 2: Copy the command file directly {#option-2-copy-the-command-file-directly}
 
 If you'd rather skip the plugin marketplace, drop the command file
 straight into `.claude/commands/`. This registers as `/open-code-review`
@@ -53,7 +53,7 @@ curl -o ~/.claude/commands/open-code-review.md \
   https://raw.githubusercontent.com/alibaba/open-code-review/main/plugins/open-code-review/claude-code/commands/review.md
 ```
 
-### Other agents with command support
+### Other agents with command support {#other-agents-with-command-support}
 
 The command file is plain markdown with a single frontmatter field —
 nothing about it is Claude-Code-specific. If your agent supports a
@@ -68,7 +68,7 @@ which `ocr` flags to pick and how to triage the output.
 > [Delegation Mode](../delegate/) — it lets the host agent (Claude Code)
 > supply the model, so no separate LLM setup is needed.
 
-## Use
+## Use {#use}
 
 In Claude Code, invoke the command by name. Use `/open-code-review:review`
 if you installed via the plugin marketplace, or `/open-code-review` if
@@ -86,7 +86,7 @@ of a commit → `--commit`, mention of a branch range → `--from` / `--to`.
 You can also pass OCR flags through directly (e.g.
 `/open-code-review:review --commit abc123` or `--from main --to feature`).
 
-## What the command does
+## What the command does {#what-the-command-does}
 
 The command prompt is short — three steps:
 
@@ -107,7 +107,7 @@ If you want the command to ask before touching code, or to tighten the
 triage rubric, edit your local copy of the prompt. Claude Code
 re-reads commands on every invocation, so no restart is needed.
 
-## See Also
+## See Also {#see-also}
 
 - [Agent Skill](../agent-skill/) — the SDK-level equivalent; same
   underlying CLI, different defaults (asks before fixing).

@@ -19,7 +19,7 @@ MCP は専用 Agent に外部の業務コンテキストを追加しますが、
 OCR は MCP ツールの読み取り専用動作を強制しません。有効にする前にサーバーの権限と
 データアクセスを確認してください。
 
-## いつ使うか
+## いつ使うか {#when-to-use-it}
 
 レビュアーが diff の外にあるコンテキストを必要とするときに MCP server を導入します：
 
@@ -33,9 +33,9 @@ OCR は MCP ツールの読み取り専用動作を強制しません。有効�
 リポジトリを読むだけでよいなら組み込みツールで十分です —— MCP は checkout の外に
 到達するためのものです。
 
-## 設定
+## 設定 {#configuration}
 
-#### ローカル MCP server を追加する
+#### ローカル MCP server を追加する {#adding-a-local-mcp-server}
 
 `ocr config set` コマンドはこれらのフィールドを非対話的に書き込みます。配列
 フィールド（`args`、`env`、`tools`）は JSON 配列文字列を受け取ります：
@@ -57,7 +57,7 @@ ocr config set mcp_servers.docs.setup "npm install -g @acme/docs-mcp-server"
 ocr config set mcp_servers.docs.env '["DOCS_TOKEN=secret", "DOCS_REGION=eu"]'
 ```
 
-#### リモート MCP server を追加する
+#### リモート MCP server を追加する {#adding-a-remote-mcp-server}
 
 **Streamable HTTP** に対応した server では、`type` を `remote` にし、ローカル
 コマンドの代わりに `url` を指定します。`url` だけでは足りません：デフォルトの
@@ -84,7 +84,7 @@ ocr config set mcp_servers.search.tools '["search", "fetch"]'
 ください。サードパーティのサービスに接続する前に、運営者のプライバシーポリシーと
 利用規約を確認してください。
 
-#### MCP server を削除する
+#### MCP server を削除する {#removing-an-mcp-server}
 
 `unset` で server を削除します：
 
@@ -110,7 +110,7 @@ MCP server はユーザー設定ファイル（`~/.opencodereview/config.json`�
 設定を保存する前に shell が展開してしまわないよう、シングルクォートで囲みます。
 匿名アクセスを許す server では `headers` は一切不要です。
 
-## ツールのフィルタリング
+## ツールのフィルタリング {#filtering-tools}
 
 デフォルトでは server が広告するすべてのツールが登録されます。server が
 レビュアーに必要以上のツールを公開する場合は `tools` に許可リストを設定します ——
@@ -118,7 +118,7 @@ MCP server はユーザー設定ファイル（`~/.opencodereview/config.json`�
 リストに含まれていて server が実際には提供しない名前は警告付きでスキップされる
 ため、タイプミスは黙って無視されるのではなく stderr に表示されます。
 
-## 名前の衝突
+## 名前の衝突 {#name-conflicts}
 
 MCP ツール名は組み込みツールと 1 つの名前空間を共有します。server が広告する
 ツール名が**組み込み / 予約**ツール（`file_read`、`code_search`、`task_done` など）や、
@@ -126,7 +126,7 @@ MCP ツール名は組み込みツールと 1 つの名前空間を共有しま�
 警告を記録します。先に登録されたものが優先されます。こうしてツールを失わない
 よう、各 server には重複しないツール名を付けてください。
 
-## `setup` コマンド
+## `setup` コマンド {#the-setup-command}
 
 単一のコミットまたはコミット範囲のレビューでは、OCR はローカルサーバーの起動前にリポジトリのルートで `setup` を一度実行します。
 server をオンデマンドでインストールまたはビルドするのに使います：
@@ -138,7 +138,7 @@ server をオンデマンドでインストールまたはビルドするのに�
 **5 分のタイムアウト**があります。非ゼロで終了した場合、OCR はコマンド、作業
 ディレクトリ、出力を記録し、その server をスキップしてレビューを続行します。
 
-## トラブルシューティング
+## トラブルシューティング {#troubleshooting}
 
 すべての MCP 診断情報は **stderr** に、`[ocr]` プレフィックス付きで出力されるため、
 stdout の `--format json` 出力を汚染することはありません：
@@ -166,7 +166,7 @@ stdout の `--format json` 出力を汚染することはありません：
 起動または接続に失敗した server はスキップされ、そのツールなしでレビューが続行され
 ます。
 
-## 関連項目
+## 関連項目 {#see-also}
 
 - [ツール](../tools/) —— MCP ツールが並ぶ 6 つの組み込みツール。
 - [設定](../configuration/) —— 設定ファイル全体とすべてのキー。

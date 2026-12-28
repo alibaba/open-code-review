@@ -7,7 +7,7 @@ sidebar:
 Rode o OCR em todo Pull Request ou Merge Request. O repositório upstream
 traz dois pipelines prontos para você copiar e configurar: um para o
 GitHub Actions e outro para o GitLab CI. Os dois são invólucros finos em torno do
-comando principal documentado na [Referência da CLI](../cli-reference/#json).
+comando principal documentado na [Referência da CLI](/docs/cli-reference#json).
 
 ## Como funciona a integração com CI/CD {#how-ci-cd-integration-works}
 
@@ -37,7 +37,7 @@ dele:
 
    `--format json` gera um payload fácil de interpretar; `--audience agent`
    suprime as linhas de progresso. Veja a
-   [saída JSON](../cli-reference/#json) para o envelope que todas as
+   [saída JSON](/docs/cli-reference#json) para o envelope que todas as
    receitas consomem.
 5. **Interpretar o JSON** e percorrer `comments[]`.
 6. **Publicar os comentários** no PR / MR pela API de revisão do
@@ -59,7 +59,7 @@ um token dedicado é recomendado por confiabilidade.
 O workflow upstream fica em
 [`examples/github_actions/ocr-review.yml`](https://github.com/alibaba/open-code-review/blob/main/examples/github_actions/ocr-review.yml).
 
-### O que ele faz {#what-it-does}
+### O que ele faz {#github-actions-what-it-does}
 
 - Dispara em `pull_request_target` (`opened`, `synchronize`, `reopened`) **e** em eventos `issue_comment`
   cujo corpo começa com `/open-code-review` ou `@open-code-review`;
@@ -76,7 +76,7 @@ O workflow upstream fica em
   falhar, ele passa a publicar os comentários um a um e mostra
   estatísticas em um comentário de resumo.
 
-### Instalação {#install}
+### Instalação {#github-actions-install}
 
 Coloque o workflow no seu repositório:
 
@@ -145,15 +145,15 @@ Veja o [`action.yml`](https://github.com/alibaba/open-code-review/blob/main/acti
 para a lista completa de inputs, incluindo os modos de publicação (`sticky_summary`, `incremental`),
 o roteamento por severidade/categoria e os checkpoints entre pushes.
 
-### Personalização {#customization}
+### Personalização {#github-actions-customization}
 
 Tudo o que vem a seguir são edições no arquivo de workflow que você acabou de copiar
 (`.github/workflows/ocr-review.yml`).
 
-#### Contexto de background {#background-context}
+#### Contexto de background {#github-actions-background-context}
 
 `--background` é a flag de maior impacto; veja as
-[dicas que valem para todos os padrões](../#tips-that-apply-to-every-pattern).
+[dicas que valem para todos os padrões](/docs/cli-reference#tips-gotchas).
 Passe o título do PR (funciona especialmente bem quando os títulos seguem uma
 convenção semântica como `feat(auth): add OAuth2 support`):
 
@@ -238,7 +238,7 @@ if: |
 A verificação `github.event.issue.pull_request` garante que o comentário está
 em um PR, e não em uma issue comum.
 
-#### Fixar a versão do OCR {#pin-the-ocr-version}
+#### Fixar a versão do OCR {#github-actions-pin-the-ocr-version}
 
 O workflow padrão instala a versão publicada mais recente. Para fixar:
 
@@ -326,7 +326,7 @@ e o `results.sarif` contém apenas o relatório. O `--preview` não
 suporta `--format sarif`; rode uma revisão completa (ou `ocr scan`) para
 gerar um relatório.
 
-### Solução de problemas {#troubleshooting}
+### Solução de problemas {#github-actions-troubleshooting}
 
 | Sintoma | Causa / Solução |
 |---|---|
@@ -343,7 +343,7 @@ gerar um relatório.
 O pipeline upstream fica em
 [`examples/gitlab_ci/.gitlab-ci.yml`](https://github.com/alibaba/open-code-review/blob/main/examples/gitlab_ci/.gitlab-ci.yml).
 
-### O que ele faz {#what-it-does-2}
+### O que ele faz {#gitlab-ci-what-it-does}
 
 - Dispara em eventos `merge_requests` (todos os eventos de MR: criação,
   atualizações, reabertura).
@@ -356,7 +356,7 @@ O pipeline upstream fica em
   notas comuns do MR para qualquer comentário que não possa ser publicado inline e
   termina com uma nota de resumo.
 
-### Instalação {#install-2}
+### Instalação {#gitlab-ci-install}
 
 Coloque o pipeline na raiz do seu repositório:
 
@@ -401,12 +401,12 @@ Defina em **Settings → CI/CD → Variables**:
 > quando você não precisa da configuração mais duradoura com conta de serviço
 > documentada em [Publicar com a identidade de uma conta de serviço](#post-under-a-service-account-identity).
 
-### Personalização {#customization-2}
+### Personalização {#gitlab-ci-customization}
 
 Tudo o que vem a seguir são edições no `.gitlab-ci.yml` que você acabou de
 copiar.
 
-#### Contexto de background {#background-context-2}
+#### Contexto de background {#gitlab-ci-background-context}
 
 Passe o título do MR para `--background`; é especialmente útil quando os títulos
 seguem uma convenção semântica como `feat(auth): add OAuth2 support`:
@@ -437,7 +437,7 @@ script:
 
 Veja [Regras de revisão](../../review-rules/) para o esquema das regras.
 
-#### Fixar a versão do OCR {#pin-the-ocr-version-2}
+#### Fixar a versão do OCR {#gitlab-ci-pin-the-ocr-version}
 
 ```yaml
 script:
@@ -522,7 +522,7 @@ identidade de bot com marca própria, como `OpenCodeReview Bot`.
 Agora as discussões são publicadas com o nome da conta de serviço, e não
 com o do usuário que criou o token originalmente.
 
-### Solução de problemas {#troubleshooting-2}
+### Solução de problemas {#gitlab-ci-troubleshooting}
 
 | Sintoma | Causa / Solução |
 |---|---|
@@ -543,7 +543,7 @@ script:
 
 ## Veja também {#see-also}
 
-- [Referência da CLI](../cli-reference/#json): o formato da saída JSON que os dois pipelines
+- [Referência da CLI](/docs/cli-reference#json): o formato da saída JSON que os dois pipelines
   consomem, útil ao escrever o seu próprio script de CI do zero.
 - [Configuração](../../configuration/): todas as variáveis de ambiente e chaves
   de configuração que o OCR respeita.

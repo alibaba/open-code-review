@@ -38,7 +38,7 @@ Pengaturan ini hanya menonaktifkan pemeriksaan pembaruan di latar belakang. Jika
 npm uninstall -g @alibaba-group/open-code-review
 ```
 
-## Homebrew (macOS / Linux)
+## Homebrew (macOS / Linux) {#homebrew-macos-linux}
 
 ```bash
 brew install open-code-review
@@ -200,7 +200,7 @@ source <(ocr completion bash)
 ocr completion zsh > "${fpath[1]}/_ocr"
 ```
 
-Lihat [Referensi CLI](../cli-reference/#ocr-completion) untuk petunjuk penyiapan fish dan PowerShell serta cara mengaktifkannya secara permanen.
+Lihat [Referensi CLI](/docs/cli-reference#ocr-completion) untuk petunjuk penyiapan fish dan PowerShell serta cara mengaktifkannya secara permanen.
 
 
 ## Lokasi penyimpanan status OCR {#where-ocr-stores-state}

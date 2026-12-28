@@ -8,7 +8,7 @@ OCR 自带一流的 **OpenTelemetry** 支持。每次评审运行产出结构化
 metric 和 event。接入 collector 后，这些数据足以回答“agent 把时间花在哪了？”、
 “各模型成本如何？”、“这次运行为什么失败？”。
 
-## 概览
+## 概览 {#overview}
 
 遥测**默认关闭**。启用后，OCR 导出：
 
@@ -28,11 +28,11 @@ metric 和 event。接入 collector 后，这些数据足以回答“agent 把�
 | `console` | 个人使用 / 调试。把 span 格式化打印到 stdout。 |
 | `otlp` | 系统集成。发送到任何 OTLP 兼容 collector（Jaeger、Tempo、OTel Collector、Datadog Agent……）。 |
 
-## 启用遥测
+## 启用遥测 {#enabling-telemetry}
 
 与 LLM 端点一样，遥测可通过持久化 config 或环境变量配置——冲突时环境变量优先。
 
-### 配置文件方式
+### 配置文件方式 {#config-file-approach}
 
 ```bash
 ocr config set telemetry.enabled        true
@@ -54,7 +54,7 @@ ocr config set telemetry.content_logging false
 }
 ```
 
-### 环境变量方式
+### 环境变量方式 {#environment-variable-approach}
 
 ```bash
 export OCR_ENABLE_TELEMETRY=1
@@ -69,9 +69,37 @@ export OCR_CONTENT_LOGGING=0                        # reserved / currently a no-
 设置 `OTEL_EXPORTER_OTLP_ENDPOINT` 也会强制 `exporter=otlp`——适合一次性的
 `OTEL_EXPORTER_OTLP_ENDPOINT=… ocr review` 运行。
 
-## 导出什么
+### 端点格式 {#endpoint-format}
 
-### Span
+端点可以写成 `host:port`，也可以带协议前缀。`http://` 使用明文传输，
+`https://` 和不带前缀的 `host:port` 使用 TLS。
+
+gRPC 的默认端口为 `4317`，HTTP 的默认端口为 `4318`。
+
+```bash
+# gRPC (default)
+export OTEL_EXPORTER_OTLP_ENDPOINT=localhost:4317
+
+# HTTP
+export OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
+export OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318
+```
+
+对于 HTTP 协议，端点是**基础 URL**。OCR 会在已有路径后追加各信号的路径。
+例如，`http://localhost:4318` 的追踪数据会发送到 `http://localhost:4318/v1/traces`。
+如果后端部署在路径前缀下，该前缀会保留。
+
+```bash
+# traces go to http://collector:3000/api/public/otel/v1/traces
+export OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
+export OTEL_EXPORTER_OTLP_ENDPOINT=http://collector:3000/api/public/otel
+```
+
+gRPC 不使用 URL 路径。
+
+## 导出什么 {#what-gets-exported}
+
+### Span {#spans}
 
 一次评审的 span 树示例：
 
@@ -118,7 +146,7 @@ review.run
 | `event.token.threshold.exceeded` | `group.label`、`tokens`、`max_tokens`、`round` |
 | `event.subtask.error` | `group.label`、`error` |
 
-### Metric
+### Metric {#metrics}
 
 OCR 通过 OTel meter 记录数值 metric——计数与直方图，由 collector 在下游聚合：
 
@@ -133,7 +161,7 @@ OCR 通过 OTel meter 记录数值 metric——计数与直方图，由 collecto
 | `ocr.tool.calls_total` | counter | — | `tool.name`、`status`（`ok` / `error`） |
 | `ocr.tool.execution_duration_seconds` | histogram | `s` | `tool.name` |
 
-### Event
+### Event {#events}
 
 事件在决策点作为短生命周期的 `event.<name>` span 触发。完整列表：
 
@@ -150,7 +178,7 @@ OCR 通过 OTel meter 记录数值 metric——计数与直方图，由 collecto
 
 借此可在用户察觉之前，及早发现评审质量退化并告警。
 
-## 内容日志
+## 内容日志 {#content-logging}
 
 遥测导出 LLM 流量的**形状**（计数、时长、状态），但**绝不**导出实际 prompt 或
 响应。OCR 不尝试把 LLM 消息内容附加到 span 或 event——离开进程的数据仅限于上面
@@ -171,9 +199,9 @@ JSONL 转录。它们完全存在于 `~/.opencodereview/` 下的磁盘上，绝�
 如果开启流式输出，抓取会先将整个响应体读完再交给后续处理。
 抓取对请求头和响应头做了脱敏，但请求与响应体按原样记录。
 
-## 配方
+## 配方 {#recipes}
 
-### 本地调试用 console exporter
+### 本地调试用 console exporter {#console-exporter-for-local-debugging}
 
 ```bash
 ocr config set telemetry.enabled true
@@ -183,7 +211,7 @@ ocr review --commit HEAD
 
 span 以人类可读形式打印到 stdout。可通过管道传给 `less` 查看长运行输出。
 
-### OTel Collector + Tempo + Prometheus
+### OTel Collector + Tempo + Prometheus {#otel-collector-with-tempo-prometheus}
 
 ```yaml
 # otel-collector-config.yaml
@@ -215,7 +243,7 @@ ocr review --from main --to feature/branch
 打开 Tempo → 按 `service.name=open-code-review` 搜索 → 点击任意 trace 看完整
 span 树。
 
-### Datadog
+### Datadog {#datadog}
 
 Datadog Agent 的 OTLP receiver 默认使用 OTLP/gRPC：
 
@@ -227,7 +255,7 @@ export OTEL_SERVICE_NAME=open-code-review
 
 span 以该 service name 出现在 APM 下；LLM metric 带上述标签出现在 Metrics 下。
 
-### CI 运行，结果进入仪表盘
+### CI 运行，结果进入仪表盘 {#ci-run-results-in-your-dashboard}
 
 在流水线步骤中注入环境变量：
 
@@ -245,7 +273,7 @@ span 以该 service name 出现在 APM 下；LLM metric 带上述标签出现在
 
 `OTEL_SERVICE_NAME` 可把 CI trace 与人工开发运行的 trace 区分开。
 
-## 解析优先级
+## 解析优先级 {#resolution-priority}
 
 OCR 构建最终遥测配置时：
 
@@ -256,7 +284,7 @@ OCR 构建最终遥测配置时：
 因此你可以在 config 中保留 `telemetry.enabled=false`，按运行用
 `OCR_ENABLE_TELEMETRY=1` 开启。
 
-## 采样与开销
+## 采样与开销 {#sampling-and-overhead}
 
 OCR 导出**一切**。没有采样配置；OTel 的采样是 collector 的责任。对一次典型评审
 运行：
@@ -270,7 +298,7 @@ OCR 导出**一切**。没有采样配置；OTel 的采样是 collector 的责�
 导出是**批量且异步**的——遥测不阻塞评审循环。若 collector 不可达，OCR 记录警告
 并继续；评审仍会产出正常输出。
 
-## 故障排查
+## 故障排查 {#troubleshooting}
 
 | 症状 | 可能原因 |
 |---|---|
@@ -279,7 +307,7 @@ OCR 导出**一切**。没有采样配置；OTel 的采样是 collector 的责�
 | span 显示但无 metric | 一些 collector 默认只启用 traces pipeline；在配置中加 `metrics` pipeline。 |
 | span 中缺 prompt | OCR 绝不把 prompt 内容附加到遥测——见[内容日志](#content-logging)。改用[会话查看器](../viewer/)检查转录。 |
 
-## 另见
+## 另见 {#see-also}
 
 - [配置](../configuration/)——`telemetry.*` 命名空间的完整 key 参考。
 - [架构](../architecture/)——每个 span 实际度量什么。

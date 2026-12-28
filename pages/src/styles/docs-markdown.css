@@ -11,6 +11,16 @@ Copyright 2026 alibaba/open-code-review Contributors
   color: rgba(255, 255, 255, 0.7);
 }
 
+.docs-markdown :is(h1, h2, h3, h4, h5, h6)[id] {
+  scroll-margin-top: 90px;
+}
+
+@media (max-width: 767px) {
+  .docs-markdown :is(h1, h2, h3, h4, h5, h6)[id] {
+    scroll-margin-top: 72px;
+  }
+}
+
 .docs-markdown h1 {
   font-size: 28px;
   font-weight: 700;

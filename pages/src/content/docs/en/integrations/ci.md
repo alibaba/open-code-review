@@ -7,9 +7,9 @@ sidebar:
 Run OCR on every Pull Request or Merge Request. The upstream repo
 ships two ready-made pipelines you copy and configure — one for
 GitHub Actions, one for GitLab CI. Both are thin wrappers around the
-core command documented in the [CLI Reference](../cli-reference/#json).
+core command documented in the [CLI Reference](/docs/cli-reference#json).
 
-## How CI/CD integration works
+## How CI/CD integration works {#how-ci-cd-integration-works}
 
 Every recipe on this page follows the same pattern — the GitHub
 Actions and GitLab CI sections below are just the concrete
@@ -37,7 +37,7 @@ implementations of it:
 
    `--format json` gives a parseable payload; `--audience agent`
    suppresses progress lines. See the
-   [JSON output](../cli-reference/#json) for the envelope every
+   [JSON output](/docs/cli-reference#json) for the envelope every
    recipe consumes.
 5. **Parse the JSON** and walk `comments[]`.
 6. **Post comments back** to the PR / MR via the provider's review
@@ -54,12 +54,12 @@ for free via `GITHUB_TOKEN`; GitLab recommends an explicit
 fallback for fork MRs (it can post discussions via `/discussions`) —
 a dedicated token is recommended for reliability.
 
-## GitHub Actions
+## GitHub Actions {#github-actions}
 
 The upstream workflow lives at
 [`examples/github_actions/ocr-review.yml`](https://github.com/alibaba/open-code-review/blob/main/examples/github_actions/ocr-review.yml).
 
-### What it does
+### What it does {#github-actions-what-it-does}
 
 - Triggers on `pull_request_target` (`opened`, `synchronize`, `reopened`) **and** `issue_comment` events
   whose body starts with `/open-code-review` or `@open-code-review` —
@@ -76,7 +76,7 @@ The upstream workflow lives at
   fails, it falls back to posting comments one-by-one and surfaces
   statistics in a summary comment.
 
-### Install
+### Install {#github-actions-install}
 
 Drop the workflow into your repo:
 
@@ -93,7 +93,7 @@ Starting [December 2, 2026](https://github.blog/changelog/2026-11-02-pull_reques
 - Set **Enforcement status** to **Active** and save the policy.
 - Note: Before updating an existing policy, check that it applies only to `.github/workflows/ocr-review.yml`.
 
-### Required secrets
+### Required secrets {#required-secrets}
 
 Set under **Settings → Secrets and variables → Actions**:
 
@@ -113,7 +113,7 @@ Set under **Settings → Secrets and variables → Actions**:
 > compatibility across LLM providers that don't support that field.
 > Remove the line if your provider needs thinking-mode left on.
 
-### Action inputs
+### Action inputs {#action-inputs}
 
 The upstream workflow delegates the review to the reusable composite action
 ([`action.yml`](https://github.com/alibaba/open-code-review/blob/main/action.yml))
@@ -145,15 +145,15 @@ See [`action.yml`](https://github.com/alibaba/open-code-review/blob/main/action.
 for the full input list — posting modes (`sticky_summary`, `incremental`),
 severity/category routing, and cross-push checkpoints included.
 
-### Customization
+### Customization {#github-actions-customization}
 
 All of the following are edits to the workflow file you just copied
 (`.github/workflows/ocr-review.yml`).
 
-#### Background context
+#### Background context {#github-actions-background-context}
 
 `--background` is the single highest-leverage flag — see the
-[tips that apply to every pattern](../#tips-that-apply-to-every-pattern).
+[tips that apply to every pattern](/docs/cli-reference#tips-gotchas).
 Feed the PR title (works especially well when titles follow a
 semantic convention like `feat(auth): add OAuth2 support`):
 
@@ -177,7 +177,7 @@ interpolating `${{ }}` directly into `run:`. GitHub substitutes
 title or branch name containing shell metacharacters would
 execute on your runner.
 
-#### Custom rules
+#### Custom rules {#custom-rules}
 
 Pass a project-specific rule file with `--rule`:
 
@@ -194,7 +194,7 @@ Pass a project-specific rule file with `--rule`:
 
 See [Review Rules](../../review-rules/) for the schema.
 
-#### Concurrency
+#### Concurrency {#concurrency}
 
 The default is 8 parallel sub-agents, one per subtask. Lower it on
 large PRs to stay under your LLM provider's rate limits:
@@ -210,7 +210,7 @@ large PRs to stay under your LLM provider's rate limits:
       --to "origin/$HEAD_REF"
 ```
 
-#### Trigger pattern
+#### Trigger pattern {#trigger-pattern}
 
 The default workflow triggers on PR **opened** and on PR comments
 beginning with `/open-code-review` or `@open-code-review`. Two common
@@ -238,7 +238,7 @@ if: |
 The `github.event.issue.pull_request` check ensures the comment is
 on a PR, not a regular issue.
 
-#### Pin the OCR version
+#### Pin the OCR version {#github-actions-pin-the-ocr-version}
 
 The default workflow installs the latest published version. To pin:
 
@@ -247,7 +247,7 @@ The default workflow installs the latest published version. To pin:
   run: npm install -g @alibaba-group/open-code-review@1.0.0
 ```
 
-#### Post under a GitHub App identity
+#### Post under a GitHub App identity {#post-under-a-github-app-identity}
 
 By default, review comments come from `github-actions[bot]`. To post
 under a branded bot like `OpenCodeReview Bot`, swap `GITHUB_TOKEN`
@@ -297,7 +297,7 @@ for a GitHub App installation token.
 Reviews will now appear as posted by your app's name instead of
 `github-actions[bot]`.
 
-#### Upload findings to GitHub Code Scanning (SARIF)
+#### Upload findings to GitHub Code Scanning (SARIF) {#upload-findings-to-github-code-scanning-sarif}
 
 `--format sarif` writes a
 [SARIF 2.1.0](https://docs.oasis-open.org/sarif/sarif/v2.1.0/sarif-v2.1.0.html)
@@ -326,7 +326,7 @@ and `results.sarif` contains only the report. `--preview` does not
 support `--format sarif` — run a full review (or `ocr scan`) to
 produce a report.
 
-### Troubleshooting
+### Troubleshooting {#github-actions-troubleshooting}
 
 | Symptom | Cause / Fix |
 |---|---|
@@ -338,12 +338,12 @@ produce a report.
 > in OCR — setting `OCR_DEBUG: "1"` has no effect. It's documented
 > here in case it is wired up later. For the raw report and stderr, download the workflow artifact or run `ocr review` locally.
 
-## GitLab CI
+## GitLab CI {#gitlab-ci}
 
 The upstream pipeline lives at
 [`examples/gitlab_ci/.gitlab-ci.yml`](https://github.com/alibaba/open-code-review/blob/main/examples/gitlab_ci/.gitlab-ci.yml).
 
-### What it does
+### What it does {#gitlab-ci-what-it-does}
 
 - Triggers on `merge_requests` events (all MR events — creation,
   updates, reopen).
@@ -356,7 +356,7 @@ The upstream pipeline lives at
   regular MR notes for any comment that can't be posted inline, and
   closes with a summary note.
 
-### Install
+### Install {#gitlab-ci-install}
 
 Drop the pipeline into your repo root:
 
@@ -373,7 +373,7 @@ include:
   - local: 'ci/ocr-review.gitlab-ci.yml'
 ```
 
-### Required CI/CD variables
+### Required CI/CD variables {#required-ci-cd-variables}
 
 Set under **Settings → CI/CD → Variables**:
 
@@ -401,12 +401,12 @@ Set under **Settings → CI/CD → Variables**:
 > when you don't need the more durable service-account setup
 > documented under [Post under a service account identity](#post-under-a-service-account-identity).
 
-### Customization
+### Customization {#gitlab-ci-customization}
 
 All of the following are edits to the `.gitlab-ci.yml` you just
 copied.
 
-#### Background context
+#### Background context {#gitlab-ci-background-context}
 
 Pass the MR title to `--background` — especially useful when titles
 follow a semantic convention like `feat(auth): add OAuth2 support`:
@@ -421,7 +421,7 @@ script:
       --format json --audience agent
 ```
 
-#### Custom rules and concurrency
+#### Custom rules and concurrency {#custom-rules-and-concurrency}
 
 Same flags as the GitHub Actions recipe — pass `--rule` for a
 project-specific rule file, and `--concurrency` to throttle parallel
@@ -437,14 +437,14 @@ script:
 
 See [Review Rules](../../review-rules/) for the rule schema.
 
-#### Pin the OCR version
+#### Pin the OCR version {#gitlab-ci-pin-the-ocr-version}
 
 ```yaml
 script:
   - npm install -g @alibaba-group/open-code-review@1.0.0
 ```
 
-#### Avoid re-reviewing on every push
+#### Avoid re-reviewing on every push {#avoid-re-reviewing-on-every-push}
 
 `only: [merge_requests]` triggers on **every** MR update, which can
 burn a lot of LLM tokens on long-running MRs. GitLab has no native
@@ -488,7 +488,7 @@ dotenv report is generated; downstream jobs must not assume the
 To force a re-review after this, delete the previous OCR notes from
 the MR — the next pipeline run will see no OCR notes and proceed.
 
-#### Self-hosted GitLab
+#### Self-hosted GitLab {#self-hosted-gitlab}
 
 No code change needed. The posting script reads `CI_SERVER_URL`
 (which GitLab sets automatically on every runner), so it talks to
@@ -496,7 +496,7 @@ your own instance out of the box. Just make sure
 `GITLAB_API_TOKEN` is issued by your self-hosted instance, not
 `gitlab.com`.
 
-#### Post under a service account identity
+#### Post under a service account identity {#post-under-a-service-account-identity}
 
 By default, review discussions appear under whichever user owns
 `GITLAB_API_TOKEN`. Swap in a project-scoped service account for a
@@ -522,7 +522,7 @@ branded bot identity like `OpenCodeReview Bot`.
 Discussions are now posted under the service account name instead
 of the user who originally created the token.
 
-### Troubleshooting
+### Troubleshooting {#gitlab-ci-troubleshooting}
 
 | Symptom | Cause / Fix |
 |---|---|
@@ -541,9 +541,9 @@ script:
   - cat /tmp/ocr-stderr.log
 ```
 
-## See Also
+## See Also {#see-also}
 
-- [CLI Reference](../cli-reference/#json) — the JSON output shape both pipelines
+- [CLI Reference](/docs/cli-reference#json) — the JSON output shape both pipelines
   consume, useful when writing your own CI script from scratch.
 - [Configuration](../../configuration/) — every env var and config
   key OCR honors.

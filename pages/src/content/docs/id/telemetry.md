@@ -224,7 +224,7 @@ ocr review --from main --to feature/branch
 
 Buka Tempo, cari berdasarkan `service.name=open-code-review`, lalu klik salah satu trace untuk melihat seluruh pohon span.
 
-### Datadog
+### Datadog {#datadog}
 
 Penerima OTLP di Datadog Agent menggunakan OTLP/gRPC secara default:
 

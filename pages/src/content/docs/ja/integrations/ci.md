@@ -5,9 +5,9 @@ sidebar:
 ---
 
 すべての Pull Request または Merge Request で OCR を実行します。上流リポジトリは、コピーして設定するだけのすぐ使える 2 つのパイプラインを提供しています——1 つは GitHub Actions、もう 1 つは GitLab CI です。どちらも
-[CLI リファレンス](../cli-reference/#json)に記載されている中核コマンドの薄いラッパーです。
+[CLI リファレンス](/docs/cli-reference#json)に記載されている中核コマンドの薄いラッパーです。
 
-## CI/CD 統合の仕組み
+## CI/CD 統合の仕組み {#how-ci-cd-integration-works}
 
 本ページの各レシピは同じパターンに従います——以下の GitHub Actions と GitLab CI のセクションは、その具体的な実装に過ぎません。
 
@@ -26,26 +26,26 @@ sidebar:
      --audience agent
    ```
 
-   `--format json` は解析可能なペイロードを提供し、`--audience agent` は進捗行を抑制します。各レシピが消費する外殻は [JSON 出力](../cli-reference/#json)を参照してください。
+   `--format json` は解析可能なペイロードを提供し、`--audience agent` は進捗行を抑制します。各レシピが消費する外殻は [JSON 出力](/docs/cli-reference#json)を参照してください。
 5. **JSON を解析**し、`comments[]` を反復処理します。
 6. **プロバイダーの review API を通じてコメントを PR / MR に貼り戻します。** 有効な行情報を持たない項目（ファイルレベルの発見）はインラインで貼り付けるのではなくサマリーの注記にまとめられます。インラインの一括 API がリクエストを拒否した場合、貼り付け手順も通常のサマリーコメントにフォールバックします。
 
 常に 2 種類の認証情報が関わります。OCR が発見を生成するために使う **LLM 認証情報**と、貼り付け手順がコメントを貼り戻すために使う **PR/MR 書き込み token** です。GitHub のレシピは `GITHUB_TOKEN` を通じて後者を自動的に提供します。GitLab では `GITLAB_API_TOKEN` を明示的に設定することを推奨しますが、fork MR に対しては組み込みの `CI_JOB_TOKEN` にフォールバックします（これは `/discussions` を通じてディスカッションを開始できます）——信頼性のためには専用の token の使用を推奨します。
 
-## GitHub Actions
+## GitHub Actions {#github-actions}
 
 上流のワークフローは
 [`examples/github_actions/ocr-review.yml`](https://github.com/alibaba/open-code-review/blob/main/examples/github_actions/ocr-review.yml)
 にあります。
 
-### 何をするか
+### 何をするか {#github-actions-what-it-does}
 
 - `pull_request_target`（`opened`、`synchronize`、`reopened`）**および** `issue_comment` イベント（本文が
   `/open-code-review` または `@open-code-review` で始まるもの）でトリガーします。後者はレビュアーが PR にコメントすることで OCR をオンデマンドで再実行できるようにします。（`pull_request` ではなく [`pull_request_target`](https://docs.github.com/en/actions/reference/security/securely-using-pull_request_target) を使うことで、fork から提出された PR でも secret を利用できます。OCR は diff を読むだけで、PR 内のコードは実行しません。）
 - `npm install -g @alibaba-group/open-code-review` で OCR をインストールし、`ocr config set` で設定を書き込み、ブランチ区間モードで中核コマンドを実行します。
 - JSON の外殻を解析し、GitHub Pull Request Review API を通じて各発見をインラインのレビューコメントとして貼り付けます。行情報を持たないコメントはサマリー本文にまとめられます。一括送信が失敗した場合は 1 件ずつの貼り付けにフォールバックし、統計をサマリーコメントに表示します。
 
-### インストール
+### インストール {#github-actions-install}
 
 ワークフローをリポジトリに配置します。
 
@@ -62,7 +62,7 @@ curl -o .github/workflows/ocr-review.yml \
 - **Enforcement status** を **Active** に設定し、ポリシーを保存します。
 - 注意：既存のポリシーを更新する前に、`.github/workflows/ocr-review.yml` だけが対象になっていることを確認します。
 
-### 必須の secret
+### 必須の secret {#required-secrets}
 
 **Settings → Secrets and variables → Actions** で設定します。
 
@@ -79,7 +79,7 @@ curl -o .github/workflows/ocr-review.yml \
 > `ocr config set llm.extra_body '{"thinking": {"type": "disabled"}}'`
 > も実行され、このフィールドをサポートしない LLM プロバイダー向けに thinking-mode リクエストをオフにします。プロバイダーが thinking-mode を維持する必要がある場合は、その行を削除してください。
 
-### アクションの入力
+### アクションの入力 {#action-inputs}
 
 上流のワークフローは、`uses: alibaba/open-code-review@main` を通じてレビューを再利用可能なコンポジットアクション（[`action.yml`](https://github.com/alibaba/open-code-review/blob/main/action.yml)）に委譲しています。上記の認証情報に加えて、以下の入力でレビュー自体を調整できます——アクションステップの `with:` に指定してください。
 
@@ -107,14 +107,14 @@ curl -o .github/workflows/ocr-review.yml \
 [`action.yml`](https://github.com/alibaba/open-code-review/blob/main/action.yml)
 を参照してください——投稿モード（`sticky_summary`、`incremental`）、重要度/カテゴリのルーティング、プッシュをまたぐチェックポイントなどを含みます。
 
-### カスタマイズ
+### カスタマイズ {#github-actions-customization}
 
 以下はすべて、あなたがコピーしたばかりのワークフローファイル
 （`.github/workflows/ocr-review.yml`）への編集です。
 
-#### 背景コンテキスト
+#### 背景コンテキスト {#github-actions-background-context}
 
-`--background` は最も効果の大きい単一の引数です——[すべてのモードに適用されるヒント](../#tips-that-apply-to-every-pattern)を参照してください。PR タイトルを渡します（タイトルが `feat(auth): add OAuth2 support` のようなセマンティックな規約に従っている場合、より効果的です）。
+`--background` は最も効果の大きい単一の引数です——[すべてのモードに適用されるヒント](/docs/cli-reference#tips-gotchas)を参照してください。PR タイトルを渡します（タイトルが `feat(auth): add OAuth2 support` のようなセマンティックな規約に従っている場合、より効果的です）。
 
 ```yaml
 - name: Run OCR review
@@ -132,7 +132,7 @@ curl -o .github/workflows/ocr-review.yml \
 
 PR で制御可能な値は `${{ }}` を `run:` に直接展開するのではなく、`env:` 経由で渡してください。GitHub は `${{ }}` を shell が行を解析する *前に* テキストとして置換するため、shell のメタ文字を含む PR タイトルやブランチ名が runner 上で実行されてしまいます。
 
-#### カスタムルール
+#### カスタムルール {#custom-rules}
 
 `--rule` でプロジェクト固有のルールファイルを渡します。
 
@@ -149,7 +149,7 @@ PR で制御可能な値は `${{ }}` を `run:` に直接展開するのでは�
 
 スキーマは[レビュールール](../../review-rules/)を参照してください。
 
-#### 並行数
+#### 並行数 {#concurrency}
 
 デフォルトは 8 つの並行サブ agent で、サブタスクごとに 1 つです。大きな PR では、LLM プロバイダーのレート制限に抵触しないよう下げてください。
 
@@ -164,7 +164,7 @@ PR で制御可能な値は `${{ }}` を `run:` に直接展開するのでは�
       --to "origin/$HEAD_REF"
 ```
 
-#### トリガーモード
+#### トリガーモード {#trigger-pattern}
 
 デフォルトのワークフローは、PR が **opened** されたとき、および `/open-code-review` または
 `@open-code-review` で始まる PR コメントのときにトリガーします。よくある 2 つの調整があります。
@@ -189,7 +189,7 @@ if: |
 
 `github.event.issue.pull_request` のチェックは、コメントが通常の issue ではなく PR 上のものであることを保証します。
 
-#### OCR のバージョン固定
+#### OCR のバージョン固定 {#github-actions-pin-the-ocr-version}
 
 デフォルトのワークフローは最新のリリース版をインストールします。固定するには：
 
@@ -198,7 +198,7 @@ if: |
   run: npm install -g @alibaba-group/open-code-review@1.0.0
 ```
 
-#### GitHub App として投稿する
+#### GitHub App として投稿する {#post-under-a-github-app-identity}
 
 デフォルトではレビューコメントは `github-actions[bot]` から投稿されます。`OpenCodeReview Bot` のようなカスタムブランドの bot として投稿するには、`GITHUB_TOKEN` を GitHub App の installation token に置き換えます。
 
@@ -239,7 +239,7 @@ if: |
 
 レビューは `github-actions[bot]` ではなく、あなたの app の名前で投稿されるようになります。
 
-#### GitHub Code Scanning に指摘をアップロードする（SARIF）
+#### GitHub Code Scanning に指摘をアップロードする（SARIF） {#upload-findings-to-github-code-scanning-sarif}
 
 `--format sarif` は
 [SARIF 2.1.0](https://docs.oasis-open.org/sarif/sarif/v2.1.0/sarif-v2.1.0.html)
@@ -268,7 +268,7 @@ SARIF は機械可読な形式なので、OCR は stdout 上の進捗行を抑�
 `--format sarif` に対応していません。レポートを生成するには、完全な
 review（または `ocr scan`）を実行してください。
 
-### トラブルシューティング
+### トラブルシューティング {#github-actions-troubleshooting}
 
 | 症状 | 原因 / 修正 |
 |---|---|
@@ -278,20 +278,20 @@ review（または `ocr scan`）を実行してください。
 
 > **注意。** `OCR_DEBUG` 環境変数は現在 OCR で**未実装**です——`OCR_DEBUG: "1"` を設定しても効果はありません。将来の対応に備えてここに記載しています。レポートと stderr はワークフローのアーティファクトから確認できます。ローカルで `ocr review` を実行することもできます。
 
-## GitLab CI
+## GitLab CI {#gitlab-ci}
 
 上流のパイプラインは
 [`examples/gitlab_ci/.gitlab-ci.yml`](https://github.com/alibaba/open-code-review/blob/main/examples/gitlab_ci/.gitlab-ci.yml)
 にあります。
 
-### 何をするか
+### 何をするか {#gitlab-ci-what-it-does}
 
 - `merge_requests` イベント（作成、更新、再オープンといったすべての MR イベント）でトリガーします。
 - `node:24.22.1-trixie` イメージで実行し、OCR をインストールし、`ocr config set` で設定し、MR diff モードで中核コマンドを実行します。
 - インラインの Python スクリプトで JSON の外殻を解析し、各発見を GitLab Discussion として（diff 上にインラインで）投稿します。MR の `versions` エンドポイントを使って正しい `base_sha` / `start_sha` /
   `head_sha` を計算し、正確に位置決めします。インラインで投稿できないコメントは通常の MR note にフォールバックし、最後にサマリー note で締めくくります。
 
-### インストール
+### インストール {#gitlab-ci-install}
 
 パイプラインをリポジトリのルートに配置します。
 
@@ -308,7 +308,7 @@ include:
   - local: 'ci/ocr-review.gitlab-ci.yml'
 ```
 
-### 必須の CI/CD 変数
+### 必須の CI/CD 変数 {#required-ci-cd-variables}
 
 **Settings → CI/CD → Variables** で設定します。
 
@@ -329,11 +329,11 @@ include:
 > **手軽な bot 命名のヒント。** Project Access Token と Group Access Token では、
 > token の**名前**が MR ディスカッションの横に表示されます。token を `OpenCodeReview Bot` と命名すれば、追加設定なしでレビューディスカッションにブランド名を付けられます——[サービスアカウント名義で投稿する](#post-under-a-service-account-identity)に記載のより永続的なサービスアカウント設定が不要なときに便利です。
 
-### カスタマイズ
+### カスタマイズ {#gitlab-ci-customization}
 
 以下はすべて、あなたがコピーしたばかりの `.gitlab-ci.yml` への編集です。
 
-#### 背景コンテキスト
+#### 背景コンテキスト {#gitlab-ci-background-context}
 
 MR タイトルを `--background` に渡します——タイトルが `feat(auth): add OAuth2 support`
 のようなセマンティックな規約に従っている場合、より効果的です。
@@ -348,7 +348,7 @@ script:
       --format json --audience agent
 ```
 
-#### カスタムルールと並行数
+#### カスタムルールと並行数 {#custom-rules-and-concurrency}
 
 GitHub Actions のレシピと同じ引数です——`--rule` でプロジェクト固有のルールファイルを渡し、
 `--concurrency` で並行サブ agent を制限します（デフォルトは 8、サブタスクごとに 1 つ）。
@@ -363,14 +363,14 @@ script:
 
 ルールのスキーマは[レビュールール](../../review-rules/)を参照してください。
 
-#### OCR のバージョン固定
+#### OCR のバージョン固定 {#gitlab-ci-pin-the-ocr-version}
 
 ```yaml
 script:
   - npm install -g @alibaba-group/open-code-review@1.0.0
 ```
 
-#### プッシュのたびの再レビューを避ける
+#### プッシュのたびの再レビューを避ける {#avoid-re-reviewing-on-every-push}
 
 `only: [merge_requests]` は **MR の更新のたびに**トリガーするため、長期にわたる MR では大量の LLM token を消費します。GitLab にはネイティブの「作成時のみ」イベントがないため、推奨されるパターンは、レビューを実行する前に既存の OCR note を検出し、あればスキップすることです。`ocr review` の呼び出しを Python wrapper に置き換えます。
 
@@ -404,11 +404,11 @@ wrapper はレビューが失敗した場合はその終了コードを、成功
 
 この後に再レビューを強制するには、MR から以前の OCR note を削除してください——次のパイプライン実行では OCR note が見当たらなくなり、処理を続行します。
 
-#### セルフホスト GitLab
+#### セルフホスト GitLab {#self-hosted-gitlab}
 
 コードの変更は不要です。貼り付けスクリプトは `CI_SERVER_URL`（GitLab が各 runner で自動的に設定します）を読むため、そのままで自分のインスタンスと通信できます。`GITLAB_API_TOKEN` が `gitlab.com` ではなく、あなたのセルフホストインスタンスによって発行されていることだけ確認してください。
 
-#### サービスアカウント名義で投稿する
+#### サービスアカウント名義で投稿する {#post-under-a-service-account-identity}
 
 デフォルトではレビューディスカッションは `GITLAB_API_TOKEN` が属するユーザー名で表示されます。プロジェクトレベルのサービスアカウントに切り替えると、`OpenCodeReview Bot` のようなカスタムブランドの bot 名義が得られます。
 
@@ -422,7 +422,7 @@ wrapper はレビューが失敗した場合はその終了コードを、成功
 
 ディスカッションは、最初に token を作成したユーザー名ではなく、サービスアカウント名で投稿されるようになります。
 
-### トラブルシューティング
+### トラブルシューティング {#gitlab-ci-troubleshooting}
 
 | 症状 | 原因 / 修正 |
 |---|---|
@@ -440,7 +440,7 @@ script:
   - cat /tmp/ocr-stderr.log
 ```
 
-## 関連項目
+## 関連項目 {#see-also}
 
-- [CLI リファレンス](../cli-reference/#json)——2 つのパイプラインが消費する JSON の構造。ゼロから CI スクリプトを書くときに役立ちます。
+- [CLI リファレンス](/docs/cli-reference#json)——2 つのパイプラインが消費する JSON の構造。ゼロから CI スクリプトを書くときに役立ちます。
 - [設定](../../configuration/)——OCR が受け付けるすべての環境変数と config key。

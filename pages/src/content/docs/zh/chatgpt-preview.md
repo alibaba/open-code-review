@@ -6,7 +6,7 @@ OpenCodeReview 可通过 OpenAI 公开 Responses API 使用符合条件的 ChatG
 
 `chatgpt` provider 使用公开的 Sign in with ChatGPT 流程。 `ocr auth login`、`status` 和 `logout` 默认使用 Sign in with ChatGPT。仍支持显式指定 `--provider chatgpt`。
 
-## 登录并选择模型
+## 登录并选择模型 {#sign-in-and-select-a-model}
 
 ```bash
 ocr auth login --provider chatgpt
@@ -40,7 +40,7 @@ ocr auth login --provider chatgpt --enable-plan --account <saved-client-id>
 
 此显式操作会发送 `prompt=consent`、完整请求范围和资源，以及已保存的客户端和主机 ID。它不能与 `--new-account` 同时使用。普通的返回用户登录不会强制重新同意。只有返回授权允许套餐使用后才会启用推理。也可以配置 API key provider；OpenCodeReview 不会自动切换计费方式。
 
-## 账户与退出登录
+## 账户与退出登录 {#accounts-and-sign-out}
 
 ```bash
 ocr auth login --provider chatgpt --new-account
@@ -70,7 +70,7 @@ ocr auth login --provider chatgpt --account <saved-client-id>
 
 退出登录会使用最新的刷新令牌尝试撤销可续期会话，包括 ID token 尚待验证时收到的新刷新令牌。随后清除访问令牌、刷新令牌和 ID token，并保留账户注册及主机 ID。退出后的后续登录不会发送 `id_token_hint`。如果无法确认远端撤销，CLI 会说明本地令牌已清除，并提示在 ChatGPT 设置中断开应用。
 
-## 传输与用量
+## 传输与用量 {#transport-and-usage}
 
 此 provider 只向 `https://api.openai.com/v1/responses` 发送请求。端点、协议和凭证覆盖均不接受。请求使用流式传输及 `store: false`，发送完整历史记录，将本地函数归入 `ocr` 命名空间，并为后续轮次保留调用 ID 和加密推理内容。只有 `response.completed` 算作成功。失败、不完整或中断的流都会停止请求，包括输出开始后收到的用量限制错误。
 

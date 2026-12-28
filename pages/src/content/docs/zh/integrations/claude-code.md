@@ -7,7 +7,7 @@ sidebar:
 安装打包的命令，使 OCR 在 [Claude Code](https://docs.anthropic.com/en/docs/claude-code)
 内端到端运行——评审 diff、分类发现，并自动应用值得采纳的修复。
 
-## 仓库里有什么
+## 仓库里有什么 {#what-ships-in-the-repo}
 
 仓库在
 [`plugins/open-code-review/claude-code/`](https://github.com/alibaba/open-code-review/tree/main/plugins/open-code-review/claude-code)
@@ -15,9 +15,9 @@ sidebar:
 [`plugins/open-code-review/claude-code/commands/review.md`](https://github.com/alibaba/open-code-review/blob/main/plugins/open-code-review/claude-code/commands/review.md)，
 是下述工作流的权威依据。
 
-## 安装
+## 安装 {#install}
 
-### 方式 1：plugin marketplace（推荐）
+### 方式 1：plugin marketplace（推荐） {#option-1-plugin-marketplace-recommended}
 
 在 **Claude Code 内**运行这两条命令：
 
@@ -28,7 +28,7 @@ sidebar:
 
 这会注册 `/open-code-review:review` slash 命令，并保持可通过 `/plugin` 更新。
 
-### 方式 2：直接复制命令文件
+### 方式 2：直接复制命令文件 {#option-2-copy-the-command-file-directly}
 
 若想跳过 plugin marketplace，把命令文件直接放进 `.claude/commands/`。这会注册为
 `/open-code-review`（无 `:review` 后缀）。
@@ -49,7 +49,7 @@ curl -o ~/.claude/commands/open-code-review.md \
   https://raw.githubusercontent.com/alibaba/open-code-review/main/plugins/open-code-review/claude-code/commands/review.md
 ```
 
-### 其他支持命令的 agent
+### 其他支持命令的 agent {#other-agents-with-command-support}
 
 命令文件是带单个 frontmatter 字段的纯 markdown——没有任何 Claude Code 专有
 内容。如果你的 agent 支持类似的 **command** 约定（从目录加载为可调用命令的
@@ -60,7 +60,7 @@ markdown prompt），上面的文件复制方法就是安装路径：把 `open-c
 > **提示：** 如果不想自行配置 LLM，可以试试[委托模式](../delegate/)——它让宿主
 > agent（Claude Code）提供模型，无需额外的 LLM 配置。
 
-## 使用
+## 使用 {#use}
 
 在 Claude Code 中按名调用命令。通过 plugin marketplace 安装的用
 `/open-code-review:review`，直接复制文件的用 `/open-code-review`：
@@ -76,7 +76,7 @@ prompt 解析你的请求并选择正确的 `ocr review` 参数：无参数 → 
 `--from` / `--to`。你也可以直接透传 OCR 参数
 （如 `/open-code-review:review --commit abc123` 或 `--from main --to feature`）。
 
-## 命令做什么
+## 命令做什么 {#what-the-command-does}
 
 命令 prompt 很短——三步：
 
@@ -91,7 +91,7 @@ prompt 解析你的请求并选择正确的 `ocr review` 参数：无参数 → 
 若你想让命令在修改代码前先询问，或收紧分级标准，编辑你本地的 prompt 副本。Claude
 Code 每次调用都重新读取命令，因此无需重启。
 
-## 另见
+## 另见 {#see-also}
 
 - [Agent Skill](../agent-skill/)——SDK 级等价物；同一个底层 CLI，不同默认值
   （修复前先询问）。

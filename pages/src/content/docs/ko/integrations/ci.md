@@ -6,7 +6,7 @@ sidebar:
 
 Pull Request나 Merge Request마다 OCR을 실행합니다. 업스트림 저장소는 그대로 복사해
 설정만 하면 되는 파이프라인 두 벌을 제공합니다. 하나는 GitHub Actions용, 하나는
-GitLab CI용입니다. 둘 다 [CLI 레퍼런스](../cli-reference/#json)에서 설명하는 핵심
+GitLab CI용입니다. 둘 다 [CLI 레퍼런스](/docs/cli-reference#json)에서 설명하는 핵심
 명령을 감싸기만 한 얇은 래퍼입니다.
 
 ## CI/CD 연동은 어떻게 동작하나 {#how-ci-cd-integration-works}
@@ -34,7 +34,7 @@ GitLab CI용입니다. 둘 다 [CLI 레퍼런스](../cli-reference/#json)에서 
 
    `--format json`은 파싱 가능한 페이로드를 만들고, `--audience agent`는 진행 상황
    출력을 억제합니다. 모든 레시피가 소비하는 응답 구조는
-   [JSON 출력](../cli-reference/#json)을 참고하세요.
+   [JSON 출력](/docs/cli-reference#json)을 참고하세요.
 5. **JSON 파싱** 후 `comments[]`를 순회합니다.
 6. **코멘트를 PR / MR에 게시.** 각 플랫폼의 리뷰 API를 씁니다. 유효한 라인 정보가
    없는 항목(파일 단위 지적)은 인라인으로 달지 않고 요약 노트에 모읍니다. 인라인
@@ -53,7 +53,7 @@ GitLab은 `GITLAB_API_TOKEN`을 명시적으로 두기를 권장하지만, fork 
 [`examples/github_actions/ocr-review.yml`](https://github.com/alibaba/open-code-review/blob/main/examples/github_actions/ocr-review.yml)에
 있습니다.
 
-### 무엇을 하나 {#what-it-does}
+### 무엇을 하나 {#github-actions-what-it-does}
 
 - `pull_request_target`(`opened`, `synchronize`, `reopened`) 이벤트와 본문이 `/open-code-review` 또는
   `@open-code-review`로 시작하는 `issue_comment` 이벤트에서 트리거합니다. 후자
@@ -67,7 +67,7 @@ GitLab은 `GITLAB_API_TOKEN`을 명시적으로 두기를 권장하지만, fork 
   게시합니다. 라인 정보가 없는 코멘트는 요약 본문에 모읍니다. 일괄 등록이 실패하면
   코멘트를 하나씩 게시하는 방식으로 대체하고, 통계를 요약 코멘트로 남깁니다.
 
-### 설치 {#install}
+### 설치 {#github-actions-install}
 
 워크플로 파일을 저장소에 넣으세요:
 
@@ -136,15 +136,15 @@ curl -o .github/workflows/ocr-review.yml \
 참고하세요 — 게시 모드(`sticky_summary`, `incremental`), 심각도/카테고리 라우팅,
 푸시 간 체크포인트 등을 포함합니다.
 
-### 커스터마이즈 {#customization}
+### 커스터마이즈 {#github-actions-customization}
 
 아래 내용은 모두 방금 복사한 워크플로 파일
 (`.github/workflows/ocr-review.yml`)을 고치는 방법입니다.
 
-#### 배경 맥락 {#background-context}
+#### 배경 맥락 {#github-actions-background-context}
 
 `--background`는 효과가 가장 큰 플래그입니다.
-[모든 패턴에 적용되는 팁](../#tips-that-apply-to-every-pattern)을 참고하세요. PR
+[모든 패턴에 적용되는 팁](/docs/cli-reference#tips-gotchas)을 참고하세요. PR
 제목을 넘기면 됩니다(`feat(auth): add OAuth2 support`처럼 제목이 시맨틱 규약을 따를
 때 특히 잘 맞습니다).
 
@@ -225,7 +225,7 @@ if: |
 `github.event.issue.pull_request` 검사는 그 코멘트가 일반 이슈가 아니라 PR에 달린
 것임을 보장합니다.
 
-#### OCR 버전 고정 {#pin-the-ocr-version}
+#### OCR 버전 고정 {#github-actions-pin-the-ocr-version}
 
 기본 워크플로는 가장 최근에 배포된 버전을 설치합니다. 고정하려면:
 
@@ -309,7 +309,7 @@ SARIF는 기계가 읽는 형식이므로 OCR은 stdout에 진행 상황을 출�
 `results.sarif`에는 리포트만 담깁니다. `--preview`는 `--format sarif`를 지원하지
 않습니다. 리포트를 만들려면 전체 리뷰를 실행하거나 `ocr scan`을 쓰세요.
 
-### 문제 해결 {#troubleshooting}
+### 문제 해결 {#github-actions-troubleshooting}
 
 | 증상 | 원인 / 해결 |
 |---|---|
@@ -327,7 +327,7 @@ SARIF는 기계가 읽는 형식이므로 OCR은 stdout에 진행 상황을 출�
 [`examples/gitlab_ci/.gitlab-ci.yml`](https://github.com/alibaba/open-code-review/blob/main/examples/gitlab_ci/.gitlab-ci.yml)에
 있습니다.
 
-### 무엇을 하나 {#what-it-does}
+### 무엇을 하나 {#gitlab-ci-what-it-does}
 
 - `merge_requests` 이벤트에서 트리거합니다(생성·수정·재오픈 등 모든 MR 이벤트).
 - `node:24.22.1-trixie` 이미지에서 실행하며, OCR을 설치하고 `ocr config set`으로 설정한 뒤 MR
@@ -337,7 +337,7 @@ SARIF는 기계가 읽는 형식이므로 OCR은 stdout에 진행 상황을 출�
   올바른 `base_sha` / `start_sha` / `head_sha`를 계산합니다. 인라인으로 달 수 없는
   코멘트는 일반 MR 노트로 대체하고, 마지막에 요약 노트를 남깁니다.
 
-### 설치 {#install}
+### 설치 {#gitlab-ci-install}
 
 파이프라인 파일을 저장소 루트에 넣으세요:
 
@@ -381,11 +381,11 @@ include:
 > [서비스 계정 명의로 게시하기](#post-under-a-service-account-identity)에 적힌 더
 > 견고한 서비스 계정 설정까지는 필요 없을 때 쓸 만합니다.
 
-### 커스터마이즈 {#customization}
+### 커스터마이즈 {#gitlab-ci-customization}
 
 아래 내용은 모두 방금 복사한 `.gitlab-ci.yml`을 고치는 방법입니다.
 
-#### 배경 맥락 {#background-context}
+#### 배경 맥락 {#gitlab-ci-background-context}
 
 MR 제목을 `--background`로 넘기세요. `feat(auth): add OAuth2 support`처럼 제목이
 시맨틱 규약을 따를 때 특히 유용합니다:
@@ -415,7 +415,7 @@ script:
 
 규칙 스키마는 [리뷰 규칙](../../review-rules/)을 참고하세요.
 
-#### OCR 버전 고정 {#pin-the-ocr-version}
+#### OCR 버전 고정 {#gitlab-ci-pin-the-ocr-version}
 
 ```yaml
 script:
@@ -492,7 +492,7 @@ MR에 푸시할 때마다 작업이 실패합니다.
 
 이제 디스커션이 원래 토큰을 만든 사용자가 아니라 서비스 계정 이름으로 올라갑니다.
 
-### 문제 해결 {#troubleshooting}
+### 문제 해결 {#gitlab-ci-troubleshooting}
 
 | 증상 | 원인 / 해결 |
 |---|---|
@@ -513,6 +513,6 @@ script:
 
 ## 관련 문서 {#see-also}
 
-- [CLI 레퍼런스](../cli-reference/#json) — 두 파이프라인이 소비하는 JSON 출력
+- [CLI 레퍼런스](/docs/cli-reference#json) — 두 파이프라인이 소비하는 JSON 출력
   구조입니다. CI 스크립트를 처음부터 직접 작성할 때 유용합니다.
 - [설정](../../configuration/) — OCR이 인식하는 모든 환경 변수와 설정 키입니다.

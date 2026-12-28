@@ -97,7 +97,7 @@ diff 프로바이더 단계에서, `internal/diff/git.go`의 `providerDirIgnoreD
 
 `ocr review --preview`를 돌리면 토큰 한 톨 쓰지 않고 필터 결과 전체를 볼 수
 있습니다. 알고리즘 전체는
-[리뷰 규칙](../review-rules/#how-files-are-filtered)을 참고하세요.
+[리뷰 규칙](/docs/review-rules#how-files-are-filtered)을 참고하세요.
 
 ## 의미 기반 파일 그룹화 {#semantic-file-grouping}
 
@@ -333,7 +333,7 @@ OCR은 이 검사로 괴물 같은 diff(자동 생성된 lock 파일, 수천 줄
 [`task_template.json`](https://github.com/alibaba/open-code-review/blob/main/internal/config/template/task_template.json)을
 고치고 다시 빌드해야 합니다. 내장 도구 정의도 실행 시점에 덮어쓸 수 없습니다.
 프로젝트 지침에는 리뷰 규칙과 배경 정보를, 외부 업무 맥락에는 MCP를 사용하세요.
-[도구](../tools/#customizing-tools)를 참고하세요.
+[도구](/docs/tools#customizing-tools)를 참고하세요.
 
 > **플레이스홀더 문법 주의.** 위의 플레이스홀더는 모두 중괄호 두 개
 > `{{…}}` 문법을 쓰지만 `RE_LOCATION_TASK`만 예외입니다. 여기서는 중괄호

@@ -6,7 +6,7 @@ sidebar:
 
 ルールは、各ファイルをレビューする際に OCR が**何に注目すべきか**を伝えます。ルールは 3 層の JSON ファイルに格納され、加えてバイナリに同梱される埋め込みのシステムデフォルトルールがあります。
 
-## 優先順位チェーン
+## 優先順位チェーン {#priority-chain}
 
 OCR は**4 層の優先順位チェーン**でルールを解決します。各ファイルパスについて、層を順に試し、最初に一致したパターンが有効になります。
 
@@ -102,7 +102,7 @@ Security review: flag hardcoded secrets, unvalidated redirects, and missing auth
 
 心に留めておくべき制約: マージが及ぶのは**システム**層だけです。自分自身の 2 つのエントリが同じファイルに一致した場合、依然として最初のものが完全に勝ちます — `merge_system_rule` はそれらをお互いに結合しません。
 
-### glob の機能
+### glob の機能 {#glob-features}
 
 OCR は [`bmatcuk/doublestar/v4`](https://pkg.go.dev/github.com/bmatcuk/doublestar/v4) でマッチングを行います:
 
@@ -114,7 +114,7 @@ OCR は [`bmatcuk/doublestar/v4`](https://pkg.go.dev/github.com/bmatcuk/doublest
 
 > パターンマッチングは**大文字小文字を区別しません**（マッチング前にファイルパスは小文字化されます）。確信が持てないときは `ocr rules check <path>` で確認してください。
 
-## ファイルがどのようにフィルタリングされるか
+## ファイルがどのようにフィルタリングされるか {#how-files-are-filtered}
 
 フィルタリングは 6 段階のゲートアルゴリズムで、[`internal/agent/selection.go`](https://github.com/alibaba/open-code-review/blob/main/internal/agent/selection.go) にあります。各 diff について、OCR は順に次を問います:
 
@@ -147,7 +147,7 @@ OCR は [`bmatcuk/doublestar/v4`](https://pkg.go.dev/github.com/bmatcuk/doublest
 
 また、`.env` と `.env.*` の各変種（`.env.example`、`.env.sample`、`.env.template` を除く）もシークレットパスとして扱われます。
 
-### デフォルトパスの除外
+### デフォルトパスの除外 {#default-path-exclusions}
 
 組み込みの除外リスト（[`internal/config/allowlist/default_exclude_patterns.json`](https://github.com/alibaba/open-code-review/blob/main/internal/config/allowlist/default_exclude_patterns.json) を参照）には、テストファイル、テストフィクスチャ、スナップショット、生成コード、依存関係、キャッシュ、ビルド成果物が含まれます。
 
@@ -276,7 +276,7 @@ OCR は [`bmatcuk/doublestar/v4`](https://pkg.go.dev/github.com/bmatcuk/doublest
 
 上記いずれかのパターンに一致するファイルを**レビューする**には、それをユーザー `include` リストに追加してください。それが default-path ゲート（拡張子が組み込みの許可リストにない場合は `unsupported_ext` ゲートも）を上書きします。
 
-## ファイルごとのルール解決
+## ファイルごとのルール解決 {#rule-resolution-per-file}
 
 フィルタリングによってあるファイルが*レビューされる*と決まったあと、OCR は agent が従うべきルールテキストを選びます:
 
@@ -377,7 +377,7 @@ OCR は [`bmatcuk/doublestar/v4`](https://pkg.go.dev/github.com/bmatcuk/doublest
 > パスに明示的なプロジェクトレベルのルールを設定してください——プロジェクトルールは
 > 常にシステム層より優先されます。
 
-## どのルールが有効かを確認する: `ocr rules check`
+## どのルールが有効かを確認する: `ocr rules check` {#inspecting-which-rule-wins-ocr-rules-check}
 
 ```bash
 $ ocr rules check src/main/java/com/example/UserService.java
@@ -403,9 +403,9 @@ Rule:
 
 あるルールが期待どおりに有効にならないときに使用してください。有効な**層**と**パターン**を表示します。
 
-## レシピ
+## レシピ {#recipes}
 
-### プロジェクトレベル: コーディング規約を強制する
+### プロジェクトレベル: コーディング規約を強制する {#project-level-enforce-a-coding-standard}
 
 `<repo>/.opencodereview/rule.json` として保存し、commit します:
 
@@ -424,7 +424,7 @@ Rule:
 }
 ```
 
-### プロジェクトレベル: 生成コードをスキップし、src に集中する
+### プロジェクトレベル: 生成コードをスキップし、src に集中する {#project-level-skip-generated-code-focus-on-src}
 
 ```json
 {
@@ -435,7 +435,7 @@ Rule:
 
 `include` を設定すると、`src/` 内のファイルは、本来は組み込みのデフォルト除外パターン（テストファイルなど）で除外されるものであっても保持されます。`src/` 以外のファイルは依然として通常の ext / default チェックを通ります。`include` はバイパスの仕組みであり、ホワイトリストではありません。
 
-### PR ごとの上書き
+### PR ごとの上書き {#per-pr-override}
 
 ```bash
 ocr review --rule ./.review-rules-only-for-this-pr.json
@@ -443,7 +443,7 @@ ocr review --rule ./.review-rules-only-for-this-pr.json
 
 プロジェクト層とグローバル層の両方を同時にバイパスします。単一の PR が完全に異なるレビューチェックリスト（例: セキュリティレビューのみ）を必要とするときに便利です。
 
-### グローバルな個人設定
+### グローバルな個人設定 {#global-personal-preferences}
 
 `~/.opencodereview/rule.json` に置くと、自分のマシン上のすべてのリポジトリが継承します:
 
@@ -458,7 +458,7 @@ ocr review --rule ./.review-rules-only-for-this-pr.json
 }
 ```
 
-### 組み込みの言語ルールの上にグローバルなセキュリティルールを重ねる
+### 組み込みの言語ルールの上にグローバルなセキュリティルールを重ねる {#global-security-rules-on-top-of-the-built-in-language-rules}
 
 包括的なユーザールールは、既定では組み込みの言語別ルールを**置き換え**ます。そのため `**/*` に 1 つエントリを追加すると、いたる所で `java.md`、`python.md` などが静かに失われます。`merge_system_rule` を設定すれば両方を維持できます:
 
@@ -478,7 +478,7 @@ ocr review --rule ./.review-rules-only-for-this-pr.json
 
 グローバルファイルは 3 つのユーザー層の中で**最も低い**層です。`--rule` またはプロジェクトの `.opencodereview/rule.json` に同じファイルに一致するエントリがあれば、そのエントリが勝ち、グローバルなエントリはまったく読み取られません — 包括的なエントリは 1 か所だけに置いてください。
 
-## 関連項目
+## 関連項目 {#see-also}
 
 - [CLI リファレンス](../cli-reference/): `ocr review --rule`、`--preview`、`ocr rules check`。
 - [設定](../configuration/): config ファイルの場所と階層的な解決チェーン。

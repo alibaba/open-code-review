@@ -12,7 +12,7 @@ sidebar:
 «скопировал и готово»: он не устанавливает хуки, не добавляет обязательных
 инструкций и не меняет поведение репозитория.
 
-## Что поставляется в репозитории
+## Что поставляется в репозитории {#what-ships-in-the-repo}
 
 Рабочий процесс находится в не зависящем от агента навыке по пути
 [`skills/open-code-review/SKILL.md`](https://github.com/alibaba/open-code-review/blob/main/skills/open-code-review/SKILL.md).
@@ -22,7 +22,7 @@ sidebar:
 Copilot CLI по-прежнему читает навыки из стандартных расположений, поэтому
 копирование каталога навыка тоже работает.
 
-## Установка
+## Установка {#install}
 
 Установите плагин (рекомендуется):
 
@@ -37,7 +37,7 @@ copilot plugin install alibaba/open-code-review:plugins/open-code-review
 (repo/path/URL) устарела в пользу установки через marketplace; запись в marketplace
 может позже сделать `plugin@open-code-review` рекомендуемой формой.
 
-### Ручной вариант: скопируйте навык
+### Ручной вариант: скопируйте навык {#manual-alternative-copy-the-skill}
 
 Скопируйте навык в каталог, который обнаруживает Copilot CLI. **На уровне
 проекта** (закоммитьте его, чтобы навык был доступен всей команде):
@@ -63,7 +63,7 @@ Copilot CLI также обнаруживает `.agents/skills/` и `.claude/sk
 в новом сеансе; установленные плагины обновляются переустановкой (повторный
 `copilot plugin install`) или командой `copilot plugin update`.
 
-## Использование
+## Использование {#use}
 
 Укажите навык явно через `/open-code-review` или просто опишите задачу —
 Copilot выберет навык по его описанию:
@@ -85,7 +85,7 @@ Copilot выберет навык по его описанию:
 `ocr`, попробуйте [режим делегирования](../delegate/) — основной агент (Copilot)
 предоставляет модель, а `ocr` только выбирает файлы и разрешает правила.
 
-### Необязательно: сделайте ревью привычкой
+### Необязательно: сделайте ревью привычкой {#optional-make-review-a-habit}
 
 Чтобы этап ревью выполнялся автоматически, а не по запросу, добавьте одно
 правило в `.github/copilot-instructions.md` или `AGENTS.md` — выберите один
@@ -99,7 +99,7 @@ Fix all `critical` and `high` findings first.
 Устанавливать такое правило или нет — решает каждый проект; этот репозиторий его
 не навязывает.
 
-## Неинтерактивный запуск
+## Неинтерактивный запуск {#headless-runs}
 
 ```bash
 copilot -p "Review the current branch with /open-code-review and report the findings." \
@@ -125,7 +125,7 @@ copilot -p "Review the current branch with /open-code-review and report the find
 Для детерминированных проверок в CI пропустите агента и вызывайте `ocr`
 напрямую — см. [CI/CD](../cicd/).
 
-## Примечания
+## Примечания {#notes}
 
 - **Никаких хуков — намеренно.** Copilot CLI может блокировать `git commit` или
   `git push` с помощью хуков `preToolUse`, но OCR такой хук не поставляет: ревью
@@ -140,7 +140,7 @@ copilot -p "Review the current branch with /open-code-review and report the find
   завершённого ревью, даже если нашёл проблемы — ориентируйтесь на серьёзность
   из `--format json`, а не на код завершения.
 
-## Устранение неполадок
+## Устранение неполадок {#troubleshooting}
 
 - **Навык отсутствует в списке** — проверьте путь (`~/.copilot/skills/` или
   `<repo>/.github/skills/`), затем выполните `/skills reload` или начните новый

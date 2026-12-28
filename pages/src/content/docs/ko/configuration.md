@@ -98,7 +98,7 @@ M4와 Flash는 adaptive thinking이 필수이며 effort 기본값은 `max`입니
 지원합니다. 저장된 `extra_body`는 유지되므로 M4 또는 Flash로 전환하기 전에 thinking을
 비활성화하는 설정을 제거하세요.
 
-## ChatGPT 로그인 미리보기
+## ChatGPT 로그인 미리보기 {#sign-in-with-chatgpt-preview}
 
 이 미리보기는 공개 Responses API용 내장 `chatgpt` provider를 추가합니다. API 키 환경 변수는 없습니다. 로그인, 동의 및 사용 제한은 [ChatGPT 미리보기 안내](../chatgpt-preview/)를 참조하세요.
 
@@ -221,7 +221,7 @@ ocr config set custom_providers.ollama.model     qwen3:32b
 ocr config set custom_providers.ollama.api_key   ollama
 ```
 
-Ollama는 API 키를 무시하지만 커스텀 프로바이더에는 비어 있지 않은 `api_key`가 필요하므로(커스텀 프로바이더에는 환경 변수 대체가 없음) 아무 자리 표시자 값이나 설정하세요. 모델 자체는 네이티브 도구 호출을 지원해야 합니다. 모델을 고르기 전에 FAQ의 ["No tool calls parsed" (local models / Ollama)](../faq/#no-tool-calls-parsed-local-models-ollama)를 참고하세요.
+Ollama는 API 키를 무시하지만 커스텀 프로바이더에는 비어 있지 않은 `api_key`가 필요하므로(커스텀 프로바이더에는 환경 변수 대체가 없음) 아무 자리 표시자 값이나 설정하세요. 모델 자체는 네이티브 도구 호출을 지원해야 합니다. 모델을 고르기 전에 FAQ의 ["No tool calls parsed" (local models / Ollama)](/docs/faq#no-tool-calls-parsed-local-models-ollama)를 참고하세요.
 
 ### 타임아웃 {#timeouts}
 

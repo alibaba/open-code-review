@@ -113,7 +113,7 @@ ocr config set providers.litellm.url      https://gateway.internal:8000/v1
 
 Nilai `url` dalam konfigurasi diutamakan daripada URL dasar preset. Jika `providers.<name>.url` belum disetel atau telah dikosongkan, OCR kembali menggunakan URL default preset. Anda cukup mengaturnya jika endpoint yang digunakan berbeda.
 
-### AWS Bedrock
+### AWS Bedrock {#aws-bedrock}
 
 Dengan protokol default `anthropic-bedrock`, `bedrock` menggunakan Messages API yang sama seperti `anthropic`. Permintaan ditandatangani dengan SigV4 menggunakan rantai kredensial AWS standar, dan wilayah menentukan host. `api_key` tidak tersedia dan tidak diterima untuk menggantikan tanda tangan:
 
@@ -197,7 +197,7 @@ ocr config set custom_providers.ollama.model     qwen3:32b
 ocr config set custom_providers.ollama.api_key   ollama
 ```
 
-Ollama mengabaikan kunci API, tetapi penyedia kustom mensyaratkan `api_key` yang tidak kosong karena tidak ada cadangan berupa variabel lingkungan. Gunakan nilai placeholder apa pun. Modelnya sendiri harus mendukung pemanggilan alat secara native. Lihat [“No tool calls parsed” (model lokal / Ollama)](../faq/#no-tool-calls-parsed-local-models-ollama) pada FAQ sebelum memilih model.
+Ollama mengabaikan kunci API, tetapi penyedia kustom mensyaratkan `api_key` yang tidak kosong karena tidak ada cadangan berupa variabel lingkungan. Gunakan nilai placeholder apa pun. Modelnya sendiri harus mendukung pemanggilan alat secara native. Lihat [“No tool calls parsed” (model lokal / Ollama)](/docs/faq#no-tool-calls-parsed-local-models-ollama) pada FAQ sebelum memilih model.
 
 ### Batas waktu {#timeouts}
 

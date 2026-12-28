@@ -17,9 +17,9 @@ You have three ways to edit the config:
 - **Command line** — `ocr config set <key> <value>` and `ocr config unset <key>`, ideal for scripts and CI.
 - **Manual edit (not recommended)** — the JSON file directly (it gets reformatted on the next `ocr config set` write).
 
-## Configuring a model
+## Configuring a model {#configuring-a-model}
 
-### Recommended: interactive setup
+### Recommended: interactive setup {#recommended-interactive-setup}
 
 ```bash
 ocr config provider
@@ -31,7 +31,7 @@ It lets you pick a built-in or custom provider, enter an API key, choose a model
 ocr config model
 ```
 
-### Non-interactive setup (CI / no-TUI environments)
+### Non-interactive setup (CI / no-TUI environments) {#non-interactive-setup-ci-no-tui-environments}
 
 Write to the same config with `ocr config set`:
 
@@ -41,7 +41,7 @@ ocr config set model                       claude-opus-5-5
 ocr config set providers.anthropic.api_key sk-ant-xxxxxxxxxx
 ```
 
-### Built-in providers
+### Built-in providers {#built-in-providers}
 
 The following providers ship with OCR, with the Base URL and protocol
 preset. Most require an API key. If `providers.<name>.api_key` is unset,
@@ -106,7 +106,7 @@ supports `thinking: {"type":"disabled"}`. Saved `extra_body` settings are
 preserved, so remove any `thinking: {"type":"disabled"}` override when switching
 to M4 or Flash.
 
-## Sign in with ChatGPT preview
+## Sign in with ChatGPT preview {#sign-in-with-chatgpt-preview}
 
 This preview adds the `chatgpt` built-in provider for the public Responses API. It has no API-key environment variable. See the [ChatGPT preview guide](../chatgpt-preview/) for sign-in, consent and usage restrictions.
 
@@ -122,7 +122,7 @@ ocr llm test
 
 The provider accepts explicit model values even if the account-specific catalog omits them. It accepts `extra_body` fields `reasoning`, `text` and `prompt_cache_key`; it rejects endpoint, protocol and credential overrides.
 
-### Overriding a built-in provider's Base URL
+### Overriding a built-in provider's Base URL {#overriding-a-built-in-provider-s-base-url}
 
 Every built-in provider has a preset Base URL (shown in the table above).
 To point a built-in provider at a different endpoint — for example a
@@ -142,7 +142,7 @@ The configured `url` takes precedence over the preset Base URL. When
 `providers.<name>.url` is unset (or cleared), OCR falls back to the
 preset default — so you only need to set it when your endpoint differs.
 
-### AWS Bedrock
+### AWS Bedrock {#aws-bedrock}
 
 With its default `anthropic-bedrock` protocol, `bedrock` uses the same Messages API as `anthropic`, but requests are
 SigV4-signed from the standard AWS credential chain instead of carrying an API
@@ -191,7 +191,7 @@ block describes one URL and one token, has nowhere to put a region or a profile,
 and bedrock uses neither value it does carry, so the combination is rejected
 rather than accepted and ignored.
 
-### Custom providers
+### Custom providers {#custom-providers}
 
 Names such as `mimo-v2.6-flash` and `foo.api_key` are supported. Before
 setting fields on a new name containing dots, create and select it with
@@ -266,10 +266,10 @@ Ollama ignores the API key, but custom providers require a non-empty
 `api_key` (there is no environment-variable fallback for them), so set
 any placeholder value. The model itself must support native tool
 calling — see
-["No tool calls parsed" (local models / Ollama)](../faq/#no-tool-calls-parsed-local-models-ollama)
+["No tool calls parsed" (local models / Ollama)](/docs/faq#no-tool-calls-parsed-local-models-ollama)
 in the FAQ before picking one.
 
-### Timeouts
+### Timeouts {#timeouts}
 
 Task and request timeouts are independent:
 
@@ -324,7 +324,7 @@ calling operation's context has expired. For a review/scan task deadline,
 check `--timeout`; other operations, such as background memory compression
 and `ocr llm test`, have their own deadlines.
 
-### API key from a command
+### API key from a command {#api-key-from-a-command}
 
 Instead of storing a key in the config file, `api_key_cmd` fetches it at
 runtime from a secret manager (1Password, `pass`, `gopass`, …). Its trimmed,
@@ -372,7 +372,7 @@ Since the value is executed as a shell command, `config.json` is trusted
 input — keep it owned by you and not writable by anyone else (OCR writes it
 with `0600` permissions).
 
-### Additional retry status codes
+### Additional retry status codes {#additional-retry-status-codes}
 
 Some LLM providers use non-standard 4xx status codes for transient errors, such
 as returning `403` or `400` for rate limiting. Use `retry_codes` to make OCR
@@ -393,7 +393,7 @@ ignored. When supplied through `ocr config set`, OCR also prints a warning and
 omits them from the saved value. All 5xx responses are already retried by the
 SDK and cannot be added to `retry_codes`.
 
-### Retry attempts
+### Retry attempts {#retry-attempts}
 
 `max_retries` limits retries after the initial request for each SDK call, not
 for the entire review. Set an integer from `0` to `10` (default `5`). `0`
@@ -424,7 +424,7 @@ ocr config unset providers.my-gateway.max_retries
 The same syntax removes `timeout_sec`, `retry_codes`, `extra_body`, or
 `extra_headers`. For maps and lists, this removes the whole field.
 
-### Prompt limit
+### Prompt limit {#prompt-limit}
 
 `max_tokens` is the **prompt** (input) ceiling for a single subtask
 (one file or a bundle of related files). The embedded
@@ -450,7 +450,7 @@ model's **output** cap (`MAX_COMPLETION_TOKENS`, `16384` in both templates)
 and of `--max-tokens-budget`, which caps total token use for a whole run.
 Restore the embedded default with `ocr config unset max_tokens`.
 
-### Review effort
+### Review effort {#review-effort}
 
 `effort` sets how many review rounds each subtask gets: `low` = 1,
 `medium` (the default) = 2, `high` = 3. More rounds find more issues at
@@ -463,19 +463,19 @@ ocr config unset effort      # back to the default medium
 
 `--effort low|medium|high` overrides the saved value for a single run.
 
-### Verify connectivity
+### Verify connectivity {#verify-connectivity}
 
 ```bash
 ocr llm test
 ```
 
-### Reuse existing environment variables
+### Reuse existing environment variables {#reuse-existing-environment-variables}
 
 If you already have Claude Code's `ANTHROPIC_*` or OCR's own `OCR_LLM_*`
 environment variables configured, OCR picks them up automatically — no
 config file needed.
 
-### Using CC-Switch
+### Using CC-Switch {#using-cc-switch}
 
 If you use [CC-Switch](https://github.com/farion1231/cc-switch) with its
 [routing service](https://www.ccswitch.io/en/docs?section=proxy&item=service)
@@ -493,7 +493,7 @@ ocr config set providers.<name>.url http://127.0.0.1:15721/v1
 `api_key` can be any value. `extra_body` (and other per-provider fields)
 still apply as usual.
 
-### Send vendor-specific fields
+### Send vendor-specific fields {#send-vendor-specific-fields}
 
 Some providers require non-standard request fields (such as Bedrock-style
 `thinking`). Use `extra_body` (merged into every request) to send them
@@ -503,7 +503,7 @@ without patching the source:
 ocr config set providers.anthropic.extra_body '{"thinking":{"type":"disabled"}}'
 ```
 
-### Session affinity for prompt caching
+### Session affinity for prompt caching {#session-affinity-for-prompt-caching}
 
 OCR derives a prompt-cache affinity key for every LLM conversation, scoped
 to the review session and the task within it
@@ -526,7 +526,7 @@ ocr config set providers.openai.extra_body '{"prompt_cache_key": "{ocr_session_k
 ocr config set custom_providers.my-gateway.extra_headers "x-session-affinity={ocr_session_key}"
 ```
 
-## Configuring the review language
+## Configuring the review language {#configuring-the-review-language}
 
 To request Japanese for one review without changing the config file, leave
 `language` unset or empty in that file:
@@ -548,7 +548,7 @@ supplies a language, review comments default to English.
 - GitLab CI, Bitbucket Pipelines, CodeUp CI and GitFlic CI: set the CI variable `OCR_LANGUAGE=Japanese`. The GitLab example also writes it to the config file for compatibility with older CLI versions.
 - Gerrit: the example pins OCR `1.14.0`, which does not read `OCR_LANGUAGE`. Use `ocr config set language Japanese` before the review.
 
-## See Also
+## See Also {#see-also}
 
 - [QuickStart](../quickstart/) — minimal setup and first review.
 - [CLI Reference](../cli-reference/) — every flag the review command accepts.

@@ -266,7 +266,7 @@ O Ollama ignora a chave de API, mas os provedores personalizados exigem uma `api
 não vazia (não há variável de ambiente alternativa para eles), então defina
 qualquer valor fictício. O próprio modelo precisa suportar chamada de ferramentas
 nativa; veja
-["No tool calls parsed" (modelos locais / Ollama)](../faq/#no-tool-calls-parsed-local-models-ollama)
+["No tool calls parsed" (modelos locais / Ollama)](/docs/faq#no-tool-calls-parsed-local-models-ollama)
 nas perguntas frequentes antes de escolher um.
 
 ### Timeouts {#timeouts}

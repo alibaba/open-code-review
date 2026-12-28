@@ -35,7 +35,7 @@ cp -R /path/to/open-code-review/skills/open-code-review ~/.claude/skills/
 
 Böylece beceri makinedeki tüm projelerde kullanılabilir.
 
-### Google Antigravity
+### Google Antigravity {#google-antigravity}
 
 Her iki beceri için Git 2.41 veya üzeri ve `ocr` komut satırı aracı gerekir.
 

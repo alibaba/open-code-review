@@ -7,9 +7,9 @@ sidebar:
 常见错误、意外与“这应该这样吗？”的问题。若你的问题不在此处，开一个带运行步骤
 与完整输出的 [GitHub issue](https://github.com/alibaba/open-code-review/issues)。
 
-## 配置与启动
+## 配置与启动 {#configuration-startup}
 
-### `no valid LLM endpoint configured`
+### `no valid LLM endpoint configured` {#no-valid-llm-endpoint-configured}
 
 ```
 no valid LLM endpoint configured; one of OCR_LLM_URL/OCR_LLM_TOKEN/OCR_LLM_MODEL,
@@ -17,7 +17,7 @@ no valid LLM endpoint configured; one of OCR_LLM_URL/OCR_LLM_TOKEN/OCR_LLM_MODEL
 ANTHROPIC_MODEL must be set
 ```
 
-OCR 走完了整条端点解析链（[配置](../configuration/#复用已有的环境变量)）但没
+OCR 走完了整条端点解析链（[配置](/docs/configuration#reuse-existing-environment-variables)）但没
 找到完整的 `(URL, token, model)` 三元组。要么：
 
 - 运行 `ocr config set llm.url …` / `llm.auth_token …` / `llm.model …` 填充
@@ -28,13 +28,13 @@ OCR 走完了整条端点解析链（[配置](../configuration/#复用已有的�
 
 然后 `ocr llm test` 验证连通性再重试评审。
 
-### `ocr llm test` 显示错误的来源
+### `ocr llm test` 显示错误的来源 {#ocr-llm-test-shows-the-wrong-source}
 
 OCR 取**第一个**完整三元组，而非最后一个。因此若配置文件已有全部三个 llm.*
 key，环境变量会被忽略。要让环境变量生效，删除配置 key（删除文件或手动 unset）或
 用 `ocr config set` 切换到新值。
 
-### `ocr llm test` 返回 401 / 403
+### `ocr llm test` 返回 401 / 403 {#401-403-from-ocr-llm-test}
 
 token 缺少 scope、已过期或厂商不匹配。Anthropic 与 OpenAI 用不同的 auth header 与
 URL 格式——确保 `llm.use_anthropic` 与你指向的 URL 相匹配：
@@ -43,12 +43,12 @@ URL 格式——确保 `llm.use_anthropic` 与你指向的 URL 相匹配：
 - OpenAI / OpenAI 兼容：URL 以 `/v1/chat/completions` 结尾，
   `use_anthropic=false`。
 
-### `not a git repository`
+### `not a git repository` {#not-a-git-repository}
 
 `ocr review` 对当前目录运行 `git diff`（以及对 untracked 文件的 `git ls-files`）。
 若你不在 Git 工作树内，它会提前退出。要么 `cd` 进仓库，要么传 `--repo /path/to/repo`。
 
-### "No tool calls parsed"（本地模型 / Ollama）
+### "No tool calls parsed"（本地模型 / Ollama） {#no-tool-calls-parsed-local-models-ollama}
 
 ```
 [ocr] No tool calls parsed for src/foo.go, retrying...
@@ -78,11 +78,11 @@ curl http://127.0.0.1:11434/v1/chat/completions -H "Content-Type: application/js
 文本形式出现在 `content` 里。
 
 若模型*确实*支持工具，只是在本地硬件上响应缓慢，请改为调高 LLM 超时——见
-[超时](../configuration/#超时)。
+[超时](/docs/configuration#timeouts)。
 
-## 过滤与规则
+## 过滤与规则 {#filtering-rules}
 
-### 我的文件没被评审
+### 我的文件没被评审 {#my-file-isn-t-being-reviewed}
 
 运行 `ocr review --preview`（无 LLM 成本）。输出会给出每个候选文件被保留或
 丢弃的**原因**。`vendor/`、`node_modules/` 等 provider 目录下的文件在终端里折叠为
@@ -95,7 +95,7 @@ imgs/logo.png           binary    (excluded: unsupported_ext)
 3 file(s) in provider directories (node_modules/) — not reviewable
 ```
 
-这些排除原因对应[文件过滤](../review-rules/#how-files-are-filtered)中的门：
+这些排除原因对应[文件过滤](/docs/review-rules#how-files-are-filtered)中的门：
 
 | 原因 | 修复 |
 |---|---|
@@ -109,7 +109,7 @@ imgs/logo.png           binary    (excluded: unsupported_ext)
 | `deleted` | 无需处理——没有新内容可评审。 |
 | `too_large` | 仅 diff 本身就超过 `max_tokens` 的 80%。调高 `--max-tokens`（或已保存的 `max_tokens`），或把改动拆成更小的 commit。 |
 
-### 我的自定义规则没触发
+### 我的自定义规则没触发 {#my-custom-rule-isn-t-firing}
 
 运行 `ocr rules check <file-path>`。它会完整打印匹配的**层**与 **glob 模式**：
 
@@ -123,23 +123,23 @@ Rule: …
 若层不对（如期望项目规则却显示 "System built-in"），多半是**声明顺序**问题——
 首条匹配模式生效。把更具体的规则在 `rules` 数组里前移，或修正 glob。
 
-### 花括号展开不工作
+### 花括号展开不工作 {#brace-expansion-isn-t-working}
 
 `bmatcuk/doublestar/v4` 支持 `{ts,tsx}` 花括号。若不匹配，检查多余空格——
 `{ts, tsx}` 带空格会静默地无法匹配 `tsx`。
 
-## 评审
+## 评审 {#reviews}
 
-### 某文件显示零评论——它真的被评审了吗？
+### 某文件显示零评论——它真的被评审了吗？ {#a-file-shows-zero-comments-was-it-actually-reviewed}
 
 打开[会话查看器](../viewer/)（`ocr viewer`），找到会话，看该文件的
 `main_task` 泳道：
 
 - 有工具调用 + 以 `task_done` 结束 → 干净评审。
 - 有工具调用 + 循环中途结束 → 找错误卡片。
-- 完全没有 `main_task` 卡片 → 文件评审前被过滤；见上方[过滤与规则](#filtering--rules)。
+- 完全没有 `main_task` 卡片 → 文件评审前被过滤；见上方[过滤与规则](#filtering-rules)。
 
-### 评论的 `start_line: 0` 和 `end_line: 0`
+### 评论的 `start_line: 0` 和 `end_line: 0` {#comments-have-startline-0-and-endline-0}
 
 OCR 无法把评论锚定到 diff 中的精确行。两个常见原因：
 
@@ -150,7 +150,7 @@ OCR 无法把评论锚定到 diff 中的精确行。两个常见原因：
 评论仍是真实的——只是没被自动放置。多数 agent 集成（SKILL、Claude Code
 plugin）读 `existing_code` 字段并自行在文件中定位。
 
-### Token threshold exceeded
+### Token threshold exceeded {#token-threshold-exceeded}
 
 ```
 [ocr] WARNING: prompt tokens (94000) exceed 80% of max_tokens(200000) for src/big.sql
@@ -169,11 +169,11 @@ OCR 跳过该文件并继续——JSON 模式下你也会在 `warnings` 中看�
 - 把大重构拆成更小的 commit。
 - 对一系列小 commit 用 `--commit` 模式，而非一次性工作区模式评审。
 
-### 如何开启评审规划？
+### 如何开启评审规划？ {#how-do-i-enable-review-planning}
 
 评审规划默认关闭。使用 `ocr review --plan` 后，OCR 会按组判断是否需要规划，并非每个评审组都会执行规划。该选项仅对本次评审生效。
 
-### "Max tool requests reached"
+### "Max tool requests reached" {#max-tool-requests-reached}
 
 ```
 [ocr] Max tool requests reached for src/foo.go.
@@ -188,16 +188,16 @@ OCR 跳过该文件并继续——JSON 模式下你也会在 `warnings` 中看�
   （如 `--max-tools 150`）。解析后的正值会精确设置上限；1–49 会先被上调到
   `50`，`0`（默认）直接使用模板默认值 `100`。
 - 模型完全不支持原生工具调用（本地模型常见）——见
-  ["No tool calls parsed"（本地模型 / Ollama）](#no-tool-calls-parsed-本地模型-ollama)。
+  ["No tool calls parsed"（本地模型 / Ollama）](#no-tool-calls-parsed-local-models-ollama)。
 
-### 一些子 agent 失败；为什么运行以非零码退出？
+### 一些子 agent 失败；为什么运行以非零码退出？ {#some-sub-agents-fail-why-is-the-exit-code-non-zero}
 
 OCR 会隔离 per-group 失败，并继续发布已完成分组的发现。但 timeout、provider 错误、
 配置错误等操作性失败仍会使命令以非零码退出，即使其他分组已成功，这样 CI 才能发现
 覆盖不完整。仅由已配置预算限制导致的部分评审仍为成功退出。可在 JSON 模式下查看
 `manifest.coverage.failed` 和 `warnings`，或查看文本摘要，以了解哪些分组失败以及能否恢复。
 
-### CI 运行比本地慢得多
+### CI 运行比本地慢得多 {#ci-run-is-much-slower-than-local}
 
 两个常见原因：
 
@@ -206,15 +206,15 @@ OCR 会隔离 per-group 失败，并继续发布已完成分组的发现。但 t
 - **冷缓存**——若 provider 支持 prompt 缓存，部署后首次运行无法受益。同一窗口内
   后续运行更快。
 
-## 输出与集成
+## 输出与集成 {#output-integration}
 
-### `--audience agent` 仍有进度行
+### `--audience agent` 仍有进度行 {#audience-agent-still-has-progress-lines}
 
 确认你看到的不是 **stderr**。进度消息偶尔会到 stderr（警告、错误）。`--audience
 agent` 保证的干净 stdout 是*对解析器友好的*——要屏蔽一切，重定向：
 `ocr review --audience agent 2>/dev/null`。
 
-### JSON 输出是 `{ "files_reviewed": 0, "comments": [] }`
+### JSON 输出是 `{ "files_reviewed": 0, "comments": [] }` {#json-output-is-filesreviewed-0-comments}
 
 没有合格文件可评审。`files_reviewed` 不是顶层字段——它在 `summary` 下面，此路径下读作
 `0`；`comments` 才是顶层的 `[]`。同一个对象还带 `"status": "skipped"`、
@@ -244,7 +244,7 @@ manifest-less 的 no-files 路径更精简：它同时省略 `summary` 和 `mani
 no-files 条件时会走这一路径。`ocr review` 在 manifest 构造失败且满足 no-files 条件时
 也可能进入同一路径。`llm`、`trace_id` 等可选元数据可能出现。
 
-### 会话 JSONL 在哪？
+### 会话 JSONL 在哪？ {#where-do-session-jsonls-live}
 
 ```
 ~/.opencodereview/sessions/<path-encoded-repo-path>/<session-id>.jsonl
@@ -254,9 +254,9 @@ no-files 条件时会走这一路径。`ocr review` 在 manifest 构造失败且
 （如 `/Users/foo/my-repo` → `Users-foo-my-repo`）。用 `ocr viewer` 浏览会话。
 删除该目录清除历史；OCR 在下次运行时重新生成编码路径。
 
-## 性能与成本
+## 性能与成本 {#performance-cost}
 
-### 怎么知道哪些 token 花了多少？
+### 怎么知道哪些 token 花了多少？ {#how-can-i-tell-what-tokens-cost-what}
 
 启用遥测：
 
@@ -272,7 +272,7 @@ ocr review
 console exporter 会内联打印这些聚合。如需仪表盘，切换到 OTLP exporter 并发到你的
 metrics 体系——见[遥测](../telemetry/)。
 
-### 为什么我的评审这么贵？
+### 为什么我的评审这么贵？ {#why-are-my-reviews-so-expensive}
 
 常见因素：
 
@@ -285,7 +285,7 @@ metrics 体系——见[遥测](../telemetry/)。
 - 记忆压缩本身是一次 LLM 调用。较长的子任务除评审轮外，还要为压缩轮付费。
 - 默认情况下，若至少有 4 个待评审文件且分组不明确，OCR 可能在并行评审前发送一次分组请求。即使 `submit_review_groups` 的参数很短，模型也可能花很长时间推理。可在会话查看器中查看耗时和输出 token 数。
 
-### 如何减少 LLM 调用？
+### 如何减少 LLM 调用？ {#how-do-i-reduce-llm-calls}
 
 - 添加 `include` 列表，使 OCR 不评审你不关心的文件。
 - 用 `--effort low` 把 main 循环降到 1 轮。
@@ -293,18 +293,18 @@ metrics 体系——见[遥测](../telemetry/)。
 - 传 `--background`——更充分的前期上下文有时能让模型无需 `file_read` /
   `code_search` 往返即可完成。
 
-## 隐私与安全
+## 隐私与安全 {#privacy-security}
 
-### OCR 会把我的代码发到别处吗？
+### OCR 会把我的代码发到别处吗？ {#does-ocr-send-my-code-anywhere}
 
 OCR 把你的 **diff**（及可选 read-tool 片段）发到你配置的 LLM 端点。其余任何内容都不
 离开你的机器——会话 JSONL 与规则文件仅存于本地。
 
 若启用遥测，`content_logging` 标志已接入配置层但目前**不**控制任何代码路径——
 无论该标志值如何，prompt 与响应内容绝不导出到你的 collector。请视为保留位。生产
-环境保持 `false`。详情见[遥测](../telemetry/#content-logging)。
+环境保持 `false`。详情见[遥测](/docs/telemetry#content-logging)。
 
-### 我能在发给 LLM 前脱敏 secret 吗？
+### 我能在发给 LLM 前脱敏 secret 吗？ {#can-i-redact-secrets-before-they-re-sent-to-the-llm}
 
 非内置功能。推荐工作流：
 
@@ -315,24 +315,24 @@ OCR 把你的 **diff**（及可选 read-tool 片段）发到你配置的 LLM 端
 “脱敏规则”功能在路线图上；关注
 [issue 跟踪器](https://github.com/alibaba/open-code-review/issues)。
 
-## 杂项
+## 杂项 {#misc}
 
-### changelog 在哪？
+### changelog 在哪？ {#where-s-the-changelog}
 
 [GitHub Releases](https://github.com/alibaba/open-code-review/releases)
 ——每个 release 都附带从 Conventional Commits 生成的 notes。
 
-### OCR 支持非 Git VCS 吗？
+### OCR 支持非 Git VCS 吗？ {#does-ocr-support-non-git-vcs}
 
 不支持。diff provider 通过 shell 调用 `git`。SVN / Mercurial 等需要新的 provider；Hg 支持的
 issue 已在[此](https://github.com/alibaba/open-code-review/issues)开放。
 
-### 为什么二进制叫 `opencodereview` 而 CLI 是 `ocr`？
+### 为什么二进制叫 `opencodereview` 而 CLI 是 `ocr`？ {#why-is-the-binary-called-opencodereview-but-the-cli-is-ocr}
 
 release 中发布的静态二进制以项目命名（`opencodereview`）；NPM wrapper 为了便于使用而安装为 `ocr`。从源码构建得到 `dist/opencodereview`（Windows 上是 `dist/opencodereview.exe`）——复制为 `$PATH` 上的
 `ocr`。
 
-### 如何卸载？
+### 如何卸载？ {#how-do-i-uninstall}
 
 ```bash
 npm uninstall -g @alibaba-group/open-code-review        # NPM install
@@ -343,7 +343,7 @@ rm -rf ~/.opencodereview                                # all state
 OCR 不在 `~/.opencodereview` 之外写入（NPM 下载二进制除外），因此删除该目录即可
 清除历史、配置与每用户规则。
 
-## 另见
+## 另见 {#see-also}
 
 - [配置](../configuration/)——LLM 端点解析与 config key。
 - [评审规则](../review-rules/)——文件过滤器与规则解析链。
