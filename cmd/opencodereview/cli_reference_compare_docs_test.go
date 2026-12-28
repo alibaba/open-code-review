@@ -61,10 +61,10 @@ func TestCLIReferenceUsesSubtaskUnit(t *testing.T) {
 	}
 	pins := []localePin{
 		{locale: "en", term: "subtask"},
-		{locale: "zh", term: "子任务"},      // allow-non-english: locale subtask term from issue 1273
-		{locale: "ja", term: "サブタスク"},    // allow-non-english: locale subtask term from issue 1273
-		{locale: "ko", term: "서브태스크"},    // allow-non-english: locale subtask term from issue 1273
-		{locale: "ru", term: "подзадач"}, // allow-non-english: locale subtask stem from issue 1273
+		{locale: "zh", term: "子任务"},      // allow-non-english: localized subtask term
+		{locale: "ja", term: "サブタスク"},    // allow-non-english: localized subtask term
+		{locale: "ko", term: "서브태스크"},    // allow-non-english: localized subtask term
+		{locale: "ru", term: "подзадач"}, // allow-non-english: localized subtask stem
 	}
 	flags := []string{
 		"`--no-filter`",

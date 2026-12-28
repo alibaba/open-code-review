@@ -104,7 +104,7 @@ Unix에서는 `$BROWSER`를 먼저 시도합니다. 콜론으로 구분된 명�
 
 | 작업 종류 | 언제 나타나나 |
 |---|---|
-| `plan_task` | plan 단계가 돌았을 때(가장 큰 파일이 `PLAN_MODE_LINE_THRESHOLD` 이상이거나, 파일 2개 이상의 합이 `PLAN_MODE_GROUP_LINE_THRESHOLD` 이상). |
+| `plan_task` | 이 그룹에서 리뷰 계획을 수립했습니다. `--plan`을 사용해도 계획 수립을 건너뛴 그룹에는 `plan_task`가 표시되지 않습니다. |
 | `main_task` | 모든 그룹. main 리뷰 루프이며 리뷰 라운드마다 한 번씩 돕니다. |
 | `review_filter_task` | 이 그룹에 대해 리뷰 후 코멘트 필터링 패스가 돌았을 때. |
 | `memory_compression_task` | active+compress 구역이 예산의 60% / 80%를 넘었을 때. |
@@ -240,9 +240,11 @@ JSONL 파일의 한 줄이 이벤트 하나입니다.
 
 ```json
 {"type": "llm_request", "filePath": "src/foo.go", "taskType": "main_task", "request_no": 1, "messages": [{"role": "user", "content": "Review this diff…"}], "timestamp": "2026-06-02T10:15:23Z"}
-{"type": "llm_response", "filePath": "src/foo.go", "taskType": "main_task", "model": "claude-sonnet-4-6", "content": "Found 2 issues…", "duration_ms": 8421, "usage": {"prompt_tokens": 12450, "completion_tokens": 320}}
+{"type": "llm_response", "filePath": "src/foo.go", "taskType": "main_task", "request_no": 1, "model": "claude-sonnet-4-6", "content": "Found 2 issues…", "duration_ms": 8421, "usage": {"prompt_tokens": 12450, "completion_tokens": 320}}
 {"type": "tool_call", "filePath": "src/foo.go", "tool_name": "file_read", "arguments": "{\"file_path\":\"src/foo.go\",\"start_line\":1,\"end_line\":50}", "result": "File: src/foo.go (Total lines: 220)\nIS_TRUNCATED: false\nLINE_RANGE: 1-50\n1|package foo…", "ok": true, "duration_ms": 14}
 ```
+
+뷰어는 `filePath`, `taskType`, `request_no`를 기준으로 응답과 요청을 연결합니다. 이전 로그의 응답에 `request_no`가 없으면 `filePath`와 `taskType`이 같은 미완료 요청 중 가장 최근 요청과 연결합니다. 요청이 겹치면 잘못 연결될 수 있습니다.
 
 `filePath`에는 **그룹 키**가 들어갑니다. 파일 하나짜리 그룹이면 경로 하나이고,
 여러 파일을 함께 리뷰했다면 그룹의 경로를 정렬해 쉼표로 이은 것입니다.

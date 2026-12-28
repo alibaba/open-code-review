@@ -1,5 +1,3 @@
-# Natural-language cases supported in phase 4.
-#
 # Format:
 #   -- <case name>
 #   input: <human phrasing>

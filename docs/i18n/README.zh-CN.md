@@ -57,6 +57,8 @@ Open Code Review 是一款 AI 驱动的代码审查 CLI 工具。它的前身是
 
 我们采用 [AACR-Bench](https://open-codereview.ai/benchmark) 评测代码审查效果。该基准选取开源项目中的真实 Pull Request，覆盖多种编程语言。数据集汇集了开发者撰写的审查评论和多种 AI 模型生成的审查评论，并对这些评论进行清洗。缺陷标注由资深工程师交叉验证。
 
+AACR-Bench v2.1 使用 **Claude Sonnet 5.5** 作为裁判模型，提示词和参数均采用 AACR-Bench 官方提供的默认配置。各版本的评测详情请参阅[评测榜单](https://open-codereview.ai/benchmark)。
+
 <a href="https://huggingface.co/datasets/Alibaba-Aone/aacr-bench"><img src="https://huggingface.co/favicon.ico" alt="Hugging Face" width="20" height="20" /> 在 Hugging Face 上探索 AACR-Bench 数据集</a>。
 
 | 指标 | 含义 | 为什么重要 |
@@ -205,6 +207,8 @@ ocr review --format json --output result.json
 ocr delegate preview
 ocr delegate rule src/main.go src/handler.go
 ```
+
+`ocr session list` 会缓存已结束的会话。缓存失效检测不能保证识别所有更改。如果只修改大型日志文件的中间部分，而文件标识、大小、时间戳以及首尾采样内容均未改变，列表可能仍会显示过时的摘要。删除该仓库会话目录中的 `.ocr-list-v1.cache` 文件，下次列出会话时会自动重建缓存。
 
 ## 文档
 

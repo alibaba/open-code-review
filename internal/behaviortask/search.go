@@ -58,10 +58,12 @@ func (code *codeTools) searchPaths(ctx context.Context, args map[string]any, sid
 		revision = code.comparison.Old
 	}
 	command := []string{"--attr-source=" + revision, "ls-files", "-z", "--cached", "--with-tree=" + revision, "--"}
-	patterns, _ := args["file_patterns"].([]any)
+	patterns, err := tool.NormalizeFilePatterns(args["file_patterns"])
+	if err != nil {
+		return nil, err
+	}
 	patternBytes := 0
-	for _, raw := range patterns {
-		pattern, _ := raw.(string)
+	for _, pattern := range patterns {
 		pattern = strings.ReplaceAll(pattern, "\\", "/")
 		if slices.Contains(strings.Split(pattern, "/"), "..") {
 			return nil, fmt.Errorf("file_patterns must not contain ..")

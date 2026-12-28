@@ -16,7 +16,7 @@ flowchart TD
     B["<b>bootstrap</b><br/><span style='font-size:0.85em'>Resolve LLM endpoint (config → env → rc files)<br/>Load template, tool registry, system rules</span>"]
     C["<b>diff provider</b><br/><span style='font-size:0.85em'>git diff / ls-files / show — produce []model.Diff<br/>Modes: Workspace · Commit · Range</span>"]
     D["<b>filter & rules</b><br/><span style='font-size:0.85em'>6-gate filter (selection.go) — drop binaries, secret paths,<br/>excluded paths, unsupported extensions. Pick rule per file.</span>"]
-    D2["<b>semantic grouping</b><br/><span style='font-size:0.85em'>One LLM call over file metadata — bundle related<br/>files into groups (max 10 files each)</span>"]
+    D2["<b>의미 기반 파일 그룹화</b><br/><span style='font-size:0.85em'>필요하면 LLM 제안을 참고해 로컬에서 그룹화<br/>그룹당 최대 10개 파일</span>"]
     E["<b>subtask dispatch</b><br/><span style='font-size:0.85em'>For every group in parallel (concurrency=N):<br/>Plan phase (optional) → Main loop × rounds → Comments</span>"]
     F["<b>output writer</b><br/><span style='font-size:0.85em'>Synchronous line-resolution & review-filter; renders text<br/>or JSON depending on --format / --audience.</span>"]
 
@@ -101,27 +101,17 @@ diff 프로바이더 단계에서, `internal/diff/git.go`의 `providerDirIgnoreD
 
 ## 의미 기반 파일 그룹화 {#semantic-file-grouping}
 
-필터를 통과한 파일을 하나씩 따로 리뷰하지는 **않습니다**. 디스패치 전에
-[`grouping.go`](https://github.com/alibaba/open-code-review/blob/main/internal/agent/grouping.go)의
-`groupDiffs`가 `GROUPING_TASK` LLM 호출을 한 번 합니다. 이때 실어 보내는 것은
-파일 *메타데이터* — 경로, 상태(`ADDED` / `MODIFIED` / `DELETED` / `RENAMED`),
-추가·삭제 줄 수 — 뿐이고 diff 내용은 절대 보내지 않습니다. 모델은
-`{label, files}` 객체의 JSON 배열을 돌려주고, 각 그룹은 대화 하나를 공유하며
-리뷰됩니다. 그래야 Agent가 연관된 변경(핸들러 + 서비스 + 테스트, 또는 이름
-변경과 그 호출부)을 한데 놓고 따져 볼 수 있습니다.
+`groupDiffs`는 파일이 하나면 바로 리뷰에 넘깁니다. 두 개 이상이면 OCR은 파일 경로와 diff 내용을 바탕으로 구현과 테스트의 쌍, 헤더와 소스 파일의 쌍, 명시적인 파일 참조, 여러 파일에서 함께 변경된 식별자를 찾습니다.
 
-그룹이 엉뚱해지지 않도록 안전장치가 셋 있습니다.
+기본적으로 OCR은 파일이 2~3개이면 로컬에서 그룹을 정합니다. 추가와 삭제가 총 200줄 미만이면 대개 함께 검토하고, 200줄 이상이면 연관성이 높은 파일은 묶고 나머지는 개별 검토합니다. 파일이 4개 이상이고 그룹을 정하기 어려우면 `GROUPING_TASK`가 번호가 붙은 전체 파일 목록과 선택적인 변경 단서를 최대 한 번 보냅니다. 패치 본문은 보내지 않습니다.
 
-| 안전장치 | 효과 |
-|---|---|
-| `maxFilesPerGroup = 10` | 너무 큰 그룹은 파일 10개 단위로 쪼갭니다. |
-| 토큰 예산 | 그룹의 diff 합이 프롬프트 상한을 넘으면 파일당 그룹 하나로 되돌립니다. |
-| 커버리지 | 모델이 배정하지 못한 파일은 각자 단독 그룹이 됩니다. |
+모델은 `submit_review_groups`를 한 번 호출해 서로 관련된 파일 집합을 제안합니다. 최종 그룹은 로컬에서 결정합니다. 예를 들어 같은 API 정의 파일을 서로 다른 호출부와 각각 묶어 두 집합을 제안할 수 있습니다. 여러 제안에 같은 파일 쌍이 등장해도 한 번만 셉니다. 요청이 실패하면 모델 제안 없이 같은 알고리즘을 실행합니다.
 
-그룹화는 성공을 보장하지 않는 최적화일 뿐 정확성을 좌우하는 관문이
-아닙니다. 호출이 실패하거나 응답이 비었거나 파싱되지 않으면 경고를 남기고
-파일당 그룹 하나로 디스패치합니다. 예전 동작 그대로입니다. 어떻게 묶였는지는
-JSON 출력에도 함께 실립니다.
+그룹을 정하기 어려울 때는 소스와 테스트, 헤더와 구현 파일의 쌍을 우선하고, 그다음으로 직접 참조와 변경된 선언 및 호출 사이의 잠재적 관계를 고려합니다. 두 그룹에서 파일을 하나씩 고르는 모든 조합에 대해 직접적인 관계를 뒷받침하는 근거가 있거나 두 파일이 같은 제안에 포함되어야 그룹을 합칠 수 있습니다. 같은 API를 호출한다고 해서 두 호출부를 함께 검토할 필요는 없습니다.
+
+두 그룹의 변경 줄 수가 각각 `GROUPING_BUNDLE_LINE_THRESHOLD`(기본값 200줄)에 도달하면 로컬에서 확인한 직접적인 관계가 하나 이상 필요합니다. `groupingAnalysis.validate`는 그룹당 파일 10개 제한과 렌더링한 프롬프트의 토큰 예산을 확인합니다.
+
+각 파일의 검토는 한 그룹만 담당합니다. OCR은 로컬에서 확인한 그룹 간 관계를 바탕으로 다른 그룹의 관련 파일을 최대 2개까지 읽기 전용 컨텍스트로 제공할 수 있습니다. 이 부분은 800토큰과 프롬프트 예산의 10% 중 작은 값을 넘지 않습니다. 패치가 너무 크면 diff를 잘라 내는 대신 경로만 표시합니다. 계획 단계와 메인 검토 단계 모두 예산이 부족하면 계획 지침을 빼거나 검토를 건너뛰기 전에 이 부분부터 제거합니다. `code_comment`로 코멘트를 남기거나 다른 파일로 옮길 때는 해당 그룹이 담당하는 파일만 대상으로 삼을 수 있습니다.
 
 ## 그룹별 서브태스크: plan + main {#per-group-subtask-plan-main}
 
@@ -133,28 +123,7 @@ OCR은 그룹마다 서브 Agent를 하나씩 띄웁니다. 서브 Agent는 각�
 
 ### 1단계 — Plan (선택) {#phase-1-plan-optional}
 
-plan 단계를 켤지는 `Template.PlanRequired`가 정하며 임계값 두 개를 함께
-봅니다.
-
-```go
-// PLAN_MODE_LINE_THRESHOLD = 50, PLAN_MODE_GROUP_LINE_THRESHOLD = 100
-if maxFileChanged >= PlanModeLineThreshold           { plan }  // one big rewrite
-if fileCount >= 2 && total >= PlanModeGroupLineThreshold { plan }  // several moderate files
-```
-
-파일 단위 임계값은 크게 갈아엎은 파일 하나를 잡아내고, 그룹 임계값은 하나하나는
-적당해도 합치면 구조적인 안내가 필요해지는 여러 파일을 잡아냅니다. 그룹
-임계값을 일부러 더 크게 잡은 것은, 파일이 여럿인 그룹에서 plan 단계가 늘
-켜지는 일을 막기 위해서입니다.
-
-작은 변경에서는 plan이 값어치 없이 시간만 잡아먹으므로 조용히 건너뛰고 곧장
-main 루프로 갑니다. 그 외에는 `PLAN_TASK` LLM 호출을 **한 번** 합니다. 이때
-`Tools` 필드를 보내지 않으므로 모델은 계획 중에 도구를 부를 수 없습니다.
-읽기 전용 도구 네 가지(`code_search`, `file_read`, `file_read_diff`, `file_find` —
-`task_template.json`의 `PLAN_TASK.tool_references`로 선택)는 `{{plan_tools}}`
-자리에 평문으로 박아 넣어(`formatToolDefs`가 렌더링) 나중에 무엇을 쓸 수
-있는지 모델이 알게 합니다. 모델이 돌려준 체크리스트는 main 프롬프트의
-`{{plan_guidance}}`가 됩니다.
+리뷰 계획 수립은 기본적으로 꺼져 있습니다. `ocr review --plan`을 사용하면 OCR이 그룹별로 계획이 필요한지 판단합니다. 이 옵션은 이번 리뷰에만 적용됩니다.
 
 ### 2단계 — main 루프 {#phase-2-main-loop}
 
@@ -319,7 +288,7 @@ OCR은 이 검사로 괴물 같은 diff(자동 생성된 lock 파일, 수천 줄
 
 두 번째 검사는 `selectFiles`에서 돕니다. diff만으로 `MAX_TOKENS`의 80%를
 넘으면 그룹화와 디스패치가 시작되기도 전에 걸러 내고 `too_large`로 보고합니다.
-세 번째 방어선은 그룹화 안에 있습니다. 앞의 `enforceGroupTokenBudget`를
+세 번째 방어선은 그룹화 안에 있습니다. 앞의 `groupingAnalysis.validate`를
 참고하세요.
 
 ## 템플릿과 플레이스홀더 {#the-template-placeholders}
@@ -329,7 +298,7 @@ OCR은 이 검사로 괴물 같은 diff(자동 생성된 lock 파일, 수천 줄
 
 | 키 | 용도 |
 |---|---|
-| `GROUPING_TASK` | 변경된 파일을 의미 단위 그룹으로 묶습니다. |
+| `GROUPING_TASK` | 변경된 파일 중 어떤 파일이 서로 관련되는지 제안합니다. |
 | `PLAN_TASK` | 계획 단계. 체크리스트를 만듭니다. |
 | `MAIN_TASK` | main 리뷰 루프. `code_comment` 호출을 내보냅니다. |
 | `MEMORY_COMPRESSION_TASK` | 압축 구역을 요약합니다. |
@@ -346,13 +315,14 @@ OCR은 이 검사로 괴물 같은 diff(자동 생성된 lock 파일, 수천 줄
 |---|---|
 | `{{system_rule}}` | 4계층 체인에서 해석한 규칙 본문을 그룹의 파일 전체에 걸쳐 합친 것. |
 | `{{change_files}}` | 이 그룹 *바깥*에 있는 PR의 변경 파일 전체의 상태와 경로. |
+| `{{related_changes}}` | 필요할 때 제공되는 다른 그룹의 읽기 전용 컨텍스트. 이 그룹의 검토 대상에는 포함되지 않습니다. |
 | `{{diffs}}` | 그룹의 diff. 파일 하나당 XML 요소 하나. |
 | `{{plan_guidance}}` | plan 단계의 출력. plan을 건너뛰었거나 2라운드 이후면 제거됩니다. |
 | `{{confirmed_comments}}` | 앞선 리뷰 라운드에서 확정된 지적(1라운드에서는 비어 있음). |
 | `{{plan_tools}}` | plan 단계 도구 정의를 평문으로 렌더링한 것(`formatToolDefs`). `PLAN_TASK` 시스템 프롬프트에 쓰입니다. |
 | `{{requirement_background}}` | `--background` 또는 `--background-file`로 정해진 실제 배경(파일 쪽이 우선). |
 | `{{current_system_date_time}}` | 실행 시각의 로컬 타임스탬프. `YYYY-MM-DD HH:MM` 형식(초·시간대 없음). |
-| `{{file_list}}` | (그룹화 전용) 파일 메타데이터 — 경로, 상태, `+/-` 줄 수. |
+| `{{file_list}}` | 번호가 붙은 경로, 상태, `+/-` 줄 수. 선택적으로 파일 관계, 기호 이름, 설정 키를 포함하며 설정값은 제외합니다. |
 | `{{context}}` | (압축 전용) 요약할 메시지를 XML로 렌더링한 것. |
 | `{{path}}` | 그룹 키(정렬된 경로를 쉼표로 이은 것). `REVIEW_FILTER_TASK`에 쓰입니다. |
 | `{{comments}}` | 그때까지 모인 코멘트(JSON). `REVIEW_FILTER_TASK`에 쓰입니다. |
@@ -409,12 +379,9 @@ OCR은 이 검사로 괴물 같은 diff(자동 생성된 lock 파일, 수천 줄
 - **서브 Agent 실패는 격리할 뿐 재시도하지 않습니다.** 그룹 하나가 실패하면
   경고를 남기고 나머지는 계속 갑니다. 재시도는 Agent가 아니라 그것을 감싸는
   CI 파이프라인이 할 일입니다.
-- **파일을 넘나드는 추론은 그룹 안으로 한정됩니다.** 같은 의미 그룹의 파일은
-  LLM 대화 하나를 공유하므로 Agent가 그 사이를 직접 오가며 따져 볼 수
-  있습니다. *다른* 그룹의 파일은 컨텍스트 공유가 아니라 `file_read_diff` /
-  `code_search` 도구 호출로만 닿을 수 있고, 거기서 발견한 문제는 코멘트 대상이
-  될 수 없습니다. `main_task` 프롬프트가 컨텍스트 도구는 이해에만 쓰고
-  주어진 diff 바깥에서 드러난 문제는 무시하라고 모델에 지시합니다.
+- **코멘트는 그룹 내 파일에만 남길 수 있습니다.** 같은 그룹의 파일은 하나의 LLM 대화를 공유합니다.
+  Agent는 다른 그룹의 읽기 전용 컨텍스트를 참고하거나 `file_read_diff`와 `code_search`로
+  파일을 조회할 수 있습니다. 어느 쪽도 코멘트를 남길 수 있는 파일의 범위를 넓히지는 않습니다.
 
 이런 선택 덕분에 실행은 **그룹 단위로 결정적**이고 비용도 예측 가능하게
 유지됩니다.

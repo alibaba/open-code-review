@@ -5,9 +5,7 @@ package intent
 
 import "sync"
 
-// Pending is the single clarification slot kept for the current command. It is
-// deliberately not a conversation memory: phase 6 stores it per session, a new
-// command replaces it, and completing or cancelling clears it.
+// Pending holds one clarification per session, not a conversation history.
 type Pending struct {
 	Action     string // "review" or "scan"
 	ReviewType string // workspace | range | commit, when Action is review
@@ -47,9 +45,7 @@ func (s *State) setPending(p *Pending) {
 	s.pending = clonePending(p)
 }
 
-// Clear drops any pending clarification. Phase 6 calls it on session/cancel and
-// on task completion; the parser also clears it when a command replaces or
-// resolves the pending one.
+// Clear drops the clarification when a command ends or is replaced.
 func (s *State) Clear() {
 	if s == nil {
 		return

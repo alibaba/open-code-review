@@ -4,17 +4,15 @@
 package diff
 
 import (
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 
+	"github.com/alibaba/open-code-review/internal/model"
 	"github.com/alibaba/open-code-review/internal/pathutil"
 )
 
-const maxUntrackedFileSize = 64 << 20
-
-var errWorkspaceFileTooLarge = errors.New("workspace file exceeds size limit")
+var errWorkspaceFileTooLarge = fmt.Errorf("untracked workspace file exceeds the %d MiB capture limit", model.MaxUntrackedFileBytes>>20)
 
 func readWorkspaceFileForDiff(repoDir, relPath string) ([]byte, error) {
 	return readWorkspaceFileForDiffWithLimit(repoDir, relPath, 0)

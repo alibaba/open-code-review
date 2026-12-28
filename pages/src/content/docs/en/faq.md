@@ -193,21 +193,9 @@ Mitigations:
 - Use `--commit` mode for a series of small commits rather than
   reviewing them all at once via workspace mode.
 
-### Plan phase took forever and the file is small
+### How do I enable review planning?
 
-Run `ocr review --preview` first. The plan phase runs when **either**
-threshold is crossed:
-
-- The largest file in the group changed at least
-  `PLAN_MODE_LINE_THRESHOLD` lines (default **50**), **or**
-- The group holds 2+ files and their combined `lines.changed` reaches
-  `PLAN_MODE_GROUP_LINE_THRESHOLD` (default **100**).
-
-So a small file can still get a plan pass if it was grouped with other
-changes that add up. That's by design — large or wide diffs benefit
-from a planning pass. A smaller diff may fall below both thresholds.
-Review planning is controlled by the embedded template, not a tool override;
-changing that core behavior requires a source change and rebuild.
+Review planning is off by default. With `ocr review --plan`, OCR decides whether each group needs a plan. The flag applies only to this run.
 
 ### "Max tool requests reached"
 
@@ -343,16 +331,7 @@ Common levers:
   `low` = 1, `medium` (the default) = 2, `high` = 3. Cost scales roughly
   with the round count, so `--effort low` is the single biggest lever if
   you want a cheaper run; `--effort high` is the most expensive.
-- Plan phase is on for groups whose largest file is ≥ 50 lines, or whose
-  2+ files total ≥ 100 lines. It costs an extra LLM call per group, so
-  **raising** those thresholds is what makes a run cheaper; lowering
-  them sends more groups through planning and costs more. The two do not
-  behave alike at zero. `PLAN_MODE_LINE_THRESHOLD` at `0` or below means
-  *always plan* — the dearest setting available — whereas
-  `PLAN_MODE_GROUP_LINE_THRESHOLD` at `0` turns the group gate off. That
-  can save the plan call when the group gate would otherwise be the only
-  trigger. See "Plan phase took forever and the file is small" above for
-  the trigger rules.
+- Planning can increase review time and token usage. Omit `--plan` if you do not need it.
 - `MAX_TOOL_REQUEST_TIMES = 100` is generous. A model that uses every
   round will produce a longer (more tokens) conversation than one that
   finishes in 3 rounds. Stronger models tend to finish faster.
@@ -360,10 +339,7 @@ Common levers:
   requests reached", expect cost per group to grow roughly linearly.
 - Memory compression itself is an LLM call. Long subtasks pay for
   compression rounds in addition to review rounds.
-- Semantic grouping adds one small LLM call per run. It only sees file
-  metadata (paths, status, insertion/deletion counts) — never diff
-  content — so it is cheap, and it usually pays for itself by reviewing
-  related files together instead of once per file.
+- Changes with four or more files and no clear grouping can add one grouping request before parallel review. Even a short `submit_review_groups` call can involve substantial reasoning. Check duration and output tokens in the session viewer.
 
 ### How do I reduce LLM calls?
 

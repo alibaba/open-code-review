@@ -11,6 +11,7 @@ name: IDEA Extension
 on:
   pull_request:
     branches: [main]
+    types: [opened, synchronize, reopened, closed]
     paths:
       - 'extensions/idea/**'
       - 'extensions/frontend/**'
@@ -25,6 +26,7 @@ concurrency:
 
 jobs:
   check:
+    if: github.event.action != 'closed'
     runs-on: self-hosted
     timeout-minutes: 30
     defaults:

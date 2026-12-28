@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 
@@ -110,6 +111,26 @@ func TestParseGroupingGroups(t *testing.T) {
 			t.Error("a truncated response should report ok=false")
 		}
 	})
+}
+
+func TestGroupingToolSession(t *testing.T) {
+	view, err := readSession(strings.NewReader(`
+{"type":"llm_request","filePath":"__grouping__","taskType":"grouping_task","messages":[{"role":"user","content":"[0] MODIFIED   a.go (+1/-1)\n[1] ADDED   b.go (+2/-0)\n"}]}
+{"type":"llm_response","filePath":"__grouping__","taskType":"grouping_task","tool_calls":[{"name":"submit_review_groups","arguments":"{\"groups\":[{\"label\":\"pair\",\"files\":[1,0]}]}"}]}
+`), "grouping")
+	if err != nil {
+		t.Fatal(err)
+	}
+	card := view.SessionTasks[0].Tasks[GroupingTask][0]
+	groups := groupingView(card)
+	if !card.ToolCalls[0].Ok || len(groups) != 1 || groups[0].Label != "pair" || len(groups[0].Files) != 2 || groups[0].Files[0].Path != "b.go" {
+		t.Fatalf("tool calls = %+v, groups = %+v", card.ToolCalls, groups)
+	}
+	card.ToolCalls[0].Arguments = "invalid"
+	card.ResponseContent = `[{"label":"ignore","files":[0]}]`
+	if groupingView(card) != nil {
+		t.Fatal("expected no groups for invalid tool arguments")
+	}
 }
 
 func TestGroupingView(t *testing.T) {

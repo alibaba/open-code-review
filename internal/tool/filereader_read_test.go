@@ -220,11 +220,7 @@ func TestFileReader_Read_SubdirectoryFile(t *testing.T) {
 	}
 }
 
-// TestFileReader_Read_CommitMode_MonorepoSubdirPath reproduces #287 at the
-// git-show layer: in a monorepo, git reports paths relative to the repo root
-// (e.g. "subproject1/src/models/request_meta.py"). With RepoDir anchored at the
-// git top-level (the fix), `git show HEAD:<root-relative-path>` must resolve —
-// this is the exact command that failed in the issue.
+// `git show HEAD:<path>` expects the root-relative path reported by Git diff.
 func TestFileReader_Read_CommitMode_MonorepoSubdirPath(t *testing.T) {
 	dir := t.TempDir()
 	git := func(args ...string) {

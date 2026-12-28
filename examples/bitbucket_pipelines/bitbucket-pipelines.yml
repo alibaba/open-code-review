@@ -17,7 +17,7 @@
 # Optional repository variables:
 #   OCR_LLM_USE_ANTHROPIC    "true" for Anthropic, "false" otherwise
 
-image: node:20
+image: node:24.22.1-trixie
 
 # OCR compares the destination branch with the source commit through their
 # merge base. A full clone avoids failures on long-lived branches.
@@ -81,7 +81,7 @@ definitions:
               exit 1
             fi
 
-          # Node 20 provides fetch, so the posting step needs no extra packages.
+          # Node's built-in fetch keeps the posting step dependency-free.
           # Findings are posted inline where Bitbucket accepts the line
           # position; invalid positions fall back to regular PR comments.
           - |

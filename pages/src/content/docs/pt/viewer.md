@@ -112,7 +112,7 @@ A página de detalhes é a mais interessante. Ela mostra:
 
 | Tipo de tarefa | Quando aparece |
 |---|---|
-| `plan_task` | A fase de planejamento rodou (maior arquivo ≥ `PLAN_MODE_LINE_THRESHOLD`, ou 2+ arquivos somando ≥ `PLAN_MODE_GROUP_LINE_THRESHOLD`). |
+| `plan_task` | O OCR executou o planejamento para este grupo. Mesmo com `--plan`, os grupos que pulam essa etapa não exibem `plan_task`. |
 | `main_task` | Em todos os grupos. O loop principal da revisão: uma passagem por rodada de revisão. |
 | `review_filter_task` | A etapa de filtragem dos comentários após a revisão rodou para este grupo. |
 | `memory_compression_task` | As zonas ativa+comprimida passaram de 60 % / 80 % do orçamento. |
@@ -262,9 +262,11 @@ Cada linha do arquivo JSONL é um evento:
 
 ```json
 {"type": "llm_request", "filePath": "src/foo.go", "taskType": "main_task", "request_no": 1, "messages": [{"role": "user", "content": "Review this diff…"}], "timestamp": "2026-06-02T10:15:23Z"}
-{"type": "llm_response", "filePath": "src/foo.go", "taskType": "main_task", "model": "claude-sonnet-4-6", "content": "Found 2 issues…", "duration_ms": 8421, "usage": {"prompt_tokens": 12450, "completion_tokens": 320}}
+{"type": "llm_response", "filePath": "src/foo.go", "taskType": "main_task", "request_no": 1, "model": "claude-sonnet-4-6", "content": "Found 2 issues…", "duration_ms": 8421, "usage": {"prompt_tokens": 12450, "completion_tokens": 320}}
 {"type": "tool_call", "filePath": "src/foo.go", "tool_name": "file_read", "arguments": "{\"file_path\":\"src/foo.go\",\"start_line\":1,\"end_line\":50}", "result": "File: src/foo.go (Total lines: 220)\nIS_TRUNCATED: false\nLINE_RANGE: 1-50\n1|package foo…", "ok": true, "duration_ms": 14}
 ```
+
+O visualizador associa cada resposta à solicitação correspondente usando `filePath`, `taskType` e `request_no`. Para respostas antigas sem `request_no`, ele usa a solicitação pendente mais recente com os mesmos valores de `filePath` e `taskType`. Solicitações simultâneas podem ser associadas incorretamente.
 
 `filePath` guarda a **chave do grupo**: um único caminho em um grupo de um arquivo,
 ou os caminhos do grupo ordenados e unidos por vírgula quando vários arquivos foram

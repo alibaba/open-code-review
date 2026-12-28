@@ -2026,6 +2026,33 @@ function testContractsRunInDedicatedWorkflow() {
   );
 }
 
+function testClosedPullRequestsCancelChecks() {
+  const dir = path.dirname(CONTRACT_WORKFLOW_PATH);
+  for (const file of fs.readdirSync(dir).filter(name => /\.ya?ml$/.test(name))) {
+    const workflow = fs.readFileSync(path.join(dir, file), "utf8");
+    if (!/^  pull_request:$/m.test(workflow)) continue;
+
+    assert.match(workflow, /^  pull_request:\n(?:    branches:.*\n)?    types: \[opened, synchronize, reopened, closed\]$/m,
+      `${file}: listen for close without dropping the default PR events`);
+    const concurrency = workflow.split("\nconcurrency:\n")[1]?.split("\n\n")[0] || "";
+    assert.match(concurrency, /^  group: .*github\.event\.pull_request\.number/m, `${file}: scope cancellation to the PR`);
+    assert.match(concurrency, /^  cancel-in-progress: (true|\$\{\{ github\.event_name == 'pull_request' \}\})$/m,
+      `${file}: cancel the previous PR run`);
+    if (/^  push:$/m.test(workflow)) {
+      assert.match(concurrency, /^  group: .*github\.event_name/m, `${file}: keep merged PRs separate from pushes`);
+    }
+
+    const jobs = workflow.split("\njobs:\n")[1].split(/^  (?=[\w-]+:$)/m).slice(1);
+    assert.ok(jobs.length, `${file}: expected at least one job`);
+    for (const job of jobs) {
+      // A skipped dependency suppresses downstream jobs unless a status function overrides it.
+      if (/^    needs:/m.test(job) && !/^    if: .*\b(always|cancelled|failure|success)\(/m.test(job)) continue;
+      assert.match(job, /^    if: github\.event\.action != 'closed'$/m,
+        `${file}: ${job.split("\n")[0]} must not start on close`);
+    }
+  }
+}
+
 function testExampleReadmeDocumentsTimeoutAndVersionContracts() {
   assert.match(
     EXAMPLE_README_TEXT,
@@ -2081,6 +2108,58 @@ function testPublishBeforePropagatingReviewExit() {
         assert.strictEqual(runShell(renderedRun(fail, values), env, fixture).status, Number(code));
       }
     }
+  } finally {
+    removeFixture(fixture);
+  }
+}
+
+function testFullReviewOnPush() {
+  const workflow = fs.readFileSync(path.join(ROOT, ".github/workflows/ocr-review.yml"), "utf8");
+  assert.match(workflow, /^  pull_request_target:\s*\n    types: \[opened, synchronize, closed\]$/m);
+  assert.ok(workflow.includes("\nconcurrency:\n" +
+    "  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}\n" +
+    "  cancel-in-progress: true\n"), "cancellation must be scoped to the PR at workflow level");
+  assert.match(workflow, /^  code-review:\n    if: github\.event_name == 'pull_request_target' && github\.event\.action != 'closed'$/m,
+    "closing a PR must not start OCR");
+  assert.match(workflow, /^          head_sha: \$\{\{ github\.event\.pull_request\.head\.sha \}\}$/m);
+  assert.doesNotMatch(workflow + "\n" + ACTION_TEXT, /^\s+ref:.*(?:pull_request\.head|head_sha|refs\/pull)/im,
+    "the action must not check out the contributor's head");
+  const values = {
+    checkpoint_range: "false", sticky_summary: "true", incremental: "true",
+    incremental_overlap_mode: "inclusive_iou", incremental_overlap_threshold: "0.5",
+    resolve_outdated: "false", upload_artifacts: "true",
+  };
+  for (const [input, value] of Object.entries(values)) {
+    assert.ok(workflow.includes(`\n          ${input}: '${value}'\n`), input);
+  }
+  assert.strictEqual(INPUTS.incremental_overlap_mode.default, "legacy");
+  assert.strictEqual(INPUTS.incremental_overlap_threshold.default, "0.6");
+  const post = stepNamed("Post review comments");
+  assert.ok(stepNamed("Upload review artifacts").index < post.index, "the full report is uploaded before inline filtering");
+  assert.strictEqual(post.env.OCR_INCREMENTAL_OVERLAP_MODE, "${{ inputs.incremental_overlap_mode }}");
+  assert.match(post.script, /incrementalOverlapMode: process\.env\.OCR_INCREMENTAL_OVERLAP_MODE/);
+  assert.strictEqual(post.env.OCR_HEAD_SHA, "${{ env.HEAD_SHA }}");
+  assert.match(post.script, /headSha: process\.env\.OCR_HEAD_SHA/);
+  assert.ok(ACTION_TEXT.includes("    value: ${{ steps.post.outputs.publication_stop_reason }}"));
+  assert.strictEqual(stepNamed("Resolve review range").condition, "if: inputs.checkpoint_range == 'true'");
+
+  const fixture = makeFixture();
+  try {
+    const inputs = inputValues(values);
+    const valid = runStep(validationStep(), inputs, fixture);
+    assert.strictEqual(valid.status, 0, resultDescription(valid));
+    const invalid = runStep(validationStep(), { ...inputs, incremental_overlap_mode: "typo" }, fixture);
+    assert.notStrictEqual(invalid.status, 0);
+    assert.match(invalid.stdout, /incremental_overlap_mode/);
+    const base = "0".repeat(40);
+    const heads = ["a", "b", "c"].map(c => c.repeat(40));
+    for (const head of heads) {
+      const review = runStep(stepNamed("Run OpenCodeReview"), inputs, fixture,
+        { MERGE_BASE: base, HEAD_SHA: head, REVIEW_TASK_TIMEOUT: "15" });
+      assert.strictEqual(review.status, 0, resultDescription(review));
+    }
+    const args = readJsonLines(fixture.callsPath).map(call => call.args.slice(0, 5));
+    assert.deepStrictEqual(args, heads.map(head => ["review", "--from", base, "--to", head]));
   } finally {
     removeFixture(fixture);
   }
@@ -2147,6 +2226,7 @@ const TESTS = [
   ["required action steps and env contracts are present", testRequiredStepTopologyAndEnvironmentContracts],
   ["every action-owned ocr invocation disables CLI self-update", testActionOcrInvocationsDisableSelfUpdate],
   ["GitHub Actions contracts run in a dedicated workflow", testContractsRunInDedicatedWorkflow],
+  ["closing a pull request cancels its checks without starting jobs", testClosedPullRequestsCancelChecks],
   ["GitHub Actions README documents timeout and version contracts", testExampleReadmeDocumentsTimeoutAndVersionContracts],
   ["pr_number is an optional, documented input", testPrNumberInputIsOptionalAndDocumented],
   ["the PR number resolves input, then payload, then workflow_run", testPrNumberResolutionOrder],
@@ -2157,6 +2237,7 @@ const TESTS = [
   ["GitHub Actions README documents PR number resolution", testExampleReadmeDocumentsPrNumberResolution],
   ["Publish the current report before propagating the review exit", testPublishBeforePropagatingReviewExit],
   ["Post review comments wires the app slug", testPostReviewCommentsWiresAppSlug],
+  ["repository pushes review the full PR with inclusive inline deduplication", testFullReviewOnPush],
 ];
 
 function main() {

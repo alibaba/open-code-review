@@ -87,6 +87,8 @@ export const vi: TranslationKeys = {
   'benchmark.leaderboard': 'Bảng xếp hạng',
   'benchmark.edition': 'Phiên bản',
   'benchmark.latest': 'Mới nhất',
+  'benchmark.judgeModel': 'Mô hình chấm điểm:',
+  'benchmark.judgeDefaults': 'Dùng câu lệnh và tham số mặc định của AACR-Bench',
   'benchmark.bestScore': 'F1 cao nhất',
   'benchmark.title': 'Được kiểm chứng chéo bởi hơn 80 kỹ sư cấp cao',
   'benchmark.subtitle': 'Một benchmark rà soát mã trong thế giới thực chọn từ 50 kho mã nguồn mở phổ biến, gồm 200 Pull Request thật, bao phủ 10 ngôn ngữ lập trình, đa dạng loại vấn đề và kích thước changeset khác nhau.',

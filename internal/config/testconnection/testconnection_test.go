@@ -94,9 +94,6 @@ func TestApplyLanguage_EmptyLang(t *testing.T) {
 	}
 }
 
-// TestLoadDefault_Tool guards the tool-call round trip added for #1357: the
-// connectivity test only exercises the request shape that actually breaks if it
-// offers a tool, so the embedded task must define one.
 func TestLoadDefault_Tool(t *testing.T) {
 	conv, err := LoadDefault()
 	if err != nil {

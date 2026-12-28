@@ -32,12 +32,7 @@ func TestCountMessagesTokens_Empty(t *testing.T) {
 	}
 }
 
-// TestCountMessagesTokens_IncludesNativePayload guards a gap found in review
-// of the #805 fix: once an assistant turn's Native payload (thinking blocks,
-// reasoning items, encrypted_content, reasoning_content) actually replays on
-// the wire, a token budget computed only from ExtractText() would
-// systematically under-count reasoning-heavy conversations and could let
-// compression's threshold checks fire too late.
+// ExtractText omits replayed reasoning, which can delay compression on long turns.
 func TestCountMessagesTokens_IncludesNativePayload(t *testing.T) {
 	withoutNative := []llm.Message{msg("user", "hello world")}
 	withNative := []llm.Message{

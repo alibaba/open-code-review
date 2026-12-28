@@ -50,10 +50,6 @@ index 0000000..7654321
 	}
 }
 
-// TestParseDiffText_Rename guards against issue #99: a renamed file must be
-// recognized via the "rename from"/"rename to" extended header lines so that
-// the parser reads content at the NEW path instead of warning about the old
-// path ("cannot read file ... exit status 128").
 func TestParseDiffText_Rename(t *testing.T) {
 	diffText := `diff --git a/pkg/old name.go b/pkg/new name.go
 similarity index 95%

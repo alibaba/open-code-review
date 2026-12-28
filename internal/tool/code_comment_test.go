@@ -99,6 +99,23 @@ func TestParseComments(t *testing.T) {
 	}
 }
 
+func TestParseGroupCommentsPreservesOmittedPath(test *testing.T) {
+	args := map[string]any{"comments": `[
+		{"content":"omitted"},
+		{"content":"explicit","path":"./a.go,b.go"},
+		{"content":"invalid","path":"."},
+		{"content":"empty","path":""},
+		{"content":"null","path":null}
+	]`}
+	batch, errMsg := ParseCommentBatch(args, "a.go,b.go", true)
+	if errMsg != "" || batch.Repair != nil || batch.InvalidPaths != 3 || len(batch.Comments) != 2 {
+		test.Fatalf("batch=%+v error=%q", batch, errMsg)
+	}
+	if batch.Comments[0].Content != "omitted" || batch.Comments[0].Path != "" || batch.Comments[1].Path != "a.go,b.go" {
+		test.Fatalf("unexpected paths: %+v", batch.Comments)
+	}
+}
+
 func TestParseComments_Fields(t *testing.T) {
 	args := map[string]any{
 		"comments": []any{

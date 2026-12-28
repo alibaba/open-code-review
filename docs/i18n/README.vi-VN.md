@@ -49,13 +49,15 @@ Nó đọc Git diff, gửi các tệp đã thay đổi tới một LLM có thể
 
 Truy cập [trang web chính thức](https://open-codereview.ai) để biết thêm chi tiết.
 
-![Highlights](../../imgs/highlights-en.png)
+![Highlights](../../imgs/highlights-vi.png)
 
 ## Benchmark
 
 > Chúng tôi liên tục cải tiến Open Code Review dựa trên kết quả của công cụ trên bộ dữ liệu đánh giá và các tác vụ rà soát mã thực tế của hàng chục nghìn lập trình viên tại Alibaba. Chúng tôi cân bằng chất lượng rà soát, lượng token tiêu thụ và thời gian rà soát để công cụ phù hợp với việc sử dụng hằng ngày ở quy mô lớn.
 
 Chúng tôi sử dụng [AACR-Bench](https://open-codereview.ai/benchmark) để đánh giá chất lượng rà soát mã trên các pull request thực tế từ những dự án mã nguồn mở dùng nhiều ngôn ngữ lập trình khác nhau. Bộ dữ liệu tập hợp cả nhận xét rà soát do lập trình viên viết và nhận xét do nhiều mô hình AI tạo ra. Nhận xét từ cả hai nguồn đều được làm sạch, còn phần chú thích lỗi được các kỹ sư giàu kinh nghiệm kiểm chứng chéo.
+
+Với AACR-Bench v2.1, chúng tôi dùng **Claude Sonnet 5.5** làm mô hình chấm điểm, với câu lệnh và tham số mặc định do AACR-Bench cung cấp. Xem [bảng xếp hạng](https://open-codereview.ai/benchmark) để biết chi tiết đánh giá của từng phiên bản.
 
 <a href="https://huggingface.co/datasets/Alibaba-Aone/aacr-bench"><img src="https://huggingface.co/favicon.ico" alt="Hugging Face" width="20" height="20" /> Khám phá bộ dữ liệu AACR-Bench trên Hugging Face</a>.
 
@@ -205,6 +207,8 @@ ocr review --format json --output result.json
 ocr delegate preview
 ocr delegate rule src/main.go src/handler.go
 ```
+
+`ocr session list` lưu các phiên đã kết thúc vào bộ nhớ đệm. Không phải mọi thay đổi đều khiến bộ nhớ đệm mất hiệu lực. Nếu bạn chỉ sửa phần giữa của một tệp nhật ký lớn mà không thay đổi mã định danh, kích thước, các mốc thời gian của tệp và nội dung được lấy mẫu ở đầu và cuối tệp, danh sách có thể hiển thị bản tóm tắt cũ. Hãy xóa `.ocr-list-v1.cache` trong thư mục phiên của kho mã để tạo lại bộ nhớ đệm vào lần liệt kê tiếp theo.
 
 ## Tài liệu
 

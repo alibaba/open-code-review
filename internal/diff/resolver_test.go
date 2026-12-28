@@ -34,13 +34,7 @@ func TestResolveLineNumbers_SingleLineHunkMatch(t *testing.T) {
 	if cm.StartLine == 0 || cm.EndLine == 0 {
 		t.Errorf("expected non-zero line numbers, got StartLine=%d EndLine=%d", cm.StartLine, cm.EndLine)
 	}
-	// The existing code is at old-file line 11.
-	// Diff: @@ -10,7 → context "ctx := r.Context()" is old line 10, offset becomes 1.
-	// Then deleted line "log.Print..." matches → OldStart(10) + offset-before-match...
-	// Actually offset increments AFTER each FROM-side check, so it's still 0 when we hit line 0 (context).
-	// After context line, offset=1. Deleted line at index 1 tries match with offset=1 → startLine=11.
-	// Wait — need to trace carefully: ctx line is HunkContext, offset++ makes it 1 before next iteration.
-	// So deleted line sees offset=1, startLine = 10+1 = 11 ✓
+	// One context line precedes the deletion at old-file offset 1.
 	if cm.StartLine != 11 || cm.EndLine != 11 {
 		t.Errorf("expected 11..11, got %d..%d", cm.StartLine, cm.EndLine)
 	}

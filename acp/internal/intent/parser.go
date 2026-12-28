@@ -25,8 +25,6 @@ const (
 )
 
 // LLMClient performs one constrained tool call for natural-language parsing.
-// Implementations live outside this package (phase 4 ships one in
-// internal/intent/llm); tests inject a scripted fake.
 type LLMClient interface {
 	CallTool(ctx context.Context, req LLMRequest) (ToolCall, error)
 }

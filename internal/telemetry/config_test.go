@@ -98,7 +98,6 @@ func TestResolveEnv(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			// Clear relevant env vars
 			envKeys := []string{
 				"OCR_ENABLE_TELEMETRY", "OTEL_SERVICE_NAME",
 				"OTEL_EXPORTER_OTLP_ENDPOINT", "OTEL_EXPORTER_OTLP_PROTOCOL",

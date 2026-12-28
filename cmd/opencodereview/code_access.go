@@ -11,7 +11,6 @@ import (
 
 	"github.com/alibaba/open-code-review/internal/agent"
 	"github.com/alibaba/open-code-review/internal/diff"
-	"github.com/alibaba/open-code-review/internal/gitcmd"
 	"github.com/alibaba/open-code-review/internal/tool"
 )
 
@@ -28,45 +27,53 @@ func (setup *reviewCodeTools) captureWorkspace(ctx context.Context, cc *commonCo
 		ctx, cancel = context.WithTimeout(ctx, time.Duration(opts.concurrentTaskTimeout)*time.Minute)
 		defer cancel()
 	}
-	snapshot, err := diff.CaptureWorkspace(ctx, cc.RepoDir, *setup.resolution, cc.GitRunner)
+	capture := diff.CaptureWorkspace
+	if opts.liveWorkspaceParent {
+		capture = diff.CaptureWorkspaceForLiveParent
+	}
+	snapshot, err := capture(ctx, cc.RepoDir, *setup.resolution, cc.GitRunner)
 	if err != nil {
 		return err
 	}
-	current := tool.RevisionReader(setup.reader.RepoDir, snapshot.Head, snapshot.Runner)
-	previous := tool.RevisionReader(setup.reader.RepoDir, snapshot.Base.ResolvedBase, snapshot.Runner)
+	current := tool.RevisionReader(cc.RepoDir, snapshot.Head, snapshot.Runner)
+	current.Omitted = snapshot.Omitted
+	previous := tool.RevisionReader(cc.RepoDir, snapshot.Base.ResolvedBase, snapshot.Runner)
 	access, err := tool.NewComparisonCodeAccess(current, previous)
 	if err != nil {
 		return errors.Join(err, snapshot.Close())
 	}
-	resolver, filter, err := cc.Resolver.WithWorkspaceSnapshot(ctx, snapshot.Head, snapshot.Runner)
-	if err != nil {
-		return errors.Join(err, snapshot.Close())
-	}
-	cc.Resolver, cc.FileFilter = resolver, filter
-	applyCLIExcludes(cc, splitPaths(opts.excludes))
+	cc.Resolver = cc.Resolver.WithWorkspaceSnapshot(snapshot.Head, snapshot.Runner)
 	setup.snapshot = snapshot
 	setup.reader, setup.access = &current, access
 	return nil
 }
 
-func prepareReviewCodeTools(ctx context.Context, repoDir string, opts reviewOptions, runner *gitcmd.Runner, resolution *diff.InputResolution) (*reviewCodeTools, error) {
+func prepareReviewCodeTools(ctx context.Context, cc *commonContext, opts reviewOptions, resolution *diff.InputResolution) (*reviewCodeTools, error) {
 	mode := tool.ParseReviewMode(opts.from, opts.to, opts.commit)
 	if resolution == nil {
 		var err error
 		resolution, err = agent.ResolveComparisonInput(ctx, agent.Args{
-			RepoDir: repoDir, From: opts.from, To: opts.to, Commit: opts.commit, GitRunner: runner,
+			RepoDir: cc.RepoDir, From: opts.from, To: opts.to, Commit: opts.commit, GitRunner: cc.GitRunner,
 		})
 		if err != nil {
 			return nil, err
 		}
 	}
-	reader := &tool.FileReader{
-		RepoDir: repoDir, Mode: mode, Ref: fileReadRef(mode, opts, resolution), Runner: runner,
-	}
-	setup := &reviewCodeTools{reader: reader, resolution: resolution}
 	if resolution == nil || (resolution.ResolvedBase == "" && !resolution.BaseIsEmpty) || (resolution.ResolvedBase != "" && resolution.BaseIsEmpty) {
 		return nil, fmt.Errorf("code access requires a resolved base or an empty tree")
 	}
+	setup := &reviewCodeTools{resolution: resolution}
+	if mode == tool.ModeWorkspace {
+		if err := setup.captureWorkspace(ctx, cc, opts); err != nil {
+			return nil, fmt.Errorf("capture workspace: %w", err)
+		}
+		return setup, nil
+	}
+	if resolution.ResolvedHead == "" {
+		return nil, fmt.Errorf("comparison code access requires resolved comparison endpoints")
+	}
+	reader := &tool.FileReader{RepoDir: cc.RepoDir, Mode: mode, Ref: fileReadRef(mode, opts, resolution), Runner: cc.GitRunner}
+	setup.reader = reader
 	previous := *reader
 	previous.Mode = tool.ModeCommit
 	previous.Ref = resolution.ResolvedBase
@@ -74,17 +81,7 @@ func prepareReviewCodeTools(ctx context.Context, repoDir string, opts reviewOpti
 		previous.Mode = tool.ModeEmpty
 	}
 	var err error
-	if mode != tool.ModeWorkspace {
-		if resolution.ResolvedHead == "" {
-			return nil, fmt.Errorf("comparison code access requires resolved comparison endpoints")
-		}
-		setup.access, err = tool.NewComparisonCodeAccess(*reader, previous)
-	} else {
-		if resolution.ResolvedHead != "" || resolution.ExactRange != "" {
-			return nil, fmt.Errorf("workspace code access cannot have a resolved head or range")
-		}
-		setup.access, err = tool.NewWorkspaceCodeAccess(*reader, previous)
-	}
+	setup.access, err = tool.NewComparisonCodeAccess(*reader, previous)
 	if err != nil {
 		return nil, err
 	}

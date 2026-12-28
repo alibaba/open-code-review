@@ -700,6 +700,65 @@ func TestCodeSearchProvider_Execute_WithFilePatterns(t *testing.T) {
 	}
 }
 
+func TestCodeSearchProvider_Execute_StringFilePatterns(t *testing.T) {
+	dir := setupTestRepo(t)
+	p := NewCodeSearch(&FileReader{RepoDir: dir, Mode: ModeWorkspace})
+
+	search := func(patterns any) string {
+		t.Helper()
+		got, err := p.Execute(context.Background(), map[string]any{
+			"search_text":   "package",
+			"file_patterns": patterns,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(got, "util.go") || strings.Contains(got, "hello.go") {
+			t.Errorf("expected only pkg/util.go for file_patterns %v, got: %s", patterns, got)
+		}
+		return got
+	}
+
+	// Compare both forms in one test so each subtest is independently
+	// runnable (-run 'TestCodeSearchProvider_Execute_StringFilePatterns').
+	arrayResult := search([]any{"pkg/"})
+	stringResult := search("pkg/")
+	if stringResult != arrayResult {
+		t.Errorf("string file_patterns result differs from array form:\ngot:  %s\nwant: %s", stringResult, arrayResult)
+	}
+}
+
+func TestCodeSearchProvider_Execute_RejectsIllegalFilePatterns(t *testing.T) {
+	dir := setupTestRepo(t)
+	p := NewCodeSearch(&FileReader{RepoDir: dir, Mode: ModeWorkspace})
+	want := "Error: " + FilePatternsTypeError
+	for _, test := range []struct {
+		name     string
+		patterns any
+	}{
+		{name: "number", patterns: float64(1)},
+		{name: "object", patterns: map[string]any{"pkg": true}},
+		{name: "bool", patterns: true},
+		{name: "array with number", patterns: []any{"pkg/", float64(1)}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			got, err := p.Execute(context.Background(), map[string]any{
+				"search_text":   "package",
+				"file_patterns": test.patterns,
+			})
+			if err != nil {
+				t.Fatalf("illegal file_patterns should be returned as an Error observation, got %v", err)
+			}
+			if got != want {
+				t.Errorf("got %q, want %q", got, want)
+			}
+			if strings.Contains(got, "hello.go") || strings.Contains(got, "util.go") {
+				t.Errorf("illegal file_patterns searched the whole repo, got: %s", got)
+			}
+		})
+	}
+}
+
 func TestCodeSearchProvider_Execute_RejectsTraversalPattern(t *testing.T) {
 	dir := setupTestRepo(t)
 	p := NewCodeSearch(&FileReader{RepoDir: dir, Mode: ModeWorkspace})
@@ -1070,14 +1129,15 @@ func TestCodeSearchExcerptOnOldSide(t *testing.T) {
 	writeTestFile(t, dir, "sample.txt", line)
 	comparisonGit(t, dir, "add", "sample.txt")
 	comparisonGit(t, dir, "commit", "-m", "old fixture")
-	live := FileReader{RepoDir: dir, Mode: ModeWorkspace}
 	old := FileReader{RepoDir: dir, Mode: ModeCommit, Ref: getHeadCommit(t, dir)}
-	access, err := NewWorkspaceCodeAccess(live, old)
+	writeTestFile(t, dir, "sample.txt", "new version")
+	comparisonGit(t, dir, "commit", "-am", "new fixture")
+	current := FileReader{RepoDir: dir, Mode: ModeCommit, Ref: getHeadCommit(t, dir)}
+	access, err := NewComparisonCodeAccess(current, old)
 	if err != nil {
 		t.Fatal(err)
 	}
-	writeTestFile(t, dir, "sample.txt", "new version")
-	search := CodeSearchProvider{FileReader: &live, Access: access}
+	search := CodeSearchProvider{FileReader: &current, Access: access}
 	result, err := search.Execute(t.Context(), map[string]any{"search_text": "oldtoken", "side": "old"})
 	if err != nil || !strings.Contains(result, "1|"+strings.Repeat("a", 252)+"OldToken\n") || !strings.HasPrefix(result, "SIDE: old\n") {
 		t.Fatalf("wrong old-side search: %q, %v", result, err)

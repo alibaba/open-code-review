@@ -86,11 +86,9 @@ func ParseHunks(rawDiffText string) []Hunk {
 			continue // skip file-level headers and preamble
 		}
 
-		// Skip metadata lines that can appear inside hunks
 		if strings.HasPrefix(line, "\\ No newline at end of file") {
 			continue
 		}
-		// Stop processing if we hit another file's diff header
 		if strings.HasPrefix(line, "diff --git ") {
 			break
 		}
