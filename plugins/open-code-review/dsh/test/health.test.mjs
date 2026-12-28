@@ -77,6 +77,24 @@ test('keeps a truncated diagnostic tail on a UTF-16 boundary', async () => {
   assert.equal(payload.length, 399)
 })
 
+test('keeps a surrogate pair when the diagnostic cut lands on the high half', async () => {
+  const rocket = '\uD83D\uDE80'
+  const subprocess = fakeSubprocess({ exitCode: 2, stderr: 'x' + rocket + 'y'.repeat(398) })
+  const health = await probeOcr({ ...baseOptions, subprocess })
+  const marker = health.detail.lastIndexOf('...')
+  const payload = health.detail.slice(marker + 3)
+
+  assert.equal(payload.startsWith(rocket), true, 'a cut on a high surrogate must keep the pair')
+  assert.equal(payload.length, 400)
+})
+
+test('keeps a short diagnostic that already contains a surrogate pair', async () => {
+  const rocket = '\uD83D\uDE80'
+  const subprocess = fakeSubprocess({ exitCode: 2, stderr: `failed ${rocket}` })
+  const health = await probeOcr({ ...baseOptions, subprocess })
+  assert.equal(health.detail.includes(rocket), true)
+})
+
 test('reports a signal exit independently of caller cancellation', async () => {
   const subprocess = fakeSubprocess({ exitCode: null, signal: 'SIGKILL' })
   const health = await probeOcr({ ...baseOptions, subprocess })
