@@ -32,6 +32,7 @@
   <a href="#supported-platforms"><img alt="Linux" src="https://img.shields.io/badge/Linux-supported-blue.svg" /></a>
   <a href="#supported-agents"><img alt="Claude Code" src="https://img.shields.io/badge/Claude_Code-supported-blueviolet.svg" /></a>
   <a href="#supported-agents"><img alt="Codex" src="https://img.shields.io/badge/Codex-supported-blueviolet.svg" /></a>
+  <a href="#supported-agents"><img alt="Copilot CLI" src="https://img.shields.io/badge/Copilot_CLI-supported-blueviolet.svg" /></a>
   <a href="#supported-agents"><img alt="Cursor" src="https://img.shields.io/badge/Cursor-supported-blueviolet.svg" /></a>
   <a href="#supported-agents"><img alt="Kimi Code" src="https://img.shields.io/badge/Kimi_Code-supported-blueviolet.svg" /></a>
 </p>
@@ -116,7 +117,7 @@ Os pontos fortes do agente ficam concentrados onde mais importam, nas decisões 
 
 ### Agent Skills
 
-Use as skills no Claude Code, Codex, Cursor, Google Antigravity, Kimi Code ou em outro agente que suporte Agent Skills e consiga executar comandos locais. Os dois modos exigem **Git >= 2.41** e a **CLI `ocr`**; apenas o modo nativo exige um provedor de modelo para o OCR.
+Use as skills no Claude Code, Codex, Copilot CLI, Cursor, Google Antigravity, Kimi Code ou em outro agente que suporte Agent Skills e consiga executar comandos locais. Os dois modos exigem **Git >= 2.41** e a **CLI `ocr`**; apenas o modo nativo exige um provedor de modelo para o OCR.
 
 #### 1. Instale as Skills
 
@@ -223,6 +224,7 @@ A documentação completa está em **[open-codereview.ai/docs](https://open-code
 - Integrações com agentes de código: escolha a plataforma que você usa
   - [Claude Code](../../plugins/open-code-review/README.md#claude-code): instale um plugin com slash commands de revisão
   - [Codex](../../plugins/open-code-review/README.md#codex): instale um plugin com skills de revisão invocáveis
+  - [Copilot CLI](../../plugins/open-code-review/README.md#copilot-cli): instale um plugin com skills de revisão nativa e delegada
   - [Cursor](../../plugins/open-code-review/README.md#cursor): instale um plugin com skills de revisão portáveis
   - [Google Antigravity](../../plugins/open-code-review/README.md#google-antigravity): instale um plugin com skills de revisão nativa e delegada
   - [Kimi Code](../../plugins/open-code-review/README.md#kimi-code): instale um plugin com slash commands e skills de revisão
