@@ -95,7 +95,7 @@ stderr への警告のみで、致命的にはなりません。いずれの場�
 
 | タスクタイプ | 出現条件 |
 |---|---|
-| `plan_task` | plan フェーズが実行された（グループ内で最大のファイルが ≥ `PLAN_MODE_LINE_THRESHOLD`、または 2 ファイル以上で合計 ≥ `PLAN_MODE_GROUP_LINE_THRESHOLD`）。 |
+| `plan_task` | このグループでレビューの計画が実行されました。`--plan` を指定しても、計画をスキップしたグループには `plan_task` は表示されません。 |
 | `main_task` | すべてのグループ。メインのレビューループ——レビューラウンドごとに 1 パス。 |
 | `review_filter_task` | そのグループに対してレビュー後のコメントフィルタリング処理が実行された。 |
 | `memory_compression_task` | active+compress 領域が予算の 60 % / 80 % を超えた。 |
@@ -222,9 +222,11 @@ JSONL ファイルの各行は 1 つのイベントです：
 
 ```json
 {"type": "llm_request", "filePath": "src/foo.go", "taskType": "main_task", "request_no": 1, "messages": [{"role": "user", "content": "Review this diff…"}], "timestamp": "2026-06-02T10:15:23Z"}
-{"type": "llm_response", "filePath": "src/foo.go", "taskType": "main_task", "model": "claude-sonnet-4-6", "content": "Found 2 issues…", "duration_ms": 8421, "usage": {"prompt_tokens": 12450, "completion_tokens": 320}}
+{"type": "llm_response", "filePath": "src/foo.go", "taskType": "main_task", "request_no": 1, "model": "claude-sonnet-4-6", "content": "Found 2 issues…", "duration_ms": 8421, "usage": {"prompt_tokens": 12450, "completion_tokens": 320}}
 {"type": "tool_call", "filePath": "src/foo.go", "tool_name": "file_read", "arguments": "{\"file_path\":\"src/foo.go\",\"start_line\":1,\"end_line\":50}", "result": "File: src/foo.go (Total lines: 220)\nIS_TRUNCATED: false\nLINE_RANGE: 1-50\n1|package foo…", "ok": true, "duration_ms": 14}
 ```
+
+ビューアは `filePath`、`taskType`、`request_no` で応答とリクエストを対応付けます。古いログの応答に `request_no` がない場合は、`filePath` と `taskType` が一致する未完了のリクエストのうち、直近のものに対応付けます。リクエストが重なると、対応付けが誤る場合があります。
 
 `filePath` が保持するのは**グループのキー**です: 1 ファイルのグループならその 1 つのパス、複数ファイルがまとめてレビューされた場合はそのグループのパスをソートしてカンマで連結したものになります。
 

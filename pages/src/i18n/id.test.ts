@@ -13,11 +13,8 @@ import { id } from './id';
 
 const placeholders = (text: string) => text.match(/\{[^{}]+\}/g)?.sort() ?? [];
 const docsRoot = join(dirname(fileURLToPath(import.meta.url)), '..', 'content', 'docs');
-const localizedSlugs: readonly DocSlug[] = [
-  'quickstart', 'installation', 'configuration', 'chatgpt-preview', 'cli-reference',
-  'review-rules', 'reviewing-requirements', 'architecture', 'tools', 'viewer', 'telemetry', 'contributing',
-];
-const localizedFiles = localizedSlugs.map(slug => slug + '.md').sort();
+const docFiles = (locale: 'en' | 'id') =>
+  readdirSync(join(docsRoot, locale), { recursive: true }).map(String).filter(path => path.endsWith('.md')).sort();
 const frontmatter = /^---\r?\n[\s\S]*?\r?\n---\r?\n/;
 
 describe('Indonesian localization', () => {
@@ -30,59 +27,50 @@ describe('Indonesian localization', () => {
     }
   });
 
-  it('registers the translated articles and serves English for the rest', async () => {
+  it('registers and loads every Indonesian document without English fallback', async () => {
     const [docs, english] = await Promise.all([loadLanguageContent('id'), loadLanguageContent('en')]);
-    const localized = { language: 'id' as const, docs, english };
+    const localized = { language: 'id' as const, docs };
     const original = { language: 'en' as const, docs: english };
 
-    expect(isPartialLocale('id')).toBe(true);
-    expect(Object.keys(docs).sort()).toEqual([...localizedSlugs].sort());
+    expect(isPartialLocale('id')).toBe(false);
+    expect(Object.keys(docs).sort()).toEqual(Object.keys(english).sort());
     for (const slug of Object.keys(english) as DocSlug[]) {
-      const isLocalized = localizedSlugs.includes(slug);
-      expect(hasTranslation(slug, 'id'), slug).toBe(isLocalized);
+      expect(hasTranslation(slug, 'id'), slug).toBe(true);
       const content = getDocContent(slug, localized);
-      const englishContent = getDocContent(slug, original);
-      if (isLocalized) {
-        expect(content).not.toBe('');
-        expect(content).not.toBe(englishContent);
-      } else {
-        expect(content).toBe(englishContent);
-        expect(getDocTitle(slug, localized), slug).toBe(getDocTitle(slug, original));
-      }
+      expect(content, slug).not.toBe('');
+      expect(content, slug).not.toBe(getDocContent(slug, original));
     }
     expect(getDocTitle('quickstart', localized)).toBe(id['docs.sidebar.quickstart']);
+    expect(getDocTitle('coding-agents', localized)).toBe(id['docs.sidebar.codingAgents']);
   });
 
   it('searches Indonesian prose and retains English fallback for missing content', async () => {
     const [docs, english] = await Promise.all([loadLanguageContent('id'), loadLanguageContent('en')]);
     const localized = { language: 'id' as const, docs, english };
-    const query = 'peninjauan kode pertama';
+    const query = 'kriteria penerimaan';
     expect(searchDocs(query, localized)).toContainEqual({
-      slug: 'quickstart',
-      title: id['docs.sidebar.quickstart'],
+      slug: 'reviewing-requirements',
+      title: id['docs.sidebar.reviewingRequirements'],
       snippet: expect.stringContaining(query),
     });
-    expect(searchDocs('kriteria penerimaan', localized)).toContainEqual(
-      expect.objectContaining({
-        slug: 'reviewing-requirements',
-        title: id['docs.sidebar.reviewingRequirements'],
-      }),
+    expect(searchDocs('agen pemrograman', localized)).toContainEqual(
+      expect.objectContaining({ slug: 'coding-agents', title: id['docs.sidebar.codingAgents'] }),
     );
+    expect(searchDocs('Coding Agent Integrations', localized).map(result => result.slug))
+      .not.toContain('coding-agents');
 
-    expect(searchDocs('Coding Agent Integrations', localized)).toContainEqual(
-      expect.objectContaining({ slug: 'coding-agents', title: 'Coding Agent Integrations' }),
+    const partial = { ...localized, docs: { ...docs, quickstart: undefined } };
+    expect(getDocTitle('quickstart', partial)).toBe('QuickStart');
+    expect(searchDocs('Get your first code review running', partial)).toContainEqual(
+      expect.objectContaining({ slug: 'quickstart', title: 'QuickStart' }),
     );
-    expect(searchDocs('Get your first code review running', localized).map(result => result.slug))
-      .not.toContain('quickstart');
   });
 
-  it('contains only the registered Indonesian Markdown files', () => {
-    const files = readdirSync(join(docsRoot, 'id'), { recursive: true }).map(String)
-      .filter(path => path.endsWith('.md')).sort();
-    expect(files).toEqual(localizedFiles);
+  it('mirrors the English documentation directory', () => {
+    expect(docFiles('id')).toEqual(docFiles('en'));
   });
 
-  it.each(localizedFiles)('preserves metadata, section levels, and anchors in %s', path => {
+  it.each(docFiles('en'))('preserves metadata, section levels, and anchors in %s', path => {
     const source = readFileSync(join(docsRoot, 'en', path), 'utf8');
     const translated = readFileSync(join(docsRoot, 'id', path), 'utf8');
     const metadata = (text: string) => text.match(frontmatter)?.[0].replace(/\r\n/g, '\n').replace(/^title: .+$/m, '');

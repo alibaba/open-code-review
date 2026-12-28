@@ -82,6 +82,17 @@ func TestGetCommitMessage_InvalidCommit(t *testing.T) {
 	}
 }
 
+func TestGetCommitMessage_TagMatchesPath(t *testing.T) {
+	dir := initTestGitRepo(t)
+	if out, err := runGitCmd(dir, "tag", "README.md"); err != nil {
+		t.Fatalf("git tag: %v: %s", err, out)
+	}
+	msg, err := getCommitMessage(dir, "README.md")
+	if err != nil || msg != "initial commit" {
+		t.Fatalf("getCommitMessage = %q, %v; want initial commit", msg, err)
+	}
+}
+
 // TestGetCommitMessage_IgnoresGitStderr covers ocr review --commit, which
 // uses the commit message as review background. getCommitMessage used
 // CombinedOutput, so GIT_TRACE / git warnings were prepended to the message

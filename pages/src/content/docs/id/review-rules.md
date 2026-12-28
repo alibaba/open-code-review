@@ -123,7 +123,7 @@ Algoritme penyaringan di [`internal/agent/selection.go`](https://github.com/alib
 3. **`user_exclude`** — Jika path cocok dengan salah satu pola `exclude` pengguna, berkas dikecualikan.
 4. **`user_include`** — Jika pengguna menetapkan `include` dan path cocok, berkas **langsung disertakan**. Pemeriksaan `unsupported_ext` dan `default_path` di bawah ini dilewati.
 5. **`unsupported_ext`** — Jika ekstensi tidak ada di [daftar izin](https://github.com/alibaba/open-code-review/blob/main/internal/config/allowlist/supported_file_types.json), berkas dikecualikan.
-6. **`default_path`** — Jika path cocok dengan pola pengecualian bawaan, berkas dikecualikan. Pengecualian ini mencakup berkas pengujian (`**/*_test.go`, `**/*.test.{js,jsx,ts,tsx}`, `**/*_spec.rb`, dan sebagainya) serta direktori dependensi atau keluaran build (`**/node_modules/**`, `**/vendor/**`, `**/target/**`, dan sebagainya).
+6. **`default_path`** — Jika path cocok dengan pola pengecualian bawaan, berkas dikecualikan. Pengecualian ini mencakup berkas pengujian (`**/*_test.go`, `**/*.test.{js,jsx,ts,tsx,mts,cts}`, `**/*_spec.rb`, dan sebagainya) serta direktori dependensi atau keluaran build (`**/node_modules/**`, `**/vendor/**`, `**/target/**`, dan sebagainya).
 
 OCR mengirim berkas yang lolos keenam pemeriksaan ke LLM, kecuali jika diff berkas saja sudah melebihi 80% dari `max_tokens`. `selectFiles` menerapkan batas ini setelah semua pemeriksaan tadi dan mengecualikan berkas dengan alasan `too_large`. Berkas dengan path baru `/dev/null` ditandai `deleted` karena tidak ada konten baru untuk ditinjau. Jalankan `ocr review --preview` untuk melihat hasil penyaringan ini tanpa menggunakan token.
 
@@ -146,14 +146,14 @@ OCR tidak meninjau path rahasia bawaan berikut (lihat [`internal/config/allowlis
 
 ### Pengecualian path default {#default-path-exclusions}
 
-Daftar pengecualian bawaan (lihat [`internal/config/allowlist/default_exclude_patterns.json`](https://github.com/alibaba/open-code-review/blob/main/internal/config/allowlist/default_exclude_patterns.json)) mencakup dua kelompok. Kelompok pertama meliputi berkas pengujian dari berbagai bahasa, data uji, snapshot, dan kode hasil generasi:
+Daftar pengecualian bawaan (lihat [`internal/config/allowlist/default_exclude_patterns.json`](https://github.com/alibaba/open-code-review/blob/main/internal/config/allowlist/default_exclude_patterns.json)) mencakup berkas pengujian, data uji, snapshot, kode hasil generasi, dependensi, cache, dan keluaran build:
 
 - `**/*_test.go`
 - `**/src/test/java/**/*.java`
 - `**/src/test/**/*.{kt,kts}`
 - `**/*Test.fs`
-- `**/*.test.{js,jsx,ts,tsx}`
-- `**/*.spec.{js,jsx,ts,tsx}`
+- `**/*.test.{js,jsx,ts,tsx,mts,cts}`
+- `**/*.spec.{js,jsx,ts,tsx,mts,cts}`
 - `**/__tests__/**`
 - `**/test/**/*_test.py`
 - `**/tests/**/*_test.py`
@@ -185,6 +185,11 @@ Daftar pengecualian bawaan (lihat [`internal/config/allowlist/default_exclude_pa
 - `**/test_*.nu`
 - `**/test-*.nu`
 - `**/tests/**/*.R`
+- `**/test/**/*.{clj,cljs,cljc}`
+- `**/*_test.{clj,cljs,cljc}`
+- `**/resources/public/js/compiled/**/*.{js,cljs,cljc,edn}`
+- `**/.cpcache/**`
+- `**/.shadow-cljs/**`
 - `**/__snapshots__/**`
 - `**/*.snap`
 - `**/testdata/**`
@@ -199,7 +204,6 @@ Daftar pengecualian bawaan (lihat [`internal/config/allowlist/default_exclude_pa
 - `**/*Tests.swift`
 - `**/Tests/**/*.swift`
 - `**/tests/**/*.elm`
-- `**/vendor/**/*.{jsonnet,libsonnet}`
 - `**/test/**/*.zig`
 - `**/*_test.zig`
 - `**/kitex_gen/**/*.go`
@@ -208,6 +212,10 @@ Daftar pengecualian bawaan (lihat [`internal/config/allowlist/default_exclude_pa
 - `**/*.capnp.ts`
 - `**/*_capnp.rs`
 - `**/*_capnp.py`
+- `**/build/**/*.move`
+- `**/tests/**/*.move`
+- `**/*_test.move`
+- `**/*_tests.move`
 - `**/test/**/*.ml`
 - `**/tb_*.{v,sv,vhd,vhdl}`
 - `**/*_tb.{v,sv,vhd,vhdl}`
@@ -217,17 +225,47 @@ Daftar pengecualian bawaan (lihat [`internal/config/allowlist/default_exclude_pa
 - `**/tests/**/*.sol`
 - `**/test/**/*.vy`
 - `**/tests/**/*.vy`
-
-Kelompok kedua meliputi direktori dependensi atau keluaran build:
-
 - `**/node_modules/**`
 - `**/bower_components/**`
-- `**/vendor/**`
-- `**/target/**`
+- `**/.pnpm-store/**`
+- `**/.yarn/{cache,unplugged,releases,sdks,patches}/**`
+- `**/.pnp.cjs`
+- `**/.pnp.loader.mjs`
+- `**/package-lock.json`
+- `**/pnpm-lock.yaml`
+- `**/npm-shrinkwrap.json`
+- `**/*.min.{js,css}`
 - `**/dist/**`
-- `**/__pycache__/**`, `**/.venv/**`, `**/site-packages/**`
-- `**/Pods/**`, `**/Carthage/**`
-- `**/.next/**`, `**/.nuxt/**`, `**/.gradle/**`, `**/.terraform/**`, …
+- `**/.next/**`
+- `**/.nuxt/**`
+- `**/.svelte-kit/**`
+- `**/.astro/**`
+- `**/.turbo/**`
+- `**/.angular/**`
+- `**/.parcel-cache/**`
+- `**/.docusaurus/**`
+- `**/vendor/**`
+- `**/.bundle/**`
+- `**/target/**`
+- `**/.gradle/**`
+- `**/__pycache__/**`
+- `**/.venv/**`
+- `**/venv/**`
+- `**/site-packages/**`
+- `**/*.egg-info/**`
+- `**/.tox/**`
+- `**/.mypy_cache/**`
+- `**/.pytest_cache/**`
+- `**/.ruff_cache/**`
+- `**/Pods/**`
+- `**/Carthage/**`
+- `**/.build/**`
+- `**/obj/**`
+- `**/.dart_tool/**`
+- `**/.terraform/**`
+- `**/.terraform.lock.hcl`
+- `**/.stack-work/**`
+- `**/coverage/lcov-report/**`
 
 `**/build/**` dan `**/bin/**` sengaja tidak dimasukkan karena proyek dapat menyimpan kode yang ditulis langsung di kedua direktori itu.
 

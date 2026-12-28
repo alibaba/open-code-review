@@ -6,12 +6,12 @@ sidebar:
 
 Lokasi default berkas konfigurasi adalah `~/.opencodereview/config.json`. Untuk deployment CLI dengan volume persisten, setel `OCR_HOME` ke path mount absolut, misalnya `/data/ocr`. Gunakan root penyimpanan yang sama untuk `ocr config`, `ocr review`, dan `ocr viewer` agar penampil sesi dapat membaca sesi yang tersimpan. Penyimpanan kustom tersedia melalui CLI.
 
-Perintah bawaan seperti `ocr review`, `ocr scan`, dan `ocr viewer` mendukung `OCR_HOME` untuk penyimpanan yang di-mount. Utilitas bantu PR GitHub mensyaratkan `OCR_HOME` kosong atau belum disetel. Untuk memakai penyimpanan kustom, jalankan `ocr review` secara langsung.
+Perintah bawaan seperti `ocr review`, `ocr scan`, dan `ocr viewer` mendukung `OCR_HOME` untuk penyimpanan yang di-mount. Utilitas bantu PR GitHub mensyaratkan `OCR_HOME` kosong atau belum disetel. Dengan penyimpanan kustom, `ocr review` meninjau perubahan lokal atau revisi eksplisit dan tidak menerima nomor PR.
 
 Ada tiga cara mengubah konfigurasi:
 
 - **TUI interaktif** — jalankan `ocr config provider` atau `ocr config model` dan ikuti petunjuk menu.
-- **Baris perintah** — gunakan `ocr config set <key> <value>`, cocok untuk skrip dan CI.
+- **Baris perintah** — gunakan `ocr config set <key> <value>` dan `ocr config unset <key>` untuk skrip dan CI.
 - **Penyuntingan manual (tidak disarankan)** — ubah berkas JSON langsung. Formatnya akan ditata ulang ketika `ocr config set` berikutnya menulis ke berkas.
 
 ## Mengonfigurasi model {#configuring-a-model}
@@ -272,6 +272,28 @@ ocr config set custom_providers.my-gateway.retry_codes 403,400
 ```
 
 Hanya kode status HTTP 4xx yang diterima. SDK sudah mencoba kembali `408`, `409`, dan `429`. Jika dibaca dari berkas konfigurasi, kode yang sudah ditangani ini diabaikan. Jika diberikan melalui `ocr config set`, OCR juga menampilkan peringatan dan tidak menyertakannya dalam nilai yang disimpan. Semua respons 5xx sudah dicoba kembali oleh SDK sehingga tidak dapat ditambahkan ke `retry_codes`.
+
+### Jumlah percobaan ulang {#retry-attempts}
+
+`max_retries` membatasi jumlah percobaan ulang setelah permintaan awal untuk setiap panggilan SDK, bukan untuk seluruh peninjauan. Gunakan bilangan bulat dari `0` hingga `10` (nilai bawaan `5`). Nilai `0` menonaktifkan percobaan ulang, sedangkan `1` mengizinkan satu percobaan ulang, sehingga totalnya paling banyak dua percobaan. Batas yang sama berlaku untuk kode status di `retry_codes`. Permintaan Responses melalui paket ChatGPT tidak pernah dicoba ulang, apa pun nilai pengaturan ini.
+
+Tetapkan batas untuk endpoint LLM lama, penyedia bawaan, atau penyedia kustom yang sudah dikonfigurasi:
+
+```bash
+ocr config set llm.max_retries 1
+ocr config set providers.openai.max_retries 1
+ocr config set custom_providers.my-gateway.max_retries 1
+```
+
+Untuk kembali menggunakan batas percobaan ulang bawaan OCR, hapus bidang yang tersimpan alih-alih menetapkan nilainya ke `5`. Pengaturan lain, termasuk model yang dipilih, tetap sama. Gunakan awalan `providers` untuk penyedia bawaan maupun kustom agar tidak menghapus seluruh entri secara tidak sengaja jika nama penyedia mengandung titik.
+
+```bash
+ocr config unset llm.max_retries
+ocr config unset providers.openai.max_retries
+ocr config unset providers.my-gateway.max_retries
+```
+
+Gunakan sintaks yang sama untuk menghapus `timeout_sec`, `retry_codes`, `extra_body`, atau `extra_headers`. Jika nilainya berupa objek atau daftar, perintah ini menghapus seluruh bidang, bukan satu elemen saja.
 
 ### Batas prompt {#prompt-limit}
 

@@ -178,9 +178,11 @@ Os dois subcomandos aceitam `--from main` como atalho para `--from main --to HEA
 |------|-------------------|----------|
 | [Agent Skill](../agent-skill/) | OCR | O agente invoca `ocr review`; o OCR conduz a revisão completa |
 | [Comando (Claude Code)](../claude-code/) | OCR | Slash command no Claude Code; o OCR conduz a revisão |
+| [Copilot CLI](../copilot-cli/) | OCR (modo nativo) ou Copilot (modo de delegação) | Execute revisões nativas ou delegadas no GitHub Copilot CLI |
 | **Modo de delegação** | Agente hospedeiro | O OCR fornece a estrutura; o agente conduz a revisão |
 
 ## Veja também {#see-also}
 
 - [Agent Skill](../agent-skill/): o OCR conduz a revisão completa em nome do agente.
 - [Comando (Claude Code)](../claude-code/): versão em slash command com correção automática.
+- [Copilot CLI](../copilot-cli/) — como instalar as skills de revisão do OCR no GitHub Copilot CLI.

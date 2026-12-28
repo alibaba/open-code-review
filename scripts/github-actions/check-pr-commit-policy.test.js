@@ -439,15 +439,16 @@ for (const initialState of ["fresh", "cleaned sparse"]) {
 test("workflow preserves trust boundaries and runs the exported policy", async () => {
   const workflow = fs.readFileSync(path.join(ROOT, ".github/workflows/pr-commit-policy.yml"), "utf8");
   assert.match(workflow, /pull_request_target:\n    branches: \[main\]/);
-  assert.match(workflow, /types: \[opened, synchronize, reopened, edited, ready_for_review\]/);
+  assert.match(workflow, /types: \[opened, synchronize, reopened, edited, ready_for_review, closed\]/);
   assert.match(workflow, /permissions:\n  contents: read\n  pull-requests: read\n/);
-  assert.match(workflow, /name: PR Commit Policy\n    runs-on: \[self-hosted, Linux, X64\]\n    timeout-minutes: 5/);
+  assert.match(workflow, /name: PR Commit Policy\n    if: github\.event\.action != 'closed'\n    runs-on: \[self-hosted, Linux, X64\]\n    timeout-minutes: 5/);
   assert.match(workflow, /container:\n      image: node:24\.22\.1\n      options: --cpus=1 --memory=1g\n/);
   assert.match(workflow, /ref: \$\{\{ github.sha \}\}/);
   assert.match(workflow, /persist-credentials: false/);
   assert.doesNotMatch(workflow, /^\s+sparse-checkout(?:-cone-mode)?:/m);
-  assert.match(workflow, /cancel-in-progress: true/);
-  assert.ok(!/\bwrite\b|\bsecrets\.|\bpaths(?:-ignore)?:|\bif:|\bcontinue-on-error:|\brun:|\buses:.*(?:cache|artifact)|pull_request\.(?:head|title|body)|--privileged|docker\.sock|\bvolumes:/.test(workflow));
+  assert.ok(workflow.includes("\nconcurrency:\n  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}\n  cancel-in-progress: true\n"));
+  const withoutCloseGuard = workflow.replace("    if: github.event.action != 'closed'\n", "");
+  assert.ok(!/\bwrite\b|\bsecrets\.|\bpaths(?:-ignore)?:|\bif:|\bcontinue-on-error:|\brun:|\buses:.*(?:cache|artifact)|pull_request\.(?:head|title|body)|--privileged|docker\.sock|\bvolumes:/.test(withoutCloseGuard));
   const script = workflow.split("          script: |\n")[1].trim();
   assert.ok(!script.includes("${{"));
   const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
@@ -461,7 +462,12 @@ test("workflow preserves trust boundaries and runs the exported policy", async (
   );
   assert.strictEqual(core.messages.info.length, 1);
   const contract = fs.readFileSync(path.join(ROOT, ".github/workflows/action-contract.yml"), "utf8");
-  assert.strictEqual((contract.match(/'\.github\/workflows\/pr-commit-policy.yml'/g) || []).length, 2);
+  const triggers = contract.split("\n  pull_request:\n");
+  assert.strictEqual(triggers.length, 2);
+  for (const trigger of triggers) {
+    assert.ok(trigger.includes("\n      - '.github/workflows/**'"),
+      "action-contract.yml: push and pull_request must both watch every workflow");
+  }
   const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8"));
   assert.ok(manifest.scripts["test:github-actions"].includes("node scripts/github-actions/check-pr-commit-policy.test.js"));
 });

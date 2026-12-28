@@ -74,7 +74,7 @@ Halaman detail menampilkan bagian-bagian berikut.
 
 | Jenis tugas | Kapan ditampilkan |
 |---|---|
-| `plan_task` | Tahap perencanaan dijalankan (berkas terbesar ≥ `PLAN_MODE_LINE_THRESHOLD`, atau minimal dua berkas dengan jumlah baris total ≥ `PLAN_MODE_GROUP_LINE_THRESHOLD`). |
+| `plan_task` | OCR menjalankan perencanaan untuk grup ini. Meskipun `--plan` digunakan, `plan_task` tidak muncul pada grup yang melewati tahap perencanaan. |
 | `main_task` | Tampil di setiap kelompok. Siklus utama peninjauan, dengan satu kali pemrosesan per putaran. |
 | `review_filter_task` | Penyaringan komentar setelah peninjauan dijalankan untuk kelompok ini. |
 | `memory_compression_task` | Zona aktif dan kompresi melampaui 60% atau 80% dari anggaran. |
@@ -168,9 +168,11 @@ Setiap baris dalam berkas JSONL adalah satu peristiwa.
 
 ```json
 {"type": "llm_request", "filePath": "src/foo.go", "taskType": "main_task", "request_no": 1, "messages": [{"role": "user", "content": "Review this diff…"}], "timestamp": "2026-06-02T10:15:23Z"}
-{"type": "llm_response", "filePath": "src/foo.go", "taskType": "main_task", "model": "claude-sonnet-4-6", "content": "Found 2 issues…", "duration_ms": 8421, "usage": {"prompt_tokens": 12450, "completion_tokens": 320}}
+{"type": "llm_response", "filePath": "src/foo.go", "taskType": "main_task", "request_no": 1, "model": "claude-sonnet-4-6", "content": "Found 2 issues…", "duration_ms": 8421, "usage": {"prompt_tokens": 12450, "completion_tokens": 320}}
 {"type": "tool_call", "filePath": "src/foo.go", "tool_name": "file_read", "arguments": "{\"file_path\":\"src/foo.go\",\"start_line\":1,\"end_line\":50}", "result": "File: src/foo.go (Total lines: 220)\nIS_TRUNCATED: false\nLINE_RANGE: 1-50\n1|package foo…", "ok": true, "duration_ms": 14}
 ```
+
+Penampil mencocokkan respons dengan permintaan berdasarkan `filePath`, `taskType`, dan `request_no`. Untuk respons lama tanpa `request_no`, penampil memilih permintaan tertunda terbaru dengan `filePath` dan `taskType` yang sama. Jika beberapa permintaan berlangsung bersamaan, hasil pencocokan bisa keliru.
 
 `filePath` menyimpan **kunci kelompok**, yaitu satu path untuk kelompok dengan satu berkas, atau path berkas yang diurutkan dan digabung dengan koma jika beberapa berkas ditinjau bersama.
 

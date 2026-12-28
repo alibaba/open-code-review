@@ -12,7 +12,7 @@ Görev şablonları, ortak tanımlardan araçları adlarıyla seçer. `task_temp
 
 `scan_template.json`, ana görev araçlarını bağımsız seçer; tam dosya taramasında fark bulunmadığından `file_read_diff` eklenmez. Eksik veya boş liste hiçbir araç seçmez; tüm kataloğu etkinleştirmez. Yinelenen adlar ilk görülme sırasıyla yalnızca bir kez eklenir. Bilinmeyen başvurular, yinelenen katalog girdileri ve geçersiz tanımlar görev kurulurken hata verir.
 
-Varsayılan fark incelemesi seçimleri:
+Plan sütunu yalnızca `--plan` ile inceleme planlaması etkinleştirildiğinde geçerlidir:
 
 | Araç | Plan | Ana görev | Amaç |
 | --- | --- | --- | --- |
@@ -213,6 +213,8 @@ Aynı değişiklik kümesindeki bir veya daha fazla **diğer** dosyanın farkın
 - query := "SELECT *"
 + query := "SELECT id"
 ```
+
+Kaynak satırı 2.048 baytı aştığında `file_read_diff`, diff önekini korur ve UTF-8 karakterlerini bölmeden satırın ilk 2.048 baytına kadar olan kısmını gösterir. Kısaltılan her satır `…[line truncated, N more bytes omitted]` ile biter. Satırların başı aynı olsa da atlanan kısımda değişiklikler olabilir. Araç, satır sayısını veya yanıtın toplam boyutunu sınırlamaz.
 
 Değişiklik kümesinde bulunmayan yol sessizce atlanmaz; `Error: diff not found for: <path>` ile belirtilir. Bulunan yolların farkları önce döndürülür. Başka farklar varsa `Diffs exist for: ...` ile listelenir; yanlış yazılmış yol düzeltilebilir. Hiç fark yoksa `file_read` önerilir. Boş `path_array`, `Error: no files found` döndürür.
 

@@ -2026,6 +2026,33 @@ function testContractsRunInDedicatedWorkflow() {
   );
 }
 
+function testClosedPullRequestsCancelChecks() {
+  const dir = path.dirname(CONTRACT_WORKFLOW_PATH);
+  for (const file of fs.readdirSync(dir).filter(name => /\.ya?ml$/.test(name))) {
+    const workflow = fs.readFileSync(path.join(dir, file), "utf8");
+    if (!/^  pull_request:$/m.test(workflow)) continue;
+
+    assert.match(workflow, /^  pull_request:\n(?:    branches:.*\n)?    types: \[opened, synchronize, reopened, closed\]$/m,
+      `${file}: listen for close without dropping the default PR events`);
+    const concurrency = workflow.split("\nconcurrency:\n")[1]?.split("\n\n")[0] || "";
+    assert.match(concurrency, /^  group: .*github\.event\.pull_request\.number/m, `${file}: scope cancellation to the PR`);
+    assert.match(concurrency, /^  cancel-in-progress: (true|\$\{\{ github\.event_name == 'pull_request' \}\})$/m,
+      `${file}: cancel the previous PR run`);
+    if (/^  push:$/m.test(workflow)) {
+      assert.match(concurrency, /^  group: .*github\.event_name/m, `${file}: keep merged PRs separate from pushes`);
+    }
+
+    const jobs = workflow.split("\njobs:\n")[1].split(/^  (?=[\w-]+:$)/m).slice(1);
+    assert.ok(jobs.length, `${file}: expected at least one job`);
+    for (const job of jobs) {
+      // A skipped dependency suppresses downstream jobs unless a status function overrides it.
+      if (/^    needs:/m.test(job) && !/^    if: .*\b(always|cancelled|failure|success)\(/m.test(job)) continue;
+      assert.match(job, /^    if: github\.event\.action != 'closed'$/m,
+        `${file}: ${job.split("\n")[0]} must not start on close`);
+    }
+  }
+}
+
 function testExampleReadmeDocumentsTimeoutAndVersionContracts() {
   assert.match(
     EXAMPLE_README_TEXT,
@@ -2088,9 +2115,12 @@ function testPublishBeforePropagatingReviewExit() {
 
 function testFullReviewOnPush() {
   const workflow = fs.readFileSync(path.join(ROOT, ".github/workflows/ocr-review.yml"), "utf8");
-  assert.match(workflow, /^  pull_request_target:\s*\n    types: \[opened, synchronize\]$/m);
-  assert.match(workflow, /^  group: \$\{\{ github\.workflow \}\}-\$\{\{ github\.event\.pull_request\.number \|\| github\.ref \}\}$/m);
-  assert.match(workflow, /^  cancel-in-progress: true$/m);
+  assert.match(workflow, /^  pull_request_target:\s*\n    types: \[opened, synchronize, closed\]$/m);
+  assert.ok(workflow.includes("\nconcurrency:\n" +
+    "  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}\n" +
+    "  cancel-in-progress: true\n"), "cancellation must be scoped to the PR at workflow level");
+  assert.match(workflow, /^  code-review:\n    if: github\.event_name == 'pull_request_target' && github\.event\.action != 'closed'$/m,
+    "closing a PR must not start OCR");
   assert.match(workflow, /^          head_sha: \$\{\{ github\.event\.pull_request\.head\.sha \}\}$/m);
   assert.doesNotMatch(workflow + "\n" + ACTION_TEXT, /^\s+ref:.*(?:pull_request\.head|head_sha|refs\/pull)/im,
     "the action must not check out the contributor's head");
@@ -2196,6 +2226,7 @@ const TESTS = [
   ["required action steps and env contracts are present", testRequiredStepTopologyAndEnvironmentContracts],
   ["every action-owned ocr invocation disables CLI self-update", testActionOcrInvocationsDisableSelfUpdate],
   ["GitHub Actions contracts run in a dedicated workflow", testContractsRunInDedicatedWorkflow],
+  ["closing a pull request cancels its checks without starting jobs", testClosedPullRequestsCancelChecks],
   ["GitHub Actions README documents timeout and version contracts", testExampleReadmeDocumentsTimeoutAndVersionContracts],
   ["pr_number is an optional, documented input", testPrNumberInputIsOptionalAndDocumented],
   ["the PR number resolves input, then payload, then workflow_run", testPrNumberResolutionOrder],

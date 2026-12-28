@@ -1,5 +1,8 @@
 {
   "id": "v1",
+  "judge_model": "Qwen3.8-27B (Dense)",
+  "judge_prompt": "default",
+  "judge_parameters": "default",
   "references": 1505,
   "defaultSource": null,
   "rows": [

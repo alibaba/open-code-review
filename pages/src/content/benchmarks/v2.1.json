@@ -1,5 +1,8 @@
 {
   "id": "v2.1",
+  "judge_model": "Claude Sonnet 5.5",
+  "judge_prompt": "default",
+  "judge_parameters": "default",
   "references": 863,
   "defaultSource": {"source": "OpenCodeReview", "source_version": "v1.14.6"},
   "rows": [

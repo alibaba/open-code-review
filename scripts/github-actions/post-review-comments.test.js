@@ -225,8 +225,9 @@ function makeGithub(opts = {}) {
       pulls: {
         get: async (params) => {
           getPullCalls.push(params);
-          if (opts.getHeadSha) return { data: { head: { sha: opts.getHeadSha(ops) } } };
-          return { data: { head: { sha: opts.headSha || DEFAULT_HEAD_SHA } } };
+          const sha = opts.getHeadSha ? opts.getHeadSha(ops) : opts.headSha || DEFAULT_HEAD_SHA;
+          const state = opts.getPrState ? opts.getPrState(ops) : "open";
+          return { data: { state, head: { sha } } };
         },
         createReview: async (params) => {
           createReviewCalls.push(params);
@@ -1265,6 +1266,48 @@ async function testSupersededRunsStopPublishing() {
     const stale = await run({ result: report, stderr: "review error", opts: inclusivePosting, githubOpts: { headSha: nextHead } });
     assert.deepStrictEqual(stale.github.ops, [], "a superseded run cannot create the first summary either");
   }
+}
+
+async function testClosedPullRequestsStopPublishing() {
+  const result = { comments: makeComments(2) };
+  const existingSummary = [{ id: 42, body: SUMMARY_MARKER, user: { login: "github-actions[bot]" } }];
+  for (const report of [result, { comments: [] }, "malformed"]) {
+    for (const summary of [[], existingSummary]) {
+      const { github, outputs } = await run({
+        result: report, stderr: "review error", opts: inclusivePosting,
+        githubOpts: { existingSummary: summary, getPrState: () => "closed" },
+      });
+      assert.deepStrictEqual(github.ops, [], "a closed PR with an unchanged head must receive no writes");
+      assert.strictEqual(outputs.publication_stop_reason, "pr_closed");
+      assert.strictEqual(outputs.summary_comment_url, "");
+    }
+  }
+
+  const getPrState = ops => ops.length ? "closed" : "open";
+  const anchored = await run({ result, opts: inclusivePosting, githubOpts: { getPrState } });
+  assert.deepStrictEqual(anchored.github.ops.map(op => op.type), ["createComment"], "stop after creating the summary anchor");
+  assert.strictEqual(anchored.outputs.publication_stop_reason, "pr_closed");
+
+  const partial = await run({
+    result, opts: { ...inclusivePosting, reviewCommentBatchSize: 1 },
+    githubOpts: { existingSummary, getPrState },
+  });
+  assert.deepStrictEqual(partial.github.ops.map(op => op.type), ["createReview"]);
+  assert.strictEqual(partial.outputs.publication_stop_reason, "pr_closed");
+  assert.strictEqual(partial.outputs.comments_inline, "1");
+  assert.strictEqual(partial.outputs.batches_attempted, "1");
+  assert.strictEqual(partial.outputs.batches_total, "2");
+
+  const late = await run({ result, opts: inclusivePosting, githubOpts: { existingSummary, getPrState } });
+  assert.deepStrictEqual(late.github.ops.map(op => op.type), ["createReview"], "do not finalize the sticky summary");
+  assert.strictEqual(late.outputs.publication_stop_reason, "pr_closed");
+
+  const retry = await run({
+    result, opts: inclusivePosting,
+    githubOpts: { existingSummary, getPrState, bulkErrorSpec: { message: "Validation failed", status: 422 } },
+  });
+  assert.deepStrictEqual(retry.github.ops.map(op => op.type), ["createReview"], "do not retry individual comments");
+  assert.strictEqual(retry.outputs.publication_stop_reason, "pr_closed");
 }
 
 async function testUnverifiedHeadKeepsPartialCounts() {
@@ -3039,6 +3082,7 @@ async function main() {
   await testInclusiveIoUUsesIndividualCurrentOcrComments();
   await testIncompleteInlineHistoryIsReported();
   await testSupersededRunsStopPublishing();
+  await testClosedPullRequestsStopPublishing();
   await testUnverifiedHeadKeepsPartialCounts();
   await testCleanSummaryUsesValidatedManifestHead();
   // Idempotency

@@ -6,12 +6,12 @@ sidebar:
 
 기본 설정 파일은 `~/.opencodereview/config.json`에 있습니다. CLI에서 영구 볼륨을 사용하려면 `OCR_HOME`에 마운트 지점의 절대 경로(예: `/data/ocr`)를 지정하세요. `ocr config`, `ocr review`, `ocr viewer`가 같은 저장 디렉터리를 사용하면 뷰어에서 저장된 세션을 읽을 수 있습니다. 저장 위치 변경은 CLI에서 지원합니다.
 
-`ocr review`, `ocr scan`, `ocr viewer` 등의 기본 CLI 명령은 `OCR_HOME`으로 마운트된 저장소를 사용할 수 있습니다. GitHub PR 도우미를 사용하려면 `OCR_HOME`을 설정하지 않거나 비워 두세요. 사용자 지정 저장소가 필요하면 `ocr review`를 직접 실행하세요.
+`ocr review`, `ocr scan`, `ocr viewer` 등의 기본 CLI 명령은 `OCR_HOME`으로 마운트된 저장소를 사용할 수 있습니다. GitHub PR 도우미를 사용하려면 `OCR_HOME`을 설정하지 않거나 비워 두세요. 사용자 지정 저장소에서 `ocr review`는 로컬 변경 사항이나 명시적인 리비전을 검토하며 PR 번호는 받지 않습니다.
 
 설정 파일을 편집하는 방법은 세 가지입니다.
 
 - **대화형 TUI** — `ocr config provider` / `ocr config model`. 메뉴가 안내합니다.
-- **커맨드라인** — `ocr config set <key> <value>`. 스크립트와 CI에 적합합니다.
+- **커맨드라인** — `ocr config set <key> <value>`와 `ocr config unset <key>`. 스크립트와 CI에 적합합니다.
 - **직접 편집(권장하지 않음)** — JSON 파일을 직접 수정합니다(다음 `ocr config set` 기록 때 다시 포맷됩니다).
 
 ## 모델 설정 {#configuring-a-model}
@@ -312,6 +312,35 @@ ocr config set custom_providers.my-gateway.retry_codes 403,400
 ```
 
 4xx HTTP 상태 코드만 허용됩니다. `408`, `409`, `429`는 SDK가 이미 재시도합니다. 설정 파일에서 읽을 때 이런 중복 코드는 무시되며, `ocr config set`으로 전달하면 OCR이 경고를 출력하고 저장 값에서 제외합니다. 5xx 응답은 모두 SDK가 이미 재시도하므로 `retry_codes`에 추가할 수 없습니다.
+
+### 재시도 횟수 {#retry-attempts}
+
+`max_retries`는 전체 리뷰가 아니라 각 SDK 호출에서 최초 요청 이후의 재시도 횟수를 제한합니다.
+`0`부터 `10`까지의 정수를 지정하며 기본값은 `5`입니다. `0`은 재시도를 비활성화하고,
+`1`은 한 번만 재시도하므로 최초 요청을 포함해 최대 두 번 시도합니다.
+`retry_codes`에 지정한 상태 코드에도 같은 제한이 적용됩니다. ChatGPT 요금제로 보내는
+Responses 요청은 이 설정과 관계없이 재시도하지 않습니다.
+
+기존 LLM 엔드포인트, 내장 프로바이더 또는 이미 설정한 커스텀 프로바이더에 상한을 지정할 수 있습니다:
+
+```bash
+ocr config set llm.max_retries 1
+ocr config set providers.openai.max_retries 1
+ocr config set custom_providers.my-gateway.max_retries 1
+```
+
+재시도 횟수 상한에 OCR의 기본값을 다시 적용하려면 `5`로 고정하지 말고 저장된 필드를 삭제하세요.
+선택한 모델을 비롯한 다른 설정은 그대로 유지됩니다. 내장 프로바이더와 커스텀 프로바이더 모두
+`providers`를 사용하면 이름에 점이 있어도 항목 전체를 실수로 삭제하는 일을 피할 수 있습니다.
+
+```bash
+ocr config unset llm.max_retries
+ocr config unset providers.openai.max_retries
+ocr config unset providers.my-gateway.max_retries
+```
+
+같은 구문으로 `timeout_sec`, `retry_codes`, `extra_body`, `extra_headers`도 삭제할 수 있습니다.
+맵이나 목록의 경우 개별 요소가 아니라 필드 전체가 삭제됩니다.
 
 ### 프롬프트 상한 {#prompt-limit}
 

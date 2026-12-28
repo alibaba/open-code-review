@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 
@@ -133,8 +134,8 @@ func TestSkippedTelemetrySeparatesSnapshotAndTokenLimits(t *testing.T) {
 	t.Fatal("missing review.skipped event")
 }
 
-func TestRunPipelineSpansDoNotParentToDiffParse(t *testing.T) {
-	recorder := setupRecordingTelemetry(t)
+func newTraceParentAgent(t *testing.T, client llm.LLMClient) *Agent {
+	t.Helper()
 	repoDir := initTraceParentRepo(t)
 	setTestHome(t, t.TempDir())
 
@@ -151,7 +152,7 @@ func TestRunPipelineSpansDoNotParentToDiffParse(t *testing.T) {
 		From:       "main",
 		To:         "feature",
 		ReviewMode: session.ReviewModeRange,
-		LLMClient:  manifestFlowClient{},
+		LLMClient:  client,
 		Model:      "fake",
 		Session:    sh,
 		Template: template.Template{
@@ -170,6 +171,41 @@ func TestRunPipelineSpansDoNotParentToDiffParse(t *testing.T) {
 		}},
 	})
 	a.currentDate = "2026-07-26 12:00"
+	return a
+}
+
+type taskTypeProbe struct {
+	llm.LLMClient
+	mu   sync.Mutex
+	seen []telemetry.TaskType
+}
+
+func (probe *taskTypeProbe) CompletionsWithCtx(ctx context.Context, request llm.ChatRequest) (*llm.ChatResponse, error) {
+	probe.mu.Lock()
+	probe.seen = append(probe.seen, telemetry.TaskTypeFromContext(ctx))
+	probe.mu.Unlock()
+	return probe.LLMClient.CompletionsWithCtx(ctx, request)
+}
+
+// Tool metrics take their task type from the same context as these requests.
+func TestReviewRunLabelsItsWorkAsReview(t *testing.T) {
+	probe := &taskTypeProbe{LLMClient: manifestFlowClient{}}
+	if _, err := newTraceParentAgent(t, probe).Run(context.Background()); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if len(probe.seen) == 0 {
+		t.Fatal("expected the review to make LLM requests")
+	}
+	for _, taskType := range probe.seen {
+		if taskType != telemetry.TaskTypeReview {
+			t.Fatalf("review work carries task types %v, want only %q", probe.seen, telemetry.TaskTypeReview)
+		}
+	}
+}
+
+func TestRunPipelineSpansDoNotParentToDiffParse(t *testing.T) {
+	recorder := setupRecordingTelemetry(t)
+	a := newTraceParentAgent(t, manifestFlowClient{})
 
 	// Mirror the review command's root span.
 	runCtx, runSpan := telemetry.StartSpan(context.Background(), "review.run")

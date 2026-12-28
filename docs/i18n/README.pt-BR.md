@@ -32,6 +32,7 @@
   <a href="#supported-platforms"><img alt="Linux" src="https://img.shields.io/badge/Linux-supported-blue.svg" /></a>
   <a href="#supported-agents"><img alt="Claude Code" src="https://img.shields.io/badge/Claude_Code-supported-blueviolet.svg" /></a>
   <a href="#supported-agents"><img alt="Codex" src="https://img.shields.io/badge/Codex-supported-blueviolet.svg" /></a>
+  <a href="#supported-agents"><img alt="Copilot CLI" src="https://img.shields.io/badge/Copilot_CLI-supported-blueviolet.svg" /></a>
   <a href="#supported-agents"><img alt="Cursor" src="https://img.shields.io/badge/Cursor-supported-blueviolet.svg" /></a>
   <a href="#supported-agents"><img alt="Kimi Code" src="https://img.shields.io/badge/Kimi_Code-supported-blueviolet.svg" /></a>
 </p>
@@ -56,6 +57,8 @@ Visite o [site oficial](https://open-codereview.ai) para mais detalhes.
 > Aprimoramos continuamente o Open Code Review com base no desempenho da ferramenta no conjunto de avaliação e nas revisões de código que dezenas de milhares de desenvolvedores realizam na Alibaba. Buscamos equilibrar a qualidade das revisões, o consumo de tokens e o tempo de revisão para tornar a ferramenta prática no uso diário em larga escala.
 
 Usamos o [AACR-Bench](https://open-codereview.ai/benchmark) para avaliar a qualidade da revisão de código em pull requests reais de projetos de código aberto em várias linguagens de programação. O conjunto de dados reúne comentários de revisão escritos por desenvolvedores e comentários gerados por diferentes modelos de IA. Os comentários de ambas as fontes passam por uma etapa de limpeza, e engenheiros seniores fazem a validação cruzada das anotações de defeitos.
+
+No AACR-Bench v2.1, usamos **Claude Sonnet 5.5** como modelo avaliador, com o prompt e os parâmetros padrão fornecidos pelo AACR-Bench. Consulte a [classificação](https://open-codereview.ai/benchmark) para ver os detalhes da avaliação de cada versão.
 
 <a href="https://huggingface.co/datasets/Alibaba-Aone/aacr-bench"><img src="https://huggingface.co/favicon.ico" alt="Hugging Face" width="20" height="20" /> Explore o conjunto de dados AACR-Bench no Hugging Face</a>.
 
@@ -114,7 +117,7 @@ Os pontos fortes do agente ficam concentrados onde mais importam, nas decisões 
 
 ### Agent Skills
 
-Use as skills no Claude Code, Codex, Cursor, Google Antigravity, Kimi Code ou em outro agente que suporte Agent Skills e consiga executar comandos locais. Os dois modos exigem **Git >= 2.41** e a **CLI `ocr`**; apenas o modo nativo exige um provedor de modelo para o OCR.
+Use as skills no Claude Code, Codex, Copilot CLI, Cursor, Google Antigravity, Kimi Code ou em outro agente que suporte Agent Skills e consiga executar comandos locais. Os dois modos exigem **Git >= 2.41** e a **CLI `ocr`**; apenas o modo nativo exige um provedor de modelo para o OCR.
 
 #### 1. Instale as Skills
 
@@ -206,6 +209,8 @@ ocr delegate preview
 ocr delegate rule src/main.go src/handler.go
 ```
 
+`ocr session list` armazena em cache as sessões concluídas. Nem toda alteração invalida o cache. Se você editar apenas o meio de um arquivo de log grande sem alterar o identificador do arquivo, o tamanho, as marcas de tempo nem os trechos verificados no início e no fim, a lista poderá exibir um resumo desatualizado. Exclua `.ocr-list-v1.cache` do diretório de sessões do repositório para recriar o cache na próxima vez que listar as sessões.
+
 ## Documentação
 
 A documentação completa está em **[open-codereview.ai/docs](https://open-codereview.ai/docs)**:
@@ -219,9 +224,11 @@ A documentação completa está em **[open-codereview.ai/docs](https://open-code
 - Integrações com agentes de código: escolha a plataforma que você usa
   - [Claude Code](../../plugins/open-code-review/README.md#claude-code): instale um plugin com slash commands de revisão
   - [Codex](../../plugins/open-code-review/README.md#codex): instale um plugin com skills de revisão invocáveis
+  - [Copilot CLI](../../plugins/open-code-review/README.md#copilot-cli): instale um plugin com skills de revisão nativa e delegada
   - [Cursor](../../plugins/open-code-review/README.md#cursor): instale um plugin com skills de revisão portáveis
   - [Google Antigravity](../../plugins/open-code-review/README.md#google-antigravity): instale um plugin com skills de revisão nativa e delegada
   - [Kimi Code](../../plugins/open-code-review/README.md#kimi-code): instale um plugin com slash commands e skills de revisão
+  - [MiniMax Code](../../plugins/open-code-review/README.md#minimax-code): instale as skills de revisão no MiniMax Code
   - [OpenCode](../../plugins/open-code-review/opencode/README.md): instale ferramentas de revisão nativas e slash commands
   - [QCA Forward](../../plugins/open-code-review/qca/README.md): execute o modo de delegação com o modelo hospedeiro do QCA e um template pronto para publicar
   - [Agentes compatíveis com Skills](https://open-codereview.ai/docs/agent-skill): instale a skill de agente portável

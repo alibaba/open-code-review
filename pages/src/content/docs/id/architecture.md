@@ -14,7 +14,7 @@ flowchart TD
     B["<b>bootstrap</b><br/><span style='font-size:0.85em'>Resolve LLM endpoint (config → env → rc files)<br/>Load template, tool registry, system rules</span>"]
     C["<b>diff provider</b><br/><span style='font-size:0.85em'>git diff / ls-files / show — produce []model.Diff<br/>Modes: Workspace · Commit · Range</span>"]
     D["<b>filter & rules</b><br/><span style='font-size:0.85em'>6-gate filter (selection.go) — drop binaries, secret paths,<br/>excluded paths, unsupported extensions. Pick rule per file.</span>"]
-    D2["<b>semantic grouping</b><br/><span style='font-size:0.85em'>One LLM call over file metadata — bundle related<br/>files into groups (max 10 files each)</span>"]
+    D2["<b>Pengelompokan berkas</b><br/><span style='font-size:0.85em'>Pengelompokan lokal dengan saran LLM bila perlu<br/>Maksimal 10 berkas per kelompok</span>"]
     E["<b>subtask dispatch</b><br/><span style='font-size:0.85em'>For every group in parallel (concurrency=N):<br/>Plan phase (optional) → Main loop × rounds → Comments</span>"]
     F["<b>output writer</b><br/><span style='font-size:0.85em'>Synchronous line-resolution & review-filter; renders text<br/>or JSON depending on --format / --audience.</span>"]
 
@@ -66,17 +66,17 @@ Jalankan `ocr review --preview` untuk melihat seluruh hasil penyaringan tanpa me
 
 ## Pengelompokan berkas berdasarkan keterkaitan {#semantic-file-grouping}
 
-OCR **tidak** langsung meninjau setiap berkas yang lolos penyaringan secara terpisah. Sebelum mengirim tugas, `groupDiffs` (di [`grouping.go`](https://github.com/alibaba/open-code-review/blob/main/internal/agent/grouping.go)) memanggil LLM sekali untuk `GROUPING_TASK` dan hanya mengirim *metadata* berkas berupa path, status (`ADDED` / `MODIFIED` / `DELETED` / `RENAMED`), serta jumlah baris yang ditambah dan dihapus. Isi diff tidak dikirim. Model mengembalikan array JSON berisi objek `{label, files}`. Setiap kelompok ditinjau dalam satu percakapan bersama agar agen dapat memahami perubahan yang saling terkait, misalnya handler, layanan, dan pengujian, atau perubahan nama beserta lokasi pemanggilannya.
+`groupDiffs` langsung mengirim satu berkas untuk ditinjau. Untuk dua berkas atau lebih, OCR menggunakan path dan isi diff untuk mengenali pasangan implementasi dan pengujian, pasangan header dan kode sumber, referensi berkas eksplisit, serta pengenal yang berubah di beberapa berkas.
 
-Tiga mekanisme berikut menjaga ukuran dan cakupan kelompok:
+Secara default, OCR mengelompokkan dua atau tiga berkas secara lokal. Jika jumlah baris yang ditambahkan dan dihapus kurang dari 200, berkas biasanya ditinjau bersama. Mulai dari 200 baris, berkas yang berkaitan erat tetap dikelompokkan dan sisanya ditinjau secara terpisah. Jika ada setidaknya empat berkas dan pengelompokannya belum jelas, `GROUPING_TASK` dapat mengirim satu permintaan berisi daftar lengkap berkas bernomor dan petunjuk perubahan opsional, tanpa isi patch.
 
-| Batas atau pemeriksaan | Dampak |
-|---|---|
-| `maxFilesPerGroup = 10` | Kelompok yang terlalu besar dipecah menjadi kelompok berisi maksimal 10 berkas. |
-| Anggaran token | Jika total diff kelompok melebihi batas prompt, setiap berkas kembali ditempatkan dalam kelompoknya sendiri. |
-| Cakupan | Setiap berkas yang tidak dimasukkan model ke kelompok mana pun mendapatkan kelompok tersendiri. |
+Model memanggil `submit_review_groups` sekali untuk mengusulkan kumpulan berkas yang saling berkaitan. OCR menentukan kelompok akhir secara lokal. Misalnya, dua usulan dapat memasangkan definisi API yang sama dengan dua pemanggil yang berbeda. Setiap pasangan berkas hanya dihitung sekali meskipun muncul dalam beberapa usulan. Jika permintaan gagal, OCR menjalankan algoritme yang sama tanpa usulan model.
 
-Pengelompokan adalah optimasi yang dijalankan jika memungkinkan. Peninjauan tetap berjalan meski respons gagal, kosong, atau tidak dapat diurai. OCR mencatat peringatan dan kembali mengirim satu berkas per kelompok seperti sebelumnya. Hasil pengelompokan juga muncul dalam keluaran JSON.
+Jika pengelompokan belum jelas, OCR mengutamakan pasangan kode sumber dan pengujian serta pasangan header dan implementasi, lalu referensi langsung dan kemungkinan hubungan antara deklarasi dan pemanggilan yang berubah. Untuk menggabungkan dua kelompok, setiap pasangan berkas dari kedua kelompok yang berbeda harus memiliki bukti hubungan langsung atau muncul bersama dalam satu usulan. Dua pemanggil API yang sama tidak harus ditinjau bersama.
+
+Jika jumlah baris yang berubah di masing-masing kelompok mencapai `GROUPING_BUNDLE_LINE_THRESHOLD` (default 200 baris), OCR juga harus menemukan setidaknya satu hubungan langsung secara lokal. `groupingAnalysis.validate` memeriksa batas 10 berkas per kelompok dan anggaran token untuk prompt setelah dirender. Keluaran JSON CLI menunjukkan kelompok akhir.
+
+Hanya satu kelompok yang bertanggung jawab meninjau setiap berkas. Berdasarkan hubungan antarkelompok yang terdeteksi secara lokal, OCR dapat menyertakan hingga dua berkas dari kelompok lain sebagai konteks hanya-baca. Bagian ini dibatasi hingga 800 token dan tidak boleh melebihi 10% dari anggaran prompt. Untuk patch yang terlalu besar, OCR hanya menyertakan path, bukan potongan diff. Jika anggaran tidak cukup, tahap perencanaan dan peninjauan utama menghapus bagian ini sebelum menghapus panduan rencana atau melewatkan peninjauan. Komentar yang dikirim melalui `code_comment` atau dipindahkan ke berkas lain hanya boleh ditujukan ke berkas yang menjadi tanggung jawab kelompok tersebut.
 
 ## Subtugas per kelompok — perencanaan dan peninjauan utama {#per-group-subtask-plan-main}
 
@@ -86,17 +86,7 @@ Satu subtugas memiliki hingga **dua tahap**:
 
 ### Tahap 1 — Perencanaan (opsional) {#phase-1-plan-optional}
 
-`Template.PlanRequired` menentukan apakah tahap perencanaan diperlukan berdasarkan dua ambang:
-
-```go
-// PLAN_MODE_LINE_THRESHOLD = 50, PLAN_MODE_GROUP_LINE_THRESHOLD = 100
-if maxFileChanged >= PlanModeLineThreshold           { plan }  // one big rewrite
-if fileCount >= 2 && total >= PlanModeGroupLineThreshold { plan }  // several moderate files
-```
-
-Ambang per berkas berlaku jika satu berkas mengalami banyak perubahan. Ambang kelompok berlaku jika beberapa berkas dengan perubahan sedang secara keseluruhan perlu ditinjau dengan panduan terstruktur. Ambang kelompok sengaja dibuat lebih tinggi agar kelompok yang berisi beberapa berkas tidak selalu melalui tahap perencanaan.
-
-Untuk perubahan kecil, perencanaan hanya menambah waktu. OCR melewatinya tanpa pemberitahuan dan langsung menjalankan loop utama. Untuk perubahan lain, OCR melakukan **satu kali** pemanggilan LLM untuk `PLAN_TASK`. OCR tidak mengirim bidang `Tools` sehingga model tidak bisa memanggil alat pada tahap ini. Daftar alat hanya baca (`code_search`, `file_read`, `file_read_diff`, `file_find`, dipilih oleh `PLAN_TASK.tool_references` di `task_template.json`) disisipkan sebagai teks biasa melalui placeholder `{{plan_tools}}` dengan `formatToolDefs`. Dengan demikian, model tahu alat apa yang tersedia nanti. Model menghasilkan daftar periksa yang mengisi `{{plan_guidance}}` dalam prompt utama.
+Secara default, perencanaan peninjauan dinonaktifkan. Dengan `ocr review --plan`, OCR menentukan apakah setiap grup memerlukan perencanaan. Opsi ini hanya berlaku untuk peninjauan kali ini.
 
 ### Tahap 2 — Loop utama {#phase-2-main-loop}
 
@@ -196,7 +186,7 @@ if countMessagesTokens(messages) > tokenLimit {
 
 Pemeriksaan ini menangkap diff berukuran sangat besar, seperti lockfile yang dihasilkan otomatis atau refaktor yang menyentuh ribuan baris, sebelum menghabiskan satu permintaan. Kelompok yang dilewati dilaporkan melalui peringatan nonfatal di stdout dan ditambahkan ke array `warnings` dalam JSON.
 
-Pemeriksaan kedua berjalan di `selectFiles`. Jika diff saja melampaui 80% dari `MAX_TOKENS`, berkas disaring sebelum pengelompokan dan pengiriman tugas serta dilaporkan sebagai `too_large`. Pemeriksaan ketiga berjalan di dalam pengelompokan melalui `enforceGroupTokenBudget`.
+Pemeriksaan kedua berjalan di `selectFiles`. Jika diff saja melampaui 80% dari `MAX_TOKENS`, berkas disaring sebelum pengelompokan dan pengiriman tugas serta dilaporkan sebagai `too_large`. Pemeriksaan ketiga berjalan di dalam pengelompokan melalui `groupingAnalysis.validate`.
 
 ## Templat dan placeholder {#the-template-placeholders}
 
@@ -204,7 +194,7 @@ Pemeriksaan kedua berjalan di `selectFiles`. Jika diff saja melampaui 80% dari `
 
 | Kunci | Kegunaan |
 |---|---|
-| `GROUPING_TASK` | Mengelompokkan berkas yang berubah berdasarkan keterkaitan semantik. |
+| `GROUPING_TASK` | Mengusulkan hubungan antarberkas yang berubah. |
 | `PLAN_TASK` | Menghasilkan daftar periksa pada tahap perencanaan. |
 | `MAIN_TASK` | Menjalankan loop peninjauan utama yang memanggil `code_comment`. |
 | `MEMORY_COMPRESSION_TASK` | Merangkum zona kompresi. |
@@ -217,13 +207,14 @@ Setiap prompt berupa daftar referensi `{role, prompt_file}` yang menunjuk ke ber
 |---|---|
 | `{{system_rule}}` | Isi aturan yang ditentukan menggunakan empat lapisan prioritas, digabung dari aturan semua berkas dalam kelompok. |
 | `{{change_files}}` | Status dan path setiap berkas yang berubah dalam pull request *di luar* kelompok ini. |
+| `{{related_changes}}` | Konteks hanya-baca opsional dari kelompok lain, di luar sasaran peninjauan. |
 | `{{diffs}}` | Diff dalam kelompok, satu elemen XML per berkas. |
 | `{{plan_guidance}}` | Keluaran tahap perencanaan. Placeholder dihapus jika perencanaan dilewati atau pada putaran ke-2 dan seterusnya. |
 | `{{confirmed_comments}}` | Temuan yang telah dikonfirmasi pada putaran sebelumnya (kosong pada putaran pertama). |
 | `{{plan_tools}}` | Definisi alat tahap perencanaan sebagai teks biasa (dibuat oleh `formatToolDefs`), digunakan dalam prompt sistem `PLAN_TASK`. |
 | `{{requirement_background}}` | Konteks yang berlaku dari `--background` atau `--background-file` (berkas didahulukan). |
 | `{{current_system_date_time}}` | Waktu lokal saat eksekusi, berformat `YYYY-MM-DD HH:MM` (tanpa detik atau zona waktu). |
-| `{{file_list}}` | Khusus pengelompokan: metadata berkas yang mencakup path, status, dan jumlah `+/-`. |
+| `{{file_list}}` | Path bernomor, status, jumlah baris `+/-`, serta petunjuk opsional tentang hubungan, nama simbol dan kunci konfigurasi tanpa nilainya. |
 | `{{context}}` | Khusus kompresi: pesan dalam XML yang perlu dirangkum. |
 | `{{path}}` | Kunci kelompok (path yang diurutkan dan dipisahkan dengan koma), dipakai oleh `REVIEW_FILTER_TASK`. |
 | `{{comments}}` | Kumpulan komentar (JSON), dipakai oleh `REVIEW_FILTER_TASK`. |
@@ -254,7 +245,7 @@ Beberapa keputusan sengaja diserahkan kepada pengguna:
 
 - **Penentuan endpoint tidak memiliki cadangan.** Jika konfigurasi, variabel lingkungan, dan berkas rc tidak menentukan kombinasi lengkap `(URL, token, model)`, OCR berhenti dengan kode keluar selain nol. OCR tidak menebak nilai yang hilang.
 - **Kegagalan subagen ditangani secara terpisah tanpa percobaan ulang.** Jika satu kelompok gagal, OCR mencatat peringatan dan kelompok lainnya tetap diproses. Jika percobaan ulang diperlukan, atur di alur pemrosesan CI yang menjalankan OCR.
-- **Penalaran lintas berkas dibatasi pada satu kelompok.** Berkas dalam kelompok semantik yang sama berbagi satu percakapan LLM, sehingga agen dapat menalar hubungan antarkeduanya secara langsung. Berkas di kelompok *lain* hanya dapat diakses melalui `file_read_diff` / `code_search`, di luar konteks bersama. Temuan di berkas tersebut tidak dapat dijadikan sasaran komentar. Prompt `main_task` mengarahkan model untuk memakai alat konteks hanya untuk memahami perubahan dan mengabaikan masalah yang ditemukan di luar diff yang diberikan.
+- **Komentar terbatas pada berkas dalam kelompok.** Berkas dalam satu kelompok berbagi satu percakapan LLM. Agen dapat menggunakan konteks hanya-baca dari kelompok lain atau memeriksa berkas melalui `file_read_diff` dan `code_search`. Keduanya tidak mengubah berkas mana yang boleh dikomentari oleh kelompok tersebut.
 
 Keputusan ini membuat alur **deterministik untuk setiap kelompok** dan biaya tetap dapat diperkirakan.
 

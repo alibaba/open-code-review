@@ -12,7 +12,7 @@ Templat tugas mengambil alat berdasarkan nama dari kumpulan definisi bersama. Di
 
 `scan_template.json` memilih alat tugas utamanya sendiri. `file_read_diff` tidak disertakan karena pemindaian seluruh berkas tidak memiliki diff. Daftar yang tidak ditetapkan atau kosong berarti tidak ada alat yang dipilih. Seluruh katalog tidak pernah diaktifkan dengan cara ini. Nama yang berulang dalam kedua daftar hanya disertakan sekali, berdasarkan kemunculan pertamanya di array. Referensi yang tidak dikenal, entri katalog duplikat, dan definisi yang tidak valid menyebabkan tahap penyiapan tugas gagal.
 
-Pilihan default untuk peninjauan diff:
+Kolom Perencanaan hanya berlaku jika perencanaan peninjauan diaktifkan dengan `--plan`:
 
 | Alat | Perencanaan | Utama | Kegunaan |
 | ---------------- | ---- | ---- | --------------------------------------------------------- |
@@ -211,6 +211,8 @@ Membaca diff dari satu atau beberapa berkas _lain_ dalam kumpulan perubahan yang
 - query := "SELECT *"
 + query := "SELECT id"
 ```
+
+Untuk baris kode sumber yang melebihi 2.048 byte, `file_read_diff` mempertahankan awalan diff dan hingga 2.048 byte teks tanpa memotong karakter UTF-8. Setiap baris yang dipersingkat diakhiri dengan `…[line truncated, N more bytes omitted]`. Awalan yang sama bisa menyembunyikan perubahan pada bagian yang dihilangkan. Alat ini tidak membatasi jumlah baris atau ukuran total respons.
 
 Jika path tidak ada dalam kumpulan perubahan, alat mencantumkannya di `Error: diff not found for: <path>`. Diff dari path yang *berhasil* ditemukan tetap dikembalikan terlebih dahulu. Jika ada diff untuk berkas lain, pesan menampilkan daftarnya (`Diffs exist for: ...`) agar path yang salah ketik bisa diperbaiki. Jika tidak ada diff sama sekali, pesan mengarahkan ke `file_read`. `path_array` kosong mengembalikan `Error: no files found`.
 

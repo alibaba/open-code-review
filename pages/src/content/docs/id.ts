@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 alibaba/open-code-review Contributors
 
-/* The Indonesian docs bundle loads on demand via loadLanguageContent in index.ts.
- * Keep availableTranslations.id in sync with these keys so pages and search
- * fall back to English for the remaining articles. id.test.ts checks both lists. */
+/* Indonesian docs content bundle — loaded on demand via loadLanguageContent in
+ * index.ts. CompleteLocalizedDocs requires every slug. i18n/id.test.ts and
+ * content/docs/directory.test.ts check that the availability registry agrees. */
 
-import type { LocalizedDocs } from './types';
+import type { CompleteLocalizedDocs } from './types';
 
 import idQuickstart from './id/quickstart.md';
 import idInstallation from './id/installation.md';
@@ -16,11 +16,20 @@ import idReviewRules from './id/review-rules.md';
 import idReviewingRequirements from './id/reviewing-requirements.md';
 import idArchitecture from './id/architecture.md';
 import idTools from './id/tools.md';
+import idMcp from './id/mcp.md';
 import idViewer from './id/viewer.md';
 import idTelemetry from './id/telemetry.md';
+import idCodingAgents from './id/integrations/coding-agents.md';
+import idAgentSkill from './id/integrations/agent-skill.md';
+import idClaudeCode from './id/integrations/claude-code.md';
+import idCicd from './id/integrations/ci.md';
+import idDelegate from './id/integrations/delegate.md';
+import idAcp from './id/integrations/acp.md';
+import idCopilotCli from './id/integrations/copilot-cli.md';
 import idContributing from './id/contributing.md';
+import idFaq from './id/faq.md';
 
-const idDocs: LocalizedDocs = {
+const idDocs: CompleteLocalizedDocs = {
   'quickstart': idQuickstart,
   'installation': idInstallation,
   'configuration': idConfiguration,
@@ -30,9 +39,18 @@ const idDocs: LocalizedDocs = {
   'reviewing-requirements': idReviewingRequirements,
   'architecture': idArchitecture,
   'tools': idTools,
+  'mcp': idMcp,
   'viewer': idViewer,
   'telemetry': idTelemetry,
+  'coding-agents': idCodingAgents,
+  'agent-skill': idAgentSkill,
+  'claude-code': idClaudeCode,
+  'cicd': idCicd,
+  'delegate': idDelegate,
+  'acp': idAcp,
+  'copilot-cli': idCopilotCli,
   'contributing': idContributing,
+  'faq': idFaq,
 };
 
 export default idDocs;

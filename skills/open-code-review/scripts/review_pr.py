@@ -274,7 +274,7 @@ if __name__ == "__main__":
             sys.exit(f"Cleanup refused or incomplete: {error}")
         sys.exit(0)
     if offline.get("OCR_HOME"):
-        parser.error("GitHub PR review requires OCR_HOME to be unset or empty. For custom storage, run ocr review directly.")
+        parser.error("GitHub PR review requires OCR_HOME to be unset or empty. To review local changes or explicit revisions with custom storage, run ocr review directly.")
     try:
         number, repo = target(args.pr, args.repo)
     except ValueError as error:
