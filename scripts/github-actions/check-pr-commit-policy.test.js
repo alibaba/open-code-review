@@ -462,7 +462,12 @@ test("workflow preserves trust boundaries and runs the exported policy", async (
   );
   assert.strictEqual(core.messages.info.length, 1);
   const contract = fs.readFileSync(path.join(ROOT, ".github/workflows/action-contract.yml"), "utf8");
-  assert.strictEqual((contract.match(/'\.github\/workflows\/pr-commit-policy.yml'/g) || []).length, 2);
+  const triggers = contract.split("\n  pull_request:\n");
+  assert.strictEqual(triggers.length, 2);
+  for (const trigger of triggers) {
+    assert.ok(trigger.includes("\n      - '.github/workflows/**'"),
+      "action-contract.yml: push and pull_request must both watch every workflow");
+  }
   const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8"));
   assert.ok(manifest.scripts["test:github-actions"].includes("node scripts/github-actions/check-pr-commit-policy.test.js"));
 });

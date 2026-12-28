@@ -671,14 +671,14 @@ func TestSetConfigValueCustomProviderRejectsPresetName(t *testing.T) {
 // --- unset tests ---
 
 func TestUnsetMaxTokens(t *testing.T) {
-	configPath := filepath.Join(t.TempDir(), "config.json")
+	configPath := isolatedConfigPath(t)
 	cfg := &Config{Provider: "anthropic", MaxTokens: 200000}
 	if err := saveConfig(configPath, cfg); err != nil {
 		t.Fatalf("saveConfig: %v", err)
 	}
 
-	if err := unsetMaxTokens(configPath); err != nil {
-		t.Fatalf("unsetMaxTokens: %v", err)
+	if err := runConfigUnset("max_tokens"); err != nil {
+		t.Fatalf("unset max_tokens: %v", err)
 	}
 
 	data, err := os.ReadFile(configPath)
@@ -698,8 +698,7 @@ func TestUnsetMaxTokens(t *testing.T) {
 }
 
 func TestUnsetCustomProvider(t *testing.T) {
-	dir := t.TempDir()
-	configPath := dir + "/config.json"
+	configPath := isolatedConfigPath(t)
 
 	cfg := &Config{
 		Provider: "anthropic",
@@ -711,8 +710,8 @@ func TestUnsetCustomProvider(t *testing.T) {
 		t.Fatalf("saveConfig: %v", err)
 	}
 
-	if err := unsetCustomProvider(configPath, "my-gateway"); err != nil {
-		t.Fatalf("unsetCustomProvider: %v", err)
+	if err := runConfigUnset("custom_providers.my-gateway"); err != nil {
+		t.Fatalf("unset custom provider: %v", err)
 	}
 
 	cfg, err := loadOrCreateConfig(configPath)
@@ -728,8 +727,7 @@ func TestUnsetCustomProvider(t *testing.T) {
 }
 
 func TestUnsetActiveCustomProvider(t *testing.T) {
-	dir := t.TempDir()
-	configPath := dir + "/config.json"
+	configPath := isolatedConfigPath(t)
 
 	cfg := &Config{
 		Provider: "my-gateway",
@@ -743,8 +741,13 @@ func TestUnsetActiveCustomProvider(t *testing.T) {
 		t.Fatalf("saveConfig: %v", err)
 	}
 
-	if err := unsetCustomProvider(configPath, "my-gateway"); err != nil {
-		t.Fatalf("unsetCustomProvider: %v", err)
+	stderr := captureConfigStderr(t, func() {
+		if err := runConfigUnset("custom_providers.my-gateway"); err != nil {
+			t.Fatalf("unset custom provider: %v", err)
+		}
+	})
+	if !strings.Contains(stderr, "active provider was deleted") || !strings.Contains(stderr, "ocr config provider") {
+		t.Errorf("missing active provider warning: %q", stderr)
 	}
 
 	cfg, err := loadOrCreateConfig(configPath)
@@ -776,8 +779,7 @@ func TestUnsetInvalidKey(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			dir := t.TempDir()
-			configPath := dir + "/config.json"
+			configPath := isolatedConfigPath(t)
 			cfg := &Config{
 				CustomProviders: map[string]ProviderEntry{
 					"my-gateway": {URL: "https://gw.example.com/v1"},
@@ -786,9 +788,9 @@ func TestUnsetInvalidKey(t *testing.T) {
 			if err := saveConfig(configPath, cfg); err != nil {
 				t.Fatalf("saveConfig: %v", err)
 			}
-			err := unsetCustomProvider(configPath, tt.name)
+			err := runConfigUnset("custom_providers." + tt.name)
 			if (err != nil) != tt.wantErr {
-				t.Errorf("unsetCustomProvider(%q): err=%v, wantErr=%v", tt.name, err, tt.wantErr)
+				t.Errorf("unset custom provider %q: err=%v, wantErr=%v", tt.name, err, tt.wantErr)
 			}
 		})
 	}
@@ -1004,8 +1006,7 @@ func TestSetMCPServerValue_DottedServerNameRejectsEmptySegments(t *testing.T) {
 }
 
 func TestUnsetMCPServer(t *testing.T) {
-	dir := t.TempDir()
-	configPath := dir + "/config.json"
+	configPath := isolatedConfigPath(t)
 
 	cfg := &Config{
 		MCPServers: map[string]MCPServerConfig{
@@ -1017,8 +1018,8 @@ func TestUnsetMCPServer(t *testing.T) {
 		t.Fatalf("saveConfig: %v", err)
 	}
 
-	if err := unsetMCPServer(configPath, "srv1"); err != nil {
-		t.Fatalf("unsetMCPServer: %v", err)
+	if err := runConfigUnset("mcp_servers.srv1"); err != nil {
+		t.Fatalf("unset MCP server: %v", err)
 	}
 
 	cfg, err := loadOrCreateConfig(configPath)
@@ -1034,8 +1035,7 @@ func TestUnsetMCPServer(t *testing.T) {
 }
 
 func TestUnsetMCPServer_LastEntry(t *testing.T) {
-	dir := t.TempDir()
-	configPath := dir + "/config.json"
+	configPath := isolatedConfigPath(t)
 
 	cfg := &Config{
 		MCPServers: map[string]MCPServerConfig{
@@ -1046,8 +1046,8 @@ func TestUnsetMCPServer_LastEntry(t *testing.T) {
 		t.Fatalf("saveConfig: %v", err)
 	}
 
-	if err := unsetMCPServer(configPath, "only"); err != nil {
-		t.Fatalf("unsetMCPServer: %v", err)
+	if err := runConfigUnset("mcp_servers.only"); err != nil {
+		t.Fatalf("unset MCP server: %v", err)
 	}
 
 	cfg, err := loadOrCreateConfig(configPath)
@@ -1060,15 +1060,14 @@ func TestUnsetMCPServer_LastEntry(t *testing.T) {
 }
 
 func TestUnsetMCPServer_NotFound(t *testing.T) {
-	dir := t.TempDir()
-	configPath := dir + "/config.json"
+	configPath := isolatedConfigPath(t)
 
 	cfg := &Config{}
 	if err := saveConfig(configPath, cfg); err != nil {
 		t.Fatalf("saveConfig: %v", err)
 	}
 
-	if err := unsetMCPServer(configPath, "nonexistent"); err == nil {
+	if err := runConfigUnset("mcp_servers.nonexistent"); err == nil {
 		t.Fatal("expected error for nil MCPServers")
 	}
 
@@ -1081,14 +1080,14 @@ func TestUnsetMCPServer_NotFound(t *testing.T) {
 		t.Fatalf("saveConfig: %v", err)
 	}
 
-	if err := unsetMCPServer(configPath, "nonexistent"); err == nil {
+	if err := runConfigUnset("mcp_servers.nonexistent"); err == nil {
 		t.Fatal("expected error for missing server")
 	}
 }
 
-func TestRunConfigUnset_UnknownPrefix(t *testing.T) {
+func TestRunConfigUnset_RejectsWholePreset(t *testing.T) {
 	if err := runConfigUnset("providers.anthropic"); err == nil {
-		t.Fatal("expected error for unsupported prefix")
+		t.Fatal("expected error for whole preset deletion")
 	}
 }
 
@@ -1354,7 +1353,11 @@ func TestConfigSetHelpListsKeysAndValueFormats(t *testing.T) {
 }
 
 func TestConfigUnsetHelpListsAllSupportedKeys(t *testing.T) {
-	for _, key := range []string{"provider", "max_tokens", "effort", "custom_providers.<name>", "mcp_servers.<name>"} {
+	for _, key := range []string{
+		"provider", "max_tokens", "effort", "custom_providers.<name>", "mcp_servers.<name>",
+		"llm.<field>", "providers.<name>.<field>", "custom_providers.<name>.<field>",
+		"max_retries", "timeout_sec", "retry_codes", "extra_body", "extra_headers", "exact provider name",
+	} {
 		if !strings.Contains(configUnsetCmd.Long, key) {
 			t.Errorf("config unset help does not contain %q", key)
 		}
@@ -1472,8 +1475,8 @@ func TestRunConfigUnsetProviderClearsSelectionAndKeepsProviderEntries(t *testing
 	if cfg.Provider != "" || cfg.Model != "" {
 		t.Errorf("provider/model = %q/%q, want both empty", cfg.Provider, cfg.Model)
 	}
-	if got := cfg.Providers["dashscope"].APIKey; got != "secret" {
-		t.Errorf("provider entry was removed or changed: api_key = %q", got)
+	if got := cfg.Providers["dashscope"]; got.APIKey != "secret" || got.Model != "provider-model" {
+		t.Errorf("provider entry was removed or changed: %+v", got)
 	}
 }
 
@@ -2042,5 +2045,36 @@ func TestMaxRetriesConfigRoundTrip(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestUnsetMaxRetriesRestoresDefaultResolution(t *testing.T) {
+	t.Setenv("OCR_LLM_TIMEOUT", "")
+	t.Setenv("OCR_LLM_EXTRA_HEADERS", "")
+	path := isolatedConfigPath(t)
+	cfg := &Config{
+		Llm: LlmConfig{URL: "https://example.invalid/v1", AuthToken: "dummy", Model: "test", MaxRetries: new(0)},
+		Providers: map[string]ProviderEntry{
+			"openai": {Model: "test", APIKey: "dummy", MaxRetries: new(0)},
+		},
+		CustomProviders: map[string]ProviderEntry{
+			"gateway": {URL: "https://example.invalid/v1", Protocol: "openai", Model: "test", APIKey: "dummy", MaxRetries: new(0)},
+		},
+	}
+	if err := saveConfig(path, cfg); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ key, provider string }{
+		{"llm.max_retries", ""},
+		{"providers.openai.max_retries", "openai"},
+		{"custom_providers.gateway.max_retries", "gateway"},
+	} {
+		if err := runConfigUnset(tc.key); err != nil {
+			t.Fatal(err)
+		}
+		ep, err := llm.ResolveEndpointWithOptions(path, llm.ResolveOptions{Provider: tc.provider})
+		if err != nil || ep.MaxRetries != nil {
+			t.Errorf("%s: expected nil max_retries after unset, got %v, err=%v", tc.key, ep.MaxRetries, err)
+		}
 	}
 }

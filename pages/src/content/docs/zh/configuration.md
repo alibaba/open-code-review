@@ -11,7 +11,7 @@ sidebar:
 你有三种方式编辑配置：
 
 - **交互式 TUI** —— `ocr config provider` / `ocr config model`，带引导菜单。
-- **命令行** —— `ocr config set <key> <value>`，适合脚本与 CI。
+- **命令行** —— `ocr config set <key> <value>` 和 `ocr config unset <key>`，适合脚本与 CI。
 - **手动编辑（不推荐）** —— 该 JSON 文件（下次 `ocr config set` 写入时会重新格式化）。
 
 ## 配置模型
@@ -369,6 +369,19 @@ ocr config set llm.max_retries 1
 ocr config set providers.openai.max_retries 1
 ocr config set custom_providers.my-gateway.max_retries 1
 ```
+
+要让重试上限重新跟随 OCR 的默认值，请删除已保存的字段，而不是将其设为 `5`。
+其他设置（包括已选模型）保持不变。无论是内置还是自定义提供商，都可以使用
+`providers` 前缀，避免在提供商名称含有点号时误删整个条目。
+
+```bash
+ocr config unset llm.max_retries
+ocr config unset providers.openai.max_retries
+ocr config unset providers.my-gateway.max_retries
+```
+
+同样的语法也适用于 `timeout_sec`、`retry_codes`、`extra_body` 和 `extra_headers`。
+对于对象和列表，命令会删除整个字段，而不是其中的某一项。
 
 ### 提示词上限
 

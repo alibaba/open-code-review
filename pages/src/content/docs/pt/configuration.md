@@ -14,7 +14,7 @@ Comandos nativos como `ocr review`, `ocr scan` e `ocr viewer` aceitam `OCR_HOME`
 Há três formas de editar a configuração:
 
 - **TUI interativa**: `ocr config provider` / `ocr config model`, com menus guiados.
-- **Linha de comando**: `ocr config set <key> <value>`, ideal para scripts e CI.
+- **Linha de comando**: `ocr config set <key> <value>` e `ocr config unset <key>`, ideais para scripts e CI.
 - **Edição manual (não recomendada)**: o arquivo JSON diretamente (ele é reformatado na próxima gravação por `ocr config set`).
 
 ## Configurando um modelo {#configuring-a-model}
@@ -410,6 +410,22 @@ ocr config set llm.max_retries 1
 ocr config set providers.openai.max_retries 1
 ocr config set custom_providers.my-gateway.max_retries 1
 ```
+
+Para voltar a usar o limite padrão de novas tentativas do OCR, remova o campo
+salvo em vez de fixar o valor em `5`. As demais configurações, incluindo o
+modelo selecionado, são mantidas. O prefixo `providers` funciona tanto para
+provedores embutidos quanto para os personalizados. Use esse prefixo para
+evitar remover a entrada inteira por engano se o nome contiver pontos.
+
+```bash
+ocr config unset llm.max_retries
+ocr config unset providers.openai.max_retries
+ocr config unset providers.my-gateway.max_retries
+```
+
+A mesma sintaxe permite remover `timeout_sec`, `retry_codes`, `extra_body` e
+`extra_headers`. Para objetos e listas, o campo inteiro é removido, não apenas
+um elemento.
 
 ### Limite do prompt {#prompt-limit}
 

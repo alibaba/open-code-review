@@ -11,7 +11,7 @@ Varsayılan yapılandırma dosyası `~/.opencodereview/config.json` konumundadı
 Yapılandırmayı üç şekilde düzenleyebilirsiniz:
 
 - **Etkileşimli terminal arayüzü** — Yönlendirmeli menülerle `ocr config provider` / `ocr config model`.
-- **Komut satırı** — Betikler ve CI için uygun olan `ocr config set <key> <value>`.
+- **Komut satırı** — `ocr config set <key> <value>` ve `ocr config unset <key>` betikler ve CI için uygundur.
 - **Elle düzenleme (önerilmez)** — JSON dosyasını doğrudan düzenleme. Sonraki `ocr config set` yazma işleminde yeniden biçimlendirilir.
 
 ## Model yapılandırma {#configuring-a-model}
@@ -288,6 +288,16 @@ ocr config set llm.max_retries 1
 ocr config set providers.openai.max_retries 1
 ocr config set custom_providers.my-gateway.max_retries 1
 ```
+
+OCR’nin varsayılan yeniden deneme sınırını tekrar kullanmak için değeri `5` olarak sabitlemek yerine kayıtlı alanı silin. Seçili model dahil diğer ayarlar değişmez. Sağlayıcı adında nokta varsa kaydın tamamını yanlışlıkla silmemek için hem yerleşik hem de özel sağlayıcılarda `providers` ön ekini kullanın.
+
+```bash
+ocr config unset llm.max_retries
+ocr config unset providers.openai.max_retries
+ocr config unset providers.my-gateway.max_retries
+```
+
+Aynı söz dizimiyle `timeout_sec`, `retry_codes`, `extra_body` ve `extra_headers` alanlarını da silebilirsiniz. Alanın değeri bir nesne veya listeyse tek bir öğe değil, alanın tamamı silinir.
 
 ### İstem sınırı {#prompt-limit}
 

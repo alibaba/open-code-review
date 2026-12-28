@@ -47,8 +47,6 @@ func (a *groupingAnalysis) hints() groupingHints {
 		}
 	}
 
-	// Do not promote bare values in configuration, data or prose to symbols.
-	eligible := make([]bool, len(a.files))
 	remaining := maxEvidenceBytes
 	for i, file := range a.files {
 		if file.IsBinary || file.IsDeleted || len(file.Diff) > maxEvidenceFileBytes {
@@ -59,8 +57,7 @@ func (a *groupingAnalysis) hints() groupingHints {
 			break
 		}
 		ext := strings.ToLower(a.profiles[i].ext)
-		summary, allowNames := changeSummary(file.Diff, ext)
-		eligible[i] = allowNames
+		summary := changeSummary(file.Diff, ext)
 		if summary != "" {
 			h.add("[%d] %s", i, summary)
 		}
@@ -68,9 +65,6 @@ func (a *groupingAnalysis) hints() groupingHints {
 	// Prefer coordinated edits over generic overlaps when space is limited.
 	var shared []string
 	for _, row := range sharedChanges(a.postings) {
-		if slices.ContainsFunc(row.files, func(f nameOccurrence) bool { return !eligible[f.index] }) {
-			continue
-		}
 		names := row.names[:min(len(row.names), maxSharedNames)]
 		label, coordinated := changeLabel(row.files)
 		line := label + ": " + strings.Join(names, ", ")
@@ -147,7 +141,7 @@ func commentDirective(text, ext string) bool {
 	return false
 }
 
-func changeSummary(patch, ext string) (summary string, allowNames bool) {
+func changeSummary(patch, ext string) string {
 	var key *regexp.Regexp
 	switch ext {
 	case ".json":
@@ -157,9 +151,9 @@ func changeSummary(patch, ext string) (summary string, allowNames bool) {
 	}
 	prefix := commentPrefix(ext)
 	if key == nil && prefix == "" {
-		return "", false
+		return ""
 	}
-	allowNames = prefix != ""
+
 	var keys []string
 	comments, other := false, false
 	// A gap can hide the start of a multiline literal on either side.
@@ -173,10 +167,10 @@ func changeSummary(patch, ext string) (summary string, allowNames bool) {
 		newNext = max(1, hunk.NewStart) + hunk.NewCount
 		for _, line := range hunk.Lines {
 			if len(line.Content) > 4096 {
-				return "", false
+				return ""
 			}
-			if allowNames && (multilineDelimiter.MatchString(line.Content) || strings.Count(line.Content, "`")%2 != 0) {
-				allowNames = false
+			if multilineDelimiter.MatchString(line.Content) || strings.Count(line.Content, "`")%2 != 0 {
+				continuous = false
 			}
 			if line.Type == diff.HunkContext {
 				continue
@@ -198,11 +192,11 @@ func changeSummary(patch, ext string) (summary string, allowNames bool) {
 			}
 		}
 	}
-	if continuous && comments && !other && allowNames {
-		return "Comment-only change", false
+	if continuous && comments && !other {
+		return "Comment-only change"
 	}
 	if len(keys) > 0 {
-		return "Changed config keys: " + strings.Join(keys, ", "), false
+		return "Changed config keys: " + strings.Join(keys, ", ")
 	}
-	return "", allowNames
+	return ""
 }

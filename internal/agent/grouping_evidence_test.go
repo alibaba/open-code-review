@@ -14,6 +14,52 @@ import (
 	"github.com/alibaba/open-code-review/internal/model"
 )
 
+func changedNames(patch string) map[string]changeSide {
+	names := make(map[string]changeSide)
+	for name, occ := range changedSymbols(patch, ".go") {
+		names[name] = occ.side
+	}
+	return names
+}
+
+func TestGroupingMultilineBoundaries(test *testing.T) {
+	for _, sample := range []struct {
+		name, path, patch string
+	}{
+		{"quoted delimiter", "main.go", "@@ -0,0 +1,2 @@\n+var pattern = \"assets/*\"\n+func ReadRecord() {}"},
+		{"escaped quote", "main.go", "@@ -0,0 +1,2 @@\n+var pattern = \"\\\"/*\"\n+func ReadRecord() {}"},
+		{"line comment", "main.go", "@@ -0,0 +1,2 @@\n+// Example: ` or /*\n+func ReadRecord() {}"},
+		{"python comment", "main.py", "@@ -0,0 +1,2 @@\n+# Example: '''\n+def ReadRecord(): pass"},
+		{"php comment", "main.php", "@@ -0,0 +1,2 @@\n+# Example: /*\n+function ReadRecord() {}"},
+		{"php attribute", "main.php", "@@ -0,0 +1,4 @@\n+#[Example] /*\n+HiddenCall()\n+*/\n+function ReadRecord() {}"},
+		{"rust lifetime", "main.rs", "@@ -0,0 +1,4 @@\n+fn inspect(text: &'static str) { /*\n+HiddenCall()\n+*/ }\n+fn ReadRecord() {}"},
+		{"rust lifetime and apostrophe", "main.rs", "@@ -0,0 +1,4 @@\n+fn inspect(text: &'static str) { /* don't run\n+HiddenCall()\n+*/ }\n+fn ReadRecord() {}"},
+		{"escaped slash", "main.js", "@@ -0,0 +1,4 @@\n+const slash = /\\//; /*\n+HiddenCall()\n+*/\n+function ReadRecord() {}"},
+		{"quotes in regex", "main.ts", "@@ -0,0 +1,4 @@\n+const quotes = /['\"]/g; /* don't run\n+HiddenCall()\n+*/\n+function ReadRecord() {}"},
+		{"negated regex", "main.ts", "@@ -0,0 +1,2 @@\n+const valid = !/[/*]/.test(name);\n+function ReadRecord() {}"},
+		{"escaped backtick", "main.js", "@@ -0,0 +1,2 @@\n+const text = `a\\`b`;\n+function ReadRecord() {}"},
+		{"raw backslash", "main.go", "@@ -0,0 +1,2 @@\n+var text = `a\\`\n+func ReadRecord() {}"},
+		{"raw string end after gap", "main.go", "@@ -1 +1,2 @@\n var text = `\n+HiddenCall()\n@@ -20 +21,2 @@\n `\n+func ReadRecord() {}"},
+		{"hunk gap", "main.go", "@@ -0,0 +1,2 @@\n+/*\n+HiddenCall()\n@@ -20,0 +23 @@\n+func ReadRecord() {}"},
+		{"adjacent hunks", "main.go", "@@ -0,0 +1 @@\n+/*\n@@ -0,0 +2,3 @@\n+HiddenCall()\n+*/\n+func ReadRecord() {}"},
+		{"block after string", "main.go", "@@ -0,0 +1,4 @@\n+var pattern = \"//\" /*\n+HiddenCall()\n+// */\n+func ReadRecord() {}"},
+	} {
+		test.Run(sample.name, func(test *testing.T) {
+			postings := namePostings(test.Context(), []model.Diff{{NewPath: sample.path, Diff: sample.patch}})
+			if len(postings["ReadRecord"]) != 1 || !postings["ReadRecord"][0].defines || len(postings["HiddenCall"]) != 0 {
+				test.Fatalf("bad multiline evidence: %v", postings)
+			}
+		})
+	}
+}
+
+func TestGroupingRemovedEvidenceAfterGap(test *testing.T) {
+	patch := "@@ -1,2 +0,0 @@\n-/*\n-HiddenCall()\n@@ -30 +27,0 @@\n-RemovedCall()"
+	if got := changedNames(patch); !reflect.DeepEqual(got, map[string]changeSide{"RemovedCall": removedSide}) {
+		test.Fatalf("unexpected removed names: %v", got)
+	}
+}
+
 func TestChangedNames(test *testing.T) {
 	patch := `diff --git a/HeaderName b/HeaderName
 --- a/HeaderName
@@ -64,7 +110,7 @@ func TestGroupingEvidence(test *testing.T) {
 	if len(rows) != 3 || len(rows[0].names) != 2 || rows[0].pattern != " +0 +2" || rows[1].pattern != " -0 -2" || rows[2].pattern != " ~0 ~2 -3" {
 		test.Fatalf("unexpected internal patterns: %+v", rows)
 	}
-	unchanged := model.Diff{Diff: "@@ -1 +1 @@\n-OldAPI(1)\n+OldAPI(2)"}
+	unchanged := model.Diff{NewPath: "handler.go", Diff: "@@ -1 +1 @@\n-OldAPI(1)\n+OldAPI(2)"}
 	if len(sharedChanges(namePostings(test.Context(), []model.Diff{unchanged, unchanged}))) != 0 {
 		test.Fatal("unchanged name generated evidence")
 	}
@@ -82,6 +128,7 @@ func TestGroupingEvidenceLimits(test *testing.T) {
 	}
 	diffs := make([]model.Diff, maxEvidenceFiles+1)
 	for index := range diffs {
+		diffs[index].NewPath = fmt.Sprintf("file%d.go", index)
 		diffs[index].Diff = fmt.Sprintf("@@ -1 +1 @@\n+CommonName Name%d", index/2)
 	}
 	if got := changes(diffs); len(got) != 0 {

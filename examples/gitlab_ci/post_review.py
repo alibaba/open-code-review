@@ -603,29 +603,31 @@ def position_span(position):
     return None
 
 
-def same_comment_span(cur, other, threshold):
-    """IoU-based same-comment predicate (strict: equal-to-threshold is NOT a match)."""
-    if cur["multiline"] != other["multiline"]:
-        return False
-    if not cur["multiline"]:
-        return cur["start"] == other["start"]
+def same_comment_span(cur, other, threshold, inclusive_iou=False):
+    """Legacy matching treats single lines separately. Inclusive IoU compares all spans."""
+    if not inclusive_iou:
+        if cur["multiline"] != other["multiline"]:
+            return False
+        if not cur["multiline"]:
+            return cur["start"] == other["start"]
     overlap = min(cur["end"], other["end"]) - max(cur["start"], other["start"]) + 1
     if overlap <= 0:
         return False
     union = (cur["end"] - cur["start"] + 1) + (other["end"] - other["start"] + 1) - overlap
     if union <= 0:
         return False
-    return overlap / float(union) > threshold
+    iou = overlap / float(union)
+    return iou >= threshold if inclusive_iou else iou > threshold
 
 
-def overlaps_history(comment, cur_span, history, threshold):
+def overlaps_history(comment, cur_span, history, threshold, inclusive_iou=False):
     """True when ``cur_span`` overlaps any prior bot discussion on the same path."""
     t = resolve_threshold(threshold)
     path = comment.get("path")
     for h in history:
         if h.get("path") != path:
             continue
-        if same_comment_span(cur_span, h["span"], t):
+        if same_comment_span(cur_span, h["span"], t, inclusive_iou=inclusive_iou):
             return True
     return False
 
@@ -1457,6 +1459,7 @@ def publish(result, diff_refs, poster, config, sleep=_sleep):
     warnings = result.get("warnings") or []
     sticky = config.get("sticky_summary", True)
     incremental = config.get("incremental", False)
+    inclusive_iou = config.get("incremental_overlap_mode") == "inclusive_iou"
     overlap_threshold = config.get("incremental_overlap_threshold", DEFAULT_OVERLAP_THRESHOLD)
     policy = build_policy(config.get("route_severity_below", ""),
                           config.get("route_categories", ""))
@@ -1521,7 +1524,8 @@ def publish(result, diff_refs, poster, config, sleep=_sleep):
             kept = []
             for it in inline_items:
                 span = comment_span(it["comment"])
-                if span and overlaps_history(it["comment"], span, history, overlap_threshold):
+                if span and overlaps_history(it["comment"], span, history, overlap_threshold,
+                                             inclusive_iou=inclusive_iou):
                     stats["skipped"] += 1
                     continue
                 kept.append(it)
@@ -1710,6 +1714,7 @@ def build_config(env):
         # Publication policy + summary + incremental.
         "sticky_summary": _parse_bool(env.get("OCR_STICKY_SUMMARY", "true"), default=True),
         "incremental": _parse_bool(env.get("OCR_INCREMENTAL", "false"), default=False),
+        "incremental_overlap_mode": env.get("OCR_INCREMENTAL_OVERLAP_MODE", "legacy"),
         "incremental_overlap_threshold": resolve_threshold(env.get("OCR_INCREMENTAL_OVERLAP_THRESHOLD", "0.6")),
         "route_severity_below": env.get("OCR_ROUTE_SEVERITY_BELOW", ""),
         "route_categories": env.get("OCR_ROUTE_CATEGORIES", ""),

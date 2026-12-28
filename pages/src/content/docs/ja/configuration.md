@@ -11,7 +11,7 @@ sidebar:
 設定ファイルの編集方法は 3 つあります。
 
 - **インタラクティブ TUI** —— `ocr config provider` / `ocr config model`。ガイド付きメニューが表示されます。
-- **コマンドライン** —— `ocr config set <key> <value>`。スクリプトや CI に適しています。
+- **コマンドライン** —— `ocr config set <key> <value>` と `ocr config unset <key>`。スクリプトや CI に適しています。
 - **手動編集（非推奨）** —— この JSON ファイルを直接編集（次回の `ocr config set` 書き込み時に再フォーマットされます）。
 
 ## モデルを設定する
@@ -402,6 +402,19 @@ ocr config set llm.max_retries 1
 ocr config set providers.openai.max_retries 1
 ocr config set custom_providers.my-gateway.max_retries 1
 ```
+
+リトライ回数の上限に OCR のデフォルト値を再び使うには、`5` に固定せず、保存したフィールドを削除します。
+選択中のモデルを含め、ほかの設定は変わりません。組み込み、カスタムのどちらのプロバイダーでも
+`providers` を使うと、名前にドットが含まれていてもエントリ全体を誤って削除せずに済みます。
+
+```bash
+ocr config unset llm.max_retries
+ocr config unset providers.openai.max_retries
+ocr config unset providers.my-gateway.max_retries
+```
+
+`timeout_sec`、`retry_codes`、`extra_body`、`extra_headers` も同じ書式で削除できます。
+マップやリストの場合は、個々の要素ではなくフィールド全体が削除されます。
 
 ### プロンプト上限
 
