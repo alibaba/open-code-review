@@ -18,8 +18,6 @@ import (
 // wrong path, so it has to stay short enough to read in one glance.
 const diffNotFoundMaxListed = 10
 
-const DiffExcerptHint = "Some diff lines were truncated. Use code_search on the old or new side to check specific text beyond the visible prefix."
-
 // DiffMap is a read-only snapshot of parsed diffs, keyed by file path.
 // Safe for concurrent reads after construction via NewDiffMap.
 type DiffMap struct {
@@ -68,10 +66,7 @@ func (p *FileReadDiffProvider) SetDiffMap(dm DiffMap) {
 func (p *FileReadDiffProvider) Tool() Tool { return FileReadDiff }
 
 func (p *FileReadDiffProvider) Execute(_ context.Context, args map[string]any) (string, error) {
-	content, truncated := p.Render(args)
-	if truncated {
-		content += "\nNote: " + DiffExcerptHint + "\n"
-	}
+	content, _ := p.Render(args)
 	return content, nil
 }
 

@@ -126,7 +126,7 @@ func TestFileReadDiffTruncatesOnlyLongSourceLines(t *testing.T) {
 		"-" + prefix + " …[line truncated, 1048576 more bytes omitted]\n" +
 		"+" + prefix[:2047] + " …[line truncated, 4 more bytes omitted]\n" +
 		" " + prefix + " …[line truncated, 1 more bytes omitted]\n" +
-		"==== FILE: b.go ====\n" + other + "\n\nNote: " + DiffExcerptHint + "\n"
+		"==== FILE: b.go ====\n" + other + "\n"
 	if got != want {
 		t.Fatalf("unexpected excerpt output (%d bytes): %.7000q", len(got), got)
 	}
@@ -141,8 +141,8 @@ func TestFileReadDiffDistinguishesHeadersFromHunkContent(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !strings.HasPrefix(got, "==== FILE: "+path+" ====\n"+header) || strings.Count(got, "[line truncated,") != 2 ||
-		!strings.Contains(got, "Error: diff not found for: missing.go\n") || strings.Count(got, DiffExcerptHint) != 1 {
-		t.Fatal("expected intact file headers, two truncated source lines, the missing path and one hint")
+		!strings.Contains(got, "Error: diff not found for: missing.go\n") || strings.Contains(got, "\nNote:") {
+		t.Fatal("expected intact file headers, two truncated source lines and the missing path without an extra note")
 	}
 }
 

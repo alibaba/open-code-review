@@ -276,10 +276,7 @@ func (code *codeTools) execute(ctx context.Context, name string, args map[string
 		}
 	}
 	if name == "file_read_diff" {
-		if diffTruncated {
-			observation.Truncated = true
-			observation.Continuation = tool.DiffExcerptHint
-		}
+		observation.Truncated = diffTruncated
 		paths, _ := args["path_array"].([]any)
 		for _, rawPath := range paths {
 			filePath, _ := rawPath.(string)
