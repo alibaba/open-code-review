@@ -6,9 +6,9 @@ sidebar:
 
 在每个 Pull Request 或 Merge Request 上运行 OCR。上游仓库提供两条现成流水线，
 你复制并配置即可——一条 GitHub Actions，一条 GitLab CI。两者都是
-[CLI 参考](../cli-reference/#json)中记录的核心命令的薄包装。
+[CLI 参考](/docs/cli-reference#json)中记录的核心命令的薄包装。
 
-## CI/CD 集成如何工作
+## CI/CD 集成如何工作 {#how-ci-cd-integration-works}
 
 本页每条配方都遵循同一模式——下面的 GitHub Actions 与 GitLab CI 章节只是它的
 具体实现：
@@ -31,7 +31,7 @@ sidebar:
    ```
 
    `--format json` 给出可解析载荷；`--audience agent` 屏蔽进度行。每条配方消费的
-   外壳见 [JSON 输出](../cli-reference/#json)。
+   外壳见 [JSON 输出](/docs/cli-reference#json)。
 5. **解析 JSON** 并遍历 `comments[]`。
 6. **通过 provider 的 review API 把评论回贴到 PR / MR。** 无有效行信息的条目
    （文件级发现）合并到摘要备注而非内联张贴；若内联批量 API 拒绝请求，张贴步骤也
@@ -42,12 +42,12 @@ sidebar:
 配置 `GITLAB_API_TOKEN`，但对 fork MR 会回退使用内置 `CI_JOB_TOKEN`（它可通过
 `/discussions` 发起讨论）——为可靠性推荐使用专用 token。
 
-## GitHub Actions
+## GitHub Actions {#github-actions}
 
 上游工作流位于
 [`examples/github_actions/ocr-review.yml`](https://github.com/alibaba/open-code-review/blob/main/examples/github_actions/ocr-review.yml)。
 
-### 它做什么
+### 它做什么 {#github-actions-what-it-does}
 
 - 在 `pull_request_target`（`opened`、`synchronize`、`reopened`）**和** `issue_comment` 事件上触发，后者正文
   以 `/open-code-review` 或 `@open-code-review` 开头——后者让评审者通过在 PR 上
@@ -59,7 +59,7 @@ sidebar:
   张贴。无行信息的评论合并到摘要正文。若批量提交失败，回退为逐条张贴，并在摘要
   评论中呈现统计。
 
-### 安装
+### 安装 {#github-actions-install}
 
 把工作流放进你的仓库：
 
@@ -76,7 +76,7 @@ curl -o .github/workflows/ocr-review.yml \
 - 将 **Enforcement status** 设为 **Active**，然后保存策略。
 - 请注意：在更新已有策略之前，请先确认它只适用于 `.github/workflows/ocr-review.yml`。
 
-### 必需 secret
+### 必需 secret {#required-secrets}
 
 在 **Settings → Secrets and variables → Actions** 下设置：
 
@@ -94,7 +94,7 @@ curl -o .github/workflows/ocr-review.yml \
 > 为不支持该字段的 LLM provider 关闭 thinking-mode 请求。若你的 provider 需保留
 > thinking-mode，删除该行。
 
-### Action 参数
+### Action 参数 {#action-inputs}
 
 上游工作流通过 `uses: alibaba/open-code-review@main` 把评审委托给可复用的
 composite action
@@ -126,15 +126,15 @@ composite action
 包括张贴模式（`sticky_summary`、`incremental`）、severity/类别路由与跨 push
 检查点等。
 
-### 定制
+### 定制 {#github-actions-customization}
 
 以下都是对你刚复制的工作流文件
 （`.github/workflows/ocr-review.yml`）的编辑。
 
-#### 背景上下文
+#### 背景上下文 {#github-actions-background-context}
 
 `--background` 是效果最显著的单一参数——见
-[适用于所有模式的提示](../#tips-that-apply-to-every-pattern)。
+[适用于所有模式的提示](/docs/cli-reference#tips-gotchas)。
 传入 PR 标题（当标题遵循 `feat(auth): add OAuth2 support` 这样的语义约定时，效果
 更好）：
 
@@ -156,7 +156,7 @@ composite action
 shell 解析该行 *之前* 就已把 `${{ }}` 做了文本替换，因此包含 shell 元字符的 PR
 标题或分支名会在你的 runner 上被执行。
 
-#### 自定义规则
+#### 自定义规则 {#custom-rules}
 
 用 `--rule` 传入项目专属规则文件：
 
@@ -173,7 +173,7 @@ shell 解析该行 *之前* 就已把 `${{ }}` 做了文本替换，因此包含
 
 schema 见[评审规则](../../review-rules/)。
 
-#### 并发
+#### 并发 {#concurrency}
 
 默认 8 个并行子 agent——每个子任务一个。大 PR 上调低，以免触发 LLM provider 速率限制：
 
@@ -188,7 +188,7 @@ schema 见[评审规则](../../review-rules/)。
       --to "origin/$HEAD_REF"
 ```
 
-#### 触发模式
+#### 触发模式 {#trigger-pattern}
 
 默认工作流在 PR **opened** 时以及以 `/open-code-review` 或
 `@open-code-review` 开头的 PR 评论时触发。两种常见调整：
@@ -213,7 +213,7 @@ if: |
 
 `github.event.issue.pull_request` 检查确保评论在 PR 上而非普通 issue 上。
 
-#### 固定 OCR 版本
+#### 固定 OCR 版本 {#github-actions-pin-the-ocr-version}
 
 默认工作流安装最新发布版本。固定：
 
@@ -222,7 +222,7 @@ if: |
   run: npm install -g @alibaba-group/open-code-review@1.0.0
 ```
 
-#### 以 GitHub App 身份发布
+#### 以 GitHub App 身份发布 {#post-under-a-github-app-identity}
 
 默认评审评论来自 `github-actions[bot]`。要以 `OpenCodeReview Bot` 这类自定义品牌的 bot 发布，把 `GITHUB_TOKEN` 换成 GitHub App installation token。
 
@@ -265,7 +265,7 @@ if: |
 
 评审现在会以你 app 的名字而非 `github-actions[bot]` 发布。
 
-#### 将发现上传到 GitHub Code Scanning（SARIF）
+#### 将发现上传到 GitHub Code Scanning（SARIF） {#upload-findings-to-github-code-scanning-sarif}
 
 `--format sarif` 会把
 [SARIF 2.1.0](https://docs.oasis-open.org/sarif/sarif/v2.1.0/sarif-v2.1.0.html)
@@ -292,7 +292,7 @@ SARIF 是机器可读格式，因此 OCR 会在 stdout 上抑制进度行，`res
 只包含报告本身。`--preview` 不支持 `--format sarif`——请运行完整的
 review（或 `ocr scan`）来生成报告。
 
-### 故障排查
+### 故障排查 {#github-actions-troubleshooting}
 
 | 症状 | 原因 / 修复 |
 |---|---|
@@ -303,12 +303,12 @@ review（或 `ocr scan`）来生成报告。
 > **注意。** `OCR_DEBUG` 环境变量目前在 OCR 中**未实现**——设置
 > `OCR_DEBUG: "1"` 无效。此处记录以备将来接入。要查看原始报告和 stderr，可下载该次工作流的产物，或在本地运行 `ocr review`。
 
-## GitLab CI
+## GitLab CI {#gitlab-ci}
 
 上游流水线位于
 [`examples/gitlab_ci/.gitlab-ci.yml`](https://github.com/alibaba/open-code-review/blob/main/examples/gitlab_ci/.gitlab-ci.yml)。
 
-### 它做什么
+### 它做什么 {#gitlab-ci-what-it-does}
 
 - 在 `merge_requests` 事件上触发（所有 MR 事件——创建、更新、重开）。
 - 在 `node:24.22.1-trixie` 镜像中运行，安装 OCR，通过 `ocr config set` 配置，再以 MR diff 模式
@@ -318,7 +318,7 @@ review（或 `ocr scan`）来生成报告。
   `head_sha` 以精确定位。对无法内联张贴的评论回退为普通 MR note，并以摘要 note
   收尾。
 
-### 安装
+### 安装 {#gitlab-ci-install}
 
 把流水线放进仓库根：
 
@@ -335,7 +335,7 @@ include:
   - local: 'ci/ocr-review.gitlab-ci.yml'
 ```
 
-### 必需 CI/CD 变量
+### 必需 CI/CD 变量 {#required-ci-cd-variables}
 
 在 **Settings → CI/CD → Variables** 下设置：
 
@@ -360,11 +360,11 @@ include:
    > [以服务账号身份发布](#post-under-a-service-account-identity)中记录的更持久
    > 服务账号设置时很方便。
 
-### 定制
+### 定制 {#gitlab-ci-customization}
 
 以下都是对你刚复制的 `.gitlab-ci.yml` 的编辑。
 
-#### 背景上下文
+#### 背景上下文 {#gitlab-ci-background-context}
 
 把 MR 标题传给 `--background`——当标题遵循 `feat(auth): add OAuth2 support`
 这样的语义约定时，效果更好：
@@ -379,7 +379,7 @@ script:
       --format json --audience agent
 ```
 
-#### 自定义规则与并发
+#### 自定义规则与并发 {#custom-rules-and-concurrency}
 
 与 GitHub Actions 配方相同的参数——`--rule` 传项目专属规则文件，
 `--concurrency` 限制并行子 agent（默认 8，每个子任务一个）：
@@ -394,14 +394,14 @@ script:
 
 规则 schema 见[评审规则](../../review-rules/)。
 
-#### 固定 OCR 版本
+#### 固定 OCR 版本 {#gitlab-ci-pin-the-ocr-version}
 
 ```yaml
 script:
   - npm install -g @alibaba-group/open-code-review@1.0.0
 ```
 
-#### 避免每次推送都复审
+#### 避免每次推送都复审 {#avoid-re-reviewing-on-every-push}
 
 `only: [merge_requests]` 在**每次** MR 更新时触发，对长生命周期 MR 会消耗大量
 LLM token。GitLab 无原生“仅在创建时”事件，因此推荐模式是运行评审前检测已有
@@ -441,13 +441,13 @@ wrapper 必须保留两个退出状态：评审失败时返回评审的退出码
 要在此之后强制复审，从 MR 删除之前的 OCR note——下次流水线运行会看不到 OCR
 note，便会继续。
 
-#### 自托管 GitLab
+#### 自托管 GitLab {#self-hosted-gitlab}
 
 无需改代码。张贴脚本读 `CI_SERVER_URL`（GitLab 在每个 runner 上自动设置），
 因此开箱即可与你自己的实例通信。只需确保 `GITLAB_API_TOKEN` 由你的自托管实例签发，
 而非 `gitlab.com`。
 
-#### 以服务账号身份发布
+#### 以服务账号身份发布 {#post-under-a-service-account-identity}
 
 默认评审讨论出现在 `GITLAB_API_TOKEN` 所属用户名下。改用项目级服务账号，即可获得
 `OpenCodeReview Bot` 这类自定义品牌的 bot 身份。
@@ -466,7 +466,7 @@ note，便会继续。
 
 讨论现在以服务账号名而非最初创建 token 的用户名发布。
 
-### 故障排查
+### 故障排查 {#gitlab-ci-troubleshooting}
 
 | 症状 | 原因 / 修复 |
 |---|---|
@@ -484,8 +484,8 @@ script:
   - cat /tmp/ocr-stderr.log
 ```
 
-## 另见
+## 另见 {#see-also}
 
-- [CLI 参考](../cli-reference/#json)——两条流水线消费的 JSON 结构，从头写
+- [CLI 参考](/docs/cli-reference#json)——两条流水线消费的 JSON 结构，从头写
   CI 脚本时有用。
 - [配置](../../configuration/)——OCR 接受的每个环境变量与 config key。

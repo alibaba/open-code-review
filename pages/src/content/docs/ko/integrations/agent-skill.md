@@ -47,7 +47,7 @@ cp -R /path/to/open-code-review/skills/open-code-review ~/.claude/skills/
 
 이렇게 하면 그 머신의 모든 프로젝트에서 스킬을 쓸 수 있습니다.
 
-### Google Antigravity
+### Google Antigravity {#google-antigravity}
 
 두 스킬 모두 Git 2.41 이상과 `ocr` CLI가 필요합니다.
 

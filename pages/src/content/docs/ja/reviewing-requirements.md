@@ -8,7 +8,7 @@ sidebar:
 推奨されるワークフローは、要件を簡潔なローカル Markdown ファイルにまとめ、
 `--background-file` で渡す方法です。
 
-## 変更ごとの要件ファイル
+## 変更ごとの要件ファイル {#requirements-file-for-a-change}
 
 今回の変更に必要な情報を、`docs/requirements/checkout.md` などの簡潔なローカル
 Markdown ファイルにまとめます。
@@ -39,14 +39,14 @@ ocr review --from main --to HEAD --background-file docs/requirements/checkout.md
 2,000 を超えると警告され、8,000 を超えると拒否されます。入力ファイルは 1 MiB 以下で、
 サニタイズ後も空でない必要があります。
 
-## 社内ナレッジベースの要件
+## 社内ナレッジベースの要件 {#requirements-from-an-internal-knowledge-base}
 
 社内ナレッジベースを使う場合は、関連する要件、制約、受け入れ基準を簡潔なローカル
 Markdown に書き出し、`--background-file` で渡します。background 本文にファイル名や
 リモートリンクを書くだけでは、その文書やリンク先は自動的に読み込まれません。
 基準そのものを含め、指摘内容を仕様やテストと照合してください。
 
-## 現在の制限
+## 現在の制限 {#limitations}
 
 OCR は要件を 1 回のレビューのコンテキストとして扱います。現在、レビュールールとは
 独立して参照文書をモジュールやディレクトリに関連付ける専用の仕組みはありません。
@@ -54,7 +54,7 @@ OCR は要件を 1 回のレビューのコンテキストとして扱います�
 添付する仕組みではないためです。ナレッジベースのユースケースが成熟すれば、
 専用のサポートを別途設計できます。
 
-## 関連項目
+## 関連項目 {#see-also}
 
 - [CLI リファレンス](../cli-reference/): `ocr review --background-file` とその他のレビューフラグ。
 - [レビュールール](../review-rules/): ルールの階層、パス別ルール、ルールの解決。

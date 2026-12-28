@@ -62,7 +62,7 @@ Direktori yang sama juga disaring lebih awal di penyedia diff melalui daftar `pr
 
 Perbedaannya tampak dalam pratinjau. Berkas pertama dilaporkan sebagai `provider_directory` dan tidak dapat disertakan kembali dengan `include`. Berkas kedua dilaporkan sebagai `default_path`, sehingga aturan `include` tetap dapat menyertakannya.
 
-Jalankan `ocr review --preview` untuk melihat seluruh hasil penyaringan tanpa memakai token. Lihat [Aturan Peninjauan](../review-rules/#how-files-are-filtered) untuk algoritme lengkapnya.
+Jalankan `ocr review --preview` untuk melihat seluruh hasil penyaringan tanpa memakai token. Lihat [Aturan Peninjauan](/docs/review-rules#how-files-are-filtered) untuk algoritme lengkapnya.
 
 ## Pengelompokan berkas berdasarkan keterkaitan {#semantic-file-grouping}
 
@@ -219,7 +219,7 @@ Setiap prompt berupa daftar referensi `{role, prompt_file}` yang menunjuk ke ber
 | `{{path}}` | Kunci kelompok (path yang diurutkan dan dipisahkan dengan koma), dipakai oleh `REVIEW_FILTER_TASK`. |
 | `{{comments}}` | Kumpulan komentar (JSON), dipakai oleh `REVIEW_FILTER_TASK`. |
 
-Penggantian placeholder dilakukan di [`agent.go`](https://github.com/alibaba/open-code-review/blob/main/internal/agent/agent.go). Anda tidak dapat mengganti templat melalui CLI. Untuk mengubah prompt, sunting [`task_template.json`](https://github.com/alibaba/open-code-review/blob/main/internal/config/template/task_template.json) dan buat ulang binarinya. Definisi alat bawaan juga tertanam dan tidak bisa diganti saat aplikasi berjalan. Gunakan aturan peninjauan dan konteks tambahan untuk memberikan panduan proyek, atau MCP untuk konteks bisnis eksternal. Lihat [Alat](../tools/#customizing-tools).
+Penggantian placeholder dilakukan di [`agent.go`](https://github.com/alibaba/open-code-review/blob/main/internal/agent/agent.go). Anda tidak dapat mengganti templat melalui CLI. Untuk mengubah prompt, sunting [`task_template.json`](https://github.com/alibaba/open-code-review/blob/main/internal/config/template/task_template.json) dan buat ulang binarinya. Definisi alat bawaan juga tertanam dan tidak bisa diganti saat aplikasi berjalan. Gunakan aturan peninjauan dan konteks tambahan untuk memberikan panduan proyek, atau MCP untuk konteks bisnis eksternal. Lihat [Alat](/docs/tools#customizing-tools).
 
 > **Catatan sintaks placeholder.** Semua placeholder di atas memakai kurung kurawal ganda `{{…}}`, *kecuali* `RE_LOCATION_TASK` yang mengganti `{diff}`, `{existing_code}`, dan `{suggestion_content}` dengan kurung kurawal tunggal (lihat `internal/diff/relocation.go`).
 

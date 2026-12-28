@@ -8,7 +8,7 @@ OCR には第一級の **OpenTelemetry** サポートが付属しています。
 metric、event を生成します。collector に接続すれば、これらのデータは「agent は時間をどこに費やしたか？」、
 「各モデルのコストはどうか？」、「なぜこの実行は失敗したか？」に答えるのに十分です。
 
-## 概要
+## 概要 {#overview}
 
 テレメトリは**デフォルトで無効**です。有効にすると、OCR は以下をエクスポートします：
 
@@ -27,11 +27,11 @@ metric、event を生成します。collector に接続すれば、これらの�
 | `console` | 個人利用 / デバッグ。span を整形して stdout に出力します。 |
 | `otlp` | システム統合。任意の OTLP 互換 collector（Jaeger、Tempo、OTel Collector、Datadog Agent……）に送信します。 |
 
-## テレメトリを有効にする
+## テレメトリを有効にする {#enabling-telemetry}
 
 LLM エンドポイントと同様に、テレメトリは永続化された config または環境変数で設定できます——競合する場合は環境変数が優先されます。
 
-### 設定ファイルによる方法
+### 設定ファイルによる方法 {#config-file-approach}
 
 ```bash
 ocr config set telemetry.enabled        true
@@ -53,7 +53,7 @@ ocr config set telemetry.content_logging false
 }
 ```
 
-### 環境変数による方法
+### 環境変数による方法 {#environment-variable-approach}
 
 ```bash
 export OCR_ENABLE_TELEMETRY=1
@@ -68,9 +68,38 @@ export OCR_CONTENT_LOGGING=0                        # reserved / currently a no-
 `OTEL_EXPORTER_OTLP_ENDPOINT` を設定すると `exporter=otlp` も強制されます——一度きりの
 `OTEL_EXPORTER_OTLP_ENDPOINT=… ocr review` 実行に適しています。
 
-## 何がエクスポートされるか
+### エンドポイントの形式 {#endpoint-format}
 
-### Span
+エンドポイントは `host:port` 形式でも、スキーム付きの URL でも指定できます。
+`http://` は平文で通信し、`https://` とスキームなしの `host:port` は TLS を使います。
+
+デフォルトのポートは gRPC では `4317`、HTTP では `4318` です。
+
+```bash
+# gRPC (default)
+export OTEL_EXPORTER_OTLP_ENDPOINT=localhost:4317
+
+# HTTP
+export OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
+export OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318
+```
+
+HTTP ではエンドポイントが**ベース URL** になり、シグナルごとのパスが末尾に追加されます。
+たとえば `http://localhost:4318` を指定すると、トレースの送信先は
+`http://localhost:4318/v1/traces` になります。ベース URL に含まれるパスは保持されるため、
+パスのプレフィックスが必要なバックエンドにも送信できます。
+
+```bash
+# traces go to http://collector:3000/api/public/otel/v1/traces
+export OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
+export OTEL_EXPORTER_OTLP_ENDPOINT=http://collector:3000/api/public/otel
+```
+
+gRPC では URL パスを使いません。
+
+## 何がエクスポートされるか {#what-gets-exported}
+
+### Span {#spans}
 
 1 回のレビューの span ツリーの例：
 
@@ -114,7 +143,7 @@ review.run
 | `event.token.threshold.exceeded` | `group.label`、`tokens`、`max_tokens`、`round` |
 | `event.subtask.error` | `group.label`、`error` |
 
-### Metric
+### Metric {#metrics}
 
 OCR は OTel meter を通じて数値 metric を記録します——カウントとヒストグラムで、collector が下流で集約します：
 
@@ -129,7 +158,7 @@ OCR は OTel meter を通じて数値 metric を記録します——カウン�
 | `ocr.tool.calls_total` | counter | — | `tool.name`、`status`（`ok` / `error`） |
 | `ocr.tool.execution_duration_seconds` | histogram | `s` | `tool.name` |
 
-### Event
+### Event {#events}
 
 イベントは決定ポイントで短命な `event.<name>` span としてトリガーされます。完全な一覧：
 
@@ -146,7 +175,7 @@ OCR は OTel meter を通じて数値 metric を記録します——カウン�
 
 これにより、ユーザーが気づく前に、レビュー品質の低下を早期に検出してアラートを出すことができます。
 
-## コンテンツログ
+## コンテンツログ {#content-logging}
 
 テレメトリは LLM トラフィックの**形状**（カウント、所要時間、ステータス）をエクスポートしますが、実際の prompt や
 レスポンスは**決して**エクスポートしません。OCR は LLM のメッセージ内容を span や event に付加しようとはしません——プロセスを離れるデータは上記に
@@ -167,9 +196,9 @@ JSONL トランスクリプトを使用してください。これらは完全�
 ストリーミング出力を有効にすると、キャプチャはレスポンス全体を読み終えてから後続の処理へ渡します。
 キャプチャはヘッダを秘匿しますが、リクエストとレスポンスの本文はそのまま記録します。
 
-## レシピ
+## レシピ {#recipes}
 
-### ローカルデバッグ用の console exporter
+### ローカルデバッグ用の console exporter {#console-exporter-for-local-debugging}
 
 ```bash
 ocr config set telemetry.enabled true
@@ -179,7 +208,7 @@ ocr review --commit HEAD
 
 span が人間可読な形式で stdout に出力されます。長い実行の出力を見るには `less` にパイプできます。
 
-### OTel Collector + Tempo + Prometheus
+### OTel Collector + Tempo + Prometheus {#otel-collector-with-tempo-prometheus}
 
 ```yaml
 # otel-collector-config.yaml
@@ -211,7 +240,7 @@ ocr review --from main --to feature/branch
 Tempo を開く → `service.name=open-code-review` で検索 → 任意の trace をクリックして完全な
 span ツリーを表示。
 
-### Datadog
+### Datadog {#datadog}
 
 Datadog Agent の OTLP receiver はデフォルトで OTLP/gRPC を使用します：
 
@@ -223,7 +252,7 @@ export OTEL_SERVICE_NAME=open-code-review
 
 span はその service name で APM 配下に現れます。LLM metric は上記のラベル付きで Metrics 配下に現れます。
 
-### CI 実行、結果をダッシュボードへ
+### CI 実行、結果をダッシュボードへ {#ci-run-results-in-your-dashboard}
 
 パイプラインステップで環境変数を注入します：
 
@@ -241,7 +270,7 @@ span はその service name で APM 配下に現れます。LLM metric は上記
 
 `OTEL_SERVICE_NAME` により、CI の trace を手動の開発実行の trace と区別できます。
 
-## 解決の優先順位
+## 解決の優先順位 {#resolution-priority}
 
 OCR が最終的なテレメトリ設定を構築する際：
 
@@ -252,7 +281,7 @@ OCR が最終的なテレメトリ設定を構築する際：
 したがって、config では `telemetry.enabled=false` を保持したまま、実行ごとに
 `OCR_ENABLE_TELEMETRY=1` で有効にできます。
 
-## サンプリングとオーバーヘッド
+## サンプリングとオーバーヘッド {#sampling-and-overhead}
 
 OCR は**すべて**をエクスポートします。サンプリングの設定はありません。OTel のサンプリングは collector の責務です。典型的なレビュー
 実行の場合：
@@ -267,7 +296,7 @@ OCR は**すべて**をエクスポートします。サンプリングの設定
 エクスポートは**バッチ処理かつ非同期**です——テレメトリはレビューループをブロックしません。collector に到達できない場合、OCR は警告を記録して
 続行します。レビューは引き続き通常の出力を生成します。
 
-## トラブルシューティング
+## トラブルシューティング {#troubleshooting}
 
 | 症状 | 考えられる原因 |
 |---|---|
@@ -276,7 +305,7 @@ OCR は**すべて**をエクスポートします。サンプリングの設定
 | span は表示されるが metric がない | 一部の collector はデフォルトで traces pipeline のみを有効にする。設定に `metrics` pipeline を追加すること。 |
 | span に prompt がない | OCR は prompt の内容をテレメトリに付加することは決してない——[コンテンツログ](#content-logging)を参照。代わりに[セッションビューア](../viewer/)を使ってトランスクリプトを検査すること。 |
 
-## 関連項目
+## 関連項目 {#see-also}
 
 - [設定](../configuration/)——`telemetry.*` 名前空間の完全な key リファレンス。
 - [アーキテクチャ](../architecture/)——各 span が実際に何を計測するか。

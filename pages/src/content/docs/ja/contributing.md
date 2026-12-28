@@ -8,7 +8,7 @@ OCR は Apache-2.0 ライセンスのオープンソースプロジェクトで�
 コード貢献を歓迎します。本ページはクイックリファレンスです。正式版は
 [`CONTRIBUTING.md`](https://github.com/alibaba/open-code-review/blob/main/CONTRIBUTING.md) にあります。
 
-## 貢献の方法
+## 貢献の方法 {#ways-to-contribute}
 
 Go を書かなくても貢献できます。
 
@@ -21,15 +21,15 @@ Go を書かなくても貢献できます。
 - **他の PR のレビュー**——メンテナー以外からのコメントは、レビュアーの負担軽減に役立ちます。
 - **コード**——バグ修正、パフォーマンス改善、新機能。
 
-## ローカル開発環境のセットアップ
+## ローカル開発環境のセットアップ {#local-development-setup}
 
-### 前提条件
+### 前提条件 {#prerequisites}
 
 - [Go ≥ 1.26.10](https://go.dev/dl/)
 - [Git](https://git-scm.com/)
 - [Make](https://www.gnu.org/software/make/)
 
-### ソースコードの取得
+### ソースコードの取得 {#getting-the-source}
 
 ```bash
 # GitHub で Fork し、次に:
@@ -43,7 +43,7 @@ make test        # LC_ALL=C go test -v -race -count=1 ./...
 
 > `upstream` remote は読み取り専用です。`origin`（あなたの fork）にプッシュし、そこから PR を出してください。
 
-### ローカルビルドの実行
+### ローカルビルドの実行 {#running-your-local-build}
 
 ```bash
 ./dist/opencodereview review --preview        # macOS / Linux
@@ -53,7 +53,7 @@ make test        # LC_ALL=C go test -v -race -count=1 ./...
 便宜のため、`dist/opencodereview` を指すシンボリックリンクを `~/bin/ocr-dev` に置いておくと、
 任意のリポジトリで `ocr-dev` を呼び出せます。
 
-### Make target
+### Make target {#make-targets}
 
 | Target | 作用 |
 |---|---|
@@ -70,9 +70,9 @@ make test        # LC_ALL=C go test -v -race -count=1 ./...
 | `make test` | race 検出を有効にしてテストを実行。 |
 | `make clean` | `dist/` を削除。 |
 
-## ブランチとコミットの規約
+## ブランチとコミットの規約 {#branching-and-commit-conventions}
 
-### ブランチのプレフィックス
+### ブランチのプレフィックス {#branch-prefixes}
 
 | プレフィックス | 用途 |
 |---|---|
@@ -89,7 +89,7 @@ git pull upstream main
 git checkout -b feat/anthropic-streaming
 ```
 
-### コミットメッセージ
+### コミットメッセージ {#commit-messages}
 
 [Conventional Commits](https://www.conventionalcommits.org/) フォーマット:
 
@@ -119,7 +119,7 @@ refactor(viewer): extract task-card rendering into helper
 これらの指示を含まないコミットを追加しても、過去のコミットの違反は解消されません。
 PR の説明ではこれらの指示について議論でき、検査の対象にはなりません。
 
-## プロジェクト構成
+## プロジェクト構成 {#project-layout}
 
 ```
 open-code-review/
@@ -161,13 +161,13 @@ open-code-review/
 `cmd/opencodereview/` の CLI レイヤーは意図的に薄く保たれています——引数の解析と
 コマンドのディスパッチを担当します。
 
-## AI支援開発
+## AI支援開発 {#ai-assisted-development}
 
 開発を AI に手伝ってもらうこと自体はまったく問題なく、それで貢献が楽になるならむしろ歓迎します。受け入れられないのは、モデルが生成したコードを読まないまま提出し、その冗長さや誤りを一切直さないことです。そうした提出はレビューのやり取りを滞らせ、プルリクエストを前に進めにくくします。
 
 AI を開発に使った場合は、下記のルールに従ってください。
 
-### ルール:
+### ルール: {#rules}
 
 1. **初期のIssueまたはPull Requestで、AI/LLMを使用したこと、および使用したツール/モデルなどを開示しなければなりません。**
 2. AIが書いたすべてのコードを理解し、AIが何をしたのか把握する必要があります。
@@ -180,7 +180,7 @@ AI を開発に使った場合は、下記のルールに従ってください�
 
 ありがとうございます！
 
-## ライセンスヘッダー
+## ライセンスヘッダー {#license-headers}
 
 すべてのソースファイル（`.go`、`.js`、`.mjs`、`.ts`、`.tsx`、`.kt`、`.kts`、`.sh`、`.py`、`.css`）にはSPDXライセンスヘッダーが必要です。新しいファイルを作成した後、以下を実行してください：
 
@@ -190,7 +190,7 @@ make license-add
 
 このコマンドは必要なヘッダーを自動的に追加します。CIはヘッダーが不足しているPRを拒否します。
 
-## コード品質チェック
+## コード品質チェック {#code-quality-checks}
 
 PR を出す前に:
 
@@ -202,7 +202,7 @@ make build      # バイナリがビルドできることのスモークテス�
 
 CI は push のたびに同じ一式を実行するため、予期せぬ結果になることはありません。
 
-## 新しいツールの追加
+## 新しいツールの追加 {#adding-new-tools}
 
 この節は実行時の設定ではなく、組み込み Agent のソース変更を扱います。
 コアツールの変更にはテストとベンチマークによる検証が必要です。
@@ -227,14 +227,14 @@ MCP の検出と review 固有の完了・フィルタープロトコルは既�
 他の補助タスクはこれらのカタログバインディングを使用せず、未対応の `tools` や
 `tool_references` フィールドは無視されるのではなく拒否されます。
 
-## 新しいルールパターンの追加
+## 新しいルールパターンの追加 {#adding-new-rule-patterns}
 
 `internal/config/rules/system_rules.json` を編集して新しい glob をルールドキュメントにマッピングし、
 `internal/config/rules/rule_docs/` 下に対応する markdown を追加します。ルールドキュメントは
 パターンごとに 1 ファイルで保存されます（英語）。`language` 設定は system prompt に
 「その言語で応答せよ」という指示を 1 行追加するだけです。rule-doc ファイルは切り替えません。
 
-## PR のフロー
+## PR のフロー {#pr-process}
 
 1. **大きな変更はまず issue を作成してください。** 事前に方向性を合わせておく方が、
    コードレビューで初めて相違に気づくよりも良いです。
@@ -245,7 +245,7 @@ MCP の検出と review 固有の完了・フィルタープロトコルは既�
    両方を更新してください。
 5. **PR テンプレートを記入してください。** メンテナーがレビューします。通常は数営業日以内です。
 
-## PR を早くレビューしてもらうためのヒント
+## PR を早くレビューしてもらうためのヒント {#tips-for-faster-pr-reviews}
 
 PR を素早くレビュー・マージしてもらいたいですか？以下のプラクティスが役立ちます：
 
@@ -257,19 +257,19 @@ PR を素早くレビュー・マージしてもらいたいですか？以下�
 - **既存のコードパターンに従う** — 周囲のコードのスタイル、命名規則、アーキテクチャに合わせてください。一貫性はレビュアーの認知負荷を減らし、スタイルのみのレビューコメントを避けられます。
 - **フィードバックに迅速に対応する** — レビュアーが変更を求めた場合、素早く対応してレビューサイクルを短く保ちましょう。意見が異なる場合は、コメントを無視するのではなく、理由を説明してください。
 
-## コントリビューターライセンス契約（CLA）
+## コントリビューターライセンス契約（CLA） {#contributor-license-agreement-cla}
 
 本プロジェクトは Alibaba Open Source CLA を必要とします。初めて PR を出すと bot がリンクを貼ります——
 電子署名してください（1 分程度）。以降の PR では再署名は不要です。
 
-## 初めての貢献ですか？
+## 初めての貢献ですか？ {#first-contribution}
 
 [`good first issue`](https://github.com/alibaba/open-code-review/labels/good%20first%20issue)
 または [`help wanted`](https://github.com/alibaba/open-code-review/labels/help%20wanted)
 のラベルが付いた issue を探してください。ほとんどは小規模で自己完結しており、issue の説明に
 着手に十分なコンテキストがあります。
 
-## 関連項目
+## 関連項目 {#see-also}
 
 - [アーキテクチャ](../architecture/)——`internal/agent/` を変更する前に必要なメンタルモデル。
 - [ツール](../tools/)——既存のツールがどのようなものか。

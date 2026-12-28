@@ -1,7 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 alibaba/open-code-review Contributors
 
+import DOMPurify from 'dompurify';
+import { Marked } from 'marked';
 import { describe, it, expect } from 'vitest';
+import { extractHeadingInfo, parseExplicitHeadingId } from '../../utils/headingId';
+import { resolveDocAnchor } from './anchors';
+import legacyAnchors from '../../i18n/legacyDocAnchors.json';
 import {
   getDocContent,
   getDocTitle,
@@ -129,5 +134,81 @@ describe('docs directory', () => {
     expect(results.map(r => r.slug)).toEqual(
       [...EXPECTED_SLUG_ORDER].filter(slug => results.some(r => r.slug === slug)),
     );
+  });
+
+  it('keeps heading markers out of search matches and snippets', () => {
+    const docs = { faq: '## New title {#original-section}\n\nVisible text' };
+    const loaded = { language: 'en' as const, docs };
+    expect(searchDocs('original-section', loaded)).toEqual([]);
+    const { snippet } = searchDocs('New title', loaded)[0];
+    expect(snippet).toContain('New title');
+    expect(snippet).not.toContain('original-section');
+  });
+});
+
+describe('document anchors', () => {
+  it.each([...LANGUAGES, 'vi'] as const)('checks explicit sections and fragment links in %s', async language => {
+    const english = await loadLanguageContent('en');
+    const docs = await loadLanguageContent(language);
+    const loaded = { language, docs, english: isPartialLocale(language) ? english : undefined };
+    const parser = new Marked();
+    const sections = new Map<string, Map<string, number>>();
+    const links: { slug: DocSlug; href: string }[] = [];
+
+    for (const slug of EXPECTED_SLUG_ORDER) {
+      const body = getDocContent(slug, loaded);
+      const ids = new Map<string, number>();
+      parser.walkTokens(parser.lexer(body), token => {
+        if (token.type === 'heading') {
+          // Check the authored ID before the renderer can generate or suffix it.
+          const { id } = parseExplicitHeadingId(token.text);
+          const label = `${language}/${slug}: ${token.text}`;
+          if (!id || !/^(?=.*[a-z])[a-z0-9]+(?:-[a-z0-9]+)*$/.test(id)) {
+            throw new Error(`Missing or invalid explicit anchor in ${label}`);
+          }
+          expect(DOMPurify.isValidAttribute(`h${token.depth}`, 'id', id), `Sanitizer drops ${label}`).toBe(true);
+          expect(ids.has(id), `Duplicate anchor in ${label}`).toBe(false);
+          ids.set(id, token.depth);
+        } else if (token.type === 'link' && token.href.includes('#')) {
+          links.push({ slug, href: token.href });
+        }
+      });
+      const source = getDocContent(slug, { language: 'en', docs: english });
+      const expected = extractHeadingInfo(source).map(({ id, level }) => [id, level] as const);
+      expect(ids, `${language}/${slug}`).toEqual(new Map(expected));
+      sections.set(`/docs/${slug}`, ids);
+    }
+
+    for (const { slug, href } of links) {
+      const base = new URL(`https://example.org/docs/${slug}`);
+      const url = new URL(href, base);
+      if (url.origin !== base.origin) continue;
+      const target = sections.get(url.pathname);
+      expect(target?.has(url.hash.slice(1)), `${language}/${slug} -> ${href}`).toBe(true);
+    }
+  });
+
+  it('keeps old bookmarks distinct from headings and points them directly to existing sections', async () => {
+    const docs = await loadLanguageContent('en');
+    for (const [slug, aliases] of Object.entries(legacyAnchors)) {
+      const body = getDocContent(slug as DocSlug, { language: 'en', docs });
+      const ids = new Set(extractHeadingInfo(body).map(h => h.id));
+      for (const [alias, target] of Object.entries(aliases)) {
+        const label = `${slug}#${alias}`;
+        expect(ids.has(alias), label).toBe(false);
+        for (const id of typeof target === 'string' ? [target] : Object.values(target)) {
+          expect(ids.has(id), `${label} -> ${id}`).toBe(true);
+        }
+      }
+    }
+  });
+
+  it('distinguishes ambiguous bookmarks by locale and preserves unambiguous ones across locales', () => {
+    expect(resolveDocAnchor('faq', 'ja', '-2')).toBe('my-file-isn-t-being-reviewed');
+    expect(resolveDocAnchor('faq', 'ru', '-2')).toBe('filtering-rules');
+    expect(resolveDocAnchor('faq', 'en', '-2')).toBe('-2');
+    expect(resolveDocAnchor('faq', 'pt', 'filtering--rules')).toBe('filtering-rules');
+    expect(resolveDocAnchor('tools', 'ja', 'schema-2')).toBe('file-read-schema');
+    expect(resolveDocAnchor('faq', 'ja', 'schema-2')).toBe('schema-2');
   });
 });

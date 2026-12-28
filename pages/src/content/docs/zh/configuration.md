@@ -14,9 +14,9 @@ sidebar:
 - **命令行** —— `ocr config set <key> <value>` 和 `ocr config unset <key>`，适合脚本与 CI。
 - **手动编辑（不推荐）** —— 该 JSON 文件（下次 `ocr config set` 写入时会重新格式化）。
 
-## 配置模型
+## 配置模型 {#configuring-a-model}
 
-### 推荐：交互式设置
+### 推荐：交互式设置 {#recommended-interactive-setup}
 
 ```bash
 ocr config provider
@@ -28,7 +28,7 @@ ocr config provider
 ocr config model
 ```
 
-### 非交互设置（CI / 无 TUI 环境）
+### 非交互设置（CI / 无 TUI 环境） {#non-interactive-setup-ci-no-tui-environments}
 
 用 `ocr config set` 写入同一份配置：
 
@@ -38,7 +38,7 @@ ocr config set model                       claude-opus-5-5
 ocr config set providers.anthropic.api_key sk-ant-xxxxxxxxxx
 ```
 
-### 内置 provider
+### 内置 provider {#built-in-providers}
 
 下列 provider 随 OCR 发布，并已预置 Base URL 与协议。多数 provider 需要 API key；
 若 `providers.<name>.api_key` 未设置，会自动回退到对应的环境变量。`chatgpt`
@@ -95,7 +95,7 @@ M4 和 Flash 必须使用自适应思考，默认 effort 为 `max`。在 `extra_
 `high`、`xhigh` 或 `max`。M3 还支持 `thinking: {"type":"disabled"}`。
 已有 `extra_body` 配置会保留，因此切换到 M4 或 Flash 前应移除禁用思考的设置。
 
-## ChatGPT 登录预览版
+## ChatGPT 登录预览版 {#sign-in-with-chatgpt-preview}
 
 此预览版新增通过公开 Responses API 使用的内置 `chatgpt` provider，没有 API key 环境变量。 请参阅 [ChatGPT 预览版指南](../chatgpt-preview/)了解登录、同意和使用限制。
 
@@ -111,7 +111,7 @@ ocr llm test
 
 即使账户模型目录没有列出，显式模型仍会传递。`extra_body` 仅接受 `reasoning`、`text` 和 `prompt_cache_key`；端点、协议和凭证覆盖会被拒绝。
 
-### 覆盖内置 provider 的 Base URL
+### 覆盖内置 provider 的 Base URL {#overriding-a-built-in-provider-s-base-url}
 
 每个内置 provider 都有一个预设 Base URL（见上表）。要将内置 provider
 指向不同的端点——例如自建的 LiteLLM 网关，其地址很少是预设默认值
@@ -129,7 +129,7 @@ ocr config set providers.litellm.url      https://gateway.internal:8000/v1
 配置的 `url` 优先于预设 Base URL。当 `providers.<name>.url` 未设置（或
 被清除）时，OCR 回退到预设默认值——因此只需在端点不同时才设置。
 
-### AWS Bedrock
+### AWS Bedrock {#aws-bedrock}
 
 `bedrock` 默认使用 `anthropic-bedrock` 协议，调用与 `anthropic` 相同的 Messages API，但请求不携带 API key，而是
 用标准 AWS 凭证链做 SigV4 签名，主机由区域决定。没有 `api_key` 需要设置，也不
@@ -173,7 +173,7 @@ Model:  us.anthropic.claude-sonnet-5-5
 URL 加一个 token，没有地方放区域或 profile，而 bedrock 这两个值都不使用，因此
 会被明确拒绝，而不是接受后悄悄忽略。
 
-### 自定义 provider
+### 自定义 provider {#custom-providers}
 
 支持 `mimo-v2.6-flash` 和 `foo.api_key` 这样的名称。为新的含点名称设置字段前，
 请先运行 `ocr config set provider <name>` 创建并选中它；这会更改当前 provider。
@@ -243,9 +243,9 @@ ocr config set custom_providers.ollama.api_key   ollama
 Ollama 会忽略 API key，但自定义 provider 要求非空的 `api_key`（自定义
 provider 没有环境变量回退），所以设任意占位值即可。模型本身必须支持原生
 工具调用——选型前请先看 FAQ 中的
-["No tool calls parsed"（本地模型 / Ollama）](../faq/#no-tool-calls-parsed-本地模型-ollama)。
+["No tool calls parsed"（本地模型 / Ollama）](/docs/faq#no-tool-calls-parsed-local-models-ollama)。
 
-### 超时
+### 超时 {#timeouts}
 
 任务超时和单次请求超时相互独立：
 
@@ -294,7 +294,7 @@ provider 没有环境变量回退），所以设任意占位值即可。模型�
 如果耗尽的是 review/scan 任务期限，应检查 `--timeout`；后台内存压缩、`ocr llm test`
 等其他操作有各自独立的期限。
 
-### 通过命令获取 API key
+### 通过命令获取 API key {#api-key-from-a-command}
 
 除了把 key 直接写进配置文件，还可以用 `api_key_cmd` 在运行时从密钥管理器
 （1Password、`pass`、`gopass` 等）获取。命令去除首尾空白后的单行 stdout 即为
@@ -336,7 +336,7 @@ ocr config set providers.anthropic.api_key_cmd \
 由于这个值会作为 shell 命令执行，`config.json` 属于可信输入——请确保它归你所有、
 其他用户不可写（OCR 写入时使用 `0600` 权限）。
 
-### 额外的重试状态码
+### 额外的重试状态码 {#additional-retry-status-codes}
 
 有些 LLM 提供商会用非标准的 4xx 状态码表示临时错误，例如在限流时返回 `403` 或
 `400`。可通过 `retry_codes` 让 OCR 对这类请求使用 SDK 现有的重试机制。
@@ -355,7 +355,7 @@ ocr config set custom_providers.my-gateway.retry_codes 403,400
 警告，并且不会把这些状态码保存到配置中。所有 5xx 响应也已由 SDK 默认重试，
 因此不能加入 `retry_codes`。
 
-### 重试次数
+### 重试次数 {#retry-attempts}
 
 `max_retries` 限制每次 SDK 调用在首次请求之后的重试次数，不是整个评审任务的总上限。
 取值为 `0` 到 `10` 的整数，默认为 `5`。`0` 表示不重试，`1` 表示最多重试一次，
@@ -383,7 +383,7 @@ ocr config unset providers.my-gateway.max_retries
 同样的语法也适用于 `timeout_sec`、`retry_codes`、`extra_body` 和 `extra_headers`。
 对于对象和列表，命令会删除整个字段，而不是其中的某一项。
 
-### 提示词上限
+### 提示词上限 {#prompt-limit}
 
 `max_tokens` 是单个子任务的**提示词**（输入）上限（一个文件或一组相关文件）。
 内置模板默认值为 `ocr review` 200,000 token、`ocr scan` 58,888。如果模型上下文窗口不同，可以通过保存
@@ -407,7 +407,7 @@ ocr scan --max-tokens 120000
 输出预算。它同样与限制单次运行总 token 用量的 `--max-tokens-budget` 相互独立。
 可以用 `ocr config unset max_tokens` 恢复为内置默认值。
 
-### 评审投入档位（effort）
+### 评审投入档位（effort） {#review-effort}
 
 `effort` 决定每个子任务要跑几轮 main 循环：`low` = 1 轮，`medium` = 2 轮（默认），
 `high` = 3 轮。轮数越多召回越高，耗时与 token 消耗也越多。
@@ -420,17 +420,17 @@ ocr config unset effort        # 恢复默认的 medium
 
 优先级为：`--effort` 参数 > 已保存的 `effort` > 默认 `medium`。
 
-### 验证连通性
+### 验证连通性 {#verify-connectivity}
 
 ```bash
 ocr llm test
 ```
 
-### 复用已有的环境变量
+### 复用已有的环境变量 {#reuse-existing-environment-variables}
 
 如果你已经配好了 Claude Code 的 `ANTHROPIC_*`，或 OCR 自己的 `OCR_LLM_*`环境变量，OCR 会自动识别，无需再写配置文件。
 
-### 使用 CC-Switch
+### 使用 CC-Switch {#using-cc-switch}
 
 如果你使用 [CC-Switch](https://github.com/farion1231/cc-switch) 并开启了
 [路由服务](https://www.ccswitch.io/zh/docs?section=proxy&item=service)，
@@ -446,7 +446,7 @@ ocr config set providers.<name>.url http://127.0.0.1:15721/v1
 
 `api_key` 可设置为任意值。`extra_body`（及其他按供应商字段）依然生效。
 
-### 发送厂商专属字段
+### 发送厂商专属字段 {#send-vendor-specific-fields}
 
 某些 provider 需要非标准的请求字段（如 Bedrock 风格的 `thinking`）。用`extra_body`（合并进每次请求）即可发送，无需改源码：
 
@@ -454,7 +454,7 @@ ocr config set providers.<name>.url http://127.0.0.1:15721/v1
 ocr config set providers.anthropic.extra_body '{"thinking":{"type":"disabled"}}'
 ```
 
-### 提示词缓存的会话亲和性
+### 提示词缓存的会话亲和性 {#session-affinity-for-prompt-caching}
 
 OCR 为每个 LLM 对话派生一个提示词缓存亲和性密钥，作用域为评审会话及其中的任务（`<会话 ID>-<任务类型>-<作用域哈希>`）。提示词缓存按前缀匹配，因此按对话划分密钥可让每个不断增长的对话（如某个文件的评审工具循环）稳定路由到同一缓存节点，而不是把整次运行压在一个热点密钥上；密钥中的会话 ID 前缀可将供应商侧缓存日志与 `ocr session` 记录对应。
 
@@ -468,7 +468,7 @@ ocr config set providers.openai.extra_body '{"prompt_cache_key": "{ocr_session_k
 ocr config set custom_providers.my-gateway.extra_headers "x-session-affinity={ocr_session_key}"
 ```
 
-## 配置评审语言
+## 配置评审语言 {#configuring-the-review-language}
 
 如果只想让本次评审用日语输出，又不想修改配置文件，请确保文件中的 `language` 未设置或为空：
 
@@ -488,7 +488,7 @@ ocr config set language Chinese
 - GitLab CI、Bitbucket Pipelines、CodeUp CI 和 GitFlic CI：设置 CI 变量 `OCR_LANGUAGE=Japanese`。为兼容旧版 CLI，GitLab 示例还会将该值写入配置文件。
 - Gerrit：示例固定使用 OCR `1.14.0`，该版本不读取 `OCR_LANGUAGE`。请在评审前执行 `ocr config set language Japanese`。
 
-## 另见
+## 另见 {#see-also}
 
 - [快速开始](../quickstart/)——最小化设置与首次评审。
 - [CLI 参考](../cli-reference/)——review 命令接受的每个参数。

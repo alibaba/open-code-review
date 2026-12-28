@@ -6,9 +6,9 @@ sidebar:
 
 `ocr` CLI をインストールするには、サポートされた 5 つの方法があります。
 
-## NPM（推奨）
+## NPM（推奨） {#npm-recommended}
 
-#### インストール
+#### インストール {#install}
 
 ```bash
 npm install -g @alibaba-group/open-code-review
@@ -20,7 +20,7 @@ npm install -g @alibaba-group/open-code-review
 npm install -g @alibaba-group/open-code-review@<version>
 ```
 
-#### 更新
+#### 更新 {#updating}
 
 NPM 経由でインストールした場合、`ocr` はデフォルトで自動的に最新の状態を保ちます
 （静的バイナリはこのメカニズムの対象外です）。`ocr` を実行するたびに、wrapper は
@@ -36,13 +36,13 @@ export OCR_NO_UPDATE=1
 
 バックグラウンドでの更新確認と自動アップグレードは停止しますが、キャッシュ済みの更新案内は表示されることがあります。
 
-#### アンインストール
+#### アンインストール {#uninstalling}
 
 ```bash
 npm uninstall -g @alibaba-group/open-code-review
 ```
 
-## Homebrew（macOS / Linux）
+## Homebrew（macOS / Linux） {#homebrew-macos-linux}
 
 ```bash
 brew install open-code-review
@@ -56,7 +56,7 @@ brew install open-code-review
 brew upgrade open-code-review
 ```
 
-## インストールスクリプト（curl | sh）
+## インストールスクリプト（curl | sh） {#install-script-curl-sh}
 
 GitHub Release バイナリのダウンロード（検証付き）をラップした便利なインストーラーです——CI のベース
 イメージやヘッドレス環境に適しています。
@@ -75,7 +75,7 @@ curl -fsSL https://open-codereview.ai/install.sh | sh
 
 このスクリプトは `darwin` と `linux` の `amd64` / `arm64` をサポートします。
 
-#### GitHub ミラーを使用する
+#### GitHub ミラーを使用する {#using-a-github-mirror}
 
 一部の地域では GitHub へのネットワークアクセスが遅いため、`OCR_GITHUB_MIRROR` にミラードメインを設定すると、リリースバイナリとそのチェックサムをミラー経由でダウンロードできます：
 
@@ -106,7 +106,7 @@ irm https://open-codereview.ai/install.ps1 | iex
 `$env:OCR_GITHUB_MIRROR` で設定）。デフォルトのインストール先は
 `%LOCALAPPDATA%\Programs\ocr` です。
 
-## GitHub Release バイナリ
+## GitHub Release バイナリ {#github-release-binary}
 
 Node.js をインストールしたくない場合は、
 [releases ページ](https://github.com/alibaba/open-code-review/releases) から
@@ -143,17 +143,17 @@ curl -LO https://github.com/alibaba/open-code-review/releases/latest/download/sh
 shasum -a 256 -c sha256sum.txt --ignore-missing
 ```
 
-## ソースからビルドする
+## ソースからビルドする {#build-from-source}
 
 OCR 自体を変更する場合、またはプリコンパイル済みバイナリのないプラットフォームで実行する場合にのみ、この方法が必要です。
 
-#### 前提条件
+#### 前提条件 {#prerequisites}
 
 - [Go ≥ 1.26.10](https://go.dev/dl/)
 - [Git](https://git-scm.com/)
 - [Make](https://www.gnu.org/software/make/)
 
-#### ビルド
+#### ビルド {#build}
 
 ```bash
 git clone https://github.com/alibaba/open-code-review.git
@@ -162,7 +162,7 @@ make build              # dist/opencodereview を生成（Windows では dist/op
 sudo cp dist/opencodereview /usr/local/bin/ocr
 ```
 
-#### 他のプラットフォーム向けにビルドする
+#### 他のプラットフォーム向けにビルドする {#build-for-another-platform}
 
 ```bash
 make build-linux-amd64
@@ -178,13 +178,13 @@ make sha256sum          # sha256sum.txt も生成
 `make dist` は `clean → build-all → sha256sum` を実行し、バイナリの隣に
 `VERSION` ファイルを書き込みます——これはまさに release パイプラインが実行するステップです。
 
-#### テストの実行
+#### テストの実行 {#run-tests}
 
 ```bash
 make test               # LC_ALL=C go test -v -race -count=1 ./...
 ```
 
-## インストールの検証
+## インストールの検証 {#verifying-the-install}
 
 バイナリがどこから来たものであっても：
 
@@ -201,7 +201,7 @@ which ocr
 echo $PATH
 ```
 
-## シェル補完を有効にする（任意）
+## シェル補完を有効にする（任意） {#enable-shell-completion-optional}
 
 `ocr` は bash、zsh、fish、PowerShell の Tab 補完に対応しています。
 
@@ -213,10 +213,10 @@ source <(ocr completion bash)
 ocr completion zsh > "${fpath[1]}/_ocr"
 ```
 
-fish、PowerShell、および永続化の詳しい設定方法は [CLI リファレンス](./cli-reference.md#ocr-completion) を参照してください。
+fish、PowerShell、および永続化の詳しい設定方法は [CLI リファレンス](/docs/cli-reference#ocr-completion) を参照してください。
 
 
-## OCR が状態を保存する場所
+## OCR が状態を保存する場所 {#where-ocr-stores-state}
 
 `OCR_HOME` が未設定または空の場合、CLI は `~/.opencodereview` を使用します。別のディレクトリを使うには、OCR の起動前に `OCR_HOME` に絶対パスを設定してください。macOS や Linux では、たとえば `export OCR_HOME=/data/ocr` を実行します。表の `<storage>` は選択した CLI の保存先です。npm の更新状態とプロジェクトルールの保存場所は変わりません。
 
@@ -230,7 +230,7 @@ fish、PowerShell、および永続化の詳しい設定方法は [CLI リファ
 | `~/.opencodereview/{last-update-check,update.lock,update-available}` | NPM wrapper のバックグラウンド更新チェックの状態。wrapper はより新しい release があるかをポーリングし（デフォルトで約 18 分ごと）、アップグレードの案内を表示します。`OCR_NO_UPDATE=1` でバックグラウンドチェックを無効にするか、`OCR_UPDATE_INTERVAL`（分）で間隔を調整します。静的バイナリはこれらのファイルを書き込みません。 |
 | `<repo>/.opencodereview/rule.json` | オプションのプロジェクトレベルのレビュールール——安全にコミットできます。 |
 
-## 関連項目
+## 関連項目 {#see-also}
 
 - [クイックスタート](../quickstart/)——LLM を設定して初回のレビューを完了します。
 - [設定](../configuration/)——OCR が受け入れる各環境変数と config key。

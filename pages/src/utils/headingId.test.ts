@@ -42,11 +42,11 @@ describe('explicit heading IDs', () => {
     expect(markdown).toContain('](#customizing-tools)');
   });
 
-  it.each(['en', 'pt'])('links the %s installation guide to the shell completion section', language => {
+  it.each(['en', 'zh', 'ja', 'ko', 'ru', 'tr', 'id', 'pt'])('links the %s installation guide to the shell completion section', language => {
     const installation = readFileSync(join(docsDirectory, language, 'installation.md'), 'utf8');
     const reference = readFileSync(join(docsDirectory, language, 'cli-reference.md'), 'utf8');
 
-    expect(installation).toContain('](../cli-reference/#ocr-completion)');
+    expect(installation).toContain('](/docs/cli-reference#ocr-completion)');
     expect(extractHeadings(reference)).toContainEqual(expect.objectContaining({ id: 'ocr-completion', level: 2 }));
   });
 

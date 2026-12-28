@@ -6,7 +6,7 @@ sidebar:
 
 OCR が確定的エンジニアリング（ファイル選択、ルール解決）を担当し、ホストエージェントが自身の LLM 能力を使って実際のコードレビューを行います。OCR 側に LLM エンドポイントは不要です。
 
-## デリゲーションモードを使うタイミング
+## デリゲーションモードを使うタイミング {#when-to-use-delegation-mode}
 
 デリゲーションモードは、サブスクリプション型の AI コーディングエージェント向けに設計されています — Claude Code、Codex、Cursor、Open Code、Qoder など。これらのツールには LLM サブスクリプションが組み込まれており、デリゲーションモードを使えばホストエージェントの既存サブスクリプション枠をそのままコードレビューに活用できます。追加のモデル設定や API キーは不要です。
 
@@ -16,7 +16,7 @@ OCR が確定的エンジニアリング（ファイル選択、ルール解決�
 2. OCR のエンジニアリング機能のみ（ファイルフィルタリング、ルール解決、除外ロジック）を利用し、LLM 推論はホストエージェントに任せたい場合。
 3. 構造化された入力（ファイルリスト＋ルール）を独自のレビューステップに必要とするカスタムエージェントパイプラインを構築している場合。
 
-## 前提条件
+## 前提条件 {#prerequisites}
 
 `ocr` CLI がインストールされている必要があります：
 
@@ -26,9 +26,9 @@ which ocr || npm install -g @alibaba-group/open-code-review
 
 LLM 設定（`ocr config set …` や環境変数）は不要です — デリゲーションモードは OCR 側で LLM を呼び出しません。
 
-## Skill / Command のインストール
+## Skill / Command のインストール {#install-the-skill-command}
 
-### Claude Code — Command
+### Claude Code — Command {#claude-code-command}
 
 ```bash
 mkdir -p .claude/commands
@@ -36,7 +36,7 @@ curl -o .claude/commands/delegate-review.md \
   https://raw.githubusercontent.com/alibaba/open-code-review/main/plugins/open-code-review/claude-code/commands/delegate-review.md
 ```
 
-### 任意のエージェント — Skill
+### 任意のエージェント — Skill {#any-agent-skill}
 
 ```bash
 npx skills add alibaba/open-code-review --skill open-code-review-delegate
@@ -48,9 +48,9 @@ npx skills add alibaba/open-code-review --skill open-code-review-delegate
 cp -R /path/to/open-code-review/skills/open-code-review-delegate ~/.claude/skills/
 ```
 
-## ワークフロー
+## ワークフロー {#workflow}
 
-### ステップ 1：Preview — レビュー対象の決定
+### ステップ 1：Preview — レビュー対象の決定 {#step-1-preview-determine-what-to-review}
 
 ```bash
 ocr delegate preview [--from <ref> [--to <ref>]] [--commit <hash>] [--exclude <patterns>]
@@ -72,7 +72,7 @@ ocr delegate preview [--from <ref> [--to <ref>]] [--commit <hash>] [--exclude <p
 | 現在のブランチを main と比較 | `ocr delegate preview --from main` |
 | 単一コミット | `ocr delegate preview -c abc123` |
 
-### ステップ 2：ファイルのルール取得
+### ステップ 2：ファイルのルール取得 {#step-2-get-rules-for-files}
 
 ```bash
 ocr delegate rule [--from <ref> [--to <ref>]] [--commit <hash>] <path1> <path2> ...
@@ -80,7 +80,7 @@ ocr delegate rule [--from <ref> [--to <ref>]] [--commit <hash>] <path1> <path2> 
 
 ステップ 1 のレビュー可能パスを渡します。出力はルール内容でグループ化されます — 同じルールを共有するファイルは1つのグループにまとめられ、重複を避けます。
 
-### ステップ 3：diff の取得
+### ステップ 3：diff の取得 {#step-3-get-diffs}
 
 ステップ 1 のモードと参照情報に応じて diff コマンドを選びます。レビュー中のすべての Git 呼び出しで `git --no-pager` を使います。
 
@@ -118,7 +118,7 @@ git --no-pager diff --no-ext-diff --no-textconv --no-color --output="<absolute-d
 
 Git が終了コード 0 で終了したら、ファイル全体を分割して読み取り、レビューを終えてから削除します。コマンドが失敗またはタイムアウトした場合は、再試行するか、エラーを記録して `skipped` にします。出力が予期せず空の場合は、preview を再実行して照合します。
 
-### ステップ 4：各ファイルのレビュー
+### ステップ 4：各ファイルのレビュー {#step-4-review-each-file}
 
 レビュー可能な各ファイルについて：
 
@@ -128,7 +128,7 @@ Git が終了コード 0 で終了したら、ファイル全体を分割して�
 
 preview の各 `(path, status)` を `reviewed` または `skipped` として記録し、スキップした項目には理由を付けます。レポートには `total_files`、`reviewed_files`、`skipped_files`、`coverage_rate` を含めます。
 
-### ステップ 5：レポート
+### ステップ 5：レポート {#step-5-report}
 
 重要度で分類：
 
@@ -136,14 +136,14 @@ preview の各 `(path, status)` を `reviewed` または `skipped` として記�
 - **Medium** — パフォーマンスの懸念、エラーハンドリングの欠落。コンテキスト付きで報告。
 - **Low** — スタイルの提案、軽微な改善。明確に価値がない限り静かに破棄。
 
-## サブコマンドリファレンス
+## サブコマンドリファレンス {#sub-commands-reference}
 
 | コマンド | 目的 |
 |----------|------|
 | `ocr delegate preview` | レビュー可能ファイル＋mode/ref メタデータの一覧 |
 | `ocr delegate rule <path...>` | 内容別にグループ化されたレビュールールの解決 |
 
-## 共通フラグ
+## 共通フラグ {#shared-flags}
 
 両サブコマンドで `--from main` は `--from main --to HEAD` の省略形です。範囲レビューは `merge-base(from, to)..to` を比較し、ステージ済み・未ステージ・未追跡の変更を含みません。範囲とコミットのフラグを省略するとワークスペースモードになります。同じターゲットを使うため、`preview` と `rule` には同じ範囲またはコミットのフラグを渡してください。範囲とコミットのフラグは併用できません。
 
@@ -158,7 +158,7 @@ preview の各 `(path, status)` を `reviewed` または `skipped` として記�
 | `-b, --background <text>` | ビジネスコンテキスト |
 | `-B, --background-file <path>` | Markdown ファイルからビジネスコンテキストを読み込み（`-b` より優先） |
 
-## 他の統合モードとの比較
+## 他の統合モードとの比較 {#comparison-with-other-integration-modes}
 
 | モード | LLM を呼ぶのは？ | ユースケース |
 |--------|-----------------|-------------|
@@ -166,7 +166,7 @@ preview の各 `(path, status)` を `reviewed` または `skipped` として記�
 | [Command（Claude Code）](../claude-code/) | OCR | Claude Code のスラッシュコマンド、OCR がレビューを駆動 |
 | **デリゲーションモード** | ホストエージェント | OCR がスキャフォールディングを提供、Agent がレビューを駆動 |
 
-## 関連項目
+## 関連項目 {#see-also}
 
 - [Agent Skill](../agent-skill/) — OCR がエージェントに代わって完全なレビューを駆動。
 - [Command（Claude Code）](../claude-code/) — スラッシュコマンド形式、自動修正付き。

@@ -7,7 +7,7 @@ sidebar:
 The complete reference for every `ocr` subcommand, flag, and exit
 behaviour.
 
-## Global usage
+## Global usage {#global-usage}
 
 ```text
 OpenCodeReview - AI-Powered Code Review CLI
@@ -46,7 +46,7 @@ Use "ocr session -h" for more information about session inspection.
 GitHub: https://github.com/alibaba/open-code-review
 ```
 
-## Global flags
+## Global flags {#global-flags}
 
 Available on every command, and accepted either before or after the subcommand
 (`ocr --color=never review` and `ocr review --color=never` are equivalent).
@@ -64,7 +64,7 @@ ocr review --commit HEAD | gh issue comment 123 --body-file -
 
 `TERM=dumb` also disables color.
 
-## Command summary
+## Command summary {#command-summary}
 
 | Command                                    | Alias                                                | What it does                                                                  |
 | ------------------------------------------ | ---------------------------------------------------- | ----------------------------------------------------------------------------- |
@@ -89,7 +89,7 @@ ocr review --commit HEAD | gh issue comment 123 --body-file -
 `ocr` and `ocr -h` print top-level usage. Each subcommand also accepts
 `-h` / `--help`.
 
-## `ocr review`
+## `ocr review` {#ocr-review}
 
 The main command. Resolves a Git diff, groups the changed files
 semantically, dispatches one sub-agent per group, collects review
@@ -99,7 +99,7 @@ then `critical`. Findings whose reported severity is missing or unrecognized
 come before `low`. Ties keep their collection order, which can vary between
 parallel runs.
 
-### Synopsis
+### Synopsis {#synopsis}
 
 ```text
 ocr review [flags]
@@ -109,7 +109,7 @@ ocr r      [flags]   (alias)
 If no flags are passed, OCR runs in **workspace mode** — review of all
 staged + unstaged + untracked changes in the current directory's repo.
 
-### Flags
+### Flags {#ocr-review-flags}
 
 | Flag                               | Short | Default                    | Description                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | ---------------------------------- | ----- | -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -154,7 +154,7 @@ Workspace reviews load project rules and validate their references at startup, i
 > `--resume` works with range, commit, and workspace reviews and cannot be
 > combined with `--preview`.
 
-### Per-run LLM selection
+### Per-run LLM selection {#per-run-llm-selection}
 
 Both `review` and `scan` accept `--provider` and `--model`. The overrides
 apply only to the current invocation and do not modify saved configuration:
@@ -178,9 +178,9 @@ For built-in providers, `--model` accepts IDs outside the suggested models in
 `providers.<name>.models`, OCR warns on stderr and leaves validation to the
 provider. Custom providers retain their existing `--model` validation rules.
 
-### Modes
+### Modes {#modes}
 
-#### Workspace mode (default)
+#### Workspace mode (default) {#workspace-mode-default}
 
 ```bash
 ocr review
@@ -188,7 +188,7 @@ ocr review
 
 OCR compares the captured workspace with `HEAD` (or the empty tree before the first commit). The snapshot includes staged and unstaged changes and non-ignored untracked files. If you stage a file and then edit it, the content at capture time is what gets reviewed. An empty diff does not fall back to the index. Use `--preview` to see which files would be selected.
 
-#### Range mode
+#### Range mode {#range-mode}
 
 ```bash
 ocr review --from main --to feature-branch
@@ -198,7 +198,7 @@ OCR computes `merge-base(main, feature-branch)..feature-branch` so you only
 see the diff _introduced by_ the feature branch — not unrelated changes
 that landed on `main` since branching.
 
-#### Commit mode
+#### Commit mode {#commit-mode}
 
 ```bash
 ocr review --commit abc123
@@ -240,7 +240,7 @@ With `OCR_RAW_LOGGING=1`, Review and Analysis HTTP attempts share one
 [raw capture](../telemetry/) at `raw/<encoded-repo>/<session-id>.jsonl` under
 the OCR storage directory, separate from the Analysis execution trace.
 
-### Resuming interrupted reviews
+### Resuming interrupted reviews {#resuming-interrupted-reviews}
 
 Every `ocr review` run persists a local session log under
 `~/.opencodereview/sessions/`. Successful text output stays focused on review
@@ -289,9 +289,9 @@ would review the same thing the parent did:
 
 A rejected resume writes nothing: no session, no manifest, no LLM call.
 
-### Output
+### Output {#output}
 
-#### Text (default, `--audience human`)
+#### Text (default, `--audience human`) {#text-default-audience-human}
 
 Progress lines stream as the review runs, followed by one block per
 comment (a dim Unicode-rule header with `path:start-end`, the comment
@@ -315,13 +315,13 @@ Concurrent map access without a lock — wrap with sync.RWMutex.
 [ocr] Summary: 9 file(s) reviewed, 14 comment(s), ~21344 token(s) used (input: ~18012, output: ~3332), 1m12s elapsed
 ```
 
-#### Text (agent, `--audience agent`)
+#### Text (agent, `--audience agent`) {#text-agent-audience-agent}
 
 Identical comment output, but progress lines are suppressed via an internal
 quiet-able stdout writer ([`internal/stdout`](https://github.com/alibaba/open-code-review/blob/main/internal/stdout/stdout.go)).
 Use this in CI / when piping into another agent.
 
-#### JSON
+#### JSON {#json}
 
 ```bash
 ocr review --format json --audience agent
@@ -396,7 +396,7 @@ envelope instead so callers can distinguish "no changes" from "no findings":
 }
 ```
 
-### Exit codes
+### Exit codes {#exit-codes}
 
 | Code | Meaning                                                                                                                                                               |
 | ---- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -417,7 +417,7 @@ If your CI requires full coverage and no rejected comment submissions, require
 is zero or absent. Inspect `tool_calls.failure_details` for individual failures.
 This policy does not block a review solely because a `code_search` call failed.
 
-## `ocr scan`
+## `ocr scan` {#ocr-scan}
 
 Full-file review without a Git diff. Each file's current content is read
 from the working tree and sent to the LLM — useful for auditing an
@@ -430,7 +430,7 @@ ocr s      [flags]   (alias)
 
 With no `--path`, the whole repository is scanned.
 
-### Flags
+### Flags {#ocr-scan-flags}
 
 | Flag                    | Short | Default    | Description                                                                                                                                                                                                                                                                                                                                                                                                         |
 | ----------------------- | ----- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -449,7 +449,7 @@ ocr scan --exclude '**/generated/*,*.pb.go'
 
 See `ocr scan -h` for the full flag list.
 
-## `ocr session`
+## `ocr session` {#ocr-session}
 
 Lists and inspects local review session logs saved under
 `~/.opencodereview/sessions/`. Use it to find a session ID, inspect
@@ -465,7 +465,7 @@ Sub-commands:
   comments <id>   Show the review comments recorded in one session
 ```
 
-### `ocr session list`
+### `ocr session list` {#ocr-session-list}
 
 ```bash
 ocr session list
@@ -492,7 +492,7 @@ without checking out that branch. The repository directory selected by `--repo`
 must still exist, but it need not remain a Git checkout. Filtering does not change
 the checks required to resume a session.
 
-### `ocr session show`
+### `ocr session show` {#ocr-session-show}
 
 Finds the session by id across saved repositories by default. Pass `--repo .`
 to retain the previous current-directory-scoped lookup.
@@ -518,7 +518,7 @@ ocr session show --repo /path/to/repo <session-id>
 | `--repo <path>` | all repositories | Restrict the session lookup to this existing repository directory. |
 | `--json`        | `false`          | Emit session metadata and per-file items as JSON.                  |
 
-### `ocr session comments`
+### `ocr session comments` {#ocr-session-comments}
 
 Prints every review comment persisted in a session, rendered in the same
 style as `ocr review` terminal output (path, line range, severity badge,
@@ -538,7 +538,7 @@ ocr session comments --severity critical,high --category bug,security <session-i
 | `--severity <list>` | all         | Comma-separated severities to include (`critical`, `high`, `medium`, `low`). |
 | `--category <list>` | all         | Comma-separated categories to include (e.g. `bug`, `security`).              |
 
-### `ocr session compare`
+### `ocr session compare` {#ocr-session-compare}
 
 Groups the findings of two sessions into four buckets: **new** (only in the
 after session), **persisting** (in both), **resolved** (only in the before
@@ -565,7 +565,7 @@ output stays pipeable.
 | `--repo <path>` | current dir | Repository whose sessions should be compared.                                  |
 | `--json`        | `false`     | Emit the comparison as JSON (`new`, `persisting`, `resolved`, `not_reviewed`). |
 
-### `ocr session export`
+### `ocr session export` {#ocr-session-export}
 
 Renders one session as a single self-contained HTML file. The viewer's
 stylesheet and script are inlined, so the artifact opens over `file://` with no
@@ -588,7 +588,7 @@ treat the file with the same care as the repository itself before publishing it.
 | `--repo <path>`         | current dir | Repository whose session should be exported. |
 | `--output <path>`, `-o` | stdout      | Write the HTML to a file instead of stdout.  |
 
-### `ocr session rm`
+### `ocr session rm` {#ocr-session-rm}
 
 Deletes one persisted session from `~/.opencodereview/sessions/`, including its
 attached Analysis report, evidence and logs if present.
@@ -616,7 +616,7 @@ different repository, or none, is refused: delete it by id alone.
 | `--repo <path>` | every repository | Only look for the session under this repository. |
 | `--yes`, `-y`   | `false`          | Skip the confirmation prompt.                    |
 
-## `ocr rules`
+## `ocr rules` {#ocr-rules}
 
 Rule introspection. There is exactly one subcommand:
 
@@ -650,7 +650,7 @@ Rule:
 Useful for debugging "why isn't my custom rule firing?" — see
 [Review Rules](../review-rules/) for the full priority story.
 
-## `ocr config`
+## `ocr config` {#ocr-config}
 
 Persists keys to `~/.opencodereview/config.json` and offers interactive
 setup TUIs. Four subcommands:
@@ -683,7 +683,7 @@ ocr config model                           Interactive model selection
 See [Configuration](../configuration/) for the full key reference,
 schemas, and examples.
 
-## `ocr auth`
+## `ocr auth` {#ocr-auth}
 
 Sign in with ChatGPT is the default for `ocr auth login`, `status` and `logout`. Explicit `--provider chatgpt` remains supported.
 
@@ -702,7 +702,7 @@ ocr llm models
 
 `ocr auth` accepts `--provider chatgpt` and `--account <client-id>`; `login` also accepts `--no-browser`, `--new-account` and `--enable-plan`. ChatGPT does not support `--device`. `--enable-plan` requests consent for a saved registration and cannot be combined with `--new-account`. The model list is account-specific; an explicit model is accepted even if the list omits it. This provider accepts `extra_body` only for `reasoning`, `text` and `prompt_cache_key`. See the [ChatGPT preview guide](../chatgpt-preview/) for account handling, permissions and restrictions.
 
-## `ocr llm`
+## `ocr llm` {#ocr-llm}
 
 LLM utility commands. Three subcommands:
 
@@ -715,7 +715,7 @@ Sub-commands:
   models       List current account-specific ChatGPT models
 ```
 
-### `ocr llm test`
+### `ocr llm test` {#ocr-llm-test}
 
 ```text
 ocr llm test
@@ -738,7 +738,7 @@ A non-zero exit means either the endpoint isn't fully configured or the
 request failed (network / auth / model error). The error message tells you
 which.
 
-### `ocr llm providers`
+### `ocr llm providers` {#ocr-llm-providers}
 
 ```text
 ocr llm providers [--json]
@@ -761,7 +761,7 @@ provider` or non-interactively with `ocr config set provider <name>`.
 | -------- | ------- | ------------------------------------------------------------------------------- |
 | `--json` | `false` | Emit provider metadata and model catalogs as a JSON array instead of the table. |
 
-## `ocr viewer`
+## `ocr viewer` {#ocr-viewer}
 
 ```text
 ocr viewer [flags]
@@ -786,7 +786,7 @@ browser-friendly UI. See [Session Viewer](../viewer/).
 `DISPLAY` nor `WAYLAND_DISPLAY`; the reason is printed alongside the URL. Use
 `--open=always` where auto declines but a browser is in fact reachable.
 
-## `ocr version`
+## `ocr version` {#ocr-version}
 
 ```text
 ocr version
@@ -798,12 +798,12 @@ Prints the version stamped at build time, the short Git commit (when
 present), the platform (`<GOOS>/<GOARCH>`), the build date (when present),
 and the GitHub URL (`https://github.com/alibaba/open-code-review`).
 
-## ocr completion
+## ocr completion {#ocr-completion}
 
 Generate shell completion scripts for `ocr`, so command names, flags,
 and arguments can be tab-completed in your shell.
 
-### Bash
+### Bash {#bash}
 
 One-shot, current session only:
 
@@ -823,7 +823,7 @@ Persistent (macOS):
 ocr completion bash > $(brew --prefix)/etc/bash_completion.d/ocr
 ```
 
-### Zsh
+### Zsh {#zsh}
 
 If shell completion isn't already enabled in your environment, enable
 it once:
@@ -840,7 +840,7 @@ ocr completion zsh > "${fpath[1]}/_ocr"
 
 Start a new shell for this to take effect.
 
-### Fish
+### Fish {#fish}
 
 One-shot, current session only:
 
@@ -854,7 +854,7 @@ Persistent:
 ocr completion fish > ~/.config/fish/completions/ocr.fish
 ```
 
-### PowerShell
+### PowerShell {#powershell}
 
 One-shot, current session only:
 
@@ -870,7 +870,7 @@ ocr completion powershell > ocr.ps1
 
 Add a line to your PowerShell profile that dot-sources `ocr.ps1`.
 
-## Tips & gotchas
+## Tips & gotchas {#tips-gotchas}
 
 - `--audience agent` does **not** imply `--format json`, and `--format json`
   does not imply a quiet terminal. They control different things — quiet UI vs
@@ -890,7 +890,7 @@ Add a line to your PowerShell profile that dot-sources `ocr.ps1`.
   shallow; `--effort low` roughly halves cost versus the default when you
   just want a fast sanity pass.
 
-## See Also
+## See Also {#see-also}
 
 - [QuickStart](../quickstart/) — install and run your first review.
 - [Configuration](../configuration/) — env vars and config keys behind the flags.

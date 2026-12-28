@@ -19,7 +19,7 @@ no valid LLM endpoint configured; one of OCR_LLM_URL/OCR_LLM_TOKEN/OCR_LLM_MODEL
 ANTHROPIC_MODEL must be set
 ```
 
-O OCR percorreu toda a cadeia de resolução do endpoint ([Configuração](../configuration/#reuse-existing-environment-variables))
+O OCR percorreu toda a cadeia de resolução do endpoint ([Configuração](/docs/configuration#reuse-existing-environment-variables))
 e não encontrou um trio `(URL, token, model)` completo. Você pode:
 
 - Rodar `ocr config set llm.url …` / `llm.auth_token …` / `llm.model …`
@@ -87,7 +87,7 @@ Passou: a resposta contém um array estruturado `tool_calls` com
 
 Se o modelo *suporta* ferramentas, mas as respostas são lentas no hardware
 local, aumente o timeout do LLM; veja
-[Timeouts](../configuration/#timeouts).
+[Timeouts](/docs/configuration#timeouts).
 
 ## Filtragem e regras {#filtering-rules}
 
@@ -106,7 +106,7 @@ imgs/logo.png           binary    (excluded: unsupported_ext)
 ```
 
 Os motivos de exclusão correspondem às etapas do
-[filtro de arquivos](../review-rules/#how-files-are-filtered):
+[filtro de arquivos](/docs/review-rules#how-files-are-filtered):
 
 | Motivo | Solução |
 |---|---|
@@ -155,7 +155,7 @@ aparece sob o próprio caminho):
 - Há chamadas de ferramentas + termina em `task_done` → revisado sem problemas.
 - Há chamadas de ferramentas + termina no meio do loop → procure um card de erro.
 - Nenhum card de `main_task` → o arquivo foi filtrado antes da revisão;
-  veja [Filtragem e regras](#filtering--rules) acima.
+  veja [Filtragem e regras](#filtering-rules) acima.
 
 ### Comentários com `start_line: 0` e `end_line: 0` {#comments-have-startline-0-and-endline-0}
 
@@ -361,7 +361,7 @@ Se a telemetria estiver ativada, a flag `content_logging` passa pela
 camada de configuração, mas hoje **não** controla nenhum trecho de código; o conteúdo dos prompts e
 das respostas nunca é exportado para o seu coletor, seja qual for o valor da
 flag. Considere-a reservada. Deixe-a como `false` em produção. Veja
-[Telemetria](../telemetry/#content-logging) para mais detalhes.
+[Telemetria](/docs/telemetry#content-logging) para mais detalhes.
 
 ### Posso ocultar segredos antes de enviá-los ao LLM? {#can-i-redact-secrets-before-they-re-sent-to-the-llm}
 

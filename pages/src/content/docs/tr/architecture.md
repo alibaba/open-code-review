@@ -62,7 +62,7 @@ Aynı dizinler daha erken bir aşamada, fark sağlayıcısında `internal/diff/g
 
 Bu fark kullanıcıya da yansır: önizleme ilkini `provider_directory` olarak bildirir ve `include` kuralı incelemeye alamaz. İkincisi `default_path` olarak bildirilir ve `include` ile geçersiz kılınabilir.
 
-Token harcamadan tüm filtre sonucunu görmek için `ocr review --preview` çalıştırın. Algoritmanın tamamı için [İnceleme kuralları](../review-rules/#how-files-are-filtered) belgesine bakın.
+Token harcamadan tüm filtre sonucunu görmek için `ocr review --preview` çalıştırın. Algoritmanın tamamı için [İnceleme kuralları](/docs/review-rules#how-files-are-filtered) belgesine bakın.
 
 ## Anlamsal dosya gruplama {#semantic-file-grouping}
 
@@ -219,7 +219,7 @@ Her istem, şablon dizinindeki `.md` dosyalarını gösteren `{role, prompt_file
 | `{{path}}` | `REVIEW_FILTER_TASK` için grup anahtarı; sıralı yolların virgülle birleşimi. |
 | `{{comments}}` | `REVIEW_FILTER_TASK` için biriken yorumlar (JSON). |
 
-Yer tutucu değiştirme [`agent.go`](https://github.com/alibaba/open-code-review/blob/main/internal/agent/agent.go) içindedir. Şablon komut satırından değiştirilemez; istemleri değiştirmek için [`task_template.json`](https://github.com/alibaba/open-code-review/blob/main/internal/config/template/task_template.json) düzenlenip yeniden derlenir. Yerleşik araç tanımları da gömülüdür ve çalışma anında değiştirilemez. Proje yönlendirmesi için inceleme kurallarını ve bağlamı, dış iş bağlamı için MCP'yi kullanın; bkz. [Araçlar](../tools/#customizing-tools).
+Yer tutucu değiştirme [`agent.go`](https://github.com/alibaba/open-code-review/blob/main/internal/agent/agent.go) içindedir. Şablon komut satırından değiştirilemez; istemleri değiştirmek için [`task_template.json`](https://github.com/alibaba/open-code-review/blob/main/internal/config/template/task_template.json) düzenlenip yeniden derlenir. Yerleşik araç tanımları da gömülüdür ve çalışma anında değiştirilemez. Proje yönlendirmesi için inceleme kurallarını ve bağlamı, dış iş bağlamı için MCP'yi kullanın; bkz. [Araçlar](/docs/tools#customizing-tools).
 
 > **Yer tutucu sözdizimi:** Yukarıdakiler `{{…}}` biçiminde çift süslü parantez kullanır. Tek istisna `RE_LOCATION_TASK` görevidir; `{diff}`, `{existing_code}` ve `{suggestion_content}` kullanır (`internal/diff/relocation.go`).
 

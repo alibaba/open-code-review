@@ -4,7 +4,7 @@ sidebar:
   order: 4
 ---
 
-OCR'ı her Pull Request veya Merge Request üzerinde çalıştırın. Ana depo, kopyalayıp yapılandırabileceğiniz iki hazır iş akışı sunar: GitHub Actions ve GitLab CI. İkisi de [Komut satırı başvurusu](../../cli-reference/#json) belgesindeki çekirdek komutun etrafındaki ince bir entegrasyon katmanıdır.
+OCR'ı her Pull Request veya Merge Request üzerinde çalıştırın. Ana depo, kopyalayıp yapılandırabileceğiniz iki hazır iş akışı sunar: GitHub Actions ve GitLab CI. İkisi de [Komut satırı başvurusu](/docs/cli-reference#json) belgesindeki çekirdek komutun etrafındaki ince bir entegrasyon katmanıdır.
 
 ## CI/CD entegrasyonu nasıl çalışır? {#how-ci-cd-integration-works}
 
@@ -23,7 +23,7 @@ Bu sayfadaki tüm örnekler aynı düzeni izler. Aşağıdaki GitHub Actions ve 
      --audience agent
    ```
 
-`--format json` ayrıştırılabilir çıktı üretir; `--audience agent` ilerleme satırlarını gizler. Örneklerin kullandığı yapı için [JSON çıktısına](../../cli-reference/#json) bakın.
+`--format json` ayrıştırılabilir çıktı üretir; `--audience agent` ilerleme satırlarını gizler. Örneklerin kullandığı yapı için [JSON çıktısına](/docs/cli-reference#json) bakın.
 
 5. **JSON'u ayrıştırıp `comments[]` dizisini dolaşma.**
 6. **Yorumları sağlayıcının inceleme API'siyle PR / MR'a gönderme.** Geçerli satır bilgisi olmayan dosya düzeyindeki bulgular satır içine değil, özet notuna eklenir. Toplu satır içi gönderim reddedilirse düz özet yorumuna dönülür.
@@ -34,13 +34,13 @@ Bu sayfadaki tüm örnekler aynı düzeni izler. Aşağıdaki GitHub Actions ve 
 
 Kaynak iş akışı: [`examples/github_actions/ocr-review.yml`](https://github.com/alibaba/open-code-review/blob/main/examples/github_actions/ocr-review.yml).
 
-### Ne yapar? {#what-it-does}
+### Ne yapar? {#github-actions-what-it-does}
 
 - `pull_request_target` (`opened`, `synchronize`, `reopened`) olaylarında **ve** gövdesi `/open-code-review` veya `@open-code-review` ile başlayan `issue_comment` olaylarında çalışır. Yorumla talep üzerine yeniden çalıştırılabilir. Fork PR'larında sırların erişilebilir olması için `pull_request` yerine [`pull_request_target`](https://docs.github.com/en/actions/reference/security/securely-using-pull_request_target) kullanılır; OCR yalnızca farkı okur, PR kodunu yürütmez.
 - `npm install -g @alibaba-group/open-code-review` ile yükler, `ocr config set` ile yapılandırır ve dal aralığı kipinde inceleme yapar.
 - JSON'u ayrıştırır; GitHub Pull Request Review API ile bulguları satır içi yorum olarak gönderir. Satır bilgisi olmayanları özete ekler. Toplu gönderim başarısızsa tek tek dener ve istatistikleri özet yorumunda gösterir.
 
-### Kurulum {#install}
+### Kurulum {#github-actions-install}
 
 İş akışını deponuza ekleyin:
 
@@ -98,13 +98,13 @@ Kaynak iş akışı, `uses: alibaba/open-code-review@main` üzerinden yeniden ku
 
 Gönderim kipleri (`sticky_summary`, `incremental`), önem derecesi/kategori yönlendirmesi ve push'lar arası kontrol noktaları dahil tam liste için [`action.yml`](https://github.com/alibaba/open-code-review/blob/main/action.yml) dosyasına bakın.
 
-### Özelleştirme {#customization}
+### Özelleştirme {#github-actions-customization}
 
 Aşağıdaki değişiklikler kopyaladığınız `.github/workflows/ocr-review.yml` dosyasına uygulanır.
 
-#### Arka plan bağlamı {#background-context}
+#### Arka plan bağlamı {#github-actions-background-context}
 
-`--background` incelemenin yönlendirilmesinde özellikle etkilidir; [komut satırı ipuçlarına](../../cli-reference/#tips-gotchas) bakın. PR başlığını verin. `feat(auth): add OAuth2 support` gibi anlamlı bir adlandırma düzeni kullanıldığında daha da yararlıdır:
+`--background` incelemenin yönlendirilmesinde özellikle etkilidir; [komut satırı ipuçlarına](/docs/cli-reference#tips-gotchas) bakın. PR başlığını verin. `feat(auth): add OAuth2 support` gibi anlamlı bir adlandırma düzeni kullanıldığında daha da yararlıdır:
 
 ```yaml
 - name: Run OCR review
@@ -178,7 +178,7 @@ if: |
 
 `github.event.issue.pull_request`, yorumun sıradan bir issue yerine PR üzerinde olduğunu doğrular.
 
-#### OCR sürümünü sabitleme {#pin-the-ocr-version}
+#### OCR sürümünü sabitleme {#github-actions-pin-the-ocr-version}
 
 Varsayılan akış son yayımlanan sürümü yükler. Sabitlemek için:
 
@@ -247,7 +247,7 @@ Varsayılan yorum sahibi `github-actions[bot]` olur. `OpenCodeReview Bot` gibi a
 
 SARIF makine tarafından okunabilir olduğundan stdout ilerleme satırları bastırılır; `results.sarif` yalnızca raporu içerir. `--preview`, `--format sarif` desteklemez; rapor için tam inceleme veya `ocr scan` çalıştırın.
 
-### Sorun giderme {#troubleshooting}
+### Sorun giderme {#github-actions-troubleshooting}
 
 | Belirti | Neden / çözüm |
 | --- | --- |
@@ -261,13 +261,13 @@ SARIF makine tarafından okunabilir olduğundan stdout ilerleme satırları bast
 
 Kaynak akış: [`examples/gitlab_ci/.gitlab-ci.yml`](https://github.com/alibaba/open-code-review/blob/main/examples/gitlab_ci/.gitlab-ci.yml).
 
-### Ne yapar? {#what-it-does-2}
+### Ne yapar? {#gitlab-ci-what-it-does}
 
 - `merge_requests` olaylarında; oluşturma, güncelleme ve yeniden açmada çalışır.
 - `node:24.22.1-trixie` imajında OCR'ı yükler, `ocr config set` ile yapılandırır ve MR fark kipinde çalıştırır.
 - Gömülü Python betiğiyle JSON'u ayrıştırır, bulguları fark üzerinde GitLab Discussion olarak gönderir. Doğru konum için MR'ın `versions` uç noktasından `base_sha` / `start_sha` / `head_sha` alır. Satır içine gönderilemeyenler normal MR notu olur; sonunda özet eklenir.
 
-### Kurulum {#install-2}
+### Kurulum {#gitlab-ci-install}
 
 Akışı depo köküne ekleyin:
 
@@ -300,11 +300,11 @@ include:
 
 > **Bot adlandırma ipucu:** Project Access Token ve Group Access Token için MR tartışmalarında görünen ad token'ın **adıdır**. `OpenCodeReview Bot` adı, ek kurulum olmadan adlandırılmış inceleyici sağlar. Daha kalıcı servis hesabı gerekmiyorsa kullanışlıdır; bkz. [Servis hesabı kimliğiyle gönderme](#post-under-a-service-account-identity).
 
-### Özelleştirme {#customization-2}
+### Özelleştirme {#gitlab-ci-customization}
 
 Aşağıdaki değişiklikler kopyaladığınız `.gitlab-ci.yml` dosyasına uygulanır.
 
-#### Arka plan bağlamı {#background-context-2}
+#### Arka plan bağlamı {#gitlab-ci-background-context}
 
 MR başlığını `--background` ile verin. `feat(auth): add OAuth2 support` gibi anlamlı başlıklarda özellikle yararlıdır:
 
@@ -332,7 +332,7 @@ script:
 
 Şema için [İnceleme kuralları](../../review-rules/) belgesine bakın.
 
-#### OCR sürümünü sabitleme {#pin-the-ocr-version-2}
+#### OCR sürümünü sabitleme {#gitlab-ci-pin-the-ocr-version}
 
 ```yaml
 script:
@@ -388,7 +388,7 @@ Varsayılan olarak tartışmalar `GITLAB_API_TOKEN` sahibinin adıyla görünür
 
 Tartışmalar artık eski token sahibinin değil servis hesabının adıyla gönderilir.
 
-### Sorun giderme {#troubleshooting-2}
+### Sorun giderme {#gitlab-ci-troubleshooting}
 
 | Belirti | Neden / çözüm |
 | --- | --- |
@@ -407,5 +407,5 @@ script:
 
 ## Ayrıca bkz. {#see-also}
 
-- [Komut satırı başvurusu](../../cli-reference/#json) — İki akışın kullandığı JSON yapısı; kendi CI betiğinizi yazarken yararlıdır.
+- [Komut satırı başvurusu](/docs/cli-reference#json) — İki akışın kullandığı JSON yapısı; kendi CI betiğinizi yazarken yararlıdır.
 - [Yapılandırma](../../configuration/) — OCR'ın kullandığı tüm ortam değişkenleri ve yapılandırma anahtarları.

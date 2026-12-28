@@ -8,7 +8,7 @@ OCR handles deterministic engineering (file selection, rule resolution)
 while the host agent performs the actual code review using its own LLM
 capabilities. No LLM endpoint is required on the OCR side.
 
-## When to use delegation mode
+## When to use delegation mode {#when-to-use-delegation-mode}
 
 Delegation mode is designed for subscription-based AI coding agents —
 such as Claude Code, Codex, Cursor, Open Code, Qoder, etc. — where you
@@ -27,7 +27,7 @@ Use delegation mode when:
 3. You're building a custom agent pipeline that needs structured inputs
    (file list + rules) for its own review step.
 
-## Prerequisites
+## Prerequisites {#prerequisites}
 
 The `ocr` CLI must be installed:
 
@@ -38,9 +38,9 @@ which ocr || npm install -g @alibaba-group/open-code-review
 No LLM configuration (`ocr config set …` or environment variables) is
 needed — delegation mode never calls an LLM on the OCR side.
 
-## Install the skill / command
+## Install the skill / command {#install-the-skill-command}
 
-### Claude Code — Command
+### Claude Code — Command {#claude-code-command}
 
 ```bash
 mkdir -p .claude/commands
@@ -48,7 +48,7 @@ curl -o .claude/commands/delegate-review.md \
   https://raw.githubusercontent.com/alibaba/open-code-review/main/plugins/open-code-review/claude-code/commands/delegate-review.md
 ```
 
-### Any agent — Skill
+### Any agent — Skill {#any-agent-skill}
 
 ```bash
 npx skills add alibaba/open-code-review --skill open-code-review-delegate
@@ -60,9 +60,9 @@ Or copy the manifest manually:
 cp -R /path/to/open-code-review/skills/open-code-review-delegate ~/.claude/skills/
 ```
 
-## Workflow
+## Workflow {#workflow}
 
-### Step 1: Preview — determine what to review
+### Step 1: Preview — determine what to review {#step-1-preview-determine-what-to-review}
 
 ```bash
 ocr delegate preview [--from <ref> [--to <ref>]] [--commit <hash>] [--exclude <patterns>]
@@ -84,7 +84,7 @@ Common invocations:
 | Current branch against main | `ocr delegate preview --from main` |
 | Single commit | `ocr delegate preview -c abc123` |
 
-### Step 2: Get rules for files
+### Step 2: Get rules for files {#step-2-get-rules-for-files}
 
 ```bash
 ocr delegate rule [--from <ref> [--to <ref>]] [--commit <hash>] <path1> <path2> ...
@@ -94,7 +94,7 @@ Pass the reviewable paths from Step 1. Output is grouped by rule
 content — files sharing the same rule appear under one group, avoiding
 repetition.
 
-### Step 3: Get diffs
+### Step 3: Get diffs {#step-3-get-diffs}
 
 Choose the diff command using the mode and refs from Step 1. Use `git --no-pager` for every Git call during the review.
 
@@ -132,7 +132,7 @@ git --no-pager diff --no-ext-diff --no-textconv --no-color --output="<absolute-d
 
 After Git exits with code 0, read and review the entire file in chunks, then remove it. If Git fails or times out, retry or record `skipped` with the error. Check unexpectedly empty output against a fresh preview.
 
-### Step 4: Review each file
+### Step 4: Review each file {#step-4-review-each-file}
 
 For each reviewable file:
 
@@ -142,7 +142,7 @@ For each reviewable file:
 
 Record each previewed `(path, status)` as `reviewed` or `skipped`. Give a reason for every skipped entry, and report `total_files`, `reviewed_files`, `skipped_files`, and `coverage_rate`.
 
-### Step 5: Report
+### Step 5: Report {#step-5-report}
 
 Classify each finding by severity:
 
@@ -150,14 +150,14 @@ Classify each finding by severity:
 - **Medium** — performance concerns, error handling gaps. Report with context.
 - **Low** — style nits, minor suggestions. Discard silently unless clearly valuable.
 
-## Sub-commands reference
+## Sub-commands reference {#sub-commands-reference}
 
 | Command | Purpose |
 |---------|---------|
 | `ocr delegate preview` | List reviewable files + mode/ref metadata |
 | `ocr delegate rule <path...>` | Resolve review rules grouped by content |
 
-## Shared flags
+## Shared flags {#shared-flags}
 
 Both subcommands accept `--from main` as shorthand for `--from main --to HEAD`. Range review compares `merge-base(from, to)..to` and excludes staged, unstaged, and untracked changes; omit range/commit flags for workspace mode. Pass the same range or commit flags to `preview` and `rule` so they use the same target. Range and commit flags are mutually exclusive.
 
@@ -172,7 +172,7 @@ Both subcommands accept `--from main` as shorthand for `--from main --to HEAD`. 
 | `-b, --background <text>` | Business context |
 | `-B, --background-file <path>` | Business context from Markdown file (takes precedence over `-b`) |
 
-## Comparison with other integration modes
+## Comparison with other integration modes {#comparison-with-other-integration-modes}
 
 | Mode | Who calls the LLM? | Use case |
 |------|-------------------|----------|
@@ -180,7 +180,7 @@ Both subcommands accept `--from main` as shorthand for `--from main --to HEAD`. 
 | [Command (Claude Code)](../claude-code/) | OCR | Slash command in Claude Code; OCR drives the review |
 | **Delegation Mode** | Host agent | OCR provides scaffolding; agent drives the review |
 
-## See Also
+## See Also {#see-also}
 
 - [Agent Skill](../agent-skill/) — OCR drives the full review on behalf of the agent.
 - [Command (Claude Code)](../claude-code/) — slash-command flavor with auto-fix.

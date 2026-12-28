@@ -8,7 +8,7 @@ Register OCR as a callable skill so an agent framework can invoke it
 with the right flags and finding-verification workflow — without
 you re-deriving any of that on the calling side.
 
-## What ships in the repo
+## What ships in the repo {#what-ships-in-the-repo}
 
 The repo ships a SKILL manifest at
 [`skills/open-code-review/SKILL.md`](https://github.com/alibaba/open-code-review/blob/main/skills/open-code-review/SKILL.md).
@@ -16,9 +16,9 @@ It defines how to invoke OCR, verify its findings, report uncertainty,
 and apply fixes when requested. The skill directory also includes the
 GitHub PR review helper; install the whole directory, not just SKILL.md.
 
-## Install
+## Install {#install}
 
-### Option 1: `npx skills add` (recommended)
+### Option 1: `npx skills add` (recommended) {#option-1-npx-skills-add-recommended}
 
 Run from inside the project where you want the skill available:
 
@@ -38,7 +38,7 @@ command to update the skill to the latest version.
 > `npm install -g @alibaba-group/open-code-review`. Only GitHub PR mode also
 > needs Python 3 and authenticated `gh`. See [Configuration](../../configuration/).
 
-### Option 2: Manual copy (system-wide)
+### Option 2: Manual copy (system-wide) {#option-2-manual-copy-system-wide}
 
 If you'd rather install the skill globally instead of per-project, copy
 the folder into your skills directory:
@@ -50,7 +50,7 @@ cp -R /path/to/open-code-review/skills/open-code-review ~/.claude/skills/
 
 This makes the skill available to every project on the machine.
 
-### Google Antigravity
+### Google Antigravity {#google-antigravity}
 
 Both skills require Git 2.41 or later and the `ocr` CLI.
 
@@ -65,7 +65,7 @@ Run `agy plugin list --json` to check that both skills are installed. Start `agy
 - `/open-code-review` runs the review with the model configured in OCR.
 - `/open-code-review-delegate` uses the Antigravity session's model to review changes and report findings. In [delegation mode](https://open-codereview.ai/docs/delegate), the local `ocr` CLI selects files and supplies the review rules.
 
-## What the skill does
+## What the skill does {#what-the-skill-does}
 
 The SKILL.md is a prompt: when the calling agent loads it, the agent
 itself executes the steps. End-to-end, a single `/open-code-review`
@@ -103,7 +103,7 @@ and gotchas — lives in
 Edit your local copy if you want to tighten any of the above (e.g.,
 flip the default to always-ask before fixing).
 
-## Anthropic Agent SDK
+## Anthropic Agent SDK {#anthropic-agent-sdk}
 
 Point your SDK init at the installed skill path:
 
@@ -122,14 +122,14 @@ described in [What the skill does](#what-the-skill-does), including
 troubleshooting failed invocations and asking the user to configure
 credentials locally when needed.
 
-## Other agent frameworks
+## Other agent frameworks {#other-agent-frameworks}
 
 Any framework with a "register external skill" surface can ingest the
 SKILL.md — it's just markdown with frontmatter. If your framework
 expects a different schema, the markdown body is still useful as a
 prompt template.
 
-## See Also
+## See Also {#see-also}
 
 - [Command（Claude Code Plugin）](../claude-code/) — the
   slash-command flavor of the same skill.

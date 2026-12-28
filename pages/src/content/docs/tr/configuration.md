@@ -201,7 +201,7 @@ ocr config set custom_providers.ollama.model     qwen3:32b
 ocr config set custom_providers.ollama.api_key   ollama
 ```
 
-Ollama API anahtarını kullanmaz; ancak özel sağlayıcılar boş olmayan `api_key` gerektirir ve ortam değişkenine başvurmaz. Bu nedenle herhangi bir yer tutucu değer kullanın. Modelin yerel araç çağrısını desteklemesi gerekir. Seçmeden önce SSS'deki [“No tool calls parsed” (yerel modeller / Ollama)](../faq/#no-tool-calls-parsed-local-models-ollama) bölümünü okuyun.
+Ollama API anahtarını kullanmaz; ancak özel sağlayıcılar boş olmayan `api_key` gerektirir ve ortam değişkenine başvurmaz. Bu nedenle herhangi bir yer tutucu değer kullanın. Modelin yerel araç çağrısını desteklemesi gerekir. Seçmeden önce SSS'deki [“No tool calls parsed” (yerel modeller / Ollama)](/docs/faq#no-tool-calls-parsed-local-models-ollama) bölümünü okuyun.
 
 ### Zaman aşımları {#timeouts}
 

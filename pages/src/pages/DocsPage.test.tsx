@@ -5,6 +5,7 @@ import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, act, waitFor, cleanup } from '@testing-library/react';
 import { MemoryRouter, Routes, Route, useNavigate, useLocation } from 'react-router-dom';
+import { useTransitionedLocation } from '../hooks/useTransitionedLocation';
 import { LanguageProvider, useTranslation } from '../i18n';
 import { en } from '../i18n/en';
 import { vi as vietnamese } from '../i18n/vi';
@@ -75,30 +76,18 @@ vi.mock('../content/docs', () => ({
 
 vi.mock('../components/Navbar', () => ({ default: () => <nav data-testid="navbar" /> }));
 vi.mock('../components/Footer', () => ({ default: () => <footer data-testid="footer" /> }));
-/* Renders headings and links with the IDs and hrefs used by the real renderer so
- * fragment navigation tests exercise the delegated click path. */
-vi.mock('../components/MarkdownRenderer', () => ({
-  default: ({ content }: { content: string }) => {
-    const lines = content.split('\n');
-    return (
-      <div data-testid="markdown" data-content={content}>
-        {lines
-          .filter(line => line.startsWith('## '))
-          .map(line => {
-            const text = line.slice(3).trim();
-            return <h2 key={text} id={text.toLowerCase().replace(/[^a-z0-9]+/g, '-')}>{text}</h2>;
-          })}
-        {lines
-          .filter(line => line.startsWith('['))
-          .map(line => {
-            const match = line.match(/^\[([^\]]+)\]\(([^)]+)\)$/);
-            if (!match) return null;
-            return <a key={line} href={match[2]}>{match[1]}</a>;
-          })}
+const renderDiagram = vi.hoisted(() => vi.fn());
+vi.mock('mermaid', () => ({ default: { initialize: vi.fn(), render: renderDiagram } }));
+vi.mock('../components/MarkdownRenderer', async importOriginal => {
+  const { default: MarkdownRenderer } = await importOriginal<typeof import('../components/MarkdownRenderer')>();
+  return {
+    default: (props: React.ComponentProps<typeof MarkdownRenderer>) => (
+      <div data-testid="markdown" data-content={props.content}>
+        <MarkdownRenderer {...props} />
       </div>
-    );
-  },
-}));
+    ),
+  };
+});
 vi.mock('../hooks/useResponsive', () => ({ useResponsive: () => ({ isMobile: false }) }));
 
 function SwitchLangButton({ to }: { to: Language }) {
@@ -133,6 +122,15 @@ function CurrentLocation() {
   return <div data-testid="location">{pathname}{search}{hash}</div>;
 }
 
+function DocRoutes() {
+  const location = useTransitionedLocation();
+  return (
+    <Routes location={location}>
+      <Route path="/docs/:slug" element={<DocsPage />} />
+    </Routes>
+  );
+}
+
 function renderDocsPage(initialLang: Language = 'en', initialEntry: string | string[] = '/docs/quickstart') {
   window.localStorage.setItem('ocr-lang', initialLang);
   return render(
@@ -143,9 +141,7 @@ function renderDocsPage(initialLang: Language = 'en', initialEntry: string | str
         <SwitchLangButton to="ja" />
         <NavHistoryButtons />
         <CurrentLocation />
-        <Routes>
-          <Route path="/docs/:slug" element={<DocsPage />} />
-        </Routes>
+        <DocRoutes />
       </LanguageProvider>
     </MemoryRouter>,
   );
@@ -169,18 +165,17 @@ function mockReload(): ReturnType<typeof vi.fn> {
 }
 
 const scrollIntoView = vi.fn();
+let updateIntersections: (entries: Pick<IntersectionObserverEntry, 'target' | 'isIntersecting'>[]) => void;
 
 beforeEach(() => {
   window.localStorage.clear();
   window.scrollTo = () => {};
   resetFixtures();
-  if (!window.requestAnimationFrame) {
-    window.requestAnimationFrame = ((cb: FrameRequestCallback) =>
-      setTimeout(() => cb(performance.now()), 0)) as unknown as typeof requestAnimationFrame;
-    window.cancelAnimationFrame = clearTimeout as unknown as typeof cancelAnimationFrame;
-  }
   Element.prototype.scrollIntoView = scrollIntoView;
   class IntersectionObserverStub {
+    constructor(callback: typeof updateIntersections) {
+      updateIntersections = callback;
+    }
     observe() {}
     unobserve() {}
     disconnect() {}
@@ -608,7 +603,7 @@ describe('DocsPage', () => {
 
     expect(screen.getByTestId('location').textContent).toBe('/docs/installation');
     expect(screen.queryByRole('alert')).toBeNull();
-    expect(screen.queryByRole('status')).toBeNull();
+    expect(screen.queryByText(zh['docs.content.loading'])).toBeNull();
     expect(screen.queryByRole('button', { name: zh['docs.content.retry'] })).toBeNull();
     expect(h.loadCalls).toEqual(['zh', 'en', 'en']);
   });
@@ -920,15 +915,101 @@ describe('DocsPage', () => {
     });
   });
 
-  it('updates the page TOC after the content renders', async () => {
+  it('waits for diagrams above the requested section to finish laying out', async () => {
+    let finish!: (value: { svg: string }) => void;
+    renderDiagram.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+    renderDocsPage('en', '/docs/architecture#review-rounds');
+    await act(async () => {
+      h.pending.en[0].resolve({ architecture: '~~~mermaid\ngraph TD\nA --> B\n~~~\n\n### Rounds {#review-rounds}' });
+    });
+    await waitFor(() => expect(renderDiagram).toHaveBeenCalled());
+    expect(scrollIntoView).not.toHaveBeenCalled();
+    await act(async () => finish({ svg: '<svg></svg>' }));
+    expect(scrollIntoView.mock.contexts).toEqual([screen.getByRole('heading', { name: 'Rounds' })]);
+  });
+
+  it('highlights the first visible heading when a section and its subsection share the viewport', async () => {
     renderDocsPage('en');
+    await act(async () => {
+      h.pending.en[0].resolve({ quickstart: '## Section\n\n### Subsection' });
+    });
+    const section = screen.getByRole('heading', { name: 'Section' });
+    const subsection = screen.getByRole('heading', { name: 'Subsection' });
+    act(() => updateIntersections([
+      { target: section, isIntersecting: true },
+      { target: subsection, isIntersecting: true },
+    ]));
+    expect(screen.getByRole('link', { current: 'location' })).toHaveTextContent('Section');
+    act(() => updateIntersections([{ target: section, isIntersecting: false }]));
+    expect(screen.getByRole('link', { current: 'location' })).toHaveTextContent('Subsection');
+  });
+
+  it('links the TOC and same-page links to the URL, including repeat clicks and history', async () => {
+    renderDocsPage('en', '/docs/quickstart?from=search');
 
     await act(async () => {
-      h.pending.en[0].resolve({ quickstart: '## Intro\n\nintro body\n\n## Details\n\ndetails body' });
+      h.pending.en[0].resolve({ quickstart: '## Intro {#start}\n\n[More](#details)\n\n## Details' });
     });
 
-    expect(screen.getByRole('button', { name: 'Intro' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Details' })).toBeTruthy();
+    const intro = screen.getByRole('link', { name: 'Intro' });
+    expect(intro).toHaveAttribute('href', '/docs/quickstart?from=search#start');
+    expect(screen.getByRole('link', { name: 'Details' })).toHaveAttribute('href', '/docs/quickstart?from=search#details');
+    fireEvent.click(intro);
+    await waitFor(() => expect(scrollIntoView.mock.contexts[0]).toBe(document.getElementById('start')));
+    const more = screen.getByRole('link', { name: 'More' });
+    fireEvent.click(more);
+    expect(screen.getByTestId('location')).toHaveTextContent('/docs/quickstart?from=search#details');
+    await waitFor(() => expect(scrollIntoView.mock.contexts[1]).toBe(document.getElementById('details')));
+    fireEvent.click(more);
+    await waitFor(() => expect(scrollIntoView.mock.contexts[2]).toBe(document.getElementById('details')));
+    fireEvent.click(screen.getByTestId('go-back'));
+    await waitFor(() => expect(scrollIntoView.mock.contexts[3]).toBe(document.getElementById('start')));
+  });
+
+  it('leaves modified fragment clicks to the browser while resolving legacy relative paths', async () => {
+    renderDocsPage('en');
+    await act(async () => {
+      h.pending.en[0].resolve({
+        quickstart: '[Here](#intro) [There](/docs/installation#intro) [Guide](../installation/)',
+        installation: '## Intro {#intro}',
+      });
+    });
+    const intercepted: boolean[] = [];
+    for (const name of ['Here', 'There', 'Guide']) {
+      document.addEventListener('click', event => {
+        intercepted.push(event.defaultPrevented);
+        event.preventDefault();
+      }, { once: true });
+      fireEvent.click(screen.getByRole('link', { name }), { ctrlKey: true });
+    }
+    expect(intercepted).toEqual([false, false, true]);
+    expect(screen.getByTestId('location').textContent).toBe('/docs/installation');
+  });
+
+  it.each([
+    ['ru', '-2'],
+    ['zh', encodeURIComponent('过滤与规则')], // allow-non-english: historical Chinese FAQ bookmark
+  ] as const)('replaces the old %s fragment before switching language without adding a history entry', async (language, id) => {
+    h.available[language] = ['faq'];
+    h.available.ja = ['faq'];
+    renderDocsPage(language, ['/docs/quickstart', `/docs/faq?from=mail#${id}`]);
+
+    await act(async () => {
+      h.pending[language][0].resolve({ faq: '## Original {#filtering-rules}' });
+    });
+    const first = screen.getByRole('heading', { name: 'Original' });
+    await waitFor(() => expect(scrollIntoView.mock.contexts[0]).toBe(first));
+    expect(screen.getByTestId('location')).toHaveTextContent('/docs/faq?from=mail#filtering-rules');
+
+    fireEvent.click(screen.getByTestId('switch-ja'));
+    await act(async () => {
+      h.pending.ja[0].resolve({ faq: '## Moved\n\n## Renamed {#filtering-rules}' });
+    });
+    const second = screen.getByRole('heading', { name: 'Renamed' });
+    await waitFor(() => expect(scrollIntoView.mock.contexts[1]).toBe(second));
+    expect(screen.getByTestId('location')).toHaveTextContent('/docs/faq?from=mail#filtering-rules');
+    fireEvent.click(screen.getByTestId('go-back'));
+    expect(screen.getByTestId('location').textContent).toBe('/docs/quickstart');
   });
 
   it('browser back and forward re-render content without reloading the language', async () => {

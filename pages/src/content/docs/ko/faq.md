@@ -19,7 +19,7 @@ ANTHROPIC_MODEL must be set
 ```
 
 OCR이 엔드포인트 해석 체인을 끝까지
-돌았는데도([설정](../configuration/#reuse-existing-environment-variables))
+돌았는데도([설정](/docs/configuration#reuse-existing-environment-variables))
 `(URL, token, model)` 세 값이 다 갖춰진 조합을 찾지 못했다는 뜻입니다. 다음 중
 하나를 택하세요.
 
@@ -85,7 +85,7 @@ curl http://127.0.0.1:11434/v1/chat/completions -H "Content-Type: application/js
 실패: "호출"이 `content` 안에 텍스트로 나옵니다.
 
 도구를 지원하는 모델인데 로컬 하드웨어에서 응답이 느린 것이라면 모델을 바꾸지
-말고 LLM 제한 시간을 늘리세요. [제한 시간](../configuration/#timeouts)을
+말고 LLM 제한 시간을 늘리세요. [제한 시간](/docs/configuration#timeouts)을
 참고하세요.
 
 ## 필터링과 규칙 {#filtering-rules}
@@ -105,7 +105,7 @@ imgs/logo.png           binary    (excluded: unsupported_ext)
 ```
 
 제외 사유는
-[파일 필터](../review-rules/#how-files-are-filtered)의 관문과 짝을 이룹니다.
+[파일 필터](/docs/review-rules#how-files-are-filtered)의 관문과 짝을 이룹니다.
 
 | 사유 | 해결 |
 |---|---|
@@ -340,7 +340,7 @@ JSONL과 규칙 파일은 로컬에만 있습니다.
 텔레메트리를 켰다면, `content_logging` 플래그는 설정 계층에 배선만 돼 있고 지금은
 어떤 코드 경로도 제어하지 **않습니다**. 값이 무엇이든 프롬프트와 응답 내용은
 컬렉터로 내보내지 않습니다. 예약된 플래그로 여기시고 운영 환경에서는 `false`로
-두세요. 자세한 내용은 [텔레메트리](../telemetry/#content-logging)를 참고하세요.
+두세요. 자세한 내용은 [텔레메트리](/docs/telemetry#content-logging)를 참고하세요.
 
 ### LLM에 보내기 전에 비밀 값을 가릴 수 있나요? {#can-i-redact-secrets-before-they-re-sent-to-the-llm}
 

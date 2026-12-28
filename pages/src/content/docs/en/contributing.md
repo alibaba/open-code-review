@@ -9,7 +9,7 @@ and code contributions are all welcome. This page is a quick reference;
 the canonical version lives in
 [`CONTRIBUTING.md`](https://github.com/alibaba/open-code-review/blob/main/CONTRIBUTING.md).
 
-## Ways to contribute
+## Ways to contribute {#ways-to-contribute}
 
 You don't have to write Go to be useful:
 
@@ -24,15 +24,15 @@ You don't have to write Go to be useful:
   reviewer load.
 - **Code** — bug fixes, performance work, new features.
 
-## Local development setup
+## Local development setup {#local-development-setup}
 
-### Prerequisites
+### Prerequisites {#prerequisites}
 
 - [Go ≥ 1.26.10](https://go.dev/dl/)
 - [Git](https://git-scm.com/)
 - [Make](https://www.gnu.org/software/make/)
 
-### Getting the source
+### Getting the source {#getting-the-source}
 
 ```bash
 # Fork on GitHub, then:
@@ -47,7 +47,7 @@ make test        # LC_ALL=C go test -v -race -count=1 ./...
 > The `upstream` remote is read-only. Push to `origin` (your fork) and
 > open PRs from there.
 
-### Running your local build
+### Running your local build {#running-your-local-build}
 
 ```bash
 ./dist/opencodereview review --preview        # macOS / Linux
@@ -57,7 +57,7 @@ make test        # LC_ALL=C go test -v -race -count=1 ./...
 For convenience, drop a symlink at `~/bin/ocr-dev` pointing at
 `dist/opencodereview` so you can invoke `ocr-dev` from any repo.
 
-### Make targets
+### Make targets {#make-targets}
 
 | Target | What it does |
 |---|---|
@@ -74,9 +74,9 @@ For convenience, drop a symlink at `~/bin/ocr-dev` pointing at
 | `make test` | Run tests with race detector. |
 | `make clean` | Remove `dist/`. |
 
-## Branching and commit conventions
+## Branching and commit conventions {#branching-and-commit-conventions}
 
-### Branch prefixes
+### Branch prefixes {#branch-prefixes}
 
 | Prefix | Purpose |
 |---|---|
@@ -93,7 +93,7 @@ git pull upstream main
 git checkout -b feat/anthropic-streaming
 ```
 
-### Commit messages
+### Commit messages {#commit-messages}
 
 [Conventional Commits](https://www.conventionalcommits.org/) format:
 
@@ -123,7 +123,7 @@ To fix failures, edit the PR title or rewrite affected commit messages on your
 contribution branch. Adding a clean commit does not remove earlier violations.
 PR descriptions may discuss these instructions and are not checked.
 
-## Project layout
+## Project layout {#project-layout}
 
 ```
 open-code-review/
@@ -165,13 +165,13 @@ Most contributions touch `internal/agent/`, `internal/tool/`, or
 `internal/llm/`. The CLI surface in `cmd/opencodereview/` is
 intentionally thin — flag parsing and command dispatch.
 
-## AI-Assisted Development
+## AI-Assisted Development {#ai-assisted-development}
 
 Using AI to help with your development is perfectly welcome, and we are glad if it makes contributing easier. What we cannot accept is code that a model produced going straight into a commit unread, with none of its redundancy or mistakes cleaned up. Submissions like that slow down the review conversation and make a pull request harder to move forward.
 
 If AI played a part in how you worked, please follow the rules below.
 
-### Rules:
+### Rules: {#rules}
 
 1. **You must disclose in your initial issue or pull request that you used AI/LLM, as well as the tools/models you used.**
 2. You should understand every line of code written by AI and know what the AI did.
@@ -184,7 +184,7 @@ If AI played a part in how you worked, please follow the rules below.
 
 Thanks!
 
-## License headers
+## License headers {#license-headers}
 
 Every source file (`.go`, `.js`, `.mjs`, `.ts`, `.tsx`, `.kt`, `.kts`, `.sh`, `.py`, `.css`) must include an SPDX license header. After creating new files, run:
 
@@ -194,7 +194,7 @@ make license-add
 
 This automatically adds the required header. CI will reject PRs with missing headers.
 
-## Code quality checks
+## Code quality checks {#code-quality-checks}
 
 Before opening a PR:
 
@@ -206,7 +206,7 @@ make build      # smoke test the binary builds
 
 CI runs the same set on every push; nothing surprising.
 
-## Adding new tools
+## Adding new tools {#adding-new-tools}
 
 This section covers source-level changes to the built-in agent, not runtime
 configuration. Validate core tool changes with tests and benchmarks. For
@@ -236,7 +236,7 @@ their existing task adapters. Other helper tasks do not consume these catalog
 bindings; unsupported `tools` or `tool_references` fields are rejected rather
 than silently ignored.
 
-## Adding new rule patterns
+## Adding new rule patterns {#adding-new-rule-patterns}
 
 Edit `internal/config/rules/system_rules.json` to map a new glob to a
 rule doc, and add the corresponding markdown under
@@ -245,7 +245,7 @@ pattern (English). The `language` config only appends a directive to the
 system prompt instructing the model to respond in that language; it does
 not switch rule-doc files.
 
-## PR process
+## PR process {#pr-process}
 
 1. **Open an issue first for big changes.** Aligning on the approach
    beats discovering misalignment in code review.
@@ -259,7 +259,7 @@ not switch rule-doc files.
 5. **Fill in the PR template.** A maintainer will review, usually
    within a few business days.
 
-## Tips for Faster PR Reviews
+## Tips for Faster PR Reviews {#tips-for-faster-pr-reviews}
 
 Want your PR to be reviewed and merged quickly? These practices help:
 
@@ -271,13 +271,13 @@ Want your PR to be reviewed and merged quickly? These practices help:
 - **Follow existing code patterns** — Match the style, naming conventions, and architecture of the surrounding code. Consistency reduces cognitive load for reviewers and avoids style-only review comments.
 - **Respond to feedback promptly** — When a reviewer requests changes, address them quickly to keep the review cycle short. If you disagree, explain your reasoning rather than ignoring the comment.
 
-## Contributor License Agreement (CLA)
+## Contributor License Agreement (CLA) {#contributor-license-agreement-cla}
 
 The project requires the Alibaba Open Source CLA. The first time you
 open a PR, a bot will post a link — sign electronically (takes a
 minute). Subsequent PRs don't require re-signing.
 
-## First contribution?
+## First contribution? {#first-contribution}
 
 Look for issues labeled
 [`good first issue`](https://github.com/alibaba/open-code-review/labels/good%20first%20issue)
@@ -285,7 +285,7 @@ or [`help wanted`](https://github.com/alibaba/open-code-review/labels/help%20wan
 Most are small, self-contained, and have enough context in the issue
 description to get started.
 
-## See Also
+## See Also {#see-also}
 
 - [Architecture](../architecture/) — the mental model you'll need
   before touching `internal/agent/`.

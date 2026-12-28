@@ -8,7 +8,7 @@ Rules tell OCR **what to focus on** when reviewing each file. They live
 in JSON files at three layers, plus an embedded system default that ships
 with the binary.
 
-## Priority chain
+## Priority chain {#priority-chain}
 
 OCR resolves rules using a **four-layer priority chain**. For each file
 path, the layers are tried in order; the first matching pattern wins.
@@ -27,7 +27,7 @@ just falls through to the global / system layers.
 The system layer is **always** present (it ships in the binary), so there
 is always _some_ rule resolved.
 
-## Rule file format (layers 1–3)
+## Rule file format (layers 1–3) {#rule-file-format-layers-1-3}
 
 ```json
 {
@@ -135,7 +135,7 @@ only. If two of your own entries match the same file, the first one
 still wins outright — `merge_system_rule` does not combine them with
 each other.
 
-### Glob features
+### Glob features {#glob-features}
 
 OCR uses [`bmatcuk/doublestar/v4`](https://pkg.go.dev/github.com/bmatcuk/doublestar/v4)
 for matching:
@@ -151,7 +151,7 @@ for matching:
 > Patterns are matched **case-insensitively** (file path is lowercased
 > before matching). When in doubt, use `ocr rules check <path>` to confirm.
 
-## How files are filtered
+## How files are filtered {#how-files-are-filtered}
 
 The filter is a six-gate algorithm in
 [`internal/agent/selection.go`](https://github.com/alibaba/open-code-review/blob/main/internal/agent/selection.go).
@@ -184,7 +184,7 @@ file whose new path is `/dev/null` as `deleted`; there's no new content
 to review. Use `ocr review --preview` to print the result of this filter
 without spending a token.
 
-### Built-in secret paths
+### Built-in secret paths {#built-in-secret-paths}
 
 The built-in secret paths are not reviewed (see
 [`internal/config/allowlist/default_secret_patterns.json`](https://github.com/alibaba/open-code-review/blob/main/internal/config/allowlist/default_secret_patterns.json)):
@@ -202,7 +202,7 @@ The built-in secret paths are not reviewed (see
 
 `.env` and any `.env.*` variant is likewise treated as a secret path, except the templates `.env.example`, `.env.sample`, and `.env.template`.
 
-### Default path exclusions
+### Default path exclusions {#default-path-exclusions}
 
 The built-in exclude list (see
 [`internal/config/allowlist/default_exclude_patterns.json`](https://github.com/alibaba/open-code-review/blob/main/internal/config/allowlist/default_exclude_patterns.json))
@@ -344,7 +344,7 @@ it to the user `include` list — that overrides the default-path gate (and, for
 a file whose extension is not on the built-in allowlist, the `unsupported_ext`
 gate).
 
-## Rule resolution per file
+## Rule resolution per file {#rule-resolution-per-file}
 
 After filtering decides a file _will_ be reviewed, OCR picks the rule
 text the agent should follow:
@@ -436,7 +436,7 @@ matching order:
 The resolved rule body becomes the `{{system_rule}}` placeholder in the
 plan and main task prompts.
 
-### Content sniffing for `.m` files
+### Content sniffing for `.m` files {#content-sniffing-for-m-files}
 
 `.m` is shared by MATLAB and Objective-C. OCR peeks at the file's first
 non-blank line to disambiguate: if it looks like Objective-C (e.g. `#import`,
@@ -448,7 +448,7 @@ non-blank line to disambiguate: if it looks like Objective-C (e.g. `#import`,
 > you need deterministic `.m` routing, set an explicit project-level rule for
 > your `.m` paths — project rules always outrank the system layer.
 
-## Inspecting which rule wins: `ocr rules check`
+## Inspecting which rule wins: `ocr rules check` {#inspecting-which-rule-wins-ocr-rules-check}
 
 ```bash
 $ ocr rules check src/main/java/com/example/UserService.java
@@ -475,9 +475,9 @@ Rule:
 Use this whenever a rule isn't behaving the way you expected — it tells
 you the **layer** and the **pattern** that won.
 
-## Recipes
+## Recipes {#recipes}
 
-### Project-level: enforce a coding standard
+### Project-level: enforce a coding standard {#project-level-enforce-a-coding-standard}
 
 Save as `<repo>/.opencodereview/rule.json` and commit:
 
@@ -496,7 +496,7 @@ Save as `<repo>/.opencodereview/rule.json` and commit:
 }
 ```
 
-### Project-level: skip generated code, focus on src
+### Project-level: skip generated code, focus on src {#project-level-skip-generated-code-focus-on-src}
 
 ```json
 {
@@ -510,7 +510,7 @@ be dropped by a built-in default exclude pattern (e.g., a test file).
 Files outside `src/` still go through the normal ext / default checks —
 `include` is a bypass, not a whitelist.
 
-### Per-PR override
+### Per-PR override {#per-pr-override}
 
 ```bash
 ocr review --rule ./.review-rules-only-for-this-pr.json
@@ -519,7 +519,7 @@ ocr review --rule ./.review-rules-only-for-this-pr.json
 Bypasses both the project and global layers — handy when a single PR
 needs a totally different review checklist (e.g., security-only review).
 
-### Global personal preferences
+### Global personal preferences {#global-personal-preferences}
 
 Put them at `~/.opencodereview/rule.json` so every repo on your machine
 inherits them:
@@ -535,7 +535,7 @@ inherits them:
 }
 ```
 
-### Global security rules on top of the built-in language rules
+### Global security rules on top of the built-in language rules {#global-security-rules-on-top-of-the-built-in-language-rules}
 
 A catch-all user rule **replaces** the built-in per-language rules by
 default, so adding one entry for `**/*` would quietly drop `java.md`,
@@ -564,7 +564,7 @@ or the project's `.opencodereview/rule.json` has an entry that matches
 the same file, that entry wins and the global one is never reached, so
 put the catch-all rule in only one place.
 
-## See Also
+## See Also {#see-also}
 
 - [CLI Reference](../cli-reference/) — `ocr review --rule`, `--preview`, and `ocr rules check`.
 - [Configuration](../configuration/) — config file locations and the layered resolution chain.

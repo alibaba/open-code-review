@@ -13,6 +13,7 @@
  * a transient download failure is never treated as a missing translation. */
 
 import type { Language } from '../../i18n/types';
+import { parseExplicitHeadingId } from '../../utils/headingId';
 import type { DocSlug, DocSearchResult, LocalizedDocs } from './types';
 
 export type { DocSlug, DocSearchResult, LocalizedDocs };
@@ -173,7 +174,7 @@ export function searchDocs(query: string, loaded: LoadedDocContent): DocSearchRe
     const raw = rawFor(slug, loaded);
     if (!raw) continue;
     const isTurkish = turkishPattern !== undefined && loaded.docs[slug] !== undefined;
-    const body = stripFrontmatter(raw);
+    const body = stripFrontmatter(raw).replace(/^#{1,6}[ \t].+$/gm, line => parseExplicitHeadingId(line).text);
     const content = isTurkish ? body.normalize() : body;
     const idx = isTurkish ? foldTurkishDocument(content).search(turkishPattern) : content.toLowerCase().indexOf(lowerQuery);
     if (idx !== -1) {

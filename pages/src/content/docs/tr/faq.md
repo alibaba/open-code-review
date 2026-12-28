@@ -16,7 +16,7 @@ no valid LLM endpoint configured; one of OCR_LLM_URL/OCR_LLM_TOKEN/OCR_LLM_MODEL
 ANTHROPIC_MODEL must be set
 ```
 
-OCR tüm uç nokta çözümleme zincirini ([Yapılandırma](../configuration/#reuse-existing-environment-variables)) denedi ancak eksiksiz `(URL, token, model)` üçlüsü bulamadı. Şunlardan birini yapın:
+OCR tüm uç nokta çözümleme zincirini ([Yapılandırma](/docs/configuration#reuse-existing-environment-variables)) denedi ancak eksiksiz `(URL, token, model)` üçlüsü bulamadı. Şunlardan birini yapın:
 
 - `ocr config set llm.url …` / `llm.auth_token …` / `llm.model …` ile `~/.opencodereview/config.json` dosyasını doldurun **veya**
 - `OCR_LLM_URL` / `OCR_LLM_TOKEN` / `OCR_LLM_MODEL` değişkenlerini dışa aktarın **veya**
@@ -61,7 +61,7 @@ curl http://127.0.0.1:11434/v1/chat/completions -H "Content-Type: application/js
 
 Başarılı: yanıtta `report_bug` adlı yapılandırılmış `tool_calls` dizisi vardır. Başarısız: “çağrı”, `content` içinde düz metindir.
 
-Model araçları destekliyor ancak yerel donanımda yavaş yanıtlıyorsa LLM zaman aşımını artırın; [Zaman aşımları](../configuration/#timeouts) bölümüne bakın.
+Model araçları destekliyor ancak yerel donanımda yavaş yanıtlıyorsa LLM zaman aşımını artırın; [Zaman aşımları](/docs/configuration#timeouts) bölümüne bakın.
 
 ## Filtreleme ve kurallar {#filtering-rules}
 
@@ -76,7 +76,7 @@ imgs/logo.png           binary    (excluded: unsupported_ext)
 3 file(s) in provider directories (node_modules/) — not reviewable
 ```
 
-Dışlama nedenleri [dosya filtresindeki](../review-rules/#how-files-are-filtered) aşamalara karşılık gelir:
+Dışlama nedenleri [dosya filtresindeki](/docs/review-rules#how-files-are-filtered) aşamalara karşılık gelir:
 
 | Neden | Çözüm |
 |---|---|
@@ -226,7 +226,7 @@ Ana döngüde LLM çağrıları `llm.request` span'leri ve metrikler üretir. `o
 
 OCR **farklarınızı** ve isteğe bağlı okuma aracı parçalarını yapılandırdığınız LLM uç noktasına gönderir. Bunun dışında oturum JSONL ve kural dosyaları yereldir.
 
-Telemetride `content_logging` yapılandırma katmanından geçer ancak şu anda **hiçbir** kod yolunu kontrol etmez; değerden bağımsız olarak istem ve yanıt içeriği toplayıcıya aktarılmaz. Ayrılmış seçenek olarak değerlendirin; üretimde `false` bırakın. [Telemetri](../telemetry/#content-logging) bölümüne bakın.
+Telemetride `content_logging` yapılandırma katmanından geçer ancak şu anda **hiçbir** kod yolunu kontrol etmez; değerden bağımsız olarak istem ve yanıt içeriği toplayıcıya aktarılmaz. Ayrılmış seçenek olarak değerlendirin; üretimde `false` bırakın. [Telemetri](/docs/telemetry#content-logging) bölümüne bakın.
 
 ### LLM'ye gitmeden gizli bilgileri maskeleyebilir miyim? {#can-i-redact-secrets-before-they-re-sent-to-the-llm}
 

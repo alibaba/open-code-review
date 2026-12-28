@@ -9,9 +9,9 @@ If your problem isn't here, open a
 [GitHub issue](https://github.com/alibaba/open-code-review/issues) with
 the steps you ran and the full output.
 
-## Configuration & startup
+## Configuration & startup {#configuration-startup}
 
-### `no valid LLM endpoint configured`
+### `no valid LLM endpoint configured` {#no-valid-llm-endpoint-configured}
 
 ```
 no valid LLM endpoint configured; one of OCR_LLM_URL/OCR_LLM_TOKEN/OCR_LLM_MODEL,
@@ -19,7 +19,7 @@ no valid LLM endpoint configured; one of OCR_LLM_URL/OCR_LLM_TOKEN/OCR_LLM_MODEL
 ANTHROPIC_MODEL must be set
 ```
 
-OCR ran the full endpoint-resolution chain ([Configuration](../configuration/#reuse-existing-environment-variables))
+OCR ran the full endpoint-resolution chain ([Configuration](/docs/configuration#reuse-existing-environment-variables))
 and didn't find a complete `(URL, token, model)` triple. Either:
 
 - Run `ocr config set llm.url …` / `llm.auth_token …` / `llm.model …`
@@ -30,14 +30,14 @@ and didn't find a complete `(URL, token, model)` triple. Either:
 
 Then `ocr llm test` to verify connectivity before retrying the review.
 
-### `ocr llm test` shows the wrong source
+### `ocr llm test` shows the wrong source {#ocr-llm-test-shows-the-wrong-source}
 
 OCR uses the **first** complete triple, not the last. So if your
 config file has all three llm.* keys, env vars are ignored. To make
 env wins, either delete the config keys (`rm` the file or unset by
 hand) or use `ocr config set` to switch to the new values.
 
-### 401 / 403 from `ocr llm test`
+### 401 / 403 from `ocr llm test` {#401-403-from-ocr-llm-test}
 
 The token is missing scope, expired, or wrong vendor. Anthropic and
 OpenAI use different auth headers and different URL shapes — make sure
@@ -47,13 +47,13 @@ OpenAI use different auth headers and different URL shapes — make sure
 - OpenAI / OpenAI-compatible: URL ends `/v1/chat/completions`,
   `use_anthropic=false`.
 
-### `not a git repository`
+### `not a git repository` {#not-a-git-repository}
 
 `ocr review` runs `git diff` (and `git ls-files` for untracked files)
 against the current directory. If you're not inside a Git working tree,
 it exits early. Either `cd` into a repo, or pass `--repo /path/to/repo`.
 
-### "No tool calls parsed" (local models / Ollama)
+### "No tool calls parsed" (local models / Ollama) {#no-tool-calls-parsed-local-models-ollama}
 
 ```
 [ocr] No tool calls parsed for src/foo.go, retrying...
@@ -87,11 +87,11 @@ Pass: the response contains a structured `tool_calls` array naming
 
 If the model *does* support tools but responses are slow on local
 hardware, raise the LLM timeout instead — see
-[Timeouts](../configuration/#timeouts).
+[Timeouts](/docs/configuration#timeouts).
 
-## Filtering & rules
+## Filtering & rules {#filtering-rules}
 
-### My file isn't being reviewed
+### My file isn't being reviewed {#my-file-isn-t-being-reviewed}
 
 Run `ocr review --preview` (no LLM cost). The output shows the **reason**
 each candidate file was kept or dropped. Files under provider directories
@@ -106,7 +106,7 @@ imgs/logo.png           binary    (excluded: unsupported_ext)
 ```
 
 The exclusion reasons map to gates in the
-[file filter](../review-rules/#how-files-are-filtered):
+[file filter](/docs/review-rules#how-files-are-filtered):
 
 | Reason | Fix |
 |---|---|
@@ -120,7 +120,7 @@ The exclusion reasons map to gates in the
 | `deleted` | Nothing to do — there's no new content to review. |
 | `too_large` | The diff alone exceeds 80% of `max_tokens`. Raise `--max-tokens` (or the saved `max_tokens`), or split the change into smaller commits. |
 
-### My custom rule isn't firing
+### My custom rule isn't firing {#my-custom-rule-isn-t-firing}
 
 Run `ocr rules check <file-path>`. It prints the **layer** and
 **glob pattern** that matched, end-to-end:
@@ -137,15 +137,15 @@ your project rule), most likely the **declaration order** matters — the
 first matching pattern wins. Move your more-specific rule earlier in the
 `rules` array, or fix the glob.
 
-### Brace expansion isn't working
+### Brace expansion isn't working {#brace-expansion-isn-t-working}
 
 `bmatcuk/doublestar/v4` supports `{ts,tsx}` braces. If they're not
 matching, check for stray spaces — `{ts, tsx}` with a space silently
 fails to match `tsx`.
 
-## Reviews
+## Reviews {#reviews}
 
-### A file shows zero comments — was it actually reviewed?
+### A file shows zero comments — was it actually reviewed? {#a-file-shows-zero-comments-was-it-actually-reviewed}
 
 Open the [Session Viewer](../viewer/) (`ocr viewer`), find the session,
 and look at the `main_task` lane of the group that contains the file
@@ -155,9 +155,9 @@ appears under its own path):
 - Tool calls present + ends in `task_done` → reviewed cleanly.
 - Tool calls present + ends mid-loop → look for an error card.
 - No `main_task` cards at all → the file was filtered out before review;
-  see [Filtering & rules](#filtering--rules) above.
+  see [Filtering & rules](#filtering-rules) above.
 
-### Comments have `start_line: 0` and `end_line: 0`
+### Comments have `start_line: 0` and `end_line: 0` {#comments-have-startline-0-and-endline-0}
 
 OCR couldn't anchor the comment to a precise line in the diff. Two
 common causes:
@@ -171,7 +171,7 @@ The comment is still real — it just wasn't placed automatically. Most
 agent integrations (the SKILL, the Claude Code plugin) read the
 `existing_code` field and locate the spot in the file themselves.
 
-### Token threshold exceeded
+### Token threshold exceeded {#token-threshold-exceeded}
 
 ```
 [ocr] WARNING: prompt tokens (240000) exceed 80% of max_tokens(200000) [round 1] for group "src/big.sql"
@@ -193,11 +193,11 @@ Mitigations:
 - Use `--commit` mode for a series of small commits rather than
   reviewing them all at once via workspace mode.
 
-### How do I enable review planning?
+### How do I enable review planning? {#how-do-i-enable-review-planning}
 
 Review planning is off by default. With `ocr review --plan`, OCR decides whether each group needs a plan. The flag applies only to this run.
 
-### "Max tool requests reached"
+### "Max tool requests reached" {#max-tool-requests-reached}
 
 ```
 [ocr] Max tool requests reached for src/foo.go.
@@ -220,7 +220,7 @@ is usually one of:
   local models) — see
   ["No tool calls parsed" (local models / Ollama)](#no-tool-calls-parsed-local-models-ollama).
 
-### Some sub-agents fail; why is the exit code non-zero?
+### Some sub-agents fail; why is the exit code non-zero? {#some-sub-agents-fail-why-is-the-exit-code-non-zero}
 
 OCR isolates per-group failures and still publishes findings from completed
 groups. Operational failures such as timeouts, provider errors, and bad
@@ -230,7 +230,7 @@ only by configured budget limits remains a successful exit. Check
 `manifest.coverage.failed` and `warnings` in JSON mode, or the text summary, to
 see which groups failed and whether the run can be resumed.
 
-### CI run is much slower than local
+### CI run is much slower than local {#ci-run-is-much-slower-than-local}
 
 Two usual suspects:
 
@@ -241,16 +241,16 @@ Two usual suspects:
   run after deploy doesn't benefit from it. Subsequent runs in the
   same window are faster.
 
-## Output & integration
+## Output & integration {#output-integration}
 
-### `--audience agent` still has progress lines
+### `--audience agent` still has progress lines {#audience-agent-still-has-progress-lines}
 
 Make sure you're not seeing **stderr**. Progress messages occasionally
 go to stderr (warnings, errors). The clean stdout that `--audience
 agent` guarantees is *parser-friendly* — to suppress everything,
 redirect: `ocr review --audience agent 2>/dev/null`.
 
-### JSON output is `{ "files_reviewed": 0, "comments": [] }`
+### JSON output is `{ "files_reviewed": 0, "comments": [] }` {#json-output-is-filesreviewed-0-comments}
 
 Nothing was eligible to review. `files_reviewed` is not a top-level
 field — it sits under `summary`, where it reads `0` on this path, while
@@ -292,7 +292,7 @@ matches it uses this path. `ocr review` can also reach the same path when
 manifest construction fails and the no-files guard matches. Optional
 metadata such as `llm` or `trace_id` may be present.
 
-### Where do session JSONLs live?
+### Where do session JSONLs live? {#where-do-session-jsonls-live}
 
 ```
 ~/.opencodereview/sessions/<path-encoded-repo-path>/<session-id>.jsonl
@@ -303,9 +303,9 @@ The repo path is encoded by replacing `/` and `\` with `-` and `:` with
 with `ocr viewer`. Delete the directory to wipe history; OCR regenerates
 the encoded path on the next run.
 
-## Performance & cost
+## Performance & cost {#performance-cost}
 
-### How can I tell what tokens cost what?
+### How can I tell what tokens cost what? {#how-can-i-tell-what-tokens-cost-what}
 
 Enable telemetry:
 
@@ -323,7 +323,7 @@ also recorded as metrics. Watch `ocr.llm.tokens_used` (counter, labelled `model`
 dashboards, switch to the OTLP exporter and ship to your metrics
 stack — see [Telemetry](../telemetry/).
 
-### Why are my reviews so expensive?
+### Why are my reviews so expensive? {#why-are-my-reviews-so-expensive}
 
 Common levers:
 
@@ -341,7 +341,7 @@ Common levers:
   compression rounds in addition to review rounds.
 - Changes with four or more files and no clear grouping can add one grouping request before parallel review. Even a short `submit_review_groups` call can involve substantial reasoning. Check duration and output tokens in the session viewer.
 
-### How do I reduce LLM calls?
+### How do I reduce LLM calls? {#how-do-i-reduce-llm-calls}
 
 - Add an `include` list so OCR doesn't review files you don't care
   about.
@@ -349,9 +349,9 @@ Common levers:
 - Pass `--background` — better context up-front sometimes lets the
   model finish without `file_read` / `code_search` round-trips.
 
-## Privacy & security
+## Privacy & security {#privacy-security}
 
-### Does OCR send my code anywhere?
+### Does OCR send my code anywhere? {#does-ocr-send-my-code-anywhere}
 
 OCR sends your **diffs** (and optional read-tool snippets) to whatever
 LLM endpoint you configured. Nothing else leaves your machine —
@@ -361,9 +361,9 @@ If telemetry is enabled, the `content_logging` flag is plumbed through
 the config layer but currently gates **no** code path — prompt and
 response content is never exported to your collector regardless of the
 flag's value. Treat it as reserved. Leave it `false` in production. See
-[Telemetry](../telemetry/#content-logging) for details.
+[Telemetry](/docs/telemetry#content-logging) for details.
 
-### Can I redact secrets before they're sent to the LLM?
+### Can I redact secrets before they're sent to the LLM? {#can-i-redact-secrets-before-they-re-sent-to-the-llm}
 
 Not built-in. The recommended workflow:
 
@@ -375,20 +375,20 @@ Not built-in. The recommended workflow:
 A "redaction rule" feature is on the roadmap; track
 [the issue tracker](https://github.com/alibaba/open-code-review/issues).
 
-## Misc
+## Misc {#misc}
 
-### Where's the changelog?
+### Where's the changelog? {#where-s-the-changelog}
 
 [GitHub Releases](https://github.com/alibaba/open-code-review/releases)
 — each release has notes generated from Conventional Commits.
 
-### Does OCR support non-Git VCS?
+### Does OCR support non-Git VCS? {#does-ocr-support-non-git-vcs}
 
 No. The diff providers shell out to `git`. SVN / Mercurial / etc. would
 need new providers; an issue for Hg support is open
 [here](https://github.com/alibaba/open-code-review/issues).
 
-### Why is the binary called `opencodereview` but the CLI is `ocr`?
+### Why is the binary called `opencodereview` but the CLI is `ocr`? {#why-is-the-binary-called-opencodereview-but-the-cli-is-ocr}
 
 The static binary published in releases is named after the project
 (`opencodereview`); the NPM wrapper installs it as `ocr` for
@@ -396,7 +396,7 @@ ergonomics. If you build from source you get `dist/opencodereview`
 (`dist/opencodereview.exe` on Windows) —
 copy it to `ocr` on your `$PATH`.
 
-### How do I uninstall?
+### How do I uninstall? {#how-do-i-uninstall}
 
 ```bash
 npm uninstall -g @alibaba-group/open-code-review        # NPM install
@@ -408,7 +408,7 @@ OCR doesn't write outside `~/.opencodereview` (apart from the binary
 download via NPM), so removing that directory wipes history, config,
 and per-user rules.
 
-## See Also
+## See Also {#see-also}
 
 - [Configuration](../configuration/) — LLM endpoint resolution and config keys.
 - [Review Rules](../review-rules/) — the file filter and rule resolution chain.

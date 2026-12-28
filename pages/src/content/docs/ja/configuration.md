@@ -14,9 +14,9 @@ sidebar:
 - **コマンドライン** —— `ocr config set <key> <value>` と `ocr config unset <key>`。スクリプトや CI に適しています。
 - **手動編集（非推奨）** —— この JSON ファイルを直接編集（次回の `ocr config set` 書き込み時に再フォーマットされます）。
 
-## モデルを設定する
+## モデルを設定する {#configuring-a-model}
 
-### 推奨：インタラクティブ設定
+### 推奨：インタラクティブ設定 {#recommended-interactive-setup}
 
 ```bash
 ocr config provider
@@ -28,7 +28,7 @@ ocr config provider
 ocr config model
 ```
 
-### 非インタラクティブ設定（CI / TUI なし環境）
+### 非インタラクティブ設定（CI / TUI なし環境） {#non-interactive-setup-ci-no-tui-environments}
 
 `ocr config set` で同じ設定に書き込みます。
 
@@ -38,7 +38,7 @@ ocr config set model                       claude-opus-5-5
 ocr config set providers.anthropic.api_key sk-ant-xxxxxxxxxx
 ```
 
-### 組み込み provider
+### 組み込み provider {#built-in-providers}
 
 以下の provider が OCR に同梱されており、Base URL とプロトコルがプリセット
 されています。多くは API key が必要です。`providers.<name>.api_key` が未設定の
@@ -101,7 +101,7 @@ M4 と Flash は adaptive thinking が必須で、effort の既定値は `max` �
 `thinking: {"type":"disabled"}` にも対応します。保存済みの `extra_body` は保持されるため、
 M4 または Flash に切り替える前に thinking を無効にする設定を削除してください。
 
-## ChatGPT サインインのプレビュー
+## ChatGPT サインインのプレビュー {#sign-in-with-chatgpt-preview}
 
 このプレビューでは公開 Responses API 用の組み込み `chatgpt` provider が追加されます。API key 環境変数はありません。 サインイン、同意、利用制限は[ChatGPT プレビューガイド](../chatgpt-preview/)を参照してください。
 
@@ -117,7 +117,7 @@ ocr llm test
 
 アカウント別一覧にないモデルも明示すれば送信されます。`extra_body` は `reasoning`、`text`、`prompt_cache_key` のみ受け付けます。エンドポイント、プロトコル、資格情報の上書きは拒否されます。
 
-### 組み込み provider の Base URL を上書きする
+### 組み込み provider の Base URL を上書きする {#overriding-a-built-in-provider-s-base-url}
 
 各組み込み provider にはプリセット Base URL があります（上表を参照）。
 組み込み provider を別のエンドポイントに向けるには——例えば、プリセット
@@ -137,7 +137,7 @@ ocr config set providers.litellm.url      https://gateway.internal:8000/v1
 `providers.<name>.url` が未設定（または削除）の場合、OCR はプリセット
 デフォルトにフォールバックします——エンドポイントが異なる場合のみ設定すればよいです。
 
-### AWS Bedrock
+### AWS Bedrock {#aws-bedrock}
 
 `bedrock` は既定の `anthropic-bedrock` プロトコルで `anthropic` と同じ Messages API を使いますが、API key を持たせる
 代わりに標準の AWS 認証情報チェーンから SigV4 署名を行い、ホストはリージョンが
@@ -185,7 +185,7 @@ Model:  us.anthropic.claude-sonnet-5-5
 置く場所がなく、bedrock はそこにある値をどちらも使いません。そのため黙って
 無視するのではなく、明示的に拒否されます。
 
-### カスタム provider
+### カスタム provider {#custom-providers}
 
 `mimo-v2.6-flash` や `foo.api_key` のような名前を使用できます。ドットを含む新しい
 名前のフィールドを設定する前に、`ocr config set provider <name>` で作成して選択してください。
@@ -259,10 +259,10 @@ Ollama は API key を無視しますが、カスタム provider は空でない
 必要とします（カスタム provider には環境変数のフォールバックがありません）。
 そのため任意のプレースホルダー値を設定してください。モデル自体はネイティブな
 ツール呼び出しをサポートしている必要があります——選ぶ前に FAQ の
-["No tool calls parsed"（ローカルモデル / Ollama）](../faq/#no-tool-calls-parsed-ollama)を
+["No tool calls parsed"（ローカルモデル / Ollama）](/docs/faq#no-tool-calls-parsed-local-models-ollama)を
 参照してください。
 
-### タイムアウト（Timeouts）
+### タイムアウト（Timeouts） {#timeouts}
 
 タスクの制限時間とリクエスト単位のタイムアウトは独立しています。
 
@@ -317,7 +317,7 @@ Ollama は API key を無視しますが、カスタム provider は空でない
 `--timeout` を確認してください。バックグラウンドのメモリ圧縮や `ocr llm test` などの
 処理には、それぞれ独立した期限があります。
 
-### API key をコマンドで取得する
+### API key をコマンドで取得する {#api-key-from-a-command}
 
 key を設定ファイルに保存する代わりに、`api_key_cmd` で実行時にシークレット
 マネージャー（1Password、`pass`、`gopass` など）から取得できます。前後の空白を
@@ -365,7 +365,7 @@ Windows ではコマンドは `sh` ではなく `cmd.exe` 経由で実行され�
 自分の所有のまま、他のユーザーが書き込めない状態に保ってください（OCR は `0600`
 で書き込みます）。
 
-### 追加のリトライ対象ステータスコード
+### 追加のリトライ対象ステータスコード {#additional-retry-status-codes}
 
 一部の LLM プロバイダーでは、レート制限に対して `403` や `400` を返すなど、
 一時的なエラーを標準外の 4xx ステータスコードで表すことがあります。
@@ -386,7 +386,7 @@ SDK がすでにリトライするため、設定ファイルから読み込む�
 `ocr config set` で指定した場合は、OCR が警告を出し、これらのコードを保存しません。
 5xx のレスポンスも SDK がデフォルトでリトライするため、`retry_codes` には追加できません。
 
-### リトライ回数
+### リトライ回数 {#retry-attempts}
 
 `max_retries` はレビュー全体ではなく、SDK 呼び出しごとに最初のリクエスト後の
 リトライ回数を制限します。`0` から `10` までの整数を指定します（デフォルトは `5`）。
@@ -416,7 +416,7 @@ ocr config unset providers.my-gateway.max_retries
 `timeout_sec`、`retry_codes`、`extra_body`、`extra_headers` も同じ書式で削除できます。
 マップやリストの場合は、個々の要素ではなくフィールド全体が削除されます。
 
-### プロンプト上限
+### プロンプト上限 {#prompt-limit}
 
 `max_tokens` は、1 つのサブタスク（単一ファイル、または関連ファイルのまとまり）に対する
 **プロンプト**（入力）上限です。組み込みテンプレートのデフォルトは `ocr review` が 200,000
@@ -442,7 +442,7 @@ OCR は組み込みのタスクテンプレートのデフォルト値を使用�
 実行全体のトークン使用量を制限する `--max-tokens-budget` とも独立しています。
 組み込みのデフォルトに戻すには `ocr config unset max_tokens` を実行してください。
 
-### レビューの労力プリセット（effort）
+### レビューの労力プリセット（effort） {#review-effort}
 
 `effort` は、サブタスクごとに main ループを何ラウンド実行するかを決めます:
 `low` = 1 ラウンド、`medium` = 2 ラウンド（デフォルト）、`high` = 3 ラウンド。
@@ -456,19 +456,19 @@ ocr config unset effort        # デフォルトの medium に戻す
 
 優先順位は `--effort` フラグ > 保存済みの `effort` > デフォルトの `medium` です。
 
-### 接続性を検証する
+### 接続性を検証する {#verify-connectivity}
 
 ```bash
 ocr llm test
 ```
 
-### 既存の環境変数を再利用する
+### 既存の環境変数を再利用する {#reuse-existing-environment-variables}
 
 Claude Code の `ANTHROPIC_*` や OCR 独自の `OCR_LLM_*` 環境変数をすでに
 設定している場合、OCR はそれらを自動的に認識するため、設定ファイルを書く
 必要はありません。
 
-### CC-Switch を使う
+### CC-Switch を使う {#using-cc-switch}
 
 [CC-Switch](https://github.com/farion1231/cc-switch) を
 [ルーティングサービス](https://www.ccswitch.io/en/docs?section=proxy&item=service)
@@ -486,7 +486,7 @@ ocr config set providers.<name>.url http://127.0.0.1:15721/v1
 `api_key` は任意の値で構いません。`extra_body`（およびその他のプロバイダー固有フィールド）は
 引き続き有効です。
 
-### ベンダー固有のフィールドを送信する
+### ベンダー固有のフィールドを送信する {#send-vendor-specific-fields}
 
 一部の provider は非標準のリクエストフィールド（Bedrock 風の `thinking` など）を
 必要とします。`extra_body`（各リクエストにマージされます）を使えば、ソースコードを
@@ -496,7 +496,7 @@ ocr config set providers.<name>.url http://127.0.0.1:15721/v1
 ocr config set providers.anthropic.extra_body '{"thinking":{"type":"disabled"}}'
 ```
 
-### プロンプトキャッシュのセッションアフィニティ
+### プロンプトキャッシュのセッションアフィニティ {#session-affinity-for-prompt-caching}
 
 OCR はすべての LLM 会話ごとに、レビューセッションとその中のタスクにスコープされた
 プロンプトキャッシュ・アフィニティキー（`<セッションID>-<タスク種別>-<スコープハッシュ>`）を
@@ -517,7 +517,7 @@ ocr config set providers.openai.extra_body '{"prompt_cache_key": "{ocr_session_k
 ocr config set custom_providers.my-gateway.extra_headers "x-session-affinity={ocr_session_key}"
 ```
 
-## レビュー言語を設定する
+## レビュー言語を設定する {#configuring-the-review-language}
 
 設定ファイルを変更せず、今回のレビューだけ日本語で出力するには、ファイル内の `language` を未設定または空にして次のように実行します。
 
@@ -537,7 +537,7 @@ ocr config set language Japanese
 - GitLab CI、Bitbucket Pipelines、CodeUp CI、GitFlic CI：CI 変数に `OCR_LANGUAGE=Japanese` を設定します。GitLab の例では、旧バージョンの CLI との互換性を保つため、この値を設定ファイルにも書き込みます。
 - Gerrit：サンプルが使用する OCR `1.14.0` は `OCR_LANGUAGE` を読み取りません。レビューの前に `ocr config set language Japanese` を実行してください。
 
-## 関連項目
+## 関連項目 {#see-also}
 
 - [クイックスタート](../quickstart/)——最小限のセットアップと初回のレビュー。
 - [CLI リファレンス](../cli-reference/)——review コマンドが受け入れる各引数。

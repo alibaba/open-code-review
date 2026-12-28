@@ -39,7 +39,7 @@ cp -R /path/to/open-code-review/skills/open-code-review ~/.claude/skills/
 
 Skill ini kemudian tersedia untuk setiap proyek di perangkat tersebut.
 
-### Google Antigravity
+### Google Antigravity {#google-antigravity}
 
 Kedua skill memerlukan Git 2.41 atau versi lebih baru serta CLI `ocr`.
 
@@ -73,7 +73,7 @@ Prompt lengkap, termasuk ketentuan verifikasi, pelaporan, pembatasan mode PR, da
 [`skills/open-code-review/SKILL.md`](https://github.com/alibaba/open-code-review/blob/main/skills/open-code-review/SKILL.md).
 Anda dapat mengedit salinan lokalnya untuk memperketat ketentuan tersebut, misalnya agar skill selalu meminta izin sebelum memperbaiki kode.
 
-## Anthropic Agent SDK
+## Anthropic Agent SDK {#anthropic-agent-sdk}
 
 Arahkan inisialisasi SDK ke path skill yang sudah terpasang.
 

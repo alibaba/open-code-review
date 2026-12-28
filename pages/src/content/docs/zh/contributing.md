@@ -8,7 +8,7 @@ OCR 是 Apache-2.0 许可下的开源项目。欢迎 bug 报告、文档修复�
 快速参考；权威版本位于
 [`CONTRIBUTING.md`](https://github.com/alibaba/open-code-review/blob/main/CONTRIBUTING.md)。
 
-## 贡献方式
+## 贡献方式 {#ways-to-contribute}
 
 不写 Go 也能帮上忙：
 
@@ -21,15 +21,15 @@ OCR 是 Apache-2.0 许可下的开源项目。欢迎 bug 报告、文档修复�
 - **评审其他 PR**——非维护者的评论有助于减轻评审者负担。
 - **代码**——bug 修复、性能优化、新功能。
 
-## 本地开发设置
+## 本地开发设置 {#local-development-setup}
 
-### 前置条件
+### 前置条件 {#prerequisites}
 
 - [Go ≥ 1.26.10](https://go.dev/dl/)
 - [Git](https://git-scm.com/)
 - [Make](https://www.gnu.org/software/make/)
 
-### 获取源码
+### 获取源码 {#getting-the-source}
 
 ```bash
 # Fork on GitHub, then:
@@ -43,7 +43,7 @@ make test        # LC_ALL=C go test -v -race -count=1 ./...
 
 > `upstream` remote 是只读的。推送到 `origin`（你的 fork）并从那里发起 PR。
 
-### 运行本地构建
+### 运行本地构建 {#running-your-local-build}
 
 ```bash
 ./dist/opencodereview review --preview        # macOS / Linux
@@ -53,7 +53,7 @@ make test        # LC_ALL=C go test -v -race -count=1 ./...
 为方便起见，在 `~/bin/ocr-dev` 放一个指向 `dist/opencodereview` 的符号链接，即可在
 任意仓库调用 `ocr-dev`。
 
-### Make target
+### Make target {#make-targets}
 
 | Target | 作用 |
 |---|---|
@@ -70,9 +70,9 @@ make test        # LC_ALL=C go test -v -race -count=1 ./...
 | `make test` | 带 race 检测运行测试。 |
 | `make clean` | 删除 `dist/`。 |
 
-## 分支与提交约定
+## 分支与提交约定 {#branching-and-commit-conventions}
 
-### 分支前缀
+### 分支前缀 {#branch-prefixes}
 
 | 前缀 | 用途 |
 |---|---|
@@ -89,7 +89,7 @@ git pull upstream main
 git checkout -b feat/anthropic-streaming
 ```
 
-### 提交信息
+### 提交信息 {#commit-messages}
 
 [Conventional Commits](https://www.conventionalcommits.org/) 格式：
 
@@ -118,7 +118,7 @@ refactor(viewer): extract task-card rendering into helper
 新增一条不含这些指令的提交，无法消除历史提交中的违规内容。
 PR 描述可以讨论这些指令，不在检查范围内。
 
-## 项目结构
+## 项目结构 {#project-layout}
 
 ```
 open-code-review/
@@ -159,13 +159,13 @@ open-code-review/
 多数贡献触及 `internal/agent/`、`internal/tool/` 或 `internal/llm/`。
 `cmd/opencodereview/` 中的 CLI 层有意保持精简——负责参数解析与命令分发。
 
-## AI 参与辅助开发
+## AI 参与辅助开发 {#ai-assisted-development}
 
 使用 AI 协助开发完全没有问题，如果它能让贡献变得更轻松，我们也很高兴。我们无法接受的是：模型生成的代码未经阅读就直接进入提交，其中的冗余和错误无人清理。这类提交会拖慢评审沟通，也让拉取请求更难推进。
 
 如果 AI 参与了你的开发过程，请遵守下面的规则。
 
-### 规则:
+### 规则: {#rules}
 
 1. **您必须在初始问题或拉取请求中披露您使用了 AI/LLM，以及您使用的工具/模型等。**
 2. 您应当理解 AI 写出的每行代码，了解 AI 做了什么。
@@ -178,7 +178,7 @@ open-code-review/
 
 谢谢！
 
-## 许可证头
+## 许可证头 {#license-headers}
 
 每个源文件（`.go`、`.js`、`.mjs`、`.ts`、`.tsx`、`.kt`、`.kts`、`.sh`、`.py`、`.css`）都必须包含 SPDX 许可证头。创建新文件后请运行：
 
@@ -188,7 +188,7 @@ make license-add
 
 此命令会自动添加所需的许可证头。CI 会拒绝缺少许可证头的 PR。
 
-## 代码质量检查
+## 代码质量检查 {#code-quality-checks}
 
 开 PR 前：
 
@@ -200,7 +200,7 @@ make build      # smoke test the binary builds
 
 CI 在每次推送时运行同一套，不会有意外。
 
-## 添加新工具
+## 添加新工具 {#adding-new-tools}
 
 本节介绍内置 Agent 的源码级变更，而非运行时配置。核心工具变更需要测试和
 benchmark 验证。外部业务上下文请使用 [MCP 服务器](../mcp/)。
@@ -222,14 +222,14 @@ benchmark 验证。外部业务上下文请使用 [MCP 服务器](../mcp/)。
 仍由现有任务适配器负责。其他辅助任务不使用这些目录绑定；不支持的 `tools` 或
 `tool_references` 字段会被拒绝，而不是静默忽略。
 
-## 添加新规则模式
+## 添加新规则模式 {#adding-new-rule-patterns}
 
 编辑 `internal/config/rules/system_rules.json` 把新 glob 映射到规则文档，并在
 `internal/config/rules/rule_docs/` 下添加对应 markdown。规则文档按模式一个文件存放
 （英文）。`language` 配置只在 system prompt 追加一条指示模型以该语言响应的指令；
 它不会切换 rule-doc 文件。
 
-## PR 流程
+## PR 流程 {#pr-process}
 
 1. **大改动先开 issue。** 提前对齐方向，好过在代码评审时才发现分歧。
 2. **每个 PR 一个逻辑变更。** 若有两个无关修复，提两个 PR。
@@ -238,7 +238,7 @@ benchmark 验证。外部业务上下文请使用 [MCP 服务器](../mcp/)。
   （在 [`docs/`](https://github.com/alibaba/open-code-review)）与任何相关内联帮助。
 5. **填写 PR 模板。** 维护者会评审，通常几个工作日内。
 
-## 让你的 PR 更快被处理
+## 让你的 PR 更快被处理 {#tips-for-faster-pr-reviews}
 
 希望你的 PR 尽快被审查和合并？以下做法会有所帮助：
 
@@ -250,19 +250,19 @@ benchmark 验证。外部业务上下文请使用 [MCP 服务器](../mcp/)。
 - **遵循现有代码风格** — 与周围代码的风格、命名规范和架构保持一致。一致性降低审查者的认知负担，也避免纯风格相关的评论。
 - **及时回应反馈** — 审查者提出修改意见后，请尽快处理以缩短审查周期。如果有不同意见，请解释你的理由而不是忽略评论。
 
-## 贡献者许可协议（CLA）
+## 贡献者许可协议（CLA） {#contributor-license-agreement-cla}
 
 本项目要求 Alibaba Open Source CLA。首次开 PR 时会有 bot 贴链接——电子签署
 （一分钟）。后续 PR 无需重签。
 
-## 首次贡献？
+## 首次贡献？ {#first-contribution}
 
 找标了
 [`good first issue`](https://github.com/alibaba/open-code-review/labels/good%20first%20issue)
 或 [`help wanted`](https://github.com/alibaba/open-code-review/labels/help%20wanted)
 的 issue。多数体量小且自包含，issue 描述里有足够上下文，便于上手。
 
-## 另见
+## 另见 {#see-also}
 
 - [架构](../architecture/)——修改 `internal/agent/` 前你需要的心智模型。
 - [工具](../tools/)——现有工具长什么样。

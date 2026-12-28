@@ -61,7 +61,7 @@ Pemindaian tetap menggunakan definisi, prompt, dan format keluaran alat default 
 
 Untuk melanjutkan peninjauan commit atau rentang, OCR memakai alat bawaan terkini dan memerlukan titik akhir lama dan baru yang sama setelah resolusi, termasuk jika patch terpilih tidak berubah. Konteks yang berbeda di bagian lain salah satu pohon dapat memengaruhi peninjauan sebelumnya. Nama ref yang berbeda tetap valid jika mengarah ke kedua titik akhir yang sama. Mulai peninjauan baru jika salah satu titik akhir berubah atau sesi yang lama tidak memuat informasi untuk memverifikasi perbandingan. Hasil berkas yang selesai digunakan kembali, sedangkan berkas yang belum selesai ditinjau dengan alat terkini. Mulai peninjauan baru untuk memeriksa ulang semua berkas dengan kemampuan terkini. Peninjauan ruang kerja mengikuti aturan penggunaan kembali checkpoint yang sama, tetapi identitasnya ditentukan oleh HEAD dan masukan peninjauan. Setiap perubahan masukan, termasuk penghapusan atau pemulihan berkas yang dilacak, mengharuskan peninjauan baru.
 
-## `task_done`
+## `task_done` {#taskdone}
 
 Mengakhiri loop utama.
 
@@ -78,11 +78,11 @@ Mengakhiri loop utama.
 
 Saat agen menerima `task_done`, agen berhenti memanggil LLM dan mulai memproses hasil pemanggilan `code_comment` yang terkumpul. `task_done` segera selesai, sebelum hasilnya masuk ke log sesi. Nilai `state` diterima, tetapi **tidak** disimpan dan tidak memengaruhi kode keluar.
 
-## `code_comment`
+## `code_comment` {#codecomment}
 
 Membuat satu atau beberapa komentar tinjauan. Setiap komentar ditautkan ke cuplikan kode (`existing_code`), sehingga OCR dapat menentukan nomor baris secara otomatis.
 
-### Skema {#schema}
+### Skema {#code-comment-schema}
 
 ```json
 {
@@ -129,13 +129,13 @@ Pencocokan **mengabaikan spasi kosong di awal dan akhir** baris. Baris dirapikan
 }
 ```
 
-## `file_read`
+## `file_read` {#fileread}
 
 Secara default, alat ini membaca rentang baris dari berkas **setelah perubahan**. Peninjauan ruang kerja, commit, dan rentang juga mendukung [sisi perbandingan](#comparison-sides) opsional.
 
 `file_read` hanya membaca berkas. Jika berkas kosong, pembacaan berhasil dengan nol baris. Direktori menimbulkan kesalahan dalam semua mode. Revisi Git juga tidak lagi mengembalikan daftar isi direktori. Pesan kesalahan untuk path yang tidak ditemukan menyebutkan working tree atau revisi tempat pencarian dilakukan. Untuk berkas yang dihapus, gunakan `side: "old"` agar dapat membaca isi sebelum penghapusan. Jika target tidak dapat diperiksa, alat melaporkan kesalahan yang terjadi tanpa menganggap berkas itu hilang.
 
-### Skema {#schema-2}
+### Skema {#file-read-schema}
 
 ```json
 {
@@ -154,7 +154,7 @@ Secara default, alat ini membaca rentang baris dari berkas **setelah perubahan**
 | `start_line` | tidak | `1` | Penghitungan baris dimulai dari 1. |
 | `end_line` | tidak | akhir berkas | Baris terakhir ikut dibaca. |
 
-### Keluaran {#output}
+### Keluaran {#file-read-output}
 
 ```
 File: src/foo.go (Total lines: 220)
@@ -169,7 +169,7 @@ LINE_RANGE: 10-80
 
 Setiap baris diawali nomor baris yang dimulai dari 1 dan pemisah `|`. Dengan demikian, model dapat merujuk nomor baris secara tepat pada pemanggilan `code_comment` berikutnya.
 
-### Batas {#limits}
+### Batas {#file-read-limits}
 
 - **Maksimal 500 baris per pemanggilan.** Rentang yang lebih besar dipotong, `IS_TRUNCATED:
 true` ditetapkan, dan pesan `Note: Results truncated to 500 lines.
@@ -180,11 +180,11 @@ Please narrow your line range.` ditambahkan di akhir.
 
 Jika model membutuhkan konteks di sekitar perubahan, misalnya untuk mengomentari sebuah fungsi yang hanya terlihat di diff, hitung rentang dari header hunk diff `@@ -x,y +m,n @@`. Rentang yang umumnya dipakai adalah `m-50` hingga `m+n+50`.
 
-## `file_read_diff`
+## `file_read_diff` {#filereaddiff}
 
 Membaca diff dari satu atau beberapa berkas _lain_ dalam kumpulan perubahan yang sama. Ini berguna jika sebuah komentar bergantung pada apakah berkas terkait juga diperbarui.
 
-### Skema {#schema-3}
+### Skema {#file-read-diff-schema}
 
 ```json
 {
@@ -195,7 +195,7 @@ Membaca diff dari satu atau beberapa berkas _lain_ dalam kumpulan perubahan yang
 }
 ```
 
-### Keluaran {#output-2}
+### Keluaran {#file-read-diff-output}
 
 ```
 ==== FILE: src/api/handler.go ====
@@ -214,11 +214,11 @@ Membaca diff dari satu atau beberapa berkas _lain_ dalam kumpulan perubahan yang
 
 Jika path tidak ada dalam kumpulan perubahan, alat mencantumkannya di `Error: diff not found for: <path>`. Diff dari path yang *berhasil* ditemukan tetap dikembalikan terlebih dahulu. Jika ada diff untuk berkas lain, pesan menampilkan daftarnya (`Diffs exist for: ...`) agar path yang salah ketik bisa diperbaiki. Jika tidak ada diff sama sekali, pesan mengarahkan ke `file_read`. `path_array` kosong mengembalikan `Error: no files found`.
 
-## `file_find`
+## `file_find` {#filefind}
 
 Menemukan berkas dalam repositori berdasarkan potongan path relatif terhadap repositori atau kata kunci pada nama berkas.
 
-### Skema {#schema-4}
+### Skema {#file-find-schema}
 
 ```json
 {
@@ -237,7 +237,7 @@ Menemukan berkas dalam repositori berdasarkan potongan path relatif terhadap rep
 
 Saat peninjauan, `git ls-tree -r --name-only <ref>` mencantumkan berkas pada sisi yang dipilih. Secara default, sisi ini berupa cuplikan ruang kerja atau commit tujuan yang telah diresolusikan. Alat melewati berkas tanpa ekstensi kecuali `Makefile`, `Dockerfile`, `LICENSE`, `Vagrantfile`, `Containerfile`, `BUILD`, dan `WORKSPACE`.
 
-### Keluaran {#output-3}
+### Keluaran {#file-find-output}
 
 Daftar path yang dipisahkan dengan karakter baris baru:
 
@@ -249,15 +249,15 @@ src/main/java/com/example/internal/UserServiceImpl.java
 
 Jika tidak ada berkas yang cocok atau `query_name` kosong, alat mengembalikan string literal `// The file was not found`.
 
-### Batas {#limits-2}
+### Batas {#file-find-limits}
 
 Alat mengembalikan maksimal **100** hasil. Selebihnya dipotong tanpa pemberitahuan. Jika model memerlukan pencarian yang lebih luas, gunakan `code_search`.
 
-## `code_search`
+## `code_search` {#codesearch}
 
 Pencarian teks lengkap di seluruh repositori. Alat ini menggunakan `git grep` sehingga memahami sintaks `pathspec` dan mengikuti `.gitignore`.
 
-### Skema {#schema-5}
+### Skema {#code-search-schema}
 
 ```json
 {
@@ -278,7 +278,7 @@ Pencarian teks lengkap di seluruh repositori. Alat ini menggunakan `git grep` se
 | `case_sensitive` | tidak | `false` | — |
 | `use_perl_regexp` | tidak | `false` | Jika bernilai `true`, `search_text` dianggap sebagai ekspresi reguler. |
 
-### Keluaran {#output-4}
+### Keluaran {#code-search-output}
 
 Hasil dikelompokkan per berkas. Setiap kelompok diawali `File: <path>` dan `Match lines: <n>`, diikuti satu baris `line|content` untuk setiap baris yang cocok. Jika hanya sebagian baris ditampilkan, keluaran menyertakan catatan. Untuk melihat bagian lain dari baris yang panjang, cari teks di bagian tersebut.
 
@@ -305,7 +305,7 @@ Jika pencarian berjalan tetapi tidak menemukan hasil, `No matches found` diikuti
 | Hanya satu direktori | `["src/api/"]` |
 | Beberapa jenis berkas, kecuali direktori dependensi | `["*.go", "*.ts", ":(exclude)vendor/", ":(exclude)node_modules/"]` |
 
-### Batas {#limits-3}
+### Batas {#code-search-limits}
 
 - `search_text` literal harus satu baris dengan panjang maksimal **256 byte UTF-8**. Karakter LF, termasuk dalam CRLF, atau kueri yang terlalu panjang ditolak sebelum Git dijalankan. Untuk mencari beberapa string literal, lakukan pemanggilan terpisah untuk setiap string.
 - Baris yang cocok dan panjangnya **512 byte atau kurang** dikembalikan utuh. Untuk baris yang lebih panjang, batas ukuran tidak menghitung prefiks `line|`. Kedua mode tidak memotong karakter UTF-8 yang valid atau mengalihkan byte tersisa dari satu sisi ke sisi lain.

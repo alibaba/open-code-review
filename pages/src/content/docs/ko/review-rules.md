@@ -508,7 +508,7 @@ ocr review --rule ./.review-rules-only-for-this-pr.json
 }
 ```
 
-### 내장 언어 규칙 위에 얹는 전역 보안 규칙
+### 내장 언어 규칙 위에 얹는 전역 보안 규칙 {#global-security-rules-on-top-of-the-built-in-language-rules}
 
 전역 사용자 규칙은 기본적으로 내장 언어별 규칙을 **대체**하므로, `**/*`에 항목을
 하나 추가하면 여기저기서 `java.md`, `python.md` 등이 조용히 사라집니다.

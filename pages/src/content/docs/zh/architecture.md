@@ -7,7 +7,7 @@ sidebar:
 从你按下回车到 JSON 落在终端，`ocr review` 内部实际如何运作的导览。旨在帮你
 建立足够的心智模型，以调试行为、调优参数，并有把握地阅读源码。
 
-## 高层流水线
+## 高层流水线 {#high-level-pipeline}
 
 ```mermaid
 flowchart TD
@@ -31,7 +31,7 @@ flowchart TD
 两个入口点值得关注：`Agent.Run`（流水线顶部）和 `Agent.dispatchSubtasks`
 （per-group 扇出）。
 
-## diff provider
+## diff provider {#the-diff-provider}
 
 `internal/diff/git.go` 定义了一个 `Provider` 结构，其未导出字段 `mode`（类型为
 `Mode`，一个 `int` 枚举）选择与 CLI 参数对应的三种模式之一：
@@ -47,7 +47,7 @@ flowchart TD
 
 untracked 文件从磁盘读取并作为整文件新增处理，以便 commit 前评审。
 
-## 六重门文件过滤
+## 六重门文件过滤 {#the-six-gate-file-filter}
 
 diff 加载后，每个文件经过
 [`whyExcluded`](https://github.com/alibaba/open-code-review/blob/main/internal/agent/selection.go)。
@@ -89,9 +89,9 @@ per-file 过滤，并由 `default_path` 排除：`vendor/pkg/x.go` 报告为
 `include` 规则重新纳入。
 
 运行 `ocr review --preview` 可不花 token 查看完整过滤结果。完整算法见
-[评审规则](../review-rules/#how-files-are-filtered)。
+[评审规则](/docs/review-rules#how-files-are-filtered)。
 
-## 语义文件分组
+## 语义文件分组 {#semantic-file-grouping}
 
 `groupDiffs` 直接分发单个文件。入选文件有两个或更多时，OCR 根据文件路径和 diff 内容识别实现与测试、头文件与源码的配对关系，以及显式文件引用和跨文件共同变更的标识符。
 
@@ -105,28 +105,22 @@ per-file 过滤，并由 `default_path` 排除：`vendor/pkg/x.go` 报告为
 
 每个文件只由一个组负责评审。OCR 还可以根据本地识别出的跨组关联，为每组提供最多两个其他组的文件作为只读上下文。这部分内容不超过 800 个 token，也不超过提示词预算的 10%。补丁过大时只提供路径，不截取部分 diff。预算不足时，规划和主评审阶段都会先移除这部分上下文，再考虑移除评审计划或跳过评审。无论是通过 `code_comment` 提交评论，还是跨文件重定位评论，目标都必须是本组负责的文件。
 
-## 每组子任务：plan + main
+## 每组子任务：plan + main {#per-group-subtask-plan-main}
 
 对每个文件组，OCR 启动一个子 agent。每个子 agent 在自己的 goroutine
 中运行，受 `--concurrency`（默认 **8**）约束，并有独立的 LLM 消息缓冲区。
 
 一个子任务最多有**两个阶段**：
 
-### 阶段 1——Plan（可选）
+### 阶段 1——Plan（可选） {#phase-1-plan-optional}
 
 评审规划默认关闭。使用 `ocr review --plan` 后，OCR 会按组判断是否需要规划，并非每个评审组都会执行规划。该选项仅对本次评审生效。
 
-### 阶段 2——main 循环（多轮）
+### 阶段 2——main 循环（多轮） {#phase-2-main-loop}
 
 main 循环组装 `MAIN_TASK` prompt，与模型展开工具调用对话。完整工具集在
 plan 阶段工具引用基础上加 **`task_done`** 和 **`code_comment`**——
 完整清单见[工具](../tools/)。
-
-整个 main 循环最多重复 `MAX_REVIEW_ROUNDS` 次（由 `--effort` 控制：
-`low` = 1 轮，`medium` = 2 轮（默认），`high` = 3 轮）。第 2 轮起会剥离
-plan 结果（避免它成为召回上限），并把上一轮已确认的评论作为「已发现」上下文
-回传，让模型去找**新**问题。某一轮没有新增发现，或已确认评论数达到上限时，
-提前停止。
 
 ```
 loop up to MAX_TOOL_REQUEST_TIMES (default 100):
@@ -150,7 +144,15 @@ loop up to MAX_TOOL_REQUEST_TIMES (default 100):
 
 无论哪种情况，已收集的 `code_comment` 调用都成为评审评论。
 
-## 记忆压缩
+### 评审轮次 {#review-rounds}
+
+整个 main 循环最多重复 `MAX_REVIEW_ROUNDS` 次（由 `--effort` 控制：
+`low` = 1 轮，`medium` = 2 轮（默认），`high` = 3 轮）。第 2 轮起会剥离
+plan 结果（避免它成为召回上限），并把上一轮已确认的评论作为「已发现」上下文
+回传，让模型去找**新**问题。某一轮没有新增发现，或已确认评论数达到上限时，
+提前停止。
+
+## 记忆压缩 {#memory-compression}
 
 长的工具调用循环最终会溢出上下文窗口。OCR 用**三分区**策略管理，触发于
 `MAX_TOKENS = 200000` 定义的 token 预算。注意 `MAX_TOKENS` 只是**提示词**上限；
@@ -169,7 +171,7 @@ loop up to MAX_TOOL_REQUEST_TIMES (default 100):
 这些限制独立于累计预算 `--max-tokens-budget`；将累计预算设为零
 并不会禁用上下文压缩。
 
-### 三个区
+### 三个区 {#the-three-zones}
 
 ```mermaid
 flowchart LR
@@ -196,7 +198,7 @@ compress 区被渲染为 XML，用 `MEMORY_COMPRESSION_TASK` prompt 交给模型
 模板、摘要为空或压缩后没有变小时，均保留原始历史。摘要模板不可用或重建结果
 超限时会返回错误，不会丢弃任何原始消息。
 
-### 异步 vs 同步
+### 异步 vs 同步 {#async-vs-sync}
 
 异步路径让 main 循环在后台压缩运行时继续产出工具调用；当下一次 token 检查发生
 时，已就绪的摘要会通过 `tryApplyPendingCompression` 应用。若比例在异步任务完成前越过
@@ -205,7 +207,7 @@ compress 区被渲染为 XML，用 `MEMORY_COMPRESSION_TASK` prompt 交给模型
 `StopCompression` 停止，而不是静默丢弃未压缩的历史。本地估算并不保证请求符合
 提供方实际的上下文窗口容量。
 
-## 评论处理流水线
+## 评论处理流水线 {#comment-processing-pipeline}
 
 每个 `code_comment` 工具调用产出一条或多条原始评论。它们经过一个
 **CommentWorkerPool**（固定大小 goroutine 池），使主工具调用循环永不阻塞在
@@ -225,7 +227,7 @@ compress 区被渲染为 XML，用 `MEMORY_COMPRESSION_TASK` prompt 交给模型
    `existing_code` 跨多文件或被重新定位步骤更新的评论。
 5. **渲染**——按 `--format` 渲染为 text 或 JSON。
 
-## token 预算守卫
+## token 预算守卫 {#token-budget-guards}
 
 在调用 LLM 之前，OCR 先做一个 fail-fast 检查：
 
@@ -244,7 +246,7 @@ if countMessagesTokens(messages) > tokenLimit {
 它在分组与分发发生之前就被过滤掉，并报告为 `too_large`。第三道守卫在分组内部
 运行——见上文的 `groupingAnalysis.validate`。
 
-## 模板与占位符
+## 模板与占位符 {#the-template-placeholders}
 
 `internal/config/template/task_template.json` 含**六个 prompt**：
 
@@ -283,14 +285,14 @@ if countMessagesTokens(messages) > tokenLimit {
 模板本身不是 CLI 覆盖——要修改 prompt，你需要编辑
 [`task_template.json`](https://github.com/alibaba/open-code-review/blob/main/internal/config/template/task_template.json)
 并重新构建。内置工具定义同样内嵌，不支持运行时覆盖。项目指引使用评审规则和背景，
-外部业务上下文使用 MCP——见[工具](../tools/#customizing-tools)。
+外部业务上下文使用 MCP——见[工具](/docs/tools#customizing-tools)。
 
 > **占位符语法注意。** 以上所有占位符都使用双花括号
 > `{{…}}` 语法，*除了* `RE_LOCATION_TASK`，它替换单花括号
 > 的 `{diff}`、`{existing_code}` 和 `{suggestion_content}`
 > （见 `internal/diff/relocation.go`）。
 
-## 持久化
+## 持久化 {#persistence}
 
 每次评审以 JSONL 写入磁盘：
 
@@ -306,7 +308,7 @@ if countMessagesTokens(messages) > tokenLimit {
 Web UI（`ocr viewer`）直接读这些文件——没有数据库，只有 append-only 日志。UI
 导览与事件 schema 见[会话查看器](../viewer/)。
 
-## 遥测
+## 遥测 {#telemetry}
 
 启用遥测后，agent 发出三个流水线级 span（`review.run` 包裹整个作业、
 `diff.parse` 包裹 diff 加载、每个被评审的组一个
@@ -315,7 +317,7 @@ Web UI（`ocr viewer`）直接读这些文件——没有数据库，只有 appe
 主评审循环中的 LLM 请求和工具调用会生成 span，相关测量值也会记录到 metrics 中。prompt 与响应内容**绝不**附加到遥测；
 `OCR_CONTENT_LOGGING` 标志已接入但目前是死代码。完整 schema 见[遥测](../telemetry/)。
 
-## 哪些*不*自动化
+## 哪些*不*自动化 {#what-s-not-automated}
 
 一些决策有意保持手动：
 
@@ -328,7 +330,7 @@ Web UI（`ocr viewer`）直接读这些文件——没有数据库，只有 appe
 
 这些选择让运行**按组确定性**，并让成本可预测。
 
-## 源码地图
+## 源码地图 {#source-code-map}
 
 若你想对照阅读：
 
@@ -350,7 +352,7 @@ Web UI（`ocr viewer`）直接读这些文件——没有数据库，只有 appe
 
 构建与测试说明见[贡献](../contributing/)。
 
-## 另见
+## 另见 {#see-also}
 
 - [工具](../tools/)——agent 循环调用的六种工具。
 - [评审规则](../review-rules/)——按文件的规则文本如何解析。

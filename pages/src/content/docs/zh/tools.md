@@ -8,7 +8,7 @@ OCR 内置 **六个工具**，供 LLM 在评审过程中调用。本页记录每
 schema 与示例输入/输出。基础的机器可读定义位于
 [`internal/config/toolsconfig/tools.json`](https://github.com/alibaba/open-code-review/blob/main/internal/config/toolsconfig/tools.json)。
 
-## 各阶段工具可用性
+## 各阶段工具可用性 {#tool-availability-per-phase}
 
 任务模板按名称从共享定义中选择工具。在 `task_template.json` 中，
 `MAIN_TASK.tools` 是发送给模型的有序可调用工具列表，
@@ -94,7 +94,7 @@ preview 和正式评审共用工作区比较逻辑。暂存后继续修改时，
 足够的端点信息来验证比较，应新建评审而不是恢复。已完成文件会复用结果；
 待完成文件使用当前工具评审。若要让所有文件都使用当前能力重新评审，请新建评审。工作区评审遵循同样的检查点复用规则，但身份是 HEAD 加评审输入而不是提交端点对：任何输入变化（包括删除或恢复受跟踪文件）都需要新建评审。
 
-## `task_done`
+## `task_done` {#taskdone}
 
 终止 main 循环。
 
@@ -113,12 +113,12 @@ agent 看到 `task_done` 后，停止调用 LLM 并开始处理已累积的 `cod
 调用。`task_done` 立即返回（在结果记入会话日志之前），因此 `state` 值会被接受
 但**不**持久化——它也不影响退出码。
 
-## `code_comment`
+## `code_comment` {#codecomment}
 
 发出一条或多条评审评论。每条评论锚定到一个代码片段（`existing_code`），以便
 OCR 自动计算行号。
 
-### Schema
+### Schema {#code-comment-schema}
 
 ```json
 {
@@ -148,7 +148,7 @@ OCR 自动计算行号。
 > `existing_code` 和 `suggestion_code`）。更强模型若仍发出 `thinking` 块，也会
 > 被持久化；多数模型不会发，没问题。
 
-### 锚定算法
+### 锚定算法 {#anchoring-algorithm}
 
 OCR 用一个**动态滑动窗口**在 diff 中查找 `existing_code` 文本。匹配按序尝试：
 
@@ -163,7 +163,7 @@ OCR 用一个**动态滑动窗口**在 diff 中查找 `existing_code` 文本。�
 匹配**对空白不敏感**：比较前会 trim 行并去除 diff 的 `+`/`-` 标记，因此缩进
 无需精确一致。作为最后手段，评论会以 `start_line=0` 交付，告诉用户“问题是真实的，但需自行定位”。
 
-### 示例
+### 示例 {#example}
 
 ```json
 {
@@ -177,14 +177,14 @@ OCR 用一个**动态滑动窗口**在 diff 中查找 `existing_code` 文本。�
 }
 ```
 
-## `file_read`
+## `file_read` {#fileread}
 
 默认读取文件**变更后**形式的一段行。
 workspace、commit 和 range 评审还支持可选的[比较侧](#comparison-sides)。
 
 `file_read` 只读取文件。空文件读取成功，返回零行。所有模式遇到目录都会报错，读取 Git 版本时不再返回目录清单。路径不存在时，错误会指明检查的是工作区还是哪个版本。若文件已删除，可用 `side: "old"` 读取删除前的内容。若无法检查目标，工具会返回实际错误，而不会误报文件不存在。
 
-### Schema
+### Schema {#file-read-schema}
 
 ```json
 {
@@ -203,7 +203,7 @@ workspace、commit 和 range 评审还支持可选的[比较侧](#comparison-sid
 | `start_line` | 否   | `1`      | 从 1 开始索引。    |
 | `end_line`   | 否   | 文件末尾 | 含端点。           |
 
-### 输出
+### 输出 {#file-read-output}
 
 ```
 File: src/foo.go (Total lines: 220)
@@ -219,7 +219,7 @@ LINE_RANGE: 10-80
 每行内容以 1 起始行号和 `|` 分隔符为前缀，以便模型在后续 `code_comment` 调用中
 精确引用行号。
 
-### 限制
+### 限制 {#file-read-limits}
 
 - **每次调用最多 500 行。** 更大范围会被截断，置 `IS_TRUNCATED: true`，并追加
   `Note: Results truncated to 500 lines. Please narrow your line range.`。
@@ -233,12 +233,12 @@ LINE_RANGE: 10-80
 当模型需要周围上下文（对某个只能在 diff 中看到的函数发表评论时），应从 diff
 hunk 头 `@@ -x,y +m,n @@` 计算范围——通常 `m-50` 到 `m+n+50`。
 
-## `file_read_diff`
+## `file_read_diff` {#filereaddiff}
 
 读取同一变更集中一个或多个*其他*文件的 diff——当评论取决于某相关文件是否被
 更新时有用。
 
-### Schema
+### Schema {#file-read-diff-schema}
 
 ```json
 {
@@ -249,7 +249,7 @@ hunk 头 `@@ -x,y +m,n @@` 计算范围——通常 `m-50` 到 `m+n+50`。
 }
 ```
 
-### 输出
+### 输出 {#file-read-diff-output}
 
 ```
 ==== FILE: src/api/handler.go ====
@@ -272,11 +272,11 @@ hunk 头 `@@ -x,y +m,n @@` 计算范围——通常 `m-50` 到 `m+n+50`。
 没有 diff 时，消息会指引改用 `file_read`。空的 `path_array` 返回
 `Error: no files found`。
 
-## `file_find`
+## `file_find` {#filefind}
 
 按仓库相对路径或文件名关键字（子串匹配）在仓库中查找文件。
 
-### Schema
+### Schema {#file-find-schema}
 
 ```json
 {
@@ -297,7 +297,7 @@ hunk 头 `@@ -x,y +m,n @@` 计算范围——通常 `m-50` 到 `m+n+50`。
 被跳过，但 `Makefile`、`Dockerfile`、`LICENSE`、`Vagrantfile`、
 `Containerfile`、`BUILD`、`WORKSPACE` 例外。
 
-### 输出
+### 输出 {#file-find-output}
 
 以换行分隔的路径列表：
 
@@ -310,17 +310,17 @@ src/main/java/com/example/internal/UserServiceImpl.java
 当没有文件匹配（或 `query_name` 为空）时，工具返回字面字符串
 `// The file was not found`。
 
-### 限制
+### 限制 {#file-find-limits}
 
 最多返回 **100** 条匹配；超出被静默截断。若模型需要更广搜索，应改用
 `code_search`。
 
-## `code_search`
+## `code_search` {#codesearch}
 
 全仓全文搜索。由 `git grep` 驱动，因此理解 `pathspec` 语法并遵循
 `.gitignore`。
 
-### Schema
+### Schema {#code-search-schema}
 
 ```json
 {
@@ -341,7 +341,7 @@ src/main/java/com/example/internal/UserServiceImpl.java
 | `case_sensitive`  | 否   | `false` | —                                                  |
 | `use_perl_regexp` | 否   | `false` | 为 `true` 时，`search_text` 作为正则处理。         |
 
-### 输出
+### 输出 {#code-search-output}
 
 结果按文件分组。每组以 `File: <path>` 和 `Match lines: <n>` 开头，每个命中行只展示一次。
 每行都是 `行号|内容`。只要有命中行被节选，结果就会提示一次；要看长行的其他位置，请改搜那一处的文本。
@@ -359,7 +359,7 @@ Match lines: 1
 
 搜索未命中时，工具返回 `No matches found`，并在下一行说明本次使用的搜索模式。若使用的是字面量模式，还会提示如何启用正则搜索。若未执行搜索（例如目标是空树），则不显示搜索模式。
 
-### pathspec 速查
+### pathspec 速查 {#pathspec-cookbook}
 
 | 目标                  | `file_patterns`                                                    |
 | --------------------- | ------------------------------------------------------------------ |
@@ -369,7 +369,7 @@ Match lines: 1
 | 仅一个目录            | `["src/api/"]`                                                     |
 | 多种类型，排除 vendor | `["*.go", "*.ts", ":(exclude)vendor/", ":(exclude)node_modules/"]` |
 
-### 限制
+### 限制 {#code-search-limits}
 
 - 默认的字面量查询只支持单行，最多 **256 个 UTF-8 字节**；多行请分开搜索。PCRE 查询不受这个 256 字节上限约束。
 - 两种模式都原样返回不超过 **512 字节**的命中行。对更长的行，`行号|` 不占额度，两侧不互借，也不会截断有效的 UTF-8 字符。
@@ -381,7 +381,7 @@ Match lines: 1
 - 工作区评审默认搜索**捕获的快照**，区间 / commit 模式搜索解析出的目标 ref
   （`FileReader.Ref` 作为位置参数传给 `git grep`）。
 
-## 工具执行与错误
+## 工具执行与错误 {#tool-execution-errors}
 
 工具在 agent 循环内同步执行，两个例外：
 
@@ -413,7 +413,7 @@ OCR 使用专用审查 Agent，核心工作流与内置工具通过测试和 ben
 仍用于筛选外部工具，与移除的参数无关。历史会话文件仍可读取，但对曾使用自定义工具定义的
 会话，建议重新开始审查，而不是恢复旧会话。
 
-## 另见
+## 另见 {#see-also}
 
 - [架构](../architecture/)——agent 循环如何驱动工具。
 - [评审规则](../review-rules/)——告知 LLM 关注什么。

@@ -9,7 +9,7 @@ schema、および入出力の例を記載します。基本となる機械可�
 [`internal/config/toolsconfig/tools.json`](https://github.com/alibaba/open-code-review/blob/main/internal/config/toolsconfig/tools.json)
 にあります。
 
-## 各フェーズでのツールの利用可否
+## 各フェーズでのツールの利用可否 {#tool-availability-per-phase}
 
 タスクテンプレートは共有定義から名前でツールを選択します。`task_template.json` の
 `MAIN_TASK.tools` はモデルに送る呼び出し可能なツールの順序付きリストです。
@@ -106,7 +106,7 @@ patch が変わっていなくても、解決済みの新旧端点が元と一�
 開始してください。完了済みファイルの結果は再利用し、未完了のファイルは現在のツールで
 レビューします。すべてのファイルを現在の機能で再確認するには、新しいレビューを開始してください。ワークスペースレビューも同じチェックポイント再利用規則に従いますが、識別子はコミット端点ではなく HEAD とレビュー入力です。追跡ファイルの削除・復元を含む入力の変化は新しいレビューを必要とします。
 
-## `task_done`
+## `task_done` {#taskdone}
 
 main ループを終了します。
 
@@ -125,12 +125,12 @@ agent は `task_done` を受け取ると、LLM の呼び出しを停止し、累
 呼び出しの処理を開始します。`task_done` は（結果がセッションログに記録される前に）即座に返されるため、`state` の値は受理されますが
 **永続化されず**——終了コードにも影響しません。
 
-## `code_comment`
+## `code_comment` {#codecomment}
 
 1 件または複数のレビューコメントを発行します。各コメントはコードスニペット（`existing_code`）にアンカーされ、
 OCR が行番号を自動計算できるようにします。
 
-### Schema
+### Schema {#code-comment-schema}
 
 ```json
 {
@@ -160,7 +160,7 @@ OCR はモデルが現在のターンで出力した推論内容で自動的に�
 > `existing_code`、`suggestion_code` のみがあります）。より高性能なモデルが依然として `thinking` ブロックを発行した場合も
 > 永続化されます。ほとんどのモデルは発行しませんが、問題ありません。
 
-### アンカーアルゴリズム
+### アンカーアルゴリズム {#anchoring-algorithm}
 
 OCR は**動的なスライディングウィンドウ**を使って diff 内で `existing_code` テキストを検索します。マッチは順に試行されます：
 
@@ -175,7 +175,7 @@ OCR は**動的なスライディングウィンドウ**を使って diff 内で
 マッチは**空白に対して非依存**です：比較前に行を trim し、diff の `+`/`-` マーカーを取り除くため、インデントが
 正確に一致する必要はありません。最後の手段として、コメントは `start_line=0` で配信され、ユーザーに「問題は本物だが自分で位置を特定してほしい」と伝えます。
 
-### 例
+### 例 {#example}
 
 ```json
 {
@@ -189,14 +189,14 @@ OCR は**動的なスライディングウィンドウ**を使って diff 内で
 }
 ```
 
-## `file_read`
+## `file_read` {#fileread}
 
 既定ではファイルの**変更後**の形式で一定範囲の行を読み取ります。
 workspace、commit、range レビューでは、任意で[比較する側](#comparison-sides)も指定できます。
 
 `file_read` が読み取るのはファイルだけです。空のファイルは 0 行として正常に読み取れます。ディレクトリはすべてのモードでエラーとなり、Git リビジョンからもディレクトリの一覧は返しません。パスが存在しない場合は、確認した作業ツリーまたはリビジョンがエラーに示されます。削除前のファイルの内容は `side: "old"` で読み取れます。対象を確認できない場合は、ファイルが存在しないと判断せず、実際のエラーを返します。
 
-### Schema
+### Schema {#file-read-schema}
 
 ```json
 {
@@ -215,7 +215,7 @@ workspace、commit、range レビューでは、任意で[比較する側](#comp
 | `start_line` | いいえ | `1`          | 1 始まりのインデックス。         |
 | `end_line`   | いいえ | ファイル末尾 | 端点を含む。                     |
 
-### 出力
+### 出力 {#file-read-output}
 
 ```
 File: src/foo.go (Total lines: 220)
@@ -231,7 +231,7 @@ LINE_RANGE: 10-80
 各行の内容には、1 始まりの行番号と `|` 区切り文字が前置され、モデルが後続の `code_comment` 呼び出しで
 行番号を正確に参照できるようにします。
 
-### 制限
+### 制限 {#file-read-limits}
 
 - **1 回の呼び出しで最大 500 行。** より大きな範囲は切り詰められ、`IS_TRUNCATED: true` が設定され、
   `Note: Results truncated to 500 lines. Please narrow your line range.` が追記されます。
@@ -245,12 +245,12 @@ LINE_RANGE: 10-80
 モデルが周辺のコンテキストを必要とする場合（diff 内でしか見えない関数についてコメントする際など）、diff の
 hunk ヘッダー `@@ -x,y +m,n @@` から範囲を計算すべきです——通常は `m-50` から `m+n+50` まで。
 
-## `file_read_diff`
+## `file_read_diff` {#filereaddiff}
 
 同一の変更セット内の 1 つまたは複数の*他の*ファイルの diff を読み取ります——コメントが関連ファイルの
 更新有無に依存する場合に有用です。
 
-### Schema
+### Schema {#file-read-diff-schema}
 
 ```json
 {
@@ -261,7 +261,7 @@ hunk ヘッダー `@@ -x,y +m,n @@` から範囲を計算すべきです——�
 }
 ```
 
-### 出力
+### 出力 {#file-read-diff-output}
 
 ```
 ==== FILE: src/api/handler.go ====
@@ -285,11 +285,11 @@ hunk ヘッダー `@@ -x,y +m,n @@` から範囲を計算すべきです——�
 まったくない実行では、代わりに `file_read` を使うよう案内します。空の `path_array` は
 `Error: no files found` を返します。
 
-## `file_find`
+## `file_find` {#filefind}
 
 リポジトリ相対パスまたはファイル名のキーワード（部分文字列マッチ）でリポジトリ内のファイルを検索します。
 
-### Schema
+### Schema {#file-find-schema}
 
 ```json
 {
@@ -310,7 +310,7 @@ hunk ヘッダー `@@ -x,y +m,n @@` から範囲を計算すべきです——�
 スキップされますが、`Makefile`、`Dockerfile`、`LICENSE`、`Vagrantfile`、
 `Containerfile`、`BUILD`、`WORKSPACE` は例外です。
 
-### 出力
+### 出力 {#file-find-output}
 
 改行区切りのパスのリスト：
 
@@ -323,17 +323,17 @@ src/main/java/com/example/internal/UserServiceImpl.java
 マッチするファイルがない場合（または `query_name` が空の場合）、ツールはリテラル文字列
 `// The file was not found` を返します。
 
-### 制限
+### 制限 {#file-find-limits}
 
 最大 **100** 件のマッチを返します。超過分は静かに切り詰められます。モデルがより広範な検索を必要とする場合は、
 `code_search` を使用すべきです。
 
-## `code_search`
+## `code_search` {#codesearch}
 
 リポジトリ全体の全文検索。`git grep` によって駆動されるため、`pathspec` 構文を理解し、
 `.gitignore` に従います。
 
-### Schema
+### Schema {#code-search-schema}
 
 ```json
 {
@@ -354,7 +354,7 @@ src/main/java/com/example/internal/UserServiceImpl.java
 | `case_sensitive`  | いいえ | `false`        | —                                                                |
 | `use_perl_regexp` | いいえ | `false`        | `true` の場合、`search_text` は正規表現として扱われます。        |
 
-### 出力
+### 出力 {#code-search-output}
 
 結果はファイルごとにまとめられます。各グループは `File: <path>` と `Match lines: <n>` で始まり、
 一致した行が `line|content` の形式で 1 行ずつ表示されます。長い行の一部だけを表示した場合は、
@@ -373,7 +373,7 @@ Match lines: 1
 
 検索を実行しても一致するものがない場合は、`No matches found` の次の行に検索モードが表示されます。リテラル検索の場合は、正規表現検索を有効にする方法も示されます。空のツリーなど、検索を実行しなかった場合はモードを表示しません。
 
-### pathspec クイックリファレンス
+### pathspec クイックリファレンス {#pathspec-cookbook}
 
 | 目的                      | `file_patterns`                                                    |
 | ------------------------- | ------------------------------------------------------------------ |
@@ -383,7 +383,7 @@ Match lines: 1
 | 単一のディレクトリのみ    | `["src/api/"]`                                                     |
 | 複数の種類、vendor を除外 | `["*.go", "*.ts", ":(exclude)vendor/", ":(exclude)node_modules/"]` |
 
-### 制限
+### 制限 {#code-search-limits}
 
 - リテラル検索の `search_text` は 1 行、**UTF-8 で 256 バイトまで**です。改行（CRLF の LF を含む）がある場合や
   上限を超えた場合は、Git を実行する前にエラーになります。複数行を調べるには 1 行ずつ検索してください。PCRE の検索パターンにこの 256 バイトの上限はありません。
@@ -397,7 +397,7 @@ Match lines: 1
 - 既定では、ワークスペースレビューは**取得済みのスナップショット**を検索し、区間 / commit モードは解決された対象の ref を検索します
   （`FileReader.Ref` が位置引数として `git grep` に渡されます）。
 
-## ツールの実行とエラー
+## ツールの実行とエラー {#tool-execution-errors}
 
 ツールは agent ループ内で同期的に実行されますが、2 つの例外があります：
 
@@ -433,7 +433,7 @@ MCP 設定の `mcp_servers.<name>.tools` は外部ツールを絞り込むもの
 既存のセッションファイルは読めますが、カスタムツール定義を使用したセッションは再開せず、
 新しいレビューを開始してください。
 
-## 関連項目
+## 関連項目 {#see-also}
 
 - [アーキテクチャ](../architecture/)——agent ループがどのようにツールを駆動するか。
 - [レビュールール](../review-rules/)——LLM に何に注目すべきかを伝えます。

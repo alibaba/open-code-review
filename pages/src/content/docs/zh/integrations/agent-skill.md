@@ -7,16 +7,16 @@ sidebar:
 把 OCR 注册为可调用的 skill，使 agent 框架能以正确的参数和发现核验流程
 调用它——无需你在调用侧重新推导这些。
 
-## 仓库里有什么
+## 仓库里有什么 {#what-ships-in-the-repo}
 
 仓库在
 [`skills/open-code-review/SKILL.md`](https://github.com/alibaba/open-code-review/blob/main/skills/open-code-review/SKILL.md)
 提供 SKILL manifest，定义如何调用 OCR、核验发现、报告不确定性以及按需修复。
 skill 目录还包含 GitHub PR 评审脚本；请安装完整目录，而不只是 SKILL.md。
 
-## 安装
+## 安装 {#install}
 
-### 方式 1：`npx skills add`（推荐）
+### 方式 1：`npx skills add`（推荐） {#option-1-npx-skills-add-recommended}
 
 在希望 skill 可用的项目内运行：
 
@@ -34,7 +34,7 @@ npx skills add alibaba/open-code-review --skill open-code-review
 > `npm install -g @alibaba-group/open-code-review` 安装的步骤。
 > 只有 GitHub PR 模式还需要 Python 3 和已认证的 `gh`。见[配置](../../configuration/)。
 
-### 方式 2：手动复制（系统级）
+### 方式 2：手动复制（系统级） {#option-2-manual-copy-system-wide}
 
 若想全局安装 skill 而非按项目，把文件夹复制进你的 skills 目录：
 
@@ -45,7 +45,7 @@ cp -R /path/to/open-code-review/skills/open-code-review ~/.claude/skills/
 
 这使 skill 在机器上每个项目可用。
 
-### Google Antigravity
+### Google Antigravity {#google-antigravity}
 
 两种 Skill 都需要 Git 2.41 或更高版本和本地 `ocr` 命令行工具。
 
@@ -60,7 +60,7 @@ agy plugin install https://github.com/alibaba/open-code-review
 - `/open-code-review` 使用 OCR 中配置的模型评审代码。
 - `/open-code-review-delegate` 使用当前 Antigravity 会话的模型评审代码并报告结果。在[委托模式](https://open-codereview.ai/docs/delegate)下，本地 `ocr` 负责筛选文件并提供评审规则。
 
-## skill 做什么
+## skill 做什么 {#what-the-skill-does}
 
 SKILL.md 是一个 prompt：当调用方 agent 加载它时，由 agent 自身执行步骤。一次
 完整的 `/open-code-review`（或等价）请求流程如下展开：
@@ -89,7 +89,7 @@ SKILL.md 是一个 prompt：当调用方 agent 加载它时，由 agent 自身�
 [`skills/open-code-review/SKILL.md`](https://github.com/alibaba/open-code-review/blob/main/skills/open-code-review/SKILL.md)。
 如想收紧上述任一项（比如把默认行为改为修复前总先询问），编辑你本地副本。
 
-## Anthropic Agent SDK
+## Anthropic Agent SDK {#anthropic-agent-sdk}
 
 把你的 SDK init 指向已安装的 skill 路径：
 
@@ -106,12 +106,12 @@ agent.run("Review my staged changes — focus on race conditions.")
 SDK 加载 SKILL.md prompt，由 agent 执行[skill 做什么](#what-the-skill-does)中
 所述工作流——包括调用失败后的排查，以及需要凭证时请用户在本地配置。
 
-## 其他 agent 框架
+## 其他 agent 框架 {#other-agent-frameworks}
 
 任何有“注册外部 skill”接口的框架都能摄入 SKILL.md——它只是带 frontmatter 的
 markdown。若你的框架期望不同 schema，markdown 正文仍可用作 prompt 模板。
 
-## 另见
+## 另见 {#see-also}
 
 - [Command（Claude Code Plugin）](../claude-code/)——同一 skill 的
   slash-command 版本。

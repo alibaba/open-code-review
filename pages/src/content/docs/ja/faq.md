@@ -8,9 +8,9 @@ sidebar:
 あなたの問題が見つからない場合は、実行手順と完全な出力を添えて
 [GitHub issue](https://github.com/alibaba/open-code-review/issues) を作成してください。
 
-## 設定と起動
+## 設定と起動 {#configuration-startup}
 
-### `no valid LLM endpoint configured`
+### `no valid LLM endpoint configured` {#no-valid-llm-endpoint-configured}
 
 ```
 no valid LLM endpoint configured; one of OCR_LLM_URL/OCR_LLM_TOKEN/OCR_LLM_MODEL,
@@ -18,7 +18,7 @@ no valid LLM endpoint configured; one of OCR_LLM_URL/OCR_LLM_TOKEN/OCR_LLM_MODEL
 ANTHROPIC_MODEL must be set
 ```
 
-OCR はエンドポイント解決チェーン全体（[設定](../configuration/#既存の環境変数を再利用する)）を
+OCR はエンドポイント解決チェーン全体（[設定](/docs/configuration#reuse-existing-environment-variables)）を
 たどりましたが、完全な `(URL, token, model)` の三つ組を見つけられませんでした。次のいずれかを
 行ってください。
 
@@ -30,14 +30,14 @@ OCR はエンドポイント解決チェーン全体（[設定](../configuration
 
 その後 `ocr llm test` で接続性を検証してからレビューを再試行してください。
 
-### `ocr llm test` が誤ったソースを表示する
+### `ocr llm test` が誤ったソースを表示する {#ocr-llm-test-shows-the-wrong-source}
 
 OCR は**最後**ではなく**最初**の完全な三つ組を採用します。したがって、設定ファイルに
 すでに 3 つの llm.* key がすべて揃っていると、環境変数は無視されます。環境変数を有効にするには、
 設定 key を削除する（ファイルを削除するか手動で unset する）か、`ocr config set` で新しい値に
 切り替えてください。
 
-### `ocr llm test` が 401 / 403 を返す
+### `ocr llm test` が 401 / 403 を返す {#401-403-from-ocr-llm-test}
 
 token に scope が不足している、期限切れ、あるいはプロバイダーが一致していません。Anthropic と
 OpenAI は異なる auth header と URL フォーマットを使います——`llm.use_anthropic` が指し先の URL と
@@ -47,13 +47,13 @@ OpenAI は異なる auth header と URL フォーマットを使います——`
 - OpenAI / OpenAI 互換: URL は `/v1/chat/completions` で終わり、
   `use_anthropic=false`。
 
-### `not a git repository`
+### `not a git repository` {#not-a-git-repository}
 
 `ocr review` はカレントディレクトリに対して `git diff`（および untracked ファイルに対する
 `git ls-files`）を実行します。Git ワークツリー内にいない場合は、早期に終了します。リポジトリに
 `cd` するか、`--repo /path/to/repo` を渡してください。
 
-### "No tool calls parsed"（ローカルモデル / Ollama）
+### "No tool calls parsed"（ローカルモデル / Ollama） {#no-tool-calls-parsed-local-models-ollama}
 
 ```
 [ocr] No tool calls parsed for src/foo.go, retrying...
@@ -84,11 +84,11 @@ curl http://127.0.0.1:11434/v1/chat/completions -H "Content-Type: application/js
 `content` 内のテキストとして現れる。
 
 モデルがツールを*サポートしている*のに、ローカルハードウェアで応答が遅い場合は、代わりに
-LLM タイムアウトを引き上げてください——[タイムアウト](../configuration/#timeouts)を参照。
+LLM タイムアウトを引き上げてください——[タイムアウト](/docs/configuration#timeouts)を参照。
 
-## フィルタリングとルール
+## フィルタリングとルール {#filtering-rules}
 
-### ファイルがレビューされない
+### ファイルがレビューされない {#my-file-isn-t-being-reviewed}
 
 `ocr review --preview` を実行してください（LLM コストなし）。出力には、各候補ファイルが
 保持されたか破棄されたかの**理由**が示されます。`vendor/` や `node_modules/` などの
@@ -102,7 +102,7 @@ imgs/logo.png           binary    (excluded: unsupported_ext)
 3 file(s) in provider directories (node_modules/) — not reviewable
 ```
 
-これらの除外理由は、[ファイルフィルタリング](../review-rules/#how-files-are-filtered)のゲートに対応します。
+これらの除外理由は、[ファイルフィルタリング](/docs/review-rules#how-files-are-filtered)のゲートに対応します。
 
 | 理由 | 修正方法 |
 |---|---|
@@ -116,7 +116,7 @@ imgs/logo.png           binary    (excluded: unsupported_ext)
 | `deleted` | 対処不要——レビュー対象の新しい内容がありません。 |
 | `too_large` | diff だけで `max_tokens` の 80% を超えています。`--max-tokens`（または保存された `max_tokens`）を引き上げるか、変更をより小さな commit に分割してください。 |
 
-### カスタムルールが発火しない
+### カスタムルールが発火しない {#my-custom-rule-isn-t-firing}
 
 `ocr rules check <file-path>` を実行してください。マッチした**レイヤー**と **glob パターン**を
 すべて表示します。
@@ -132,23 +132,23 @@ Rule: …
 多くは**宣言順序**の問題です——最初にマッチしたパターンが適用されます。より具体的なルールを
 `rules` 配列内で前に移動するか、glob を修正してください。
 
-### 波括弧展開が動作しない
+### 波括弧展開が動作しない {#brace-expansion-isn-t-working}
 
 `bmatcuk/doublestar/v4` は `{ts,tsx}` の波括弧をサポートします。マッチしない場合は、余分な空白を
 確認してください——`{ts, tsx}` のように空白があると、`tsx` に静かにマッチしなくなります。
 
-## レビュー
+## レビュー {#reviews}
 
-### あるファイルにコメントが 0 件——本当にレビューされたのか？
+### あるファイルにコメントが 0 件——本当にレビューされたのか？ {#a-file-shows-zero-comments-was-it-actually-reviewed}
 
 [セッションビューア](../viewer/)（`ocr viewer`）を開き、セッションを見つけ、そのファイルの
 `main_task` レーンを確認してください。
 
 - ツール呼び出しあり + `task_done` で終了 → クリーンなレビュー。
 - ツール呼び出しあり + ループ途中で終了 → エラーカードを探してください。
-- `main_task` カードが全くない → ファイルはレビュー前にフィルタされました。上記の[フィルタリングとルール](#filtering--rules)を参照してください。
+- `main_task` カードが全くない → ファイルはレビュー前にフィルタされました。上記の[フィルタリングとルール](#filtering-rules)を参照してください。
 
-### コメントの `start_line: 0` と `end_line: 0`
+### コメントの `start_line: 0` と `end_line: 0` {#comments-have-startline-0-and-endline-0}
 
 OCR はコメントを diff 内の正確な行にアンカーできませんでした。よくある原因は 2 つです。
 
@@ -160,7 +160,7 @@ OCR はコメントを diff 内の正確な行にアンカーできませんで�
 コメント自体は本物です——ただ自動的に配置されなかっただけです。ほとんどのエージェント統合
 （SKILL、Claude Code plugin）は `existing_code` フィールドを読み、ファイル内で自ら位置を特定します。
 
-### Token threshold exceeded
+### Token threshold exceeded {#token-threshold-exceeded}
 
 ```
 [ocr] WARNING: prompt tokens (94000) exceed 80% of max_tokens(200000) for src/big.sql
@@ -182,11 +182,11 @@ JSON モードでは `warnings` にも表示されます。
 - 一連の小さな commit に対しては、一括のワークスペースモードではなく `--commit` モードで
   レビューしてください。
 
-### レビューの計画を有効にするには？
+### レビューの計画を有効にするには？ {#how-do-i-enable-review-planning}
 
 レビューの計画はデフォルトで無効です。`ocr review --plan` を指定すると、OCR がグループごとに計画の要否を判断します。このオプションは今回のレビューにのみ適用されます。
 
-### "Max tool requests reached"
+### "Max tool requests reached" {#max-tool-requests-reached}
 
 ```
 [ocr] Max tool requests reached for src/foo.go.
@@ -204,10 +204,10 @@ JSON モードでは `warnings` にも表示されます。
   引き上げてください（例: `--max-tools 150`）。解決後の正の値が上限としてそのまま適用されます。
   1〜49 は `50` に引き上げられ、`0`（デフォルト）はテンプレートのデフォルト `100` を使います。
 - モデルがネイティブなツール呼び出しを全くサポートしていない（ローカルモデルでよくある）——
-  ["No tool calls parsed"（ローカルモデル / Ollama）](#no-tool-calls-parsed-ollama)を
+  ["No tool calls parsed"（ローカルモデル / Ollama）](#no-tool-calls-parsed-local-models-ollama)を
   参照してください。
 
-### 一部のサブエージェントが失敗すると、なぜ非ゼロで終了するのですか？
+### 一部のサブエージェントが失敗すると、なぜ非ゼロで終了するのですか？ {#some-sub-agents-fail-why-is-the-exit-code-non-zero}
 
 OCR はグループごとの失敗を隔離し、完了したグループの結果を引き続き公開します。ただし timeout、
 provider エラー、設定不備などの運用上の失敗があれば、他のグループが成功していてもコマンドは
@@ -215,7 +215,7 @@ provider エラー、設定不備などの運用上の失敗があれば、他�
 部分レビューは成功終了のままです。失敗したグループと再開可否は、JSON モードの
 `manifest.coverage.failed` と `warnings`、またはテキストの要約で確認してください。
 
-### CI での実行がローカルよりずっと遅い
+### CI での実行がローカルよりずっと遅い {#ci-run-is-much-slower-than-local}
 
 よくある原因は 2 つです。
 
@@ -224,15 +224,15 @@ provider エラー、設定不備などの運用上の失敗があれば、他�
 - **コールドキャッシュ**——プロバイダーが prompt キャッシュをサポートしている場合、デプロイ後の
   初回実行は恩恵を受けられません。同じウィンドウ内の後続実行はより高速になります。
 
-## 出力と統合
+## 出力と統合 {#output-integration}
 
-### `--audience agent` でも進捗行が出る
+### `--audience agent` でも進捗行が出る {#audience-agent-still-has-progress-lines}
 
 見ているのが **stderr** でないことを確認してください。進捗メッセージは時々 stderr に出ます
 （警告、エラー）。`--audience agent` が保証するクリーンな stdout は*パーサーに優しい*ものです——
 すべてを遮断するにはリダイレクトしてください: `ocr review --audience agent 2>/dev/null`。
 
-### JSON 出力が `{ "files_reviewed": 0, "comments": [] }`
+### JSON 出力が `{ "files_reviewed": 0, "comments": [] }` {#json-output-is-filesreviewed-0-comments}
 
 レビュー対象のファイルがありません。`files_reviewed` はトップレベルのフィールドではなく `summary` の
 下にあり、この経路では `0` になります。トップレベルの `[]` は `comments` のほうです。同じオブジェクトは
@@ -265,7 +265,7 @@ manifest-less の no-files 経路はより簡素で、`summary` と `manifest` �
 満たすとこの経路を使います。`ocr review` も manifest の構築に失敗し、no-files 条件を満たした場合は
 同じ経路に入ることがあります。`llm`、`trace_id` などの省略可能なメタデータが含まれる場合もあります。
 
-### セッション JSONL はどこにある？
+### セッション JSONL はどこにある？ {#where-do-session-jsonls-live}
 
 ```
 ~/.opencodereview/sessions/<path-encoded-repo-path>/<session-id>.jsonl
@@ -275,9 +275,9 @@ manifest-less の no-files 経路はより簡素で、`summary` と `manifest` �
 （例: `/Users/foo/my-repo` → `Users-foo-my-repo`）。`ocr viewer` でセッションを閲覧できます。
 このディレクトリを削除すると履歴が消えます。OCR は次回実行時にエンコード済みパスを再生成します。
 
-## パフォーマンスとコスト
+## パフォーマンスとコスト {#performance-cost}
 
-### どの token にどれだけ費やしたかを知るには？
+### どの token にどれだけ費やしたかを知るには？ {#how-can-i-tell-what-tokens-cost-what}
 
 テレメトリを有効にします。
 
@@ -293,7 +293,7 @@ ocr review
 注目してください。console exporter はこれらの集計をインラインで出力します。ダッシュボードが必要な場合は、
 OTLP exporter に切り替えて metrics 基盤に送ってください——[テレメトリ](../telemetry/)を参照。
 
-### なぜ私のレビューはこんなに高価なのか？
+### なぜ私のレビューはこんなに高価なのか？ {#why-are-my-reviews-so-expensive}
 
 よくある要因:
 
@@ -309,7 +309,7 @@ OTLP exporter に切り替えて metrics 基盤に送ってください——[�
   圧縮のラウンド分も支払うことになります。
 - デフォルトでは、対象が 4 ファイル以上で分け方が不明確な場合、並列レビューの前にモデルへのリクエストが 1 回増えることがあります。`submit_review_groups` の引数が短くても推論に時間がかかります。セッションビューアーで所要時間と出力トークン数を確認してください。
 
-### LLM 呼び出しを減らすには？
+### LLM 呼び出しを減らすには？ {#how-do-i-reduce-llm-calls}
 
 - `include` リストを追加して、OCR が気にしないファイルをレビューしないようにします。
 - `--effort low` で main ループを 1 ラウンドに減らします。
@@ -317,9 +317,9 @@ OTLP exporter に切り替えて metrics 基盤に送ってください——[�
 - `--background` を渡します——十分な事前コンテキストがあれば、モデルが `file_read` /
   `code_search` の往復なしに完了できることがあります。
 
-## プライバシーとセキュリティ
+## プライバシーとセキュリティ {#privacy-security}
 
-### OCR は私のコードをどこかに送るのか？
+### OCR は私のコードをどこかに送るのか？ {#does-ocr-send-my-code-anywhere}
 
 OCR はあなたの **diff**（および任意の read-tool スニペット）を、設定した LLM エンドポイントに送ります。
 それ以外のものは一切あなたのマシンから出ません——セッション JSONL とルールファイルはローカルにのみ
@@ -328,9 +328,9 @@ OCR はあなたの **diff**（および任意の read-tool スニペット）�
 テレメトリを有効にしている場合、`content_logging` フラグは設定レイヤーに接続されていますが、
 現時点ではどのコードパスも**制御しません**——このフラグの値にかかわらず、prompt と応答の内容が
 collector にエクスポートされることは決してありません。予約項目とみなしてください。本番環境では
-`false` のままにしてください。詳細は[テレメトリ](../telemetry/#content-logging)を参照してください。
+`false` のままにしてください。詳細は[テレメトリ](/docs/telemetry#content-logging)を参照してください。
 
-### LLM に送る前に secret をマスクできるか？
+### LLM に送る前に secret をマスクできるか？ {#can-i-redact-secrets-before-they-re-sent-to-the-llm}
 
 組み込み機能ではありません。推奨のワークフロー:
 
@@ -341,26 +341,26 @@ collector にエクスポートされることは決してありません。予�
 「マスクルール」機能はロードマップにあります。
 [issue トラッカー](https://github.com/alibaba/open-code-review/issues)をご覧ください。
 
-## その他
+## その他 {#misc}
 
-### changelog はどこにある？
+### changelog はどこにある？ {#where-s-the-changelog}
 
 [GitHub Releases](https://github.com/alibaba/open-code-review/releases)
 ——各 release には Conventional Commits から生成された notes が付属しています。
 
-### OCR は Git 以外の VCS をサポートするか？
+### OCR は Git 以外の VCS をサポートするか？ {#does-ocr-support-non-git-vcs}
 
 しません。diff provider は shell 経由で `git` を呼び出します。SVN / Mercurial などには新しい
 provider が必要です。Hg サポートの issue は[こちら](https://github.com/alibaba/open-code-review/issues)で
 オープンになっています。
 
-### なぜバイナリは `opencodereview` なのに CLI は `ocr` なのか？
+### なぜバイナリは `opencodereview` なのに CLI は `ocr` なのか？ {#why-is-the-binary-called-opencodereview-but-the-cli-is-ocr}
 
 release で配布される静的バイナリはプロジェクト名（`opencodereview`）を持ちます。NPM wrapper は
 使いやすさのため `ocr` としてインストールされます。ソースからビルドすると `dist/opencodereview`（Windows では `dist/opencodereview.exe`）が
 得られます——`$PATH` 上の `ocr` としてコピーしてください。
 
-### アンインストールするには？
+### アンインストールするには？ {#how-do-i-uninstall}
 
 ```bash
 npm uninstall -g @alibaba-group/open-code-review        # NPM install
@@ -371,7 +371,7 @@ rm -rf ~/.opencodereview                                # all state
 OCR は `~/.opencodereview` の外には書き込みません（NPM がダウンロードするバイナリを除く）。
 したがってこのディレクトリを削除すれば、履歴、設定、ユーザーごとのルールが消去されます。
 
-## 関連項目
+## 関連項目 {#see-also}
 
 - [設定](../configuration/)——LLM エンドポイント解決と config key。
 - [レビュールール](../review-rules/)——ファイルフィルターとルール解決チェーン。

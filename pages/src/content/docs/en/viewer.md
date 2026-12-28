@@ -9,7 +9,7 @@ sessions in a browser-friendly UI. No external dependencies — sessions
 are read directly from the JSONL files OCR writes to disk during every
 review.
 
-## Launching
+## Launching {#launching}
 
 ```bash
 ocr viewer                       # start and open the browser
@@ -33,7 +33,7 @@ another terminal shows up the moment its JSONL file appears.
 > `OCR_VIEWER_ALLOWED_HOSTS` to a comma-separated list of allowed
 > hostnames (e.g. `OCR_VIEWER_ALLOWED_HOSTS=box.local,192.168.1.10`).
 
-## Opening the browser
+## Opening the browser {#opening-the-browser}
 
 `ocr viewer` opens the URL in your default browser as soon as the server is
 listening. `--open` controls this and takes the same three values as the global
@@ -66,7 +66,7 @@ argument. Otherwise the platform default runs — `open` on macOS, `xdg-open` on
 Linux and the BSDs, `rundll32` on Windows. Failing to open a browser is a
 warning on stderr and never fatal; the server keeps serving either way.
 
-## Four pages
+## Four pages {#four-pages}
 
 The viewer has four URLs:
 
@@ -81,7 +81,7 @@ The viewer has four URLs:
 `-`, colons replaced with `_` — the same encoding used to name the
 on-disk directories). You don't usually type this — you click through.
 
-### `/` — Repository list
+### `/` — Repository list {#repository-list}
 
 For each repo with at least one session you see the repo path, the
 total session count, the most recent activity timestamp, and a `Check`
@@ -89,14 +89,14 @@ link to its sessions. The search box filters the list by repo path, and
 ten repositories fit on a page; the pager at the bottom right moves
 between pages.
 
-### `/r/{repo}` — Session list for one repo
+### `/r/{repo}` — Session list for one repo {#r-repo-session-list-for-one-repo}
 
 For each session: ID (a UUID), branch name (when OCR was able to
 detect it), review mode, model, file count, duration, and a started-at
 timestamp, and a `Check` link to the next-older session. Ten sessions
 fit on a page; the pager at the bottom right moves between pages.
 
-### `/r/{repo}/{sessionID}` — Session detail
+### `/r/{repo}/{sessionID}` — Session detail {#r-repo-sessionid-session-detail}
 
 The detail page is the interesting one. It shows:
 
@@ -126,7 +126,7 @@ Longer lists on this page — **File breakdown**, **Files Reviewed**,
 **Session Tasks**, and **Conversations** — show twenty items per page.
 The pager stays hidden while a section still fits on one page.
 
-### `/r/{repo}/compare` — Compare two sessions
+### `/r/{repo}/compare` — Compare two sessions {#r-repo-compare-compare-two-sessions}
 
 The same four buckets `ocr session compare` prints, rendered as a page.
 The session list's **Action** column carries a `Check` link: each row
@@ -163,7 +163,7 @@ If the two runs used different review modes, the page shows the same
 warning `ocr session compare` prints: they may not have looked at the
 same files, so the buckets are not directly comparable.
 
-## What's in a task card
+## What's in a task card {#what-s-in-a-task-card}
 
 Click a task card to expand. Each card has:
 
@@ -181,7 +181,7 @@ definitions are **not** rendered in the card UI; if you need them,
 inspect the JSONL transcript directly (the `messages` field on each
 `llm_request` record).
 
-## Review comments
+## Review comments {#review-comments}
 
 Below the task lanes, the session page lists every finding the review
 produced as **comment cards**, grouped by file, showing the comment
@@ -192,7 +192,7 @@ only one. Changing a severity or category filter returns to page 1;
 marking a finding, toggling **Hide marked**, or clearing marks keeps
 the current page where it still exists.
 
-### Marking findings as you fix them
+### Marking findings as you fix them {#marking-findings-as-you-fix-them}
 
 Each card carries three buttons — **Fixed** / **Ignored** /
 **Clear** — that set a per-comment mark:
@@ -218,11 +218,11 @@ read-only:
 - Re-running a review of the same change produces a new session, which
   starts unmarked.
 
-## Use cases
+## Use cases {#use-cases}
 
 The viewer is designed around three workflows:
 
-### "Why did the model say that?"
+### "Why did the model say that?" {#why-did-the-model-say-that}
 
 Open a comment in your terminal output, locate the group containing the
 file in the viewer, and walk down its `main_task` lane. The card whose **tool calls**
@@ -231,7 +231,7 @@ it. The card's Response shows the model's reasoning; for the exact
 prompt + context the model was sent, open the `llm_request` record for
 that request number in the JSONL transcript (its `messages` field).
 
-### "Why was this file silent?"
+### "Why was this file silent?" {#why-was-this-file-silent}
 
 A file with **no comments** is a successful review only if the model
 *deliberately* called `task_done`. If the lane shows tool calls but no
@@ -239,7 +239,7 @@ A file with **no comments** is a successful review only if the model
 an error card, it's a failure dressed up as silence — surface it as a
 warning.
 
-### "What did compression keep / drop?"
+### "What did compression keep / drop?" {#what-did-compression-keep-drop}
 
 The `memory_compression_task` lane shows every compression round.
 Inside, the Response pane has the resulting summary; the rendered XML
@@ -248,7 +248,7 @@ of the compress zone that was fed in lives in the round's
 a "the model forgot earlier context" complaint — you can see whether
 compression dropped the relevant detail.
 
-## Storage layout on disk
+## Storage layout on disk {#storage-layout-on-disk}
 
 The viewer reads from:
 
@@ -278,7 +278,7 @@ mid-run, and the viewer renders what it has.
 To free disk space, delete entire session files; the viewer
 regenerates its index on the next request.
 
-## Privacy
+## Privacy {#privacy}
 
 The JSONL transcripts contain **everything** sent to and received from
 the LLM, including any code that was in the diff. They live entirely on
@@ -296,7 +296,7 @@ The OpenTelemetry exporter is a separate concern — see
 [Telemetry](../telemetry/) for how to keep prompt content out of
 exported traces.
 
-## When the viewer is not the right tool
+## When the viewer is not the right tool {#when-the-viewer-is-not-the-right-tool}
 
 - For programmatic post-processing (CI, dashboards), use
   `ocr review --format json --audience agent`. The viewer renders for
@@ -304,7 +304,7 @@ exported traces.
 - For grepping across many sessions, use `jq` on the JSONL files
   directly. There's no search box in the UI yet.
 
-## See Also
+## See Also {#see-also}
 
 - [Architecture](../architecture/) — what those five task types
   actually do under the hood.

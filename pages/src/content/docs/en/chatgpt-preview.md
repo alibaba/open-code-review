@@ -12,7 +12,7 @@ The client registration is issued by OpenAI during first sign-in and is retained
 
 Authorization uses fresh state, nonce and PKCE values. The callback state is checked before code exchange. The ID token signature is verified with the issuer's RSA JWKS; issuer, audience, subject, lifetime and nonce are validated before the returned identity or granted scopes are trusted.
 
-## Sign in and select a model
+## Sign in and select a model {#sign-in-and-select-a-model}
 
 ```bash
 ocr auth login --provider chatgpt
@@ -42,7 +42,7 @@ ocr auth login --provider chatgpt --enable-plan --account <saved-client-id>
 
 This explicit action sends `prompt=consent`, the full requested scopes and resource, and the saved client and host IDs. It cannot be combined with `--new-account`. Ordinary returning sign-in does not force consent. Inference remains disabled until the returned grant permits plan usage. You can instead configure an API-key provider; OpenCodeReview does not switch billing paths automatically.
 
-## Accounts and sign-out
+## Accounts and sign-out {#accounts-and-sign-out}
 
 ```bash
 ocr auth login --provider chatgpt --new-account
@@ -72,7 +72,7 @@ A successful sign-in replaces the rejected credentials.
 
 Logout attempts to revoke the renewable session using the newest refresh token, including a replacement awaiting ID-token verification. It clears access, refresh and ID tokens, and retains the account registration and host ID. Later sign-in omits `id_token_hint` after logout. If remote revocation cannot be confirmed, the CLI reports that local tokens were cleared and directs you to disconnect the app in ChatGPT settings.
 
-## Transport and usage
+## Transport and usage {#transport-and-usage}
 
 This provider sends only to `https://api.openai.com/v1/responses`. Endpoint, protocol and credential overrides are rejected. It uses streaming with `store: false`, sends full history, groups local functions in the `ocr` namespace, and preserves call IDs and encrypted reasoning for subsequent turns. Only `response.completed` counts as success. Failed, incomplete and interrupted streams stop the request, including usage-limit errors received after output starts.
 

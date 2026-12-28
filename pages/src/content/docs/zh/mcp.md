@@ -18,7 +18,7 @@ Benchmark 结果适用于受测 Agent 配置，不代表任意 MCP 服务器组�
 建议优先使用只读上下文工具，并设置最小化的 `tools` 白名单。OCR 不强制 MCP 工具
 只读；启用前请检查服务器的权限与数据访问范围。
 
-## 何时使用
+## 何时使用 {#when-to-use-it}
 
 当审查器需要 diff 之外的上下文时，就该引入 MCP server：
 
@@ -30,9 +30,9 @@ Benchmark 结果适用于受测 Agent 配置，不代表任意 MCP 服务器组�
 
 如果你只需要读仓库本身，内置工具就够了 —— MCP 是为了触达 checkout 之外的东西。
 
-## 配置
+## 配置 {#configuration}
 
-#### 添加本地 MCP server
+#### 添加本地 MCP server {#adding-a-local-mcp-server}
 
 `ocr config set` 命令以非交互方式写入这些字段。数组字段（`args`、`env`、`tools`）
 接受 JSON 数组字符串：
@@ -54,7 +54,7 @@ ocr config set mcp_servers.docs.setup "npm install -g @acme/docs-mcp-server"
 ocr config set mcp_servers.docs.env '["DOCS_TOKEN=secret", "DOCS_REGION=eu"]'
 ```
 
-#### 添加远程 MCP server
+#### 添加远程 MCP server {#adding-a-remote-mcp-server}
 
 对于支持 **Streamable HTTP** 的 server，把 `type` 设为 `remote`，并给出 `url` 而不是
 本地命令。只设 `url` 是不够的：默认类型是 `stdio`。
@@ -77,7 +77,7 @@ ocr config set mcp_servers.search.tools '["search", "fetch"]'
 在请求中包含密钥、私有代码或内网 URL。接入第三方服务前，请先了解其隐私政策与服务
 条款。
 
-#### 移除 MCP server
+#### 移除 MCP server {#removing-an-mcp-server}
 
 用 `unset` 移除某个 server：
 
@@ -102,21 +102,21 @@ MCP server 配置在用户配置文件（`~/.opencodereview/config.json`）的 `
 `ocr config set` 的 JSON 中含有环境变量引用时，请用单引号包裹，以免 shell 在 OCR
 保存配置之前就把它们展开。允许匿名访问的 server 完全不需要 `headers`。
 
-## 过滤工具
+## 过滤工具 {#filtering-tools}
 
 默认注册 server 声明的每个工具。当 server 暴露的工具超出审查器所需时，用 `tools`
 设一个白名单 —— 更少、更精准的工具能让 agent 更专注，也降低 token 成本。白名单里
 server 实际没有提供的名字会被跳过并给出警告，因此拼写错误会显示在 stderr 上，而不是
 悄无声息地什么都不做。
 
-## 名称冲突
+## 名称冲突 {#name-conflicts}
 
 MCP 工具名与内置工具共享同一个命名空间。如果某个 server 声明的工具名与**内置/保留**
 工具（`file_read`、`code_search`、`task_done` 等）冲突，或与另一个 MCP server 已
 注册的工具冲突，OCR 会**跳过**它并记录警告。先注册者胜出；为各 server 使用互不相同
 的工具名，以免因此丢失工具。
 
-## `setup` 命令
+## `setup` 命令 {#the-setup-command}
 
 评审单个提交或提交区间时，OCR 会在启动本地 server 前，从仓库根目录运行一次 `setup`。
 可以用它按需安装或构建 server：
@@ -128,7 +128,7 @@ MCP 工具名与内置工具共享同一个命名空间。如果某个 server �
 它有 **5 分钟超时**。若非零退出，OCR 会记录命令、工作目录和输出，然后跳过该 server
 并继续审查。
 
-## 排错
+## 排错 {#troubleshooting}
 
 所有 MCP 诊断信息都输出到 **stderr**，以 `[ocr]` 前缀标记，因此绝不会污染 stdout 上
 的 `--format json` 输出：
@@ -153,7 +153,7 @@ MCP 工具名与内置工具共享同一个命名空间。如果某个 server �
 
 启动或连接失败的 server 会被跳过；审查会在没有它的工具的情况下继续。
 
-## 另见
+## 另见 {#see-also}
 
 - [工具](../tools/) —— MCP 工具与之并列的六个内置工具。
 - [配置](../configuration/) —— 完整的配置文件与每个键。

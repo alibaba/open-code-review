@@ -2,7 +2,7 @@
 // Copyright 2026 alibaba/open-code-review Contributors
 
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
-import { useParams, useNavigate, useLocation } from 'react-router-dom';
+import { Link, useParams, useNavigate, useLocation } from 'react-router-dom';
 import { useTranslation } from '../i18n';
 import type { Language } from '../i18n/types';
 import Navbar from '../components/Navbar';
@@ -23,41 +23,19 @@ import {
   LoadedDocContent,
   LocalizedDocs,
 } from '../content/docs';
+import { resolveDocAnchor } from '../content/docs/anchors';
 import { extractHeadings } from '../utils/extractHeadings';
 import docContentsIcon from '../assets/icons/doc-contents.svg';
 import searchIcon from '../assets/icons/icon-search.svg';
 import '../styles/docs-markdown.css';
 
-// marked percent-encodes non-ASCII hrefs; heading ids are raw text from
-// generateHeadingId, so fragments must be decoded before lookup.
+// Old bookmarks can contain percent-encoded localized heading IDs.
 function decodeFragment(fragment: string): string {
   try {
     return decodeURIComponent(fragment);
   } catch {
     return fragment;
   }
-}
-
-// Markdown renders a frame or more after navigation, so a fragment's heading
-// may not exist yet. Retry across a few frames; the returned canceller stops a
-// stale chain when navigation moves on.
-function scrollToFragmentWhenReady(id: string): () => void {
-  let frame = 0;
-  let cancelled = false;
-  const tryScroll = (attempts: number) => {
-    if (cancelled) return;
-    const el = document.getElementById(id);
-    if (el) {
-      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    } else if (attempts < 10) {
-      frame = requestAnimationFrame(() => tryScroll(attempts + 1));
-    }
-  };
-  frame = requestAnimationFrame(() => tryScroll(0));
-  return () => {
-    cancelled = true;
-    cancelAnimationFrame(frame);
-  };
 }
 
 /* ─── Sidebar tree data ─── */
@@ -155,11 +133,12 @@ if (process.env.NODE_ENV !== 'production' && validSlugs.size !== flatDocList.len
 const DocsPage: React.FC = () => {
   const { slug: slugParam } = useParams<{ slug?: string }>();
   const navigate = useNavigate();
-  const { hash } = useLocation();
+  const { hash, search, key: locationKey, state } = useLocation();
   const activeSlug: DocSlug =
     slugParam && validSlugs.has(slugParam as DocSlug) ? (slugParam as DocSlug) : 'quickstart';
   const [expandedItems, setExpandedItems] = useState<Record<string, boolean>>({ 'sb-integrations': true });
   const [activeHeadingId, setActiveHeadingId] = useState<string>('');
+  const [renderedContent, setRenderedContent] = useState('');
   const [hoveredHeadingId, setHoveredHeadingId] = useState<string>('');
   const { t, language } = useTranslation();
   const { isMobile } = useResponsive();
@@ -315,26 +294,35 @@ const DocsPage: React.FC = () => {
     [activeSlug, loadedContent],
   );
   const headings = useMemo(() => extractHeadings(docContent), [docContent]);
+  const fragment = decodeFragment(hash.slice(1));
+  const anchorId = resolveDocAnchor(activeSlug, language, fragment);
+
+  // A transitioned route can re-render with the old location until the replacement commits.
+  useEffect(() => {
+    if (fragment === anchorId || (slugParam && slugParam !== activeSlug)) return;
+    navigate({ search, hash: `#${anchorId}` }, { replace: true, state });
+  }, [activeSlug, anchorId, fragment, navigate, search, slugParam, state]);
 
   useEffect(() => {
-    const fragment = hash.startsWith('#') ? hash.slice(1) : hash;
-    if (!fragment) return;
-    return scrollToFragmentWhenReady(decodeFragment(fragment));
-  }, [hash, docContent]);
+    if (!anchorId || fragment !== anchorId || !docContent || docContent !== renderedContent || loadedLanguage !== language) return;
+    document.getElementById(anchorId)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, [anchorId, docContent, fragment, language, loadedLanguage, locationKey, renderedContent]);
 
   useEffect(() => {
     if (headings.length === 0) return;
+    const els = headings.map(h => document.getElementById(h.id)).filter(Boolean) as HTMLElement[];
+    const visible = new Set<Element>();
     const observer = new IntersectionObserver(
       (entries) => {
-        for (const entry of entries) {
-          if (entry.isIntersecting) {
-            setActiveHeadingId(entry.target.id);
-          }
+        for (const { target, isIntersecting } of entries) {
+          if (isIntersecting) visible.add(target);
+          else visible.delete(target);
         }
+        const first = els.find(el => visible.has(el));
+        if (first) setActiveHeadingId(first.id);
       },
       { rootMargin: '-80px 0px -60% 0px', threshold: 0 }
     );
-    const els = headings.map(h => document.getElementById(h.id)).filter(Boolean) as HTMLElement[];
     els.forEach(el => observer.observe(el));
     return () => observer.disconnect();
   }, [headings]);
@@ -365,17 +353,18 @@ const DocsPage: React.FC = () => {
 
   /* Intercept clicks on internal doc links and convert to SPA navigation */
   const handleContentClick = useCallback((e: React.MouseEvent<HTMLDivElement>) => {
+    if (e.defaultPrevented || e.button !== 0) return;
     const target = e.target as HTMLElement;
     const anchor = target.closest('a') as HTMLAnchorElement | null;
     if (!anchor) return;
     const href = anchor.getAttribute('href');
     if (!href) return;
     if (href.startsWith('http://') || href.startsWith('https://')) return;
+    // Legacy ../slug/ links still need SPA resolution on URLs without a trailing slash.
+    if ((href.startsWith('#') || href.startsWith('/docs/')) && (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey)) return;
     if (href.startsWith('#')) {
       e.preventDefault();
-      const id = decodeFragment(href.slice(1));
-      const el = document.getElementById(id);
-      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      navigate({ search, hash: href }, { replace: hash === href });
       return;
     }
     const hashIndex = href.indexOf('#');
@@ -390,15 +379,7 @@ const DocsPage: React.FC = () => {
       e.preventDefault();
       navigateToDoc(slug, rawFragment || undefined);
     }
-  }, [navigateToDoc]);
-
-  const scrollToHeading = useCallback((id: string) => {
-    const el = document.getElementById(id);
-    if (el) {
-      const top = el.getBoundingClientRect().top + window.scrollY - 90;
-      window.scrollTo({ top, behavior: 'smooth' });
-    }
-  }, []);
+  }, [hash, search, navigate, navigateToDoc]);
 
   /* Auto-expand parent when a child is active */
   useEffect(() => {
@@ -612,7 +593,7 @@ const DocsPage: React.FC = () => {
                 {docTitle}
               </h1>
               {/* Rendered markdown content */}
-              <MarkdownRenderer content={docContent} />
+              <MarkdownRenderer content={docContent} onRendered={setRenderedContent} />
 
               {/* ─── Prev / Next pagination ─── */}
               <div style={{
@@ -687,13 +668,14 @@ const DocsPage: React.FC = () => {
               </span>
             </div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-              {headings.map((h, i) => {
+              {headings.map(h => {
                 const isActive = h.id === activeHeadingId;
                 const isHovered = h.id === hoveredHeadingId;
                 return (
-                  <button
-                    key={i}
-                    onClick={() => scrollToHeading(h.id)}
+                  <Link
+                    key={h.id}
+                    to={{ search, hash: `#${h.id}` }}
+                    aria-current={isActive ? 'location' : undefined}
                     onMouseEnter={() => setHoveredHeadingId(h.id)}
                     onMouseLeave={() => setHoveredHeadingId('')}
                     style={{
@@ -712,7 +694,7 @@ const DocsPage: React.FC = () => {
                     }}
                   >
                     {h.text}
-                  </button>
+                  </Link>
                 );
               })}
             </div>

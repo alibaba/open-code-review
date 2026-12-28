@@ -22,7 +22,7 @@ Prefer read-only context tools and a minimal `tools` allowlist. OCR does not
 enforce read-only behavior on MCP tools; review each server's permissions and
 data access before enabling it.
 
-## When to use it
+## When to use it {#when-to-use-it}
 
 Reach for an MCP server when the reviewer would benefit from context that
 lives outside the diff:
@@ -37,9 +37,9 @@ lives outside the diff:
 If all you need is a plain read of the repo, the built-in tools already
 cover it — MCP is for reaching beyond the checkout.
 
-## Configuration
+## Configuration {#configuration}
 
-#### Adding a local MCP server
+#### Adding a local MCP server {#adding-a-local-mcp-server}
 
 The `ocr config set` command writes these fields non-interactively. Array
 fields (`args`, `env`, `tools`) take a JSON array string:
@@ -61,7 +61,7 @@ ocr config set mcp_servers.docs.setup "npm install -g @acme/docs-mcp-server"
 ocr config set mcp_servers.docs.env '["DOCS_TOKEN=secret", "DOCS_REGION=eu"]'
 ```
 
-#### Adding a remote MCP server
+#### Adding a remote MCP server {#adding-a-remote-mcp-server}
 
 For servers that support **Streamable HTTP**, set `type` to `remote` and
 provide a `url` instead of a local command. Setting only `url` is not
@@ -91,7 +91,7 @@ and do not include secrets, private code, or internal URLs in requests.
 Review the operator's privacy policy and terms before connecting a
 third-party service.
 
-#### Removing an MCP server
+#### Removing an MCP server {#removing-an-mcp-server}
 
 Remove a server with `unset`:
 
@@ -118,7 +118,7 @@ instructions for `headers`. Use single quotes around JSON passed to
 your shell does not expand them before OCR saves the configuration.
 Servers that allow anonymous access need no `headers` at all.
 
-## Filtering tools
+## Filtering tools {#filtering-tools}
 
 By default every tool a server advertises is registered. Set `tools` to an
 allowlist when a server exposes more than the reviewer needs — fewer,
@@ -126,7 +126,7 @@ sharper tools keep the agent focused and cut token cost. Names in the list
 that the server doesn't actually offer are skipped with a warning, so a
 typo surfaces on stderr rather than silently doing nothing.
 
-## Name conflicts
+## Name conflicts {#name-conflicts}
 
 MCP tool names share one namespace with the built-in tools. If a server
 advertises a tool whose name collides with a **built-in/reserved** tool
@@ -135,7 +135,7 @@ registered by another MCP server, OCR **skips** it and logs a warning.
 First registration wins; give servers distinct tool names to avoid losing
 tools this way.
 
-## The `setup` command
+## The `setup` command {#the-setup-command}
 
 During a commit or range review, OCR runs `setup` once from the repository
 root before starting the local server. Use it to install or build the
@@ -149,7 +149,7 @@ It has a **5-minute timeout**. If it exits non-zero, OCR logs the command,
 working directory, and output, then skips that server and proceeds with
 the review.
 
-## Troubleshooting
+## Troubleshooting {#troubleshooting}
 
 All MCP diagnostics go to **stderr**, prefixed with `[ocr]`, so they never
 pollute `--format json` output on stdout:
@@ -180,7 +180,7 @@ pollute `--format json` output on stdout:
 A server that fails to start or connect is skipped; the review proceeds
 without its tools.
 
-## See also
+## See also {#see-also}
 
 - [Tools](../tools/) — the six built-in tools MCP tools sit beside.
 - [Configuration](../configuration/) — the full config file and every key.

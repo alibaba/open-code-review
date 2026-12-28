@@ -6,7 +6,7 @@ sidebar:
 
 各 `ocr` サブコマンド、引数、終了時の挙動に関する完全なリファレンスです。
 
-## グローバルな使い方
+## グローバルな使い方 {#global-usage}
 
 ```text
 OpenCodeReview - AI-Powered Code Review CLI
@@ -45,7 +45,7 @@ Use "ocr session -h" for more information about session inspection.
 GitHub: https://github.com/alibaba/open-code-review
 ```
 
-## グローバルフラグ
+## グローバルフラグ {#global-flags}
 
 すべてのコマンドで利用でき、サブコマンドの前後どちらでも指定できます
 (`ocr --color=never review` と `ocr review --color=never` は同じ意味です)。
@@ -62,7 +62,7 @@ ocr review --commit HEAD | gh issue comment 123 --body-file -
 
 `TERM=dumb` でもカラーは無効になります。
 
-## コマンド一覧
+## コマンド一覧 {#command-summary}
 
 | コマンド                               | エイリアス                                           | 役割                                                                                                                    |
 | -------------------------------------- | ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
@@ -86,13 +86,13 @@ ocr review --commit HEAD | gh issue comment 123 --body-file -
 
 `ocr` および `ocr -h` はトップレベルの使い方を出力します。各サブコマンドも `-h` / `--help` を受け付けます。
 
-## `ocr review`
+## `ocr review` {#ocr-review}
 
 メインコマンドです。Git diff を解析し、意味的に関連するファイルをグループにまとめ、グループごとにサブエージェントをディスパッチし、レビューコメントを収集して出力します。
 `review` と `scan` の最終レポートでは、テキスト、JSON、SARIF のいずれの形式でも、指摘は重大度の低い順（`low`、`medium`、`high`、`critical`）に並びます。
 重大度が未指定の指摘や、重大度の値を認識できない指摘は `low` より前に表示されます。同じ重大度の指摘は収集順に並びますが、並列処理のため、この順序は実行ごとに変わることがあります。
 
-### 概要
+### 概要 {#synopsis}
 
 ```text
 ocr review [flags]
@@ -101,7 +101,7 @@ ocr r      [flags]   (alias)
 
 引数を何も渡さない場合、OCR は**ワークスペースモード**で動作します。カレントディレクトリのリポジトリ内にある staged + unstaged + untracked のすべての変更をレビューします。
 
-### 引数
+### 引数 {#ocr-review-flags}
 
 | 引数                               | 短縮形 | デフォルト                         | 説明                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | ---------------------------------- | ------ | ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -145,7 +145,7 @@ ocr r      [flags]   (alias)
 
 > `--resume` は範囲、単一 commit、ワークスペースレビューに対応し、`--preview` とは併用できません。
 
-### 実行単位の LLM 選択
+### 実行単位の LLM 選択 {#per-run-llm-selection}
 
 `review` と `scan` はどちらも `--provider` と `--model` を受け付けます。
 これらの上書きは現在の呼び出しだけに適用され、保存済み設定は変更しません:
@@ -167,9 +167,9 @@ ocr scan --provider openai-responses --model gpt-6.2-sol --format json
 stderr に警告を出し、検証は provider に任せます。カスタム provider には
 従来の `--model` 検証ルールが適用されます。
 
-### モード
+### モード {#modes}
 
-#### ワークスペースモード（デフォルト）
+#### ワークスペースモード（デフォルト） {#workspace-mode-default}
 
 ```bash
 ocr review
@@ -177,7 +177,7 @@ ocr review
 
 OCR は取得したワークスペースを `HEAD` と比較します。初回コミット前は空のツリーと比較します。スナップショットにはステージ済み・未ステージの変更と、Git に無視されていない未追跡ファイルが含まれます。ステージ後に編集したファイルは、取得時点の内容がレビュー対象です。差分が空でもインデックスにはフォールバックしません。対象ファイルは `--preview` で確認できます。
 
-#### 範囲モード
+#### 範囲モード {#range-mode}
 
 ```bash
 ocr review --from main --to feature-branch
@@ -185,7 +185,7 @@ ocr review --from main --to feature-branch
 
 OCR は `merge-base(main, feature-branch)..feature-branch` を計算するため、feature ブランチが*導入した* diff だけが表示されます。ブランチを切ったあとに `main` へ入った無関係な変更は含まれません。
 
-#### Commit モード
+#### Commit モード {#commit-mode}
 
 ```bash
 ocr review --commit abc123
@@ -206,7 +206,7 @@ OCR のビルドバージョンは、`analysis/result.json` の `ocr_version` �
 
 `OCR_RAW_LOGGING=1` を設定すると、Review と Analysis の HTTP リクエストは、試行ごとに OCR の保存ディレクトリ内の同じ[生ログ](../telemetry/) `raw/<encoded-repo>/<session-id>.jsonl` に記録されます。このファイルは Analysis の実行ログとは別です。
 
-### 中断したレビューの再開
+### 中断したレビューの再開 {#resuming-interrupted-reviews}
 
 すべての `ocr review` 実行は、`~/.opencodereview/sessions/` 配下にローカル
 セッションログを保存します。正常終了したテキスト出力はレビュー結果に集中し、session ID
@@ -249,9 +249,9 @@ ocr review --resume <session-id>   # ワークスペース（モード引数な�
 
 拒否された再開は何も残しません: セッションも manifest も作らず、LLM も呼びません。
 
-### 出力
+### 出力 {#output}
 
-#### Text（デフォルト、`--audience human`）
+#### Text（デフォルト、`--audience human`） {#text-default-audience-human}
 
 レビュー実行中は進捗行をストリーム出力し、続いてコメントごとに 1 ブロックを出力します（`path:start-end` を含む暗色の Unicode 区切りヘッダー、100 桁で折り返されたコメント本文、そして（存在する場合は）提案された置換のカラー化されたインライン diff）。実行終了時には stdout の末尾にサマリーを出力します:
 
@@ -272,11 +272,11 @@ Concurrent map access without a lock — wrap with sync.RWMutex.
 [ocr] Summary: 9 file(s) reviewed, 14 comment(s), ~21344 token(s) used (input: ~18012, output: ~3332), 1m12s elapsed
 ```
 
-#### Text（agent、`--audience agent`）
+#### Text（agent、`--audience agent`） {#text-agent-audience-agent}
 
 コメントの出力は同じですが、内部的に静音化可能な stdout ライターを通じて進捗行が抑制されます（[`internal/stdout`](https://github.com/alibaba/open-code-review/blob/main/internal/stdout/stdout.go)）。CI / パイプライン内で別の agent に引き渡す場合に使用します。
 
-#### JSON
+#### JSON {#json}
 
 ```bash
 ocr review --format json --audience agent
@@ -350,7 +350,7 @@ ocr review --format json | jq .summary   # stdout は単一の JSON ドキュメ
 }
 ```
 
-### 終了コード
+### 終了コード {#exit-codes}
 
 | コード | 意味                                                                                                                                                                    |
 | ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -363,7 +363,7 @@ ocr review --format json | jq .summary   # stdout は単一の JSON ドキュメ
 
 CI で完全なカバレッジとコメント送信の拒否がないことを求める場合は、`status` が `complete` であり、かつ `tool_calls.failure_by_tool.code_comment` がゼロまたはキーが存在しないことを確認してください。個々の失敗は `tool_calls.failure_details` で確認できます。この条件では、`code_search` の失敗だけでレビューが不合格になることはありません。
 
-## `ocr scan`
+## `ocr scan` {#ocr-scan}
 
 Git diff を必要としないファイル全体のレビュー。作業ツリーから各ファイルの現在の内容を読み込み、LLM に送信します。馴染みのないコードベースや、意味のある diff がないディレクトリの監査に便利です。
 
@@ -374,7 +374,7 @@ ocr s      [flags]   (alias)
 
 `--path` を渡さない場合、リポジトリ全体をスキャンします。
 
-### 引数
+### 引数 {#ocr-scan-flags}
 
 | 引数                    | 短縮形 | デフォルト     | 説明                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | ----------------------- | ------ | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -393,7 +393,7 @@ ocr scan --exclude '**/generated/*,*.pb.go'
 
 完全なフラグリストは `ocr scan -h` を参照してください。
 
-## `ocr session`
+## `ocr session` {#ocr-session}
 
 `~/.opencodereview/sessions/` 配下に保存されたローカルレビューセッションログを一覧表示・確認します。
 session ID の確認、ファイル単位のチェックポイント状態の確認、中断した範囲または単一 commit
@@ -409,7 +409,7 @@ Sub-commands:
   comments <id>   Show the review comments recorded in one session
 ```
 
-### `ocr session list`
+### `ocr session list` {#ocr-session-list}
 
 ```bash
 ocr session list
@@ -423,7 +423,7 @@ ocr session list --json
 | `--json`        | `false`              | セッションサマリーを JSON として出力します。             |
 | `--limit <n>`   | `20`                 | 一覧表示するセッション数を制限します。`0` は無制限です。 |
 
-### `ocr session show`
+### `ocr session show` {#ocr-session-show}
 
 デフォルトでは、保存済みのすべてのリポジトリのセッションを ID で検索します。
 `--repo .` を指定すると、従来どおりカレントディレクトリに検索範囲を限定できます。
@@ -449,7 +449,7 @@ ocr session show --repo /path/to/repo <session-id>
 | `--repo <path>` | すべてのリポジトリ | 指定した既存のリポジトリディレクトリにセッションの検索範囲を限定します。 |
 | `--json`        | `false`            | セッションのメタデータとファイル単位の項目を JSON として出力します。     |
 
-### `ocr session comments`
+### `ocr session comments` {#ocr-session-comments}
 
 セッションに保存されたすべてのレビューコメントを、`ocr review` のターミナル出力と
 同じスタイル（パス、行範囲、重要度バッジ、提案 diff）で表示します。
@@ -468,7 +468,7 @@ ocr session comments --severity critical,high --category bug,security <session-i
 | `--severity <list>` | すべて               | 含める重要度をカンマ区切りで指定します（`critical`、`high`、`medium`、`low`）。 |
 | `--category <list>` | すべて               | 含めるカテゴリをカンマ区切りで指定します（例: `bug`、`security`）。             |
 
-### `ocr session compare`
+### `ocr session compare` {#ocr-session-compare}
 
 2つのセッションの指摘を4つに分類します：**new**（after セッションのみ）、
 **persisting**（両方）、**resolved**（before セッションのみ）、
@@ -494,7 +494,7 @@ ocr session compare --json <before-session-id> <after-session-id>
 | `--repo <path>` | カレントディレクトリ | 比較するセッションが属するリポジトリ。                                            |
 | `--json`        | `false`              | 比較結果を JSON で出力します（`new`、`persisting`、`resolved`、`not_reviewed`）。 |
 
-### `ocr session export`
+### `ocr session export` {#ocr-session-export}
 
 1つのセッションを自己完結型の HTML ファイル 1 つとしてレンダリングします。
 ビューアのスタイルシートとスクリプトはインライン化されるため、生成された
@@ -518,7 +518,7 @@ ocr session export 20250601-100000-abc123 -o review.html
 | `--repo <path>`         | カレントディレクトリ | エクスポートするセッションが属するリポジトリ。  |
 | `--output <path>`、`-o` | 標準出力             | HTML を標準出力ではなくファイルに書き出します。 |
 
-### `ocr session rm`
+### `ocr session rm` {#ocr-session-rm}
 
 `~/.opencodereview/sessions/` から保存済みのセッションを 1 つ削除します。Analysis レポートが付属している場合は、そのレポートと根拠、ログも削除されます。
 
@@ -546,7 +546,7 @@ CI ジョブで確認を省略するには `--yes`（`-y`）を渡してくだ�
 | `--repo <path>` | すべてのリポジトリ | このリポジトリの下だけでセッションを探します。 |
 | `--yes`、`-y`   | `false`            | 確認プロンプトを省略します。                   |
 
-## `ocr rules`
+## `ocr rules` {#ocr-rules}
 
 ルールの自己確認です。サブコマンドは 1 つだけです:
 
@@ -578,7 +578,7 @@ Rule:
 
 「なぜ自分のカスタムルールが発火しないのか？」を調査するのに使えます。優先順位の完全な説明は[レビュールール](../review-rules/)を参照してください。
 
-## `ocr config`
+## `ocr config` {#ocr-config}
 
 key を `~/.opencodereview/config.json` に永続化し、対話的な設定 TUI を提供します。4 つのサブコマンドがあります:
 
@@ -603,7 +603,7 @@ ocr config model                           Interactive model selection
 
 key の完全なリファレンス、schema、例は[設定](../configuration/)を参照してください。
 
-## `ocr auth`
+## `ocr auth` {#ocr-auth}
 
 `ocr auth login`、`status`、`logout` は既定で Sign in with ChatGPT を使用します。明示的な `--provider chatgpt` も引き続き使用できます。
 
@@ -622,7 +622,7 @@ ocr llm models
 
 `ocr auth` は `--provider chatgpt` と `--account <client-id>` を受け付けます。`login` はさらに `--no-browser`、`--new-account`、`--enable-plan` を受け付けます。ChatGPT では `--device` をサポートしません。`--enable-plan` は保存済み登録の同意を要求し、`--new-account` とは併用できません。モデル一覧はアカウントごとに異なります。一覧にないモデルも明示すれば使用できます。この provider の `extra_body` は `reasoning`、`text`、`prompt_cache_key` のみ対応します。アカウント管理、権限、制限は[ChatGPT プレビューガイド](../chatgpt-preview/)を参照してください。
 
-## `ocr llm`
+## `ocr llm` {#ocr-llm}
 
 LLM ユーティリティコマンドです。3 つのサブコマンドがあります:
 
@@ -635,7 +635,7 @@ Sub-commands:
   models       List current account-specific ChatGPT models
 ```
 
-### `ocr llm test`
+### `ocr llm test` {#ocr-llm-test}
 
 ```text
 ocr llm test
@@ -653,7 +653,7 @@ Model:  <effective model>
 
 非ゼロで終了した場合は、エンドポイントが完全に設定されていないか、リクエストが失敗した（ネットワーク / 認証 / モデルのエラー）ことを意味します。エラーメッセージがどのケースかを示します。
 
-### `ocr llm providers`
+### `ocr llm providers` {#ocr-llm-providers}
 
 ```text
 ocr llm providers [--json]
@@ -675,7 +675,7 @@ Built-in providers:
 | -------- | ---------- | ---------------------------------------------------------------------------------------- |
 | `--json` | `false`    | テーブルではなく、プロバイダーのメタデータとモデルカタログを JSON 配列として出力します。 |
 
-## `ocr viewer`
+## `ocr viewer` {#ocr-viewer}
 
 ```text
 ocr viewer [flags]
@@ -698,7 +698,7 @@ Examples:
 ないときにブラウザを開くのを省略します。その理由は URL と併せて表示されます。
 auto が見送るが実際にはブラウザに到達できる場合は `--open=always` を使います。
 
-## `ocr version`
+## `ocr version` {#ocr-version}
 
 ```text
 ocr version
@@ -708,11 +708,11 @@ ocr -V
 
 ビルド時に書き込まれたバージョン情報、短い Git commit（存在する場合）、プラットフォーム（`<GOOS>/<GOARCH>`）、ビルド日（存在する場合）、そして GitHub URL（`https://github.com/alibaba/open-code-review`）を出力します。
 
-## ocr completion
+## ocr completion {#ocr-completion}
 
 `ocr` のシェル補完スクリプトを生成し、シェル内でコマンド名・フラグ・引数を Tab 補完できるようにします。
 
-### Bash
+### Bash {#bash}
 
 現在のセッションのみ：
 
@@ -732,7 +732,7 @@ ocr completion bash > /etc/bash_completion.d/ocr
 ocr completion bash > $(brew --prefix)/etc/bash_completion.d/ocr
 ```
 
-### Zsh
+### Zsh {#zsh}
 
 シェル補完がまだ有効になっていない場合は、一度だけ実行してください：
 
@@ -748,7 +748,7 @@ ocr completion zsh > "${fpath[1]}/_ocr"
 
 反映させるには新しいシェルを開始する必要があります。
 
-### Fish
+### Fish {#fish}
 
 現在のセッションのみ：
 
@@ -762,7 +762,7 @@ ocr completion fish | source
 ocr completion fish > ~/.config/fish/completions/ocr.fish
 ```
 
-### PowerShell
+### PowerShell {#powershell}
 
 現在のセッションのみ：
 
@@ -778,14 +778,14 @@ ocr completion powershell > ocr.ps1
 
 その後、`ocr.ps1` を読み込む行を PowerShell プロファイルに追加してください。
 
-## ヒントと注意点
+## ヒントと注意点 {#tips-gotchas}
 
 - `--audience agent` は `--format json` を**含意しません**。両者は異なることを制御します。UI の抑制 vs 構造化されたペイロードです。両方が必要な場合は組み合わせて使用してください。
 - `--background` はレビュー品質を高めるのに最も効果的な引数の 1 つです。他の agent から呼び出す際は、常に要件 / PR の説明を渡してください。
 - あるファイルの diff が単独で `MAX_TOKENS` の 80%（デフォルト `200000`）を超える場合、LLM を呼び出す前に破棄されます。これはログに記録されますが、実行を失敗にはしません。
 - デフォルトでは、`ocr review` は対象が 4 ファイル以上で分け方が不明確な場合にのみ、全対象ファイルについて `submit_review_groups` を最大 1 回要求します。失敗時はローカル案を使います。
 
-## 関連項目
+## 関連項目 {#see-also}
 
 - [クイックスタート](../quickstart/): インストールして最初のレビューを完了します。
 - [設定](../configuration/): 引数の背後にある環境変数と config key。

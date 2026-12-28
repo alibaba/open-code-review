@@ -8,7 +8,7 @@ OCR выполняет детерминированные инженерные �
 правил), а основной агент проводит само код-ревью, используя возможности
 собственной LLM. На стороне OCR эндпоинт LLM не требуется.
 
-## Когда использовать режим делегирования
+## Когда использовать режим делегирования {#when-to-use-delegation-mode}
 
 Режим делегирования предназначен для AI-агентов программирования по подписке,
 таких как Claude Code, Codex, Cursor, Open Code, Qoder и другие, где подписка
@@ -25,7 +25,7 @@ OCR выполняет детерминированные инженерные �
 3. Вы создаёте собственный агентный конвейер, которому нужны структурированные
    входные данные (список файлов и правила) для собственного этапа ревью.
 
-## Предварительные требования
+## Предварительные требования {#prerequisites}
 
 CLI `ocr` должен быть установлен:
 
@@ -36,9 +36,9 @@ which ocr || npm install -g @alibaba-group/open-code-review
 Конфигурация LLM (`ocr config set …` или переменные окружения) не требуется:
 в режиме делегирования OCR никогда не вызывает LLM на своей стороне.
 
-## Установка навыка / команды
+## Установка навыка / команды {#install-the-skill-command}
 
-### Claude Code — команда
+### Claude Code — команда {#claude-code-command}
 
 ```bash
 mkdir -p .claude/commands
@@ -46,7 +46,7 @@ curl -o .claude/commands/delegate-review.md \
   https://raw.githubusercontent.com/alibaba/open-code-review/main/plugins/open-code-review/claude-code/commands/delegate-review.md
 ```
 
-### Любой агент — навык
+### Любой агент — навык {#any-agent-skill}
 
 ```bash
 npx skills add alibaba/open-code-review --skill open-code-review-delegate
@@ -58,9 +58,9 @@ npx skills add alibaba/open-code-review --skill open-code-review-delegate
 cp -R /path/to/open-code-review/skills/open-code-review-delegate ~/.claude/skills/
 ```
 
-## Рабочий процесс
+## Рабочий процесс {#workflow}
 
-### Шаг 1. Предварительный просмотр — определить, что проверять
+### Шаг 1. Предварительный просмотр — определить, что проверять {#step-1-preview-determine-what-to-review}
 
 ```bash
 ocr delegate preview [--from <ref> [--to <ref>]] [--commit <hash>] [--exclude <patterns>]
@@ -82,7 +82,7 @@ ocr delegate preview [--from <ref> [--to <ref>]] [--commit <hash>] [--exclude <p
 | Текущая ветка относительно main | `ocr delegate preview --from main` |
 | Один коммит | `ocr delegate preview -c abc123` |
 
-### Шаг 2. Получить правила для файлов
+### Шаг 2. Получить правила для файлов {#step-2-get-rules-for-files}
 
 ```bash
 ocr delegate rule [--from <ref> [--to <ref>]] [--commit <hash>] <path1> <path2> ...
@@ -92,7 +92,7 @@ ocr delegate rule [--from <ref> [--to <ref>]] [--commit <hash>] <path1> <path2> 
 файлы с одинаковым правилом находятся в одной группе, что позволяет избежать
 повторений.
 
-### Шаг 3. Получить diff
+### Шаг 3. Получить diff {#step-3-get-diffs}
 
 Выберите команду diff по режиму и ссылкам из шага 1. При каждом вызове Git во время ревью используйте `git --no-pager`.
 
@@ -130,7 +130,7 @@ git --no-pager diff --no-ext-diff --no-textconv --no-color --output="<absolute-d
 
 После завершения Git с кодом 0 прочитайте и проверьте весь файл по частям, затем удалите его. При ошибке или тайм-ауте повторите попытку либо отметьте файл как `skipped`, указав ошибку. Если вывод неожиданно пуст, повторите preview и сопоставьте результаты.
 
-### Шаг 4. Проверить каждый файл
+### Шаг 4. Проверить каждый файл {#step-4-review-each-file}
 
 Для каждого проверяемого файла:
 
@@ -140,7 +140,7 @@ git --no-pager diff --no-ext-diff --no-textconv --no-color --output="<absolute-d
 
 Запишите каждый элемент `(path, status)` из preview как `reviewed` или `skipped`. Укажите причину для каждого пропущенного элемента и включите в отчёт `total_files`, `reviewed_files`, `skipped_files`, `coverage_rate`.
 
-### Шаг 5. Подготовить отчёт
+### Шаг 5. Подготовить отчёт {#step-5-report}
 
 Классифицируйте каждое замечание по серьёзности:
 
@@ -148,14 +148,14 @@ git --no-pager diff --no-ext-diff --no-textconv --no-color --output="<absolute-d
 - **Medium** — проблемы производительности, недостаточная обработка ошибок. Сообщать с контекстом.
 - **Low** — замечания по стилю, мелкие предложения. Незаметно отбрасывать, если они не несут явной пользы.
 
-## Справочник подкоманд
+## Справочник подкоманд {#sub-commands-reference}
 
 | Команда | Назначение |
 |---------|---------|
 | `ocr delegate preview` | Выводит проверяемые файлы и метаданные режима/ссылок. |
 | `ocr delegate rule <path...>` | Разрешает правила ревью и группирует их по содержимому. |
 
-## Общие флаги
+## Общие флаги {#shared-flags}
 
 В обеих подкомандах `--from main` сокращает `--from main --to HEAD`. Ревью диапазона сравнивает `merge-base(from, to)..to` и не включает изменения в индексе, неиндексированные изменения и неотслеживаемые файлы. Без флагов диапазона или коммита используется режим рабочей области. Передавайте одинаковые флаги диапазона или коммита в `preview` и `rule`, чтобы использовать одну цель. Флаги диапазона и коммита взаимоисключающие.
 
@@ -170,7 +170,7 @@ git --no-pager diff --no-ext-diff --no-textconv --no-color --output="<absolute-d
 | `-b, --background <text>` | Бизнес-контекст. |
 | `-B, --background-file <path>` | Бизнес-контекст из файла Markdown (приоритет над `-b`). |
 
-## Сравнение с другими режимами интеграции
+## Сравнение с другими режимами интеграции {#comparison-with-other-integration-modes}
 
 | Режим | Кто вызывает LLM? | Сценарий использования |
 |------|-------------------|----------|
@@ -178,7 +178,7 @@ git --no-pager diff --no-ext-diff --no-textconv --no-color --output="<absolute-d
 | [Команда (Claude Code)](../claude-code/) | OCR | Slash-команда в Claude Code; OCR управляет ревью. |
 | **Режим делегирования** | Основной агент | OCR предоставляет каркас; агент управляет ревью. |
 
-## См. также
+## См. также {#see-also}
 
 - [Навык агента](../agent-skill/) — OCR выполняет полный процесс ревью от имени агента.
 - [Команда (Claude Code)](../claude-code/) — вариант slash-команды с автоматическим исправлением.

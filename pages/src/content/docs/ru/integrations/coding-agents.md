@@ -14,7 +14,7 @@ Open Code Review (OCR) поддерживает интеграции с аген
 | GitHub Copilot CLI | Agent Skills | [Руководство по Copilot CLI](../copilot-cli/) |
 | Codex | Agent Skills | [Настройка Codex](https://github.com/alibaba/open-code-review/blob/main/plugins/open-code-review/README.md#codex) |
 | Cursor | Agent Skills | [Настройка Cursor](https://github.com/alibaba/open-code-review/blob/main/plugins/open-code-review/README.md#cursor) |
-| Google Antigravity | Agent Skills | [Настройка Antigravity](../agent-skill/#google-antigravity) |
+| Google Antigravity | Agent Skills | [Настройка Antigravity](/docs/agent-skill#google-antigravity) |
 | Kimi Code | Слэш-команды и Agent Skills | [Настройка Kimi Code](https://github.com/alibaba/open-code-review/blob/main/plugins/open-code-review/README.md#kimi-code) |
 | OpenCode | Нативные инструменты | [Руководство по OpenCode](https://github.com/alibaba/open-code-review/blob/main/plugins/open-code-review/opencode/README.md) |
 | QCA Forward | Agent Skill и шаблон Forward | [Руководство по QCA Forward](https://github.com/alibaba/open-code-review/blob/main/plugins/open-code-review/qca/README.md) |

@@ -9,7 +9,7 @@ This page documents each tool's purpose, input schema, and example
 input/output. The base machine-readable definitions live in
 [`internal/config/toolsconfig/tools.json`](https://github.com/alibaba/open-code-review/blob/main/internal/config/toolsconfig/tools.json).
 
-## Tool availability per phase
+## Tool availability per phase {#tool-availability-per-phase}
 
 Task templates select tools by name from the shared definitions. In
 `task_template.json`, `MAIN_TASK.tools` is the ordered list sent as callable
@@ -51,7 +51,7 @@ Use [review rules](../review-rules/) for project guidance and [MCP](../mcp/)
 for external business context. See [migration guidance](#customizing-tools)
 if you previously supplied a custom tools file.
 
-## Comparison sides
+## Comparison sides {#comparison-sides}
 
 Workspace, commit, and range reviews expose an optional `side` parameter on
 `file_read`, `code_search`, and `file_find`. Omit it, or pass `"new"`, to
@@ -135,7 +135,7 @@ reviews follow the same checkpoint reuse rule, but their identity is HEAD plus
 the review input rather than a commit pair: any input change, including
 deleting or restoring a tracked file, requires a new review.
 
-## `task_done`
+## `task_done` {#taskdone}
 
 Terminate the main loop.
 
@@ -156,12 +156,12 @@ immediately (before the result is recorded in the session log), so the
 `state` value is accepted but **not** persisted — it doesn't affect exit
 codes either.
 
-## `code_comment`
+## `code_comment` {#codecomment}
 
 Emit one or more review comments. Each comment is anchored to a code
 snippet (`existing_code`) so OCR can compute line numbers automatically.
 
-### Schema
+### Schema {#code-comment-schema}
 
 ```json
 {
@@ -199,7 +199,7 @@ render it).
 > emit a `thinking` block anyway will have it persisted; most won't send
 > it, which is fine.
 
-### Anchoring algorithm
+### Anchoring algorithm {#anchoring-algorithm}
 
 OCR walks the diff looking for the text in `existing_code` using a
 **dynamic sliding window**. The match tries, in order:
@@ -221,7 +221,7 @@ match exactly. As a last resort the comment is delivered with
 `start_line=0`, telling the user "the issue is real but you'll need to
 find the spot yourself".
 
-### Example
+### Example {#example}
 
 ```json
 {
@@ -235,7 +235,7 @@ find the spot yourself".
 }
 ```
 
-## `file_read`
+## `file_read` {#fileread}
 
 Read a range of lines from a file in its **post-change** form by default.
 Workspace, commit, and range reviews also support the optional [comparison side](#comparison-sides).
@@ -247,7 +247,7 @@ checked. For a deleted file, use `side: "old"` to read its contents before
 deletion. If the target cannot be inspected, the tool reports that error instead
 of claiming the file is missing.
 
-### Schema
+### Schema {#file-read-schema}
 
 ```json
 {
@@ -266,7 +266,7 @@ of claiming the file is missing.
 | `start_line` | no       | `1`         | 1-indexed.                      |
 | `end_line`   | no       | end of file | Inclusive.                      |
 
-### Output
+### Output {#file-read-output}
 
 ```
 File: src/foo.go (Total lines: 220)
@@ -283,7 +283,7 @@ Each content line is prefixed with its 1-indexed line number and a `|`
 separator so the model can quote line numbers precisely in subsequent
 `code_comment` calls.
 
-### Limits
+### Limits {#file-read-limits}
 
 - **500 lines max per call.** Larger ranges are truncated, `IS_TRUNCATED:
 true` is set, and a trailing `Note: Results truncated to 500 lines.
@@ -303,12 +303,12 @@ function it can only see in the diff), it should compute the range
 from the diff hunk header `@@ -x,y +m,n @@` — typically `m-50` to
 `m+n+50`.
 
-## `file_read_diff`
+## `file_read_diff` {#filereaddiff}
 
 Read the diff for one or more _other_ files in the same change set —
 useful when a comment hinges on whether a related file was updated.
 
-### Schema
+### Schema {#file-read-diff-schema}
 
 ```json
 {
@@ -319,7 +319,7 @@ useful when a comment hinges on whether a related file was updated.
 }
 ```
 
-### Output
+### Output {#file-read-diff-output}
 
 ```
 ==== FILE: src/api/handler.go ====
@@ -344,11 +344,11 @@ so a mis-spelled path can be corrected; when the run has no diffs at
 all it points to `file_read` instead. An empty `path_array` returns
 `Error: no files found`.
 
-## `file_find`
+## `file_find` {#filefind}
 
 Find files in the repo by repository-relative path or filename keyword (substring match).
 
-### Schema
+### Schema {#file-find-schema}
 
 ```json
 {
@@ -370,7 +370,7 @@ By default this is the workspace snapshot or the resolved target commit. Extensi
 for `Makefile`, `Dockerfile`, `LICENSE`, `Vagrantfile`, `Containerfile`,
 `BUILD`, and `WORKSPACE`.
 
-### Output
+### Output {#file-find-output}
 
 A newline-separated list of paths:
 
@@ -383,17 +383,17 @@ src/main/java/com/example/internal/UserServiceImpl.java
 When no file matches (or `query_name` is blank), the tool returns the
 literal string `// The file was not found`.
 
-### Limits
+### Limits {#file-find-limits}
 
 Returns up to **100** matches; excess is silently truncated. If the
 model needs broader search, it should fall through to `code_search`.
 
-## `code_search`
+## `code_search` {#codesearch}
 
 Full-text search across the repo. Backed by `git grep`, so it
 understands `pathspec` syntax and respects `.gitignore`.
 
-### Schema
+### Schema {#code-search-schema}
 
 ```json
 {
@@ -414,7 +414,7 @@ understands `pathspec` syntax and respects `.gitignore`.
 | `case_sensitive`  | no       | `false`    | —                                                           |
 | `use_perl_regexp` | no       | `false`    | When `true`, `search_text` is treated as a regex.           |
 
-### Output
+### Output {#code-search-output}
 
 Results are grouped by file. Each group starts with `File: <path>` and
 `Match lines: <n>`, followed by one `line|content` row per matching line.
@@ -436,7 +436,7 @@ When a search runs but finds no matches, `No matches found` is followed by the
 search mode. In literal mode, the second line also explains how to enable regex
 search. If no search ran (for example, on an empty tree), no mode is reported.
 
-### Pathspec cookbook
+### Pathspec cookbook {#pathspec-cookbook}
 
 | Goal                      | `file_patterns`                                                    |
 | ------------------------- | ------------------------------------------------------------------ |
@@ -446,7 +446,7 @@ search. If no search ran (for example, on an empty tree), no mode is reported.
 | Only one directory        | `["src/api/"]`                                                     |
 | Multiple types, no vendor | `["*.go", "*.ts", ":(exclude)vendor/", ":(exclude)node_modules/"]` |
 
-### Limits
+### Limits {#code-search-limits}
 
 - Literal `search_text` must be a single line of at most **256 UTF-8 bytes**.
   A line feed (including one in CRLF) or an overlong query is rejected before
@@ -467,7 +467,7 @@ blank` instead of expanding to every line.
   resolved target ref in range / commit mode (the `FileReader.Ref` is
   passed as a positional argument to `git grep`).
 
-## Tool execution & errors
+## Tool execution & errors {#tool-execution-errors}
 
 Tools execute synchronously inside the agent loop, with two exceptions:
 
@@ -509,7 +509,7 @@ file argument from scripts, CI jobs, and shell aliases.
 the removed flag. Existing session files remain readable, but start a new
 review rather than resuming a session that used custom tool definitions.
 
-## See Also
+## See Also {#see-also}
 
 - [Architecture](../architecture/) — how the agent loop drives tools.
 - [Review Rules](../review-rules/) — what the LLM is told to focus on.
