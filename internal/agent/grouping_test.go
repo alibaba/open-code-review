@@ -136,7 +136,7 @@ func TestParseGroupingResponse_DuplicateFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Duplicate is skipped; file stays in first group only
+	// Repeated identical sets cast only one vote.
 	if len(groups) != 1 {
 		t.Fatalf("got %d groups, want 1 (duplicate skipped)", len(groups))
 	}
