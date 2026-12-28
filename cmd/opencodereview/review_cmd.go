@@ -301,7 +301,7 @@ func executeReviewContext(ctx context.Context, opts reviewOptions) (retErr error
 	telemetry.SetAttr(span, "review.model", rt.Model)
 	var traceID string
 	if telemetry.IsEnabled() {
-		traceID = telemetry.TraceIDFromContext(ctx)
+		traceID = telemetry.TraceIDFromContext(runCtx)
 		if !isMachineReadable(opts.outputFormat) {
 			fmt.Fprintf(os.Stderr, "[ocr] TraceID: %s\n", traceID)
 		}
