@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 alibaba/open-code-review Contributors
 
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useTranslation } from '../i18n';
 import Navbar from '../components/Navbar';
@@ -40,17 +40,18 @@ const BlogPage: React.FC = () => {
   const [activeTag, setActiveTag] = useState<string | null>(null);
   const [activeHeadingId, setActiveHeadingId] = useState<string>('');
   const [hoveredHeadingId, setHoveredHeadingId] = useState<string>('');
+  const validSlugs = useMemo(() => getValidSlugs(language), [language]);
+  const isDetailView = !!(slugParam && validSlugs.has(slugParam as BlogSlug));
+  const activeSlug = isDetailView ? (slugParam as BlogSlug) : null;
+
+  const listTitleRef = useRef<HTMLHeadingElement>(null);
   const {
-    searchOpen, setSearchOpen,
+    searchOpen, openSearch, dismissSearch, setSearchOpen,
     searchQuery, setSearchQuery,
     searchSelectedIdx, setSearchSelectedIdx,
     searchInputRef,
     searchResults,
-  } = useCommandSearch(searchBlog, language);
-
-  const validSlugs = useMemo(() => getValidSlugs(language), [language]);
-  const isDetailView = !!(slugParam && validSlugs.has(slugParam as BlogSlug));
-  const activeSlug = isDetailView ? (slugParam as BlogSlug) : null;
+  } = useCommandSearch(searchBlog, language, listTitleRef, !isDetailView);
 
   /* ─── List view data ─── */
   const allMetas = useMemo(() => getAllBlogMetas(language), [language]);
@@ -273,14 +274,14 @@ const BlogPage: React.FC = () => {
       <div style={{ maxWidth: 820, margin: '0 auto', padding: isMobile ? '32px 20px 80px' : '48px 48px 80px', flex: 1, width: '100%' }}>
         {/* Header */}
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 32 }}>
-          <h1 style={{ fontSize: 28, fontWeight: 700, color: '#FFFFFF', margin: 0, fontFamily }}>
+          <h1 ref={listTitleRef} tabIndex={-1} style={{ fontSize: 28, fontWeight: 700, color: '#FFFFFF', margin: 0, fontFamily }}>
             {t('blog.title')}
           </h1>
           {/* Search button */}
           {!isMobile && (
             <SearchTrigger
               placeholder={t('blog.search.placeholder')}
-              onClick={() => setSearchOpen(true)}
+              onClick={event => openSearch(event.currentTarget)}
               style={{ gap: 16 }}
             />
           )}
@@ -344,6 +345,8 @@ const BlogPage: React.FC = () => {
       {/* Search Modal */}
       {searchOpen && (
         <div
+          role="dialog"
+          aria-label={t('blog.search.placeholder')}
           style={{
             position: 'fixed',
             top: 0,
@@ -357,7 +360,7 @@ const BlogPage: React.FC = () => {
             alignItems: 'flex-start',
             paddingTop: 120,
           }}
-          onClick={() => setSearchOpen(false)}
+          onClick={dismissSearch}
         >
           <div
             style={{
