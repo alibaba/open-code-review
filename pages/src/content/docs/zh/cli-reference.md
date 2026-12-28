@@ -131,6 +131,7 @@ unstaged + untracked 变更。
 | `--effort <level>`                 | —    | 配置或 `medium` | 评审投入档位：`low` = 1 轮 main 循环，`medium` = 2 轮（默认），`high` = 3 轮。轮数越多召回越高、耗时与 token 也越多。可用 `ocr config set effort <level>` 持久化。                                                                                                                                                                  |
 | `--provider <name>`                | —    | —               | 为本次运行选择已配置的 provider。支持 `providers` 和 `custom_providers` 中的名称。                                                                                                                                                                                                                                                  |
 | `--model <name>`                   | —    | —               | 为本次运行覆盖已解析出的 LLM model（如 `claude-opus-5-5`）。                                                                                                                                                                                                                                                                        |
+| `--extra-body <json>`              | —    | —               | 仅在本次运行中按顶层合并到请求体的 JSON 对象（如 `'{"reasoning_effort":"high"}'`）。CLI 键优先，其他已保存的 `extra_body` 键保持不变。                                                                                                                                                                                                 |
 | `--max-git-procs <n>`              | —    | `16`            | Review 和 Analysis 合计可同时运行的 Git 子进程数上限。                                                                                                                                                                                                                                                                              |
 
 > 模式参数互斥：传 `--from`/`--to`，或 `--commit`，或都不传（工作区模式）。
@@ -148,13 +149,22 @@ unstaged + untracked 变更。
 
 ### 单次运行的 LLM 选择
 
-`review` 和 `scan` 都接受 `--provider` 与 `--model`。这些覆盖仅作用于当前调用，
+`review` 和 `scan` 都接受 `--provider`、`--model` 与 `--extra-body`。这些覆盖仅作用于当前调用，
 不会修改已保存的配置：
 
 ```bash
 ocr review --provider anthropic --model claude-opus-5-5 --format json
 ocr scan --provider openai-responses --model gpt-6.2-sol --format json
+ocr review --extra-body '{"reasoning_effort":"high"}'
 ```
+
+`--extra-body` 仅在本次运行中按顶层键覆盖已保存的 `extra_body`，其他已保存字段保持不变。请求字段取决于协议：
+
+| 协议                              | `--extra-body` 示例                                                            |
+| --------------------------------- | ------------------------------------------------------------------------------ |
+| `openai`（Chat Completions）      | `'{"reasoning_effort":"high"}'`                                                |
+| `openai-responses` / `chatgpt`    | `'{"reasoning":{"effort":"high"}}'`                                            |
+| `anthropic` / `anthropic-bedrock` | `'{"output_config":{"effort":"high"}}'` 或 `'{"thinking":{"type":"disabled"}}'` |
 
 显式 `--provider` 会在常规来源解析前，从已保存的 `providers` 或 `custom_providers`
 中选择条目。不传 `--provider` 时，OCR 保持原有来源顺序：已保存的配置、完整的

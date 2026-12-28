@@ -138,6 +138,7 @@ staged + unstaged + untracked changes in the current directory's repo.
 | `--max-tokens-budget <n>`          | —     | `0` (unlimited)            | Cap total input + output token usage for the review. Checked before every LLM round: a subtask already over budget gets one final round to submit findings and is reported as `failed(budget)`, no further subtasks are dispatched, and the CLI emits available results.                                                                                                                                                                 |
 | `--provider <name>`                | —     | —                          | Select a configured provider for this run. Names under both `providers` and `custom_providers` are accepted.                                                                                                                                                                                                                                                                                                                             |
 | `--model <name>`                   | —     | —                          | Override the resolved LLM model for this run (e.g., `claude-opus-5-5`).                                                                                                                                                                                                                                                                                                                                                                  |
+| `--extra-body <json>`              | —     | —                          | JSON object merged top-level into request bodies for this run only (e.g., `'{"reasoning_effort":"high"}'`). CLI keys win; unrelated saved `extra_body` keys stay intact.                                                                                                                                                                                                                                                                   |
 | `--max-git-procs <n>`              | —     | `16`                       | Maximum number of concurrent Git subprocesses across Review and Analysis combined.                                                                                                                                                                                                                                                                                                                                                       |
 
 > Mode flags are mutually exclusive: pass either `--from`/`--to`, or
@@ -156,13 +157,23 @@ Workspace reviews load project rules and validate their references at startup, i
 
 ### Per-run LLM selection
 
-Both `review` and `scan` accept `--provider` and `--model`. The overrides
+Both `review` and `scan` accept `--provider`, `--model`, and `--extra-body`. The overrides
 apply only to the current invocation and do not modify saved configuration:
 
 ```bash
 ocr review --provider anthropic --model claude-opus-5-5 --format json
 ocr scan --provider openai-responses --model gpt-6.2-sol --format json
+ocr review --extra-body '{"reasoning_effort":"high"}'
 ```
+
+`--extra-body` merges top-level keys over any saved `extra_body` for that run
+only, so unrelated saved fields stay intact. Request fields depend on protocol:
+
+| Protocol                        | Example `--extra-body` payload                        |
+| ------------------------------- | ----------------------------------------------------- |
+| `openai` (Chat Completions)     | `'{"reasoning_effort":"high"}'`                       |
+| `openai-responses` / `chatgpt`  | `'{"reasoning":{"effort":"high"}}'`                   |
+| `anthropic` / `anthropic-bedrock` | `'{"output_config":{"effort":"high"}}'` or `'{"thinking":{"type":"disabled"}}'` |
 
 An explicit `--provider` selects a saved entry from `providers` or
 `custom_providers` before normal source resolution. Without `--provider`, OCR

@@ -1129,6 +1129,98 @@ func TestResolveEndpoint_ProviderExtraBody(t *testing.T) {
 	}
 }
 
+func TestParseExtraBody(t *testing.T) {
+	if got, err := ParseExtraBody(""); err != nil || got != nil {
+		t.Fatalf("ParseExtraBody(\"\") = (%v, %v), want (nil, nil)", got, err)
+	}
+	got, err := ParseExtraBody(`{"reasoning_effort":"high","temperature":0.2}`)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if got["reasoning_effort"] != "high" {
+		t.Errorf("reasoning_effort = %v, want high", got["reasoning_effort"])
+	}
+	for _, bad := range []string{"{bad", "null", "[]", `"str"`, "123", "   "} {
+		if _, err := ParseExtraBody(bad); err == nil {
+			t.Errorf("ParseExtraBody(%q) succeeded, want error", bad)
+		}
+	}
+}
+
+func TestResolveEndpointWithOptions_ExtraBodyShallowMerge(t *testing.T) {
+	clearAllEnv(t)
+
+	cfg := configFile{
+		Provider: "anthropic",
+		Providers: map[string]providerEntryConfig{
+			"anthropic": {
+				APIKey: "sk-ant-test",
+				Model:  "claude-sonnet-4-6",
+				ExtraBody: map[string]any{
+					"temperature": 0.2,
+					"thinking":    map[string]any{"type": "enabled", "budget_tokens": 10000},
+				},
+			},
+		},
+	}
+	data, _ := json.Marshal(cfg)
+	cfgPath := filepath.Join(t.TempDir(), "config.json")
+	if err := os.WriteFile(cfgPath, data, 0644); err != nil {
+		t.Fatalf("write config: %v", err)
+	}
+
+	ep, err := ResolveEndpointWithOptions(cfgPath, ResolveOptions{
+		ExtraBody: map[string]any{
+			"thinking":         map[string]any{"type": "disabled"},
+			"reasoning_effort": "high",
+		},
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if ep.ExtraBody["temperature"] != 0.2 {
+		t.Errorf("unrelated saved field temperature = %v, want 0.2", ep.ExtraBody["temperature"])
+	}
+	if ep.ExtraBody["reasoning_effort"] != "high" {
+		t.Errorf("reasoning_effort = %v, want high", ep.ExtraBody["reasoning_effort"])
+	}
+	thinking, ok := ep.ExtraBody["thinking"].(map[string]any)
+	if !ok {
+		t.Fatalf("thinking = %T, want map[string]any", ep.ExtraBody["thinking"])
+	}
+	if thinking["type"] != "disabled" {
+		t.Errorf("thinking.type = %v, want disabled", thinking["type"])
+	}
+	if _, leaked := thinking["budget_tokens"]; leaked {
+		t.Errorf("shallow merge leaked stale budget_tokens: %v", thinking)
+	}
+}
+
+func TestResolveEndpointWithOptions_ChatGPTRejectsDisallowedExtraBody(t *testing.T) {
+	clearAllEnv(t)
+	oldCredentials, oldModels := chatGPTCredentials, chatGPTModels
+	t.Cleanup(func() { chatGPTCredentials, chatGPTModels = oldCredentials, oldModels })
+	chatGPTCredentials = func(context.Context, string) (*chatgptauth.Auth, error) {
+		return &chatgptauth.Auth{ClientID: "oaiapp", AccessToken: "fixture"}, nil
+	}
+	chatGPTModels = func(context.Context, *chatgptauth.Auth) ([]chatgptauth.Model, error) {
+		return nil, nil
+	}
+
+	cfgPath, _ := writeResolverConfig(t, configFile{
+		Provider: "chatgpt",
+		Providers: map[string]providerEntryConfig{
+			"chatgpt": {Model: "gpt-6-luna"},
+		},
+	})
+
+	if _, err := ResolveEndpointWithOptions(cfgPath, ResolveOptions{
+		ExtraBody: map[string]any{"temperature": 0.2},
+	}); err == nil || !strings.Contains(err.Error(), "extra_body.temperature") {
+		t.Fatalf("err = %v, want error mentioning extra_body.temperature", err)
+	}
+}
+
 func TestResolveEndpointWithModelOverride_ValidModelInPresetList(t *testing.T) {
 	clearAllEnv(t)
 
