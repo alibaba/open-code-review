@@ -2,7 +2,7 @@
 // Copyright 2026 alibaba/open-code-review Contributors
 
 import assert from "node:assert/strict"
-import { access, chmod, copyFile, link, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
+import { access, chmod, copyFile, link, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { delimiter, dirname, join } from "node:path"
 import test from "node:test"
@@ -710,7 +710,7 @@ test("ocr_health preserves OpenCode cancellation", async () => {
   )
 })
 
-function stubV2Context({ directory, commands = [], failSessionLookup = false } = {}) {
+function stubV2Context({ directory, commands = [], failSessionLookup = false, session = { location: { directory } } } = {}) {
   const tools = []
   const addedCommands = []
   const prompts = []
@@ -737,7 +737,7 @@ function stubV2Context({ directory, commands = [], failSessionLookup = false } =
       session: {
         get: async () => {
           if (failSessionLookup) throw new Error("session gone")
-          return { location: { directory } }
+          return session
         },
         prompt: async (input) => {
           prompts.push(input)
@@ -835,6 +835,25 @@ test("v2 ocr_review preview resolves cwd from the session location", async () =>
         worktree,
         "--preview",
       ])
+    },
+  )
+})
+
+test("v2 ocr_review runs in the session directory when the host also reports its subpath", async () => {
+  await withFakeOcr(
+    "console.log(process.cwd())",
+    async (worktree) => {
+      const directory = join(worktree, "packages", "app")
+      await mkdir(directory, { recursive: true })
+      const module = await import("../dist/open-code-review.js")
+      const { ctx, tools } = stubV2Context({
+        directory: worktree,
+        session: { location: { directory }, subpath: "packages/app" },
+      })
+      await module.default.setup(ctx)
+      const review = tools.find((definition) => definition.name === "ocr_review")
+      const output = await review.execute({ preview: true }, v2ToolContext())
+      assert.equal(output.content.trim(), await realpath(directory))
     },
   )
 })

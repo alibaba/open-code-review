@@ -781,7 +781,7 @@ type V2Transform<Definition> = (register: (editor: { add(definition: Definition)
 interface V2Context {
   location: { directory: string }
   session: {
-    get(input: { sessionID: string }): Promise<{ location: { directory: string }; subpath?: string | undefined }>
+    get(input: { sessionID: string }): Promise<{ location: { directory: string } }>
     prompt(input: { sessionID: string; text: string; delivery: V2Delivery }): Promise<unknown>
   }
   tool: {
@@ -805,9 +805,7 @@ interface V2Context {
 async function resolveSessionCwd(ctx: V2Context, sessionID: string): Promise<string> {
   try {
     const session = await ctx.session.get({ sessionID })
-    const directory = session.location.directory
-    const subpath = session.subpath
-    return subpath === undefined || subpath === "" ? directory : join(directory, subpath)
+    return session.location.directory
   } catch {
     return ctx.location.directory
   }
