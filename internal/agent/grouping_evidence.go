@@ -143,15 +143,16 @@ func evidenceTokens(ext string) *regexp.Regexp {
 	}
 }
 
-func changedSymbols(patch, ext string) map[string]nameOccurrence {
+func changedSymbols(patch, ext string) (map[string]nameOccurrence, bool) {
 	names := make(map[string]nameOccurrence)
+	complete := true
 	var old, current multilineState
 	for _, hunk := range diff.ParseHunks(patch) {
 		old.beginHunk(hunk.OldStart, hunk.OldCount)
 		current.beginHunk(hunk.NewStart, hunk.NewCount)
 		for _, line := range hunk.Lines {
 			if len(line.Content) > 4096 {
-				return nil
+				return nil, false
 			}
 			skipOld := line.Type != diff.HunkAdded && old.skip(line.Content, ext)
 			skipNew := line.Type != diff.HunkDeleted && current.skip(line.Content, ext)
@@ -181,6 +182,7 @@ func changedSymbols(patch, ext string) map[string]nameOccurrence {
 				}
 				occ, seen := names[name]
 				if !seen && len(names) >= maxEvidenceNames {
+					complete = false
 					continue
 				}
 				occ.side |= side
@@ -195,39 +197,47 @@ func changedSymbols(patch, ext string) map[string]nameOccurrence {
 			}
 		}
 	}
-	return names
+	return names, complete
 }
 
-func namePostings(ctx context.Context, diffs []model.Diff) map[string][]nameOccurrence {
+// Partial evidence can guide grouping, but cannot establish independence.
+func indexChangedSymbols(ctx context.Context, diffs []model.Diff) (map[string][]nameOccurrence, bool) {
 	if len(diffs) > maxEvidenceFiles {
-		return nil
+		return nil, false
 	}
 	postings := make(map[string][]nameOccurrence)
+	indexedFiles := 0
 	remaining := maxEvidenceBytes
 	for index, file := range diffs {
 		if ctx.Err() != nil {
-			return nil
+			return nil, false
 		}
 		if file.IsBinary || file.IsDeleted || len(file.Diff) > maxEvidenceFileBytes {
 			continue
 		}
 		remaining -= len(file.Diff)
 		if remaining < 0 {
-			return nil
+			return nil, false
 		}
 		// Filter before building shared rows, so data files cannot suppress a code relationship.
 		ext := strings.ToLower(path.Ext(file.NewPath))
 		if commentPrefix(ext) == "" {
 			continue
 		}
-		for name, occurrence := range changedSymbols(file.Diff, ext) {
+		symbols, complete := changedSymbols(file.Diff, ext)
+		contributed := false
+		for name, occurrence := range symbols {
 			if usefulSymbol(name) && len(postings[name]) <= maxEvidenceFanout {
 				occurrence.index = index
 				postings[name] = append(postings[name], occurrence)
+				contributed = true
 			}
 		}
+		if complete && contributed {
+			indexedFiles++
+		}
 	}
-	return postings
+	return postings, indexedFiles == len(diffs)
 }
 
 func sharedChanges(postings map[string][]nameOccurrence) []sharedChange {

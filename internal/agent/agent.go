@@ -862,9 +862,11 @@ dispatchLoop:
 		a.args.CommentWorkerPool.Await()
 	}
 	if plan != nil {
-		// Tool reads can cross groups or depend on external state. Comments
-		// are checkpointed by destination, so their producer can be different.
-		plan.ToolFree = len(a.runner.ToolCalls()) == 0
+		// Reporting findings and finishing a task supply no external evidence.
+		calls := a.runner.ToolCalls()
+		delete(calls, tool.CodeComment.Name())
+		delete(calls, tool.TaskDone.Name())
+		plan.ToolFree = len(calls) == 0
 		plan.Digest = a.groupPlanDigest(plan)
 		a.session.SetReviewGroupPlan(plan)
 	}

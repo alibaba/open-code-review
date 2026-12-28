@@ -202,11 +202,11 @@ func (s *ResumeState) applyResumeLine(line []byte) error {
 		if rec.RunManifest != nil {
 			s.Manifest = rec.RunManifest
 		}
-		// Invalid optional metadata must not make the manifest unreadable.
-		var plan ReviewGroupPlan
-		s.GroupPlan = nil
-		if len(rec.GroupPlan) != 0 && json.Unmarshal(rec.GroupPlan, &plan) == nil {
-			s.GroupPlan = &plan
+		if len(rec.GroupPlan) != 0 {
+			var plan ReviewGroupPlan
+			if json.Unmarshal(rec.GroupPlan, &plan) == nil && len(plan.Groups) > 0 {
+				s.GroupPlan = &plan
+			}
 		}
 	}
 	return nil

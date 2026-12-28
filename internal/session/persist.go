@@ -434,9 +434,9 @@ func (jw *jsonlWriter) WriteSessionEnd(duration time.Duration, filesReviewed []s
 	}
 	if manifest != nil {
 		rec["run_manifest"] = manifest
-		if groupPlan != nil {
-			rec["review_group_plan"] = groupPlan
-		}
+	}
+	if groupPlan != nil {
+		rec["review_group_plan"] = groupPlan
 	}
 	if retryReport != nil {
 		rec["llm_retry_report"] = retryReport

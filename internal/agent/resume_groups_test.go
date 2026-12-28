@@ -6,6 +6,8 @@ package agent
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -119,6 +121,81 @@ func TestResumePreservesConversationBoundaries(t *testing.T) {
 	}
 }
 
+func TestResumeGroupToolEvidence(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		read       bool
+		wantReused int
+	}{
+		{"comment only", false, 2},
+		{"file read and comment", true, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			setTestHome(t, t.TempDir())
+			repo := t.TempDir()
+			if err := os.WriteFile(filepath.Join(repo, "a.go"), []byte("foo := bar.Baz()\n"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			files := []model.Diff{
+				{NewPath: "a.go", Diff: "@@ -0,0 +1 @@\n+foo := bar.Baz()"},
+				{NewPath: "a_test.go", Diff: "@@ -0,0 +1 @@\n+func TestBaz() {}"},
+			}
+			run := func(resume *session.ResumeState) *Agent {
+				t.Helper()
+				client := &fakeAgentClient{}
+				if tc.read {
+					read := agentTaskDoneResponse()
+					read.Choices[0].Message.ToolCalls[0].Function = llm.FunctionCall{Name: "file_read", Arguments: `{"file_path":"a.go"}`}
+					client.responses = append(client.responses, read)
+				}
+				client.responses = append(client.responses, codeCommentResponse("a.go"), agentTaskDoneResponse())
+				a := New(Args{
+					RepoDir: repo, From: "base", To: "head", Model: "fake", LLMClient: client, Resume: resume,
+					Template: template.Template{
+						MaxTokens: 100000, MaxToolRequestTimes: 5,
+						MainTask: template.LlmConversation{Messages: []template.ChatMessage{{Role: "user", Content: "Review {{diffs}}"}}},
+					},
+					MainToolDefs: []llm.ToolDef{
+						{Type: "function", Function: llm.FunctionDef{Name: "task_done"}},
+						{Type: "function", Function: llm.FunctionDef{Name: "code_comment"}},
+						{Type: "function", Function: llm.FunctionDef{Name: "file_read"}},
+					},
+				})
+				a.diffs = files
+				a.inputResolution.ResolvedBase, a.inputResolution.ResolvedHead = "base", "head"
+				a.args.Tools.Register(&tool.CodeCommentProvider{Collector: a.args.CommentCollector})
+				a.args.Tools.Register(tool.NewFileRead(&tool.FileReader{RepoDir: repo, Mode: tool.ModeWorkspace}))
+				comments, err := a.dispatchSubtasks(t.Context())
+				m := finishManifestFlow(t, a)
+				if err != nil || len(comments) != 1 || comments[0].Path != "a.go" || len(a.ToolFailures()) != 0 {
+					t.Fatalf("dispatch = %v, comments = %+v, calls = %+v, failures = %+v", err, comments, a.ToolCalls(), a.ToolFailures())
+				}
+				if resume != nil && len(m.Coverage.Reused) != tc.wantReused {
+					t.Fatalf("coverage = %+v, want %d reused", m.Coverage, tc.wantReused)
+				}
+				calls := a.ToolCalls()
+				if resume != nil && tc.wantReused > 0 {
+					if client.calls != 0 || len(a.FileGroups()) != 0 {
+						t.Fatal("dispatched a completed group")
+					}
+				} else if calls["code_comment"] != 1 || (calls["file_read"] == 1) != tc.read {
+					t.Fatalf("unexpected calls: %+v", calls)
+				}
+				return a
+			}
+			parent := run(nil)
+			state, err := session.LoadReviewResumeState(parent.args.RepoDir, parent.SessionID())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if state.GroupPlan == nil || state.GroupPlan.ToolFree == tc.read {
+				t.Fatalf("plan = %+v, read = %v", state.GroupPlan, tc.read)
+			}
+			run(state)
+		})
+	}
+}
+
 func TestResumePreservesRelatedContext(t *testing.T) {
 	files := []model.Diff{
 		{NewPath: "consumer.go", Diff: "@@ -0,0 +1 @@\n+FetchUser(id)"},
@@ -166,15 +243,16 @@ func TestResumeWholeGroups(t *testing.T) {
 		wantReused int
 	}{
 		{"independent pairs", "@@ -0,0 +1 @@\n+func RunLocal() {}", 2},
-		{"cross-group reference", "@@ -0,0 +1 @@\n+const path = \"two/b.go\"", 0},
+		{"no indexed symbols", "@@ -0,0 +1 @@\n+return true", 0},
+		{"cross-group reference", "@@ -0,0 +1 @@\n+const SourcePath = \"two/b.go\"", 0},
 		{"shared symbol", "@@ -0,0 +1 @@\n+func RunLocal() { SharedContract() }", 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			diffs := []model.Diff{
 				{NewPath: "one/a.go", Diff: tc.change},
-				{NewPath: "one/a_test.go", Diff: "+test"},
+				{NewPath: "one/a_test.go", Diff: "@@ -0,0 +1 @@\n+func TestLocal() {}"},
 				{NewPath: "two/b.go", Diff: "@@ -0,0 +1 @@\n+func SharedContract() {}"},
-				{NewPath: "two/b_test.go", Diff: "+test"},
+				{NewPath: "two/b_test.go", Diff: "@@ -0,0 +1 @@\n+func TestContract() {}"},
 			}
 			run := func(parent *session.ResumeState) (*Agent, *session.ResumeState) {
 				t.Helper()

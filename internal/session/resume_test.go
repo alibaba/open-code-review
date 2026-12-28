@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -371,6 +372,51 @@ func TestApplyResumeLine_ReviewItemFailed_EmptyFingerprint(t *testing.T) {
 	// Should not affect existing items when fingerprint is empty.
 	if s.CompletedCount() != 1 {
 		t.Error("empty fingerprint failure should not affect existing items")
+	}
+}
+
+func TestReviewGroupPlanWithoutManifest(t *testing.T) {
+	setTestHome(t, t.TempDir())
+	repo := t.TempDir()
+	sh := New(repo, "main", "fake", SessionOptions{ReviewMode: ReviewModeRange})
+	plan := &ReviewGroupPlan{
+		Groups:   []ReviewGroup{{Label: "pair", Files: []string{"a.go", "a_test.go"}}},
+		ToolFree: true, Digest: "saved",
+	}
+	sh.SetReviewGroupPlan(plan)
+	if err := sh.Finalize(); err != nil {
+		t.Fatal(err)
+	}
+	state, err := LoadReviewResumeState(repo, sh.SessionID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if state.Manifest != nil || !reflect.DeepEqual(state.GroupPlan, plan) {
+		t.Fatalf("manifest = %+v, plan = %+v", state.Manifest, state.GroupPlan)
+	}
+}
+
+func TestApplyResumeLineKeepsLastValidGroupPlan(t *testing.T) {
+	var state ResumeState
+	for _, line := range []string{
+		`{"type":"session_end","review_group_plan":{"groups":[{"files":["a.go","b.go"]}],"digest":"first"}}`,
+		`{"type":"session_end"}`,
+		`{"type":"session_end","review_group_plan":null}`,
+		`{"type":"session_end","review_group_plan":{"groups":"invalid"}}`,
+		`{"type":"session_end","review_group_plan":{}}`,
+	} {
+		if err := state.applyResumeLine([]byte(line)); err != nil {
+			t.Fatal(err)
+		}
+		if state.GroupPlan == nil || state.GroupPlan.Digest != "first" {
+			t.Fatalf("lost group plan after %s", line)
+		}
+	}
+	if err := state.applyResumeLine([]byte(`{"type":"session_end","review_group_plan":{"groups":[{"files":["a.go","b.go"]}],"digest":"second"}}`)); err != nil {
+		t.Fatal(err)
+	}
+	if state.GroupPlan == nil || state.GroupPlan.Digest != "second" {
+		t.Fatalf("did not replace old group plan: %+v", state.GroupPlan)
 	}
 }
 

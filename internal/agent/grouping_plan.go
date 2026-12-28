@@ -23,6 +23,7 @@ type groupingAnalysis struct {
 	profiles          []fileProfile
 	edges             []affinityEdge
 	postings          map[string][]nameOccurrence
+	postingsComplete  bool
 	limit             int
 	promptFits        func([]model.Diff) bool
 	independentGroups bool
@@ -40,7 +41,7 @@ func analyzeGrouping(ctx context.Context, files []model.Diff, limit int) *groupi
 		}
 		a.profiles = append(a.profiles, info)
 	}
-	a.postings = namePostings(ctx, files)
+	a.postings, a.postingsComplete = indexChangedSymbols(ctx, files)
 	a.edges = affinityGraph(ctx, files, a.profiles, a.postings)
 	return a
 }
@@ -173,18 +174,15 @@ func (a *groupingAnalysis) independent(p partition, groups []indexGroup) bool {
 	return true
 }
 
-// Grouping tolerates a single shared symbol and skips oversized inputs.
-// Either leaves enough uncertainty to require retrying the groups together.
+// Even a single shared symbol can tie two groups together on retry.
 func (a *groupingAnalysis) canReuseSeparately(p partition) bool {
-	if a.postings == nil {
+	if !a.postingsComplete {
 		return false
 	}
-	for _, d := range a.files {
-		if d.IsBinary || len(d.Diff) > maxEvidenceFileBytes {
+	for _, occurrences := range a.postings {
+		if len(occurrences) > maxEvidenceFanout {
 			return false
 		}
-	}
-	for _, occurrences := range a.postings {
 		for _, other := range occurrences[1:] {
 			if p[other.index] != p[occurrences[0].index] {
 				return false

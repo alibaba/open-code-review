@@ -25,7 +25,7 @@ func (a *Agent) groupPlanDigest(plan *session.ReviewGroupPlan) string {
 	if err != nil {
 		return ""
 	}
-	return hashFields("review-groups/v1", string(data))
+	return hashFields("review-groups/v2", string(data))
 }
 
 func (a *Agent) reviewGroups(ctx context.Context) ([]FileGroup, *session.ReviewGroupPlan) {

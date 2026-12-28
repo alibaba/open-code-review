@@ -222,6 +222,9 @@ func (sh *SessionHistory) Manifest() *ManifestBuilder {
 
 // SetReviewGroupPlan saves the final partition alongside the manifest.
 func (sh *SessionHistory) SetReviewGroupPlan(plan *ReviewGroupPlan) {
+	if sh == nil {
+		return
+	}
 	sh.mu.Lock()
 	defer sh.mu.Unlock()
 	sh.groupPlan = plan

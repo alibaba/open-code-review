@@ -14,9 +14,15 @@ import (
 	"github.com/alibaba/open-code-review/internal/model"
 )
 
+func namePostings(ctx context.Context, diffs []model.Diff) map[string][]nameOccurrence {
+	postings, _ := indexChangedSymbols(ctx, diffs)
+	return postings
+}
+
 func changedNames(patch string) map[string]changeSide {
 	names := make(map[string]changeSide)
-	for name, occ := range changedSymbols(patch, ".go") {
+	symbols, _ := changedSymbols(patch, ".go")
+	for name, occ := range symbols {
 		names[name] = occ.side
 	}
 	return names
@@ -150,6 +156,49 @@ func TestGroupingEvidenceLimits(test *testing.T) {
 	}
 	if got := changes(diffs[:maxEvidenceFiles]); len(got) != 0 {
 		test.Fatal("partial results were used after exceeding the byte limit")
+	}
+}
+
+func TestCanReuseSeparatelyRequiresCompleteEvidence(t *testing.T) {
+	first := model.Diff{NewPath: "one.go", Diff: "@@ -0,0 +1 @@\n+SharedName()"}
+	second := model.Diff{NewPath: "two.go", Diff: "@@ -0,0 +1 @@\n+UniqueName()"}
+	var many strings.Builder
+	fmt.Fprintf(&many, "@@ -0,0 +1,%d @@\n", maxEvidenceNames+1)
+	for i := range maxEvidenceNames {
+		fmt.Fprintf(&many, "+Name%d\n", i)
+	}
+	many.WriteString("+SharedName()")
+	for _, tc := range []struct {
+		name string
+		file model.Diff
+	}{
+		{"binary", model.Diff{NewPath: "two.go", Diff: second.Diff, IsBinary: true}},
+		{"deleted", model.Diff{NewPath: "two.go", Diff: second.Diff, IsDeleted: true}},
+		{"unsupported file", model.Diff{NewPath: "two.json", Diff: second.Diff}},
+		{"oversized patch", model.Diff{NewPath: "two.go", Diff: second.Diff + strings.Repeat(" ", maxEvidenceFileBytes)}},
+		{"oversized line", model.Diff{NewPath: "two.go", Diff: second.Diff + strings.Repeat(" ", 4097)}},
+		{"truncated symbols", model.Diff{NewPath: "two.go", Diff: many.String()}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a := analyzeGrouping(t.Context(), []model.Diff{first, tc.file}, 0)
+			if a.canReuseSeparately(a.singletons()) {
+				t.Fatal("accepted incomplete symbol evidence")
+			}
+		})
+	}
+
+	// The last occurrence crosses groups but falls beyond the fanout cap.
+	files := make([]model.Diff, maxEvidenceFanout+2)
+	for i := range files {
+		files[i] = model.Diff{NewPath: fmt.Sprintf("file%d.go", i), Diff: fmt.Sprintf("@@ -0,0 +1 @@\n+SharedName(Name%d)", i)}
+	}
+	a := analyzeGrouping(t.Context(), files, 0)
+	p := a.singletons()
+	for i := 1; i <= maxEvidenceFanout; i++ {
+		p[i] = p[0]
+	}
+	if a.canReuseSeparately(p) {
+		t.Fatal("accepted truncated fanout")
 	}
 }
 
