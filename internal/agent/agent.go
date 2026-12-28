@@ -215,7 +215,7 @@ func New(args Args) *Agent {
 		args.CommentCollector = tool.NewCommentCollector()
 	}
 	if args.Session == nil {
-		gitBranch := detectGitBranch(context.Background(), args.RepoDir)
+		gitBranch := args.GitRunner.CurrentBranch(context.Background(), args.RepoDir)
 		mode := args.ReviewMode
 		if mode == "" {
 			mode = reviewModeString(args.From, args.To, args.Commit)
@@ -249,7 +249,6 @@ func New(args Args) *Agent {
 		CommentWorkerPool: args.CommentWorkerPool,
 		Session:           args.Session,
 		DiffLookup:        a.findDiff,
-		AllDiffs:          a.allDiffs,
 		// Non-nil only here: the same Runner serves scan, whose requests must
 		// stay out of the retry report. See newRequestMeta.
 		NewRequestMeta:  a.newRequestMeta,
@@ -668,6 +667,32 @@ func (a *Agent) injectDiffMap() {
 	}
 }
 
+// stopForGroupBudget checks the same estimate against live usage before and
+// after waiting for a slot. A running group may already have warned about the
+// budget, but undispatched files still need a pending failure cause.
+func (a *Agent) stopForGroupBudget(group FileGroup, groupEst int64) bool {
+	used := a.runner.TotalTokensUsed()
+	projected := used + groupEst
+	if projected <= a.args.MaxTokensBudget {
+		return false
+	}
+	if a.budgetExceeded.CompareAndSwap(false, true) {
+		firstPath := group.Diffs[0].NewPath
+		fmt.Fprintf(stdout.Writer(), "[ocr] token budget reached (used %s + group est %s = projected %s > budget %s) — skipping group %q and remaining\n",
+			humanTokens(used), humanTokens(groupEst), humanTokens(projected), humanTokens(a.args.MaxTokensBudget), group.Label)
+		a.recordWarning("token_budget_reached", firstPath,
+			fmt.Sprintf("stopped dispatch: used %d tokens + group estimate %d = projected %d exceeds budget %d", used, groupEst, projected, a.args.MaxTokensBudget))
+	}
+	// Keep the terminal state coverage-derived and leave run_failure available
+	// for a concurrent cancellation.
+	if b := a.session.Manifest(); b != nil {
+		if err := b.SetPendingFailureCause(session.FailureBudget, "aggregate token budget reached before dispatch completed"); err != nil {
+			a.recordWarning("manifest_error", "", err.Error())
+		}
+	}
+	return true
+}
+
 // dispatchSubtasks runs the Plan + Main phases for each file group concurrently.
 func (a *Agent) dispatchSubtasks(ctx context.Context) ([]model.LlmComment, error) {
 	startTime := time.Now()
@@ -724,37 +749,12 @@ dispatchLoop:
 	for gi := range groups {
 		group := groups[gi]
 
-		// Per-group budget look-ahead, checked BEFORE acquiring the semaphore:
-		// if tokens already spent plus an estimate of this group's cost would
-		// exceed the budget, stop scheduling further groups. Any group already
-		// in flight is allowed to finish — overrun is bounded by in-flight
-		// count (≤ concurrency).
+		var groupEst int64
 		if a.args.MaxTokensBudget > 0 {
-			used := a.runner.TotalTokensUsed()
-			var groupEst int64
 			for _, d := range group.Diffs {
 				groupEst += estimateDiffFileTokens(d)
 			}
-			projected := used + groupEst
-			if projected > a.args.MaxTokensBudget {
-				firstPath := group.Diffs[0].NewPath
-				fmt.Fprintf(stdout.Writer(), "[ocr] token budget reached (used %s + group est %s = projected %s > budget %s) — skipping group %q and remaining\n",
-					humanTokens(used), humanTokens(groupEst), humanTokens(projected), humanTokens(a.args.MaxTokensBudget), group.Label)
-				a.recordWarning("token_budget_reached", firstPath,
-					fmt.Sprintf("stopped dispatch: used %d tokens + group estimate %d = projected %d exceeds budget %d", used, groupEst, projected, a.args.MaxTokensBudget))
-				a.budgetExceeded.Store(true)
-				// Deliberately NOT SetRunFailure: budget exhaustion is a controlled
-				// coverage truncation, not a run-level failure. SetRunFailure would
-				// force terminal_state=failed regardless of coverage, and claim the
-				// single first-wins slot blocking genuine run-level causes (deadline,
-				// cancellation). Record a pending failure cause instead — Finalize
-				// attributes undispatched items to failed(budget) while the terminal
-				// state stays coverage-derived.
-				if b := a.session.Manifest(); b != nil {
-					if err := b.SetPendingFailureCause(session.FailureBudget, "aggregate token budget reached before dispatch completed"); err != nil {
-						a.recordWarning("manifest_error", "", err.Error())
-					}
-				}
+			if a.stopForGroupBudget(group, groupEst) {
 				break
 			}
 		}
@@ -766,6 +766,10 @@ dispatchLoop:
 		}
 		if ctx.Err() != nil {
 			<-sem // release the slot acquired concurrently with cancellation
+			break dispatchLoop
+		}
+		if a.args.MaxTokensBudget > 0 && a.stopForGroupBudget(group, groupEst) {
+			<-sem
 			break dispatchLoop
 		}
 		dispatched += int64(len(group.Diffs))
@@ -1409,12 +1413,13 @@ func resumedFromSession(resume *session.ResumeState) string {
 // buildMainTaskMessages renders the MAIN_TASK messages for one review round.
 // planResult is "" for round 2+ (stripped via stripEmptyPlanBlock).
 // confirmed is "" on round 1 (stripped via stripEmptyConfirmedBlock).
-func (a *Agent) buildMainTaskMessages(rule, changeFiles, diffs, planResult, confirmed string) []llm.Message {
+func (a *Agent) buildMainTaskMessages(rule, changeFiles, diffs, planResult, confirmed, related string) []llm.Message {
 	rawMsgs := a.args.Template.MainTask.Messages
 	replacer := strings.NewReplacer(
 		"{{current_system_date_time}}", a.currentDate,
 		"{{system_rule}}", rule,
 		"{{change_files}}", changeFiles,
+		"{{related_changes}}", related,
 		"{{diffs}}", diffs,
 		"{{requirement_background}}", a.args.Background,
 		"{{plan_guidance}}", planResult,
@@ -1447,13 +1452,13 @@ func (a *Agent) groupPromptFits(files []model.Diff) (fits bool) {
 	others := a.buildChangeFilesExceptGroup(files)
 	rule := a.resolveGroupSystemRule(files)
 	limit := llmloop.PromptTokenLimit(a.args.Template.MaxTokens)
-	if llmloop.CountMessagesTokens(a.buildMainTaskMessages(rule, others, diffs, "", "")) > limit {
+	if llmloop.CountMessagesTokens(a.buildMainTaskMessages(rule, others, diffs, "", "", "")) > limit {
 		return false
 	}
 	pt := a.args.Template.PlanTask
 	total, largest := diffsChurn(files)
 	return pt == nil || len(pt.Messages) == 0 || !a.args.Template.PlanRequired(len(files), total, largest) ||
-		llmloop.CountMessagesTokens(a.buildGroupPlanMessages(diffs, others, rule)) <= limit
+		llmloop.CountMessagesTokens(a.buildGroupPlanMessages(diffs, others, rule, "")) <= limit
 }
 
 // checkPromptBudget validates that the rendered messages fit within the token
@@ -1511,6 +1516,7 @@ func diffsChurn(diffs []model.Diff) (total, maxFile int64) {
 // class recorded at its trigger point. A completed review returns (true, nil, nil).
 func (a *Agent) executeGroupSubtask(ctx context.Context, g FileGroup) (bool, *subtaskStop, error) {
 	groupKey := fileGroupKey(g.Diffs)
+	ctx = reviewtask.WithReviewTargets(ctx, g.Diffs)
 	ctx, span := telemetry.StartSpan(ctx, "subtask.execute.group."+groupKey)
 	defer span.End()
 
@@ -1597,13 +1603,17 @@ func (a *Agent) executeGroupSubtask(ctx context.Context, g FileGroup) (bool, *su
 		}
 
 		confirmedText := buildConfirmedCommentsBlock(confirmed)
-		messages := a.buildMainTaskMessages(rule, changeFilesExcludingGroup, concatenatedDiffs, roundPlan, confirmedText)
+		messages := a.buildMainTaskMessages(rule, changeFilesExcludingGroup, concatenatedDiffs, roundPlan, confirmedText, g.related)
 
 		// The generated plan can be larger than the remaining context. Preserve
 		// the complete diff rather than dropping an otherwise reviewable group.
 		tokens := llmloop.CountMessagesTokens(messages)
+		if g.related != "" && tokens > llmloop.PromptTokenLimit(a.args.Template.MaxTokens) {
+			messages = a.buildMainTaskMessages(rule, changeFilesExcludingGroup, concatenatedDiffs, roundPlan, confirmedText, "")
+			tokens = llmloop.CountMessagesTokens(messages)
+		}
 		if roundPlan != "" && tokens > llmloop.PromptTokenLimit(a.args.Template.MaxTokens) {
-			messages = a.buildMainTaskMessages(rule, changeFilesExcludingGroup, concatenatedDiffs, "", confirmedText)
+			messages = a.buildMainTaskMessages(rule, changeFilesExcludingGroup, concatenatedDiffs, "", confirmedText, "")
 			tokens = llmloop.CountMessagesTokens(messages)
 			a.recordWarning("plan_omitted", groupKey, "plan guidance exceeded the prompt budget; continuing without it")
 		}
@@ -1871,12 +1881,13 @@ func (a *Agent) resolveGroupSystemRule(diffs []model.Diff) string {
 	return sb.String()
 }
 
-func (a *Agent) buildGroupPlanMessages(concatenatedDiffs, changeFiles, rule string) []llm.Message {
+func (a *Agent) buildGroupPlanMessages(concatenatedDiffs, changeFiles, rule, related string) []llm.Message {
 	pt := a.args.Template.PlanTask
 	replacer := strings.NewReplacer(
 		"{{current_system_date_time}}", a.currentDate,
 		"{{system_rule}}", rule,
 		"{{change_files}}", changeFiles,
+		"{{related_changes}}", related,
 		"{{diffs}}", concatenatedDiffs,
 		"{{requirement_background}}", a.args.Background,
 		"{{plan_tools}}", formatToolDefs(a.args.PlanToolDefs),
@@ -1894,9 +1905,14 @@ func (a *Agent) executeGroupPlanPhase(ctx context.Context, g FileGroup, concaten
 	defer span.End()
 	telemetry.SetAttr(span, "group.label", g.Label)
 
-	messages := a.buildGroupPlanMessages(concatenatedDiffs, changeFiles, rule)
+	messages := a.buildGroupPlanMessages(concatenatedDiffs, changeFiles, rule, g.related)
 	if limit := llmloop.PromptTokenLimit(a.args.Template.MaxTokens); limit > 0 && llmloop.CountMessagesTokens(messages) > limit {
-		return "", errors.New("plan prompt exceeded the configured token budget")
+		if g.related != "" {
+			messages = a.buildGroupPlanMessages(concatenatedDiffs, changeFiles, rule, "")
+		}
+		if g.related == "" || llmloop.CountMessagesTokens(messages) > limit {
+			return "", errors.New("plan prompt exceeded the configured token budget")
+		}
 	}
 
 	gk := fileGroupKey(g.Diffs)
@@ -2305,20 +2321,18 @@ func orderedToolParameters(raw json.RawMessage) ([]orderedToolParameter, bool) {
 	return params, true
 }
 
-// allDiffs exposes the reviewed diff set for cross-file comment re-filing.
-// It is read-only and safe to call from the per-group subtask goroutines: every
-// mutation of a.diffs (the selection Run applies) completes before dispatch
-// begins, so the slice is stable for the rest of the run.
-func (a *Agent) allDiffs() []model.Diff {
-	return a.diffs
-}
-
 // findDiff returns the Diff for the given file path, or nil if not found.
 func (a *Agent) findDiff(path string) *model.Diff {
+	// A renamed file can share its old path with another current target.
+	var renamed *model.Diff
 	for i := range a.diffs {
-		if a.diffs[i].NewPath == path || a.diffs[i].OldPath == path {
-			return &a.diffs[i]
+		d := &a.diffs[i]
+		if d.NewPath == path {
+			return d
+		}
+		if d.OldPath == path {
+			renamed = d
 		}
 	}
-	return nil
+	return renamed
 }

@@ -89,6 +89,8 @@ export const ko: TranslationKeys = {
   'benchmark.leaderboard': '순위표',
   'benchmark.edition': '평가 버전',
   'benchmark.latest': '최신',
+  'benchmark.judgeModel': '판정 모델:',
+  'benchmark.judgeDefaults': 'AACR-Bench 기본 프롬프트 및 매개변수 사용',
   'benchmark.bestScore': '최고 F1',
   'benchmark.title': '80명 이상의 시니어 엔지니어가 교차 검증',
   'benchmark.subtitle': '인기 오픈소스 저장소 50곳에서 선별한 실제 Pull Request 200건으로 구성한 실전 코드 리뷰 벤치마크입니다. 10개 프로그래밍 언어와 다양한 이슈 유형, 서로 다른 변경 규모를 포괄합니다.',

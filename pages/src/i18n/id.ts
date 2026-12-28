@@ -87,6 +87,8 @@ export const id: TranslationKeys = {
   'benchmark.leaderboard': 'Papan peringkat',
   'benchmark.edition': 'Edisi',
   'benchmark.latest': 'Terbaru',
+  'benchmark.judgeModel': 'Model penilai:',
+  'benchmark.judgeDefaults': 'Prompt dan parameter bawaan AACR-Bench',
   'benchmark.bestScore': 'F1 tertinggi',
   'benchmark.title': 'Divalidasi Silang oleh Lebih dari 80 Engineer Senior',
   'benchmark.subtitle': 'Benchmark peninjauan kode di dunia nyata yang mengambil sampel dari 50 repositori sumber terbuka populer, terdiri atas 200 pull request nyata, mencakup 10 bahasa pemrograman, beragam jenis masalah, dan berbagai ukuran perubahan kode.',

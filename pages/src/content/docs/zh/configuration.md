@@ -6,12 +6,12 @@ sidebar:
 
 配置文件默认为 `~/.opencodereview/config.json`。CLI 在持久卷上运行时，可将 `OCR_HOME` 设为挂载点的绝对路径（例如 `/data/ocr`）。让 `ocr config`、`ocr review` 和 `ocr viewer` 使用同一存储目录，viewer 就能读取保存的会话。自定义存储通过 CLI 使用。
 
-`ocr review`、`ocr scan` 和 `ocr viewer` 等原生命令支持通过 `OCR_HOME` 使用挂载存储。GitHub PR 辅助脚本要求 `OCR_HOME` 未设置或为空。需要自定义存储时，请直接运行 `ocr review`。
+`ocr review`、`ocr scan` 和 `ocr viewer` 等原生命令支持通过 `OCR_HOME` 使用挂载存储。GitHub PR 辅助脚本要求 `OCR_HOME` 未设置或为空。自定义存储下，`ocr review` 只评审本地改动或显式指定的修订，不接受 PR 编号。
 
 你有三种方式编辑配置：
 
 - **交互式 TUI** —— `ocr config provider` / `ocr config model`，带引导菜单。
-- **命令行** —— `ocr config set <key> <value>`，适合脚本与 CI。
+- **命令行** —— `ocr config set <key> <value>` 和 `ocr config unset <key>`，适合脚本与 CI。
 - **手动编辑（不推荐）** —— 该 JSON 文件（下次 `ocr config set` 写入时会重新格式化）。
 
 ## 配置模型
@@ -354,6 +354,34 @@ ocr config set custom_providers.my-gateway.retry_codes 403,400
 读取时，这些冗余状态码会被忽略。通过 `ocr config set` 设置时，OCR 还会输出
 警告，并且不会把这些状态码保存到配置中。所有 5xx 响应也已由 SDK 默认重试，
 因此不能加入 `retry_codes`。
+
+### 重试次数
+
+`max_retries` 限制每次 SDK 调用在首次请求之后的重试次数，不是整个评审任务的总上限。
+取值为 `0` 到 `10` 的整数，默认为 `5`。`0` 表示不重试，`1` 表示最多重试一次，
+即总共最多尝试两次。`retry_codes` 指定的状态码也受此上限约束。
+通过 ChatGPT 订阅发送的 Responses 请求始终不重试，不受此设置影响。
+
+可分别为旧版 LLM 端点、内置提供商或已配置的自定义提供商设置上限：
+
+```bash
+ocr config set llm.max_retries 1
+ocr config set providers.openai.max_retries 1
+ocr config set custom_providers.my-gateway.max_retries 1
+```
+
+要让重试上限重新跟随 OCR 的默认值，请删除已保存的字段，而不是将其设为 `5`。
+其他设置（包括已选模型）保持不变。无论是内置还是自定义提供商，都可以使用
+`providers` 前缀，避免在提供商名称含有点号时误删整个条目。
+
+```bash
+ocr config unset llm.max_retries
+ocr config unset providers.openai.max_retries
+ocr config unset providers.my-gateway.max_retries
+```
+
+同样的语法也适用于 `timeout_sec`、`retry_codes`、`extra_body` 和 `extra_headers`。
+对于对象和列表，命令会删除整个字段，而不是其中的某一项。
 
 ### 提示词上限
 

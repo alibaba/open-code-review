@@ -9,12 +9,12 @@ persistent volume, set `OCR_HOME` to its absolute mount path (for example, `/dat
 Use the same storage root for `ocr config`, `ocr review`, and `ocr viewer` so the viewer
 can read saved sessions. Custom storage is available through the CLI.
 
-Native commands such as `ocr review`, `ocr scan`, and `ocr viewer` support `OCR_HOME` for mounted storage. The GitHub PR helper requires `OCR_HOME` to be unset or empty. For custom storage, run `ocr review` directly.
+Native commands such as `ocr review`, `ocr scan`, and `ocr viewer` support `OCR_HOME` for mounted storage. The GitHub PR helper requires `OCR_HOME` to be unset or empty. With custom storage, `ocr review` reviews local changes or explicit revisions and takes no PR number.
 
 You have three ways to edit the config:
 
 - **Interactive TUI** — `ocr config provider` / `ocr config model`, with guided menus.
-- **Command line** — `ocr config set <key> <value>`, ideal for scripts and CI.
+- **Command line** — `ocr config set <key> <value>` and `ocr config unset <key>`, ideal for scripts and CI.
 - **Manual edit (not recommended)** — the JSON file directly (it gets reformatted on the next `ocr config set` write).
 
 ## Configuring a model
@@ -392,6 +392,37 @@ retried by the SDK. When read from the config file, these redundant codes are
 ignored. When supplied through `ocr config set`, OCR also prints a warning and
 omits them from the saved value. All 5xx responses are already retried by the
 SDK and cannot be added to `retry_codes`.
+
+### Retry attempts
+
+`max_retries` limits retries after the initial request for each SDK call, not
+for the entire review. Set an integer from `0` to `10` (default `5`). `0`
+disables retries; `1` allows one retry, or two attempts in total. The same
+limit applies to errors listed in `retry_codes`. Responses requests on a
+ChatGPT plan are never retried, regardless of this setting.
+
+Set the limit for the legacy LLM endpoint, a built-in provider, or an existing
+custom provider:
+
+```bash
+ocr config set llm.max_retries 1
+ocr config set providers.openai.max_retries 1
+ocr config set custom_providers.my-gateway.max_retries 1
+```
+
+To follow OCR's default retry limit again, remove the saved field instead of
+setting it to `5`. Other settings, including the selected model, stay in place.
+Use `providers` for either a built-in or a custom provider to avoid deleting a
+whole entry when provider names contain dots.
+
+```bash
+ocr config unset llm.max_retries
+ocr config unset providers.openai.max_retries
+ocr config unset providers.my-gateway.max_retries
+```
+
+The same syntax removes `timeout_sec`, `retry_codes`, `extra_body`, or
+`extra_headers`. For maps and lists, this removes the whole field.
 
 ### Prompt limit
 

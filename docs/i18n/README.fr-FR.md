@@ -57,6 +57,8 @@ Rendez-vous sur le [site officiel](https://open-codereview.ai) pour plus de dét
 
 Nous utilisons [AACR-Bench](https://open-codereview.ai/benchmark) pour évaluer la qualité des revues de code sur de vraies pull requests issues de projets open source dans plusieurs langages de programmation. Le jeu de données rassemble des commentaires de revue rédigés par des développeurs et d’autres générés par plusieurs modèles d’IA. Ces commentaires sont nettoyés quelle que soit leur origine. Des ingénieurs expérimentés vérifient les annotations des défauts de manière croisée.
 
+Pour AACR-Bench v2.1, nous utilisons **Claude Sonnet 5.5** comme modèle juge, avec le prompt et les paramètres par défaut fournis par AACR-Bench. Consultez le [classement](https://open-codereview.ai/benchmark) pour connaître les modalités d’évaluation de chaque version.
+
 <a href="https://huggingface.co/datasets/Alibaba-Aone/aacr-bench"><img src="https://huggingface.co/favicon.ico" alt="Hugging Face" width="20" height="20" /> Découvrez le jeu de données AACR-Bench sur Hugging Face</a>.
 
 | Système métrique | Ce qu'il mesure | Pourquoi est-ce important ? |

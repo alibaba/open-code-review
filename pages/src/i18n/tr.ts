@@ -73,6 +73,8 @@ export const tr: TranslationKeys = {
   "benchmark.leaderboard": "Sıralama",
   "benchmark.edition": "Sürüm",
   "benchmark.latest": "En yeni",
+  "benchmark.judgeModel": "Hakem model:",
+  "benchmark.judgeDefaults": "AACR-Bench’in varsayılan istemi ve parametreleri",
   "benchmark.bestScore": "En yüksek F1",
   "benchmark.title": "80'den fazla kıdemli mühendis tarafından çapraz doğrulandı",
   "benchmark.subtitle": "50 popüler açık kaynak deposundan seçilen 200 gerçek PR'ı içeren; 10 programlama dilini, çeşitli sorun türlerini ve farklı değişiklik boyutlarını kapsayan gerçek dünyaya dayalı kod inceleme karşılaştırması.",

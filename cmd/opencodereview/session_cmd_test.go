@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/alibaba/open-code-review/internal/model"
+	"github.com/alibaba/open-code-review/internal/scan"
 	"github.com/alibaba/open-code-review/internal/session"
 	"github.com/spf13/cobra"
 )
@@ -271,6 +272,33 @@ func TestRunSessionList_BranchFilterBeforeLimit(t *testing.T) {
 			}
 		}
 	})
+}
+
+func TestRunSessionList_BranchFilterIncludesScanSessions(t *testing.T) {
+	t.Setenv("OCR_HOME", t.TempDir())
+	repoDir := t.TempDir()
+	gitIn(t, repoDir, "init", "-b", "scan-feature")
+	gitIn(t, repoDir, "config", "commit.gpgsign", "false")
+	commitFile(t, repoDir, "main.go", "package main\n", "initial file")
+
+	a := scan.NewAgent(scan.Args{RepoDir: repoDir, Model: "test-model"})
+	if err := a.Session().Finalize(); err != nil {
+		t.Fatalf("finalize scan session: %v", err)
+	}
+	gitIn(t, repoDir, "switch", "-c", "another-branch")
+
+	out := captureStdout(t, func() {
+		if err := runSessionListCompat([]string{"--repo", repoDir, "--branch", "scan-feature", "--json"}); err != nil {
+			t.Fatalf("runSessionList: %v", err)
+		}
+	})
+	var sessions []session.Summary
+	if err := json.Unmarshal([]byte(out), &sessions); err != nil {
+		t.Fatalf("decode sessions: %v (output %q)", err, out)
+	}
+	if len(sessions) != 1 || sessions[0].SessionID != a.SessionID() || sessions[0].GitBranch != "scan-feature" {
+		t.Errorf("branch-filtered sessions = %s, want scan session %s on scan-feature", out, a.SessionID())
+	}
 }
 
 func TestRunSessionList_BranchFilterEmptyMessage(t *testing.T) {
@@ -711,6 +739,82 @@ func TestRunSessionCompare_TextShowsCounts(t *testing.T) {
 	}
 	if strings.Contains(got, "did not review") {
 		t.Errorf("unexpected not-reviewed line for a legacy session pair: %q", got)
+	}
+}
+
+func TestRunSessionCompare_UnfinishedRunDoesNotResolveFinding(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	repoDir := t.TempDir()
+	opts := session.SessionOptions{ReviewMode: session.ReviewModeCommit, DiffCommit: "abc123"}
+	before := newCompareSession(t, repoDir, opts, []model.LlmComment{{
+		Path: "a.go", StartLine: 7, EndLine: 7, Category: "bug", ExistingCode: "x := 1", Content: "still here",
+	}})
+	if err := before.Finalize(); err != nil {
+		t.Fatal(err)
+	}
+	after := newCompareSession(t, repoDir, opts, nil)
+	t.Cleanup(after.CloseUnfinished)
+	useCompareRepo(t, repoDir, true)
+
+	compare := func() session.CompareResult {
+		t.Helper()
+		out := captureStdout(t, func() {
+			if err := runSessionCompare(before.SessionID, after.SessionID); err != nil {
+				t.Fatal(err)
+			}
+		})
+		var result session.CompareResult
+		if err := json.Unmarshal([]byte(out), &result); err != nil {
+			t.Fatal(err)
+		}
+		return result
+	}
+
+	unfinished := compare()
+	if len(unfinished.Resolved) != 0 || len(unfinished.NotReviewed) != 1 || unfinished.NotReviewed[0].Path != "a.go" {
+		t.Fatalf("unfinished comparison = %+v", unfinished)
+	}
+	after.SetFinalManifest(&session.RunManifest{
+		SchemaVersion: session.ManifestSchemaVersion,
+		Coverage:      session.Coverage{Completed: []session.CoverageItem{{Path: "a.go"}}},
+	})
+	if err := after.Finalize(); err != nil {
+		t.Fatal(err)
+	}
+	completed := compare()
+	if len(completed.Resolved) != 1 || len(completed.NotReviewed) != 0 {
+		t.Fatalf("completed comparison = %+v", completed)
+	}
+}
+
+func TestRunSessionCompare_LegacyCompletedRunResolvesUnmatchedFinding(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	repoDir := t.TempDir()
+	opts := session.SessionOptions{ReviewMode: session.ReviewModeCommit, DiffCommit: "abc123"}
+
+	before := newCompareSession(t, repoDir, opts, []model.LlmComment{{
+		Path: "a.go", StartLine: 7, EndLine: 7, Category: "bug", ExistingCode: "x := 1", Content: "gone",
+	}})
+	if err := before.Finalize(); err != nil {
+		t.Fatal(err)
+	}
+	after := newCompareSession(t, repoDir, opts, nil)
+	if err := after.Finalize(); err != nil {
+		t.Fatal(err)
+	}
+	useCompareRepo(t, repoDir, true)
+
+	out := captureStdout(t, func() {
+		if err := runSessionCompare(before.SessionID, after.SessionID); err != nil {
+			t.Fatal(err)
+		}
+	})
+	var result session.CompareResult
+	if err := json.Unmarshal([]byte(out), &result); err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Resolved) != 1 || result.Resolved[0].Path != "a.go" || len(result.NotReviewed) != 0 {
+		t.Fatalf("legacy comparison = %+v, want one resolved finding", result)
 	}
 }
 

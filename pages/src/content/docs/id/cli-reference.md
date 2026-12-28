@@ -73,7 +73,7 @@ ocr review --commit HEAD | gh issue comment 123 --body-file -
 | `ocr scan` | `ocr s` | Memindai isi berkas secara utuh tanpa memerlukan diff Git. |
 | `ocr rules check <file>` | — | Menampilkan aturan yang berlaku untuk path berkas tertentu dan sumber aturan tersebut. |
 | `ocr config set <key> <value>` | — | Menyimpan nilai konfigurasi ke `~/.opencodereview/config.json`. |
-| `ocr config unset custom_providers.<name>` | — | Menghapus penyedia kustom. Jika penyedia sedang aktif, `provider` dan `model` aktif juga dikosongkan. |
+| `ocr config unset <key>` | — | Menghapus nilai pengaturan yang tersimpan, penyedia kustom, atau server MCP. |
 | `ocr config provider` | — | Menampilkan TUI interaktif untuk menyiapkan penyedia. |
 | `ocr config model` | — | Menampilkan TUI interaktif untuk memilih model. |
 | `ocr llm test` | — | Mengirim permintaan chat singkat untuk memeriksa endpoint yang dikonfigurasi. |
@@ -742,12 +742,16 @@ ocr config model                           Interactive model selection
   menerima `low` / `medium` / `high` dan mengatur kedalaman peninjauan
   default untuk setiap proses. `--effort` dapat menggantinya saat perintah
   dijalankan.
-- **`unset`** — Menghapus kunci yang tersimpan. Kunci yang didukung adalah
-  `provider`, `max_tokens`, `effort`, `custom_providers.<name>`, dan
-  `mcp_servers.<name>`. Menghapus `effort` memulihkan preset default
-  `medium`. Jika penyedia yang dihapus sedang aktif, `provider` dan
-  `model` dikosongkan (jalankan `ocr config provider` untuk memilih
-  penggantinya).
+- **`unset`** — `ocr config unset provider` mengosongkan `provider` yang aktif dan `model`
+  di tingkat teratas. Anda juga dapat mengatur ulang `max_tokens` atau `effort`
+  (nilai bawaan `medium`), atau menghapus entri `custom_providers.<name>` atau
+  `mcp_servers.<name>`. Jika penyedia kustom yang aktif dihapus, pilihan penyedia
+  dan model juga dikosongkan. Untuk menghapus satu pengaturan permintaan saja,
+  gunakan `llm.<field>` atau `providers.<name>.<field>`. Bidang yang didukung
+  adalah `timeout_sec`, `max_retries`, `retry_codes`, `extra_body`, dan `extra_headers`.
+  Awalan `providers` berlaku untuk penyedia bawaan maupun kustom. Anda juga dapat
+  menggunakan `custom_providers.<name>.<field>`, tetapi jika `<name>.<field>` sama
+  persis dengan nama penyedia kustom, seluruh entri penyedia tersebut akan dihapus.
 - **`provider`** — Menampilkan TUI interaktif untuk menyiapkan penyedia
   (tanpa argumen tambahan. Gunakan `ocr config set provider <name>`
   untuk penyiapan noninteraktif).

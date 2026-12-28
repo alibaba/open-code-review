@@ -128,6 +128,12 @@ func (a *Agent) ProjectSummary() string { return a.projectSummary }
 // NewAgent creates a scan Agent from the given args. The Session is
 // auto-created (review_mode = full_scan) when not supplied.
 func NewAgent(args Args) *Agent {
+	return NewAgentWithContext(context.Background(), args)
+}
+
+// NewAgentWithContext is NewAgent with a caller context that bounds the
+// session branch lookup.
+func NewAgentWithContext(ctx context.Context, args Args) *Agent {
 	if args.Tools == nil {
 		args.Tools = tool.NewRegistry()
 	}
@@ -135,7 +141,8 @@ func NewAgent(args Args) *Agent {
 		args.CommentCollector = tool.NewCommentCollector()
 	}
 	if args.Session == nil {
-		args.Session = session.New(args.RepoDir, "", args.Model, session.SessionOptions{
+		gitBranch := args.GitRunner.CurrentBranch(ctx, args.RepoDir)
+		args.Session = session.New(args.RepoDir, gitBranch, args.Model, session.SessionOptions{
 			ReviewMode:  session.ReviewModeFullScan,
 			ScanPaths:   args.Paths,
 			ResumedFrom: resumedFromSession(args.Resume),
@@ -316,6 +323,7 @@ func resumedFromSession(resume *session.ResumeState) string {
 // Run executes the full-scan pipeline: enumerate → filter → token-filter →
 // dispatch one subtask per file → collect comments.
 func (a *Agent) Run(ctx context.Context) ([]model.LlmComment, error) {
+	defer a.session.CloseUnfinished()
 	if len(a.args.Template.MainTask.Messages) == 0 {
 		return nil, fmt.Errorf("scan template MAIN_TASK is missing or empty")
 	}

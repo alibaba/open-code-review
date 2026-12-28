@@ -57,6 +57,8 @@ Visite o [site oficial](https://open-codereview.ai) para mais detalhes.
 
 Usamos o [AACR-Bench](https://open-codereview.ai/benchmark) para avaliar a qualidade da revisão de código em pull requests reais de projetos de código aberto em várias linguagens de programação. O conjunto de dados reúne comentários de revisão escritos por desenvolvedores e comentários gerados por diferentes modelos de IA. Os comentários de ambas as fontes passam por uma etapa de limpeza, e engenheiros seniores fazem a validação cruzada das anotações de defeitos.
 
+No AACR-Bench v2.1, usamos **Claude Sonnet 5.5** como modelo avaliador, com o prompt e os parâmetros padrão fornecidos pelo AACR-Bench. Consulte a [classificação](https://open-codereview.ai/benchmark) para ver os detalhes da avaliação de cada versão.
+
 <a href="https://huggingface.co/datasets/Alibaba-Aone/aacr-bench"><img src="https://huggingface.co/favicon.ico" alt="Hugging Face" width="20" height="20" /> Explore o conjunto de dados AACR-Bench no Hugging Face</a>.
 
 | Métrica | O que mede | Por que importa |

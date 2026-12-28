@@ -57,6 +57,8 @@ Ayrıntılar için [resmî web sitesini](https://open-codereview.ai) ziyaret edi
 
 Kod incelemelerinin kalitesini [AACR-Bench](https://open-codereview.ai/benchmark) ile değerlendiriyoruz. Bu kıyaslama, çeşitli programlama dillerinde yazılmış açık kaynak projelerindeki gerçek pull request’leri temel alır. Veri kümesi, geliştiricilerin yazdığı inceleme yorumlarıyla farklı yapay zekâ modellerinin ürettiği yorumları bir araya getirir. Her iki kaynaktan gelen yorumlar temizlenir; kıdemli mühendisler ise hata etiketlerini çapraz kontrolden geçirir.
 
+AACR-Bench v2.1 için hakem model olarak **Claude Sonnet 5.5** kullanıyoruz. İstem ve parametreler için AACR-Bench’in varsayılan ayarlarını kullanıyoruz. Her sürümün değerlendirme ayrıntıları için [sıralama tablosuna](https://open-codereview.ai/benchmark) bakın.
+
 <a href="https://huggingface.co/datasets/Alibaba-Aone/aacr-bench"><img src="https://huggingface.co/favicon.ico" alt="Hugging Face" width="20" height="20" /> Hugging Face üzerinde AACR-Bench veri kümesini inceleyin</a>.
 
 | Ölçüt | Neyi ölçer? | Neden önemli? |

@@ -71,7 +71,7 @@ ocr review --commit HEAD | gh issue comment 123 --body-file -
 | `ocr scan`                                 | `ocr s`                                              | Git diff 없이 파일 전체를 스캔합니다.                                                 |
 | `ocr rules check <file>`                   | —                                                    | 주어진 파일 경로에 어떤 규칙이 적용되는지, 그 규칙이 어디서 왔는지 보여줍니다.        |
 | `ocr config set <key> <value>`             | —                                                    | 설정값을 `~/.opencodereview/config.json`에 저장합니다.                                |
-| `ocr config unset custom_providers.<name>` | —                                                    | 커스텀 프로바이더를 삭제합니다(활성 상태였다면 `provider`/`model`도 함께 지웁니다).   |
+| `ocr config unset <key>`                   | —                                                    | 저장된 설정값을 지우거나 커스텀 프로바이더 또는 MCP 서버를 삭제합니다.                |
 | `ocr config provider`                      | —                                                    | 대화형 프로바이더 설정 TUI입니다.                                                     |
 | `ocr config model`                         | —                                                    | 대화형 모델 선택 TUI입니다.                                                           |
 | `ocr llm test`                             | —                                                    | 설정된 엔드포인트를 확인하려고 작은 채팅 요청을 보냅니다.                             |
@@ -613,10 +613,14 @@ ocr config model                           Interactive model selection
 - **`set`** — 설정값 하나를 대화 없이 기록합니다. `effort`는 `low` / `medium` /
   `high`를 받아 모든 실행의 기본 리뷰 강도를 정하며, `--effort`가 실행 단위로 이를
   덮어씁니다.
-- **`unset`** — 저장된 키를 지웁니다. `provider`, `max_tokens`, `effort`,
-  `custom_providers.<name>`, `mcp_servers.<name>`을 지원합니다. `effort`를 지우면
-  기본값인 `medium` 프리셋으로 돌아갑니다. 지운 프로바이더가 활성 상태였다면
-  `provider`와 `model`도 함께 지워지므로, `ocr config provider`로 새로 고르세요.
+- **`unset`** — `ocr config unset provider`는 현재 선택한 `provider`와 최상위 `model`을 지웁니다.
+  `max_tokens`나 `effort`(기본값 `medium`)를 초기화하거나 `custom_providers.<name>` 또는
+  `mcp_servers.<name>` 항목을 삭제할 수도 있습니다. 활성 커스텀 프로바이더를 삭제하면
+  프로바이더와 모델 선택도 해제됩니다. 요청 설정 하나만 지우려면 `llm.<field>` 또는
+  `providers.<name>.<field>`를 사용하세요. 지원하는 필드는 `timeout_sec`, `max_retries`,
+  `retry_codes`, `extra_body`, `extra_headers`입니다. `providers`는 내장 프로바이더와
+  커스텀 프로바이더 모두에 사용할 수 있습니다. `custom_providers.<name>.<field>`도 사용할 수
+  있지만, `<name>.<field>`가 커스텀 프로바이더 이름과 정확히 일치하면 해당 항목 전체가 삭제됩니다.
 - **`provider`** — 대화형 프로바이더 설정 TUI를 띄웁니다(추가 인자 없음. 대화 없이
   설정하려면 `ocr config set provider <name>`을 쓰세요).
 - **`model`** — 대화형 모델 선택 TUI를 띄웁니다(추가 인자 없음. 대화 없이 설정하려면

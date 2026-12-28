@@ -70,7 +70,7 @@ ocr review --commit HEAD | gh issue comment 123 --body-file -
 | `ocr scan`                             | `ocr s`                                              | 无需 Git diff，扫描完整文件。                                                                                   |
 | `ocr rules check <file>`               | —                                                    | 显示某文件路径适用哪条规则及其来源。                                                                            |
 | `ocr config set <key> <value>`         | —                                                    | 将一个配置值持久化到 `~/.opencodereview/config.json`。                                                          |
-| `ocr config unset <key>`               | —                                                    | 清除一个已保存的配置值（`provider`、`max_tokens`、`effort`、`custom_providers.<name>`、`mcp_servers.<name>`）。 |
+| `ocr config unset <key>`               | —                                                    | 清除已保存的配置值，或删除自定义 provider 或 MCP 服务器。                                                       |
 | `ocr config provider`                  | —                                                    | 交互式 provider 配置 TUI。                                                                                      |
 | `ocr config model`                     | —                                                    | 交互式 model 选择 TUI。                                                                                         |
 | `ocr llm test`                         | —                                                    | 发送一条简短 chat 请求以验证配置的端点。                                                                        |
@@ -586,11 +586,13 @@ ocr config model                           Interactive model selection
 
 - **`set`**——非交互式写入单个配置值（如
   `ocr config set effort high`）。
-- **`unset`**——清除一个已保存的配置值。支持 `provider`、`max_tokens`、
-  `effort`、`custom_providers.<name>` 和 `mcp_servers.<name>`。删除当前启用的
-  自定义 provider 时，`provider` 和 `model` 一并被清空（运行
-  `ocr config provider` 重新选择）；`ocr config unset effort` 会回到默认的
-  `medium` 档位。
+- **`unset`**——`ocr config unset provider` 会清除当前选中的 `provider` 和顶层的 `model`。
+  该命令还可以重置 `max_tokens` 或 `effort`（默认 `medium`），以及删除 `custom_providers.<name>`
+  或 `mcp_servers.<name>` 条目。删除当前启用的自定义 provider 时，也会清空 `provider` 和顶层的 `model`。
+  要单独清除某项请求设置，请使用 `llm.<field>` 或 `providers.<name>.<field>`。
+  支持的字段有 `timeout_sec`、`max_retries`、`retry_codes`、`extra_body` 和 `extra_headers`。
+  `providers` 适用于内置和自定义 provider。也可以使用 `custom_providers.<name>.<field>`，
+  但如果 `<name>.<field>` 本身就是某个自定义 provider 的完整名称，则会删除整个条目。
 - **`provider`**——启动交互式 provider 配置 TUI（无额外参数；非交互式请用
   `ocr config set provider <name>`）。
 - **`model`**——启动交互式 model 选择 TUI（无额外参数；非交互式请用

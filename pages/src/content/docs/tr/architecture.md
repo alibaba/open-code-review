@@ -14,7 +14,7 @@ flowchart TD
     B["<b>başlatma</b><br/><span style='font-size:0.85em'>LLM uç noktasını çözümle (ayar → ortam → rc dosyaları)<br/>Şablonu, araç kaydını ve sistem kurallarını yükle</span>"]
     C["<b>fark sağlayıcısı</b><br/><span style='font-size:0.85em'>git diff / ls-files / show — []model.Diff üret<br/>Kipler: Çalışma alanı · Commit · Aralık</span>"]
     D["<b>filtre ve kurallar</b><br/><span style='font-size:0.85em'>6 aşamalı filtre (selection.go) — ikili dosyaları, gizli dosya yollarını,<br/>dışlanan yolları ve desteklenmeyen uzantıları ele. Dosya kuralını seç.</span>"]
-    D2["<b>Anlamsal dosya gruplama</b><br/><span style='font-size:0.85em'>Yerel gruplama veya fark ipuçlarıyla tek LLM isteği<br/>Grup başına en fazla 10 dosya</span>"]
+    D2["<b>Anlamsal dosya gruplama</b><br/><span style='font-size:0.85em'>Gerektiğinde LLM önerileriyle yerel gruplama<br/>Grup başına en fazla 10 dosya</span>"]
     E["<b>alt görev dağıtımı</b><br/><span style='font-size:0.85em'>Grupları paralel çalıştır (concurrency=N):<br/>Plan (isteğe bağlı) → Ana döngü × turlar → Yorumlar</span>"]
     F["<b>çıktı yazıcısı</b><br/><span style='font-size:0.85em'>Senkron satır belirleme ve yorum filtresi;<br/>--format / --audience seçimine göre metin veya JSON.</span>"]
 
@@ -70,7 +70,13 @@ Token harcamadan tüm filtre sonucunu görmek için `ocr review --preview` çal�
 
 OCR varsayılan olarak 2–3 dosyayı yerel olarak gruplar. Eklenen ve silinen satırların toplamı 200’den azsa dosyalar genellikle birlikte incelenir. 200 satır ve üzerinde güçlü bağı olan dosyalar birlikte, diğerleri ayrı ayrı incelenir. En az 4 dosya varsa ve gruplama belirsizse `GROUPING_TASK` numaralı dosya listesinin tamamını ve isteğe bağlı değişiklik ipuçlarını tek istekte gönderebilir. Yama metni gönderilmez.
 
-Model `submit_review_groups` aracını bir kez çağırır. Hata olursa yerel gruplar kullanılır. Her dosya yalnızca bir gruba aittir. `groupingAnalysis.validate` öneriyi yalnızca 10 dosya sınırı veya tahmini istem bütçesi aşılırsa böler.
+Model, birbiriyle ilişkili dosya kümelerini önermek için `submit_review_groups` aracını bir kez çağırır. Son grupları OCR yerel olarak belirler. Örneğin, iki ayrı öneride aynı API tanımı, bu API'yi çağıran farklı dosyalarla eşleştirilebilir. Bir dosya çifti birden fazla öneride yer alsa bile yalnızca bir kez sayılır. İstek başarısız olursa OCR aynı algoritmayı model önerileri olmadan çalıştırır.
+
+Gruplama belirsizse OCR önce kaynak ve test dosyaları ile başlık ve uygulama dosyalarını eşleştirir. Ardından doğrudan başvuruları ve değişen bildirimlerle çağrılar arasındaki olası ilişkileri değerlendirir. İki grubun birleşebilmesi için her gruptan birer dosya alınarak oluşturulan her çiftin doğrudan ilişkili olduğuna dair kanıt bulunmalı veya iki dosya aynı öneride yer almalıdır. Aynı API'yi çağıran iki dosyanın birlikte incelenmesi gerekmez.
+
+Her iki grupta da değişen satır sayısı ayrı ayrı `GROUPING_BUNDLE_LINE_THRESHOLD` değerine (varsayılan 200 satır) ulaşırsa yerel olarak saptanan en az bir doğrudan ilişki de gerekir. `groupingAnalysis.validate`, grup başına 10 dosya sınırını ve şablon doldurulduktan sonra istemin token bütçesine uyup uymadığını denetler.
+
+Her dosyanın incelemesinden tek bir grup sorumludur. OCR, gruplar arasında yerel olarak saptadığı ilişkilere dayanarak diğer gruplardan en fazla iki dosyayı salt okunur bağlam olarak ekleyebilir. Bu bölüm hem 800 token ile hem de istem bütçesinin %10'u ile sınırlıdır. Yama çok büyükse farkın bir parçası yerine yalnızca dosya yolu verilir. Bütçe yetmezse planlama ve ana inceleme aşamalarında plan yönergelerini kaldırmadan veya incelemeyi atlamadan önce bu bölüm çıkarılır. `code_comment` ile yorum gönderme ve yorumları başka dosyalara taşıma işlemleri yalnızca grubun sorumlu olduğu dosyalarla sınırlıdır.
 
 ## Grup başına alt görev: planlama ve ana döngü {#per-group-subtask-plan-main}
 
@@ -188,7 +194,7 @@ Bu kontrol, çok büyük farkları (otomatik üretilmiş kilit dosyaları, binle
 
 | Anahtar | Amaç |
 | --- | --- |
-| `GROUPING_TASK` | Değişen dosyaları anlamsal gruplara ayırır. |
+| `GROUPING_TASK` | Değişen dosyalar arasında olası ilişkiler önerir. |
 | `PLAN_TASK` | Planlama aşamasında kontrol listesi üretir. |
 | `MAIN_TASK` | Ana inceleme döngüsünde `code_comment` çağrıları üretir. |
 | `MEMORY_COMPRESSION_TASK` | Sıkıştırılacak bölgeyi özetler. |
@@ -201,6 +207,7 @@ Her istem, şablon dizinindeki `.md` dosyalarını gösteren `{role, prompt_file
 | --- | --- |
 | `{{system_rule}}` | Dört katmandan çözümlenen, grubun dosyaları için birleştirilen kural metinleri. |
 | `{{change_files}}` | PR'da bu grubun dışındaki tüm değişen dosyaların durumu ve yolu. |
+| `{{related_changes}}` | Diğer gruplardan gelen, inceleme kapsamı dışındaki isteğe bağlı salt okunur bağlam. |
 | `{{diffs}}` | Dosya başına bir XML öğesiyle grubun farkları. |
 | `{{plan_guidance}}` | Planlama çıktısı; plan atlandığında veya 2. ve sonraki turlarda kaldırılır. |
 | `{{confirmed_comments}}` | Önceki turlarda doğrulanan bulgular; ilk turda boştur. |
@@ -238,7 +245,7 @@ Bazı kararlar bilinçli olarak elle verilir:
 
 - **Uç nokta keşfinde yedek seçim yapılmaz.** Yapılandırma, ortam değişkenleri ve rc dosyalarından eksiksiz `(URL, token, model)` üçlüsü bulunamazsa OCR tahmin etmek yerine sıfırdan farklı kodla çıkar.
 - **Alt ajan hataları yalıtılır; yeniden denenmez.** Başarısız grup uyarı üretirken diğerleri devam eder. Yeniden denemeler ajanda değil, onu çalıştıran CI akışında yönetilir.
-- **Dosyalar arası değerlendirme grupla sınırlıdır.** Aynı anlamsal gruptaki dosyalar ortak LLM konuşmasını paylaşır. Diğer gruplara yalnızca `file_read_diff` / `code_search` araçlarıyla erişilir; ortak bağlam paylaşılmaz. Bu dosyalar yorum hedefi olamaz: `main_task`, bağlam araçlarını yalnızca anlamak için kullanmayı ve verilen farkların dışında ortaya çıkan sorunları dikkate almamayı söyler.
+- **Yorumlar gruptaki dosyalarla sınırlıdır.** Aynı gruptaki dosyalar tek bir LLM konuşmasını paylaşır. Ajan, diğer gruplardan gelen salt okunur bağlamı kullanabilir veya `file_read_diff` ve `code_search` ile dosyalara bakabilir. Bunların hiçbiri grubun yorum yapabileceği dosyaların kapsamını genişletmez.
 
 Bu tercihler, grup başına akışın belirli kurallarla yürütülmesini ve maliyetin öngörülebilir kalmasını sağlar.
 
