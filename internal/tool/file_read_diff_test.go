@@ -146,6 +146,19 @@ func TestFileReadDiffDistinguishesHeadersFromHunkContent(t *testing.T) {
 	}
 }
 
+func TestFileReadDiffPreservesTypeChangeHeaders(test *testing.T) {
+	path := strings.Repeat("path/", 500) + "file.go"
+	header := "diff --git a/" + path + " b/" + path + "\n"
+	patch := header + "deleted file mode 120000\n--- a/" + path + "\n+++ /dev/null\n" +
+		"@@ -1 +0,0 @@\n-target.go\n\\ No newline at end of file\n" +
+		header + "new file mode 100644\n--- /dev/null\n+++ b/" + path + "\n@@ -0,0 +1 @@\n+package main"
+	provider := NewFileReadDiff(NewDiffMap(map[string]string{path: patch}))
+	got, truncated := provider.Render(map[string]any{"path_array": []any{path}})
+	if truncated || got != "==== FILE: "+path+" ====\n"+patch+"\n" {
+		test.Fatal("expected both file headers of the type change to remain intact without truncation")
+	}
+}
+
 func TestFileReadDiffProvider_Tool(t *testing.T) {
 	p := NewFileReadDiff(NewDiffMap(nil))
 	if p.Tool() != FileReadDiff {

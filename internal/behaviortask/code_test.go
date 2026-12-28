@@ -42,6 +42,7 @@ func TestDiffObservationReportsOnlyActualExcerpts(test *testing.T) {
 			test.Fatal(err)
 		}
 		if observation.Truncated != sample.truncated || observation.Continuation != sample.hint ||
+			strings.Contains(observation.ReturnedContent, tool.DiffExcerptHint) ||
 			strings.Contains(observation.ReturnedContent, "[line truncated,") != sample.truncated ||
 			!strings.Contains(observation.ReturnedContent, "deleted workflow") {
 			test.Fatalf("unexpected diff observation: %+v", observation)

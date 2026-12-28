@@ -68,7 +68,10 @@ func (p *FileReadDiffProvider) SetDiffMap(dm DiffMap) {
 func (p *FileReadDiffProvider) Tool() Tool { return FileReadDiff }
 
 func (p *FileReadDiffProvider) Execute(_ context.Context, args map[string]any) (string, error) {
-	content, _ := p.Render(args)
+	content, truncated := p.Render(args)
+	if truncated {
+		content += "\nNote: " + DiffExcerptHint + "\n"
+	}
 	return content, nil
 }
 
@@ -111,18 +114,18 @@ func (p *FileReadDiffProvider) Render(args map[string]any) (content string, trun
 	if sb.Len() == 0 {
 		return "Error: diff not found for the requested paths", false
 	}
-	if truncated {
-		fmt.Fprintln(&sb, "\nNote:", DiffExcerptHint)
-	}
 	return sb.String(), truncated
 }
 
 func writeDiffLines(output *strings.Builder, patch string) bool {
 	inHunk, truncated := false, false
 	for line := range strings.SplitSeq(patch, "\n") {
-		if strings.HasPrefix(line, "@@") {
+		switch {
+		case strings.HasPrefix(line, "diff --git "):
+			inHunk = false
+		case strings.HasPrefix(line, "@@"):
 			inHunk = true
-		} else if inHunk && len(line) > 0 && strings.IndexByte("+- ", line[0]) >= 0 {
+		case inHunk && len(line) > 0 && strings.IndexByte("+- ", line[0]) >= 0:
 			if excerpt, cut := capFileReadLine(line[1:]); cut {
 				output.WriteByte(line[0])
 				line = excerpt
