@@ -1773,11 +1773,18 @@ func buildConcatenatedDiffs(diffs []model.Diff) string {
 	return sb.String()
 }
 
-// formatDiffEntry renders one changed file as STATUS   path (+N/-M). It is the
-// shared shape for both the grouping file list and the other-changed-files
-// block, so every prompt that enumerates files presents them identically.
+func summaryPath(path string) string {
+	if strings.ContainsAny(path, "\r\n") {
+		return strconv.Quote(path)
+	}
+	return path
+}
+
+// formatDiffEntry keeps the grouping list and the other-changed-files block
+// consistent, with one line per file.
 func formatDiffEntry(d model.Diff) string {
 	status := "MODIFIED"
+	path := summaryPath(effectivePath(d))
 	switch {
 	case d.IsNew:
 		status = "ADDED"
@@ -1785,8 +1792,15 @@ func formatDiffEntry(d model.Diff) string {
 		status = "DELETED"
 	case d.IsRenamed:
 		status = "RENAMED"
+		if d.OldPath != "" && d.NewPath != "" {
+			path = summaryPath(d.OldPath) + " -> " + path
+		}
 	}
-	return fmt.Sprintf("%s   %s (+%d/-%d)", status, effectivePath(d), d.Insertions, d.Deletions)
+	entry := fmt.Sprintf("%s   %s (+%d/-%d)", status, path, d.Insertions, d.Deletions)
+	if d.OldMode != "" && d.NewMode != "" && d.OldMode != d.NewMode {
+		entry += " [mode: " + d.OldMode + " -> " + d.NewMode + "]"
+	}
+	return entry
 }
 
 // buildChangeFilesExceptGroup returns a formatted list of changed files excluding all group members.
