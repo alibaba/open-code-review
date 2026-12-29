@@ -21,9 +21,7 @@ copilot plugin install alibaba/open-code-review:plugins/open-code-review
 Устанавливаются навыки `open-code-review` и `open-code-review-delegate`.
 Удалить плагин можно командой `copilot plugin uninstall open-code-review`.
 
-Установщик Copilot CLI сейчас предупреждает, что прямая установка плагинов
-(repo/path/URL) устарела в пользу установки через marketplace; запись в marketplace
-может позже сделать `plugin@open-code-review` рекомендуемой формой.
+Если Copilot предупреждает, что прямая установка плагина устарела, можно [установить навыки отдельно](../agent-skill/).
 
 ## Использование
 

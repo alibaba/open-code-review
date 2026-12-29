@@ -2,15 +2,13 @@
 title: ACP
 ---
 
-**Experimental feature:** The ACP adapter is currently unstable and is only supported when compiled locally from source. Update the source and rebuild when upgrading.
+**Experimental:** Build the ACP adapter locally from source, separately from the OCR CLI.
 
 ## Prerequisites {#prerequisites}
 
 - Install the [OCR CLI](../../installation/), configure the [review model](../../configuration/), and check the connection with `ocr llm test`.
-- Prepare a source checkout containing `acp/`, Git, and Go 1.26.10+ to build the adapter. Building the OCR CLI from source requires Go 1.26.10+.
+- To build the adapter, you need a checkout containing `acp/`, Git and Go 1.26.10+.
 - Use a client that supports ACP v1 stdio and custom agent launch commands.
-
-The adapter and OCR CLI are built separately. The instructions below use a local build.
 
 ## Build and connect your client {#build-and-connect-your-client}
 
@@ -62,7 +60,7 @@ The adapter accepts only the documented CLI options:
 - Review: `--commit`, `--from`, `--to`, `--effort`, `--no-filter`, `--background`, `--background-file`.
 - Scan: `--path`, `--batch`, `--no-plan`, `--no-dedup`, `--no-summary`, `--background`.
 
-`/review` does not support `--staged`. Conversation commands also reject output options such as `--format` and `--audience`, and override options such as `--repo`, `--model`, and `--provider`. Configure the review model through OCR itself.
+By default, `/review` covers all workspace changes. You cannot limit it to staged changes. The adapter controls output (`--format`, `--audience`) and the working directory (`--repo`). Configure `--model` and `--provider` through OCR, not in the conversation.
 
 ## Read results and cancel work {#read-results-and-cancel-work}
 
@@ -109,7 +107,7 @@ You may also provide a complete URL ending in `/chat/completions` or `/v1/messag
 | `OCR_ACP_PARSER_BASE_URL` | `--parser-base-url` | Optional API base URL override |
 | `OCR_ACP_PARSER_API_KEY` | None | Parser model key, supplied only through the environment |
 
-The supported parser protocols are `openai` and `anthropic`; `openai-responses` and `anthropic-bedrock` are not supported.
+Startup flags override the corresponding environment variables. The parser uses its own settings, not the OCR configuration or `OCR_LLM_*`. It supports `openai` and `anthropic` only.
 
 Anthropic parser requests explicitly disable Thinking so that the required `submit_intent` tool call works. This does not change Thinking settings for the OCR review model.
 
@@ -134,13 +132,12 @@ The phrase “latest checked-out commit” maps to `/review --commit HEAD`. A se
 | Natural-language parsing times out | Parsing has a separate 15-second default limit and OCR has not started yet. Use the diagnostic request phase, HTTP status, and provider response to locate the cause; increasing `--turn-timeout` does not extend the parser limit. Retry or use `/review` and `/scan` to bypass parsing. |
 | Review fails or returns partial results | Expand the OCR review/scan details for diagnostics and read the final failure message. Check OCR model configuration and provider availability. |
 | A task takes too long | Cancel it, inspect progress details, or set a whole-turn timeout. For review, `--effort low` reduces the number of rounds. |
-| Rebuilding still shows old behavior | Check the configured binary path and start a new OpenCodeReview conversation. Restart the Agent or client if it reuses an old process. |
 
 For connection errors, inspect the client's ACP logs and the adapter's stderr diagnostics. Remove keys and private source code before sharing logs.
 
 ## Upgrade and support boundaries {#upgrade-and-support-boundaries}
 
-After updating the source, run `make -C acp build` again and start a new OpenCodeReview conversation. Running processes and old messages do not load the update. Session restoration is not supported; a new conversation does not retain an earlier clarification request.
+After updating the source, run `make -C acp build` and start a new conversation. If the client reuses a running process, check the binary path and restart the client. Sessions cannot be resumed.
 
 The adapter currently uses local stdio transport. HTTP, multiple workspace roots, automatic file edits, and image or audio requests are not supported. Other ACP clients require separate compatibility checks; passing protocol tests does not verify every client's interface behavior.
 

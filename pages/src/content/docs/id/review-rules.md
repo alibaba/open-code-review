@@ -45,11 +45,12 @@ Gunakan `exclude` untuk melewati berkas. `include` bukan daftar izin: dapat mena
 | **`secret_exclude`** | Tidak perlu tindakan. Path kredensial seperti `.env`, `id_rsa`, dan `.netrc` selalu dikecualikan, sekalipun disertakan secara eksplisit. |
 | **`user_exclude`** | Hapus pola dari daftar `exclude` Anda. |
 | **`unsupported_ext`** | Tambahkan ekstensi ke daftar `include` agar berkas lolos pemeriksaan daftar izin. |
-| **`default_path`** | Tambahkan berkas ke `include` untuk mengesampingkan pola bawaan yang mengecualikan berkas tes. |
-| **`provider_directory`** | Tidak perlu tindakan. Direktori dependensi seperti `vendor/` dan `node_modules/` selalu dikecualikan, sekalipun disertakan secara eksplisit. |
+| **`default_path`** | Berkas cocok dengan pola pengecualian bawaan, seperti pengujian atau kode hasil generator. Tambahkan jalurnya ke `include`. |
+| **`provider_directory`** | Direktori seperti `vendor/` dan `node_modules/` di akar repositori dilewati saat mengambil diff, sebelum `include` diperiksa. |
 | **`gitignore`** | Berkas cocok dengan pola di `.gitignore` repositori. Aturan `include` tidak bisa mengesampingkannya. Hapus atau persempit pola jika berkas perlu ditinjau. Peninjauan commit dan rentang juga mencocokkan berkas yang dilacak Git, sehingga berkas yang sudah di-commit sebelum aturan dibuat tetap dikecualikan. Peninjauan ruang kerja tidak menerapkan `.gitignore` untuk perubahan pada berkas yang dilacak. |
 | **`deleted`** | Tidak perlu tindakan. Tidak ada konten baru yang bisa ditinjau. |
 | **`too_large`** | Diff saja sudah melebihi 80% dari `max_tokens`. Tingkatkan `--max-tokens` (atau nilai `max_tokens` yang tersimpan), atau pecah perubahan menjadi commit yang lebih kecil. |
+| **`snapshot_size_limit`** | Berkas tak terlacak yang melebihi 8 MiB tidak masuk dalam cuplikan ruang kerja. Pecah berkas atau tinjau commit yang memuatnya. |
 
 ## Urutan prioritas {#priority-chain}
 
@@ -246,9 +247,7 @@ Daftar pengecualian bawaan (lihat [`internal/config/allowlist/default_exclude_pa
 
 `**/build/**` dan `**/bin/**` sengaja tidak dimasukkan karena proyek dapat menyimpan kode yang ditulis langsung di kedua direktori itu.
 
-Direktori yang sama juga disaring lebih awal pada tingkat diff di [`internal/diff/git.go`](https://github.com/alibaba/open-code-review/blob/main/internal/diff/git.go). Daftar di sana mencocokkan prefiks path, sehingga hanya mencakup direktori di **root repositori**. `vendor/pkg/x.go` tidak sampai ke penyaringan per berkas dan dilaporkan sebagai `provider_directory`. `api/vendor/pkg/x.go` sampai ke penyaringan per berkas dan dilaporkan sebagai `default_path`. Hanya berkas kedua yang dapat disertakan kembali melalui aturan `include`.
-
-Untuk **meninjau** berkas yang cocok dengan salah satu pola tadi, tambahkan berkas itu ke daftar `include` pengguna. Pengaturan itu melewati pemeriksaan path default dan, jika ekstensi berkas di luar daftar izin bawaan, juga pemeriksaan `unsupported_ext`.
+Misalnya, `vendor/pkg/x.go` dikecualikan karena `provider_directory`, sedangkan `api/vendor/pkg/x.go` karena `default_path`. Hanya berkas kedua yang dapat disertakan kembali dengan `include`.
 
 </details>
 
@@ -337,7 +336,7 @@ Untuk **meninjau** berkas yang cocok dengan salah satu pola tadi, tambahkan berk
 
 Ekstensi `.m` dipakai oleh MATLAB dan Objective-C. OCR memeriksa baris pertama yang tidak kosong untuk membedakan keduanya. Jika baris itu tampak seperti Objective-C, misalnya memuat `#import`, `@implementation`, atau komentar bergaya C, OCR menggunakan `objc.md` sebagai pengganti `matlab.md`. Jika isi berkas tidak dapat dibaca, OCR menggunakan `matlab.md` sebagai cadangan.
 
-> **Catatan stabilitas.** Heuristik untuk mengenali isi berkas dapat berubah antarversi OCR. Jika path `.m` harus selalu diarahkan ke aturan yang sama, tetapkan aturan khusus untuk path `.m` di tingkat proyek, yang selalu lebih tinggi prioritasnya daripada lapisan sistem.
+Agar aturan untuk berkas `.m` tidak bergantung pada isinya, tetapkan aturan proyek untuk `**/*.m`.
 
 </details>
 

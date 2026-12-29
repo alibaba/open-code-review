@@ -152,6 +152,4 @@ MCP 工具名与内置工具共享同一个命名空间。如果某个 server �
 
 ## 另见
 
-- [工具](../tools/) —— MCP 工具与之并列的六个内置工具。
-- [配置](../configuration/) —— 完整的配置文件与每个键。
-- [CLI 参考](../cli-reference/) —— `ocr config` 与 review 参数。
+[内置工具](../tools/) · [模型配置](../configuration/) · [高级配置](../advanced-configuration/) · [CLI 参考](../cli-reference/)

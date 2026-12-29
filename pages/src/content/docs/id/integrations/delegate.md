@@ -14,8 +14,6 @@ CLI `ocr` harus sudah terpasang.
 which ocr || npm install -g @alibaba-group/open-code-review
 ```
 
-Konfigurasi LLM (`ocr config set …` atau variabel lingkungan) tidak diperlukan karena OCR tidak memanggil LLM dalam Mode Delegasi.
-
 ## Pasang skill atau perintah {#install-the-skill-command}
 
 ### Agen apa pun — Skill {#any-agent-skill}
@@ -50,14 +48,12 @@ curl -o .claude/commands/delegate-review.md \
 
 ## Alur kerja {#workflow}
 
+Agen host memilih berkas dengan `ocr delegate preview`, mengambil aturan dengan `ocr delegate rule`, lalu membaca diff melalui Git. Laporan mencantumkan temuan dan berkas yang dilewati.
+
 <details>
 <summary>ocr delegate preview / ocr delegate rule</summary>
 
 ### Langkah 1 — Pratinjau untuk menentukan bahan peninjauan {#step-1-preview-determine-what-to-review}
-
-```bash
-ocr delegate preview [--from <ref> [--to <ref>]] [--commit <hash>] [--exclude <patterns>]
-```
 
 Keluaran:
 
@@ -162,5 +158,7 @@ Kedua subperintah menerima `--from main` sebagai bentuk singkat dari `--from mai
 | `--exclude <patterns>` | Pola pengecualian yang dipisahkan dengan koma |
 | `-b, --background <text>` | Konteks bisnis |
 | `-B, --background-file <path>` | Konteks bisnis dari berkas Markdown (didahulukan daripada `-b`) |
+| `-f, --format <format>` | Format keluaran: `text` (bawaan) atau `json`. Gunakan `json` untuk skrip. |
+| `--max-git-procs <n>` | Jumlah maksimum proses Git paralel (bawaan 16). |
 
 [Agen Pemrograman](../integrations/coding-agents/) · [FAQ](../faq/)

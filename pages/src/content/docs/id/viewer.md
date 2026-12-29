@@ -31,7 +31,7 @@ Tanda merupakan status penampil sesi. Data peninjauan sendiri hanya dapat dibaca
 
 ## Bandingkan dua tinjauan {#compare}
 
-Klik **Check** untuk membandingkan dengan proses sebelumnya. Bandingkan cakupan yang sama: sesi lama tanpa data cakupan bisa menampilkan temuan yang belum diperiksa sebagai terselesaikan.
+Pilih **Check** di samping sesi untuk membandingkannya dengan proses sebelumnya. Bandingkan cakupan yang sama. Jika proses kedua tidak memiliki catatan cakupan, temuan yang belum diperiksa ulang dapat terlihat sudah terselesaikan.
 
 | Kelompok | Arti |
 |---|---|

@@ -118,7 +118,7 @@ Gunakan `ocr.llm.tokens_used` per model untuk penggunaan, `ocr.review.duration_s
 
 ## Pencatatan isi {#content-logging}
 
-Telemetri memuat nama model, jalur repositori, dan galat, bukan isi prompt dan respons. `telemetry.content_logging` dan `OCR_CONTENT_LOGGING` dicadangkan. Sesi lokal dapat memuat kode. [Penampil Sesi](../viewer/)
+Telemetri mencakup nama model, jalur repositori, dan kesalahan, tetapi tidak memuat isi prompt atau respons. Berkas sesi lokal dapat berisi kode sumber. [Penampil Sesi](../viewer/)
 
 > Log HTTP mentah terpisah dan nonaktif secara bawaan. `OCR_RAW_LOGGING=1` menyamarkan header tetapi menyimpan isi permintaan dan respons apa adanya, termasuk percobaan ulang. Batasi akses dan hapus variabel setelah debug.
 

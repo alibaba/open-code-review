@@ -253,6 +253,15 @@ Copyright 2026 alibaba/open-code-review Contributors
   display: none;
 }
 
+/* Keep both stages the same size so replacing the diagram mid-scroll cannot shift a deep link. */
+#review-pipeline + :is(pre, .mermaid-rendered) {
+  width: 100%;
+  aspect-ratio: 2 / 3;
+  max-height: 490px;
+  overflow: auto;
+}
+#review-pipeline + .mermaid-rendered svg { height: 100%; }
+
 /* Rendered mermaid diagrams */
 .docs-markdown .mermaid-rendered {
   margin: 16px 0;
@@ -305,7 +314,7 @@ Copyright 2026 alibaba/open-code-review Contributors
   line-height: 20px;
 }
 
-.docs-navigation section + section { margin-top: 14px; }
+.docs-navigation section + section { margin-top: 10px; }
 .docs-navigation h2 {
   color: white;
   font-weight: 600;
@@ -319,8 +328,8 @@ Copyright 2026 alibaba/open-code-review Contributors
   justify-content: space-between;
 }
 .docs-group-label, .docs-navigation a, .docs-disclosure {
-  padding: 7px 12px;
-  min-height: 34px;
+  padding: 5px 12px;
+  min-height: 30px;
   border-radius: 6px;
   overflow-wrap: anywhere;
 }
@@ -360,6 +369,7 @@ Copyright 2026 alibaba/open-code-review Contributors
   font-size: .9em;
   padding: 0;
 }
+#tool-overview ~ table :is(td, th),
 .docs-layout .docs-markdown #command-summary + p + table td,
 .docs-layout .docs-markdown #ocr-session + table td { padding-block: 8px; }
 .docs-layout .docs-markdown summary { cursor: pointer; color: #ddd; list-style: revert; }
@@ -383,31 +393,45 @@ Copyright 2026 alibaba/open-code-review Contributors
   .docs-mobile-bar { position: sticky; top: 0; z-index: 1; background: #080808; }
   .docs-mobile-bar button { padding: 10px; min-height: var(--docs-bar-height); }
   .docs-mobile-bar span { margin-right: 8px; }
+  .docs-navigation section + section { margin-top: 14px; }
+  .docs-group-label, .docs-navigation a, .docs-disclosure { padding-block: 7px; min-height: 34px; }
   .docs-navigation section:last-child { margin-bottom: 18px; }
   .docs-layout .docs-markdown :is(h2,h3,h4) { scroll-margin-top: 120px; }
   .docs-layout .docs-markdown :is(td, th) { min-width: 96px; padding: 10px; }
   .docs-layout .docs-markdown td:first-child code { white-space: nowrap; }
 
+  #tool-overview + table :is(td, th) { min-width: 0; padding-inline: 6px; }
+  #tool-overview + table :is(td, th):nth-last-child(-n+2) { white-space: nowrap; }
+
   @supports selector(:has(*)) {
-    /* Keep the option and its default together, with the explanation below. */
-    #command-summary ~ table:has(th:nth-child(3):last-child) {
+    /* Keep each option or parameter with its default and put the description below. */
+    #command-summary ~ table:has(th:nth-child(3):last-child),
+    #tool-overview ~ h2 ~ table:has(th:nth-child(4)) {
       width: 100%;
     }
-    #command-summary ~ table:has(th:nth-child(3):last-child) :is(thead, tbody) {
+    #command-summary ~ table:has(th:nth-child(3):last-child) :is(thead, tbody),
+    #tool-overview ~ h2 ~ table:has(th:nth-child(4)) :is(thead, tbody) {
       display: block;
     }
-    #command-summary ~ table:has(th:nth-child(3):last-child) tr {
+    #command-summary ~ table:has(th:nth-child(3):last-child) tr,
+    #tool-overview ~ h2 ~ table:has(th:nth-child(4)) tr {
       display: grid;
       grid-template-columns: 3fr 2fr;
       border-bottom: 1px solid rgba(255,255,255,.12);
     }
-    #command-summary ~ table:has(th:nth-child(3):last-child) tbody tr:last-child { border: 0; }
-    #command-summary ~ table:has(th:nth-child(3):last-child) :is(td, th) {
+    #command-summary ~ table:has(th:nth-child(3):last-child) tbody tr:last-child,
+    #tool-overview ~ h2 ~ table:has(th:nth-child(4)) tbody tr:last-child { border: 0; }
+    #command-summary ~ table:has(th:nth-child(3):last-child) :is(td, th),
+    #tool-overview ~ h2 ~ table:has(th:nth-child(4)) :is(td, th) {
       min-width: 0;
       border: 0;
     }
+    #tool-overview ~ h2 ~ table:has(th:nth-child(4)) tr { grid-template-columns: 2fr 1fr 1fr; }
+    #tool-overview ~ h2 ~ table :is(td, th):nth-child(3):has(+ :last-child),
     #command-summary ~ table :is(td, th):nth-child(2):has(+ :last-child) { text-align: right; }
+    #tool-overview ~ h2 ~ table td:nth-child(4):last-child,
     #command-summary ~ table td:nth-child(3):last-child { grid-column: 1 / -1; padding-top: 0; }
+    #tool-overview ~ h2 ~ table th:nth-child(4):last-child,
     #command-summary ~ table th:nth-child(3):last-child {
       position: absolute;
       width: 1px;
@@ -417,7 +441,8 @@ Copyright 2026 alibaba/open-code-review Contributors
       white-space: nowrap;
       clip-path: inset(50%);
     }
-    #command-summary ~ table:has(th:nth-child(3):last-child) td:first-child code { white-space: normal; }
+    #command-summary ~ table:has(th:nth-child(3):last-child) td:first-child code,
+    #tool-overview ~ h2 ~ table:has(th:nth-child(4)) td:first-child code { white-space: normal; }
   }
 }
 
@@ -445,6 +470,7 @@ Copyright 2026 alibaba/open-code-review Contributors
   outline: 2px solid #2bde5e;
   outline-offset: 2px;
 }
+.docs-layout .docs-navigation :is(button, a):focus-visible,
 .docs-search button:focus-visible { outline-offset: -2px; }
 .docs-search-results {
   min-height: 0;

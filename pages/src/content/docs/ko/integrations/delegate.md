@@ -14,9 +14,6 @@ title: 위임 모드
 which ocr || npm install -g @alibaba-group/open-code-review
 ```
 
-LLM 설정(`ocr config set …`이나 환경 변수)은 필요 없습니다. 위임 모드에서는 OCR이
-LLM을 호출하지 않습니다.
-
 ## 스킬 / 명령 설치 {#install-the-skill-command}
 
 ### 모든 Agent — 스킬 {#any-agent-skill}
@@ -51,14 +48,12 @@ curl -o .claude/commands/delegate-review.md \
 
 ## 워크플로 {#workflow}
 
+호스트 에이전트가 `ocr delegate preview`로 파일을 선택하고 `ocr delegate rule`로 규칙을 가져온 뒤 Git으로 변경 사항을 읽습니다. 발견한 문제와 건너뛴 파일을 보고합니다.
+
 <details>
 <summary>ocr delegate preview / ocr delegate rule</summary>
 
 ### 1단계: 미리 보기 — 리뷰 대상 확인 {#step-1-preview-determine-what-to-review}
-
-```bash
-ocr delegate preview [--from <ref> [--to <ref>]] [--commit <hash>] [--exclude <patterns>]
-```
 
 출력 내용:
 
@@ -167,5 +162,7 @@ preview의 각 `(path, status)`를 `reviewed` 또는 `skipped`로 기록하고, 
 | `--exclude <patterns>`         | 쉼표로 구분한 제외 패턴                                    |
 | `-b, --background <text>`      | 비즈니스 맥락                                              |
 | `-B, --background-file <path>` | Markdown 파일에서 읽는 비즈니스 맥락(`-b`보다 우선)        |
+| `-f, --format <format>` | 출력 형식: `text`(기본값) 또는 `json`. 스크립트에서는 `json`을 사용하세요. |
+| `--max-git-procs <n>` | 동시 Git 프로세스 수 상한(기본값 16). |
 
 [코딩 에이전트](../integrations/coding-agents/) · [FAQ](../faq/)

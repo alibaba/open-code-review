@@ -84,7 +84,7 @@ ocr review --help
 
 ## 从源码构建
 
-[贡献指南](../contributing/)
+[参与贡献](../contributing/)
 
 ## 更新
 

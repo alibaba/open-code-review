@@ -14,8 +14,6 @@ title: デリゲーションモード
 which ocr || npm install -g @alibaba-group/open-code-review
 ```
 
-LLM 設定（`ocr config set …` や環境変数）は不要です — デリゲーションモードは OCR 側で LLM を呼び出しません。
-
 ## Skill / Command のインストール
 
 ### 任意のエージェント — Skill
@@ -50,14 +48,12 @@ curl -o .claude/commands/delegate-review.md \
 
 ## ワークフロー
 
+ホストエージェントは `ocr delegate preview` で対象を選び、`ocr delegate rule` でルールを取得し、Git で差分を読みます。指摘とスキップしたファイルを報告します。
+
 <details>
 <summary>ocr delegate preview / ocr delegate rule</summary>
 
 ### ステップ 1：Preview — レビュー対象の決定
-
-```bash
-ocr delegate preview [--from <ref> [--to <ref>]] [--commit <hash>] [--exclude <patterns>]
-```
 
 出力内容：
 
@@ -165,5 +161,7 @@ preview の各 `(path, status)` を `reviewed` または `skipped` として記�
 | `--exclude <patterns>`         | カンマ区切りの除外パターン                                           |
 | `-b, --background <text>`      | ビジネスコンテキスト                                                 |
 | `-B, --background-file <path>` | Markdown ファイルからビジネスコンテキストを読み込み（`-b` より優先） |
+| `-f, --format <format>` | 出力形式は `text`（既定）または `json`。スクリプトでは `json` を使用します。 |
+| `--max-git-procs <n>` | 同時実行する Git プロセスの上限（既定は 16）。 |
 
 [コーディングエージェント](../integrations/coding-agents/) · [FAQ](../faq/)

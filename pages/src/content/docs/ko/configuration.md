@@ -45,12 +45,17 @@ ocr config set language Korean
 저장된 `language` 값이 비어 있지 않으면 `OCR_LANGUAGE`보다 우선합니다. 둘 다 지정하지 않으면 리뷰 댓글은 영어로 작성됩니다.
 
 - GitHub Actions: Action 입력에 `language: Japanese`를 지정하세요.
-- GitLab CI, Bitbucket Pipelines, CodeUp CI, GitFlic CI: CI 변수 `OCR_LANGUAGE=Japanese`를 설정하세요. GitLab 예제는 이전 CLI 버전과의 호환성을 위해 이 값을 설정 파일에도 저장합니다.
-- Gerrit: 예제에서 사용하는 OCR `1.14.0`은 `OCR_LANGUAGE`를 읽지 않습니다. 리뷰 전에 `ocr config set language Japanese`를 실행하세요.
+- GitLab CI, Bitbucket Pipelines, CodeUp CI, GitFlic CI: CI 변수 `OCR_LANGUAGE=Japanese`를 설정하세요.
+- Gerrit: [Jenkins 예제](https://github.com/alibaba/open-code-review/blob/main/examples/gerrit_ci/Jenkinsfile)에서는 리뷰 전에 `ocr config set language Japanese`를 실행하세요.
 
 ## 내장 프로바이더 {#built-in-providers}
 
-다음 프로바이더는 Base URL과 프로토콜이 미리 설정된 채 OCR에 내장되어 있습니다. 대부분은 API 키가 필요하며, `providers.<name>.api_key`가 비어 있으면 OCR은 해당 환경 변수로 대체합니다. `chatgpt`는 대신 `ocr auth login`이 만든 ChatGPT 자격 증명을 사용합니다.
+`ocr llm providers`로 설치된 CLI의 제공자, 프로토콜, 기본 URL을 확인하세요. 아래 표에는 API 키 환경 변수도 나와 있습니다.
+
+`providers.<name>.api_key`가 설정되지 않으면 OCR이 해당 환경 변수를 확인합니다. `chatgpt`는 `ocr auth login`으로 로그인하세요.
+
+<details>
+<summary>제공자 설정 및 API 키 환경 변수</summary>
 
 | 이름                  | 프로토콜          | Base URL                                                             | API 키 환경 변수                 |
 | --------------------- | ----------------- | -------------------------------------------------------------------- | -------------------------------- |
@@ -60,6 +65,7 @@ ocr config set language Korean
 | `openai`              | openai            | `https://api.openai.com/v1`                                          | `OPENAI_API_KEY`                 |
 | `openai-responses`    | openai-responses  | `https://api.openai.com/v1`                                          | `OPENAI_RESPONSES_API_KEY`       |
 | `openrouter`          | openai            | `https://openrouter.ai/api/v1`                                       | `OPENROUTER_API_KEY`             |
+| `edenai`              | openai            | `https://api.edenai.run/v3`                                          | `EDENAI_API_KEY`                 |
 | `gemini`              | openai            | `https://generativelanguage.googleapis.com/v1beta/openai`            | `GEMINI_API_KEY`                 |
 | `dashscope`           | openai            | `https://dashscope.aliyuncs.com/compatible-mode/v1`                  | `DASHSCOPE_API_KEY`              |
 | `dashscope-tokenplan` | openai            | `https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1` | `DASHSCOPE_TOKENPLAN_KEY`        |
@@ -72,14 +78,20 @@ ocr config set language Korean
 | `kimi`                | openai            | `https://api.moonshot.cn/v1`                                         | `MOONSHOT_API_KEY`               |
 | `kimi-global`         | openai            | `https://api.moonshot.ai/v1`                                         | `MOONSHOT_GLOBAL_API_KEY`        |
 | `z-ai`                | openai            | `https://open.bigmodel.cn/api/paas/v4`                               | `Z_AI_API_KEY`                   |
+| `z-ai-coding`         | openai            | `https://open.bigmodel.cn/api/coding/paas/v4`                        | `Z_AI_CODING_API_KEY`            |
 | `mimo`                | openai            | `https://api.xiaomimimo.com/v1`                                      | `MIMO_API_KEY`                   |
 | `minimax`             | openai            | `https://api.minimax.io/v1`                                          | `MINIMAX_GLOBAL_API_KEY`         |
 | `minimax-cn`          | openai            | `https://api.minimaxi.com/v1`                                        | `MINIMAX_API_KEY`                |
 | `baidu-qianfan`       | openai            | `https://qianfan.baidubce.com/v2`                                    | `QIANFAN_API_KEY`                |
+| `ollama-cloud`        | openai            | `https://ollama.com/v1`                                              | `OLLAMA_API_KEY`                 |
 | `siliconflow`         | openai            | `https://api.siliconflow.com/v1`                                     | `SILICONFLOW_GLOBAL_API_KEY`     |
 | `siliconflow-cn`      | openai            | `https://api.siliconflow.cn/v1`                                      | `SILICONFLOW_API_KEY`            |
+| `mistral`             | openai            | `https://api.mistral.ai/v1`                                          | `MISTRAL_API_KEY`                |
 | `novita`              | openai            | `https://api.novita.ai/openai`                                       | `NOVITA_API_KEY`                 |
 | `xai`                 | openai            | `https://api.x.ai/v1`                                                | `XAI_API_KEY`                    |
+| `litellm`             | openai            | `http://localhost:4000/v1`                                           | `LITELLM_API_KEY`                |
+
+</details>
 
 ## 비공개 게이트웨이 {#private-gateway}
 
