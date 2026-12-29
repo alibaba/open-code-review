@@ -6,6 +6,7 @@ package main
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/alibaba/open-code-review/internal/config/template"
@@ -183,6 +184,11 @@ func validateReviewOptions(opts *reviewOptions) error {
 }
 
 func validateScanOptions(opts *scanOptions) error {
+	for _, path := range splitPaths(opts.paths) {
+		if filepath.VolumeName(path) != "" || strings.HasPrefix(filepath.ToSlash(path), "/") {
+			return fmt.Errorf("--path %q must be relative to the repository root", path)
+		}
+	}
 	if err := validateAudience(opts.audience); err != nil {
 		return err
 	}
