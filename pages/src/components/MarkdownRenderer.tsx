@@ -55,9 +55,10 @@ function loadMermaid(): Promise<Mermaid> {
 
 interface MarkdownRendererProps {
   content: string;
+  resolveLink?: (href: string) => string;
 }
 
-const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({ content }) => {
+const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({ content, resolveLink }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const { t } = useTranslation();
   const { toast, handleCopy } = useCopyToast();
@@ -66,6 +67,12 @@ const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({ content }) => {
   const html = useMemo(() => {
     // Custom renderer to generate heading IDs matching the TOC extraction logic
     const renderer = new Renderer();
+    if (resolveLink) {
+      const link = renderer.link;
+      renderer.link = function (token) {
+        return link.call(this, { ...token, href: resolveLink(token.href) });
+      };
+    }
     const headingIds = extractHeadingInfo(content).map(({ id }) => id);
     let headingIndex = 0;
     renderer.image = function ({ href, title, text }: { href: string; title?: string | null; text: string }) {
@@ -73,9 +80,9 @@ const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({ content }) => {
       const titleAttr = title ? ` title="${escapeAttr(title)}"` : '';
       return `<img src="${escapeAttr(href)}" alt="${escapeAttr(text)}"${titleAttr} />`;
     };
-    renderer.heading = function ({ text, depth }: { text: string; depth: number }) {
-      const { text: headingText, id: explicitId } = parseExplicitHeadingId(text);
-      const id = headingIds[headingIndex++] ?? (explicitId ?? generateHeadingId(headingText));
+    renderer.heading = function ({ text, depth, tokens }) {
+      const { text: headingText } = parseExplicitHeadingId(this.parser.parseInline(tokens));
+      const id = headingIds[headingIndex++] ?? generateHeadingId(text);
       // Escape id attribute value to prevent XSS
       const safeId = id.replace(/"/g, '&quot;');
       return `<h${depth} id="${safeId}">${headingText}</h${depth}>\n`;
@@ -89,7 +96,7 @@ const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({ content }) => {
     };
     const instance = new Marked({ gfm: true, breaks: false, renderer });
     return DOMPurify.sanitize(instance.parse(content) as string);
-  }, [content]);
+  }, [content, resolveLink]);
 
   useEffect(() => {
     if (!containerRef.current) return;

@@ -1,10 +1,10 @@
 ---
-title: Coding Agent Integrations
-sidebar:
-  order: 0
+title: Coding Agents
 ---
 
 Open Code Review (OCR) integrates with coding agents through platform-specific plugins and portable Agent Skills.
+
+Choose your platform, then decide which model will review the code. Both modes use Git 2.41+ and the `ocr` CLI.
 
 ## Choose your agent
 

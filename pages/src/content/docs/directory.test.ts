@@ -10,6 +10,8 @@ import {
   loadLanguageContent,
   searchDocs,
 } from './index';
+import { splitQuickStart } from './quickstart';
+import { adjacentDocs, docOrder } from './navigation';
 import type { LoadedDocContent } from './index';
 import type { DocSlug, LocalizedDocs } from './types';
 
@@ -21,23 +23,26 @@ const EXPECTED_SLUG_ORDER: readonly DocSlug[] = [
   'installation',
   'configuration',
   'chatgpt-preview',
-  'cli-reference',
+  'review',
+  'scan',
   'review-rules',
   'reviewing-requirements',
-  'architecture',
-  'tools',
-  'mcp',
   'viewer',
-  'telemetry',
   'coding-agents',
   'agent-skill',
   'claude-code',
-  'cicd',
-  'delegate',
-  'acp',
   'copilot-cli',
-  'contributing',
+  'delegate',
+  'cicd',
+  'mcp',
+  'acp',
+  'cli-reference',
+  'advanced-configuration',
+  'telemetry',
   'faq',
+  'contributing',
+  'architecture',
+  'tools',
 ];
 
 describe('docs directory', () => {
@@ -47,6 +52,37 @@ describe('docs directory', () => {
     for (const slug of ['quickstart', 'agent-skill'] as const) {
       expect(getDocContent(slug, { language, docs, english }).trim()).not.toBe('');
     }
+  });
+
+  it.each([...LANGUAGES, 'vi'] as const)('searches both quick start panels in %s', async language => {
+    const docs = await loadLanguageContent(language);
+    const english = isPartialLocale(language) ? await loadLanguageContent('en') : undefined;
+    const loaded = { language, docs, english };
+    const panels = splitQuickStart(getDocContent('quickstart', loaded));
+    expect(panels?.agent).toContain('open-code-review-delegate');
+    expect(panels?.cli).toContain('ocr review --preview');
+    expect(searchDocs('npx skills add', loaded)[0]).toMatchObject({ slug: 'quickstart' });
+    expect(searchDocs('ocr review --preview', loaded)[0]).toMatchObject({ slug: 'quickstart', mode: 'cli' });
+  });
+
+  it('gives each page a unique navigation entry', () => {
+    expect(new Set(docOrder).size).toBe(docOrder.length);
+  });
+
+  it.each(LANGUAGES)('defines each quick start panel exactly once and in order in %s', async language => {
+    const docs = await loadLanguageContent(language);
+    const body = getDocContent('quickstart', { language, docs });
+    expect(body.match(/<!-- (?:agent|cli) -->/g)).toEqual(['<!-- agent -->', '<!-- cli -->']);
+  });
+
+  it('follows the guide without paging into setup, integrations or contributor material', () => {
+    expect(adjacentDocs('quickstart').nextDoc.slug).toBe('review');
+    expect(adjacentDocs('review').prevDoc.slug).toBe('quickstart');
+    expect(adjacentDocs('review').nextDoc.slug).toBe('scan');
+    expect(adjacentDocs('viewer').nextDoc).toBeUndefined();
+    expect(adjacentDocs('faq').nextDoc).toBeUndefined();
+    expect(adjacentDocs('contributing').prevDoc).toBeUndefined();
+    expect(adjacentDocs('contributing').nextDoc.slug).toBe('architecture');
   });
 
   it('availability matches the real language bundles', async () => {
@@ -85,7 +121,7 @@ describe('docs directory', () => {
     expect(getDocContent('coding-agents', loaded)).toContain('QCA Forward');
     expect(searchDocs('Coding Agent Integrations', loaded)).toContainEqual({
       slug: 'coding-agents',
-      title: 'Coding Agent Integrations',
+      title: 'Coding Agents',
       snippet: expect.stringContaining('coding agent integrations'),
     });
   });
@@ -108,7 +144,7 @@ describe('docs directory', () => {
     const content = getDocContent('quickstart', loaded);
     expect(content.startsWith('---')).toBe(false);
     expect(content).toContain('code review');
-    expect(getDocTitle('quickstart', loaded)).toBe('QuickStart');
+    expect(getDocTitle('quickstart', loaded)).toBe('Quick Start');
   });
 
   it('title falls back to the slug when the body has no frontmatter', () => {

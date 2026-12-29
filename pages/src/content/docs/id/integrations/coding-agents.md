@@ -1,10 +1,10 @@
 ---
-title: Integrasi Agen Pemrograman
-sidebar:
-  order: 0
+title: Agen Pemrograman
 ---
 
 Open Code Review (OCR) terintegrasi dengan agen pemrograman melalui plugin khusus platform dan Agent Skills yang dapat digunakan lintas platform.
+
+Pilih platform, lalu model yang akan meninjau kode. Kedua mode memakai Git 2.41+ dan CLI `ocr`.
 
 ## Pilih agen Anda {#choose-your-agent}
 

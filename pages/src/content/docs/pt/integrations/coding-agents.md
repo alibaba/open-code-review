@@ -1,10 +1,10 @@
 ---
-title: Integrações com agentes de código
-sidebar:
-  order: 0
+title: Agentes de código
 ---
 
 O Open Code Review (OCR) se integra a agentes de código por meio de plugins específicos de cada plataforma e de Agent Skills portáteis.
+
+Escolha a plataforma e depois o modelo para a revisão. Ambos os modos usam Git 2.41+ e a CLI `ocr`.
 
 ## Escolha seu agente {#choose-your-agent}
 

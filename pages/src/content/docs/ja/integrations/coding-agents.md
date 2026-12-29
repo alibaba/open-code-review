@@ -1,10 +1,10 @@
 ---
-title: コーディングエージェント連携
-sidebar:
-  order: 0
+title: コーディングエージェント
 ---
 
 Open Code Review（OCR）のコーディングエージェント連携には、各プラットフォーム向けのプラグインと共通の Agent Skills が使えます。
+
+利用するエージェントとレビュー用モデルを選びます。どちらのモードも Git 2.41 以上と `ocr` CLI が必要です。
 
 ## エージェントを選ぶ {#choose-your-agent}
 

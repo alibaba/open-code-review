@@ -66,6 +66,8 @@ func TestSnapshotNetPathChanges(test *testing.T) {
 				}
 			} else if change.IsDeleted || change.IsNew || !strings.Contains(change.Diff, "-original") || !strings.Contains(change.Diff, "+target") || change.NewFileContent != "target" {
 				test.Fatalf("incomplete type change: %+v", change)
+			} else if change.OldMode != "100644" || change.NewMode != "120000" {
+				test.Fatalf("missing modes for regular file replaced by symlink: %+v", change)
 			}
 		})
 	}

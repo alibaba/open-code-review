@@ -8,7 +8,11 @@ import type { Language } from '../i18n/types';
 import Navbar from '../components/Navbar';
 import Footer from '../components/Footer';
 import MarkdownRenderer from '../components/MarkdownRenderer';
-import { SearchTrigger } from '../components/SearchTrigger';
+import { DocsNavigation } from '../components/DocsNavigation';
+import { QuickStartTabs } from '../components/QuickStartTabs';
+import { splitQuickStart, type QuickStartMode } from '../content/docs/quickstart';
+import { quickStartHref } from '../routes';
+import { adjacentDocs, docHref, isDocSlug } from '../content/docs/navigation';
 import { useResponsive } from '../hooks/useResponsive';
 import { useCommandSearch, useSearchKeyboardNav } from '../hooks/useCommandSearch';
 import { isChunkLoadError, reloadAfterChunkError } from '../components/ErrorBoundary';
@@ -23,6 +27,7 @@ import {
   LoadedDocContent,
   LocalizedDocs,
 } from '../content/docs';
+import { extractHeadingInfo } from '../utils/headingId';
 import { extractHeadings } from '../utils/extractHeadings';
 import docContentsIcon from '../assets/icons/doc-contents.svg';
 import searchIcon from '../assets/icons/icon-search.svg';
@@ -38,6 +43,14 @@ function decodeFragment(fragment: string): string {
   }
 }
 
+function scrollToHeading(id: string) {
+  const el = document.getElementById(id);
+  if (!el) return false;
+  el.closest('details')?.setAttribute('open', '');
+  el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  return true;
+}
+
 // Markdown renders a frame or more after navigation, so a fragment's heading
 // may not exist yet. Retry across a few frames; the returned canceller stops a
 // stale chain when navigation moves on.
@@ -46,10 +59,7 @@ function scrollToFragmentWhenReady(id: string): () => void {
   let cancelled = false;
   const tryScroll = (attempts: number) => {
     if (cancelled) return;
-    const el = document.getElementById(id);
-    if (el) {
-      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    } else if (attempts < 10) {
+    if (!scrollToHeading(id) && attempts < 10) {
       frame = requestAnimationFrame(() => tryScroll(attempts + 1));
     }
   };
@@ -60,109 +70,31 @@ function scrollToFragmentWhenReady(id: string): () => void {
   };
 }
 
-/* ─── Sidebar tree data ─── */
-interface SidebarItem {
-  id: string;
-  labelKey: string;
-  slug?: DocSlug;
-  children?: SidebarItem[];
-}
-
-interface SidebarGroup {
-  groupLabelKey: string;
-  items: SidebarItem[];
-}
-
-const sidebarTree: SidebarGroup[] = [
-  {
-    groupLabelKey: 'docs.sidebar.gettingStarted',
-    items: [
-      { id: 'sb-quickstart', labelKey: 'docs.sidebar.quickstart', slug: 'quickstart' },
-      { id: 'sb-installation', labelKey: 'docs.sidebar.installation', slug: 'installation' },
-      { id: 'sb-configuration', labelKey: 'docs.sidebar.configuration', slug: 'configuration' },
-    ],
-  },
-  {
-    groupLabelKey: 'docs.sidebar.userGuide',
-    items: [
-      { id: 'sb-cli', labelKey: 'docs.sidebar.cliReference', slug: 'cli-reference' },
-      { id: 'sb-chatgpt-preview', labelKey: 'docs.sidebar.chatgptPreview', slug: 'chatgpt-preview' },
-      { id: 'sb-rules', labelKey: 'docs.sidebar.reviewRules', slug: 'review-rules' },
-      { id: 'sb-reviewing-reqs', labelKey: 'docs.sidebar.reviewingRequirements', slug: 'reviewing-requirements' },
-      { id: 'sb-arch', labelKey: 'docs.sidebar.architecture', slug: 'architecture' },
-      { id: 'sb-tools', labelKey: 'docs.sidebar.tools', slug: 'tools' },
-      { id: 'sb-mcp', labelKey: 'docs.sidebar.mcp', slug: 'mcp' },
-      { id: 'sb-viewer', labelKey: 'docs.sidebar.viewer', slug: 'viewer' },
-      { id: 'sb-telemetry', labelKey: 'docs.sidebar.telemetry', slug: 'telemetry' },
-      {
-        id: 'sb-integrations',
-        labelKey: 'docs.sidebar.integrations',
-        children: [
-          { id: 'sb-coding-agents', labelKey: 'docs.sidebar.codingAgents', slug: 'coding-agents' },
-          { id: 'sb-agent-skill', labelKey: 'docs.sidebar.agentSkill', slug: 'agent-skill' },
-          { id: 'sb-claude-code', labelKey: 'docs.sidebar.claudeCode', slug: 'claude-code' },
-          { id: 'sb-copilot-cli', labelKey: 'docs.sidebar.copilotCli', slug: 'copilot-cli' },
-          { id: 'sb-delegate', labelKey: 'docs.sidebar.delegate', slug: 'delegate' },
-          { id: 'sb-cicd', labelKey: 'docs.sidebar.cicd', slug: 'cicd' },
-          { id: 'sb-acp', labelKey: 'docs.sidebar.acp', slug: 'acp' },
-        ],
-      },
-      { id: 'sb-contributing', labelKey: 'docs.sidebar.contributing', slug: 'contributing' },
-      { id: 'sb-faq', labelKey: 'docs.sidebar.faq', slug: 'faq' },
-    ],
-  },
-];
-
-const ChevronIcon: React.FC<{ expanded: boolean }> = ({ expanded }) => (
-  <svg width="16" height="16" viewBox="0 0 20 20" fill="none" style={{ flexShrink: 0, transition: 'transform 0.2s', transform: expanded ? 'rotate(90deg)' : 'rotate(0deg)' }}>
-    <path d="M7.5 5L12.5 10L7.5 15" stroke="rgba(255,255,255,0.4)" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-  </svg>
-);
-
-/* ─── Flat ordered list of all doc slugs for prev/next navigation ─── */
-function buildFlatDocList(): { slug: DocSlug; labelKey: string }[] {
-  const list: { slug: DocSlug; labelKey: string }[] = [];
-  for (const group of sidebarTree) {
-    for (const item of group.items) {
-      if (item.slug) {
-        list.push({ slug: item.slug, labelKey: item.labelKey });
-      }
-      if (item.children) {
-        for (const child of item.children) {
-          if (child.slug) {
-            list.push({ slug: child.slug, labelKey: child.labelKey });
-          }
-        }
-      }
-    }
+function keepSearchFocus(event: React.KeyboardEvent<HTMLDivElement>) {
+  if (event.key !== 'Tab') return;
+  const controls = event.currentTarget.querySelectorAll<HTMLElement>('input, button');
+  const first = controls[0];
+  const last = controls[controls.length - 1];
+  if (event.target === (event.shiftKey ? first : last)) {
+    event.preventDefault();
+    (event.shiftKey ? last : first).focus();
   }
-  return list;
-}
-
-const flatDocList = buildFlatDocList();
-const validSlugs = new Set<DocSlug>(flatDocList.map(d => d.slug));
-
-/* Dev-time invariant: every sidebar slug maps to exactly one URL, so duplicates
- * (two menu entries sharing a slug) would silently collide. Fail loudly in dev. */
-if (process.env.NODE_ENV !== 'production' && validSlugs.size !== flatDocList.length) {
-  const slugs = flatDocList.map(d => d.slug);
-  const dupes = [...new Set(slugs.filter((s, i) => slugs.indexOf(s) !== i))];
-  throw new Error(
-    `[docs] Duplicate sidebar slug(s) detected: ${dupes.join(', ')} — each doc must have a unique slug for routing.`
-  );
 }
 
 const DocsPage: React.FC = () => {
   const { slug: slugParam } = useParams<{ slug?: string }>();
   const navigate = useNavigate();
-  const { hash } = useLocation();
+  const { hash, search, key } = useLocation();
+  const titleRef = useRef<HTMLHeadingElement>(null);
+  const retryRef = useRef<HTMLButtonElement>(null);
+  const searchButtonRef = useRef<HTMLButtonElement>(null);
+  const pendingFocus = useRef<{ slug: DocSlug; fromKey?: string } | null>(null);
   const activeSlug: DocSlug =
-    slugParam && validSlugs.has(slugParam as DocSlug) ? (slugParam as DocSlug) : 'quickstart';
-  const [expandedItems, setExpandedItems] = useState<Record<string, boolean>>({ 'sb-integrations': true });
+    slugParam && isDocSlug(slugParam) ? slugParam : 'quickstart';
   const [activeHeadingId, setActiveHeadingId] = useState<string>('');
   const [hoveredHeadingId, setHoveredHeadingId] = useState<string>('');
   const { t, language } = useTranslation();
-  const { isMobile } = useResponsive();
+  const { isMobile, isTablet } = useResponsive();
 
   type DocsLoadState =
     | { status: 'loading'; language: Language; attempt: number }
@@ -198,13 +130,20 @@ const DocsPage: React.FC = () => {
   );
 
   const {
-    searchOpen, setSearchOpen,
+    searchOpen, openSearch, dismissSearch, setSearchOpen,
     searchQuery, setSearchQuery,
     searchSelectedIdx, setSearchSelectedIdx,
     searchInputRef,
     searchResults,
-  } = useCommandSearch(runDocsSearch, language);
-  const contentRef = React.useRef<HTMLDivElement>(null);
+  } = useCommandSearch(runDocsSearch, language, searchButtonRef);
+
+  const resultsListRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    // Loading and retry messages precede local matches in a partial locale.
+    if (resultsListRef.current && document.activeElement === searchInputRef.current) {
+      resultsListRef.current.scrollTop = 0;
+    }
+  }, [searchInputRef, searchResults]);
 
   const fontFamily = 'PingFang SC, -apple-system, BlinkMacSystemFont, sans-serif';
 
@@ -275,13 +214,13 @@ const DocsPage: React.FC = () => {
   const canReloadMainChunk = mainChunkError && docState.attempt > 0;
   const canReloadFallbackChunk = fallbackChunkError && englishFallback.attempt > 0;
 
-  const retryPageLoad = useCallback(() => {
+  function retryContent() {
     if (docState.status === 'error') {
       setMainRetry({ language: docState.language, count: docState.attempt + 1 });
-    } else if (pageNeedsFallback && englishFallback.status === 'error') {
+    } else if (englishFallback.status === 'error') {
       setFallbackRetry(englishFallback.attempt + 1);
     }
-  }, [docState, pageNeedsFallback, englishFallback]);
+  }
 
   const reloadPageAfterChunkError = useCallback(() => {
     reloadAfterChunkError();
@@ -298,18 +237,15 @@ const DocsPage: React.FC = () => {
     searchContentStatus = 'ready';
   }
 
-  const retrySearchContent = useCallback(() => {
-    if (docState.status === 'error') {
-      setMainRetry({ language: docState.language, count: docState.attempt + 1 });
-    } else if (searchNeedsEnglish && englishFallback.status === 'error') {
-      setFallbackRetry(englishFallback.attempt + 1);
-    }
-  }, [docState, searchNeedsEnglish, englishFallback]);
-
-  const docContent = useMemo(
+  const body = useMemo(
     () => (loadedContent ? getDocContent(activeSlug, loadedContent) : ''),
     [activeSlug, loadedContent],
   );
+  const panels = useMemo(() => activeSlug === 'quickstart' ? splitQuickStart(body) : null, [activeSlug, body]);
+  const requestedMode = new URLSearchParams(search).get('mode');
+  const cliBookmark = !requestedMode && hash.startsWith('#step-');
+  const mode = requestedMode === 'cli' || cliBookmark ? 'cli' : 'agent';
+  const docContent = panels ? panels[mode] : body;
   const docTitle = useMemo(
     () => (loadedContent ? getDocTitle(activeSlug, loadedContent) : ''),
     [activeSlug, loadedContent],
@@ -317,10 +253,23 @@ const DocsPage: React.FC = () => {
   const headings = useMemo(() => extractHeadings(docContent), [docContent]);
 
   useEffect(() => {
-    const fragment = hash.startsWith('#') ? hash.slice(1) : hash;
-    if (!fragment) return;
-    return scrollToFragmentWhenReady(decodeFragment(fragment));
-  }, [hash, docContent]);
+    const fragment = decodeFragment(hash.slice(1));
+    if (!fragment || !docContent) return;
+    if (activeSlug === 'quickstart' && fragment === 'step-3-test-connectivity') {
+      navigate('/docs/configuration#verify-connectivity', { replace: true });
+      return;
+    }
+    // Old bookmarks for moved configuration sections should still reach the same heading.
+    if (loadedContent && (activeSlug === 'configuration' || activeSlug === 'installation')
+      && !document.getElementById(fragment)) {
+      const advanced = getDocContent('advanced-configuration', loadedContent);
+      if (extractHeadingInfo(advanced).some(h => h.id === fragment)) {
+        navigate(`/docs/advanced-configuration${hash}`, { replace: true });
+        return;
+      }
+    }
+    return scrollToFragmentWhenReady(fragment);
+  }, [activeSlug, hash, docContent, loadedContent, navigate]);
 
   useEffect(() => {
     if (headings.length === 0) return;
@@ -339,226 +288,95 @@ const DocsPage: React.FC = () => {
     return () => observer.disconnect();
   }, [headings]);
 
-  const { prevDoc, nextDoc } = useMemo(() => {
-    const idx = flatDocList.findIndex(d => d.slug === activeSlug);
-    return {
-      prevDoc: idx > 0 ? flatDocList[idx - 1] : null,
-      nextDoc: idx < flatDocList.length - 1 ? flatDocList[idx + 1] : null,
-    };
-  }, [activeSlug]);
+  const { prevDoc, nextDoc } = adjacentDocs(activeSlug);
 
-  const toggleExpand = useCallback((id: string) => {
-    setExpandedItems(prev => ({ ...prev, [id]: !prev[id] }));
-  }, []);
+  useEffect(() => {
+    // Navigation changes the location key; retrying the same page does not.
+    const target = pendingFocus.current;
+    if (!target || key === target.fromKey) return;
+    if (target.slug !== activeSlug || searchOpen) {
+      pendingFocus.current = null;
+      return;
+    }
+    if (pageStatus === 'loading') return;
+    pendingFocus.current = null;
+    if (pageStatus === 'error') retryRef.current?.focus();
+    else titleRef.current?.focus({ preventScroll: true });
+  }, [activeSlug, key, pageStatus, searchOpen]);
 
-  const navigateToDoc = useCallback((slug: DocSlug, fragment?: string, options?: { replace?: boolean }) => {
-    navigate(`/docs/${slug}${fragment ? `#${fragment}` : ''}`, { replace: options?.replace });
-    // Scroll page to top when the destination has no requested heading.
-    if (!fragment) window.scrollTo(0, 0);
+  const focusAfterNavigation = useCallback((slug: DocSlug) => {
+    pendingFocus.current = { slug, fromKey: key };
+  }, [key]);
+
+  function cancelPendingFocus() {
+    pendingFocus.current = null;
+  }
+
+  const navigateToDoc = useCallback((slug: DocSlug, options?: { replace?: boolean; mode?: QuickStartMode }) => {
+    const href = slug === 'quickstart' && options?.mode ? quickStartHref(options.mode) : `/docs/${slug}`;
+    navigate(href, { replace: options?.replace });
+    window.scrollTo(0, 0);
   }, [navigate]);
 
   useEffect(() => {
-    if (slugParam && !validSlugs.has(slugParam as DocSlug)) {
-      navigateToDoc('quickstart', undefined, { replace: true });
+    if (slugParam && !isDocSlug(slugParam)) {
+      navigateToDoc('quickstart', { replace: true });
     }
   }, [slugParam, navigateToDoc]);
 
   /* Intercept clicks on internal doc links and convert to SPA navigation */
-  const handleContentClick = useCallback((e: React.MouseEvent<HTMLDivElement>) => {
+  const handleContentClick = useCallback((e: React.MouseEvent<HTMLElement>) => {
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
     const target = e.target as HTMLElement;
     const anchor = target.closest('a') as HTMLAnchorElement | null;
     if (!anchor) return;
-    const href = anchor.getAttribute('href');
-    if (!href) return;
-    if (href.startsWith('http://') || href.startsWith('https://')) return;
+    const href = docHref(anchor.getAttribute('href') ?? '');
     if (href.startsWith('#')) {
       e.preventDefault();
-      const id = decodeFragment(href.slice(1));
-      const el = document.getElementById(id);
-      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      return;
-    }
-    const hashIndex = href.indexOf('#');
-    const pathOnly = (hashIndex === -1 ? href : href.slice(0, hashIndex)).replace(/\/+$/, '');
-    const rawFragment = hashIndex === -1 ? '' : href.slice(hashIndex + 1);
-    const segments = pathOnly.split('/').filter(s => s !== '' && s !== '.' && s !== '..');
-    const lastSegment = segments[segments.length - 1];
-    if (!lastSegment) return;
-    const slugMap: Record<string, DocSlug> = { 'ci': 'cicd' };
-    const slug = (slugMap[lastSegment] || lastSegment) as DocSlug;
-    if (validSlugs.has(slug)) {
+      scrollToHeading(decodeFragment(href.slice(1)));
+    } else if (href.startsWith('/docs/')) {
       e.preventDefault();
-      navigateToDoc(slug, rawFragment || undefined);
+      navigate(href);
+      if (!href.includes('#')) window.scrollTo(0, 0);
     }
-  }, [navigateToDoc]);
-
-  const scrollToHeading = useCallback((id: string) => {
-    const el = document.getElementById(id);
-    if (el) {
-      const top = el.getBoundingClientRect().top + window.scrollY - 90;
-      window.scrollTo({ top, behavior: 'smooth' });
-    }
-  }, []);
-
-  /* Auto-expand parent when a child is active */
-  useEffect(() => {
-    for (const group of sidebarTree) {
-      for (const item of group.items) {
-        if (item.children && item.children.some(c => c.slug === activeSlug)) {
-          setExpandedItems(prev => ({ ...prev, [item.id]: true }));
-        }
-      }
-    }
-  }, [activeSlug]);
+  }, [navigate]);
 
   const handleSearchSelect = useCallback((slug: DocSlug) => {
-    navigateToDoc(slug);
+    const result = searchResults.find(item => item.slug === slug);
+    focusAfterNavigation(slug);
+    navigateToDoc(slug, { mode: result?.mode });
     setSearchOpen(false);
-  }, [navigateToDoc, setSearchOpen]);
+  }, [focusAfterNavigation, navigateToDoc, searchResults, setSearchOpen]);
 
   /* Keyboard navigation in search modal */
+  const moveSearchSelection = useCallback((index: number) => {
+    setSearchSelectedIdx(index);
+    resultsListRef.current?.querySelector(`[data-result-index="${index}"]`)?.scrollIntoView({ block: 'nearest' });
+  }, [setSearchSelectedIdx]);
+
   const handleSearchKeyDown = useSearchKeyboardNav(
-    searchResults, searchSelectedIdx, setSearchSelectedIdx, handleSearchSelect,
+    searchResults, searchSelectedIdx, moveSearchSelection, handleSearchSelect,
   );
 
   return (
-    <div style={{ minHeight: '100vh', background: '#000000', paddingTop: 72, fontFamily }}>
+    <div
+      onFocusCapture={cancelPendingFocus}
+      onPointerDownCapture={cancelPendingFocus}
+      style={{ minHeight: '100vh', background: '#000000', paddingTop: isMobile ? 56 : 72, fontFamily }}
+    >
       <Navbar />
-      {/* Main layout: left sidebar + content + right TOC */}
-      <div style={{ display: 'flex', justifyContent: 'flex-start', alignItems: 'flex-start', maxWidth: 1440, margin: '0 auto', minHeight: 'calc(100vh - 72px)' }}>
-
-        {/* ─── Left sidebar: tree navigation ─── */}
-        {!isMobile && (
-          <nav style={{
-            position: 'sticky',
-            top: 72,
-            width: 264,
-            flexShrink: 0,
-            height: 'calc(100vh - 72px)',
-            overflowY: 'auto',
-            paddingTop: 40,
-            paddingBottom: 40,
-            paddingRight: 12,
-            paddingLeft: 24,
-            borderRight: 'none',
-          }}>
-            {/* Search trigger button */}
-            <SearchTrigger
-              placeholder={t('docs.search.placeholder')}
-              onClick={() => setSearchOpen(true)}
-              style={{ width: '100%', justifyContent: 'space-between', marginBottom: 20 }}
-            />
-
-            {sidebarTree.map((group, gi) => (
-              <div key={gi} style={{ display: 'flex', flexDirection: 'column', marginBottom: 16 }}>
-                {/* Group header */}
-                <div style={{
-                  width: '100%',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 8,
-                  padding: '8px 12px 12px 12px',
-                }}>
-                  <span style={{ flexShrink: 0, fontSize: 14, fontWeight: 600, color: '#ffffff', fontFamily, letterSpacing: '0.04em', textTransform: 'uppercase' }}>
-                    {t(group.groupLabelKey)}
-                  </span>
-                </div>
-                {/* Group items */}
-                {group.items.map((item) => {
-                  const isActive = item.slug != null && item.slug === activeSlug;
-                  const hasChildren = item.children && item.children.length > 0;
-                  const isExpanded = expandedItems[item.id] ?? false;
-                  return (
-                    <React.Fragment key={item.id}>
-                      <div
-                        onClick={() => {
-                          if (item.slug) {
-                            navigateToDoc(item.slug);
-                          } else if (hasChildren) {
-                            toggleExpand(item.id);
-                          }
-                        }}
-                        style={{
-                          height: 36,
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: 8,
-                          borderRadius: 6,
-                          padding: '10px 12px',
-                          cursor: 'pointer',
-                          transition: 'background 0.15s',
-                          background: isActive ? 'rgba(43, 222, 94, 0.12)' : 'transparent',
-                        }}
-                      >
-                        <div style={{ display: 'flex', flex: 1, alignItems: 'center', gap: 8 }}>
-                          <span style={{
-                            flexShrink: 0,
-                            fontSize: 14,
-                            fontFamily,
-                            fontWeight: isActive ? 500 : 400,
-                            color: isActive ? '#2BDE5E' : 'rgba(255,255,255,0.7)',
-                            lineHeight: '22px',
-                            transition: 'color 0.2s',
-                          }}>
-                            {t(item.labelKey)}
-                          </span>
-                        </div>
-                        {hasChildren && (
-                          <div
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              toggleExpand(item.id);
-                            }}
-                            style={{ display: 'flex', alignItems: 'center', padding: 2 }}
-                          >
-                            <ChevronIcon expanded={isExpanded} />
-                          </div>
-                        )}
-                      </div>
-                      {/* Children (sub-items) */}
-                      {hasChildren && isExpanded && item.children!.map((child) => {
-                        const childActive = child.slug != null && child.slug === activeSlug;
-                        return (
-                          <div
-                            key={child.id}
-                            onClick={() => { if (child.slug) navigateToDoc(child.slug); }}
-                            style={{
-                              height: 36,
-                              display: 'flex',
-                              alignItems: 'center',
-                              gap: 8,
-                              borderRadius: 6,
-                              padding: '10px 12px 10px 28px',
-                              cursor: 'pointer',
-                              background: childActive ? 'rgba(43, 222, 94, 0.12)' : 'transparent',
-                            }}
-                          >
-                            <div style={{ display: 'flex', flex: 1, alignItems: 'center', gap: 8 }}>
-                              <span style={{
-                                flexShrink: 0,
-                                fontSize: 14,
-                                fontFamily,
-                                fontWeight: childActive ? 500 : 400,
-                                color: childActive ? '#2BDE5E' : 'rgba(255,255,255,0.7)',
-                                lineHeight: '22px',
-                                transition: 'color 0.2s',
-                              }}>
-                                {t(child.labelKey)}
-                              </span>
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </React.Fragment>
-                  );
-                })}
-              </div>
-            ))}
-          </nav>
-        )}
+      <div className="docs-layout">
+        <DocsNavigation
+          activeSlug={activeSlug}
+          mobile={isMobile}
+          searchOpen={searchOpen}
+          searchButtonRef={searchButtonRef}
+          onSearch={openSearch}
+          onMobileSelect={focusAfterNavigation}
+        />
 
         {/* ─── Main content area ─── */}
-        <div ref={contentRef} onClick={handleContentClick} style={{ display: 'flex', flex: 1, flexDirection: 'column', minWidth: 0, padding: isMobile ? '32px 20px 80px' : '40px 48px 80px' }}>
+        <main onClick={handleContentClick} style={{ display: 'flex', flex: 1, flexDirection: 'column', minWidth: 0, padding: isMobile ? '32px 20px 80px' : '40px 48px 80px' }}>
           {pageStatus === 'loading' && (
             <div role="status" style={{ padding: '96px 0', textAlign: 'center', color: 'rgba(255,255,255,0.4)', fontSize: 14, fontFamily }}>
               {t('docs.content.loading')}
@@ -570,7 +388,11 @@ const DocsPage: React.FC = () => {
                 {t('docs.content.loadError')}
               </div>
               <button
-                onClick={retryPageLoad}
+                ref={retryRef}
+                onClick={() => {
+                  pendingFocus.current = { slug: activeSlug };
+                  retryContent();
+                }}
                 style={{
                   background: 'rgba(43, 222, 94, 0.12)',
                   border: 'none',
@@ -608,66 +430,28 @@ const DocsPage: React.FC = () => {
           {pageStatus === 'ready' && (
             <>
               {/* Doc title */}
-              <h1 style={{ fontSize: 28, fontWeight: 700, color: '#FFFFFF', margin: '0 0 32px 0', lineHeight: '36px', fontFamily }}>
+              <h1 ref={titleRef} tabIndex={-1} style={{ fontSize: 28, fontWeight: 700, color: '#FFFFFF', margin: '0 0 32px 0', lineHeight: '36px', fontFamily }}>
                 {docTitle}
               </h1>
               {/* Rendered markdown content */}
-              <MarkdownRenderer content={docContent} />
+              {panels ? (
+                <QuickStartTabs intro={panels.intro} mode={mode} content={docContent} />
+              ) : <MarkdownRenderer resolveLink={docHref} content={docContent} />}
 
-              {/* ─── Prev / Next pagination ─── */}
-              <div style={{
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            marginTop: 56,
-          }}>
-            {prevDoc ? (
-              <button
-                onClick={() => navigateToDoc(prevDoc.slug)}
-                style={{
-                  background: 'none',
-                  border: 'none',
-                  cursor: 'pointer',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 6,
-                  padding: 0,
-                  transition: 'opacity 0.2s',
-                }}
-              >
-                <span style={{ fontSize: 14, color: 'rgba(255,255,255,0.5)' }}>‹</span>
-                <span style={{ fontSize: 14, fontFamily, color: 'rgba(255,255,255,0.7)', fontWeight: 400 }}>
-                  {t(prevDoc.labelKey)}
-                </span>
-              </button>
-            ) : <span />}
-            {nextDoc ? (
-              <button
-                onClick={() => navigateToDoc(nextDoc.slug)}
-                style={{
-                  background: 'none',
-                  border: 'none',
-                  cursor: 'pointer',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 6,
-                  padding: 0,
-                  transition: 'opacity 0.2s',
-                }}
-              >
-                <span style={{ fontSize: 14, fontFamily, color: 'rgba(255,255,255,0.7)', fontWeight: 400 }}>
-                  {t(nextDoc.labelKey)}
-                </span>
-                <span style={{ fontSize: 14, color: 'rgba(255,255,255,0.5)' }}>›</span>
-              </button>
-            ) : <span />}
+              <div className="docs-pagination">
+                {prevDoc ? (
+                  <button onClick={() => navigateToDoc(prevDoc.slug)}>‹ {t(prevDoc.labelKey)}</button>
+                ) : <span />}
+                {nextDoc && (
+                  <button onClick={() => navigateToDoc(nextDoc.slug)}>{t(nextDoc.labelKey)} ›</button>
+                )}
               </div>
             </>
           )}
-        </div>
+        </main>
 
         {/* ─── Right sidebar: page TOC ─── */}
-        {!isMobile && headings.length > 0 && (
+        {!isMobile && !isTablet && headings.length > 0 && (
           <div style={{
             position: 'sticky',
             top: 72,
@@ -724,22 +508,15 @@ const DocsPage: React.FC = () => {
       {/* Search Modal */}
       {searchOpen && (
         <div
-          style={{
-            position: 'fixed',
-            top: 0,
-            left: 0,
-            right: 0,
-            bottom: 0,
-            background: 'rgba(0,0,0,0.6)',
-            zIndex: 9999,
-            display: 'flex',
-            justifyContent: 'center',
-            alignItems: 'flex-start',
-            paddingTop: 120,
-          }}
-          onClick={() => setSearchOpen(false)}
+          className="docs-search fixed inset-0 z-[9999] flex h-dvh items-start justify-center bg-black/60 pb-2 pt-[min(120px,15vh)]"
+          role="dialog"
+          aria-modal="true"
+          onKeyDown={keepSearchFocus}
+          aria-label={t('docs.search.placeholder')}
+          onClick={dismissSearch}
         >
           <div
+            className="flex max-h-full flex-col"
             style={{
               width: 560,
               maxWidth: '90vw',
@@ -760,13 +537,13 @@ const DocsPage: React.FC = () => {
                 value={searchQuery}
                 onChange={e => setSearchQuery(e.target.value)}
                 onKeyDown={handleSearchKeyDown}
+                aria-label={t('docs.search.placeholder')}
                 placeholder={t('docs.search.placeholder')}
                 style={{
                   flex: 1,
                   marginLeft: 12,
                   background: 'transparent',
                   border: 'none',
-                  outline: 'none',
                   color: '#ffffff',
                   fontSize: 14,
                   fontFamily,
@@ -776,7 +553,7 @@ const DocsPage: React.FC = () => {
             {/* Results — pending or failed content shows its own state instead
              * of a misleading "no results"; "no results" appears only once
              * every content the search depends on has arrived. */}
-            <div style={{ maxHeight: 400, overflowY: 'auto', padding: searchQuery ? '8px 0' : '0' }}>
+            <div ref={resultsListRef} className="docs-search-results" style={{ padding: searchQuery ? '8px 0' : '0' }}>
               {searchQuery && searchContentStatus === 'loading' && (
                 <div style={{ padding: '24px 16px', textAlign: 'center', color: 'rgba(255,255,255,0.4)', fontSize: 14 }}>
                   {t('docs.search.loading')}
@@ -786,7 +563,10 @@ const DocsPage: React.FC = () => {
                 <div style={{ padding: '24px 16px', textAlign: 'center', fontSize: 14 }}>
                   <span style={{ color: 'rgba(255,255,255,0.6)' }}>{t('docs.search.loadError')}</span>{' '}
                   <button
-                    onClick={retrySearchContent}
+                    onClick={() => {
+                      searchInputRef.current?.focus();
+                      retryContent();
+                    }}
                     style={{
                       background: 'none',
                       border: 'none',
@@ -829,6 +609,7 @@ const DocsPage: React.FC = () => {
               {searchResults.map((result, idx) => (
                 <button
                   key={result.slug}
+                  data-result-index={idx}
                   onClick={() => handleSearchSelect(result.slug)}
                   style={{
                     display: 'block',
@@ -838,10 +619,10 @@ const DocsPage: React.FC = () => {
                     border: 'none',
                     cursor: 'pointer',
                     textAlign: 'left',
-                    outline: 'none',
                     transition: 'background 0.1s',
                   }}
-                  onMouseEnter={() => setSearchSelectedIdx(idx)}
+                  // Keyboard scrolling can fire mouseenter under a stationary pointer.
+                  onMouseMove={() => setSearchSelectedIdx(idx)}
                 >
                   <div style={{ color: '#ffffff', fontSize: 14, fontWeight: 500, fontFamily, marginBottom: 4 }}>
                     {result.title}
