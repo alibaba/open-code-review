@@ -5,7 +5,7 @@ title: Claude Code
 パッケージ化されたコマンドをインストールすることで、OCR を [Claude Code](https://docs.anthropic.com/en/docs/claude-code)
 内でエンドツーエンドに実行できます——diff をレビューし、発見を分類し、採用すべき修正を自動的に適用します。
 
-## インストール
+## インストール {#install}
 
 **Claude Code 内で**次の 2 つのコマンドを実行します。
 

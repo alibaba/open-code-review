@@ -6,7 +6,7 @@ OpenCodeReview는 OpenAI 공개 Responses API를 통해 자격이 있는 ChatGPT
 
 `ocr auth login`, `status`, `logout`은 기본적으로 `--provider chatgpt`를 사용합니다.
 
-## 로그인 및 모델 선택
+## 로그인 및 모델 선택 {#sign-in-and-select-a-model}
 
 ```bash
 ocr auth login --provider chatgpt
@@ -44,7 +44,7 @@ ocr auth login --provider chatgpt --enable-plan --account <saved-client-id>
 
 이 명시적 작업은 `prompt=consent`, 전체 요청 범위와 리소스, 저장된 클라이언트 및 호스트 ID를 전송합니다. `--new-account`와 함께 사용할 수 없습니다. 일반 재로그인은 동의를 강제하지 않습니다. 반환된 grant가 요금제 사용을 허용할 때까지 추론은 비활성 상태입니다. 대신 API 키 provider를 설정할 수 있으며 OpenCodeReview가 결제 경로를 자동 전환하지 않습니다.
 
-## 계정 및 로그아웃
+## 계정 및 로그아웃 {#accounts-and-sign-out}
 
 ```bash
 ocr auth login --provider chatgpt --new-account
@@ -79,7 +79,7 @@ ocr auth login --provider chatgpt --account <saved-client-id>
 
 로그아웃은 최신 갱신 토큰으로 갱신 가능한 세션의 폐기를 시도합니다. ID 토큰 검증을 기다리는 동안 보관한 새 갱신 토큰도 사용합니다. 이후 액세스, 갱신 및 ID 토큰을 지우며 계정 등록과 호스트 ID는 보존합니다. 로그아웃 후 로그인은 `id_token_hint`를 보내지 않습니다. 원격 폐기를 확인할 수 없으면 CLI가 로컬 토큰을 지웠음을 알리고 ChatGPT 설정에서 앱 연결을 해제하도록 안내합니다.
 
-## 전송 및 사용량
+## 전송 및 사용량 {#transport-and-usage}
 
 **ChatGPT 요금제 사용:** 자격이 있는 요청은 선택한 계정의 ChatGPT 요금제를 사용합니다. [ChatGPT 설정에서 사용량 관리](https://chatgpt.com/settings/usage). 사용량 제한 오류는 요금제 전체 또는 앱별 한도를 반영할 수 있습니다. CLI는 재설정 시각을 추측하지 않습니다.
 

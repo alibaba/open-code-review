@@ -46,7 +46,7 @@ curl -o .claude/commands/delegate-review.md \
 /delegate-review
 ```
 
-## ワークフロー
+## ワークフロー {#workflow}
 
 ホストエージェントは `ocr delegate preview` で対象を選び、`ocr delegate rule` でルールを取得し、Git で差分を読みます。指摘とスキップしたファイルを報告します。
 
@@ -140,7 +140,7 @@ preview の各 `(path, status)` を `reviewed` または `skipped` として記�
 
 </details>
 
-## サブコマンドリファレンス
+## サブコマンドリファレンス {#sub-commands-reference}
 
 | コマンド                      | 目的                                            |
 | ----------------------------- | ----------------------------------------------- |
