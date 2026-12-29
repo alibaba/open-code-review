@@ -11,24 +11,6 @@ import (
 	"github.com/alibaba/open-code-review/internal/model"
 )
 
-func TestHumanTokens(t *testing.T) {
-	cases := map[int64]string{
-		0:         "0",
-		420:       "420",
-		999:       "999",
-		1000:      "1K",
-		1500:      "2K", // rounds
-		850_000:   "850K",
-		1_000_000: "1.0M",
-		2_400_000: "2.4M",
-	}
-	for in, want := range cases {
-		if got := humanTokens(in); got != want {
-			t.Errorf("humanTokens(%d) = %q, want %q", in, got, want)
-		}
-	}
-}
-
 func TestEstimateCost_ScalesWithContentAndPhases(t *testing.T) {
 	noPlan := func(model.ScanItem) bool { return false }
 	withPlan := func(model.ScanItem) bool { return true }
@@ -40,7 +22,7 @@ func TestEstimateCost_ScalesWithContentAndPhases(t *testing.T) {
 	}
 
 	// Plan off, dedup off, summary off → only MAIN_TASK cost.
-	base := estimateCost(items, noPlan, false, false)
+	base := estimateCost(nil, items, noPlan, false, false)
 	if base.Files != 2 {
 		t.Fatalf("expected 2 reviewable files, got %d", base.Files)
 	}
@@ -49,13 +31,13 @@ func TestEstimateCost_ScalesWithContentAndPhases(t *testing.T) {
 	}
 
 	// Turning plan on must increase the estimate.
-	planned := estimateCost(items, withPlan, false, false)
+	planned := estimateCost(nil, items, withPlan, false, false)
 	if planned.TotalTokens <= base.TotalTokens {
 		t.Errorf("plan should raise estimate: base=%d withPlan=%d", base.TotalTokens, planned.TotalTokens)
 	}
 
 	// Summary + dedup on top must increase further.
-	full := estimateCost(items, withPlan, true, true)
+	full := estimateCost(nil, items, withPlan, true, true)
 	if full.TotalTokens <= planned.TotalTokens {
 		t.Errorf("dedup+summary should raise estimate: withPlan=%d full=%d", planned.TotalTokens, full.TotalTokens)
 	}
@@ -70,16 +52,16 @@ func TestEstimateFileTokens(t *testing.T) {
 	withPlan := func(model.ScanItem) bool { return true }
 	noPlan := func(model.ScanItem) bool { return false }
 	// Binary / empty → 0 (skipped before dispatch).
-	if got := estimateFileTokens(model.ScanItem{Path: "x", IsBinary: true}, withPlan); got != 0 {
+	if got := estimateFile(nil, model.ScanItem{Path: "x", IsBinary: true}, withPlan).TotalTokens; got != 0 {
 		t.Errorf("binary file should estimate 0, got %d", got)
 	}
-	if got := estimateFileTokens(model.ScanItem{Path: "x", Content: ""}, withPlan); got != 0 {
+	if got := estimateFile(nil, model.ScanItem{Path: "x", Content: ""}, withPlan).TotalTokens; got != 0 {
 		t.Errorf("empty file should estimate 0, got %d", got)
 	}
 
 	it := model.ScanItem{Path: "a.go", Content: strings.Repeat("token ", 400)}
-	planned := estimateFileTokens(it, withPlan)
-	unplanned := estimateFileTokens(it, noPlan)
+	planned := estimateFile(nil, it, withPlan).TotalTokens
+	unplanned := estimateFile(nil, it, noPlan).TotalTokens
 	if planned <= 0 || unplanned <= 0 {
 		t.Fatalf("expected positive estimates, got plan=%d noplan=%d", planned, unplanned)
 	}
@@ -89,7 +71,7 @@ func TestEstimateFileTokens(t *testing.T) {
 
 	// Per-file estimate must equal the aggregate single-file MAIN+PLAN cost
 	// (sanity that the aggregate and look-ahead share the same model).
-	agg := estimateCost([]model.ScanItem{it}, withPlan, false, false)
+	agg := estimateCost(nil, []model.ScanItem{it}, withPlan, false, false)
 	if agg.TotalTokens != planned {
 		t.Errorf("aggregate single-file total (%d) != per-file estimate (%d)", agg.TotalTokens, planned)
 	}
@@ -112,8 +94,8 @@ func TestEstimateFileTokens_UsesPerFilePlanPredicate(t *testing.T) {
 
 	noPlan := func(it model.ScanItem) bool { return false }
 	for _, it := range items {
-		got := estimateFileTokens(it, a.planEnabledFor)
-		want := estimateFileTokens(it, noPlan)
+		got := estimateFile(nil, it, a.planEnabledFor).TotalTokens
+		want := estimateFile(nil, it, noPlan).TotalTokens
 		if a.planEnabledFor(it) {
 			if got <= want {
 				t.Errorf("%s should include plan cost: got=%d no-plan=%d", it.Path, got, want)
@@ -123,15 +105,15 @@ func TestEstimateFileTokens_UsesPerFilePlanPredicate(t *testing.T) {
 		}
 	}
 
-	withPlan := estimateCost(items, a.planEnabledFor, false, false)
-	withoutPlan := estimateCost(items, noPlan, false, false)
+	withPlan := estimateCost(nil, items, a.planEnabledFor, false, false)
+	withoutPlan := estimateCost(nil, items, noPlan, false, false)
 	if withPlan.TotalTokens <= withoutPlan.TotalTokens {
 		t.Fatalf("eligible files should add plan cost: with=%d without=%d", withPlan.TotalTokens, withoutPlan.TotalTokens)
 	}
 }
 
 func TestEstimateCost_EmptyItems(t *testing.T) {
-	est := estimateCost(nil, func(model.ScanItem) bool { return true }, true, true)
+	est := estimateCost(nil, nil, func(model.ScanItem) bool { return true }, true, true)
 	if est.Files != 0 || est.TotalTokens != 0 {
 		t.Errorf("empty input should yield zero estimate, got %+v", est)
 	}

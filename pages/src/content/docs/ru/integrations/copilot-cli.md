@@ -1,7 +1,5 @@
 ---
 title: GitHub Copilot CLI
-sidebar:
-  order: 3
 ---
 
 Запускайте OCR от начала до конца внутри
@@ -11,16 +9,6 @@ sidebar:
 исправляйте те, что стоит принять. Интеграция представляет собой навык
 «скопировал и готово»: он не устанавливает хуки, не добавляет обязательных
 инструкций и не меняет поведение репозитория.
-
-## Что поставляется в репозитории
-
-Рабочий процесс находится в не зависящем от агента навыке по пути
-[`skills/open-code-review/SKILL.md`](https://github.com/alibaba/open-code-review/blob/main/skills/open-code-review/SKILL.md).
-Манифест плагина Copilot CLI
-[`plugins/open-code-review/plugin.json`](https://github.com/alibaba/open-code-review/blob/main/plugins/open-code-review/plugin.json)
-(Agent Plugins 1.0) упаковывает встроенные навыки для `copilot plugin install`.
-Copilot CLI по-прежнему читает навыки из стандартных расположений, поэтому
-копирование каталога навыка тоже работает.
 
 ## Установка
 
@@ -33,11 +21,38 @@ copilot plugin install alibaba/open-code-review:plugins/open-code-review
 Устанавливаются навыки `open-code-review` и `open-code-review-delegate`.
 Удалить плагин можно командой `copilot plugin uninstall open-code-review`.
 
-Установщик Copilot CLI сейчас предупреждает, что прямая установка плагинов
-(repo/path/URL) устарела в пользу установки через marketplace; запись в marketplace
-может позже сделать `plugin@open-code-review` рекомендуемой формой.
+Если Copilot предупреждает, что прямая установка плагина устарела, можно [установить навыки отдельно](../agent-skill/).
 
-### Ручной вариант: скопируйте навык
+## Использование
+
+Укажите навык явно через `/open-code-review` или просто опишите задачу —
+Copilot выберет навык по его описанию:
+
+```
+/open-code-review
+/open-code-review 42
+/open-code-review focus on race conditions in commit abc123
+```
+
+| Вы говорите | Что запускает навык |
+| --- | --- |
+| «проверь мои изменения» | `ocr review --audience agent --analysis --format json` (индексированные, неиндексированные и неотслеживаемые изменения) |
+| `42` | `python3 "$SKILL_DIR/scripts/review_pr.py" 42` |
+| «проверь коммит abc123» | `ocr review --audience agent --commit abc123 --analysis --format json` |
+
+Навык управляет `ocr` с собственной настроенной моделью и сообщает замечания,
+сгруппированные по серьёзности. Если вы не хотите настраивать отдельную LLM для
+`ocr`, попробуйте [режим делегирования](../delegate/) — основной агент (Copilot)
+предоставляет модель, а `ocr` только выбирает файлы и разрешает правила.
+
+Для подписки агента выберите `open-code-review-delegate`. Лимиты и тарифы агента сохраняются.
+
+```text
+Проверь мои локальные изменения с помощью open-code-review-delegate.
+```
+
+<details>
+<summary>Ручной вариант: скопируйте навык</summary>
 
 Скопируйте навык в каталог, который обнаруживает Copilot CLI. **На уровне
 проекта** (закоммитьте его, чтобы навык был доступен всей команде):
@@ -63,41 +78,7 @@ Copilot CLI также обнаруживает `.agents/skills/` и `.claude/sk
 в новом сеансе; установленные плагины обновляются переустановкой (повторный
 `copilot plugin install`) или командой `copilot plugin update`.
 
-## Использование
-
-Укажите навык явно через `/open-code-review` или просто опишите задачу —
-Copilot выберет навык по его описанию:
-
-```
-/open-code-review
-/open-code-review 42
-/open-code-review focus on race conditions in commit abc123
-```
-
-| Вы говорите | Что запускает навык |
-| --- | --- |
-| «проверь мои изменения» | `ocr review --audience agent --analysis --format json` (индексированные, неиндексированные и неотслеживаемые изменения) |
-| `42` | `python3 "$SKILL_DIR/scripts/review_pr.py" 42` |
-| «проверь коммит abc123» | `ocr review --audience agent --commit abc123 --analysis --format json` |
-
-Навык управляет `ocr` с собственной настроенной моделью и сообщает замечания,
-сгруппированные по серьёзности. Если вы не хотите настраивать отдельную LLM для
-`ocr`, попробуйте [режим делегирования](../delegate/) — основной агент (Copilot)
-предоставляет модель, а `ocr` только выбирает файлы и разрешает правила.
-
-### Необязательно: сделайте ревью привычкой
-
-Чтобы этап ревью выполнялся автоматически, а не по запросу, добавьте одно
-правило в `.github/copilot-instructions.md` или `AGENTS.md` — выберите один
-файл, потому что Copilot объединяет файлы инструкций без приоритета:
-
-```markdown
-Before reporting a coding task complete, run `ocr review --audience agent`.
-Fix all `critical` and `high` findings first.
-```
-
-Устанавливать такое правило или нет — решает каждый проект; этот репозиторий его
-не навязывает.
+</details>
 
 ## Неинтерактивный запуск
 
@@ -125,21 +106,6 @@ copilot -p "Review the current branch with /open-code-review and report the find
 Для детерминированных проверок в CI пропустите агента и вызывайте `ocr`
 напрямую — см. [CI/CD](../cicd/).
 
-## Примечания
-
-- **Никаких хуков — намеренно.** Copilot CLI может блокировать `git commit` или
-  `git push` с помощью хуков `preToolUse`, но OCR такой хук не поставляет: ревью
-  запускает LLM (это медленно и требует учётных данных, которых у участника
-  может не быть), проверяемая рабочая область — не тот коммит, который
-  создаётся, а хук, который при сбое не блокирует, обещает контроль, который он
-  не может гарантировать. Добавляйте собственный хук, только если принимаете
-  эти компромиссы.
-- **Файлы промптов только для IDE.** Copilot CLI не читает
-  `.github/prompts/*.prompt.md`; поддерживаемый интерфейс — навык.
-- **Замечания не меняют коды выхода.** `ocr` завершается с кодом 0 после
-  завершённого ревью, даже если нашёл проблемы — ориентируйтесь на серьёзность
-  из `--format json`, а не на код завершения.
-
 ## Устранение неполадок
 
 - **Навык отсутствует в списке** — проверьте путь (`~/.copilot/skills/` или
@@ -152,3 +118,5 @@ copilot -p "Review the current branch with /open-code-review and report the find
 - **Copilot продолжает запрашивать подтверждение `ocr`** — разрешите
   `shell(ocr:*)` через `--allow-tool` или одобрите его навсегда в
   соответствующем запросе.
+
+[Агенты для кода](../integrations/coding-agents/)

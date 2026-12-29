@@ -139,20 +139,26 @@ it('filters each OCR configuration and resets the source when switching editions
 it('opens the newest leaderboard by default and links every discovered edition', () => {
   openEdition('/benchmark');
   expect(editionLink(latestEdition.id)).toHaveAttribute('aria-current', 'page');
+  expect(screen.getByText(latestEdition.judge_model)).toBeVisible();
   expect(screen.getByRole('table', { name: `Leaderboard / ${latestEdition.id}` })).toBeVisible();
   const switcher = screen.getByRole('navigation', { name: 'Edition' });
   expect(within(switcher).getAllByRole('link').map(link => link.getAttribute('href')))
     .toEqual(editions.map(edition => `/benchmark/${edition.id}`));
 });
 
-it('keeps the benchmark introduction unchanged when switching editions', () => {
+it('updates the judge model but keeps the benchmark introduction when switching editions', () => {
   openEdition('/benchmark/v2.1');
   const scrollRegion = screen.getByRole('region', { name: 'Leaderboard / v2.1' });
   for (const version of ['v2.1', 'v1', 'v2.1']) {
     fireEvent.click(editionLink(version));
+    const judge = version === 'v2.1' ? 'Claude Sonnet 5.5' : 'Qwen3.8-27B (Dense)';
+    expect(screen.getByText(judge)).toBeVisible();
+    expect(screen.getByText(en['benchmark.judgeDefaults'])).toBeVisible();
     expect(screen.getByRole('heading', { level: 1, name: en['benchmark.title'] })).toBeVisible();
     expect(screen.getByText(en['benchmark.subtitle'])).toBeVisible();
-    expect(screen.getByRole('table', { name: `Leaderboard / ${version}` })).toBeVisible();
+    const table = screen.getByRole('table', { name: `Leaderboard / ${version}` });
+    expect(table).toBeVisible();
+    expect(table).toHaveAccessibleDescription(`Judge model: ${judge} ${en['benchmark.judgeDefaults']}`);
     expect(screen.getByRole('region', { name: `Leaderboard / ${version}` })).toBe(scrollRegion);
     expect(screen.queryByText(/OpenCodeReview v1\.14\.6.*863/)).not.toBeInTheDocument();
   }

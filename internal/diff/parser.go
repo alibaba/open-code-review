@@ -161,10 +161,16 @@ func parsePatch(diffText, trailingLines string) []model.Diff {
 			current.IsBinary = true
 		// Extended header lines (unambiguous: content lines always carry a
 		// leading "+", "-" or " " prefix, so a bare prefix match is safe).
+		case !inHunk && strings.HasPrefix(line, "old mode "):
+			current.OldMode = strings.Clone(strings.TrimPrefix(line, "old mode "))
+		case !inHunk && strings.HasPrefix(line, "new mode "):
+			current.NewMode = strings.Clone(strings.TrimPrefix(line, "new mode "))
 		case strings.HasPrefix(line, "new file mode "):
 			current.IsNew = true
+			current.NewMode = strings.Clone(strings.TrimPrefix(line, "new file mode "))
 		case strings.HasPrefix(line, "deleted file mode "):
 			current.IsDeleted = true
+			current.OldMode = strings.Clone(strings.TrimPrefix(line, "deleted file mode "))
 		case strings.HasPrefix(line, "rename from "):
 			// Authoritative old path for renames; more reliable than the
 			// "diff --git" header when paths contain spaces.

@@ -6,6 +6,9 @@
 import type { CompleteLocalizedDocs } from './types';
 
 import koQuickstart from './ko/quickstart.md';
+import koReview from './ko/review.md';
+import koScan from './ko/scan.md';
+import koAdvancedConfiguration from './ko/advanced-configuration.md';
 import koInstallation from './ko/installation.md';
 import koConfiguration from './ko/configuration.md';
 import koChatGPTPreview from './ko/chatgpt-preview.md';
@@ -29,6 +32,9 @@ import koFaq from './ko/faq.md';
 
 const koDocs: CompleteLocalizedDocs = {
   'quickstart': koQuickstart,
+  'review': koReview,
+  'scan': koScan,
+  'advanced-configuration': koAdvancedConfiguration,
   'installation': koInstallation,
   'configuration': koConfiguration,
   'chatgpt-preview': koChatGPTPreview,

@@ -1,10 +1,57 @@
 ---
 title: レビュールール
-sidebar:
-  order: 7
 ---
 
-ルールは、各ファイルをレビューする際に OCR が**何に注目すべきか**を伝えます。ルールは 3 層の JSON ファイルに格納され、加えてバイナリに同梱される埋め込みのシステムデフォルトルールがあります。
+リポジトリのルートに `.opencodereview/rule.json` を作成します。この例は生成コードを除外し、Go の組み込みルールに API チェックを追加します。
+
+```json
+{
+  "exclude": ["**/generated/**", "**/*.gen.go"],
+  "rules": [
+    {
+      "path": "src/api/**/*.go",
+      "rule": "Validate request parameters before processing an order.",
+      "merge_system_rule": true
+    }
+  ]
+}
+```
+
+最初に一致する `rules[].path` が適用されます。既定では組み込みルールを置き換えます。両方使うには `merge_system_rule: true` にします。パスのルールは確認内容を決めるもので、対象の選択には使いません。
+
+## どのルールが有効かを確認する: `ocr rules check`
+
+```bash
+ocr rules check src/api/user.go
+```
+
+モデルを呼び出さずに対象ファイルと除外理由を確認できます。
+
+```bash
+ocr review --preview
+```
+
+## ファイルがどのようにフィルタリングされるか {#how-files-are-filtered}
+
+除外には `exclude` を使います。`include` は許可リストではなく、拡張子や既定パスで除外されたファイルを追加します。他のファイルを除外せず、`exclude` や機密パス保護も上書きしません。
+
+```json
+{ "include": ["**/*.test.ts"] }
+```
+
+| 理由 | 修正方法 |
+|---|---|
+| **`binary`** | 対処不要——バイナリファイルにはレビュー可能なテキストがありません。 |
+| **`secret_exclude`** | 対応は不要です。`.env`、`id_rsa`、`.netrc` などの認証情報パスは、`include` に一致してもレビュー対象にはなりません。 |
+| **`user_exclude`** | あなたの `exclude` リストからそのパターンを削除してください。 |
+| **`unsupported_ext`** | ホワイトリストゲートを回避するため、拡張子を `include` リストに追加してください。 |
+| **`default_path`** | テストや生成コードなど既定の除外パターンに一致しました。対象にするにはパスを `include` に追加します。 |
+| **`provider_directory`** | リポジトリ直下の `vendor/` や `node_modules/` などは差分取得時に除外され、`include` で上書きできません。 |
+| **`gitignore`** | リポジトリの `.gitignore` がこのファイルに一致しています。`include` で上書きすることはできないため、レビューしたい場合はパターンを削除するか範囲を狭めてください。コミットおよび範囲のレビューでは追跡済みのファイルも一致するため、ルールを追加する前にコミットされたファイルも除外されます。ワークスペースモードでは、追跡済みファイルの変更に `.gitignore` は適用されません。 |
+| **`deleted`** | 対処不要——レビュー対象の新しい内容がありません。 |
+| **`too_large`** | diff だけで `max_tokens` の 80% を超えています。`--max-tokens`（または保存された `max_tokens`）を引き上げるか、変更をより小さな commit に分割してください。 |
+| **`snapshot_size_limit`** | 8 MiB を超える未追跡ファイルは作業ツリーのスナップショットに含まれません。ファイルを分割するか、該当するコミットをレビューしてください。 |
+| **`empty`** | 対処不要——`ocr scan` は空の `__init__.py` のような中身のないファイルをスキップします。 |
 
 ## 優先順位チェーン
 
@@ -21,87 +68,6 @@ OCR は**4 層の優先順位チェーン**でルールを解決します。各�
 
 システム層は**常に**存在するため（バイナリに同梱）、必ず*何らかの*ルールが解決されます。
 
-## ルールファイル形式（層 1〜3） {#rule-file-format-layers-1-3}
-
-```json
-{
-  "include": ["src/**/*.{ts,tsx}", "src/**/*.go"],
-  "exclude": ["**/*.test.ts", "**/generated/**"],
-  "rules": [
-    {
-      "path": "src/api/**/*.go",
-      "rule": "All exported handlers must validate request bodies before use."
-    },
-    {
-      "path": "**/*mapper*.xml",
-      "rule": "Check SQL for injection risks, parameter errors, and missing closing tags."
-    }
-  ]
-}
-```
-
-3 つの独立したフィールドがあります:
-
-- `include`: 任意。組み込みのデフォルト除外パターン（テストファイルの除外。下記参照）と**拡張子の許可リスト**を*バイパス*するための glob パターンです。ホワイトリストではありません。どの `include` パターンにも一致しないファイルも、依然として `unsupported_ext` と `default_path` のチェックを通過し、レビューされる可能性があります。
-- `exclude`: 任意。OCR がレビューしないファイルの glob パターンです。ユーザー設定のフィルターの中で最も優先されます。
-- `rules`: `{path, rule}` エントリの配列で、**宣言順**に評価されます。そのファイルに最初に一致した `path` glob のエントリが、OCR がモデルに送る prompt を決定します。
-
-`include` は、組み込みの許可リストにない拡張子をレビュー対象にする手段でもあります。たとえば、コードと一緒に変更される Markdown の契約ドキュメントです:
-
-```json
-{
-  "include": ["**/*.md"]
-}
-```
-
-パターンに一致するファイルは `unsupported_ext` ゲートをスキップし、パターン外のファイルは通常のチェックを受けます。`rules[].path` はファイルの取り込みフィルターではなく、そのファイルに適用するルール本文を選ぶだけです。
-
-各 `rules` エントリは、任意の 3 番目のフィールドも受け付けます:
-
-- `merge_system_rule` — 任意。既定値は `false`。`false`（既定）の場合、一致したエントリはそのファイルの組み込みシステムルールを**置き換え**ます。`true` の場合、一致したシステムルールが保持され、ユーザールールと**結合**されます。
-
-```json
-{
-  "rules": [
-    {
-      "path": "**/*",
-      "rule": "Security review: flag hardcoded secrets, unvalidated redirects, and missing authz checks.",
-      "merge_system_rule": true
-    }
-  ]
-}
-```
-
-このエントリを置くと、`ocr rules check src/main/java/com/example/UserService.java`
-は両方の半分を報告します:
-
-```
-$ ocr rules check src/main/java/com/example/UserService.java
-Source: Project (.opencodereview/rule.json)
-Pattern: **/*
-Rule:
-────────────────────────────────────────
-## System-Specific Rules (Mandatory)
-
-…contents of java.md…
-
----
-
-## User-Specific Rules (Mandatory)
-
-Security review: flag hardcoded secrets, unvalidated redirects, and missing authz checks.
-────────────────────────────────────────
-```
-
-マージがどう組み立てられるかについて、知っておく価値のある点が 2 つあります:
-
-- **システム側の半分はファイルごとに解決**されます（実行ごとに一度ではありません）。上のエントリは包括的なものですが、`.java` ファイルでは `java.md`、`.py` ファイルでは `python.md`、OCR が認識しない拡張子では `default.md` が使われます。したがって 1 つのエントリで、拡張子を列挙することなく、あらゆる場所で適切な言語ルールの上にあなたのルールを追加できます。
-- どちらの半分も空になりえます。ファイルに対してシステム層が空に解決された場合、あなたのルールだけが得られます。あなたのルールのテキストが空の場合、システムルールだけが得られます。どちらの場合も、残った半分だけが使われ、もう半分が何らかのプレースホルダーで埋められることはありません。
-
-このフィールドは 3 つすべてのユーザー層 — `--rule`、プロジェクトの `.opencodereview/rule.json`、`~/.opencodereview/rule.json` — から読み取られます。層の優先順位は変わりません。最初に一致したエントリが引き続き勝ち、一致した層が引き続きその下の層を覆い隠します。
-
-心に留めておくべき制約: マージが及ぶのは**システム**層だけです。自分自身の 2 つのエントリが同じファイルに一致した場合、依然として最初のものが完全に勝ちます — `merge_system_rule` はそれらをお互いに結合しません。
-
 ### glob の機能
 
 OCR は [`bmatcuk/doublestar/v4`](https://pkg.go.dev/github.com/bmatcuk/doublestar/v4) でマッチングを行います:
@@ -114,19 +80,28 @@ OCR は [`bmatcuk/doublestar/v4`](https://pkg.go.dev/github.com/bmatcuk/doublest
 
 > パターンマッチングは**大文字小文字を区別しません**（マッチング前にファイルパスは小文字化されます）。確信が持てないときは `ocr rules check <path>` で確認してください。
 
-## ファイルがどのようにフィルタリングされるか
+### PR ごとの上書き
 
-フィルタリングは 6 段階のゲートアルゴリズムで、[`internal/agent/selection.go`](https://github.com/alibaba/open-code-review/blob/main/internal/agent/selection.go) にあります。各 diff について、OCR は順に次を問います:
+```bash
+ocr review --rule ./.review-rules-only-for-this-pr.json
+```
 
-1. **`binary`**: ファイルはバイナリか？ 除外します。
-2. **`secret_exclude`**: 古いパスまたは新しいパスが組み込みのシークレットパス保護の対象か？ 対象なら除外します。この保護はユーザールールより先に適用され、`include` パターンでは上書きできません。パターンの一覧は下記の[組み込みのシークレットパス](#built-in-secret-paths)にあります。
+プロジェクト層とグローバル層の両方を同時にバイパスします。単一の PR が完全に異なるレビューチェックリスト（例: セキュリティレビューのみ）を必要とするときに便利です。
 
-3. **`user_exclude`**: パスがいずれかのユーザー `exclude` パターンに一致するか？ 除外します。
-4. **`user_include`**: ユーザーが `include` を定義している場合、パスは一致するか？ 一致するなら**即座に保持**します（下記の `unsupported_ext` と `default_path` のゲートをバイパス）。
-5. **`unsupported_ext`**: ファイルの拡張子は[ホワイトリスト](https://github.com/alibaba/open-code-review/blob/main/internal/config/allowlist/supported_file_types.json)にあるか？ なければ除外します。
-6. **`default_path`**: パスがいずれかの組み込みテストファイル除外パターン（`**/*_test.go`、`**/*.test.{js,jsx,ts,tsx,mts,cts}`、`**/*_spec.rb`……）に一致するか？ 除外します。
+### グローバルな個人設定
 
-6 つのゲートをすべて通過したファイルだけが LLM に送られます。ただし diff だけで `max_tokens` の 80% を超える場合は例外で、`selectFiles` がゲートのあとにその上限を適用し、そのファイルを `too_large` として除外します。同じく、新しいパスが `/dev/null` であるファイルは `deleted` と記されます。レビューすべき新しい内容がありません。`ocr review --preview` を使えば、token を消費せずにこのフィルタリング結果を出力できます。
+`~/.opencodereview/rule.json` に置くと、自分のマシン上のすべてのリポジトリが継承します:
+
+```json
+{
+  "rules": [
+    {
+      "path": "**/*.{ts,tsx,js,jsx}",
+      "rule": "Always check for unhandled promise rejections; warn on `// eslint-disable` without a reason comment."
+    }
+  ]
+}
+```
 
 ### 組み込みのシークレットパス {#built-in-secret-paths}
 
@@ -148,6 +123,9 @@ OCR は [`bmatcuk/doublestar/v4`](https://pkg.go.dev/github.com/bmatcuk/doublest
 また、`.env` と `.env.*` の各変種（`.env.example`、`.env.sample`、`.env.template` を除く）もシークレットパスとして扱われます。
 
 ### デフォルトパスの除外
+
+<details>
+<summary>default_exclude_patterns.json</summary>
 
 組み込みの除外リスト（[`internal/config/allowlist/default_exclude_patterns.json`](https://github.com/alibaba/open-code-review/blob/main/internal/config/allowlist/default_exclude_patterns.json) を参照）には、テストファイル、テストフィクスチャ、スナップショット、生成コード、依存関係、キャッシュ、ビルド成果物が含まれます。
 
@@ -272,20 +250,14 @@ OCR は [`bmatcuk/doublestar/v4`](https://pkg.go.dev/github.com/bmatcuk/doublest
 
 `**/build/**` と `**/bin/**` は意図的に含めていません。手書きのソースをそこに置くプロジェクトが多いためです。
 
-同じディレクトリは、より早い [`internal/diff/git.go`](https://github.com/alibaba/open-code-review/blob/main/internal/diff/git.go) の diff 層でもフィルタリングされます。このリストはパスの接頭辞で照合するため、**リポジトリルート**のディレクトリしか捕捉しません。`vendor/pkg/x.go` はファイルごとのフィルタに届かず `provider_directory` として報告され、`api/vendor/pkg/x.go` は届いて `default_path` で除外されます。`include` ルールで戻せるのは後者だけです。
+例えば `vendor/pkg/x.go` は `provider_directory`、`api/vendor/pkg/x.go` は `default_path` で除外されます。`include` で対象に戻せるのは後者だけです。
 
-上記いずれかのパターンに一致するファイルを**レビューする**には、それをユーザー `include` リストに追加してください。それが default-path ゲート（拡張子が組み込みの許可リストにない場合は `unsupported_ext` ゲートも）を上書きします。
+</details>
 
 ## ファイルごとのルール解決
 
-フィルタリングによってあるファイルが*レビューされる*と決まったあと、OCR は agent が従うべきルールテキストを選びます:
-
-1. 宣言順に `--rule`（custom）層を試します。
-2. 宣言順に `<repo>/.opencodereview/rule.json` を試します。
-3. 宣言順に `~/.opencodereview/rule.json` を試します。
-4. 埋め込みのシステムルール層にフォールバックします。
-
-埋め込みの `system_rules.json` のすべてのパターンを相対的なマッチ順で示します:
+<details>
+<summary>パターン別の組み込みルール</summary>
 
 | パターン                                        | ルールドキュメント                                                                              |
 | ----------------------------------------------- | ----------------------------------------------------------------------------------------------- |
@@ -363,8 +335,6 @@ OCR は [`bmatcuk/doublestar/v4`](https://pkg.go.dev/github.com/bmatcuk/doublest
 | `**/*.sql`                                      | `sql.md`: SQL マイグレーションとクエリ。 |
 | _(fallback)_                                    | `default.md`                                                                                    |
 
-解決されたルール本文は、plan および main task prompt 内の `{{system_rule}}` プレースホルダーの内容になります。
-
 ### `.m` ファイルのコンテンツスニッフィング {#content-sniffing-for-m-files}
 
 `.m` は MATLAB と Objective-C で共有されています。OCR はファイルの先頭の空でない
@@ -372,114 +342,8 @@ OCR は [`bmatcuk/doublestar/v4`](https://pkg.go.dev/github.com/bmatcuk/doublest
 `@implementation`、C スタイルコメント）であれば `matlab.md` の代わりに `objc.md`
 を使用します。コンテンツを読み取れない場合は `matlab.md` にフォールバックします。
 
-> **安定性に関する注意。** スニッフィングのヒューリスティックは OCR のバージョン間
-> で変更される可能性があります。確定的な `.m` ルーティングが必要な場合は、`.m`
-> パスに明示的なプロジェクトレベルのルールを設定してください——プロジェクトルールは
-> 常にシステム層より優先されます。
+内容にかかわらず `.m` ファイルに同じルールを適用するには、`**/*.m` にプロジェクトルールを設定します。
 
-## どのルールが有効かを確認する: `ocr rules check`
+</details>
 
-```bash
-$ ocr rules check src/main/java/com/example/UserService.java
-File: src/main/java/com/example/UserService.java
-Source: System built-in
-Pattern: **/*.java
-Rule:
-────────────────────────────────────────
-…contents of java.md…
-────────────────────────────────────────
-```
-
-```bash
-$ ocr rules check --rule custom.json src/main/resources/mapper/UserMapper.xml
-File: src/main/resources/mapper/UserMapper.xml
-Source: Custom (--rule)
-Pattern: **/*mapper*.xml
-Rule:
-────────────────────────────────────────
-…contents of your custom rule…
-────────────────────────────────────────
-```
-
-あるルールが期待どおりに有効にならないときに使用してください。有効な**層**と**パターン**を表示します。
-
-## レシピ
-
-### プロジェクトレベル: コーディング規約を強制する
-
-`<repo>/.opencodereview/rule.json` として保存し、commit します:
-
-```json
-{
-  "rules": [
-    {
-      "path": "src/api/**/*.go",
-      "rule": "Every public handler must `defer tx.Rollback()` immediately after starting a transaction."
-    },
-    {
-      "path": "**/*mapper*.xml",
-      "rule": "Check SQL for injection risks, missing parameter binding, and unclosed XML tags."
-    }
-  ]
-}
-```
-
-### プロジェクトレベル: 生成コードをスキップし、src に集中する
-
-```json
-{
-  "include": ["src/**/*.{ts,tsx,js,jsx}"],
-  "exclude": ["**/*.gen.ts", "**/generated/**"]
-}
-```
-
-`include` を設定すると、`src/` 内のファイルは、本来は組み込みのデフォルト除外パターン（テストファイルなど）で除外されるものであっても保持されます。`src/` 以外のファイルは依然として通常の ext / default チェックを通ります。`include` はバイパスの仕組みであり、ホワイトリストではありません。
-
-### PR ごとの上書き
-
-```bash
-ocr review --rule ./.review-rules-only-for-this-pr.json
-```
-
-プロジェクト層とグローバル層の両方を同時にバイパスします。単一の PR が完全に異なるレビューチェックリスト（例: セキュリティレビューのみ）を必要とするときに便利です。
-
-### グローバルな個人設定
-
-`~/.opencodereview/rule.json` に置くと、自分のマシン上のすべてのリポジトリが継承します:
-
-```json
-{
-  "rules": [
-    {
-      "path": "**/*.{ts,tsx,js,jsx}",
-      "rule": "Always check for unhandled promise rejections; warn on `// eslint-disable` without a reason comment."
-    }
-  ]
-}
-```
-
-### 組み込みの言語ルールの上にグローバルなセキュリティルールを重ねる
-
-包括的なユーザールールは、既定では組み込みの言語別ルールを**置き換え**ます。そのため `**/*` に 1 つエントリを追加すると、いたる所で `java.md`、`python.md` などが静かに失われます。`merge_system_rule` を設定すれば両方を維持できます:
-
-```json
-{
-  "rules": [
-    {
-      "path": "**/*",
-      "rule": "Security review: flag hardcoded secrets, unvalidated redirects, and missing authz checks.",
-      "merge_system_rule": true
-    }
-  ]
-}
-```
-
-すべてのリポジトリに適用するなら `~/.opencodereview/rule.json` に、1 つだけに適用するなら `<repo>/.opencodereview/rule.json` に保存してください。システム側の半分はファイルごとに解決されるため、各言語はあなたのルールに加えて引き続き自分自身の組み込みルールを得ます — 拡張子を列挙する必要はありません。
-
-グローバルファイルは 3 つのユーザー層の中で**最も低い**層です。`--rule` またはプロジェクトの `.opencodereview/rule.json` に同じファイルに一致するエントリがあれば、そのエントリが勝ち、グローバルなエントリはまったく読み取られません — 包括的なエントリは 1 か所だけに置いてください。
-
-## 関連項目
-
-- [CLI リファレンス](../cli-reference/): `ocr review --rule`、`--preview`、`ocr rules check`。
-- [設定](../configuration/): config ファイルの場所と階層的な解決チェーン。
-- [アーキテクチャ](../architecture/): 解決されたルールがどのように agent prompt に供給されるか。
+[コードレビュー](../review/) · [要件に基づくレビュー](../reviewing-requirements/) · [FAQ](../faq/)

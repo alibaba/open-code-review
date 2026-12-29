@@ -1,7 +1,5 @@
 ---
 title: GitHub Copilot CLI
-sidebar:
-  order: 3
 ---
 
 Execute o OCR de ponta a ponta dentro do
@@ -11,16 +9,6 @@ agentes de código: revise o diff, classifique os apontamentos e corrija os que
 valem a pena adotar. A integração é uma skill de copiar e usar: não instala
 hooks, não adiciona instruções obrigatórias e não muda nenhum comportamento
 do repositório.
-
-## O que vem no repositório {#what-ships-in-the-repo}
-
-O fluxo fica na skill independente de agente em
-[`skills/open-code-review/SKILL.md`](https://github.com/alibaba/open-code-review/blob/main/skills/open-code-review/SKILL.md).
-Um manifesto de plugin do Copilot CLI em
-[`plugins/open-code-review/plugin.json`](https://github.com/alibaba/open-code-review/blob/main/plugins/open-code-review/plugin.json)
-(Agent Plugins 1.0) empacota as skills incluídas para o `copilot plugin install`.
-O Copilot CLI continua lendo skills dos locais padrão, então copiar o diretório
-da skill também funciona.
 
 ## Instalação {#install}
 
@@ -33,11 +21,39 @@ copilot plugin install alibaba/open-code-review:plugins/open-code-review
 Isso instala as skills `open-code-review` e `open-code-review-delegate`.
 Para remover, use `copilot plugin uninstall open-code-review`.
 
-Hoje o instalador do Copilot CLI avisa que instalações diretas de plugin
-(repositório/caminho/URL) estão obsoletas em favor das instalações pelo marketplace; uma entrada
-no marketplace pode tornar `plugin@open-code-review` a forma recomendada no futuro.
+Se o Copilot avisar que a instalação direta de plugins está obsoleta, você pode [instalar as skills separadamente](../agent-skill/).
 
-### Alternativa manual: copiar a skill {#manual-alternative-copy-the-skill}
+## Uso {#use}
+
+Mencione a skill explicitamente com `/open-code-review`, ou apenas descreva
+a tarefa: o Copilot escolhe a skill pela descrição dela:
+
+```
+/open-code-review
+/open-code-review 42
+/open-code-review focus on race conditions in commit abc123
+```
+
+| Você diz | O que a skill executa |
+| --- | --- |
+| "revise minhas alterações" | `ocr review --audience agent --analysis --format json` (staged, unstaged, não rastreados) |
+| `42` | `python3 "$SKILL_DIR/scripts/review_pr.py" 42` |
+| "revise o commit abc123" | `ocr review --audience agent --commit abc123 --analysis --format json` |
+
+A skill aciona o `ocr` com o modelo configurado nele e relata os
+apontamentos agrupados por severidade. Se preferir não configurar um
+LLM separado para o `ocr`, experimente o [Modo de delegação](../delegate/): o agente
+hospedeiro (Copilot) fornece o modelo e o `ocr` só seleciona os arquivos e
+resolve as regras.
+
+Para usar a assinatura do agente, peça `open-code-review-delegate`. Limites e custos do agente continuam valendo.
+
+```text
+Use open-code-review-delegate para revisar minhas alterações locais.
+```
+
+<details>
+<summary>Alternativa manual: copiar a skill</summary>
 
 Copie a skill para um diretório que o Copilot CLI encontre. **No projeto**
 (faça commit para que o time compartilhe):
@@ -63,42 +79,7 @@ Confira o que está carregado com `/skills list` dentro de uma sessão (ou
 depois de `/skills reload` ou em uma nova sessão; plugins instalados são atualizados
 reinstalando (`copilot plugin install` de novo) ou com `copilot plugin update`.
 
-## Uso {#use}
-
-Mencione a skill explicitamente com `/open-code-review`, ou apenas descreva
-a tarefa: o Copilot escolhe a skill pela descrição dela:
-
-```
-/open-code-review
-/open-code-review 42
-/open-code-review focus on race conditions in commit abc123
-```
-
-| Você diz | O que a skill executa |
-| --- | --- |
-| "revise minhas alterações" | `ocr review --audience agent --analysis --format json` (staged, unstaged, não rastreados) |
-| `42` | `python3 "$SKILL_DIR/scripts/review_pr.py" 42` |
-| "revise o commit abc123" | `ocr review --audience agent --commit abc123 --analysis --format json` |
-
-A skill aciona o `ocr` com o modelo configurado nele e relata os
-apontamentos agrupados por severidade. Se preferir não configurar um
-LLM separado para o `ocr`, experimente o [Modo de delegação](../delegate/): o agente
-hospedeiro (Copilot) fornece o modelo e o `ocr` só seleciona os arquivos e
-resolve as regras.
-
-### Opcional: transforme a revisão em hábito {#optional-make-review-a-habit}
-
-Para que a etapa de revisão seja automática, e não sob demanda, adicione uma regra a
-`.github/copilot-instructions.md` ou ao `AGENTS.md`. Escolha um único arquivo,
-porque o Copilot combina os arquivos de instruções sem uma ordem de precedência:
-
-```markdown
-Before reporting a coding task complete, run `ocr review --audience agent`.
-Fix all `critical` and `high` findings first.
-```
-
-Adotar ou não uma regra assim fica a critério de cada projeto; este repositório
-não impõe nenhuma.
+</details>
 
 ## Execuções sem interface (headless) {#headless-runs}
 
@@ -125,20 +106,6 @@ copilot -p "Review the current branch with /open-code-review and report the find
 Para verificações determinísticas no CI, dispense o agente e invoque o `ocr` diretamente;
 veja [CI/CD](../cicd/).
 
-## Observações {#notes}
-
-- **Sem hooks, de propósito.** O Copilot CLI consegue bloquear `git commit` ou
-  `git push` com hooks `preToolUse`, mas o OCR não inclui nenhum: a
-  revisão executa um LLM (é lenta e precisa de credenciais que um contribuidor pode
-  não ter), o workspace revisado não é o commit sendo feito e
-  um hook que deixa passar em caso de falha anuncia uma garantia que não pode cumprir.
-  Adicione o seu próprio hook só se aceitar essas concessões.
-- **Arquivos de prompt são só da IDE.** O Copilot CLI não lê
-  `.github/prompts/*.prompt.md`; a skill é a forma suportada.
-- **Os apontamentos não mudam o código de saída.** O `ocr` sai com 0 ao concluir uma
-  revisão, mesmo quando encontra problemas: baseie as verificações nas severidades de
-  `--format json`, nunca no código de saída.
-
 ## Solução de problemas {#troubleshooting}
 
 - **Skill não aparece na lista**: confirme o caminho (`~/.copilot/skills/` ou
@@ -151,3 +118,5 @@ veja [CI/CD](../cicd/).
 - **O Copilot continua pedindo aprovação para o `ocr`**: permita
   `shell(ocr:*)` via `--allow-tool` ou aprove de forma permanente quando
   for perguntado.
+
+[Agentes de código](../integrations/coding-agents/)

@@ -60,9 +60,9 @@ describe('Indonesian localization', () => {
       .not.toContain('coding-agents');
 
     const partial = { ...localized, docs: { ...docs, quickstart: undefined } };
-    expect(getDocTitle('quickstart', partial)).toBe('QuickStart');
+    expect(getDocTitle('quickstart', partial)).toBe(en['docs.sidebar.quickstart']);
     expect(searchDocs('Get your first code review running', partial)).toContainEqual(
-      expect.objectContaining({ slug: 'quickstart', title: 'QuickStart' }),
+      expect.objectContaining({ slug: 'quickstart', title: en['docs.sidebar.quickstart'] }),
     );
   });
 

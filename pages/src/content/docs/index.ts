@@ -12,49 +12,25 @@
  * The directory is the source of truth for what a translation may contain:
  * a transient download failure is never treated as a missing translation. */
 
+import { docOrder } from './navigation';
+import { splitQuickStart } from './quickstart';
 import type { Language } from '../../i18n/types';
 import type { DocSlug, DocSearchResult, LocalizedDocs } from './types';
 
 export type { DocSlug, DocSearchResult, LocalizedDocs };
 
-/* Canonical slug order — search iterates this order, so it must match the
- * historical enDocs key order to keep result ordering stable. */
-const DOC_SLUG_ORDER: readonly DocSlug[] = [
-  'quickstart',
-  'installation',
-  'configuration',
-  'chatgpt-preview',
-  'cli-reference',
-  'review-rules',
-  'reviewing-requirements',
-  'architecture',
-  'tools',
-  'mcp',
-  'viewer',
-  'telemetry',
-  'coding-agents',
-  'agent-skill',
-  'claude-code',
-  'cicd',
-  'delegate',
-  'acp',
-  'copilot-cli',
-  'contributing',
-  'faq',
-];
-
 /* Which docs exist per language. When a doc is added without a translation,
  * remove its slug from that language's list so the page falls back to
  * English instead of promising a translation the bundle cannot deliver. */
 const availableTranslations: Record<Language, readonly DocSlug[]> = {
-  en: DOC_SLUG_ORDER,
-  zh: DOC_SLUG_ORDER,
-  ja: DOC_SLUG_ORDER,
-  ko: DOC_SLUG_ORDER,
-  ru: DOC_SLUG_ORDER,
-  tr: DOC_SLUG_ORDER,
-  pt: DOC_SLUG_ORDER,
-  id: DOC_SLUG_ORDER,
+  en: docOrder,
+  zh: docOrder,
+  ja: docOrder,
+  ko: docOrder,
+  ru: docOrder,
+  tr: docOrder,
+  pt: docOrder,
+  id: docOrder,
   // Vietnamese ships UI copy only, so every doc page falls back to English.
   vi: [],
 };
@@ -64,7 +40,7 @@ export function hasTranslation(slug: DocSlug, language: Language): boolean {
 }
 
 export function isPartialLocale(language: Language): boolean {
-  return availableTranslations[language].length !== DOC_SLUG_ORDER.length;
+  return availableTranslations[language].length !== docOrder.length;
 }
 
 /* One import() boundary per language so webpack emits independent
@@ -169,21 +145,28 @@ export function searchDocs(query: string, loaded: LoadedDocContent): DocSearchRe
   const results: DocSearchResult[] = [];
   const lowerQuery = query.toLowerCase();
   const turkishPattern = loaded.language === 'tr' ? turkishSearchPattern(query) : undefined;
-  for (const slug of DOC_SLUG_ORDER) {
+  for (const slug of docOrder) {
     const raw = rawFor(slug, loaded);
     if (!raw) continue;
     const isTurkish = turkishPattern !== undefined && loaded.docs[slug] !== undefined;
     const body = stripFrontmatter(raw);
-    const content = isTurkish ? body.normalize() : body;
-    const idx = isTurkish ? foldTurkishDocument(content).search(turkishPattern) : content.toLowerCase().indexOf(lowerQuery);
-    if (idx !== -1) {
-      const start = Math.max(0, idx - 30);
-      const end = Math.min(content.length, idx + query.length + 60);
-      let snippet = content.slice(start, end).replace(/[#*_`[\]()]/g, '').replace(/\n/g, ' ').trim();
-      if (start > 0) snippet = '...' + snippet;
-      if (end < content.length) snippet = snippet + '...';
-      const title = getDocTitle(slug, loaded);
-      results.push({ slug, title, snippet });
+    const panels = slug === 'quickstart' ? splitQuickStart(body) : null;
+    const sections = panels
+      ? [{ text: panels.intro }, { text: panels.agent }, { text: panels.cli, mode: 'cli' as const }]
+      : [{ text: body }];
+    for (const { text: section, mode } of sections) {
+      const content = isTurkish ? section.normalize() : section;
+      const idx = isTurkish ? foldTurkishDocument(content).search(turkishPattern) : content.toLowerCase().indexOf(lowerQuery);
+      if (idx !== -1) {
+        const start = Math.max(0, idx - 30);
+        const end = Math.min(content.length, idx + query.length + 60);
+        let snippet = content.slice(start, end).replace(/[#*_`[\]()]/g, '').replace(/\n/g, ' ').trim();
+        if (start > 0) snippet = '...' + snippet;
+        if (end < content.length) snippet = snippet + '...';
+        const title = getDocTitle(slug, loaded);
+        results.push({ slug, title, snippet, ...(mode && { mode }) });
+        break;
+      }
     }
   }
   return results;

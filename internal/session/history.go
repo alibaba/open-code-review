@@ -397,6 +397,19 @@ func (sh *SessionHistory) Finalize() error {
 	return sh.finalizeErr
 }
 
+// CloseUnfinished releases the writer and liveness lock without recording a
+// successful end. It has no effect once the session has been finalized.
+func (sh *SessionHistory) CloseUnfinished() {
+	if sh == nil {
+		return
+	}
+	sh.finalizeOnce.Do(func() {
+		if sh.persist != nil {
+			sh.persist.flushAndClose()
+		}
+	})
+}
+
 // AppendTaskRecord adds a new task record to the file session for the given
 // file path and task type. It auto-assigns the RequestNo based on existing records
 // and writes an llm_request record to the JSONL stream.
@@ -560,7 +573,7 @@ func (tr *TaskRecord) SetResponse(resp *llm.ChatResponse, duration time.Duration
 				}
 				toolCallsJSON = append(toolCallsJSON, entry)
 			}
-			p.WriteLLMResponse(fs.FilePath, tr.Type, content, choice.Message.ReasoningContent, toolCallsJSON, resp.Model, *usage, duration, nativeTurnForJSON(tr.Response.Native))
+			p.WriteLLMResponse(fs.FilePath, tr.Type, tr.RequestNo, content, choice.Message.ReasoningContent, toolCallsJSON, resp.Model, *usage, duration, nativeTurnForJSON(tr.Response.Native))
 		}
 	}
 }
@@ -586,8 +599,8 @@ func (sh *SessionHistory) LLMFailures() int64 {
 
 // AddToolResult appends a tool call result to this task record and writes a
 // tool_call record to the JSONL stream.
-func (tr *TaskRecord) AddToolResult(toolName, arguments, result string) {
-	tr.addToolResult(toolName, arguments, result, true, 0)
+func (tr *TaskRecord) AddToolResult(toolName, arguments, result string, duration time.Duration) {
+	tr.addToolResult(toolName, arguments, result, true, duration)
 }
 
 // AddToolFailure appends and persists a failed tool call result.

@@ -8,6 +8,9 @@
 import type { CompleteLocalizedDocs } from './types';
 
 import idQuickstart from './id/quickstart.md';
+import idReview from './id/review.md';
+import idScan from './id/scan.md';
+import idAdvancedConfiguration from './id/advanced-configuration.md';
 import idInstallation from './id/installation.md';
 import idConfiguration from './id/configuration.md';
 import idChatGPTPreview from './id/chatgpt-preview.md';
@@ -31,6 +34,9 @@ import idFaq from './id/faq.md';
 
 const idDocs: CompleteLocalizedDocs = {
   'quickstart': idQuickstart,
+  'review': idReview,
+  'scan': idScan,
+  'advanced-configuration': idAdvancedConfiguration,
   'installation': idInstallation,
   'configuration': idConfiguration,
   'chatgpt-preview': idChatGPTPreview,

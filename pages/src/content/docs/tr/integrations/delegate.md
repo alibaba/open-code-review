@@ -1,20 +1,10 @@
 ---
 title: Görev devri modu
-sidebar:
-  order: 5
 ---
 
-OCR deterministik mühendislik işlemlerini (dosya seçimi, kural çözümleme) yürütürken asıl kod incelemesini ana ajan kendi LLM yetenekleriyle yapar. OCR tarafında LLM uç noktası gerekmez.
+Ajan kodu kendi modeliyle inceler. OCR dosyaları seçip kuralları sağlar. OCR’de model yapılandırmanız gerekmez.
 
-## Görev devri modu ne zaman kullanılır? {#when-to-use-delegation-mode}
-
-Bu mod Claude Code, Codex, Cursor, Open Code, Qoder gibi, LLM aboneliğinin ana ajanla birlikte sunulduğu abonelik tabanlı yapay zekâ kodlama ajanları için tasarlanmıştır. OCR'ye ayrı model uç noktası yapılandırmak yerine inceleme için ana ajanın mevcut abonelik kotasını kullanırsınız.
-
-Şu durumlarda görev devri modunu kullanın:
-
-1. Kodlama ajanınız abonelikle çalışıyor ve bu kotayı kod incelemesinde kullanmak istiyorsunuz; ek API anahtarı veya model yapılandırması gerekmez.
-2. OCR'yi yalnızca dosya filtreleme, kural çözümleme ve dışlama mantığı için kullanmak, tüm LLM akıl yürütmesini ana ajana bırakmak istiyorsunuz.
-3. Kendi inceleme adımı için yapılandırılmış girdilere (dosya listesi + kurallar) ihtiyaç duyan özel ajan süreci oluşturuyorsunuz.
+Ajan aboneliği için `open-code-review-delegate` seçin. Ajanın kullanım sınırları ve ücretleri geçerlidir.
 
 ## Ön koşullar {#prerequisites}
 
@@ -24,17 +14,7 @@ Bu mod Claude Code, Codex, Cursor, Open Code, Qoder gibi, LLM aboneliğinin ana 
 which ocr || npm install -g @alibaba-group/open-code-review
 ```
 
-LLM yapılandırması (`ocr config set …` veya ortam değişkenleri) gerekmez; görev devri modunda OCR hiçbir LLM çağrısı yapmaz.
-
 ## Beceri / komut yükleme {#install-the-skill-command}
-
-### Claude Code — Komut {#claude-code-command}
-
-```bash
-mkdir -p .claude/commands
-curl -o .claude/commands/delegate-review.md \
-  https://raw.githubusercontent.com/alibaba/open-code-review/main/plugins/open-code-review/claude-code/commands/delegate-review.md
-```
 
 ### Herhangi bir ajan — Beceri {#any-agent-skill}
 
@@ -48,13 +28,32 @@ Bildirimi elle de kopyalayabilirsiniz:
 cp -R /path/to/open-code-review/skills/open-code-review-delegate ~/.claude/skills/
 ```
 
-## İş akışı {#workflow}
+## İncelemeyi çalıştırma {#usage}
 
-### Adım 1: Önizleme — inceleme kapsamını belirleyin {#step-1-preview-determine-what-to-review}
+```text
+Yerel değişikliklerimi open-code-review-delegate ile incele.
+```
+
+### Claude Code — Komut {#claude-code-command}
 
 ```bash
-ocr delegate preview [--from <ref> [--to <ref>]] [--commit <hash>] [--exclude <patterns>]
+mkdir -p .claude/commands
+curl -o .claude/commands/delegate-review.md \
+  https://raw.githubusercontent.com/alibaba/open-code-review/main/plugins/open-code-review/claude-code/commands/delegate-review.md
 ```
+
+```text
+/delegate-review
+```
+
+## İş akışı {#workflow}
+
+Ana ajan `ocr delegate preview` ile dosyaları seçer, `ocr delegate rule` ile kuralları alır ve Git ile değişiklikleri okur. Bulguları ve atlanan dosyaları raporlar.
+
+<details>
+<summary>ocr delegate preview / ocr delegate rule</summary>
+
+### Adım 1: Önizleme — inceleme kapsamını belirleyin {#step-1-preview-determine-what-to-review}
 
 Çıktılar:
 
@@ -65,12 +64,12 @@ ocr delegate preview [--from <ref> [--to <ref>]] [--commit <hash>] [--exclude <p
 
 Yaygın çağrılar:
 
-| Senaryo | Komut |
-|----------|---------|
-| Çalışma alanı değişiklikleri | `ocr delegate preview` |
-| Dal karşılaştırması | `ocr delegate preview --from main --to feature` |
-| Geçerli dalı main ile karşılaştırma | `ocr delegate preview --from main` |
-| Tek commit | `ocr delegate preview -c abc123` |
+| Senaryo                             | Komut                                           |
+| ----------------------------------- | ----------------------------------------------- |
+| Çalışma alanı değişiklikleri        | `ocr delegate preview`                          |
+| Dal karşılaştırması                 | `ocr delegate preview --from main --to feature` |
+| Geçerli dalı main ile karşılaştırma | `ocr delegate preview --from main`              |
+| Tek commit                          | `ocr delegate preview -c abc123`                |
 
 ### Adım 2: Dosyaların kurallarını alın {#step-2-get-rules-for-files}
 
@@ -139,37 +138,30 @@ Bulguları önem derecesine göre sınıflandırın:
 - **Medium** — performans sorunları, hata işleme eksikleri. Bağlamıyla raporlayın.
 - **Low** — biçim ayrıntıları, küçük öneriler. Açıkça değerli değilse sessizce eleyin.
 
+</details>
+
 ## Alt komut başvurusu {#sub-commands-reference}
 
-| Komut | Amaç |
-|---------|---------|
-| `ocr delegate preview` | İncelenebilir dosyaları ve mod/referans meta verilerini listeler |
-| `ocr delegate rule <path...>` | İnceleme kurallarını içeriklerine göre gruplandırarak çözümler |
+| Komut                         | Amaç                                                             |
+| ----------------------------- | ---------------------------------------------------------------- |
+| `ocr delegate preview`        | İncelenebilir dosyaları ve mod/referans meta verilerini listeler |
+| `ocr delegate rule <path...>` | İnceleme kurallarını içeriklerine göre gruplandırarak çözümler   |
 
 ## Ortak seçenekler {#shared-flags}
 
 Her iki alt komut da `--from main` ifadesini `--from main --to HEAD` kısaltması olarak kabul eder. Aralık incelemesi `merge-base(from, to)..to` karşılaştırmasını yapar; hazırlanmış, hazırlanmamış ve izlenmeyen değişiklikleri kapsamaz. Çalışma alanı modu için aralık/commit seçeneklerini belirtmeyin. Aynı hedefi kullanmaları için `preview` ve `rule` komutlarına aynı aralık veya commit seçeneklerini verin. Aralık ve commit seçenekleri birlikte kullanılamaz.
 
-| Seçenek | Açıklama |
-|------|-------------|
-| `--from <ref>` | Aralık modunun kaynak referansı |
-| `--to <ref>` | Aralık modunun hedef referansı; `--from` verilmişse varsayılan `HEAD` |
-| `-c, --commit <hash>` | Tek commit modu |
-| `--repo <path>` | Depo kökü (varsayılan: geçerli çalışma dizini) |
-| `--rule <path>` | Özel rule.json yolu |
-| `--exclude <patterns>` | Virgülle ayrılmış dışlama desenleri |
-| `-b, --background <text>` | İş bağlamı |
-| `-B, --background-file <path>` | Markdown dosyasından iş bağlamı (`-b` seçeneğine göre önceliklidir) |
+| Seçenek                        | Açıklama                                                              |
+| ------------------------------ | --------------------------------------------------------------------- |
+| `--from <ref>`                 | Aralık modunun kaynak referansı                                       |
+| `--to <ref>`                   | Aralık modunun hedef referansı; `--from` verilmişse varsayılan `HEAD` |
+| `-c, --commit <hash>`          | Tek commit modu                                                       |
+| `--repo <path>`                | Depo kökü (varsayılan: geçerli çalışma dizini)                        |
+| `--rule <path>`                | Özel rule.json yolu                                                   |
+| `--exclude <patterns>`         | Virgülle ayrılmış dışlama desenleri                                   |
+| `-b, --background <text>`      | İş bağlamı                                                            |
+| `-B, --background-file <path>` | Markdown dosyasından iş bağlamı (`-b` seçeneğine göre önceliklidir)   |
+| `-f, --format <format>` | Çıktı biçimi: `text` (varsayılan) veya `json`. Betiklerde `json` kullanın. |
+| `--max-git-procs <n>` | Eşzamanlı Git işlemlerinin üst sınırı (varsayılan 16). |
 
-## Diğer entegrasyon modlarıyla karşılaştırma {#comparison-with-other-integration-modes}
-
-| Mod | LLM'yi kim çağırır? | Kullanım alanı |
-|------|-------------------|----------|
-| [Ajan becerisi](../agent-skill/) | OCR | Ajan `ocr review` çağırır; tüm incelemeyi OCR yürütür |
-| [Komut (Claude Code)](../claude-code/) | OCR | Claude Code içinde eğik çizgi komutu; incelemeyi OCR yürütür |
-| **Görev devri modu** | Ana ajan | OCR altyapıyı sağlar; incelemeyi ajan yürütür |
-
-## Ayrıca bakın {#see-also}
-
-- [Ajan becerisi](../agent-skill/) — OCR, ajan adına tüm incelemeyi yürütür.
-- [Komut (Claude Code)](../claude-code/) — otomatik düzeltmeli eğik çizgi komutu biçimi.
+[Kodlama ajanları](../integrations/coding-agents/) · [Sık sorulan sorular](../faq/)

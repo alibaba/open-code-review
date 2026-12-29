@@ -6,6 +6,9 @@
 import type { CompleteLocalizedDocs } from './types';
 
 import ptQuickstart from './pt/quickstart.md';
+import ptReview from './pt/review.md';
+import ptScan from './pt/scan.md';
+import ptAdvancedConfiguration from './pt/advanced-configuration.md';
 import ptInstallation from './pt/installation.md';
 import ptConfiguration from './pt/configuration.md';
 import ptChatGPTPreview from './pt/chatgpt-preview.md';
@@ -29,6 +32,9 @@ import ptFaq from './pt/faq.md';
 
 const ptDocs: CompleteLocalizedDocs = {
   'quickstart': ptQuickstart,
+  'review': ptReview,
+  'scan': ptScan,
+  'advanced-configuration': ptAdvancedConfiguration,
   'installation': ptInstallation,
   'configuration': ptConfiguration,
   'chatgpt-preview': ptChatGPTPreview,
