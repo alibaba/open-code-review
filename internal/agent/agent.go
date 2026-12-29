@@ -29,6 +29,7 @@ import (
 	"github.com/alibaba/open-code-review/internal/llm"
 	"github.com/alibaba/open-code-review/internal/llmloop"
 	"github.com/alibaba/open-code-review/internal/model"
+	"github.com/alibaba/open-code-review/internal/reviewplan"
 	"github.com/alibaba/open-code-review/internal/reviewtask"
 	"github.com/alibaba/open-code-review/internal/session"
 	"github.com/alibaba/open-code-review/internal/stdout"
@@ -182,6 +183,7 @@ type RuntimeConfig struct {
 
 // Agent coordinates diff-based review groups and delegates tool use to llmloop.Runner.
 type Agent struct {
+	tokenCounts     llm.TokenCounts
 	args            Args
 	diffs           []model.Diff // parsed diffs
 	totalInsertions int64
@@ -194,6 +196,7 @@ type Agent struct {
 	budgetExceeded  atomic.Bool // set when a token/tool-call budget gate stopped dispatch
 
 	fileGroups []FileGroup // semantic grouping result, stored for JSON output
+	changes    changeList
 
 	// inputResolution holds this run's frozen commit endpoints (resolved_base/
 	// head/exact_range), and repoRemoteIdentity the credential-free repository
@@ -294,6 +297,10 @@ func (a *Agent) Run(ctx context.Context) ([]model.LlmComment, error) {
 	var counts selectionCounts
 	err := a.loadDiffs(parseCtx)
 	if err == nil {
+		if len(a.diffs) > 1 || a.args.MaxTokensBudget > 0 {
+			a.tokenCounts = make(llm.TokenCounts)
+			defer func() { a.tokenCounts = nil }()
+		}
 		decisions = a.selectFiles(a.diffs)
 		kept, counts = summarizeSelection(decisions)
 		if snapshot := a.args.WorkspaceSnapshot; snapshot != nil {
@@ -416,12 +423,12 @@ func (a *Agent) Run(ctx context.Context) ([]model.LlmComment, error) {
 	// projected cost against their cap). Keeps the prior text-mode output
 	// unchanged for the common unlimited path.
 	if a.args.MaxTokensBudget > 0 {
-		est := estimateDiffCost(a.diffs)
+		est := estimateDiffCost(a.tokenCounts, a.diffs)
 		fmt.Fprintf(stdout.Writer(), "[ocr] estimated cost: %s\n", est)
-		fmt.Fprintf(stdout.Writer(), "[ocr] token budget: %s (dispatch stops once exceeded)\n", humanTokens(a.args.MaxTokensBudget))
+		fmt.Fprintf(stdout.Writer(), "[ocr] token budget: %s (dispatch stops once exceeded)\n", reviewplan.HumanTokens(a.args.MaxTokensBudget))
 		if est.TotalTokens > a.args.MaxTokensBudget {
 			fmt.Fprintf(stdout.Writer(), "[ocr] WARNING: estimate (%s) exceeds token budget (%s); review will stop partway\n",
-				humanTokens(est.TotalTokens), humanTokens(a.args.MaxTokensBudget))
+				reviewplan.HumanTokens(est.TotalTokens), reviewplan.HumanTokens(a.args.MaxTokensBudget))
 		}
 	}
 
@@ -680,7 +687,7 @@ func (a *Agent) stopForGroupBudget(group FileGroup, groupEst int64) bool {
 	if a.budgetExceeded.CompareAndSwap(false, true) {
 		firstPath := group.Diffs[0].NewPath
 		fmt.Fprintf(stdout.Writer(), "[ocr] token budget reached (used %s + group est %s = projected %s > budget %s) — skipping group %q and remaining\n",
-			humanTokens(used), humanTokens(groupEst), humanTokens(projected), humanTokens(a.args.MaxTokensBudget), group.Label)
+			reviewplan.HumanTokens(used), reviewplan.HumanTokens(groupEst), reviewplan.HumanTokens(projected), reviewplan.HumanTokens(a.args.MaxTokensBudget), group.Label)
 		a.recordWarning("token_budget_reached", firstPath,
 			fmt.Sprintf("stopped dispatch: used %d tokens + group estimate %d = projected %d exceeds budget %d", used, groupEst, projected, a.args.MaxTokensBudget))
 	}
@@ -724,13 +731,26 @@ func (a *Agent) dispatchSubtasks(ctx context.Context) ([]model.LlmComment, error
 		}
 	}
 
+	// Above the hard cap, even the first candidate prompt will share rows
+	// with other groups. Smaller reviews can wait for the final partition.
+	a.prepareChangeList(len(nonDeleted) > maxFilesPerGroup)
+	defer func() { a.changes = changeList{} }()
+
 	groupResult := groupDiffs(ctx, nonDeleted, a.args.LLMClient, a.args.Model,
 		a.args.Template, llmloop.PromptTokenLimit(a.args.Template.MaxTokens),
-		&groupingSessionOpts{session: a.session, provider: a.args.Provider, model: a.args.Model,
-			promptFits: func(files []model.Diff) bool { return ctx.Err() != nil || a.groupPromptFits(files) },
+		&groupingSessionOpts{
+			session:     a.session,
+			provider:    a.args.Provider,
+			model:       a.args.Model,
+			tokenCounts: a.tokenCounts,
+			promptFits:  func(files []model.Diff) bool { return ctx.Err() != nil || a.groupPromptFits(files) },
 		})
 	groups := groupResult.groups
 	a.fileGroups = groups
+	if a.args.MaxTokensBudget <= 0 {
+		a.tokenCounts = nil
+	}
+	a.prepareChangeList(len(groups) > 1)
 	if groupResult.usage != nil {
 		a.runner.RecordUsage(groupResult.usage)
 	}
@@ -752,9 +772,7 @@ dispatchLoop:
 
 		var groupEst int64
 		if a.args.MaxTokensBudget > 0 {
-			for _, d := range group.Diffs {
-				groupEst += estimateDiffFileTokens(d)
-			}
+			groupEst = estimateDiffCost(a.tokenCounts, group.Diffs).TotalTokens
 			if a.stopForGroupBudget(group, groupEst) {
 				break
 			}
@@ -1488,7 +1506,7 @@ func (a *Agent) checkPromptBudget(ctx context.Context, tokenCount int, groupKey 
 // groupHasComments reports whether any file in the group has comments.
 func (a *Agent) groupHasComments(g FileGroup) bool {
 	for _, d := range g.Diffs {
-		if len(a.args.CommentCollector.CommentsForPath(d.NewPath)) > 0 {
+		if a.args.CommentCollector.CountForPath(d.NewPath) > 0 {
 			return true
 		}
 	}
@@ -1572,7 +1590,7 @@ func (a *Agent) executeGroupSubtask(ctx context.Context, g FileGroup) (bool, *su
 	// Per-path baselines for concurrency-safe round-delta computation.
 	baseline := make(map[string]int, len(g.Diffs))
 	for _, d := range g.Diffs {
-		baseline[d.NewPath] = len(a.args.CommentCollector.CommentsForPath(d.NewPath))
+		baseline[d.NewPath] = a.args.CommentCollector.CountForPath(d.NewPath)
 	}
 
 	var (
@@ -1769,61 +1787,6 @@ func buildConcatenatedDiffs(diffs []model.Diff) string {
 		if i < len(diffs)-1 {
 			sb.WriteString("\n\n")
 		}
-	}
-	return sb.String()
-}
-
-func summaryPath(path string) string {
-	if strings.ContainsAny(path, "\r\n") {
-		return strconv.Quote(path)
-	}
-	return path
-}
-
-// formatDiffEntry keeps the grouping list and the other-changed-files block
-// consistent, with one line per file.
-func formatDiffEntry(d model.Diff) string {
-	status := "MODIFIED"
-	path := summaryPath(effectivePath(d))
-	switch {
-	case d.IsNew:
-		status = "ADDED"
-	case d.IsDeleted:
-		status = "DELETED"
-	case d.IsRenamed:
-		status = "RENAMED"
-		if d.OldPath != "" && d.NewPath != "" {
-			path = summaryPath(d.OldPath) + " -> " + path
-		}
-	}
-	entry := fmt.Sprintf("%s   %s (+%d/-%d)", status, path, d.Insertions, d.Deletions)
-	if d.OldMode != "" && d.NewMode != "" && d.OldMode != d.NewMode {
-		entry += " [mode: " + d.OldMode + " -> " + d.NewMode + "]"
-	}
-	return entry
-}
-
-// buildChangeFilesExceptGroup returns a formatted list of changed files excluding all group members.
-func (a *Agent) buildChangeFilesExceptGroup(groupDiffs []model.Diff) string {
-	exclude := make(map[string]bool, len(groupDiffs))
-	for _, d := range groupDiffs {
-		exclude[d.NewPath] = true
-		exclude[d.OldPath] = true
-	}
-	var sb strings.Builder
-	for _, d := range a.diffs {
-		if d.IsBinary || exclude[d.NewPath] || exclude[d.OldPath] {
-			continue
-		}
-		// Separator before the entry, conditional on something already being
-		// written, rather than after it conditional on the a.diffs index: the loop
-		// skips binaries and group members, so an index-based test emits a trailing
-		// newline whenever the final diff is one of the skipped ones. Excluding a
-		// whole group makes that the common case rather than the rare one.
-		if sb.Len() > 0 {
-			sb.WriteString("\n")
-		}
-		sb.WriteString(formatDiffEntry(d))
 	}
 	return sb.String()
 }

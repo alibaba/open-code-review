@@ -198,7 +198,7 @@ func TestSelectScanItems_Empty(t *testing.T) {
 	}
 
 	kept := selectedScanItems(decisions)
-	est := estimateCost(kept, a.planEnabledFor, false, false)
+	est := estimateCost(a.tokenCounts, kept, a.planEnabledFor, false, false)
 	if est.Files != len(kept) {
 		t.Errorf("estimate counts %d file(s) but %d are selected", est.Files, len(kept))
 	}

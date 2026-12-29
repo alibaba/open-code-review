@@ -51,9 +51,30 @@ func TestCommentCollector_CommentsForPath(t *testing.T) {
 		t.Errorf("unexpected: %v", got)
 	}
 
-	got = c.CommentsForPath("nonexist.go")
-	if len(got) != 0 {
-		t.Errorf("expected 0 for nonexistent path, got %d", len(got))
+	got[0].Content = "edited"
+	if c.CommentsForPath("a.go")[0].Content != "1" {
+		t.Fatal("editing a snapshot changed the stored comment")
+	}
+	if got := c.CommentsForPath("nonexist.go"); got != nil {
+		t.Errorf("expected nil for nonexistent path, got %v", got)
+	}
+}
+
+func TestCommentCollector_CountForPath(t *testing.T) {
+	c := NewCommentCollector()
+	c.Add(cm("a.go", "1"))
+	c.Add(cm("b.go", "2"))
+	c.Add(cm("a.go", "3"))
+	if got := c.CountForPath("a.go"); got != 2 {
+		t.Fatalf("initial count = %d, want 2", got)
+	}
+	c.RemoveByPathAndIndices("a.go", map[int]struct{}{0: {}})
+	if got := c.CountForPath("a.go"); got != 1 {
+		t.Fatalf("count after removal = %d, want 1", got)
+	}
+	c.ReplaceSince(1, []model.LlmComment{cm("b.go", "4")})
+	if got := c.CountForPath("a.go"); got != 0 {
+		t.Fatalf("count after replacement = %d, want 0", got)
 	}
 }
 
