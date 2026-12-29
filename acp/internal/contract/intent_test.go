@@ -494,6 +494,9 @@ func TestExtraFlagErrorClassifiesFlagFailures(t *testing.T) {
 		if flagErr.Kind != ExtraFlagMissingValue || flagErr.Flag != "--batch" {
 			t.Errorf("kind/flag = %q/%q, want missing-value/--batch", flagErr.Kind, flagErr.Flag)
 		}
+		if !reflect.DeepEqual(flagErr.MissingFlags, []string{"--batch"}) {
+			t.Errorf("missing flags = %q, want [--batch]", flagErr.MissingFlags)
+		}
 	})
 	// The regression shape: a value-taking flag followed by another flag.
 	t.Run("scan missing value eats next flag", func(t *testing.T) {
@@ -508,6 +511,23 @@ func TestExtraFlagErrorClassifiesFlagFailures(t *testing.T) {
 		want := `flag --background requires a value, got "--batch" which looks like a flag`
 		if err.Error() != want {
 			t.Errorf("message = %q, want %q", err.Error(), want)
+		}
+		if !reflect.DeepEqual(flagErr.MissingFlags, []string{"--background", "--batch"}) {
+			t.Errorf("missing flags = %q, want [--background --batch]", flagErr.MissingFlags)
+		}
+	})
+	t.Run("scan missing value with following valued flag", func(t *testing.T) {
+		_, err := BuildScanArgs(&ScanIntent{Extra: []string{"--background", "--batch", "none"}})
+		var flagErr *ExtraFlagError
+		if !errors.As(err, &flagErr) {
+			t.Fatalf("err = %v, want *ExtraFlagError", err)
+		}
+		want := `flag --background requires a value, got "--batch" which looks like a flag`
+		if err.Error() != want {
+			t.Errorf("message = %q, want %q", err.Error(), want)
+		}
+		if !reflect.DeepEqual(flagErr.MissingFlags, []string{"--background"}) {
+			t.Errorf("missing flags = %q, want [--background]", flagErr.MissingFlags)
 		}
 	})
 	t.Run("scan invalid enum", func(t *testing.T) {
@@ -562,13 +582,17 @@ func TestExtraFlagHintsMatchWhitelists(t *testing.T) {
 		{"review", ReviewExtraFlagHint(&ExtraFlagError{Kind: ExtraFlagUnknown, Flag: "--batch"}), reviewExtraFlags, []string{"--from", "--to", "--commit"}, "--batch"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			namedFlags := map[string]bool{}
+			for _, named := range regexp.MustCompile(`--[a-z-]+`).FindAllString(tc.hint, -1) {
+				namedFlags[named] = true
+			}
 			for flag := range tc.allowed {
-				if !strings.Contains(tc.hint, flag) {
+				if !namedFlags[flag] {
 					t.Errorf("hint %q does not list whitelisted flag %s", tc.hint, flag)
 				}
 			}
 			for _, flag := range tc.commandFlags {
-				if !strings.Contains(tc.hint, flag) {
+				if !namedFlags[flag] {
 					t.Errorf("hint %q does not list command flag %s", tc.hint, flag)
 				}
 			}
@@ -579,7 +603,7 @@ func TestExtraFlagHintsMatchWhitelists(t *testing.T) {
 			for _, flag := range tc.commandFlags {
 				valid[flag] = true
 			}
-			for _, named := range regexp.MustCompile(`--[a-z-]+`).FindAllString(tc.hint, -1) {
+			for named := range namedFlags {
 				if !valid[named] {
 					t.Errorf("hint %q advertises non-whitelisted flag %s", tc.hint, named)
 				}

@@ -69,7 +69,13 @@ func TestSubmitIntentToolDocumentsFlagOwnership(t *testing.T) {
 	if err := json.Unmarshal(schema.Properties["extra"], &extra); err != nil {
 		t.Fatalf("extra is not valid JSON: %v", err)
 	}
-	for _, required := range []string{"review-only", "scan-only", "--background <text>", "the request fails"} {
+	for _, required := range []string{
+		"review-only",
+		"scan-only",
+		"--background <text>",
+		"the request fails",
+		"Omit extra unless the user requested the corresponding behavior; do not add defaults or substitute another option for an unsupported one.",
+	} {
 		if !strings.Contains(extra.Description, required) {
 			t.Errorf("extra description missing %q: %s", required, extra.Description)
 		}
@@ -78,6 +84,7 @@ func TestSubmitIntentToolDocumentsFlagOwnership(t *testing.T) {
 		"--effort and --no-filter are review-only",
 		"Forwarding a flag from the other command fails the request.",
 		"never place another flag where its value belongs",
+		"Omit extra unless the user requested the corresponding behavior; do not add defaults or substitute another option for an unsupported one.",
 	} {
 		if !strings.Contains(systemPrompt, required) {
 			t.Errorf("system prompt missing %q", required)

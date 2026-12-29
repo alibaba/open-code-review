@@ -200,11 +200,23 @@ func TestSlashFlagRejectionsGiveValidHints(t *testing.T) {
 			rejectHints: []string{"relative paths"},
 		},
 		{
-			name:        "scan missing value names the flag",
-			in:          "/scan --path stops.py --background --batch",
-			wantReason:  `flag --background requires a value, got "--batch" which looks like a flag`,
-			wantHints:   []string{"--background", "needs a value"},
+			name:       "scan missing values for both flags",
+			in:         "/scan --path stops.py --background --batch",
+			wantReason: `flag --background requires a value, got "--batch" which looks like a flag`,
+			wantHints: []string{
+				"--background and --batch need values",
+				"supply a value after each flag",
+				"/scan --path <path> --background context --batch none",
+				"omit the flags you did not request",
+			},
 			rejectHints: []string{"review-only", "relative paths"},
+		},
+		{
+			name:        "scan missing value leaves following valued flag alone",
+			in:          "/scan --path stops.py --background --batch none",
+			wantReason:  `flag --background requires a value, got "--batch" which looks like a flag`,
+			wantHints:   []string{"--background needs a value", "place the value right after the flag"},
+			rejectHints: []string{"--batch", "relative paths"},
 		},
 		{
 			name:        "review invalid enum keeps scope and lists values",

@@ -630,17 +630,40 @@ func TestScanFlagErrorHintIsFlagSpecific(t *testing.T) {
 	}
 }
 
-// TestScanMissingValueHintMatchesMissingValue verifies that a value-taking
-// flag that lost its value (none, or another flag in its place) is answered
-// with wording about the missing value, never with "drop the review-only
-// flag" — --background is valid on both commands.
+// TestScanMissingValueHintMatchesMissingValue verifies that missing-value
+// hints work for the input the user actually has: when several value-taking
+// flags lack values, the hint tells the user to fix all of them (or omit the
+// flags they did not request), and when a following flag already has a value
+// the hint does not mislabel that flag as incomplete.
 func TestScanMissingValueHintMatchesMissingValue(t *testing.T) {
 	tests := []struct {
-		name  string
-		reply string
+		name        string
+		reply       string
+		wantReason  string
+		wantHints   []string
+		rejectHints []string
 	}{
-		{"flag eaten by next flag", `{"action":"scan","scan":{"paths":["folds.py"]},"extra":["--background","--batch"]}`},
-		{"trailing flag without value", `{"action":"scan","scan":{"paths":["folds.py"]},"extra":["--background"]}`},
+		{
+			name:        "flag eaten by next flag",
+			reply:       `{"action":"scan","scan":{"paths":["folds.py"]},"extra":["--background","--batch"]}`,
+			wantReason:  `flag --background requires a value, got "--batch" which looks like a flag`,
+			wantHints:   []string{"--background and --batch need values", "supply a value after each flag", "/scan --path <path> --background context --batch none", "omit the flags you did not request"},
+			rejectHints: []string{"review-only", "relative paths"},
+		},
+		{
+			name:        "following flag already has a value",
+			reply:       `{"action":"scan","scan":{"paths":["folds.py"]},"extra":["--background","--batch","none"]}`,
+			wantReason:  `flag --background requires a value, got "--batch" which looks like a flag`,
+			wantHints:   []string{"--background needs a value", "place the value right after the flag"},
+			rejectHints: []string{"--batch", "review-only", "relative paths"},
+		},
+		{
+			name:        "trailing flag without value",
+			reply:       `{"action":"scan","scan":{"paths":["folds.py"]},"extra":["--background"]}`,
+			wantReason:  `flag --background requires a value`,
+			wantHints:   []string{"--background needs a value", "place the value right after the flag"},
+			rejectHints: []string{"--batch", "review-only", "relative paths"},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -650,14 +673,18 @@ func TestScanMissingValueHintMatchesMissingValue(t *testing.T) {
 				t.Fatalf("Parse: %v", err)
 			}
 			rej := requireReject(t, r)
-			if !strings.Contains(rej.Reason, "flag --background requires a value") {
-				t.Fatalf("reason = %q", rej.Reason)
+			if !strings.Contains(rej.Reason, tt.wantReason) {
+				t.Fatalf("reason = %q, want %q", rej.Reason, tt.wantReason)
 			}
-			if !strings.Contains(rej.Hint, "--background") || !strings.Contains(rej.Hint, "value") {
-				t.Fatalf("hint = %q, want wording about the missing value", rej.Hint)
+			for _, want := range tt.wantHints {
+				if !strings.Contains(rej.Hint, want) {
+					t.Errorf("hint = %q, want %q", rej.Hint, want)
+				}
 			}
-			if strings.Contains(rej.Hint, "review-only") || strings.Contains(rej.Hint, "relative paths") {
-				t.Fatalf("hint = %q, must not name the wrong fix", rej.Hint)
+			for _, bad := range tt.rejectHints {
+				if strings.Contains(rej.Hint, bad) {
+					t.Errorf("hint = %q must not contain %q", rej.Hint, bad)
+				}
 			}
 		})
 	}
