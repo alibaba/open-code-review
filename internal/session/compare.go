@@ -71,6 +71,9 @@ type ComparisonSession struct {
 }
 
 func LoadComparison(repoDir, sessionID string) (*ComparisonSession, error) {
+	if err := ValidateSessionID(sessionID); err != nil {
+		return nil, err
+	}
 	path, err := SessionFilePath(repoDir, sessionID)
 	if err != nil {
 		return nil, err

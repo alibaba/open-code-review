@@ -1115,16 +1115,19 @@ func TestRunSessionCompare_MalformedSessionID(t *testing.T) {
 	tests := []struct {
 		name          string
 		before, after string
+		want          string
 	}{
-		{"empty before", "", sh.SessionID},
-		{"empty after", sh.SessionID, ""},
-		{"unknown before", "11111111-2222-3333-4444-555555555555", sh.SessionID},
-		{"unknown after", sh.SessionID, "11111111-2222-3333-4444-555555555555"},
+		{"empty before", "", sh.SessionID, "session id is required"},
+		{"empty after", sh.SessionID, "", "session id is required"},
+		{"path before", "nested/session", sh.SessionID, "invalid session id"},
+		{"path after", sh.SessionID, `nested\session`, "invalid session id"},
+		{"unknown before", "11111111-2222-3333-4444-555555555555", sh.SessionID, "load session"},
+		{"unknown after", sh.SessionID, "11111111-2222-3333-4444-555555555555", "load session"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if err := runSessionCompare(tt.before, tt.after); err == nil {
-				t.Fatal("expected an error")
+			if err := runSessionCompare(tt.before, tt.after); err == nil || !strings.Contains(err.Error(), tt.want) {
+				t.Fatalf("compare error = %v, want %q", err, tt.want)
 			}
 		})
 	}
