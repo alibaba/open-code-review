@@ -193,6 +193,14 @@ func TestParseScanFlags_PathNarrowsScope(t *testing.T) {
 	}
 }
 
+func TestParseScanFlags_RejectsRootedPaths(t *testing.T) {
+	for _, paths := range []string{"/", "src," + t.TempDir()} {
+		if _, err := parseScanFlags([]string{"--path", paths}); err == nil || !strings.Contains(err.Error(), "--path") {
+			t.Errorf("--path %q: expected a path error, got %v", paths, err)
+		}
+	}
+}
+
 func TestParseScanFlags_HelpFlag(t *testing.T) {
 	// Cobra handles -h automatically; just ensure it does not error.
 	_, err := parseScanFlags([]string{"-h"})

@@ -118,7 +118,7 @@ Use `ocr.llm.tokens_used` por modelo para consumo, `ocr.review.duration_seconds`
 
 ## Registro de conteúdo {#content-logging}
 
-A telemetria inclui nomes de modelos, caminhos e erros, mas não o conteúdo dos prompts e respostas. `telemetry.content_logging` e `OCR_CONTENT_LOGGING` são reservados. Sessões locais podem conter código. [Visualizador de sessões](../viewer/)
+A telemetria inclui nomes de modelos, caminhos de repositórios e erros, mas não o conteúdo dos prompts ou das respostas. Os arquivos de sessão locais podem conter código-fonte. [Visualizador de sessões](../viewer/)
 
 > O registro HTTP bruto é separado e vem desativado. `OCR_RAW_LOGGING=1` mascara cabeçalhos, mas salva o conteúdo integral das requisições e respostas, inclusive nas tentativas. Restrinja o acesso e remova a variável após a depuração.
 

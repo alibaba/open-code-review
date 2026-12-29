@@ -14,9 +14,6 @@ The `ocr` CLI must be installed:
 which ocr || npm install -g @alibaba-group/open-code-review
 ```
 
-No LLM configuration (`ocr config set …` or environment variables) is
-needed — delegation mode never calls an LLM on the OCR side.
-
 ## Install the skill / command
 
 ### Any agent — Skill
@@ -51,14 +48,12 @@ curl -o .claude/commands/delegate-review.md \
 
 ## Workflow
 
+The host agent selects files with `ocr delegate preview`, loads their rules with `ocr delegate rule` and reads the diffs with Git. It reports findings and lists any skipped files.
+
 <details>
 <summary>ocr delegate preview / ocr delegate rule</summary>
 
 ### Step 1: Preview — determine what to review
-
-```bash
-ocr delegate preview [--from <ref> [--to <ref>]] [--commit <hash>] [--exclude <patterns>]
-```
 
 Outputs:
 
@@ -168,5 +163,7 @@ Both subcommands accept `--from main` as shorthand for `--from main --to HEAD`. 
 | `--exclude <patterns>`         | Comma-separated exclude patterns                                        |
 | `-b, --background <text>`      | Business context                                                        |
 | `-B, --background-file <path>` | Business context from Markdown file (takes precedence over `-b`)        |
+| `-f, --format <format>` | Output format: `text` (default) or `json`. Use `json` for scripts. |
+| `--max-git-procs <n>` | Maximum concurrent Git processes (default: 16). |
 
 [Coding Agents](../integrations/coding-agents/) · [FAQ](../faq/)

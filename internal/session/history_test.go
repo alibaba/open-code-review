@@ -482,11 +482,13 @@ func TestLLMFailures(t *testing.T) {
 }
 
 func TestAddToolResult(t *testing.T) {
-	sh := New("/tmp/repo", "main", "model", SessionOptions{})
+	setTestHome(t, t.TempDir())
+	repoDir := t.TempDir()
+	sh := New(repoDir, "main", "model", SessionOptions{})
 	fs := sh.GetOrCreateFileSession("file.go")
 	rec := fs.AppendTaskRecord(MainTask, nil)
 
-	rec.AddToolResult("file_read", `{"path":"main.go"}`, "package main")
+	rec.AddToolResult("file_read", `{"path":"main.go"}`, "package main", 15*time.Millisecond)
 
 	if len(rec.ToolResults) != 1 {
 		t.Fatalf("len = %d", len(rec.ToolResults))
@@ -503,6 +505,70 @@ func TestAddToolResult(t *testing.T) {
 	}
 	if !tr.OK {
 		t.Error("successful tool result marked failed")
+	}
+	if tr.Duration != 15*time.Millisecond {
+		t.Errorf("Duration = %s, want 15ms", tr.Duration)
+	}
+
+	if err := sh.Finalize(); err != nil {
+		t.Fatalf("Finalize: %v", err)
+	}
+	for _, record := range readJSONLRecords(t, sessionJSONLPath(t, repoDir, sh.SessionID)) {
+		if record["type"] != "tool_call" {
+			continue
+		}
+		if record["ok"] != true {
+			t.Errorf("persisted success has ok = %v, want true", record["ok"])
+		}
+		if got := record["duration_ms"]; got != float64(15) {
+			t.Errorf("persisted duration_ms = %v, want 15", got)
+		}
+		return
+	}
+	t.Fatal("successful tool call was not persisted")
+}
+
+func TestAddToolResultSubMillisecondAndAsync(t *testing.T) {
+	setTestHome(t, t.TempDir())
+	repoDir := t.TempDir()
+	sh := New(repoDir, "main", "model", SessionOptions{})
+	rec := sh.GetOrCreateFileSession("file.go").AppendTaskRecord(MainTask, nil)
+
+	want := []ToolResultRecord{
+		{ToolName: "file_read", Arguments: `{"path":"other.go"}`, Result: "package main", OK: true, Duration: 750 * time.Microsecond},
+		{ToolName: "code_comment", Arguments: `{"comments":[]}`, Result: "(async)", OK: true, Duration: 0},
+	}
+	for _, result := range want {
+		rec.AddToolResult(result.ToolName, result.Arguments, result.Result, result.Duration)
+	}
+	if len(rec.ToolResults) != len(want) {
+		t.Fatalf("recorded %d tool calls, want %d", len(rec.ToolResults), len(want))
+	}
+	for i, expected := range want {
+		if got := rec.ToolResults[i]; got != expected {
+			t.Errorf("tool result %d = %+v, want %+v", i, got, expected)
+		}
+	}
+
+	if err := sh.Finalize(); err != nil {
+		t.Fatalf("Finalize: %v", err)
+	}
+	var persisted []map[string]any
+	for _, record := range readJSONLRecords(t, sessionJSONLPath(t, repoDir, sh.SessionID)) {
+		if record["type"] == "tool_call" {
+			persisted = append(persisted, record)
+		}
+	}
+	if len(persisted) != len(want) {
+		t.Fatalf("persisted %d tool calls, want %d", len(persisted), len(want))
+	}
+	for i, result := range want {
+		record := persisted[i]
+		if record["tool_name"] != result.ToolName || record["arguments"] != result.Arguments ||
+			record["result"] != result.Result || record["ok"] != result.OK ||
+			record["duration_ms"] != float64(0) {
+			t.Errorf("persisted tool call %d = %+v, want %+v with duration_ms=0", i, record, result)
+		}
 	}
 }
 

@@ -240,7 +240,12 @@ describe('DocsPage', () => {
     h.mobile = true;
     renderDocsPage('en', '/docs/tools');
     fireEvent.click(screen.getByRole('button', { name: 'Docs' }));
-    expect(screen.getByRole('link', { name: 'Built-in Tools' })).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByRole('button', { name: 'Developer Guide' })).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('link', { name: 'Contributing' })).toHaveAttribute('href', '/docs/contributing');
+    expect(screen.getByRole('link', { name: 'Architecture' })).toHaveAttribute('href', '/docs/architecture');
+    const tools = screen.getByRole('link', { name: 'Built-in Tools' });
+    expect(tools).toHaveAttribute('href', '/docs/tools');
+    expect(tools).toHaveAttribute('aria-current', 'page');
     expect(screen.queryByRole('link', { name: 'Telemetry' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('link', { name: 'Code Scan' }));
     expect(screen.getByTestId('location')).toHaveTextContent('/docs/scan');

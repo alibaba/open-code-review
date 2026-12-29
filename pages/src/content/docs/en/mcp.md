@@ -176,6 +176,4 @@ without its tools.
 
 ## See also
 
-- [Tools](../tools/) — the six built-in tools MCP tools sit beside.
-- [Configuration](../configuration/) — the full config file and every key.
-- [CLI Reference](../cli-reference/) — `ocr config` and the review flags.
+[Built-in Tools](../tools/) · [Model Configuration](../configuration/) · [Advanced Configuration](../advanced-configuration/) · [CLI Reference](../cli-reference/)

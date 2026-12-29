@@ -536,6 +536,7 @@ func mergeTypeChanges(changes []model.Diff) []model.Diff {
 			old := &result[len(result)-1]
 			if old.IsDeleted && old.OldPath == change.NewPath {
 				old.IsDeleted = false
+				old.NewMode = change.NewMode
 				old.Diff += "\n" + change.Diff
 				old.Insertions = change.Insertions
 				old.IsBinary = old.IsBinary || change.IsBinary

@@ -4,7 +4,7 @@ title: Prévia do login com ChatGPT
 
 O OpenCodeReview pode usar o consumo elegível do plano ChatGPT por meio da Responses API pública da OpenAI. Esta prévia opcional está disponível na CLI de código aberto. O OpenCodeReview não cobra uma assinatura separada por ela. A elegibilidade de conta, workspace, região e modelo é definida pela OpenAI.
 
-O provedor `chatgpt` usa o fluxo documentado Sign in with ChatGPT. O Sign in with ChatGPT é o padrão para `ocr auth login`, `status` e `logout`. O `--provider chatgpt` explícito continua suportado.
+`ocr auth login`, `status` e `logout` usam `--provider chatgpt` por padrão.
 
 ## Faça login e selecione um modelo {#sign-in-and-select-a-model}
 
@@ -22,13 +22,13 @@ ocr llm models
 ocr config set providers.chatgpt.model <model-slug>
 ```
 
-O provedor aceita valores de modelo explícitos mesmo que o catálogo específico da conta não os inclua. Ele aceita os campos de `extra_body` `reasoning`, `text` e `prompt_cache_key`; rejeita substituições de endpoint, protocolo e credenciais.
+`extra_body` aceita apenas `reasoning`, `text` e `prompt_cache_key`. Não é possível sobrescrever o endpoint, o protocolo ou as credenciais.
 
 </details>
 
-O comando de catálogo mostra sugestões e nomes de exibição específicos da conta, na ordem do servidor. Sem um modelo configurado, o provedor seleciona o primeiro modelo visível na lista. Um slug configurado explicitamente ou passado em `--model` é enviado sem alterações à OpenAI, mesmo que não esteja no catálogo. A OpenAI decide se a conta selecionada pode usar esse modelo. O OpenCodeReview não tem restrições de modelo nem aliases embutidos para este provedor.
+Por padrão, o OCR escolhe o primeiro modelo visível no catálogo da conta. Você pode informar um ID com `--model` mesmo que ele não esteja na lista. A OpenAI determina o acesso.
 
-O esforço de raciocínio em `extra_body` é um parâmetro da API. A flag de revisão `--effort`, que é separada, controla as rodadas de revisão e os orçamentos de ferramentas do OpenCodeReview.
+O nível de raciocínio em `extra_body` é enviado ao modelo. No `ocr review`, `--effort` limita as rodadas de revisão e `--max-tools` limita os turnos de uso de ferramentas por rodada.
 
 O login abre o navegador do sistema e escuta apenas em `127.0.0.1`. Use `--no-browser` para, em vez disso, mostrar uma URL local de uso único. A CLI nunca mostra uma URL de autorização que contenha uma dica de ID token guardada. A autenticação por device code não é suportada nesta prévia.
 
@@ -54,13 +54,18 @@ ocr auth login --provider chatgpt --account <saved-client-id>
 ocr auth logout --provider chatgpt --account <saved-client-id>
 ```
 
-Cada client ID emitido continua associado ao emissor e ao subject verificados, mesmo que vários registros compartilhem um e-mail. Um login de retorno reutiliza esse client ID. Depois de um `invalid_grant` na troca do código, o login reinicia a autorização uma vez, com o client ID emitido pelo callback e novos state, nonce e PKCE. Esse registro pendente nunca é ativado antes da validação da identidade assinada. Uma segunda falha interrompe o login e mantém as credenciais anteriores intactas.
-
 O banco de credenciais é `~/.opencodereview/auth/chatgpt/accounts.json`. O `host.json`, separado, guarda um host ID estável da instalação. Os arquivos de credenciais são substituídos de forma atômica.
 
 No Unix, os arquivos de credenciais usam permissões `0600` (somente o dono) e o diretório de armazenamento usa `0700`. No Windows, o acesso depende das ACLs herdadas do perfil de usuário local; o OpenCodeReview não define nem verifica uma DACL. No Windows, o [`os.Chmod`](https://pkg.go.dev/os#Chmod) do Go altera apenas o atributo de somente leitura. Use um perfil de usuário cujas ACLs restrinjam o acesso à sua conta, confira essas permissões antes de fazer login e evite locais de armazenamento compartilhados ou de acesso amplo. Um diretório dentro do perfil de usuário não garante acesso privado.
 
+<details>
+<summary>Como funcionam o login e a renovação de tokens</summary>
+
+Cada client ID emitido continua associado ao emissor e ao subject verificados, mesmo que vários registros compartilhem um e-mail. Um login de retorno reutiliza esse client ID. Depois de um `invalid_grant` na troca do código, o login reinicia a autorização uma vez, com o client ID emitido pelo callback e novos state, nonce e PKCE. Esse registro pendente nunca é ativado antes da validação da identidade assinada. Uma segunda falha interrompe o login e mantém as credenciais anteriores intactas.
+
 As alterações no armazenamento e a rotação do refresh compartilham um lock de arquivo do sistema operacional, mas a autorização no navegador roda fora dele, para que as outras contas continuem utilizáveis. Ao concluir, o armazenamento é recarregado e a revisão do registro guardado é verificada. Um logout, um refresh ou outro login concluído nesse registro invalida o resultado pendente. Atualizações de contas sem relação são preservadas. Os access tokens são renovados antes de expirar, com refresh tokens rotativos.
+
+</details>
 
 Se um refresh retornar novos tokens, mas a verificação for interrompida por um cancelamento ou por uma falha temporária ao buscar as chaves públicas para verificar o ID token, o OCR mantém os tokens recebidos. Execute o comando original de novo. A próxima requisição retoma a verificação, mesmo depois de reiniciar a CLI.
 
@@ -76,11 +81,16 @@ O logout tenta revogar a sessão renovável usando o refresh token mais recente,
 
 ## Transporte e uso {#transport-and-usage}
 
+**Usando o plano ChatGPT:** as requisições elegíveis usam o plano ChatGPT da conta selecionada. [Gerencie o uso nas configurações do ChatGPT](https://chatgpt.com/settings/usage). Um erro de limite de uso pode refletir um limite de todo o plano ou específico do app; a CLI não deduz um horário de reinício.
+
+<details>
+<summary>Detalhes da solicitação e do streaming</summary>
+
 Este provedor envia requisições apenas para `https://api.openai.com/v1/responses`. Substituições de endpoint, protocolo e credenciais são rejeitadas. Ele usa streaming com `store: false`, envia o histórico completo, agrupa as funções locais no namespace `ocr` e preserva os IDs de chamada e o raciocínio criptografado para os turnos seguintes. Só `response.completed` conta como sucesso. Streams com falha, incompletos ou interrompidos encerram a requisição, inclusive erros de limite de uso recebidos depois que a saída começou.
 
 Os campos de requisição da prévia se limitam ao subconjunto suportado pela OpenAI. O `extra_body` aceita `reasoning`, `text` e `prompt_cache_key`; ele não pode substituir o modelo, o histórico, as ferramentas, o modo de stream nem a política de armazenamento. O uso bruto informado pelo provedor continua disponível na resposta, e a captura bruta opcional da revisão, que já existe, registra o stream sem os cabeçalhos de credenciais.
 
-**Usando o plano ChatGPT:** as requisições elegíveis usam o plano ChatGPT da conta selecionada. [Gerencie o uso nas configurações do ChatGPT](https://chatgpt.com/settings/usage). Um erro de limite de uso pode refletir um limite de todo o plano ou específico do app; a CLI não deduz um horário de reinício.
+</details>
 
 Veja a [visão geral do SIWC para open source](https://developers.openai.com/siwc/token-sharing-open-source), o [contrato de login](https://developers.openai.com/siwc/token-sharing-open-source/sign-in) e as [limitações da prévia](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations) da OpenAI para conhecer os requisitos atuais.
 

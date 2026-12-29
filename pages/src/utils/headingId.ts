@@ -68,7 +68,7 @@ export interface HeadingInfo {
 function normalizeHeadingText(text: string): string {
   return text
     .replace(/\[([^\]]+)]\([^)]*\)/g, '$1')
-    .replace(/[`*_[\]()]/g, '')
+    .replace(/`([^`]+)`|[*_[\]()]/g, '$1')
     .trim();
 }
 

@@ -49,7 +49,7 @@ somente leitura:
 
 ## Compare duas revisões {#compare}
 
-Use **Check** para comparar com a execução anterior. Compare escopos iguais: sessões antigas sem dados de cobertura podem mostrar itens não revisados como resolvidos.
+Selecione **Check** ao lado de uma sessão para compará-la à execução anterior. Compare o mesmo escopo. Sem registro de cobertura na segunda execução, achados que não foram revistos podem aparecer como resolvidos.
 
 | Grupo | Significado |
 |---|---|

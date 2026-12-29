@@ -4,7 +4,7 @@ title: ChatGPT サインインのプレビュー
 
 OpenCodeReview は OpenAI の公開 Responses API を通じて、対象となる ChatGPT プランの利用枠を使用できます。これはオープンソース CLI の任意のプレビュー機能で、OpenCodeReview が別途サブスクリプション料金を請求することはありません。アカウント、ワークスペース、地域、モデルの利用資格は OpenAI が決定します。
 
-`chatgpt` provider は公開されている Sign in with ChatGPT フローを使います。 `ocr auth login`、`status`、`logout` は既定で Sign in with ChatGPT を使用します。明示的な `--provider chatgpt` も引き続き使用できます。
+`ocr auth login`、`status`、`logout` の既定値は `--provider chatgpt` です。
 
 ## サインインしてモデルを選択
 
@@ -22,15 +22,17 @@ ocr llm models
 ocr config set providers.chatgpt.model <model-slug>
 ```
 
-アカウント別一覧にないモデルも明示すれば送信されます。`extra_body` は `reasoning`、`text`、`prompt_cache_key` のみ受け付けます。エンドポイント、プロトコル、資格情報の上書きは拒否されます。
+`extra_body` が受け付けるのは `reasoning`、`text`、`prompt_cache_key` のみです。エンドポイント、プロトコル、認証情報は上書きできません。
 
 </details>
 
-モデル一覧には、現在のアカウントで表示可能な候補と表示名がサーバーの順序で表示されます。モデルを設定していない場合、provider は一覧の最初の表示モデルを選びます。明示的に設定したモデルまたは `--model` の slug は一覧になくてもそのまま OpenAI に送られます。アカウントで利用できるかどうかは OpenAI が判定します。この provider に固定モデル一覧や別名は組み込まれていません。
+モデル未指定時はアカウントの一覧で最初に表示されるモデルを選びます。一覧にない ID も `--model` で指定できます。利用の可否は OpenAI が決定します。
 
-`extra_body` の推論 effort は API パラメーターです。別の review `--effort` フラグは OpenCodeReview のレビューラウンドとツール予算を制御します。
+`extra_body` の推論強度はモデルに渡されます。`ocr review` の `--effort` はレビューのラウンド数、`--max-tools` は各ラウンド内のツール利用ターン数を制限します。
 
 サインインではシステムブラウザーを開き、`127.0.0.1` のみで待ち受けます。`--no-browser` を指定すると一度限りのローカル URL を表示します。CLI は保存済み ID token hint を含む認証 URL を表示しません。このプレビューではデバイスコード認証をサポートしません。
+
+このプレビューは対象の ChatGPT アカウントでの個人のローカル利用に限ります。利用枠の共有や転売、共有 CI での個人認証情報の使用、API 課金の代替手段としての利用はしないでください。
 
 サインインできても ChatGPT プラン権限がない場合、OpenCodeReview はアカウント ID を保存し、プラン利用が無効であることを表示します。現在保存されている登録で同意画面を要求するには、次を実行します:
 
@@ -52,13 +54,18 @@ ocr auth login --provider chatgpt --account <saved-client-id>
 ocr auth logout --provider chatgpt --account <saved-client-id>
 ```
 
-発行された各クライアント ID は検証済み issuer と subject に結び付けられます。同じメールアドレスを使う複数の登録も区別されます。再ログインでは同じクライアント ID を再利用します。コード交換で `invalid_grant` が返ると、コールバックで発行されたクライアント ID を使い、新しい state、nonce、PKCE で認証を一度だけ再開します。署名付き ID の検証が終わるまで、この保留中の登録は有効化されません。2 回目も失敗した場合はログインを停止し、既存資格情報を保持します。
-
 資格情報データベースは `~/.opencodereview/auth/chatgpt/accounts.json` です。別の `host.json` には安定したインストールホスト ID を保存します。資格情報ファイルはアトミックに置き換えます。
 
 Unix では資格情報ファイルに所有者のみ読み書き可能な `0600`、保存ディレクトリに `0700` の権限を設定します。Windows でのアクセス権はローカルユーザープロファイルから継承する ACL に依存し、OpenCodeReview は DACL を設定も検証もしません。Go の [`os.Chmod`](https://pkg.go.dev/os#Chmod) は Windows では読み取り専用属性だけを変更します。ACL で自分のアカウントにアクセスを制限したユーザープロファイルを使い、サインイン前に権限を確認し、共有または広くアクセス可能な保存場所を避けてください。ユーザープロファイル内のディレクトリであるだけでは、非公開のアクセスは保証されません。
 
+<details>
+<summary>ログインとトークン更新の仕組み</summary>
+
+発行された各クライアント ID は検証済み issuer と subject に結び付けられます。同じメールアドレスを使う複数の登録も区別されます。再ログインでは同じクライアント ID を再利用します。コード交換で `invalid_grant` が返ると、コールバックで発行されたクライアント ID を使い、新しい state、nonce、PKCE で認証を一度だけ再開します。署名付き ID の検証が終わるまで、この保留中の登録は有効化されません。2 回目も失敗した場合はログインを停止し、既存資格情報を保持します。
+
 保存内容の変更と refresh token のローテーションには OS ファイルロックを使いますが、ブラウザー認証はロックの外で実行するため、他のアカウントを利用できます。完了時に保存内容を読み直し、登録の revision を確認します。その登録のログアウト、refresh、または別のログイン完了が保留結果を無効にします。別アカウントの更新は保持されます。access token は期限前にローテーション refresh token で更新します。
+
+</details>
 
 更新で新しいトークンを受信した後、リクエストのキャンセルや署名検証用の公開鍵を一時的に取得できないことにより検証が中断された場合、OCR は受信済みのトークンを保持します。元のコマンドを再実行してください。CLI を再起動した場合も、次のリクエストで検証を再開します。
 
@@ -74,11 +81,16 @@ ocr auth login --provider chatgpt --account <saved-client-id>
 
 ## 通信と利用状況
 
+**ChatGPT プランの利用:** 対象リクエストは選択したアカウントの ChatGPT プランを使用します。[ChatGPT 設定で利用状況を管理](https://chatgpt.com/settings/usage)。利用制限エラーはプラン全体またはアプリ固有の制限を示す場合があります。CLI はリセット時刻を推測しません。
+
+<details>
+<summary>リクエストとストリーミングの詳細</summary>
+
 この provider は `https://api.openai.com/v1/responses` のみに送信します。エンドポイント、プロトコル、資格情報の上書きは拒否されます。`store: false` でストリーミングし、履歴全体を送信し、ローカル関数を `ocr` 名前空間にまとめ、後続ターン用に呼び出し ID と暗号化された推論内容を保持します。`response.completed` のみが成功を示します。出力開始後の利用制限エラーを含め、失敗、不完全、中断したストリームではリクエストを停止します。
 
 プレビューのリクエストフィールドは OpenAI がサポートする範囲に制限されます。`extra_body` で指定できるのは `reasoning`、`text`、`prompt_cache_key` です。モデル、履歴、ツール、ストリーム方式、保存ポリシーは変更できません。応答では provider の生の利用量データを利用できます。既存の任意の生レビュー記録は認証ヘッダーを含めずにストリームを記録します。
 
-**ChatGPT プランの利用:** 対象リクエストは選択したアカウントの ChatGPT プランを使用します。[ChatGPT 設定で利用状況を管理](https://chatgpt.com/settings/usage)。利用制限エラーはプラン全体またはアプリ固有の制限を示す場合があります。CLI はリセット時刻を推測しません。
+</details>
 
 現在の要件は OpenAI の[オープンソース SIWC 概要](https://developers.openai.com/siwc/token-sharing-open-source)、[サインイン仕様](https://developers.openai.com/siwc/token-sharing-open-source/sign-in)、[プレビュー制限](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations)を参照してください。
 

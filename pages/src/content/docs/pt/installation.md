@@ -98,7 +98,7 @@ ocr review --help
 
 ## Compilar a partir do código-fonte {#build-from-source}
 
-[Guia de contribuição](../contributing/)
+[Contribuir](../contributing/)
 
 ## Atualização {#updating}
 
