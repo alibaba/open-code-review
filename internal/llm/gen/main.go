@@ -102,7 +102,13 @@ func renderDocs(providers []llm.Provider) ([]byte, error) {
 		case p.ExternalAuth:
 			auth = "external"
 		}
-		entries = append(entries, entry{p.Name, p.Protocol, p.BaseURL, p.EnvVar, auth})
+		entries = append(entries, entry{
+			Name:     p.Name,
+			Protocol: p.Protocol,
+			BaseURL:  p.BaseURL,
+			EnvVar:   p.EnvVar,
+			Auth:     auth,
+		})
 	}
 	data, err := json.MarshalIndent(entries, "", "  ")
 	if err != nil {

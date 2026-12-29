@@ -1,7 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 alibaba/open-code-review Contributors
 
-export const providerLabels = {
+import type { Language } from './types';
+
+interface ProviderLabels {
+  region: string;
+  credentials: string;
+  signIn: string;
+}
+
+export const providerLabels: Record<Exclude<Language, 'vi'>, ProviderLabels> = {
   en: {
     region: 'derived from `aws_region`',
     credentials: '— (AWS credential chain)',

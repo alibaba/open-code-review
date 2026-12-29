@@ -10,8 +10,14 @@ export function expandProviderRows(docs: LocalizedDocs, language: Language): Loc
   if (!docs.configuration) return docs;
   const labels = providerLabels[language === 'vi' ? 'en' : language];
   const rows = providers.map(({ name, protocol, baseUrl, envVar, auth }) => {
-    const url = auth === 'ambient' ? labels.region : `\`${baseUrl}\``;
-    const key = auth === 'ambient' ? labels.credentials : auth === 'external' ? labels.signIn : `\`${envVar}\``;
+    let url = `\`${baseUrl}\``;
+    let key = `\`${envVar}\``;
+    if (auth === 'ambient') {
+      url = labels.region;
+      key = labels.credentials;
+    } else if (auth === 'external') {
+      key = labels.signIn;
+    }
     return `| \`${name}\` | ${protocol} | ${url} | ${key} |`;
   }).join('\n');
   return { ...docs, configuration: docs.configuration.replace('<!-- docs:provider-rows -->', () => rows) };
