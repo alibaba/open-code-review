@@ -151,16 +151,13 @@ func TestSelectScanItems_Reviewability(t *testing.T) {
 }
 
 func TestSelectScanItems_Empty(t *testing.T) {
-	a := NewAgent(Args{
+	a := &Agent{args: Args{
 		Template: makeTemplateWithFullScan(),
 		FileFilter: &rules.FileFilter{
 			Include: []string{"templates/**"},
 			Exclude: []string{"vendor/**"},
 		},
-		Session: session.New(t.TempDir(), "main", "test", session.SessionOptions{
-			ReviewMode: session.ReviewModeFullScan,
-		}),
-	})
+	}}
 
 	items := []model.ScanItem{
 		{Path: "main.go", Content: "package main\n", LineCount: 1},
@@ -235,12 +232,7 @@ func TestLogSelection_SecretPath(t *testing.T) {
 }
 
 func TestLogSelection_EmptyFile(t *testing.T) {
-	a := NewAgent(Args{
-		Template: makeTemplateWithFullScan(),
-		Session: session.New(t.TempDir(), "main", "test", session.SessionOptions{
-			ReviewMode: session.ReviewModeFullScan,
-		}),
-	})
+	a := &Agent{}
 	decisions := []scanSelection{
 		{item: model.ScanItem{Path: "pkg/__init__.py"}, reason: model.ExcludeEmpty},
 	}
