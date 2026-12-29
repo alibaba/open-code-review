@@ -45,12 +45,14 @@ ocr review --preview
 | **`secret_exclude`** | 조치할 필요가 없습니다. `.env`, `id_rsa`, `.netrc` 같은 자격 증명 경로는 `include`와 일치해도 검토 대상이 될 수 없습니다. |
 | **`user_exclude`** | `exclude` 목록에서 해당 패턴을 빼세요. |
 | **`unsupported_ext`** | 확장자를 `include` 목록에 넣어 허용 목록 관문을 건너뛰세요. |
-| **`default_path`** | 파일을 `include`에 넣으세요. 내장 테스트 파일 제외 패턴을 덮어씁니다. |
-| **`provider_directory`** | 조치할 필요가 없습니다. `vendor/`, `node_modules/` 같은 provider 디렉터리는 `include`와 일치해도 검토 대상이 될 수 없습니다. |
+| **`default_path`** | 테스트나 생성 코드 등 기본 제외 패턴에 해당합니다. 검토하려면 경로를 `include`에 추가하세요. |
+| **`provider_directory`** | 저장소 루트의 `vendor/`, `node_modules/` 등은 diff를 가져올 때 제외되며 `include`로 재정의할 수 없습니다. |
 | **`gitignore`** | 저장소의 `.gitignore`가 이 파일과 일치합니다. `include`로는 덮어쓸 수 없으므로, 검토하려면 패턴을 제거하거나 범위를 좁히세요. 커밋 및 범위 리뷰에서는 추적 중인 파일도 일치하므로 규칙을 추가하기 전에 커밋된 파일도 제외됩니다. 워크스페이스 모드에서는 추적 중인 파일의 변경에 `.gitignore`를 적용하지 않습니다. |
 | **`deleted`** | 할 일이 없습니다. 리뷰할 새 내용이 없습니다. |
 | **`unchanged`** | 파일 이름이나 모드만 바꾸거나 빈 파일을 추가하면 리뷰할 변경 줄이 없습니다. |
 | **`too_large`** | diff만으로 `max_tokens`의 80%를 넘습니다. `--max-tokens`(또는 저장된 `max_tokens`)를 올리거나 변경을 더 작은 커밋으로 나누세요. |
+| **`snapshot_size_limit`** | 8 MiB를 초과하는 미추적 파일은 작업 공간 스냅샷에 포함되지 않습니다. 파일을 나누거나 해당 파일이 포함된 커밋을 리뷰하세요. |
+| **`empty`** | 할 일이 없습니다. `ocr scan`은 빈 `__init__.py`처럼 내용이 없는 파일을 건너뜁니다. |
 
 ## 우선순위 사슬 {#priority-chain}
 
@@ -258,16 +260,7 @@ ocr review --rule ./.review-rules-only-for-this-pr.json
 `**/build/**` 와 `**/bin/**` 은 의도적으로 빠져 있습니다. 많은 프로젝트가 손으로
 작성한 소스를 그 안에 두기 때문입니다.
 
-같은 디렉터리들은 더 앞선 diff 단계
-[`internal/diff/git.go`](https://github.com/alibaba/open-code-review/blob/main/internal/diff/git.go) 에서도 걸러집니다.
-이 목록은 경로 접두사로 비교하므로 **저장소 루트**의 디렉터리만 잡습니다.
-`vendor/pkg/x.go` 는 파일별 필터까지 오지 않고 `provider_directory` 로
-보고되고, `api/vendor/pkg/x.go` 는 도달해서 `default_path` 로 제외됩니다.
-`include` 규칙으로 되돌릴 수 있는 것은 후자뿐입니다.
-
-위 패턴 중 하나에 걸리는 파일을 **리뷰하고 싶다면** 사용자 `include` 목록에
-넣으세요. `include`가 기본 경로 관문(확장자가 내장 허용 목록에 없다면
-`unsupported_ext` 관문도)을 덮어씁니다.
+예를 들어 `vendor/pkg/x.go`는 `provider_directory`로, `api/vendor/pkg/x.go`는 `default_path`로 제외됩니다. 두 번째 파일만 `include`로 다시 포함할 수 있습니다.
 
 </details>
 
@@ -359,9 +352,7 @@ ocr review --rule ./.review-rules-only-for-this-pr.json
 주석) `matlab.md` 대신 `objc.md`를 씁니다. 내용을 읽을 수 없으면 `matlab.md`로
 넘어갑니다.
 
-> **안정성 참고.** 이 탐지 방식은 OCR 버전에 따라 바뀔 수 있습니다. `.m` 경로를
-> 확실하게 정해 두고 싶다면 프로젝트 수준 규칙을 명시하세요. 프로젝트 규칙은 언제나
-> 시스템 계층보다 우선합니다.
+내용에 관계없이 `.m` 파일에 같은 규칙을 적용하려면 `**/*.m`에 프로젝트 규칙을 지정하세요.
 
 </details>
 

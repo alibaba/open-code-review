@@ -14,7 +14,7 @@ copilot plugin install alibaba/open-code-review:plugins/open-code-review
 
 Bu işlem `open-code-review` ve `open-code-review-delegate` becerilerini yükler. Kaldırmak için `copilot plugin uninstall open-code-review` kullanın.
 
-Copilot CLI yükleyicisi şu anda doğrudan eklenti yüklemelerinin (depo/yol/URL) mağaza yüklemeleri lehine kullanımdan kaldırıldığını bildirir. İleride bir mağaza kaydıyla `plugin@open-code-review` önerilen biçim olabilir.
+Copilot doğrudan eklenti kurulumunun kullanım dışı kaldığını bildirirse [becerileri ayrı kurabilirsiniz](../agent-skill/).
 
 ## Kullanım {#use}
 

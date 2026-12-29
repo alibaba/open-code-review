@@ -17,7 +17,7 @@ copilot plugin install alibaba/open-code-review:plugins/open-code-review
 Perintah ini memasang skill `open-code-review` dan `open-code-review-delegate`.
 Copot dengan `copilot plugin uninstall open-code-review`.
 
-Penginstal Copilot CLI saat ini memperingatkan bahwa pemasangan plugin langsung (dari repositori, path, atau URL) sudah tidak disarankan dan sebaiknya dilakukan melalui marketplace. Jika plugin tersedia di sana, `plugin@open-code-review` mungkin menjadi bentuk yang disarankan.
+Jika Copilot memperingatkan bahwa pemasangan plugin langsung sudah usang, Anda dapat [memasang skill secara terpisah](../agent-skill/).
 
 ## Penggunaan {#use}
 

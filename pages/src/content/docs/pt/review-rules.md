@@ -45,12 +45,14 @@ Use `exclude` para ignorar arquivos. `include` não restringe a seleção: inclu
 | **`secret_exclude`** | Nada a fazer: caminhos de credenciais como `.env`, `id_rsa` e `.netrc` nunca são revisáveis, mesmo quando incluídos. |
 | **`user_exclude`** | Remova o padrão da sua lista `exclude`. |
 | **`unsupported_ext`** | Adicione a extensão à sua lista `include` para contornar a lista de permissões. |
-| **`default_path`** | Adicione o arquivo a `include`; isso substitui os padrões de exclusão de arquivos de teste embutidos. |
-| **`provider_directory`** | Nada a fazer: diretórios de provider como `vendor/` e `node_modules/` nunca são revisáveis, mesmo quando incluídos. |
+| **`default_path`** | O arquivo corresponde a uma exclusão padrão, como um teste ou código gerado. Adicione o caminho a `include`. |
+| **`provider_directory`** | Diretórios como `vendor/` e `node_modules/` na raiz do repositório são ignorados ao obter o diff, antes de avaliar `include`. |
 | **`gitignore`** | O `.gitignore` do seu repositório corresponde ao arquivo, e uma regra `include` não consegue substituí-lo. Remova ou restrinja o padrão se o arquivo deve ser revisado. Em revisões de commit e de intervalo, arquivos rastreados também são comparados, então um arquivo commitado antes de a regra ser adicionada continua excluído. Revisões do workspace não aplicam o `.gitignore` a alterações rastreadas. |
 | **`deleted`** | Nada a fazer: não há conteúdo novo para revisar. |
 | **`unchanged`** | Se só o nome ou o modo do arquivo mudou, ou se o arquivo novo está vazio, não há linhas alteradas para revisar. |
 | **`too_large`** | Só o diff já passa de 80% de `max_tokens`. Aumente `--max-tokens` (ou o `max_tokens` salvo) ou divida a alteração em commits menores. |
+| **`snapshot_size_limit`** | Um arquivo não rastreado com mais de 8 MiB ficou fora do snapshot da área de trabalho. Divida o arquivo ou revise o commit que o contém. |
+| **`empty`** | Nada a fazer: o `ocr scan` pula arquivos sem conteúdo, como um `__init__.py` vazio. |
 
 ## Cadeia de prioridade {#priority-chain}
 
@@ -262,18 +264,7 @@ caches e artefatos de build:
 `**/build/**` e `**/bin/**` ficam de fora de propósito: há projetos que guardam
 código escrito à mão nos dois.
 
-Os mesmos diretórios ruidosos também são filtrados antes, no nível do diff, em
-[`internal/diff/git.go`](https://github.com/alibaba/open-code-review/blob/main/internal/diff/git.go).
-Essa lista compara pelo prefixo do caminho, então só pega um diretório na
-**raiz do repositório**. `vendor/pkg/x.go` nunca chega ao filtro por arquivo e
-é informado como `provider_directory`; `api/vendor/pkg/x.go` chega a ele e
-é informado como `default_path`. Só o segundo pode ser trazido de volta por uma
-regra `include`.
-
-Para **revisar** um arquivo que corresponde a um desses padrões, adicione-o
-à lista `include` do usuário; isso substitui a etapa de caminho padrão (e, para
-um arquivo cuja extensão não está na lista de permissões embutida, a etapa
-`unsupported_ext`).
+Por exemplo, `vendor/pkg/x.go` é excluído por `provider_directory`, enquanto `api/vendor/pkg/x.go` é excluído por `default_path`. Só o segundo pode ser incluído com `include`.
 
 </details>
 
@@ -366,9 +357,7 @@ linha não vazia do arquivo para desambiguar: se ela parece Objective-C (por exe
 `matlab.md`. Quando o conteúdo não pode ser lido, a resolução recorre a
 `matlab.md`.
 
-> **Nota de estabilidade.** A heurística de inspeção pode mudar entre versões do OCR. Se
-> você precisa de um roteamento determinístico para `.m`, defina uma regra explícita no projeto para
-> os seus caminhos `.m`; as regras do projeto sempre têm prioridade sobre a camada de sistema.
+Para aplicar a mesma regra aos arquivos `.m` independentemente do conteúdo, defina uma regra de projeto para `**/*.m`.
 
 </details>
 

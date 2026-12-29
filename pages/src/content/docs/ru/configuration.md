@@ -45,16 +45,17 @@ ocr config set language Russian
 Непустое значение `language` в файле имеет приоритет над `OCR_LANGUAGE`. Если язык не указан ни там, ни там, комментарии будут на английском.
 
 - GitHub Actions: задайте входной параметр `language: Japanese`.
-- GitLab CI, Bitbucket Pipelines, CodeUp CI и GitFlic CI: задайте переменную CI `OCR_LANGUAGE=Japanese`. Для совместимости со старыми версиями CLI пример для GitLab также записывает её значение в файл конфигурации.
-- Gerrit: в примере закреплена версия OCR `1.14.0`, которая не читает `OCR_LANGUAGE`. Выполните `ocr config set language Japanese` перед ревью.
+- GitLab CI, Bitbucket Pipelines, CodeUp CI и GitFlic CI: задайте переменную CI `OCR_LANGUAGE=Japanese`.
+- Gerrit: в [примере для Jenkins](https://github.com/alibaba/open-code-review/blob/main/examples/gerrit_ci/Jenkinsfile) перед проверкой выполните `ocr config set language Japanese`.
 
 ## Встроенные провайдеры
 
-Перечисленные ниже провайдеры поставляются вместе с OCR; для них заранее
-заданы базовый URL и протокол. Большинству нужен API-ключ. Если
-`providers.<name>.api_key` не задан, OCR использует соответствующую переменную
-окружения. Провайдер `chatgpt` вместо этого использует учётные данные ChatGPT,
-созданные командой `ocr auth login`.
+Команда `ocr llm providers` показывает провайдеров, протоколы и базовые URL установленной версии CLI. В таблице также указаны переменные окружения для ключей API.
+
+Если `providers.<name>.api_key` не задан, OCR проверяет соответствующую переменную окружения. Для `chatgpt` используйте `ocr auth login`.
+
+<details>
+<summary>Настройки провайдеров и переменные окружения для ключей API</summary>
 
 | Имя                   | Протокол          | Базовый URL                                                          | Переменная окружения для API-ключа    |
 | --------------------- | ----------------- | -------------------------------------------------------------------- | ------------------------------------- |
@@ -64,6 +65,7 @@ ocr config set language Russian
 | `openai`              | openai            | `https://api.openai.com/v1`                                          | `OPENAI_API_KEY`                      |
 | `openai-responses`    | openai-responses  | `https://api.openai.com/v1`                                          | `OPENAI_RESPONSES_API_KEY`            |
 | `openrouter`          | openai            | `https://openrouter.ai/api/v1`                                       | `OPENROUTER_API_KEY`                  |
+| `edenai`              | openai            | `https://api.edenai.run/v3`                                          | `EDENAI_API_KEY`                      |
 | `gemini`              | openai            | `https://generativelanguage.googleapis.com/v1beta/openai`            | `GEMINI_API_KEY`                      |
 | `dashscope`           | openai            | `https://dashscope.aliyuncs.com/compatible-mode/v1`                  | `DASHSCOPE_API_KEY`                   |
 | `dashscope-tokenplan` | openai            | `https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1` | `DASHSCOPE_TOKENPLAN_KEY`             |
@@ -76,14 +78,20 @@ ocr config set language Russian
 | `kimi`                | openai            | `https://api.moonshot.cn/v1`                                         | `MOONSHOT_API_KEY`                    |
 | `kimi-global`         | openai            | `https://api.moonshot.ai/v1`                                         | `MOONSHOT_GLOBAL_API_KEY`             |
 | `z-ai`                | openai            | `https://open.bigmodel.cn/api/paas/v4`                               | `Z_AI_API_KEY`                        |
+| `z-ai-coding`         | openai            | `https://open.bigmodel.cn/api/coding/paas/v4`                        | `Z_AI_CODING_API_KEY`                 |
 | `mimo`                | openai            | `https://api.xiaomimimo.com/v1`                                      | `MIMO_API_KEY`                        |
 | `minimax`             | openai            | `https://api.minimax.io/v1`                                          | `MINIMAX_GLOBAL_API_KEY`              |
 | `minimax-cn`          | openai            | `https://api.minimaxi.com/v1`                                        | `MINIMAX_API_KEY`                     |
 | `baidu-qianfan`       | openai            | `https://qianfan.baidubce.com/v2`                                    | `QIANFAN_API_KEY`                     |
+| `ollama-cloud`        | openai            | `https://ollama.com/v1`                                              | `OLLAMA_API_KEY`                      |
 | `siliconflow`         | openai            | `https://api.siliconflow.com/v1`                                     | `SILICONFLOW_GLOBAL_API_KEY`          |
 | `siliconflow-cn`      | openai            | `https://api.siliconflow.cn/v1`                                      | `SILICONFLOW_API_KEY`                 |
+| `mistral`             | openai            | `https://api.mistral.ai/v1`                                          | `MISTRAL_API_KEY`                     |
 | `novita`              | openai            | `https://api.novita.ai/openai`                                       | `NOVITA_API_KEY`                      |
 | `xai`                 | openai            | `https://api.x.ai/v1`                                                | `XAI_API_KEY`                         |
+| `litellm`             | openai            | `http://localhost:4000/v1`                                           | `LITELLM_API_KEY`                     |
+
+</details>
 
 ## Частные шлюзы {#private-gateway}
 

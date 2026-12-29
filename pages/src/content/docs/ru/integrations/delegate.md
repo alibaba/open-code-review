@@ -14,9 +14,6 @@ CLI `ocr` должен быть установлен:
 which ocr || npm install -g @alibaba-group/open-code-review
 ```
 
-Конфигурация LLM (`ocr config set …` или переменные окружения) не требуется:
-в режиме делегирования OCR никогда не вызывает LLM на своей стороне.
-
 ## Установка навыка / команды
 
 ### Любой агент — навык
@@ -51,14 +48,12 @@ curl -o .claude/commands/delegate-review.md \
 
 ## Рабочий процесс
 
+Агент выбирает файлы через `ocr delegate preview`, получает правила через `ocr delegate rule` и читает изменения с помощью Git. В отчёт входят замечания и список пропущенных файлов.
+
 <details>
 <summary>ocr delegate preview / ocr delegate rule</summary>
 
 ### Шаг 1. Предварительный просмотр — определить, что проверять
-
-```bash
-ocr delegate preview [--from <ref> [--to <ref>]] [--commit <hash>] [--exclude <patterns>]
-```
 
 Вывод содержит:
 
@@ -168,5 +163,7 @@ git --no-pager diff --no-ext-diff --no-textconv --no-color --output="<absolute-d
 | `--exclude <patterns>`         | Разделённые запятыми шаблоны исключения.                                                     |
 | `-b, --background <text>`      | Бизнес-контекст.                                                                             |
 | `-B, --background-file <path>` | Бизнес-контекст из файла Markdown (приоритет над `-b`).                                      |
+| `-f, --format <format>` | Формат вывода: `text` (по умолчанию) или `json`. Для скриптов используйте `json`. |
+| `--max-git-procs <n>` | Максимальное число параллельных процессов Git (по умолчанию 16). |
 
 [Агенты для кода](../integrations/coding-agents/) · [FAQ](../faq/)

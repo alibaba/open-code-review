@@ -45,12 +45,14 @@ ocr review --preview
 | **`secret_exclude`** | 対応は不要です。`.env`、`id_rsa`、`.netrc` などの認証情報パスは、`include` に一致してもレビュー対象にはなりません。 |
 | **`user_exclude`** | あなたの `exclude` リストからそのパターンを削除してください。 |
 | **`unsupported_ext`** | ホワイトリストゲートを回避するため、拡張子を `include` リストに追加してください。 |
-| **`default_path`** | ファイルを `include` に追加してください——組み込みのテストファイル除外パターンを上書きします。 |
-| **`provider_directory`** | 対応は不要です。`vendor/` や `node_modules/` などの provider ディレクトリは、`include` に一致してもレビュー対象にはなりません。 |
+| **`default_path`** | テストや生成コードなど既定の除外パターンに一致しました。対象にするにはパスを `include` に追加します。 |
+| **`provider_directory`** | リポジトリ直下の `vendor/` や `node_modules/` などは差分取得時に除外され、`include` で上書きできません。 |
 | **`gitignore`** | リポジトリの `.gitignore` がこのファイルに一致しています。`include` で上書きすることはできないため、レビューしたい場合はパターンを削除するか範囲を狭めてください。コミットおよび範囲のレビューでは追跡済みのファイルも一致するため、ルールを追加する前にコミットされたファイルも除外されます。ワークスペースモードでは、追跡済みファイルの変更に `.gitignore` は適用されません。 |
 | **`deleted`** | 対処不要——レビュー対象の新しい内容がありません。 |
 | **`unchanged`** | 名前やモードだけを変更した場合や空ファイルを追加した場合は、レビューする変更行がありません。 |
 | **`too_large`** | diff だけで `max_tokens` の 80% を超えています。`--max-tokens`（または保存された `max_tokens`）を引き上げるか、変更をより小さな commit に分割してください。 |
+| **`snapshot_size_limit`** | 8 MiB を超える未追跡ファイルは作業ツリーのスナップショットに含まれません。ファイルを分割するか、該当するコミットをレビューしてください。 |
+| **`empty`** | 対処不要——`ocr scan` は空の `__init__.py` のような中身のないファイルをスキップします。 |
 
 ## 優先順位チェーン
 
@@ -249,9 +251,7 @@ ocr review --rule ./.review-rules-only-for-this-pr.json
 
 `**/build/**` と `**/bin/**` は意図的に含めていません。手書きのソースをそこに置くプロジェクトが多いためです。
 
-同じディレクトリは、より早い [`internal/diff/git.go`](https://github.com/alibaba/open-code-review/blob/main/internal/diff/git.go) の diff 層でもフィルタリングされます。このリストはパスの接頭辞で照合するため、**リポジトリルート**のディレクトリしか捕捉しません。`vendor/pkg/x.go` はファイルごとのフィルタに届かず `provider_directory` として報告され、`api/vendor/pkg/x.go` は届いて `default_path` で除外されます。`include` ルールで戻せるのは後者だけです。
-
-上記いずれかのパターンに一致するファイルを**レビューする**には、それをユーザー `include` リストに追加してください。それが default-path ゲート（拡張子が組み込みの許可リストにない場合は `unsupported_ext` ゲートも）を上書きします。
+例えば `vendor/pkg/x.go` は `provider_directory`、`api/vendor/pkg/x.go` は `default_path` で除外されます。`include` で対象に戻せるのは後者だけです。
 
 </details>
 
@@ -343,10 +343,7 @@ ocr review --rule ./.review-rules-only-for-this-pr.json
 `@implementation`、C スタイルコメント）であれば `matlab.md` の代わりに `objc.md`
 を使用します。コンテンツを読み取れない場合は `matlab.md` にフォールバックします。
 
-> **安定性に関する注意。** スニッフィングのヒューリスティックは OCR のバージョン間
-> で変更される可能性があります。確定的な `.m` ルーティングが必要な場合は、`.m`
-> パスに明示的なプロジェクトレベルのルールを設定してください——プロジェクトルールは
-> 常にシステム層より優先されます。
+内容にかかわらず `.m` ファイルに同じルールを適用するには、`**/*.m` にプロジェクトルールを設定します。
 
 </details>
 

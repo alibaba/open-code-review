@@ -80,7 +80,7 @@ ocr review --help
 
 ## Membangun dari kode sumber {#build-from-source}
 
-[Panduan Kontribusi](../contributing/)
+[Berkontribusi](../contributing/)
 
 ## Memperbarui {#updating}
 

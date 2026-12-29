@@ -118,7 +118,7 @@ Use `ocr.llm.tokens_used` by model for usage, `ocr.review.duration_seconds` for 
 
 ## Content logging {#content-logging}
 
-Telemetry includes operational metadata such as model names, repository paths and errors, not prompt and response bodies. `telemetry.content_logging` and `OCR_CONTENT_LOGGING` are reserved. Local session files can contain code. [Session Viewer](../viewer/)
+Telemetry includes model names, repository paths and errors, but not prompt or response bodies. Local session files can contain source code. [Session Viewer](../viewer/)
 
 > Raw HTTP logging is separate and off by default. `OCR_RAW_LOGGING=1` redacts headers but saves request and response bodies unchanged, including retries. Protect these files and unset the variable after debugging.
 

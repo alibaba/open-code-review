@@ -118,7 +118,7 @@ Model tüketimi için `ocr.llm.tokens_used`, süre için `ocr.review.duration_se
 
 ## İçerik kaydı {#content-logging}
 
-Telemetri model adlarını, depo yollarını ve hataları içerir; istem ve yanıt gövdelerini içermez. `telemetry.content_logging` ve `OCR_CONTENT_LOGGING` ayrılmıştır. Yerel oturumlar kod içerebilir. [Oturum görüntüleyicisi](../viewer/)
+Telemetri model adları, depo yolları ve hataları içerir, istem ve yanıt gövdelerini içermez. Yerel oturum dosyaları kaynak kod barındırabilir. [Oturum görüntüleyicisi](../viewer/)
 
 > Ham HTTP kaydı ayrıdır ve varsayılan olarak kapalıdır. `OCR_RAW_LOGGING=1` başlıkları maskeler ancak tekrarlar dahil tüm istek ve yanıt gövdelerini olduğu gibi kaydeder. Erişimi kısıtlayın ve hata ayıklamadan sonra değişkeni kaldırın.
 

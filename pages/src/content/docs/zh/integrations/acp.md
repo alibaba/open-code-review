@@ -2,17 +2,14 @@
 title: ACP
 ---
 
-**实验性功能：** ACP 适配器目前尚不稳定，仅支持用户从源码在本地编译使用。
-升级时请更新源码并重新编译。
+**实验性功能：** ACP 适配器仅支持从源码在本地构建，需与 OCR CLI 分别构建。
 
 ## 准备工作 {#prerequisites}
+
 - 安装 [OCR CLI](../../installation/)，配置好[审查模型](../../configuration/)，
 并用 `ocr llm test` 检查连接。
-- 准备包含 `acp/` 目录的源码、Git 和 Go 1.26.10+，用于构建适配器。
-如果还要从源码构建主项目的 OCR CLI，则需要 Go 1.26.10+。
+- 准备包含 `acp/` 目录的源码、Git 和 Go 1.26.10+。
 - 使用支持 ACP v1 stdio 和自定义 Agent 启动命令的客户端。
-
-适配器与 OCR CLI 分别构建。下面使用本地构建方式。
 
 ## 构建并连接客户端 {#build-and-connect-your-client}
 
@@ -51,22 +48,22 @@ command -v ocr
 | 扫描目录 | `/scan --path internal/agent` |
 | 扫描多个路径 | `/scan --path internal/agent,internal/config` |
 
-review 要求工作目录位于 Git仓库中，结果路径以仓库根目录为基准。
+review 要求工作目录位于 Git 仓库中，结果路径以仓库根目录为基准。
 
 scan 以会话工作目录为基准。
 
 `--effort low` 最多执行一轮审查，`medium` 最多两轮，`high` 最多三轮。没有新增问题时，审查可能提前停止。省略该参数时沿用 OCR 的配置。减少轮数可能漏掉问题，请按需权衡速度与质量。
 
-在支持 ACP 命令提示的客户端中输入 `/`，可以查看可用命令和参数提示，
+在支持 ACP 命令提示的客户端中输入 `/`，可以查看可用命令和参数提示。
 
-若客户端附加了本地文件链接，请连同 `/scan`一起发送，并省略 `--path`。文件链接不能与 `/review` 或显式扫描路径混用；
+若客户端附加了本地文件链接，请连同 `/scan` 一起发送，并省略 `--path`。文件链接不能与 `/review` 或显式扫描路径混用；
 不支持或有歧义的链接会被拒绝，不会自动扩大扫描范围。
 
 适配器仅接受约定的 CLI 参数，不支持任意透传：
 - review：`--commit`、`--from`、`--to`、`--effort`、`--no-filter`、 `--background`、`--background-file`。
 - scan：`--path`、`--batch`、`--no-plan`、`--no-dedup`、`--no-summary`、 `--background`。
 
-`/review`暂不支持 `--staged`。会话命令也不接受 `--format`、`--audience` 等输出参数，以及 `--repo`、`--model`、 `--provider` 等覆盖参数。审查模型请通过 OCR 本身配置。
+`/review` 默认审查整个工作区的变更，不能只审查暂存区。输出方式和工作目录由适配器决定，会话中不能传入 `--format`、`--audience` 或 `--repo`。请在 OCR 中配置模型和供应商，不要在会话中传入 `--model` 或 `--provider`。
 
 ## 查看结果与取消任务 {#read-results-and-cancel-work}
 
@@ -125,7 +122,7 @@ Anthropic 的基础地址若以 `/v1` 结尾，会拼出 `/v1/v1/messages`；请
 | `OCR_ACP_PARSER_BASE_URL` | `--parser-base-url` | 可选的 API 基础地址覆盖 |
 | `OCR_ACP_PARSER_API_KEY` | 无 | 解析模型密钥，仅通过环境变量传入 |
 
-当前支持的解析协议为 `openai` 和 `anthropic`，不支持`openai-responses` 与 `anthropic-bedrock`。
+启动参数优先于对应的环境变量。解析器独立配置，不读取 OCR 配置文件或 `OCR_LLM_*` 环境变量，仅支持 `openai` 和 `anthropic`。
 
 Anthropic 解析请求会显式关闭 Thinking，以支持必需的 `submit_intent`工具调用。这不会改变 OCR 审查模型的 Thinking 设置。
 
@@ -153,22 +150,20 @@ Anthropic 解析请求会显式关闭 Thinking，以支持必需的 `submit_inte
 | 自然语言解析超时 | 解析默认限时 15 秒，此时 OCR 尚未启动。根据诊断中的请求阶段、HTTP 状态及提供方响应定位原因；增大 `--turn-timeout` 不会延长解析器自身期限。可重试，或使用 `/review`、`/scan` 绕过解析模型。 |
 | 审查失败或只返回部分结果 | 展开 OCR review/scan 查看诊断，并阅读最终失败信息。检查 OCR 模型配置及提供方可用性。 |
 | 任务耗时太长 | 取消任务、查看进度详情，或设置整轮超时。review 可用 `--effort low` 减少审查轮数。 |
-| 重新构建后仍是旧行为 | 检查配置中的二进制路径，并新建 Agent 会话；若仍复用旧进程，重启 Agent 或客户端。 |
 
 连接异常时，查看客户端的 ACP 日志和适配器的 stderr 诊断信息。
 分享日志前，请移除密钥和私有源码内容。
 
 ## 升级与支持范围 {#upgrade-and-support-boundaries}
 
-更新源码后重新运行 `make -C acp build`，再新建 OpenCodeReview 会话。
-正在运行的进程和旧消息不会自动加载更新。目前不支持会话恢复；新会话不保留之前
-待回答的澄清状态。
+更新源码后运行 `make -C acp build` 并新建会话。如果客户端仍复用原进程，请检查可执行文件路径并重启客户端。适配器不支持恢复会话。
 
 适配器当前使用本地 stdio 通信，不支持 HTTP、多工作区根目录、自动修改文件以及
 图片或音频请求。其他 ACP 客户端需要分别验证兼容性；协议测试通过不代表每个
 客户端的界面行为都已验证。
 
 ## 另见 {#see-also}
+
 - [配置](../../configuration/)——OCR 审查模型和提供方设置。
 - [CLI 参考](../../cli-reference/)——review 和 scan 参数详情。
 - [ACP 简介](https://agentclientprotocol.com/get-started/introduction)——Agent Client Protocol 官方介绍。

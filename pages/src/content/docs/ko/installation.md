@@ -80,7 +80,7 @@ ocr review --help
 
 ## 소스에서 빌드 {#build-from-source}
 
-[기여 가이드](../contributing/)
+[기여하기](../contributing/)
 
 ## 업데이트 {#updating}
 

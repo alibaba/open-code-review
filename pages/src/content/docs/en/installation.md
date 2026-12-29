@@ -98,7 +98,7 @@ ocr review --help
 
 ## Build from source
 
-[Contribution Guide](../contributing/)
+[Contributing](../contributing/)
 
 ## Updating
 

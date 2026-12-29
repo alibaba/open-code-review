@@ -14,8 +14,6 @@ title: 委托模式
 which ocr || npm install -g @alibaba-group/open-code-review
 ```
 
-无需配置 LLM（`ocr config set …` 或环境变量）— 委托模式在 OCR 端不调用任何 LLM。
-
 ## 安装 Skill / Command
 
 ### 任意 Agent — Skill
@@ -50,14 +48,12 @@ curl -o .claude/commands/delegate-review.md \
 
 ## 工作流程
 
+宿主 Agent 用 `ocr delegate preview` 确认范围，用 `ocr delegate rule` 获取规则，再通过 Git 读取变更。报告中列出发现的问题和跳过的文件。
+
 <details>
 <summary>ocr delegate preview / ocr delegate rule</summary>
 
 ### 第 1 步：Preview — 确定审查范围
-
-```bash
-ocr delegate preview [--from <ref> [--to <ref>]] [--commit <hash>] [--exclude <patterns>]
-```
 
 输出内容：
 
@@ -165,5 +161,7 @@ Git 以退出码 0 结束后，分块读取并审查整个文件，再删除临�
 | `--exclude <patterns>`         | 逗号分隔的排除模式                                  |
 | `-b, --background <text>`      | 业务上下文                                          |
 | `-B, --background-file <path>` | 从 Markdown 文件读取业务上下文（优先于 `-b`）       |
+| `-f, --format <format>` | 输出格式为 `text`（默认）或 `json`。脚本处理时用 `json`。 |
+| `--max-git-procs <n>` | 并行 Git 进程数上限，默认为 16。 |
 
 [编程 Agent](../integrations/coding-agents/) · [常见问题](../faq/)
