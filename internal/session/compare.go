@@ -87,7 +87,7 @@ func LoadComparisonAt(path, sessionID, fallbackRepoDir string) (*ComparisonSessi
 		replay.observeRecord(rec)
 		result.scan.observeRecord(rec)
 		if rec.Type == "session_end" {
-			manifestRecorded = len(rec.RunManifest) > 0 && string(rec.RunManifest) != "null"
+			manifestRecorded = len(rec.RunManifest) > 0 && rec.RunManifest[0] == '{'
 		}
 	})
 	if err != nil {

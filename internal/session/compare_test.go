@@ -302,20 +302,45 @@ func reviewedManifest(items ...CoverageItem) *RunManifest {
 	return &RunManifest{SchemaVersion: ManifestSchemaVersion, Coverage: Coverage{Completed: items}}
 }
 
-func TestLoadComparisonUnrecognizedManifest(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "after.jsonl")
-	const end = `{"type":"session_end","run_manifest":{"schema_version":"future","coverage":[]}}`
-	if err := os.WriteFile(path, []byte(end+"\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	after, err := LoadComparisonAt(path, "after", "")
-	if err != nil {
-		t.Fatal(err)
-	}
+func TestLoadComparisonManifestShape(t *testing.T) {
 	before := &ComparisonSession{comments: []model.LlmComment{cmt("a.go", 1, "bug", "x", "original")}}
-	got := after.CompareWith(before)
-	if len(got.Resolved) != 0 || !reflect.DeepEqual(got.NotReviewed, before.comments) {
-		t.Fatalf("comparison with unrecognized manifest = %+v", got)
+	tests := []struct {
+		name            string
+		manifest        string
+		wantNotReviewed bool
+	}{
+		{name: "missing"},
+		{name: "null", manifest: `null`},
+		{name: "array", manifest: `[]`},
+		{name: "string", manifest: `"x"`},
+		{name: "number", manifest: `42`},
+		{name: "boolean", manifest: `false`},
+		{name: "empty object", manifest: `{}`, wantNotReviewed: true},
+		{name: "unknown schema", manifest: `{"schema_version":"future","coverage":[]}`, wantNotReviewed: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "after.jsonl")
+			end := `{"type":"session_end"`
+			if tt.manifest != "" {
+				end += `,"run_manifest": ` + tt.manifest
+			}
+			if err := os.WriteFile(path, []byte(end+"}\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			after, err := LoadComparisonAt(path, "after", "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := after.CompareWith(before)
+			if tt.wantNotReviewed {
+				if len(got.Resolved) != 0 || !reflect.DeepEqual(got.NotReviewed, before.comments) {
+					t.Fatalf("comparison = %+v, want original finding only in not_reviewed", got)
+				}
+			} else if len(got.NotReviewed) != 0 || !reflect.DeepEqual(got.Resolved, before.comments) {
+				t.Fatalf("comparison = %+v, want original finding only in resolved", got)
+			}
+		})
 	}
 }
 
