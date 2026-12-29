@@ -2,7 +2,7 @@
 // Copyright 2026 alibaba/open-code-review Contributors
 
 import { parseArgs } from 'node:util'
-import { describeError } from './describe.js'
+import { describeError, tailChars } from './describe.js'
 
 /** @typedef {{commit?: string, from?: string, to?: string, preview?: boolean, background?: string, backgroundFile?: string, analysis?: boolean, exclude?: string}} ReviewOptions */
 
@@ -162,15 +162,4 @@ export async function review(ctx, agent, signal, input, timeoutMs = 30 * 60_000)
   } finally {
     await dispose()
   }
-}
-
-/** @param {string | undefined} text @param {number} limit */
-function tailChars(text, limit) {
-  const s = String(text || '').trim()
-  if (s.length <= limit) return s
-  let start = s.length - limit
-  const code = s.charCodeAt(start)
-  // A UTF-16 cut can land on a low surrogate and leave an unpaired half.
-  if (code >= 0xdc00 && code <= 0xdfff) start += 1
-  return s.slice(start)
 }
