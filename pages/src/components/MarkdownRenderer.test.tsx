@@ -5,6 +5,7 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { LanguageProvider } from '../i18n';
+import { getDocContent, loadLanguageContent } from '../content/docs';
 import { docHref } from '../content/docs/navigation';
 import { extractHeadings } from '../utils/extractHeadings';
 import MarkdownRenderer from './MarkdownRenderer';
@@ -21,6 +22,22 @@ it('renders formatted link labels with flat, shareable docs URLs', () => {
   render(<LanguageProvider><MarkdownRenderer content={content} resolveLink={docHref} /></LanguageProvider>);
   expect(screen.getByRole('link', { name: 'Use CI' })).toHaveAttribute('href', '/docs/cicd#github-actions');
   expect(screen.getByRole('link', { name: 'CLI' })).toHaveAttribute('href', '/docs/quickstart?mode=cli');
+});
+
+it('links tool names in the overview and TOC to visible headings outside folded examples', async () => {
+  const content = getDocContent('tools', { language: 'en', docs: await loadLanguageContent('en') });
+  const { container } = render(<LanguageProvider><MarkdownRenderer content={content} /></LanguageProvider>);
+  const toc = extractHeadings(content);
+  const examples = container.querySelectorAll('details code.language-json');
+  expect(examples).toHaveLength(6);
+  for (const example of examples) {
+    const { name } = JSON.parse(example.textContent!);
+    const heading = screen.getByRole('heading', { name, level: 2 });
+    expect(heading.closest('details')).toBeNull();
+    expect(toc).toContainEqual({ text: name, id: heading.id, level: 2 });
+    expect(screen.getByRole('link', { name })).toHaveAttribute('href', `#${heading.id}`);
+    expect(example.closest('details')).not.toHaveAttribute('open');
+  }
 });
 
 describe('MarkdownRenderer code copying', () => {

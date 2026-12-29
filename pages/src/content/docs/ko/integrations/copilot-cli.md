@@ -19,9 +19,7 @@ copilot plugin install alibaba/open-code-review:plugins/open-code-review
 `open-code-review`와 `open-code-review-delegate` 스킬이 설치됩니다. 제거하려면
 `copilot plugin uninstall open-code-review`를 실행하세요.
 
-Copilot CLI의 설치 프로그램은 현재 직접 플러그인 설치(repo/path/URL)가 더 이상
-권장되지 않고 마켓플레이스 설치가 권장된다고 경고합니다. 나중에 마켓플레이스 항목이
-추가되면 `plugin@open-code-review`가 권장 형식이 될 수 있습니다.
+플러그인 직접 설치가 지원 중단 예정이라는 경고가 표시되면 [스킬을 별도로 설치](../agent-skill/)해도 됩니다.
 
 ## 사용 {#use}
 

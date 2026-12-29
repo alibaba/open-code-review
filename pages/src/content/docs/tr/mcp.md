@@ -122,6 +122,4 @@ Başlatılamayan veya bağlanamayan sunucu atlanır; inceleme onun araçları ol
 
 ## Ayrıca bakın {#see-also}
 
-- [Araçlar](../tools/) — MCP araçlarının yanında bulunan altı yerleşik araç.
-- [Yapılandırma](../configuration/) — tüm yapılandırma dosyası ve anahtarlar.
-- [CLI başvurusu](../cli-reference/) — `ocr config` ve inceleme seçenekleri.
+[Yerleşik araçlar](../tools/) · [Model yapılandırma](../configuration/) · [Gelişmiş ayarlar](../advanced-configuration/) · [CLI başvurusu](../cli-reference/)

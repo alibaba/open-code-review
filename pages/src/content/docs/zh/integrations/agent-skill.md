@@ -67,6 +67,6 @@ agy plugin install https://github.com/alibaba/open-code-review
 运行 `agy plugin list --json` 确认两个 Skill 均已安装，然后在要评审的项目目录中运行 `agy`。如果已打开的 CLI 会话中还看不到评审命令，运行 `/skills reload` 刷新命令列表。
 
 - `/open-code-review` 使用 OCR 中配置的模型评审代码。
-- `/open-code-review-delegate` 使用当前 Antigravity 会话的模型评审代码并报告结果。在[委托模式](https://open-codereview.ai/docs/delegate)下，本地 `ocr` 负责筛选文件并提供评审规则。
+- `/open-code-review-delegate` 使用当前 Antigravity 会话的模型评审代码并报告结果。在[委托模式](../delegate/)下，本地 `ocr` 负责筛选文件并提供评审规则。
 
 [编程 Agent](../integrations/coding-agents/) · [委托模式](../integrations/delegate/)

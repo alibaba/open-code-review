@@ -21,9 +21,7 @@ copilot plugin install alibaba/open-code-review:plugins/open-code-review
 Isso instala as skills `open-code-review` e `open-code-review-delegate`.
 Para remover, use `copilot plugin uninstall open-code-review`.
 
-Hoje o instalador do Copilot CLI avisa que instalações diretas de plugin
-(repositório/caminho/URL) estão obsoletas em favor das instalações pelo marketplace; uma entrada
-no marketplace pode tornar `plugin@open-code-review` a forma recomendada no futuro.
+Se o Copilot avisar que a instalação direta de plugins está obsoleta, você pode [instalar as skills separadamente](../agent-skill/).
 
 ## Uso {#use}
 

@@ -2,15 +2,13 @@
 title: ACP
 ---
 
-**Deneysel özellik:** ACP bağdaştırıcısı şu anda kararlı değildir ve yalnızca yerelde kaynaktan derlendiğinde desteklenir. Yükseltirken kaynağı güncelleyip yeniden derleyin.
+**Deneysel özellik:** ACP bağdaştırıcısını OCR CLI'dan ayrı olarak yerel kaynak kodundan derleyin.
 
 ## Ön koşullar {#prerequisites}
 
 - [OCR CLI](../../installation/)'yi yükleyin, [inceleme modelini](../../configuration/) yapılandırın ve `ocr llm test` ile bağlantıyı kontrol edin.
-- Bağdaştırıcıyı derlemek için `acp/` içeren kaynak kopyası, Git ve Go 1.26.10+ hazırlayın. OCR CLI'yi kaynaktan derlemek de Go 1.26.10+ gerektirir.
+- Derleme için `acp/` dizinini içeren kaynak kodu, Git ve Go 1.26.10 veya üzeri gerekir.
 - ACP v1 stdio ve özel ajan başlatma komutlarını destekleyen istemci kullanın.
-
-Bağdaştırıcı ve OCR CLI ayrı derlenir. Aşağıdaki yönergeler yerel derlemeyi kullanır.
 
 ## Derleme ve istemciyi bağlama {#build-and-connect-your-client}
 
@@ -62,7 +60,7 @@ Bağdaştırıcı yalnızca belgelenmiş CLI seçeneklerini kabul eder:
 - İnceleme: `--commit`, `--from`, `--to`, `--effort`, `--no-filter`, `--background`, `--background-file`.
 - Tarama: `--path`, `--batch`, `--no-plan`, `--no-dedup`, `--no-summary`, `--background`.
 
-`/review`, `--staged` desteklemez. Konuşma komutları `--format` ve `--audience` gibi çıktı seçeneklerini ve `--repo`, `--model`, `--provider` gibi geçersiz kılma seçeneklerini de reddeder. İnceleme modelini OCR üzerinden yapılandırın.
+`/review` varsayılan olarak çalışma alanındaki tüm değişiklikleri inceler. Yalnızca hazırlama alanını seçemezsiniz. Çıktıyı (`--format`, `--audience`) ve çalışma dizinini (`--repo`) bağdaştırıcı yönetir. Konuşmada `--model` ve `--provider` iletmek yerine modeli ve sağlayıcıyı OCR'da yapılandırın.
 
 ## Sonuçları okuma ve iptal {#read-results-and-cancel-work}
 
@@ -109,7 +107,7 @@ Temel URL yol kuralları protokole bağlıdır:
 | `OCR_ACP_PARSER_BASE_URL` | `--parser-base-url` | İsteğe bağlı API temel URL'si |
 | `OCR_ACP_PARSER_API_KEY` | Yok | Yalnızca ortamdan sağlanan ayrıştırıcı model anahtarı |
 
-Desteklenen ayrıştırıcı protokolleri `openai` ve `anthropic` değerleridir; `openai-responses` ve `anthropic-bedrock` desteklenmez.
+Başlatma seçenekleri ilgili ortam değişkenlerinden önceliklidir. Ayrıştırıcı kendi ayarlarını kullanır, OCR yapılandırmasını veya `OCR_LLM_*` değişkenlerini okumaz. Yalnızca `openai` ve `anthropic` desteklenir.
 
 Anthropic ayrıştırıcı istekleri, zorunlu `submit_intent` araç çağrısının çalışması için Thinking'i açıkça kapatır. OCR inceleme modelinin Thinking ayarları değişmez.
 
@@ -134,13 +132,12 @@ Scan internal/agent for potential issues.
 | Doğal dil ayrıştırma zaman aşımı | Ayrı varsayılan sınır 15 saniyedir; OCR henüz başlamamıştır. Tanılamadaki istek aşaması, HTTP durumu ve sağlayıcı yanıtından nedeni bulun. `--turn-timeout` artırmak ayrıştırıcı sınırını uzatmaz. Yeniden deneyin veya ayrıştırmayı atlamak için `/review`, `/scan` kullanın. |
 | İnceleme başarısız veya kısmi | OCR inceleme/tarama ayrıntılarını genişletip son hata mesajını okuyun. Model yapılandırmasını ve sağlayıcı erişimini kontrol edin. |
 | Görev çok uzun sürüyor | İptal edin, ilerleme ayrıntılarını inceleyin veya tur zaman aşımı ayarlayın. İncelemede `--effort low` tur sayısını azaltır. |
-| Yeniden derleme sonrası eski davranış | İkili dosya yolunu kontrol edip yeni OpenCodeReview konuşması açın. Eski süreci kullanıyorsa ajanı veya istemciyi yeniden başlatın. |
 
 Bağlantı hatalarında istemcinin ACP günlüklerini ve bağdaştırıcının stderr tanılamalarını inceleyin. Paylaşmadan önce anahtarları ve özel kaynak kodunu kaldırın.
 
 ## Yükseltme ve destek sınırları {#upgrade-and-support-boundaries}
 
-Kaynağı güncelledikten sonra `make -C acp build` komutunu yeniden çalıştırıp yeni OpenCodeReview konuşması açın. Çalışan süreçler ve eski mesajlar güncellemeyi yüklemez. Oturum geri yükleme desteklenmez; yeni konuşma önceki açıklama isteğini korumaz.
+Kaynak kodunu güncelledikten sonra `make -C acp build` çalıştırıp yeni bir konuşma başlatın. İstemci çalışan süreci yeniden kullanırsa ikili dosyanın yolunu kontrol edip istemciyi yeniden başlatın. Oturumlar sürdürülemez.
 
 Bağdaştırıcı şu anda yerel stdio aktarımı kullanır. HTTP, birden fazla çalışma alanı kökü, otomatik dosya düzenleme, görüntü ve ses istekleri desteklenmez. Diğer ACP istemcileri ayrı uyumluluk kontrolleri gerektirir; protokol testlerinin geçmesi her istemcinin arayüz davranışını doğrulamaz.
 
