@@ -207,7 +207,7 @@ func (r *Runner) executeToolCall(ctx context.Context, taskKey string, call llm.T
 
 		if r.deps.CommentWorkerPool != nil {
 			if rec != nil {
-				rec.AddToolResult(t.Name(), call.Function.Arguments, "(async)")
+				rec.AddToolResult(t.Name(), call.Function.Arguments, "(async)", 0)
 			}
 			pool := r.deps.CommentWorkerPool
 			asyncCtx := context.WithoutCancel(ctx)
@@ -234,7 +234,7 @@ func (r *Runner) executeToolCall(ctx context.Context, taskKey string, call llm.T
 		telemetry.RecordToolCall(ctx, t.Name(), dur, true)
 		telemetry.PrintToolCallFinished(t.Name(), dur)
 		if rec != nil {
-			rec.AddToolResult(t.Name(), call.Function.Arguments, result)
+			rec.AddToolResult(t.Name(), call.Function.Arguments, result, dur)
 		}
 		r.resetToolFailureStreak(taskKey, t.Name())
 		return tool.Of(result)
@@ -262,7 +262,7 @@ func (r *Runner) executeToolCall(ctx context.Context, taskKey string, call llm.T
 	}
 	telemetry.PrintToolCallFinished(toolName, dur)
 	if rec != nil {
-		rec.AddToolResult(toolName, call.Function.Arguments, result)
+		rec.AddToolResult(toolName, call.Function.Arguments, result, dur)
 	}
 	r.resetToolFailureStreak(taskKey, toolName)
 	return tool.Of(result)

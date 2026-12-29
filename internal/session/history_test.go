@@ -482,11 +482,13 @@ func TestLLMFailures(t *testing.T) {
 }
 
 func TestAddToolResult(t *testing.T) {
-	sh := New("/tmp/repo", "main", "model", SessionOptions{})
+	setTestHome(t, t.TempDir())
+	repoDir := t.TempDir()
+	sh := New(repoDir, "main", "model", SessionOptions{})
 	fs := sh.GetOrCreateFileSession("file.go")
 	rec := fs.AppendTaskRecord(MainTask, nil)
 
-	rec.AddToolResult("file_read", `{"path":"main.go"}`, "package main")
+	rec.AddToolResult("file_read", `{"path":"main.go"}`, "package main", 15*time.Millisecond)
 
 	if len(rec.ToolResults) != 1 {
 		t.Fatalf("len = %d", len(rec.ToolResults))
@@ -504,6 +506,26 @@ func TestAddToolResult(t *testing.T) {
 	if !tr.OK {
 		t.Error("successful tool result marked failed")
 	}
+	if tr.Duration != 15*time.Millisecond {
+		t.Errorf("Duration = %s, want 15ms", tr.Duration)
+	}
+
+	if err := sh.Finalize(); err != nil {
+		t.Fatalf("Finalize: %v", err)
+	}
+	for _, record := range readJSONLRecords(t, sessionJSONLPath(t, repoDir, sh.SessionID)) {
+		if record["type"] != "tool_call" {
+			continue
+		}
+		if record["ok"] != true {
+			t.Errorf("persisted success has ok = %v, want true", record["ok"])
+		}
+		if got := record["duration_ms"]; got != float64(15) {
+			t.Errorf("persisted duration_ms = %v, want 15", got)
+		}
+		return
+	}
+	t.Fatal("successful tool call was not persisted")
 }
 
 func TestAddToolFailure(t *testing.T) {
