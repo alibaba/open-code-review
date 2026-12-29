@@ -136,7 +136,7 @@ func TestParseGroupingResponse_DuplicateFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Duplicate is skipped; file stays in first group only
+	// Repeated identical sets cast only one vote.
 	if len(groups) != 1 {
 		t.Fatalf("got %d groups, want 1 (duplicate skipped)", len(groups))
 	}
@@ -591,6 +591,8 @@ func TestBuildFileMetadataTable(t *testing.T) {
 		{NewPath: "b.go", IsDeleted: true, Deletions: 5},
 		{NewPath: "c.go", OldPath: "old_c.go", IsRenamed: true, Insertions: 2, Deletions: 1},
 		{NewPath: "d.go", OldPath: "d.go", Insertions: 3, Deletions: 4},
+		{NewPath: "run.sh", OldMode: "100644", NewMode: "100755"},
+		{NewPath: "empty.go", IsNew: true, Diff: "new file mode 100644"},
 	}
 	// The grouping file list shares formatDiffEntry with the other-changed-files
 	// block, so both prompts enumerate files the same way. buildFileList adds a
@@ -599,8 +601,10 @@ func TestBuildFileMetadataTable(t *testing.T) {
 	// relies on.
 	want := "[0] ADDED   a.go (+10/-0)\n" +
 		"[1] DELETED   b.go (+0/-5)\n" +
-		"[2] RENAMED   c.go (+2/-1)\n" +
-		"[3] MODIFIED   d.go (+3/-4)\n"
+		"[2] RENAMED   old_c.go -> c.go (+2/-1)\n" +
+		"[3] MODIFIED   d.go (+3/-4)\n" +
+		"[4] MODIFIED   run.sh (+0/-0) [mode: 100644 -> 100755]\n" +
+		"[5] ADDED   empty.go (+0/-0)\n"
 	if got := buildFileList(diffs); got != want {
 		t.Errorf("got %q, want %q", got, want)
 	}

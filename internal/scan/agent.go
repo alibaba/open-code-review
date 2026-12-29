@@ -128,6 +128,12 @@ func (a *Agent) ProjectSummary() string { return a.projectSummary }
 // NewAgent creates a scan Agent from the given args. The Session is
 // auto-created (review_mode = full_scan) when not supplied.
 func NewAgent(args Args) *Agent {
+	return NewAgentWithContext(context.Background(), args)
+}
+
+// NewAgentWithContext is NewAgent with a caller context that bounds the
+// session branch lookup.
+func NewAgentWithContext(ctx context.Context, args Args) *Agent {
 	if args.Tools == nil {
 		args.Tools = tool.NewRegistry()
 	}
@@ -135,7 +141,7 @@ func NewAgent(args Args) *Agent {
 		args.CommentCollector = tool.NewCommentCollector()
 	}
 	if args.Session == nil {
-		gitBranch := args.GitRunner.CurrentBranch(context.Background(), args.RepoDir)
+		gitBranch := args.GitRunner.CurrentBranch(ctx, args.RepoDir)
 		args.Session = session.New(args.RepoDir, gitBranch, args.Model, session.SessionOptions{
 			ReviewMode:  session.ReviewModeFullScan,
 			ScanPaths:   args.Paths,
@@ -328,6 +334,7 @@ func (a *Agent) Run(ctx context.Context) ([]model.LlmComment, error) {
 	// starts, so affinity keys stay per-conversation — the granularity
 	// provider prompt caches actually reuse prefixes at.
 	ctx = llm.ContextWithSessionKey(ctx, a.SessionID())
+	ctx = telemetry.WithTaskType(ctx, telemetry.TaskTypeScan)
 
 	// Keep later scan work under the incoming parent, not the short-lived enumeration span.
 	enumerateCtx, scanSpan := telemetry.StartSpan(ctx, "scan.enumerate")
@@ -429,8 +436,8 @@ type scanSelection struct {
 }
 
 // selectScanItems is the single pre-dispatch selection pass shared by Run and
-// Preview. Keep the size check after the normal reviewability rules so an item
-// has one stable exclusion reason and the two paths cannot drift.
+// Preview. Keep the empty and size checks after the normal reviewability rules
+// so an item has one stable exclusion reason and the two paths cannot drift.
 func (a *Agent) selectScanItems(items []model.ScanItem) []scanSelection {
 	limit := llmloop.PromptTokenLimit(a.args.Template.MaxTokens)
 	decisions := make([]scanSelection, 0, len(items))
@@ -438,6 +445,9 @@ func (a *Agent) selectScanItems(items []model.ScanItem) []scanSelection {
 		decision := scanSelection{
 			item:   it,
 			reason: a.whyExcluded(it),
+		}
+		if decision.reason == model.ExcludeNone && it.Content == "" {
+			decision.reason = model.ExcludeEmpty
 		}
 		if decision.reason == model.ExcludeNone && limit > 0 {
 			decision.tokens = llm.CountTokens(it.Content)
@@ -464,6 +474,10 @@ func (a *Agent) logSelection(decisions []scanSelection) {
 	staticSkipped := 0
 	for _, decision := range decisions {
 		if decision.reason == model.ExcludeNone || decision.reason == model.ExcludeTooLarge {
+			continue
+		}
+		if decision.reason == model.ExcludeEmpty {
+			fmt.Fprintf(stdout.Writer(), "[ocr] Skipping %s — empty file\n", decision.item.Path)
 			continue
 		}
 		if decision.item.IsBinary {

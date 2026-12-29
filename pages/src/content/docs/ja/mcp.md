@@ -1,7 +1,5 @@
 ---
 title: MCP サーバー
-sidebar:
-  order: 10
 ---
 
 単一のコミットまたはコミット範囲をレビューするとき、OCR は **Model Context Protocol（MCP）クライアント**として動作します。
@@ -19,19 +17,16 @@ MCP は専用 Agent に外部の業務コンテキストを追加しますが、
 OCR は MCP ツールの読み取り専用動作を強制しません。有効にする前にサーバーの権限と
 データアクセスを確認してください。
 
-## いつ使うか
+## 信頼できるローカルサーバーを試す {#example}
 
-レビュアーが diff の外にあるコンテキストを必要とするときに MCP server を導入します：
+パスとツール名をインストール済みのものに置き換えます。直近のコミットをレビューし、テスト設定を削除します。
 
-- **Issue / チケット参照** —— リンクされた Jira / GitHub issue を取得させ、変更が
-  述べられた要件に合致するか確認する。
-- **ドキュメント / ナレッジベース** —— 社内 API ドキュメントやコーディング規約を
-  取り込み、コメントが実際のチームルールを引用できるようにする。
-- **カスタム解析** —— linter、スキーマ検証器、依存関係チェッカーを、レビュアーが
-  必要に応じて呼び出せるツールとして公開する。
-
-リポジトリを読むだけでよいなら組み込みツールで十分です —— MCP は checkout の外に
-到達するためのものです。
+```bash
+ocr config set mcp_servers.demo.command /path/to/docs-server
+ocr config set mcp_servers.demo.tools '["search_docs"]'
+ocr review --commit HEAD
+ocr config unset mcp_servers.demo
+```
 
 ## 設定
 
@@ -168,6 +163,4 @@ stdout の `--format json` 出力を汚染することはありません：
 
 ## 関連項目
 
-- [ツール](../tools/) —— MCP ツールが並ぶ 6 つの組み込みツール。
-- [設定](../configuration/) —— 設定ファイル全体とすべてのキー。
-- [CLI リファレンス](../cli-reference/) —— `ocr config` と review のフラグ。
+[組み込みツール](../tools/) · [モデル設定](../configuration/) · [詳細設定](../advanced-configuration/) · [CLI リファレンス](../cli-reference/)

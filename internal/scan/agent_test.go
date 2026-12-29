@@ -6,14 +6,17 @@ package scan
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 	"unicode/utf8"
 
 	"github.com/alibaba/open-code-review/internal/config/template"
+	"github.com/alibaba/open-code-review/internal/gitcmd"
 	"github.com/alibaba/open-code-review/internal/llm"
 	"github.com/alibaba/open-code-review/internal/llmloop"
 	"github.com/alibaba/open-code-review/internal/model"
@@ -408,6 +411,78 @@ func TestNewAgent_SetsSessionMode(t *testing.T) {
 	}
 }
 
+func TestNewAgentWithContext_CancelledContextSkipsBranchLookup(t *testing.T) {
+	runner := gitcmd.New(1)
+	held := make(chan struct{})
+	release := make(chan struct{})
+	streamDone := make(chan error, 1)
+	go func() {
+		streamDone <- runner.Stream(context.Background(), t.TempDir(), func(stdout io.Reader) error {
+			close(held)
+			<-release
+			_, err := io.Copy(io.Discard, stdout)
+			return err
+		}, "--version")
+	}()
+	var releaseOnce sync.Once
+	releaseSlot := func() { releaseOnce.Do(func() { close(release) }) }
+	t.Cleanup(func() {
+		releaseSlot()
+		if err := <-streamDone; err != nil {
+			t.Errorf("Stream: %v", err)
+		}
+	})
+	select {
+	case <-held:
+	case <-time.After(10 * time.Second):
+		t.Fatal("Git slot was not acquired")
+	}
+
+	base, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	ctx := &doneProbeContext{Context: base, polled: make(chan struct{})}
+	done := make(chan *Agent, 1)
+	go func() {
+		done <- NewAgentWithContext(ctx, Args{
+			Template:  makeTemplateWithFullScan(),
+			GitRunner: runner,
+			RepoDir:   t.TempDir(),
+		})
+	}()
+	select {
+	case <-ctx.polled:
+	case <-time.After(10 * time.Second):
+		releaseSlot()
+		<-done
+		t.Fatal("branch lookup did not start")
+	}
+	cancel()
+
+	select {
+	case a := <-done:
+		defer a.Session().CloseUnfinished()
+		if a.session.GitBranch != "" {
+			t.Errorf("GitBranch = %q, want empty", a.session.GitBranch)
+		}
+	case <-time.After(2 * time.Second):
+		releaseSlot()
+		<-done
+		t.Fatal("NewAgentWithContext did not return after the caller cancelled its context")
+	}
+}
+
+// doneProbeContext reports when the lookup first waits on the context.
+type doneProbeContext struct {
+	context.Context
+	once   sync.Once
+	polled chan struct{}
+}
+
+func (c *doneProbeContext) Done() <-chan struct{} {
+	c.once.Do(func() { close(c.polled) })
+	return c.Context.Done()
+}
+
 func TestRunner_Warnings_RoundTrip(t *testing.T) {
 	a := newAgentForTest(t, makeTemplateWithFullScan())
 	a.recordWarning("foo", "x.go", "boom")
@@ -622,5 +697,73 @@ func TestScanAgent_WaitBackground_NoLeakOnRun(t *testing.T) {
 	}
 	if lastRec["type"] != "session_end" {
 		t.Errorf("last session JSONL record type = %q, want session_end", lastRec["type"])
+	}
+}
+
+func TestPreview_EmptyFileExcluded(t *testing.T) {
+	repo := initTestRepo(t)
+	writeFile(t, repo, "main.go", []byte("package main\n"))
+	writeFile(t, repo, "pkg/__init__.py", nil)
+	gitCommit(t, repo, "init")
+
+	got, err := Preview(t.Context(), Args{RepoDir: repo, Template: makeTemplateWithFullScan()})
+	if err != nil {
+		t.Fatalf("Preview: %v", err)
+	}
+	var found bool
+	for _, e := range got.Entries {
+		if e.Path != "pkg/__init__.py" {
+			continue
+		}
+		found = true
+		if e.WillReview || e.ExcludeReason != model.ExcludeEmpty {
+			t.Errorf("pkg/__init__.py: WillReview=%v reason=%q, want excluded as %q", e.WillReview, e.ExcludeReason, model.ExcludeEmpty)
+		}
+	}
+	if !found {
+		t.Fatalf("pkg/__init__.py missing from preview entries: %+v", got.Entries)
+	}
+	if got.ReviewableCount != 1 || got.ExcludedCount != 1 {
+		t.Errorf("counts: reviewable=%d excluded=%d, want 1 and 1", got.ReviewableCount, got.ExcludedCount)
+	}
+}
+
+func TestRun_DoesNotDispatchEmptyFiles(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		files     map[string][]byte
+		wantCalls int64
+	}{
+		{"mixed", map[string][]byte{"main.go": []byte("package main\n"), "pkg/__init__.py": nil}, 1},
+		{"only empty", map[string][]byte{"a/__init__.py": nil, "b/__init__.py": nil}, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			repo := initTestRepo(t)
+			for path, body := range tc.files {
+				writeFile(t, repo, path, body)
+			}
+			gitCommit(t, repo, "init")
+
+			fake := &fakeBudgetClient{perCallTokens: 10}
+			a := NewAgent(Args{
+				RepoDir:          repo,
+				Template:         makeTemplateWithFullScan(),
+				LLMClient:        fake,
+				MainToolDefs:     []llm.ToolDef{{Type: "function", Function: llm.FunctionDef{Name: "task_done"}}},
+				CommentCollector: tool.NewCommentCollector(),
+				Tools:            tool.NewRegistry(),
+				MaxConcurrency:   1,
+				Session:          session.New(t.TempDir(), "main", "test", session.SessionOptions{ReviewMode: session.ReviewModeFullScan}),
+				SkipPlan:         true,
+				SkipDedup:        true,
+				SkipSummary:      true,
+			})
+			if _, err := a.Run(t.Context()); err != nil {
+				t.Fatalf("Run: %v", err)
+			}
+			if calls := atomic.LoadInt64(&fake.calls); calls != tc.wantCalls {
+				t.Errorf("model called %d time(s), want %d", calls, tc.wantCalls)
+			}
+		})
 	}
 }

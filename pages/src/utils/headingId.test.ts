@@ -32,14 +32,14 @@ describe('explicit heading IDs', () => {
     ]);
   });
 
-  it.each(['en', 'zh', 'ja', 'ko', 'ru', 'tr'])('preserves the tools migration anchor in %s documentation', (language) => {
+  it.each(['en', 'zh', 'ja', 'ko', 'ru', 'tr', 'pt', 'id'])('links tool parameters to comparison sides in %s documentation', (language) => {
     const markdown = readFileSync(join(docsDirectory, language, 'tools.md'), 'utf8');
-    const headings = extractHeadings(markdown).filter(heading => heading.id === 'customizing-tools');
+    const headings = extractHeadings(markdown).filter(heading => heading.id === 'comparison-sides');
 
     expect(headings).toHaveLength(1);
     expect(headings[0].level).toBe(2);
     expect(headings[0].text).not.toContain('{#');
-    expect(markdown).toContain('](#customizing-tools)');
+    expect(markdown).toContain('](#comparison-sides)');
   });
 
   it.each(['en', 'pt'])('links the %s installation guide to the shell completion section', language => {

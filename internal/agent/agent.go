@@ -249,7 +249,6 @@ func New(args Args) *Agent {
 		CommentWorkerPool: args.CommentWorkerPool,
 		Session:           args.Session,
 		DiffLookup:        a.findDiff,
-		AllDiffs:          a.allDiffs,
 		// Non-nil only here: the same Runner serves scan, whose requests must
 		// stay out of the retry report. See newRequestMeta.
 		NewRequestMeta:  a.newRequestMeta,
@@ -286,6 +285,7 @@ func (a *Agent) Run(ctx context.Context) ([]model.LlmComment, error) {
 	// Each task conversation (plan, per-group main loop, compression, ...) refines it with llm.SessionTaskKey where it starts,
 	// so affinity keys stay per-conversation, the granularity provider prompt caches actually reuse prefixes at.
 	ctx = llm.ContextWithSessionKey(ctx, a.SessionID())
+	ctx = telemetry.WithTaskType(ctx, telemetry.TaskTypeReview)
 
 	// Keep later review work under the incoming parent, not the short-lived parse span.
 	parseCtx, diffSpan := telemetry.StartSpan(ctx, "diff.parse")
@@ -1414,12 +1414,13 @@ func resumedFromSession(resume *session.ResumeState) string {
 // buildMainTaskMessages renders the MAIN_TASK messages for one review round.
 // planResult is "" for round 2+ (stripped via stripEmptyPlanBlock).
 // confirmed is "" on round 1 (stripped via stripEmptyConfirmedBlock).
-func (a *Agent) buildMainTaskMessages(rule, changeFiles, diffs, planResult, confirmed string) []llm.Message {
+func (a *Agent) buildMainTaskMessages(rule, changeFiles, diffs, planResult, confirmed, related string) []llm.Message {
 	rawMsgs := a.args.Template.MainTask.Messages
 	replacer := strings.NewReplacer(
 		"{{current_system_date_time}}", a.currentDate,
 		"{{system_rule}}", rule,
 		"{{change_files}}", changeFiles,
+		"{{related_changes}}", related,
 		"{{diffs}}", diffs,
 		"{{requirement_background}}", a.args.Background,
 		"{{plan_guidance}}", planResult,
@@ -1452,13 +1453,13 @@ func (a *Agent) groupPromptFits(files []model.Diff) (fits bool) {
 	others := a.buildChangeFilesExceptGroup(files)
 	rule := a.resolveGroupSystemRule(files)
 	limit := llmloop.PromptTokenLimit(a.args.Template.MaxTokens)
-	if llmloop.CountMessagesTokens(a.buildMainTaskMessages(rule, others, diffs, "", "")) > limit {
+	if llmloop.CountMessagesTokens(a.buildMainTaskMessages(rule, others, diffs, "", "", "")) > limit {
 		return false
 	}
 	pt := a.args.Template.PlanTask
 	total, largest := diffsChurn(files)
 	return pt == nil || len(pt.Messages) == 0 || !a.args.Template.PlanRequired(len(files), total, largest) ||
-		llmloop.CountMessagesTokens(a.buildGroupPlanMessages(diffs, others, rule)) <= limit
+		llmloop.CountMessagesTokens(a.buildGroupPlanMessages(diffs, others, rule, "")) <= limit
 }
 
 // checkPromptBudget validates that the rendered messages fit within the token
@@ -1516,6 +1517,7 @@ func diffsChurn(diffs []model.Diff) (total, maxFile int64) {
 // class recorded at its trigger point. A completed review returns (true, nil, nil).
 func (a *Agent) executeGroupSubtask(ctx context.Context, g FileGroup) (bool, *subtaskStop, error) {
 	groupKey := fileGroupKey(g.Diffs)
+	ctx = reviewtask.WithReviewTargets(ctx, g.Diffs)
 	ctx, span := telemetry.StartSpan(ctx, "subtask.execute.group."+groupKey)
 	defer span.End()
 
@@ -1602,13 +1604,17 @@ func (a *Agent) executeGroupSubtask(ctx context.Context, g FileGroup) (bool, *su
 		}
 
 		confirmedText := buildConfirmedCommentsBlock(confirmed)
-		messages := a.buildMainTaskMessages(rule, changeFilesExcludingGroup, concatenatedDiffs, roundPlan, confirmedText)
+		messages := a.buildMainTaskMessages(rule, changeFilesExcludingGroup, concatenatedDiffs, roundPlan, confirmedText, g.related)
 
 		// The generated plan can be larger than the remaining context. Preserve
 		// the complete diff rather than dropping an otherwise reviewable group.
 		tokens := llmloop.CountMessagesTokens(messages)
+		if g.related != "" && tokens > llmloop.PromptTokenLimit(a.args.Template.MaxTokens) {
+			messages = a.buildMainTaskMessages(rule, changeFilesExcludingGroup, concatenatedDiffs, roundPlan, confirmedText, "")
+			tokens = llmloop.CountMessagesTokens(messages)
+		}
 		if roundPlan != "" && tokens > llmloop.PromptTokenLimit(a.args.Template.MaxTokens) {
-			messages = a.buildMainTaskMessages(rule, changeFilesExcludingGroup, concatenatedDiffs, "", confirmedText)
+			messages = a.buildMainTaskMessages(rule, changeFilesExcludingGroup, concatenatedDiffs, "", confirmedText, "")
 			tokens = llmloop.CountMessagesTokens(messages)
 			a.recordWarning("plan_omitted", groupKey, "plan guidance exceeded the prompt budget; continuing without it")
 		}
@@ -1767,11 +1773,18 @@ func buildConcatenatedDiffs(diffs []model.Diff) string {
 	return sb.String()
 }
 
-// formatDiffEntry renders one changed file as STATUS   path (+N/-M). It is the
-// shared shape for both the grouping file list and the other-changed-files
-// block, so every prompt that enumerates files presents them identically.
+func summaryPath(path string) string {
+	if strings.ContainsAny(path, "\r\n") {
+		return strconv.Quote(path)
+	}
+	return path
+}
+
+// formatDiffEntry keeps the grouping list and the other-changed-files block
+// consistent, with one line per file.
 func formatDiffEntry(d model.Diff) string {
 	status := "MODIFIED"
+	path := summaryPath(effectivePath(d))
 	switch {
 	case d.IsNew:
 		status = "ADDED"
@@ -1779,8 +1792,15 @@ func formatDiffEntry(d model.Diff) string {
 		status = "DELETED"
 	case d.IsRenamed:
 		status = "RENAMED"
+		if d.OldPath != "" && d.NewPath != "" {
+			path = summaryPath(d.OldPath) + " -> " + path
+		}
 	}
-	return fmt.Sprintf("%s   %s (+%d/-%d)", status, effectivePath(d), d.Insertions, d.Deletions)
+	entry := fmt.Sprintf("%s   %s (+%d/-%d)", status, path, d.Insertions, d.Deletions)
+	if d.OldMode != "" && d.NewMode != "" && d.OldMode != d.NewMode {
+		entry += " [mode: " + d.OldMode + " -> " + d.NewMode + "]"
+	}
+	return entry
 }
 
 // buildChangeFilesExceptGroup returns a formatted list of changed files excluding all group members.
@@ -1876,12 +1896,13 @@ func (a *Agent) resolveGroupSystemRule(diffs []model.Diff) string {
 	return sb.String()
 }
 
-func (a *Agent) buildGroupPlanMessages(concatenatedDiffs, changeFiles, rule string) []llm.Message {
+func (a *Agent) buildGroupPlanMessages(concatenatedDiffs, changeFiles, rule, related string) []llm.Message {
 	pt := a.args.Template.PlanTask
 	replacer := strings.NewReplacer(
 		"{{current_system_date_time}}", a.currentDate,
 		"{{system_rule}}", rule,
 		"{{change_files}}", changeFiles,
+		"{{related_changes}}", related,
 		"{{diffs}}", concatenatedDiffs,
 		"{{requirement_background}}", a.args.Background,
 		"{{plan_tools}}", formatToolDefs(a.args.PlanToolDefs),
@@ -1899,9 +1920,14 @@ func (a *Agent) executeGroupPlanPhase(ctx context.Context, g FileGroup, concaten
 	defer span.End()
 	telemetry.SetAttr(span, "group.label", g.Label)
 
-	messages := a.buildGroupPlanMessages(concatenatedDiffs, changeFiles, rule)
+	messages := a.buildGroupPlanMessages(concatenatedDiffs, changeFiles, rule, g.related)
 	if limit := llmloop.PromptTokenLimit(a.args.Template.MaxTokens); limit > 0 && llmloop.CountMessagesTokens(messages) > limit {
-		return "", errors.New("plan prompt exceeded the configured token budget")
+		if g.related != "" {
+			messages = a.buildGroupPlanMessages(concatenatedDiffs, changeFiles, rule, "")
+		}
+		if g.related == "" || llmloop.CountMessagesTokens(messages) > limit {
+			return "", errors.New("plan prompt exceeded the configured token budget")
+		}
 	}
 
 	gk := fileGroupKey(g.Diffs)
@@ -2310,20 +2336,18 @@ func orderedToolParameters(raw json.RawMessage) ([]orderedToolParameter, bool) {
 	return params, true
 }
 
-// allDiffs exposes the reviewed diff set for cross-file comment re-filing.
-// It is read-only and safe to call from the per-group subtask goroutines: every
-// mutation of a.diffs (the selection Run applies) completes before dispatch
-// begins, so the slice is stable for the rest of the run.
-func (a *Agent) allDiffs() []model.Diff {
-	return a.diffs
-}
-
 // findDiff returns the Diff for the given file path, or nil if not found.
 func (a *Agent) findDiff(path string) *model.Diff {
+	// A renamed file can share its old path with another current target.
+	var renamed *model.Diff
 	for i := range a.diffs {
-		if a.diffs[i].NewPath == path || a.diffs[i].OldPath == path {
-			return &a.diffs[i]
+		d := &a.diffs[i]
+		if d.NewPath == path {
+			return d
+		}
+		if d.OldPath == path {
+			renamed = d
 		}
 	}
-	return nil
+	return renamed
 }

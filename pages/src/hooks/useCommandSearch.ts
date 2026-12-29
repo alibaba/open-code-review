@@ -2,7 +2,7 @@
 // Copyright 2026 alibaba/open-code-review Contributors
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { Dispatch, KeyboardEvent as ReactKeyboardEvent, SetStateAction } from 'react';
+import type { KeyboardEvent as ReactKeyboardEvent, RefObject } from 'react';
 
 interface SearchResult<S extends string> {
   slug: S;
@@ -10,14 +10,33 @@ interface SearchResult<S extends string> {
   snippet: string;
 }
 
-export function useCommandSearch<S extends string>(
-  runSearch: (query: string, language: string) => SearchResult<S>[],
+export function useCommandSearch<Result extends SearchResult<string>>(
+  runSearch: (query: string, language: string) => Result[],
   language: string,
+  fallbackFocus: RefObject<HTMLElement>,
+  enabled = true,
 ) {
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [searchSelectedIdx, setSearchSelectedIdx] = useState(0);
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const opener = useRef<HTMLElement | null>(null);
+
+  const openSearch = useCallback((trigger: HTMLElement | null) => {
+    opener.current = trigger;
+    setSearchOpen(true);
+  }, []);
+
+  const dismissSearch = useCallback(() => {
+    setSearchOpen(false);
+    const origin = opener.current;
+    // A layout change can remove the trigger or hide it inside a collapsed menu.
+    if (origin?.isConnected && origin !== document.body) {
+      origin.focus();
+      if (document.activeElement === origin) return;
+    }
+    fallbackFocus.current?.focus({ preventScroll: !origin || origin === document.body });
+  }, [fallbackFocus]);
 
   const searchResults = useMemo(
     () => runSearch(searchQuery, language),
@@ -29,31 +48,41 @@ export function useCommandSearch<S extends string>(
   }, [searchResults]);
 
   useEffect(() => {
+    if (!enabled) {
+      setSearchOpen(false);
+      return;
+    }
     const handleKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key === 'k') {
         const activeEl = document.activeElement;
         if (activeEl && (activeEl.tagName === 'INPUT' || activeEl.tagName === 'TEXTAREA') && !searchOpen) return;
         e.preventDefault();
-        setSearchOpen(prev => !prev);
+        if (!searchOpen) {
+          openSearch(activeEl instanceof HTMLElement ? activeEl : null);
+          return;
+        }
+      } else if (e.key !== 'Escape' || !searchOpen) {
+        return;
       }
-      if (e.key === 'Escape') {
-        setSearchOpen(false);
-      }
+      dismissSearch();
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [searchOpen]);
+  }, [enabled, searchOpen, openSearch, dismissSearch]);
 
   useEffect(() => {
     if (searchOpen) {
-      setTimeout(() => searchInputRef.current?.focus(), 50);
+      searchInputRef.current?.focus();
     } else {
+      opener.current = null;
       setSearchQuery('');
     }
   }, [searchOpen]);
 
   return {
     searchOpen,
+    openSearch,
+    dismissSearch,
     setSearchOpen,
     searchQuery,
     setSearchQuery,
@@ -67,22 +96,25 @@ export function useCommandSearch<S extends string>(
 export function useSearchKeyboardNav<S extends string>(
   searchResults: readonly SearchResult<S>[],
   searchSelectedIdx: number,
-  setSearchSelectedIdx: Dispatch<SetStateAction<number>>,
+  onMove: (index: number) => void,
   onSelect: (slug: S) => void,
 ) {
   return useCallback(
     (e: ReactKeyboardEvent) => {
+      const lastIdx = Math.max(0, searchResults.length - 1);
       if (e.key === 'ArrowDown') {
         e.preventDefault();
-        setSearchSelectedIdx(prev => Math.min(prev + 1, searchResults.length - 1));
+        onMove(Math.min(Math.max(searchSelectedIdx, 0) + 1, lastIdx));
       } else if (e.key === 'ArrowUp') {
         e.preventDefault();
-        setSearchSelectedIdx(prev => Math.max(prev - 1, 0));
+        onMove(Math.min(Math.max(searchSelectedIdx - 1, 0), lastIdx));
       } else if (e.key === 'Enter' && searchResults.length > 0) {
         e.preventDefault();
-        onSelect(searchResults[searchSelectedIdx].slug);
+        const selected = searchResults[searchSelectedIdx];
+        if (!selected) return;
+        onSelect(selected.slug);
       }
     },
-    [searchResults, searchSelectedIdx, setSearchSelectedIdx, onSelect],
+    [searchResults, searchSelectedIdx, onMove, onSelect],
   );
 }

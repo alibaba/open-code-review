@@ -1,7 +1,5 @@
 ---
 title: MCP sunucuları
-sidebar:
-  order: 10
 ---
 
 OCR, tek bir commit veya bir commit aralığı incelenirken **Model Context Protocol (MCP) istemcisi** olarak çalışabilir. İnceleme ajanı, yapılandırılmış MCP sunucularının araçlarını `file_read` ve `code_search` gibi [yerleşik araçlarla](../tools/) birlikte kullanabilir.
@@ -14,15 +12,16 @@ MCP, özel inceleme ajanını haricî iş bağlamıyla genişletir; yerleşik ar
 
 Salt okunur bağlam araçlarını ve dar bir `tools` izin listesini tercih edin. OCR, MCP araçlarını salt okunur davranmaya zorlamaz; etkinleştirmeden önce her sunucunun izinlerini ve veri erişimini inceleyin.
 
-## Ne zaman kullanılır? {#when-to-use-it}
+## Güvendiğiniz bir yerel sunucu deneyin {#example}
 
-İnceleme için farkın dışındaki bağlam yararlı olacaksa MCP sunucusu kullanın:
+Yolu ve araç adını kurulu sunucunuza göre değiştirin. Son commit’i inceleyip deneme ayarlarını kaldırın.
 
-- **İş kaydı / talep arama** — değişikliğin gereksinimi karşılayıp karşılamadığını kontrol etmek için bağlı Jira / GitHub kaydını ajanın almasını sağlayın.
-- **Belgeler / bilgi tabanı** — yorumların gerçek kurum kurallarına dayanması için kurum içi API belgelerini veya kodlama standartlarını alın.
-- **Özel analiz** — kod denetleyici, şema doğrulayıcı veya bağımlılık kontrolünü inceleyicinin gerektiğinde çağırabileceği araç olarak sunun.
-
-Yalnızca depoyu okumak gerekiyorsa yerleşik araçlar yeterlidir; MCP, yerel depo kopyasının ötesine erişmek içindir.
+```bash
+ocr config set mcp_servers.demo.command /path/to/docs-server
+ocr config set mcp_servers.demo.tools '["search_docs"]'
+ocr review --commit HEAD
+ocr config unset mcp_servers.demo
+```
 
 ## Yapılandırma {#configuration}
 
@@ -123,6 +122,4 @@ Başlatılamayan veya bağlanamayan sunucu atlanır; inceleme onun araçları ol
 
 ## Ayrıca bakın {#see-also}
 
-- [Araçlar](../tools/) — MCP araçlarının yanında bulunan altı yerleşik araç.
-- [Yapılandırma](../configuration/) — tüm yapılandırma dosyası ve anahtarlar.
-- [CLI başvurusu](../cli-reference/) — `ocr config` ve inceleme seçenekleri.
+[Yerleşik araçlar](../tools/) · [Model yapılandırma](../configuration/) · [Gelişmiş ayarlar](../advanced-configuration/) · [CLI başvurusu](../cli-reference/)

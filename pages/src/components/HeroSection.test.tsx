@@ -53,6 +53,7 @@ describe('HeroSection install channels', () => {
   it('starts on the first channel with the panel closed', () => {
     renderHero();
     expect(screen.getByText('npm i -g @alibaba-group/open-code-review')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'CLI' })).toHaveAttribute('href', '/docs/quickstart?mode=cli');
     expect(panel()).toBeNull();
   });
 
@@ -65,7 +66,7 @@ describe('HeroSection install channels', () => {
       await user.click(screen.getByRole('button', { name: 'Homebrew' }));
 
       const agent = within(screen.getByRole('region', { name: 'Add to your agent' }));
-      expect(agent.getByRole('link', { name: 'Add to your agent' })).toHaveAttribute('href', '/docs/agent-skill');
+      expect(agent.getByRole('link', { name: 'Add to your agent' })).toHaveAttribute('href', '/docs/quickstart?mode=agent');
       expect(agent.getByText(command)).toBeVisible();
       await user.click(agent.getByRole('button', { name: `Copy: ${command}` }));
       expect(await navigator.clipboard.readText()).toBe(command);

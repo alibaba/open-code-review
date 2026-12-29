@@ -1,7 +1,5 @@
 ---
 title: MCP 서버
-sidebar:
-  order: 10
 ---
 
 단일 커밋이나 커밋 범위를 리뷰할 때 OCR은 **Model Context Protocol(MCP) 클라이언트**로 동작할 수 있습니다.
@@ -18,19 +16,16 @@ MCP는 전용 Agent에 외부 업무 맥락을 추가하지만 내장 도구의 
 읽기 전용 맥락 도구와 최소한의 `tools` 허용 목록을 권장합니다. OCR은 MCP 도구의
 읽기 전용 동작을 강제하지 않으므로, 활성화 전에 서버의 권한과 데이터 접근 범위를 확인하세요.
 
-## 언제 쓰나 {#when-to-use-it}
+## 신뢰할 수 있는 로컬 서버 사용 {#example}
 
-diff 바깥에 있는 맥락이 리뷰에 도움이 될 때 MCP 서버를 붙입니다.
+설치한 서버의 경로와 도구 이름으로 바꾸세요. 최근 커밋을 리뷰한 후 테스트 설정을 삭제하세요.
 
-- **이슈·티켓 조회** — 연결된 Jira나 GitHub 이슈를 Agent가 직접 가져와, 그
-  변경이 요구 사항에 적힌 대로인지 확인하게 합니다.
-- **문서·지식 베이스** — 사내 API 문서나 코딩 표준을 끌어와 코멘트가 실제 팀
-  규칙을 근거로 삼게 합니다.
-- **맞춤 분석** — 린터, 스키마 검증기, 의존성 검사기를 도구로 노출해 리뷰어가
-  필요할 때 부르게 합니다.
-
-저장소를 그냥 읽기만 하면 되는 경우라면 내장 도구로 충분합니다. MCP는 체크아웃
-바깥까지 손을 뻗기 위한 것입니다.
+```bash
+ocr config set mcp_servers.demo.command /path/to/docs-server
+ocr config set mcp_servers.demo.tools '["search_docs"]'
+ocr review --commit HEAD
+ocr config unset mcp_servers.demo
+```
 
 ## 설정 {#configuration}
 
@@ -167,6 +162,4 @@ stdout의 `--format json` 출력을 더럽히지 않습니다.
 
 ## 함께 보기 {#see-also}
 
-- [도구](../tools/) — MCP 도구가 나란히 놓이는 내장 도구 여섯 가지.
-- [설정](../configuration/) — 설정 파일 전체와 모든 키.
-- [CLI 레퍼런스](../cli-reference/) — `ocr config`와 리뷰 플래그.
+[내장 도구](../tools/) · [모델 설정](../configuration/) · [고급 설정](../advanced-configuration/) · [CLI 레퍼런스](../cli-reference/)

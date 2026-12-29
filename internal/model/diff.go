@@ -7,6 +7,8 @@ package model
 type Diff struct {
 	OldPath                  string `json:"old_path"`
 	NewPath                  string `json:"new_path"`
+	OldMode                  string `json:"-"`
+	NewMode                  string `json:"-"`
 	Diff                     string `json:"diff"`
 	WorkspaceRegularAddition bool   `json:"-"`
 	NewFileContent           string `json:"new_file_content"`

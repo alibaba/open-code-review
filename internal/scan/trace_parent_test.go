@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 
@@ -149,8 +150,8 @@ func TestScanSubtaskSpansDoNotParentToEnumerate(t *testing.T) {
 	}
 }
 
-func TestScanSubtaskSpansParentToRunRoot(t *testing.T) {
-	recorder := setupRecordingTelemetry(t)
+func newRunRootScanAgent(t *testing.T, client llm.LLMClient) *Agent {
+	t.Helper()
 	repo := initTestRepo(t)
 	writeFile(t, repo, "main.go", []byte("package main\n\nfunc main() {}\n"))
 	gitCommit(t, repo, "init")
@@ -158,10 +159,10 @@ func TestScanSubtaskSpansParentToRunRoot(t *testing.T) {
 	sess := session.New(repo, "main", "test-model", session.SessionOptions{
 		ReviewMode: session.ReviewModeFullScan,
 	})
-	a := NewAgent(Args{
+	return NewAgent(Args{
 		RepoDir:          repo,
 		Template:         makeTemplateWithFullScan(),
-		LLMClient:        scanTaskDoneClient{},
+		LLMClient:        client,
 		Model:            "test-model",
 		CommentCollector: tool.NewCommentCollector(),
 		Tools:            tool.NewRegistry(),
@@ -175,6 +176,40 @@ func TestScanSubtaskSpansParentToRunRoot(t *testing.T) {
 		MaxConcurrency: 1,
 		Session:        sess,
 	})
+}
+
+type taskTypeProbe struct {
+	llm.LLMClient
+	mu   sync.Mutex
+	seen []telemetry.TaskType
+}
+
+func (probe *taskTypeProbe) CompletionsWithCtx(ctx context.Context, request llm.ChatRequest) (*llm.ChatResponse, error) {
+	probe.mu.Lock()
+	probe.seen = append(probe.seen, telemetry.TaskTypeFromContext(ctx))
+	probe.mu.Unlock()
+	return probe.LLMClient.CompletionsWithCtx(ctx, request)
+}
+
+// Tool metrics take their task type from the same context as these requests.
+func TestScanRunLabelsItsWorkAsScan(t *testing.T) {
+	probe := &taskTypeProbe{LLMClient: scanTaskDoneClient{}}
+	if _, err := newRunRootScanAgent(t, probe).Run(context.Background()); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if len(probe.seen) == 0 {
+		t.Fatal("expected the scan to make LLM requests")
+	}
+	for _, taskType := range probe.seen {
+		if taskType != telemetry.TaskTypeScan {
+			t.Fatalf("scan work carries task types %v, want only %q", probe.seen, telemetry.TaskTypeScan)
+		}
+	}
+}
+
+func TestScanSubtaskSpansParentToRunRoot(t *testing.T) {
+	recorder := setupRecordingTelemetry(t)
+	a := newRunRootScanAgent(t, scanTaskDoneClient{})
 
 	// The scan command wraps the agent in a scan.run root span; mirror that
 	// here so the expected hierarchy can be asserted.

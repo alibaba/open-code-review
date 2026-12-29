@@ -11,6 +11,8 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/alibaba/open-code-review/internal/llm"
 	"github.com/alibaba/open-code-review/internal/model"
@@ -27,6 +29,15 @@ type erroringProvider struct {
 func (p *erroringProvider) Tool() tool.Tool { return p.tool }
 func (p *erroringProvider) Execute(_ context.Context, _ map[string]any) (string, error) {
 	return "", errors.New("boom")
+}
+
+type delayedProvider struct {
+	tool.Provider
+}
+
+func (p delayedProvider) Execute(ctx context.Context, args map[string]any) (string, error) {
+	<-time.After(15 * time.Millisecond)
+	return p.Provider.Execute(ctx, args)
 }
 
 // TestExecuteToolCall_DynamicNotRegistered covers the path where the LLM calls
@@ -85,14 +96,17 @@ func TestExecuteToolCall_DynamicExecuteError(t *testing.T) {
 func TestExecuteToolCall_DynamicSuccessRecordsResult(t *testing.T) {
 	reg := tool.NewRegistry()
 	dyn := &argsCapturingProvider{tool: tool.Dynamic("dyn_ok")}
-	reg.Register(dyn)
+	reg.Register(delayedProvider{dyn})
 	reg.Freeze()
 	r := NewRunner(Deps{Tools: reg, CommentCollector: tool.NewCommentCollector()})
 
 	rec := &session.TaskRecord{}
-	cp := r.executeToolCall(context.Background(), "file.go", llm.ToolCall{
-		Function: llm.FunctionCall{Name: "dyn_ok", Arguments: `{"k":"v"}`},
-	}, rec, "")
+	var cp tool.TaskCheckpoint
+	synctest.Test(t, func(t *testing.T) {
+		cp = r.executeToolCall(t.Context(), "file.go", llm.ToolCall{
+			Function: llm.FunctionCall{Name: "dyn_ok", Arguments: `{"k":"v"}`},
+		}, rec, "")
+	})
 
 	if cp.Data != "ok" {
 		t.Errorf("cp.Data = %q, want ok", cp.Data)
@@ -105,6 +119,9 @@ func TestExecuteToolCall_DynamicSuccessRecordsResult(t *testing.T) {
 	}
 	if !rec.ToolResults[0].OK {
 		t.Errorf("successful result marked failed: %+v", rec.ToolResults[0])
+	}
+	if got := rec.ToolResults[0].Duration; got != 15*time.Millisecond {
+		t.Errorf("recorded duration = %v, want 15ms", got)
 	}
 }
 

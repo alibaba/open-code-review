@@ -1,20 +1,10 @@
 ---
 title: Mode Delegasi
-sidebar:
-  order: 5
 ---
 
-OCR menangani proses rekayasa deterministik (pemilihan berkas dan penentuan aturan), sementara agen host meninjau kode menggunakan kemampuan LLM-nya sendiri. OCR dapat berjalan tanpa endpoint LLM dalam mode ini.
+Agen meninjau kode dengan modelnya sendiri. OCR memilih berkas dan menyediakan aturan tanpa konfigurasi model terpisah.
 
-## Kapan menggunakan Mode Delegasi {#when-to-use-delegation-mode}
-
-Mode Delegasi dirancang untuk agen pemrograman AI berbasis langganan, misalnya Claude Code, Codex, Cursor, Open Code, dan Qoder, yang sudah menyertakan langganan LLM. Anda dapat memakai kuota yang tersedia pada agen host untuk meninjau kode tanpa perlu mengonfigurasi endpoint model terpisah di OCR.
-
-Gunakan Mode Delegasi jika:
-
-1. Agen pengodean AI Anda menggunakan paket langganan dan Anda ingin memakai kuotanya untuk meninjau kode. Tidak perlu kunci API tambahan atau konfigurasi model.
-2. Anda ingin OCR hanya menangani proses teknis, seperti menyaring berkas, menentukan aturan, dan menerapkan pengecualian. Semua penalaran LLM dikerjakan oleh agen host.
-3. Anda sedang membuat pipeline agen kustom yang membutuhkan masukan terstruktur berupa daftar berkas dan aturan untuk tahap peninjauannya sendiri.
+Untuk memakai langganan agen, minta `open-code-review-delegate`. Batas penggunaan dan biaya agen tetap berlaku.
 
 ## Prasyarat {#prerequisites}
 
@@ -24,17 +14,7 @@ CLI `ocr` harus sudah terpasang.
 which ocr || npm install -g @alibaba-group/open-code-review
 ```
 
-Konfigurasi LLM (`ocr config set …` atau variabel lingkungan) tidak diperlukan karena OCR tidak memanggil LLM dalam Mode Delegasi.
-
 ## Pasang skill atau perintah {#install-the-skill-command}
-
-### Claude Code — Perintah {#claude-code-command}
-
-```bash
-mkdir -p .claude/commands
-curl -o .claude/commands/delegate-review.md \
-  https://raw.githubusercontent.com/alibaba/open-code-review/main/plugins/open-code-review/claude-code/commands/delegate-review.md
-```
 
 ### Agen apa pun — Skill {#any-agent-skill}
 
@@ -48,13 +28,32 @@ Anda juga bisa menyalin manifes secara manual.
 cp -R /path/to/open-code-review/skills/open-code-review-delegate ~/.claude/skills/
 ```
 
-## Alur kerja {#workflow}
+## Jalankan tinjauan {#usage}
 
-### Langkah 1 — Pratinjau untuk menentukan bahan peninjauan {#step-1-preview-determine-what-to-review}
+```text
+Tinjau perubahan lokal saya dengan open-code-review-delegate.
+```
+
+### Claude Code — Perintah {#claude-code-command}
 
 ```bash
-ocr delegate preview [--from <ref> [--to <ref>]] [--commit <hash>] [--exclude <patterns>]
+mkdir -p .claude/commands
+curl -o .claude/commands/delegate-review.md \
+  https://raw.githubusercontent.com/alibaba/open-code-review/main/plugins/open-code-review/claude-code/commands/delegate-review.md
 ```
+
+```text
+/delegate-review
+```
+
+## Alur kerja {#workflow}
+
+Agen host memilih berkas dengan `ocr delegate preview`, mengambil aturan dengan `ocr delegate rule`, lalu membaca diff melalui Git. Laporan mencantumkan temuan dan berkas yang dilewati.
+
+<details>
+<summary>ocr delegate preview / ocr delegate rule</summary>
+
+### Langkah 1 — Pratinjau untuk menentukan bahan peninjauan {#step-1-preview-determine-what-to-review}
 
 Keluaran:
 
@@ -136,6 +135,8 @@ Kelompokkan setiap temuan berdasarkan tingkat keparahan.
 - **Sedang** — masalah kinerja atau celah dalam penanganan error. Laporkan beserta konteksnya.
 - **Rendah** — detail gaya penulisan atau saran kecil. Abaikan jika tidak memberi manfaat yang jelas.
 
+</details>
+
 ## Referensi subperintah {#sub-commands-reference}
 
 | Perintah | Kegunaan |
@@ -157,16 +158,7 @@ Kedua subperintah menerima `--from main` sebagai bentuk singkat dari `--from mai
 | `--exclude <patterns>` | Pola pengecualian yang dipisahkan dengan koma |
 | `-b, --background <text>` | Konteks bisnis |
 | `-B, --background-file <path>` | Konteks bisnis dari berkas Markdown (didahulukan daripada `-b`) |
+| `-f, --format <format>` | Format keluaran: `text` (bawaan) atau `json`. Gunakan `json` untuk skrip. |
+| `--max-git-procs <n>` | Jumlah maksimum proses Git paralel (bawaan 16). |
 
-## Perbandingan dengan mode integrasi lain {#comparison-with-other-integration-modes}
-
-| Mode | Siapa yang memanggil LLM? | Cara penggunaan |
-|------|-------------------|----------|
-| [Agent Skill](../agent-skill/) | OCR | Agen menjalankan `ocr review`, lalu OCR menangani seluruh peninjauan |
-| [Perintah (Claude Code)](../claude-code/) | OCR | Perintah garis miring di Claude Code yang peninjauannya dijalankan OCR |
-| **Mode Delegasi** | Agen host | OCR menyediakan proses teknis, sedangkan agen menjalankan peninjauan |
-
-## Lihat juga {#see-also}
-
-- [Agent Skill](../agent-skill/) — OCR menjalankan seluruh peninjauan atas nama agen.
-- [Perintah (Claude Code)](../claude-code/) — versi perintah garis miring dengan perbaikan otomatis.
+[Agen Pemrograman](../integrations/coding-agents/) · [FAQ](../faq/)

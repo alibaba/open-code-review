@@ -1,12 +1,57 @@
 ---
 title: Regras de revisão
-sidebar:
-  order: 7
 ---
 
-As regras dizem ao OCR **em que se concentrar** ao revisar cada arquivo. Elas ficam
-em arquivos JSON em três camadas, mais um padrão de sistema embutido que vem
-com o binário.
+Crie `.opencodereview/rule.json` na raiz do repositório. Este exemplo ignora código gerado e acrescenta uma verificação de API às regras internas de Go.
+
+```json
+{
+  "exclude": ["**/generated/**", "**/*.gen.go"],
+  "rules": [
+    {
+      "path": "src/api/**/*.go",
+      "rule": "Validate request parameters before processing an order.",
+      "merge_system_rule": true
+    }
+  ]
+}
+```
+
+Vale o primeiro `rules[].path` que corresponder. Por padrão ele substitui a regra interna. Use `merge_system_rule: true` para manter ambas. A regra define o que verificar, não quais arquivos selecionar.
+
+## Inspecionando qual regra vence: `ocr rules check` {#inspecting-which-rule-wins-ocr-rules-check}
+
+```bash
+ocr rules check src/api/user.go
+```
+
+Confira os arquivos selecionados e as exclusões sem chamar o modelo:
+
+```bash
+ocr review --preview
+```
+
+## Como os arquivos são filtrados {#how-files-are-filtered}
+
+Use `exclude` para ignorar arquivos. `include` não restringe a seleção: inclui arquivos ignorados por extensão ou caminho padrão, sem excluir outros nem anular `exclude` ou a proteção de caminhos sensíveis.
+
+```json
+{ "include": ["**/*.test.ts"] }
+```
+
+| Motivo | Solução |
+|---|---|
+| **`binary`** | Nada a fazer: arquivos binários não têm texto para revisar. |
+| **`secret_exclude`** | Nada a fazer: caminhos de credenciais como `.env`, `id_rsa` e `.netrc` nunca são revisáveis, mesmo quando incluídos. |
+| **`user_exclude`** | Remova o padrão da sua lista `exclude`. |
+| **`unsupported_ext`** | Adicione a extensão à sua lista `include` para contornar a lista de permissões. |
+| **`default_path`** | O arquivo corresponde a uma exclusão padrão, como um teste ou código gerado. Adicione o caminho a `include`. |
+| **`provider_directory`** | Diretórios como `vendor/` e `node_modules/` na raiz do repositório são ignorados ao obter o diff, antes de avaliar `include`. |
+| **`gitignore`** | O `.gitignore` do seu repositório corresponde ao arquivo, e uma regra `include` não consegue substituí-lo. Remova ou restrinja o padrão se o arquivo deve ser revisado. Em revisões de commit e de intervalo, arquivos rastreados também são comparados, então um arquivo commitado antes de a regra ser adicionada continua excluído. Revisões do workspace não aplicam o `.gitignore` a alterações rastreadas. |
+| **`deleted`** | Nada a fazer: não há conteúdo novo para revisar. |
+| **`too_large`** | Só o diff já passa de 80% de `max_tokens`. Aumente `--max-tokens` (ou o `max_tokens` salvo) ou divida a alteração em commits menores. |
+| **`snapshot_size_limit`** | Um arquivo não rastreado com mais de 8 MiB ficou fora do snapshot da área de trabalho. Divida o arquivo ou revise o commit que o contém. |
+| **`empty`** | Nada a fazer: o `ocr scan` pula arquivos sem conteúdo, como um `__init__.py` vazio. |
 
 ## Cadeia de prioridade {#priority-chain}
 
@@ -27,114 +72,6 @@ simplesmente cai nas camadas global / de sistema.
 A camada de sistema está **sempre** presente (ela vem no binário), então
 sempre há _alguma_ regra resolvida.
 
-## Formato do arquivo de regras (camadas 1–3) {#rule-file-format-layers-1-3}
-
-```json
-{
-  "include": ["src/**/*.{ts,tsx}", "src/**/*.go"],
-  "exclude": ["**/*.test.ts", "**/generated/**"],
-  "rules": [
-    {
-      "path": "src/api/**/*.go",
-      "rule": "All exported handlers must validate request bodies before use."
-    },
-    {
-      "path": "**/*mapper*.xml",
-      "rule": "Check SQL for injection risks, parameter errors, and missing closing tags."
-    }
-  ]
-}
-```
-
-Três campos independentes:
-
-- `include`: opcional. Padrões glob que _contornam_ os padrões de exclusão
-  embutidos (exclusões de arquivos de teste; veja abaixo) **e a
-  lista de extensões permitidas**. Não é uma lista exclusiva: arquivos que não correspondem a nenhum
-  padrão de `include` continuam passando pelas verificações `unsupported_ext` e
-  `default_path` e ainda podem ser revisados.
-- `exclude`: opcional. Padrões glob de arquivos que o OCR _não_ deve revisar.
-  Tem a maior precedência entre os filtros configurados pelo usuário.
-- `rules`: array de entradas `{path, rule}`, avaliadas **na ordem de
-  declaração**. O primeiro `path` cujo glob corresponde ao arquivo determina o
-  prompt que o OCR envia ao modelo para aquele arquivo.
-
-`include` também é a forma de tornar revisável uma extensão fora da lista
-embutida, por exemplo um contrato em Markdown que muda junto com o
-código:
-
-```json
-{
-  "include": ["**/*.md"]
-}
-```
-
-Um arquivo que corresponde ao padrão pula a etapa `unsupported_ext`; arquivos fora
-dele seguem as verificações normais. Uma entrada `rules[].path` não é um filtro de inclusão:
-ela só seleciona qual texto de regra se aplica a um arquivo.
-
-Cada entrada de `rules` também aceita um terceiro campo opcional:
-
-- `merge_system_rule`: opcional, padrão `false`. Quando `false`
-  (o padrão), uma entrada correspondente **substitui** a regra de sistema embutida
-  daquele arquivo. Quando `true`, a regra de sistema correspondente é mantida e a
-  regra do usuário é **combinada** com ela.
-
-```json
-{
-  "rules": [
-    {
-      "path": "**/*",
-      "rule": "Security review: flag hardcoded secrets, unvalidated redirects, and missing authz checks.",
-      "merge_system_rule": true
-    }
-  ]
-}
-```
-
-Com essa entrada, `ocr rules check src/main/java/com/example/UserService.java`
-mostra as duas metades:
-
-```
-$ ocr rules check src/main/java/com/example/UserService.java
-Source: Project (.opencodereview/rule.json)
-Pattern: **/*
-Rule:
-────────────────────────────────────────
-## System-Specific Rules (Mandatory)
-
-…contents of java.md…
-
----
-
-## User-Specific Rules (Mandatory)
-
-Security review: flag hardcoded secrets, unvalidated redirects, and missing authz checks.
-────────────────────────────────────────
-```
-
-Vale saber duas coisas sobre como a combinação é montada:
-
-- A **metade do sistema é resolvida por arquivo**, e não uma vez por execução. A
-  entrada acima vale para tudo, mas um arquivo `.java` recebe `java.md`, um arquivo `.py`
-  recebe `python.md` e uma extensão não reconhecida usa `default.md`.
-  Assim, uma única entrada acrescenta a sua regra às regras da linguagem certa
-  em todo lugar, sem repeti-la por extensão.
-- Qualquer uma das metades pode estar vazia. Se a camada de sistema não resolver nada para
-  um arquivo, você recebe só a sua regra; se o texto da sua regra estiver vazio, você recebe
-  só a regra de sistema. Em nenhum dos casos a outra metade é substituída por um
-  marcador.
-
-O campo é lido das três camadas do usuário: `--rule`, o
-`.opencodereview/rule.json` do projeto e `~/.opencodereview/rule.json`. A prioridade
-das camadas não muda: a primeira entrada correspondente continua vencendo, e uma
-camada correspondente continua encobrindo as camadas abaixo dela.
-
-A limitação a ter em mente: a combinação só alcança a camada de **sistema**.
-Se duas das suas próprias entradas correspondem ao mesmo arquivo, a primeira
-continua vencendo sozinha; `merge_system_rule` não as combina
-entre si.
-
 ### Recursos de glob {#glob-features}
 
 O OCR usa [`bmatcuk/doublestar/v4`](https://pkg.go.dev/github.com/bmatcuk/doublestar/v4)
@@ -151,38 +88,30 @@ para a correspondência:
 > Os padrões são comparados **sem diferenciar maiúsculas de minúsculas** (o caminho do arquivo é convertido
 > para minúsculas antes da comparação). Na dúvida, use `ocr rules check <path>` para confirmar.
 
-## Como os arquivos são filtrados {#how-files-are-filtered}
+### Substituição por PR {#per-pr-override}
 
-O filtro é um algoritmo de seis etapas em
-[`internal/agent/selection.go`](https://github.com/alibaba/open-code-review/blob/main/internal/agent/selection.go).
-Para cada diff, o OCR pergunta:
+```bash
+ocr review --rule ./.review-rules-only-for-this-pr.json
+```
 
-1. **`binary`**: o arquivo é binário? Excluído.
-2. **`secret_exclude`**: algum dos caminhos corresponde a uma proteção embutida de
-   caminhos de segredos? Excluído. Essa proteção roda antes das regras do usuário e não
-   pode ser substituída por um padrão `include`; os padrões estão listados em
-   [Caminhos de segredos embutidos](#built-in-secret-paths) abaixo.
+Contorna as camadas do projeto e global; prático quando um único PR
+precisa de um checklist de revisão totalmente diferente (por exemplo, uma revisão só de segurança).
 
-3. **`user_exclude`**: o caminho corresponde a algum padrão `exclude` do usuário?
-   Excluído.
-4. **`user_include`**: se o usuário definiu `include`, o caminho
-   corresponde? Se sim, é **mantido imediatamente** (contorna as etapas `unsupported_ext`
-   e `default_path` abaixo).
-5. **`unsupported_ext`**: a extensão do arquivo está na
-   [lista de permissões](https://github.com/alibaba/open-code-review/blob/main/internal/config/allowlist/supported_file_types.json)?
-   Excluído se não estiver.
-6. **`default_path`**: o caminho corresponde a um padrão de exclusão embutido?
-   Excluído. Eles cobrem arquivos de teste (`**/*_test.go`,
-   `**/*.test.{js,jsx,ts,tsx,mts,cts}`, `**/*_spec.rb`, …) e diretórios de dependências ou de
-   saída de build (`**/node_modules/**`, `**/vendor/**`,
-   `**/target/**`, …).
+### Preferências pessoais globais {#global-personal-preferences}
 
-Os arquivos que passam pelas seis etapas são enviados ao LLM, a menos que só o diff
-já passe de 80% de `max_tokens`: o `selectFiles` aplica esse teto
-depois das etapas e exclui o arquivo como `too_large`. Ele também marca como `deleted`
-um arquivo cujo novo caminho é `/dev/null`; não há conteúdo novo
-para revisar. Use `ocr review --preview` para mostrar o resultado deste filtro
-sem gastar um token.
+Coloque-as em `~/.opencodereview/rule.json` para que todo repositório na sua máquina
+as herde:
+
+```json
+{
+  "rules": [
+    {
+      "path": "**/*.{ts,tsx,js,jsx}",
+      "rule": "Always check for unhandled promise rejections; warn on `// eslint-disable` without a reason comment."
+    }
+  ]
+}
+```
 
 ### Caminhos de segredos embutidos {#built-in-secret-paths}
 
@@ -203,6 +132,9 @@ Os caminhos de segredos embutidos não são revisados (veja
 `.env` e qualquer variante `.env.*` também são tratados como caminhos de segredos, exceto os templates `.env.example`, `.env.sample` e `.env.template`.
 
 ### Exclusões de caminho padrão {#default-path-exclusions}
+
+<details>
+<summary>default_exclude_patterns.json</summary>
 
 A lista de exclusão embutida (veja
 [`internal/config/allowlist/default_exclude_patterns.json`](https://github.com/alibaba/open-code-review/blob/main/internal/config/allowlist/default_exclude_patterns.json))
@@ -331,31 +263,14 @@ caches e artefatos de build:
 `**/build/**` e `**/bin/**` ficam de fora de propósito: há projetos que guardam
 código escrito à mão nos dois.
 
-Os mesmos diretórios ruidosos também são filtrados antes, no nível do diff, em
-[`internal/diff/git.go`](https://github.com/alibaba/open-code-review/blob/main/internal/diff/git.go).
-Essa lista compara pelo prefixo do caminho, então só pega um diretório na
-**raiz do repositório**. `vendor/pkg/x.go` nunca chega ao filtro por arquivo e
-é informado como `provider_directory`; `api/vendor/pkg/x.go` chega a ele e
-é informado como `default_path`. Só o segundo pode ser trazido de volta por uma
-regra `include`.
+Por exemplo, `vendor/pkg/x.go` é excluído por `provider_directory`, enquanto `api/vendor/pkg/x.go` é excluído por `default_path`. Só o segundo pode ser incluído com `include`.
 
-Para **revisar** um arquivo que corresponde a um desses padrões, adicione-o
-à lista `include` do usuário; isso substitui a etapa de caminho padrão (e, para
-um arquivo cuja extensão não está na lista de permissões embutida, a etapa
-`unsupported_ext`).
+</details>
 
 ## Resolução da regra por arquivo {#rule-resolution-per-file}
 
-Depois que a filtragem decide que um arquivo _será_ revisado, o OCR escolhe o texto
-da regra que o agente deve seguir:
-
-1. Tenta a camada `--rule` (personalizada), na ordem de declaração.
-2. Tenta `<repo>/.opencodereview/rule.json`, na ordem de declaração.
-3. Tenta `~/.opencodereview/rule.json`, na ordem de declaração.
-4. Recorre à camada de regras de sistema embutida.
-
-Todos os padrões do `system_rules.json` embutido estão listados abaixo, na ordem
-relativa de correspondência:
+<details>
+<summary>Regras internas por padrão de arquivo</summary>
 
 | Padrão                                          | Documento de regras                                                                                   |
 | ----------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
@@ -433,9 +348,6 @@ relativa de correspondência:
 | `**/*.sql`                                      | `sql.md`: migrações e consultas SQL. |
 | _(alternativa)_                                 | `default.md`                                                                                          |
 
-O conteúdo da regra resolvida vira o marcador `{{system_rule}}` nos
-prompts das tarefas de planejamento e principal.
-
 ### Inspeção do conteúdo de arquivos `.m` {#content-sniffing-for-m-files}
 
 A extensão `.m` é usada tanto pelo MATLAB quanto pelo Objective-C. O OCR olha a primeira
@@ -444,128 +356,8 @@ linha não vazia do arquivo para desambiguar: se ela parece Objective-C (por exe
 `matlab.md`. Quando o conteúdo não pode ser lido, a resolução recorre a
 `matlab.md`.
 
-> **Nota de estabilidade.** A heurística de inspeção pode mudar entre versões do OCR. Se
-> você precisa de um roteamento determinístico para `.m`, defina uma regra explícita no projeto para
-> os seus caminhos `.m`; as regras do projeto sempre têm prioridade sobre a camada de sistema.
+Para aplicar a mesma regra aos arquivos `.m` independentemente do conteúdo, defina uma regra de projeto para `**/*.m`.
 
-## Inspecionando qual regra vence: `ocr rules check` {#inspecting-which-rule-wins-ocr-rules-check}
+</details>
 
-```bash
-$ ocr rules check src/main/java/com/example/UserService.java
-File: src/main/java/com/example/UserService.java
-Source: System built-in
-Pattern: **/*.java
-Rule:
-────────────────────────────────────────
-…contents of java.md…
-────────────────────────────────────────
-```
-
-```bash
-$ ocr rules check --rule custom.json src/main/resources/mapper/UserMapper.xml
-File: src/main/resources/mapper/UserMapper.xml
-Source: Custom (--rule)
-Pattern: **/*mapper*.xml
-Rule:
-────────────────────────────────────────
-…contents of your custom rule…
-────────────────────────────────────────
-```
-
-Use isto sempre que uma regra não se comportar como você esperava: ele mostra
-a **camada** e o **padrão** que venceram.
-
-## Receitas {#recipes}
-
-### No projeto: impor um padrão de código {#project-level-enforce-a-coding-standard}
-
-Salve como `<repo>/.opencodereview/rule.json` e faça commit:
-
-```json
-{
-  "rules": [
-    {
-      "path": "src/api/**/*.go",
-      "rule": "Every public handler must `defer tx.Rollback()` immediately after starting a transaction."
-    },
-    {
-      "path": "**/*mapper*.xml",
-      "rule": "Check SQL for injection risks, missing parameter binding, and unclosed XML tags."
-    }
-  ]
-}
-```
-
-### No projeto: ignorar código gerado e focar em src {#project-level-skip-generated-code-focus-on-src}
-
-```json
-{
-  "include": ["src/**/*.{ts,tsx,js,jsx}"],
-  "exclude": ["**/*.gen.ts", "**/generated/**"]
-}
-```
-
-Com `include` definido, os arquivos dentro de `src/` são mantidos mesmo que, de outra forma,
-fossem descartados por um padrão de exclusão embutido (por exemplo, um arquivo de teste).
-Os arquivos fora de `src/` continuam passando pelas verificações normais de extensão / padrão;
-`include` é um atalho, e não uma lista exclusiva.
-
-### Substituição por PR {#per-pr-override}
-
-```bash
-ocr review --rule ./.review-rules-only-for-this-pr.json
-```
-
-Contorna as camadas do projeto e global; prático quando um único PR
-precisa de um checklist de revisão totalmente diferente (por exemplo, uma revisão só de segurança).
-
-### Preferências pessoais globais {#global-personal-preferences}
-
-Coloque-as em `~/.opencodereview/rule.json` para que todo repositório na sua máquina
-as herde:
-
-```json
-{
-  "rules": [
-    {
-      "path": "**/*.{ts,tsx,js,jsx}",
-      "rule": "Always check for unhandled promise rejections; warn on `// eslint-disable` without a reason comment."
-    }
-  ]
-}
-```
-
-### Regras de segurança globais somadas às regras de linguagem embutidas {#global-security-rules-on-top-of-the-built-in-language-rules}
-
-Uma regra de usuário que vale para tudo **substitui** as regras embutidas por linguagem
-por padrão, então adicionar uma entrada para `**/*` descartaria silenciosamente `java.md`,
-`python.md` e as demais em todo lugar. Defina `merge_system_rule` para manter
-as duas:
-
-```json
-{
-  "rules": [
-    {
-      "path": "**/*",
-      "rule": "Security review: flag hardcoded secrets, unvalidated redirects, and missing authz checks.",
-      "merge_system_rule": true
-    }
-  ]
-}
-```
-
-Salve em `~/.opencodereview/rule.json` para aplicar a todos os repositórios, ou
-em `<repo>/.opencodereview/rule.json` para aplicar a um só. Como a
-metade do sistema é resolvida por arquivo, cada linguagem continua recebendo as próprias
-regras embutidas junto com as suas, sem precisar listar extensões.
-
-O arquivo global é a camada **mais baixa** das três camadas do usuário. Se `--rule`
-ou o `.opencodereview/rule.json` do projeto tiver uma entrada que corresponda
-ao mesmo arquivo, essa entrada vence e a global nunca é alcançada; então
-coloque a regra que vale para tudo em um único lugar.
-
-## Veja também {#see-also}
-
-- [Referência da CLI](../cli-reference/): `ocr review --rule`, `--preview` e `ocr rules check`.
-- [Configuração](../configuration/): locais dos arquivos de configuração e a cadeia de resolução em camadas.
-- [Arquitetura](../architecture/): como a regra resolvida alimenta o prompt do agente.
+[Revisão de código](../review/) · [Revisão com base em requisitos](../reviewing-requirements/) · [FAQ](../faq/)
