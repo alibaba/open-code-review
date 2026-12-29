@@ -6,6 +6,9 @@
 import type { CompleteLocalizedDocs } from './types';
 
 import zhQuickstart from './zh/quickstart.md';
+import zhReview from './zh/review.md';
+import zhScan from './zh/scan.md';
+import zhAdvancedConfiguration from './zh/advanced-configuration.md';
 import zhInstallation from './zh/installation.md';
 import zhConfiguration from './zh/configuration.md';
 import zhChatGPTPreview from './zh/chatgpt-preview.md';
@@ -29,6 +32,9 @@ import zhFaq from './zh/faq.md';
 
 const zhDocs: CompleteLocalizedDocs = {
   'quickstart': zhQuickstart,
+  'review': zhReview,
+  'scan': zhScan,
+  'advanced-configuration': zhAdvancedConfiguration,
   'installation': zhInstallation,
   'configuration': zhConfiguration,
   'chatgpt-preview': zhChatGPTPreview,

@@ -1,44 +1,12 @@
 ---
 title: CI/CD
-sidebar:
-  order: 4
 ---
 
-OCR'ı her Pull Request veya Merge Request üzerinde çalıştırın. Ana depo, kopyalayıp yapılandırabileceğiniz iki hazır iş akışı sunar: GitHub Actions ve GitLab CI. İkisi de [Komut satırı başvurusu](../../cli-reference/#json) belgesindeki çekirdek komutun etrafındaki ince bir entegrasyon katmanıdır.
-
-## CI/CD entegrasyonu nasıl çalışır? {#how-ci-cd-integration-works}
-
-Bu sayfadaki tüm örnekler aynı düzeni izler. Aşağıdaki GitHub Actions ve GitLab CI bölümleri bunun somut uygulamalarıdır:
-
-1. **PR / MR olayıyla tetikleme.** Yeni pull request, güncellenen merge request veya elle yazılan `/open-code-review` yorumu işi başlatır.
-2. **Çalıştırıcıya `ocr` yükleme.** Genellikle `npm install -g @alibaba-group/open-code-review` kullanılır. Çalıştırıcı geçici olduğundan her çalıştırmada yüklenir.
-3. **CI sırlarından LLM yapılandırma.** `ocr config set` ile uç nokta, token ve model ayarlanır; başvurulabilecek kalıcı `~/.opencodereview` yoktur.
-4. **Makine tarafından okunabilir çıktıyla aralık incelemesi.** Böylece stdout temiz bir JSON nesnesi içerir:
-
-```bash
-   ocr review \
-     --from "origin/<base-branch>" \
-     --to "origin/<head-branch>" \
-     --format json \
-     --audience agent
-   ```
-
-`--format json` ayrıştırılabilir çıktı üretir; `--audience agent` ilerleme satırlarını gizler. Örneklerin kullandığı yapı için [JSON çıktısına](../../cli-reference/#json) bakın.
-
-5. **JSON'u ayrıştırıp `comments[]` dizisini dolaşma.**
-6. **Yorumları sağlayıcının inceleme API'siyle PR / MR'a gönderme.** Geçerli satır bilgisi olmayan dosya düzeyindeki bulgular satır içine değil, özet notuna eklenir. Toplu satır içi gönderim reddedilirse düz özet yorumuna dönülür.
-
-İki tür kimlik bilgisi kullanılır: bulgu üretmek için OCR'ın kullandığı **LLM kimlik bilgileri** ve yorum göndermek için kullanılan **PR/MR yazma token'ı**. GitHub örneğinde ikincisi `GITHUB_TOKEN` ile otomatik sağlanır. GitLab'da açıkça `GITLAB_API_TOKEN` önerilir; fork MR'larında yedek olarak yerleşik `CI_JOB_TOKEN` kullanılır (`/discussions` üzerinden tartışma gönderebilir). Güvenilirlik için özel token önerilir.
+[GitHub Actions](#github-actions) · [GitLab CI](#gitlab-ci) · [Bitbucket / CodeUp / GitFlic / Gerrit](https://github.com/alibaba/open-code-review/tree/main/examples)
 
 ## GitHub Actions {#github-actions}
 
 Kaynak iş akışı: [`examples/github_actions/ocr-review.yml`](https://github.com/alibaba/open-code-review/blob/main/examples/github_actions/ocr-review.yml).
-
-### Ne yapar? {#what-it-does}
-
-- `pull_request_target` (`opened`, `synchronize`, `reopened`) olaylarında **ve** gövdesi `/open-code-review` veya `@open-code-review` ile başlayan `issue_comment` olaylarında çalışır. Yorumla talep üzerine yeniden çalıştırılabilir. Fork PR'larında sırların erişilebilir olması için `pull_request` yerine [`pull_request_target`](https://docs.github.com/en/actions/reference/security/securely-using-pull_request_target) kullanılır; OCR yalnızca farkı okur, PR kodunu yürütmez.
-- `npm install -g @alibaba-group/open-code-review` ile yükler, `ocr config set` ile yapılandırır ve dal aralığı kipinde inceleme yapar.
-- JSON'u ayrıştırır; GitHub Pull Request Review API ile bulguları satır içi yorum olarak gönderir. Satır bilgisi olmayanları özete ekler. Toplu gönderim başarısızsa tek tek dener ve istatistikleri özet yorumunda gösterir.
 
 ### Kurulum {#install}
 
@@ -57,20 +25,23 @@ curl -o .github/workflows/ocr-review.yml \
 - **Enforcement status** ayarını **Active** olarak değiştirin ve politikayı kaydedin.
 - Not: Mevcut bir politikayı güncellemeden önce yalnızca `.github/workflows/ocr-review.yml` dosyasını hedeflediğini doğrulayın.
 
-### Gerekli sırlar {#required-secrets}
+### Gerekli sırlar ve değişkenler {#required-secrets}
 
-**Settings → Secrets and variables → Actions** altında ayarlayın:
+**Settings → Secrets and variables → Actions**
 
-| Sır | Zorunlu | Açıklama |
-| --- | --- | --- |
-| `OCR_LLM_URL` | Evet | LLM API uç noktası; ör. `https://api.openai.com/v1/chat/completions`. |
-| `OCR_LLM_AUTH_TOKEN` | Evet | LLM API kimlik doğrulama token'ı. Bu CI sırrı `ocr config set llm.auth_token` komutuna verilir. OCR'ın doğrudan ortam değişkeni `OCR_LLM_AUTH_TOKEN` değil, `OCR_LLM_TOKEN` olur. |
-| `OCR_LLM_MODEL` | Hayır | Model adı. Varsayılan yoktur; açıkça ayarlanmalıdır. |
-| `OCR_LLM_USE_ANTHROPIC` | Hayır | Anthropic Claude modelleri için `true`. |
+- **Secrets:** `OCR_LLM_URL`, `OCR_LLM_AUTH_TOKEN`
+- **Variables:** `OCR_LLM_MODEL`, `OCR_LLM_USE_ANTHROPIC` (`true`: Anthropic, `false`: OpenAI)
 
-`GITHUB_TOKEN` otomatik sağlanır. İş akışı yorum gönderebilmek için `pull-requests: write` bildirir.
+Yorum göndermek için `pull-requests: write` gerekir. `pull_request_target` çatallarda bile sırlara erişebilir. Bu işte güvenilmeyen PR kodunu çalıştırmayın.
 
-> İş akışı başlangıçta `ocr config set llm.extra_body '{"thinking": {"type": "disabled"}}'` çalıştırarak düşünme kipini kapatır. Sağlayıcınız düşünmenin açık kalmasını gerektiriyorsa bu satırı kaldırın.
+<details>
+<summary>Ne yapar?</summary>
+
+- `pull_request_target` (`opened`, `synchronize`, `reopened`) olaylarında **ve** gövdesi `/open-code-review` veya `@open-code-review` ile başlayan `issue_comment` olaylarında çalışır. Yorumla talep üzerine yeniden çalıştırılabilir. Fork PR'larında sırların erişilebilir olması için `pull_request` yerine [`pull_request_target`](https://docs.github.com/en/actions/reference/security/securely-using-pull_request_target) kullanılır; OCR yalnızca farkı okur, PR kodunu yürütmez.
+- `npm install -g @alibaba-group/open-code-review` ile yükler, `ocr config set` ile yapılandırır ve dal aralığı kipinde inceleme yapar.
+- JSON'u ayrıştırır; GitHub Pull Request Review API ile bulguları satır içi yorum olarak gönderir. Satır bilgisi olmayanları özete ekler. Toplu gönderim başarısızsa tek tek dener ve istatistikleri özet yorumunda gösterir.
+
+</details>
 
 ### Action girdileri {#action-inputs}
 
@@ -99,6 +70,9 @@ Kaynak iş akışı, `uses: alibaba/open-code-review@main` üzerinden yeniden ku
 Gönderim kipleri (`sticky_summary`, `incremental`), önem derecesi/kategori yönlendirmesi ve push'lar arası kontrol noktaları dahil tam liste için [`action.yml`](https://github.com/alibaba/open-code-review/blob/main/action.yml) dosyasına bakın.
 
 ### Özelleştirme {#customization}
+
+<details>
+<summary>Özelleştirme</summary>
 
 Aşağıdaki değişiklikler kopyaladığınız `.github/workflows/ocr-review.yml` dosyasına uygulanır.
 
@@ -247,6 +221,8 @@ Varsayılan yorum sahibi `github-actions[bot]` olur. `OpenCodeReview Bot` gibi a
 
 SARIF makine tarafından okunabilir olduğundan stdout ilerleme satırları bastırılır; `results.sarif` yalnızca raporu içerir. `--preview`, `--format sarif` desteklemez; rapor için tam inceleme veya `ocr scan` çalıştırın.
 
+</details>
+
 ### Sorun giderme {#troubleshooting}
 
 | Belirti | Neden / çözüm |
@@ -260,12 +236,6 @@ SARIF makine tarafından okunabilir olduğundan stdout ilerleme satırları bast
 ## GitLab CI {#gitlab-ci}
 
 Kaynak akış: [`examples/gitlab_ci/.gitlab-ci.yml`](https://github.com/alibaba/open-code-review/blob/main/examples/gitlab_ci/.gitlab-ci.yml).
-
-### Ne yapar? {#what-it-does-2}
-
-- `merge_requests` olaylarında; oluşturma, güncelleme ve yeniden açmada çalışır.
-- `node:20` imajında OCR'ı yükler, `ocr config set` ile yapılandırır ve MR fark kipinde çalıştırır.
-- Gömülü Python betiğiyle JSON'u ayrıştırır, bulguları fark üzerinde GitLab Discussion olarak gönderir. Doğru konum için MR'ın `versions` uç noktasından `base_sha` / `start_sha` / `head_sha` alır. Satır içine gönderilemeyenler normal MR notu olur; sonunda özet eklenir.
 
 ### Kurulum {#install-2}
 
@@ -291,7 +261,7 @@ include:
 | --- | --- | --- | --- |
 | `OCR_LLM_URL` | Evet | Hayır | LLM API uç noktası URL'si. |
 | `OCR_LLM_AUTH_TOKEN` | Evet | Evet | API token'ı; `ocr config set llm.auth_token` komutuna verilir. OCR'ın doğrudan ortam değişkeni `OCR_LLM_AUTH_TOKEN` değil `OCR_LLM_TOKEN` olur. |
-| `OCR_LLM_MODEL` | Hayır | Hayır | Model adı. Varsayılan yoktur; açıkça ayarlanmalıdır. |
+| `OCR_LLM_MODEL` | Evet | Hayır | Model adı. Varsayılan yoktur; açıkça ayarlanmalıdır. |
 | `GITLAB_API_TOKEN` | Hayır | Evet | `api` kapsamlı proje/kişisel/grup erişim token'ı. Yoksa (ör. fork MR'larında) `CI_JOB_TOKEN` kullanılır. Güvenilirlik için özel `GITLAB_API_TOKEN` önerilir. |
 
 > GitLab, 8 karakterden kısa değişkenleri reddettiğinden akışta `llm.use_anthropic` sabit `false` olarak yazılmıştır. Anthropic Claude için betiği doğrudan düzenleyin.
@@ -300,7 +270,19 @@ include:
 
 > **Bot adlandırma ipucu:** Project Access Token ve Group Access Token için MR tartışmalarında görünen ad token'ın **adıdır**. `OpenCodeReview Bot` adı, ek kurulum olmadan adlandırılmış inceleyici sağlar. Daha kalıcı servis hesabı gerekmiyorsa kullanışlıdır; bkz. [Servis hesabı kimliğiyle gönderme](#post-under-a-service-account-identity).
 
+<details>
+<summary>Ne yapar?</summary>
+
+- `merge_requests` olaylarında; oluşturma, güncelleme ve yeniden açmada çalışır.
+- `node:24.22.1-trixie` imajında OCR'ı yükler, `ocr config set` ile yapılandırır ve MR fark kipinde çalıştırır.
+- Gömülü Python betiğiyle JSON'u ayrıştırır, bulguları fark üzerinde GitLab Discussion olarak gönderir. Doğru konum için MR'ın `versions` uç noktasından `base_sha` / `start_sha` / `head_sha` alır. Satır içine gönderilemeyenler normal MR notu olur; sonunda özet eklenir.
+
+</details>
+
 ### Özelleştirme {#customization-2}
+
+<details>
+<summary>Özelleştirme</summary>
 
 Aşağıdaki değişiklikler kopyaladığınız `.gitlab-ci.yml` dosyasına uygulanır.
 
@@ -388,6 +370,8 @@ Varsayılan olarak tartışmalar `GITLAB_API_TOKEN` sahibinin adıyla görünür
 
 Tartışmalar artık eski token sahibinin değil servis hesabının adıyla gönderilir.
 
+</details>
+
 ### Sorun giderme {#troubleshooting-2}
 
 | Belirti | Neden / çözüm |
@@ -405,7 +389,35 @@ script:
   - cat /tmp/ocr-stderr.log
 ```
 
+## CI/CD entegrasyonu nasıl çalışır? {#how-ci-cd-integration-works}
+
+<details>
+<summary>CI/CD entegrasyonu nasıl çalışır?</summary>
+
+Bu sayfadaki tüm örnekler aynı düzeni izler. Aşağıdaki GitHub Actions ve GitLab CI bölümleri bunun somut uygulamalarıdır:
+
+1. **PR / MR olayıyla tetikleme.** Yeni pull request, güncellenen merge request veya elle yazılan `/open-code-review` yorumu işi başlatır.
+2. **Çalıştırıcıya `ocr` yükleme.** Genellikle `npm install -g @alibaba-group/open-code-review` kullanılır. Çalıştırıcı geçici olduğundan her çalıştırmada yüklenir.
+3. **CI sırlarından LLM yapılandırma.** `ocr config set` ile uç nokta, token ve model ayarlanır; başvurulabilecek kalıcı `~/.opencodereview` yoktur.
+4. **Makine tarafından okunabilir çıktıyla aralık incelemesi.** Böylece stdout temiz bir JSON nesnesi içerir:
+
+```bash
+   ocr review \
+     --from "origin/<base-branch>" \
+     --to "origin/<head-branch>" \
+     --format json \
+     --audience agent
+   ```
+
+`--format json` ayrıştırılabilir çıktı üretir; `--audience agent` ilerleme satırlarını gizler. Örneklerin kullandığı yapı için [JSON çıktısına](../../cli-reference/#json) bakın.
+
+5. **JSON'u ayrıştırıp `comments[]` dizisini dolaşma.**
+6. **Yorumları sağlayıcının inceleme API'siyle PR / MR'a gönderme.** Geçerli satır bilgisi olmayan dosya düzeyindeki bulgular satır içine değil, özet notuna eklenir. Toplu satır içi gönderim reddedilirse düz özet yorumuna dönülür.
+
+İki tür kimlik bilgisi kullanılır: bulgu üretmek için OCR'ın kullandığı **LLM kimlik bilgileri** ve yorum göndermek için kullanılan **PR/MR yazma token'ı**. GitHub örneğinde ikincisi `GITHUB_TOKEN` ile otomatik sağlanır. GitLab'da açıkça `GITLAB_API_TOKEN` önerilir; fork MR'larında yedek olarak yerleşik `CI_JOB_TOKEN` kullanılır (`/discussions` üzerinden tartışma gönderebilir). Güvenilirlik için özel token önerilir.
+
+</details>
+
 ## Ayrıca bkz. {#see-also}
 
-- [Komut satırı başvurusu](../../cli-reference/#json) — İki akışın kullandığı JSON yapısı; kendi CI betiğinizi yazarken yararlıdır.
-- [Yapılandırma](../../configuration/) — OCR'ın kullandığı tüm ortam değişkenleri ve yapılandırma anahtarları.
+[CLI başvurusu](../cli-reference/) · [Model yapılandırma](../configuration/) · [Gelişmiş ayarlar](../advanced-configuration/)

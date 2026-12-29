@@ -1,13 +1,13 @@
 ---
-title: 기여하기
-sidebar:
-  order: 13
+title: 기여 가이드
 ---
 
 OCR은 Apache-2.0 라이선스로 공개된 오픈 소스입니다. 버그 신고, 문서 수정, 코드
 기여 모두 환영합니다. 이 페이지는 요약본이며 정본은
 [`CONTRIBUTING.md`](https://github.com/alibaba/open-code-review/blob/main/CONTRIBUTING.md)에
 있습니다.
+
+[아키텍처](../architecture/) · [내장 도구](../tools/)
 
 ## 기여하는 방법 {#ways-to-contribute}
 
@@ -247,10 +247,14 @@ CI도 푸시할 때마다 같은 것을 돌립니다. 놀랄 일은 없습니다
 3. **테스트를 갱신하세요.** 동작이 바뀌면 테스트도 따라와야 하며 `make test`가
    통과해야 합니다.
 4. **문서를 갱신하세요.** 플래그나 설정 키, 리뷰 파이프라인에 영향이 있는
-   변경이라면 이 문서 사이트([`docs/`](https://github.com/alibaba/open-code-review))와
+   변경이라면 이 문서 사이트([`pages/src/content/docs/`](https://github.com/alibaba/open-code-review/tree/main/pages/src/content/docs))와
    관련 인라인 도움말을 함께 고쳐 주세요.
 5. **PR 템플릿을 채우세요.** 메인테이너가 검토하며 보통 영업일 며칠 안에
    답이 갑니다.
+
+## 사용자 가이드 작성 {#writing-guides}
+
+사용자가 할 일, 실행 예시, 예상 결과로 시작하세요. 옵션과 기본값은 참고 자료에, 구현은 기여자 문서에 둡니다. `pages/src/content/docs/`의 모든 번역을 갱신하고 기존 제목 ID를 유지하세요.
 
 ## PR 리뷰를 앞당기는 요령 {#tips-for-faster-pr-reviews}
 
@@ -289,11 +293,3 @@ PR이 빨리 리뷰되고 머지되길 바라시나요? 다음이 도움이 됩�
 [`help wanted`](https://github.com/alibaba/open-code-review/labels/help%20wanted)
 라벨이 붙은 이슈를 찾아보세요. 대부분 작고 독립적이며, 이슈 설명만으로 시작하기에
 충분한 맥락이 담겨 있습니다.
-
-## 함께 보기 {#see-also}
-
-- [아키텍처](../architecture/) — `internal/agent/`를 건드리기 전에 갖춰야 할
-  머릿속 그림.
-- [도구](../tools/) — 기존 도구가 어떻게 생겼는지.
-- 전체 기여 가이드:
-  [CONTRIBUTING.md](https://github.com/alibaba/open-code-review/blob/main/CONTRIBUTING.md)

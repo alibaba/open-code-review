@@ -9,6 +9,8 @@ import (
 	"maps"
 	"sort"
 	"strings"
+
+	"github.com/alibaba/open-code-review/internal/model"
 )
 
 // diffNotFoundMaxListed bounds how many available paths the not-found message
@@ -49,6 +51,7 @@ func (d DiffMap) Paths() []string {
 // FileReadDiffProvider retrieves diff content by file path from an already-parsed diff set.
 type FileReadDiffProvider struct {
 	diffMap DiffMap
+	Omitted model.SnapshotOmissions
 }
 
 func NewFileReadDiff(dm DiffMap) *FileReadDiffProvider {
@@ -63,9 +66,14 @@ func (p *FileReadDiffProvider) SetDiffMap(dm DiffMap) {
 func (p *FileReadDiffProvider) Tool() Tool { return FileReadDiff }
 
 func (p *FileReadDiffProvider) Execute(_ context.Context, args map[string]any) (string, error) {
+	content, _ := p.Render(args)
+	return content, nil
+}
+
+func (p *FileReadDiffProvider) Render(args map[string]any) (content string, truncated bool) {
 	pathArray, _ := args["path_array"].([]any)
 	if len(pathArray) == 0 {
-		return "Error: no files found", nil
+		return "Error: no files found", false
 	}
 
 	var sb strings.Builder
@@ -75,12 +83,17 @@ func (p *FileReadDiffProvider) Execute(_ context.Context, args map[string]any) (
 		if !ok {
 			continue
 		}
+		if err := p.Omitted.ReadError(path); err != nil {
+			fmt.Fprintf(&sb, "Error: %s\n", err)
+			continue
+		}
 		if d, exists := p.diffMap.Get(path); exists {
 			sb.WriteString("==== FILE: ")
 			sb.WriteString(path)
 			sb.WriteString(" ====\n")
-			sb.WriteString(d)
-			sb.WriteString("\n")
+			if writeDiffLines(&sb, d) {
+				truncated = true
+			}
 			continue
 		}
 		missing = append(missing, path)
@@ -93,11 +106,31 @@ func (p *FileReadDiffProvider) Execute(_ context.Context, args map[string]any) (
 		sb.WriteString(p.notFoundMessage(missing))
 	}
 
-	result := sb.String()
-	if result == "" {
-		return "Error: diff not found for the requested paths", nil
+	if sb.Len() == 0 {
+		return "Error: diff not found for the requested paths", false
 	}
-	return result, nil
+	return sb.String(), truncated
+}
+
+func writeDiffLines(output *strings.Builder, patch string) bool {
+	inHunk, truncated := false, false
+	for line := range strings.SplitSeq(patch, "\n") {
+		switch {
+		case strings.HasPrefix(line, "diff --git "):
+			inHunk = false
+		case strings.HasPrefix(line, "@@"):
+			inHunk = true
+		case inHunk && len(line) > 0 && strings.IndexByte("+- ", line[0]) >= 0:
+			if excerpt, cut := capFileReadLine(line[1:]); cut {
+				output.WriteByte(line[0])
+				line = excerpt
+				truncated = true
+			}
+		}
+		output.WriteString(line)
+		output.WriteByte('\n')
+	}
+	return truncated
 }
 
 // notFoundMessage names the paths that had no diff and, when the snapshot

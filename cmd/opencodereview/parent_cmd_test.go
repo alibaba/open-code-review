@@ -4,16 +4,11 @@
 package main
 
 import (
+	"bytes"
 	"strings"
 	"testing"
 )
 
-// TestParentCommands_UnknownSubcommand verifies that parent commands which
-// previously silently printed help and exited 0 now return a non-zero exit
-// code with a clear "unknown command" error when given an unrecognized
-// subcommand. This is consistent with the root command and leaf commands.
-//
-// See: https://github.com/alibaba/open-code-review/issues/641
 func TestParentCommands_UnknownSubcommand(t *testing.T) {
 	tests := []struct {
 		name string
@@ -48,40 +43,52 @@ func TestParentCommands_UnknownSubcommand(t *testing.T) {
 	}
 }
 
+func executeHelp(t *testing.T, args ...string) string {
+	t.Helper()
+	target, remaining, err := rootCmd.Find(args)
+	if err != nil || len(remaining) != 0 {
+		t.Fatalf("Find(%v): remaining=%v, err=%v", args, remaining, err)
+	}
+	target.InitDefaultHelpFlag()
+	help := target.Flags().Lookup("help")
+	value, changed := help.Value.String(), help.Changed
+	var output bytes.Buffer
+	oldOut := target.OutOrStdout()
+	if oldOut != target.OutOrStderr() {
+		oldOut = nil
+	}
+	target.SetOut(&output)
+	rootCmd.SetArgs(append(args, "--help"))
+	t.Cleanup(func() {
+		rootCmd.SetArgs(nil)
+		target.SetOut(oldOut)
+		if err := help.Value.Set(value); err != nil {
+			t.Errorf("restore help: %v", err)
+		}
+		help.Changed = changed
+	})
+	executed, err := rootCmd.ExecuteC()
+	if err != nil || executed != target || !strings.Contains(output.String(), target.CommandPath()) {
+		t.Fatalf("help for %v: command=%v, err=%v, output=%q", args, executed, err, output.String())
+	}
+	return output.String()
+}
+
 // TestParentCommands_KnownSubcommandStillWorks ensures that adding RunE to
 // parent commands does not break legitimate subcommand routing.
 func TestParentCommands_KnownSubcommandStillWorks(t *testing.T) {
 	// We cannot actually invoke llm test or config provider without a real
 	// config, but we can verify that the subcommand tree resolves correctly by
 	// using the help flag, which is handled by Cobra before RunE.
-	tests := []struct {
-		name string
-		args []string
-	}{
-		{"session list help", []string{"session", "list", "--help"}},
-		{"session show help", []string{"session", "show", "--help"}},
-		{"config set help", []string{"config", "set", "--help"}},
-		{"config provider help", []string{"config", "provider", "--help"}},
-		{"auth login help", []string{"auth", "login", "--help"}},
-		{"auth status help", []string{"auth", "status", "--help"}},
-		{"auth logout help", []string{"auth", "logout", "--help"}},
-		{"delegate preview help", []string{"delegate", "preview", "--help"}},
-		{"delegate rule help", []string{"delegate", "rule", "--help"}},
-		{"llm test help", []string{"llm", "test", "--help"}},
-		{"llm providers help", []string{"llm", "providers", "--help"}},
-		{"rules check help", []string{"rules", "check", "--help"}},
+	commands := []string{
+		"session list", "session show", "config set", "config provider",
+		"auth login", "auth status", "auth logout", "delegate preview", "delegate rule",
+		"llm test", "llm providers", "rules check",
 	}
 
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			root := rootCmd
-			root.SetArgs(tt.args)
-			t.Cleanup(func() { root.SetArgs(nil) })
-			// Help output is not treated as an error by Cobra when invoked via --help.
-			err := root.Execute()
-			if err != nil {
-				t.Fatalf("unexpected error for help on known subcommand: %v", err)
-			}
+	for _, command := range commands {
+		t.Run(command+" help", func(t *testing.T) {
+			executeHelp(t, strings.Fields(command)...)
 		})
 	}
 }

@@ -22,19 +22,9 @@ import (
 
 const defaultMaxConcurrent = 16
 
-// cancelGracePeriod bounds how long the runner keeps waiting for output to drain
-// after cancellation. It is a package var (not const) so tests can shrink it.
-//
-// exec.CommandContext SIGKILLs only the process it started. A hook, alias or
-// helper that git spawns — or a grandchild of one — can inherit the stdout pipe
-// and outlive that kill. The runner owns both ends of its pipes (see
-// outputPipe), so on cancellation it stops waiting after this period by closing
-// the read end, which unblocks the copy and releases the semaphore slot.
-//
-// This is deliberately not exec.Cmd.WaitDelay: WaitDelay also starts when a
-// command exits normally, so a descendant still flushing just after a
-// successful exit would turn the call into exec.ErrWaitDelay with truncated
-// output (#1909 review).
+// cancelGracePeriod limits draining after cancellation: Git descendants can
+// outlive the command and keep its pipes open, holding a semaphore slot.
+// exec.Cmd.WaitDelay would also truncate late output after a successful exit.
 var cancelGracePeriod = 5 * time.Second
 
 // Runner limits the number of concurrent git subprocesses via an internal
@@ -56,10 +46,24 @@ func (r *Runner) ConfigBool(ctx context.Context, repoDir, key string) (bool, err
 	return strings.TrimSpace(string(setting)) == "true", err
 }
 
+// CurrentBranch returns the current Git branch name, or an empty string if it cannot be read.
+func (r *Runner) CurrentBranch(ctx context.Context, repoDir string) string {
+	if r == nil {
+		r = New(1)
+	}
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	out, err := r.Output(ctx, repoDir, "rev-parse", "--abbrev-ref", "HEAD")
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(out))
+}
+
 type UnsupportedViewError struct{ variable string }
 
 func (err *UnsupportedViewError) Error() string {
-	return fmt.Sprintf("analysis cannot reproduce the active Git view: %s is set", err.variable)
+	return fmt.Sprintf("cannot reproduce the active Git view: %s is set", err.variable)
 }
 
 func (r *Runner) WithAttributeSource(revision string) *Runner {
@@ -145,13 +149,19 @@ func copySnapshotIndex(source, destination string) error {
 	return os.Chtimes(destination, info.ModTime(), info.ModTime())
 }
 
+// viewEnvKeys lists the environment variables that change how Git interprets
+// the repository for every subprocess. ForAnalysis refuses to reproduce a Git
+// view while any of them is set, because the analysis cache would otherwise be
+// keyed against a view it cannot re-derive.
+var viewEnvKeys = []string{
+	"GIT_DIR", "GIT_COMMON_DIR", "GIT_WORK_TREE", "GIT_IMPLICIT_WORK_TREE", "GIT_INDEX_FILE",
+	"GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE", "GIT_CONFIG", "GIT_CONFIG_PARAMETERS",
+	"GIT_ATTR_SOURCE", "GIT_ATTR_NOSYSTEM", "GIT_LITERAL_PATHSPECS", "GIT_GLOB_PATHSPECS", "GIT_NOGLOB_PATHSPECS", "GIT_ICASE_PATHSPECS",
+	"GIT_REPLACE_REF_BASE", "GIT_NO_REPLACE_OBJECTS", "GIT_GRAFT_FILE", "GIT_SHALLOW_FILE",
+}
+
 func (r *Runner) ForAnalysis(ctx context.Context, repo string) (*Runner, error) {
-	for _, key := range []string{
-		"GIT_DIR", "GIT_COMMON_DIR", "GIT_WORK_TREE", "GIT_IMPLICIT_WORK_TREE", "GIT_INDEX_FILE",
-		"GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE", "GIT_CONFIG", "GIT_CONFIG_PARAMETERS",
-		"GIT_ATTR_SOURCE", "GIT_ATTR_NOSYSTEM", "GIT_LITERAL_PATHSPECS", "GIT_GLOB_PATHSPECS", "GIT_NOGLOB_PATHSPECS", "GIT_ICASE_PATHSPECS",
-		"GIT_REPLACE_REF_BASE", "GIT_NO_REPLACE_OBJECTS", "GIT_GRAFT_FILE", "GIT_SHALLOW_FILE",
-	} {
+	for _, key := range viewEnvKeys {
 		if _, set := os.LookupEnv(key); set {
 			return nil, &UnsupportedViewError{key}
 		}

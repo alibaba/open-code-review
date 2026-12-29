@@ -1,49 +1,14 @@
 ---
 title: CI/CD
-sidebar:
-  order: 4
 ---
 
-すべての Pull Request または Merge Request で OCR を実行します。上流リポジトリは、コピーして設定するだけのすぐ使える 2 つのパイプラインを提供しています——1 つは GitHub Actions、もう 1 つは GitLab CI です。どちらも
-[CLI リファレンス](../cli-reference/#json)に記載されている中核コマンドの薄いラッパーです。
+[GitHub Actions](#github-actions) · [GitLab CI](#gitlab-ci) · [Bitbucket / CodeUp / GitFlic / Gerrit](https://github.com/alibaba/open-code-review/tree/main/examples)
 
-## CI/CD 統合の仕組み
-
-本ページの各レシピは同じパターンに従います——以下の GitHub Actions と GitLab CI のセクションは、その具体的な実装に過ぎません。
-
-1. **PR / MR イベントでトリガー。** 新しい pull request、更新された merge request、または手動の
-   `/open-code-review` コメントがジョブをトリガーします。
-2. **runner に `ocr` をインストール**します。通常は
-   `npm install -g @alibaba-group/open-code-review` です。runner は一時的なため、これは実行のたびに発生します。
-3. **CI secret から `ocr config set` 経由で LLM を設定**します（エンドポイント、token、model）。フォールバックできる永続的な `~/.opencodereview` はありません。
-4. **区間モードでレビューを実行**し、機械可読な出力を得ることで、stdout がクリーンな JSON の外殻になるようにします。
-
-   ```bash
-   ocr review \
-     --from "origin/<base-branch>" \
-     --to "origin/<head-branch>" \
-     --format json \
-     --audience agent
-   ```
-
-   `--format json` は解析可能なペイロードを提供し、`--audience agent` は進捗行を抑制します。各レシピが消費する外殻は [JSON 出力](../cli-reference/#json)を参照してください。
-5. **JSON を解析**し、`comments[]` を反復処理します。
-6. **プロバイダーの review API を通じてコメントを PR / MR に貼り戻します。** 有効な行情報を持たない項目（ファイルレベルの発見）はインラインで貼り付けるのではなくサマリーの注記にまとめられます。インラインの一括 API がリクエストを拒否した場合、貼り付け手順も通常のサマリーコメントにフォールバックします。
-
-常に 2 種類の認証情報が関わります。OCR が発見を生成するために使う **LLM 認証情報**と、貼り付け手順がコメントを貼り戻すために使う **PR/MR 書き込み token** です。GitHub のレシピは `GITHUB_TOKEN` を通じて後者を自動的に提供します。GitLab では `GITLAB_API_TOKEN` を明示的に設定することを推奨しますが、fork MR に対しては組み込みの `CI_JOB_TOKEN` にフォールバックします（これは `/discussions` を通じてディスカッションを開始できます）——信頼性のためには専用の token の使用を推奨します。
-
-## GitHub Actions
+## GitHub Actions {#github-actions}
 
 上流のワークフローは
 [`examples/github_actions/ocr-review.yml`](https://github.com/alibaba/open-code-review/blob/main/examples/github_actions/ocr-review.yml)
 にあります。
-
-### 何をするか
-
-- `pull_request_target`（`opened`、`synchronize`、`reopened`）**および** `issue_comment` イベント（本文が
-  `/open-code-review` または `@open-code-review` で始まるもの）でトリガーします。後者はレビュアーが PR にコメントすることで OCR をオンデマンドで再実行できるようにします。（`pull_request` ではなく [`pull_request_target`](https://docs.github.com/en/actions/reference/security/securely-using-pull_request_target) を使うことで、fork から提出された PR でも secret を利用できます。OCR は diff を読むだけで、PR 内のコードは実行しません。）
-- `npm install -g @alibaba-group/open-code-review` で OCR をインストールし、`ocr config set` で設定を書き込み、ブランチ区間モードで中核コマンドを実行します。
-- JSON の外殻を解析し、GitHub Pull Request Review API を通じて各発見をインラインのレビューコメントとして貼り付けます。行情報を持たないコメントはサマリー本文にまとめられます。一括送信が失敗した場合は 1 件ずつの貼り付けにフォールバックし、統計をサマリーコメントに表示します。
 
 ### インストール
 
@@ -62,22 +27,24 @@ curl -o .github/workflows/ocr-review.yml \
 - **Enforcement status** を **Active** に設定し、ポリシーを保存します。
 - 注意：既存のポリシーを更新する前に、`.github/workflows/ocr-review.yml` だけが対象になっていることを確認します。
 
-### 必須の secret
+### 必要なシークレットと変数 {#required-secrets}
 
-**Settings → Secrets and variables → Actions** で設定します。
+**Settings → Secrets and variables → Actions**
 
-| Secret | 必須 | 説明 |
-|---|---|---|
-| `OCR_LLM_URL` | はい | LLM API エンドポイント（例：`https://api.openai.com/v1/chat/completions`）。 |
-| `OCR_LLM_AUTH_TOKEN` | はい | LLM API の認証 token。この CI secret は `ocr config set llm.auth_token` に渡されます。（OCR の直接の環境変数は `OCR_LLM_TOKEN` であり、`OCR_LLM_AUTH_TOKEN` ではありません。） |
-| `OCR_LLM_MODEL` | いいえ | モデル名。デフォルトはありません——明示的に設定する必要があります。 |
-| `OCR_LLM_USE_ANTHROPIC` | いいえ | Anthropic Claude モデルの場合は `true` に設定します。 |
+- **Secrets:** `OCR_LLM_URL`, `OCR_LLM_AUTH_TOKEN`
+- **Variables:** `OCR_LLM_MODEL`, `OCR_LLM_USE_ANTHROPIC` (`true`: Anthropic, `false`: OpenAI)
 
-`GITHUB_TOKEN` は自動的に提供されます。ワークフローはレビューコメントを貼り付けるために `pull-requests: write` を宣言しています。
+コメントには `pull-requests: write` が必要です。`pull_request_target` はフォークでもシークレットにアクセスできるため、信頼できない PR のコードを実行しないでください。
 
-> ワークフロー起動時には
-> `ocr config set llm.extra_body '{"thinking": {"type": "disabled"}}'`
-> も実行され、このフィールドをサポートしない LLM プロバイダー向けに thinking-mode リクエストをオフにします。プロバイダーが thinking-mode を維持する必要がある場合は、その行を削除してください。
+<details>
+<summary>何をするか</summary>
+
+- `pull_request_target`（`opened`、`synchronize`、`reopened`）**および** `issue_comment` イベント（本文が
+  `/open-code-review` または `@open-code-review` で始まるもの）でトリガーします。後者はレビュアーが PR にコメントすることで OCR をオンデマンドで再実行できるようにします。（`pull_request` ではなく [`pull_request_target`](https://docs.github.com/en/actions/reference/security/securely-using-pull_request_target) を使うことで、fork から提出された PR でも secret を利用できます。OCR は diff を読むだけで、PR 内のコードは実行しません。）
+- `npm install -g @alibaba-group/open-code-review` で OCR をインストールし、`ocr config set` で設定を書き込み、ブランチ区間モードで中核コマンドを実行します。
+- JSON の外殻を解析し、GitHub Pull Request Review API を通じて各発見をインラインのレビューコメントとして貼り付けます。行情報を持たないコメントはサマリー本文にまとめられます。一括送信が失敗した場合は 1 件ずつの貼り付けにフォールバックし、統計をサマリーコメントに表示します。
+
+</details>
 
 ### アクションの入力
 
@@ -109,12 +76,15 @@ curl -o .github/workflows/ocr-review.yml \
 
 ### カスタマイズ
 
+<details>
+<summary>カスタマイズ</summary>
+
 以下はすべて、あなたがコピーしたばかりのワークフローファイル
 （`.github/workflows/ocr-review.yml`）への編集です。
 
 #### 背景コンテキスト
 
-`--background` は最も効果の大きい単一の引数です——[すべてのモードに適用されるヒント](../#tips-that-apply-to-every-pattern)を参照してください。PR タイトルを渡します（タイトルが `feat(auth): add OAuth2 support` のようなセマンティックな規約に従っている場合、より効果的です）。
+`--background` は最も効果の大きい単一の引数です——[すべてのモードに適用されるヒント](../../review/#context)を参照してください。PR タイトルを渡します（タイトルが `feat(auth): add OAuth2 support` のようなセマンティックな規約に従っている場合、より効果的です）。
 
 ```yaml
 - name: Run OCR review
@@ -268,6 +238,8 @@ SARIF は機械可読な形式なので、OCR は stdout 上の進捗行を抑�
 `--format sarif` に対応していません。レポートを生成するには、完全な
 review（または `ocr scan`）を実行してください。
 
+</details>
+
 ### トラブルシューティング
 
 | 症状 | 原因 / 修正 |
@@ -278,18 +250,11 @@ review（または `ocr scan`）を実行してください。
 
 > **注意。** `OCR_DEBUG` 環境変数は現在 OCR で**未実装**です——`OCR_DEBUG: "1"` を設定しても効果はありません。将来の対応に備えてここに記載しています。レポートと stderr はワークフローのアーティファクトから確認できます。ローカルで `ocr review` を実行することもできます。
 
-## GitLab CI
+## GitLab CI {#gitlab-ci}
 
 上流のパイプラインは
 [`examples/gitlab_ci/.gitlab-ci.yml`](https://github.com/alibaba/open-code-review/blob/main/examples/gitlab_ci/.gitlab-ci.yml)
 にあります。
-
-### 何をするか
-
-- `merge_requests` イベント（作成、更新、再オープンといったすべての MR イベント）でトリガーします。
-- `node:20` イメージで実行し、OCR をインストールし、`ocr config set` で設定し、MR diff モードで中核コマンドを実行します。
-- インラインの Python スクリプトで JSON の外殻を解析し、各発見を GitLab Discussion として（diff 上にインラインで）投稿します。MR の `versions` エンドポイントを使って正しい `base_sha` / `start_sha` /
-  `head_sha` を計算し、正確に位置決めします。インラインで投稿できないコメントは通常の MR note にフォールバックし、最後にサマリー note で締めくくります。
 
 ### インストール
 
@@ -316,7 +281,7 @@ include:
 |---|---|---|---|
 | `OCR_LLM_URL` | はい | いいえ | LLM API エンドポイント URL。 |
 | `OCR_LLM_AUTH_TOKEN` | はい | はい | API 認証 token。この CI 変数は `ocr config set llm.auth_token` に渡されます。（OCR の直接の環境変数は `OCR_LLM_TOKEN` であり、`OCR_LLM_AUTH_TOKEN` ではありません。） |
-| `OCR_LLM_MODEL` | いいえ | いいえ | モデル名。デフォルトはありません——明示的に設定する必要があります。 |
+| `OCR_LLM_MODEL` | はい | いいえ | モデル名。デフォルトはありません——明示的に設定する必要があります。 |
 | `GITLAB_API_TOKEN` | いいえ | はい | `api` scope を持つ project / personal / group access token。オプションです——欠落時は組み込みの `CI_JOB_TOKEN` にフォールバックします（fork MR など）。信頼性のためには専用の `GITLAB_API_TOKEN` を推奨します。 |
 
 > GitLab は 8 文字未満の変数を拒否するため、パイプライン内で `llm.use_anthropic` は
@@ -329,7 +294,20 @@ include:
 > **手軽な bot 命名のヒント。** Project Access Token と Group Access Token では、
 > token の**名前**が MR ディスカッションの横に表示されます。token を `OpenCodeReview Bot` と命名すれば、追加設定なしでレビューディスカッションにブランド名を付けられます——[サービスアカウント名義で投稿する](#post-under-a-service-account-identity)に記載のより永続的なサービスアカウント設定が不要なときに便利です。
 
+<details>
+<summary>何をするか</summary>
+
+- `merge_requests` イベント（作成、更新、再オープンといったすべての MR イベント）でトリガーします。
+- `node:24.22.1-trixie` イメージで実行し、OCR をインストールし、`ocr config set` で設定し、MR diff モードで中核コマンドを実行します。
+- インラインの Python スクリプトで JSON の外殻を解析し、各発見を GitLab Discussion として（diff 上にインラインで）投稿します。MR の `versions` エンドポイントを使って正しい `base_sha` / `start_sha` /
+  `head_sha` を計算し、正確に位置決めします。インラインで投稿できないコメントは通常の MR note にフォールバックし、最後にサマリー note で締めくくります。
+
+</details>
+
 ### カスタマイズ
+
+<details>
+<summary>カスタマイズ</summary>
 
 以下はすべて、あなたがコピーしたばかりの `.gitlab-ci.yml` への編集です。
 
@@ -408,7 +386,7 @@ wrapper はレビューが失敗した場合はその終了コードを、成功
 
 コードの変更は不要です。貼り付けスクリプトは `CI_SERVER_URL`（GitLab が各 runner で自動的に設定します）を読むため、そのままで自分のインスタンスと通信できます。`GITLAB_API_TOKEN` が `gitlab.com` ではなく、あなたのセルフホストインスタンスによって発行されていることだけ確認してください。
 
-#### サービスアカウント名義で投稿する
+#### サービスアカウント名義で投稿する {#post-under-a-service-account-identity}
 
 デフォルトではレビューディスカッションは `GITLAB_API_TOKEN` が属するユーザー名で表示されます。プロジェクトレベルのサービスアカウントに切り替えると、`OpenCodeReview Bot` のようなカスタムブランドの bot 名義が得られます。
 
@@ -421,6 +399,8 @@ wrapper はレビューが失敗した場合はその終了コードを、成功
 4. *Settings → CI/CD → Variables* で **token の値を置き換え**ます——既存の `GITLAB_API_TOKEN` の値をサービスアカウントの token で置き換えます（変数名は変えません）。
 
 ディスカッションは、最初に token を作成したユーザー名ではなく、サービスアカウント名で投稿されるようになります。
+
+</details>
 
 ### トラブルシューティング
 
@@ -440,7 +420,36 @@ script:
   - cat /tmp/ocr-stderr.log
 ```
 
+## CI/CD 統合の仕組み
+
+<details>
+<summary>CI/CD 統合の仕組み</summary>
+
+本ページの各レシピは同じパターンに従います——以下の GitHub Actions と GitLab CI のセクションは、その具体的な実装に過ぎません。
+
+1. **PR / MR イベントでトリガー。** 新しい pull request、更新された merge request、または手動の
+   `/open-code-review` コメントがジョブをトリガーします。
+2. **runner に `ocr` をインストール**します。通常は
+   `npm install -g @alibaba-group/open-code-review` です。runner は一時的なため、これは実行のたびに発生します。
+3. **CI secret から `ocr config set` 経由で LLM を設定**します（エンドポイント、token、model）。フォールバックできる永続的な `~/.opencodereview` はありません。
+4. **区間モードでレビューを実行**し、機械可読な出力を得ることで、stdout がクリーンな JSON の外殻になるようにします。
+
+   ```bash
+   ocr review \
+     --from "origin/<base-branch>" \
+     --to "origin/<head-branch>" \
+     --format json \
+     --audience agent
+   ```
+
+   `--format json` は解析可能なペイロードを提供し、`--audience agent` は進捗行を抑制します。各レシピが消費する外殻は [JSON 出力](../cli-reference/#json)を参照してください。
+5. **JSON を解析**し、`comments[]` を反復処理します。
+6. **プロバイダーの review API を通じてコメントを PR / MR に貼り戻します。** 有効な行情報を持たない項目（ファイルレベルの発見）はインラインで貼り付けるのではなくサマリーの注記にまとめられます。インラインの一括 API がリクエストを拒否した場合、貼り付け手順も通常のサマリーコメントにフォールバックします。
+
+常に 2 種類の認証情報が関わります。OCR が発見を生成するために使う **LLM 認証情報**と、貼り付け手順がコメントを貼り戻すために使う **PR/MR 書き込み token** です。GitHub のレシピは `GITHUB_TOKEN` を通じて後者を自動的に提供します。GitLab では `GITLAB_API_TOKEN` を明示的に設定することを推奨しますが、fork MR に対しては組み込みの `CI_JOB_TOKEN` にフォールバックします（これは `/discussions` を通じてディスカッションを開始できます）——信頼性のためには専用の token の使用を推奨します。
+
+</details>
+
 ## 関連項目
 
-- [CLI リファレンス](../cli-reference/#json)——2 つのパイプラインが消費する JSON の構造。ゼロから CI スクリプトを書くときに役立ちます。
-- [設定](../../configuration/)——OCR が受け付けるすべての環境変数と config key。
+[CLI リファレンス](../cli-reference/) · [モデル設定](../configuration/) · [詳細設定](../advanced-configuration/)

@@ -299,10 +299,7 @@ func TestWhyExcluded_UserIncludePattern(t *testing.T) {
 		{
 			name: "non-included file with valid extension still reviewed (additive semantics)",
 			diff: model.Diff{
-				// Was vendor/baz.go, chosen only as a path outside the include
-				// patterns that nothing else excluded. #1494 added **/vendor/**
-				// to the default list, so it needs a path that is still only
-				// non-included and not excluded on any other ground.
+				// Miss the include patterns without triggering a default exclusion.
 				NewPath: "cmd/baz.go",
 			},
 			// .go is a supported extension and cmd/baz.go does not hit

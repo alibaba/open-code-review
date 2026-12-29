@@ -3,15 +3,8 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 alibaba/open-code-review Contributors
 
-# Verify that every external action referenced by the published composite
-# action (action.yml) and by this repository's own workflows is pinned to a
-# full 40-hex commit SHA with a trailing "# vX.Y.Z" version comment. A
-# floating tag inside action.yml silently undermines consumers who SHA-pin
-# alibaba/open-code-review itself: the outer pin freezes this repository,
-# but a moved inner tag still changes what actually runs (see issue #816).
-# Workflows are held to the same rule because several carry credentials —
-# release.yml alone holds the npm token and the attestation id-token, so a
-# moved upstream tag there has credential blast radius (see issue #841).
+# Pin nested actions because a consumer's SHA pin cannot freeze upstream
+# tags. The same rule applies to all repository workflows.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."

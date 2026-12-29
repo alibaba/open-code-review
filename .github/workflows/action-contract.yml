@@ -17,11 +17,10 @@ on:
       - 'scripts/version.js'
       - 'scripts/github-actions/**'
       - 'examples/github_actions/README.md'
-      - '.github/workflows/action-contract.yml'
-      - '.github/workflows/pr-commit-policy.yml'
-      - '.github/workflows/release.yml'
+      - '.github/workflows/**'
   pull_request:
     branches: [main]
+    types: [opened, synchronize, reopened, closed]
     paths:
       - 'action.yml'
       - 'bin/ocr.js'
@@ -31,19 +30,18 @@ on:
       - 'scripts/version.js'
       - 'scripts/github-actions/**'
       - 'examples/github_actions/README.md'
-      - '.github/workflows/action-contract.yml'
-      - '.github/workflows/pr-commit-policy.yml'
-      - '.github/workflows/release.yml'
+      - '.github/workflows/**'
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
   action-contract:
+    if: github.event.action != 'closed'
     runs-on: self-hosted
     timeout-minutes: 10
     # The pinned Node image is Debian-based, so /bin/bash and npm are

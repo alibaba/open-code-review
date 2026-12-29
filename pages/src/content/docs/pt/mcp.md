@@ -1,37 +1,38 @@
 ---
 title: Servidores MCP
-sidebar:
-  order: 10
 ---
 
-O OCR pode atuar como **cliente do Model Context Protocol (MCP)**. Você o aponta para
-um ou mais servidores MCP externos, e as ferramentas que esses servidores expõem
+O OCR pode atuar como **cliente do Model Context Protocol (MCP)** ao revisar um commit
+ou um intervalo de commits. As ferramentas dos servidores MCP configurados
 ficam disponíveis para o agente de revisão, lado a lado com as
 [ferramentas nativas](../tools/), como `file_read` e `code_search`.
 
+Por padrão, `ocr review` revisa um snapshot do espaço de trabalho. Como não há garantia de que
+as ferramentas externas leiam esse mesmo snapshot, o OCR não inicia servidores MCP locais,
+não executa seus comandos `setup` nem se conecta a servidores MCP remotos. `ocr scan` também não usa MCP.
+
+Se precisar de MCP, use `ocr review --commit HEAD` para revisar apenas o commit atual ou
+`ocr review --from main --to HEAD` para revisar as mudanças até `HEAD` desde o ponto de divergência com `main`.
+Nos dois casos, o alvo da revisão muda: as alterações que ainda não fazem parte de um commit ficam de fora.
+
 O MCP amplia o agente dedicado com contexto de negócio externo; ele não pode
-substituir os nomes nem as definições das ferramentas nativas. Hoje ele está ligado ao
-`ocr review`, e não ao `ocr scan`. Os resultados de benchmark valem para a configuração
+substituir os nomes nem as definições das ferramentas nativas. Os resultados de benchmark valem para a configuração
 de agente testada, e não para combinações arbitrárias de servidores MCP.
 
 Prefira ferramentas de contexto somente leitura e uma lista de permissões `tools` mínima. O OCR não
 impõe comportamento somente leitura às ferramentas MCP; revise as permissões e o acesso a dados
 de cada servidor antes de ativá-lo.
 
-## Quando usar {#when-to-use-it}
+## Teste um servidor local confiável {#example}
 
-Recorra a um servidor MCP quando o revisor se beneficiar de contexto que
-fica fora do diff:
+Substitua o caminho e o nome da ferramenta pelos do servidor instalado. Revise o último commit e remova a configuração de teste.
 
-- **Consulta de issues / tickets**: deixe o agente buscar a issue do Jira / GitHub
-  vinculada para verificar se a alteração atende ao requisito descrito.
-- **Documentação / base de conhecimento**: traga a documentação interna de APIs ou os padrões de código
-  para que os comentários citem as regras reais da casa.
-- **Análise personalizada**: exponha um linter, um validador de esquema ou um
-  verificador de dependências como uma ferramenta que o revisor pode chamar quando precisar.
-
-Se você só precisa ler o repositório, as ferramentas nativas já
-cobrem isso: o MCP serve para ir além do checkout.
+```bash
+ocr config set mcp_servers.demo.command /path/to/docs-server
+ocr config set mcp_servers.demo.tools '["search_docs"]'
+ocr review --commit HEAD
+ocr config unset mcp_servers.demo
+```
 
 ## Configuração {#configuration}
 
@@ -72,13 +73,13 @@ ocr config set mcp_servers.search.url https://mcp.example.com/mcp
 ocr config set mcp_servers.search.tools '["search", "fetch"]'
 ```
 
-Estes comandos salvam a conexão na sua configuração de usuário. Na próxima
-revisão, o OCR se conecta e disponibiliza `search` e `fetch` para o
-agente, ao lado das ferramentas nativas. A lista de permissões de ferramentas deixa
+Estes comandos apenas salvam as configurações do servidor, sem se conectar a ele.
+Quando o OCR se conecta durante a revisão de um commit ou de um intervalo de commits,
+o agente passa a ter acesso a `search` e `fetch`. A lista de permissões de ferramentas deixa
 fora da revisão quaisquer outras ferramentas que o servidor ofereça. Os demais
 servidores configurados e as suas configurações de revisão não mudam.
 
-Depois de configuradas, o agente pode chamar essas ferramentas durante as revisões sem
+Após a conexão, o agente pode chamar essas ferramentas durante a revisão sem
 pedir permissão a cada chamada. Os argumentos das ferramentas (consultas de pesquisa, URLs solicitadas
 e qualquer contexto que o agente inclua) saem da sua máquina e chegam a quem
 opera o endpoint. Como esta é uma configuração de usuário, ela vale para
@@ -133,8 +134,8 @@ ferramentas dessa forma.
 
 ## O comando `setup` {#the-setup-command}
 
-O `setup` roda uma vez, antes de o subprocesso do servidor iniciar, a partir da
-raiz do repositório. Use-o para instalar ou compilar o servidor sob demanda:
+Na revisão de um commit ou de um intervalo de commits, o OCR executa `setup` uma vez
+na raiz do repositório antes de iniciar o servidor local. Use-o para instalar ou compilar o servidor sob demanda:
 
 ```json
 "setup": "npm install -g @acme/docs-mcp-server"
@@ -149,6 +150,7 @@ a revisão.
 Todos os diagnósticos de MCP vão para o **stderr**, com o prefixo `[ocr]`, para nunca
 poluírem a saída `--format json` no stdout:
 
+- `MCP tools are unavailable for workspace snapshots`: o MCP está configurado, mas não é usado na revisão do espaço de trabalho. Não é uma falha de conexão.
 - `Running setup for MCP server "x": …`: o comando de setup está em execução.
 - `failed to start MCP server "x": …`: o subprocesso não se conectou
   dentro do tempo limite de inicialização de 30 segundos, ou o `command` não está no `PATH`.

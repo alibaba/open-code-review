@@ -206,6 +206,10 @@ func TestFindDiff(t *testing.T) {
 	if d := a.findDiff("nonexist.go"); d != nil {
 		t.Error("findDiff should return nil for missing path")
 	}
+	a.diffs = append(a.diffs, model.Diff{NewPath: "old_b.go", IsNew: true})
+	if d := a.findDiff("old_b.go"); d == nil || !d.IsNew {
+		t.Error("rename alias shadowed a current review target")
+	}
 }
 
 func TestExecuteReviewFilter_NoFilterTask(t *testing.T) {
@@ -271,6 +275,45 @@ func (c *filterRequestCaptureClient) CompletionsWithCtx(_ context.Context, req l
 		Choices: []llm.Choice{{Message: llm.ResponseMessage{Content: &content}}},
 		Model:   "fake",
 	}, nil
+}
+
+func TestGroupPlanAndFilterPreserveDiffLiterals(test *testing.T) {
+	group := FileGroup{Label: "a.go", Diffs: []model.Diff{{
+		NewPath: "a.go",
+		Diff:    `+const text = "{{requirement_background}}|{{plan_tools}}|{{comments}}"`,
+	}}}
+	diffs := buildConcatenatedDiffs(group.Diffs)
+	comment := model.LlmComment{Path: "a.go", Content: "review note"}
+	collector := tool.NewCommentCollector()
+	collector.Add(comment)
+	client := &filterRequestCaptureClient{}
+	reviewer := New(Args{
+		LLMClient:        client,
+		Session:          session.New(test.TempDir(), "main", "test", session.SessionOptions{ReviewMode: "diff"}),
+		CommentCollector: collector,
+		Background:       "context",
+		Template: template.Template{
+			PlanTask: &template.LlmConversation{
+				Messages: []template.ChatMessage{{Role: "user", Content: "{{diffs}}\n{{requirement_background}}"}},
+			},
+			ReviewFilterTask: &template.LlmConversation{
+				Messages: []template.ChatMessage{{Role: "user", Content: "{{diff}}\n{{comments}}"}},
+			},
+		},
+	})
+	if _, err := reviewer.executeGroupPlanPhase(context.Background(), group, diffs, "", ""); err != nil {
+		test.Fatal(err)
+	}
+	if got, want := client.request.Messages[0].ExtractText(), diffs+"\ncontext"; got != want {
+		test.Errorf("plan message = %q, want %q", got, want)
+	}
+	approved := "[]"
+	client.response = &llm.ChatResponse{Choices: []llm.Choice{{Message: llm.ResponseMessage{Content: &approved}}}}
+	reviewer.executeGroupReviewFilter(context.Background(), group, nil)
+	want := diffs + "\n" + buildGroupFilterCommentsJSON([]model.LlmComment{comment})
+	if got := client.request.Messages[0].ExtractText(); got != want {
+		test.Errorf("filter message = %q, want %q", got, want)
+	}
 }
 
 func TestExecuteReviewFilter_OmitsToolChoiceAndFailsOpenWithoutToolCall(t *testing.T) {

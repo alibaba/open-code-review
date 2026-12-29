@@ -1,12 +1,12 @@
 ---
 title: Reviewing against requirements
-sidebar:
-  order: 8
 ---
 
-Give OCR the acceptance criteria for a change so it reviews business behavior
-alongside code defects. The recommended workflow keeps the requirements in a
-local Markdown file and passes it with `--background-file`.
+For a single review, describe the expected behavior inline or pass a short requirements file. For conventions that apply to every change, use project rules.
+
+```bash
+ocr review --background "Reject orders with an empty cart."
+```
 
 ## Requirements file for a change
 
@@ -49,12 +49,7 @@ the actual criteria, and verify findings against the specification and tests.
 
 ## Limitations
 
-OCR takes requirements as context for a single review. It currently has no
-dedicated way to associate reference documents with a module or directory
-independently of review rules: path rules select which rule text applies to
-matching files, so they are not a mechanism for attaching reference material.
-If the knowledge-base use case matures, dedicated support can be designed
-separately.
+A background file supplies context for this run only. OCR does not automatically attach it to future changes in the same directory.
 
 ## See Also
 

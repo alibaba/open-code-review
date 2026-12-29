@@ -224,7 +224,7 @@ func TestCloneProviderEntry_WithExtraBody(t *testing.T) {
 		t.Errorf("APIKeyCmd not copied: got %q, want %q", clone.APIKeyCmd, orig.APIKeyCmd)
 	}
 	if len(clone.Models) != 2 || clone.Models[0] != "gpt-4" {
-		t.Errorf("Models not cloned: %v", clone.Models)
+		t.Fatalf("Models not cloned: %v", clone.Models)
 	}
 	if clone.ExtraBody == nil {
 		t.Fatal("ExtraBody should not be nil")
@@ -238,8 +238,8 @@ func TestCloneProviderEntry_WithExtraBody(t *testing.T) {
 		t.Error("modifying clone should not affect original ExtraBody")
 	}
 
-	clone.Models = append(clone.Models, "gpt-5")
-	if len(orig.Models) != 2 {
+	clone.Models[0] = "gpt-5"
+	if orig.Models[0] != "gpt-4" {
 		t.Error("modifying clone should not affect original Models")
 	}
 
@@ -291,6 +291,7 @@ func TestCloneProviderEntry_CopiesEveryField(t *testing.T) {
 		AuthHeader:   "Authorization",
 		TimeoutSec:   45,
 		RetryCodes:   []int{403},
+		MaxRetries:   new(1),
 		ExtraBody:    map[string]any{"temperature": 0.7},
 		ExtraHeaders: map[string]string{"X-Trace": "on"},
 		AWSRegion:    "us-west-2",
@@ -319,6 +320,7 @@ func TestCloneProviderEntry_TimeoutAndRetryCodes(t *testing.T) {
 		URL:          "http://localhost",
 		TimeoutSec:   30,
 		RetryCodes:   []int{403, 400},
+		MaxRetries:   new(0),
 		ExtraHeaders: map[string]string{"X-Custom": "val", "X-Other": "val2"},
 	}
 	clone := cloneProviderEntry(orig)
@@ -327,15 +329,22 @@ func TestCloneProviderEntry_TimeoutAndRetryCodes(t *testing.T) {
 		t.Errorf("TimeoutSec = %d, want 30", clone.TimeoutSec)
 	}
 	if len(clone.RetryCodes) != 2 || clone.RetryCodes[0] != 403 || clone.RetryCodes[1] != 400 {
-		t.Errorf("RetryCodes = %v, want [403 400]", clone.RetryCodes)
+		t.Fatalf("RetryCodes = %v, want [403 400]", clone.RetryCodes)
 	}
 	if clone.ExtraHeaders["X-Custom"] != "val" || clone.ExtraHeaders["X-Other"] != "val2" {
 		t.Errorf("ExtraHeaders = %v, want map with X-Custom and X-Other", clone.ExtraHeaders)
 	}
 
-	clone.RetryCodes = append(clone.RetryCodes, 401)
-	if len(orig.RetryCodes) != 2 {
+	clone.RetryCodes[0] = 401
+	if orig.RetryCodes[0] != 403 {
 		t.Error("modifying clone should not affect original RetryCodes")
+	}
+	if clone.MaxRetries == nil || *clone.MaxRetries != 0 {
+		t.Fatal("clone lost explicit zero retries")
+	}
+	*clone.MaxRetries = 1
+	if *orig.MaxRetries != 0 {
+		t.Error("modifying clone should not affect original MaxRetries")
 	}
 
 	clone.ExtraHeaders["X-New"] = "new"

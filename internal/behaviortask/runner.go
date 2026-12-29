@@ -4,6 +4,7 @@
 package behaviortask
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -23,6 +24,8 @@ import (
 	"github.com/alibaba/open-code-review/internal/llmloop"
 	"github.com/alibaba/open-code-review/internal/pathutil"
 	"github.com/alibaba/open-code-review/internal/session"
+	"github.com/alibaba/open-code-review/internal/telemetry"
+	"github.com/alibaba/open-code-review/internal/tool"
 	"github.com/google/jsonschema-go/jsonschema"
 )
 
@@ -241,6 +244,7 @@ func (runner *Runner) Run(ctx context.Context) (Result, error) {
 	}
 	runner.started = true
 	runner.mu.Unlock()
+	ctx = telemetry.WithTaskType(ctx, telemetry.TaskTypeAnalysis)
 	messages, err := runner.messages()
 	var outcome llmloop.RunResult
 	if err == nil {
@@ -258,7 +262,8 @@ func (runner *Runner) Run(ctx context.Context) (Result, error) {
 	for _, observation := range runner.store.items {
 		ids = append(ids, observation.ID)
 		if observation.Truncated {
-			runner.loop.RecordWarning("observation_truncated", observation.ID, observation.Continuation)
+			message := cmp.Or(observation.Continuation, observation.ToolName+" output was truncated.")
+			runner.loop.RecordWarning("observation_truncated", observation.ID, message)
 		}
 	}
 	result := Result{SchemaVersion: SchemaVersion, Comparison: runner.code.comparison, Scope: runner.code.scope, Analysis: runner.analysis,
@@ -331,14 +336,24 @@ func (runner *Runner) executeTool(ctx context.Context, taskKey string, call llm.
 	name := call.Function.Name
 	number := runner.loop.RecordToolCall(name)
 	before := len(runner.store.items)
+	ctx, span := telemetry.StartToolSpan(ctx, name)
+	var failure error
+	defer func() {
+		elapsed := time.Since(started)
+		telemetry.RecordToolResult(span, name, elapsed.Milliseconds(), failure)
+		span.End()
+		telemetry.RecordToolCall(ctx, name, elapsed, failure == nil)
+	}()
 	outcome, err := runner.dispatch(ctx, name, call.Function.Arguments)
 	if err != nil {
 		outcome.Content = "Error: " + err.Error()
-		runner.loop.RecordToolFailure(number, name, taskKey, "analysis tool request failed", record, "", time.Since(started))
+		failure = errors.New("analysis tool request failed")
+		runner.loop.RecordToolFailure(number, name, taskKey, failure.Error(), record, "", time.Since(started))
 	} else if len(runner.store.items) > before {
 		observation := runner.store.items[before]
 		if observation.ErrorClass != "" {
-			runner.loop.RecordToolFailure(number, name, taskKey, observation.ID+": "+observation.ErrorClass, record, "", time.Since(started))
+			failure = errors.New(observation.ID + ": " + observation.ErrorClass)
+			runner.loop.RecordToolFailure(number, name, taskKey, failure.Error(), record, "", time.Since(started))
 			return outcome
 		}
 	}
@@ -369,6 +384,21 @@ func (runner *Runner) dispatch(ctx context.Context, name, raw string) (llmloop.T
 	for key := range args {
 		if _, exists := schema.Schema().Properties[key]; !exists {
 			return llmloop.ToolOutcome{}, fmt.Errorf("unknown tool argument %q", key)
+		}
+	}
+	if pattern, ok := args["file_patterns"].(string); name == "code_search" && ok {
+		args["file_patterns"] = []any{pattern}
+	}
+	if name == "file_read" {
+		for _, field := range []string{"start_line", "end_line"} {
+			if args[field] == nil {
+				continue
+			}
+			line, err := tool.ParseFileReadLine(field, args[field])
+			if err != nil {
+				return llmloop.ToolOutcome{}, err
+			}
+			args[field] = line
 		}
 	}
 	if err := schema.Validate(args); err != nil {

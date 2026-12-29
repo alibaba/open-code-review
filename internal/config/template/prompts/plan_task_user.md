@@ -1,7 +1,7 @@
 Other files changed in this update (not in this review group):
 <other_changed_files>
 {{change_files}}
-</other_changed_files>
+</other_changed_files>{{related_changes}}
 
 {{diffs}}
 

@@ -1,10 +1,12 @@
 ---
 title: Gereksinimlere göre inceleme
-sidebar:
-  order: 8
 ---
 
-Bir değişikliğin kabul ölçütlerini OCR'ye vererek kod hatalarının yanı sıra uygulamanın iş gereksinimlerini karşılayıp karşılamadığını da inceletebilirsiniz. Önerilen yöntem, gereksinimleri yerel bir Markdown dosyasına yazıp `--background-file` ile iletmektir.
+Beklenen davranışı bu incelemeye özel olarak kısa bir açıklama veya gereksinim dosyasıyla belirtin. Kalıcı tercihler için proje kurallarını kullanın.
+
+```bash
+ocr review --background "Reject orders with an empty cart."
+```
 
 ## Bir değişiklik için gereksinim dosyası {#requirements-file-for-a-change}
 
@@ -37,7 +39,7 @@ ocr review --from main --to HEAD --background-file docs/requirements/checkout.md
 
 ## Sınırlamalar {#limitations}
 
-OCR, gereksinimleri tek bir inceleme için bağlam olarak kullanır. Şu anda başvuru belgelerini inceleme kurallarından bağımsız olarak bir modül veya dizinle ilişkilendirmenin özel bir yolu yoktur. Yol kuralları, eşleşen dosyalara hangi kural metninin uygulanacağını seçer; başvuru belgesi eklemek için kullanılmaz. Bilgi tabanıyla ilgili kullanım senaryosu olgunlaşırsa buna yönelik destek ayrıca tasarlanabilir.
+Gereksinim dosyası yalnızca bu incelemede kullanılır. Aynı dizindeki sonraki değişikliklere otomatik eklenmez.
 
 ## Ayrıca bakınız {#see-also}
 

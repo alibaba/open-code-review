@@ -3,6 +3,7 @@
 
 import React, { Suspense, useState, useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
+import { quickStartHref } from '../routes';
 import { useTranslation } from '../i18n';
 import { useResponsive } from '../hooks/useResponsive';
 import { useCopyToast } from '../hooks/useCopyToast';
@@ -104,8 +105,9 @@ const terminalLines = [
     content: (
       <span>
         <span style={{ color: TC.brand }}>[ocr]</span>
-        <span style={{ color: TC.text }}> Plan completed for </span>
-        <span style={{ color: TC.path }}>internal/auth/login.go</span>
+        <span style={{ color: TC.success }}> ✔ </span>
+        <span style={{ color: TC.cmd }}>code_comment</span>
+        <span style={{ color: TC.dim }}> (1ms)</span>
       </span>
     ),
   },
@@ -149,7 +151,7 @@ const SECONDARY_CHANNELS = INSTALL_CHANNELS.filter((ch) => !ch.primary);
 const AGENT_INSTALL_COMMAND = 'npx skills add alibaba/open-code-review';
 
 function installControlClass(highlighted: boolean) {
-  const base = 'inline-flex cursor-pointer items-center gap-1.5 border-b-2 px-[9px] py-1.5 text-[13px] leading-normal transition-colors duration-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white';
+  const base = 'inline-flex cursor-pointer items-center gap-1.5 border-b-2 px-[7px] sm:px-[9px] py-1.5 text-[13px] leading-normal transition-colors duration-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white';
   return `${base} ${highlighted ? 'border-white/80 bg-white/10 font-semibold text-white' : 'border-transparent bg-transparent font-medium text-white/[0.45]'}`;
 }
 
@@ -353,7 +355,7 @@ const HeroSection: React.FC = () => {
 
           {/* Install channels — tab switcher */}
           <div style={{ width: '100%', maxWidth: 520 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 0, marginBottom: 8 }}>
+            <div className="relative mb-2 flex flex-wrap items-center gap-y-1.5">
               {PRIMARY_CHANNELS.map((ch) => {
                 const isActive = ch.key === activeChannelKey;
                 return (
@@ -373,7 +375,7 @@ const HeroSection: React.FC = () => {
 
               {/* Overflow channels live behind a "More" trigger so the row stops
                   growing each time a new channel is added. */}
-              <div ref={menuRef} style={{ position: 'relative' }}>
+              <div ref={menuRef} style={{ position: isMobile ? 'static' : 'relative' }}>
                 <button
                   type="button"
                   aria-expanded={menuOpen}
@@ -398,7 +400,7 @@ const HeroSection: React.FC = () => {
                     style={{
                       position: 'absolute',
                       top: '100%',
-                      left: 0,
+                      ...(isMobile ? { right: 0, maxWidth: '100%' } : { left: 0 }),
                       marginTop: 8,
                       background: 'rgba(26,26,26,0.92)',
                       backdropFilter: 'blur(12px)',
@@ -453,7 +455,7 @@ const HeroSection: React.FC = () => {
                         color: 'rgba(255,255,255,0.6)',
                         fontSize: 13,
                         textDecoration: 'none',
-                        whiteSpace: 'nowrap',
+                        whiteSpace: isMobile ? 'normal' : 'nowrap',
                       }}
                     >
                       <span>{t('hero.allInstallOptions')}</span>
@@ -462,13 +464,16 @@ const HeroSection: React.FC = () => {
                   </div>
                 )}
               </div>
+              <Link to={quickStartHref('cli')} className="ml-auto shrink-0 text-[13px] text-white/70 hover:text-white">
+                CLI <span aria-hidden="true">→</span>
+              </Link>
             </div>
             <InstallCommand command={activeChannel.cmd} onCopy={handleCopy} />
           </div>
 
           <section aria-labelledby="hero-connect-agent" className="w-full max-w-[520px]">
             <h2 id="hero-connect-agent" className="mb-2 flex">
-              <Link to="/docs/agent-skill" className={installControlClass(true)}>
+              <Link to={quickStartHref('agent')} className={installControlClass(true)}>
                 <img src={brandIcon} alt="" className="h-3.5 w-3.5 shrink-0 object-cover object-left" />
                 {t('hero.connectAgent')}
               </Link>

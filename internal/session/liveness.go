@@ -49,7 +49,11 @@ func ReadWithLiveness(path string, read func(io.Reader) (ended bool, err error))
 		return false, false, fmt.Errorf("open session %q: %w", path, err)
 	}
 	defer file.Close()
-	held, probeErr := sessionLockHeld(path)
+	return readWithLiveness(file, read)
+}
+
+func readWithLiveness(file *os.File, read func(io.Reader) (bool, error)) (running, aborted bool, err error) {
+	held, probeErr := sessionLockHeld(file.Name())
 	ended, err := read(file)
 	if err != nil || ended {
 		return false, false, err

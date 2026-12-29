@@ -32,7 +32,7 @@ Analyze the review target (commits, branch, or changes) to extract concise busin
 
 **GitHub PR mode:** A bare positive number (e.g. `42`) selects a PR in the GitHub CLI's default repository for this checkout, which can be upstream of a fork. The `pr` prefix is optional. For a PR number or GitHub PR URL, run `python3 "$SKILL_DIR/scripts/review_pr.py" <id-or-url>` once, resolving `SKILL_DIR` from this installed skill. Forward an explicit `--repo OWNER/REPO` or `--background`. Read the printed `run.json` and its result file; report the resolved PR URL, reviewed revisions, freshness, and artifact path with Step 3. On failure report the failed step, not a fallback branch review. Only PR mode needs Python 3 and authenticated `gh`.
 
-The GitHub PR helper requires `OCR_HOME` to be unset or empty. For custom or mounted storage, run the native `ocr review` command directly.
+The GitHub PR helper requires `OCR_HOME` to be unset or empty. If it refuses a PR request for this reason, report that and stop; do not substitute a direct `ocr review`, which without revision flags reviews the workspace. The user can choose to rerun the helper with `OCR_HOME` unset, which uses the configuration in `~/.opencodereview`. For local changes or explicit revisions, `ocr review` supports custom storage.
 
 PR mode uses built-in and user review rules, not rules from the PR. It stops if MCP servers are configured or the PR changes Git filtering metadata; do not bypass a policy stop.
 
@@ -71,7 +71,9 @@ ocr review --audience agent --analysis --format json --background "business cont
 
 Omit `--analysis` for `--preview`, `--resume`, or `--format sarif`, and when the user explicitly asks to skip analysis. An explicit `--format text` still supports Analysis. If the caller explicitly requests an incompatible combination, explain the conflict instead of changing their target or format. Preserve their repository, revisions, background, and output path.
 
-In workspace mode, Review and Analysis read the same snapshot taken at startup, not later edits. External MCP tools are not started for snapshot reads. If the CLI cannot capture the snapshot on a fresh run, it continues Review on the live workspace and reports an Analysis diagnostic. Report that result; do not launch a second review.
+Workspace Review always uses a snapshot taken at startup; `--analysis` adds a task reading the same capture. Later edits are not included. External MCP tools are not started. If capture fails, report the error: neither task runs, and there is no live-read fallback.
+
+Report files excluded with `snapshot_size_limit` as not captured, not missing or reviewed. An oversized untracked `.gitattributes` stops capture rather than changing how Git interprets other files. Project rules and their validated references are frozen separately at startup; Git-ignored rule inputs are not reviewable code.
 
 **Output mode:**
 
@@ -178,6 +180,7 @@ Beyond the common flags above, `ocr review` exposes a few groups of controls. Ru
 - `--max-tokens <n>` — per-group prompt ceiling; defaults to the configured value or the template default (`200000`).
 - `--max-tokens-budget <n>` — cap total input + output tokens for Review. Checked before every LLM round: a group already over budget gets one final round to submit findings, no further groups are dispatched, partial results are still published, and skipped files are reported as `failed(budget)`.
 - `--analysis-max-tokens-budget <n>` — separate soft token limit for Analysis only (default `0`, unlimited). Its usage is reported in `analysis_meta.usage`, not the Review summary.
+- `--plan` — allow review planning for this run only. Planning is off by default. OCR decides whether each group needs a plan.
 - `--no-filter` — keep all review comments and skip the LLM post-filtering call.
 
 ## Gotchas
@@ -186,11 +189,10 @@ Beyond the common flags above, `ocr review` exposes a few groups of controls. Ru
 - **Working directory matters** — `ocr review` operates on the Git repo at the current directory. Use `--repo /path/to/repo` to run from elsewhere.
 - **Untracked files are reviewed in workspace mode** — running bare `ocr review` includes staged, unstaged, *and* untracked changes. Stage selectively if you want narrower scope.
 - **Large diffs may hit token limits** — `MAX_TOKENS` sets the prompt budget (`200000` in the review template; `ocr scan` uses `58888`); conversation context is compressed to stay within this prompt budget. Model output is capped separately by `MAX_COMPLETION_TOKENS` (`16384`). A file whose diff alone exceeds ~80% of `MAX_TOKENS` is skipped before the LLM is called.
-- **Plan phase triggers on either of two thresholds** — a group runs an extra risk-analysis phase before main review when its largest changed file reaches `PLAN_MODE_LINE_THRESHOLD` (default `50`) **or** it holds 2+ files whose combined changed lines reach `PLAN_MODE_GROUP_LINE_THRESHOLD` (default `100`). This adds latency but improves quality.
 - **Don't pass `--audience human`** — it streams progress UI that pollutes output. Always use `--audience agent`.
 - **Comment language follows config** — the `language` config controls review comment language, defaults to `English`, and accepts any language name (for example `English` or `中文`).
 - **Avoid output truncation** — Large review runs produce verbose output. Never pipe command output to `tail` or `head` as it drops review comments from earlier sections. Use `--output <path>` and read it in full.
-- **Resume an interrupted review** — use `ocr review --resume <id>` without `--analysis`. Keep the original revision flags for a commit or range; omit them for a workspace. A workspace resume requires the same base and selected changes. If the parent used a snapshot, resume captures and validates a new one for Review only; it does not rerun Analysis or fall back to live reads. Find the session ID with `ocr session list`.
+- **Resume an interrupted review** — use `ocr review --resume <id>` without `--analysis`. Keep the original revision flags for a commit or range; omit them for a workspace. A workspace resume requires the same base and selected changes. Resume captures a new snapshot and verifies the parent input before reusing checkpoints, including for older live sessions. It does not rerun Analysis or fall back to live reads. Find the session ID with `ocr session list`.
 
 ## Validation
 

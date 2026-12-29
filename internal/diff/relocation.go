@@ -30,13 +30,14 @@ func BuildReLocationMessages(cm *model.LlmComment, d *model.Diff, task *template
 		return nil
 	}
 
+	replacer := strings.NewReplacer(
+		"{diff}", d.Diff,
+		"{existing_code}", cm.ExistingCode,
+		"{suggestion_content}", cm.Content,
+	)
 	messages := make([]llm.Message, 0, len(task.Messages))
 	for _, m := range task.Messages {
-		content := m.Content
-		content = strings.ReplaceAll(content, "{diff}", d.Diff)
-		content = strings.ReplaceAll(content, "{existing_code}", cm.ExistingCode)
-		content = strings.ReplaceAll(content, "{suggestion_content}", cm.Content)
-		messages = append(messages, llm.NewTextMessage(m.Role, content))
+		messages = append(messages, llm.NewTextMessage(m.Role, replacer.Replace(m.Content)))
 	}
 	return messages
 }

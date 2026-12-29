@@ -1,8 +1,8 @@
 # Coding agent plugins
 
 Open Code Review ships platform-specific integrations for Claude Code,
-GitHub Copilot CLI, Codex, Cursor, Google Antigravity, Kimi Code, OpenCode,
-and QCA Forward. Choose your platform below instead of adapting installation
+GitHub Copilot CLI, Codex, Cursor, Google Antigravity, Kimi Code, MiniMax Code,
+OpenCode, and QCA Forward. Choose your platform below instead of adapting installation
 instructions written for a different agent.
 
 All integrations require Git 2.41 or later. Install the `ocr` CLI first:
@@ -157,6 +157,31 @@ installation with `/plugins list`, `/plugins info open-code-review`,
 See the
 [Kimi Code plugin documentation](https://www.kimi.com/code/docs/en/kimi-code-cli/customization/plugins.html)
 for details.
+
+## MiniMax Code
+
+MiniMax Code (`mcode`) loads Agent Skills from `~/.minimax/skills`, or from
+`$MINIMAX_DATA_DIR/skills` when `MINIMAX_DATA_DIR` is set, and from
+`.minimax/skills` in the project. The
+[skills CLI](https://github.com/vercel-labs/skills) supports MiniMax Code as
+the `minimax-code` agent.
+
+Install the skills for your user:
+
+```bash
+npx skills add alibaba/open-code-review -a minimax-code -g
+```
+
+Or omit `-g` to install them into `.minimax/skills` in the current project.
+When `MINIMAX_DATA_DIR` is set, copy the skill folders from [`skills/`](../../skills/)
+into `$MINIMAX_DATA_DIR/skills` instead.
+Start `mcode` in the project you want to review and ask it to use the skill:
+
+- `open-code-review` runs the review with the model configured in OCR.
+- `open-code-review-delegate` uses the MiniMax Code session's model to review
+  changes and report findings. In
+  [delegation mode](https://open-codereview.ai/docs/delegate), the local `ocr`
+  CLI selects files and supplies the review rules.
 
 ## OpenCode
 

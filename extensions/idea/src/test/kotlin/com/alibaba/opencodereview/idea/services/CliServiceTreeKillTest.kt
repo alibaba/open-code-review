@@ -41,7 +41,6 @@ class CliServiceTreeKillTest {
             val cancellation = CliCancellation()
             val runner = thread { runCatching { service.runRaw(emptyList(), dir, {}, cancellation = cancellation) } }
 
-            // Wait for the grandchild to start.
             assertTrue(waitFor(pidFile::exists, 5_000), "The fake launcher did not write the grandchild PID in time")
             grandchildPid = pidFile.readText().trim().toLong()
             assertTrue(isAlive(grandchildPid), "The grandchild should be running")

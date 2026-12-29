@@ -17,7 +17,7 @@ flowchart TD
     B["<b>bootstrap</b><br/><span style='font-size:0.85em'>Resolve LLM endpoint (config → env → rc files)<br/>Load template, tool registry, system rules</span>"]
     C["<b>diff provider</b><br/><span style='font-size:0.85em'>git diff / ls-files / show — produce []model.Diff<br/>Modes: Workspace · Commit · Range</span>"]
     D["<b>filter & rules</b><br/><span style='font-size:0.85em'>6-gate filter (selection.go) — drop binaries, secret paths,<br/>excluded paths, unsupported extensions. Pick rule per file.</span>"]
-    D2["<b>semantic grouping</b><br/><span style='font-size:0.85em'>One LLM call over file metadata — bundle related<br/>files into groups (max 10 files each)</span>"]
+    D2["<b>Agrupamento semântico de arquivos</b><br/><span style='font-size:0.85em'>Agrupamento local com sugestões opcionais do LLM<br/>Até 10 arquivos por grupo</span>"]
     E["<b>subtask dispatch</b><br/><span style='font-size:0.85em'>For every group in parallel (concurrency=N):<br/>Plan phase (optional) → Main loop × rounds → Comments</span>"]
     F["<b>output writer</b><br/><span style='font-size:0.85em'>Synchronous line-resolution & review-filter; renders text<br/>or JSON depending on --format / --audience.</span>"]
 
@@ -104,28 +104,17 @@ o algoritmo completo.
 
 ## Agrupamento semântico de arquivos {#semantic-file-grouping}
 
-Os arquivos que passam pelo filtro **não** são revisados um de cada vez. Antes
-do despacho, `groupDiffs` (em
-[`grouping.go`](https://github.com/alibaba/open-code-review/blob/main/internal/agent/grouping.go))
-faz uma única chamada `GROUPING_TASK` ao LLM levando apenas os *metadados* dos arquivos
-(caminho, status (`ADDED` / `MODIFIED` / `DELETED` / `RENAMED`) e
-contagem de inserções/remoções), nunca o conteúdo do diff. O modelo retorna um array JSON
-de objetos `{label, files}`, e cada grupo é então revisado em uma única
-conversa compartilhada, para que o agente possa raciocinar sobre alterações relacionadas
-(handler + service + teste, ou uma renomeação e os pontos onde ela é chamada).
+`groupDiffs` envia um único arquivo diretamente para revisão. Com dois ou mais arquivos, o OCR usa os caminhos e o conteúdo do diff para identificar pares de implementação e teste, cabeçalhos e arquivos-fonte correspondentes, referências explícitas a arquivos e identificadores alterados em vários arquivos.
 
-Três salvaguardas mantêm os grupos razoáveis:
+Por padrão, o OCR agrupa dois ou três arquivos localmente. Se a soma das adições e exclusões for inferior a 200 linhas, normalmente os revisa juntos. A partir de 200 linhas, mantém juntos os arquivos fortemente relacionados e revisa os demais separadamente. Se houver quatro ou mais arquivos e o agrupamento for ambíguo, `GROUPING_TASK` pode enviar uma solicitação com a lista numerada completa e pistas opcionais sobre as alterações, sem os patches.
 
-| Salvaguarda | Efeito |
-|---|---|
-| `maxFilesPerGroup = 10` | Grupos grandes demais são divididos em blocos de 10 arquivos. |
-| Orçamento de tokens | Um grupo cujos diffs somados passam do limite do prompt é dividido de volta em grupos de um arquivo. |
-| Cobertura | Todo arquivo que o modelo não atribuiu ganha um grupo próprio de um arquivo. |
+O modelo chama `submit_review_groups` uma vez para sugerir conjuntos de arquivos relacionados. O OCR define os grupos finais localmente. Por exemplo, dois conjuntos podem incluir a mesma definição de API, cada um com um arquivo diferente que a utiliza. Cada par de arquivos conta apenas uma vez, mesmo que apareça em várias sugestões. Se a solicitação falhar, o OCR executa o mesmo algoritmo sem as sugestões do modelo.
 
-O agrupamento é uma otimização de melhor esforço, nunca uma exigência de correção: uma
-resposta com falha, vazia ou impossível de interpretar registra um aviso e volta ao
-despacho de um arquivo por grupo, exatamente o comportamento antigo. O agrupamento
-resultante também aparece na saída JSON.
+Quando o agrupamento é ambíguo, o OCR prioriza os pares de código-fonte e teste e de cabeçalho e implementação. Em seguida, considera referências diretas e possíveis relações entre declarações e chamadas alteradas. Para unir dois grupos, cada par formado por um arquivo de cada grupo deve ter evidência de uma relação direta ou aparecer na mesma sugestão. Dois consumidores da mesma API não precisam ser revisados juntos.
+
+Se o número de linhas alteradas em cada grupo atingir `GROUPING_BUNDLE_LINE_THRESHOLD` (200 linhas por padrão), também é necessária pelo menos uma relação direta detectada localmente. `groupingAnalysis.validate` verifica o limite de dez arquivos por grupo e o orçamento de tokens do prompt renderizado.
+
+Um único grupo é responsável pela revisão de cada arquivo. Com base nas relações que detecta localmente entre grupos, o OCR pode incluir até dois arquivos de outros grupos como contexto somente leitura. Esse bloco tem um limite de 800 tokens e não pode exceder 10% do orçamento do prompt. Se um patch for grande demais, o OCR inclui apenas o caminho, não um trecho do diff. Quando falta espaço, as fases de planejamento e revisão principal descartam esse bloco antes de remover as orientações do plano ou pular a revisão. Tanto o envio de comentários por `code_comment` quanto a realocação entre arquivos se limitam aos arquivos sob responsabilidade do grupo.
 
 ## Subtarefa por grupo: planejamento + principal {#per-group-subtask-plan-main}
 
@@ -137,31 +126,7 @@ Uma subtarefa tem até **duas fases**:
 
 ### Fase 1: planejamento (opcional) {#phase-1-plan-optional}
 
-A fase de planejamento é controlada por `Template.PlanRequired`, que combina dois
-limites:
-
-```go
-// PLAN_MODE_LINE_THRESHOLD = 50, PLAN_MODE_GROUP_LINE_THRESHOLD = 100
-if maxFileChanged >= PlanModeLineThreshold           { plan }  // one big rewrite
-if fileCount >= 2 && total >= PlanModeGroupLineThreshold { plan }  // several moderate files
-```
-
-O limite por arquivo pega uma única reescrita grande; o limite por
-grupo pega vários arquivos moderados que, juntos, justificam
-uma orientação estruturada. O limite por grupo é, de propósito, o maior
-dos dois, para que a fase de planejamento não se torne incondicional em grupos
-com vários arquivos.
-
-Em alterações pequenas, o planejamento acrescenta latência sem agregar valor, então é pulado
-silenciosamente e o loop principal roda direto. Caso contrário, o OCR
-faz **uma única** chamada `PLAN_TASK` ao LLM; nenhum campo `Tools` é enviado, então
-o modelo não pode chamar ferramentas durante o planejamento. O subconjunto de ferramentas somente leitura
-(`code_search`, `file_read`, `file_read_diff`, `file_find`, selecionadas por
-`PLAN_TASK.tool_references` em `task_template.json`) é embutido como texto simples
-pelo marcador `{{plan_tools}}` (renderizado por
-`formatToolDefs`), para que o modelo saiba o que estará disponível depois. O modelo
-retorna um checklist que vira `{{plan_guidance}}`
-no prompt principal.
+O planejamento da revisão vem desativado por padrão. Com `ocr review --plan`, o OCR decide se cada grupo precisa de planejamento. A opção vale apenas para esta execução.
 
 ### Fase 2: loop principal {#phase-2-main-loop}
 
@@ -341,7 +306,7 @@ que mexem em milhares de linhas) antes que custem uma requisição. O grupo pula
 Uma segunda verificação roda no `selectFiles`: se só o diff passa de
 80 % de `MAX_TOKENS`, ele é filtrado antes mesmo do agrupamento e do despacho,
 e informado como `too_large`. Uma terceira salvaguarda roda dentro do
-agrupamento; veja `enforceGroupTokenBudget` acima.
+agrupamento; veja `groupingAnalysis.validate` acima.
 
 ## O template e os marcadores {#the-template-placeholders}
 
@@ -349,7 +314,7 @@ agrupamento; veja `enforceGroupTokenBudget` acima.
 
 | Chave | Finalidade |
 |---|---|
-| `GROUPING_TASK` | Agrupa os arquivos alterados em grupos semânticos. |
+| `GROUPING_TASK` | Sugere relações entre os arquivos alterados. |
 | `PLAN_TASK` | Fase de planejamento: produz um checklist. |
 | `MAIN_TASK` | Loop principal da revisão: emite chamadas `code_comment`. |
 | `MEMORY_COMPRESSION_TASK` | Resume a zona comprimida. |
@@ -367,13 +332,14 @@ por grupo:
 |---|---|
 | `{{system_rule}}` | O conteúdo das regras resolvido pela cadeia de quatro camadas, mesclado entre os arquivos do grupo. |
 | `{{change_files}}` | Status + caminho de cada arquivo alterado no PR *fora* deste grupo. |
+| `{{related_changes}}` | Contexto opcional somente leitura de outros grupos, fora do escopo da revisão. |
 | `{{diffs}}` | Os diffs do grupo, um elemento XML por arquivo. |
 | `{{plan_guidance}}` | A saída da fase de planejamento, ou removido quando o planejamento é pulado ou nas rodadas 2+. |
 | `{{confirmed_comments}}` | Apontamentos confirmados pelas rodadas de revisão anteriores (vazio na rodada 1). |
 | `{{plan_tools}}` | Definições das ferramentas da fase de planejamento como texto simples (renderizadas por `formatToolDefs`), usadas no prompt de sistema do `PLAN_TASK`. |
 | `{{requirement_background}}` | O contexto efetivo vindo de `--background` ou `--background-file` (o arquivo tem prioridade). |
 | `{{current_system_date_time}}` | Horário local da execução, no formato `YYYY-MM-DD HH:MM` (sem segundos nem fuso horário). |
-| `{{file_list}}` | (só no agrupamento) metadados dos arquivos: caminho, status, contagens `+/-`. |
+| `{{file_list}}` | Caminhos numerados, status e contagens `+/-`. As pistas opcionais incluem relações, nomes de símbolos e chaves de configuração, sem os valores. |
 | `{{context}}` | (só na compressão) as mensagens renderizadas em XML a serem resumidas. |
 | `{{path}}` | Chave do grupo (caminhos ordenados e unidos por vírgula), usada no `REVIEW_FILTER_TASK`. |
 | `{{comments}}` | Comentários acumulados (JSON), usados no `REVIEW_FILTER_TASK`. |
@@ -431,14 +397,10 @@ Algumas decisões são manuais de propósito:
 - **Falhas de sub-agentes são isoladas, não repetidas.** Um grupo que falha
   gera um aviso; os demais continuam. Novas tentativas são papel do
   pipeline de CI ao redor, e não do agente.
-- **O raciocínio entre arquivos é limitado ao grupo.** Arquivos do mesmo
-  grupo semântico compartilham uma conversa com o LLM, então o agente pode raciocinar
-  sobre eles diretamente. Arquivos de *outros* grupos só são acessíveis
-  por chamadas das ferramentas `file_read_diff` / `code_search`, e não por contexto
-  compartilhado, e os apontamentos neles não podem ser alvo de comentários: o
-  prompt `main_task` instrui o modelo a usar as ferramentas de contexto só para
-  entender o código e a ignorar problemas que apareçam fora dos
-  diffs que recebeu.
+- **Os comentários se limitam aos arquivos do grupo.** Os arquivos de um grupo
+  compartilham uma conversa com o LLM. O agente pode usar o contexto somente leitura
+  de outros grupos ou consultar arquivos com `file_read_diff` e `code_search`.
+  Nenhuma dessas opções amplia o conjunto de arquivos que o grupo pode comentar.
 
 Essas escolhas mantêm a execução **determinística por grupo** e o custo
 previsível.

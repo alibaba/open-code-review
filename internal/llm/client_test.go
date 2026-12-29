@@ -18,6 +18,7 @@ import (
 	"time"
 
 	anthropic "github.com/anthropics/anthropic-sdk-go"
+	"github.com/anthropics/anthropic-sdk-go/option"
 	"github.com/openai/openai-go/v3/responses"
 )
 
@@ -315,9 +316,7 @@ func TestBuildAnthropicParams_DynamicCacheBreakpoint(t *testing.T) {
 }
 
 func TestBuildAnthropicParams_NullToolCallArguments(t *testing.T) {
-	// "arguments": null (as emitted by some OpenAI-compatible gateways)
-	// unmarshals a pre-initialized map back to nil; the Anthropic API
-	// requires tool_use input to be an object, not null (#382).
+	// Unmarshaling null resets even a preallocated map to nil.
 	client := NewAnthropicClient(ClientConfig{URL: "https://api.anthropic.com"})
 
 	tests := []struct {
@@ -983,15 +982,8 @@ func TestOpenAIClient_StreamOptionsConfigOverrides(t *testing.T) {
 	}
 }
 
-// TestOpenAIClient_NonStreamingRequestDropsStreamField verifies that the
-// "stream" key in extra_body is NOT forwarded to the non-streaming Chat
-// Completions request. Forwarding it makes the API answer with
-// text/event-stream (SSE) while Chat.Completions.New expects a JSON body,
-// breaking every call (see issue #647). Only extra_body.stream=true as a
-// boolean triggers the streaming path. A false boolean must be forwarded so
-// gateways that stream by default can be explicitly told to return JSON;
-// other non-boolean values must still be dropped. Other extra_body keys are
-// still forwarded.
+// Chat.Completions.New expects JSON, not SSE. Gateways that stream by
+// default need an explicit false; non-boolean stream values are unsafe.
 func TestOpenAIClient_NonStreamingRequestDropsStreamField(t *testing.T) {
 	tests := []struct {
 		name       string
@@ -2194,6 +2186,81 @@ func TestOpenAIClient_RetryCodesTriggersRetry(t *testing.T) {
 	}
 	if got := resp.Content(); got != "success" {
 		t.Errorf("Content() = %q, want %q", got, "success")
+	}
+}
+
+// Use the on-disk keys rather than marshaling the current config structs so
+// older configurations really omit the new setting, even if its JSON tag changes.
+func retryClientConfig(protocol, url string, codes []int, limit *int) map[string]any {
+	entry := map[string]any{"model": "test-model"}
+	if codes != nil {
+		entry["retry_codes"] = codes
+	}
+	if limit != nil {
+		entry["max_retries"] = *limit
+	}
+	// Bedrock uses the AWS credential chain and cannot use the legacy llm block.
+	if protocol == ProtocolAnthropicBedrock {
+		entry["aws_region"] = "us-east-1"
+		return map[string]any{"provider": "bedrock", "providers": map[string]any{"bedrock": entry}}
+	}
+	entry["url"] = url + "/v1"
+	entry["protocol"] = protocol
+	entry["auth_token"] = "test-key"
+	return map[string]any{"llm": entry}
+}
+
+func TestClientsHonorConfiguredMaxRetries(t *testing.T) {
+	clearAllEnv(t)
+	t.Setenv(envOCRLLMTimeout, "")
+	t.Setenv(envOCRLLMExtraHeaders, "")
+	setupBedrockTestEnv(t)
+	for _, protocol := range []string{ProtocolOpenAIChatCompletions, ProtocolOpenAIResponses, ProtocolAnthropic, ProtocolAnthropicBedrock} {
+		for _, tc := range []struct {
+			name         string
+			status       int
+			retryCodes   []int
+			limit        *int
+			wantAttempts int32
+		}{
+			{"no retry settings", 500, nil, nil, 6},
+			{"retry_codes only", 403, []int{403}, nil, 6},
+			{"unlisted 403", 403, nil, nil, 1},
+			{"zero", 500, nil, new(0), 1},
+			{"one", 500, nil, new(1), 2},
+			{"upper bound", 500, nil, new(10), 11},
+			{"permanent", 403, nil, new(1), 1},
+			{"extra code disabled", 403, []int{403}, new(0), 1},
+			{"extra code enabled", 403, []int{403}, new(1), 2},
+		} {
+			t.Run(protocol+"/"+tc.name, func(t *testing.T) {
+				var attempts atomic.Int32
+				server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					attempts.Add(1)
+					w.Header().Set("Retry-After-Ms", "0")
+					w.Header().Set("Content-Type", "application/json")
+					w.WriteHeader(tc.status)
+					fmt.Fprint(w, `{"type":"error","error":{"type":"api_error","message":"busy"}}`)
+				}))
+				defer server.Close()
+				path := writeConfig(t, retryClientConfig(protocol, server.URL, tc.retryCodes, tc.limit))
+				ep, err := ResolveEndpoint(path)
+				if err != nil {
+					t.Fatalf("ResolveEndpoint: %v", err)
+				}
+				if ep.Protocol != protocol {
+					t.Fatalf("resolved protocol = %q, want %q", ep.Protocol, protocol)
+				}
+				client := NewLLMClient(ep, nil, nil)
+				if protocol == ProtocolAnthropicBedrock {
+					bedrock := client.(*AnthropicClient)
+					bedrock.sdk.Messages.Options = append(bedrock.sdk.Messages.Options, option.WithBaseURL(server.URL))
+				}
+				if _, err := ping(t.Context(), client); err == nil || attempts.Load() != tc.wantAttempts {
+					t.Fatalf("got %d attempts, err = %v; want %d attempts and a provider error", attempts.Load(), err, tc.wantAttempts)
+				}
+			})
+		}
 	}
 }
 

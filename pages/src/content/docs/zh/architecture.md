@@ -15,7 +15,7 @@ flowchart TD
     B["<b>bootstrap</b><br/><span style='font-size:0.85em'>Resolve LLM endpoint (config → env → rc files)<br/>Load template, tool registry, system rules</span>"]
     C["<b>diff provider</b><br/><span style='font-size:0.85em'>git diff / ls-files / show — produce []model.Diff<br/>Modes: Workspace · Commit · Range</span>"]
     D["<b>filter & rules</b><br/><span style='font-size:0.85em'>6-gate filter (selection.go) — drop binaries, secret paths,<br/>excluded paths, unsupported extensions. Pick rule per file.</span>"]
-    D2["<b>semantic grouping</b><br/><span style='font-size:0.85em'>One LLM call over file metadata — bundle related<br/>files into groups (max 10 files each)</span>"]
+    D2["<b>语义文件分组</b><br/><span style='font-size:0.85em'>本地决定分组，必要时参考模型建议<br/>每组最多 10 个文件</span>"]
     E["<b>subtask dispatch</b><br/><span style='font-size:0.85em'>For every group in parallel (concurrency=N):<br/>Plan phase (optional) → Main loop × rounds → Comments</span>"]
     F["<b>output writer</b><br/><span style='font-size:0.85em'>Synchronous line-resolution & review-filter; renders text<br/>or JSON depending on --format / --audience.</span>"]
 
@@ -93,18 +93,17 @@ per-file 过滤，并由 `default_path` 排除：`vendor/pkg/x.go` 报告为
 
 ## 语义文件分组
 
-过滤之后，OCR 先做一次 `GROUPING_TASK` LLM 调用（`internal/agent/grouping.go`），
-只把**文件元数据**（路径、状态、`+`/`-` 行数）发给模型——不含 diff 内容——请它
-把语义相关的文件聚成一组，一起评审。通常会归为一组的文件包括：同一模块 / 特性、
-存在生产者/消费者关系（接口与实现）、同一资源的 i18n / 配置变体、以及同目录下
-协作完成同一件事的文件。
+`groupDiffs` 直接分发单个文件。入选文件有两个或更多时，OCR 根据文件路径和 diff 内容识别实现与测试、头文件与源码的配对关系，以及显式文件引用和跨文件共同变更的标识符。
 
-约束与兜底：
+默认情况下，OCR 在本地对 2–3 个文件分组。增删合计不足 200 行时通常合并评审；达到 200 行时，保留强关联文件组，其余文件分别评审。待评审文件至少有 4 个且本地无法确定分组时，`GROUPING_TASK` 最多发送一次请求，提供完整的文件编号列表和可选的变更线索，不发送补丁正文。
 
-- 每个文件恰好属于一个组；单个组最多 `maxFilesPerGroup = 10` 个文件。
-- 一组 diff 的合计 token 超过限制时，该组被拆成单文件组
-  （`enforceGroupTokenBudget`）。
-- 分组调用失败、返回空或只有 1 个文件时，退化为**每文件一组**的分发方式。
+模型调用一次 `submit_review_groups`，建议哪些文件相互关联，最终分组由本地算法决定。例如，模型可以在两条建议中分别将同一个 API 定义文件与不同的调用方配对。即使建议有重叠，本地算法对每对文件也只计一次。请求失败时，仍用同一算法分组，只是不再参考模型建议。
+
+分组不明确时，OCR 优先匹配源码与测试、头文件与实现文件，再考虑直接引用，以及变更的声明与调用之间可能存在的联系。只有当两组之间的每一对文件都有直接关联证据，或在同一条模型建议中出现时，才能合并这两组。两个调用方不必因为使用同一个 API 就一起评审。
+
+如果两组各自的增删行数都达到 `GROUPING_BUNDLE_LINE_THRESHOLD`（默认 200 行），则至少还需要一条本地识别出的直接关联。`groupingAnalysis.validate` 检查每组是否超过 10 个文件，以及渲染后的提示词是否超出预算。
+
+每个文件只由一个组负责评审。OCR 还可以根据本地识别出的跨组关联，为每组提供最多两个其他组的文件作为只读上下文。这部分内容不超过 800 个 token，也不超过提示词预算的 10%。补丁过大时只提供路径，不截取部分 diff。预算不足时，规划和主评审阶段都会先移除这部分上下文，再考虑移除评审计划或跳过评审。无论是通过 `code_comment` 提交评论，还是跨文件重定位评论，目标都必须是本组负责的文件。
 
 ## 每组子任务：plan + main
 
@@ -115,27 +114,7 @@ per-file 过滤，并由 `default_path` 排除：`vendor/pkg/x.go` 报告为
 
 ### 阶段 1——Plan（可选）
 
-```go
-// template.PlanRequired(fileCount, totalChanged, maxFileChanged)
-PlanModeLineThreshold      = 50    // 组内单文件最大变更行数
-PlanModeGroupLineThreshold = 100   // 多文件组的合计变更行数
-
-if maxFileChanged >= 50                      { run plan }   // 单文件大改
-if fileCount >= 2 && totalChanged >= 100     { run plan }   // 多个中等改动
-otherwise                                    { skip plan }
-```
-
-两个阈值协同工作：`PLAN_MODE_LINE_THRESHOLD` 看组内最大的那个文件，
-`PLAN_MODE_GROUP_LINE_THRESHOLD` 看整组的合计变更量；后者故意取更大的值，
-以免 plan 阶段变成无条件执行。
-
-对小 diff，plan 只会增加延迟、没有价值，因此被静默跳过，main 循环直接运行。对较大
-diff，OCR 做一次**单次** `PLAN_TASK` LLM 调用——不发送 `Tools` 字段，因此模型
-在 plan 期间不能调用工具。只读工具子集（`code_search`、`file_read`、`file_read_diff`、
-`file_find`——由 `task_template.json` 中的 `PLAN_TASK.tool_references` 选择）作为纯文本
-通过 `{{plan_tools}}` 占位符（由 `formatToolDefs` 渲染）嵌入，
-让模型知道后续可用什么。模型返回一份清单，作为 main prompt 中的
-`{{plan_guidance}}`。
+评审规划默认关闭。使用 `ocr review --plan` 后，OCR 会按组判断是否需要规划，并非每个评审组都会执行规划。该选项仅对本次评审生效。
 
 ### 阶段 2——main 循环（多轮）
 
@@ -263,7 +242,7 @@ if countMessagesTokens(messages) > tokenLimit {
 
 第二个检查在 `selectFiles` 中运行：若 diff 单独超过 `MAX_TOKENS` 的 80 %，
 它在分组与分发发生之前就被过滤掉，并报告为 `too_large`。第三道守卫在分组内部
-运行——见上文的 `enforceGroupTokenBudget`。
+运行——见上文的 `groupingAnalysis.validate`。
 
 ## 模板与占位符
 
@@ -271,7 +250,7 @@ if countMessagesTokens(messages) > tokenLimit {
 
 | Key | 用途 |
 |---|---|
-| `GROUPING_TASK` | 把变更文件聚成语义相关的组。 |
+| `GROUPING_TASK` | 建议哪些变更文件相互关联。 |
 | `PLAN_TASK` | plan 阶段——产出清单。 |
 | `MAIN_TASK` | main 评审循环——发出 `code_comment` 调用。 |
 | `MEMORY_COMPRESSION_TASK` | 摘要 compress 区。 |
@@ -287,8 +266,9 @@ if countMessagesTokens(messages) > tokenLimit {
 |---|---|
 | `{{system_rule}}` | 从四层链解析出的规则正文。 |
 | `{{change_files}}` | 本次变更中**不属于当前组**的其他文件的状态 + 路径。 |
+| `{{related_changes}}` | 其他组提供的可选只读上下文，不属于本组的评审目标。 |
 | `{{diffs}}` | 当前组内所有文件的 diff，逐个包在 `<file>` 元素中，整体放在 `<review_files>` 里。 |
-| `{{file_list}}` | （仅 `GROUPING_TASK`）变更文件的元数据清单：路径、状态、`+`/`-` 行数。 |
+| `{{file_list}}` | 带编号的路径、状态和 `+/-` 行数。可选提示包括文件关系、符号名和配置键名，不包含配置值。 |
 | `{{plan_guidance}}` | plan 阶段的输出，plan 被跳过时移除。 |
 | `{{confirmed_comments}}` | 前几轮已确认的发现；第 1 轮为空并被移除。 |
 | `{{plan_tools}}` | plan 阶段工具定义的纯文本（由 `formatToolDefs` 渲染），用于 `PLAN_TASK` system prompt。 |
@@ -343,11 +323,8 @@ Web UI（`ocr viewer`）直接读这些文件——没有数据库，只有 appe
   `(URL, token, model)` 三元组，OCR 以非零码退出，而非猜测。
 - **子 agent 失败被隔离，不重试。** 一个失败的组产生一条警告；其余继续。重试
   属于包裹它的 CI 流水线，而非 agent。
-- **跨文件推理以组为边界。** 同一语义组内的文件共享一个 LLM 对话，因此 agent
-  可以直接在它们之间推理。*其他*组的文件只能通过 `file_read_diff` /
-  `code_search` 工具调用触达，不共享上下文，其中的发现也禁止作为评论目标——
-  `main_task` prompt 指示模型仅将上下文工具用于理解，并忽略在给定 diff 之外
-  出现的问题。
+- **评论仅限本组文件。** 同组文件共享一个 LLM 对话。agent 可以参考来自其他组的只读上下文，
+  也可以通过 `file_read_diff` 和 `code_search` 查阅文件。这两种方式都不会扩大本组可评论的范围。
 
 这些选择让运行**按组确定性**，并让成本可预测。
 

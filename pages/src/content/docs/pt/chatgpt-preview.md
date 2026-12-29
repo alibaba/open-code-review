@@ -6,23 +6,25 @@ O OpenCodeReview pode usar o consumo elegível do plano ChatGPT por meio da Resp
 
 O provedor `chatgpt` usa o fluxo documentado Sign in with ChatGPT. O Sign in with ChatGPT é o padrão para `ocr auth login`, `status` e `logout`. O `--provider chatgpt` explícito continua suportado.
 
-O OAuth solicita o conjunto completo e documentado de escopos do OpenID Connect e da OpenAI: `openid` verifica a identidade; `profile` e `email` fornecem as claims da conta; `offline_access` permite renovar o refresh token enquanto você está ausente; `resource.invoke` autoriza a invocação de recursos; e `chatgpt.tokens.use.direct` permite o uso direto da capacidade do plano ChatGPT. O registro dinâmico inicial inclui `agent_name_hint=OpenCodeReview`. O fluxo não solicita concessões de conectores e não reutiliza o registro de cliente da Codex CLI. Ele solicita apenas esses escopos documentados, e não permissões adicionais arbitrárias.
-
-O registro do cliente é emitido pela OpenAI no primeiro login e fica guardado para aquela conta. No registro inicial, o app envia `OpenCodeReview` como nome do aplicativo. Esse valor é o mesmo em todas as instalações e não é enviado nos logins seguintes. Ele também envia, em todo login, um `ext_agent_host_id` estável e opaco desta instalação local. A mesma instalação mantém o mesmo host ID.
-
-A autorização usa valores novos de state, nonce e PKCE. O state do callback é verificado antes da troca do código. A assinatura do ID token é verificada com o RSA JWKS do emissor; emissor, audiência, subject, validade e nonce são validados antes que a identidade retornada ou os escopos concedidos sejam considerados confiáveis.
-
 ## Faça login e selecione um modelo {#sign-in-and-select-a-model}
 
 ```bash
 ocr auth login --provider chatgpt
-ocr auth status --provider chatgpt
-ocr llm models
 ocr config set provider chatgpt
-ocr config set providers.chatgpt.model gpt-6-luna
-ocr config set providers.chatgpt.extra_body '{"reasoning":{"effort":"low"}}'
 ocr llm test
 ```
+
+<details>
+<summary>ocr llm models · extra_body</summary>
+
+```bash
+ocr llm models
+ocr config set providers.chatgpt.model <model-slug>
+```
+
+O provedor aceita valores de modelo explícitos mesmo que o catálogo específico da conta não os inclua. Ele aceita os campos de `extra_body` `reasoning`, `text` e `prompt_cache_key`; rejeita substituições de endpoint, protocolo e credenciais.
+
+</details>
 
 O comando de catálogo mostra sugestões e nomes de exibição específicos da conta, na ordem do servidor. Sem um modelo configurado, o provedor seleciona o primeiro modelo visível na lista. Um slug configurado explicitamente ou passado em `--model` é enviado sem alterações à OpenAI, mesmo que não esteja no catálogo. A OpenAI decide se a conta selecionada pode usar esse modelo. O OpenCodeReview não tem restrições de modelo nem aliases embutidos para este provedor.
 
@@ -83,3 +85,14 @@ Os campos de requisição da prévia se limitam ao subconjunto suportado pela Op
 Veja a [visão geral do SIWC para open source](https://developers.openai.com/siwc/token-sharing-open-source), o [contrato de login](https://developers.openai.com/siwc/token-sharing-open-source/sign-in) e as [limitações da prévia](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations) da OpenAI para conhecer os requisitos atuais.
 
 Veja a [Referência da CLI](../cli-reference/) para os comandos `ocr auth` e `ocr llm models`, e [Configuração](../configuration/) para as configurações do provedor.
+
+<details>
+<summary>OAuth / OpenID Connect</summary>
+
+O OAuth solicita o conjunto completo e documentado de escopos do OpenID Connect e da OpenAI: `openid` verifica a identidade; `profile` e `email` fornecem as claims da conta; `offline_access` permite renovar o refresh token enquanto você está ausente; `resource.invoke` autoriza a invocação de recursos; e `chatgpt.tokens.use.direct` permite o uso direto da capacidade do plano ChatGPT. O registro dinâmico inicial inclui `agent_name_hint=OpenCodeReview`. O fluxo não solicita concessões de conectores e não reutiliza o registro de cliente da Codex CLI. Ele solicita apenas esses escopos documentados, e não permissões adicionais arbitrárias.
+
+O registro do cliente é emitido pela OpenAI no primeiro login e fica guardado para aquela conta. No registro inicial, o app envia `OpenCodeReview` como nome do aplicativo. Esse valor é o mesmo em todas as instalações e não é enviado nos logins seguintes. Ele também envia, em todo login, um `ext_agent_host_id` estável e opaco desta instalação local. A mesma instalação mantém o mesmo host ID.
+
+A autorização usa valores novos de state, nonce e PKCE. O state do callback é verificado antes da troca do código. A assinatura do ID token é verificada com o RSA JWKS do emissor; emissor, audiência, subject, validade e nonce são validados antes que a identidade retornada ou os escopos concedidos sejam considerados confiáveis.
+
+</details>

@@ -3,16 +3,9 @@
 
 //go:build manual_e2e
 
-// Manual end-to-end verification harness for #368 P5. It is excluded from the
-// default build: run it explicitly with
+// To inspect SDK retries and both output paths against a fake Anthropic server:
 //
-//	go test -tags manual_e2e -run TestManualE2ERetryReport -v ./cmd/opencodereview/
-//
-// The harness mirrors executeReview's wiring (loadCommonContext →
-// loadLLMRuntime → agent.New → ag.Run → RunManifest → Freeze) against a fake
-// Anthropic server so the chain "real SDK retry → observer → boundary
-// Finalize → Collector → Freeze → both output exits" can be inspected BEFORE
-// any P5 production code exists.
+//	GOFLAGS='-tags=manual_e2e -run=TestManualE2ERetryReport' make test PACKAGES=./cmd/opencodereview
 package main
 
 import (
@@ -39,8 +32,6 @@ type manualResult struct {
 	attempts  map[string]int
 }
 
-// runManualReview mirrors executeReview's wiring up to the point P5 will hook
-// into, and returns everything the P5 output layer will read.
 func runManualReview(t *testing.T, srv *fakeLLM) manualResult {
 	t.Helper()
 

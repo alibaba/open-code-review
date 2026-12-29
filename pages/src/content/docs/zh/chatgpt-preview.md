@@ -10,19 +10,21 @@ OpenCodeReview 可通过 OpenAI 公开 Responses API 使用符合条件的 ChatG
 
 ```bash
 ocr auth login --provider chatgpt
-ocr auth status --provider chatgpt
-ocr llm models
 ocr config set provider chatgpt
-ocr config set providers.chatgpt.model gpt-6-luna
-ocr config set providers.chatgpt.extra_body '{"reasoning":{"effort":"low"}}'
 ocr llm test
 ```
 
-OAuth 注册请求完整的 OpenID Connect 与 OpenAI 范围：`openid`（身份验证）、`profile` 和 `email`（账户资料）、`offline_access`（刷新令牌以便离线续期）、`resource.invoke`（调用资源）及 `chatgpt.tokens.use.direct`（直接使用 ChatGPT 套餐额度）。首次注册会发送 `agent_name_hint=OpenCodeReview`。请求不包含连接器授权，也不会复用 Codex CLI 客户端注册。仅请求这些文档流程所需的范围，不请求任意额外权限。
+<details>
+<summary>ocr llm models · extra_body</summary>
 
-首次登录时由 OpenAI 签发客户端注册，并为该账户保留。应用在首次注册时发送真实名称作为提示，并在不同安装间使用相同名称；返回登录时省略此提示。每次登录都会发送此本地安装对应的稳定、不透明 `ext_agent_host_id`；同一安装始终使用相同主机 ID。
+```bash
+ocr llm models
+ocr config set providers.chatgpt.model <model-slug>
+```
 
-每次授权都会生成新的 state、nonce 和 PKCE 值。交换授权码前会验证回调 state。使用 issuer 提供的 RSA JWKS 验证 ID token 签名，并在信任账户身份和授权范围前检查 issuer、audience、subject、有效期和 nonce。
+即使账户模型目录没有列出，显式模型仍会传递。`extra_body` 仅接受 `reasoning`、`text` 和 `prompt_cache_key`；端点、协议和凭证覆盖会被拒绝。
+
+</details>
 
 模型目录按服务端顺序显示当前账户可见的建议和名称。未设置模型时，provider 选择目录中第一个可见模型。显式设置的模型或 `--model` 参数会原样发送，即使目录中没有该模型；OpenAI 决定当前账户是否可用。OpenCodeReview 不为此 provider 编译固定模型列表或别名。
 
@@ -81,3 +83,14 @@ ocr auth login --provider chatgpt --account <saved-client-id>
 请参阅 OpenAI 的[开源 SIWC 概览](https://developers.openai.com/siwc/token-sharing-open-source)、[登录规范](https://developers.openai.com/siwc/token-sharing-open-source/sign-in)和[预览版限制](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations)，了解当前要求。
 
 命令详见 [CLI 参考](../cli-reference/)中的 `ocr auth` 和 `ocr llm models`，provider 设置请参阅[配置](../configuration/)。
+
+<details>
+<summary>OAuth / OpenID Connect</summary>
+
+OAuth 注册请求完整的 OpenID Connect 与 OpenAI 范围：`openid`（身份验证）、`profile` 和 `email`（账户资料）、`offline_access`（刷新令牌以便离线续期）、`resource.invoke`（调用资源）及 `chatgpt.tokens.use.direct`（直接使用 ChatGPT 套餐额度）。首次注册会发送 `agent_name_hint=OpenCodeReview`。请求不包含连接器授权，也不会复用 Codex CLI 客户端注册。仅请求这些文档流程所需的范围，不请求任意额外权限。
+
+首次登录时由 OpenAI 签发客户端注册，并为该账户保留。应用在首次注册时发送真实名称作为提示，并在不同安装间使用相同名称；返回登录时省略此提示。每次登录都会发送此本地安装对应的稳定、不透明 `ext_agent_host_id`；同一安装始终使用相同主机 ID。
+
+每次授权都会生成新的 state、nonce 和 PKCE 值。交换授权码前会验证回调 state。使用 issuer 提供的 RSA JWKS 验证 ID token 签名，并在信任账户身份和授权范围前检查 issuer、audience、subject、有效期和 nonce。
+
+</details>

@@ -3,6 +3,7 @@ name: Pages CI
 on:
   pull_request:
     branches: [main]
+    types: [opened, synchronize, reopened, closed]
     paths:
       - 'pages/**'
 
@@ -15,6 +16,7 @@ concurrency:
 
 jobs:
   check:
+    if: github.event.action != 'closed'
     runs-on: self-hosted
     timeout-minutes: 15
     container:

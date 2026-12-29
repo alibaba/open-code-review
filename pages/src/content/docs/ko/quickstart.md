@@ -1,100 +1,90 @@
 ---
 title: 빠른 시작
-sidebar:
-  order: 3
 ---
 
-몇 분이면 첫 코드 리뷰를 실행할 수 있습니다.
+Git 저장소에서 첫 코드 리뷰를 실행하세요. 두 방식 모두 Git 2.41 이상과 `ocr` CLI가 필요합니다.
 
-## 사전 요구 사항 {#prerequisites}
+<!-- agent -->
 
-- **Git ≥ 2.41**
-- **Node.js ≥ 18**
-- **LLM API 키** ([Delegation Mode](../integrations/delegate/)를 사용한다면 필요 없음)
+## 1. 스킬 설치 {#install-skills}
 
-## 1단계 — CLI 설치 {#step-1-install-the-cli}
+프로젝트에서 다음 명령을 실행하고 에이전트(Claude Code, Codex, Cursor 등)와 아래 스킬을 선택하세요.
+
+```bash
+npx skills add alibaba/open-code-review
+```
+
+`ocr`가 없으면 권한이 있는 에이전트가 설치할 수 있습니다. 직접 설치: [설치](../installation/).
+
+## 2. 리뷰 주체 선택 {#choose-mode}
+
+- **네이티브 모드(권장)** `open-code-review` — OCR 전용 리뷰 에이전트가 문제 위치 파악과 재검토를 포함한 전체 리뷰 과정을 수행합니다. 처음 사용하기 전에 터미널에서 `ocr config provider`로 모델을 설정하세요.
+- **위임 모드** `open-code-review-delegate` — 에이전트의 모델과 할당량을 사용합니다. OCR 인증은 따로 필요 없습니다.
+
+## 3. 에이전트에 리뷰 요청 {#ask-agent}
+
+에이전트 채팅에 다음 요청 중 하나를 입력하세요. 위임 모드에서는 `open-code-review`를 `open-code-review-delegate`로 바꾸세요.
+
+**로컬 변경 사항 리뷰**
+
+```text
+open-code-review로 로컬 변경 사항을 리뷰해 주세요.
+```
+
+**GitHub PR 리뷰**
+
+예시 URL을 대상 PR의 전체 URL로 바꾸세요. PR 리뷰에는 로그인된 GitHub CLI(`gh`)가 필요하며, 네이티브 모드에서는 Python 3도 필요합니다.
+
+```text
+open-code-review로 이 PR을 리뷰해 주세요: https://github.com/alibaba/open-code-review/pull/2471
+```
+
+에이전트 보고서에서 검토한 파일, 발견 사항, 확인하지 못한 항목을 확인하세요.
+
+[코딩 에이전트](../integrations/coding-agents/) · [위임 모드](../integrations/delegate/) · [FAQ](../faq/)
+
+<!-- cli -->
+
+## 1. CLI 설치 {#step-1-install-the-cli}
 
 ```bash
 npm install -g @alibaba-group/open-code-review
 ```
 
-```bash
-ocr version
-```
+이 명령에는 Node.js가 필요합니다. 다른 방법: [설치](../installation/).
 
-> 다른 설치 방법은 [설치](../installation/)를 참고하세요.
-
-## 2단계 — LLM 설정 {#step-2-configure-an-llm}
-
-> [Delegation Mode](../integrations/delegate/)를 사용 중이라면(예: Claude Code 안에서 실행) 호스트 Agent가 모델을 제공하므로 4단계로 건너뛰세요.
+## 2. 모델 설정 {#step-2-configure-an-llm}
 
 ```bash
 ocr config provider
 ```
 
-내장 프로바이더나 커스텀 프로바이더를 고르고 API 키를 입력한 뒤 모델을 선택하면, 명령이 모든 값을 설정 파일에 저장하고 `ocr llm test`를 한 번 실행해 엔드포인트를 검증합니다. 나중에 모델을 바꾸려면:
+공급자를 선택하고 인증한 뒤 모델을 선택하세요. OCR이 연결을 자동으로 테스트합니다.
+
+## 3. 리뷰 실행 {#step-4-run-your-first-review}
+
+리뷰할 범위에 맞는 명령 하나를 선택하세요. 변경 사항과 관련 코드를 모델 공급자에게 보냅니다.
 
 ```bash
-ocr config model
+ocr review  # 커밋하지 않은 변경 사항 리뷰
 ```
-
-### 대안: 비대화형 명령 {#alternative-non-interactive-command}
-
-CI나 TUI가 없는 환경에서는 `ocr config set`으로 같은 설정 파일에 직접 기록합니다:
 
 ```bash
-ocr config set provider                    anthropic
-ocr config set model                       claude-opus-5-5
-ocr config set providers.anthropic.api_key sk-ant-xxxxxxxxxx
+ocr review --commit HEAD  # 최근 커밋 리뷰
 ```
-
-## 3단계 — 연결 테스트 {#step-3-test-connectivity}
 
 ```bash
-ocr llm test
+ocr review --from main  # main에서 분기한 뒤 현재 브랜치에 커밋한 변경 사항 리뷰
 ```
 
-`no valid LLM endpoint configured` 같은 오류가 나오면 2단계 설정을 다시 확인하세요. 401 / 403은 토큰이 잘못됐거나 만료됐다는 뜻입니다.
+선택한 명령에 `--preview`를 붙이면 모델 호출 없이 범위를 확인할 수 있습니다. 예: `ocr review --preview`.
 
-## 4단계 — 첫 리뷰 실행 {#step-4-run-your-first-review}
+파일과 줄 번호, 마지막 요약을 확인하세요. 예시:
 
-아무 Git 저장소로 이동해 실행합니다:
-
-```bash
-cd path/to/your-repo
-
-# 워크스페이스 모드 — 스테이징된 + 스테이징되지 않은 + 추적되지 않은 변경을 리뷰(기본값)
-ocr review
-
-# 브랜치 범위 — feature-branch가 main에서 분기한 이후의 변경을 리뷰(merge-base 모드)
-ocr review --from main --to feature-branch
-
-# 단일 커밋 — 해당 커밋이 도입한 diff를 리뷰
-ocr review --commit abc123
+```text
+─── src/checkout.ts:24 ───
+An empty cart passes this check.
+[ocr] Summary: 1 file(s) reviewed, 1 comment(s), ...
 ```
 
-> `ocr review`의 전체 플래그 목록(동시성 조정, 출력 형식, 출력 대상 모드, 배경 맥락 등)과 다른 모든 하위 명령은 [CLI 레퍼런스](../cli-reference/)를 참고하세요.
-
-### 무엇이 리뷰될지 먼저 보고 싶다면 {#want-to-see-what-would-be-reviewed-first}
-
-```bash
-ocr review --preview              # 워크스페이스
-ocr review -c abc123 --preview    # 커밋
-```
-
-### 시스템 연동을 위한 JSON 출력 {#json-output-for-systems}
-
-`--audience agent`는 사람용 진행 UI를 숨겨 stdout에 JSON / 최종 요약만 남깁니다. 상위 Agent나 CI 스크립트가 원하는 형태 그대로입니다.
-
-```bash
-ocr review --format json --audience agent > review.json
-```
-
-## 관련 문서 {#see-also}
-
-- [설치](../installation/) — 모든 설치 방법과 OCR의 상태 디렉터리.
-- [설정](../configuration/) — OCR이 인식하는 모든 환경 변수, 설정 키, 내장 프로바이더.
-- [CLI 레퍼런스](../cli-reference/) — 모든 하위 명령, 플래그, 출력 모드.
-- [리뷰 규칙](../review-rules/) — 리뷰 대상 커스터마이즈.
-- [연동](../integrations/coding-agents/) — 코딩 에이전트나 [CI](../integrations/ci/)에서 OCR 사용하기.
-- [FAQ](../faq/) — 알려진 오류와 해결 방법.
+[코드 리뷰](../review/) · [전체 파일 스캔](../scan/) · [세션 뷰어](../viewer/) · [FAQ](../faq/)

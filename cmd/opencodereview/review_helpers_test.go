@@ -148,9 +148,6 @@ func TestReviewPreviewGitignorePatternSyntax(t *testing.T) {
 	}
 }
 
-// TestRunPreviewJSON_ProviderDirectoryKeepsChangesetOrder pins issue #1236:
-// JSON files from the CLI preview path include provider-directory entries in
-// Git changeset order, not prepended.
 func TestRunPreviewJSON_ProviderDirectoryKeepsChangesetOrder(t *testing.T) {
 	freshOCRHome(t)
 	dir := initTestGitRepo(t)
@@ -190,12 +187,8 @@ func TestRunPreviewJSON_ProviderDirectoryKeepsChangesetOrder(t *testing.T) {
 	}
 }
 
-// TestRunPreviewAppliesResolvedMaxTokens pins that the preview path resolves
-// the per-file token ceiling and hands it to selection: without it the template
-// default reaches the agent as zero, the size gate never runs, and preview
-// reports a file the review would drop before dispatch (#782). It also pins
-// that resolving the limit needs no provider — this test configures no
-// endpoint and no API key.
+// Preview needs the template limit even without a provider. A zero limit
+// bypasses the size gate and includes files that review would drop.
 func TestRunPreviewAppliesResolvedMaxTokens(t *testing.T) {
 	// A ceiling of 100 max_tokens means 80 usable, well under huge.go's diff,
 	// whichever of the two sources supplies it.

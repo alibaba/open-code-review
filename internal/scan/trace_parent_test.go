@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 
@@ -58,12 +59,7 @@ func setupRecordingTelemetry(t *testing.T) *tracetest.SpanRecorder {
 	prevProp := otel.GetTextMapPropagator()
 	tp := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
 	otel.SetTracerProvider(tp)
-	// Full global-state restore (#1713 review): shutting down the providers
-	// Init registered flushes and releases exporter resources, and every
-	// global Init replaced goes back to its pre-test value. `initialized`
-	// stays true, which only makes later Init calls no-ops — these tests swap
-	// the tracer provider themselves, and nothing else in the package relies
-	// on Init re-registering.
+	// Release exporters and restore global providers for later tests.
 	t.Cleanup(func() {
 		_ = telemetry.Shutdown(context.Background())
 		otel.SetTracerProvider(prevTP)
@@ -96,9 +92,6 @@ func TestRecordingTelemetryIgnoresOTLPEnvironment(t *testing.T) {
 	}
 }
 
-// TestScanSubtaskSpansDoNotParentToEnumerate guards the trace hierarchy fix for
-// #1710 on the scan side: after scan.enumerate ends, scan.subtask.* spans and
-// post-enumeration events must not parent to the already-ended enumeration span.
 func TestScanSubtaskSpansDoNotParentToEnumerate(t *testing.T) {
 	recorder := setupRecordingTelemetry(t)
 	repo := initTestRepo(t)
@@ -157,12 +150,8 @@ func TestScanSubtaskSpansDoNotParentToEnumerate(t *testing.T) {
 	}
 }
 
-// TestScanSubtaskSpansParentToRunRoot extends the #1710 guard with the
-// affirmative half: under a scan.run root (the span the scan command creates),
-// scan.subtask.* spans must parent to that root — not merely avoid the ended
-// scan.enumerate span (#1713 review).
-func TestScanSubtaskSpansParentToRunRoot(t *testing.T) {
-	recorder := setupRecordingTelemetry(t)
+func newRunRootScanAgent(t *testing.T, client llm.LLMClient) *Agent {
+	t.Helper()
 	repo := initTestRepo(t)
 	writeFile(t, repo, "main.go", []byte("package main\n\nfunc main() {}\n"))
 	gitCommit(t, repo, "init")
@@ -170,10 +159,10 @@ func TestScanSubtaskSpansParentToRunRoot(t *testing.T) {
 	sess := session.New(repo, "main", "test-model", session.SessionOptions{
 		ReviewMode: session.ReviewModeFullScan,
 	})
-	a := NewAgent(Args{
+	return NewAgent(Args{
 		RepoDir:          repo,
 		Template:         makeTemplateWithFullScan(),
-		LLMClient:        scanTaskDoneClient{},
+		LLMClient:        client,
 		Model:            "test-model",
 		CommentCollector: tool.NewCommentCollector(),
 		Tools:            tool.NewRegistry(),
@@ -187,6 +176,40 @@ func TestScanSubtaskSpansParentToRunRoot(t *testing.T) {
 		MaxConcurrency: 1,
 		Session:        sess,
 	})
+}
+
+type taskTypeProbe struct {
+	llm.LLMClient
+	mu   sync.Mutex
+	seen []telemetry.TaskType
+}
+
+func (probe *taskTypeProbe) CompletionsWithCtx(ctx context.Context, request llm.ChatRequest) (*llm.ChatResponse, error) {
+	probe.mu.Lock()
+	probe.seen = append(probe.seen, telemetry.TaskTypeFromContext(ctx))
+	probe.mu.Unlock()
+	return probe.LLMClient.CompletionsWithCtx(ctx, request)
+}
+
+// Tool metrics take their task type from the same context as these requests.
+func TestScanRunLabelsItsWorkAsScan(t *testing.T) {
+	probe := &taskTypeProbe{LLMClient: scanTaskDoneClient{}}
+	if _, err := newRunRootScanAgent(t, probe).Run(context.Background()); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if len(probe.seen) == 0 {
+		t.Fatal("expected the scan to make LLM requests")
+	}
+	for _, taskType := range probe.seen {
+		if taskType != telemetry.TaskTypeScan {
+			t.Fatalf("scan work carries task types %v, want only %q", probe.seen, telemetry.TaskTypeScan)
+		}
+	}
+}
+
+func TestScanSubtaskSpansParentToRunRoot(t *testing.T) {
+	recorder := setupRecordingTelemetry(t)
+	a := newRunRootScanAgent(t, scanTaskDoneClient{})
 
 	// The scan command wraps the agent in a scan.run root span; mirror that
 	// here so the expected hierarchy can be asserted.
@@ -223,10 +246,6 @@ func TestScanSubtaskSpansParentToRunRoot(t *testing.T) {
 	}
 }
 
-// TestScanNoFilesEventParentsToIncomingContext covers the empty-scan path
-// (#1713 review): with nothing reviewable, the event.scan.no.files event must
-// still fire, and it must parent to the incoming context — not to the already
-// ended scan.enumerate span.
 func TestScanNoFilesEventParentsToIncomingContext(t *testing.T) {
 	recorder := setupRecordingTelemetry(t)
 	repo := initTestRepo(t)

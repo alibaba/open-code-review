@@ -13,17 +13,19 @@ on:
       - '.github/workflows/pr-helper.yml'
   pull_request:
     branches: [main]
+    types: [opened, synchronize, reopened, closed]
     paths: *helper-paths
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
   installed-pr-helper:
+    if: github.event.action != 'closed'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

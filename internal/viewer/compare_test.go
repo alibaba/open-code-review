@@ -178,6 +178,9 @@ func compareFixture(t *testing.T) string {
 	// A legacy session recorded no run manifest at all, which is what makes
 	// session.ReviewedPaths return nil.
 	writeCompareSession(t, repoDir, "legacy", "commit", "")
+	writeJSONL(t, filepath.Join(repoDir, "unfinished.jsonl"),
+		`{"type":"session_start","timestamp":"2025-03-01T09:00:00Z","cwd":"/home/user/project","model":"gpt-4","reviewMode":"commit"}`,
+		`{"type":"llm_request","filePath":"a.go","request_no":1}`)
 	writeCompareSession(t, repoDir, "s4", "workspace", fullCoverage("a.go", "b.go"), kept, added)
 	writeCompareSession(t, repoDir, "rename-before", "commit", fullCoverage("old/name.go"),
 		compareFinding("old/name.go", "still broken", "x := 1", "x := 2"))
@@ -233,9 +236,7 @@ func TestHandleCompare(t *testing.T) {
 			},
 		},
 		{
-			// The CLI renders a suggested patch as a diff (renderComment ->
-			// buildDiffLines); dropping it here would leave the page showing
-			// prose only, which is not the parity #1104 asked for.
+			// Keep suggested diffs visible alongside prose, as in the CLI.
 			name:  "a suggested patch renders, not just the prose",
 			query: "before=s1&after=s2", status: http.StatusOK,
 			contains: []string{
@@ -256,6 +257,10 @@ func TestHandleCompare(t *testing.T) {
 			name:  "legacy after run reports unmatched findings as resolved",
 			query: "before=s1&after=legacy", status: http.StatusOK,
 			contains: []string{"Resolved (2)", "Not reviewed (0)"},
+		},
+		{
+			name: "unfinished after run has no verdict yet", query: "before=s1&after=unfinished", status: http.StatusOK,
+			contains: []string{"Resolved (0)", "Not reviewed (2)"},
 		},
 		{
 			name: "self compare is all persisting", query: "before=s1&after=s1", status: http.StatusOK,

@@ -64,9 +64,7 @@ func TestValidateColorMode(t *testing.T) {
 	}
 }
 
-// TestResolveColor covers the precedence chain. stdout under `go test` is not a
-// terminal, so the auto cases assert the not-a-TTY branch — exactly the
-// regression from issue #682.
+// Under `go test`, stdout exercises the non-terminal branch of auto mode.
 func TestResolveColor(t *testing.T) {
 	tests := []struct {
 		name string
