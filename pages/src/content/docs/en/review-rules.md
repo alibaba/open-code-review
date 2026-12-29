@@ -51,6 +51,7 @@ Use `exclude` to skip files. `include` is not an allowlist: it can add files nor
 | **`deleted`** | Nothing to do — there's no new content to review. |
 | **`too_large`** | The diff alone exceeds 80% of `max_tokens`. Raise `--max-tokens` (or the saved `max_tokens`), or split the change into smaller commits. |
 | **`snapshot_size_limit`** | An untracked file over 8 MiB was not captured in the workspace snapshot. Split the file or review a commit containing it. |
+| **`empty`** | Nothing to do — `ocr scan` skips a file with no content, such as an empty `__init__.py`. |
 
 ## Priority chain
 

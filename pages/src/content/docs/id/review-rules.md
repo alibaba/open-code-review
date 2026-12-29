@@ -51,6 +51,7 @@ Gunakan `exclude` untuk melewati berkas. `include` bukan daftar izin: dapat mena
 | **`deleted`** | Tidak perlu tindakan. Tidak ada konten baru yang bisa ditinjau. |
 | **`too_large`** | Diff saja sudah melebihi 80% dari `max_tokens`. Tingkatkan `--max-tokens` (atau nilai `max_tokens` yang tersimpan), atau pecah perubahan menjadi commit yang lebih kecil. |
 | **`snapshot_size_limit`** | Berkas tak terlacak yang melebihi 8 MiB tidak masuk dalam cuplikan ruang kerja. Pecah berkas atau tinjau commit yang memuatnya. |
+| **`empty`** | Tidak perlu tindakan. `ocr scan` melewati berkas tanpa konten, misalnya `__init__.py` yang kosong. |
 
 ## Urutan prioritas {#priority-chain}
 

@@ -51,6 +51,7 @@ Dosya atlamak için `exclude` kullanın. `include` bir izin listesi değildir. U
 | **`deleted`** | İncelenecek yeni içerik yoktur. |
 | **`too_large`** | Fark tek başına `max_tokens` değerinin %80'ini aşar. `--max-tokens` veya kayıtlı `max_tokens` değerini artırın ya da değişikliği küçük commit'lere bölün. |
 | **`snapshot_size_limit`** | 8 MiB'tan büyük izlenmeyen dosya çalışma alanı anlık görüntüsüne alınmadı. Dosyayı bölün veya dosyayı içeren commit'i inceleyin. |
+| **`empty`** | İşlem gerekmez; `ocr scan`, boş bir `__init__.py` gibi içeriği olmayan dosyaları atlar. |
 
 ## Öncelik sırası {#priority-chain}
 

@@ -51,6 +51,7 @@ Use `exclude` para ignorar arquivos. `include` não restringe a seleção: inclu
 | **`deleted`** | Nada a fazer: não há conteúdo novo para revisar. |
 | **`too_large`** | Só o diff já passa de 80% de `max_tokens`. Aumente `--max-tokens` (ou o `max_tokens` salvo) ou divida a alteração em commits menores. |
 | **`snapshot_size_limit`** | Um arquivo não rastreado com mais de 8 MiB ficou fora do snapshot da área de trabalho. Divida o arquivo ou revise o commit que o contém. |
+| **`empty`** | Nada a fazer: o `ocr scan` pula arquivos sem conteúdo, como um `__init__.py` vazio. |
 
 ## Cadeia de prioridade {#priority-chain}
 

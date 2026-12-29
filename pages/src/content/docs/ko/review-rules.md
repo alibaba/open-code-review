@@ -51,6 +51,7 @@ ocr review --preview
 | **`deleted`** | 할 일이 없습니다. 리뷰할 새 내용이 없습니다. |
 | **`too_large`** | diff만으로 `max_tokens`의 80%를 넘습니다. `--max-tokens`(또는 저장된 `max_tokens`)를 올리거나 변경을 더 작은 커밋으로 나누세요. |
 | **`snapshot_size_limit`** | 8 MiB를 초과하는 미추적 파일은 작업 공간 스냅샷에 포함되지 않습니다. 파일을 나누거나 해당 파일이 포함된 커밋을 리뷰하세요. |
+| **`empty`** | 할 일이 없습니다. `ocr scan`은 빈 `__init__.py`처럼 내용이 없는 파일을 건너뜁니다. |
 
 ## 우선순위 사슬 {#priority-chain}
 

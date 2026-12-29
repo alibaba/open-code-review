@@ -51,6 +51,7 @@ ocr review --preview
 | **`deleted`** | 无需处理——没有新内容可审查。 |
 | **`too_large`** | 仅 diff 本身就超过 `max_tokens` 的 80%。调高 `--max-tokens`（或已保存的 `max_tokens`），或把改动拆成更小的 commit。 |
 | **`snapshot_size_limit`** | 未跟踪文件超过 8 MiB，未被工作区快照捕获。可拆分文件，或审查包含它的提交。 |
+| **`empty`** | 无需处理——`ocr scan` 会跳过没有内容的文件，比如空的 `__init__.py`。 |
 
 ## 优先级链
 
