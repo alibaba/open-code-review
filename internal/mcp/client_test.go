@@ -6,11 +6,15 @@ package mcp
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -421,4 +425,89 @@ func TestListAllTools_FollowsPagination(t *testing.T) {
 	if !slices.Equal(names, want) {
 		t.Errorf("listAllTools names = %v, want %v", names, want)
 	}
+}
+
+type rtFunc func(*http.Request) (*http.Response, error)
+
+func (f rtFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestNewRemoteClient_RemoteTeardownAndSSE(t *testing.T) {
+	newSrv := func(*http.Request) *mcp.Server { return newTestMCPServer() }
+	base := mcp.NewStreamableHTTPHandler(newSrv, nil)
+	for _, mode := range []string{"normal", "closeall_hang", "list_fail_hang"} {
+		t.Run(mode, func(t *testing.T) {
+			if mode != "normal" {
+				defer func(d time.Duration) { remoteCloseTimeout = d }(remoteCloseTimeout)
+				remoteCloseTimeout = 150 * time.Millisecond
+			}
+			var g, d atomic.Int32
+			canceled := make(chan struct{})
+			ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch {
+				case r.Method == "GET":
+					g.Add(1)
+					<-r.Context().Done()
+					return
+				case r.Method == "DELETE" && mode != "normal":
+					<-r.Context().Done()
+					close(canceled)
+					return
+				case r.Method == "DELETE":
+					d.Add(1)
+				default:
+					raw, _ := io.ReadAll(r.Body)
+					r.Body = io.NopCloser(strings.NewReader(string(raw)))
+					// Reject SEP-2575 discovery so SDK falls back to stateful 2025-11-25 initialize.
+					if strings.Contains(string(raw), `"server/discover"`) ||
+						(mode == "list_fail_hang" && strings.Contains(string(raw), `"tools/list"`)) {
+						http.Error(w, "rejected", http.StatusInternalServerError)
+						return
+					}
+				}
+				base.ServeHTTP(w, r)
+			}))
+			defer ts.Close()
+			c, err := NewRemoteClient(t.Context(), "remote", ts.URL, nil, "v0.0.1")
+			if (mode == "list_fail_hang") != (err != nil) ||
+				(err != nil && !strings.Contains(err.Error(), "list tools")) {
+				t.Fatalf("NewRemoteClient(%s) err = %v", mode, err)
+			}
+			if mode == "closeall_hang" {
+				ctx, cancel := context.WithTimeout(t.Context(), CloseAllTimeout)
+				defer cancel()
+				err = CloseAll(ctx, []*Client{c})
+				if !errors.Is(err, context.DeadlineExceeded) || strings.Contains(err.Error(), "timed out") {
+					t.Fatalf("CloseAll err = %v", err)
+				}
+			} else if mode == "normal" {
+				out, err := c.CallTool(t.Context(), "echo", map[string]any{"message": "hi"})
+				cerr := c.Close()
+				if err != nil || out != "echo: hi" || cerr != nil || g.Load() != 0 || d.Load() != 1 {
+					t.Fatalf("out=%q err=%v close=%v g=%d d=%d", out, err, cerr, g.Load(), d.Load())
+				}
+				return
+			}
+			select {
+			case <-canceled:
+			case <-time.After(2 * time.Second):
+				t.Fatal("DELETE request was not canceled")
+			}
+		})
+	}
+	runHT := func(m string, st int, b io.ReadCloser, done bool) {
+		var ctx context.Context
+		r, err := (&headerTransport{base: rtFunc(func(r *http.Request) (*http.Response, error) {
+			ctx = r.Context()
+			return &http.Response{StatusCode: st, Body: b}, nil
+		}), serverName: "s", closeTimeout: time.Hour}).RoundTrip(httptest.NewRequest(m, "/", nil))
+		if _, dl := ctx.Deadline(); dl != (m == "DELETE") || (ctx.Err() == context.Canceled) != done ||
+			(st == 401) != (err != nil) || (st == 401 && !strings.Contains(err.Error(), "401")) ||
+			(dl && !done && (r.Body.Close() != nil || ctx.Err() != context.Canceled)) {
+			t.Fatalf("%s/%d: err=%v hasDL=%v ctx=%v", m, st, err, dl, ctx.Err())
+		}
+	}
+	runHT("POST", 200, http.NoBody, false)
+	runHT("DELETE", 401, http.NoBody, true)
+	runHT("DELETE", 204, nil, true)
+	runHT("DELETE", 204, http.NoBody, false)
 }
