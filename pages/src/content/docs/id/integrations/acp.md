@@ -2,15 +2,13 @@
 title: ACP
 ---
 
-**Fitur eksperimental:** Adaptor ACP masih belum stabil dan hanya didukung jika dikompilasi secara lokal dari kode sumber. Saat meningkatkan versi, perbarui kode sumber lalu build ulang.
+**Fitur eksperimental:** Kompilasi adaptor ACP secara lokal dari kode sumber, terpisah dari OCR CLI.
 
 ## Prasyarat {#prerequisites}
 
 - Pasang [CLI OCR](../../installation/), konfigurasikan [model peninjauan](../../configuration/), lalu periksa koneksi dengan `ocr llm test`.
-- Untuk mem-build adaptor, siapkan salinan kode sumber yang memuat `acp/`, serta Git dan Go 1.26.10+. Build CLI OCR dari kode sumber juga memerlukan Go 1.26.10+.
+- Siapkan kode sumber yang berisi direktori `acp/`, Git, dan Go 1.26.10 atau lebih baru.
 - Gunakan klien yang mendukung ACP v1 melalui stdio dan dapat menjalankan agen dengan perintah kustom.
-
-Adaptor dan CLI OCR di-build secara terpisah. Petunjuk berikut menggunakan build lokal.
 
 ## Build adaptor dan hubungkan klien {#build-and-connect-your-client}
 
@@ -62,7 +60,7 @@ Adaptor hanya menerima opsi CLI yang terdokumentasi berikut.
 - Peninjauan: `--commit`, `--from`, `--to`, `--effort`, `--no-filter`, `--background`, `--background-file`.
 - Pemindaian: `--path`, `--batch`, `--no-plan`, `--no-dedup`, `--no-summary`, `--background`.
 
-`/review` tidak mendukung `--staged`. Perintah dalam percakapan juga menolak opsi keluaran seperti `--format` dan `--audience`, serta opsi pengganti konfigurasi seperti `--repo`, `--model`, dan `--provider`. Konfigurasikan model peninjauan langsung melalui OCR.
+Secara bawaan, `/review` meninjau semua perubahan di ruang kerja, bukan hanya perubahan yang sudah di-stage. Adaptor mengatur keluaran (`--format`, `--audience`) dan direktori kerja (`--repo`). Atur model dan penyedia di OCR, bukan lewat `--model` atau `--provider` dalam percakapan.
 
 ## Baca hasil dan batalkan pekerjaan {#read-results-and-cancel-work}
 
@@ -109,7 +107,7 @@ Anda juga bisa memberikan URL lengkap yang berakhiran `/chat/completions` atau `
 | `OCR_ACP_PARSER_BASE_URL` | `--parser-base-url` | Pengganti URL dasar API, opsional |
 | `OCR_ACP_PARSER_API_KEY` | Tidak ada | Kunci model pengurai, hanya melalui variabel lingkungan |
 
-Protokol pengurai yang didukung adalah `openai` dan `anthropic`. `openai-responses` dan `anthropic-bedrock` tidak didukung.
+Flag saat memulai aplikasi lebih diutamakan daripada variabel lingkungan terkait. Pengurai memakai konfigurasi sendiri dan tidak membaca konfigurasi OCR atau `OCR_LLM_*`. Hanya `openai` dan `anthropic` yang didukung.
 
 Permintaan ke pengurai Anthropic secara eksplisit menonaktifkan Thinking agar pemanggilan alat `submit_intent` yang wajib dapat berjalan. Pengaturan Thinking untuk model peninjauan OCR tetap sama.
 
@@ -134,13 +132,12 @@ Frasa “commit terakhir yang di-checkout” dipetakan ke `/review --commit HEAD
 | Penguraian bahasa alami melampaui batas waktu | Penguraian memiliki batas default 15 detik sendiri dan OCR belum dimulai. Gunakan informasi tahap permintaan, status HTTP, dan respons penyedia dari diagnostik untuk mencari penyebabnya. Menambah `--turn-timeout` tidak memperpanjang batas pengurai. Coba lagi atau gunakan `/review` dan `/scan` untuk melewati penguraian. |
 | Peninjauan gagal atau mengembalikan hasil parsial | Buka detail peninjauan atau pemindaian OCR untuk melihat diagnostik, lalu baca pesan kegagalan terakhir. Periksa konfigurasi model OCR dan ketersediaan penyedia. |
 | Tugas terlalu lama | Batalkan tugas, lihat detail progres, atau tetapkan batas waktu untuk seluruh giliran. Untuk peninjauan, `--effort low` mengurangi jumlah putaran. |
-| Perilaku lama masih muncul setelah build ulang | Periksa path biner yang dikonfigurasi, lalu mulai percakapan OpenCodeReview baru. Mulai ulang Agent atau klien jika proses lama masih digunakan. |
 
 Jika koneksi bermasalah, periksa log ACP klien dan diagnostik pada stderr adaptor. Hapus kunci dan kode sumber privat sebelum membagikan log.
 
 ## Peningkatan versi dan batas dukungan {#upgrade-and-support-boundaries}
 
-Setelah memperbarui kode sumber, jalankan lagi `make -C acp build` dan mulai percakapan OpenCodeReview baru. Proses yang sedang berjalan dan pesan lama tidak memuat pembaruan tersebut. Pemulihan sesi belum didukung. Percakapan baru tidak menyimpan permintaan klarifikasi dari percakapan sebelumnya.
+Setelah memperbarui kode sumber, jalankan `make -C acp build` dan mulai percakapan baru. Jika klien memakai ulang proses yang berjalan, periksa jalur berkas biner dan mulai ulang klien. Sesi tidak dapat dilanjutkan.
 
 Adaptor saat ini memakai transport stdio lokal. HTTP, beberapa root ruang kerja, penyuntingan berkas otomatis, serta permintaan gambar atau audio belum didukung. Klien ACP lain memerlukan pemeriksaan kompatibilitas tersendiri. Lolos uji protokol belum memastikan antarmuka setiap klien berperilaku sesuai harapan.
 

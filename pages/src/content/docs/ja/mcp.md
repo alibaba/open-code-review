@@ -163,6 +163,4 @@ stdout の `--format json` 出力を汚染することはありません：
 
 ## 関連項目
 
-- [ツール](../tools/) —— MCP ツールが並ぶ 6 つの組み込みツール。
-- [設定](../configuration/) —— 設定ファイル全体とすべてのキー。
-- [CLI リファレンス](../cli-reference/) —— `ocr config` と review のフラグ。
+[組み込みツール](../tools/) · [モデル設定](../configuration/) · [詳細設定](../advanced-configuration/) · [CLI リファレンス](../cli-reference/)

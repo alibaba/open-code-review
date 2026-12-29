@@ -70,6 +70,6 @@ Para instalar a partir de um checkout local, execute `bash .antigravity-plugin/i
 Execute `agy plugin list --json` para conferir se as duas skills estão instaladas. Inicie o `agy` no projeto que você quer revisar. Se os comandos não aparecerem em uma sessão da CLI já aberta, execute `/skills reload`.
 
 - `/open-code-review` executa a revisão com o modelo configurado no OCR.
-- `/open-code-review-delegate` usa o modelo da sessão do Antigravity para revisar as alterações e relatar os apontamentos. No [modo de delegação](https://open-codereview.ai/docs/delegate), a CLI `ocr` local seleciona os arquivos e fornece as regras de revisão.
+- `/open-code-review-delegate` usa o modelo da sessão do Antigravity para revisar as alterações e relatar os apontamentos. No [modo de delegação](../delegate/), a CLI `ocr` local seleciona os arquivos e fornece as regras de revisão.
 
 [Agentes de código](../integrations/coding-agents/) · [Modo de delegação](../integrations/delegate/)

@@ -358,7 +358,7 @@ func (runner *Runner) executeTool(ctx context.Context, taskKey string, call llm.
 		}
 	}
 	if err == nil && record != nil {
-		record.AddToolResult(name, call.Function.Arguments, outcome.Content)
+		record.AddToolResult(name, call.Function.Arguments, outcome.Content, time.Since(started))
 	}
 	return outcome
 }

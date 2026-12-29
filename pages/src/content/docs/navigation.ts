@@ -4,7 +4,7 @@
 import type { TranslationKey } from '../../i18n/types';
 import type { DocSlug } from './types';
 
-interface Page {
+export interface Page {
   slug: DocSlug;
   labelKey: TranslationKey;
 }
@@ -15,11 +15,13 @@ interface Group {
   items: (Page & { children?: Page[] })[];
 }
 
-export const docGroups: Group[] = [
+const quickstart: Page = { slug: 'quickstart', labelKey: 'docs.sidebar.quickstart' };
+
+export const docGroups: readonly Group[] = [
   {
     labelKey: 'docs.sidebar.gettingStarted',
     items: [
-      { slug: 'quickstart', labelKey: 'docs.sidebar.quickstart' },
+      quickstart,
       { slug: 'installation', labelKey: 'docs.sidebar.installation' },
       { slug: 'configuration', labelKey: 'docs.sidebar.configuration', children: [
         { slug: 'chatgpt-preview', labelKey: 'docs.sidebar.chatgptPreview' },
@@ -69,12 +71,21 @@ export const docGroups: Group[] = [
   },
 ];
 
-const sections = docGroups.map(group => group.items.flatMap(item => [item, ...(item.children ?? [])]));
-export const docOrder = sections.flat().map(page => page.slug);
+function pagesIn(group: Group) {
+  return group.items.flatMap(item => [item, ...(item.children ?? [])]);
+}
 
-// Quick start already includes installation and setup. Continue with daily use.
-const [[quickstart, ...setup], guide, ...otherSections] = sections;
-const readingPaths = [[quickstart, ...guide], setup, ...otherSections];
+export const docOrder: readonly DocSlug[] = docGroups.flatMap(pagesIn).map(page => page.slug);
+
+// Quick start already covers setup; its next page is the first daily-use guide.
+const readingPaths = docGroups.map(group => {
+  const pages = pagesIn(group);
+  switch (group.labelKey) {
+    case 'docs.sidebar.gettingStarted': return pages.filter(page => page.slug !== quickstart.slug);
+    case 'docs.sidebar.userGuide': return [quickstart, ...pages];
+    default: return pages;
+  }
+});
 
 export function adjacentDocs(slug: DocSlug) {
   const path = readingPaths.find(pages => pages.some(page => page.slug === slug)) ?? [];

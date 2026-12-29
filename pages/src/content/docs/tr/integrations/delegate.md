@@ -14,8 +14,6 @@ Ajan aboneliği için `open-code-review-delegate` seçin. Ajanın kullanım sın
 which ocr || npm install -g @alibaba-group/open-code-review
 ```
 
-LLM yapılandırması (`ocr config set …` veya ortam değişkenleri) gerekmez; görev devri modunda OCR hiçbir LLM çağrısı yapmaz.
-
 ## Beceri / komut yükleme {#install-the-skill-command}
 
 ### Herhangi bir ajan — Beceri {#any-agent-skill}
@@ -50,14 +48,12 @@ curl -o .claude/commands/delegate-review.md \
 
 ## İş akışı {#workflow}
 
+Ana ajan `ocr delegate preview` ile dosyaları seçer, `ocr delegate rule` ile kuralları alır ve Git ile değişiklikleri okur. Bulguları ve atlanan dosyaları raporlar.
+
 <details>
 <summary>ocr delegate preview / ocr delegate rule</summary>
 
 ### Adım 1: Önizleme — inceleme kapsamını belirleyin {#step-1-preview-determine-what-to-review}
-
-```bash
-ocr delegate preview [--from <ref> [--to <ref>]] [--commit <hash>] [--exclude <patterns>]
-```
 
 Çıktılar:
 
@@ -165,5 +161,7 @@ Her iki alt komut da `--from main` ifadesini `--from main --to HEAD` kısaltmas�
 | `--exclude <patterns>`         | Virgülle ayrılmış dışlama desenleri                                   |
 | `-b, --background <text>`      | İş bağlamı                                                            |
 | `-B, --background-file <path>` | Markdown dosyasından iş bağlamı (`-b` seçeneğine göre önceliklidir)   |
+| `-f, --format <format>` | Çıktı biçimi: `text` (varsayılan) veya `json`. Betiklerde `json` kullanın. |
+| `--max-git-procs <n>` | Eşzamanlı Git işlemlerinin üst sınırı (varsayılan 16). |
 
 [Kodlama ajanları](../integrations/coding-agents/) · [Sık sorulan sorular](../faq/)

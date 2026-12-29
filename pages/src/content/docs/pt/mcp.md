@@ -177,6 +177,4 @@ sem as ferramentas dele.
 
 ## Veja também {#see-also}
 
-- [Ferramentas](../tools/): as seis ferramentas nativas ao lado das quais ficam as ferramentas MCP.
-- [Configuração](../configuration/): o arquivo de configuração completo e todas as chaves.
-- [Referência da CLI](../cli-reference/): `ocr config` e as flags de revisão.
+[Ferramentas integradas](../tools/) · [Configuração do modelo](../configuration/) · [Configuração avançada](../advanced-configuration/) · [Referência da CLI](../cli-reference/)

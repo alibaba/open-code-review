@@ -11,7 +11,7 @@ import {
   searchDocs,
 } from './index';
 import { splitQuickStart } from './quickstart';
-import { adjacentDocs } from './navigation';
+import { adjacentDocs, docOrder } from './navigation';
 import type { LoadedDocContent } from './index';
 import type { DocSlug, LocalizedDocs } from './types';
 
@@ -63,6 +63,16 @@ describe('docs directory', () => {
     expect(panels?.cli).toContain('ocr review --preview');
     expect(searchDocs('npx skills add', loaded)[0]).toMatchObject({ slug: 'quickstart' });
     expect(searchDocs('ocr review --preview', loaded)[0]).toMatchObject({ slug: 'quickstart', mode: 'cli' });
+  });
+
+  it('gives each page a unique navigation entry', () => {
+    expect(new Set(docOrder).size).toBe(docOrder.length);
+  });
+
+  it.each(LANGUAGES)('defines each quick start panel exactly once and in order in %s', async language => {
+    const docs = await loadLanguageContent(language);
+    const body = getDocContent('quickstart', { language, docs });
+    expect(body.match(/<!-- (?:agent|cli) -->/g)).toEqual(['<!-- agent -->', '<!-- cli -->']);
   });
 
   it('follows the guide without paging into setup, integrations or contributor material', () => {

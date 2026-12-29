@@ -80,7 +80,7 @@ ocr review --help
 
 ## Kaynaktan derleme {#build-from-source}
 
-[Katkı kılavuzu](../contributing/)
+[Katkıda bulunma](../contributing/)
 
 ## Güncelleme {#updating}
 

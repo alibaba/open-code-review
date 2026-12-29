@@ -45,11 +45,12 @@ Use `exclude` to skip files. `include` is not an allowlist: it can add files nor
 | **`secret_exclude`** | Nothing to do — credential paths such as `.env`, `id_rsa`, and `.netrc` are never reviewable, even when included. |
 | **`user_exclude`** | Remove the pattern from your `exclude` list. |
 | **`unsupported_ext`** | Add the extension to your `include` list to bypass the allowlist gate. |
-| **`default_path`** | Add the file to `include` — that overrides built-in test-file exclude patterns. |
-| **`provider_directory`** | Nothing to do — provider directories such as `vendor/` and `node_modules/` are never reviewable, even when included. |
+| **`default_path`** | A default pattern matched, for example a test or generated file. Add its path to `include`. |
+| **`provider_directory`** | The diff provider skips directories such as `vendor/` and `node_modules/` at the repository root before `include` is evaluated. |
 | **`gitignore`** | Your repository's `.gitignore` matches the file, and an `include` rule cannot override it. Remove or narrow the pattern if the file should be reviewed. In commit and range reviews tracked files are matched too, so a file that was committed before the rule was added is still excluded. Workspace reviews do not apply `.gitignore` to tracked changes. |
 | **`deleted`** | Nothing to do — there's no new content to review. |
 | **`too_large`** | The diff alone exceeds 80% of `max_tokens`. Raise `--max-tokens` (or the saved `max_tokens`), or split the change into smaller commits. |
+| **`snapshot_size_limit`** | An untracked file over 8 MiB was not captured in the workspace snapshot. Split the file or review a commit containing it. |
 | **`empty`** | Nothing to do — `ocr scan` skips a file with no content, such as an empty `__init__.py`. |
 
 ## Priority chain
@@ -262,18 +263,7 @@ caches, and build outputs:
 `**/build/**` and `**/bin/**` are deliberately absent: projects keep
 hand-written sources in both.
 
-The same noisy directories are also filtered earlier, at the diff level in
-[`internal/diff/git.go`](https://github.com/alibaba/open-code-review/blob/main/internal/diff/git.go).
-That list matches by path prefix, so it catches only a directory at the
-**repository root**. `vendor/pkg/x.go` never reaches the per-file filter and
-is reported as `provider_directory`; `api/vendor/pkg/x.go` does reach it and
-is reported as `default_path`. Only the second can be brought back by an
-`include` rule.
-
-To **review** a file that matches one of these patterns, add
-it to the user `include` list — that overrides the default-path gate (and, for
-a file whose extension is not on the built-in allowlist, the `unsupported_ext`
-gate).
+For example, `vendor/pkg/x.go` is skipped as `provider_directory`. `api/vendor/pkg/x.go` matches `default_path` instead, so only the latter can be included with `include`.
 
 </details>
 
@@ -366,9 +356,7 @@ non-blank line to disambiguate: if it looks like Objective-C (e.g. `#import`,
 `matlab.md`. When the content cannot be read, resolution falls back to
 `matlab.md`.
 
-> **Stability note.** The sniff heuristic may change between OCR versions. If
-> you need deterministic `.m` routing, set an explicit project-level rule for
-> your `.m` paths — project rules always outrank the system layer.
+To select a rule for `.m` files regardless of their contents, define a project rule for `**/*.m`.
 
 </details>
 
