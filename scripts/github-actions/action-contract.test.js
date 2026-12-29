@@ -2183,6 +2183,28 @@ function testPostReviewCommentsWiresAppSlug() {
   );
 }
 
+function testPostReviewCommentsWiresRunMetadataInputs() {
+  const post = stepNamed("Post review comments");
+  assert.ok(post, "action.yml must retain the Post review comments step");
+  assert.strictEqual(post.env.OCR_LLM_MODEL, "${{ inputs.llm_model }}");
+  assert.strictEqual(post.env.OCR_LLM_REASONING_EFFORT, "${{ env.LLM_REASONING_EFFORT }}");
+  assert.strictEqual(post.env.OCR_EXTRA_BODY, "${{ inputs.llm_extra_body }}");
+  assert.strictEqual(post.env.OCR_EFFORT, "${{ env.EFFORT }}");
+  const call = post.script.match(/runPostReviewComments\(\{[\s\S]*?\n\}\);/);
+  assert.ok(call, "the posting script must call runPostReviewComments");
+  for (const field of [
+    "llmModel:",
+    "llmProtocol:",
+    "llmReasoningEffort:",
+    "llmExtraBody:",
+    "reviewEffort:",
+    "modelsDevUrl:",
+    "pricingCacheDir:",
+  ]) {
+    assert.ok(call[0].includes(field), `runPostReviewComments call must pass ${field}`);
+  }
+}
+
 const TESTS = [
   ["review_task_timeout names and describes the CLI task deadline", testReviewTaskTimeoutInputNameAndScope],
   ["llm_timeout defaults to the CLI's 5-minute timeout", testLlmTimeoutInputDefault],
@@ -2237,6 +2259,7 @@ const TESTS = [
   ["GitHub Actions README documents PR number resolution", testExampleReadmeDocumentsPrNumberResolution],
   ["Publish the current report before propagating the review exit", testPublishBeforePropagatingReviewExit],
   ["Post review comments wires the app slug", testPostReviewCommentsWiresAppSlug],
+  ["Post review comments wires run metadata inputs", testPostReviewCommentsWiresRunMetadataInputs],
   ["repository pushes review the full PR with inclusive inline deduplication", testFullReviewOnPush],
 ];
 

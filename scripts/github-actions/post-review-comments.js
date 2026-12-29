@@ -16,6 +16,7 @@
 // keeps it runnable inside actions/github-script without bundling.
 
 const crypto = require("crypto");
+const path = require("path");
 
 const SUMMARY_MARKER = "<!-- ocr-summary -->";
 const CONTINUATION_MARKER = "<!-- ocr-summary-part:";
@@ -124,6 +125,16 @@ async function runPostReviewComments({
   // the wider "any bot" check rather than pinning to a slug that would reject
   // our own summary too.
   appSlug = "",
+  llmUrl = "",
+  llmAuthToken = "",
+  llmModel = "",
+  llmProtocol = "",
+  llmReasoningEffort = "",
+  llmExtraBody = "",
+  reviewEffort = "",
+  modelsDevUrl = "",
+  pricingCacheDir = "",
+  fetchImpl = typeof fetch === "function" ? fetch : null,
 }) {
   const log = (msg) => {
     if (core && typeof core.info === "function") core.info(msg);
@@ -334,9 +345,34 @@ async function runPostReviewComments({
     }
   };
 
+  let runMetaLine = "";
+  try {
+    const hasResultSummary = Boolean(result && result.summary && typeof result.summary === "object");
+    const rawStderr = hasResultSummary ? "" : safeRead(fs, stderrPath);
+    const runMeta = await resolveRunMetadata({
+      result,
+      rawStderr,
+      fs,
+      llmUrl,
+      llmAuthToken,
+      llmModel,
+      llmProtocol,
+      llmReasoningEffort,
+      llmExtraBody,
+      reviewEffort,
+      modelsDevUrl,
+      pricingCacheDir,
+      fetchImpl,
+    });
+    runMetaLine = formatRunMetaLine(runMeta);
+  } catch (e) {
+    log(`[meta] Failed to resolve run metadata: ${e && e.message ? e.message : e}`);
+  }
+
   if (!result) {
+    const metaSection = runMetaLine ? `\n\n${runMetaLine}\n` : "";
     const body = appendCheckpoint(
-      `${SUMMARY_MARKER}\n⚠️ **OpenCodeReview** encountered an error:\n${fencedBlock(stderr)}`,
+      `${SUMMARY_MARKER}\n⚠️ **OpenCodeReview** encountered an error:${metaSection}\n${fencedBlock(stderr)}`,
       null
     );
     const posted = await postSummary({
@@ -349,7 +385,8 @@ async function runPostReviewComments({
 
   const comments = result.comments || [];
   const warnings = result.warnings || [];
-  let scopeNote = checkpointRange ? "\n\n_Incremental review only._" : "";
+  let scopeNote = runMetaLine ? `\n\n${runMetaLine}` : "";
+  if (checkpointRange) scopeNote += "\n\n_Incremental review only._";
   if (inclusiveIoU) scopeNote += `\n\nReviewed head: \`${reviewHead}\``;
   const { heading, details } = formatReviewCoverage(result, checkpointRange);
   const summaryRunTag = (heading || inclusiveIoU) ? RUN_TAG : null;
@@ -3407,6 +3444,728 @@ async function resolveCheckpointRange({
   };
 }
 
+const MODELS_DEV_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+const MODELS_DEV_FETCH_TIMEOUT_MS = 5000;
+const GATEWAY_PRICING_TIMEOUT_MS = 3000;
+const FIRST_PARTY_PROVIDERS = new Set([
+  "openai",
+  "anthropic",
+  "google",
+  "deepseek",
+  "xai",
+  "mistral",
+  "moonshotai",
+  "zai",
+  "alibaba",
+  "minimax",
+  "meta",
+  "cohere",
+  "perplexity",
+]);
+
+function formatInt(n) {
+  return Math.round(n).toLocaleString("en-US");
+}
+
+function escapeInlineCode(value) {
+  return String(value)
+    .replace(/[\r\n]+/g, " ")
+    .replace(/`/g, "'")
+    .trim();
+}
+
+function toNonNegInt(value) {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 ? Math.round(value) : 0;
+}
+
+function formatDurationMs(ms) {
+  if (typeof ms !== "number" || !Number.isFinite(ms) || ms <= 0) return "";
+  const totalSec = Math.round(ms / 1000);
+  if (totalSec === 0) return "<1s";
+  if (totalSec < 60) return `${totalSec}s`;
+  const mins = Math.floor(totalSec / 60);
+  const secs = totalSec % 60;
+  return secs > 0 ? `${mins}m${secs}s` : `${mins}m`;
+}
+
+function extractReasoningLabel(extraBodyJSON, fallbackEffort, protocol = "") {
+  const proto = (protocol || "").trim().toLowerCase();
+  const isAnthropic = proto === "anthropic" || proto === "anthropic-bedrock";
+  const fallback = isAnthropic ? "" : (fallbackEffort || "").trim().toLowerCase();
+  const trimmed = (extraBodyJSON || "").trim();
+  if (trimmed) {
+    try {
+      const obj = JSON.parse(trimmed);
+      if (obj && typeof obj === "object" && !Array.isArray(obj)) {
+        const readResponsesReasoning = () => {
+          if (
+            obj.reasoning &&
+            typeof obj.reasoning === "object" &&
+            !Array.isArray(obj.reasoning) &&
+            Object.prototype.hasOwnProperty.call(obj.reasoning, "effort")
+          ) {
+            return typeof obj.reasoning.effort === "string" ? obj.reasoning.effort.trim().toLowerCase() : "";
+          }
+          return null;
+        };
+        const readChatReasoning = () => {
+          if (Object.prototype.hasOwnProperty.call(obj, "reasoning_effort")) {
+            return typeof obj.reasoning_effort === "string" ? obj.reasoning_effort.trim().toLowerCase() : "";
+          }
+          return null;
+        };
+        const readThinking = () => {
+          if (obj.thinking && typeof obj.thinking === "object" && !Array.isArray(obj.thinking)) {
+            if (Object.prototype.hasOwnProperty.call(obj.thinking, "type")) {
+              const mode = typeof obj.thinking.type === "string" ? obj.thinking.type.trim().toLowerCase() : "";
+              if (mode === "disabled") return "off";
+              if (mode === "enabled") {
+                const budget = toNonNegInt(obj.thinking.budget_tokens);
+                return budget > 0 ? `enabled (${budget})` : "enabled";
+              }
+              if (mode === "adaptive") {
+                const adaptiveEffort =
+                  obj.output_config &&
+                  typeof obj.output_config === "object" &&
+                  !Array.isArray(obj.output_config) &&
+                  typeof obj.output_config.effort === "string"
+                    ? obj.output_config.effort.trim().toLowerCase()
+                    : "";
+                return adaptiveEffort ? `adaptive (${adaptiveEffort})` : "adaptive";
+              }
+              return mode;
+            }
+          }
+          return null;
+        };
+        if (isAnthropic) return readThinking() || "";
+        const readers =
+          proto === "openai"
+            ? [readChatReasoning, readResponsesReasoning, readThinking]
+            : [readResponsesReasoning, readChatReasoning, readThinking];
+        for (const read of readers) {
+          const val = read();
+          if (val !== null) return val;
+        }
+        if (fallback) return fallback;
+      }
+    } catch {
+      // Ignore malformed extra_body and fall back to explicit effort input.
+    }
+  }
+  return fallback;
+}
+
+function parseLastJsonWithSummary(text) {
+  if (!text || typeof text !== "string") return null;
+  // Scan only the tail window to bound memory/time on large stderr logs.
+  // Collect column-0 openers (ignoring indented array elements) plus any opener
+  // on a line mentioning "summary" (e.g. non-newline-prefixed log records).
+  const MAX_TAIL_CHARS = 256 * 1024;
+  const MAX_CANDIDATES = 64;
+  const tail = text.length > MAX_TAIL_CHARS ? text.slice(text.length - MAX_TAIL_CHARS) : text;
+  const starts = [];
+  let lineStart = 0;
+  while (lineStart < tail.length) {
+    const nl = tail.indexOf("\n", lineStart);
+    const lineEnd = nl < 0 ? tail.length : nl;
+    if (tail[lineStart] === "{") {
+      starts.push(lineStart);
+      if (starts.length > MAX_CANDIDATES) starts.shift();
+    } else {
+      const line = tail.slice(lineStart, lineEnd);
+      if (line.includes('"summary"')) {
+        let brace = line.indexOf("{");
+        while (brace >= 0) {
+          starts.push(lineStart + brace);
+          if (starts.length > MAX_CANDIDATES) starts.shift();
+          brace = line.indexOf("{", brace + 1);
+        }
+      }
+    }
+    if (nl < 0) break;
+    lineStart = nl + 1;
+  }
+  for (let idx = starts.length - 1; idx >= 0; idx--) {
+    const start = starts[idx];
+    let depth = 0;
+    let inString = false;
+    let escaped = false;
+    let end = -1;
+    for (let j = start; j < tail.length; j++) {
+      const ch = tail[j];
+      if (inString) {
+        if (escaped) {
+          escaped = false;
+        } else if (ch === "\\") {
+          escaped = true;
+        } else if (ch === '"') {
+          inString = false;
+        }
+        continue;
+      }
+      if (ch === '"') {
+        inString = true;
+      } else if (ch === "{") {
+        depth++;
+      } else if (ch === "}") {
+        depth--;
+        if (depth === 0) {
+          end = j;
+          break;
+        }
+      }
+    }
+    if (end < 0) continue;
+    try {
+      const parsed = JSON.parse(tail.slice(start, end + 1));
+      if (
+        parsed &&
+        typeof parsed === "object" &&
+        !Array.isArray(parsed) &&
+        parsed.summary &&
+        typeof parsed.summary === "object" &&
+        !Array.isArray(parsed.summary) &&
+        (typeof parsed.summary.total_tokens === "number" ||
+          typeof parsed.summary.input_tokens === "number" ||
+          typeof parsed.summary.output_tokens === "number")
+      ) {
+        return parsed;
+      }
+    } catch {
+      // Try earlier candidate.
+    }
+  }
+  return null;
+}
+
+function buildModelsDevPricingIndex(feed) {
+  if (!feed || typeof feed !== "object" || Array.isArray(feed)) return Object.create(null);
+  const models = Object.create(null);
+  const sources = Object.create(null);
+  for (const [providerKey, provider] of Object.entries(feed)) {
+    if (!provider || typeof provider !== "object" || !provider.models || typeof provider.models !== "object") {
+      continue;
+    }
+    const pid = String(provider.id || providerKey).trim().toLowerCase();
+    if (!pid) continue;
+    for (const [modelKey, model] of Object.entries(provider.models)) {
+      if (!model || typeof model !== "object" || !model.cost || typeof model.cost !== "object") {
+        continue;
+      }
+      const c = model.cost;
+      const pricing = {};
+      if (typeof c.input === "number" && Number.isFinite(c.input) && c.input >= 0) pricing.input = c.input;
+      if (typeof c.output === "number" && Number.isFinite(c.output) && c.output >= 0) pricing.output = c.output;
+      if (typeof c.cache_read === "number" && Number.isFinite(c.cache_read) && c.cache_read >= 0) {
+        pricing.cacheRead = c.cache_read;
+      }
+      if (typeof c.cache_write === "number" && Number.isFinite(c.cache_write) && c.cache_write >= 0) {
+        pricing.cacheWrite = c.cache_write;
+      }
+      if (Object.keys(pricing).length === 0) continue;
+
+      const mid = String(model.id || modelKey).trim().toLowerCase();
+      if (!mid) continue;
+      if (FIRST_PARTY_PROVIDERS.has(pid)) {
+        models[`${pid}:${mid}`] = pricing;
+      }
+      const hasExisting = Object.prototype.hasOwnProperty.call(models, mid);
+      const existingFirstParty = hasExisting && FIRST_PARTY_PROVIDERS.has(sources[mid]);
+      if (!hasExisting || (!existingFirstParty && FIRST_PARTY_PROVIDERS.has(pid))) {
+        models[mid] = pricing;
+        sources[mid] = pid;
+      }
+    }
+  }
+  return models;
+}
+
+const MODEL_EFFORT_SUFFIX_RE = /\/(?:none|minimal|low|medium|high|xhigh|max|ultra|persistent)$/i;
+
+// Strip trailing reasoning-effort and [1m] context suffixes; applying the effort
+// regex before and after [1m] handles interleaved forms like "model/high[1m]/low".
+function stripModelSuffixes(id) {
+  return id
+    .replace(MODEL_EFFORT_SUFFIX_RE, "")
+    .replace(/\[1m\]$/i, "")
+    .replace(MODEL_EFFORT_SUFFIX_RE, "");
+}
+
+function lookupModelsDevPricing(models, modelId, provider = "") {
+  if (!models || typeof models !== "object" || !modelId || typeof modelId !== "string") return null;
+  const raw = modelId.trim().toLowerCase();
+  if (!raw) return null;
+
+  const normalizedRaw = stripModelSuffixes(raw);
+  let prov = (provider || "").trim().toLowerCase();
+  let normalizedBare = normalizedRaw;
+  const colonIdx = normalizedBare.indexOf(":");
+  if (colonIdx > 0) {
+    if (!prov) prov = normalizedBare.slice(0, colonIdx);
+    normalizedBare = normalizedBare.slice(colonIdx + 1);
+  }
+  let slashIdx = normalizedBare.indexOf("/");
+  while (slashIdx > 0) {
+    const prefix = normalizedBare.slice(0, slashIdx);
+    if (!prov && FIRST_PARTY_PROVIDERS.has(prefix)) prov = prefix;
+    normalizedBare = normalizedBare.slice(slashIdx + 1);
+    slashIdx = normalizedBare.indexOf("/");
+  }
+
+  const candidates = [];
+  if (prov) candidates.push(`${prov}:${normalizedBare}`);
+  candidates.push(raw);
+  if (normalizedRaw !== raw) candidates.push(normalizedRaw);
+  if (normalizedBare !== raw && normalizedBare !== normalizedRaw) candidates.push(normalizedBare);
+
+  for (const key of candidates) {
+    if (Object.prototype.hasOwnProperty.call(models, key)) {
+      return models[key];
+    }
+  }
+
+  // Only match dated/versioned snapshot suffixes (e.g. "-20260101", "-2024-08-06", "@20240620", "-latest")
+  // so distinct model variants like "gpt-4-turbo" or "gpt-4o-mini" never inherit another model's price.
+  const DATED_SNAPSHOT_SUFFIX_RE = /^[-_.:@](?:\d{4,8}|latest)(?:[-_.]\d+)*$/;
+  let bestKey = "";
+  let bestPricing = null;
+  for (const [key, pricing] of Object.entries(models)) {
+    if (key.length < 4 || key.includes(":") || key.includes("/")) continue;
+    if (!((pricing.input || 0) > 0 || (pricing.output || 0) > 0)) continue;
+    if (!normalizedBare.startsWith(key)) continue;
+    const rest = normalizedBare.slice(key.length);
+    if (rest && !DATED_SNAPSHOT_SUFFIX_RE.test(rest)) continue;
+    if (key.length > bestKey.length) {
+      bestKey = key;
+      bestPricing = pricing;
+    }
+  }
+  return bestPricing;
+}
+
+function writePricingCache(fs, cachePath, payload) {
+  if (!fs || !cachePath) return;
+  let tmp = "";
+  let fd = -1;
+  try {
+    fs.mkdirSync(path.dirname(cachePath), { recursive: true });
+    const unique =
+      typeof crypto.randomUUID === "function"
+        ? crypto.randomUUID()
+        : `${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+    tmp = `${cachePath}.${unique}.tmp`;
+    if (typeof fs.openSync === "function" && typeof fs.closeSync === "function") {
+      fd = fs.openSync(tmp, "wx");
+      fs.writeFileSync(fd, JSON.stringify(payload), "utf8");
+      fs.closeSync(fd);
+      fd = -1;
+    } else {
+      fs.writeFileSync(tmp, JSON.stringify(payload), { encoding: "utf8", flag: "wx" });
+    }
+    fs.renameSync(tmp, cachePath);
+  } catch (err) {
+    if (fd >= 0) {
+      try {
+        fs.closeSync(fd);
+      } catch {
+        // Ignore close errors.
+      }
+    }
+    // Skip cleanup only on EEXIST so we never remove another writer's temp file.
+    if (tmp && (!err || err.code !== "EEXIST")) {
+      try {
+        if (typeof fs.rmSync === "function") fs.rmSync(tmp, { force: true });
+        else if (typeof fs.unlinkSync === "function") fs.unlinkSync(tmp);
+      } catch {
+        // Ignore temp cleanup errors.
+      }
+    }
+    // Cache writes are best-effort and must never fail comment publication.
+  }
+}
+
+function hashPricingSourceUrl(url) {
+  return crypto.createHash("sha256").update(url).digest("hex");
+}
+
+async function loadModelsDevPricingCatalog({
+  fs,
+  cachePath = "",
+  url = "",
+  ttlMs = MODELS_DEV_CACHE_TTL_MS,
+  timeoutMs = MODELS_DEV_FETCH_TIMEOUT_MS,
+  now = Date.now,
+  fetchImpl = typeof fetch === "function" ? fetch : null,
+} = {}) {
+  const normalizedUrl = (url || "").trim();
+  if (!normalizedUrl || normalizedUrl.toLowerCase() === "off" || normalizedUrl.toLowerCase() === "none" || !fetchImpl) {
+    return null;
+  }
+  const urlHash = hashPricingSourceUrl(normalizedUrl);
+
+  let cached = null;
+  if (fs && cachePath) {
+    const raw = safeRead(fs, cachePath).trim();
+    if (raw) {
+      try {
+        const parsed = JSON.parse(raw);
+        if (
+          parsed &&
+          typeof parsed === "object" &&
+          parsed.urlHash === urlHash &&
+          parsed.models &&
+          typeof parsed.models === "object"
+        ) {
+          cached = parsed;
+        }
+      } catch {
+        cached = null;
+      }
+    }
+  }
+
+  const nowMs = now();
+  if (cached && typeof cached.fetchedAt === "number" && nowMs - cached.fetchedAt < ttlMs) {
+    return cached.models;
+  }
+
+  const headers = { Accept: "application/json", "User-Agent": "open-code-review" };
+  if (cached && typeof cached.etag === "string" && cached.etag) {
+    headers["If-None-Match"] = cached.etag;
+  }
+
+  const controller = typeof AbortController === "function" ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+  try {
+    const resp = await fetchImpl(normalizedUrl, {
+      method: "GET",
+      headers,
+      signal: controller ? controller.signal : undefined,
+    });
+    if (resp.status === 304 && cached) {
+      writePricingCache(fs, cachePath, {
+        urlHash,
+        fetchedAt: nowMs,
+        etag: (resp.headers && resp.headers.get && resp.headers.get("etag")) || cached.etag || "",
+        models: cached.models,
+      });
+      return cached.models;
+    }
+    if (!resp.ok) return cached ? cached.models : null;
+    const feed = await resp.json();
+    const models = buildModelsDevPricingIndex(feed);
+    if (Object.keys(models).length === 0) return cached ? cached.models : null;
+    writePricingCache(fs, cachePath, {
+      urlHash,
+      fetchedAt: nowMs,
+      etag: (resp.headers && resp.headers.get && resp.headers.get("etag")) || "",
+      models,
+    });
+    return models;
+  } catch {
+    return cached ? cached.models : null;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+function deriveModelsBaseUrl(llmUrl) {
+  const trimmed = (llmUrl || "").trim();
+  if (!trimmed) return "";
+  try {
+    const u = new URL(trimmed);
+    const cleanedPath = u.pathname
+      .replace(/\/+$/, "")
+      .replace(/\/(?:chat\/completions|responses|completions|messages)$/i, "");
+    u.pathname = cleanedPath || "";
+    u.search = "";
+    u.hash = "";
+    return u.toString().replace(/\/+$/, "");
+  } catch {
+    return "";
+  }
+}
+
+function parseOpenRouterPricing(raw) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const toPerMillion = (v) => {
+    if (v === undefined || v === null || v === "") return null;
+    const num = typeof v === "number" ? v : Number(String(v).trim());
+    if (!Number.isFinite(num) || num < 0) return null;
+    return Math.round(num * 1_000_000 * 1e6) / 1e6;
+  };
+  const pricing = {};
+  const input = toPerMillion(raw.prompt);
+  const output = toPerMillion(raw.completion);
+  const cacheRead = toPerMillion(raw.input_cache_read);
+  const cacheWrite = toPerMillion(raw.input_cache_write);
+  if (input !== null) pricing.input = input;
+  if (output !== null) pricing.output = output;
+  if (cacheRead !== null) pricing.cacheRead = cacheRead;
+  if (cacheWrite !== null) pricing.cacheWrite = cacheWrite;
+  return Object.keys(pricing).length > 0 ? pricing : null;
+}
+
+// Queries OpenAI/OpenRouter-compatible /models metadata for standard pricing fields.
+async function fetchGatewayModelPricing({
+  llmUrl = "",
+  token = "",
+  model = "",
+  timeoutMs = GATEWAY_PRICING_TIMEOUT_MS,
+  fetchImpl = typeof fetch === "function" ? fetch : null,
+} = {}) {
+  const base = deriveModelsBaseUrl(llmUrl);
+  const targetModel = (model || "").trim();
+  if (!base || !targetModel || !fetchImpl) return null;
+
+  const headers = { Accept: "application/json", "User-Agent": "open-code-review" };
+  if (token && String(token).trim()) {
+    headers.Authorization = `Bearer ${String(token).trim()}`;
+  }
+
+  const fetchJson = async (url) => {
+    const controller = typeof AbortController === "function" ? new AbortController() : null;
+    const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+    try {
+      const resp = await fetchImpl(url, {
+        method: "GET",
+        headers,
+        signal: controller ? controller.signal : undefined,
+      });
+      if (!resp.ok) return { status: resp.status, data: null };
+      const data = await resp.json();
+      return { status: resp.status, data };
+    } catch {
+      return { status: 0, data: null };
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  };
+
+  const encodedPath = targetModel
+    .split("/")
+    .map((seg) => encodeURIComponent(seg))
+    .join("/");
+  const single = await fetchJson(`${base}/models/${encodedPath}`);
+  if (single.data && typeof single.data === "object") {
+    const pricing = parseOpenRouterPricing(single.data.pricing);
+    if (pricing) return pricing;
+  }
+
+  if (single.status === 404 || single.status === 405) {
+    const list = await fetchJson(`${base}/models`);
+    const rows = list.data && Array.isArray(list.data.data) ? list.data.data : [];
+    const exact =
+      rows.find((item) => item && typeof item === "object" && item.id === targetModel) ||
+      rows.find(
+        (item) =>
+          item &&
+          typeof item === "object" &&
+          typeof item.id === "string" &&
+          item.id.toLowerCase() === targetModel.toLowerCase()
+      );
+    if (exact) return parseOpenRouterPricing(exact.pricing);
+  }
+  return null;
+}
+
+function hasBillableTokenBreakdown(usage) {
+  if (!usage || typeof usage !== "object") return false;
+  const inputTokens = toNonNegInt(usage.inputTokens);
+  const outputTokens = toNonNegInt(usage.outputTokens);
+  const cacheReadTokens = toNonNegInt(usage.cacheReadTokens);
+  const cacheWriteTokens = toNonNegInt(usage.cacheWriteTokens);
+  const totalTokens = toNonNegInt(usage.totalTokens);
+  if (!(inputTokens > 0 || outputTokens > 0 || cacheReadTokens > 0 || cacheWriteTokens > 0)) {
+    return false;
+  }
+  if (totalTokens > 0 && inputTokens + outputTokens < totalTokens) {
+    return false;
+  }
+  return true;
+}
+
+function validPriceRate(value) {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : null;
+}
+
+function estimateCost(usage, pricing, { requireExplicitCacheRates = false } = {}) {
+  if (!hasBillableTokenBreakdown(usage) || !pricing || typeof pricing !== "object") return null;
+
+  const inputTokens = toNonNegInt(usage.inputTokens);
+  const outputTokens = toNonNegInt(usage.outputTokens);
+  const cacheReadTokens = toNonNegInt(usage.cacheReadTokens);
+  const cacheWriteTokens = toNonNegInt(usage.cacheWriteTokens);
+
+  const input = validPriceRate(pricing.input);
+  const output = validPriceRate(pricing.output);
+  const rawCacheRead = validPriceRate(pricing.cacheRead);
+  const rawCacheWrite = validPriceRate(pricing.cacheWrite);
+  const fallbackCacheRate = requireExplicitCacheRates ? null : input;
+  const cacheRead = rawCacheRead ?? fallbackCacheRate;
+  const cacheWrite = rawCacheWrite ?? fallbackCacheRate;
+
+  // OCR's summary.input_tokens is normalized to include cache read/write tokens
+  // for every protocol (the Anthropic client folds them into PromptTokens), so
+  // uncached input is always input minus both cache components.
+  const uncachedInput = Math.max(0, inputTokens - cacheReadTokens - cacheWriteTokens);
+  if (uncachedInput > 0 && input === null) return null;
+  if (outputTokens > 0 && output === null) return null;
+  if (cacheReadTokens > 0 && cacheRead === null) return null;
+  if (cacheWriteTokens > 0 && cacheWrite === null) return null;
+
+  const amount =
+    (uncachedInput * (input || 0) +
+      cacheReadTokens * (cacheRead || 0) +
+      cacheWriteTokens * (cacheWrite || 0) +
+      outputTokens * (output || 0)) /
+    1_000_000;
+
+  let digits = 2;
+  if (amount > 0 && amount < 0.01) digits = 4;
+  else if (amount >= 0.01 && amount < 1) digits = 3;
+  return { amount, currency: "USD", formatted: `~$${amount.toFixed(digits)}` };
+}
+
+async function resolveRunMetadata({
+  result = null,
+  rawStderr = "",
+  fs = null,
+  llmUrl = "",
+  llmAuthToken = "",
+  llmModel = "",
+  llmProtocol = "",
+  llmReasoningEffort = "",
+  llmExtraBody = "",
+  reviewEffort = "",
+  modelsDevUrl = "",
+  pricingCacheDir = "",
+  fetchImpl = null,
+} = {}) {
+  const failureUsage =
+    result && result.summary && typeof result.summary === "object"
+      ? null
+      : parseLastJsonWithSummary(rawStderr);
+  const summary =
+    (result && result.summary && typeof result.summary === "object" ? result.summary : null) ||
+    (failureUsage && failureUsage.summary && typeof failureUsage.summary === "object" ? failureUsage.summary : null);
+
+  const execution = (result && result.manifest && result.manifest.execution) || {};
+  const model = (
+    (result && result.llm && typeof result.llm.model === "string" && result.llm.model.trim()) ||
+    (typeof execution.model === "string" && execution.model.trim()) ||
+    (failureUsage && failureUsage.llm && typeof failureUsage.llm.model === "string" && failureUsage.llm.model.trim()) ||
+    llmModel ||
+    ""
+  ).trim();
+
+  const provider = (
+    (result && result.llm && typeof result.llm.provider === "string" && result.llm.provider.trim()) ||
+    (typeof execution.provider === "string" && execution.provider.trim()) ||
+    (failureUsage && failureUsage.llm && typeof failureUsage.llm.provider === "string" && failureUsage.llm.provider.trim()) ||
+    ""
+  ).trim();
+
+  const reasoning = (
+    (typeof execution.reasoning_effort === "string" && execution.reasoning_effort.trim().toLowerCase()) ||
+    extractReasoningLabel(llmExtraBody, llmReasoningEffort, llmProtocol)
+  ).trim();
+
+  const effort = (
+    (typeof execution.effort === "string" && execution.effort.trim().toLowerCase()) ||
+    (reviewEffort || "").trim().toLowerCase()
+  ).trim();
+
+  let usage = null;
+  if (summary) {
+    const inputTokens = toNonNegInt(summary.input_tokens);
+    const outputTokens = toNonNegInt(summary.output_tokens);
+    const cacheReadTokens = toNonNegInt(summary.cache_read_tokens);
+    const cacheWriteTokens = toNonNegInt(summary.cache_write_tokens);
+    let totalTokens = toNonNegInt(summary.total_tokens);
+    if (totalTokens === 0 && (inputTokens > 0 || outputTokens > 0)) {
+      totalTokens = inputTokens + outputTokens;
+    }
+    if (totalTokens > 0 || inputTokens > 0 || outputTokens > 0) {
+      usage = {
+        totalTokens,
+        inputTokens,
+        outputTokens,
+        cacheReadTokens,
+        cacheWriteTokens,
+        budgetExceeded: Boolean(summary.budget_exceeded),
+      };
+    }
+  }
+
+  const elapsed =
+    (summary && typeof summary.elapsed === "string" && summary.elapsed.trim()) ||
+    formatDurationMs(result && result.manifest && result.manifest.elapsed_ms);
+
+  let cost = null;
+  if (hasBillableTokenBreakdown(usage) && model && fetchImpl) {
+    let gatewayPricing = null;
+    if (llmUrl) {
+      gatewayPricing = await fetchGatewayModelPricing({
+        llmUrl,
+        token: llmAuthToken,
+        model,
+        fetchImpl,
+      });
+      cost = estimateCost(usage, gatewayPricing, { requireExplicitCacheRates: true });
+    }
+    let catalogPricing = null;
+    if (!cost && modelsDevUrl) {
+      const cachePath =
+        typeof pricingCacheDir === "string" && pricingCacheDir
+          ? path.join(pricingCacheDir, "ocr-models-dev-pricing.json")
+          : "";
+      const catalog = await loadModelsDevPricingCatalog({
+        fs,
+        cachePath,
+        url: modelsDevUrl,
+        fetchImpl,
+      });
+      if (catalog) {
+        catalogPricing = lookupModelsDevPricing(catalog, model, provider);
+        cost = estimateCost(usage, catalogPricing, { requireExplicitCacheRates: true });
+      }
+    }
+    if (!cost && gatewayPricing) {
+      cost = estimateCost(usage, gatewayPricing);
+    }
+    if (!cost && catalogPricing) {
+      cost = estimateCost(usage, catalogPricing);
+    }
+  }
+
+  return { model, reasoning, effort, usage, cost, elapsed };
+}
+
+function formatRunMetaLine(meta) {
+  if (!meta) return "";
+  const parts = [];
+  if (meta.model) parts.push(`Model: \`${escapeInlineCode(meta.model)}\``);
+  if (meta.reasoning) parts.push(`Reasoning: \`${escapeInlineCode(meta.reasoning)}\``);
+  if (meta.effort) parts.push(`Effort: \`${escapeInlineCode(meta.effort)}\``);
+  if (meta.usage) {
+    const u = meta.usage;
+    let tokenText = `Tokens: \`${formatInt(u.totalTokens)}\``;
+    if (u.inputTokens > 0 || u.outputTokens > 0) {
+      let breakdown = `\`${formatInt(u.inputTokens)}\` in / \`${formatInt(u.outputTokens)}\` out`;
+      if (u.cacheReadTokens > 0) breakdown += `, \`${formatInt(u.cacheReadTokens)}\` cached`;
+      if (u.cacheWriteTokens > 0) breakdown += `, \`${formatInt(u.cacheWriteTokens)}\` cache write`;
+      tokenText += ` (${breakdown})`;
+    }
+    if (u.budgetExceeded) tokenText += " (budget reached)";
+    parts.push(tokenText);
+  }
+  if (meta.cost && meta.cost.formatted) parts.push(`Est. cost: \`${escapeInlineCode(meta.cost.formatted)}\``);
+  if (meta.elapsed) parts.push(`Time: \`${escapeInlineCode(meta.elapsed)}\``);
+  return parts.length > 0 ? `<sub>${parts.join(" · ")}</sub>` : "";
+}
+
 module.exports = {
   runPostReviewComments,
   postSummary,
@@ -3482,4 +4241,15 @@ module.exports = {
   resolveOutdatedThreads,
   classifyResolveError,
   MAX_RESOLVE_PER_RUN,
+  extractReasoningLabel,
+  parseLastJsonWithSummary,
+  buildModelsDevPricingIndex,
+  lookupModelsDevPricing,
+  loadModelsDevPricingCatalog,
+  deriveModelsBaseUrl,
+  parseOpenRouterPricing,
+  fetchGatewayModelPricing,
+  estimateCost,
+  resolveRunMetadata,
+  formatRunMetaLine,
 };

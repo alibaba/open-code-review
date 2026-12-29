@@ -3256,6 +3256,9 @@ async function main() {
   await testPatSummaryIsUpdatedInPlace();
   await testPatCommentQuotingMarkerMidBodyIsNotTheAnchor();
   await testPatGateAdmitsOnlyTheRunsOwnAccount();
+  testRunMetadataFormattingAndPricingHelpers();
+  await testRunMetadataGatewayAndModelsDevPricingFallback();
+  await testSummaryRendersModelReasoningTokensCostAndDuration();
   console.log("All post-review-comments tests passed.");
 }
 function testParseDiffHunkRanges() {
@@ -7356,6 +7359,415 @@ function testActionYmlDoesNotPromiseTheIoUThresholdToResolveOutdated() {
   const desc = yml.split("\n  resolve_outdated:\n")[1].split("\n    required:")[0];
   assert.strictEqual(/is decided by incremental_overlap_threshold/.test(desc), false, desc);
   assert.strictEqual(/shares ANY line/.test(desc), true, desc);
+}
+
+function testRunMetadataFormattingAndPricingHelpers() {
+  const {
+    extractReasoningLabel,
+    buildModelsDevPricingIndex,
+    lookupModelsDevPricing,
+    deriveModelsBaseUrl,
+    parseOpenRouterPricing,
+    estimateCost,
+    formatRunMetaLine,
+  } = require("./post-review-comments.js");
+
+  assert.strictEqual(extractReasoningLabel('{"reasoning":{"effort":"HIGH"}}', ""), "high");
+  assert.strictEqual(extractReasoningLabel('{"reasoning_effort":"low"}', ""), "low");
+  assert.strictEqual(extractReasoningLabel('{"reasoning":{"effort":null}}', "high", "openai-responses"), "");
+  assert.strictEqual(extractReasoningLabel('{"reasoning_effort":null}', "high", "openai"), "");
+  assert.strictEqual(extractReasoningLabel('{"reasoning":{"effort":null},"reasoning_effort":"high"}', "", "openai"), "high");
+  assert.strictEqual(extractReasoningLabel("{}", "high", "anthropic"), "");
+  assert.strictEqual(extractReasoningLabel('{"thinking":{"type":"disabled"},"reasoning_effort":"high"}', "", "anthropic-bedrock"), "off");
+  assert.strictEqual(extractReasoningLabel('{"thinking":{"type":"disabled"}}', "high"), "off");
+  assert.strictEqual(extractReasoningLabel('{"thinking":{"type":"enabled","budget_tokens":8192}}', ""), "enabled (8192)");
+  assert.strictEqual(
+    extractReasoningLabel('{"thinking":{"type":"adaptive"},"output_config":{"effort":"HIGH"}}', "", "anthropic"),
+    "adaptive (high)"
+  );
+  assert.strictEqual(extractReasoningLabel("{}", "medium"), "medium");
+
+  assert.strictEqual(deriveModelsBaseUrl("https://gateway.example/v1/responses"), "https://gateway.example/v1");
+  assert.strictEqual(deriveModelsBaseUrl("https://api.openai.com/v1/chat/completions"), "https://api.openai.com/v1");
+  assert.strictEqual(deriveModelsBaseUrl("https://api.anthropic.com/v1/messages"), "https://api.anthropic.com/v1");
+  assert.strictEqual(deriveModelsBaseUrl("not-a-url"), "");
+
+  assert.deepStrictEqual(
+    parseOpenRouterPricing({
+      prompt: "0.000003",
+      completion: "0.000015",
+      input_cache_read: "0.0000003",
+      input_cache_write: "0.00000375",
+    }),
+    { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75 }
+  );
+  assert.strictEqual(parseOpenRouterPricing({ prompt: "-1", completion: "-1" }), null);
+
+  const models = buildModelsDevPricingIndex({
+    reseller: {
+      id: "reseller",
+      models: {
+        "gpt-4o": { id: "gpt-4o", cost: { input: 9.9, output: 29.9 } },
+        custom: { id: "custom", cost: { input: 0, output: 0 } },
+      },
+    },
+    openai: {
+      id: "openai",
+      models: {
+        "gpt-4o": { id: "gpt-4o", cost: { input: 2.5, output: 10, cache_read: 1.25 } },
+      },
+    },
+    anthropic: {
+      id: "anthropic",
+      models: {
+        "claude-sonnet-5": { id: "claude-sonnet-5", cost: { input: 3, output: 15, cache_read: 0.3, cache_write: 3.75 } },
+      },
+    },
+  });
+  assert.deepStrictEqual(lookupModelsDevPricing(models, "openai/gpt-4o"), { input: 2.5, output: 10, cacheRead: 1.25 });
+  assert.deepStrictEqual(lookupModelsDevPricing(models, "openrouter/openai/gpt-4o"), { input: 2.5, output: 10, cacheRead: 1.25 });
+  assert.deepStrictEqual(lookupModelsDevPricing(models, "claude-sonnet-5[1m]/high"), {
+    input: 3,
+    output: 15,
+    cacheRead: 0.3,
+    cacheWrite: 3.75,
+  });
+  assert.deepStrictEqual(lookupModelsDevPricing(models, "claude-sonnet-5-20260101"), {
+    input: 3,
+    output: 15,
+    cacheRead: 0.3,
+    cacheWrite: 3.75,
+  });
+  assert.deepStrictEqual(lookupModelsDevPricing(models, "gpt-4o-2024-08-06"), { input: 2.5, output: 10, cacheRead: 1.25 });
+  assert.strictEqual(lookupModelsDevPricing(models, "gpt-4o-mini"), null);
+  assert.strictEqual(lookupModelsDevPricing(models, "group/code-review"), null);
+  assert.strictEqual(lookupModelsDevPricing(models, "custom-internal"), null);
+
+  const openaiCost = estimateCost(
+    { totalTokens: 50000, inputTokens: 40000, outputTokens: 10000, cacheReadTokens: 30000, cacheWriteTokens: 0 },
+    { input: 2, cacheRead: 0.5, output: 10 }
+  );
+  assert.strictEqual(openaiCost.formatted, "~$0.135");
+
+  // OCR normalizes input_tokens to include both cache_read_tokens and
+  // cache_write_tokens across every protocol (uncached = 35000 - 20000 - 5000 = 10000).
+  const cachedWriteCost = estimateCost(
+    { totalTokens: 39000, inputTokens: 35000, outputTokens: 4000, cacheReadTokens: 20000, cacheWriteTokens: 5000 },
+    { input: 3, cacheRead: 0.3, cacheWrite: 3.75, output: 15 }
+  );
+  assert.strictEqual(cachedWriteCost.formatted, "~$0.115");
+
+  // Total-only summaries, partial breakdowns, or pricing missing a required rate must omit cost.
+  assert.strictEqual(
+    estimateCost(
+      { totalTokens: 5000, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 },
+      { input: 3, output: 15 }
+    ),
+    null
+  );
+  assert.strictEqual(
+    estimateCost({ totalTokens: 5000, inputTokens: 4000, outputTokens: 0 }, { input: 3, output: 15 }),
+    null
+  );
+  assert.strictEqual(
+    estimateCost(
+      { totalTokens: 5000, inputTokens: 4000, outputTokens: 1000, cacheReadTokens: 0, cacheWriteTokens: 0 },
+      { input: 3 }
+    ),
+    null
+  );
+  // Missing optional cache token fields must default to 0 instead of producing NaN.
+  const minimalUsageCost = estimateCost({ inputTokens: 100000, outputTokens: 50000 }, { input: 2, output: 10 });
+  assert.strictEqual(minimalUsageCost.formatted, "~$0.700");
+
+  // Explicit zero-priced gateway models render ~$0.00 rather than falling back to paid catalog prices.
+  const zeroCost = estimateCost({ inputTokens: 10000, outputTokens: 2000 }, { input: 0, output: 0 });
+  assert.strictEqual(zeroCost.formatted, "~$0.00");
+
+  // Code spans must not HTML-entity-escape characters like &, <, >.
+  assert.strictEqual(formatRunMetaLine({ model: "foo&bar<v1>" }), "<sub>Model: `foo&bar<v1>`</sub>");
+
+  // Unmatched braces, large indented arrays, and non-newline-prefixed JSON records must all parse cleanly.
+  const { parseLastJsonWithSummary } = require("./post-review-comments.js");
+  const noisyStderr = "diff snippet: func main() {\n  if x {\n" + JSON.stringify({
+    status: "failed",
+    llm: { model: "gpt-4o" },
+    summary: { total_tokens: 1500, input_tokens: 1200, output_tokens: 300, elapsed: "6s" },
+    details: Array.from({ length: 80 }, () => ({ ok: true })),
+  }, null, 2) + "\n";
+  const parsedFailure = parseLastJsonWithSummary(noisyStderr);
+  assert.ok(parsedFailure && parsedFailure.summary.total_tokens === 1500);
+  const inlineFailure = parseLastJsonWithSummary('warning: {"summary":{"total_tokens":1500,"input_tokens":1200,"output_tokens":300}}\n');
+  assert.ok(inlineFailure && inlineFailure.summary.total_tokens === 1500);
+
+  assert.strictEqual(
+    formatRunMetaLine({
+      model: "gpt-4o",
+      reasoning: "medium",
+      effort: "high",
+      usage: { totalTokens: 48210, inputTokens: 41000, outputTokens: 7210, cacheReadTokens: 32100, cacheWriteTokens: 0, budgetExceeded: false },
+      cost: { formatted: "~$0.038" },
+      elapsed: "38s",
+    }),
+    "<sub>Model: `gpt-4o` · Reasoning: `medium` · Effort: `high` · Tokens: `48,210` (`41,000` in / `7,210` out, `32,100` cached) · Est. cost: `~$0.038` · Time: `38s`</sub>"
+  );
+}
+
+async function testRunMetadataGatewayAndModelsDevPricingFallback() {
+  const { fetchGatewayModelPricing, loadModelsDevPricingCatalog, resolveRunMetadata } = require("./post-review-comments.js");
+  const fs = require("fs");
+  const os = require("os");
+
+  const fromSingle = await fetchGatewayModelPricing({
+    llmUrl: "https://gateway.example/v1/responses",
+    token: "sk-test",
+    model: "group/code-review",
+    fetchImpl: async (url) => {
+      assert.strictEqual(url, "https://gateway.example/v1/models/group/code-review");
+      return {
+        status: 200,
+        ok: true,
+        json: async () => ({ pricing: { prompt: "0.0000025", completion: "0.00001", input_cache_read: "0.00000025" } }),
+      };
+    },
+  });
+  assert.deepStrictEqual(fromSingle, { input: 2.5, output: 10, cacheRead: 0.25 });
+
+  const fromList = await fetchGatewayModelPricing({
+    llmUrl: "https://openrouter.ai/api/v1/chat/completions",
+    model: "openai/gpt-4o",
+    fetchImpl: async (url) => {
+      if (url.endsWith("/models/openai/gpt-4o")) return { status: 404, ok: false };
+      return {
+        status: 200,
+        ok: true,
+        json: async () => ({ data: [{ id: "openai/gpt-4o", pricing: { prompt: "0.0000025", completion: "0.00001" } }] }),
+      };
+    },
+  });
+  assert.deepStrictEqual(fromList, { input: 2.5, output: 10 });
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ocr-modelsdev-"));
+  const cachePath = path.join(tmpDir, "pricing.json");
+  let hits = 0;
+  let mode = "ok";
+  const fakeFetch = async (_url, init) => {
+    hits++;
+    if (mode === "304") {
+      assert.strictEqual(init.headers["If-None-Match"], '"etag-1"');
+      return { status: 304, ok: false, headers: { get: () => '"etag-1"' } };
+    }
+    if (mode === "fail") throw new Error("offline");
+    return {
+      status: 200,
+      ok: true,
+      headers: { get: (k) => (k.toLowerCase() === "etag" ? '"etag-1"' : null) },
+      json: async () => ({
+        openai: { id: "openai", models: { "gpt-4o": { id: "gpt-4o", cost: { input: 2.5, output: 10 } } } },
+      }),
+    };
+  };
+  try {
+    let clock = 1_000_000;
+    const first = await loadModelsDevPricingCatalog({ fs, cachePath, url: "https://models.dev/api.json", ttlMs: 10_000, now: () => clock, fetchImpl: fakeFetch });
+    assert.strictEqual(hits, 1);
+    assert.deepStrictEqual(first["gpt-4o"], { input: 2.5, output: 10 });
+
+    clock += 5_000;
+    await loadModelsDevPricingCatalog({ fs, cachePath, url: "https://models.dev/api.json", ttlMs: 10_000, now: () => clock, fetchImpl: fakeFetch });
+    assert.strictEqual(hits, 1, "TTL cache hit must avoid network fetches");
+
+    clock += 20_000;
+    mode = "304";
+    await loadModelsDevPricingCatalog({ fs, cachePath, url: "https://models.dev/api.json", ttlMs: 10_000, now: () => clock, fetchImpl: fakeFetch });
+    assert.strictEqual(hits, 2);
+
+    clock += 20_000;
+    mode = "fail";
+    const stale = await loadModelsDevPricingCatalog({ fs, cachePath, url: "https://models.dev/api.json", ttlMs: 10_000, now: () => clock, fetchImpl: fakeFetch });
+    assert.deepStrictEqual(stale["gpt-4o"], { input: 2.5, output: 10 });
+
+    // Switching modelsDevUrl within TTL must not reuse cached prices, leak query credentials, or send the previous ETag.
+    // Step 3 updated fetchedAt to 1_025_000, so current clock (1_045_000) is 20_000ms old — still within the 100_000ms TTL.
+    let switchedEtag = "unset";
+    const switched = await loadModelsDevPricingCatalog({
+      fs,
+      cachePath,
+      url: "https://mirror.example/api.json?token=secret-query-token",
+      ttlMs: 100_000,
+      now: () => clock,
+      fetchImpl: async (_url, init) => {
+        switchedEtag = (init.headers && init.headers["If-None-Match"]) || "";
+        return {
+          status: 200,
+          ok: true,
+          headers: { get: () => '"etag-mirror"' },
+          json: async () => ({
+            openai: { id: "openai", models: { "gpt-4o": { id: "gpt-4o", cost: { input: 3, output: 12 } } } },
+          }),
+        };
+      },
+    });
+    assert.strictEqual(switchedEtag, "");
+    assert.deepStrictEqual(switched["gpt-4o"], { input: 3, output: 12 });
+    const rawMirrorCache = fs.readFileSync(cachePath, "utf8");
+    assert.strictEqual(rawMirrorCache.includes("secret-query-token"), false);
+    assert.strictEqual(JSON.parse(rawMirrorCache).etag, '"etag-mirror"');
+
+    // Sub-second positive elapsed_ms must render "<1s" rather than "0s".
+    const fastMeta = await resolveRunMetadata({
+      result: { llm: { model: "gpt-4o" }, manifest: { elapsed_ms: 250 } },
+    });
+    assert.strictEqual(fastMeta.elapsed, "<1s");
+
+    // When neither gateway nor models.dev provides cacheRead, keep gateway's base input rate instead of catalog's.
+    const gwBaseWins = await resolveRunMetadata({
+      result: {
+        llm: { provider: "anthropic", model: "claude-sonnet-5" },
+        summary: { total_tokens: 100000, input_tokens: 100000, output_tokens: 0, cache_read_tokens: 100000 },
+      },
+      llmUrl: "https://gateway.example/v1/responses",
+      modelsDevUrl: "https://models.dev/api.json",
+      fetchImpl: async (url) => {
+        if (url.includes("gateway.example")) {
+          return { status: 200, ok: true, json: async () => ({ pricing: { prompt: "0.000003", completion: "0.000015" } }) };
+        }
+        return {
+          status: 200,
+          ok: true,
+          headers: { get: () => "" },
+          json: async () => ({
+            anthropic: { id: "anthropic", models: { "claude-sonnet-5": { id: "claude-sonnet-5", cost: { input: 10, output: 30 } } } },
+          }),
+        };
+      },
+    });
+    assert.strictEqual(gwBaseWins.cost.formatted, "~$0.300");
+
+    // Partial gateway pricing (missing output rate) must fall back to models.dev,
+    // and total-only usage must skip all pricing network calls.
+    let totalOnlyCalls = 0;
+    const totalOnlyMeta = await resolveRunMetadata({
+      result: { llm: { model: "gpt-4o" }, summary: { total_tokens: 4000 } },
+      llmUrl: "https://gateway.example/v1/responses",
+      modelsDevUrl: "https://models.dev/api.json",
+      fetchImpl: async () => {
+        totalOnlyCalls++;
+        throw new Error("should not fetch");
+      },
+    });
+    assert.strictEqual(totalOnlyCalls, 0);
+    assert.strictEqual(totalOnlyMeta.cost, null);
+
+    const partialFallbackMeta = await resolveRunMetadata({
+      result: {
+        llm: { provider: "openai", model: "gpt-4o" },
+        summary: { total_tokens: 50000, input_tokens: 40000, output_tokens: 10000 },
+      },
+      llmUrl: "https://gateway.example/v1/responses",
+      modelsDevUrl: "https://models.dev/api.json",
+      fetchImpl: async (url) => {
+        if (url.includes("gateway.example")) {
+          return { status: 200, ok: true, json: async () => ({ pricing: { prompt: "0.0000025", completion: "-1" } }) };
+        }
+        return {
+          status: 200,
+          ok: true,
+          headers: { get: () => "" },
+          json: async () => ({
+            openai: { id: "openai", models: { "gpt-4o": { id: "gpt-4o", cost: { input: 2.5, output: 10 } } } },
+          }),
+        };
+      },
+    });
+    assert.ok(partialFallbackMeta.cost);
+    assert.strictEqual(partialFallbackMeta.cost.formatted, "~$0.200");
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+}
+
+async function testSummaryRendersModelReasoningTokensCostAndDuration() {
+  const fs = require("fs");
+  const os = require("os");
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ocr-meta-summary-"));
+  const resultPath = path.join(tmpDir, "ocr-result.json");
+  const stderrPath = path.join(tmpDir, "ocr-stderr.log");
+  const headSha = "a".repeat(40);
+  const baseSha = "b".repeat(40);
+  fs.writeFileSync(
+    resultPath,
+    JSON.stringify({
+      llm: { provider: "openai", model: "gpt-4o" },
+      summary: {
+        total_tokens: 50000,
+        input_tokens: 40000,
+        output_tokens: 10000,
+        cache_read_tokens: 30000,
+        elapsed: "25s",
+      },
+      comments: [],
+      manifest: {
+        terminal_state: "complete",
+        input: { resolved_base: baseSha, resolved_head: headSha },
+        execution: { model: "gpt-4o", effort: "high", reasoning_effort: "medium" },
+        coverage: { selected: [{ path: "a.go" }], completed: [{ path: "a.go" }], reused: [], failed: [], waived: [] },
+      },
+    })
+  );
+  fs.writeFileSync(stderrPath, "");
+
+  const posted = [];
+  const github = {
+    rest: {
+      issues: {
+        listComments: async () => ({ data: [] }),
+        createComment: async ({ body }) => {
+          posted.push(body);
+          return { data: { id: 1, html_url: "https://example/1", body } };
+        },
+        updateComment: async ({ body }) => {
+          posted.push(body);
+          return { data: { id: 1, html_url: "https://example/1", body } };
+        },
+      },
+      users: { getAuthenticated: async () => { throw new Error("403"); } },
+    },
+  };
+
+  try {
+    await runPostReviewComments({
+      github,
+      context: {
+        repo: { owner: "o", repo: "r" },
+        issue: { number: 1 },
+        eventName: "pull_request",
+        runId: 10,
+        runAttempt: 1,
+        payload: { pull_request: { head: { sha: headSha } } },
+      },
+      core: { info: () => {}, warning: () => {}, setOutput: () => {} },
+      fs,
+      resultPath,
+      stderrPath,
+      reviewExitCode: 0,
+      stickySummary: true,
+      llmUrl: "https://gateway.example/v1/responses",
+      llmProtocol: "openai-responses",
+      fetchImpl: async () => ({
+        status: 200,
+        ok: true,
+        json: async () => ({ pricing: { prompt: "0.0000025", completion: "0.00001", input_cache_read: "0.00000125" } }),
+      }),
+    });
+    assert.strictEqual(posted.length, 1);
+    assert.match(
+      posted[0],
+      /<sub>Model: `gpt-4o` · Reasoning: `medium` · Effort: `high` · Tokens: `50,000` \(`40,000` in \/ `10,000` out, `30,000` cached\) · Est\. cost: `~\$0\.163` · Time: `25s`<\/sub>/
+    );
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
 }
 
 main().catch((err) => {

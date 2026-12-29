@@ -1018,3 +1018,39 @@ func TestClonedLegacyManifestHasNonNilExcluded(t *testing.T) {
 		t.Fatal("excluded is nil after cloning a legacy manifest")
 	}
 }
+
+func TestManifestExecutionEffortAndReasoningEffortJSON(t *testing.T) {
+	b := newBuilderWith()
+	b.SetExecution(ManifestExecution{
+		OCRVersion:      "1.15.4",
+		Provider:        "openai",
+		Model:           "gpt-4o",
+		Effort:          "high",
+		ReasoningEffort: "medium",
+	})
+	m := mustFinalize(t, b)
+	data, err := json.Marshal(m.Execution)
+	if err != nil {
+		t.Fatalf("Marshal: %v", err)
+	}
+	raw := string(data)
+	for _, want := range []string{`"effort":"high"`, `"reasoning_effort":"medium"`} {
+		if !strings.Contains(raw, want) {
+			t.Fatalf("execution JSON = %s, want substring %s", raw, want)
+		}
+	}
+
+	bEmpty := newBuilderWith()
+	bEmpty.SetExecution(ManifestExecution{Model: "gpt-4o"})
+	mEmpty := mustFinalize(t, bEmpty)
+	emptyData, err := json.Marshal(mEmpty.Execution)
+	if err != nil {
+		t.Fatalf("Marshal empty: %v", err)
+	}
+	emptyRaw := string(emptyData)
+	for _, forbid := range []string{`"effort"`, `"reasoning_effort"`} {
+		if strings.Contains(emptyRaw, forbid) {
+			t.Fatalf("execution JSON = %s, must omit empty %s", emptyRaw, forbid)
+		}
+	}
+}

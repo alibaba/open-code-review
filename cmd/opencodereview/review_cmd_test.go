@@ -289,3 +289,118 @@ func TestParseReviewFlagsAllowsFromAndTo(t *testing.T) {
 		t.Fatalf("unexpected opts: from=%q to=%q", opts.from, opts.to)
 	}
 }
+
+func TestExtractReasoningLabel(t *testing.T) {
+	tests := []struct {
+		name      string
+		extraBody map[string]any
+		protocol  string
+		want      string
+	}{
+		{name: "nil", extraBody: nil, want: ""},
+		{name: "empty", extraBody: map[string]any{}, want: ""},
+		{
+			name:      "responses reasoning effort",
+			extraBody: map[string]any{"reasoning": map[string]any{"effort": " HIGH "}},
+			protocol:  "openai-responses",
+			want:      "high",
+		},
+		{
+			name:      "chat completions reasoning_effort",
+			extraBody: map[string]any{"reasoning_effort": "Low"},
+			protocol:  "openai",
+			want:      "low",
+		},
+		{
+			name:      "responses takes precedence over top-level reasoning_effort on openai-responses",
+			extraBody: map[string]any{"reasoning": map[string]any{"effort": "medium"}, "reasoning_effort": "low"},
+			protocol:  "openai-responses",
+			want:      "medium",
+		},
+		{
+			name:      "openai prefers top-level reasoning_effort over stale null reasoning.effort",
+			extraBody: map[string]any{"reasoning": map[string]any{"effort": nil}, "reasoning_effort": "high"},
+			protocol:  "openai",
+			want:      "high",
+		},
+		{
+			name:      "anthropic ignores leftover reasoning_effort and reads thinking",
+			extraBody: map[string]any{"thinking": map[string]any{"type": "disabled"}, "reasoning_effort": "high"},
+			protocol:  "anthropic",
+			want:      "off",
+		},
+		{
+			name:      "anthropic-bedrock ignores leftover reasoning_effort and reads thinking",
+			extraBody: map[string]any{"thinking": map[string]any{"type": "disabled"}, "reasoning_effort": "high"},
+			protocol:  "anthropic-bedrock",
+			want:      "off",
+		},
+		{
+			name:      "anthropic without thinking returns empty even with reasoning_effort",
+			extraBody: map[string]any{"reasoning_effort": "high"},
+			protocol:  "anthropic",
+			want:      "",
+		},
+		{
+			name:      "thinking disabled",
+			extraBody: map[string]any{"thinking": map[string]any{"type": "disabled"}},
+			want:      "off",
+		},
+		{
+			name:      "thinking enabled with float64 budget",
+			extraBody: map[string]any{"thinking": map[string]any{"type": "enabled", "budget_tokens": float64(8192)}},
+			want:      "enabled (8192)",
+		},
+		{
+			name:      "thinking enabled with int budget",
+			extraBody: map[string]any{"thinking": map[string]any{"type": "enabled", "budget_tokens": 4096}},
+			want:      "enabled (4096)",
+		},
+		{
+			name:      "thinking enabled with int64 budget",
+			extraBody: map[string]any{"thinking": map[string]any{"type": "enabled", "budget_tokens": int64(16384)}},
+			want:      "enabled (16384)",
+		},
+		{
+			name:      "thinking enabled without valid budget",
+			extraBody: map[string]any{"thinking": map[string]any{"type": "enabled", "budget_tokens": 0}},
+			want:      "enabled",
+		},
+		{
+			name:      "thinking adaptive",
+			extraBody: map[string]any{"thinking": map[string]any{"type": "adaptive"}},
+			protocol:  "anthropic",
+			want:      "adaptive",
+		},
+		{
+			name:      "thinking adaptive with output_config effort",
+			extraBody: map[string]any{"thinking": map[string]any{"type": "adaptive"}, "output_config": map[string]any{"effort": "HIGH"}},
+			protocol:  "anthropic",
+			want:      "adaptive (high)",
+		},
+		{
+			name:      "explicit null reasoning effort omits label",
+			extraBody: map[string]any{"reasoning": map[string]any{"effort": nil}},
+			protocol:  "openai-responses",
+			want:      "",
+		},
+		{
+			name:      "explicit null top-level reasoning_effort omits label",
+			extraBody: map[string]any{"reasoning_effort": nil},
+			protocol:  "openai",
+			want:      "",
+		},
+		{
+			name:      "unknown keys ignored",
+			extraBody: map[string]any{"temperature": 0.2, "thinking": map[string]any{"type": "   "}},
+			want:      "",
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := extractReasoningLabel(tc.extraBody, tc.protocol); got != tc.want {
+				t.Fatalf("extractReasoningLabel(%v, %q) = %q, want %q", tc.extraBody, tc.protocol, got, tc.want)
+			}
+		})
+	}
+}

@@ -274,6 +274,8 @@ func executeReviewContext(ctx context.Context, opts reviewOptions) (retErr error
 		ConcurrentTaskTimeout: opts.concurrentTaskTimeout,
 		Model:                 rt.Model,
 		Provider:              rt.Provider,
+		Effort:                string(effort),
+		ReasoningEffort:       extractReasoningLabel(rt.Endpoint.ExtraBody, rt.Endpoint.Protocol),
 		EndpointSource:        rt.Source,
 		Background:            opts.background,
 		GitRunner:             cc.GitRunner,
@@ -741,6 +743,100 @@ var closeReviewMCPClients = func(clients []*mcp.Client) {
 
 func buildToolRegistry(collector *tool.CommentCollector, fr *tool.FileReader) *tool.Registry {
 	return buildToolRegistryWithCodeAccess(collector, fr, nil)
+}
+
+// extractReasoningLabel reads only known non-secret reasoning fields from
+// llm.extra_body using protocol-aware precedence so manifest.execution never
+// persists raw extra_body payloads or stale fields for another protocol.
+func extractReasoningLabel(extraBody map[string]any, protocol string) string {
+	if len(extraBody) == 0 {
+		return ""
+	}
+	readResponses := func() (string, bool) {
+		if reasoning, ok := extraBody["reasoning"].(map[string]any); ok {
+			if raw, exists := reasoning["effort"]; exists {
+				if effort, ok := raw.(string); ok {
+					return strings.ToLower(strings.TrimSpace(effort)), true
+				}
+				return "", true
+			}
+		}
+		return "", false
+	}
+	readChat := func() (string, bool) {
+		if raw, exists := extraBody["reasoning_effort"]; exists {
+			if effort, ok := raw.(string); ok {
+				return strings.ToLower(strings.TrimSpace(effort)), true
+			}
+			return "", true
+		}
+		return "", false
+	}
+	readThinking := func() (string, bool) {
+		if thinking, ok := extraBody["thinking"].(map[string]any); ok {
+			if raw, exists := thinking["type"]; exists {
+				mode, _ := raw.(string)
+				mode = strings.ToLower(strings.TrimSpace(mode))
+				switch mode {
+				case "disabled":
+					return "off", true
+				case "enabled":
+					if budget := positiveIntFromAny(thinking["budget_tokens"]); budget > 0 {
+						return fmt.Sprintf("enabled (%d)", budget), true
+					}
+					return "enabled", true
+				case "adaptive":
+					if outCfg, ok := extraBody["output_config"].(map[string]any); ok {
+						if effort, ok := outCfg["effort"].(string); ok {
+							if trimmed := strings.ToLower(strings.TrimSpace(effort)); trimmed != "" {
+								return fmt.Sprintf("adaptive (%s)", trimmed), true
+							}
+						}
+					}
+					return "adaptive", true
+				default:
+					return mode, true
+				}
+			}
+		}
+		return "", false
+	}
+
+	proto := strings.ToLower(strings.TrimSpace(protocol))
+	if proto == "anthropic" || proto == "anthropic-bedrock" {
+		if label, ok := readThinking(); ok {
+			return label
+		}
+		return ""
+	}
+	readers := []func() (string, bool){readResponses, readChat, readThinking}
+	if proto == "openai" {
+		readers = []func() (string, bool){readChat, readResponses, readThinking}
+	}
+	for _, read := range readers {
+		if label, ok := read(); ok {
+			return label
+		}
+	}
+	return ""
+}
+
+func positiveIntFromAny(v any) int64 {
+	switch n := v.(type) {
+	case int:
+		if n > 0 {
+			return int64(n)
+		}
+	case int64:
+		if n > 0 {
+			return n
+		}
+	case float64:
+		if n > 0 && n == float64(int64(n)) {
+			return int64(n)
+		}
+	}
+	return 0
 }
 
 func buildToolRegistryWithCodeAccess(collector *tool.CommentCollector, fr *tool.FileReader, access *tool.CodeAccess) *tool.Registry {

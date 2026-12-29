@@ -280,6 +280,8 @@ type ManifestExecution struct {
 	OCRVersion            string `json:"ocr_version,omitempty"`
 	Provider              string `json:"provider,omitempty"`
 	Model                 string `json:"model,omitempty"`
+	Effort                string `json:"effort,omitempty"`
+	ReasoningEffort       string `json:"reasoning_effort,omitempty"`
 	ConfiguredConcurrency int    `json:"configured_concurrency,omitempty"`
 	MaxToolRequestTimes   int    `json:"max_tool_request_times,omitempty"`
 	RuleConfigSHA256      string `json:"rule_config_sha256,omitempty"`
