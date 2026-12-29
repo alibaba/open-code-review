@@ -96,20 +96,22 @@ func ComparisonManifest(manifest *RunManifest, legacy, running, aborted bool) *R
 // though they read the same fields.
 func findingKey(c model.LlmComment, path string) findingIdentity {
 	body := normalizeSnippet(c.ExistingCode)
-	if body == "" {
+	fromContent := body == ""
+	if fromContent {
 		// ponytail: no snippet recorded, so the prose is all the identity there
 		// is - a reworded finding then reads as resolved + new. A StartLine
 		// fallback would be worse: it re-breaks the line drift this key exists
 		// to survive.
 		body = normalizeSnippet(c.Content)
 	}
-	return findingIdentity{normalizePath(path), strings.ToLower(strings.TrimSpace(c.Category)), body}
+	return findingIdentity{normalizePath(path), strings.ToLower(strings.TrimSpace(c.Category)), body, fromContent}
 }
 
 type findingIdentity struct {
-	path     string
-	category string
-	body     string
+	path        string
+	category    string
+	body        string
+	fromContent bool // A description and a code snippet are different evidence.
 }
 
 // normalizeSnippet collapses every whitespace run to a single space so that
