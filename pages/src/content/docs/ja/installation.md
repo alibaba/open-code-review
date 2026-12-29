@@ -85,7 +85,7 @@ ocr review --help
 
 ## ソースからビルドする
 
-[貢献ガイド](../contributing/)
+[貢献する](../contributing/)
 
 ## 更新
 

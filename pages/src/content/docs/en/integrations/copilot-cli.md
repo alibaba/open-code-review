@@ -21,9 +21,7 @@ copilot plugin install alibaba/open-code-review:plugins/open-code-review
 This installs the `open-code-review` and `open-code-review-delegate` skills.
 Remove it with `copilot plugin uninstall open-code-review`.
 
-Copilot CLI's installer currently warns that direct plugin installs
-(repo/path/URL) are deprecated in favor of marketplace installs; a marketplace
-entry may make `plugin@open-code-review` the recommended form later.
+If Copilot warns that direct plugin installation is deprecated, you can [install the skills directly](../agent-skill/) instead.
 
 ## Use
 

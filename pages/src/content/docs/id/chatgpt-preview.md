@@ -4,7 +4,7 @@ title: Masuk dengan ChatGPT (Pratinjau)
 
 OpenCodeReview dapat menggunakan kuota paket ChatGPT yang memenuhi syarat melalui Responses API publik OpenAI. Pratinjau opsional ini tersedia di CLI sumber terbuka. OpenCodeReview tidak mengenakan biaya langganan terpisah untuk fitur ini. OpenAI menentukan kelayakan akun, ruang kerja, wilayah, dan model.
 
-Penyedia `chatgpt` menggunakan alur Masuk dengan ChatGPT yang didokumentasikan. Alur ini menjadi default untuk `ocr auth login`, `status`, dan `logout`. Anda tetap dapat menentukan `--provider chatgpt` secara eksplisit.
+`ocr auth login`, `status`, dan `logout` menggunakan `--provider chatgpt` secara bawaan.
 
 ## Masuk dan pilih model {#sign-in-and-select-a-model}
 
@@ -22,13 +22,13 @@ ocr llm models
 ocr config set providers.chatgpt.model <model-slug>
 ```
 
-Penyedia menerima model yang ditetapkan secara eksplisit meski tidak tercantum di katalog akun. Kolom `extra_body` yang diterima adalah `reasoning`, `text`, dan `prompt_cache_key`. Penggantian endpoint, protokol, dan kredensial ditolak.
+`extra_body` hanya menerima `reasoning`, `text`, dan `prompt_cache_key`. Endpoint, protokol, dan kredensial tidak dapat diganti.
 
 </details>
 
-Perintah katalog menampilkan saran model dan nama tampilannya untuk akun Anda, sesuai urutan dari server. Jika Anda belum mengonfigurasi model, penyedia memilih model pertama yang tampil dalam daftar. Slug model yang ditetapkan dalam konfigurasi atau melalui `--model` dikirim apa adanya ke OpenAI, sekalipun tidak tercantum dalam katalog. OpenAI menentukan apakah akun yang dipilih dapat menggunakan model tersebut. OpenCodeReview tidak menanamkan batasan model atau alias untuk penyedia ini.
+Jika model tidak ditentukan, OCR memilih model pertama yang terlihat di katalog akun. Anda dapat menentukan ID lewat `--model` meskipun tidak tercantum. OpenAI menentukan hak aksesnya.
 
-Upaya penalaran di `extra_body` adalah parameter API. Flag `--effort` untuk peninjauan mengatur anggaran putaran peninjauan dan pemanggilan alat di OpenCodeReview.
+Tingkat penalaran dalam `extra_body` diteruskan ke model. Pada `ocr review`, `--effort` membatasi jumlah putaran tinjauan dan `--max-tools` membatasi giliran penggunaan alat per putaran.
 
 Proses masuk membuka browser sistem dan hanya menerima koneksi di `127.0.0.1`. Gunakan `--no-browser` untuk mencetak URL lokal sekali pakai. CLI tidak pernah mencetak URL otorisasi yang memuat petunjuk dari token ID yang tersimpan. Pratinjau ini tidak mendukung autentikasi kode perangkat.
 
@@ -54,13 +54,18 @@ ocr auth login --provider chatgpt --account <saved-client-id>
 ocr auth logout --provider chatgpt --account <saved-client-id>
 ```
 
-Setiap ID klien yang diterbitkan tetap terhubung dengan penerbit dan subjek yang telah diverifikasi, meskipun beberapa pendaftaran menggunakan alamat email yang sama. Saat Anda masuk kembali, ID klien itu digunakan lagi. Jika pertukaran kode mengembalikan `invalid_grant`, proses masuk mengulang otorisasi satu kali menggunakan ID klien dari callback serta state, nonce, dan PKCE yang baru. Pendaftaran yang masih tertunda ini baru diaktifkan setelah identitas bertanda tangan tervalidasi. Jika percobaan kedua gagal, proses masuk berhenti dan kredensial lama tetap tersimpan.
-
 Basis data kredensial berada di `~/.opencodereview/auth/chatgpt/accounts.json`. Berkas `host.json` terpisah menyimpan ID host yang stabil untuk instalasi ini. Penggantian berkas kredensial dilakukan secara atomik.
 
 Di Unix, berkas kredensial menggunakan izin `0600` dan direktori penyimpanan menggunakan `0700` agar akses terbatas pada pemilik. Di Windows, akses mengikuti ACL yang diwariskan dari profil pengguna lokal. OpenCodeReview tidak menetapkan atau memverifikasi DACL. Di Windows, [`os.Chmod`](https://pkg.go.dev/os#Chmod) dari Go hanya mengubah atribut hanya-baca. Gunakan profil pengguna dengan ACL yang membatasi akses ke akun Anda, periksa izin sebelum masuk, dan hindari lokasi penyimpanan bersama atau yang bisa diakses banyak orang. Lokasi di bawah direktori profil pengguna belum menjamin akses privat.
 
+<details>
+<summary>Cara kerja proses masuk dan penyegaran token</summary>
+
+Setiap ID klien yang diterbitkan tetap terhubung dengan penerbit dan subjek yang telah diverifikasi, meskipun beberapa pendaftaran menggunakan alamat email yang sama. Saat Anda masuk kembali, ID klien itu digunakan lagi. Jika pertukaran kode mengembalikan `invalid_grant`, proses masuk mengulang otorisasi satu kali menggunakan ID klien dari callback serta state, nonce, dan PKCE yang baru. Pendaftaran yang masih tertunda ini baru diaktifkan setelah identitas bertanda tangan tervalidasi. Jika percobaan kedua gagal, proses masuk berhenti dan kredensial lama tetap tersimpan.
+
 Perubahan penyimpanan dan rotasi token penyegaran memakai kunci berkas sistem operasi yang sama. Otorisasi di browser berlangsung di luar kunci itu agar akun lain tetap dapat digunakan. Saat proses selesai, penyimpanan dimuat ulang dan revisi pendaftaran yang tersimpan diperiksa. Jika proses keluar, penyegaran, atau proses masuk lain selesai pada pendaftaran tersebut, hasil yang tertunda menjadi tidak berlaku. Perubahan pada akun lain tetap disimpan. Token akses diperbarui sebelum kedaluwarsa dengan token penyegaran yang dirotasi.
+
+</details>
 
 Jika proses penyegaran mengembalikan token baru tetapi verifikasi terhenti karena pembatalan atau kegagalan sementara saat mengambil kunci publik untuk verifikasi token ID, OCR menyimpan token yang sudah diterima. Jalankan kembali perintah semula. Permintaan berikutnya melanjutkan verifikasi, sekalipun CLI sempat dijalankan ulang.
 
@@ -76,11 +81,16 @@ Saat keluar, aplikasi mencoba mencabut sesi yang dapat diperbarui menggunakan to
 
 ## Transport dan penggunaan {#transport-and-usage}
 
+**Menggunakan paket ChatGPT:** permintaan yang memenuhi syarat menggunakan paket ChatGPT akun yang dipilih. [Kelola penggunaan di pengaturan ChatGPT](https://chatgpt.com/settings/usage). Kesalahan batas penggunaan dapat menunjukkan batas paket secara keseluruhan atau batas khusus aplikasi. CLI tidak menebak kapan batas tersebut akan direset.
+
+<details>
+<summary>Detail permintaan dan streaming</summary>
+
 Penyedia ini hanya mengirim data ke `https://api.openai.com/v1/responses`. Penggantian endpoint, protokol, dan kredensial ditolak. Penyedia menggunakan streaming dengan `store: false`, mengirim riwayat lengkap, mengelompokkan fungsi lokal dalam namespace `ocr`, dan mempertahankan ID pemanggilan serta penalaran terenkripsi untuk giliran berikutnya. Hanya `response.completed` yang dianggap berhasil. Stream yang gagal, tidak lengkap, atau terputus akan menghentikan permintaan, termasuk jika kesalahan batas penggunaan diterima setelah keluaran mulai dikirim.
 
 Kolom permintaan pratinjau dibatasi pada yang didukung OpenAI. `extra_body` menerima `reasoning`, `text`, dan `prompt_cache_key`. Kolom ini tidak dapat mengganti model, riwayat, alat, mode streaming, atau kebijakan penyimpanan. Data penggunaan mentah dari penyedia tetap tersedia dalam respons. Fitur perekaman mentah peninjauan yang sudah ada dapat diaktifkan untuk merekam stream tanpa menyertakan header kredensial.
 
-**Menggunakan paket ChatGPT:** permintaan yang memenuhi syarat menggunakan paket ChatGPT akun yang dipilih. [Kelola penggunaan di pengaturan ChatGPT](https://chatgpt.com/settings/usage). Kesalahan batas penggunaan dapat menunjukkan batas paket secara keseluruhan atau batas khusus aplikasi. CLI tidak menebak kapan batas tersebut akan direset.
+</details>
 
 Lihat [ikhtisar SIWC untuk sumber terbuka](https://developers.openai.com/siwc/token-sharing-open-source), [kontrak proses masuk](https://developers.openai.com/siwc/token-sharing-open-source/sign-in), dan [batasan pratinjau](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations) dari OpenAI untuk mengetahui persyaratan terbaru.
 

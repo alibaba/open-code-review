@@ -70,6 +70,6 @@ To install from a local checkout, run `bash .antigravity-plugin/install-local.sh
 Run `agy plugin list --json` to check that both skills are installed. Start `agy` in the project you want to review. If the commands are missing in an existing CLI session, run `/skills reload`.
 
 - `/open-code-review` runs the review with the model configured in OCR.
-- `/open-code-review-delegate` uses the Antigravity session's model to review changes and report findings. In [delegation mode](https://open-codereview.ai/docs/delegate), the local `ocr` CLI selects files and supplies the review rules.
+- `/open-code-review-delegate` uses the Antigravity session's model to review changes and report findings. In [delegation mode](../delegate/), the local `ocr` CLI selects files and supplies the review rules.
 
 [Coding Agents](../integrations/coding-agents/) · [Delegation Mode](../integrations/delegate/)

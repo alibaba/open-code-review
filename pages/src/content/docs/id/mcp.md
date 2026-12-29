@@ -121,6 +121,4 @@ Jika server gagal dimulai atau gagal tersambung, OCR melewatinya dan melanjutkan
 
 ## Lihat juga {#see-also}
 
-- [Alat](../tools/) — enam alat bawaan yang tersedia bersama alat MCP.
-- [Konfigurasi](../configuration/) — berkas konfigurasi lengkap dengan semua kuncinya.
-- [Referensi CLI](../cli-reference/) — `ocr config` dan flag peninjauan.
+[Alat Bawaan](../tools/) · [Konfigurasi Model](../configuration/) · [Konfigurasi Lanjutan](../advanced-configuration/) · [Referensi CLI](../cli-reference/)
