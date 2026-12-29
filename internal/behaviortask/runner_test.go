@@ -170,6 +170,52 @@ func TestRunnerSubmissionRepairAndArtifacts(test *testing.T) {
 	if len(result.ToolFailures) != 1 {
 		test.Fatalf("failures: %v", result.ToolFailures)
 	}
+	var toolResults []session.ToolResultRecord
+	for _, record := range runner.history.GetOrCreateFileSession(result.Comparison.ID).TaskRecords[session.AnalysisTask] {
+		toolResults = append(toolResults, record.ToolResults...)
+	}
+	if len(toolResults) != 4 {
+		test.Fatalf("tool results = %+v, want two reads and two submissions", toolResults)
+	}
+	for _, record := range toolResults[:2] {
+		if record.ToolName != "file_read" || !record.OK || record.Duration <= 0 {
+			test.Errorf("file_read result = %+v, want successful read with measured duration", record)
+		}
+	}
+	trace, err := os.ReadFile(filepath.Join(runner.deps.ArtifactDir, "trace.jsonl"))
+	if err != nil {
+		test.Fatal(err)
+	}
+	index := 0
+	for _, line := range strings.Split(strings.TrimSpace(string(trace)), "\n") {
+		var persisted struct {
+			Type       string `json:"type"`
+			ToolName   string `json:"tool_name"`
+			Arguments  string `json:"arguments"`
+			Result     string `json:"result"`
+			OK         bool   `json:"ok"`
+			DurationMS *int64 `json:"duration_ms"`
+		}
+		if err := json.Unmarshal([]byte(line), &persisted); err != nil {
+			test.Fatal(err)
+		}
+		if persisted.Type != "tool_call" {
+			continue
+		}
+		if index >= len(toolResults) {
+			test.Fatal("unexpected extra persisted tool call")
+		}
+		record := toolResults[index]
+		if persisted.ToolName != record.ToolName || persisted.Arguments != record.Arguments ||
+			persisted.Result != record.Result || persisted.OK != record.OK ||
+			persisted.DurationMS == nil || *persisted.DurationMS != record.Duration.Milliseconds() {
+			test.Errorf("persisted call %s does not match recorded result %+v", line, record)
+		}
+		index++
+	}
+	if index != len(toolResults) {
+		test.Errorf("persisted %d tool calls, want %d", index, len(toolResults))
+	}
 	for _, name := range []string{"result.json", "report.md", "observations.jsonl"} {
 		if data, err := os.ReadFile(filepath.Join(runner.deps.ArtifactDir, name)); err != nil || len(data) == 0 {
 			test.Fatalf("artifact %s: %v", name, err)
