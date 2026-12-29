@@ -7,14 +7,16 @@ import searchIcon from '../assets/icons/icon-search.svg';
 const fontFamily = 'PingFang SC, -apple-system, BlinkMacSystemFont, sans-serif';
 
 interface SearchTriggerProps {
+  buttonRef?: React.Ref<HTMLButtonElement>;
   placeholder: string;
-  onClick: () => void;
+  onClick: React.MouseEventHandler<HTMLButtonElement>;
   style?: React.CSSProperties;
 }
 
-export function SearchTrigger({ placeholder, onClick, style }: SearchTriggerProps) {
+export function SearchTrigger({ buttonRef, placeholder, onClick, style }: SearchTriggerProps) {
   return (
     <button
+      ref={buttonRef}
       onClick={onClick}
       style={{
         display: 'flex',
@@ -28,7 +30,6 @@ export function SearchTrigger({ placeholder, onClick, style }: SearchTriggerProp
         color: 'rgba(255,255,255,0.4)',
         fontSize: 14,
         fontFamily,
-        outline: 'none',
         transition: 'border-color 0.15s',
         ...style,
       }}

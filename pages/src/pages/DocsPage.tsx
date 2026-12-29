@@ -10,7 +10,8 @@ import Footer from '../components/Footer';
 import MarkdownRenderer from '../components/MarkdownRenderer';
 import { DocsNavigation } from '../components/DocsNavigation';
 import { QuickStartTabs } from '../components/QuickStartTabs';
-import { splitQuickStart } from '../content/docs/quickstart';
+import { splitQuickStart, type QuickStartMode } from '../content/docs/quickstart';
+import { quickStartHref } from '../routes';
 import { adjacentDocs, docHref, isDocSlug } from '../content/docs/navigation';
 import { useResponsive } from '../hooks/useResponsive';
 import { useCommandSearch, useSearchKeyboardNav } from '../hooks/useCommandSearch';
@@ -69,10 +70,25 @@ function scrollToFragmentWhenReady(id: string): () => void {
   };
 }
 
+function keepSearchFocus(event: React.KeyboardEvent<HTMLDivElement>) {
+  if (event.key !== 'Tab') return;
+  const controls = event.currentTarget.querySelectorAll<HTMLElement>('input, button');
+  const first = controls[0];
+  const last = controls[controls.length - 1];
+  if (event.target === (event.shiftKey ? first : last)) {
+    event.preventDefault();
+    (event.shiftKey ? last : first).focus();
+  }
+}
+
 const DocsPage: React.FC = () => {
   const { slug: slugParam } = useParams<{ slug?: string }>();
   const navigate = useNavigate();
-  const { hash, search } = useLocation();
+  const { hash, search, key } = useLocation();
+  const titleRef = useRef<HTMLHeadingElement>(null);
+  const retryRef = useRef<HTMLButtonElement>(null);
+  const searchButtonRef = useRef<HTMLButtonElement>(null);
+  const pendingFocus = useRef<{ slug: DocSlug; fromKey?: string } | null>(null);
   const activeSlug: DocSlug =
     slugParam && isDocSlug(slugParam) ? slugParam : 'quickstart';
   const [activeHeadingId, setActiveHeadingId] = useState<string>('');
@@ -114,12 +130,20 @@ const DocsPage: React.FC = () => {
   );
 
   const {
-    searchOpen, setSearchOpen,
+    searchOpen, openSearch, dismissSearch, setSearchOpen,
     searchQuery, setSearchQuery,
     searchSelectedIdx, setSearchSelectedIdx,
     searchInputRef,
     searchResults,
-  } = useCommandSearch(runDocsSearch, language);
+  } = useCommandSearch(runDocsSearch, language, searchButtonRef);
+
+  const resultsListRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    // Loading and retry messages precede local matches in a partial locale.
+    if (resultsListRef.current && document.activeElement === searchInputRef.current) {
+      resultsListRef.current.scrollTop = 0;
+    }
+  }, [searchInputRef, searchResults]);
 
   const fontFamily = 'PingFang SC, -apple-system, BlinkMacSystemFont, sans-serif';
 
@@ -190,13 +214,13 @@ const DocsPage: React.FC = () => {
   const canReloadMainChunk = mainChunkError && docState.attempt > 0;
   const canReloadFallbackChunk = fallbackChunkError && englishFallback.attempt > 0;
 
-  const retryPageLoad = useCallback(() => {
+  function retryContent() {
     if (docState.status === 'error') {
       setMainRetry({ language: docState.language, count: docState.attempt + 1 });
-    } else if (pageNeedsFallback && englishFallback.status === 'error') {
+    } else if (englishFallback.status === 'error') {
       setFallbackRetry(englishFallback.attempt + 1);
     }
-  }, [docState, pageNeedsFallback, englishFallback]);
+  }
 
   const reloadPageAfterChunkError = useCallback(() => {
     reloadAfterChunkError();
@@ -212,14 +236,6 @@ const DocsPage: React.FC = () => {
   } else {
     searchContentStatus = 'ready';
   }
-
-  const retrySearchContent = useCallback(() => {
-    if (docState.status === 'error') {
-      setMainRetry({ language: docState.language, count: docState.attempt + 1 });
-    } else if (searchNeedsEnglish && englishFallback.status === 'error') {
-      setFallbackRetry(englishFallback.attempt + 1);
-    }
-  }, [docState, searchNeedsEnglish, englishFallback]);
 
   const body = useMemo(
     () => (loadedContent ? getDocContent(activeSlug, loadedContent) : ''),
@@ -274,8 +290,31 @@ const DocsPage: React.FC = () => {
 
   const { prevDoc, nextDoc } = adjacentDocs(activeSlug);
 
-  const navigateToDoc = useCallback((slug: DocSlug, options?: { replace?: boolean; search?: string }) => {
-    navigate(`/docs/${slug}${options?.search ?? ''}`, { replace: options?.replace });
+  useEffect(() => {
+    // Navigation changes the location key; retrying the same page does not.
+    const target = pendingFocus.current;
+    if (!target || key === target.fromKey) return;
+    if (target.slug !== activeSlug || searchOpen) {
+      pendingFocus.current = null;
+      return;
+    }
+    if (pageStatus === 'loading') return;
+    pendingFocus.current = null;
+    if (pageStatus === 'error') retryRef.current?.focus();
+    else titleRef.current?.focus({ preventScroll: true });
+  }, [activeSlug, key, pageStatus, searchOpen]);
+
+  const focusAfterNavigation = useCallback((slug: DocSlug) => {
+    pendingFocus.current = { slug, fromKey: key };
+  }, [key]);
+
+  function cancelPendingFocus() {
+    pendingFocus.current = null;
+  }
+
+  const navigateToDoc = useCallback((slug: DocSlug, options?: { replace?: boolean; mode?: QuickStartMode }) => {
+    const href = slug === 'quickstart' && options?.mode ? quickStartHref(options.mode) : `/docs/${slug}`;
+    navigate(href, { replace: options?.replace });
     window.scrollTo(0, 0);
   }, [navigate]);
 
@@ -304,20 +343,37 @@ const DocsPage: React.FC = () => {
 
   const handleSearchSelect = useCallback((slug: DocSlug) => {
     const result = searchResults.find(item => item.slug === slug);
-    navigateToDoc(slug, { search: result?.mode === 'cli' ? '?mode=cli' : '' });
+    focusAfterNavigation(slug);
+    navigateToDoc(slug, { mode: result?.mode });
     setSearchOpen(false);
-  }, [navigateToDoc, searchResults, setSearchOpen]);
+  }, [focusAfterNavigation, navigateToDoc, searchResults, setSearchOpen]);
 
   /* Keyboard navigation in search modal */
+  const moveSearchSelection = useCallback((index: number) => {
+    setSearchSelectedIdx(index);
+    resultsListRef.current?.querySelector(`[data-result-index="${index}"]`)?.scrollIntoView({ block: 'nearest' });
+  }, [setSearchSelectedIdx]);
+
   const handleSearchKeyDown = useSearchKeyboardNav(
-    searchResults, searchSelectedIdx, setSearchSelectedIdx, handleSearchSelect,
+    searchResults, searchSelectedIdx, moveSearchSelection, handleSearchSelect,
   );
 
   return (
-    <div style={{ minHeight: '100vh', background: '#000000', paddingTop: isMobile ? 56 : 72, fontFamily }}>
+    <div
+      onFocusCapture={cancelPendingFocus}
+      onPointerDownCapture={cancelPendingFocus}
+      style={{ minHeight: '100vh', background: '#000000', paddingTop: isMobile ? 56 : 72, fontFamily }}
+    >
       <Navbar />
       <div className="docs-layout">
-        <DocsNavigation activeSlug={activeSlug} mobile={isMobile} onSearch={() => setSearchOpen(true)} />
+        <DocsNavigation
+          activeSlug={activeSlug}
+          mobile={isMobile}
+          searchOpen={searchOpen}
+          searchButtonRef={searchButtonRef}
+          onSearch={openSearch}
+          onMobileSelect={focusAfterNavigation}
+        />
 
         {/* ─── Main content area ─── */}
         <main onClick={handleContentClick} style={{ display: 'flex', flex: 1, flexDirection: 'column', minWidth: 0, padding: isMobile ? '32px 20px 80px' : '40px 48px 80px' }}>
@@ -332,7 +388,11 @@ const DocsPage: React.FC = () => {
                 {t('docs.content.loadError')}
               </div>
               <button
-                onClick={retryPageLoad}
+                ref={retryRef}
+                onClick={() => {
+                  pendingFocus.current = { slug: activeSlug };
+                  retryContent();
+                }}
                 style={{
                   background: 'rgba(43, 222, 94, 0.12)',
                   border: 'none',
@@ -370,7 +430,7 @@ const DocsPage: React.FC = () => {
           {pageStatus === 'ready' && (
             <>
               {/* Doc title */}
-              <h1 style={{ fontSize: 28, fontWeight: 700, color: '#FFFFFF', margin: '0 0 32px 0', lineHeight: '36px', fontFamily }}>
+              <h1 ref={titleRef} tabIndex={-1} style={{ fontSize: 28, fontWeight: 700, color: '#FFFFFF', margin: '0 0 32px 0', lineHeight: '36px', fontFamily }}>
                 {docTitle}
               </h1>
               {/* Rendered markdown content */}
@@ -448,22 +508,15 @@ const DocsPage: React.FC = () => {
       {/* Search Modal */}
       {searchOpen && (
         <div
-          style={{
-            position: 'fixed',
-            top: 0,
-            left: 0,
-            right: 0,
-            bottom: 0,
-            background: 'rgba(0,0,0,0.6)',
-            zIndex: 9999,
-            display: 'flex',
-            justifyContent: 'center',
-            alignItems: 'flex-start',
-            paddingTop: 120,
-          }}
-          onClick={() => setSearchOpen(false)}
+          className="docs-search fixed inset-0 z-[9999] flex h-dvh items-start justify-center bg-black/60 pb-2 pt-[min(120px,15vh)]"
+          role="dialog"
+          aria-modal="true"
+          onKeyDown={keepSearchFocus}
+          aria-label={t('docs.search.placeholder')}
+          onClick={dismissSearch}
         >
           <div
+            className="flex max-h-full flex-col"
             style={{
               width: 560,
               maxWidth: '90vw',
@@ -484,13 +537,13 @@ const DocsPage: React.FC = () => {
                 value={searchQuery}
                 onChange={e => setSearchQuery(e.target.value)}
                 onKeyDown={handleSearchKeyDown}
+                aria-label={t('docs.search.placeholder')}
                 placeholder={t('docs.search.placeholder')}
                 style={{
                   flex: 1,
                   marginLeft: 12,
                   background: 'transparent',
                   border: 'none',
-                  outline: 'none',
                   color: '#ffffff',
                   fontSize: 14,
                   fontFamily,
@@ -500,7 +553,7 @@ const DocsPage: React.FC = () => {
             {/* Results — pending or failed content shows its own state instead
              * of a misleading "no results"; "no results" appears only once
              * every content the search depends on has arrived. */}
-            <div style={{ maxHeight: 400, overflowY: 'auto', padding: searchQuery ? '8px 0' : '0' }}>
+            <div ref={resultsListRef} className="docs-search-results" style={{ padding: searchQuery ? '8px 0' : '0' }}>
               {searchQuery && searchContentStatus === 'loading' && (
                 <div style={{ padding: '24px 16px', textAlign: 'center', color: 'rgba(255,255,255,0.4)', fontSize: 14 }}>
                   {t('docs.search.loading')}
@@ -510,7 +563,10 @@ const DocsPage: React.FC = () => {
                 <div style={{ padding: '24px 16px', textAlign: 'center', fontSize: 14 }}>
                   <span style={{ color: 'rgba(255,255,255,0.6)' }}>{t('docs.search.loadError')}</span>{' '}
                   <button
-                    onClick={retrySearchContent}
+                    onClick={() => {
+                      searchInputRef.current?.focus();
+                      retryContent();
+                    }}
                     style={{
                       background: 'none',
                       border: 'none',
@@ -553,6 +609,7 @@ const DocsPage: React.FC = () => {
               {searchResults.map((result, idx) => (
                 <button
                   key={result.slug}
+                  data-result-index={idx}
                   onClick={() => handleSearchSelect(result.slug)}
                   style={{
                     display: 'block',
@@ -562,10 +619,10 @@ const DocsPage: React.FC = () => {
                     border: 'none',
                     cursor: 'pointer',
                     textAlign: 'left',
-                    outline: 'none',
                     transition: 'background 0.1s',
                   }}
-                  onMouseEnter={() => setSearchSelectedIdx(idx)}
+                  // Keyboard scrolling can fire mouseenter under a stationary pointer.
+                  onMouseMove={() => setSearchSelectedIdx(idx)}
                 >
                   <div style={{ color: '#ffffff', fontSize: 14, fontWeight: 500, fontFamily, marginBottom: 4 }}>
                     {result.title}
