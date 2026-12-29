@@ -341,7 +341,7 @@ func sarifInvocationFromRun(warnings []agent.AgentWarning, manifest *session.Run
 		}
 		message := w.Message
 		if w.Type == string(model.ExcludeInvalidUTF8) {
-			message = w.File + ": " + message
+			message = sarifLiteralBraces.Replace(w.File + ": " + message)
 		}
 		notif := sarifNotification{
 			Level:   "warning",
