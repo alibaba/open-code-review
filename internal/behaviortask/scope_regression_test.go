@@ -101,6 +101,42 @@ func TestFileFindFallbackUsesAuthorizedNames(test *testing.T) {
 	}
 }
 
+func TestFileFindPagesAndSuggestsWithinAuthorizedNames(test *testing.T) {
+	allowed := map[string]bool{"secret/clinet.go": false, "pkg/client.go": true}
+	for i := range 150 {
+		allowed[fmt.Sprintf("pkg/handler_%03d.go", i)] = true
+	}
+	code := &codeTools{allowed: map[string]map[string]bool{"new": allowed}}
+
+	first, err := code.execute(test.Context(), "file_find", map[string]any{"query_name": "handler"})
+	if err != nil || !first.Truncated || !strings.Contains(first.Continuation, "offset: 100") || strings.Count(first.ReturnedContent, "\n") != 99 {
+		test.Fatalf("first page: %+v %v", first, err)
+	}
+	rest, err := code.execute(test.Context(), "file_find", map[string]any{"query_name": "handler", "offset": float64(100)})
+	if err != nil || rest.Truncated || !strings.HasPrefix(rest.ReturnedContent, "pkg/handler_100.go") || strings.Count(rest.ReturnedContent, "\n") != 49 {
+		test.Fatalf("second page: %+v %v", rest, err)
+	}
+	miss, err := code.execute(test.Context(), "file_find", map[string]any{"query_name": "clinet"})
+	if err != nil || !strings.Contains(miss.ReturnedContent, "pkg/client.go") || strings.Contains(miss.ReturnedContent, "secret/") {
+		test.Fatalf("suggestions must come from authorized names only: %+v %v", miss, err)
+	}
+	if _, err := code.execute(test.Context(), "file_find", map[string]any{"query_name": "handler", "offset": float64(-1)}); err == nil {
+		test.Fatal("a negative offset must be rejected")
+	}
+	past, err := code.execute(test.Context(), "file_find", map[string]any{"query_name": "handler", "offset": float64(200)})
+	if err != nil || !strings.Contains(past.ReturnedContent, "offset 200 is past the 150 matches") {
+		test.Fatalf("an offset past the end must not read as no matches: %+v %v", past, err)
+	}
+	fuzzy, err := code.execute(test.Context(), "file_find", map[string]any{"query_name": "clinet", "fuzzy": true})
+	if err != nil || !strings.HasPrefix(fuzzy.ReturnedContent, `Approximate matches for "clinet"`) || strings.Contains(fuzzy.ReturnedContent, "secret/") {
+		test.Fatalf("fuzzy results must be labeled approximate: %+v %v", fuzzy, err)
+	}
+	styled, err := code.execute(test.Context(), "file_find", map[string]any{"query_name": "Cli-Ent"})
+	if err != nil || !strings.Contains(styled.ReturnedContent, "letter case are ignored") {
+		test.Fatalf("a naming-style match must say why it matched: %+v %v", styled, err)
+	}
+}
+
 func TestInvalidUTF8PathIsMetadataOnly(test *testing.T) {
 	name := "source-" + string([]byte{0xff}) + ".go"
 	if safePath(name) {

@@ -269,8 +269,12 @@ func TestFileFind_CaseSensitive(t *testing.T) {
 	if err2 != nil {
 		t.Fatal(err2)
 	}
-	if strings.Contains(got2, "Makefile") {
+	matches, suggestions, _ := strings.Cut(got2, "Closest file names (approximate, not matches):")
+	if !strings.HasPrefix(matches, fileFindNotFound) || strings.Contains(matches, "Makefile") {
 		t.Errorf("case-sensitive should not find Makefile when searching 'makefile', got: %s", got2)
+	}
+	if !strings.Contains(suggestions, "Makefile") {
+		t.Errorf("a case-only miss should suggest Makefile, got: %s", got2)
 	}
 }
 

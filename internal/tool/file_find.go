@@ -6,6 +6,7 @@ package tool
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"io/fs"
 	"os/exec"
 	"path/filepath"
@@ -16,8 +17,10 @@ import (
 )
 
 const (
-	fileFindMaxCount = 100
-	fileFindTimeout  = 10 * time.Second
+	fileFindMaxCount       = 100
+	fileFindTimeout        = 10 * time.Second
+	fileFindMaxSuggestions = 5
+	fileFindNotFound       = "// The file was not found"
 )
 
 // FileFindProvider finds files by name or pattern in the repository using git ls-files.
@@ -39,25 +42,141 @@ func (p *FileFindProvider) Execute(ctx context.Context, args map[string]any) (st
 }
 
 func (p *FileFindProvider) execute(ctx context.Context, args map[string]any) (string, error) {
-	queryName, _ := args["query_name"].(string)
-	if strings.TrimSpace(queryName) == "" {
-		return "// The file was not found", nil
+	query, err := ParseFileFindQuery(args)
+	if err != nil {
+		return "", err
+	}
+	if strings.TrimSpace(query.Name) == "" {
+		return fileFindNotFound, nil
 	}
 
-	caseSensitive, _ := args["case_sensitive"].(bool)
 	files, err := p.listGitFiles(ctx)
 	if err != nil {
 		return "", err
 	}
 
-	matched, err := MatchFileNames(ctx, files, queryName, caseSensitive, fileFindMaxCount, nil)
+	result, err := FindFiles(ctx, files, query, fileFindMaxCount, nil)
 	if err != nil {
 		return "", err
 	}
-	if len(matched) == 0 {
-		return "// The file was not found", nil
+	return result.Text(query), nil
+}
+
+type FileFindQuery struct {
+	Name          string
+	CaseSensitive bool
+	Fuzzy         bool
+	Offset        int
+}
+
+func ParseFileFindQuery(args map[string]any) (FileFindQuery, error) {
+	query := FileFindQuery{}
+	query.Name, _ = args["query_name"].(string)
+	query.CaseSensitive, _ = args["case_sensitive"].(bool)
+	query.Fuzzy, _ = args["fuzzy"].(bool)
+	offset, err := ParseFileReadLine("offset", args["offset"])
+	if err != nil {
+		return query, err
 	}
-	return strings.Join(matched, "\n"), nil
+	if offset < 0 {
+		return query, fmt.Errorf("offset must not be negative, got %d", offset)
+	}
+	query.Offset = offset
+	return query, nil
+}
+
+type FileFindResult struct {
+	Paths  []string
+	Total  int
+	Offset int
+	// Normalized: the paths matched only once naming style was ignored.
+	Normalized bool
+	Fuzzy      bool
+	// Suggestions are offered as hints when nothing matched, never as matches.
+	Suggestions []string
+}
+
+// FindFiles tries each matcher only when the one before found nothing: exact,
+// then naming style ignored, then approximate names offered as suggestions.
+func FindFiles(ctx context.Context, files []string, query FileFindQuery, pageSize int, allowed func(string) bool) (FileFindResult, error) {
+	result := FileFindResult{Offset: query.Offset, Fuzzy: query.Fuzzy}
+	if strings.TrimSpace(query.Name) == "" {
+		return result, nil
+	}
+	var matched []string
+	var err error
+	if query.Fuzzy {
+		matched, err = fuzzyMatchFileNames(ctx, files, query.Name, allowed)
+	} else {
+		matched, err = MatchFileNames(ctx, files, query.Name, query.CaseSensitive, 0, allowed)
+		if err == nil && len(matched) == 0 && !query.CaseSensitive {
+			matched, err = matchNormalizedFileNames(ctx, files, query.Name, allowed)
+			result.Normalized = len(matched) > 0
+		}
+		if err == nil && len(matched) == 0 {
+			var suggestions []string
+			suggestions, err = fuzzyMatchFileNames(ctx, files, query.Name, allowed)
+			result.Suggestions = suggestions[:min(len(suggestions), fileFindMaxSuggestions)]
+		}
+	}
+	if err != nil {
+		return FileFindResult{}, err
+	}
+	result.Total = len(matched)
+	pageSize = max(pageSize, 1)
+	if query.Offset < len(matched) {
+		result.Paths = matched[query.Offset:min(len(matched), query.Offset+pageSize)]
+	}
+	return result, nil
+}
+
+// A first page that holds every exact match renders as the bare path list,
+// unchanged from before paging existed.
+func (result FileFindResult) Text(query FileFindQuery) string {
+	listing := result.Listing(query, fileFindNotFound)
+	if len(result.Paths) == 0 {
+		return listing
+	}
+	return listing + result.pagingNote()
+}
+
+// Listing is Text without the paging note, for callers that report paging
+// separately; notFound is the message for an empty result.
+func (result FileFindResult) Listing(query FileFindQuery, notFound string) string {
+	if len(result.Paths) == 0 {
+		switch {
+		case result.Total > 0:
+			return fmt.Sprintf("No more matches: offset %d is past the %d matches for %q.", result.Offset, result.Total, query.Name)
+		case result.Fuzzy:
+			return "// No approximate matches found"
+		case len(result.Suggestions) > 0:
+			return notFound + "\nClosest file names (approximate, not matches):\n" + strings.Join(result.Suggestions, "\n") +
+				"\nRetry with fuzzy: true to list more approximate matches."
+		default:
+			return notFound
+		}
+	}
+	var text strings.Builder
+	if result.Fuzzy {
+		fmt.Fprintf(&text, "Approximate matches for %q, closest first:\n", query.Name)
+	}
+	text.WriteString(strings.Join(result.Paths, "\n"))
+	if result.Normalized {
+		fmt.Fprintf(&text, "\n\nNo file name contains %q as written; these match when '_', '-', '.', spaces and letter case are ignored.", query.Name)
+	}
+	return text.String()
+}
+
+func (result FileFindResult) pagingNote() string {
+	end := result.Offset + len(result.Paths)
+	if result.Offset == 0 && end >= result.Total {
+		return ""
+	}
+	note := fmt.Sprintf("\n\nShowing %d-%d of %d matches.", result.Offset+1, end, result.Total)
+	if end < result.Total {
+		note += fmt.Sprintf(" For the next page, call file_find again with the same arguments and offset: %d, or narrow query_name, for example with a directory such as 'src/'.", end)
+	}
+	return note
 }
 
 func MatchFileNames(ctx context.Context, files []string, queryName string, caseSensitive bool, limit int, allowed func(string) bool) ([]string, error) {
@@ -91,7 +210,7 @@ func MatchFileNames(ctx context.Context, files []string, queryName string, caseS
 		if strings.Contains(baseCmp, queryCmp) && (allowed == nil || allowed(f)) {
 			matched = append(matched, f)
 		}
-		if len(matched) >= limit {
+		if limit > 0 && len(matched) >= limit {
 			break
 		}
 	}
@@ -110,7 +229,7 @@ func MatchFileNames(ctx context.Context, files []string, queryName string, caseS
 			if strings.Contains(pathCmp, queryCmp) && (allowed == nil || allowed(f)) {
 				matched = append(matched, f)
 			}
-			if len(matched) >= limit {
+			if limit > 0 && len(matched) >= limit {
 				break
 			}
 		}

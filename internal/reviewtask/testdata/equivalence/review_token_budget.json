@@ -333,12 +333,20 @@
           "type": "function",
           "function": {
             "name": "file_find",
-            "description": "Search for matching files in the current project based on filename keywords. When the query contains a path separator ('/' or '\\'), also matches against the full repository-relative path, enabling directory-scoped queries. Use this tool when you cannot find the files you need to view in the current change file list.\n\nThis tool searches for filenames containing specified keywords in the project directory and returns a list of matching file paths. Search is case-insensitive by default, adjustable via case_sensitive parameter.\n\nNote: This tool only supports returning the first 100 matching file paths; excess will be truncated.\n\nExample:\nInput:\nquery_name: UserService\nOutput:\nsrc/main/java/UserService.java\nsrc/test/java/UserServiceTest.java\n\nInput:\nquery_name: pkg/util\nOutput:\npkg/util.go\npkg/util_test.go",
+            "description": "Search for matching files in the current project based on filename keywords. When the query contains a path separator ('/' or '\\'), also matches against the full repository-relative path, enabling directory-scoped queries. Use this tool when you cannot find the files you need to view in the current change file list.\n\nThis tool searches for filenames containing specified keywords in the project directory and returns a list of matching file paths. Search is case-insensitive by default, adjustable via case_sensitive parameter.\n\nIf nothing contains the keyword as written, file names are matched again with '_', '-', '.', spaces and letter case ignored, so 'fileReader' also finds 'file_reader.go'. If that finds nothing either, the response suggests up to five similar file names.\n\nResults are returned 100 at a time. When there are more, the response says how many and gives the offset for the next page; prefer narrowing query_name (for example with a directory such as 'src/') over paging through many results.\n\nSet fuzzy to true when a normal search found nothing relevant, for example when you are unsure of a file's exact spelling, naming style, or singular/plural form. It returns approximately matching file names, closest first, and skips images, media and other binary files.\n\nExample:\nInput:\nquery_name: UserService\nOutput:\nsrc/main/java/UserService.java\nsrc/test/java/UserServiceTest.java\n\nInput:\nquery_name: pkg/util\nOutput:\npkg/util.go\npkg/util_test.go",
             "parameters": {
               "properties": {
                 "case_sensitive": {
                   "description": "Whether to perform case-sensitive search. Defaults to false.",
                   "type": "boolean"
+                },
+                "fuzzy": {
+                  "description": "Match file names approximately and rank them by similarity, for when a normal search found nothing relevant. Defaults to false.",
+                  "type": "boolean"
+                },
+                "offset": {
+                  "description": "Number of matches to skip, for reading the next page of results. Defaults to 0.",
+                  "type": "integer"
                 },
                 "query_name": {
                   "description": "Filename keyword to search for, supports partial matching. If the query contains '/' or '\\', falls back to matching against the full repository-relative path (e.g. 'pkg/util' or 'internal/diff/').",
