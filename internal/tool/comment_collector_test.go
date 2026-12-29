@@ -51,9 +51,30 @@ func TestCommentCollector_CommentsForPath(t *testing.T) {
 		t.Errorf("unexpected: %v", got)
 	}
 
-	got = c.CommentsForPath("nonexist.go")
-	if len(got) != 0 {
-		t.Errorf("expected 0 for nonexistent path, got %d", len(got))
+	got[0].Content = "edited"
+	if c.CommentsForPath("a.go")[0].Content != "1" {
+		t.Fatal("editing a snapshot changed the stored comment")
+	}
+	if got := c.CommentsForPath("nonexist.go"); got != nil {
+		t.Errorf("expected nil for nonexistent path, got %v", got)
+	}
+}
+
+func TestCommentCollector_CountForPath(t *testing.T) {
+	c := NewCommentCollector()
+	c.Add(cm("a.go", "1"))
+	c.Add(cm("b.go", "2"))
+	c.Add(cm("a.go", "3"))
+	if got := c.CountForPath("a.go"); got != 2 {
+		t.Fatalf("initial count = %d, want 2", got)
+	}
+	c.RemoveByPathAndIndices("a.go", map[int]struct{}{0: {}})
+	if got := c.CountForPath("a.go"); got != 1 {
+		t.Fatalf("count after removal = %d, want 1", got)
+	}
+	c.ReplaceSince(1, []model.LlmComment{cm("b.go", "4")})
+	if got := c.CountForPath("a.go"); got != 0 {
+		t.Fatalf("count after replacement = %d, want 0", got)
 	}
 }
 
@@ -175,48 +196,5 @@ func TestCommentCollector_ReplaceSince_Zero(t *testing.T) {
 	got := c.Comments()
 	if len(got) != 1 || got[0].Path != "only.go" {
 		t.Errorf("ReplaceSince(0) should replace all, got %v", got)
-	}
-}
-
-func TestCommentPathSnapshotsAcrossEdits(t *testing.T) {
-	for _, tc := range []struct {
-		name   string
-		prefix int
-	}{
-		{"small", 0}, {"cross threshold", commentIndexThreshold - 3}, {"indexed", commentIndexThreshold},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			var c CommentCollector
-			for range tc.prefix {
-				c.Add(cm("other", "note"))
-			}
-			c.Add(cm("a", "1"))
-			c.Add(cm("b", "2"))
-			if c.CountForPath("a") != 1 || c.byPath != nil {
-				t.Fatal("count should not build the index")
-			}
-			snapshot := c.CommentsForPath("a")
-			snapshot[0].Content = "edited"
-			c.Add(cm("a", "3"))
-			got := c.CommentsForPath("a")
-			if c.CountForPath("a") != 2 || len(got) != 2 || got[0].Content != "1" || got[1].Content != "3" {
-				t.Fatal(got)
-			}
-			if (c.byPath != nil) != (tc.prefix+3 >= commentIndexThreshold) {
-				t.Fatal("unexpected index state")
-			}
-			c.RemoveByPathAndIndices("a", map[int]struct{}{0: {}})
-			if c.CountForPath("a") != 1 || c.CommentsForPath("a")[0].Content != "3" || c.CommentsForPath("b")[0].Content != "2" {
-				t.Fatal(c.Comments())
-			}
-			c.ReplaceSince(tc.prefix+1, []model.LlmComment{cm("b", "4")})
-			if c.CommentsForPath("a") != nil || c.CountForPath("b") != 2 || c.CommentsForPath("b")[1].Content != "4" {
-				t.Fatal(c.Comments())
-			}
-			c.ReplaceSince(-1, nil)
-			if c.CommentsForPath("b") != nil || c.Comments() == nil {
-				t.Fatal("wrong empty snapshot shape")
-			}
-		})
 	}
 }

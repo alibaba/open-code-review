@@ -14,7 +14,6 @@ import (
 type CommentCollector struct {
 	mu       sync.Mutex
 	comments []model.LlmComment
-	byPath   map[string][]int
 }
 
 // NewCommentCollector creates an empty collector.
@@ -26,9 +25,6 @@ func NewCommentCollector() *CommentCollector {
 func (c *CommentCollector) Add(cm model.LlmComment) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.byPath != nil {
-		c.byPath[cm.Path] = append(c.byPath[cm.Path], len(c.comments))
-	}
 	c.comments = append(c.comments, cm)
 }
 
@@ -41,16 +37,10 @@ func (c *CommentCollector) Comments() []model.LlmComment {
 	return out
 }
 
-// A direct scan is cheaper for small collections. BenchmarkCommentPaths
-// measures both sides of the crossover, including the cost of building the index.
-const commentIndexThreshold = 64
-
+// CountForPath avoids allocating a snapshot for a review round's baseline.
 func (c *CommentCollector) CountForPath(path string) int {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.byPath != nil {
-		return len(c.byPath[path])
-	}
 	n := 0
 	for i := range c.comments {
 		if c.comments[i].Path == path {
@@ -64,30 +54,11 @@ func (c *CommentCollector) CountForPath(path string) int {
 func (c *CommentCollector) CommentsForPath(path string) []model.LlmComment {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if len(c.comments) < commentIndexThreshold {
-		var out []model.LlmComment
-		for i := range c.comments {
-			if c.comments[i].Path == path {
-				out = append(out, c.comments[i])
-			}
+	var out []model.LlmComment
+	for i := range c.comments {
+		if c.comments[i].Path == path {
+			out = append(out, c.comments[i])
 		}
-		return out
-	}
-	// Only per-path reads need the index. Compaction invalidates positions.
-	if c.byPath == nil {
-		c.byPath = make(map[string][]int)
-		for i := range c.comments {
-			p := c.comments[i].Path
-			c.byPath[p] = append(c.byPath[p], i)
-		}
-	}
-	indices := c.byPath[path]
-	if len(indices) == 0 {
-		return nil
-	}
-	out := make([]model.LlmComment, len(indices))
-	for i, index := range indices {
-		out[i] = c.comments[index]
 	}
 	return out
 }
@@ -130,7 +101,6 @@ func (c *CommentCollector) ReplaceSince(start int, replacements []model.LlmComme
 	if start > len(c.comments) {
 		return
 	}
-	c.byPath = nil
 	clear(c.comments[start:])
 	c.comments = append(c.comments[:start], replacements...)
 }
@@ -152,9 +122,6 @@ func (c *CommentCollector) RemoveByPathAndIndices(path string, indices map[int]s
 		}
 		kept = append(kept, cm)
 	}
-	if len(kept) != len(c.comments) {
-		c.byPath = nil
-		clear(c.comments[len(kept):])
-	}
+	clear(c.comments[len(kept):])
 	c.comments = kept
 }
