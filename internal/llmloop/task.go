@@ -62,4 +62,5 @@ type Task struct {
 type RunResult struct {
 	Completed  bool
 	StopReason MainLoopStop
+	Started    bool
 }
