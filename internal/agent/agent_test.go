@@ -936,9 +936,6 @@ func TestFormatDiffEntry(t *testing.T) {
 		{model.Diff{OldPath: "old\nname.go", NewPath: "new\rname.go", IsRenamed: true},
 			`RENAMED   "old\nname.go" -> "new\rname.go" (+0/-0)`},
 		{model.Diff{OldPath: "gone.go", NewPath: "/dev/null", IsDeleted: true}, "DELETED   gone.go (+0/-0)"},
-		{model.Diff{NewPath: "blob.bin", IsNew: true, IsBinary: true, Diff: "Binary files differ"}, "ADDED   blob.bin (+0/-0)"},
-		{model.Diff{NewPath: "omitted.go", IsNew: true}, "ADDED   omitted.go (+0/-0)"},
-		{model.Diff{NewPath: "file.go", IsNew: true, Diff: "new file mode 100644", NewFileContent: "\n"}, "ADDED   file.go (+0/-0)"},
 	} {
 		if got := formatDiffEntry(tc.diff); got != tc.want {
 			t.Errorf("formatDiffEntry(%+v) = %q, want %q", tc.diff, got, tc.want)
@@ -998,7 +995,7 @@ Binary files /dev/null and b/image.bin differ
 	const want = `RENAMED   old/foo.go -> pkg/foo.go (+0/-0)
 RENAMED   old/run.sh -> bin/run.sh (+2/-1) [mode: 100644 -> 100755]
 MODIFIED   build.sh (+0/-0) [mode: 100755 -> 100644]
-ADDED   empty.go (+0/-0) [empty]
+ADDED   empty.go (+0/-0)
 ADDED   blank.go (+1/-0)
 DELETED   gone.go (+0/-0)`
 	for i, task := range []string{"plan", "main"} {
@@ -1006,34 +1003,6 @@ DELETED   gone.go (+0/-0)`
 		got, _, ok := strings.Cut(rest, "\n</other_changed_files>")
 		if !ok || got != want {
 			t.Errorf("%s other_changed_files:\n%s\nwant:\n%s", task, got, want)
-		}
-	}
-}
-
-func TestEmptyAdditionSummary(t *testing.T) {
-	repo := initPreviewRepo(t)
-	if err := os.WriteFile(filepath.Join(repo, "empty.go"), nil, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	snapshot := capturedArgs(t, Args{RepoDir: repo}).WorkspaceSnapshot
-	workspace := snapshot.Diffs()
-	if err := snapshot.LoadSelectedContent(t.Context(), repo, workspace); err != nil {
-		t.Fatal(err)
-	}
-	untracked, err := diff.NewWorkspaceProvider(repo, nil).GetDiff(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	gitIn(t, repo, "add", "empty.go")
-	gitIn(t, repo, "commit", "-m", "add empty file")
-	commit, err := diff.NewCommitProvider(repo, "HEAD", nil).GetDiff(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	for source, files := range map[string][]model.Diff{"snapshot": workspace, "untracked": untracked, "commit": commit} {
-		a := &Agent{diffs: files}
-		if got := a.buildChangeFilesExceptGroup(nil); got != "ADDED   empty.go (+0/-0) [empty]" {
-			t.Errorf("%s summary = %q", source, got)
 		}
 	}
 }

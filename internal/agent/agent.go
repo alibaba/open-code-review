@@ -1785,14 +1785,9 @@ func summaryPath(path string) string {
 func formatDiffEntry(d model.Diff) string {
 	status := "MODIFIED"
 	path := summaryPath(effectivePath(d))
-	suffix := ""
 	switch {
 	case d.IsNew:
 		status = "ADDED"
-		// Omitted workspace files also have zero counts, but no patch.
-		if !d.IsBinary && d.Diff != "" && d.Insertions == 0 && d.Deletions == 0 && d.NewFileContent == "" {
-			suffix = " [empty]"
-		}
 	case d.IsDeleted:
 		status = "DELETED"
 	case d.IsRenamed:
@@ -1801,10 +1796,11 @@ func formatDiffEntry(d model.Diff) string {
 			path = summaryPath(d.OldPath) + " -> " + path
 		}
 	}
+	entry := fmt.Sprintf("%s   %s (+%d/-%d)", status, path, d.Insertions, d.Deletions)
 	if d.OldMode != "" && d.NewMode != "" && d.OldMode != d.NewMode {
-		suffix += " [mode: " + d.OldMode + " -> " + d.NewMode + "]"
+		entry += " [mode: " + d.OldMode + " -> " + d.NewMode + "]"
 	}
-	return fmt.Sprintf("%s   %s (+%d/-%d)%s", status, path, d.Insertions, d.Deletions, suffix)
+	return entry
 }
 
 // buildChangeFilesExceptGroup returns a formatted list of changed files excluding all group members.

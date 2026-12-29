@@ -604,7 +604,7 @@ func TestBuildFileMetadataTable(t *testing.T) {
 		"[2] RENAMED   old_c.go -> c.go (+2/-1)\n" +
 		"[3] MODIFIED   d.go (+3/-4)\n" +
 		"[4] MODIFIED   run.sh (+0/-0) [mode: 100644 -> 100755]\n" +
-		"[5] ADDED   empty.go (+0/-0) [empty]\n"
+		"[5] ADDED   empty.go (+0/-0)\n"
 	if got := buildFileList(diffs); got != want {
 		t.Errorf("got %q, want %q", got, want)
 	}

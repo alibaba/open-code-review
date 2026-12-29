@@ -340,8 +340,8 @@ type GroupingGroupView struct {
 // groupingFileListRe matches one line of the numbered file list buildFileList
 // emits into the grouping request, e.g. "[0] MODIFIED   internal/x.go (+12/-3)".
 // Anchor the path at the line counts, not the end of the line: paths may
-// contain spaces and formatDiffEntry may append an empty or mode marker.
-var groupingFileListRe = regexp.MustCompile(`(?m)^\[(\d+)\][ \t]+\S+[ \t]+(.+?)[ \t]+\(\+\d+/-\d+\)(?: \[(?:empty|mode: [0-7]{6} -> [0-7]{6})\])?[ \t]*\r?$`)
+// contain spaces and formatDiffEntry may append a mode change.
+var groupingFileListRe = regexp.MustCompile(`(?m)^\[(\d+)\][ \t]+\S+[ \t]+(.+?)[ \t]+\(\+\d+/-\d+\)(?: \[mode: [0-7]{6} -> [0-7]{6}\])?[ \t]*\r?$`)
 
 // buildGroupingIndex scans the grouping request messages for the numbered file
 // list and returns an index→path map. reqMessages is the raw JSONL value
