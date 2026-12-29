@@ -4,11 +4,13 @@
 package behaviortask
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -16,6 +18,38 @@ import (
 	"github.com/alibaba/open-code-review/internal/llm"
 	"github.com/alibaba/open-code-review/internal/model"
 )
+
+func checkCodeObservation(test *testing.T, runner *Runner, content string) Observation {
+	test.Helper()
+	data, err := os.ReadFile(runner.store.path)
+	if err != nil {
+		test.Fatal(err)
+	}
+	data = bytes.TrimSuffix(data, []byte("\n"))
+	line := data[bytes.LastIndexByte(data, '\n')+1:]
+	var saved Observation
+	if err := json.Unmarshal(line, &saved); err != nil {
+		test.Fatal(err)
+	}
+	if saved.ID != fmt.Sprintf("obs-%06d", len(runner.store.items)) || saved.ComparisonID != runner.code.comparison.ID ||
+		saved.ContentHash != contentHash(saved.ReturnedContent) || saved.Locations == nil || (saved.Side != "" && saved.Revision == "") {
+		test.Fatalf("incomplete evidence record: %s", line)
+	}
+	var want, got map[string]any
+	if err := json.Unmarshal(line, &want); err != nil {
+		test.Fatal(err)
+	}
+	for _, key := range []string{"comparison_id", "revision", "locations", "content_hash"} {
+		delete(want, key)
+	}
+	if err := json.Unmarshal([]byte(content), &got); err != nil {
+		test.Fatal(err)
+	}
+	if !reflect.DeepEqual(got, want) {
+		test.Fatalf("model observation = %v, want %v", got, want)
+	}
+	return saved
+}
 
 func TestDiffObservationReportsOnlyActualExcerpts(test *testing.T) {
 	input := fixture(test)
@@ -38,10 +72,7 @@ func TestDiffObservationReportsOnlyActualExcerpts(test *testing.T) {
 		if err != nil {
 			test.Fatal(err)
 		}
-		var observation Observation
-		if err := json.Unmarshal([]byte(outcome.Content), &observation); err != nil {
-			test.Fatal(err)
-		}
+		observation := checkCodeObservation(test, runner, outcome.Content)
 		if observation.Truncated != sample.truncated || strings.Contains(outcome.Content, `"continuation":`) ||
 			strings.Contains(observation.ReturnedContent, "\nNote:") ||
 			strings.Contains(observation.ReturnedContent, "[line truncated,") != sample.truncated ||
@@ -87,19 +118,13 @@ func TestCodeScopeAndObservationLocations(test *testing.T) {
 			if err != nil {
 				test.Fatal(err)
 			}
-			var observation Observation
-			if err := json.Unmarshal([]byte(outcome.Content), &observation); err != nil {
-				test.Fatal(err)
-			}
+			observation := checkCodeObservation(test, runner, outcome.Content)
 			lineCount := 0
 			for _, location := range observation.Locations {
 				lineCount += location.EndLine - location.StartLine + 1
 			}
 			if !strings.Contains(observation.ReturnedContent, testCase.want) || (testCase.absent != "" && strings.Contains(observation.ReturnedContent, testCase.absent)) || lineCount != testCase.locations {
 				test.Fatalf("observation: %+v", observation)
-			}
-			if observation.ContentHash != contentHash(observation.ReturnedContent) || observation.ComparisonID != runner.code.comparison.ID {
-				test.Fatal("invalid observation identity")
 			}
 		})
 	}
@@ -144,10 +169,7 @@ func TestFileReadLineArgsDispatch(test *testing.T) {
 		if err != nil {
 			test.Fatal(err)
 		}
-		var observation Observation
-		if err := json.Unmarshal([]byte(outcome.Content), &observation); err != nil {
-			test.Fatal(err)
-		}
+		observation := checkCodeObservation(test, runner, outcome.Content)
 		if !strings.Contains(observation.ReturnedContent, "LINE_RANGE: 5-8\n5|e\n6|f\n7|g\n8|h\n") ||
 			len(observation.Locations) != 1 || observation.Locations[0].StartLine != 5 || observation.Locations[0].EndLine != 8 {
 			test.Fatalf("unexpected range for %s: %+v", raw, observation)
@@ -184,10 +206,7 @@ func TestTruncationAndObservationRanges(test *testing.T) {
 		if err != nil {
 			test.Fatal(err)
 		}
-		var observation Observation
-		if err := json.Unmarshal([]byte(outcome.Content), &observation); err != nil {
-			test.Fatal(err)
-		}
+		observation := checkCodeObservation(test, runner, outcome.Content)
 		if !observation.Truncated || observation.Continuation == "" {
 			test.Fatalf("missing truncation: %+v", observation)
 		}

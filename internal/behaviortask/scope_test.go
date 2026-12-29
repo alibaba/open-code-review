@@ -52,7 +52,7 @@ func TestSearchDeniedPathsNeverReturned(test *testing.T) {
 					}
 				}
 				var observation Observation
-				if err := json.Unmarshal([]byte(result.Content), &observation); err != nil {
+				if err := json.Unmarshal(persisted, &observation); err != nil {
 					test.Fatal(err)
 				}
 				if len(observation.Locations) != 1 || observation.Locations[0].Path != "public.go" || observation.Side != side {

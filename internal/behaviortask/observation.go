@@ -45,6 +45,29 @@ type Observation struct {
 	ErrorClass      string         `json:"error_class,omitempty"`
 }
 
+func (o Observation) modelJSON() ([]byte, error) {
+	if o.SourceKind != "code" {
+		return json.Marshal(o)
+	}
+	// The comparison pins both revisions. Keep hashes and per-range locations
+	// in the evidence archive rather than repeating them in every model turn.
+	return json.Marshal(struct {
+		ID              string         `json:"observation_id"`
+		ToolName        string         `json:"tool_name"`
+		Arguments       map[string]any `json:"normalized_arguments"`
+		SourceKind      string         `json:"source_kind"`
+		Side            string         `json:"side,omitempty"`
+		ReturnedContent string         `json:"returned_content"`
+		Truncated       bool           `json:"truncated"`
+		Continuation    string         `json:"continuation,omitempty"`
+		ErrorClass      string         `json:"error_class,omitempty"`
+	}{
+		ID: o.ID, ToolName: o.ToolName, Arguments: o.Arguments, SourceKind: o.SourceKind,
+		Side: o.Side, ReturnedContent: o.ReturnedContent, Truncated: o.Truncated,
+		Continuation: o.Continuation, ErrorClass: o.ErrorClass,
+	})
+}
+
 type observationStore struct {
 	path         string
 	comparisonID string
@@ -75,32 +98,33 @@ func contentHash(content string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-func (store *observationStore) append(observation Observation) (string, error) {
+func (store *observationStore) append(observation Observation) (Observation, error) {
 	observation.ID = fmt.Sprintf("obs-%06d", len(store.items)+1)
 	observation.ComparisonID = store.comparisonID
 	observation.ContentHash = contentHash(observation.ReturnedContent)
 	observation.Locations = compactLocations(observation.Locations)
 	data, err := json.Marshal(observation)
 	if err != nil {
-		return "", err
+		return Observation{}, err
 	}
 	handle, err := os.OpenFile(store.path, os.O_WRONLY|os.O_APPEND, 0600)
 	if err != nil {
-		return "", err
+		return Observation{}, err
 	}
 	_, writeErr := handle.Write(append(data, '\n'))
 	closeErr := handle.Close()
 	if writeErr != nil {
-		return "", writeErr
+		return Observation{}, writeErr
 	}
 	if closeErr != nil {
-		return "", closeErr
+		return Observation{}, closeErr
 	}
 	store.positions[observation.ID] = section{store.size, len(data)}
 	store.size += int64(len(data)) + 1
-	observation.ReturnedContent = ""
-	store.items = append(store.items, observation)
-	return string(data), nil
+	metadata := observation
+	metadata.ReturnedContent = ""
+	store.items = append(store.items, metadata)
+	return observation, nil
 }
 
 func (store *observationStore) page(position section, cursor, maxBytes int) (string, string, error) {

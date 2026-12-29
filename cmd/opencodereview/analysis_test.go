@@ -218,7 +218,9 @@ func analysisObservations(body []byte) []behaviortask.Observation {
 				}
 			}
 			var observation behaviortask.Observation
-			if json.Unmarshal([]byte(content), &observation) == nil && len(observation.Locations) > 0 {
+			if json.Unmarshal([]byte(content), &observation) == nil && observation.ToolName == "file_read" &&
+				observation.ID != "" && observation.ErrorClass == "" && (observation.Side == "old" || observation.Side == "new") &&
+				strings.Contains(observation.ReturnedContent, "1|package p") {
 				observations = append(observations, observation)
 			}
 		}
