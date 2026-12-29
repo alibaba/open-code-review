@@ -585,6 +585,11 @@ func untrackedFilePatch(path string, content []byte) string {
 	if len(content) == 0 {
 		return fmt.Sprintf("diff --git a/%s b/%s\nnew file mode 100644\n", path, path)
 	}
+	return legacyUntrackedFilePatch(path, content)
+}
+
+// Live workspace checkpoints fingerprinted a synthetic hunk even for an empty file.
+func legacyUntrackedFilePatch(path string, content []byte) string {
 	if looksBinary(content) {
 		return untrackedBinaryDiff(path)
 	}

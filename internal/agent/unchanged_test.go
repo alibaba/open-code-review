@@ -66,8 +66,8 @@ func TestHasNoHunk(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := hasNoHunk(tt.d); got != tt.want {
-				t.Errorf("hasNoHunk() = %v, want %v", got, tt.want)
+			if got := diff.IsHeaderOnly(tt.d.Diff); got != tt.want {
+				t.Errorf("IsHeaderOnly() = %v, want %v", got, tt.want)
 			}
 		})
 	}
@@ -116,6 +116,35 @@ func TestSelectFilesUnchangedGate(t *testing.T) {
 		if _, cached := a.tokenCounts[dec.Diff.Diff]; !dec.selected() && cached {
 			t.Errorf("cached token count for excluded file %s", effectivePath(dec.Diff))
 		}
+	}
+}
+
+func TestWorkspaceLoadsOnlyReviewTargets(t *testing.T) {
+	dir := initPreviewRepo(t)
+	gitIn(t, dir, "mv", "gone.go", "moved.go")
+	const body = "package p\n"
+	if err := os.WriteFile(filepath.Join(dir, "added.go"), []byte(body), 0600); err != nil {
+		t.Fatal(err)
+	}
+	a := New(capturedArgs(t, Args{
+		RepoDir:      dir,
+		Model:        "fake",
+		LLMClient:    manifestFlowClient{},
+		Template:     budgetAgentTestTemplate(),
+		MainToolDefs: []llm.ToolDef{{Type: "function", Function: llm.FunctionDef{Name: "task_done"}}},
+	}))
+	if _, err := a.Run(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	files := make(map[string]model.Diff)
+	for _, d := range a.Diffs() {
+		files[d.NewPath] = d
+	}
+	if d := files["moved.go"]; !d.IsRenamed || d.OldPath != "gone.go" || d.NewFileContent != "" {
+		t.Errorf("expected only the rename metadata, got %+v", d)
+	}
+	if got := files["added.go"].NewFileContent; got != body {
+		t.Errorf("added.go content = %q, want %q", got, body)
 	}
 }
 

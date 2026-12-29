@@ -4,9 +4,8 @@
 package agent
 
 import (
-	"strings"
-
 	allowedext "github.com/alibaba/open-code-review/internal/config/allowlist"
+	"github.com/alibaba/open-code-review/internal/diff"
 	"github.com/alibaba/open-code-review/internal/llmloop"
 	"github.com/alibaba/open-code-review/internal/model"
 	"github.com/alibaba/open-code-review/internal/reviewplan"
@@ -39,19 +38,7 @@ func (d fileDecision) retained() bool {
 // reviewed uses this, so a deleted or unchanged file can stay in the prompt
 // context without being dispatched, registered for coverage or resumed.
 func dispatchable(d model.Diff) bool {
-	return !d.IsDeleted && !hasNoHunk(d)
-}
-
-// hasNoHunk reports whether a git diff section consists of headers only: git
-// writes no "@@" hunk for a pure rename, a mode-only change or an empty new
-// file. Only text that starts with the "diff --git" line the parser keeps is
-// judged; anything else says nothing about hunks and is not treated as
-// unchanged.
-func hasNoHunk(d model.Diff) bool {
-	if !strings.HasPrefix(d.Diff, "diff --git ") {
-		return false
-	}
-	return !strings.Contains(d.Diff, "\n@@")
+	return !d.IsDeleted && !diff.IsHeaderOnly(d.Diff)
 }
 
 // selectFiles returns one decision per diff in input order. Keep selection
@@ -66,7 +53,7 @@ func (a *Agent) selectFiles(diffs []model.Diff) []fileDecision {
 		case dec.Reason != ExcludeNone:
 		case d.IsDeleted:
 			dec.Reason = ExcludeDeleted
-		case hasNoHunk(d):
+		case diff.IsHeaderOnly(d.Diff):
 			dec.Reason = ExcludeUnchanged
 		default:
 			dec.DiffTokens, dec.Reason = reviewplan.SizeGate(a.tokenCounts, d.Diff, limit)

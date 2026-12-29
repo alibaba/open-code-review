@@ -353,6 +353,10 @@ func (a *Agent) Run(ctx context.Context) ([]model.LlmComment, error) {
 	}
 	a.diffs = kept
 
+	// An accepted resume can have only context left under the current selection rules.
+	a.session.RecordResumeLineage(session.NewResumeLineage(
+		a.args.Resume, a.session.SessionID, a.args.Provider, a.args.Model))
+
 	// One run-level skip signal, keyed on the selected set rather than on what
 	// the run keeps: deletions and unchanged files are retained for prompt
 	// context but never reviewed, so a changeset of only those is skipped too.
@@ -360,6 +364,7 @@ func (a *Agent) Run(ctx context.Context) ([]model.LlmComment, error) {
 	// own — a size-gated skip can coexist with statically filtered files — and
 	// the reasons are ordered most-actionable first.
 	if counts.Selected == 0 {
+		a.recordResumeInfo(0, 0)
 		skipReason := "no_supported_files"
 		switch {
 		case counts.TooLarge > 0:
@@ -377,16 +382,13 @@ func (a *Agent) Run(ctx context.Context) ([]model.LlmComment, error) {
 			telemetry.AnyToAttr("too_large.count", counts.TooLarge),
 			telemetry.AnyToAttr("not_captured.count", counts.NotCaptured),
 			telemetry.AnyToAttr("unchanged.count", counts.Unchanged))
-	}
 
-	if len(a.diffs) == 0 {
-		// no.files.changed keeps firing for the case it always covered, so existing
-		// consumers are unaffected; it stayed silent when the size gate emptied the
-		// set, which is the reading review.skipped adds.
 		if counts.NotCaptured > 0 {
 			fmt.Fprintf(stdout.Writer(), "[ocr] Workspace snapshot omitted %d oversized untracked file(s); no files selected for review.\n", counts.NotCaptured)
 		} else if counts.TooLarge > 0 {
 			fmt.Fprintf(stdout.Writer(), "[ocr] %d file(s) exceeded the token size limit; nothing left to review. Skipping review.\n", counts.TooLarge)
+		} else if len(kept) > 0 {
+			fmt.Fprintln(stdout.Writer(), "[ocr] No new content to review. Skipping review.")
 		} else {
 			fmt.Fprintln(stdout.Writer(), "[ocr] No supported files changed. Skipping review.")
 			telemetry.Event(ctx, "no.files.changed")
@@ -434,13 +436,6 @@ func (a *Agent) Run(ctx context.Context) ([]model.LlmComment, error) {
 				reviewplan.HumanTokens(est.TotalTokens), reviewplan.HumanTokens(a.args.MaxTokensBudget))
 		}
 	}
-
-	// Record which run this one continued, before any item is dispatched, so the
-	// lineage is on disk even if the review then fails outright. It is written
-	// once per run and only for an accepted resume — admission was already
-	// decided by the command layer, which rejects before a session exists.
-	a.session.RecordResumeLineage(session.NewResumeLineage(
-		a.args.Resume, a.session.SessionID, a.args.Provider, a.args.Model))
 
 	comments, err := a.dispatchSubtasks(ctx)
 	if len(comments) > 0 {
@@ -972,7 +967,15 @@ func (a *Agent) applyResume(diffs []model.Diff) []model.Diff {
 		reused++
 	}
 
-	rerun := countDispatchable(toDispatch)
+	a.recordResumeInfo(reused, countDispatchable(toDispatch))
+	return toDispatch
+}
+
+func (a *Agent) recordResumeInfo(reused, rerun int64) {
+	resume := a.args.Resume
+	if resume == nil {
+		return
+	}
 	a.resumeInfo = &ResumeInfo{
 		ResumedFrom:   resume.SessionID,
 		ReusedFiles:   reused,
@@ -981,7 +984,6 @@ func (a *Agent) applyResume(diffs []model.Diff) []model.Diff {
 		CurrentModel:  a.args.Model,
 	}
 	fmt.Fprintf(stdout.Writer(), "[ocr] Resume %s: reusing %d file(s), reviewing %d file(s)\n", resume.SessionID, reused, rerun)
-	return toDispatch
 }
 
 func countDispatchable(diffs []model.Diff) int64 {

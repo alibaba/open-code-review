@@ -35,6 +35,12 @@ type Hunk struct {
 
 var hunkHeaderRe = regexp.MustCompile(`^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@`)
 
+// IsHeaderOnly requires a Git file header: missing or non-Git text is not
+// evidence that a file has no content changes.
+func IsHeaderOnly(patch string) bool {
+	return strings.HasPrefix(patch, "diff --git ") && !strings.Contains(patch, "\n@@")
+}
+
 func hunkHeader(line string) (Hunk, bool) {
 	if !strings.HasPrefix(line, "@@ ") {
 		return Hunk{}, false
