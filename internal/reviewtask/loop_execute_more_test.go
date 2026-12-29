@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/alibaba/open-code-review/internal/config/template"
 	"github.com/alibaba/open-code-review/internal/llm"
@@ -356,25 +358,35 @@ func TestExecuteToolCall_CodeCommentAsyncPool(t *testing.T) {
 		Tools:             reg,
 		CommentCollector:  collector,
 		CommentWorkerPool: pool,
+		DiffLookup: func(string) *model.Diff {
+			<-time.After(15 * time.Millisecond)
+			return nil
+		},
 	})
 
 	rec := &session.TaskRecord{}
-	cp := r.executeToolCall(context.Background(), "async.go", llm.ToolCall{
-		Function: llm.FunctionCall{
-			Name:      tool.CodeComment.Name(),
-			Arguments: `{"comments":[{"content":"issue","existing_code":"foo","path":"async.go"}]}`,
-		},
-	}, rec, "")
+	var comments []model.LlmComment
+	synctest.Test(t, func(t *testing.T) {
+		cp := r.executeToolCall(t.Context(), "async.go", llm.ToolCall{
+			Function: llm.FunctionCall{
+				Name:      tool.CodeComment.Name(),
+				Arguments: `{"comments":[{"content":"issue","existing_code":"foo","path":"async.go"}]}`,
+			},
+		}, rec, "")
 
-	if cp.Data != tool.CommentSucceed {
-		t.Fatalf("cp.Data = %q, want CommentSucceed", cp.Data)
-	}
-	if len(rec.ToolResults) != 1 || rec.ToolResults[0].Result != "(async)" {
-		t.Errorf("recorded results = %+v, want one (async) entry", rec.ToolResults)
-	}
+		if cp.Data != tool.CommentSucceed {
+			t.Fatalf("cp.Data = %q, want CommentSucceed", cp.Data)
+		}
+		if len(rec.ToolResults) != 1 || rec.ToolResults[0].Result != "(async)" ||
+			!rec.ToolResults[0].OK || rec.ToolResults[0].Duration != 0 {
+			t.Fatalf("recorded results = %+v, want one successful zero-duration async entry", rec.ToolResults)
+		}
 
-	// Drain the pool and confirm the comment was collected with the injected path.
-	comments := r.CollectPendingComments()
+		comments = r.CollectPendingComments()
+		if len(rec.ToolResults) != 1 || rec.ToolResults[0].Duration != 0 {
+			t.Errorf("recorded results after draining = %+v, want unchanged async entry", rec.ToolResults)
+		}
+	})
 	if len(comments) != 1 {
 		t.Fatalf("collected %d comments, want 1", len(comments))
 	}
@@ -394,6 +406,7 @@ func TestExecuteToolCall_CodeCommentDiffResolved(t *testing.T) {
 	reg.Freeze()
 
 	diffLookup := func(path string) *model.Diff {
+		<-time.After(15 * time.Millisecond)
 		return &model.Diff{
 			NewPath:        path,
 			NewFileContent: "line one\nfoo bar\nline three\n",
@@ -407,18 +420,22 @@ func TestExecuteToolCall_CodeCommentDiffResolved(t *testing.T) {
 	})
 
 	rec := &session.TaskRecord{}
-	cp := r.executeToolCall(context.Background(), "resolved.go", llm.ToolCall{
-		Function: llm.FunctionCall{
-			Name:      tool.CodeComment.Name(),
-			Arguments: `{"comments":[{"content":"issue","existing_code":"foo bar","path":"resolved.go"}]}`,
-		},
-	}, rec, "")
+	var cp tool.TaskCheckpoint
+	synctest.Test(t, func(t *testing.T) {
+		cp = r.executeToolCall(t.Context(), "resolved.go", llm.ToolCall{
+			Function: llm.FunctionCall{
+				Name:      tool.CodeComment.Name(),
+				Arguments: `{"comments":[{"content":"issue","existing_code":"foo bar","path":"resolved.go"}]}`,
+			},
+		}, rec, "")
+	})
 
 	if cp.Data != tool.CommentSucceed {
 		t.Fatalf("cp.Data = %q, want CommentSucceed", cp.Data)
 	}
-	if len(rec.ToolResults) != 1 || rec.ToolResults[0].Result != tool.CommentSucceed {
-		t.Errorf("recorded results = %+v, want one success entry", rec.ToolResults)
+	if len(rec.ToolResults) != 1 || rec.ToolResults[0].Result != tool.CommentSucceed ||
+		!rec.ToolResults[0].OK || rec.ToolResults[0].Duration != 15*time.Millisecond {
+		t.Errorf("recorded results = %+v, want one success entry taking 15ms", rec.ToolResults)
 	}
 
 	comments := collector.Comments()
