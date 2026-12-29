@@ -11,55 +11,97 @@
 package dedup
 
 import (
-	"regexp"
 	"strings"
+	"unicode"
 
 	"github.com/alibaba/open-code-review/internal/model"
 )
 
-// Similarity thresholds for normalized token sets.
+// Thresholds for normalized token-set overlap.
 const (
-	// highJaccard collapses reworded comments whose token sets overlap almost
-	// completely.
-	highJaccard = 0.80
-	// containmentFloor is the minimum Jaccard required when one token set is
-	// almost fully contained in the other; it prevents a short generic clause
-	// contained in an unrelated long comment from being folded.
-	containmentFloor  = 0.45
-	highContainment   = 0.85
+	// highJaccard is the bar for merging two comments on content alone. It is
+	// deliberately high: long boilerplate comments can share most of their
+	// tokens while asserting different defects, so anything below this bar
+	// requires a shared code anchor.
+	highJaccard = 0.90
+	// anchorJaccard / anchorContainment apply when two comments cite the same
+	// existing code at the same location: the shared snippet is strong evidence
+	// that the wording paraphrases one finding.
 	anchorJaccard     = 0.45
 	anchorContainment = 0.60
 )
 
-// separatorRe folds whitespace, punctuation, backticks and underscores alike,
-// so "nil-pointer", "nil pointer" and "nil_pointer" normalize identically.
-var separatorRe = regexp.MustCompile(`[^a-z0-9]+`)
-
-// Normalize lowercases s and folds every run of non-alphanumeric characters
-// into a single space.
+// Normalize lowercases and collapses every run of non-letter/non-digit
+// characters (including CJK punctuation) into a single space, preserving
+// non-ASCII letters so CJK comments are not reduced to an empty string.
 func Normalize(s string) string {
-	s = strings.ToLower(s)
-	s = separatorRe.ReplaceAllString(s, " ")
-	return strings.TrimSpace(s)
+	var b strings.Builder
+	lastSpace := true
+	for _, r := range strings.ToLower(s) {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			b.WriteRune(r)
+			lastSpace = false
+		} else if !lastSpace {
+			b.WriteByte(' ')
+			lastSpace = true
+		}
+	}
+	return strings.TrimSpace(b.String())
+}
+
+// isCJKRune reports whether r is a script that is written without spaces, so
+// each rune is treated as a token.
+func isCJKRune(r rune) bool {
+	return unicode.Is(unicode.Han, r) ||
+		unicode.Is(unicode.Hiragana, r) ||
+		unicode.Is(unicode.Katakana, r)
+}
+
+// tokenize builds a token set. Latin/digit runs become whole words; CJK runs
+// are split per rune so overlap comparison works for ja/zh text.
+func tokenize(s string) map[string]struct{} {
+	tokens := make(map[string]struct{})
+	var word []rune
+	flush := func() {
+		if len(word) > 0 {
+			tokens[string(word)] = struct{}{}
+			word = word[:0]
+		}
+	}
+	for _, r := range strings.ToLower(s) {
+		switch {
+		case isCJKRune(r):
+			flush()
+			tokens[string(r)] = struct{}{}
+		case unicode.IsLetter(r) || unicode.IsDigit(r):
+			word = append(word, r)
+		default:
+			flush()
+		}
+	}
+	flush()
+	return tokens
 }
 
 type commentSignature struct {
-	comment model.LlmComment
-	norm    string
-	tokens  map[string]struct{}
+	norm             string
+	tokens           map[string]struct{}
+	path             string
+	startLine        int
+	endLine          int
+	existingCodeNorm string
 }
 
 func newSignature(cm model.LlmComment) commentSignature {
 	norm := Normalize(cm.Content)
-	tokens := make(map[string]struct{})
-	if norm != "" {
-		for _, tok := range strings.Split(norm, " ") {
-			if len(tok) >= 2 {
-				tokens[tok] = struct{}{}
-			}
-		}
+	return commentSignature{
+		norm:             norm,
+		tokens:           tokenize(norm),
+		path:             cm.Path,
+		startLine:        cm.StartLine,
+		endLine:          cm.EndLine,
+		existingCodeNorm: Normalize(cm.ExistingCode),
 	}
-	return commentSignature{comment: cm, norm: norm, tokens: tokens}
 }
 
 // DedupeComments returns comments with deterministic near-duplicates removed.
@@ -67,15 +109,15 @@ func newSignature(cm model.LlmComment) commentSignature {
 // convention where members[0] is the canonical comment).
 //
 // A pair is considered duplicate only when it targets the same path and a
-// compatible location (unknown line ranges are treated as compatible), then
-// one of:
-//   - identical normalized content;
-//   - highly overlapping normalized token sets;
-//   - moderate content overlap anchored by the same normalized existing code at
-//     the same location, which catches paraphrases of one finding.
+// compatible location (unknown line ranges are treated as compatible), and:
+//   - normalized content is identical; or
+//   - token sets overlap at least highJaccard; or
+//   - the comments share the same normalized existing code at that location and
+//     overlap enough to be paraphrases of one finding.
 //
-// Comments on different paths or at disjoint resolved line ranges are never
-// merged: they are separate inline findings.
+// Different paths, disjoint resolved line ranges, or low-overlap comments
+// without a shared code anchor are never merged, to avoid dropping distinct
+// claims that differ only in a short qualifier.
 func DedupeComments(comments []model.LlmComment) []model.LlmComment {
 	if len(comments) < 2 {
 		return comments
@@ -102,7 +144,7 @@ func DedupeComments(comments []model.LlmComment) []model.LlmComment {
 }
 
 func isDuplicate(a, b commentSignature) bool {
-	if a.comment.Path != b.comment.Path || !locationsCompatible(a.comment, b.comment) {
+	if a.path != b.path || !locationsCompatible(a, b) {
 		return false
 	}
 	if a.norm == "" || b.norm == "" {
@@ -111,20 +153,20 @@ func isDuplicate(a, b commentSignature) bool {
 	if a.norm == b.norm {
 		return true
 	}
+	// Comments with no tokenizable content can only be matched by the exact
+	// normalized equality above; do not run similarity on empty token sets.
+	if len(a.tokens) == 0 || len(b.tokens) == 0 {
+		return false
+	}
 
 	jaccard, containment := tokenOverlap(a.tokens, b.tokens)
 	if jaccard >= highJaccard {
 		return true
 	}
-	if containment >= highContainment && jaccard >= containmentFloor {
-		return true
-	}
 
-	// Same code excerpt at the same location is strong evidence that two
-	// paraphrased comments describe one finding; require enough shared claim
-	// vocabulary to avoid folding distinct problems on one snippet.
-	if a.comment.ExistingCode != "" &&
-		Normalize(a.comment.ExistingCode) == Normalize(b.comment.ExistingCode) &&
+	// Below the strict content threshold, require a shared code anchor so two
+	// long comments differing in one claim qualifier are not folded.
+	if a.existingCodeNorm != "" && a.existingCodeNorm == b.existingCodeNorm &&
 		jaccard >= anchorJaccard && containment >= anchorContainment {
 		return true
 	}
@@ -134,13 +176,13 @@ func isDuplicate(a, b commentSignature) bool {
 // locationsCompatible reports whether two comments may describe the same site.
 // When either comment lacks resolved lines the location is unknown and the
 // content match decides; two known but disjoint ranges are different sites.
-func locationsCompatible(a, b model.LlmComment) bool {
-	if a.StartLine <= 0 || b.StartLine <= 0 {
+func locationsCompatible(a, b commentSignature) bool {
+	if a.startLine <= 0 || b.startLine <= 0 {
 		return true
 	}
-	aEnd := max(a.EndLine, a.StartLine)
-	bEnd := max(b.EndLine, b.StartLine)
-	return a.StartLine <= bEnd && b.StartLine <= aEnd
+	aEnd := max(a.endLine, a.startLine)
+	bEnd := max(b.endLine, b.startLine)
+	return a.startLine <= bEnd && b.startLine <= aEnd
 }
 
 func tokenOverlap(a, b map[string]struct{}) (jaccard, containment float64) {

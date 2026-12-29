@@ -908,8 +908,11 @@ func emitRunResult(
 	// best-effort, batch-local LLM dedup misses (cross-batch, below its
 	// threshold, or unavailable). Runs after line resolution so location
 	// ranges are final; every output format and the GitLab JSON consumer
-	// therefore emit each finding once.
-	comments = dedup.DedupeComments(comments)
+	// therefore emit each finding once. Honour --no-dedup when the provider
+	// exposes the flag (scan agent); other providers keep the safety net.
+	if disabled, ok := ag.(interface{ DedupDisabled() bool }); !ok || !disabled.DedupDisabled() {
+		comments = dedup.DedupeComments(comments)
+	}
 
 	duration := reviewDuration(ag, startTime)
 	telemetry.RecordReviewDuration(ctx, duration)

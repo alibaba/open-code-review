@@ -44,7 +44,7 @@ func TestDedupeComments_NearDuplicateKeepsOne(t *testing.T) {
 		},
 		{
 			Path:    "a.go",
-			Content: "Missing a nil check before accessing the map value; this can panic.",
+			Content: "Missing nil check before accessing the map value, which can panic now.",
 		},
 	}
 	got := DedupeComments(comments)
@@ -177,5 +177,46 @@ func TestDedupeComments_EmptyAndSingleton(t *testing.T) {
 	one := []model.LlmComment{{Path: "a.go", Content: "solo"}}
 	if got := DedupeComments(one); len(got) != 1 {
 		t.Errorf("singleton should pass through, got %d", len(got))
+	}
+}
+
+// TestDedupeComments_DistinctQualifierWithoutAnchorKept guards against long
+// boilerplate comments that share most tokens but assert different defects.
+func TestDedupeComments_DistinctQualifierWithoutAnchorKept(t *testing.T) {
+	comments := []model.LlmComment{
+		{
+			Path:      "a.go",
+			Content:   "When the input slice is nil, indexing it can panic before the length check runs.",
+			StartLine: 10, EndLine: 12,
+		},
+		{
+			Path:      "a.go",
+			Content:   "When the input slice is empty, indexing it can panic before the length check runs.",
+			StartLine: 10, EndLine: 12,
+		},
+	}
+	got := DedupeComments(comments)
+	if len(got) != 2 {
+		t.Fatalf("distinct nil/empty claims without a code anchor must survive, got %d: %+v", len(got), got)
+	}
+}
+
+func TestDedupeComments_CJKDuplicatesAndDistinct(t *testing.T) {
+	// Identical CJK comments must still collapse; the old ASCII-only tokenizer
+	// reduced them to an empty normalized string.
+	same := []model.LlmComment{
+		{Path: "a.go", Content: "访问切片之前需要先判空，否则可能触发空指针异常。"},
+		{Path: "a.go", Content: "访问切片之前需要先判空，否则可能触发空指针异常！"},
+	}
+	if got := DedupeComments(same); len(got) != 1 {
+		t.Fatalf("identical CJK comments should merge, got %d", len(got))
+	}
+
+	distinct := []model.LlmComment{
+		{Path: "a.go", Content: "访问切片之前需要先判空，否则可能触发空指针异常。", StartLine: 10, EndLine: 10},
+		{Path: "a.go", Content: "循环里重复读取配置字段，建议缓存到局部变量以提升性能。", StartLine: 10, EndLine: 10},
+	}
+	if got := DedupeComments(distinct); len(got) != 2 {
+		t.Fatalf("distinct CJK findings must survive, got %d", len(got))
 	}
 }
