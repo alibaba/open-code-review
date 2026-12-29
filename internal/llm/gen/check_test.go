@@ -190,14 +190,15 @@ func TestCheckPresetsImportLineTerminators(t *testing.T) {
 
 func TestCheckRequiresExistingFile(t *testing.T) {
 	for _, paths := range [][2]string{{"", "providers.kt"}, {"providers.ts", ""}} {
-		if err := check(paths[0], paths[1]); err == nil || !strings.Contains(err.Error(), "-output") || !strings.Contains(err.Error(), "-kotlin-output") {
+		if err := check(paths[0], paths[1], ""); err == nil || !strings.Contains(err.Error(), "-output") || !strings.Contains(err.Error(), "-kotlin-output") {
 			t.Fatalf("missing output path error = %v", err)
 		}
 	}
 	dir := t.TempDir()
 	path := filepath.Join(dir, "missing.ts")
 	kotlinPath := filepath.Join(dir, "missing.kt")
-	if err := check(path, kotlinPath); err == nil || !strings.Contains(err.Error(), "read provider presets") {
+	docsPath := filepath.Join(dir, "missing.json")
+	if err := check(path, kotlinPath, docsPath); err == nil || !strings.Contains(err.Error(), "read provider presets") {
 		t.Fatalf("missing artifact error = %v", err)
 	}
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
@@ -210,11 +211,29 @@ func TestCheckRequiresExistingFile(t *testing.T) {
 	if err := os.WriteFile(path, data, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := check(path, kotlinPath); err == nil || !strings.Contains(err.Error(), "read Kotlin provider names") {
+	if err := check(path, kotlinPath, docsPath); err == nil || !strings.Contains(err.Error(), "read Kotlin provider names") {
 		t.Fatalf("missing Kotlin artifact error = %v", err)
 	}
 	if _, err := os.Stat(kotlinPath); !os.IsNotExist(err) {
 		t.Fatalf("check must not create a missing Kotlin artifact: %v", err)
+	}
+	if err := os.WriteFile(kotlinPath, renderKotlin(llm.ListProviders()), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := check(path, kotlinPath, docsPath); err == nil || !strings.Contains(err.Error(), "read docs provider catalog") {
+		t.Fatalf("missing docs artifact error = %v", err)
+	}
+	if _, err := os.Stat(docsPath); !os.IsNotExist(err) {
+		t.Fatalf("check must not create a missing docs artifact: %v", err)
+	}
+	if err := os.WriteFile(docsPath, []byte("[]"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := check(path, kotlinPath, docsPath); err == nil || !strings.Contains(err.Error(), "go generate ./internal/llm") {
+		t.Fatalf("stale docs artifact error = %v", err)
+	}
+	if got, err := os.ReadFile(docsPath); err != nil || string(got) != "[]" {
+		t.Fatalf("check must not rewrite a stale docs artifact: %q, %v", got, err)
 	}
 }
 
@@ -258,7 +277,7 @@ func TestCheckDoesNotRewriteArtifact(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			err := check(path, kotlinPath)
+			err := check(path, kotlinPath, "")
 			if !tc.inconsistent && err != nil {
 				t.Fatal(err)
 			}

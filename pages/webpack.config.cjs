@@ -1,7 +1,7 @@
 const path = require('path');
 const { DefinePlugin } = require('webpack');
 const { benchmarkRoot, benchmarkEditionIds, readBenchmarkSummary } = require('./benchmark-editions.cjs');
-const { docsRoot, readEnglishDocIdentifiers } = require('./english-doc-identifiers.cjs');
+const { docsRoot, providerCatalog, readEnglishDocIdentifiers } = require('./english-doc-identifiers.cjs');
 const HtmlWebpackPlugin = require('html-webpack-plugin');
 const CopyPlugin = require('copy-webpack-plugin');
 const isProduction = process.env.NODE_ENV === 'production';
@@ -104,7 +104,8 @@ module.exports = {
         () => JSON.stringify(readBenchmarkSummary()), { contextDependencies: [benchmarkRoot] }
       ),
       __ENGLISH_DOC_IDENTIFIERS__: DefinePlugin.runtimeValue(
-        () => JSON.stringify(readEnglishDocIdentifiers()), { contextDependencies: [docsRoot] }
+        () => JSON.stringify(readEnglishDocIdentifiers()),
+        { contextDependencies: [docsRoot], fileDependencies: [providerCatalog] }
       )
     }),
     new HtmlWebpackPlugin({

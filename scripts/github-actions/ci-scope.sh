@@ -15,6 +15,7 @@ only_independent_changes() {
       *.go|*/go.mod|*/go.sum) return 1 ;;
       # The root generator and Go contract tests read these files directly.
       extensions/*/providers.generated.ts|extensions/*/ProviderNames.generated.kt) return 1 ;;
+      pages/src/content/docs/generated/providers.json) return 1 ;;
       pages/src/content/docs/*/cli-reference.md|pages/src/content/docs/*/review-rules.md|pages/src/content/docs/*/integrations/delegate.md) return 1 ;;
       */open-code-review-delegate/SKILL.md|plugins/*/commands/delegate-review.md) return 1 ;;
       skills/open-code-review/*|plugins/open-code-review/*|scripts/github-actions/test_review_pr.py) ;;

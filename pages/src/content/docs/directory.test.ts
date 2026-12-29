@@ -2,6 +2,9 @@
 // Copyright 2026 alibaba/open-code-review Contributors
 
 import { describe, it, expect } from 'vitest';
+import { marked } from 'marked';
+import { providerLabels } from '../../i18n/providerLabels';
+import providers from './generated/providers.json';
 import {
   getDocContent,
   getDocTitle,
@@ -46,6 +49,31 @@ const EXPECTED_SLUG_ORDER: readonly DocSlug[] = [
 ];
 
 describe('docs directory', () => {
+  it.each([...LANGUAGES, 'vi'] as const)('renders and searches the shared provider table in %s', async language => {
+    const docs = await loadLanguageContent(language);
+    const english = isPartialLocale(language) ? await loadLanguageContent('en') : undefined;
+    const loaded = { language, docs, english };
+    const content = getDocContent('configuration', loaded);
+    expect(content).not.toContain('<!-- docs:provider-rows -->');
+    if (language === 'vi') expect(docs.configuration).toBeUndefined();
+
+    const page = document.createElement('div');
+    page.innerHTML = marked.parse(content, { async: false });
+    const rows = [...page.querySelectorAll<HTMLTableRowElement>('details table tbody tr')];
+    expect(rows.map(row => row.cells[0].textContent)).toEqual(providers.map(p => p.name));
+    const labels = providerLabels[language === 'vi' ? 'en' : language];
+    const cells = (name: string) => rows.find(row => row.cells[0].textContent === name)!.cells;
+    expect(cells('bedrock')[2].textContent).toBe(labels.region.replace(/`/g, ''));
+    expect(cells('bedrock')[3].textContent).toBe(labels.credentials);
+    expect(cells('chatgpt')[3].textContent).toBe(labels.signIn);
+    expect(cells('mistral')[3].textContent).toBe('MISTRAL_API_KEY');
+
+    for (const query of ['mistral', 'Z_AI_CODING_API_KEY', 'z_ai_coding_api_key']) {
+      expect(searchDocs(query, loaded).some(hit => hit.slug === 'configuration')).toBe(true);
+    }
+    expect(searchDocs('docs:provider-rows', loaded)).toEqual([]);
+  });
+
   it.each([...LANGUAGES, 'vi'] as const)('serves quick start and agent setup for %s', async language => {
     const docs = await loadLanguageContent(language);
     const english = isPartialLocale(language) ? await loadLanguageContent('en') : undefined;
