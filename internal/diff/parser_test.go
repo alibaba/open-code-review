@@ -50,6 +50,57 @@ index 0000000..7654321
 	}
 }
 
+func TestParsePatchModeChanges(t *testing.T) {
+	const patch = `diff --git a/run.sh b/run.sh
+old mode 100644
+new mode 100755
+diff --git a/old.sh b/new.sh
+old mode 100755
+new mode 100644
+similarity index 75%
+rename from old.sh
+rename to new.sh
+--- a/old.sh
++++ b/new.sh
+@@ -1 +1 @@
+-echo old
++echo new
+diff --git a/example.patch b/example.patch
+index 1234567..89abcde 100644
+--- a/example.patch
++++ b/example.patch
+@@ -1 +1 @@
+-old mode 100644
++new mode 100755
+diff --git a/empty.go b/empty.go
+new file mode 100644
+diff --git a/gone.go b/gone.go
+deleted file mode 100755
+`
+	diffs := ParsePatch(strings.ReplaceAll(patch, "\n", "\r\n"))
+	if len(diffs) != 5 {
+		t.Fatalf("got %d diffs, want 5", len(diffs))
+	}
+	if d := diffs[0]; d.OldMode != "100644" || d.NewMode != "100755" || d.Insertions != 0 || d.Deletions != 0 {
+		t.Errorf("mode-only change: %+v", d)
+	}
+	if !strings.Contains(diffs[0].Diff, "old mode 100644\nnew mode 100755") {
+		t.Errorf("mode headers missing from patch: %q", diffs[0].Diff)
+	}
+	if d := diffs[1]; d.OldMode != "100755" || d.NewMode != "100644" || !d.IsRenamed || d.Insertions != 1 || d.Deletions != 1 {
+		t.Errorf("rename with mode and content changes: %+v", d)
+	}
+	if d := diffs[2]; d.OldMode != "" || d.NewMode != "" {
+		t.Errorf("unexpected modes from index or hunk: %+v", d)
+	}
+	if d := diffs[3]; d.OldMode != "" || d.NewMode != "100644" {
+		t.Errorf("added file modes: %+v", d)
+	}
+	if d := diffs[4]; d.OldMode != "100755" || d.NewMode != "" {
+		t.Errorf("deleted file modes: %+v", d)
+	}
+}
+
 func TestParseDiffText_Rename(t *testing.T) {
 	diffText := `diff --git a/pkg/old name.go b/pkg/new name.go
 similarity index 95%

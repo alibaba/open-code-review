@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync"
 	"testing"
 
 	"github.com/alibaba/open-code-review/internal/config/template"
@@ -78,6 +77,7 @@ func TestHasNoHunk(t *testing.T) {
 // the working set for prompt context and is never dispatched or estimated.
 func TestSelectFilesUnchangedGate(t *testing.T) {
 	a := New(Args{Template: template.Template{MaxTokens: 100000}})
+	a.tokenCounts = make(llm.TokenCounts)
 	diffs := []model.Diff{
 		parseOne(t, pureRenamePatch),
 		parseOne(t, modeChangePatch),
@@ -109,33 +109,16 @@ func TestSelectFilesUnchangedGate(t *testing.T) {
 	if n := countDispatchable(kept); n != 1 {
 		t.Errorf("countDispatchable = %d, want 1 (pkg/g.go)", n)
 	}
-	if est := estimateDiffCost(kept); est.Files != 1 {
+	if est := estimateDiffCost(a.tokenCounts, kept); est.Files != 1 {
 		t.Errorf("estimateDiffCost files = %d, want 1 (pkg/g.go)", est.Files)
 	}
-}
-
-type promptRecorder struct {
-	mu      sync.Mutex
-	prompts []string
-}
-
-func (r *promptRecorder) CompletionsWithCtx(_ context.Context, req llm.ChatRequest) (*llm.ChatResponse, error) {
-	var prompt strings.Builder
-	for _, message := range req.Messages {
-		if text, ok := message.Content.(string); ok {
-			prompt.WriteString(text)
+	for _, dec := range decisions {
+		if _, cached := a.tokenCounts[dec.Diff.Diff]; !dec.selected() && cached {
+			t.Errorf("cached token count for excluded file %s", effectivePath(dec.Diff))
 		}
 	}
-	r.mu.Lock()
-	r.prompts = append(r.prompts, prompt.String())
-	r.mu.Unlock()
-	return agentTaskDoneResponse(), nil
 }
 
-// TestRunSkipsCommitWithoutContentChanges reviews a real commit that moves one
-// file, flips another's executable bit and edits a third. Only the edited file
-// may reach the model; the other two are reported as unchanged in both the
-// preview and the run manifest.
 func TestRunSkipsCommitWithoutContentChanges(t *testing.T) {
 	dir := initPreviewRepo(t)
 	git := func(args ...string) {
@@ -163,22 +146,22 @@ func TestRunSkipsCommitWithoutContentChanges(t *testing.T) {
 	git("mv", "moved.go", "pkg/moved.go")
 	git("update-index", "--chmod=+x", "run.sh")
 	write("edited.go", "package edited\n\nfunc E() int { return 2 }\n")
-	git("add", "edited.go")
-	git("commit", "-m", "move, chmod and edit")
+	write("empty.go", "")
+	git("add", "edited.go", "empty.go")
+	git("commit", "-m", "move, chmod, add empty file and edit")
 
-	client := &promptRecorder{}
+	tpl, err := template.LoadDefault()
+	if err != nil {
+		t.Fatal(err)
+	}
+	tpl.PlanModeLineThreshold = 0
+	client := &promptSpy{}
 	args := Args{
 		RepoDir:   dir,
 		Commit:    "HEAD",
 		LLMClient: client,
 		Model:     "fake",
-		Template: template.Template{
-			MaxTokens:           100000,
-			MaxToolRequestTimes: 5,
-			MainTask: template.LlmConversation{
-				Messages: []template.ChatMessage{{Role: "user", Content: "Review {{current_file_path}} {{diff}}"}},
-			},
-		},
+		Template:  *tpl,
 		MainToolDefs: []llm.ToolDef{{
 			Type:     "function",
 			Function: llm.FunctionDef{Name: "task_done", Description: "finish the review"},
@@ -196,6 +179,7 @@ func TestRunSkipsCommitWithoutContentChanges(t *testing.T) {
 	wantPreview := map[string]ExcludeReason{
 		"pkg/moved.go": ExcludeUnchanged,
 		"run.sh":       ExcludeUnchanged,
+		"empty.go":     ExcludeUnchanged,
 		"edited.go":    ExcludeNone,
 	}
 	for path, want := range wantPreview {
@@ -208,12 +192,26 @@ func TestRunSkipsCommitWithoutContentChanges(t *testing.T) {
 	if _, err := a.Run(context.Background()); err != nil {
 		t.Fatalf("Run error: %v", err)
 	}
-	if len(client.prompts) == 0 {
-		t.Fatal("the edited file was never sent to the model")
+	if len(client.prompts) != 2 {
+		t.Fatalf("got %d requests, want plan and main for edited.go", len(client.prompts))
 	}
-	for _, prompt := range client.prompts {
-		if strings.Contains(prompt, "moved.go") || strings.Contains(prompt, "run.sh") {
-			t.Errorf("a file without content changes reached the model:\n%s", prompt)
+	for i, task := range []string{"plan", "main"} {
+		_, rest, _ := strings.Cut(client.prompts[i], "<other_changed_files>\n")
+		others, targets, ok := strings.Cut(rest, "\n</other_changed_files>")
+		if !ok || strings.Contains(others, "edited.go") {
+			t.Fatalf("%s: unexpected other_changed_files: %q", task, others)
+		}
+		for _, summary := range []string{
+			"RENAMED   moved.go -> pkg/moved.go (+0/-0)",
+			"MODIFIED   run.sh (+0/-0) [mode: 100644 -> 100755]",
+			"ADDED   empty.go (+0/-0)",
+		} {
+			if !strings.Contains(others, summary) {
+				t.Errorf("%s: missing %q in %q", task, summary, others)
+			}
+		}
+		if strings.Count(targets, `<file path="`) != 1 || !strings.Contains(targets, `<file path="edited.go">`) {
+			t.Errorf("%s: expected only edited.go as a review target, got %s", task, targets)
 		}
 	}
 
@@ -232,7 +230,7 @@ func TestRunSkipsCommitWithoutContentChanges(t *testing.T) {
 	for _, item := range manifest.Coverage.Excluded {
 		excluded[item.Path] = item.ExcludeReason
 	}
-	for _, path := range []string{"pkg/moved.go", "run.sh"} {
+	for _, path := range []string{"pkg/moved.go", "run.sh", "empty.go"} {
 		if excluded[path] != ExcludeUnchanged {
 			t.Errorf("coverage excluded %s = %q, want %q", path, excluded[path], ExcludeUnchanged)
 		}
