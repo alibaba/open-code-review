@@ -40,6 +40,10 @@ const (
 	ExcludeSnapshotSize ExcludeReason = "snapshot_size_limit"
 	// ExcludeEmpty is a scan file with no content.
 	ExcludeEmpty ExcludeReason = "empty"
+	// ExcludeUnchanged is a diff without a single hunk: a pure rename, a
+	// mode-only change or an empty new file. Like deleted, it carries no new
+	// content to review.
+	ExcludeUnchanged ExcludeReason = "unchanged"
 )
 
 func (r ExcludeReason) Description() string {
@@ -64,7 +68,7 @@ func (r ExcludeReason) IsExclusion() bool {
 	switch r {
 	case ExcludeUserRule, ExcludeExtension, ExcludeDefaultPath, ExcludeSecret,
 		ExcludeProviderDirectory, ExcludeGitignore, ExcludeDeleted, ExcludeBinary, ExcludeTooLarge, ExcludeSnapshotSize,
-		ExcludeEmpty:
+		ExcludeEmpty, ExcludeUnchanged:
 		return true
 	default:
 		return false

@@ -49,6 +49,7 @@ Dosya atlamak için `exclude` kullanın. `include` bir izin listesi değildir. U
 | **`provider_directory`** | Depo kökündeki `vendor/` ve `node_modules/` gibi dizinler diff alınırken atlanır. `include` bunu değiştiremez. |
 | **`gitignore`** | Deponun `.gitignore` dosyası bu dosyayla eşleşiyor ve bir `include` kuralı bunu geçersiz kılamaz. Dosyanın incelenmesi gerekiyorsa kalıbı kaldırın veya daraltın. Commit ve aralık incelemelerinde izlenen dosyalar da eşleşir, bu yüzden kural eklenmeden önce commit edilmiş bir dosya yine dışlanır. Çalışma alanı modunda izlenen dosyalardaki değişikliklere `.gitignore` uygulanmaz. |
 | **`deleted`** | İncelenecek yeni içerik yoktur. |
+| **`unchanged`** | Yalnızca dosyanın adı veya modu değiştiyse ya da eklenen dosya boşsa incelenecek satır yoktur. |
 | **`too_large`** | Fark tek başına `max_tokens` değerinin %80'ini aşar. `--max-tokens` veya kayıtlı `max_tokens` değerini artırın ya da değişikliği küçük commit'lere bölün. |
 | **`snapshot_size_limit`** | 8 MiB'tan büyük izlenmeyen dosya çalışma alanı anlık görüntüsüne alınmadı. Dosyayı bölün veya dosyayı içeren commit'i inceleyin. |
 | **`empty`** | İşlem gerekmez; `ocr scan`, boş bir `__init__.py` gibi içeriği olmayan dosyaları atlar. |

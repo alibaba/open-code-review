@@ -49,6 +49,7 @@ ocr review --preview
 | **`provider_directory`** | 获取 diff 时已跳过仓库根目录下的 `vendor/`、`node_modules/` 等目录，`include` 无法覆盖。 |
 | **`gitignore`** | 仓库的 `.gitignore` 匹配到了该文件，且 `include` 无法覆盖它。如果需要审查，请删除或收窄该模式。在提交和范围审查中，已跟踪的文件同样会被匹配，因此在添加该规则之前就已提交的文件仍会被排除。工作区模式审查不会对已跟踪文件的改动应用 `.gitignore`。 |
 | **`deleted`** | 无需处理——没有新内容可审查。 |
+| **`unchanged`** | 如果只是重命名文件、更改文件模式或新增空文件，就没有需要审查的改动行。 |
 | **`too_large`** | 仅 diff 本身就超过 `max_tokens` 的 80%。调高 `--max-tokens`（或已保存的 `max_tokens`），或把改动拆成更小的 commit。 |
 | **`snapshot_size_limit`** | 未跟踪文件超过 8 MiB，未被工作区快照捕获。可拆分文件，或审查包含它的提交。 |
 | **`empty`** | 无需处理——`ocr scan` 会跳过没有内容的文件，比如空的 `__init__.py`。 |

@@ -353,19 +353,26 @@ func (a *Agent) Run(ctx context.Context) ([]model.LlmComment, error) {
 	}
 	a.diffs = kept
 
+	// An accepted resume can have only context left under the current selection rules.
+	a.session.RecordResumeLineage(session.NewResumeLineage(
+		a.args.Resume, a.session.SessionID, a.args.Provider, a.args.Model))
+
 	// One run-level skip signal, keyed on the selected set rather than on what
-	// the run keeps: deletions are retained for prompt context but never
-	// reviewed, so a deletion-only changeset is skipped too. The cause goes in an
-	// attribute because no event name is accurate on its own — a size-gated skip
-	// can coexist with statically filtered files — and the reasons are ordered
-	// most-actionable first.
+	// the run keeps: deletions and unchanged files are retained for prompt
+	// context but never reviewed, so a changeset of only those is skipped too.
+	// The cause goes in an attribute because no event name is accurate on its
+	// own — a size-gated skip can coexist with statically filtered files — and
+	// the reasons are ordered most-actionable first.
 	if counts.Selected == 0 {
+		a.recordResumeInfo(0, 0)
 		skipReason := "no_supported_files"
 		switch {
 		case counts.TooLarge > 0:
 			skipReason = "too_large"
 		case counts.NotCaptured > 0:
 			skipReason = string(model.ExcludeSnapshotSize)
+		case counts.Unchanged > 0:
+			skipReason = string(ExcludeUnchanged)
 		case len(kept) > 0:
 			skipReason = "deleted"
 		}
@@ -373,17 +380,15 @@ func (a *Agent) Run(ctx context.Context) ([]model.LlmComment, error) {
 			telemetry.AnyToAttr("reason", skipReason),
 			telemetry.AnyToAttr("file.count", totalChanged),
 			telemetry.AnyToAttr("too_large.count", counts.TooLarge),
-			telemetry.AnyToAttr("not_captured.count", counts.NotCaptured))
-	}
+			telemetry.AnyToAttr("not_captured.count", counts.NotCaptured),
+			telemetry.AnyToAttr("unchanged.count", counts.Unchanged))
 
-	if len(a.diffs) == 0 {
-		// no.files.changed keeps firing for the case it always covered, so existing
-		// consumers are unaffected; it stayed silent when the size gate emptied the
-		// set, which is the reading review.skipped adds.
 		if counts.NotCaptured > 0 {
 			fmt.Fprintf(stdout.Writer(), "[ocr] Workspace snapshot omitted %d oversized untracked file(s); no files selected for review.\n", counts.NotCaptured)
 		} else if counts.TooLarge > 0 {
 			fmt.Fprintf(stdout.Writer(), "[ocr] %d file(s) exceeded the token size limit; nothing left to review. Skipping review.\n", counts.TooLarge)
+		} else if len(kept) > 0 {
+			fmt.Fprintln(stdout.Writer(), "[ocr] No new content to review. Skipping review.")
 		} else {
 			fmt.Fprintln(stdout.Writer(), "[ocr] No supported files changed. Skipping review.")
 			telemetry.Event(ctx, "no.files.changed")
@@ -431,13 +436,6 @@ func (a *Agent) Run(ctx context.Context) ([]model.LlmComment, error) {
 				reviewplan.HumanTokens(est.TotalTokens), reviewplan.HumanTokens(a.args.MaxTokensBudget))
 		}
 	}
-
-	// Record which run this one continued, before any item is dispatched, so the
-	// lineage is on disk even if the review then fails outright. It is written
-	// once per run and only for an accepted resume — admission was already
-	// decided by the command layer, which rejects before a session exists.
-	a.session.RecordResumeLineage(session.NewResumeLineage(
-		a.args.Resume, a.session.SessionID, a.args.Provider, a.args.Model))
 
 	comments, err := a.dispatchSubtasks(ctx)
 	if len(comments) > 0 {
@@ -709,7 +707,7 @@ func (a *Agent) dispatchSubtasks(ctx context.Context) ([]model.LlmComment, error
 	}()
 
 	// Pre-dispatch pass: freeze the coverage denominator before any reuse or
-	// concurrent dispatch. Register every non-deleted planned item (reused and
+	// concurrent dispatch. Register every dispatchable item (reused and
 	// to-run alike) into the selected set, then seal it. Must run before
 	// applyResume so reused items are part of the same frozen denominator.
 	if err := a.registerCoverage(a.diffs); err != nil {
@@ -724,19 +722,19 @@ func (a *Agent) dispatchSubtasks(ctx context.Context) ([]model.LlmComment, error
 
 	toDispatch := a.applyResume(a.diffs)
 
-	var nonDeleted []model.Diff
+	var dispatchableDiffs []model.Diff
 	for _, d := range toDispatch {
-		if !d.IsDeleted {
-			nonDeleted = append(nonDeleted, d)
+		if dispatchable(d) {
+			dispatchableDiffs = append(dispatchableDiffs, d)
 		}
 	}
 
 	// Above the hard cap, even the first candidate prompt will share rows
 	// with other groups. Smaller reviews can wait for the final partition.
-	a.prepareChangeList(len(nonDeleted) > maxFilesPerGroup)
+	a.prepareChangeList(len(dispatchableDiffs) > maxFilesPerGroup)
 	defer func() { a.changes = changeList{} }()
 
-	groupResult := groupDiffs(ctx, nonDeleted, a.args.LLMClient, a.args.Model,
+	groupResult := groupDiffs(ctx, dispatchableDiffs, a.args.LLMClient, a.args.Model,
 		a.args.Template, llmloop.PromptTokenLimit(a.args.Template.MaxTokens),
 		&groupingSessionOpts{
 			session:     a.session,
@@ -948,7 +946,7 @@ func (a *Agent) applyResume(diffs []model.Diff) []model.Diff {
 	toDispatch := make([]model.Diff, 0, len(diffs))
 	var reused int64
 	for _, d := range diffs {
-		if d.IsDeleted {
+		if !dispatchable(d) {
 			toDispatch = append(toDispatch, d)
 			continue
 		}
@@ -969,7 +967,15 @@ func (a *Agent) applyResume(diffs []model.Diff) []model.Diff {
 		reused++
 	}
 
-	rerun := countDispatchable(toDispatch)
+	a.recordResumeInfo(reused, countDispatchable(toDispatch))
+	return toDispatch
+}
+
+func (a *Agent) recordResumeInfo(reused, rerun int64) {
+	resume := a.args.Resume
+	if resume == nil {
+		return
+	}
 	a.resumeInfo = &ResumeInfo{
 		ResumedFrom:   resume.SessionID,
 		ReusedFiles:   reused,
@@ -978,13 +984,12 @@ func (a *Agent) applyResume(diffs []model.Diff) []model.Diff {
 		CurrentModel:  a.args.Model,
 	}
 	fmt.Fprintf(stdout.Writer(), "[ocr] Resume %s: reusing %d file(s), reviewing %d file(s)\n", resume.SessionID, reused, rerun)
-	return toDispatch
 }
 
 func countDispatchable(diffs []model.Diff) int64 {
 	var n int64
 	for _, d := range diffs {
-		if !d.IsDeleted {
+		if dispatchable(d) {
 			n++
 		}
 	}
@@ -1326,19 +1331,19 @@ type subtaskStop struct {
 }
 
 // registerCoverage freezes the coverage denominator before any reuse or
-// concurrent dispatch: it registers every non-deleted diff as a selected item
-// and seals the set. Deleted files are excluded — they are never dispatched, so
-// a registered item that never received a Mark* would be swept to a bogus
-// failure at Finalize. Nil-safe (no-op without a builder). It returns the first
-// registration or seal error so the caller can flag the denominator as
-// untrustworthy.
+// concurrent dispatch: it registers every dispatchable diff as a selected item
+// and seals the set. Deleted and unchanged files are excluded — they are never
+// dispatched, so a registered item that never received a Mark* would be swept
+// to a bogus failure at Finalize. Nil-safe (no-op without a builder). It
+// returns the first registration or seal error so the caller can flag the
+// denominator as untrustworthy.
 func (a *Agent) registerCoverage(diffs []model.Diff) error {
 	b := a.session.Manifest()
 	if b == nil {
 		return nil
 	}
 	for _, d := range diffs {
-		if d.IsDeleted {
+		if !dispatchable(d) {
 			continue
 		}
 		if err := b.RegisterSelected(a.coverageItem(d)); err != nil {
@@ -2146,6 +2151,10 @@ func (a *Agent) logExclusions(decisions []fileDecision) {
 			fmt.Fprintf(stdout.Writer(), "[ocr] Skipping %s — matches a built-in secret path\n", effectivePath(dec.Diff))
 		case ExcludeUserRule, ExcludeExtension, ExcludeDefaultPath:
 			fmt.Fprintf(stdout.Writer(), "[ocr] Skipping %s — filtered by path/extension rules\n", effectivePath(dec.Diff))
+		case ExcludeUnchanged:
+			// Not a path/extension filter, so it stays out of that rollup.
+			fmt.Fprintf(stdout.Writer(), "[ocr] Skipping %s — no content changes to review\n", effectivePath(dec.Diff))
+			continue
 		default:
 			continue
 		}

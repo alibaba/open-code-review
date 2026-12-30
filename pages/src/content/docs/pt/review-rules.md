@@ -49,6 +49,7 @@ Use `exclude` para ignorar arquivos. `include` não restringe a seleção: inclu
 | **`provider_directory`** | Diretórios como `vendor/` e `node_modules/` na raiz do repositório são ignorados ao obter o diff, antes de avaliar `include`. |
 | **`gitignore`** | O `.gitignore` do seu repositório corresponde ao arquivo, e uma regra `include` não consegue substituí-lo. Remova ou restrinja o padrão se o arquivo deve ser revisado. Em revisões de commit e de intervalo, arquivos rastreados também são comparados, então um arquivo commitado antes de a regra ser adicionada continua excluído. Revisões do workspace não aplicam o `.gitignore` a alterações rastreadas. |
 | **`deleted`** | Nada a fazer: não há conteúdo novo para revisar. |
+| **`unchanged`** | Se só o nome ou o modo do arquivo mudou, ou se o arquivo novo está vazio, não há linhas alteradas para revisar. |
 | **`too_large`** | Só o diff já passa de 80% de `max_tokens`. Aumente `--max-tokens` (ou o `max_tokens` salvo) ou divida a alteração em commits menores. |
 | **`snapshot_size_limit`** | Um arquivo não rastreado com mais de 8 MiB ficou fora do snapshot da área de trabalho. Divida o arquivo ou revise o commit que o contém. |
 | **`empty`** | Nada a fazer: o `ocr scan` pula arquivos sem conteúdo, como um `__init__.py` vazio. |

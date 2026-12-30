@@ -42,6 +42,10 @@ clone with a readable HEAD is supported.
 
 **Selection order matters.** An `include` can override default path and extension filters, but not binary or secret-path exclusions, an explicit `exclude` or a directory already skipped by Git's diff provider. Deleted files and oversized patches are not dispatched as review targets. See [Review Rules](../review-rules/).
 
+After filtering, `selectFiles` marks a Git diff without a hunk as `unchanged`.
+The file stays in the prompt’s change list for context. OCR records it as
+excluded and skips cost estimation and review for that file.
+
 ## Grouping and concurrency {#grouping}
 
 Reviewing an API and its caller together can reveal a mismatch that neither diff shows alone. Putting every caller in the same prompt would crowd out the code that matters. OCR uses paths, source/test pairs and references in the diff to decide what belongs together.

@@ -5,6 +5,7 @@ package agent
 
 import (
 	allowedext "github.com/alibaba/open-code-review/internal/config/allowlist"
+	"github.com/alibaba/open-code-review/internal/diff"
 	"github.com/alibaba/open-code-review/internal/llmloop"
 	"github.com/alibaba/open-code-review/internal/model"
 	"github.com/alibaba/open-code-review/internal/reviewplan"
@@ -24,10 +25,20 @@ type fileDecision struct {
 func (d fileDecision) selected() bool { return d.Reason == ExcludeNone }
 
 // retained reports whether the file stays in the agent's working diff set.
-// Deletions are retained although they are never dispatched: they carry no new
-// content to review but still belong to the change-file list the prompts show.
+// Deletions and unchanged files are retained although they are never
+// dispatched: they carry no new content to review but still belong to the
+// change-file list the prompts show, so a reviewer of another file still sees
+// that this one moved or went away.
 func (d fileDecision) retained() bool {
-	return d.Reason == ExcludeNone || d.Reason == ExcludeDeleted
+	return d.Reason == ExcludeNone || d.Reason == ExcludeDeleted || d.Reason == ExcludeUnchanged
+}
+
+// dispatchable reports whether a retained diff has new content to review.
+// Every step after selection that sends files to the model or counts them as
+// reviewed uses this, so a deleted or unchanged file can stay in the prompt
+// context without being dispatched, registered for coverage or resumed.
+func dispatchable(d model.Diff) bool {
+	return !d.IsDeleted && !diff.IsHeaderOnly(d.Diff)
 }
 
 // selectFiles returns one decision per diff in input order. Keep selection
@@ -42,6 +53,8 @@ func (a *Agent) selectFiles(diffs []model.Diff) []fileDecision {
 		case dec.Reason != ExcludeNone:
 		case d.IsDeleted:
 			dec.Reason = ExcludeDeleted
+		case diff.IsHeaderOnly(d.Diff):
+			dec.Reason = ExcludeUnchanged
 		default:
 			dec.DiffTokens, dec.Reason = reviewplan.SizeGate(a.tokenCounts, d.Diff, limit)
 		}
@@ -101,6 +114,7 @@ type selectionCounts struct {
 	Selected    int // files that enter the selected set
 	TooLarge    int // files dropped by the per-file diff-size ceiling
 	NotCaptured int
+	Unchanged   int // files without a hunk to review
 }
 
 // summarizeSelection returns the diffs the run keeps working with, plus the
@@ -119,6 +133,8 @@ func summarizeSelection(decisions []fileDecision) ([]model.Diff, selectionCounts
 			counts.TooLarge++
 		case dec.Reason == model.ExcludeSnapshotSize:
 			counts.NotCaptured++
+		case dec.Reason == ExcludeUnchanged:
+			counts.Unchanged++
 		}
 	}
 	return kept, counts

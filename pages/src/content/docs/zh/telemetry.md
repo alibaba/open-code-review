@@ -91,7 +91,7 @@ ocr review --commit HEAD
 | `llm.request` | `llm.model`、`llm.duration_ms`、`llm.total_tokens`、`llm.status` |
 | `tool.execute.<tool-name>` | `tool.name`、`tool.duration_ms`、`tool.status` |
 | `event.review.started` | `file.count`、`review.count`、`repo.dir` |
-| `event.review.skipped` | `reason`（`too_large` / `snapshot_size_limit` / `deleted` / `no_supported_files`）、`file.count`、`too_large.count`（超过 token 上限）、`not_captured.count`（超过工作区快照捕获大小上限） |
+| `event.review.skipped` | `reason`（`too_large` / `snapshot_size_limit` / `unchanged` / `deleted` / `no_supported_files`）、`file.count`、`too_large.count`（超过 token 上限）、`not_captured.count`（超过工作区快照捕获大小上限）、`unchanged.count` |
 | `event.grouping.skipped` | `strategy`、`file.count`、`lines.changed`、`threshold.files`、`threshold.lines` |
 | `event.plan.skipped` | `group.label`、`group.file_count`、`lines.changed`、`lines.changed.max_file`、`threshold`、`threshold.group` |
 | `event.plan.failed` | `group.label`、`message` |

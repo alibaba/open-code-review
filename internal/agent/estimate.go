@@ -17,7 +17,7 @@ type Estimate reviewplan.Cost
 func estimateDiffCost(counts llm.TokenCounts, diffs []model.Diff) Estimate {
 	var cost reviewplan.Cost
 	for _, d := range diffs {
-		if !d.IsDeleted && d.Diff != "" {
+		if dispatchable(d) && d.Diff != "" {
 			cost.Add(reviewplan.FileCost(counts.Count(d.Diff), true))
 		}
 	}

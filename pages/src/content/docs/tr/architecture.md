@@ -37,6 +37,8 @@ flowchart TD
 
 **Sıra önemlidir.** `include` varsayılan yol ve uzantı filtrelerini geçersiz kılabilir. İkili dosyalar, korunan gizli yollar, açık `exclude` kuralları ve diff alınırken atlanan dizinler bunun dışındadır. Silinmiş dosyalar ve bütçeyi aşan yamalar incelemeye gönderilmez. Bkz. [İnceleme kuralları](../review-rules/).
 
+Filtrelemeden sonra `selectFiles`, hunk içermeyen Git farklarını `unchanged` olarak işaretler. Dosya, bağlam sağlamak için istemdeki değişiklik listesinde kalır. OCR dosyayı kapsam dışı olarak kaydeder ve bu dosya için maliyet tahmini ile incelemeyi atlar.
+
 ## Gruplama ve eşzamanlılık {#grouping}
 
 API ile onu çağıran kodu birlikte incelemek, tek tek diff'lerde görünmeyen uyumsuzlukları ortaya çıkarır. Tüm çağrıları eklemek ise önemli koda yer bırakmayabilir. OCR yolları, kaynak ve test eşleşmelerini ve diff içindeki başvuruları kullanır.

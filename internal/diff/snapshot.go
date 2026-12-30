@@ -449,7 +449,7 @@ func (snapshot *WorkspaceSnapshot) loadLiveParent(ctx context.Context, repo, bas
 			if err != nil {
 				return err
 			}
-			patch = untrackedFilePatch(name, content)
+			patch = legacyUntrackedFilePatch(name, content)
 		}
 		added := parsePatch(patch, "\n\n")
 		changes = append(changes, added...)
@@ -513,7 +513,7 @@ func (snapshot *WorkspaceSnapshot) loadDiffs(ctx context.Context, repo, base, tr
 func (snapshot *WorkspaceSnapshot) LoadSelectedContent(ctx context.Context, repo string, changes []model.Diff) error {
 	for index := range changes {
 		change := &changes[index]
-		if change.IsDeleted || change.IsBinary {
+		if change.IsDeleted || change.IsBinary || IsHeaderOnly(change.Diff) {
 			continue
 		}
 		var content strings.Builder

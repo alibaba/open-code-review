@@ -37,6 +37,8 @@ Na revisão do workspace, o lado antigo fica fixo no HEAD inicial (ou na árvore
 
 **A ordem importa.** `include` pode substituir filtros padrão de caminho e extensão, mas não as exclusões de binários, caminhos protegidos, regras explícitas de `exclude` ou diretórios já ignorados ao obter o diff. Arquivos removidos e patches acima do limite não são alvos da revisão. Veja [Regras de revisão](../review-rules/).
 
+Após a filtragem, `selectFiles` marca um diff do Git sem hunks como `unchanged`. O arquivo permanece na lista de alterações do prompt para dar contexto. O OCR registra o arquivo como excluído da revisão e pula a estimativa de custo e a revisão desse arquivo.
+
 ## Agrupamento e concorrência {#grouping}
 
 Revisar uma API junto com o código que a chama pode revelar uma incompatibilidade invisível em cada diff isolado. Incluir todas as chamadas, porém, pode tirar espaço do código relevante. O OCR considera caminhos, pares de código e teste e referências no diff.

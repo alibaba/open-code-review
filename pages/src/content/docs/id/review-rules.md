@@ -49,6 +49,7 @@ Gunakan `exclude` untuk melewati berkas. `include` bukan daftar izin: dapat mena
 | **`provider_directory`** | Direktori seperti `vendor/` dan `node_modules/` di akar repositori dilewati saat mengambil diff, sebelum `include` diperiksa. |
 | **`gitignore`** | Berkas cocok dengan pola di `.gitignore` repositori. Aturan `include` tidak bisa mengesampingkannya. Hapus atau persempit pola jika berkas perlu ditinjau. Peninjauan commit dan rentang juga mencocokkan berkas yang dilacak Git, sehingga berkas yang sudah di-commit sebelum aturan dibuat tetap dikecualikan. Peninjauan ruang kerja tidak menerapkan `.gitignore` untuk perubahan pada berkas yang dilacak. |
 | **`deleted`** | Tidak perlu tindakan. Tidak ada konten baru yang bisa ditinjau. |
+| **`unchanged`** | Jika hanya nama atau mode berkas yang berubah, atau berkas baru kosong, tidak ada baris yang perlu ditinjau. |
 | **`too_large`** | Diff saja sudah melebihi 80% dari `max_tokens`. Tingkatkan `--max-tokens` (atau nilai `max_tokens` yang tersimpan), atau pecah perubahan menjadi commit yang lebih kecil. |
 | **`snapshot_size_limit`** | Berkas tak terlacak yang melebihi 8 MiB tidak masuk dalam cuplikan ruang kerja. Pecah berkas atau tinjau commit yang memuatnya. |
 | **`empty`** | Tidak perlu tindakan. `ocr scan` melewati berkas tanpa konten, misalnya `__init__.py` yang kosong. |

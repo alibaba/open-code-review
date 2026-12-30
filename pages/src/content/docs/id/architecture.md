@@ -37,6 +37,8 @@ Peninjauan ruang kerja membekukan HEAD (atau pohon kosong) dan merekam sisi baru
 
 **Urutan filter penting.** `include` dapat mengesampingkan filter jalur dan ekstensi bawaan, tetapi tidak berlaku untuk berkas biner, jalur rahasia yang dilindungi, `exclude` eksplisit, atau direktori yang sudah dilewati saat mengambil diff. Berkas yang dihapus dan patch yang terlalu besar tidak ditugaskan untuk ditinjau. Lihat [Aturan Peninjauan](../review-rules/).
 
+Setelah penyaringan, `selectFiles` menandai diff Git tanpa hunk sebagai `unchanged`. Berkas tetap tercantum dalam daftar perubahan di prompt sebagai konteks. OCR mencatatnya sebagai berkas yang dikecualikan dan melewati estimasi biaya serta peninjauan berkas tersebut.
+
 ## Pengelompokan dan konkurensi {#grouping}
 
 Meninjau API bersama pemanggilnya dapat mengungkap ketidakcocokan yang tidak terlihat pada diff terpisah. Namun, memasukkan semua pemanggil bisa menyisihkan kode penting. OCR menggunakan jalur, pasangan kode dan pengujian, serta referensi dalam diff.

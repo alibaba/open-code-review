@@ -49,6 +49,7 @@ Use `exclude` to skip files. `include` is not an allowlist: it can add files nor
 | **`provider_directory`** | The diff provider skips directories such as `vendor/` and `node_modules/` at the repository root before `include` is evaluated. |
 | **`gitignore`** | Your repository's `.gitignore` matches the file, and an `include` rule cannot override it. Remove or narrow the pattern if the file should be reviewed. In commit and range reviews tracked files are matched too, so a file that was committed before the rule was added is still excluded. Workspace reviews do not apply `.gitignore` to tracked changes. |
 | **`deleted`** | Nothing to do — there's no new content to review. |
+| **`unchanged`** | If only the file name or mode changed, or the file was added empty, there are no changed lines to review. |
 | **`too_large`** | The diff alone exceeds 80% of `max_tokens`. Raise `--max-tokens` (or the saved `max_tokens`), or split the change into smaller commits. |
 | **`snapshot_size_limit`** | An untracked file over 8 MiB was not captured in the workspace snapshot. Split the file or review a commit containing it. |
 | **`empty`** | Nothing to do — `ocr scan` skips a file with no content, such as an empty `__init__.py`. |

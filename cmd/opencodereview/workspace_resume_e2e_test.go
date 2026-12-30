@@ -308,7 +308,7 @@ func withCurrentWorkspaceRules(t *testing.T, repo string, checkpoint []byte) []b
 }
 
 func TestResumeHistoricalWorkspaceCheckpoint(t *testing.T) {
-	for _, mode := range []string{"live", "snapshot"} {
+	for _, mode := range []string{"live", "live-empty", "snapshot"} {
 		t.Run(mode, func(t *testing.T) {
 			freshOCRHome(t)
 			repo := t.TempDir()
@@ -318,6 +318,10 @@ func TestResumeHistoricalWorkspaceCheckpoint(t *testing.T) {
 				t.Fatal(err)
 			}
 			writeWorkspaceResumeFile(t, repo, "sample.go", "package sample\nconst Value = 3\n")
+			if mode == "live-empty" {
+				// The live checkpoint fingerprint includes the synthetic zero-line hunk.
+				writeWorkspaceResumeFile(t, repo, "empty.go", "")
+			}
 			parent, err := os.ReadFile(filepath.Join("testdata", "workspace-resume-d924178d", mode+".jsonl"))
 			if err != nil {
 				t.Fatal(err)
@@ -353,6 +357,17 @@ func TestResumeHistoricalWorkspaceCheckpoint(t *testing.T) {
 			}
 			if result.Manifest == nil || !result.Manifest.Input.WorkspaceSnapshot || result.Manifest.Input.ResolvedHead != "" || len(result.Manifest.Coverage.Reused) != 1 || result.Manifest.Coverage.Reused[0].Path != "sample.go" {
 				t.Fatalf("historical resume: %s", out)
+			}
+			if mode == "live-empty" {
+				cov := result.Manifest.Coverage
+				if len(cov.Selected) != 1 || len(cov.Excluded) != 1 || cov.Excluded[0].Path != "empty.go" || cov.Excluded[0].ExcludeReason != agent.ExcludeUnchanged {
+					t.Fatalf("empty file must be context only: %+v", cov)
+				}
+				writeWorkspaceResumeFile(t, repo, "empty.go", "package p\n")
+				if _, _, err := runWorkspaceResumeReview(t, repo, start.ID); err == nil || !strings.Contains(err.Error(), "workspace changed") {
+					t.Fatalf("historical checkpoint accepted a changed file: %v", err)
+				}
+				writeWorkspaceResumeFile(t, repo, "empty.go", "")
 			}
 			t.Run("resume the new snapshot", func(t *testing.T) {
 				if _, _, err := runWorkspaceResumeReview(t, repo, result.SessionID); err != nil {
