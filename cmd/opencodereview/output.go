@@ -724,7 +724,8 @@ func outputJSONNoFiles(traceID string, llmIdentity *jsonLLMIdentity, warnings []
 		Message:   "No supported files changed.",
 		Comments:  []model.LlmComment{},
 		ToolCalls: newJSONToolCalls(nil, nil),
-		Warnings:  withoutSubtaskErrors(warnings),
+		// Without a manifest, subtask errors are the only record of those failures.
+		Warnings: warningsForOutput(warnings, nil),
 	}
 	if hasEncodingSkip(warnings) {
 		payload.Message = encodingSkipMessage

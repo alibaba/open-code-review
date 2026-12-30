@@ -114,11 +114,10 @@ func TestEmitRunResult_JSONNoFiles(t *testing.T) {
 	}
 }
 
-func TestEmitRunResult_JSONNoFilesFiltersSubtaskWarnings(t *testing.T) {
-	safe := agent.AgentWarning{Type: string(model.ExcludeInvalidUTF8), File: "legacy.go"}
+func TestEmitRunResult_JSONNoFilesKeepsSubtaskWarningsWithoutManifest(t *testing.T) {
 	ag := &mockResultProvider{warnings: []agent.AgentWarning{
 		{Type: "subtask_error", Message: "raw provider diagnostic"},
-		safe,
+		{Type: string(model.ExcludeInvalidUTF8), File: "legacy.go"},
 		{Type: "scan_subtask_error", Message: "raw scan diagnostic"},
 	}}
 	var body bytes.Buffer
@@ -129,7 +128,7 @@ func TestEmitRunResult_JSONNoFilesFiltersSubtaskWarnings(t *testing.T) {
 	if err := json.Unmarshal(body.Bytes(), &out); err != nil {
 		t.Fatal(err)
 	}
-	if out.Status != "skipped" || out.Message != encodingSkipMessage || !slices.Equal(out.Warnings, []agent.AgentWarning{safe}) {
+	if out.Status != "skipped" || out.Message != encodingSkipMessage || !slices.Equal(out.Warnings, ag.warnings) {
 		t.Errorf("unexpected no-files output: %s", &body)
 	}
 }
