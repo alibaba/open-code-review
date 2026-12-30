@@ -28,6 +28,7 @@ func (s *ScanItem) AsDiff() *Diff {
 		OldPath:        s.Path,
 		NewPath:        s.Path,
 		NewFileContent: s.Content,
+		InvalidUTF8:    s.InvalidUTF8,
 		IsBinary:       s.IsBinary,
 		Insertions:     int64(s.LineCount),
 	}

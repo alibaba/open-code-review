@@ -381,6 +381,7 @@ func (a *Agent) Run(ctx context.Context) ([]model.LlmComment, error) {
 		telemetry.Event(ctx, "review.skipped",
 			telemetry.AnyToAttr("reason", skipReason),
 			telemetry.AnyToAttr("file.count", totalChanged),
+			telemetry.AnyToAttr("invalid_utf8.count", counts.InvalidUTF8),
 			telemetry.AnyToAttr("too_large.count", counts.TooLarge),
 			telemetry.AnyToAttr("not_captured.count", counts.NotCaptured),
 			telemetry.AnyToAttr("unchanged.count", counts.Unchanged))

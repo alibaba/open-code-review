@@ -148,6 +148,13 @@ func TestScanItem_AsDiff_Nil(t *testing.T) {
 	}
 }
 
+func TestScanItem_AsDiff_InvalidUTF8(t *testing.T) {
+	item := &ScanItem{Path: "legacy.go", InvalidUTF8: true}
+	if d := item.AsDiff(); !d.InvalidUTF8 || d.IsBinary {
+		t.Fatalf("invalid UTF-8 flag lost or treated as binary: %+v", d)
+	}
+}
+
 func TestScanItem_AsDiff_Binary(t *testing.T) {
 	item := &ScanItem{
 		Path:     "image.png",
