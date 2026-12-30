@@ -59,22 +59,33 @@ func sameFileWithinBase(base, target string) bool {
 const plausibleEscapes = `[]{}\!,/`
 
 func patternBackslashIssue(pattern string) bool {
-	inClass, escaped := false, false
+	inClass, classFirst, escaped := false, false, false
 	for _, char := range pattern {
 		if escaped {
 			if !inClass && !strings.ContainsRune(plausibleEscapes, char) {
 				return true
 			}
 			escaped = false
+			classFirst = false
 			continue
 		}
 		switch char {
 		case '\\':
 			escaped = true
 		case '[':
-			inClass = true
+			if !inClass {
+				inClass, classFirst = true, true
+			}
+		case '^', '!':
+			// Negation right after '[' keeps a following ']' literal.
 		case ']':
-			inClass = false
+			if classFirst {
+				classFirst = false
+			} else {
+				inClass = false
+			}
+		default:
+			classFirst = false
 		}
 	}
 	return escaped
