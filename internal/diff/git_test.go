@@ -70,6 +70,14 @@ func initRepoWithChange(t *testing.T) string {
 	return repo
 }
 
+func TestPreviewDiffSetSkipsFileContent(t *testing.T) {
+	set, err := NewCommitProvider(initRepoWithChange(t), "HEAD", nil).PreviewDiffSet(t.Context())
+	if err != nil || len(set.Included) != 1 ||
+		set.Included[0].Diff == "" || set.Included[0].NewFileContent != "" {
+		t.Fatalf("expected one patch without file content, got %+v, err = %v", set.Included, err)
+	}
+}
+
 func TestGetDiffSetRetainsBuiltInDirectoryExclusionsForReporting(t *testing.T) {
 	repo := t.TempDir()
 	runGitTest(t, repo, "init", "-q")
