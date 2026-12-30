@@ -261,10 +261,10 @@ func (fr *FileReader) ReadLines(ctx context.Context, path string, startLine, max
 	err := fr.read(ctx, path, func(source io.Reader) error {
 		var err error
 		lines, total, err = scanLines(source, startLine, maxLines)
-		if err != nil {
+		if err != nil && fr.Mode == ModeWorkspace {
 			return fmt.Errorf("read file %q: %w", path, err)
 		}
-		return nil
+		return err
 	})
 	if err != nil {
 		return nil, 0, err

@@ -30,6 +30,7 @@ const (
 	ExcludeGitignore         = model.ExcludeGitignore
 	ExcludeDeleted           = model.ExcludeDeleted
 	ExcludeBinary            = model.ExcludeBinary
+	ExcludeInvalidUTF8       = model.ExcludeInvalidUTF8
 	ExcludeTooLarge          = model.ExcludeTooLarge
 	ExcludeUnchanged         = model.ExcludeUnchanged
 )

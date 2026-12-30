@@ -290,7 +290,7 @@ func TestFileReadRejectsInvalidUTF8OutsideWindow(t *testing.T) {
 		}
 		for _, line := range []float64{1, 2} {
 			got, err := NewFileRead(&fr).Execute(t.Context(), map[string]any{"file_path": name, "start_line": line, "end_line": line})
-			if got != "" || err == nil || !strings.Contains(err.Error(), name) || !strings.HasSuffix(err.Error(), "invalid UTF-8 on line 2") {
+			if got != "" || err == nil || strings.Count(err.Error(), name) != 1 || !strings.HasSuffix(err.Error(), "invalid UTF-8 on line 2") {
 				t.Errorf("file_read line %.0f: %q, %v; want an invalid UTF-8 error on line 2", line, got, err)
 			}
 		}
