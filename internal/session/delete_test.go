@@ -67,6 +67,34 @@ func TestDeleteSession_RemovesOnlyTheNamedSession(t *testing.T) {
 	}
 }
 
+func TestDeleteSession_PreservesAnalysisWhenDirectoryContainsUnknownFile(t *testing.T) {
+	setTestHome(t, t.TempDir())
+	repoDir := t.TempDir()
+	report := seedAttributedSession(t, repoDir, "probe")
+	directory := strings.TrimSuffix(report, ".jsonl")
+	analysis := filepath.Join(directory, "analysis")
+	if err := os.MkdirAll(analysis, 0700); err != nil {
+		t.Fatal(err)
+	}
+	files := []string{filepath.Join(analysis, "trace.jsonl"), filepath.Join(directory, "notes.txt")}
+	for _, path := range files {
+		if err := os.WriteFile(path, []byte("keep"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := DeleteSession(repoDir, "probe"); err == nil {
+		t.Fatal("expected deletion to fail")
+	}
+	if _, err := os.Stat(report); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range files {
+		if data, err := os.ReadFile(path); err != nil || string(data) != "keep" {
+			t.Errorf("expected %s to be preserved: got %q, %v", path, data, err)
+		}
+	}
+}
+
 func TestDeleteSession_MissingSessionIsReportedNotSilentlyIgnored(t *testing.T) {
 	setTestHome(t, t.TempDir())
 	repoDir := t.TempDir()

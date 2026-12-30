@@ -6,6 +6,7 @@ package session
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
@@ -111,6 +112,15 @@ func removeReport(path string) error {
 			return err
 		}
 		defer root.Close()
+		entries, err := fs.ReadDir(root.FS(), filepath.Base(directory))
+		if err != nil {
+			return err
+		}
+		for _, entry := range entries {
+			if entry.Name() != "analysis" {
+				return fmt.Errorf("session directory contains unexpected entry %q", entry.Name())
+			}
+		}
 		if err := root.RemoveAll(filepath.Join(filepath.Base(directory), "analysis")); err != nil {
 			return err
 		}
