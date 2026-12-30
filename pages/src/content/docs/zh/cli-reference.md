@@ -87,7 +87,7 @@ ocr scan --path src,lib --preview
 | `--provider <name>` | — | 临时选择已配置的内置或自定义供应商。 |
 | `--model <name>` | — | 仅本次使用指定模型。 |
 | `--concurrency <n>` | `8` | 同时运行的子任务数上限。 |
-| `--max-git-procs <n>` | `16` | 并行 Git 进程上限，审查与分析共用。 |
+| `--max-git-procs <n>` | `16` | 扫描或审查时可并行运行的 Git 子进程数上限。审查与分析共用此上限。`0` 使用默认值。 |
 | `--timeout <minutes>` | `15` | 子任务时限（分钟），审查时乘以 `--effort` 对应的轮数。`0` 取消此限制。 |
 | `--max-tools <n>` | `review` 100 / `scan` 60 | 每个子任务的工具调用轮数。`0` 用默认值，`1`–`49` 按 `50` 处理。 |
 | `--max-tokens <n>` | `review` 200000 / `scan` 58888 | 每个子任务的输入 Token 上限。`0` 沿用配置或默认值。 |

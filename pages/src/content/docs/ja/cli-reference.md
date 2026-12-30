@@ -87,7 +87,7 @@ ocr scan --path src,lib --preview
 | `--provider <name>` | — | 今回の実行で設定済み provider を選択します。`providers` と `custom_providers` の両方の名前を使用できます。 |
 | `--model <name>` | — | 今回のみモデルを指定。 |
 | `--concurrency <n>` | `8` | 並行してレビューするサブタスクの最大数。 |
-| `--max-git-procs <n>` | `16` | レビューと分析で共有する Git 同時実行数。 |
+| `--max-git-procs <n>` | `16` | スキャンまたはレビューで同時実行する Git サブプロセスの上限です。レビューと分析でこの上限を共有します。`0` は既定値を使用します。 |
 | `--timeout <minutes>` | `15` | サブタスクごとの分数。レビューは設定ラウンド数を乗算。`0` は無制限。 |
 | `--max-tools <n>` | `review` 100 / `scan` 60 | サブタスクのツール呼び出し回数。`0` は既定、`1`～`49` は `50`。 |
 | `--max-tokens <n>` | `review` 200000 / `scan` 58888 | サブタスクの入力上限。`0` は保存値か既定値。 |
