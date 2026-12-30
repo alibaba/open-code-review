@@ -706,6 +706,7 @@ func manifestMessage(manifest *session.RunManifest, findings int) string {
 }
 
 func outputJSONNoFiles(traceID string, llmIdentity *jsonLLMIdentity, warnings []agent.AgentWarning, out io.Writer) error {
+	// Keep the documented "skipped" status when no files were reviewed, while still preserving warnings.
 	payload := jsonOutput{
 		Status:    "skipped",
 		LLM:       llmIdentity,
