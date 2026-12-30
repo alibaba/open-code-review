@@ -256,6 +256,30 @@ func TestLoadSession_TaskDoneStates(t *testing.T) {
 	}
 }
 
+func TestReadSession_TaskDoneArgumentRecovery(t *testing.T) {
+	for _, tc := range []struct {
+		args string
+		want bool
+	}{
+		{`{"state":"DONE"} trailing text`, true},
+		{`{} trailing text`, true},
+		{`{"state":"FAILED"} trailing text`, false},
+		{`{"state":""} trailing text`, false},
+		{`{"state":"DONE"`, false},
+	} {
+		log := fmt.Sprintf(`{"type":"llm_request","taskType":"main_task","request_no":1}
+{"type":"llm_response","taskType":"main_task","request_no":1,"tool_calls":[{"name":"task_done","arguments":%q}]}`, tc.args)
+		vs, err := readSession(strings.NewReader(log), "test")
+		if err != nil {
+			t.Fatal(err)
+		}
+		call := vs.Files[0].Tasks[MainTask][0].ToolCalls[0]
+		if call.Ok != tc.want || call.Arguments != tc.args {
+			t.Errorf("task_done(%q) = %+v, want Ok=%v and original arguments", tc.args, call, tc.want)
+		}
+	}
+}
+
 func TestLoadSession_MissingFile(t *testing.T) {
 	root := t.TempDir()
 	repoDir := filepath.Join(root, "repo")

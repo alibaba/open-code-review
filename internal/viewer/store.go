@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/alibaba/open-code-review/internal/ocrhome"
+	"github.com/alibaba/open-code-review/internal/reviewtask"
 	"github.com/alibaba/open-code-review/internal/session"
 )
 
@@ -617,7 +618,7 @@ func readSession(reader io.Reader, sessionID string) (*ViewSession, error) {
 						args, _ := tm["arguments"].(string)
 						info := ToolCallInfo{Name: name, Arguments: args}
 						if name == "task_done" {
-							info.Ok = taskDoneSucceeded(args)
+							info.Ok = reviewtask.TaskDoneCheckpoint(args).Completed
 						} else if card.TaskType == GroupingTask && name == "submit_review_groups" {
 							info.Ok = true
 						} else if name == "report_incorrect_comments" || name == "approve_all_comments" {
@@ -829,17 +830,4 @@ func filesReviewedFromSelected(selected []session.CoverageItem) []string {
 		files = append(files, item.Path)
 	}
 	return files
-}
-
-func taskDoneSucceeded(arguments string) bool {
-	var args map[string]any
-	if err := json.Unmarshal([]byte(arguments), &args); err != nil {
-		return false
-	}
-	state, hasState := args["state"]
-	if !hasState {
-		return true
-	}
-	stateString, ok := state.(string)
-	return ok && stateString == "DONE"
 }
