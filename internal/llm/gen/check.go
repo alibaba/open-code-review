@@ -27,7 +27,7 @@ var presetPreamble = preambleSyntax{
 	lineTerminators: "\r\n\u2028\u2029",
 }
 
-func check(output, kotlinOutput string) error {
+func check(output, kotlinOutput, docsOutput string) error {
 	if output == "" || kotlinOutput == "" {
 		return fmt.Errorf("-output and -kotlin-output paths are required for -check")
 	}
@@ -45,6 +45,19 @@ func check(output, kotlinOutput string) error {
 	}
 	if err := checkKotlinNames(kotlinData, providers); err != nil {
 		return fmt.Errorf("Kotlin provider names are inconsistent: %w; run go generate ./internal/llm from the repository root and commit the generated files", err)
+	}
+	if docsOutput != "" {
+		got, err := os.ReadFile(docsOutput)
+		if err != nil {
+			return fmt.Errorf("read docs provider catalog: %w; run go generate ./internal/llm", err)
+		}
+		want, err := renderDocs(providers)
+		if err != nil {
+			return err
+		}
+		if !bytes.Equal(got, want) {
+			return fmt.Errorf("docs provider catalog is stale; run go generate ./internal/llm from the repository root and commit the generated files")
+		}
 	}
 	return nil
 }

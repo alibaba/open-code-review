@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 alibaba/open-code-review Contributors
 
-// Command gen generates frontend presets and IDEA provider names from the Go registry.
+// Command gen generates IDE presets and the documentation catalog from the Go registry.
 package main
 
 import (
@@ -40,13 +40,14 @@ export const PROVIDER_PRESETS: OcrProviderPreset[] = `
 func main() {
 	output := flag.String("output", "", "path to the generated TypeScript file")
 	kotlinOutput := flag.String("kotlin-output", "", "path to the generated Kotlin file")
+	docsOutput := flag.String("docs-output", "", "path to the generated docs provider catalog")
 	checkOnly := flag.Bool("check", false, "verify the provider presets without writing files")
 	flag.Parse()
 	var err error
 	if *checkOnly {
-		err = check(*output, *kotlinOutput)
+		err = check(*output, *kotlinOutput, *docsOutput)
 	} else {
-		err = generate(*output, *kotlinOutput)
+		err = generate(*output, *kotlinOutput, *docsOutput)
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -54,7 +55,7 @@ func main() {
 	}
 }
 
-func generate(output, kotlinOutput string) error {
+func generate(output, kotlinOutput, docsOutput string) error {
 	if output == "" || kotlinOutput == "" {
 		return fmt.Errorf("-output and -kotlin-output paths are required; run go generate ./internal/llm from the repository root")
 	}
@@ -69,7 +70,51 @@ func generate(output, kotlinOutput string) error {
 	if err := writeFileAtomically(kotlinOutput, renderKotlin(providers), 0o644); err != nil {
 		return fmt.Errorf("write Kotlin provider names: %w", err)
 	}
+	if docsOutput != "" {
+		docs, err := renderDocs(providers)
+		if err != nil {
+			return err
+		}
+		if err := os.MkdirAll(filepath.Dir(docsOutput), 0o755); err != nil {
+			return fmt.Errorf("create docs provider directory: %w", err)
+		}
+		if err := writeFileAtomically(docsOutput, docs, 0o644); err != nil {
+			return fmt.Errorf("write docs provider catalog: %w", err)
+		}
+	}
 	return nil
+}
+
+func renderDocs(providers []llm.Provider) ([]byte, error) {
+	type entry struct {
+		Name     string `json:"name"`
+		Protocol string `json:"protocol"`
+		BaseURL  string `json:"baseUrl"`
+		EnvVar   string `json:"envVar"`
+		Auth     string `json:"auth"`
+	}
+	entries := make([]entry, 0, len(providers))
+	for _, p := range providers {
+		auth := "apiKey"
+		switch {
+		case p.AmbientAuth:
+			auth = "ambient"
+		case p.ExternalAuth:
+			auth = "external"
+		}
+		entries = append(entries, entry{
+			Name:     p.Name,
+			Protocol: p.Protocol,
+			BaseURL:  p.BaseURL,
+			EnvVar:   p.EnvVar,
+			Auth:     auth,
+		})
+	}
+	data, err := json.MarshalIndent(entries, "", "  ")
+	if err != nil {
+		return nil, fmt.Errorf("encode docs provider catalog: %w", err)
+	}
+	return append(data, '\n'), nil
 }
 
 func writeFileAtomically(output string, data []byte, perm os.FileMode) error {

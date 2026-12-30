@@ -1,0 +1,219 @@
+[
+  {
+    "name": "anthropic",
+    "protocol": "anthropic",
+    "baseUrl": "https://api.anthropic.com",
+    "envVar": "ANTHROPIC_API_KEY",
+    "auth": "apiKey"
+  },
+  {
+    "name": "baidu-qianfan",
+    "protocol": "openai",
+    "baseUrl": "https://qianfan.baidubce.com/v2",
+    "envVar": "QIANFAN_API_KEY",
+    "auth": "apiKey"
+  },
+  {
+    "name": "bedrock",
+    "protocol": "anthropic-bedrock",
+    "baseUrl": "",
+    "envVar": "",
+    "auth": "ambient"
+  },
+  {
+    "name": "chatgpt",
+    "protocol": "openai-responses",
+    "baseUrl": "https://api.openai.com/v1",
+    "envVar": "",
+    "auth": "external"
+  },
+  {
+    "name": "dashscope",
+    "protocol": "openai",
+    "baseUrl": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+    "envVar": "DASHSCOPE_API_KEY",
+    "auth": "apiKey"
+  },
+  {
+    "name": "dashscope-tokenplan",
+    "protocol": "openai",
+    "baseUrl": "https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1",
+    "envVar": "DASHSCOPE_TOKENPLAN_KEY",
+    "auth": "apiKey"
+  },
+  {
+    "name": "deepseek",
+    "protocol": "openai",
+    "baseUrl": "https://api.deepseek.com",
+    "envVar": "DEEPSEEK_API_KEY",
+    "auth": "apiKey"
+  },
+  {
+    "name": "edenai",
+    "protocol": "openai",
+    "baseUrl": "https://api.edenai.run/v3",
+    "envVar": "EDENAI_API_KEY",
+    "auth": "apiKey"
+  },
+  {
+    "name": "gemini",
+    "protocol": "openai",
+    "baseUrl": "https://generativelanguage.googleapis.com/v1beta/openai",
+    "envVar": "GEMINI_API_KEY",
+    "auth": "apiKey"
+  },
+  {
+    "name": "hy-tokenplan",
+    "protocol": "openai",
+    "baseUrl": "https://tokenhub.tencentmaas.com/plan/v3",
+    "envVar": "TENCENT_HUNYUAN_TOKENPLAN_KEY",
+    "auth": "apiKey"
+  },
+  {
+    "name": "iflytek",
+    "protocol": "openai",
+    "baseUrl": "https://spark-api-open.xf-yun.com/v1",
+    "envVar": "SPARK_API_KEY",
+    "auth": "apiKey"
+  },
+  {
+    "name": "kimi",
+    "protocol": "openai",
+    "baseUrl": "https://api.moonshot.cn/v1",
+    "envVar": "MOONSHOT_API_KEY",
+    "auth": "apiKey"
+  },
+  {
+    "name": "kimi-global",
+    "protocol": "openai",
+    "baseUrl": "https://api.moonshot.ai/v1",
+    "envVar": "MOONSHOT_GLOBAL_API_KEY",
+    "auth": "apiKey"
+  },
+  {
+    "name": "litellm",
+    "protocol": "openai",
+    "baseUrl": "http://localhost:4000/v1",
+    "envVar": "LITELLM_API_KEY",
+    "auth": "apiKey"
+  },
+  {
+    "name": "mimo",
+    "protocol": "openai",
+    "baseUrl": "https://api.xiaomimimo.com/v1",
+    "envVar": "MIMO_API_KEY",
+    "auth": "apiKey"
+  },
+  {
+    "name": "minimax",
+    "protocol": "openai",
+    "baseUrl": "https://api.minimax.io/v1",
+    "envVar": "MINIMAX_GLOBAL_API_KEY",
+    "auth": "apiKey"
+  },
+  {
+    "name": "minimax-cn",
+    "protocol": "openai",
+    "baseUrl": "https://api.minimaxi.com/v1",
+    "envVar": "MINIMAX_API_KEY",
+    "auth": "apiKey"
+  },
+  {
+    "name": "mistral",
+    "protocol": "openai",
+    "baseUrl": "https://api.mistral.ai/v1",
+    "envVar": "MISTRAL_API_KEY",
+    "auth": "apiKey"
+  },
+  {
+    "name": "novita",
+    "protocol": "openai",
+    "baseUrl": "https://api.novita.ai/openai",
+    "envVar": "NOVITA_API_KEY",
+    "auth": "apiKey"
+  },
+  {
+    "name": "ollama-cloud",
+    "protocol": "openai",
+    "baseUrl": "https://ollama.com/v1",
+    "envVar": "OLLAMA_API_KEY",
+    "auth": "apiKey"
+  },
+  {
+    "name": "openai",
+    "protocol": "openai",
+    "baseUrl": "https://api.openai.com/v1",
+    "envVar": "OPENAI_API_KEY",
+    "auth": "apiKey"
+  },
+  {
+    "name": "openai-responses",
+    "protocol": "openai-responses",
+    "baseUrl": "https://api.openai.com/v1",
+    "envVar": "OPENAI_RESPONSES_API_KEY",
+    "auth": "apiKey"
+  },
+  {
+    "name": "openrouter",
+    "protocol": "openai",
+    "baseUrl": "https://openrouter.ai/api/v1",
+    "envVar": "OPENROUTER_API_KEY",
+    "auth": "apiKey"
+  },
+  {
+    "name": "qwen-cloud",
+    "protocol": "openai",
+    "baseUrl": "https://token-plan.maas.qwencloudapi.com/compatible-mode/v1",
+    "envVar": "QWEN_CLOUD_API_KEY",
+    "auth": "apiKey"
+  },
+  {
+    "name": "siliconflow",
+    "protocol": "openai",
+    "baseUrl": "https://api.siliconflow.com/v1",
+    "envVar": "SILICONFLOW_GLOBAL_API_KEY",
+    "auth": "apiKey"
+  },
+  {
+    "name": "siliconflow-cn",
+    "protocol": "openai",
+    "baseUrl": "https://api.siliconflow.cn/v1",
+    "envVar": "SILICONFLOW_API_KEY",
+    "auth": "apiKey"
+  },
+  {
+    "name": "tencent-tokenhub",
+    "protocol": "openai",
+    "baseUrl": "https://tokenhub.tencentmaas.com/v1",
+    "envVar": "TENCENT_TOKENHUB_API_KEY",
+    "auth": "apiKey"
+  },
+  {
+    "name": "volcengine",
+    "protocol": "openai",
+    "baseUrl": "https://ark.cn-beijing.volces.com/api/v3",
+    "envVar": "ARK_API_KEY",
+    "auth": "apiKey"
+  },
+  {
+    "name": "xai",
+    "protocol": "openai",
+    "baseUrl": "https://api.x.ai/v1",
+    "envVar": "XAI_API_KEY",
+    "auth": "apiKey"
+  },
+  {
+    "name": "z-ai",
+    "protocol": "openai",
+    "baseUrl": "https://open.bigmodel.cn/api/paas/v4",
+    "envVar": "Z_AI_API_KEY",
+    "auth": "apiKey"
+  },
+  {
+    "name": "z-ai-coding",
+    "protocol": "openai",
+    "baseUrl": "https://open.bigmodel.cn/api/coding/paas/v4",
+    "envVar": "Z_AI_CODING_API_KEY",
+    "auth": "apiKey"
+  }
+]

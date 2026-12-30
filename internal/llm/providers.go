@@ -3,7 +3,7 @@
 
 package llm
 
-//go:generate go run ./gen -output ../../extensions/frontend/src/shared/providers.generated.ts -kotlin-output ../../extensions/idea/src/main/kotlin/com/alibaba/opencodereview/idea/services/ProviderNames.generated.kt
+//go:generate go run ./gen -output ../../extensions/frontend/src/shared/providers.generated.ts -kotlin-output ../../extensions/idea/src/main/kotlin/com/alibaba/opencodereview/idea/services/ProviderNames.generated.kt -docs-output ../../pages/src/content/docs/generated/providers.json
 
 import (
 	"sort"
@@ -41,7 +41,7 @@ type Provider struct {
 }
 
 // After modifying the built-in provider registry, run `go generate ./internal/llm`
-// and commit both generated catalogs. See the root AGENTS.md for paths and verification.
+// and commit any changes to the generated IDE and documentation catalogs.
 var registry = []Provider{
 	{
 		Name:        "anthropic",

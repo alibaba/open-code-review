@@ -83,6 +83,7 @@ done
 for path in cmd/ocr/main.go internal/viewer/static/style.css internal/config/template/prompts/main_task_system.md \
   go.mod go.sum .github/workflows/ci.yml bin/ocr.js package.json unknown/file \
   extensions/frontend/src/shared/providers.generated.ts extensions/idea/src/ProviderNames.generated.kt \
+  pages/src/content/docs/generated/providers.json \
   skills/open-code-review/new.go plugins/open-code-review/go.mod plugins/open-code-review/go.sum \
   pages/go.mod acp/go.mod examples/new.go; do
   commit_files "$path" pages/index.html
