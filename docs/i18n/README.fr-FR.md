@@ -235,7 +235,7 @@ La documentation complète est disponible à l'adresse **[open-codereview.ai/doc
 - Modes d'exécution de la révision — une fois l'intégration effectuée, choisissez quel LLM effectuera la révision
   - [Par défaut (géré par OCR)](https://open-codereview.ai/docs/configuration) — L'OCR effectue l'analyse à l'aide de son modèle de langage de grande envergure (LLM) configuré
   - [Mode délégation](https://open-codereview.ai/docs/delegate) — votre agent de codage effectue la vérification à l'aide de son propre modèle de langage de grande capacité (LLM) ; aucune clé d'API OCR n'est nécessaire
-- [Intégration CI/CD](https://open-codereview.ai/docs/cicd) — Intégration avec GitHub Actions, GitLab CI, GitFlic CI et Gerrit
+- [Intégration CI/CD](https://open-codereview.ai/docs/cicd) — Intégration avec GitHub Actions, GitLab CI, GitFlic CI, Gerrit et Azure Pipelines
 - [Visualiseur de session](https://open-codereview.ai/docs/viewer) — parcourez et rejouez dans le navigateur les sessions de révision enregistrées, marquez les commentaires comme « corrigés » ou « ignorés » et masquez-les pendant que vous traitez les résultats
 - [Télémétrie](https://open-codereview.ai/docs/telemetry) — Intégration d'OpenTelemetry pour l'observabilité
 - [FAQ](https://open-codereview.ai/docs/faq) — Questions fréquentes et dépannage

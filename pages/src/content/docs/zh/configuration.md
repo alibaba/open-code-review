@@ -45,7 +45,7 @@ ocr config set language Chinese
 配置文件中非空的 `language` 优先于 `OCR_LANGUAGE`。两者都未指定语言时，审查评论默认使用英文。
 
 - GitHub Actions：设置 Action 输入 `language: Japanese`。
-- GitLab CI、Bitbucket Pipelines、CodeUp CI 和 GitFlic CI：设置 CI 变量 `OCR_LANGUAGE=Japanese`。
+- GitLab CI、Bitbucket Pipelines、CodeUp CI、GitFlic CI 和 Azure Pipelines：设置 CI 变量 `OCR_LANGUAGE=Japanese`。
 - Gerrit：在 [Jenkins 示例](https://github.com/alibaba/open-code-review/blob/main/examples/gerrit_ci/Jenkinsfile)中，审查前运行 `ocr config set language Japanese`。
 
 ## 内置 provider

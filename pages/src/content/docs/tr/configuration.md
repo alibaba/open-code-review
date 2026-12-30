@@ -45,7 +45,7 @@ ocr config set language Türkçe
 Dosyadaki `language` değeri boş değilse `OCR_LANGUAGE` değişkeninden önce gelir. İkisi de bir dil belirtmiyorsa yorumlar İngilizce yazılır.
 
 - GitHub Actions: Action girdisini `language: Japanese` olarak ayarlayın.
-- GitLab CI, Bitbucket Pipelines, CodeUp CI ve GitFlic CI: CI değişkenini `OCR_LANGUAGE=Japanese` olarak ayarlayın.
+- GitLab CI, Bitbucket Pipelines, CodeUp CI, GitFlic CI ve Azure Pipelines: CI değişkenini `OCR_LANGUAGE=Japanese` olarak ayarlayın.
 - Gerrit: [Jenkins örneğinde](https://github.com/alibaba/open-code-review/blob/main/examples/gerrit_ci/Jenkinsfile) incelemeden önce `ocr config set language Japanese` çalıştırın.
 
 ## Yerleşik sağlayıcılar {#built-in-providers}
