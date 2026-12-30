@@ -188,8 +188,8 @@ func normalizeHost(scheme, host string) string {
 }
 
 func (t *headerTransport) sameOrigin(reqURL *neturl.URL) bool {
-	if t.originScheme == "" && t.originHost == "" {
-		return true
+	if t.originScheme == "" || t.originHost == "" {
+		return false
 	}
 	if reqURL == nil {
 		return false

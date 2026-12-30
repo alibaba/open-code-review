@@ -21,11 +21,6 @@ func TestHeaderTransport(t *testing.T) {
 		"Authorization": "Bearer test-token",
 		"X-Custom":      "custom-value",
 	}
-	transport := &headerTransport{
-		base:       http.DefaultTransport,
-		headers:    headers,
-		serverName: "test-server",
-	}
 
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if got := r.Header.Get("Authorization"); got != "Bearer test-token" {
@@ -38,6 +33,18 @@ func TestHeaderTransport(t *testing.T) {
 	}))
 	defer ts.Close()
 
+	parsedOrigin, err := url.Parse(ts.URL)
+	if err != nil {
+		t.Fatalf("parse origin URL: %v", err)
+	}
+	transport := &headerTransport{
+		base:         http.DefaultTransport,
+		headers:      headers,
+		serverName:   "test-server",
+		originScheme: parsedOrigin.Scheme,
+		originHost:   parsedOrigin.Host,
+	}
+
 	client := &http.Client{Transport: transport}
 	resp, err := client.Get(ts.URL)
 	if err != nil {
@@ -46,6 +53,17 @@ func TestHeaderTransport(t *testing.T) {
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		t.Errorf("status = %d, want 200", resp.StatusCode)
+	}
+}
+
+func TestHeaderTransport_EmptyOriginFailsClosed(t *testing.T) {
+	target, err := url.Parse("https://example.com/mcp")
+	if err != nil {
+		t.Fatalf("parse target URL: %v", err)
+	}
+	tr := &headerTransport{}
+	if tr.sameOrigin(target) {
+		t.Errorf("sameOrigin with empty origin returned true, want false")
 	}
 }
 
