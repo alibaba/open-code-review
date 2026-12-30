@@ -699,7 +699,13 @@ func manifestMessage(manifest *session.RunManifest, findings int) string {
 		}
 		return fmt.Sprintf("Review failed: %d finding(s); %d of %d selected item(s) failed.", findings, failed, selected)
 	case session.StateSkipped:
-		return "Review skipped: no items were selected."
+		const skipped = "Review skipped: no items were selected."
+		for _, item := range manifest.Coverage.Excluded {
+			if item.ExcludeReason == model.ExcludeInvalidUTF8 {
+				return skipped + " " + encodingSkipMessage
+			}
+		}
+		return skipped
 	default:
 		return fmt.Sprintf("Review finished with unknown manifest state %q.", manifest.TerminalState)
 	}

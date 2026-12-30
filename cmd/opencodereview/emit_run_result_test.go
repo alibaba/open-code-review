@@ -218,7 +218,9 @@ func TestEmitRunResult_JSONUsesManifestTerminalState(t *testing.T) {
 }
 
 func TestEmitRunResult_JSONSkippedIncludesManifest(t *testing.T) {
-	ag := &mockResultProvider{manifest: mockManifest(session.StateSkipped)}
+	manifest := mockManifest(session.StateSkipped)
+	manifest.Coverage.Excluded = []session.ExcludedItem{{Path: "logo.png", ExcludeReason: model.ExcludeBinary}}
+	ag := &mockResultProvider{manifest: manifest}
 	got := captureStdout(t, func() {
 		if err := emitRunResult(context.Background(), ag, nil, time.Now(), "json", "developer", nil, nil, os.Stdout, nil); err != nil {
 			t.Fatalf("emitRunResult: %v", err)
@@ -231,7 +233,7 @@ func TestEmitRunResult_JSONSkippedIncludesManifest(t *testing.T) {
 	if out.Status != string(session.StateSkipped) || out.Manifest == nil {
 		t.Fatalf("output = %+v", out)
 	}
-	if !strings.Contains(out.Message, "no items were selected") {
+	if out.Message != "Review skipped: no items were selected." {
 		t.Fatalf("message = %q", out.Message)
 	}
 }
@@ -782,6 +784,34 @@ func TestEmitRunResult_TextReportWithWarnings(t *testing.T) {
 	}
 	if strings.Count(got, "LLM retry report summary:") != 1 {
 		t.Errorf("report emitted more than once: %s", got)
+	}
+}
+
+func TestEmitRunResultSkippedManifestInvalidUTF8(t *testing.T) {
+	manifest := mockManifest(session.StateSkipped)
+	manifest.Coverage.Excluded = []session.ExcludedItem{{Path: "src/{id}.go", ExcludeReason: model.ExcludeInvalidUTF8}}
+	ag := &mockResultProvider{manifest: manifest}
+	for _, format := range []string{"text", "json"} {
+		t.Run(format, func(t *testing.T) {
+			var out bytes.Buffer
+			if err := emitRunResult(t.Context(), ag, nil, time.Now(), format, "developer", nil, nil, &out, nil); err != nil {
+				t.Fatal(err)
+			}
+			message := out.String()
+			if format == "json" {
+				var result jsonOutput
+				if err := json.Unmarshal(out.Bytes(), &result); err != nil {
+					t.Fatal(err)
+				}
+				if result.Status != "skipped" || result.Manifest == nil {
+					t.Fatalf("unexpected skipped result: %s", out.String())
+				}
+				message = result.Message
+			}
+			if !strings.Contains(message, encodingSkipMessage) {
+				t.Errorf("message = %q, want %q", message, encodingSkipMessage)
+			}
+		})
 	}
 }
 
