@@ -4,6 +4,7 @@
 package diff
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"errors"
@@ -13,7 +14,11 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
+
+	"golang.org/x/text/encoding"
+	"golang.org/x/text/transform"
 
 	"github.com/alibaba/open-code-review/internal/gitcmd"
 	"github.com/alibaba/open-code-review/internal/model"
@@ -496,6 +501,7 @@ func (snapshot *WorkspaceSnapshot) loadDiffs(ctx context.Context, repo, base, tr
 	for index := range snapshot.diffs.Excluded {
 		snapshot.diffs.Excluded[index].Diff = ""
 	}
+	var edits []*model.Diff
 	for index := range snapshot.diffs.Included {
 		change := &snapshot.diffs.Included[index]
 		if change.IsNew && !change.IsBinary {
@@ -506,17 +512,65 @@ func (snapshot *WorkspaceSnapshot) loadDiffs(ctx context.Context, repo, base, tr
 		if change.IsDeleted {
 			change.NewPath = "/dev/null"
 		}
-		// Only edits can hide invalid bytes outside the patch. Check the
-		// frozen blob without retaining its content before selection.
-		if !change.IsNew {
-			if err := snapshot.LoadSelectedContent(ctx, repo, snapshot.diffs.Included[index:index+1]); err != nil {
+		checkDiffUTF8(change)
+		if !change.IsNew && !change.IsDeleted && !change.IsBinary && !change.InvalidUTF8 {
+			edits = append(edits, change)
+		}
+	}
+	if len(edits) == 0 {
+		return ctx.Err()
+	}
+	// Edits can hide invalid bytes outside the patch. Validate the frozen
+	// blobs in one pass without retaining their contents before selection.
+	var requests bytes.Buffer
+	for _, edit := range edits {
+		requests.WriteString(snapshot.Head + ":" + edit.NewPath)
+		requests.WriteByte(0)
+	}
+	return snapshot.Runner.StreamWithInput(ctx, repo, &requests, func(source io.Reader) error {
+		r := bufio.NewReader(source)
+		for _, edit := range edits {
+			valid, err := readBatchBlobUTF8(r)
+			if err != nil {
 				return err
 			}
+			if !valid {
+				edit.InvalidUTF8 = true
+				edit.Diff = ""
+			}
 		}
-		checkDiffUTF8(change)
-		change.NewFileContent = ""
+		return nil
+	}, "cat-file", "--batch=%(objecttype) %(objectsize)", "-z")
+}
+
+func readBatchBlobUTF8(r *bufio.Reader) (bool, error) {
+	header, err := r.ReadSlice('\n')
+	if err != nil {
+		return false, err
 	}
-	return ctx.Err()
+	sizeText, blob := strings.CutPrefix(string(header[:len(header)-1]), "blob ")
+	size, err := strconv.ParseInt(sizeText, 10, 64)
+	if !blob || err != nil || size < 0 {
+		return false, gitcmd.ErrAnalysisGitRead
+	}
+	body := &io.LimitedReader{R: r, N: size}
+	_, err = io.Copy(io.Discard, transform.NewReader(body, encoding.UTF8Validator))
+	valid := err == nil
+	if errors.Is(err, encoding.ErrInvalidUTF8) {
+		// Drain the rest of this blob so the next header stays aligned.
+		_, err = io.Copy(io.Discard, body)
+	}
+	if err != nil {
+		return false, err
+	}
+	if body.N != 0 {
+		return false, io.ErrUnexpectedEOF
+	}
+	separator, err := r.ReadByte()
+	if err != nil || separator != '\n' {
+		return false, gitcmd.ErrAnalysisGitRead
+	}
+	return valid, nil
 }
 
 func (snapshot *WorkspaceSnapshot) LoadSelectedContent(ctx context.Context, repo string, changes []model.Diff) error {

@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/alibaba/open-code-review/internal/config/rules"
+	"github.com/alibaba/open-code-review/internal/diff"
 	"github.com/alibaba/open-code-review/internal/model"
 )
 
@@ -584,6 +585,23 @@ func TestSelectFilesDeletionGate(t *testing.T) {
 	if decisions[1].selected() || decisions[1].Reason != ExcludeDeleted {
 		t.Errorf("gone.go = (selected=%v, reason=%q), want (false, %q)",
 			decisions[1].selected(), decisions[1].Reason, ExcludeDeleted)
+	}
+}
+
+func TestSelectFilesRetainsInvalidUTF8Deletion(t *testing.T) {
+	patch := "diff --git a/gone.go b/gone.go\ndeleted file mode 100644\n--- a/gone.go\n+++ /dev/null\n@@ -1 +0,0 @@\n-\xff\n"
+	changes, err := diff.ParseDiffText(t.Context(), patch, t.TempDir(), "", nil)
+	if err != nil || len(changes) != 1 || !changes[0].InvalidUTF8 || changes[0].Diff != "" {
+		t.Fatalf("expected metadata-only deletion, got %+v, %v", changes, err)
+	}
+	a := New(Args{})
+	decisions := a.selectFiles(changes)
+	if got := decisions[0].Reason; got != ExcludeDeleted {
+		t.Fatalf("reason = %q, want %q", got, ExcludeDeleted)
+	}
+	a.diffs, _ = summarizeSelection(decisions)
+	if got := a.buildChangeFilesExceptGroup(nil); got != "DELETED   gone.go (+0/-1)" {
+		t.Errorf("change-file list = %q", got)
 	}
 }
 

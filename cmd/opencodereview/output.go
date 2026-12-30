@@ -66,6 +66,10 @@ func warningsForOutput(warnings []agent.AgentWarning, manifest *session.RunManif
 	if manifest == nil || len(warnings) == 0 {
 		return warnings
 	}
+	return withoutSubtaskErrors(warnings)
+}
+
+func withoutSubtaskErrors(warnings []agent.AgentWarning) []agent.AgentWarning {
 	filtered := make([]agent.AgentWarning, 0, len(warnings))
 	for _, warning := range warnings {
 		if !isSubtaskErrorType(warning.Type) {
@@ -720,7 +724,7 @@ func outputJSONNoFiles(traceID string, llmIdentity *jsonLLMIdentity, warnings []
 		Message:   "No supported files changed.",
 		Comments:  []model.LlmComment{},
 		ToolCalls: newJSONToolCalls(nil, nil),
-		Warnings:  warnings,
+		Warnings:  withoutSubtaskErrors(warnings),
 	}
 	if hasEncodingSkip(warnings) {
 		payload.Message = encodingSkipMessage

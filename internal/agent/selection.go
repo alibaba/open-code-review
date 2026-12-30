@@ -51,10 +51,10 @@ func (a *Agent) selectFiles(diffs []model.Diff) []fileDecision {
 		dec := fileDecision{Diff: d, Reason: a.whyExcluded(d)}
 		switch {
 		case dec.Reason != ExcludeNone:
-		case d.InvalidUTF8:
-			dec.Reason = model.ExcludeInvalidUTF8
 		case d.IsDeleted:
 			dec.Reason = ExcludeDeleted
+		case d.InvalidUTF8:
+			dec.Reason = model.ExcludeInvalidUTF8
 		case diff.IsHeaderOnly(d.Diff):
 			dec.Reason = ExcludeUnchanged
 		default:
