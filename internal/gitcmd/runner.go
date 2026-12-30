@@ -127,7 +127,9 @@ func (r *Runner) WithSnapshotStorage(ctx context.Context, directory string) (*Ru
 
 func copySnapshotIndex(source, destination string) error {
 	index, err := os.Open(source)
-	if errors.Is(err, os.ErrNotExist) {
+	// Only the default index may be missing, which means empty. GIT_INDEX_FILE
+	// can name the temporary index of a commit that has since finished.
+	if _, named := os.LookupEnv("GIT_INDEX_FILE"); errors.Is(err, os.ErrNotExist) && !named {
 		return nil
 	}
 	if err != nil {
@@ -152,7 +154,8 @@ func copySnapshotIndex(source, destination string) error {
 // viewEnvKeys lists the environment variables that change how Git interprets
 // the repository for every subprocess. ForAnalysis refuses to reproduce a Git
 // view while any of them is set, because the analysis cache would otherwise be
-// keyed against a view it cannot re-derive.
+// keyed against a view it cannot re-derive. GIT_DIR and GIT_INDEX_FILE may
+// still point into the repository's own Git directory, see withinOwnGitDir.
 var viewEnvKeys = []string{
 	"GIT_DIR", "GIT_COMMON_DIR", "GIT_WORK_TREE", "GIT_IMPLICIT_WORK_TREE", "GIT_INDEX_FILE",
 	"GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE", "GIT_CONFIG", "GIT_CONFIG_PARAMETERS",
@@ -160,21 +163,50 @@ var viewEnvKeys = []string{
 	"GIT_REPLACE_REF_BASE", "GIT_NO_REPLACE_OBJECTS", "GIT_GRAFT_FILE", "GIT_SHALLOW_FILE",
 }
 
+// withinOwnGitDir reports whether Git finds the same Git directory and top
+// level for repo with and without GIT_DIR, or GIT_INDEX_FILE names an index in
+// that directory. Git exports both to the hooks it runs. The index of commit -a
+// or commit <path> is a temporary file there, so command keeps GIT_INDEX_FILE.
+func (r *Runner) withinOwnGitDir(ctx context.Context, repo, key, value string) bool {
+	if key != "GIT_DIR" && key != "GIT_INDEX_FILE" {
+		return false
+	}
+	locate := []string{"rev-parse", "--show-prefix", "--absolute-git-dir"}
+	plain, err := (&Runner{sem: r.sem, configuredRepo: repo}).Output(ctx, repo, locate...)
+	if err != nil {
+		return false
+	}
+	if key == "GIT_DIR" {
+		named, err := (&Runner{sem: r.sem}).Output(ctx, repo, locate...)
+		return err == nil && bytes.Equal(named, plain)
+	}
+	if !filepath.IsAbs(value) {
+		value = filepath.Join(repo, value)
+	}
+	_, gitDir, _ := strings.Cut(string(plain), "\n")
+	own, ownErr := os.Stat(strings.TrimSuffix(gitDir, "\n"))
+	named, namedErr := os.Stat(filepath.Dir(value))
+	return ownErr == nil && namedErr == nil && os.SameFile(own, named)
+}
+
 func (r *Runner) ForAnalysis(ctx context.Context, repo string) (*Runner, error) {
-	for _, key := range viewEnvKeys {
-		if _, set := os.LookupEnv(key); set {
-			return nil, &UnsupportedViewError{key}
-		}
-	}
-	if count := os.Getenv("GIT_CONFIG_COUNT"); count != "" && count != "0" {
-		return nil, &UnsupportedViewError{"GIT_CONFIG_COUNT"}
-	}
 	absolute, err := filepath.Abs(repo)
 	if err != nil {
 		return nil, err
 	}
 	if r == nil {
 		r = New(1)
+	}
+	for _, key := range viewEnvKeys {
+		if value, set := os.LookupEnv(key); set && !r.withinOwnGitDir(ctx, absolute, key, value) {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+			return nil, &UnsupportedViewError{key}
+		}
+	}
+	if count := os.Getenv("GIT_CONFIG_COUNT"); count != "" && count != "0" {
+		return nil, &UnsupportedViewError{"GIT_CONFIG_COUNT"}
 	}
 	if r.configuredRepo == absolute {
 		return r, nil
@@ -229,7 +261,7 @@ func (r *Runner) command(ctx context.Context, repoDir string, args ...string) *e
 		for _, entry := range cmd.Environ() {
 			key, _, _ := strings.Cut(entry, "=")
 			switch strings.ToUpper(key) {
-			case "GIT_CEILING_DIRECTORIES", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_CONFIG_NOSYSTEM",
+			case "GIT_INDEX_FILE", "GIT_CEILING_DIRECTORIES", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_CONFIG_NOSYSTEM",
 				"GIT_ALLOW_PROTOCOL", "GIT_PROTOCOL_FROM_USER", "GIT_NO_LAZY_FETCH",
 				"GIT_SSH", "GIT_SSH_COMMAND", "GIT_SSH_VARIANT", "GIT_PROXY_COMMAND",
 				"GIT_SSL_CAINFO", "GIT_SSL_CAPATH", "GIT_SSL_CERT", "GIT_SSL_KEY", "GIT_SSL_VERSION", "GIT_SSL_CIPHER_LIST",

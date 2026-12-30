@@ -427,6 +427,50 @@ func TestSnapshotLeavesSharedIndexUntouched(test *testing.T) {
 	}
 }
 
+func TestSnapshotCopiesIndexBeingCommitted(test *testing.T) {
+	repo := initBareRepo(test)
+	for _, side := range []string{"base", "theirs", "ours"} {
+		writeCommit(test, repo, "a.go", side+"\n", side)
+	}
+	runGitTest(test, repo, "read-tree", "-m", "HEAD~2", "HEAD", "HEAD~1")
+	// An ignored a.go shows up as a change only while the index tracks it.
+	for name, content := range map[string]string{"a.go": "resolved\n", "new.go": "new\n", ".git/info/exclude": "a.go\n"} {
+		if err := os.WriteFile(filepath.Join(repo, name), []byte(content), 0600); err != nil {
+			test.Fatal(err)
+		}
+	}
+	base := NewWorkspaceProvider(repo, nil).ResolveInput(test.Context())
+	if _, err := CaptureWorkspace(test.Context(), repo, base, nil); !errors.Is(err, ErrWorkspaceSnapshot) {
+		test.Fatalf("unmerged index was not rejected: %v", err)
+	}
+	// commit -a stages the resolution in index.lock and leaves index unmerged
+	// until its hooks have passed.
+	lock := filepath.Join(repo, ".git", "index.lock")
+	test.Setenv("GIT_INDEX_FILE", lock)
+	runGitTest(test, repo, "add", "-f", "a.go")
+	staged, err := os.ReadFile(lock)
+	if err != nil {
+		test.Fatal(err)
+	}
+	snapshot, err := CaptureWorkspace(test.Context(), repo, base, nil)
+	if err != nil {
+		test.Fatal(err)
+	}
+	defer snapshot.Close()
+	if changes := snapshot.Diffs(); len(changes) != 2 || !strings.Contains(changes[0].Diff, "+resolved") {
+		test.Fatalf("changes: %+v", changes)
+	}
+	if current, err := os.ReadFile(lock); err != nil || !bytes.Equal(staged, current) {
+		test.Fatalf("snapshot wrote to the index being committed: %v", err)
+	}
+	if err := os.Remove(lock); err != nil {
+		test.Fatal(err)
+	}
+	if _, err := CaptureWorkspace(test.Context(), repo, base, nil); !errors.Is(err, ErrWorkspaceSnapshot) {
+		test.Fatalf("missing index was not rejected: %v", err)
+	}
+}
+
 func TestStageDirectoryRejectsUnownedEntries(test *testing.T) {
 	root, err := os.OpenRoot(test.TempDir())
 	if err != nil {

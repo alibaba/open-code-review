@@ -248,6 +248,55 @@ func TestLocalRepositoryRejectsRedirectsAndDisablesFilters(t *testing.T) {
 	}
 }
 
+func TestAnalysisAcceptsHookEnvironment(t *testing.T) {
+	repo := initRepo(t)
+	linked := filepath.Join(t.TempDir(), "linked")
+	runner := New(1)
+	if _, err := runner.Run(t.Context(), repo, "worktree", "add", "-q", linked); err != nil {
+		t.Fatal(err)
+	}
+	nested := filepath.Join(repo, "nested")
+	if err := os.Mkdir(nested, 0700); err != nil {
+		t.Fatal(err)
+	}
+	gitDir := filepath.Join(repo, ".git")
+	linkedDir := filepath.Join(gitDir, "worktrees", "linked")
+	for _, test := range []struct {
+		name, repo, key, value string
+		rejected               bool
+	}{
+		{"commit", repo, "GIT_INDEX_FILE", filepath.Join(".git", "index"), false},
+		{"linked worktree", linked, "GIT_DIR", linkedDir, false},
+		{"linked worktree commit", linked, "GIT_INDEX_FILE", filepath.Join(linkedDir, "index"), false},
+		{"submodule foreach", linked, "GIT_DIR", ".git", false},
+		{"subdirectory", nested, "GIT_DIR", gitDir, true},
+		{"other worktree", linked, "GIT_DIR", gitDir, true},
+		{"other worktree index", linked, "GIT_INDEX_FILE", filepath.Join(gitDir, "index"), true},
+		{"nested index", repo, "GIT_INDEX_FILE", filepath.Join(linkedDir, "index"), true},
+		{"object directory", repo, "GIT_OBJECT_DIRECTORY", filepath.Join(gitDir, "objects"), true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if test.repo == linked && test.key == "GIT_INDEX_FILE" {
+				t.Setenv("GIT_DIR", linkedDir) // a commit there exports both
+			}
+			t.Setenv(test.key, test.value)
+			var view *UnsupportedViewError
+			_, err := runner.ForAnalysis(t.Context(), test.repo)
+			if errors.As(err, &view) != test.rejected || err != nil && !test.rejected {
+				t.Fatalf("rejected: want %t, got %v", test.rejected, err)
+			}
+		})
+	}
+	t.Run("canceled", func(t *testing.T) {
+		t.Setenv("GIT_INDEX_FILE", filepath.Join(".git", "index"))
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		if _, err := runner.ForAnalysis(ctx, repo); !errors.Is(err, context.Canceled) {
+			t.Fatalf("want %v, got %v", context.Canceled, err)
+		}
+	})
+}
+
 func TestRunner_Run(t *testing.T) {
 	dir := initRepo(t)
 	r := New(2)
