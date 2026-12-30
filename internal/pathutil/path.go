@@ -59,7 +59,7 @@ func sameFileWithinBase(base, target string) bool {
 const plausibleEscapes = `[]{}\!,/`
 
 func patternBackslashIssue(pattern string) bool {
-	inClass, classFirst, escaped := false, false, false
+	inClass, classFirst, negationUsed, escaped := false, false, false, false
 	for _, char := range pattern {
 		if escaped {
 			if !inClass && !strings.ContainsRune(plausibleEscapes, char) {
@@ -74,10 +74,16 @@ func patternBackslashIssue(pattern string) bool {
 			escaped = true
 		case '[':
 			if !inClass {
-				inClass, classFirst = true, true
+				inClass, classFirst, negationUsed = true, true, false
 			}
 		case '^', '!':
-			// Negation right after '[' keeps a following ']' literal.
+			// One negation right after '[' keeps a following ']' literal;
+			// a second '^'/'!' is an ordinary class member.
+			if classFirst && !negationUsed {
+				negationUsed = true
+			} else {
+				classFirst = false
+			}
 		case ']':
 			if classFirst {
 				classFirst = false
