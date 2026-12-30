@@ -81,22 +81,30 @@ func TestSnapshotBatchesModifiedBlobValidation(t *testing.T) {
 		"b\nfile.go": strings.Repeat("\U0001f642", 16384) + "\ufffd",
 		"c.go":       "truncated\xe2\x82",
 	}
-	write := func(first string) {
+	// Build Git trees directly: Windows cannot create the newline-containing path on disk.
+	runner := gitcmd.New(1)
+	gitInput := func(input string, args ...string) string {
 		t.Helper()
-		for name, tail := range files {
-			if err := os.WriteFile(filepath.Join(repo, name), []byte(first+padding+tail), 0600); err != nil {
-				t.Fatal(err)
-			}
+		out, err := runner.OutputWithInput(t.Context(), repo, strings.NewReader(input), args...)
+		if err != nil {
+			t.Fatalf("git %v: %v", args, err)
 		}
-		runGitTest(t, repo, "add", ".")
-		runGitTest(t, repo, "commit", "-m", first)
+		return strings.TrimSpace(string(out))
 	}
-	write("old\n")
-	write("edit\n")
+	tree := func(first string) string {
+		t.Helper()
+		var entries strings.Builder
+		for name, tail := range files {
+			blob := gitInput(first+padding+tail, "hash-object", "-w", "--stdin")
+			entries.WriteString("100644 blob " + blob + "\t" + name + "\x00")
+		}
+		return gitInput(entries.String(), "mktree", "-z")
+	}
+	base, head := tree("old\n"), tree("edit\n")
 	trace := filepath.Join(t.TempDir(), "git.trace")
 	t.Setenv("GIT_TRACE", trace)
-	snapshot := WorkspaceSnapshot{Head: "HEAD", Runner: gitcmd.New(1)}
-	if err := snapshot.loadDiffs(t.Context(), repo, "HEAD^", "HEAD", "HEAD", nil); err != nil {
+	snapshot := WorkspaceSnapshot{Head: head, Runner: runner}
+	if err := snapshot.loadDiffs(t.Context(), repo, base, head, head, nil); err != nil {
 		t.Fatal(err)
 	}
 	changes := snapshot.Diffs()
