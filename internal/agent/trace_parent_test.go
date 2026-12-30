@@ -105,6 +105,23 @@ func TestRecordingTelemetryIgnoresOTLPEnvironment(t *testing.T) {
 	}
 }
 
+func TestSkippedTelemetryCountsInvalidUTF8(t *testing.T) {
+	recorder := setupRecordingTelemetry(t)
+	repo := initPreviewRepo(t)
+	for _, name := range []string{"legacy.go", "other.go"} {
+		if err := os.WriteFile(filepath.Join(repo, name), []byte("// \xff\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := New(capturedArgs(t, Args{RepoDir: repo})).Run(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	values := skippedReviewAttributes(t, recorder)
+	if values["reason"] != string(model.ExcludeInvalidUTF8) || values["invalid_utf8.count"] != "2" {
+		t.Fatalf("unexpected skip attributes: %v", values)
+	}
+}
+
 func TestSkippedTelemetrySeparatesSnapshotAndTokenLimits(t *testing.T) {
 	recorder := setupRecordingTelemetry(t)
 	repo := initPreviewRepo(t)
@@ -123,7 +140,7 @@ func TestSkippedTelemetrySeparatesSnapshotAndTokenLimits(t *testing.T) {
 	}
 	values := skippedReviewAttributes(t, recorder)
 	if values["reason"] != string(model.ExcludeSnapshotSize) || values["too_large.count"] != "0" ||
-		values["not_captured.count"] != "1" || values["unchanged.count"] != "1" {
+		values["not_captured.count"] != "1" || values["unchanged.count"] != "1" || values["invalid_utf8.count"] != "0" {
 		t.Fatalf("unexpected skip attributes: %v", values)
 	}
 }

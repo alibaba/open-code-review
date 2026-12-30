@@ -66,6 +66,10 @@ func warningsForOutput(warnings []agent.AgentWarning, manifest *session.RunManif
 	if manifest == nil || len(warnings) == 0 {
 		return warnings
 	}
+	return withoutSubtaskErrors(warnings)
+}
+
+func withoutSubtaskErrors(warnings []agent.AgentWarning) []agent.AgentWarning {
 	filtered := make([]agent.AgentWarning, 0, len(warnings))
 	for _, warning := range warnings {
 		if !isSubtaskErrorType(warning.Type) {
@@ -109,6 +113,14 @@ func snapshotOmissionMessages(manifest *session.RunManifest) []string {
 	return messages
 }
 
+const encodingSkipMessage = "Files containing invalid UTF-8 were skipped."
+
+func hasEncodingSkip(warnings []agent.AgentWarning) bool {
+	return slices.ContainsFunc(warnings, func(w agent.AgentWarning) bool {
+		return w.Type == string(model.ExcludeInvalidUTF8)
+	})
+}
+
 func outputTextWithWarnings(comments []model.LlmComment, warnings []agent.AgentWarning, manifest *session.RunManifest, out io.Writer) {
 	if manifest != nil {
 		fmt.Fprintln(out, manifestMessage(manifest, len(comments)))
@@ -124,6 +136,8 @@ func outputTextWithWarnings(comments []model.LlmComment, warnings []agent.AgentW
 			fmt.Fprintln(out, "Some files could not be reviewed due to errors (see warnings below).")
 		case hasReviewLimitWarning(warnings):
 			fmt.Fprintln(out, "A review limit was reached before finishing; some findings may be missing (see warnings below).")
+		case hasEncodingSkip(warnings):
+			fmt.Fprintln(out, encodingSkipMessage)
 		default:
 			fmt.Fprintln(out, "No comments generated. Looks good to me.")
 		}
@@ -441,6 +455,8 @@ func outputJSONWithWarnings(comments []model.LlmComment, warnings []agent.AgentW
 			payload.Message = "Some files could not be reviewed due to errors."
 		case hasReviewLimitWarning(warnings):
 			payload.Message = "A review limit was reached before finishing; some findings may be missing."
+		case hasEncodingSkip(warnings):
+			payload.Message = encodingSkipMessage
 		default:
 			payload.Message = "No comments generated. Looks good to me."
 		}
@@ -687,13 +703,20 @@ func manifestMessage(manifest *session.RunManifest, findings int) string {
 		}
 		return fmt.Sprintf("Review failed: %d finding(s); %d of %d selected item(s) failed.", findings, failed, selected)
 	case session.StateSkipped:
-		return "Review skipped: no items were selected."
+		const skipped = "Review skipped: no items were selected."
+		for _, item := range manifest.Coverage.Excluded {
+			if item.ExcludeReason == model.ExcludeInvalidUTF8 {
+				return skipped + " " + encodingSkipMessage
+			}
+		}
+		return skipped
 	default:
 		return fmt.Sprintf("Review finished with unknown manifest state %q.", manifest.TerminalState)
 	}
 }
 
-func outputJSONNoFiles(traceID string, llmIdentity *jsonLLMIdentity, out io.Writer) error {
+func outputJSONNoFiles(traceID string, llmIdentity *jsonLLMIdentity, warnings []agent.AgentWarning, out io.Writer) error {
+	// Keep the documented "skipped" status when no files were reviewed, while still preserving warnings.
 	payload := jsonOutput{
 		Status:    "skipped",
 		LLM:       llmIdentity,
@@ -701,6 +724,11 @@ func outputJSONNoFiles(traceID string, llmIdentity *jsonLLMIdentity, out io.Writ
 		Message:   "No supported files changed.",
 		Comments:  []model.LlmComment{},
 		ToolCalls: newJSONToolCalls(nil, nil),
+		// Without a manifest, subtask errors are the only record of those failures.
+		Warnings: warningsForOutput(warnings, nil),
+	}
+	if hasEncodingSkip(warnings) {
+		payload.Message = encodingSkipMessage
 	}
 	enc := json.NewEncoder(out)
 	enc.SetIndent("", "  ")

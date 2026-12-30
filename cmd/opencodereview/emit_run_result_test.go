@@ -114,6 +114,25 @@ func TestEmitRunResult_JSONNoFiles(t *testing.T) {
 	}
 }
 
+func TestEmitRunResult_JSONNoFilesKeepsSubtaskWarningsWithoutManifest(t *testing.T) {
+	ag := &mockResultProvider{warnings: []agent.AgentWarning{
+		{Type: "subtask_error", Message: "raw provider diagnostic"},
+		{Type: string(model.ExcludeInvalidUTF8), File: "legacy.go"},
+		{Type: "scan_subtask_error", Message: "raw scan diagnostic"},
+	}}
+	var body bytes.Buffer
+	if err := emitRunResult(t.Context(), ag, nil, time.Now(), "json", "developer", nil, nil, &body, nil); err != nil {
+		t.Fatal(err)
+	}
+	var out jsonOutput
+	if err := json.Unmarshal(body.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	if out.Status != "skipped" || out.Message != encodingSkipMessage || !slices.Equal(out.Warnings, ag.warnings) {
+		t.Errorf("unexpected no-files output: %s", &body)
+	}
+}
+
 func TestEmitRunResult_JSONIncludesToolFailureArguments(t *testing.T) {
 	ag := &mockResultProvider{
 		filesReviewed: 1,
@@ -218,7 +237,9 @@ func TestEmitRunResult_JSONUsesManifestTerminalState(t *testing.T) {
 }
 
 func TestEmitRunResult_JSONSkippedIncludesManifest(t *testing.T) {
-	ag := &mockResultProvider{manifest: mockManifest(session.StateSkipped)}
+	manifest := mockManifest(session.StateSkipped)
+	manifest.Coverage.Excluded = []session.ExcludedItem{{Path: "logo.png", ExcludeReason: model.ExcludeBinary}}
+	ag := &mockResultProvider{manifest: manifest}
 	got := captureStdout(t, func() {
 		if err := emitRunResult(context.Background(), ag, nil, time.Now(), "json", "developer", nil, nil, os.Stdout, nil); err != nil {
 			t.Fatalf("emitRunResult: %v", err)
@@ -231,7 +252,7 @@ func TestEmitRunResult_JSONSkippedIncludesManifest(t *testing.T) {
 	if out.Status != string(session.StateSkipped) || out.Manifest == nil {
 		t.Fatalf("output = %+v", out)
 	}
-	if !strings.Contains(out.Message, "no items were selected") {
+	if out.Message != "Review skipped: no items were selected." {
 		t.Fatalf("message = %q", out.Message)
 	}
 }
@@ -782,5 +803,49 @@ func TestEmitRunResult_TextReportWithWarnings(t *testing.T) {
 	}
 	if strings.Count(got, "LLM retry report summary:") != 1 {
 		t.Errorf("report emitted more than once: %s", got)
+	}
+}
+
+func TestEmitRunResultSkippedManifestInvalidUTF8(t *testing.T) {
+	manifest := mockManifest(session.StateSkipped)
+	manifest.Coverage.Excluded = []session.ExcludedItem{{Path: "src/{id}.go", ExcludeReason: model.ExcludeInvalidUTF8}}
+	ag := &mockResultProvider{manifest: manifest}
+	for _, format := range []string{"text", "json"} {
+		t.Run(format, func(t *testing.T) {
+			var out bytes.Buffer
+			if err := emitRunResult(t.Context(), ag, nil, time.Now(), format, "developer", nil, nil, &out, nil); err != nil {
+				t.Fatal(err)
+			}
+			message := out.String()
+			if format == "json" {
+				var result jsonOutput
+				if err := json.Unmarshal(out.Bytes(), &result); err != nil {
+					t.Fatal(err)
+				}
+				if result.Status != "skipped" || result.Manifest == nil {
+					t.Fatalf("unexpected skipped result: %s", out.String())
+				}
+				message = result.Message
+			}
+			if !strings.Contains(message, encodingSkipMessage) {
+				t.Errorf("message = %q, want %q", message, encodingSkipMessage)
+			}
+		})
+	}
+}
+
+func TestEmitRunResultAllInvalidUTF8(t *testing.T) {
+	ag := &mockResultProvider{warnings: []agent.AgentWarning{{File: "legacy.go", Type: "invalid_utf8", Message: "Skipped file containing invalid UTF-8."}}}
+	var out bytes.Buffer
+	err := emitRunResult(t.Context(), ag, nil, time.Now(), "json", "developer", nil, nil, &out, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var result jsonOutput
+	if err := json.Unmarshal(out.Bytes(), &result); err != nil {
+		t.Fatal(err)
+	}
+	if result.Status != "skipped" || result.Comments == nil || len(result.Comments) != 0 || !slices.Equal(result.Warnings, ag.warnings) {
+		t.Fatalf("unexpected skipped result: %s", out.String())
 	}
 }

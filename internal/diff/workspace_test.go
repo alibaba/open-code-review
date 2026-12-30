@@ -73,6 +73,60 @@ func TestSnapshotNetPathChanges(test *testing.T) {
 	}
 }
 
+func TestSnapshotBatchesModifiedBlobValidation(t *testing.T) {
+	repo := initBareRepo(t)
+	padding := strings.Repeat("unchanged\n", 64)
+	files := map[string]string{
+		"a.go":       "\xff" + strings.Repeat("x", 65536),
+		"b\nfile.go": strings.Repeat("\U0001f642", 16384) + "\ufffd",
+		"c.go":       "truncated\xe2\x82",
+	}
+	// Build Git trees directly: Windows cannot create the newline-containing path on disk.
+	runner := gitcmd.New(1)
+	gitInput := func(input string, args ...string) string {
+		t.Helper()
+		out, err := runner.OutputWithInput(t.Context(), repo, strings.NewReader(input), args...)
+		if err != nil {
+			t.Fatalf("git %v: %v", args, err)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	tree := func(first string) string {
+		t.Helper()
+		var entries strings.Builder
+		for name, tail := range files {
+			blob := gitInput(first+padding+tail, "hash-object", "-w", "--stdin")
+			entries.WriteString("100644 blob " + blob + "\t" + name + "\x00")
+		}
+		return gitInput(entries.String(), "mktree", "-z")
+	}
+	base, head := tree("old\n"), tree("edit\n")
+	trace := filepath.Join(t.TempDir(), "git.trace")
+	t.Setenv("GIT_TRACE", trace)
+	snapshot := WorkspaceSnapshot{Head: head, Runner: runner}
+	if err := snapshot.loadDiffs(t.Context(), repo, base, head, head, nil); err != nil {
+		t.Fatal(err)
+	}
+	changes := snapshot.Diffs()
+	if len(changes) != len(files) {
+		t.Fatalf("got %d changes, want %d", len(changes), len(files))
+	}
+	for _, change := range changes {
+		_, known := files[change.NewPath]
+		invalid := change.NewPath != "b\nfile.go"
+		if !known || change.InvalidUTF8 != invalid || (change.Diff == "") != invalid || change.NewFileContent != "" {
+			t.Errorf("unexpected validation for %q: invalid=%v, patch bytes=%d, content bytes=%d", change.NewPath, change.InvalidUTF8, len(change.Diff), len(change.NewFileContent))
+		}
+	}
+	commands, err := os.ReadFile(trace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Count(string(commands), "built-in: git cat-file "); got != 1 {
+		t.Errorf("git cat-file ran %d times, want 1", got)
+	}
+}
+
 func TestSnapshotUsesCopiedIndex(test *testing.T) {
 	repo := initBareRepo(test)
 	writeCommit(test, repo, "tracked.go", "tracked\n", "base")

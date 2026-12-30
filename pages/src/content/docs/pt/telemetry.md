@@ -89,7 +89,7 @@ Use `ocr.llm.tokens_used` por modelo para consumo, `ocr.review.duration_seconds`
 | `llm.request` | `llm.model`, `llm.duration_ms`, `llm.total_tokens`, `llm.status` |
 | `tool.execute.<tool-name>` | `tool.name`, `tool.duration_ms`, `tool.status` |
 | `event.review.started` | `file.count`, `review.count`, `repo.dir` |
-| `event.review.skipped` | `reason` (`too_large` / `snapshot_size_limit` / `unchanged` / `deleted` / `no_supported_files`), `file.count`, `too_large.count` (limite de tokens), `not_captured.count` (limite de tamanho na captura do workspace), `unchanged.count` |
+| `event.review.skipped` | `reason` (`invalid_utf8` / `too_large` / `snapshot_size_limit` / `unchanged` / `deleted` / `no_supported_files`), `file.count`, `invalid_utf8.count`, `too_large.count` (limite de tokens), `not_captured.count` (limite de tamanho na captura do workspace), `unchanged.count` |
 | `event.grouping.skipped` | `strategy`, `file.count`, `lines.changed`, `threshold.files`, `threshold.lines` |
 | `event.plan.skipped` | `group.label`, `group.file_count`, `lines.changed`, `lines.changed.max_file`, `threshold`, `threshold.group` |
 | `event.plan.failed` | `group.label`, `message` |

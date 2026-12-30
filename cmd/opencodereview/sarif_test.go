@@ -702,6 +702,19 @@ func TestSarifInvocation_WarningsAsNotifications(t *testing.T) {
 	}
 }
 
+func TestSarifInvocation_InvalidUTF8EscapesBraces(t *testing.T) {
+	warnings := []agent.AgentWarning{
+		{Type: string(model.ExcludeInvalidUTF8), File: "src/{id}.go", Message: "invalid UTF-8 at {0}"},
+	}
+	inv := sarifInvocationFromRun(warnings, nil, 0)
+	if got := len(inv.ToolExecutionNotifications); got != 1 {
+		t.Fatalf("got %d notifications, want 1", got)
+	}
+	if got, want := inv.ToolExecutionNotifications[0].Message.Text, "src/{{id}}.go: invalid UTF-8 at {{0}}"; got != want {
+		t.Errorf("notification text = %q, want %q", got, want)
+	}
+}
+
 // Non-complete manifest states add a manifest notification so consumers can
 // distinguish "clean scan" from "partial/skipped".
 func TestSarifInvocation_NonCompleteAddsManifestNotification(t *testing.T) {

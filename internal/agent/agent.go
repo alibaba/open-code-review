@@ -367,6 +367,8 @@ func (a *Agent) Run(ctx context.Context) ([]model.LlmComment, error) {
 		a.recordResumeInfo(0, 0)
 		skipReason := "no_supported_files"
 		switch {
+		case counts.InvalidUTF8 > 0:
+			skipReason = string(model.ExcludeInvalidUTF8)
 		case counts.TooLarge > 0:
 			skipReason = "too_large"
 		case counts.NotCaptured > 0:
@@ -379,12 +381,15 @@ func (a *Agent) Run(ctx context.Context) ([]model.LlmComment, error) {
 		telemetry.Event(ctx, "review.skipped",
 			telemetry.AnyToAttr("reason", skipReason),
 			telemetry.AnyToAttr("file.count", totalChanged),
+			telemetry.AnyToAttr("invalid_utf8.count", counts.InvalidUTF8),
 			telemetry.AnyToAttr("too_large.count", counts.TooLarge),
 			telemetry.AnyToAttr("not_captured.count", counts.NotCaptured),
 			telemetry.AnyToAttr("unchanged.count", counts.Unchanged))
 
 		if counts.NotCaptured > 0 {
 			fmt.Fprintf(stdout.Writer(), "[ocr] Workspace snapshot omitted %d oversized untracked file(s); no files selected for review.\n", counts.NotCaptured)
+		} else if counts.InvalidUTF8 > 0 {
+			fmt.Fprintln(stdout.Writer(), "[ocr] No reviewable files remain after exclusions. Skipping review.")
 		} else if counts.TooLarge > 0 {
 			fmt.Fprintf(stdout.Writer(), "[ocr] %d file(s) exceeded the token size limit; nothing left to review. Skipping review.\n", counts.TooLarge)
 		} else if len(kept) > 0 {
@@ -659,7 +664,7 @@ func (a *Agent) injectDiffMap() {
 	m := make(map[string]string, len(a.diffs))
 	for i := range a.diffs {
 		d := &a.diffs[i]
-		if omitted[d.NewPath] {
+		if omitted[d.NewPath] || d.InvalidUTF8 {
 			continue
 		}
 		m[effectivePath(*d)] = d.Diff
@@ -2145,6 +2150,9 @@ func (a *Agent) logExclusions(decisions []fileDecision) {
 		// Listed exhaustively rather than defaulted, so a reason added later
 		// cannot silently inherit the path/extension wording.
 		switch dec.Reason {
+		case model.ExcludeInvalidUTF8:
+			a.recordWarning(string(dec.Reason), effectivePath(dec.Diff), "Skipped file containing invalid UTF-8.")
+			continue
 		case ExcludeBinary:
 			fmt.Fprintf(stdout.Writer(), "[ocr] Skipping %s — binary file\n", effectivePath(dec.Diff))
 		case ExcludeSecret:
