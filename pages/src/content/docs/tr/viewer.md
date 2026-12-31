@@ -22,9 +22,11 @@ Her kartta **Fixed** / **Ignored** / **Clear** düğmeleri bulunur:
 - **Hide marked**, varsayılan olarak açık ve tarayıcı başına hatırlanır; işaretli kartları gizler. Araç çubuğu işaretli/gizli sayısını gösterir. Tümünü görmek için kapatın.
 - **Clear all marks**, oturumun tüm işaretlerini sıfırlar.
 
-İşaretler inceleme verisi değil görüntüleyici durumudur; görüntüleyici salt okunur kalır:
+İşaretler inceleme verisi değil görüntüleyici durumudur. Görüntüleyici inceleme verisi için yazma API'si sunmaz ve oturum JSONL dosyasını değiştirmez; ancak bir deponun oturum listesini açmak türetilmiş bir önbellek yazabilir:
 
-- Oturum sayfasına özgü olarak tarayıcının `localStorage` alanında saklanır. JSONL yanına hiçbir şey yazılmaz; yazma API'si yoktur.
+- Oturum sayfasına özgü olarak tarayıcının `localStorage` alanında saklanır. Görüntüleyici oturum JSONL dosyasını değiştirmez.
+- Bir deponun oturum listesini açmak, o deponun oturum dizininde `.ocr-viewer-v1.cache` ve `.guard` kilit dosyasını yazabilir. Yalnızca kararlı, sonlanmış ve en az 64 KiB boyutundaki günlükler uygundur; salt okunur bir dizin yine de çalışır.
+- Önbellek geçersizleştirmesi elinden gelenin en iyisi (best effort) yaklaşımıyla yürütülür. Eskimiş bir listeyi yeniden oluşturmak için yalnızca `.ocr-viewer-v1.cache` dosyasını kaldırıp listeyi yeniden açın. `.guard` dosyasını, oturum JSONL dosyasını ve ayrı CLI önbelleği `.ocr-list-v1.cache` dosyasını silmeyin.
 - İşaretler tek oturuma **ve tek tarayıcıya** aittir. Başka tarayıcı/makine işaretsiz görür; site depolamasını temizlemek sıfırlar.
 - Aynı değişikliği yeniden incelemek, işaretsiz yeni oturum üretir.
 

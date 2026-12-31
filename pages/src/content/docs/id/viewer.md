@@ -23,9 +23,11 @@ Setiap kartu memiliki tiga tombol penanda komentar, yaitu **Fixed**, **Ignored**
 - **Hide marked** (aktif secara default dan diingat oleh masing-masing browser) menyembunyikan kartu yang sudah ditandai saat Anda menangani sisanya. Bilah alat menampilkan jumlah kartu bertanda dan tersembunyi. Nonaktifkan opsi kapan saja untuk menampilkan semuanya.
 - **Clear all marks** menghapus semua tanda dalam sesi sekaligus.
 
-Tanda merupakan status penampil sesi. Data peninjauan sendiri hanya dapat dibaca.
+Tanda merupakan status penampil sesi, bukan data peninjauan. Penampil sesi tidak menyediakan API tulis untuk data peninjauan dan tidak mengubah JSONL sesi, tetapi membuka daftar sesi sebuah repositori dapat menulis cache turunan.
 
-- Tanda disimpan di `localStorage` browser untuk halaman sesi tersebut. OCR tidak menulis apa pun di samping JSONL sesi, dan penampil sesi tidak menyediakan API untuk menulis.
+- Tanda disimpan di `localStorage` browser untuk halaman sesi tersebut. Penampil sesi tidak mengubah JSONL sesi.
+- Membuka daftar sesi repositori dapat menulis `.ocr-viewer-v1.cache` dan berkas kunci `.guard` di direktori sesi repositori tersebut. Hanya jurnal yang stabil, sudah berakhir, dan berukuran sedikitnya 64 KiB yang memenuhi syarat; direktori yang hanya dapat dibaca tetap dapat digunakan.
+- Invalidasi cache dilakukan dengan upaya terbaik (best effort). Untuk membangun ulang daftar yang sudah usang, hapus hanya `.ocr-viewer-v1.cache` lalu buka kembali daftarnya. Jangan hapus berkas `.guard`, JSONL sesi, atau cache CLI terpisah `.ocr-list-v1.cache`.
 - Tanda berlaku untuk satu sesi **dan satu browser**. Browser atau perangkat lain akan menampilkan sesi tanpa tanda. Menghapus penyimpanan browser untuk situs ini juga menghapus tanda.
 - Meninjau ulang perubahan yang sama menghasilkan sesi baru yang dimulai tanpa tanda.
 

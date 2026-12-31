@@ -35,12 +35,20 @@ Each card carries three buttons — **Fixed** / **Ignored** /
   to see everything again.
 - **Clear all marks** resets the whole session at once.
 
-Marks are viewer state, not review data — the viewer itself stays
-read-only:
+Marks are viewer state, not review data — the viewer exposes no write
+API for review data, but opening a repository's session list can write
+a derived cache:
 
-- They are stored in your browser's `localStorage`, scoped to the
-  session page. Nothing is ever written next to the session JSONL, and
-  the viewer exposes no write API at all.
+- Marks are stored in your browser's `localStorage`, scoped to the
+  session page. The viewer does not modify the session JSONL.
+- Opening a repository's session list can write `.ocr-viewer-v1.cache`
+  and its `.guard` lock file in that repository's session directory.
+  Only stable, ended journals of at least 64 KiB are eligible; a
+  read-only directory still works.
+- Cache invalidation is best effort. To rebuild a stale list, remove
+  only `.ocr-viewer-v1.cache` and reopen the list. Leave the `.guard`
+  file, session JSONL, and separate CLI cache `.ocr-list-v1.cache`
+  untouched.
 - Marks belong to one session **and one browser**: another browser or
   machine sees the session unmarked, and clearing the browser's storage
   for the site starts it over.
