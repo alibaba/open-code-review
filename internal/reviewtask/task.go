@@ -133,6 +133,9 @@ func (r *Runner) CollectPendingComments() []model.LlmComment {
 // like an untruncated review.
 const WarningReviewLimitReached = "review_limit_reached"
 
+// WarningTokenBudgetReached marks work skipped or interrupted by the run's token budget.
+const WarningTokenBudgetReached = "token_budget_reached"
+
 // recordGraceRoundLimit records which declared budget reached its grace round,
 // and the round's verdict on the task. The verdict is part of the message
 // because completion and its absence send a reader — or a JSON consumer — to

@@ -729,7 +729,7 @@ func (a *Agent) dispatchBatch(ctx context.Context, batchIdx int, batch []model.S
 			if projected > a.args.MaxTokensBudget {
 				fmt.Fprintf(stdout.Writer(), "[ocr] token budget reached (used %s + next-file est ≈ %s > budget %s) — skipping %s and remaining files\n",
 					reviewplan.HumanTokens(used), reviewplan.HumanTokens(projected), reviewplan.HumanTokens(a.args.MaxTokensBudget), it.Path)
-				a.recordWarning("token_budget_reached", it.Path,
+				a.recordWarning(reviewtask.WarningTokenBudgetReached, it.Path,
 					fmt.Sprintf("stopped in batch #%d: used %d tokens + next-file estimate exceeds budget %d", batchIdx, used, a.args.MaxTokensBudget))
 				budgetHit = true
 				// budgetHit is per-batch and dies with this call; the field is
@@ -843,7 +843,7 @@ func (a *Agent) executeSubtask(ctx context.Context, it model.ScanItem) (bool, st
 		// reports budget_exceeded: false after llmloop's StopTokenBudget fired
 		// and the stderr "budget_exceeded=..." line lies too.
 		if stop == llmloop.StopTokenBudget && a.budgetExceeded.CompareAndSwap(false, true) {
-			a.recordWarning("token_budget_reached", it.Path,
+			a.recordWarning(reviewtask.WarningTokenBudgetReached, it.Path,
 				fmt.Sprintf("stopped mid-task: used %d tokens exceeds budget %d", a.runner.TotalTokensUsed(), a.args.MaxTokensBudget))
 		}
 		// Scan sessions opt out of the run manifest, so this one string is the

@@ -49,7 +49,7 @@ func TestHasReviewLimitWarning(t *testing.T) {
 	}{
 		{"nil warnings", nil, false},
 		{"empty", []agent.AgentWarning{}, false},
-		{"unrelated warning", []agent.AgentWarning{{Type: "token_budget_reached"}}, false},
+		{"dispatch budget reached", []agent.AgentWarning{{Type: reviewtask.WarningTokenBudgetReached}}, true},
 		{"subtask error only", []agent.AgentWarning{{Type: "subtask_error"}}, false},
 		{"limit reached", []agent.AgentWarning{{Type: reviewtask.WarningReviewLimitReached}}, true},
 		{"mixed", []agent.AgentWarning{{Type: "other"}, {Type: reviewtask.WarningReviewLimitReached}}, true},
@@ -601,6 +601,14 @@ func TestOutputTextWithWarnings_NoCommentsWithReviewLimitReached(t *testing.T) {
 	}
 	if !strings.Contains(stderr, "["+reviewtask.WarningReviewLimitReached+"]") {
 		t.Errorf("expected the structured warning on stderr, got %q", stderr)
+	}
+}
+
+func TestOutputTextWithWarnings_NoCommentsWithTokenBudgetReached(t *testing.T) {
+	var out strings.Builder
+	outputTextWithWarnings(nil, []agent.AgentWarning{{Type: reviewtask.WarningTokenBudgetReached}}, nil, &out)
+	if !strings.Contains(out.String(), "A review limit was reached") || strings.Contains(out.String(), "Looks good") {
+		t.Errorf("expected the limit message, got %q", out.String())
 	}
 }
 
