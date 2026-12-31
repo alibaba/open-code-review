@@ -349,6 +349,7 @@ ocr review --rule ./.review-rules-only-for-this-pr.json
 | `**/*.{ps1,psm1,psd1}`                          | `powershell.md` — скрипты, модули и файлы данных/манифестов PowerShell.                          |
 | `**/*.{clj,cljs,cljc,edn}`                      | `clojure.md` — исходный код Clojure / ClojureScript и данные EDN. |
 | `**/*.sql`                                      | `sql.md` — SQL-миграции и запросы. |
+| `**/*.cj`                                       | `cangjie.md` — исходный код Cangjie. |
 | _(fallback)_                                    | `default.md`                                                                                     |
 
 ### Определение содержимого для файлов `.m` {#content-sniffing-for-m-files}

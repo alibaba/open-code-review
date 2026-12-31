@@ -143,5 +143,6 @@
   ".cljc",
   ".edn",
   ".move",
-  ".dhall"
+  ".dhall",
+  ".cj"
 ]

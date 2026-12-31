@@ -332,6 +332,7 @@ Misalnya, `vendor/pkg/x.go` dikecualikan karena `provider_directory`, sedangkan 
 | `**/*.{ps1,psm1,psd1}` | `powershell.md` — skrip PowerShell serta berkas data dan manifes. |
 | `**/*.{clj,cljs,cljc,edn}` | `clojure.md` — kode sumber Clojure / ClojureScript dan data EDN. |
 | `**/*.sql` | `sql.md` — migrasi dan kueri SQL. |
+| `**/*.cj` | `cangjie.md` — kode sumber Cangjie. |
 | _(cadangan)_ | `default.md` |
 
 ### Mengenali bahasa dari isi berkas `.m` {#content-sniffing-for-m-files}

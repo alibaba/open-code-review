@@ -236,6 +236,8 @@ func TestResolve_DefaultRules(t *testing.T) {
 		{"contracts/amm/Move.toml", "Move Package Manifest"},
 		{"config/prod.dhall", "Integrity Hashes"},
 		{"schemas/package.dhall", "Integrity Hashes"},
+		{"src/main.cj", "Cangjie Review Principles"},
+		{"pkg/service.CJ", "Cangjie Review Principles"},
 	}
 
 	for _, tt := range tests {

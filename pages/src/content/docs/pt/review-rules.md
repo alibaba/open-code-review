@@ -347,6 +347,7 @@ Por exemplo, `vendor/pkg/x.go` é excluído por `provider_directory`, enquanto `
 | `**/*.{ps1,psm1,psd1}`                          | `powershell.md`: scripts, módulos e arquivos de dados/manifesto do PowerShell.                        |
 | `**/*.{clj,cljs,cljc,edn}`                      | `clojure.md`: código-fonte Clojure / ClojureScript e dados EDN. |
 | `**/*.sql`                                      | `sql.md`: migrações e consultas SQL. |
+| `**/*.cj`                                       | `cangjie.md`: código-fonte Cangjie. |
 | _(alternativa)_                                 | `default.md`                                                                                          |
 
 ### Inspeção do conteúdo de arquivos `.m` {#content-sniffing-for-m-files}
