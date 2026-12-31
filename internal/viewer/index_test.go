@@ -6,9 +6,12 @@ package viewer
 import (
 	"encoding/json"
 	"fmt"
+	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -27,6 +30,33 @@ func indexJournal(size int) string {
 }
 
 const viewerSnapshot = ".ocr-viewer-v1.cache"
+
+// requireSnapshot checks which journals the Viewer saved in dir. A missing
+// snapshot is a failure, not an unsupported setup: a Viewer that never saves
+// leaves the directory in the same state.
+func requireSnapshot(t *testing.T, dir string, want ...string) {
+	t.Helper()
+	switch runtime.GOOS {
+	case "darwin", "linux", "windows":
+	default:
+		t.Skipf("journal identity unavailable on %s", runtime.GOOS)
+	}
+	data, err := os.ReadFile(filepath.Join(dir, viewerSnapshot))
+	if err != nil {
+		t.Fatalf("expected the Viewer to save a snapshot: %v", err)
+	}
+	var saved struct{ Entries map[string]json.RawMessage }
+	if len(data) < 4 {
+		t.Fatalf("snapshot is only %d bytes", len(data))
+	}
+	if err := json.Unmarshal(data[4:], &saved); err != nil {
+		t.Fatalf("decode snapshot: %v", err)
+	}
+	slices.Sort(want)
+	if got := slices.Sorted(maps.Keys(saved.Entries)); !slices.Equal(got, want) {
+		t.Fatalf("snapshot has journals %q, want %q", got, want)
+	}
+}
 
 func BenchmarkViewerIndex(b *testing.B) {
 	for _, n := range []int{64, 500} {
@@ -103,25 +133,15 @@ func TestViewerIndex(t *testing.T) {
 	time.Sleep(1100 * time.Millisecond)
 	check()
 	check()
-	path := filepath.Join(d, viewerSnapshot)
-	snapshot, err := os.ReadFile(path)
-	if os.IsNotExist(err) {
-		t.Skip("journal identity unavailable")
-	}
-	if err != nil {
-		t.Fatal(err)
-	}
-	var saved struct{ Entries map[string]json.RawMessage }
-	if len(snapshot) < 4 || json.Unmarshal(snapshot[4:], &saved) != nil || len(saved.Entries) != 2 || saved.Entries["a"] == nil || saved.Entries["z"] == nil {
-		t.Fatal("expected only completed journals")
-	}
+	// Only completed journals are saved.
+	requireSnapshot(t, d, "a", "z")
 	put("a", strings.Replace(x, "12,", "13,", 1))
 	put("new", x)
 	if err := os.Remove(filepath.Join(d, "z.jsonl")); err != nil {
 		t.Fatal(err)
 	}
 	check()
-	if err := os.WriteFile(path, []byte("broken"), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(d, viewerSnapshot), []byte("broken"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	// Compare concurrent reads with a stable baseline. On Windows a rename
@@ -237,25 +257,37 @@ func TestViewerIndexDeletePreservesOtherHits(t *testing.T) {
 	if err != nil || len(rows) != 2 {
 		t.Fatal("expected two sessions", len(rows), err)
 	}
-	path := filepath.Join(d, viewerSnapshot)
-	if _, err := os.Stat(path); os.IsNotExist(err) {
-		t.Skip("journal identity unavailable")
+	requireSnapshot(t, d, a, b)
+
+	refresh := func(ids ...string) *session.SummaryIndex[SessionSummary] {
+		t.Helper()
+		index := session.ViewerIndex(d, func(_ io.Reader, id string, _ *SessionSummary) (bool, error) {
+			return false, fmt.Errorf("session %s was parsed again", id)
+		}, func(*SessionSummary, bool, bool) {})
+		if index == nil {
+			t.Fatal("snapshot is unreadable")
+		}
+		for _, id := range ids {
+			if _, err := index.Lookup(filepath.Join(d, id+".jsonl"), id); err != nil {
+				t.Fatalf("expected a cache hit: %v", err)
+			}
+		}
+		return index
 	}
+	refresh(a, b)
+	// Leaving b out gives this refresh a pending change. If it were saved after
+	// the deletion, it would restore a and drop b.
+	stale := refresh(a)
+
 	if err := session.DeleteSession(repo, a); err != nil {
 		t.Fatal(err)
 	}
+	path := filepath.Join(d, viewerSnapshot)
 	before, err := os.Stat(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var saved struct{ Entries map[string]json.RawMessage }
-	if len(data) < 4 || json.Unmarshal(data[4:], &saved) != nil || len(saved.Entries) != 1 || saved.Entries[b] == nil {
-		t.Fatal("deletion must prune only the deleted journal")
-	}
+	requireSnapshot(t, d, b)
 	got, err := ListSessions(d, ".")
 	want := slices.DeleteFunc(rows, func(s SessionSummary) bool { return s.SessionID == a })
 	if err != nil || !reflect.DeepEqual(got, want) {
@@ -264,5 +296,18 @@ func TestViewerIndexDeletePreservesOtherHits(t *testing.T) {
 	after, err := os.Stat(path)
 	if err != nil || !os.SameFile(before, after) {
 		t.Fatal("remaining entry required a snapshot rebuild", err)
+	}
+
+	if stale.Save(d) {
+		t.Error("a refresh from before the deletion replaced the newer snapshot")
+	}
+	requireSnapshot(t, d, b)
+	refresh(b)
+	want, err = listSessions(d, ".", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := ListSessions(d, "."); err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("rows after the late save differ from scan (%d vs %d): %v", len(got), len(want), err)
 	}
 }
