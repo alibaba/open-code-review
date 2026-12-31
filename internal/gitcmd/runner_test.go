@@ -248,7 +248,7 @@ func TestLocalRepositoryRejectsRedirectsAndDisablesFilters(t *testing.T) {
 	}
 }
 
-func TestAnalysisAcceptsHookEnvironment(t *testing.T) {
+func TestWorkspaceCaptureAcceptsHookEnvironment(t *testing.T) {
 	repo := initRepo(t)
 	linked := filepath.Join(t.TempDir(), "linked")
 	runner := New(1)
@@ -271,6 +271,7 @@ func TestAnalysisAcceptsHookEnvironment(t *testing.T) {
 		{"submodule foreach", linked, "GIT_DIR", ".git", false},
 		{"subdirectory", nested, "GIT_DIR", gitDir, true},
 		{"other worktree", linked, "GIT_DIR", gitDir, true},
+		{"no .git", t.TempDir(), "GIT_DIR", gitDir, true},
 		{"other worktree index", linked, "GIT_INDEX_FILE", filepath.Join(gitDir, "index"), true},
 		{"nested index", repo, "GIT_INDEX_FILE", filepath.Join(linkedDir, "index"), true},
 		{"object directory", repo, "GIT_OBJECT_DIRECTORY", filepath.Join(gitDir, "objects"), true},
@@ -281,18 +282,40 @@ func TestAnalysisAcceptsHookEnvironment(t *testing.T) {
 			}
 			t.Setenv(test.key, test.value)
 			var view *UnsupportedViewError
-			_, err := runner.ForAnalysis(t.Context(), test.repo)
+			_, err := runner.ForWorkspaceCapture(t.Context(), test.repo)
 			if errors.As(err, &view) != test.rejected || err != nil && !test.rejected {
 				t.Fatalf("rejected: want %t, got %v", test.rejected, err)
 			}
+			if _, err := runner.ForAnalysis(t.Context(), test.repo); !errors.As(err, &view) {
+				t.Fatalf("commit or range Analysis: want %T, got %v", view, err)
+			}
 		})
 	}
+	t.Run("linked index", func(t *testing.T) {
+		link := filepath.Join(gitDir, "linked-index")
+		if err := os.Symlink(filepath.Join(linkedDir, "index"), link); err != nil {
+			t.Skipf("symlink unavailable: %v", err)
+		}
+		t.Setenv("GIT_INDEX_FILE", link)
+		var view *UnsupportedViewError
+		if _, err := runner.ForWorkspaceCapture(t.Context(), repo); !errors.As(err, &view) {
+			t.Fatalf("want %T, got %v", view, err)
+		}
+	})
 	t.Run("canceled", func(t *testing.T) {
-		t.Setenv("GIT_INDEX_FILE", filepath.Join(".git", "index"))
+		view, err := runner.ForAnalysis(t.Context(), repo)
+		if err != nil {
+			t.Fatal(err)
+		}
 		ctx, cancel := context.WithCancel(t.Context())
 		cancel()
-		if _, err := runner.ForAnalysis(ctx, repo); !errors.Is(err, context.Canceled) {
-			t.Fatalf("want %v, got %v", context.Canceled, err)
+		for key, value := range map[string]string{"GIT_DIR": gitDir, "GIT_INDEX_FILE": filepath.Join(gitDir, "index")} {
+			t.Run(key, func(t *testing.T) {
+				t.Setenv(key, value)
+				if _, err := view.ForWorkspaceCapture(ctx, repo); !errors.Is(err, context.Canceled) {
+					t.Fatalf("want %v, got %v", context.Canceled, err)
+				}
+			})
 		}
 	})
 }

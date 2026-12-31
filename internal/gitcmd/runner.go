@@ -37,6 +37,7 @@ type Runner struct {
 	configuredRepo  string
 	effectiveConfig bool
 	snapshotEnv     []string
+	activeIndex     string
 }
 
 func (r *Runner) ConfigBool(ctx context.Context, repoDir, key string) (bool, error) {
@@ -98,11 +99,15 @@ func (r *Runner) WithSnapshotStorage(ctx context.Context, directory string) (*Ru
 		return nil, err
 	}
 	indexPath := filepath.Join(directory, "index")
-	source, err := r.Output(ctx, r.configuredRepo, "rev-parse", "--path-format=absolute", "--git-path", "index")
-	if err != nil {
-		return nil, err
+	source := r.activeIndex
+	if source == "" {
+		index, err := r.Output(ctx, r.configuredRepo, "rev-parse", "--path-format=absolute", "--git-path", "index")
+		if err != nil {
+			return nil, err
+		}
+		source = strings.TrimSuffix(string(index), "\n")
 	}
-	if err := copySnapshotIndex(strings.TrimSuffix(string(source), "\n"), indexPath); err != nil {
+	if err := copySnapshotIndex(source, indexPath, r.activeIndex != ""); err != nil {
 		return nil, err
 	}
 	view := *r
@@ -125,11 +130,11 @@ func (r *Runner) WithSnapshotStorage(ctx context.Context, directory string) (*Ru
 	return &view, nil
 }
 
-func copySnapshotIndex(source, destination string) error {
+func copySnapshotIndex(source, destination string, required bool) error {
 	index, err := os.Open(source)
-	// Only the default index may be missing, which means empty. GIT_INDEX_FILE
-	// can name the temporary index of a commit that has since finished.
-	if _, named := os.LookupEnv("GIT_INDEX_FILE"); errors.Is(err, os.ErrNotExist) && !named {
+	// Only the default index may be missing, which means empty. The active index
+	// can be the temporary index of a commit that has since finished.
+	if errors.Is(err, os.ErrNotExist) && !required {
 		return nil
 	}
 	if err != nil {
@@ -154,8 +159,7 @@ func copySnapshotIndex(source, destination string) error {
 // viewEnvKeys lists the environment variables that change how Git interprets
 // the repository for every subprocess. ForAnalysis refuses to reproduce a Git
 // view while any of them is set, because the analysis cache would otherwise be
-// keyed against a view it cannot re-derive. GIT_DIR and GIT_INDEX_FILE may
-// still point into the repository's own Git directory, see withinOwnGitDir.
+// keyed against a view it cannot re-derive.
 var viewEnvKeys = []string{
 	"GIT_DIR", "GIT_COMMON_DIR", "GIT_WORK_TREE", "GIT_IMPLICIT_WORK_TREE", "GIT_INDEX_FILE",
 	"GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE", "GIT_CONFIG", "GIT_CONFIG_PARAMETERS",
@@ -163,50 +167,76 @@ var viewEnvKeys = []string{
 	"GIT_REPLACE_REF_BASE", "GIT_NO_REPLACE_OBJECTS", "GIT_GRAFT_FILE", "GIT_SHALLOW_FILE",
 }
 
-// withinOwnGitDir reports whether Git finds the same Git directory and top
-// level for repo with and without GIT_DIR, or GIT_INDEX_FILE names an index in
-// that directory. Git exports both to the hooks it runs. The index of commit -a
-// or commit <path> is a temporary file there, so command keeps GIT_INDEX_FILE.
-func (r *Runner) withinOwnGitDir(ctx context.Context, repo, key, value string) bool {
-	if key != "GIT_DIR" && key != "GIT_INDEX_FILE" {
-		return false
+// ForWorkspaceCapture is ForAnalysis for a workspace snapshot, which may be taken
+// in a Git hook. Git exports GIT_DIR and GIT_INDEX_FILE to its hooks, so both are
+// accepted when they belong to repo. The index of commit -a or commit <path> is a
+// temporary file, which the snapshot copies in place of the default index.
+func (r *Runner) ForWorkspaceCapture(ctx context.Context, repo string) (*Runner, error) {
+	view, err := r.localView(ctx, repo, "GIT_DIR", "GIT_INDEX_FILE")
+	if err != nil {
+		return nil, err
+	}
+	_, dirSet := os.LookupEnv("GIT_DIR")
+	index, indexSet := os.LookupEnv("GIT_INDEX_FILE")
+	if !dirSet && !indexSet {
+		return view, nil
 	}
 	locate := []string{"rev-parse", "--show-prefix", "--absolute-git-dir"}
-	plain, err := (&Runner{sem: r.sem, configuredRepo: repo}).Output(ctx, repo, locate...)
+	found, err := view.Output(ctx, view.configuredRepo, locate...)
+	if dirSet {
+		named, namedErr := (&Runner{sem: view.sem}).Output(ctx, view.configuredRepo, locate...)
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		if err != nil || namedErr != nil || !bytes.Equal(named, found) {
+			return nil, &UnsupportedViewError{"GIT_DIR"}
+		}
+	}
 	if err != nil {
-		return false
+		return nil, err
 	}
-	if key == "GIT_DIR" {
-		named, err := (&Runner{sem: r.sem}).Output(ctx, repo, locate...)
-		return err == nil && bytes.Equal(named, plain)
+	if !indexSet {
+		return view, nil
 	}
-	if !filepath.IsAbs(value) {
-		value = filepath.Join(repo, value)
+	if !filepath.IsAbs(index) {
+		index = filepath.Join(view.configuredRepo, index)
 	}
-	_, gitDir, _ := strings.Cut(string(plain), "\n")
+	// Dir drops link/.. by name, so open the index by the cleaned path as well.
+	index = filepath.Clean(index)
+	_, gitDir, _ := strings.Cut(string(found), "\n")
 	own, ownErr := os.Stat(strings.TrimSuffix(gitDir, "\n"))
-	named, namedErr := os.Stat(filepath.Dir(value))
-	return ownErr == nil && namedErr == nil && os.SameFile(own, named)
+	parent, parentErr := os.Stat(filepath.Dir(index))
+	// A link can lead to an index of another repository. A missing index is
+	// reported when it is copied.
+	file, fileErr := os.Lstat(index)
+	linked := fileErr == nil && file.Mode()&os.ModeSymlink != 0
+	if ownErr != nil || parentErr != nil || !os.SameFile(own, parent) || linked {
+		return nil, &UnsupportedViewError{"GIT_INDEX_FILE"}
+	}
+	capture := *view
+	capture.activeIndex = index
+	return &capture, nil
 }
 
 func (r *Runner) ForAnalysis(ctx context.Context, repo string) (*Runner, error) {
+	return r.localView(ctx, repo)
+}
+
+func (r *Runner) localView(ctx context.Context, repo string, checked ...string) (*Runner, error) {
+	for _, key := range viewEnvKeys {
+		if _, set := os.LookupEnv(key); set && !slices.Contains(checked, key) {
+			return nil, &UnsupportedViewError{key}
+		}
+	}
+	if count := os.Getenv("GIT_CONFIG_COUNT"); count != "" && count != "0" {
+		return nil, &UnsupportedViewError{"GIT_CONFIG_COUNT"}
+	}
 	absolute, err := filepath.Abs(repo)
 	if err != nil {
 		return nil, err
 	}
 	if r == nil {
 		r = New(1)
-	}
-	for _, key := range viewEnvKeys {
-		if value, set := os.LookupEnv(key); set && !r.withinOwnGitDir(ctx, absolute, key, value) {
-			if err := ctx.Err(); err != nil {
-				return nil, err
-			}
-			return nil, &UnsupportedViewError{key}
-		}
-	}
-	if count := os.Getenv("GIT_CONFIG_COUNT"); count != "" && count != "0" {
-		return nil, &UnsupportedViewError{"GIT_CONFIG_COUNT"}
 	}
 	if r.configuredRepo == absolute {
 		return r, nil
@@ -261,7 +291,7 @@ func (r *Runner) command(ctx context.Context, repoDir string, args ...string) *e
 		for _, entry := range cmd.Environ() {
 			key, _, _ := strings.Cut(entry, "=")
 			switch strings.ToUpper(key) {
-			case "GIT_INDEX_FILE", "GIT_CEILING_DIRECTORIES", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_CONFIG_NOSYSTEM",
+			case "GIT_CEILING_DIRECTORIES", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_CONFIG_NOSYSTEM",
 				"GIT_ALLOW_PROTOCOL", "GIT_PROTOCOL_FROM_USER", "GIT_NO_LAZY_FETCH",
 				"GIT_SSH", "GIT_SSH_COMMAND", "GIT_SSH_VARIANT", "GIT_PROXY_COMMAND",
 				"GIT_SSL_CAINFO", "GIT_SSL_CAPATH", "GIT_SSL_CERT", "GIT_SSL_KEY", "GIT_SSL_VERSION", "GIT_SSL_CIPHER_LIST",
