@@ -131,7 +131,7 @@ Laporan akhir berupa satu objek JSON. `comments` kosong tidak menjamin cakupan. 
 | `llm`, `trace_id` | `llm.model`, `llm.provider` · OpenTelemetry |
 | `groups`, `project_summary` | Kelompok tinjauan dan ringkasan pemindaian opsional. |
 | `message`, `warnings`, `retry_report` | Ringkasan, pekerjaan tertunda, dan percobaan ulang. |
-| `analysis`, `analysis_meta` | `--analysis` → `schema_version`, `review_status`, `analysis` (Markdown), `analysis_raw`, `analysis_meta.execution_status`, `analysis_meta.usage` |
+| `analysis`, `analysis_meta` | `--analysis` → `schema_version`, `review_status`, `analysis` (Markdown), `analysis_raw`, `analysis_meta.execution_status`, `analysis_meta.usage`, `analysis_meta.elapsed` |
 
 ### Kode keluar (`ocr review`) {#exit-codes}
 

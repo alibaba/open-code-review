@@ -131,7 +131,7 @@ ocr review --format json --audience agent -o review.json
 | `llm`, `trace_id` | `llm.model`, `llm.provider` · OpenTelemetry |
 | `groups`, `project_summary` | レビューグループと任意のスキャン概要。 |
 | `message`, `warnings`, `retry_report` | 概要、未完了の作業、再試行。 |
-| `analysis`, `analysis_meta` | `--analysis` → `schema_version`, `review_status`, `analysis` (Markdown), `analysis_raw`, `analysis_meta.execution_status`, `analysis_meta.usage` |
+| `analysis`, `analysis_meta` | `--analysis` → `schema_version`, `review_status`, `analysis` (Markdown), `analysis_raw`, `analysis_meta.execution_status`, `analysis_meta.usage`, `analysis_meta.elapsed` |
 
 ### 終了コード (`ocr review`) {#exit-codes}
 

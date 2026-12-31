@@ -131,7 +131,7 @@ The final report is one JSON object. An empty `comments` array is not proof of c
 | `llm`, `trace_id` | `llm.model`, `llm.provider` · OpenTelemetry |
 | `groups`, `project_summary` | Review groups and optional scan summary. |
 | `message`, `warnings`, `retry_report` | Summary, incomplete work and retries. |
-| `analysis`, `analysis_meta` | `--analysis` → `schema_version`, `review_status`, `analysis` (Markdown), `analysis_raw`, `analysis_meta.execution_status`, `analysis_meta.usage` |
+| `analysis`, `analysis_meta` | `--analysis` → `schema_version`, `review_status`, `analysis` (Markdown), `analysis_raw`, `analysis_meta.execution_status`, `analysis_meta.usage`, `analysis_meta.elapsed` |
 
 ### Exit codes (`ocr review`) {#exit-codes}
 

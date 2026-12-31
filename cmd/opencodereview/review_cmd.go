@@ -317,7 +317,7 @@ func executeReviewContext(ctx context.Context, opts reviewOptions) (retErr error
 		execution := newAnalysisExecution(request)
 		outcome := workflow.Run(runCtx, ag.Run, execution.run)
 		comments, runErr = outcome.Comments, outcome.ReviewError
-		report := execution.report(outcome.Analysis, outcome.AnalysisError)
+		report := execution.report(outcome)
 		resultProvider = &combinedResult{Agent: ag, report: report, reviewErr: runErr, reviewElapsed: outcome.ReviewElapsed}
 		if report.Status != "completed" {
 			fmt.Fprintf(os.Stderr, "[ocr] warning: analysis execution %s; see the Analysis diagnostics in the result\n", report.Status)

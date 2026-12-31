@@ -136,7 +136,7 @@ func TestRejectedArtifactDirectoryIsNotPublished(test *testing.T) {
 	}
 	execution := newAnalysisExecution(analysisInputForReview(analysisTestContext(test, repo), opts, &llmRuntime{}, "never-created", *setup.resolution))
 	result, err := execution.run(test.Context())
-	report := execution.report(result, err)
+	report := execution.report(workflow.Outcome{Analysis: result, AnalysisError: err})
 	if !errors.Is(err, behaviortask.ErrArtifactLocation) || report.ArtifactDir != "" || report.SessionID != "" || !reflect.DeepEqual(report.Errors, []string{behaviortask.ErrArtifactLocation.Error()}) {
 		test.Fatalf("preparation: directory=%q err=%v", execution.directory, err)
 	}
@@ -461,6 +461,9 @@ func TestReviewWithAnalysisHTTP(test *testing.T) {
 				test.Fatalf("missing peer report: %s", data)
 			}
 			report := payload.AnalysisMeta
+			if _, err := time.ParseDuration(report.Elapsed); err != nil {
+				test.Fatalf("invalid analysis elapsed time: %v", err)
+			}
 			if bytes.Contains(data, []byte(`"template_version":`)) || bytes.Contains(data, []byte(`"tools_version":`)) {
 				test.Fatal("combined output contains retired analysis version fields")
 			}
@@ -1015,6 +1018,7 @@ func TestAnalysisTextBrief(test *testing.T) {
 				StopReason: "none", SubmissionStatus: "accepted", ArtifactDir: "evidence/run",
 				Markdown: markdown,
 				Usage:    behaviortask.Usage{TotalTokens: 1910877, InputTokens: 1895278, OutputTokens: 15599, CacheReadTokens: 987654},
+				Elapsed:  "2m13s",
 				RetryReport: &llm.RetryReport{TotalRequests: 27, CancelledRequests: 2, Requests: []llm.RequestReport{
 					{LogicalRequestID: "request-id", TaskType: "MEMORY_COMPRESSION_TASK", Outcome: llm.OutcomeCancelled},
 				}},
@@ -1026,7 +1030,7 @@ func TestAnalysisTextBrief(test *testing.T) {
 			combined := &analysisOutput{ReviewStatus: "complete", Report: report}
 			var human bytes.Buffer
 			outputAnalysisText(&human, combined)
-			want := "\n──────── Analysis Report ────────\nComparison: aaaaaaaa -> bbbbbbbb\n\n" + display + "\nAnalysis: completed\nAnalysis tokens: ~1910877 (input: ~1895278, output: ~15599), cache(read: ~987654, write: ~0)\n"
+			want := "\n──────── Analysis Report ────────\nComparison: aaaaaaaa -> bbbbbbbb\n\n" + display + "\nAnalysis: completed\nAnalysis tokens: ~1910877 (input: ~1895278, output: ~15599), cache(read: ~987654, write: ~0), 2m13s elapsed\n"
 			if human.String() != want {
 				test.Fatalf("unexpected brief:\ngot: %q\nwant: %q", human.String(), want)
 			}
@@ -1073,28 +1077,54 @@ func TestAnalysisTextEvidence(test *testing.T) {
 	}
 }
 
-func TestAnalysisTextUsage(test *testing.T) {
+func TestAnalysisUsageAndElapsed(test *testing.T) {
 	for _, fixture := range []struct {
-		status string
-		usage  behaviortask.Usage
-		want   string
+		status                string
+		result                behaviortask.Result
+		err                   error
+		elapsed               time.Duration
+		wantElapsed, wantLine string
 	}{
-		{"partial", behaviortask.Usage{TotalTokens: 110, InputTokens: 80, OutputTokens: 25}, "Analysis tokens: ~110 (input: ~80, output: ~25)"},
-		{"failed", behaviortask.Usage{TotalTokens: 19}, "Analysis tokens: ~19"},
-		{"skipped", behaviortask.Usage{}, ""},
+		{"completed", behaviortask.Result{Analysis: &behaviortask.Analysis{}, Completed: true, StopReason: "none"}, nil,
+			0, "0s", "Analysis elapsed: 0s"},
+		{"partial", behaviortask.Result{Analysis: &behaviortask.Analysis{}, Usage: behaviortask.Usage{TotalTokens: 110, InputTokens: 80, OutputTokens: 25}}, nil,
+			132500 * time.Millisecond, "2m13s", "Analysis tokens: ~110 (input: ~80, output: ~25), 2m13s elapsed"},
+		{"failed", behaviortask.Result{Usage: behaviortask.Usage{TotalTokens: 19}}, errors.New("provider failed"),
+			35499 * time.Millisecond, "35s", "Analysis tokens: ~19, 35s elapsed"},
+		{"failed", behaviortask.Result{}, context.DeadlineExceeded,
+			3 * time.Second, "3s", "Analysis elapsed: 3s"},
+		{"skipped", behaviortask.Result{}, &gitcmd.UnsupportedViewError{},
+			100 * time.Millisecond, "0s", "Analysis elapsed: 0s"},
 	} {
 		test.Run(fixture.status, func(test *testing.T) {
-			var human bytes.Buffer
-			outputAnalysisText(&human, &analysisOutput{Report: &workflow.Report{Status: fixture.status, Usage: fixture.usage}})
-			var got string
-			for line := range strings.SplitSeq(human.String(), "\n") {
-				if strings.HasPrefix(line, "Analysis tokens:") {
-					got = line
-					break
-				}
+			report := (&analysisExecution{}).report(workflow.Outcome{
+				Analysis: fixture.result, AnalysisError: fixture.err, AnalysisElapsed: fixture.elapsed,
+			})
+			combined := &analysisOutput{Report: report, ReviewStatus: "complete"}
+			var human, machine bytes.Buffer
+			outputAnalysisText(&human, combined)
+			got := human.String()
+			if !strings.Contains(got, "\n"+fixture.wantLine+"\n") || strings.Count(got, "elapsed") != 1 {
+				test.Errorf("want %q exactly once in %q", fixture.wantLine, got)
 			}
-			if got != fixture.want {
-				test.Fatalf("got %q, want %q", got, fixture.want)
+			if fixture.result.Usage.TotalTokens == 0 && strings.Contains(got, "Analysis tokens:") {
+				test.Errorf("unexpected token summary in %q", got)
+			}
+			if err := outputJSONWithWarnings(nil, nil, 0, 0, 0, 0, 0, 0, 7*time.Second, "", nil, nil, "", nil, "", nil, false, nil, &machine, nil, nil, combined); err != nil {
+				test.Fatal(err)
+			}
+			var payload struct {
+				Summary  jsonSummary `json:"summary"`
+				Analysis struct {
+					Status  string `json:"execution_status"`
+					Elapsed string `json:"elapsed"`
+				} `json:"analysis_meta"`
+			}
+			if err := json.Unmarshal(machine.Bytes(), &payload); err != nil {
+				test.Fatal(err)
+			}
+			if payload.Summary.Elapsed != "7s" || payload.Analysis.Status != fixture.status || payload.Analysis.Elapsed != fixture.wantElapsed {
+				test.Errorf("unexpected times or status: %+v", payload)
 			}
 		})
 	}

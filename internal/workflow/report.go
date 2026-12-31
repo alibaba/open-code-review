@@ -25,6 +25,7 @@ type Report struct {
 	Warnings            []llmloop.AgentWarning      `json:"warnings"`
 	ToolFailures        []llmloop.ToolFailureDetail `json:"tool_failures"`
 	Usage               behaviortask.Usage          `json:"usage"`
+	Elapsed             string                      `json:"elapsed"`
 	Model               string                      `json:"model"`
 	SessionID           string                      `json:"session_id"`
 	ArtifactDir         string                      `json:"artifact_dir"`

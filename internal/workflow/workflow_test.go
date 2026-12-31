@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/alibaba/open-code-review/internal/behaviortask"
@@ -62,6 +63,26 @@ func TestRunIsolationAndJoin(test *testing.T) {
 			test.Fatalf("outcome: %+v", result)
 		}
 	}
+}
+
+func TestRunIndependentElapsed(test *testing.T) {
+	synctest.Test(test, func(test *testing.T) {
+		for _, durations := range []struct{ review, analysis time.Duration }{
+			{35 * time.Second, 133 * time.Second},
+			{133 * time.Second, 35 * time.Second},
+		} {
+			outcome := Run(test.Context(), func(context.Context) ([]model.LlmComment, error) {
+				<-time.After(durations.review)
+				return nil, nil
+			}, func(context.Context) (behaviortask.Result, error) {
+				<-time.After(durations.analysis)
+				return behaviortask.Result{}, nil
+			})
+			if outcome.ReviewElapsed != durations.review || outcome.AnalysisElapsed != durations.analysis {
+				test.Errorf("review/analysis elapsed = %s/%s, want %s/%s", outcome.ReviewElapsed, outcome.AnalysisElapsed, durations.review, durations.analysis)
+			}
+		}
+	})
 }
 
 func TestRunCancellation(test *testing.T) {
