@@ -333,10 +333,14 @@ func (s *ResumeState) ValidateScanOptions(scanPaths []string, scanDir string) er
 func normalizeScanDir(dir string) string {
 	dir = filepath.ToSlash(strings.TrimSpace(dir))
 	dir = strings.Trim(dir, "/")
-	if dir == "" || dir == "." {
+	if dir == "" {
 		return ""
 	}
-	return path.Clean(dir)
+	dir = path.Clean(dir)
+	if dir == "." {
+		return ""
+	}
+	return dir
 }
 
 func formatScanDir(dir string) string {

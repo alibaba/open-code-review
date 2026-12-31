@@ -112,4 +112,17 @@ func TestValidateScanOptions(t *testing.T) {
 			}
 		}
 	})
+
+	t.Run("root-equivalent scan directory spellings normalize to root", func(t *testing.T) {
+		s := &ResumeState{
+			ReviewMode: ReviewModeFullScan,
+			ScanDir:    "",
+			HasScanDir: true,
+		}
+		for _, dir := range []string{".", "./", "a/..", "pkg/sub/../.."} {
+			if err := s.ValidateScanOptions(nil, dir); err != nil {
+				t.Errorf("ValidateScanOptions(%q) = %v, want nil", dir, err)
+			}
+		}
+	})
 }
