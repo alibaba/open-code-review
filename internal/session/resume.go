@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -331,12 +332,11 @@ func (s *ResumeState) ValidateScanOptions(scanPaths []string, scanDir string) er
 // recorded relative to the session's repository root. Empty means the root.
 func normalizeScanDir(dir string) string {
 	dir = filepath.ToSlash(strings.TrimSpace(dir))
-	dir = strings.TrimPrefix(dir, "./")
 	dir = strings.Trim(dir, "/")
-	if dir == "." {
+	if dir == "" || dir == "." {
 		return ""
 	}
-	return dir
+	return path.Clean(dir)
 }
 
 func formatScanDir(dir string) string {

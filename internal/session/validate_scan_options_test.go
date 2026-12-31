@@ -99,4 +99,17 @@ func TestValidateScanOptions(t *testing.T) {
 			t.Errorf("no directory = %v, want nil", err)
 		}
 	})
+
+	t.Run("equivalent scan directory spellings normalize", func(t *testing.T) {
+		s := &ResumeState{
+			ReviewMode: ReviewModeFullScan,
+			ScanDir:    "pkg/a",
+			HasScanDir: true,
+		}
+		for _, dir := range []string{"./pkg/a/", "pkg/./a", "pkg//a", "pkg/x/../a"} {
+			if err := s.ValidateScanOptions(nil, dir); err != nil {
+				t.Errorf("ValidateScanOptions(%q) = %v, want nil", dir, err)
+			}
+		}
+	})
 }
