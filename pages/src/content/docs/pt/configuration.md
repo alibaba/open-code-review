@@ -47,44 +47,23 @@ Um `language` salvo e não vazio tem prioridade sobre `OCR_LANGUAGE`. Se nenhum 
 dois informar um idioma, os comentários da revisão saem em inglês por padrão.
 
 - GitHub Actions: defina o input da Action `language: Japanese`.
-- GitLab CI, Bitbucket Pipelines, CodeUp CI e GitFlic CI: defina a variável de CI `OCR_LANGUAGE=Japanese`. O exemplo do GitLab também a grava no arquivo de configuração, por compatibilidade com versões mais antigas da CLI.
-- Gerrit: o exemplo fixa o OCR `1.14.0`, que não lê `OCR_LANGUAGE`. Use `ocr config set language Japanese` antes da revisão.
+- GitLab CI, Bitbucket Pipelines, CodeUp CI e GitFlic CI: defina a variável de CI `OCR_LANGUAGE=Japanese`.
+- Gerrit: no [exemplo do Jenkins](https://github.com/alibaba/open-code-review/blob/main/examples/gerrit_ci/Jenkinsfile), execute `ocr config set language Japanese` antes da revisão.
 
 ## Provedores embutidos {#built-in-providers}
 
-Os provedores a seguir vêm com o OCR, com a Base URL e o protocolo
-pré-configurados. A maioria exige uma chave de API. Se `providers.<name>.api_key` não estiver definida,
-o OCR recorre à variável de ambiente correspondente. O provedor `chatgpt`
-usa, em vez disso, as credenciais do ChatGPT criadas por `ocr auth login`.
+Execute `ocr llm providers` para consultar os provedores, protocolos e URLs base da CLI instalada. A tabela também lista as variáveis de ambiente das chaves de API.
+
+Se `providers.<name>.api_key` não estiver definido, o OCR verifica a variável de ambiente correspondente. Para `chatgpt`, use `ocr auth login`.
+
+<details>
+<summary>Configurações dos provedores e variáveis de ambiente das chaves de API</summary>
 
 | Nome                  | Protocolo         | Base URL                                                             | Variável da chave de API              |
 | --------------------- | ----------------- | -------------------------------------------------------------------- | ------------------------------------- |
-| `anthropic`           | anthropic         | `https://api.anthropic.com`                                          | `ANTHROPIC_API_KEY`                   |
-| `bedrock`             | anthropic-bedrock | derivada de `aws_region`                                             | — (cadeia de credenciais da AWS)      |
-| `chatgpt`             | openai-responses  | `https://api.openai.com/v1`                                          | não se aplica (Sign in with ChatGPT)  |
-| `openai`              | openai            | `https://api.openai.com/v1`                                          | `OPENAI_API_KEY`                      |
-| `openai-responses`    | openai-responses  | `https://api.openai.com/v1`                                          | `OPENAI_RESPONSES_API_KEY`            |
-| `openrouter`          | openai            | `https://openrouter.ai/api/v1`                                       | `OPENROUTER_API_KEY`                  |
-| `gemini`              | openai            | `https://generativelanguage.googleapis.com/v1beta/openai`            | `GEMINI_API_KEY`                      |
-| `dashscope`           | openai            | `https://dashscope.aliyuncs.com/compatible-mode/v1`                  | `DASHSCOPE_API_KEY`                   |
-| `dashscope-tokenplan` | openai            | `https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1` | `DASHSCOPE_TOKENPLAN_KEY`             |
-| `qwen-cloud`          | openai            | `https://token-plan.maas.qwencloudapi.com/compatible-mode/v1`        | `QWEN_CLOUD_API_KEY`                  |
-| `volcengine`          | openai            | `https://ark.cn-beijing.volces.com/api/v3`                           | `ARK_API_KEY`                         |
-| `deepseek`            | openai            | `https://api.deepseek.com`                                           | `DEEPSEEK_API_KEY`                    |
-| `tencent-tokenhub`    | openai            | `https://tokenhub.tencentmaas.com/v1`                                | `TENCENT_TOKENHUB_API_KEY`            |
-| `hy-tokenplan`        | openai            | `https://tokenhub.tencentmaas.com/plan/v3`                           | `TENCENT_HUNYUAN_TOKENPLAN_KEY`       |
-| `iflytek`             | openai            | `https://spark-api-open.xf-yun.com/v1`                               | `SPARK_API_KEY`                       |
-| `kimi`                | openai            | `https://api.moonshot.cn/v1`                                         | `MOONSHOT_API_KEY`                    |
-| `kimi-global`         | openai            | `https://api.moonshot.ai/v1`                                         | `MOONSHOT_GLOBAL_API_KEY`             |
-| `z-ai`                | openai            | `https://open.bigmodel.cn/api/paas/v4`                               | `Z_AI_API_KEY`                        |
-| `mimo`                | openai            | `https://api.xiaomimimo.com/v1`                                      | `MIMO_API_KEY`                        |
-| `minimax`             | openai            | `https://api.minimax.io/v1`                                          | `MINIMAX_GLOBAL_API_KEY`              |
-| `minimax-cn`          | openai            | `https://api.minimaxi.com/v1`                                        | `MINIMAX_API_KEY`                     |
-| `baidu-qianfan`       | openai            | `https://qianfan.baidubce.com/v2`                                    | `QIANFAN_API_KEY`                     |
-| `siliconflow`         | openai            | `https://api.siliconflow.com/v1`                                     | `SILICONFLOW_GLOBAL_API_KEY`          |
-| `siliconflow-cn`      | openai            | `https://api.siliconflow.cn/v1`                                      | `SILICONFLOW_API_KEY`                 |
-| `novita`              | openai            | `https://api.novita.ai/openai`                                       | `NOVITA_API_KEY`                      |
-| `xai`                 | openai            | `https://api.x.ai/v1`                                                | `XAI_API_KEY`                         |
+<!-- docs:provider-rows -->
+
+</details>
 
 ## Gateways privados {#private-gateway}
 

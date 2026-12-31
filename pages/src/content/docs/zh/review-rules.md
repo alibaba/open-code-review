@@ -45,11 +45,14 @@ ocr review --preview
 | **`secret_exclude`** | 无需操作——`.env`、`id_rsa`、`.netrc` 等凭据路径永远不可审查，即使被 `include` 匹配也是如此。 |
 | **`user_exclude`** | 从你的 `exclude` 列表移除该模式。 |
 | **`unsupported_ext`** | 把扩展名加入你的 `include` 列表以绕过白名单门。 |
-| **`default_path`** | 把文件加入 `include`——那会覆盖内置测试文件排除模式。 |
-| **`provider_directory`** | 无需操作——`vendor/`、`node_modules/` 等 provider 目录永远不可审查，即使被 `include` 匹配也是如此。 |
+| **`default_path`** | 命中默认排除模式，例如测试文件或生成代码。需要审查时，将路径加入 `include`。 |
+| **`provider_directory`** | 获取 diff 时已跳过仓库根目录下的 `vendor/`、`node_modules/` 等目录，`include` 无法覆盖。 |
 | **`gitignore`** | 仓库的 `.gitignore` 匹配到了该文件，且 `include` 无法覆盖它。如果需要审查，请删除或收窄该模式。在提交和范围审查中，已跟踪的文件同样会被匹配，因此在添加该规则之前就已提交的文件仍会被排除。工作区模式审查不会对已跟踪文件的改动应用 `.gitignore`。 |
 | **`deleted`** | 无需处理——没有新内容可审查。 |
+| **`unchanged`** | 如果只是重命名文件、更改文件模式或新增空文件，就没有需要审查的改动行。 |
 | **`too_large`** | 仅 diff 本身就超过 `max_tokens` 的 80%。调高 `--max-tokens`（或已保存的 `max_tokens`），或把改动拆成更小的 commit。 |
+| **`snapshot_size_limit`** | 未跟踪文件超过 8 MiB，未被工作区快照捕获。可拆分文件，或审查包含它的提交。 |
+| **`empty`** | 无需处理——`ocr scan` 会跳过没有内容的文件，比如空的 `__init__.py`。 |
 
 ## 优先级链
 
@@ -254,15 +257,7 @@ ocr review --rule ./.review-rules-only-for-this-pr.json
 
 `**/build/**` 和 `**/bin/**` 有意不在其中：很多项目会把手写源码放在这两个目录下。
 
-同样这些噪声目录在更早的 diff 层也会被过滤，位于
-[`internal/diff/git.go`](https://github.com/alibaba/open-code-review/blob/main/internal/diff/git.go)。
-该列表按路径前缀匹配，因此只能命中**仓库根目录**下的目录：`vendor/pkg/x.go`
-根本不会进入 per-file 过滤，会被报告为 `provider_directory`；而
-`api/vendor/pkg/x.go` 会进入，并由 `default_path` 排除。只有后者可以用
-`include` 规则重新纳入审查。
-
-要**审查**一个匹配上述任一模式的文件，把它加入用户 `include` 列表——那会
-覆盖 default-path 门（如果扩展名不在内置允许列表中，也会覆盖 `unsupported_ext` 门）。
+例如，`vendor/pkg/x.go` 命中 `provider_directory`，而 `api/vendor/pkg/x.go` 命中 `default_path`。只有后者能通过 `include` 重新纳入审查。
 
 </details>
 
@@ -353,8 +348,7 @@ ocr review --rule ./.review-rules-only-for-this-pr.json
 看起来像 Objective-C（如 `#import`、`@implementation`、C 风格注释），则使用
 `objc.md` 而非 `matlab.md`。无法读取内容时回退到 `matlab.md`。
 
-> **稳定性说明。** 嗅探启发式可能在 OCR 版本之间变化。如果你需要确定性的 `.m`
-> 路由，请为 `.m` 路径设置显式的项目级规则——项目规则始终优先于系统层。
+若希望所有 `.m` 文件使用同一套规则，可在项目中为 `**/*.m` 显式指定规则。
 
 </details>
 

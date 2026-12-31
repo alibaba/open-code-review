@@ -45,11 +45,14 @@ Dosya atlamak için `exclude` kullanın. `include` bir izin listesi değildir. U
 | **`secret_exclude`** | İşlem gerekmez; `.env`, `id_rsa` ve `.netrc` gibi kimlik bilgisi dosyaları bir `include` kalıbıyla eşleşse bile incelemeye alınmaz. |
 | **`user_exclude`** | Deseni `exclude` listesinden kaldırın. |
 | **`unsupported_ext`** | İzin listesi kontrolünü aşmak için uzantıyı `include` listesine ekleyin. |
-| **`default_path`** | Yerleşik test dosyası dışlamasını aşmak için dosyayı `include` listesine ekleyin. |
-| **`provider_directory`** | İşlem gerekmez; `vendor/`, `node_modules/` gibi dizinler include ile bile incelenmez. |
+| **`default_path`** | Test veya üretilmiş kod gibi bir varsayılan dışlama kalıbı eşleşti. İncelemek için yolu `include` listesine ekleyin. |
+| **`provider_directory`** | Depo kökündeki `vendor/` ve `node_modules/` gibi dizinler diff alınırken atlanır. `include` bunu değiştiremez. |
 | **`gitignore`** | Deponun `.gitignore` dosyası bu dosyayla eşleşiyor ve bir `include` kuralı bunu geçersiz kılamaz. Dosyanın incelenmesi gerekiyorsa kalıbı kaldırın veya daraltın. Commit ve aralık incelemelerinde izlenen dosyalar da eşleşir, bu yüzden kural eklenmeden önce commit edilmiş bir dosya yine dışlanır. Çalışma alanı modunda izlenen dosyalardaki değişikliklere `.gitignore` uygulanmaz. |
 | **`deleted`** | İncelenecek yeni içerik yoktur. |
+| **`unchanged`** | Yalnızca dosyanın adı veya modu değiştiyse ya da eklenen dosya boşsa incelenecek satır yoktur. |
 | **`too_large`** | Fark tek başına `max_tokens` değerinin %80'ini aşar. `--max-tokens` veya kayıtlı `max_tokens` değerini artırın ya da değişikliği küçük commit'lere bölün. |
+| **`snapshot_size_limit`** | 8 MiB'tan büyük izlenmeyen dosya çalışma alanı anlık görüntüsüne alınmadı. Dosyayı bölün veya dosyayı içeren commit'i inceleyin. |
+| **`empty`** | İşlem gerekmez; `ocr scan`, boş bir `__init__.py` gibi içeriği olmayan dosyaları atlar. |
 
 ## Öncelik sırası {#priority-chain}
 
@@ -244,9 +247,7 @@ Yerleşik gizli dosya yolları incelenmez ([`internal/config/allowlist/default_s
 
 `**/build/**` ve `**/bin/**` özellikle dışlanmaz; projeler bu dizinlerde elle yazılmış kaynak dosyalar da bulundurur.
 
-Aynı dizinler, daha erken bir aşamada [`internal/diff/git.go`](https://github.com/alibaba/open-code-review/blob/main/internal/diff/git.go) içinde fark düzeyinde de filtrelenir. Bu liste yol önekiyle eşleşir, dolayısıyla yalnızca **depo kökündeki** dizinleri yakalar. `vendor/pkg/x.go`, dosya filtresine ulaşmadan `provider_directory` olarak bildirilir. `api/vendor/pkg/x.go` ise dosya filtresine ulaşır ve `default_path` olarak bildirilir. Yalnızca ikinci dosya `include` kuralıyla geri alınabilir.
-
-Bu kalıplardan biriyle eşleşen dosyayı **incelemek** için kullanıcı `include` listesine ekleyin; bu, varsayılan yol filtresini geçersiz kılar.
+Örneğin `vendor/pkg/x.go` için `provider_directory`, `api/vendor/pkg/x.go` için `default_path` geçerlidir. Yalnızca ikinci dosya `include` ile incelemeye alınabilir.
 
 </details>
 
@@ -335,7 +336,7 @@ Bu kalıplardan biriyle eşleşen dosyayı **incelemek** için kullanıcı `incl
 
 `.m` uzantısı MATLAB ve Objective-C tarafından paylaşılır. OCR, dosyanın boş olmayan ilk satırına bakar. Objective-C'ye benziyorsa (ör. `#import`, `@implementation` veya C biçiminde yorum) `matlab.md` yerine `objc.md` kullanılır. İçerik okunamazsa `matlab.md` kullanılır.
 
-> **Kararlılık notu:** Bu sezgisel yöntem OCR sürümleri arasında değişebilir. `.m` dosyaları için kesin bir seçim istiyorsanız proje düzeyinde açık bir kural tanımlayın; proje kuralları sistem katmanından her zaman önceliklidir.
+İçerikten bağımsız olarak `.m` dosyalarına aynı kuralı uygulamak için `**/*.m` için bir proje kuralı tanımlayın.
 
 </details>
 

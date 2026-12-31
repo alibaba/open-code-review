@@ -30,7 +30,7 @@ Her kartta **Fixed** / **Ignored** / **Clear** düğmeleri bulunur:
 
 ## İki incelemeyi karşılaştırın {#compare}
 
-Önceki çalışmayla karşılaştırmak için **Check** seçin. Aynı kapsamı karşılaştırın: kapsam verisi olmayan eski oturumlar incelenmeyen bulguları çözülmüş gösterebilir.
+Önceki çalıştırmayla karşılaştırmak için oturumun yanındaki **Check** düğmesini seçin. Kapsamları aynı tutun. Sonraki çalıştırmada kapsam kaydı yoksa yeniden incelenmemiş bulgular çözülmüş görünebilir.
 
 | Grup | Anlam |
 |---|---|

@@ -29,6 +29,7 @@ import (
 	"github.com/alibaba/open-code-review/internal/llm"
 	"github.com/alibaba/open-code-review/internal/llmloop"
 	"github.com/alibaba/open-code-review/internal/model"
+	"github.com/alibaba/open-code-review/internal/reviewplan"
 	"github.com/alibaba/open-code-review/internal/reviewtask"
 	"github.com/alibaba/open-code-review/internal/session"
 	"github.com/alibaba/open-code-review/internal/stdout"
@@ -182,6 +183,7 @@ type RuntimeConfig struct {
 
 // Agent coordinates diff-based review groups and delegates tool use to llmloop.Runner.
 type Agent struct {
+	tokenCounts     llm.TokenCounts
 	args            Args
 	diffs           []model.Diff // parsed diffs
 	totalInsertions int64
@@ -194,6 +196,7 @@ type Agent struct {
 	budgetExceeded  atomic.Bool // set when a token/tool-call budget gate stopped dispatch
 
 	fileGroups []FileGroup // semantic grouping result, stored for JSON output
+	changes    changeList
 
 	// inputResolution holds this run's frozen commit endpoints (resolved_base/
 	// head/exact_range), and repoRemoteIdentity the credential-free repository
@@ -294,6 +297,10 @@ func (a *Agent) Run(ctx context.Context) ([]model.LlmComment, error) {
 	var counts selectionCounts
 	err := a.loadDiffs(parseCtx)
 	if err == nil {
+		if len(a.diffs) > 1 || a.args.MaxTokensBudget > 0 {
+			a.tokenCounts = make(llm.TokenCounts)
+			defer func() { a.tokenCounts = nil }()
+		}
 		decisions = a.selectFiles(a.diffs)
 		kept, counts = summarizeSelection(decisions)
 		if snapshot := a.args.WorkspaceSnapshot; snapshot != nil {
@@ -346,19 +353,26 @@ func (a *Agent) Run(ctx context.Context) ([]model.LlmComment, error) {
 	}
 	a.diffs = kept
 
+	// An accepted resume can have only context left under the current selection rules.
+	a.session.RecordResumeLineage(session.NewResumeLineage(
+		a.args.Resume, a.session.SessionID, a.args.Provider, a.args.Model))
+
 	// One run-level skip signal, keyed on the selected set rather than on what
-	// the run keeps: deletions are retained for prompt context but never
-	// reviewed, so a deletion-only changeset is skipped too. The cause goes in an
-	// attribute because no event name is accurate on its own — a size-gated skip
-	// can coexist with statically filtered files — and the reasons are ordered
-	// most-actionable first.
+	// the run keeps: deletions and unchanged files are retained for prompt
+	// context but never reviewed, so a changeset of only those is skipped too.
+	// The cause goes in an attribute because no event name is accurate on its
+	// own — a size-gated skip can coexist with statically filtered files — and
+	// the reasons are ordered most-actionable first.
 	if counts.Selected == 0 {
+		a.recordResumeInfo(0, 0)
 		skipReason := "no_supported_files"
 		switch {
 		case counts.TooLarge > 0:
 			skipReason = "too_large"
 		case counts.NotCaptured > 0:
 			skipReason = string(model.ExcludeSnapshotSize)
+		case counts.Unchanged > 0:
+			skipReason = string(ExcludeUnchanged)
 		case len(kept) > 0:
 			skipReason = "deleted"
 		}
@@ -366,17 +380,15 @@ func (a *Agent) Run(ctx context.Context) ([]model.LlmComment, error) {
 			telemetry.AnyToAttr("reason", skipReason),
 			telemetry.AnyToAttr("file.count", totalChanged),
 			telemetry.AnyToAttr("too_large.count", counts.TooLarge),
-			telemetry.AnyToAttr("not_captured.count", counts.NotCaptured))
-	}
+			telemetry.AnyToAttr("not_captured.count", counts.NotCaptured),
+			telemetry.AnyToAttr("unchanged.count", counts.Unchanged))
 
-	if len(a.diffs) == 0 {
-		// no.files.changed keeps firing for the case it always covered, so existing
-		// consumers are unaffected; it stayed silent when the size gate emptied the
-		// set, which is the reading review.skipped adds.
 		if counts.NotCaptured > 0 {
 			fmt.Fprintf(stdout.Writer(), "[ocr] Workspace snapshot omitted %d oversized untracked file(s); no files selected for review.\n", counts.NotCaptured)
 		} else if counts.TooLarge > 0 {
 			fmt.Fprintf(stdout.Writer(), "[ocr] %d file(s) exceeded the token size limit; nothing left to review. Skipping review.\n", counts.TooLarge)
+		} else if len(kept) > 0 {
+			fmt.Fprintln(stdout.Writer(), "[ocr] No new content to review. Skipping review.")
 		} else {
 			fmt.Fprintln(stdout.Writer(), "[ocr] No supported files changed. Skipping review.")
 			telemetry.Event(ctx, "no.files.changed")
@@ -416,21 +428,14 @@ func (a *Agent) Run(ctx context.Context) ([]model.LlmComment, error) {
 	// projected cost against their cap). Keeps the prior text-mode output
 	// unchanged for the common unlimited path.
 	if a.args.MaxTokensBudget > 0 {
-		est := estimateDiffCost(a.diffs)
+		est := estimateDiffCost(a.tokenCounts, a.diffs)
 		fmt.Fprintf(stdout.Writer(), "[ocr] estimated cost: %s\n", est)
-		fmt.Fprintf(stdout.Writer(), "[ocr] token budget: %s (dispatch stops once exceeded)\n", humanTokens(a.args.MaxTokensBudget))
+		fmt.Fprintf(stdout.Writer(), "[ocr] token budget: %s (dispatch stops once exceeded)\n", reviewplan.HumanTokens(a.args.MaxTokensBudget))
 		if est.TotalTokens > a.args.MaxTokensBudget {
 			fmt.Fprintf(stdout.Writer(), "[ocr] WARNING: estimate (%s) exceeds token budget (%s); review will stop partway\n",
-				humanTokens(est.TotalTokens), humanTokens(a.args.MaxTokensBudget))
+				reviewplan.HumanTokens(est.TotalTokens), reviewplan.HumanTokens(a.args.MaxTokensBudget))
 		}
 	}
-
-	// Record which run this one continued, before any item is dispatched, so the
-	// lineage is on disk even if the review then fails outright. It is written
-	// once per run and only for an accepted resume — admission was already
-	// decided by the command layer, which rejects before a session exists.
-	a.session.RecordResumeLineage(session.NewResumeLineage(
-		a.args.Resume, a.session.SessionID, a.args.Provider, a.args.Model))
 
 	comments, err := a.dispatchSubtasks(ctx)
 	if len(comments) > 0 {
@@ -684,7 +689,7 @@ func (a *Agent) stopForGroupBudget(group FileGroup, groupEst int64) bool {
 	if a.budgetExceeded.CompareAndSwap(false, true) {
 		firstPath := group.Diffs[0].NewPath
 		fmt.Fprintf(stdout.Writer(), "[ocr] token budget reached (used %s + group est %s = projected %s > budget %s) — skipping group %q and remaining\n",
-			humanTokens(used), humanTokens(groupEst), humanTokens(projected), humanTokens(a.args.MaxTokensBudget), group.Label)
+			reviewplan.HumanTokens(used), reviewplan.HumanTokens(groupEst), reviewplan.HumanTokens(projected), reviewplan.HumanTokens(a.args.MaxTokensBudget), group.Label)
 		a.recordWarning("token_budget_reached", firstPath,
 			fmt.Sprintf("stopped dispatch: used %d tokens + group estimate %d = projected %d exceeds budget %d", used, groupEst, projected, a.args.MaxTokensBudget))
 	}
@@ -706,7 +711,7 @@ func (a *Agent) dispatchSubtasks(ctx context.Context) ([]model.LlmComment, error
 	}()
 
 	// Pre-dispatch pass: freeze the coverage denominator before any reuse or
-	// concurrent dispatch. Register every non-deleted planned item (reused and
+	// concurrent dispatch. Register every dispatchable item (reused and
 	// to-run alike) into the selected set, then seal it. Must run before
 	// applyResume so reused items are part of the same frozen denominator.
 	if err := a.registerCoverage(a.diffs); err != nil {
@@ -719,8 +724,13 @@ func (a *Agent) dispatchSubtasks(ctx context.Context) ([]model.LlmComment, error
 		}
 	}
 
+	defer func() { a.changes = changeList{} }()
 	groups, plan := a.reviewGroups(ctx)
 	a.fileGroups = groups
+	if a.args.MaxTokensBudget <= 0 {
+		a.tokenCounts = nil
+	}
+	a.prepareChangeList(len(groups) > 1)
 
 	var wg sync.WaitGroup
 
@@ -739,9 +749,7 @@ dispatchLoop:
 
 		var groupEst int64
 		if a.args.MaxTokensBudget > 0 {
-			for _, d := range group.Diffs {
-				groupEst += estimateDiffFileTokens(d)
-			}
+			groupEst = estimateDiffCost(a.tokenCounts, group.Diffs).TotalTokens
 			if a.stopForGroupBudget(group, groupEst) {
 				break
 			}
@@ -926,7 +934,7 @@ func (a *Agent) applyResume(diffs []model.Diff) []model.Diff {
 	toDispatch := make([]model.Diff, 0, len(diffs))
 	var reused int64
 	for _, d := range diffs {
-		if d.IsDeleted {
+		if !dispatchable(d) {
 			toDispatch = append(toDispatch, d)
 			continue
 		}
@@ -942,7 +950,7 @@ func (a *Agent) applyResume(diffs []model.Diff) []model.Diff {
 		a.reuseItem(d, item)
 		reused++
 	}
-	a.recordResume(reused, countDispatchable(toDispatch))
+	a.recordResumeInfo(reused, countDispatchable(toDispatch))
 	return toDispatch
 }
 
@@ -954,8 +962,11 @@ func (a *Agent) reuseItem(d model.Diff, item session.ResumeItem) {
 	a.markReused(d)
 }
 
-func (a *Agent) recordResume(reused, rerun int64) {
+func (a *Agent) recordResumeInfo(reused, rerun int64) {
 	resume := a.args.Resume
+	if resume == nil {
+		return
+	}
 	a.resumeInfo = &ResumeInfo{
 		ResumedFrom:   resume.SessionID,
 		ReusedFiles:   reused,
@@ -969,7 +980,7 @@ func (a *Agent) recordResume(reused, rerun int64) {
 func countDispatchable(diffs []model.Diff) int64 {
 	var n int64
 	for _, d := range diffs {
-		if !d.IsDeleted {
+		if dispatchable(d) {
 			n++
 		}
 	}
@@ -1311,19 +1322,19 @@ type subtaskStop struct {
 }
 
 // registerCoverage freezes the coverage denominator before any reuse or
-// concurrent dispatch: it registers every non-deleted diff as a selected item
-// and seals the set. Deleted files are excluded — they are never dispatched, so
-// a registered item that never received a Mark* would be swept to a bogus
-// failure at Finalize. Nil-safe (no-op without a builder). It returns the first
-// registration or seal error so the caller can flag the denominator as
-// untrustworthy.
+// concurrent dispatch: it registers every dispatchable diff as a selected item
+// and seals the set. Deleted and unchanged files are excluded — they are never
+// dispatched, so a registered item that never received a Mark* would be swept
+// to a bogus failure at Finalize. Nil-safe (no-op without a builder). It
+// returns the first registration or seal error so the caller can flag the
+// denominator as untrustworthy.
 func (a *Agent) registerCoverage(diffs []model.Diff) error {
 	b := a.session.Manifest()
 	if b == nil {
 		return nil
 	}
 	for _, d := range diffs {
-		if d.IsDeleted {
+		if !dispatchable(d) {
 			continue
 		}
 		if err := b.RegisterSelected(a.coverageItem(d)); err != nil {
@@ -1491,7 +1502,7 @@ func (a *Agent) checkPromptBudget(ctx context.Context, tokenCount int, groupKey 
 // groupHasComments reports whether any file in the group has comments.
 func (a *Agent) groupHasComments(g FileGroup) bool {
 	for _, d := range g.Diffs {
-		if len(a.args.CommentCollector.CommentsForPath(d.NewPath)) > 0 {
+		if a.args.CommentCollector.CountForPath(d.NewPath) > 0 {
 			return true
 		}
 	}
@@ -1575,7 +1586,7 @@ func (a *Agent) executeGroupSubtask(ctx context.Context, g FileGroup) (bool, *su
 	// Per-path baselines for concurrency-safe round-delta computation.
 	baseline := make(map[string]int, len(g.Diffs))
 	for _, d := range g.Diffs {
-		baseline[d.NewPath] = len(a.args.CommentCollector.CommentsForPath(d.NewPath))
+		baseline[d.NewPath] = a.args.CommentCollector.CountForPath(d.NewPath)
 	}
 
 	var (
@@ -1772,47 +1783,6 @@ func buildConcatenatedDiffs(diffs []model.Diff) string {
 		if i < len(diffs)-1 {
 			sb.WriteString("\n\n")
 		}
-	}
-	return sb.String()
-}
-
-// formatDiffEntry renders one changed file as STATUS   path (+N/-M). It is the
-// shared shape for both the grouping file list and the other-changed-files
-// block, so every prompt that enumerates files presents them identically.
-func formatDiffEntry(d model.Diff) string {
-	status := "MODIFIED"
-	switch {
-	case d.IsNew:
-		status = "ADDED"
-	case d.IsDeleted:
-		status = "DELETED"
-	case d.IsRenamed:
-		status = "RENAMED"
-	}
-	return fmt.Sprintf("%s   %s (+%d/-%d)", status, effectivePath(d), d.Insertions, d.Deletions)
-}
-
-// buildChangeFilesExceptGroup returns a formatted list of changed files excluding all group members.
-func (a *Agent) buildChangeFilesExceptGroup(groupDiffs []model.Diff) string {
-	exclude := make(map[string]bool, len(groupDiffs))
-	for _, d := range groupDiffs {
-		exclude[d.NewPath] = true
-		exclude[d.OldPath] = true
-	}
-	var sb strings.Builder
-	for _, d := range a.diffs {
-		if d.IsBinary || exclude[d.NewPath] || exclude[d.OldPath] {
-			continue
-		}
-		// Separator before the entry, conditional on something already being
-		// written, rather than after it conditional on the a.diffs index: the loop
-		// skips binaries and group members, so an index-based test emits a trailing
-		// newline whenever the final diff is one of the skipped ones. Excluding a
-		// whole group makes that the common case rather than the rare one.
-		if sb.Len() > 0 {
-			sb.WriteString("\n")
-		}
-		sb.WriteString(formatDiffEntry(d))
 	}
 	return sb.String()
 }
@@ -2172,6 +2142,10 @@ func (a *Agent) logExclusions(decisions []fileDecision) {
 			fmt.Fprintf(stdout.Writer(), "[ocr] Skipping %s — matches a built-in secret path\n", effectivePath(dec.Diff))
 		case ExcludeUserRule, ExcludeExtension, ExcludeDefaultPath:
 			fmt.Fprintf(stdout.Writer(), "[ocr] Skipping %s — filtered by path/extension rules\n", effectivePath(dec.Diff))
+		case ExcludeUnchanged:
+			// Not a path/extension filter, so it stays out of that rollup.
+			fmt.Fprintf(stdout.Writer(), "[ocr] Skipping %s — no content changes to review\n", effectivePath(dec.Diff))
+			continue
 		default:
 			continue
 		}

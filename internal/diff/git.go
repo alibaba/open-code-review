@@ -223,6 +223,15 @@ func (p *Provider) GetDiff(ctx context.Context) ([]model.Diff, error) {
 // built-in directory rules. It preserves GetDiff's filtering behavior while
 // allowing callers that report the whole Git changeset to show those exclusions.
 func (p *Provider) GetDiffSet(ctx context.Context) (DiffSet, error) {
+	return p.getDiffSet(ctx, true)
+}
+
+// PreviewDiffSet skips loading full file contents, which selection never uses.
+func (p *Provider) PreviewDiffSet(ctx context.Context) (DiffSet, error) {
+	return p.getDiffSet(ctx, false)
+}
+
+func (p *Provider) getDiffSet(ctx context.Context, withContents bool) (DiffSet, error) {
 	var combined strings.Builder
 
 	switch p.mode {
@@ -273,7 +282,7 @@ func (p *Provider) GetDiffSet(ctx context.Context) (DiffSet, error) {
 		ref = p.commit
 	}
 
-	diffs, err := ParseDiffText(ctx, combined.String(), p.repoDir, ref, p.runner)
+	diffs, err := parseDiffText(ctx, combined.String(), p.repoDir, ref, p.runner, withContents)
 	if err != nil {
 		return DiffSet{}, err
 	}
@@ -582,6 +591,14 @@ func untrackedBinaryDiff(path string) string {
 }
 
 func untrackedFilePatch(path string, content []byte) string {
+	if len(content) == 0 {
+		return fmt.Sprintf("diff --git a/%s b/%s\nnew file mode 100644\n", path, path)
+	}
+	return legacyUntrackedFilePatch(path, content)
+}
+
+// Live workspace checkpoints fingerprinted a synthetic hunk even for an empty file.
+func legacyUntrackedFilePatch(path string, content []byte) string {
 	if looksBinary(content) {
 		return untrackedBinaryDiff(path)
 	}

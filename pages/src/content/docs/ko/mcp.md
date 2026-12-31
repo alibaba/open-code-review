@@ -162,6 +162,4 @@ stdout의 `--format json` 출력을 더럽히지 않습니다.
 
 ## 함께 보기 {#see-also}
 
-- [도구](../tools/) — MCP 도구가 나란히 놓이는 내장 도구 여섯 가지.
-- [설정](../configuration/) — 설정 파일 전체와 모든 키.
-- [CLI 레퍼런스](../cli-reference/) — `ocr config`와 리뷰 플래그.
+[내장 도구](../tools/) · [모델 설정](../configuration/) · [고급 설정](../advanced-configuration/) · [CLI 레퍼런스](../cli-reference/)

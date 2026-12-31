@@ -89,7 +89,7 @@ ocr review --commit HEAD
 | `llm.request` | `llm.model`、`llm.duration_ms`、`llm.total_tokens`、`llm.status` |
 | `tool.execute.<tool-name>` | `tool.name`、`tool.duration_ms`、`tool.status` |
 | `event.review.started` | `file.count`、`review.count`、`repo.dir` |
-| `event.review.skipped` | `reason`（`too_large` / `snapshot_size_limit` / `deleted` / `no_supported_files`）、`file.count`、`too_large.count`（トークン数の上限超過）、`not_captured.count`（ワークスペースのスナップショット取得時のサイズ上限超過） |
+| `event.review.skipped` | `reason`（`too_large` / `snapshot_size_limit` / `unchanged` / `deleted` / `no_supported_files`）、`file.count`、`too_large.count`（トークン数の上限超過）、`not_captured.count`（ワークスペースのスナップショット取得時のサイズ上限超過）、`unchanged.count` |
 | `event.grouping.skipped` | `strategy`、`file.count`、`lines.changed`、`threshold.files`、`threshold.lines` |
 | `event.plan.skipped` | `group.label`、`group.file_count`、`lines.changed`、`lines.changed.max_file`、`threshold`、`threshold.group` |
 | `event.plan.failed` | `group.label`、`message` |
@@ -118,7 +118,7 @@ ocr review --commit HEAD
 
 ## コンテンツログ {#content-logging}
 
-テレメトリーにはモデル名、リポジトリパス、エラーが含まれますが、プロンプトや応答本文は含まれません。`telemetry.content_logging` と `OCR_CONTENT_LOGGING` は予約済みです。ローカルセッションにはコードが含まれ得ます。 [セッションビューア](../viewer/)
+テレメトリにはモデル名、リポジトリのパス、エラーが含まれますが、プロンプトや応答の本文は含まれません。ローカルのセッションファイルにはソースコードが含まれることがあります。 [セッションビューア](../viewer/)
 
 > 生の HTTP ログは別設定で既定は無効です。`OCR_RAW_LOGGING=1` はヘッダーをマスクしますが、再試行を含む要求と応答の本文をそのまま保存します。アクセスを制限し、調査後は変数を解除してください。
 

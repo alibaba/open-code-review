@@ -65,7 +65,8 @@ const languageContentCache = new Map<Language, Promise<LocalizedDocs>>();
 export function loadLanguageContent(language: Language): Promise<LocalizedDocs> {
   const cached = languageContentCache.get(language);
   if (cached) return cached;
-  const pending = languageLoaders[language]().then(mod => mod.default);
+  const pending = Promise.all([languageLoaders[language](), import('./providers')])
+    .then(([mod, { expandProviderRows }]) => expandProviderRows(mod.default, language));
   languageContentCache.set(language, pending);
   pending.catch(() => languageContentCache.delete(language));
   return pending;

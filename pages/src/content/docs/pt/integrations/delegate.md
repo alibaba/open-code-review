@@ -14,9 +14,6 @@ A CLI `ocr` precisa estar instalada:
 which ocr || npm install -g @alibaba-group/open-code-review
 ```
 
-Nenhuma configuração de LLM (`ocr config set …` ou variáveis de ambiente) é
-necessária: o modo de delegação nunca chama um LLM do lado do OCR.
-
 ## Instale a skill / o comando {#install-the-skill-command}
 
 ### Qualquer agente: skill {#any-agent-skill}
@@ -51,14 +48,12 @@ curl -o .claude/commands/delegate-review.md \
 
 ## Fluxo {#workflow}
 
+O agente seleciona os arquivos com `ocr delegate preview`, obtém as regras com `ocr delegate rule` e lê os diffs com Git. O relatório lista os achados e os arquivos ignorados.
+
 <details>
 <summary>ocr delegate preview / ocr delegate rule</summary>
 
 ### Passo 1: prévia, para definir o que revisar {#step-1-preview-determine-what-to-review}
-
-```bash
-ocr delegate preview [--from <ref> [--to <ref>]] [--commit <hash>] [--exclude <patterns>]
-```
 
 Saída:
 
@@ -165,5 +160,7 @@ Os dois subcomandos aceitam `--from main` como atalho para `--from main --to HEA
 | `--exclude <patterns>` | Padrões de exclusão separados por vírgula |
 | `-b, --background <text>` | Contexto de negócio |
 | `-B, --background-file <path>` | Contexto de negócio a partir de um arquivo Markdown (tem prioridade sobre `-b`) |
+| `-f, --format <format>` | Formato de saída: `text` (padrão) ou `json`. Use `json` em scripts. |
+| `--max-git-procs <n>` | Máximo de processos Git em paralelo (padrão: 16). |
 
 [Agentes de código](../integrations/coding-agents/) · [FAQ](../faq/)

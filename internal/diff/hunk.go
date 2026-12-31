@@ -35,6 +35,12 @@ type Hunk struct {
 
 var hunkHeaderRe = regexp.MustCompile(`^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@`)
 
+// IsHeaderOnly requires a Git file header: missing or non-Git text is not
+// evidence that a file has no content changes.
+func IsHeaderOnly(patch string) bool {
+	return strings.HasPrefix(patch, "diff --git ") && !strings.Contains(patch, "\n@@")
+}
+
 func hunkHeader(line string) (Hunk, bool) {
 	if !strings.HasPrefix(line, "@@ ") {
 		return Hunk{}, false
@@ -74,11 +80,8 @@ func ParseHunks(rawDiffText string) []Hunk {
 
 	for _, line := range lines {
 		if header, ok := hunkHeader(line); ok {
-			// Flush previous hunk
-			if current != nil {
-				hunks = append(hunks, *current)
-			}
-			current = &header
+			hunks = append(hunks, header)
+			current = &hunks[len(hunks)-1]
 			continue
 		}
 
@@ -115,11 +118,6 @@ func ParseHunks(rawDiffText string) []Hunk {
 				Content: content,
 			})
 		}
-	}
-
-	// Flush last hunk
-	if current != nil {
-		hunks = append(hunks, *current)
 	}
 
 	return hunks

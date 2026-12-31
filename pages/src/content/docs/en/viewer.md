@@ -49,7 +49,7 @@ read-only:
 
 ## Compare two reviews {#compare}
 
-Select **Check** next to a session to compare it with the previous run. Compare the same scope: older sessions without coverage records may show unreviewed findings as resolved.
+Select **Check** next to a session to compare it with the previous run. Compare the same scope. If the later run has no coverage record, findings that were not rechecked may appear as resolved.
 
 | Bucket | Meaning |
 |---|---|

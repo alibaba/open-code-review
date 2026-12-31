@@ -2,6 +2,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const docsRoot = path.join(__dirname, 'src/content/docs/en');
+const providerCatalog = path.join(docsRoot, '../generated/providers.json');
 
 function englishDocFiles() {
   return fs.readdirSync(docsRoot, { recursive: true })
@@ -10,6 +11,11 @@ function englishDocFiles() {
 
 function readEnglishDocIdentifiers() {
   const identifiers = new Set();
+  for (const { name, protocol, baseUrl, envVar } of JSON.parse(fs.readFileSync(providerCatalog, 'utf8'))) {
+    for (const [word] of [name, protocol, baseUrl, envVar].join(' ').matchAll(/[a-zA-Z0-9_]+/g)) {
+      if (/[Ii]/.test(word)) identifiers.add(word.toLowerCase());
+    }
+  }
   for (const file of englishDocFiles()) {
     const markdown = fs.readFileSync(file, 'utf8');
     const title = markdown.match(/^title: (.+)$/m)?.[1] ?? '';
@@ -29,4 +35,4 @@ function readEnglishDocIdentifiers() {
   return [...identifiers].sort();
 }
 
-module.exports = { docsRoot, englishDocFiles, readEnglishDocIdentifiers };
+module.exports = { docsRoot, providerCatalog, englishDocFiles, readEnglishDocIdentifiers };

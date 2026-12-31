@@ -124,6 +124,41 @@ func TestBudgetGate_StopsBeforeExceeding(t *testing.T) {
 	}
 }
 
+func TestBudgetGate_SkipsEmptyFileBeforeLookAhead(t *testing.T) {
+	repo := initTestRepo(t)
+	item := model.ScanItem{Path: "main.go", Content: "package main\n", LineCount: 1}
+	// The empty file sorts first and would pass the gate with a zero estimate.
+	writeFile(t, repo, "empty.go", nil)
+	writeFile(t, repo, item.Path, []byte(item.Content))
+	gitCommit(t, repo, "init")
+
+	client := &fakeBudgetClient{perCallTokens: 10}
+	noPlan := func(model.ScanItem) bool { return false }
+	a := NewAgent(Args{
+		RepoDir:         repo,
+		Template:        budgetTestTemplate(),
+		LLMClient:       client,
+		MainToolDefs:    []llm.ToolDef{{Type: "function", Function: llm.FunctionDef{Name: "task_done"}}},
+		MaxTokensBudget: estimateFile(nil, item, noPlan).TotalTokens - 1,
+		SkipPlan:        true,
+		SkipDedup:       true,
+		SkipSummary:     true,
+	})
+	if _, err := a.Run(t.Context()); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if calls := atomic.LoadInt64(&client.calls); calls != 0 {
+		t.Errorf("model called %d time(s), want 0", calls)
+	}
+	if !a.BudgetExceeded() {
+		t.Error("expected the budget to stop dispatch before main.go")
+	}
+	warnings := a.Warnings()
+	if len(warnings) != 1 || warnings[0].Type != "token_budget_reached" || warnings[0].File != item.Path {
+		t.Errorf("warnings = %+v, want token_budget_reached for %s", warnings, item.Path)
+	}
+}
+
 func TestBudgetGate_PlanThreshold(t *testing.T) {
 	for _, testCase := range []struct {
 		name           string
@@ -147,7 +182,7 @@ func TestBudgetGate_PlanThreshold(t *testing.T) {
 				Content:   "package fixture\n" + strings.Repeat("var _ = 1\n", testCase.lineCount-1),
 				LineCount: testCase.lineCount,
 			}
-			budget := estimateFileTokens(item, func(model.ScanItem) bool { return testCase.includePlan })
+			budget := estimateFile(nil, item, func(model.ScanItem) bool { return testCase.includePlan }).TotalTokens
 			client := &fakeBudgetClient{}
 			agent := NewAgent(Args{
 				MainToolDefs:    []llm.ToolDef{{Type: "function", Function: llm.FunctionDef{Name: "task_done"}}},

@@ -31,7 +31,7 @@ func (a *Agent) groupPlanDigest(plan *session.ReviewGroupPlan) string {
 func (a *Agent) reviewGroups(ctx context.Context) ([]FileGroup, *session.ReviewGroupPlan) {
 	var files []model.Diff
 	for _, d := range a.diffs {
-		if !d.IsDeleted {
+		if dispatchable(d) {
 			files = append(files, d)
 		}
 	}
@@ -45,13 +45,15 @@ func (a *Agent) reviewGroups(ctx context.Context) ([]FileGroup, *session.ReviewG
 		}
 		// A missing or incompatible partition costs a full review. Never ask
 		// the grouper to infer the original boundaries from a smaller input.
-		a.recordResume(0, int64(len(files)))
+		a.recordResumeInfo(0, int64(len(files)))
 	}
 
+	a.prepareChangeList(len(files) > maxFilesPerGroup)
 	result := groupDiffs(ctx, files, a.args.LLMClient, a.args.Model,
 		a.args.Template, llmloop.PromptTokenLimit(a.args.Template.MaxTokens),
 		&groupingSessionOpts{session: a.session, provider: a.args.Provider, model: a.args.Model,
-			promptFits: func(files []model.Diff) bool { return ctx.Err() != nil || a.groupPromptFits(files) },
+			tokenCounts: a.tokenCounts,
+			promptFits:  func(files []model.Diff) bool { return ctx.Err() != nil || a.groupPromptFits(files) },
 		})
 	if result.usage != nil {
 		a.runner.RecordUsage(result.usage)
@@ -81,7 +83,7 @@ func (a *Agent) restoreGroups(ctx context.Context, files []model.Diff, plan *ses
 	// in the session or asking the model to choose new owners.
 	var analysis *groupingAnalysis
 	if !plan.Independent && len(plan.Groups) > 1 {
-		analysis = analyzeGrouping(ctx, files, llmloop.PromptTokenLimit(a.args.Template.MaxTokens))
+		analysis = analyzeGrouping(ctx, files, llmloop.PromptTokenLimit(a.args.Template.MaxTokens), a.tokenCounts)
 		if analysis == nil || ctx.Err() != nil {
 			return nil
 		}
@@ -134,7 +136,7 @@ func (a *Agent) retryGroups(files []model.Diff, groups []FileGroup, plan session
 			}
 		}
 	}
-	a.recordResume(reused, int64(len(files))-reused)
+	a.recordResumeInfo(reused, int64(len(files))-reused)
 	return pending
 }
 

@@ -32,7 +32,8 @@ func TestBuildGroupingIndex(t *testing.T) {
 		"[0] ADDED   internal/auth/handler.go (+10/-0)\n" +
 		"[1] MODIFIED   internal/auth/handler_test.go (+5/-2)\n" +
 		"[2] RENAMED   cmd/app/main.go (+2/-1)\n" +
-		"[3] DELETED   docs/old notes.md (+0/-7)\n\n" +
+		"[3] DELETED   docs/old notes.md (+0/-7)\n" +
+		"[4] RENAMED   old/run script.sh -> bin/run script.sh (+2/-1) [mode: 100644 -> 100755]\n\n" +
 		"Respond with a JSON array"
 	msgs := []any{
 		map[string]any{"role": "system", "content": "You are a file grouping assistant."},
@@ -44,6 +45,7 @@ func TestBuildGroupingIndex(t *testing.T) {
 		1: "internal/auth/handler_test.go",
 		2: "cmd/app/main.go",
 		3: "docs/old notes.md",
+		4: "old/run script.sh -> bin/run script.sh",
 	}
 	if len(index) != len(want) {
 		t.Fatalf("got %d entries, want %d: %v", len(index), len(want), index)
@@ -115,7 +117,7 @@ func TestParseGroupingGroups(t *testing.T) {
 
 func TestGroupingToolSession(t *testing.T) {
 	view, err := readSession(strings.NewReader(`
-{"type":"llm_request","filePath":"__grouping__","taskType":"grouping_task","messages":[{"role":"user","content":"[0] MODIFIED   a.go (+1/-1)\n[1] ADDED   b.go (+2/-0)\n"}]}
+{"type":"llm_request","filePath":"__grouping__","taskType":"grouping_task","messages":[{"role":"user","content":"[0] MODIFIED   run.sh (+1/-1) [mode: 100755 -> 100644]\n[1] MODIFIED   build.sh (+0/-0) [mode: 100644 -> 100755]\n"}]}
 {"type":"llm_response","filePath":"__grouping__","taskType":"grouping_task","tool_calls":[{"name":"submit_review_groups","arguments":"{\"groups\":[{\"label\":\"pair\",\"files\":[1,0]}]}"}]}
 `), "grouping")
 	if err != nil {
@@ -123,7 +125,8 @@ func TestGroupingToolSession(t *testing.T) {
 	}
 	card := view.SessionTasks[0].Tasks[GroupingTask][0]
 	groups := groupingView(card)
-	if !card.ToolCalls[0].Ok || len(groups) != 1 || groups[0].Label != "pair" || len(groups[0].Files) != 2 || groups[0].Files[0].Path != "b.go" {
+	if !card.ToolCalls[0].Ok || len(groups) != 1 || groups[0].Label != "pair" || len(groups[0].Files) != 2 ||
+		groups[0].Files[0].Path != "build.sh" || groups[0].Files[1].Path != "run.sh" {
 		t.Fatalf("tool calls = %+v, groups = %+v", card.ToolCalls, groups)
 	}
 	card.ToolCalls[0].Arguments = "invalid"

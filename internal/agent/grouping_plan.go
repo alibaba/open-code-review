@@ -11,6 +11,7 @@ import (
 	"github.com/alibaba/open-code-review/internal/config/template"
 	"github.com/alibaba/open-code-review/internal/llm"
 	"github.com/alibaba/open-code-review/internal/model"
+	"github.com/alibaba/open-code-review/internal/reviewplan"
 )
 
 type indexGroup struct {
@@ -29,7 +30,7 @@ type groupingAnalysis struct {
 	independentGroups bool
 }
 
-func analyzeGrouping(ctx context.Context, files []model.Diff, limit int) *groupingAnalysis {
+func analyzeGrouping(ctx context.Context, files []model.Diff, limit int, counts llm.TokenCounts) *groupingAnalysis {
 	a := &groupingAnalysis{files: files, limit: limit}
 	for _, file := range files {
 		if ctx.Err() != nil {
@@ -37,7 +38,7 @@ func analyzeGrouping(ctx context.Context, files []model.Diff, limit int) *groupi
 		}
 		info := profile(file.NewPath)
 		if limit > 0 {
-			info.tokens = llm.CountTokens(file.Diff)
+			info.tokens = counts.Count(file.Diff)
 		}
 		a.profiles = append(a.profiles, info)
 	}
@@ -63,7 +64,7 @@ func (a *groupingAnalysis) singletons() partition {
 }
 
 func fitsGroup(count, tokens, limit int) bool {
-	return count <= maxFilesPerGroup && (limit <= 0 || tokens+promptOverheadTokens <= limit)
+	return count <= maxFilesPerGroup && (limit <= 0 || tokens+reviewplan.PromptOverheadTokens <= limit)
 }
 
 func (p partition) join(i, j, limit int, fits func([]int) bool) {

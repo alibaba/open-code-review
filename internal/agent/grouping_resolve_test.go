@@ -42,7 +42,7 @@ func TestChangedContractEvidence(t *testing.T) {
 		{NewPath: "other.ts", Diff: "@@ -0,0 +1 @@\n+PrivateExample()"},
 		{NewPath: "data.yaml", Diff: "@@ -0,0 +1 @@\n+key: captureTask(id)"},
 	}
-	a := analyzeGrouping(t.Context(), files, 10000)
+	a := analyzeGrouping(t.Context(), files, 10000, nil)
 	if len(a.edges) != 1 || a.edges[0].kind != contractAffinity || a.edges[0].filePair != pair(0, 1) {
 		t.Fatalf("contract edges = %+v", a.edges)
 	}
@@ -50,7 +50,7 @@ func TestChangedContractEvidence(t *testing.T) {
 		t.Fatalf("lost local contract: %+v", got)
 	}
 	files[2].Diff = files[1].Diff
-	if got := analyzeGrouping(t.Context(), files, 10000); len(got.edges) != 0 {
+	if got := analyzeGrouping(t.Context(), files, 10000, nil); len(got.edges) != 0 {
 		t.Fatalf("ambiguous definition: %+v", got.edges)
 	}
 }
@@ -61,7 +61,7 @@ func TestBidirectionalContractHints(t *testing.T) {
 		{NewPath: "two.go", Diff: "@@ -0,0 +1 @@\n+func SecondCall() { FirstCall() }"},
 	}
 	for range 30 {
-		h := analyzeGrouping(t.Context(), files, 0).hints()
+		h := analyzeGrouping(t.Context(), files, 0, nil).hints()
 		if len(h) == 0 || h[0] != "- [0] shares a possible definition/call link with [1]" {
 			t.Fatalf("unstable direction: %v", h)
 		}
@@ -92,7 +92,7 @@ func TestGroupingContractScope(test *testing.T) {
 				}
 				files = append(files, model.Diff{NewPath: sample.extra, Diff: declaration})
 			}
-			plan := analyzeGrouping(test.Context(), files, 10000)
+			plan := analyzeGrouping(test.Context(), files, 10000, nil)
 			groups := plan.resolve(nil, 200)
 			if slices.Equal(groups[0].Indices, []int{0, 1}) != sample.linked || (plan.relatedContext([]int{1}) != "") != sample.linked {
 				test.Fatalf("groups=%v edges=%v, want link=%t", groups, plan.edges, sample.linked)
@@ -116,7 +116,7 @@ func TestRelatedContextBudget(t *testing.T) {
 		{NewPath: "b.h", Diff: "+int example();"},
 		{NewPath: "c.h", Diff: "+int third();"},
 	}
-	plan := analyzeGrouping(t.Context(), files, 10000)
+	plan := analyzeGrouping(t.Context(), files, 10000, nil)
 	text := plan.relatedContext([]int{0})
 	if !strings.Contains(text, "a.h") || strings.Contains(text, " big") || !strings.Contains(text, "example()") || strings.Contains(text, "third()") || llm.CountTokens(text) > maxRelatedTokens {
 		t.Fatalf("unexpected context: %s", text)
@@ -183,7 +183,7 @@ func TestGroupingCompleteSuggestionsThroughFileLimit(t *testing.T) {
 func TestGroupingEveryFiveFileGraph(t *testing.T) {
 	// Exhaust all graphs on five vertices, including overlapping cliques and disconnected tasks.
 	files := []model.Diff{{NewPath: "a"}, {NewPath: "b"}, {NewPath: "c"}, {NewPath: "d"}, {NewPath: "e"}}
-	a := analyzeGrouping(t.Context(), files, 0)
+	a := analyzeGrouping(t.Context(), files, 0, nil)
 	var pairs []filePair
 	for i := range files {
 		for j := i + 1; j < len(files); j++ {
@@ -235,7 +235,7 @@ func TestGroupingContractWithMultipleConsumers(t *testing.T) {
 		{NewPath: "first.go", Diff: "@@ -0,0 +1 @@\n+ReadRecord(1)"},
 		{NewPath: "second.go", Diff: "@@ -0,0 +1 @@\n+ReadRecord(2)"},
 	}
-	a := analyzeGrouping(t.Context(), files, 10000)
+	a := analyzeGrouping(t.Context(), files, 10000, nil)
 	local := a.validate(a.resolve(nil, 0))
 	if len(local) != 2 || fileGroupKey(local[0].Diffs) != "first.go,service.go" || !strings.Contains(local[1].related, "service.go") {
 		t.Fatalf("joined independent consumers: %v", local)
@@ -245,7 +245,7 @@ func TestGroupingContractWithMultipleConsumers(t *testing.T) {
 		t.Fatalf("ignored a supported consumer relationship: %v", confirmed)
 	}
 	files[0], files[2] = files[2], files[0]
-	b := analyzeGrouping(t.Context(), files, 10000)
+	b := analyzeGrouping(t.Context(), files, 10000, nil)
 	reversed := b.validate(b.resolve(nil, 0))
 	if len(reversed) != 2 || fileGroupKey(reversed[1].Diffs) != "first.go,service.go" {
 		t.Fatalf("file order changed the preferred link: %v", reversed)
@@ -255,7 +255,7 @@ func TestGroupingContractWithMultipleConsumers(t *testing.T) {
 func TestGroupingWeakNamesCannotEstablishOwnership(t *testing.T) {
 	const patch = "@@ -0,0 +1 @@\n+EmitLog(SharedKey, SharedLevel, SharedChannel, SharedTarget)"
 	files := []model.Diff{{NewPath: "one.go", Diff: patch}, {NewPath: "two.go", Diff: patch}}
-	a := analyzeGrouping(t.Context(), files, 10000)
+	a := analyzeGrouping(t.Context(), files, 10000, nil)
 	if len(a.edges) != 1 || len(a.resolve(nil, 0)) != 2 || a.relatedContext([]int{0}) != "" {
 		t.Fatal("a common utility is not a direct dependency")
 	}
@@ -264,13 +264,13 @@ func TestGroupingWeakNamesCannotEstablishOwnership(t *testing.T) {
 func TestGroupingStandalonePolicy(t *testing.T) {
 	files := []model.Diff{{NewPath: "left.go", Insertions: 100}, {NewPath: "right.go", Deletions: 100}}
 	vote := []indexGroup{{"combined", []int{0, 1}}}
-	a := analyzeGrouping(t.Context(), files, 0)
+	a := analyzeGrouping(t.Context(), files, 0, nil)
 	if len(a.resolve(vote, 100)) != 2 || len(a.resolve(vote, 101)) != 1 || len(a.resolve(vote, 0)) != 1 {
 		t.Fatal("ignored the configured standalone threshold")
 	}
 	files[0].Diff = "@@ -0,0 +1 @@\n+func ReadData() {}"
 	files[1].Diff = "@@ -0,0 +1 @@\n+ReadData()"
-	if len(analyzeGrouping(t.Context(), files, 0).resolve(vote, 100)) != 1 {
+	if len(analyzeGrouping(t.Context(), files, 0, nil).resolve(vote, 100)) != 1 {
 		t.Fatal("churn split a direct dependency")
 	}
 }
@@ -290,7 +290,7 @@ func TestGroupingMalformedVoteDoesNotEraseValidVotes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := analyzeGrouping(t.Context(), files, 0).resolve(votes, 0)
+	got := analyzeGrouping(t.Context(), files, 0, nil).resolve(votes, 0)
 	if len(got) != len(files)-1 || got[0].Label != "related" || !slices.Equal(got[0].Indices, []int{0, 10}) {
 		t.Fatalf("invalid suggestion affected other tasks: %v", got)
 	}

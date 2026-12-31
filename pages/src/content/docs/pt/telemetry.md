@@ -89,7 +89,7 @@ Use `ocr.llm.tokens_used` por modelo para consumo, `ocr.review.duration_seconds`
 | `llm.request` | `llm.model`, `llm.duration_ms`, `llm.total_tokens`, `llm.status` |
 | `tool.execute.<tool-name>` | `tool.name`, `tool.duration_ms`, `tool.status` |
 | `event.review.started` | `file.count`, `review.count`, `repo.dir` |
-| `event.review.skipped` | `reason` (`too_large` / `snapshot_size_limit` / `deleted` / `no_supported_files`), `file.count`, `too_large.count` (limite de tokens), `not_captured.count` (limite de tamanho na captura do workspace) |
+| `event.review.skipped` | `reason` (`too_large` / `snapshot_size_limit` / `unchanged` / `deleted` / `no_supported_files`), `file.count`, `too_large.count` (limite de tokens), `not_captured.count` (limite de tamanho na captura do workspace), `unchanged.count` |
 | `event.grouping.skipped` | `strategy`, `file.count`, `lines.changed`, `threshold.files`, `threshold.lines` |
 | `event.plan.skipped` | `group.label`, `group.file_count`, `lines.changed`, `lines.changed.max_file`, `threshold`, `threshold.group` |
 | `event.plan.failed` | `group.label`, `message` |
@@ -118,7 +118,7 @@ Use `ocr.llm.tokens_used` por modelo para consumo, `ocr.review.duration_seconds`
 
 ## Registro de conteúdo {#content-logging}
 
-A telemetria inclui nomes de modelos, caminhos e erros, mas não o conteúdo dos prompts e respostas. `telemetry.content_logging` e `OCR_CONTENT_LOGGING` são reservados. Sessões locais podem conter código. [Visualizador de sessões](../viewer/)
+A telemetria inclui nomes de modelos, caminhos de repositórios e erros, mas não o conteúdo dos prompts ou das respostas. Os arquivos de sessão locais podem conter código-fonte. [Visualizador de sessões](../viewer/)
 
 > O registro HTTP bruto é separado e vem desativado. `OCR_RAW_LOGGING=1` mascara cabeçalhos, mas salva o conteúdo integral das requisições e respostas, inclusive nas tentativas. Restrinja o acesso e remova a variável após a depuração.
 

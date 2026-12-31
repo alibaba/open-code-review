@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { normalizePath } from 'vite';
 import react from '@vitejs/plugin-react';
 import { benchmarkRoot, benchmarkEditionIds, readBenchmarkSummary } from './benchmark-editions.cjs';
-import { englishDocFiles, readEnglishDocIdentifiers } from './english-doc-identifiers.cjs';
+import { englishDocFiles, providerCatalog, readEnglishDocIdentifiers } from './english-doc-identifiers.cjs';
 
 export default defineConfig({
   define: {
@@ -22,7 +22,7 @@ export default defineConfig({
       configResolved(config) {
         const englishContent = fileURLToPath(new URL('./src/content/docs/en.ts', import.meta.url));
         const benchmarks = benchmarkEditionIds().map(id => `${benchmarkRoot}/${id}.json`);
-        config.configFileDependencies.push(...[englishContent, ...englishDocFiles(), ...benchmarks].map(normalizePath));
+        config.configFileDependencies.push(...[englishContent, ...englishDocFiles(), providerCatalog, ...benchmarks].map(normalizePath));
       },
       transform(code, id) {
         if (id.endsWith('.md')) {

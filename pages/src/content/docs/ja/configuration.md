@@ -45,44 +45,23 @@ ocr config set language Japanese
 保存した `language` が空でなければ、`OCR_LANGUAGE` より優先されます。どちらにも言語の指定がない場合、レビューコメントは英語になります。
 
 - GitHub Actions：Action の入力に `language: Japanese` を指定します。
-- GitLab CI、Bitbucket Pipelines、CodeUp CI、GitFlic CI：CI 変数に `OCR_LANGUAGE=Japanese` を設定します。GitLab の例では、旧バージョンの CLI との互換性を保つため、この値を設定ファイルにも書き込みます。
-- Gerrit：サンプルが使用する OCR `1.14.0` は `OCR_LANGUAGE` を読み取りません。レビューの前に `ocr config set language Japanese` を実行してください。
+- GitLab CI、Bitbucket Pipelines、CodeUp CI、GitFlic CI：CI 変数に `OCR_LANGUAGE=Japanese` を設定します。
+- Gerrit：[Jenkins の例](https://github.com/alibaba/open-code-review/blob/main/examples/gerrit_ci/Jenkinsfile)ではレビューの前に `ocr config set language Japanese` を実行します。
 
 ## 組み込み provider
 
-以下の provider が OCR に同梱されており、Base URL とプロトコルがプリセット
-されています。多くは API key が必要です。`providers.<name>.api_key` が未設定の
-場合は対応する環境変数を使用します。`chatgpt` は代わりに `ocr auth login` で
-作成した ChatGPT 認証情報を使用します。
+`ocr llm providers` を実行すると、インストール済みの CLI が対応するプロバイダー、プロトコル、ベース URL を確認できます。表には API キーの環境変数も示します。
+
+`providers.<name>.api_key` が未設定の場合、OCR は対応する環境変数を確認します。`chatgpt` では `ocr auth login` を使います。
+
+<details>
+<summary>プロバイダーの設定と API キーの環境変数</summary>
 
 | 名称                  | プロトコル        | Base URL                                                             | API key 環境変数                 |
 | --------------------- | ----------------- | -------------------------------------------------------------------- | -------------------------------- |
-| `anthropic`           | anthropic         | `https://api.anthropic.com`                                          | `ANTHROPIC_API_KEY`              |
-| `bedrock`             | anthropic-bedrock | `aws_region` から決定                                                | —（AWS 認証情報チェーン）        |
-| `chatgpt`             | openai-responses  | `https://api.openai.com/v1`                                          | 該当なし（Sign in with ChatGPT） |
-| `openai`              | openai            | `https://api.openai.com/v1`                                          | `OPENAI_API_KEY`                 |
-| `openai-responses`    | openai-responses  | `https://api.openai.com/v1`                                          | `OPENAI_RESPONSES_API_KEY`       |
-| `openrouter`          | openai            | `https://openrouter.ai/api/v1`                                       | `OPENROUTER_API_KEY`             |
-| `gemini`              | openai            | `https://generativelanguage.googleapis.com/v1beta/openai`            | `GEMINI_API_KEY`                 |
-| `dashscope`           | openai            | `https://dashscope.aliyuncs.com/compatible-mode/v1`                  | `DASHSCOPE_API_KEY`              |
-| `dashscope-tokenplan` | openai            | `https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1` | `DASHSCOPE_TOKENPLAN_KEY`        |
-| `qwen-cloud`          | openai            | `https://token-plan.maas.qwencloudapi.com/compatible-mode/v1`        | `QWEN_CLOUD_API_KEY`             |
-| `volcengine`          | openai            | `https://ark.cn-beijing.volces.com/api/v3`                           | `ARK_API_KEY`                    |
-| `deepseek`            | openai            | `https://api.deepseek.com`                                           | `DEEPSEEK_API_KEY`               |
-| `tencent-tokenhub`    | openai            | `https://tokenhub.tencentmaas.com/v1`                                | `TENCENT_TOKENHUB_API_KEY`       |
-| `hy-tokenplan`        | openai            | `https://tokenhub.tencentmaas.com/plan/v3`                           | `TENCENT_HUNYUAN_TOKENPLAN_KEY`  |
-| `iflytek`             | openai            | `https://spark-api-open.xf-yun.com/v1`                               | `SPARK_API_KEY`                  |
-| `kimi`                | openai            | `https://api.moonshot.cn/v1`                                         | `MOONSHOT_API_KEY`               |
-| `kimi-global`         | openai            | `https://api.moonshot.ai/v1`                                         | `MOONSHOT_GLOBAL_API_KEY`        |
-| `z-ai`                | openai            | `https://open.bigmodel.cn/api/paas/v4`                               | `Z_AI_API_KEY`                   |
-| `mimo`                | openai            | `https://api.xiaomimimo.com/v1`                                      | `MIMO_API_KEY`                   |
-| `minimax`             | openai            | `https://api.minimax.io/v1`                                          | `MINIMAX_GLOBAL_API_KEY`         |
-| `minimax-cn`          | openai            | `https://api.minimaxi.com/v1`                                        | `MINIMAX_API_KEY`                |
-| `baidu-qianfan`       | openai            | `https://qianfan.baidubce.com/v2`                                    | `QIANFAN_API_KEY`                |
-| `siliconflow`         | openai            | `https://api.siliconflow.com/v1`                                     | `SILICONFLOW_GLOBAL_API_KEY`     |
-| `siliconflow-cn`      | openai            | `https://api.siliconflow.cn/v1`                                      | `SILICONFLOW_API_KEY`            |
-| `novita`              | openai            | `https://api.novita.ai/openai`                                       | `NOVITA_API_KEY`                 |
-| `xai`                 | openai            | `https://api.x.ai/v1`                                                | `XAI_API_KEY`                    |
+<!-- docs:provider-rows -->
+
+</details>
 
 ## プライベートゲートウェイ {#private-gateway}
 

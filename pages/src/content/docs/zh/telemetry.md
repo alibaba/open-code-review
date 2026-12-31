@@ -91,7 +91,7 @@ ocr review --commit HEAD
 | `llm.request` | `llm.model`、`llm.duration_ms`、`llm.total_tokens`、`llm.status` |
 | `tool.execute.<tool-name>` | `tool.name`、`tool.duration_ms`、`tool.status` |
 | `event.review.started` | `file.count`、`review.count`、`repo.dir` |
-| `event.review.skipped` | `reason`（`too_large` / `snapshot_size_limit` / `deleted` / `no_supported_files`）、`file.count`、`too_large.count`（超过 token 上限）、`not_captured.count`（超过工作区快照捕获大小上限） |
+| `event.review.skipped` | `reason`（`too_large` / `snapshot_size_limit` / `unchanged` / `deleted` / `no_supported_files`）、`file.count`、`too_large.count`（超过 token 上限）、`not_captured.count`（超过工作区快照捕获大小上限）、`unchanged.count` |
 | `event.grouping.skipped` | `strategy`、`file.count`、`lines.changed`、`threshold.files`、`threshold.lines` |
 | `event.plan.skipped` | `group.label`、`group.file_count`、`lines.changed`、`lines.changed.max_file`、`threshold`、`threshold.group` |
 | `event.plan.failed` | `group.label`、`message` |
@@ -120,7 +120,7 @@ ocr review --commit HEAD
 
 ## 数据与隐私 {#content-logging}
 
-遥测包含模型名、仓库路径和错误等运行信息，不附带提示词和响应正文。`telemetry.content_logging` 和 `OCR_CONTENT_LOGGING` 是保留项。本地会话文件可能包含源码。 [会话查看器](../viewer/)
+遥测包含模型名、仓库路径和错误等运行信息，不包含提示词和响应正文。本地会话文件可能包含源码。 [会话查看器](../viewer/)
 
 > 原始 HTTP 日志独立于遥测，默认关闭。启用 `OCR_RAW_LOGGING=1` 后，敏感请求头和响应头会脱敏，但请求和响应正文原样保存，包括重试。请限制文件访问，排错后取消该变量。
 

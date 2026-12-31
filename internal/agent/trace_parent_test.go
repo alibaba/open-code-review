@@ -115,23 +115,98 @@ func TestSkippedTelemetrySeparatesSnapshotAndTokenLimits(t *testing.T) {
 	if err := os.Truncate(path, model.MaxUntrackedFileBytes+1); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.WriteFile(filepath.Join(repo, "empty.go"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := New(capturedArgs(t, Args{RepoDir: repo})).Run(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	for _, span := range recorder.Ended() {
-		if span.Name() != "event.review.skipped" {
-			continue
-		}
-		values := map[string]string{}
-		for _, attr := range span.Attributes() {
-			values[string(attr.Key)] = attr.Value.Emit()
-		}
-		if values["reason"] != string(model.ExcludeSnapshotSize) || values["too_large.count"] != "0" || values["not_captured.count"] != "1" {
-			t.Fatalf("unexpected skip attributes: %v", values)
-		}
-		return
+	values := skippedReviewAttributes(t, recorder)
+	if values["reason"] != string(model.ExcludeSnapshotSize) || values["too_large.count"] != "0" ||
+		values["not_captured.count"] != "1" || values["unchanged.count"] != "1" {
+		t.Fatalf("unexpected skip attributes: %v", values)
 	}
-	t.Fatal("missing review.skipped event")
+}
+
+func skippedReviewAttributes(t *testing.T, recorder *tracetest.SpanRecorder) map[string]string {
+	t.Helper()
+	var values map[string]string
+	for _, span := range recorder.Ended() {
+		switch span.Name() {
+		case "event.review.started", "event.no.files.changed":
+			t.Errorf("unexpected %s", span.Name())
+		case "event.review.skipped":
+			if values != nil {
+				t.Fatal("duplicate review.skipped event")
+			}
+			values = make(map[string]string)
+			for _, attr := range span.Attributes() {
+				values[string(attr.Key)] = attr.Value.Emit()
+			}
+		}
+	}
+	if values == nil {
+		t.Fatal("missing review.skipped event")
+	}
+	return values
+}
+
+func TestContextOnlyReviewSkipsWithoutStarting(t *testing.T) {
+	for _, tc := range []struct {
+		reason    ExcludeReason
+		files     int
+		unchanged string
+	}{
+		{ExcludeUnchanged, 3, "3"},
+		{ExcludeDeleted, 1, "0"},
+	} {
+		t.Run(string(tc.reason), func(t *testing.T) {
+			recorder := setupRecordingTelemetry(t)
+			repo := initPreviewRepo(t)
+			if tc.reason == ExcludeDeleted {
+				gitIn(t, repo, "rm", "gone.go")
+			} else {
+				commitIn(t, repo, "run.sh", "echo hi\n", "add script")
+				gitIn(t, repo, "mv", "gone.go", "moved.go")
+				gitIn(t, repo, "update-index", "--chmod=+x", "run.sh")
+				if err := os.WriteFile(filepath.Join(repo, "empty.go"), nil, 0600); err != nil {
+					t.Fatal(err)
+				}
+				gitIn(t, repo, "add", "empty.go")
+			}
+			gitIn(t, repo, "commit", "-m", "context only")
+			spy := &promptSpy{}
+			args := Args{
+				RepoDir: repo, Commit: "HEAD", LLMClient: spy,
+				Template: budgetAgentTestTemplate(), MaxTokensBudget: 100000,
+			}
+			if tc.reason == ExcludeUnchanged {
+				// Older sessions could select files that now serve only as context.
+				args.Resume = &session.ResumeState{SessionID: "parent", Manifest: &session.RunManifest{RunID: "parent"}}
+			}
+			a := New(args)
+			if _, err := a.Run(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			m := a.RunManifest()
+			if m == nil || m.TerminalState != session.StateSkipped || len(m.Coverage.Selected) != 0 || len(m.Coverage.Excluded) != tc.files {
+				t.Fatalf("expected a skipped manifest with %d exclusions: %+v", tc.files, m)
+			}
+			if len(spy.prompts) != 0 || len(a.Diffs()) != tc.files || estimateDiffCost(nil, a.Diffs()).TotalTokens != 0 {
+				t.Fatalf("expected context only, got %d requests for %+v", len(spy.prompts), a.Diffs())
+			}
+			if args.Resume != nil {
+				info := a.ResumeInfo()
+				if info == nil || info.ResumedFrom != args.Resume.SessionID || info.ReusedFiles != 0 || info.RerunFiles != 0 {
+					t.Errorf("unexpected resume counts: %+v", info)
+				}
+			}
+			values := skippedReviewAttributes(t, recorder)
+			if values["reason"] != string(tc.reason) || values["unchanged.count"] != tc.unchanged {
+				t.Errorf("unexpected skip attributes: %v", values)
+			}
+		})
+	}
 }
 
 func newTraceParentAgent(t *testing.T, client llm.LLMClient) *Agent {

@@ -2,6 +2,9 @@
 // Copyright 2026 alibaba/open-code-review Contributors
 
 import { describe, it, expect } from 'vitest';
+import { marked } from 'marked';
+import { providerLabels } from '../../i18n/providerLabels';
+import providers from './generated/providers.json';
 import {
   getDocContent,
   getDocTitle,
@@ -11,7 +14,7 @@ import {
   searchDocs,
 } from './index';
 import { splitQuickStart } from './quickstart';
-import { adjacentDocs } from './navigation';
+import { adjacentDocs, docOrder } from './navigation';
 import type { LoadedDocContent } from './index';
 import type { DocSlug, LocalizedDocs } from './types';
 
@@ -46,6 +49,31 @@ const EXPECTED_SLUG_ORDER: readonly DocSlug[] = [
 ];
 
 describe('docs directory', () => {
+  it.each([...LANGUAGES, 'vi'] as const)('renders and searches the shared provider table in %s', async language => {
+    const docs = await loadLanguageContent(language);
+    const english = isPartialLocale(language) ? await loadLanguageContent('en') : undefined;
+    const loaded = { language, docs, english };
+    const content = getDocContent('configuration', loaded);
+    expect(content).not.toContain('<!-- docs:provider-rows -->');
+    if (language === 'vi') expect(docs.configuration).toBeUndefined();
+
+    const page = document.createElement('div');
+    page.innerHTML = marked.parse(content, { async: false });
+    const rows = [...page.querySelectorAll<HTMLTableRowElement>('details table tbody tr')];
+    expect(rows.map(row => row.cells[0].textContent)).toEqual(providers.map(p => p.name));
+    const labels = providerLabels[language === 'vi' ? 'en' : language];
+    const cells = (name: string) => rows.find(row => row.cells[0].textContent === name)!.cells;
+    expect(cells('bedrock')[2].textContent).toBe(labels.region.replace(/`/g, ''));
+    expect(cells('bedrock')[3].textContent).toBe(labels.credentials);
+    expect(cells('chatgpt')[3].textContent).toBe(labels.signIn);
+    expect(cells('mistral')[3].textContent).toBe('MISTRAL_API_KEY');
+
+    for (const query of ['mistral', 'Z_AI_CODING_API_KEY', 'z_ai_coding_api_key']) {
+      expect(searchDocs(query, loaded).some(hit => hit.slug === 'configuration')).toBe(true);
+    }
+    expect(searchDocs('docs:provider-rows', loaded)).toEqual([]);
+  });
+
   it.each([...LANGUAGES, 'vi'] as const)('serves quick start and agent setup for %s', async language => {
     const docs = await loadLanguageContent(language);
     const english = isPartialLocale(language) ? await loadLanguageContent('en') : undefined;
@@ -63,6 +91,16 @@ describe('docs directory', () => {
     expect(panels?.cli).toContain('ocr review --preview');
     expect(searchDocs('npx skills add', loaded)[0]).toMatchObject({ slug: 'quickstart' });
     expect(searchDocs('ocr review --preview', loaded)[0]).toMatchObject({ slug: 'quickstart', mode: 'cli' });
+  });
+
+  it('gives each page a unique navigation entry', () => {
+    expect(new Set(docOrder).size).toBe(docOrder.length);
+  });
+
+  it.each(LANGUAGES)('defines each quick start panel exactly once and in order in %s', async language => {
+    const docs = await loadLanguageContent(language);
+    const body = getDocContent('quickstart', { language, docs });
+    expect(body.match(/<!-- (?:agent|cli) -->/g)).toEqual(['<!-- agent -->', '<!-- cli -->']);
   });
 
   it('follows the guide without paging into setup, integrations or contributor material', () => {
