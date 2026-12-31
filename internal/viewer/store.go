@@ -16,6 +16,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -115,7 +116,22 @@ type SessionSummary struct {
 
 // ListSessions returns lightweight summaries for all sessions in a repo subdir.
 func ListSessions(root, encodedRepo string) ([]SessionSummary, error) {
+	return listSessions(root, encodedRepo, true)
+}
+
+func listSessions(root, encodedRepo string, indexed bool) ([]SessionSummary, error) {
 	repoDir := filepath.Join(root, encodedRepo)
+	// Load before enumerating journals so a stale directory listing cannot
+	// prune entries published by another reader after the scan began.
+	var buffer *bufio.Reader
+	var cache *session.SummaryIndex[SessionSummary]
+	if indexed {
+		// A listing parses journals serially. Reuse one JSONL buffer.
+		buffer = bufio.NewReaderSize(nil, 64<<10)
+		cache = session.ViewerIndex(repoDir, func(r io.Reader, id string, s *SessionSummary) (bool, error) {
+			return readListingSummary(r, id, s, buffer)
+		}, func(s *SessionSummary, running, aborted bool) { s.Running, s.Aborted = running, aborted })
+	}
 	entries, err := os.ReadDir(repoDir)
 	if err != nil {
 		return nil, fmt.Errorf("read repo dir: %w", err)
@@ -126,13 +142,28 @@ func ListSessions(root, encodedRepo string) ([]SessionSummary, error) {
 		if !strings.HasSuffix(e.Name(), ".jsonl") {
 			continue
 		}
-		s, err := peekSession(filepath.Join(repoDir, e.Name()))
-		if err != nil {
-			continue // skip unreadable files
+		sessionID := strings.TrimSuffix(e.Name(), ".jsonl")
+		path := filepath.Join(repoDir, e.Name())
+		var s SessionSummary
+		// Avoid sampling and snapshot writes for cheap, small journals.
+		if cache != nil && largeJournal(e) {
+			row, readErr := cache.Lookup(path, sessionID)
+			if readErr != nil {
+				continue
+			}
+			s = *row
+		} else {
+			s, err = peekSessionBuffered(path, buffer)
+			if err != nil {
+				continue // skip unreadable files
+			}
 		}
 		summaries = append(summaries, s)
 	}
 
+	if cache != nil {
+		cache.Save(repoDir)
+	}
 	// Timestamp alone is not a total order: two sessions can share one
 	// (same second, or both zero for an aborted run before its first
 	// timestamped record). sessions.html pairs row i with row i+1 as
@@ -148,22 +179,43 @@ func ListSessions(root, encodedRepo string) ([]SessionSummary, error) {
 	return summaries, nil
 }
 
+func largeJournal(e os.DirEntry) bool {
+	info, err := e.Info()
+	return err == nil && info.Size() >= 64<<10
+}
+
 // peekSession checks record IDs without building the full conversation.
 func peekSession(path string) (SessionSummary, error) {
-	summary := SessionSummary{SessionID: strings.TrimSuffix(filepath.Base(path), ".jsonl"), Aborted: true}
+	return peekSessionBuffered(path, nil)
+}
+
+func peekSessionBuffered(path string, buffer *bufio.Reader) (SessionSummary, error) {
+	var summary SessionSummary
 	var err error
 	summary.Running, summary.Aborted, err = session.ReadWithLiveness(path, func(reader io.Reader) (bool, error) {
-		readErr := peekRecords(reader, &summary)
-		return !summary.Aborted, readErr
+		id := strings.TrimSuffix(filepath.Base(path), ".jsonl")
+		return readListingSummary(reader, id, &summary, buffer)
 	})
 	return summary, err
 }
 
+func readListingSummary(r io.Reader, id string, s *SessionSummary, buffer *bufio.Reader) (bool, error) {
+	*s = SessionSummary{SessionID: id, Aborted: true}
+	if buffer != nil {
+		buffer.Reset(r)
+		r = buffer
+	}
+	err := peekRecords(r, s)
+	return !s.Aborted, err
+}
+
 func peekRecords(reader io.Reader, summary *SessionSummary) error {
-	var lastLine []byte
+	var endLine []byte
 	err := readSessionRecords(reader, summary.SessionID, func(line []byte, header recordHeader) {
-		lastLine = line
+		endLine = nil
 		switch header.Type {
+		case "session_end":
+			endLine = line
 		case "session_start":
 			var rec map[string]any
 			if json.Unmarshal(line, &rec) == nil {
@@ -179,9 +231,9 @@ func peekRecords(reader io.Reader, summary *SessionSummary) error {
 	if err != nil {
 		return err
 	}
-	if len(lastLine) > 0 {
+	if endLine != nil {
 		var rec map[string]any
-		if json.Unmarshal(lastLine, &rec) == nil && rec["type"] == "session_end" {
+		if json.Unmarshal(endLine, &rec) == nil {
 			applySessionEnd(summary, rec)
 		}
 	}
@@ -204,7 +256,11 @@ func readSessionRecords(reader io.Reader, sessionID string, visit func([]byte, r
 		if header.SessionID != "" && header.SessionID != sessionID {
 			return fmt.Errorf("%w: %s", session.ErrSessionNotFound, sessionID)
 		}
-		if err == nil && visit != nil {
+		// A malformed tail after session_end must prevent caching the journal.
+		if err != nil {
+			header = recordHeader{}
+		}
+		if visit != nil {
 			visit(line, header)
 		}
 		return nil
@@ -347,11 +403,9 @@ type GroupingGroupView struct {
 
 // groupingFileListRe matches one line of the numbered file list buildFileList
 // emits into the grouping request, e.g. "[0] MODIFIED   internal/x.go (+12/-3)".
-// It couples the viewer to buildFileList's "[%d] " prefix + formatDiffEntry's
-// "STATUS   path (+N/-M)" shape (internal/agent/grouping.go, agent/agent.go);
-// TestBuildGroupingIndex guards that coupling. The trailing "(+N/-M)" anchors
-// the path capture so a path with spaces still resolves.
-var groupingFileListRe = regexp.MustCompile(`(?m)^\[(\d+)\][ \t]+\S+[ \t]+(.+?)[ \t]+\(\+\d+/-\d+\)[ \t]*\r?$`)
+// Anchor the path at the line counts, not the end of the line: paths may
+// contain spaces and formatDiffEntry may append a mode change.
+var groupingFileListRe = regexp.MustCompile(`(?m)^\[(\d+)\][ \t]+\S+[ \t]+(.+?)[ \t]+\(\+\d+/-\d+\)(?: \[mode: [0-7]{6} -> [0-7]{6}\])?[ \t]*\r?$`)
 
 // buildGroupingIndex scans the grouping request messages for the numbered file
 // list and returns an index→path map. reqMessages is the raw JSONL value
@@ -510,8 +564,30 @@ func readSession(reader io.Reader, sessionID string) (*ViewSession, error) {
 	vs.Summary.Aborted = true
 	fileIndex := make(map[string]*FileGroup)
 	markOccurrences := make(map[string]int)
+	type requestKey struct {
+		file string
+		task TaskType
+		no   int
+	}
+	pending := make(map[requestKey]*TaskCard)
+	// A later numbered result can displace a provisional legacy match.
+	legacy := make(map[*TaskCard][]*TaskCard)
+	matchLegacy := func(key requestKey, cards []*TaskCard) *TaskCard {
+		for i, card := range slices.Backward(cards) {
+			key.no = card.RequestNo
+			if _, matched := legacy[card]; !matched && pending[key] == card {
+				// Only earlier requests can take this result if it is displaced.
+				legacy[card] = cards[:i]
+				return card
+			}
+		}
+		return nil
+	}
 
 	readErr := readSessionRecords(reader, sessionID, func(line []byte, header recordHeader) {
+		if header.Type == "" {
+			return
+		}
 		if header.Type == "llm_request" {
 			card := &TaskCard{TaskType: header.TaskType, RequestNo: header.RequestNo}
 			if header.TaskType == GroupingTask {
@@ -528,6 +604,7 @@ func readSession(reader io.Reader, sessionID string) (*ViewSession, error) {
 			}
 			group.Tasks[header.TaskType] = append(group.Tasks[header.TaskType], card)
 			vs.requests = append(vs.requests, card)
+			pending[requestKey{header.FilePath, header.TaskType, header.RequestNo}] = card
 			return
 		}
 		var rec map[string]any
@@ -538,94 +615,77 @@ func readSession(reader io.Reader, sessionID string) (*ViewSession, error) {
 		case "session_start":
 			applySessionStart(&vs.Summary, rec)
 
-		case "llm_response":
-			fp, _ := rec["filePath"].(string)
-			content, _ := rec["content"].(string)
-			reasoning, _ := rec["reasoning_content"].(string)
-			durationMs := int64(0)
-			if d, ok := rec["duration_ms"].(float64); ok {
-				durationMs = int64(d)
+		case "llm_response", "llm_error":
+			errText, _ := rec["error"].(string)
+			if header.Type == "llm_error" && strings.TrimSpace(errText) == "" {
+				return
 			}
-			model, _ := rec["model"].(string)
-			errStr, _ := rec["error"].(string)
-
-			promptTok := 0
-			completionTok := 0
-			cacheReadTok := 0
-			cacheWriteTok := 0
+			key := requestKey{header.FilePath, header.TaskType, header.RequestNo}
+			card := pending[key]
+			if _, numbered := rec["request_no"]; !numbered {
+				group := fileIndex[key.file]
+				if group == nil {
+					return
+				}
+				card = matchLegacy(key, group.Tasks[key.task])
+				if card == nil {
+					return
+				}
+			} else {
+				if key.no <= 0 || card == nil {
+					return
+				}
+				delete(pending, key)
+				if earlier, matched := legacy[card]; matched {
+					delete(legacy, card)
+					if prev := matchLegacy(key, earlier); prev != nil {
+						no, messages := prev.RequestNo, prev.RequestMessages
+						*prev = *card
+						prev.RequestNo, prev.RequestMessages = no, messages
+					}
+					*card = TaskCard{TaskType: card.TaskType, RequestNo: card.RequestNo, RequestMessages: card.RequestMessages}
+				}
+			}
+			card.Error = errText
+			if d, ok := rec["duration_ms"].(float64); ok {
+				card.DurationMs = int64(d)
+			}
+			if header.Type == "llm_error" {
+				return
+			}
+			card.ResponseContent, _ = rec["content"].(string)
+			card.ReasoningContent, _ = rec["reasoning_content"].(string)
+			card.Model, _ = rec["model"].(string)
 			if usage, ok := rec["usage"].(map[string]any); ok {
 				if v, ok := usage["prompt_tokens"].(float64); ok {
-					promptTok = int(v)
+					card.PromptTokens = int(v)
 				}
 				if v, ok := usage["completion_tokens"].(float64); ok {
-					completionTok = int(v)
+					card.CompletionTokens = int(v)
 				}
 				if v, ok := usage["cache_read_tokens"].(float64); ok {
-					cacheReadTok = int(v)
+					card.CacheReadTokens = int(v)
 				}
 				if v, ok := usage["cache_write_tokens"].(float64); ok {
-					cacheWriteTok = int(v)
+					card.CacheWriteTokens = int(v)
 				}
 			}
 
-			tt, _ := rec["taskType"].(string)
-			fg := fileIndex[fp]
-			if fg != nil {
-				cards := fg.Tasks[TaskType(tt)]
-				if len(cards) > 0 && cards[len(cards)-1].ResponseContent == "" {
-					card := cards[len(cards)-1]
-					card.ResponseContent = content
-					card.ReasoningContent = reasoning
-					card.DurationMs = durationMs
-					card.Model = model
-					card.Error = errStr
-					card.PromptTokens = promptTok
-					card.CompletionTokens = completionTok
-					card.CacheReadTokens = cacheReadTok
-					card.CacheWriteTokens = cacheWriteTok
-				}
-			}
-
-			// Also attach tool_calls to the same card
-			if tcs, ok := rec["tool_calls"].([]any); ok && fg != nil {
-				tt, _ := rec["taskType"].(string)
-				cards := fg.Tasks[TaskType(tt)]
-				if len(cards) > 0 {
-					card := cards[len(cards)-1]
-					for _, tc := range tcs {
-						if tm, ok := tc.(map[string]any); ok {
-							name, _ := tm["name"].(string)
-							args, _ := tm["arguments"].(string)
-							info := ToolCallInfo{Name: name, Arguments: args}
-							if name == "task_done" {
-								info.Ok = taskDoneSucceeded(args)
-							} else if card.TaskType == GroupingTask && name == "submit_review_groups" {
-								info.Ok = true
-							} else if name == "report_incorrect_comments" || name == "approve_all_comments" {
-								info.Ok = true
-							}
-							card.ToolCalls = append(card.ToolCalls, info)
+			if tcs, ok := rec["tool_calls"].([]any); ok {
+				for _, tc := range tcs {
+					if tm, ok := tc.(map[string]any); ok {
+						name, _ := tm["name"].(string)
+						args, _ := tm["arguments"].(string)
+						info := ToolCallInfo{Name: name, Arguments: args}
+						if name == "task_done" {
+							info.Ok = taskDoneSucceeded(args)
+						} else if card.TaskType == GroupingTask && name == "submit_review_groups" {
+							info.Ok = true
+						} else if name == "report_incorrect_comments" || name == "approve_all_comments" {
+							info.Ok = true
 						}
+						card.ToolCalls = append(card.ToolCalls, info)
 					}
-				}
-			}
-
-		case "llm_error":
-			fp, _ := rec["filePath"].(string)
-			tt, _ := rec["taskType"].(string)
-			errStr, _ := rec["error"].(string)
-			durationMs := int64(0)
-			if d, ok := rec["duration_ms"].(float64); ok {
-				durationMs = int64(d)
-			}
-
-			fg := fileIndex[fp]
-			if fg != nil {
-				cards := fg.Tasks[TaskType(tt)]
-				if len(cards) > 0 && cards[len(cards)-1].Error == "" {
-					card := cards[len(cards)-1]
-					card.Error = errStr
-					card.DurationMs = durationMs
 				}
 			}
 

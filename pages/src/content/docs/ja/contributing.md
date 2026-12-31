@@ -1,277 +1,61 @@
 ---
-title: コントリビュート
-sidebar:
-  order: 13
+title: 貢献する
 ---
 
-OCR は Apache-2.0 ライセンスのオープンソースプロジェクトです。バグ報告、ドキュメント修正、
-コード貢献を歓迎します。本ページはクイックリファレンスです。正式版は
-[`CONTRIBUTING.md`](https://github.com/alibaba/open-code-review/blob/main/CONTRIBUTING.md) にあります。
+小さな変更から始め、ローカルで確認してから `main` にプルリクエストを送ります。詳しい規約は [CONTRIBUTING.md](https://github.com/alibaba/open-code-review/blob/main/docs/i18n/CONTRIBUTING.ja-JP.md) を参照してください。
 
-## 貢献の方法
+## 参加方法 {#ways-to-contribute}
 
-Go を書かなくても貢献できます。
+| 目的 | 参照先 |
+|---|---|
+| 再現手順を添えて不具合を報告する | [Issues](https://github.com/alibaba/open-code-review/issues/new/choose) |
+| 実装前に機能を提案する | [Discussions](https://github.com/alibaba/open-code-review/discussions/categories/ideas) |
+| 初めての課題を探す | [good first issue](https://github.com/alibaba/open-code-review/labels/good%20first%20issue) |
+| レビューの流れを追う | [アーキテクチャ](../architecture/) · [組み込みツール](../tools/) |
+| 組み込みルールのパターンを追加する | [system_rules.json](https://github.com/alibaba/open-code-review/blob/main/internal/config/rules/system_rules.json) · [rule_docs](https://github.com/alibaba/open-code-review/tree/main/internal/config/rules/rule_docs) |
+| 組み込みツールを実装する | [tools.json](https://github.com/alibaba/open-code-review/blob/main/internal/config/toolsconfig/tools.json) · [Go](https://github.com/alibaba/open-code-review/tree/main/internal/tool) · [タスクテンプレート](https://github.com/alibaba/open-code-review/tree/main/internal/config/template) |
 
-- **バグ報告**——再現手順を添えて
-  [GitHub issue](https://github.com/alibaba/open-code-review/issues/new/choose) を作成してください。
-- **機能リクエスト**——
-  [Discussions](https://github.com/alibaba/open-code-review/discussions/categories/ideas)
-  に投稿するか、feature-request issue を作成してください。
-- **ドキュメント**——誤字、不足している例、リンク切れ——これらの PR は通常、最も早くマージされます。
-- **他の PR のレビュー**——メンテナー以外からのコメントは、レビュアーの負担軽減に役立ちます。
-- **コード**——バグ修正、パフォーマンス改善、新機能。
+## ローカル開発 {#local-development}
 
-## ローカル開発環境のセットアップ
-
-### 前提条件
-
-- [Go ≥ 1.26.10](https://go.dev/dl/)
-- [Git](https://git-scm.com/)
-- [Make](https://www.gnu.org/software/make/)
-
-### ソースコードの取得
+[Go 1.26.10 以上](https://go.dev/dl/)、Git、Make をインストールし、[リポジトリをフォーク](https://github.com/alibaba/open-code-review/fork)します。`YOUR_USERNAME` は GitHub のユーザー名に置き換えてください。
 
 ```bash
-# GitHub で Fork し、次に:
-git clone https://github.com/<your-username>/open-code-review.git
+git clone https://github.com/YOUR_USERNAME/open-code-review.git
 cd open-code-review
 git remote add upstream https://github.com/alibaba/open-code-review.git
-
-make build       # dist/opencodereview を書き出す（Windows では dist/opencodereview.exe）
-make test        # LC_ALL=C go test -v -race -count=1 ./...
+git switch -c docs/clarify-setup
+make build
+./dist/opencodereview review --commit HEAD --preview
 ```
 
-> `upstream` remote は読み取り専用です。`origin`（あなたの fork）にプッシュし、そこから PR を出してください。
+プレビューではモデルを呼び出さずに、直近のコミットのレビュー対象を確認できます。Windows では `dist\opencodereview.exe` を使います。
 
-### ローカルビルドの実行
-
-```bash
-./dist/opencodereview review --preview        # macOS / Linux
-.\dist\opencodereview.exe review --preview   # Windows (PowerShell / cmd)
-```
-
-便宜のため、`dist/opencodereview` を指すシンボリックリンクを `~/bin/ocr-dev` に置いておくと、
-任意のリポジトリで `ocr-dev` を呼び出せます。
-
-### Make target
-
-| Target | 作用 |
+| コマンド | 用途 |
 |---|---|
-| `make build` | 現在のプラットフォーム向けにビルド → `dist/opencodereview`（Windows では `dist/opencodereview.exe`）。 |
-| `make build-darwin-amd64` | macOS Intel 向けのクロスコンパイル。 |
-| `make build-darwin-arm64` | macOS Apple Silicon 向けのクロスコンパイル。 |
-| `make build-linux-amd64` | Linux x86_64 向けのクロスコンパイル。 |
-| `make build-linux-arm64` | Linux ARM64 向けのクロスコンパイル。 |
-| `make build-windows-amd64` | Windows x86_64 向けのクロスコンパイル。 |
-| `make build-windows-arm64` | Windows ARM64 向けのクロスコンパイル。 |
-| `make build-all` | 6 つすべてのクロスコンパイルバイナリ（linux/darwin/windows × amd64/arm64）。 |
-| `make sha256sum` | ビルド成果物の `sha256sum.txt` を生成。 |
-| `make dist` | `clean → build-all → sha256sum`。CI が実行する内容。 |
-| `make test` | race 検出を有効にしてテストを実行。 |
-| `make clean` | `dist/` を削除。 |
+| `make build` | CLI を `dist/` にビルド |
+| `make check` | 整形と静的チェック |
+| `make test` | データ競合を検出しながら Go テストを実行 |
+| `make coverage` | カバレッジが 90% 以上か確認 |
 
-## ブランチとコミットの規約
+サイトの開発には `pages/` で `npm install`、`npm run dev` の順に実行します。VS Code と IntelliJ IDEA のプラグインは `extensions/` にあります。
 
-### ブランチのプレフィックス
+## ドキュメントの執筆 {#writing-guides}
 
-| プレフィックス | 用途 |
-|---|---|
-| `feat/` | 新機能 |
-| `fix/` | バグ修正 |
-| `docs/` | ドキュメントのみ |
-| `refactor/` | 挙動を変えないリファクタリング |
-| `test/` | テストのみの変更 |
-| `chore/` | ビルド / CI / ツール |
+- 読者の目的、実行できる例、期待する結果を最初に示します。
+- 現在の OCR の使い方を説明します。互換性のない変更や移行手順はリリースノートにまとめ、現在の操作やデータの安全性に関わる場合のみ本文でも注意を促します。
+- `pages/src/content/docs/` の全言語版と参照元のリンクを更新し、`pages/` で `npm test` を実行してリンク切れを確認します。
 
-```bash
-git checkout main
-git pull upstream main
-git checkout -b feat/anthropic-streaming
-```
+## AI を利用した開発 {#ai-assisted-development}
 
-### コミットメッセージ
+- **最初の Issue または PR で AI の利用を明示**し、ツールとモデル名を記載します。コミットに AI をクレジットしないでください。
+- 各行を理解し、レビュー依頼前に生成されたコードと文章をすべて自分で確認します。AI に修正を繰り返させないでください。
+- メンテナーへの回答は自分で考え、AI の利用は翻訳や推敲に限ります。
 
-[Conventional Commits](https://www.conventionalcommits.org/) フォーマット:
+この要件を満たせない場合は Issue または PR を閉じてください。
 
-```
-<type>(<scope>): <short summary>
+## PR の提出 {#pull-request}
 
-[optional body explaining the why]
-```
-
-例:
-
-```
-feat(viewer): add session search
-fix(llm): handle timeout errors in Anthropic API calls
-docs(readme): clarify endpoint resolution priority
-refactor(viewer): extract task-card rendering into helper
-```
-
-**PR タイトル**も同じフォーマットを使うと、生成される changelog に整然と表示されます。
-
-`PR Commit Policy` は、PR タイトルと本文を含むすべてのコミットメッセージを、
-大文字・小文字を区別せずに検査します。`[skip ci]`、`[ci skip]`、`[no ci]`、
-`[skip actions]`、`[actions skip]`、または `skip-checks: true` / `skip-checks:true`
-だけの行を含めないでください。
-
-検査に失敗した場合は、PR タイトルを編集するか、自分の作業ブランチで該当するコミットメッセージを書き換えてください。
-これらの指示を含まないコミットを追加しても、過去のコミットの違反は解消されません。
-PR の説明ではこれらの指示について議論でき、検査の対象にはなりません。
-
-## プロジェクト構成
-
-```
-open-code-review/
-├── acp/                       # CLI 向けの独立した ACP（Agent Client Protocol）アダプター
-├── cmd/opencodereview/        # CLI エントリーポイント——引数解析、ディスパッチ
-├── docs/                      # 各言語の README と貢献ガイド
-├── imgs/                      # README 用の画像とロゴ
-├── internal/
-│   ├── agent/                 # レビューエージェントのロジック、サブエージェントのディスパッチ
-│   ├── chatgptauth/           # ChatGPT OAuth と認証情報の管理
-│   ├── config/                # テンプレート、ルール、ホワイトリスト、埋め込み JSON
-│   ├── delegate/              # LLM を呼び出さないレビュー仕様の生成
-│   ├── diff/                  # Git diff の解析
-│   ├── gitcmd/                # Git サブプロセスランナー
-│   ├── llm/                   # LLM クライアントとエンドポイント解決
-│   ├── llmloop/               # Review と Scan で共有する LLM ツール呼び出しループ
-│   ├── mcp/                   # MCP クライアントとツールアダプター
-│   ├── model/                 # データ構造（LlmComment、Diff……）
-│   ├── pathutil/              # パスユーティリティ
-│   ├── release/               # リリース成果物の命名整合性チェック
-│   ├── scan/                  # ファイル全体のコードレビュー
-│   ├── session/               # JSONL セッションライター
-│   ├── stdout/                # ミュート可能な stdout writer
-│   ├── suggestdiff/           # 提案 diff のレンダリング
-│   ├── telemetry/             # OpenTelemetry の設定 + ヘルパー
-│   ├── tool/                  # ツールレジストリ + provider の実装
-│   └── viewer/                # レビューセッションを閲覧する埋め込み HTTP UI
-├── pages/                     # 公式サイトのランディングページとドキュメント（独立した React app）
-├── plugins/                   # コーディングエージェントとの連携（Claude Code、Codex、OpenCode など）
-├── extensions/                # VS Code と IntelliJ IDEA の拡張、共有フロントエンド
-├── examples/                  # CI レシピ（GitHub Actions、GitLab CI）
-├── skills/                    # レビューと委譲のスキル定義
-├── scripts/                   # インストール、公開、リポジトリチェック用スクリプト
-├── npm/                       # 各プラットフォーム向け optional dependency パッケージ
-└── bin/                       # NPM wrapper（Node）
-```
-
-ほとんどの貢献は `internal/agent/`、`internal/tool/`、`internal/llm/` に触れます。
-`cmd/opencodereview/` の CLI レイヤーは意図的に薄く保たれています——引数の解析と
-コマンドのディスパッチを担当します。
-
-## AI支援開発
-
-開発を AI に手伝ってもらうこと自体はまったく問題なく、それで貢献が楽になるならむしろ歓迎します。受け入れられないのは、モデルが生成したコードを読まないまま提出し、その冗長さや誤りを一切直さないことです。そうした提出はレビューのやり取りを滞らせ、プルリクエストを前に進めにくくします。
-
-AI を開発に使った場合は、下記のルールに従ってください。
-
-### ルール:
-
-1. **初期のIssueまたはPull Requestで、AI/LLMを使用したこと、および使用したツール/モデルなどを開示しなければなりません。**
-2. AIが書いたすべてのコードを理解し、AIが何をしたのか把握する必要があります。
-3. レビュアーが変更の理由を尋ねた場合は、自分が書いたものであれAIが書いたものであれ、自分で説明できなければなりません。メンテナーからの質問やレビューコメントへの回答の内容は、あなた自身の理解に基づくものでなければなりません。AI/LLMは翻訳や文章の推敲にのみ使用でき、回答そのものを生成させてはいけません。
-4. PR内に `AI生成 -> 修正 -> 修正 -> 修正` のような繰り返しのサイクルが現れてはなりません。これは、AIが生成したコードをレビューせず、問題が発生するたびにAIに修正させて繰り返している可能性を示しています。
-5. メンバーにレビューを依頼する前に、AI/LLMが生成したコード、テキストなどのすべての内容を必ず自分でレビューする必要があります。
-6. 「Assisted-by」「Co-developed-by」または類似のトレーラーを使ってコミットをAI/LLMに帰属させてはなりません。
-7. 冗長なコミットメッセージを書かないでください。重要な情報は、折りたたまれたコミットメッセージではなく、PRの説明に記載してください。
-8. 上記のすべてを行うことを望まない場合、または行うことができない場合は、IssueまたはPull Requestをクローズしてください。
-
-ありがとうございます！
-
-## ライセンスヘッダー
-
-すべてのソースファイル（`.go`、`.js`、`.mjs`、`.ts`、`.tsx`、`.kt`、`.kts`、`.sh`、`.py`、`.css`）にはSPDXライセンスヘッダーが必要です。新しいファイルを作成した後、以下を実行してください：
-
-```bash
-make license-add
-```
-
-このコマンドは必要なヘッダーを自動的に追加します。CIはヘッダーが不足しているPRを拒否します。
-
-## コード品質チェック
-
-PR を出す前に:
-
-```bash
-make check      # フォーマット、リント、ライセンスヘッダーの検証
-make test       # race 有効、CI では push のたびに実行される
-make build      # バイナリがビルドできることのスモークテスト
-```
-
-CI は push のたびに同じ一式を実行するため、予期せぬ結果になることはありません。
-
-## 新しいツールの追加
-
-この節は実行時の設定ではなく、組み込み Agent のソース変更を扱います。
-コアツールの変更にはテストとベンチマークによる検証が必要です。
-外部の業務コンテキストには [MCP サーバー](../mcp/)を使用してください。
-
-ツールは 2 つの部分から成ります。
-
-1. [`internal/config/toolsconfig/tools.json`](https://github.com/alibaba/open-code-review/blob/main/internal/config/toolsconfig/tools.json)
-   内の **JSON 定義**: name、description、そして LLM が見る JSON-schema 引数。
-2. `internal/tool/definitions.go` に登録される **Go provider**（実際の実装を含む）。
-
-両方が揃って初めて、新しいツール名が機能します。既存の 6 つは[ツール](../tools/)にあり、
-テンプレートとして使えます。
-
-適用するテンプレートの `MAIN_TASK.tools` 配列にツールを追加します。review と scan は
-別々のリストを持ち、順序はモデルへのリクエストに影響するため安定させてください。
-review の計画で呼び出しを許可せず説明だけを渡す場合は `PLAN_TASK.tool_references` に追加します。
-ツール定義にタスク所属フラグを含めず、定義の名前をカタログ項目の名前と一致させてください。
-
-これらのリストはモデルへのリクエストに含める定義を選択するもので、実行サンドボックスではありません。
-MCP の検出と review 固有の完了・フィルタープロトコルは既存のタスクアダプターが担当します。
-他の補助タスクはこれらのカタログバインディングを使用せず、未対応の `tools` や
-`tool_references` フィールドは無視されるのではなく拒否されます。
-
-## 新しいルールパターンの追加
-
-`internal/config/rules/system_rules.json` を編集して新しい glob をルールドキュメントにマッピングし、
-`internal/config/rules/rule_docs/` 下に対応する markdown を追加します。ルールドキュメントは
-パターンごとに 1 ファイルで保存されます（英語）。`language` 設定は system prompt に
-「その言語で応答せよ」という指示を 1 行追加するだけです。rule-doc ファイルは切り替えません。
-
-## PR のフロー
-
-1. **大きな変更はまず issue を作成してください。** 事前に方向性を合わせておく方が、
-   コードレビューで初めて相違に気づくよりも良いです。
-2. **1 つの PR につき 1 つの論理的変更。** 無関係な修正が 2 つあるなら、PR を 2 つ出してください。
-3. **テストを更新してください。** 挙動の変更にはテストのカバレッジが必要です——`make test` は必ず通ること。
-4. **ドキュメントを更新してください。** 変更が引数、config key、レビューパイプラインに影響する場合は、
-   本ドキュメントサイト（[`docs/`](https://github.com/alibaba/open-code-review) 内）と関連するインラインヘルプの
-   両方を更新してください。
-5. **PR テンプレートを記入してください。** メンテナーがレビューします。通常は数営業日以内です。
-
-## PR を早くレビューしてもらうためのヒント
-
-PR を素早くレビュー・マージしてもらいたいですか？以下のプラクティスが役立ちます：
-
-- **CLA に早めに署名する** — 多くの初回コントリビューターが CLA ボットのコメントを見落として手続きが止まっています。ボットが表示されたらすぐに Contributor License Agreement に署名してください——CLA 未署名の PR はマージできません。
-- **すべての CI チェックをパスさせる** — CI が失敗している PR はレビューされません。プッシュ前にローカルで `make test` と `make build` を実行して、問題を早期に発見してください。
-- **変更を焦点を絞って小さく保つ** — 一つのことだけを行う PR は、無関係な変更が混在する PR よりもはるかにレビューしやすいです。小さい PR はレビューが早く、修正の往復も少なくなります。
-- **明確で正確な説明を書く** — *何を*変更し、*なぜ*変更したかを説明してください。説明は実際の diff と一致している必要があります——両者が一致しないとレビュアーの信頼を失います。開発中にスコープが変わった場合は、レビュー依頼前に説明を更新してください。
-- **動作変更にはテストを含める** — テストのない新機能やバグ修正は疑問を生じさせます。テストは正確性を示し、レビュアーが意図された動作を理解する助けになります。
-- **既存のコードパターンに従う** — 周囲のコードのスタイル、命名規則、アーキテクチャに合わせてください。一貫性はレビュアーの認知負荷を減らし、スタイルのみのレビューコメントを避けられます。
-- **フィードバックに迅速に対応する** — レビュアーが変更を求めた場合、素早く対応してレビューサイクルを短く保ちましょう。意見が異なる場合は、コメントを無視するのではなく、理由を説明してください。
-
-## コントリビューターライセンス契約（CLA）
-
-本プロジェクトは Alibaba Open Source CLA を必要とします。初めて PR を出すと bot がリンクを貼ります——
-電子署名してください（1 分程度）。以降の PR では再署名は不要です。
-
-## 初めての貢献ですか？
-
-[`good first issue`](https://github.com/alibaba/open-code-review/labels/good%20first%20issue)
-または [`help wanted`](https://github.com/alibaba/open-code-review/labels/help%20wanted)
-のラベルが付いた issue を探してください。ほとんどは小規模で自己完結しており、issue の説明に
-着手に十分なコンテキストがあります。
-
-## 関連項目
-
-- [アーキテクチャ](../architecture/)——`internal/agent/` を変更する前に必要なメンタルモデル。
-- [ツール](../tools/)——既存のツールがどのようなものか。
-- 完全な貢献ガイド:
-  [CONTRIBUTING.md](https://github.com/alibaba/open-code-review/blob/main/CONTRIBUTING.md)
+1. 大きな変更は先に Issue で相談します。PR は一つの目的に絞り、挙動を変えたらテストと文書も更新します。
+2. 改行は LF に統一します。新規ソースに `make license-add` で SPDX ヘッダーを付け、`make check`、`make test`、`make build` を実行します。
+3. コミットと PR タイトルは `docs(cli): clarify setup` のように Conventional Commits 形式で簡潔に書きます。CI を省略する指示は禁止です。
+4. フォークにプッシュし、PR テンプレートに記入して CI を確認します。初回はボットの案内から Alibaba Open Source CLA に署名します。

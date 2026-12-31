@@ -922,6 +922,91 @@ func TestSummarizeSelection(t *testing.T) {
 	}
 }
 
+func TestFormatDiffEntry(t *testing.T) {
+	for _, tc := range []struct {
+		diff model.Diff
+		want string
+	}{
+		{model.Diff{NewPath: "build.sh", OldMode: "100755", NewMode: "100644", Insertions: 3, Deletions: 1},
+			"MODIFIED   build.sh (+3/-1) [mode: 100755 -> 100644]"},
+		{model.Diff{NewPath: "same.sh", OldMode: "100644", NewMode: "100644"}, "MODIFIED   same.sh (+0/-0)"},
+		{model.Diff{NewPath: "partial.sh", OldMode: "100755"}, "MODIFIED   partial.sh (+0/-0)"},
+		{model.Diff{OldPath: "source.go", NewPath: "copy.go"}, "MODIFIED   copy.go (+0/-0)"},
+		{model.Diff{NewPath: "moved.go", IsRenamed: true}, "RENAMED   moved.go (+0/-0)"},
+		{model.Diff{OldPath: "old\nname.go", NewPath: "new\rname.go", IsRenamed: true},
+			`RENAMED   "old\nname.go" -> "new\rname.go" (+0/-0)`},
+		{model.Diff{OldPath: "gone.go", NewPath: "/dev/null", IsDeleted: true}, "DELETED   gone.go (+0/-0)"},
+	} {
+		if got := formatDiffEntry(tc.diff); got != tc.want {
+			t.Errorf("formatDiffEntry(%+v) = %q, want %q", tc.diff, got, tc.want)
+		}
+	}
+}
+
+func TestDefaultReviewFileSummaries(t *testing.T) {
+	tpl, err := template.LoadDefault()
+	if err != nil {
+		t.Fatal(err)
+	}
+	group := FileGroup{Diffs: []model.Diff{
+		{OldPath: "main.go", NewPath: "main.go", Diff: "+start()", Insertions: 100},
+		{OldPath: "old/member.go", NewPath: "member.go", IsRenamed: true},
+	}}
+	others := diff.ParsePatch(`diff --git a/old/foo.go b/pkg/foo.go
+similarity index 100%
+rename from old/foo.go
+rename to pkg/foo.go
+diff --git a/old/run.sh b/bin/run.sh
+old mode 100644
+new mode 100755
+similarity index 80%
+rename from old/run.sh
+rename to bin/run.sh
+--- a/old/run.sh
++++ b/bin/run.sh
+@@ -1 +1,2 @@
+-echo old
++echo new
++exit 0
+diff --git a/build.sh b/build.sh
+old mode 100755
+new mode 100644
+diff --git a/empty.go b/empty.go
+new file mode 100644
+diff --git a/blank.go b/blank.go
+new file mode 100644
+--- /dev/null
++++ b/blank.go
+@@ -0,0 +1 @@
++
+diff --git a/gone.go b/gone.go
+deleted file mode 100644
+diff --git a/image.bin b/image.bin
+new file mode 100644
+Binary files /dev/null and b/image.bin differ
+`)
+	spy := &promptSpy{}
+	a := newManifestFlowAgentWithClient(t, slices.Concat(group.Diffs, others), nil, spy)
+	a.args.Template = *tpl
+	completed, _, err := a.executeGroupSubtask(t.Context(), group)
+	if err != nil || !completed || len(spy.prompts) != 2 {
+		t.Fatalf("expected plan and main requests: completed=%t err=%v prompts=%d", completed, err, len(spy.prompts))
+	}
+	const want = `RENAMED   old/foo.go -> pkg/foo.go (+0/-0)
+RENAMED   old/run.sh -> bin/run.sh (+2/-1) [mode: 100644 -> 100755]
+MODIFIED   build.sh (+0/-0) [mode: 100755 -> 100644]
+ADDED   empty.go (+0/-0)
+ADDED   blank.go (+1/-0)
+DELETED   gone.go (+0/-0)`
+	for i, task := range []string{"plan", "main"} {
+		_, rest, _ := strings.Cut(spy.prompts[i], "<other_changed_files>\n")
+		got, _, ok := strings.Cut(rest, "\n</other_changed_files>")
+		if !ok || got != want {
+			t.Errorf("%s other_changed_files:\n%s\nwant:\n%s", task, got, want)
+		}
+	}
+}
+
 func TestBuildChangeFilesExceptGroup(t *testing.T) {
 	a := New(Args{})
 	a.diffs = []model.Diff{
@@ -969,7 +1054,7 @@ func TestBuildChangeFilesExceptGroup(t *testing.T) {
 	for _, want := range []string{
 		"ADDED   helper.go (+12/-0)",
 		"DELETED   removed.go (+0/-30)",
-		"RENAMED   renamed.go (+5/-5)",
+		"RENAMED   old_name.go -> renamed.go (+5/-5)",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("output missing %q", want)

@@ -1,7 +1,5 @@
 ---
 title: Server MCP
-sidebar:
-  order: 10
 ---
 
 OCR dapat bertindak sebagai **klien Model Context Protocol (MCP)** saat meninjau satu commit (`--commit`) atau rentang commit (`--from`/`--to`). Agen peninjau dapat memakai alat dari server MCP yang sudah dikonfigurasi bersama [alat bawaan](../tools/) seperti `file_read` dan `code_search`.
@@ -12,15 +10,16 @@ MCP menambahkan konteks bisnis eksternal bagi agen peninjau khusus. MCP tidak da
 
 Utamakan alat konteks dengan akses baca saja dan batasi daftar izin `tools`. OCR tidak memberlakukan akses baca saja pada alat MCP. Periksa izin dan akses data setiap server sebelum mengaktifkannya.
 
-## Kapan menggunakan MCP {#when-to-use-it}
+## Coba server lokal tepercaya {#example}
 
-Gunakan server MCP jika peninjau membutuhkan konteks dari luar diff.
+Ganti jalur dan nama alat sesuai server yang terpasang. Tinjau commit terakhir, lalu hapus konfigurasi uji.
 
-- **Pencarian issue atau tiket** — agen dapat mengambil issue Jira atau GitHub yang ditautkan untuk memeriksa apakah perubahan memenuhi kebutuhan yang tercantum.
-- **Dokumentasi atau basis pengetahuan** — ambil dokumentasi API internal atau standar pengodean agar komentar merujuk pada aturan yang benar-benar berlaku.
-- **Analisis kustom** — sediakan linter, validator skema, atau pemeriksa dependensi sebagai alat yang dapat dipanggil peninjau saat diperlukan.
-
-Untuk membaca isi repositori saja, alat bawaan sudah memadai. Gunakan MCP untuk mengakses konteks dari luar checkout.
+```bash
+ocr config set mcp_servers.demo.command /path/to/docs-server
+ocr config set mcp_servers.demo.tools '["search_docs"]'
+ocr review --commit HEAD
+ocr config unset mcp_servers.demo
+```
 
 ## Konfigurasi {#configuration}
 
@@ -122,6 +121,4 @@ Jika server gagal dimulai atau gagal tersambung, OCR melewatinya dan melanjutkan
 
 ## Lihat juga {#see-also}
 
-- [Alat](../tools/) — enam alat bawaan yang tersedia bersama alat MCP.
-- [Konfigurasi](../configuration/) — berkas konfigurasi lengkap dengan semua kuncinya.
-- [Referensi CLI](../cli-reference/) — `ocr config` dan flag peninjauan.
+[Alat Bawaan](../tools/) · [Konfigurasi Model](../configuration/) · [Konfigurasi Lanjutan](../advanced-configuration/) · [Referensi CLI](../cli-reference/)

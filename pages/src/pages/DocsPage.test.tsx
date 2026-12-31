@@ -3,7 +3,8 @@
 
 import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, act, waitFor, cleanup } from '@testing-library/react';
+import { render, screen, fireEvent, act, waitFor, cleanup, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Routes, Route, useNavigate, useLocation } from 'react-router-dom';
 import { LanguageProvider, useTranslation } from '../i18n';
 import { en } from '../i18n/en';
@@ -18,6 +19,7 @@ import DocsPage from './DocsPage';
  * availability is controllable per language so partial-locale fallback can
  * be exercised with fixtures. */
 const h = vi.hoisted(() => ({
+  mobile: false,
   pending: {} as Record<string, { resolve: (docs: Record<string, string>) => void; reject: (err: unknown) => void }[]>,
   loadCalls: [] as string[],
   cache: {} as Record<string, Record<string, string>>,
@@ -25,7 +27,8 @@ const h = vi.hoisted(() => ({
   available: {} as Record<string, string[]>,
 }));
 
-vi.mock('../content/docs', () => ({
+vi.mock('../content/docs', async importOriginal => ({
+  ...(await importOriginal<typeof import('../content/docs')>()),
   loadLanguageContent: (lang: string) => {
     if (h.cache[lang]) return Promise.resolve(h.cache[lang]);
     if (h.inFlight[lang]) return h.inFlight[lang];
@@ -53,23 +56,6 @@ vi.mock('../content/docs', () => ({
   getDocTitle: (slug: string, loaded: { docs: Record<string, string>; english?: Record<string, string> }) => {
     const body = loaded.docs[slug] ?? loaded.english?.[slug] ?? '';
     return body ? `Title: ${body}` : slug;
-  },
-  searchDocs: (query: string, loaded: { docs: Record<string, string>; english?: Record<string, string> }) => {
-    const q = query.trim().toLowerCase();
-    if (!q) return [];
-    const out: { slug: string; title: string; snippet: string }[] = [];
-    const seen = new Set<string>();
-    for (const source of [loaded.docs, loaded.english]) {
-      if (!source) continue;
-      for (const slug of Object.keys(source)) {
-        if (seen.has(slug)) continue;
-        seen.add(slug);
-        if ((source[slug] ?? '').toLowerCase().includes(q)) {
-          out.push({ slug, title: slug, snippet: '...' });
-        }
-      }
-    }
-    return out;
   },
 }));
 
@@ -99,7 +85,7 @@ vi.mock('../components/MarkdownRenderer', () => ({
     );
   },
 }));
-vi.mock('../hooks/useResponsive', () => ({ useResponsive: () => ({ isMobile: false }) }));
+vi.mock('../hooks/useResponsive', () => ({ useResponsive: () => ({ isMobile: h.mobile }) }));
 
 function SwitchLangButton({ to }: { to: Language }) {
   const { setLanguage } = useTranslation();
@@ -109,6 +95,7 @@ function SwitchLangButton({ to }: { to: Language }) {
 const ALL_TEST_SLUGS = ['quickstart', 'installation'];
 
 function resetFixtures() {
+  h.mobile = false;
   h.loadCalls.length = 0;
   h.cache = {};
   h.inFlight = {};
@@ -232,16 +219,331 @@ describe('DocsPage', () => {
 
     expect(screen.getByTestId('location').textContent).toBe('/docs/coding-agents');
     expect(screen.getByTestId('markdown')).toHaveAttribute('data-content', 'coding agent overview');
-    const firstIntegration = screen.getByText(en['docs.sidebar.integrations'])
-      .parentElement?.parentElement?.nextElementSibling;
-    expect(firstIntegration?.textContent).toBe('Coding Agent Integrations');
-
-    fireEvent.click(screen.getByRole('button', { name: /^‹\s*Telemetry$/ }));
-    expect(screen.getByTestId('location').textContent).toBe('/docs/telemetry');
-    fireEvent.click(screen.getAllByText('Coding Agent Integrations')[0]);
-    expect(screen.getByTestId('location').textContent).toBe('/docs/coding-agents');
-    fireEvent.click(screen.getByRole('button', { name: /^Agent Skill\s*›$/ }));
+    const integrations = screen.getByText(en['docs.sidebar.integrations']).closest('section');
+    expect(integrations?.querySelector('a')).toHaveAttribute('href', '/docs/coding-agents');
+    expect(screen.queryByRole('button', { name: /Telemetry/ })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /^Agent Skills\s*›$/ }));
     expect(screen.getByTestId('location').textContent).toBe('/docs/agent-skill');
+  });
+
+  it('lets readers open a parent guide or expand its children independently', () => {
+    renderDocsPage();
+    expect(screen.queryByRole('link', { name: /ChatGPT/ })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Model Configuration' }));
+    expect(screen.getByRole('link', { name: /ChatGPT/ })).toHaveAttribute('href', '/docs/chatgpt-preview');
+    expect(screen.getByTestId('location')).toHaveTextContent('/docs/quickstart');
+    fireEvent.click(screen.getByRole('link', { name: 'Model Configuration' }));
+    expect(screen.getByTestId('location')).toHaveTextContent('/docs/configuration');
+  });
+
+  it('opens the right group for deep links and exposes navigation and search on mobile', () => {
+    h.mobile = true;
+    renderDocsPage('en', '/docs/tools');
+    fireEvent.click(screen.getByRole('button', { name: 'Docs' }));
+    expect(screen.getByRole('button', { name: 'Developer Guide' })).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('link', { name: 'Contributing' })).toHaveAttribute('href', '/docs/contributing');
+    expect(screen.getByRole('link', { name: 'Architecture' })).toHaveAttribute('href', '/docs/architecture');
+    const tools = screen.getByRole('link', { name: 'Built-in Tools' });
+    expect(tools).toHaveAttribute('href', '/docs/tools');
+    expect(tools).toHaveAttribute('aria-current', 'page');
+    expect(screen.queryByRole('link', { name: 'Telemetry' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('link', { name: 'Code Scan' }));
+    expect(screen.getByTestId('location')).toHaveTextContent('/docs/scan');
+    expect(screen.getByRole('button', { name: 'Docs' })).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(screen.getByRole('button', { name: en['docs.search.placeholder'] }));
+    expect(screen.getByRole('textbox')).toBeInTheDocument();
+  });
+
+  it('defaults to agents and keeps the CLI tab in the URL, history, TOC and language switch', async () => {
+    renderDocsPage();
+    const quickstart = 'Intro\n<!-- agent -->\n## Agents\n<!-- cli -->\n## Terminal';
+    await act(async () => { h.pending.en[0].resolve({ quickstart }); });
+    expect(screen.getByRole('tab', { name: 'Coding Agents' })).toHaveAttribute('aria-selected', 'true');
+    fireEvent.keyDown(screen.getByRole('tab', { name: 'Coding Agents' }), { key: 'ArrowRight' });
+    expect(screen.getByTestId('location')).toHaveTextContent('/docs/quickstart?mode=cli');
+    expect(screen.getByRole('button', { name: 'Terminal' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Agents' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('switch-zh'));
+    await act(async () => { h.pending.zh[0].resolve({ quickstart }); });
+    expect(screen.getByRole('tab', { name: 'CLI' })).toHaveAttribute('aria-selected', 'true');
+    fireEvent.click(screen.getByTestId('go-back'));
+    expect(screen.getByRole('tabpanel')).toHaveTextContent('Agents');
+  });
+
+  it('ignores duplicate tab selections and keeps parameters and focus across real switches', async () => {
+    const user = userEvent.setup();
+    const bookmark = '/docs/quickstart?source=home&mode=agent#agents';
+    renderDocsPage('en', ['/docs/installation', bookmark]);
+    const quickstart = 'Intro\n<!-- agent -->\n## Agents\n<!-- cli -->\n## Terminal';
+    await act(async () => { h.pending.en[0].resolve({ quickstart, installation: 'Install' }); });
+    const agent = screen.getByRole('tab', { name: 'Coding Agents' });
+    const cli = screen.getByRole('tab', { name: 'CLI' });
+    const location = screen.getByTestId('location');
+    await user.click(agent);
+    await user.keyboard('{Home}');
+    expect(location.textContent).toBe(bookmark);
+    await user.keyboard('{ArrowRight}');
+    expect(cli).toHaveFocus();
+    expect(location.textContent).toBe('/docs/quickstart?source=home&mode=cli');
+    await user.click(cli);
+    await user.keyboard('{End}');
+    fireEvent.click(screen.getByTestId('go-back'));
+    expect(location.textContent).toBe(bookmark);
+    expect(agent).toHaveFocus();
+    fireEvent.click(screen.getByTestId('go-back'));
+    expect(location.textContent).toBe('/docs/installation');
+    fireEvent.click(screen.getByTestId('go-forward'));
+    expect(location.textContent).toBe(bookmark);
+    await user.click(screen.getByRole('tab', { name: 'CLI' }));
+    await user.keyboard('{ArrowLeft}');
+    expect(screen.getByRole('tab', { name: 'Coding Agents' })).toHaveFocus();
+    await user.tab();
+    expect(screen.getByRole('tabpanel')).toHaveFocus();
+  });
+
+  it('keeps manual expansions while automatic ones follow the current page', async () => {
+    const user = userEvent.setup();
+    renderDocsPage('en', '/docs/cli-reference');
+    const reference = screen.getByRole('button', { name: 'Reference' });
+    const agents = screen.getByRole('button', { name: 'Coding Agents' });
+    expect(reference).toHaveAttribute('aria-expanded', 'true');
+    await user.click(agents);
+    await user.click(screen.getByRole('link', { name: 'Code Review' }));
+    expect(reference).toHaveAttribute('aria-expanded', 'false');
+    expect(agents).toHaveAttribute('aria-expanded', 'true');
+    await user.click(reference);
+    await user.click(screen.getByRole('link', { name: 'Telemetry' }));
+    await user.click(screen.getByRole('link', { name: 'Code Scan' }));
+    expect(reference).toHaveAttribute('aria-expanded', 'true');
+    await user.click(reference);
+    fireEvent.click(screen.getByTestId('go-back'));
+    expect(screen.getByRole('link', { name: 'Telemetry' })).toHaveAttribute('aria-current', 'page');
+  });
+
+  it('closes mobile navigation on Escape and focuses the destination after a delayed fallback', async () => {
+    const user = userEvent.setup();
+    h.mobile = true;
+    h.available.zh = ['quickstart'];
+    renderDocsPage('zh');
+    await act(async () => { h.pending.zh[0].resolve({ quickstart: 'Start' }); });
+    const menu = screen.getByRole('button', { name: zh['navbar.docs'] });
+    const panel = document.getElementById(menu.getAttribute('aria-controls')!);
+    await user.click(menu);
+    expect(panel).toBeVisible();
+    screen.getByRole('link', { name: zh['docs.sidebar.installation'] }).focus();
+    await user.keyboard('{Escape}');
+    expect(menu).toHaveFocus();
+    expect(panel).not.toBeVisible();
+    await user.keyboard('{Enter}');
+    screen.getByRole('link', { name: zh['docs.sidebar.installation'] }).focus();
+    await user.keyboard('{Enter}');
+    expect(menu).toHaveAttribute('aria-expanded', 'false');
+    await act(async () => { h.pending.en[0].resolve({ installation: 'Install' }); });
+    expect(screen.getByRole('heading', { level: 1, name: 'Title: Install' })).toHaveFocus();
+  });
+
+  it('leaves focus in a reopened menu when a pending document arrives', async () => {
+    h.mobile = true;
+    const user = userEvent.setup();
+    renderDocsPage();
+    const menu = screen.getByRole('button', { name: 'Docs' });
+    await user.click(menu);
+    await user.click(screen.getByRole('link', { name: 'Code Review' }));
+    await user.click(menu);
+    const installation = screen.getByRole('link', { name: 'Installation' });
+    installation.focus();
+    await act(async () => { h.pending.en[0].resolve({ review: 'Review' }); });
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Title: Review');
+    expect(installation).toHaveFocus();
+  });
+
+  it.each([false, true])('focuses a failed destination and respects focus changes during retry (move: %s)', async move => {
+    h.mobile = true;
+    const user = userEvent.setup();
+    renderDocsPage('vi');
+    await act(async () => { h.pending.vi[0].resolve({}); });
+    const menu = screen.getByRole('button', { name: vietnamese['navbar.docs'] });
+    await user.click(menu);
+    screen.getByRole('link', { name: vietnamese['docs.sidebar.installation'] }).focus();
+    await user.keyboard('{Enter}');
+    await act(async () => { h.pending.en[0].reject(new Error('fallback failed')); });
+    expect(screen.getByRole('button', { name: vietnamese['docs.content.retry'] })).toHaveFocus();
+    await user.keyboard('{Enter}');
+    if (move) await user.click(menu);
+    await act(async () => { h.pending.en[1].resolve({ installation: 'Install' }); });
+    const title = screen.getByRole('heading', { level: 1, name: 'Title: Install' });
+    expect(move ? menu : title).toHaveFocus();
+  });
+
+  it.each([false, true])('restores focus to the search trigger on Escape (mobile: %s)', async mobile => {
+    h.mobile = mobile;
+    const user = userEvent.setup();
+    renderDocsPage();
+    const trigger = screen.getByRole('button', { name: /Search/ });
+    await user.click(trigger);
+    expect(screen.getByRole('textbox')).toHaveFocus();
+    await user.keyboard('{Escape}');
+    expect(trigger).toHaveFocus();
+    const origin = screen.getByRole('button', { name: mobile ? 'Docs' : 'Reference' });
+    origin.focus();
+    openSearch();
+    expect(screen.getByRole('textbox')).toHaveFocus();
+    await user.keyboard('{Escape}');
+    expect(origin).toHaveFocus();
+  });
+
+  it('returns focus to the opener on backdrop dismissal but not on result selection', async () => {
+    const user = userEvent.setup();
+    renderDocsPage();
+    await act(async () => { h.pending.en[0].resolve({ installation: 'Install' }); });
+    const trigger = screen.getByRole('button', { name: /Search/ });
+    await user.click(trigger);
+    await user.click(screen.getByRole('dialog'));
+    expect(trigger).toHaveFocus();
+    await user.click(trigger);
+    typeQuery('Install');
+    await user.click(within(screen.getByRole('dialog')).getByRole('button'));
+    expect(screen.getByRole('heading', { level: 1, name: 'Title: Install' })).toHaveFocus();
+  });
+
+  it.each([false, true])('returns focus to the replacement search button after resizing (mobile: %s)', async mobile => {
+    h.mobile = mobile;
+    const user = userEvent.setup();
+    renderDocsPage();
+    const original = screen.getByRole('button', { name: /Search/ });
+    await user.click(original);
+    h.mobile = !mobile;
+    typeQuery('query');
+    expect(original).not.toBeInTheDocument();
+    await user.keyboard(mobile ? '{Control>}k{/Control}' : '{Escape}');
+    expect(screen.getByRole('button', { name: /Search/ })).toHaveFocus();
+  });
+
+  it('keeps keyboard focus and the selected result inside the search dialog', async () => {
+    const user = userEvent.setup();
+    renderDocsPage();
+    await act(async () => { h.pending.en[0].resolve({ quickstart: 'match', installation: 'match' }); });
+    openSearch();
+    const input = screen.getByRole('textbox');
+    await user.tab();
+    expect(input).toHaveFocus();
+    typeQuery('match');
+    const last = screen.getByRole('button', { name: /installation/ });
+    await user.keyboard('{ArrowDown}');
+    expect(scrollIntoView.mock.contexts[scrollIntoView.mock.calls.length - 1]).toBe(last);
+    await user.tab({ shift: true });
+    expect(last).toHaveFocus();
+    await user.tab();
+    expect(input).toHaveFocus();
+  });
+
+  it.each([false, true])('only overrides keyboard selection when the mouse moves (move: %s)', async move => {
+    const user = userEvent.setup();
+    renderDocsPage();
+    await act(async () => { h.pending.en[0].resolve({ quickstart: 'match', installation: 'match' }); });
+    openSearch();
+    typeQuery('match');
+    await user.keyboard('{ArrowDown}');
+    const first = within(screen.getByRole('dialog')).getByRole('button', { name: /quickstart/ });
+    fireEvent.mouseOver(first);
+    if (move) fireEvent.mouseMove(first);
+    await user.keyboard('{Enter}');
+    expect(screen.getByTestId('location').textContent).toBe(move ? '/docs/quickstart' : '/docs/installation');
+  });
+
+  it('scrolls for arrow keys but not when hovering results, and resets on a new query', async () => {
+    const user = userEvent.setup();
+    renderDocsPage();
+    await act(async () => { h.pending.en[0].resolve({ quickstart: 'match', installation: 'match' }); });
+    openSearch();
+    typeQuery('mat');
+    const [first, second] = within(screen.getByRole('dialog')).getAllByRole('button');
+    const list = first.parentElement!;
+    list.scrollTop = 100;
+    scrollIntoView.mockClear();
+    fireEvent.mouseMove(second);
+    expect(scrollIntoView).not.toHaveBeenCalled();
+    expect(list.scrollTop).toBe(100);
+    await user.keyboard('{ArrowUp}');
+    expect(scrollIntoView.mock.contexts).toEqual([first]);
+    typeQuery('match');
+    expect(list.scrollTop).toBe(0);
+    expect(scrollIntoView).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the fallback error above local matches visible until keyboard navigation', async () => {
+    h.available.zh = ['quickstart'];
+    const user = userEvent.setup();
+    renderDocsPage('zh');
+    await act(async () => { h.pending.zh[0].resolve({ quickstart: 'local match' }); });
+    openSearch();
+    typeQuery('match');
+    const dialog = within(screen.getByRole('dialog'));
+    const result = dialog.getByRole('button', { name: /quickstart/ });
+    const list = result.parentElement!;
+    list.scrollTop = 60;
+    await act(async () => { h.pending.en[0].reject(new Error('fallback failed')); });
+    expect(dialog.getByRole('button', { name: zh['docs.content.retry'] })).toBeVisible();
+    expect(list.scrollTop).toBe(0);
+    expect(scrollIntoView).not.toHaveBeenCalled();
+    await user.keyboard('{ArrowDown}');
+    expect(scrollIntoView.mock.contexts).toEqual([result]);
+  });
+
+  it('closes the mobile menu when a keyboard search switches tabs on the same page', async () => {
+    h.mobile = true;
+    const user = userEvent.setup();
+    renderDocsPage();
+    const quickstart = 'Intro\n<!-- agent -->\n## Agents\n<!-- cli -->\n## Terminal';
+    await act(async () => { h.pending.en[0].resolve({ quickstart }); });
+    const menu = screen.getByRole('button', { name: 'Docs' });
+    await user.click(menu);
+    openSearch();
+    await user.keyboard('{Escape}');
+    expect(menu).toHaveAttribute('aria-expanded', 'true');
+    openSearch();
+    typeQuery('Terminal');
+    await user.keyboard('{Enter}');
+    expect(menu).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByRole('heading', { level: 1 })).toHaveFocus();
+    expect(screen.getByRole('tabpanel')).toHaveTextContent('Terminal');
+  });
+
+  it.each([false, true])('opens the CLI tab from a Vietnamese fallback search (mobile: %s)', async mobile => {
+    h.mobile = mobile;
+    const user = userEvent.setup();
+    renderDocsPage('vi', '/docs/installation');
+    await act(async () => { h.pending.vi[0].resolve({}); });
+    if (mobile) await user.click(screen.getByRole('button', { name: vietnamese['docs.search.placeholder'] }));
+    else openSearch();
+    typeQuery('ocr review --preview');
+    const quickstart = 'Intro\n<!-- agent -->\n## Agents\n<!-- cli -->\n## Terminal\nocr review --preview';
+    await act(async () => { h.pending.en[0].resolve({ quickstart, installation: 'Install' }); });
+    if (mobile) await user.click(screen.getByRole('button', { name: /quickstart/ }));
+    else await user.keyboard('{Enter}');
+    expect(screen.getByTestId('location').textContent).toBe('/docs/quickstart?mode=cli');
+    expect(screen.getByRole('tab', { name: 'CLI' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tabpanel')).toHaveTextContent('Terminal');
+    expect(screen.getByRole('heading', { level: 1 })).toHaveFocus();
+  });
+
+  it('opens the CLI panel for a previously shared install heading', async () => {
+    renderDocsPage('en', '/docs/quickstart#step-1-install-the-cli');
+    const quickstart = 'Intro\n<!-- agent -->\n## Agents\n<!-- cli -->\n## Step 1 Install the CLI';
+    await act(async () => { h.pending.en[0].resolve({ quickstart }); });
+    expect(screen.getByRole('tab', { name: 'CLI' })).toHaveAttribute('aria-selected', 'true');
+    await waitFor(() => expect(scrollIntoView).toHaveBeenCalled());
+  });
+
+  it('redirects a moved configuration bookmark to the same advanced heading', async () => {
+    h.available.en.push('configuration', 'advanced-configuration');
+    renderDocsPage('en', '/docs/configuration#timeouts');
+    await act(async () => {
+      h.pending.en[0].resolve({ configuration: '## Models', 'advanced-configuration': '## Timeouts' });
+    });
+    expect(screen.getByTestId('location')).toHaveTextContent('/docs/advanced-configuration#timeouts');
+    expect(screen.getByRole('link', { name: 'Advanced Configuration' })).toHaveAttribute('aria-current', 'page');
+    await waitFor(() => expect(scrollIntoView).toHaveBeenCalled());
   });
 
   it('replaces the unknown URL so Back returns to the previous document', async () => {
@@ -459,7 +761,8 @@ describe('DocsPage', () => {
     expect(screen.queryByText('No results found')).toBeNull();
   });
 
-  it('search shows an error with retry when the language content fails, then recovers', async () => {
+  it('keeps keyboard focus inside search while retrying a failed language load', async () => {
+    const user = userEvent.setup();
     renderDocsPage('en');
 
     await act(async () => {
@@ -472,15 +775,26 @@ describe('DocsPage', () => {
     expect(screen.getByText('Search content failed to load.')).toBeTruthy();
     expect(screen.queryByText('No results found')).toBeNull();
 
-    // Both the page and the modal expose a retry; either recovers the search.
-    fireEvent.click(screen.getAllByRole('button', { name: 'Retry' })[0]);
+    const dialog = within(screen.getByRole('dialog'));
+    const input = dialog.getByRole('textbox');
+    await user.tab();
+    expect(dialog.getByRole('button', { name: 'Retry' })).toHaveFocus();
+    await user.keyboard('{Enter}');
     expect(h.loadCalls.filter(c => c === 'en').length).toBe(2);
+    expect(input).toHaveFocus();
+    await user.tab();
+    expect(input).toHaveFocus();
+    await user.tab({ shift: true });
+    expect(input).toHaveFocus();
 
     await act(async () => {
       h.pending.en[1].resolve({ quickstart: 'quickstart body' });
     });
 
-    expect(screen.getByRole('button', { name: /quickstart/ })).toBeTruthy();
+    await user.tab();
+    expect(dialog.getByRole('button', { name: /quickstart/ })).toHaveFocus();
+    await user.tab();
+    expect(input).toHaveFocus();
   });
 
   it('search follows language switches with an open query', async () => {

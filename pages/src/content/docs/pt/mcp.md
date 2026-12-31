@@ -1,7 +1,5 @@
 ---
 title: Servidores MCP
-sidebar:
-  order: 10
 ---
 
 O OCR pode atuar como **cliente do Model Context Protocol (MCP)** ao revisar um commit
@@ -25,20 +23,16 @@ Prefira ferramentas de contexto somente leitura e uma lista de permissões `tool
 impõe comportamento somente leitura às ferramentas MCP; revise as permissões e o acesso a dados
 de cada servidor antes de ativá-lo.
 
-## Quando usar {#when-to-use-it}
+## Teste um servidor local confiável {#example}
 
-Recorra a um servidor MCP quando o revisor se beneficiar de contexto que
-fica fora do diff:
+Substitua o caminho e o nome da ferramenta pelos do servidor instalado. Revise o último commit e remova a configuração de teste.
 
-- **Consulta de issues / tickets**: deixe o agente buscar a issue do Jira / GitHub
-  vinculada para verificar se a alteração atende ao requisito descrito.
-- **Documentação / base de conhecimento**: traga a documentação interna de APIs ou os padrões de código
-  para que os comentários citem as regras reais da casa.
-- **Análise personalizada**: exponha um linter, um validador de esquema ou um
-  verificador de dependências como uma ferramenta que o revisor pode chamar quando precisar.
-
-Se você só precisa ler o repositório, as ferramentas nativas já
-cobrem isso: o MCP serve para ir além do checkout.
+```bash
+ocr config set mcp_servers.demo.command /path/to/docs-server
+ocr config set mcp_servers.demo.tools '["search_docs"]'
+ocr review --commit HEAD
+ocr config unset mcp_servers.demo
+```
 
 ## Configuração {#configuration}
 
@@ -183,6 +177,4 @@ sem as ferramentas dele.
 
 ## Veja também {#see-also}
 
-- [Ferramentas](../tools/): as seis ferramentas nativas ao lado das quais ficam as ferramentas MCP.
-- [Configuração](../configuration/): o arquivo de configuração completo e todas as chaves.
-- [Referência da CLI](../cli-reference/): `ocr config` e as flags de revisão.
+[Ferramentas integradas](../tools/) · [Configuração do modelo](../configuration/) · [Configuração avançada](../advanced-configuration/) · [Referência da CLI](../cli-reference/)

@@ -13,8 +13,48 @@ import (
 	"testing"
 
 	"github.com/alibaba/open-code-review/internal/diff"
+	"github.com/alibaba/open-code-review/internal/llm"
 	"github.com/alibaba/open-code-review/internal/model"
 )
+
+func TestDiffObservationReportsOnlyActualExcerpts(test *testing.T) {
+	input := fixture(test)
+	for index := range input.Diffs {
+		if input.Diffs[index].NewPath == "main.go" {
+			input.Diffs[index].Diff = "@@ -1 +1 @@\n-old\n+" + strings.Repeat("x", 2049)
+		}
+	}
+	runner := newTestRunner(test, input, func(context.Context, llm.ChatRequest) (*llm.ChatResponse, error) {
+		return response("submit_analysis", marshal(test, validAnalysis(input))), nil
+	}, nil)
+	for _, sample := range []struct {
+		args      string
+		truncated bool
+	}{
+		{`{"path_array":["main.go","deleted.go"]}`, true},
+		{`{"path_array":["deleted.go"]}`, false},
+	} {
+		outcome, err := runner.dispatch(context.Background(), "file_read_diff", sample.args)
+		if err != nil {
+			test.Fatal(err)
+		}
+		var observation Observation
+		if err := json.Unmarshal([]byte(outcome.Content), &observation); err != nil {
+			test.Fatal(err)
+		}
+		if observation.Truncated != sample.truncated || strings.Contains(outcome.Content, `"continuation":`) ||
+			strings.Contains(observation.ReturnedContent, "\nNote:") ||
+			strings.Contains(observation.ReturnedContent, "[line truncated,") != sample.truncated ||
+			!strings.Contains(observation.ReturnedContent, "deleted workflow") {
+			test.Fatalf("unexpected diff observation: %+v", observation)
+		}
+	}
+	result, err := runner.Run(test.Context())
+	if err != nil || len(result.Warnings) != 1 || result.Warnings[0].Type != "observation_truncated" ||
+		result.Warnings[0].File != "obs-000001" || result.Warnings[0].Message != "file_read_diff output was truncated." {
+		test.Fatalf("unexpected truncation warnings: %+v, %v", result.Warnings, err)
+	}
+}
 
 func TestCodeScopeAndObservationLocations(test *testing.T) {
 	input := fixture(test)

@@ -1,7 +1,5 @@
 ---
 title: GitHub Copilot CLI
-sidebar:
-  order: 3
 ---
 
 Run OCR end-to-end inside
@@ -11,16 +9,6 @@ coding agents: review the diff, classify findings, and fix the ones
 worth adopting. The integration is a copy-and-go skill — it installs no
 hooks, adds no required instructions, and changes no repository
 behavior.
-
-## What ships in the repo
-
-The workflow lives in the agent-agnostic skill at
-[`skills/open-code-review/SKILL.md`](https://github.com/alibaba/open-code-review/blob/main/skills/open-code-review/SKILL.md).
-A Copilot CLI plugin manifest at
-[`plugins/open-code-review/plugin.json`](https://github.com/alibaba/open-code-review/blob/main/plugins/open-code-review/plugin.json)
-(Agent Plugins 1.0) packages the bundled skills for `copilot plugin install`.
-Copilot CLI still reads skills from standard locations, so copying the skill
-directory also works.
 
 ## Install
 
@@ -33,11 +21,39 @@ copilot plugin install alibaba/open-code-review:plugins/open-code-review
 This installs the `open-code-review` and `open-code-review-delegate` skills.
 Remove it with `copilot plugin uninstall open-code-review`.
 
-Copilot CLI's installer currently warns that direct plugin installs
-(repo/path/URL) are deprecated in favor of marketplace installs; a marketplace
-entry may make `plugin@open-code-review` the recommended form later.
+If Copilot warns that direct plugin installation is deprecated, you can [install the skills directly](../agent-skill/) instead.
 
-### Manual alternative: copy the skill
+## Use
+
+Mention the skill explicitly with `/open-code-review`, or just describe
+the task — Copilot picks the skill from its description:
+
+```
+/open-code-review
+/open-code-review 42
+/open-code-review focus on race conditions in commit abc123
+```
+
+| You say | What the skill runs |
+| --- | --- |
+| "review my changes" | `ocr review --audience agent --analysis --format json` (staged, unstaged, untracked) |
+| `42` | `python3 "$SKILL_DIR/scripts/review_pr.py" 42` |
+| "review commit abc123" | `ocr review --audience agent --commit abc123 --analysis --format json` |
+
+The skill drives `ocr` with its own configured model and reports
+findings grouped by severity. If you would rather not configure a
+separate LLM for `ocr`, try [Delegation Mode](../delegate/) — the host
+agent (Copilot) supplies the model and `ocr` only selects files and
+resolves rules.
+
+To use your agent’s subscription, ask for `open-code-review-delegate`. Your agent’s usage limits and fees still apply.
+
+```text
+Use open-code-review-delegate to review my local changes.
+```
+
+<details>
+<summary>Manual alternative: copy the skill</summary>
 
 Copy the skill into a directory Copilot CLI discovers. **Project-level**
 (commit it so the team shares it):
@@ -63,42 +79,7 @@ Check what is loaded with `/skills list` inside a session (or
 after `/skills reload` or a new session; installed plugins are updated by
 reinstalling (`copilot plugin install` again) or `copilot plugin update`.
 
-## Use
-
-Mention the skill explicitly with `/open-code-review`, or just describe
-the task — Copilot picks the skill from its description:
-
-```
-/open-code-review
-/open-code-review 42
-/open-code-review focus on race conditions in commit abc123
-```
-
-| You say | What the skill runs |
-| --- | --- |
-| "review my changes" | `ocr review --audience agent --analysis --format json` (staged, unstaged, untracked) |
-| `42` | `python3 "$SKILL_DIR/scripts/review_pr.py" 42` |
-| "review commit abc123" | `ocr review --audience agent --commit abc123 --analysis --format json` |
-
-The skill drives `ocr` with its own configured model and reports
-findings grouped by severity. If you would rather not configure a
-separate LLM for `ocr`, try [Delegation Mode](../delegate/) — the host
-agent (Copilot) supplies the model and `ocr` only selects files and
-resolves rules.
-
-### Optional: make review a habit
-
-To make the review step automatic instead of on-demand, add one rule to
-`.github/copilot-instructions.md` or `AGENTS.md` — pick a single file,
-because Copilot combines instruction files without a precedence order:
-
-```markdown
-Before reporting a coding task complete, run `ocr review --audience agent`.
-Fix all `critical` and `high` findings first.
-```
-
-Whether to install such a rule is up to each project; this repository
-does not impose one.
+</details>
 
 ## Headless runs
 
@@ -125,20 +106,6 @@ copilot -p "Review the current branch with /open-code-review and report the find
 For deterministic CI gates, skip the agent and invoke `ocr` directly —
 see [CI/CD](../cicd/).
 
-## Notes
-
-- **No hooks, on purpose.** Copilot CLI can gate `git commit` or
-  `git push` with `preToolUse` hooks, but OCR does not ship one: the
-  review runs an LLM (slow, and it needs credentials a contributor may
-  not have), the workspace it reviews is not the commit being made, and
-  a hook that fails open advertises enforcement it cannot guarantee.
-  Add your own hook only if you accept those trade-offs.
-- **Prompt files are IDE-only.** Copilot CLI does not read
-  `.github/prompts/*.prompt.md`; the skill is the supported surface.
-- **Findings do not change exit codes.** `ocr` exits 0 on a completed
-  review even when it found problems — gate on severities from
-  `--format json`, never on exit status.
-
 ## Troubleshooting
 
 - **Skill not listed** — confirm the path (`~/.copilot/skills/` or
@@ -151,3 +118,5 @@ see [CI/CD](../cicd/).
 - **Copilot keeps asking to approve `ocr`** — allow
   `shell(ocr:*)` via `--allow-tool` or approve it permanently at the
   prompt.
+
+[Coding Agents](../integrations/coding-agents/)

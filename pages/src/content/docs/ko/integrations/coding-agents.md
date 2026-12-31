@@ -1,10 +1,10 @@
 ---
-title: 코딩 에이전트 연동
-sidebar:
-  order: 0
+title: 코딩 에이전트
 ---
 
 Open Code Review(OCR)는 플랫폼별 플러그인과 공용 Agent Skills를 통해 코딩 에이전트 연동을 지원합니다.
+
+먼저 에이전트를 선택하고 리뷰할 모델을 정하세요. 두 모드 모두 Git 2.41 이상과 `ocr` CLI가 필요합니다.
 
 ## 에이전트 선택 {#choose-your-agent}
 
@@ -16,6 +16,7 @@ Open Code Review(OCR)는 플랫폼별 플러그인과 공용 Agent Skills를 통
 | Cursor | Agent Skills | [Cursor 플러그인 안내](https://github.com/alibaba/open-code-review/blob/main/plugins/open-code-review/README.md#cursor) |
 | Google Antigravity | Agent Skills | [Google Antigravity 설치 안내](../agent-skill/#google-antigravity) |
 | Kimi Code | 슬래시 명령과 Agent Skills | [Kimi Code 플러그인 안내](https://github.com/alibaba/open-code-review/blob/main/plugins/open-code-review/README.md#kimi-code) |
+| MiniMax Code | Agent Skills | [MiniMax Code 설치 안내](https://github.com/alibaba/open-code-review/blob/main/plugins/open-code-review/README.md#minimax-code) |
 | OpenCode | 네이티브 도구 | [OpenCode 연동 가이드](https://github.com/alibaba/open-code-review/blob/main/plugins/open-code-review/opencode/README.md) |
 | QCA Forward | Agent Skill과 Forward 템플릿 | [QCA Forward 연동 가이드](https://github.com/alibaba/open-code-review/blob/main/plugins/open-code-review/qca/README.md) |
 

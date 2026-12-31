@@ -3,6 +3,39 @@
 
 package reviewtask
 
+import (
+	"encoding/json"
+	"io"
+	"strings"
+)
+
+// parseToolArgs can discard trailing input and collapse duplicate keys. Neither
+// is safe when deciding whether a bare object represents exactly one finding.
+func isUnambiguousFlatComment(raw string) bool {
+	dec := json.NewDecoder(strings.NewReader(raw))
+	if tok, err := dec.Token(); err != nil || tok != json.Delim('{') {
+		return false
+	}
+	seen := make(map[string]bool)
+	for dec.More() {
+		tok, err := dec.Token()
+		key, ok := tok.(string)
+		if err != nil || !ok || seen[key] {
+			return false
+		}
+		seen[key] = true
+		value, err := dec.Token()
+		if _, ok := value.(string); err != nil || !ok {
+			return false
+		}
+	}
+	if tok, err := dec.Token(); err != nil || tok != json.Delim('}') {
+		return false
+	}
+	_, err := dec.Token()
+	return err == io.EOF
+}
+
 // Some OpenAI-compatible gateways forward a model's raw completion text
 // verbatim as tool-call arguments. A model whose response format leaks control
 // tokens after its JSON — observed with a harmony-format model emitting

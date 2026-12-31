@@ -70,7 +70,7 @@ func TestBuildMainTaskMessagesPreservesLiterals(test *testing.T) {
 		{"later round", "", "already reported", "### Previously Confirmed Findings\nalready reported\n\n"},
 	} {
 		test.Run(scenario.name, func(test *testing.T) {
-			messages := reviewer.buildMainTaskMessages("", "", diff, scenario.plan, scenario.confirmed)
+			messages := reviewer.buildMainTaskMessages("", "", diff, scenario.plan, scenario.confirmed, "")
 			want := diff + "\n" + background + "\n" + scenario.wantSections + diff
 			if got := messages[0].ExtractText(); got != want {
 				test.Errorf("main message = %q, want %q", got, want)

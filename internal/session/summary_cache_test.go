@@ -86,7 +86,7 @@ func TestSummaryCache(t *testing.T) {
 		}
 	}
 	c := loadSummaryCache(dir, repo)
-	if s, err := c.lookup(path, "a"); err != nil || c.dirty || len(c.Entries) != 1 || s.RepoDir != recorded {
+	if s, err := c.Lookup(path, "a"); err != nil || c.dirty || len(c.Entries) != 1 || s.RepoDir != recorded {
 		t.Fatalf("expected hit: %v", err)
 	}
 	old, err := os.Stat(path)
@@ -193,13 +193,13 @@ func TestSummaryCacheUnstampable(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := loadSummaryCache(dir, repo)
-	if _, err := c.lookup(os.DevNull, "empty"); err != nil {
+	if _, err := c.Lookup(os.DevNull, "empty"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := c.lookup(path, "done"); err != nil {
+	if _, err := c.Lookup(path, "done"); err != nil {
 		t.Fatal(err)
 	}
-	if !c.save(dir) || len(loadSummaryCache(dir, repo).previous) != 1 {
+	if !c.Save(dir) || len(loadSummaryCache(dir, repo).previous) != 1 {
 		t.Fatal("uncacheable journal blocked completed session")
 	}
 }
@@ -246,7 +246,7 @@ func TestSummaryCachePublication(t *testing.T) {
 		t.Helper()
 		c := loadSummaryCache(dir, repo)
 		c.cacheBefore = time.Now().Add(time.Hour).UnixNano()
-		if _, err := c.lookup(path, "a"); err != nil {
+		if _, err := c.Lookup(path, "a"); err != nil {
 			t.Fatal(err)
 		}
 		return c
@@ -254,8 +254,8 @@ func TestSummaryCachePublication(t *testing.T) {
 	write("main")
 	stale := read()
 	write("next")
-	read().save(dir)
-	stale.save(dir)
+	read().Save(dir)
+	stale.Save(dir)
 	if got := loadSummaryCache(dir, repo).previous["a"].Summary.GitBranch; got != "next" {
 		t.Errorf("stale publisher won: %q", got)
 	}
@@ -263,9 +263,9 @@ func TestSummaryCachePublication(t *testing.T) {
 	write("last")
 	stale = read()
 	write("done")
-	read().save(dir)
-	stale.save(dir)
-	if empty.save(dir) {
+	read().Save(dir)
+	stale.Save(dir)
+	if empty.Save(dir) {
 		t.Fatal("stale empty scan removed newer snapshot")
 	}
 	if got := loadSummaryCache(dir, repo).previous["a"].Summary.GitBranch; got != "done" {
@@ -275,10 +275,10 @@ func TestSummaryCachePublication(t *testing.T) {
 	// A failed journal must not block publication of healthy changes.
 	write("fail")
 	partial := read()
-	if _, err := partial.lookup(filepath.Join(dir, "missing.jsonl"), "missing"); !errors.Is(err, os.ErrNotExist) {
+	if _, err := partial.Lookup(filepath.Join(dir, "missing.jsonl"), "missing"); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal(err)
 	}
-	partial.save(dir)
+	partial.Save(dir)
 	if got := loadSummaryCache(dir, repo).previous["a"].Summary.GitBranch; got != "fail" {
 		t.Errorf("lost healthy update: %q", got)
 	}
@@ -291,7 +291,7 @@ func TestSummaryCachePublication(t *testing.T) {
 		t.Fatal("expected free publication lock")
 	}
 	write("busy")
-	read().save(dir)
+	read().Save(dir)
 	if got := loadSummaryCache(dir, repo).previous["a"].Summary.GitBranch; got != "fail" {
 		t.Fatalf("published while locked: %q", got)
 	}
@@ -310,7 +310,7 @@ func TestSummaryCachePublication(t *testing.T) {
 		t.Fatal("stale snapshot not pruned")
 	}
 	write("next")
-	if !read().save(dir) {
+	if !read().Save(dir) {
 		t.Fatal("publisher could not reacquire released guard")
 	}
 }
@@ -331,7 +331,7 @@ func TestSummarySnapshotReplaced(t *testing.T) {
 	if err := os.WriteFile(path, []byte("replacement"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if openSummarySnapshot(path, info) != nil {
+	if decodeSnapshot[Summary](path, info) != nil {
 		t.Fatal("accepted a replacement cache")
 	}
 }
@@ -346,7 +346,7 @@ func TestSummaryCacheAppend(t *testing.T) {
 	}
 	c := loadSummaryCache(dir, repo)
 	c.cacheBefore = time.Now().Add(time.Hour).UnixNano()
-	if _, err := c.lookup(path, "a"); err != nil {
+	if _, err := c.Lookup(path, "a"); err != nil {
 		t.Fatal(err)
 	}
 	old := c.Entries["a"]
@@ -368,7 +368,7 @@ func TestSummaryCacheAppend(t *testing.T) {
 	old.Stamp.identity = stamp.identity
 	old.Stamp.Modified = stamp.Modified
 	c.previous = map[string]cachedSummary{"a": old}
-	s, err := c.lookup(path, "a")
+	s, err := c.Lookup(path, "a")
 	if err != nil || s.FailedFiles != 1 {
 		t.Fatalf("missed appended record: %v %v", s, err)
 	}
@@ -385,7 +385,7 @@ func TestSummaryCacheStampCollision(t *testing.T) {
 		}
 		c := loadSummaryCache(dir, repo)
 		c.cacheBefore = time.Now().Add(time.Hour).UnixNano()
-		if _, err := c.lookup(path, "a"); err != nil {
+		if _, err := c.Lookup(path, "a"); err != nil {
 			t.Fatal(err)
 		}
 		old := c.Entries["a"]
@@ -420,7 +420,7 @@ func TestSummaryCacheStampCollision(t *testing.T) {
 		}
 		c.Entries = make(map[string]cachedSummary)
 		c.previous = map[string]cachedSummary{"a": old}
-		s, err := c.lookup(path, "a")
+		s, err := c.Lookup(path, "a")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -440,7 +440,7 @@ func TestSummaryCacheForeignFormat(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := loadSummaryCache(dir, repo)
-	if _, err := c.lookup(path, "a"); err != nil {
+	if _, err := c.Lookup(path, "a"); err != nil {
 		t.Fatal(err)
 	}
 	// v2 could supply the listing repository for a journal without a cwd.
@@ -448,7 +448,7 @@ func TestSummaryCacheForeignFormat(t *testing.T) {
 	entry := c.Entries["a"]
 	entry.Summary.RepoDir = repo
 	c.Entries["a"] = entry
-	c.save(dir)
+	c.Save(dir)
 	if _, err := os.Stat(filepath.Join(dir, summaryCacheName)); err != nil {
 		t.Fatal(err)
 	}
@@ -541,7 +541,7 @@ func TestSummaryCacheUnreadable(t *testing.T) {
 			t.Fatalf("%v %v", rows, err)
 		}
 		c := loadSummaryCache(dir, repo)
-		if _, err := c.lookup(good, "good"); err != nil || c.dirty || len(c.previous) != 1 {
+		if _, err := c.Lookup(good, "good"); err != nil || c.dirty || len(c.previous) != 1 {
 			t.Fatal("healthy journal missed", err)
 		}
 	}
@@ -554,13 +554,13 @@ func TestSummaryCacheDeleteBeforeFirstSave(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := loadSummaryCache(dir, repo)
-	if _, err := c.lookup(filepath.Join(dir, sh.SessionID+".jsonl"), sh.SessionID); err != nil || !c.dirty {
+	if _, err := c.Lookup(filepath.Join(dir, sh.SessionID+".jsonl"), sh.SessionID); err != nil || !c.dirty {
 		t.Fatal("expected new entry", err)
 	}
 	if err := DeleteSession(repo, sh.SessionID); err != nil {
 		t.Fatal(err)
 	}
-	c.save(dir)
+	c.Save(dir)
 	if _, err := os.Stat(filepath.Join(dir, summaryCacheName)); !os.IsNotExist(err) {
 		t.Fatal("published deleted journal")
 	}
@@ -577,7 +577,7 @@ func TestSummaryCacheOversized(t *testing.T) {
 	c.Repo = strings.Repeat("x", maxSnapshotSize)
 	c.Entries["a"] = cachedSummary{}
 	c.dirty = true
-	if c.save(dir) {
+	if c.Save(dir) {
 		t.Fatal("published oversized snapshot")
 	}
 	if err := os.WriteFile(path, nil, 0600); err != nil {
@@ -597,5 +597,59 @@ func TestSummaryCacheOversized(t *testing.T) {
 	}
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
 		t.Fatal("oversized snapshot retained")
+	}
+}
+
+func TestSnapshotPayloadIsolation(t *testing.T) {
+	_, dir := cacheFixture(t)
+	path := filepath.Join(dir, "a.jsonl")
+	if err := os.WriteFile(path, []byte(cacheEnd), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cli := loadSummaryCache(dir, dir)
+	if _, err := cli.Lookup(path, "a"); err != nil || !cli.Save(dir) {
+		t.Fatal("CLI snapshot", err)
+	}
+	data, err := os.ReadFile(filepath.Join(dir, summaryCacheName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, viewerCacheName), data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if len(loadIndex[json.RawMessage](dir, dir, viewerCacheName).previous) != 0 {
+		t.Fatal("Viewer accepted CLI entries with a matching directory and stamp")
+	}
+}
+
+func TestPruneForeignSnapshot(t *testing.T) {
+	repo, dir := cacheFixture(t)
+	c := loadSummaryCache(dir, repo)
+	c.Format = "future"
+	c.Entries["other"] = cachedSummary{}
+	c.dirty = true
+	if !c.Save(dir) {
+		t.Fatal("snapshot setup failed")
+	}
+	path := filepath.Join(dir, summaryCacheName)
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	removeSessionSidecars(filepath.Join(dir, "deleted.jsonl"))
+	if after, err := os.ReadFile(path); err != nil || !bytes.Equal(before, after) {
+		t.Fatal("unrelated deletion discarded foreign snapshot", err)
+	}
+}
+
+func TestUninitializedIndexLookup(t *testing.T) {
+	_, dir := cacheFixture(t)
+	path := filepath.Join(dir, "a.jsonl")
+	if err := os.WriteFile(path, []byte(cacheEnd), 0600); err != nil {
+		t.Fatal(err)
+	}
+	var c SummaryIndex[Summary]
+	if _, err := c.Lookup(path, "a"); err == nil {
+		t.Fatal("uninitialized lookup succeeded")
 	}
 }

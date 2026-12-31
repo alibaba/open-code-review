@@ -1,31 +1,10 @@
 ---
 title: Modo de delegação
-sidebar:
-  order: 5
 ---
 
-O OCR cuida da engenharia determinística (seleção de arquivos, resolução de regras),
-enquanto o agente hospedeiro faz a revisão de código em si usando o próprio
-LLM. Nenhum endpoint de LLM é necessário do lado do OCR.
+O agente revisa com seu próprio modelo. O OCR seleciona arquivos e fornece regras, sem precisar de modelo configurado.
 
-## Quando usar o modo de delegação {#when-to-use-delegation-mode}
-
-O modo de delegação foi pensado para agentes de código com IA baseados em assinatura,
-como Claude Code, Codex, Cursor, Open Code, Qoder etc., em que você
-já tem uma assinatura de LLM incluída no agente hospedeiro. Em vez
-de configurar um endpoint de modelo separado para o OCR, você reaproveita a cota
-da assinatura que o agente hospedeiro já tem para fazer a revisão.
-
-Use o modo de delegação quando:
-
-1. O seu agente de código com IA roda em um plano de assinatura e você quer
-   reaproveitar essa cota para revisar código, sem chave de API ou configuração
-   de modelo extra.
-2. Você quer o OCR apenas pela estrutura de engenharia (filtragem de arquivos,
-   resolução de regras, lógica de exclusão), enquanto o agente hospedeiro cuida de todo
-   o raciocínio do LLM.
-3. Você está construindo um pipeline de agente próprio que precisa de entradas estruturadas
-   (lista de arquivos + regras) para a sua etapa de revisão.
+Para usar a assinatura do agente, peça `open-code-review-delegate`. Limites e custos do agente continuam valendo.
 
 ## Pré-requisitos {#prerequisites}
 
@@ -35,18 +14,7 @@ A CLI `ocr` precisa estar instalada:
 which ocr || npm install -g @alibaba-group/open-code-review
 ```
 
-Nenhuma configuração de LLM (`ocr config set …` ou variáveis de ambiente) é
-necessária: o modo de delegação nunca chama um LLM do lado do OCR.
-
 ## Instale a skill / o comando {#install-the-skill-command}
-
-### Claude Code: comando {#claude-code-command}
-
-```bash
-mkdir -p .claude/commands
-curl -o .claude/commands/delegate-review.md \
-  https://raw.githubusercontent.com/alibaba/open-code-review/main/plugins/open-code-review/claude-code/commands/delegate-review.md
-```
 
 ### Qualquer agente: skill {#any-agent-skill}
 
@@ -60,13 +28,32 @@ Ou copie o manifesto manualmente:
 cp -R /path/to/open-code-review/skills/open-code-review-delegate ~/.claude/skills/
 ```
 
-## Fluxo {#workflow}
+## Inicie uma revisão {#usage}
 
-### Passo 1: prévia, para definir o que revisar {#step-1-preview-determine-what-to-review}
+```text
+Use open-code-review-delegate para revisar minhas alterações locais.
+```
+
+### Claude Code: comando {#claude-code-command}
 
 ```bash
-ocr delegate preview [--from <ref> [--to <ref>]] [--commit <hash>] [--exclude <patterns>]
+mkdir -p .claude/commands
+curl -o .claude/commands/delegate-review.md \
+  https://raw.githubusercontent.com/alibaba/open-code-review/main/plugins/open-code-review/claude-code/commands/delegate-review.md
 ```
+
+```text
+/delegate-review
+```
+
+## Fluxo {#workflow}
+
+O agente seleciona os arquivos com `ocr delegate preview`, obtém as regras com `ocr delegate rule` e lê os diffs com Git. O relatório lista os achados e os arquivos ignorados.
+
+<details>
+<summary>ocr delegate preview / ocr delegate rule</summary>
+
+### Passo 1: prévia, para definir o que revisar {#step-1-preview-determine-what-to-review}
 
 Saída:
 
@@ -150,6 +137,8 @@ Classifique cada apontamento por severidade:
 - **Medium**: preocupações de desempenho, lacunas no tratamento de erros. Relate com contexto.
 - **Low**: detalhes de estilo, sugestões menores. Descarte em silêncio, a menos que tenham valor claro.
 
+</details>
+
 ## Referência dos subcomandos {#sub-commands-reference}
 
 | Comando | Finalidade |
@@ -171,16 +160,7 @@ Os dois subcomandos aceitam `--from main` como atalho para `--from main --to HEA
 | `--exclude <patterns>` | Padrões de exclusão separados por vírgula |
 | `-b, --background <text>` | Contexto de negócio |
 | `-B, --background-file <path>` | Contexto de negócio a partir de um arquivo Markdown (tem prioridade sobre `-b`) |
+| `-f, --format <format>` | Formato de saída: `text` (padrão) ou `json`. Use `json` em scripts. |
+| `--max-git-procs <n>` | Máximo de processos Git em paralelo (padrão: 16). |
 
-## Comparação com os outros modos de integração {#comparison-with-other-integration-modes}
-
-| Modo | Quem chama o LLM? | Caso de uso |
-|------|-------------------|----------|
-| [Agent Skill](../agent-skill/) | OCR | O agente invoca `ocr review`; o OCR conduz a revisão completa |
-| [Comando (Claude Code)](../claude-code/) | OCR | Slash command no Claude Code; o OCR conduz a revisão |
-| **Modo de delegação** | Agente hospedeiro | O OCR fornece a estrutura; o agente conduz a revisão |
-
-## Veja também {#see-also}
-
-- [Agent Skill](../agent-skill/): o OCR conduz a revisão completa em nome do agente.
-- [Comando (Claude Code)](../claude-code/): versão em slash command com correção automática.
+[Agentes de código](../integrations/coding-agents/) · [FAQ](../faq/)

@@ -82,13 +82,39 @@ func TestParseReviewFlags_NegativeMaxTools(t *testing.T) {
 	}
 }
 
-func TestParseReviewFlags_MaxToolsBelowMin(t *testing.T) {
-	opts, err := parseReviewFlags([]string{"--max-tools", "30"})
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if opts.maxTools != 50 {
-		t.Errorf("maxTools = %d, want 50 (clamped to min)", opts.maxTools)
+func TestMaxToolsFlagBounds(test *testing.T) {
+	for _, tc := range []struct {
+		input string
+		want  int
+		warn  bool
+	}{
+		{"0", 0, false},
+		{"1", 50, true},
+		{"49", 50, true},
+		{"50", 50, false},
+		{"51", 51, false},
+	} {
+		test.Run(tc.input, func(test *testing.T) {
+			args := []string{"--max-tools", tc.input}
+			var review reviewOptions
+			var scan scanOptions
+			var reviewErr, scanErr error
+			reviewWarning := captureStderr(test, func() { review, reviewErr = parseReviewFlags(args) })
+			scanWarning := captureStderr(test, func() { scan, scanErr = parseScanFlags(args) })
+			if reviewErr != nil || scanErr != nil {
+				test.Fatalf("unexpected errors: review=%v scan=%v", reviewErr, scanErr)
+			}
+			if review.maxTools != tc.want || scan.maxTools != tc.want {
+				test.Errorf("maxTools: review=%d scan=%d, want %d", review.maxTools, scan.maxTools, tc.want)
+			}
+			wantWarning := ""
+			if tc.warn {
+				wantWarning = "[ocr] --max-tools " + tc.input + " is below minimum 50, using 50\n"
+			}
+			if reviewWarning != wantWarning || scanWarning != wantWarning {
+				test.Errorf("stderr: review=%q scan=%q, want %q", reviewWarning, scanWarning, wantWarning)
+			}
+		})
 	}
 }
 
@@ -439,6 +465,12 @@ func TestScanMaxToolsFlagUsageUsesSubtask(t *testing.T) {
 	scanFlag := scanCmd.Flags().Lookup("max-tools")
 	if scanFlag == nil {
 		t.Fatal("scan --max-tools flag missing")
+	}
+	if reviewFlag.Usage != scanFlag.Usage {
+		t.Errorf("--max-tools usage differs: review %q scan %q", reviewFlag.Usage, scanFlag.Usage)
+	}
+	if !strings.Contains(reviewFlag.Usage, "0 = template default") || !strings.Contains(reviewFlag.Usage, "min 50") {
+		t.Errorf("--max-tools usage %q: want template default and minimum", reviewFlag.Usage)
 	}
 
 	for _, tc := range []struct {

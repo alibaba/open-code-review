@@ -1,7 +1,5 @@
 ---
 title: MCP 服务器
-sidebar:
-  order: 10
 ---
 
 评审单个提交（`--commit`）或提交区间（`--from`/`--to`）时，OCR 可以作为
@@ -18,17 +16,16 @@ Benchmark 结果适用于受测 Agent 配置，不代表任意 MCP 服务器组�
 建议优先使用只读上下文工具，并设置最小化的 `tools` 白名单。OCR 不强制 MCP 工具
 只读；启用前请检查服务器的权限与数据访问范围。
 
-## 何时使用
+## 试用可信的本地服务器 {#example}
 
-当审查器需要 diff 之外的上下文时，就该引入 MCP server：
+将路径和工具名换成已安装的服务器对应的值。审查最近一次提交后移除测试配置。
 
-- **Issue / 工单查询** —— 让 agent 拉取关联的 Jira / GitHub issue，核对变更是否
-  符合声明的需求。
-- **文档 / 知识库** —— 拉取内部 API 文档或编码规范，让评论引用真正的团队约定。
-- **自定义分析** —— 把 linter、schema 校验器或依赖检查器暴露为工具，供审查器按需
-  调用。
-
-如果你只需要读仓库本身，内置工具就够了 —— MCP 是为了触达 checkout 之外的东西。
+```bash
+ocr config set mcp_servers.demo.command /path/to/docs-server
+ocr config set mcp_servers.demo.tools '["search_docs"]'
+ocr review --commit HEAD
+ocr config unset mcp_servers.demo
+```
 
 ## 配置
 
@@ -155,6 +152,4 @@ MCP 工具名与内置工具共享同一个命名空间。如果某个 server �
 
 ## 另见
 
-- [工具](../tools/) —— MCP 工具与之并列的六个内置工具。
-- [配置](../configuration/) —— 完整的配置文件与每个键。
-- [CLI 参考](../cli-reference/) —— `ocr config` 与 review 参数。
+[内置工具](../tools/) · [模型配置](../configuration/) · [高级配置](../advanced-configuration/) · [CLI 参考](../cli-reference/)

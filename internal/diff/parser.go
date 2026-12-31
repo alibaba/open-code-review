@@ -96,10 +96,17 @@ func splitSamePathHeader(rest string) (oldPath string, newPath string, ok bool) 
 // runner, if non-nil, is used to execute git subprocesses through a
 // shared concurrency limiter.
 func ParseDiffText(ctx context.Context, diffText string, repoDir string, ref string, runner *gitcmd.Runner) ([]model.Diff, error) {
+	return parseDiffText(ctx, diffText, repoDir, ref, runner, true)
+}
+
+func parseDiffText(ctx context.Context, diffText, repoDir, ref string, runner *gitcmd.Runner, withContents bool) ([]model.Diff, error) {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
 	diffs := ParsePatch(diffText)
 	for index := range diffs {
+		if !withContents && !diffs[index].IsDeleted {
+			continue
+		}
 		finalizeDiff(ctx, &diffs[index], repoDir, ref, runner)
 	}
 	return diffs, nil
@@ -161,10 +168,16 @@ func parsePatch(diffText, trailingLines string) []model.Diff {
 			current.IsBinary = true
 		// Extended header lines (unambiguous: content lines always carry a
 		// leading "+", "-" or " " prefix, so a bare prefix match is safe).
+		case !inHunk && strings.HasPrefix(line, "old mode "):
+			current.OldMode = strings.Clone(strings.TrimPrefix(line, "old mode "))
+		case !inHunk && strings.HasPrefix(line, "new mode "):
+			current.NewMode = strings.Clone(strings.TrimPrefix(line, "new mode "))
 		case strings.HasPrefix(line, "new file mode "):
 			current.IsNew = true
+			current.NewMode = strings.Clone(strings.TrimPrefix(line, "new file mode "))
 		case strings.HasPrefix(line, "deleted file mode "):
 			current.IsDeleted = true
+			current.OldMode = strings.Clone(strings.TrimPrefix(line, "deleted file mode "))
 		case strings.HasPrefix(line, "rename from "):
 			// Authoritative old path for renames; more reliable than the
 			// "diff --git" header when paths contain spaces.

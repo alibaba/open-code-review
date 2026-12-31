@@ -12,6 +12,7 @@ on:
       - 'scripts/verify-english-only.go'
   # Integration branch PRs need the same checks before they reach main.
   pull_request:
+    types: [opened, synchronize, reopened, closed]
     paths:
       - 'acp/**'
       - '.github/workflows/acp-ci.yml'
@@ -23,11 +24,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
   test:
+    if: github.event.action != 'closed'
     runs-on: self-hosted
     timeout-minutes: 15
     container:

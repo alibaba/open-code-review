@@ -1,100 +1,90 @@
 ---
 title: Mulai Cepat
-sidebar:
-  order: 3
 ---
 
-Jalankan peninjauan kode pertama Anda dalam beberapa menit.
+Jalankan tinjauan kode pertama Anda di repositori Git. Kedua cara memerlukan Git 2.41+ dan CLI `ocr`.
 
-## Prasyarat {#prerequisites}
+<!-- agent -->
 
-- **Git ≥ 2.41**
-- **Node.js ≥ 18**
-- **Kunci API LLM** (tidak diperlukan jika menggunakan [Mode Delegasi](../integrations/delegate/))
+## 1. Instal skill {#install-skills}
 
-## Langkah 1 — Pasang CLI {#step-1-install-the-cli}
+Di proyek Anda, pilih agen (Claude Code, Codex, Cursor, dll.) dan skill di bawah ini.
+
+```bash
+npx skills add alibaba/open-code-review
+```
+
+Jika `ocr` belum tersedia, agen dapat menginstalnya dengan izin. Instalasi manual: [Instalasi](../installation/).
+
+## 2. Pilih peninjau {#choose-mode}
+
+- **Mode native (disarankan)** `open-code-review` — Agen khusus OCR menjalankan seluruh proses tinjauan, termasuk menemukan lokasi masalah dan memeriksa ulang temuan. Sebelum memulai, atur model dengan `ocr config provider` di terminal.
+- **Mode delegasi** `open-code-review-delegate` — Gunakan model dan kuota agen tanpa kredensial OCR terpisah.
+
+## 3. Minta agen meninjau {#ask-agent}
+
+Kirim salah satu perintah berikut ke agen. Untuk mode delegasi, ganti `open-code-review` dengan `open-code-review-delegate`.
+
+**Tinjau perubahan lokal**
+
+```text
+Tinjau perubahan lokal saya dengan open-code-review.
+```
+
+**Tinjau PR GitHub**
+
+Ganti URL contoh dengan tautan lengkap PR yang ingin ditinjau. Untuk meninjau PR, masuk ke GitHub CLI (`gh`). Mode native juga memerlukan Python 3.
+
+```text
+Tinjau PR ini dengan open-code-review: https://github.com/alibaba/open-code-review/pull/2471
+```
+
+Periksa berkas yang ditinjau, temuan, dan hal yang belum terverifikasi dalam laporan agen.
+
+[Agen Pemrograman](../integrations/coding-agents/) · [Mode Delegasi](../integrations/delegate/) · [FAQ](../faq/)
+
+<!-- cli -->
+
+## 1. Instal CLI {#step-1-install-the-cli}
 
 ```bash
 npm install -g @alibaba-group/open-code-review
 ```
 
-```bash
-ocr version
-```
+Perintah ini memerlukan Node.js. Opsi lain: [Instalasi](../installation/).
 
-> Lihat [Instalasi](../installation/) untuk cara lain.
-
-## Langkah 2 — Konfigurasikan LLM {#step-2-configure-an-llm}
-
-> Jika menggunakan [Mode Delegasi](../integrations/delegate/), misalnya di Claude Code, model disediakan oleh agen host. Langsung ke Langkah 4.
+## 2. Hubungkan model {#step-2-configure-an-llm}
 
 ```bash
 ocr config provider
 ```
 
-Perintah ini memungkinkan Anda memilih penyedia bawaan atau kustom, memasukkan kunci API, dan memilih model. Konfigurasi disimpan ke berkas, lalu `ocr llm test` dijalankan sekali untuk memeriksa endpoint. Untuk mengganti model nanti:
+Pilih penyedia, lakukan autentikasi, lalu pilih model. OCR menguji koneksi secara otomatis.
+
+## 3. Jalankan tinjauan {#step-4-run-your-first-review}
+
+Pilih satu perintah sesuai cakupan tinjauan. OCR mengirim perubahan dan kode terkait ke penyedia.
 
 ```bash
-ocr config model
+ocr review  # Tinjau perubahan yang belum di-commit
 ```
-
-### Alternatif: perintah noninteraktif {#alternative-non-interactive-command}
-
-Di CI atau lingkungan tanpa TUI, tulis langsung ke berkas konfigurasi yang sama dengan `ocr config set`:
 
 ```bash
-ocr config set provider                    anthropic
-ocr config set model                       claude-opus-5-5
-ocr config set providers.anthropic.api_key sk-ant-xxxxxxxxxx
+ocr review --commit HEAD  # Tinjau commit terakhir
 ```
-
-## Langkah 3 — Uji koneksi {#step-3-test-connectivity}
 
 ```bash
-ocr llm test
+ocr review --from main  # Tinjau commit di cabang saat ini sejak terpisah dari main
 ```
 
-Jika muncul pesan seperti `no valid LLM endpoint configured`, periksa kembali konfigurasi pada Langkah 2. Kode 401 atau 403 berarti token salah atau sudah kedaluwarsa.
+Tambahkan `--preview` ke perintah yang dipilih untuk melihat cakupan tanpa memanggil model, misalnya `ocr review --preview`.
 
-## Langkah 4 — Jalankan peninjauan pertama {#step-4-run-your-first-review}
+Periksa nama berkas, nomor baris, dan ringkasan. Contoh:
 
-Buka direktori repositori Git mana pun, lalu jalankan:
-
-```bash
-cd path/to/your-repo
-
-# Workspace mode — reviews staged + unstaged + untracked changes (default)
-ocr review
-
-# Branch range — reviews feature-branch's changes since it diverged from main (merge-base mode)
-ocr review --from main --to feature-branch
-
-# Single commit — reviews the diff that commit introduced
-ocr review --commit abc123
+```text
+─── src/checkout.ts:24 ───
+An empty cart passes this check.
+[ocr] Summary: 1 file(s) reviewed, 1 comment(s), ...
 ```
 
-> Lihat [Referensi CLI](../cli-reference/) untuk daftar lengkap flag `ocr review`, termasuk pengaturan konkurensi, format keluaran, mode audiens, dan konteks latar belakang, beserta semua subperintah lainnya.
-
-### Ingin melihat dulu apa yang akan ditinjau? {#want-to-see-what-would-be-reviewed-first}
-
-```bash
-ocr review --preview              # workspace
-ocr review -c abc123 --preview    # commit
-```
-
-### Keluaran JSON untuk integrasi sistem {#json-output-for-systems}
-
-`--audience agent` menyembunyikan tampilan progres interaktif sehingga stdout hanya berisi JSON atau ringkasan akhir. Agen pemanggil dan skrip CI dapat langsung membaca keluaran ini.
-
-```bash
-ocr review --format json --audience agent > review.json
-```
-
-## Lihat Juga {#see-also}
-
-- [Instalasi](../installation/) — semua cara pemasangan dan direktori penyimpanan status OCR.
-- [Konfigurasi](../configuration/) — semua variabel lingkungan, kunci konfigurasi, dan penyedia bawaan.
-- [Referensi CLI](../cli-reference/) — semua subperintah, flag, dan mode keluaran.
-- [Aturan Peninjauan](../review-rules/) — sesuaikan apa yang ditinjau.
-- [Integrasi](../integrations/coding-agents/) — siapkan OCR di agen pemrograman Anda atau jalankan di [CI/CD](../integrations/ci/).
-- [FAQ](../faq/) — kesalahan yang umum dan cara mengatasinya.
+[Tinjauan Kode](../review/) · [Pemindaian Berkas](../scan/) · [Penampil Sesi](../viewer/) · [FAQ](../faq/)

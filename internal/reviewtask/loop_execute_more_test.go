@@ -5,8 +5,12 @@ package reviewtask
 
 import (
 	"context"
+	"fmt"
+	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/alibaba/open-code-review/internal/config/template"
 	"github.com/alibaba/open-code-review/internal/llm"
@@ -72,6 +76,110 @@ func codeCommentResponse(reasoning, content string) *llm.ChatResponse {
 				},
 			}},
 		}}},
+	}
+}
+
+func TestRunMainTask_FlatCommentsInOneTurn(t *testing.T) {
+	for _, mode := range []string{"sync", "async"} {
+		t.Run(mode, func(t *testing.T) {
+			var calls []llm.ToolCall
+			for _, path := range []string{"a.go", "b.go"} {
+				for _, code := range []string{"first()", "second()"} {
+					id := fmt.Sprintf("issue-%d", len(calls)+1)
+					args := fmt.Sprintf(`{"path":%q,"content":%q,"existing_code":%q,"category":"bug","severity":"medium"}`, path, id, code)
+					calls = append(calls, llm.ToolCall{ID: id, Type: "function", Function: llm.FunctionCall{
+						Name: tool.CodeComment.Name(), Arguments: args,
+					}})
+				}
+			}
+			turn := codeCommentResponse("", "")
+			turn.Choices[0].Message.ToolCalls = calls
+			client := &scriptedLLMClient{responses: []*llm.ChatResponse{turn, taskDoneResponse()}}
+			r, _ := newThinkingTestRunner(t, client)
+			if mode == "async" {
+				r.deps.CommentWorkerPool = NewCommentWorkerPool(2)
+			}
+			r.deps.DiffLookup = func(path string) *model.Diff {
+				return &model.Diff{NewPath: path, NewFileContent: "first()\nsecond()\n"}
+			}
+
+			const group = "a.go,b.go"
+			ctx := WithReviewTargets(t.Context(), []model.Diff{{NewPath: "a.go"}, {NewPath: "b.go"}})
+			ok, _, err := r.RunMainTask(ctx, []llm.Message{msg("user", "review")}, group)
+			comments := r.CollectPendingComments()
+			if !ok || err != nil || len(client.requests) != 2 || len(r.ToolFailures()) != 0 {
+				t.Fatalf("completed = %v, err = %v, requests = %d, failures = %+v", ok, err, len(client.requests), r.ToolFailures())
+			}
+			for _, message := range client.requests[1] {
+				if message.Role == "tool" && message.Content != tool.CommentSucceed {
+					t.Errorf("call %s returned %q", message.ToolCallID, message.Content)
+				}
+			}
+			var got []string
+			for _, cm := range comments {
+				got = append(got, fmt.Sprintf("%s:%d:%s", cm.Path, cm.StartLine, cm.Content))
+			}
+			slices.Sort(got)
+			want := []string{"a.go:1:issue-1", "a.go:2:issue-2", "b.go:1:issue-3", "b.go:2:issue-4"}
+			if !slices.Equal(got, want) {
+				t.Errorf("collected %v, want %v", got, want)
+			}
+			warnings := r.Warnings()
+			if len(warnings) != len(calls) {
+				t.Fatalf("warnings = %+v, want one per call", warnings)
+			}
+			for _, w := range warnings {
+				if w.Type != "comment_args_repaired" || w.File != group || !strings.Contains(w.Message, "single comment") {
+					t.Errorf("unexpected warning: %+v", w)
+				}
+			}
+		})
+	}
+}
+
+func TestExecuteToolCall_FlatCommentRequiresOneWholeObject(t *testing.T) {
+	const flat = `{"path":"a.go","content":"issue","existing_code":"foo()","category":"bug","severity":"low"}`
+	r, collector := newThinkingTestRunner(t, nil)
+	rec := &session.TaskRecord{}
+	call := func(raw string) string {
+		return r.executeToolCall(t.Context(), "a.go", llm.ToolCall{Function: llm.FunctionCall{
+			Name: tool.CodeComment.Name(), Arguments: raw,
+		}}, rec, "").Data
+	}
+	first := call(flat + flat)
+	if !strings.HasPrefix(first, "Error:") || len(r.Warnings()) != 0 || len(collector.Comments()) != 0 {
+		t.Fatalf("concatenated objects: %q, warnings = %+v, comments = %+v", first, r.Warnings(), collector.Comments())
+	}
+	if got := call(flat); got != tool.CommentSucceed || len(rec.ToolResults) != 2 || rec.ToolResults[1].Arguments != flat {
+		t.Fatalf("single object: %q, results = %+v", got, rec.ToolResults)
+	}
+	if got := call(flat + flat); got != first || len(r.Warnings()) != 1 || len(collector.Comments()) != 1 {
+		t.Fatalf("expected a fresh failure after recovery, got %q, warnings = %+v, comments = %+v", got, r.Warnings(), collector.Comments())
+	}
+}
+
+func TestExecuteToolCall_FlatCommentRejectsAmbiguousJSON(t *testing.T) {
+	const fields = `"path":"a.go","content":"issue","existing_code":"foo()","category":"bug","severity":"low"`
+	for name, raw := range map[string]string{
+		"two findings":       `{"path":"b.go","content":"other","existing_code":"bar()",` + fields + `}`,
+		"duplicate content":  `{"content":"other",` + fields + `}`,
+		"overwritten number": `{"content":42,` + fields + `}`,
+		"escaped key":        `{"\u0063ontent":"other",` + fields + `}`,
+		"optional key":       `{` + fields + `,"suggestion_code":"x","suggestion_code":"y"}`,
+		"leading prose":      `comment: {` + fields + `}`,
+		"trailing prose":     `{` + fields + `} done`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			r, collector := newThinkingTestRunner(t, nil)
+			call := llm.ToolCall{Function: llm.FunctionCall{Name: tool.CodeComment.Name(), Arguments: raw}}
+			cp := r.executeToolCall(t.Context(), "a.go,b.go", call, nil, "")
+			if !strings.HasPrefix(cp.Data, "Error:") || len(r.ToolFailures()) != 1 {
+				t.Errorf("result = %q, failures = %+v", cp.Data, r.ToolFailures())
+			}
+			if len(collector.Comments()) != 0 || len(r.Warnings()) != 0 {
+				t.Errorf("unexpected recovery: comments = %+v, warnings = %+v", collector.Comments(), r.Warnings())
+			}
+		})
 	}
 }
 
@@ -250,25 +358,35 @@ func TestExecuteToolCall_CodeCommentAsyncPool(t *testing.T) {
 		Tools:             reg,
 		CommentCollector:  collector,
 		CommentWorkerPool: pool,
+		DiffLookup: func(string) *model.Diff {
+			<-time.After(15 * time.Millisecond)
+			return nil
+		},
 	})
 
 	rec := &session.TaskRecord{}
-	cp := r.executeToolCall(context.Background(), "async.go", llm.ToolCall{
-		Function: llm.FunctionCall{
-			Name:      tool.CodeComment.Name(),
-			Arguments: `{"comments":[{"content":"issue","existing_code":"foo","path":"async.go"}]}`,
-		},
-	}, rec, "")
+	var comments []model.LlmComment
+	synctest.Test(t, func(t *testing.T) {
+		cp := r.executeToolCall(t.Context(), "async.go", llm.ToolCall{
+			Function: llm.FunctionCall{
+				Name:      tool.CodeComment.Name(),
+				Arguments: `{"comments":[{"content":"issue","existing_code":"foo","path":"async.go"}]}`,
+			},
+		}, rec, "")
 
-	if cp.Data != tool.CommentSucceed {
-		t.Fatalf("cp.Data = %q, want CommentSucceed", cp.Data)
-	}
-	if len(rec.ToolResults) != 1 || rec.ToolResults[0].Result != "(async)" {
-		t.Errorf("recorded results = %+v, want one (async) entry", rec.ToolResults)
-	}
+		if cp.Data != tool.CommentSucceed {
+			t.Fatalf("cp.Data = %q, want CommentSucceed", cp.Data)
+		}
+		if len(rec.ToolResults) != 1 || rec.ToolResults[0].Result != "(async)" ||
+			!rec.ToolResults[0].OK || rec.ToolResults[0].Duration != 0 {
+			t.Fatalf("recorded results = %+v, want one successful zero-duration async entry", rec.ToolResults)
+		}
 
-	// Drain the pool and confirm the comment was collected with the injected path.
-	comments := r.CollectPendingComments()
+		comments = r.CollectPendingComments()
+		if len(rec.ToolResults) != 1 || rec.ToolResults[0].Duration != 0 {
+			t.Errorf("recorded results after draining = %+v, want unchanged async entry", rec.ToolResults)
+		}
+	})
 	if len(comments) != 1 {
 		t.Fatalf("collected %d comments, want 1", len(comments))
 	}
@@ -288,6 +406,7 @@ func TestExecuteToolCall_CodeCommentDiffResolved(t *testing.T) {
 	reg.Freeze()
 
 	diffLookup := func(path string) *model.Diff {
+		<-time.After(15 * time.Millisecond)
 		return &model.Diff{
 			NewPath:        path,
 			NewFileContent: "line one\nfoo bar\nline three\n",
@@ -301,18 +420,22 @@ func TestExecuteToolCall_CodeCommentDiffResolved(t *testing.T) {
 	})
 
 	rec := &session.TaskRecord{}
-	cp := r.executeToolCall(context.Background(), "resolved.go", llm.ToolCall{
-		Function: llm.FunctionCall{
-			Name:      tool.CodeComment.Name(),
-			Arguments: `{"comments":[{"content":"issue","existing_code":"foo bar","path":"resolved.go"}]}`,
-		},
-	}, rec, "")
+	var cp tool.TaskCheckpoint
+	synctest.Test(t, func(t *testing.T) {
+		cp = r.executeToolCall(t.Context(), "resolved.go", llm.ToolCall{
+			Function: llm.FunctionCall{
+				Name:      tool.CodeComment.Name(),
+				Arguments: `{"comments":[{"content":"issue","existing_code":"foo bar","path":"resolved.go"}]}`,
+			},
+		}, rec, "")
+	})
 
 	if cp.Data != tool.CommentSucceed {
 		t.Fatalf("cp.Data = %q, want CommentSucceed", cp.Data)
 	}
-	if len(rec.ToolResults) != 1 || rec.ToolResults[0].Result != tool.CommentSucceed {
-		t.Errorf("recorded results = %+v, want one success entry", rec.ToolResults)
+	if len(rec.ToolResults) != 1 || rec.ToolResults[0].Result != tool.CommentSucceed ||
+		!rec.ToolResults[0].OK || rec.ToolResults[0].Duration != 15*time.Millisecond {
+		t.Errorf("recorded results = %+v, want one success entry taking 15ms", rec.ToolResults)
 	}
 
 	comments := collector.Comments()
@@ -386,5 +509,63 @@ func TestExecuteToolCall_CodeCommentNoReasoning(t *testing.T) {
 	}
 	if comments[0].Thinking != "" {
 		t.Errorf("comments[0].Thinking = %q, want empty", comments[0].Thinking)
+	}
+}
+
+func TestReviewTargetsConstrainCommentCollection(t *testing.T) {
+	for _, async := range []bool{false, true} {
+		collector := tool.NewCommentCollector()
+		reg := tool.NewRegistry()
+		reg.Register(&tool.CodeCommentProvider{Collector: collector})
+		group := []model.Diff{{NewPath: "owned.go"}, {NewPath: "with,comma.go", NewFileContent: "real target"}}
+		deps := Deps{Tools: reg, CommentCollector: collector}
+		if async {
+			deps.CommentWorkerPool = NewCommentWorkerPool(2)
+		}
+		r := NewRunner(deps)
+		ctx := WithReviewTargets(t.Context(), group)
+		submit := func(data string) string {
+			return r.executeToolCall(ctx, "owned.go,with,comma.go", llm.ToolCall{Function: llm.FunctionCall{Name: "code_comment", Arguments: data}}, &session.TaskRecord{}, "").Data
+		}
+		if msg := submit(`{"comments":[{"path":"context.go","content":"bad"}]}`); !strings.Contains(msg, "Error:") {
+			t.Fatalf("context accepted: %s", msg)
+		}
+		if msg := submit(`{"comments":[{"path":"owned.go,with,comma.go","content":"bad","existing_code":"real target"}]}`); !strings.Contains(msg, "Error:") {
+			t.Fatalf("explicit path matching the group key was treated as omitted: %s", msg)
+		}
+		if msg := submit(`{"comments":[{"path":"owned.go","content":"good","existing_code":"real target"},{"path":"comma.go","content":"bad"}]}`); !strings.Contains(msg, "not saved") {
+			t.Fatalf("mixed batch: %s", msg)
+		}
+		if msg := submit(`{"comments":[{"path":"with,comma.go","content":"valid"},{"path":"","content":"bad","existing_code":"real target"}]}`); !strings.Contains(msg, "not saved") {
+			t.Fatalf("invalid explicit path was silently dropped: %s", msg)
+		}
+		if msg := submit(`{"comments":[{"content":"omitted path","existing_code":"real target"}]}`); msg != tool.CommentSucceed {
+			t.Fatalf("lost unique owner: %s", msg)
+		}
+		got := r.CollectPendingComments()
+		if len(got) != 3 {
+			t.Fatalf("unexpected comments: %+v", got)
+		}
+		for _, comment := range got {
+			if comment.Path != "with,comma.go" || comment.Content == "bad" {
+				t.Fatalf("collection or relocation escaped the owner group: %+v", got)
+			}
+		}
+	}
+}
+
+func TestOwnedCommentsRenameAndMissingPath(t *testing.T) {
+	owned := model.Diff{OldPath: "old.go", NewPath: "new.go", IsRenamed: true}
+	other := model.Diff{OldPath: "external.go", NewPath: "context.go", IsRenamed: true}
+	r := NewRunner(Deps{DiffLookup: func(path string) *model.Diff {
+		if path == owned.OldPath {
+			return &owned
+		}
+		return &other
+	}})
+	batch := []model.LlmComment{{Path: owned.OldPath}, {Path: other.OldPath}, {Path: "group"}}
+	got := r.ownedComments(batch, []model.Diff{owned})
+	if len(got) != 1 || got[0].Path != owned.NewPath {
+		t.Fatalf("incorrectly applied ownership to rename: %+v", got)
 	}
 }

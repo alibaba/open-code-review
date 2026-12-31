@@ -1,7 +1,5 @@
 ---
 title: MCP Servers
-sidebar:
-  order: 10
 ---
 
 OCR can act as a **Model Context Protocol (MCP) client** when reviewing a
@@ -22,20 +20,16 @@ Prefer read-only context tools and a minimal `tools` allowlist. OCR does not
 enforce read-only behavior on MCP tools; review each server's permissions and
 data access before enabling it.
 
-## When to use it
+## Try a trusted local server {#example}
 
-Reach for an MCP server when the reviewer would benefit from context that
-lives outside the diff:
+Replace the path and tool name with those of your installed server. Review the last commit, then remove the test configuration.
 
-- **Issue / ticket lookup** — let the agent fetch the linked Jira / GitHub
-  issue to check whether the change matches the stated requirement.
-- **Docs / knowledge base** — pull internal API docs or coding standards
-  so comments cite the real house rules.
-- **Custom analysis** — expose a linter, a schema validator, or a
-  dependency checker as a tool the reviewer can invoke on demand.
-
-If all you need is a plain read of the repo, the built-in tools already
-cover it — MCP is for reaching beyond the checkout.
+```bash
+ocr config set mcp_servers.demo.command /path/to/docs-server
+ocr config set mcp_servers.demo.tools '["search_docs"]'
+ocr review --commit HEAD
+ocr config unset mcp_servers.demo
+```
 
 ## Configuration
 
@@ -182,6 +176,4 @@ without its tools.
 
 ## See also
 
-- [Tools](../tools/) — the six built-in tools MCP tools sit beside.
-- [Configuration](../configuration/) — the full config file and every key.
-- [CLI Reference](../cli-reference/) — `ocr config` and the review flags.
+[Built-in Tools](../tools/) · [Model Configuration](../configuration/) · [Advanced Configuration](../advanced-configuration/) · [CLI Reference](../cli-reference/)

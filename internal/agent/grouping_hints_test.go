@@ -19,7 +19,7 @@ func TestGroupingNamedEvidence(t *testing.T) {
 		{NewPath: "policy.go", Diff: "@@ -1 +1 @@\n-MovedPolicy()\n+OtherPolicy()"},
 		{NewPath: "entry.go", Diff: "@@ -1 +1 @@\n-OtherPolicy()\n+MovedPolicy()"},
 	}
-	a := analyzeGrouping(t.Context(), files, 10000)
+	a := analyzeGrouping(t.Context(), files, 10000, nil)
 	h := a.hints()
 	prompt := groupingMessages(files, groupingSkipTemplate(2, 200), 10000, h)[0].ExtractText()
 	for _, want := range []string{"[0, 1] Removed: OldClient", "[0, 1] Added: FetchItems, SharedOption", "[2 -> 3] Possible migration: MovedPolicy", "[3 -> 2] Possible migration: OtherPolicy", "(+1/-1)\n"} {
@@ -45,7 +45,7 @@ func TestGroupingNamedEvidence(t *testing.T) {
 func TestGroupingLexicalEvidence(t *testing.T) {
 	files := evidenceDiffs()
 	for range 10 {
-		h := analyzeGrouping(t.Context(), files, 0).hints()
+		h := analyzeGrouping(t.Context(), files, 0, nil).hints()
 		want := []string{"- [0, 2] Added: ExtraName, NewAPI", "- [0, 2] Removed: OldAPI", "- [0, 2, 3] Shared: SharedName"}
 		if !slices.Equal(h, want) {
 			t.Fatalf("unstable or ambiguous lexical hints: %v", h)
@@ -61,14 +61,14 @@ func TestGroupingHintDataBoundaries(t *testing.T) {
 		{NewPath: "b.go", Diff: "@@ -0,0 +1 @@\n+func SharedHandler() { log(\"PrivateValue\") } // NewNote"},
 		{NewPath: "c.go", Diff: "@@ -0,0 +1 @@\n+func SharedHandler() { log(\"PrivateValue\") } // NewNote"},
 	}
-	rows := analyzeGrouping(t.Context(), files, 0).hints()
+	rows := analyzeGrouping(t.Context(), files, 0, nil).hints()
 	want := []string{"- [0] Changed config keys: MAX_FILES", "- [1] Changed config keys: enabled, script", "- [2] Comment-only change", "- [3, 4] Added: SharedHandler"}
 	if !slices.Equal(rows, want) {
 		t.Fatalf("unexpected content: %v", rows)
 	}
 	for _, body := range []string{"/*\n+PrivateValue\n+*/", "var text = `\n+PrivateValue\n+`", "// CommentName", "func() { return Context }"} {
 		file := model.Diff{NewPath: "a.go", Diff: "@@ -0,0 +1 @@\n+" + body}
-		h := analyzeGrouping(t.Context(), []model.Diff{file, file}, 0).hints()
+		h := analyzeGrouping(t.Context(), []model.Diff{file, file}, 0, nil).hints()
 		if strings.Contains(strings.Join(h, "\n"), "[0, 1]") {
 			t.Errorf("not a code relationship: %v", h)
 		}
@@ -79,7 +79,7 @@ func TestGroupingSingleLineLiteral(t *testing.T) {
 	file := model.Diff{NewPath: "a.go", Diff: "@@ -1,2 +1,2 @@\n var marker = `LiteralText`\n-PreviousHandler()\n+CurrentHandler()"}
 	peer := file
 	peer.NewPath = "b.go"
-	h := analyzeGrouping(t.Context(), []model.Diff{file, peer}, 0).hints()
+	h := analyzeGrouping(t.Context(), []model.Diff{file, peer}, 0, nil).hints()
 	if len(h) != 2 || !strings.Contains(h[0], "CurrentHandler") || !strings.Contains(h[1], "PreviousHandler") {
 		t.Fatalf("lost evidence around a literal: %v", h)
 	}
@@ -110,7 +110,7 @@ func TestGroupingChangeSummary(t *testing.T) {
 		{".yml", "+SomeKey: value", "Changed config keys: SomeKey"},
 		{".md", "+// note", ""},
 	} {
-		if got, _ := changeSummary("@@ -1 +1 @@\n"+tc.body, tc.ext); got != tc.want {
+		if got := changeSummary("@@ -1 +1 @@\n"+tc.body, tc.ext); got != tc.want {
 			t.Errorf("summary(%s) = %q, want %q", tc.ext, got, tc.want)
 		}
 	}
@@ -127,7 +127,7 @@ func TestGroupingHintBudget(t *testing.T) {
 		files = append(files, model.Diff{NewPath: fmt.Sprintf("file%d.yaml", i), Diff: keys.String()})
 	}
 	tpl := groupingSkipTemplate(2, 200)
-	h := analyzeGrouping(t.Context(), files, 0).hints()
+	h := analyzeGrouping(t.Context(), files, 0, nil).hints()
 	if len(h) != maxEvidenceRows || strings.Count(h[0], "Option") != maxConfigKeys {
 		t.Fatalf("uncapped hints: %v", h)
 	}
@@ -142,7 +142,7 @@ func TestGroupingHintBudget(t *testing.T) {
 			t.Fatal("lost all evidence on truncation")
 		}
 	}
-	if h := analyzeGrouping(t.Context(), make([]model.Diff, maxEvidenceFiles+1), 0).hints(); len(h) > 0 {
+	if h := analyzeGrouping(t.Context(), make([]model.Diff, maxEvidenceFiles+1), 0, nil).hints(); len(h) > 0 {
 		t.Fatal("unbounded enrichment")
 	}
 }
@@ -154,7 +154,7 @@ func TestGroupingRelationshipPriority(t *testing.T) {
 		{NewPath: "handler.c", Diff: "@@ -0,0 +1,2 @@\n+#include \"util.h\"\n" + call},
 		{NewPath: "handler_test.c", Diff: "@@ -0,0 +1 @@\n" + call},
 	}
-	h := analyzeGrouping(t.Context(), files, 0).hints()
+	h := analyzeGrouping(t.Context(), files, 0, nil).hints()
 	want := []string{
 		"- [1] forms a test/source pair with [2]",
 		"- [1] mentions a file matching [0]",
@@ -178,9 +178,9 @@ func TestGroupingCommentPrefixWithoutLexicalContext(t *testing.T) {
 		"@@ -19 +19 @@\n-//old.example/path\n+//new.example/path",
 		"@@ -1 +1 @@\n-// Before\n+// After\n@@ -20 +20 @@\n-// old\n+// new",
 	} {
-		summary, allowNames := changeSummary(patch, ".go")
-		if summary == "Comment-only change" || !allowNames {
-			t.Fatalf("lost code evidence for unknown context: %q %+v", summary, allowNames)
+		summary := changeSummary(patch, ".go")
+		if summary == "Comment-only change" {
+			t.Fatalf("assumed a comment-only patch without lexical context: %q", summary)
 		}
 	}
 }
@@ -190,11 +190,11 @@ func TestGroupingUsesOnlyChangedNames(t *testing.T) {
 		{NewPath: "BuildClient.go", Diff: "@@ -2,0 +3 @@\n+func BuildClient() {}", NewFileContent: "package demo\nfunc UnchangedName() {}\nfunc BuildClient() {}"},
 		{NewPath: "caller.go", Diff: "@@ -3,0 +4 @@\n+BuildClient()", NewFileContent: "package demo\nfunc Run() {\nUnchangedName()\nBuildClient()\n}"},
 	}
-	a := analyzeGrouping(t.Context(), files, 0)
+	a := analyzeGrouping(t.Context(), files, 0, nil)
 	if groups, certain := a.localGroups(groupingSkipTemplate(2, 200), 200); certain || len(groups) != 2 {
 		t.Fatal("a matching filename and symbol alone determined grouping")
 	}
-	if got := a.hints(); !slices.Equal(got, []string{"- [0, 1] Added: BuildClient"}) {
+	if got := a.hints(); !slices.Equal(got, []string{"- [0] shares a possible definition/call link with [1]", "- [0, 1] Added: BuildClient"}) {
 		t.Fatalf("unexpected evidence: %v", got)
 	}
 }

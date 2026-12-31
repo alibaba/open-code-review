@@ -31,6 +31,7 @@ const (
 	ExcludeDeleted           = model.ExcludeDeleted
 	ExcludeBinary            = model.ExcludeBinary
 	ExcludeTooLarge          = model.ExcludeTooLarge
+	ExcludeUnchanged         = model.ExcludeUnchanged
 )
 
 // Preview loads diffs and applies the same selection the real run applies
@@ -131,7 +132,7 @@ func (a *Agent) loadPreviewDiffs(ctx context.Context) (diff.DiffSet, error) {
 		}
 		set, err = snapshot.PreviewDiffs(), ctx.Err()
 	} else {
-		set, err = a.newDiffProvider().GetDiffSet(ctx)
+		set, err = a.newDiffProvider().PreviewDiffSet(ctx)
 	}
 	if err != nil {
 		return diff.DiffSet{}, err

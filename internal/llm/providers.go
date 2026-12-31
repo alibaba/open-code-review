@@ -3,7 +3,7 @@
 
 package llm
 
-//go:generate go run ./gen -output ../../extensions/frontend/src/shared/providers.generated.ts -kotlin-output ../../extensions/idea/src/main/kotlin/com/alibaba/opencodereview/idea/services/ProviderNames.generated.kt
+//go:generate go run ./gen -output ../../extensions/frontend/src/shared/providers.generated.ts -kotlin-output ../../extensions/idea/src/main/kotlin/com/alibaba/opencodereview/idea/services/ProviderNames.generated.kt -docs-output ../../pages/src/content/docs/generated/providers.json
 
 import (
 	"sort"
@@ -41,7 +41,7 @@ type Provider struct {
 }
 
 // After modifying the built-in provider registry, run `go generate ./internal/llm`
-// and commit both generated catalogs. See the root AGENTS.md for paths and verification.
+// and commit any changes to the generated IDE and documentation catalogs.
 var registry = []Provider{
 	{
 		Name:        "anthropic",
@@ -53,10 +53,10 @@ var registry = []Provider{
 		Models: []string{
 			"claude-fable-5-2",
 			"claude-fable-5-1",
+			"claude-opus-5-6",
 			"claude-opus-5-5",
-			"claude-opus-5",
+			"claude-sonnet-5-6",
 			"claude-sonnet-5-5",
-			"claude-sonnet-5",
 			"claude-haiku-5-5",
 			"claude-haiku-4-5-20251001",
 		},
@@ -79,14 +79,14 @@ var registry = []Provider{
 		Protocol:    ProtocolAnthropicBedrock,
 		AmbientAuth: true,
 		Models: []string{
-			"us.anthropic.claude-opus-5-5",
-			"us.anthropic.claude-sonnet-5-5",
+			"us.anthropic.claude-opus-5-6",
+			"us.anthropic.claude-sonnet-5-6",
 			"global.anthropic.claude-fable-5-2",
 			"global.anthropic.claude-fable-5-1",
+			"global.anthropic.claude-opus-5-6",
 			"global.anthropic.claude-opus-5-5",
-			"global.anthropic.claude-opus-5",
+			"global.anthropic.claude-sonnet-5-6",
 			"global.anthropic.claude-sonnet-5-5",
-			"global.anthropic.claude-sonnet-5",
 			"global.anthropic.claude-haiku-5-5",
 			"global.anthropic.claude-haiku-4-5-20251001-v1:0",
 		},

@@ -1,31 +1,23 @@
 ---
 title: ACP
-sidebar:
-  order: 6
 ---
 
-**Recurso experimental:** o adaptador ACP ainda é instável e só é suportado quando compilado localmente a partir do código-fonte. Ao atualizar, atualize o código-fonte e compile de novo.
+**Recurso experimental:** compile o adaptador ACP localmente a partir do código-fonte, separadamente da CLI do OCR.
 
 ## Pré-requisitos {#prerequisites}
 
 - Instale a [CLI do OCR](../../installation/), configure o [modelo de revisão](../../configuration/) e verifique a conexão com `ocr llm test`.
-- Tenha um checkout do código-fonte com `acp/`, Git e Go 1.26.10+ para compilar o adaptador. Compilar a CLI do OCR a partir do código-fonte exige Go 1.26.10+.
+- Para compilar, tenha o código-fonte com o diretório `acp/`, Git e Go 1.26.10 ou superior.
 - Use um cliente que suporte ACP v1 via stdio e comandos personalizados para iniciar agentes.
 
-O adaptador e a CLI do OCR são compilados separadamente. As instruções abaixo usam um build local.
-
 ## Compile e conecte o seu cliente {#build-and-connect-your-client}
-
-Execute na raiz do repositório:
 
 ```bash
 make -C acp build
 command -v ocr
 ```
 
-O resultado do build é `dist/ocr-acp`. Coloque o caminho absoluto mostrado por `command -v ocr` em `--ocr-binary`, abaixo.
-
-Adicione a configuração a seguir nas configurações de Agent do cliente. Substitua todos os marcadores `/absolute/path` e os valores do modelo de interpretação pelas suas próprias configurações:
+Adicione o adaptador ao cliente e ajuste os dois caminhos absolutos. Os comandos com barra dispensam o modelo de interpretação.
 
 ```json
 {
@@ -36,19 +28,11 @@ Adicione a configuração a seguir nas configurações de Agent do cliente. Subs
       "args": [
         "--ocr-binary",
         "/absolute/path/ocr"
-      ],
-      "env": {
-        "OCR_ACP_PARSER_PROVIDER": "anthropic",
-        "OCR_ACP_PARSER_MODEL": "deepseek-flash",
-        "OCR_ACP_PARSER_BASE_URL": "https://your-gateway.example",
-        "OCR_ACP_PARSER_API_KEY": "YOUR_PARSER_API_KEY"
-      }
+      ]
     }
   }
 }
 ```
-
-Os nomes dos campos variam conforme o cliente; consulte o guia de configuração de ACP dele.
 
 ## Faça uma revisão ou uma varredura {#run-a-review-or-scan}
 
@@ -76,7 +60,19 @@ O adaptador aceita apenas as opções documentadas da CLI:
 - Revisão: `--commit`, `--from`, `--to`, `--effort`, `--no-filter`, `--background`, `--background-file`.
 - Varredura: `--path`, `--batch`, `--no-plan`, `--no-dedup`, `--no-summary`, `--background`.
 
-O `/review` não suporta `--staged`. Os comandos da conversa também rejeitam opções de saída, como `--format` e `--audience`, e opções de substituição, como `--repo`, `--model` e `--provider`. Configure o modelo de revisão pelo próprio OCR.
+Por padrão, `/review` verifica todas as alterações da área de trabalho. Não é possível limitar a revisão ao que está no índice do Git. O adaptador controla a saída (`--format`, `--audience`) e o diretório (`--repo`). Configure o modelo e o provedor no OCR em vez de passar `--model` ou `--provider` na conversa.
+
+## Leia os resultados e cancele tarefas {#read-results-and-cancel-work}
+
+O progresso usa os logs existentes da CLI do OCR e o JSON final. Ele mostra a atividade mais recente relatada e o tempo total decorrido, sem deduzir etapas de grupos de arquivos, duração das etapas nem tempo de espera do modelo.
+
+Uma única entrada **OCR review** ou **OCR scan** mostra o progresso e o tempo de execução medido localmente. Expanda-a para ver **Command:**, o diretório de trabalho e logs em texto simples com tamanho limitado. Os diagnósticos ficam nos detalhes e não substituem o título do progresso; comandos e logs não se repetem no corpo da conversa. O cliente controla se a entrada começa expandida.
+
+O relatório final mostra primeiro o status de conclusão, a quantidade de arquivos e de apontamentos e a distribuição por severidade. Cada apontamento tem um título numerado com a severidade e a localização no arquivo, seguido da categoria, da explicação e de um bloco de código marcado com a linguagem. As correções sugeridas são claramente marcadas como não aplicadas. Cada apontamento aparece uma única vez. Localizações válidas viram links para os arquivos; arquivos ausentes, números de linha inválidos e caminhos fora da raiz de trabalho ficam como texto simples. A renderização exata e o comportamento do clique dependem da versão do cliente.
+
+Os detalhes de falhas parciais e os avisos de limite de orçamento são mantidos. O rodapé do relatório mostra os tokens acumulados disponíveis e o tempo de execução informado pelo OCR. Os detalhes da execução também mostram, quando disponíveis, a quantidade de chamadas de ferramentas do OCR e os tokens de entrada, de saída e em cache. Dados ausentes são omitidos. O cronômetro ao vivo mede a execução local e pode diferir do tempo informado pelo OCR; os totais de tokens incluem todas as requisições ao modelo, e não apenas os tokens de resposta gerados.
+
+Use o controle de cancelamento do cliente para interromper um pedido. O adaptador cancela a tarefa e espera os processos gerenciados terminarem a limpeza. Para limitar o turno inteiro, incluindo a interpretação, adicione `"--turn-timeout", "10m"` ao array `args` do Agent. O padrão é `0` (sem limite para o turno inteiro); as requisições de interpretação têm o próprio padrão de 15 segundos. Depois de um tempo esgotado, o adaptador pede que você tente de novo.
 
 ## Ative pedidos em linguagem natural {#enable-natural-language-requests}
 
@@ -111,7 +107,7 @@ Você também pode informar uma URL completa terminando em `/chat/completions` o
 | `OCR_ACP_PARSER_BASE_URL` | `--parser-base-url` | Substituição opcional da URL base da API |
 | `OCR_ACP_PARSER_API_KEY` | Nenhuma | Chave do modelo de interpretação, informada apenas pelo ambiente |
 
-Os protocolos de interpretação suportados são `openai` e `anthropic`; `openai-responses` e `anthropic-bedrock` não são suportados.
+As opções de inicialização têm prioridade sobre as variáveis de ambiente correspondentes. O interpretador usa configurações próprias, sem ler a configuração do OCR nem `OCR_LLM_*`. Somente `openai` e `anthropic` são compatíveis.
 
 As requisições de interpretação para a Anthropic desativam explicitamente o Thinking para que a chamada obrigatória à ferramenta `submit_intent` funcione. Isso não muda as configurações de Thinking do modelo de revisão do OCR.
 
@@ -127,18 +123,6 @@ Quando um pedido é ambíguo, responda ao esclarecimento antes da execução. O 
 
 A frase "latest checked-out commit" corresponde a `/review --commit HEAD`. Uma sessão mantém um pedido de esclarecimento pendente. Campos conhecidos e compatíveis podem se acumular ao longo dos esclarecimentos, e um novo valor explícito substitui o anterior; campos de outro tipo de revisão não são misturados. A conclusão ou o cancelamento limpa o estado, que não é restaurado entre sessões.
 
-## Leia os resultados e cancele tarefas {#read-results-and-cancel-work}
-
-O progresso usa os logs existentes da CLI do OCR e o JSON final. Ele mostra a atividade mais recente relatada e o tempo total decorrido, sem deduzir etapas de grupos de arquivos, duração das etapas nem tempo de espera do modelo.
-
-Uma única entrada **OCR review** ou **OCR scan** mostra o progresso e o tempo de execução medido localmente. Expanda-a para ver **Command:**, o diretório de trabalho e logs em texto simples com tamanho limitado. Os diagnósticos ficam nos detalhes e não substituem o título do progresso; comandos e logs não se repetem no corpo da conversa. O cliente controla se a entrada começa expandida.
-
-O relatório final mostra primeiro o status de conclusão, a quantidade de arquivos e de apontamentos e a distribuição por severidade. Cada apontamento tem um título numerado com a severidade e a localização no arquivo, seguido da categoria, da explicação e de um bloco de código marcado com a linguagem. As correções sugeridas são claramente marcadas como não aplicadas. Cada apontamento aparece uma única vez. Localizações válidas viram links para os arquivos; arquivos ausentes, números de linha inválidos e caminhos fora da raiz de trabalho ficam como texto simples. A renderização exata e o comportamento do clique dependem da versão do cliente.
-
-Os detalhes de falhas parciais e os avisos de limite de orçamento são mantidos. O rodapé do relatório mostra os tokens acumulados disponíveis e o tempo de execução informado pelo OCR. Os detalhes da execução também mostram, quando disponíveis, a quantidade de chamadas de ferramentas do OCR e os tokens de entrada, de saída e em cache. Dados ausentes são omitidos. O cronômetro ao vivo mede a execução local e pode diferir do tempo informado pelo OCR; os totais de tokens incluem todas as requisições ao modelo, e não apenas os tokens de resposta gerados.
-
-Use o controle de cancelamento do cliente para interromper um pedido. O adaptador cancela a tarefa e espera os processos gerenciados terminarem a limpeza. Para limitar o turno inteiro, incluindo a interpretação, adicione `"--turn-timeout", "10m"` ao array `args` do Agent. O padrão é `0` (sem limite para o turno inteiro); as requisições de interpretação têm o próprio padrão de 15 segundos. Depois de um tempo esgotado, o adaptador pede que você tente de novo.
-
 ## Solução de problemas {#troubleshooting}
 
 | Sintoma | O que verificar |
@@ -148,13 +132,12 @@ Use o controle de cancelamento do cliente para interromper um pedido. O adaptado
 | A interpretação de linguagem natural esgota o tempo | A interpretação tem um limite padrão próprio de 15 segundos e o OCR ainda não começou. Use a fase da requisição no diagnóstico, o status HTTP e a resposta do provedor para encontrar a causa; aumentar `--turn-timeout` não estende o limite da interpretação. Tente de novo ou use `/review` e `/scan` para dispensar a interpretação. |
 | A revisão falha ou retorna resultados parciais | Expanda os detalhes do review/scan do OCR para ver os diagnósticos e leia a mensagem final de falha. Confira a configuração do modelo do OCR e a disponibilidade do provedor. |
 | Uma tarefa demora demais | Cancele-a, inspecione os detalhes do progresso ou defina um tempo limite para o turno inteiro. Na revisão, `--effort low` reduz o número de rodadas. |
-| Depois de recompilar, o comportamento antigo continua | Confira o caminho do binário configurado e inicie uma nova conversa do OpenCodeReview. Reinicie o Agent ou o cliente se ele reutilizar um processo antigo. |
 
 Em erros de conexão, inspecione os logs de ACP do cliente e os diagnósticos do adaptador no stderr. Remova chaves e código-fonte privado antes de compartilhar logs.
 
 ## Atualização e limites do suporte {#upgrade-and-support-boundaries}
 
-Depois de atualizar o código-fonte, execute `make -C acp build` de novo e inicie uma nova conversa do OpenCodeReview. Processos em execução e mensagens antigas não carregam a atualização. A restauração de sessões não é suportada; uma nova conversa não mantém um pedido de esclarecimento anterior.
+Após atualizar o código-fonte, execute `make -C acp build` e inicie uma conversa. Se o cliente reutilizar o processo em execução, confira o caminho do binário e reinicie o cliente. Não há suporte à retomada de sessões.
 
 Hoje o adaptador usa transporte stdio local. HTTP, várias raízes de workspace, edições automáticas de arquivos e pedidos com imagem ou áudio não são suportados. Outros clientes ACP exigem verificações de compatibilidade próprias; passar nos testes de protocolo não garante o comportamento da interface de todos os clientes.
 

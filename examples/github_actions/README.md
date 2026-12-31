@@ -54,9 +54,11 @@ Take the commit SHA from the [releases page](https://github.com/alibaba/open-cod
 
 The demo above runs on GitHub-hosted runners (`runs-on: ubuntu-latest`) and pulls the action from `alibaba/open-code-review@main`. If you prefer to run OCR on your own self-hosted runner — to reach private network resources, keep LLM traffic on-prem, or avoid runner-minute costs — the OCR project itself does exactly this in its own CI.
 
-See [`.github/workflows/ocr-review.yml`](../../.github/workflows/ocr-review.yml) for that workflow. It runs on `runs-on: self-hosted` inside a `node:24.22.1` container. One important caveat: it invokes the action with `uses: ./` only because `action.yml` lives in that same repository — that is an internal shortcut and will not resolve in your repo. As an external user, keep `uses: alibaba/open-code-review@main` (the runner fetches the action automatically); only the runner environment needs to change. What is worth borrowing from it:
+The [OCR review workflow](../../.github/workflows/ocr-review.yml) runs in a `node:24.22.1-trixie` container. The Trixie image includes Git 2.47, while the default Bookworm image for the same Node.js release ships Git 2.39, below OCR's minimum of 2.41.
 
-- `runs-on: self-hosted`, optionally with a `container:` image such as `node:24.22.1` (the action needs Node.js; git is installed automatically if missing).
+The `uses: ./` step works here because `action.yml` lives in this repository. In your own repository, keep `uses: alibaba/open-code-review@main` and adapt these settings:
+
+- `runs-on: self-hosted`, optionally with a `container:` image that includes Node.js and Git 2.41 or later. The action installs Git if it is missing but does not upgrade an older installation.
 - Marking the workspace as a trusted git `safe.directory` when running inside a container (e.g. `git config --global --replace-all safe.directory '*'`) to avoid "dubious ownership" errors. Use `--replace-all` (not `--add`) so repeated runs across multiple self-hosted actions replace rather than accumulate entries in the global git config.
 - Pinning action inputs explicitly (`sticky_summary`, `incremental`, `upload_artifacts`, `llm_extra_body`, etc.).
 
@@ -294,11 +296,11 @@ The action posts a summary issue comment plus inline review comments. You can co
 
 > `sticky_summary` and `incremental` must be quoted strings (`'true'`/`'false'`); the action compares them as strings, so an unquoted YAML boolean will not match.
 
-This repository uses the settings above on `opened` and `synchronize`. Each push supersedes the previous run for that PR and reviews the full diff from the target branch's merge base through the event's head SHA (`checkpoint_range: 'false'`). The sticky summary identifies the reviewed head. The uploaded `ocr-result.json` contains every finding, including those omitted inline.
+This repository uses the settings above on `opened` and `synchronize`. Each push supersedes the previous run for that PR and reviews the full diff from the target branch's merge base through the event's head SHA (`checkpoint_range: 'false'`). Closing or merging the PR triggers `closed` only to cancel outstanding runs for that PR, without starting another review. The sticky summary identifies the reviewed head. The uploaded `ocr-result.json` contains every finding, including those omitted inline.
 
 In `inclusive_iou` mode, the publisher compares each finding with individual OCR-marked comments by the same author on the current right side of the diff, including comments posted before a run was canceled. With a threshold of `0.5`, a comment on lines 10–12 covers 11–13 (two shared lines out of four). It leaves 12–14 available for a new comment (one out of five). Within a run, higher severity wins a match. A push that moves the head stops further publication. If the publisher cannot verify the comment history, including when pagination reaches its cap, it withholds inline comments and explains why in the summary.
 
-If the PR head moves during publication, `publication_stop_reason` is `superseded`. If GitHub cannot confirm the head, the posting step fails with `head_unverified`. In both cases the action stops writing inline comments and summaries, and the outputs retain the counts up to that point.
+If the publisher finds that the PR has closed or merged, it sets `publication_stop_reason` to `pr_closed`, even if the head SHA is unchanged. If the head moves on an open PR, the reason is `superseded`. If GitHub cannot confirm the head, the posting step fails with `head_unverified`. In all three cases the action stops writing inline comments and summaries, and the outputs retain the counts up to that point.
 
 ### Review only what changed since the last run (checkpoints)
 
