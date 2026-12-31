@@ -23,6 +23,21 @@ import (
 	"github.com/spf13/cobra"
 )
 
+func TestRegistrationIDRejectsAccount(t *testing.T) {
+	commandChatGPTAccount(t)
+	for _, account := range []string{"", "oaiapp_one"} {
+		var out bytes.Buffer
+		cmd := &cobra.Command{RunE: authStatusCmd.RunE, SilenceErrors: true, SilenceUsage: true}
+		cmd.SetOut(&out)
+		cmd.Flags().Bool("registration-id", false, "")
+		cmd.Flags().String("account", "", "")
+		cmd.SetArgs([]string{"--registration-id", "--account", account})
+		if err := cmd.ExecuteContext(t.Context()); err == nil || !strings.Contains(err.Error(), "--account") || out.Len() != 0 {
+			t.Fatalf("--account %q: expected rejection without output, got %v and %d bytes", account, err, out.Len())
+		}
+	}
+}
+
 func TestChatGPTBindingCLI(t *testing.T) {
 	home := freshOCRHome(t)
 	t.Setenv("OCR_HOME", home)
@@ -50,7 +65,7 @@ func TestChatGPTBindingCLI(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(store.Dir, "accounts.json"), data, 0600); err != nil {
 		t.Fatal(err)
 	}
-	registration := func() string {
+	registration := func(t *testing.T) string {
 		t.Helper()
 		var out bytes.Buffer
 		cmd := &cobra.Command{}
@@ -62,7 +77,7 @@ func TestChatGPTBindingCLI(t *testing.T) {
 		}
 		return strings.TrimSpace(out.String())
 	}
-	writeConfig := func(cfg map[string]any) {
+	writeConfig := func(t *testing.T, cfg map[string]any) {
 		t.Helper()
 		data, err := json.Marshal(cfg)
 		if err != nil {
@@ -72,20 +87,20 @@ func TestChatGPTBindingCLI(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	configure := func(id any, model string) {
+	configure := func(t *testing.T, id any, model string) {
 		t.Helper()
 		cfg := map[string]any{"provider": "chatgpt", "providers": map[string]any{"chatgpt": map[string]string{"model": model}}}
 		if id != "" {
 			cfg["expected_chatgpt_registration"] = id
 		}
-		writeConfig(cfg)
+		writeConfig(t, cfg)
 	}
 	var calls bindingTransport
-	expected := registration()
+	expected := registration(t)
 	old := http.DefaultTransport
 	http.DefaultTransport = &calls
 	defer func() { http.DefaultTransport = old }()
-	run := func(args ...string) jsonOutput {
+	run := func(t *testing.T, args ...string) jsonOutput {
 		t.Helper()
 		out, stderr, err := runReviewCapturingBoth(t, repo, "json", args...)
 		for _, private := range []string{expected, a.ClientID, a.Subject, a.AccessToken, a.Email} {
@@ -99,21 +114,24 @@ func TestChatGPTBindingCLI(t *testing.T) {
 		}
 		return result
 	}
-	configure("", "fixture")
-	plain := run()
+	configure(t, "", "fixture")
+	plain := run(t)
 	if plain.Manifest.Execution.ChatGPTBinding != (session.ChatGPTBinding{}) {
 		t.Fatal("unexpected binding by default")
 	}
-	configure(strings.Repeat("0", 64), "")
-	beforePreview := calls.Load()
-	if _, _, err := runReviewCapturingBoth(t, repo, "json", "--preview"); err != nil {
-		t.Fatal(err)
-	}
-	if calls.Load() != beforePreview {
-		t.Fatal("preview contacted the provider")
-	}
-	configure(expected, "fixture")
-	result := run()
+
+	t.Run("preview skips provider access", func(t *testing.T) {
+		configure(t, strings.Repeat("0", 64), "")
+		beforePreview := calls.Load()
+		if _, _, err := runReviewCapturingBoth(t, repo, "json", "--preview"); err != nil {
+			t.Fatal(err)
+		}
+		if calls.Load() != beforePreview {
+			t.Fatal("preview contacted the provider")
+		}
+	})
+	configure(t, expected, "fixture")
+	result := run(t)
 	m := result.Manifest
 	digest := sha256.Sum256([]byte("ocr.chatgpt-binding/v1\x00" + expected + "\x00" + result.SessionID))
 	proof := m.Execution.ChatGPTBinding
@@ -145,7 +163,7 @@ func TestChatGPTBindingCLI(t *testing.T) {
 		t.Fatal(err)
 	}
 	calls.Store(0)
-	reject := func(id, reason string, args ...string) {
+	reject := func(t *testing.T, id, reason string, args ...string) {
 		t.Helper()
 		out, _, err := runReviewCapturingBoth(t, repo, "json", append([]string{"--resume", id}, args...)...)
 		if out != "" || err == nil || !strings.Contains(err.Error(), reason) || calls.Load() != 0 {
@@ -155,57 +173,80 @@ func TestChatGPTBindingCLI(t *testing.T) {
 			t.Fatal("lost resume diagnostic", err)
 		}
 	}
-	reject(plain.SessionID, "resume rejected:")
-	for _, invalid := range []any{"invalid", strings.Repeat("x", 64), strings.Repeat("A", 64), nil, 1} {
-		configure(invalid, "fixture")
-		reject(parent.SessionID, "invalid expected_chatgpt_registration")
-	}
-	configure(expected, "fixture")
-	reject(parent.SessionID, "requires the chatgpt provider", "--provider", "openai")
-	configure("", "")
-	reject(parent.SessionID, "resume rejected:")
-	// Without the last record, OCR can't verify the original registration.
-	if err := os.Truncate(path, int64(len(trace)-1)); err != nil {
-		t.Fatal(err)
-	}
-	reject(result.SessionID, "interrupted before it closed")
-	if err := os.Remove(filepath.Join(home, "config.json")); err != nil {
-		t.Fatal(err)
-	}
-	reject(parent.SessionID, "resume rejected:")
-	configure(expected, "")
-	if err := store.Select(t.Context(), b.ClientID); err != nil {
-		t.Fatal(err)
-	}
-	reject(parent.SessionID, "binding mismatch")
-	// B needs both a refresh and model discovery. Neither should start.
-	configure(registration(), "")
-	reject(parent.SessionID, "resume rejected:")
-	reject(parent.SessionID, "resume rejected:", "--provider", "openai")
-	configure("", "")
-	reject(parent.SessionID, "resume rejected:")
-	if err := store.Select(t.Context(), a.ClientID); err != nil {
-		t.Fatal(err)
-	}
-	for _, tc := range []struct{ key, override string }{{"chatgpt", ""}, {"chatgpt", "chatgpt"}, {" ChatGPT ", "chatgpt"}} {
-		entries := map[string]any{tc.key: map[string]string{}}
-		if tc.key == " ChatGPT " {
-			entries["chatgpt"] = map[string]string{"model": "other-model"}
+
+	t.Run("reject missing or invalid pin", func(t *testing.T) {
+		configure(t, expected, "fixture")
+		reject(t, plain.SessionID, "resume rejected:")
+		for _, invalid := range []any{"invalid", strings.Repeat("x", 64), strings.Repeat("A", 64), nil, 1} {
+			configure(t, invalid, "fixture")
+			reject(t, parent.SessionID, "invalid expected_chatgpt_registration")
 		}
-		writeConfig(map[string]any{
-			"provider": " ChatGPT ", "model": "fixture",
-			"providers":                     entries,
-			"expected_chatgpt_registration": registration(),
+		configure(t, expected, "fixture")
+		reject(t, parent.SessionID, "requires the chatgpt provider", "--provider", "openai")
+		configure(t, "", "")
+		reject(t, parent.SessionID, "resume rejected:")
+	})
+
+	t.Run("reject incomplete session", func(t *testing.T) {
+		configure(t, "", "")
+		// Without the last record, OCR can't verify the original registration.
+		if err := os.Truncate(path, int64(len(trace)-1)); err != nil {
+			t.Fatal(err)
+		}
+		reject(t, result.SessionID, "interrupted before it closed")
+	})
+
+	t.Run("reject missing config", func(t *testing.T) {
+		if err := os.Remove(filepath.Join(home, "config.json")); err != nil {
+			t.Fatal(err)
+		}
+		reject(t, parent.SessionID, "resume rejected:")
+	})
+
+	ctx := t.Context()
+	t.Run("reject account switch before refresh", func(t *testing.T) {
+		configure(t, expected, "")
+		if err := store.Select(t.Context(), b.ClientID); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := store.Select(ctx, a.ClientID); err != nil {
+				t.Fatal(err)
+			}
 		})
-		args := []string{"--resume", parent.SessionID}
-		if tc.override != "" {
-			args = append(args, "--provider", tc.override)
-		}
-		child := run(args...)
-		if len(child.Manifest.Coverage.Reused) != 1 || calls.Load() != 0 || child.Manifest.ParentRunID != parent.SessionID ||
-			child.Manifest.Execution.ChatGPTBinding != session.NewChatGPTBinding(expected, child.SessionID) {
-			t.Fatal("expected reuse under the original registration with a new run binding")
-		}
+		reject(t, parent.SessionID, "binding mismatch")
+		// B needs both a refresh and model discovery. Neither should start.
+		configure(t, registration(t), "")
+		reject(t, parent.SessionID, "resume rejected:")
+		reject(t, parent.SessionID, "resume rejected:", "--provider", "openai")
+		configure(t, "", "")
+		reject(t, parent.SessionID, "resume rejected:")
+	})
+	for _, tc := range []struct{ name, key, override string }{
+		{"resume with a unique match", "chatgpt", ""},
+		{"resume with an explicit provider", "chatgpt", "chatgpt"},
+		{"resume keeps the active model", " ChatGPT ", "chatgpt"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			entries := map[string]any{tc.key: map[string]string{}}
+			if tc.key == " ChatGPT " {
+				entries["chatgpt"] = map[string]string{"model": "other-model"}
+			}
+			writeConfig(t, map[string]any{
+				"provider": " ChatGPT ", "model": "fixture",
+				"providers":                     entries,
+				"expected_chatgpt_registration": registration(t),
+			})
+			args := []string{"--resume", parent.SessionID}
+			if tc.override != "" {
+				args = append(args, "--provider", tc.override)
+			}
+			child := run(t, args...)
+			if len(child.Manifest.Coverage.Reused) != 1 || calls.Load() != 0 || child.Manifest.ParentRunID != parent.SessionID ||
+				child.Manifest.Execution.ChatGPTBinding != session.NewChatGPTBinding(expected, child.SessionID) {
+				t.Fatal("expected reuse under the original registration with a new run binding")
+			}
+		})
 	}
 }
 

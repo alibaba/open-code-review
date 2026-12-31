@@ -45,7 +45,7 @@ var authStatusCmd = &cobra.Command{
 			return err
 		}
 		if registration, _ := cmd.Flags().GetBool("registration-id"); registration {
-			if authAccount != "" {
+			if cmd.Flags().Changed("account") {
 				return fmt.Errorf("omit --account when using --registration-id")
 			}
 			store, err := chatgptauth.DefaultStore()

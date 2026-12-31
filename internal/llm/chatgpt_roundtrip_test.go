@@ -449,7 +449,68 @@ func TestChatGPTRegistrationBinding(t *testing.T) {
 	if _, err := ResolveEndpoint(ambiguous); err == nil || !strings.Contains(err.Error(), "ambiguous") {
 		t.Fatal("expected ambiguous provider rejection", err)
 	}
-	entries := map[string]providerEntryConfig{"chatgpt": {Model: "fixture"}, "ChatGPT": {Model: "other-model"}}
+	entries := map[string]providerEntryConfig{
+		"chatgpt": {Model: "fixture"},
+		"ChatGPT": {Model: "other-model", ExtraBody: map[string]any{"prompt_cache_key": "other"}},
+	}
+	entries[provider] = providerEntryConfig{Model: "padded"}
+	active, _ := writeResolverConfig(t, configFile{Provider: "chatgpt", Providers: entries, ExpectedChatGPTRegistration: chatGPTRegistration(binding)})
+	delete(entries, provider)
+	for _, opts := range []ResolveOptions{
+		{Provider: "ChatGPT"},
+		{Provider: " ChatGPT "},
+		{Provider: "ChatGPT", ResumeModel: "other-model"},
+		{Provider: "ChatGPT", ResumeModel: "fixture", Model: "other-model"},
+	} {
+		selected, err := ResolveEndpointWithOptions(active, opts)
+		if err != nil || selected.Model != "other-model" || selected.ExtraBody["prompt_cache_key"] != "other" || selected.ChatGPTRegistration != binding {
+			t.Fatalf("ignored exact provider override for %+v: %v", opts, err)
+		}
+	}
+	t.Run("provider spelling preserves the only entry's global model", func(t *testing.T) {
+		old := chatGPTModels
+		t.Cleanup(func() { chatGPTModels = old })
+		chatGPTModels = func(context.Context, *chatgptauth.Auth) ([]chatgptauth.Model, error) {
+			t.Fatal("unexpected catalog lookup")
+			return nil, nil
+		}
+		path, _ := writeResolverConfig(t, configFile{
+			Provider: "ChatGPT", Model: "fixture", ExpectedChatGPTRegistration: chatGPTRegistration(binding),
+			Providers: map[string]providerEntryConfig{"chatgpt": {}},
+		})
+		ep, err := ResolveEndpointWithOptions(path, ResolveOptions{Provider: "chatgpt"})
+		if err != nil || ep.Model != "fixture" {
+			t.Fatalf("provider override selected %q: %v", ep.Model, err)
+		}
+	})
+	t.Run("resume keeps the catalog model", func(t *testing.T) {
+		old := chatGPTModels
+		t.Cleanup(func() { chatGPTModels = old })
+		chatGPTModels = func(context.Context, *chatgptauth.Auth) ([]chatgptauth.Model, error) {
+			return []chatgptauth.Model{{Slug: "catalog-model"}}, nil
+		}
+		path, _ := writeResolverConfig(t, configFile{
+			Provider: "chatgpt", ExpectedChatGPTRegistration: chatGPTRegistration(binding),
+			Providers: map[string]providerEntryConfig{"chatgpt": {}, "ChatGPT": {Model: "other-model"}},
+		})
+		ep, err := ResolveEndpointWithOptions(path, ResolveOptions{Provider: "ChatGPT", ResumeModel: "catalog-model"})
+		if err != nil || ep.Model != "catalog-model" {
+			t.Fatalf("resume selected %q: %v", ep.Model, err)
+		}
+		path, _ = writeResolverConfig(t, configFile{
+			Provider: "chatgpt", ExpectedChatGPTRegistration: chatGPTRegistration(binding),
+			Providers: map[string]providerEntryConfig{
+				"chatgpt": {Model: "catalog-model"},
+				"ChatGPT": {ExtraBody: map[string]any{"prompt_cache_key": "selected"}},
+			},
+		})
+		for _, parent := range []string{"", "catalog-model"} {
+			ep, err := ResolveEndpointWithOptions(path, ResolveOptions{Provider: "ChatGPT", ResumeModel: parent})
+			if err != nil || ep.Model != "catalog-model" || ep.ExtraBody["prompt_cache_key"] != "selected" {
+				t.Fatalf("lost catalog entry settings with parent model %q: %v", parent, err)
+			}
+		}
+	})
 	switched, _ := writeResolverConfig(t, configFile{Provider: "openai", Providers: entries, ExpectedChatGPTRegistration: chatGPTRegistration(binding)})
 	for name, entry := range entries {
 		ep, err := ResolveEndpointWithOptions(switched, ResolveOptions{Provider: name})

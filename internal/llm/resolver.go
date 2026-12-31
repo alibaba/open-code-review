@@ -84,9 +84,10 @@ const (
 
 // ResolveOptions controls per-run endpoint resolution overrides.
 type ResolveOptions struct {
-	Provider string
-	Model    string
-	Context  context.Context
+	Provider    string
+	Model       string
+	Context     context.Context
+	ResumeModel string
 	// Check the configured pin before any credential refresh or model discovery.
 	CheckChatGPTRegistration func(string) error
 }
@@ -418,7 +419,7 @@ func tryOCRConfig(path string, opts ResolveOptions) (ResolvedEndpoint, bool, err
 		}
 	}
 	if cfg.ExpectedChatGPTRegistration != "" {
-		if err := cfg.selectPinnedChatGPT(opts.Provider); err != nil {
+		if err := cfg.selectPinnedChatGPT(opts); err != nil {
 			return ResolvedEndpoint{}, false, err
 		}
 	} else if opts.Provider != "" {

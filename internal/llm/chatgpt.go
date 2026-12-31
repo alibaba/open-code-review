@@ -49,29 +49,50 @@ func (id *chatGPTRegistration) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-func (cfg *configFile) selectPinnedChatGPT(override string) error {
-	preset, ok := LookupProvider(cmp.Or(override, cfg.Provider))
-	if !ok || preset.Name != "chatgpt" {
-		return fmt.Errorf("expected_chatgpt_registration requires the chatgpt provider")
-	}
-	// A spelling change must not silently switch the active model or settings.
-	if current, _ := LookupProvider(cfg.Provider); current.Name != preset.Name {
-		cfg.Model = ""
-		cfg.Provider = override
-	}
-	if _, ok := cfg.Providers[cfg.Provider]; ok {
-		return nil
+func isChatGPTProvider(name string) bool {
+	return strings.ToLower(strings.TrimSpace(name)) == "chatgpt"
+}
+
+func (cfg configFile) chatGPTKey(name string) (string, error) {
+	if _, ok := cfg.Providers[name]; ok {
+		return name, nil
 	}
 	var match string
-	for name := range cfg.Providers {
-		if strings.ToLower(strings.TrimSpace(name)) == preset.Name {
-			if match != "" {
-				return fmt.Errorf("ambiguous chatgpt provider entries")
+	for key := range cfg.Providers {
+		if !isChatGPTProvider(key) {
+			continue
+		}
+		if match != "" {
+			return "", fmt.Errorf("ambiguous chatgpt provider entries")
+		}
+		match = key
+	}
+	return cmp.Or(match, name), nil
+}
+
+func (cfg *configFile) selectPinnedChatGPT(opts ResolveOptions) error {
+	requested := cmp.Or(opts.Provider, cfg.Provider)
+	if !isChatGPTProvider(requested) {
+		return fmt.Errorf("expected_chatgpt_registration requires the chatgpt provider")
+	}
+	if isChatGPTProvider(cfg.Provider) {
+		active, err := cfg.chatGPTKey(cfg.Provider)
+		if err == nil {
+			entry, exact := cfg.Providers[requested]
+			// A catalog entry has no configured model. Resolve it normally and
+			// let resume validation compare the discovered model with the parent.
+			changesModel := opts.ResumeModel != "" && opts.Model == "" && entry.Model != "" && entry.Model != opts.ResumeModel
+			if !exact || requested == active || changesModel {
+				cfg.Provider = active
+				return nil
 			}
-			match = name
 		}
 	}
-	cfg.Provider = cmp.Or(match, preset.Name)
+	key, err := cfg.chatGPTKey(requested)
+	if err != nil {
+		return err
+	}
+	cfg.Provider, cfg.Model = key, ""
 	return nil
 }
 
@@ -124,7 +145,7 @@ func resolveChatGPT(cfg configFile, entry providerEntryConfig, override string, 
 		if err != nil {
 			return ResolvedEndpoint{}, false, err
 		}
-		if len(models) == 0 || (expected != "" && models[0].Slug == "") {
+		if len(models) == 0 {
 			return ResolvedEndpoint{}, false, fmt.Errorf("selected ChatGPT account catalog is empty; configure an explicit model or run ocr llm models")
 		}
 		model = models[0].Slug

@@ -102,6 +102,8 @@ Don't look up the ID again to verify a result. The active account may have chang
 
 To resume a pinned review, select the original registration and keep its ID in your config. If you add, remove or change it, OCR rejects the checkpoint before refreshing credentials or fetching the model list. To switch registrations after pinning, start a new review.
 
+OCR trims spaces around `--provider` before looking up the key. If you have both `chatgpt` and `ChatGPT` entries, a new review uses the matching capitalization. On a pinned resume, omit `--provider` to keep the active entry. Repeating the provider alone cannot authorize a model change. Use `--model` to switch models.
+
 When restoring a trusted checkpoint under a new session ID, keep the original `chatgpt_binding` object intact. The resumed review records its own digest. This check assumes a trusted local manifest and cannot detect deliberate tampering.
 
 ## Transport and usage

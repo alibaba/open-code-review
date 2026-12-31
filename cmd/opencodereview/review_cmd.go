@@ -191,16 +191,18 @@ func executeReviewContext(ctx context.Context, opts reviewOptions) (retErr error
 			return fmt.Errorf("PLAN_TASK.tool_references: %w", err)
 		}
 	}
+	resolve := llm.ResolveOptions{Provider: opts.provider, Model: opts.model, Context: ctx}
 	var resumeErr error
-	rt, err := loadLLMRuntime(cc.Template, llm.ResolveOptions{
-		CheckChatGPTRegistration: func(id string) error {
+	if resumeState != nil {
+		if resumeState.Manifest != nil {
+			resolve.ResumeModel = resumeState.Manifest.Execution.Model
+		}
+		resolve.CheckChatGPTRegistration = func(id string) error {
 			resumeErr = resumeState.ValidateChatGPTRegistration(id)
 			return resumeErr
-		},
-		Provider: opts.provider,
-		Model:    opts.model,
-		Context:  ctx,
-	})
+		}
+	}
+	rt, err := loadLLMRuntime(cc.Template, resolve)
 	// Callers look for "resume rejected:" at the start of the error.
 	if resumeErr != nil {
 		return resumeErr
