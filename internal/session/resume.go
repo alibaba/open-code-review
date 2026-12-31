@@ -29,6 +29,8 @@ type ResumeState struct {
 	DiffCommit       string
 	ScanPaths        []string
 	HasScanPathScope bool
+	ScanDir          string
+	HasScanDir       bool
 	Items            map[string]ResumeItem
 
 	// Manifest is the parent run's coverage snapshot, carried only by the
@@ -68,6 +70,7 @@ type resumeRecord struct {
 	DiffTo          string             `json:"diffTo"`
 	DiffCommit      string             `json:"diffCommit"`
 	ScanPaths       *[]string          `json:"scanPaths"`
+	ScanDir         *string            `json:"scanDir"`
 	FilePath        string             `json:"filePath"`
 	OldPath         string             `json:"oldPath"`
 	NewPath         string             `json:"newPath"`
@@ -208,6 +211,10 @@ func (s *ResumeState) applySessionStart(rec resumeRecord) {
 		s.ScanPaths = normalizeScanPaths(*rec.ScanPaths)
 		s.HasScanPathScope = true
 	}
+	if rec.ScanDir != nil {
+		s.ScanDir = normalizeScanDir(*rec.ScanDir)
+		s.HasScanDir = true
+	}
 }
 
 // CompletedCount returns the number of file-level checkpoints replay recovered.
@@ -297,8 +304,9 @@ func (s *ResumeState) ValidateOptions(opts SessionOptions) error {
 	return nil
 }
 
-// ValidateScanOptions verifies that the previous session was a full-file scan.
-func (s *ResumeState) ValidateScanOptions(scanPaths []string) error {
+// ValidateScanOptions verifies that the previous session was a full-file scan
+// run from the same directory with the same path scope.
+func (s *ResumeState) ValidateScanOptions(scanPaths []string, scanDir string) error {
 	if s == nil {
 		return nil
 	}
@@ -308,11 +316,34 @@ func (s *ResumeState) ValidateScanOptions(scanPaths []string) error {
 	if s.ReviewMode != ReviewModeFullScan {
 		return fmt.Errorf("resume session review mode %q does not match current mode %q", s.ReviewMode, ReviewModeFullScan)
 	}
+	currentDir := normalizeScanDir(scanDir)
+	if s.HasScanDir && s.ScanDir != currentDir {
+		return fmt.Errorf("resume session scan directory %q does not match current directory %q", formatScanDir(s.ScanDir), formatScanDir(currentDir))
+	}
 	current := normalizeScanPaths(scanPaths)
 	if s.HasScanPathScope && !equalStringSlices(s.ScanPaths, current) {
 		return fmt.Errorf("resume session scan path scope %q does not match current scope %q", formatScanScope(s.ScanPaths), formatScanScope(current))
 	}
 	return nil
+}
+
+// normalizeScanDir canonicalizes the directory a scan was started from,
+// recorded relative to the session's repository root. Empty means the root.
+func normalizeScanDir(dir string) string {
+	dir = filepath.ToSlash(strings.TrimSpace(dir))
+	dir = strings.TrimPrefix(dir, "./")
+	dir = strings.Trim(dir, "/")
+	if dir == "." {
+		return ""
+	}
+	return dir
+}
+
+func formatScanDir(dir string) string {
+	if dir == "" {
+		return "<repo root>"
+	}
+	return dir
 }
 
 func normalizeScanPaths(paths []string) []string {

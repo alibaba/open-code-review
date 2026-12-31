@@ -18,14 +18,14 @@ func TestLoadScanResumeState(t *testing.T) {
 	dir := initTestGitRepo(t)
 
 	t.Run("empty resume returns nil", func(t *testing.T) {
-		state, err := loadScanResumeState(dir, scanOptions{}, nil)
+		state, err := loadScanResumeState(dir, scanOptions{}, nil, "")
 		if err != nil || state != nil {
 			t.Errorf("got state=%v err=%v, want nil,nil", state, err)
 		}
 	})
 
 	t.Run("missing session load fails", func(t *testing.T) {
-		_, err := loadScanResumeState(dir, scanOptions{resume: "nope"}, nil)
+		_, err := loadScanResumeState(dir, scanOptions{resume: "nope"}, nil, "")
 		if err == nil {
 			t.Fatal("expected error loading nonexistent resume session")
 		}

@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -44,7 +45,16 @@ const changeFilesScanLiteral = "(not applicable in full-scan mode)"
 // MaxFileSizeBytes overrides the default 2 MiB per-file size cap; it is
 // usually populated from ScanTemplate.MaxFileSizeBytes via scan_cmd.
 type Args struct {
-	RepoDir               string
+	RepoDir string
+	// SessionRepoDir keys the session file; defaults to RepoDir. Scan keeps
+	// RepoDir scoped to the invocation directory but stores sessions under
+	// the repository top level like review does.
+	SessionRepoDir string
+	// ScanDir is RepoDir relative to SessionRepoDir, slash separated, empty at
+	// the session root. Persisted checkpoints and comments use paths relative
+	// to the session root so a subdirectory scan stays readable from the
+	// repository root and resume can reject a different subdirectory.
+	ScanDir               string
 	Paths                 []string // empty = whole repo
 	Template              template.ScanTemplate
 	SystemRule            rules.Resolver
@@ -143,10 +153,15 @@ func NewAgentWithContext(ctx context.Context, args Args) *Agent {
 		args.CommentCollector = tool.NewCommentCollector()
 	}
 	if args.Session == nil {
+		sessionRepoDir := args.SessionRepoDir
+		if sessionRepoDir == "" {
+			sessionRepoDir = args.RepoDir
+		}
 		gitBranch := args.GitRunner.CurrentBranch(ctx, args.RepoDir)
-		args.Session = session.New(args.RepoDir, gitBranch, args.Model, session.SessionOptions{
+		args.Session = session.New(sessionRepoDir, gitBranch, args.Model, session.SessionOptions{
 			ReviewMode:  session.ReviewModeFullScan,
 			ScanPaths:   args.Paths,
+			ScanDir:     args.ScanDir,
 			ResumedFrom: resumedFromSession(args.Resume),
 			LLMSource:   args.EndpointSource,
 		})
@@ -266,8 +281,17 @@ func (a *Agent) initScanFingerprints(items []model.ScanItem) {
 	}
 	a.scanFingerprints = make(map[string]string, len(items))
 	for _, it := range items {
-		a.scanFingerprints[it.Path] = scanItemFingerprint(it)
+		a.scanFingerprints[it.Path] = a.fingerprintForItem(it)
 	}
+}
+
+// fingerprintForItem hashes the session-relative path, so the same file name in
+// two scanned subdirectories never shares a resume checkpoint.
+func (a *Agent) fingerprintForItem(it model.ScanItem) string {
+	if a != nil {
+		it.Path = a.sessionPath(it.Path)
+	}
+	return scanItemFingerprint(it)
 }
 
 func (a *Agent) scanItemFingerprint(it model.ScanItem) string {
@@ -276,7 +300,7 @@ func (a *Agent) scanItemFingerprint(it model.ScanItem) string {
 			return fingerprint
 		}
 	}
-	return scanItemFingerprint(it)
+	return a.fingerprintForItem(it)
 }
 
 func (a *Agent) initResumeInfo(items []model.ScanItem) {
@@ -313,6 +337,49 @@ func (a *Agent) resumeItem(fingerprint string) (session.ResumeItem, bool) {
 func scanItemFingerprint(it model.ScanItem) string {
 	sum := sha256.Sum256([]byte(session.ReviewModeFullScan + "\x00" + it.Path + "\x00" + it.Content))
 	return fmt.Sprintf("%x", sum)
+}
+
+// sessionPath returns p relative to the session's repository root. Scan keeps
+// its file scope at the invocation directory, but persisted records use paths
+// from the session root so the repository root can read them and two
+// subdirectories cannot share a checkpoint.
+func (a *Agent) sessionPath(p string) string {
+	if a.args.ScanDir == "" || p == "" {
+		return p
+	}
+	return path.Join(a.args.ScanDir, p)
+}
+
+// localPath reverses sessionPath for a checkpoint loaded from the session.
+func (a *Agent) localPath(p string) string {
+	if a.args.ScanDir == "" || p == "" {
+		return p
+	}
+	return strings.TrimPrefix(p, a.args.ScanDir+"/")
+}
+
+func (a *Agent) sessionComments(comments []model.LlmComment) []model.LlmComment {
+	if a.args.ScanDir == "" || len(comments) == 0 {
+		return comments
+	}
+	out := make([]model.LlmComment, len(comments))
+	copy(out, comments)
+	for i := range out {
+		out[i].Path = a.sessionPath(out[i].Path)
+	}
+	return out
+}
+
+func (a *Agent) localComments(comments []model.LlmComment) []model.LlmComment {
+	if a.args.ScanDir == "" || len(comments) == 0 {
+		return comments
+	}
+	out := make([]model.LlmComment, len(comments))
+	copy(out, comments)
+	for i := range out {
+		out[i].Path = a.localPath(out[i].Path)
+	}
+	return out
 }
 
 func resumedFromSession(resume *session.ResumeState) string {
@@ -644,21 +711,22 @@ func (a *Agent) recordBatchCheckpoints(
 	finalCommentsByPath := groupCommentsByPath(a.args.CommentCollector.Since(batchStart))
 	for _, checkpoint := range checkpoints {
 		fingerprint := a.scanItemFingerprint(checkpoint.item)
-		comments := finalCommentsByPath[checkpoint.item.Path]
+		filePath := a.sessionPath(checkpoint.item.Path)
 		if checkpoint.reused {
-			comments = checkpoint.originalComments
+			comments := a.sessionComments(checkpoint.originalComments)
 			sourceSessionID := ""
 			if a.args.Resume != nil {
 				sourceSessionID = a.args.Resume.SessionID
 			}
-			a.session.RecordReviewItemReused(checkpoint.item.Path, checkpoint.item.Path, checkpoint.item.Path,
+			a.session.RecordReviewItemReused(filePath, filePath, filePath,
 				fingerprint, sourceSessionID, comments)
 			continue
 		}
+		comments := finalCommentsByPath[checkpoint.item.Path]
 		if dedupCheckpoints != nil {
 			comments = dedupCheckpoints[checkpoint.item.Path]
 		}
-		a.session.RecordReviewItemDone(checkpoint.item.Path, checkpoint.item.Path, checkpoint.item.Path, fingerprint, comments)
+		a.session.RecordReviewItemDone(filePath, filePath, filePath, fingerprint, a.sessionComments(comments))
 	}
 }
 
@@ -708,14 +776,15 @@ func (a *Agent) dispatchBatch(ctx context.Context, batchIdx int, batch []model.S
 		it := batch[i]
 		fingerprint := a.scanItemFingerprint(it)
 		if item, ok := a.resumeItem(fingerprint); ok {
-			for _, cm := range item.Comments {
+			local := a.localComments(item.Comments)
+			for _, cm := range local {
 				a.args.CommentCollector.Add(cm)
 			}
 			checkpointsMu.Lock()
 			checkpoints = append(checkpoints, batchCheckpoint{
 				item:             it,
 				reused:           true,
-				originalComments: item.Comments,
+				originalComments: local,
 			})
 			checkpointsMu.Unlock()
 			continue
@@ -764,7 +833,8 @@ func (a *Agent) dispatchBatch(ctx context.Context, batchIdx int, batch []model.S
 			completedOK, skipReason, err := a.executeSubtask(fileCtx, it)
 			if err != nil {
 				atomic.AddInt64(&a.subtaskFailed, 1)
-				a.session.RecordReviewItemFailed(it.Path, it.Path, it.Path, fingerprint, err.Error())
+				sessionFile := a.sessionPath(it.Path)
+				a.session.RecordReviewItemFailed(sessionFile, sessionFile, sessionFile, fingerprint, err.Error())
 				fmt.Fprintf(stdout.Writer(), "[ocr] Scan subtask error for %s (batch #%d): %v\n", it.Path, batchIdx, err)
 				telemetry.ErrorEvent(fileCtx, "scan.subtask.error", err,
 					telemetry.AnyToAttr("file.path", it.Path),
@@ -775,7 +845,8 @@ func (a *Agent) dispatchBatch(ctx context.Context, batchIdx int, batch []model.S
 			if !completedOK {
 				if skipReason != "" {
 					atomic.AddInt64(&a.subtaskFailed, 1)
-					a.session.RecordReviewItemFailed(it.Path, it.Path, it.Path, fingerprint, skipReason)
+					sessionFile := a.sessionPath(it.Path)
+					a.session.RecordReviewItemFailed(sessionFile, sessionFile, sessionFile, fingerprint, skipReason)
 					a.recordWarning("scan_subtask_error", it.Path, skipReason)
 				}
 				return

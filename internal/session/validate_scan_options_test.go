@@ -14,14 +14,14 @@ import (
 func TestValidateScanOptions(t *testing.T) {
 	t.Run("nil state is a no-op", func(t *testing.T) {
 		var s *ResumeState
-		if err := s.ValidateScanOptions([]string{"a"}); err != nil {
+		if err := s.ValidateScanOptions([]string{"a"}, ""); err != nil {
 			t.Errorf("nil state = %v, want nil", err)
 		}
 	})
 
 	t.Run("missing review mode metadata errors", func(t *testing.T) {
 		s := &ResumeState{SessionID: "sess-1", ReviewMode: ""}
-		err := s.ValidateScanOptions(nil)
+		err := s.ValidateScanOptions(nil, "")
 		if err == nil || !strings.Contains(err.Error(), "missing review mode metadata") {
 			t.Errorf("err = %v, want missing review mode metadata", err)
 		}
@@ -29,7 +29,7 @@ func TestValidateScanOptions(t *testing.T) {
 
 	t.Run("non-scan mode errors", func(t *testing.T) {
 		s := &ResumeState{SessionID: "sess-1", ReviewMode: ReviewModeRange}
-		err := s.ValidateScanOptions(nil)
+		err := s.ValidateScanOptions(nil, "")
 		if err == nil || !strings.Contains(err.Error(), "does not match current mode") {
 			t.Errorf("err = %v, want mode mismatch", err)
 		}
@@ -41,7 +41,7 @@ func TestValidateScanOptions(t *testing.T) {
 			HasScanPathScope: true,
 			ScanPaths:        []string{"src"},
 		}
-		err := s.ValidateScanOptions([]string{"docs"})
+		err := s.ValidateScanOptions([]string{"docs"}, "")
 		if err == nil || !strings.Contains(err.Error(), "scan path scope") {
 			t.Errorf("err = %v, want scan path scope mismatch", err)
 		}
@@ -54,7 +54,7 @@ func TestValidateScanOptions(t *testing.T) {
 			ScanPaths:        []string{"src"},
 		}
 		// "./src/" normalizes to "src", so the scopes match.
-		if err := s.ValidateScanOptions([]string{"./src/"}); err != nil {
+		if err := s.ValidateScanOptions([]string{"./src/"}, ""); err != nil {
 			t.Errorf("matching scope = %v, want nil", err)
 		}
 	})
@@ -65,8 +65,38 @@ func TestValidateScanOptions(t *testing.T) {
 			HasScanPathScope: false,
 			ScanPaths:        nil,
 		}
-		if err := s.ValidateScanOptions([]string{"anything"}); err != nil {
+		if err := s.ValidateScanOptions([]string{"anything"}, ""); err != nil {
 			t.Errorf("no scope = %v, want nil", err)
+		}
+	})
+
+	t.Run("scan directory mismatch errors", func(t *testing.T) {
+		s := &ResumeState{
+			ReviewMode: ReviewModeFullScan,
+			ScanDir:    "pkg-a",
+			HasScanDir: true,
+		}
+		err := s.ValidateScanOptions(nil, "pkg-b")
+		if err == nil || !strings.Contains(err.Error(), "scan directory") {
+			t.Errorf("err = %v, want scan directory mismatch", err)
+		}
+	})
+
+	t.Run("matching scan directory succeeds after normalization", func(t *testing.T) {
+		s := &ResumeState{
+			ReviewMode: ReviewModeFullScan,
+			ScanDir:    "pkg-a",
+			HasScanDir: true,
+		}
+		if err := s.ValidateScanOptions(nil, "./pkg-a/"); err != nil {
+			t.Errorf("matching directory = %v, want nil", err)
+		}
+	})
+
+	t.Run("no recorded scan directory skips the directory check", func(t *testing.T) {
+		s := &ResumeState{ReviewMode: ReviewModeFullScan}
+		if err := s.ValidateScanOptions(nil, "pkg-b"); err != nil {
+			t.Errorf("no directory = %v, want nil", err)
 		}
 	})
 }

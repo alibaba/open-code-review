@@ -681,14 +681,19 @@ func confirmDeletion(cmd *cobra.Command) (bool, error) {
 }
 
 // resolveWorkingDirForSession accepts an explicit --repo flag value and falls
-// back to the current working directory. Like resolveRepoDir it accepts a
-// plain non-git directory, but it never anchors to the git top level and also
-// stays usable when git cannot read the repository at all, so users can
-// inspect sessions even after archiving a checkout.
+// back to the current working directory. Like review it anchors a git
+// worktree to its top level so review and scan sessions share one repository
+// identity, but it still accepts a plain non-git directory and stays usable
+// when git cannot read the repository, so archived sessions remain inspectable.
 func resolveWorkingDirForSession(input string) (string, error) {
-	dir, _, err := resolveWorkingDir(input, false)
+	dir, isGit, err := resolveWorkingDir(input, false)
 	if err != nil {
 		return "", err
+	}
+	if isGit {
+		if top, topErr := anchorToGitTopLevel(dir); topErr == nil {
+			return top, nil
+		}
 	}
 	return dir, nil
 }

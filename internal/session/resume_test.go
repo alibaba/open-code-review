@@ -881,7 +881,7 @@ func TestApplySessionStart_SetsScanPathScope(t *testing.T) {
 
 func TestValidateScanOptions_AllowsLegacySessionWithoutPathScope(t *testing.T) {
 	s := &ResumeState{SessionID: "s1", ReviewMode: ReviewModeFullScan}
-	if err := s.ValidateScanOptions([]string{"internal/scan"}); err != nil {
+	if err := s.ValidateScanOptions([]string{"internal/scan"}, ""); err != nil {
 		t.Fatalf("ValidateScanOptions: %v", err)
 	}
 }
@@ -893,7 +893,7 @@ func TestValidateScanOptions_ScanPathScopeMatchesNormalized(t *testing.T) {
 		ScanPaths:        []string{"cmd/opencodereview", "internal/scan"},
 		HasScanPathScope: true,
 	}
-	if err := s.ValidateScanOptions([]string{"./internal/scan/", "cmd/opencodereview"}); err != nil {
+	if err := s.ValidateScanOptions([]string{"./internal/scan/", "cmd/opencodereview"}, ""); err != nil {
 		t.Fatalf("ValidateScanOptions: %v", err)
 	}
 }
@@ -905,7 +905,7 @@ func TestValidateScanOptions_RejectsScanPathScopeMismatch(t *testing.T) {
 		ScanPaths:        []string{"internal/agent"},
 		HasScanPathScope: true,
 	}
-	err := s.ValidateScanOptions(nil)
+	err := s.ValidateScanOptions(nil, "")
 	if err == nil {
 		t.Fatal("expected mismatch when prior scoped scan is resumed as whole repo")
 	}
@@ -920,7 +920,7 @@ func TestValidateScanOptions_RejectsWholeRepoScopeMismatch(t *testing.T) {
 		ReviewMode:       ReviewModeFullScan,
 		HasScanPathScope: true,
 	}
-	err := s.ValidateScanOptions([]string{"internal/agent"})
+	err := s.ValidateScanOptions([]string{"internal/agent"}, "")
 	if err == nil {
 		t.Fatal("expected mismatch when prior whole-repo scan is resumed with --path")
 	}
