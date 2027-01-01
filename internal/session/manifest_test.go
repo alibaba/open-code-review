@@ -690,6 +690,22 @@ func TestSanitizeReasonStripsSecrets(t *testing.T) {
 	}
 }
 
+func TestSanitizeReasonCredentialAssignments(t *testing.T) {
+	for _, tc := range []struct{ input, want string }{
+		{"provider rejected OPENAI_API_KEY=example", "provider rejected OPENAI_API_KEY=[REDACTED]"},
+		{"env AWS_SECRET_ACCESS_KEY=example", "env AWS_SECRET_ACCESS_KEY=[REDACTED]"},
+		{"MY_TOKEN=example expired", "MY_TOKEN=[REDACTED] expired"},
+		{"api_key=example", "api_key=[REDACTED]"},
+		{`config {"api_key": "example\"value"} invalid`, `config {"api_key": [REDACTED]} invalid`},
+		{"config {'password': 'two words'} invalid", "config {'password': [REDACTED]} invalid"},
+		{"token_count=5 input_token_count=1200 max_tokens=4096 secretary=alice", "token_count=5 input_token_count=1200 max_tokens=4096 secretary=alice"},
+	} {
+		if got := sanitizeReason(tc.input); got != tc.want {
+			t.Errorf("sanitizeReason(%q) = %q, want %q", tc.input, got, tc.want)
+		}
+	}
+}
+
 // Reasons are capped to maxReasonLen runes (rune-safe) and collapsed to one line.
 func TestSanitizeReasonTruncatesAndSingleLine(t *testing.T) {
 	long := strings.Repeat("a", maxReasonLen+200)

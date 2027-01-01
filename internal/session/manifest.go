@@ -685,7 +685,7 @@ var (
 	// credential-like field, so the value can be redacted while the key is kept.
 	// The value alternation handles quoted values (with spaces) and bare tokens,
 	// so a quoted secret is not partially leaked.
-	secretAssignmentRe = regexp.MustCompile(`(?i)\b(authorization|api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|secret|password|passwd|token)\b(\s*[:=]\s*)("[^"]*"|'[^']*'|[^\s"']+)`)
+	secretAssignmentRe = regexp.MustCompile(`(?i)\b((?:[a-z0-9_]+_)?(?:authorization|api[_-]?key|access[_-]?key|private[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|secret|password|passwd|token))\b(["']?\s*[:=]\s*)("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|"[^"]*"|'[^']*'|[^\s"']+)`)
 )
 
 // stripUnsafeChars removes control characters and Unicode line separators that
