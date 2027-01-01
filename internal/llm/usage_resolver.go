@@ -51,6 +51,8 @@ var cacheWriteTokensPaths = []string{
 	"data.usage.cache_creation_input_tokens",                 // wrapped Anthropic-compatible proxy
 	"usage.prompt_tokens_details.cache_creation_tokens",      // ApexRoute / LLM Gateway — proxy normalization of Anthropic cache_creation_input_tokens
 	"data.usage.prompt_tokens_details.cache_creation_tokens", // wrapped proxy normalization
+	"usage.prompt_tokens_details.cache_write_tokens",         // Kimi
+	"data.usage.prompt_tokens_details.cache_write_tokens",    // wrapped Kimi
 }
 
 // anthropicCacheReadPathCount is the number of Anthropic-style cache read paths
@@ -59,7 +61,8 @@ var cacheWriteTokensPaths = []string{
 const anthropicCacheReadPathCount = 3
 
 // anthropicCacheWritePathCount is the number of Anthropic-style cache write paths
-// at the start of cacheWriteTokensPaths.
+// at the start of cacheWriteTokensPaths. Keep prompt_tokens_details paths
+// after this prefix because prompt_tokens already includes those writes.
 const anthropicCacheWritePathCount = 3
 
 // totalTokensPaths is an ordered list of JSON paths to try when extracting

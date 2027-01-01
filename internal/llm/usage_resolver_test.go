@@ -31,6 +31,24 @@ func TestResolveUsageOpenAICompatibleCachedTokens(t *testing.T) {
 	}
 }
 
+func TestResolveUsageKimiCacheWrites(t *testing.T) {
+	const usage = `{"usage": {
+		"prompt_tokens": 100,
+		"completion_tokens": 20,
+		"prompt_tokens_details": {"cached_tokens": 60, "cache_write_tokens": 30}
+	}}`
+
+	for _, raw := range []string{usage, `{"data":` + usage + `}`} {
+		got := resolveUsage([]byte(raw))
+		if got == nil {
+			t.Fatalf("resolveUsage(%s) returned nil", raw)
+		}
+		if got.CacheWriteTokens != 30 || got.CacheReadTokens != 60 || got.TotalTokens != 120 {
+			t.Errorf("resolveUsage(%s) = %+v, want 30 written, 60 read and 120 total", raw, got)
+		}
+	}
+}
+
 func TestResolveUsageWrappedCachedTokens(t *testing.T) {
 	usage := resolveUsage([]byte(`{
 		"data": {
