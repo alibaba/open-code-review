@@ -53,6 +53,31 @@ func (r *Runner) ownedComments(comments []model.LlmComment, targets []model.Diff
 	return owned
 }
 
+// TaskDoneCheckpoint interprets the raw task_done arguments for both execution
+// and session replay, including recovery of JSON followed by model prose.
+func TaskDoneCheckpoint(arguments string) tool.TaskCheckpoint {
+	args, err := parseToolArgs(arguments)
+	if err != nil {
+		return tool.Of(fmt.Sprintf("Error parsing tool arguments for %s: %v", tool.TaskDone.Name(), err))
+	}
+	rawState, hasState := args["state"]
+	if !hasState {
+		return tool.Complete()
+	}
+	state, ok := rawState.(string)
+	if !ok {
+		return tool.Of("Error: task_done state must be DONE or FAILED.")
+	}
+	switch state {
+	case "DONE":
+		return tool.Complete()
+	case "FAILED":
+		return tool.Fail("task_done reported FAILED")
+	default:
+		return tool.Of(fmt.Sprintf("Error: invalid task_done state %q; expected DONE or FAILED.", state))
+	}
+}
+
 // executeToolCall dispatches a single tool call from the LLM response and
 // records the result in session history. code_comment handling includes
 // optional async dispatch through CommentWorkerPool plus line-number
@@ -65,26 +90,7 @@ func (r *Runner) executeToolCall(ctx context.Context, taskKey string, call llm.T
 	t := tool.OfName(call.Function.Name)
 
 	if t == tool.TaskDone {
-		args, err := parseToolArgs(call.Function.Arguments)
-		if err != nil {
-			return tool.Of(fmt.Sprintf("Error parsing tool arguments for %s: %v", t.Name(), err))
-		}
-		rawState, hasState := args["state"]
-		if !hasState {
-			return tool.Complete()
-		}
-		state, ok := rawState.(string)
-		if !ok {
-			return tool.Of("Error: task_done state must be DONE or FAILED.")
-		}
-		switch state {
-		case "DONE":
-			return tool.Complete()
-		case "FAILED":
-			return tool.Fail("task_done reported FAILED")
-		default:
-			return tool.Of(fmt.Sprintf("Error: invalid task_done state %q; expected DONE or FAILED.", state))
-		}
+		return TaskDoneCheckpoint(call.Function.Arguments)
 	}
 
 	toolName := call.Function.Name
