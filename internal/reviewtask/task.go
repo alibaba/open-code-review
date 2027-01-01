@@ -75,14 +75,14 @@ func NewRunner(deps Deps) *Runner {
 		ExecuteTool: func(ctx context.Context, key string, call llm.ToolCall, record *session.TaskRecord, thinking string) llmloop.ToolOutcome {
 			checkpoint := runner.executeToolCall(ctx, key, call, record, thinking)
 			action := llmloop.Continue
+			content := checkpoint.Data
 			if checkpoint.Failed {
 				action = llmloop.Fail
 			} else if checkpoint.Completed {
 				action = llmloop.Complete
-			}
-			content := checkpoint.Data
-			if action == llmloop.Complete {
 				content = "Task completed successfully."
+			} else if checkpoint.NeedsFollowUp {
+				action = llmloop.RequireFollowUp
 			}
 			return llmloop.ToolOutcome{Content: content, Action: action}
 		},

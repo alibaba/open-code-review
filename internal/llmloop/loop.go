@@ -410,7 +410,8 @@ func (r *Runner) runMainTask(ctx context.Context, messages []llm.Message, taskKe
 		}
 
 		var results []ToolCallResult
-		taskCompleted := false
+		var completionIndexes []int
+		needsFollowUp := false
 		hasValidResult := false
 
 		// Capture the model's native reasoning content for this turn. Models
@@ -419,33 +420,39 @@ func (r *Runner) runMainTask(ctx context.Context, messages []llm.Message, taskKe
 		thinking := resp.ReasoningContent()
 		for _, call := range calls {
 			cp := r.executeTool(ctx, request.Tools, taskKey, call, rec, thinking)
-			if cp.Action == Fail {
+			switch cp.Action {
+			case Fail:
 				return false, StopNone, fmt.Errorf("task failed: %s", cp.Content)
-			} else if cp.Action == Complete {
-				results = append(results, ToolCallResult{
-					ToolCallID: call.ID,
-					Name:       call.Function.Name,
-					Result:     cp.Content,
-				})
-				taskCompleted = true
-			} else if cp.Content != "" {
-				results = append(results, ToolCallResult{
-					ToolCallID: call.ID,
-					Name:       call.Function.Name,
-					Result:     cp.Content,
-				})
+			case Complete:
+				completionIndexes = append(completionIndexes, len(results))
+			case RequireFollowUp:
+				needsFollowUp = true
 				hasValidResult = true
-			} else {
-				results = append(results, ToolCallResult{
-					ToolCallID: call.ID,
-					Name:       call.Function.Name,
-					Result:     "Error: Tool execution returned no result.",
-				})
+				if cp.Content == "" {
+					cp.Content = "Error: Tool call rejected. Correct the arguments and try again."
+				}
+			default:
+				if cp.Content == "" {
+					cp.Content = "Error: Tool execution returned no result."
+				} else {
+					hasValidResult = true
+				}
 			}
+			results = append(results, ToolCallResult{
+				ToolCallID: call.ID,
+				Name:       call.Function.Name,
+				Result:     cp.Content,
+			})
 		}
 
-		if taskCompleted {
-			return true, StopNone, nil
+		// A later call in the same turn can still defer an earlier completion.
+		if len(completionIndexes) > 0 {
+			if !needsFollowUp {
+				return true, StopNone, nil
+			}
+			for _, i := range completionIndexes {
+				results[i].Result = fmt.Sprintf("Completion deferred. Correct the rejected tool call before calling %s again.", results[i].Name)
+			}
 		}
 		if !hasValidResult {
 			consecutiveEmptyRounds++
@@ -588,15 +595,21 @@ func (r *Runner) runGraceRound(ctx context.Context, messages []llm.Message, task
 		return false, stop, nil
 	}
 
-	// Any explicit failure keeps the round incomplete, even if another tool
-	// in the same response reported completion.
+	// Only an explicit failure overrides completion in the final round.
 	completed := false
 	failed := false
 	thinking := resp.ReasoningContent()
 	for _, call := range calls {
 		checkpoint := r.executeTool(ctx, request.Tools, taskKey, call, rec, thinking)
-		completed = completed || checkpoint.Action == Complete
-		failed = failed || checkpoint.Action == Fail
+		switch checkpoint.Action {
+		case Complete:
+			completed = true
+		case Fail:
+			failed = true
+		case RequireFollowUp:
+			r.RecordWarning("tool_retry_unavailable", taskKey,
+				call.Function.Name+" was rejected in the final round and could not be retried.")
+		}
 	}
 	return completed && !failed, stop, nil
 }

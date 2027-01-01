@@ -16,6 +16,9 @@ const (
 	Continue ToolAction = iota
 	Complete
 	Fail
+	// RequireFollowUp defers completion in the main loop. The final round
+	// can only warn because there is no further request to carry the feedback.
+	RequireFollowUp
 )
 
 type ToolOutcome struct {
