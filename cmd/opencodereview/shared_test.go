@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -241,6 +242,32 @@ func TestResolveWorkingDir_MonorepoSubdir(t *testing.T) {
 	}
 	if gotScanResolved != wantSub {
 		t.Errorf("scan RepoDir = %q, want subdir %q (must stay scoped)", gotScanResolved, wantSub)
+	}
+}
+
+func TestResolveWorkingDir_PreservesTrailingWhitespace(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows cannot represent these directory names")
+	}
+	parent, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, parent, "init", "app")
+	for _, name := range []string{"app ", "app\n"} {
+		gitIn(t, parent, "init", name)
+		root := filepath.Join(parent, name)
+		sub := filepath.Join(root, "src")
+		if err := os.Mkdir(sub, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		got, _, err := resolveWorkingDir(sub, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got != root {
+			t.Errorf("resolveWorkingDir(%q) = %q, want %q", sub, got, root)
+		}
 	}
 }
 
