@@ -114,6 +114,8 @@ func loadBackgroundFile(path string) (string, error) {
 }
 
 func sanitizeMarkdown(s string) string {
+	s = strings.ReplaceAll(strings.ReplaceAll(s, "\r\n", "\n"), "\r", "\n")
+
 	var b strings.Builder
 	b.Grow(len(s))
 
@@ -121,8 +123,6 @@ func sanitizeMarkdown(s string) string {
 		switch r {
 		case '\n', '\t':
 			b.WriteRune(r)
-			continue
-		case '\r':
 			continue
 		}
 		if isForbiddenChar(r) {
