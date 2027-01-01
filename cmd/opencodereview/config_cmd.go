@@ -148,7 +148,11 @@ func runConfigSet(key, value string) error {
 		return err
 	}
 
-	if err := saveConfig(configPath, cfg); err != nil {
+	edit, err := cfg.assignment(key, value)
+	if err != nil {
+		return err
+	}
+	if err := saveConfig(configPath, cfg, edit); err != nil {
 		return err
 	}
 
@@ -268,6 +272,7 @@ type Config struct {
 	Telemetry       *TelemetryConfig           `json:"telemetry,omitempty"`
 	MCPServers      map[string]MCPServerConfig `json:"mcp_servers,omitempty"`
 
+	editSource        json.RawMessage
 	unknownJSONFields map[string]json.RawMessage
 }
 
@@ -325,16 +330,16 @@ func collectUnknownJSONFields(data []byte, knownFields []string) (map[string]jso
 		return nil, err
 	}
 
-	known := make(map[string]struct{}, len(knownFields))
-	for _, field := range knownFields {
-		known[field] = struct{}{}
-	}
 	for field := range fields {
-		if _, ok := known[strings.ToLower(field)]; ok {
+		if matchesConfigField(knownFields, field) {
 			delete(fields, field)
 		}
 	}
 	return fields, nil
+}
+
+func matchesConfigField(names []string, field string) bool {
+	return slices.ContainsFunc(names, func(name string) bool { return strings.EqualFold(name, field) })
 }
 
 func mergeUnknownJSONFields(data []byte, unknown map[string]json.RawMessage) ([]byte, error) {
@@ -346,12 +351,12 @@ func mergeUnknownJSONFields(data []byte, unknown map[string]json.RawMessage) ([]
 	if err := json.Unmarshal(data, &fields); err != nil {
 		return nil, err
 	}
-	known := make(map[string]struct{}, len(fields))
+	known := make([]string, 0, len(fields))
 	for field := range fields {
-		known[strings.ToLower(field)] = struct{}{}
+		known = append(known, field)
 	}
 	for field, value := range unknown {
-		if _, exists := known[strings.ToLower(field)]; !exists {
+		if !matchesConfigField(known, field) {
 			fields[field] = value
 		}
 	}
@@ -489,7 +494,7 @@ func loadConfigForEdit(path string) (*Config, []byte, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		if os.IsNotExist(err) {
-			return &Config{}, nil, nil
+			return &Config{editSource: json.RawMessage("{}")}, nil, nil
 		}
 		return nil, nil, err
 	}
@@ -497,6 +502,7 @@ func loadConfigForEdit(path string) (*Config, []byte, error) {
 	if err := json.Unmarshal(data, &cfg); err != nil {
 		return nil, nil, fmt.Errorf("parse config: %w", err)
 	}
+	cfg.editSource = data
 	return &cfg, data, nil
 }
 

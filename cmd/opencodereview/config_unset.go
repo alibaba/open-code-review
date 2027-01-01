@@ -22,6 +22,7 @@ type unsetResult struct {
 	config  json.Marshaler // nil when there is nothing to write
 	message string
 	warning string
+	edits   []configEdit
 }
 
 func parseUnsetKey(key string) (unsetKey, error) {
@@ -57,7 +58,7 @@ func runConfigUnset(key string) error {
 		return err
 	}
 	if result.config != nil {
-		if err := saveConfig(configPath, result.config); err != nil {
+		if err := saveConfig(configPath, result.config, result.edits...); err != nil {
 			return err
 		}
 	}
@@ -73,13 +74,13 @@ func unsetConfigValue(cfg *Config, source []byte, key unsetKey) (unsetResult, er
 	case "provider":
 		cfg.Provider = ""
 		cfg.Model = ""
-		return unsetResult{config: cfg, message: "Cleared active provider and model."}, nil
+		return unsetResult{config: cfg, edits: []configEdit{removeConfigKey("provider"), removeConfigKey("model")}, message: "Cleared active provider and model."}, nil
 	case "max_tokens":
 		cfg.MaxTokens = 0
-		return unsetResult{config: cfg, message: "Cleared max_tokens; using the embedded template default."}, nil
+		return unsetResult{config: cfg, edits: []configEdit{removeConfigKey("max_tokens")}, message: "Cleared max_tokens; using the embedded template default."}, nil
 	case "effort":
 		cfg.Effort = ""
-		return unsetResult{config: cfg, message: "Cleared effort; using the default medium preset."}, nil
+		return unsetResult{config: cfg, edits: []configEdit{removeConfigKey("effort")}, message: "Cleared effort; using the default medium preset."}, nil
 	case "llm", "providers":
 		return unsetAuxiliaryField(cfg, source, key)
 	case "custom_providers":

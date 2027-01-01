@@ -35,6 +35,7 @@ func runConfigProvider() error {
 	}
 
 	final := finalModel.(providerTUIModel)
+	cfg = final.existingCfg
 
 	if !final.confirmed {
 		// TUI persists changes during the session; Esc only abandons the final
@@ -141,7 +142,7 @@ func applyManualConfig(configPath string, cfg *Config, result providerTUIResult)
 		cfg.Llm.UseAnthropic = &f
 	}
 
-	if err := saveConfig(configPath, cfg); err != nil {
+	if err := saveConfig(configPath, cfg, removeConfigKey("provider"), removeConfigKey("model")); err != nil {
 		return err
 	}
 
@@ -394,6 +395,7 @@ func runConfigModel() error {
 	}
 
 	final := finalModel.(modelTUIModel)
+	cfg = final.existingCfg
 	if final.cancelled {
 		printWizardCancelled(final.savedInSession, "Model list changes")
 		return nil
@@ -435,10 +437,18 @@ func runConfigModel() error {
 	return nil
 }
 
-func saveConfig(path string, cfg json.Marshaler) error {
+func saveConfig(path string, cfg json.Marshaler, edits ...configEdit) error {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return fmt.Errorf("create config dir: %w", err)
+	}
+	typed, _ := cfg.(*Config)
+	if typed != nil && (typed.editSource != nil || len(edits) > 0) {
+		updated, err := typed.editedJSON(edits)
+		if err != nil {
+			return fmt.Errorf("marshal config: %w", err)
+		}
+		cfg = updated
 	}
 	data, err := json.MarshalIndent(cfg, "", "    ")
 	if err != nil {
@@ -452,6 +462,9 @@ func saveConfig(path string, cfg json.Marshaler) error {
 	}
 	if err := os.WriteFile(path, data, 0o600); err != nil {
 		return fmt.Errorf("write config: %w", err)
+	}
+	if typed != nil {
+		typed.editSource = data
 	}
 	return nil
 }
