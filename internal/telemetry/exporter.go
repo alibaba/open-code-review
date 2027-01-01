@@ -6,6 +6,7 @@ package telemetry
 import (
 	"context"
 	"fmt"
+	"net/url"
 	"os"
 	"strings"
 
@@ -75,11 +76,21 @@ func otlpSignalURL(endpoint, signalPath string) string {
 		base = "https://" + base
 	}
 
-	base = strings.TrimRight(base, "/")
-	if strings.HasSuffix(base, signalPath) {
-		return base
+	parsed, err := url.Parse(base)
+	if err != nil {
+		base = strings.TrimRight(base, "/")
+		if strings.HasSuffix(base, signalPath) {
+			return base
+		}
+		return base + signalPath
 	}
-	return base + signalPath
+
+	parsed.Path = strings.TrimRight(parsed.Path, "/")
+	if !strings.HasSuffix(parsed.Path, signalPath) {
+		parsed.Path += signalPath
+		parsed.RawPath = ""
+	}
+	return parsed.String()
 }
 
 // initOTLPProviders dispatches to the gRPC or HTTP exporter based on cfg.OTLPProtocol.
