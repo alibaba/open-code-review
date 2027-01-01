@@ -18,8 +18,8 @@ func TestFinalManifest(t *testing.T) {
 		t.Errorf("FinalManifest() with no manifest = %v, want nil", got)
 	}
 
-	// SetFinalManifest is a no-op on a nil receiver.
 	nilSH.SetFinalManifest(&RunManifest{RunID: "ignored"})
+	nilSH.SetReviewGroupPlan(&ReviewGroupPlan{})
 
 	// After storing, FinalManifest returns a cloned copy carrying the data.
 	sh.SetFinalManifest(&RunManifest{RunID: "run-123", Operation: "review"})

@@ -20,12 +20,14 @@ type indexGroup struct {
 }
 
 type groupingAnalysis struct {
-	files      []model.Diff
-	profiles   []fileProfile
-	edges      []affinityEdge
-	postings   map[string][]nameOccurrence
-	limit      int
-	promptFits func([]model.Diff) bool
+	files             []model.Diff
+	profiles          []fileProfile
+	edges             []affinityEdge
+	postings          map[string][]nameOccurrence
+	postingsComplete  bool
+	limit             int
+	promptFits        func([]model.Diff) bool
+	independentGroups bool
 }
 
 func analyzeGrouping(ctx context.Context, files []model.Diff, limit int, counts llm.TokenCounts) *groupingAnalysis {
@@ -40,7 +42,7 @@ func analyzeGrouping(ctx context.Context, files []model.Diff, limit int, counts 
 		}
 		a.profiles = append(a.profiles, info)
 	}
-	a.postings = namePostings(ctx, files)
+	a.postings, a.postingsComplete = indexChangedSymbols(ctx, files)
 	a.edges = affinityGraph(ctx, files, a.profiles, a.postings)
 	return a
 }
@@ -104,7 +106,9 @@ func (a *groupingAnalysis) localGroups(tpl template.Template, churn int64) ([]in
 	strategy := tpl.GroupingPlan(n, churn)
 	p := a.linkedPartition(nil, referenceAffinity, 0)
 	groups := a.indexGroups(p)
-	if strategy == template.GroupingPerFile || a.independent(p, groups) {
+	independent := a.independent(p, groups)
+	a.independentGroups = independent && a.canReuseSeparately(p)
+	if strategy == template.GroupingPerFile || independent {
 		return groups, true
 	}
 	if len(groups) == 1 {
@@ -166,6 +170,24 @@ func (a *groupingAnalysis) independent(p partition, groups []indexGroup) bool {
 		second := a.profiles[g.Indices[1]]
 		if first.dir != second.dir || first.pairStem != second.pairStem || (first.test == second.test && first.header == second.header) {
 			return false
+		}
+	}
+	return true
+}
+
+// Even a single shared symbol can tie two groups together on retry.
+func (a *groupingAnalysis) canReuseSeparately(p partition) bool {
+	if !a.postingsComplete {
+		return false
+	}
+	for _, occurrences := range a.postings {
+		if len(occurrences) > maxEvidenceFanout {
+			return false
+		}
+		for _, other := range occurrences[1:] {
+			if p[other.index] != p[occurrences[0].index] {
+				return false
+			}
 		}
 	}
 	return true

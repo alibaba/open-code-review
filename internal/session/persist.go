@@ -413,7 +413,7 @@ func (jw *jsonlWriter) WriteResumeLineage(l *ResumeLineage) string {
 // retryReport is the normal case, not a loss. The record is flushed before the
 // file is closed. Any marshal, flush or close error is returned so the caller can
 // surface it as a delivery error rather than silently losing the manifest.
-func (jw *jsonlWriter) WriteSessionEnd(duration time.Duration, filesReviewed []string, llmFailures int64, manifest *RunManifest, retryReport *llm.RetryReport) error {
+func (jw *jsonlWriter) WriteSessionEnd(duration time.Duration, filesReviewed []string, llmFailures int64, manifest *RunManifest, retryReport *llm.RetryReport, groupPlan *ReviewGroupPlan) error {
 	uuid := generateUUID()
 
 	jw.mu.Lock()
@@ -434,6 +434,9 @@ func (jw *jsonlWriter) WriteSessionEnd(duration time.Duration, filesReviewed []s
 	}
 	if manifest != nil {
 		rec["run_manifest"] = manifest
+	}
+	if groupPlan != nil {
+		rec["review_group_plan"] = groupPlan
 	}
 	if retryReport != nil {
 		rec["llm_retry_report"] = retryReport

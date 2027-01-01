@@ -17,6 +17,19 @@ import (
 	"github.com/alibaba/open-code-review/internal/ocrhome"
 )
 
+// ReviewGroupPlan covers the full selection, including groups reused by this run.
+type ReviewGroupPlan struct {
+	Groups      []ReviewGroup `json:"groups"`
+	Independent bool          `json:"independent"`
+	ToolFree    bool          `json:"tool_free"`
+	Digest      string        `json:"digest"`
+}
+
+type ReviewGroup struct {
+	Label string   `json:"label"`
+	Files []string `json:"files"`
+}
+
 // ResumeState is the replayed, read-only checkpoint index for one prior session.
 type ResumeState struct {
 	SessionID        string
@@ -30,6 +43,7 @@ type ResumeState struct {
 	ScanPaths        []string
 	HasScanPathScope bool
 	Items            map[string]ResumeItem
+	GroupPlan        *ReviewGroupPlan
 
 	// Manifest is the parent run's coverage snapshot, carried only by the
 	// session_end record. A nil Manifest means the parent's input identity cannot
@@ -76,6 +90,7 @@ type resumeRecord struct {
 	Error           string             `json:"error"`
 	Comments        []model.LlmComment `json:"comments"`
 	RunManifest     *RunManifest       `json:"run_manifest"`
+	GroupPlan       json.RawMessage    `json:"review_group_plan"`
 }
 
 // SessionFilePath returns the JSONL path for a persisted session.
@@ -186,6 +201,12 @@ func (s *ResumeState) applyResumeLine(line []byte) error {
 		// replaying a truncated write should not clear an earlier good one.
 		if rec.RunManifest != nil {
 			s.Manifest = rec.RunManifest
+		}
+		if len(rec.GroupPlan) != 0 {
+			var plan ReviewGroupPlan
+			if json.Unmarshal(rec.GroupPlan, &plan) == nil && len(plan.Groups) > 0 {
+				s.GroupPlan = &plan
+			}
 		}
 	}
 	return nil

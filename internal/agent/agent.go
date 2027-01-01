@@ -515,11 +515,15 @@ func (a *Agent) Diffs() []model.Diff {
 
 // FileGroups returns the semantic grouping result for JSON output.
 func (a *Agent) FileGroups() []FileGroupInfo {
-	if len(a.fileGroups) == 0 {
+	return fileGroupInfo(a.fileGroups)
+}
+
+func fileGroupInfo(groups []FileGroup) []FileGroupInfo {
+	if len(groups) == 0 {
 		return nil
 	}
-	result := make([]FileGroupInfo, len(a.fileGroups))
-	for i, g := range a.fileGroups {
+	result := make([]FileGroupInfo, len(groups))
+	for i, g := range groups {
 		files := make([]string, len(g.Diffs))
 		for j, d := range g.Diffs {
 			files[j] = d.NewPath
@@ -720,38 +724,13 @@ func (a *Agent) dispatchSubtasks(ctx context.Context) ([]model.LlmComment, error
 		}
 	}
 
-	toDispatch := a.applyResume(a.diffs)
-
-	var dispatchableDiffs []model.Diff
-	for _, d := range toDispatch {
-		if dispatchable(d) {
-			dispatchableDiffs = append(dispatchableDiffs, d)
-		}
-	}
-
-	// Above the hard cap, even the first candidate prompt will share rows
-	// with other groups. Smaller reviews can wait for the final partition.
-	a.prepareChangeList(len(dispatchableDiffs) > maxFilesPerGroup)
 	defer func() { a.changes = changeList{} }()
-
-	groupResult := groupDiffs(ctx, dispatchableDiffs, a.args.LLMClient, a.args.Model,
-		a.args.Template, llmloop.PromptTokenLimit(a.args.Template.MaxTokens),
-		&groupingSessionOpts{
-			session:     a.session,
-			provider:    a.args.Provider,
-			model:       a.args.Model,
-			tokenCounts: a.tokenCounts,
-			promptFits:  func(files []model.Diff) bool { return ctx.Err() != nil || a.groupPromptFits(files) },
-		})
-	groups := groupResult.groups
+	groups, plan := a.reviewGroups(ctx)
 	a.fileGroups = groups
 	if a.args.MaxTokensBudget <= 0 {
 		a.tokenCounts = nil
 	}
 	a.prepareChangeList(len(groups) > 1)
-	if groupResult.usage != nil {
-		a.runner.RecordUsage(groupResult.usage)
-	}
 
 	var wg sync.WaitGroup
 
@@ -890,6 +869,15 @@ dispatchLoop:
 	if a.args.CommentWorkerPool != nil {
 		a.args.CommentWorkerPool.Await()
 	}
+	if plan != nil {
+		// Reporting findings and finishing a task supply no external evidence.
+		calls := a.runner.ToolCalls()
+		delete(calls, tool.CodeComment.Name())
+		delete(calls, tool.TaskDone.Name())
+		plan.ToolFree = len(calls) == 0
+		plan.Digest = a.groupPlanDigest(plan)
+		a.session.SetReviewGroupPlan(plan)
+	}
 	if ctxErr := ctx.Err(); ctxErr != nil {
 		a.recordContextFailure(ctxErr)
 		return a.args.CommentCollector.Comments(), ctxErr
@@ -959,16 +947,19 @@ func (a *Agent) applyResume(diffs []model.Diff) []model.Diff {
 			toDispatch = append(toDispatch, d)
 			continue
 		}
-		for _, cm := range item.Comments {
-			a.args.CommentCollector.Add(cm)
-		}
-		a.session.RecordReviewItemReused(effectivePath(d), d.OldPath, d.NewPath, reviewItemFingerprint(mode, d), resume.SessionID, item.Comments)
-		a.markReused(d)
+		a.reuseItem(d, item)
 		reused++
 	}
-
 	a.recordResumeInfo(reused, countDispatchable(toDispatch))
 	return toDispatch
+}
+
+func (a *Agent) reuseItem(d model.Diff, item session.ResumeItem) {
+	for _, cm := range item.Comments {
+		a.args.CommentCollector.Add(cm)
+	}
+	a.session.RecordReviewItemReused(effectivePath(d), d.OldPath, d.NewPath, reviewItemFingerprint(a.reviewMode(), d), a.args.Resume.SessionID, item.Comments)
+	a.markReused(d)
 }
 
 func (a *Agent) recordResumeInfo(reused, rerun int64) {
