@@ -5,6 +5,7 @@ package intent
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"time"
 
@@ -184,6 +185,10 @@ func (p *Parser) finalizeReview(ctx context.Context, st *State, s *pendingSlots)
 
 	if _, err := contract.BuildReviewArgs(ri); err != nil {
 		p.clearPending(st)
+		var flagErr *contract.ExtraFlagError
+		if errors.As(err, &flagErr) {
+			return RejectResult(err.Error(), contract.ReviewExtraFlagHint(flagErr)), nil
+		}
 		return RejectResult(err.Error(), "Use /review or /scan with supported flags."), nil
 	}
 	if err := p.validateReviewRefs(ctx, ri); err != nil {
@@ -198,6 +203,14 @@ func (p *Parser) finalizeScan(ctx context.Context, st *State, s *pendingSlots) (
 	si := &contract.ScanIntent{Paths: s.paths, Extra: s.extra}
 	if _, err := contract.BuildScanArgs(si); err != nil {
 		p.clearPending(st)
+		// A rejected extra flag has nothing to do with paths, so answering
+		// with the relative-path hint would point the user at a fix that does
+		// not apply. Flag failures get a hint that names the flag problem;
+		// path failures keep the relative-path hint.
+		var flagErr *contract.ExtraFlagError
+		if errors.As(err, &flagErr) {
+			return RejectResult(err.Error(), contract.ScanExtraFlagHint(flagErr)), nil
+		}
 		return RejectResult(err.Error(), "Use /scan with relative paths inside the scan root."), nil
 	}
 	p.clearPending(st)
