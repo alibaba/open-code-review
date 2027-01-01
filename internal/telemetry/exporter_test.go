@@ -215,6 +215,14 @@ func TestOTLPSignalURL(t *testing.T) {
 		{"a trailing slash does not double up", "http://192.0.2.1:4318/", "/v1/traces", "http://192.0.2.1:4318/v1/traces"},
 		{"an endpoint already naming the signal is left alone", "http://192.0.2.1:4318/v1/traces", "/v1/traces", "http://192.0.2.1:4318/v1/traces"},
 		{"metrics get their own path", "http://192.0.2.1:4318", "/v1/metrics", "http://192.0.2.1:4318/v1/metrics"},
+		{"base path with query appends signal before query", "http://otel.example.com:4318/api/public/otel?api_key=secret", "/v1/traces", "http://otel.example.com:4318/api/public/otel/v1/traces?api_key=secret"},
+		{"root url with query appends signal to path", "https://otel.example.com?tenant=team-a", "/v1/traces", "https://otel.example.com/v1/traces?tenant=team-a"},
+		{"base path with trailing slash and query", "http://otel.example.com/api/public/otel/?api_key=secret", "/v1/metrics", "http://otel.example.com/api/public/otel/v1/metrics?api_key=secret"},
+		{"signal path already present with query is left alone", "http://otel.example.com/v1/traces?api_key=secret", "/v1/traces", "http://otel.example.com/v1/traces?api_key=secret"},
+		{"signal path with trailing slash and query is normalized", "http://otel.example.com/v1/traces/?api_key=secret", "/v1/traces", "http://otel.example.com/v1/traces?api_key=secret"},
+		{"query value ending in signal path still appends to path", "http://otel.example.com/otel?next=/v1/traces", "/v1/traces", "http://otel.example.com/otel/v1/traces?next=/v1/traces"},
+		{"base path with fragment appends signal before fragment", "http://otel.example.com/otel#section", "/v1/traces", "http://otel.example.com/otel/v1/traces#section"},
+		{"malformed url falls back to string append", "http://[::1", "/v1/traces", "http://[::1/v1/traces"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
