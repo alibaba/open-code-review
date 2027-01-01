@@ -85,6 +85,23 @@ function testExtractHeadingsInnerShorterFenceDoesNotClose() {
   );
 }
 
+function testClosingFenceRejectsTrailingText() {
+  for (const fence of ["```", "~~~"]) {
+    const md = [
+      "# Project",
+      `${fence}markdown`,
+      `${fence}bash`,
+      "# shell comment",
+      `  ${fence} \t`,
+      "## Install",
+    ].join("\n");
+    assert.deepStrictEqual(extractHeadings(md), [
+      { level: 1, text: "Project", line: 1 },
+      { level: 2, text: "Install", line: 6 },
+    ]);
+  }
+}
+
 // --- README structure comparison -------------------------------------------
 
 function testIdenticalStructurePasses() {
@@ -291,6 +308,7 @@ function main() {
   testExtractHeadingsSkipsCodeFences();
   testExtractHeadingsTildeFenceAndTrailingHashes();
   testExtractHeadingsInnerShorterFenceDoesNotClose();
+  testClosingFenceRejectsTrailingText();
   testIdenticalStructurePasses();
   testAddedHeadingFails();
   testDroppedHeadingFails();

@@ -58,12 +58,14 @@ function extractHeadings(markdown) {
       if (fenceChar === null) {
         fenceChar = ch; // opening fence
         fenceLen = len;
-      } else if (fenceChar === ch && len >= fenceLen) {
+      } else if (
+        fenceChar === ch &&
+        len >= fenceLen &&
+        /^[ \t]*$/.test(line.slice(fence[0].length))
+      ) {
         fenceChar = null; // matching closing fence (same char, long enough)
         fenceLen = 0;
       }
-      // A shorter run of the same char inside the block (len < fenceLen) is
-      // just code content, so fall through and skip it below.
       continue;
     }
     if (fenceChar !== null) continue; // inside a code fence
