@@ -131,7 +131,7 @@ Son rapor tek JSON nesnesidir. Boş `comments` tam kapsam anlamına gelmez. `sta
 | `llm`, `trace_id` | `llm.model`, `llm.provider` · OpenTelemetry |
 | `groups`, `project_summary` | İnceleme grupları ve isteğe bağlı tarama özeti. |
 | `message`, `warnings`, `retry_report` | Özet, eksikler ve yeniden denemeler. |
-| `analysis`, `analysis_meta` | `--analysis` → `schema_version`, `review_status`, `analysis` (Markdown), `analysis_raw`, `analysis_meta.execution_status`, `analysis_meta.usage` |
+| `analysis`, `analysis_meta` | `--analysis` → `schema_version`, `review_status`, `analysis` (Markdown), `analysis_raw`, `analysis_meta.execution_status`, `analysis_meta.usage`, `analysis_meta.elapsed` |
 
 ### Çıkış kodları (`ocr review`) {#exit-codes}
 

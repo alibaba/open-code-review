@@ -39,7 +39,7 @@ func TestAnalysisPreparationDeadlineDoesNotBlockReview(test *testing.T) {
 	if result.ReviewError != nil || len(result.Comments) != 1 || !errors.Is(result.AnalysisError, context.DeadlineExceeded) {
 		test.Fatalf("result: %+v", result)
 	}
-	if report := execution.report(result.Analysis, result.AnalysisError); report.Status != "failed" || len(report.Errors) == 0 {
+	if report := execution.report(result); report.Status != "failed" || len(report.Errors) == 0 {
 		test.Fatalf("preparation timeout was not reported: %+v", report)
 	}
 }

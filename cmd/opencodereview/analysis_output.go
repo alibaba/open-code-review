@@ -78,7 +78,9 @@ func outputAnalysisText(writer io.Writer, output *analysisOutput) {
 		if usage.CacheReadTokens > 0 || usage.CacheWriteTokens > 0 {
 			fmt.Fprintf(writer, ", cache(read: ~%d, write: ~%d)", usage.CacheReadTokens, usage.CacheWriteTokens)
 		}
-		fmt.Fprintln(writer)
+		fmt.Fprintf(writer, ", %s elapsed\n", report.Elapsed)
+	} else {
+		fmt.Fprintf(writer, "Analysis elapsed: %s\n", report.Elapsed)
 	}
 	if report.ArtifactDir != "" && (report.Status == "failed" || report.Status == "partial" || report.DeclaredCompletion == "partial") {
 		fmt.Fprintf(writer, "Evidence: %s\n", sanitizeTerminal(report.ArtifactDir))

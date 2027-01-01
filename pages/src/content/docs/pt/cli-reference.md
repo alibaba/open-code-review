@@ -131,7 +131,7 @@ O relatório final é um objeto JSON. `comments` vazio não garante cobertura. C
 | `llm`, `trace_id` | `llm.model`, `llm.provider` · OpenTelemetry |
 | `groups`, `project_summary` | Grupos da revisão e resumo opcional da varredura. |
 | `message`, `warnings`, `retry_report` | Resumo, tarefas pendentes e tentativas. |
-| `analysis`, `analysis_meta` | `--analysis` → `schema_version`, `review_status`, `analysis` (Markdown), `analysis_raw`, `analysis_meta.execution_status`, `analysis_meta.usage` |
+| `analysis`, `analysis_meta` | `--analysis` → `schema_version`, `review_status`, `analysis` (Markdown), `analysis_raw`, `analysis_meta.execution_status`, `analysis_meta.usage`, `analysis_meta.elapsed` |
 
 ### Códigos de saída (`ocr review`) {#exit-codes}
 

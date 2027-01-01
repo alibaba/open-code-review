@@ -186,8 +186,9 @@ func (execution *analysisExecution) run(ctx context.Context) (result behaviortas
 	return execution.execute(ctx)
 }
 
-func (execution *analysisExecution) report(result behaviortask.Result, runErr error) *workflow.Report {
-	report := workflow.NewReport(result, runErr, execution.directory)
+func (execution *analysisExecution) report(outcome workflow.Outcome) *workflow.Report {
+	report := workflow.NewReport(outcome.Analysis, outcome.AnalysisError, execution.directory)
+	report.Elapsed = outcome.AnalysisElapsed.Round(time.Second).String()
 	if execution.runner != nil {
 		var err error
 		report.RetryReport, err = execution.collector.Freeze(execution.runner.Session().SessionID)

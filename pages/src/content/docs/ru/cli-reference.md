@@ -131,7 +131,7 @@ ocr review --format json --audience agent -o review.json
 | `llm`, `trace_id` | `llm.model`, `llm.provider` · OpenTelemetry |
 | `groups`, `project_summary` | Группы ревью и необязательная сводка сканирования. |
 | `message`, `warnings`, `retry_report` | Сводка, пропуски и повторы. |
-| `analysis`, `analysis_meta` | `--analysis` → `schema_version`, `review_status`, `analysis` (Markdown), `analysis_raw`, `analysis_meta.execution_status`, `analysis_meta.usage` |
+| `analysis`, `analysis_meta` | `--analysis` → `schema_version`, `review_status`, `analysis` (Markdown), `analysis_raw`, `analysis_meta.execution_status`, `analysis_meta.usage`, `analysis_meta.elapsed` |
 
 ### Коды завершения (`ocr review`) {#exit-codes}
 
