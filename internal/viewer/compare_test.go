@@ -9,11 +9,8 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"reflect"
 	"strings"
 	"testing"
-
-	"github.com/alibaba/open-code-review/internal/model"
 )
 
 // compareFinding renders one comment object for a review_item_done record.
@@ -75,58 +72,6 @@ func writeCompareSession(t *testing.T, dir, id, reviewMode, coverage string, fin
 		end)
 }
 
-func TestToLlmComments(t *testing.T) {
-	t.Parallel() // pure function: no shared state, no t.Setenv, no temp dirs
-	full := &ReviewComment{
-		FilePath:       "a.go",
-		Content:        "content",
-		SuggestionCode: "sugg",
-		ExistingCode:   "existing",
-		StartLine:      3,
-		EndLine:        5,
-		Category:       "bug",
-		Severity:       "high",
-	}
-	tests := []struct {
-		name string
-		in   []*ReviewComment
-		want []model.LlmComment
-	}{
-		{name: "nil slice", in: nil, want: []model.LlmComment{}},
-		{name: "empty slice", in: []*ReviewComment{}, want: []model.LlmComment{}},
-		{name: "nil element is skipped", in: []*ReviewComment{nil}, want: []model.LlmComment{}},
-		{name: "zero value", in: []*ReviewComment{{}}, want: []model.LlmComment{{}}},
-		{
-			// FilePath -> Path is the rename, and ExistingCode/Category are two
-			// of the three inputs to session.Compare's finding key.
-			name: "every field is carried",
-			in:   []*ReviewComment{full},
-			want: []model.LlmComment{{
-				Path:           "a.go",
-				Content:        "content",
-				SuggestionCode: "sugg",
-				ExistingCode:   "existing",
-				StartLine:      3,
-				EndLine:        5,
-				Category:       "bug",
-				Severity:       "high",
-			}},
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			got := toLlmComments(tt.in)
-			if got == nil {
-				t.Fatal("toLlmComments returned nil, want non-nil slice")
-			}
-			if !reflect.DeepEqual(got, tt.want) {
-				t.Fatalf("toLlmComments = %+v, want %+v", got, tt.want)
-			}
-		})
-	}
-}
-
 func TestModeWarning(t *testing.T) {
 	t.Parallel() // pure function
 	tests := []struct {
@@ -148,7 +93,7 @@ func TestModeWarning(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			got := modeWarning(SessionSummary{ReviewMode: tt.before}, SessionSummary{ReviewMode: tt.after})
+			got := modeWarning(tt.before, tt.after)
 			if got != tt.want {
 				t.Fatalf("modeWarning = %q, want %q", got, tt.want)
 			}
@@ -208,6 +153,41 @@ func compareFixture(t *testing.T) string {
 	writeCompareSession(t, repoDir, "xss", "commit", fullCoverage("a.go"),
 		compareFinding("a.go", "<script>alert(1)</script>", "<b>x</b> := 1", "<i>x</i> := 2"))
 	return root
+}
+
+func TestHandleCompareScanWithFailedCheckpoint(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "myrepo")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	const finding = "still present in the failed file"
+	for _, name := range []string{"before.jsonl", "after.jsonl"} {
+		data, err := os.ReadFile(filepath.Join("..", "session", "testdata", "compare-retracted", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, name), data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "/r/myrepo/compare?before=before&after=after", nil)
+	res := httptest.NewRecorder()
+	newMux(root).ServeHTTP(res, req)
+	if res.Code != http.StatusOK {
+		t.Fatalf("compare status = %d, body: %s", res.Code, res.Body.String())
+	}
+	body := res.Body.String()
+	if !strings.Contains(body, "New (0)") || !strings.Contains(body, "Persisting (0)") ||
+		!strings.Contains(body, "Resolved (0)") || !strings.Contains(body, "Not reviewed (1)") {
+		t.Fatalf("unexpected comparison buckets: %s", body)
+	}
+	earlier, section, ok := strings.Cut(body, `class="compare-bucket bucket-not-reviewed"`)
+	section, _, closed := strings.Cut(section, "</section>")
+	if !ok || !closed || !strings.Contains(section, finding) || strings.Contains(earlier, finding) {
+		t.Fatalf("expected the finding only in the Not reviewed section: %s", body)
+	}
 }
 
 func TestHandleCompare(t *testing.T) {

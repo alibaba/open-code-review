@@ -19,52 +19,65 @@ func LoadComments(repoDir, sessionID string) ([]model.LlmComment, error) {
 	if err != nil {
 		return nil, err
 	}
-	type group struct {
-		comments []model.LlmComment
-	}
-	var order []*group
-	byFingerprint := map[string]*group{}
-	err = walkSessionFile(path, func(rec summaryRecord) {
-		switch rec.Type {
-		case "review_item_done", "review_item_reused":
-			var comments []model.LlmComment
-			if len(rec.Comments) > 0 {
-				if err := json.Unmarshal(rec.Comments, &comments); err != nil {
-					return
-				}
-			}
-			filePath := rec.FilePath
-			if filePath == "" {
-				filePath = rec.NewPath
-			}
-			for i := range comments {
-				if comments[i].Path == "" {
-					comments[i].Path = filePath
-				}
-			}
-			if rec.Fingerprint != "" {
-				if g, ok := byFingerprint[rec.Fingerprint]; ok {
-					g.comments = comments
-					return
-				}
-			}
-			g := &group{comments: comments}
-			order = append(order, g)
-			if rec.Fingerprint != "" {
-				byFingerprint[rec.Fingerprint] = g
-			}
-		case "review_item_failed":
-			if g, ok := byFingerprint[rec.Fingerprint]; ok {
-				g.comments = nil
-			}
-		}
-	})
-	if err != nil {
+	var replay commentReplay
+	if err := walkSessionFile(path, replay.observeRecord); err != nil {
 		return nil, err
 	}
+	return replay.comments(), nil
+}
+
+type commentGroup struct {
+	comments []model.LlmComment
+}
+
+type commentReplay struct {
+	order         []*commentGroup
+	byFingerprint map[string]*commentGroup
+}
+
+func (r *commentReplay) observeRecord(rec summaryRecord) {
+	switch rec.Type {
+	case "review_item_done", "review_item_reused":
+		var comments []model.LlmComment
+		if len(rec.Comments) > 0 {
+			if err := json.Unmarshal(rec.Comments, &comments); err != nil {
+				return
+			}
+		}
+		filePath := rec.FilePath
+		if filePath == "" {
+			filePath = rec.NewPath
+		}
+		for i := range comments {
+			if comments[i].Path == "" {
+				comments[i].Path = filePath
+			}
+		}
+		if rec.Fingerprint != "" {
+			if g, ok := r.byFingerprint[rec.Fingerprint]; ok {
+				g.comments = comments
+				return
+			}
+		}
+		g := &commentGroup{comments: comments}
+		r.order = append(r.order, g)
+		if rec.Fingerprint != "" {
+			if r.byFingerprint == nil {
+				r.byFingerprint = make(map[string]*commentGroup)
+			}
+			r.byFingerprint[rec.Fingerprint] = g
+		}
+	case "review_item_failed":
+		if g, ok := r.byFingerprint[rec.Fingerprint]; ok {
+			g.comments = nil
+		}
+	}
+}
+
+func (r *commentReplay) comments() []model.LlmComment {
 	var out []model.LlmComment
-	for _, g := range order {
+	for _, g := range r.order {
 		out = append(out, g.comments...)
 	}
-	return out, nil
+	return out
 }

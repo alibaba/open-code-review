@@ -701,6 +701,43 @@ func useCompareRepo(t *testing.T, repoDir string, asJSON bool) {
 	})
 }
 
+func TestRunSessionCompareScanWithFailedCheckpoint(t *testing.T) {
+	t.Setenv("OCR_HOME", t.TempDir())
+	repoDir := t.TempDir()
+	dir, err := session.SessionsDir(repoDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"before.jsonl", "after.jsonl"} {
+		data, err := os.ReadFile(filepath.Join("..", "..", "internal", "session", "testdata", "compare-retracted", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, name), data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	useCompareRepo(t, repoDir, true)
+	out := captureStdout(t, func() {
+		if err := runSessionCompare("before", "after"); err != nil {
+			t.Fatal(err)
+		}
+	})
+	var got session.CompareResult
+	if err := json.Unmarshal([]byte(out), &got); err != nil {
+		t.Fatal(err)
+	}
+	if len(got.New) != 0 || len(got.Persisting) != 0 || len(got.Resolved) != 0 ||
+		len(got.NotReviewed) != 1 || got.NotReviewed[0].Path != "a.go" ||
+		got.NotReviewed[0].Content != "still present in the failed file" {
+		t.Fatalf("unexpected comparison: %+v", got)
+	}
+}
+
 func TestRunSessionCompare_TextShowsCounts(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	repoDir := t.TempDir()
@@ -1078,16 +1115,19 @@ func TestRunSessionCompare_MalformedSessionID(t *testing.T) {
 	tests := []struct {
 		name          string
 		before, after string
+		want          string
 	}{
-		{"empty before", "", sh.SessionID},
-		{"empty after", sh.SessionID, ""},
-		{"unknown before", "11111111-2222-3333-4444-555555555555", sh.SessionID},
-		{"unknown after", sh.SessionID, "11111111-2222-3333-4444-555555555555"},
+		{"empty before", "", sh.SessionID, "session id is required"},
+		{"empty after", sh.SessionID, "", "session id is required"},
+		{"path before", "nested/session", sh.SessionID, "invalid session id"},
+		{"path after", sh.SessionID, `nested\session`, "invalid session id"},
+		{"unknown before", "11111111-2222-3333-4444-555555555555", sh.SessionID, "load session"},
+		{"unknown after", sh.SessionID, "11111111-2222-3333-4444-555555555555", "load session"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if err := runSessionCompare(tt.before, tt.after); err == nil {
-				t.Fatal("expected an error")
+			if err := runSessionCompare(tt.before, tt.after); err == nil || !strings.Contains(err.Error(), tt.want) {
+				t.Fatalf("compare error = %v, want %q", err, tt.want)
 			}
 		})
 	}

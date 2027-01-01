@@ -49,14 +49,16 @@ read-only:
 
 ## Compare two reviews {#compare}
 
-Select **Check** next to a session to compare it with the previous run. Compare the same scope. If the later run has no coverage record, findings that were not rechecked may appear as resolved.
+Select **Check** next to a session to compare it with the previous run. Compare the same scope.
+
+When a full-file scan has no recognized run manifest, coverage comes from completed or reused checkpoints that have not been withdrawn by a failure for the same fingerprint. Completed reviews count even when they found nothing. Reused results also count. Unmatched findings in a completed legacy session without coverage appear as Resolved. In an unfinished session without coverage, they appear as Not reviewed.
 
 | Bucket | Meaning |
 |---|---|
 | New | Only the later run reported it. |
 | Persisting | Both runs reported it. |
-| Resolved | Only the earlier run reported it, and the later run did review that file. |
-| Not reviewed | Only the earlier run reported it, and the later run never looked at that file. Nobody re-checked it, so it is not resolved. |
+| Resolved | Only the earlier run reported it, and the later run completed or reused the review for that file. |
+| Not reviewed | Only the earlier run reported it, and the later run failed to review the file, left it unfinished, or excluded it from its scope. |
 
 ## Privacy
 

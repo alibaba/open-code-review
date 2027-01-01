@@ -31,14 +31,16 @@ Tanda merupakan status penampil sesi. Data peninjauan sendiri hanya dapat dibaca
 
 ## Bandingkan dua tinjauan {#compare}
 
-Pilih **Check** di samping sesi untuk membandingkannya dengan proses sebelumnya. Bandingkan cakupan yang sama. Jika proses kedua tidak memiliki catatan cakupan, temuan yang belum diperiksa ulang dapat terlihat sudah terselesaikan.
+Pilih **Check** di samping sesi untuk membandingkannya dengan proses sebelumnya. Bandingkan cakupan yang sama.
+
+Jika pemindaian berkas penuh tidak memiliki manifes eksekusi yang dikenali, cakupan berasal dari checkpoint yang selesai atau digunakan kembali dan belum dibatalkan oleh kegagalan dengan sidik jari yang sama. Tinjauan yang selesai tetap dihitung meski tidak menghasilkan temuan, begitu pula hasil yang digunakan kembali. Dalam sesi lama yang selesai tanpa catatan cakupan, temuan tanpa pasangan masuk ke Resolved. Dalam sesi yang belum selesai tanpa catatan cakupan, temuan itu masuk ke Not reviewed.
 
 | Kelompok | Arti |
 |---|---|
 | New | Hanya peninjauan yang lebih baru yang melaporkannya. |
 | Persisting | Kedua peninjauan melaporkannya. |
-| Resolved | Hanya peninjauan sebelumnya yang melaporkannya, dan peninjauan yang lebih baru memang memeriksa berkas itu. |
-| Not reviewed | Hanya peninjauan sebelumnya yang melaporkannya, dan peninjauan yang lebih baru tidak memeriksa berkas itu. Karena belum diperiksa ulang, temuan ini belum dianggap selesai. |
+| Resolved | Hanya tinjauan sebelumnya yang melaporkannya, dan tinjauan yang lebih baru telah menuntaskan peninjauan berkas itu atau menggunakan kembali hasil sebelumnya. |
+| Not reviewed | Hanya tinjauan sebelumnya yang melaporkannya, dan pada tinjauan yang lebih baru peninjauan berkas itu gagal, belum selesai, atau berada di luar cakupan. |
 
 ## Privasi {#privacy}
 

@@ -1,0 +1,3 @@
+{"type":"session_start","reviewMode":"full_scan","scanPaths":["a.go","b.go"]}
+{"type":"review_item_done","filePath":"a.go","fingerprint":"a","comments":[{"content":"still present in the failed file","existing_code":"x := 1","category":"bug","start_line":7}]}
+{"type":"session_end"}

@@ -78,6 +78,7 @@ type summaryRecord struct {
 	GitBranch       string           `json:"gitBranch"`
 	Model           string           `json:"model"`
 	ReviewMode      string           `json:"reviewMode"`
+	ScanPaths       json.RawMessage  `json:"scanPaths"`
 	DiffFrom        string           `json:"diffFrom"`
 	DiffTo          string           `json:"diffTo"`
 	DiffCommit      string           `json:"diffCommit"`
@@ -92,7 +93,7 @@ type summaryRecord struct {
 	FilesReviewed   []string         `json:"files_reviewed"`
 	DurationSeconds float64          `json:"duration_seconds"`
 	LLMFailures     int64            `json:"llm_failures"`
-	RunManifest     *RunManifest     `json:"run_manifest"`
+	RunManifest     json.RawMessage  `json:"run_manifest"`
 	SchemaVersion   string           `json:"schema_version"`
 	RunID           string           `json:"run_id"`
 	ParentRunID     string           `json:"parent_run_id"`
@@ -323,8 +324,8 @@ func applyRecordToSummary(s *Summary, rec summaryRecord) {
 		s.FailedFiles++
 	case "session_end":
 		s.Aborted = false
-		if rec.RunManifest != nil && rec.RunManifest.SchemaVersion == ManifestSchemaVersion {
-			m := rec.RunManifest.cloned()
+		var m RunManifest
+		if json.Unmarshal(rec.RunManifest, &m) == nil && m.SchemaVersion == ManifestSchemaVersion {
 			s.RunManifest = &m
 			s.SelectedFiles = len(m.Coverage.Selected)
 			s.CompletedFiles = len(m.Coverage.Completed)
