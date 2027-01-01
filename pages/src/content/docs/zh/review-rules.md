@@ -340,6 +340,7 @@ ocr review --rule ./.review-rules-only-for-this-pr.json
 | `**/*.{ps1,psm1,psd1}`                          | `powershell.md`——PowerShell 脚本、模块和数据/清单文件。               |
 | `**/*.{clj,cljs,cljc,edn}`                      | `clojure.md`——Clojure / ClojureScript 源代码和 EDN 数据。 |
 | `**/*.sql`                                      | `sql.md`——SQL 迁移与查询。 |
+| `**/*.cj`                                       | `cangjie.md`——仓颉源代码。 |
 | _(fallback)_                                    | `default.md`                                                          |
 
 ### 针对 `.m` 文件的内容嗅探

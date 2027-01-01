@@ -75,6 +75,7 @@
     "**/*.{glsl,hlsl,wgsl,metal}": "shader.md",
     "**/*.{ps1,psm1,psd1}": "powershell.md",
     "**/*.{clj,cljs,cljc,edn}": "clojure.md",
-    "**/*.sql": "sql.md"
+    "**/*.sql": "sql.md",
+    "**/*.cj": "cangjie.md"
   }
 }

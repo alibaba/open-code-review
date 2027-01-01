@@ -334,6 +334,7 @@ ocr review --rule ./.review-rules-only-for-this-pr.json
 | `**/*.{ps1,psm1,psd1}`                          | `powershell.md`: PowerShell スクリプト、モジュール、データ／マニフェストファイル。              |
 | `**/*.{clj,cljs,cljc,edn}`                      | `clojure.md`: Clojure / ClojureScript ソースコードと EDN データ。 |
 | `**/*.sql`                                      | `sql.md`: SQL マイグレーションとクエリ。 |
+| `**/*.cj`                                       | `cangjie.md`: Cangjie ソースコード。 |
 | _(fallback)_                                    | `default.md`                                                                                    |
 
 ### `.m` ファイルのコンテンツスニッフィング {#content-sniffing-for-m-files}

@@ -343,6 +343,7 @@ ocr review --rule ./.review-rules-only-for-this-pr.json
 | `**/*.{ps1,psm1,psd1}`                          | `powershell.md` — PowerShell 스크립트, 모듈 및 데이터/매니페스트 파일.           |
 | `**/*.{clj,cljs,cljc,edn}`                      | `clojure.md` — Clojure / ClojureScript 소스 코드 및 EDN 데이터. |
 | `**/*.sql`                                      | `sql.md` — SQL 마이그레이션 및 쿼리. |
+| `**/*.cj`                                       | `cangjie.md` — Cangjie 소스 코드. |
 | _(대체값)_                                      | `default.md`                                                                     |
 
 ### `.m` 파일의 내용 탐지 {#content-sniffing-for-m-files}

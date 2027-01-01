@@ -330,6 +330,7 @@ Yerleşik gizli dosya yolları incelenmez ([`internal/config/allowlist/default_s
 | `**/*.{ps1,psm1,psd1}`                          | `powershell.md` — PowerShell betikleri, modülleri ve veri/bildirim dosyaları.                               |
 | `**/*.{clj,cljs,cljc,edn}`                      | `clojure.md` — Clojure / ClojureScript kaynak kodu ve EDN verileri. |
 | `**/*.sql`                                      | `sql.md` — SQL geçiş betikleri ve sorguları. |
+| `**/*.cj`                                       | `cangjie.md` — Cangjie kaynak kodu. |
 | _(varsayılan)_                                    | `default.md`                                                                                          |
 
 ### `.m` dosyalarında içerikten dil belirleme {#content-sniffing-for-m-files}

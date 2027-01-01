@@ -347,6 +347,7 @@ For example, `vendor/pkg/x.go` is skipped as `provider_directory`. `api/vendor/p
 | `**/*.{ps1,psm1,psd1}`                          | `powershell.md` — PowerShell scripts, modules, and data/manifest files.                               |
 | `**/*.{clj,cljs,cljc,edn}`                      | `clojure.md` — Clojure / ClojureScript source and EDN data. |
 | `**/*.sql`                                      | `sql.md` — SQL migrations and queries. |
+| `**/*.cj`                                       | `cangjie.md` — Cangjie source. |
 | _(fallback)_                                    | `default.md`                                                                                          |
 
 ### Content sniffing for `.m` files
