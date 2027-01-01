@@ -101,6 +101,10 @@ func (a *Agent) dedupEnabled() bool {
 	return !a.args.SkipDedup && a.args.Template.DedupTask != nil && len(a.args.Template.DedupTask.Messages) > 0
 }
 
+// DedupDisabled reports whether the caller asked to skip all deduplication,
+// including the deterministic final output pass.
+func (a *Agent) DedupDisabled() bool { return a.args.SkipDedup }
+
 func (a *Agent) summaryEnabled() bool {
 	return !a.args.SkipSummary && a.args.Template.ProjectSummaryTask != nil && len(a.args.Template.ProjectSummaryTask.Messages) > 0
 }
