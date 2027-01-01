@@ -98,21 +98,55 @@ func ReLocateComment(
 // extractCodeBlock extracts the content of the first fenced code block from text.
 // Returns empty string if no code block is found.
 func extractCodeBlock(text string) string {
-	text = strings.TrimSpace(text)
-	start := strings.Index(text, "```")
-	if start < 0 {
-		return ""
+	lines := strings.Split(text, "\n")
+	fenceLen := 0
+	var body []string
+	for _, raw := range lines {
+		line := strings.TrimSuffix(raw, "\r")
+		if fenceLen == 0 {
+			if n, ok := openingBacktickFence(line); ok {
+				fenceLen = n
+			}
+			continue
+		}
+		if isClosingBacktickFence(line, fenceLen) {
+			return trimBlankLines(strings.Join(body, "\n"))
+		}
+		body = append(body, line)
 	}
-	afterOpen := start + 3
-	// Skip optional language tag on the opening fence line.
-	if nl := strings.IndexByte(text[afterOpen:], '\n'); nl >= 0 {
-		afterOpen += nl + 1
-	} else {
-		return ""
+	return ""
+}
+
+func trimBlankLines(s string) string {
+	lines := strings.Split(s, "\n")
+	start := 0
+	for start < len(lines) && strings.TrimSpace(lines[start]) == "" {
+		start++
 	}
-	end := strings.Index(text[afterOpen:], "```")
-	if end < 0 {
-		return ""
+	end := len(lines)
+	for end > start && strings.TrimSpace(lines[end-1]) == "" {
+		end--
 	}
-	return strings.TrimSpace(text[afterOpen : afterOpen+end])
+	return strings.Join(lines[start:end], "\n")
+}
+
+func openingBacktickFence(line string) (int, bool) {
+	trimmed := strings.TrimLeft(line, " ")
+	if len(line)-len(trimmed) > 3 {
+		return 0, false
+	}
+	n := len(trimmed) - len(strings.TrimLeft(trimmed, "`"))
+	if n < 3 || strings.ContainsRune(trimmed[n:], '`') {
+		return 0, false
+	}
+	return n, true
+}
+
+func isClosingBacktickFence(line string, fenceLen int) bool {
+	trimmed := strings.TrimLeft(line, " ")
+	if len(line)-len(trimmed) > 3 {
+		return false
+	}
+	n := len(trimmed) - len(strings.TrimLeft(trimmed, "`"))
+	return n >= fenceLen && strings.Trim(trimmed[n:], " \t") == ""
 }
