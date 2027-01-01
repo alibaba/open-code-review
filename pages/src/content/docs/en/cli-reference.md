@@ -110,7 +110,7 @@ ocr review --from main --resume <session-id>
 | --- | --- | --- |
 | `--format <fmt>` `-f` | `text` | `text`, `json`, `sarif` (SARIF 2.1.0) |
 | `--audience <who>` | `human` | `human` shows progress (stderr for JSON/SARIF); `agent` hides it without changing the format. |
-| `--output <path>` `-o` | stdout | UTF-8 file without ANSI colors. `-` selects stdout. |
+| `--output <path>` `-o` | stdout | UTF-8 file without ANSI colors. `-` selects stdout. Existing pipes, sockets and devices are rejected. Use stdout redirection for these destinations. |
 
 ### JSON {#json}
 
