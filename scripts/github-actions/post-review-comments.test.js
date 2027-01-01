@@ -626,6 +626,149 @@ async function testNoCommentsStickyUpdate() {
   assert.match(github.updatedComments[0].body, /All clear\./);
 }
 
+// summary_on_empty=false: a clean zero-finding run posts no summary comment.
+// Only a provably clean run is suppressed (no warnings, terminal state
+// complete or skipped); an existing sticky summary is still updated in place,
+// since an edit sends no email and leaving it would keep showing the previous
+// run's findings.
+async function testSummaryOnEmptyFalseSuppressesCleanZeroFindings() {
+  const result = {
+    comments: [],
+    message: "All clear.",
+    manifest: { terminal_state: "complete" },
+  };
+
+  const { github, outputs } = await run({
+    result,
+    opts: { stickySummary: true, summaryOnEmpty: false },
+  });
+
+  assert.strictEqual(github.issueComments.length, 0, "no summary comment created");
+  assert.strictEqual(github.updatedComments.length, 0, "nothing updated in place");
+  assert.strictEqual(outputs.summary_comment_url, "");
+}
+
+async function testSummaryOnEmptyFalseStillUpdatesExistingStickySummary() {
+  const existing = [{ id: 9, body: `${SUMMARY_MARKER}\nold findings`, user: { login: "github-actions[bot]" } }];
+  const result = {
+    comments: [],
+    message: "All clear.",
+    manifest: { terminal_state: "complete" },
+  };
+
+  const { github, outputs } = await run({
+    result,
+    githubOpts: { existingSummary: existing },
+    opts: { stickySummary: true, summaryOnEmpty: false },
+  });
+
+  assert.strictEqual(github.issueComments.length, 0, "no new comment created");
+  assert.strictEqual(github.updatedComments.length, 1, "existing summary updated in place");
+  assert.match(github.updatedComments[0].body, /All clear\./);
+  assert.strictEqual(outputs.summary_comment_url, "http://ex/u1");
+}
+
+async function testSummaryOnEmptyFalseSuppressesSkippedRun() {
+  const result = {
+    comments: [],
+    message: "Review skipped: no items were selected.",
+    manifest: { terminal_state: "skipped" },
+  };
+
+  const { github } = await run({
+    result,
+    opts: { stickySummary: false, summaryOnEmpty: false },
+  });
+
+  assert.strictEqual(github.issueComments.length, 0, "a skipped run posts nothing");
+}
+
+async function testSummaryOnEmptyFalseStillPostsWithWarnings() {
+  const warnings = [{ file: "a.go", type: "review_limit_reached", message: "budget reached" }];
+  const result = {
+    comments: [],
+    warnings,
+    manifest: { terminal_state: "complete" },
+  };
+
+  const { github } = await run({
+    result,
+    opts: { stickySummary: false, summaryOnEmpty: false },
+  });
+
+  assert.strictEqual(github.issueComments.length, 1, "warnings must still be surfaced");
+  assert.match(github.issueComments[0].body, /No comments generated\. See warnings below\./);
+}
+
+async function testSummaryOnEmptyFalseStillPostsPartialReview() {
+  const result = {
+    comments: [],
+    message: "Partial review finished.",
+    manifest: { terminal_state: "partial" },
+  };
+
+  const { github } = await run({
+    result,
+    opts: { stickySummary: false, summaryOnEmpty: false },
+  });
+
+  assert.strictEqual(github.issueComments.length, 1, "a partial review still posts");
+}
+
+async function testSummaryOnEmptyFalseStillPostsWithoutParseableState() {
+  const result = { comments: [], message: "All clear." };
+
+  const { github } = await run({
+    result,
+    opts: { stickySummary: false, summaryOnEmpty: false },
+  });
+
+  assert.strictEqual(github.issueComments.length, 1, "an unknown state may be partial; still posts");
+}
+
+// A clean report that carries no manifest says so through status, not
+// manifest.terminal_state: the CLI writes "success" there.
+async function testSummaryOnEmptyFalseSuppressesManifestlessCleanRun() {
+  const result = { comments: [], message: "All clear.", status: "success" };
+
+  const { github } = await run({
+    result,
+    opts: { stickySummary: false, summaryOnEmpty: false },
+  });
+
+  assert.strictEqual(github.issueComments.length, 0, "a clean report without a manifest is suppressed too");
+}
+
+// The review must also have exited 0. A non-zero exit means something failed
+// in or around the review, and the comment is then the run's only trace on
+// the PR. The checkpoint applies the same gate.
+async function testSummaryOnEmptyFalseStillPostsWhenReviewExitedNonZero() {
+  const result = {
+    comments: [],
+    message: "All clear.",
+    manifest: { terminal_state: "complete" },
+  };
+
+  const { github } = await run({
+    result,
+    opts: { stickySummary: false, summaryOnEmpty: false, reviewExitCode: 1 },
+  });
+
+  assert.strictEqual(github.issueComments.length, 1, "a failed review keeps its summary comment");
+}
+
+// The option fails safe: anything but an explicit false keeps posting.
+async function testSummaryOnEmptyDefaultsToPosting() {
+  const result = { comments: [], message: "All clear.", status: "success" };
+
+  const { github } = await run({
+    result,
+    opts: { stickySummary: false, summaryOnEmpty: undefined },
+  });
+
+  assert.strictEqual(github.issueComments.length, 1, "an unset option keeps the documented default");
+}
+
 // A zero-finding run still has to show result.warnings. This branch used to
 // post result.message under a check mark and return, so the warning list the
 // findings path renders with formatWarnings never reached the summary. With
@@ -3068,6 +3211,15 @@ async function main() {
   await testNonStickyFallbackAllSuccessStillPostsSummary();
   await testNoCommentsStickyUpdate();
   await testZeroFindingSummaryRendersWarnings();
+  await testSummaryOnEmptyFalseSuppressesCleanZeroFindings();
+  await testSummaryOnEmptyFalseStillUpdatesExistingStickySummary();
+  await testSummaryOnEmptyFalseSuppressesSkippedRun();
+  await testSummaryOnEmptyFalseStillPostsWithWarnings();
+  await testSummaryOnEmptyFalseStillPostsPartialReview();
+  await testSummaryOnEmptyFalseStillPostsWithoutParseableState();
+  await testSummaryOnEmptyFalseSuppressesManifestlessCleanRun();
+  await testSummaryOnEmptyFalseStillPostsWhenReviewExitedNonZero();
+  await testSummaryOnEmptyDefaultsToPosting();
   await testZeroFindingWarningsPreserveSummaryOwnership();
   await testZeroFindingWarningsDoNotBlockCheckpoint();
   await testReviewCoverage();
