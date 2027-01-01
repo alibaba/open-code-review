@@ -1039,7 +1039,13 @@ function sortToSendDeterministically(items) {
     .sort((a, b) => {
       const ca = a.item.comment;
       const cb = b.item.comment;
-      const byPath = String(ca.path).localeCompare(String(cb.path));
+      // localeCompare() with no locale follows the runner, so the same paths
+      // can land in different batches on a retry.
+      const pathA = String(ca.path);
+      const pathB = String(cb.path);
+      let byPath = 0;
+      if (pathA < pathB) byPath = -1;
+      else if (pathA > pathB) byPath = 1;
       if (byPath !== 0) return byPath;
       const byStart = (ca.start_line || 0) - (cb.start_line || 0);
       if (byStart !== 0) return byStart;
