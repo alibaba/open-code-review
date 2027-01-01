@@ -25,9 +25,34 @@ Setiap kartu memiliki tiga tombol penanda komentar, yaitu **Fixed**, **Ignored**
 
 Tanda merupakan status penampil sesi. Data peninjauan sendiri hanya dapat dibaca.
 
-- Tanda disimpan di `localStorage` browser untuk halaman sesi tersebut. OCR tidak menulis apa pun di samping JSONL sesi, dan penampil sesi tidak menyediakan API untuk menulis.
+- Tanda disimpan di `localStorage` browser untuk halaman sesi tersebut. Penampil sesi tidak pernah menulis ulang JSONL sesi dan tidak menyediakan API untuk menulis; berkas yang ditulisnya di server hanyalah berkas cache turunan daftar sesi yang dijelaskan di bawah.
 - Tanda berlaku untuk satu sesi **dan satu browser**. Browser atau perangkat lain akan menampilkan sesi tanpa tanda. Menghapus penyimpanan browser untuk situs ini juga menghapus tanda.
 - Meninjau ulang perubahan yang sama menghasilkan sesi baru yang dimulai tanpa tanda.
+
+### Cache daftar sesi {#session-list-cache}
+
+Membuka daftar sesi sebuah repositori dapat menulis berkas cache turunan ke direktori
+sesi repositori tersebut (`<OCR_HOME>/sessions/<repositori>/`). Berkas itu menyimpan
+ringkasan yang seharusnya dihitung ulang oleh daftar dengan mengurai jurnal, dan bukan
+data peninjauan:
+
+- `.ocr-viewer-v1.cache` adalah cuplikan ringkasan, dan
+  `.ocr-viewer-v1.cache.guard` adalah berkas kunci kosong yang mengurutkan penerbitan
+  cuplikan baru. Berkas `.ocr-viewer-v1.cache.tmp` hanya ada selama cuplikan baru
+  ditulis. Menghapus salah satunya tidak menghilangkan peninjauan.
+- Hanya jurnal yang stabil, sudah selesai, dan berukuran minimal 64 KiB yang memenuhi
+  syarat. Jurnal yang masih ditulis, proses yang terhenti, atau berkas yang lebih kecil
+  diurai ulang setiap kali daftar dibuka.
+- Pembatalan cache berlaku sebisanya. Entri dipakai ulang selama sidik jari jurnalnya
+  masih sama — perangkat dan identitas berkas, ukuran, waktu modifikasi dan waktu
+  perubahan, serta checksum 512 bita pertama dan terakhir — lalu diurai ulang bila
+  tidak. Suntingan yang hanya menyentuh bagian tengah jurnal besar hanya terdeteksi
+  saat metadatanya berubah.
+- Direktori sesi yang hanya-baca tetap berfungsi: daftar mengurai jurnal dan melewati
+  penulisan cache.
+- Untuk membangun ulang daftar yang kedaluwarsa, hapus hanya `.ocr-viewer-v1.cache`
+  lalu buka kembali daftarnya. Biarkan `.ocr-viewer-v1.cache.guard`, jurnal `*.jsonl`,
+  dan cache CLI terpisah `.ocr-list-v1.cache` tetap ada.
 
 ## Bandingkan dua tinjauan {#compare}
 

@@ -39,13 +39,40 @@ Marks are viewer state, not review data — the viewer itself stays
 read-only:
 
 - They are stored in your browser's `localStorage`, scoped to the
-  session page. Nothing is ever written next to the session JSONL, and
-  the viewer exposes no write API at all.
+  session page. The viewer never rewrites a session JSONL and exposes no
+  write API at all; the only files it writes on the server are the derived
+  session list cache files described below.
 - Marks belong to one session **and one browser**: another browser or
   machine sees the session unmarked, and clearing the browser's storage
   for the site starts it over.
 - Re-running a review of the same change produces a new session, which
   starts unmarked.
+
+### Session list cache {#session-list-cache}
+
+Opening a repository's session list can write derived cache files into
+that repository's session directory (`<OCR_HOME>/sessions/<repository>/`).
+They hold what a listing would otherwise recompute by parsing journals,
+and they are not review data:
+
+- `.ocr-viewer-v1.cache` is the summary snapshot, and
+  `.ocr-viewer-v1.cache.guard` is the empty lock file that serialises
+  publication of a new one. A `.ocr-viewer-v1.cache.tmp` file exists only
+  while a new snapshot is being written. Removing any of them loses no
+  review.
+- Only stable, ended journals of at least 64 KiB are eligible. A journal
+  still being written, an aborted run, or one below that size is parsed
+  on every listing instead.
+- Invalidation is best effort. An entry is reused while the journal's
+  fingerprint still matches — device and file identity, size,
+  modification and change time, and a checksum of the first and last
+  512 bytes — and is re-parsed when it does not. An edit confined to the
+  middle of a large journal is caught only if the metadata changes.
+- A read-only session directory still works: the listing parses the
+  journals and skips the cache write.
+- To rebuild a stale list, remove only `.ocr-viewer-v1.cache` and reopen
+  the list. Leave `.ocr-viewer-v1.cache.guard`, the `*.jsonl` journals,
+  and the separate CLI cache `.ocr-list-v1.cache` in place.
 
 ## Compare two reviews {#compare}
 

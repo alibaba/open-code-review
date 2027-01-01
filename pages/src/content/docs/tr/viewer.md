@@ -24,9 +24,34 @@ Her kartta **Fixed** / **Ignored** / **Clear** düğmeleri bulunur:
 
 İşaretler inceleme verisi değil görüntüleyici durumudur; görüntüleyici salt okunur kalır:
 
-- Oturum sayfasına özgü olarak tarayıcının `localStorage` alanında saklanır. JSONL yanına hiçbir şey yazılmaz; yazma API'si yoktur.
+- Oturum sayfasına özgü olarak tarayıcının `localStorage` alanında saklanır. Görüntüleyici oturum JSONL dosyasını hiçbir zaman yeniden yazmaz ve yazma API'si sunmaz; sunucuda yazdığı dosyalar yalnızca aşağıda açıklanan türetilmiş oturum listesi önbellek dosyalarıdır.
 - İşaretler tek oturuma **ve tek tarayıcıya** aittir. Başka tarayıcı/makine işaretsiz görür; site depolamasını temizlemek sıfırlar.
 - Aynı değişikliği yeniden incelemek, işaretsiz yeni oturum üretir.
+
+### Oturum listesi önbelleği {#session-list-cache}
+
+Bir deponun oturum listesini açmak, o deponun oturum dizinine
+(`<OCR_HOME>/sessions/<depo>/`) türetilmiş önbellek dosyaları yazabilir. Bu dosyalar,
+listenin günlükleri ayrıştırarak yeniden hesaplayacağı özetleri tutar ve inceleme
+verisi değildir:
+
+- `.ocr-viewer-v1.cache` özet anlık görüntüsüdür, `.ocr-viewer-v1.cache.guard` ise yeni
+  görüntünün yayımlanmasını sıraya sokan boş kilit dosyasıdır.
+  `.ocr-viewer-v1.cache.tmp` yalnızca yeni görüntü yazılırken bulunur. Bunlardan
+  birini silmek hiçbir incelemeyi kaybettirmez.
+- Yalnızca kararlı, normal bitmiş ve en az 64 KiB boyutundaki günlükler adaydır.
+  Hâlâ yazılan, kesintiye uğramış ya da bu boyutun altındaki günlükler her listede
+  yeniden ayrıştırılır.
+- Geçersiz kılma en iyi çabadır. Kayıt, günlüğün parmak izi eşleştiği sürece yeniden
+  kullanılır: aygıt ve dosya kimliği, boyut, değişiklik ve durum değişikliği zamanı,
+  ayrıca ilk ve son 512 baytın sağlama toplamı. Eşleşmezse günlük yeniden
+  ayrıştırılır. Büyük bir günlüğün yalnızca ortasını değiştiren düzenleme, ancak üst
+  veri değiştiğinde yakalanır.
+- Salt okunur oturum dizini de çalışır: liste günlükleri ayrıştırır ve önbellek
+  yazımını atlar.
+- Eskimiş bir listeyi yeniden oluşturmak için yalnızca `.ocr-viewer-v1.cache`
+  dosyasını silip listeyi yeniden açın. `.ocr-viewer-v1.cache.guard`, `*.jsonl`
+  günlükleri ve ayrı CLI önbelleği `.ocr-list-v1.cache` yerinde kalsın.
 
 ## İki incelemeyi karşılaştırın {#compare}
 
