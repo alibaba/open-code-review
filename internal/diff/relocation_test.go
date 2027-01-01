@@ -285,6 +285,61 @@ func TestExtractCodeBlock(t *testing.T) {
 		{"empty block", "```\n```", ""},
 		{"opening fence without newline", "```go", ""},
 		{"no closing fence", "```\nfoo\nbar", ""},
+		{
+			"four-backtick fence containing triple backticks",
+			"````markdown\n# Example\n```go\nfoo()\n```\n````",
+			"# Example\n```go\nfoo()\n```",
+		},
+		{
+			"four-backtick fence around plain code",
+			"````go\nfoo()\nbar()\n````",
+			"foo()\nbar()",
+		},
+		{
+			"inline triple backticks in prose before fenced block",
+			"The snippet uses ```go``` fencing:\n\n```go\nfoo()\n```",
+			"foo()",
+		},
+		{
+			"unclosed four-backtick fence ignores inner triple backticks",
+			"````markdown\n```go\nfoo()\n```",
+			"",
+		},
+		{
+			"unclosed four-backtick fence around plain code ignores inner triple backticks",
+			"````go\nfoo()\n```",
+			"",
+		},
+		{
+			"crlf line endings",
+			"```go\r\nfoo\r\nbar\r\n```",
+			"foo\nbar",
+		},
+		{
+			"indented fence up to three spaces",
+			"  ```go\n  foo\n  ```",
+			"  foo",
+		},
+		{
+			"trims leading and trailing blank lines inside fence",
+			"```go\n\n  foo\n\n```",
+			"  foo",
+		},
+		{
+			"closing fence with extra backticks and trailing spaces",
+			"```go\nfoo\n````   ",
+			"foo",
+		},
+		{
+			"four-space indented block is not a fence",
+			"    ```go\n    foo\n    ```",
+			"",
+		},
+		{
+			"four-space indented backticks inside fence do not close it",
+			"````markdown\n    ````\n````",
+			"    ````",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -293,5 +348,34 @@ func TestExtractCodeBlock(t *testing.T) {
 				t.Errorf("extractCodeBlock() = %q, want %q", got, tt.want)
 			}
 		})
+	}
+}
+
+func TestReLocateComment_FourBacktickFenceContainingBackticks(t *testing.T) {
+	cm := model.LlmComment{
+		Path:         "doc.go",
+		Content:      "raw markdown literal misses closing delimiter",
+		ExistingCode: "wrong snippet",
+	}
+	d := &model.Diff{
+		NewPath: "doc.go",
+		Diff: `@@ -1,3 +1,6 @@
+ package sample
++const doc = "` + "```go" + `"
++println("hi")
++const end = "` + "```" + `"
+`,
+	}
+
+	client := &mockLLMClient{
+		response: newMockResponse("````go\nconst doc = \"```go\"\nprintln(\"hi\")\n````\n"),
+	}
+
+	ok, resp := ReLocateComment(context.Background(), &cm, d, client, BuildReLocationMessages(&cm, d, makeTask()), "test-model", 1000)
+	if !ok || resp == nil {
+		t.Fatalf("expected re-location to succeed, ok=%v resp=%v", ok, resp)
+	}
+	if cm.StartLine != 2 || cm.EndLine != 3 {
+		t.Fatalf("lines = %d-%d, want 2-3", cm.StartLine, cm.EndLine)
 	}
 }
