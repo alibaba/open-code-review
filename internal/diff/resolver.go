@@ -60,9 +60,14 @@ func RelocateAcrossFiles(cm *model.LlmComment, diffs []model.Diff) (string, bool
 	target := newExcerpt(cm.ExistingCode)
 	var match model.LlmComment
 	found := false
+	hasRealPath := cm.Path != "" && cm.Path != "/dev/null"
 	for i := range diffs {
 		d := &diffs[i]
-		if cm.Path != "" && (d.NewPath == cm.Path || d.OldPath == cm.Path) {
+		if hasRealPath && (d.NewPath == cm.Path || d.OldPath == cm.Path) {
+			continue
+		}
+		path := diffTargetPath(d)
+		if path == "" {
 			continue
 		}
 		var probe model.LlmComment
@@ -74,10 +79,7 @@ func RelocateAcrossFiles(cm *model.LlmComment, diffs []model.Diff) (string, bool
 		}
 		found = true
 		match = probe
-		match.Path = d.NewPath
-		if match.Path == "" {
-			match.Path = d.OldPath
-		}
+		match.Path = path
 	}
 	if !found {
 		return "", false
@@ -101,6 +103,18 @@ func (e *excerpt) resolve(cm *model.LlmComment, d *model.Diff) bool {
 		return false
 	}
 	return (d.Diff != "" && resolveFromHunk(d, cm, e.lines)) || e.resolveFromFileContent(d.NewFileContent, cm)
+}
+
+// diffTargetPath returns the non-sentinel file path for d. Deleted diffs store
+// "/dev/null" in NewPath and keep the removed file's path in OldPath.
+func diffTargetPath(d *model.Diff) string {
+	if d.NewPath != "" && d.NewPath != "/dev/null" {
+		return d.NewPath
+	}
+	if d.OldPath != "" && d.OldPath != "/dev/null" {
+		return d.OldPath
+	}
+	return ""
 }
 
 // indexedLine pairs a normalized line with its absolute file line number.
