@@ -343,6 +343,7 @@ func isSessionLevelPath(fp string) bool {
 
 // TaskCard links an LLM request with its response and tool calls.
 type TaskCard struct {
+	hasResponse      bool
 	TaskType         TaskType
 	RequestMessages  any // preserved for display
 	RequestNo        int
@@ -640,6 +641,7 @@ func readSession(reader io.Reader, sessionID string) (*ViewSession, error) {
 			if header.Type == "llm_error" {
 				return
 			}
+			card.hasResponse = true
 			card.ResponseContent, _ = rec["content"].(string)
 			card.ReasoningContent, _ = rec["reasoning_content"].(string)
 			card.Model, _ = rec["model"].(string)
@@ -763,7 +765,7 @@ func readSession(reader io.Reader, sessionID string) (*ViewSession, error) {
 				vs.TokenUsage.TotalCompletionTokens += c.CompletionTokens
 				vs.TokenUsage.TotalCacheReadTokens += c.CacheReadTokens
 				vs.TokenUsage.TotalCacheWriteTokens += c.CacheWriteTokens
-				if c.ResponseContent != "" || c.PromptTokens > 0 {
+				if c.hasResponse {
 					vs.TokenUsage.RequestCount++
 				}
 				ft.PromptTokens += c.PromptTokens
