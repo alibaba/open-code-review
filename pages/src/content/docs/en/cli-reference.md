@@ -88,7 +88,7 @@ ocr scan --path src,lib --preview
 | `--model <name>` | — | Override the model for this run. |
 | `--concurrency <n>` | `8` | Maximum number of subtasks reviewed in parallel. |
 | `--max-git-procs <n>` | `16` | Concurrent Git processes across Review and Analysis. |
-| `--timeout <minutes>` | `15` | Minutes per subtask. Review multiplies by effort rounds. `0` removes this deadline. |
+| `--timeout <minutes>` | `15` | Minutes per subtask. Review multiplies by effort rounds. `0` removes this deadline. Overrides a saved default from `ocr config set timeout <minutes>`. |
 | `--max-tools <n>` | `review` 100 / `scan` 60 | Tool rounds per subtask. `0` uses defaults; `1`–`49` become `50`. |
 | `--max-tokens <n>` | `review` 200000 / `scan` 58888 | Input tokens per subtask. `0` uses saved limits or defaults. |
 | `--max-tokens-budget <n>` | `0` (unlimited) | Soft limit on total input and output. Results may be partial. |
@@ -245,6 +245,8 @@ ocr rules check [--repo <path>] [--rule <path>] <file>
 | `ocr config unset <key>` | Clear a saved key or delete a custom provider or MCP server. |
 | `ocr config provider` | Interactive provider-setup TUI. |
 | `ocr config model` | Interactive model-selection TUI. |
+
+Set a persistent task timeout default with `ocr config set timeout <minutes>` (`0` = unlimited); `--timeout` overrides it per run. Restore the built-in default with `ocr config unset timeout`.
 
 ## `ocr auth`
 

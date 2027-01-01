@@ -80,6 +80,44 @@ func resolveEffort(cfg *Config, cliOverride string) (template.Effort, error) {
 	return template.EffortDefault, nil
 }
 
+func validateConcurrentTaskTimeout(minutes int) error {
+	if minutes < 0 || minutes > maxConcurrentTaskTimeout {
+		return fmt.Errorf("must be between 0 and %d minutes per subtask (0 = unlimited)", maxConcurrentTaskTimeout)
+	}
+	return nil
+}
+
+func resolveConcurrentTaskTimeout(cfg *Config, cliValue int, flagChanged bool) (int, error) {
+	if flagChanged {
+		if err := validateConcurrentTaskTimeout(cliValue); err != nil {
+			return 0, fmt.Errorf("invalid --timeout %d: %w", cliValue, err)
+		}
+		return cliValue, nil
+	}
+	if cfg != nil && cfg.Timeout != nil {
+		if err := validateConcurrentTaskTimeout(*cfg.Timeout); err != nil {
+			return 0, fmt.Errorf("invalid timeout in app config: %w", err)
+		}
+		return *cfg.Timeout, nil
+	}
+	return defaultConcurrentTaskTimeout, nil
+}
+
+func resolveConfiguredTimeout(flagChanged bool, cliValue int) (int, error) {
+	if flagChanged {
+		return resolveConcurrentTaskTimeout(nil, cliValue, true)
+	}
+	cfgPath, err := defaultConfigPath()
+	if err != nil {
+		return 0, err
+	}
+	appCfg, err := LoadAppConfig(cfgPath)
+	if err != nil {
+		return 0, fmt.Errorf("load app config: %w", err)
+	}
+	return resolveConcurrentTaskTimeout(appCfg, cliValue, false)
+}
+
 // previewMaxTokens resolves the per-file prompt ceiling the way a real run
 // resolves it, but without building an LLM runtime: resolveMaxTokens needs only
 // the app config, which loads independently of endpoint resolution. A preview
