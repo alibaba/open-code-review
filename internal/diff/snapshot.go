@@ -121,7 +121,7 @@ func captureWorkspace(ctx context.Context, repo string, base InputResolution, ru
 	if _, err := NewWorkspaceProviderWithBase(repo, base, runner).ResolveWorkspaceComparison(ctx); err != nil {
 		return nil, err
 	}
-	reader, err := runner.ForAnalysis(ctx, repo)
+	reader, err := runner.ForWorkspaceCapture(ctx, repo)
 	if err != nil {
 		return nil, err
 	}

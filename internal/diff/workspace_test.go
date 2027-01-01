@@ -4,11 +4,13 @@
 package diff
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"errors"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -424,6 +426,102 @@ func TestSnapshotLeavesSharedIndexUntouched(test *testing.T) {
 	defer snapshot.Close()
 	if info, err := os.Stat(paths[0]); err != nil || !info.ModTime().Equal(old) {
 		test.Fatalf("snapshot touched a stale shared index: %v, %v", info, err)
+	}
+}
+
+func TestSnapshotCopiesIndexBeingCommitted(test *testing.T) {
+	repo := initBareRepo(test)
+	for _, side := range []string{"base", "theirs", "ours"} {
+		writeCommit(test, repo, "a.go", side+"\n", side)
+	}
+	runGitTest(test, repo, "read-tree", "-m", "HEAD~2", "HEAD", "HEAD~1")
+	// An ignored a.go shows up as a change only while the index tracks it.
+	for name, content := range map[string]string{"a.go": "resolved\n", "new.go": "new\n", ".git/info/exclude": "a.go\n"} {
+		if err := os.WriteFile(filepath.Join(repo, name), []byte(content), 0600); err != nil {
+			test.Fatal(err)
+		}
+	}
+	base := NewWorkspaceProvider(repo, nil).ResolveInput(test.Context())
+	if _, err := CaptureWorkspace(test.Context(), repo, base, nil); !errors.Is(err, ErrWorkspaceSnapshot) {
+		test.Fatalf("unmerged index was not rejected: %v", err)
+	}
+	// commit -a stages the resolution in index.lock and leaves index unmerged
+	// until its hooks have passed.
+	lock := filepath.Join(repo, ".git", "index.lock")
+	test.Setenv("GIT_INDEX_FILE", lock)
+	runGitTest(test, repo, "add", "-f", "a.go")
+	staged, err := os.ReadFile(lock)
+	if err != nil {
+		test.Fatal(err)
+	}
+	snapshot, err := CaptureWorkspace(test.Context(), repo, base, nil)
+	if err != nil {
+		test.Fatal(err)
+	}
+	defer snapshot.Close()
+	if changes := snapshot.Diffs(); len(changes) != 2 || !strings.Contains(changes[0].Diff, "+resolved") {
+		test.Fatalf("changes: %+v", changes)
+	}
+	if current, err := os.ReadFile(lock); err != nil || !bytes.Equal(staged, current) {
+		test.Fatalf("snapshot wrote to the index being committed: %v", err)
+	}
+	if err := os.Remove(lock); err != nil {
+		test.Fatal(err)
+	}
+	if _, err := CaptureWorkspace(test.Context(), repo, base, nil); !errors.Is(err, ErrWorkspaceSnapshot) {
+		test.Fatalf("missing index was not rejected: %v", err)
+	}
+}
+
+func TestSnapshotOutlivesPathLimitedCommit(test *testing.T) {
+	repo := initBareRepo(test)
+	writeCommit(test, repo, "a.go", "a\n", "base")
+	// staged.go is ignored, so capture lists it only if it reads the default index.
+	for name, content := range map[string]string{
+		"a.go": "changed\n", "staged.go": "staged\n", ".git/info/exclude": "staged.go\n",
+		".git/hooks/pre-commit": "#!/bin/sh\necho \"$GIT_INDEX_FILE\"\n",
+	} {
+		if err := os.WriteFile(filepath.Join(repo, name), []byte(content), 0700); err != nil {
+			test.Fatal(err)
+		}
+	}
+	runGitTest(test, repo, "add", "-f", "staged.go")
+	base := NewWorkspaceProvider(repo, nil).ResolveInput(test.Context())
+	// commit a.go runs its hook on a temporary index and then waits for the message.
+	commit := exec.CommandContext(test.Context(), "git", "-c", "core.hooksPath=.git/hooks",
+		"commit", "--allow-empty-message", "-F", "-", "a.go")
+	commit.Dir = repo
+	message, inErr := commit.StdinPipe()
+	output, outErr := commit.StderrPipe()
+	if err := errors.Join(inErr, outErr, commit.Start()); err != nil {
+		test.Fatal(err)
+	}
+	lines := bufio.NewScanner(output)
+	for lines.Scan() && !strings.HasSuffix(lines.Text(), ".lock") {
+	}
+	temporary := lines.Text()
+	test.Setenv("GIT_INDEX_FILE", temporary)
+	snapshot, err := CaptureWorkspace(test.Context(), repo, base, nil)
+	if err != nil {
+		test.Fatal(err)
+	}
+	defer snapshot.Close()
+	if err := errors.Join(message.Close(), commit.Wait()); err != nil {
+		test.Fatal(err)
+	}
+	if _, err := os.Stat(temporary); !errors.Is(err, os.ErrNotExist) {
+		test.Fatalf("temporary index after the commit: %v", err)
+	}
+	changes := snapshot.Diffs()
+	if err := snapshot.LoadSelectedContent(test.Context(), repo, changes); err != nil || len(changes) != 1 ||
+		changes[0].NewFileContent != "changed\n" {
+		test.Fatalf("snapshot after the commit: %+v, %v", changes, err)
+	}
+	os.Unsetenv("GIT_INDEX_FILE")
+	staged := exec.CommandContext(test.Context(), "git", "diff", "--cached", "--name-only")
+	staged.Dir = repo
+	if names, err := staged.Output(); err != nil || string(names) != "staged.go\n" {
+		test.Fatalf("staged after the commit: %q, %v", names, err)
 	}
 }
 

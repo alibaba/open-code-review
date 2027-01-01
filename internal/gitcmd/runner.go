@@ -37,6 +37,7 @@ type Runner struct {
 	configuredRepo  string
 	effectiveConfig bool
 	snapshotEnv     []string
+	activeIndex     string
 }
 
 func (r *Runner) ConfigBool(ctx context.Context, repoDir, key string) (bool, error) {
@@ -98,11 +99,15 @@ func (r *Runner) WithSnapshotStorage(ctx context.Context, directory string) (*Ru
 		return nil, err
 	}
 	indexPath := filepath.Join(directory, "index")
-	source, err := r.Output(ctx, r.configuredRepo, "rev-parse", "--path-format=absolute", "--git-path", "index")
-	if err != nil {
-		return nil, err
+	source := r.activeIndex
+	if source == "" {
+		index, err := r.Output(ctx, r.configuredRepo, "rev-parse", "--path-format=absolute", "--git-path", "index")
+		if err != nil {
+			return nil, err
+		}
+		source = strings.TrimSuffix(string(index), "\n")
 	}
-	if err := copySnapshotIndex(strings.TrimSuffix(string(source), "\n"), indexPath); err != nil {
+	if err := copySnapshotIndex(source, indexPath, r.activeIndex != ""); err != nil {
 		return nil, err
 	}
 	view := *r
@@ -125,9 +130,11 @@ func (r *Runner) WithSnapshotStorage(ctx context.Context, directory string) (*Ru
 	return &view, nil
 }
 
-func copySnapshotIndex(source, destination string) error {
+func copySnapshotIndex(source, destination string, required bool) error {
 	index, err := os.Open(source)
-	if errors.Is(err, os.ErrNotExist) {
+	// Only the default index may be missing, which means empty. The active index
+	// can be the temporary index of a commit that has since finished.
+	if errors.Is(err, os.ErrNotExist) && !required {
 		return nil
 	}
 	if err != nil {
@@ -160,9 +167,64 @@ var viewEnvKeys = []string{
 	"GIT_REPLACE_REF_BASE", "GIT_NO_REPLACE_OBJECTS", "GIT_GRAFT_FILE", "GIT_SHALLOW_FILE",
 }
 
+// ForWorkspaceCapture is ForAnalysis for a workspace snapshot, which may be taken
+// in a Git hook. Git exports GIT_DIR and GIT_INDEX_FILE to its hooks, so both are
+// accepted when they belong to repo. The index of commit -a or commit <path> is a
+// temporary file, which the snapshot copies in place of the default index.
+func (r *Runner) ForWorkspaceCapture(ctx context.Context, repo string) (*Runner, error) {
+	view, err := r.localView(ctx, repo, "GIT_DIR", "GIT_INDEX_FILE")
+	if err != nil {
+		return nil, err
+	}
+	_, dirSet := os.LookupEnv("GIT_DIR")
+	index, indexSet := os.LookupEnv("GIT_INDEX_FILE")
+	if !dirSet && !indexSet {
+		return view, nil
+	}
+	locate := []string{"rev-parse", "--show-prefix", "--absolute-git-dir"}
+	found, err := view.Output(ctx, view.configuredRepo, locate...)
+	if dirSet {
+		named, namedErr := (&Runner{sem: view.sem}).Output(ctx, view.configuredRepo, locate...)
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		if err != nil || namedErr != nil || !bytes.Equal(named, found) {
+			return nil, &UnsupportedViewError{"GIT_DIR"}
+		}
+	}
+	if err != nil {
+		return nil, err
+	}
+	if !indexSet {
+		return view, nil
+	}
+	if !filepath.IsAbs(index) {
+		index = filepath.Join(view.configuredRepo, index)
+	}
+	// Dir drops link/.. by name, so open the index by the cleaned path as well.
+	index = filepath.Clean(index)
+	_, gitDir, _ := strings.Cut(string(found), "\n")
+	own, ownErr := os.Stat(strings.TrimSuffix(gitDir, "\n"))
+	parent, parentErr := os.Stat(filepath.Dir(index))
+	// A link can lead to an index of another repository. A missing index is
+	// reported when it is copied.
+	file, fileErr := os.Lstat(index)
+	linked := fileErr == nil && file.Mode()&os.ModeSymlink != 0
+	if ownErr != nil || parentErr != nil || !os.SameFile(own, parent) || linked {
+		return nil, &UnsupportedViewError{"GIT_INDEX_FILE"}
+	}
+	capture := *view
+	capture.activeIndex = index
+	return &capture, nil
+}
+
 func (r *Runner) ForAnalysis(ctx context.Context, repo string) (*Runner, error) {
+	return r.localView(ctx, repo)
+}
+
+func (r *Runner) localView(ctx context.Context, repo string, checked ...string) (*Runner, error) {
 	for _, key := range viewEnvKeys {
-		if _, set := os.LookupEnv(key); set {
+		if _, set := os.LookupEnv(key); set && !slices.Contains(checked, key) {
 			return nil, &UnsupportedViewError{key}
 		}
 	}
