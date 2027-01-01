@@ -66,13 +66,13 @@ func runChatGPTStatus(out io.Writer) error {
 	for _, a := range d.Accounts {
 		selected := ""
 		if a.ClientID == d.Active {
-			selected = " (active)"
+			selected = " (selected)"
 		}
 		status := "signed out"
 		if a.AccessToken != "" {
 			status = "signed in; ChatGPT plan usage disabled; run ocr auth login --provider chatgpt --enable-plan --account " + a.ClientID
 			if a.PlanEnabled() {
-				status = "Using ChatGPT plan"
+				status = "signed in; ChatGPT plan usage enabled"
 			}
 		}
 		if _, err = fmt.Fprintf(out, "Account: %s%s\nEmail: %s\nStatus: %s\n", a.ClientID, selected, a.Email, status); err != nil {
