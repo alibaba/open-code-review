@@ -1886,8 +1886,45 @@ function parseNonNegInt(val, defaultVal) {
 // lowercase, but this defensive check also handles original casing so that
 // quota logging and retry delay computation never silently miss a header.
 function getHeader(headers, name) {
-  const v = headers[name] != null ? headers[name] : headers[name.toLowerCase()];
-  return v != null ? String(v).trim() : undefined;
+  if (headers == null || name == null) return undefined;
+  const v = headers[name] != null ? headers[name] : headers[String(name).toLowerCase()];
+  if (v != null) return String(v).trim();
+  const want = String(name).toLowerCase();
+  for (const key of Object.keys(headers)) {
+    if (key.toLowerCase() === want && headers[key] != null) {
+      return String(headers[key]).trim();
+    }
+  }
+  return undefined;
+}
+
+// Decimal seconds or epoch values only. Number("0x10") is 16 and Number("") is
+// 0, so a bare Number() call would treat junk as a usable hint.
+function parseFiniteDecimal(val) {
+  if (val == null) return null;
+  const s = String(val).trim();
+  if (!/^[0-9]+(?:\.[0-9]+)?$/.test(s)) return null;
+  const n = Number(s);
+  return Number.isFinite(n) ? n : null;
+}
+
+// Retry-After dates are HTTP-dates: IMF-fixdate, RFC 850, or asctime.
+// Date.parse accepts junk such as "junk 1" and "-1 GMT", which then becomes
+// a 0 ms delay and retries immediately.
+const IMF_FIXDATE = /^(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun), \d{2} (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d{4} \d{2}:\d{2}:\d{2} GMT$/;
+const RFC850_DATE = /^(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday), \d{2}-(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)-\d{2}(?:\d{2})? \d{2}:\d{2}:\d{2} GMT$/;
+const ASCTIME_DATE = /^(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun) (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) [ \d]\d \d{2}:\d{2}:\d{2} \d{4}$/;
+
+function parseHttpDateMs(val) {
+  const s = String(val).trim();
+  if (IMF_FIXDATE.test(s) || RFC850_DATE.test(s)) {
+    const ms = Date.parse(s);
+    return Number.isFinite(ms) ? ms : null;
+  }
+  if (!ASCTIME_DATE.test(s)) return null;
+  // Date.parse treats asctime as local time; HTTP-date asctime is GMT.
+  const ms = Date.parse(`${s} GMT`);
+  return Number.isFinite(ms) ? ms : null;
 }
 
 // Decide whether an error is worth retrying and, if so, how long to wait.
@@ -1916,12 +1953,12 @@ function computeRetryDelayMs(error, attempt) {
     // (1) Honor "retry-after" when present (seconds, or an HTTP-date).
     const retryAfter = header("retry-after");
     if (retryAfter) {
-      const secs = Number(retryAfter);
-      if (!isNaN(secs) && secs >= 0) {
+      const secs = parseFiniteDecimal(retryAfter);
+      if (secs != null) {
         info = { rawMs: secs * 1000, source: "retry-after", detail: `${secs}s (from header)` };
       } else {
-        const dateMs = Date.parse(retryAfter);
-        if (!isNaN(dateMs)) {
+        const dateMs = parseHttpDateMs(retryAfter);
+        if (dateMs != null) {
           info = { rawMs: Math.max(0, dateMs - Date.now()), source: "retry-after (HTTP-date)", detail: retryAfter };
         }
       }
@@ -1931,8 +1968,10 @@ function computeRetryDelayMs(error, attempt) {
     if (!info) {
       const remaining = header("x-ratelimit-remaining");
       const reset = header("x-ratelimit-reset");
-      if (reset != null && Number(remaining) === 0) {
-        const rawMs = Math.max(0, Number(reset) - nowSec) * 1000;
+      const remainingN = parseFiniteDecimal(remaining);
+      const resetN = parseFiniteDecimal(reset);
+      if (resetN != null && remainingN === 0) {
+        const rawMs = Math.max(0, resetN - nowSec) * 1000;
         info = { rawMs, source: "x-ratelimit-reset", detail: `remaining=0, reset epoch=${reset} (in ${Math.ceil(rawMs / 1000)}s)` };
       }
     }
@@ -1974,7 +2013,7 @@ function logRateLimitQuota(response, tag, log) {
           (reset != null ? `, reset epoch=${reset}` : "")
       );
     }
-    return remaining != null ? Number(remaining) : null;
+    return parseFiniteDecimal(remaining);
   } catch (_) {
     return null;
   }

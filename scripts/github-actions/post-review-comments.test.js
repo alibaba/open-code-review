@@ -16,7 +16,7 @@
 
 const assert = require("assert");
 const path = require("path");
-const { runPostReviewComments, safeFence, fencedBlock, lineSpan, sameCommentSpan, overlapsHistory, resolveThreshold, DEFAULT_OVERLAP_THRESHOLD, newCommentId, getPostedCommentIds, computeRetryDelayMs, formatWarnings, resolveBatchSize, sortToSendDeterministically, chunkArray, buildRunTags, DEFAULT_BATCH_SIZE, buildBadge, buildBadgeImage, SEVERITY_BADGE_COLOR, sanitizeMetadata, buildPolicy, routeComment, formatComment, formatCommentMarkdown, NO_ROUTING, CATEGORIES, SEVERITIES, SEVERITY_RANK, parseDiffHunkRanges, classifyCommentAgainstDiff, describeCommentLocation, isLineResolutionFailure, getPrDiffHunks, SUMMARY_MARKER, buildCheckpointMarker, parseCheckpointMarker, validateCheckpointPayload, readCheckpointComment, resolveCheckpointRange, isCheckpointAuthorOurs, isSummaryAuthorOurs, preserveCheckpointMarker, tailForComment, MAX_COMMENT_STDERR_CHARS } = require(path.join(__dirname, "post-review-comments.js"));
+const { runPostReviewComments, safeFence, fencedBlock, lineSpan, sameCommentSpan, overlapsHistory, resolveThreshold, DEFAULT_OVERLAP_THRESHOLD, newCommentId, getPostedCommentIds, computeRetryDelayMs, getHeader, formatWarnings, resolveBatchSize, sortToSendDeterministically, chunkArray, buildRunTags, DEFAULT_BATCH_SIZE, buildBadge, buildBadgeImage, SEVERITY_BADGE_COLOR, sanitizeMetadata, buildPolicy, routeComment, formatComment, formatCommentMarkdown, NO_ROUTING, CATEGORIES, SEVERITIES, SEVERITY_RANK, parseDiffHunkRanges, classifyCommentAgainstDiff, describeCommentLocation, isLineResolutionFailure, getPrDiffHunks, SUMMARY_MARKER, buildCheckpointMarker, parseCheckpointMarker, validateCheckpointPayload, readCheckpointComment, resolveCheckpointRange, isCheckpointAuthorOurs, isSummaryAuthorOurs, preserveCheckpointMarker, tailForComment, MAX_COMMENT_STDERR_CHARS } = require(path.join(__dirname, "post-review-comments.js"));
 
 // REVIEW_TAG as the production code builds it for this test's hardcoded run
 // identity (context.runId=undefined -> 0, runAttempt=undefined -> 1). Used as
@@ -1628,6 +1628,125 @@ function testComputeRetryDelayMs() {
     r = computeRetryDelayMs(makeErr("rate", 429, { "retry-after": "1000000" }), 0);
     assert.strictEqual(r.delayMs, 300000, "capped to 300000ms");
     assert.match(r.detail, /CAPPED/, "capping is surfaced in detail");
+
+    // Header names are matched without regard to capitalization. Octokit
+    // normally lowercases, but getHeader documents a defensive lookup.
+    const origRandom = Math.random;
+    Math.random = () => 0;
+    try {
+      assert.strictEqual(getHeader({ "retry-after": "7" }, "retry-after"), "7");
+      assert.strictEqual(getHeader({ "Retry-After": "7" }, "retry-after"), "7");
+      assert.strictEqual(getHeader({ "ReTrY-AfTeR": "7" }, "retry-after"), "7");
+      assert.strictEqual(getHeader({}, "retry-after"), undefined);
+      assert.strictEqual(getHeader({ "retry-after": "0" }, "retry-after"), "0");
+
+      r = computeRetryDelayMs(makeErr("rate", 429, { "Retry-After": "7" }), 0);
+      assert.strictEqual(r.source, "retry-after");
+      assert.strictEqual(r.delayMs, 7000);
+
+      r = computeRetryDelayMs(makeErr("rate", 429, { "ReTrY-AfTeR": "7" }), 0);
+      assert.strictEqual(r.source, "retry-after");
+      assert.strictEqual(r.delayMs, 7000);
+
+      const mixedReset = Math.floor(Date.now() / 1000) + 7;
+      r = computeRetryDelayMs(makeErr("rate", 429, {
+        "X-RateLimit-Remaining": "0",
+        "X-RateLimit-Reset": String(mixedReset),
+      }), 0);
+      assert.strictEqual(r.source, "x-ratelimit-reset");
+      assert.ok(r.delayMs > 0 && r.delayMs <= 7000, "mixed-case reset headers must be honored");
+
+      r = computeRetryDelayMs(makeErr("rate", 429, { "retry-after": "0" }), 0);
+      assert.strictEqual(r.source, "retry-after");
+      assert.strictEqual(r.delayMs, 0);
+
+      r = computeRetryDelayMs(makeErr("rate", 429, {
+        "retry-after": "Wed, 21 Oct 2015 07:28:00 GMT",
+      }), 0);
+      assert.strictEqual(r.source, "retry-after (HTTP-date)");
+      assert.strictEqual(r.delayMs, 0);
+
+      r = computeRetryDelayMs(makeErr("rate", 429, {
+        "x-ratelimit-remaining": "0",
+        "x-ratelimit-reset": "unknown",
+      }), 0);
+      assert.notStrictEqual(r.source, "x-ratelimit-reset");
+      assert.ok(Number.isFinite(r.delayMs), "unusable reset must not produce NaN delay");
+      assert.strictEqual(r.source, "exponential-backoff");
+
+      r = computeRetryDelayMs(makeErr("rate", 429, { "retry-after": "-1" }), 0);
+      assert.notStrictEqual(r.source, "retry-after (HTTP-date)");
+      assert.strictEqual(r.source, "exponential-backoff");
+
+      r = computeRetryDelayMs(makeErr("rate", 429, { "retry-after": "0x10" }), 0);
+      assert.notStrictEqual(r.delayMs, 16000, "hex retry-after is not a seconds hint");
+      assert.strictEqual(r.source, "exponential-backoff");
+
+      r = computeRetryDelayMs(makeErr("rate", 429, {
+        "retry-after": "Sunday, 06-Nov-94 08:49:37 GMT",
+      }), 0);
+      assert.strictEqual(r.source, "retry-after (HTTP-date)");
+      assert.strictEqual(r.delayMs, 0);
+
+      r = computeRetryDelayMs(makeErr("rate", 429, {
+        "retry-after": "Sun Nov  6 08:49:37 1994",
+      }), 0);
+      assert.strictEqual(r.source, "retry-after (HTTP-date)");
+      assert.strictEqual(r.delayMs, 0);
+
+      const future = new Date(Date.now() + 8000);
+      const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+      const rfc850Days = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+      const asctimeDays = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+      const pad = (n) => String(n).padStart(2, "0");
+      const rfc850 = `${rfc850Days[future.getUTCDay()]}, ${pad(future.getUTCDate())}-${months[future.getUTCMonth()]}-${String(future.getUTCFullYear()).slice(-2)} ${pad(future.getUTCHours())}:${pad(future.getUTCMinutes())}:${pad(future.getUTCSeconds())} GMT`;
+      r = computeRetryDelayMs(makeErr("rate", 429, { "retry-after": rfc850 }), 0);
+      assert.strictEqual(r.source, "retry-after (HTTP-date)");
+      assert.ok(r.delayMs > 0 && r.delayMs <= 8000, "future RFC 850 retry-after stays inside the 8s window");
+
+      const asctime = `${asctimeDays[future.getUTCDay()]} ${months[future.getUTCMonth()]} ${String(future.getUTCDate()).padStart(2, " ")} ${pad(future.getUTCHours())}:${pad(future.getUTCMinutes())}:${pad(future.getUTCSeconds())} ${future.getUTCFullYear()}`;
+      r = computeRetryDelayMs(makeErr("rate", 429, { "retry-after": asctime }), 0);
+      assert.strictEqual(r.source, "retry-after (HTTP-date)");
+      assert.ok(r.delayMs > 0 && r.delayMs <= 8000, "future asctime retry-after is interpreted as GMT");
+
+      r = computeRetryDelayMs(makeErr("rate", 429, {
+        "x-ratelimit-remaining": "0",
+        "x-ratelimit-reset": "Infinity",
+      }), 0);
+      assert.strictEqual(r.source, "exponential-backoff");
+      assert.ok(Number.isFinite(r.delayMs), "Infinity reset must not produce NaN delay");
+
+      r = computeRetryDelayMs(makeErr("rate", 429, {
+        "x-ratelimit-remaining": "0",
+        "x-ratelimit-reset": "9".repeat(400),
+      }), 0);
+      assert.strictEqual(r.source, "exponential-backoff");
+      assert.ok(Number.isFinite(r.delayMs), "overflowing reset must not produce NaN delay");
+
+      for (const badReset of ["0x10", "-1", ""]) {
+        r = computeRetryDelayMs(makeErr("rate", 429, {
+          "x-ratelimit-remaining": "0",
+          "x-ratelimit-reset": badReset,
+        }), 0);
+        assert.strictEqual(r.source, "exponential-backoff", `unusable reset ${JSON.stringify(badReset)} must fall through`);
+        assert.ok(Number.isFinite(r.delayMs), "unusable reset must not produce NaN delay");
+      }
+
+      r = computeRetryDelayMs(makeErr("rate", 429, {
+        "x-ratelimit-remaining": "0x0",
+        "x-ratelimit-reset": String(Math.floor(Date.now() / 1000) + 10),
+      }), 0);
+      assert.strictEqual(r.source, "exponential-backoff", "hex remaining is not a primary-limit hint");
+
+      for (const bad of ["junk 1", "-1 GMT", "Oct 21 2015", "2015-10-21T07:28:00Z", "", "NaN", "Infinity", "9".repeat(400)]) {
+        r = computeRetryDelayMs(makeErr("rate", 429, { "retry-after": bad }), 0);
+        assert.strictEqual(r.source, "exponential-backoff", `unusable retry-after ${JSON.stringify(bad.slice(0, 24))} must fall through`);
+        assert.ok(r.delayMs >= 60000, "invalid retry-after must not retry immediately");
+        assert.ok(Number.isFinite(r.delayMs), "invalid retry-after must not produce NaN delay");
+      }
+    } finally {
+      Math.random = origRandom;
+    }
   } finally {
     if (realCap === undefined) delete process.env.OCR_RETRY_MAX_DELAY;
     else process.env.OCR_RETRY_MAX_DELAY = realCap;
