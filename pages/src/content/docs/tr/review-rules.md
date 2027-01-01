@@ -283,6 +283,7 @@ Yerleşik gizli dosya yolları incelenmez ([`internal/config/allowlist/default_s
 | `**/*.erb`                                      | `erb.md` — ERB şablonları (SSTI / XSS / kaçışlama / boşluk ve çıktı yapısı). |
 | `**/*.ets`                                      | `arkts.md` — ArkTS / HarmonyOS.                                                                       |
 | `**/*.astro`                                    | `astro.md` — Astro bileşenleri ve adaları.                                                            |
+| `**/*.vue`                                      | `vue.md` — Vue Tek Dosya Bileşenleri.                                                                 |
 | `**/*.{ts,js,tsx,jsx,mjs,cjs,mts,cts}`          | `ts_js_tsx_jsx.md`                                                                                    |
 | `**/*.{kt,kts}`                                 | `kotlin.md`                                                                                           |
 | `**/*.scala`                                    | `scala.md` |

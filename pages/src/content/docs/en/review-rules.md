@@ -300,6 +300,7 @@ For example, `vendor/pkg/x.go` is skipped as `provider_directory`. `api/vendor/p
 | `**/*.erb`                                      | `erb.md` — ERB templates (SSTI / XSS / escaping / whitespace and output structure). |
 | `**/*.ets`                                      | `arkts.md` — ArkTS / HarmonyOS.                                                                       |
 | `**/*.astro`                                    | `astro.md` — Astro components and islands.                                                            |
+| `**/*.vue`                                      | `vue.md` — Vue Single-File Components.                                                                |
 | `**/*.{ts,js,tsx,jsx,mjs,cjs,mts,cts}`          | `ts_js_tsx_jsx.md`                                                                                    |
 | `**/*.{kt,kts}`                                 | `kotlin.md`                                                                                           |
 | `**/*.scala`                                    | `scala.md` |

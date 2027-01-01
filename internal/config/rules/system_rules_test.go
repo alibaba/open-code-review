@@ -110,6 +110,9 @@ func TestResolve_DefaultRules(t *testing.T) {
 		{"config/app.yaml", "yaml-key"},
 		{"deploy/values.yml", "yaml-key"},
 		{"src/pages/index.astro", "client:*"},
+		{"src/components/UserCard.vue", "Reactivity Loss"},
+		{"pages/checkout/Summary.vue", "Reactivity Loss"},
+		{"SRC/APP.VUE", "Reactivity Loss"},
 		{"src/components/app.tsx", "React"},
 		{"lib/utils.ts", "TypeScript"},
 		{"scripts/config.mjs", "TypeScript"},
@@ -1115,6 +1118,53 @@ func TestResolveDetail_SystemPrismaPatternMatch(t *testing.T) {
 			}
 			if !strings.Contains(detail.Rule, "Prisma Schema Review Principles") {
 				t.Errorf("expected Prisma rule, got %q", truncate(detail.Rule, 80))
+			}
+		})
+	}
+}
+
+func TestResolveDetail_SystemVuePatternMatch(t *testing.T) {
+	setTestHome(t, t.TempDir())
+	resolver, _, err := NewResolver(t.TempDir(), "", ResolverOptions{})
+	if err != nil {
+		t.Fatalf("NewResolver: %v", err)
+	}
+	dr := resolver.(DetailResolver)
+
+	for _, path := range []string{
+		"src/components/UserCard.vue",
+		"pages/checkout/Summary.vue",
+		"SRC/APP.VUE",
+	} {
+		t.Run(path, func(t *testing.T) {
+			if !allowedext.IsAllowedExt(filepath.Ext(path)) || allowedext.IsExcludedPath(path) {
+				t.Fatalf("Vue file %q must remain reviewable", path)
+			}
+			detail := dr.ResolveDetail(path)
+			if detail.Source != "system" {
+				t.Errorf("expected source 'system', got %q", detail.Source)
+			}
+			if detail.Pattern != "**/*.vue" {
+				t.Errorf("expected pattern '**/*.vue', got %q", detail.Pattern)
+			}
+			for _, required := range []string{
+				"eslint-plugin-vue",
+				"vue-tsc",
+				"Reactivity Loss",
+				"toRefs",
+				"Prop Mutation and One-Way Data Flow",
+				"Watchers and Computed",
+				"v-if` and `v-for`",
+				"v-html",
+				"javascript:",
+				"<component :is>",
+				"onUnmounted",
+				"<Suspense>",
+				"SSR Hydration Mismatches",
+			} {
+				if !strings.Contains(detail.Rule, required) {
+					t.Errorf("expected Vue rule to contain %q", required)
+				}
 			}
 		})
 	}

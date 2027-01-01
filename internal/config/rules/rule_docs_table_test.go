@@ -18,7 +18,7 @@ import (
 // under pages/src/content/docs. The pattern table on that page is the published
 // form of system_rules.json: it tells a user which built-in rule document a
 // file resolves to, so every locale has to carry the same rows.
-var reviewRulesLocales = []string{"en", "zh", "ja", "ko", "ru"}
+var reviewRulesLocales = []string{"en", "zh", "ja", "ko", "ru", "id", "pt", "tr"}
 
 // reviewRulesTableRow matches a mapping-table row of that page and captures the
 // glob column and the rule-doc column. The fallback row spells its glob column
