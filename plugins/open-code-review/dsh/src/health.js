@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 alibaba/open-code-review Contributors
 
-import { describeError } from './describe.js'
+import { describeError, tailChars } from './describe.js'
 
 /**
  * @typedef {object} OcrHealth
@@ -143,5 +143,6 @@ export async function probeOcr(options) {
 /** @param {string} text */
 function tail(text) {
   const trimmed = text.trim()
-  return trimmed.length <= DIAGNOSTIC_TAIL_CHARS ? trimmed : `...${trimmed.slice(-DIAGNOSTIC_TAIL_CHARS)}`
+  const kept = tailChars(trimmed, DIAGNOSTIC_TAIL_CHARS)
+  return kept.length < trimmed.length ? `...${kept}` : kept
 }

@@ -2,7 +2,7 @@
 // Copyright 2026 alibaba/open-code-review Contributors
 
 import { parseArgs } from 'node:util'
-import { describeError } from './describe.js'
+import { describeError, tailChars } from './describe.js'
 
 /** @typedef {{commit?: string, from?: string, to?: string, preview?: boolean, background?: string, backgroundFile?: string, analysis?: boolean, exclude?: string}} ReviewOptions */
 
@@ -141,7 +141,7 @@ export async function review(ctx, agent, signal, input, timeoutMs = 30 * 60_000)
       run.throwIfAborted()
       const output = child.collected.stdout?.readFrom(0)
       if (output?.lossy) throw new Error('OCR report exceeded 8 MiB.')
-      const stderr = child.collected.stderr?.readFrom(0).text.trim().slice(-500)
+      const stderr = tailChars(child.collected.stderr?.readFrom(0).text, 500)
       if (!output?.text.trim()) throw new Error(stderr || 'OCR returned no report.')
       const result = readReport(output.text, !!options.preview)
       if (outcome.exitCode !== 0) {

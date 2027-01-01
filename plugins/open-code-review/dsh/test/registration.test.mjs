@@ -213,6 +213,30 @@ test('invalid or absent reports fail visibly', async () => {
   }
 })
 
+test('keeps a truncated stderr tail on a UTF-16 boundary', async () => {
+  const rocket = '\uD83D\uDE80'
+  const result = await reviewSession({ stdout: '', stderr: rocket + 'x'.repeat(499) }).tool({})
+  assert.equal(result.status, 'error')
+  assert.equal(result.detail.startsWith('\uDE80'), false, 'truncation must not keep an isolated low surrogate')
+  assert.equal(result.detail.startsWith('x'), true)
+  assert.equal(result.detail.length, 499)
+})
+
+test('keeps a surrogate pair when the stderr cut lands on the high half', async () => {
+  const rocket = '\uD83D\uDE80'
+  const result = await reviewSession({ stdout: '', stderr: 'x' + rocket + 'y'.repeat(498) }).tool({})
+  assert.equal(result.status, 'error')
+  assert.equal(result.detail.startsWith(rocket), true, 'a cut on a high surrogate must keep the pair')
+  assert.equal(result.detail.length, 500)
+})
+
+test('keeps a short stderr diagnostic that already contains a surrogate pair', async () => {
+  const rocket = '\uD83D\uDE80'
+  const result = await reviewSession({ stdout: '', stderr: `failed ${rocket}` }).tool({})
+  assert.equal(result.status, 'error')
+  assert.equal(result.detail.includes(rocket), true)
+})
+
 test('rejects a truncated report even if the retained tail parses', async () => {
   const session = reviewSession({ stdout: '{"status":"success","comments":[]}', lossy: true })
   assert.match((await session.tool({})).detail, /exceeded/)
