@@ -22,9 +22,26 @@ const {
   compareReadmeStructures,
   counterpartPaths,
   findMissingTranslations,
+  emitWarning,
+  markdownCodeSpan,
+  writeStepSummary,
   getChangedFiles,
   splitList,
+  runDocsCheck,
 } = require(path.join(__dirname, "check-translation-sync.js"));
+
+// Run fn with console.log captured; returns the logged lines.
+function captureLog(fn) {
+  const lines = [];
+  const orig = console.log;
+  console.log = (...args) => lines.push(args.join(" "));
+  try {
+    fn();
+  } finally {
+    console.log = orig;
+  }
+  return lines;
+}
 
 // A minimal but realistic README skeleton: an intro H1, three `##` sections,
 // one of them with a `###` subheading, plus a fenced bash block whose `#`
@@ -252,7 +269,7 @@ function testGetChangedFilesFromGitDiff() {
   const calls = [];
   const fakeExec = (cmd, args) => {
     calls.push({ cmd, args });
-    return "pages/src/content/docs/en/faq.md\ninternal/x.go\n";
+    return "pages/src/content/docs/en/faq.md\0internal/x.go\0";
   };
   const env = { OCR_BASE_SHA: "base", OCR_HEAD_SHA: "head" };
   const out = getChangedFiles(env, fakeExec);
@@ -261,7 +278,84 @@ function testGetChangedFilesFromGitDiff() {
     "internal/x.go",
   ]);
   assert.strictEqual(calls[0].cmd, "git");
-  assert.deepStrictEqual(calls[0].args, ["diff", "--name-only", "base...head"]);
+  assert.deepStrictEqual(calls[0].args, ["diff", "--name-only", "-z", "base...head"]);
+}
+
+function testGetChangedFilesPreservesCommasAndNonAsciiPaths() {
+  // `git diff --name-only -z` emits raw NUL-terminated paths: commas are part
+  // of the filename and non-ASCII paths are not C-quoted.
+  const enFiles = [
+    "pages/src/content/docs/en/guide,intro.md",
+    "pages/src/content/docs/en/with space.md",
+    "pages/src/content/docs/en/\u914d\u7f6e.md",
+  ];
+  const fakeExec = () => enFiles.join("\0") + "\0";
+  const env = { OCR_BASE_SHA: "base", OCR_HEAD_SHA: "head" };
+  const changed = getChangedFiles(env, fakeExec);
+  assert.deepStrictEqual(changed, enFiles);
+
+  const warnedEn = Array.from(
+    new Set(findMissingTranslations(changed).map((w) => w.enPath))
+  ).sort();
+  assert.deepStrictEqual(warnedEn, enFiles.slice().sort());
+}
+
+function testGetChangedFilesRealGitEndToEnd() {
+  const { execFileSync } = require("child_process");
+  const fs = require("fs");
+  const os = require("os");
+  const repoDir = fs.mkdtempSync(path.join(os.tmpdir(), "ocr-trans-sync-"));
+  const git = (...args) =>
+    execFileSync(
+      "git",
+      [
+        "-c", "user.name=ocr-test",
+        "-c", "user.email=ocr-test@example.com",
+        "-c", "commit.gpgsign=false",
+        "-c", "core.autocrlf=false",
+        ...args,
+      ],
+      { cwd: repoDir, stdio: ["ignore", "pipe", "ignore"] }
+    );
+  try {
+    git("init", "-q");
+    const enDir = path.join(repoDir, "pages", "src", "content", "docs", "en");
+    fs.mkdirSync(enDir, { recursive: true });
+    fs.writeFileSync(path.join(enDir, "normal.md"), "v1\n");
+    git("add", ".");
+    git("commit", "-qm", "base");
+    const base = git("rev-parse", "HEAD").toString("utf8").trim();
+
+    fs.writeFileSync(path.join(enDir, "normal.md"), "v2\n");
+    fs.writeFileSync(path.join(enDir, "guide,intro.md"), "comma\n");
+    fs.writeFileSync(path.join(enDir, "\u914d\u7f6e.md"), "non-ascii\n");
+    git("add", ".");
+    git("commit", "-qm", "head");
+    const head = git("rev-parse", "HEAD").toString("utf8").trim();
+
+    // Keep process.cwd() untouched by running the real git command inside the
+    // throwaway repo via getChangedFiles's injectable exec.
+    const repoExec = (cmd, args, opts) =>
+      execFileSync(cmd, args, Object.assign({}, opts, { cwd: repoDir }));
+
+    const changed = getChangedFiles(
+      { OCR_BASE_SHA: base, OCR_HEAD_SHA: head },
+      repoExec
+    );
+    const expectedEn = [
+      "pages/src/content/docs/en/guide,intro.md",
+      "pages/src/content/docs/en/normal.md",
+      "pages/src/content/docs/en/\u914d\u7f6e.md",
+    ];
+    assert.deepStrictEqual(changed.slice().sort(), expectedEn.slice().sort());
+
+    const warnedEn = Array.from(
+      new Set(findMissingTranslations(changed).map((w) => w.enPath))
+    ).sort();
+    assert.deepStrictEqual(warnedEn, expectedEn.slice().sort());
+  } finally {
+    fs.rmSync(repoDir, { recursive: true, force: true });
+  }
 }
 
 function testGetChangedFilesGitFailureIsNonFatal() {
@@ -287,6 +381,133 @@ function testSplitList() {
   assert.deepStrictEqual(splitList("a\nb,c\n\n  d  "), ["a", "b", "c", "d"]);
 }
 
+// --- annotation escaping + literal paths ------------------------------------
+
+function testEmitWarningEscapesPropertyAndData() {
+  const lines = captureLog(() =>
+    emitWarning(
+      "pages/src/content/docs/en/guide,intro.md",
+      "100% sure: a,b\r\nnext line"
+    )
+  );
+  assert.strictEqual(lines.length, 1);
+  // Comma and colon in the file property are escaped so the runner does not
+  // truncate `file` at the comma; the message keeps its commas/colons but
+  // escapes %, CR, and LF.
+  assert.strictEqual(
+    lines[0],
+    "::warning file=pages/src/content/docs/en/guide%2Cintro.md::" +
+      "100%25 sure: a,b%0D%0Anext line"
+  );
+}
+
+function testDocsCheckEmittedOutputEscapesCommaAndNewlineFilenames() {
+  // Through the full docs check: git paths with a comma and with an embedded
+  // newline must each produce one single-line warning per locale, with the
+  // comma escaped in `file` and the newline escaped everywhere it appears.
+  const enFiles = [
+    "pages/src/content/docs/en/guide,intro.md",
+    "pages/src/content/docs/en/line\nbreak.md",
+  ];
+  const fakeExec = () => enFiles.join("\0") + "\0";
+  const lines = captureLog(() =>
+    runDocsCheck({
+      env: { OCR_BASE_SHA: "base", OCR_HEAD_SHA: "head" },
+      exec: fakeExec,
+    })
+  );
+  const warnings = lines.filter((l) => l.startsWith("::warning "));
+  assert.strictEqual(warnings.length, 14); // 2 docs x 7 locales
+  for (const line of warnings) {
+    assert.ok(!line.includes("\n") && !line.includes("\r"), line);
+  }
+  const commaWarnings = warnings.filter((l) => l.includes("guide%2Cintro.md"));
+  assert.strictEqual(commaWarnings.length, 7);
+  assert.ok(
+    commaWarnings.every((l) =>
+      l.startsWith(
+        "::warning file=pages/src/content/docs/en/guide%2Cintro.md::"
+      )
+    )
+  );
+  const newlineWarnings = warnings.filter((l) => l.includes("line%0Abreak.md"));
+  assert.strictEqual(newlineWarnings.length, 7);
+  assert.ok(
+    newlineWarnings.every((l) =>
+      l.startsWith(
+        "::warning file=pages/src/content/docs/en/line%0Abreak.md::"
+      )
+    )
+  );
+}
+
+function testFindMissingTranslationsKeepsBackslashesLiteral() {
+  // On Unix `zh/c\d.md` is a file named `c\d.md` inside zh/, not the
+  // counterpart of `en/c/d.md`; it must not suppress the zh warning.
+  const warnings = findMissingTranslations([
+    "pages/src/content/docs/en/c/d.md",
+    "pages/src/content/docs/zh/c\\d.md",
+  ]);
+  assert.strictEqual(warnings.length, 7);
+  assert.ok(warnings.some((w) => w.locale === "zh"));
+}
+
+function testExplicitOverrideNormalizesWindowsSeparators() {
+  const env = {
+    OCR_CHANGED_FILES: "pages\\src\\content\\docs\\en\\x.md",
+  };
+  assert.deepStrictEqual(getChangedFiles(env), [
+    "pages/src/content/docs/en/x.md",
+  ]);
+}
+
+function testWriteStepSummaryRendersCrLfAndBackticks() {
+  const fs = require("fs");
+  const os = require("os");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ocr-summary-"));
+  const summaryFile = path.join(dir, "summary.md");
+  try {
+    writeStepSummary({ GITHUB_STEP_SUMMARY: summaryFile }, [
+      {
+        enPath: "pages/src/content/docs/en/a\n\nb.md",
+        locale: "zh",
+        counterpart: "pages/src/content/docs/zh/a\n\nb.md",
+      },
+      {
+        enPath: "pages/src/content/docs/en/`tick`.md",
+        locale: "zh",
+        counterpart: "pages/src/content/docs/zh/`tick`.md",
+      },
+      {
+        enPath: "pages/src/content/docs/en/c\r.md",
+        locale: "ja",
+        counterpart: "pages/src/content/docs/ja/c\r.md",
+      },
+    ]);
+    const content = fs.readFileSync(summaryFile, "utf8");
+    const items = content.split("\n").filter((l) => l.startsWith("- "));
+    assert.strictEqual(items.length, 3);
+    // CR/LF shown visibly, so each warning stays a single list item.
+    assert.ok(items[0].includes("`pages/src/content/docs/en/a\\n\\nb.md`"));
+    assert.ok(items[2].includes("`pages/src/content/docs/en/c\\r.md`"));
+    // Embedded backticks get a longer fence instead of closing the code
+    // span early; padding is added only when the path itself starts or
+    // ends with a backtick.
+    assert.ok(items[1].includes("``pages/src/content/docs/en/`tick`.md``"));
+    assert.strictEqual(markdownCodeSpan("a``b"), "```a``b```");
+    assert.strictEqual(markdownCodeSpan("`a`"), "`` `a` ``");
+    // CommonMark strips one space from each end when the content both
+    // starts and ends with a space, so space-edged paths are padded too;
+    // an all-space path is left alone (no stripping happens for it).
+    assert.strictEqual(markdownCodeSpan(" foo "), "`  foo  `");
+    assert.strictEqual(markdownCodeSpan(" foo"), "`  foo `");
+    assert.strictEqual(markdownCodeSpan("foo "), "` foo  `");
+    assert.strictEqual(markdownCodeSpan(" "), "` `");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 function main() {
   testExtractHeadingsSkipsCodeFences();
   testExtractHeadingsTildeFenceAndTrailingHashes();
@@ -302,10 +523,17 @@ function main() {
   testEnWithOnlyOneCounterpartWarnsForTheOther();
   testNonDocsAndNonEnChangesIgnored();
   testGetChangedFilesFromExplicitEnv();
+  testGetChangedFilesRealGitEndToEnd();
+  testGetChangedFilesPreservesCommasAndNonAsciiPaths();
   testGetChangedFilesFromGitDiff();
   testGetChangedFilesGitFailureIsNonFatal();
   testGetChangedFilesEmptyWhenNoInputs();
   testSplitList();
+  testEmitWarningEscapesPropertyAndData();
+  testDocsCheckEmittedOutputEscapesCommaAndNewlineFilenames();
+  testFindMissingTranslationsKeepsBackslashesLiteral();
+  testExplicitOverrideNormalizesWindowsSeparators();
+  testWriteStepSummaryRendersCrLfAndBackticks();
   console.log("All check-translation-sync tests passed.");
 }
 
