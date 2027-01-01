@@ -594,10 +594,10 @@ func TestScanPathScopeResumeRoundTrip(t *testing.T) {
 	if !state.HasScanPathScope {
 		t.Fatal("HasScanPathScope = false, want true")
 	}
-	if err := state.ValidateScanOptions([]string{"cmd/opencodereview", "internal/scan"}); err != nil {
+	if err := state.ValidateScanOptions([]string{"cmd/opencodereview", "internal/scan"}, ""); err != nil {
 		t.Fatalf("ValidateScanOptions: %v", err)
 	}
-	if err := state.ValidateScanOptions(nil); err == nil {
+	if err := state.ValidateScanOptions(nil, ""); err == nil {
 		t.Fatal("expected whole-repo resume scope mismatch")
 	}
 }
@@ -615,10 +615,36 @@ func TestWholeRepoScanPathScopeResumeRoundTrip(t *testing.T) {
 	if !state.HasScanPathScope {
 		t.Fatal("HasScanPathScope = false, want true")
 	}
-	if err := state.ValidateScanOptions(nil); err != nil {
+	if err := state.ValidateScanOptions(nil, ""); err != nil {
 		t.Fatalf("ValidateScanOptions whole repo: %v", err)
 	}
-	if err := state.ValidateScanOptions([]string{"internal/scan"}); err == nil {
+	if err := state.ValidateScanOptions([]string{"internal/scan"}, ""); err == nil {
 		t.Fatal("expected scoped resume mismatch")
+	}
+}
+
+func TestScanDirResumeRoundTrip(t *testing.T) {
+	repoDir := t.TempDir()
+	sh := New(repoDir, "main", "test-model", SessionOptions{
+		ReviewMode: ReviewModeFullScan,
+		ScanDir:    "pkg-a",
+	})
+	sh.RecordReviewItemDone("pkg-a/shared.go", "pkg-a/shared.go", "pkg-a/shared.go", "fp-shared", nil)
+	if err := sh.Finalize(); err != nil {
+		t.Fatalf("Finalize: %v", err)
+	}
+
+	state, err := LoadResumeState(repoDir, sh.SessionID)
+	if err != nil {
+		t.Fatalf("LoadResumeState: %v", err)
+	}
+	if !state.HasScanDir || state.ScanDir != "pkg-a" {
+		t.Fatalf("ScanDir = %q (has=%v), want pkg-a", state.ScanDir, state.HasScanDir)
+	}
+	if err := state.ValidateScanOptions(nil, "pkg-a"); err != nil {
+		t.Fatalf("same subdir: %v", err)
+	}
+	if err := state.ValidateScanOptions(nil, "pkg-b"); err == nil {
+		t.Fatal("expected scan directory mismatch for another subdirectory")
 	}
 }

@@ -151,6 +151,8 @@ func executeScanContext(ctx context.Context, opts scanOptions) (retErr error) {
 		return err
 	}
 	applyCLIExcludes(cc, splitPaths(opts.excludes))
+	sessionRepoDir := resolveScanSessionRepoDir(cc.RepoDir, cc.IsGitRepo)
+	scanDir := scanDirRelativeToTop(cc.RepoDir)
 
 	scanTpl, err := loadScanTemplate(opts.maxTools, opts.batch)
 	if err != nil {
@@ -174,7 +176,7 @@ func executeScanContext(ctx context.Context, opts scanOptions) (retErr error) {
 
 	}
 
-	resumeState, err := loadScanResumeState(cc.RepoDir, opts, scanPaths)
+	resumeState, err := loadScanResumeState(sessionRepoDir, opts, scanPaths, scanDir)
 	if err != nil {
 		return err
 	}
@@ -214,6 +216,8 @@ func executeScanContext(ctx context.Context, opts scanOptions) (retErr error) {
 
 	ag := scan.NewAgentWithContext(ctx, scan.Args{
 		RepoDir:               cc.RepoDir,
+		SessionRepoDir:        sessionRepoDir,
+		ScanDir:               scanDir,
 		Paths:                 scanPaths,
 		Template:              *scanTpl,
 		SystemRule:            cc.Resolver,
@@ -237,7 +241,7 @@ func executeScanContext(ctx context.Context, opts scanOptions) (retErr error) {
 		Resume:                resumeState,
 	})
 
-	closeRaw := bindRawWriter(rt.RawHolder, cc.RepoDir, ag.Session())
+	closeRaw := bindRawWriter(rt.RawHolder, sessionRepoDir, ag.Session())
 	defer closeRaw()
 
 	q := newQuietHandle(opts.outputFormat, opts.audience)
@@ -267,7 +271,7 @@ func executeScanContext(ctx context.Context, opts scanOptions) (retErr error) {
 	return emitRunResult(ctx, ag, comments, startTime, opts.outputFormat, opts.audience, q, llmIdentity, out, nil)
 }
 
-func loadScanResumeState(repoDir string, opts scanOptions, scanPaths []string) (*session.ResumeState, error) {
+func loadScanResumeState(repoDir string, opts scanOptions, scanPaths []string, scanDir string) (*session.ResumeState, error) {
 	if opts.resume == "" {
 		return nil, nil
 	}
@@ -275,7 +279,7 @@ func loadScanResumeState(repoDir string, opts scanOptions, scanPaths []string) (
 	if err != nil {
 		return nil, fmt.Errorf("load resume session: %w (run 'ocr session list' to see available sessions)", err)
 	}
-	if err := state.ValidateScanOptions(scanPaths); err != nil {
+	if err := state.ValidateScanOptions(scanPaths, scanDir); err != nil {
 		return nil, fmt.Errorf("%w (run 'ocr session list' to see available sessions)", err)
 	}
 	if state.CompletedCount() == 0 {

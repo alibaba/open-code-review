@@ -52,6 +52,7 @@ type SessionHistory struct {
 	DiffTo       string
 	DiffCommit   string
 	ScanPaths    []string
+	ScanDir      string
 	ResumedFrom  string
 	StartTime    time.Time
 	EndTime      time.Time
@@ -144,6 +145,7 @@ type SessionOptions struct {
 	DiffTo          string
 	DiffCommit      string
 	ScanPaths       []string
+	ScanDir         string
 	ResumedFrom     string
 	LLMSource       string
 
@@ -187,6 +189,7 @@ func newHistory(sessionID, repoDir, gitBranch, model string, opts SessionOptions
 		DiffTo:       opts.DiffTo,
 		DiffCommit:   opts.DiffCommit,
 		ScanPaths:    append([]string(nil), opts.ScanPaths...),
+		ScanDir:      opts.ScanDir,
 		ResumedFrom:  opts.ResumedFrom,
 		StartTime:    time.Now(),
 		FileSessions: make(map[string]*FileSession),

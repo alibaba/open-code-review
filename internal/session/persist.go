@@ -37,6 +37,7 @@ type jsonlWriter struct {
 	diffTo          string
 	diffCommit      string
 	scanPaths       []string
+	scanDir         string
 	resumedFrom     string
 	analysisEnabled bool
 	file            *os.File
@@ -58,6 +59,7 @@ func newJSONLWriter(sessionID, repoDir, gitBranch, model string, opts SessionOpt
 		diffTo:          opts.DiffTo,
 		diffCommit:      opts.DiffCommit,
 		scanPaths:       append([]string(nil), opts.ScanPaths...),
+		scanDir:         opts.ScanDir,
 		resumedFrom:     opts.ResumedFrom,
 		analysisEnabled: opts.AnalysisEnabled,
 	}
@@ -197,6 +199,7 @@ func (jw *jsonlWriter) WriteSessionStart(startTime time.Time) string {
 	}
 	if jw.reviewMode == ReviewModeFullScan {
 		rec["scanPaths"] = append([]string{}, jw.scanPaths...)
+		rec["scanDir"] = jw.scanDir
 	}
 	if jw.resumedFrom != "" {
 		rec["resumedFrom"] = jw.resumedFrom

@@ -35,7 +35,7 @@ func TestLoadScanResumeState_WithSession(t *testing.T) {
 		repoDir := t.TempDir()
 		id := writeScanResumeSession(t, repoDir, "a.go", "b.go")
 
-		state, err := loadScanResumeState(repoDir, scanOptions{resume: id}, nil)
+		state, err := loadScanResumeState(repoDir, scanOptions{resume: id}, nil, "")
 		if err != nil {
 			t.Fatalf("loadScanResumeState: %v", err)
 		}
@@ -50,7 +50,7 @@ func TestLoadScanResumeState_WithSession(t *testing.T) {
 		// Persist a range-mode session, then try to resume it as a scan.
 		id := writeRangeResumeSession(t, repoDir, "a.go")
 
-		_, err := loadScanResumeState(repoDir, scanOptions{resume: id}, nil)
+		_, err := loadScanResumeState(repoDir, scanOptions{resume: id}, nil, "")
 		if err == nil {
 			t.Fatal("expected error resuming a non-scan session")
 		}
@@ -61,7 +61,7 @@ func TestLoadScanResumeState_WithSession(t *testing.T) {
 		repoDir := t.TempDir()
 		id := writeScanResumeSession(t, repoDir) // no items recorded
 
-		_, err := loadScanResumeState(repoDir, scanOptions{resume: id}, nil)
+		_, err := loadScanResumeState(repoDir, scanOptions{resume: id}, nil, "")
 		if err == nil || !strings.Contains(err.Error(), "no completed scan items") {
 			t.Fatalf("got %v, want no-completed-items error", err)
 		}
