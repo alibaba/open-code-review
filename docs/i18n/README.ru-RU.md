@@ -250,4 +250,4 @@ ocr delegate rule src/main.go src/handler.go
 
 ## Лицензия
 
-[Apache-2.0](../../LICENSE) — Copyright 2026 Alibaba
+[Apache-2.0](../../LICENSE) — Copyright 2027 Alibaba

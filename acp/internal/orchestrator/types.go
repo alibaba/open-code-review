@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright 2026 alibaba/open-code-review Contributors
+// Copyright 2027 alibaba/open-code-review Contributors
 
 // Package orchestrator executes the external OCR CLI without exposing process
 // lifecycle details to the ACP protocol adapter.

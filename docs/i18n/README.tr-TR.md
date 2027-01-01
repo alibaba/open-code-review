@@ -250,4 +250,4 @@ Bu proje katkı veren herkes sayesinde var. Geliştirme ortamını kurmak, kodla
 
 ## Lisans
 
-[Apache-2.0](../../LICENSE) — Telif hakkı 2026 Alibaba
+[Apache-2.0](../../LICENSE) — Telif hakkı 2027 Alibaba

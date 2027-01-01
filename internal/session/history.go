@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright 2026 alibaba/open-code-review Contributors
+// Copyright 2027 alibaba/open-code-review Contributors
 
 // Package session provides a session history mechanism for collecting conversation
 // records during code review task execution. It organizes records by file path

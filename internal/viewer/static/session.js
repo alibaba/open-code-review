@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright 2026 alibaba/open-code-review Contributors
+// Copyright 2027 alibaba/open-code-review Contributors
 
 // The token breakdown table overflows its scroll wrapper on narrow screens;
 // make that wrapper an arrow-key reachable region like the list-page tables.

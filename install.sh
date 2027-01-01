@@ -1,7 +1,7 @@
 #!/bin/sh
 
 # SPDX-License-Identifier: Apache-2.0
-# Copyright 2026 alibaba/open-code-review Contributors
+# Copyright 2027 alibaba/open-code-review Contributors
 
 # Install the ocr (Open Code Review) CLI from GitHub releases.
 #   curl -fsSL https://open-codereview.ai/install.sh | sh

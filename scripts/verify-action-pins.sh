@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 
 # SPDX-License-Identifier: Apache-2.0
-# Copyright 2026 alibaba/open-code-review Contributors
+# Copyright 2027 alibaba/open-code-review Contributors
 
 # Pin nested actions because a consumer's SHA pin cannot freeze upstream
 # tags. The same rule applies to all repository workflows.

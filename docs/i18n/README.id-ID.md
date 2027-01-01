@@ -250,4 +250,4 @@ Proyek ini hadir berkat semua orang yang telah berkontribusi. Lihat [panduan kon
 
 ## Lisensi
 
-[Apache-2.0](../../LICENSE) — Hak cipta 2026 Alibaba
+[Apache-2.0](../../LICENSE) — Hak cipta 2027 Alibaba

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 
 # SPDX-License-Identifier: Apache-2.0
-# Copyright 2026 alibaba/open-code-review Contributors
+# Copyright 2027 alibaba/open-code-review Contributors
 
 """Post an OpenCodeReview result onto a GitFlic merge request.
 

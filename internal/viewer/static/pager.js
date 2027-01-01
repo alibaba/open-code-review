@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright 2026 alibaba/open-code-review Contributors
+// Copyright 2027 alibaba/open-code-review Contributors
 
 // Shared client-side pager for the viewer's list pages. Page scripts can hand
 // it table rows or arbitrary elements; data-pagination-source markup is also
