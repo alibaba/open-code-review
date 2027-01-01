@@ -45,7 +45,7 @@ ocr config set language Russian
 Непустое значение `language` в файле имеет приоритет над `OCR_LANGUAGE`. Если язык не указан ни там, ни там, комментарии будут на английском.
 
 - GitHub Actions: задайте входной параметр `language: Japanese`.
-- GitLab CI, Bitbucket Pipelines, CodeUp CI и GitFlic CI: задайте переменную CI `OCR_LANGUAGE=Japanese`.
+- GitLab CI, Bitbucket Pipelines, CodeUp CI, GitFlic CI и Azure Pipelines: задайте переменную CI `OCR_LANGUAGE=Japanese`.
 - Gerrit: в [примере для Jenkins](https://github.com/alibaba/open-code-review/blob/main/examples/gerrit_ci/Jenkinsfile) перед проверкой выполните `ocr config set language Japanese`.
 
 ## Встроенные провайдеры

@@ -45,7 +45,7 @@ ocr config set language Korean
 저장된 `language` 값이 비어 있지 않으면 `OCR_LANGUAGE`보다 우선합니다. 둘 다 지정하지 않으면 리뷰 댓글은 영어로 작성됩니다.
 
 - GitHub Actions: Action 입력에 `language: Japanese`를 지정하세요.
-- GitLab CI, Bitbucket Pipelines, CodeUp CI, GitFlic CI: CI 변수 `OCR_LANGUAGE=Japanese`를 설정하세요.
+- GitLab CI, Bitbucket Pipelines, CodeUp CI, GitFlic CI, Azure Pipelines: CI 변수 `OCR_LANGUAGE=Japanese`를 설정하세요.
 - Gerrit: [Jenkins 예제](https://github.com/alibaba/open-code-review/blob/main/examples/gerrit_ci/Jenkinsfile)에서는 리뷰 전에 `ocr config set language Japanese`를 실행하세요.
 
 ## 내장 프로바이더 {#built-in-providers}

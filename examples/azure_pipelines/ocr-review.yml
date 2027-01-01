@@ -1,0 +1,88 @@
+# OpenCodeReview - Azure Pipelines pull request review
+#
+# Reviews each pull request with OpenCodeReview and posts the findings back
+# onto it through post_review.py.
+#
+# Azure Repos ignores `pr:` triggers in YAML. Add this pipeline to the target
+# branch as a Build validation policy instead (see README.md).
+#
+# Required pipeline variables:
+#   OCR_LLM_URL          LLM API endpoint
+#   OCR_LLM_TOKEN        LLM API key (secret)
+#   OCR_LLM_MODEL        Model name
+#
+# Optional pipeline variables:
+#   OCR_USE_ANTHROPIC    "false" for OpenAI-compatible endpoints; default "true"
+#   OCR_LANGUAGE         Language of the findings
+#   OCR_LLM_EXTRA_BODY   JSON object to add to every LLM request
+
+trigger: none
+
+jobs:
+  - job: ocr_review
+    displayName: OpenCodeReview
+    timeoutInMinutes: 30
+    # Creating the pipeline starts a manual run, which has no pull request to
+    # review. Without succeeded(), a canceled run would continue to the end.
+    condition: and(succeeded(), eq(variables['Build.Reason'], 'PullRequest'))
+    pool:
+      vmImage: ubuntu-latest
+    variables:
+      # Otherwise ocr replaces a pinned version with the latest release.
+      OCR_NO_UPDATE: "1"
+      # A config file must not outlive the job, or later runs would read it.
+      OCR_HOME: $(Agent.TempDirectory)/ocr
+
+    steps:
+      # New pipelines may fetch a single commit by default. OCR needs the history
+      # to find the merge base of the target branch and the source commit.
+      - checkout: self
+        fetchDepth: 0
+
+      - script: npm install -g @alibaba-group/open-code-review
+        displayName: Install OpenCodeReview
+
+      # ocr reads extra_body only from its config file, which it uses only if the
+      # endpoint, the key and the model are in it too. The protocol and the auth
+      # header then also come from the file, not from their variables.
+      - script: |
+          set -e
+          ocr config set llm.url "$OCR_LLM_URL"
+          ocr config set llm.auth_token_cmd 'printf %s "$OCR_LLM_TOKEN"'
+          ocr config set llm.auth_header "$OCR_LLM_AUTH_HEADER"
+          ocr config set llm.model "$OCR_LLM_MODEL"
+          ocr config set llm.use_anthropic "${OCR_USE_ANTHROPIC:-true}"
+          [ -z "$OCR_LLM_PROTOCOL" ] || ocr config set llm.protocol "$OCR_LLM_PROTOCOL"
+          ocr config set llm.extra_body "$OCR_LLM_EXTRA_BODY"
+        displayName: Configure OpenCodeReview
+        condition: and(succeeded(), ne(variables['OCR_LLM_EXTRA_BODY'], ''))
+
+      # The checkout is a merge commit. Reviewing the source commit keeps the
+      # line numbers equal to the ones shown in the pull request.
+      - script: |
+          ocr review \
+            --from "origin/${SYSTEM_PULLREQUEST_TARGETBRANCH#refs/heads/}" \
+            --to "$SYSTEM_PULLREQUEST_SOURCECOMMITID" \
+            --format json \
+            --audience agent \
+            > "$AGENT_TEMPDIRECTORY/ocr-result.json"
+        displayName: Review the pull request
+        env:
+          OCR_LLM_TOKEN: $(OCR_LLM_TOKEN)
+
+      # Holds every finding, also those that are not posted. The newer pipeline
+      # artifacts cannot be saved again under the same name when the job is rerun.
+      - task: PublishBuildArtifacts@1
+        displayName: Save the raw result
+        condition: succeededOrFailed()
+        inputs:
+          PathtoPublish: $(Agent.TempDirectory)/ocr-result.json
+          ArtifactName: ocr-result
+
+      # A failed review still writes what it found, so post it as well. The
+      # failed step above keeps the build red.
+      - script: python3 .azure-pipelines/post_review.py "$AGENT_TEMPDIRECTORY/ocr-result.json"
+        displayName: Post the findings
+        condition: succeededOrFailed()
+        env:
+          SYSTEM_ACCESSTOKEN: $(System.AccessToken)

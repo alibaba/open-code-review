@@ -235,7 +235,7 @@ Tüm belgeler **[open-codereview.ai/docs](https://open-codereview.ai/docs)** adr
 - İnceleme yürütme modları — entegrasyondan sonra modeli kimin çağıracağını seçin
   - [Varsayılan (OCR yönetiminde)](https://open-codereview.ai/docs/configuration) — incelemeyi OCR, yapılandırılmış LLM ile yürütür
   - [Görev devri modu](https://open-codereview.ai/docs/delegate) — incelemeyi kodlama ajanınız kendi LLM'iyle yürütür; OCR API anahtarı gerekmez
-- [CI/CD entegrasyonu](https://open-codereview.ai/docs/cicd) — GitHub Actions, GitLab CI, GitFlic CI ve Gerrit
+- [CI/CD entegrasyonu](https://open-codereview.ai/docs/cicd) — GitHub Actions, GitLab CI, GitFlic CI, Gerrit ve Azure Pipelines
 - [Oturum görüntüleyici](https://open-codereview.ai/docs/viewer) — tarayıcıda oturumları inceleyip yeniden oynatma; yorumları düzeltildi veya yok sayıldı olarak işaretleyip bulguları ele alırken gizleme
 - [Telemetri](https://open-codereview.ai/docs/telemetry) — gözlemlenebilirlik için OpenTelemetry entegrasyonu
 - [Sık sorulan sorular](https://open-codereview.ai/docs/faq) — yaygın sorular ve sorun giderme

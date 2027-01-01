@@ -47,7 +47,7 @@ Um `language` salvo e não vazio tem prioridade sobre `OCR_LANGUAGE`. Se nenhum 
 dois informar um idioma, os comentários da revisão saem em inglês por padrão.
 
 - GitHub Actions: defina o input da Action `language: Japanese`.
-- GitLab CI, Bitbucket Pipelines, CodeUp CI e GitFlic CI: defina a variável de CI `OCR_LANGUAGE=Japanese`.
+- GitLab CI, Bitbucket Pipelines, CodeUp CI, GitFlic CI e Azure Pipelines: defina a variável de CI `OCR_LANGUAGE=Japanese`.
 - Gerrit: no [exemplo do Jenkins](https://github.com/alibaba/open-code-review/blob/main/examples/gerrit_ci/Jenkinsfile), execute `ocr config set language Japanese` antes da revisão.
 
 ## Provedores embutidos {#built-in-providers}

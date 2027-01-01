@@ -10,5 +10,6 @@ This directory contains examples for integrating OpenCodeReview (OCR) into vario
 - **[codeup_ci/](./codeup_ci/)** - CodeUp CI integration example
 - **[gitflic_ci/](./gitflic_ci/)** - GitFlic CI integration example
 - **[gerrit_ci/](./gerrit_ci/)** - Gerrit (Jenkins / Gerrit Trigger) integration example
+- **[azure_pipelines/](./azure_pipelines/)** - Azure Pipelines integration example
 
 Each subdirectory contains its own README with detailed setup instructions.

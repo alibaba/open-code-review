@@ -235,7 +235,7 @@ Tài liệu đầy đủ có tại **[open-codereview.ai/docs](https://open-code
 - Chế độ thực thi rà soát — sau khi tích hợp, chọn LLM nào thực hiện rà soát
   - [Default (OCR-managed)](https://open-codereview.ai/docs/configuration) — OCR chạy rà soát bằng LLM đã cấu hình của nó
   - [Delegation Mode](https://open-codereview.ai/docs/delegate) — agent lập trình của bạn chạy rà soát bằng LLM của chính nó; không cần OCR API key
-- [CI/CD Integration](https://open-codereview.ai/docs/cicd) — tích hợp GitHub Actions, GitLab CI, GitFlic CI và Gerrit
+- [CI/CD Integration](https://open-codereview.ai/docs/cicd) — tích hợp GitHub Actions, GitLab CI, GitFlic CI, Gerrit và Azure Pipelines
 - [Session Viewer](https://open-codereview.ai/docs/viewer) — duyệt và phát lại các phiên rà soát trong trình duyệt, đánh dấu nhận xét là đã sửa hoặc bỏ qua và ẩn chúng trong khi bạn xử lý các phát hiện
 - [Telemetry](https://open-codereview.ai/docs/telemetry) — tích hợp OpenTelemetry cho khả năng quan sát
 - [FAQ](https://open-codereview.ai/docs/faq) — câu hỏi thường gặp và khắc phục sự cố

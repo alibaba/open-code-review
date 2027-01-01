@@ -235,7 +235,7 @@ Dokumentasi lengkap tersedia di **[open-codereview.ai/docs](https://open-coderev
 - Mode peninjauan — setelah integrasi, pilih LLM yang akan menjalankan peninjauan
   - [Bawaan (dikelola OCR)](https://open-codereview.ai/docs/configuration) — OCR menjalankan peninjauan dengan LLM yang telah dikonfigurasi di OCR
   - [Mode delegasi](https://open-codereview.ai/docs/delegate) — agen pemrograman menjalankan peninjauan dengan LLM-nya sendiri tanpa memerlukan kunci API OCR
-- [Integrasi CI/CD](https://open-codereview.ai/docs/cicd) — integrasi GitHub Actions, GitLab CI, GitFlic CI, dan Gerrit
+- [Integrasi CI/CD](https://open-codereview.ai/docs/cicd) — integrasi GitHub Actions, GitLab CI, GitFlic CI, Gerrit, dan Azure Pipelines
 - [Penampil sesi](https://open-codereview.ai/docs/viewer) — telusuri dan putar ulang sesi peninjauan di browser, tandai komentar sebagai sudah diperbaiki atau diabaikan, lalu sembunyikan komentar tersebut sambil menindaklanjuti temuan
 - [Telemetri](https://open-codereview.ai/docs/telemetry) — integrasi OpenTelemetry untuk observabilitas
 - [Pertanyaan umum](https://open-codereview.ai/docs/faq) — pertanyaan yang sering diajukan dan pemecahan masalah
