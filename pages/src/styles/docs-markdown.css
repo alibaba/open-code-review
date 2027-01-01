@@ -361,6 +361,11 @@ Copyright 2026 alibaba/open-code-review Contributors
 .docs-layout .docs-markdown { overflow-wrap: anywhere; }
 .docs-layout .docs-markdown :is(h2,h3,h4) { scroll-margin-top: 96px; }
 .docs-layout .docs-markdown table { display: block; overflow-x: auto; width: fit-content; max-width: 100%; }
+/* Wrapping anywhere lets a column shrink to a few characters once another
+   column has a long sentence, so cells break between words only and a table
+   that is still too wide scrolls sideways. */
+.docs-layout .docs-markdown :is(th, td) { overflow-wrap: normal; }
+.docs-layout .docs-markdown td:first-child code { white-space: nowrap; }
 .docs-layout .docs-markdown a code { color: inherit; }
 .docs-layout .docs-markdown :is(h2,h3,h4) code {
   background: none;
@@ -398,7 +403,6 @@ Copyright 2026 alibaba/open-code-review Contributors
   .docs-navigation section:last-child { margin-bottom: 18px; }
   .docs-layout .docs-markdown :is(h2,h3,h4) { scroll-margin-top: 120px; }
   .docs-layout .docs-markdown :is(td, th) { min-width: 96px; padding: 10px; }
-  .docs-layout .docs-markdown td:first-child code { white-space: nowrap; }
 
   #tool-overview + table :is(td, th) { min-width: 0; padding-inline: 6px; }
   #tool-overview + table :is(td, th):nth-last-child(-n+2) { white-space: nowrap; }
@@ -425,6 +429,8 @@ Copyright 2026 alibaba/open-code-review Contributors
     #tool-overview ~ h2 ~ table:has(th:nth-child(4)) :is(td, th) {
       min-width: 0;
       border: 0;
+      /* Stacked rows cannot scroll sideways, so their cells may still break anywhere. */
+      overflow-wrap: anywhere;
     }
     #tool-overview ~ h2 ~ table:has(th:nth-child(4)) tr { grid-template-columns: 2fr 1fr 1fr; }
     #tool-overview ~ h2 ~ table :is(td, th):nth-child(3):has(+ :last-child),
