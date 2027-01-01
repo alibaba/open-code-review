@@ -686,7 +686,7 @@ func (a *Agent) stopForGroupBudget(group FileGroup, groupEst int64) bool {
 		firstPath := group.Diffs[0].NewPath
 		fmt.Fprintf(stdout.Writer(), "[ocr] token budget reached (used %s + group est %s = projected %s > budget %s) — skipping group %q and remaining\n",
 			reviewplan.HumanTokens(used), reviewplan.HumanTokens(groupEst), reviewplan.HumanTokens(projected), reviewplan.HumanTokens(a.args.MaxTokensBudget), group.Label)
-		a.recordWarning("token_budget_reached", firstPath,
+		a.recordWarning(reviewtask.WarningTokenBudgetReached, firstPath,
 			fmt.Sprintf("stopped dispatch: used %d tokens + group estimate %d = projected %d exceeds budget %d", used, groupEst, projected, a.args.MaxTokensBudget))
 	}
 	// Keep the terminal state coverage-derived and leave run_failure available
@@ -1614,7 +1614,7 @@ func (a *Agent) executeGroupSubtask(ctx context.Context, g FileGroup) (bool, *su
 			// A group can finish a round over budget with no other gate noticing,
 			// so record it here too or the run would report the budget as intact.
 			if a.budgetExceeded.CompareAndSwap(false, true) {
-				a.recordWarning("token_budget_reached", g.Diffs[0].NewPath,
+				a.recordWarning(reviewtask.WarningTokenBudgetReached, g.Diffs[0].NewPath,
 					fmt.Sprintf("skipped round %d of group %q: used %d tokens exceeds budget %d", round, groupKey, a.runner.TotalTokensUsed(), a.args.MaxTokensBudget))
 			}
 			break
@@ -1694,7 +1694,7 @@ func (a *Agent) executeGroupSubtask(ctx context.Context, g FileGroup) (bool, *su
 				// it the same way the dispatch gate does, so BudgetExceeded() and the
 				// warning list agree with the item's failed(budget) classification.
 				if a.budgetExceeded.CompareAndSwap(false, true) {
-					a.recordWarning("token_budget_reached", g.Diffs[0].NewPath,
+					a.recordWarning(reviewtask.WarningTokenBudgetReached, g.Diffs[0].NewPath,
 						fmt.Sprintf("stopped group %q mid-review: used %d tokens exceeds budget %d", groupKey, a.runner.TotalTokensUsed(), a.args.MaxTokensBudget))
 				}
 			}

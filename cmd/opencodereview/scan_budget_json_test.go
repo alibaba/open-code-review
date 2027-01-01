@@ -51,6 +51,7 @@ func TestScanBudgetJSON(t *testing.T) {
 	}{
 		// The budget stop must NOT invent a typed status: it stays the
 		// ordinary warning-derived one (output.go leaves out.Status alone).
+		{name: "no dispatch", budget: 1, want: true, wantStatus: "completed_with_warnings"},
 		{name: "budget stop sets budget_exceeded", budget: 120_000, want: true, wantStatus: "completed_with_warnings"},
 		{name: "unlimited budget omits the key", budget: 0, want: false, wantStatus: "success"},
 	}
@@ -108,6 +109,9 @@ func TestScanBudgetJSON(t *testing.T) {
 			}
 			if out.Status != tc.wantStatus {
 				t.Errorf("status = %q, want %q", out.Status, tc.wantStatus)
+			}
+			if tc.want && !strings.Contains(out.Message, "review limit") {
+				t.Errorf("expected a limit warning, got %q", out.Message)
 			}
 			if out.Summary == nil {
 				t.Fatal("summary must be present")
