@@ -7,6 +7,7 @@ package rules
 import (
 	"embed"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -423,7 +424,7 @@ func loadProjectRule(repoDir string, strict bool) (*ProjectRule, error) {
 	}
 
 	path := filepath.Join(repoDir, ".opencodereview", "rule.json")
-	resolved, err := filepath.EvalSymlinks(path)
+	resolved, err := pathutil.CanonicalPath(path)
 	if err != nil {
 		if os.IsNotExist(err) {
 			if strict {
@@ -437,14 +438,21 @@ func loadProjectRule(repoDir string, strict bool) (*ProjectRule, error) {
 	}
 	if !pathutil.WithinBase(confineRoot, resolved) {
 		if strict {
-			return nil, fmt.Errorf("project rule file escapes repo dir: %s", path)
+			return nil, fmt.Errorf("project rule file escapes repo dir: %s: %w", path, pathutil.ErrOutsideBase)
 		}
 		fmt.Fprintf(os.Stderr, "[ocr] WARNING: project rule file escapes repo dir: %s\n", path)
 		return nil, nil
 	}
 
-	data, err := readRuleBytes(resolved, confineRoot, 0)
+	data, err := readRuleBytes(resolved, confineRoot)
 	if err != nil {
+		if errors.Is(err, pathutil.ErrOutsideBase) {
+			if strict {
+				return nil, fmt.Errorf("project rule file escapes repo dir: %s: %w", path, err)
+			}
+			fmt.Fprintf(os.Stderr, "[ocr] WARNING: project rule file escapes repo dir: %s\n", path)
+			return nil, nil
+		}
 		if !strict && os.IsNotExist(err) {
 			return nil, nil
 		}
@@ -628,57 +636,66 @@ func readRuleReference(rule, repoDir, confineRoot string) (string, error) {
 // and symlink resolution. When confineRoot is non-empty, the resolved path must stay
 // inside it. Returns the trimmed content on success.
 func readRuleFileSafe(path string, confineRoot string) (string, error) {
-	resolved, err := filepath.EvalSymlinks(path)
+	resolved, err := pathutil.CanonicalPath(path)
 	if err != nil {
 		return "", err
 	}
 
 	if confineRoot != "" && !pathutil.WithinBase(confineRoot, resolved) {
-		return "", fmt.Errorf("rule file path %q escapes repo dir %q", resolved, confineRoot)
+		return "", fmt.Errorf("rule file path %q escapes repo dir %q: %w", resolved, confineRoot, pathutil.ErrOutsideBase)
 	}
 
 	if !allowedRuleExts[strings.ToLower(filepath.Ext(resolved))] {
 		return "", fmt.Errorf("unsupported extension %q, only .md/.txt/.markdown allowed", filepath.Ext(resolved))
 	}
 
-	content, err := readRuleBytes(resolved, confineRoot, maxRuleFileSize)
-	return strings.TrimRight(string(content), "\n"), err
+	content, err := readRuleBytes(resolved, confineRoot)
+	if err != nil {
+		if errors.Is(err, pathutil.ErrOutsideBase) {
+			return "", fmt.Errorf("rule file path %q escapes repo dir %q: %w", resolved, confineRoot, err)
+		}
+		return "", err
+	}
+	return strings.TrimRight(string(content), "\n"), nil
 }
 
-func readRuleBytes(resolved, root string, limit int64) ([]byte, error) {
-	info, err := os.Stat(resolved)
+func readRuleBytes(resolved, root string) ([]byte, error) {
+	preInfo, err := os.Stat(resolved)
+	if err != nil {
+		return nil, err
+	}
+	if !preInfo.Mode().IsRegular() {
+		return nil, fmt.Errorf("expected a regular rule file")
+	}
+	if preInfo.Size() > maxRuleFileSize {
+		return nil, fmt.Errorf("file too large (%d bytes, max %d)", preInfo.Size(), maxRuleFileSize)
+	}
+	file, err := os.Open(resolved)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	if root != "" {
+		if err := pathutil.VerifyFileWithinBase(root, resolved, file); err != nil {
+			return nil, err
+		}
+	}
+	info, err := file.Stat()
 	if err != nil {
 		return nil, err
 	}
 	if !info.Mode().IsRegular() {
 		return nil, fmt.Errorf("expected a regular rule file")
 	}
-	if limit > 0 && info.Size() > limit {
-		return nil, fmt.Errorf("file too large (%d bytes, max %d)", info.Size(), limit)
+	if info.Size() > maxRuleFileSize {
+		return nil, fmt.Errorf("file too large (%d bytes, max %d)", info.Size(), maxRuleFileSize)
 	}
-	var file *os.File
-	if root != "" {
-		name, err := filepath.Rel(root, resolved)
-		if err != nil {
-			return nil, err
-		}
-		file, err = os.OpenInRoot(root, name)
-		if err != nil {
-			return nil, err
-		}
-	} else {
-		file, err = os.Open(resolved)
-		if err != nil {
-			return nil, err
-		}
+	content, err := io.ReadAll(io.LimitReader(file, maxRuleFileSize+1))
+	if err != nil {
+		return nil, err
 	}
-	defer file.Close()
-	if limit == 0 {
-		return io.ReadAll(file)
+	if len(content) > maxRuleFileSize {
+		return nil, fmt.Errorf("file too large (%d bytes, max %d)", len(content), maxRuleFileSize)
 	}
-	content, err := io.ReadAll(io.LimitReader(file, limit+1))
-	if int64(len(content)) > limit {
-		return nil, fmt.Errorf("file too large (max %d bytes)", limit)
-	}
-	return content, err
+	return content, nil
 }
