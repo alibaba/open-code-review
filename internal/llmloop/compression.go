@@ -6,6 +6,7 @@ package llmloop
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"regexp"
 	"strings"
@@ -15,6 +16,7 @@ import (
 	"github.com/alibaba/open-code-review/internal/llm"
 	"github.com/alibaba/open-code-review/internal/session"
 	"github.com/alibaba/open-code-review/internal/stdout"
+	"github.com/alibaba/open-code-review/internal/telemetry"
 	"github.com/yuin/goldmark"
 	"github.com/yuin/goldmark/ast"
 	markdowntext "github.com/yuin/goldmark/text"
@@ -316,6 +318,7 @@ func (r *Runner) runCompression(ctx context.Context, msgs []llm.Message, taskKey
 
 	startTime := time.Now()
 	reqCtx := r.RequestContext(ctx, taskKey, session.MemoryCompressionTask, rec.RequestNo)
+	_, llmSpan := telemetry.StartLLMSpan(ctx, r.deps.Model)
 	resp, err := r.deps.LLMClient.CompletionsWithCtx(reqCtx, llm.ChatRequest{
 		Model:     r.deps.Model,
 		Messages:  compressionMsgs,
@@ -325,11 +328,24 @@ func (r *Runner) runCompression(ctx context.Context, msgs []llm.Message, taskKey
 
 	if err != nil {
 		rec.SetError(err, duration)
+		if errors.Is(err, llm.ErrTokenBudget) {
+			// Refused before sending, so it is not a request; the loop counts
+			// these the same way.
+			telemetry.RecordLLMResult(llmSpan, duration, 0, r.progressError(err))
+			llmSpan.End()
+		} else {
+			telemetry.FinishLLMCall(ctx, llmSpan, r.deps.Model, duration, 0, r.progressError(err))
+		}
 		// Return msgs unchanged: truncating to frozenEnd would discard all
 		// conversation context, which is worse than staying over the token
 		// limit temporarily.
 		return msgs, fmt.Errorf("memory compression: %w", err)
 	}
+	var totalTokens int64
+	if resp.Usage != nil {
+		totalTokens = resp.Usage.TotalTokens
+	}
+	telemetry.FinishLLMCall(ctx, llmSpan, r.deps.Model, duration, totalTokens, nil)
 	rec.SetResponse(resp, duration)
 	r.RecordUsage(resp.Usage)
 
