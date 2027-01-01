@@ -130,6 +130,14 @@ func TestCompare(t *testing.T) {
 			wantResolved:   []string{},
 		},
 		{
+			name:           "fallback prose does not match another finding's code",
+			before:         []model.LlmComment{cmt("a.go", 40, "bug", "", "panic(nil)")},
+			after:          []model.LlmComment{cmt("a.go", 77, "bug", "panic(nil)", "unreachable call")},
+			wantNew:        []string{"a.go:77"},
+			wantPersisting: []string{},
+			wantResolved:   []string{"a.go:40"},
+		},
+		{
 			name:           "blank snippet falls back to content",
 			before:         []model.LlmComment{cmt("a.go", 40, "bug", "", "missing error check")},
 			after:          []model.LlmComment{cmt("a.go", 77, "bug", "", "missing   error check")},
