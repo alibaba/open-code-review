@@ -395,6 +395,22 @@ async function runOcr(args: string[], options: RunOptions): Promise<RunResult> {
   })
 }
 
+async function runOcrReview(args: string[], options: RunOptions): Promise<RunResult> {
+  try {
+    return await runOcr(args, options)
+  } catch (error) {
+    if (!(error instanceof OcrExecutionError) || error.exitCode !== 1) throw error
+    let status: unknown
+    try {
+      status = JSON.parse(error.stdout)?.status
+    } catch {
+      throw error
+    }
+    if (status !== "partial") throw error
+    return error
+  }
+}
+
 function formatReviewResult(result: RunResult, preview: boolean): string {
   if (preview) {
     return result.stdout || "No files changed."
@@ -546,7 +562,7 @@ export const OpenCodeReviewPlugin: Plugin = async ({ client, worktree }) => {
               : defaultOverallMs,
           }
           const runReview = async (backgroundFile?: string): Promise<string> => {
-            const result = await runOcr(
+            const result = await runOcrReview(
               buildReviewArgs(normalizedInput, cwd, backgroundFile),
               options,
             )
@@ -822,7 +838,7 @@ async function setupV2(ctx: V2Context): Promise<void> {
       execute: async (input, toolCtx) => {
         const review = input as ReviewInput
         const cwd = await resolveSessionCwd(ctx, toolCtx.sessionID)
-        const result = await runOcr(buildReviewArgs(review, cwd), {
+        const result = await runOcrReview(buildReviewArgs(review, cwd), {
           cwd,
           timeoutMs: review.overallTimeoutMinutes !== undefined
             ? review.overallTimeoutMinutes * 60 * 1000
