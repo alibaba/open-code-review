@@ -172,6 +172,9 @@ func TestResolve_DefaultRules(t *testing.T) {
 		{"Sources/App/ContentView.swift", "Swift Review Principles"},
 		{"MyApp/Models/UserStore.swift", "Swift Review Principles"},
 		{"ChattyFit/ChattyFit/Views/WorkoutSessionView.swift", "SwiftUI State and Lifecycle"},
+		{"lib/widgets/profile_card.dart", "Null Safety and Late Initialization"},
+		{"test/auth_service_test.dart", "Null Safety and Late Initialization"},
+		{"LIB/MAIN.DART", "Null Safety and Late Initialization"},
 		{"scripts/setup.nu", "Nushell Script Review Checklist"},
 		{"modules/user/init.nu", "Nushell Script Review Checklist"},
 		{"src/Main.elm", "Elm Architecture"},
@@ -1055,6 +1058,51 @@ func TestResolveDetail_SystemPowerShellPatternMatch(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestResolveDetail_SystemDartPatternMatch(t *testing.T) {
+	setTestHome(t, t.TempDir())
+	resolver, _, err := NewResolver(t.TempDir(), "", ResolverOptions{})
+	if err != nil {
+		t.Fatalf("NewResolver: %v", err)
+	}
+	dr := resolver.(DetailResolver)
+
+	for _, path := range []string{
+		"lib/widgets/profile_card.dart",
+		"test/auth_service_test.dart",
+		"LIB/MAIN.DART",
+	} {
+		t.Run(path, func(t *testing.T) {
+			if !allowedext.IsAllowedExt(filepath.Ext(path)) || allowedext.IsExcludedPath(path) {
+				t.Fatalf("Dart file %q must remain reviewable", path)
+			}
+			detail := dr.ResolveDetail(path)
+			if detail.Source != "system" {
+				t.Errorf("expected source 'system', got %q", detail.Source)
+			}
+			if detail.Pattern != "**/*.dart" {
+				t.Errorf("expected pattern '**/*.dart', got %q", detail.Pattern)
+			}
+			for _, required := range []string{
+				"Null Safety and Late Initialization",
+				"Async and Concurrency",
+				"Resource and Subscription Leaks",
+				"Flutter Widget and State Lifecycle",
+				"Equality, Collections, and Immutability",
+				"Security and Platform Boundaries",
+				"dart format",
+				"dart analyze",
+				"LateInitializationError",
+				"context.mounted",
+				"badCertificateCallback",
+			} {
+				if !strings.Contains(detail.Rule, required) {
+					t.Errorf("expected Dart rule to contain %q", required)
+				}
+			}
+		})
 	}
 }
 

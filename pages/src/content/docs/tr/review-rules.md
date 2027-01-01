@@ -310,6 +310,7 @@ Yerleşik gizli dosya yolları incelenmez ([`internal/config/allowlist/default_s
 | `**/*.{hs,lhs}`                     | `haskell.md` — Haskell kaynak kodu.                                                                        |
 | `**/*.{nim,nims,nimble}`            | `nim.md` — Nim kaynak kodu ve paket bildirimleri.                                                          |
 | `**/*.swift`                        | `swift.md` — Swift kaynak kodu.                                                                            |
+| `**/*.dart`                         | `dart.md` — Dart ve Flutter kaynak kodu.                                                                   |
 | `**/*.nu`                                       | `nushell.md` — Nushell betikleri.                                                                       |
 | `**/*.elm`                                      | `elm.md` - Elm kaynak kodu.                                                                                |
 | `**/*.{jsonnet,libsonnet}`                      | `jsonnet.md` — Jsonnet yapılandırma şablonları ve kitaplıkları.                                         |

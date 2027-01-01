@@ -55,6 +55,7 @@
     "**/*.{hs,lhs}": "haskell.md",
     "**/*.{nim,nims,nimble}": "nim.md",
     "**/*.swift": "swift.md",
+    "**/*.dart": "dart.md",
     "**/*.nu": "nushell.md",
     "**/*.elm": "elm.md",
     "**/*.{jsonnet,libsonnet}": "jsonnet.md",

@@ -312,6 +312,7 @@ Misalnya, `vendor/pkg/x.go` dikecualikan karena `provider_directory`, sedangkan 
 | `**/*.{hs,lhs}` | `haskell.md` — kode sumber Haskell. |
 | `**/*.{nim,nims,nimble}` | `nim.md` — kode sumber dan manifes paket Nim. |
 | `**/*.swift` | `swift.md` — kode sumber Swift. |
+| `**/*.dart` | `dart.md` — kode sumber Dart dan Flutter. |
 | `**/*.nu` | `nushell.md` — skrip Nushell. |
 | `**/*.elm` | `elm.md` — kode sumber Elm. |
 | `**/*.{jsonnet,libsonnet}` | `jsonnet.md` — templat konfigurasi dan pustaka Jsonnet. |

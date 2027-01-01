@@ -314,6 +314,7 @@ ocr review --rule ./.review-rules-only-for-this-pr.json
 | `**/*.{hs,lhs}`                     | `haskell.md`: Haskell ソースコード。                                                            |
 | `**/*.{nim,nims,nimble}`            | `nim.md`: Nim ソースコードとパッケージマニフェスト。                                                        |
 | `**/*.swift`                        | `swift.md`: Swift ソースコード。                                                                |
+| `**/*.dart`                         | `dart.md`: Dart / Flutter ソースコード。                                                        |
 | `**/*.nu`                                       | `nushell.md`: Nushell スクリプト。                                                              |
 | `**/*.elm`                                      | `elm.md` - Elm ソースコード。                                                                   |
 | `**/*.{jsonnet,libsonnet}`                      | `jsonnet.md`: Jsonnet の設定テンプレートとライブラリ。                                          |
