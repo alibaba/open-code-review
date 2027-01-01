@@ -1256,6 +1256,42 @@ func TestRunMainTask_TokenBudgetStopsBeforeNextRound(t *testing.T) {
 	}
 }
 
+func TestRunMainTask_PreStartTokenBudgetSkipsGraceRound(t *testing.T) {
+	client := &fakeClient{responses: []*llm.ChatResponse{
+		taskDoneResponseWithArguments(`{"state":"DONE"}`),
+	}}
+	deps := newTestDeps(client)
+	deps.MaxTokensBudget = 500
+	deps.MainToolDefs = []llm.ToolDef{
+		{Type: "function", Function: llm.FunctionDef{Name: "file_read"}},
+		{Type: "function", Function: llm.FunctionDef{Name: "code_comment"}},
+		{Type: "function", Function: llm.FunctionDef{Name: "task_done"}},
+	}
+	runner := NewRunner(deps)
+	runner.RecordUsage(&llm.UsageInfo{PromptTokens: 600})
+
+	completed, stop, err := runner.RunMainTask(context.Background(),
+		[]llm.Message{llm.NewTextMessage("user", "review")}, "main.go")
+	if err != nil {
+		t.Fatalf("RunMainTask: %v", err)
+	}
+	if completed {
+		t.Fatal("pre-start token budget exhaustion must not complete RunMainTask")
+	}
+	if stop != StopTokenBudget {
+		t.Fatalf("stop = %v, want StopTokenBudget", stop)
+	}
+	if client.calls != 0 {
+		t.Fatalf("LLM calls = %d, want 0", client.calls)
+	}
+	if calls := runner.ToolCalls()["task_done"]; calls != 0 {
+		t.Fatalf("task_done calls = %d, want 0", calls)
+	}
+	if limit := graceLimitWarnings(runner); len(limit) != 0 {
+		t.Fatalf("limit warnings = %+v, want none when grace round did not run", limit)
+	}
+}
+
 // TestRunMainTask_ZeroTokenBudgetNeverStops guards the default: callers that
 // never set a budget keep the pre-existing round-only behaviour.
 func TestRunMainTask_ZeroTokenBudgetNeverStops(t *testing.T) {

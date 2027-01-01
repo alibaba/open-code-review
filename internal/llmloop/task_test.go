@@ -138,13 +138,32 @@ func TestTaskBudgetUsesOwnSubmission(t *testing.T) {
 			})
 			runner := NewRunner(Deps{LLMClient: client, MaxTokensBudget: tokenBudget, Session: session.New(t.TempDir(), "main", "fake", session.SessionOptions{})}, task)
 			result, err := runner.Run(context.Background(), taskMessages(), "data")
-			if err != nil || !result.Completed || result.StopReason != wantStop || requests != 2 {
+			if err != nil || !result.Completed || result.StopReason != wantStop || !result.Started || requests != 2 {
 				t.Fatalf("Run = %+v, %v; requests = %d", result, err, requests)
 			}
 			if len(runner.Warnings()) != 0 {
 				t.Fatalf("generic task acquired business warnings: %+v", runner.Warnings())
 			}
 		})
+	}
+}
+
+func TestTaskPreStartTokenBudgetSkipsGraceRound(t *testing.T) {
+	requests := 0
+	client := taskClient(func(context.Context, llm.ChatRequest) (*llm.ChatResponse, error) {
+		requests++
+		return testTaskResponse("submit_test_result", `{"value":42}`), nil
+	})
+	runner := NewRunner(Deps{
+		LLMClient:       client,
+		MaxTokensBudget: 100,
+		Session:         session.New(t.TempDir(), "main", "fake", session.SessionOptions{}),
+	}, testTask())
+	runner.RecordUsage(&llm.UsageInfo{PromptTokens: 150})
+
+	result, err := runner.Run(context.Background(), taskMessages(), "data")
+	if err != nil || result.Completed || result.StopReason != StopTokenBudget || result.Started || requests != 0 {
+		t.Fatalf("Run = %+v, err=%v, requests=%d; want incomplete StopTokenBudget without grace", result, err, requests)
 	}
 }
 
