@@ -61,7 +61,8 @@ var cacheWriteTokensPaths = []string{
 const anthropicCacheReadPathCount = 3
 
 // anthropicCacheWritePathCount is the number of Anthropic-style cache write paths
-// at the start of cacheWriteTokensPaths.
+// at the start of cacheWriteTokensPaths. Keep prompt_tokens_details paths
+// after this prefix because prompt_tokens already includes those writes.
 const anthropicCacheWritePathCount = 3
 
 // totalTokensPaths is an ordered list of JSON paths to try when extracting
