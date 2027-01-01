@@ -2646,6 +2646,69 @@ async function testRouteSeverityBelowRoutesToSummary() {
   assert.match(body, /no-line finding/);
 }
 
+// summary_style: compact keeps every finding but renders it as one table plus
+// one row per finding, with the full text collapsed instead of inlined.
+async function testCompactSummaryStyle() {
+  const result = {
+    comments: [
+      { path: "src/inline.js", content: "inline finding", category: "bug", severity: "critical", start_line: 1, end_line: 1 },
+      { path: "src/low.js", content: "low finding. A second sentence stays collapsed.", category: "style", severity: "low", start_line: 2, end_line: 2 },
+      { path: "src/medium.js", content: "medium finding", category: "bug", severity: "medium", start_line: 3, end_line: 3 },
+      { path: "docs/no-line.md", content: "no-line finding", category: "documentation", severity: "low", start_line: 0, end_line: 0 },
+    ],
+    warnings: [],
+  };
+
+  const full = await run({ result, opts: { routeSeverityBelow: "medium" } });
+  const compact = await run({ result, opts: { routeSeverityBelow: "medium", summaryStyle: "compact" } });
+
+  // The same findings are carried either way; only the layout differs.
+  assert.strictEqual(compact.outputs.comments_routed, "2", "routing is unchanged by the style");
+  assert.strictEqual(compact.outputs.comments_inline, "1");
+  assert.strictEqual(compact.github.createReviewCalls.length, 1);
+
+  const body = compact.github.updatedComments[0].body;
+  assert.match(body, /\| Summary findings \| 3 \|/, "one counts table over summary findings");
+  assert.match(body, /\| By severity \| medium 1 · low 2 \|/, "severity counts, most severe first");
+  // One row per finding, each with its location and a collapsed full text.
+  assert.match(body, /- `src\/low\.js` L2 — low · style: low finding\./, "row keeps the first sentence only");
+  const lowRow = body.split("\n").find((line) => line.startsWith("- `src/low.js`"));
+  assert.strictEqual(lowRow, "- `src/low.js` L2 — low · style: low finding.", "the row keeps only the first sentence");
+  assert.strictEqual((body.match(/<details><summary>Full finding<\/summary>/g) || []).length, 3);
+  assert.match(body, /A second sentence stays collapsed\./, "the full text is still carried in the collapsed block");
+  // The routed reason survives inside the collapsed block.
+  assert.match(body, /Routed to summary \(severity low/);
+
+  // The default layout is untouched: no table, findings rendered in full.
+  const fullBody = full.github.updatedComments[0].body;
+  assert.ok(!fullBody.includes("| Summary findings |"), "full style has no counts table");
+  assert.match(fullBody, /### 📄 `src\/low\.js`/);
+}
+
+// An unset or misspelled style must render exactly like the default.
+function testUnknownSummaryStyleFallsBackToFull() {
+  const { formatSummaryComments } = require("./post-review-comments.js");
+  const entries = [{ comment: { path: "a.js", content: "c", severity: "low" }, reason: "why" }];
+  const full = formatSummaryComments(entries);
+  for (const value of ["", "typo", undefined, null, "constructor"]) {
+    assert.strictEqual(formatSummaryComments(entries, value), full, `style ${JSON.stringify(value)} must fall back to full`);
+  }
+  assert.strictEqual(formatSummaryComments(entries, "Compact "), formatSummaryComments(entries, "compact"), "the value is trimmed and case-insensitive");
+  assert.notStrictEqual(formatSummaryComments(entries, "compact"), full);
+}
+
+// Compact rows must not claim a severity the finding does not have.
+function testCompactSummaryUnknownSeverity() {
+  const { formatSummaryComments } = require("./post-review-comments.js");
+  const body = formatSummaryComments([
+    { comment: { path: "a.js", content: "no metadata", start_line: 7, end_line: 7 }, reason: "" },
+    { comment: { path: "b.js", content: "bad severity", severity: "trivial" }, reason: "" },
+  ], "compact");
+  assert.match(body, /\| By severity \| unknown 2 \|/, "missing and unrecognized severities are unknown, never low");
+  assert.match(body, /- `a\.js` L7: no metadata/);
+  assert.match(body, /- `b\.js` no line — trivial: bad severity/, "an unrecognized severity is shown as-is, not counted as low");
+}
+
 // OC4: comma-list category routing moves listed categories to the summary.
 async function testRouteCategoriesRoutesToSummary() {
   const result = {
@@ -3136,6 +3199,9 @@ async function main() {
   testFormatCommentMarkdownBadgePlacement();
   await testNoRoutingInputPreservesBehavior();
   await testRouteSeverityBelowRoutesToSummary();
+  await testCompactSummaryStyle();
+  testUnknownSummaryStyleFallsBackToFull();
+  testCompactSummaryUnknownSeverity();
   await testRouteCategoriesRoutesToSummary();
   await testRoutedFindingsNeverCallCreateReview();
   await testAccountingReconcilesToTotal();
