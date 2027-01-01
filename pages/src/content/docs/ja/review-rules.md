@@ -249,6 +249,8 @@ ocr review --rule ./.review-rules-only-for-this-pr.json
 - `**/.stack-work/**`
 - `**/coverage/lcov-report/**`
 
+これらのパターンは大文字と小文字を区別せずに照合されますが、例外が 1 つあります。ファイル名部分が `*` と大文字で始まる単語からなるパターン（`**/*Test.java`, `**/*Tests.swift`, `**/*Spec.hs`）では、その単語がファイル名の中で新しい単語として始まっている必要があります。`FooTest.java`, `FooTEST.java`, `foo_test.java` は除外され、`Contest.java`, `Latest.swift`, `Aspec.hs` はレビュー対象に残ります。
+
 `**/build/**` と `**/bin/**` は意図的に含めていません。手書きのソースをそこに置くプロジェクトが多いためです。
 
 例えば `vendor/pkg/x.go` は `provider_directory`、`api/vendor/pkg/x.go` は `default_path` で除外されます。`include` で対象に戻せるのは後者だけです。

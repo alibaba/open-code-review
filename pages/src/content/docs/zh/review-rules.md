@@ -255,6 +255,8 @@ ocr review --rule ./.review-rules-only-for-this-pr.json
 - `**/.stack-work/**`
 - `**/coverage/lcov-report/**`
 
+这些模式匹配时不区分大小写，但有一处细化：如果模式的文件名部分是 `*` 加一个首字母大写的单词（`**/*Test.java`, `**/*Tests.swift`, `**/*Spec.hs`），这个单词必须在文件名中作为新单词开头。`FooTest.java`, `FooTEST.java`, `foo_test.java` 会被排除，`Contest.java`, `Latest.swift`, `Aspec.hs` 仍会被审查。
+
 `**/build/**` 和 `**/bin/**` 有意不在其中：很多项目会把手写源码放在这两个目录下。
 
 例如，`vendor/pkg/x.go` 命中 `provider_directory`，而 `api/vendor/pkg/x.go` 命中 `default_path`。只有后者能通过 `include` 重新纳入审查。

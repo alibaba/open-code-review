@@ -245,6 +245,8 @@ Yerleşik gizli dosya yolları incelenmez ([`internal/config/allowlist/default_s
 - `**/.stack-work/**`
 - `**/coverage/lcov-report/**`
 
+Bu desenler büyük/küçük harf ayrımı gözetmeden eşleşir, tek bir farkla: desenin dosya adı kısmı `*` ve ardından büyük harfle başlayan bir sözcükten oluşuyorsa (`**/*Test.java`, `**/*Tests.swift`, `**/*Spec.hs`), o sözcüğün dosya adında yeni bir sözcük olarak başlaması gerekir. `FooTest.java`, `FooTEST.java`, `foo_test.java` dışlanır; `Contest.java`, `Latest.swift`, `Aspec.hs` incelemede kalır.
+
 `**/build/**` ve `**/bin/**` özellikle dışlanmaz; projeler bu dizinlerde elle yazılmış kaynak dosyalar da bulundurur.
 
 Örneğin `vendor/pkg/x.go` için `provider_directory`, `api/vendor/pkg/x.go` için `default_path` geçerlidir. Yalnızca ikinci dosya `include` ile incelemeye alınabilir.
