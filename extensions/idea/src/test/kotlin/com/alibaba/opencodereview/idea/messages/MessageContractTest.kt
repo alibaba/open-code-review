@@ -32,12 +32,19 @@ class MessageContractTest {
     private fun variantNames(descriptor: SerialDescriptor): Set<String> =
         descriptor.getElementDescriptor(descriptor.getElementIndex("value")).elementNames.toSet()
 
+    // The shared UI enables workspace selection only when GitState.workspaceFolder
+    // is supplied by the host. IDEA does not advertise or implement this feature.
+    private val vscodeOnlyInboundTypes = setOf("selectWorkspace")
+    private val vscodeOnlyOutboundTypes = setOf("workspaceChanged")
+
     @Test
     fun `inbound discriminators exactly match frontend WebviewToHost`() {
         val variants = WebviewToHost::class.java.declaredClasses
             .filter { it.superclass == WebviewToHost::class.java }
             .minus(setOf(WebviewToHost.Unknown::class.java, WebviewToHost.Malformed::class.java))
-        val parsed = typeLiteralsOf("WebviewToHost").map { type ->
+        val fromFrontend = typeLiteralsOf("WebviewToHost")
+        assertTrue(fromFrontend.containsAll(vscodeOnlyInboundTypes))
+        val parsed = (fromFrontend - vscodeOnlyInboundTypes).map { type ->
             val fields = when (type) {
                 "getGitState", "getModeFiles" -> ""","mode":"workspace""""
                 "openFileDiff" -> ""","path":"a.go","status":"modified","mode":"workspace""""
@@ -60,7 +67,9 @@ class MessageContractTest {
 
     @Test
     fun `sidebar outbound discriminators exactly match frontend HostToWebview`() {
-        val fromFrontend = typeLiteralsOf("HostToWebview")
+        val allTypes = typeLiteralsOf("HostToWebview")
+        assertTrue(allTypes.containsAll(vscodeOnlyOutboundTypes))
+        val fromFrontend = allTypes - vscodeOnlyOutboundTypes
         val outboundSidebarTypes = variantNames(HostToWebview.serializer().descriptor)
         assertEquals(
             "Sidebar outbound contract mismatch. Frontend-only: ${fromFrontend - outboundSidebarTypes}; host-only: ${outboundSidebarTypes - fromFrontend}",

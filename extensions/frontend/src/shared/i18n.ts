@@ -34,6 +34,7 @@ const messages: Record<SupportedLocale, Record<string, string>> = {
     'view.idle.customPrompt': 'Custom review prompt (optional)',
     'view.idle.manageCustom': 'Manage custom providers',
     'view.idle.modelConfig': 'Model config',
+    'view.idle.project': 'Project',
 
     // ── RunningView ──
     'view.running.reviewLog': 'Review log',
@@ -149,6 +150,8 @@ const messages: Record<SupportedLocale, Record<string, string>> = {
     'cmp.select.placeholder': 'Select',
 
     // ── Extension ──
+    'ext.selectWorkspace': 'Choose the workspace folder to review',
+    'ext.noRepository': 'The selected workspace folder is not in a Git repository.',
     'ext.commentController': 'Open Code Review',
     'ext.configPanelTitle': 'Model Configuration',
     'ext.config.legacyDisplayName': 'Legacy LLM Endpoint',
@@ -194,6 +197,9 @@ const messages: Record<SupportedLocale, Record<string, string>> = {
     "view.idle.customPrompt": "Özel inceleme istemi (isteğe bağlı)",
     "view.idle.manageCustom": "Özel sağlayıcıları yönet",
     "view.idle.modelConfig": "Model ayarları",
+    "view.idle.project": "Proje",
+
+    // ── RunningView ──
     "view.running.reviewLog": "İnceleme günlüğü",
     "view.running.cancel": "İptal",
     "view.done.comments": "yorum",
@@ -281,6 +287,10 @@ const messages: Record<SupportedLocale, Record<string, string>> = {
     "cmp.password.hideSecret": "Gizli bilgiyi gizle",
     "cmp.password.showSecret": "Gizli bilgiyi göster",
     "cmp.select.placeholder": "Seçin",
+
+    // ── Extension ──
+    "ext.selectWorkspace": "İncelenecek çalışma alanı klasörünü seçin",
+    "ext.noRepository": "Seçilen çalışma alanı klasörü bir Git deposunda değil.",
     "ext.commentController": "Open Code Review",
     "ext.configPanelTitle": "Model yapılandırması",
     "ext.config.legacyDisplayName": "Eski LLM uç noktası",
@@ -327,6 +337,7 @@ const messages: Record<SupportedLocale, Record<string, string>> = {
     'view.idle.customPrompt': 'Prompt de revisão personalizado (opcional)',
     'view.idle.manageCustom': 'Gerenciar provedores personalizados',
     'view.idle.modelConfig': 'Configuração do modelo',
+    'view.idle.project': 'Projeto',
 
     // ── RunningView ──
     'view.running.reviewLog': 'Log da revisão',
@@ -442,6 +453,8 @@ const messages: Record<SupportedLocale, Record<string, string>> = {
     'cmp.select.placeholder': 'Selecione',
 
     // ── Extension ──
+    'ext.selectWorkspace': 'Escolha a pasta do espaço de trabalho para revisar',
+    'ext.noRepository': 'A pasta selecionada do espaço de trabalho não está em um repositório Git.',
     'ext.commentController': 'Open Code Review',
     'ext.configPanelTitle': 'Configuração do modelo',
     'ext.config.legacyDisplayName': 'Endpoint de LLM legado',
@@ -487,6 +500,7 @@ const messages: Record<SupportedLocale, Record<string, string>> = {
     'view.idle.customPrompt': '自定义审查提示词（可选）',
     'view.idle.manageCustom': '管理自定义 Provider',
     'view.idle.modelConfig': '模型配置',
+    'view.idle.project': '项目',
 
     'view.running.reviewLog': '审查日志',
     'view.running.cancel': '取消',
@@ -588,6 +602,8 @@ const messages: Record<SupportedLocale, Record<string, string>> = {
 
     'cmp.select.placeholder': '请选择',
 
+    'ext.selectWorkspace': '选择要审查的工作区文件夹',
+    'ext.noRepository': '所选工作区文件夹不在 Git 仓库中。',
     'ext.commentController': 'Open Code Review',
     'ext.configPanelTitle': '模型配置',
     'ext.config.legacyDisplayName': 'Legacy LLM 端点',
@@ -634,6 +650,7 @@ const messages: Record<SupportedLocale, Record<string, string>> = {
     'view.idle.customPrompt': 'カスタムレビュープロンプト（任意）',
     'view.idle.manageCustom': 'カスタムプロバイダーを管理',
     'view.idle.modelConfig': 'モデル設定',
+    'view.idle.project': 'プロジェクト',
 
     // ── RunningView ──
     'view.running.reviewLog': 'レビューログ',
@@ -749,6 +766,8 @@ const messages: Record<SupportedLocale, Record<string, string>> = {
     'cmp.select.placeholder': '選択してください',
 
     // ── Extension ──
+    'ext.selectWorkspace': 'レビューするワークスペースフォルダーを選択してください',
+    'ext.noRepository': '選択したワークスペースフォルダーは Git リポジトリ内にありません。',
     'ext.commentController': 'Open Code Review',
     'ext.configPanelTitle': 'モデル設定',
     'ext.config.legacyDisplayName': 'レガシー LLM エンドポイント',
@@ -795,6 +814,7 @@ const messages: Record<SupportedLocale, Record<string, string>> = {
     'view.idle.customPrompt': '사용자 지정 검토 프롬프트(선택)',
     'view.idle.manageCustom': '사용자 지정 프로바이더 관리',
     'view.idle.modelConfig': '모델 설정',
+    'view.idle.project': '프로젝트',
 
     // ── RunningView ──
     'view.running.reviewLog': '검토 로그',
@@ -910,6 +930,8 @@ const messages: Record<SupportedLocale, Record<string, string>> = {
     'cmp.select.placeholder': '선택하세요',
 
     // ── Extension ──
+    'ext.selectWorkspace': '검토할 워크스페이스 폴더를 선택하세요',
+    'ext.noRepository': '선택한 워크스페이스 폴더가 Git 저장소에 속해 있지 않습니다.',
     'ext.commentController': 'Open Code Review',
     'ext.configPanelTitle': '모델 설정',
     'ext.config.legacyDisplayName': '레거시 LLM 엔드포인트',
@@ -956,6 +978,7 @@ const messages: Record<SupportedLocale, Record<string, string>> = {
     'view.idle.customPrompt': 'Свой промпт для проверки (необязательно)',
     'view.idle.manageCustom': 'Управление своими провайдерами',
     'view.idle.modelConfig': 'Настройка модели',
+    'view.idle.project': 'Проект',
 
     // ── RunningView ──
     'view.running.reviewLog': 'Журнал проверки',
@@ -1071,6 +1094,8 @@ const messages: Record<SupportedLocale, Record<string, string>> = {
     'cmp.select.placeholder': 'Выберите',
 
     // ── Extension ──
+    'ext.selectWorkspace': 'Выберите папку рабочей области для проверки',
+    'ext.noRepository': 'Выбранная папка рабочей области не входит в репозиторий Git.',
     'ext.commentController': 'Open Code Review',
     'ext.configPanelTitle': 'Настройка модели',
     'ext.config.legacyDisplayName': 'Устаревший эндпоинт LLM',

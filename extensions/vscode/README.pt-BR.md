@@ -11,6 +11,7 @@ Uma extensão de revisão de código para o VS Code construída sobre a CLI [`op
 ## Recursos
 
 - **Três modos de revisão**: alterações do workspace, comparação entre branches (`--from` / `--to`) e um único commit (`--commit`).
+- **Seleção de projeto**: em um espaço de trabalho com várias pastas raiz, use **Projeto** acima dos modos de revisão para escolher uma pasta. A prévia dos arquivos, a revisão e os comentários em linha usam o repositório Git dessa pasta. A troca de projeto limpa os resultados e as seleções anteriores e fica desativada durante a revisão.
 - **Prévia dos arquivos a revisar**: lista os arquivos alterados a partir do estado atual do Git; clique em um arquivo para ver as alterações na visualização de diff nativa.
 - **Prompt de revisão personalizado**: opcionalmente, acrescente uma dica `--background` à revisão atual.
 - **Logs em tempo real**: acompanhe a saída da CLI durante a revisão e cancele quando quiser.

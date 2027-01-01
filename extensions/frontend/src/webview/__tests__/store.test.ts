@@ -15,6 +15,28 @@ const baseConfig = {
 };
 
 describe('reducer', () => {
+  it('clears previous project results and mode files on workspace selection', () => {
+    const state = reducer({
+      ...initialState,
+      view: 'done',
+      modeFiles: [{ path: 'first.ts', status: 'modified' }],
+      logs: [{ text: 'first project', level: 'info' }],
+      session: { state: 'done', result: { status: 'success', comments: [], warnings: [] } },
+      commentStatus: { 0: 'applied' },
+      commentJumpable: { 0: true },
+      reviewMode: ReviewMode.Commit,
+    }, {
+      type: 'workspaceChanged',
+      gitState: { ...initialState.gitState, workspaceFolder: { name: 'second', path: '/second' } },
+    });
+
+    expect(state).toMatchObject({
+      view: 'idle', modeFiles: [], logs: [], filesLoading: false,
+      session: { state: 'idle', result: null }, commentStatus: {}, commentJumpable: {},
+      reviewMode: ReviewMode.Workspace, gitState: { workspaceFolder: { path: '/second' } },
+    });
+  });
+
   it('init sets config and gitState', () => {
     const s = reducer(initialState, {
       type: 'init',
@@ -63,6 +85,25 @@ describe('reducer', () => {
   it('logLine appends a log entry', () => {
     const s = reducer(initialState, { type: 'logLine', line: { text: 'x', level: 'info' } });
     expect(s.logs).toHaveLength(1);
+  });
+
+  it('keeps jump restrictions for this review only, even when comment indices repeat', () => {
+    const comment = { path: 'a.ts', content: 'Finding', startLine: 1, endLine: 1 };
+    const first = reducer(initialState, { type: 'stateChange', state: 'running' });
+    const synced = reducer(first, {
+      type: 'commentSync', comments: [{ index: 0, status: 'pending', jumpable: false }],
+    });
+    const done = reducer(synced, {
+      type: 'reviewDone', result: { status: 'success', comments: [comment], warnings: [] },
+    });
+    expect(done.commentJumpable[0]).toBe(false);
+
+    const finished = reducer(done, { type: 'stateChange', state: 'done' });
+    const next = reducer(finished, { type: 'stateChange', state: 'running' });
+    const result = reducer(next, {
+      type: 'reviewDone', result: { status: 'success', comments: [{ ...comment, path: 'b.ts' }], warnings: [] },
+    });
+    expect(result.commentJumpable[0]).toBe(true);
   });
 
   it('reviewDone stores the result', () => {

@@ -3,25 +3,57 @@
 
 import { t, resolveLocale } from '@shared/i18n';
 import * as vscode from 'vscode';
-import { readFile } from 'fs/promises';
+import { readFile, realpath } from 'fs/promises';
 import { execFile } from 'child_process';
+import { relative } from 'path';
 import { GitState, FileChange, ReviewMode, ReviewContext } from '@shared/types';
 import { buildWorkspaceFiles, branchRefCandidates, parseNameStatus, pickRepoRoot } from './gitMap';
 
 const WORKSPACE_REFRESH_DEBOUNCE_MS = 300;
 
-export class GitService {
-  private api: any | null = null;
-  private cache: GitState = { branches: [], currentBranch: '', recentCommits: [], workspaceFiles: [] };
-  private reviewFileStatus = new Map<string, FileChange['status']>();
+// Only the subset of the built-in vscode.git API used by this extension.
+interface GitRepository {
+  rootUri: vscode.Uri;
+  state: { HEAD?: { name?: string }; onDidChange: vscode.Event<void> };
+  getBranches(options: { remote: boolean }): Promise<{ name?: string }[]>;
+  log(options: { maxEntries: number }): Promise<{ hash: string; message: string; authorDate?: Date }[]>;
+}
 
-  constructor(private log?: vscode.OutputChannel) {}
+interface GitApi {
+  repositories: readonly GitRepository[];
+  onDidOpenRepository?: vscode.Event<GitRepository>;
+  onDidCloseRepository?: vscode.Event<GitRepository>;
+  toGitUri(uri: vscode.Uri, ref: string): vscode.Uri;
+}
+
+export class GitService {
+  private api: GitApi | null = null;
+  private cache: GitState = { branches: [], currentBranch: '', recentCommits: [], workspaceFiles: [] };
+
+  constructor(
+    private log?: vscode.OutputChannel,
+    readonly workspaceFolder = vscode.workspace.workspaceFolders?.[0],
+  ) {}
+
+  forWorkspace(folder: vscode.WorkspaceFolder): GitService {
+    return new GitService(this.log, folder);
+  }
+
+  private snapshot(): GitState {
+    return {
+      ...this.cache,
+      workspaceFolder: this.workspaceFolder && {
+        name: this.workspaceFolder.name,
+        path: this.workspaceFolder.uri.fsPath,
+      },
+    };
+  }
 
   private trace(msg: string): void {
     this.log?.appendLine(`[git] ${msg}`);
   }
 
-  private async ensureApi(): Promise<any | null> {
+  private async ensureApi(): Promise<GitApi | null> {
     if (this.api) return this.api;
     const ext = vscode.extensions.getExtension('vscode.git');
     if (!ext) return null;
@@ -31,27 +63,40 @@ export class GitService {
     return this.api;
   }
 
-  /**
-   * Choose the repository matching the workspace. Nested repository ordering is unstable,
-   * so taking [0] directly may select a child repository.
-   */
-  private selectRepo(api: any): any | null {
-    const repos: any[] = api.repositories;
-    if (!repos || repos.length === 0) return null;
-    const ws = vscode.workspace.workspaceFolders?.[0].uri.fsPath;
-    const root = pickRepoRoot(repos.map((r) => r.rootUri?.fsPath ?? ''), ws);
-    return repos.find((r) => (r.rootUri?.fsPath ?? '') === root) ?? repos[0];
+  private async canonicalRoot(): Promise<string | null> {
+    const root = await this.getRepositoryRoot();
+    return root ? realpath(root).catch(() => null) : null;
   }
 
-  /** Wait for at least one repository (the Git extension scans asynchronously and may initially return none). */
-  private async waitForRepo(timeoutMs = 5000): Promise<any | null> {
+  private async selectRepo(api: GitApi, gitRoot: string): Promise<GitRepository | null> {
+    const repos = (api.repositories ?? []).filter((r) => r?.rootUri?.fsPath);
+    const preferred = pickRepoRoot(repos.map((r) => r.rootUri.fsPath), this.workspaceFolder?.uri.fsPath);
+    const matches = async (repo: GitRepository) => {
+      const root = await realpath(repo.rootUri.fsPath).catch(() => null);
+      return root !== null && relative(root, gitRoot) === '';
+    };
+
+    // A symlink can make a parent look like the best lexical match. Only Git's
+    // actual root may supply history or watch the selected repository.
+    const candidate = repos.find((r) => r.rootUri.fsPath === preferred);
+    if (candidate && await matches(candidate)) return candidate;
+    const others = repos.filter((r) => r !== candidate);
+    const matched = await Promise.all(others.map(matches));
+    return others.find((_, index) => matched[index]) ?? null;
+  }
+
+  /** Git discovers repositories asynchronously and may find unrelated folders first. */
+  private async waitForRepo(timeoutMs = 5000): Promise<GitRepository | null> {
     const api = await this.ensureApi();
     if (!api) return null;
-    if (api.repositories.length > 0) return this.selectRepo(api);
+    const root = await this.canonicalRoot();
+    if (!root) return null;
+    const selected = await this.selectRepo(api, root);
+    if (selected) return selected;
 
     return new Promise((resolve) => {
       let done = false;
-      const finish = (repo: any | null) => {
+      const finish = (repo: GitRepository | null) => {
         if (done) return;
         done = true;
         disposable?.dispose();
@@ -59,31 +104,38 @@ export class GitService {
         clearTimeout(timer);
         resolve(repo);
       };
-      const disposable = api.onDidOpenRepository?.(() => finish(this.selectRepo(api)));
-      const poll = setInterval(() => {
-        if (api.repositories.length > 0) finish(this.selectRepo(api));
-      }, 200);
-      const timer = setTimeout(() => finish(this.selectRepo(api)), timeoutMs);
+      let checking = false;
+      const checkForRepo = async () => {
+        if (checking || done) return;
+        checking = true;
+        try {
+          const repo = await this.selectRepo(api, root);
+          if (repo && api.repositories.includes(repo)) finish(repo);
+        } finally {
+          checking = false;
+        }
+      };
+      const disposable = api.onDidOpenRepository?.(checkForRepo);
+      const poll = setInterval(checkForRepo, 200);
+      const timer = setTimeout(() => finish(null), timeoutMs);
+      void checkForRepo();
     });
   }
 
   async getState(mode: ReviewMode): Promise<GitState> {
-    const empty: GitState = { branches: [], currentBranch: '', recentCommits: [], workspaceFiles: [] };
-
     if (mode === ReviewMode.Workspace) {
       await this.refreshWorkspaceFiles();
-      return { ...this.cache };
+      return this.snapshot();
     }
 
     const repo = await this.waitForRepo();
     if (!repo) {
       this.trace(`getState(${mode}): no repo`);
-      return empty;
+      this.cache = { branches: [], currentBranch: '', recentCommits: [], workspaceFiles: [] };
+      return this.snapshot();
     }
 
-    try {
-      this.cache.currentBranch = repo.state.HEAD?.name || '';
-    } catch { /* ignore */ }
+    this.cache.currentBranch = repo.state?.HEAD?.name ?? '';
 
     if (mode === ReviewMode.Branch) {
       await this.refreshBranches(repo);
@@ -91,7 +143,7 @@ export class GitService {
       await this.refreshRecentCommits(repo);
     }
 
-    return { ...this.cache };
+    return this.snapshot();
   }
 
   /**
@@ -109,29 +161,40 @@ export class GitService {
       debounceTimer = setTimeout(() => {
         debounceTimer = undefined;
         void this.refreshWorkspaceFiles().then(() => {
-          if (!cancelled) onUpdate({ ...this.cache });
+          if (!cancelled) onUpdate(this.snapshot());
         });
       }, WORKSPACE_REFRESH_DEBOUNCE_MS);
     };
 
-    const attachRepo = (repo: any) => {
-      repoDisposable?.dispose();
-      repoDisposable = repo?.state?.onDidChange?.(scheduleRefresh);
-    };
-
-    void this.ensureApi().then(async (api) => {
+    void this.ensureApi().then((api) => {
       if (!api || cancelled) return;
-
-      const repo = await this.waitForRepo();
-      if (!cancelled && repo) attachRepo(repo);
-
-      if (api.onDidOpenRepository) {
-        cleanups.push(api.onDidOpenRepository(() => {
-          if (cancelled) return;
-          const selected = this.selectRepo(api);
-          if (selected) attachRepo(selected);
-        }));
-      }
+      let attached: GitRepository | null = null;
+      let attaching = false;
+      let pending = false;
+      const attach = async () => {
+        // Repository discovery emits bursts of events. Recheck once with the latest list.
+        if (attaching) {
+          pending = true;
+          return;
+        }
+        attaching = true;
+        try {
+          do {
+            pending = false;
+            const root = await this.canonicalRoot();
+            const repo = root ? await this.selectRepo(api, root) : null;
+            if (cancelled || pending || repo === attached) continue;
+            attached = repo;
+            repoDisposable?.dispose();
+            repoDisposable = repo?.state?.onDidChange?.(scheduleRefresh);
+          } while (pending && !cancelled);
+        } finally {
+          attaching = false;
+        }
+      };
+      if (api.onDidOpenRepository) cleanups.push(api.onDidOpenRepository(attach));
+      if (api.onDidCloseRepository) cleanups.push(api.onDidCloseRepository(attach));
+      void attach();
     });
 
     return new vscode.Disposable(() => {
@@ -144,7 +207,7 @@ export class GitService {
 
   /** In workspace mode, refresh only changed files without waiting for the Git extension or fetching branches and history. */
   private async refreshWorkspaceFiles(): Promise<void> {
-    const root = await this.repoRootFast();
+    const root = await this.getRepositoryRoot();
     if (!root) {
       this.cache.workspaceFiles = [];
       return;
@@ -169,8 +232,8 @@ export class GitService {
   }
 
   /** Resolve the repository root with git rev-parse without waiting for VS Code Git extension initialization. */
-  private async repoRootFast(): Promise<string | null> {
-    const ws = vscode.workspace.workspaceFolders?.[0].uri.fsPath;
+  async getRepositoryRoot(): Promise<string | null> {
+    const ws = this.workspaceFolder?.uri.fsPath;
     if (!ws) return null;
     try {
       const out = await runGit(ws, ['rev-parse', '--show-toplevel']);
@@ -181,19 +244,19 @@ export class GitService {
     }
   }
 
-  private async refreshBranches(repo: any): Promise<void> {
+  private async refreshBranches(repo: GitRepository): Promise<void> {
     try {
       const refs = await repo.getBranches({ remote: true });
-      this.cache.branches = refs.map((r: any) => r.name).filter(Boolean);
+      this.cache.branches = refs.map((r) => r.name).filter((name): name is string => !!name);
     } catch {
       this.cache.branches = [];
     }
   }
 
-  private async refreshRecentCommits(repo: any): Promise<void> {
+  private async refreshRecentCommits(repo: GitRepository): Promise<void> {
     try {
       const commits = await repo.log({ maxEntries: 20 });
-      this.cache.recentCommits = commits.map((c: any) => ({
+      this.cache.recentCommits = commits.map((c) => ({
         sha: c.hash.slice(0, 7),
         message: c.message.split('\n')[0],
         relativeTime: formatRelative(c.authorDate),
@@ -205,7 +268,7 @@ export class GitService {
 
   /** Compare branches using a three-dot diff from the merge base. */
   async getBranchDiff(from: string, to: string): Promise<FileChange[]> {
-    const root = await this.repoRoot();
+    const root = await this.getRepositoryRoot();
     if (!root || !from || !to) return [];
 
     const resolvedFrom = await this.resolveGitRef(root, from);
@@ -238,7 +301,7 @@ export class GitService {
 
   /** List files changed in a single commit relative to its parent. */
   async getCommitFiles(sha: string): Promise<FileChange[]> {
-    const root = await this.repoRoot();
+    const root = await this.getRepositoryRoot();
     if (!root || !sha) return [];
     try {
       const out = await runGit(root, [
@@ -258,22 +321,14 @@ export class GitService {
     }
   }
 
-  private async repoRoot(): Promise<string | null> {
-    const repo = await this.waitForRepo();
-    if (!repo) return this.repoRootFast();
-    return repo.rootUri?.fsPath
-      ?? vscode.workspace.workspaceFolders?.[0].uri.fsPath
-      ?? process.cwd();
-  }
-
   /** Open a review file in the native VS Code diff view. Each of the three modes determines its left and right sides. */
   async openDiff(opts: {
     path: string; status: FileChange['status'];
     mode: ReviewMode; from?: string; to?: string; commit?: string;
-  }): Promise<void> {
+  }, isCurrent: () => boolean = () => true): Promise<void> {
     const api = await this.ensureApi();
-    const root = await this.repoRoot();
-    if (!api || !root) return;
+    const root = await this.getRepositoryRoot();
+    if (!api || !root || !isCurrent()) return;
 
     const fileUri = vscode.Uri.file(`${root}/${opts.path}`);
 
@@ -299,7 +354,7 @@ export class GitService {
       const leftRef = opts.status === 'added' ? null : parent;
       const rightRef = opts.status === 'deleted' ? null : opts.commit;
       await this.presentRefDiff(api, root, opts.path, opts.status, leftRef, rightRef, `${opts.path} (${label})`, {
-        fallbackRange: `${parent}..${opts.commit}`,
+        fallbackRange: `${parent}..${opts.commit}`, isCurrent,
       });
       return;
     }
@@ -313,32 +368,33 @@ export class GitService {
       const leftRef = opts.status === 'added' ? null : base;
       const rightRef = opts.status === 'deleted' ? null : resolvedTo;
       await this.presentRefDiff(api, root, opts.path, opts.status, leftRef, rightRef, `${opts.path} (${label})`, {
-        fallbackRange: `${resolvedFrom}...${resolvedTo}`,
+        fallbackRange: `${resolvedFrom}...${resolvedTo}`, isCurrent,
       });
     }
   }
 
   /** In branch or commit mode, build both sides from Git refs or empty files for the native VS Code diff editor. */
   private async presentRefDiff(
-    api: any,
+    api: GitApi,
     root: string,
     relPath: string,
     status: FileChange['status'],
     leftRef: string | null,
     rightRef: string | null,
     title: string,
-    opts: { fallbackRange: string },
+    opts: { fallbackRange: string; isCurrent: () => boolean },
   ): Promise<void> {
     const left = await this.resolveDiffSide(api, root, relPath, leftRef, status, 'left');
     const right = await this.resolveDiffSide(api, root, relPath, rightRef, status, 'right');
+    if (!opts.isCurrent()) return;
     const opened = await this.presentDiff(left, right, title);
-    if (!opened) {
-      await this.presentPatchDiff(root, opts.fallbackRange, relPath, title);
+    if (!opened && opts.isCurrent()) {
+      await this.presentPatchDiff(root, opts.fallbackRange, relPath, title, opts.isCurrent);
     }
   }
 
   private async resolveDiffSide(
-    api: any,
+    api: GitApi,
     root: string,
     relPath: string,
     ref: string | null,
@@ -376,6 +432,7 @@ export class GitService {
     range: string,
     relPath: string,
     title: string,
+    isCurrent: () => boolean,
   ): Promise<void> {
     let patch = '';
     try {
@@ -383,11 +440,12 @@ export class GitService {
     } catch (e) {
       this.trace(`presentPatchDiff failed: ${e instanceof Error ? e.message : String(e)}`);
     }
+    if (!isCurrent()) return;
     const doc = await vscode.workspace.openTextDocument({
       content: patch || `# ${title}\n\n(no changes)`,
       language: 'diff',
     });
-    await vscode.window.showTextDocument(doc, { preview: true });
+    if (isCurrent()) await vscode.window.showTextDocument(doc, { preview: true });
   }
 
   private async pathExistsAtRef(root: string, ref: string, relPath: string): Promise<boolean> {
@@ -408,24 +466,19 @@ export class GitService {
     }
   }
 
-  /** Cache file statuses before a commit or branch review for use when attaching comments. */
-  async prepareReviewFileStatus(ctx: ReviewContext): Promise<void> {
-    this.reviewFileStatus.clear();
+  /** Keep file statuses local to one review, even if a cancelled lookup finishes late. */
+  async getReviewFileStatuses(ctx: ReviewContext): Promise<ReadonlyMap<string, FileChange['status']>> {
+    let files: FileChange[] = [];
     if (ctx.mode === ReviewMode.Commit && ctx.commit) {
-      const files = await this.getCommitFiles(ctx.commit);
-      for (const f of files) this.reviewFileStatus.set(f.path, f.status);
+      files = await this.getCommitFiles(ctx.commit);
     } else if (ctx.mode === ReviewMode.Branch && ctx.from && ctx.to) {
-      const files = await this.getBranchDiff(ctx.from, ctx.to);
-      for (const f of files) this.reviewFileStatus.set(f.path, f.status);
+      files = await this.getBranchDiff(ctx.from, ctx.to);
     }
-  }
-
-  async getReviewFileStatus(path: string): Promise<FileChange['status'] | null> {
-    return this.reviewFileStatus.get(path) ?? null;
+    return new Map(files.map((file) => [file.path, file.status]));
   }
 
   async readFileAtRef(ref: string, relPath: string): Promise<string | null> {
-    const root = await this.repoRoot();
+    const root = await this.getRepositoryRoot();
     if (!root) return null;
     try {
       return await runGit(root, ['show', `${ref}:${relPath}`]);
@@ -435,7 +488,7 @@ export class GitService {
   }
 
   async readWorkspaceFile(relPath: string): Promise<string | null> {
-    const root = await this.repoRoot();
+    const root = await this.getRepositoryRoot();
     if (!root) return null;
     try {
       return await readFile(`${root}/${relPath}`, 'utf8');
@@ -459,7 +512,7 @@ export class GitService {
     rightRef: string | null;
   } | null> {
     const api = await this.ensureApi();
-    const root = await this.repoRoot();
+    const root = await this.getRepositoryRoot();
     if (!api || !root) return null;
 
     if (ctx.mode === ReviewMode.Commit && ctx.commit) {
@@ -494,7 +547,7 @@ export class GitService {
 
   async createGitFileUri(relPath: string, ref: string): Promise<vscode.Uri | null> {
     const api = await this.ensureApi();
-    const root = await this.repoRoot();
+    const root = await this.getRepositoryRoot();
     if (!api || !root) return null;
     return api.toGitUri(vscode.Uri.file(`${root}/${relPath}`), ref);
   }
