@@ -10,7 +10,7 @@ title: GitHub Copilot CLI
 «скопировал и готово»: он не устанавливает хуки, не добавляет обязательных
 инструкций и не меняет поведение репозитория.
 
-## Установка
+## Установка {#install}
 
 Установите плагин (рекомендуется):
 
@@ -23,7 +23,7 @@ copilot plugin install alibaba/open-code-review:plugins/open-code-review
 
 Если Copilot предупреждает, что прямая установка плагина устарела, можно [установить навыки отдельно](../agent-skill/).
 
-## Использование
+## Использование {#use}
 
 Укажите навык явно через `/open-code-review` или просто опишите задачу —
 Copilot выберет навык по его описанию:
@@ -80,7 +80,7 @@ Copilot CLI также обнаруживает `.agents/skills/` и `.claude/sk
 
 </details>
 
-## Неинтерактивный запуск
+## Неинтерактивный запуск {#headless-runs}
 
 ```bash
 copilot -p "Review the current branch with /open-code-review and report the findings." \
@@ -106,7 +106,7 @@ copilot -p "Review the current branch with /open-code-review and report the find
 Для детерминированных проверок в CI пропустите агента и вызывайте `ocr`
 напрямую — см. [CI/CD](../cicd/).
 
-## Устранение неполадок
+## Устранение неполадок {#troubleshooting}
 
 - **Навык отсутствует в списке** — проверьте путь (`~/.copilot/skills/` или
   `<repo>/.github/skills/`), затем выполните `/skills reload` или начните новый

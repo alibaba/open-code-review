@@ -4,7 +4,7 @@ title: Настройка модели
 
 Для CLI и нативного навыка настройте модель один раз. При делегировании агенту настройка не нужна. [Режим делегирования](../integrations/delegate/)
 
-## Настройка модели
+## Настройка модели {#configuring-a-model}
 
 ```bash
 ocr config provider
@@ -28,7 +28,7 @@ ocr llm test
 
 В предварительной версии добавлен встроенный провайдер `chatgpt` для публичного API Responses. Переменной окружения API-ключа нет. Условия входа, согласия и использования описаны в [руководстве по предварительной версии ChatGPT](../chatgpt-preview/).
 
-## Настройка языка ревью
+## Настройка языка ревью {#configuring-the-review-language}
 
 Чтобы получить комментарии на японском только для одного ревью, не меняя файл конфигурации, оставьте параметр `language` в файле незаданным или пустым:
 
@@ -48,7 +48,7 @@ ocr config set language Russian
 - GitLab CI, Bitbucket Pipelines, CodeUp CI и GitFlic CI: задайте переменную CI `OCR_LANGUAGE=Japanese`.
 - Gerrit: в [примере для Jenkins](https://github.com/alibaba/open-code-review/blob/main/examples/gerrit_ci/Jenkinsfile) перед проверкой выполните `ocr config set language Japanese`.
 
-## Встроенные провайдеры
+## Встроенные провайдеры {#built-in-providers}
 
 Команда `ocr llm providers` показывает провайдеров, протоколы и базовые URL установленной версии CLI. В таблице также указаны переменные окружения для ключей API.
 

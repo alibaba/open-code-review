@@ -4,7 +4,7 @@ title: Agent Skills
 
 利用するエージェントとレビュー用モデルを選びます。どちらのモードも Git 2.41 以上と `ocr` CLI が必要です。 [コーディングエージェント](../integrations/coding-agents/)
 
-## インストール
+## インストール {#install}
 
 skill を使いたいプロジェクト内で実行します。
 

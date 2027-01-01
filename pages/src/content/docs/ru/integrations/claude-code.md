@@ -6,7 +6,7 @@ title: Claude Code
 [Claude Code](https://docs.anthropic.com/en/docs/claude-code): проверял diff,
 классифицировал замечания и автоматически применял полезные исправления.
 
-## Установка
+## Установка {#install}
 
 Выполните эти две команды **внутри Claude Code**:
 

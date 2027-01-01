@@ -44,7 +44,7 @@ ocr auth login --provider chatgpt --enable-plan --account <saved-client-id>
 
 この明示的な操作は `prompt=consent`、完全な要求 scope と resource、および保存済みのクライアント ID とホスト ID を送信します。`--new-account` とは併用できません。通常の再ログインでは同意を強制しません。返された grant がプラン利用を許可するまで推論は無効です。代わりに API key provider を設定できます。OpenCodeReview が課金経路を自動で切り替えることはありません。
 
-## アカウントとサインアウト
+## アカウントとサインアウト {#accounts-and-sign-out}
 
 ```bash
 ocr auth login --provider chatgpt --new-account

@@ -83,7 +83,7 @@ ocr review --help
 
 [シェル補完を有効にする（任意）](../cli-reference/#ocr-completion)
 
-## ソースからビルドする
+## ソースからビルドする {#build-from-source}
 
 [貢献する](../contributing/)
 
@@ -107,7 +107,7 @@ export OCR_NO_UPDATE=1
 brew upgrade open-code-review
 ```
 
-## アンインストール
+## アンインストール {#uninstalling}
 
 ```bash
 npm uninstall -g @alibaba-group/open-code-review

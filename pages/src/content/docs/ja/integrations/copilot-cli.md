@@ -6,7 +6,7 @@ OCR を、他のコーディングエージェントと同じポータブルな 
 [GitHub Copilot CLI](https://docs.github.com/en/copilot/concepts/agents/about-copilot-cli)
 内でエンドツーエンドに実行します——diff をレビューし、発見を分類し、採用すべきものを修正します。この統合はコピーするだけで使える skill です——フックをインストールせず、必須の指示を追加せず、リポジトリの動作を変更しません。
 
-## インストール
+## インストール {#install}
 
 プラグインをインストールします（推奨）：
 
@@ -82,7 +82,7 @@ copilot -p "Review the current branch with /open-code-review and report the find
 決定的な CI ゲートが必要な場合は、agent を介さずに `ocr` を直接呼び出してください——
 [CI/CD](../cicd/)を参照してください。
 
-## トラブルシューティング
+## トラブルシューティング {#troubleshooting}
 
 - **skill が一覧に表示されない** — パス（`~/.copilot/skills/` または
   `<repo>/.github/skills/`）を確認してから、`/skills reload` を実行するか新しい

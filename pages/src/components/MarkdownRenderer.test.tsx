@@ -133,4 +133,43 @@ describe('MarkdownRenderer heading IDs', () => {
     const renderedTocHeadingIds = Array.from(container.querySelectorAll('h2, h3')).map((heading) => heading.id);
     expect(renderedTocHeadingIds).toEqual(extractHeadings(content).map(({ id }) => id));
   });
+
+  it.each([
+    ['ja', 'agent-skill'],
+    ['ja', 'chatgpt-preview'],
+    ['ja', 'claude-code'],
+    ['ja', 'copilot-cli'],
+    ['ja', 'delegate'],
+    ['ja', 'installation'],
+    ['ja', 'mcp'],
+    ['ja', 'viewer'],
+    ['ko', 'chatgpt-preview'],
+    ['ko', 'reviewing-requirements'],
+    ['ru', 'agent-skill'],
+    ['ru', 'chatgpt-preview'],
+    ['ru', 'claude-code'],
+    ['ru', 'configuration'],
+    ['ru', 'copilot-cli'],
+    ['ru', 'delegate'],
+    ['ru', 'installation'],
+    ['ru', 'mcp'],
+    ['ru', 'review-rules'],
+    ['ru', 'reviewing-requirements'],
+    ['ru', 'viewer'],
+  ] as const)('restores every TOC target in the %s %s docs', async (language, slug) => {
+    const docs = await loadLanguageContent(language);
+    const content = getDocContent(slug, { language, docs });
+    const toc = extractHeadings(content);
+    const { container } = render(
+      <LanguageProvider>
+        <MarkdownRenderer content={content} />
+      </LanguageProvider>,
+    );
+    const renderedHeadingIds = Array.from(container.querySelectorAll('h2, h3'), heading => heading.id);
+
+    expect(toc.length).toBeGreaterThan(0);
+    expect(toc.every(({ id }) => id.length > 0)).toBe(true);
+    expect(new Set(toc.map(({ id }) => id)).size).toBe(toc.length);
+    expect(renderedHeadingIds).toEqual(toc.map(({ id }) => id));
+  });
 });

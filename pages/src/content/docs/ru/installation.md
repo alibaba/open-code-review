@@ -74,18 +74,18 @@ export OCR_VERSION='v1.2.3'
 
 [GitHub Releases](https://github.com/alibaba/open-code-review/releases) — Скачайте файл для вашей ОС и процессора и `sha256sum.txt`. Сверьте сумму по исходному имени и переименуйте в `ocr` (`ocr.exe` для Windows). В macOS и Linux дайте права на исполнение и поместите файл в `PATH`.
 
-## Проверка установки
+## Проверка установки {#verifying-the-install}
 
 ```bash
 ocr version
 ocr review --help
 ```
 
-## Сборка из исходников
+## Сборка из исходников {#build-from-source}
 
 [Участие в проекте](../contributing/)
 
-## Обновление
+## Обновление {#updating}
 
 При установке через npm `ocr` обновляется автоматически. Статический бинарник
 в этом механизме не участвует. При каждом запуске обёртка проверяет реестр npm
@@ -105,7 +105,7 @@ export OCR_NO_UPDATE=1
 brew upgrade open-code-review
 ```
 
-## Удаление
+## Удаление {#uninstalling}
 
 ```bash
 npm uninstall -g @alibaba-group/open-code-review
