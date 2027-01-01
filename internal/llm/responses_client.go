@@ -80,7 +80,7 @@ func NewOpenAIResponsesClient(cfg ClientConfig) *OpenAIResponsesClient {
 	}
 	if cfg.ChatGPTPlan {
 		client.chatGPTToken = func(ctx context.Context) (string, error) {
-			auth, err := chatGPTCredentials(ctx, cfg.ChatGPTAccount)
+			auth, err := planCredentials(ctx, cfg.ChatGPTAccount, cfg.chatGPTBinding)
 			if err != nil {
 				return "", err
 			}

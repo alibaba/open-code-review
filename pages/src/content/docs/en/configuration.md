@@ -28,6 +28,8 @@ ocr llm test
 
 This preview adds the `chatgpt` built-in provider for the public Responses API. It has no API-key environment variable. See the [ChatGPT preview guide](../chatgpt-preview/) for sign-in, consent and usage restrictions.
 
+To [pin a review to a ChatGPT registration](../chatgpt-preview/#accounts-and-sign-out), set `expected_chatgpt_registration` to the active registration ID at the top level of your private `config.json`. Both reviews and scans check this setting for the current run. Only `review --resume` checks the saved binding.
+
 ## Configuring the review language
 
 To request Japanese for one review without changing the config file, leave

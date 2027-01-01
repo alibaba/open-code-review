@@ -191,11 +191,22 @@ func executeReviewContext(ctx context.Context, opts reviewOptions) (retErr error
 			return fmt.Errorf("PLAN_TASK.tool_references: %w", err)
 		}
 	}
-	rt, err := loadLLMRuntime(cc.Template, llm.ResolveOptions{
-		Provider: opts.provider,
-		Model:    opts.model,
-		Context:  ctx,
-	})
+	resolve := llm.ResolveOptions{Provider: opts.provider, Model: opts.model, Context: ctx}
+	var resumeErr error
+	if resumeState != nil {
+		if resumeState.Manifest != nil {
+			resolve.ResumeModel = resumeState.Manifest.Execution.Model
+		}
+		resolve.CheckChatGPTRegistration = func(id string) error {
+			resumeErr = resumeState.ValidateChatGPTRegistration(id)
+			return resumeErr
+		}
+	}
+	rt, err := loadLLMRuntime(cc.Template, resolve)
+	// Callers look for "resume rejected:" at the start of the error.
+	if resumeErr != nil {
+		return resumeErr
+	}
 	if err != nil {
 		return err
 	}
@@ -254,6 +265,7 @@ func executeReviewContext(ctx context.Context, opts reviewOptions) (retErr error
 	mainToolDefs = append(mainToolDefs, mcpToolDefs...)
 
 	ag := agent.New(agent.Args{
+		ChatGPTRegistration:   rt.Endpoint.ChatGPTRegistration,
 		AnalysisEnabled:       opts.analysis,
 		RepoDir:               cc.RepoDir,
 		From:                  opts.from,
@@ -518,11 +530,12 @@ func validateResumeIdentity(ctx context.Context, cc *commonContext, opts reviewO
 		}
 	}
 	return state.ValidateResume(session.ResumeRequest{
-		Identity:         sealed.Identity,
-		Provider:         rt.Provider,
-		Model:            rt.Model,
-		ProviderExplicit: opts.provider != "",
-		ModelExplicit:    opts.model != "",
+		ChatGPTRegistration: rt.Endpoint.ChatGPTRegistration,
+		Identity:            sealed.Identity,
+		Provider:            rt.Provider,
+		Model:               rt.Model,
+		ProviderExplicit:    opts.provider != "",
+		ModelExplicit:       opts.model != "",
 	})
 }
 

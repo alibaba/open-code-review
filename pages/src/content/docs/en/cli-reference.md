@@ -252,12 +252,14 @@ ocr rules check [--repo <path>] [--rule <path>] <file>
 
 ```text
 ocr auth login [--no-browser] [--new-account | --enable-plan] [--account <id>]
-ocr auth status [--account <id>]
+ocr auth status [--account <id> | --registration-id]
 ocr auth select <saved-client-id>
 ocr auth logout [--account <id>]
 ```
 
 Default: `--provider chatgpt`. `--no-browser` prints a local URL. `--enable-plan` requests consent for a saved account. No device flow.
+
+`ocr auth status --registration-id` prints only the active registration's local ID. Omit `--account` and keep the output private. See [Pin a review to a registration](../chatgpt-preview/#accounts-and-sign-out).
 
 ## `ocr llm`
 

@@ -203,32 +203,37 @@ func (s Store) withLock(ctx context.Context, fn func() error) error {
 func (s Store) Host(ctx context.Context) (string, error) {
 	var id string
 	err := s.withLock(ctx, func() error {
-		var record struct {
-			ID string `json:"id"`
-		}
-		b, err := os.ReadFile(filepath.Join(s.Dir, "host.json"))
-		if errors.Is(err, os.ErrNotExist) {
-			u, err := uuid.NewRandom()
-			if err != nil {
-				return err
-			}
-			record.ID = u.URN()
-			if err := s.write("host.json", record); err != nil {
-				return err
-			}
-		} else if err != nil {
-			return err
-		} else if json.Unmarshal(b, &record) != nil {
-			return errors.New("invalid ChatGPT host record")
-		}
-		u, err := uuid.Parse(record.ID)
-		if err != nil || u.Version() != 4 || u.Variant() != uuid.RFC4122 || !strings.HasPrefix(record.ID, "urn:uuid:") {
-			return errors.New("invalid ChatGPT host identifier")
-		}
-		id = record.ID
-		return nil
+		var err error
+		id, err = s.hostLocked()
+		return err
 	})
 	return id, err
+}
+
+func (s Store) hostLocked() (string, error) {
+	var record struct {
+		ID string `json:"id"`
+	}
+	b, err := os.ReadFile(filepath.Join(s.Dir, "host.json"))
+	if errors.Is(err, os.ErrNotExist) {
+		u, err := uuid.NewRandom()
+		if err != nil {
+			return "", err
+		}
+		record.ID = u.URN()
+		if err := s.write("host.json", record); err != nil {
+			return "", err
+		}
+	} else if err != nil {
+		return "", err
+	} else if json.Unmarshal(b, &record) != nil {
+		return "", errors.New("invalid ChatGPT host record")
+	}
+	u, err := uuid.Parse(record.ID)
+	if err != nil || u.Version() != 4 || u.Variant() != uuid.RFC4122 || !strings.HasPrefix(record.ID, "urn:uuid:") {
+		return "", errors.New("invalid ChatGPT host identifier")
+	}
+	return record.ID, nil
 }
 func (s Store) Clear(ctx context.Context, id string) error {
 	return s.withLock(ctx, func() error {
