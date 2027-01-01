@@ -46,16 +46,9 @@ func TestEmitRunResult_JSONBudgetStopIsPartial(t *testing.T) {
 			},
 		},
 	}
-	got := captureStdout(t, func() {
-		err := emitRunResult(context.Background(), ag, nil, time.Now(), "json", "developer", nil, nil, os.Stdout, nil)
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
+	out, _ := captureJSONOutput(t, func() error {
+		return emitRunResult(context.Background(), ag, nil, time.Now(), "json", "developer", nil, nil, os.Stdout, nil)
 	})
-	var out jsonOutput
-	if err := json.Unmarshal([]byte(got), &out); err != nil {
-		t.Fatalf("unmarshal: %v", err)
-	}
 	if out.Status != string(session.StatePartial) {
 		t.Errorf("status = %q, want %q (must mirror manifest.terminal_state, not a typed budget status)",
 			out.Status, session.StatePartial)
@@ -97,16 +90,9 @@ func TestEmitRunResult_JSONBudgetDoesNotOverrideLegacyStatus(t *testing.T) {
 		warnings:       []agent.AgentWarning{{Type: "subtask_error", File: "x.go", Message: "boom"}},
 		budgetExceeded: true,
 	}
-	got := captureStdout(t, func() {
-		err := emitRunResult(context.Background(), ag, nil, time.Now(), "json", "developer", nil, nil, os.Stdout, nil)
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
+	out, _ := captureJSONOutput(t, func() error {
+		return emitRunResult(context.Background(), ag, nil, time.Now(), "json", "developer", nil, nil, os.Stdout, nil)
 	})
-	var out jsonOutput
-	if err := json.Unmarshal([]byte(got), &out); err != nil {
-		t.Fatalf("unmarshal: %v", err)
-	}
 	if out.Status != "completed_with_errors" {
 		t.Errorf("status = %q, want completed_with_errors (budgetExceeded must not override it)", out.Status)
 	}
@@ -125,16 +111,9 @@ func TestEmitRunResult_JSONNoBudgetIsSuccess(t *testing.T) {
 		outputTokens:  5,
 		totalTokens:   15,
 	}
-	got := captureStdout(t, func() {
-		err := emitRunResult(context.Background(), ag, nil, time.Now(), "json", "developer", nil, nil, os.Stdout, nil)
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
+	out, _ := captureJSONOutput(t, func() error {
+		return emitRunResult(context.Background(), ag, nil, time.Now(), "json", "developer", nil, nil, os.Stdout, nil)
 	})
-	var out jsonOutput
-	if err := json.Unmarshal([]byte(got), &out); err != nil {
-		t.Fatalf("unmarshal: %v", err)
-	}
 	if out.Status != "success" {
 		t.Errorf("status = %q, want success", out.Status)
 	}

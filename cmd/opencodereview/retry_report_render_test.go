@@ -368,15 +368,9 @@ func TestRetryReport_TerminalAndJSONReadSameFrozenResult(t *testing.T) {
 	outputRetryReportText(&text, rep)
 
 	ag := &mockResultProvider{filesReviewed: 2, manifest: mockManifest(session.StateComplete)}
-	jsonGot := captureStdout(t, func() {
-		if err := emitRunResult(context.Background(), ag, nil, time.Now(), "json", "developer", nil, nil, os.Stdout, rep); err != nil {
-			t.Fatalf("emitRunResult: %v", err)
-		}
+	out, _ := captureJSONOutput(t, func() error {
+		return emitRunResult(context.Background(), ag, nil, time.Now(), "json", "developer", nil, nil, os.Stdout, rep)
 	})
-	var out jsonOutput
-	if err := json.Unmarshal([]byte(jsonGot), &out); err != nil {
-		t.Fatalf("unmarshal: %v", err)
-	}
 	if out.RetryReport == nil {
 		t.Fatal("retry_report missing")
 	}
