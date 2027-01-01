@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -66,6 +67,50 @@ func TestBackgroundPaginationAndObservationReplay(test *testing.T) {
 		if observation.ErrorClass != "" && runner.validateAnalysis(Analysis{Markdown: "[[" + observation.ID + "]]"}) == nil {
 			test.Fatal("failed observation accepted as evidence")
 		}
+	}
+}
+
+func TestCompactCodeObservationReplaysFullRecord(test *testing.T) {
+	input := fixture(test)
+	for i := range input.Diffs {
+		if input.Diffs[i].NewPath == "main.go" {
+			input.Diffs[i].Diff = "@@ -1 +1 @@\n-old\n+\"</content>\" & " + strings.Repeat("\u2192", 50)
+		}
+	}
+	runner := newTestRunner(test, input, nil, nil)
+	observePair(test, runner)
+	result, err := runner.dispatch(test.Context(), "file_read_diff", `{"path_array":["main.go"]}`)
+	if err != nil {
+		test.Fatal(err)
+	}
+	saved := checkCodeObservation(test, runner, result.Content)
+	if strings.Contains(result.Content, "</content>") || !strings.Contains(saved.ReturnedContent, `"</content>"`) {
+		test.Fatal("expected JSON-escaped evidence in the model message")
+	}
+	if metadata, ok := runner.store.get(saved.ID); !ok || metadata.ReturnedContent != "" {
+		test.Fatal("expected metadata only in the observation index")
+	}
+	var replay strings.Builder
+	for {
+		args := marshal(test, map[string]any{"kind": "observation", "id": saved.ID, "cursor": replay.Len(), "max_bytes": 64})
+		outcome, err := runner.dispatch(test.Context(), "context_read", args)
+		if err != nil {
+			test.Fatal(err)
+		}
+		var page Observation
+		if err := json.Unmarshal([]byte(outcome.Content), &page); err != nil {
+			test.Fatal(err)
+		}
+		replay.WriteString(page.ReturnedContent)
+		if !page.Truncated {
+			break
+		}
+		if page.ReturnedContent == "" || page.Continuation != strconv.Itoa(replay.Len()) {
+			test.Fatalf("invalid replay continuation: %+v", page)
+		}
+	}
+	if replay.String() != marshal(test, saved) || len(runner.store.items) != 3 {
+		test.Fatal("paged replay changed the original evidence or created a new observation")
 	}
 }
 

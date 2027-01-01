@@ -5,7 +5,6 @@ package behaviortask
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -368,10 +367,7 @@ func TestDispatchCodeSearchStringFilePatternsContract(test *testing.T) {
 		if err != nil {
 			test.Fatalf("dispatch rejected file_patterns %v: %v", value, err)
 		}
-		var observation Observation
-		if err := json.Unmarshal([]byte(outcome.Content), &observation); err != nil {
-			test.Fatal(err)
-		}
+		observation := checkCodeObservation(test, runner, outcome.Content)
 		if len(observation.Locations) != 1 || observation.Locations[0].Path != "main.go" || !strings.Contains(observation.ReturnedContent, "old value") {
 			test.Fatalf("expected only a match in main.go, got %+v", observation)
 		}

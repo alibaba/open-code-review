@@ -445,12 +445,16 @@ func (runner *Runner) dispatch(ctx context.Context, name, raw string) (llmloop.T
 		data, marshalErr := json.Marshal(observation)
 		return llmloop.ToolOutcome{Content: string(data)}, marshalErr
 	}
-	content, persistErr := runner.store.append(observation)
+	saved, persistErr := runner.store.append(observation)
 	if persistErr != nil {
 		return llmloop.ToolOutcome{Action: llmloop.Fail}, fmt.Errorf("persist observation: %w", persistErr)
 	}
-	if observation.ErrorClass != "" {
-		runner.loop.RecordWarning("observation_error", runner.store.items[len(runner.store.items)-1].ID, observation.ErrorClass)
+	if saved.ErrorClass != "" {
+		runner.loop.RecordWarning("observation_error", saved.ID, saved.ErrorClass)
 	}
-	return llmloop.ToolOutcome{Content: content}, nil
+	content, err := saved.modelJSON()
+	if err != nil {
+		return llmloop.ToolOutcome{Action: llmloop.Fail}, fmt.Errorf("encode observation: %w", err)
+	}
+	return llmloop.ToolOutcome{Content: string(content)}, nil
 }
