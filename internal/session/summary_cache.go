@@ -15,12 +15,12 @@ import (
 	"time"
 )
 
-// Bump the affected filename version when the Viewer or CLI changes its
-// summary schema or record interpretation. Bump stampFormat for changes
-// to the shared journal fingerprint or snapshot encoding.
+// Bump the affected filename version for Viewer- or CLI-only changes.
+// Bump stampFormat for shared changes to record validation, the journal
+// fingerprint or snapshot encoding.
 const viewerCacheName = ".ocr-viewer-v1.cache"
 const summaryCacheName = ".ocr-list-v1.cache"
-const stampFormat = "v2/" + runtime.GOOS
+const stampFormat = "v3/" + runtime.GOOS
 const maxSnapshotSize = 16 << 20 // Includes the checksum.
 const sampleSize = 1024
 
@@ -101,7 +101,7 @@ func loadSummaryCache(dir, repo string) *summaryCache {
 	if c != nil {
 		c.valid = func(s *Summary, path string) bool { return s.FilePath == path }
 		c.parse = func(f *os.File, id string) (*Summary, bool, error) {
-			s, err := readOpenSummary(f, id, repo, nil)
+			s, err := readOpenSummary(f, id, "", nil)
 			return s, err == nil && !s.Running && !s.Aborted, err
 		}
 	}

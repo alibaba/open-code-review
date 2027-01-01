@@ -8,7 +8,6 @@ package viewer
 
 import (
 	"bufio"
-	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -159,7 +158,6 @@ func listSessions(root, encodedRepo string, indexed bool) ([]SessionSummary, err
 				continue // skip unreadable files
 			}
 		}
-		s.SessionID = sessionID
 		summaries = append(summaries, s)
 	}
 
@@ -186,8 +184,7 @@ func largeJournal(e os.DirEntry) bool {
 	return err == nil && info.Size() >= 64<<10
 }
 
-// peekSession reads the first record, all review_item records (for comment
-// count), and the last record of a JSONL file.
+// peekSession checks record IDs without building the full conversation.
 func peekSession(path string) (SessionSummary, error) {
 	return peekSessionBuffered(path, nil)
 }
@@ -213,63 +210,82 @@ func readListingSummary(r io.Reader, id string, s *SessionSummary, buffer *bufio
 }
 
 func peekRecords(reader io.Reader, summary *SessionSummary) error {
-	var lastLine []byte
-	readErr := readJSONLLines(reader, func(line []byte) {
-		lastLine = line
-
-		if summary.Timestamp.IsZero() {
+	var endLine []byte
+	err := readSessionRecords(reader, summary.SessionID, func(line []byte, header recordHeader) {
+		endLine = nil
+		switch header.Type {
+		case "session_end":
+			endLine = line
+		case "session_start":
 			var rec map[string]any
-			if err := json.Unmarshal(line, &rec); err != nil {
-				return
+			if json.Unmarshal(line, &rec) == nil {
+				applySessionStart(summary, rec)
 			}
-			applySessionStart(summary, rec)
-			return
-		}
-
-		// Count comments from review_item_done/reused records
-		if len(line) > 0 && (bytes.Contains(line, []byte(`"review_item_done"`)) || bytes.Contains(line, []byte(`"review_item_reused"`))) {
-			var rec map[string]any
-			if err := json.Unmarshal(line, &rec); err == nil {
-				if comments, ok := rec["comments"].([]any); ok {
-					summary.CommentCount += len(comments)
-				}
+		case "review_item_done", "review_item_reused":
+			var rec struct{ Comments []json.RawMessage }
+			if json.Unmarshal(line, &rec) == nil {
+				summary.CommentCount += len(rec.Comments)
 			}
 		}
 	})
-
-	if len(lastLine) > 0 {
+	if err != nil {
+		return err
+	}
+	if endLine != nil {
 		var rec map[string]any
-		if err := json.Unmarshal(lastLine, &rec); err == nil {
-			if typ, _ := rec["type"].(string); typ == "session_end" {
-				applySessionEnd(summary, rec)
-			}
+		if json.Unmarshal(endLine, &rec) == nil {
+			applySessionEnd(summary, rec)
 		}
 	}
-	return readErr
+	return nil
+}
+
+type recordHeader struct {
+	Type      string
+	SessionID string `json:"sessionId"`
+	FilePath  string
+	TaskType  TaskType
+	RequestNo int `json:"request_no"`
+}
+
+// A nil visitor checks the record IDs without collecting any report content.
+func readSessionRecords(reader io.Reader, sessionID string, visit func([]byte, recordHeader)) error {
+	return readJSONLLines(reader, func(line []byte) error {
+		var header recordHeader
+		err := json.Unmarshal(line, &header)
+		if header.SessionID != "" && header.SessionID != sessionID {
+			return fmt.Errorf("%w: %s", session.ErrSessionNotFound, sessionID)
+		}
+		// A malformed tail after session_end must prevent caching the journal.
+		if err != nil {
+			header = recordHeader{}
+		}
+		if visit != nil {
+			visit(line, header)
+		}
+		return nil
+	})
 }
 
 // readJSONLLines visits each physical JSONL record without bufio.Scanner's
 // fixed token ceiling. session_end embeds the complete run manifest and can
 // legitimately exceed the former 10 MiB scanner limit on very large reviews.
 // Each record owns its buffer, so visit may retain it after returning.
-func readJSONLLines(r io.Reader, visit func([]byte)) error {
+func readJSONLLines(r io.Reader, visit func([]byte) error) error {
 	reader := bufio.NewReaderSize(r, 64*1024)
 	for {
 		line, err := reader.ReadBytes('\n')
-		switch err {
-		case nil:
-			visit(line)
-			continue
-		case io.EOF:
-			if len(line) > 0 {
-				visit(line)
-			}
-			return nil
-		default:
-			// ReadBytes may return partial data together with a non-EOF error.
-			// Discard it rather than presenting a corrupt fragment as a JSONL
-			// record to callers.
+		if err != nil && err != io.EOF {
+			// A non-EOF error may leave a partial record in line.
 			return err
+		}
+		if len(line) > 0 {
+			if visitErr := visit(line); visitErr != nil {
+				return visitErr
+			}
+		}
+		if err == io.EOF {
+			return nil
 		}
 	}
 }
@@ -531,7 +547,10 @@ func LoadSession(root, encodedRepo, sessionID string) (*ViewSession, error) {
 	running, aborted, err := session.ReadWithLiveness(path, func(reader io.Reader) (bool, error) {
 		var readErr error
 		vs, readErr = readSession(reader, sessionID)
-		return !vs.Summary.Aborted, readErr
+		if readErr != nil {
+			return false, readErr
+		}
+		return !vs.Summary.Aborted, nil
 	})
 	if err != nil {
 		return nil, err
@@ -565,14 +584,8 @@ func readSession(reader io.Reader, sessionID string) (*ViewSession, error) {
 		return nil
 	}
 
-	readErr := readJSONLLines(reader, func(line []byte) {
-		var header struct {
-			Type      string
-			FilePath  string
-			TaskType  TaskType
-			RequestNo int `json:"request_no"`
-		}
-		if json.Unmarshal(line, &header) != nil {
+	readErr := readSessionRecords(reader, sessionID, func(line []byte, header recordHeader) {
+		if header.Type == "" {
 			return
 		}
 		if header.Type == "llm_request" {
@@ -752,6 +765,9 @@ func readSession(reader io.Reader, sessionID string) (*ViewSession, error) {
 			applySessionEnd(&vs.Summary, rec)
 		}
 	})
+	if readErr != nil {
+		return nil, readErr
+	}
 
 	// Aggregate token usage across all task cards
 	fileBreakdown := make([]FileTokenUsage, 0, len(vs.Files))
@@ -796,7 +812,7 @@ func readSession(reader io.Reader, sessionID string) (*ViewSession, error) {
 
 	vs.Summary.SessionID = sessionID
 	vs.Summary.CommentCount = len(vs.Comments)
-	return vs, readErr
+	return vs, nil
 }
 
 // commentMarkID returns a stable identity for one comment within an immutable

@@ -8,6 +8,9 @@ import (
 	"fmt"
 	"html/template"
 	"io"
+	"path/filepath"
+
+	"github.com/alibaba/open-code-review/internal/session"
 )
 
 // ExportSession renders one persisted session as a single self-contained HTML
@@ -28,10 +31,15 @@ import (
 // Callers pass a writer that creates its target lazily on the first write, so
 // streaming a half-rendered page into it would leave a truncated file behind
 // when Execute fails partway through.
-func ExportSession(out io.Writer, root, encodedRepo, sessionID string) error {
+func ExportSession(out io.Writer, sessionsDir, repoDir, sessionID string) error {
+	sessionsDir = filepath.Clean(sessionsDir)
+	root, encodedRepo := filepath.Dir(sessionsDir), filepath.Base(sessionsDir)
 	vs, err := LoadSession(root, encodedRepo, sessionID)
 	if err != nil {
 		return fmt.Errorf("load session %q: %w", sessionID, err)
+	}
+	if err := session.CheckRecordedRepo(repoDir, sessionID, vs.Summary.CWD); err != nil {
+		return err
 	}
 
 	css, err := assets.ReadFile("static/style.css")

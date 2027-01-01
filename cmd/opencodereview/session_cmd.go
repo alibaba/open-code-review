@@ -256,7 +256,6 @@ func runSessionExport(sessionID string) (retErr error) {
 	if err != nil {
 		return err
 	}
-	root, encodedRepo := filepath.Split(dir)
 
 	out, closeOut, err := resolveOutputWriter(sessionExportOutput, "html")
 	if err != nil {
@@ -268,7 +267,7 @@ func runSessionExport(sessionID string) (retErr error) {
 		}
 	}()
 
-	return viewer.ExportSession(out, filepath.Clean(root), encodedRepo, sessionID)
+	return viewer.ExportSession(out, dir, resolvedRepo, sessionID)
 }
 
 func runSessionList() error {

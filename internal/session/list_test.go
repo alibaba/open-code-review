@@ -459,7 +459,7 @@ func TestReadWithLivenessDuringFinalize(t *testing.T) {
 					}
 				}
 				var ended bool
-				if err := readSessionRecords(reader, path, func(rec summaryRecord) {
+				if err := readSessionRecords(reader, path, history.SessionID, func(rec summaryRecord) {
 					ended = ended || rec.Type == "session_end"
 				}); err != nil {
 					return false, err

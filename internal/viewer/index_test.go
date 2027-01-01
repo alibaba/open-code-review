@@ -19,7 +19,7 @@ import (
 )
 
 func indexJournal(size int) string {
-	return `{"type":"session_start","timestamp":"2026-11-17T00:00:00Z","sessionId":"internal"}
+	return `{"type":"session_start","timestamp":"2026-11-17T00:00:00Z"}
 ` + strings.Repeat(`{"type":"llm_response","content":"`+strings.Repeat("x", size)+`"}
 `, 16) + `{"type":"review_item_done","comments":[{}]}
 {"type":"session_end","files_reviewed":["a.go"],"duration_seconds":12,"run_manifest":{"schema_version":"ocr.run-manifest/v1","terminal_state":"complete","operation":"review"}}
@@ -89,6 +89,7 @@ func TestViewerIndex(t *testing.T) {
 	put("z", x)
 	put("tail", x+"bad\n")
 	put("partial", strings.Split(x, `{"type":"session_end"`)[0])
+	put("mixed", strings.Replace(x, `"type":"session_end"`, `"type":"session_end","sessionId":"other"`, 1))
 	check := func() {
 		want, err := listSessions(d, ".", false)
 		if err != nil {
@@ -96,6 +97,9 @@ func TestViewerIndex(t *testing.T) {
 			return
 		}
 		got, err := ListSessions(d, ".")
+		if slices.ContainsFunc(got, func(s SessionSummary) bool { return s.SessionID == "mixed" }) {
+			t.Error("listed a journal with a conflicting session ID")
+		}
 		if err != nil || !reflect.DeepEqual(want, got) {
 			t.Errorf("indexed rows differ from scan (%d vs %d): %v", len(got), len(want), err)
 		}
