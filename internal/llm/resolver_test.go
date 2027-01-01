@@ -1958,7 +1958,9 @@ func TestValidateTimeoutSec(t *testing.T) {
 		{"positive 300", 300, 300 * time.Second, false},
 		{"negative -1", -1, 0, true},
 		{"negative -100", -100, 0, true},
-		{"max safe", 9223372036, 9223372036 * time.Second, false},
+		{"max safe", 9223372006, 9223372006 * time.Second, false},
+		{"overflows with header margin", 9223372007, 0, true},
+		{"was the old max", 9223372036, 0, true},
 	}
 
 	for _, tt := range tests {
