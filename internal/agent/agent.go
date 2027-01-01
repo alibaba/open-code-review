@@ -130,6 +130,14 @@ type Args struct {
 	// variables with no named provider.
 	Provider string
 
+	// Effort is the resolved review effort preset (e.g. "low", "medium", "high")
+	// recorded in the manifest's execution.effort.
+	Effort string
+
+	// ReasoningEffort is a non-secret summary of the model's reasoning setting
+	// (e.g. "medium", "off", "enabled (8192)") recorded in execution.reasoning_effort.
+	ReasoningEffort string
+
 	// EndpointSource is the non-secret label for the configuration source that
 	// resolved the endpoint. It is persisted with the session for diagnostics.
 	EndpointSource string
@@ -1034,6 +1042,8 @@ func (a *Agent) initManifest() {
 		OCRVersion:            llm.AppVersion,
 		Provider:              a.args.Provider,
 		Model:                 a.args.Model,
+		Effort:                a.args.Effort,
+		ReasoningEffort:       a.args.ReasoningEffort,
 		ConfiguredConcurrency: a.args.MaxConcurrency,
 		MaxToolRequestTimes:   a.args.Template.MaxToolRequestTimes,
 		RuleConfigSHA256:      a.ruleConfigSHA256(),

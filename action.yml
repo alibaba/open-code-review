@@ -1091,6 +1091,14 @@ runs:
         # available; context.issue.number resolves nothing on a workflow_run.
         OCR_PR_NUMBER: ${{ env.PR_NUMBER }}
         OCR_RESOLVE_OUTDATED: ${{ env.RESOLVE_OUTDATED }}
+        OCR_LLM_URL: ${{ inputs.llm_url }}
+        OCR_LLM_TOKEN: ${{ inputs.llm_auth_token }}
+        OCR_LLM_MODEL: ${{ inputs.llm_model }}
+        OCR_LLM_PROTOCOL: ${{ env.OCR_LLM_PROTOCOL_EXPLICIT }}
+        OCR_USE_ANTHROPIC: ${{ inputs.llm_use_anthropic }}
+        OCR_LLM_REASONING_EFFORT: ${{ env.LLM_REASONING_EFFORT }}
+        OCR_EXTRA_BODY: ${{ inputs.llm_extra_body }}
+        OCR_EFFORT: ${{ env.EFFORT }}
       with:
         github-token: ${{ inputs.github_token }}
         script: |
@@ -1140,6 +1148,15 @@ runs:
             // Pins the summary anchor's author check to the app that owns the
             // OCR summary (see OCR_CHECKPOINT_APP_SLUG above).
             appSlug: process.env.OCR_CHECKPOINT_APP_SLUG || '',
+            llmUrl: process.env.OCR_LLM_URL || '',
+            llmAuthToken: process.env.OCR_LLM_TOKEN || '',
+            llmModel: process.env.OCR_LLM_MODEL || '',
+            llmProtocol: process.env.OCR_LLM_PROTOCOL || (['', 'true', '1', 'yes'].includes((process.env.OCR_USE_ANTHROPIC || '').toLowerCase()) ? 'anthropic' : 'openai'),
+            llmReasoningEffort: process.env.OCR_LLM_REASONING_EFFORT || '',
+            llmExtraBody: process.env.OCR_EXTRA_BODY || '',
+            reviewEffort: process.env.OCR_EFFORT || '',
+            modelsDevUrl: 'https://models.dev/api.json',
+            pricingCacheDir: process.env.RUNNER_TEMP || '',
           });
 
     - name: Fail job on OCR error
