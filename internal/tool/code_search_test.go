@@ -10,9 +10,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf8"
 
 	"github.com/alibaba/open-code-review/internal/gitcmd"
@@ -275,6 +277,171 @@ func TestGitGrep_ResultLimit(t *testing.T) {
 	}
 }
 
+func TestGitGrep_StreamedOutput(t *testing.T) {
+	dir := setupTestRepo(t)
+	pad := strings.Repeat("x", 128<<10)
+	writeTestFile(t, dir, "a.txt", pad+"needle"+pad+"\nneedle: next\n")
+	writeTestFile(t, dir, "b.txt", strings.Repeat("needle\n", 98))
+	writeTestFile(t, dir, "c.txt", strings.Repeat("y", len(pad))+"needle\nneedle\n")
+	writeTestFile(t, dir, "d.txt", "needle\n")
+	comparisonGit(t, dir, "add", ".")
+
+	var want strings.Builder
+	want.WriteString("Note: Showing the first 100 matches across 4 matching files. Some files are partially shown or omitted entirely. Narrow file_patterns to see the rest.\n")
+	want.WriteString("File: a.txt\nMatch lines: 2\n1|" + pad[:253] + "needle" + pad[:253] + "\n")
+	want.WriteString("Note: " + SearchExcerptHint + "\n2|needle: next\n\n")
+	want.WriteString("File: b.txt\nMatch lines: 98\n")
+	for i := 1; i <= 98; i++ {
+		fmt.Fprintf(&want, "%d|needle\n", i)
+	}
+	want.WriteString("\n")
+
+	runner := gitcmd.New(1)
+	analysis, err := runner.ForAnalysis(t.Context(), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range []*gitcmd.Runner{nil, runner, analysis} {
+		search := NewCodeSearch(&FileReader{RepoDir: dir, Mode: ModeWorkspace, Runner: r})
+		got, err := search.gitGrep(t.Context(), "needle", true, false, nil)
+		if err != nil || got != want.String() {
+			t.Fatalf("streamed search: got %q, %v, want %q", got, err, want.String())
+		}
+		got, err = search.gitGrep(t.Context(), "absent", true, false, nil)
+		if err != nil || got != wantLiteralSearchMiss {
+			t.Fatalf("streamed miss: got %q, %v", got, err)
+		}
+	}
+}
+
+func TestGrepResultsIncompleteRecords(t *testing.T) {
+	var results grepResults
+	for _, line := range []string{"a.go", "a.go:12", "a.go:12:3", "a.go:12:3:"} {
+		results.add([]byte(line), "^", false, true)
+		results.add([]byte("HEAD:"+line), "^", true, true)
+	}
+	if results.count != 0 || len(results.files) != 0 || len(results.order) != 0 {
+		t.Fatalf("invalid records changed results: %+v", results)
+	}
+	// A zero-width match at column one is valid even on an empty line.
+	results.add([]byte("a.go:12:1:"), "^", false, true)
+	if matches := results.files["a.go"]; len(matches) != 1 || matches[0].content != "" {
+		t.Fatalf("missing empty-line match: %+v", results)
+	}
+}
+
+func TestGrepResultsPostLimitAccounting(t *testing.T) {
+	var results grepResults
+	for i := 1; i <= gitGrepMaxCount; i++ {
+		line := fmt.Sprintf("HEAD:a:%d:1:needle", i)
+		results.add([]byte(line), "needle", true, false)
+	}
+	if results.count != gitGrepMaxCount || len(results.files) != 1 || len(results.order) != 1 {
+		t.Fatalf("exact limit state mismatch: count=%d files=%d order=%v", results.count, len(results.files), results.order)
+	}
+
+	results.add([]byte("HEAD:z:1:foo:1:1:needle"), "needle", true, false)
+	if results.count <= gitGrepMaxCount || len(results.files) != 2 || !slices.Equal(results.order, []string{"a"}) {
+		t.Fatalf("post-limit colon path not counted: count=%d files=%d order=%v", results.count, len(results.files), results.order)
+	}
+
+	// Duplicate post-limit hits and malformed records must not increase the file count.
+	for _, line := range []string{"HEAD:z:1:foo:2:1:needle", "HEAD:bad:1:2", "HEAD:bad:x:1:needle"} {
+		results.add([]byte(line), "needle", true, false)
+	}
+	if len(results.files) != 2 || !slices.Equal(results.order, []string{"a"}) {
+		t.Fatalf("unexpected post-limit file count: files=%v order=%v", results.files, results.order)
+	}
+}
+
+func TestGitGrep_CommitMode_PostLimitColonPath(t *testing.T) {
+	createCommit := func(t *testing.T, dir, secondPath string) string {
+		t.Helper()
+		gitPipe := func(stdin string, args ...string) string {
+			t.Helper()
+			cmd := exec.Command("git", args...)
+			cmd.Dir = dir
+			cmd.Stdin = strings.NewReader(stdin)
+			out, err := cmd.CombinedOutput()
+			if err != nil {
+				t.Fatalf("git %v: %v\n%s", args, err, out)
+			}
+			return strings.TrimSpace(string(out))
+		}
+		blobA := gitPipe(strings.Repeat("needle\n", gitGrepMaxCount), "hash-object", "-w", "--stdin")
+		blobZ := gitPipe("needle\n", "hash-object", "-w", "--stdin")
+		treeSpec := fmt.Sprintf("100644 blob %s\ta\n100644 blob %s\t%s\n", blobA, blobZ, secondPath)
+		tree := gitPipe(treeSpec, "mktree")
+		return gitPipe("fixture\n", "-c", "user.name=Test", "-c", "user.email=test@test.com", "commit-tree", tree)
+	}
+
+	var outputs [2]string
+	for i, secondPath := range []string{"z:1:foo", "z"} {
+		t.Run(secondPath, func(t *testing.T) {
+			dir := setupTestRepo(t)
+			commit := createCommit(t, dir, secondPath)
+			search := NewCodeSearch(&FileReader{RepoDir: dir, Ref: commit, Mode: ModeCommit, Runner: gitcmd.New(1)})
+			got, err := search.gitGrep(t.Context(), "needle", true, false, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			const wantPrefix = "Note: Showing the first 100 matches across 2 matching files."
+			if !strings.HasPrefix(got, wantPrefix) {
+				t.Fatalf("missing truncation notice:\n%s", got)
+			}
+			if !strings.Contains(got, "File: a\nMatch lines: 100\n") || strings.Contains(got, "File: z") {
+				t.Fatalf("unexpected file sections:\n%s", got)
+			}
+			if count := strings.Count(got, "|needle\n"); count != gitGrepMaxCount {
+				t.Fatalf("rendered %d matches, want %d", count, gitGrepMaxCount)
+			}
+			outputs[i] = got
+		})
+	}
+	if outputs[0] != outputs[1] {
+		t.Fatalf("colon path output diverged from control:\n--- colon ---\n%s\n--- control ---\n%s", outputs[0], outputs[1])
+	}
+}
+
+func BenchmarkGitGrep(b *testing.B) {
+	for _, files := range []int{10, 100, 300} {
+		dir := b.TempDir()
+		data := []byte(strings.Repeat("needle"+strings.Repeat("x", 505)+"\n", 101))
+		for i := range files {
+			if i == files-1 {
+				copy(data[len("needle"):], "sparse")
+			}
+			path := filepath.Join(dir, fmt.Sprintf("file%03d.txt", i))
+			if err := os.WriteFile(path, data, 0o600); err != nil {
+				b.Fatal(err)
+			}
+		}
+		runner := gitcmd.New(1)
+		for _, args := range [][]string{{"init", "-q"}, {"add", "."}} {
+			if out, err := runner.Run(b.Context(), dir, args...); err != nil {
+				b.Fatalf("git %v: %v: %s", args, err, out)
+			}
+		}
+		search := NewCodeSearch(&FileReader{RepoDir: dir, Mode: ModeWorkspace, Runner: runner})
+		for _, tc := range []struct {
+			name, query, want string
+		}{
+			{"broad", "needle", fmt.Sprintf("across %d matching files", files)},
+			{"sparse", "sparse", "Match lines: 1\n"},
+		} {
+			b.Run(fmt.Sprintf("%s/%d", tc.name, files), func(b *testing.B) {
+				b.ReportAllocs()
+				for b.Loop() {
+					got, err := search.gitGrep(b.Context(), tc.query, true, false, nil)
+					if err != nil || !strings.Contains(got, tc.want) {
+						b.Fatalf("expected %q, got %q, %v", tc.want, got, err)
+					}
+				}
+			})
+		}
+	}
+}
+
 func TestGitGrep_CommitMode_Found(t *testing.T) {
 	dir := setupTestRepo(t)
 	commit := getHeadCommit(t, dir)
@@ -401,8 +568,61 @@ func TestGitGrep_InvalidRef_ReturnsError(t *testing.T) {
 	if !strings.Contains(err.Error(), "git grep failed") {
 		t.Errorf("expected git grep failure, got: %v", err)
 	}
+	var exit *exec.ExitError
+	if !errors.As(err, &exit) || exit.ExitCode() != 128 || !strings.Contains(err.Error(), p.FileReader.Ref) {
+		t.Errorf("expected git exit 128 and the bad revision in stderr, got %v", err)
+	}
 	if strings.Contains(err.Error(), "use_perl_regexp") {
 		t.Errorf("invalid ref got regex advice: %v", err)
+	}
+}
+
+func TestGitGrep_RejectsPartialOutput(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Git shim requires a POSIX shell")
+	}
+	// A successful retry would hide the failure of the original search.
+	const script = `#!/bin/sh
+for arg do
+    if [ "$arg" = --no-index ]; then
+        echo 'retry.txt:1:1:needle'
+        exit 0
+    fi
+done
+echo 'partial.txt:1:1:needle'
+printf '%s' "$GREP_TEST_STDERR" >&2
+exit "$GREP_TEST_EXIT"
+`
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "git"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	for _, tc := range []struct {
+		name       string
+		code       int
+		diagnostic string
+	}{
+		{"miss_with_output", 1, ""},
+		{"miss_with_diagnostic", 1, "incomplete search"},
+		{"index_error", 128, "fatal: cannot read .git/index"},
+		{"usage_error", 129, "error: invalid option"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("GREP_TEST_STDERR", tc.diagnostic)
+			t.Setenv("GREP_TEST_EXIT", fmt.Sprint(tc.code))
+			for _, runner := range []*gitcmd.Runner{nil, gitcmd.New(1)} {
+				search := NewCodeSearch(&FileReader{RepoDir: dir, Mode: ModeWorkspace, Runner: runner})
+				got, err := search.gitGrep(t.Context(), "needle", true, false, nil)
+				var exit *exec.ExitError
+				if got != "" || !errors.As(err, &exit) || exit.ExitCode() != tc.code {
+					t.Fatalf("expected exit %d without matches, got %q, %v", tc.code, got, err)
+				}
+				if !strings.Contains(err.Error(), tc.diagnostic) || strings.Contains(err.Error(), "partial.txt") {
+					t.Fatalf("expected only the Git diagnostic %q, got %v", tc.diagnostic, err)
+				}
+			}
+		})
 	}
 }
 
@@ -887,20 +1107,19 @@ func TestGitGrep_WithRunner_CommitMode(t *testing.T) {
 
 func TestGitGrep_Timeout(t *testing.T) {
 	dir := setupTestRepo(t)
-	p := NewCodeSearch(&FileReader{RepoDir: dir, Mode: ModeWorkspace})
-
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-
-	result, err := p.gitGrep(ctx, "Hello", false, false, nil)
-	if err != nil {
-		if !errors.Is(err, context.Canceled) {
-			t.Fatalf("expected context.Canceled, got: %v", err)
+	expired, stop := context.WithTimeout(t.Context(), -time.Second)
+	defer stop()
+	for _, runner := range []*gitcmd.Runner{nil, gitcmd.New(1)} {
+		p := NewCodeSearch(&FileReader{RepoDir: dir, Mode: ModeWorkspace, Runner: runner})
+		if got, err := p.gitGrep(ctx, "Hello", false, false, nil); got != "" || !errors.Is(err, context.Canceled) {
+			t.Fatalf("canceled search: got %q, %v", got, err)
 		}
-		return
-	}
-	if !strings.Contains(result, "timed out") && !strings.Contains(result, "No matches found") {
-		t.Errorf("expected timeout or no matches message, got: %s", result)
+		got, err := p.gitGrep(expired, "Hello", false, false, nil)
+		if got != "" || !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "git grep timed out") {
+			t.Fatalf("expired search: got %q, %v", got, err)
+		}
 	}
 }
 
@@ -1100,24 +1319,24 @@ func TestLiteralRuneBoundaries(t *testing.T) {
 		{"\u754c", "\u754c"},
 	} {
 		line := pad + "x" + tc.hit + "y" + pad
-		got := searchSnippet(line, tc.query, len(pad)+1, false)
+		got := searchSnippet([]byte(line), tc.query, len(pad)+1, false)
 		if len(got) > 512 || len(got) < 508 || !utf8.ValidString(got) || !strings.Contains(got, tc.hit) || !strings.Contains(line, got) {
 			t.Errorf("invalid window for %q: %q", tc.query, got)
 		}
 	}
 	wideHit := strings.Repeat("\u212a", 256)
-	got := searchSnippet(pad+wideHit+pad, strings.Repeat("k", 256), len(pad), false)
+	got := searchSnippet([]byte(pad+wideHit+pad), strings.Repeat("k", 256), len(pad), false)
 	if got != wideHit[:510] {
 		t.Fatalf("a folded match larger than 512 bytes must stop at a rune boundary: %q", got)
 	}
-	if got := searchSnippet("hit"+strings.Repeat("\x80", 600), "hit", 0, false); got != "hit" {
+	if got := searchSnippet([]byte("hit"+strings.Repeat("\x80", 600)), "hit", 0, false); got != "hit" {
 		t.Fatalf("invalid trailing bytes removed part of the match: %q", got)
 	}
 	query := strings.Repeat("k", 100)
 	hit := strings.Repeat("\u212a", 100)
 	context := strings.Repeat("x", 128)
 	for _, line := range []string{hit + context, context + hit} {
-		if got := searchSnippet(line, query, strings.Index(line, hit), false); got != line {
+		if got := searchSnippet([]byte(line), query, strings.Index(line, hit), false); got != line {
 			t.Errorf("unnecessarily shortened edge match to %d of %d bytes", len(got), len(line))
 		}
 	}
