@@ -2589,7 +2589,12 @@ const MAX_COMMENT_STDERR_CHARS = 20000;
 function tailForComment(text, limit = MAX_COMMENT_STDERR_CHARS) {
   const s = String(text || "");
   if (s.length <= limit) return s;
-  return `[... ${s.length - limit} earlier characters truncated; see the ocr-stderr.log artifact ...]\n${s.slice(-limit)}`;
+  let start = s.length - limit;
+  const code = s.charCodeAt(start);
+  // A UTF-16 cut can land on a low surrogate and leave an unpaired half.
+  if (code >= 0xdc00 && code <= 0xdfff) start += 1;
+  const tail = s.slice(start);
+  return `[... ${s.length - tail.length} earlier characters truncated; see the ocr-stderr.log artifact ...]\n${tail}`;
 }
 
 function safeFence(content) {

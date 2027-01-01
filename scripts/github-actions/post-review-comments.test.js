@@ -6375,6 +6375,24 @@ function testTailForCommentKeepsTheTail() {
   assert.ok(!out.includes("HEAD-LINE"), "the head must be truncated away");
   assert.match(out, /earlier characters truncated; see the ocr-stderr\.log artifact/, "truncation must be announced");
   assert.ok(out.length <= MAX_COMMENT_STDERR_CHARS + 200, "the result stays far below GitHub's comment limit");
+
+  const ascii = "a".repeat(50);
+  assert.strictEqual(tailForComment(ascii, 50), ascii, "ASCII within the limit is unchanged");
+  const over = tailForComment("a".repeat(51), 50);
+  assert.match(over, /\[\.\.\. 1 earlier characters truncated;/, "one extra ASCII character is counted");
+
+  const rocket = "\uD83D\uDE80";
+  const clipped = tailForComment(rocket + "a".repeat(19999), 20000);
+  const payload = clipped.slice(clipped.indexOf("\n") + 1);
+  assert.ok(!payload.startsWith("\uDE80"), "truncation must not keep an isolated low surrogate");
+  assert.ok(payload.startsWith("a"), "the cut moves forward to a valid boundary");
+  assert.match(clipped, /\[\.\.\. 2 earlier characters truncated;/, "omitted count includes the dropped surrogate half");
+  assert.ok(Buffer.from(payload, "utf8").toString("utf8") === payload, "payload must round-trip as UTF-8");
+
+  const highCut = tailForComment("aa" + rocket + "b".repeat(19998), 20000);
+  const highPayload = highCut.slice(highCut.indexOf("\n") + 1);
+  assert.ok(highPayload.startsWith(rocket), "a cut on a high surrogate must keep the pair");
+  assert.strictEqual(highPayload.length, 20000, "keeping the pair keeps the requested tail length");
 }
 
 // ---- Outdated thread resolution ----
