@@ -35,6 +35,9 @@ type Client struct {
 // ~1s of runtime overhead before noticing stdin EOF.
 var subprocessTerminateDuration = SubprocessTerminateDuration
 
+// remoteCloseTimeout bounds remote session DELETE requests strictly inside CloseAllTimeout (2800ms).
+var remoteCloseTimeout = 1600 * time.Millisecond
+
 // NewClient starts an MCP server subprocess (stdio transport), initializes the
 // connection, and caches the list of available tools. The context governs the
 // initialization timeout (Connect + ListTools), NOT the subprocess
@@ -94,9 +97,10 @@ func NewRemoteClient(ctx context.Context, name, url string, headers map[string]s
 	}
 	httpClient := &http.Client{
 		Transport: &headerTransport{
-			base:       http.DefaultTransport,
-			headers:    expanded,
-			serverName: name,
+			base:         http.DefaultTransport,
+			headers:      expanded,
+			serverName:   name,
+			closeTimeout: remoteCloseTimeout,
 		},
 	}
 
@@ -108,6 +112,8 @@ func NewRemoteClient(ctx context.Context, name, url string, headers map[string]s
 	transport := &mcp.StreamableClientTransport{
 		Endpoint:   url,
 		HTTPClient: httpClient,
+		// No server-initiated handlers are registered, so omit the standalone GET SSE stream.
+		DisableStandaloneSSE: true,
 	}
 	session, err := client.Connect(ctx, transport, nil)
 	if err != nil {
@@ -154,13 +160,25 @@ func listAllTools(ctx context.Context, session *mcp.ClientSession) ([]*mcp.Tool,
 // headerTransport injects custom headers into every HTTP request and surfaces
 // clear authentication errors for 401/403 responses.
 type headerTransport struct {
-	base       http.RoundTripper
-	headers    map[string]string
-	serverName string
+	base         http.RoundTripper
+	headers      map[string]string
+	serverName   string
+	closeTimeout time.Duration
 }
 
 func (t *headerTransport) RoundTrip(req *http.Request) (*http.Response, error) {
-	cloned := req.Clone(req.Context())
+	ctx := req.Context()
+	var cancel context.CancelFunc
+	var keepCancel bool
+	if req.Method == http.MethodDelete && t.closeTimeout > 0 {
+		ctx, cancel = context.WithTimeout(ctx, t.closeTimeout)
+		defer func() {
+			if !keepCancel {
+				cancel()
+			}
+		}()
+	}
+	cloned := req.Clone(ctx)
 	for k, v := range t.headers {
 		cloned.Header.Set(k, v)
 	}
@@ -178,7 +196,21 @@ func (t *headerTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		resp.Body.Close()
 		return nil, fmt.Errorf("remote MCP server %q returned HTTP 403 Forbidden — your credentials may lack required permissions", t.serverName)
 	}
+	if cancel != nil && resp.Body != nil {
+		keepCancel = true
+		resp.Body = &cancelOnCloseBody{ReadCloser: resp.Body, cancel: cancel}
+	}
 	return resp, nil
+}
+
+type cancelOnCloseBody struct {
+	io.ReadCloser
+	cancel context.CancelFunc
+}
+
+func (b *cancelOnCloseBody) Close() error {
+	defer b.cancel()
+	return b.ReadCloser.Close()
 }
 
 func (c *Client) Name() string       { return c.name }
