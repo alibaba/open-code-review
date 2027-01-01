@@ -35,12 +35,19 @@ Cada card tem três botões, **Fixed** / **Ignored** /
   para ver tudo de novo.
 - **Clear all marks** zera a sessão inteira de uma vez.
 
-As marcações são estado do visualizador, e não dados da revisão; o visualizador em si continua
-somente leitura:
+As marcações são estado do visualizador, e não dados da revisão. O visualizador não expõe
+API de escrita para dados da revisão nem modifica o JSONL da sessão, mas abrir a lista de
+sessões de um repositório pode gravar um cache derivado:
 
-- Elas ficam no `localStorage` do seu navegador, restritas à
-  página da sessão. Nada é gravado ao lado do JSONL da sessão, e
-  o visualizador não expõe nenhuma API de escrita.
+- Elas ficam no `localStorage` do seu navegador, restritas à página da sessão. O visualizador
+  não modifica o JSONL da sessão.
+- Abrir a lista de sessões de um repositório pode gravar `.ocr-viewer-v1.cache` e seu arquivo
+  de bloqueio `.guard` no diretório de sessões desse repositório. Só journals estáveis,
+  encerrados e com pelo menos 64 KiB são elegíveis; um diretório somente leitura continua
+  funcionando.
+- A invalidação do cache é feita em regime de melhor esforço. Para reconstruir uma lista
+  desatualizada, remova apenas `.ocr-viewer-v1.cache` e reabra a lista. Não remova o arquivo
+  `.guard`, o JSONL da sessão nem o cache separado da CLI `.ocr-list-v1.cache`.
 - As marcações pertencem a uma sessão **e a um navegador**: outro navegador ou
   máquina vê a sessão sem marcações, e limpar o armazenamento do navegador
   para o site recomeça do zero.
