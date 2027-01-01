@@ -237,12 +237,12 @@ ocr rules check [--repo <path>] [--rule <path>] <file>
 
 ## `ocr config`
 
-[Konfigurasi Model](../configuration/) · [Konfigurasi Lanjutan](../advanced-configuration/)
+[Konfigurasi Model](../configuration/) · [Konfigurasi Lanjutan](../advanced-configuration/) · [Pencocokan nama penyedia](../advanced-configuration/#provider-name-matching)
 
 | Perintah | Kegunaan |
 | --- | --- |
 | `ocr config set <key> <value>` | Menyimpan nilai konfigurasi ke `~/.opencodereview/config.json`. |
-| `ocr config unset <key>` | Menghapus nilai pengaturan yang tersimpan, penyedia kustom, atau server MCP. |
+| [`ocr config unset <key>`](../advanced-configuration/#reset-settings) | Menghapus nilai pengaturan yang tersimpan, penyedia kustom, atau server MCP. |
 | `ocr config provider` | Menampilkan TUI interaktif untuk menyiapkan penyedia. |
 | `ocr config model` | Menampilkan TUI interaktif untuk memilih model. |
 

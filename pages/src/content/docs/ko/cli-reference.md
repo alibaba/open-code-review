@@ -237,12 +237,12 @@ ocr rules check [--repo <path>] [--rule <path>] <file>
 
 ## `ocr config` {#ocr-config}
 
-[모델 설정](../configuration/) · [고급 설정](../advanced-configuration/)
+[모델 설정](../configuration/) · [고급 설정](../advanced-configuration/) · [프로바이더 이름 매칭](../advanced-configuration/#provider-name-matching)
 
 | 명령 | 하는 일 |
 | --- | --- |
 | `ocr config set <key> <value>` | 설정값을 `~/.opencodereview/config.json`에 저장합니다. |
-| `ocr config unset <key>` | 저장된 설정값을 지우거나 커스텀 프로바이더 또는 MCP 서버를 삭제합니다. |
+| [`ocr config unset <key>`](../advanced-configuration/#reset-settings) | 저장된 설정값을 지우거나 커스텀 프로바이더 또는 MCP 서버를 삭제합니다. |
 | `ocr config provider` | 대화형 프로바이더 설정 TUI입니다. |
 | `ocr config model` | 대화형 모델 선택 TUI입니다. |
 

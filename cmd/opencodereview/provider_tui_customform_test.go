@@ -116,6 +116,7 @@ func TestHandleCustomFormEnter_Steps(t *testing.T) {
 	t.Run("authHeader valid creating saves and enters model step", func(t *testing.T) {
 		path := filepath.Join(t.TempDir(), "config.json")
 		m := newProviderTUI(&Config{}, path)
+		m.activeTab = tabCustom
 		m.creatingCustom = true
 		m.cpStep = cpStepAuthHeader
 		m.cpNameInput.SetValue("newprov")
@@ -125,6 +126,9 @@ func TestHandleCustomFormEnter_Steps(t *testing.T) {
 		got := out.(providerTUIModel)
 		if !got.savedInSession {
 			t.Errorf("create should mark savedInSession; formError=%q", got.formError)
+		}
+		if _, ok := got.existingCfg.CustomProviders["newprov"]; !ok {
+			t.Error("expected the provider named by the custom form")
 		}
 		if got.step != stepModel {
 			t.Errorf("after create should enter model step, got %d", got.step)

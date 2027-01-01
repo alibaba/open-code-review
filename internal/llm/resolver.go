@@ -404,11 +404,22 @@ func tryOCRConfig(path string, opts ResolveOptions) (ResolvedEndpoint, bool, err
 		return ResolvedEndpoint{}, false, fmt.Errorf("parse config: %w", err)
 	}
 
+	active, err := ResolveProviderName(cfg.Provider, cfg.Providers, cfg.CustomProviders)
 	if opts.Provider != "" {
-		if opts.Provider != cfg.Provider {
+		selected, selectErr := ResolveProviderName(opts.Provider, cfg.Providers, cfg.CustomProviders)
+		if selectErr != nil {
+			return ResolvedEndpoint{}, false, selectErr
+		}
+		// An explicit selection can recover from an ambiguous active name,
+		// but must never inherit its top-level model.
+		if err != nil || selected != active {
 			cfg.Model = ""
 		}
-		cfg.Provider = opts.Provider
+		cfg.Provider = selected
+	} else if err != nil {
+		return ResolvedEndpoint{}, false, err
+	} else {
+		cfg.Provider = active
 	}
 	if cfg.Provider != "" {
 		return tryProviderConfig(cfg, opts.Model, opts.Context)

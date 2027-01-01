@@ -44,6 +44,18 @@ Claude Code: `ANTHROPIC_BASE_URL` + `ANTHROPIC_AUTH_TOKEN` + `ANTHROPIC_MODEL`.
 
 Use `providers.<name>` para provedores internos e `custom_providers.<name>` para gateways próprios. Se o nome contém pontos, selecione o provedor antes de definir os campos.
 
+### Correspondência de nomes de provedores {#provider-name-matching}
+
+O `ocr config`, os seletores interativos e a opção `--provider` de `review` e `scan` usam as mesmas regras para localizar um provedor salvo.
+
+- Uma chave com correspondência exata, incluindo maiúsculas/minúsculas, tem prioridade. Caso contrário, uma única correspondência sem diferenciar maiúsculas/minúsculas usa a chave salva e preserva sua grafia.
+- Sem correspondência salva, continuam valendo as regras de criação ou de nome não encontrado. As primeiras configurações salvas de um provedor embutido usam a grafia do registro (`openai`); um novo provedor personalizado mantém a grafia digitada (`My-Gateway`).
+- Com várias correspondências, use a grafia salva exata. Por exemplo, com entradas antigas `OpenAI` e `openai`, `OPENAI` informa ambiguidade com os nomes ordenados antes de qualquer gravação ou requisição ao modelo. A mesma regra vale para provedores personalizados.
+
+Ler, selecionar ou editar uma entrada não é renomeá-la: o OCR nunca migra ou mescla chaves silenciosamente, e os IDs de modelo permanecem inalterados. A criação ou renomeação explícita de provedores personalizados rejeita colisões com outro provedor sem diferenciar maiúsculas/minúsculas; nomes embutidos são reservados para ambas as operações.
+
+A aba Official da TUI tem uma linha por preset, não por chave antiga salva. Use `ocr config set provider <name>` com a grafia salva exata para alternar entre entradas embutidas antigas que diferem apenas em maiúsculas/minúsculas.
+
 ### Substituindo a Base URL de um provedor embutido {#overriding-a-built-in-provider-s-base-url}
 
 O gateway recebe código e credenciais. Use apenas um gateway confiável. O endpoint do ChatGPT é fixo. [Prévia do login com ChatGPT](../chatgpt-preview/)
@@ -197,6 +209,8 @@ ocr config set custom_providers.gateway.extra_headers "x-session-affinity={ocr_s
 ## `ocr config unset` {#reset-settings}
 
 Use `providers.<name>.<field>` para redefinir um campo, mesmo em provedores personalizados. `unset custom_providers.<name>` exclui a entrada inteira. `unset provider` limpa a seleção do provedor e modelo.
+
+Em `ocr config unset custom_providers.<name>`, um nome salvo completo com correspondência exata tem prioridade, inclusive com pontos. Uma correspondência do nome completo sem diferenciar maiúsculas/minúsculas que concorra com um caminho de campo auxiliar válido de um provedor já salvo é rejeitada como ambígua; um preset ainda não configurado, por si só, não constitui um caminho de campo concorrente.
 
 `timeout_sec` · `max_retries` · `retry_codes` · `extra_body` · `extra_headers`
 

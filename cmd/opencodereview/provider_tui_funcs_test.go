@@ -512,25 +512,40 @@ func TestCollectCustomProviders_Sorted(t *testing.T) {
 	}
 }
 
-func TestCustomProviderNameTaken(t *testing.T) {
+func TestValidateCustomProviderName(t *testing.T) {
 	m := providerTUIModel{existingCfg: nil}
-	if m.customProviderNameTaken("test") {
-		t.Error("nil cfg should return false")
+	if err := m.validateCustomProviderName("test"); err != nil {
+		t.Errorf("nil cfg: expected nil for valid name, got %v", err)
+	}
+	if err := m.validateCustomProviderName("OpenAI"); err == nil {
+		t.Error("nil cfg: expected non-nil for reserved name OpenAI")
 	}
 
 	m2 := newProviderTUI(&Config{}, "")
-	if m2.customProviderNameTaken("test") {
-		t.Error("nil CustomProviders should return false")
+	if err := m2.validateCustomProviderName("test"); err != nil {
+		t.Errorf("empty cfg: expected nil for valid name, got %v", err)
 	}
 
 	m3 := newProviderTUI(&Config{
-		CustomProviders: map[string]ProviderEntry{"test": {URL: "http://test"}},
+		CustomProviders: map[string]ProviderEntry{
+			"test":  {URL: "http://test"},
+			"Other": {URL: "http://o"},
+		},
 	}, "")
-	if !m3.customProviderNameTaken("test") {
-		t.Error("existing name should return true")
+	if err := m3.validateCustomProviderName("test"); err == nil {
+		t.Error("expected non-nil for existing name test")
 	}
-	if m3.customProviderNameTaken("other") {
-		t.Error("non-existing name should return false")
+	if err := m3.validateCustomProviderName("TEST"); err == nil {
+		t.Error("expected non-nil for case-insensitive existing name TEST")
+	}
+	if err := m3.validateCustomProviderName("other"); err == nil {
+		t.Error("expected non-nil for existing name other")
+	}
+	if err := m3.validateCustomProviderName("new-name"); err != nil {
+		t.Errorf("expected nil for new-name, got %v", err)
+	}
+	if err := m3.validateCustomProviderName(""); err == nil {
+		t.Error("expected non-nil for empty name")
 	}
 }
 

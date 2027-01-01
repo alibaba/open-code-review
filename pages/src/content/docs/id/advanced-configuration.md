@@ -44,6 +44,18 @@ Claude Code: `ANTHROPIC_BASE_URL` + `ANTHROPIC_AUTH_TOKEN` + `ANTHROPIC_MODEL`.
 
 Gunakan `providers.<name>` untuk penyedia bawaan dan `custom_providers.<name>` untuk gateway sendiri. Jika nama mengandung titik, pilih penyedia terlebih dahulu.
 
+### Pencocokan nama penyedia {#provider-name-matching}
+
+`ocr config`, pemilih interaktif, dan `--provider` pada `review` dan `scan` menggunakan aturan yang sama untuk mencari penyedia tersimpan.
+
+- Kunci yang sama persis, termasuk huruf besar/kecil, diutamakan. Jika tidak ada, satu kecocokan tanpa membedakan huruf besar/kecil menggunakan kunci tersimpan dan mempertahankan ejaannya.
+- Jika tidak ada kecocokan tersimpan, aturan pembuatan atau tidak-ditemukan yang ada tetap berlaku. Pengaturan pertama penyedia bawaan memakai ejaan registri (`openai`); penyedia kustom baru mempertahankan ejaan masukan (`My-Gateway`).
+- Jika ada beberapa kecocokan, gunakan ejaan tersimpan yang persis sama. Misalnya, jika entri lama `OpenAI` dan `openai` sudah ada, `OPENAI` melaporkan ambiguitas dengan nama yang diurutkan sebelum penulisan atau permintaan model. Aturan yang sama berlaku untuk penyedia kustom.
+
+Membaca, memilih, atau menyunting entri bukanlah penggantian nama: OCR tidak pernah memigrasikan atau menggabungkan kunci secara diam-diam, dan ID model tidak berubah. Pembuatan atau penggantian nama penyedia kustom secara eksplisit menolak benturan dengan penyedia lain tanpa membedakan huruf besar/kecil; nama penyedia bawaan dicadangkan untuk kedua operasi tersebut.
+
+Tab Official pada TUI memiliki satu baris per preset, bukan per kunci lama yang tersimpan. Gunakan `ocr config set provider <name>` dengan ejaan tersimpan yang persis sama untuk beralih di antara entri bawaan lama yang hanya berbeda huruf besar/kecil.
+
 ### Mengganti URL dasar penyedia bawaan {#overriding-a-built-in-provider-s-base-url}
 
 Gateway menerima kode dan kredensial. Gunakan hanya gateway tepercaya. Endpoint ChatGPT tidak dapat diubah. [Masuk dengan ChatGPT (Pratinjau)](../chatgpt-preview/)
@@ -197,6 +209,8 @@ ocr config set custom_providers.gateway.extra_headers "x-session-affinity={ocr_s
 ## `ocr config unset` {#reset-settings}
 
 Untuk satu bidang gunakan `providers.<name>.<field>` meski penyedia kustom. `unset custom_providers.<name>` menghapus seluruh entri. `unset provider` menghapus pilihan penyedia dan model.
+
+Pada `ocr config unset custom_providers.<name>`, nama tersimpan lengkap yang sama persis diutamakan, termasuk titik. Kecocokan nama lengkap tanpa membedakan huruf besar/kecil yang bersaing dengan path kolom tambahan yang valid untuk penyedia yang sudah tersimpan ditolak sebagai ambigu; preset yang belum dikonfigurasi saja bukan path kolom pesaing.
 
 `timeout_sec` · `max_retries` · `retry_codes` · `extra_body` · `extra_headers`
 

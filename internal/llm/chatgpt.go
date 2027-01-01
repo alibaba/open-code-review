@@ -72,11 +72,15 @@ func resolveChatGPT(cfg configFile, entry providerEntryConfig, override string, 
 		}
 		model = models[0].Slug
 	}
+	provider := cfg.Provider
+	if provider == "" {
+		provider = "chatgpt"
+	}
 	return ResolvedEndpoint{
 		URL:                   chatgptauth.Resource,
 		Token:                 auth.AccessToken,
-		Provider:              "chatgpt",
-		Source:                "provider:chatgpt (Using ChatGPT plan; Manage usage: " + chatgptauth.UsageURL + ")",
+		Provider:              provider,
+		Source:                "provider:" + provider + " (Using ChatGPT plan; Manage usage: " + chatgptauth.UsageURL + ")",
 		Protocol:              ProtocolOpenAIResponses,
 		Model:                 model,
 		Timeout:               timeout,

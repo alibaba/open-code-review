@@ -237,12 +237,12 @@ ocr rules check [--repo <path>] [--rule <path>] <file>
 
 ## `ocr config`
 
-[モデル設定](../configuration/) · [詳細設定](../advanced-configuration/)
+[モデル設定](../configuration/) · [詳細設定](../advanced-configuration/) · [provider 名の照合](../advanced-configuration/#provider-name-matching)
 
 | コマンド | 役割 |
 | --- | --- |
 | `ocr config set <key> <value>` | 設定値を `~/.opencodereview/config.json` に永続化します。 |
-| `ocr config unset <key>` | 保存済みの設定値をクリアするか、カスタムプロバイダーまたは MCP サーバーを削除します。 |
+| [`ocr config unset <key>`](../advanced-configuration/#reset-settings) | 保存済みの設定値をクリアするか、カスタムプロバイダーまたは MCP サーバーを削除します。 |
 | `ocr config provider` | 対話的なプロバイダー設定 TUI。 |
 | `ocr config model` | 対話的な model 選択 TUI。 |
 

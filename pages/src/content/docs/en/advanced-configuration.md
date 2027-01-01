@@ -44,6 +44,18 @@ Claude Code: `ANTHROPIC_BASE_URL` + `ANTHROPIC_AUTH_TOKEN` + `ANTHROPIC_MODEL`.
 
 Use `providers.<name>` for presets and `custom_providers.<name>` for your own gateways. Select a new name before setting its fields, especially if it contains dots.
 
+### Provider name matching {#provider-name-matching}
+
+`ocr config`, the interactive pickers and `--provider` in `review` and `scan` use the same rules to find a saved provider.
+
+- OCR tries the exact spelling first. If only one key matches ignoring case, OCR uses that key and keeps its spelling.
+- The first time you save a built-in provider, OCR uses the preset name (`openai`). A new custom provider keeps the name you enter (`My-Gateway`).
+- If both `OpenAI` and `openai` exist, use the exact spelling. `OPENAI` lists the matching names in sorted order and stops before writing settings or sending a request. This also applies to custom providers.
+
+OCR keeps existing keys separate and leaves model IDs unchanged. When creating or renaming a custom provider, choose a name that differs from all other providers and reserved presets even when ignoring case.
+
+The Official tab shows one row per preset. To switch between saved variants, run `ocr config set provider <name>` with the exact spelling.
+
 ### Overriding a built-in provider's Base URL
 
 Point only at a gateway you trust: it will receive credentials and code. ChatGPT does not allow endpoint overrides. [Sign in with ChatGPT preview](../chatgpt-preview/)
@@ -197,6 +209,8 @@ ocr config set custom_providers.gateway.extra_headers "x-session-affinity={ocr_s
 ## `ocr config unset` {#reset-settings}
 
 Use `providers.<name>.<field>` to reset one setting, even for custom providers. `unset custom_providers.<name>` deletes the entire entry. `unset provider` clears the active provider and model.
+
+For `ocr config unset custom_providers.<name>`, an exact match deletes the whole entry, even if the name ends in a field such as `.timeout_sec`. If the full name matches only when ignoring case and the same path identifies a valid field on a saved provider, OCR reports ambiguity and makes no changes. A preset with no saved entry does not cause this conflict.
 
 `timeout_sec` · `max_retries` · `retry_codes` · `extra_body` · `extra_headers`
 

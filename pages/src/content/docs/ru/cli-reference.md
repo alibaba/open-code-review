@@ -237,12 +237,12 @@ ocr rules check [--repo <path>] [--rule <path>] <file>
 
 ## `ocr config`
 
-[Настройка модели](../configuration/) · [Расширенные настройки](../advanced-configuration/)
+[Настройка модели](../configuration/) · [Расширенные настройки](../advanced-configuration/) · [Сопоставление имён провайдеров](../advanced-configuration/#provider-name-matching)
 
 | Команда | Назначение |
 | --- | --- |
 | `ocr config set <key> <value>` | Сохраняет значение конфигурации в `~/.opencodereview/config.json`. |
-| `ocr config unset <key>` | Сбрасывает сохранённую настройку или удаляет пользовательского провайдера либо MCP-сервер. |
+| [`ocr config unset <key>`](../advanced-configuration/#reset-settings) | Сбрасывает сохранённую настройку или удаляет пользовательского провайдера либо MCP-сервер. |
 | `ocr config provider` | Интерактивный TUI для настройки провайдера. |
 | `ocr config model` | Интерактивный TUI для выбора модели. |
 

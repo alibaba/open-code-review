@@ -35,8 +35,8 @@ func TestApplyEditCustomProviderSave_Guards(t *testing.T) {
 
 // TestApplyEditCustomProviderSave_RenameReassignsActiveProvider covers the
 // name-change branch where the edited provider is also the active provider: the
-// old key is deleted, and the active Provider/Model are re-pointed at the new
-// name.
+// old key is deleted, and the active Provider is re-pointed at the new name
+// while keeping the selected Model.
 func TestApplyEditCustomProviderSave_RenameReassignsActiveProvider(t *testing.T) {
 	dir := t.TempDir()
 	configPath := filepath.Join(dir, "config.json")
@@ -67,8 +67,8 @@ func TestApplyEditCustomProviderSave_RenameReassignsActiveProvider(t *testing.T)
 	if cfg.Provider != "newname" {
 		t.Errorf("active Provider = %q, want newname", cfg.Provider)
 	}
-	if cfg.Model != "" {
-		t.Errorf("active Model = %q, want cleared", cfg.Model)
+	if cfg.Model != "some-model" {
+		t.Errorf("active Model = %q, want preserved some-model", cfg.Model)
 	}
 }
 

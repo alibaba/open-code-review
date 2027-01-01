@@ -44,6 +44,18 @@ Claude Code: `ANTHROPIC_BASE_URL` + `ANTHROPIC_AUTH_TOKEN` + `ANTHROPIC_MODEL`.
 
 組み込みは `providers.<name>`、独自ゲートウェイは `custom_providers.<name>`。名前にドットを含む場合は最初にプロバイダーを選択します。
 
+### provider 名の照合 {#provider-name-matching}
+
+`ocr config`、対話式の選択画面、`review` と `scan` の `--provider` は、同じルールで保存済みのプロバイダーを検索します。
+
+- 大文字と小文字まで完全に一致するキーを優先します。完全一致がなければ、大文字と小文字を区別しない一致が 1 件だけの場合、その保存済みキーと表記を維持します。
+- 保存済みの一致がなければ、従来の作成・未検出ルールに従います。組み込み provider の設定を初めて保存するときはレジストリの表記（`openai`）を使い、新しいカスタム provider は入力した表記（`My-Gateway`）を保持します。
+- 複数の一致がある場合は、保存済みの表記を正確に指定してください。例えば、以前の `OpenAI` と `openai` が共存する場合、`OPENAI` は名前をソートして曖昧さを報告し、書き込みやモデルリクエストの前に停止します。カスタム provider にも同じルールが適用されます。
+
+読み取り、選択、編集は名前の変更ではありません。OCR はキーを黙って移行・統合せず、モデル ID も変更しません。カスタム provider の明示的な作成・名前変更では、大文字と小文字を区別せずに他の provider との重複を拒否します。組み込みの名前は、どちらの操作でも予約済みです。
+
+TUI の Official タブはプリセットごとに 1 行であり、以前の保存済みキーをすべて表示するわけではありません。大文字と小文字だけが異なる以前の組み込みエントリを切り替えるには、`ocr config set provider <name>` に保存済みの表記を正確に指定してください。
+
 ### 組み込み provider の Base URL を上書きする
 
 認証情報とコードが送られるため信頼できるゲートウェイだけを指定します。ChatGPT の接続先は変更できません。 [ChatGPT サインインのプレビュー](../chatgpt-preview/)
@@ -197,6 +209,8 @@ ocr config set custom_providers.gateway.extra_headers "x-session-affinity={ocr_s
 ## `ocr config unset` {#reset-settings}
 
 独自プロバイダーでも単一項目のリセットは `providers.<name>.<field>` を使います。`unset custom_providers.<name>` は項目全体を削除し、`unset provider` はプロバイダーとモデルの選択を解除します。
+
+`ocr config unset custom_providers.<name>` では、ドットを含めて保存済みの名前全体が完全一致すると、その名前を優先します。大文字と小文字を区別しない名前全体の一致が、既存の保存済み provider の有効な補助フィールドパスと競合する場合は、曖昧として拒否します。未設定のプリセットだけでは競合するフィールドパスになりません。
 
 `timeout_sec` · `max_retries` · `retry_codes` · `extra_body` · `extra_headers`
 

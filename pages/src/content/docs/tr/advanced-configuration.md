@@ -44,6 +44,18 @@ Claude Code: `ANTHROPIC_BASE_URL` + `ANTHROPIC_AUTH_TOKEN` + `ANTHROPIC_MODEL`.
 
 Hazır sağlayıcılar için `providers.<name>`, özel ağ geçitleri için `custom_providers.<name>` kullanın. Adında nokta varsa önce sağlayıcıyı seçin.
 
+### Sağlayıcı adı eşleştirme {#provider-name-matching}
+
+`ocr config`, etkileşimli seçim menüleri ve `review` ile `scan` komutlarındaki `--provider`, kayıtlı sağlayıcıyı bulmak için aynı kuralları kullanır.
+
+- Büyük/küçük harf dahil tam eşleşen anahtar önceliklidir. Tam eşleşme yoksa büyük/küçük harfe duyarsız tek eşleşme, kayıtlı anahtarı ve yazımını korur.
+- Kayıtlı eşleşme yoksa mevcut oluşturma/bulunamadı kuralları geçerlidir. Yerleşik sağlayıcının ilk kayıtlı ayarlarında kayıt defterindeki yazım (`openai`), yeni özel sağlayıcıda girilen yazım (`My-Gateway`) kullanılır.
+- Birden fazla eşleşme varsa kayıtlı yazımı tam olarak kullanın. Örneğin eski `OpenAI` ve `openai` girdileri birlikte varsa `OPENAI`, herhangi bir yazma veya model isteğinden önce adları sıralayarak belirsizlik bildirir. Aynı kural özel sağlayıcılar için de geçerlidir.
+
+Bir girdiyi okumak, seçmek veya düzenlemek adını değiştirmek değildir: OCR anahtarları sessizce taşımaz veya birleştirmez; model kimlikleri değişmez. Açıkça özel sağlayıcı oluşturma veya yeniden adlandırma, büyük/küçük harfe duyarsız biçimde başka bir sağlayıcıyla çakışmayı reddeder; yerleşik adlar her iki işlem için de ayrılmıştır.
+
+TUI'nin Official sekmesinde her ön ayar için bir satır vardır; her eski kayıtlı anahtar için ayrı satır yoktur. Yalnızca büyük/küçük harfle ayrılan eski yerleşik girdiler arasında geçiş yapmak için `ocr config set provider <name>` komutunda kayıtlı yazımı tam olarak kullanın.
+
 ### Yerleşik sağlayıcının temel URL'sini değiştirme {#overriding-a-built-in-provider-s-base-url}
 
 Ağ geçidine kimlik bilgileri ve kod gönderilir. Yalnızca güvenilir geçit kullanın. ChatGPT adresi değiştirilemez. [ChatGPT ile giriş önizlemesi](../chatgpt-preview/)
@@ -197,6 +209,8 @@ ocr config set custom_providers.gateway.extra_headers "x-session-affinity={ocr_s
 ## `ocr config unset` {#reset-settings}
 
 Tek alan için özel sağlayıcıda da `providers.<name>.<field>` kullanın. `unset custom_providers.<name>` kaydı siler. `unset provider` sağlayıcı ve model seçimini kaldırır.
+
+`ocr config unset custom_providers.<name>` için, noktalar dahil kayıtlı adın tamamıyla tam eşleşme önceliklidir. Adın tamamına büyük/küçük harfe duyarsız eşleşme, mevcut kayıtlı sağlayıcının geçerli bir yardımcı alan yoluyla çakışırsa belirsiz olarak reddedilir; henüz yapılandırılmamış bir ön ayar tek başına çakışan alan yolu sayılmaz.
 
 `timeout_sec` · `max_retries` · `retry_codes` · `extra_body` · `extra_headers`
 

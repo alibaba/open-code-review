@@ -237,12 +237,12 @@ ocr rules check [--repo <path>] [--rule <path>] <file>
 
 ## `ocr config`
 
-[Model Configuration](../configuration/) · [Advanced Configuration](../advanced-configuration/)
+[Model Configuration](../configuration/) · [Advanced Configuration](../advanced-configuration/) · [Provider name matching](../advanced-configuration/#provider-name-matching)
 
 | Command | What it does |
 | --- | --- |
 | `ocr config set <key> <value>` | Persist a config value to `~/.opencodereview/config.json`. |
-| `ocr config unset <key>` | Clear a saved key or delete a custom provider or MCP server. |
+| [`ocr config unset <key>`](../advanced-configuration/#reset-settings) | Clear a saved key or delete a custom provider or MCP server. |
 | `ocr config provider` | Interactive provider-setup TUI. |
 | `ocr config model` | Interactive model-selection TUI. |
 

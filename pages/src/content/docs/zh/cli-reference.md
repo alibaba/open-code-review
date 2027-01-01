@@ -237,12 +237,12 @@ ocr rules check [--repo <path>] [--rule <path>] <file>
 
 ## `ocr config`
 
-[模型配置](../configuration/) · [高级配置](../advanced-configuration/)
+[模型配置](../configuration/) · [高级配置](../advanced-configuration/) · [供应商名称匹配](../advanced-configuration/#provider-name-matching)
 
 | 命令 | 作用 |
 | --- | --- |
 | `ocr config set <key> <value>` | 保存一个配置项。 |
-| `ocr config unset <key>` | 清除已保存的配置值，或删除自定义供应商或 MCP 服务器。 |
+| [`ocr config unset <key>`](../advanced-configuration/#reset-settings) | 清除已保存的配置值，或删除自定义供应商或 MCP 服务器。 |
 | `ocr config provider` | 交互式配置供应商。 |
 | `ocr config model` | 切换模型。 |
 

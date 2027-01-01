@@ -44,6 +44,18 @@ Claude Code: `ANTHROPIC_BASE_URL` + `ANTHROPIC_AUTH_TOKEN` + `ANTHROPIC_MODEL`.
 
 内置供应商使用 `providers.<name>`，自定义网关使用 `custom_providers.<name>`。新名称含点号时，先选中该供应商再设置字段。
 
+### 供应商名称匹配 {#provider-name-matching}
+
+`ocr config`、交互式选择菜单以及 `review` 和 `scan` 的 `--provider` 都按以下规则查找已保存的供应商。
+
+- 优先使用大小写完全一致的键。如果忽略大小写后只有一个匹配项，OCR 会沿用已保存的键名。
+- 首次保存内置供应商的设置时，OCR 使用预设名称（如 `openai`）。新建自定义供应商时，保留输入的名称（如 `My-Gateway`）。
+- 如果配置中同时存在 `OpenAI` 和 `openai`，请按原样输入其中一个名称。输入 `OPENAI` 时，OCR 会按顺序列出匹配项并停止，不写入配置，也不发送请求。自定义供应商遵循相同规则。
+
+OCR 不会自动合并或重命名已保存的键，也不会更改模型 ID。新建或重命名自定义供应商时，即使忽略大小写，名称也不能与其他供应商或内置预设重名。
+
+交互式菜单的 Official 标签页中，每个预设只显示一行。要切换仅大小写不同的历史条目，请在 `ocr config set provider <name>` 中输入已保存的准确名称。
+
 ### 覆盖内置 provider 的 Base URL
 
 仅使用可信网关，它会接收凭证和代码。ChatGPT 不允许改写端点。 [使用 ChatGPT 登录预览版](../chatgpt-preview/)
@@ -197,6 +209,8 @@ ocr config set custom_providers.gateway.extra_headers "x-session-affinity={ocr_s
 ## 恢复默认设置 {#reset-settings}
 
 只重置单个字段时，即使是自定义供应商也用 `providers.<name>.<field>`。`unset custom_providers.<name>` 会删除整个条目；`unset provider` 会清除当前供应商和模型选择。
+
+使用 `ocr config unset custom_providers.<name>` 时，如果完整名称精确匹配，即使名称以 `.timeout_sec` 等字段名结尾，也会删除整个条目。如果完整名称只有忽略大小写才能匹配，且同一路径也能指向已保存供应商的有效字段，OCR 会提示歧义，保留两项设置。尚未保存过设置的内置预设不会触发这种歧义。
 
 可重置的请求字段：`timeout_sec`、`max_retries`、`retry_codes`、`extra_body`、`extra_headers`。
 

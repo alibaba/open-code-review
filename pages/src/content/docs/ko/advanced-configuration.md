@@ -44,6 +44,18 @@ Claude Code: `ANTHROPIC_BASE_URL` + `ANTHROPIC_AUTH_TOKEN` + `ANTHROPIC_MODEL`.
 
 기본 공급자는 `providers.<name>`, 자체 게이트웨이는 `custom_providers.<name>`을 씁니다. 이름에 점이 있으면 먼저 공급자를 선택하세요.
 
+### 프로바이더 이름 매칭 {#provider-name-matching}
+
+`ocr config`, 대화형 선택 메뉴, `review`와 `scan`의 `--provider`는 같은 규칙으로 저장된 프로바이더를 찾습니다.
+
+- 대소문자까지 정확히 일치하는 키가 우선합니다. 정확한 일치가 없으면 대소문자를 무시한 일치가 하나뿐일 때 저장된 키와 표기를 유지합니다.
+- 저장된 일치 항목이 없으면 기존 생성/찾을 수 없음 규칙을 따릅니다. 내장 프로바이더 설정을 처음 저장할 때는 레지스트리 표기(`openai`)를, 새 커스텀 프로바이더는 입력한 표기(`My-Gateway`)를 사용합니다.
+- 여러 항목이 일치하면 저장된 표기를 정확히 입력하세요. 예를 들어 이전 `OpenAI`와 `openai` 항목이 함께 있으면 `OPENAI`는 이름을 정렬해 모호성 오류를 보고하고 설정 쓰기나 모델 요청 전에 중단합니다. 커스텀 프로바이더에도 같은 규칙이 적용됩니다.
+
+항목을 읽거나 선택하거나 수정하는 것은 이름 변경이 아닙니다. OCR은 키를 조용히 마이그레이션하거나 병합하지 않으며 모델 ID도 변경하지 않습니다. 커스텀 프로바이더를 명시적으로 생성하거나 이름을 바꿀 때는 대소문자를 무시한 다른 프로바이더와의 충돌을 거부합니다. 두 작업 모두에서 내장 이름은 예약되어 있습니다.
+
+TUI의 Official 탭은 프리셋마다 한 행만 표시하며 이전 저장 키마다 별도 행을 표시하지 않습니다. 대소문자만 다른 이전 내장 항목 사이를 전환하려면 `ocr config set provider <name>`에 저장된 표기를 정확히 입력하세요.
+
 ### 내장 프로바이더의 Base URL 재정의 {#overriding-a-built-in-provider-s-base-url}
 
 인증 정보와 코드가 전송되므로 신뢰하는 게이트웨이만 사용하세요. ChatGPT 엔드포인트는 변경할 수 없습니다. [ChatGPT 로그인 미리보기](../chatgpt-preview/)
@@ -197,6 +209,8 @@ ocr config set custom_providers.gateway.extra_headers "x-session-affinity={ocr_s
 ## `ocr config unset` {#reset-settings}
 
 개별 설정은 사용자 지정 공급자도 `providers.<name>.<field>`를 쓰세요. `unset custom_providers.<name>`은 항목 전체를 삭제하고 `unset provider`는 공급자와 모델 선택을 지웁니다.
+
+`ocr config unset custom_providers.<name>`에서는 점을 포함한 저장된 전체 이름이 정확히 일치하면 이를 우선합니다. 대소문자를 무시한 전체 이름 일치가 이미 저장된 프로바이더의 유효한 보조 필드 경로와 경합하면 모호한 것으로 거부합니다. 설정되지 않은 프리셋만으로는 경합하는 필드 경로가 되지 않습니다.
 
 `timeout_sec` · `max_retries` · `retry_codes` · `extra_body` · `extra_headers`
 

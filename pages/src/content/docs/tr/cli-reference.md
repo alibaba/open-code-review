@@ -237,12 +237,12 @@ ocr rules check [--repo <path>] [--rule <path>] <file>
 
 ## `ocr config` {#ocr-config}
 
-[Model yapılandırma](../configuration/) · [Gelişmiş ayarlar](../advanced-configuration/)
+[Model yapılandırma](../configuration/) · [Gelişmiş ayarlar](../advanced-configuration/) · [Sağlayıcı adı eşleştirme](../advanced-configuration/#provider-name-matching)
 
 | Komut | İşlevi |
 | --- | --- |
 | `ocr config set <key> <value>` | Ayarı `~/.opencodereview/config.json` dosyasına kaydeder. |
-| `ocr config unset <key>` | Kayıtlı ayarı temizler veya özel sağlayıcıyı ya da MCP sunucusunu siler. |
+| [`ocr config unset <key>`](../advanced-configuration/#reset-settings) | Kayıtlı ayarı temizler veya özel sağlayıcıyı ya da MCP sunucusunu siler. |
 | `ocr config provider` | Etkileşimli sağlayıcı kurulumunu açar. |
 | `ocr config model` | Etkileşimli model seçimini açar. |
 
