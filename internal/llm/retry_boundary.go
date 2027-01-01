@@ -31,6 +31,15 @@ type streamIntegrityError struct{ reason string }
 
 func (e *streamIntegrityError) Error() string { return "OpenAI streaming response " + e.reason }
 
+// emptyCompletionError is a chat completion that the SDK decoded to a nil
+// response without reporting an error, for example a literal JSON null or an
+// otherwise empty body. The HTTP exchange succeeded, so the observer recorded
+// the attempt as a success; this type lets the boundary correct that record
+// instead of leaving a failed request with no error attempt.
+type emptyCompletionError struct{}
+
+func (e *emptyCompletionError) Error() string { return "openai: completion response was empty" }
+
 // classifyBoundaryError classifies an error that only surfaced after the SDK
 // retry loop finished, and reports whether it recognized it at all.
 //
@@ -56,8 +65,15 @@ func classifyBoundaryError(err error) (ErrorClass, FailurePhase, bool) {
 
 	var syntaxErr *json.SyntaxError
 	var typeErr *json.UnmarshalTypeError
+	var emptyErr *emptyCompletionError
 	if errors.As(err, &syntaxErr) || errors.As(err, &typeErr) {
 		return ErrorClassUnknown, FailurePhaseResponseDecode, true
+	}
+	if errors.As(err, &emptyErr) {
+		// The transport delivered a complete HTTP exchange and the provider's
+		// body carried no completion, so both the class and the phase are
+		// facts about the provider's response rather than a transport failure.
+		return ErrorClassProvider, FailurePhaseResponseDecode, true
 	}
 	return "", "", false
 }
