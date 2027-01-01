@@ -37,6 +37,61 @@ func TestSessionFilePath_ValidID(t *testing.T) {
 	}
 }
 
+func TestSessionFilePath_RejectsTraversalAndInvalidIDs(t *testing.T) {
+	setTestHome(t, t.TempDir())
+	repoDir := t.TempDir()
+
+	dir, err := SessionsDir(repoDir)
+	if err != nil {
+		t.Fatalf("SessionsDir: %v", err)
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatalf("MkdirAll: %v", err)
+	}
+
+	// Plant a valid session JSONL one directory above this repository's session dir.
+	outside := filepath.Join(filepath.Dir(dir), "outside.jsonl")
+	content := strings.Join([]string{
+		`{"type":"session_start","sessionId":"outside","cwd":"/other/repo","timestamp":"2025-06-01T10:00:00Z"}`,
+		`{"type":"review_item_done","filePath":"main.go","newPath":"main.go","fingerprint":"fp1","comments":[{"path":"main.go","content":"leaked finding","start_line":1,"end_line":1}]}`,
+		`{"type":"session_end"}`,
+	}, "\n") + "\n"
+	if err := os.WriteFile(outside, []byte(content), 0o600); err != nil {
+		t.Fatalf("WriteFile: %v", err)
+	}
+
+	for _, id := range []string{
+		"../outside",
+		"../../outside",
+		".",
+		"..",
+		"sub/session",
+		`sub\session`,
+		"   ",
+	} {
+		t.Run(id, func(t *testing.T) {
+			if _, err := SessionFilePath(repoDir, id); err == nil {
+				t.Errorf("SessionFilePath(%q) succeeded, want error", id)
+			}
+			if _, err := LoadResumeState(repoDir, id); err == nil {
+				t.Errorf("LoadResumeState(%q) succeeded, want error", id)
+			}
+			if _, err := LoadReviewResumeState(repoDir, id); err == nil {
+				t.Errorf("LoadReviewResumeState(%q) succeeded, want error", id)
+			}
+			if _, err := LoadSummary(repoDir, id); err == nil {
+				t.Errorf("LoadSummary(%q) succeeded, want error", id)
+			}
+			if _, err := LoadComments(repoDir, id); err == nil {
+				t.Errorf("LoadComments(%q) succeeded, want error", id)
+			}
+			if _, _, err := LoadDetail(repoDir, id); err == nil {
+				t.Errorf("LoadDetail(%q) succeeded, want error", id)
+			}
+		})
+	}
+}
+
 // --- ResumeState.CompletedCount ---
 
 func TestCompletedCount_NilState(t *testing.T) {
