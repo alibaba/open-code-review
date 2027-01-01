@@ -150,7 +150,9 @@ func executeScanContext(ctx context.Context, opts scanOptions) (retErr error) {
 	if err != nil {
 		return err
 	}
-	applyCLIExcludes(cc, splitPaths(opts.excludes))
+	if err := applyCLIExcludes(cc, splitPaths(opts.excludes)); err != nil {
+		return err
+	}
 
 	scanTpl, err := loadScanTemplate(opts.maxTools, opts.batch)
 	if err != nil {

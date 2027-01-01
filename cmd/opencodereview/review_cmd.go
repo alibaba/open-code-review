@@ -157,7 +157,9 @@ func executeReviewContext(ctx context.Context, opts reviewOptions) (retErr error
 	if !opts.plan {
 		cc.Template.PlanTask = nil
 	}
-	applyCLIExcludes(cc, splitPaths(opts.excludes))
+	if err := applyCLIExcludes(cc, splitPaths(opts.excludes)); err != nil {
+		return err
+	}
 
 	// Reject option injection before the first Git invocation.
 	if err := validateReviewRefs(cc.RepoDir, opts); err != nil {
