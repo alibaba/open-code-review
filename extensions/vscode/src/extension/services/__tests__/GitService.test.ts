@@ -2,13 +2,14 @@
 // Copyright 2026 alibaba/open-code-review Contributors
 
 import { execFile } from 'child_process';
-import { mkdtemp, rm, writeFile } from 'fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'fs/promises';
 import { tmpdir } from 'os';
 import path from 'path';
 import { promisify } from 'util';
 import * as vscode from 'vscode';
 import { ReviewMode } from '@shared/types';
 import { GitService } from '../GitService';
+import { buildWorkspaceFiles } from '../gitMap';
 
 const execFileAsync = promisify(execFile);
 
@@ -38,6 +39,30 @@ describe('GitService workspace files', () => {
       { path: 'staged.ts', status: 'added' },
       { path: 'untracked.ts', status: 'added' },
     ]);
+  });
+
+  (process.platform === 'win32' ? it.skip : it)('keeps untracked filenames distinct from their trimmed neighbors', async () => {
+    const names = [' leading.ts', 'leading.ts', 'trailing.ts ', 'trailing.ts', '   ', 'plain.ts'];
+    for (const name of names) await writeFile(path.join(repoRoot, name), `contents of ${name}`);
+
+    const state = await new GitService().getState(ReviewMode.Workspace);
+
+    expect(state.workspaceFiles.map(file => file.path).sort()).toEqual([...names].sort());
+    for (const file of state.workspaceFiles) {
+      expect(await readFile(path.join(repoRoot, file.path), 'utf8')).toBe(`contents of ${file.path}`);
+    }
+  });
+
+  (process.platform === 'win32' ? it.skip : it).each([undefined, 'true', 'false'])('keeps exact untracked paths with core.quotepath=%s', async quotePath => {
+    const names = [' leading.ts', 'trailing.ts ', '   ', 'tab\tname.ts', 'line\nname.ts', 'carriage\rname.ts', '\u4e2d.ts', 'plain.ts'];
+    for (const name of names) await writeFile(path.join(repoRoot, name), name);
+    const args = quotePath === undefined ? [] : ['-c', `core.quotepath=${quotePath}`];
+    const { stdout } = await execFileAsync('git', [...args, 'ls-files', '--others', '--exclude-standard'], { cwd: repoRoot });
+
+    const files = buildWorkspaceFiles('', '', stdout);
+
+    expect(files.map(file => file.path).sort()).toEqual([...names].sort());
+    for (const file of files) expect(await readFile(path.join(repoRoot, file.path), 'utf8')).toBe(file.path);
   });
 
   it('lists merge commit files relative to the first parent', async () => {

@@ -157,6 +157,36 @@ class GitMapTest {
     }
 
     @Test
+    fun `untracked paths retain filename whitespace and ignore empty records`() {
+        assertEquals(
+            listOf(" leading.kt", "trailing.kt ", "   "),
+            parseUntrackedList(" leading.kt\ntrailing.kt \n\n   \n"),
+        )
+        assertEquals(listOf(" leading.kt ", "   "), parseUntrackedList(" leading.kt \r\n\r\n   \r\n"))
+    }
+
+    @Test
+    fun `workspace file lists preserve exact untracked Git filenames`() {
+        assumeTrue("git is not on PATH", gitAvailable())
+        assumeTrue("trailing spaces are not portable on Windows", !System.getProperty("os.name").startsWith("Windows", ignoreCase = true))
+        val repo = Files.createTempDirectory("ocr-idea-untracked-").toFile()
+        try {
+            git(repo, "init", "-q")
+            val names = listOf(" leading.kt", "leading.kt", "trailing.kt ", "trailing.kt", "   ", "tab\tname.kt", "line\nname.kt", "carriage\rname.kt", "\u4e2d.kt", "plain.kt")
+            for (name in names) File(repo, name).writeText(name)
+            for (quotePath in listOf(null, "true", "false")) {
+                val args = if (quotePath == null) emptyArray() else arrayOf("-c", "core.quotepath=$quotePath")
+                val out = git(repo, *args, "ls-files", "--others", "--exclude-standard")
+                val files = buildWorkspaceFiles("", "", out)
+                assertEquals(names.sorted(), files.map { it.path }.sorted(), "core.quotepath=$quotePath")
+                for (file in files) assertEquals(file.path, File(repo, file.path).readText())
+            }
+        } finally {
+            repo.deleteRecursively()
+        }
+    }
+
+    @Test
     fun `merging prefers tracked status over untracked added status`() {
         val merged = mergeWorkspaceFiles(
             tracked = listOf(FileChange("a.kt", FileStatus.DELETED)),

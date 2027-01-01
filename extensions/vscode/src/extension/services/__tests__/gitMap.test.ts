@@ -123,8 +123,9 @@ describe('buildWorkspaceFiles', () => {
 });
 
 describe('parseUntrackedList', () => {
-  it('parses untracked paths and ignores blank lines', () => {
-    expect(parseUntrackedList('src/a.ts\n\n src/b.ts \n')).toEqual(['src/a.ts', 'src/b.ts']);
+  it('preserves filename whitespace and ignores empty records', () => {
+    expect(parseUntrackedList('src/a.ts\n\n src/b.ts \n   \n')).toEqual(['src/a.ts', ' src/b.ts ', '   ']);
+    expect(parseUntrackedList(' leading.ts \r\n\r\n   \r\n')).toEqual([' leading.ts ', '   ']);
   });
 });
 

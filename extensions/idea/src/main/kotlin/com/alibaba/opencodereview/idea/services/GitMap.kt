@@ -63,7 +63,7 @@ fun parsePorcelain(output: String): List<FileChange> {
 
 /** Parses the untracked path list produced by `git ls-files --others --exclude-standard`. */
 fun parseUntrackedList(output: String): List<String> =
-    output.lineSequence().map { unquoteGitPath(it.trim()) }.filter(String::isNotEmpty).toList()
+    output.lineSequence().map(::unquoteGitPath).filter(String::isNotEmpty).toList()
 
 /** Merges tracked changes with untracked files, deduplicating by path with tracked entries taking priority. */
 fun mergeWorkspaceFiles(tracked: List<FileChange>, untrackedPaths: List<String>): List<FileChange> {

@@ -50,7 +50,7 @@ export function parsePorcelain(output: string): FileChange[] {
 
 /** Parse untracked paths from `git ls-files --others --exclude-standard` output. */
 export function parseUntrackedList(output: string): string[] {
-  return output.split('\n').map((line) => unquoteGitPath(line.trim())).filter(Boolean);
+  return output.split(/\r?\n/).map(unquoteGitPath).filter(Boolean);
 }
 
 /** Merge tracked changes with untracked files, deduplicating by path. */
