@@ -898,3 +898,58 @@ func TestCommitDiffMergeCommitReviewsFirstParentDiff(t *testing.T) {
 		t.Error("NewFileContent is empty: content was not read at the merge commit")
 	}
 }
+
+// A later commit may add a .gitattributes rule (such as `*.go -diff`) that
+// only applies at checkout. Reviewing an earlier commit or range must read
+// attributes from the reviewed revision, not the checkout, or Git reports a
+// textual change as a binary file and review selection skips it.
+func TestRevisionDiffUsesTargetAttributes(t *testing.T) {
+	repo := t.TempDir()
+	runGitTest(t, repo, "init", "-q")
+	runGitTest(t, repo, "config", "user.email", "test@example.com")
+	runGitTest(t, repo, "config", "user.name", "Test User")
+	runGitTest(t, repo, "config", "commit.gpgsign", "false")
+
+	if err := os.WriteFile(filepath.Join(repo, "main.go"), []byte("package before\n"), 0o644); err != nil {
+		t.Fatalf("write main.go: %v", err)
+	}
+	runGitTest(t, repo, "add", "main.go")
+	runGitTest(t, repo, "commit", "-q", "-m", "before")
+
+	if err := os.WriteFile(filepath.Join(repo, "main.go"), []byte("package after\n"), 0o644); err != nil {
+		t.Fatalf("modify main.go: %v", err)
+	}
+	runGitTest(t, repo, "add", "main.go")
+	runGitTest(t, repo, "commit", "-q", "-m", "after")
+
+	if err := os.WriteFile(filepath.Join(repo, ".gitattributes"), []byte("*.go -diff\n"), 0o644); err != nil {
+		t.Fatalf("write .gitattributes: %v", err)
+	}
+	runGitTest(t, repo, "add", ".gitattributes")
+	runGitTest(t, repo, "commit", "-q", "-m", "attributes")
+
+	for name, provider := range map[string]*Provider{
+		"commit": NewCommitProvider(repo, "HEAD~1", nil),
+		"range":  NewProvider(repo, "HEAD~2", "HEAD~1", nil),
+	} {
+		t.Run(name, func(t *testing.T) {
+			diffs, err := provider.GetDiff(context.Background())
+			if err != nil {
+				t.Fatalf("GetDiff returned error: %v", err)
+			}
+			if len(diffs) != 1 {
+				t.Fatalf("got %d diffs, want 1: %+v", len(diffs), diffs)
+			}
+			d := diffs[0]
+			if d.NewPath != "main.go" {
+				t.Errorf("NewPath = %q, want main.go", d.NewPath)
+			}
+			if d.IsBinary {
+				t.Errorf("main.go: binary=true, want binary=false")
+			}
+			if d.Insertions != 1 || d.Deletions != 1 {
+				t.Errorf("main.go: +%d/-%d, want +1/-1", d.Insertions, d.Deletions)
+			}
+		})
+	}
+}
