@@ -80,8 +80,8 @@ type resumeRecord struct {
 
 // SessionFilePath returns the JSONL path for a persisted session.
 func SessionFilePath(repoDir, sessionID string) (string, error) {
-	if sessionID == "" {
-		return "", fmt.Errorf("session id is required")
+	if err := ValidateSessionID(sessionID); err != nil {
+		return "", err
 	}
 	home, err := ocrhome.Dir()
 	if err != nil {
