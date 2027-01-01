@@ -21,6 +21,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
 
 	"github.com/alibaba/open-code-review/internal/config/rules"
 	"github.com/alibaba/open-code-review/internal/config/template"
@@ -2120,7 +2121,11 @@ func parseFilterResponse(raw string, total int) map[int]struct{} {
 	if err := json.Unmarshal([]byte(raw), &ids); err != nil {
 		preview := raw
 		if len(preview) > 200 {
-			preview = preview[:200] + "..."
+			cut := 200
+			for cut > 0 && !utf8.RuneStart(preview[cut]) {
+				cut--
+			}
+			preview = preview[:cut] + "..."
 		}
 		fmt.Fprintf(stdout.Writer(), "[ocr] Review filter: failed to parse LLM response: %v, raw: %s\n", err, preview)
 		return nil

@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/alibaba/open-code-review/internal/config/template"
 	"github.com/alibaba/open-code-review/internal/config/toolsconfig"
@@ -256,6 +257,80 @@ func TestParseFilterResponse(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestParseFilterResponsePreviewKeepsValidUTF8(t *testing.T) {
+	raw := strings.Repeat("a", 199) + "中" + strings.Repeat("b", 20) // allow-non-english: fixture exercises rune boundaries
+	var buf bytes.Buffer
+	defer stdout.Swap(&buf)()
+
+	got := parseFilterResponse(raw, 5)
+	if got != nil {
+		t.Fatalf("expected nil for invalid JSON, got %v", got)
+	}
+	logged := buf.String()
+	if !utf8.ValidString(logged) {
+		t.Fatalf("filter preview log is not valid UTF-8: %q", logged)
+	}
+	if !strings.Contains(logged, "failed to parse LLM response") {
+		t.Fatalf("expected parse failure log, got %q", logged)
+	}
+	if !strings.Contains(logged, strings.Repeat("a", 199)+"...") {
+		t.Fatalf("CJK preview should drop the split rune, got %q", logged)
+	}
+
+	lastByte := strings.Repeat("a", 198) + "中" + strings.Repeat("b", 20) // allow-non-english: fixture exercises rune boundaries
+	buf.Reset()
+	if parseFilterResponse(lastByte, 5) != nil {
+		t.Fatal("expected nil for invalid JSON with a split CJK rune")
+	}
+	if !utf8.ValidString(buf.String()) {
+		t.Fatalf("CJK last-byte preview is not valid UTF-8: %q", buf.String())
+	}
+	if !strings.Contains(buf.String(), strings.Repeat("a", 198)+"...") {
+		t.Fatalf("CJK preview should walk back over the whole rune, got %q", buf.String())
+	}
+
+	ascii := strings.Repeat("x", 250)
+	buf.Reset()
+	if parseFilterResponse(ascii, 5) != nil {
+		t.Fatal("expected nil for invalid ASCII JSON")
+	}
+	asciiLog := buf.String()
+	if !strings.Contains(asciiLog, strings.Repeat("x", 200)+"...") {
+		t.Fatalf("ASCII preview should still cut at 200 bytes, got %q", asciiLog)
+	}
+
+	short := "not json"
+	buf.Reset()
+	if parseFilterResponse(short, 5) != nil {
+		t.Fatal("expected nil for short invalid JSON")
+	}
+	if !strings.Contains(buf.String(), "raw: "+short) {
+		t.Fatalf("short preview should keep the whole input, got %q", buf.String())
+	}
+
+	exact := strings.Repeat("y", 200)
+	buf.Reset()
+	if parseFilterResponse(exact, 5) != nil {
+		t.Fatal("expected nil for exact-200 invalid JSON")
+	}
+	if strings.Contains(buf.String(), "...") {
+		t.Fatalf("exact 200-byte input should not be truncated, got %q", buf.String())
+	}
+
+	emoji := strings.Repeat("a", 199) + "🚀" + strings.Repeat("b", 20)
+	buf.Reset()
+	if parseFilterResponse(emoji, 5) != nil {
+		t.Fatal("expected nil for invalid JSON with emoji")
+	}
+	emojiLog := buf.String()
+	if !utf8.ValidString(emojiLog) {
+		t.Fatalf("emoji preview log is not valid UTF-8: %q", emojiLog)
+	}
+	if strings.Contains(emojiLog, "🚀") {
+		t.Fatalf("emoji that starts at byte 199 should be dropped whole, got %q", emojiLog)
 	}
 }
 
