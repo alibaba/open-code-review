@@ -87,7 +87,7 @@ ocr scan --path src,lib --preview
 | `--provider <name>` | — | 이 실행에 쓸 프로바이더를 고릅니다. `providers`와 `custom_providers` 양쪽의 이름을 모두 받습니다. |
 | `--model <name>` | — | 이번 실행에만 모델 지정. |
 | `--concurrency <n>` | `8` | 병렬로 리뷰할 서브태스크의 최대 개수. |
-| `--max-git-procs <n>` | `16` | 리뷰와 분석의 동시 Git 프로세스 한도. |
+| `--max-git-procs <n>` | `16` | 스캔 또는 리뷰에서 동시에 실행할 수 있는 Git 하위 프로세스의 최대 수입니다. 리뷰와 분석은 이 한도를 공유합니다. `0`은 기본값을 사용합니다. |
 | `--timeout <minutes>` | `15` | 서브태스크별 분 단위. 리뷰는 설정 라운드 수를 곱함. `0`은 무제한. |
 | `--max-tools <n>` | `review` 100 / `scan` 60 | 서브태스크별 도구 호출 라운드. `0` 기본값, `1`~`49`는 `50`. |
 | `--max-tokens <n>` | `review` 200000 / `scan` 58888 | 서브태스크별 입력 토큰 한도. `0` 설정값 또는 기본값. |

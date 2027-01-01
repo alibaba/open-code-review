@@ -87,7 +87,7 @@ ocr scan --path src,lib --preview
 | `--provider <name>` | — | Select a configured provider for this run. Names under both `providers` and `custom_providers` are accepted. |
 | `--model <name>` | — | Override the model for this run. |
 | `--concurrency <n>` | `8` | Maximum number of subtasks reviewed in parallel. |
-| `--max-git-procs <n>` | `16` | Concurrent Git processes across Review and Analysis. |
+| `--max-git-procs <n>` | `16` | Maximum concurrent Git subprocesses for a scan or review. Review and Analysis share the limit. `0` uses the default. |
 | `--timeout <minutes>` | `15` | Minutes per subtask. Review multiplies by effort rounds. `0` removes this deadline. |
 | `--max-tools <n>` | `review` 100 / `scan` 60 | Tool rounds per subtask. `0` uses defaults; `1`–`49` become `50`. |
 | `--max-tokens <n>` | `review` 200000 / `scan` 58888 | Input tokens per subtask. `0` uses saved limits or defaults. |

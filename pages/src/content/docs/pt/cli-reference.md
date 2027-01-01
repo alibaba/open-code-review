@@ -87,7 +87,7 @@ ocr scan --path src,lib --preview
 | `--provider <name>` | — | Seleciona um provedor configurado para esta execução. São aceitos nomes de `providers` e de `custom_providers`. |
 | `--model <name>` | — | Modelo só para esta execução. |
 | `--concurrency <n>` | `8` | Número máximo de subtarefas revisadas em paralelo. |
-| `--max-git-procs <n>` | `16` | Processos Git simultâneos na revisão e análise juntas. |
+| `--max-git-procs <n>` | `16` | Número máximo de subprocessos Git simultâneos em uma varredura ou revisão. A revisão e a análise compartilham esse limite. `0` usa o valor padrão. |
 | `--timeout <minutes>` | `15` | Minutos por subtarefa. Na revisão multiplique pelas rodadas previstas. `0` sem limite. |
 | `--max-tools <n>` | `review` 100 / `scan` 60 | Rodadas de ferramentas por subtarefa. `0` padrão; `1`–`49` viram `50`. |
 | `--max-tokens <n>` | `review` 200000 / `scan` 58888 | Tokens de entrada por subtarefa. `0` usa configuração ou padrão. |

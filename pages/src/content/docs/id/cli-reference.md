@@ -87,7 +87,7 @@ ocr scan --path src,lib --preview
 | `--provider <name>` | — | Memilih penyedia yang sudah dikonfigurasi untuk proses ini. Nama di bawah `providers` dan `custom_providers` dapat digunakan. |
 | `--model <name>` | — | Model untuk proses ini saja. |
 | `--concurrency <n>` | `8` | Jumlah maksimum subtugas yang dapat ditinjau secara paralel. |
-| `--max-git-procs <n>` | `16` | Batas proses Git bersamaan untuk tinjauan dan analisis. |
+| `--max-git-procs <n>` | `16` | Jumlah maksimum subproses Git yang berjalan secara bersamaan saat pemindaian atau tinjauan. Tinjauan dan analisis berbagi batas ini. `0` memakai nilai bawaan. |
 | `--timeout <minutes>` | `15` | Menit per subtugas. Untuk tinjauan kalikan dengan jumlah putaran. `0` tanpa batas. |
 | `--max-tools <n>` | `review` 100 / `scan` 60 | Putaran alat per subtugas. `0` bawaan; `1`–`49` menjadi `50`. |
 | `--max-tokens <n>` | `review` 200000 / `scan` 58888 | Token masukan per subtugas. `0` memakai konfigurasi atau bawaan. |

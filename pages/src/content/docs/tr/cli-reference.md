@@ -87,7 +87,7 @@ ocr scan --path src,lib --preview
 | `--provider <name>` | — | Bu çalıştırmada kullanılacak yapılandırılmış sağlayıcı; `providers` ve `custom_providers` adları kabul edilir. |
 | `--model <name>` | — | Yalnızca bu işlem için model. |
 | `--concurrency <n>` | `8` | Aynı anda incelenen en fazla alt görev sayısı. |
-| `--max-git-procs <n>` | `16` | İnceleme ve analiz için ortak Git işlem sınırı. |
+| `--max-git-procs <n>` | `16` | Tarama veya inceleme sırasında eşzamanlı çalışabilecek en fazla Git alt işlemi sayısı. İnceleme ve analiz bu sınırı paylaşır. `0` varsayılan değeri kullanır. |
 | `--timeout <minutes>` | `15` | Alt görev başına dakika. İncelemede tur sayısıyla çarpılır. `0` sınırsız. |
 | `--max-tools <n>` | `review` 100 / `scan` 60 | Alt görev başına araç turu. `0` varsayılan, `1`–`49` için `50`. |
 | `--max-tokens <n>` | `review` 200000 / `scan` 58888 | Alt görev başına girdi token sınırı. `0` kayıtlı veya varsayılan değer. |
