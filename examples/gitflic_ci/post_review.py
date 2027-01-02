@@ -249,6 +249,9 @@ def format_comment_fallback(c):
 # --------------------------------------------------------------------------- #
 
 
+ALL_CLEAR = re.compile(r"(?:Review complete:|(?:No comments generated\.\s*)?Looks good to me\.?$)", re.I)
+
+
 def publish(result, diffs_by_path, post):
     """Post the review result via the `post(discussion)` callable.
 
@@ -258,6 +261,17 @@ def publish(result, diffs_by_path, post):
     """
     comments = result.get("comments") or []
     if not comments:
+        state = result.get("status")
+        if state in ("partial", "failed"):
+            label = "Partial review" if state == "partial" else "Failed review"
+            detail = (result.get("message") or "").strip()
+            if state == "failed" and ALL_CLEAR.match(detail):
+                detail = ""
+            body = "⚠️ **OpenCodeReview · %s**" % label
+            if detail:
+                body += "\n\n" + detail
+            post({"message": body})
+            return {"inline": 0, "fallback": 0}
         message = result.get("message") or "No comments generated. Looks good to me."
         post({"message": "✅ **OpenCodeReview**: " + message})
         return {"inline": 0, "fallback": 0}
