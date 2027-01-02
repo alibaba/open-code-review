@@ -8,7 +8,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	neturl "net/url"
 	"os"
 	"os/exec"
 	"strings"
@@ -92,11 +94,23 @@ func NewRemoteClient(ctx context.Context, name, url string, headers map[string]s
 			}
 		}
 	}
+	parsed, err := neturl.Parse(url)
+	if err != nil {
+		return nil, fmt.Errorf("parse remote MCP server %q URL %q: %w", name, url, err)
+	}
+	if parsed.Scheme != "" && !strings.EqualFold(parsed.Scheme, "http") && !strings.EqualFold(parsed.Scheme, "https") {
+		return nil, fmt.Errorf("remote MCP server %q URL scheme must be http or https, got %q", name, parsed.Scheme)
+	}
+	if parsed.Scheme == "" || parsed.Host == "" {
+		return nil, fmt.Errorf("remote MCP server %q URL %q must be an absolute URL with scheme and host", name, url)
+	}
 	httpClient := &http.Client{
 		Transport: &headerTransport{
-			base:       http.DefaultTransport,
-			headers:    expanded,
-			serverName: name,
+			base:         http.DefaultTransport,
+			headers:      expanded,
+			serverName:   name,
+			originScheme: parsed.Scheme,
+			originHost:   parsed.Host,
 		},
 	}
 
@@ -151,18 +165,52 @@ func listAllTools(ctx context.Context, session *mcp.ClientSession) ([]*mcp.Tool,
 	return tools, nil
 }
 
-// headerTransport injects custom headers into every HTTP request and surfaces
-// clear authentication errors for 401/403 responses.
+// headerTransport injects custom headers into same-origin HTTP requests and
+// surfaces clear authentication errors for 401/403 responses.
 type headerTransport struct {
-	base       http.RoundTripper
-	headers    map[string]string
-	serverName string
+	base         http.RoundTripper
+	headers      map[string]string
+	serverName   string
+	originScheme string
+	originHost   string
+}
+
+func normalizeHost(scheme, host string) string {
+	h, port, err := net.SplitHostPort(host)
+	if err != nil {
+		return strings.ToLower(host)
+	}
+	if (strings.EqualFold(scheme, "https") && port == "443") ||
+		(strings.EqualFold(scheme, "http") && port == "80") {
+		if strings.Contains(h, ":") {
+			return "[" + strings.ToLower(h) + "]"
+		}
+		return strings.ToLower(h)
+	}
+	return strings.ToLower(host)
+}
+
+func (t *headerTransport) sameOrigin(reqURL *neturl.URL) bool {
+	if t.originScheme == "" || t.originHost == "" {
+		return false
+	}
+	if reqURL == nil {
+		return false
+	}
+	return strings.EqualFold(reqURL.Scheme, t.originScheme) &&
+		normalizeHost(reqURL.Scheme, reqURL.Host) == normalizeHost(t.originScheme, t.originHost)
 }
 
 func (t *headerTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	cloned := req.Clone(req.Context())
-	for k, v := range t.headers {
-		cloned.Header.Set(k, v)
+	if t.sameOrigin(cloned.URL) {
+		for k, v := range t.headers {
+			cloned.Header.Set(k, v)
+		}
+	} else {
+		for k := range t.headers {
+			cloned.Header.Del(k)
+		}
 	}
 	resp, err := t.base.RoundTrip(cloned)
 	if err != nil {
