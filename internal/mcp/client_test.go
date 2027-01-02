@@ -163,6 +163,16 @@ func TestNewRemoteClient_InvalidURL(t *testing.T) {
 			t.Errorf("url %q error = %q, want mention of 'must be an absolute URL with scheme and host'", raw, err.Error())
 		}
 	}
+
+	for _, raw := range []string{"ftp://example.com/mcp", "file:///tmp/mcp"} {
+		_, err := NewRemoteClient(context.Background(), "bad-srv", raw, nil, "v0.0.1-test")
+		if err == nil {
+			t.Fatalf("expected error for unsupported scheme URL %q, got nil", raw)
+		}
+		if !strings.Contains(err.Error(), "URL scheme must be http or https") {
+			t.Errorf("url %q error = %q, want mention of 'URL scheme must be http or https'", raw, err.Error())
+		}
+	}
 }
 
 func TestHeaderTransport_401(t *testing.T) {
