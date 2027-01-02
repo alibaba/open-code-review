@@ -19,7 +19,7 @@ func TestToolMetricsSeparateTheSameToolByTaskType(t *testing.T) {
 	provider := sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader))
 	t.Cleanup(func() { _ = provider.Shutdown(context.Background()) })
 	otel.SetMeterProvider(provider)
-	initMetricsOnce = false
+	resetMetricsCache()
 
 	ctx := context.Background()
 	RecordToolCall(WithTaskType(ctx, TaskTypeReview), "file_read", time.Second, true)
