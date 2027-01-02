@@ -246,6 +246,12 @@ ocr rules check [--repo <path>] [--rule <path>] <file>
 | `ocr config provider` | Interactive provider-setup TUI. |
 | `ocr config model` | Interactive model-selection TUI. |
 
+For `providers.<name>.models` and `custom_providers.<name>.models`, pass a
+JSON array of strings (`'["model-a","model-b"]'`) or an unquoted list
+(`'model-a,model-b'` or `'[model-a,model-b]'`). Malformed quoted arrays and
+lists with an opening bracket but no closing bracket are rejected before
+the saved configuration is changed.
+
 ## `ocr auth`
 
 [Sign in with ChatGPT preview](../chatgpt-preview/)
