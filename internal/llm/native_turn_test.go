@@ -280,6 +280,30 @@ func TestNativeTurn_CrossProviderFallback(t *testing.T) {
 	})
 }
 
+func TestNativeTurn_BindsTools(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		native NativeTurn
+		want   bool
+	}{
+		{"thinking", NativeTurn{Family: "anthropic-messages", Payload: anthropic.MessageParam{
+			Content: []anthropic.ContentBlockParamUnion{anthropic.NewThinkingBlock("sig", "")},
+		}}, true},
+		{"redacted thinking", NativeTurn{Family: "anthropic-messages", Payload: anthropic.MessageParam{
+			Content: []anthropic.ContentBlockParamUnion{anthropic.NewRedactedThinkingBlock("data")},
+		}}, true},
+		{"chat completions reasoning", NativeTurn{Family: "openai-chat-completions", Payload: ReasoningPayload("reasoning")}, false},
+		{"responses reasoning", NativeTurn{Family: "openai-responses", Payload: []responses.ResponseInputItemUnionParam{
+			{OfReasoning: &responses.ResponseReasoningItemParam{ID: "rs_1"}},
+		}}, false},
+		{"no payload", NativeTurn{}, false},
+	} {
+		if got := tc.native.BindsTools(); got != tc.want {
+			t.Errorf("%s: BindsTools() = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
+
 // TestAnthropicClient_NativeOnlySetWhenThinkingPresent guards the
 // hasThinking gate in mapAnthropicResponse: an ordinary text + tool_use turn
 // (no thinking/redacted_thinking block) round-trips losslessly through the

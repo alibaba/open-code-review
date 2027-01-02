@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"slices"
 	"sort"
 	"sync"
 	"sync/atomic"
@@ -502,7 +503,7 @@ func (r *Runner) runMainTask(ctx context.Context, messages []llm.Message, taskKe
 	return false, stop, nil
 }
 
-// Check the current request before dispatch so restricted rounds cannot invoke
+// Check the round's definitions before dispatch so restricted rounds cannot invoke
 // providers or completion actions that were only available in earlier rounds.
 func (r *Runner) executeTool(ctx context.Context, definitions []llm.ToolDef, taskKey string, call llm.ToolCall, rec *session.TaskRecord, thinking string) ToolOutcome {
 	for _, definition := range definitions {
@@ -538,11 +539,19 @@ func (r *Runner) runGraceRound(ctx context.Context, messages []llm.Message, task
 	startTime := time.Now()
 	reqCtx := r.RequestContext(ctx, taskKey, rec.Type, rec.RequestNo)
 
+	// Replayed reasoning that is bound to the tool list can be rejected once the
+	// list changes, so such a conversation keeps its declarations and the
+	// grace definitions only limit what executeTool accepts.
+	tools := graceDefs
+	if slices.ContainsFunc(messages, func(m llm.Message) bool { return m.Native.BindsTools() }) {
+		tools = r.task.ToolDefs
+	}
+
 	_, llmSpan := telemetry.StartLLMSpan(ctx, r.deps.Model)
 	request := llm.ChatRequest{
 		Model:     r.deps.Model,
 		Messages:  messages,
-		Tools:     graceDefs,
+		Tools:     tools,
 		MaxTokens: r.task.MaxCompletionTokens,
 		SessionID: sessionID,
 	}
@@ -594,7 +603,7 @@ func (r *Runner) runGraceRound(ctx context.Context, messages []llm.Message, task
 	failed := false
 	thinking := resp.ReasoningContent()
 	for _, call := range calls {
-		checkpoint := r.executeTool(ctx, request.Tools, taskKey, call, rec, thinking)
+		checkpoint := r.executeTool(ctx, graceDefs, taskKey, call, rec, thinking)
 		completed = completed || checkpoint.Action == Complete
 		failed = failed || checkpoint.Action == Fail
 	}

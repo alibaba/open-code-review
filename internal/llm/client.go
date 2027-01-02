@@ -164,6 +164,14 @@ func (n NativeTurn) EstimatedTokens() int {
 	}
 }
 
+// BindsTools reports whether the payload carries reasoning that its provider
+// may validate against the request's tool list: Claude models with preserved
+// thinking sign each thinking block over the tools it was produced with.
+func (n NativeTurn) BindsTools() bool {
+	_, ok := n.Payload.(anthropic.MessageParam)
+	return ok
+}
+
 // countsToolCalls reports whether the NativeTurn payload already accounts for
 // tool invocations (such as Anthropic MessageParam content blocks or Responses
 // API function call items), avoiding double-counting with Message.ToolCalls.
