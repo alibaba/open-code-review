@@ -571,9 +571,26 @@ func (a *Agent) dispatchSubtasks(ctx context.Context) ([]model.LlmComment, error
 	fmt.Fprintf(stdout.Writer(), "[ocr] scan dispatch: %d batch(es) by %s strategy\n", len(batches), strategy)
 
 	var dispatched, reused int64
+	budgetStopped := false
 	for bi, batch := range batches {
 		if err := ctx.Err(); err != nil {
 			return a.args.CommentCollector.Comments(), err
+		}
+		// Keep carrying forward reusable checkpoints after a budget stop
+		// without issuing any new LLM requests.
+		if budgetStopped {
+			if a.args.Resume == nil {
+				break
+			}
+			var replayed []batchCheckpoint
+			for _, it := range batch {
+				if cp, ok := a.reuseResumeItem(it, a.scanItemFingerprint(it)); ok {
+					replayed = append(replayed, cp)
+					reused++
+				}
+			}
+			a.recordBatchCheckpoints(replayed, a.args.CommentCollector.Snapshot(), nil)
+			continue
 		}
 		// Snapshot the collector so we can isolate comments added by *this*
 		// batch and feed them into the per-batch dedup hook.
@@ -603,13 +620,14 @@ func (a *Agent) dispatchSubtasks(ctx context.Context) ([]model.LlmComment, error
 			a.args.CommentWorkerPool.Await()
 		}
 
-		dedupCheckpoints := a.maybeRunDedup(ctx, bi, batchStart)
+		var dedupCheckpoints map[string][]model.LlmComment
+		if !budgetHit || n > 0 {
+			dedupCheckpoints = a.maybeRunDedup(ctx, bi, batchStart)
+		}
 		a.recordBatchCheckpoints(checkpoints, batchStart, dedupCheckpoints)
 
-		// The per-file budget gate inside dispatchBatch tripped — stop
-		// scheduling any remaining batches.
 		if budgetHit {
-			break
+			budgetStopped = true
 		}
 	}
 
@@ -624,6 +642,21 @@ type batchCheckpoint struct {
 	item             model.ScanItem
 	reused           bool
 	originalComments []model.LlmComment
+}
+
+func (a *Agent) reuseResumeItem(it model.ScanItem, fingerprint string) (batchCheckpoint, bool) {
+	item, ok := a.resumeItem(fingerprint)
+	if !ok {
+		return batchCheckpoint{}, false
+	}
+	for _, cm := range item.Comments {
+		a.args.CommentCollector.Add(cm)
+	}
+	return batchCheckpoint{
+		item:             it,
+		reused:           true,
+		originalComments: item.Comments,
+	}, true
 }
 
 // recordBatchCheckpoints persists safe per-file comments after batch dedup.
@@ -707,17 +740,14 @@ func (a *Agent) dispatchBatch(ctx context.Context, batchIdx int, batch []model.S
 	for i := range batch {
 		it := batch[i]
 		fingerprint := a.scanItemFingerprint(it)
-		if item, ok := a.resumeItem(fingerprint); ok {
-			for _, cm := range item.Comments {
-				a.args.CommentCollector.Add(cm)
-			}
+		if cp, ok := a.reuseResumeItem(it, fingerprint); ok {
 			checkpointsMu.Lock()
-			checkpoints = append(checkpoints, batchCheckpoint{
-				item:             it,
-				reused:           true,
-				originalComments: item.Comments,
-			})
+			checkpoints = append(checkpoints, cp)
 			checkpointsMu.Unlock()
+			continue
+		}
+
+		if budgetHit {
 			continue
 		}
 
@@ -735,7 +765,10 @@ func (a *Agent) dispatchBatch(ctx context.Context, batchIdx int, batch []model.S
 				// budgetHit is per-batch and dies with this call; the field is
 				// the run-level signal emitRunResult reads after Run returns.
 				a.budgetExceeded.Store(true)
-				break
+				if a.args.Resume == nil {
+					break
+				}
+				continue
 			}
 		}
 
