@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"time"
 
 	"github.com/openai/openai-go/v3/packages/ssestream"
 )
@@ -138,5 +139,5 @@ func finalizeRequest(ctx context.Context, collector *RetryCollector, reqErr erro
 	if class, phase, recognized := classifyBoundaryError(reqErr); recognized {
 		collector.ReviseLastAttempt(meta, class, phase)
 	}
-	collector.Finalize(meta, reqErr, errors.Is(ctx.Err(), context.Canceled))
+	collector.finalizeAt(meta, reqErr, errors.Is(ctx.Err(), context.Canceled), time.Now())
 }
