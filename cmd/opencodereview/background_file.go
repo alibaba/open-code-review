@@ -5,11 +5,12 @@ package main
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 const (
@@ -19,8 +20,6 @@ const (
 	backgroundCloseTag     = "</ocr_user_background>"
 	maxBackgroundFileBytes = 1 << 20 // 1 MB
 )
-
-var multiNewline = regexp.MustCompile(`\n{3,}`)
 
 func resolveBackgroundFilePath(repoDir, path string) string {
 	if path == "" || filepath.IsAbs(path) {
@@ -64,23 +63,9 @@ func resolveBackground(repoDir, inline, backgroundFile, commit string) (string, 
 }
 
 func loadBackgroundFile(path string) (string, error) {
-	info, err := os.Stat(path)
+	raw, err := readBoundedRegularFile(path, maxBackgroundFileBytes)
 	if err != nil {
-		return "", fmt.Errorf("read background file %q: %w", path, err)
-	}
-	if info.IsDir() {
-		return "", fmt.Errorf("background file %q is a directory, not a file", path)
-	}
-	if info.Size() > maxBackgroundFileBytes {
-		return "", fmt.Errorf(
-			"background file %q is %d bytes, exceeding the maximum of %d bytes; please provide a smaller file",
-			path, info.Size(), maxBackgroundFileBytes,
-		)
-	}
-
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		return "", fmt.Errorf("read background file %q: %w", path, err)
+		return "", err
 	}
 
 	cleaned := sanitizeMarkdown(string(raw))
@@ -113,26 +98,137 @@ func loadBackgroundFile(path string) (string, error) {
 	return backgroundOpenTag + "\n" + cleaned + "\n" + backgroundCloseTag, nil
 }
 
-func sanitizeMarkdown(s string) string {
-	var b strings.Builder
-	b.Grow(len(s))
+func readBoundedRegularFile(path string, maxBytes int64) ([]byte, error) {
+	f, err := openBackgroundFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("read background file %q: %w", path, err)
+	}
+	defer f.Close()
 
-	for _, r := range s {
-		switch r {
-		case '\n', '\t':
-			b.WriteRune(r)
-			continue
-		case '\r':
-			continue
-		}
-		if isForbiddenChar(r) {
-			continue
-		}
-		b.WriteRune(r)
+	info, err := f.Stat()
+	if err != nil {
+		return nil, fmt.Errorf("read background file %q: %w", path, err)
+	}
+	return readBoundedBackground(f, info, path, maxBytes)
+}
+
+func readBoundedBackground(r io.Reader, info os.FileInfo, path string, maxBytes int64) ([]byte, error) {
+	if info.IsDir() {
+		return nil, fmt.Errorf("background file %q is a directory, not a file", path)
+	}
+	if !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("background file %q is not a regular file", path)
+	}
+	if info.Size() > maxBytes {
+		return nil, fmt.Errorf(
+			"background file %q is %d bytes, exceeding the maximum of %d bytes; please provide a smaller file",
+			path, info.Size(), maxBytes,
+		)
 	}
 
-	collapsed := multiNewline.ReplaceAllString(b.String(), "\n\n")
-	return strings.TrimSpace(collapsed)
+	raw, err := io.ReadAll(io.LimitReader(r, maxBytes+1))
+	if err != nil {
+		return nil, fmt.Errorf("read background file %q: %w", path, err)
+	}
+	if int64(len(raw)) > maxBytes {
+		return nil, fmt.Errorf(
+			"background file %q exceeds the maximum of %d bytes; please provide a smaller file",
+			path, maxBytes,
+		)
+	}
+	return raw, nil
+}
+
+func sanitizeMarkdown(s string) string {
+	var buf []byte
+	runStart := 0
+	trimmedStart := -1
+	trimmedEnd := 0
+	newlines := 0
+
+	flush := func(dropStart, nextStart int) {
+		if buf == nil {
+			buf = make([]byte, 0, len(s))
+		}
+		buf = append(buf, s[runStart:dropStart]...)
+		runStart = nextStart
+	}
+
+	for i := 0; i < len(s); {
+		if b := s[i]; b < utf8.RuneSelf {
+			startPos := i
+			if buf != nil {
+				startPos = len(buf) + (i - runStart)
+			}
+			i++
+			switch b {
+			case '\n':
+				newlines++
+				if newlines <= 2 {
+					continue
+				}
+			case '\r':
+				// Strip CR so CRLF normalizes to LF.
+			case '\t':
+				newlines = 0
+				continue
+			default:
+				if b <= 0x1F || b == 0x7F {
+					// Strip C0/DEL control characters.
+				} else {
+					newlines = 0
+					if b != ' ' {
+						if trimmedStart < 0 {
+							trimmedStart = startPos
+						}
+						trimmedEnd = startPos + 1
+					}
+					continue
+				}
+			}
+			flush(i-1, i)
+			continue
+		}
+
+		r, size := utf8.DecodeRuneInString(s[i:])
+		if r == utf8.RuneError && size == 1 {
+			flush(i, i+1)
+			startPos := len(buf)
+			buf = utf8.AppendRune(buf, utf8.RuneError)
+			if trimmedStart < 0 {
+				trimmedStart = startPos
+			}
+			trimmedEnd = len(buf)
+			newlines = 0
+			i++
+			continue
+		}
+		startPos := i
+		if buf != nil {
+			startPos = len(buf) + (i - runStart)
+		}
+		i += size
+		if isForbiddenChar(r) {
+			flush(i-size, i)
+			continue
+		}
+		newlines = 0
+		if !unicode.IsSpace(r) {
+			if trimmedStart < 0 {
+				trimmedStart = startPos
+			}
+			trimmedEnd = startPos + size
+		}
+	}
+
+	if trimmedStart < 0 {
+		return ""
+	}
+	if buf == nil {
+		return s[trimmedStart:trimmedEnd]
+	}
+	buf = append(buf, s[runStart:]...)
+	return string(buf[trimmedStart:trimmedEnd])
 }
 
 func isForbiddenChar(r rune) bool {
