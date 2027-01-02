@@ -241,3 +241,114 @@ func TestBudgetGate_Unlimited(t *testing.T) {
 		t.Errorf("unlimited budget should run all 5 files, ran %d", calls)
 	}
 }
+
+func TestBudgetGate_PreservesReusedCheckpointsAcrossBatches(t *testing.T) {
+	repoDir := t.TempDir()
+	items := []model.ScanItem{
+		{Path: "a.go", Content: "package p\nvar A = 1\n", LineCount: 2},
+		{Path: "b.go", Content: "package p\nfunc B() int { return 2 }\n", LineCount: 2},
+		{Path: "c.go", Content: "package p\nvar C = 3\n", LineCount: 2},
+		{Path: "d.go", Content: "package p\nvar D = 4\n", LineCount: 2},
+		{Path: "e.go", Content: "package p\nfunc E() int { return 5 }\n", LineCount: 2},
+	}
+	bFinding := model.LlmComment{Path: "b.go", Content: "finding in b"}
+	bFindingTwo := model.LlmComment{Path: "b.go", Content: "second finding in b"}
+	eFinding := model.LlmComment{Path: "e.go", Content: "finding in e"}
+	resumeItems := map[string]session.ResumeItem{
+		scanItemFingerprint(items[1]): {
+			FilePath:    items[1].Path,
+			OldPath:     items[1].Path,
+			NewPath:     items[1].Path,
+			Fingerprint: scanItemFingerprint(items[1]),
+			Comments:    []model.LlmComment{bFinding, bFindingTwo},
+		},
+		scanItemFingerprint(items[2]): {
+			FilePath:    items[2].Path,
+			OldPath:     items[2].Path,
+			NewPath:     items[2].Path,
+			Fingerprint: scanItemFingerprint(items[2]),
+		},
+		scanItemFingerprint(items[4]): {
+			FilePath:    items[4].Path,
+			OldPath:     items[4].Path,
+			NewPath:     items[4].Path,
+			Fingerprint: scanItemFingerprint(items[4]),
+			Comments:    []model.LlmComment{eFinding},
+		},
+	}
+	resume := &session.ResumeState{
+		SessionID:  "parent-session",
+		Model:      "test",
+		ReviewMode: session.ReviewModeFullScan,
+		Items:      resumeItems,
+	}
+	tpl := budgetTestTemplate()
+	tpl.BatchStrategy = string(BatchByLanguage)
+	tpl.BatchSize = 2
+	tpl.DedupMinComments = 2
+	tpl.DedupTask = &template.LlmConversation{
+		Messages: []template.ChatMessage{
+			{Role: "user", Content: "dedup {{batch_comments}}"},
+		},
+	}
+
+	fake := &fakeBudgetClient{perCallTokens: 1000}
+	noPlan := func(model.ScanItem) bool { return false }
+	sh := session.New(repoDir, "main", "test", session.SessionOptions{
+		ReviewMode:  session.ReviewModeFullScan,
+		ResumedFrom: resume.SessionID,
+	})
+	a := NewAgent(Args{
+		RepoDir:          repoDir,
+		MainToolDefs:     []llm.ToolDef{{Type: "function", Function: llm.FunctionDef{Name: "task_done"}}},
+		Template:         tpl,
+		LLMClient:        fake,
+		CommentCollector: tool.NewCommentCollector(),
+		Tools:            tool.NewRegistry(),
+		MaxConcurrency:   1,
+		MaxTokensBudget:  estimateFile(nil, items[0], noPlan).TotalTokens - 1,
+		Session:          sh,
+		Resume:           resume,
+		SkipPlan:         true,
+		SkipSummary:      true,
+	})
+	a.items = items
+	a.args.Tools.Freeze()
+
+	comments, err := a.dispatchSubtasks(context.Background())
+	if err != nil {
+		t.Fatalf("dispatchSubtasks: %v", err)
+	}
+	if err := sh.Finalize(); err != nil {
+		t.Fatalf("Finalize: %v", err)
+	}
+	if calls := atomic.LoadInt64(&fake.calls); calls != 0 {
+		t.Errorf("LLM calls = %d, want 0 after budget stop", calls)
+	}
+	if !a.BudgetExceeded() {
+		t.Error("BudgetExceeded() = false, want true")
+	}
+	warnings := a.Warnings()
+	if len(warnings) != 1 || warnings[0].Type != "token_budget_reached" || warnings[0].File != "a.go" {
+		t.Errorf("warnings = %+v, want single token_budget_reached warning for a.go", warnings)
+	}
+	if len(comments) != 3 {
+		t.Fatalf("comments = %+v, want 3 reused comments", comments)
+	}
+	saved, err := session.LoadResumeState(repoDir, sh.SessionID)
+	if err != nil {
+		t.Fatalf("LoadResumeState: %v", err)
+	}
+	for _, wantIdx := range []int{1, 2, 4} {
+		it := items[wantIdx]
+		if _, ok := saved.Item(scanItemFingerprint(it)); !ok {
+			t.Errorf("saved resume state missing reused checkpoint for %s", it.Path)
+		}
+	}
+	if _, ok := saved.Item(scanItemFingerprint(items[0])); ok {
+		t.Errorf("saved resume state unexpectedly contains skipped file %s", items[0].Path)
+	}
+	if _, ok := saved.Item(scanItemFingerprint(items[3])); ok {
+		t.Errorf("saved resume state unexpectedly contains skipped file %s", items[3].Path)
+	}
+}
