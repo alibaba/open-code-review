@@ -240,7 +240,7 @@ func (p *Provider) getDiffSet(ctx context.Context, withContents bool) (DiffSet, 
 		if base == "" {
 			return DiffSet{}, fmt.Errorf("cannot find merge-base between %s and %s", p.from, p.to)
 		}
-		out, stderr, err := p.runGitSplit(ctx, "--attr-source="+p.to, "-c", "core.quotepath=false", "diff", "--no-ext-diff", "--no-textconv", "--find-renames", "--src-prefix=a/", "--dst-prefix=b/", "--no-color", "-U"+fmt.Sprint(DiffContextLines), "--end-of-options", base, p.to, "--")
+		out, stderr, err := p.runGitAtRevision(ctx, p.to, "-c", "core.quotepath=false", "diff", "--no-ext-diff", "--no-textconv", "--find-renames", "--src-prefix=a/", "--dst-prefix=b/", "--no-color", "-U"+fmt.Sprint(DiffContextLines), "--end-of-options", base, p.to, "--")
 		if err != nil {
 			return DiffSet{}, gitFailure("git diff", stderr, err)
 		}
@@ -251,7 +251,7 @@ func (p *Provider) getDiffSet(ctx context.Context, withContents bool) (DiffSet, 
 		// emits a combined diff ("diff --cc"), which ParseDiffText cannot
 		// parse — the commit would silently yield zero reviewable diffs.
 		// Diffs against the first parent instead, in regular unified format.
-		out, stderr, err := p.runGitSplit(ctx, "--attr-source="+p.commit, "-c", "core.quotepath=false", "show", "--no-ext-diff", "--no-textconv", "--find-renames", "--src-prefix=a/", "--dst-prefix=b/", "--no-color", "--diff-merges=first-parent", "-U"+fmt.Sprint(DiffContextLines), "--end-of-options", p.commit)
+		out, stderr, err := p.runGitAtRevision(ctx, p.commit, "-c", "core.quotepath=false", "show", "--no-ext-diff", "--no-textconv", "--find-renames", "--src-prefix=a/", "--dst-prefix=b/", "--no-color", "--diff-merges=first-parent", "-U"+fmt.Sprint(DiffContextLines), "--end-of-options", p.commit)
 		if err != nil {
 			return DiffSet{}, gitFailure("git show", stderr, err)
 		}
@@ -674,6 +674,17 @@ func (p *Provider) runGit(ctx context.Context, args ...string) (string, error) {
 	cmd.Dir = p.repoDir
 	out, err := cmd.CombinedOutput()
 	return string(out), err
+}
+
+// runGitAtRevision is runGitSplit with .gitattributes read from revision, so a
+// rule in the checkout cannot change how an earlier revision is diffed.
+func (p *Provider) runGitAtRevision(ctx context.Context, revision string, args ...string) (string, string, error) {
+	runner := p.runner
+	if runner == nil {
+		runner = gitcmd.New(1)
+	}
+	view := &Provider{repoDir: p.repoDir, runner: runner.WithAttributeSource(revision)}
+	return view.runGitSplit(ctx, args...)
 }
 
 // runGitSplit runs git with stdout and stderr kept apart, for the callers that

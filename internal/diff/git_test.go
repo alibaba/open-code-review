@@ -929,8 +929,10 @@ func TestRevisionDiffUsesTargetAttributes(t *testing.T) {
 	runGitTest(t, repo, "commit", "-q", "-m", "attributes")
 
 	for name, provider := range map[string]*Provider{
-		"commit": NewCommitProvider(repo, "HEAD~1", nil),
-		"range":  NewProvider(repo, "HEAD~2", "HEAD~1", nil),
+		"commit":               NewCommitProvider(repo, "HEAD~1", nil),
+		"range":                NewProvider(repo, "HEAD~2", "HEAD~1", nil),
+		"commit with a runner": NewCommitProvider(repo, "HEAD~1", gitcmd.New(1)),
+		"range with a runner":  NewProvider(repo, "HEAD~2", "HEAD~1", gitcmd.New(1)),
 	} {
 		t.Run(name, func(t *testing.T) {
 			diffs, err := provider.GetDiff(context.Background())
