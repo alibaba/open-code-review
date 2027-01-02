@@ -10,6 +10,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -24,11 +26,7 @@ func prepareTelemetryInit(t *testing.T) {
 	previousMeter := otel.GetMeterProvider()
 	previousPropagator := otel.GetTextMapPropagator()
 	previousServiceName := serviceName
-	tracerProvider = nil
-	meterProvider = nil
-	initialized = false
-	shutdownFuncs = nil
-	initMetricsOnce = false
+	resetTelemetryState()
 
 	t.Setenv("OCR_HOME", t.TempDir())
 	t.Setenv("OCR_ENABLE_TELEMETRY", "1")
@@ -47,12 +45,8 @@ func prepareTelemetryInit(t *testing.T) {
 			otel.SetMeterProvider(previousMeter)
 		}
 		otel.SetTextMapPropagator(previousPropagator)
-		tracerProvider = nil
-		meterProvider = nil
+		resetTelemetryState()
 		serviceName = previousServiceName
-		initialized = false
-		shutdownFuncs = nil
-		initMetricsOnce = false
 	})
 }
 
@@ -195,7 +189,7 @@ func TestShutdown_OTLPHTTPMetricsExporter(t *testing.T) {
 }
 
 func TestShutdown_NoFuncs(t *testing.T) {
-	shutdownFuncs = nil
+	resetTelemetryState()
 	err := Shutdown(context.Background())
 	if err != nil {
 		t.Errorf("expected nil error, got %v", err)
@@ -204,13 +198,13 @@ func TestShutdown_NoFuncs(t *testing.T) {
 
 func TestShutdown_Success(t *testing.T) {
 	called := false
-	shutdownFuncs = []func(context.Context) error{
+	setTelemetryStateForTest(nil, nil, []func(context.Context) error{
 		func(ctx context.Context) error {
 			called = true
 			return nil
 		},
-	}
-	defer func() { shutdownFuncs = nil }()
+	})
+	t.Cleanup(resetTelemetryState)
 
 	err := Shutdown(context.Background())
 	if err != nil {
@@ -225,18 +219,12 @@ func TestShutdown_Success(t *testing.T) {
 }
 
 func TestShutdown_WithErrors(t *testing.T) {
-	initialized = true
-	initMetricsOnce = true
-	shutdownFuncs = []func(context.Context) error{
+	setTelemetryStateForTest(nil, nil, []func(context.Context) error{
 		func(ctx context.Context) error { return nil },
 		func(ctx context.Context) error { return errors.New("fail1") },
 		func(ctx context.Context) error { return errors.New("fail2") },
-	}
-	defer func() {
-		shutdownFuncs = nil
-		initialized = false
-		initMetricsOnce = false
-	}()
+	})
+	t.Cleanup(resetTelemetryState)
 
 	err := Shutdown(context.Background())
 	if err == nil {
@@ -245,20 +233,23 @@ func TestShutdown_WithErrors(t *testing.T) {
 	if shutdownFuncs != nil {
 		t.Error("expected shutdownFuncs to be cleared even on error")
 	}
-	if initialized || initMetricsOnce {
-		t.Error("expected provider and metric initialization to reset even on error")
+	if IsEnabled() {
+		t.Error("expected telemetry to be disabled after shutdown even on error")
+	}
+	if metricsCache.Load() != nil {
+		t.Error("expected metric handles cache to be cleared even on error")
 	}
 }
 
 func TestShutdownWithTimeout(t *testing.T) {
 	called := false
-	shutdownFuncs = []func(context.Context) error{
+	setTelemetryStateForTest(nil, nil, []func(context.Context) error{
 		func(ctx context.Context) error {
 			called = true
 			return nil
 		},
-	}
-	defer func() { shutdownFuncs = nil }()
+	})
+	t.Cleanup(resetTelemetryState)
 
 	ShutdownWithTimeout(context.Background(), 5*time.Second)
 	if !called {
@@ -267,10 +258,163 @@ func TestShutdownWithTimeout(t *testing.T) {
 }
 
 func TestShutdownWithTimeout_Error(t *testing.T) {
-	shutdownFuncs = []func(context.Context) error{
+	setTelemetryStateForTest(nil, nil, []func(context.Context) error{
 		func(ctx context.Context) error { return errors.New("shutdown fail") },
-	}
-	defer func() { shutdownFuncs = nil }()
+	})
+	t.Cleanup(resetTelemetryState)
 
 	ShutdownWithTimeout(context.Background(), 5*time.Second)
+}
+
+type wrappedShutdownErr struct {
+	code string
+}
+
+func (e *wrappedShutdownErr) Error() string { return "shutdown error: " + e.code }
+
+func TestShutdown_PreservesErrorChain(t *testing.T) {
+	errA := &wrappedShutdownErr{code: "trace_flush"}
+	errB := &wrappedShutdownErr{code: "metric_flush"}
+	setTelemetryStateForTest(nil, nil, []func(context.Context) error{
+		func(ctx context.Context) error { return errA },
+		func(ctx context.Context) error { return errB },
+	})
+	t.Cleanup(resetTelemetryState)
+
+	err := Shutdown(context.Background())
+	if err == nil {
+		t.Fatal("expected error from Shutdown")
+	}
+	if !errors.Is(err, errA) {
+		t.Errorf("expected errors.Is(err, errA) to be true, got: %v", err)
+	}
+	if !errors.Is(err, errB) {
+		t.Errorf("expected errors.Is(err, errB) to be true, got: %v", err)
+	}
+	var target *wrappedShutdownErr
+	if !errors.As(err, &target) || target.code != "trace_flush" {
+		t.Errorf("expected errors.As to match trace_flush, got: %v", target)
+	}
+}
+
+func TestShutdown_ConcurrentDoubleShutdownPrevented(t *testing.T) {
+	var calls atomic.Int32
+	started := make(chan struct{})
+	release := make(chan struct{})
+	setTelemetryStateForTest(nil, nil, []func(context.Context) error{
+		func(ctx context.Context) error {
+			if calls.Add(1) == 1 {
+				close(started)
+			}
+			<-release
+			return nil
+		},
+	})
+	t.Cleanup(resetTelemetryState)
+
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		_ = Shutdown(context.Background())
+	}()
+	<-started
+
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		_ = Shutdown(context.Background())
+	}()
+	time.Sleep(20 * time.Millisecond)
+	close(release)
+	wg.Wait()
+
+	if got := calls.Load(); got != 1 {
+		t.Errorf("shutdown callback called %d times, want 1", got)
+	}
+}
+
+func TestTelemetryLifecycle_ConcurrentInitShutdownAndRecord(t *testing.T) {
+	prepareTelemetryInit(t)
+	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "")
+	t.Setenv("OTEL_EXPORTER_OTLP_PROTOCOL", "")
+	t.Setenv("OTEL_METRICS_EXPORTER", "none")
+
+	ctx := t.Context()
+	var wg sync.WaitGroup
+
+	// Concurrent Init callers must initialize at most once per cycle without racing.
+	for range 4 {
+		wg.Go(func() {
+			_ = Init(ctx)
+			_ = IsEnabled()
+			_ = getMeter()
+		})
+	}
+	wg.Wait()
+
+	if !IsEnabled() {
+		t.Fatal("expected telemetry to be enabled after concurrent Init")
+	}
+
+	// Concurrent Record*, IsEnabled, Event, and getMeter must be race-free.
+	for range 8 {
+		wg.Go(func() {
+			for range 20 {
+				_ = IsEnabled()
+				_ = getMeter()
+				RecordReviewDuration(ctx, time.Millisecond)
+				RecordFilesReviewed(ctx, 1)
+				RecordCommentsGenerated(ctx, 1)
+				RecordLLMRequest(ctx, "test-model", time.Millisecond, 10, "ok")
+				RecordToolCall(ctx, "file_read", time.Millisecond, true)
+				Event(ctx, "concurrent.test")
+			}
+		})
+	}
+	wg.Wait()
+
+	// Concurrent Shutdown must flush cleanly and execute callbacks once, then allow re-init.
+	for range 3 {
+		if !Init(ctx) {
+			t.Fatal("expected re-initialization to succeed")
+		}
+		var shutdownCalls atomic.Int32
+		probe := func(context.Context) error {
+			shutdownCalls.Add(1)
+			return nil
+		}
+		lifecycleMu.Lock()
+		shutdownFuncs = append(shutdownFuncs, probe)
+		s := providerState.Load()
+		fns := slices.Clone(shutdownFuncs)
+		providerState.Store(&lifecycleState{
+			initialized:   s.initialized,
+			enabled:       len(fns) > 0,
+			serviceName:   s.serviceName,
+			shutdownFuncs: fns,
+		})
+		lifecycleMu.Unlock()
+
+		for range 4 {
+			wg.Go(func() {
+				_ = IsEnabled()
+				RecordFilesReviewed(ctx, 1)
+				RecordToolCall(ctx, "file_read", time.Millisecond, true)
+			})
+		}
+		for range 4 {
+			wg.Go(func() {
+				_ = Shutdown(ctx)
+			})
+		}
+		wg.Wait()
+
+		if IsEnabled() {
+			t.Error("expected telemetry to be disabled after Shutdown")
+		}
+		if got := shutdownCalls.Load(); got != 1 {
+			t.Errorf("custom shutdown callback ran %d times, want 1", got)
+		}
+	}
 }

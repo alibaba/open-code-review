@@ -46,24 +46,16 @@ func setupEnabledTelemetry(t *testing.T) {
 	mp := sdkmetric.NewMeterProvider(sdkmetric.WithResource(resource.Default()))
 	otel.SetTracerProvider(tp)
 	otel.SetMeterProvider(mp)
-	tracerProvider = tp
-	meterProvider = mp
-	initialized = true
-	shutdownFuncs = []func(context.Context) error{
+	setTelemetryStateForTest(tp, mp, []func(context.Context) error{
 		func(ctx context.Context) error { return tp.Shutdown(ctx) },
 		func(ctx context.Context) error { return mp.Shutdown(ctx) },
-	}
-	initMetricsOnce = false
+	})
 	t.Cleanup(func() {
 		otel.SetTracerProvider(oldTracer)
 		otel.SetMeterProvider(oldMeter)
 		_ = tp.Shutdown(context.Background())
 		_ = mp.Shutdown(context.Background())
-		tracerProvider = nil
-		meterProvider = nil
-		initialized = false
-		shutdownFuncs = nil
-		initMetricsOnce = false
+		resetTelemetryState()
 	})
 }
 
@@ -105,7 +97,7 @@ func TestEvent_Disabled(t *testing.T) {
 	setupEnabledTelemetry(t)
 	recorder := tracetest.NewSpanRecorder()
 	tracerProvider.RegisterSpanProcessor(recorder)
-	initialized = false
+	setTelemetryStateForTest(tracerProvider, meterProvider, nil)
 	Event(t.Context(), "test.event")
 	if len(recorder.Started()) != 0 {
 		t.Error("disabled telemetry started a span")
@@ -141,9 +133,7 @@ func TestErrorEvent_NilCtx(t *testing.T) {
 }
 
 func TestErrorEvent_Disabled(t *testing.T) {
-	initialized = false
-	shutdownFuncs = nil
-	defer func() { initialized = false }()
+	resetTelemetryState()
 	ErrorEvent(context.Background(), "test.error", errors.New("fail"))
 }
 

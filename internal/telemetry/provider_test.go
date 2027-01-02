@@ -10,20 +10,19 @@ import (
 )
 
 func TestIsEnabled_NotInitialized(t *testing.T) {
-	initialized = false
-	shutdownFuncs = nil
+	resetTelemetryState()
 
 	if IsEnabled() {
 		t.Error("expected IsEnabled()=false when not initialized")
 	}
+	if got := currentServiceName(); got != defaultServiceName {
+		t.Errorf("currentServiceName() = %q, want %q", got, defaultServiceName)
+	}
 }
 
 func TestIsEnabled_InitializedButNoShutdowns(t *testing.T) {
-	initialized = true
-	shutdownFuncs = nil
-	defer func() {
-		initialized = false
-	}()
+	setTelemetryStateForTest(nil, nil, nil)
+	t.Cleanup(resetTelemetryState)
 
 	if IsEnabled() {
 		t.Error("expected IsEnabled()=false when no shutdown funcs registered")
@@ -31,14 +30,10 @@ func TestIsEnabled_InitializedButNoShutdowns(t *testing.T) {
 }
 
 func TestIsEnabled_WithShutdowns(t *testing.T) {
-	initialized = true
-	shutdownFuncs = []func(context.Context) error{
+	setTelemetryStateForTest(nil, nil, []func(context.Context) error{
 		func(ctx context.Context) error { return nil },
-	}
-	defer func() {
-		initialized = false
-		shutdownFuncs = nil
-	}()
+	})
+	t.Cleanup(resetTelemetryState)
 
 	if !IsEnabled() {
 		t.Error("expected IsEnabled()=true when shutdown funcs registered")
@@ -46,8 +41,7 @@ func TestIsEnabled_WithShutdowns(t *testing.T) {
 }
 
 func TestContentLogging_Disabled(t *testing.T) {
-	initialized = false
-	shutdownFuncs = nil
+	resetTelemetryState()
 
 	if ContentLogging() {
 		t.Error("expected ContentLogging()=false when telemetry disabled")
@@ -72,12 +66,8 @@ func TestContentLogging_EnabledWithoutEnv(t *testing.T) {
 }
 
 func TestInit_AlreadyInitialized(t *testing.T) {
-	initialized = true
-	shutdownFuncs = nil
-	defer func() {
-		initialized = false
-		shutdownFuncs = nil
-	}()
+	setTelemetryStateForTest(nil, nil, nil)
+	t.Cleanup(resetTelemetryState)
 
 	result := Init(context.Background())
 	if result {
@@ -86,14 +76,10 @@ func TestInit_AlreadyInitialized(t *testing.T) {
 }
 
 func TestInit_AlreadyInitializedWithShutdowns(t *testing.T) {
-	initialized = true
-	shutdownFuncs = []func(context.Context) error{
+	setTelemetryStateForTest(nil, nil, []func(context.Context) error{
 		func(ctx context.Context) error { return nil },
-	}
-	defer func() {
-		initialized = false
-		shutdownFuncs = nil
-	}()
+	})
+	t.Cleanup(resetTelemetryState)
 
 	result := Init(context.Background())
 	if !result {
@@ -102,10 +88,8 @@ func TestInit_AlreadyInitializedWithShutdowns(t *testing.T) {
 }
 
 func TestInit_DisabledByDefault(t *testing.T) {
-	initialized = false
-	shutdownFuncs = nil
-	tracerProvider = nil
-	meterProvider = nil
+	resetTelemetryState()
+	t.Cleanup(resetTelemetryState)
 
 	envKeys := []string{
 		"OCR_ENABLE_TELEMETRY", "OTEL_SERVICE_NAME",
@@ -116,13 +100,6 @@ func TestInit_DisabledByDefault(t *testing.T) {
 		t.Setenv(k, "")
 		_ = os.Unsetenv(k)
 	}
-
-	defer func() {
-		initialized = false
-		shutdownFuncs = nil
-		tracerProvider = nil
-		meterProvider = nil
-	}()
 
 	result := Init(context.Background())
 	if result {

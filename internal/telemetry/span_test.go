@@ -54,9 +54,7 @@ func TestStartSpan_Enabled(t *testing.T) {
 }
 
 func TestStartSpan_Disabled(t *testing.T) {
-	initialized = false
-	shutdownFuncs = nil
-	defer func() { initialized = false }()
+	resetTelemetryState()
 
 	ctx := context.Background()
 	newCtx, span := StartSpan(ctx, "test.span")
@@ -208,8 +206,7 @@ func TestContextWithTraceParentFromEnv_Extracts(t *testing.T) {
 
 func TestContextWithTraceParentFromEnv_AbsentOrDisabled(t *testing.T) {
 	// Telemetry disabled: must short-circuit and leave ctx with no span context.
-	initialized = false
-	shutdownFuncs = nil
+	resetTelemetryState()
 	t.Setenv("TRACEPARENT", validTraceParent)
 	ctx := ContextWithTraceParentFromEnv(context.Background())
 	if sc := trace.SpanContextFromContext(ctx); sc.IsValid() {

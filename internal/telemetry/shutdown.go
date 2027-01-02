@@ -5,6 +5,7 @@ package telemetry
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"time"
@@ -12,26 +13,38 @@ import (
 
 // Shutdown flushes and shuts down all initialized providers.
 // It should be called before process exit to ensure buffered data is exported.
+// Concurrent calls are serialized so each shutdown callback runs at most once.
 func Shutdown(ctx context.Context) error {
-	if len(shutdownFuncs) == 0 {
+	lifecycleMu.Lock()
+	defer lifecycleMu.Unlock()
+
+	s := providerState.Load()
+	if s == nil || len(s.shutdownFuncs) == 0 {
 		return nil
 	}
 
+	funcs := s.shutdownFuncs
+
+	// Detach lifecycle and metric state before invoking shutdown callbacks so
+	// concurrent readers see telemetry as disabled and cannot lazily recreate
+	// instruments against a closing MeterProvider.
+	shutdownFuncs = nil
+	meterProvider = nil
+	tracerProvider = nil
+	providerState.Store(&lifecycleState{
+		serviceName: s.serviceName,
+	})
+	resetMetricsCache()
+
 	var errs []error
-	for _, fn := range shutdownFuncs {
+	for _, fn := range funcs {
 		if err := fn(ctx); err != nil {
 			errs = append(errs, err)
 		}
 	}
 
-	shutdownFuncs = nil
-	// Reinitialization must rebuild both providers and their metric instruments.
-	meterProvider = nil
-	initialized = false
-	initMetricsOnce = false
-
 	if len(errs) > 0 {
-		return fmt.Errorf("telemetry shutdown: %v", errs)
+		return fmt.Errorf("telemetry shutdown: %w", errors.Join(errs...))
 	}
 	return nil
 }

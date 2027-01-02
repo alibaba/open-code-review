@@ -25,7 +25,7 @@ func Event(ctx context.Context, name string, attrs ...attribute.KeyValue) {
 	}
 
 	opts := []trace.SpanStartOption{trace.WithAttributes(attrs...)}
-	_, span := otel.GetTracerProvider().Tracer(serviceName).Start(ctx, "event."+name, opts...)
+	_, span := otel.GetTracerProvider().Tracer(currentServiceName()).Start(ctx, "event."+name, opts...)
 	defer span.End()
 }
 
@@ -41,7 +41,7 @@ func ErrorEvent(ctx context.Context, name string, err error, extraAttrs ...attri
 	}
 
 	attrs := append(extraAttrs, attribute.String("error", err.Error()))
-	_, span := otel.GetTracerProvider().Tracer(serviceName).Start(ctx, "event."+name,
+	_, span := otel.GetTracerProvider().Tracer(currentServiceName()).Start(ctx, "event."+name,
 		trace.WithAttributes(attrs...))
 	span.SetStatus(codes.Error, err.Error())
 	span.RecordError(err)

@@ -6,6 +6,7 @@ package telemetry
 import (
 	"context"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"go.opentelemetry.io/otel"
@@ -13,67 +14,96 @@ import (
 	"go.opentelemetry.io/otel/metric"
 )
 
-// Metric handles — initialized once on first use. Record* functions are called
-// from concurrent review goroutines, so initialization is serialized by
-// metricsMu; the unlock in ensureMetrics publishes the handles to every caller.
+// metricInstruments is an immutable bundle of instrument handles bound to a
+// specific MeterProvider. Once published to metricsCache, hot-path Record*
+// calls read it without acquiring metricsMu.
+type metricInstruments struct {
+	provider          metric.MeterProvider
+	reviewDuration    metric.Int64Histogram
+	filesReviewed     metric.Int64Counter
+	commentsGenerated metric.Int64Counter
+	llmRequests       metric.Int64Counter
+	llmTokens         metric.Int64Counter
+	llmDuration       metric.Float64Histogram
+	toolCalls         metric.Int64Counter
+	toolExecutionTime metric.Float64Histogram
+}
+
 var (
-	metricsMu          sync.Mutex
-	initMetricsOnce    bool // guarded by metricsMu; tests reset it to re-initialize
-	mReviewDuration    metric.Int64Histogram
-	mFilesReviewed     metric.Int64Counter
-	mCommentsGenerated metric.Int64Counter
-	mLLMRequests       metric.Int64Counter
-	mLLMTokens         metric.Int64Counter
-	mLLMDuration       metric.Float64Histogram
-	mToolCalls         metric.Int64Counter
-	mToolExecutionTime metric.Float64Histogram
+	metricsMu    sync.Mutex
+	metricsCache atomic.Pointer[metricInstruments]
 )
 
 func getMeter() metric.Meter {
-	return otel.GetMeterProvider().Meter(serviceName)
+	return otel.GetMeterProvider().Meter(currentServiceName())
 }
 
-func ensureMetrics() {
+func resetMetricsCache() {
+	metricsMu.Lock()
+	metricsCache.Store(nil)
+	metricsMu.Unlock()
+}
+
+func loadOrInitMetrics() *metricInstruments {
+	mp := otel.GetMeterProvider()
+	if inst := metricsCache.Load(); inst != nil && inst.provider == mp {
+		return inst
+	}
+
 	metricsMu.Lock()
 	defer metricsMu.Unlock()
-	if initMetricsOnce {
-		return
+
+	if !IsEnabled() {
+		return nil
 	}
-	initMetricsOnce = true
-	m := getMeter()
+
+	mp = otel.GetMeterProvider()
+	if inst := metricsCache.Load(); inst != nil && inst.provider == mp {
+		return inst
+	}
+
+	m := mp.Meter(currentServiceName())
+	inst := &metricInstruments{provider: mp}
 
 	var err error
-	mReviewDuration, err = m.Int64Histogram("ocr.review.duration_seconds",
+	inst.reviewDuration, err = m.Int64Histogram("ocr.review.duration_seconds",
 		metric.WithUnit("s"), metric.WithDescription("Total duration of a code review run"))
 	checkMetricErr(err)
 
-	mFilesReviewed, err = m.Int64Counter("ocr.files_reviewed_total",
+	inst.filesReviewed, err = m.Int64Counter("ocr.files_reviewed_total",
 		metric.WithDescription("Number of files reviewed in this session"))
 	checkMetricErr(err)
 
-	mCommentsGenerated, err = m.Int64Counter("ocr.comments_generated_total",
+	inst.commentsGenerated, err = m.Int64Counter("ocr.comments_generated_total",
 		metric.WithDescription("Number of review comments generated"))
 	checkMetricErr(err)
 
-	mLLMRequests, err = m.Int64Counter("ocr.llm.requests_total",
+	inst.llmRequests, err = m.Int64Counter("ocr.llm.requests_total",
 		metric.WithDescription("Total LLM API requests made"))
 	checkMetricErr(err)
 
-	mLLMTokens, err = m.Int64Counter("ocr.llm.tokens_used",
+	inst.llmTokens, err = m.Int64Counter("ocr.llm.tokens_used",
 		metric.WithDescription("Tokens consumed by LLM requests"))
 	checkMetricErr(err)
 
-	mLLMDuration, err = m.Float64Histogram("ocr.llm.request_duration_seconds",
+	inst.llmDuration, err = m.Float64Histogram("ocr.llm.request_duration_seconds",
 		metric.WithUnit("s"), metric.WithDescription("Duration of individual LLM API requests"))
 	checkMetricErr(err)
 
-	mToolCalls, err = m.Int64Counter("ocr.tool.calls_total",
+	inst.toolCalls, err = m.Int64Counter("ocr.tool.calls_total",
 		metric.WithDescription("Total tool calls made"))
 	checkMetricErr(err)
 
-	mToolExecutionTime, err = m.Float64Histogram("ocr.tool.execution_duration_seconds",
+	inst.toolExecutionTime, err = m.Float64Histogram("ocr.tool.execution_duration_seconds",
 		metric.WithUnit("s"), metric.WithDescription("Duration of tool executions"))
 	checkMetricErr(err)
+
+	metricsCache.Store(inst)
+	return inst
+}
+
+func ensureMetrics() {
+	_ = loadOrInitMetrics()
 }
 
 // checkMetricErr intentionally ignores metric registration errors:
@@ -84,9 +114,8 @@ func RecordReviewDuration(ctx context.Context, dur time.Duration) {
 	if !IsEnabled() {
 		return
 	}
-	ensureMetrics()
-	if mReviewDuration != nil {
-		mReviewDuration.Record(ctx, int64(dur.Seconds()))
+	if inst := loadOrInitMetrics(); inst != nil {
+		inst.reviewDuration.Record(ctx, int64(dur.Seconds()))
 	}
 }
 
@@ -94,9 +123,8 @@ func RecordFilesReviewed(ctx context.Context, n int64) {
 	if !IsEnabled() {
 		return
 	}
-	ensureMetrics()
-	if mFilesReviewed != nil {
-		mFilesReviewed.Add(ctx, n)
+	if inst := loadOrInitMetrics(); inst != nil {
+		inst.filesReviewed.Add(ctx, n)
 	}
 }
 
@@ -104,9 +132,8 @@ func RecordCommentsGenerated(ctx context.Context, n int64) {
 	if !IsEnabled() {
 		return
 	}
-	ensureMetrics()
-	if mCommentsGenerated != nil {
-		mCommentsGenerated.Add(ctx, n)
+	if inst := loadOrInitMetrics(); inst != nil {
+		inst.commentsGenerated.Add(ctx, n)
 	}
 }
 
@@ -114,19 +141,18 @@ func RecordLLMRequest(ctx context.Context, model string, dur time.Duration, tota
 	if !IsEnabled() {
 		return
 	}
-	ensureMetrics()
+	inst := loadOrInitMetrics()
+	if inst == nil {
+		return
+	}
 
 	attrs := []attribute.KeyValue{attribute.String("model", model), attribute.String("status", status)}
 
-	if mLLMRequests != nil {
-		mLLMRequests.Add(ctx, 1, metric.WithAttributes(attrs...))
-	}
-	if mLLMDuration != nil {
-		mLLMDuration.Record(ctx, dur.Seconds(), metric.WithAttributes(attribute.String("model", model)))
-	}
+	inst.llmRequests.Add(ctx, 1, metric.WithAttributes(attrs...))
+	inst.llmDuration.Record(ctx, dur.Seconds(), metric.WithAttributes(attribute.String("model", model)))
 
-	if mLLMTokens != nil && totalTokens > 0 {
-		mLLMTokens.Add(ctx, totalTokens, metric.WithAttributes(attribute.String("type", "total"), attribute.String("model", model)))
+	if totalTokens > 0 {
+		inst.llmTokens.Add(ctx, totalTokens, metric.WithAttributes(attribute.String("type", "total"), attribute.String("model", model)))
 	}
 }
 
@@ -169,7 +195,10 @@ func RecordToolCall(ctx context.Context, name string, dur time.Duration, ok bool
 	if !IsEnabled() {
 		return
 	}
-	ensureMetrics()
+	inst := loadOrInitMetrics()
+	if inst == nil {
+		return
+	}
 
 	status := "ok"
 	if !ok {
@@ -178,10 +207,6 @@ func RecordToolCall(ctx context.Context, name string, dur time.Duration, ok bool
 	taskType := attribute.String("task.type", taskTypeOf(ctx))
 	attrs := []attribute.KeyValue{attribute.String("tool.name", name), attribute.String("status", status), taskType}
 
-	if mToolCalls != nil {
-		mToolCalls.Add(ctx, 1, metric.WithAttributes(attrs...))
-	}
-	if mToolExecutionTime != nil {
-		mToolExecutionTime.Record(ctx, dur.Seconds(), metric.WithAttributes(attribute.String("tool.name", name), taskType))
-	}
+	inst.toolCalls.Add(ctx, 1, metric.WithAttributes(attrs...))
+	inst.toolExecutionTime.Record(ctx, dur.Seconds(), metric.WithAttributes(attribute.String("tool.name", name), taskType))
 }
