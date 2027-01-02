@@ -4,12 +4,18 @@
 package main
 
 import (
+	"bytes"
+	"errors"
+	"math/rand"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"testing"
+	"time"
+	"unicode"
 )
 
 // writeTempFile writes content to a temporary file and returns its path.
@@ -394,4 +400,182 @@ func TestResolveBackground_AllCases(t *testing.T) {
 			t.Errorf("expected empty, got %q", got)
 		}
 	})
+}
+
+type stubFileInfo struct {
+	name  string
+	size  int64
+	isDir bool
+	mode  os.FileMode
+}
+
+func (s stubFileInfo) Name() string       { return s.name }
+func (s stubFileInfo) Size() int64        { return s.size }
+func (s stubFileInfo) Mode() os.FileMode  { return s.mode }
+func (s stubFileInfo) ModTime() time.Time { return time.Time{} }
+func (s stubFileInfo) IsDir() bool        { return s.isDir }
+func (s stubFileInfo) Sys() any           { return nil }
+
+type failingReader struct{ err error }
+
+func (f failingReader) Read([]byte) (int, error) { return 0, f.err }
+
+func TestReadBoundedBackground_GrowthBeyondStatSize(t *testing.T) {
+	// Simulate a regular file whose Stat size is 0 (or smaller than maxBytes)
+	// that yields more than maxBytes during reading.
+	info := stubFileInfo{name: "growing.md", size: 0, mode: 0o644}
+	r := bytes.NewReader(bytes.Repeat([]byte("x"), 65))
+	_, err := readBoundedBackground(r, info, "growing.md", 64)
+	if err == nil {
+		t.Fatal("expected error when read bytes exceed maxBytes, got nil")
+	}
+	if !strings.Contains(err.Error(), "exceeds the maximum") {
+		t.Errorf("error = %q, want 'exceeds the maximum'", err)
+	}
+
+	// Exact boundary must succeed.
+	rExact := bytes.NewReader(bytes.Repeat([]byte("x"), 64))
+	raw, err := readBoundedBackground(rExact, info, "exact.md", 64)
+	if err != nil {
+		t.Fatalf("unexpected error at exact boundary: %v", err)
+	}
+	if len(raw) != 64 {
+		t.Errorf("len(raw) = %d, want 64", len(raw))
+	}
+
+	// Non-regular mode (e.g. ModeNamedPipe / ModeDevice) must be rejected.
+	for _, mode := range []os.FileMode{os.ModeNamedPipe | 0o644, os.ModeDevice | os.ModeCharDevice | 0o666} {
+		_, err := readBoundedBackground(bytes.NewReader(nil), stubFileInfo{name: "special", mode: mode}, "special", 64)
+		if err == nil || !strings.Contains(err.Error(), "regular file") {
+			t.Errorf("mode %v: error = %v, want 'regular file' error", mode, err)
+		}
+	}
+
+	// Read I/O error is wrapped and propagated.
+	readErr := errors.New("disk error")
+	_, err = readBoundedBackground(failingReader{err: readErr}, info, "fail.md", 64)
+	if !errors.Is(err, readErr) {
+		t.Errorf("error = %v, want wrapped %v", err, readErr)
+	}
+}
+
+func TestReadBoundedRegularFile_ExactLimitAccepted(t *testing.T) {
+	path := writeTempFile(t, strings.Repeat("a", maxBackgroundFileBytes))
+	// File exceeds hard character limit (8000 < 1MB), so it passes the 1MB byte
+	// check and reaches the hard character limit rather than failing the byte limit.
+	_, err := loadBackgroundFile(path)
+	if err == nil {
+		t.Fatal("expected hard limit error, got nil")
+	}
+	if !strings.Contains(err.Error(), "hard limit") {
+		t.Errorf("error = %q, want 'hard limit' (not byte-size rejection)", err)
+	}
+}
+
+func TestLoadBackgroundFile_BrokenSymlink(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("symlink permissions vary on Windows")
+	}
+	dir := t.TempDir()
+	broken := filepath.Join(dir, "broken.md")
+	if err := os.Symlink(filepath.Join(dir, "missing.md"), broken); err != nil {
+		t.Fatalf("symlink: %v", err)
+	}
+	_, err := loadBackgroundFile(broken)
+	if err == nil {
+		t.Fatal("expected error for broken symlink, got nil")
+	}
+	if !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("expected error wrapping os.ErrNotExist, got: %v", err)
+	}
+}
+
+func TestSanitizeMarkdown_EdgeCases(t *testing.T) {
+	cases := []struct {
+		name string
+		in   string
+		want string
+	}{
+		{"empty", "", ""},
+		{"only spaces and tabs", "  \t  \t ", ""},
+		{"only newlines and spaces", " \n\n\n\n\t\n ", ""},
+		{"only unicode spaces", "\u00A0\u2000\u3000", ""},
+		{"leading unicode space trimmed", "\u00A0hello\u3000", "hello"},
+		{"mixed leading spaces and unicode space", "  \u00A0 \t\n\n\nhello\n\n\n\u00A0  ", "hello"},
+		{"control char between newlines collapses to 2", "a\n\x00\r\n\nb", "a\n\nb"},
+		{"space between newlines does not collapse", "a\n \n\nb", "a\n \n\nb"},
+		{"two newlines preserved", "a\n\nb", "a\n\nb"},
+		{"four newlines collapsed", "a\n\n\n\nb", "a\n\nb"},
+		{"clean input unchanged", "hello\n\tworld", "hello\n\tworld"},
+		{"invalid utf8 becomes replacement char", "a\xff\xfeb", "a\ufffd\ufffdb"},
+		{"unicode space followed by multibyte and control", "\u00A0\u00e9\x00\u00e9  ", "\u00e9\u00e9"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := sanitizeMarkdown(tc.in); got != tc.want {
+				t.Errorf("sanitizeMarkdown(%q) = %q, want %q", tc.in, got, tc.want)
+			}
+		})
+	}
+}
+
+func sanitizeMarkdownReference(s string) string {
+	var b strings.Builder
+	b.Grow(len(s))
+	for _, r := range s {
+		switch r {
+		case '\n', '\t':
+			b.WriteRune(r)
+			continue
+		case '\r':
+			continue
+		}
+		if isForbiddenChar(r) {
+			continue
+		}
+		b.WriteRune(r)
+	}
+	return strings.TrimSpace(regexp.MustCompile(`\n{3,}`).ReplaceAllString(b.String(), "\n\n"))
+}
+
+func TestSanitizeMarkdown_DifferentialFuzz(t *testing.T) {
+	alphabet := []rune{
+		'a', 'Z', ' ', '\t', '\n', '\r', '\x00', '\x07', '\x1f', '\x7f',
+		'\u0085', '\u00a0', '\u00ad', '\u00e9', '\u200b', '\u2000', '\u2028',
+		'\u202e', '\u2060', '\u3000', '\ufeff', '\ufffd',
+	}
+	rng := rand.New(rand.NewSource(42))
+	for iter := range 5000 {
+		n := rng.Intn(40)
+		var sb strings.Builder
+		for range n {
+			if rng.Intn(20) == 0 {
+				sb.WriteByte(byte(rng.Intn(256)))
+				continue
+			}
+			sb.WriteRune(alphabet[rng.Intn(len(alphabet))])
+		}
+		in := sb.String()
+		got := sanitizeMarkdown(in)
+		want := sanitizeMarkdownReference(in)
+		if got != want {
+			t.Fatalf("iter %d: sanitizeMarkdown(%q) = %q, want %q", iter, in, got, want)
+		}
+	}
+}
+
+func TestSanitizeMarkdown_MatchesUnicodeIsSpace(t *testing.T) {
+	// Verify all unicode.IsSpace runes behave identically to strings.TrimSpace.
+	var sb strings.Builder
+	for r := rune(0); r <= unicode.MaxRune; r++ {
+		if unicode.IsSpace(r) {
+			sb.WriteRune(r)
+			sb.WriteString("x")
+			sb.WriteRune(r)
+		}
+	}
+	in := sb.String()
+	if got, want := sanitizeMarkdown(in), sanitizeMarkdownReference(in); got != want {
+		t.Fatalf("unicode.IsSpace mismatch: len(got)=%d len(want)=%d", len(got), len(want))
+	}
 }
