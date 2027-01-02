@@ -192,6 +192,10 @@ func (c *OpenAIResponsesClient) CompletionsWithCtx(ctx context.Context, req Chat
 		return nil, withProviderErrorBody(err)
 	}
 
+	if sdkResp == nil {
+		return nil, errors.New("empty response from OpenAI-compatible provider")
+	}
+
 	if err = checkResponseStatus(sdkResp); err != nil {
 		reviseAttempt(ctx, c.cfg.retryCollector, ErrorClassProvider, FailurePhaseResponseStatus)
 		return nil, err
@@ -228,6 +232,9 @@ func (e *responseStatusError) Error() string { return e.message }
 // Responses API can return these states with HTTP 200, so the SDK does not
 // reject them itself.
 func checkResponseStatus(resp *responses.Response) error {
+	if resp == nil {
+		return errors.New("empty response from OpenAI-compatible provider")
+	}
 	switch resp.Status {
 	case responses.ResponseStatusFailed, responses.ResponseStatusCancelled:
 		return &responseStatusError{message: fmt.Sprintf("openai-responses request did not complete: status=%s", resp.Status)}

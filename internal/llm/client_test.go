@@ -677,6 +677,44 @@ func TestOpenAIClient_StopsAfterSecondTruncatedResponse(t *testing.T) {
 	}
 }
 
+func TestOpenAIClient_EOFRetryEmptyResponseReturnsError(t *testing.T) {
+	responseBody := `{"id":"chatcmpl-eof"}`
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n := requests.Add(1)
+		w.Header().Set("Content-Type", "application/json")
+		if n == 1 {
+			w.Header().Set("Content-Length", fmt.Sprint(len(responseBody)))
+			_, _ = fmt.Fprint(w, responseBody[:len(responseBody)/2])
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer server.Close()
+
+	client := NewOpenAIClient(ClientConfig{
+		URL:    server.URL + "/v1",
+		APIKey: "test-key",
+		Model:  "gpt-retry",
+	})
+
+	resp, err := client.CompletionsWithCtx(context.Background(), ChatRequest{
+		Messages: []Message{{Role: "user", Content: "ping"}},
+	})
+	if resp != nil {
+		t.Fatalf("response = %#v, want nil", resp)
+	}
+	if err == nil {
+		t.Fatal("expected error for empty retry response, got nil")
+	}
+	if got := requests.Load(); got != 2 {
+		t.Fatalf("requests = %d, want 2", got)
+	}
+	if got := client.mapOpenAIResponse(nil); got != nil {
+		t.Fatalf("mapOpenAIResponse(nil) = %#v, want nil", got)
+	}
+}
+
 func TestOpenAIClient_DoesNotRetryNonRetryableError(t *testing.T) {
 	var requests atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -2523,4 +2561,15 @@ func TestMessage_EstimatedTokens(t *testing.T) {
 			t.Errorf("EstimatedTokens() = %d, want %d (should not double-count)", got, expected)
 		}
 	})
+}
+
+func TestNilProviderResponseGuards(t *testing.T) {
+	if err := checkResponseStatus(nil); err == nil {
+		t.Fatal("checkResponseStatus(nil) = nil, want error")
+	}
+
+	anthropicClient := &AnthropicClient{}
+	if got := anthropicClient.mapAnthropicResponse(nil); got != nil {
+		t.Fatalf("mapAnthropicResponse(nil) = %+v, want nil", got)
+	}
 }
