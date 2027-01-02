@@ -1906,6 +1906,89 @@ function testRequiredStepTopologyAndEnvironmentContracts() {
   }
 }
 
+// parseSteps() only captures run/script/env/condition and ignores `uses:` and
+// `with:`, so a step that has neither shell block nor env block is checked
+// against its raw YAML block: the `- name:` line up to the next composite step.
+function rawStepBlock(name) {
+  const lines = ACTION_TEXT.split(/\r?\n/);
+  const header = new RegExp(`^    - name:\\s*${escapedRegExp(name).source}\\s*$`);
+  const start = lines.findIndex((line) => header.test(line));
+  assert.ok(start >= 0, `action.yml must retain the ${name} step`);
+  const block = [lines[start]];
+  for (let index = start + 1; index < lines.length; index += 1) {
+    if (/^    - /.test(lines[index])) break;
+    block.push(lines[index]);
+  }
+  return block.join("\n");
+}
+
+function testCheckoutBaseKeepsPinnedFullHistoryBloblessCheckout() {
+  const block = rawStepBlock("Checkout base");
+  // Comments are YAML prose, not step configuration; a `ref:` mentioned there
+  // does not check anything out, and a real `ref:` key cannot hide in one.
+  const code = block
+    .split(/\r?\n/)
+    .filter((line) => !/^\s*#/.test(line))
+    .join("\n");
+  const usesLine = code.split(/\r?\n/).find((line) => /^\s+uses:\s*/.test(line));
+  assert.ok(usesLine, "Checkout base must declare a uses: action");
+  assert.match(
+    usesLine,
+    /^\s+uses:\s*actions\/checkout@[0-9a-f]{40}\s+#\s*v7\.\d+\.\d+\s*$/,
+    "Checkout base must keep actions/checkout pinned to a 40-hex commit with its v7.x.y comment"
+  );
+  assert.match(
+    code,
+    /^\s+fetch-depth:\s*(?:0|"0"|'0')\s*(?:#.*)?$/m,
+    "Checkout base must fetch the full history (fetch-depth: 0) so merge-base and range reviews resolve"
+  );
+  assert.match(
+    code,
+    /^\s+filter:\s*(?:blob:none|"blob:none"|'blob:none')\s*(?:#.*)?$/m,
+    "Checkout base must request a blobless partial clone (filter: blob:none)"
+  );
+  assert.doesNotMatch(
+    code,
+    /^\s+ref:\s*/m,
+    "Checkout base must never check out the PR head (no ref: in the step)"
+  );
+  assert.doesNotMatch(
+    code,
+    /^\s+if:/m,
+    "Checkout base must run unconditionally (no if: key in the step)"
+  );
+  const stepIndexes = ["Checkout base", "Fetch PR head (fork-safe)", "Compute merge-base"].map((name) => {
+    const step = stepNamed(name);
+    assert.ok(step, `action.yml must retain the ${name} step`);
+    return step.index;
+  });
+  assert.ok(
+    stepIndexes[0] < stepIndexes[1] && stepIndexes[1] < stepIndexes[2],
+    "Checkout base must run before Fetch PR head (fork-safe), which must run before Compute merge-base"
+  );
+}
+
+function testExampleReadmeDocumentsBloblessCheckout() {
+  assert.match(
+    EXAMPLE_README_TEXT,
+    /filter: blob:none/,
+    "GitHub Actions README must document the blobless checkout literal `filter: blob:none`"
+  );
+  assert.match(
+    EXAMPLE_README_TEXT,
+    /blobless/i,
+    "GitHub Actions README must describe the checkout as blobless"
+  );
+  // `on demand` alone also matches unrelated prose (comment-triggered
+  // re-reviews), so the on-demand fetching must be tied to the blobless
+  // checkout on the same line.
+  assert.match(
+    EXAMPLE_README_TEXT,
+    /blobless[^\n]*\bon[\s-]+demand\b|\bon[\s-]+demand\b[^\n]*blobless/i,
+    "GitHub Actions README must explain that the blobless checkout fetches blobs on demand"
+  );
+}
+
 // Returns the composite steps whose shell block invokes the `ocr` CLI.
 // Full-line shell comments are dropped first: they mention `ocr` in prose
 // (the Validate inputs step documents an `ocr review` flag), and a comment
@@ -2237,6 +2320,8 @@ const TESTS = [
   ["GitHub Actions README documents PR number resolution", testExampleReadmeDocumentsPrNumberResolution],
   ["Publish the current report before propagating the review exit", testPublishBeforePropagatingReviewExit],
   ["Post review comments wires the app slug", testPostReviewCommentsWiresAppSlug],
+  ["Checkout base keeps the pinned, full-history, blobless checkout without a ref", testCheckoutBaseKeepsPinnedFullHistoryBloblessCheckout],
+  ["GitHub Actions README documents the blobless checkout", testExampleReadmeDocumentsBloblessCheckout],
   ["repository pushes review the full PR with inclusive inline deduplication", testFullReviewOnPush],
 ];
 

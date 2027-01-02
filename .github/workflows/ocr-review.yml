@@ -44,7 +44,9 @@ jobs:
       # Materialize action.yml + scripts/ into the workspace so the local
       # `uses: ./` action below can be resolved and loaded. For
       # pull_request_target this checks out the trusted base branch; the
-      # composite action performs its own full checkout (fetch-depth: 0) later.
+      # composite action performs its own full-history blobless checkout
+      # (fetch-depth: 0, filter: blob:none) later, so the runner must be able
+      # to fetch blobs from origin on demand (no GIT_NO_LAZY_FETCH).
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 

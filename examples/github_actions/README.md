@@ -62,7 +62,7 @@ The `uses: ./` step works here because `action.yml` lives in this repository. In
 - Marking the workspace as a trusted git `safe.directory` when running inside a container (e.g. `git config --global --replace-all safe.directory '*'`) to avoid "dubious ownership" errors. Use `--replace-all` (not `--add`) so repeated runs across multiple self-hosted actions replace rather than accumulate entries in the global git config.
 - Pinning action inputs explicitly (`sticky_summary`, `incremental`, `upload_artifacts`, `llm_extra_body`, etc.).
 
-The action performs its own full `fetch-depth: 0` checkout of the PR internally, so no extra checkout step is needed for the review diff. Adapt the runner settings to your environment and secret layout.
+The action performs its own blobless full-history checkout of the PR internally (`fetch-depth: 0` with `filter: blob:none`, so file contents are fetched on demand), so no extra checkout step is needed for the review diff. Adapt the runner settings to your environment and secret layout.
 
 ## How It Works
 
@@ -74,7 +74,7 @@ Comment with trigger keyword ↗
 
 1. When a PR is opened, updated, or reopened, the workflow runs using [`pull_request_target`](https://docs.github.com/en/actions/reference/security/securely-using-pull_request_target) so it can access secrets for PRs from forks.
 2. Alternatively, when a comment containing `/open-code-review` or `@open-code-review` is posted on a PR, the workflow triggers.
-3. The reusable action installs OCR, fetches the PR head blobs, computes `git merge-base`, and runs `ocr review --from <merge-base> --to <head> --format json`.
+3. The reusable action installs OCR, computes `git merge-base`, and runs `ocr review --from <merge-base> --to <head> --format json`; the blobless checkout fetches the PR head file contents on demand when the review reads them.
 4. It parses the JSON output and posts inline review comments on the PR via the Pull Request Review API, plus a summary comment (an issue comment on the PR).
 
 ## Setup
@@ -157,7 +157,7 @@ jobs:
 
 `pr_number` is the third member of the `base_ref` / `head_sha` set: each one lets the caller supply what its event cannot.
 
-> `workflow_run` runs the default branch's copy of the workflow with a write-scoped token, so gate the job on the upstream conclusion and leave the checkout to the action: it checks out the trusted base and fetches only the head's blobs, exactly as it does under `pull_request_target`.
+> `workflow_run` runs the default branch's copy of the workflow with a write-scoped token, so gate the job on the upstream conclusion and leave the checkout to the action: it checks out the trusted base and fetches the head blobless (commits and trees only), with file contents fetched on demand during the review, exactly as it does under `pull_request_target`.
 
 ### Customize comment trigger keywords
 
@@ -633,6 +633,7 @@ OCR supports both OpenAI and Anthropic API formats:
 2. **"Cannot find merge-base"**: The action fetches full history (`fetch-depth: 0`) and the PR head (`git fetch origin pull/<n>/head`); if this still fails, ensure `permissions: contents: read` is set and the base branch is accessible (e.g., not deleted).
 3. **Review comments not on the expected lines**: Comments are attached to the PR head commit. If a comment's line falls outside the current diff (the PR was force-pushed or updated mid-review), GitHub rejects the inline post and the comment is rendered in the summary instead. The workflow's concurrency group cancels stale runs on new pushes.
 4. **No summary or comments at all**: Confirm the job's `permissions` include `pull-requests: write`, and that `github_token` (defaults to `${{ github.token }}`) is not overridden with a token lacking those scopes.
+5. **Missing file contents on offline runners or with `GIT_NO_LAZY_FETCH`**: The blobless checkout (`filter: blob:none`) fetches file contents on demand, so environments that forbid lazy fetching (offline runners, or self-hosted runners with `GIT_NO_LAZY_FETCH`) can fail when a missing blob is needed.
 
 ### Debugging
 
