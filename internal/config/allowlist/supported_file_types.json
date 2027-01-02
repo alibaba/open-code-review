@@ -65,6 +65,8 @@
   ".haml",
   ".slim",
   ".erb",
+  ".cshtml",
+  ".razor",
   ".astro",
   ".vue",
   ".ipynb",

@@ -76,6 +76,10 @@ func TestIsAllowedExt(t *testing.T) {
 		{".SLIM", true},
 		{".erb", true},
 		{".ERB", true},
+		{".cshtml", true},
+		{".CSHTML", true},
+		{".razor", true},
+		{".RAZOR", true},
 		{".graphql", true},
 		{".GRAPHQL", true},
 		{".gql", true},
@@ -248,7 +252,7 @@ func TestAllowlistKeepsEveryTestedExtension(t *testing.T) {
 		".rs", ".r", ".ets", ".json5", ".jsonc", ".kt", ".kts", ".fs", ".fsi", ".fsx",
 		".ftl", ".ftlh", ".ftlx", ".hbs", ".mustache", ".jinja2", ".j2", ".tera", ".pug", ".graphql",
 		".ejs", ".liquid", ".njk",
-		".haml", ".slim", ".erb",
+		".haml", ".slim", ".erb", ".cshtml", ".razor",
 		".js", ".jsx", ".c", ".h", ".cpp", ".cc", ".cxx", ".hpp", ".hxx", ".cs",
 		".rb", ".sh", ".bash", ".zsh", ".sql", ".css", ".scss", ".html", ".xml", ".yaml",
 		".yml", ".json", ".toml", ".lua", ".swift", ".cu", ".cuh", ".hip",
@@ -440,6 +444,16 @@ func TestIsExcludedPath(t *testing.T) {
 		{"erb vendored template", "vendor/templates/card.erb", true},
 		{"erb template in tests directory", "tests/templates/card.erb", false},
 		{"erb application template", "app/views/card.html.erb", false},
+
+		// Razor views and components use the shared fixture and dependency exclusions.
+		{"cshtml fixture", "test/fixtures/Card.cshtml", true},
+		{"cshtml vendored view", "vendor/Views/Card.cshtml", true},
+		{"cshtml view in tests directory", "tests/Views/Card.cshtml", false},
+		{"cshtml application view", "src/Web/Views/Home/Index.cshtml", false},
+		{"razor fixture", "test/fixtures/Card.razor", true},
+		{"razor vendored component", "vendor/Components/Card.razor", true},
+		{"razor component in tests directory", "tests/Components/Card.razor", false},
+		{"razor application component", "src/Web/Components/Pages/Home.razor", false},
 
 		// HarmonyOS oh_modules and test files
 		{"oh_modules root", "oh_modules/some_lib/index.ets", true},
